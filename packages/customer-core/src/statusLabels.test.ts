@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import { describe, it, expect } from "vitest";
 import { formatBusinessStatus } from "./statusLabels";
 
@@ -73,7 +73,7 @@ describe("formatBusinessStatus KPI前置批全局补充", () => {
     expect(formatBusinessStatus("all")).toBe("全部");
     expect(formatBusinessStatus("platform")).toBe("平台");
     expect(formatBusinessStatus("project")).toBe("项目");
-    expect(formatBusinessStatus("entry")).toBe("入园");
+    expect(formatBusinessStatus("entry")).toBe("入场"); // 第 429 条：ENUM:36 权益类型「入场、游乐……」
     expect(formatBusinessStatus("gift_drink")).toBe("赠饮");
   });
 

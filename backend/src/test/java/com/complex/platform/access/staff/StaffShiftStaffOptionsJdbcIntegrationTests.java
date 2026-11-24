@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -183,6 +183,67 @@ class StaffShiftStaffOptionsJdbcIntegrationTests {
         assertThat(JsonPath.<List<String>>read(body, "$.data.items[*].user_id")).containsExactly(lastDay);
     }
 
+    // ⑦第十八批 CW 段第 445 条（PGM:581；推出项 §1 第 5、6 处；第十八批裁决 100）：带 include_inactive=true 另列同一范围内停岗、离职、已存档的员工并带员工状态码，
+    // 供考勤页取名与核时查询选人；B 公司的与未通过登记的照旧不列；不带参数仍只列可排员工。修复前参数被忽略只回两人（断言失败）。
+    @Test
+    void includeInactiveAlsoListsSuspendedDepartedAndArchivedStaffWithStatus() throws Exception {
+        String employed = employee("ia", entityA, null, entityA, "employed", "张三" + s);
+        String pending = employee("ip", entityA, null, entityA, "pending_entry", "李四" + s);
+        employee("ib", entityB, null, entityB, "employed", "王五" + s);
+        String suspended = employee("is", entityA, null, entityA, "suspended", "停岗员工" + s);
+        String departed = employee("id", entityA, null, entityA, "departed", "离职员工" + s);
+        String archived = employee("ix", entityA, null, entityA, "employed", "存档员工" + s);
+        jdbc.update("UPDATE staff_profiles SET archived_at = now(), archived_by = 'usr_b108so' WHERE user_id = ?", archived);
+        jdbc.update("INSERT INTO staff_profiles (id, project_id, user_id, name, company_id, registration_status, status, created_at, updated_at) "
+                + "VALUES (?, ?, NULL, ?, ?, 'submitted', 'active', now(), now())", "stf_b108so_ireg_" + s, entityA, "未登记员工" + s, entityA);
+        RequestPostProcessor supervisor = supervisorOf(entityA);
+
+        String body = options(supervisor, "?include_inactive=true");
+        assertThat(JsonPath.<List<String>>read(body, "$.data.items[*].user_id"))
+                .containsExactlyInAnyOrder(employed, pending, suspended, departed, archived);
+        assertThat(JsonPath.<List<String>>read(body, "$.data.items[?(@.user_id == '" + suspended + "')].employment_status")).containsExactly("suspended");
+        assertThat(JsonPath.<List<String>>read(body, "$.data.items[?(@.user_id == '" + departed + "')].employment_status")).containsExactly("departed");
+        assertThat(JsonPath.<List<String>>read(options(supervisor), "$.data.items[*].user_id")).containsExactlyInAnyOrder(employed, pending);
+    }
+
+    // ⑧第十八批 CW 段第 445 条：酒吧商户账号带 include_inactive=true 另列派驻已结束的员工（只供取名，员工状态为空）与派驻在期但已离职的员工；
+    // 他店员工照旧不列。修复前参数被忽略，派驻已结束与在期已离职的不在列（断言失败）。
+    @Test
+    void barAccountIncludeInactiveAlsoListsEndedDispatchForNamesOnly() throws Exception {
+        String project = "prj_b108so_i_" + s;
+        String barCompany = "ent_b108so_ibar_" + s;
+        String staffCompany = "ent_b108so_istaff_" + s;
+        jdbc.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at) VALUES (?, 'complex', ?, 'active', now(), now())",
+                project, "排班可选员工综合体" + s);
+        for (String company : List.of(barCompany, staffCompany)) {
+            jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) "
+                    + "VALUES(?,'排班可选员工主体','management_company','active',now(),now())", company);
+        }
+        String bar = bar("ia", project, barCompany);
+        String otherBar = bar("ib", project, barCompany);
+        LocalDate today = businessDays.merchantBusinessDate(null, bar, Instant.now());
+        String own = employee("iown", project, bar, barCompany, "employed", "本店员工" + s);
+        employee("iob", project, otherBar, barCompany, "employed", "他店员工" + s);
+        String dispatched = employee("idp", staffCompany, null, staffCompany, "employed", "派驻员工" + s);
+        dispatch(dispatched, staffCompany, bar, project, today, null);
+        String ended = employee("ide", staffCompany, null, staffCompany, "employed", "派驻期满员工" + s);
+        dispatch(ended, staffCompany, bar, project, today.minusDays(5), today.minusDays(2));
+        String departed = employee("idd", staffCompany, null, staffCompany, "departed", "派驻离职员工" + s);
+        dispatch(departed, staffCompany, bar, project, today, null);
+        String endsToday = employee("idt", staffCompany, null, staffCompany, "employed", "今日派驻期满员工" + s);
+        dispatch(endsToday, staffCompany, bar, project, today.minusDays(5), today);
+        String upcoming = employee("idu", staffCompany, null, staffCompany, "employed", "下周派驻员工" + s);
+        dispatch(upcoming, staffCompany, bar, project, today.plusDays(7), null);
+
+        String body = options(new StaffRequestFixture(jdbc).staff("usr_b108so_ibm_" + s, "staff", project, bar, "staff.shift.manage"),
+                "?include_inactive=true");
+        assertThat(JsonPath.<List<String>>read(body, "$.data.items[*].user_id"))
+                .containsExactlyInAnyOrder(own, dispatched, ended, departed, endsToday, upcoming);
+        assertThat(JsonPath.<List<String>>read(body, "$.data.items[?(@.user_id == '" + ended + "')].name")).containsExactly("派驻期满员工" + s);
+        assertThat(JsonPath.<List<String>>read(body, "$.data.items[?(@.user_id == '" + ended + "')].employment_status")).containsExactly((String) null);
+        assertThat(JsonPath.<List<String>>read(body, "$.data.items[?(@.user_id == '" + departed + "')].employment_status")).containsExactly("departed");
+    }
+
     // ── 夹具 ─────────────────────────────────────────────────────────────────────────────────────
 
     /** 所属公司为该主体、不带商户归属、不建员工档案的主管（普通角色持 staff.shift.manage；本人公司回落到账号归属）。 */
@@ -215,7 +276,11 @@ class StaffShiftStaffOptionsJdbcIntegrationTests {
     }
 
     private String options(RequestPostProcessor who) throws Exception {
-        return mockMvc.perform(get(URL).with(who)).andExpect(status().isOk())
+        return options(who, "");
+    }
+
+    private String options(RequestPostProcessor who, String query) throws Exception {
+        return mockMvc.perform(get(URL + query).with(who)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
     }
 

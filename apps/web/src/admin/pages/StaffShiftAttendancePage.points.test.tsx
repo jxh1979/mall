@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -73,7 +73,7 @@ describe("StaffShiftAttendancePage 排班点位从可选点位多选（第 390 �
     await ready();
     fireEvent.click(screen.getByTestId("shift-create-open"));
     await waitFor(() => expect(optionTexts("shift-points-select")).toEqual(["卡座-01", "一楼保洁区"]));
-    await waitFor(() => expect(optionTexts("shift-user-select")).toEqual(["请选择员工", "员工九", "员工一"]));
+    await waitFor(() => expect(optionTexts("shift-user-select")).toEqual(["请选择员工", "员工九（staff-9）", "员工一（staff-1）"]));
     fireEvent.change(screen.getByTestId("shift-user-select"), { target: { value: "staff-9" } });
     fireEvent.change(screen.getByTestId("shift-start-input"), { target: { value: "2026-07-05T09:00" } });
     fireEvent.change(screen.getByTestId("shift-end-input"), { target: { value: "2026-07-05T18:00" } });
@@ -90,7 +90,7 @@ describe("StaffShiftAttendancePage 排班点位从可选点位多选（第 390 �
     await ready();
     fireEvent.click(screen.getByTestId("shift-batch-open"));
     await waitFor(() => expect(optionTexts("shift-batch-points-select")).toEqual(["卡座-01", "一楼保洁区"]));
-    await waitFor(() => expect(optionTexts("shift-batch-users-select")).toEqual(["员工九", "员工一"]));
+    await waitFor(() => expect(optionTexts("shift-batch-users-select")).toEqual(["员工九（staff-9）", "员工一（staff-1）"]));
     choose("shift-batch-users-select", ["staff-1"]);
     fireEvent.change(screen.getByTestId("shift-batch-start-time"), { target: { value: "09:00" } });
     fireEvent.change(screen.getByTestId("shift-batch-end-time"), { target: { value: "18:00" } });

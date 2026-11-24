@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -73,10 +73,12 @@ public class StaffAttendanceReceiptReviewService {
                 var shift=phone.ownedShift(current.userId(),requireText(request.shiftId(),"shift_id"));
                 validate(current,context,shift,request.actualAt());
                 String id="receipt_review_"+UUID.randomUUID().toString().replace("-","");
-                String proposal="员工 "+current.userId()+"；原事件 "+current.id()+"；设备 "+current.deviceId()
-                        +"；原领用 "+context.id()+"（"+context.bindingAt()+" 至 "+context.closedAt()+"）"
-                        +"；班次 "+shift.id()+"（"+shift.startAt()+" 至 "+shift.endAt()+"）"
-                        +"；手机观察时间（未核实） "+current.observedAt()+"；拟确认实际时间 "+request.actualAt()
+                // 第十八批 CW 段第 446 条并入（控制席自定 87；PGM:287）：上一级看的原件写员工「姓名（账号）」（第十八批裁决 100）、北京时间到分钟；单据号与设备编号照写。
+                String proposal="员工 "+StaffApprovalService.nameOf(staff,current.userId())+"；原事件 "+current.id()+"；设备 "+current.deviceId()
+                        +"；原领用 "+context.id()+"（"+minute(context.bindingAt())+" 至 "
+                        +(context.closedAt()==null?"仍在领用":minute(context.closedAt()))+"）"
+                        +"；班次 "+shift.id()+"（"+minute(shift.startAt())+" 至 "+minute(shift.endAt())+"）"
+                        +"；手机观察时间（未核实） "+minute(current.observedAt())+"；拟确认实际时间 "+minute(request.actualAt())
                         +"；原因 "+reason+"；交接核实事实 "+evidence+phone.recoverySummary(current);
                 var decision=reviews.evaluate(new SupervisorReviewEvaluateRequest(request.idempotencyKey()+":review",reason,
                         List.of(),ACTION,OBJECT,id,0L,proposal,null,List.of()));
@@ -164,6 +166,7 @@ public class StaffAttendanceReceiptReviewService {
     }
     private static Instant at(java.sql.ResultSet rs,String name)throws java.sql.SQLException {var t=rs.getTimestamp(name);return t==null?null:t.toInstant();}
     private static Timestamp ts(Instant at){return Timestamp.from(at);}
+    private static String minute(Instant at){return at==null?"无":StaffApprovalService.TIME.format(at);}
     private String encode(Object value){try{return json.writeValueAsString(value);}catch(Exception e){throw new IllegalArgumentException("核时证据序列化失败",e);}}
     private void failure(String name,String id,RuntimeException error){audit.recordFailure("staff.attendance."+name,PERMISSION,OBJECT,id,null,null,error instanceof ApiException api?api.code():"INTERNAL_ERROR");}
 }

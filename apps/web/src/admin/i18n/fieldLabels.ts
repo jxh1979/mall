@@ -1,4 +1,4 @@
-// 文件版本：V0.68
+// 文件版本：V0.69
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -1472,8 +1472,11 @@ export const FIELD_LABELS: Record<string, string> = {
   documents_checked_by: "资料核验人",
   draft_announcement: "公告草稿",
   draft_intro: "介绍草稿",
+  draft_review_comment: "驳回意见",
+  draft_review_status: "送审进度",
   draft_submitted_at: "草稿提交时间",
   draft_submitted_by: "草稿提交人",
+  draft_submitted_by_name: "草稿提交人姓名",
   drift: "偏差",
   drink_base_template: "酒水基础模板",
   drink_commission_bps: "酒水提成比例（万分比）",

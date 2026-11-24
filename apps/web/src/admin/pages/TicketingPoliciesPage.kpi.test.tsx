@@ -7,7 +7,7 @@ import type { AdminApiClient, AdminPageProps, EffectivePermissionsState } from "
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 
 const TICKETS = [{ id: "t-1", ticketName: "通票甲", weekdayPriceCent: 9900, weekendPriceCent: 12900, holidayPriceCent: 15900, status: "active", stockQuantity: null }];
-const TEMPLATES = [{ id: "tpl-1", name: "入园1次", entitlementType: "entry", status: "active" }];
+const TEMPLATES = [{ id: "tpl-1", name: "成人票1次", entitlementType: "entry", status: "active" }];
 const RULES = [{ id: "pr-1", ticketTypeId: "t-1", variantType: "student", priceMode: "derive_from_calendar_price", discountRate: 80, weekdayPriceCent: null, status: "active" }];
 
 function makeApi(): AdminApiClient {
@@ -39,11 +39,13 @@ function renderPage(extra: Partial<AdminPageProps> = {}) {
 }
 
 describe("TicketingPoliciesPage 英文全清 + ticket_type 域内引用可点", () => {
-  it("权益模板表的权益类型渲染为中文（entry→入园），不含英文码", async () => {
+  // 第十八批 CW 段第 429 条 429-R1（ENUM:36「权益类型」行「入场、游乐、酒水（赠饮/兑换券）……」）：entry 显示「入场」，三份 HTML 都没有「入园」。
+  it("权益模板表的权益类型渲染为中文（entry→入场），不含英文码", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("entitlement-templates-table")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("entitlement-template-tpl-1").querySelectorAll("td")[1]?.textContent).toBe("入场"));
     const table = screen.getByTestId("entitlement-templates-table").textContent ?? "";
-    expect(table).toContain("入园");
+    expect(table).not.toContain("入园");
     expect(table).not.toContain("entry");
   });
 
@@ -71,13 +73,16 @@ describe("TicketingPoliciesPage 行明细抽屉（三业务表整行可点·零�
     expect(text).not.toContain("active");
   });
 
-  it("点权益模板行 -> 抽屉权益类型为中文（入园），无英文码", async () => {
+  it("点权益模板行 -> 抽屉权益类型为中文（入场），无英文码", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("entitlement-template-tpl-1")).toBeTruthy());
     fireEvent.click(screen.getByTestId("entitlement-template-tpl-1"));
-    const text = screen.getByTestId("row-detail-drawer").textContent ?? "";
-    expect(text).toContain("入园1次");
-    expect(text).toContain("入园");
+    const drawer = screen.getByTestId("row-detail-drawer");
+    const typeField = Array.from(drawer.querySelectorAll(".admin-drawer-field")).find((field) => field.querySelector("dt")?.textContent === "权益类型");
+    expect(typeField?.querySelector("dd")?.textContent).toBe("入场");
+    const text = drawer.textContent ?? "";
+    expect(text).toContain("成人票1次");
+    expect(text).not.toContain("入园");
     expect(text).not.toContain("entry");
   });
 

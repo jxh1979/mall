@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.34
+// 文件版本：V0.35
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -991,6 +991,36 @@ class M010RegressionTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM staff_attendance_records WHERE user_id=? AND punch_type='check_in'",Long.class,employee.userId())).isZero();
     }
 
+    /** 第十八批 CW 段第 446 条 446-R1 并入工作手机核时原件（控制席自定 87；PGM:287「……日期时间等，必须全部为中文，不得出现任何英文」）：
+     *  主管代补报后经后台提交核时，审批原件写员工与代补报主管的「姓名（账号）」（第十八批裁决 100）、时刻为北京时间到分钟。修复前是「员工 u_…」「…T…Z」「代补报主管 u_…」。 */
+    @Test void receiptReviewOriginalShowsNamesAndBeijingMinutesOverHttp() throws Exception {
+        var value=pendingReceipt();owner(value.employee());
+        var context=phoneAttendance.currentContext();
+        Instant actual=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        var original=new StaffWorkPhoneAttendanceService.ReceiptRequest(key(),value.device(),context.id(),null,"boot",1000L,
+                actual,"charging_disconnect",null,null);
+        phoneAttendance.returned(terminals.findByDeviceId(value.device()).orElseThrow(),Instant.now(),false);
+        var next=profile(null);
+        jdbc.update("UPDATE terminal_devices SET staff_id=?,bound_at=? WHERE device_id=?",next.id(),java.sql.Timestamp.from(Instant.now()),value.device());
+        Instant now=Instant.now();
+        repository.saveProfile(new StaffProfileRecord("p_"+key(),"m010_p",null,manager,"代补主管",null,null,null,"approved",manager,now,null,"active",now,now));
+        actor(manager,"platform_admin",null);verifyPhone(value.device());shiftReviewer();
+        phoneAttendance.recover(new StaffWorkPhoneAttendanceService.RecoveryRequest(original,"原员工事件未传完，手机已交班","原领用编号和设备交接记录已核对"));
+        var session=org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                .authentication(SecurityContextHolder.getContext().getAuthentication());
+        String body=json.writeValueAsString(Map.of("idempotency_key",key(),"shift_id",value.shift().id(),"actual_at",actual.toString(),
+                "reason","核实原领用时刻","handover_evidence","原员工和交接人员已核实原时刻"));
+        String reviewId=com.jayway.jsonpath.JsonPath.read(mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/v1/staff/attendance/receipt-events/"+original.eventId()+"/review")
+                .with(session).header("X-Terminal-Type","web").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(body))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8),"$.data.review_id");
+        String reason=reviews.findSupervisorReviewById(reviewId).orElseThrow().reason();
+        var minute=java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(com.complex.platform.common.LocalZone.ID);
+        assertThat(reason).startsWith("员工 回归姓名（"+value.employee().userId()+"）；").contains("拟确认实际时间 "+minute.format(actual))
+                .contains("代补报主管 代补主管（"+manager+"）").doesNotContainPattern("\\dT\\d");
+    }
+
     record PendingReceipt(StaffProfileRecord employee,StaffShiftRecord shift,String device,StaffWorkPhoneAttendanceService.Event event) {}
 
     PendingReceipt pendingReceipt() {
@@ -1021,6 +1051,8 @@ class M010RegressionTests {
         var value=pendingReceipt();String boss=shiftReviewer();
         String original=jdbc.queryForObject("SELECT payload::text FROM staff_work_phone_events WHERE id=?",String.class,value.event().id());
         var request=receiptReviewRequest(value);var draft=receiptReviews.submit(value.event().id(),request);
+        // 推出项 §1 第 8 处（收尾复核 CW-2；裁决 23「平常下班没还的仍显示在用」）：领用未结束的核时原件写「仍在领用」，不打印 null。
+        assertThat(reviews.findSupervisorReviewById(draft.reviewId()).orElseThrow().reason()).contains("至 仍在领用）").doesNotContain("null");
         assertThat(receiptReviews.submit(value.event().id(),request).id()).isEqualTo(draft.id());
         assertReceiptDayPending(value);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM staff_attendance_records WHERE user_id=?",Long.class,value.employee().userId())).isZero();

@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -250,6 +250,9 @@ class HrApprovalChainJdbcIntegrationTests {
         StaffAdjustmentAppealRecord appeal = service.submitAdjustmentAppeal(adjustmentId,
                 new StaffAdjustmentAppealRequest(key(), "当日已报备"));
         assertThat(appeal.status()).isEqualTo("pending");
+        // 第十八批 CW 段第 446 条 446-R1（PGM:287）：申诉审批原件写申诉人「姓名（账号）」（第十八批裁决 100）、金额写元；原扣罚单号属单据号保留。修复前只写「员工申诉扣罚 adj_…」。
+        assertThat(jdbc.queryForObject("SELECT reason FROM supervisor_review_decisions WHERE review_id = ?", String.class, appeal.reviewId()))
+                .contains("员工 链测员工（" + employee + "） 申诉扣罚（原扣罚单 " + adjustmentId + "，2099-09，40.00 元，原事由 绩效扣分）：当日已报备");
         List<ApprovalChainNode> nodes = reviews.chain(appeal.reviewId());
         assertThat(nodes.stream().filter(n -> ApprovalChainNode.MAIN_LINE.equals(n.lineCode())).map(ApprovalChainNode::approverId).toList())
                 .containsExactly(superiors.get(0), superiors.get(1), superiors.get(2));

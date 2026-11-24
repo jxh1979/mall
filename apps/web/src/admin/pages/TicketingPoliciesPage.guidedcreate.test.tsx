@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -205,8 +205,8 @@ describe("TicketingPoliciesPage 引导式新建票种", () => {
   });
 
   // 第十八批 AH 段 217-R1 并入第 217 条补充（ENUM:36 权益类型「入场、游乐、酒水（赠饮/兑换券）……」；契约 EntitlementTemplateRequest.entitlement_type
-  //   枚举）：通用「新建模板」权益类型只留 ENUM:36 有、契约有、后端收的入园、游乐；ride（游乐项目）即游乐、bar（酒吧）不是权益类型，去掉。
-  it("217 补充 新建模板：权益类型下拉只有入园、游乐", async () => {
+  //   枚举）：通用「新建模板」权益类型只留 ENUM:36 有、契约有、后端收的入场、游乐；ride（游乐项目）即游乐、bar（酒吧）不是权益类型，去掉。
+  it("217 补充 新建模板：权益类型下拉只有入场、游乐", async () => {
     renderPage(vi.fn(async () => ({} as unknown)));
     const tplForm = await templateFormReady();
     const typeOptions = Array.from((tplForm.getByLabelText("权益类型") as HTMLSelectElement).options).map((o) => o.value);
