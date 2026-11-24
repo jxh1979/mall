@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -2081,7 +2081,8 @@ class AmusementServiceTests {
                 status,
                 templateId,
                 Map.of("min_age", 12),
-                "point_" + key
+                "point_" + key,
+                null
         ));
     }
 
@@ -2919,7 +2920,7 @@ class AmusementServiceTests {
                     current.deviceId(), current.staffId(), current.verificationResult(), current.failureReason(),
                     current.evidenceAttachmentIds(), current.createdAt(), current.verifiedPeople(),
                     current.direction(), now, current.entryVerificationId(),
-                    current.entitlementId(), current.locationPointId()));
+                    current.entitlementId(), current.locationPointId(), current.merchantId()));
             snapshotOccupied.computeIfPresent("proj|"+entry.projectId(),(key,count)->Math.max(count-entry.verifiedPeople(),0));
             saveVerification(exitRecord);
             return true;
@@ -3048,7 +3049,8 @@ class AmusementServiceTests {
                     .map(v -> new AmusementVerificationListItem(
                             v.id(), v.projectId(), v.sessionId(), v.deviceId(), v.staffId(),
                             v.verificationResult(), v.verifiedPeople(), v.direction(), v.createdAt(),
-                            v.releasedAt(), v.entryVerificationId(), v.entitlementId(), v.locationPointId(), null))
+                            v.releasedAt(), v.entryVerificationId(), v.entitlementId(), v.locationPointId(), null,
+                            projects.containsKey(v.projectId()) ? projects.get(v.projectId()).projectName() : null, v.merchantId()))
                     .toList();
         }
 

@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
@@ -167,7 +167,7 @@ export function AmusementVerificationRecordsPage({ api, setGlobalError, navigate
           label: "项目",
           value: (
             <TraceLink navigateTo={navigateTo} pageId="ADM-GOV-001" objectId={row.projectId}>
-              {display(projectNameById.get(String(row.projectId ?? "")) ?? row.projectId)}
+              {display(projectNameById.get(String(row.projectId ?? "")) ?? row.projectName ?? row.projectId)}
             </TraceLink>
           ),
         },
@@ -290,7 +290,7 @@ export function AmusementVerificationRecordsPage({ api, setGlobalError, navigate
               >
                 <td>{directionLabel(row.direction)}</td>
                 <td>{cnDate(row.createdAt)}</td>
-                <td>{display(projectNameById.get(String(row.projectId ?? "")) ?? row.projectId)}</td>
+                <td>{display(projectNameById.get(String(row.projectId ?? "")) ?? row.projectName ?? row.projectId)}</td>
                 <td>{display(sessionNameById.get(String(row.sessionId ?? "")) ?? row.sessionId)}</td>
                 <td>{formatBusinessStatus(row.verificationResult)}</td>
                 <td>{display(row.verifiedPeople)}</td>

@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.44
+// 文件版本：V0.45
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -192,6 +192,9 @@ public class SupervisorReviewService {
                     List.of("reason"), "active", "one_level_up"),
             // 第十八批 CF 段第 404 条 404-R1（BSM:1300「确需补录的一律须附证据……并经主管复核后方生效」）：游乐巡检点位补录由提交人的直接上级复核。
             new SupervisorReviewPolicyRecord("manual_backfill_amusement_inspection_point", "amusement.inspection.point_backfill", 0, 1, true,
+                    List.of("reason"), "active", "one_level_up"),
+            // 第十八批 DA 段第 435 条（第十八批裁决 99②「经提交人的直接上级批准后生效」）：游乐项目改正所属商户由提交人的直接上级复核。
+            new SupervisorReviewPolicyRecord("amusement_project_merchant_change", "amusement.project.merchant_change", 0, 1, true,
                     List.of("reason"), "active", "one_level_up"),
             // HP-P01（BSM L1438「免费放行和减免须经物业主管审批」）：恒阻断；最终审批人须经角色持有停车减免审批权限（物业主管）。
             new SupervisorReviewPolicyRecord("parking_release_waive", "parking.release.waive", 0, 1, true,

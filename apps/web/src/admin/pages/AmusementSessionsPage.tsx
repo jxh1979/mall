@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -15,6 +15,7 @@ import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { RowActions, type RowAction } from "../components/RowActions";
 import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailEntry";
 import { AmusementOverCapacityPolicySection } from "./AmusementOverCapacityPolicySection";
+import { AmusementProjectMerchantChange } from "./AmusementProjectMerchantChange";
 
 const SESSION_MANAGE = ["amusement.session.manage"];
 // V341（R-12 软删）：权益绑定停用/恢复走 manage；删除审批走 approve（只授平台最高管理员）。
@@ -28,6 +29,8 @@ const TEXT = {
   loadFailed: "游乐项目与场次读取失败",
   nameRequired: "场次名称不能为空。",
   projectNameRequired: "项目名称不能为空。",
+  projectMerchantRequired: "请选择所属游乐商户。",
+  noAmusementMerchant: "还没有可选的游乐商户：请先到商户档案建一家游乐业态商户（游乐公司自己经营的，也建一家合作方式为「自营」的游乐商户）再选。",
   focusClear: "清除筛选，返回全部",
   entitlementTitle: "项目权益绑定",
   entitlementHint: "绑定决定该项目现场核销接受哪些权益类型。停用即存档：记录留库、前台不再显示、随时可恢复；彻底删除须填理由并由平台最高管理员批准。",
@@ -123,6 +126,9 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
   const [endEvidence, setEndEvidence] = React.useState<Array<{id: string; name: string}>>([]);
   const [projectName, setProjectName] = React.useState("新游乐项目");
   const [projectCapacity, setProjectCapacity] = React.useState("");
+  // 第十八批 DA 段 435-R1（BSM:1932；同类先例 BSM:1017「各处填写「所属酒吧」时从已引进的酒吧商户里下拉选择」）：平台侧新建必选所属游乐商户（第十八批裁决 99①）。
+  const [projectMerchantId, setProjectMerchantId] = React.useState("");
+  const [amusementMerchants, setAmusementMerchants] = React.useState<Array<{ id: string; merchantName?: string; archivedAt?: string | null; deleteStatus?: string }>>([]);
   const [formError, setFormError] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [projectSubmitting, setProjectSubmitting] = React.useState(false);
@@ -241,6 +247,23 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
       { action: decision }, `amusement_project_entitlement_delete_${decision}`);
   }
 
+  // 435-R1：商户账号只看得到、只能建本商户项目，不显示所属游乐商户；平台侧必选所属游乐商户；取数失败或还没有游乐商户时下拉为空，提交被拦并提示先建游乐商户；项目表按含已存档的全集写商户名（已-15）。
+  const platformSide = !user.merchantId;
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority"; // 435-R2：最高权限本人提交改正所属商户即生效（第十八批裁决 99②）。
+  const canListMerchants = platformSide && hasPermissions(effectivePermissions, ["merchant.profile.view"]);
+  React.useEffect(() => {
+    if (!canListMerchants) return;
+    let current = true;
+    void api.get<unknown>("/api/v1/platform/merchants?merchantType=amusement&includeArchived=true").catch(() => []).then((data) => {
+      const rows = Array.isArray(data) ? data : (data as { items?: unknown } | null)?.items;
+      if (current) setAmusementMerchants(Array.isArray(rows) ? rows as Array<{ id: string; merchantName?: string; archivedAt?: string | null; deleteStatus?: string }> : []);
+    });
+    return () => { current = false; };
+  }, [api, canListMerchants]);
+  const selectableMerchants = amusementMerchants.filter((row) => !row.archivedAt && row.deleteStatus !== "approved");
+  const merchantLabel = (merchantId?: string | null) =>
+    merchantId ? amusementMerchants.find((row) => row.id === merchantId)?.merchantName ?? merchantId : display(merchantId);
+
   const { loading, error, reload } = useAdminResource(
     async () => {
       const canViewVerifications = hasPermissions(effectivePermissions, ["amusement.verification.view"]);
@@ -273,6 +296,7 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
       projectName,
       capacity: numericCapacity,
       openStatus: "open",
+      ...(projectMerchantId ? { merchantId: projectMerchantId } : {}),
     };
     try {
       const result = await api.post<unknown>("/api/v1/amusement/projects", request);
@@ -425,8 +449,9 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
         <PermissionButton permissionsState={effectivePermissions} permissions={SESSION_MANAGE} data-testid="amusement-price-ref-save" onClick={() => void saveInternalPriceItem()}>保存</PermissionButton>
       </div>
       {priceRefError ? <div className="admin-form-error" data-testid="amusement-price-ref-error">{priceRefError}</div> : null}
+      <AmusementProjectMerchantChange api={api} setActionResult={setActionResult} effectivePermissions={effectivePermissions} projects={projects} merchants={selectableMerchants} merchantNames={amusementMerchants} isMaster={isMaster} onChanged={reload} />
       </>}
-      <div className="admin-table-scroll"><table className="admin-table" data-testid="amusement-projects-table"><thead><tr><th>项目</th><th>编码</th><th>容量</th><th>状态</th><th>内部结算价目录条目</th><th>详情</th></tr></thead><tbody>{projects.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`amusement-project-row-${row.id}`} onClick={() => openProjectDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openProjectDetail(row); } }}><td>{display(row.projectName)}</td><td>{display(row.projectCode)}</td><td>{display(row.capacity)}</td><td>{formatBusinessStatus(row.status)}</td><td>{row.catalogItemCode || "不引用（不参与域内结算）"}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看项目详情" onClick={(event) => { event.stopPropagation(); openProjectDetail(row); }}>查看详情</button></td></tr>)}</tbody></table></div>
+      <div className="admin-table-scroll"><table className="admin-table" data-testid="amusement-projects-table"><thead><tr><th>项目</th><th>编码</th><th>容量</th>{platformSide ? <th>所属游乐商户</th> : null}<th>状态</th><th>内部结算价目录条目</th><th>详情</th></tr></thead><tbody>{projects.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`amusement-project-row-${row.id}`} onClick={() => openProjectDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openProjectDetail(row); } }}><td>{display(row.projectName)}</td><td>{display(row.projectCode)}</td><td>{display(row.capacity)}</td>{platformSide ? <td>{merchantLabel(row.merchantId)}</td> : null}<td>{formatBusinessStatus(row.status)}</td><td>{row.catalogItemCode || "不引用（不参与域内结算）"}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看项目详情" onClick={(event) => { event.stopPropagation(); openProjectDetail(row); }}>查看详情</button></td></tr>)}</tbody></table></div>
       <AmusementOverCapacityPolicySection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} projects={projects} />
     </>
   );
@@ -574,11 +599,16 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
           {
             title: "项目信息",
             description: "填写项目名称与容量，项目名称必填、容量取不小于 0 的数字。",
-            validate: () => (!projectName.trim() ? TEXT.projectNameRequired : null),
+            validate: () => (!projectName.trim() ? TEXT.projectNameRequired
+              : platformSide && !projectMerchantId ? (selectableMerchants.length ? TEXT.projectMerchantRequired : TEXT.noAmusementMerchant) : null),
             content: (
               <>
                 <label>项目名称<input data-testid="amusement-project-name" value={projectName} onChange={(event) => setProjectName(event.target.value)} /></label>
                 <label>项目硬安全容量<input data-testid="amusement-project-capacity" value={projectCapacity} onChange={(event) => setProjectCapacity(event.target.value)} /></label>
+                {platformSide ? <label>所属游乐商户<select data-testid="amusement-project-merchant" value={projectMerchantId} onChange={(event) => setProjectMerchantId(event.target.value)}>
+                  <option value="">请选择所属游乐商户</option>
+                  {selectableMerchants.map((row) => <option key={row.id} value={row.id}>{row.merchantName ?? row.id}</option>)}
+                </select></label> : null}
               </>
             ),
           },
@@ -586,6 +616,7 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
         summary={[
           { label: "项目名称", value: projectName.trim() || "未填写" },
           { label: "项目容量", value: String(Math.max(0, Number(projectCapacity) || 0)) },
+          ...(platformSide ? [{ label: "所属游乐商户", value: merchantLabel(projectMerchantId) }] : []),
         ]}
       />
       <GuidedFlowModal

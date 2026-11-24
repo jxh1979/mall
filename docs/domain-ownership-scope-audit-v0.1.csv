@@ -26,6 +26,7 @@ amusement_over_capacity_policy,direct,project_id,project_id column on amusement_
 amusement_park_wide_fault_actions,direct,project_id,project_id column on amusement_park_wide_fault_actions,ready for project/merchant scoped query enforcement,V0.07,covered
 amusement_park_wide_faults,direct,project_id,project_id column on amusement_park_wide_faults,ready for project/merchant scoped query enforcement,V0.07,covered
 amusement_project_entitlements,direct,project_id,project_id column on amusement_project_entitlements,ready for project/merchant scoped query enforcement,V0.07,covered
+amusement_project_merchant_change_requests,direct,project_id,project_id column on amusement_project_merchant_change_requests,ready for project/merchant scoped query enforcement,V0.07,covered
 amusement_project_rules,direct,project_id,project_id column on amusement_project_rules,ready for project/merchant scoped query enforcement,V0.07,covered
 amusement_projects,direct,merchant_id,merchant_id column on amusement_projects,ready for project/merchant scoped query enforcement,V0.07,covered
 amusement_queue_entries,direct,project_id,project_id column on amusement_queue_entries,ready for project/merchant scoped query enforcement,V0.07,covered

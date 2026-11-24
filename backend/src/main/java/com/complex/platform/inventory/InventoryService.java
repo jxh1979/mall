@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -3786,12 +3786,15 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
             return;
         }
         String itemId = "arap_trf_" + o.id();
+        // 第十八批 DA 段第 436 条 436-R1（第十八批裁决 18「之后办理、赔偿应付、逾期工单都按单上的项目」；裁决 55「所有应付都先走付款确认」）：
+        // 货款应付记单上的所属项目，截止日按收货方营业日：收货方是酒吧的按该酒吧营业日，其他按单上项目所在综合体营业日
+        // （BSM:1682；与同单赔偿应付 InventoryTransferFlowService.postPayable 同口径）。
         financeRepository.appendArApItem(new com.complex.platform.finance.ArApItemRecord(
                 itemId, "ARAP-TRF-" + o.id(), "payable",
                 o.fromOwnerId(), "inventory_transfer", o.id(),
                 amountCent, 0L, amountCent, "CNY",
-                days().merchantBusinessDate(null, o.toOwnerId(), now), null, "pending_payment",
-                now, now, o.toOwnerId()));
+                days().merchantBusinessDate(o.projectId(), o.toOwnerId(), now), null, "pending_payment",
+                now, now, o.toOwnerId(), o.projectId()));
         financeRepository.saveArApItemSource(new com.complex.platform.finance.ArApItemSourceRecord(
                 "arap_src_trf_" + o.id(), itemId, "inventory_transfer", o.id(), amountCent, now));
     }

@@ -435,7 +435,7 @@ class AmusementJdbcIntegrationTests {
                 "success", null, List.of(), day1, 1, "ent_a1", "pt_a"));
         repository.saveVerification(new AmusementVerificationRecord(
                 "amv_a_exit1", "amu_proj_a", "amu_sess_a", "cred", "dev_a", "staff_a",
-                "success", null, List.of(), day1, 1, "exit", day1, "amv_a_entry1", "ent_a1", "pt_a"));
+                "success", null, List.of(), day1, 1, "exit", day1, "amv_a_entry1", "ent_a1", "pt_a", null));
         repository.saveVerification(AmusementVerificationRecord.entry(
                 "amv_a_entry2", "amu_proj_a", "amu_sess_a", "cred", "dev_a", "staff_a",
                 "success", null, List.of(), day2, 1, "ent_a2", "pt_a"));

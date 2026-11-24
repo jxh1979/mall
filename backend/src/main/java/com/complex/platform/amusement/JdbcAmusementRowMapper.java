@@ -199,7 +199,8 @@ final class JdbcAmusementRowMapper {
                 instant(rs, "released_at"),
                 rs.getString("entry_verification_id"),
                 rs.getString("entitlement_id"),
-                rs.getString("location_point_id")
+                rs.getString("location_point_id"),
+                rs.getString("merchant_id")
         );
     }
 
@@ -301,7 +302,9 @@ final class JdbcAmusementRowMapper {
                 rs.getString("entry_verification_id"),
                 rs.getString("entitlement_id"),
                 rs.getString("location_point_id"),
-                rs.getString("linked_ticket_no")
+                rs.getString("linked_ticket_no"),
+                rs.getString("project_name"),
+                rs.getString("merchant_id")
         );
     }
 
