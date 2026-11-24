@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
@@ -58,8 +58,17 @@ public class TicketRewardService {
         if(event.credentialId()==null) return;
         record Use(String order,String parent,int slot,int index,String type,String project,String member,
                    String holder,String entitlementType,String compensation,Instant at){}
+        // 第十八批 DG 段 460-R1（BSM:746「多次票按每次实际核销次份归属」「同一人次不得重复计算」；第十八批裁决 83「游乐票的「一次」即一个营业日（场次）」）：
+        // 按营业日计次的游乐票，次份按同一人份原票各游乐设施合计的第几个入场营业日编号——同一营业日各设施并为一份，隔天换设施另记一份。
+        // 被冲正的营业日仍占号，免得后面的编号前挪、撞上仍有效的那份；其余票种仍按该条权益第几次核销。
         List<Use> uses=jdbc.query("""
-            SELECT e.order_id,e.parent_ticket_id,e.slot_index,e.used_times,e.ticket_type_id,o.project_id,
+            SELECT e.order_id,e.parent_ticket_id,e.slot_index,
+              CASE WHEN v.amusement_verification_id IS NOT NULL AND e.consumption_window='unlimited_in_day' THEN
+                (SELECT CAST(count(DISTINCT a.business_date) AS INTEGER) FROM entitlement_business_day_activations a
+                   JOIN issued_entitlements s ON s.id=a.entitlement_id
+                  WHERE s.parent_ticket_id=e.parent_ticket_id AND s.slot_index=e.slot_index AND s.compensation_item_id IS NULL
+                    AND a.business_date<=(SELECT av.business_date FROM amusement_verifications av WHERE av.id=v.amusement_verification_id))
+              ELSE e.used_times END,e.ticket_type_id,o.project_id,
               cp.customer_id,h.holder_customer_id,e.entitlement_type,e.compensation_item_id,v.created_at
             FROM ticket_verifications v JOIN issued_entitlements e ON e.id=v.entitlement_id
               JOIN ticket_orders o ON o.id=e.order_id
