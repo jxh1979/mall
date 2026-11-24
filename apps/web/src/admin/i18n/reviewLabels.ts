@@ -81,6 +81,7 @@ export const REVIEW_LABELS: Record<string, string> = {
   // 第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录复核动作。
   "amusement.inspection.point_backfill": "游乐巡检点位补录",
   "amusement.project.merchant_change": "改正游乐项目所属商户",   // 第十八批 DA 段第 435 条 435-R2（第十八批裁决 99②）
+  "customer.stored_value.counter_topup_reversal": "柜台充值撤销", stored_value_counter_topup_reversal_request: "柜台充值撤销申请",   // 第十八批 CT 段第 424 条（第十八批裁决 105 A4）
   manual_backfill: "人工补录单",
   // 第十八批 I 段第 87 条 87-R1：会建复核单的其余动作码。码闭集三路：① evaluate（SupervisorReviewService 策略表）；
   // ② 准入闸（V068/V099/V541 中 outcome=block 且有 @GuardedAction(admissionAction) 的行）；③ AccessService 直接建单。

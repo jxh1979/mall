@@ -245,6 +245,12 @@ public final class FieldLabels {
         p("pos_transaction_no", "POS 流水号");
         p("payment_intent_id", "支付意向单");
         p("payment_method", "支付方式");
+        // 第十八批 CT 段第 424 条（第十八批裁决 105）：柜台开卡充值发卡状态、储值台账收款人、柜台充值撤销申请
+        p("issuance_status", "发卡状态");
+        p("counter_cashier", "收款人");
+        p("reversal_request_id", "撤销申请编号");
+        p("reversal_request_status", "撤销申请状态");
+        p("reversible", "可撤销");
         p("sales_channel", "销售渠道");
         p("customer_paid_at", "客人付款时间");
         p("fee_layer", "费用层");

@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -45,6 +45,12 @@ class SensitiveLocationHeadersTest {
     )) {
       assertEquals(listOf("31.2304", "121.4737"), geo(path), path)
     }
+  }
+
+  /** 第十八批 CT 段 424-R3：柜台开卡充值同属现场收款，与后端、网页端同一闭集。 */
+  @Test
+  fun counterTopupCarriesCurrentLocation() {
+    assertEquals(listOf("31.2304", "121.4737"), geo("/api/v1/loyalty/stored-value/counter-topup"))
   }
 
   @Test

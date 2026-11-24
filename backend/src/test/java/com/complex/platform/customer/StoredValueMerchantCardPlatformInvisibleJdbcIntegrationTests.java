@@ -41,9 +41,11 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>421-R3（BSM:833「平台各岗位（含最高权限）一律看不到商户级卡的卡号、持卡人、余额与充值、退款流水」）：财务退款列表与详情对平台管理员、最高权限
  *       不出现商户级卡待退本金事项（详情 404 REFUND_NOT_FOUND），发卡商户本商户账号照看。</li>
  *   <li>422-R1（BSM:833「平台方……按工商登记合计持股过半的商户，不得发行商户级卡，只能使用综合体通用卡。」）：当日生效的已批准分红方案平台方比例过半，
- *       打开发卡与客人充值都 409 MERCHANT_CARD_PLATFORM_MAJORITY；恰好一半的照常开。</li>
+ *       打开发卡与发卡商户柜台开卡充值都 409 MERCHANT_CARD_PLATFORM_MAJORITY；恰好一半的照常开。</li>
  *   <li>423-R1（ENUM:86 改句「其扣款顺序由发卡商户自定、由发卡商户在商户后台自行设置」；BSM:833「商户级卡是否可退、退多少比例由发卡商户自设规则」）：
  *       发卡、扣款顺序与退款规则只由发卡商户本商户账号设置、查看，两处保存互不冲掉；平台管理员、最高权限 403 MERCHANT_SCOPE_REQUIRED，别家商户 403。</li>
+ *   <li>第十八批裁决 105 A2（J424-10 操作员原话「商户发的卡和我们什么关系都没有也看不到」；BSM:833「商户级卡的发行、充值、余额与退款完全由发卡商户
+ *       自行办理，不经平台」）：客人端给商户级卡充值一律 409 STORED_VALUE_MERCHANT_COUNTER_ONLY「商户卡请到发卡商户门店柜台充值」，不建支付意向、不建卡。</li>
  * </ul>
  * 真库、真实接口、真实授权链、蛇形键；本类开测试事务、结束回滚，被拒的请求放在各用例最后。
  */
@@ -127,7 +129,7 @@ class StoredValueMerchantCardPlatformInvisibleJdbcIntegrationTests {
     }
 
     /**
-     * 422-R1：当日生效的已批准分红方案平台方比例 8000（过半）——发卡商户打开发卡 409、库里仍未开；库里直接开着时客人充值（开卡即发卡）也 409、不建卡。
+     * 422-R1：当日生效的已批准分红方案平台方比例 8000（过半）——发卡商户打开发卡 409、库里仍未开；库里直接开着时发卡商户柜台开卡充值也 409、不建卡（第十八批裁决 105 A2 起客人端不给商户卡充值）。
      * 平台方比例恰好 5000（不过半）的商户照常打开发卡。修复前打开发卡 403 PLATFORM_SCOPE_REQUIRED（商户账号设不了），客人充值照常建卡。
      */
     @Test
@@ -143,6 +145,28 @@ class StoredValueMerchantCardPlatformInvisibleJdbcIntegrationTests {
                 Integer.class, merchantX)).isZero();
 
         jdbc.update("INSERT INTO stored_value_merchant_refund_rules (merchant_id, card_issuance_enabled) VALUES (?, TRUE)", merchantX);
+        Map<String, Object> counterTopup = new LinkedHashMap<>();
+        counterTopup.put("idempotency_key", "cl-ct-" + UUID.randomUUID());
+        counterTopup.put("phone", f.phone);
+        counterTopup.put("amount_cent", 1000);
+        counterTopup.put("payment_method", "cash");
+        RequestPostProcessor cashier = staffs.staff("usr_cl_ct_" + f.suffix, "staff", f.projectId, merchantX, "customer.stored_value.topup");
+        mockMvc.perform(post("/api/v1/loyalty/stored-value/counter-topup").with(cashier).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(counterTopup)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("MERCHANT_CARD_PLATFORM_MAJORITY"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_stored_value_accounts WHERE customer_id = ? AND merchant_id = ?",
+                Integer.class, f.customerId, merchantX)).isZero();
+    }
+
+    /**
+     * 第十八批裁决 105 A2（J424-10 操作员原话「商户发的卡和我们什么关系都没有也看不到」；BSM:833「商户级卡的发行、充值、余额与退款完全由发卡商户自行办理，
+     * 不经平台」）：发卡已开通的商户，客人端给其商户卡充值 409 STORED_VALUE_MERCHANT_COUNTER_ONLY「商户卡请到发卡商户门店柜台充值」，
+     * 不建商户卡支付意向、不建卡。修复前 200：建 stored_value_topup_merchant 支付意向并开卡。
+     */
+    @Test
+    void customerCannotTopupMerchantCard() throws Exception {
+        jdbc.update("INSERT INTO stored_value_merchant_refund_rules (merchant_id, card_issuance_enabled) VALUES (?, TRUE)", merchantX);
         Map<String, Object> topup = new LinkedHashMap<>();
         topup.put("idempotency_key", "cl-topup-" + UUID.randomUUID());
         topup.put("project_id", f.projectId);
@@ -150,7 +174,10 @@ class StoredValueMerchantCardPlatformInvisibleJdbcIntegrationTests {
         topup.put("amount_cent", 1000);
         topup.put("channel", "wechat");
         f.customerPost("/api/v1/customer/stored-value/topup", topup).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail_code").value("MERCHANT_CARD_PLATFORM_MAJORITY"));
+                .andExpect(jsonPath("$.detail_code").value("STORED_VALUE_MERCHANT_COUNTER_ONLY"))
+                .andExpect(jsonPath("$.message").value("商户卡请到发卡商户门店柜台充值"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM finance_payment_intents WHERE business_order_type = 'stored_value_topup_merchant'"
+                + " AND business_order_id = ?", Integer.class, f.customerId)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_stored_value_accounts WHERE customer_id = ? AND merchant_id = ?",
                 Integer.class, f.customerId, merchantX)).isZero();
     }
@@ -173,11 +200,11 @@ class StoredValueMerchantCardPlatformInvisibleJdbcIntegrationTests {
         return JsonPath.read(body, "$.data.items[*].id");
     }
 
-    /** 另一家商户（与 X 同项目）；platformShareBps 大于 0 时插一条当日生效的已批准分红方案。 */
+    /** 另一家游乐商户（与 X 同项目；酒吧不发行商户级卡，判-7）；platformShareBps 大于 0 时插一条当日生效的已批准分红方案。 */
     private String merchant(String tag, int platformShareBps) {
         String id = "merchant_cl_" + tag + "_" + f.suffix;
         jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at, project_id)"
-                + " VALUES (?, ?, 'bar', 'active', now(), now(), ?)", id, "商户卡测试酒吧" + tag, f.projectId);
+                + " VALUES (?, ?, 'amusement', 'active', now(), now(), ?)", id, "商户卡测试游乐商户" + tag, f.projectId);
         if (platformShareBps > 0) {
             dividendPlan(id, platformShareBps);
         }

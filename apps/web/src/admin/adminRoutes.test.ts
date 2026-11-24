@@ -65,3 +65,10 @@ describe("adminRoutes 菜单名不夹英文（第 267 条收尾复核）", () =>
     expect(adminRoutes.filter((route) => route.label === "只读经营分析")).toHaveLength(1);
   });
 });
+
+// 第十八批 CT 段第 424 条（第十八批裁决 105 推出项 D5，规矩 37）：ADM-CUS-006 菜单名写明开卡充值。
+describe("ADM-CUS-006 菜单名", () => {
+  it("为「储值开卡与退卡」", () => {
+    expect(adminRoutes.find((route) => route.pageId === "ADM-CUS-006")?.label).toBe("储值开卡与退卡");
+  });
+});

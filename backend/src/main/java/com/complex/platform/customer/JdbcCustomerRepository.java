@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -1252,12 +1252,13 @@ class JdbcCustomerRepository implements CustomerRepository {
         return jdbcTemplate.query("""
                 SELECT t.id, t.account_id, t.customer_id, t.txn_type, t.amount_cent, t.balance_after_cent, t.payment_intent_id, t.reason,
                        t.idempotency_key, t.created_at, t.paid_at, t.principal_cent, t.bonus_cent, t.original_txn_id,
-                       CASE WHEN t.txn_type = 'topup' THEN COALESCE(b.payment_channel, fpi.channel) END AS payment_channel,
+                       CASE WHEN t.txn_type = 'topup' THEN COALESCE(b.payment_channel, fpi.channel, ct.payment_method) END AS payment_channel,
                        m.id AS merchant_id, m.merchant_name
                   FROM customer_stored_value_transactions t
                   LEFT JOIN customer_stored_value_accounts a ON a.id = t.account_id
                   LEFT JOIN stored_value_topup_batches b ON b.id = t.id
                   LEFT JOIN finance_payment_intents fpi ON fpi.id = t.payment_intent_id
+                  LEFT JOIN stored_value_counter_topups ct ON ct.txn_id = t.id
                   LEFT JOIN ticket_payment_intents tpi ON tpi.id = t.id
                   LEFT JOIN ticket_orders o ON o.id = tpi.business_order_id
                   LEFT JOIN bar_bill_settlements bs ON t.txn_type = 'consume' AND a.merchant_id IS NULL

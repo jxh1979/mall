@@ -77,6 +77,8 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
             Map.entry("amusement_business_day_config", "SELECT project_id FROM amusement_business_day_configs WHERE id = :id"),
             // 第十八批 DA 段第 435 条：游乐项目改正所属商户申请取申请时记下的综合体项目。
             Map.entry("amusement_project_merchant_change_request", "SELECT project_id FROM amusement_project_merchant_change_requests WHERE id = :id"),
+            // 第十八批 CT 段第 424 条（第十八批裁决 105 A4）：柜台充值撤销申请按所办综合体（通用卡）判；商户卡无项目。
+            Map.entry("stored_value_counter_topup_reversal_request", "SELECT project_id FROM stored_value_counter_topup_reversal_requests WHERE id = :id"),
             Map.entry("bar_bill", "SELECT m.project_id FROM bar_bills b JOIN merchants m ON m.id = b.bar_id WHERE b.id = :id"),
             // 第十八批 AK 段第 221 条 221-R1：沽清、长期下架、解除沽清的复核单取商品所属酒吧（merchants.id＝bar_id）的项目。
             Map.entry("bar_product", "SELECT m.project_id FROM bar_products p JOIN merchants m ON m.id = p.bar_id WHERE p.id = :id"),

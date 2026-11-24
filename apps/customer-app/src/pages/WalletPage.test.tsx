@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -38,6 +38,11 @@ const merchantCard = {
   updatedAt: "",
 };
 
+// 424-R1：客人可开通的综合体（listProjects）。
+const PROJECT_1 = { projectId: "prj_1", projectName: "一号综合体", address: null, intro: null, announcement: null, businessHours: [] };
+const PROJECT_2 = { ...PROJECT_1, projectId: "prj_2", projectName: "二号综合体" };
+const PROJECT_3 = { ...PROJECT_1, projectId: "prj_3", projectName: "三号综合体" };
+
 const RULES = { cardScope: "merchant", projectId: null, merchantId: "m1", bonusBps: 0, consumeOrder: "bonus_first",
   consumeOrderText: "先扣赠送金、后扣本金", bonusRuleText: "赠送金不可提现、不退现", refundRuleText: "可退卡，按剩余本金的 80% 退回",
   refundAllowed: true, refundRatioBps: 8000 };
@@ -48,15 +53,24 @@ function makeService(overrides: Record<string, unknown> = {}): CustomerService {
     getStoredValueTransactions: vi.fn().mockResolvedValue([]),
     getStoredValueTopupRules: vi.fn().mockResolvedValue(RULES),
     listMerchantCardExitNotices: vi.fn().mockResolvedValue([]),
+    listProjects: vi.fn().mockResolvedValue([PROJECT_1]),
     topupStoredValue: vi.fn(),
     settleStoredValueTopup: vi.fn(),
     ...overrides,
   } as unknown as CustomerService;
 }
 
-async function chooseMerchantCardAndAmount() {
-  await screen.findAllByText(/商户卡（m1）/);
+// 第十八批裁决 105 A2（J424-10，操作员原话「商户发的卡和我们什么关系都没有也看不到」；BSM:833「客人在客人端仍可查看本人名下的商户级卡」）：
+// 选中商户卡时不出现金额与支付入口、只显示余额；再选通用卡填金额。
+async function merchantCardBalanceOnlyThenGeneralAmount() {
+  await waitFor(() => expect(screen.queryByTestId("wallet-pick-svacc_m1")).not.toBeNull());
   fireEvent.click(screen.getByTestId("wallet-pick-svacc_m1"));
+  await waitFor(() => expect(screen.queryByTestId("wallet-topup-merchant-counter-only")?.textContent ?? "").toContain("商户卡请到发卡商户门店柜台充值"));
+  expect(screen.queryByLabelText("充值金额（元）")).toBeNull();
+  expect(screen.queryByLabelText("充值支付方式")).toBeNull();
+  expect(screen.queryByTestId("wallet-topup-pay")).toBeNull();
+  expect(screen.getByText("余额 ¥30.00")).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("wallet-pick-svacc_prj"));
   await waitFor(() => expect(screen.queryByTestId("wallet-topup-rules")?.textContent ?? "").toContain("先扣赠送金、后扣本金"));
   fireEvent.change(screen.getByLabelText("充值金额（元）"), { target: { value: "50" } });
   await waitFor(() => expect(screen.getByTestId("wallet-topup-pay")).not.toBeDisabled());
@@ -85,32 +99,27 @@ describe("WalletPage", () => {
 
   // ENUM「储值卡的消费扣款顺序、赠送金的性质与退卡口径，须在客人充值之前告知」。
   it("topupRulesShownBeforeTopup：选卡后先读该卡的充值规则并展示，读不到不许充值", async () => {
-    // 商户卡的规则读得到、通用卡的读不到。
-    const rules = vi.fn().mockImplementation(async (scope: { merchantId?: string }) => {
-      if (scope.merchantId) return RULES;
-      throw new Error("网络异常");
-    });
+    // 通用卡第一次读不到、再选时读得到；商户卡不读（第十八批裁决 105 A2）。
+    const rules = vi.fn().mockRejectedValueOnce(new Error("网络异常")).mockResolvedValue(RULES);
     const service = makeService({ getStoredValueTopupRules: rules });
     render(<WalletPage service={service} />);
-    await chooseMerchantCardAndAmount();
-    expect(rules).toHaveBeenCalledWith({ projectId: undefined, merchantId: "m1" });
-    const text = screen.getByTestId("wallet-topup-rules").textContent ?? "";
-    for (const item of ["先扣赠送金、后扣本金", "赠送金不可提现、不退现", "可退卡，按剩余本金的 80% 退回"]) expect(text).toContain(item);
-
-    fireEvent.click(screen.getByTestId("wallet-pick-svacc_prj"));
-    await waitFor(() => expect(rules).toHaveBeenCalledWith({ projectId: "prj_1", merchantId: undefined }));
     await waitFor(() => expect(screen.queryByTestId("wallet-topup-rules")?.textContent ?? "").toContain("充值规则暂时读不到"));
     expect(screen.getByTestId("wallet-topup-pay")).toBeDisabled();
+
+    await merchantCardBalanceOnlyThenGeneralAmount();
+    expect(rules).toHaveBeenLastCalledWith({ projectId: "prj_1", merchantId: undefined });
+    const text = screen.getByTestId("wallet-topup-rules").textContent ?? "";
+    for (const item of ["先扣赠送金、后扣本金", "赠送金不可提现、不退现", "可退卡，按剩余本金的 80% 退回"]) expect(text).toContain(item);
   });
 
   it("按选择的渠道发起线上充值，未配置时显示「支付暂不可用，未扣款」、不报到账", async () => {
     const topup = vi.fn().mockResolvedValue({ id: "pay-1", gatewayStatus: "NOT_CONFIGURED", paymentUrl: null, launch: null });
     const service = makeService({ topupStoredValue: topup });
     render(<WalletPage service={service} />);
-    await chooseMerchantCardAndAmount();
+    await merchantCardBalanceOnlyThenGeneralAmount();
     fireEvent.change(screen.getByLabelText("充值支付方式"), { target: { value: "alipay" } });
     fireEvent.click(screen.getByTestId("wallet-topup-pay"));
-    await waitFor(() => expect(topup).toHaveBeenCalledWith({ merchantId: "m1", projectId: undefined, amountCent: 5000, channel: "alipay" }));
+    await waitFor(() => expect(topup).toHaveBeenCalledWith({ projectId: "prj_1", merchantId: undefined, amountCent: 5000, channel: "alipay" }));
     await waitFor(() => expect(screen.queryByTestId("wallet-topup-unavailable")?.textContent ?? "").toContain("支付暂不可用，未扣款"));
     expect(screen.queryByText("充值已到账")).toBeNull();
   });
@@ -129,15 +138,30 @@ describe("WalletPage", () => {
     const accounts = vi.fn().mockResolvedValue([projectCard, merchantCard]);
     const service = makeService({ topupStoredValue: topup, settleStoredValueTopup: settle, getStoredValueAccounts: accounts });
     render(<WalletPage service={service} />);
-    await chooseMerchantCardAndAmount();
+    await merchantCardBalanceOnlyThenGeneralAmount();
     fireEvent.click(screen.getByTestId("wallet-topup-pay"));
     await waitFor(() => expect(openPayment).toHaveBeenCalledWith("https://pay.example.com/c?no=1"));
     expect(settle).not.toHaveBeenCalled();
     act(() => resume());
-    await waitFor(() => expect(settle).toHaveBeenCalledWith({ paymentIntentId: "pay-1", merchantId: "m1", projectId: undefined }));
+    await waitFor(() => expect(settle).toHaveBeenCalledWith({ paymentIntentId: "pay-1", projectId: "prj_1", merchantId: undefined }));
     await waitFor(() => expect(screen.queryByText("充值已到账")).not.toBeNull());
     await waitFor(() => expect(accounts).toHaveBeenCalledTimes(2));
     expect(setItem).not.toHaveBeenCalled();
+  });
+
+  // 第十八批裁决 105 A2（J424-10，操作员原话「商户发的卡和我们什么关系都没有也看不到」）：客人端不给商户级卡在线充值；
+  // 「我的余额」照旧列商户卡余额与逐笔记录（BSM:833「客人在客人端仍可查看本人名下的商户级卡」）。
+  it("merchantCardCounterOnly：选商户卡不读充值规则、不出充值入口，写明到发卡商户门店柜台充值", async () => {
+    const service = makeService();
+    render(<WalletPage service={service} />);
+    await waitFor(() => expect(screen.queryByTestId("wallet-pick-svacc_m1")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("wallet-pick-svacc_m1"));
+    await waitFor(() => expect(service.getStoredValueTransactions).toHaveBeenCalledWith("svacc_m1", 1));
+    expect(service.getStoredValueTopupRules).not.toHaveBeenCalledWith(expect.objectContaining({ merchantId: "m1" }));
+    expect(screen.getByTestId("wallet-topup-merchant-counter-only").textContent).toContain("商户卡请到发卡商户门店柜台充值");
+    expect(screen.queryByTestId("wallet-topup-pay")).toBeNull();
+    expect(screen.queryByLabelText("充值金额（元）")).toBeNull();
+    expect(screen.getByText("余额 ¥30.00")).toBeInTheDocument();
   });
 
   // ENUM「发卡商户退租……前，必须提前公告告知持卡消费者……（可用到哪天、能否退、退多少比例、怎么退、找谁退），公告须在客人手机应用、
@@ -191,8 +215,46 @@ describe("WalletPage", () => {
     expect(screen.getByText("本金 ¥10.00 · 赠送金 ¥20.00 · 酒吧账单退款")).toBeInTheDocument();
   });
 
+  // 第十八批 CT 段 424-R1（BSM:833「客人可充值到余额」；ENUM:86「……须在客人充值之前告知」）：名下没有该综合体通用卡时列出可开通的通用卡，
+  // 选中即读该综合体通用卡的充值规则，按综合体发起、不带商户（支付成功入账才开卡，裁决 105 A1）。
+  it("opensGeneralCardOnFirstTopup：名下无卡时列出可开通的综合体通用卡，读规则后充值即开卡", async () => {
+    const rules = vi.fn().mockResolvedValue({ ...RULES, cardScope: "general", projectId: "prj_1", merchantId: null,
+      consumeOrderText: "先扣本金、后扣赠送金" });
+    const topup = vi.fn().mockResolvedValue({ id: "pay-1", gatewayStatus: "NOT_CONFIGURED", paymentUrl: null, launch: null });
+    const service = makeService({ getStoredValueAccounts: vi.fn().mockResolvedValue([]), getStoredValueTopupRules: rules,
+      topupStoredValue: topup });
+    render(<WalletPage service={service} />);
+    await waitFor(() => expect(screen.queryByTestId("wallet-open-general-prj_1")).not.toBeNull());
+    expect(screen.getByText(/综合体通用卡（一号综合体）· 未开卡，首次充值即开通/)).toBeInTheDocument();
+    await waitFor(() => expect(rules).toHaveBeenCalledWith({ projectId: "prj_1" }));
+    await waitFor(() => expect(screen.queryByTestId("wallet-topup-rules")?.textContent ?? "").toContain("先扣本金、后扣赠送金"));
+    expect(service.getStoredValueTransactions).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("充值金额（元）"), { target: { value: "50" } });
+    await waitFor(() => expect(screen.getByTestId("wallet-topup-pay")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("wallet-topup-pay"));
+    await waitFor(() => expect(topup).toHaveBeenCalledWith({ projectId: "prj_1", amountCent: 5000, channel: "wechat" }));
+    expect(topup.mock.calls[0]![0]).not.toHaveProperty("merchantId");
+  });
+
+  it("名下已有该综合体通用卡（任何状态）的不再列开通", async () => {
+    const service = makeService({ getStoredValueAccounts: vi.fn().mockResolvedValue([{ ...projectCard, status: "closed" }, merchantCard]),
+      listProjects: vi.fn().mockResolvedValue([PROJECT_1, PROJECT_2]) });
+    render(<WalletPage service={service} />);
+    await waitFor(() => expect(screen.queryByTestId("wallet-open-general-prj_2")).not.toBeNull());
+    expect(screen.queryByTestId("wallet-open-general-prj_1")).toBeNull();
+  });
+
+  it("客人端已暂停服务的综合体不列开通", async () => {
+    const service = makeService({ getStoredValueAccounts: vi.fn().mockResolvedValue([]),
+      listProjects: vi.fn().mockResolvedValue([PROJECT_2, PROJECT_3]) });
+    render(<WalletPage service={service} projectOpen={(projectId) => projectId !== "prj_3"} />);
+    await waitFor(() => expect(screen.queryByTestId("wallet-open-general-prj_2")).not.toBeNull());
+    expect(screen.queryByTestId("wallet-open-general-prj_3")).toBeNull();
+  });
+
   it("shows empty state when the customer has no stored-value cards", async () => {
-    render(<WalletPage service={makeService({ getStoredValueAccounts: vi.fn().mockResolvedValue([]) })} />);
+    render(<WalletPage service={makeService({ getStoredValueAccounts: vi.fn().mockResolvedValue([]),
+      listProjects: vi.fn().mockResolvedValue([]) })} />);
     await waitFor(() => expect(screen.getAllByText("暂无储值卡").length).toBeGreaterThan(0));
   });
 });

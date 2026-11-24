@@ -1,4 +1,4 @@
-# 会员忠诚度 · 储值开发设计 V0.08（付费会员已废止）
+# 会员忠诚度 · 储值开发设计 V0.09（付费会员已废止）
 
 > 生成日期：2026-06-24。性质：**据当前实现回填（source-driven）**——`LoyaltyService` 与 `StoredValueService` 已有部分后端能力，但与现行 HTML 仍有明确差距；`MembershipService` 已不存在，付费会员表已由 V290 删除。本文只记录当前代码事实和待改造差距，业务口径以三份 HTML 和现行会员、积分、储值 PRD 为准。
 
@@ -103,6 +103,7 @@ ENUM「等级与成长值」条现文：「成长值与可用积分是两套独�
 - `refund`：退卡/退款。
 - `freeze`/`unfreeze`：账户冻结/解冻（速查表"账户可冻结/解冻"）。
 - 客人端端点 `customer/stored-value/{topup,settle,consume,account}`（MemberWalletController）。
+- 开卡（第十八批 CT 段第 424 条，2026-11-24；第十八批裁决 105，2026-12-08）：建卡仍只走 `loadOrCreateAccountForUpdate`（入账时建卡，卡范围＝客人＋项目＋商户唯一）：线上充值 `StoredValueService.topup` 只建支付意向、不建卡，支付成功由 `settleTopupInternal` 入账时开卡（`settleTopup`、`settleTopupFromGateway` 不再要求卡已存在；A1）；`topup` 第一行对带商户的充值 409 `STORED_VALUE_MERCHANT_COUNTER_ONLY`，客人端不给商户级卡充值（A2）。客人端「我的余额」对名下还没有通用卡的综合体按综合体发起充值、付成功即开通用卡（424-R1、424-R2）。柜台开卡充值（424-R3）：`StoredValueCounterTopupService`（`LoyaltyController` 的 `counterTopupStoredValue`、`getStoredValueCounterTopupRules`、`listStoredValueCounterTopupProjects`）按账号分支——商户账号只办本账号所属商户的卡（项目为空），先过发卡闸 `MerchantCardIssuanceEligibility.requireIssuable`（酒吧商户 409 `MERCHANT_CARD_BAR_NOT_ISSUABLE`，先于持股判断，判-7）；不挂商户的账号办所选综合体的通用卡（A3，`generalCardProject` 校验可触及且已启用），另写该笔充值批次并经 `finance.StoredValueCounterTopupLedgerEntries.recordGeneralCardTopup` 记该综合体预收（内部核算 `stored_value_topup`），重开已销户通用卡时清零旧批次剩余本金。两路都现金或 POS 收款，不建财务支付意向、即时入账并拆本金与赠送金；定位闸 `SensitiveLocationGuard.checkAny` 在幂等之前，商户卡列本商户主项目与已批准经营项目、通用卡列所选综合体（D2）；读规则另回发卡状态（`StoredValueCounterTopupRulesView`，D7）。收款方式、POS 流水号与收款人记在 V854 `stored_value_counter_topups`，V855 起该表 `merchant_id` 可空、加 `project_id`、`prepaid_item_id`（`JdbcStoredValueCounterTopupRepository`）；`JdbcCustomerRepository.listStoredValueTransactionViews` 与 `StoredValueLedgerService` 的充值支付通路取批次通路、支付意向渠道、柜台收款方式中第一个非空的，台账另给收款人「姓名（账号）」与 POS 流水号（D3）；已销户的卡再办即同一行改回 active 后入账。柜台充值撤销（A4）：`StoredValueCounterTopupReversalService`（`listMine`、`request`、`withdraw`、`decided`），V855 `stored_value_counter_topup_reversal_requests` 状态 `pending_approval` →（批准）`approved`／（驳回）`rejected`／（申请人撤回）`withdrawn`，同一笔只许一个待审批、一个已批准；申请进主管复核策略 `stored_value_counter_topup_reversal`（直接上级一级、按涉钱），最高权限本人申请即撤销；申请时与执行时卡内本金、赠送金须仍足额，否则 409 `STORED_VALUE_COUNTER_TOPUP_USED`；批准即记 `adjust` 冲正流水扣回本金与赠送金，通用卡另 `takeBackFromBatches` 扣回批次本金并经 `StoredValueCounterTopupLedgerEntries.reverseGeneralCardTopup` 对预收行记红冲行（溯源原行、金额取反）。
 - 账户仍只有单一 `balance_cent`，没有本金/赠送金双科目；充值流水没有每笔支付成功时的支付通路费率与规则版本快照。
 - 商户级卡仍允许 `fundOwnership=platform_collect`，消费时形成平台应付商户；这与 HTML“平台不代收、不介入商户级卡资金归属”冲突，必须作为实现差距移除，不能提升为业务规则。
 

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotentReplayContext;
@@ -54,9 +54,10 @@ public class StoredValueService {
     private static final String EVENT_COUNTER_REFUND = "stored_value.counter_refund";
     private static final String EVENT_CONSUME_REVERSAL = "stored_value.consume_reversal";
     private static final String NOTIFICATION_DOMAIN = "stored_value";
-    private static final String NOTIFICATION_EVENT_TOPUP = "topup";
+    // 第十八批 CT 段 424-R3：柜台开卡充值（StoredValueCounterTopupService）同发「储值充值到账」短信，下两项包内可见。
+    static final String NOTIFICATION_EVENT_TOPUP = "topup";
     private static final String NOTIFICATION_EVENT_CONSUME = "consume";
-    private static final String STORED_VALUE_TOPUP_TEMPLATE = "sms.stored_value.topup";
+    static final String STORED_VALUE_TOPUP_TEMPLATE = "sms.stored_value.topup";
     private static final String STORED_VALUE_CONSUME_TEMPLATE = "sms.stored_value.consume";
     // TK-21-R1：账户关闭/注销时商户卡应退本金事项 → 通知发卡商户联系人。
     private static final String NOTIFICATION_EVENT_PENDING_REFUND = "pending_refund";
@@ -141,23 +142,26 @@ public class StoredValueService {
     // ============================================================
 
     /**
-     * 发起充值：创建一笔 finance 支付意图（status=created），返回该支付意图。此时余额不变。
-     * 客户端按真实渠道拉起信息支付，再由 {@link #settleTopup} 向渠道核验成功回执并入账。
-     * merchantId 非空=给商户级卡充值；柜台 POS 确认仍由独立的线下确认入口办理。
+     * 发起充值：创建一笔 finance 支付意图（status=created），返回该支付意图。此时余额不变、不建卡；支付成功入账时开卡
+     * （第十八批裁决 105 A1，J424-08「付成功才开卡」）。客户端按真实渠道拉起信息支付，再由 {@link #settleTopup} 向渠道核验成功回执并入账。
+     * 只给综合体通用卡充值：merchantId 非空一律 409 STORED_VALUE_MERCHANT_COUNTER_ONLY（第十八批裁决 105 A2，J424-10），
+     * 商户级卡由发卡商户门店柜台开卡充值（StoredValueCounterTopupService）；柜台 POS 确认仍由独立的线下确认入口办理。
      */
     @Transactional
     @GuardedAction(capability = "customer.stored_value.topup", permission = "customer.stored_value.topup")
     public PaymentIntentRecord topup(String customerId, String projectId, String merchantId, long amountCent,
                                      String channel, String idempotencyKey) {
+        // 第十八批裁决 105 A2（J424-10 操作员原话「商户发的卡和我们什么关系都没有也看不到」；BSM:833「商户级卡的发行、充值、余额与退款完全由
+        // 发卡商户自行办理，不经平台」）：客人端不给商户级卡充值。放在第一行，所有调用方都过此闸；客人端「平台方持股过半」闸随之不再触达。
+        if (trimToNull(merchantId) != null) {
+            throw ApiException.conflict("STORED_VALUE_MERCHANT_COUNTER_ONLY", "商户卡请到发卡商户门店柜台充值");
+        }
         if (amountCent <= 0) {
             throw ApiException.badRequest("VALIDATION_FAILED", "金额必须大于 0");
         }
         requireClientIdempotencyKey(idempotencyKey);
         requireCustomer(customerId);
-        // 发卡资格门控（AUD-061）：商户卡充值前须发卡商户已开通「发卡资格」、且平台方合计持股不过半（422-R1），默认关→拒。通用卡不受限。
-        requireCardIssuanceEnabled(merchantId);
-        // 提前建账户（active），充值入账时复用（开卡即从商户配置定格资金模式）。
-        var card = loadOrCreateAccountForUpdate(customerId, projectId, merchantId);
+        // 第十八批裁决 105 A1（J424-08「付成功才开卡」）：发起时不建卡、不读卡；支付成功入账（settleTopupInternal）时才开卡。
         String key = idempotencyKey == null || idempotencyKey.isBlank()
                 ? "sv_topup_" + UUID.randomUUID() : idempotencyKey;
         // B1d⑤ 资金归属：商户卡走 stored_value_topup_merchant（finance 据此把预收记入发卡商户，按开关结算）；
@@ -176,7 +180,7 @@ public class StoredValueService {
         PaymentIntentRecord intent = financeService.createPaymentIntent(new PaymentIntentRequest(
                 scopedTopupKey, null, null, businessOrderType, customerId, amountCent, "CNY",
                 channel == null || channel.isBlank() ? "wechat" : channel, null,
-                merchantId, effectiveFundOwnership(card)));
+                merchantId, null));
         // AUD-058 + AUD 复核 P1-1②：把本次充值的卡范围（customer/project/merchant）绑定到支付意图，settle 只认此绑定范围入账。
         // bind「冲突即校验一致」：同一支付意图已绑定的卡范围与本次不同 → 抛 409（不再 DO UPDATE 静默改绑）；完全一致才幂等放过。
         if (repository.bindStoredValueTopupIntent(intent.id(), customerId, projectId, merchantId, now()) == 0) {
@@ -206,10 +210,9 @@ public class StoredValueService {
         if (paymentGateway == null || !paymentGateway.isGatewayEnabled()) {
             throw ApiException.conflict("PAYMENT_GATEWAY_UNAVAILABLE", "支付渠道未启用");
         }
-        CustomerStoredValueAccountRecord card = repository.findStoredValueAccount(customerId, projectId, merchantId)
-                .orElseThrow(() -> ApiException.notFound("STORED_VALUE_ACCOUNT_NOT_FOUND", "储值卡不存在"));
-        financeService.confirmOnlinePaymentIntent(paymentIntentId, merchantId,
-                merchantId == null ? null : effectiveFundOwnership(card));
+        // 第十八批裁决 105 A1：首次入账即开卡（settleTopupInternal），此处不要求卡已存在；商户卡意向（A2 后建不出，历史兜底）才懒读卡取定格资金模式。
+        financeService.confirmOnlinePaymentIntent(paymentIntentId, merchantId, merchantId == null ? null
+                : repository.findStoredValueAccount(customerId, projectId, merchantId).map(this::effectiveFundOwnership).orElse(null));
         return settleTopupInternal(customerId, projectId, merchantId, paymentIntentId, true);
     }
 
@@ -221,10 +224,10 @@ public class StoredValueService {
     public CustomerStoredValueTransactionRecord settleTopupFromGateway(String paymentIntentId) {
         StoredValueTopupIntentScope bound = repository.findStoredValueTopupIntent(paymentIntentId)
                 .orElseThrow(() -> ApiException.badRequest("VALIDATION_FAILED", "该支付意向不属于储值充值"));
-        CustomerStoredValueAccountRecord card = repository.findStoredValueAccount(bound.customerId(), bound.projectId(), bound.merchantId())
-                .orElseThrow(() -> ApiException.notFound("STORED_VALUE_ACCOUNT_NOT_FOUND", "储值卡不存在"));
-        financeService.confirmOnlinePaymentIntent(paymentIntentId, bound.merchantId(),
-                bound.merchantId() == null ? null : effectiveFundOwnership(card));
+        // 第十八批裁决 105 A1：同 settleTopup，首次入账即开卡；商户卡意向才懒读卡。
+        financeService.confirmOnlinePaymentIntent(paymentIntentId, bound.merchantId(), bound.merchantId() == null ? null
+                : repository.findStoredValueAccount(bound.customerId(), bound.projectId(), bound.merchantId())
+                        .map(this::effectiveFundOwnership).orElse(null));
         return settleTopupInternal(bound.customerId(), bound.projectId(), bound.merchantId(), paymentIntentId, false);
     }
 
@@ -1240,15 +1243,15 @@ public class StoredValueService {
     private static final String TOPUP_BONUS_TEXT = "每笔充值拆为本金与赠送金两段分别记账。";
     private static final String TOPUP_REFUND_TEXT = "退卡只退未消费的本金，赠送金不退现、未使用部分按活动规则作废或收回。";
 
-    /** 第十八批第 11 条：某时点生效的赠送比例版本——商户级卡按发卡商户（不看项目），综合体通用卡按项目。 */
-    private java.util.Optional<CustomerRepository.StoredValueBonusVersion> bonusVersion(String projectId, String merchantId, Instant at) {
+    /** 第十八批第 11 条：某时点生效的赠送比例版本——商户级卡按发卡商户（不看项目），综合体通用卡按项目。424-R3 柜台开卡充值复用（包内可见）。 */
+    java.util.Optional<CustomerRepository.StoredValueBonusVersion> bonusVersion(String projectId, String merchantId, Instant at) {
         return merchantId == null
                 ? repository.findEffectiveStoredValueBonus(TicketRewardConfigService.STORED_VALUE_BONUS, projectId, null, at)
                 : repository.findEffectiveStoredValueBonus(TicketRewardConfigService.MERCHANT_CARD_BONUS, null, merchantId, at);
     }
 
-    /** 发卡资格门控：商户卡（merchantId 非空）充值前须平台方合计持股不过半（422-R1）且发卡商户已开通发卡资格，默认关→拒。通用卡不受限。 */
-    private void requireCardIssuanceEnabled(String merchantId) {
+    /** 发卡资格门控：商户卡（merchantId 非空）充值前须平台方合计持股不过半（422-R1）且发卡商户已开通发卡资格，默认关→拒。通用卡不受限。424-R3 柜台开卡充值同一闸（包内可见）。 */
+    void requireCardIssuanceEnabled(String merchantId) {
         if (merchantId == null) {
             return;
         }
@@ -1339,13 +1342,14 @@ public class StoredValueService {
         return detail;
     }
 
-    private void notifyStoredValueAfterCommit(CustomerStoredValueTransactionRecord txn,
-                                              CustomerStoredValueAccountRecord account,
-                                              String event,
-                                              String templateCode,
-                                              String idempotencyKey,
-                                              long amountCent,
-                                              long balanceAfterCent) {
+    // 424-R3 柜台开卡充值复用（包内可见）。
+    void notifyStoredValueAfterCommit(CustomerStoredValueTransactionRecord txn,
+                                      CustomerStoredValueAccountRecord account,
+                                      String event,
+                                      String templateCode,
+                                      String idempotencyKey,
+                                      long amountCent,
+                                      long balanceAfterCent) {
         if (notificationService == null) {
             return;
         }
@@ -1619,7 +1623,8 @@ public class StoredValueService {
                         "储值账户不存在或已被删除"));
     }
 
-    private CustomerStoredValueAccountRecord loadOrCreateAccountForUpdate(String customerId, String projectId, String merchantId) {
+    // 424-R3 柜台开卡充值复用（包内可见）。
+    CustomerStoredValueAccountRecord loadOrCreateAccountForUpdate(String customerId, String projectId, String merchantId) {
         return repository.findStoredValueAccountForUpdate(customerId, projectId, merchantId)
                 .orElseGet(() -> {
                     Instant now = now();
@@ -1639,9 +1644,9 @@ public class StoredValueService {
                 account.principalCent(), account.bonusCent());
     }
 
-    /** CG-06a：按两段写回，余额 = 本金 + 赠送金。 */
-    private CustomerStoredValueAccountRecord withSplit(CustomerStoredValueAccountRecord account,
-                                                       long principalCent, long bonusCent, String status, Instant now) {
+    /** CG-06a：按两段写回，余额 = 本金 + 赠送金。424-R3 柜台开卡充值复用（包内可见）。 */
+    CustomerStoredValueAccountRecord withSplit(CustomerStoredValueAccountRecord account,
+                                               long principalCent, long bonusCent, String status, Instant now) {
         return new CustomerStoredValueAccountRecord(account.id(), account.customerId(), account.projectId(),
                 account.merchantId(), principalCent + bonusCent, status, account.createdAt(), now,
                 account.fundOwnership(), principalCent, bonusCent);

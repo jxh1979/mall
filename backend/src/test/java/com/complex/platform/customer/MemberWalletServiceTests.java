@@ -42,15 +42,15 @@ class MemberWalletServiceTests {
         StoredValueService service = new StoredValueService(repo, finance, audit(), gatewayRouter(true), null, null,
                 Clock.fixed(T0, ZoneOffset.UTC));
 
-        // 发起充值：仅建支付意图（created），余额不变。
+        // 发起充值：仅建支付意图（created），不建卡（第十八批裁决 105 A1：付成功才开卡）。
         PaymentIntentRecord intent = service.topup("c1", null, null, 10_000L, "wechat", "topup-1");
         assertThat(intent.status()).isEqualTo("created");
-        assertThat(repo.storedValue.get("c1|null|null").balanceCent()).isZero();
+        assertThat(repo.storedValue.get("c1|null|null")).isNull();
 
-        // 支付未成功时入账被拒（不凭空加余额）。
+        // 支付未成功时入账被拒（不凭空加余额，也不出卡）。
         assertThatThrownBy(() -> service.settleTopup("c1", null, null, intent.id()))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PAYMENT_NOT_SUCCEEDED"));
-        assertThat(repo.storedValue.get("c1|null|null").balanceCent()).isZero();
+        assertThat(repo.storedValue.get("c1|null|null")).isNull();
 
         // 支付成功后入账：余额 +10000。
         finance.markPaymentIntentSucceeded(intent.id());
@@ -199,9 +199,7 @@ class MemberWalletServiceTests {
         finance.markPaymentIntentSucceeded(p.id());
         service.settleTopup("c1", null, null, p.id());
         service.configureMerchantCard("m1", true, "merchant_prepaid");
-        PaymentIntentRecord m = service.topup("c1", null, "m1", 3_000L, "wechat", "tp-m1");
-        finance.markPaymentIntentSucceeded(m.id());
-        service.settleTopup("c1", null, "m1", m.id());
+        settleMerchantCard(service, finance, repo, "m1", 3_000L, "tp-m1");
 
         assertThat(repo.storedValue.get("c1|null|null").balanceCent()).isEqualTo(8_000L);
         assertThat(repo.storedValue.get("c1|null|m1").balanceCent()).isEqualTo(3_000L);
@@ -224,9 +222,7 @@ class MemberWalletServiceTests {
         StoredValueService service = new StoredValueService(repo, finance, audit(), gatewayRouter(true), null, null,
                 Clock.fixed(T0, ZoneOffset.UTC));
         platformCollectRule(repo, "m1");
-        PaymentIntentRecord m = service.topup("c1", null, "m1", 5_000L, "wechat", "tp-m1r");
-        finance.markPaymentIntentSucceeded(m.id());
-        service.settleTopup("c1", null, "m1", m.id());
+        settleMerchantCard(service, finance, repo, "m1", 5_000L, "tp-m1r");
 
         // 商户 m1 配「不可退」→ 退款被拒，余额不动。
         service.configureMerchantRefundRule("m1", false, 10000);
@@ -376,22 +372,24 @@ class MemberWalletServiceTests {
     // ============================================================
 
     @Test
-    void merchantCardTopupRejectedWithoutIssuanceThenAllowedAfterPlatformEnables() {
+    void merchantCardTopupRejectedOnCustomerSideEvenAfterIssuanceEnabled() {
+        // 第十八批裁决 105 A2（J424-10）：客人端不给商户卡充值——发卡开没开都 409 STORED_VALUE_MERCHANT_COUNTER_ONLY，不建支付意向、不建卡；
+        // 发卡资格闸改由柜台开卡充值覆盖（StoredValueCounterTopupJdbcIntegrationTests）。通用卡照常发起。
         InMemoryRepo repo = seeded();
         FakeFinance finance = new FakeFinance();
         StoredValueService service = new StoredValueService(repo, finance, audit(), gatewayRouter(true), null, null,
                 Clock.fixed(T0, ZoneOffset.UTC));
         assertThatThrownBy(() -> service.topup("c1", null, "mX", 5_000L, "wechat", "tp-noissue"))
                 .isInstanceOfSatisfying(ApiException.class,
-                        e -> assertThat(e.code()).isEqualTo("STORED_VALUE_CARD_ISSUANCE_DISABLED"));
-        // 通用卡不受发卡资格约束。
-        service.topup("c1", null, null, 1_000L, "wechat", "tp-prjok");
-        // 平台开通发卡资格后 → 商户卡可充。
+                        e -> assertThat(e.code()).isEqualTo("STORED_VALUE_MERCHANT_COUNTER_ONLY"));
         service.configureMerchantCard("mX", true, "merchant_prepaid");
-        PaymentIntentRecord m = service.topup("c1", null, "mX", 5_000L, "wechat", "tp-issued");
-        finance.markPaymentIntentSucceeded(m.id());
-        service.settleTopup("c1", null, "mX", m.id());
-        assertThat(repo.storedValue.get("c1|null|mX").balanceCent()).isEqualTo(5_000L);
+        assertThatThrownBy(() -> service.topup("c1", null, "mX", 5_000L, "wechat", "tp-issued"))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.code()).isEqualTo("STORED_VALUE_MERCHANT_COUNTER_ONLY"));
+        assertThat(finance.intents).isEmpty();
+        assertThat(repo.storedValue.get("c1|null|mX")).isNull();
+        service.topup("c1", null, null, 1_000L, "wechat", "tp-prjok");
+        assertThat(finance.intents).hasSize(1);
     }
 
     @Test
@@ -404,9 +402,7 @@ class MemberWalletServiceTests {
         assertThatThrownBy(() -> platform.configureMerchantCard("mX", true, "platform_collect"))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_FAILED"));
         platformCollectRule(repo, "mX");
-        PaymentIntentRecord m = platform.topup("c1", null, "mX", 5_000L, "wechat", "tp-frz");
-        finance.markPaymentIntentSucceeded(m.id());
-        platform.settleTopup("c1", null, "mX", m.id());
+        settleMerchantCard(platform, finance, repo, "mX", 5_000L, "tp-frz");
         assertThat(repo.storedValue.get("c1|null|mX").fundOwnership()).isEqualTo("platform_collect");
         // 后台改为商户预收 → 已发卡不变（仍 platform_collect）。
         platform.configureMerchantCard("mX", true, "merchant_prepaid");
@@ -438,16 +434,12 @@ class MemberWalletServiceTests {
         StoredValueService service = new StoredValueService(repo, finance, audit(), gatewayRouter(true), null, null,
                 Clock.fixed(T0, ZoneOffset.UTC));
         platformCollectRule(repo, "mPC");
-        PaymentIntentRecord m = service.topup("c1", null, "mPC", 5_000L, "wechat", "tp-pc");
-        finance.markPaymentIntentSucceeded(m.id());
-        service.settleTopup("c1", null, "mPC", m.id());
+        settleMerchantCard(service, finance, repo, "mPC", 5_000L, "tp-pc");
         CustomerStoredValueTransactionRecord consumed = service.consumeInternal("c1", null, "mPC", 2_000L, "buy", "cs-pc");
         assertThat(finance.merchantPayables).containsExactly("mPC|" + consumed.id() + "|2000");
 
         service.configureMerchantCard("mPP", true, "merchant_prepaid");
-        PaymentIntentRecord m2 = service.topup("c1", null, "mPP", 5_000L, "wechat", "tp-pp");
-        finance.markPaymentIntentSucceeded(m2.id());
-        service.settleTopup("c1", null, "mPP", m2.id());
+        settleMerchantCard(service, finance, repo, "mPP", 5_000L, "tp-pp");
         service.consumeInternal("c1", null, "mPP", 1_000L, "buy", "cs-pp");
         assertThat(finance.merchantPayables).hasSize(1);
     }
@@ -459,18 +451,14 @@ class MemberWalletServiceTests {
         StoredValueService service = new StoredValueService(repo, finance, audit(), gatewayRouter(true), null, null,
                 Clock.fixed(T0, ZoneOffset.UTC));
         service.configureMerchantCard("mPP", true, "merchant_prepaid");
-        PaymentIntentRecord m = service.topup("c1", null, "mPP", 5_000L, "wechat", "tp-refuse");
-        finance.markPaymentIntentSucceeded(m.id());
-        service.settleTopup("c1", null, "mPP", m.id());
+        settleMerchantCard(service, finance, repo, "mPP", 5_000L, "tp-refuse");
         assertThatThrownBy(() -> service.refund("c1", null, "mPP", 1_000L, "r", false, "rf-prepaid"))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.code()).isEqualTo("STORED_VALUE_MERCHANT_PREPAID_REFUND_IN_STORE"));
         assertThat(repo.storedValue.get("c1|null|mPP").balanceCent()).isEqualTo(5_000L);
 
         platformCollectRule(repo, "mPC");
-        PaymentIntentRecord m2 = service.topup("c1", null, "mPC", 5_000L, "wechat", "tp-pcref");
-        finance.markPaymentIntentSucceeded(m2.id());
-        service.settleTopup("c1", null, "mPC", m2.id());
+        settleMerchantCard(service, finance, repo, "mPC", 5_000L, "tp-pcref");
         service.refund("c1", null, "mPC", 5_000L, "refund", true, "rf-pc");
         assertThat(repo.storedValue.get("c1|null|mPC").balanceCent()).isZero();
     }
@@ -481,6 +469,18 @@ class MemberWalletServiceTests {
     // ============================================================
     // helpers
     // ============================================================
+
+    /**
+     * 第十八批裁决 105（A1、A2）：客人端不再给商户卡发起充值，发起也不再建卡。商户卡入账前提（已绑定卡范围、已付成功的支付意向）直接落在替身
+     * finance 与内存仓上，入账照走 settleTopup——首次入账即开卡、开卡时定格资金模式。
+     */
+    private static void settleMerchantCard(StoredValueService service, FakeFinance finance, InMemoryRepo repo, String merchantId,
+                                           long amountCent, String key) {
+        PaymentIntentRecord intent = finance.create("stored_value_topup_merchant", "c1", amountCent, key);
+        repo.bindStoredValueTopupIntent(intent.id(), "c1", null, merchantId, T0);
+        finance.markPaymentIntentSucceeded(intent.id());
+        service.settleTopup("c1", null, merchantId, intent.id());
+    }
 
     /** 已定格为平台代收的商户卡规则（第十八批第 11 条关闭入口后只剩此前定格的旧卡），直写规则行以覆盖下游分支。 */
     private static void platformCollectRule(InMemoryRepo repo, String merchantId) {

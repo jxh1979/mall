@@ -1,16 +1,19 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
+import com.complex.platform.evidence.AuditDisplayNames;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -26,6 +29,7 @@ import org.springframework.stereotype.Service;
  * 持卡人、余额与充值、退款流水」，第 421 条 421-R2），平台管理员与最高权限不限项目，其余按 customer.stored_value.view 可触及的项目
  * （本人项目与可跨项目角色勾选的项目）。
  * 手机号走请求体；查询不扣单次授权、不记审计事件，查了谁由外壳敏感页登记（PGM:878，同退卡查卡）。
+ * 第十八批 CT 段（第十八批裁决 105 推出项 D3，规矩 19、规矩 40）：柜台开卡充值那一笔另给收款人「姓名（账号）」（无档案姓名只给账号）与 POS 流水号，其余行为空。
  */
 @Service
 public class StoredValueLedgerService {
@@ -36,22 +40,33 @@ public class StoredValueLedgerService {
     public record QueryRequest(String phone, String merchantId, LocalDate dateFrom, LocalDate dateTo, Integer page, Integer size) {
     }
 
-    /** 台账一行：一笔储值流水。cardType＝general（综合体通用卡）或 merchant（商户卡）；consumeMerchant＝消费与回冲行的扣款商户。 */
+    /** 台账一行：一笔储值流水。cardType＝general（综合体通用卡）或 merchant（商户卡）；consumeMerchant＝消费与回冲行的扣款商户；
+     * counterCashier、posTransactionNo＝柜台开卡充值的收款人与 POS 流水号。 */
     public record LedgerRow(String txnId, Instant createdAt, String txnType, long amountCent, long principalCent, long bonusCent,
             long balanceAfterCent, long principalAfterCent, long bonusAfterCent, String accountId, String cardType, String projectId,
             String issuerMerchantId, String issuerMerchantName, String customerId, String maskedPhone, String paymentChannel,
-            String consumeMerchantId, String consumeMerchantName, String originalTxnId, String reason) {
+            String consumeMerchantId, String consumeMerchantName, String originalTxnId, String reason, String counterCashier,
+            String posTransactionNo) {
+
+        /** 收款人编号换成显示用的「姓名（账号）」。 */
+        LedgerRow withCounterCashier(String display) {
+            return new LedgerRow(txnId, createdAt, txnType, amountCent, principalCent, bonusCent, balanceAfterCent, principalAfterCent,
+                    bonusAfterCent, accountId, cardType, projectId, issuerMerchantId, issuerMerchantName, customerId, maskedPhone, paymentChannel,
+                    consumeMerchantId, consumeMerchantName, originalTxnId, reason, display, posTransactionNo);
+        }
     }
 
     private final AuthorizationService authorizationService;
     private final CustomerRepository repository;
     private final NamedParameterJdbcTemplate jdbc;
+    private final AuditDisplayNames displayNames;
 
     public StoredValueLedgerService(AuthorizationService authorizationService, CustomerRepository repository,
-            NamedParameterJdbcTemplate jdbc) {
+            NamedParameterJdbcTemplate jdbc, AuditDisplayNames displayNames) {
         this.authorizationService = authorizationService;
         this.repository = repository;
         this.jdbc = jdbc;
+        this.displayNames = displayNames;
     }
 
     public PageResponse<LedgerRow> query(QueryRequest request) {
@@ -125,8 +140,9 @@ public class StoredValueLedgerService {
                        CASE WHEN acc.merchant_id IS NULL THEN 'general' ELSE 'merchant' END AS card_type,
                        acc.project_id, acc.merchant_id AS issuer_merchant_id, im.merchant_name AS issuer_merchant_name,
                        tx.customer_id, c.masked_phone,
-                       CASE WHEN tx.txn_type = 'topup' THEN COALESCE(b.payment_channel, fpi.channel) END AS payment_channel,
+                       CASE WHEN tx.txn_type = 'topup' THEN COALESCE(b.payment_channel, fpi.channel, ct.payment_method) END AS payment_channel,
                        cm.id AS consume_merchant_id, cm.merchant_name AS consume_merchant_name, tx.original_txn_id, tx.reason,
+                       ct.cashier_staff_id, ct.pos_transaction_no,
                        COUNT(*) OVER () AS total
                   FROM tx
                   JOIN acc ON acc.id = tx.account_id
@@ -134,6 +150,7 @@ public class StoredValueLedgerService {
                   LEFT JOIN merchants im ON im.id = acc.merchant_id
                   LEFT JOIN stored_value_topup_batches b ON b.id = tx.id
                   LEFT JOIN finance_payment_intents fpi ON fpi.id = tx.payment_intent_id
+                  LEFT JOIN stored_value_counter_topups ct ON ct.txn_id = tx.id
                   LEFT JOIN customer_stored_value_transactions ot ON tx.txn_type IN ('consume', 'consume_reversal')
                         AND ot.id = COALESCE(tx.original_txn_id, tx.id)
                   LEFT JOIN ticket_payment_intents tpi ON tpi.id = ot.id
@@ -152,8 +169,14 @@ public class StoredValueLedgerService {
                             rs.getString("card_type"), rs.getString("project_id"), rs.getString("issuer_merchant_id"),
                             rs.getString("issuer_merchant_name"), rs.getString("customer_id"), rs.getString("masked_phone"),
                             rs.getString("payment_channel"), rs.getString("consume_merchant_id"), rs.getString("consume_merchant_name"),
-                            rs.getString("original_txn_id"), rs.getString("reason"));
+                            rs.getString("original_txn_id"), rs.getString("reason"), rs.getString("cashier_staff_id"),
+                            rs.getString("pos_transaction_no"));
                 });
+        // 姓名是加密列，只能在这里解密后拼「姓名（账号）」（同操作日志的操作人显示）。
+        Map<String, String> names = displayNames.staffNames(rows.stream().map(LedgerRow::counterCashier).filter(Objects::nonNull).distinct().toList());
+        rows = rows.stream().map(row -> row.counterCashier() == null ? row : row.withCounterCashier(
+                names.containsKey(row.counterCashier()) ? names.get(row.counterCashier()) + "（" + row.counterCashier() + "）" : row.counterCashier()))
+                .toList();
         return new PageResponse<>(rows, page, size, total.get());
     }
 

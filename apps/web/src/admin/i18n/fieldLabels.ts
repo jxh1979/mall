@@ -167,6 +167,12 @@ export const FIELD_LABELS: Record<string, string> = {
   pos_transaction_no: "POS 流水号",
   payment_intent_id: "支付意向单",
   payment_method: "支付方式",
+  // 第十八批 CT 段第 424 条（第十八批裁决 105）：柜台开卡充值发卡状态、储值台账收款人、柜台充值撤销申请（同 FieldLabels.java）
+  issuance_status: "发卡状态",
+  counter_cashier: "收款人",
+  reversal_request_id: "撤销申请编号",
+  reversal_request_status: "撤销申请状态",
+  reversible: "可撤销",
   sales_channel: "销售渠道",
   customer_paid_at: "客人付款时间",
   refund_id: "退款单号",
@@ -3908,6 +3914,9 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   decision: { approve: "批准", reject: "驳回" },
   fund_ownership: { merchant_prepaid: "商户预收", platform_collect: "平台代收" },
   consume_order: { principal_first: "先扣本金、后扣赠送金", bonus_first: "先扣赠送金、后扣本金" },
+  // 第十八批 CT 段第 424 条收尾复核（PGM:291「用户看到的每一处文字都是中文，含状态、枚举……」）：储值流水类型（同后端 chk_csvt_type 闭集），
+  //   中文名逐字同 StoredValueLedgerPage 的 TXN_LABELS；柜台开卡充值与柜台退卡的结果区同用。
+  txn_type: { topup: "充值", consume: "消费", consume_reversal: "退款回冲", refund: "退卡", adjust: "调整" },
   scene: { claim: "在线领取核销", transfer: "转让给他人", renew: "转存（延期）", deposit: "存酒登记隐私同意" },
   // 18AP 收尾复核修正：人工例外取酒命中的消费历史条件、营销确认依据（StoredWinePage 同名用词）、存酒有效期与转存参数键（NotificationWindowsPage 同名用词）。
   history_condition: { orders_within_1m: "近 1 个月笔数达标", orders_within_3m: "近 3 个月笔数达标", orders_total: "累计笔数达标" },

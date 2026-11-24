@@ -1,13 +1,16 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.governance.JdbcSensitiveOperationRangeRepository;
 import com.complex.platform.governance.SensitiveOperationRangeRecord;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
@@ -19,7 +22,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * 一律拒绝并留痕；绑定点位的工作手机、平板、一体机离开授权范围后同样只保留查看，不得执行上述操作。」；BSM:1876「Web 端同样适用」。
  *
  * <ul>
- *   <li>只接现场动作闭集 11 个接口（第十八批裁决 31：财务中心后台办理不查位置；第十八批 Q 段第 151 条删去按人数登记的 check-in-guest），各服务在进入幂等执行之前调用，重放不能绕过；</li>
+ *   <li>只接现场动作闭集 12 个接口（第十八批裁决 31：财务中心后台办理不查位置；第十八批 Q 段第 151 条删去按人数登记的 check-in-guest；第十八批 CT 段 424-R3 加柜台开卡充值 counterTopupStoredValue），各服务在进入幂等执行之前调用，重放不能绕过；</li>
  *   <li>项目没配授权范围不查位置（裁决 32）；对象查不到（项目为空或取项目时抛业务异常）跳过本闸，交给业务原有的报错；</li>
  *   <li>位置取请求头 X-Geo-Latitude、X-Geo-Longitude（十进制度，WGS-84）；没有或解析不了按范围外处理（裁决 30），
  *       403 SENSITIVE_OPERATION_LOCATION_REQUIRED；到圆心距离大于授权半径 403 SENSITIVE_OPERATION_OUT_OF_RANGE；</li>
@@ -59,25 +62,53 @@ public class SensitiveLocationGuard {
         } catch (ApiException objectNotFound) {
             return;
         }
-        if (projectId == null || projectId.isBlank()) {
-            return;
+        if (projectId != null) {
+            checkAny(operationCode, List.of(projectId));
         }
-        SensitiveOperationRangeRecord range = ranges.find(projectId).orElse(null);
-        if (range == null) {
+    }
+
+    /**
+     * 第十八批 CT 段（第十八批裁决 105 推出项 D2，第十八批裁决 18「按业务发生地」）：动作可在所列任一项目现场办理（如商户卡柜台开卡充值按本商户主项目与
+     * 已批准经营项目）。空编号略去；所列项目有任一没配授权范围即不查位置（裁决 32）；都配了则设备定位落在任一项目范围内即放行，缺定位按第一个项目、
+     * 都超出按最近的项目留痕并拒绝。
+     */
+    public void checkAny(String operationCode, Collection<String> projectIds) {
+        List<SensitiveOperationRangeRecord> configured = new ArrayList<>();
+        for (String projectId : projectIds) {
+            if (projectId == null || projectId.isBlank()) {
+                continue;
+            }
+            SensitiveOperationRangeRecord range = ranges.find(projectId).orElse(null);
+            if (range == null) {
+                return;
+            }
+            configured.add(range);
+        }
+        if (configured.isEmpty()) {
             return;
         }
         Double latitude = coordinate("X-Geo-Latitude", 90);
         Double longitude = coordinate("X-Geo-Longitude", 180);
         if (latitude == null || longitude == null) {
-            audit(operationCode, projectId, "location_missing", latitude, longitude, null, range.radiusMeters());
+            SensitiveOperationRangeRecord first = configured.get(0);
+            audit(operationCode, first.projectId(), "location_missing", latitude, longitude, null, first.radiusMeters());
             throw ApiException.forbidden("SENSITIVE_OPERATION_LOCATION_REQUIRED", "未取得本设备定位，不能执行核销、收款、退款、放行，只能查看");
         }
-        long distance = Math.round(distanceMeters(range.centerLatitude().doubleValue(), range.centerLongitude().doubleValue(),
-                latitude, longitude));
-        if (distance > range.radiusMeters()) {
-            audit(operationCode, projectId, "out_of_range", latitude, longitude, distance, range.radiusMeters());
-            throw ApiException.forbidden("SENSITIVE_OPERATION_OUT_OF_RANGE", "操作设备不在本项目授权范围内，只能查看");
+        SensitiveOperationRangeRecord nearest = null;
+        long nearestDistance = Long.MAX_VALUE;
+        for (SensitiveOperationRangeRecord range : configured) {
+            long distance = Math.round(distanceMeters(range.centerLatitude().doubleValue(), range.centerLongitude().doubleValue(),
+                    latitude, longitude));
+            if (distance <= range.radiusMeters()) {
+                return;
+            }
+            if (distance < nearestDistance) {
+                nearest = range;
+                nearestDistance = distance;
+            }
         }
+        audit(operationCode, nearest.projectId(), "out_of_range", latitude, longitude, nearestDistance, nearest.radiusMeters());
+        throw ApiException.forbidden("SENSITIVE_OPERATION_OUT_OF_RANGE", "操作设备不在本项目授权范围内，只能查看");
     }
 
     /** 两点球面距离（haversine，米）。 */

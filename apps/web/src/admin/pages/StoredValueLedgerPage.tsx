@@ -25,6 +25,9 @@ type LedgerRow = {
   customerId: string;
   maskedPhone: string | null;
   paymentChannel: string | null;
+  // 第十八批 CT 段第 424 条（第十八批裁决 105 推出项 D3，规矩 19、规矩 40）：柜台充值行的收款人「姓名（账号）」与 POS 流水号，其余行为空。
+  counterCashier: string | null;
+  posTransactionNo: string | null;
   consumeMerchantId: string | null;
   consumeMerchantName: string | null;
   originalTxnId: string | null;
@@ -116,7 +119,7 @@ export function StoredValueLedgerPage({ api, setGlobalError, effectivePermission
           <table className="admin-table" data-testid="stored-value-ledger-table">
             <thead>
               <tr><th>时间</th><th>客人</th><th>卡</th><th>类型</th><th>金额（元）</th><th>本金变动</th><th>赠送金变动</th>
-                <th>变动后本金</th><th>变动后赠送金</th><th>变动后余额</th><th>扣款商户</th><th>支付通路</th><th>说明</th></tr>
+                <th>变动后本金</th><th>变动后赠送金</th><th>变动后余额</th><th>扣款商户</th><th>支付通路</th><th>收款人</th><th>POS 流水号</th><th>说明</th></tr>
             </thead>
             <tbody>
               {rows.map((row) => (
@@ -133,6 +136,8 @@ export function StoredValueLedgerPage({ api, setGlobalError, effectivePermission
                   <td>{yuan(row.balanceAfterCent)}</td>
                   <td>{consumeRow(row) ? row.consumeMerchantName ?? row.consumeMerchantId ?? "综合体" : "—"}</td>
                   <td>{row.txnType === "topup" && row.paymentChannel ? formatBusinessStatus(row.paymentChannel) : "—"}</td>
+                  <td>{row.counterCashier ?? "—"}</td>
+                  <td>{row.posTransactionNo ?? "—"}</td>
                   <td>{row.reason ?? "—"}</td>
                 </tr>
               ))}

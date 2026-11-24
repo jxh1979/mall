@@ -200,6 +200,9 @@ public class SupervisorReviewService {
             // 第十八批 DA 段第 435 条（第十八批裁决 99②「经提交人的直接上级批准后生效」）：游乐项目改正所属商户由提交人的直接上级复核。
             new SupervisorReviewPolicyRecord("amusement_project_merchant_change", "amusement.project.merchant_change", 0, 1, true,
                     List.of("reason"), "active", "one_level_up"),
+            // 第十八批 CT 段第 424 条（第十八批裁决 105 A4「办理人填理由、本店主管（直接上级）批准后撤销该笔」）：柜台充值撤销由申请人的直接上级复核。
+            new SupervisorReviewPolicyRecord("stored_value_counter_topup_reversal", "customer.stored_value.counter_topup_reversal", 0, 1, true,
+                    List.of("reason"), "active", "one_level_up"),
             // HP-P01（BSM L1438「免费放行和减免须经物业主管审批」）：恒阻断；最终审批人须经角色持有停车减免审批权限（物业主管）。
             new SupervisorReviewPolicyRecord("parking_release_waive", "parking.release.waive", 0, 1, true,
                     List.of("reason"), "active", "specific_role", "parking.release.approve"),
@@ -1055,7 +1058,9 @@ public class SupervisorReviewService {
                 || type.equals("dealer.delivery_resolution") || type.equals("inventory.quarantine_disposition") || type.endsWith(".money")
                 || List.of("bill_waiver", "refund", "ar_ap_adjustment", "bar.bill_waiver",
                 "ticketing.refund_approve", "ticketing.verification_reverse",
-                BAR_UNPAID_CLOSE_ACTION, "parking.release.waive", "bar.bill_reopen", "ticket.type.rule.publish").contains(type);
+                BAR_UNPAID_CLOSE_ACTION, "parking.release.waive", "bar.bill_reopen", "ticket.type.rule.publish",
+                // 第十八批 CT 段第 424 条（第十八批裁决 105 A4「本金与赠送金一并扣回，钱当面退还」）：柜台充值撤销涉钱。
+                "customer.stored_value.counter_topup_reversal").contains(type);
     }
 
     /** 204-R1：审批时限清单的一行（工作日）；money＝出厂是否按涉钱，customized＝后台是否改过。 */
@@ -1363,7 +1368,10 @@ public class SupervisorReviewService {
         List<SupervisorReviewRepository.PendingReview> all = supervisorReviewRepository.listPendingSupervisorReviews(limit);
         List<SupervisorReviewRepository.PendingReview> items;
         if (authorizationService.isPlatformAdmin(actor)) {
-            items = all;
+            // 第十八批 CT 段第 424 条（第十八批裁决 79、421-R4；裁决 105 A2「也看不到」）：商户卡的柜台充值撤销复核单（申请无项目）不给平台列。
+            items = all.stream().filter(item -> !"stored_value_counter_topup_reversal_request".equals(item.decision().objectType())
+                    || !supervisorReviewRepository.reviewObjectProjectIds(item.decision().objectType(), item.decision().objectId()).isEmpty())
+                    .toList();
             auditEventService.recordSuccess("governance.supervisor_review.pending_listed_cross_scope", VIEW_PERMISSION, "supervisor_review", "pending", null, null,
                     Map.of("actor_id", actor.id(), "count", items.size()));
         } else {
@@ -1425,6 +1433,12 @@ public class SupervisorReviewService {
 
     private void requireVisibleReview(SupervisorReviewDecisionRecord record, String permissionCode) {
         AccessActor actor = authorizationService.currentActor();
+        // 第十八批 CT 段第 424 条（第十八批裁决 79、421-R4；裁决 105 A2「也看不到」）：商户卡的柜台充值撤销复核单（申请无项目）对不挂商户的账号
+        // （平台管理员、最高权限、项目侧）不给读。
+        if ((actor.merchantId() == null || actor.merchantId().isBlank()) && "stored_value_counter_topup_reversal_request".equals(record.objectType())
+                && supervisorReviewRepository.reviewObjectProjectIds(record.objectType(), record.objectId()).isEmpty()) {
+            throw ApiException.forbidden("SUPERVISOR_REVIEW_SCOPE_FORBIDDEN", "看不到别的商户或别的项目的复核单");
+        }
         if (authorizationService.isPlatformAdmin(actor)) {
             return;
         }

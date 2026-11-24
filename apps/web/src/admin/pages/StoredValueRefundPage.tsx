@@ -1,8 +1,10 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
 import { PermissionButton } from "../security/Can";
+import { hasPermissions } from "../security/PermissionGate";
+import { StoredValueCounterTopupSection } from "./StoredValueCounterTopupSection";
 import { accountFormOf } from "../adminRoutes";
 import type { AdminPageProps } from "../types";
 
@@ -31,14 +33,20 @@ const cardPath = (card: RefundCard, action: string) =>
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
 /**
- * 储值退卡（ADM-CUS-006）。第十八批 AZ 段第 278 条 278-R2（BSM:833「商户卡仍由发卡商户直接收款和退款」「综合体通用卡的未消费本金默认全额可退，
+ * 储值开卡与退卡（ADM-CUS-006）。第十八批 AZ 段第 278 条 278-R2（BSM:833「商户卡仍由发卡商户直接收款和退款」「综合体通用卡的未消费本金默认全额可退，
  * 赠送金不退现」「单张储值卡退款时如申请同时销卡，本金未退清的须拒绝销卡并明确报错」；ENUM:86「余额管理与退款均由长沙项目公司负责」）：
  * 按手机号查卡（后端按当前账号范围只列可办理的卡）；不挂商户的账号办通用卡退卡（一次退还全部本金、赠送金作废、卡关闭，应退本金由财务按原收款路径办理）；
  * 商户账号在本商户柜台办商户卡退卡（按发卡商户规则退，填兑付凭证号）。页上有客人掩码手机号，属敏感页（PGM:687）。
  * 第十八批 BC 段第 365 条 365-R1（BSM:833「账户可冻结/解冻。」）：冻结、解冻入口也在本页，分支与退卡相同；账户关闭待退而冻结的商户卡不给解冻。
+ * 第十八批 CT 段第 424 条 424-R4（BSM:833 第十八批裁决 79 新句「商户级卡的发行、充值……由发卡商户自行办理」）：在查卡区之前放「柜台开卡充值」
+ * （StoredValueCounterTopupSection）：商户账号办本商户卡；第十八批裁决 105 A3（操作员选「服务台可办」）不挂商户的账号办综合体通用卡；柜台充值录错由
+ * 办理人申请、直接上级批准后撤销（A4）。第十八批裁决 105 推出项 D5（规矩 37）：页名写明开卡充值。
+ * 424-D9（J424-124 推出项，同 18CX 第 451 条「灰的、不藏」，规矩 36）：开卡区、查卡区进页即显示，不持对应码的按钮变灰提示无权限；
+ * 查卡接口只认退卡码与冻结码，持其一即可查（任一码写法同 OperatingParamsPage 营业日入口）。
  */
 export function StoredValueRefundPage({ api, user, setActionResult, setGlobalError, effectivePermissions, reportViewedObjects }: AdminPageProps) {
   const merchantAccount = accountFormOf(user) === "merchant";
+  const heldLookupCode = [...REFUND, ...FREEZE].find((code) => hasPermissions(effectivePermissions, [code]));
   const [phone, setPhone] = React.useState("");
   const [cards, setCards] = React.useState<RefundCard[] | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -170,12 +178,15 @@ export function StoredValueRefundPage({ api, user, setActionResult, setGlobalErr
   return (
     <section data-testid="stored-value-refund-page">
       <AdminPageHeader
-        title="储值退卡"
-        description="按手机号查客人储值卡。综合体通用卡由长沙项目公司服务台退卡：一次退还全部剩余本金、赠送金不退现、卡关闭，应退本金由财务按原收款路径办理；商户卡由发卡商户柜台退款，按发卡商户规则退，须填兑付凭证号；申请同时销卡的须退清本金。也可在此冻结、解冻。"
+        title="储值开卡与退卡"
+        description="按手机号查客人储值卡。综合体通用卡由长沙项目公司服务台退卡：一次退还全部剩余本金、赠送金不退现、卡关闭，应退本金由财务按原收款路径办理；也可在此为客人办综合体通用卡柜台开卡充值。商户卡由发卡商户柜台退款，按发卡商户规则退，须填兑付凭证号；商户账号可在此为客人开本商户储值卡并登记柜台收款。申请同时销卡的须退清本金。柜台充值录错由办理人申请、直接上级批准后撤销。也可在此冻结、解冻。"
       />
+      <StoredValueCounterTopupSection api={api} effectivePermissions={effectivePermissions} merchantAccount={merchantAccount}
+        reportViewedObjects={reportViewedObjects} setActionResult={setActionResult} setGlobalError={setGlobalError} />
       <div className="admin-inline-form" data-testid="stored-value-refund-search">
         <input aria-label="客人手机号" placeholder="客人手机号（完整精确匹配）" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        <button type="button" disabled={loading} onClick={() => void search()}>{loading ? "查询中…" : "查询"}</button>
+        <PermissionButton permissionsState={effectivePermissions} permissions={heldLookupCode ? [heldLookupCode] : [...REFUND, ...FREEZE]}
+          disabled={loading} onClick={() => void search()}>{loading ? "查询中…" : "查询"}</PermissionButton>
       </div>
       {outcome && <p role="status">{outcome}</p>}
       {cards !== null && cards.length === 0 && <p data-testid="stored-value-refund-empty">未找到当前账号可办理退卡的储值卡。</p>}

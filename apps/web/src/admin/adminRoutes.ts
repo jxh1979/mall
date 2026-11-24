@@ -1,4 +1,4 @@
-// 文件版本：V0.26
+// 文件版本：V0.27
 import type { AdminAccountForm, AdminNavGroup, AdminRoute, PermissionDefinitionRow } from "./types";
 
 export const adminRoutes: AdminRoute[] = [
@@ -86,7 +86,7 @@ export const adminRoutes: AdminRoute[] = [
   // 改任何字段都不影响任何计算，运营改完以为生效实际无效。积分口径统一在结算配置中心配置。
   { pageId: "ADM-CUS-004", label: "会员等级与忠诚度", module: "客人", group: "governance", route: "/admin/customers/loyalty-config", requiredPermissions: ["customer.loyalty.view"] },
   { pageId: "ADM-CUS-005", label: "储值规则配置", module: "客人", group: "governance", route: "/admin/customers/stored-value-rules", requiredPermissions: ["customer.stored_value.refund"] },
-  { pageId: "ADM-CUS-006", label: "储值退卡", module: "客人", group: "governance", route: "/admin/customers/stored-value-refunds", requiredPermissions: ["customer.stored_value.refund", "customer.stored_value.freeze"] },
+  { pageId: "ADM-CUS-006", label: "储值开卡与退卡", module: "客人", group: "governance", route: "/admin/customers/stored-value-refunds", requiredPermissions: ["customer.stored_value.refund", "customer.stored_value.freeze", "customer.stored_value.topup"] },
   { pageId: "ADM-CUS-007", label: "储值台账", module: "客人", group: "governance", route: "/admin/customers/stored-value-ledger", requiredPermissions: ["customer.stored_value.view"] },
   { pageId: "ADM-INT-004", label: "短信通知开关", module: "第三方接入", group: "integration", route: "/admin/integrations/sms-switches", requiredPermissions: ["terminal.switch.view"] },
   { pageId: "ADM-LEASE-002", label: "租赁状态看板", module: "招商租赁", group: "governance", route: "/admin/leasing/rental-status", requiredPermissions: ["contract.draft.manage"] },

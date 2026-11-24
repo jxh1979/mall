@@ -109,6 +109,7 @@ describe("短信通知开关页", () => {
     render(<SmsNotificationSwitchesPage {...props([
       row("sms_notification"),
       row("sms.notify.stored_value.topup"),
+      row("sms.notify.stored_value.counter_topup_reversal"),
       row("sms.notify.merchant_fee.rent"),
       row("sms.notify.stored_wine.expired"),
       row("sms.notify.merchant_fee.rent_dunning"),
@@ -120,6 +121,9 @@ describe("短信通知开关页", () => {
       expect(screen.queryByTestId(`sms-switch-toggle-${code}`)).toBeNull();
     }
     expect(screen.getByTestId("sms-switch-sms.notify.merchant_fee.rent").textContent).toContain("房租账单");
+    // 第十八批 CT 段第 424 条（第十八批裁决 105 A4；BSM:1598「涉及客人金额发生变化的通知」不可关）：柜台充值撤销扣回。
+    expect(screen.queryByTestId("sms-switch-sms.notify.stored_value.counter_topup_reversal")?.textContent ?? "").toContain("柜台充值撤销扣回");
+    expect(screen.queryByTestId("sms-switch-state-sms.notify.stored_value.counter_topup_reversal")?.textContent).toBe("开启（不可关闭）");
     expect(screen.getByTestId("sms-switch-toggle-sms.notify.stored_wine.expired")).toBeTruthy();
     expect(screen.getByTestId("sms-switch-sms.notify.merchant_fee.rent_dunning").textContent).toContain("房租催缴");
     expect(screen.getByTestId("sms-switch-toggle-sms.notify.merchant_fee.rent_dunning")).toBeTruthy();

@@ -21,6 +21,8 @@ export const SMS_CATALOG: Record<string, { label: string; level: string; mandato
   "sms.notify.stored_value": { label: "储值（域开关）", level: "域" },
   "sms.notify.stored_value.topup": { label: "充值到账", level: "事件", mandatory: true },
   "sms.notify.stored_value.consume": { label: "消费扣款", level: "事件", mandatory: true },
+  // 第十八批 CT 段第 424 条（第十八批裁决 105 A4；BSM:1598「涉及客人金额发生变化的通知」不可关）：柜台充值撤销扣回。
+  "sms.notify.stored_value.counter_topup_reversal": { label: "柜台充值撤销扣回", level: "事件", mandatory: true },
   "sms.notify.stored_value.pending_refund": { label: "储值待退款提醒", level: "事件" },
   "sms.notify.merchant_fee": { label: "商户费用（域开关）", level: "域" },
   "sms.notify.merchant_fee.rent": { label: "房租账单", level: "事件", mandatory: true },

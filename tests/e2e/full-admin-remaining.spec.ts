@@ -45,7 +45,7 @@ const remainingRoutes: RouteSpec[] = [
   { pageId: "ADM-CUS-002", label: "券台账管理", route: "/admin/customers/vouchers" },
   { pageId: "ADM-CUS-004", label: "会员等级与忠诚度", route: "/admin/customers/loyalty-config" },
   { pageId: "ADM-CUS-005", label: "储值规则配置", route: "/admin/customers/stored-value-rules" },
-  { pageId: "ADM-CUS-006", label: "储值退卡", route: "/admin/customers/stored-value-refunds" },
+  { pageId: "ADM-CUS-006", label: "储值开卡与退卡", route: "/admin/customers/stored-value-refunds" },
   { pageId: "ADM-CUS-007", label: "储值台账", route: "/admin/customers/stored-value-ledger" },
   { pageId: "ADM-OPS-003", label: "已存档内容", route: "/admin/ops/archived-content" },
   { pageId: "ADM-INV-006", label: "库存盘点", route: "/admin/inventory/stocktakes" },
@@ -209,7 +209,7 @@ async function openAdminRoute(page: import("@playwright/test").Page, spec: Route
     // 第十八批 CL 段 423-R2：平台账号不再出现商户级卡配置，只留通用卡说明与退出公示天数。
     await expect(page.getByTestId("stored-value-exit-notice-policy-form")).toBeVisible();
   } else if (spec.pageId === "ADM-CUS-006") {
-    // 第十八批 AZ 段 278-R2：储值退卡页按手机号查卡（手机号走请求体）。
+    // 第十八批 AZ 段 278-R2：储值开卡与退卡页按手机号查卡（手机号走请求体）。
     await expect(page.getByTestId("stored-value-refund-page")).toBeVisible();
     await expect(page.getByTestId("stored-value-refund-search")).toBeVisible();
     await expect(page.getByLabel("客人手机号")).toBeVisible();

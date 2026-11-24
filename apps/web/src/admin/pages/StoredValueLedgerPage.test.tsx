@@ -10,7 +10,7 @@ import type { AdminUser } from "../types";
 const QUERY = "/api/v1/loyalty/stored-value/ledger/query";
 const base = { created_at: "2026-11-19T02:00:00Z", account_id: "svacc_g", card_type: "general", project_id: "prj_a", issuer_merchant_id: null,
   issuer_merchant_name: null, customer_id: "cus_1", masked_phone: "139****1234", payment_channel: null, consume_merchant_id: null,
-  consume_merchant_name: null, original_txn_id: null, reason: null, bonus_cent: 0, bonus_after_cent: 1000 };
+  consume_merchant_name: null, original_txn_id: null, reason: null, bonus_cent: 0, bonus_after_cent: 1000, counter_cashier: null, pos_transaction_no: null };
 const rows = [
   { ...base, txn_id: "t5", txn_type: "consume", amount_cent: -500, principal_cent: -500, balance_after_cent: 8500, principal_after_cent: 7500 },
   { ...base, txn_id: "t3", txn_type: "consume_reversal", amount_cent: 1000, principal_cent: 1000, balance_after_cent: 9000,
@@ -20,7 +20,8 @@ const rows = [
   { ...base, txn_id: "t1", txn_type: "topup", amount_cent: 11000, principal_cent: 10000, bonus_cent: 1000, balance_after_cent: 11000,
     principal_after_cent: 10000, payment_channel: "wechat" },
   { ...base, txn_id: "t4", account_id: "svacc_m", card_type: "merchant", issuer_merchant_id: "mch_bar", issuer_merchant_name: "星光酒吧",
-    txn_type: "topup", amount_cent: 2000, principal_cent: 2000, balance_after_cent: 2000, principal_after_cent: 2000, bonus_after_cent: 0 },
+    txn_type: "topup", amount_cent: 2000, principal_cent: 2000, balance_after_cent: 2000, principal_after_cent: 2000, bonus_after_cent: 0,
+    counter_cashier: "张三（usr_1）", pos_transaction_no: "POS-001" },
 ];
 const user: AdminUser = { id: "u1", username: "u1", accountType: "staff", organizationId: "prj_a", merchantId: null };
 
@@ -64,6 +65,19 @@ describe("储值台账", () => {
     expect(screen.getByText("综合体")).toBeTruthy();
     expect(screen.getByText("微信")).toBeTruthy();
     expect(table.textContent).not.toMatch(/consume_reversal|general|wechat/);
+  });
+
+  // 第十八批 CT 段第 424 条（第十八批裁决 105 推出项 D3，规矩 19、规矩 40）：柜台充值行逐笔显示收款人「姓名（账号）」与 POS 流水号，其余行为「—」。
+  it("柜台充值行显示收款人与 POS 流水号", async () => {
+    const { calls } = setup(rows);
+    await waitFor(() => expect(screen.queryByLabelText("客人手机号")).not.toBeNull());
+    fireEvent.change(screen.getByLabelText("客人手机号"), { target: { value: "13800000000" } });
+    fireEvent.click(screen.getByTestId("stored-value-ledger-query"));
+    await waitFor(() => expect(queries(calls)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByTestId("stored-value-ledger-table")?.textContent ?? "").toContain("张三（usr_1）"));
+    const headers = Array.from(screen.getByTestId("stored-value-ledger-table").querySelectorAll("th")).map((th) => th.textContent);
+    expect(headers).toEqual(expect.arrayContaining(["收款人", "POS 流水号"]));
+    expect(screen.getByText("POS-001")).toBeTruthy();
   });
 
   it("按商户编号查询带 merchantId，本页满 20 笔时下一页带 page 2", async () => {

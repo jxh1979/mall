@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.34
+# P0 OpenAPI Operation 验收矩阵 V1.35
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1455 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1461 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1037,6 +1037,12 @@
 | customer | `GET` | `/api/v1/customer/ticket-transfers/outgoing` | `listOutgoingCustomerTicketTransfers` | 我发起的转赠(撤回入口/状态查看) | `-` | `not_applicable` | `customer-token` | `customer` | miniapp, app | 否 | `customer.ticket_transfer_outgoing_viewed` | `customer.ticket_transfer_outgoing_view_failed` |
 | ticketing | `GET` | `/api/v1/ticketing/ticket-transfers` | `listTicketTransfers` | 查询门票转赠记录(客服纠纷排查,只读) | `-` | `ticket.transfer.read` | `staff-token` | `project` | web | 否 | `ticket_transfer.viewed` | `ticket_transfer.view_failed` |
 | customer | `POST` | `/api/v1/loyalty/stored-value/{customer_id}/counter-refund` | `counterRefundStoredValueAccount` | 会员储值到店柜台退款（商户预收卡唯一可达退款路径） | `StoredValueCounterRefundRequest` | `customer.stored_value.refund` | `staff-token` | `project` | web | 是 | `stored_value.counter_refund` | `stored_value.counter_refund_failed` |
+| customer | `POST` | `/api/v1/loyalty/stored-value/counter-topup` | `counterTopupStoredValue` | 柜台开卡充值（商户账号办本商户卡、不挂商户的账号办综合体通用卡；现金或 POS 收款，首次充值即开卡） | `StoredValueCounterTopupRequest` | `customer.stored_value.topup` | `staff-token` | `project-merchant` | web, merchant_app | 是 | `stored_value.counter_topup` | `stored_value.counter_topup_failed` |
+| customer | `GET` | `/api/v1/loyalty/stored-value/counter-topup-rules` | `getStoredValueCounterTopupRules` | 柜台开卡充值前读将办的卡的规则与发卡状态（扣款顺序、赠送金、退卡规则） | `-` | `customer.stored_value.topup` | `staff-token` | `project-merchant` | web, merchant_app | 否 | `not_applicable` | `not_applicable` |
+| customer | `GET` | `/api/v1/loyalty/stored-value/counter-topup-projects` | `listStoredValueCounterTopupProjects` | 柜台开卡充值可选综合体（不挂商户的账号办综合体通用卡时选综合体） | `-` | `customer.stored_value.topup` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
+| customer | `GET` | `/api/v1/loyalty/stored-value/counter-topups/mine` | `listMyStoredValueCounterTopups` | 我办理的柜台开卡充值（最近 50 笔，供申请撤销） | `-` | `customer.stored_value.topup` | `staff-token` | `project-merchant` | web, merchant_app | 否 | `not_applicable` | `not_applicable` |
+| customer | `POST` | `/api/v1/loyalty/stored-value/counter-topups/{txn_id}/reversal-requests` | `requestStoredValueCounterTopupReversal` | 申请撤销本人办理的一笔柜台开卡充值（直接上级批准后撤销） | `StoredValueCounterTopupReversalRequest` | `customer.stored_value.topup` | `staff-token` | `project-merchant` | web, merchant_app | 是 | `stored_value.counter_topup_reversal_requested` | `stored_value.counter_topup_reversal_request_failed` |
+| customer | `POST` | `/api/v1/loyalty/stored-value/counter-topup-reversal-requests/{request_id}/withdraw` | `withdrawStoredValueCounterTopupReversal` | 撤回本人待审批的柜台充值撤销申请 | `StoredValueCounterTopupReversalWithdrawRequest` | `customer.stored_value.topup` | `staff-token` | `project-merchant` | web, merchant_app | 是 | `stored_value.counter_topup_reversal_withdrawn` | `stored_value.counter_topup_reversal_withdraw_failed` |
 | customer | `POST` | `/api/v1/loyalty/stored-value/refund-cards/lookup` | `lookupStoredValueRefundCards` | 储值退卡查卡（按手机号列出当前账号可办理退卡的卡；手机号走请求体不进 URL） | `object` | `customer.stored_value.refund` | `staff-token` | `project-merchant` | web | 否 | `not_applicable` | `not_applicable` |
 | customer | `POST` | `/api/v1/loyalty/stored-value/ledger/query` | `queryStoredValueLedger` | 储值台账查询（按客人、商户、期间查储值逐笔明细与余额构成；手机号走请求体不进 URL） | `StoredValueLedgerQueryRequest` | `customer.stored_value.view` | `staff-token` | `project-merchant` | web | 否 | `not_applicable` | `not_applicable` |
 | partner | `POST` | `/api/v1/partner/orgs/{org_id}/bind-user` | `bindUserToPartnerOrg` | 账号绑定外部协作机构 | `PartnerOrgUserBindRequest` | `partner.org.manage` | `staff-token` | `platform` | web | 是 | `partner.org.user_bound` | `partner.org.user_bind_failed` |

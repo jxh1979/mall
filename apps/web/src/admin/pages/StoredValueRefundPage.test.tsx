@@ -7,7 +7,7 @@ import { ReplayedNotice } from "../../shared/ReplayedNotice";
 import type { AdminUser } from "../types";
 
 // 第十八批 AZ 段第 278 条 278-R2（BSM:833「商户卡仍由发卡商户直接收款和退款」「综合体通用卡的未消费本金默认全额可退，赠送金不退现」；
-// ENUM:86「余额管理与退款均由长沙项目公司负责」）：后台「储值退卡」页。假响应走真实客户端（文本体、蛇形键）。
+// ENUM:86「余额管理与退款均由长沙项目公司负责」）：后台「储值开卡与退卡」页。假响应走真实客户端（文本体、蛇形键）。
 const LOOKUP = "/api/v1/loyalty/stored-value/refund-cards/lookup";
 const general = { account_id: "svacc_g", customer_id: "cus_1", masked_phone: "139****1234", project_id: "prj_a", merchant_id: null,
   principal_cent: 5000, bonus_cent: 500, status: "active", refund_allowed: true, refund_ratio_bps: 10000, pending_refund_cent: null };
@@ -42,8 +42,21 @@ async function search(calls: Call[]) {
 
 const callTo = (calls: Call[], path: string) => calls.find((c) => c.url.endsWith(path));
 
-describe("储值退卡", () => {
+describe("储值开卡与退卡", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  // 第十八批 CT 段第 424 条（第十八批裁决 105 推出项 D5，规矩 37）：页名写明开卡充值。
+  it("页头标题为「储值开卡与退卡」", async () => {
+    setup(projectStaff, [general]);
+    await waitFor(() => expect(screen.queryByTestId("admin-page-title")?.textContent).toBe("储值开卡与退卡"));
+  });
+
+  // 第十八批裁决 105 A3（操作员选「服务台可办」）：不挂商户的账号持充值码也有开卡区（办综合体通用卡），查卡照旧。
+  it("不挂商户的账号持充值码显示开卡区，查卡照旧", async () => {
+    setup(projectStaff, [general], ["customer.stored_value.refund", "customer.stored_value.topup"]);
+    await waitFor(() => expect(screen.queryByTestId("stored-value-counter-topup")).not.toBeNull());
+    expect(screen.queryByLabelText("客人手机号")).not.toBeNull();
+  });
 
   it("输入手机号查询，手机号走请求体发查卡接口", async () => {
     const { calls } = setup(projectStaff, [general]);
