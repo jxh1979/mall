@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.30
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.31
 
 ## 1. 文档定位
 
@@ -280,7 +280,7 @@
 | `finance.reconciliation.resolve` | staff-token | project-entity | 2 | closeFinanceReconciliationDifference, identifyFinanceReconciliationDifference | OpenAPI 补充，以本附录为准 |
 | `finance.reconciliation.view` | staff-token | project-entity | 2 | listReconciliationBatches, listReconciliationDifferences | 已在权限矩阵正文出现 |
 | `finance.refund.create` | staff-token | project-order | 5 | createFinanceRefund, retryFinanceRefund, recordFinanceRefundExecution, createFinanceRefundPaymentConfirmation, confirmFinanceRefundResult | 已在权限矩阵正文出现 |
-| `finance.settlement.view` | staff-token | platform | 3 | listSettlementBills, getSettlementBillReview, listSettlementTransactions | OpenAPI 补充，以本附录为准 |
+| `finance.settlement.view` | staff-token | platform, project | 3 | listSettlementBills, getSettlementBillReview, listSettlementTransactions | OpenAPI 补充，以本附录为准 |
 | `finance.turnover_rent.bill` | staff-token | platform, project-merchant | 2 | billTurnoverRent, createTurnoverRentRule | OpenAPI 补充，以本附录为准 |
 | `floor_plan.import.manage` | staff-token | project-space | 2 | createFloorPlanImport, publishFloorPlanImport | OpenAPI 补充，以本附录为准 |
 | `floor_plan.import.view` | staff-token | project-space | 2 | listFloorPlanImports, getFloorPlanImportDetails | OpenAPI 补充，以本附录为准 |
@@ -410,9 +410,9 @@
 | `settlement.config.manage` | staff-token | platform, project | 27 | settlementConfigUpsertDistributionMethod, settlementConfigUpsertMerchantRate, settlementConfigUpsertComprehensiveServiceFee, settlementConfigUpsertComboDiscount, settlementConfigUpsertChannelFee, settlementConfigUpsertCommissionRate, settlementConfigUpsertRankTiers, settlementConfigUpsertRevenueStreamAttribution, settlementConfigSubmitRetroApplication, settlementConfigResubmitRetroApplication, settlementConfigWithdrawRetroApplication, settlementConfigExecuteRetroApplication ... | OpenAPI 补充，以本附录为准 |
 | `settlement.config.view` | staff-token | platform, project, project-provider | 9 | settlementConfigOverview, settlementConfigListRetroApplications, settlementConfigGetRetroApplication, settlementConfigListRetroServiceFeeTickets, settlementConfigListRetroIncentives, settlementConfigDistributionScheme, listInternalPayDayRules, getSettlementObjectionPeriod, settlementConfigListInternalPriceItems | OpenAPI 补充，以本附录为准 |
 | `settlement.internal_price.submit` | staff-token | provider-self | 1 | settlementConfigUpsertInternalPriceItem | OpenAPI 补充，以本附录为准 |
-| `settlement.invoice.export` | staff-token | platform | 1 | exportSettlementInvoiceItems | OpenAPI 补充，以本附录为准 |
+| `settlement.invoice.export` | staff-token | project | 1 | exportSettlementInvoiceItems | OpenAPI 补充，以本附录为准 |
 | `settlement.invoice.manage` | staff-token | platform | 2 | generateSettlementInvoiceItems, changeSettlementInvoiceItemStatus | OpenAPI 补充，以本附录为准 |
-| `settlement.invoice.view` | staff-token | platform | 2 | listSettlementInvoiceItems, settlementInvoiceSummary | OpenAPI 补充，以本附录为准 |
+| `settlement.invoice.view` | staff-token | project | 2 | listSettlementInvoiceItems, settlementInvoiceSummary | OpenAPI 补充，以本附录为准 |
 | `staff.attendance.punch` | staff-token | platform, self | 4 | punchStaffAttendance, issueStaffPhoneTimeAnchor, recordStaffPhoneReceipt, getCurrentStaffWorkPhoneContext | OpenAPI 补充，以本附录为准 |
 | `staff.attendance.view` | staff-token | platform | 1 | listStaffAttendance | OpenAPI 补充，以本附录为准 |
 | `staff.device.bind` | device-credential, staff-token | project | 3 | bindStaffDeviceCredential, reportStaffDeviceIntegrity, reportMyStaffDeviceIntegrity | OpenAPI 补充，以本附录为准 |

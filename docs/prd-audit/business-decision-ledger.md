@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.61
+文档版本：V1.62
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -4005,6 +4005,7 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 | 99 | **第 435 条（18DA）开工前业务判断 2 题**（题面：①游乐公司在后台新建游乐项目时不选所属游乐商户怎么办——下拉默认「游乐公司自营（不挂商户）」，不挂商户的项目算不出所在综合体，后台项目表看不到、开不了场次、办不了核销，也没有页面能补救；HTML 的「自营」是商户档案上的合作方式（BSM:1017、BSM:1463）（J435-04）；②游乐项目建好以后能不能改所属商户（建时选错、漏选、原商户退场换另一家接手），第 435 条标题含「改正」、设计因 HTML 没写放进了不做（J435-05））—— ①弹窗选「必须挂游乐商户（推荐）」：游乐公司自己经营的，也先建一家合作方式为「自营」的游乐商户再挂上（同酒吧做法），新建不选就报错，下拉去掉「游乐公司自营」一项；②选「能改，须审批（推荐）」：只有游乐公司一侧能办，填理由，经提交人直接上级批准后生效（最高权限本人直接生效）；只管改了以后新发生的核销和结算，之前的不动；原引用的内部结算价清掉，要按新商户重新引用（PGM:498 只对生效之后的业务有效）。其余细节按已答原则推出并列给操作员过目：只能选游乐业态商户、商户账号只能建在本商户名下、项目表写商户名（商户存档后仍写名，已-15）、不另发通知；第 436 条借调买断货款按借用单所属项目记（裁决 18）、截止日按收货方营业日（酒吧按该酒吧，BSM:1682）、不另填会计期间、到期日等付账日规则段一起改。（2026-12-04 弹窗；随第 435、436 条 18DA 做） | 18DA |
 | 100 | **第 446 条（18CW）开工前业务判断 1 题**（题面：人事审批原件（员工状态变更、奖惩、申诉、工作手机核时）给上一级看的文字里，人名只写姓名还是写「姓名（账号）」；当时 18CU 审计导出与 18DA 改正申请页写「姓名（账号）」，第 416 条排班原件与第 445 条考勤页只写姓名；账号是 usr_ 开头的系统编号；答了以后全平台同类照这个写（J446-02））—— 弹窗选「一律写「姓名（账号）」」：页面、审批原件、导出文件写到人一律写「姓名（账号）」。其余细节按已答原则推出并列给操作员过目：权益类型 entry 一律写「入场」（ENUM:36）；首页内容按钮改名、写明送审进度与提交人、有待审稿时另列线上正文（规矩 19、规矩 37、PGM:528）；停岗离职员工留下的待核领取记录仍能核（PGM:581）、离职停岗员工与停用点位照写名称（已-15）；奖惩与申诉原件金额写元（ans-e3 写法）。（2026-12-05 弹窗；随第 429、430、445、446 条 18CW 做） | 18CW |
 | 101 | **第 431、451、452、453 条（18CX）开工前业务判断 2 题**（①题面：酒吧从平台总库「门店要货」领来的货，报损判高低价值时按哪个价比；现在高价值判定的到货价只认采购收货流水（findLatestPurchaseArrivalUnitCostCent 只认 business_type=purchase_request），要货签收写调拨流水、单价是内部结算价，不计入，酒吧没自己采购过的要货货一律按「没有到货价」当高价值（J452-30）；②题面：风控预警页一条预警都没有时「＋创建预警」要不要照样显示；本页预警只来自企业微信违规命中、指标异常转告警、页面手工创建三处，刚上线时全平台都空（J453-10））—— ①弹窗选「按签收时内部结算价」：要货来的货以签收时的内部结算价当到货价判高低价值，本段不改代码，登记待开发清单第 575 条；②弹窗选「空时也显示」：列表空时「＋创建预警」照常显示，随本段第 453 条改 RiskAlertsPage。其余判断点按已答原则推出并列给操作员过目（derived-cx-20261205）：入库位置只收本商户已建档库位或库房本身、挪过去的货按目标库房记商户与项目、盘点冻结含调入调出库房下已建档库位、按钮旁说明句照实改写、无可用库存时两个登记按钮变灰写明原因、报损情形用 HTML 原词且不预选、整库记账的库位写库房名称、报损数量当场比可用数、存酒库房低价值报损的照片视频随审批单留存、定价试算无规则前端先拦；范围外旁见登记待开发清单第 568～574、576、577 条。（2026-12-05 弹窗；随第 431、451、452、453 条 18CX 做） | 18CX |
+| 102 | **第 456、458 条（18DD）开工前业务判断 1 题**（题面：以后开了第二个综合体（乙），不挂综合体的「全平台」月结单和由它生成的开票条目给谁看；月结任务按平台口径出单（SettlementMonthlyJob 的 projectId 为空），现在只有甲，甲的财务、内部稽核都看得到；现做法按「当前」启用的综合体判（SettlementProjectScope 照抄第 370 条 370-R1 的启用综合体条件），开乙当天起甲的财务、稽核连开乙之前出的旧单与开票条目也看不到（J458-03））—— 弹窗选「按出单那刻判」：开乙之前出的单归甲，甲的财务、稽核照看；开乙之后的全平台单只给平台管理员、最高权限和勾了「可以查看全部项目」的人（PGM:448），随本段第 458 条改。其余判断点按已答原则推出并列给操作员过目（derived-dd-20261205）：不挂商户的账号按入口权限码可触及的综合体看三张票务清单与结算、开票清单，平台管理员与最高权限看全部，外部审计只到本人综合体并叠加划定时段，没有综合体的订单不列，项目之上的公司账号要配可跨项目角色才看得到，开票导出须导出码、范围按查看码，导出记录写实际范围；与判-3、裁决 77 相反的外审两处（审阅明细、开票汇总与超开按时段截）归 12-01 外审段，与下单定不出综合体一起登记待开发清单第 579～581 条。（2026-12-05 弹窗；随第 456、458 条 18DD 做） | 18DD |
 
 第一段转正前最低池额试算与取消结算环节超池待审批：既有缺口，列入待开发清单第 75 条、随 18C 做（ENUM L52、BSM L752）。
 
@@ -15686,3 +15687,101 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 测试：无新增（纯文档）；verify-full-admin-page-matrix 通过。
 - 18CX 合并前变基（2026-12-05）：本段自 上一基线 变基到 origin/main 2812386d；合并时 OpenAPI 共 1448 个操作（主干 1448）、info.version V1.30、决策台账 V1.61，Flyway 最新 V849（共 652 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18CX 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 2b467a2c 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8053 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2238；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-05 13:03 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DD 落地位置补记（2026-11-20）：第十八批 DD 段（batch128）按 18DD 只读设计实现待开发清单第 456、458 条（票务与结算清单项目隔离组）；运行验收证据、终验文档在本段最后一个提交刷新；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DD 落地位置补记·控制席判定（2026-11-20）：本段（第十八批 DD 段，batch128）实现待开发清单第 456、458 条（18DD 只读设计 b128-audit/d8-dd.json，两轮质疑者修订后定稿，无待裁题）。控制席判定：照设计做 456-R1、458-R1、458-R2（顺序照设计 batching）。本段工作树开工前快进到现主干，设计里的行号以现码 grep 为准；按字面或常理定的各点照设计 notes 执行。设计旁见（ticket-instances、ticket-transfers 两个后台清单无调用方、正常业务走不到）不登记。第五、六轮设计与修复代理的范围外旁见已登记为待开发清单第 388～446 条（待核实）。本段从 f447ef87 开工（第八轮），变基到 7c96e6c7 后收尾；汇总文件由合并前脚本 summary_tool.py 剥离与重写。
+- 18DD 落地位置补记·第 456 条 456-R1（票务订单、已发放权益、核销记录三个后台清单按入口权限码可触及的综合体收窄）：
+  - 改法：新增包内类 ticketing.TicketListProjectScope，方法 orders、entitlements、verifications。
+    - 商户账号（含派驻期内）已由调用方按本商户筛过，不再收窄；平台管理员与最高权限（projectReach 置 platformAdmin）不限。
+    - 其余账号按入口权限码（ticket.order.read、ticket.verify.view、verification.view）的 AuthorizationService.projectReach 收窄：订单按订单所属综合体 project_id；已发放权益与核销记录按所属订单的综合体，口径同 TicketVerificationService.requestProjectId。
+    - 订单没有综合体的不列；可触及综合体为空时清单为空；没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED。
+  - 落地位置：
+    - TicketingService 加字段注入 listScope，就地改 listIssuedEntitlements、listTicketOrders、listVerifications 的取数。
+    - 契约 listTicketOrders、listIssuedEntitlements、listTicketVerifications 只补说明，x-data-scope 不变。
+    - 本段新增 0 个操作，无迁移。
+  - 依据：PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总。」「被分配了可跨项目角色的员工（含经岗位得到），在所分配的权限内可以查看、处理该角色可查看项目的数据。」；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 71（操作员追加原话「既然是最高权限，不应该什么都能看到吗？」）；同页退款单台账与安全事件台账第 4 条口径。
+  - 测试：TicketListProjectScopeJdbcIntegrationTests 的五个用例 projectStaffWithoutMerchantSeesOnlyRecordsOfReachableComplex、externalAuditorSeesOnlyRecordsOfOwnComplex、platformAdminAndMasterAuthoritySeeEveryComplexAndOrdersWithoutComplex、merchantAccountStillSeesOnlyOwnMerchantRows、crossProjectRoleSeesEveryTickedComplexAndOnlyThose（平台公司名下、不挂商户的账号：持勾了「可以查看全部项目」的可跨项目角色时三张清单都看得到两个综合体的记录，只勾一个综合体的只看得到该综合体的）。
+- 18DD 落地位置补记·第 458 条 458-R1（通票结算审阅：结算流水、月度结算单头与结算单审阅明细按可触及的综合体收窄）：
+  - 改法：新增包内类 settlement.SettlementProjectScope，方法 readProjects、visible、and、requireBill。
+    - 平台管理员与最高权限不收窄；其余账号只看 finance.settlement.view 可触及综合体的记录。
+    - 综合体为空的平台单按出单那刻启用的综合体判（见 458-R3，第十八批裁决 102）：结算单建立时刻已启用的综合体都在可触及范围内才出现；综合体为空的结算流水仍只在启用中的综合体都在可触及范围内时出现，口径照第 370 条 370-R1 的 JdbcAuditEventRepository.ALL_ACTIVE_PROJECTS_IN_SCOPE。
+    - 结算单审阅明细按编号直取前补项目闸：不可见的 403 CROSS_PROJECT_FORBIDDEN；不存在的照旧 404 SETTLEMENT_BILL_NOT_FOUND；商户账号与外包供应商照旧 403 PLATFORM_SCOPE_REQUIRED。
+  - 落地位置：
+    - JdbcSettlementTransactionRepository.listVerificationSettled、countVerificationSettled，JdbcSettlementBillRepository.listBills（先收窄再取近 24 单），SettlementQueryService.listSettlements、listBills 加项目集合参数。
+    - SettlementController 的 listSettlements、listBills、billReview 注入并调用 SettlementProjectScope。
+    - 契约 listSettlementTransactions、listSettlementBills 的 x-data-scope 改为 project 并补 PROJECT_SCOPE_REQUIRED；getSettlementBillReview 保持 platform，补 PROJECT_SCOPE_REQUIRED、CROSS_PROJECT_FORBIDDEN。
+    - 新增 0 个操作，无迁移。
+  - 依据：PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总。」；PGM:682「审计人员分两类：内部稽核可查看本综合体全部数据，外部审计/监管只能查看划定的范围与时间段」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」；第十八批裁决 71。
+  - 测试：SettlementProjectScopeJdbcIntegrationTests 的 settlementTransactionsListOnlyReachableComplexForProjectStaffAndExternalAuditor、settlementBillsListOnlyReachableComplexAndPlatformBillOnlyWhenEveryActiveComplexIsReachable、billReviewNeedsBillComplexWithinReach、crossProjectRoleSeesTickedComplexesAndInvoiceExportTakesReachOfViewCode（平台公司名下、不挂商户的可跨项目角色账号：勾了「可以查看全部项目」的看得到两个综合体的结算流水，只勾一个综合体的只看得到该综合体的）；ExclusiveDirectPayDomainShareJdbcIntegrationTests 的审阅财务改挂所审综合体，断言不变；TicketRetroEngineJdbcTests 只改调用签名（不收窄），断言不变。
+- 18DD 落地位置补记·第 458 条 458-R2（开票清单列表、汇总、导出与可编辑版重取按可触及的综合体收窄，导出记录写实际范围）：
+  - 改法：
+    - 列表、汇总（主体分组与已超开）、导出、可编辑版重取都按查看码 settlement.invoice.view 可触及的综合体收窄，范围同列表。
+    - 综合体为空的条目中，平台单生成的行按所属结算单的建立时刻（出单那刻）启用的综合体判（见 458-R3）；其余来源的只在启用中的综合体都可触及时出现。
+    - 开票映射规则是配置，不收窄。
+    - 导出记录 filters 的 scope 不收窄记「全平台」，否则记「可触及综合体」，另记所按综合体 project_ids。
+  - 落地位置：
+    - JdbcSettlementInvoiceRepository.list、count、summarizeBySubject、listOverIssued（三段来源各自收窄）加项目集合参数。
+    - SettlementInvoiceService.list、summarize 透传。
+    - SettlementInvoiceController 的 list、summary、export、viewTable、invoiceTable 注入并调用 SettlementProjectScope。
+    - 契约 listSettlementInvoiceItems、exportSettlementInvoiceItems、settlementInvoiceSummary 的 x-data-scope 改为 project 并补说明。
+    - 新增 0 个操作，无迁移。
+  - 依据：PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」；PGM:682「外部审计/监管只能查看划定的范围与时间段」；PGM:686「每一次导出——不论脱敏与否——都记录导出人、导出时间、导出所用设备、导出内容范围与筛选条件」；第十八批裁决 71。
+  - 测试：SettlementProjectScopeJdbcIntegrationTests 的 invoiceItemsAndSummaryListOnlyReachableComplex（清单总数 total 与汇总已超开明细 over_issued 同样只算可触及综合体，平台管理员三张单都在）、invoiceExportCountsOnlyReachableItemsAndRecordsActualScope、crossProjectRoleSeesTickedComplexesAndInvoiceExportTakesReachOfViewCode（导出码按单次授予时，导出仍按查看码经可跨项目角色可触及的综合体取数，行数计入两个综合体，范围记「可触及综合体」）；SettlementInvoiceListJdbcIntegrationTests、LedgerInvoiceItemsJdbcTests、InternalExchangeInvoiceItemsJdbcTests、TicketRewardJdbcIntegrationTests、InternalPriceRetroDownstream395Tests 只改调用签名，断言不变。
+- 18DD 落地位置补记·第 458 条 458-R3（不挂综合体的全平台月结单与开票条目按出单那刻启用的综合体判，第十八批裁决 102）：
+  - 改法：
+    - SettlementProjectScope.visible 加出单那刻参数 issuedAt，and 另加带 issuedAt 的三参版：综合体为空的行由「启用中的综合体都在可触及范围内」改为「出单那刻已启用的综合体（状态为启用、建立时刻不晚于出单那刻）都在可触及范围内」才出现——开第二个综合体之前出的全平台单，原综合体的财务、稽核照看；开了之后出的只给平台管理员、最高权限与能触及当时全部启用综合体的人。两参 and 照旧按启用中的综合体判。
+    - 删去照抄的 370-R1 常量；evidence 包第 370 条留痕、证据口径不动。
+    - 出单那刻：结算单头与审阅明细取结算单建立时刻（重跑覆盖不改）；平台单生成的开票条目取所属结算单的建立时刻（补开、红冲重开都随原单）。
+    - 裁决只及全平台月结单与其生成的开票条目：综合体为空的核销结算流水、非结算单来源（演出结算台账行、台账来源月度组）的开票条目照旧按启用中的综合体判。
+    - 综合体停用、逐个勾满全部综合体两种情形不另加守卫（属极端组合；操作员 2026-12-03「极端情况不要考虑」）。
+  - 落地位置：
+    - SettlementProjectScope.visible、and、requireBill。
+    - JdbcSettlementBillRepository.listBills。
+    - JdbcSettlementInvoiceRepository.list、count、summarizeBySubject（新增常量 ISSUED_AT）与 listOverIssued 的结算单来源一段；listOverIssued 演出结算台账行、台账来源月度组两段与 JdbcSettlementTransactionRepository 不改。
+    - SettlementController.billReview 只改注释；Service 不改。
+    - 契约 listSettlementBills、getSettlementBillReview、listSettlementInvoiceItems、settlementInvoiceSummary、exportSettlementInvoiceItems 五个操作的 description 就地改句，listSettlementTransactions 不改；x-data-scope、x-failure-codes 不变。
+    - 新增 0 个操作，无迁移。
+  - 依据：第十八批裁决 102（J458-03 弹窗选「按出单那刻判」：开第二个综合体之前出的全平台单归原综合体，原综合体的财务、稽核照看；开了之后出的只给平台管理员、最高权限和勾了「可以查看全部项目」的人）；PGM:448「全平台合计只给平台管理员和勾选了「可以查看全部项目」的人看」。
+  - 测试：新增 SettlementProjectScopeJdbcIntegrationTests.platformBillsAndTheirInvoiceItemsFollowComplexesOpenAtIssuance（只能触及甲的员工看得到开乙之前出的平台单、其审阅明细、开票条目与已超开，开乙之后出的看不到、审阅明细 403 CROSS_PROJECT_FORBIDDEN，开票清单总数只算开乙之前那条；勾了「可以查看全部项目」的可跨项目角色与平台管理员两张都看得到）；既有用例夹具同一时刻建立，断言不变；invoiceItem 助手加挂指定结算单的三参版。
+- 【契约部分，并入「18DD 落地位置补记」第 456、458 条各 rid】本段新增 OpenAPI 操作 0 个，没有迁移；下面都是对既有操作就地改，openapi-p0.yaml 与 .json 两份同值。
+  - 456-R1：listTicketOrders、listIssuedEntitlements、listTicketVerifications 三个操作的 description 末尾补一句：「不挂商户的账号（项目员工、内部稽核、外部审计等）只列按本入口权限码可触及综合体的记录——订单按订单所属综合体 project_id，已发放权益与核销记录按所属订单的综合体；订单没有综合体的不列；没有项目归属的 403 PROJECT_SCOPE_REQUIRED；商户账号照旧只列本商户的，平台管理员与最高权限不限。」x-data-scope 不改，没有新加 x-failure-codes。实现：TicketingService.listTicketOrders、listIssuedEntitlements、listVerifications 委托 TicketListProjectScope.orders、entitlements、verifications。依据：PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 71。测试：TicketListProjectScopeJdbcIntegrationTests。
+  - 458-R1：listSettlementTransactions、listSettlementBills 的 x-data-scope 由 platform 改为 project，x-failure-codes 补 PROJECT_SCOPE_REQUIRED；description 补：「平台管理员与最高权限看全部；其余账号只列按 finance.settlement.view 可触及综合体的记录；综合体为空的记录（平台单）只在启用中的综合体都在可触及范围内时列出；projectId 等筛选与范围同时生效；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。」其中 listSettlementBills 的「综合体为空的记录（平台单）只在启用中的综合体都在可触及范围内时列出」半句经 458-R3 改为「综合体为空的记录（平台单）按出单那刻（结算单建立时刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448）」。getSettlementBillReview 的 x-data-scope 保持 platform，x-failure-codes 补 PROJECT_SCOPE_REQUIRED、CROSS_PROJECT_FORBIDDEN；description 补：「结算单所属综合体不在可触及范围、或平台单而其出单那刻已启用的综合体不全在范围内的 403 CROSS_PROJECT_FORBIDDEN」，不存在的单照旧 404 SETTLEMENT_BILL_NOT_FOUND。实现：SettlementController.listSettlements、listBills、billReview 调 SettlementProjectScope.readProjects、requireBill。依据：PGM:659、PGM:682、PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」、第十八批裁决 71。测试：SettlementProjectScopeJdbcIntegrationTests。
+  - 458-R2：listSettlementInvoiceItems、exportSettlementInvoiceItems、settlementInvoiceSummary 的 x-data-scope 由 platform 改为 project；description 补：「平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。」exportSettlementInvoiceItems 的导出记录 filters 改记「scope（不收窄为全平台，否则为可触及综合体）、project_ids（收窄时所按的综合体编号）」；settlementInvoiceSummary 注明开票映射规则 rules 不按综合体收窄。实现：SettlementInvoiceController.list、summary、export、viewTable 调 SettlementProjectScope.readProjects(settlement.invoice.view)。依据：PGM:659、PGM:682、PGM:686「每一次导出……都记录导出人、导出时间、导出所用设备、导出内容范围与筛选条件」。测试：SettlementProjectScopeJdbcIntegrationTests。
+- 18DD 落地位置补记·汇合段 J（e2e 与门禁）：各段之间没有互相波及，J 段不改文件。
+  e2e：tests/e2e 下出票与核销追踪（ADM-TKT-003）、通票结算审阅（ADM-FIN-005）、开票清单（ADM-STL-002）三个页面的断言，以及 mock-api 里 listTicketOrders、listIssuedEntitlements、listTicketVerifications、listSettlementInvoiceItems、settlementInvoiceSummary、exportSettlementInvoiceItems 的假响应，在本段之后结构不变（本段只在后端收窄可见行，TicketListProjectScope 和 SettlementProjectScope 不改响应形状），所以不改，视觉基线也不重拍。
+  门禁结论（2026-12-05 变基到 c317fcf2、按裁决 102 实现与复核修复后重跑）：后端 --fresh 全量 8065 条 0 红（本段无迁移，V860～V863 未用）；前端 typecheck 0 错、vitest 2353 条全过；客人三个工作区与商户端单测全过；安卓员工端 155 条全过，android-app 编译通过；chromium 五份后台 e2e spec 33 条全过；四份生成物重生成后 verify:p0-contract 全过。
+  契约：本段新增 0 个操作。只就地改了 9 个既有操作的 description：listTicketOrders、listIssuedEntitlements、listTicketVerifications、listSettlementTransactions、listSettlementBills、getSettlementBillReview、listSettlementInvoiceItems、exportSettlementInvoiceItems、settlementInvoiceSummary。其中 5 个的 x-data-scope 由 platform 改为 project：listSettlementTransactions、listSettlementBills、listSettlementInvoiceItems、exportSettlementInvoiceItems、settlementInvoiceSummary。x-failure-codes 有 3 处补项：listSettlementTransactions、listSettlementBills 补 PROJECT_SCOPE_REQUIRED；getSettlementBillReview 补 PROJECT_SCOPE_REQUIRED 与 CROSS_PROJECT_FORBIDDEN。
+  生成物：操作验收矩阵与契约闭合附录的数据范围列随之变化，由合并前统一重写。
+- 18DD 复核（2026-12-05）：第八轮收尾复核成立 3 处，本段修并经变异验证——A 开票清单总数与汇总「已超开」明细补断言（SettlementProjectScopeJdbcIntegrationTests.invoiceItemsAndSummaryListOnlyReachableComplex）；B 两个新测试类补可跨项目角色账号（TicketListProjectScopeJdbcIntegrationTests.crossProjectRoleSeesEveryTickedComplexAndOnlyThose、SettlementProjectScopeJdbcIntegrationTests.crossProjectRoleSeesTickedComplexesAndInvoiceExportTakesReachOfViewCode）；C 覆盖表 PGM-0095 外部审计看结算单审阅明细一句改准；驳回 1 条。变基到 c317fcf2 后主干新调用方两处只改调用签名（InternalPriceRetroDownstream395Tests、TicketRetroEngineJdbcTests），修后 2 个复核人复核无新意见。开工前业务判断逐条另派质疑者核过，1 题经弹窗由操作员答复（第十八批裁决 102，本段 458-R3 实现），其余按已答原则推出并列给操作员过目（derived-dd-20261205），旁见登记待开发清单第 579～581 条并补记第 462 条。458-R3 先派质疑者预攻设计，意见 4 条（含 1 条阻断：夹具改结算流水建立时刻须走 AppendOnlyTestBypass）实现时采纳，先红后绿并经变异验证；实现后多视角独立复核，逐条另派反驳核实人：成立 1 条（两份 PRD 本版修订行仍写旧口径），本段改；其余驳回，其中两份安全扫描文件的 OpenAPI SHA-256 按现契约刷新。
+- 18DD 落地位置补记·文档组（D-docs）：三份 PRD 就地补第 456、458 条实现现状，各升一版、修订表各加一行，不新增业务规则；不加迁移、不加操作。
+  ① 第 456 条 456-R1
+  - 落地位置：docs/ticketing-entitlement-checkin-product-prd-v0.1.md §8.4.2 TK-05 实现现状，「台账按项目隔离（第十六批第 4 条）」条之后补同级「三张清单同口径（第十八批 DD 段第 456 条）」。
+  - 对应契约与代码：listTicketOrders、listIssuedEntitlements、listTicketVerifications；TicketingService.listTicketOrders、listIssuedEntitlements、listVerifications 经 TicketListProjectScope.orders、entitlements、verifications。
+  - 改法：
+    - 商户账号照旧只看本商户。
+    - 不挂商户的账号按入口权限码（ticket.order.read、ticket.verify.view、verification.view）看可触及的综合体；已发放权益与核销记录按所属订单的综合体判。
+    - 订单没有综合体的不列；没有项目归属的 403 PROJECT_SCOPE_REQUIRED；平台管理员与最高权限不限；平台公司名下的账号跨项目看，须持可跨项目角色。
+  ② 第 458 条 458-R1
+  - 落地位置：
+    - docs/finance-settlement-product-prd-v0.1.md §5.3 结算五态实现现状（第 240 条）之后补一段。
+    - docs/settlement-rebuild-prd-v1.0.md §5.3 第 237 条 237-R2、237-R3 实现现状里，审阅明细的范围括注补项目闸。
+  - 对应契约与代码：listSettlementTransactions、listSettlementBills、getSettlementBillReview；SettlementController.listSettlements、listBills、billReview 经 SettlementProjectScope.readProjects、requireBill。
+  - 改法：
+    - 结算流水与月度结算单头按 finance.settlement.view 可触及的综合体收窄；平台单按出单那刻启用的综合体判（458-R3）；结算单头先收窄，再取近 24 单。
+    - 审阅明细在平台范围闸之后加项目闸，不可触及的 403 CROSS_PROJECT_FORBIDDEN；不存在的单仍是 404 SETTLEMENT_BILL_NOT_FOUND。
+  ③ 第 458 条 458-R2
+  - 落地位置：docs/finance-settlement-product-prd-v0.1.md §6A，第 402 条实现现状之后补一段。
+  - 对应契约与代码：listSettlementInvoiceItems、settlementInvoiceSummary、exportSettlementInvoiceItems 与可编辑版重取；SettlementInvoiceController.list、summary、export、viewTable 经 SettlementProjectScope.readProjects（settlement.invoice.view）；invoiceTable 在导出记录筛选条件里记 scope 与 project_ids。
+  - 改法：
+    - 列表、汇总、导出与可编辑版重取，都按 settlement.invoice.view 可触及的综合体收窄。
+    - 映射规则 rules 不收窄。
+    - 导出记录 scope 不收窄时记「全平台」，否则记「可触及综合体」；另记 project_ids。
+  依据：
+  - PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总。」
+  - PGM:682「外部审计/监管只能查看划定的范围与时间段」
+  - PGM:686「每一次导出——不论脱敏与否——都记录导出人、导出时间、导出所用设备、导出内容范围与筛选条件」
+  - PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」
+  - 第十八批裁决 71；待开发清单第 456、458 条。
+  测试：文档组没有新增用例。node tools/verify-full-admin-page-matrix.mjs 通过；git diff --check 无输出。
+- 18DD 合并前变基（2026-12-05）：本段自 7c96e6c7 变基到 origin/main c317fcf2；合并时 OpenAPI 共 1448 个操作（主干 1448）、info.version V1.31、决策台账 V1.62，Flyway 最新 V849（共 652 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.common.api.ApiException;
 import java.sql.Timestamp;
@@ -1381,7 +1381,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      * ponytail: 平台单（project_id 空）的所属综合体取唯一启用综合体（同 TicketDistributionSettlementService.monthWindow），
      * 启用综合体不止一个时平台单不显示已归档；要逐综合体归档时把平台单按项目拆。</p>
      */
-    public List<BillSummary> listBills(String projectId, java.time.LocalDate periodStart, int limit) {
+    public List<BillSummary> listBills(String projectId, java.time.LocalDate periodStart, java.util.Set<String> projects, int limit) {
         return jdbcTemplate.query("""
                 SELECT b.id, b.project_id, b.period_start, b.period_end,
                        b.ticket_revenue_cent, b.channel_fee_cent, b.route_fee_cent,
@@ -1418,12 +1418,14 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                  WHERE (:project_id::text IS NULL OR b.project_id = :project_id)
                    AND (:period_start::date IS NULL OR b.period_start = :period_start)
                 """ + com.complex.platform.access.AuditDataWindow.andPeriod("b.period_start", "b.period_end") // 372-S3-R2：外审数据时段按账期整段
+                + SettlementProjectScope.and("b.project_id", "b.created_at", projects) // 第十八批 DD 段 458-R1：先按可触及的综合体收窄再取近 limit 单；458-R3：平台单按建立时刻（出单那刻）判
                 + """
                  ORDER BY b.period_start DESC, b.id
                  LIMIT :limit
                 """, new MapSqlParameterSource()
                 .addValue("project_id", projectId)
                 .addValue("period_start", periodStart == null ? null : java.sql.Date.valueOf(periodStart))
+                .addValue("project_scope", projects)
                 .addValue("limit", limit),
                 (rs, i) -> new BillSummary(
                         rs.getString("id"), rs.getString("project_id"),

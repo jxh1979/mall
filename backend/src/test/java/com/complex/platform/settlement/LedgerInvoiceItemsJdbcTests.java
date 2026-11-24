@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -127,7 +127,7 @@ class LedgerInvoiceItemsJdbcTests {
         item("payable", staffCo, "dispatch_commission_transfer", 50_000, "2026-06", bar, null);
         generate();
 
-        var views = invoiceRepository.list(project, JUNE, null, null, 50, 0);
+        var views = invoiceRepository.list(project, JUNE, null, null, null, 50, 0);
         assertThat(views).hasSize(1);
         List<String> row = SettlementInvoiceController.exportRow(views.getFirst());
         assertThat(row.get(12)).isEqualTo("派驻提成月结拨付 2026-06");

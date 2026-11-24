@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -618,9 +618,9 @@ class ExclusiveDirectPayDomainShareJdbcIntegrationTests {
         String bill = settlement.settleMonth(project, MONTH);
 
         String finance = "usr_c237_fin_" + suffix;
-        user(finance, "staff", "org_1", null, "通票结算审阅财务" + n, List.of("finance.settlement.view"));
+        user(finance, "staff", project, null, "通票结算审阅财务" + n, List.of("finance.settlement.view"));
         JsonNode review = new ObjectMapper().readTree(mockMvc.perform(get("/api/v1/settlement/bills/" + bill + "/review")
-                        .with(session(finance, "staff", "org_1", null)))
+                        .with(session(finance, "staff", project, null)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
 
@@ -673,7 +673,7 @@ class ExclusiveDirectPayDomainShareJdbcIntegrationTests {
         mockMvc.perform(get("/api/v1/settlement/bills/" + bill + "/review").with(session(barFinance, "staff", project, bar)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail_code").value("PLATFORM_SCOPE_REQUIRED"));
-        mockMvc.perform(get("/api/v1/settlement/bills/sb_c237_none_" + suffix + "/review").with(session(finance, "staff", "org_1", null)))
+        mockMvc.perform(get("/api/v1/settlement/bills/sb_c237_none_" + suffix + "/review").with(session(finance, "staff", project, null)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail_code").value("SETTLEMENT_BILL_NOT_FOUND"));
     }

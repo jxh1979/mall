@@ -27,13 +27,17 @@ public class SettlementController {
     private final SettlementPostingService postingService;
     private final AuthorizationService authorizationService;
     private final com.complex.platform.evidence.AuditedOperationExecutor operations;
+    // 第十八批 DD 段第 458 条 458-R1：结算流水、结算单头与结算单审阅明细按 finance.settlement.view 可触及的综合体收窄。
+    private final SettlementProjectScope projectScope;
 
     public SettlementController(SettlementQueryService service, SettlementPostingService postingService,
-                                AuthorizationService authorizationService, com.complex.platform.evidence.AuditedOperationExecutor operations) {
+                                AuthorizationService authorizationService, com.complex.platform.evidence.AuditedOperationExecutor operations,
+                                SettlementProjectScope projectScope) {
         this.service = service;
         this.postingService = postingService;
         this.authorizationService = authorizationService;
         this.operations = operations;
+        this.projectScope = projectScope;
     }
 
     @GetMapping("/transactions")
@@ -43,7 +47,7 @@ public class SettlementController {
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "20") int size) {
         authorizationService.requirePermission("finance.settlement.view");
-        return ApiResponse.ok(service.listSettlements(projectId, merchantId, page, size));
+        return ApiResponse.ok(service.listSettlements(projectId, merchantId, projectScope.readProjects("finance.settlement.view"), page, size));
     }
 
     /**
@@ -55,7 +59,7 @@ public class SettlementController {
             @RequestParam(name = "projectId", required = false) String projectId,
             @RequestParam(name = "month", required = false) String month) {
         authorizationService.requirePermission("finance.settlement.view");
-        return ApiResponse.ok(service.listBills(projectId, month));
+        return ApiResponse.ok(service.listBills(projectId, month, projectScope.readProjects("finance.settlement.view")));
     }
 
     /**
@@ -66,6 +70,8 @@ public class SettlementController {
     public ApiResponse<SettlementQueryService.BillReview> billReview(@PathVariable("id") String billId) {
         authorizationService.requirePermission("finance.settlement.view");
         authorizationService.requirePlatformScope();
+        // 458-R1（PGM:744「后端接口必须独立校验」）：结算单所属综合体不在可触及范围（平台单则其出单那刻已启用的综合体不全在范围内，458-R3）的 403 CROSS_PROJECT_FORBIDDEN。
+        projectScope.requireBill(billId, projectScope.readProjects("finance.settlement.view"));
         return ApiResponse.ok(service.billReview(billId));
     }
 

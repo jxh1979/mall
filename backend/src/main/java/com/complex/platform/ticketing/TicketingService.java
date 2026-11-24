@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import com.complex.platform.common.api.ApiException;
 
@@ -59,6 +59,9 @@ public class TicketingService {
     // 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1「这次都拦」）：恢复在售的票种与派生价先试算通票池不变负（字段注入免改构造点；单测未注入＝不查）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     PassPoolFloorPort poolFloor;
+    // 第十八批 DD 段第 456 条 456-R1：票务订单、已发放权益、核销记录三个后台清单按入口权限码可触及的综合体收窄（字段注入免改构造点；单测未注入即不收窄）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    TicketListProjectScope listScope;
 
     @org.springframework.beans.factory.annotation.Autowired
     public TicketingService(
@@ -941,7 +944,10 @@ public class TicketingService {
     public PageResponse<IssuedEntitlementRecord> listIssuedEntitlements() {
         return operations.readPage(
                 TicketingReadOperation.LIST_ISSUED_ENTITLEMENTS,
-                () -> filterByMerchantScope(repository.listIssuedEntitlements(), IssuedEntitlementRecord::merchantId)
+                () -> {
+                    List<IssuedEntitlementRecord> rows = filterByMerchantScope(repository.listIssuedEntitlements(), IssuedEntitlementRecord::merchantId);
+                    return listScope == null ? rows : listScope.entitlements(rows); // 456-R1
+                }
         );
     }
 
@@ -958,7 +964,11 @@ public class TicketingService {
         // 第十八批 N 段 120-R2：带购票手机号时只列该号订单（一体机订单查询）。
         return operations.readPage(
                 TicketingReadOperation.LIST_TICKET_ORDERS,
-                () -> orderService.listOrdersInScope(buyerPhone)
+                () -> {
+                    // 第十八批 DD 段第 456 条 456-R1：不挂商户的账号再按 ticket.order.read 可触及的综合体收窄（一体机售票员挂商户，不受影响）。
+                    List<TicketOrderRecord> rows = orderService.listOrdersInScope(buyerPhone);
+                    return listScope == null ? rows : listScope.orders(rows);
+                }
         );
     }
 
@@ -1404,7 +1414,10 @@ public class TicketingService {
     public PageResponse<VerificationRecord> listVerifications() {
         return operations.readPage(
                 TicketingReadOperation.LIST_VERIFICATIONS,
-                () -> filterByMerchantScope(repository.listVerifications(), VerificationRecord::merchantId)
+                () -> {
+                    List<VerificationRecord> rows = filterByMerchantScope(repository.listVerifications(), VerificationRecord::merchantId);
+                    return listScope == null ? rows : listScope.verifications(rows); // 456-R1
+                }
         );
     }
 }

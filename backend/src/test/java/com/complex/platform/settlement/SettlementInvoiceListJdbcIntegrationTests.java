@@ -74,7 +74,7 @@ class SettlementInvoiceListJdbcIntegrationTests {
     void generatesInvoiceListPerSubjectWithRateAndTax() {
         assertThat(service.generateForBill(BILL, "tester")).isEqualTo(3);
 
-        var page = service.list(PROJECT, PERIOD_START, null, null, 1, 50);
+        var page = service.list(PROJECT, PERIOD_START, null, null, null, 1, 50);
         assertThat(page.total()).isEqualTo(3);
 
         var ticketLine = page.items().stream()
@@ -112,7 +112,7 @@ class SettlementInvoiceListJdbcIntegrationTests {
         assertThat(orphan.amountCent()).isEqualTo(SHARE_B);
 
         // 按开票主体分组汇总:财务据此按主体开票
-        var summary = service.summarize(PROJECT, PERIOD_START);
+        var summary = service.summarize(PROJECT, PERIOD_START, null);
         assertThat(summary.subjects()).hasSize(3);
         var platform = summary.subjects().stream()
                 .filter(s -> ENT_PLATFORM.equals(s.subjectEntityId())).findFirst().orElseThrow();
@@ -137,7 +137,7 @@ class SettlementInvoiceListJdbcIntegrationTests {
         assertThat(service.generateForBill(BILL, "tester")).isEqualTo(3);
         // 已开满 → 可开额 = 应开 − 已开 = 0,再生成不产生任何条目
         assertThat(service.generateForBill(BILL, "tester")).isZero();
-        assertThat(service.list(PROJECT, PERIOD_START, null, null, 1, 50).total()).isEqualTo(3);
+        assertThat(service.list(PROJECT, PERIOD_START, null, null, null, 1, 50).total()).isEqualTo(3);
     }
 
     @Test
@@ -150,7 +150,7 @@ class SettlementInvoiceListJdbcIntegrationTests {
         jdbcTemplate.update("UPDATE settlement_bills SET comp_service_fee_exclusive_cent = 4000 WHERE id = ?", BILL);
 
         assertThat(service.generateForBill(BILL, "tester")).isZero();   // 绝不再多开
-        var over = service.summarize(PROJECT, PERIOD_START).overIssued();
+        var over = service.summarize(PROJECT, PERIOD_START, null).overIssued();
         assertThat(over).hasSize(1);
         assertThat(over.get(0).incomeType()).isEqualTo("ticket");
         assertThat(over.get(0).dueAmountCent()).isEqualTo(4_000L);
@@ -170,11 +170,11 @@ class SettlementInvoiceListJdbcIntegrationTests {
         // 再重开:新条目金额 = 下调后的应开额
         assertThat(service.generateForBill(BILL, "tester")).isEqualTo(1);
 
-        var reissued = service.list(PROJECT, PERIOD_START, null, "pending", 1, 50).items().stream()
+        var reissued = service.list(PROJECT, PERIOD_START, null, "pending", null, 1, 50).items().stream()
                 .filter(i -> "ticket".equals(i.incomeType())).findFirst().orElseThrow();
         assertThat(reissued.amountCent()).isEqualTo(4_000L);
         assertThat(reissued.id()).isNotEqualTo(ticketItemId);
-        assertThat(service.summarize(PROJECT, PERIOD_START).overIssued()).isEmpty();
+        assertThat(service.summarize(PROJECT, PERIOD_START, null).overIssued()).isEmpty();
     }
 
     // ------------------------------------------------------------------

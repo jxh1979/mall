@@ -38,15 +38,19 @@ public class SettlementInvoiceController implements ExportFileService.Source {
     private final AuthorizationService authorizationService;
     private final ExportFileService exportFiles;
     private final com.complex.platform.evidence.AuditedOperationExecutor operations;
+    // 第十八批 DD 段第 458 条 458-R2：列表、汇总、导出与可编辑版重取按 settlement.invoice.view 可触及的综合体收窄。
+    private final SettlementProjectScope projectScope;
 
     // 第十八批 N 段第 124 条 124-R4（PGM L738）：生成、流转写口任一步失败经 AuditedOperationExecutor.recordingFailure 落 OpenAPI 声明的
     // x-audit-event-failure 再原样抛出；成功事件照旧由服务层写。
     public SettlementInvoiceController(SettlementInvoiceService service, AuthorizationService authorizationService,
-            ExportFileService exportFiles, com.complex.platform.evidence.AuditedOperationExecutor operations) {
+            ExportFileService exportFiles, com.complex.platform.evidence.AuditedOperationExecutor operations,
+            SettlementProjectScope projectScope) {
         this.service = service;
         this.authorizationService = authorizationService;
         this.exportFiles = exportFiles;
         this.operations = operations;
+        this.projectScope = projectScope;
     }
 
     /** 开票清单分页列表(可按项目/结算月/开票主体/开票状态筛)。 */
@@ -61,7 +65,7 @@ public class SettlementInvoiceController implements ExportFileService.Source {
             @RequestParam(name = "size", defaultValue = "50") int size) {
         authorizationService.requirePermission(PERM_VIEW);
         return ApiResponse.ok(service.list(blankToNull(projectId), periodStart, blankToNull(subjectEntityId),
-                blankToNull(status), page, size));
+                blankToNull(status), projectScope.readProjects(PERM_VIEW), page, size));
     }
 
     /**
@@ -80,7 +84,9 @@ public class SettlementInvoiceController implements ExportFileService.Source {
         // 权限或取数失败落 settlement.invoice.export_failed。
         return operations.recordingFailure("settlement.invoice.export_failed", PERM_EXPORT, "export_file", null, null, () -> {
             authorizationService.requirePermission(PERM_EXPORT);
-            ExportFileService.Table table = invoiceTable(blankToNull(projectId), periodStart, blankToNull(subjectEntityId), blankToNull(status));
+            // 458-R2：范围同列表（按查看码 settlement.invoice.view 可触及的综合体）。
+            ExportFileService.Table table = invoiceTable(blankToNull(projectId), periodStart, blankToNull(subjectEntityId), blankToNull(status),
+                    projectScope.readProjects(PERM_VIEW));
             ExportFileService.ExportFile file = exportFiles.create("settlement_invoice_items", table.title(), table.filters(), table.columns(),
                     table.rows());
             operations.recordDetail("settlement.invoice.exported", PERM_EXPORT, "export_file", file.id(), Map.of("row_count", table.rows().size()));
@@ -99,14 +105,18 @@ public class SettlementInvoiceController implements ExportFileService.Source {
         authorizationService.requirePermission(PERM_VIEW);
         Object period = filters.get("period_start");
         return invoiceTable((String) filters.get("project_id"), period == null ? null : LocalDate.parse(period.toString()),
-                (String) filters.get("subject_entity_id"), (String) filters.get("status"));
+                (String) filters.get("subject_entity_id"), (String) filters.get("status"), projectScope.readProjects(PERM_VIEW));
     }
 
-    /** 按筛选分页取全开票清单；导出记录 filters 记筛选参数、范围（全平台）与外审数据时段 data_window（372-S3-R3）。 */
-    private ExportFileService.Table invoiceTable(String project, LocalDate periodStart, String subject, String state) {
+    /**
+     * 按筛选分页取全开票清单；导出记录 filters 记筛选参数、范围 scope（不收窄为全平台，否则为可触及综合体）与所按综合体 project_ids
+     * （458-R2，PGM:686「导出内容范围与筛选条件」；不收窄为空）、外审数据时段 data_window（372-S3-R3）。
+     */
+    private ExportFileService.Table invoiceTable(String project, LocalDate periodStart, String subject, String state,
+            java.util.Set<String> projects) {
         List<JdbcSettlementInvoiceRepository.SettlementInvoiceItemView> items = new ArrayList<>();
         for (int page = 1; ; page++) {
-            var result = service.list(project, periodStart, subject, state, page, 200);
+            var result = service.list(project, periodStart, subject, state, projects, page, 200);
             items.addAll(result.items());
             if (result.items().isEmpty() || items.size() >= result.total()) {
                 break;
@@ -117,7 +127,8 @@ public class SettlementInvoiceController implements ExportFileService.Source {
         filters.put("period_start", periodStart == null ? null : periodStart.toString());
         filters.put("subject_entity_id", subject);
         filters.put("status", state);
-        filters.put("scope", "全平台");
+        filters.put("scope", projects == null ? "全平台" : "可触及综合体");
+        filters.put("project_ids", projects == null ? null : new java.util.TreeSet<>(projects));
         filters.put("data_window", com.complex.platform.access.AuditDataWindow.current().map(com.complex.platform.access.AuditDataWindow::label).orElse(null));
         String month = periodStart == null ? "全部结算月" : periodStart.toString().substring(0, 7);
         return new ExportFileService.Table("开票清单-" + month, filters, EXPORT_COLUMNS,
@@ -190,7 +201,7 @@ public class SettlementInvoiceController implements ExportFileService.Source {
             @RequestParam(name = "periodStart", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate periodStart) {
         authorizationService.requirePermission(PERM_VIEW);
-        return ApiResponse.ok(service.summarize(blankToNull(projectId), periodStart));
+        return ApiResponse.ok(service.summarize(blankToNull(projectId), periodStart, projectScope.readProjects(PERM_VIEW)));
     }
 
     /** 按结算单生成/补齐开票清单(幂等;可开额 = 应开 − 已开,≤0 不生成)。返回本次新增条目数。 */

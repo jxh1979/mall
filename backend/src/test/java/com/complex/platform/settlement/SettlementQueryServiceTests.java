@@ -31,7 +31,7 @@ class SettlementQueryServiceTests {
         }
 
         @Override
-        public long countVerificationSettled(String projectId, String merchantId) {
+        public long countVerificationSettled(String projectId, String merchantId, java.util.Set<String> projects) {
             this.project = projectId;
             this.merchant = merchantId;
             return total;
@@ -39,7 +39,7 @@ class SettlementQueryServiceTests {
 
         @Override
         public List<SettlementTransactionView> listVerificationSettled(
-                String projectId, String merchantId, int limit, int offset) {
+                String projectId, String merchantId, java.util.Set<String> projects, int limit, int offset) {
             this.limit = limit;
             this.offset = offset;
             return List.of(new SettlementTransactionView(
@@ -53,7 +53,7 @@ class SettlementQueryServiceTests {
         CapturingRepo repo = new CapturingRepo();
         SettlementQueryService service = service(repo);
 
-        PageResponse<SettlementTransactionView> page = service.listSettlements("prj_a", null, 3, 20);
+        PageResponse<SettlementTransactionView> page = service.listSettlements("prj_a", null, null, 3, 20);
 
         assertThat(repo.limit).isEqualTo(20);
         assertThat(repo.offset).isEqualTo(40); // (3-1)*20
@@ -70,7 +70,7 @@ class SettlementQueryServiceTests {
         CapturingRepo repo = new CapturingRepo();
         SettlementQueryService service = service(repo);
 
-        service.listSettlements("  ", "   ", 0, 9999);
+        service.listSettlements("  ", "   ", null, 0, 9999);
 
         assertThat(repo.limit).isEqualTo(100); // size clamped to MAX_SIZE
         assertThat(repo.offset).isEqualTo(0);  // page clamped to 1
