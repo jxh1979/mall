@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.BusinessDayResolver;
@@ -106,16 +106,30 @@ public class BarBusinessDayService {
             Instant now=Instant.now(clock);
             if(r.effectiveAt()==null || !r.effectiveAt().isAfter(now))throw invalid("生效时间必须在未来");
             requireAttachments(r.barId(),project,r.attachmentIds());
+            // 第十八批 CZ 段第 434 条 434-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人提交的即批准、
+            // 不建复核单，到生效时点启用；同一时点已有已批准版本 409（同 decided）。
+            boolean master=auth.isMasterAuthority(auth.currentActor());
+            if(master && jdbc.queryForObject("SELECT count(*) FROM bar_business_day_configs WHERE bar_id=? AND status='approved' AND effective_at=?",Integer.class,r.barId(),Timestamp.from(r.effectiveAt()))>0)
+                throw ApiException.conflict("BAR_BUSINESS_DAY_VERSION_CONFLICT","该酒吧同一时点已有生效版本，请重新提交不同生效时间");
             int seq=jdbc.queryForObject("SELECT count(*)+1 FROM bar_business_day_configs WHERE bar_id=?",Integer.class,r.barId());
             String version="V"+seq/100+"."+String.format("%02d",seq%100);
             String id="bbd_"+UUID.randomUUID().toString().replace("-","");
             jdbc.update("""
                 INSERT INTO bar_business_day_configs(id,bar_id,project_id,version,cutoff_hour,min_cutoff_hour,max_cutoff_hour,
-                  close_hour,min_close_hour,max_close_hour,effective_at,status,reason,attachment_ids,created_by,created_at)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending_review',?,?::jsonb,?,?)
+                  close_hour,min_close_hour,max_close_hour,effective_at,status,reason,attachment_ids,created_by,created_at,decided_by,decided_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?)
                 """,id,r.barId(),project,version,r.cutoffHour(),r.minCutoffHour(),r.maxCutoffHour(),
-                    r.closeHour(),r.minCloseHour(),r.maxCloseHour(),Timestamp.from(r.effectiveAt()),r.reason(),
-                    encode(r.attachmentIds()==null?List.of():r.attachmentIds()),auth.currentActor().id(),Timestamp.from(now));
+                    r.closeHour(),r.minCloseHour(),r.maxCloseHour(),Timestamp.from(r.effectiveAt()),master?"approved":"pending_review",r.reason(),
+                    encode(r.attachmentIds()==null?List.of():r.attachmentIds()),auth.currentActor().id(),Timestamp.from(now),
+                    master?auth.currentActor().id():null,master?Timestamp.from(now):null);
+            if(master) {
+                businessDays.invalidate();
+                audit.recordSuccess("bar.business_day.submitted",MANAGE,OBJECT,id,null,r.idempotencyKey(),
+                        Map.of("bar_id",r.barId(),"project_id",project,"version",version,"master_self_initiated",true));
+                audit.recordSuccess("bar.business_day.decided",MANAGE,OBJECT,id,null,null,
+                        Map.of("bar_id",r.barId(),"status","approved","master_self_initiated",true));
+                return find(id);
+            }
             List<Config> previous=jdbc.query("SELECT * FROM bar_business_day_configs WHERE bar_id=? AND status='approved' AND effective_at<=? ORDER BY effective_at DESC LIMIT 1",this::map,r.barId(),Timestamp.from(r.effectiveAt()));
             String snapshot=r.reason()+"\n"+encode(Map.of("barId",r.barId(),"projectId",project,"previousVersions",previous,"proposedConfig",r));
             var decision=reviews.evaluate(new SupervisorReviewEvaluateRequest(r.idempotencyKey()+":review",snapshot,

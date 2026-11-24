@@ -2941,7 +2941,10 @@ public class AccessService {
             return;
         }
         List<PermissionDefinition> blocked = approvalRequiredPermissions(permissionCodes);
-        if (!blocked.isEmpty()) {
+        // 第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；BSM:588 最高权限「其权限由密钥的
+        // 物理保管来把关，不再另设审批环节。」；与 M002-F08「本人免审批」同一依据）：最高权限本人发起的直接授出（套模板含外部审计模板、模板加码、
+        // 直接装配角色、员工单独授予、临时授权）不过本闸；其余人照旧须改走授权申请。
+        if (!blocked.isEmpty() && !authorizationService.isMasterAuthority(authorizationService.currentActor())) {
             throw ApiException.forbidden("GRANT_REQUIRES_APPROVAL",
                     "以下权限的授予需要审批：" + blocked.stream() .map(PermissionDefinition::permissionCode) .sorted() .toList());
         }

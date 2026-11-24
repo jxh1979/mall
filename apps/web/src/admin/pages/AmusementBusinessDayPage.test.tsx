@@ -1,12 +1,13 @@
-// 文件版本：V0.02
-import { fireEvent, render, screen } from "@testing-library/react";
+// 文件版本：V0.03
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AmusementBusinessDayPage } from "./AmusementBusinessDayPage";
 import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps } from "../types";
 
 afterEach(() => vi.unstubAllGlobals());
-function setup(grants = ["amusement.business_day.view", "amusement.business_day.manage"]) {
+function setup(grants = ["amusement.business_day.view", "amusement.business_day.manage"],
+  user: AdminPageProps["user"] = { id: "u", username: "admin", accountType: "platform_admin" }) {
   const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -21,7 +22,7 @@ function setup(grants = ["amusement.business_day.view", "amusement.business_day.
     return new Response(JSON.stringify({ success: true, code: "OK", data }), { headers: { "Content-Type": "application/json" } });
   }));
   const navigateTo = vi.fn();
-  const props: AdminPageProps = { api: new AdminApi("test"), user: { id: "u", username: "admin", accountType: "platform_admin" }, setActionResult: vi.fn(), setGlobalError: vi.fn(), navigateTo, effectivePermissions: { status: "ready", value: { grants, denies: [], wildcard: false } } };
+  const props: AdminPageProps = { api: new AdminApi("test"), user, setActionResult: vi.fn(), setGlobalError: vi.fn(), navigateTo, effectivePermissions: { status: "ready", value: { grants, denies: [], wildcard: false } } };
   render(<AmusementBusinessDayPage {...props} />);
   return { posts, navigateTo };
 }
@@ -68,6 +69,27 @@ it("切到酒吧后按酒吧提交，出厂预填起点 10 时、闭店 7 时（
   expect(posts[0]?.url).toContain("/api/v1/bar-business-day-configs");
   expect(posts[0]?.body).toMatchObject({ bar_id: "bar-a", cutoff_hour: 10, min_cutoff_hour: 9, max_cutoff_hour: 12, close_hour: 7, min_close_hour: 5, max_close_hour: 8 });
   expect(posts[0]?.body).not.toHaveProperty("project_id");
+});
+// 第十八批 CZ 段第 434 条 434-R2（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人提交即批准。
+it("434-R2：最高权限本人提交，按钮写明提交即批准、不显示最终审批人", async () => {
+  const { posts } = setup(["bar.business_day.view", "bar.business_day.manage"],
+    { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" });
+  await waitFor(() => expect(screen.getByText("提交（最高权限本人提交即批准）")).toBeInTheDocument());
+  expect(screen.queryByLabelText("组织链最终审批人账号（可选）")).toBeNull();
+  await waitFor(() => expect(screen.getByText("一号酒吧")).toBeInTheDocument());
+  fireEvent.change(screen.getByLabelText("酒吧"), { target: { value: "bar-a" } });
+  await waitFor(() => expect(screen.getByText("酒吧营业计划")).toBeInTheDocument());
+  fill([...COMMON, ["日切下限", "9"], ["日切上限", "12"], ["闭店下限", "5"], ["闭店上限", "8"]]);
+  fireEvent.click(screen.getByText("提交（最高权限本人提交即批准）"));
+  await vi.waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]?.url).toContain("/api/v1/bar-business-day-configs");
+  expect(posts[0]?.body).toMatchObject({ bar_id: "bar-a", final_approver_id: null });
+});
+it("434-R2：非最高权限仍显示最终审批人输入框", async () => {
+  setup(["bar.business_day.view", "bar.business_day.manage"]);
+  await waitFor(() => expect(screen.getByText("提交最高权限审批")).toBeInTheDocument());
+  expect(screen.getByLabelText("组织链最终审批人账号（可选）")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByText("一号酒吧")).toBeInTheDocument());
 });
 it("仅查看权限不能提交", async () => {
   setup(["amusement.business_day.view"]); await selectProject();

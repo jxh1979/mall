@@ -16,7 +16,7 @@ type OrderRow = { id: string; itemName?: string; priceCent?: number; tableId?: s
 
 const TEXT = {
   title: "服务点单",
-  description: "公司统一账户代收(2026-07-02最终拍板):客人扫公司收款码付款→服务员确认收款→舞者上台→完成时分账(管理费归公司,余额进舞者薪资提成,月结代扣个税)。履约前可取消,完成后不可退;管理费变更须提交草案、他人复核并指定生效日。",
+  description: "公司统一账户代收(2026-07-02最终拍板):客人扫公司收款码付款→服务员确认收款→舞者上台→完成时分账(管理费归公司,余额进舞者薪资提成,月结代扣个税)。履约前可取消,完成后不可退;管理费变更须提交草案、他人复核并指定生效日（最高权限本人提交的即转正）。",
   loadFailed: "服务点单读取失败",
   orderCount: "服务单数",
   paidCount: "已收款",
@@ -33,6 +33,11 @@ function feeText(mode?: string | null, value?: number | null) {
   if (!mode || mode === "none") return "免收";
   if (mode === "percent") return `比例 ${((value ?? 0) / 100).toLocaleString("zh-CN")}%`;
   return `固定 ${money(value ?? 0)}`;
+}
+// 第十八批 CZ 段第 433 条 433-R2（汇合 J433-11）：复核人等于起草人的只有最高权限本人提交即转正的草案（433-R1），不写「已复核」。
+function feeDraftState(row: CatalogRow) {
+  if (!row.nextApprovedBy) return "待复核";
+  return row.nextApprovedBy === row.nextRequestedBy ? "已转正（最高权限本人提交）" : "已复核";
 }
 
 // KPI 聚焦视图（照 OrganizationMerchantPage 样板）：点 KPI 数字=带 ?kpi= 参数重进本页，只渲染服务单表并按状态子集过滤。
@@ -254,7 +259,7 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
         { label: "时长", value: row.durationMinutes ? `${row.durationMinutes} 分钟` : "—" },
         { label: "状态", value: row.active ? "上架" : "下架" },
         { label: "管理费(现行)", value: `${feeText(row.mgmtFeeMode, row.mgmtFeeValue)}（V${row.feeVersion ?? 1}）` },
-        { label: "管理费草案", value: row.nextRequestedBy ? `${feeText(row.nextMgmtFeeMode, row.nextMgmtFeeValue)} 自 ${row.nextEffectiveFrom ?? "—"} 生效 · ${row.nextApprovedBy ? "已复核" : "待复核"}` : "—" },
+        { label: "管理费草案", value: row.nextRequestedBy ? `${feeText(row.nextMgmtFeeMode, row.nextMgmtFeeValue)} 自 ${row.nextEffectiveFrom ?? "—"} 生效 · ${feeDraftState(row)}` : "—" },
         { label: "服务编号", value: row.id },
       ],
     });
@@ -360,7 +365,7 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
                   <td>{row.name ?? "—"}</td>
                   <td>{money(row.priceCent)}</td>
                   <td>{row.durationMinutes ? `${row.durationMinutes} 分钟` : "—"}</td>
-                  <td data-testid={`svc-catalog-fee-${row.id}`}>{feeText(row.mgmtFeeMode, row.mgmtFeeValue)}{row.nextRequestedBy ? `（草案 ${feeText(row.nextMgmtFeeMode, row.nextMgmtFeeValue)} 自 ${row.nextEffectiveFrom ?? "—"}，${row.nextApprovedBy ? "已复核" : "待复核"}）` : ""}</td>
+                  <td data-testid={`svc-catalog-fee-${row.id}`}>{feeText(row.mgmtFeeMode, row.mgmtFeeValue)}{row.nextRequestedBy ? `（草案 ${feeText(row.nextMgmtFeeMode, row.nextMgmtFeeValue)} 自 ${row.nextEffectiveFrom ?? "—"}，${feeDraftState(row)}）` : ""}</td>
                   <td>{row.active ? "上架" : "下架"}</td>
                   <td>{row.deleteStatus === "pending" ? "待审批删除" : (row.archivedAt ? "已存档" : "生效中")}</td>
                   <td onClick={(event) => event.stopPropagation()}>{(() => {
@@ -391,7 +396,7 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
               <label>模式<select data-testid="svc-fee-draft-mode" value={draftMode} onChange={(event) => setDraftMode(event.target.value)}><option value="none">免收</option><option value="percent">比例(%)</option><option value="fixed">固定(元)</option></select></label>
               <label>数值<input data-testid="svc-fee-draft-value" value={draftValue} onChange={(event) => setDraftValue(event.target.value)} placeholder="10 或 30" /></label>
               <label>生效日<CnDatePicker data-testid="svc-fee-draft-from" value={draftFrom} onChange={(v) => setDraftFrom(v)} /></label>
-              <button type="button" data-testid="svc-fee-draft-submit" onClick={() => void submitFeeDraft(feeDraftFor)}>提交草案</button>
+              <button type="button" data-testid="svc-fee-draft-submit" onClick={() => void submitFeeDraft(feeDraftFor)}>{isMaster ? "提交（最高权限本人提交即转正）" : "提交草案"}</button>
               <button type="button" data-testid="svc-fee-draft-cancel" onClick={() => setFeeDraftFor(null)}>取消</button>
             </div>
           ) : null}

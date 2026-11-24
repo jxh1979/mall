@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { saveDownloadedFile } from "../client/adminClient";
 import { AdminDataState } from "../components/AdminDataState";
@@ -70,7 +70,9 @@ function beijingTime(value: string): string {
  */
 const PAGE_SIZE = 20;
 
-export function MySecurityExportsPage({ api, setGlobalError }: AdminPageProps) {
+export function MySecurityExportsPage({ api, user, setGlobalError }: AdminPageProps) {
+  // 第十八批 CZ 段第 434 条 434-R4（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人对自己的导出不申请、直接下载可编辑版。
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
   // 导出记录永久保存（PGM:686），本人的导出按页翻，更早的文件与密码同样查得到。
   const exports = useServerPagedRows(
     (page, size) => api.getPaged<MyExport>(`/api/v1/security/my-exports?page=${page}&size=${size}`),
@@ -92,12 +94,15 @@ export function MySecurityExportsPage({ api, setGlobalError }: AdminPageProps) {
     } catch (e) { setApplyError((e as Error).message); }
   };
 
-  const download = async (row: MyExport) => {
-    if (!api.getFile || !row.editableRequest) return;
+  // 第十八批 CZ 段收尾复核（PGM:687）：下载在途记下行号，最高权限直接下载按钮在途禁用，连点不再生成第二份密码不同的可编辑版。
+  const [downloading, setDownloading] = React.useState<string | null>(null);
+  const download = async (id: string, reviewId?: string) => {
+    if (!api.getFile) return;
+    setDownloading(id);
     try {
-      saveDownloadedFile(await api.getFile(`/api/v1/security/export-files/${encodeURIComponent(row.id)}/editable-copy?review_id=${encodeURIComponent(row.editableRequest.reviewId)}`));
+      saveDownloadedFile(await api.getFile(`/api/v1/security/export-files/${encodeURIComponent(id)}/editable-copy${reviewId ? `?review_id=${encodeURIComponent(reviewId)}` : ""}`));
       reload();
-    } catch (e) { setGlobalError((e as Error).message); }
+    } catch (e) { setGlobalError((e as Error).message); } finally { setDownloading(null); }
   };
 
   return (
@@ -125,9 +130,12 @@ export function MySecurityExportsPage({ api, setGlobalError }: AdminPageProps) {
                   <td>
                     {requestText(row.editableRequest)}
                     {row.editableRequest?.reviewStatus === "approved" && !row.editableRequest.issued ? (
-                      <> <button type="button" className="admin-secondary-button" data-testid={`my-export-editable-download-${row.id}`} onClick={() => void download(row)}>下载可编辑版</button></>
+                      <> <button type="button" className="admin-secondary-button" data-testid={`my-export-editable-download-${row.id}`} onClick={() => void download(row.id, row.editableRequest?.reviewId)}>下载可编辑版</button></>
                     ) : null}
-                    {!row.editable && !inFlight(row.editableRequest) ? (
+                    {!row.editable && isMaster ? (
+                      <> <button type="button" className="admin-secondary-button" data-testid={`my-export-editable-master-download-${row.id}`} disabled={downloading !== null} onClick={() => void download(row.id)}>{downloading === row.id ? "下载中…" : "直接下载可编辑版"}</button></>
+                    ) : null}
+                    {!row.editable && !isMaster && !inFlight(row.editableRequest) ? (
                       <> <button type="button" className="admin-secondary-button" data-testid={`my-export-editable-request-${row.id}`}
                         onClick={() => { setForm({ purpose: "", recipient: "" }); setApplyError(undefined); setApplying(row); }}>申请可编辑版</button></>
                     ) : null}

@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import type { AdminPageProps } from "../types";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -18,7 +18,7 @@ const KINDS: Record<Kind, { endpoint: string; param: string; label: string; mana
 };
 const EMPTY_FORM = { zoneId: "", cutoffHour: "10", minCutoffHour: "", maxCutoffHour: "", closeHour: "7", minCloseHour: "", maxCloseHour: "", effectiveAt: "", reason: "", finalApproverId: "" };
 
-export function AmusementBusinessDayPage({ api, effectivePermissions, setActionResult, setGlobalError, navigateTo }: AdminPageProps) {
+export function AmusementBusinessDayPage({ api, user, effectivePermissions, setActionResult, setGlobalError, navigateTo }: AdminPageProps) {
   const [kind, setKind] = React.useState<Kind>(() => hasPermissions(effectivePermissions, [KINDS.complex.view]) ? "complex" : "bar");
   const [catalog, setCatalog] = React.useState<Catalog>({ versions: [] });
   const [target, setTarget] = React.useState("");
@@ -27,6 +27,8 @@ export function AmusementBusinessDayPage({ api, effectivePermissions, setActionR
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const meta = KINDS[kind];
+  // 第十八批 CZ 段第 434 条 434-R2（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人提交即批准，不填最终审批人。
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
   const options = (kind === "complex" ? catalog.projects : catalog.bars) ?? [];
   const load = React.useCallback(async () => {
     setCatalog(await api.get<Catalog>(meta.endpoint + (target ? `?${meta.param}=${encodeURIComponent(target)}` : "")));
@@ -71,7 +73,7 @@ export function AmusementBusinessDayPage({ api, effectivePermissions, setActionR
   }
   const text = (key: keyof typeof form, title: string, type = "text") => <label>{title}<input aria-label={title} type={type} value={form[key]} onChange={e => setForm(old => ({ ...old, [key]: e.target.value }))} /></label>;
   return <section data-testid="amusement-business-day-page">
-    <AdminPageHeader title="营业日配置" description="营业日从起点起算至次日起点止，闭店后至次日起点前的记录仍归正在进行的营业日。按综合体（同一综合体的游乐项目共用这一套）与每家酒吧分别配置，未配置的按出厂起点 10 时、闭店 7 时；提交后经最高权限审批，到未来生效时点才启用，已发生的记录不回改。" />
+    <AdminPageHeader title="营业日配置" description="营业日从起点起算至次日起点止，闭店后至次日起点前的记录仍归正在进行的营业日。按综合体（同一综合体的游乐项目共用这一套）与每家酒吧分别配置，未配置的按出厂起点 10 时、闭店 7 时；提交后经最高权限审批（最高权限本人提交的即批准），到未来生效时点才启用，已发生的记录不回改。" />
     {error && <p role="alert">{error}</p>}
     <label>配置对象<select aria-label="配置对象" data-testid="business-day-kind" value={kind} onChange={e => switchKind(e.target.value as Kind)}><option value="complex">综合体</option><option value="bar">酒吧</option></select></label>
     <label>{meta.label}<select aria-label={meta.label} value={target} onChange={e => { setTarget(e.target.value); setAttachments([]); setError(""); }}><option value="">请选择</option>{options.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
@@ -85,10 +87,10 @@ export function AmusementBusinessDayPage({ api, effectivePermissions, setActionR
       {text("maxCloseHour", "闭店上限", "number")}
       {text("effectiveAt", "生效时间（当前设备时区）", "datetime-local")}
       {text("reason", "变更原因")}
-      {text("finalApproverId", "组织链最终审批人账号（可选）")}
+      {!isMaster && text("finalApproverId", "组织链最终审批人账号（可选）")}
       <label>配置依据（可选）<input aria-label="配置依据（可选）" type="file" multiple disabled={busy || !target} onChange={e => void upload(e.target.files)} /></label>
       <span>已上传 {attachments.length} 份依据</span>
-      <PermissionButton permissionsState={effectivePermissions} permissions={[meta.manage]} disabled={busy} onClick={() => void action(submit)}>提交最高权限审批</PermissionButton>
+      <PermissionButton permissionsState={effectivePermissions} permissions={[meta.manage]} disabled={busy} onClick={() => void action(submit)}>{isMaster ? "提交（最高权限本人提交即批准）" : "提交最高权限审批"}</PermissionButton>
     </div>
     <table className="admin-table"><thead><tr><th>版本</th><th>{kind === "complex" ? "所在地时区／日切" : "日切"}</th><th>闭店</th><th>上下限</th><th>生效时间</th><th>审批状态／原件</th></tr></thead><tbody>
       {catalog.versions.map(row => <tr key={row.id}><td>{row.version}<p>{row.reason}</p></td><td>{row.zoneId ? `${row.zoneId}／` : ""}{row.cutoffHour}:00</td><td>次日 {row.closeHour}:00</td><td>日切 {row.minCutoffHour}～{row.maxCutoffHour} 时；闭店 {row.minCloseHour}～{row.maxCloseHour} 时</td><td>{new Date(row.effectiveAt).toLocaleString("zh-CN", { timeZone: row.zoneId ?? "Asia/Shanghai" })}{row.zoneId ? `（${row.zoneId}）` : ""}</td><td>{row.status === "expired" ? "超过拟生效时点，须重新提交" : formatBusinessStatus(row.status)}{row.reviewId && <button type="button" onClick={() => navigateTo?.("ADM-GOV-009", row.reviewId)}>查看审批原件</button>}</td></tr>)}

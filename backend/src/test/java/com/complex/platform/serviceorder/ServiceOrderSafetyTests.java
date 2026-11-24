@@ -294,6 +294,7 @@ class ServiceOrderSafetyTests {
                 new com.complex.platform.serviceorder.dto.ServiceCatalogFeeDraftRequest(key(), "percent", 2000L, today));
         assertThat(drafted.nextRequestedBy()).isEqualTo(drafter);
         assertThat(drafted.nextMgmtFeeValue()).isEqualTo(2000L);
+        assertThat(drafted.nextApprovedBy()).as("非最高权限提交只是草案、待他人复核").isNull();
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.activateFeeDraft(itemId, key()))
                 .as("起草人不得自审转正")
                 .isInstanceOfSatisfying(com.complex.platform.common.api.ApiException.class,

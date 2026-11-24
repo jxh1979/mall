@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.bar.BarBusinessDayService;
@@ -124,16 +124,30 @@ public class AmusementBusinessDayService {
             Instant now=Instant.now(clock);
             if(r.effectiveAt()==null || !r.effectiveAt().isAfter(now))throw invalid("生效时间必须在未来");
             requireAttachments(r.projectId(),r.attachmentIds());
+            // 第十八批 CZ 段第 434 条 434-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人提交的即批准、
+            // 不建复核单，到生效时点启用；同一时点已有已批准版本 409（同 decided）。
+            boolean master=auth.isMasterAuthority(auth.currentActor());
+            if(master && jdbc.queryForObject("SELECT count(*) FROM amusement_business_day_configs WHERE project_id=? AND status='approved' AND effective_at=?",Integer.class,r.projectId(),Timestamp.from(r.effectiveAt()))>0)
+                throw ApiException.conflict("AMUSEMENT_BUSINESS_DAY_VERSION_CONFLICT","该综合体同一时点已有生效版本，请重新提交不同生效时间");
             int seq=jdbc.queryForObject("SELECT count(*)+1 FROM amusement_business_day_configs WHERE project_id=?",Integer.class,r.projectId());
             String version="V"+seq/100+"."+String.format("%02d",seq%100);
             String id="abd_"+UUID.randomUUID().toString().replace("-","");
             jdbc.update("""
                 INSERT INTO amusement_business_day_configs(id,project_id,version,zone_id,cutoff_hour,min_cutoff_hour,max_cutoff_hour,
-                  close_hour,min_close_hour,max_close_hour,effective_at,status,reason,attachment_ids,created_by,created_at)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending_review',?,?::jsonb,?,?)
+                  close_hour,min_close_hour,max_close_hour,effective_at,status,reason,attachment_ids,created_by,created_at,decided_by,decided_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?)
                 """,id,r.projectId(),version,r.zoneId(),r.cutoffHour(),r.minCutoffHour(),r.maxCutoffHour(),
-                    r.closeHour(),r.minCloseHour(),r.maxCloseHour(),Timestamp.from(r.effectiveAt()),r.reason(),encode(r.attachmentIds()==null?List.of():r.attachmentIds()),
-                    auth.currentActor().id(),Timestamp.from(now));
+                    r.closeHour(),r.minCloseHour(),r.maxCloseHour(),Timestamp.from(r.effectiveAt()),master?"approved":"pending_review",r.reason(),
+                    encode(r.attachmentIds()==null?List.of():r.attachmentIds()),auth.currentActor().id(),Timestamp.from(now),
+                    master?auth.currentActor().id():null,master?Timestamp.from(now):null);
+            if(master) {
+                businessDays.invalidate();
+                audit.recordSuccess("amusement.business_day.submitted",MANAGE,OBJECT,id,null,r.idempotencyKey(),
+                        Map.of("project_id",r.projectId(),"version",version,"master_self_initiated",true));
+                audit.recordSuccess("amusement.business_day.decided",MANAGE,OBJECT,id,null,null,
+                        Map.of("project_id",r.projectId(),"status","approved","master_self_initiated",true));
+                return find(id);
+            }
             List<Config> previous=jdbc.query("SELECT * FROM amusement_business_day_configs WHERE project_id=? AND status='approved' AND effective_at<=? ORDER BY effective_at DESC LIMIT 1",this::map,r.projectId(),Timestamp.from(r.effectiveAt()));
             String snapshot=r.reason()+"\n"+encode(Map.of("projectId",r.projectId(),"previousVersions",previous,"proposedConfig",r));
             var decision=reviews.evaluate(new SupervisorReviewEvaluateRequest(r.idempotencyKey()+":review",snapshot,

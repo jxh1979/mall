@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
@@ -54,14 +54,14 @@ describe("MySecurityExportsPage 我的导出", () => {
     };
   }
 
-  function renderPage(rows: unknown[]) {
+  function renderPage(rows: unknown[], user: AdminPageProps["user"] = { id: "u1", username: "张三", accountType: "staff" }) {
     const api = {
       get: vi.fn().mockResolvedValue(rows),
       getPaged: vi.fn().mockResolvedValue({ items: rows, total: rows.length, page: 1, size: 20 }),
       post: vi.fn().mockResolvedValue({}), put: vi.fn(), patch: vi.fn(), delete: vi.fn(),
       getFile: vi.fn().mockResolvedValue({ blob: new Blob(["%PDF"], { type: "application/pdf" }), fileName: "可编辑版.pdf" }),
     } as unknown as AdminApiClient & { post: Mock; getFile: Mock };
-    render(<MySecurityExportsPage api={api} user={{ id: "u1", username: "张三", accountType: "staff" }} setActionResult={vi.fn()}
+    render(<MySecurityExportsPage api={api} user={user} setActionResult={vi.fn()}
       setGlobalError={vi.fn()} effectivePermissions={{ status: "ready", value: { grants: [], denies: [], wildcard: false } }} />);
     return api;
   }
@@ -70,6 +70,7 @@ describe("MySecurityExportsPage 我的导出", () => {
     const api = renderPage([row()]);
 
     await waitFor(() => expect(screen.queryByTestId("my-export-editable-request-exp_1")).not.toBeNull());
+    expect(screen.queryByTestId("my-export-editable-master-download-exp_1")).toBeNull();
     fireEvent.click(screen.getByTestId("my-export-editable-request-exp_1"));
     fireEvent.change(screen.getByTestId("my-export-editable-purpose"), { target: { value: "供审计事务所核对" } });
     fireEvent.change(screen.getByTestId("my-export-editable-recipient"), { target: { value: "某某会计师事务所" } });
@@ -95,6 +96,29 @@ describe("MySecurityExportsPage 我的导出", () => {
     expect(screen.queryByTestId("my-export-editable-request-exp_2")).toBeNull();
     fireEvent.click(screen.getByTestId("my-export-editable-download-exp_1"));
     await waitFor(() => expect(api.getFile).toHaveBeenCalledWith("/api/v1/security/export-files/exp_1/editable-copy?review_id=review_1"));
+  });
+
+  // 第十八批 CZ 段第 434 条 434-R4（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人不申请、直接下载可编辑版。
+  it("434-R4：最高权限本人对自己的导出直接下载可编辑版、不出申请按钮", async () => {
+    const api = renderPage([row()], { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" });
+
+    await waitFor(() => expect(screen.getByTestId("my-export-editable-master-download-exp_1")).toBeInTheDocument());
+    expect(screen.queryByTestId("my-export-editable-request-exp_1")).toBeNull();
+    fireEvent.click(screen.getByTestId("my-export-editable-master-download-exp_1"));
+    await waitFor(() => expect(api.getFile).toHaveBeenCalledWith("/api/v1/security/export-files/exp_1/editable-copy"));
+  });
+
+  // 第十八批 CZ 段收尾复核（PGM:687「导出人可以在专门的地方查到自己导出文件的密码」）：直接下载在途时按钮禁用，连点不再生成第二份密码不同的可编辑版。
+  it("434-R4：最高权限直接下载在途时按钮禁用、显示下载中，连点只取一次", async () => {
+    const api = renderPage([row()], { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" });
+    api.getFile.mockReturnValue(new Promise(() => {}));
+
+    await waitFor(() => expect(screen.queryByTestId("my-export-editable-master-download-exp_1")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("my-export-editable-master-download-exp_1"));
+    await waitFor(() => expect(screen.getByTestId("my-export-editable-master-download-exp_1")).toBeDisabled());
+    expect(screen.getByTestId("my-export-editable-master-download-exp_1").textContent).toBe("下载中…");
+    fireEvent.click(screen.getByTestId("my-export-editable-master-download-exp_1"));
+    expect(api.getFile).toHaveBeenCalledTimes(1);
   });
 
   // 第 23 条复核（PGM:687「导出人可以在专门的地方查到自己导出文件的密码」；PGM:686「导出记录本身永久保存」）：本人导出按页翻，更早的也查得到。
