@@ -217,8 +217,8 @@ HMAC-SHA256(sign_string, app_secret)
   "success": true,
   "code": "OK",
   "message": "success",
-  "requestId": "third-party-request-id",
-  "traceId": "platform-trace-id",
+  "request_id": "req_20260612_000001",
+  "server_time": "2026-06-12T12:00:00Z",
   "data": {}
 }
 ```
@@ -228,13 +228,15 @@ HMAC-SHA256(sign_string, app_secret)
 ```json
 {
   "success": false,
-  "code": "SIGNATURE_INVALID",
-  "message": "签名校验失败",
-  "requestId": "third-party-request-id",
-  "traceId": "platform-trace-id",
-  "data": null
+  "code": "UNAUTHORIZED",
+  "detail_code": "OPEN_TIMESTAMP_STALE",
+  "message": "开放平台请求时间戳已过期",
+  "request_id": "req_20260612_000002",
+  "server_time": "2026-06-12T12:00:00Z"
 }
 ```
+
+字段同 OpenAPI `SuccessResponse`、`ErrorResponse`：`request_id` 为平台每次响应生成的编号，错误的顶层 `code` 为 10 个稳定枚举之一，细码在 `detail_code`。
 
 ### 6.5 通用错误码
 
@@ -294,20 +296,25 @@ POST /api/open/d/dyn_abc123/webhooks/video/evidence_ready
 ```json
 {
   "success": true,
-  "code": "ACCEPTED",
-  "message": "event accepted",
-  "eventId": "platform-event-id",
-  "dedupStatus": "created"
+  "code": "OK",
+  "message": "success",
+  "request_id": "req_20260612_000003",
+  "server_time": "2026-06-12T12:00:00Z",
+  "data": {
+    "event_id": "evt_platform_20260612_000001",
+    "deduplicated": false
+  }
 }
 ```
 
-`dedupStatus` 可选值：
+`data.deduplicated` 取值：
 
 | 值 | 说明 |
 |---|---|
-| `created` | 首次接收 |
-| `replayed_same_payload` | 重复回调，payload一致 |
-| `conflict_payload` | eventId相同但payload不同，进入异常 |
+| `false` | 首次接收，平台落一条回调信封；`event_id` 取请求体的 `event_id`，没带就由平台生成 `evt_` 开头的编号 |
+| `true` | 同一端点、同一合作方、同一幂等键（请求头 `X-Idempotency-Key` 或请求体 `idempotency_key`）的重投或同时投递，不比较请求体，返回首次的事件编号，不新落信封、不覆盖原事件 |
+
+重投须换新的随机数、沿用原幂等键；同一随机数再发在去重之前即回 401（`detail_code` 为 `OPEN_WEBHOOK_NONCE_REPLAYED`）。回调所带 `event_id` 已被别的回调占用时回 409（`detail_code` 为 `DUPLICATE_KEY`），不改写原事件。
 
 ### 7.4 平台向第三方发送 Webhook
 
@@ -1455,3 +1462,4 @@ unique (device_id, event_seq)
 | 2026-06-19 R6 全闭环 | 增 | §14.11b | 新增"客流采集源接入(P1) + 回流→对账→差异端到端(衔接F5/F12)"小节：客流采集第三方/闸机能力开关默认 off、未接入不渲染假值进客流指标(R6-D11)；第三方回流(mapPayload 标准模型)→进对账(平台侧系统取数 expected 禁手填+第三方侧 source=manual 兜底，R6-D07)→四类差异(amount/count/status/missing)识别→进统一异常复核(F2)→看板 thirdparty_diff；补全链(回流到看板可追溯)验收与待业务确认。口径与"V071 占位表已落地"一致，未改既有内容 | `R6 全闭环(2026-06-19)`；business-decision-log R6-D11(客流数据源)、R6-D07(对账边界) |
 | 2026-06-19 R5业务HTML缺口审计 F12 | 增 | §14.11a/§15.4 | 新增"视频点位时间锚点 + 机器人被动留痕回调(P0/P1)"小节：视频关键动作记点位+时间锚点(integration_video_anchors)、调阅写审计(integration_video_access_audits)按权限+留痕；机器人补 `POST /integration/robot/report` 写回调(任务创建/取货/配送/送达/失败，到达=被动留痕)；回流缺口/重复/差异进异常复核(与 F2 衔接)；补验收与"真实视频/机器人接口未定"待业务确认 | 业务HTML #thirdparty 视频点位+时间锚点列 P0。只读复核真实迁移/代码后上修顶部横幅"零落地"：V071 已落 integration_video_anchors/integration_video_access_audits/integration_robot_task_events，IntegrationController 已有 `POST /robot/report` 写回调（Grep 佐证），文档需补记口径 |
 | 2026-06-20 文档goalP2 | 增 | §14.11b④ | 新增"mapPayload 映射失败边界 + 测试锚点(占位+待落地)"小节：明确失败时不丢数据/不伪造标准模型/进异常复核(F2)；规格化 A.解析失败(缺必填/格式不符 → 保留信封+parse_status=failed+不入对账)、B.签名失败/渠道未知/重复回流(幂等命中)各自处置、C.6 条待落地测试用例锚点(测试名+断言要点)；明确占位+待落地口径，不声称已完成，未改既有链路 | deliver-edge-cases 口径；审计称"webhook 仅落信封无 mapPayload，映射失败边界为待落地占位无测试锚点"，需补失败边界与测试锚点规格供后续编码补测试 |
+| 2026-11-24 | 改 | §6.4/§7.3 | 通用响应与 Webhook 回执改为实际统一包络（success、code OK、message、request_id、server_time、data；回执 data.event_id、data.deduplicated），删去 requestId、traceId、code ACCEPTED、eventId、dedupStatus 旧写法 | 第 450 条 450-R3，依第 232 条「OpenAPI 与代码一致」先例 |

@@ -1,4 +1,4 @@
-# P0 API Contract Pack V0.11
+# P0 API Contract Pack V0.12
 
 > **口径修订（2026-08-06 R10）：「人工放行」已废止**——ENUM「核销记录状态」条 明确「**系统不提供人工放行：核销要么成功、要么拒绝或失败，任何岗位、任何权限都不能以人工方式让一笔不满足规则的核销通过**」（DEC-CFG-2026-08-03-12 / DEC-R6-08）。本文原有的「人工放行」取值、端点、按钮、指标、权限点与复核类型**一律废止**，废止处就地标注「原含『人工放行』，已废止·见文首口径」；已实现的端点、权限点与状态取值待代码轮下线，期间不得新增调用、不得新写入。**注意**：合同或基础定义违规被卡住后「由更高级审核放行」的准入场景仍然存在，那是准入阻断的升级放行，与核销域无关，不得回读为「可以人工放行一笔核销」。
 
@@ -118,13 +118,15 @@
 ```json
 {
   "success": true,
-  "trace_id": "req_20260610_000001",
-  "data": {},
-  "meta": {
-    "server_time": "2026-06-10T12:00:00Z"
-  }
+  "code": "OK",
+  "message": "success",
+  "request_id": "req_20260610_000001",
+  "server_time": "2026-06-10T12:00:00Z",
+  "data": {}
 }
 ```
+
+成功响应 `code` 固定为 `OK`；`request_id` 为平台每次响应生成的编号；`server_time` 为服务端响应时间（OpenAPI `SuccessResponse`）。
 
 重复提交返回第一次处理结果时（见 4.2），成功响应在顶层另带 `replayed: true`，`message` 为「该操作已完成（重复提交，返回首次结果）」，`data` 仍是第一次的结果；第一次执行的响应、失败响应和查看类请求的响应不带该字段（OpenAPI `SuccessResponse.replayed`，可选布尔字段）。
 
@@ -133,7 +135,10 @@
 ```json
 {
   "success": true,
-  "trace_id": "req_20260610_000002",
+  "code": "OK",
+  "message": "success",
+  "request_id": "req_20260610_000002",
+  "server_time": "2026-06-10T12:00:00Z",
   "data": {
     "items": [],
     "page": 1,
@@ -143,20 +148,22 @@
 }
 ```
 
+（OpenAPI `PageResponse`）
+
 ### 5.3 错误响应
 
 ```json
 {
   "success": false,
-  "trace_id": "req_20260610_000003",
-  "error": {
-    "code": "TICKET_NOT_VALID",
-    "message": "票码不可核销",
-    "user_message": "该票当前不可使用",
-    "details": {}
-  }
+  "code": "STATE_CONFLICT",
+  "detail_code": "TICKET_SOLD_OUT",
+  "message": "票种库存不足",
+  "request_id": "req_20260610_000003",
+  "server_time": "2026-06-10T12:00:00Z"
 }
 ```
+
+顶层 `code` 只取 OpenAPI `ErrorResponse.code` 的 10 个稳定枚举之一（业务码本身是枚举就用它，否则按 HTTP 状态归一），细粒度业务码放 `detail_code`，供前端下钻和排查；错误响应没有嵌套的 error 对象。
 
 错误响应不得泄露密钥、签名、原始人脸图像、未脱敏手机号、供应商敏感原文和数据库异常堆栈。
 
@@ -544,3 +551,4 @@ P0 不要求在尚未进入编码的 operation 上一次性补满全部业务样
 | 2026-06-13 | V0.1 生产前置台账接口收口 | 新增 `ops` 接口组，补齐生产前置责任状态查询、更新和准入检查三个 operation |
 | 2026-10-07 | V0.1 重复提交已完成标记 | 5.1 成功响应补记可选布尔字段 `replayed`：重复提交返回第一次处理结果时为 `true`，第一次执行、失败和查看类请求的响应不带；OpenAPI `SuccessResponse` 同步登记（M725-F03） |
 | 2026-11-11 | V0.11 请求示例对齐 | §13.1「客人订台」「酒吧点单」两行按现行 OpenAPI 示例改写：`CustomerBarReservationRequest` 已删 `contact_phone`，`BarOrderRequest` 已删 `service_user_ids`、`payment_mode`（第十八批 AF 段第 198 条 198-R5，服务端不读，契约只删、后端 DTO 分量保留） |
+| 2026-11-24 | V0.12 响应包络对齐 | 5.1～5.3 成功、分页、错误响应示例改为实际统一包络：顶层 success、code（成功为 OK）、message、request_id、server_time、data，错误另带 detail_code；删去旧写法 trace_id、meta 与嵌套 error 对象（第 450 条 450-R2，依第 232 条「OpenAPI 与代码一致」先例） |

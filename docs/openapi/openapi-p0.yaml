@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.28
+  version: V1.29
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -68782,12 +68782,13 @@ components:
             $ref: "#/components/schemas/SuccessResponse"
           example:
             success: true
-            trace_id: req_20260612_000001
+            code: OK
+            message: success
+            request_id: req_20260612_000001
+            server_time: 2026-06-12T12:00:00Z
             data:
               id: biz_object_000001
               status: accepted
-            meta:
-              server_time: 2026-06-12T12:00:00Z
     Page:
       description: 统一分页响应
       content:
@@ -68796,7 +68797,10 @@ components:
             $ref: "#/components/schemas/PageResponse"
           example:
             success: true
-            trace_id: req_20260612_000002
+            code: OK
+            message: success
+            request_id: req_20260612_000002
+            server_time: 2026-06-12T12:00:00Z
             data:
               items: []
               page: 1
