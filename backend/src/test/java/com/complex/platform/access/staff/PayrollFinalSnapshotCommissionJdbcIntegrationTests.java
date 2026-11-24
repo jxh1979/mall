@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.common.Hashing;
 import com.complex.platform.support.StaffRequestFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
@@ -161,6 +162,102 @@ class PayrollFinalSnapshotCommissionJdbcIntegrationTests {
         assertThat(pendingStatus("SERVICE_COMMISSION_PENDING", waiting)).isEqualTo("resolved");
     }
 
+    // 第十八批 CR 段第 395 条（PGM:287「全局原则 · 界面全中文（所有终端零英文）」；第十八批裁决 82「自动补记调整、多退少补」）：提成台账里的卡座提成追溯
+    // 调整行（source_type=settlement_retro，正为少补、负为多退）在工资单上按来源取名「卡座提成追溯调整」，不并称服务提成。修复前一律记作「已确认服务提成」，断言即红。
+    @Test
+    void cardSeatRetroAdjustmentLineIsNamedAsSuch() throws Exception {
+        String ledger = "scr_pfs_" + s;
+        jdbc.update("INSERT INTO staff_commission_ledger (id, user_id, month, source_type, source_id, amount_cent, note, created_at, project_id)"
+                + " VALUES (?, ?, ?, 'settlement_retro', ?, 5000, '卡座提成追溯调整', ?::timestamptz, ?)", ledger, user, MONTH, "scra_pfs_" + s,
+                D15 + "T12:00:00+08:00", project);
+        assertThat(snapshot(calculate("monthly")).lines()).anyMatch(l -> "staff_commission_ledger".equals(l.sourceType())
+                && ledger.equals(l.sourceId()) && "卡座提成追溯调整".equals(l.description()) && l.amountCent() == 5000);
+    }
+
+    // 18CR 复核修复（第十八批裁决 82「多退少补」；平台治理 PRD §12B.5.1「超出本期待付的部分保留待核，不发负工资」）：追溯多退大于本期可付——月薪单其余照发、
+    // 多退行整行转待核不入单；只剩该行的补发单照出、应发 0 仍待核；后来够抵时随行扣回并结清。修复前月薪单抹成 0 且该行当作已扣，补发单 500，断言红。
+    @Test
+    void retroClawbackBeyondPayableWaitsUntilLaterSupplementCoversIt() throws Exception {
+        String ledger = "scr_pfs_" + s;
+        retroLedger(ledger, MONTH, -250000);
+
+        CalculationDraft monthly = calculate("monthly");
+        assertThat(monthly.beforeTaxCent()).isEqualTo(100000);
+        assertThat(snapshot(monthly).lines()).noneMatch(l -> ledger.equals(l.sourceId()));
+        assertThat(snapshot(monthly).pending()).anyMatch(p -> "BAR_INCOME_REVERSAL_PENDING".equals(p.code()) && ledger.equals(p.sourceId()));
+        settle(monthly);
+        assertThat(pendingStatus("BAR_INCOME_REVERSAL_PENDING", ledger)).isEqualTo("pending");
+
+        CalculationDraft only = calculate("supplemental");
+        assertThat(only.beforeTaxCent()).isZero();
+        settle(only);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM staff_payroll_statement_lines WHERE source_id = ?", Integer.class, ledger)).isZero();
+        assertThat(pendingStatus("BAR_INCOME_REVERSAL_PENDING", ledger)).isEqualTo("pending");
+
+        jdbc.update("INSERT INTO staff_payroll_adjustments (id, user_id, month, adj_type, amount_cent, reason, created_by, project_id)"
+                + " VALUES (?, ?, ?, 'bonus', 300000, '后到已批奖金', ?, ?)", "adj_pfs_" + s, user, MONTH, hrId, project);
+        CalculationDraft covered = calculate("supplemental");
+        assertThat(covered.beforeTaxCent()).isEqualTo(50000);
+        settle(covered);
+        assertThat(jdbc.queryForObject("SELECT amount_cent FROM staff_payroll_statement_lines WHERE source_id = ?", Long.class, ledger))
+                .isEqualTo(-250000L);
+        assertThat(pendingStatus("BAR_INCOME_REVERSAL_PENDING", ledger)).isEqualTo("resolved");
+    }
+
+    // 18CR 复核修复（BSM:1070「提成归属的月份仍以开台或下单时点所属的营业日为准，不受发放日影响」；BSM:1481 事假按当期比例扣当期应发）：所调提成归属更早
+    // 月份的追溯行不吃本月事假，按原计提工资行当时的事假比例折——5 月原单无事假、以及没有原工资行的按影响金额，6 月原单事假 8/22 的按 8/22；
+    // 作废冲回行（scrv_）与原追溯行同折。修复前一律按本月 8/22 折，断言红。
+    @Test
+    void retroRowsOfEarlierMonthsFollowTheirOwnMonthsLeave() throws Exception {
+        LocalDate may = LocalDate.of(2025, 5, 15), june = LocalDate.of(2025, 6, 15);
+        String mayCommission = barCommission(4500, may), juneCommission = barCommission(4400, june);
+        for (LocalDate day : List.of(may, june)) {
+            closeWithMarks(jdbc, "bar", bar, day, List.of("orders_verifications", "refunds_reversals"));
+        }
+        leaveEightOfTwentyTwo(june);
+        leaveEightOfTwentyTwo(D15);
+        for (String month : List.of("2025-05", "2025-06")) {
+            settle(calculate("monthly", month, PayrollApprovedFactsFixture.create(jdbc, json, user, project, hrId, month, 100000, 0).facts()));
+        }
+        assertThat(jdbc.queryForObject("SELECT additional_leave_cent FROM staff_payroll_statement_lines WHERE source_type = 'bar_commission'"
+                + " AND source_id = ?", Long.class, juneCommission)).isEqualTo(1600L);
+
+        String reversed = "scrv_" + Hashing.idempotencyCode("scr_pfs_june_" + s);
+        retro("scr_pfs_may_" + s, MONTH, 5000, mayCommission, may);
+        retro("scr_pfs_none_" + s, MONTH, -2500, "cm_pfs_none_" + s, may.plusDays(1));
+        retro("scr_pfs_june_" + s, MONTH, 2200, juneCommission, june);
+        retroLedger(reversed, MONTH, -2200);
+
+        assertThat(snapshot(calculate("monthly")).lines().stream().filter(l -> "staff_commission_ledger".equals(l.sourceType()))
+                .map(l -> l.sourceId() + "|" + l.description() + "|" + l.grossCent() + "|" + l.additionalLeaveCent() + "|" + l.amountCent()))
+                .containsExactlyInAnyOrder("scr_pfs_may_" + s + "|卡座提成追溯调整|5000|0|5000", "scr_pfs_none_" + s + "|卡座提成追溯调整|-2500|0|-2500",
+                        "scr_pfs_june_" + s + "|卡座提成追溯调整|1400|0|1400", reversed + "|卡座提成追溯调整|-1400|0|-1400");
+    }
+
+    // 18CR 复核修复（BSM:1481）：所调提成归属本月的追溯行与原提成行同单、同一事假比例——原提成 5000、多退 2500、事假 8/22，两行合计 1591（＝2500×14/22）；
+    // 定格后销假，多退行当时少扣的 909 一并复算，提成部分补差 909（不是 1818），连同底薪补差 36364 共 37273。修复前销假只还原正行，补差 38182，断言红。
+    @Test
+    void sameMonthRetroRowSharesLeaveRatioAndLeaveRevocationRestoresBoth() throws Exception {
+        String commission = barCommission(5000);
+        closeWithMarks(jdbc, "bar", bar, D15, List.of("orders_verifications", "refunds_reversals"));
+        String leave = leaveEightOfTwentyTwo(D15);
+        retro("scr_pfs_" + s, MONTH, -2500, commission, D15);
+
+        CalculationDraft monthly = calculate("monthly");
+        assertThat(snapshot(monthly).lines().stream().filter(l -> "commission".equals(l.componentType())).map(Line::amountCent))
+                .containsExactlyInAnyOrder(3182L, -1591L);
+        settle(monthly);
+
+        jdbc.update("UPDATE staff_leave_requests SET status = 'revoke_requested', revoke_requested_by = ? WHERE id = ?", user, leave);
+        mockMvc.perform(post("/api/v1/staff/leaves/" + leave + "/revoke")
+                        .with(new StaffRequestFixture(jdbc).staff("usr_pfs_mgr_" + s, "staff", project, null, "staff.shift.manage"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"" + key() + "\",\"decision\":\"approve\",\"review_note\":\"定格后批准销假\"}"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT amount_cent FROM staff_payroll_corrections WHERE source_adjustment_id = ?", Long.class, leave))
+                .isEqualTo(36364L + 909L);
+    }
+
     // 控制席补（并入 159-R7）：修复前 StaffPayrollController.call 经代理读 config.audit 为空，只读接口同样 500。
     @Test
     void hrListsCalculationsThroughRealEndpoint() throws Exception {
@@ -170,8 +267,12 @@ class PayrollFinalSnapshotCommissionJdbcIntegrationTests {
 
     /** 人事（真库角色只持 staff.payroll.manage）按前端请求形状（StaffPayrollBasisPanel 经 adminClient 蛇形化）经真实接口算工资原件。 */
     private CalculationDraft calculate(String kind) throws Exception {
-        String body = "{\"idempotency_key\":\"" + key() + "\",\"user_id\":\"" + user + "\",\"month\":\"" + MONTH
-                + "\",\"facts_id\":\"" + facts + "\",\"statement_kind\":\"" + kind + "\",\"origin_event_id\":null}";
+        return calculate(kind, MONTH, facts);
+    }
+
+    private CalculationDraft calculate(String kind, String month, String factsId) throws Exception {
+        String body = "{\"idempotency_key\":\"" + key() + "\",\"user_id\":\"" + user + "\",\"month\":\"" + month
+                + "\",\"facts_id\":\"" + factsId + "\",\"statement_kind\":\"" + kind + "\",\"origin_event_id\":null}";
         String response = mockMvc.perform(post("/api/v1/staff/payroll/calculations").with(hr).contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -183,9 +284,9 @@ class PayrollFinalSnapshotCommissionJdbcIntegrationTests {
     private String settle(CalculationDraft calc) throws Exception {
         StaffTestActors.actor(hrId, "staff", project, null);
         String tax = PayrollApprovedCloseFixture.approvedZeroTax(jdbc, json, calc);
-        String body = "{\"facts_id\":\"" + facts + "\",\"statement_kind\":\"" + calc.statementKind() + "\",\"calculation_id\":\""
+        String body = "{\"facts_id\":\"" + calc.factsId() + "\",\"statement_kind\":\"" + calc.statementKind() + "\",\"calculation_id\":\""
                 + calc.id() + "\",\"tax_assessment_id\":\"" + tax + "\",\"idempotency_key\":\"" + key() + "\",\"user_id\":\"" + user
-                + "\",\"month\":\"" + MONTH + "\",\"origin_event_id\":null}";
+                + "\",\"month\":\"" + calc.month() + "\",\"origin_event_id\":null}";
         return JsonPath.read(mockMvc.perform(post("/api/v1/staff/payroll/settlements").with(hr).contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.statement.id");
@@ -209,8 +310,13 @@ class PayrollFinalSnapshotCommissionJdbcIntegrationTests {
 
     /** 本员工为销售归属人、已付清并确认结算的酒吧账单及其提成计提；下单时点 7-15 北京 12:00（该酒吧 7-15 营业日，ENUM:187）。 */
     private String barCommission(long amount) {
+        return barCommission(amount, D15);
+    }
+
+    /** 同上，下单时点 day 北京 12:00。 */
+    private String barCommission(long amount, LocalDate day) {
         String table = "tbl_pfs_" + key(), order = "ord_pfs_" + key(), bill = "bill_pfs_" + key(), id = "cm_pfs_" + key();
-        String at = D15 + "T12:00:00+08:00";
+        String at = day + "T12:00:00+08:00";
         jdbc.update("INSERT INTO bar_tables (id, bar_id, table_code, table_name, table_type, status, created_at, updated_at)"
                 + " VALUES (?, ?, ?, '提成快照卡座', 'card_seat', 'active', now(), now())", table, bar, table);
         jdbc.update("INSERT INTO bar_orders (id, bar_id, table_id, order_source, status, total_amount_cent, created_at, updated_at)"
@@ -235,6 +341,36 @@ class PayrollFinalSnapshotCommissionJdbcIntegrationTests {
         jdbc.update("INSERT INTO staff_commission_ledger (id, user_id, month, source_type, source_id, amount_cent, note, created_at, project_id)"
                 + " VALUES (?, ?, ?, 'service_order', ?, ?, '提成快照服务', ?::timestamptz, ?)", ledger, user, MONTH, order, share, at, project);
         return ledger;
+    }
+
+    /** 本申请（scra_pfs_）一笔追溯执行：逐笔明细（所调提成 document、其营业日、调整记录＝台账行）与提成台账行（month 记账）。 */
+    private void retro(String ledger, String month, long impact, String document, LocalDate businessDate) {
+        jdbc.update("INSERT INTO settlement_config_retro_applications (id, config_type, config_id, retro_from, retro_to, reason, status,"
+                + " submitted_by) VALUES (?, 'commission_rate', 'bcrc_pfs', ?, ?, '追溯夹具', 'executed', ?) ON CONFLICT DO NOTHING",
+                "scra_pfs_" + s, LocalDate.of(2025, 5, 1), D16, hrId);
+        jdbc.update("INSERT INTO settlement_config_retro_items (application_id, document_type, document_id, business_date, original_amount_cent,"
+                + " retro_amount_cent, impact_cent, adjustment_ref) VALUES (?, 'bar_commission_calculation', ?, ?, 10000, ?, ?, ?)",
+                "scra_pfs_" + s, document, businessDate, 10000 + impact, impact, ledger);
+        retroLedger(ledger, month, impact);
+    }
+
+    private void retroLedger(String ledger, String month, long impact) {
+        jdbc.update("INSERT INTO staff_commission_ledger (id, user_id, month, source_type, source_id, amount_cent, note, created_at, project_id)"
+                + " VALUES (?, ?, ?, 'settlement_retro', ?, ?, '卡座提成追溯调整', now(), ?)", ledger, user, month, "scra_pfs_" + s, impact, project);
+    }
+
+    /** 本员工两班共 22 小时（day 09:00 起 14 小时、次日 09:00 起 8 小时），次日整天已批事假：事假工时 8/22；返回请假编号。 */
+    private String leaveEightOfTwentyTwo(LocalDate day) {
+        String leave = "lev_pfs_" + day + "_" + s;
+        for (int i = 0; i < 2; i++) {
+            String start = day.plusDays(i) + "T09:00:00+08:00";
+            jdbc.update("INSERT INTO staff_shift_schedules (id, user_id, work_date, start_at, end_at, point_space_ids, created_by, project_id)"
+                    + " VALUES (?, ?, ?, ?::timestamptz, ?::timestamptz + ? * interval '1 hour', '[]'::jsonb, ?, ?)",
+                    key(), user, day.plusDays(i), start, start, i == 0 ? 14 : 8, hrId, project);
+        }
+        jdbc.update("INSERT INTO staff_leave_requests (id, user_id, leave_type, start_date, end_date, reason, status, reviewed_by, project_id)"
+                + " VALUES (?, ?, 'personal', ?, ?, '已批事假', 'approved', ?, ?)", leave, user, day.plusDays(1), day.plusDays(1), hrId, project);
+        return leave;
     }
 
     private static String key() {

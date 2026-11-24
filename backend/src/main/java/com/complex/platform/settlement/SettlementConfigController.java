@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
@@ -45,6 +45,7 @@ public class SettlementConfigController {
     private final DistributionSchemeService schemeService;
     private final com.complex.platform.evidence.AuditEventService audit;
     private final InternalPriceScope internalPriceScope;
+    private final SettlementConfigRetroService retroService;
     private static final String INCENTIVE_APPROVE = "settlement.bill.special_approve";
 
     public SettlementConfigController(AuthorizationService authorizationService,
@@ -52,13 +53,15 @@ public class SettlementConfigController {
                                       SettlementConfigWriteService writeService,
                                       DistributionSchemeService schemeService,
                                       com.complex.platform.evidence.AuditEventService audit,
-                                      InternalPriceScope internalPriceScope) {
+                                      InternalPriceScope internalPriceScope,
+                                      SettlementConfigRetroService retroService) {
         this.authorizationService = authorizationService;
         this.settlementConfigService = settlementConfigService;
         this.writeService = writeService;
         this.schemeService = schemeService;
         this.audit = audit;
         this.internalPriceScope = internalPriceScope;
+        this.retroService = retroService;
     }
 
     /** 「看全局」总览:平台默认生效配置 + 待复核草案队列(须 settlement.config.view + 平台域)。 */
@@ -311,6 +314,26 @@ public class SettlementConfigController {
                     return null;
                 });
         return ApiResponse.ok(null);
+    }
+
+    /**
+     * 第十八批 CR 段第 395 条 395-R1（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行，
+     * 追溯的范围与影响金额逐笔留痕。」）：提交追溯适用申请（结算配置管理＋平台域），逐笔列出影响金额；最高权限本人提交的当即执行，其余进最高权限审批。
+     */
+    @PostMapping("/retro-applications")
+    public ApiResponse<SettlementConfigRetroService.RetroApplication> submitRetroApplication(
+            @RequestBody SettlementConfigWriteRequests.RetroApplicationRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.retro_application.submit_failed", "settlement.config.manage",
+                "settlement_config_retro_applications", null, request == null ? null : request.idempotencyKey(),
+                () -> retroService.submit(request, requireManageActor())));
+    }
+
+    /** 395-R1：可申请追溯的已生效版本与最近的追溯适用申请（含逐笔明细），须 settlement.config.view＋平台域。 */
+    @GetMapping("/retro-applications")
+    public ApiResponse<SettlementConfigRetroService.RetroOverview> listRetroApplications() {
+        authorizationService.requirePermission("settlement.config.view");
+        authorizationService.requirePlatformScope();
+        return ApiResponse.ok(retroService.overview());
     }
 
     // ================= §3 复核转正 =================

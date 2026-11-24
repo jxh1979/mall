@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.23
+# P0 OpenAPI Operation 验收矩阵 V1.24
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1425 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1427 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1160,6 +1160,8 @@
 | settlement | `POST` | `/api/v1/settlement/config/commission-rate` | `settlementConfigUpsertCommissionRate` | 维护卡座销售提成费率(草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.bar_commission_rate_configs.updated` | `settlement.config.bar_commission_rate_configs.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/rank-tiers` | `settlementConfigUpsertRankTiers` | 维护排名档位梯子(草案·整套替换) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.ticket_distribution_rank_tiers.updated` | `settlement.config.ticket_distribution_rank_tiers.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/revenue-stream-attribution` | `settlementConfigUpsertRevenueStreamAttribution` | 维护业态收入归属(草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.revenue_stream_attribution.updated` | `settlement.config.revenue_stream_attribution.update_failed` |
+| settlement | `GET` | `/api/v1/settlement/config/retro-applications` | `settlementConfigListRetroApplications` | 结算配置追溯适用申请页(可申请的已生效版本与最近的申请) | `-` | `settlement.config.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
+| settlement | `POST` | `/api/v1/settlement/config/retro-applications` | `settlementConfigSubmitRetroApplication` | 提交结算配置追溯适用申请(逐笔影响金额·最高权限审批) | `RetroApplicationRequest` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.retro_application.submitted` | `settlement.config.retro_application.submit_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/rank-tiers/activate` | `settlementConfigActivateRankTiers` | 复核转正:排名档位梯子整体换梯 | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 否 | `settlement.config.draft.activated` | `settlement.config.draft.activate_failed` |
 | settlement | `GET` | `/api/v1/settlement/config/distribution-scheme` | `settlementConfigDistributionScheme` | 通票分账方案:版本、通告期与缺档位行待办 | `-` | `settlement.config.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | settlement | `POST` | `/api/v1/settlement/config/distribution-scheme` | `settlementConfigSaveDistributionScheme` | 通票分账方案整套落草案(参与家数档位表+第一段名单) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.distribution_scheme.updated` | `settlement.config.distribution_scheme.update_failed` |

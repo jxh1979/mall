@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.31
+// 文件版本：V0.32
 
 import android.app.Activity
 import android.content.Intent
@@ -3188,6 +3188,8 @@ class MainActivity : Activity() {
     val label = mapOf(
       "bar_table" to "酒水/卡座提成", "service_order" to "服务点单份额",
       "amusement" to "游乐提成", "ticket" to "票务提成", "other" to "其他",
+      // 第十八批 CR 段第 395 条（PGM:287「界面全中文（所有终端零英文）」）：提成台账的卡座提成追溯调整行。
+      "settlement_retro" to "卡座提成追溯调整",
     )
     return buildString {
       append("提成明细(按来源):\n")

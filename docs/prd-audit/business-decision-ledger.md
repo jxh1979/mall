@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.52
+文档版本：V1.53
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -13970,3 +13970,86 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - customer-miniapp transfer.test.js 的 repeatedRevokeShowsAlreadyCompletedModal、firstRevokeShowsNoAlreadyCompletedModal
 - 18CS 合并前变基（2026-11-25）：本段自 65b7a02d 变基到 origin/main 4ba0b82c；合并时 OpenAPI 共 1425 个操作（主干 1425）、info.version V1.23、决策台账 V1.52，Flyway 最新 V770（共 639 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18CS 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 9d5bb0b6 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 7490 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2134；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-11-25 11:16 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18CR 落地位置补记（2026-11-20）：第十八批 CR 段（batch116）按 18CR 只读设计实现待开发清单第 395 条（结算配置追溯重算组（第 395 条，18CB 第二段））；运行验收证据、终验文档在本段最后一个提交刷新；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18CR 落地位置补记·控制席判定（2026-11-20）：本段（第十八批 CR 段，batch116）实现待开发清单第 395 条（18CR 只读设计 b116-audit/d6-cb.json，两轮质疑者修订后定稿，无待裁题）。控制席判定：只做第 395 条 395-R1、395-R2（依据第十八批裁决 82：系统按新版本逐笔重算并自动多退少补；设计第 1 题三个选项都要的申请、最高权限审批、逐笔留痕照设计）。第 394、396、397、398 条已由 18CB 第一段 PR #640 合入主干，本段不做也不回退：通告期与异议期已改为草案、复核转正、按生效起始日期生效，最高权限本人可本人审批，积分累计率已撤下——395 的追溯重算按这些现码定位（积分累计率不再是可追溯的配置类型）。设计里的行号以现主干 grep 为准。设计旁见第 433、434 条已登记，本段不改。第五、六轮设计与修复代理的范围外旁见已登记为待开发清单第 388～446 条（待核实）。本段从 bb2df36a 开工（第七轮），变基到 28ec1bcf 后收尾；汇总文件由合并前脚本 summary_tool.py 剥离与重写。
+- 18CR 落地位置补记（第十八批 CR 段，batch116，18CB 第二段，第 395 条）：
+  395-R1（追溯适用申请的承载：申请、最高权限审批、逐笔留痕）
+  - 改法：结算配置中心新增「追溯适用申请」。选一个已生效（非草案、填了生效起始日期；待生效版本的追溯范围还没过完，不收）的配置版本，填追溯起始日期（须早于该版本生效起始日期，追溯到生效起始日期前一日）与理由提交；系统按新版本逐笔重算，列出每笔影响金额。最高权限本人提交的当即执行；其他人提交的进统一审批的最高权限策略（settlement.config.retroactive_apply），批准即执行，驳回作废。执行时按单据现状重算，原金额＝单据现记金额加此前已执行的追溯调整，同一单据不重复补记；原单据与其锁定的版本不改。
+  - 落地位置：
+    - 迁移 V771：建 settlement_config_retro_applications 与 settlement_config_retro_items 两张表。
+    - SettlementConfigRetroService.submit、decided、overview；JdbcSettlementConfigRetroRepository。
+    - SettlementConfigController.submitRetroApplication（operationId settlementConfigSubmitRetroApplication，请求 RetroApplicationRequest，响应 RetroApplication、RetroItem）与 listRetroApplications（operationId settlementConfigListRetroApplications，响应 RetroOverview、RetroVersion）。本段新增 2 个操作。
+    - SupervisorReviewService 策略表新增 settlement_config_retroactive_apply（最高权限）。
+    - 留痕事件 settlement.config.retro_application.submitted、executed、rejected、submit_failed。
+    - 前端 RetroApplicationsPanel，挂在 SettlementConfigPage 新页签「追溯适用申请」；页面矩阵 ADM-STL-001 行同步。
+  - 依据：BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行，追溯的范围与影响金额逐笔留痕。」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 82「申请时系统按新版本逐笔重算、列出逐笔影响金额；最高权限批准后（本人提交不需审批）自动补记调整、多退少补；原单锁定版本不改，另记追溯记录」。
+  - 测试：
+    - 后端 SettlementConfigRetroApplication395Tests：staffSubmitsItemizedApplicationIntoTopAuthorityReview、retroFromMustBeBeforeEffectiveDateAndVersionMustBeInEffect、masterApprovalPostsSignedCommissionLedgerRows、masterSelfSubmissionExecutesAtOnceAndNeverPostsTwice、rejectedApplicationPostsNothing。
+    - 前端 SettlementConfigPage.retro.test.tsx：「列出可申请的版本与申请逐笔影响金额；缺理由前端拦下；填齐后按蛇形键提交配置类型、版本、追溯起始日期与理由」。
+  395-R2（各配置类型的重算器与执行，本段为首类：卡座销售提成费率）
+  - 改法：一类涉钱配置一个重算器（接口 SettlementConfigRetroRecalculator），本段接首类 CommissionRateRetroRecalculator。
+    - 范围内单据：已结算酒吧账单的提成计提，未作废、角色档同该版本，账单所属酒吧及其项目在该版本范围内，账单营业日在追溯范围内；该酒吧在该营业日有更具体生效配置（含此后被替换或下线的历史版本）的仍按那条配置、不列入。执行前范围内营业日须已标最终。
+    - 重算＝提成基数 × 新费率，四舍五入到分。
+    - 执行：差额记该员工提成台账 staff_commission_ledger（来源 settlement_retro，关联追溯申请编号，正为少补、负为多退，记当前账期），随工资单发放或扣回；V771 放开该来源的负额；派驻期内的差额另由酒吧与人员所属主体挂内部应收应付；原计提行不改。
+    - 其余配置类型（渠道费用通路费层与充值批次通路费分摊、销售渠道费层、门票综合服务费、赠送权益预估成本、内部结算价核销快照）按设计 batching「395-R1 与 395-R2 的首类同段……其余配置类型一类一段」另行接入，本段提交这些类型报 400。
+  - 依据：BSM:521「经最高权限审批后才可执行，追溯的范围与影响金额逐笔留痕。」；第十八批裁决 82 同上；第 395 条设计第 1 题选项①「员工卡座提成记提成台账」（裁决 82 选该项）。
+  - 测试：SettlementConfigRetroApplication395Tests 的 masterApprovalPostsSignedCommissionLedgerRows、masterSelfSubmissionExecutesAtOnceAndNeverPostsTwice、moreSpecificMerchantConfigKeepsItsDocumentsOut。
+  本段增量：迁移 V771；新增操作 2 个，没有删除既有操作，既有操作只改 resolveBarBillAnomaly 说明（收尾复核修复）；新增后端测试类 1 个、前端测试文件 1 个。
+- 第 395 条（395-R1、395-R2）契约。
+  改法：在 OpenAPI 新增 2 个操作。
+  - settlementConfigSubmitRetroApplication（POST，提交结算配置追溯适用申请）
+    - 权限 settlement.config.manage，平台域，staff-token，web 端，要求幂等。
+    - 审计：成功 settlement.config.retro_application.submitted，失败 settlement.config.retro_application.submit_failed。
+    - 请求体 RetroApplicationRequest：idempotency_key、config_type（现只收 commission_rate）、config_id、retro_from、reason。
+    - 响应 data 为 RetroApplication。
+    - 错误码：400 VALIDATION_FAILED（配置类型不可申请、版本不是已生效、retro_from 无效或不早于生效起始日期、缺字段）；403 PERMISSION_DENIED 与 PLATFORM_SCOPE_REQUIRED；409 RETRO_APPLICATION_APPROVAL_REQUIRED；409 COMMISSION_DATA_NOT_FINAL（收尾复核修复补）；409 IDEMPOTENCY_CONFLICT。
+    - 说明里写了：最高权限本人提交的同一事务即执行；其余提交进统一审批的最高权限策略 settlement.config.retroactive_apply，经 approveSupervisorReview 批准即执行、驳回作废；执行与驳回分别留痕 settlement.config.retro_application.executed 与 rejected；卡座提成的多退少补记提成台账（source_type=settlement_retro，source_id 为申请编号）；原单据锁定的版本不改。
+  - settlementConfigListRetroApplications（GET，同一路径）
+    - 权限 settlement.config.view，平台域，不记审计。
+    - 响应 data 为 RetroOverview：versions 为可申请追溯的已生效版本，applications 为最近 100 条申请（含逐笔明细）。
+  - 新增 schema：RetroApplicationRequest、RetroApplication、RetroItem、RetroVersion、RetroOverview。
+  - 照现码 SettlementConfigController.submitRetroApplication、listRetroApplications 与 SettlementConfigRetroService.submit、decided、overview 写。
+  - 本段增量：新增 2 个操作；既有操作只改 resolveBarBillAnomaly 说明（收尾复核修复）。
+  依据：
+  - BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行，追溯的范围与影响金额逐笔留痕。」
+  - BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」
+  - 第十八批裁决 82「申请时系统按新版本逐笔重算、列出逐笔影响金额；最高权限批准后（本人提交不需审批）自动补记调整、多退少补；原单锁定版本不改，另记追溯记录」。
+  测试：后端 SettlementConfigRetroApplication395Tests（实现段）；契约门禁 verify:openapi、verify:openapi-examples、verify:client-routes、verify:client-openapi、verify:client-payload --strict 全过，yaml 与 json 深比较一致。
+- 18CR 落地位置补记·汇合段 J（e2e 与门禁）：tests/e2e 不用改。按 R1-d6-cb 与 K-contract 的 e2e 要点（都是无需改），又自己 grep 了本段改动的页面与接口（settlement/config、SettlementConfig、结算配置、retro-applications、高价值判定等）。只有 full-admin-remaining 的 ADM-STL-001 路由行与 ADM-REM-01 页面巡检命中，它们只核结算配置中心主表、「通票分账」页签和综合服务费块，本段都没改。新页签「追溯适用申请」（RetroApplicationsPanel）打开页面就调 settlementConfigListRetroApplications，support/mock-api 对它回空数组，面板按 versions、applications 缺省为空列表渲染，不报错。视觉基线不涉及本段页面，没有重拍。门禁结论：后端先删 target，再在空库 --fresh 真迁本段迁移 V771 后跑全量，0 红。前端 typecheck 0 错，vitest 全量全过。客人三个工作区单测、安卓员工端 gradle test 与 android-app 编译、chromium 五份后台 spec 都过。镜像里重生成四份生成物后 verify:p0-contract 全过（含 client-openapi-coverage 与 client-payload-policy）。yaml 与 json 深比较一致。本段新增 2 个操作（settlementConfigListRetroApplications、settlementConfigSubmitRetroApplication），删 0 个，既有操作只改 resolveBarBillAnomaly 说明（收尾复核修复）。新增 schemas RetroApplicationRequest、RetroItem、RetroApplication、RetroVersion、RetroOverview，responses 没动。git diff --check 干净。
+- 18CR 落地位置补记·文档同步（第 395 条 395-R1、395-R2；本组不加迁移、不改接口，所引迁移为本段 V771）：
+  - `settlement-rebuild-prd-v1.0.md`（§9，接在第 371 条实现现状之后）：新增第 395 条实现现状。
+    - 入口：总控页 ADM-STL-001「追溯适用申请」页签，操作 `settlementConfigSubmitRetroApplication`、`settlementConfigListRetroApplications`，对应 `SettlementConfigRetroService.submit`、`SettlementConfigRetroService.decided`。
+    - 申请：只对已生效的配置版本单独申请；追溯起始日期须早于生效起始日期，追溯到其前一日；理由必填。
+    - 逐笔明细：系统按新版本逐笔重算，列出原金额、重算金额与影响金额，记 `settlement_config_retro_applications`、`settlement_config_retro_items`。
+    - 审批：最高权限本人提交的当即执行；其余进最高权限策略 `settlement.config.retroactive_apply`，批准即执行，驳回作废不入账。原单据与其锁定的版本不改。
+    - 现承载：卡座提成费率（`CommissionRateRetroRecalculator`）。差额记 `staff_commission_ledger`，`source_type='settlement_retro'`，可为负，随工资单发放或扣回。其余配置类型提交报 400，按设计一类一段另行接入。
+  - `bar-business-operations-product-prd-v0.1.md`（§9 费率版本化与下单锁定）：补卡座提成费率确需追溯的，走结算配置中心「追溯适用申请」，按新费率逐笔重算提成计提，经最高权限审批（本人提交的直接执行）后差额记提成台账，原计提行不改。
+  - `platform-governance-prd-v0.1.md`（§12B.5.1 第 159 条实现现状）：补提成台账卡座提成追溯调整行（`settlement_retro`，可为负）。这类行记在执行时所属该酒吧营业日的月份；追溯执行前已核范围内营业日已标最终，工资单不再判，计入该月工资单（`StaffPayrollService.build`），行名「卡座提成追溯调整」。
+  - 页面矩阵 ADM-STL-001：395-R1 已补两个接口、字段、状态流、校验与事件，本组复核后未再改。
+  - 依据：
+    - BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行，追溯的范围与影响金额逐笔留痕。」
+    - BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」
+    - 第十八批裁决 82「申请时系统按新版本逐笔重算、列出逐笔影响金额；最高权限批准后（本人提交不需审批）自动补记调整、多退少补；原单锁定版本不改，另记追溯记录。」
+  - 校验：`node tools/verify-full-admin-page-matrix.mjs` 通过；`git diff --check` 干净。
+- 18CR 落地位置补记·收尾复核修复（第 395 条 395-R1、395-R2；本组不加迁移、不加接口，所引迁移为本段 V771）：
+  - 改法（收尾复核成立的意见与同根）：
+    - 只收已生效版本（控制席自定 85）：可申请版本与提交只认已生效（status=active）版本，待生效版本的追溯范围还没过完，提交 400 VALIDATION_FAILED。
+    - 执行前核最终：最高权限本人提交即执行与批准回写共用的执行入口，先核范围内所涉酒吧各营业日「当日订单与核销记录」「当日退款与冲正记录」已标最终（照提成月结拨付调 FinanceService.nonFinalDays），有未最终的 409 COMMISSION_DATA_NOT_FINAL 列出营业日、不执行不入账；重算只收已结算账单。
+    - 更具体配置按当时生效判：把被同范围新版本替换或下线的历史行算进去（非草案、生效起始日期不晚于该营业日、停用时刻所属该酒吧营业日晚于该营业日），与单据营业日同一口径（开台营业日优先，否则下单时点所属该酒吧营业日）。
+    - 派驻拨付：计提时点所属该酒吧营业日在派驻期内的，按差额在酒吧与人员所属主体之间追加一笔内部应收应付（少补应付、多退应收，金额取绝对值，source_type=dispatch_commission_transfer、source_id＝台账行编号，来源另记追溯申请编号，到期为下一个付账日）；明细 adjustment_ref 仍记台账行。同根：商户费用人工类挂接时，发放主体所在酒吧把这类已由使用方酒吧拨付的追溯调整行从工资单金额里扣掉（同 18AC）。
+    - 作废冲回：账单作废并冲正时，该单各笔提成已执行的追溯调整逐笔补记反向追溯调整行（关联原申请编号与作废账单），派驻期内挂过的拨付追加反向内部应收应付。
+    - 显示：工资单按来源把追溯调整行取名「卡座提成追溯调整」；安卓员工端提成明细标签补 settlement_retro「卡座提成追溯调整」。
+    - 措辞：可申请追溯的版本在契约摘要与字段说明、控制器与服务注释、页签下拉占位、V771 字段注释与 PRD 修订行统一写「已生效」（「已批准」字面含待生效版本）。
+    - 变基后复核修复：
+      - 待审期间换版：待审期间该版本被替换或下线的，批准时仍按申请的版本执行（执行与逐笔重算按申请上的 config_id 取非草案行，不再要求仍已生效）；可申请的版本与提交校验仍只认已生效，已停用的提交 400。
+      - 多退超出本期可付：工资单合计为负时，负额的追溯调整行与酒吧收入冲正同一做法，超出本期可付的转 BAR_INCOME_REVERSAL_PENDING 待核实，下次可付时随该行结清（月薪单不再抹零吞掉，补发单不再 500）。
+      - 事假：所调提成归属本月的追溯行照旧与原提成行同一事假比例；归属更早月份的不吃本月事假，按原计提工资行当时的事假比例折，没有原工资行或原应发为 0 的按影响金额。追溯行与所调提成按编号关联：执行行就是逐笔明细的 adjustment_ref，作废冲回行的编号由它生成。定格后销假复算时，当时少扣的负行一并补扣（条件由大于 0 改为不等于 0）。
+      - 费用台账说明：派驻追溯差额挂商户费用人工类时，说明取该提成台账行的说明（「卡座提成追溯调整」或「卡座提成追溯调整冲回」），不再写成提成拨付或作废冲回；其余行文字不变。
+      - 用例补齐：两个接口的权限与平台域闸、派驻起止边界、审批页两个新码的中文名。
+  - 落地位置：CommissionRateRetroRecalculator.versions、recalculate、requireFinal、post、reverseVoided；SettlementConfigRetroRecalculator.requireFinal；SettlementConfigRetroService.submit、execute；BarBillAnomalyService.voidAndReverse；StaffPayrollService.build、retroLine、resolvePendingSources、lockedStatementDifference；JdbcMerchantExpenseRepository.attachPayrollLabor；安卓 MainActivity.commissionBreakdown；契约 settlementConfigSubmitRetroApplication 增失败码 COMMISSION_DATA_NOT_FINAL 并改说明，settlementConfigListRetroApplications（摘要与说明）、resolveBarBillAnomaly、RetroVersion、RetroOverview、RetroApplicationRequest、RetroApplication 改说明，没有新增或删除操作。
+  - 依据：BSM:521「已发生的业务一律按当时生效的版本计算……确需追溯适用到生效日之前的，属于例外……追溯的范围与影响金额逐笔留痕。」；ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；ENUM:187「销售提成月份，一律以开台或下单时点所属的营业日为准，不按自然日切分」；BSM:1142「拨付作为平台内部各主体之间的普通内部结算应收应付」；BSM:1143「除此之外的一切费用一律由使用方酒吧承担——包括但不限于该人员在该酒吧促成订单产生的提成」；第十八批裁决 82 所选项①「商户与平台之间的记应收应付，员工卡座提成记提成台账」；第十七批操作员裁决补充第 1 条「作废时……冲回已发积分、成长值和提成」；PGM:287「界面全中文（所有终端零英文）」；BSM:1070「提成归属的月份仍以开台或下单时点所属的营业日为准，不受发放日影响」；BSM:1481「从其当期应发薪资中扣减」。
+  - 测试：后端 SettlementConfigRetroApplication395Tests 新增 retroFromMustBeBeforeEffectiveDateAndVersionMustBeInEffect（原 retroFromMustBeBeforeEffectiveDateAndVersionMustBeApproved 改名并加待生效版本 400）、specialEffectiveMidRangeSplitsDocuments、replacedSpecialStillKeepsItsDaysOut、boundaryDocumentsFollowBarBusinessDay、notFinalDaysBlockExecutionOnSubmitAndApproval、dispatchedStaffRetroDifferenceGoesThroughInternalReceivablePayable、voidedBillReversesExecutedRetroAdjustment；PayrollFinalSnapshotCommissionJdbcIntegrationTests.cardSeatRetroAdjustmentLineIsNamedAsSuch；MerchantExpensePayrollAttachJdbcIntegrationTests.retroAdjustmentOfCommissionAtDispatchedBarIsBorneOnlyByThatBar。营业日换自然日、删范围精筛、删更具体配置生效日条件三项变异各自变红，还原后逐字节一致。变基后复核修复：SettlementConfigRetroApplication395Tests 新增 approvalStillAppliesVersionReplacedWhilePending、retroApplicationsRequirePermissionAndPlatformScope，dispatchedStaffRetroDifferenceGoesThroughInternalReceivablePayable 补派驻起止边界；PayrollFinalSnapshotCommissionJdbcIntegrationTests 新增 retroClawbackBeyondPayableWaitsUntilLaterSupplementCoversIt、retroRowsOfEarlierMonthsFollowTheirOwnMonthsLeave、sameMonthRetroRowSharesLeaveRatioAndLeaveRevocationRestoresBoth；MerchantExpensePayrollAttachJdbcIntegrationTests 补说明断言；ApprovalChainPage.test.tsx 复核码清单补两个新码。各组先红后绿；权限闸与平台域闸、派驻起止与营业日、两个中文名各项变异各自变红，还原后逐字节一致。
+  - 本段增量：无新迁移、无新增或删除操作；新增后端用例 8 个，原用例改名并加待生效版本断言 1 个；变基后复核修复再增后端用例 5 个。
+- 18CR 合并前变基（2026-12-01）：本段自 28ec1bcf 变基到 origin/main 899d734d；迁移按原序顺延改号 V770→V771；合并时 OpenAPI 共 1427 个操作（主干 1425）、info.version V1.24、决策台账 V1.53，Flyway 最新 V771（共 640 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import java.util.List;
 
@@ -171,6 +171,14 @@ public final class SettlementConfigWriteRequests {
                                         Long priceCent) {
             this(idempotencyKey, itemCode, merchantId, category, itemName, priceCent, null, null);
         }
+    }
+
+    /**
+     * 第十八批 CR 段第 395 条 395-R1（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行」）：
+     * 追溯适用申请。configType＋configId 指一个已生效的配置版本（待生效版本的追溯范围还没过完，不收）；retroFrom 追溯起始日期（须早于该版本生效起始日期，
+     * 追溯到生效起始日期前一日）；reason 必填。
+     */
+    public record RetroApplicationRequest(String idempotencyKey, String configType, String configId, String retroFrom, String reason) {
     }
 
     /** 软删 body(§2 软删铁律):archive_reason 必填。 */

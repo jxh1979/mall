@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.23",
+    "version": "V1.24",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -27592,7 +27592,7 @@
         ],
         "operationId": "resolveBarBillAnomaly",
         "summary": "主管处置异常账单",
-        "description": "第十六批第 16 条（ENUM「异常状态的统一出口」：主管在系统内选择「更正后恢复」或「作废并冲正」两种方式之一处置，填写原因并留痕；恢复后回到进入异常之前的那个状态）：restored——payment_status 回到进入异常前的状态，已结账单再按已成功退款额重算部分退款／已退款；voided_reversed——账单 payment_status 与 settlement_status 置 void（已作废），已登记的收款流水按反结同一做法冲正（reversed，不再计入营收与对账），作废后收款返回 409 BAR_BILL_VOIDED，关台不再把它算作未结清。第十七批（操作员裁决补充第 1 条「全部自动冲回」）voided_reversed 同一事务内：实收减已成功登记退款的部分按收款倒序逐笔原路待退——储值部分当场回原卡，其余渠道合并挂一笔退款应付（direction=payable、source_type=refund、source_id=账单 ID）由财务实付结清，不另记账单退款调整；本单商户消费积分与成长值按有效消费为 0 全额冲回（待确认积分取消，已可用的扣回、不足挂待追回，成长值冲回后按当前滚动成长值重新定级）；本单销售提成置 void，工资单不再挂「酒吧账单尚未确认结算」（此前工资单记下的该项待定当即结清），已计入定格工资的在原期补发中以负额冲回；派驻／营销人员的该单提成已随提成月结拨付所属主体的，向所属主体追加一笔应收（direction=receivable、source_type=dispatch_commission_transfer、source_id=提成 ID）冲回，原月结不改；作废后计提成返回 409 BAR_BILL_VOIDED。本单低消留款（min_spend_retained）与留款抵用（min_spend_retained_applied）置 reversed：留款含在实收里随作废退回、不再作台组抵用额，本单占用的台组留款回到台组余额。同一幂等键重放返回第一次结果、不重复退款。作废前已办过退款的只冲正未退部分的收款：收款流水整体置 reversed 后，被已退额（按退款原路同序、后收的先退）占用的部分按原收款时点、渠道另记一笔不冲正的留存流水，已退款仍在退款营业日冲减，作废账单在日结、分红与经营分析各期合计为 0；挂账账单（on_account）冲销挂账挂出的应收（追加一行 origin_item_id 回指原行、未收金额取反、status=reversed），原行之后登记收款 409 AR_AP_ITEM_REVERSED，原行已由财务收回的部分并入退款应付原路待退；本单收进的小费、服务费分项按全额退款处理，酒吧报酬月结出负额分配冲回；未退部分的退款应付实付结清后停车消费抵免同样重核。voided_reversed 与反结同一做法：结账营业日已锁定日结的 409 DAY_CLOSE_LOCKED（走补录调整流程），账单仍在异常；账单不在异常 409 BAR_BILL_NOT_ABNORMAL；账单不存在 404 BAR_BILL_NOT_FOUND；跨商户 403 CROSS_MERCHANT_FORBIDDEN；resolution、reason 必填，随成功审计留痕。第十八批 T 段第 157 条 157-R2（BSM:1107「已出品挂起订单取消须经理审批」；BSM:1109「不可回库的已出品商品不得走普通取消」）：账单所属订单挂起未结清（已挂起待付款、取消审批中，含合单后改指本账单的挂起）时 voided_reversed 返回 409 BAR_ORDER_SUSPENDED_USE_CANCEL（须走经理审批取消或确认坏账），账单仍在异常；restored 不受影响。第十八批 AK 段第 225 条 225-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」）：处置范围闸在幂等之前——有商户号的账号（本店商户侧主管）只能处置本商户的账单，否则 403 CROSS_MERCHANT_FORBIDDEN；没有商户号的平台侧账号（财务 BP）按 bar.bill.anomaly.resolve 可触及该酒吧所属综合体即可办理，不可触及 403 CROSS_PROJECT_FORBIDDEN；账单不存在 404 BAR_BILL_NOT_FOUND；被范围闸拒绝的不落幂等记录。平台侧财务 BP 办理 voided_reversed 时，退款应付按账单所属酒吧及其综合体落账。",
+        "description": "第十六批第 16 条（ENUM「异常状态的统一出口」：主管在系统内选择「更正后恢复」或「作废并冲正」两种方式之一处置，填写原因并留痕；恢复后回到进入异常之前的那个状态）：restored——payment_status 回到进入异常前的状态，已结账单再按已成功退款额重算部分退款／已退款；voided_reversed——账单 payment_status 与 settlement_status 置 void（已作废），已登记的收款流水按反结同一做法冲正（reversed，不再计入营收与对账），作废后收款返回 409 BAR_BILL_VOIDED，关台不再把它算作未结清。第十七批（操作员裁决补充第 1 条「全部自动冲回」）voided_reversed 同一事务内：实收减已成功登记退款的部分按收款倒序逐笔原路待退——储值部分当场回原卡，其余渠道合并挂一笔退款应付（direction=payable、source_type=refund、source_id=账单 ID）由财务实付结清，不另记账单退款调整；本单商户消费积分与成长值按有效消费为 0 全额冲回（待确认积分取消，已可用的扣回、不足挂待追回，成长值冲回后按当前滚动成长值重新定级）；本单销售提成置 void，工资单不再挂「酒吧账单尚未确认结算」（此前工资单记下的该项待定当即结清），已计入定格工资的在原期补发中以负额冲回；派驻／营销人员的该单提成已随提成月结拨付所属主体的，向所属主体追加一笔应收（direction=receivable、source_type=dispatch_commission_transfer、source_id=提成 ID）冲回，原月结不改；该单提成此前已执行卡座提成追溯调整的（第十八批 CR 段第 395 条），一并冲回：提成台账补记反向追溯调整行（source_type=settlement_retro、source_id＝原追溯申请编号），派驻期内挂过的追溯拨付同样追加一笔反向内部应收应付；作废后计提成返回 409 BAR_BILL_VOIDED。本单低消留款（min_spend_retained）与留款抵用（min_spend_retained_applied）置 reversed：留款含在实收里随作废退回、不再作台组抵用额，本单占用的台组留款回到台组余额。同一幂等键重放返回第一次结果、不重复退款。作废前已办过退款的只冲正未退部分的收款：收款流水整体置 reversed 后，被已退额（按退款原路同序、后收的先退）占用的部分按原收款时点、渠道另记一笔不冲正的留存流水，已退款仍在退款营业日冲减，作废账单在日结、分红与经营分析各期合计为 0；挂账账单（on_account）冲销挂账挂出的应收（追加一行 origin_item_id 回指原行、未收金额取反、status=reversed），原行之后登记收款 409 AR_AP_ITEM_REVERSED，原行已由财务收回的部分并入退款应付原路待退；本单收进的小费、服务费分项按全额退款处理，酒吧报酬月结出负额分配冲回；未退部分的退款应付实付结清后停车消费抵免同样重核。voided_reversed 与反结同一做法：结账营业日已锁定日结的 409 DAY_CLOSE_LOCKED（走补录调整流程），账单仍在异常；账单不在异常 409 BAR_BILL_NOT_ABNORMAL；账单不存在 404 BAR_BILL_NOT_FOUND；跨商户 403 CROSS_MERCHANT_FORBIDDEN；resolution、reason 必填，随成功审计留痕。第十八批 T 段第 157 条 157-R2（BSM:1107「已出品挂起订单取消须经理审批」；BSM:1109「不可回库的已出品商品不得走普通取消」）：账单所属订单挂起未结清（已挂起待付款、取消审批中，含合单后改指本账单的挂起）时 voided_reversed 返回 409 BAR_ORDER_SUSPENDED_USE_CANCEL（须走经理审批取消或确认坏账），账单仍在异常；restored 不受影响。第十八批 AK 段第 225 条 225-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」）：处置范围闸在幂等之前——有商户号的账号（本店商户侧主管）只能处置本商户的账单，否则 403 CROSS_MERCHANT_FORBIDDEN；没有商户号的平台侧账号（财务 BP）按 bar.bill.anomaly.resolve 可触及该酒吧所属综合体即可办理，不可触及 403 CROSS_PROJECT_FORBIDDEN；账单不存在 404 BAR_BILL_NOT_FOUND；被范围闸拒绝的不落幂等记录。平台侧财务 BP 办理 voided_reversed 时，退款应付按账单所属酒吧及其综合体落账。",
         "x-permission": "bar.bill.anomaly.resolve",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -67574,6 +67574,239 @@
         }
       }
     },
+    "/api/v1/settlement/config/retro-applications": {
+      "get": {
+        "tags": [
+          "settlement"
+        ],
+        "operationId": "settlementConfigListRetroApplications",
+        "summary": "结算配置追溯适用申请页(可申请的已生效版本与最近的申请)",
+        "description": "第十八批 CR 段第 395 条 395-R1（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行，追溯的范围与影响金额逐笔留痕。」）：结算配置中心「追溯适用申请」页签的数据。versions 为可申请追溯的已生效版本（非草案、已生效、填了生效起始日期；待生效版本的追溯范围还没过完，不列；现只有卡座提成费率，按生效起始日期新到旧，summary 为「卡座提成费率：项目 项目编号或全平台默认 · 商户 商户编号或通用 · 销售人员或非销售人员 · N 万分比」）；applications 为最近 100 条追溯适用申请（按提交时间新到旧，各带逐笔明细 items，明细按营业日、单据类型、单据编号排序）。缺 settlement.config.view 403 PERMISSION_DENIED；商户账号与外包供应商 403 PLATFORM_SCOPE_REQUIRED。只读，不记审计。",
+        "x-auth-context": "staff-token",
+        "x-permission": "settlement.config.view",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "not_applicable",
+        "x-failure-codes": [
+          "PERMISSION_DENIED",
+          "PLATFORM_SCOPE_REQUIRED"
+        ],
+        "responses": {
+          "200": {
+            "description": "成功；data 为 RetroOverview。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/RetroOverview"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "code": "OK",
+                  "message": "success",
+                  "request_id": "request_retro_001",
+                  "server_time": "2026-11-24T08:00:00Z",
+                  "data": {
+                    "versions": [
+                      {
+                        "config_type": "commission_rate",
+                        "config_id": "bcr_sales_001",
+                        "summary": "卡座提成费率：项目 project_001 · 商户 merchant_bar_001 · 销售人员 · 2000 万分比",
+                        "effective_from": "2026-11-16"
+                      }
+                    ],
+                    "applications": [
+                      {
+                        "id": "scra_001",
+                        "config_type": "commission_rate",
+                        "config_id": "bcr_sales_001",
+                        "retro_from": "2026-11-01",
+                        "retro_to": "2026-11-15",
+                        "reason": "卡座提成比例 15 日谈定，约定自当月 1 日起执行",
+                        "status": "executed",
+                        "review_id": "review_001",
+                        "impact_total_cent": 2500,
+                        "submitted_by": "staff_001",
+                        "submitted_at": "2026-11-24T07:00:00Z",
+                        "decided_at": "2026-11-24T07:30:00Z",
+                        "executed_at": "2026-11-24T07:30:00Z",
+                        "items": [
+                          {
+                            "document_type": "bar_commission_calculation",
+                            "document_id": "bcc_001",
+                            "business_date": "2026-11-03",
+                            "original_config_id": null,
+                            "original_amount_cent": 15000,
+                            "retro_amount_cent": 20000,
+                            "impact_cent": 5000,
+                            "adjustment_ref": "scr_001"
+                          },
+                          {
+                            "document_type": "bar_commission_calculation",
+                            "document_id": "bcc_002",
+                            "business_date": "2026-11-08",
+                            "original_config_id": null,
+                            "original_amount_cent": 12500,
+                            "retro_amount_cent": 10000,
+                            "impact_cent": -2500,
+                            "adjustment_ref": "scr_002"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "settlement"
+        ],
+        "operationId": "settlementConfigSubmitRetroApplication",
+        "summary": "提交结算配置追溯适用申请(逐笔影响金额·最高权限审批)",
+        "description": "第十八批 CR 段第 395 条 395-R1、395-R2（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行，追溯的范围与影响金额逐笔留痕。」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 82：申请时系统按新版本逐笔重算、列出逐笔影响金额；最高权限批准后（本人提交不需审批）自动补记调整、多退少补；原单锁定版本不改，另记追溯记录）：对一个已生效的结算配置版本提交追溯适用申请。config_type 现只收 commission_rate（卡座提成费率），其余值 400 VALIDATION_FAILED「该配置类型不能申请追溯适用」；config_id 须为该类型非草案、已生效（status 为 active）且填了生效起始日期的版本（可选版本见 settlementConfigListRetroApplications 的 versions；待生效版本的追溯范围还没过完，不收），否则 400 VALIDATION_FAILED「只能对已生效且填了生效起始日期的配置版本申请追溯（待生效版本须到生效起始日期转正后再申请）」；retro_from（追溯起始日期，年-月-日）不是有效日期 400 VALIDATION_FAILED「追溯起始日期须为有效日期」，不早于该版本生效起始日期 400 VALIDATION_FAILED「追溯起始日期须早于该版本的生效起始日期（YYYY-MM-DD）」；idempotency_key、config_type、config_id、retro_from、reason 缺填 400 VALIDATION_FAILED（字段名 is required）。追溯范围为 retro_from 至该版本生效起始日期的前一日（retro_to）。系统按该版本逐笔重算范围内的已出单据、列出逐笔影响金额（items，影响为零的不列）：卡座提成费率的单据为酒吧账单提成计提（document_type=bar_commission_calculation）——账单已结算、提成未作废、角色档同该版本、账单所属酒吧（及其所属项目）落在该版本范围内、账单营业日（开台营业日，没有按下单时点所属该酒吧营业日）在追溯范围内，且该酒吧在该营业日没有比该版本更具体的生效配置（非草案、生效起始日期不晚于该营业日、到该营业日时尚未被同范围新版本替换或下线）；重算金额＝提成基数×新费率四舍五入到分；原金额＝单据现记金额加此前已执行的追溯调整（同一单据不重复补记），影响金额＝重算−原（正＝少补，负＝多退），impact_total_cent 为合计。最高权限本人提交的不进审批，同一事务即执行（status=executed，review_id 为空，提交与执行留痕元数据带 master_self_initiated=true）；其余账号提交的进统一审批的最高权限策略 settlement.config.retroactive_apply（top_authority），申请 status=pending_review 并回写 review_id，审批没有进入最高权限档 409 RETRO_APPLICATION_APPROVAL_REQUIRED「追溯适用申请必须进入最高权限审批」。执行前（最高权限本人提交与最高权限批准共用）范围内所涉酒吧各营业日的「当日订单与核销记录」「当日退款与冲正记录」须已标最终，否则 409 COMMISSION_DATA_NOT_FINAL「以下营业日数据尚未标记为最终，不能执行追溯适用：……」（逐行列营业日、酒吧与缺的类别），不执行、不入账（经 approveSupervisorReview 批准时同样 409，审批不落）。最高权限经 approveSupervisorReview 批准即执行、驳回作废：执行按执行时单据现状重新逐笔重算并补记调整，明细换成执行结果（adjustment_ref 为调整记录编号），status=executed（记 decided_at、executed_at），留痕 settlement.config.retro_application.executed（元数据 config_id、item_count、impact_total_cent）；驳回置 rejected（记 decided_at），不入账，留痕 settlement.config.retro_application.rejected（元数据 review_id）。卡座提成的多退少补记该提成归属员工的提成台账（source_type=settlement_retro、source_id＝申请编号，正＝少补、负＝多退），记在当前账期（当前时刻所属该酒吧营业日的月），随工资单发放或扣回；计提时点所属该酒吧营业日在派驻期内的（派驻、营销人员），酒吧与人员所属主体之间另按差额追加一笔内部应收应付（少补 direction=payable、多退 direction=receivable，金额取绝对值，source_type=dispatch_commission_transfer、source_id＝提成台账行编号，来源另记追溯申请编号，到期为下一个付账日）；账单之后作废并冲正的，该单已执行的追溯调整一并冲回（见 resolveBarBillAnomaly）；原计提行与单据锁定的版本不改。成功留痕 settlement.config.retro_application.submitted（元数据 config_type、config_id、retro_from、retro_to、reason，进审批的另带 review_id、item_count、impact_total_cent）。同一幂等键重放返回该申请现状；同一幂等键换了请求内容 409 IDEMPOTENCY_CONFLICT。缺 settlement.config.manage 403 PERMISSION_DENIED；商户账号与外包供应商 403 PLATFORM_SCOPE_REQUIRED。",
+        "x-auth-context": "staff-token",
+        "x-permission": "settlement.config.manage",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "settlement.config.retro_application.submitted",
+        "x-audit-event-failure": "settlement.config.retro_application.submit_failed",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "PERMISSION_DENIED",
+          "PLATFORM_SCOPE_REQUIRED",
+          "RETRO_APPLICATION_APPROVAL_REQUIRED",
+          "COMMISSION_DATA_NOT_FINAL",
+          "IDEMPOTENCY_CONFLICT"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetroApplicationRequest"
+              },
+              "example": {
+                "idempotency_key": "retro_apply_001",
+                "config_type": "commission_rate",
+                "config_id": "bcr_sales_001",
+                "retro_from": "2026-11-01",
+                "reason": "卡座提成比例 15 日谈定，约定自当月 1 日起执行"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功；data 为 RetroApplication（进最高权限审批的 status=pending_review、明细 adjustment_ref 为空；最高权限本人提交的 status=executed、明细带调整记录编号）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/RetroApplication"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "code": "OK",
+                  "message": "success",
+                  "request_id": "request_retro_002",
+                  "server_time": "2026-11-24T07:00:00Z",
+                  "data": {
+                    "id": "scra_001",
+                    "config_type": "commission_rate",
+                    "config_id": "bcr_sales_001",
+                    "retro_from": "2026-11-01",
+                    "retro_to": "2026-11-15",
+                    "reason": "卡座提成比例 15 日谈定，约定自当月 1 日起执行",
+                    "status": "pending_review",
+                    "review_id": "review_001",
+                    "impact_total_cent": 2500,
+                    "submitted_by": "staff_001",
+                    "submitted_at": "2026-11-24T07:00:00Z",
+                    "decided_at": null,
+                    "executed_at": null,
+                    "items": [
+                      {
+                        "document_type": "bar_commission_calculation",
+                        "document_id": "bcc_001",
+                        "business_date": "2026-11-03",
+                        "original_config_id": null,
+                        "original_amount_cent": 15000,
+                        "retro_amount_cent": 20000,
+                        "impact_cent": 5000,
+                        "adjustment_ref": null
+                      },
+                      {
+                        "document_type": "bar_commission_calculation",
+                        "document_id": "bcc_002",
+                        "business_date": "2026-11-08",
+                        "original_config_id": null,
+                        "original_amount_cent": 12500,
+                        "retro_amount_cent": 10000,
+                        "impact_cent": -2500,
+                        "adjustment_ref": null
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/settlement/config/rank-tiers/activate": {
       "post": {
         "tags": [
@@ -97665,6 +97898,263 @@
             "type": "string",
             "description": "账单唯一标识；必须引用当前数据范围内存在且允许访问的记录。",
             "maxLength": 64
+          }
+        }
+      },
+      "RetroApplicationRequest": {
+        "type": "object",
+        "description": "结算配置追溯适用申请请求（第十八批 CR 段第 395 条 395-R1；BSM:521「必须单独申请、说明追溯范围与理由」）。",
+        "additionalProperties": false,
+        "required": [
+          "idempotency_key",
+          "config_type",
+          "config_id",
+          "retro_from",
+          "reason"
+        ],
+        "properties": {
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "操作幂等键；同一键重复提交返回该申请现状，不重复落申请与调整。"
+          },
+          "config_type": {
+            "type": "string",
+            "enum": [
+              "commission_rate"
+            ],
+            "description": "配置类型（结算配置中心的配置组码）；现只收 commission_rate（卡座提成费率），其余值 400 VALIDATION_FAILED。"
+          },
+          "config_id": {
+            "type": "string",
+            "maxLength": 48,
+            "description": "申请追溯适用的已生效配置版本编号（该类型配置表的行编号，取自 settlementConfigListRetroApplications 的 versions）。"
+          },
+          "retro_from": {
+            "type": "string",
+            "format": "date",
+            "description": "追溯起始日期（年-月-日，按营业日），须早于该版本生效起始日期；追溯到该版本生效起始日期的前一日。"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "申请理由（必填，进最高权限审批原件）。"
+          }
+        }
+      },
+      "RetroItem": {
+        "type": "object",
+        "description": "追溯适用逐笔明细（BSM:521「追溯的范围与影响金额逐笔留痕」）；原单据与其锁定的版本不改。",
+        "additionalProperties": false,
+        "required": [
+          "document_type",
+          "document_id",
+          "business_date",
+          "original_config_id",
+          "original_amount_cent",
+          "retro_amount_cent",
+          "impact_cent",
+          "adjustment_ref"
+        ],
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "enum": [
+              "bar_commission_calculation"
+            ],
+            "description": "单据类型：bar_commission_calculation 酒吧账单提成计提（卡座提成费率）。"
+          },
+          "document_id": {
+            "type": "string",
+            "description": "单据编号（卡座提成为提成计提编号）。"
+          },
+          "business_date": {
+            "type": "string",
+            "format": "date",
+            "description": "单据营业日（卡座提成按开台营业日，没有按下单时点所属该酒吧营业日）。"
+          },
+          "original_config_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "单据生成时固化的配置版本；单据未记版本编号的为空（卡座提成计提未记费率版本编号）。"
+          },
+          "original_amount_cent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "原金额（分）＝单据现记金额＋此前已执行的追溯调整。"
+          },
+          "retro_amount_cent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "按新版本重算的金额（分）；卡座提成＝提成基数×新费率四舍五入到分。"
+          },
+          "impact_cent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "影响金额（分）＝重算金额－原金额；正＝少补，负＝多退；为零的单据不列。"
+          },
+          "adjustment_ref": {
+            "type": "string",
+            "nullable": true,
+            "description": "执行时补记的调整记录编号（卡座提成为提成台账行编号）；未执行为空。"
+          }
+        }
+      },
+      "RetroApplication": {
+        "type": "object",
+        "description": "结算配置追溯适用申请（含逐笔明细；第十八批 CR 段第 395 条 395-R1）。",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "config_type",
+          "config_id",
+          "retro_from",
+          "retro_to",
+          "reason",
+          "status",
+          "review_id",
+          "impact_total_cent",
+          "submitted_by",
+          "submitted_at",
+          "decided_at",
+          "executed_at",
+          "items"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "申请编号。"
+          },
+          "config_type": {
+            "type": "string",
+            "enum": [
+              "commission_rate"
+            ],
+            "description": "配置类型（结算配置中心的配置组码）。"
+          },
+          "config_id": {
+            "type": "string",
+            "description": "申请追溯适用的已生效配置版本编号。"
+          },
+          "retro_from": {
+            "type": "string",
+            "format": "date",
+            "description": "追溯起始日期（按营业日）。"
+          },
+          "retro_to": {
+            "type": "string",
+            "format": "date",
+            "description": "追溯截止日期＝该版本生效起始日期的前一日。"
+          },
+          "reason": {
+            "type": "string",
+            "description": "申请理由。"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_review",
+              "approved",
+              "rejected",
+              "executed"
+            ],
+            "description": "pending_review 待最高权限审批；approved 批准与执行之间的过渡态（同一事务内完成，不落库停留）；rejected 已驳回（不入账）；executed 已执行（已逐笔多退少补入账）。"
+          },
+          "review_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "最高权限审批单号；最高权限本人提交的为空。"
+          },
+          "impact_total_cent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "逐笔影响金额合计（分）；正＝少补，负＝多退；执行后为执行时的合计。"
+          },
+          "submitted_by": {
+            "type": "string",
+            "description": "提交人账号编号。"
+          },
+          "submitted_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "提交时间。"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "批准（执行）或驳回时间；最高权限本人提交的为执行时间；待审为空。"
+          },
+          "executed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "执行（多退少补入账）时间；未执行为空。"
+          },
+          "items": {
+            "type": "array",
+            "description": "逐笔明细，按营业日、单据类型、单据编号排序；待审时为提交时的重算结果（adjustment_ref 为空），执行后换成执行时的重算与调整结果。",
+            "items": {
+              "$ref": "#/components/schemas/RetroItem"
+            }
+          }
+        }
+      },
+      "RetroVersion": {
+        "type": "object",
+        "description": "可申请追溯的已生效配置版本（非草案、已生效、填了生效起始日期；待生效版本不列）。",
+        "additionalProperties": false,
+        "required": [
+          "config_type",
+          "config_id",
+          "summary",
+          "effective_from"
+        ],
+        "properties": {
+          "config_type": {
+            "type": "string",
+            "enum": [
+              "commission_rate"
+            ],
+            "description": "配置类型（结算配置中心的配置组码）。"
+          },
+          "config_id": {
+            "type": "string",
+            "description": "配置版本编号（该类型配置表的行编号）。"
+          },
+          "summary": {
+            "type": "string",
+            "description": "中文说明（范围与取值）；卡座提成费率为「卡座提成费率：项目 … · 商户 … · 销售人员或非销售人员 · N 万分比」。"
+          },
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "description": "该版本的生效起始日期。"
+          }
+        }
+      },
+      "RetroOverview": {
+        "type": "object",
+        "description": "结算配置中心「追溯适用申请」页签数据（第十八批 CR 段第 395 条 395-R1）。",
+        "additionalProperties": false,
+        "required": [
+          "versions",
+          "applications"
+        ],
+        "properties": {
+          "versions": {
+            "type": "array",
+            "description": "可申请追溯的已生效版本，按生效起始日期新到旧。",
+            "items": {
+              "$ref": "#/components/schemas/RetroVersion"
+            }
+          },
+          "applications": {
+            "type": "array",
+            "description": "最近 100 条追溯适用申请（含逐笔明细），按提交时间新到旧。",
+            "items": {
+              "$ref": "#/components/schemas/RetroApplication"
+            }
           }
         }
       },

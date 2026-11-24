@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -11,6 +11,7 @@ import { ApiError } from "../../shared/apiError";
 import type { AdminPageProps, BusinessEntityRow } from "../types";
 import { InternalPayDaysPanel } from "./InternalPayDaysPanel";
 import { DistributionSchemePanel } from "./DistributionSchemePanel";
+import { RetroApplicationsPanel } from "./RetroApplicationsPanel";
 
 // 结算配置中心（新立项）总控页 —— PRD settlement-rebuild §9（ADM-STL-001）。
 // 批0：①「看全局」当前生效配置一览；②草案待复核队列 + 复核转正。
@@ -533,6 +534,9 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
             { key: "internal-pay-days", label: "付账日与钱路指派", forceRender: true,
               children: <InternalPayDaysPanel api={api} effectivePermissions={effectivePermissions} onChanged={reload} /> },
             { key: "high-value", label: "高价值判定", forceRender: true, children: highValueTab },
+            // 第十八批 CR 段第 395 条 395-R1（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请……经最高权限审批后才可执行」）。
+            { key: "retro-applications", label: "追溯适用申请", forceRender: true,
+              children: <RetroApplicationsPanel api={api} effectivePermissions={effectivePermissions} isMaster={isMaster} /> },
           ]}
         />
         {/* 待复核草案队列各栏目共用一份（testid 唯一），放在页签下方常驻，任一栏目改动落草案后都在此复核转正。 */}

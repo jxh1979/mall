@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.settlement;
 
 import static org.mockito.Mockito.doThrow;
@@ -128,6 +128,12 @@ class SettlementConfigControllerTests {
         @Bean
         InternalPriceScope internalPriceScope() {
             return Mockito.mock(InternalPriceScope.class);
+        }
+
+        // 第十八批 CR 段第 395 条 395-R1：追溯适用申请（控制器新注入）。
+        @Bean
+        SettlementConfigRetroService settlementConfigRetroService() {
+            return Mockito.mock(SettlementConfigRetroService.class);
         }
 
         @Bean

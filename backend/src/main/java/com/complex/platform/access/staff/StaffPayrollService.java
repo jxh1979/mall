@@ -1,10 +1,11 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.bar.BarPayrollAllocationService;
+import com.complex.platform.common.Hashing;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.finance.FinanceService;
@@ -156,7 +157,9 @@ public class StaffPayrollService {
                 String waiting=nonFinal(finalDays,barId,projectId,businessDays.businessDate(projectId,barId,((Timestamp)completed).toInstant()),SERVICE_SHARE_FINAL);
                 if(!waiting.isEmpty()){pending.add(new PendingItem("SERVICE_COMMISSION_PENDING",(String)row.get("id"),waiting));continue;}
             }
-            addIfUnpaid(lines,external("已确认服务提成","commission",((Number)row.get("amount_cent")).longValue(),"staff_commission_ledger",(String)row.get("id"),row,work,true));
+            // 第十八批 CR 段第 395 条（PGM:287「界面全中文」）：卡座提成追溯调整行（settlement_retro）按来源取名，不并称服务提成。
+            addIfUnpaid(lines,"settlement_retro".equals(row.get("source_type"))?retroLine(request.month(),row,work)
+                :external("已确认服务提成","commission",((Number)row.get("amount_cent")).longValue(),"staff_commission_ledger",(String)row.get("id"),row,work,true));
         }
         List<String> barCommissions=businessDays.barCommissionIdsInMonth(YearMonth.parse(request.month()),request.userId());
         String inMonth=barCommissions.isEmpty()?"NULL":String.join(",",Collections.nCopies(barCommissions.size(),"?"));
@@ -208,7 +211,7 @@ public class StaffPayrollService {
         appendHistoricalPending(pending,request,facts);
         long sum=0;for(var line:lines)sum=Math.addExact(sum,line.amountCent());
         if(sum<0) {
-            var negative=lines.stream().filter(l->Set.of("bar_payroll_allocation","bar_commission_reversal").contains(l.sourceType())&&l.amountCent()<0).toList();
+            var negative=lines.stream().filter(l->Set.of("bar_payroll_allocation","bar_commission_reversal","staff_commission_ledger").contains(l.sourceType())&&l.amountCent()<0).toList();
             for(var line:negative){pending.add(new PendingItem("BAR_INCOME_REVERSAL_PENDING",line.sourceId(),"收入冲正超出本期可付金额，须专业核实另行处理"));sum=Math.subtractExact(sum,line.amountCent());}
             lines.removeAll(negative);
         }
@@ -247,6 +250,21 @@ public class StaffPayrollService {
     private Line external(String label,String type,long amount,String source,String id,Map<String,Object> input,StaffPayrollWorktimeService.Facts work,boolean leave) {
         long deduction=leave&&work.scheduledSeconds()>0?StaffPayrollCalculator.ratio(amount,work.leaveSeconds(),work.scheduledSeconds()):0;
         return new Line(null,type,type,label,amount,0,deduction,amount-deduction,source,id,input);
+    }
+    /**
+     * 第十八批 CR 段第 395 条：卡座提成追溯调整行。所调提成归属本月的，与同单原提成行同一事假比例；归属更早月份的不吃本月事假（BSM:1070「提成归属的月份仍以
+     * 开台或下单时点所属的营业日为准，不受发放日影响」），按原计提工资行当时的事假比例折，没有原工资行或原应发为 0 的按影响金额。
+     * 逐笔明细按编号找：执行行就是明细的调整记录编号，作废冲回行的编号由它生成（CommissionRateRetroRecalculator#reverseVoided）。
+     */
+    private Line retroLine(String month,Map<String,Object> row,StaffPayrollWorktimeService.Facts work) {
+        String label="卡座提成追溯调整",id=(String)row.get("id");long impact=num(row,"amount_cent");
+        var origin=jdbc.queryForList("SELECT i.adjustment_ref,to_char(i.business_date,'YYYY-MM') AS month,p.gross_cent,p.additional_leave_cent FROM settlement_config_retro_items i LEFT JOIN staff_payroll_statement_lines p ON p.source_type='bar_commission' AND p.source_id=i.document_id WHERE i.application_id=? AND i.adjustment_ref IS NOT NULL",row.get("source_id"))
+            .stream().filter(i->id.equals(i.get("adjustment_ref"))||id.equals("scrv_"+Hashing.idempotencyCode((String)i.get("adjustment_ref")))).findFirst();
+        if(origin.isEmpty()||month.equals(origin.get().get("month")))
+            return external(label,"commission",impact,"staff_commission_ledger",id,row,work,true);
+        long gross=origin.get().get("gross_cent")==null?0:num(origin.get(),"gross_cent");
+        long net=gross==0?impact:impact-StaffPayrollCalculator.ratio(impact,num(origin.get(),"additional_leave_cent"),gross);
+        return new Line(null,"commission","commission",label,net,0,0,net,"staff_commission_ledger",id,row);
     }
     private void addIfUnpaid(List<Line> lines,Line line) {
         if(jdbc.queryForObject("SELECT count(*) FROM staff_payroll_statement_lines WHERE source_type=? AND source_id=?",Integer.class,line.sourceType(),line.sourceId())==0)lines.add(line);
@@ -327,7 +345,7 @@ public class StaffPayrollService {
                 case "PERFORMANCE_BASIS_PENDING" -> sameMonth&&snapshot.grade()!=null&&snapshot.earnings().lines().stream().anyMatch(l->salaryKey(snapshot.scheme().userId(),snapshot.facts().month(),l.componentCode()).equals(source));
                 case "BAR_COMMISSION_PENDING" -> snapshot.lines().stream().anyMatch(l->"bar_commission".equals(l.sourceType())&&source.equals(l.sourceId()));
                 case "SERVICE_COMMISSION_PENDING" -> snapshot.lines().stream().anyMatch(l->"staff_commission_ledger".equals(l.sourceType())&&source.equals(l.sourceId()));
-                case "BAR_INCOME_REVERSAL_PENDING" -> snapshot.lines().stream().anyMatch(l->Set.of("bar_payroll_allocation","bar_commission_reversal").contains(l.sourceType())&&source.equals(l.sourceId()));
+                case "BAR_INCOME_REVERSAL_PENDING" -> snapshot.lines().stream().anyMatch(l->Set.of("bar_payroll_allocation","bar_commission_reversal","staff_commission_ledger").contains(l.sourceType())&&source.equals(l.sourceId()));
                 case "BAR_ALLOCATION_PAYER_PENDING" -> jdbc.queryForObject("SELECT count(*) FROM staff_payroll_statement_lines WHERE source_type='bar_payroll_allocation' AND source_id=?",Integer.class,source)>0;
                 case "BAR_ALLOCATION_PENDING" -> snapshot.lines().stream().anyMatch(l->"bar_payroll_allocation".equals(l.sourceType())&&sourceBill(l,source));
                 case "CORRECTION_BASIS_PENDING","CORRECTION_SCOPE_PENDING" -> snapshot.lines().stream().anyMatch(l->"payroll_correction".equals(l.sourceType())&&source.equals(l.sourceId()));
@@ -433,7 +451,7 @@ public class StaffPayrollService {
             leaveSeconds=Math.subtractExact(leaveSeconds,seconds);
         }
         long externalRestored=0;
-        if(leaveSeconds<work.leaveSeconds())for(var line:snap.lines())if(line.additionalLeaveCent()>0&&!"salary_component".equals(line.sourceType()))
+        if(leaveSeconds<work.leaveSeconds())for(var line:snap.lines())if(line.additionalLeaveCent()!=0&&!"salary_component".equals(line.sourceType()))
             externalRestored=Math.addExact(externalRestored,line.additionalLeaveCent()-StaffPayrollCalculator.ratio(line.grossCent(),leaveSeconds,work.scheduledSeconds()));
         var paidCodes=snap.lines().stream().filter(line->"salary_component".equals(line.sourceType())).map(Line::componentCode).collect(java.util.stream.Collectors.toSet());
         if(supplemental&&paidCodes.isEmpty())return externalRestored;

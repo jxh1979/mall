@@ -1,4 +1,4 @@
-// 文件版本：V0.18
+// 文件版本：V0.19
 // 第十八批 I 段第 87 条（PGM:287「界面全中文（所有终端零英文）」）：主管复核的动作码、对象码、档位码与证据类型中文名，
 // 主管复核页与审批链页（ADM-GOV-009）共用（展示层翻译，提交仍原码）。原表与 formatReviewValue 自 SupervisorReviewPage.tsx 搬入。
 import { formatBusinessStatus } from "./statusLabels";
@@ -82,6 +82,8 @@ export const REVIEW_LABELS: Record<string, string> = {
   "staff.performance.points.appeal": "绩效扣分申诉", "staff.payroll.calendar.publish": "计薪日历发布", "staff.performance.rule.publish": "绩效规则发布",
   "bar.payroll_rule.adjust": "酒吧薪酬规则调整", "amusement.business_day.configure": "游乐营业日配置", "amusement.device.class.change": "游乐设备分级变更", "bar.business_day.configure": "酒吧营业日配置",
   "settlement.high_value_threshold.configure": "高价值判定阈值调整", "inventory.purchase_request": "采购申请", "inventory.purchase_terminate": "采购余量终止",
+  // 第十八批 CR 段第 395 条 395-R1（BSM:521「经最高权限审批后才可执行」）：结算配置追溯适用申请。
+  "settlement.config.retroactive_apply": "结算配置追溯适用申请", settlement_config_retro_application: "结算配置追溯适用申请单",
   "inventory.supply_contract": "供货合同审批", "inventory.purchase_return": "采购退货", "inventory.purchase_prepayment_resolution": "预付款余额处理",
   "contract.new": "新建合同", "contract.expiry_termination": "合同到期终止", "contract.change": "合同变更", "energy.reading_anomaly_confirm": "能耗异常读数核实",
   "energy.review_settings": "能耗核实期限设置", "dealer.delivery_resolution": "经销交付差异处理", "inventory.quarantine_disposition": "隔离实物处置",

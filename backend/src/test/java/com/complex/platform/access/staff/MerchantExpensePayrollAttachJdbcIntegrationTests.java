@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -138,6 +138,9 @@ class MerchantExpensePayrollAttachJdbcIntegrationTests {
             attached.put((String) row.get("source_ref"), ((Number) row.get("amount_cent")).longValue());
         }
         assertThat(attached).isEqualTo(Map.of(localStatement, 100000L, transfer, 4200L, reversal, -1200L));
+        assertThat(note(transfer)).isEqualTo("派驻、营销人员提成拨付（应付单 "
+                + jdbc.queryForObject("SELECT item_no FROM ar_ap_items WHERE id = ?", String.class, transfer) + "）");
+        assertThat(note(reversal)).isEqualTo("派驻、营销人员提成作废冲回（应收单 ARAP-DCR-MEP-" + s + "）");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM merchant_expense_entries WHERE source_ref IN (?, ?)", Integer.class,
                 dispatchedStatement, lockedStatement)).isZero();
         sync("mep-sync-2-" + s).andExpect(status().isOk()).andExpect(jsonPath("$.data.payroll_inserted").value(0));
@@ -189,6 +192,63 @@ class MerchantExpensePayrollAttachJdbcIntegrationTests {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.computed[0].id");
         assertThat(jdbc.queryForObject("SELECT amount_cent FROM dividend_statement_lines WHERE statement_id = ? AND line_type = 'expense_labor'",
                 Long.class, statement)).isEqualTo(-101200L);
+    }
+
+    // 第十八批 CR 段第 395 条（BSM:1143「……除此之外的一切费用一律由使用方酒吧承担——包括但不限于该人员在该酒吧促成订单产生的提成」；第十八批裁决 82
+    // 「自动补记调整、多退少补」）：甲的本店员工派驻到丙期间在丙促成的提成经卡座提成追溯少补 500——提成台账记追溯调整行、丙向发放主体 E 追加拨付应付 500
+    // （照 CommissionRateRetroRecalculator 写法直接落库）；甲挂这张工资单时把这行同 18AC 那笔一样扣掉，丙的人工类挂这笔拨付。
+    // 修复前甲按 101700 挂（追溯差额被两家各算一次），甲人工类金额断言即红。
+    // 18CR 复核修复：另一笔多退 200 记应收——丙的人工类这两笔的说明取提成台账行的说明（追溯调整，不是提成拨付或作废冲回）。修复前多退那笔
+    // 写成「提成作废冲回」、少补那笔写成「提成拨付」，说明断言红。
+    @Test
+    void retroAdjustmentOfCommissionAtDispatchedBarIsBorneOnlyByThatBar() throws Exception {
+        String otherEntity = "ent_mep_f_" + s, barC = "mer_mep_c_" + s;
+        jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'management_company', 'active', now(), now())", otherEntity, "人工挂接另一酒吧公司" + s);
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, business_entity_id, project_id, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'bar', ?, ?, 'active', TIMESTAMPTZ '2024-01-01 00:00:00+08', now())", barC, "人工挂接酒吧" + barC, otherEntity, project);
+        markRangeFinal(jdbc, "bar", barC, LocalDate.of(2024, 11, 1), LocalDate.of(2024, 11, 30));
+        StaffRequestFixture fixture = new StaffRequestFixture(jdbc);
+        postJson(fixture.staff("usr_mep_dop_" + s, "platform_admin", project, null, "staff.profile.review"), "/api/v1/staff/dispatches",
+                "{\"idempotency_key\":\"mep-dsp-" + s + "\",\"user_id\":\"" + local + "\",\"merchant_id\":\"" + barC
+                        + "\",\"start_date\":\"2024-11-01\",\"note\":\"派驻到另一家酒吧\"}")
+                .andExpect(status().isOk());
+        commission("there", barC, local, 3000);
+        commission("here", barA, local, 1200);
+        String ledger = "scr_mep_" + s, retroTransfer = "arap_scr_mep_" + s;
+        String back = "scr_mep_back_" + s, retroBack = "arap_scr_mep_back_" + s;
+        String ledgerNote = "卡座提成追溯调整（提成计提 cm_mep_there_" + s + "，追溯申请 scra_mep_" + s + "）";
+        for (Map.Entry<String, Long> row : Map.of(ledger, 500L, back, -200L).entrySet()) {
+            jdbc.update("INSERT INTO staff_commission_ledger (id, user_id, month, source_type, source_id, amount_cent, note, created_at, project_id)"
+                    + " VALUES (?, ?, ?, 'settlement_retro', ?, ?, ?, now(), ?)", row.getKey(), local, MONTH, "scra_mep_" + s, row.getValue(),
+                    ledgerNote, project);
+        }
+        jdbc.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,"
+                + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, merchant_id, project_id)"
+                + " VALUES (?, ?, 'payable', ?, 'dispatch_commission_transfer', ?, 500, 0, 500, 'CNY', DATE '2024-12-05', ?,"
+                + " 'pending_payment', now(), now(), ?, ?)", retroTransfer, "ARAP-SCR-MEP-" + s, entity, ledger, MONTH, barC, project);
+        jdbc.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,"
+                + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, merchant_id, project_id)"
+                + " VALUES (?, ?, 'receivable', ?, 'dispatch_commission_transfer', ?, 200, 0, 200, 'CNY', DATE '2024-12-05', ?,"
+                + " 'pending_collection', now(), now(), ?, ?)", retroBack, "ARAP-SCRB-MEP-" + s, entity, back, MONTH, barC, project);
+        String localStatement = settle(local, barA, entity, 100000, 0);
+        assertThat(jdbc.queryForObject("SELECT total_cent FROM staff_payroll_statements WHERE id = ?", Long.class, localStatement))
+                .isEqualTo(104500L);
+        postJson(fixture.staff("usr_mep_ehr_" + s, "staff", entity, null, "staff.payroll.manage"), "/api/v1/staff/commission-settlements/close",
+                "{\"idempotency_key\":\"mep-close-e-" + s + "\",\"month\":\"" + MONTH + "\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.settlements").value(1));
+        String transfer = jdbc.queryForObject("SELECT id FROM ar_ap_items WHERE source_type = 'dispatch_commission_transfer'"
+                + " AND direction = 'payable' AND merchant_id = ? AND counterparty_id = ? AND amount_cent = 3000", String.class, barC, entity);
+
+        sync("mep-sync-r1-" + s).andExpect(status().isOk()).andExpect(jsonPath("$.data.payroll_inserted").value(4));
+        assertThat(labor(barA)).isEqualTo(Map.of(localStatement, 101200L));
+        assertThat(labor(barC)).isEqualTo(Map.of(transfer, 3000L, retroTransfer, 500L, retroBack, -200L));
+        assertThat(note(retroTransfer)).isEqualTo("派驻、营销人员" + ledgerNote + "（应付单 ARAP-SCR-MEP-" + s + "）");
+        assertThat(note(retroBack)).isEqualTo("派驻、营销人员" + ledgerNote + "（应收单 ARAP-SCRB-MEP-" + s + "）");
+    }
+
+    private String note(String sourceRef) {
+        return jdbc.queryForObject("SELECT note FROM merchant_expense_entries WHERE source_ref = ?", String.class, sourceRef);
     }
 
     private Map<String, Long> labor(String merchant) {
