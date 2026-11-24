@@ -15,8 +15,10 @@ import com.complex.platform.compliance.dto.ContractKeyDateRequest;
 import com.complex.platform.compliance.dto.WecomConversationSyncRequest;
 import com.complex.platform.compliance.dto.WecomRetentionPolicyRequest;
 import com.complex.platform.compliance.dto.WecomRiskHitReviewRequest;
+import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.evidence.AuditedOperationExecutor;
 import com.complex.platform.gate.TerminalSwitchGuard;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -135,14 +137,24 @@ public class ComplianceController {
             @RequestHeader(value = "X-Wecom-Signature", required = false) String signature,
             @RequestHeader(value = "X-Wecom-Timestamp", required = false) Long timestamp,
             @RequestHeader(value = "X-Wecom-Nonce", required = false) String nonce,
-            @RequestBody @jakarta.validation.Valid WecomConversationSyncRequest request) {
+            @RequestBody @jakarta.validation.Valid WecomConversationSyncRequest request,
+            HttpServletRequest httpRequest) {
         // 鉴权上下文 = webhook-signature（企微回调/拉取通道），不走 staff 权限闸。
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         // AUD-001：先过 T2 开关 integration.wecom.sync（关→TERMINAL_DISABLED），再做 HMAC 签名 + 时间窗 + nonce 校验，
         // 令未签名/伪造/过期请求 fail-closed，不再仅凭任意已认证员工放行；签名是该端点真实鉴权闸。
         terminalSwitchGuard.check(WecomConversationService.SYNC_CAPABILITY);
         // AUD 复核 P1-2：整个报文体（含 ownerStaffId/customerRef/messages）纳入验签 + nonce 持久化去重，见 verify。
-        wecomWebhookSignatureVerifier.verify(signature, timestamp, nonce, request);
+        // 第十八批 CU 段第 426 条（PGM:796「所有调用必须有日志和审计。」）：验签不过（签名不符、时间戳超出前后 5 分钟、随机数配不同报文重放等）照旧 401，
+        // 另用独立事务记一条 wecom.conversation_sync_failed（带错误码），写法同 18CK ThirdPartyScaffoldingService.receiveTypedWebhook。
+        operations.recordingFailure("wecom.conversation_sync_failed", "wecom.sync", "wecom_conversation", request.externalConversationId(),
+                request.idempotencyKey(), () -> {
+                    wecomWebhookSignatureVerifier.verify(signature, timestamp, nonce, request);
+                    return null;
+                });
+        // 第十八批裁决 98①（没过核验记匿名访问）：签名核验通过才在请求上打标，这一请求的留痕操作人类型记 third_party「第三方系统」；
+        // 没打标的（开关关着先被拒、验签失败）记 anonymous「匿名访问」（AuditEventService.anonymousRequestActorType）。
+        httpRequest.setAttribute(AuditEventService.WECOM_SIGNATURE_VERIFIED, Boolean.TRUE);
         return ApiResponse.ok(wecomConversationService.syncConversation(request));
     }
 

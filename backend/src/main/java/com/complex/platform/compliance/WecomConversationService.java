@@ -15,10 +15,10 @@ import com.complex.platform.compliance.qc.WecomQcResult;
 import com.complex.platform.compliance.qc.WecomQcRouter;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.evidence.RiskAlertService;
-import com.complex.platform.evidence.dto.RiskAlertReportRequest;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.complex.platform.gate.TerminalSwitchGuard;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -64,6 +64,8 @@ public class WecomConversationService {
     private static final Set<String> REVIEW_TARGET_STATUSES = Set.of("reviewing", "confirmed", "dismissed");
 
     private static final int MAX_SNIPPET_CHARS = 200;
+    // 第十八批 CU 段第 426 条（CU-1、CU-5）：统一预警的上报人，照停车回传 ParkingVendorService 的 system:parking 先例记企微系统标识。
+    private static final String SYSTEM_REPORTER = "system:wecom";
 
     // P0#8：企微违规规则码默认配置（兜底）。规则与关键词以 analytics_risk_rules（V106 seed）为准、后台可配；
     // 仅当库内无 compliance 域启用规则时（如纯单测/未迁移环境）回退到此内置默认，保证 detectRiskFlags 行为不退化。
@@ -503,7 +505,7 @@ public class WecomConversationService {
     }
 
     /**
-     * P1：企微违规命中接入统一异常责任链 risk_alerts（evidence/RiskAlertService.report）。
+     * P1：企微违规命中接入统一异常责任链 risk_alerts（evidence/RiskAlertService.recordSystemAlert）。
      *
      * <p>source_domain='wecom'（V103 CHECK 白名单已含），source_ref 带 conversation/message 上下文，
      * summary 透传 rule_code，risk_level 直接复用规则风险级（统一表 RISK_LEVELS 同枚举）。
@@ -522,17 +524,18 @@ public class WecomConversationService {
             return;
         }
         try {
-            riskAlertService.report(new RiskAlertReportRequest(
-                    hitIdempotencyKey,
+            // 第十八批 CU 段第 426 条（CU-1、CU-5；BSM:1645「企业微信会话每天归档后自动进入规则检查，疑似违规进入复核队列。」）：企微推送不带登录人，
+            // 改走 HP-P01 系统上报入口 recordSystemAlert（不取登录人、按预警编号去重；编号由命中维度键派生，同一消息同一规则只入一次）。
+            // 原先调 report 先取登录人，匿名推送下抛错并把同步事务标成只回滚，整批会话、消息与命中一起丢失。
+            riskAlertService.recordSystemAlert(
+                    "alert_" + UUID.nameUUIDFromBytes(hitIdempotencyKey.getBytes(StandardCharsets.UTF_8)),
                     "wecom",
                     "wecom_conversation:" + conversation.id() + "/message:" + messageId,
                     "wecom_risk_hit",
                     rule.riskLevel(),
                     "WeCom compliance hit: " + rule.ruleCode(),
                     conversation.projectId(),
-                    "rule_code=" + rule.ruleCode() + "; conversation=" + conversation.id()
-                            + "; message=" + messageId,
-                    List.of()));
+                    SYSTEM_REPORTER);
         } catch (RuntimeException exception) {
             // 统一表上报失败不影响同步主链（命中已落孤岛表 + wecom_risk_hits）。
             auditEventService.recordFailure(

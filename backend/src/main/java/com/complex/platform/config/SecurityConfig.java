@@ -1,6 +1,6 @@
 package com.complex.platform.config;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.auth.BearerAuthenticationFilter;
 import com.complex.platform.auth.CustomerTokenAuthenticationFilter;
@@ -128,6 +128,9 @@ public class SecurityConfig {
                 // 凭签名、时间戳、一次性随机数核验身份（ThirdPartyScaffoldingService.verifyWebhookSignature），不要后台登录。
                 "/api/v1/integration/*/webhook",
                 "/api/v1/integration/robot/report",
+                // 第十八批 CU 段 426-R1（BSM:662、BSM:1511）：企微会话同步入站凭签名、时间戳、一次性随机数核验（WecomWebhookSignatureVerifier.verify），
+                // 不要后台登录；只放这一条整路径，合规后台其余接口照旧要登录。
+                "/api/v1/compliance/wecom/conversations/sync",
                 "/api/v1/terminals/kiosks/*/config",
                 "/api/v1/terminals/kiosks/*/heartbeat",
                 "/api/v1/terminals/kiosks/*/locker-events",

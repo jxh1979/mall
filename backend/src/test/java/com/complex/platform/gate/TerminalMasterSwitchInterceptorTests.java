@@ -66,6 +66,16 @@ class TerminalMasterSwitchInterceptorTests {
     }
 
     @Test
+    void complianceAdminWriteWithoutTrustedTerminalIsStillRejected() {
+        // 第十八批 CU 段 426-R1：只放企微会话同步入站整串路径，合规后台其余写接口照旧要可信终端。
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/compliance/wecom/retention-policies");
+        assertThatThrownBy(() -> interceptor.preHandle(request, new MockHttpServletResponse(), new Object()))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.code()).isEqualTo("TERMINAL_NOT_ALLOWED"));
+        verify(guard, never()).checkTerminalEnabled();
+    }
+
+    @Test
     void readWithoutTrustedTerminalIdentityStillSkipsGate() {
         // 读请求维持放行：终端开关是端停用开关，不是鉴权边界；前端隐藏为辅助，读不产生业务副作用。
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/bar/orders");
@@ -82,6 +92,8 @@ class TerminalMasterSwitchInterceptorTests {
                 // 第十八批 CK 段 418-R1（BSM:1511）：统一 webhook 与机器人上报两个第三方回调。
                 "/api/v1/integration/catering_pos/webhook",
                 "/api/v1/integration/robot/report",
+                // 第十八批 CU 段 426-R1（BSM:662、BSM:1511）：企微会话同步入站。
+                "/api/v1/compliance/wecom/conversations/sync",
                 "/api/v1/terminals/kiosks/dev1/heartbeat"}) {
             MockHttpServletRequest request = new MockHttpServletRequest("POST", uri);
             assertThat(interceptor.preHandle(request, new MockHttpServletResponse(), new Object())).isTrue();

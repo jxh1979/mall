@@ -1,9 +1,10 @@
+import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AuditEventsPage } from "./AuditEventsPage";
 import { AdminApi } from "../client/adminClient";
-import type { AdminApiClient, AdminPageProps, AuditEventRow, EffectivePermissionsState } from "../types";
+import type { AdminApiClient, AdminPageProps, AuditEventRow, EffectivePermissions, EffectivePermissionsState } from "../types";
 
 const ROWS: AuditEventRow[] = [
   { id: "e1", eventType: "login", eventCategory: "auth", result: "success", traceId: "t-1", summary: "登录成功" },
@@ -239,6 +240,177 @@ describe("AuditEventsPage 操作日志反查（audit_events）", () => {
   });
 });
 
+// 第十八批 CU 段第 457 条 457-R1（PGM:683「审计人员查看或导出敏感信息（资金流水、人脸与身份等个人信息、完整操作记录导出）需先经审批并全程留痕。」；
+// PGM:687「所有导出的文件一律带密码……导出人可以在专门的地方查到自己导出文件的密码。」）：操作日志视图按当前筛选下载服务端带密码的 PDF，
+// 按钮要审计导出权限；不再另登记证据事件。
+describe("AuditEventsPage 操作日志导出（457-R1）", () => {
+  const LABELS = { businessTypes: [{ code: "contract", name: "合同" }], actorTypes: [], eventNames: [], permissions: [] };
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+
+  afterEach(() => {
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
+    window.history.replaceState({}, "", "/admin/audit/events");
+  });
+
+  function renderOperations(grants: string[]) {
+    URL.createObjectURL = vi.fn(() => "blob:operations") as unknown as typeof URL.createObjectURL;
+    URL.revokeObjectURL = vi.fn() as unknown as typeof URL.revokeObjectURL;
+    const api = makeApi();
+    (api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) =>
+      Promise.resolve(path.includes("/api/v1/audit/labels") ? LABELS : []));
+    api.getFile = vi.fn().mockResolvedValue({ blob: new Blob(["%PDF-1.7"], { type: "application/pdf" }), fileName: "操作留痕.pdf" });
+    const setActionResult = vi.fn();
+    render(<AuditEventsPage api={api} user={{ id: "u1", username: "auditor", accountType: "staff" }} setActionResult={setActionResult}
+      setGlobalError={vi.fn()} navigateTo={vi.fn()} focusObjectId="contract:c1"
+      effectivePermissions={{ status: "ready", value: { grants, denies: [], wildcard: false } }} />);
+    return { api, setActionResult };
+  }
+
+  it("持审计导出授权：按当前筛选下载服务端 PDF，结果区提示到「我的导出」查密码，不登记证据事件", async () => {
+    const { api, setActionResult } = renderOperations(["evidence.event.view", "audit.operation_log.view", "audit.operation_log.export"]);
+    await waitFor(() => expect(screen.getByTestId("audit-events-op-export")).toBeTruthy());
+    // 等两路被动加载（证据分页、操作日志）都落定再点。
+    await waitFor(() => expect(api.getPaged).toHaveBeenCalled());
+    await waitFor(() => expect((screen.getByTestId("audit-events-op-export") as HTMLButtonElement).disabled).toBe(false));
+
+    fireEvent.click(screen.getByTestId("audit-events-op-export"));
+    await waitFor(() => expect(api.getFile).toHaveBeenCalledWith("/api/v1/audit/operation-events/export?business_type=contract&business_id=c1"));
+    await waitFor(() => expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({
+      action: "audit_operation_events_export", status: "exported", message: expect.stringContaining("我的导出") })));
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(api.post).not.toHaveBeenCalledWith("/api/v1/evidence/events", expect.anything());
+  });
+
+  it("没有审计导出授权：导出按钮不可点，点了也不下载", async () => {
+    const { api } = renderOperations(["evidence.event.view", "audit.operation_log.view"]);
+    await waitFor(() => expect(screen.getByTestId("audit-events-op-export")).toBeTruthy());
+    await waitFor(() => expect(api.getPaged).toHaveBeenCalled());
+    expect((screen.getByTestId("audit-events-op-export") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("audit-events-op-export"));
+    expect(api.getFile).not.toHaveBeenCalled();
+  });
+});
+
+// 第十八批 CU 段收尾 CU-2／CU-4（第十八批裁决 98 推出项 6）：操作日志导出失败时已查出的表格照旧、不显示「读取失败」，
+// 失败原因写在导出按钮下方一行（同页证据视图导出失败的写法），页面顶上与结果区照旧；列表本来读取失败时点导出也不清掉「读取失败」。
+// 第十八批裁决 98③（「导完按钮即变灰」）：导出成功后重读本人有效权限，单次授权用完按钮随之变灰，提示「导出须单独授权（审计导出）」。
+// 真实页面经真实客户端，只桩网络层，假响应为文本体、蛇形键。
+describe("AuditEventsPage 操作日志导出失败与单次授权用完（CU-2／CU-4、裁决 98③）", () => {
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
+    window.history.replaceState({}, "", "/admin/audit/events");
+  });
+
+  const AT = "2026-11-16T02:00:00Z";
+  const OPERATION_ITEMS = [
+    { id: "op-1", occurred_at: AT, event_name: "contract.activated", event_result: "success", actor_type: "staff", actor_id: "u9", terminal: "web", business_type: "contract", business_id: "c1", permission_code: "contract.activate", request_id: "rq-1" },
+    { id: "op-2", occurred_at: AT, event_name: "contract.updated", event_result: "success", actor_type: "staff", actor_id: "u7", terminal: "web", business_type: "contract", business_id: "c1", permission_code: "contract.update", request_id: "rq-2" },
+  ];
+  const LABELS = { business_types: [{ code: "contract", name: "合同" }], actor_types: [], event_names: [], permissions: [] };
+  const EXPORT_GRANTS = ["evidence.event.view", "audit.operation_log.view", "audit.operation_log.export"];
+  const jsonResponse = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  // listStatus：操作日志列表的响应状态；exportStatus：导出的响应状态。返回导出请求的地址清单。
+  function stubFetch(listStatus: number, exportStatus: number) {
+    URL.createObjectURL = vi.fn(() => "blob:operations") as unknown as typeof URL.createObjectURL;
+    URL.revokeObjectURL = vi.fn() as unknown as typeof URL.revokeObjectURL;
+    const exports: string[] = [];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/audit/operation-events/export")) {
+        exports.push(url);
+        if (exportStatus !== 200) return Promise.resolve(jsonResponse(exportStatus, { success: false, code: "FORBIDDEN", message: "forbidden" }));
+        return Promise.resolve(new Response("%PDF-1.7", { status: 200, headers: { "content-type": "application/pdf" } }));
+      }
+      if (url.includes("/api/v1/audit/operation-events")) {
+        if (listStatus !== 200) return Promise.resolve(jsonResponse(listStatus, { success: false, code: "INTERNAL_ERROR", message: "internal error" }));
+        return Promise.resolve(jsonResponse(200, { success: true, code: "OK", message: "success", data: OPERATION_ITEMS }));
+      }
+      if (url.includes("/api/v1/audit/labels")) return Promise.resolve(jsonResponse(200, { success: true, code: "OK", message: "success", data: LABELS }));
+      return Promise.resolve(jsonResponse(200, { success: true, code: "OK", message: "success", data: { items: [], page: 1, page_size: 10, total: 0 } }));
+    }));
+    return exports;
+  }
+
+  const api = () => new AdminApi("test-token");
+  const auditor = { id: "u1", username: "auditor", accountType: "staff" };
+  const exportButton = () => screen.getByTestId("audit-events-op-export") as HTMLButtonElement;
+
+  it("已查出操作日志后导出被拒：表格照旧、不显示「读取失败」，失败原因写在导出按钮下方一行，顶上与结果区照旧", async () => {
+    const exports = stubFetch(200, 403);
+    const setActionResult = vi.fn();
+    const setGlobalError = vi.fn();
+    render(<AuditEventsPage api={api()} user={auditor} setActionResult={setActionResult} setGlobalError={setGlobalError}
+      navigateTo={vi.fn()} focusObjectId="contract:c1" effectivePermissions={{ status: "ready", value: { grants: EXPORT_GRANTS, denies: [], wildcard: false } }} />);
+    await waitFor(() => expect(screen.getByTestId("audit-events-operations-table").textContent).toContain("u7"), { timeout: 3000 });
+    await waitFor(() => expect(exportButton().disabled).toBe(false));
+
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({
+      action: "audit_operation_events_export", status: "failed", message: "当前账号无权进行此操作" })), { timeout: 3000 });
+    expect(exports).toHaveLength(1);
+    expect(setGlobalError).toHaveBeenLastCalledWith("当前账号无权进行此操作");
+    expect(screen.queryByText("读取失败")).toBeNull();
+    expect(screen.getByTestId("audit-events-operations-table").textContent).toContain("u9");
+    expect(screen.getByTestId("audit-events-op-export-error").textContent).toBe("当前账号无权进行此操作");
+  });
+
+  it("操作日志本来读取失败时点导出：「读取失败」原样保留", async () => {
+    const exports = stubFetch(500, 200);
+    const setActionResult = vi.fn();
+    render(<AuditEventsPage api={api()} user={auditor} setActionResult={setActionResult} setGlobalError={vi.fn()}
+      navigateTo={vi.fn()} focusObjectId="contract:c1" effectivePermissions={{ status: "ready", value: { grants: EXPORT_GRANTS, denies: [], wildcard: false } }} />);
+    await waitFor(() => expect(screen.getByTestId("admin-error").textContent).toContain("服务暂时不可用，请稍后重试"), { timeout: 3000 });
+    await waitFor(() => expect(exportButton().disabled).toBe(false));
+
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({
+      action: "audit_operation_events_export", status: "exported" })), { timeout: 3000 });
+    expect(exports).toHaveLength(1);
+    const errorText = screen.queryByTestId("admin-error")?.textContent ?? "";
+    expect(errorText).toContain("读取失败");
+    expect(errorText).toContain("服务暂时不可用，请稍后重试");
+  });
+
+  it("裁决 98③：导出成功后重读本人有效权限，单次授权用完按钮即变灰并提示须单独授权", async () => {
+    const exports = stubFetch(200, 200);
+    const setActionResult = vi.fn();
+    const client = api();
+    const afterUse: EffectivePermissions = { grants: ["evidence.event.view", "audit.operation_log.view"], denies: [], wildcard: false };
+    let applyPermissions: (state: EffectivePermissionsState) => void = () => undefined;
+    const refreshEffectivePermissions = vi.fn(async () => {
+      applyPermissions({ status: "ready", value: afterUse });
+      return afterUse;
+    });
+    // 宿主照 AdminApp：有效权限放在上层，重读后经属性传回页面。
+    function Host() {
+      const [permissions, setPermissions] = React.useState<EffectivePermissionsState>({ status: "ready", value: { grants: EXPORT_GRANTS, denies: [], wildcard: false } });
+      applyPermissions = setPermissions;
+      return <AuditEventsPage api={client} user={auditor} setActionResult={setActionResult} setGlobalError={vi.fn()} navigateTo={vi.fn()}
+        focusObjectId="contract:c1" effectivePermissions={permissions} refreshEffectivePermissions={refreshEffectivePermissions} />;
+    }
+    render(<Host />);
+    await waitFor(() => expect(screen.getByTestId("audit-events-operations-table").textContent).toContain("u7"), { timeout: 3000 });
+    await waitFor(() => expect(exportButton().disabled).toBe(false));
+
+    fireEvent.click(exportButton());
+    await waitFor(() => expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({
+      action: "audit_operation_events_export", status: "exported" })), { timeout: 3000 });
+    expect(exports).toHaveLength(1);
+    await waitFor(() => expect(refreshEffectivePermissions).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(exportButton().disabled).toBe(true));
+    expect(exportButton().title).toBe("导出须单独授权（审计导出）");
+  });
+});
+
 // M725-F02（治理地图第 303 行「同一个操作被重复提交，系统只认一次」）：导出留痕第一次提交服务端可能已登记、响应却丢了，
 // 操作员再点导出——这是同一次导出，不是新的一次：发生时间沿用第一次点击时取的，请求内容逐字不变，带首发的提交编号。
 // 真实页面经真实客户端，只桩网络层。
@@ -387,6 +559,32 @@ describe("AuditEventsPage 导出登记请求体", () => {
   });
 });
 
+// 第十八批裁决 98④（「改名只登记」）：证据事件视图的按钮只登记一条导出留痕、不生成文件——按钮叫「登记导出留痕」，旁边写明「本按钮只登记、不生成文件」；
+// 页面说明不再说审计事件可以「导出」；这类登记的事件类型显示「审计事件导出已登记」。真实页面经真实客户端，只桩网络层。
+describe("AuditEventsPage 证据事件视图登记导出留痕（裁决 98④）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/admin/audit/events");
+  });
+
+  it("按钮叫「登记导出留痕」并写明只登记、不生成文件，页面说明不说审计事件可以导出，事件类型显示「审计事件导出已登记」", async () => {
+    const AT = "2026-11-16T02:00:00Z";
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(new Response(
+      JSON.stringify({ success: true, code: "OK", message: "success", data: { items: [{ id: "ev-1", device_code: "web-admin", staff_id: "u1", event_type: "audit_events_exported", event_category: "audit", result: "success", summary: "季度审计抽查导出", payload: {}, occurred_at: AT, received_at: AT }], page: 1, page_size: 10, total: 1 } }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    ))));
+    render(<AuditEventsPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+    await waitFor(() => expect(screen.getByTestId("audit-events-export").textContent).toBe("登记导出留痕"), { timeout: 3000 });
+    expect(screen.getByTestId("audit-events-boundary").textContent).toContain("本按钮只登记、不生成文件");
+    const pageText = screen.getByTestId("audit-events-page").textContent ?? "";
+    expect(pageText).not.toContain("只能追加和导出");
+    expect(pageText).toContain("审计事件只能追加和登记导出留痕");
+    expect(screen.getByTestId("audit-events-table").textContent).toContain("审计事件导出已登记");
+    expect(screen.getByTestId("audit-events-table").textContent).not.toContain("审计事件已导出");
+  });
+});
+
 // 第十八批 AN 段第 227 条 227-R1（PGM:287「……展示给用户的一切文字……必须全部为中文，不得出现任何英文……」；PGM:299）：
 // 证据事件类型与分类按中文名显示，页内筛选认页面上看到的中文名；导出后结果区不放英文留痕事件名；操作日志明细的分类显示中文名。
 // 真实页面经真实客户端，只桩网络层；证据事件按后端 EvidenceEventRecord 形状（正常业务只有网页两种导出登记）。
@@ -433,7 +631,7 @@ describe("AuditEventsPage 证据事件类型与分类中文名", () => {
       const text = screen.getByTestId("audit-events-table").textContent ?? "";
       expect(text).toContain("准入审计已导出");
       expect(text).toContain("治理");
-      expect(text).toContain("审计事件已导出");
+      expect(text).toContain("审计事件导出已登记");
       expect(text).toContain("审计");
     }, { timeout: 3000 });
     expect(screen.getByTestId("audit-events-table").textContent).not.toMatch(/[A-Za-z]/);

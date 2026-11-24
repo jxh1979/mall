@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.RoleRecord;
 import com.complex.platform.access.TemporaryGrant;
+import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
@@ -22,6 +23,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
@@ -88,6 +91,7 @@ class ExportFileJdbcIntegrationTests {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AccessRepository access;
+    @Autowired private PiiCipher piiCipher;
 
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
     private final String project = "b28ex_prj_" + suffix;
@@ -158,13 +162,14 @@ class ExportFileJdbcIntegrationTests {
     void auditAndLedgerExportsAreProtectedPdfsRecordingFiltersAndScope() throws Exception {
         Session account = webLogin("merchant");
 
-        MockHttpServletResponse audit = export(account, "/api/v1/audit/operation-events/export?business_type=watermark_mark&limit=5");
+        MockHttpServletResponse audit = export(account, "/api/v1/audit/operation-events/export?business_type=watermark_mark");
         assertThat(audit.getContentType()).isEqualTo(MediaType.APPLICATION_PDF_VALUE);
         Map<String, Object> auditRow = jdbc.queryForMap("""
                 SELECT id, filters->>'business_type' AS business_type, filters->>'limit' AS lim, filters->>'merchant_id' AS merchant_id
                   FROM export_files WHERE exporter_id = ? AND export_type = 'audit_operation_events'""", user("merchant"));
         assertThat(auditRow.get("business_type")).isEqualTo("watermark_mark");
-        assertThat(auditRow.get("lim")).isEqualTo("5");
+        // 第十八批裁决 98②（操作员选「全部导出」）：操作留痕导出不设条数上限、按筛选全部导出，导出记录筛选不再记 limit（「我的导出」不再显示「条数上限」）。
+        assertThat(auditRow.get("lim")).isNull();
         assertThat(auditRow.get("merchant_id")).isEqualTo(merchant);
         // 第十八批 N 段第 124 条 124-R6（PGM:683、PGM:685「导出须单独授权、逐次留痕」）：每次导出落 audit.operation_log.exported，business_id 记导出文件编号。
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = 'audit.operation_log.exported' AND event_result = 'success'"
@@ -187,6 +192,99 @@ class ExportFileJdbcIntegrationTests {
         try (PDDocument doc = Loader.loadPDF(ledger.getContentAsByteArray(), myExportPassword(account, (String) ledgerRow.get("id")))) {
             assertThat(text(doc)).contains("应收应付台账", "单据编号", "未收付金额(分)");
         }
+    }
+
+    /**
+     * 第十八批 CU 段第 428 条 428-R1（PGM:287「……导出文件表头与内容……必须全部为中文……可以不用中文的只有四样，没有第五样：单据号、设备编号、二维码内容、
+     * 系统内部标识符。」；PGM:745 终端名）：操作留痕导出的事件名称、结果、操作人类型、终端、权限、业务类型写中文名，表头「权限」。挂商户账号的网页请求由服务端
+     * 定为商户网页门户（第 91 条 91-R1）。修复前红：含 success、export_file、audit.operation_log.exported、merchant_portal 与表头「权限码」。
+     */
+    @Test
+    void auditExportWritesChineseNamesNotRawCodes() throws Exception {
+        Session account = webLogin("merchant");
+        export(account, "/api/v1/audit/operation-events/export?business_type=watermark_mark");
+        Map<String, Object> first = jdbc.queryForMap("SELECT terminal, actor_type FROM audit_events WHERE event_name = 'audit.operation_log.exported'"
+                + " AND actor_id = ?", user("merchant"));
+        assertThat(first.get("terminal")).isEqualTo("merchant_portal");
+        assertThat(first.get("actor_type")).isEqualTo("staff");
+
+        MockHttpServletResponse audit = export(account,
+                "/api/v1/audit/operation-events/export?business_type=export_file&actor_id=" + user("merchant"));
+        String fileId = jdbc.queryForObject("SELECT id FROM export_files WHERE exporter_id = ? AND export_type = 'audit_operation_events'"
+                + " AND filters->>'business_type' = 'export_file'", String.class, user("merchant"));
+        try (PDDocument doc = Loader.loadPDF(audit.getContentAsByteArray(), myExportPassword(account, fileId))) {
+            String text = text(doc).replaceAll("\\s", "");
+            // 第十八批 CU 段收尾复核 CU-3：「权限」列正面断言这次导出那一行的权限中文名（V251 定名），并锁住兜底「其他」「其他操作」不出现。
+            assertThat(text).contains("导出操作留痕", "成功", "普通员工", "商户网页门户", "导出跨对象操作审计日志(敏感)", "导出文件")
+                    .doesNotContain("success", "export_file", "audit.operation_log", "merchant_portal", "权限码", "其他");
+        }
+    }
+
+    /**
+     * 第十八批 CU 段（第十八批裁决 98 推出项 3；规矩 19「写清楚」）：已停用（retired）权限的留痕，导出「权限」列照写它原来的中文名（只作显示，不加字样），
+     * 不写「其他」。verification.manual_override 由 V270 定名「人工放行票务核销」、V429 停用。修复前红：该列写「其他」。
+     */
+    @Test
+    void auditExportWritesRetiredPermissionByItsOriginalName() throws Exception {
+        assertThat(jdbc.queryForObject("SELECT status FROM permissions WHERE permission_code = 'verification.manual_override'", String.class))
+                .isEqualTo("retired");
+        jdbc.update("INSERT INTO audit_events (id, occurred_at, event_name, event_result, actor_type, actor_id, permission_code, business_type,"
+                + " business_id, merchant_id) VALUES (gen_random_uuid(), now(), 'ticket.verification_reversed', 'success', 'staff', ?,"
+                + " 'verification.manual_override', 'ticket_verification', 'b28ex_retired_1', ?)", user("merchant"), merchant);
+        Session account = webLogin("merchant");
+        assertThat(auditExportText(account, "merchant", "ticket_verification", "")).contains("人工放行票务核销").doesNotContain("其他");
+    }
+
+    /**
+     * 第十八批 CU 段（第十八批裁决 98 推出项 4；已-15「改成店名、人名」）：导出「操作人」列，员工账号写「姓名（账号）」，姓名取员工档案、解密后写（档案
+     * 姓名照员工档案写口 JdbcStaffRepository.saveProfile 经 PiiCipher 加密落库）。员工本人导出一次后再导本人的导出留痕。修复前红：只写账号编号；
+     * 未解密时红：写成「enc:v1:…（账号）」。
+     */
+    @Test
+    void auditExportWritesStaffNameBeforeAccount() throws Exception {
+        String name = "导出员工" + System.nanoTime() % 1_000_000;
+        jdbc.update("INSERT INTO staff_profiles(id,project_id,user_id,name,registration_status,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,'approved','active',now(),now())", "b28ex_staff_" + suffix, project, user("merchant"),
+                piiCipher.encrypt(name));
+        Session account = webLogin("merchant");
+        export(account, "/api/v1/audit/operation-events/export?business_type=watermark_mark");
+        assertThat(auditExportText(account, "merchant", "export_file", "&actor_id=" + user("merchant")))
+                .doesNotContain("enc:v1:").contains(name + "（" + user("merchant") + "）");
+    }
+
+    /**
+     * 第十八批 CU 段（第十八批裁决 98 推出项 5；已-15「改成店名」）：导出「商户」列写商户名称（取法同挂起订单看板导出的酒吧列，查不到照写编号），表头「商户编号」
+     * 改为「商户」。商户员工导出一次后再导本人的导出留痕。修复前红：表头「商户编号」、该列写商户编号。
+     */
+    @Test
+    void auditExportWritesStoreNameUnderMerchantHeader() throws Exception {
+        String store = "导出商户" + System.nanoTime() % 1_000_000;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, project_id, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'bar', ?, 'active', now(), now())", merchant, store, project);
+        Session account = webLogin("merchant");
+        export(account, "/api/v1/audit/operation-events/export?business_type=watermark_mark");
+        assertThat(auditExportText(account, "merchant", "export_file", "&actor_id=" + user("merchant")))
+                .contains(store).doesNotContain("商户编号", merchant);
+    }
+
+    /**
+     * 第十八批 CU 段（第十八批裁决 98②，操作员选「全部导出」）：操作留痕导出不设 1000 条上限，按筛选全部导出（每批 200 条分批取全，发生时间倒序、同刻按主键
+     * 续取，不重不漏）。插 1005 条本商户的门票订单留痕（每 7 条同一发生时刻，批边界落在同刻的几条中间），按 business_type=ticket_order 导出：导出记录行数 1005
+     * （导出自身留痕的业务类型是 export_file、取数之后才落，不在筛选内），PDF 里 1～1005 号业务编号各出现一次。修复前红：行数 1000。
+     */
+    @Test
+    void auditExportTakesEveryMatchingRowPastTheOldThousandCap() throws Exception {
+        jdbc.update("""
+                INSERT INTO audit_events (id, occurred_at, event_name, event_result, actor_type, actor_id, business_type, business_id, merchant_id)
+                SELECT gen_random_uuid(), now() - (g / 7) * interval '1 second', 'ticket_refund.approved', 'success', 'staff', ?, 'ticket_order',
+                       'b28ex_bulk_' || g, ?
+                  FROM generate_series(1, 1005) AS g""", user("merchant"), merchant);
+        Session account = webLogin("merchant");
+        String text = auditExportText(account, "merchant", "ticket_order", "");
+        assertThat(jdbc.queryForObject("SELECT row_count FROM export_files WHERE exporter_id = ? AND export_type = 'audit_operation_events'",
+                Integer.class, user("merchant"))).isEqualTo(1005);
+        assertThat(Pattern.compile("b28ex_bulk_(\\d+)").matcher(text).results().map(match -> match.group(1)).toList())
+                .containsExactlyInAnyOrderElementsOf(IntStream.rangeClosed(1, 1005).mapToObj(String::valueOf).toList());
     }
 
     @Test
@@ -336,6 +434,16 @@ class ExportFileJdbcIntegrationTests {
     private MockHttpServletResponse export(Session session, String url) throws Exception {
         return mockMvc.perform(get(url).cookie(session.cookies()).header("X-Terminal-Type", "web"))
                 .andExpect(status().isOk()).andReturn().getResponse();
+    }
+
+    /** 导出操作留痕（business_type 加 extra 筛选），按本次业务类型认出这份导出记录，用「我的导出」密码打开，返回去掉空白的 PDF 文字。 */
+    private String auditExportText(Session session, String tag, String businessType, String extra) throws Exception {
+        MockHttpServletResponse response = export(session, "/api/v1/audit/operation-events/export?business_type=" + businessType + extra);
+        String fileId = jdbc.queryForObject("SELECT id FROM export_files WHERE exporter_id = ? AND export_type = 'audit_operation_events'"
+                + " AND filters->>'business_type' = ?", String.class, user(tag), businessType);
+        try (PDDocument doc = Loader.loadPDF(response.getContentAsByteArray(), myExportPassword(session, fileId))) {
+            return text(doc).replaceAll("\\s", "");
+        }
     }
 
     /** 「我的导出」里该文件的打开密码。 */

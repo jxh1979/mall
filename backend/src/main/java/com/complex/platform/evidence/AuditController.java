@@ -1,6 +1,5 @@
 package com.complex.platform.evidence;
 
-import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -8,11 +7,17 @@ import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.security.ExportFileService;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,15 +36,15 @@ public class AuditController implements ExportFileService.Source {
     private final AuthorizationService authorizationService;
     private final ExportFileService exportFiles;
     private final AuditLabels labels;
-    private final AccessRepository accessRepository;
+    private final AuditDisplayNames displayNames;
 
     public AuditController(AuditEventService service, AuthorizationService authorizationService, ExportFileService exportFiles,
-            AuditLabels labels, AccessRepository accessRepository) {
+            AuditLabels labels, AuditDisplayNames displayNames) {
         this.service = service;
         this.authorizationService = authorizationService;
         this.exportFiles = exportFiles;
         this.labels = labels;
-        this.accessRepository = accessRepository;
+        this.displayNames = displayNames;
     }
 
     /** 第十八批 AN 段第 227 条 227-R2：操作日志视图显示用的业务类型、操作人类型、事件名与权限中文名，每节「码、中文名」列表。 */
@@ -48,18 +53,26 @@ public class AuditController implements ExportFileService.Source {
     }
 
     /**
-     * 第十八批 AN 段第 227 条 227-R2（PGM:287「……字段名、状态、枚举取值……必须全部为中文……」）：读标签字典，权限取权限表里启用码的中文名，
+     * 第十八批 AN 段第 227 条 227-R2（PGM:287「……字段名、状态、枚举取值……必须全部为中文……」）：读标签字典，权限取权限表里各权限（含已停用，第十八批裁决 98 推出项 3）的中文名，
      * 再并入字典里权限表没有的权限状态与伪码（登录、无需员工权限等）。只读字典，不落留痕（不走 AccessService.listPermissions，那会落查看权限留痕）。
      */
     @GetMapping("/labels")
     public ApiResponse<AuditLabelsResponse> labels() {
         authorizationService.requirePermission("audit.operation_log.view");
-        Map<String, String> permissions = new TreeMap<>();
-        labels.list("extra_permissions").forEach(label -> permissions.put(label.code(), label.name()));
-        accessRepository.listPermissions().forEach(permission -> permissions.put(permission.permissionCode(), permission.permissionName()));
         return ApiResponse.ok(new AuditLabelsResponse(labels.list("business_types"), labels.list("actor_types"),
                 labels.list("event_names"),
-                permissions.entrySet().stream().map(entry -> new AuditLabels.AuditLabel(entry.getKey(), entry.getValue())).toList()));
+                permissionNames().entrySet().stream().map(entry -> new AuditLabels.AuditLabel(entry.getKey(), entry.getValue())).toList()));
+    }
+
+    /**
+     * 权限中文名：先放字典里权限表没有的权限状态与伪码，再以权限表里各权限的中文名覆盖（标签接口与操作留痕导出共用，第十八批 CU 段 428-R1）。
+     * 已停用（retired）的权限照写原名、只作显示（第十八批裁决 98 推出项 3，规矩 19「写清楚」）。
+     */
+    private Map<String, String> permissionNames() {
+        Map<String, String> permissions = new TreeMap<>();
+        labels.list("extra_permissions").forEach(label -> permissions.put(label.code(), label.name()));
+        permissions.putAll(displayNames.permissions());
+        return permissions;
     }
 
     @GetMapping("/operation-events")
@@ -87,8 +100,7 @@ public class AuditController implements ExportFileService.Source {
             @RequestParam(name = "actor_id", required = false) String actorId,
             @RequestParam(name = "event_name", required = false) String eventName,
             @RequestParam(name = "from", required = false) String from,
-            @RequestParam(name = "to", required = false) String to,
-            @RequestParam(name = "limit", defaultValue = "1000") int limit) {
+            @RequestParam(name = "to", required = false) String to) {
         // 第十八批 N 段第 124 条 124-R6（PGM:683「审计人员查看或导出敏感信息（……完整操作记录导出）需先经审批并全程留痕。」、PGM:685
         // 「导出须单独授权、逐次留痕」）：导出成功落 audit.operation_log.exported（business_id 导出文件编号），权限或取数失败落
         // audit.operation_log.export_failed；写法同 FinanceService.exportArApItems。
@@ -96,7 +108,7 @@ public class AuditController implements ExportFileService.Source {
             authorizationService.requirePermission("audit.operation_log.export");
             // 第 23 条 23-R3（PGM:687）：只交出服务端生成的带密码、带暗纹的 PDF。
             ExportFileService.Table table = operationEventsTable("audit.operation_log.export", businessType, businessId, actorId, eventName,
-                    from, to, limit);
+                    from, to);
             ExportFileService.ExportFile file = exportFiles.create("audit_operation_events", table.title(), table.filters(), table.columns(),
                     table.rows());
             service.recordSuccess("audit.operation_log.exported", "audit.operation_log.export", "export_file", file.id(), null, null,
@@ -119,7 +131,7 @@ public class AuditController implements ExportFileService.Source {
     public ExportFileService.Table viewTable(Map<String, Object> filters) {
         authorizationService.requirePermission("audit.operation_log.view");
         return operationEventsTable("audit.operation_log.view", text(filters, "business_type"), text(filters, "business_id"), text(filters, "actor_id"),
-                text(filters, "event_name"), text(filters, "from"), text(filters, "to"), ((Number) filters.get("limit")).intValue());
+                text(filters, "event_name"), text(filters, "from"), text(filters, "to"));
     }
 
     private static String text(Map<String, Object> filters, String key) {
@@ -129,13 +141,12 @@ public class AuditController implements ExportFileService.Source {
 
     /**
      * 按筛选取操作留痕（范围按当前账号与入口权限码，第十八批 BA 段第 324 条 324-R1）；导出记录 filters 记筛选参数与取数所按的商户、项目范围。
+     * 第十八批裁决 98②（操作员选「全部导出」）：不设条数上限，按筛选全部导出，照应收应付台账、开票清单导出每批 200 条分批取全——按发生时间倒序、
+     * 同刻按主键接着上一批最后一条往下取，不重不漏；导出记录 filters 不记条数。
      */
     private ExportFileService.Table operationEventsTable(String permissionCode, String businessType, String businessId, String actorId,
-            String eventName, String from, String to, int limit) {
+            String eventName, String from, String to) {
         AuditEventService.ReadScope scope = AuditEventService.ReadScope.of(authorizationService, permissionCode);
-        List<AuditEvent> events = service.searchOperationEvents(
-                businessType, businessId, actorId, eventName, parseInstant(from), parseInstant(to), limit, scope.merchantId(),
-                scope.projectIds());
         Map<String, Object> filters = new LinkedHashMap<>();
         filters.put("business_type", businessType);
         filters.put("business_id", businessId);
@@ -143,22 +154,90 @@ public class AuditController implements ExportFileService.Source {
         filters.put("event_name", eventName);
         filters.put("from", from);
         filters.put("to", to);
-        filters.put("limit", limit);
         filters.put("merchant_id", scope.merchantId());
         filters.put("project_ids", scope.projectIds() == null ? null : new java.util.TreeSet<>(scope.projectIds()));
         // 第十八批 CM 段第 372 条第 2 段 372-S2-R1（PGM:686 导出记录记下导出内容范围与筛选条件）：记下取数所按的外审数据时段。
         filters.put("data_window", com.complex.platform.access.AuditDataWindow.current().map(com.complex.platform.access.AuditDataWindow::label).orElse(null));
-        return new ExportFileService.Table("操作留痕", filters, EXPORT_COLUMNS, events.stream().map(AuditController::exportRow).toList());
+        Map<String, String> eventNames = labelNames("event_names");
+        Map<String, String> actorTypes = labelNames("actor_types");
+        Map<String, String> businessTypes = labelNames("business_types");
+        Map<String, String> permissions = permissionNames();
+        List<List<String>> rows = new ArrayList<>();
+        AuditEvent last = null;
+        do {
+            List<AuditEvent> batch = service.searchOperationEventsAfter(businessType, businessId, actorId, eventName, parseInstant(from),
+                    parseInstant(to), last, EXPORT_BATCH, scope.merchantId(), scope.projectIds());
+            Map<String, String> staffNames = displayNames.staffNames(ids(batch, AuditEvent::actorId));
+            Map<String, String> merchantNames = displayNames.merchantNames(ids(batch, AuditEvent::merchantId));
+            batch.forEach(event -> rows.add(exportRow(event, eventNames, actorTypes, permissions, businessTypes, staffNames, merchantNames)));
+            last = batch.size() < EXPORT_BATCH ? null : batch.get(batch.size() - 1);
+        } while (last != null);
+        return new ExportFileService.Table("操作留痕", filters, EXPORT_COLUMNS, rows);
     }
 
-    private static final List<String> EXPORT_COLUMNS = List.of("发生时间", "事件名称", "结果", "操作人类型", "操作人", "终端", "权限码",
-            "业务类型", "业务编号", "请求编号", "商户编号");
+    private static final int EXPORT_BATCH = 200;
+
+    private static Set<String> ids(List<AuditEvent> events, Function<AuditEvent, String> field) {
+        return events.stream().map(field).filter(Objects::nonNull).collect(Collectors.toSet());
+    }
+
+    private Map<String, String> labelNames(String section) {
+        Map<String, String> names = new HashMap<>();
+        labels.list(section).forEach(label -> names.put(label.code(), label.name()));
+        return names;
+    }
+
+    private static final List<String> EXPORT_COLUMNS = List.of("发生时间", "事件名称", "结果", "操作人类型", "操作人", "终端", "权限",
+            "业务类型", "业务编号", "请求编号", "商户");
     private static final DateTimeFormatter EXPORT_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(LocalZone.ID);
 
-    private static List<String> exportRow(AuditEvent event) {
-        return Arrays.asList(event.occurredAt() == null ? null : EXPORT_TIME.format(event.occurredAt()), event.eventName(),
-                event.eventResult(), event.actorType(), event.actorId(), event.terminal(), event.permissionCode(), event.businessType(),
-                event.businessId(), event.requestId(), event.merchantId());
+    /**
+     * 第十八批 CU 段第 428 条 428-R1（PGM:287「……导出文件表头与内容……必须全部为中文……可以不用中文的只有四样，没有第五样：单据号、设备编号、二维码内容、
+     * 系统内部标识符。」）：事件名称、结果、操作人类型、终端、权限、业务类型写中文名，未登记的事件名写「其他操作」、其余写「其他」；
+     * 业务编号、请求编号照原样，原值为空的照旧留空。第十八批裁决 98 推出项 4、5（已-15「改成店名、人名」）：操作人有员工档案的写「姓名（账号）」，
+     * 没有的（含客人等外部人员）照写编号；商户写商户名称，查不到照写编号。
+     */
+    private static List<String> exportRow(AuditEvent event, Map<String, String> eventNames, Map<String, String> actorTypes,
+            Map<String, String> permissions, Map<String, String> businessTypes, Map<String, String> staffNames,
+            Map<String, String> merchantNames) {
+        String staff = event.actorId() == null ? null : staffNames.get(event.actorId());
+        String store = event.merchantId() == null ? null : merchantNames.get(event.merchantId());
+        return Arrays.asList(event.occurredAt() == null ? null : EXPORT_TIME.format(event.occurredAt()),
+                name(eventNames, event.eventName(), "其他操作"), resultName(event.eventResult()),
+                name(actorTypes, event.actorType(), "其他"), staff == null ? event.actorId() : staff + "（" + event.actorId() + "）",
+                terminalName(event.terminal()), name(permissions, event.permissionCode(), "其他"),
+                name(businessTypes, event.businessType(), "其他"), event.businessId(), event.requestId(), store == null ? event.merchantId() : store);
+    }
+
+    private static String name(Map<String, String> names, String code, String other) {
+        return code == null || code.isBlank() ? code : names.getOrDefault(code, other);
+    }
+
+    // 结果与终端用 switch 不用 Map 字面量：verify-admin-result-labels 把 Controller 文件里的 Map 字面量键当响应键核中文名。
+    private static String resultName(String code) {
+        return code == null || code.isBlank() ? code : switch (code) {
+            case "success" -> "成功";
+            case "failure" -> "失败";
+            default -> "其他";
+        };
+    }
+
+    /** PGM:745「受控的十一类终端：……」原词。 */
+    private static String terminalName(String code) {
+        return code == null || code.isBlank() ? code : switch (code) {
+            case "app" -> "客人手机应用";
+            case "miniapp" -> "客人小程序";
+            case "web" -> "Web 前端";
+            case "tablet" -> "工作人员平板";
+            case "staff_work_phone" -> "员工工作手机";
+            case "staff_private_phone" -> "员工私人手机";
+            case "merchant_portal" -> "商户网页门户";
+            case "merchant_app" -> "商户手机应用";
+            case "kiosk" -> "触摸屏一体机";
+            case "mobile_admin" -> "移动管理端";
+            case "dealer_portal" -> "独立经销商 Web 门户";
+            default -> "其他";
+        };
     }
 
     private static Instant parseInstant(String value) {
