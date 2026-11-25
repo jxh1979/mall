@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import React from "react";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminDataState } from "../components/AdminDataState";
@@ -614,8 +614,9 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
     </>
   );
 
+  // 第十八批 CX 段第 453 条 453-R1：「暂无数据」只占意向表、品牌表，全空时新建线索与录入品牌照样显示。
   const intentsTable = (
-    <div className="admin-table-scroll">
+    <AdminDataState loading={false} error={null} empty={intents.length === 0}><div className="admin-table-scroll">
       <table className="admin-table" data-testid="leasing-intents-table">
         <thead><tr><th>选择</th><th>意向号</th><th>来源线索</th><th>阶段</th><th>待确认阶段</th><th>意向空间</th><th>详情</th></tr></thead>
         <tbody>
@@ -633,11 +634,11 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
           ))}
         </tbody>
       </table>
-    </div>
+    </div></AdminDataState>
   );
 
   const brandsTable = (
-    <div className="admin-table-scroll">
+    <AdminDataState loading={false} error={null} empty={brands.length === 0}><div className="admin-table-scroll">
       <table className="admin-table" data-testid="leasing-brands-table">
         <thead><tr><th>选择</th><th>品牌</th><th>类型</th><th>业态</th><th>黑名单原因</th><th>详情</th></tr></thead>
         <tbody>
@@ -654,7 +655,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
           ))}
         </tbody>
       </table>
-    </div>
+    </div></AdminDataState>
   );
 
   const exceptionsTable = (
@@ -706,7 +707,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
   return (
     <section data-testid="leasing-workbench-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
-      <AdminDataState loading={loading} error={error} empty={leads.length === 0 && intents.length === 0 && brands.length === 0} onRetry={reload}>
+      <AdminDataState loading={loading} error={error} onRetry={reload}>
         {kpiFocus ? (
           <>
             <div className="admin-state" data-testid="leasing-kpi-focus-banner">

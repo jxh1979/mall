@@ -116,3 +116,23 @@ describe("RiskAlertsPage 处理不预填、不写死附件（第 229 条）", ()
     expect(body).not.toHaveProperty("evidence_attachment_ids");
   });
 });
+
+// 第十八批裁决 101 第 2 题（J453-10；规矩 42「列表一条都没有时只在表格处写空态，「＋ 创建／新建」类入口照常显示、不跟着藏」）。
+describe("RiskAlertsPage 没有预警也能创建（第 453 条、裁决 101）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/admin/risk/alerts");
+  });
+
+  it("风控预警一条都没有时，＋创建预警照常显示", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(envelope([]))));
+    render(<RiskAlertsPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+    await waitFor(() => expect(screen.queryByTestId("risk-alert-create-open")).not.toBeNull());
+    expect(screen.getByTestId("risk-alerts-filter-empty").textContent).toBe("无匹配预警");
+    expect(screen.queryByTestId("risk-alerts-table")).toBeNull();
+    expect(screen.queryByTestId("admin-empty")).toBeNull();
+    fireEvent.click(screen.getByTestId("risk-alert-create-open"));
+    await waitFor(() => expect(screen.queryByTestId("risk-alert-guided")).not.toBeNull());
+  });
+});

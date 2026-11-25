@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -27,7 +27,7 @@ function raw(data: unknown): Response {
 
 let lastPostBody: unknown = null;
 let lastPostUrl = "";
-function makeApi(): AdminApi {
+function makeApi(entries: unknown[] = ENTRIES): AdminApi {
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if ((init?.method ?? "GET").toUpperCase() === "POST" && url.endsWith("/site-entry-reports")) {
@@ -36,7 +36,7 @@ function makeApi(): AdminApi {
       return Promise.resolve(raw({ id: "se-new" }));
     }
     if (url.endsWith("/history")) return Promise.resolve(envelope([]));
-    if (url.includes("site-entry-reports")) return Promise.resolve(envelope(ENTRIES));
+    if (url.includes("site-entry-reports")) return Promise.resolve(envelope(entries));
     return Promise.resolve(envelope([]));
   }));
   return new AdminApi("test-token");
@@ -51,10 +51,10 @@ function pickDay(testId: string, day: string) {
   fireEvent.click(within(trigger.parentElement as HTMLElement).getByRole("button", { name: day }));
 }
 
-function renderPage() {
+function renderPage(entries: unknown[] = ENTRIES) {
   const setActionResult = vi.fn();
   const props: AdminPageProps = {
-    api: makeApi(),
+    api: makeApi(entries),
     user: { id: "u1", username: "施工队甲", accountType: "outsourced_vendor" },
     setActionResult,
     setGlobalError: vi.fn(),
@@ -147,5 +147,21 @@ describe("VendorSiteEntriesPage 引导式新建进场报备(phase-11)", () => {
       && String(url).endsWith("/site-entry-reports/se-1/submit"));
     await waitFor(() => expect(submits()).toHaveLength(1));
     expect(JSON.parse(String((submits()[0]![1] as RequestInit).body))).not.toHaveProperty("note");
+  });
+});
+
+// 第十八批 CX 段第 453 条 453-R1（PGM:681「外包/服务商人员……可拥有自己的系统账号登录，但只能处理被指派的工单、负责的区域或任务」；BSM:582）：
+// 外包账号还没有报备时「＋ 新建进场报备」照样在，「暂无数据」只占报备表。
+describe("VendorSiteEntriesPage 没有报备也能新建第一条（第 453 条）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/admin/vendor/site-entries");
+  });
+
+  it("报备列表为空：新建进场报备入口在，点开弹出引导", async () => {
+    renderPage([]);
+    await waitFor(() => expect(screen.queryByTestId("vendor-site-entry-create-open")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("vendor-site-entry-create-open"));
+    await waitFor(() => expect(screen.queryByTestId("vendor-site-entry-create-guided")).not.toBeNull());
   });
 });

@@ -1,7 +1,8 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import React from "react";
 import { InventoryQuarantinePanel } from "./InventoryQuarantinePanel";
 import { InventoryWarehousePanel } from "./InventoryWarehousePanel";
+import { InventoryDamageReportModal } from "./InventoryDamageReportModal";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { formatBusinessStatus } from "../i18n/statusLabels";
@@ -33,6 +34,7 @@ const TEXT = {
   actionFailed: "库存移动登记失败",
   quantityInvalid: "移动数量必须大于 0，禁止负库存调整。",
   noItem: "当前没有可操作库存物料。",
+  noStock: "选中的物料在各库位都没有可用库存。",
   fromLocationRequired: "请填写出库位置。",
   items: "物料",
   balances: "余额",
@@ -46,7 +48,7 @@ const TEXT = {
   traceCode: "追踪码",
   note: "备注",
   submit: "登记库存移动",
-  boundary: "库存移动必须填调出库位、调入库位、明细项和提交编号；高价值酒水不允许离线扣减，异常调整必须留原因和附件证据。",
+  boundary: "库存移动必须填出库位置和数量；填了入库位置即本店库位之间调拨（货仍在本店库存），不填即出库；提交编号由页面自动生成，不用填。高价值酒水不允许离线扣减，异常调整必须留原因和附件证据。",
   itemCode: "编码",
   itemName: "名称",
   category: "分类",
@@ -160,6 +162,8 @@ export function InventoryLedgerPage({ api, setActionResult, setGlobalError, effe
   const [formError, setFormError] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [createOpen, setCreateOpen] = React.useState(false);
+  // 第十八批 CX 段第 452 条 452-R1：登记报损分步弹窗（InventoryDamageReportModal）。
+  const [damageOpen, setDamageOpen] = React.useState(false);
   const [kpiFocus, setKpiFocus] = React.useState<KpiFocus | null>(readKpiFocusFromUrl);
   // V296：本月出库成本汇总（读取失败不阻断台账主链）。
   const [costSummary, setCostSummary] = React.useState<CostSummaryView | null>(null);
@@ -279,7 +283,9 @@ export function InventoryLedgerPage({ api, setActionResult, setGlobalError, effe
     setFormError("");
     setGlobalError(null);
     try {
-      const result = await api.post("/api/v1/inventory/stock-movements", requestBody);
+      // 第十八批 CX 段第 431 条 431-R1（BSM:1164「记录入库、出库、调拨……」；ENUM:162 出库与调拨分列）：填了入库位置即同商户库位间调拨
+      // （transferStockMovement：出库位减、入库位加），没填才是出库。
+      const result = await api.post(toLocation.trim() ? "/api/v1/inventory/stock-movements/transfer" : "/api/v1/inventory/stock-movements", requestBody);
       setActionResult({ action: "inventory_stock_movement_created", requestBody, result });
       setCreateOpen(false);
       await reload();
@@ -438,13 +444,18 @@ export function InventoryLedgerPage({ api, setActionResult, setGlobalError, effe
     });
   }
 
+  // 18CX 推出项 §2-5（规矩 36；BSM:892、ENUM:111「置灰……不隐藏」）：没有物料、或选中物料各库位都没有可用库存时，
+  // 登记库存移动、登记报损变灰并写明原因。
+  const blockedReason = !selectedItem ? TEXT.noItem : balances.some((row) => row.itemId === selectedItem.id && asNumber(row.availableQuantity) > 0) ? "" : TEXT.noStock;
+
   // 物料区：登记表单（对选中物料操作）+ 物料承载表。聚焦「物料」时表单一起呈现，登记不断。
   const itemsSection = (
     <>
       {/* 引导式：登记库存移动收起为入口按钮，先在下方物料表选中物料，再点开分步引导（位置→数量→确认）。 */}
       <div className="admin-form-row" data-testid="inventory-movement-form">
         <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-item-create-open" onClick={() => { setItemCreateError(""); setItemCreateOpen(true); }}>＋ 新建库存商品规格</PermissionButton>
-        <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-movement-open" onClick={() => { setFormError(""); setCreateOpen(true); }}>＋ {TEXT.submit}</PermissionButton>
+        <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-movement-open" disabled={blockedReason !== ""} disabledHint={blockedReason || undefined} onClick={() => { setFormError(""); setCreateOpen(true); }}>＋ {TEXT.submit}</PermissionButton>
+        <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-damage-open" disabled={blockedReason !== ""} disabledHint={blockedReason || undefined} onClick={() => setDamageOpen(true)}>＋ 登记报损</PermissionButton>
         <span className="admin-muted-action" data-testid="inventory-ledger-boundary">{TEXT.boundary}</span>
       </div>
       {formError ? <div data-testid="inventory-ledger-error" className="admin-inline-error">{formError}</div> : null}
@@ -467,12 +478,24 @@ export function InventoryLedgerPage({ api, setActionResult, setGlobalError, effe
         onSubmit={() => void submitMovement()}
       >
         <label>{TEXT.fromLocation}<input list="inventory-location-options" data-testid="inventory-movement-from" value={fromLocation} onChange={(event) => setFromLocation(event.target.value)} /></label>
-        <label>{TEXT.toLocation}<input list="inventory-location-options" data-testid="inventory-movement-to" value={toLocation} onChange={(event) => setToLocation(event.target.value)} /></label>
+        <label>{TEXT.toLocation}<input data-testid="inventory-movement-to" value={toLocation} onChange={(event) => setToLocation(event.target.value)} /></label>
         <datalist id="inventory-location-options">{KNOWN_LOCATIONS.map((loc) => <option key={loc.code} value={loc.code}>{loc.name}</option>)}</datalist>
         <label>{TEXT.quantity}<input data-testid="inventory-movement-quantity" type="number" min="1" value={quantity} onChange={(event) => setQuantity(event.target.value)} /></label>
         <label>{TEXT.traceCode}<input data-testid="inventory-movement-trace" value={traceCode} onChange={(event) => setTraceCode(event.target.value)} /></label>
         <label>{TEXT.note}<input data-testid="inventory-movement-note" value={operatorNote} onChange={(event) => setOperatorNote(event.target.value)} /></label>
       </FormModal>
+      <InventoryDamageReportModal
+        api={api}
+        open={damageOpen}
+        item={selectedItem ?? null}
+        balances={balances.filter((row) => row.itemId === selectedItem?.id)}
+        onClose={() => setDamageOpen(false)}
+        onDone={async (requestBody, result) => {
+          setActionResult({ action: "inventory_damage_reported", requestBody, result });
+          setDamageOpen(false);
+          await reload();
+        }}
+      />
       <GuidedFlowModal
         open={itemCreateOpen}
         title="新建库存商品规格"
@@ -555,38 +578,39 @@ export function InventoryLedgerPage({ api, setActionResult, setGlobalError, effe
         <label>物品码<input data-testid="inventory-trace-code-input" value={traceValue} onChange={(event) => setTraceValue(event.target.value)} /></label>
       </FormModal>
       <h3>{TEXT.items}</h3>
-      <div className="admin-table-scroll">
+      {/* 第十八批 CX 段第 451 条 451-R1：「暂无数据」只占各表格区，全空时新建与登记入口照样显示。 */}
+      <AdminDataState loading={false} error={null} empty={items.length === 0}><div className="admin-table-scroll">
         <table className="admin-table" data-testid="inventory-ledger-items-table">
           <thead><tr><th>{TEXT.itemCode}</th><th>{TEXT.itemName}</th><th>{TEXT.category}</th><th>{TEXT.unit}</th><th>{TEXT.status}</th><th>安全库存</th><th>高价值标记</th><th>物品码</th><th>详情</th></tr></thead>
           <tbody>{items.map((item) => <tr key={item.id} className="admin-row-clickable" tabIndex={0} data-testid={`inventory-item-row-${item.id}`} onClick={() => openItemDetail(item)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openItemDetail(item); } }}><td onClick={(event) => event.stopPropagation()}>{item.itemCode ?? item.id} <input type="radio" aria-label={`选择物料 ${item.itemCode ?? item.id}`} checked={selectedItemId === item.id} onChange={() => setSelectedItemId(item.id)} /></td><td>{item.itemName ?? "-"}</td><td>{item.category ?? "-"}</td><td>{item.unit ?? "-"}</td><td>{formatBusinessStatus(item.status)}</td><td onClick={(event) => event.stopPropagation()}><span data-testid={`inventory-item-min-quantity-${item.id}`}>{item.minQuantity ?? 0}</span> <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid={`inventory-item-safety-stock-${item.id}`} onClick={() => { setStockValue(String(item.minQuantity ?? 0)); setStockError(""); setStockTarget(item); }}>修改安全库存</PermissionButton></td><td onClick={(event) => event.stopPropagation()}>{item.manualHighValue ? "已手工标记" : "未标记"} <PermissionButton permissionsState={effectivePermissions} permissions={[HIGH_VALUE_MARK_PERMISSION]} data-testid={`inventory-item-high-value-mark-${item.id}`} onClick={() => { setMarkReason(""); setMarkError(""); setMarkTarget(item); }}>{item.manualHighValue ? "取消标记" : "标记高价值"}</PermissionButton></td><td onClick={(event) => event.stopPropagation()}><PermissionButton permissionsState={effectivePermissions} permissions={[TRACE_CODE_REGISTER_PERMISSION]} data-testid={`inventory-item-trace-code-${item.id}`} onClick={() => { setTraceValue(""); setTraceError(""); setTraceTarget(item); }}>登记物品码</PermissionButton></td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看物料详情" onClick={(event) => { event.stopPropagation(); openItemDetail(item); }}>查看详情</button></td></tr>)}</tbody>
         </table>
-      </div>
+      </div></AdminDataState>
     </>
   );
 
   const balancesSection = (
     <>
       <h3>{TEXT.balances}</h3>
-      <div className="admin-table-scroll">
+      <AdminDataState loading={false} error={null} empty={balances.length === 0}><div className="admin-table-scroll">
         <table className="admin-table" data-testid="inventory-ledger-balances-table">
           <thead><tr><th>{TEXT.itemId}</th><th>{TEXT.location}</th><th>{TEXT.quantity}</th><th>{TEXT.status}</th><th>详情</th></tr></thead>
           <tbody>{pagedBalances.pageRows.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`inventory-balance-row-${row.id}`} onClick={() => openBalanceDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openBalanceDetail(row); } }}><td>{row.itemId ?? "-"}</td><td title={row.locationType ?? row.locationId ?? ""}>{formatLocation(row.locationType ?? row.locationId)}</td><td>{row.quantity ?? "-"}</td><td>{formatBusinessStatus(row.status ?? "normal")}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看库存余额详情" onClick={(event) => { event.stopPropagation(); openBalanceDetail(row); }}>查看详情</button></td></tr>)}</tbody>
         </table>
         <TablePager testid="inventory-balances-pager" page={pagedBalances.page} pageCount={pagedBalances.pageCount} total={pagedBalances.total} onPrev={pagedBalances.prev} onNext={pagedBalances.next} />
-      </div>
+      </div></AdminDataState>
     </>
   );
 
   const movementsSection = (
     <>
       <h3>{TEXT.movements}</h3>
-      <div className="admin-table-scroll">
+      <AdminDataState loading={false} error={null} empty={movements.length === 0}><div className="admin-table-scroll">
         <table className="admin-table" data-testid="inventory-ledger-movements-table">
           <thead><tr><th>{TEXT.itemId}</th><th>{TEXT.quantity}</th><th>{TEXT.cost}</th><th>{TEXT.status}</th><th>{TEXT.time}</th><th>详情</th></tr></thead>
           <tbody>{pagedMovements.pageRows.map((row, index) => <tr key={row.id ?? index} className="admin-row-clickable" tabIndex={0} data-testid={`inventory-movement-row-${row.id ?? index}`} onClick={() => openMovementDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openMovementDetail(row); } }}><td>{row.itemId ?? "-"}</td><td>{row.quantity ?? "-"}</td><td>{fmtCostCent(row.totalCostCent)}</td><td>{formatBusinessStatus(row.status)}</td><td>{cnDate(row.createdAt)}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看库存流水详情" onClick={(event) => { event.stopPropagation(); openMovementDetail(row); }}>查看详情</button></td></tr>)}</tbody>
         </table>
         <TablePager testid="inventory-movements-pager" page={pagedMovements.page} pageCount={pagedMovements.pageCount} total={pagedMovements.total} onPrev={pagedMovements.prev} onNext={pagedMovements.next} />
-      </div>
+      </div></AdminDataState>
     </>
   );
 
@@ -617,7 +641,7 @@ export function InventoryLedgerPage({ api, setActionResult, setGlobalError, effe
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
       <InventoryQuarantinePanel api={api} canRead={canReadQuarantine} canManage={canManageQuarantine} onChanged={error ? undefined : reload} />
       {canManageWarehouse ? <InventoryWarehousePanel api={api} setActionResult={setActionResult} /> : null}
-      <AdminDataState loading={loading} error={error} empty={items.length === 0 && balances.length === 0 && movements.length === 0} onRetry={reload}>
+      <AdminDataState loading={loading} error={error} onRetry={reload}>
         {kpiFocus ? (
           <>
             {/* 聚焦视图：只渲染被点 KPI 对应那张承载台账，其余表/表单/KPI 卡全隐藏，感知上=新页面。 */}

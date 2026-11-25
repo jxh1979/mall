@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.29",
+    "version": "V1.30",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -11600,7 +11600,7 @@
         ],
         "operationId": "createStockAdjustment",
         "summary": "盘点差异、报损、报溢",
-        "description": "报损(loss/damage/waste)与盘点差异(count_correction)命中高价值(数量×单价≥物料阈值)时不直接生效，返回 pending_review 调整单并建库存域内高价值复核单(需照片+视频双证据各非空)；主管经 high-value-reviews/{id}/review approve 后才扣减、reject 则不扣。非高价值或物料无阈值维持即时调整。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）。",
+        "description": "报损(loss/damage/waste)与盘点差异(count_correction)命中高价值(数量×单价≥物料阈值)时不直接生效，返回 pending_review 调整单并建库存域内高价值复核单(需照片+视频双证据各非空)；主管经 high-value-reviews/{id}/review approve 后才扣减、reject 则不扣。非高价值或物料无阈值维持即时调整。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。",
         "x-permission": "inventory.stock.adjust",
         "x-data-scope": "project-warehouse",
         "x-terminal-allowed": [
@@ -11640,7 +11640,7 @@
         ],
         "operationId": "listStockBalances",
         "summary": "查询库存余额",
-        "description": "用于查询库存余额。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：每行带 opened_volume_ml 已开瓶余量（毫升）——按杯出品先用已开瓶余量、不够再开新瓶，开新瓶才减瓶数 quantity。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。",
+        "description": "用于查询库存余额。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：每行带 opened_volume_ml 已开瓶余量（毫升）——按杯出品先用已开瓶余量、不够再开新瓶，开新瓶才减瓶数 quantity。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 CX 段第 452 条：每行带 location_name——库位编号本身是库房编号（按整库记的货）时为该库房名称，其余（如已建档子库位）为空。",
         "x-permission": "inventory.stock.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -11778,7 +11778,7 @@
         ],
         "operationId": "transferStockMovement",
         "summary": "调拨库存流水",
-        "description": "用于调拨库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。",
+        "description": "用于调拨库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 CX 段第 431 条：to_location_id 须为物料所属商户已建档的库位（warehouse_locations）或该商户库房本身；未建档的（也不是库房编号）400 TRANSFER_RECEIVE_WAREHOUSE_INVALID「入库位置须为已建档的库位或库房，请先在库存台账「库房」区块建库位」，目标库房属其他商户或平台（与物料所属商户不同）的同码「入库位置是其他商户或平台的库位；跨主体调货请在「跨主体调拨与借调」建流转单」；入库位新建余额行与本笔调拨流水的商户、项目取目标库房，余额行挂该库房；出库位、入库位为已建档库位时按其所属库房判盘点冻结（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED）。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -11809,7 +11809,8 @@
           "$ref": "#/components/requestBodies/StockMovementRequest"
         },
         "x-failure-codes": [
-          "STOCK_MOVEMENT_REPLAY_MISMATCH"
+          "STOCK_MOVEMENT_REPLAY_MISMATCH",
+          "TRANSFER_RECEIVE_WAREHOUSE_INVALID"
         ]
       }
     },
@@ -88273,7 +88274,7 @@
         ],
         "operationId": "createDamageStockAdjustment",
         "summary": "报损（damage）转库存调整",
-        "description": "FS-018：POST /stock-movements/damage 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=damage、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）。",
+        "description": "FS-018：POST /stock-movements/damage 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=damage、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -88312,7 +88313,7 @@
         ],
         "operationId": "createLossStockAdjustment",
         "summary": "报损失（loss）转库存调整",
-        "description": "FS-018：POST /stock-movements/loss 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=loss、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）。",
+        "description": "FS-018：POST /stock-movements/loss 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=loss、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -88351,7 +88352,7 @@
         ],
         "operationId": "createWasteStockAdjustment",
         "summary": "报废（waste）转库存调整",
-        "description": "FS-018：POST /stock-movements/waste 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=waste、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）。",
+        "description": "FS-018：POST /stock-movements/waste 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=waste、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [

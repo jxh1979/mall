@@ -9,7 +9,7 @@ import type { AdminApiClient, AdminPageProps, EffectivePermissionsState, TicketD
 
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 
-// form 在 AdminDataState empty 内，需 ≥1 条规则才渲染新建入口。
+// 一条现有规则夹具（没有规则时的入口另见文末第 453 条用例）。
 const RULES: TicketDynamicPricingRuleRow[] = [
   { id: "r-1", ruleName: "现有规则", salesChannel: "web", priority: 10, adjustmentType: "percent_delta", adjustmentRate: 10, status: "draft", effectiveFrom: "2026-06-01", effectiveTo: "2026-06-30", ticketTypeId: "t-1" },
 ];
@@ -422,5 +422,27 @@ describe("DynamicPricingPage 结果区中文", () => {
   it("按比例、按固定金额两种调整类型在结果区也显示中文", () => {
     expect(formatActionResult({ adjustment_type: "percent_delta" })).toBe("调整类型：按比例");
     expect(formatActionResult({ adjustmentType: "fixed_delta" })).toBe("调整类型：按固定金额");
+  });
+});
+
+// 第十八批 CX 段第 453 条 453-R1（BSM:582「已经改造的包括：……新建定价规则……」；BSM:756「会员价和动态定价均为 P0」）：
+// 一条定价规则都没有时「＋ 新建定价规则」照样在，「暂无数据」只占规则表。
+describe("DynamicPricingPage 没有规则也能新建第一条（第 453 条）", () => {
+  it("规则列表为空：新建入口在，规则表处显示暂无数据，点开弹出引导", async () => {
+    renderPage({ ...makeApi(), get: vi.fn(async (path: string) => (path.startsWith("/api/v1/ticketing/ticket-types") ? { items: TICKET_TYPES } : [])) } as unknown as AdminApiClient);
+    await waitFor(() => expect(screen.queryByTestId("dynamic-pricing-create-open")).not.toBeNull());
+    expect(screen.getAllByTestId("admin-empty")).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("dynamic-pricing-create-open"));
+    await waitFor(() => expect(screen.queryByTestId("dynamic-pricing-guided")).not.toBeNull());
+  });
+
+  // 18CX 推出项 §2-11（规矩 19；J453-15「前端先拦，提示先新建并选中一条定价规则」）。
+  it("没有规则点价格仿真：前端提示先新建并选中一条定价规则，不发请求", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    renderPage({ ...makeApi(post), get: vi.fn(async (path: string) => (path.startsWith("/api/v1/ticketing/ticket-types") ? { items: TICKET_TYPES } : [])) } as unknown as AdminApiClient);
+    await waitFor(() => expect(screen.queryByTestId("dynamic-pricing-simulate")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("dynamic-pricing-simulate"));
+    await waitFor(() => expect(screen.queryByTestId("dynamic-pricing-error")?.textContent ?? "").toBe("请先新建并选中一条定价规则。"));
+    expect(post.mock.calls.some((c) => c[0] === "/api/v1/ticketing/dynamic-pricing/simulations")).toBe(false);
   });
 });

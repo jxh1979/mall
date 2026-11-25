@@ -6,7 +6,7 @@ import type { AdminApiClient, AdminPageProps, EffectivePermissionsState } from "
 
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 
-// AdminDataState empty 需三表任一 ≥1 行才渲染非聚焦创建入口（否则空态遮住按钮）。
+// 品牌库一行夹具（全空时的入口另见文末第 453 条用例）。
 const BRAND = { id: "br-1", brandName: "示例品牌", brandType: "intentional", businessType: "retail" };
 
 function makeApi(post = vi.fn().mockResolvedValue({ id: "br-new" })): AdminApiClient {
@@ -61,5 +61,17 @@ describe("LeasingWorkbenchPage 引导式录入品牌", () => {
     await waitFor(() => expect(screen.getByTestId("leasing-brand-flow-error").textContent).toContain("品牌名称"));
     expect(screen.queryByTestId("leasing-brand-create")).toBeNull();
     expect(post.mock.calls.some((c) => c[0] === "/api/v1/leasing/brands")).toBe(false);
+  });
+});
+
+// 第十八批 CX 段第 453 条 453-R1（BSM:582「已经改造的包括：新建商户、录入招商线索/品牌……」；PGM:500 招商获客前链）：
+// 线索、意向、品牌全空时「＋ 新建线索」「＋ 录入品牌」照样在，「暂无数据」只占表格区。
+describe("LeasingWorkbenchPage 全空时也能新建第一条（第 453 条）", () => {
+  it("线索、意向、品牌都没有：新建线索与录入品牌入口都在，点新建线索弹出引导", async () => {
+    renderPage({ ...makeApi(), get: vi.fn(async () => []) } as unknown as AdminApiClient);
+    await waitFor(() => expect(screen.queryByTestId("leasing-lead-create-open")).not.toBeNull());
+    expect(screen.queryByTestId("leasing-brand-create-open")).not.toBeNull();
+    fireEvent.click(screen.getByTestId("leasing-lead-create-open"));
+    await waitFor(() => expect(screen.queryByTestId("leasing-lead-flow")).not.toBeNull());
   });
 });

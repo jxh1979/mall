@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.30
+// 文件版本：V0.31
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -3032,7 +3032,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
         return stockMovementService.createStockAdjustment(request);
     }
 
-    public PageResponse<StockBalanceRecord> listStockBalances() {
+    public PageResponse<StockBalanceView> listStockBalances() {
         return readPage(
                 "inventory.stock_balance.viewed",
                 "inventory.stock_balance.viewed_failed",
@@ -3042,12 +3042,14 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                     // C2：商户员工按 merchant 隔离；商户空但项目非空（项目员工）按 project 隔离；
                     // 平台管理员（二者皆空）看全量。杜绝项目员工越读他项目/全平台库存余额。
                     Optional<String> merchantScope = authorizationService.currentMerchantReadScope();
-                    if (merchantScope.isPresent()) {
-                        return repository.listStockBalancesByMerchant(merchantScope.get());
-                    }
-                    Optional<String> projectScope = authorizationService.currentProjectScopeQuietly();
-                    return projectScope.map(repository::listStockBalancesByProject)
-                                       .orElseGet(repository::listStockBalances);
+                    List<StockBalanceRecord> rows = merchantScope.isPresent()
+                            ? repository.listStockBalancesByMerchant(merchantScope.get())
+                            : authorizationService.currentProjectScopeQuietly().map(repository::listStockBalancesByProject)
+                                    .orElseGet(repository::listStockBalances);
+                    // 第十八批 CX 段推出项 §2-8：库位编号本身是库房编号（按整库记的货）时带该库房名称；已建档子库位为空。
+                    Map<String, String> warehouseNames = repository.listWarehouses().stream()
+                            .collect(java.util.stream.Collectors.toMap(WarehouseRecord::id, WarehouseRecord::name));
+                    return rows.stream().map(b -> new StockBalanceView(b, warehouseNames.get(b.locationId()))).toList();
                 }
         );
     }

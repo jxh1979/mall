@@ -1,4 +1,4 @@
-// 文件版本：V0.39
+// 文件版本：V0.40
 export type AdminUser = {
   id: string;
   username: string;
@@ -735,8 +735,12 @@ export type StockBalanceRow = {
   id: string;
   itemId?: string;
   locationId?: string;
+  /** 库位名称：库位就是库房（按整库记）时为库房名称，子库位为空。 */
+  locationName?: string | null;
   locationType?: string;
   quantity?: number;
+  /** 可用数（总数减预占）；后端扣减按它判。 */
+  availableQuantity?: number;
   /** 第十八批 I 段第 76 条：已开瓶余量（毫升）；已开瓶的酒不计入瓶数。 */
   openedVolumeMl?: number;
   status?: string;

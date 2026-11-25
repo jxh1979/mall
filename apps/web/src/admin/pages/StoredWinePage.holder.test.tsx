@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 // FS-016 存酒持有人核验（BSM L1073 / L1198 / PGM L878）：领取与转让都向当前持有人发短信验证码；
 // 转让表单按蛇形键提交；检索只按手机号走 POST lookup（手机号不进 URL）。
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -132,5 +132,24 @@ describe("StoredWinePage 持有人核验（FS-016）", () => {
       expect(table).not.toContain("SW-0001");
     });
     expect(screen.getByTestId("stored-wine-search").getAttribute("placeholder")).not.toContain("客户");
+  });
+
+  // 第十八批 CX 段第 453 条 453-R3（BSM:1073「检索存酒记录只能输入手机号，姓名与昵称不得用于检索」）：按手机号没查到时
+  // 只显示「无匹配存酒记录」，检索框不消失，直接换号再查。
+  it("按手机号没查到：检索框还在，换号再查出结果（第 453 条）", async () => {
+    const lookup = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([ROWS[1]]);
+    const api = { ...makeApi(), post: vi.fn(async (path: string, body?: unknown) => (path.endsWith("/lookup") ? lookup(path, body) : {})) } as unknown as AdminApiClient;
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("stored-wine-search-submit")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("stored-wine-search"), { target: { value: "13800138000" } });
+    fireEvent.click(screen.getByTestId("stored-wine-search-submit"));
+    await waitFor(() => expect(screen.queryByTestId("stored-wine-filter-empty")).not.toBeNull());
+    expect(screen.queryByTestId("stored-wine-search")).not.toBeNull();
+
+    fireEvent.change(screen.getByTestId("stored-wine-search"), { target: { value: "13900139000" } });
+    fireEvent.click(screen.getByTestId("stored-wine-search-submit"));
+    await waitFor(() => expect(lookup).toHaveBeenCalledTimes(2));
+    expect(lookup).toHaveBeenLastCalledWith("/api/v1/inventory/saved-bottles/lookup", { phone: "13900139000" });
+    await waitFor(() => expect(screen.queryByTestId("stored-wine-table")?.textContent ?? "").toContain("SW-0002"));
   });
 });

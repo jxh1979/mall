@@ -441,3 +441,36 @@ describe("MerchantWorkOrdersPage 工单用料（第 117 条）", () => {
     expect(screen.queryByTestId("work-order-materials-claimed-merchant-id")).toBeNull();
   });
 });
+
+// 第十八批 CX 段第 453 条 453-R2（BSM:1385「响应/处理时限按「工单类型×优先级」矩阵后台配置，超时自动升级通知主管」「验收按工单类型分别配置」）：
+// 一张工单都没有时也能配处理时限与结单方式，列表区显示「无匹配工单」。
+describe("MerchantWorkOrdersPage 没有工单也能配时限与结单方式（第 453 条）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/admin/merchant/work-orders");
+  });
+
+  it("工单列表为空：处理时限与结单方式两块都在，保存时限发一次 PUT", async () => {
+    const json = (data: unknown) => new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }),
+      { status: 200, headers: { "content-type": "application/json" } });
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "PUT") return Promise.resolve(json({ work_order_type: "repair", priority: "critical", handle_minutes: 90 }));
+      if (String(url).includes("/work-order-policies") || String(url).includes("/work-order-close-methods")) return Promise.resolve(json([]));
+      return Promise.resolve(envelope([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<MerchantWorkOrdersPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()}
+      effectivePermissions={{ status: "ready", value: { grants: ["merchant.service_work_order.assign"], denies: [], wildcard: false } }} />);
+
+    await waitFor(() => expect(screen.queryByTestId("merchant-work-order-policy-form")).not.toBeNull());
+    expect(screen.queryByTestId("merchant-work-order-close-method-form")).not.toBeNull();
+    expect(screen.queryByTestId("merchant-work-orders-filter-empty")).not.toBeNull();
+    fireEvent.change(screen.getByTestId("merchant-work-order-policy-type"), { target: { value: "repair" } });
+    fireEvent.change(screen.getByTestId("merchant-work-order-policy-priority"), { target: { value: "critical" } });
+    fireEvent.change(screen.getByTestId("merchant-work-order-policy-minutes"), { target: { value: "90" } });
+    fireEvent.click(screen.getByTestId("merchant-work-order-policy-save"));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(1));
+    expect(String(fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")![0])).toContain("/api/v1/merchant-service/work-order-policies");
+  });
+});

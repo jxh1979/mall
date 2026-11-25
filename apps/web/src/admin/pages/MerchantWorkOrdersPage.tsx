@@ -352,7 +352,7 @@ export function MerchantWorkOrdersPage({ api, user, setActionResult, setGlobalEr
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
       {/* 18BY 收尾复核意见 4：勾选框在列表块之外（同员工档案页），没有未存档工单（空态）时也能勾选看已存档工单。 */}
       <label><input type="checkbox" data-testid="merchant-work-orders-include-archived" checked={includeArchived} onChange={(event) => { includeArchivedRef.current = event.target.checked; setIncludeArchived(event.target.checked); void reload(); }} />显示已存档工单</label>
-      <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
+      <AdminDataState loading={loading} error={error} onRetry={reload}>
         {kpiFocus ? (
         <div className="admin-state" data-testid="merchant-work-orders-kpi-focus-banner">
           正在查看：{kpiFocusTitle(kpiFocus)}（{baseRows.length}）

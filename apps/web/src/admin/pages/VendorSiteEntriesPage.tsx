@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { SiteEntryHistory, type SiteEntryHistoryRow } from "./SiteEntryHistory";
 import { formatBusinessStatus } from "../i18n/statusLabels";
@@ -236,8 +236,9 @@ export function VendorSiteEntriesPage({ api, user, setActionResult, setGlobalErr
     });
   }
 
+  // 第十八批 CX 段第 453 条 453-R1：「暂无数据」只占报备表，没有报备时新建入口照样显示。
   const entriesTable = (
-    <div className="admin-table-scroll">
+    <AdminDataState loading={false} error={null} empty={(kpiFocus ? focusRows : rows).length === 0}><div className="admin-table-scroll">
       <table className="admin-table" data-testid="vendor-site-entries-table">
         <thead><tr><th>选择</th><th>施工范围</th><th>项目/空间</th><th>计划日期</th><th>人数</th><th>联系人</th><th>外包账号</th><th>状态</th><th>审核/验收</th><th>完工材料</th><th>详情</th></tr></thead>
         <tbody>
@@ -260,13 +261,13 @@ export function VendorSiteEntriesPage({ api, user, setActionResult, setGlobalErr
           ))}
         </tbody>
       </table>
-    </div>
+    </div></AdminDataState>
   );
 
   return (
     <section data-testid="vendor-site-entries-page">
       <AdminPageHeader title="外包进场报备" description="施工/装修队只能查看、创建、提交自己的进场报备，并在施工中报备上传完工材料；审核验收由平台角色处理。" />
-      <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
+      <AdminDataState loading={loading} error={error} onRetry={reload}>
         {kpiFocus ? (
           <>
             <div className="admin-state" data-testid="vendor-site-entries-kpi-focus-banner">

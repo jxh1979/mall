@@ -47,6 +47,8 @@ export type PermissionButtonProps = {
   "data-testid"?: string;
   /** 无权限时按钮上的 title 提示。 */
   deniedHint?: string;
+  /** 有权限、但被 disabled 时按钮上的 title：写明现在为什么办不了；不传则不提示。 */
+  disabledHint?: string;
 };
 
 /**
@@ -61,6 +63,7 @@ export function PermissionButton({
   disabled = false,
   className,
   deniedHint = "当前账号无此操作权限",
+  disabledHint,
   ...rest
 }: PermissionButtonProps) {
   const allowed = useCan(permissionsState, permissions);
@@ -71,7 +74,7 @@ export function PermissionButton({
       className={className}
       disabled={blocked}
       aria-disabled={blocked}
-      title={!allowed ? deniedHint : undefined}
+      title={!allowed ? deniedHint : disabled ? disabledHint : undefined}
       data-testid={rest["data-testid"]}
       onClick={() => {
         if (!allowed) return; // fail-safe：无权限直接拦截，不发请求

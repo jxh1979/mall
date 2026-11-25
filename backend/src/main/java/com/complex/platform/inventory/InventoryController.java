@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -587,7 +587,7 @@ public class InventoryController {
     }
 
     @GetMapping("/stock-balances")
-    public ApiResponse<PageResponse<StockBalanceRecord>> listStockBalances() {
+    public ApiResponse<PageResponse<StockBalanceView>> listStockBalances() {
         authorizationService.requirePermission("inventory.stock.view");
         return ApiResponse.ok(service.listStockBalances());
     }

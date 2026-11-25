@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -148,7 +148,10 @@ public class InventoryHighValueReviewService {
         return createPending(idempotencySeed, subjectType, subjectId, photoAttachmentIds, videoAttachmentIds, true);
     }
 
-    /** {@code requireDualEvidence=false} 仅用于存酒库房存货处置中非高价值的报废与出库（照片/视频不强制，不入复核单）。 */
+    /**
+     * {@code requireDualEvidence=false} 仅用于存酒库房存货处置中非高价值的报废与出库：照片、视频不强制；传了的随复核单留存，
+     * 供门店主管与财务审批时查看；两栏都传时同样核附件（第十八批 CX 段推出项 §2-10）。
+     */
     InventoryHighValueReviewRecord createPending(
             String idempotencySeed,
             String subjectType,
@@ -159,11 +162,12 @@ public class InventoryHighValueReviewService {
     ) {
         String type = normalizeAllowed(subjectType, SUBJECT_TYPES, "subject_type");
         String subject = requireText(subjectId, "subject_id");
-        List<String> photos = requireDualEvidence ? requireNonEmptyList(photoAttachmentIds, "photo_attachment_ids") : List.of();
-        List<String> videos = requireDualEvidence ? requireNonEmptyList(videoAttachmentIds, "video_attachment_ids") : List.of();
+        List<String> photos = requireDualEvidence ? requireNonEmptyList(photoAttachmentIds, "photo_attachment_ids") : cleaned(photoAttachmentIds);
+        List<String> videos = requireDualEvidence ? requireNonEmptyList(videoAttachmentIds, "video_attachment_ids") : cleaned(videoAttachmentIds);
         // 双证据闭环：附件必须**真实存在**且类型对得上（照片栏必须是照片、视频栏必须是视频）。
         // 改造前只校两栏各自非空 —— 同一个随手编的假 id 填两栏就算「照片+视频双证据」。
-        if (requireDualEvidence) {
+        // 第十八批 CX 段推出项 §2-10：低价值两栏都传时提交当场同样核附件，与批准时的复核条件一致。
+        if (requireDualEvidence || (!photos.isEmpty() && !videos.isEmpty())) {
             requireEvidence(photos, videos);
         }
         Instant now = Instant.now();
@@ -310,8 +314,8 @@ public class InventoryHighValueReviewService {
         if ("rejected".equals(decision)) {
             applyRejectEffect(resolved);
         } else if (done) {
-            // 高价值报废建单时已强制照片+视频（沿用报损口径），批准时照旧复核附件；非高价值处置未要求证据。
-            if (!current.photoAttachmentIds().isEmpty()) {
+            // 两栏都有（高价值建单时强制，低价值两栏都传时建单已核）才在批准时复核附件。
+            if (!current.photoAttachmentIds().isEmpty() && !current.videoAttachmentIds().isEmpty()) {
                 requireEvidence(current.photoAttachmentIds(), current.videoAttachmentIds());
             }
             onApprove.accept(resolved);
@@ -517,9 +521,12 @@ public class InventoryHighValueReviewService {
         return request;
     }
 
+    private List<String> cleaned(List<String> value) {
+        return value == null ? List.of() : value.stream().map(Strings::trimToNull).filter(java.util.Objects::nonNull).toList();
+    }
+
     private List<String> requireNonEmptyList(List<String> value, String fieldName) {
-        List<String> cleaned = value == null ? List.of()
-                : value.stream().map(Strings::trimToNull).filter(java.util.Objects::nonNull).toList();
+        List<String> cleaned = cleaned(value);
         if (cleaned.isEmpty()) {
             // 第十八批 AY 段 269-R2（PGM:287）：字段键打头，写响应体时经 FieldLabels.translate 译成「照片附件／视频附件不能为空：……」，日志仍留英文键。
             throw ApiException.badRequest("HIGH_VALUE_EVIDENCE_REQUIRED",

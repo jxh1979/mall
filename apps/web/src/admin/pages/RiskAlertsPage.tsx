@@ -252,7 +252,8 @@ export function RiskAlertsPage({ api, setActionResult, setGlobalError, effective
   return (
     <section data-testid="risk-alerts-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
-      <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
+      {/* 第十八批裁决 101 第 2 题（J453-10；规矩 42）：一条预警都没有时空态只占表格处（「无匹配预警」），「＋ 创建预警」照常显示。 */}
+      <AdminDataState loading={loading} error={error} onRetry={reload}>
         {kpiFocus ? (
           <>
             <div className="admin-state" data-testid="risk-alerts-kpi-focus-banner">

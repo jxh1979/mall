@@ -1,8 +1,11 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.access.AccessActor;
+import com.complex.platform.evidence.EvidenceEventService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -23,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -62,6 +67,9 @@ class SavedBottleStockDisposalJdbcIntegrationTests {
 
     @Autowired
     private SavedBottleNotificationJob notificationJob;
+
+    @Autowired
+    private EvidenceEventService evidence;
 
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
     private final String project = "o1302_prj_" + suffix;
@@ -220,6 +228,138 @@ class SavedBottleStockDisposalJdbcIntegrationTests {
         assertThat(balance(barWarehouse)).isEqualTo(2);
     }
 
+    // 第十八批 CX 段第 431 条 431-R1（BSM:1164「记录入库、出库、调拨、盘点、报损、报溢和库存调整。」；ENUM:162 库存流水类型出库与调拨分列）：
+    // 后台库存台账「登记库存移动」填了入库位置即按页面形状走调拨接口——出库位减、入库位加，入库位余额行落本商户，留一条调拨流水。
+    @Test
+    void webMovementWithToLocationTransfersBetweenLocations() throws Exception {
+        String target = "o1302_lbk_" + suffix;
+        jdbc.update("INSERT INTO inventory_stock_balances(id,item_id,location_id,quantity,reserved_quantity,available_quantity,merchant_id,project_id,warehouse_id,updated_at) VALUES(?,?,?,?,0,?,?,?,?,now())",
+                "o1302_tbal_" + suffix, item, barWarehouse, 3, 3, merchant, project, barWarehouse);
+        // 入库位为本商户已建档库位（第十八批 CX 段推出项 §2-1：入库位置只收已建档库位或库房本身）。
+        jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id,created_at) VALUES(?,?,now())", target, barWarehouse);
+        mockMvc.perform(post("/api/v1/inventory/stock-movements/transfer").with(staff).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"from_location_id\":\"" + barWarehouse + "\","
+                                + "\"to_location_id\":\"" + target + "\",\"items\":[{\"item_id\":\"" + item + "\",\"quantity\":2,\"unit\":\"瓶\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.movement_type").value("transfer"));
+        assertThat(balance(barWarehouse)).isEqualTo(1);
+        assertThat(balance(target)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT merchant_id FROM inventory_stock_balances WHERE item_id=? AND location_id=?",
+                String.class, item, target)).isEqualTo(merchant);
+        assertThat(jdbc.queryForList("SELECT source_location_id,target_location_id FROM inventory_stock_movements WHERE item_id=? AND movement_type='transfer'", item))
+                .singleElement().satisfies(m -> assertThat(m)
+                        .containsEntry("source_location_id", barWarehouse).containsEntry("target_location_id", target));
+    }
+
+    // 第十八批 CX 段推出项 §2-1（改-11「库位没建档先卡住」；第十八批 M 段 119-R1 库位归库房；BSM:1201「「调」是买断，成交时所有权转移给接收方」）：
+    // 登记库存移动的入库位置只收本商户已建档库位或本商户库房本身——未建档的、别家的当场 400 并写明原因，库存与流水都不动。
+    @Test
+    void webTransferRejectsUnfiledOrOtherOwnersLocation() throws Exception {
+        jdbc.update("INSERT INTO inventory_stock_balances(id,item_id,location_id,quantity,reserved_quantity,available_quantity,merchant_id,project_id,warehouse_id,updated_at) VALUES(?,?,?,?,0,?,?,?,?,now())",
+                "o1302_rbal_" + suffix, item, barWarehouse, 3, 3, merchant, project, barWarehouse);
+        mockMvc.perform(post("/api/v1/inventory/stock-movements/transfer").with(staff).contentType(MediaType.APPLICATION_JSON)
+                        .content(transferBody(barWarehouse, "o1302_lbk_" + suffix, 2)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("TRANSFER_RECEIVE_WAREHOUSE_INVALID"))
+                .andExpect(jsonPath("$.message").value(containsString("已建档")));
+
+        String otherWarehouse = "o1302_wot_" + suffix;
+        String otherLocation = "o1302_lot_" + suffix;
+        jdbc.update("INSERT INTO warehouses(id,project_id,warehouse_type,name,status,merchant_id) VALUES(?,?,'bar','别家吧台仓','active',?)",
+                otherWarehouse, project, "o1302_mch_other_" + suffix);
+        jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id,created_at) VALUES(?,?,now())", otherLocation, otherWarehouse);
+        mockMvc.perform(post("/api/v1/inventory/stock-movements/transfer").with(staff).contentType(MediaType.APPLICATION_JSON)
+                        .content(transferBody(barWarehouse, otherLocation, 2)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("TRANSFER_RECEIVE_WAREHOUSE_INVALID"))
+                .andExpect(jsonPath("$.message").value(containsString("跨主体调拨与借调")));
+        // 平台账号代办同样按物料所属商户判：本商户物料不能直接调进别家库位。
+        mockMvc.perform(post("/api/v1/inventory/stock-movements/transfer").with(platformAdmin("'inventory.stock.move'")).contentType(MediaType.APPLICATION_JSON)
+                        .content(transferBody(barWarehouse, otherLocation, 2)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("TRANSFER_RECEIVE_WAREHOUSE_INVALID"));
+        // 平台库房（无商户归属）也不是本店库位。
+        String platformWarehouse = "o1302_wpf_" + suffix;
+        savedBottleWarehouse(platformWarehouse, null);
+        mockMvc.perform(post("/api/v1/inventory/stock-movements/transfer").with(staff).contentType(MediaType.APPLICATION_JSON)
+                        .content(transferBody(barWarehouse, platformWarehouse, 2)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("TRANSFER_RECEIVE_WAREHOUSE_INVALID"));
+
+        assertThat(balance(barWarehouse)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_stock_movements WHERE item_id=? AND movement_type='transfer'",
+                Long.class, item)).isZero();
+    }
+
+    // 第十八批 CX 段推出项 §2-2（BSM:1201 只有跨主体的「调」才转所有权；第十八批裁决 18「按业务发生地」；第十八批 L 段 103-R2 平台账号代办「按物料归属商户」）：
+    // 平台管理员代办调拨时，入库位新余额行与调拨流水的商户、项目取目标库房，余额行挂该库房（不再记成不属于任何商户）。
+    @Test
+    void platformAdminTransferBooksTargetUnderWarehouseOwnerAndProject() throws Exception {
+        RequestPostProcessor admin = platformAdmin("'inventory.stock.move'");
+        String w2 = "o1302_wpa_" + suffix;
+        String l2 = "o1302_lpa_" + suffix;
+        jdbc.update("INSERT INTO warehouses(id,project_id,warehouse_type,name,status,merchant_id) VALUES(?,?,'bar','二号吧台仓','active',?)", w2, project, merchant);
+        jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id,created_at) VALUES(?,?,now())", l2, w2);
+        jdbc.update("INSERT INTO inventory_stock_balances(id,item_id,location_id,quantity,reserved_quantity,available_quantity,merchant_id,project_id,warehouse_id,updated_at) VALUES(?,?,?,?,0,?,?,?,?,now())",
+                "o1302_pbal_" + suffix, item, barWarehouse, 3, 3, merchant, project, barWarehouse);
+
+        mockMvc.perform(post("/api/v1/inventory/stock-movements/transfer").with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content(transferBody(barWarehouse, l2, 2)))
+                .andExpect(status().isOk());
+
+        assertThat(jdbc.queryForMap("SELECT merchant_id,project_id,warehouse_id FROM inventory_stock_balances WHERE item_id=? AND location_id=?", item, l2))
+                .containsEntry("merchant_id", merchant).containsEntry("project_id", project).containsEntry("warehouse_id", w2);
+        assertThat(jdbc.queryForList("SELECT merchant_id,project_id FROM inventory_stock_movements WHERE item_id=? AND movement_type='transfer'", item))
+                .singleElement().satisfies(m -> assertThat(m).containsEntry("merchant_id", merchant).containsEntry("project_id", project));
+    }
+
+    // 第十八批 CX 段推出项 §2-3（供应链 PRD §6 盘点与差异行「建盘点单后该库房入库、出库、调拨等库存变动冻结」；第十八批 M 段 119-R1 库位归库房）：
+    // 库房盘点期间，往它下面已建档库位调入、从这些库位调出一并 409，两边库存不动。
+    @Test
+    void transferIntoOrOutOfFiledLocationOfStocktakeWarehouseIsFrozen() throws Exception {
+        String loc = "o1302_lst_" + suffix;
+        String w2 = "o1302_wst_" + suffix;
+        jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id,created_at) VALUES(?,?,now())", loc, barWarehouse);
+        jdbc.update("INSERT INTO inventory_stock_balances(id,item_id,location_id,quantity,reserved_quantity,available_quantity,merchant_id,project_id,warehouse_id,updated_at) VALUES(?,?,?,?,0,?,?,?,?,now())",
+                "o1302_sloc_" + suffix, item, loc, 3, 3, merchant, project, barWarehouse);
+        jdbc.update("INSERT INTO warehouses(id,project_id,warehouse_type,name,status,merchant_id) VALUES(?,?,'bar','二号吧台仓','active',?)", w2, project, merchant);
+        jdbc.update("INSERT INTO inventory_stock_balances(id,item_id,location_id,quantity,reserved_quantity,available_quantity,merchant_id,project_id,warehouse_id,updated_at) VALUES(?,?,?,?,0,?,?,?,?,now())",
+                "o1302_sw2_" + suffix, item, w2, 3, 3, merchant, project, w2);
+        jdbc.update("INSERT INTO stocktake(id,stocktake_no,warehouse_id,merchant_id,business_date,status,created_at,updated_at) VALUES(?,?,?,?,current_date,'counting',now(),now())",
+                "o1302_stk_" + suffix, "ST-o1302_" + suffix, barWarehouse, merchant);
+
+        mockMvc.perform(post("/api/v1/inventory/stock-movements/transfer").with(staff).contentType(MediaType.APPLICATION_JSON)
+                        .content(transferBody(w2, loc, 1)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED"));
+        mockMvc.perform(post("/api/v1/inventory/stock-movements/transfer").with(staff).contentType(MediaType.APPLICATION_JSON)
+                        .content(transferBody(loc, w2, 1)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED"));
+
+        assertThat(balance(loc)).isEqualTo(3);
+        assertThat(balance(w2)).isEqualTo(3);
+    }
+
+    // 第十八批 CX 段第 431 条 431-R1 复核（BSM「管理库房和库位……」；第十八批 M 段 119-R1 库位归库房）：调拨到已建档库位，
+    // 入库位新建的余额行挂该库位所属库房（否则采购验收、调拨入库按库房校验即 400，盘点账面按库房求和漏掉这行）。
+    @Test
+    void webTransferToFiledLocationHangsTargetBalanceOnItsWarehouse() throws Exception {
+        String w2 = "o1302_ww2_" + suffix;
+        String l2 = "o1302_ll2_" + suffix;
+        jdbc.update("INSERT INTO warehouses(id,project_id,warehouse_type,name,status,merchant_id) VALUES(?,?,'bar','二号吧台仓','active',?)", w2, project, merchant);
+        jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id,created_at) VALUES(?,?,now())", l2, w2);
+        jdbc.update("INSERT INTO inventory_stock_balances(id,item_id,location_id,quantity,reserved_quantity,available_quantity,merchant_id,project_id,warehouse_id,updated_at) VALUES(?,?,?,?,0,?,?,?,?,now())",
+                "o1302_tbal2_" + suffix, item, barWarehouse, 3, 3, merchant, project, barWarehouse);
+        mockMvc.perform(post("/api/v1/inventory/stock-movements/transfer").with(staff).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"from_location_id\":\"" + barWarehouse + "\","
+                                + "\"to_location_id\":\"" + l2 + "\",\"items\":[{\"item_id\":\"" + item + "\",\"quantity\":2,\"unit\":\"瓶\"}]}"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT warehouse_id FROM inventory_stock_balances WHERE item_id=? AND location_id=?",
+                String.class, item, l2)).isEqualTo(w2);
+        assertThat(inventoryRepository.sumStockBalanceByItemAndWarehouse(item, w2)).isEqualTo(2);
+    }
+
     // R2：任一方驳回 → 不扣库存，调整单置驳回。
     @Test
     void rejectedSavedBottleStockDisposalKeepsStock() throws Exception {
@@ -334,6 +474,60 @@ class SavedBottleStockDisposalJdbcIntegrationTests {
         assertThat(body).contains(disposal).doesNotContain(damage);
     }
 
+    // 第十八批 CX 段推出项 §2-10（BSM:1196「两种情形均须留存视频与照片」；BSM:1072 转库存之后的报废必须走审批并保留操作记录；规矩 19）：
+    // 存酒库房低价值报损，员工传了的照片随复核单留存、两道审批看得到；只传照片两道批准照常生效；两栏都传时提交当场核附件，不合格整笔不建单。
+    @Test
+    void lowValueSavedBottleDamageKeepsEvidenceOnReviewAndChecksBothAtSubmit() throws Exception {
+        seedSavedBottleStock(2);
+        arrival(1_000L);
+        String photo = upload("evidence.jpg", "image/jpeg", "photo");
+
+        mockMvc.perform(post("/api/v1/inventory/stock-movements/damage").with(staff).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"operator_note\":\"碰落等造成的损坏：存酒区碰落一瓶\","
+                                + "\"from_location_id\":\"" + savedWarehouse + "\",\"items\":[{\"item_id\":\"" + item + "\",\"quantity\":1}],"
+                                + "\"photo_attachment_ids\":[\"" + photo + "\"],\"evidence_attachment_ids\":[\"" + photo + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("pending_review"));
+        String review = reviewId();
+        assertThat(jdbc.queryForObject("SELECT photo_attachment_ids::text FROM inventory_high_value_reviews WHERE id=?", String.class, review))
+                .contains(photo);
+        assertThat(jdbc.queryForObject("SELECT video_attachment_ids::text FROM inventory_high_value_reviews WHERE id=?", String.class, review))
+                .isEqualTo("[]");
+
+        decide(supervisor, review, "approved", "supervisor").andExpect(status().isOk());
+        decide(finance, review, "approved", "finance").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.review_status").value("approved"));
+        assertThat(balance(savedWarehouse)).isEqualTo(1);
+
+        String bad = upload("fake.jpg", "image/jpeg", "video");
+        mockMvc.perform(post("/api/v1/inventory/stock-movements/damage").with(staff).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"operator_note\":\"碰落等造成的损坏：存酒区碰落一瓶\","
+                                + "\"from_location_id\":\"" + savedWarehouse + "\",\"items\":[{\"item_id\":\"" + item + "\",\"quantity\":1}],"
+                                + "\"photo_attachment_ids\":[\"" + photo + "\"],\"video_attachment_ids\":[\"" + bad + "\"],"
+                                + "\"evidence_attachment_ids\":[\"" + photo + "\",\"" + bad + "\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("EVIDENCE_ATTACHMENT_KIND_MISMATCH"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_high_value_reviews WHERE merchant_id=?", Long.class, merchant)).isEqualTo(1);
+        assertThat(balance(savedWarehouse)).isEqualTo(1);
+    }
+
+    // 第十八批 CX 段推出项 §2-8（已-15「改成店名、人名、单号」）：库存余额每行带库位名称——库位编号本身是库房编号（按整库记的货，如存酒到期转入存酒库房）
+    // 时为该库房名称，已建档子库位为空；只持库存查看码、不持库房管理码的门店账号同样拿得到。
+    @Test
+    void stockBalancesNameWholeWarehouseLocationsForViewerWithoutWarehouseManage() throws Exception {
+        seedSavedBottleStock(1);
+        String loc = "o1302_loc_" + suffix;
+        jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id,created_at) VALUES(?,?,now())", loc, barWarehouse);
+        jdbc.update("INSERT INTO inventory_stock_balances(id,item_id,location_id,quantity,reserved_quantity,available_quantity,merchant_id,project_id,warehouse_id,updated_at) VALUES(?,?,?,?,0,?,?,?,?,now())",
+                "o1302_lbal_" + suffix, item, loc, 2, 2, merchant, project, barWarehouse);
+        RequestPostProcessor viewer = account("view", "'inventory.stock.view'");
+
+        mockMvc.perform(get("/api/v1/inventory/stock-balances").with(viewer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.location_id == '" + savedWarehouse + "')].location_name").value(hasItem("存酒库房")))
+                .andExpect(jsonPath("$.data.items[?(@.location_id == '" + loc + "')].location_name").value(hasItem(nullValue())));
+    }
+
     /** 存酒库房里已有到期转入的存货（余额行同 R1 回库写入的形状）。 */
     private void seedSavedBottleStock(int quantity) {
         savedBottleWarehouse(savedWarehouse, merchant);
@@ -353,6 +547,25 @@ class SavedBottleStockDisposalJdbcIntegrationTests {
         return "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"operator_note\":\"" + note + "\","
                 + "\"from_location_id\":\"" + from + "\","
                 + "\"items\":[{\"item_id\":\"" + item + "\",\"quantity\":1,\"unit\":\"瓶\"}]}";
+    }
+
+    /** 后台库存台账「登记库存移动」填了入库位置时的请求形状（InventoryLedgerPage.submitMovement 走调拨接口，蛇形键）。 */
+    private String transferBody(String from, String to, int quantity) {
+        return "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"from_location_id\":\"" + from + "\","
+                + "\"to_location_id\":\"" + to + "\",\"items\":[{\"item_id\":\"" + item + "\",\"quantity\":" + quantity + ",\"unit\":\"瓶\"}]}";
+    }
+
+    /** 以 staff 身份上传证据附件（写法同 TypedDamageHighValueJdbcIntegrationTests.upload）。 */
+    private String upload(String name, String contentType, String role) {
+        String userId = "o1302_staff_" + suffix;
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AccessActor(userId, userId, "staff", project, merchant, "active"), "test", List.of()));
+        try {
+            return evidence.uploadAttachment(new MockMultipartFile("file", name, contentType, "fake-bytes".getBytes()),
+                    "inventory_stock_adjustment", null, role).id();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     private String reviewId() {
@@ -417,6 +630,22 @@ class SavedBottleStockDisposalJdbcIntegrationTests {
         jdbc.update("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)", userId, role);
         jdbc.update("INSERT INTO staff_level_assignments(user_id,staff_level_id,organization_id) VALUES(?,'lvl_m3_upper',?)", userId, project);
         AccessActor actor = new AccessActor(userId, userId, "staff", project, merchant, "active");
+        return request -> {
+            request.addHeader("X-Terminal-Type", "web");
+            return authentication(new UsernamePasswordAuthenticationToken(actor, null,
+                    List.of(new SimpleGrantedAuthority("ROLE_P0_STAFF")))).postProcessRequest(request);
+        };
+    }
+    /** 平台管理员：不挂组织与商户，角色 data_scope=platform（夹具写法同 WarehouseLocationJdbcIntegrationTests.platformStaff）。 */
+    private RequestPostProcessor platformAdmin(String permissions) {
+        String userId = "o1302_padm_" + suffix;
+        String role = "o1302_role_padm_" + suffix;
+        jdbc.update("INSERT INTO roles(id,role_name,description,data_scope,status,created_at) VALUES(?,?,'存酒转库存回归','platform','active',now())", role, role);
+        jdbc.update("INSERT INTO role_permissions(role_id,permission_code) SELECT ?,permission_code FROM permissions WHERE permission_code IN(" + permissions + ")", role);
+        jdbc.update("INSERT INTO access_users(id,username,account_type,organization_id,merchant_id,status,created_at) VALUES(?,?,'platform_admin',NULL,NULL,'active',now())",
+                userId, userId);
+        jdbc.update("INSERT INTO user_roles(user_id,role_id) VALUES(?,?)", userId, role);
+        AccessActor actor = new AccessActor(userId, userId, "platform_admin", null, null, "active");
         return request -> {
             request.addHeader("X-Terminal-Type", "web");
             return authentication(new UsernamePasswordAuthenticationToken(actor, null,
