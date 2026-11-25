@@ -1,4 +1,4 @@
-// 文件版本：V0.70
+// 文件版本：V0.71
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -419,6 +419,7 @@ export const FIELD_LABELS: Record<string, string> = {
   plate_no: "车牌",
   temp_code: "临时码",
   vehicle_kind: "车辆类型",
+  vehicle_id: "车辆编号",
   parking_session_id: "停车记录",
   session_ref: "停车系统记录号",
   payment_ref: "停车系统缴费单号",
@@ -2554,6 +2555,7 @@ export const FIELD_LABELS: Record<string, string> = {
   secondary_contact_phone: "备用联系电话",
   seconds: "秒数",
   segment_id: "分段",
+  segment_name: "分组名称",
   segment_type: "分段类型",
   segments: "分段",
   seller_entity_id: "卖方主体",
@@ -2985,6 +2987,7 @@ export const FIELD_LABELS: Record<string, string> = {
   credit_price_entry_id: "抵免价目",
   occupancy: "车位占用",
   monthly_vehicles: "月租车辆",
+  spaces: "车位",
   staff_vehicles: "员工车辆",
   merchants: "商户",
   entities: "主体",
@@ -3075,6 +3078,7 @@ export const FIELD_LABELS: Record<string, string> = {
   deposit_months: "押金月数",
   frozen_at: "冻结时间",
   increase_from: "递增起算日",
+  fitout_deadline: "装修截止日",
   scope_grants: "经营范围许可",
   amendment_type: "变更类型",
   deposit_adjustment: "押金调整",

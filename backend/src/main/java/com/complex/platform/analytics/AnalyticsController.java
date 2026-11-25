@@ -192,6 +192,13 @@ public class AnalyticsController implements com.complex.platform.security.Export
         return ApiResponse.ok(new PageResponse<>(items, 1, Math.min(Math.max(limit, 1), 200), items.size()));
     }
 
+    // 第十八批 DB 段 J438-06（BSM:1839、PGM:272）：车位出租明细；范围同 listVacantSpaces（M737-F07）。
+    @GetMapping("/occupancy/parking-rental")
+    public ApiResponse<AnalyticsRecords.ParkingRentalDetail> getParkingRentalDetail() {
+        authorizationService.requirePermission("contract.view");
+        return ApiResponse.ok(service.parkingRentalDetail(projectIds(reach("contract.view"))));
+    }
+
     @GetMapping("/monthly-comparison")
     public ApiResponse<AnalyticsRecords.MonthlyComparisonResponse> monthlyComparison(
             @org.springframework.web.bind.annotation.RequestParam(value = "month", required = false) String month) {

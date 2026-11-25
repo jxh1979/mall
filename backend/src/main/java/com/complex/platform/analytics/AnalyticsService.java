@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityResultRecord;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityTaskRecord;
@@ -128,6 +128,8 @@ public class AnalyticsService {
             new MetricCatalogEntry(DashboardAggregationJob.OCC_TOTAL_AREA, "leasing", "sqm", true, MERCHANT_SCOPE_UNAVAILABLE),
             new MetricCatalogEntry(DashboardAggregationJob.OCC_LEASED_AREA, "leasing", "sqm", true, MERCHANT_SCOPE_UNAVAILABLE),
             new MetricCatalogEntry(DashboardAggregationJob.OCC_SIGNED_PENDING_AREA, "leasing", "sqm", true, MERCHANT_SCOPE_UNAVAILABLE),
+            // 第十八批 DB 段 437-R1（ENUM:259「不混作空置或已交付」）：空置面积不含已签待交。
+            new MetricCatalogEntry(DashboardAggregationJob.OCC_VACANT_AREA, "leasing", "sqm", true, MERCHANT_SCOPE_UNAVAILABLE),
             new MetricCatalogEntry(DashboardAggregationJob.OCC_PARKING_RATE, "leasing", "rate", true,
                     "parking rental rate counts spaces (contract-let spaces + registered active staff vehicles); not emitted when no parking spaces"),
             // HP-P01 停车场五项（与车位出租率并列为地产指标，平台口径）：
@@ -420,6 +422,12 @@ public class AnalyticsService {
                 () -> repository.listVacantSpaces(
                         LocalDate.ofInstant(Instant.now(clock), java.time.ZoneOffset.UTC), limit, offset, projectIds)
         );
+    }
+
+    /** 第十八批 DB 段 J438-06：车位出租明细（实时，与车位出租率快照同口径；范围同空置铺位明细）。 */
+    public AnalyticsRecords.ParkingRentalDetail parkingRentalDetail(java.util.Collection<String> projectIds) {
+        return readSingle("analytics.parking_rental.viewed", "analytics.parking_rental.view_failed", "contract.view", "spaces",
+                () -> repository.parkingRentalDetail(LocalDate.ofInstant(Instant.now(clock), java.time.ZoneOffset.UTC), projectIds));
     }
 
     /** S3 钻取:到期预警合同明细(平台全量便捷重载=不按项目过滤)。 */
@@ -934,13 +942,18 @@ public class AnalyticsService {
         LinkedHashMap<String, RawGroupUnit> units = new LinkedHashMap<>();
         if (!projectIds.isEmpty()) {
             Map<String, String> projectToEntity = byEntity ? repository.projectBusinessEntityMap() : Map.of();
+            Map<String, String> projectNames = byEntity ? Map.of() : repository.projectNames();
             for (String projectId : projectIds) {
                 Map<String, BigDecimal> snapshots = repository.readProjectMetricSnapshots(businessDate, projectId);
+                // 第十八批 DB 段 439-R1：只带出租类等集团目录外指标的项目不出行（否则整行「—」）。
+                if (GROUP_METRIC_CATALOG.stream().noneMatch(entry -> snapshots.containsKey(entry.metricCode()))) {
+                    continue;
+                }
                 long merchantCount = repository.countMerchantsWithEtlSnapshotByProject(businessDate, projectId);
                 String unitId = byEntity ? entityId(projectToEntity.get(projectId)) : projectId;
                 RawGroupUnit unit = units.computeIfAbsent(
                         unitId,
-                        ignored -> new RawGroupUnit(byEntity ? unitId : projectDisplayName(projectId)));
+                        ignored -> new RawGroupUnit(byEntity ? unitId : projectDisplayName(projectId, projectNames)));
                 unit.merchantCount += merchantCount;
                 snapshots.forEach((metric, value) -> unit.snapshots.merge(metric, value, BigDecimal::add));
             }
@@ -974,6 +987,13 @@ public class AnalyticsService {
                     buildGroupMetrics(unit.snapshots, true, below),
                     List.copyOf(below)));
         }
+        if (whole) {
+            // 第十八批 DB 段 J439-23（PGM:447「汇总、下钻各项目明细」；PGM:448「全平台合计只给平台管理员和勾选了「可以查看全部项目」的人看」）：
+            // 有项目行时，全平台口径的人在项目行上方另得全平台合计（平台段快照，商户数同回退行；不进平均值与低于基准标记）。
+            rollups.add(0, new GroupProjectRollup(DashboardAggregationJob.SEGMENT_PLATFORM, "全平台合计",
+                    repository.countMerchantsWithEtlSnapshot(businessDate),
+                    buildGroupMetrics(repository.readMetricSnapshots(businessDate, null), true), List.of()));
+        }
         return new GroupOverviewResponse(
                 now,
                 businessDate,
@@ -997,8 +1017,8 @@ public class AnalyticsService {
             if (value == null) {
                 metrics.put(entry.metricCode(), MetricValue.unavailable(
                         hasEtl
-                                ? "no etl snapshot for metric on business date"
-                                : "no etl snapshot available yet"));
+                                ? "当日没有这项指标的数据"
+                                : "还没有汇总数据"));
             } else {
                 metrics.put(entry.metricCode(), belowBenchmarkMetrics.contains(entry.metricCode())
                         ? confirmedRevenueMetric(entry.metricCode(), value, entry.unit(), Map.of("below_benchmark", true))
@@ -1064,8 +1084,12 @@ public class AnalyticsService {
         return trimmed == null ? "entity_unassigned" : trimmed;
     }
 
-    /** 单综合体默认 project 用既有展示名；其余 project_id 暂以 id 作展示名（多综合体接入主数据后替换）。 */
-    private String projectDisplayName(String projectId) {
+    /** 第十八批 DB 段 439-R2 收尾：先取项目名称（已-15、规矩 40）；取不到时默认 project 用既有展示名，其余以 id 兜底。 */
+    private String projectDisplayName(String projectId, Map<String, String> projectNames) {
+        String name = projectNames.get(projectId);
+        if (name != null) {
+            return name;
+        }
         return GROUP_PROJECT_ID.equals(projectId) ? GROUP_PROJECT_NAME : projectId;
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.34
+// 文件版本：V0.35
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -133,6 +133,11 @@ public class ContractService implements com.complex.platform.finance.Termination
     @Autowired
     @org.springframework.context.annotation.Lazy
     private com.complex.platform.finance.ContractDepositReceivableService contractDeposits;
+    // 第十八批 DB 段 440-R3（第十八批裁决 103 问 2；规矩 45）：合同生效、面积／位置变更与续租终审按约定的装修截止日建合同关键日期（compliance 实现）。
+    // 字段注入同 contractDeposits 范式；单测手工构造未注入即为 null、不建。
+    @Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.complex.platform.compliance.ContractFitoutKeyDates fitoutKeyDates;
 
     @Autowired
     public ContractService(ContractRepository repository, AuditEventService auditEventService,
@@ -398,6 +403,8 @@ public class ContractService implements com.complex.platform.finance.Termination
         rejectFixedEnergyCharge(incoming);
         Map<String, Object> terms = new HashMap<>(c.rentTerms() == null ? Map.of() : c.rentTerms());
         terms.putAll(incoming);
+        // 第十八批 DB 段 440-R3（推出项 J440-02「起草向导和草稿编辑都能清空，回到「未约定」」）：装修截止日传 null 即删掉该键。
+        if (incoming.containsKey("fitoutDeadline") && incoming.get("fitoutDeadline") == null) terms.remove("fitoutDeadline");
         Long deposit = draftDeposit(terms, actual.depositCent());
         ContractRecord saved = repository.saveContract(new ContractRecord(c.id(), c.merchantId(), c.contractSubjectId(),
                 c.operationSubjectId(), c.settlementSubjectId(), c.effectiveDate(), c.expiryDate(), terms, c.commissionMode(),
@@ -706,6 +713,8 @@ public class ContractService implements com.complex.platform.finance.Termination
             contractDeposits.register(effective.id(), effective.merchantId(), effective.projectId(), effective.depositCent(),
                     effective.effectiveDate());
         }
+        // 第十八批 DB 段 440-R3（裁决 103 问 2「合同生效时自动生成一条「装修截止日」关键日期」）：约定了才建，同一生效事务。
+        if (fitoutKeyDates != null) fitoutKeyDates.replace(effective.id(), effective.merchantId(), effective.rentTerms());
         // CG-01（PGM「招商运营细则」）：「合同审批全部通过、生效后转为已签约」——来源招商线索在此置已签约
         // （签约起草 LeasingService.signIntent 不再置）。同一生效事务内，生效失败则线索不动。
         if (effectiveLeadPort != null) {
@@ -813,7 +822,8 @@ public class ContractService implements com.complex.platform.finance.Termination
                 throw ApiException.badRequest("VALIDATION_FAILED", "变更或续租后押金＝原合同押金月数×变更或续租后月租，由系统计算，不接受手工押金");
             }
             for (String[] key : new String[][]{{"base_rent_cent", "baseRentCent"}, {"deposit_deadline", "depositDeadline"},
-                    {"space_ids", "spaceIds"}, {"per_sqm_rent_cent", "perSqmRentCent"}, {"new_expiry_date", "newExpiryDate"}}) {
+                    {"space_ids", "spaceIds"}, {"per_sqm_rent_cent", "perSqmRentCent"}, {"new_expiry_date", "newExpiryDate"},
+                    {"fitout_deadline", "fitoutDeadline"}}) {   // 第十八批 DB 段 440-R3：新装修截止日（推出项 J440-06、J440-11）
                 if (payload.containsKey(key[0])) {
                     payload.putIfAbsent(key[1], payload.remove(key[0]));
                 }
@@ -1919,6 +1929,8 @@ public class ContractService implements com.complex.platform.finance.Termination
                 agreedDeposit ? List.of("property_fee") : List.of("rent", "property_fee"),
                 "面积/位置变更 " + change.id() + " 生效重排");
         int billed = scheduleTermBills(child, rebillFrom, "amendment:" + change.id(), !agreedDeposit);
+        // 第十八批 DB 段 440-R3（推出项 J440-06；裁决 103 问 2「另约定了新装修截止日的，跟着换成新日期」）：载荷带了新日期才换（childTerms 已并入）。
+        if (fitoutKeyDates != null) fitoutKeyDates.replace(child.id(), child.merchantId(), payload);
         auditEventService.recordSuccess("contract.amended", "contract.change.manage", "contract", child.id(),
                 null, change.id(), Map.of("parent_contract_id", parent.id(),
                         "amendment_type", change.changeType(), "deposit_delta_cent", adj == null ? 0L : adj.get("deltaCent"),
@@ -1956,6 +1968,8 @@ public class ContractService implements com.complex.platform.finance.Termination
                 terms.put("baseRentCent", payload.get("baseRentCent"));
             }
         }
+        // 第十八批 DB 段 440-R3（推出项 J440-11「续租表单加选填「续租后装修截止日」，不填沿用原值」）。
+        if (payload.get("fitoutDeadline") != null) terms.put("fitoutDeadline", payload.get("fitoutDeadline"));
         terms = withPriorRent(terms, contract.rentTerms(), YearMonth.from(contract.expiryDate()));
         Long target = agreedDeposit ? contract.depositCent() : Long.valueOf(depositFor(terms, months));
         Map<String, Object> adj = agreedDeposit ? null : registerDepositDelta(contract, contract.id(), change.id(), target,
@@ -1972,6 +1986,7 @@ public class ContractService implements com.complex.platform.finance.Termination
                 Instant.now(), contract.reviewId());
         ContractRecord renewed = repository.saveContract(withSnapshot(draft, buildSnapshot(draft, months)));
         int billed = scheduleTermBills(renewed, YearMonth.from(contract.expiryDate()), "renewal:" + change.id(), true);
+        if (fitoutKeyDates != null) fitoutKeyDates.replace(renewed.id(), renewed.merchantId(), payload);   // 440-R3：续租另约定了新日期跟着换
         auditEventService.recordSuccess("contract.renewed", "contract.change.manage", "contract", contract.id(),
                 null, change.id(), Map.of("expiry_date", renewed.expiryDate().toString(),
                         "deposit_delta_cent", adj == null ? 0L : adj.get("deltaCent"), "rent_bills", billed));

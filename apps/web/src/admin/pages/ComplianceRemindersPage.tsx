@@ -14,11 +14,15 @@ import type { AdminPageProps, MerchantAdmissionRow } from "../types";
 // 合规到期台账域内枚举中文（全局状态表未含的日期类型/来源/严重度，页内映射；状态码走全局表兜底）。
 // 第十八批 AN 段 258-R2：日期类型对齐后端闭集（ComplianceService CONTRACT_DATE_TYPES、V028 chk_contract_key_dates_type）。
 const DATE_TYPE_LABELS: Record<string, string> = {
-  contract_start: "合同开始", contract_end: "合同到期", renewal_notice: "续约通知", deposit_return: "押金退还", rent_free_end: "免租期结束", custom: "其他",
+  contract_start: "合同开始", contract_end: "合同到期", renewal_notice: "续约通知", deposit_return: "押金退还", rent_free_end: "免租期结束",
+  fitout_deadline: "装修截止日",   // 第十八批 DB 段 440-R3：合同生效时自动生成，补录也可选
+  custom: "其他",
 };
 // 第十八批 E 段第 22 条：证照类型对齐后端九类闭集（与商户专区「我的证照」共用一份）。
 const ITEM_TYPE_LABELS = COMPLIANCE_ITEM_TYPE_LABELS;
 const ITEM_TYPES = Object.keys(COMPLIANCE_ITEM_TYPE_LABELS);
+// 第十八批 DB 段 440-R3（裁决 103 问 2「提前量按类型单独配」）：类型配置表另含装修截止日；宽限只对证照或资质（PGM:531），保险与装修截止日不适用。
+const NO_GRACE = ["insurance", "fitout_deadline"];
 const SEVERITY_LABELS: Record<string, string> = { high: "高", medium: "中", low: "低" };
 const SOURCE_LABELS: Record<string, string> = { contract: "合同派生", license: "证照派生", manual: "人工录入", system: "系统生成" };
 const cLabel = (map: Record<string, string>, code: string | null | undefined) => (code ? map[code] ?? code : "-");
@@ -166,9 +170,9 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
     try {
       await api.put(`/api/v1/compliance/item-type-configs/${configEditing}`, {
         idempotency_key: `citc-${configEditing}-${Date.now()}`,
-        grace_days: configEditing === "insurance" ? null : numOrNull(configForm.graceDays),
-        grace_min_days: configEditing === "insurance" ? null : numOrNull(configForm.graceMinDays),
-        grace_max_days: configEditing === "insurance" ? null : numOrNull(configForm.graceMaxDays),
+        grace_days: NO_GRACE.includes(configEditing) ? null : numOrNull(configForm.graceDays),
+        grace_min_days: NO_GRACE.includes(configEditing) ? null : numOrNull(configForm.graceMinDays),
+        grace_max_days: NO_GRACE.includes(configEditing) ? null : numOrNull(configForm.graceMaxDays),
         warning_months: numOrNull(configForm.warningMonths),
         warning_min_months: numOrNull(configForm.warningMinMonths),
         warning_max_months: numOrNull(configForm.warningMaxMonths),
@@ -263,7 +267,7 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
 
         <div className="admin-form-grid" data-testid="compliance-scan-form">
           <label>扫描基准日（留空=今日）<input type="date" data-testid="compliance-scan-date" value={scanForm.scanDate} onChange={(e) => setScanForm({ ...scanForm, scanDate: e.target.value })} /></label>
-          <label>提前天数（只对合同关键日期生效，证照按类型配置）<input data-testid="compliance-scan-lookahead" value={scanForm.lookaheadDays} onChange={(e) => setScanForm({ ...scanForm, lookaheadDays: e.target.value })} /></label>
+          <label>提前天数（只对合同关键日期生效，证照与装修截止日按类型配置）<input data-testid="compliance-scan-lookahead" value={scanForm.lookaheadDays} onChange={(e) => setScanForm({ ...scanForm, lookaheadDays: e.target.value })} /></label>
           <PermissionButton permissionsState={effectivePermissions} permissions={REMINDER_SCAN} data-testid="compliance-scan" onClick={() => void scanReminders()}>扫描生成提醒</PermissionButton>
         </div>
 
@@ -403,18 +407,18 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
           <label>证照编号<input data-testid="compliance-renew-doc" value={renewForm.documentNo} onChange={(e) => setRenewForm({ ...renewForm, documentNo: e.target.value })} /></label>
         </FormModal>
 
-        <h3>按证照类型配置宽限期与预警提前量</h3>
-        <p className="admin-hint">证照或资质到期后可申请的宽限天数、到期预警提前月数，按证照类型全平台统一配置，值须与上下限同时配置；预警未配置按出厂提前 3 个月，宽限期未配置的类型不能申请；保险不适用宽限期。</p>
+        <h3>按类型配置宽限期与预警提前量</h3>
+        <p className="admin-hint">证照或资质到期后可申请的宽限天数、到期预警提前月数，按类型全平台统一配置，值须与上下限同时配置；预警未配置按出厂提前 3 个月，宽限期未配置的类型不能申请；保险与装修截止日不适用宽限期。</p>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="compliance-type-config-table">
-            <thead><tr><th>证照类型</th><th>宽限天数（下限～上限）</th><th>预警提前月数（下限～上限）</th><th>操作</th></tr></thead>
+            <thead><tr><th>类型</th><th>宽限天数（下限～上限）</th><th>预警提前月数（下限～上限）</th><th>操作</th></tr></thead>
             <tbody>
-              {ITEM_TYPES.map((type) => {
+              {[...ITEM_TYPES, "fitout_deadline"].map((type) => {
                 const config = typeConfigs.find((row) => row.itemType === type) ?? { itemType: type };
                 return (
                   <tr key={type} data-testid={`compliance-type-config-row-${type}`}>
-                    <td>{ITEM_TYPE_LABELS[type]}</td>
-                    <td>{type === "insurance" ? "不适用" : bounds(config.graceDays, config.graceMinDays, config.graceMaxDays, " 天")}</td>
+                    <td>{ITEM_TYPE_LABELS[type] ?? DATE_TYPE_LABELS[type]}</td>
+                    <td>{NO_GRACE.includes(type) ? "不适用" : bounds(config.graceDays, config.graceMinDays, config.graceMaxDays, " 天")}</td>
                     <td>{bounds(config.warningMonths, config.warningMinMonths, config.warningMaxMonths, " 个月")}</td>
                     <td><PermissionButton permissionsState={effectivePermissions} permissions={EXPIRY_MANAGE} data-testid={`compliance-type-config-edit-${type}`} onClick={() => openConfigEditor(config)}>编辑</PermissionButton></td>
                   </tr>
@@ -425,7 +429,7 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
         </div>
         <FormModal
           open={configEditing !== null}
-          title={`按证照类型配置 · ${configEditing ? ITEM_TYPE_LABELS[configEditing] : ""}`}
+          title={`按类型配置 · ${configEditing ? ITEM_TYPE_LABELS[configEditing] ?? DATE_TYPE_LABELS[configEditing] : ""}`}
           description="每组三项（值、下限、上限）同时填写或同时留空，且 0 ≤ 下限 ≤ 值 ≤ 上限；预警三项留空即按出厂提前 3 个月。"
           testId="compliance-type-config-modal"
           submitTestId="compliance-type-config-submit"
@@ -434,7 +438,7 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
           onClose={() => setConfigEditing(null)}
           onSubmit={() => void saveConfig()}
         >
-          {configEditing !== "insurance" ? (
+          {!NO_GRACE.includes(configEditing ?? "") ? (
             <>
               <label>宽限天数<input type="number" data-testid="compliance-type-config-grace-days" value={configForm.graceDays} onChange={(e) => setConfigForm({ ...configForm, graceDays: e.target.value })} /></label>
               <label>宽限天数下限<input type="number" data-testid="compliance-type-config-grace-min-days" value={configForm.graceMinDays} onChange={(e) => setConfigForm({ ...configForm, graceMinDays: e.target.value })} /></label>

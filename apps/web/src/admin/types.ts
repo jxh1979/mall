@@ -1,4 +1,4 @@
-// 文件版本：V0.40
+// 文件版本：V0.41
 export type AdminUser = {
   id: string;
   username: string;
@@ -941,6 +941,7 @@ export type BusinessMetricSnapshotRow = {
   businessDate?: string;
   segmentType?: string;
   segmentId?: string | null;
+  segmentName?: string | null;
   actualValue?: number | string;
   baselineValue?: number | string;
   varianceRate?: number | string;
@@ -1401,6 +1402,7 @@ export type MerchantZoneContractRow = {
   merchantId?: string;
   effectiveDate?: string;
   expiryDate?: string;
+  fitoutDeadline?: string | null;
   lifecycleStatus?: string;
   depositCent?: number | null;
   projectId?: string;

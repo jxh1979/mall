@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityResultRecord;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityTaskRecord;
@@ -152,8 +152,15 @@ public interface AnalyticsRepository {
      * 车位(parking)单列不与铺位混算;容器类(楼栋/楼层/区块)与公共区域面积重叠/不出租,不进分母。
      * 已租=有生效合同覆盖当日;已签待交=绑定待生效合同、或已生效但未到生效日的合同(SpaceRentalDerivationSql.SIGNED_PENDING_LATERAL,
      * 与铺位看板同口径,第十八批 CE 段 403-R1;不算已租,单列)。
+     * 第十八批 DB 段 437-R1：另出空置面积（可租铺位中既不算已租、也不是已签待交）；439-R1：按空间所属项目分组
+     * （键＝项目编号，空间无项目的归空串键，只进平台合计）。
      */
-    AnalyticsRecords.OccupancyAreas occupancyAreas(LocalDate asOf);
+    Map<String, AnalyticsRecords.OccupancyAreas> occupancyAreasByProject(LocalDate asOf);
+
+    /** 全平台出租面积盘＝各项目之和（便捷读法）。 */
+    default AnalyticsRecords.OccupancyAreas occupancyAreas(LocalDate asOf) {
+        return AnalyticsRecords.OccupancyAreas.sum(occupancyAreasByProject(asOf).values());
+    }
 
     /** HP-P01：各项目该营业日的停车看板事实（无停车数据的项目不出现）。 */
     Map<String, AnalyticsRecords.ParkingDayFacts> parkingDayFacts(LocalDate businessDate);
@@ -497,6 +504,89 @@ public interface AnalyticsRepository {
         return Map.of();
     }
 
+    // 第十八批 DB 段 439-R2（裁决 M737-iter1「汇总按项目拆分」）：指标快照项目段取数——与上列平台口径同谓词、同营业日窗，
+    // 键＝真实项目编号，项目为空的行只进平台段（不出）。default 空供测试替身。
+
+    default Map<String, BigDecimal> countAmusementVerificationSuccessByProject(LocalDate businessDate) {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> countTicketVerificationSuccessByProject(LocalDate businessDate) {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> countTicketVerificationRejectedByProject(LocalDate businessDate) {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> countTicketIssuedByProject(LocalDate businessDate) {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> sumTicketRevenueCentsByProject(LocalDate businessDate, String windowDomain) {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> sumTicketRefundCentsByProject(LocalDate businessDate, String windowDomain) {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> sumInventoryBalanceByProject() {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> countLowStockByProject() {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> countManualBackfillByProject(LocalDate businessDate, String windowDomain) {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> arCollectedCentsBetweenByProject(java.time.Instant start, java.time.Instant end) {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> arReceivableDueCentsBetweenByProject(LocalDate monthStart, LocalDate endExclusive) {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> countExpiringContractsByProject(LocalDate asOf, int windowDays) {
+        return Map.of();
+    }
+
+    default Map<String, AnalyticsRecords.WorkOrderSla> workOrderSlaByProject(java.time.Instant start, java.time.Instant end,
+            java.time.Instant asOf) {
+        return Map.of();
+    }
+
+    default Map<String, Map<String, BigDecimal>> energyConsumptionByProjectAndType(java.time.Instant start, java.time.Instant end) {
+        return Map.of();
+    }
+
+    default Map<String, BigDecimal> countAbnormalReadingsByProject(java.time.Instant start, java.time.Instant end) {
+        return Map.of();
+    }
+
+    default Map<String, AnalyticsRecords.LeasingFunnel> leasingFunnelByProject(LocalDate businessDate, String windowDomain) {
+        return Map.of();
+    }
+
+    /** 439-R2 收尾：在用项目（projects 状态为启用）编号，项目段可加类指标按它补 0。 */
+    default java.util.List<String> activeProjectIds() {
+        return java.util.List.of();
+    }
+
+    /** 439-R2 收尾：项目编号→名称（全部状态，停用项目的历史行也有名字），集团总览项目列用。 */
+    default Map<String, String> projectNames() {
+        return Map.of();
+    }
+
+    /** 第十八批 DB 段 J438-06：出租与到期页车位出租明细（as-of 时点；projectIds 同 listVacantSpaces）。 */
+    default AnalyticsRecords.ParkingRentalDetail parkingRentalDetail(LocalDate asOf, java.util.Collection<String> projectIds) {
+        return new AnalyticsRecords.ParkingRentalDetail(List.of(), List.of());
+    }
+
     /** count(supervisor_review_decisions pending) + count(analytics_risk_alerts open)——待复核；无 merchant_id，仅平台口径。 */
     BigDecimal countPendingReview();
 
@@ -528,8 +618,7 @@ public interface AnalyticsRepository {
     }
 
     /**
-     * 某经营日、某 project_id 下有 ETL 商户口径快照的去重商户数（segment_type='merchant'，按 project 归属）。
-     * 单综合体默认全部商户归该综合体 → 等于 countMerchantsWithEtlSnapshot；多综合体按 project 归属拆分。
+     * 某经营日某项目下有 ETL 商户分项目快照（segment_type='merchant_project'，segment_id＝商户|项目）的去重商户数（第十八批 DB 段 J439-08，PGM:445）。
      */
     default long countMerchantsWithEtlSnapshotByProject(LocalDate businessDate, String projectId) {
         return countMerchantsWithEtlSnapshot(businessDate);

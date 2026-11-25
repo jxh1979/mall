@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -44,7 +44,7 @@ class DashboardAggregationJobNetRevenueTests {
         CapturingAnalyticsRepository repository = new CapturingAnalyticsRepository();
         repository.occupancy = new AnalyticsRecords.OccupancyAreas(
                 new BigDecimal("1000"), new BigDecimal("800"), new BigDecimal("120"),
-                new BigDecimal("200"), new BigDecimal("50"), new BigDecimal("1250"));
+                new BigDecimal("200"), new BigDecimal("50"), new BigDecimal("1250"), new BigDecimal("80"));
         repository.expiringContracts = 7;
 
         new DashboardAggregationJob(repository).refreshSnapshots(BUSINESS_DATE);
@@ -52,6 +52,8 @@ class DashboardAggregationJobNetRevenueTests {
         assertThat(repository.upserts.get(DashboardAggregationJob.OCC_RATE + "|platform")).isEqualByComparingTo("0.6400");
         assertThat(repository.upserts.get(DashboardAggregationJob.OCC_TOTAL_AREA + "|platform")).isEqualByComparingTo("1250");
         assertThat(repository.upserts.get(DashboardAggregationJob.OCC_SIGNED_PENDING_AREA + "|platform")).isEqualByComparingTo("120");
+        // 第十八批 DB 段 437-R1：空置面积照仓储单列的值写，不用可租减已租。
+        assertThat(repository.upserts.get(DashboardAggregationJob.OCC_VACANT_AREA + "|platform")).isEqualByComparingTo("80");
         assertThat(repository.upserts.get(DashboardAggregationJob.OCC_PARKING_RATE + "|platform")).isEqualByComparingTo("0.2500");
         assertThat(repository.upserts.get(DashboardAggregationJob.CONTRACT_EXPIRING_90D + "|platform")).isEqualByComparingTo("7");
 
@@ -69,7 +71,7 @@ class DashboardAggregationJobNetRevenueTests {
     void parkingMetricsEmittedFromDayFactsAndRentalRateCountsSpaces() {
         CapturingAnalyticsRepository repository = new CapturingAnalyticsRepository();
         repository.occupancy = new AnalyticsRecords.OccupancyAreas(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                new BigDecimal("10"), new BigDecimal("4"), BigDecimal.ZERO);
+                new BigDecimal("10"), new BigDecimal("4"), BigDecimal.ZERO, BigDecimal.ZERO);
         repository.parkingFacts = Map.of(
                 "p1", new AnalyticsRecords.ParkingDayFacts(100, 200, 30, 100, 3, 1, 4, 390, 20_800),
                 "p2", new AnalyticsRecords.ParkingDayFacts(50, 50, 10, 50, 1, 0, 1, 30, 200));
@@ -82,6 +84,11 @@ class DashboardAggregationJobNetRevenueTests {
         assertThat(repository.upserts.get("parking.credit_share|platform")).isEqualByComparingTo("0.2500");
         assertThat(repository.upserts.get("parking.avg_stay_minutes|platform")).isEqualByComparingTo("84.00");
         assertThat(repository.upserts.get(DashboardAggregationJob.OCC_PARKING_RATE + "|platform")).isEqualByComparingTo("0.4000");
+        // 第十八批 DB 段 439-R1：每个项目按同一公式另写项目段，不写合成项目 project_1。
+        assertThat(repository.upserts.get("parking.utilization_rate|project:p1")).isEqualByComparingTo("0.5000");
+        assertThat(repository.upserts.get("parking.utilization_rate|project:p2")).isEqualByComparingTo("1.0000");
+        assertThat(repository.upserts.get("parking.revenue|project:p1")).isEqualByComparingTo("20800");
+        assertThat(repository.upserts.keySet()).noneMatch(key -> key.startsWith("parking.") && key.endsWith("|project:project_1"));
 
         CapturingAnalyticsRepository zero = new CapturingAnalyticsRepository();
         new DashboardAggregationJob(zero).refreshSnapshots(BUSINESS_DATE);
@@ -176,7 +183,8 @@ class DashboardAggregationJobNetRevenueTests {
         repository.energyByType = Map.of("electricity", new BigDecimal("100.5"), "water", new BigDecimal("8"));
         repository.abnormalReadings = 3;
         repository.occupancy = new AnalyticsRecords.OccupancyAreas(
-                new BigDecimal("201"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("999"));
+                new BigDecimal("201"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("999"),
+                BigDecimal.ZERO);
 
         new DashboardAggregationJob(repository).refreshSnapshots(BUSINESS_DATE);
 
@@ -305,13 +313,30 @@ class DashboardAggregationJobNetRevenueTests {
         new DashboardAggregationJob(repository).refreshSnapshots(BUSINESS_DATE);
         assertThat(repository.upserts).doesNotContainKey(DashboardAggregationJob.REVENUE_PER_SQM + "|platform");
 
-        // 配置面积 1000㎡ → per_sqm = 100000 / 1000 = 100.00（平台 + project 两口径）。
-        repository.operatingParams = new OperatingParamsRecord("project_1", new BigDecimal("1000"), "active",
-                Instant.parse("2026-06-18T00:00:00Z"), Instant.parse("2026-06-18T00:00:00Z"));
+        // 配置面积 1000㎡ → per_sqm = 100000 / 1000 = 100.00（平台口径；第十八批 DB 段 439-R2 起项目段按真实项目写，本例没有商户分项目数据，不出项目段）。
+        repository.operatingParams.add(new OperatingParamsRecord("project_1", new BigDecimal("1000"), "active",
+                Instant.parse("2026-06-18T00:00:00Z"), Instant.parse("2026-06-18T00:00:00Z")));
         repository.upserts.clear();
         new DashboardAggregationJob(repository).refreshSnapshots(BUSINESS_DATE);
         assertThat(repository.upserts.get(DashboardAggregationJob.REVENUE_PER_SQM + "|platform")).isEqualByComparingTo("100.00");
-        assertThat(repository.upserts.get(DashboardAggregationJob.REVENUE_PER_SQM + "|project:project_1")).isEqualByComparingTo("100.00");
+        assertThat(repository.upserts).doesNotContainKey(DashboardAggregationJob.REVENUE_PER_SQM + "|project:project_1");
+    }
+
+    // 第十八批 DB 段 J439-15（与平台出租率「面积先加总再除」同理）：平台段坪效＝平台净收入÷各综合体可经营面积之和。
+    // 修复前只读 project_1 的面积，录了真实综合体编号时平台坪效不产出（断言即红）。
+    @Test
+    void platformPerSqmDividesNetBySumOfAllComplexAreas() {
+        CapturingAnalyticsRepository repository = new CapturingAnalyticsRepository();
+        repository.ticketRevenue = new BigDecimal("100000");
+        repository.ticketAllocated = orderedMap("merchant_a", "100000"); // 平台 net = Σ商户 net = 100000。
+        Instant at = Instant.parse("2026-06-18T00:00:00Z");
+        repository.operatingParams.add(new OperatingParamsRecord("P1", new BigDecimal("1000"), "active", at, at));
+        repository.operatingParams.add(new OperatingParamsRecord("P2", new BigDecimal("3000"), "active", at, at));
+
+        new DashboardAggregationJob(repository).refreshSnapshots(BUSINESS_DATE);
+
+        // 100000 ÷ (1000 + 3000) ＝ 25.00
+        assertThat(repository.upserts.get(DashboardAggregationJob.REVENUE_PER_SQM + "|platform")).isEqualByComparingTo("25.00");
     }
 
     @Test
@@ -474,29 +499,99 @@ class DashboardAggregationJobNetRevenueTests {
                 .isEqualByComparingTo("0");
     }
 
+    /**
+     * 第十八批 DB 段 437-R1、439-R1（BSM:1829「本项目拥有的铺位总面积」；裁决 M737-iter1「汇总按项目拆分」）：出租类按真实项目写项目段，
+     * 平台段＝各项目之和；空间无项目的（空串键）只进平台段；不写合成项目 project_1。
+     */
     @Test
-    void etlEmitsProjectSegmentRowsMirroringPlatformTotalsForSingleComplex() {
-        // ⑤ 集团多项目 ETL：refreshSnapshots 在 platform/merchant 维度之外，按 project_id 落 segment_type='project' 行。
-        // 单综合体默认全部归 DEFAULT_PROJECT_ID，project 口径值 = 平台口径合计（口径与现状一致，不伪造多 project）。
+    void occupancyWrittenPerRealProjectAndPlatformIsTheSum() {
         CapturingAnalyticsRepository repository = new CapturingAnalyticsRepository();
-        repository.ticketRevenue = new BigDecimal("100000");
-        repository.ticketRefund = new BigDecimal("10000");
-        // 2d-3：售票分摊到商户，平台=Σ商户=185000。
-        repository.ticketAllocated = orderedMap("merchant_a", "70000", "merchant_b", "30000");
-        repository.ticketRefundByMerchant = orderedMap("merchant_a", "7000", "merchant_b", "3000");
-        repository.barRevenue = orderedMap("merchant_a", "80000", "merchant_b", "20000");
-        repository.barRefund = orderedMap("merchant_a", "5000");
+        repository.occupancyByProject = new LinkedHashMap<>();
+        repository.occupancyByProject.put("P1", new AnalyticsRecords.OccupancyAreas(new BigDecimal("200"), new BigDecimal("100"),
+                BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("200"), new BigDecimal("100")));
+        repository.occupancyByProject.put("P2", new AnalyticsRecords.OccupancyAreas(new BigDecimal("200"), BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("200"), new BigDecimal("200")));
+        repository.occupancyByProject.put("", new AnalyticsRecords.OccupancyAreas(new BigDecimal("50"), BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("50"), new BigDecimal("50")));
 
         new DashboardAggregationJob(repository).refreshSnapshots(BUSINESS_DATE);
 
-        String projectId = DashboardAggregationJob.DEFAULT_PROJECT_ID;
-        // project 口径 net == 平台口径 net == 185000（同一综合体合计，不漂移）。
-        assertThat(repository.upserts.get(netKey("project:" + projectId)))
-                .isEqualByComparingTo(repository.upserts.get(netKey("platform")))
-                .isEqualByComparingTo("185000");
-        // project 口径同时覆盖售票实付平台合计 100000。
-        assertThat(repository.upserts.get(DashboardAggregationJob.REVENUE_TICKET + "|project:" + projectId))
-                .isEqualByComparingTo("100000");
+        assertThat(repository.upserts.get(DashboardAggregationJob.OCC_RATE + "|project:P1")).isEqualByComparingTo("0.5000");
+        assertThat(repository.upserts.get(DashboardAggregationJob.OCC_RATE + "|project:P2")).isEqualByComparingTo("0.0000");
+        assertThat(repository.upserts.get(DashboardAggregationJob.OCC_VACANT_AREA + "|project:P2")).isEqualByComparingTo("200");
+        assertThat(repository.upserts.get(DashboardAggregationJob.OCC_PARKING_RATE + "|project:P1")).isEqualByComparingTo("1.0000");
+        assertThat(repository.upserts).doesNotContainKey(DashboardAggregationJob.OCC_PARKING_RATE + "|project:P2");
+        assertThat(repository.upserts.get(DashboardAggregationJob.OCC_TOTAL_AREA + "|platform")).isEqualByComparingTo("450");
+        assertThat(repository.upserts.get(DashboardAggregationJob.OCC_VACANT_AREA + "|platform")).isEqualByComparingTo("350");
+        assertThat(repository.upserts.get(DashboardAggregationJob.OCC_RATE + "|platform")).isEqualByComparingTo("0.2222");
+        assertThat(repository.upserts.keySet()).noneMatch(key -> key.endsWith("|project:") || key.endsWith("|project:project_1"));
+    }
+
+    /**
+     * 第十八批 DB 段 439-R2（PGM:448「只逐个勾选了项目的人，只能分别查看被选中项目各自的数据。」；裁决 M737-iter1「汇总按项目拆分」）：
+     * 收入按「商户|项目」求和到项目，核销率按本项目核销数÷发放数，游乐客流取按综合体计数；不再把平台合计写成合成项目 project_1；
+     * 来源不带项目归属的会员新增只出平台段。
+     */
+    @Test
+    void etlWritesProjectSegmentsByRealProjectAndNeverProject1() {
+        CapturingAnalyticsRepository repository = new CapturingAnalyticsRepository();
+        repository.ticketRevenue = new BigDecimal("100000");
+        repository.barRevenue = orderedMap("merchant_a", "85000", "merchant_b", "20000");
+        repository.barRevenueByMerchantProject = orderedMap("merchant_a|P1", "80000", "merchant_b|P1", "20000", "merchant_a|P2", "5000");
+        // 净收入其余分量也按「商户|项目」喂齐（售票分摊、售票退款、酒吧退款、合同租金），项目净收入是各分量合成值、不等于酒吧收入。
+        repository.ticketAllocatedByMerchantProject = orderedMap("merchant_a|P1", "30000", "merchant_a|P2", "7000");
+        repository.ticketRefundByMerchantProject = orderedMap("merchant_a|P1", "2000", "merchant_a|P2", "1000");
+        repository.barRefundByMerchantProject = orderedMap("merchant_b|P1", "3000", "merchant_a|P2", "500");
+        repository.contractRentByMerchantProject = orderedMap("merchant_b|P1", "15000", "merchant_c|P2", "9000");
+        // P1 配可经营面积 1000㎡，P2 未配。
+        repository.operatingParams.add(new OperatingParamsRecord("P1", new BigDecimal("1000"), "active",
+                Instant.parse("2026-06-18T00:00:00Z"), Instant.parse("2026-06-18T00:00:00Z")));
+        repository.verifyDoneByProject = orderedMap("P1", "30", "P2", "10");
+        repository.issuedByProject = orderedMap("P1", "120", "P2", "40");
+        repository.amusementByProject = orderedMap("P1", "42");
+
+        new DashboardAggregationJob(repository).refreshSnapshots(BUSINESS_DATE);
+
+        // P1：售票 30000−2000 ＋ 酒吧 (80000+20000)−3000 ＋ 租金 15000 ＝ 140000；P2：售票 7000−1000 ＋ 酒吧 5000−500 ＋ 租金 9000 ＝ 19500。
+        assertThat(repository.upserts.get(netKey("project:P1"))).isEqualByComparingTo("140000");
+        assertThat(repository.upserts.get(netKey("project:P2"))).isEqualByComparingTo("19500");
+        // 项目坪效＝该项目净收入÷该项目可经营面积；未配面积的 P2 不产出。
+        assertThat(repository.upserts.get(DashboardAggregationJob.REVENUE_PER_SQM + "|project:P1")).isEqualByComparingTo("140.00");
+        assertThat(repository.upserts).doesNotContainKey(DashboardAggregationJob.REVENUE_PER_SQM + "|project:P2");
+        assertThat(repository.upserts.get(DashboardAggregationJob.REVENUE_BAR + "|project:P1")).isEqualByComparingTo("100000");
+        assertThat(repository.upserts.get(DashboardAggregationJob.REDEMPTION_RATE + "|project:P1")).isEqualByComparingTo("0.2500");
+        assertThat(repository.upserts.get(DashboardAggregationJob.VERIFY_ISSUED + "|project:P2")).isEqualByComparingTo("40");
+        assertThat(repository.upserts.get(DashboardAggregationJob.TRAFFIC_AMUSEMENT + "|project:P1")).isEqualByComparingTo("42");
+        assertThat(repository.upserts.keySet()).noneMatch(key -> key.endsWith("|project:project_1"));
+        assertThat(repository.upserts).doesNotContainKey(DashboardAggregationJob.MEMBER_NEW + "|project:P1");
+    }
+
+    /**
+     * 第十八批 DB 段 439-R2 收尾（基线项目段一直等于最新值、含 0；PGM:448「项目级操作人员只看本项目范围内的 KPI」）：同一营业日重刷时，
+     * 项目本轮归零（分组查询不再出该项目）的可加类指标写 0、不停在旧值；核销率分母 0 照旧记 0、其余比率类分母 0 照旧不产出，来源不带项目归属的照旧不写项目段。
+     */
+    @Test
+    void projectSegmentWritesZeroWhenProjectValueClearsOnRerun() {
+        CapturingAnalyticsRepository repository = new CapturingAnalyticsRepository();
+        repository.activeProjects = List.of("P1");
+        repository.expiringByProject = orderedMap("P1", "2");
+        repository.arAgingByMerchantProject = Map.of("a0_30", orderedMap("merchant_a|P1", "5000"));
+        DashboardAggregationJob job = new DashboardAggregationJob(repository);
+        job.refreshSnapshots(BUSINESS_DATE);
+        assertThat(repository.upserts.get(DashboardAggregationJob.CONTRACT_EXPIRING_90D + "|project:P1")).isEqualByComparingTo("2");
+        assertThat(repository.upserts.get(DashboardAggregationJob.AR_BALANCE + "|project:P1")).isEqualByComparingTo("5000");
+
+        // 合同续签、欠费收清：第二轮对应查询不再出 P1。
+        repository.expiringByProject = Map.of();
+        repository.arAgingByMerchantProject = Map.of();
+        job.refreshSnapshots(BUSINESS_DATE);
+
+        assertThat(repository.upserts.get(DashboardAggregationJob.CONTRACT_EXPIRING_90D + "|project:P1")).as("到期合同续签后项目段归 0")
+                .isEqualByComparingTo("0");
+        assertThat(repository.upserts.get(DashboardAggregationJob.AR_BALANCE + "|project:P1")).as("欠费收清后项目段归 0")
+                .isEqualByComparingTo("0");
+        assertThat(repository.upserts).doesNotContainKey(DashboardAggregationJob.REDEMPTION_RATE + "|project:P1")
+                .doesNotContainKey(DashboardAggregationJob.MEMBER_NEW + "|project:P1");
     }
 
     private static Map<String, BigDecimal> orderedMap(String... keyValues) {
@@ -559,11 +654,13 @@ class DashboardAggregationJobNetRevenueTests {
         }
 
         AnalyticsRecords.OccupancyAreas occupancy = new AnalyticsRecords.OccupancyAreas(
-                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        // 第十八批 DB 段 439-R1：按项目给值时用它；不给时整份 occupancy 记在空串键（空间无项目，只进平台段）。
+        Map<String, AnalyticsRecords.OccupancyAreas> occupancyByProject;
         long expiringContracts = 0;
 
-        public AnalyticsRecords.OccupancyAreas occupancyAreas(LocalDate asOf) {
-            return occupancy;
+        public Map<String, AnalyticsRecords.OccupancyAreas> occupancyAreasByProject(LocalDate asOf) {
+            return occupancyByProject != null ? occupancyByProject : Map.of("", occupancy);
         }
 
         Map<String, AnalyticsRecords.ParkingDayFacts> parkingFacts = Map.of();
@@ -655,6 +752,73 @@ class DashboardAggregationJobNetRevenueTests {
         private Map<String, BigDecimal> contractRent = Map.of();
         private Map<String, BigDecimal> verifyDone = Map.of();
         private Map<String, BigDecimal> ticketIssued = Map.of();
+        // 第十八批 DB 段 439-R2：商户分项目与按项目取数。
+        private Map<String, BigDecimal> barRevenueByMerchantProject = Map.of();
+        private Map<String, BigDecimal> verifyDoneByProject = Map.of();
+        private Map<String, BigDecimal> issuedByProject = Map.of();
+        private Map<String, BigDecimal> amusementByProject = Map.of();
+        private Map<String, BigDecimal> ticketAllocatedByMerchantProject = Map.of();
+        private Map<String, BigDecimal> ticketRefundByMerchantProject = Map.of();
+        private Map<String, BigDecimal> barRefundByMerchantProject = Map.of();
+        private Map<String, BigDecimal> contractRentByMerchantProject = Map.of();
+        // 439-R2 收尾：在用项目、按项目的到期合同与「商户|项目」账龄。
+        private List<String> activeProjects = List.of();
+        private Map<String, BigDecimal> expiringByProject = Map.of();
+        private Map<String, Map<String, BigDecimal>> arAgingByMerchantProject = Map.of();
+
+        @Override
+        public Map<String, BigDecimal> sumTicketAllocatedRevenueByMerchantProject(LocalDate businessDate, String windowDomain) {
+            return ticketAllocatedByMerchantProject;
+        }
+
+        @Override
+        public Map<String, BigDecimal> sumTicketRefundByMerchantProject(LocalDate businessDate, String windowDomain) {
+            return ticketRefundByMerchantProject;
+        }
+
+        @Override
+        public Map<String, BigDecimal> sumBarRefundCentsByMerchantProject(LocalDate businessDate, String windowDomain) {
+            return barRefundByMerchantProject;
+        }
+
+        @Override
+        public Map<String, BigDecimal> sumContractRentReceivableByMerchantProject(LocalDate businessDate, String windowDomain) {
+            return contractRentByMerchantProject;
+        }
+
+        public List<String> activeProjectIds() {
+            return activeProjects;
+        }
+
+        @Override
+        public Map<String, BigDecimal> countExpiringContractsByProject(LocalDate asOf, int windowDays) {
+            return expiringByProject;
+        }
+
+        @Override
+        public Map<String, Map<String, BigDecimal>> arOverdueAgingByMerchantProject(LocalDate asOf) {
+            return arAgingByMerchantProject;
+        }
+
+        @Override
+        public Map<String, BigDecimal> sumBarRevenueCentsByMerchantProject(LocalDate businessDate, String windowDomain) {
+            return barRevenueByMerchantProject;
+        }
+
+        @Override
+        public Map<String, BigDecimal> countTicketVerificationSuccessByProject(LocalDate businessDate) {
+            return verifyDoneByProject;
+        }
+
+        @Override
+        public Map<String, BigDecimal> countTicketIssuedByProject(LocalDate businessDate) {
+            return issuedByProject;
+        }
+
+        @Override
+        public Map<String, BigDecimal> countAmusementVerificationSuccessByProject(LocalDate businessDate) {
+            return amusementByProject;
+        }
 
         @Override
         public void upsertMetricSnapshot(MetricSnapshotKey key, BigDecimal actualValue, String projectionMethod, Instant createdAt) {
@@ -664,6 +828,8 @@ class DashboardAggregationJobNetRevenueTests {
             } else if ("project".equals(key.segmentType())) {
                 // ⑤ 集团多项目 ETL：project 口径单独成键，避免与平台口径互相覆盖。
                 segment = "project:" + key.segmentId();
+            } else if ("merchant_project".equals(key.segmentType())) {
+                segment = "merchant_project:" + key.segmentId();
             } else {
                 segment = "platform";
             }
@@ -733,21 +899,22 @@ class DashboardAggregationJobNetRevenueTests {
             return Map.of();
         }
 
-        private OperatingParamsRecord operatingParams; // null = 未配置面积
+        private final List<OperatingParamsRecord> operatingParams = new java.util.ArrayList<>(); // 空 = 未配置面积
 
         @Override
         public Optional<OperatingParamsRecord> findOperatingParams(String projectId) {
-            return Optional.ofNullable(operatingParams);
+            return operatingParams.stream().filter(params -> params.projectId().equals(projectId)).findFirst();
         }
 
         @Override
         public List<OperatingParamsRecord> listOperatingParams() {
-            return operatingParams == null ? List.of() : List.of(operatingParams);
+            return List.copyOf(operatingParams);
         }
 
         @Override
         public OperatingParamsRecord upsertOperatingParams(OperatingParamsRecord record) {
-            this.operatingParams = record;
+            operatingParams.removeIf(params -> params.projectId().equals(record.projectId()));
+            operatingParams.add(record);
             return record;
         }
 

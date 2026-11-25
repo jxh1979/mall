@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.time.LocalDate;
 import java.util.Map;
@@ -15,6 +15,8 @@ import java.util.Map;
  *   increase: { mode: "ratio"|"amount", value: number, everyMonths: number=12 }（按年递增，可选）
  *   increaseFrom: "yyyy-MM-dd"（递增起算日，可选；缺省＝合同生效日）。第三轮裁决第 3 条「续租/变更录入的月租就是新的基数；原递增条款的周期与比例沿用，
  *     但从续租/变更生效日起重新计期」：续租终审、面积/位置变更子合同写入该日，递增期数自该日起算（免租期仍自合同生效日起算）。
+ *   fitoutDeadline: "yyyy-MM-dd"（装修截止日，可选；第十八批 DB 段 440-R1，BSM:1347「装修截止日……均须录入系统」：只录入留存、
+ *     随租金规则快照固化，不参与本类计算）
  */
 public final class ContractRentMath {
 

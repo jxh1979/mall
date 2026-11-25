@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -289,9 +289,9 @@ class AnalyticsServiceTests {
 
         var group = service.groupOverview();
 
-        assertThat(group.projects()).hasSize(1);
-        var project = group.projects().get(0);
-        assertThat(project.projectId()).isEqualTo("project_1");
+        // 第十八批 DB 段 J439-23：有项目行时，全平台口径的人首行另得全平台合计。
+        assertThat(group.projects()).hasSize(2);
+        var project = group.projects().stream().filter(p -> p.projectId().equals("project_1")).findFirst().orElseThrow();
         assertThat(project.metrics().get("revenue.net").value()).isEqualByComparingTo("120000");
         assertThat(project.metrics().get("traffic.amusement").value()).isEqualByComparingTo("42");
     }
@@ -304,13 +304,44 @@ class AnalyticsServiceTests {
 
         var group = service.groupOverview();
 
-        assertThat(group.projects()).hasSize(2);
+        assertThat(group.projects()).hasSize(3);
         assertThat(group.projects().stream().map(p -> p.projectId()))
-                .containsExactlyInAnyOrder("project_1", "project_2");
+                .containsExactlyInAnyOrder("platform", "project_1", "project_2");
         var p1 = group.projects().stream().filter(p -> p.projectId().equals("project_1")).findFirst().orElseThrow();
         var p2 = group.projects().stream().filter(p -> p.projectId().equals("project_2")).findFirst().orElseThrow();
         assertThat(p1.metrics().get("revenue.net").value()).isEqualByComparingTo("120000");
         assertThat(p2.metrics().get("revenue.net").value()).isEqualByComparingTo("88000");
+    }
+
+    // 第十八批 DB 段 439-R1：真实项目只带出租类等集团目录外的指标时不出行（否则集团总览多出整行「—」）。
+    @Test
+    void groupOverviewSkipsProjectsCarryingNoGroupMetric() {
+        analyticsRepository.upsertMetricSnapshot(metricKey("revenue.net", "project", "project_1"), new BigDecimal("120000"), "etl_aggregate", Instant.now(FIXED_CLOCK));
+        analyticsRepository.upsertMetricSnapshot(metricKey("occupancy.rate", "project", "prj_db439"), new BigDecimal("0.5"), "etl_aggregate", Instant.now(FIXED_CLOCK));
+
+        var group = service.groupOverview("project");
+
+        assertThat(group.projects()).extracting(AnalyticsRecords.GroupProjectRollup::projectId).containsExactly("platform", "project_1");
+    }
+
+    // 第十八批 DB 段 439-R2 收尾（复核意见 2）：待复核只写平台段，真实项目行缺该指标时说明是中文（PGM:287）。
+    @Test
+    void groupOverviewNoteForMissingProjectMetricIsChinese() {
+        analyticsRepository.upsertMetricSnapshot(metricKey("revenue.net", "project", "P1"), new BigDecimal("120000"), "etl_aggregate", Instant.now(FIXED_CLOCK));
+
+        var project = service.groupOverview("project").projects().stream().filter(p -> p.projectId().equals("P1")).findFirst().orElseThrow();
+
+        assertThat(project.metrics().get("risk.pending_review").value()).isNull();
+        assertThat(project.metrics().get("risk.pending_review").note()).doesNotContainPattern("[A-Za-z]");
+    }
+
+    // 第十八批 DB 段 439-R2 收尾（复核意见 7、8）：项目列显示项目名称，不只写编号（已-15、规矩 40）。
+    @Test
+    void groupOverviewShowsProjectName() {
+        analyticsRepository.upsertMetricSnapshot(metricKey("revenue.net", "project", "P1"), new BigDecimal("120000"), "etl_aggregate", Instant.now(FIXED_CLOCK));
+        analyticsRepository.projectNames.put("P1", "甲综合体");
+
+        assertThat(service.groupOverview("project").projects().stream().filter(p -> p.projectId().equals("P1")).findFirst().orElseThrow().projectName()).isEqualTo("甲综合体");
     }
 
     @Test
@@ -343,7 +374,7 @@ class AnalyticsServiceTests {
 
         assertThat(group.groupBy()).isEqualTo("entity");
         assertThat(group.projects()).extracting(AnalyticsRecords.GroupProjectRollup::projectId)
-                .containsExactly("entity_a", "entity_b");
+                .containsExactly("platform", "entity_a", "entity_b");
         var entityA = group.projects().stream().filter(p -> p.projectId().equals("entity_a")).findFirst().orElseThrow();
         assertThat(entityA.metrics().get("revenue.net").value()).isEqualByComparingTo("200000");
     }
@@ -925,7 +956,8 @@ class AnalyticsServiceTests {
                 new BigDecimal("135000"),
                 new BigDecimal("0.70"),
                 Map.of("source", "p2_seed"),
-                now
+                now,
+                null
         ));
         analyticsRepository.merchantSummaries.add(new MerchantSummaryRecord(
                 "merchant_1",
@@ -1233,7 +1265,7 @@ class AnalyticsServiceTests {
         analyticsRepository.projectEntityMap.put("org_b", "entity_a");
         analyticsRepository.projectEntityMap.put("org_c", "entity_b");
 
-        // 普通员工：只有本人项目一行；按主体分组也只并本人项目
+        // 普通员工：只有本人项目一行，没有全平台合计行（J439-23）；按主体分组也只并本人项目
         actAsStaff(plainRole("analytics.group.view"));
         assertThat(controller.getGroupOverview(null).data().projects())
                 .extracting(AnalyticsRecords.GroupProjectRollup::projectId).containsExactly("org_a");
@@ -1248,20 +1280,20 @@ class AnalyticsServiceTests {
         assertThat(ownAndTicked.groupAverages().get("revenue.net").value()).isEqualByComparingTo("90000");
         assertThat(ownAndTicked.projects().get(1).belowBenchmarkMetrics()).containsExactly("revenue.net");
 
-        // 只勾了 org_b、没有其他来源：只有 org_b，本人项目也不出
+        // 只勾了 org_b、没有其他来源：只有 org_b，本人项目与全平台合计行（J439-23）都不出
         actAsStaff(tickedRole("org_b", "analytics.group.view"));
         assertThat(controller.getGroupOverview(null).data().projects())
                 .extracting(AnalyticsRecords.GroupProjectRollup::projectId).containsExactly("org_b");
 
-        // 勾全部的持有人、平台管理员：三行；org_b 按三行的均值（70000）不低于基准
+        // 勾全部的持有人、平台管理员：全平台合计行（J439-23）加三行；org_b 按三行的均值（70000）不低于基准
         actAsStaff(allProjectsRole("analytics.group.view"));
         var all = controller.getGroupOverview(null).data();
-        assertThat(all.projects()).extracting(AnalyticsRecords.GroupProjectRollup::projectId).containsExactly("org_a", "org_b", "org_c");
+        assertThat(all.projects()).extracting(AnalyticsRecords.GroupProjectRollup::projectId).containsExactly("platform", "org_a", "org_b", "org_c");
         assertThat(all.groupAverages().get("revenue.net").value()).isEqualByComparingTo("70000");
-        assertThat(all.projects().get(1).belowBenchmarkMetrics()).isEmpty();
+        assertThat(all.projects().stream().filter(p -> p.projectId().equals("org_b")).findFirst().orElseThrow().belowBenchmarkMetrics()).isEmpty();
         actAs("platform_admin", null, plainRole("analytics.group.view"));
         assertThat(controller.getGroupOverview(null).data().projects())
-                .extracting(AnalyticsRecords.GroupProjectRollup::projectId).containsExactly("org_a", "org_b", "org_c");
+                .extracting(AnalyticsRecords.GroupProjectRollup::projectId).containsExactly("platform", "org_a", "org_b", "org_c");
     }
 
     @Test
@@ -1284,11 +1316,11 @@ class AnalyticsServiceTests {
             assertThat(none.groupAverages()).isEmpty();
         }
 
-        // 项目段只有定时汇总写的 project_1 一行（值即全平台合计）：勾全部的人看得到，普通员工仍是空列表
+        // 项目段只有定时汇总写的 project_1 一行（值即全平台合计）：勾全部的人看得到（另有全平台合计行，J439-23），普通员工仍是空列表
         analyticsRepository.upsertMetricSnapshot(metricKey("revenue.net", "project", "project_1"), new BigDecimal("120000"), "etl_aggregate", Instant.now(FIXED_CLOCK));
         actAsStaff(allProjectsRole("analytics.group.view"));
         assertThat(controller.getGroupOverview(null).data().projects())
-                .extracting(AnalyticsRecords.GroupProjectRollup::projectId).containsExactly("project_1");
+                .extracting(AnalyticsRecords.GroupProjectRollup::projectId).containsExactly("platform", "project_1");
         actAsStaff(plainRole("analytics.group.view"));
         assertThat(controller.getGroupOverview(null).data().projects()).isEmpty();
     }
@@ -1526,11 +1558,11 @@ class AnalyticsServiceTests {
         }
 
         AnalyticsRecords.OccupancyAreas occupancy = new AnalyticsRecords.OccupancyAreas(
-                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
         long expiringContracts = 0;
 
-        public AnalyticsRecords.OccupancyAreas occupancyAreas(LocalDate asOf) {
-            return occupancy;
+        public Map<String, AnalyticsRecords.OccupancyAreas> occupancyAreasByProject(LocalDate asOf) {
+            return Map.of("", occupancy);
         }
 
         public Map<String, AnalyticsRecords.ParkingDayFacts> parkingDayFacts(LocalDate businessDate) {
@@ -1656,6 +1688,7 @@ class AnalyticsServiceTests {
         }
 
         private final Map<String, String> projectEntityMap = new LinkedHashMap<>();
+        private final Map<String, String> projectNames = new LinkedHashMap<>();
         private final List<MetricDefinitionRecord> metricDefinitions = new ArrayList<>();
         private DashboardSnapshotRecord dashboardSnapshot;
         private final List<BusinessMetricSnapshotRecord> businessMetricSnapshots = new ArrayList<>();
@@ -1680,6 +1713,10 @@ class AnalyticsServiceTests {
         @Override
         public Map<String, String> projectBusinessEntityMap() {
             return projectEntityMap;
+        }
+
+        public Map<String, String> projectNames() {
+            return projectNames;
         }
 
         @Override

@@ -1,4 +1,4 @@
-# 统一口径基准 V0.03（跨文档单一权威）
+# 统一口径基准 V0.04（跨文档单一权威）
 
 > **口径修订（2026-08-06 R10）：「人工放行」已废止**——ENUM「核销记录状态」条 明确「**系统不提供人工放行：核销要么成功、要么拒绝或失败，任何岗位、任何权限都不能以人工方式让一笔不满足规则的核销通过**」（DEC-CFG-2026-08-03-12 / DEC-R6-08）。本文原有的「人工放行」取值、端点、按钮、指标、权限点与复核类型**一律废止**，废止处就地标注「原含『人工放行』，已废止·见文首口径」；已实现的端点、权限点与状态取值待代码轮下线，期间不得新增调用、不得新写入。**注意**：合同或基础定义违规被卡住后「由更高级审核放行」的准入场景仍然存在，那是准入阻断的升级放行，与核销域无关，不得回读为「可以人工放行一笔核销」。
 
@@ -153,9 +153,9 @@
 
 ### D14.5 多综合体隔离术语（project_id scoped 通道）
 - **project_id scoped 读通道**：按 `project_id` 做行级隔离的只读通道（隔离闸口 AC-ISO-1，与 CSV `scope_source=project_id` 对齐）。
-- **单综合体（单 project）退化口径**：单综合体下全部归 `DEFAULT_PROJECT_ID`，`project_id` 恒定，project 维 rollup = 平台口径合计（口径与现状一致，**不伪造多 project**）。
+- **project 维口径**：project 维按真实项目编号写（第十八批 DB 段第 439 条起不再把平台合计写成合成项目 `project_1`），来源不带项目归属的指标只出平台口径（**不伪造项目值**）。
 - **多综合体推广前置**：推广到多综合体前必须补 scoped 读（各域按 project_id 行级隔离，仅命中本 project 数据）。
-- 实证：`JdbcTraceabilityRepository`（project_id 行级 scoped 读，AC-ISO-1）、`Customer/Wecom/Inventory/AmusementSafety JdbcIntegrationTests`（P2 多综合体 project_id scoped 读通道按行级隔离）、`AnalyticsServiceTests`/`DashboardAggregationJobNetRevenueTests`（单综合体单 project rollup 不伪造）。
+- 实证：`JdbcTraceabilityRepository`（project_id 行级 scoped 读，AC-ISO-1）、`Customer/Wecom/Inventory/AmusementSafety JdbcIntegrationTests`（P2 多综合体 project_id scoped 读通道按行级隔离）、`DashboardAggregationJobNetRevenueTests.etlWritesProjectSegmentsByRealProjectAndNeverProject1`（project 维按真实项目编号写、不写合成项目 project_1，会员新增不出项目段）。
 
 ### D14.6 异常责任链术语（risk_alerts 5 态 + 关闭必须有结论）
 - **risk_alerts 5 态状态机**：**open → handling → escalated → resolved / dismissed**（领取/转派均落 handling，升级落 escalated，终态为 resolved 或 dismissed）。
@@ -196,3 +196,4 @@
 | 2026-07-22 | 增 | 新增 D15 全局金额精度/并发/考勤时区/留痕保存/导出脱敏加密/金额变动短信 + 最低消费绝对不按人数 | 用户 2026-07-22 IR 铁律提取轮拍板 8 项跨域口径，同步三份最终解释权业务 HTML（10 处）；防止金额舍入/分账尾差、并发幂等、考勤时区、留痕保存期、导出脱敏加密、金额变动短信各文档写散 |
 | 2026-11-17 | 改 | 版本由历史标题 V0.1（统一格式对应 V0.01）递增为 V0.02；D15.1「补数式拆分不产生尾差」的例子「分红劈分链」改为「分红主理人应得之后的扣除链」，并补分红三方劈分各自四舍五入、尾差单列（第十八批 AQ 段第 234 条 234-R2，迁移 V643） | 代码现状：`DividendMath` 劈分改为各方各自四舍五入、尾差单列；BSM:1757「多方分配产生的非涉税尾差单独留痕，并由该笔业务实际承担结算责任的主体承担」 |
 | 2026-11-24 | 改 | 版本 V0.02 → V0.03；D14.2「over_capacity（超容）」条按现码改：软上限处置方式为「仅提示」（`warn_only`）时不生成异常事件，硬上限一律落事件；实证补 `AmusementSoftCapacityDisposalJdbcTests` | 第十八批 CF 段第 409 条 409-R1；BSM:1267 |
+| 2026-12-06 | 改 | 版本 V0.03 → V0.04；D14.5「单综合体（单 project）退化口径」条按现码改为「project 维按真实项目编号写，来源不带项目归属的指标只出平台口径」；实证由 `AnalyticsServiceTests`/`DashboardAggregationJobNetRevenueTests`（单综合体单 project rollup 不伪造）换为 `DashboardAggregationJobNetRevenueTests.etlWritesProjectSegmentsByRealProjectAndNeverProject1` | 第十八批 DB 段第 439 条 439-R2 |

@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -69,6 +69,8 @@ export function MerchantZoneContractsPage({ api, setGlobalError, setActionResult
       fields: [
         { label: "合同", value: row.id },
         { label: "租期", value: `${cnDate(row.effectiveDate)} ~ ${cnDate(row.expiryDate)}` },
+        // 第十八批 DB 段 440-R3（推出项 J440-04；BSM:1323「我的合同（关键条款、租期、到期情况）」）：只读显示，未约定「—」。
+        { label: "装修截止日", value: cnDate(row.fitoutDeadline) },
         {
           label: "空间",
           value: (row.spaceIds ?? []).length > 0 ? (row.spaceIds ?? []).join("、") : "—",

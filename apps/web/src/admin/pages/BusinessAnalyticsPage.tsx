@@ -171,8 +171,9 @@ export function BusinessAnalyticsPage({ api, setActionResult, setGlobalError, na
   const [timeline, setTimeline] = React.useState<AnomalyDispositionEventRow[]>([]);
   const [timelineLoading, setTimelineLoading] = React.useState(false);
 
+  // 第十八批 DB 段 J439-21（已-15「改成店名、人名、单号、百分比」、规矩 40）：项目段写项目名称，取不到照旧写编号。
   function segmentLabel(row: BusinessMetricSnapshotRow) {
-    return row.segmentType === "platform" || !row.segmentType ? "平台" : `${formatBusinessStatus(row.segmentType)}:${row.segmentId ?? "-"}`;
+    return row.segmentType === "platform" || !row.segmentType ? "平台" : `${formatBusinessStatus(row.segmentType)}:${row.segmentName ?? row.segmentId ?? "-"}`;
   }
 
   function openSnapshotDetail(row: BusinessMetricSnapshotRow) {

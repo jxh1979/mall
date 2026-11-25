@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.07
+// 文件版本：V0.08
 import org.springframework.beans.factory.annotation.Value;
 
 import com.complex.platform.analytics.AnalyticsRecords.MetricSnapshotKey;
@@ -26,6 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
  * analytics_business_metric_snapshots（metric_key + period_type + business_date + segment_type + segment_id）。
  * 平台口径 segment_type='platform'、segment_id=NULL；商户口径 segment_type='merchant'、segment_id=merchant_id；
  * 18F 第 80 条商户分项目口径 segment_type='merchant_project'、segment_id=商户编号|项目编号。
+ * 第十八批 DB 段 439（裁决 M737-iter1「汇总按项目拆分」）：项目口径 segment_type='project'、segment_id=真实项目编号；
+ * 来源不带综合体项目归属的指标只出平台段。
  * 源表无 merchant_id 的指标只产出平台口径行，商户登录读不到（按"不伪造"返回 null）。
  */
 @Component
@@ -69,6 +71,8 @@ public class DashboardAggregationJob {
     static final String OCC_TOTAL_AREA = "occupancy.total_area";
     static final String OCC_LEASED_AREA = "occupancy.leased_area";
     static final String OCC_SIGNED_PENDING_AREA = "occupancy.signed_pending_area";
+    // 第十八批 DB 段 437-R1（ENUM:259「不混作空置或已交付」）：空置面积＝可租铺位中既不算已租、也不是已签待交的面积，后端单列。
+    static final String OCC_VACANT_AREA = "occupancy.vacant_area";
     static final String OCC_PARKING_RATE = "occupancy.parking_rate";
     // HP-P01 停车场（BSM「停车场」章「连接经营看板」；第十二批操作员裁决补充第 6、7 条），与车位出租率并列，平台口径、分母 0 不产出。
     static final String PARKING_UTILIZATION_RATE = "parking.utilization_rate";   // 车位使用率＝当日回传在场合计÷车位合计
@@ -115,10 +119,17 @@ public class DashboardAggregationJob {
     static final String PROJECTION_ETL = "etl_aggregate";
 
     /**
-     * ⑤ 集团多项目 ETL：单综合体默认 project_id（与 AnalyticsService 集团总览的合成 project 标识一致）。
-     * 单综合体下全部经营聚合归该综合体一个 project；多综合体启用时由真实 project 归属拆分（届时替换此默认）。
+     * 第十八批 DB 段 439-R2 收尾（基线项目段一直等于最新值、含 0；PGM:448「项目级操作人员只看本项目范围内的 KPI」）：项目段按在用项目补 0 的
+     * 可加类键（metricKey|domain；能耗总量另按 ENERGY_TOTAL_PREFIX 判）。核销率分母 0 照旧记 0，其余比率、P50 类照旧分母 0 不产出；来源不带项目归属的只出平台段。
      */
-    static final String DEFAULT_PROJECT_ID = "project_1";
+    private static final java.util.Set<String> PROJECT_ADDITIVE_KEYS = java.util.Set.of(
+            REVENUE_TICKET + "|finance", REVENUE_BAR + "|bar", REVENUE_BAR_REFUND + "|bar", REVENUE_TICKET_REFUND + "|finance",
+            REVENUE_CONTRACT_RENT + "|finance", REVENUE_NET + "|finance", REVENUE_TICKET_BAR_SHARE + "|ticketing",
+            REVENUE_TICKET_AMUSEMENT_SHARE + "|ticketing", TRAFFIC_AMUSEMENT + "|amusement", VERIFY_DONE + "|ticketing",
+            VERIFY_REJECTED + "|ticketing", VERIFY_ISSUED + "|ticketing", SUPPLY_BALANCE + "|inventory", SUPPLY_LOW_STOCK + "|inventory",
+            RISK_MANUAL_BACKFILL + "|governance", AR_AGING_0_30 + "|finance", AR_AGING_31_60 + "|finance", AR_AGING_61_90 + "|finance",
+            AR_AGING_90P + "|finance", AR_BALANCE + "|finance", AR_COLLECTED_MTD + "|finance", AR_RECEIVABLE_MTD + "|finance",
+            CONTRACT_EXPIRING_90D + "|leasing", WO_BACKLOG + "|facility", ENERGY_ABNORMAL_COUNT + "|energy", LEASING_LEAD_COUNT + "|leasing");
 
     private final AnalyticsRepository repository;
     private final Clock clock;
@@ -158,14 +169,21 @@ public class DashboardAggregationJob {
         this.scheduledEnabled = scheduledEnabled;
     }
 
-    /** HP-P01：五项停车指标按各项目当日事实合计后求比（无停车数据不产出）。 */
-    private void upsertParking(LocalDate businessDate, Instant now, Map<String, BigDecimal> platformTotals) {
-        java.util.Collection<AnalyticsRecords.ParkingDayFacts> facts = repository.parkingDayFacts(businessDate).values();
-        if (facts.isEmpty()) {
+    /**
+     * HP-P01：五项停车指标按各项目当日事实合计后求比（无停车数据不产出）。第十八批 DB 段 439-R1：每个项目按同一公式另写项目段；
+     * 直接写快照、不进平台合计表（项目段不再经合成项目 project_1）。
+     */
+    private void upsertParking(LocalDate businessDate, Instant now) {
+        Map<String, AnalyticsRecords.ParkingDayFacts> byProject = repository.parkingDayFacts(businessDate);
+        if (byProject.isEmpty()) {
             return;
         }
         long occupied = 0, spaces = 0, entries = 0, latest = 0, temporary = 0, credited = 0, exits = 0, stay = 0, revenue = 0;
-        for (AnalyticsRecords.ParkingDayFacts f : facts) {
+        for (Map.Entry<String, AnalyticsRecords.ParkingDayFacts> entry : byProject.entrySet()) {
+            AnalyticsRecords.ParkingDayFacts f = entry.getValue();
+            if (entry.getKey() != null && !entry.getKey().isBlank()) {
+                writeParking(SEGMENT_PROJECT, entry.getKey(), f, businessDate, now);
+            }
             occupied += f.snapshotOccupied();
             spaces += f.snapshotSpaces();
             entries += f.entries();
@@ -176,18 +194,24 @@ public class DashboardAggregationJob {
             stay += f.stayMinutes();
             revenue += f.revenueCent();
         }
-        upsertRatio(PARKING_UTILIZATION_RATE, occupied, spaces, 4, businessDate, now, platformTotals);
-        upsertRatio(PARKING_DAILY_TURNOVER, entries, latest, 4, businessDate, now, platformTotals);
-        upsertPlatform(PARKING_REVENUE, "leasing", businessDate, BigDecimal.valueOf(revenue), now, platformTotals);
-        upsertRatio(PARKING_CREDIT_SHARE, credited, temporary, 4, businessDate, now, platformTotals);
-        upsertRatio(PARKING_AVG_STAY_MINUTES, stay, exits, 2, businessDate, now, platformTotals);
+        writeParking(SEGMENT_PLATFORM, null, new AnalyticsRecords.ParkingDayFacts(occupied, spaces, entries, latest, temporary,
+                credited, exits, stay, revenue), businessDate, now);
     }
 
-    private void upsertRatio(String key, long numerator, long denominator, int scale, LocalDate businessDate, Instant now,
-            Map<String, BigDecimal> platformTotals) {
+    private void writeParking(String segmentType, String segmentId, AnalyticsRecords.ParkingDayFacts f, LocalDate businessDate,
+            Instant now) {
+        writeRatio(PARKING_UTILIZATION_RATE, segmentType, segmentId, f.snapshotOccupied(), f.snapshotSpaces(), 4, businessDate, now);
+        writeRatio(PARKING_DAILY_TURNOVER, segmentType, segmentId, f.entries(), f.latestSpaces(), 4, businessDate, now);
+        writeSegment(PARKING_REVENUE, "leasing", segmentType, segmentId, BigDecimal.valueOf(f.revenueCent()), businessDate, now);
+        writeRatio(PARKING_CREDIT_SHARE, segmentType, segmentId, f.creditExits(), f.temporaryExits(), 4, businessDate, now);
+        writeRatio(PARKING_AVG_STAY_MINUTES, segmentType, segmentId, f.stayMinutes(), f.exits(), 2, businessDate, now);
+    }
+
+    private void writeRatio(String key, String segmentType, String segmentId, long numerator, long denominator, int scale,
+            LocalDate businessDate, Instant now) {
         if (denominator > 0) {
-            upsertPlatform(key, "leasing", businessDate, BigDecimal.valueOf(numerator)
-                    .divide(BigDecimal.valueOf(denominator), scale, java.math.RoundingMode.HALF_UP), now, platformTotals);
+            writeSegment(key, "leasing", segmentType, segmentId, BigDecimal.valueOf(numerator)
+                    .divide(BigDecimal.valueOf(denominator), scale, java.math.RoundingMode.HALF_UP), businessDate, now);
         }
     }
 
@@ -201,7 +225,7 @@ public class DashboardAggregationJob {
         LocalDate today = today();
         refreshSnapshots(today);
         // ROOT-04-R4 昨日尾段：综合体换日后，起点更晚的酒吧收入窗的昨日仍在收尾，收尾期间每轮重算昨日收入（第十八批：取综合体与各酒吧昨日窗末的最晚者；
-        // 综合体＝唯一启用综合体，营业日窗不按合成标识 DEFAULT_PROJECT_ID 取）。
+        // 综合体＝唯一启用综合体，营业日窗不按合成标识 project_1 取）。
         LocalDate yesterday = today.minusDays(1);
         Instant tailEnd = businessDayResolver.barWindows(yesterday).values().stream()
                 .map(window -> window[1])
@@ -236,15 +260,18 @@ public class DashboardAggregationJob {
 
         Instant now = Instant.now(clock);
 
-        // ⑤ 集团多项目 ETL：累积各 metric 的平台口径合计，末尾按 project_id 维度 upsert segment_type='project' 行。
-        // 单综合体默认全部经营归一个 project（值=平台口径合计，口径与现状一致、不伪造多 project）。
+        // 平台口径合计（租售比读合同租金、平台坪效读净收入）。
         Map<String, BigDecimal> platformTotals = new java.util.LinkedHashMap<>();
+        // 第十八批 DB 段 439-R2（裁决 M737-iter1「汇总按项目拆分」；PGM:448「只逐个勾选了项目的人，只能分别查看被选中项目各自的数据」）：
+        // 各指标按真实项目的值（键 metricKey|domain → 项目编号 → 值），末尾写 segment_type='project'；来源不带项目归属的只出平台段。
+        Map<String, Map<String, BigDecimal>> projectTotals = new java.util.LinkedHashMap<>();
 
         // ROOT-04-R4：收入段抽出与历史营业日重算共用（今日口径不变）。
-        upsertRevenueMetrics(businessDate, now, platformTotals);
+        upsertRevenueMetrics(businessDate, now, platformTotals, projectTotals);
 
-        // 客流·游乐：amusement_verifications 无 merchant_id → 仅平台口径。
+        // 客流·游乐：amusement_verifications 无 merchant_id → 平台口径；439-R2 项目段按核销所属综合体计。
         upsertPlatform(TRAFFIC_AMUSEMENT, "amusement", businessDate, repository.countAmusementVerificationSuccess(businessDate), now, platformTotals);
+        putProject(projectTotals, TRAFFIC_AMUSEMENT, "amusement", repository.countAmusementVerificationSuccessByProject(businessDate));
 
         // 核销：ticket_verifications 有 merchant_id → 平台 + 商户口径。
         Map<String, BigDecimal> verifyDoneByMerchant = repository.countTicketVerificationSuccessByMerchant(businessDate);
@@ -264,25 +291,28 @@ public class DashboardAggregationJob {
         upsertByMerchantProject(VERIFY_REJECTED, "ticketing", businessDate,
                 repository.countTicketVerificationRejectedByMerchantProject(businessDate), now);
         upsertByMerchantProject(VERIFY_ISSUED, "ticketing", businessDate, issuedByMerchantProject, now);
-        java.util.Set<String> redemptionKeys = new java.util.LinkedHashSet<>(verifyDoneByMerchantProject.keySet());
-        redemptionKeys.addAll(issuedByMerchantProject.keySet());
-        Map<String, BigDecimal> redemptionByMerchantProject = new java.util.LinkedHashMap<>();
-        for (String key : redemptionKeys) {
-            redemptionByMerchantProject.put(key,
-                    ratio(nonNull(verifyDoneByMerchantProject.get(key)), nonNull(issuedByMerchantProject.get(key))));
-        }
-        upsertByMerchantProject(REDEMPTION_RATE, "ticketing", businessDate, redemptionByMerchantProject, now);
+        upsertByMerchantProject(REDEMPTION_RATE, "ticketing", businessDate,
+                ratioByKey(verifyDoneByMerchantProject, issuedByMerchantProject), now);
+        // 439-R2：项目段核销、拒绝、发放按订单所属项目计（发放时不落商户的权益也计入，不用「商户|项目」键求和），核销率＝本项目核销数÷发放数。
+        Map<String, BigDecimal> verifyDoneByProject = repository.countTicketVerificationSuccessByProject(businessDate);
+        Map<String, BigDecimal> issuedByProject = repository.countTicketIssuedByProject(businessDate);
+        putProject(projectTotals, VERIFY_DONE, "ticketing", verifyDoneByProject);
+        putProject(projectTotals, VERIFY_REJECTED, "ticketing", repository.countTicketVerificationRejectedByProject(businessDate));
+        putProject(projectTotals, VERIFY_ISSUED, "ticketing", issuedByProject);
+        putProject(projectTotals, REDEMPTION_RATE, "ticketing", ratioByKey(verifyDoneByProject, issuedByProject));
 
-        // 会员·新增：customers 无 merchant_id → 仅平台口径。
+        // 会员·新增：customers 无 merchant_id、无项目列 → 仅平台口径（会员全国通用）。
         upsertPlatform(MEMBER_NEW, "customer", businessDate, repository.countNewMembers(businessDate), now, platformTotals);
 
         // 供应链·库存余额：inventory_stock_balances 有 merchant_id → 平台 + 商户口径（存量快照，与经营日无关，落当日）。
         upsertByMerchant(SUPPLY_BALANCE, "inventory", businessDate, repository.sumInventoryBalanceByMerchant(), now, platformTotals);
         upsertByMerchantProject(SUPPLY_BALANCE, "inventory", businessDate, repository.sumInventoryBalanceByMerchantProject(), now);
+        putProject(projectTotals, SUPPLY_BALANCE, "inventory", repository.sumInventoryBalanceByProject());
 
         // 供应链·缺货预警：按 SKU 绝对值阈值（inventory_items.min_quantity）count(可用量<阈值)，阈值≤0 不预警（财务确认口径）。
         upsertByMerchant(SUPPLY_LOW_STOCK, "inventory", businessDate, repository.countLowStockByMerchant(), now, platformTotals);
         upsertByMerchantProject(SUPPLY_LOW_STOCK, "inventory", businessDate, repository.countLowStockByMerchantProject(), now);
+        putProject(projectTotals, SUPPLY_LOW_STOCK, "inventory", repository.countLowStockByProject());
 
         // 风险·待复核：supervisor_review_decisions / analytics_risk_alerts 无 merchant_id → 仅平台口径。
         upsertPlatform(RISK_PENDING_REVIEW, "governance", businessDate, repository.countPendingReview(), now, platformTotals);
@@ -293,6 +323,7 @@ public class DashboardAggregationJob {
                 repository.countManualBackfillByMerchant(businessDate, "governance"), now, platformTotals);
         upsertByMerchantProject(RISK_MANUAL_BACKFILL, "governance", businessDate,
                 repository.countManualBackfillByMerchantProject(businessDate, "governance"), now);
+        putProject(projectTotals, RISK_MANUAL_BACKFILL, "governance", repository.countManualBackfillByProject(businessDate, "governance"));
 
         // S2 财务应收:账龄桶(as-of=businessDate 期末存量)+欠费总额+月内回款。
         Map<String, Map<String, BigDecimal>> aging = repository.arOverdueAgingByMerchant(businessDate);
@@ -310,9 +341,11 @@ public class DashboardAggregationJob {
                 {AR_AGING_0_30, "a0_30"}, {AR_AGING_31_60, "a31_60"}, {AR_AGING_61_90, "a61_90"}, {AR_AGING_90P, "a90p"}}) {
             Map<String, BigDecimal> rows = agingByMerchantProject.getOrDefault(bucket[1], Map.of());
             upsertByMerchantProject(bucket[0], "finance", businessDate, rows, now);
+            putProject(projectTotals, bucket[0], "finance", sumByProject(rows));
             rows.forEach((key, value) -> balanceByMerchantProject.merge(key, nonNull(value), BigDecimal::add));
         }
         upsertByMerchantProject(AR_BALANCE, "finance", businessDate, balanceByMerchantProject, now);
+        putProject(projectTotals, AR_BALANCE, "finance", sumByProject(balanceByMerchantProject));
 
         LocalDate monthStart = businessDate.withDayOfMonth(1);
         Instant mtdStart = businessDayResolver.start(businessDayResolver.soleProject(), null, monthStart);
@@ -325,24 +358,35 @@ public class DashboardAggregationJob {
             upsertPlatform(AR_COLLECTION_RATE_MTD, "finance", businessDate,
                     collected.divide(receivableMtd, 4, java.math.RoundingMode.HALF_UP), now, platformTotals);
         }
+        // 439-R2：回款按所收应收的项目、应收按应收行的项目各自计，回款率分母 0 不产出（同平台）。
+        Map<String, BigDecimal> collectedByProject = repository.arCollectedCentsBetweenByProject(mtdStart, mtdEnd);
+        Map<String, BigDecimal> receivableByProject = repository.arReceivableDueCentsBetweenByProject(monthStart, businessDate.plusDays(1));
+        putProject(projectTotals, AR_COLLECTED_MTD, "finance", collectedByProject);
+        putProject(projectTotals, AR_RECEIVABLE_MTD, "finance", receivableByProject);
+        Map<String, BigDecimal> collectionRateByProject = new java.util.LinkedHashMap<>();
+        receivableByProject.forEach((projectId, receivable) -> {
+            if (receivable != null && receivable.signum() > 0) {
+                collectionRateByProject.put(projectId,
+                        nonNull(collectedByProject.get(projectId)).divide(receivable, 4, java.math.RoundingMode.HALF_UP));
+            }
+        });
+        putProject(projectTotals, AR_COLLECTION_RATE_MTD, "finance", collectionRateByProject);
 
         // S3 出租率/去化(as-of 期末时点;比率分母 0 不产出,不伪造)。
-        AnalyticsRecords.OccupancyAreas areas = repository.occupancyAreas(businessDate);
-        upsertPlatform(OCC_RENTABLE_AREA, "leasing", businessDate, areas.rentableArea(), now, platformTotals);
-        upsertPlatform(OCC_TOTAL_AREA, "leasing", businessDate, areas.totalArea(), now, platformTotals);
-        upsertPlatform(OCC_LEASED_AREA, "leasing", businessDate, areas.leasedArea(), now, platformTotals);
-        upsertPlatform(OCC_SIGNED_PENDING_AREA, "leasing", businessDate, areas.signedPendingArea(), now, platformTotals);
-        if (areas.totalArea() != null && areas.totalArea().signum() > 0) {
-            upsertPlatform(OCC_RATE, "leasing", businessDate,
-                    areas.leasedArea().divide(areas.totalArea(), 4, java.math.RoundingMode.HALF_UP), now, platformTotals);
-        }
-        if (areas.parkingSpaces() != null && areas.parkingSpaces().signum() > 0) {
-            upsertPlatform(OCC_PARKING_RATE, "leasing", businessDate,
-                    areas.parkingRentedSpaces().divide(areas.parkingSpaces(), 4, java.math.RoundingMode.HALF_UP), now, platformTotals);
-        }
+        // 第十八批 DB 段 439-R1（BSM:1829「本项目拥有的铺位总面积」；裁决 M737-iter1）：按空间所属项目分组，平台段＝各项目之和，
+        // 每个项目另写项目段（直接写快照、不进平台合计表，不再写成合成项目 project_1）；空间无项目的只进平台段。
+        Map<String, AnalyticsRecords.OccupancyAreas> areasByProject = repository.occupancyAreasByProject(businessDate);
+        AnalyticsRecords.OccupancyAreas areas = AnalyticsRecords.OccupancyAreas.sum(areasByProject.values());
+        writeOccupancy(SEGMENT_PLATFORM, null, areas, businessDate, now);
+        areasByProject.forEach((projectId, projectAreas) -> {
+            if (projectId != null && !projectId.isBlank()) {
+                writeOccupancy(SEGMENT_PROJECT, projectId, projectAreas, businessDate, now);
+            }
+        });
         upsertPlatform(CONTRACT_EXPIRING_90D, "leasing", businessDate,
                 BigDecimal.valueOf(repository.countExpiringContracts(businessDate, 90)), now, platformTotals);
-        upsertParking(businessDate, now, platformTotals);
+        putProject(projectTotals, CONTRACT_EXPIRING_90D, "leasing", repository.countExpiringContractsByProject(businessDate, 90));
+        upsertParking(businessDate, now);
 
         // S4 工单时效:P50 落窗;超时率分母=处理时限落窗的单(分母0不产出);积压=时点存量。
         AnalyticsRecords.WorkOrderSla workOrderSla = repository.workOrderSla(
@@ -361,6 +405,22 @@ public class DashboardAggregationJob {
                     now, platformTotals);
         }
         upsertPlatform(WO_BACKLOG, "facility", businessDate, BigDecimal.valueOf(workOrderSla.backlog()), now, platformTotals);
+        // 439-R2：设施工单按所属项目各算一遍（同窗同公式；分母 0 不产出）。商户服务工单没有项目列，只出平台段。
+        repository.workOrderSlaByProject(
+                businessDayResolver.start(businessDayResolver.soleProject(), null, businessDate),
+                businessDayResolver.end(businessDayResolver.soleProject(), null, businessDate), now).forEach((projectId, sla) -> {
+            if (sla.responseP50Hours() != null) {
+                putProject(projectTotals, WO_RESPONSE_HOURS_P50, "facility", Map.of(projectId, sla.responseP50Hours()));
+            }
+            if (sla.handleP50Hours() != null) {
+                putProject(projectTotals, WO_HANDLE_HOURS_P50, "facility", Map.of(projectId, sla.handleP50Hours()));
+            }
+            if (sla.dueCount() > 0) {
+                putProject(projectTotals, WO_OVERDUE_RATE, "facility", Map.of(projectId, BigDecimal.valueOf(sla.overdueCount())
+                        .divide(BigDecimal.valueOf(sla.dueCount()), 4, java.math.RoundingMode.HALF_UP)));
+            }
+            putProject(projectTotals, WO_BACKLOG, "facility", Map.of(projectId, BigDecimal.valueOf(sla.backlog())));
+        });
 
         // 清单#13:商户服务工单同窗并入(完成=关单;超时以 V120 sla_breached 为准+实时兜底;分母0不产出)。
         AnalyticsRecords.WorkOrderSla merchantWoSla = repository.merchantWorkOrderSla(
@@ -391,6 +451,18 @@ public class DashboardAggregationJob {
         }
         upsertPlatform(ENERGY_ABNORMAL_COUNT, "energy", businessDate,
                 BigDecimal.valueOf(repository.countAbnormalReadings(energyStart, energyEnd)), now, platformTotals);
+        // 439-R2：能耗按表计所属项目分列；每平米电耗分母取该项目可租面积（0 不产出）。
+        repository.energyConsumptionByProjectAndType(energyStart, energyEnd).forEach((projectId, byType) -> {
+            byType.forEach((type, value) -> putProject(projectTotals, ENERGY_TOTAL_PREFIX + type, "energy", Map.of(projectId, nonNull(value))));
+            BigDecimal projectElectricity = byType.get("electricity");
+            AnalyticsRecords.OccupancyAreas projectAreas = areasByProject.get(projectId);
+            if (projectElectricity != null && projectAreas != null && projectAreas.rentableArea() != null
+                    && projectAreas.rentableArea().signum() > 0) {
+                putProject(projectTotals, ENERGY_ELECTRICITY_PER_SQM, "energy", Map.of(projectId,
+                        projectElectricity.divide(projectAreas.rentableArea(), 4, java.math.RoundingMode.HALF_UP)));
+            }
+        });
+        putProject(projectTotals, ENERGY_ABNORMAL_COUNT, "energy", repository.countAbnormalReadingsByProject(energyStart, energyEnd));
 
         // V220 招商漏斗 + 租售比(平台口径;比率分母 0 不产出,不伪造)。
         AnalyticsRecords.LeasingFunnel funnel = repository.leasingFunnel(businessDate, "leasing");
@@ -406,6 +478,18 @@ public class DashboardAggregationJob {
                     ratio(BigDecimal.valueOf(funnel.signedCount()), BigDecimal.valueOf(funnel.intentCount())),
                     now, platformTotals);
         }
+        // 439-R2：招商漏斗按线索所属项目各算一遍（分母 0 不产出）。租售比的回流营业额没有项目列，只出平台段。
+        repository.leasingFunnelByProject(businessDate, "leasing").forEach((projectId, projectFunnel) -> {
+            putProject(projectTotals, LEASING_LEAD_COUNT, "leasing", Map.of(projectId, BigDecimal.valueOf(projectFunnel.leadCount())));
+            if (projectFunnel.leadCount() > 0) {
+                putProject(projectTotals, LEASING_INTENT_CONVERSION_RATE, "leasing", Map.of(projectId,
+                        ratio(BigDecimal.valueOf(projectFunnel.intentCount()), BigDecimal.valueOf(projectFunnel.leadCount()))));
+            }
+            if (projectFunnel.intentCount() > 0) {
+                putProject(projectTotals, LEASING_SIGNED_CONVERSION_RATE, "leasing", Map.of(projectId,
+                        ratio(BigDecimal.valueOf(projectFunnel.signedCount()), BigDecimal.valueOf(projectFunnel.intentCount()))));
+            }
+        });
         // 租售比 = 平台合同租金应收(已聚合 revenue.contract_rent|finance) / 第三方回流营业额;分母 0 不产出。
         BigDecimal rentNumerator = platformTotals.getOrDefault(REVENUE_CONTRACT_RENT + "|finance", BigDecimal.ZERO);
         BigDecimal turnover = repository.sumThirdpartyTurnoverCents(businessDate, "leasing");
@@ -414,8 +498,8 @@ public class DashboardAggregationJob {
                     ratio(rentNumerator, turnover), now, platformTotals);
         }
 
-        // ⑤ 集团多项目 ETL：按 project_id 维度 upsert segment_type='project' 行。
-        upsertByProject(businessDate, platformTotals, now);
+        // 第十八批 DB 段 439-R2：项目段按真实项目写（不再把平台合计写成合成项目 project_1）。
+        writeProjectSegments(businessDate, now, projectTotals, platformTotals);
 
         // M1:每次日刷后滚动更新当月 monthly 行(月末最后一刷自然定格,环比/同比随数据积累自然可比)。
         repository.rollupMonthlySnapshots(businessDate.withDayOfMonth(1), businessDate,
@@ -430,20 +514,26 @@ public class DashboardAggregationJob {
 
     /**
      * 收入段（售票、酒吧、两类退款、合同租金、净收入、通票两项分摊、第三方回流、坪效）：当日刷新与历史营业日重算共用。
+     * 第十八批 DB 段 439-R2：各项目的值记进 projectTotals（第三方回流没有项目列，只出平台段）。
      */
-    private void upsertRevenueMetrics(LocalDate businessDate, Instant now, Map<String, BigDecimal> platformTotals) {
-        // 收入·售票：ticket_orders 无 merchant_id → 仅平台口径。
+    private void upsertRevenueMetrics(LocalDate businessDate, Instant now, Map<String, BigDecimal> platformTotals,
+            Map<String, Map<String, BigDecimal>> projectTotals) {
+        // 收入·售票：ticket_orders 无 merchant_id → 平台口径；439-R2 项目段按订单所属项目（V463 ticket_orders.project_id）。
         upsertPlatform(REVENUE_TICKET, "finance", businessDate, repository.sumTicketRevenueCents(businessDate, "ticketing"), now, platformTotals);
+        putProject(projectTotals, REVENUE_TICKET, "finance", repository.sumTicketRevenueCentsByProject(businessDate, "ticketing"));
 
         // 酒吧商品按整单付清时点、服务费扣留按原经营日；代收小费及员工应发不计收入。
         // 只汇总已确认部分，待结状态在明细列示；不含通票分摊。
         upsertByMerchant(REVENUE_BAR, "bar", businessDate, repository.sumBarRevenueCentsByMerchant(businessDate, "bar"), now, platformTotals);
-        upsertByMerchantProject(REVENUE_BAR, "bar", businessDate, repository.sumBarRevenueCentsByMerchantProject(businessDate, "bar"), now);
+        Map<String, BigDecimal> barByMerchantProject = repository.sumBarRevenueCentsByMerchantProject(businessDate, "bar");
+        upsertByMerchantProject(REVENUE_BAR, "bar", businessDate, barByMerchantProject, now);
+        putProject(projectTotals, REVENUE_BAR, "bar", sumByProject(barByMerchantProject));
 
         // 商品退款按真实应付足额付款时点及退款分项；服务费退款另调整原经营日扣留。
         upsertByMerchant(REVENUE_BAR_REFUND, "bar", businessDate, repository.sumBarRefundCentsByMerchant(businessDate, "bar"), now, platformTotals);
-        upsertByMerchantProject(REVENUE_BAR_REFUND, "bar", businessDate,
-                repository.sumBarRefundCentsByMerchantProject(businessDate, "bar"), now);
+        Map<String, BigDecimal> barRefundByMerchantProject = repository.sumBarRefundCentsByMerchantProject(businessDate, "bar");
+        upsertByMerchantProject(REVENUE_BAR_REFUND, "bar", businessDate, barRefundByMerchantProject, now);
+        putProject(projectTotals, REVENUE_BAR_REFUND, "bar", sumByProject(barRefundByMerchantProject));
 
         // RC1②：收入·自营售票退款展示行 REVENUE_TICKET_REFUND 取平台退款总额（sumTicketRefundCents，平台口径）；
         //        商户维退款分量见下方 ticketRefundByMerchant(V220 直连) 并入商户行级 net。
@@ -452,6 +542,7 @@ public class DashboardAggregationJob {
         BigDecimal ticketRefund = nonNull(repository.sumTicketRefundCents(businessDate, "platform"));
         upsertPlatform(REVENUE_TICKET_REFUND, "finance", businessDate,
                 nonNull(repository.sumTicketRefundCents(businessDate, "ticketing")), now, platformTotals);
+        putProject(projectTotals, REVENUE_TICKET_REFUND, "finance", repository.sumTicketRefundCentsByProject(businessDate, "ticketing"));
 
         // RC1② 统一净收入 revenue.net（派生指标，财务确认口径 2026-06-18）：
         //   net = 自营售票实付(revenue.ticket) + 酒吧已确认收入(revenue.bar) − 售票退款(ticket_refund) − 酒吧退款(bar_refund)。
@@ -476,14 +567,19 @@ public class DashboardAggregationJob {
         upsertNetRevenue(businessDate, ticketRevenue, ticketRefund, barRevenue, barRefund,
                 ticketAllocated, ticketRefundByMerchant, contractRent, now, platformTotals);
         // 18F 第 80 条：合同租金与净收入另出商户分项目段；净收入与商户行同一公式与归属规则，逐「商户|项目」键算。
-        upsertByMerchantProject(REVENUE_CONTRACT_RENT, "finance", businessDate,
-                repository.sumContractRentReceivableByMerchantProject(businessDate, "finance"), now);
-        upsertByMerchantProject(REVENUE_NET, "finance", businessDate, merchantProjectNet(
+        Map<String, BigDecimal> rentByMerchantProject = repository.sumContractRentReceivableByMerchantProject(businessDate, "finance");
+        upsertByMerchantProject(REVENUE_CONTRACT_RENT, "finance", businessDate, rentByMerchantProject, now);
+        putProject(projectTotals, REVENUE_CONTRACT_RENT, "finance", sumByProject(rentByMerchantProject));
+        Map<String, BigDecimal> netByMerchantProject = merchantProjectNet(
                 repository.sumBarRevenueCentsByMerchantProject(businessDate, "platform"),
                 repository.sumBarRefundCentsByMerchantProject(businessDate, "platform"),
                 repository.sumTicketAllocatedRevenueByMerchantProject(businessDate, "platform"),
                 repository.sumTicketRefundByMerchantProject(businessDate, "platform"),
-                repository.sumContractRentReceivableByMerchantProject(businessDate, "platform")), now);
+                repository.sumContractRentReceivableByMerchantProject(businessDate, "platform"));
+        upsertByMerchantProject(REVENUE_NET, "finance", businessDate, netByMerchantProject, now);
+        // 439-R2：项目净收入＝该项目下各商户分项目净收入之和（平台净收入本就＝Σ商户净收入）。
+        Map<String, BigDecimal> netByProject = sumByProject(netByMerchantProject);
+        putProject(projectTotals, REVENUE_NET, "finance", netByProject);
 
         // 待确认项#1：通票售票收入业态拆分展示（issued_entitlements.allocated_revenue_cent 按业态/商户汇总）。
         // 仅作展示口径，不并入 revenue.net：订单实付全额已在 revenue.ticket 计入，这里只是把"售票确认收入"
@@ -492,10 +588,13 @@ public class DashboardAggregationJob {
                 repository.sumTicketBarShareCentsByMerchant(businessDate, "ticketing"), now, platformTotals);
         upsertByMerchant(REVENUE_TICKET_AMUSEMENT_SHARE, "ticketing", businessDate,
                 repository.sumTicketAmusementShareCentsByMerchant(businessDate, "ticketing"), now, platformTotals);
-        upsertByMerchantProject(REVENUE_TICKET_BAR_SHARE, "ticketing", businessDate,
-                repository.sumTicketBarShareCentsByMerchantProject(businessDate, "ticketing"), now);
-        upsertByMerchantProject(REVENUE_TICKET_AMUSEMENT_SHARE, "ticketing", businessDate,
-                repository.sumTicketAmusementShareCentsByMerchantProject(businessDate, "ticketing"), now);
+        Map<String, BigDecimal> barShareByMerchantProject = repository.sumTicketBarShareCentsByMerchantProject(businessDate, "ticketing");
+        Map<String, BigDecimal> amusementShareByMerchantProject =
+                repository.sumTicketAmusementShareCentsByMerchantProject(businessDate, "ticketing");
+        upsertByMerchantProject(REVENUE_TICKET_BAR_SHARE, "ticketing", businessDate, barShareByMerchantProject, now);
+        upsertByMerchantProject(REVENUE_TICKET_AMUSEMENT_SHARE, "ticketing", businessDate, amusementShareByMerchantProject, now);
+        putProject(projectTotals, REVENUE_TICKET_BAR_SHARE, "ticketing", sumByProject(barShareByMerchantProject));
+        putProject(projectTotals, REVENUE_TICKET_AMUSEMENT_SHARE, "ticketing", sumByProject(amusementShareByMerchantProject));
 
         // ROOT-04-R1 收入·第三方回流：餐饮/零售已入账、已落商户的回流订单按商户营业日（10:00 起算）落窗，按商户写快照；
         // 单列展示，不并入 revenue.net（r5-aggregation-metrics-draft「第三方回流仅计商户结算口径，不计平台净收入」定稿；V221 thirdparty 默认 exclude）。
@@ -504,13 +603,23 @@ public class DashboardAggregationJob {
 
         // T4.2 坪效（派生）：净收入 / 可经营面积（综合体主数据，complex_operating_params）。
         // 面积未配置/≤0 → 不产出（诚实空缺，AnalyticsService 目录注 unavailable，不伪造、不除零）。
-        // 单综合体：净收入取平台口径合计，面积取 DEFAULT_PROJECT_ID；多综合体启用后按真实 project 各自面积派生。
+        // 第十八批 DB 段 J439-15（与平台出租率「面积先加总再除」同理）：平台段＝平台净收入÷各综合体可经营面积之和，都没录不产出；
+        // 项目段＝该项目净收入÷该项目可经营面积。
         BigDecimal netForPerSqm = platformTotals.getOrDefault(REVENUE_NET + "|finance", BigDecimal.ZERO);
-        repository.findOperatingParams(DEFAULT_PROJECT_ID)
+        BigDecimal platformArea = repository.listOperatingParams().stream()
                 .map(OperatingParamsRecord::operatingAreaSqm)
                 .filter(area -> area != null && area.signum() > 0)
-                .ifPresent(area -> upsertPlatform(REVENUE_PER_SQM, "finance", businessDate,
-                        netForPerSqm.divide(area, 2, java.math.RoundingMode.HALF_UP), now, platformTotals));
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (platformArea.signum() > 0) {
+            upsertPlatform(REVENUE_PER_SQM, "finance", businessDate,
+                    netForPerSqm.divide(platformArea, 2, java.math.RoundingMode.HALF_UP), now, platformTotals);
+        }
+        Map<String, BigDecimal> perSqmByProject = new java.util.LinkedHashMap<>();
+        netByProject.forEach((projectId, net) -> repository.findOperatingParams(projectId)
+                .map(OperatingParamsRecord::operatingAreaSqm)
+                .filter(area -> area != null && area.signum() > 0)
+                .ifPresent(area -> perSqmByProject.put(projectId, net.divide(area, 2, java.math.RoundingMode.HALF_UP))));
+        putProject(projectTotals, REVENUE_PER_SQM, "finance", perSqmByProject);
     }
 
     /**
@@ -522,8 +631,9 @@ public class DashboardAggregationJob {
     public void refreshRevenueMetrics(LocalDate businessDate) {
         Instant now = Instant.now(clock);
         Map<String, BigDecimal> platformTotals = new java.util.LinkedHashMap<>();
-        upsertRevenueMetrics(businessDate, now, platformTotals);
-        upsertByProject(businessDate, platformTotals, now);
+        Map<String, Map<String, BigDecimal>> projectTotals = new java.util.LinkedHashMap<>();
+        upsertRevenueMetrics(businessDate, now, platformTotals, projectTotals);
+        writeProjectSegments(businessDate, now, projectTotals, platformTotals);
         LocalDate monthEnd = businessDate.withDayOfMonth(businessDate.lengthOfMonth());
         LocalDate today = today();
         repository.rollupMonthlySnapshots(businessDate.withDayOfMonth(1), monthEnd.isBefore(today) ? monthEnd : today,
@@ -695,23 +805,80 @@ public class DashboardAggregationJob {
     }
 
     /**
-     * ⑤ 集团多项目 ETL：把当日平台口径各 metric 合计落到 segment_type='project' 维度。
-     * 单综合体默认全部经营归 DEFAULT_PROJECT_ID 一个 project（值=平台口径合计，口径与现状一致、不伪造多 project）；
-     * 多综合体启用时此处按真实 project 归属拆分（同一 metric 分组聚合到各 project_id）。
-     * 与 platform/merchant 维度并存、不互相破坏（V070 唯一键含 segment_type，segment_id=project_id 独立成行）。
+     * 第十八批 DB 段 439-R2（裁决 M737-iter1「汇总按项目拆分」；PGM:448）：把各指标按真实项目的值写成 segment_type='project'、
+     * segment_id=项目编号（与平台、商户、商户分项目段并存，V070 唯一键含 segment_type）。不再把平台合计写成合成项目 project_1。
+     * 收尾：本轮平台段写了的可加类键，在用项目本轮没取到值的补 0——项目归零时分组查询不出该项目，不补则当日快照与月度期末值停在旧值。
      */
-    private void upsertByProject(LocalDate businessDate, Map<String, BigDecimal> platformTotals, Instant now) {
-        for (Map.Entry<String, BigDecimal> entry : platformTotals.entrySet()) {
-            String[] parts = entry.getKey().split("\\|", 2);
-            String metricKey = parts[0];
-            String domain = parts.length > 1 ? parts[1] : "platform";
-            repository.upsertMetricSnapshot(
-                    new MetricSnapshotKey(metricKey, domain, PERIOD_DAILY, businessDate, SEGMENT_PROJECT, DEFAULT_PROJECT_ID),
-                    entry.getValue(),
-                    PROJECTION_ETL,
-                    now
-            );
+    private void writeProjectSegments(LocalDate businessDate, Instant now, Map<String, Map<String, BigDecimal>> projectTotals,
+            Map<String, BigDecimal> platformTotals) {
+        java.util.List<String> activeProjects = repository.activeProjectIds();
+        platformTotals.keySet().stream()
+                .filter(key -> PROJECT_ADDITIVE_KEYS.contains(key) || key.startsWith(ENERGY_TOTAL_PREFIX))
+                .forEach(key -> activeProjects.forEach(projectId -> projectTotals
+                        .computeIfAbsent(key, ignored -> new java.util.LinkedHashMap<>()).putIfAbsent(projectId, BigDecimal.ZERO)));
+        projectTotals.forEach((key, byProject) -> {
+            String[] parts = key.split("\\|", 2);
+            byProject.forEach((projectId, value) -> writeSegment(parts[0], parts[1], SEGMENT_PROJECT, projectId, value, businessDate, now));
+        });
+    }
+
+    /** 439-R2：记某指标各项目的值（项目为空的不记）。 */
+    private void putProject(Map<String, Map<String, BigDecimal>> projectTotals, String metricKey, String domain,
+            Map<String, BigDecimal> byProject) {
+        byProject.forEach((projectId, value) -> {
+            if (projectId != null && !projectId.isBlank()) {
+                projectTotals.computeIfAbsent(metricKey + "|" + domain, ignored -> new java.util.LinkedHashMap<>())
+                        .put(projectId, nonNull(value));
+            }
+        });
+    }
+
+    /** 439-R2：「商户编号|项目编号」键按项目求和（项目为空的不出）。 */
+    private Map<String, BigDecimal> sumByProject(Map<String, BigDecimal> byMerchantProject) {
+        Map<String, BigDecimal> out = new java.util.LinkedHashMap<>();
+        byMerchantProject.forEach((key, value) -> {
+            int bar = key == null ? -1 : key.indexOf('|');
+            if (bar >= 0 && bar < key.length() - 1) {
+                out.merge(key.substring(bar + 1), nonNull(value), BigDecimal::add);
+            }
+        });
+        return out;
+    }
+
+    /** 按键逐个求 分子÷分母（键取两边并集；分母 ≤ 0 置 0，同 ratio）。 */
+    private Map<String, BigDecimal> ratioByKey(Map<String, BigDecimal> numerators, Map<String, BigDecimal> denominators) {
+        java.util.Set<String> keys = new java.util.LinkedHashSet<>(numerators.keySet());
+        keys.addAll(denominators.keySet());
+        Map<String, BigDecimal> out = new java.util.LinkedHashMap<>();
+        for (String key : keys) {
+            out.put(key, ratio(nonNull(numerators.get(key)), nonNull(denominators.get(key))));
         }
+        return out;
+    }
+
+    /** 第十八批 DB 段 437-R1、439-R1：一段出租类快照（面积照写；出租率总面积为 0、车位出租率车位数为 0 不产出）。 */
+    private void writeOccupancy(String segmentType, String segmentId, AnalyticsRecords.OccupancyAreas areas, LocalDate businessDate,
+            Instant now) {
+        writeSegment(OCC_RENTABLE_AREA, "leasing", segmentType, segmentId, areas.rentableArea(), businessDate, now);
+        writeSegment(OCC_TOTAL_AREA, "leasing", segmentType, segmentId, areas.totalArea(), businessDate, now);
+        writeSegment(OCC_LEASED_AREA, "leasing", segmentType, segmentId, areas.leasedArea(), businessDate, now);
+        writeSegment(OCC_SIGNED_PENDING_AREA, "leasing", segmentType, segmentId, areas.signedPendingArea(), businessDate, now);
+        writeSegment(OCC_VACANT_AREA, "leasing", segmentType, segmentId, areas.vacantArea(), businessDate, now);
+        if (areas.totalArea() != null && areas.totalArea().signum() > 0) {
+            writeSegment(OCC_RATE, "leasing", segmentType, segmentId,
+                    areas.leasedArea().divide(areas.totalArea(), 4, java.math.RoundingMode.HALF_UP), businessDate, now);
+        }
+        if (areas.parkingSpaces() != null && areas.parkingSpaces().signum() > 0) {
+            writeSegment(OCC_PARKING_RATE, "leasing", segmentType, segmentId,
+                    areas.parkingRentedSpaces().divide(areas.parkingSpaces(), 4, java.math.RoundingMode.HALF_UP), businessDate, now);
+        }
+    }
+
+    /** 第十八批 DB 段 439：直接写一段日快照（平台段 segmentId 为 null），不进平台合计表。 */
+    private void writeSegment(String metricKey, String domain, String segmentType, String segmentId, BigDecimal value,
+            LocalDate businessDate, Instant now) {
+        repository.upsertMetricSnapshot(new MetricSnapshotKey(metricKey, domain, PERIOD_DAILY, businessDate, segmentType, segmentId),
+                nonNull(value), PROJECTION_ETL, now);
     }
 
     /**

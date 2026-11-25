@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.28
+// 文件版本：V0.29
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -3345,6 +3345,11 @@ class ContractServiceTests {
 
         @Override
         public List<SpaceRentalStatusRecord> listSpaceRentalRaw(String projectId, LocalDate asOf) {
+            return List.of();
+        }
+
+        @Override
+        public List<SpaceRentalStatusRecord> listSpaceRentalRaw(java.util.Collection<String> projectIds, LocalDate asOf) {
             return List.of();
         }
 

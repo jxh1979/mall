@@ -1,5 +1,5 @@
 package com.complex.platform.merchantportal;
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -282,6 +282,30 @@ class MerchantPortalJdbcIntegrationTests {
         mockMvc.perform(get("/api/v1/merchant-portal/fee-statement").param("month", "2026-13")
                         .with(staffs.staff("usr_fs_v_" + sfx, "staff", null, m, "merchant.billing.view")))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+    }
+
+    /**
+     * 第十八批 DB 段 440-R3（推出项 J440-04；BSM:1323「我的合同（关键条款、租期、到期情况）」）：「我的合同」带出合同约定的装修截止日（只读），
+     * 未约定为 null；商户员工经真实入口与真实授权链读取。
+     */
+    @Test
+    void myContractsShowFitoutDeadline() throws Exception {
+        String m = merchant("mch_fit_" + sfx, "装修截止日测试店");
+        for (String[] c : new String[][]{{"ctr_fit1_" + sfx, "{\"baseRentCent\":100000,\"fitoutDeadline\":\"2027-03-31\"}"},
+                {"ctr_fit2_" + sfx, "{\"baseRentCent\":100000}"}}) {
+            jdbc.update("INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,"
+                    + " rent_terms, lifecycle_status, created_at, updated_at) VALUES (?, ?, 'subj_fit', 'subj_fit', DATE '2027-01-01',"
+                    + " DATE '2029-12-31', CAST(? AS jsonb), 'effective', now(), now())", c[0], m, c[1]);
+        }
+        RequestPostProcessor shop = new StaffRequestFixture(jdbc).staff("usr_fit_m_" + sfx, "staff", null, m, "contract.view");
+        String body = mockMvc.perform(get("/api/v1/merchant-portal/contracts").with(shop))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Map<String, JsonNode> byId = new LinkedHashMap<>();
+        new ObjectMapper().readTree(body).path("data").path("items").forEach(n -> byId.put(n.path("id").asText(), n));
+        assertThat(byId.get("ctr_fit1_" + sfx).has("fitout_deadline")).as("约定了装修截止日的合同").isTrue();
+        assertThat(byId.get("ctr_fit1_" + sfx).path("fitout_deadline").asText()).isEqualTo("2027-03-31");
+        assertThat(byId.get("ctr_fit2_" + sfx).has("fitout_deadline")).as("未约定的合同也带该键").isTrue();
+        assertThat(byId.get("ctr_fit2_" + sfx).path("fitout_deadline").isNull()).isTrue();
     }
 
     private String merchant(String id, String name) {

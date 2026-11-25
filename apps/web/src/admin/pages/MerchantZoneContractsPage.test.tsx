@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -144,6 +144,27 @@ describe("MerchantZoneContractsPage 行明细抽屉（整行可点·日期中文
     expect(text).not.toContain("CNY");
     expect(text).not.toContain("effective");
     expect(drawer.querySelector('[data-testid^="trace-link-"]')).toBeNull();
+  });
+
+  // 第十八批 DB 段 440-R3（推出项 J440-04；BSM:1323「我的合同（关键条款、租期、到期情况）」）：明细只读显示装修截止日，未约定写「—」。
+  it("我的合同明细显示装修截止日", async () => {
+    const rows = [
+      { id: "contract-fit11111", lifecycle_status: "effective", effective_date: "2027-01-01", expiry_date: "2029-12-31", deposit_cent: 0,
+        space_ids: [], fitout_deadline: "2027-03-31" },
+      { id: "contract-fit22222", lifecycle_status: "effective", effective_date: "2027-01-01", expiry_date: "2029-12-31", deposit_cent: 0,
+        space_ids: [], fitout_deadline: null },
+    ];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(envelope(rows))));
+    render(<MerchantZoneContractsPage api={new AdminApi("test-token")} user={{ id: "u1", username: "merchant", accountType: "merchant_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} navigateTo={vi.fn()} />);
+    await waitFor(() => expect(screen.queryByTestId("merchant-zone-contract-row-contract-fit11111")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("merchant-zone-contract-row-contract-fit11111"));
+    await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")?.textContent ?? "").toContain("装修截止日"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("装修截止日2027年3月31日");
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")).toBeNull());
+    fireEvent.click(screen.getByTestId("merchant-zone-contract-row-contract-fit22222"));
+    await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")?.textContent ?? "").toContain("装修截止日—"));
   });
 
   it("点合同行 -> Esc 关闭抽屉", async () => {

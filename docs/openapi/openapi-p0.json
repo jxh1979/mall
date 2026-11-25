@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.31",
+    "version": "V1.32",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -2926,7 +2926,7 @@
         ],
         "operationId": "listBusinessMetricSnapshots",
         "summary": "List P2 business metric snapshots for operational analytics",
-        "description": "List P2 business metric snapshots for operational analytics. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. M737：平台管理员看全表；其余人按 analytics.dashboard.view 可触及的项目逐行留——平台段只给经勾选了「可以查看全部项目」的角色持有该权限的人，项目段只出可触及项目的，商户段只出在可触及项目内经营的商户的，其他分段不出。18F 第 80 条：另有商户分项目段 merchant_project（segment_id＝商户编号|项目编号，金额按应收、售票订单、库存、补录各自的项目拆，酒吧按酒吧商户的主项目）；商户合计段改为只给经勾选了「可以查看全部项目」的角色持有该权限的人，商户分项目段只出项目可触及且商户在可触及项目内经营的。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。",
+        "description": "List P2 business metric snapshots for operational analytics. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. M737：平台管理员看全表；其余人按 analytics.dashboard.view 可触及的项目逐行留——平台段只给经勾选了「可以查看全部项目」的角色持有该权限的人，项目段只出可触及项目的，商户段只出在可触及项目内经营的商户的，其他分段不出。18F 第 80 条：另有商户分项目段 merchant_project（segment_id＝商户编号|项目编号，金额按应收、售票订单、库存、补录各自的项目拆，酒吧按酒吧商户的主项目）；商户合计段改为只给经勾选了「可以查看全部项目」的角色持有该权限的人，商户分项目段只出项目可触及且商户在可触及项目内经营的。第十八批 DB 段 439-R1/R2（裁决 M737-iter1「汇总按项目拆分」）：项目段（segment_type=project，segment_id＝项目编号）的日快照与月度快照都按真实项目编号写，不再写合成项目 project_1。按项目写的指标：出租类与停车五项、收入（售票、酒吧、退款、合同租金、净收入、通票分摊、坪效）、核销与发放（按订单所属项目）、库存、补录、欠费账龄与月内回款、到期合同、设施工单、能耗、招商漏斗、游乐客流（按核销所属综合体）；只出平台段的指标：会员新增、待复核、第三方回流、租售比、商户服务工单。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。第十八批 DB 段 J439-21：项目段（segment_type=project）各行另带 segment_name＝项目名称；其余分段与取不到名称的为空，页面照旧写编号。",
         "x-permission": "analytics.dashboard.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -36111,7 +36111,7 @@
         ],
         "operationId": "createContractKeyDate",
         "summary": "创建合同关键日期",
-        "description": "第十八批 AN 段 258-R2（PGM:531）：商户由 contract_id 对应的合同带出，请求体不传 merchant_id；合同不存在 400 VALIDATION_FAILED（关联合同不存在）；商户账号用别家商户的合同 403 CROSS_MERCHANT_FORBIDDEN。due_date、owner_user_id 必填，human_confirmed 须为 true，否则 400 VALIDATION_FAILED。",
+        "description": "第十八批 AN 段 258-R2（PGM:531）：商户由 contract_id 对应的合同带出，请求体不传 merchant_id；合同不存在 400 VALIDATION_FAILED（关联合同不存在）；商户账号用别家商户的合同 403 CROSS_MERCHANT_FORBIDDEN。due_date、owner_user_id 必填，human_confirmed 须为 true，否则 400 VALIDATION_FAILED。第十八批 DB 段第 440 条：date_type=fitout_deadline 时，先把该合同（含变更链前序合同）原有效的装修截止日存档、其提醒关闭，再建新条。",
         "x-auth-context": "staff-token",
         "x-permission": "compliance.contract_key_date.manage",
         "x-terminal-allowed": [
@@ -36157,7 +36157,7 @@
                   },
                   "date_type": {
                     "type": "string",
-                    "description": "日期类型：contract_start 合同开始、contract_end 合同到期、renewal_notice 续约通知、deposit_return 押金退还、rent_free_end 免租期结束、custom 其他；其他值 400 VALIDATION_FAILED。",
+                    "description": "日期类型：contract_start 合同开始、contract_end 合同到期、renewal_notice 续约通知、deposit_return 押金退还、rent_free_end 免租期结束、fitout_deadline 装修截止日、custom 其他；其他值 400 VALIDATION_FAILED。",
                     "maxLength": 255
                   },
                   "title": {
@@ -36463,7 +36463,7 @@
                   },
                   "default_lookahead_days": {
                     "type": "integer",
-                    "description": "默认前瞻天数。"
+                    "description": "默认前瞻天数；只对装修截止日以外的合同关键日期生效（证照与装修截止日按类型配置的预警提前月数）。"
                   }
                 }
               }
@@ -36496,7 +36496,7 @@
         ],
         "operationId": "listComplianceItemTypeConfigs",
         "summary": "查询按证照类型的宽限期与预警提前量配置",
-        "description": "第十八批 E 段第 22 条（PGM:531「到期预警一律提前发出（业务参数，按证照类型可配，出厂默认提前三个月，须同时配置上下限）……宽限期（业务参数，按证照类型可配，须同时配置上下限）」）：返回九类证照（item_type 闭集同 V028）各一行 item_type、grace_days、grace_min_days、grace_max_days、warning_months、warning_min_months、warning_max_months；预警未配置时 warning_months 为出厂 3、上下限为空；宽限未配置三项为空（该类型不能申请宽限）。",
+        "description": "第十八批 E 段第 22 条（PGM:531「到期预警一律提前发出（业务参数，按证照类型可配，出厂默认提前三个月，须同时配置上下限）……宽限期（业务参数，按证照类型可配，须同时配置上下限）」）：返回九类证照与装修截止日（item_type 闭集同 compliance_item_type_configs.chk_citc_item_type）各一行 item_type、grace_days、grace_min_days、grace_max_days、warning_months、warning_min_months、warning_max_months；预警未配置时 warning_months 为出厂 3、上下限为空；宽限未配置三项为空（该类型不能申请宽限）。",
         "x-auth-context": "staff-token",
         "x-permission": "compliance.expiry_item.view",
         "x-terminal-allowed": [
@@ -36525,7 +36525,7 @@
         ],
         "operationId": "saveComplianceItemTypeConfig",
         "summary": "配置某证照类型的宽限期与预警提前量",
-        "description": "第十八批 E 段第 22 条（PGM:531）：全平台统一、按证照类型配置。平台范围闸在幂等之前：商户账号（即便持 compliance.expiry_item.manage）403 PLATFORM_SCOPE_REQUIRED。item_type 不在九类、每组三项不同空同填、不满足 0 ≤ 下限 ≤ 值 ≤ 上限、insurance 填了宽限（宽限句只写「证照或资质」）一律 400 VALIDATION_FAILED。",
+        "description": "第十八批 E 段第 22 条（PGM:531）：全平台统一、按证照类型配置。平台范围闸在幂等之前：商户账号（即便持 compliance.expiry_item.manage）403 PLATFORM_SCOPE_REQUIRED。item_type 不在九类证照与装修截止日、每组三项不同空同填、不满足 0 ≤ 下限 ≤ 值 ≤ 上限、insurance 填了宽限（宽限句只写「证照或资质」）一律 400 VALIDATION_FAILED。fitout_deadline 只按预警三项生成提醒，宽限三项不使用。",
         "x-auth-context": "staff-token",
         "x-permission": "compliance.expiry_item.manage",
         "x-data-scope": "platform",
@@ -36544,7 +36544,7 @@
               "type": "string",
               "maxLength": 64
             },
-            "description": "证照类型（business_license、food_license、alcohol_license、fire_certificate、special_equipment、insurance、supplier_qualification、inspection_certificate、custom）。"
+            "description": "证照类型（business_license、food_license、alcohol_license、fire_certificate、special_equipment、insurance、supplier_qualification、inspection_certificate、custom）；装修截止日为 fitout_deadline。"
           }
         ],
         "requestBody": {
@@ -38427,7 +38427,7 @@
             "description": "汇总维度：project(默认)按项目 / entity 按法律主体下钻。"
           }
         ],
-        "description": "M737。按 analytics.group.view 可触及的项目出行：平台管理员与经勾选了「可以查看全部项目」的角色持有该权限的人看全部项目行，没有分项目快照时回退的平台口径一行也只给这两类人；其余人只出可触及项目的行（groupBy=entity 只合并这些项目，平均值与低于基准标记只按出现的行算），没有可见行时项目列表为空。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。"
+        "description": "M737。按 analytics.group.view 可触及的项目出行：平台管理员与经勾选了「可以查看全部项目」的角色持有该权限的人看全部项目行，没有分项目快照时回退的平台口径一行也只给这两类人；其余人只出可触及项目的行（groupBy=entity 只合并这些项目，平均值与低于基准标记只按出现的行算），没有可见行时项目列表为空。第十八批 DB 段 439-R1/R2（裁决 M737-iter1「汇总按项目拆分」）：项目行取真实项目编号的项目段快照，不再是合成项目 project_1；只列至少带一个集团目录指标（净收入、售票、酒吧、客流、核销、待复核）的项目，只带出租类等目录外指标的项目不出行。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。第十八批 DB 段 J439-08：项目行 merchant_count＝当日在本项目有商户分项目快照（segment_type=merchant_project）的去重商户数，与回退行、全平台合计行的商户数（当日有商户段快照的商户数）同一口径按项目拆。J439-23：有项目行时，平台管理员（含最高权限）与经勾选了「可以查看全部项目」的角色持有该权限的人，在 projects 首行另得一行全平台合计（project_id=platform、project_name「全平台合计」，指标取平台段快照，商户数同回退行，不参与平均值与低于基准标记），按项目、按主体两种分组都有；其余人不出这一行；没有项目行时的回退行不变。"
       }
     },
     "/api/v1/ticketing/refunds/{refund_id}/lines": {
@@ -42295,7 +42295,7 @@
         "x-audit-event-success": "contract.drafted",
         "x-audit-event-failure": "contract.draft_failed",
         "x-auth-context": "staff-token",
-        "description": "V162 重建：手工或招商签约带入。租金/递增/免租/物业费放 rent_terms；抽成 4 模式可空、能源费分摊 4 模式。状态默认 drafting。第十八批 G 段 82b-R3：所属项目＝请求 project_id → 第一个意向铺位（space_ids）所在项目 → 本人项目，须是项目且在 contract.draft.manage 可触及范围内（含可跨项目角色勾选的项目；城市项目公司员工本人归属是公司、不是项目，不带项目时也拒），否则 403 CROSS_PROJECT_FORBIDDEN（在幂等短路之前判）；平台管理员不带项目也不带铺位时可为空。招商签约起草带线索所在项目，按签约码 leasing.convert 核（不另要 contract.draft.manage）。",
+        "description": "V162 重建：手工或招商签约带入。租金/递增/免租/物业费放 rent_terms；抽成 4 模式可空、能源费分摊 4 模式。状态默认 drafting。第十八批 G 段 82b-R3：所属项目＝请求 project_id → 第一个意向铺位（space_ids）所在项目 → 本人项目，须是项目且在 contract.draft.manage 可触及范围内（含可跨项目角色勾选的项目；城市项目公司员工本人归属是公司、不是项目，不带项目时也拒），否则 403 CROSS_PROJECT_FORBIDDEN（在幂等短路之前判）；平台管理员不带项目也不带铺位时可为空。招商签约起草带线索所在项目，按签约码 leasing.convert 核（不另要 contract.draft.manage）。第十八批 DB 段 440-R1：rent_terms 可带 fitout_deadline（装修截止日，yyyy-MM-dd，选填；只录入留存并随租金规则快照固化，不参与计租）。",
         "requestBody": {
           "$ref": "#/components/requestBodies/ContractDraftRequest"
         },
@@ -42391,7 +42391,7 @@
         "x-audit-event-success": "contract.activated",
         "x-audit-event-failure": "contract.activate_failed",
         "x-auth-context": "staff-token",
-        "description": "须待生效态。固化 4 项收益快照 + 绑定空间(防重复出租，重叠生效合同占用即拒)。合同由招商签约起草的，生效后在同一事务内把来源线索置已签约并留痕 leasing.lead.signed（PGM「招商运营细则」）。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 AZ 段第 285 条 285-R1（BSM:1361「租金、物业费、能源费、押金、违约金按合同口径形成应收」；BSM:1353「实际收款或退款成功后才更新已收押金余额」）：生效即挂押金应收——source_type=contract_deposit（合同押金），金额为生效固化的押金（为空或 0 不挂），往来方与归属商户为该商户，来源单号与幂等键为合同号（重复生效不重挂），账期为生效月，到期日为生效日，挂合同所属项目；实收经 createArApPayment 登记后才计入已收押金余额。续租、面积位置变更不经本接口，仍只登记差额（deposit_adjustment）。第十八批 BH 段第 261 条 261-B16-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不再执行、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」）。",
+        "description": "须待生效态。固化 4 项收益快照 + 绑定空间(防重复出租，重叠生效合同占用即拒)。合同由招商签约起草的，生效后在同一事务内把来源线索置已签约并留痕 leasing.lead.signed（PGM「招商运营细则」）。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 AZ 段第 285 条 285-R1（BSM:1361「租金、物业费、能源费、押金、违约金按合同口径形成应收」；BSM:1353「实际收款或退款成功后才更新已收押金余额」）：生效即挂押金应收——source_type=contract_deposit（合同押金），金额为生效固化的押金（为空或 0 不挂），往来方与归属商户为该商户，来源单号与幂等键为合同号（重复生效不重挂），账期为生效月，到期日为生效日，挂合同所属项目；实收经 createArApPayment 登记后才计入已收押金余额。续租、面积位置变更不经本接口，仍只登记差额（deposit_adjustment）。第十八批 BH 段第 261 条 261-B16-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不再执行、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」）。第十八批 DB 段第 440 条（第十八批裁决 103 推出项 J440-08）：合同租金条款约定了装修截止日（rent_terms.fitoutDeadline）时，生效即自动生成一条 date_type=fitout_deadline、source_type=contract 的合同关键日期（只提醒不阻断）；未约定不生成。",
         "parameters": [
           {
             "name": "contract_id",
@@ -43211,7 +43211,7 @@
         ],
         "operationId": "listSpaceRentalStatus",
         "summary": "铺位平面图与租赁状态看板数据源(六态＋已签待交)",
-        "description": "六态推导（PGM「合同运营细则（已确认）」：铺位租赁状态随意向与合同自动联动，退租结算完成即转空置，不可租人工标注）：不可租(人工 unavailable) > 已退租(该铺最近一份合同存在落账前的退租结算单——待结算/有争议/有争议，诉讼/仲裁，结算单开立起、不论合同是否仍 effective、含 move_out/expiry/early_termination 三种触发；或租期已结束而无已落账结算单) > 已租/即将到期(生效合同在租期内且无开立中结算单，按着色分类再判即将到期) > 洽谈中(有招商意向) > 空置(结算单已落账——押金抵扣中/欠费追缴中/已结清，铺位于终审落账时转空置——或从未绑约)。与出租率 occupancyAreas / 空置铺位明细 listVacantSpaces 共用同一推导。第十八批 G 段 82b-R3：平台管理员照旧；其余账号只出 contract.draft.manage 可触及项目的铺位，带 project_id 时取它与可触及项目的交集（不在范围内返回空表）。第十八批 BW 段第 386 条 386-R1（BSM:1354「分类、颜色和提前天数按综合体后台可配」）：已租铺位的即将到期按铺位所在综合体自己的在用着色分类判定（命中提前天数最紧一档，着该档颜色），该综合体未配置时按平台默认，两者不叠加。第十八批 CE 段第 403 条 403-R1（ENUM:259「看板对已签合同但尚未交付的铺位另加「已签待交」标注并关联合同与交付依据，不新增第七种铺位租赁状态，不混作空置或已交付」）：每行另带 5 个蛇形键——project_id（铺位所属综合体项目 id）、space_type（空间类型）、area_sqm（铺位面积，平方米）、signed_pending_contract_id、signed_pending_effective_date；已签待交＝绑定该铺位的待生效合同（pending_effective），或已生效但未到生效日的合同，多份时取生效日最早的一份，两键分别为该合同 id 与其生效日（yyyy-MM-dd，作交付依据，BSM:1347「交付日（即起租日）」）；只作标注、不改六态，没有时两键为 null。",
+        "description": "六态推导（PGM「合同运营细则（已确认）」：铺位租赁状态随意向与合同自动联动，退租结算完成即转空置，不可租人工标注）：不可租(人工 unavailable) > 已退租(该铺最近一份合同存在落账前的退租结算单——待结算/有争议/有争议，诉讼/仲裁，结算单开立起、不论合同是否仍 effective、含 move_out/expiry/early_termination 三种触发；或租期已结束而无已落账结算单) > 已租/即将到期(生效合同在租期内且无开立中结算单，按着色分类再判即将到期) > 洽谈中(有招商意向) > 空置(结算单已落账——押金抵扣中/欠费追缴中/已结清，铺位于终审落账时转空置——或从未绑约)。与出租率 occupancyAreas / 空置铺位明细 listVacantSpaces 共用同一推导。第十八批 G 段 82b-R3：平台管理员照旧；其余账号只出 contract.draft.manage 可触及项目的铺位，带 project_id 时取它与可触及项目的交集（不在范围内返回空表）。第十八批 BW 段第 386 条 386-R1（BSM:1354「分类、颜色和提前天数按综合体后台可配」）：已租铺位的即将到期按铺位所在综合体自己的在用着色分类判定（命中提前天数最紧一档，着该档颜色），该综合体未配置时按平台默认，两者不叠加。第十八批 CE 段第 403 条 403-R1（ENUM:259「看板对已签合同但尚未交付的铺位另加「已签待交」标注并关联合同与交付依据，不新增第七种铺位租赁状态，不混作空置或已交付」）：每行另带 5 个蛇形键——project_id（铺位所属综合体项目 id）、space_type（空间类型）、area_sqm（铺位面积，平方米）、signed_pending_contract_id、signed_pending_effective_date；已签待交＝绑定该铺位的待生效合同（pending_effective），或已生效但未到生效日的合同，多份时取生效日最早的一份，两键分别为该合同 id 与其生效日（yyyy-MM-dd，作交付依据，BSM:1347「交付日（即起租日）」）；只作标注、不改六态，没有时两键为 null。第十八批 DB 段 438-R1：只出商铺与摊位（space_type 为 shop、booth）；楼栋、楼层、区域、公共区域、车位等其他空间不列。第十八批 DB 段第 441 条（J441-04、J441-05，第十八批裁决 103 推出项）：每行另带蛇形键 project_name（铺位所属综合体名称，取 projects.name）；各行先按综合体名称、再按楼层（spaces.floor_no 文字序）、铺位名称排（同名综合体按项目 id 分开，最后按铺位 id 定序）；平台管理员的取数与其余账号按可触及项目的取数走同一条 SQL、同一排法。",
         "x-permission": "contract.draft.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -43433,7 +43433,7 @@
         "x-audit-event-success": "contract.draft_rent_terms_updated",
         "x-audit-event-failure": "contract.draft_rent_terms_update_failed",
         "x-auth-context": "staff-token",
-        "description": "第四轮裁决第 4 条「合同草稿可编辑补录」：只开放租金条款与纯提成合同约定押金。rent_terms 顶层蛇形键归一为驼峰后并入草稿 rent_terms(经营范围 businessScope/allowedCategories/scopeGrants 与变更链系统维护键 parentContractId/amendmentType/increaseFrom/depositAdjustment 不在此修改，带了 400 VALIDATION_FAILED；固定能源费同起草 400)；有月租的合同押金按「收取月数×月租」重算(每平米计租待生效按铺位面积固化月租后再算)，deposit_cent 可不填，填了须与公式一致(否则 400 CONTRACT_DEPOSIT_FORMULA_MISMATCH)；纯提成合同(rentBillingMode=turnover_only)必填约定押金且大于 0(否则 400 VALIDATION_FAILED)，不走月数公式。仅草拟中(含驳回退回起草)可编辑，否则 409 CONTRACT_NOT_DRAFTING。权限同起草：contract.draft.manage、商户账号 403 PLATFORM_SCOPE_REQUIRED、草稿所属项目不在本人可触及范围 403 CROSS_PROJECT_FORBIDDEN(范围校验在幂等之前)。第十八批 G 段 82b-R3：草稿未带项目的，非平台管理员同样 403 CROSS_PROJECT_FORBIDDEN。",
+        "description": "第四轮裁决第 4 条「合同草稿可编辑补录」：只开放租金条款与纯提成合同约定押金。rent_terms 顶层蛇形键归一为驼峰后并入草稿 rent_terms(经营范围 businessScope/allowedCategories/scopeGrants 与变更链系统维护键 parentContractId/amendmentType/increaseFrom/depositAdjustment 不在此修改，带了 400 VALIDATION_FAILED；固定能源费同起草 400)；有月租的合同押金按「收取月数×月租」重算(每平米计租待生效按铺位面积固化月租后再算)，deposit_cent 可不填，填了须与公式一致(否则 400 CONTRACT_DEPOSIT_FORMULA_MISMATCH)；纯提成合同(rentBillingMode=turnover_only)必填约定押金且大于 0(否则 400 VALIDATION_FAILED)，不走月数公式。仅草拟中(含驳回退回起草)可编辑，否则 409 CONTRACT_NOT_DRAFTING。权限同起草：contract.draft.manage、商户账号 403 PLATFORM_SCOPE_REQUIRED、草稿所属项目不在本人可触及范围 403 CROSS_PROJECT_FORBIDDEN(范围校验在幂等之前)。第十八批 G 段 82b-R3：草稿未带项目的，非平台管理员同样 403 CROSS_PROJECT_FORBIDDEN。第十八批 DB 段 440-R1：rent_terms 可带 fitout_deadline（装修截止日，yyyy-MM-dd，选填；只录入留存并随租金规则快照固化，不参与计租），传 null 即删除该键（回到未约定）。",
         "parameters": [
           {
             "name": "contract_id",
@@ -51278,7 +51278,7 @@
         ],
         "operationId": "listMerchantPortalContracts",
         "summary": "商户专区·我的合同(只读关键信息)",
-        "description": "商户自助查看本商户合同关键信息(租期/空间/状态/押金,最小披露); 平台管理员为全量监督口径。数据边界=currentMerchantScope,员工无商户归属 fail-closed。",
+        "description": "商户自助查看本商户合同关键信息(租期/装修截止日/空间/状态/押金,最小披露；fitout_deadline 取合同租金条款约定，未约定为 null); 平台管理员为全量监督口径。数据边界=currentMerchantScope,员工无商户归属 fail-closed。",
         "x-auth-context": "staff-token",
         "x-permission": "contract.view",
         "x-data-scope": "merchant",
@@ -51554,7 +51554,7 @@
         ],
         "operationId": "listVacantSpaces",
         "summary": "空置铺位明细(出租率钻取)",
-        "description": "BI S3(2026-07-02 拍板):未出租的商铺/摊位实时明细,与出租率快照同过滤同口径 (shop/booth、非人工不可租、无生效合同覆盖当日),含推导租赁态(已退租/洽谈中/空置,按此优先级)。CG-09：与铺位看板 listSpaceRentalStatus 共用同一推导——最近一份合同存在未结清退租结算单(结算单开立起、含合同仍 effective)或租期已结束而未结清即「已退租」且不计入已租面积,结算完成(settled)即转空置;只有已签约未生效合同的铺位不算已退租。 M737：按 contract.view 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）只出铺位项目落在可触及项目内的行，项目为空的行不出。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。",
+        "description": "BI S3(2026-07-02 拍板):未出租的商铺/摊位实时明细,与出租率快照同过滤同口径 (shop/booth、非人工不可租、无生效合同覆盖当日),含推导租赁态(已退租/洽谈中/空置,按此优先级)。CG-09：与铺位看板 listSpaceRentalStatus 共用同一推导——最近一份合同存在未结清退租结算单(结算单开立起、含合同仍 effective)或租期已结束而未结清即「已退租」且不计入已租面积,结算完成(settled)即转空置;只有已签约未生效合同的铺位不算已退租。第十八批 DB 段 437-R1：已签待交铺位（与 listSpaceRentalStatus 已签待交同口径：绑定待生效合同，或已生效但未到生效日的合同）不列入。 M737：按 contract.view 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）只出铺位项目落在可触及项目内的行，项目为空的行不出。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。",
         "x-permission": "contract.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -51643,6 +51643,36 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/Page"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/analytics/occupancy/parking-rental": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "operationId": "getParkingRentalDetail",
+        "summary": "车位出租明细(车位出租率钻取)",
+        "description": "第十八批 DB 段 J438-05、J438-06（BSM:1839「卡片上的数字就是它下面明细的合计，点进去能核到每一笔」；PGM:272「不允许出现无法点击溯源的孤立数据」）：「出租与到期」页车位出租率卡片的实时明细，与车位出租率快照同口径（occupancyAreasByProject）。spaces 逐个列出未被人工标为不可租的车位（space_type=parking、status 不为 unavailable），每行带 space_id、space_name、floor_no、contract_id，contract_id 为该车位算已租时所绑合同，空置为空；staff_vehicles 列出已登记且员工在职的员工车辆，每行带 vehicle_id、plate_no、user_id、staff_name，staff_name 取员工档案姓名、取不到为空。有 contract_id 的车位数加员工车辆数＝车位出租率分子，spaces 行数＝分母；一次全部给出，不分页。M737：按 contract.view 可触及的项目过滤，同 listVacantSpaces——平台管理员（含最高权限）看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人）只出项目落在可触及项目内的行，项目为空的行不出。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。",
+        "x-permission": "contract.view",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "analytics.parking_rental.viewed",
+        "x-audit-event-failure": "analytics.parking_rental.view_failed",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
           },
           "403": {
             "$ref": "#/components/responses/Error"
@@ -97378,7 +97408,7 @@
           },
           "rent_terms": {
             "type": "object",
-            "description": "租金条款：基础租金/递增/免租/物业费(自由结构)；不得带变更链系统键 parent_contract_id/amendment_type/deposit_adjustment(驼峰同)，400 VALIDATION_FAILED。",
+            "description": "租金条款：基础租金/递增/免租/物业费(自由结构)；不得带变更链系统键 parent_contract_id/amendment_type/deposit_adjustment(驼峰同)，400 VALIDATION_FAILED。可带 fitout_deadline（装修截止日，yyyy-MM-dd，选填；只录入留存并随租金规则快照固化，不参与计租）。",
             "additionalProperties": true
           },
           "commission_mode": {
@@ -110462,7 +110492,7 @@
           },
           "payload": {
             "type": "object",
-            "description": "变更载荷(改对应条款细节)；move_out/early_termination 必填 move_out_date(退租日 yyyy-MM-dd，缺失或不可解析 400 VALIDATION_FAILED，归一存为 moveOutDate；齐单核对、缺单判定、欠费口径截止于退租日所在月)；area_change/location_change 必填 deposit_deadline(押金补退办理期限 yyyy-MM-dd)，非每平米计租必填 base_rent_cent(变更后月租，分，大于 0)，location_change 可给 space_ids(新铺位)；拒收手工 new_deposit_cent(400 VALIDATION_FAILED)，目标押金＝原合同快照押金月数×变更后月租，原合同快照缺押金月数 409 CONTRACT_DEPOSIT_MONTHS_MISSING(HP-C03)；子合同租金递增以变更后月租为基数、自变更终审当日起重新计期(rent_terms.increaseFrom)。renewal 必填 new_expiry_date(续租后到期日 yyyy-MM-dd，须晚于现到期日)与 deposit_deadline，每平米计租合同必填 per_sqm_rent_cent(续租后每平米单价，分，大于 0)、否则必填 base_rent_cent(续租后月租，分，大于 0)，缺项 400 VALIDATION_FAILED；终审通过即同一合同延期：延长到期日、换月租、重固化快照(押金月数沿用原合同快照)、回生效、自原到期月起按续租后条款补排延长期账单(已出账期间不重复)，租金递增以续租后月租为基数、自原到期日次日起重新计期(rent_terms.increaseFrom)；延长期铺位已被别的生效合同占用 409 CONTRACT_SPACE_CONFLICT、按原合同押金月数×续租后月租登记押金差额(应收/应退，到期日＝办理期限)；驳回不改条款。纯提成合同(rent_terms.rentBillingMode=turnover_only，没有月租)押金为约定金额：面积/位置变更与续租不要求 deposit_deadline 与变更/续租后月租，不按公式重算押金、不登记押金差额。rent_change 非纯提成合同必填调整后月租：每平米计租合同 per_sqm_rent_cent(调整后每平米单价，分，大于 0；终审按合同铺位面积算月租)、否则 base_rent_cent(调整后月租，分，大于 0)，缺项 400 VALIDATION_FAILED；终审通过即作废本合同(及变更链)自终审当月起整笔未收的预排租金应收(留痕；日结锁定的照常作废，冲正行不继承锁、业务日期取作废当日，该期重排应收同记作废当日)，按调整后月租在同一合同重排剩余租期(已部分收款的账期不作废、不重排；物业费不动)，租金递增以调整后月租为基数、自终审当日起重新计期(rent_terms.increaseFrom)；营业额抽成类合同(rent_terms.rentBillingMode 为 turnover_only/higher_of/sum)不预排、不重排租金，该期租金在账期月结定格后经 period-bills/rent-bills 出账(第十八批 Q 段 138-R5)；保底与抽成取高/保底加抽成叠加合同续租、租金调整、面积/位置变更终审时把原月租条款连同适用末月记入 rent_terms.priorRentTerms，终审前的账期(续租为原到期月及以前，租金调整、面积/位置变更为终审当月以前，子合同沿用父合同月租)事后出账仍按原月租。rent_change/business_scope_change 载荷不得带变更链系统键(parent_contract_id/amendment_type/increase_from/deposit_adjustment/scope_grants，驼峰同)，400 VALIDATION_FAILED。终审应用时合同已非生效中(同一合同另一面积/位置变更或退租已先终审)：退租/提前终止以外的变更 409 CONTRACT_NOT_EFFECTIVE，终审整笔回滚、由审批人驳回。",
+            "description": "变更载荷(改对应条款细节)；move_out/early_termination 必填 move_out_date(退租日 yyyy-MM-dd，缺失或不可解析 400 VALIDATION_FAILED，归一存为 moveOutDate；齐单核对、缺单判定、欠费口径截止于退租日所在月)；area_change/location_change 必填 deposit_deadline(押金补退办理期限 yyyy-MM-dd)，非每平米计租必填 base_rent_cent(变更后月租，分，大于 0)，location_change 可给 space_ids(新铺位)；拒收手工 new_deposit_cent(400 VALIDATION_FAILED)，目标押金＝原合同快照押金月数×变更后月租，原合同快照缺押金月数 409 CONTRACT_DEPOSIT_MONTHS_MISSING(HP-C03)；子合同租金递增以变更后月租为基数、自变更终审当日起重新计期(rent_terms.increaseFrom)。renewal 必填 new_expiry_date(续租后到期日 yyyy-MM-dd，须晚于现到期日)与 deposit_deadline，每平米计租合同必填 per_sqm_rent_cent(续租后每平米单价，分，大于 0)、否则必填 base_rent_cent(续租后月租，分，大于 0)，缺项 400 VALIDATION_FAILED；终审通过即同一合同延期：延长到期日、换月租、重固化快照(押金月数沿用原合同快照)、回生效、自原到期月起按续租后条款补排延长期账单(已出账期间不重复)，租金递增以续租后月租为基数、自原到期日次日起重新计期(rent_terms.increaseFrom)；延长期铺位已被别的生效合同占用 409 CONTRACT_SPACE_CONFLICT、按原合同押金月数×续租后月租登记押金差额(应收/应退，到期日＝办理期限)；驳回不改条款。纯提成合同(rent_terms.rentBillingMode=turnover_only，没有月租)押金为约定金额：面积/位置变更与续租不要求 deposit_deadline 与变更/续租后月租，不按公式重算押金、不登记押金差额。rent_change 非纯提成合同必填调整后月租：每平米计租合同 per_sqm_rent_cent(调整后每平米单价，分，大于 0；终审按合同铺位面积算月租)、否则 base_rent_cent(调整后月租，分，大于 0)，缺项 400 VALIDATION_FAILED；终审通过即作废本合同(及变更链)自终审当月起整笔未收的预排租金应收(留痕；日结锁定的照常作废，冲正行不继承锁、业务日期取作废当日，该期重排应收同记作废当日)，按调整后月租在同一合同重排剩余租期(已部分收款的账期不作废、不重排；物业费不动)，租金递增以调整后月租为基数、自终审当日起重新计期(rent_terms.increaseFrom)；营业额抽成类合同(rent_terms.rentBillingMode 为 turnover_only/higher_of/sum)不预排、不重排租金，该期租金在账期月结定格后经 period-bills/rent-bills 出账(第十八批 Q 段 138-R5)；保底与抽成取高/保底加抽成叠加合同续租、租金调整、面积/位置变更终审时把原月租条款连同适用末月记入 rent_terms.priorRentTerms，终审前的账期(续租为原到期月及以前，租金调整、面积/位置变更为终审当月以前，子合同沿用父合同月租)事后出账仍按原月租。rent_change/business_scope_change 载荷不得带变更链系统键(parent_contract_id/amendment_type/increase_from/deposit_adjustment/scope_grants，驼峰同)，400 VALIDATION_FAILED。终审应用时合同已非生效中(同一合同另一面积/位置变更或退租已先终审)：退租/提前终止以外的变更 409 CONTRACT_NOT_EFFECTIVE，终审整笔回滚、由审批人驳回。第十八批 DB 段第 440 条（第十八批裁决 103 推出项 J440-06、J440-11）：area_change、location_change、renewal 可带 fitout_deadline（新装修截止日 yyyy-MM-dd，选填，不填沿用原合同）；终审生效后写入子合同（面积、位置变更）或续租后合同的 rent_terms.fitoutDeadline，并把该合同变更链上原有效的装修截止日合同关键日期存档、其提醒关闭，再建新条（source_type=contract）。",
             "additionalProperties": true
           },
           "final_approver_id": {
@@ -110828,7 +110858,7 @@
           },
           "rent_terms": {
             "type": "object",
-            "description": "补录/修改的租金条款(租金口径 rent_mode、收租方式 rent_billing_mode、月租 base_rent_cent 或每平米单价 per_sqm_rent_cent 等，并入草稿 rent_terms)。",
+            "description": "补录/修改的租金条款(租金口径 rent_mode、收租方式 rent_billing_mode、月租 base_rent_cent 或每平米单价 per_sqm_rent_cent 等，并入草稿 rent_terms)。可带 fitout_deadline（装修截止日，yyyy-MM-dd，选填；只录入留存并随租金规则快照固化，不参与计租），传 null 即删除该键（回到未约定）。",
             "additionalProperties": true
           },
           "deposit_cent": {

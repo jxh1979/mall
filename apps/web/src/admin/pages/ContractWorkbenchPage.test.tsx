@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -609,6 +609,7 @@ describe("ContractWorkbenchPage HP-C03 押金", () => {
       expect(body!.payload.base_rent_cent).toBe(150000);
       expect(body!.payload.deposit_deadline).toBe("2026-09-30");
       expect(body!.payload).not.toHaveProperty("new_deposit_cent");
+      expect(body!.payload).not.toHaveProperty("fitout_deadline");
     });
   });
 });
@@ -1130,5 +1131,42 @@ describe("ContractWorkbenchPage 字段名不夹英文 id（第 267 条收尾复�
     for (const text of texts) expect(text).not.toMatch(/[\u4e00-\u9fff] ?id(?![A-Za-z_])|(^|[^A-Za-z_])id ?[\u4e00-\u9fff]/i);
     expect(screen.getByLabelText("提成-合同编号").getAttribute("placeholder")).toBe("合同编号");
     expect(screen.getByLabelText("变更说明").getAttribute("placeholder")).toBe("变更说明");
+  });
+});
+
+// 第十八批 DB 段第 441 条 J441-04（第十八批裁决 103 推出项「先按综合体分开并标出综合体名称，每个综合体内按楼层、铺位名称排」）：
+// 色块照接口行序；看得到多个综合体时每段前写综合体名称，只看得到一个时不写。
+describe("ContractWorkbenchPage ④ 铺位平面图按综合体分段（第十八批 DB 段 441）", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function renderWithRental(rental: unknown[]) {
+    const props = baseProps();
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) =>
+      Promise.resolve(envelope(String(input).includes("/contracts/space-rental-status") ? rental : []))));
+    render(<ContractWorkbenchPage {...props} />);
+  }
+
+  it("多个综合体按综合体分段，每段前写综合体名称", async () => {
+    renderWithRental([
+      { space_id: "sp-b1", space_name: "A101", rental_status: "vacant", project_id: "prj-b", project_name: "A广场" },
+      { space_id: "sp-a1", space_name: "B101", rental_status: "let", project_id: "prj-a", project_name: "B广场" },
+    ]);
+    await waitFor(() => expect(screen.queryByTestId("floorplan-project-prj-b")?.textContent).toBe("A广场"));
+    expect(screen.getByTestId("floorplan-project-prj-a").textContent).toBe("B广场");
+    const order = ["floorplan-project-prj-b", "space-sp-b1", "floorplan-project-prj-a", "space-sp-a1"].map((id) => screen.getByTestId(id));
+    order.reduce((prev, el) => {
+      expect(prev.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      return el;
+    });
+  });
+
+  it("只看得到一个综合体时不写综合体名称", async () => {
+    renderWithRental([
+      { space_id: "sp-a1", space_name: "B101", rental_status: "let", project_id: "prj-a", project_name: "B广场" },
+      { space_id: "sp-a2", space_name: "B102", rental_status: "vacant", project_id: "prj-a", project_name: "B广场" },
+    ]);
+    await waitFor(() => expect(screen.queryByTestId("space-sp-a1")).not.toBeNull());
+    expect(document.querySelector('[data-testid^="floorplan-project-"]')).toBeNull();
+    expect(screen.getByTestId("contract-floorplan").textContent).not.toContain("B广场");
   });
 });
