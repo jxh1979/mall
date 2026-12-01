@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.33
+// 文件版本：V0.34
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -1512,7 +1512,7 @@ class M010RegressionTests {
             shift(profile, "2099-08-03T01:00:00Z", "2099-08-03T10:00:00Z");
             shift(profile, "2099-08-04T01:00:00Z", "2099-08-04T10:00:00Z");
         }
-        // U05-002/U11-003：事假基数＝当期应发（固定+提成+奖金），不是固定工资；partial 另有 2000 奖金 → 应发 12000，请 1/2 班次扣 6000。
+        // 第十八批裁决 88（BSM:1481，取代 U05-002/U11-003 的解释）：一次性奖金不因事假扣减；partial 固定 10000 请 1/2 班次扣 5000，奖金 2000 照发，总额 7000。
         repository.insertPayrollAdjustment("adj_" + key(), partial.userId(), "2099-08", "bonus", 2000L, "奖金", manager, Instant.now()); // CG-12：奖惩入账改走复核链，薪资算法用例直接落已生效记录
         Instant now = Instant.now();
         repository.saveLeaveRequest(new StaffLeaveRequestRecord("l_" + key(), partial.userId(), "personal",
@@ -1521,7 +1521,9 @@ class M010RegressionTests {
                 LocalDate.of(2099, 8, 1), LocalDate.of(2099, 8, 31), "回归", "approved", manager, null, now, now));
         for(var person:List.of(partial,full))PayrollApprovedCloseFixture.closeWithApprovedZeroTax(jdbc,json,payroll,person.userId(),"2099-08","monthly");
         assertThat(jdbc.queryForObject("SELECT leave_deduction_cent FROM staff_payroll_statements WHERE user_id=? AND month='2099-08'",
-                Long.class, partial.userId())).isEqualTo(6000L);
+                Long.class, partial.userId())).isEqualTo(5000L);
+        assertThat(jdbc.queryForObject("SELECT total_cent FROM staff_payroll_statements WHERE user_id=? AND month='2099-08'",
+                Long.class, partial.userId())).isEqualTo(7000L);
         assertThat(jdbc.queryForObject("SELECT total_cent FROM staff_payroll_statements WHERE user_id=? AND month='2099-08'",
                 Long.class, full.userId())).isZero();
     }
@@ -1543,10 +1545,10 @@ class M010RegressionTests {
         // H01/H01A：现金封顶只按基础工资10000×20%=2000，奖金及提成均不进入分母。
         assertThat(jdbc.queryForObject("SELECT penalty_cent FROM staff_payroll_statements WHERE user_id=? AND month='2099-08'",
                 Long.class, profile.userId())).isEqualTo(2000L);
-        // U05-002/U11-003：事假按应发（10000+9000+1000=20000）的 1/2 班次扣 10000 → 总额 20000−2000−10000=8000。
+        // 第十八批裁决 88（BSM:1481，取代 U05-002/U11-003 的解释）：提成 9000、奖金 1000 不因事假扣减，只按固定 10000 的 1/2 班次扣 5000 → 总额 20000−2000−5000=13000。
         assertThat(jdbc.queryForObject("SELECT leave_deduction_cent FROM staff_payroll_statements WHERE user_id=? AND month='2099-08'",
-                Long.class, profile.userId())).isEqualTo(10000L);
+                Long.class, profile.userId())).isEqualTo(5000L);
         assertThat(jdbc.queryForObject("SELECT total_cent FROM staff_payroll_statements WHERE user_id=? AND month='2099-08'",
-                Long.class, profile.userId())).isEqualTo(8000L);
+                Long.class, profile.userId())).isEqualTo(13000L);
     }
 }

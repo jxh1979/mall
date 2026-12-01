@@ -1,11 +1,10 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.bar.BarPayrollAllocationService;
-import com.complex.platform.common.Hashing;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.finance.FinanceService;
@@ -146,7 +145,7 @@ public class StaffPayrollService {
         if(!extra)lines.addAll(earnings.lines());
         else addDeferredSalary(lines,earnings,request,pending);
         for(var row:adjustments)if("bonus".equals(row.get("adj_type")))
-            addIfUnpaid(lines,external("奖金","bonus",((Number)row.get("amount_cent")).longValue(),"payroll_bonus",(String)row.get("id"),row,work,true));
+            addIfUnpaid(lines,external("奖金","bonus",((Number)row.get("amount_cent")).longValue(),"payroll_bonus",(String)row.get("id"),row));
         // 159-R7：服务单份额按完成时点所在营业日（ENUM:291；有酒吧按该酒吧，没有按服务单所属综合体，第十八批裁决 35「酒吧逐店逐日查；游乐等按综合体逐日查」）
         // 判订单与核销已最终，未最终的记待结、不进本单；关联不到服务单的（手录）照旧计入。附加列取完即移出，工资行原件不变。
         var finalDays=new HashMap<String,String>();
@@ -158,8 +157,8 @@ public class StaffPayrollService {
                 if(!waiting.isEmpty()){pending.add(new PendingItem("SERVICE_COMMISSION_PENDING",(String)row.get("id"),waiting));continue;}
             }
             // 第十八批 CR 段第 395 条（PGM:287「界面全中文」）：卡座提成追溯调整行（settlement_retro）按来源取名，不并称服务提成。
-            addIfUnpaid(lines,"settlement_retro".equals(row.get("source_type"))?retroLine(request.month(),row,work)
-                :external("已确认服务提成","commission",((Number)row.get("amount_cent")).longValue(),"staff_commission_ledger",(String)row.get("id"),row,work,true));
+            addIfUnpaid(lines,external("settlement_retro".equals(row.get("source_type"))?"卡座提成追溯调整":"已确认服务提成","commission",
+                ((Number)row.get("amount_cent")).longValue(),"staff_commission_ledger",(String)row.get("id"),row));
         }
         List<String> barCommissions=businessDays.barCommissionIdsInMonth(YearMonth.parse(request.month()),request.userId());
         String inMonth=barCommissions.isEmpty()?"NULL":String.join(",",Collections.nCopies(barCommissions.size(),"?"));
@@ -170,7 +169,7 @@ public class StaffPayrollService {
                 barCommissions.toArray())) {
             String waiting=nonFinal(finalDays,(String)row.remove("bill_bar_id"),null,businessDays.barBillBusinessDate((String)row.get("bill_id")),BAR_COMMISSION_FINAL);
             if(!waiting.isEmpty()){pending.add(new PendingItem("BAR_COMMISSION_PENDING",(String)row.get("id"),waiting));continue;}
-            addIfUnpaid(lines,external("已确认酒吧提成","commission",((Number)row.get("commission_amount_cent")).longValue(),"bar_commission",(String)row.get("id"),row,work,true));
+            addIfUnpaid(lines,external("已确认酒吧提成","commission",((Number)row.get("commission_amount_cent")).longValue(),"bar_commission",(String)row.get("id"),row));
         }
         // 第十七批（操作员裁决补充第 1 条）：账单作废并冲正、提成已计入定格工资的，按原期以负额冲回实发提成（同酒吧收入冲正，超出本期可付的转待核实）。
         for(var row:jdbc.queryForList("SELECT c.id,c.bill_id,l.statement_id,l.amount_cent FROM bar_commission_calculations c JOIN staff_payroll_statement_lines l ON l.source_type='bar_commission' AND l.source_id=c.id WHERE c.id IN ("+inMonth+") AND c.status='void' ORDER BY c.id",
@@ -247,24 +246,9 @@ public class StaffPayrollService {
         }
         return missed>=p.cMissedPeriods()?"C":"B";
     }
-    private Line external(String label,String type,long amount,String source,String id,Map<String,Object> input,StaffPayrollWorktimeService.Facts work,boolean leave) {
-        long deduction=leave&&work.scheduledSeconds()>0?StaffPayrollCalculator.ratio(amount,work.leaveSeconds(),work.scheduledSeconds()):0;
-        return new Line(null,type,type,label,amount,0,deduction,amount-deduction,source,id,input);
-    }
-    /**
-     * 第十八批 CR 段第 395 条：卡座提成追溯调整行。所调提成归属本月的，与同单原提成行同一事假比例；归属更早月份的不吃本月事假（BSM:1070「提成归属的月份仍以
-     * 开台或下单时点所属的营业日为准，不受发放日影响」），按原计提工资行当时的事假比例折，没有原工资行或原应发为 0 的按影响金额。
-     * 逐笔明细按编号找：执行行就是明细的调整记录编号，作废冲回行的编号由它生成（CommissionRateRetroRecalculator#reverseVoided）。
-     */
-    private Line retroLine(String month,Map<String,Object> row,StaffPayrollWorktimeService.Facts work) {
-        String label="卡座提成追溯调整",id=(String)row.get("id");long impact=num(row,"amount_cent");
-        var origin=jdbc.queryForList("SELECT i.adjustment_ref,to_char(i.business_date,'YYYY-MM') AS month,p.gross_cent,p.additional_leave_cent FROM settlement_config_retro_items i LEFT JOIN staff_payroll_statement_lines p ON p.source_type='bar_commission' AND p.source_id=i.document_id WHERE i.application_id=? AND i.adjustment_ref IS NOT NULL",row.get("source_id"))
-            .stream().filter(i->id.equals(i.get("adjustment_ref"))||id.equals("scrv_"+Hashing.idempotencyCode((String)i.get("adjustment_ref")))).findFirst();
-        if(origin.isEmpty()||month.equals(origin.get().get("month")))
-            return external(label,"commission",impact,"staff_commission_ledger",id,row,work,true);
-        long gross=origin.get().get("gross_cent")==null?0:num(origin.get(),"gross_cent");
-        long net=gross==0?impact:impact-StaffPayrollCalculator.ratio(impact,num(origin.get(),"additional_leave_cent"),gross);
-        return new Line(null,"commission","commission",label,net,0,0,net,"staff_commission_ledger",id,row);
+    /** BSM:1481「提成（含提成的追溯调整与冲回）和一次性奖金不因事假扣减」（第十八批裁决 88）：一律按原额入行。 */
+    private Line external(String label,String type,long amount,String source,String id,Map<String,Object> input) {
+        return new Line(null,type,type,label,amount,0,0,amount,source,id,input);
     }
     private void addIfUnpaid(List<Line> lines,Line line) {
         if(jdbc.queryForObject("SELECT count(*) FROM staff_payroll_statement_lines WHERE source_type=? AND source_id=?",Integer.class,line.sourceType(),line.sourceId())==0)lines.add(line);
@@ -450,11 +434,8 @@ public class StaffPayrollService {
                 throw StaffPayrollCalculator.pending("锁定快照缺少该次事假的逐条工时或已含公式内扣减，销假差额须专业核实："+leave);
             leaveSeconds=Math.subtractExact(leaveSeconds,seconds);
         }
-        long externalRestored=0;
-        if(leaveSeconds<work.leaveSeconds())for(var line:snap.lines())if(line.additionalLeaveCent()!=0&&!"salary_component".equals(line.sourceType()))
-            externalRestored=Math.addExact(externalRestored,line.additionalLeaveCent()-StaffPayrollCalculator.ratio(line.grossCent(),leaveSeconds,work.scheduledSeconds()));
         var paidCodes=snap.lines().stream().filter(line->"salary_component".equals(line.sourceType())).map(Line::componentCode).collect(java.util.stream.Collectors.toSet());
-        if(supplemental&&paidCodes.isEmpty())return externalRestored;
+        if(supplemental&&paidCodes.isEmpty())return 0;
         long remaining=0;
         for(var adjustment:snap.adjustments()) {
             if(!"penalty".equals(adjustment.get("adj_type")))continue;
@@ -478,7 +459,7 @@ public class StaffPayrollService {
         long newSalary=recomputed.lines().stream().filter(line->paidCodes.contains(line.componentCode())).mapToLong(Line::amountCent).sum();
         long originalAmount=snap.lines().stream().mapToLong(Line::amountCent).sum();
         long before=Math.max(0,originalAmount-(supplemental?0:snap.earnings().penaltyCent()));
-        long after=Math.max(0,originalAmount+externalRestored-oldSalary+newSalary-(supplemental?0:recomputed.penaltyCent()));
+        long after=Math.max(0,originalAmount-oldSalary+newSalary-(supplemental?0:recomputed.penaltyCent()));
         return Math.max(0,after-before);
     }
     @Transactional public List<String> preparePendingCorrections(String statementId) {
