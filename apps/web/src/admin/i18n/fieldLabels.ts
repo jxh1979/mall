@@ -1,4 +1,4 @@
-// 文件版本：V0.64
+// 文件版本：V0.65
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -604,6 +604,17 @@ export const FIELD_LABELS: Record<string, string> = {
   rule_value: "规则取值",
   config_id: "配置编号",
   config_type: "配置类型",
+  // 第十八批 CR 段第 395 条 395-R1：结算配置追溯适用申请与逐笔明细（BSM:521「追溯的范围与影响金额逐笔留痕」）。
+  retro_from: "追溯起始日期",
+  retro_to: "追溯截止日期",
+  impact_cent: "影响金额",
+  impact_total_cent: "影响金额合计",
+  document_type: "单据类型",
+  document_id: "单据编号",
+  original_config_id: "原配置版本",
+  original_amount_cent: "原金额",
+  retro_amount_cent: "重算金额",
+  adjustment_ref: "调整记录",
   change_id: "变更单号",
   change_type: "变更类型",
   trigger_type: "触发方式",

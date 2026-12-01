@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.bar.BarValidation.requireRequest;
 import static com.complex.platform.bar.BarValidation.requireText;
@@ -55,6 +55,9 @@ public class BarBillAnomalyService {
     // 第十八批 T 段第 157 条 157-R2：作废并冲正不绕过挂起（字段注入免改构造点；单测未注入即不查）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     BarOrderSuspensionService suspensions;
+    // 第十八批 CR 段第 395 条：作废并冲正时冲回该单已执行的卡座提成追溯调整（字段注入免改构造点；单测未注入即不冲）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.complex.platform.settlement.CommissionRateRetroRecalculator retroCommissions;
 
     public BarBillAnomalyService(JdbcTemplate jdbc, BarRepository repository, AuthorizationService authorizationService,
             BarBillRefundStatusService refundStatus, BarBillingService billing, FinanceRepository finance) {
@@ -153,6 +156,11 @@ public class BarBillAnomalyService {
                  WHERE bill_id = ? AND status = 'applied' AND adjustment_type IN ('min_spend_retained', 'min_spend_retained_applied')""",
                 bill.id());
         jdbc.update("UPDATE bar_commission_calculations SET status = 'void' WHERE bill_id = ?", bill.id());
+        // 第十八批 CR 段第 395 条（第十八批裁决 82「自动补记调整、多退少补」）：该单提成已执行的卡座提成追溯调整一并冲回——提成台账补记反向追溯调整行，
+        // 派驻期内挂过的拨付同样追加一笔反向内部应收应付。
+        if (retroCommissions != null) {
+            retroCommissions.reverseVoided(bill.id());
+        }
         // 工资单不再挂待定：此前工资单记下的该单提成待定当即结清（原单不再显示，之后的工资单也不再按历史待定展开）。
         jdbc.update("""
                 UPDATE staff_payroll_pending_sources SET status = 'resolved', resolved_at = clock_timestamp()

@@ -433,6 +433,8 @@ service_pay_config,single_complex_default,P0_SINGLE_COMPLEX,single-complex defau
 service_responsibility_records,direct,merchant_id,merchant_id column on service_responsibility_records,ready for project/merchant scoped query enforcement,V0.07,covered
 settlement_bill_format_shares,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered
 settlement_bills,direct,project_id,project_id column on settlement_bills,ready for project/merchant scoped query enforcement,V0.07,covered
+settlement_config_retro_applications,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered
+settlement_config_retro_items,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered
 settlement_invoice_items,direct,project_id,project_id column on settlement_invoice_items,ready for project/merchant scoped query enforcement,V0.07,covered
 settlement_item_recoveries,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered
 settlement_items,direct,merchant_id,merchant_id column on settlement_items,ready for project/merchant scoped query enforcement,V0.07,covered

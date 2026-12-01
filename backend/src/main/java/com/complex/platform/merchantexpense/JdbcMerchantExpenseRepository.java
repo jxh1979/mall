@@ -286,7 +286,8 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
      * 作废冲回行（bar_commission_reversal）已由那家经 (b) 拨付承担（BSM:1143「除此之外的一切费用一律由使用方酒吧承担——包括但不限于该人员在该酒吧
      * 促成订单产生的提成」），从 (a) 金额里扣掉，扣完为 0 的不挂；派驻在期判法同 JdbcStaffRepository#aggregateDispatchedCommissions
      * （JdbcStaffRepository#dispatchAt，第十八批裁决 46 按计提营业日）。
-     * (b) 派驻、营销人员提成拨付：ar_ap_items source_type=dispatch_commission_transfer，应付取正、作废冲回应收取负，按其会计期间归月。
+     * (b) 派驻、营销人员提成拨付：ar_ap_items source_type=dispatch_commission_transfer，应付取正、作废冲回应收取负，按其会计期间归月；
+     * 卡座提成追溯调整（settlement_retro）同样应付取正、应收取负，说明取该提成台账行的说明（第十八批 CR 段第 395 条）。
      */
     @Override
     public int attachPayrollLabor(String period, String operatorUserId, Instant now) {
@@ -312,6 +313,14 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                         dispatchedLines.add(rs.getString("id"));
                     }
                 });
+        // 第十八批 CR 段第 395 条（BSM:1143；第十八批裁决 82）：派驻期内提成的卡座提成追溯调整行（提成台账 settlement_retro）已随该笔调整向那家挂了拨付
+        // （ar_ap_items source_type=dispatch_commission_transfer、source_id＝台账行编号，CommissionRateRetroRecalculator），同样从 (a) 扣掉。
+        dispatchedLines.addAll(jdbcTemplate.queryForList("""
+                SELECT l.id FROM staff_payroll_statements s
+                  JOIN staff_payroll_statement_lines l ON l.statement_id = s.id AND l.source_type = 'staff_commission_ledger'
+                  JOIN ar_ap_items i ON i.source_type = 'dispatch_commission_transfer' AND i.source_id = l.source_id
+                 WHERE s.month = :period AND i.merchant_id <> s.merchant_id
+                """, params, String.class));
         params.addValue("dispatched_lines", dispatchedLines);
         int statements = jdbcTemplate.update("""
                 INSERT INTO merchant_expense_entries (
@@ -341,7 +350,10 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                 )
                 SELECT 'mex_adc_' || i.id, i.merchant_id, :period, 'labor',
                        CASE WHEN i.direction = 'payable' THEN i.amount_cent ELSE -i.amount_cent END, 'auto_payroll', i.id,
-                       CASE WHEN i.direction = 'payable' THEN '派驻、营销人员提成拨付（应付单 ' ELSE '派驻、营销人员提成作废冲回（应收单 ' END
+                       COALESCE((SELECT '派驻、营销人员' || l.note FROM staff_commission_ledger l
+                                  WHERE l.id = i.source_id AND l.source_type = 'settlement_retro'),
+                                CASE WHEN i.direction = 'payable' THEN '派驻、营销人员提成拨付' ELSE '派驻、营销人员提成作废冲回' END)
+                           || CASE WHEN i.direction = 'payable' THEN '（应付单 ' ELSE '（应收单 ' END
                            || i.item_no || '）', :operator, :created_at
                   FROM ar_ap_items i
                  WHERE i.source_type = 'dispatch_commission_transfer'

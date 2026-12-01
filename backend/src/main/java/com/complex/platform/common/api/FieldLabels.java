@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.60
+// 文件版本：V0.61
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -706,6 +706,10 @@ public final class FieldLabels {
         p("rule_value", "规则取值");
         p("config_id", "配置编号");
         p("config_type", "配置类型");
+        // 第十八批 CR 段第 395 条 395-R1：结算配置追溯适用申请（BSM:521「必须单独申请、说明追溯范围与理由」），与前端字典同名。
+        p("retro_from", "追溯起始日期");
+        p("retro_to", "追溯截止日期");
+        p("impact_cent", "影响金额");
         p("change_id", "变更单号");
         p("change_type", "变更类型");
         p("trigger_type", "触发方式");

@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.43
+// 文件版本：V0.44
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -101,6 +101,10 @@ public class SupervisorReviewService {
                     List.of("reason"), "active", "one_level_up", null, List.of("finance_review", "legal_review")),
             // 第十八批第 24 条（ENUM:164 高价值判定阈值「全平台统一可配，调整须最高权限审批并留痕」）。
             new SupervisorReviewPolicyRecord("settlement_high_value_threshold", "settlement.high_value_threshold.configure", 0, 3, true,
+                    List.of("reason", "before_after"), "active", "top_authority"),
+            // 第十八批 CR 段第 395 条 395-R1（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行」）：
+            // 结算配置追溯适用申请，恒阻断、最高权限审批（最高权限本人提交的不进审批，BSM:576）。
+            new SupervisorReviewPolicyRecord("settlement_config_retroactive_apply", "settlement.config.retroactive_apply", 0, 3, true,
                     List.of("reason", "before_after"), "active", "top_authority"),
             // 第十八批 E 段第 22 条（PGM:531「宽限期须经最高权限审批后生效」）：商户申请证照宽限期。
             new SupervisorReviewPolicyRecord("compliance_grace_period", "compliance.expiry_item.grace", 0, 3, true,
