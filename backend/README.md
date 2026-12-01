@@ -4,7 +4,7 @@
 
 ## 本地启动
 
-1. 安装 Java 21；推荐在项目根目录加入 Maven Wrapper（`mvnw.cmd`、`mvnw`、`.mvn/`），否则本机必须安装 Maven 3.9+。
+1. 安装 JDK 21 或 25（编译目标为 21，CI 两个都跑；生产运行 JRE 21）；推荐在项目根目录加入 Maven Wrapper（`mvnw.cmd`、`mvnw`、`.mvn/`），否则本机必须安装 Maven 3.9+。
 2. 准备 PostgreSQL 数据库。
 3. 配置环境变量：
 
