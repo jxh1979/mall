@@ -1,9 +1,10 @@
-# 文件版本：V0.02
+# 文件版本：V0.03
 name: backend-tests
 # 后端全量单测（第 73 条，EV-07c-15）：PR 到 main 时在 GitHub ubuntu runner 上起 PostgreSQL 服务容器（与 160 complex-postgres 同一镜像摘要），
 # 用现有入口 node tools/run-backend-maven.mjs 跑 backend 全部测试（Flyway 全迁 + 真库集成测试）。
 # 只在 PR 上、且后端相关路径变化时触发，不随 push main 重跑；同分支新推送取消旧运行。
 # 私有库免费版设不了必需检查（2026-11-11 第十八批裁决 48 定不升级、不公开）；ops/160/merge-pr.sh 自 V0.03 起对本提交触发了的本工作流也等绿才合并。
+# JDK 21 与 25 各跑一遍（操作员 2026-12-01 允许用 Java 25）：编译目标仍是 pom 的 21，生产 JRE 也是 21，两份都绿才算绿。
 # 库账号与口令是仓内测试本就写着的开发默认值（application.yml 与各测试类同值），不引用任何 secrets。
 on:
   pull_request:
@@ -24,6 +25,10 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ["21", "25"]
     services:
       postgres:
         image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
@@ -47,7 +52,7 @@ jobs:
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1（同上）
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: ${{ matrix.java }}
           cache: maven
       - name: 后端全量测试
         run: node tools/run-backend-maven.mjs -B -ntp test
