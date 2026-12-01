@@ -16,11 +16,11 @@
 
 | 绑定项 | 当前值 |
 |---|---|
-| 生成时的 Git HEAD | `fdf44abfe4aa4d66530126edfd02c0c15e4b8fb8`（feature/business-code-batch116-20261106） |
+| 生成时的 Git HEAD | `3b5e73f1826aefaec29f2e713f580d43474e7a0b`（feature/business-code-batch133-20261106） |
 | 生成时工作树 | 干净 |
-| 源码指纹 sha256 | `fabad835d3ccf715a880b458e7d4eb882dac23026806c201a6b1888cfc642ac6` |
+| 源码指纹 sha256 | `d9ae7de898cc3e6534a67e6a7dac3c509143d44da6763e0b56ce3e81af5e2cfc` |
 | 指纹覆盖文件数 | 3755 |
-| 生成时间 | 2026-12-01T17:27:03.075Z |
+| 生成时间 | 2026-12-01T21:08:09.990Z |
 | 最大有效天数 | 30 |
 
 > 校验规则（`--check`）：若当前源码指纹与本文记录不一致（源码已变更），或本证据超过最大有效天数，则立即 FAIL；陈旧证据不再自欺 PASS。
@@ -51,11 +51,11 @@
 | 指标 | 当前值 |
 |---|---:|
 | Surefire suites | 724 |
-| tests | 7509 |
+| tests | 7511 |
 | failures | 0 |
 | errors | 0 |
 | skipped | 0 |
-| latest_mtime | 2026-12-01T17:25:11.577Z |
+| latest_mtime | 2026-12-01T21:06:20.192Z |
 
 ## 4. Web 与 UI 验收证据
 
