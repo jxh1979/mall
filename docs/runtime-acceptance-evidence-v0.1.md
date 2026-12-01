@@ -16,11 +16,11 @@
 
 | 绑定项 | 当前值 |
 |---|---|
-| 生成时的 Git HEAD | `9d5bb0b6cbd134486347bec4f410eeb5736bed5c`（feature/business-code-batch117-20261106） |
+| 生成时的 Git HEAD | `fdf44abfe4aa4d66530126edfd02c0c15e4b8fb8`（feature/business-code-batch116-20261106） |
 | 生成时工作树 | 干净 |
-| 源码指纹 sha256 | `fd26278600d16b78fe4b69ee5facac3c2841fd258a894cc3a9b11925367316d8` |
-| 指纹覆盖文件数 | 3747 |
-| 生成时间 | 2026-11-25T11:15:22.741Z |
+| 源码指纹 sha256 | `fabad835d3ccf715a880b458e7d4eb882dac23026806c201a6b1888cfc642ac6` |
+| 指纹覆盖文件数 | 3755 |
+| 生成时间 | 2026-12-01T17:27:03.075Z |
 | 最大有效天数 | 30 |
 
 > 校验规则（`--check`）：若当前源码指纹与本文记录不一致（源码已变更），或本证据超过最大有效天数，则立即 FAIL；陈旧证据不再自欺 PASS。
@@ -50,22 +50,22 @@
 
 | 指标 | 当前值 |
 |---|---:|
-| Surefire suites | 723 |
-| tests | 7490 |
+| Surefire suites | 724 |
+| tests | 7509 |
 | failures | 0 |
 | errors | 0 |
 | skipped | 0 |
-| latest_mtime | 2026-11-25T11:13:32.404Z |
+| latest_mtime | 2026-12-01T17:25:11.577Z |
 
 ## 4. Web 与 UI 验收证据
 
 | 证据 | 当前值 |
 |---|---|
 | Web dist index | 存在 |
-| Web main JS | `apps/web/dist/assets/main-B8ENLOc_.js` 4337 bytes |
+| Web main JS | `apps/web/dist/assets/main-r4Ga3TaL.js` 4337 bytes |
 | 最大静态资源 | `apps/web/dist/assets/vendor-antd-Bh_XtmOr.js` 251112 bytes |
 | 主包过大 warning 预期 | 无 |
-| 前端单元测试源文件 | 384 个文件，2134 条测试定义 |
+| 前端单元测试源文件 | 385 个文件，2135 条测试定义 |
 | Playwright 常规 UI | 报告存在，47 条测试定义 |
 | Playwright 真实后端 UI | 报告缺失，3 条测试定义 |
 | Playwright last-run | passed |
