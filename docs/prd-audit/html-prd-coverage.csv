@@ -36,7 +36,7 @@ rule_id,entry_name,prd_path,prd_anchor_or_line,coverage_status,severity,finding_
 "BSM-0307","严格口径","docs/platform-governance-prd-v0.1.md","§6.7-§7.8 员工、设备与权限","FULL","","","","","","03-governance-and-common","V0.02"
 "BSM-0308","考勤月历","docs/platform-governance-prd-v0.1.md","§6.7-§7.8 员工、设备与权限","FULL","","","","","","03-governance-and-common","V0.02"
 "BSM-0309","请假","docs/platform-governance-prd-v0.1.md","§6.7-§7.8 员工、设备与权限","FULL","","","","","","03-governance-and-common","V0.02"
-"BSM-0310","请假扣薪","docs/platform-governance-prd-v0.1.md","§6.7-§7.8 员工、设备与权限","FULL","","","","","","03-governance-and-common","V0.02"
+"BSM-0310","请假扣薪","docs/platform-governance-prd-v0.1.md","§6.7-§7.8 员工、设备与权限","FULL","","","代码现状：工资单里提成（卡座、服务点单、手录、追溯调整与冲回）与一次性奖金按原额入行、另扣事假为 0，事假只按薪资方案逐项的事假处理扣基础薪资、全勤、绩效、补贴与方案里的奖金项目；定格后销假只退方案项目当时被扣的，作废账单的提成按当时实发扣回，由第十八批 DI 段裁决 88 落（StaffPayrollService.external、lockedStatementDifference）","","","03-governance-and-common","V0.02"
 "BSM-0311","不能重复请假","docs/platform-governance-prd-v0.1.md","§6.7-§7.8 员工、设备与权限","FULL","","","","","","03-governance-and-common","V0.02"
 "BSM-0312","薪资看得清","docs/platform-governance-prd-v0.1.md","§6.7-§7.8 员工、设备与权限","FULL","","","","","","03-governance-and-common","V0.02"
 "BSM-0313","每位员工都有一个结构化的薪资配置","docs/platform-governance-prd-v0.1.md","§6.7-§7.8 员工、设备与权限","FULL","","","","","","03-governance-and-common","V0.02"

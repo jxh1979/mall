@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,18 +20,23 @@ final class PayrollApprovedFactsFixture {
     }
     /** 已批方案内含已批分值表条目（rule_code→扣分）；分值表自身的总经理审批不在该夹具范围。 */
     static Source create(JdbcTemplate jdbc,ObjectMapper json,String user,String project,String actor,String month,long base,long performance,Map<String,BigDecimal> deductions) {
-        return createForSubject(jdbc,json,user,project,null,project,actor,month,base,performance,new PerformanceFact(false,true,"测试目标达成事实"),deductions);
+        return createForSubject(jdbc,json,user,project,null,project,actor,month,base,performance,new PerformanceFact(false,true,"测试目标达成事实"),deductions,List.of());
+    }
+    /** 已批方案在基础工资、绩效之外另配的薪资项目（各自的事假处理由调用方给）。 */
+    static Source create(JdbcTemplate jdbc,ObjectMapper json,String user,String project,String actor,String month,long base,long performance,List<Component> extra) {
+        return createForSubject(jdbc,json,user,project,null,project,actor,month,base,performance,new PerformanceFact(false,true,"测试目标达成事实"),Map.of(),extra);
     }
     static Source createForSubject(JdbcTemplate jdbc,ObjectMapper json,String user,String project,String merchant,String payer,String actor,String month,long base,long performance,PerformanceFact performanceFact) {
-        return createForSubject(jdbc,json,user,project,merchant,payer,actor,month,base,performance,performanceFact,Map.of());
+        return createForSubject(jdbc,json,user,project,merchant,payer,actor,month,base,performance,performanceFact,Map.of(),List.of());
     }
-    static Source createForSubject(JdbcTemplate jdbc,ObjectMapper json,String user,String project,String merchant,String payer,String actor,String month,long base,long performance,PerformanceFact performanceFact,Map<String,BigDecimal> deductions) {
+    static Source createForSubject(JdbcTemplate jdbc,ObjectMapper json,String user,String project,String merchant,String payer,String actor,String month,long base,long performance,PerformanceFact performanceFact,Map<String,BigDecimal> deductions,List<Component> extra) {
         String suffix=UUID.randomUUID().toString().replace("-","");
         String scheme="ps_"+suffix,calendar="pc_"+suffix,facts="pf_"+suffix;
         var ym=YearMonth.parse(month);
         var components=new ArrayList<Component>();
         components.add(new Component("base","基础工资","base","fixed_monthly",base,"month","proportional","测试批准月薪依据"));
         if(performance>0)components.add(new Component("performance","绩效工资","performance","performance",performance,"month","proportional","测试批准绩效公式"));
+        components.addAll(extra);
         var rule=performance>0?new PerformanceRules(BigDecimal.valueOf(100),BigDecimal.ZERO,BigDecimal.valueOf(200),
             Map.of("A",BigDecimal.valueOf(1.2),"B",BigDecimal.ONE,"C",BigDecimal.valueOf(.8)),"测试条件",2,1,deductions,null):null;
         var terms=new WorkTimeTerms("standard",480,2400,1000,15000,20000,30000,"测试依法核定制度，不作法律默认值","测试计薪依据");

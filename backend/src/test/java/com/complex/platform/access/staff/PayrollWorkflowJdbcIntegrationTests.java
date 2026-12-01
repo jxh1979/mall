@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.*;
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
@@ -155,7 +155,7 @@ class PayrollWorkflowJdbcIntegrationTests {
     @Test void revokedPersonalLeaveAfterLockRestoresDeductionInNextStatementWithSource() {
         // BSM L1481：销假或撤销发生在已月结定格月份之后的，在当期薪资单冲正并注明来源，不回改已定格月份。
         prepare(500000,0);var zone=com.complex.platform.common.LocalZone.ID;String leave=key();
-        // 两个已发布班次各 8 小时，已批事假覆盖其中一天：事假工时占应出勤 50%，基础工资与提成各按比例扣。
+        // 两个已发布班次各 8 小时，已批事假覆盖其中一天：事假工时占应出勤 50%，基础工资按比例扣，手录提成 100000 按原额（第十八批裁决 88）。
         for(var date:List.of(LocalDate.of(2025,7,15),LocalDate.of(2025,7,16))) {
             Instant start=date.atTime(9,0).atZone(zone).toInstant();
             jdbc.update("INSERT INTO staff_shift_schedules(id,user_id,work_date,start_at,end_at,point_space_ids,created_by,project_id) VALUES(?,?,?,?,?,'[]'::jsonb,?,?)",
@@ -169,24 +169,24 @@ class PayrollWorkflowJdbcIntegrationTests {
         assertThat(staff.requestLeaveRevoke(leave,new com.complex.platform.access.staff.dto.StaffLeaveRevokeRequest(key(),"已到岗")).status()).isEqualTo("revoke_requested");
         act(actor);
         var r=request("monthly");var calc=payroll.calculate(r);
-        assertThat(calc.beforeTaxCent()).isEqualTo(300000);
+        assertThat(calc.beforeTaxCent()).isEqualTo(350000);
         var original=settle(r,calc,tax(calc,0));
-        assertThat(original.statement().leaveDeductionCent()).isEqualTo(300000);
+        assertThat(original.statement().leaveDeductionCent()).isEqualTo(250000);
         // 定格后主管批准销假：按 BSM L1481 冲正；原审批留痕与本人申请留痕都保留。
         var revoked=staff.revokeLeave(leave,new com.complex.platform.access.staff.dto.StaffLeaveReviewRequest(key(),"approve","定格后批准销假"));
         assertThat(revoked.status()).isEqualTo("revoked");
         assertThat(revoked.reviewedBy()).isEqualTo(actor);assertThat(revoked.revokeRequestedBy()).isEqualTo(user);assertThat(revoked.revokedBy()).isEqualTo(actor);
-        // 定格月份不回改：按锁定快照把该假工时扣除后复算出实差，补差注明来源。
+        // 定格月份不回改：按锁定快照把该假工时扣除后复算出实差，补差注明来源；只退基础工资被扣的 250000，提成当时没扣不退（第十八批裁决 88）。
         assertThat(jdbc.queryForList("SELECT amount_cent,status,original_statement_id,calculation_snapshot->>'source' AS source FROM staff_payroll_corrections WHERE source_adjustment_id=?",leave))
             .singleElement().satisfies(row->{
-                assertThat(row.get("amount_cent")).isEqualTo(300000L);assertThat(row.get("status")).isEqualTo("pending");
+                assertThat(row.get("amount_cent")).isEqualTo(250000L);assertThat(row.get("status")).isEqualTo("pending");
                 assertThat(row.get("original_statement_id")).isEqualTo(original.statement().id());assertThat(row.get("source")).isEqualTo("leave_revoked");
             });
         var extra=request("supplemental");var extraCalc=payroll.calculate(extra);
-        assertThat(extraCalc.beforeTaxCent()).isEqualTo(300000);
+        assertThat(extraCalc.beforeTaxCent()).isEqualTo(250000);
         var additional=settle(extra,extraCalc,tax(extraCalc,0));
-        assertThat(additional.lines()).anyMatch(l->"payroll_correction".equals(l.sourceType())&&l.amountCent()==300000);
-        assertThat(jdbc.queryForObject("SELECT total_cent FROM staff_payroll_statements WHERE id=?",Long.class,original.statement().id())).isEqualTo(300000);
+        assertThat(additional.lines()).anyMatch(l->"payroll_correction".equals(l.sourceType())&&l.amountCent()==250000);
+        assertThat(jdbc.queryForObject("SELECT total_cent FROM staff_payroll_statements WHERE id=?",Long.class,original.statement().id())).isEqualTo(350000);
         assertThat(payroll.calculate(request("supplemental")).beforeTaxCent()).isZero();
     }
     @Test void currentApprovedSalaryOnlyAndNoFutureOrDifferentAmount() {
