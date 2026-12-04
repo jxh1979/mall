@@ -529,7 +529,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
     @Test
     void passGiftCostPath2DraftThenActivateThenArchive() {
         writeService.savePassGiftCost(
-                new PassGiftCostRequest("g1", PROJECT, null, "by_ticket_amount", 5900L, 8000L, null, next), DRAFTER);
+                new PassGiftCostRequest("g1", PROJECT, null, "by_ticket_amount", 5900L, 8000L, null, next, 0L, 10000L), DRAFTER);
         // 草案不被读 → 回落全局种子(by_ticket_amount + 0 = 上线逐分不变保值)。
         var effective = billRepository.findPassGiftCostConfig(PROJECT, null);
         assertThat(effective.predeductMode()).isEqualTo("by_ticket_amount");
@@ -583,13 +583,15 @@ class SettlementConfigWriteJdbcIntegrationTests {
         for (String offline : List.of("carry_forward", "true_up_pool")) {
             PassGiftCostRequest req = json.readValue("""
                     {"idempotency_key":"gv_%s","project_id":"%s","prededuct_mode":"by_ticket_amount",
-                     "ticket_gift_amount_cent":5900,"variance_handling":"%s"}
+                     "ticket_gift_amount_cent":5900,"ticket_gift_amount_min_cent":0,"ticket_gift_amount_max_cent":10000,
+                     "variance_handling":"%s"}
                     """.formatted(offline, PROJECT, offline), PassGiftCostRequest.class);
             assertValidationFailed(() -> writeService.savePassGiftCost(req, DRAFTER));
         }
         writeService.savePassGiftCost(json.readValue("""
                 {"idempotency_key":"gv_ok","project_id":"%s","prededuct_mode":"by_ticket_amount",
-                 "ticket_gift_amount_cent":5900,"variance_handling":"platform_absorb","effective_from":"%s"}
+                 "ticket_gift_amount_cent":5900,"ticket_gift_amount_min_cent":0,"ticket_gift_amount_max_cent":10000,
+                 "variance_handling":"platform_absorb","effective_from":"%s"}
                 """.formatted(PROJECT, next), PassGiftCostRequest.class), DRAFTER);
         assertThat(jdbcTemplate.queryForObject("SELECT variance_handling FROM pass_gift_cost_configs WHERE id = ?",
                 String.class, draftRowId("pass_gift_cost_configs"))).isEqualTo("platform_absorb");

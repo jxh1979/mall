@@ -144,10 +144,14 @@ const TICKET_ROUTE_LABELS: Record<string, string> = {
   single_bar_service_fee: "单店门票综合服务费",
   compensation_fulfillment: "补偿新增履约结算",
   compensation_fulfillment_recovery: "补偿应付已付追收",
+  // 第十八批 DH 段第 395 条 E1P-R9（追-182 给店家看的叫法）：游乐域内结算应付。
+  amusement_domain_settlement: "游乐入场",
   deposit_refund: "退租押金退还",
 };
 type TicketSettlementRow = {
   arApItemId: string; direction?: string; sourceType?: string; amountCent?: number; unpaidAmountCent?: number;
+  // 第十八批 DH 段第 395 条 E1-R14（追-64）：款项中文名（追溯补付、追收、冲回行有），有就照它显示。
+  displayLabel?: string | null;
   objectionDeadline?: string; designatedPayDay?: string; dueDate?: string; executionStatus: string; inTransit: boolean;
   failureReason?: string | null; expectedRepayDate?: string | null;
 };
@@ -205,7 +209,7 @@ function TicketSettlementsSection({ api, effectivePermissions, setActionResult }
               <tr key={row.arApItemId} data-testid={`merchant-zone-ticket-row-${row.arApItemId}`}>
                 <td><input type="radio" name="mz-ticket" aria-label={`选择款项 ${row.arApItemId}`} data-testid={`merchant-zone-ticket-pick-${row.arApItemId}`}
                   checked={picked === row.arApItemId} onChange={() => setPicked(row.arApItemId)} /></td>
-                <td>{TICKET_ROUTE_LABELS[row.sourceType ?? ""] ?? "其他内部结算"}</td>
+                <td>{row.displayLabel ?? TICKET_ROUTE_LABELS[row.sourceType ?? ""] ?? "其他内部结算"}</td>
                 <td className="admin-num">{money(row.amountCent)}</td>
                 <td>{cnDate(row.objectionDeadline)}</td>
                 <td>{cnDate(row.designatedPayDay)}</td>

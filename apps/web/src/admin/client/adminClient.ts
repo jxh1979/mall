@@ -54,11 +54,12 @@ function mapKeys(value: unknown, convertKey: (key: string) => string): JsonValue
   return value as JsonValue;
 }
 
-function unwrap(value: unknown): JsonValue {
+// whole：data 是带 items 数组的单个对象（如追溯申请详情）时整份返回，不拍平成条目数组（第十八批 DH 段第 395 条 E1-R17）。
+function unwrap(value: unknown, whole = false): JsonValue {
   const normalized = mapKeys(value, toCamelCaseKey);
   if (isPlainObject(normalized) && "code" in normalized && "data" in normalized) {
     const data = normalized.data;
-    if (isPlainObject(data) && Array.isArray(data.items)) return data.items;
+    if (!whole && isPlainObject(data) && Array.isArray(data.items)) return data.items;
     return data;
   }
   return normalized;
@@ -200,6 +201,16 @@ export class AdminApi {
     return this.request<T>(path, "POST", body);
   }
 
+  /** 读整份 data：data 里带 items 数组的单个对象（如追溯申请详情）不拍平成条目数组。 */
+  getData<T>(path: string): Promise<T> {
+    return this.request<T>(path, "GET", undefined, true);
+  }
+
+  /** 写并取整份 data（同 getData）。 */
+  postData<T>(path: string, body: JsonBody = {}): Promise<T> {
+    return this.request<T>(path, "POST", body, true);
+  }
+
   put<T>(path: string, body: JsonBody = {}): Promise<T> {
     return this.request<T>(path, "PUT", body);
   }
@@ -298,7 +309,7 @@ export class AdminApi {
     return text ? JSON.parse(text) : null;
   }
 
-  private async request<T>(path: string, method = "GET", body?: JsonBody): Promise<T> {
+  private async request<T>(path: string, method = "GET", body?: JsonBody, whole = false): Promise<T> {
     // M725-F02：请求编号跟着「一次操作」走（见 shared/operationKey）——上一次没拿到明确结果时，
     // 再提交同一内容沿用原编号；401 刷新后的重放也沿用同一编号（服务端按请求编号去重）。
     const operation = body && !NOT_WRITE_OPERATION_PATHS.has(path) ? beginWriteOperation(method, path, body, nextIdempotencyKey) : null;
@@ -334,7 +345,7 @@ export class AdminApi {
     const parsed: unknown = text ? JSON.parse(text) : null;
     // 重复提交返回第一次的结果（replayed=true）：照常按成功返回，并提示已完成。
     if (operation && isPlainObject(parsed) && parsed.replayed === true) announceReplayed(true);
-    return (text ? unwrap(parsed) : null) as T;
+    return (text ? unwrap(parsed, whole) : null) as T;
   }
 
   private notifySessionExpired(): void {

@@ -4,6 +4,8 @@ package com.complex.platform.ticketing;
 
 import com.complex.platform.common.api.ApiException;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.ToLongFunction;
 import org.springframework.stereotype.Component;
 
 /**
@@ -80,6 +82,11 @@ public class InternalSettlementPriceResolver {
 
     /** 同 {@link #resolve}，另带目录行版本。 */
     public Optional<VersionedPrice> resolveVersioned(String barItemRef, String providerMerchantId, String catalogItemCode) {
+        return resolveVersioned(barItemRef, providerMerchantId, catalogItemCode, repository::findActiveCatalogPrice);
+    }
+
+    private Optional<VersionedPrice> resolveVersioned(String barItemRef, String providerMerchantId, String catalogItemCode,
+                                                      Function<String, Optional<TicketingRepository.CatalogPriceRef>> catalog) {
         if (barItemRef != null) {
             // 提供方归属必须对得上：A 吧的商品不能给 B 吧的权益当成本口径，否则钱结给谁全凭巧合。
             // 提供方为空 = 该权益没绑提供方 → 无从校验 → 不解析（自营吧同样不豁免，见 S5）。
@@ -87,17 +94,18 @@ public class InternalSettlementPriceResolver {
             return repository.findBarProductRef(barItemRef)
                     .filter(product -> providerMerchantId != null && providerMerchantId.equals(product.barId()))
                     .map(BarProductRefRecord::catalogItemCode)
-                    .flatMap(code -> activeCatalogPrice(code, providerMerchantId));
+                    .flatMap(code -> activeCatalogPrice(code, providerMerchantId, catalog));
         }
-        return activeCatalogPrice(catalogItemCode, providerMerchantId);
+        return activeCatalogPrice(catalogItemCode, providerMerchantId, catalog);
     }
 
     /** 目录生效价 + 条目归属校验（条目绑定商户必须 = 提供方，跨商户/跨项目引用在此断路）。 */
-    private Optional<VersionedPrice> activeCatalogPrice(String itemCode, String providerMerchantId) {
+    private Optional<VersionedPrice> activeCatalogPrice(String itemCode, String providerMerchantId,
+                                                        Function<String, Optional<TicketingRepository.CatalogPriceRef>> catalog) {
         if (itemCode == null) {
             return Optional.empty();
         }
-        return repository.findActiveCatalogPrice(itemCode)
+        return catalog.apply(itemCode)
                 .filter(ref -> providerMerchantId != null && providerMerchantId.equals(ref.merchantId()))
                 .map(ref -> new VersionedPrice(ref.priceCent(), ref.id()));
     }
@@ -109,7 +117,12 @@ public class InternalSettlementPriceResolver {
 
     /** 同 {@link #require}，另带目录行版本。 */
     public VersionedPrice requireVersioned(String barItemRef, String providerMerchantId, String catalogItemCode) {
-        return resolveVersioned(barItemRef, providerMerchantId, catalogItemCode)
+        return requireVersioned(barItemRef, providerMerchantId, catalogItemCode, repository::findActiveCatalogPrice);
+    }
+
+    private VersionedPrice requireVersioned(String barItemRef, String providerMerchantId, String catalogItemCode,
+                                            Function<String, Optional<TicketingRepository.CatalogPriceRef>> catalog) {
+        return resolveVersioned(barItemRef, providerMerchantId, catalogItemCode, catalog)
                 .orElseThrow(() -> ApiException.badRequest("ENTITLEMENT_PRICE_UNRESOLVED",
                         "该赠送权益未配置提供方的内部结算价（目录无生效价），无法核销结算"));
     }
@@ -135,8 +148,21 @@ public class InternalSettlementPriceResolver {
      * {@code ticket.gift_verified} 事件下发）必须同一个 bean 同一套取价逻辑，月底「预扣了多少/实付了多少」才可比。
      */
     public long byItemGiftCostCent(String ticketTypeId) {
+        return byItemGiftCostCent(ticketTypeId, b -> (long) b.quantity() * Math.max(1, b.numPeople()), repository::findActiveCatalogPrice);
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 E1-GC-R3：同上，件数与取价由调用方给——追溯重算按这张票当时发出的张数 × 可用次数（追-137、追-142）与卖票那一刻的
+     * 目录价（追-138）。pieces 按绑定顺序取数（先取、后判三条判据），取到 0 的绑定（售后加绑、没有发出行）跳过；判据与提供方取法仍只此一处。
+     */
+    public long byItemGiftCostCent(String ticketTypeId, ToLongFunction<TicketTypeEntitlementRecord> pieces,
+                                   Function<String, Optional<TicketingRepository.CatalogPriceRef>> catalog) {
         long total = 0L;
         for (TicketTypeEntitlementRecord binding : repository.listTicketTypeEntitlements(ticketTypeId)) {
+            long n = pieces.applyAsLong(binding);
+            if (n == 0L) {
+                continue;
+            }
             if (binding.componentPriceCent() != null && binding.componentPriceCent() != 0L) {
                 continue; // 有票面价 → 参与份额拆分的付费组成，不是赠送权益。
             }
@@ -151,8 +177,8 @@ public class InternalSettlementPriceResolver {
             }
             // 提供方口径与 V380 收编一致:归属商户,专属直付类回退专属商户(目录条目绑定商户按同一 COALESCE 建)。
             String provider = template.merchantId() != null ? template.merchantId() : template.exclusiveMerchantId();
-            long price = require(template.barItemRef(), provider, template.catalogItemCode());
-            total += (long) binding.quantity() * Math.max(1, binding.numPeople()) * price;
+            long price = requireVersioned(template.barItemRef(), provider, template.catalogItemCode(), catalog).priceCent();
+            total += n * price;
         }
         return total;
     }

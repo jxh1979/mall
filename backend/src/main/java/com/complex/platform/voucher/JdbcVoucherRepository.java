@@ -85,6 +85,15 @@ class JdbcVoucherRepository implements VoucherRepository {
     }
 
     @Override
+    public Optional<Integer> findActiveCatalogPack(String itemCode) {
+        return Optional.ofNullable(jdbcTemplate.query("""
+                SELECT pack_quantity FROM internal_price_catalog
+                 WHERE item_code = :item_code AND is_draft = FALSE AND status = 'active'
+                """, new MapSqlParameterSource("item_code", itemCode),
+                rs -> rs.next() ? rs.getInt(1) : null));
+    }
+
+    @Override
     public void setDefinitionCatalogRef(String definitionId, String itemCode) {
         jdbcTemplate.update(
                 "UPDATE voucher_definitions SET catalog_item_code = :item_code, updated_at = now() WHERE id = :id",
@@ -282,19 +291,28 @@ class JdbcVoucherRepository implements VoucherRepository {
 
     @Override
     public boolean insertRedemption(VoucherRedemptionEntryRecord entry) {
+        return insertRedemption(entry, null, null);
+    }
+
+    @Override
+    public boolean insertRedemption(VoucherRedemptionEntryRecord entry, java.time.LocalDate businessDate, String payerEntityId) {
         int inserted = jdbcTemplate.update("""
                 INSERT INTO voucher_redemption_records (
                     id, voucher_instance_id, definition_id, voucher_kind, customer_id, merchant_id, operator_user_id,
                     redeem_method, settlement_mode, settlement_amount_cent, ar_ap_item_id, stock_movement_ref,
-                    external_redemption_ref, note, redeemed_at, created_at, bill_type, bill_id, deduction_amount_cent
+                    external_redemption_ref, note, redeemed_at, created_at, bill_type, bill_id, deduction_amount_cent,
+                    business_date, payer_entity_id
                 )
                 VALUES (
                     :id, :voucher_instance_id, :definition_id, :voucher_kind, :customer_id, :merchant_id, :operator_user_id,
                     :redeem_method, :settlement_mode, :settlement_amount_cent, :ar_ap_item_id, :stock_movement_ref,
-                    :external_redemption_ref, :note, :redeemed_at, :created_at, :bill_type, :bill_id, :deduction_amount_cent
+                    :external_redemption_ref, :note, :redeemed_at, :created_at, :bill_type, :bill_id, :deduction_amount_cent,
+                    :business_date, :payer_entity_id
                 )
                 ON CONFLICT (voucher_instance_id) DO NOTHING
                 """, new MapSqlParameterSource()
+                .addValue("business_date", businessDate, Types.DATE)
+                .addValue("payer_entity_id", payerEntityId, Types.VARCHAR)
                 .addValue("bill_type", entry.billType(), Types.VARCHAR)
                 .addValue("bill_id", entry.billId(), Types.VARCHAR)
                 .addValue("deduction_amount_cent", entry.deductionAmountCent(), Types.BIGINT)

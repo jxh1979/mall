@@ -105,6 +105,19 @@ class SingleBarServiceFeePublishGate294Tests {
                 .andExpect(jsonPath("$.message").value(Matchers.containsString("最终审批人")));
     }
 
+    /**
+     * 第十八批 DH 段第 395 条 EC-R7（追-127「酒吧通票和组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益」）：单一酒吧门票（挂了酒吧）不查——
+     * 只绑本店有价酒水、没有入场，照常上架，不报 TICKET_BAR_ENTRY_REQUIRED。
+     */
+    @Test
+    void singleBarTicketWithoutEntryIsNotCheckedForBarEntry() throws Exception {
+        activate(serviceFee("ec7", bar, 0, 1000L), bar);
+        activateDue();
+        String ticket = create("d", bar);
+        bind(ticket, template("本店有价酒水", bar, "drink"));
+        publish(ticket).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("published"));
+    }
+
     private String singleBarTicket(String tag) throws Exception {
         String ticket = create(tag, bar);
         bind(ticket, template("单店入场", bar));
@@ -123,11 +136,15 @@ class SingleBarServiceFeePublishGate294Tests {
     }
 
     private String template(String name, String merchant) throws Exception {
+        return template(name, merchant, "entry");
+    }
+
+    private String template(String name, String merchant, String type) throws Exception {
         String body = mockMvc.perform(post("/api/v1/ticketing/entitlement-templates").with(admin)
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"idempotency_key": "c294-tpl-%s-%s", "name": "%s%s", "entitlement_type": "entry",
+                                {"idempotency_key": "c294-tpl-%s-%s", "name": "%s%s", "entitlement_type": "%s",
                                  "default_total_times": 1, "default_value_cent": 0, "status": "active", "merchant_id": "%s"}
-                                """.formatted(name.hashCode(), System.nanoTime(), name, s, merchant)))
+                                """.formatted(name.hashCode(), System.nanoTime(), name, s, type, merchant)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         return JSON.readTree(body).path("data").path("id").asText();
     }

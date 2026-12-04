@@ -12,6 +12,13 @@ export const payrollStatus = (value: string) => ({
 export const payrollKind = (value: string) => ({ monthly: "普通月结", termination: "离职结清", supplemental: "补发" })[value] ?? "待核实";
 export const payrollDayKind = (value: string) => ({ workday: "普通工作日", rest_day: "休息日", statutory_holiday: "法定节假日", adjusted_workday: "补班工作日" })[value] ?? "待核实";
 
+// 第十八批 DH 段第 395 条 EC-R6（已-15「全中文」）：卡座提成追溯行（快照 source_type=settlement_retro）来源列显示提成台账说明，别的照旧显示编号。
+function lineSource(line: PayrollStatementDetail["lines"][number]): string {
+  const snapshot = (line.calculationSnapshot ?? {}) as Record<string, unknown>;
+  const type = snapshot.sourceType ?? snapshot.source_type;
+  return type === "settlement_retro" && typeof snapshot.note === "string" ? snapshot.note : line.sourceId || "—";
+}
+
 export function payrollDetailFields(detail: PayrollStatementDetail): RowDetailField[] {
   const row = detail.statement;
   return [
@@ -28,7 +35,7 @@ export function payrollDetailFields(detail: PayrollStatementDetail): RowDetailFi
     { label: "对账说明", value: "现金处罚和个税已计入应发净额，上述扣减仅列示，不再次扣除。绩效减少已反映在对应计薪项目中。" },
     { label: "逐项计薪（金额为元）", value: <><p>公式内已扣事假只列示，不再次扣除。普通现金处罚仅按基础工资上限计算，绩效减少不占该额度。</p>
       <table className="admin-table"><thead><tr><th>项目</th><th>原应计</th><th>公式内已扣事假</th><th>另扣事假</th><th>本项金额</th><th>来源单据</th></tr></thead><tbody>
-        {detail.lines.map(line => <tr key={line.id}><td>{line.description}</td><td>{money(line.grossCent)}</td><td>{money(line.embeddedLeaveCent)}</td><td>{money(line.additionalLeaveCent)}</td><td>{money(line.amountCent)}</td><td>{line.sourceId || "—"}</td></tr>)}
+        {detail.lines.map(line => <tr key={line.id}><td>{line.description}</td><td>{money(line.grossCent)}</td><td>{money(line.embeddedLeaveCent)}</td><td>{money(line.additionalLeaveCent)}</td><td>{money(line.amountCent)}</td><td>{lineSource(line)}</td></tr>)}
       </tbody></table></> },
     { label: "实际工时及加班", value: detail.worktime ? <>
       <p>普通日加班 {money(detail.worktime.ordinaryOvertimeCent)}；休息日加班 {money(detail.worktime.restDayOvertimeCent)}；法定节假日加班 {money(detail.worktime.holidayOvertimeCent)}</p>
@@ -42,6 +49,6 @@ export function payrollDetailFields(detail: PayrollStatementDetail): RowDetailFi
     { label: "实际付款记录", value: detail.payments.length ? <table className="admin-table"><thead><tr><th>财务付款单</th><th>实际金额</th><th>银行参考号</th><th>成功时间</th></tr></thead><tbody>
       {detail.payments.map(payment => <tr key={payment.id}><td>{payment.financePaymentId}</td><td>{money(payment.amountCent)}</td><td>{payment.payRef}</td><td>{cnDate(payment.paidAt)}</td></tr>)}
     </tbody></table> : "暂无实际成功付款" },
-    { label: "待处理事项", value: detail.pendingItems.length ? detail.pendingItems.map((item, i) => <p key={i}>{item.message}（{item.sourceId}）</p>) : "无" },
+    { label: "待处理事项", value: detail.pendingItems.length ? detail.pendingItems.map((item, i) => <p key={i}>{item.code === "RETRO_RECOVERY_PENDING" ? item.message : `${item.message}（${item.sourceId}）`}</p>) : "无" },
   ];
 }

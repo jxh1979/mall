@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -46,6 +47,7 @@ public class SettlementConfigController {
     private final com.complex.platform.evidence.AuditEventService audit;
     private final InternalPriceScope internalPriceScope;
     private final SettlementConfigRetroService retroService;
+    private final RetroIncentiveService retroIncentives;
     private static final String INCENTIVE_APPROVE = "settlement.bill.special_approve";
 
     public SettlementConfigController(AuthorizationService authorizationService,
@@ -54,7 +56,8 @@ public class SettlementConfigController {
                                       DistributionSchemeService schemeService,
                                       com.complex.platform.evidence.AuditEventService audit,
                                       InternalPriceScope internalPriceScope,
-                                      SettlementConfigRetroService retroService) {
+                                      SettlementConfigRetroService retroService,
+                                      RetroIncentiveService retroIncentives) {
         this.authorizationService = authorizationService;
         this.settlementConfigService = settlementConfigService;
         this.writeService = writeService;
@@ -62,6 +65,7 @@ public class SettlementConfigController {
         this.audit = audit;
         this.internalPriceScope = internalPriceScope;
         this.retroService = retroService;
+        this.retroIncentives = retroIncentives;
     }
 
     /** 「看全局」总览:平台默认生效配置 + 待复核草案队列(须 settlement.config.view + 平台域)。 */
@@ -317,23 +321,118 @@ public class SettlementConfigController {
     }
 
     /**
-     * 第十八批 CR 段第 395 条 395-R1（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行，
-     * 追溯的范围与影响金额逐笔留痕。」）：提交追溯适用申请（结算配置管理＋平台域），逐笔列出影响金额；最高权限本人提交的当即执行，其余进最高权限审批。
+     * 第十八批 CR 段第 395 条 395-R1、DH 段共用框架 E1-R1（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后
+     * 才可执行，追溯的范围与影响金额逐笔留痕。」）：提交追溯适用申请，逐笔预览影响金额；最高权限本人提交的待其点执行，其余进最高权限审批。权限、范围与校验在服务里
+     * （在幂等之前），失败一律按 OpenAPI 声明的失败事件留痕。
      */
     @PostMapping("/retro-applications")
-    public ApiResponse<SettlementConfigRetroService.RetroApplication> submitRetroApplication(
+    public ApiResponse<RetroApplicationViews.RetroApplication> submitRetroApplication(
             @RequestBody SettlementConfigWriteRequests.RetroApplicationRequest request) {
         return ApiResponse.ok(auditFailure("settlement.config.retro_application.submit_failed", "settlement.config.manage",
                 "settlement_config_retro_applications", null, request == null ? null : request.idempotencyKey(),
-                () -> retroService.submit(request, requireManageActor())));
+                () -> retroService.submit(request)));
     }
 
-    /** 395-R1：可申请追溯的已生效版本与最近的追溯适用申请（含逐笔明细），须 settlement.config.view＋平台域。 */
+    /** 395-R1、E1-R6：可申请追溯的版本与最近的追溯适用申请（不带逐笔），须 settlement.config.view＋平台域，按范围过滤。 */
     @GetMapping("/retro-applications")
-    public ApiResponse<SettlementConfigRetroService.RetroOverview> listRetroApplications() {
-        authorizationService.requirePermission("settlement.config.view");
-        authorizationService.requirePlatformScope();
+    public ApiResponse<RetroApplicationViews.RetroOverview> listRetroApplications() {
         return ApiResponse.ok(retroService.overview());
+    }
+
+    /** E1-R6：追溯申请详情（逐笔分页，page 从 1 起）；不在范围的按不存在。 */
+    @GetMapping("/retro-applications/{id}")
+    public ApiResponse<RetroApplicationViews.RetroApplication> getRetroApplication(@PathVariable("id") String id,
+            @RequestParam(value = "page", required = false) Integer page, @RequestParam(value = "size", required = false) Integer size) {
+        return ApiResponse.ok(retroService.detail(id, page, size));
+    }
+
+    /** 第十八批 DH 段第 395 条 SVC-R9（追-125）：门票综合服务费追溯申请某计费月的每张票（分页，page 从 1 起、size 默认 50）；不在范围、不是该申请的月按不存在。 */
+    @GetMapping("/retro-applications/{id}/service-fee-months/{month_id}/tickets")
+    public ApiResponse<SingleBarServiceFeeRetro.RetroServiceFeeTicketPage> listRetroServiceFeeTickets(@PathVariable("id") String id,
+            @PathVariable("month_id") String monthId, @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "size", required = false) Integer size) {
+        return ApiResponse.ok(retroService.serviceFeeTickets(id, monthId, page, size));
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 E1-RF5 二（2026-12-02「给追溯开一种激励审批：申请人填理由、列出多少张要贴多少，有平台审批权限的人批了，这份追溯才能提；
+     * 贴的钱由娱乐平台公司出」）：提交追溯激励申请；权限与范围闸在服务里（在幂等之前）。
+     */
+    @PostMapping("/retro-incentive-applications")
+    public ApiResponse<RetroIncentiveService.RetroIncentiveApplication> submitRetroIncentive(
+            @RequestBody SettlementConfigWriteRequests.RetroIncentiveApplicationRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.retro_incentive.submit_failed", "settlement.config.manage",
+                RetroIncentiveService.TABLE, null, request == null ? null : request.idempotencyKey(),
+                () -> retroIncentives.submit(request)));
+    }
+
+    /** E1-RF5 二：追溯激励申请列表（settlement.config.view＋平台域，按范围过滤）。 */
+    @GetMapping("/retro-incentive-applications")
+    public ApiResponse<java.util.List<RetroIncentiveService.RetroIncentiveApplication>> listRetroIncentives() {
+        return ApiResponse.ok(retroIncentives.list());
+    }
+
+    /** E1-RF5 二：批准追溯激励（审批人取第 75 条激励审批同一取法，DEC-R3-2026-08-04-13；不得自批，BSM:576）。 */
+    @PostMapping("/retro-incentive-applications/{id}/approve")
+    public ApiResponse<RetroIncentiveService.RetroIncentiveApplication> approveRetroIncentive(
+            @PathVariable("id") String id, @RequestBody SettlementConfigWriteRequests.RetroIncentiveDecisionRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.retro_incentive.approve_failed", INCENTIVE_APPROVE,
+                RetroIncentiveService.TABLE, id, request == null ? null : request.idempotencyKey(),
+                () -> retroIncentives.decide(id, true, request, requireIncentiveApprover())));
+    }
+
+    /** E1-RF5 二：驳回追溯激励。 */
+    @PostMapping("/retro-incentive-applications/{id}/reject")
+    public ApiResponse<RetroIncentiveService.RetroIncentiveApplication> rejectRetroIncentive(
+            @PathVariable("id") String id, @RequestBody SettlementConfigWriteRequests.RetroIncentiveDecisionRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.retro_incentive.reject_failed", INCENTIVE_APPROVE,
+                RetroIncentiveService.TABLE, id, request == null ? null : request.idempotencyKey(),
+                () -> retroIncentives.decide(id, false, request, requireIncentiveApprover())));
+    }
+
+    /** E1-R1 三 4：已退回的申请改后再交（提交人本人或最高权限）。 */
+    @PostMapping("/retro-applications/{id}/resubmit")
+    public ApiResponse<RetroApplicationViews.RetroApplication> resubmitRetroApplication(@PathVariable("id") String id,
+            @RequestBody SettlementConfigWriteRequests.RetroApplicationRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.retro_application.resubmit_failed", "settlement.config.manage",
+                "settlement_config_retro_applications", id, request == null ? null : request.idempotencyKey(),
+                () -> retroService.resubmit(id, request)));
+    }
+
+    /** E1-R1 三 3：撤回没批的申请（提交人本人或最高权限）。 */
+    @PostMapping("/retro-applications/{id}/withdraw")
+    public ApiResponse<RetroApplicationViews.RetroApplication> withdrawRetroApplication(@PathVariable("id") String id,
+            @RequestBody SettlementConfigWriteRequests.RetroAbandonRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.retro_application.withdraw_failed", "settlement.config.manage",
+                "settlement_config_retro_applications", id, request == null ? null : request.idempotencyKey(),
+                () -> retroService.withdraw(id, request)));
+    }
+
+    /** E1-R1 三 2、E1-R21 三：执行（最高权限本人提交的待执行）、登记后再执行、补分。 */
+    @PostMapping("/retro-applications/{id}/execute")
+    public ApiResponse<RetroApplicationViews.RetroApplication> executeRetroApplication(@PathVariable("id") String id,
+            @RequestBody SettlementConfigWriteRequests.RetroAbandonRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.retro_application.execute_failed", "settlement.config.manage",
+                "settlement_config_retro_applications", id, request == null ? null : request.idempotencyKey(),
+                () -> retroService.execute(id, request)));
+    }
+
+    /** E1-R21 一：财务登记对方结清（finance.ar_ap.manage），已批准的同一请求接着执行，已执行的补分。 */
+    @PostMapping("/retro-applications/{id}/counterparty-settlements")
+    public ApiResponse<RetroApplicationViews.RetroApplication> registerRetroCounterpartySettlement(@PathVariable("id") String id,
+            @RequestBody SettlementConfigWriteRequests.RetroCounterpartySettlementRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.retro_application.counterparty_settle_failed", "finance.ar_ap.manage",
+                "settlement_config_retro_applications", id, request == null ? null : request.idempotencyKey(),
+                () -> retroService.registerCounterparty(id, request)));
+    }
+
+    /** 2026-12-02 E1-Q2：「不执行了」，只有最高权限本人。 */
+    @PostMapping("/retro-applications/{id}/abandon")
+    public ApiResponse<RetroApplicationViews.RetroApplication> abandonRetroApplication(@PathVariable("id") String id,
+            @RequestBody SettlementConfigWriteRequests.RetroAbandonRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.retro_application.abandon_failed", "settlement.config.manage",
+                "settlement_config_retro_applications", id, request == null ? null : request.idempotencyKey(),
+                () -> retroService.abandon(id, request)));
     }
 
     // ================= §3 复核转正 =================

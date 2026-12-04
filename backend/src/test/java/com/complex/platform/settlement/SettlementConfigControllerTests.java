@@ -136,6 +136,12 @@ class SettlementConfigControllerTests {
             return Mockito.mock(SettlementConfigRetroService.class);
         }
 
+        // 第十八批 DH 段第 395 条 E1-RF6：追溯激励审批（控制器新注入）。
+        @Bean
+        RetroIncentiveService retroIncentiveService() {
+            return Mockito.mock(RetroIncentiveService.class);
+        }
+
         @Bean
         AuthService authService() {
             return new AuthService("", "");

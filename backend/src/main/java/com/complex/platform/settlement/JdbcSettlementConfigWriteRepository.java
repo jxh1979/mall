@@ -259,18 +259,24 @@ public class JdbcSettlementConfigWriteRepository {
      */
     public String upsertPassGiftCostDraft(String id, String projectId, String ticketTypeId,
                                           String predeductMode, Long ticketGiftAmountCent,
+                                          Long ticketGiftAmountMinCent, Long ticketGiftAmountMaxCent,
                                           Long monthlyCapAmountCent, String varianceHandling, LocalDate effectiveFrom,
                                           String updatedBy) {
+        // 第十八批 DH 段第 395 条 E1-GC-R5（追-136）：按票计整额的下限、上限随草案落库（V776 chk_pgc_bounds 兜底）。
         return jdbcTemplate.queryForObject("""
                 INSERT INTO pass_gift_cost_configs
                     (id, project_id, ticket_type_id, prededuct_mode, ticket_gift_amount_cent,
+                     ticket_gift_amount_min_cent, ticket_gift_amount_max_cent,
                      monthly_cap_amount_cent, variance_handling, effective_from, status, is_draft, updated_by, updated_at)
                 VALUES (:id, :project_id, :ticket_type_id, :prededuct_mode, :ticket_gift_amount_cent,
+                     :ticket_gift_amount_min_cent, :ticket_gift_amount_max_cent,
                      :monthly_cap_amount_cent, :variance_handling, :effective_from, 'active', TRUE, :updated_by, now())
                 ON CONFLICT (COALESCE(project_id, '__DEFAULT__'), COALESCE(ticket_type_id, '__ANY__'),
                              is_draft) WHERE status = 'active' DO UPDATE SET
                     prededuct_mode = EXCLUDED.prededuct_mode,
                     ticket_gift_amount_cent = EXCLUDED.ticket_gift_amount_cent,
+                    ticket_gift_amount_min_cent = EXCLUDED.ticket_gift_amount_min_cent,
+                    ticket_gift_amount_max_cent = EXCLUDED.ticket_gift_amount_max_cent,
                     monthly_cap_amount_cent = EXCLUDED.monthly_cap_amount_cent,
                     variance_handling = EXCLUDED.variance_handling,
                     effective_from = EXCLUDED.effective_from,
@@ -281,6 +287,8 @@ public class JdbcSettlementConfigWriteRepository {
                 .addValue("id", id).addValue("project_id", projectId).addValue("ticket_type_id", ticketTypeId)
                 .addValue("prededuct_mode", predeductMode)
                 .addValue("ticket_gift_amount_cent", ticketGiftAmountCent)
+                .addValue("ticket_gift_amount_min_cent", ticketGiftAmountMinCent)
+                .addValue("ticket_gift_amount_max_cent", ticketGiftAmountMaxCent)
                 .addValue("monthly_cap_amount_cent", monthlyCapAmountCent)
                 .addValue("variance_handling", varianceHandling)
                 .addValue("effective_from", effectiveFrom)
@@ -361,12 +369,19 @@ public class JdbcSettlementConfigWriteRepository {
     /** 目录条目落草案(Path 2:草案槽覆盖,不动生效行)。新建与改价同一入口:item_code 新码=新建,既有码=改价草案。 */
     public String upsertInternalPriceItemDraft(String id, String itemCode, String merchantId, String providerEntityId, String category,
                                                String itemName, long priceCent, java.time.LocalDate effectiveFrom, String updatedBy) {
+        return upsertInternalPriceItemDraft(id, itemCode, merchantId, providerEntityId, category, itemName, priceCent, effectiveFrom, updatedBy, null);
+    }
+
+    /** 第十八批 DH 段第 395 条 E1P-R3（追-172）：packQuantity 空＝新建为 1、已有草案沿用。 */
+    public String upsertInternalPriceItemDraft(String id, String itemCode, String merchantId, String providerEntityId, String category,
+                                               String itemName, long priceCent, java.time.LocalDate effectiveFrom, String updatedBy,
+                                               Integer packQuantity) {
         return jdbcTemplate.queryForObject("""
                 INSERT INTO internal_price_catalog
                     (id, item_code, merchant_id, provider_entity_id, category, item_name, price_cent, status, is_draft, updated_by,
-                     created_at, updated_at, effective_from)
+                     created_at, updated_at, effective_from, pack_quantity)
                 VALUES (:id, :item_code, :merchant_id, :provider_entity_id, :category, :item_name, :price_cent, 'active', TRUE, :updated_by,
-                        now(), now(), :effective_from)
+                        now(), now(), :effective_from, COALESCE(:pack_quantity, 1))
                 ON CONFLICT (item_code, is_draft) WHERE status = 'active' DO UPDATE SET
                     merchant_id = EXCLUDED.merchant_id,
                     provider_entity_id = EXCLUDED.provider_entity_id,
@@ -374,20 +389,30 @@ public class JdbcSettlementConfigWriteRepository {
                     item_name = EXCLUDED.item_name,
                     price_cent = EXCLUDED.price_cent,
                     effective_from = EXCLUDED.effective_from,
+                    pack_quantity = COALESCE(:pack_quantity, internal_price_catalog.pack_quantity),
                     updated_by = EXCLUDED.updated_by,
                     updated_at = now()
                 RETURNING id
                 """, new MapSqlParameterSource()
                 .addValue("id", id).addValue("item_code", itemCode).addValue("merchant_id", merchantId)
                 .addValue("provider_entity_id", providerEntityId).addValue("category", category).addValue("item_name", itemName).addValue("price_cent", priceCent)
-                .addValue("effective_from", effectiveFrom).addValue("updated_by", updatedBy), String.class);
+                .addValue("effective_from", effectiveFrom).addValue("updated_by", updatedBy)
+                .addValue("pack_quantity", packQuantity, java.sql.Types.INTEGER), String.class);
+    }
+
+    /** 第十八批 DH 段第 395 条 E1P-R3（追-172）：条目批过的每份件数（生效、待生效或已停用的非草案行）；空＝只有草案或没有此条目。 */
+    public Integer catalogItemPack(String itemCode) {
+        return jdbcTemplate.query("""
+                SELECT pack_quantity FROM internal_price_catalog WHERE item_code = :item_code AND is_draft = FALSE
+                 ORDER BY updated_at DESC LIMIT 1
+                """, new MapSqlParameterSource().addValue("item_code", itemCode), rs -> rs.next() ? rs.getInt(1) : null);
     }
 
     /** 生效条目(is_draft=FALSE,status=active)读取:引用校验/快照同步用。 */
     public CatalogEntryRow findActiveCatalogEntry(String itemCode) {
         List<CatalogEntryRow> rows = jdbcTemplate.query("""
                 SELECT c.id, c.item_code, c.merchant_id, c.provider_entity_id, m.merchant_type AS business_format, c.category, c.item_name,
-                       c.price_cent, c.status, c.is_draft, c.updated_by, c.updated_at, c.effective_from
+                       c.price_cent, c.status, c.is_draft, c.updated_by, c.updated_at, c.effective_from, c.pack_quantity
                   FROM internal_price_catalog c
                   LEFT JOIN merchants m ON m.id = c.merchant_id
                  WHERE c.item_code = :item_code AND c.is_draft = FALSE AND c.status = 'active'
@@ -417,7 +442,7 @@ public class JdbcSettlementConfigWriteRepository {
                                                     boolean includeDrafts, boolean includeArchived) {
         StringBuilder sql = new StringBuilder("""
                 SELECT c.id, c.item_code, c.merchant_id, c.provider_entity_id, m.merchant_type AS business_format, c.category, c.item_name,
-                       c.price_cent, c.status, c.is_draft, c.updated_by, c.updated_at, c.effective_from
+                       c.price_cent, c.status, c.is_draft, c.updated_by, c.updated_at, c.effective_from, c.pack_quantity
                   FROM internal_price_catalog c
                   LEFT JOIN merchants m ON m.id = c.merchant_id
                  WHERE 1 = 1
@@ -467,7 +492,7 @@ public class JdbcSettlementConfigWriteRepository {
     public CatalogEntryRow findCatalogDraftById(String id) {
         List<CatalogEntryRow> rows = jdbcTemplate.query("""
                 SELECT c.id, c.item_code, c.merchant_id, c.provider_entity_id, m.merchant_type AS business_format, c.category, c.item_name,
-                       c.price_cent, c.status, c.is_draft, c.updated_by, c.updated_at, c.effective_from
+                       c.price_cent, c.status, c.is_draft, c.updated_by, c.updated_at, c.effective_from, c.pack_quantity
                   FROM internal_price_catalog c
                   LEFT JOIN merchants m ON m.id = c.merchant_id
                  WHERE c.id = :id AND c.is_draft = TRUE AND c.status = 'active'
@@ -510,7 +535,7 @@ public class JdbcSettlementConfigWriteRepository {
     public List<CatalogEntryRow> listScheduledInternalPrices() {
         return jdbcTemplate.query("""
                 SELECT c.id, c.item_code, c.merchant_id, c.provider_entity_id, m.merchant_type AS business_format, c.category, c.item_name,
-                       c.price_cent, c.status, c.is_draft, c.updated_by, c.updated_at, c.effective_from
+                       c.price_cent, c.status, c.is_draft, c.updated_by, c.updated_at, c.effective_from, c.pack_quantity
                   FROM internal_price_catalog c
                   LEFT JOIN merchants m ON m.id = c.merchant_id
                  WHERE c.status = 'scheduled'
@@ -553,13 +578,13 @@ public class JdbcSettlementConfigWriteRepository {
                     rs.getLong("price_cent"), rs.getString("status"), rs.getBoolean("is_draft"),
                     rs.getString("updated_by"),
                     rs.getTimestamp("updated_at") == null ? null : rs.getTimestamp("updated_at").toInstant(),
-                    rs.getString("provider_entity_id"), rs.getObject("effective_from", java.time.LocalDate.class));
+                    rs.getString("provider_entity_id"), rs.getObject("effective_from", java.time.LocalDate.class), rs.getInt("pack_quantity"));
 
     /** 目录条目一行(读端投影;business_format 随商家带出;355-R1 effectiveFrom 为空＝自始有效)。 */
     public record CatalogEntryRow(String id, String itemCode, String merchantId, String businessFormat,
                                   String category, String itemName, long priceCent, String status, boolean isDraft,
                                   String updatedBy, java.time.Instant updatedAt, String providerEntityId,
-                                  java.time.LocalDate effectiveFrom) {
+                                  java.time.LocalDate effectiveFrom, int packQuantity) {
     }
 
     // ================= 第十八批 BQ 段第 371 条：单行涉钱配置按生效起始日期生效(待生效 scheduled + 到日转正)=================
@@ -915,6 +940,8 @@ public class JdbcSettlementConfigWriteRepository {
                                || ' 票种=' || COALESCE(tt.ticket_name, '__ANY__')
                                || ' 模式=' || CASE g.prededuct_mode WHEN 'by_item' THEN '按件计' ELSE '按票计' END
                                || COALESCE(' 整额' || g.ticket_gift_amount_cent || '分', '')
+                               || COALESCE(' 下限 ' || (g.ticket_gift_amount_min_cent / 100.0)::numeric(14, 2) || ' 元 上限 '
+                                           || (g.ticket_gift_amount_max_cent / 100.0)::numeric(14, 2) || ' 元', '')
                                || CASE WHEN g.monthly_cap_amount_cent IS NULL THEN ''
                                        ELSE ' 封顶' || g.monthly_cap_amount_cent || '分' END
                                || ' 生效起=' || g.effective_from,
@@ -936,6 +963,7 @@ public class JdbcSettlementConfigWriteRepository {
                     SELECT c.id, 'internal_price_item',
                            '提供方=' || COALESCE(m.merchant_name, c.merchant_id, c.provider_entity_id) || ' 品类=' || c.category
                                || ' 条目=' || c.item_name || ' 内部结算价 ' || c.price_cent || '分'
+                               || CASE WHEN c.pack_quantity > 1 THEN '（每份 ' || c.pack_quantity || ' 件）' ELSE '' END
                                || ' 生效起=' || c.effective_from,
                            c.updated_at
                       FROM internal_price_catalog c

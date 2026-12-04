@@ -558,6 +558,92 @@ class EntityTaxJdbcIntegrationTests {
     }
 
     /**
+     * 第十八批 DH 段第 395 条 EC-R3 二（2026-12-02 EC-Q5「没扣到手的由发薪公司向员工追」）：平台主体（名下无酒吧，如营销人员的所属主体）发薪的离职员工
+     * 提成追收应收 30000 在挂应收当月冲减工资成本 payroll_retro_receivable −30000、成本合计少 30000；非该公司没有这一项；名下有酒吧的发薪公司走持股分红
+     * 口径，也没有这一项。旧码没有这一项：成本合计断言红。
+     */
+    @Test
+    void platformPayerReceivableReducesPayrollCost() throws Exception {
+        retroMonthsConfirmed();
+        String platformCo = newEntity("rp", "management_company", "营销人员所属主体");
+        String other = newEntity("ro", "management_company", "别的平台主体");
+        payroll(platformCo, "2031-07", 1_000_000);
+        payroll(other, "2031-07", 500_000);
+        retroReceivable(platformCo, "2031-07", "rp", 20_000, 10_000);
+        String body = profitOf(platformCo, "2031-07", "2031-07").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.cost_cent").value(970_000))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(costs(body)).isEqualTo(Map.of("payroll", 1_000_000L, "payroll_retro_receivable", -30_000L));
+        assertThat(costs(profitOf(other, "2031-07", "2031-07").andReturn().getResponse().getContentAsString()))
+                .isEqualTo(Map.of("payroll", 500_000L));
+        String barCo = newEntity("rb", "management_company", "发薪酒吧公司");
+        barOf(barCo, "rb");
+        payroll(barCo, "2031-07", 800_000);
+        retroReceivable(barCo, "2031-07", "rb", 30_000);
+        assertThat(costs(profitOf(barCo, "2031-07", "2031-07").andExpect(jsonPath("$.data.basis").value("dividend"))
+                .andReturn().getResponse().getContentAsString())).doesNotContainKey("payroll_retro_receivable");
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 EC-R10 六（2026-12-03 EC-Q5a-8「确认当月加回工资成本，单列一行」「和酒吧那本一致」）：甲公司经营甲酒吧，执行月甲人工已减
+     * 20000、剩 20000 记应收；3 月转坏账 → 甲公司 3 月成本单列 payroll_retro_bad_debt +20000、「费用·人工」不含这 20000，成本合计与甲酒吧该月人工
+     * 相同；5 月撤销 → 5 月 −20000。另一例应收 20000＝甲本店 15000＋派驻丙 5000（丙那行在任何酒吧人工里都没减过）：3 月 +20000（挪出 15000＋另加
+     * 5000），成本合计＝甲酒吧口径＋5000；5 月撤销 −20000。旧码没有转坏账接口：转坏账状态断言红。
+     */
+    @Test
+    void barEntityShowsBadDebtSeparately() throws Exception {
+        retroMonthsConfirmed();
+        String barCo = newEntity("bd", "management_company", "酒吧公司");
+        String bar = barOf(barCo, "bd");
+        String root = retroReceivable(barCo, "2031-01", "bd", 20_000);
+        reducedAt(bar, root, 1);
+        String barCo2 = newEntity("bd2", "management_company", "酒吧公司二");
+        String bar2 = barOf(barCo2, "bd2");
+        String root2 = retroReceivable(barCo2, "2031-01", "bd2", 15_000, 5_000);
+        reducedAt(bar2, root2, 1);
+        String first = writeOffIn(root, 20_000, "2031-03");
+        String second = writeOffIn(root2, 20_000, "2031-03");
+        syncIn("2031-03");
+        String body = profitOf(barCo, "2031-03", "2031-03").andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(costs(body)).isEqualTo(Map.of("payroll_retro_bad_debt", 20_000L));
+        assertThat(((Number) JsonPath.read(body, "$.data.cost_cent")).longValue()).isEqualTo(laborOf(bar, "2031-03")).isEqualTo(20_000L);
+        body = profitOf(barCo2, "2031-03", "2031-03").andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(costs(body)).isEqualTo(Map.of("payroll_retro_bad_debt", 20_000L));
+        assertThat(laborOf(bar2, "2031-03")).isEqualTo(15_000L);
+        assertThat(((Number) JsonPath.read(body, "$.data.cost_cent")).longValue()).isEqualTo(laborOf(bar2, "2031-03") + 5_000L);
+        revokeIn(root, first, "2031-05");
+        revokeIn(root2, second, "2031-05");
+        syncIn("2031-05");
+        assertThat(costs(profitOf(barCo, "2031-05", "2031-05").andReturn().getResponse().getContentAsString()))
+                .isEqualTo(Map.of("payroll_retro_bad_debt", -20_000L));
+        assertThat(costs(profitOf(barCo2, "2031-05", "2031-05").andReturn().getResponse().getContentAsString()))
+                .isEqualTo(Map.of("payroll_retro_bad_debt", -20_000L));
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 EC-R10 六（EC-Q5a「没扣到手的由发薪公司向员工追，收不回由发薪公司承担」）：营销人员由平台主体 P 发薪（P 名下无酒吧），离职剩
+     * 20000 记应收（P 挂应收当月 payroll_retro_receivable −20000）；3 月转坏账 → P 3 月 payroll_retro_bad_debt +20000，任何酒吧都没有加回行；5 月
+     * 撤销 → 5 月 −20000。旧码没有这一项：分项断言红。
+     */
+    @Test
+    void platformPayerAddsBackBadDebt() throws Exception {
+        retroMonthsConfirmed();
+        String platformCo = newEntity("pb", "management_company", "营销人员所属主体");
+        String root = retroReceivable(platformCo, "2031-01", "pb", 20_000);
+        assertThat(costs(profitOf(platformCo, "2031-01", "2031-01").andReturn().getResponse().getContentAsString()))
+                .isEqualTo(Map.of("payroll_retro_receivable", -20_000L));
+        String id = writeOffIn(root, 20_000, "2031-03");
+        syncIn("2031-03");
+        assertThat(costs(profitOf(platformCo, "2031-03", "2031-03").andReturn().getResponse().getContentAsString()))
+                .isEqualTo(Map.of("payroll_retro_bad_debt", 20_000L));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM merchant_expense_entries e JOIN ar_ap_item_sources u ON e.id = 'mex_aru_' || u.id"
+                + " JOIN staff_retro_bad_debts b ON b.reversal_item_id = u.ar_ap_item_id WHERE b.id = ?", Integer.class, id)).isZero();
+        revokeIn(root, id, "2031-05");
+        assertThat(costs(profitOf(platformCo, "2031-05", "2031-05").andReturn().getResponse().getContentAsString()))
+                .isEqualTo(Map.of("payroll_retro_bad_debt", -20_000L));
+    }
+
+    /**
      * 第十八批 AR 段第 233 条 233-R7（BSM:1760「企业所得税等税种：系统内配置税率比例并据以生成一版计算结果……两套数据须核对，以财税软件的结果为准……税务按季度
      * 处理」「同一税种只能走其中一套」；第十八批裁决 59「其他税费和企业所得税一样，按季与财税软件核对、以财税软件为准拉平」；裁决 60「企业所得税系统计算＝利润×
      * 配置比例」）：主体一季度利润 400000 元、企业所得税比例 25% 已生效，按前端蛇形键登记 2026-01～2026-03 企业所得税 95000 元：系统计算 100000 元、申报差异
@@ -1050,6 +1136,93 @@ class EntityTaxJdbcIntegrationTests {
         Map<String, Long> out = new HashMap<>();
         items.forEach(row -> out.merge((String) row.get("cost_type"), ((Number) row.get("amount_cent")).longValue(), Long::sum));
         return out;
+    }
+
+    /** 233-R5：EC-R3 二、EC-R10 六用到的各月月度分账单已确认（单独项目）。 */
+    private void retroMonthsConfirmed() {
+        for (String month : List.of("2031-01", "2031-03", "2031-05", "2031-07")) {
+            LocalDate first = LocalDate.parse(month + "-01");
+            jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, ?, ?, ?, 'confirmed')",
+                    "sb_etd_rx" + month + "_" + s, "etd_prjfx_" + s, first, first.withDayOfMonth(first.lengthOfMonth()));
+        }
+    }
+
+    /** EC-R3 二、EC-R10 六：本主体名下一家酒吧（同综合体）。 */
+    private String barOf(String entityId, String tag) {
+        String bar = "etd_mrb_" + tag + "_" + s;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, business_entity_id, project_id, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'bar', ?, ?, 'active', now(), now())", bar, "追收利润酒吧" + bar, entityId, project);
+        return bar;
+    }
+
+    /**
+     * EC-R3 二、EC-R10 六：发薪主体 payer 一张离职工资单与离职员工提成追收应收原始行（形状同 CommissionRetroRecovery#bookReceivables），会计期间 period，
+     * 逐笔卡座提成追溯扣回台账行（负额、按先后建）挂一行来源（前缀 arap_src_rr_）；返回应收编号。
+     */
+    private String retroReceivable(String payer, String period, String tag, long... parts) {
+        String user = "usr_etd_rr_" + tag + "_" + s;
+        String statement = "sps_etd_rr_" + tag + "_" + s;
+        jdbc.update("INSERT INTO staff_payroll_statements (id, user_id, month, total_cent, payer_company_id) VALUES (?, ?, ?, 0, ?)",
+                statement, user, period, payer);
+        String root = "arap_rta_etd_" + tag + "_" + s;
+        long total = java.util.Arrays.stream(parts).sum();
+        jdbc.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,"
+                + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, project_id, display_label)"
+                + " VALUES (?, ?, 'receivable', ?, 'staff_retro_recovery', ?, ?, 0, ?, 'CNY', DATE '2031-02-05', ?, 'pending_collection', now(), now(), ?,"
+                + " '离职员工追收利润员工的提成（卡座提成费率追溯追收）')", root, "追溯调整-ETD" + tag + s, user, statement + ":" + tag, total, total, period, project);
+        for (int i = 0; i < parts.length; i++) {
+            String ledger = "scr_etd_" + tag + i + "_" + s;
+            jdbc.update("INSERT INTO staff_commission_ledger (id, user_id, month, source_type, source_id, amount_cent, note, created_at, project_id)"
+                    + " VALUES (?, ?, ?, 'settlement_retro', 'scra_etd', ?, '卡座提成追溯追收（账单 B-ETD）', now() + make_interval(secs => ?), ?)",
+                    ledger, user, period, -parts[i], i, project);
+            jdbc.update("INSERT INTO ar_ap_item_sources (id, ar_ap_item_id, source_type, source_id, amount_cent, created_at)"
+                    + " VALUES (?, ?, 'staff_commission_ledger', ?, ?, now())", "arap_src_rr_etd_" + tag + i + "_" + s, root, ledger, parts[i]);
+        }
+        return root;
+    }
+
+    /** EC-R1 三 2：应收 root 的前 n 行台账在执行月已从酒吧 bar 人工里足额减过（mex_arr_＋台账编号）。 */
+    private void reducedAt(String bar, String root, int n) {
+        jdbc.update("INSERT INTO merchant_expense_entries (id, merchant_id, period, expense_type, amount_cent, source, source_ref, note, operator_user_id,"
+                + " created_at) SELECT 'mex_arr_' || l.id, ?, '2031-01', 'labor', l.amount_cent, 'auto_payroll', l.id, l.note, 'usr_etd', now()"
+                + " FROM ar_ap_item_sources x JOIN staff_commission_ledger l ON l.id = x.source_id WHERE x.ar_ap_item_id = ?"
+                + " ORDER BY l.created_at LIMIT ?", bar, root, n);
+    }
+
+    /** EC-R10 二：持 finance.ar_ap.manage 的平台财务走真实转坏账接口，冲正行会计期间改到 period；返回转坏账记录编号。 */
+    private String writeOffIn(String root, long amount, String period) throws Exception {
+        RequestPostProcessor arFinance = new StaffRequestFixture(jdbc).staff("usr_etd_ar_" + (++seq) + "_" + s, "platform_admin", project, null,
+                "finance.ar_ap.manage", "finance.ar_ap.view");
+        mockMvc.perform(post("/api/v1/finance/ar-ap-items/" + root + "/bad-debts").with(arFinance).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"etd-bd-" + (++seq) + s + "\",\"amount_cent\":" + amount
+                                + ",\"reason\":\"员工失联\",\"evidence_attachment_ids\":[]}"))
+                .andExpect(status().isOk());
+        String id = jdbc.queryForObject("SELECT id FROM staff_retro_bad_debts WHERE receivable_item_id = ? ORDER BY confirmed_at DESC, id LIMIT 1",
+                String.class, root);
+        jdbc.update("UPDATE ar_ap_items SET accounting_period = ? WHERE id = (SELECT reversal_item_id FROM staff_retro_bad_debts WHERE id = ?)", period, id);
+        return id;
+    }
+
+    /** EC-R10 三：最高权限走真实撤销接口，重述行会计期间改到 period。 */
+    private void revokeIn(String root, String id, String period) throws Exception {
+        mockMvc.perform(post("/api/v1/finance/ar-ap-items/" + root + "/bad-debts/" + id + "/revoke").with(master())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"idempotency_key\":\"etd-rv-" + (++seq) + s + "\"}"))
+                .andExpect(status().isOk());
+        jdbc.update("UPDATE ar_ap_items SET accounting_period = ? WHERE id = (SELECT revoke_item_id FROM staff_retro_bad_debts WHERE id = ?)", period, id);
+    }
+
+    /** 210-R1 费用台账自动挂接（平台财务走真实接口）。 */
+    private void syncIn(String period) throws Exception {
+        RequestPostProcessor expense = new StaffRequestFixture(jdbc).staff("usr_etd_mx_" + (++seq) + "_" + s, "platform_admin", project, null,
+                "finance.merchant_expense.manage");
+        mockMvc.perform(post("/api/v1/finance/merchant-expenses/sync-auto").with(expense).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"idempotency_key\":\"etd-mx-" + (++seq) + s + "\",\"period\":\"" + period + "\"}")).andExpect(status().isOk());
+    }
+
+    /** 酒吧该月费用台账人工合计。 */
+    private long laborOf(String bar, String period) {
+        return jdbc.queryForObject("SELECT COALESCE(SUM(amount_cent), 0) FROM merchant_expense_entries WHERE merchant_id = ? AND period = ?"
+                + " AND expense_type = 'labor'", Long.class, bar, period);
     }
 
     private ResultActions listed() throws Exception {

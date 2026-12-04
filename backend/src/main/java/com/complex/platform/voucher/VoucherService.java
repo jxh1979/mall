@@ -96,6 +96,10 @@ public class VoucherService implements VoucherIssuePort {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.complex.platform.gate.SensitiveLocationGuard locationGuard;
 
+    // 第十八批 DH 段第 395 条 E1P-R2（改-3）：积分兑换券发券锁价、核销按锁定价结（字段注入免改构造点；单测未注入即照旧按核销时的价）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    VoucherSettlementPrice voucherPrices;
+
     @Autowired
     public VoucherService(
             VoucherRepository repository,
@@ -295,6 +299,14 @@ public class VoucherService implements VoucherIssuePort {
                 throw ApiException.badRequest("VALIDATION_FAILED",
                         "internal_price 结算口径要求目录生效价 > 0(0 价属商户让利,不该按内部价挂应付)");
             }
+            // 第十八批 DH 段第 395 条 E1P-R3（追-172）：券一张领几件，就必须引用几件装的价目；一张券照旧一个价，不乘件数。
+            if ("in_store_goods".equals(kind)) {
+                int pack = repository.findActiveCatalogPack(catalogItemCode).orElse(1);
+                if (pack != request.stockQuantity()) {
+                    throw ApiException.badRequest("VOUCHER_CATALOG_PACK_MISMATCH",
+                            "一张券领 " + request.stockQuantity() + " 件，必须引用每份 " + request.stockQuantity() + " 件的价目（所填条目每份 " + pack + " 件）");
+                }
+            }
         } else if (catalogItemCode != null) {
             throw ApiException.badRequest("VALIDATION_FAILED",
                     "仅 internal_price 结算口径可引用内部结算 SKU 目录条目");
@@ -425,6 +437,10 @@ public class VoucherService implements VoucherIssuePort {
                 VoucherStateMachine.computeExpiry(now, definition.validDays(), definition.validUntil()),
                 null, null, null, reserved, now, now);
         boolean created = repository.insertInstance(instance);
+        // 第十八批 DH 段第 395 条 E1P-R2（改-3、追-169～171）：积分兑换券按内部结算价结的，发券即锁价、价目行与发券营业日；营销赠发不锁。
+        if (created && voucherPrices != null && "points_redemption".equals(sourceType) && "internal_price".equals(definition.settlementMode())) {
+            voucherPrices.lock(instanceId, definition.merchantId(), now);
+        }
         if (!created && reserved) {
             // 幂等竞态输家（并发同键已写入实例，ON CONFLICT DO NOTHING 返回 false）：回退我刚占的预占，避免双占。
             inventoryService.releaseStockReservation(
@@ -713,9 +729,17 @@ public class VoucherService implements VoucherIssuePort {
         }
         Long settlementAmount = null;
         String arApItemId = null;
+        java.time.LocalDate businessDate = null;
+        String payerEntityId = null;
         if ("internal_price".equals(definition.settlementMode()) && definition.internalPriceCent() != null) {
             // 内部结算：按内部结算价给券归属商户挂应付（FinanceService 内部价范式复用）。
-            settlementAmount = definition.internalPriceCent();
+            // 第十八批 DH 段第 395 条 E1P-R2（改-3、追-154、追-175）：积分兑换券按发券时锁定的价（被已执行追溯列过的按追溯后的价）；营销赠券照旧按核销时的价。
+            Long locked = voucherPrices != null && "points_redemption".equals(instance.sourceType()) ? voucherPrices.price(instance.id()) : null;
+            settlementAmount = locked != null ? locked : definition.internalPriceCent();
+            if (voucherPrices != null) {
+                businessDate = voucherPrices.businessDate(definition.merchantId(), now);
+                payerEntityId = voucherPrices.payer(instance.sourceType(), now);
+            }
             if (settlementPort != null) {
                 arApItemId = settlementPort.createPartnerVoucherPayable(
                         definition.merchantId(), settlementAmount, redemptionId);
@@ -732,7 +756,7 @@ public class VoucherService implements VoucherIssuePort {
                 bill == null ? null : bill.billType(),
                 bill == null ? null : bill.billId(),
                 bill == null ? null : Math.min(definition.faceValueCent(), bill.deductibleCent()));
-        if (!repository.insertRedemption(entry)) {
+        if (!repository.insertRedemption(entry, businessDate, payerEntityId)) {
             throw ApiException.conflict("VOUCHER_ALREADY_REDEEMED", "该券已有核销记录，请勿重复核销");
         }
         if (instanceId == null && code != null) {

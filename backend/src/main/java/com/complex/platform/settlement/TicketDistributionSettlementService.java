@@ -114,19 +114,28 @@ public class TicketDistributionSettlementService {
     private final com.complex.platform.common.BusinessDayResolver businessDays;
     private final FinanceService financeService;
     private final JdbcSettlementTransactionRepository transactions;
+    private final TicketRetroEngine retroEngine;
+    private final PassGiftCostRetroVariance giftRetroVariance;
+    private final InternalPriceRetroAmounts internalPriceRetro;
 
     public TicketDistributionSettlementService(JdbcSettlementBillRepository repository,
                                                RevenueStreamAttributionRepository attributionRepository,
                                                JdbcPassPoolRepository passPools,
                                                com.complex.platform.common.BusinessDayResolver businessDays,
                                                FinanceService financeService,
-                                               JdbcSettlementTransactionRepository transactions) {
+                                               JdbcSettlementTransactionRepository transactions,
+                                               TicketRetroEngine retroEngine,
+                                               PassGiftCostRetroVariance giftRetroVariance,
+                                               InternalPriceRetroAmounts internalPriceRetro) {
         this.repository = repository;
         this.attributionRepository = attributionRepository;
         this.passPools = passPools;
         this.businessDays = businessDays;
         this.financeService = financeService;
         this.transactions = transactions;
+        this.retroEngine = retroEngine;
+        this.giftRetroVariance = giftRetroVariance;
+        this.internalPriceRetro = internalPriceRetro;
     }
 
     /**
@@ -162,7 +171,7 @@ public class TicketDistributionSettlementService {
                     "以下营业日数据尚未标记为最终，不能结算通票分账：" + FinanceService.describeNonFinalDays(notFinal));
         }
         Instant[] window = monthWindow(projectId, month);
-        MonthCalc calc = compute(projectId, month, null);
+        MonthCalc calc = compute(projectId, month, null, null);
         Recoveries recoveries = recoveries(projectId, window[0], window[1]);
 
         repository.upsertBill(calc.bill());
@@ -187,12 +196,7 @@ public class TicketDistributionSettlementService {
             boolean cityCompanyFormat = CITY_COMPANY_FORMATS.contains(share.format());
             String kind = ENTITY_BENEFICIARY_FORMATS.containsKey(share.format()) || cityCompanyFormat
                     ? BENEFICIARY_ENTITY : BENEFICIARY_PER_MERCHANT;
-            String entityId = cityCompanyFormat
-                    ? (cityCompanies.size() == 1 ? cityCompanies.getFirst() : null)
-                    : BENEFICIARY_ENTITY.equals(kind)
-                    ? attributionRepository.resolveManagementEntity(
-                            projectId, ENTITY_BENEFICIARY_FORMATS.get(share.format()))
-                    : null;
+            String entityId = formatBeneficiary(projectId, share.format(), cityCompanies);
             repository.upsertFormatShare(new SettlementBillFormatShareRecord(
                     actualBillId, share.format(), share.grossCent(), share.platformBorneCent(),
                     share.channelFeeCent(), share.routeFeeCent(), share.compServiceFeeCent(), share.giftCostCent(),
@@ -232,7 +236,63 @@ public class TicketDistributionSettlementService {
             recovery.byOriginalBill().forEach((originalBill, amount) ->
                     repository.insertItemRecovery(itemId, originalBill, amount));
         }
+        // 第十八批 DH 段第 395 条 E1-R10 三（追-49、追-51、追-52、追-55）：本窗内执行的追溯与本窗内撤销引起的追溯冲回单列在本单追溯行，
+        //   单头、总计、K20、份额行与明细一律不含（追-67）。
+        //   E1-GC-R2 四（追-134「执行当月补一笔调整」）：其中预估成本按版本之差记进本单预扣实付表的追溯行，平时那条陈述行不动。
+        giftRetroVariance.replace(actualBillId, projectId, month, calc.bill().giftBeneficiaryEntityId(),
+                PassGiftCostRetroVariance.diffs(retroEngine.replaceLines(actualBillId, projectId, month, window, this::figures)));
+        // 第十八批 DH 段第 395 条 E1P-R7（SP-Q2 类比追-134、追-139）：内部结算价追溯补付（或追收）给店家的送酒与零元指定店权益，记进本单预扣实付表
+        //   执行当月（冲回当月）的实付一笔调整，预扣不动；重跑按申请整组替换、幂等。
+        giftRetroVariance.replaceInternalPricePaid(actualBillId, projectId, month, calc.bill().giftBeneficiaryEntityId(),
+                internalPriceRetro.giftPaidByApplication(projectId, month));
         return actualBillId;
+    }
+
+    /** 业态份额行的受益主体（游乐、传媒、酒吧按经营域归属流；餐饮零售取该综合体唯一城市项目公司；「其他」归提供商户自己，为空）。 */
+    private String formatBeneficiary(String projectId, String format, List<String> cityCompanies) {
+        if (CITY_COMPANY_FORMATS.contains(format)) {
+            return cityCompanies.size() == 1 ? cityCompanies.getFirst() : null;
+        }
+        String stream = ENTITY_BENEFICIARY_FORMATS.get(format);
+        return stream == null ? null : attributionRepository.resolveManagementEntity(projectId, stream);
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 E1-R10 一：V(m; rv, rt)＝按月窗、撤销截止 rv、追溯截止 rt 重算（只读），抽成追溯引擎要比的各数——
+     * 各家实拿（专属直付、池分账）、域间份额、毛额−服务费−预估成本−域间份额、佣金＋通路费、服务费与预估成本合计（预估成本另按版本分）、
+     * 未核销减除、未分配、尾差、超池额与各受益主体。各费都已叠加 rt 前执行的差额。
+     */
+    TicketRetroEngine.MonthFigures figures(String projectId, YearMonth month, Instant recoveryCutoff, Instant retroCutoff) {
+        MonthCalc c = compute(projectId, month, recoveryCutoff, retroCutoff);
+        Map<String, Long> merchants = new LinkedHashMap<>();
+        for (ItemCalc i : c.items()) {
+            merchants.merge(i.merchantId() + "|" + (METHOD_EXCLUSIVE_FULL.equals(i.method()) ? "exclusive" : "pooled"), i.amount(),
+                    Long::sum);
+        }
+        String city = dayProject(projectId);
+        List<String> cityCompanies = city == null ? List.of() : transactions.findProjectCompanies(city);
+        Map<String, Long> interEntity = new LinkedHashMap<>();
+        Map<String, Long> incomeRest = new LinkedHashMap<>();
+        Map<String, Long> costChannel = new LinkedHashMap<>();
+        Map<String, String> entities = new LinkedHashMap<>();
+        long serviceFee = c.bill().compServiceFeeExclusiveCent();
+        long giftCost = 0L;
+        for (FormatShare s : c.formatShares().values()) {
+            if (interEntityFormat(s.format())) {
+                interEntity.put(s.format(), s.interEntityNetCent());
+            }
+            incomeRest.put(s.format(), s.grossCent() - s.compServiceFeeCent() - s.giftCostCent() - s.interEntityNetCent());
+            costChannel.put(s.format(), s.channelFeeCent() + s.routeFeeCent());
+            serviceFee += s.compServiceFeeCent();
+            giftCost += s.giftCostCent();
+            entities.put(s.format(), formatBeneficiary(projectId, s.format(), cityCompanies));
+        }
+        Map<String, Long> giftByConfig = new LinkedHashMap<>();
+        c.giftVariance().targets().forEach(t -> giftByConfig.merge(t.configId(), t.accruedCostCent(), Long::sum));
+        SettlementBillRecord b = c.bill();
+        return new TicketRetroEngine.MonthFigures(merchants, interEntity, incomeRest, costChannel, serviceFee, giftCost, giftByConfig,
+                b.unverifiedDeductionCent(), b.poolUndistributedCent(), b.roundingResidualCent(), b.poolOverflowCent(), entities,
+                b.attributedEntityId(), b.feeBeneficiaryEntityId(), b.giftBeneficiaryEntityId());
     }
 
     /**
@@ -246,8 +306,8 @@ public class TicketDistributionSettlementService {
         java.util.Map<String, long[]> formatDiffs = new java.util.LinkedHashMap<>();
         for (YearMonth original : originalMonths(projectId, windowStart, windowEnd)) {
             String originalBillId = repository.findBillId(projectId, original.atDay(1), original.atEndOfMonth());
-            MonthCalc beforeCalc = compute(projectId, original, windowStart);
-            MonthCalc afterCalc = compute(projectId, original, windowEnd);
+            MonthCalc beforeCalc = compute(projectId, original, windowStart, null);
+            MonthCalc afterCalc = compute(projectId, original, windowEnd, null);
             java.util.LinkedHashSet<String> formats = new java.util.LinkedHashSet<>(beforeCalc.formatShares().keySet());
             formats.addAll(afterCalc.formatShares().keySet());
             for (String format : formats) {
@@ -296,8 +356,8 @@ public class TicketDistributionSettlementService {
             if (originalBillId == null) {
                 continue;
             }
-            MonthCalc before = compute(projectId, original, window[0]);
-            MonthCalc after = compute(projectId, original, window[1]);
+            MonthCalc before = compute(projectId, original, window[0], null);
+            MonthCalc after = compute(projectId, original, window[1], null);
             Map<String, Long> diffs = out.computeIfAbsent(originalBillId, k -> new LinkedHashMap<>());
             Set<String> formats = new java.util.LinkedHashSet<>(before.formatShares().keySet());
             formats.addAll(after.formatShares().keySet());
@@ -357,9 +417,10 @@ public class TicketDistributionSettlementService {
 
     /**
      * 按月窗算出结算单头、业态份额、赠付差额与分账明细（只读，不落库）。recoveryCutoff 为空＝当月结算口径；
-     * 非空＝FS-021-R2 原月重算口径（另并入原核销在本月、冲正早于 cutoff 的撤销）。
+     * 非空＝FS-021-R2 原月重算口径（另并入原核销在本月、冲正早于 cutoff 的撤销）。retroCutoff（第十八批 DH 段第 395 条 E1-R10）：
+     * 为空＝只按各份入场、各笔核销那一刻有效的数（池快照叠加入场前已执行的差额，事实不叠加）；非空＝另叠加执行时刻早于它的差额。
      */
-    private MonthCalc compute(String projectId, YearMonth month, Instant recoveryCutoff) {
+    private MonthCalc compute(String projectId, YearMonth month, Instant recoveryCutoff, Instant retroCutoff) {
         LocalDate periodStart = month.atDay(1);
         LocalDate periodEnd = month.atEndOfMonth();
         Instant[] window = monthWindow(projectId, month);
@@ -376,7 +437,7 @@ public class TicketDistributionSettlementService {
         //    份额比例本身在【出票时】就按各权益票面原价占比拆好了(TicketOrderService.allocateRevenue),
         //    这里只是把权益级的份额按提供方业态归堆,不重新发明分摊算法。
         List<JdbcSettlementBillRepository.FormatRevenue> formatRows =
-                repository.aggregateFormatRevenue(projectId, windowStart, windowEnd, recoveryCutoff);
+                repository.aggregateFormatRevenue(projectId, windowStart, windowEnd, recoveryCutoff, retroCutoff);
         java.util.LinkedHashMap<String, FormatShare> formatShares = new java.util.LinkedHashMap<>();
         long ticketRevenue = 0L;
         long comboDiscountCent = 0L; // 本月项目公司实际承担的折扣入账(各业态 + 后续专属直付累加)。
@@ -396,7 +457,7 @@ public class TicketDistributionSettlementService {
         }
         // K20 不重不漏:业态汇总必须恰好覆盖同一批进池核销(分组条件写错/漏一个业态会在这里响亮停,
         //   而不是悄悄少算一笔)。收入/综合服务费/赠送权益预估成本三个合计都核——漏一个业态,娱乐平台公司就少收一笔。
-        var pooledTotals = repository.sumPooledTotals(projectId, windowStart, windowEnd, recoveryCutoff);
+        var pooledTotals = repository.sumPooledTotals(projectId, windowStart, windowEnd, recoveryCutoff, retroCutoff);
         if (ticketRevenue - comboDiscountCent != pooledTotals.revenueCent()) {
             throw com.complex.platform.common.api.ApiException.conflict("SETTLEMENT_CONSERVATION_VIOLATED",
                     "业态份额汇总与进池核销总额不符:Σ各业态净额 " + (ticketRevenue - comboDiscountCent)
@@ -422,7 +483,7 @@ public class TicketDistributionSettlementService {
         //   ENUM:52「游乐、餐饮、零售份额各自直接归属」）：有价专属直付行按售票固化的域份额并入业态拆分（毛额＝Σ域份额、通路费＝Σ按域份额分摊），
         //   随后与各业态一起按毛额共担销售渠道费；按内部结算价应直付额另记 internal_settled（ENUM:53 差额＝净份额−它），直付明细（⑦b）不变。
         //   K20 互核只核进池核销，放在其后。
-        for (var ds : repository.aggregateExclusiveDomainShares(projectId, windowStart, windowEnd, recoveryCutoff)) {
+        for (var ds : repository.aggregateExclusiveDomainShares(projectId, windowStart, windowEnd, recoveryCutoff, retroCutoff)) {
             FormatShare cur = formatShares.get(ds.businessFormat());
             formatShares.put(ds.businessFormat(),
                     (cur == null ? new FormatShare(ds.businessFormat(), 0L, 0L) : cur).plusExclusive(ds));
@@ -434,7 +495,7 @@ public class TicketDistributionSettlementService {
         List<JdbcSettlementBillRepository.MerchantMonthlyStat> stats =
                 repository.aggregateMerchantStats(projectId, windowStart, windowEnd, recoveryCutoff);
         // ⑥b 第十八批第 2 条：有池快照的父票逐份结算（其酒吧核销已在上面各聚合里剔除，金额与扣项改取售票时固化的快照）。
-        UnitBatch units = settleUnits(projectId, periodStart, windowStart, windowEnd, recoveryCutoff, stats);
+        UnitBatch units = settleUnits(projectId, periodStart, windowStart, windowEnd, recoveryCutoff, retroCutoff, stats);
 
         // ①b S7 赠付差额结算(ENUM L52「该笔预扣归娱乐平台公司，预扣数与日后实付数的差额也留在娱乐平台公司」):
         //    同一事务、同一月窗,按「项目 × 规则(pass_gift_cost_configs)」结出 差额 V = 预扣 G − 实付 A。
@@ -462,12 +523,13 @@ public class TicketDistributionSettlementService {
         //    第十八批第 2 条:有池快照的票,酒吧那部分已按酒吧份额在售票时固化进快照(随各份并入酒吧业态行):比例模式的基数不含这些
         //    酒吧核销额;固定金额模式锚点票再扣回快照里已扣的那部分,整票仍只扣一次。
         long channelFee = 0L;
-        for (var cr : repository.aggregateChannelRevenue(projectId, windowStart, windowEnd, recoveryCutoff)) {
+        for (var cr : repository.aggregateChannelRevenue(projectId, windowStart, windowEnd, recoveryCutoff, retroCutoff)) {
             var feeCfg = cr.fee();
             // R-7:比例模式四舍五入到分(旧整除截断少扣渠道费)。
-            channelFee += feeCfg.fixedAmountCent() != null
+            //   第十八批 DH 段第 395 条 E1C-R4：在固化配置算出的数之上叠加佣金追溯差额（E1-R10 一「各合计取叠加差额后的数」）。
+            channelFee += (feeCfg.fixedAmountCent() != null
                     ? feeCfg.fixedAmountCent() * cr.ticketCount() - cr.pooledAtSaleFeeCent()
-                    : MoneyRounding.bpsOf(cr.revenueCent(), feeCfg.feeBps());
+                    : MoneyRounding.bpsOf(cr.revenueCent(), feeCfg.feeBps())) + cr.retroDeltaCent();
         }
         // 渠道费按各业态毛额占比摊下去;分摊尾差【不再并进酒吧支】,而是单列到同一尾差口径
         //   (治理地图「不得悄悄并进任一参与方」—— 酒吧也是参与方,不能替全场认这几分)。
@@ -479,7 +541,7 @@ public class TicketDistributionSettlementService {
         //   酒吧（娱乐平台公司自身收入）与「其他」（归提供商户自己）为 0。
         // ponytail: 自收部分的销售渠道费按毛额占比从该业态行摊回，与 allocateChannelFee 按业态毛额分摊同一近似。
         Map<String, JdbcSettlementBillRepository.FormatRevenue> ownCollected = new HashMap<>();
-        for (var oc : repository.aggregateOwnCollectedFormatRevenue(projectId, windowStart, windowEnd, recoveryCutoff)) {
+        for (var oc : repository.aggregateOwnCollectedFormatRevenue(projectId, windowStart, windowEnd, recoveryCutoff, retroCutoff)) {
             ownCollected.put(oc.businessFormat(), oc);
         }
         for (var e : formatShares.entrySet()) {
@@ -575,12 +637,12 @@ public class TicketDistributionSettlementService {
         //   销售渠道费一律先从整单扣除且只扣一次」；BSM:749「官方渠道售出的票不扣销售渠道费，但仍扣通路费」）：单一酒吧门票行已按核销额分摊的通路费、
         //   按订单付款时固化配置计的销售渠道费（比例＝费率×核销额，固定额＝每张×锚点票数），从整单先扣、定出该酒吧直付额并逐商户留痕；
         //   不另挂对酒吧的应收，也不并入单头渠道费、通路费与业态份额（verifyFormatSplit 只核进池行）。
-        for (var sb : repository.aggregateSingleBarFees(projectId, windowStart, windowEnd, recoveryCutoff)) {
+        for (var sb : repository.aggregateSingleBarFees(projectId, windowStart, windowEnd, recoveryCutoff, retroCutoff)) {
             long[] mg = merchantAgg.computeIfAbsent(sb.merchantId(), k -> new long[6]);
             mg[4] += sb.routeFeeCent();
-            mg[5] += sb.fee().fixedAmountCent() != null
+            mg[5] += (sb.fee().fixedAmountCent() != null
                     ? sb.fee().fixedAmountCent() * sb.ticketCount()
-                    : MoneyRounding.bpsOf(sb.revenueCent(), sb.fee().feeBps());
+                    : MoneyRounding.bpsOf(sb.revenueCent(), sb.fee().feeBps())) + sb.retroDeltaCent();
         }
         long exclusiveServiceFee = 0L;
         // 商户净额 = 毛额合计 − 该商户当月【实收】综合服务费合计 − 单一酒吧门票通路费与销售渠道费(212-R1);
@@ -659,7 +721,8 @@ public class TicketDistributionSettlementService {
      * 非空＝FS-021-R2 原月重算，不续算。
      */
     private UnitBatch settleUnits(String projectId, LocalDate periodStart, Instant windowStart, Instant windowEnd,
-                                  Instant recoveryCutoff, List<JdbcSettlementBillRepository.MerchantMonthlyStat> stats) {
+                                  Instant recoveryCutoff, Instant retroCutoff,
+                                  List<JdbcSettlementBillRepository.MerchantMonthlyStat> stats) {
         Map<String, Integer> people = new HashMap<>();
         Map<String, JdbcSettlementBillRepository.MerchantMonthlyStat> statByMerchant = new HashMap<>();
         Map<String, Integer> monthRank = new HashMap<>();
@@ -706,11 +769,13 @@ public class TicketDistributionSettlementService {
                         continue;
                     }
                     int index = unitIndex(units, s.visits(), slot.getKey(), k);
+                    // 第十八批 DH 段第 395 条 E1-R9、E1-R10（追-73、追-76）：本份按 max(入场时刻, retroCutoff) 那一刻的快照——执行之后才入场的直接是新数。
+                    JdbcPassPoolRepository.Snapshot sv = s.asOf(retroCutoff != null && retroCutoff.isAfter(at) ? retroCutoff : at);
                     long gross = share(s.barGrossCent(), units, index);
-                    long route = share(s.routeFeeCent(), units, index);
-                    long sales = share(s.salesChannelFeeCent(), units, index);
-                    long gift = share(s.giftCostCent(), units, index);
-                    long service = share(s.serviceFeeCent(), units, index);
+                    long route = share(sv.routeFeeCent(), units, index);
+                    long sales = share(sv.salesChannelFeeCent(), units, index);
+                    long gift = share(sv.giftCostCent(), units, index);
+                    long service = share(sv.serviceFeeCent(), units, index);
                     long pool = gross - route - sales - gift - service;
                     acc.unitCount++;
                     acc.grossCent += gross;
@@ -720,8 +785,8 @@ public class TicketDistributionSettlementService {
                     acc.giftCostCent += gift;
                     acc.serviceFeeCent += service;
                     acc.poolCent += pool;
-                    if (s.giftCostConfigId() != null && gift != 0L) {
-                        acc.giftCostByConfig.merge(s.giftCostConfigId(), gift, Long::sum);
+                    if (sv.giftCostConfigId() != null && gift != 0L) {
+                        acc.giftCostByConfig.merge(sv.giftCostConfigId(), gift, Long::sum);
                     }
                     // 售票所用方案缺本票第二段参与家数的行：先找此后已生效的补配行，没有就暂挂。
                     String version = s.schemeVersionId();

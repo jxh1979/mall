@@ -85,6 +85,28 @@ describe("InternalPriceCatalogPage 内部结算价目录(ADM-STL-003)", () => {
     ));
   });
 
+  // 第十八批 DH 段第 395 条 E1P-R3（追-172「价目写明一份几件，建券时领几件必须引用几件装的价目」）：每份件数随草案提交、两表都列出。
+  it("每份件数：填 6 提交体带 packQuantity=6，草案表与生效表列出每份件数（不填按 1）", async () => {
+    const post = vi.fn().mockResolvedValue("sku_new_6");
+    const rows = [{ ...ROWS[0], packQuantity: 6 }, { ...ROWS[1], packQuantity: null }];
+    renderPage(makeApi(vi.fn().mockResolvedValue(rows), post));
+    await waitFor(() => expect(screen.queryByTestId("ipc-form-pack")).not.toBeNull());
+    expect(screen.getByTestId("ipc-form-pack").getAttribute("placeholder")).toBe("不填＝1；已有条目不填＝沿用");
+    expect(screen.getByTestId("ipc-create-form").parentElement?.textContent).toContain("券一张领几件，就必须引用几件装的价目");
+    await waitFor(() => expect(screen.getByTestId("ipc-active-sku_bp_p1").textContent).toContain("6"));
+    expect(screen.getByTestId("ipc-active-table").textContent).toContain("每份件数");
+    expect(screen.getByTestId("ipc-draft-table").textContent).toContain("每份件数");
+    fireEvent.change(screen.getByTestId("ipc-form-merchant"), { target: { value: "m_bar_1" } });
+    fireEvent.change(screen.getByTestId("ipc-form-category"), { target: { value: "beer" } });
+    fireEvent.change(screen.getByTestId("ipc-form-name"), { target: { value: "啤酒六罐装" } });
+    fireEvent.change(screen.getByTestId("ipc-form-price"), { target: { value: "60" } });
+    fireEvent.change(screen.getByTestId("ipc-form-pack"), { target: { value: "6" } });
+    fireEvent.change(screen.getByTestId("ipc-form-effective-from"), { target: { value: "2026-12-01" } });
+    fireEvent.click(screen.getByTestId("ipc-form-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/internal-price-item",
+      expect.objectContaining({ itemName: "啤酒六罐装", priceCent: 6000, packQuantity: 6 })));
+  });
+
   // HP-P01（BSM「内部结算价目录」「实际提供商品或服务的主体提交价格」；第十二批操作员裁决补充第 4 条「每小时内部价」）：
   // 停车由城市项目公司经营，停车抵免每小时内部结算价的提供方是经营主体而非商户，提供商家与提供主体二选一。
   it("提供方为经营主体：只填提供主体，POST 带 providerEntityId、merchantId 为空；两者都填被拦", async () => {

@@ -1077,6 +1077,45 @@ class DividendJdbcIntegrationTests {
         assertThat(lines).anyMatch(l -> l.lineType().equals("expense_ticket_service_fee") && l.amountCent() == -3_000L);
     }
 
+    // 第十八批 DH 段第 395 条 SVC-R7（追-59、追-114、追-124）：改计到本月的追溯退回（负数）照加回——本月服务费原 3000，另有 2026-05 计费月的追溯
+    //   减收 5000 改计到 2026-07（carried_cent −5000）：明细两行 −3000 与 ＋5000，净利润加回 5000，行说明写所属原月。旧码没有这一行，红。
+    @Test
+    void negativeRetroIsAddedBack() {
+        seedSettledTicketRevenue("svr7", "2026-07", "confirmed", 120_000L, 80_000L);
+        jdbcTemplate.update("""
+                INSERT INTO single_bar_service_fee_months (id, project_id, bar_merchant_id, billing_month, cap_cent)
+                VALUES ('sbfm_div_svr7_07', 'proj_div_svr7', ?, DATE '2026-07-01', NULL),
+                       ('sbfm_div_svr7_05', 'proj_div_svr7', ?, DATE '2026-05-01', NULL)
+                """, MERCHANT, MERCHANT);
+        jdbcTemplate.update("""
+                INSERT INTO single_bar_service_fee_tickets (parent_ticket_id, order_id, month_id, base_cent, config_id, fee_bps, fee_cent)
+                VALUES ('tkt_div_svr7_a', 'ord_div_svr7', 'sbfm_div_svr7_07', 30000, 'csfc_div', 1000, 3000)
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO settlement_config_retro_applications (id, config_type, config_id, retro_from, retro_to, reason, status, submitted_by,
+                        reason_category, fee_label)
+                VALUES ('scra_div_svr7', 'comprehensive_service_fee', 'csfc_div', DATE '2026-05-01', DATE '2026-05-31', '录错', 'executed',
+                        'usr_div_jdbc', 'entry_error', '门票综合服务费')
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO single_bar_service_fee_adjustments (refund_id, month_id, accounting_period, before_cent, after_cent, pending_cut_cent,
+                        refund_due_cent, retro_application_id, carried_cent)
+                VALUES ('sbfr_div_svr7', 'sbfm_div_svr7_05', '2026-07', 10000, 5000, 0, 5000, 'scra_div_svr7', -5000)
+                """);
+        repository.insertPlan(ticketOnlyPlan("divp_jdbc_svr7"));
+
+        DividendStatementRecord s = serviceWithPlatformActor("usr_div_jdbc").compute(
+                new DividendComputeRequest("svr7-jdbc-c", "2026-07", "official", MERCHANT)).computed().get(0);
+
+        List<DividendStatementLineRecord> lines = repository.listLines(s.id(), null);
+        assertThat(lines).filteredOn(l -> l.lineType().equals("expense_ticket_service_fee")).extracting(DividendStatementLineRecord::amountCent)
+                .containsExactlyInAnyOrder(-3_000L, 5_000L);
+        assertThat(lines).anyMatch(l -> l.lineType().equals("expense_ticket_service_fee") && l.amountCent() == 5_000L
+                && l.detail().contains("追溯退回（所属 2026 年 5 月）"));
+        assertThat(s.expenseCent()).isEqualTo(-2_000L);
+        assertThat(s.netProfitCent()).isEqualTo(202_000L);
+    }
+
     @Test
     void draftOverPoolBillBlocksOfficialDividend() {
         // 当月分账单仍为 draft（超池待特批）：正式分红不得确认（与酒吧侧「来源未定即拒」同范式）。

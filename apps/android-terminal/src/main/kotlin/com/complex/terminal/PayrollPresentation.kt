@@ -30,6 +30,17 @@ fun leaveStatusLabel(value: String?) = when (value) {
   "revoked" -> "已销假"
   else -> value ?: "-"
 }
+// 第十八批 DH 段第 395 条 EC-R6（PGM:287「界面全中文」）：工资条提成明细的来源名；卡座提成追溯行说明以「卡座提成追溯冲回」开头的归冲回，其余追溯行归调整。
+fun commissionSourceLabel(sourceType: String?, note: String?): String = when (val type = sourceType ?: "other") {
+  "settlement_retro" -> if (note?.startsWith("卡座提成追溯冲回") == true) "卡座提成追溯冲回" else "卡座提成追溯调整"
+  "bar_table" -> "酒水/卡座提成"
+  "service_order" -> "服务点单份额"
+  "amusement" -> "游乐提成"
+  "ticket" -> "票务提成"
+  "other" -> "其他"
+  else -> type
+}
+
 fun payrollDetailText(detail: PayrollStatementDetail) = buildString {
   val row = detail.statement
   append("薪资单号：").append(row.id ?: "—").append('\n')
@@ -66,5 +77,10 @@ fun payrollDetailText(detail: PayrollStatementDetail) = buildString {
   }
   if (detail.payments.isEmpty()) append("暂无实际成功付款\n")
   detail.payments.forEach { append("成功付款 ").append(it.financePaymentId).append("：").append(payrollMoney(it.amountCent)).append("；参考号 ").append(it.payRef ?: "—").append("；").append(it.paidAt?.let { t -> localTimeZh(t) } ?: "—").append('\n') }
-  (detail.pendingItems + (detail.worktime?.pendingItems ?: emptyList())).distinct().forEach { append("待处理：").append(it.message).append("（").append(it.sourceId ?: "—").append("）\n") }
+  (detail.pendingItems + (detail.worktime?.pendingItems ?: emptyList())).distinct().forEach {
+    // EC-R6：追溯扣回待处理只打文字，不打台账编号。
+    append("待处理：").append(it.message)
+    if (it.code != "RETRO_RECOVERY_PENDING") append("（").append(it.sourceId ?: "—").append("）")
+    append('\n')
+  }
 }

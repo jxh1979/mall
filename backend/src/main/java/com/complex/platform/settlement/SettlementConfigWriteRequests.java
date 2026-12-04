@@ -113,10 +113,19 @@ public final class SettlementConfigWriteRequests {
      * by_ticket_amount 按票计(该票种赠送部分售价整额,ticketGiftAmountCent 必填 ≥0,0=预扣关闭态)。
      * monthlyCapAmountCent 留空=不封顶;varianceHandling 只收 platform_absorb(留空同义:差额留娱乐平台公司;
      * 18B 复核后裁决第 11 条下线结转下期与回补当期可分配池)。
+     * 第十八批 DH 段第 395 条 E1-GC-R5（追-136「补上下限」）：按票计另收赠送整额下限 ticketGiftAmountMinCent、上限 ticketGiftAmountMaxCent（分，
+     * 三项同填、0 ≤ 下限 ≤ 整额 ≤ 上限）；按件计两项留空。
      */
     public record PassGiftCostRequest(String idempotencyKey, String projectId, String ticketTypeId,
                                       String predeductMode, Long ticketGiftAmountCent,
-                                      Long monthlyCapAmountCent, String varianceHandling, String effectiveFrom) {
+                                      Long monthlyCapAmountCent, String varianceHandling, String effectiveFrom,
+                                      Long ticketGiftAmountMinCent, Long ticketGiftAmountMaxCent) {
+        /** 不带上下限（按件计；测试夹具沿用）。 */
+        public PassGiftCostRequest(String idempotencyKey, String projectId, String ticketTypeId, String predeductMode,
+                                   Long ticketGiftAmountCent, Long monthlyCapAmountCent, String varianceHandling, String effectiveFrom) {
+            this(idempotencyKey, projectId, ticketTypeId, predeductMode, ticketGiftAmountCent, monthlyCapAmountCent, varianceHandling,
+                    effectiveFrom, null, null);
+        }
     }
 
     /** 梯子整体转正 body(§3):projectId 可空=全局默认梯子。 */
@@ -163,22 +172,55 @@ public final class SettlementConfigWriteRequests {
     /** 第十八批 BA 段第 355 条 355-R1：effectiveFrom＝生效起始日期（年-月-日，须晚于提供方当前营业日）。 */
     public record InternalPriceItemRequest(String idempotencyKey, String itemCode, String merchantId,
                                            String category, String itemName, Long priceCent, String providerEntityId,
-                                           String effectiveFrom) {
+                                           String effectiveFrom, Integer packQuantity) {
         /**
          * HP-P01：提供方为经营主体（如城市项目公司经营的停车，品类 parking_credit「停车抵免（每小时）」）时填 providerEntityId、merchantId 留空，二者恰填其一。
          */
         public InternalPriceItemRequest(String idempotencyKey, String itemCode, String merchantId, String category, String itemName,
                                         Long priceCent) {
-            this(idempotencyKey, itemCode, merchantId, category, itemName, priceCent, null, null);
+            this(idempotencyKey, itemCode, merchantId, category, itemName, priceCent, null, null, null);
+        }
+
+        /** 第十八批 DH 段第 395 条 E1P-R3（追-172）：packQuantity＝每份件数（接口字段 pack_quantity，可空）；不带件数的旧写法。 */
+        public InternalPriceItemRequest(String idempotencyKey, String itemCode, String merchantId, String category, String itemName,
+                                        Long priceCent, String providerEntityId, String effectiveFrom) {
+            this(idempotencyKey, itemCode, merchantId, category, itemName, priceCent, providerEntityId, effectiveFrom, null);
         }
     }
 
     /**
-     * 第十八批 CR 段第 395 条 395-R1（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行」）：
-     * 追溯适用申请。configType＋configId 指一个已生效的配置版本（待生效版本的追溯范围还没过完，不收）；retroFrom 追溯起始日期（须早于该版本生效起始日期，
-     * 追溯到生效起始日期前一日）；reason 必填。
+     * 第十八批 CR 段第 395 条 395-R1、DH 段共用框架 E1-R1（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后
+     * 才可执行」）：追溯适用申请（提交与改交共用）。configType＋configId 指一个曾经生效过的配置版本；retroFrom 必填；retroTo 可空（默认生效起始日期前一日，
+     * 最晚填到生效起始日期当天，当天只收启用那一刻之前的单，追-34）；projectIds 只对全平台默认版本有用（不传＝全部启用综合体，追-35）；reasonCategory
+     * 三选一（合同晚签、录错、漏配，追-10）；reason 必填；evidenceAttachmentIds 至少 1 个（已-14③）。
      */
-    public record RetroApplicationRequest(String idempotencyKey, String configType, String configId, String retroFrom, String reason) {
+    public record RetroApplicationRequest(String idempotencyKey, String configType, String configId, String retroFrom, String retroTo,
+                                          List<String> projectIds, String reasonCategory, String reason,
+                                          List<String> evidenceAttachmentIds) {
+    }
+
+    /** 撤回、执行、「不执行了」共用（E1-R1 三、2026-12-02 E1-Q2）：idempotency_key 必填，note 可空（进时间线）。 */
+    public record RetroAbandonRequest(String idempotencyKey, String note) {
+    }
+
+    /**
+     * 登记对方结清（E1-R21 一，追-94）：对方真退回 refundedCent、我们真补付 paidCent（分，至少一项大于 0）；对方已按此费率结过的 alreadyAtRate 为真、
+     * 两项都填 0；settledOn 结清日期不晚于今天；evidenceAttachmentIds 对账单等凭证至少 1 个。
+     */
+    public record RetroCounterpartySettlementRequest(String idempotencyKey, Boolean alreadyAtRate, Long refundedCent, Long paidCent,
+                                                     String settledOn, List<String> evidenceAttachmentIds, String note) {
+    }
+
+    /**
+     * 追溯激励申请（第十八批 DH 段第 395 条 E1-RF5 二；2026-12-02「申请人填理由、列出多少张要贴多少」）：与要提的追溯申请同样的费种、版本、起止日、
+     * 勾选综合体，加理由。
+     */
+    public record RetroIncentiveApplicationRequest(String idempotencyKey, String configType, String configId, String retroFrom,
+                                                   String retroTo, List<String> projectIds, String reason) {
+    }
+
+    /** 追溯激励审批意见（批准或驳回），note 可空。 */
+    public record RetroIncentiveDecisionRequest(String idempotencyKey, String note) {
     }
 
     /** 软删 body(§2 软删铁律):archive_reason 必填。 */

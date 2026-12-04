@@ -79,6 +79,15 @@ class SettlementExpiryAttributionJdbcIntegrationTests {
                 .map(ILoggingEvent::getFormattedMessage).collect(java.util.stream.Collectors.joining("\n"));
     }
 
+    // ─── 第十八批 DH 段第 395 条 E1-R2 五：定时入口自己开事务（全局执行锁在事务里才拿得住） ──────────────
+
+    /** 生产只走 scheduledExpire，本类自调用 expireUnverified 绕过代理，事务要在这一层开。 */
+    @Test
+    void scheduledExpireIsTransactional() throws NoSuchMethodException {
+        assertThat(org.springframework.core.annotation.AnnotatedElementUtils.hasAnnotation(
+                SettlementExpiryJob.class.getMethod("scheduledExpire"), Transactional.class)).isTrue();
+    }
+
     // ─── R1：按（项目，经营域）归具体域公司 ───────────────────────────────────
 
     @Test

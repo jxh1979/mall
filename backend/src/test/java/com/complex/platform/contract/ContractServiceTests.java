@@ -1630,6 +1630,28 @@ class ContractServiceTests {
         assertThat(terminationPort.depositRefundCent).isEqualTo(300000L);
     }
 
+    /**
+     * 第十八批 DH 段第 395 条 E1-R14（追-23、追-56）：该商户的追溯应收不挂合同，退租清退在合同链合计之外加一次（父子两份合同的链只加一次），
+     * 逐笔抵扣也列这一笔。子合同押金 600000 抵父欠租 300000 与追溯应收 100000 → 净退 200000。
+     */
+    @Test
+    void terminationOffsetsMerchantRetroArOnceOutsideContractChain() {
+        ContractRecord parent = effectiveContract();
+        ContractChangeRecord am = service.raiseChange(parent.id(), change(
+                "k_rta", "area_change", Map.of("baseRentCent", 200000, "depositDeadline", "2026-09-30")));
+        approveFullChain(am.id());
+        ContractRecord child = service.listChildContracts(parent.id()).get(0);
+        repo.unpaidArById.put(parent.id(), 300000L);
+        repo.retroUnpaid.put("arap_rta_k3b", 100000L);
+        ContractChangeRecord mo = service.raiseChange(child.id(), change("k_rta_mo", "move_out", Map.of()));
+        checkDocuments(child.id(), "k_rta_dc");
+        approveFullChain(mo.id());
+        assertThat(terminationPort.depositRefundCent).isEqualTo(200000L);
+        assertThat(terminationPort.offsetCalls).singleElement()
+                .satisfies(call -> assertThat(castList(call[1])).containsOnlyOnce("arap_rta_k3b"));
+        assertThat(repo.unpaidOf("arap_rta_k3b")).isZero();
+    }
+
     @Test
     void childRentBillDedupCrossesParentChain() {
         // P2-1: 父合同已出账月份，子合同 period-bills 被链去重，不双开。
@@ -3372,14 +3394,32 @@ class ContractServiceTests {
             return unpaidArById.getOrDefault(contractId, unpaidAr) > 0 ? List.of("arap_unpaid_" + contractId) : List.of();
         }
 
+        // 第十八批 DH 段 E1-R14：该商户不挂合同的追溯应收（台账项 id → 未收额）。
+        final Map<String, Long> retroUnpaid = new java.util.TreeMap<>();
+
+        @Override
+        public long sumUnpaidRetroArForMerchant(String merchantId, YearMonth through) {
+            return retroUnpaid.values().stream().mapToLong(Long::longValue).sum();
+        }
+
+        @Override
+        public List<String> listUnpaidRetroArIdsForMerchant(String merchantId, YearMonth through) {
+            return retroUnpaid.entrySet().stream().filter(e -> e.getValue() > 0).map(Map.Entry::getKey).toList();
+        }
+
         long unpaidOf(String arApItemId) {
+            if (retroUnpaid.containsKey(arApItemId)) {
+                return retroUnpaid.get(arApItemId);
+            }
             return arApItemId.startsWith("arap_pen_")
                     ? unpaidPenaltyBySettlement.getOrDefault(arApItemId.substring("arap_pen_".length()), 0L)
                     : unpaidArById.getOrDefault(arApItemId.substring("arap_unpaid_".length()), unpaidAr);
         }
 
         void setUnpaid(String arApItemId, long unpaid) {
-            if (arApItemId.startsWith("arap_pen_")) {
+            if (retroUnpaid.containsKey(arApItemId)) {
+                retroUnpaid.put(arApItemId, unpaid);
+            } else if (arApItemId.startsWith("arap_pen_")) {
                 unpaidPenaltyBySettlement.put(arApItemId.substring("arap_pen_".length()), unpaid);
             } else {
                 unpaidArById.put(arApItemId.substring("arap_unpaid_".length()), unpaid);

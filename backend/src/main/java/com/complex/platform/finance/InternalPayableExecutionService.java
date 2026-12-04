@@ -71,8 +71,11 @@ public class InternalPayableExecutionService {
     /**
      * 收款方与财务可见的一笔普通内部结算往来：金额、可查看时刻、异议截止、指定付账日、当前到期日与执行状态。
      * 第十八批 AZ 段 358-R1：带已审批的换账户单（按审批时刻先后），付款方财务据此选新账户重付。
+     * 第十八批 DH 段第 395 条 E1-R14（追-64）：displayLabel 款项中文名（追溯补付、追收、冲回行有，如「通票分账（支付通路费追溯补付）」；其余为空），
+     * 商户专区门票分账有它就照它显示。
      */
-    public record Execution(String arApItemId, String direction, String sourceType, String counterpartyId, String projectId,
+    public record Execution(String arApItemId, String direction, String sourceType, String displayLabel, String counterpartyId,
+                            String projectId,
                             long amountCent, long unpaidAmountCent, Instant visibleAt, LocalDate objectionDeadline,
                             LocalDate designatedPayDay, LocalDate dueDate, String executionStatus, boolean inTransit,
                             String failureReason, LocalDate expectedRepayDate, List<Attempt> attempts,
@@ -350,7 +353,7 @@ public class InternalPayableExecutionService {
         boolean failed = last != null && "failed".equals(last.status());
         String status = repository.hasCorrectionItems(item.id()) ? "reversed"
                 : item.unpaidAmountCent() == 0 ? "settled" : failed ? "failed_pending" : "pending";
-        return new Execution(item.id(), item.direction(), item.sourceType(), item.counterpartyId(), item.projectId(),
+        return new Execution(item.id(), item.direction(), item.sourceType(), item.displayLabel(), item.counterpartyId(), item.projectId(),
                 item.amountCent(), item.unpaidAmountCent(), s.visibleAt(), s.objectionDeadline(), s.designatedPayDay(),
                 item.dueDate(), status, last != null && "initiated".equals(last.status()),
                 failed ? last.failureReason() : null, failed ? last.expectedRepayDate() : null, attempts,

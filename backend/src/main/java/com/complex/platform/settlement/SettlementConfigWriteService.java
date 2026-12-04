@@ -77,6 +77,8 @@ public class SettlementConfigWriteService {
     private final InternalPriceScope internalPriceScope;
     private final BusinessDayResolver businessDays;
     private final SettlementConfigScheduledActivationService scheduledActivation;
+    // 第十八批 DH 段第 395 条 E1-GC-R5：预估成本、渠道费两层、门票综合服务费、内部结算价改动先试算，会让可售通票最不利一份池变负的 409。
+    private final PassPoolFloorGuard poolFloor;
 
     public SettlementConfigWriteService(JdbcSettlementConfigWriteRepository writeRepository,
                                         RevenueStreamAttributionRepository attributionRepository,
@@ -89,7 +91,8 @@ public class SettlementConfigWriteService {
                                         ObjectMapper json,
                                         InternalPriceScope internalPriceScope,
                                         BusinessDayResolver businessDays,
-                                        SettlementConfigScheduledActivationService scheduledActivation) {
+                                        SettlementConfigScheduledActivationService scheduledActivation,
+                                        PassPoolFloorGuard poolFloor) {
         this.writeRepository = writeRepository;
         this.attributionRepository = attributionRepository;
         this.operatingParamsService = operatingParamsService;
@@ -102,6 +105,7 @@ public class SettlementConfigWriteService {
         this.internalPriceScope = internalPriceScope;
         this.businessDays = businessDays;
         this.scheduledActivation = scheduledActivation;
+        this.poolFloor = poolFloor;
     }
 
     // ================= §2 落草案(audit business_id 用仓储 RETURNING 的真实落地 id)=================
@@ -163,6 +167,7 @@ public class SettlementConfigWriteService {
                         "fixed_amount_cent", fixed == null ? "-" : String.valueOf(fixed)));
     }
 
+    @Transactional
     public void saveComprehensiveServiceFee(ComprehensiveServiceFeeRequest request, String actorId) {
         ComprehensiveServiceFeeRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
@@ -195,6 +200,7 @@ public class SettlementConfigWriteService {
                 + "|" + anyScope(ticketTypeId);
         String landedId = writeRepository.upsertComprehensiveServiceFeeDraft(draftId("csfc_d_", scopeKey, idem),
                 req.projectId(), req.merchantId(), ticketTypeId, feeBps, fixed, cap, effectiveFrom, actorId);
+        poolFloor.requireDraft(SingleRowConfig.COMPREHENSIVE_SERVICE_FEE, landedId, actorId);
         audit("settlement.config.comprehensive_service_fee_configs.updated",
                 "comprehensive_service_fee_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()),
@@ -251,6 +257,7 @@ public class SettlementConfigWriteService {
                         "effective_from", effectiveFrom.toString()));
     }
 
+    @Transactional
     public void saveChannelFee(ChannelFeeRequest request, String actorId) {
         ChannelFeeRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
@@ -279,6 +286,7 @@ public class SettlementConfigWriteService {
         String scopeKey = defaultScope(req.projectId()) + "|" + feeLayer + "|" + channelScope(req.channel());
         String landedId = writeRepository.upsertChannelFeeDraft(draftId("cfc_d_", scopeKey, idem),
                 req.projectId(), feeLayer, req.channel(), feeBps, fixed, effectiveFrom, actorId);
+        poolFloor.requireDraft(SingleRowConfig.CHANNEL_FEE, landedId, actorId);
         audit("settlement.config.channel_fee_configs.updated", "channel_fee_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()), "fee_layer", feeLayer,
                         "channel", channelScope(req.channel()), "fee_bps", String.valueOf(feeBps),
@@ -311,6 +319,7 @@ public class SettlementConfigWriteService {
      * by_item 按件计=票面推导、不许带整额(带了也没人读=必然口径漂);by_ticket_amount 按票计=整额必填 ≥0
      * (0=预扣关闭态,合法)。封顶可选 ≥0;差额处理规则三选一,留空=platform_absorb(S7 消费,本刀只落快照)。
      */
+    @Transactional
     public void savePassGiftCost(PassGiftCostRequest request, String actorId) {
         PassGiftCostRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
@@ -323,16 +332,17 @@ public class SettlementConfigWriteService {
         }
         String mode = requireOneOf(req.predeductMode(), "prededuct_mode", "by_item", "by_ticket_amount");
         Long amount = req.ticketGiftAmountCent();
+        Long amountMin = req.ticketGiftAmountMinCent();
+        Long amountMax = req.ticketGiftAmountMaxCent();
+        // 第十八批 DH 段第 395 条 E1-GC-R5（追-136「补上下限」；BSM:521「未填写上下限的参数不得上线」）：按票计整额、下限、上限三项同填，
+        //   0 ≤ 下限 ≤ 整额 ≤ 上限（同凑整允许误差）；按件计由票面推导，三项都不收。
         if ("by_item".equals(mode)) {
-            if (amount != null) {
-                throw ApiException.badRequest("VALIDATION_FAILED",
-                        "按件计模式的预扣金额由票面(数量×内部结算价)推导,不接受手填整额;要按整额预扣请选按票计");
+            if (amount != null || amountMin != null || amountMax != null) {
+                throw ApiException.badRequest("VALIDATION_FAILED", "按件计由票面推导，不填整额与上下限");
             }
-        } else {
-            if (amount == null || amount < 0) {
-                throw ApiException.badRequest("VALIDATION_FAILED",
-                        "按票计模式必须填该票种赠送部分的售价整额(分,可为 0=预扣关闭)");
-            }
+        } else if (amount == null || amountMin == null || amountMax == null || amountMin < 0 || amountMin > amount
+                || amount > amountMax) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "按票计须同时填写赠送整额、下限、上限，满足 0 ≤ 下限 ≤ 整额 ≤ 上限");
         }
         Long cap = req.monthlyCapAmountCent();
         if (cap != null) {
@@ -345,12 +355,15 @@ public class SettlementConfigWriteService {
         LocalDate effectiveFrom = scheduledActivation.requireFutureEffectiveDate(req.effectiveFrom(), req.projectId(), null);
         String scopeKey = defaultScope(req.projectId()) + "|" + anyScope(ticketTypeId);
         String landedId = writeRepository.upsertPassGiftCostDraft(draftId("pgc_d_", scopeKey, idem),
-                req.projectId(), ticketTypeId, mode, amount, cap, variance, effectiveFrom, actorId);
+                req.projectId(), ticketTypeId, mode, amount, amountMin, amountMax, cap, variance, effectiveFrom, actorId);
+        poolFloor.requireDraft(SingleRowConfig.PASS_GIFT_COST, landedId, actorId);
         audit("settlement.config.pass_gift_cost_configs.updated", "pass_gift_cost_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()),
                         "ticket_type_scope", anyScope(ticketTypeId),
                         "prededuct_mode", mode,
                         "ticket_gift_amount_cent", amount == null ? "-" : String.valueOf(amount),
+                        "ticket_gift_amount_min_cent", amountMin == null ? "-" : String.valueOf(amountMin),
+                        "ticket_gift_amount_max_cent", amountMax == null ? "-" : String.valueOf(amountMax),
                         "monthly_cap_amount_cent", cap == null ? "-" : String.valueOf(cap),
                         "variance_handling", variance, "effective_from", effectiveFrom.toString()));
     }
@@ -566,6 +579,11 @@ public class SettlementConfigWriteService {
         if (!effectiveFrom.isAfter(InternalPriceScheduledActivationService.providerBusinessDate(businessDays, merchantId, Instant.now()))) {
             throw ApiException.badRequest("VALIDATION_FAILED", "生效起始日期须晚于今天（按营业日）");
         }
+        // 第十八批 DH 段第 395 条 E1P-R3（追-172、追-145）：每份件数填了须大于 0；批过的条目件数不能改（同绑定商户不可改），草案可改，不填＝沿用（新建为 1）。
+        Integer pack = req.packQuantity();
+        if (pack != null && pack <= 0) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "每份件数须为大于 0 的整数");
+        }
         String itemCode = trimToNull(req.itemCode());
         if (itemCode == null) {
             itemCode = "sku_" + Hashing.idempotencyCode(provider + "|" + itemName + "|" + idem);
@@ -575,9 +593,19 @@ public class SettlementConfigWriteService {
                 throw ApiException.badRequest("CATALOG_ITEM_MERCHANT_IMMUTABLE",
                         "目录条目的绑定商户不可更改;要换提供方请新建条目并重新引用");
             }
+            Integer approvedPack = writeRepository.catalogItemPack(itemCode);
+            if (approvedPack != null) {
+                if (pack != null && !pack.equals(approvedPack)) {
+                    throw ApiException.badRequest("CATALOG_ITEM_PACK_IMMUTABLE", "该条目一份 " + approvedPack + " 件，不能改；件数不同请新建条目");
+                }
+                pack = approvedPack;
+            }
         }
         String landedId = writeRepository.upsertInternalPriceItemDraft(
-                draftId("ipc_d_", itemCode, idem), itemCode, merchantId, providerEntityId, category, itemName, price, effectiveFrom, actorId);
+                draftId("ipc_d_", itemCode, idem), itemCode, merchantId, providerEntityId, category, itemName, price, effectiveFrom, actorId, pack);
+        if (!masterSelfInitiated) {
+            poolFloor.requireCatalogDraft(landedId, actorId);
+        }
         auditEventService.recordSuccess("settlement.config.internal_price_catalog.updated", InternalPriceScope.SUBMIT,
                 "internal_price_catalog", landedId, null, idem,
                 Map.of("item_code", itemCode, merchantId != null ? "merchant_id" : "provider_entity_id", provider, "category", category,
@@ -626,6 +654,7 @@ public class SettlementConfigWriteService {
                 InternalPriceScheduledActivationService.providerBusinessDate(businessDays, draft.merchantId(), now))) {
             throw ApiException.conflict("INTERNAL_PRICE_EFFECTIVE_DATE_PASSED", "生效起始日期已到，请改期后重新提交草案");
         }
+        poolFloor.requireCatalogDraft(draft.id(), actorId);
         requireActivated(writeRepository.scheduleInternalPriceItemDraft(draft.id(), actorId, now));
         Map<String, Object> metadata = new java.util.LinkedHashMap<>();
         metadata.put("config_group", "internal_price_catalog");
@@ -668,6 +697,8 @@ public class SettlementConfigWriteService {
                 if (SettlementConfigScheduledActivationService.DATED.contains(cfg)) {
                     // 第十八批 BQ 段第 371 条 371-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：批准后待生效，
                     //   生效起始日期已到 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（改期重报），到日由系统转正。
+                    // 第十八批 DH 段第 395 条 E1-GC-R5：预估成本、渠道费、服务费以批准那一刻为准再试算（别的配置直接放过）。
+                    poolFloor.requireDraft(cfg, draftId, actorId);
                     LocalDate effectiveFrom = scheduledActivation.schedule(cfg, draftId, actorId, now);
                     audit("settlement.config.draft.activated", type, draftId, null,
                             Map.of("config_group", type, "effective_from", effectiveFrom.toString()));
@@ -739,6 +770,8 @@ public class SettlementConfigWriteService {
                 table = cfg.table();
                 rejectDefaultSeedArchive(targetId);
                 requireDifferentActor(writeRepository.singleRowActiveUpdatedBy(cfg, targetId), actorId);
+                // 第十八批 DH 段第 395 条 E1-GC-R5（追-136「配置时就拦」）：下线预估成本特例会回落到更粗的版本，先试算（别的配置直接放过）。
+                poolFloor.requireConfigRow(cfg, targetId, () -> writeRepository.softDeleteSingleRow(cfg, targetId, reason, actorId, now));
                 rows = writeRepository.softDeleteSingleRow(cfg, targetId, reason, actorId, now);
             }
             default -> throw ApiException.badRequest("UNSUPPORTED_ARCHIVE",

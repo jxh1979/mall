@@ -4,6 +4,7 @@ package com.complex.platform.settlement;
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.ticketing.EntitlementTemplateRecord;
 import com.complex.platform.ticketing.InternalSettlementPriceResolver;
@@ -108,11 +109,67 @@ public class PassPoolTrialService {
         return out;
     }
 
+    /** 第十八批 DH 段第 395 条 E1-GC-R5：一张可售通票在一个综合体、某个试算日最不利一份可分配池为负（分；day＝试算营业日）。 */
+    public record NegativePool(String ticketTypeId, String ticketName, String projectId, long lowestPriceCent, long poolCent,
+                               LocalDate day) {
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1「这次都拦」；ENUM:52「按当前赠送权益预估成本与当前最低实付价组合计算」）：
+     * 可售通票（受试条件同 {@link #trial}：已发布、未存档、未待删、非单店票、有模板未存档的非专属酒吧入场类权益；暂停售卖的已发布票照算）
+     * 按 projectId、ticketTypeId 收窄（空＝不限），票种属几个综合体就逐个综合体各试；试算日取 day 与该综合体当前营业日较晚者（day 空＝当前营业日）。
+     * 最不利一份池同 {@link #trial} 现成算法；缺配置、取不到内部结算价的票本来卖不出去（售票快照同样取不到），不在此拦。
+     */
+    public List<NegativePool> negativePools(String projectId, String ticketTypeId, LocalDate day) {
+        Map<String, String> names = new LinkedHashMap<>();
+        jdbc.query("""
+                SELECT DISTINCT tt.id, tt.ticket_name
+                  FROM ticket_types tt
+                  JOIN ticket_type_entitlements tte ON tte.ticket_type_id = tt.id
+                  JOIN entitlement_templates et ON et.id = tte.entitlement_template_id
+                       AND et.archived_at IS NULL AND et.exclusive_merchant_id IS NULL
+                  JOIN merchants m ON m.id = et.merchant_id AND m.merchant_type = 'bar'
+                 WHERE tt.status = 'published' AND tt.archived_at IS NULL AND tt.delete_status = 'none' AND tt.bar_id IS NULL
+                   AND et.entitlement_type IN ('entry', 'admission')
+                   AND (CAST(:ticket_type_id AS text) IS NULL OR tt.id = :ticket_type_id)
+                 ORDER BY 1
+                """, new MapSqlParameterSource("ticket_type_id", ticketTypeId),
+                rs -> {
+                    names.put(rs.getString("id"), rs.getString("ticket_name"));
+                });
+        List<NegativePool> out = new ArrayList<>();
+        names.forEach((type, name) -> {
+            for (String p : ticketing.listTicketTypeProjectIds(type)) {
+                if (projectId != null && !projectId.equals(p)) {
+                    continue;
+                }
+                LocalDate today = businessDays.businessDate(p, null, Instant.now());
+                LocalDate d = day == null || day.isBefore(today) ? today : day;
+                try {
+                    long price = pricing.lowestUnitPriceCent(type, d);
+                    long pool = lowestUnitPool(type, p, price);
+                    if (pool < 0) {
+                        out.add(new NegativePool(type, name, p, price, pool, d));
+                    }
+                } catch (ApiException unresolved) {
+                    // 缺配置（SETTLEMENT_CONFIG_MISSING）、取不到内部结算价（ENTITLEMENT_PRICE_UNRESOLVED）：售票时同样出不了票。
+                }
+            }
+        });
+        return out;
+    }
+
     private TicketTypeTrial trialOf(String ticketTypeId, String ticketName, String versionProjectId, long q) {
         // 项目：与售票同口径取票种唯一所属综合体；取不到唯一值时用本版项目（全平台版为空＝按全平台默认解析配置）。
         List<String> projects = ticketing.listTicketTypeProjectIds(ticketTypeId);
         String p = projects.size() == 1 ? projects.getFirst() : versionProjectId;
         long price = pricing.lowestUnitPriceCent(ticketTypeId, businessDays.businessDate(p, null, Instant.now()));
+        long lowest = lowestUnitPool(ticketTypeId, p, price);
+        return new TicketTypeTrial(ticketTypeId, ticketName, p, price, lowest, q, q <= lowest);
+    }
+
+    /** 最不利一份可分配池（分）：实付价 price 按出票同一算法拆到各权益，扣最高通路费、最高第三方渠道费、当前预估成本、足额服务费，按份均分取最小。 */
+    private long lowestUnitPool(String ticketTypeId, String p, long price) {
         List<TicketTypeEntitlementRecord> bindings = ticketing.listTicketTypeEntitlements(ticketTypeId);
         long[] alloc = TicketOrderService.allocateRevenue(bindings, price);
         long barAlloc = 0L;
@@ -162,6 +219,6 @@ public class PassPoolTrialService {
                     - TicketDistributionSettlementService.share(gift, units, i)
                     - TicketDistributionSettlementService.share(service, units, i));
         }
-        return new TicketTypeTrial(ticketTypeId, ticketName, p, price, lowest, q, q <= lowest);
+        return lowest;
     }
 }

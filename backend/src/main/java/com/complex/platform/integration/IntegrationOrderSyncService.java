@@ -729,7 +729,8 @@ final class IntegrationOrderSyncService {
                 visitDate,
                 channel,
                 buyerPhone == null || buyerPhone.toString().isBlank() ? null : buyerPhone.toString(),
-                "第三方渠道回流出票：" + channel + " " + request.externalBusinessId()
+                "第三方渠道回流出票：" + channel + " " + request.externalBusinessId(),
+                ticketPaidAt(payload.get("paid_at"))
         );
     }
 
@@ -773,6 +774,22 @@ final class IntegrationOrderSyncService {
             return java.time.LocalDate.parse(raw.toString());
         } catch (java.time.format.DateTimeParseException exception) {
             throw ApiException.badRequest("VALIDATION_FAILED", "通票回流 payload.visit_date 不是有效日期(YYYY-MM-DD)");
+        }
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 E1C-R1（追-71「以后的单存客人付款时间」）：客人在第三方平台付款成功的时刻，ISO 8601 带时区。
+     * 没带、空白或解析不了（没带时区等）一律 null、照收照出票，这一张追溯时按系统收到那一刻判
+     * （2026-12-02 E1C-Q3 答复「照收照出票，按收到那天算」）；原文仍在 provider_payload 里。
+     */
+    private Instant ticketPaidAt(Object raw) {
+        if (raw == null || raw.toString().isBlank()) {
+            return null;
+        }
+        try {
+            return java.time.OffsetDateTime.parse(raw.toString().trim()).toInstant();
+        } catch (java.time.format.DateTimeParseException exception) {
+            return null;
         }
     }
 

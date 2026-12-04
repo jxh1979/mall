@@ -37,6 +37,8 @@ public class TicketingChannelTicketIssueAdapter implements ChannelTicketIssuePor
     private com.complex.platform.ticketing.TicketOrderService orderService;
     @org.springframework.beans.factory.annotation.Autowired
     private com.complex.platform.finance.FinanceService financeService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.ticketing.TicketCustomerPaidAt customerPaidAt;
 
     public TicketingChannelTicketIssueAdapter(TicketingService ticketingService) {
         this.ticketingService = ticketingService;
@@ -82,6 +84,10 @@ public class TicketingChannelTicketIssueAdapter implements ChannelTicketIssuePor
                 ));
         ticketingService.confirmTicketOrderPayment(order.id(),
                 new ConfirmTicketOrderPaymentRequest(command.idempotencyBase() + "_confirm", intent.id(), null));
+        // 第十八批 DH 段第 395 条 E1C-R1（追-71）：存客人在第三方平台付款成功的时刻，只写一次、不改 paid_at。
+        if (command.customerPaidAt() != null) {
+            customerPaidAt.record(order.id(), command.customerPaidAt());
+        }
         IssuedTicketResponse issued = ticketingService.issueTicketOrder(order.id(),
                 new StatusChangeRequest(command.idempotencyBase() + "_issue", null, command.reason(), List.of()));
         return new IssueResult(

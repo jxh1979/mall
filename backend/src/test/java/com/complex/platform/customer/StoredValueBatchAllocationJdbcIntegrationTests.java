@@ -317,7 +317,7 @@ class StoredValueBatchAllocationJdbcIntegrationTests {
         Map<String, Object> row = jdbcTemplate.queryForMap("SELECT * FROM ticket_payment_route_fees WHERE payment_intent_id = ?", consume.id());
         assertThat(((Number) row.get("fee_cent")).longValue()).as("＝本次消费批次分摊通路费之和").isEqualTo(40L);
         assertThat(row.get("fee_bps")).as("储值笔费率各批不一，明细见批次分摊").isNull();
-        assertThat(routeFeeShares.shareOf(order, 1_000L)).as("核销 1000 分摊 40×1000/4000").isEqualTo(10L);
+        assertThat(routeFeeShares.shareOf(order, 1_000L, "settlement_fact", "st_vs_" + order)).as("核销 1000 分摊 40×1000/4000").isEqualTo(10L);
     }
 
     // ---------- helpers ----------

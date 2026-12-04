@@ -560,6 +560,8 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
                     <label>货品编号<input data-testid="voucher-create-def-item" value={defItemId} onChange={(event) => setDefItemId(event.target.value)} placeholder="库存货品编号" /></label>
                     <label>库位编号<input data-testid="voucher-create-def-location" value={defLocationId} onChange={(event) => setDefLocationId(event.target.value)} placeholder="出库库位编号" /></label>
                     <label>每张券件数<input data-testid="voucher-create-def-qty" type="number" step="1" value={defStockQty} onChange={(event) => setDefStockQty(event.target.value)} /></label>
+                    {/* 第十八批 DH 段第 395 条 E1P-R3（追-172）：件数不符由后端 VOUCHER_CATALOG_PACK_MISMATCH 拦，报错照中文显示。 */}
+                    <span className="admin-muted-action">按内部结算价结的券，引用的价目每份件数须与这里一致</span>
                   </>
                 )}
                 {defMode === "internal_price" ? (

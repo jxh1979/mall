@@ -30,6 +30,11 @@ public interface VoucherRepository {
         return Optional.empty();
     }
 
+    /** 第十八批 DH 段第 395 条 E1P-R3（追-172）：目录生效行每份件数。空 = 无生效行；default 空兼容测试替身。 */
+    default Optional<Integer> findActiveCatalogPack(String itemCode) {
+        return Optional.empty();
+    }
+
     /** 券定义挂目录引用(定向 UPDATE;internal_price_cent 快照由 insertDefinition 落、目录转正传播维护)。 */
     default void setDefinitionCatalogRef(String definitionId, String itemCode) {
     }
@@ -69,6 +74,11 @@ public interface VoucherRepository {
 
     /** 幂等插入（ON CONFLICT DO NOTHING）；false＝该实例已有核销记录（实例级唯一索引双花闸）。 */
     boolean insertRedemption(VoucherRedemptionEntryRecord entry);
+
+    /** 第十八批 DH 段第 395 条 E1P-R2（追-175）：核销记录只增不改，核销营业日与出钱公司在 INSERT 时一并写；default 转调单参兼容测试替身。 */
+    default boolean insertRedemption(VoucherRedemptionEntryRecord entry, java.time.LocalDate businessDate, String payerEntityId) {
+        return insertRedemption(entry);
+    }
 
     PageResponse<VoucherRedemptionEntryRecord> listRedemptions(
             String merchantId, String voucherInstanceId, int page, int pageSize);

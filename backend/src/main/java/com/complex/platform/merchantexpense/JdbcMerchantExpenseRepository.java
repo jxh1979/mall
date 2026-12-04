@@ -33,6 +33,17 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                 + " AND ds.period_start <= :month_end AND ds.period_end >= :month_start)";
     }
 
+    // 第十八批 DH 段第 395 条 EC-R1 三 0（2026-12-02 EC-Q5c）：追溯台账行（scr_ 为逐笔明细 adjustment_ref、scrv_ 为 reversal_ref）经明细找回被追溯那笔提成所在
+    // 账单的酒吧（取法同派驻拨付 COALESCE(b.merchant_id, b.bar_id)）；scr_id 是原追溯行编号，派驻按它有没有挂过拨付判。以台账行别名代入 %1$s。
+    private static final String RETRO_ORIGIN_BAR = """
+                  JOIN LATERAL (SELECT COALESCE(rb.merchant_id, rb.bar_id) AS merchant_id, ri.adjustment_ref AS scr_id
+                                  FROM settlement_config_retro_items ri
+                                  JOIN bar_commission_calculations rc ON rc.id = ri.document_id
+                                  JOIN bar_bills rb ON rb.id = rc.bill_id
+                                 WHERE (ri.adjustment_ref = %1$s.id OR ri.reversal_ref = %1$s.id)
+                                   AND ri.phase = 'executed' AND ri.document_type = 'bar_commission_calculation'
+                                 LIMIT 1) ob ON TRUE""";
+
     private static void addMonthBounds(MapSqlParameterSource params, String period) {
         YearMonth month = YearMonth.parse(period);
         params.addValue("month_start", month.atDay(1), Types.DATE)
@@ -313,14 +324,6 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                         dispatchedLines.add(rs.getString("id"));
                     }
                 });
-        // 第十八批 CR 段第 395 条（BSM:1143；第十八批裁决 82）：派驻期内提成的卡座提成追溯调整行（提成台账 settlement_retro）已随该笔调整向那家挂了拨付
-        // （ar_ap_items source_type=dispatch_commission_transfer、source_id＝台账行编号，CommissionRateRetroRecalculator），同样从 (a) 扣掉。
-        dispatchedLines.addAll(jdbcTemplate.queryForList("""
-                SELECT l.id FROM staff_payroll_statements s
-                  JOIN staff_payroll_statement_lines l ON l.statement_id = s.id AND l.source_type = 'staff_commission_ledger'
-                  JOIN ar_ap_items i ON i.source_type = 'dispatch_commission_transfer' AND i.source_id = l.source_id
-                 WHERE s.month = :period AND i.merchant_id <> s.merchant_id
-                """, params, String.class));
         params.addValue("dispatched_lines", dispatchedLines);
         int statements = jdbcTemplate.update("""
                 INSERT INTO merchant_expense_entries (
@@ -336,14 +339,20 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                                       WHERE b.merchant_id = m.id AND b.status = 'active'
                                       ORDER BY b.created_at DESC, b.id LIMIT 1) bb ON TRUE
                   CROSS JOIN LATERAL (SELECT COALESCE(SUM(l.amount_cent), 0) AS cent FROM staff_payroll_statement_lines l
-                                       WHERE l.statement_id = s.id AND l.id IN (%s)) dc
+                                       WHERE l.statement_id = s.id
+                                         AND (l.id IN (%s)
+                                              OR (l.source_type = 'staff_commission_ledger'
+                                                  AND EXISTS (SELECT 1 FROM staff_commission_ledger c
+                                                               WHERE c.id = split_part(l.source_id, '#', 1)
+                                                                 AND c.source_type = 'settlement_retro')))) dc
                  WHERE s.month = :period
                    AND s.payer_company_id = COALESCE(bb.operation_entity_id, m.business_entity_id)
                    AND s.total_cent + s.tax_cent - s.tip_cent - s.service_fee_cent - dc.cent <> 0"""
                 .formatted(dispatchedLines.isEmpty() ? "NULL" : ":dispatched_lines")
                 + lockNotExists("m.id")
                 + "\n                ON CONFLICT (id) DO NOTHING", params);
-        return statements + jdbcTemplate.update("""
+        // EC-R1 三 1（EC-Q5b「1 月不再减」）：凡从追溯台账行来的工资行（首扣与以后分期）都从工资单金额里拿掉，由下面的 mex_arr_ 在原单酒吧一次计足额。
+        statements += jdbcTemplate.update("""
                 INSERT INTO merchant_expense_entries (
                     id, merchant_id, period, expense_type, amount_cent, source, source_ref,
                     note, operator_user_id, created_at
@@ -362,6 +371,94 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                    AND i.amount_cent <> 0"""
                 + lockNotExists("i.merchant_id")
                 + "\n                ON CONFLICT (id) DO NOTHING", params);
+        // 第十八批 DH 段第 395 条 EC-R1 三 2（2026-12-02 EC-Q5「执行月一次减」、EC-Q5b、EC-Q5c「减在原单那家」）：追溯台账行在所属月（执行或冲回当月）记原单酒吧
+        // 一次足额；本店＝该月发薪公司是原单酒吧经营主体。派驻到别家挂过拨付的由那家经拨付拿回，执行时已离职结算整笔记应收的由下一句记，都不在这里。
+        statements += jdbcTemplate.update("""
+                INSERT INTO merchant_expense_entries (
+                    id, merchant_id, period, expense_type, amount_cent, source, source_ref,
+                    note, operator_user_id, created_at
+                )
+                SELECT 'mex_arr_' || c.id, m.id, :period, 'labor', c.amount_cent, 'auto_payroll', c.id,
+                       CASE WHEN c.amount_cent < 0 THEN c.note || '（执行当月一次计足额，以后工资里接着扣的不再计）' ELSE c.note END,
+                       :operator, :created_at
+                  FROM staff_commission_ledger c
+                %s
+                  JOIN merchants m ON m.id = ob.merchant_id
+                  LEFT JOIN LATERAL (SELECT v.payer_company_id FROM staff_payroll_scheme_versions v
+                                      WHERE v.user_id = c.user_id AND v.status = 'approved'
+                                        AND v.effective_from <= :month_start AND (v.effective_to IS NULL OR v.effective_to >= :month_end)
+                                      ORDER BY v.effective_from DESC LIMIT 1) v ON TRUE
+                  LEFT JOIN LATERAL (SELECT p.company_id FROM staff_profiles p
+                                      WHERE p.user_id = c.user_id AND p.delete_status <> 'approved'
+                                      ORDER BY p.created_at DESC, p.id LIMIT 1) p ON TRUE
+                  LEFT JOIN LATERAL (SELECT b.operation_entity_id FROM business_entity_bindings b
+                                      WHERE b.merchant_id = m.id AND b.status = 'active'
+                                      ORDER BY b.created_at DESC, b.id LIMIT 1) bb ON TRUE
+                 WHERE c.source_type = 'settlement_retro' AND c.month = :period AND c.amount_cent <> 0
+                   AND COALESCE(v.payer_company_id, p.company_id) = COALESCE(bb.operation_entity_id, m.business_entity_id)
+                   AND NOT EXISTS (SELECT 1 FROM ar_ap_items d WHERE d.source_type = 'dispatch_commission_transfer' AND d.source_id = ob.scr_id)
+                   AND NOT EXISTS (SELECT 1 FROM ar_ap_item_sources x WHERE x.source_type = 'staff_commission_ledger' AND x.source_id = c.id
+                                    AND starts_with(x.id, 'arap_src_rx_'))""".formatted(RETRO_ORIGIN_BAR.formatted("c"))
+                + lockNotExists("m.id")
+                + "\n                ON CONFLICT (id) DO NOTHING", params);
+        // EC-R3（EC-Q5、EC-Q5c）：执行时已离职结算完、整笔直接记应收的（来源 arap_src_rx_）在挂应收当月记原单酒吧单独一行；派驻那部分不记。
+        statements += jdbcTemplate.update("""
+                INSERT INTO merchant_expense_entries (
+                    id, merchant_id, period, expense_type, amount_cent, source, source_ref,
+                    note, operator_user_id, created_at
+                )
+                SELECT 'mex_aer_' || src.id, m.id, :period, 'labor', -src.amount_cent, 'auto_payroll', src.id,
+                       l.note || '（离职员工应收单 ' || i.item_no || '）', :operator, :created_at
+                  FROM ar_ap_item_sources src
+                  JOIN staff_commission_ledger l ON src.source_type = 'staff_commission_ledger' AND l.id = src.source_id
+                  JOIN ar_ap_items i ON i.id = src.ar_ap_item_id AND i.source_type = 'staff_retro_recovery'
+                  JOIN staff_payroll_statements s ON s.id = split_part(i.source_id, ':', 1)
+                %s
+                  JOIN merchants m ON m.id = ob.merchant_id
+                  LEFT JOIN LATERAL (SELECT b.operation_entity_id FROM business_entity_bindings b
+                                      WHERE b.merchant_id = m.id AND b.status = 'active'
+                                      ORDER BY b.created_at DESC, b.id LIMIT 1) bb ON TRUE
+                 WHERE i.accounting_period = :period AND starts_with(src.id, 'arap_src_rx_')
+                   AND s.payer_company_id = COALESCE(bb.operation_entity_id, m.business_entity_id)
+                   AND NOT EXISTS (SELECT 1 FROM ar_ap_items d WHERE d.source_type = 'dispatch_commission_transfer' AND d.source_id = ob.scr_id)"""
+                .formatted(RETRO_ORIGIN_BAR.formatted("l"))
+                + lockNotExists("m.id")
+                + "\n                ON CONFLICT (id) DO NOTHING", params);
+        // EC-R10 五（2026-12-03 EC-Q5a「把 200 元加回甲酒吧确认当月的人工」、EC-Q5a-6「撤销当月人工再减回」）：只给在酒吧人工里确有减项（mex_arr_／mex_aer_）的台账行
+        // 加回，店取那条减项的店；撤销只减回本记录真加回过的。两句分开执行：同一条语句里的子查询看不到本句刚插的 mex_aru_。
+        statements += jdbcTemplate.update("""
+                INSERT INTO merchant_expense_entries (
+                    id, merchant_id, period, expense_type, amount_cent, source, source_ref,
+                    note, operator_user_id, created_at
+                )
+                SELECT 'mex_aru_' || u.id, e.merchant_id, :period, 'labor', u.amount_cent, 'auto_payroll', u.id,
+                       '离职员工提成追收转坏账，加回人工（离职员工应收单 ' || r.item_no || '）', :operator, :created_at
+                  FROM staff_retro_bad_debts b JOIN ar_ap_items i ON i.id = b.reversal_item_id AND i.accounting_period = :period
+                  JOIN ar_ap_item_sources u ON u.ar_ap_item_id = b.reversal_item_id AND u.source_type = 'staff_retro_uncollectible'
+                  JOIN ar_ap_item_sources x ON x.source_type = 'staff_commission_ledger' AND x.source_id = u.source_id
+                       AND (starts_with(x.id, 'arap_src_rr_') OR starts_with(x.id, 'arap_src_rx_'))
+                  JOIN ar_ap_items r ON r.id = x.ar_ap_item_id
+                  JOIN merchant_expense_entries e ON e.id IN ('mex_arr_' || u.source_id, 'mex_aer_' || x.id)
+                 WHERE TRUE"""
+                + lockNotExists("e.merchant_id")
+                + "\n                ON CONFLICT (id) DO NOTHING", params);
+        statements += jdbcTemplate.update("""
+                INSERT INTO merchant_expense_entries (
+                    id, merchant_id, period, expense_type, amount_cent, source, source_ref,
+                    note, operator_user_id, created_at
+                )
+                SELECT 'mex_arv_' || u.id, e.merchant_id, :period, 'labor', -u.amount_cent, 'auto_payroll', 'rv_' || u.id,
+                       '离职员工提成追收撤销转坏账，减回人工（离职员工应收单 ' || r.item_no || '）', :operator, :created_at
+                  FROM staff_retro_bad_debts b JOIN ar_ap_items v ON v.id = b.revoke_item_id AND v.accounting_period = :period
+                  JOIN ar_ap_item_sources u ON u.ar_ap_item_id = b.reversal_item_id AND u.source_type = 'staff_retro_uncollectible'
+                  JOIN ar_ap_item_sources x ON x.source_type = 'staff_commission_ledger' AND x.source_id = u.source_id
+                       AND (starts_with(x.id, 'arap_src_rr_') OR starts_with(x.id, 'arap_src_rx_'))
+                  JOIN ar_ap_items r ON r.id = x.ar_ap_item_id
+                  JOIN merchant_expense_entries e ON e.id IN ('mex_arr_' || u.source_id, 'mex_aer_' || x.id)
+                 WHERE EXISTS (SELECT 1 FROM merchant_expense_entries a WHERE a.id = 'mex_aru_' || u.id)"""
+                + lockNotExists("e.merchant_id")
+                + "\n                ON CONFLICT (id) DO NOTHING", params);
+        return statements;
     }
 
     /**

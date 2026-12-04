@@ -67,6 +67,9 @@ export type AdminApiClient = {
   delete<T>(path: string): Promise<T>;
   /** multipart 上传（图片等）：不做 JSON 键转换，浏览器自动设 multipart 边界。可选=既有测试 mock 无需改。 */
   postForm?<T>(path: string, form: FormData): Promise<T>;
+  /** 第十八批 DH 段第 395 条 E1-R17：取整份 data（带 items 数组的单个对象不拍平）。可选=既有测试 mock 无需改。 */
+  getData?<T>(path: string): Promise<T>;
+  postData?<T>(path: string, body?: Record<string, unknown>): Promise<T>;
   /** 第 23 条 23-R3：下载服务端生成的导出文件（带密码 PDF），返回文件与下载文件名。可选=既有测试 mock 无需改。 */
   getFile?(path: string): Promise<DownloadedFile>;
 };
@@ -759,6 +762,8 @@ export type FinanceLedgerRow = {
   sourceId?: string;
   counterpartyId?: string;
   sourceType?: string; // ar_ap 来源类型（含退租相关 termination_penalty/deposit_refund）
+  /** 第十八批 DH 段第 395 条 E1-R17（追-64）：款项中文名（追溯补付、追收、冲回行有）。 */
+  displayLabel?: string | null;
   counterparty?: string;
   direction?: string;
   /** 单位：分（amount_cent / paid_amount_cent / unpaid_amount_cent）。 */

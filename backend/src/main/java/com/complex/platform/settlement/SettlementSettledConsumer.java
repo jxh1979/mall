@@ -226,9 +226,10 @@ public class SettlementSettledConsumer {
         //   单一酒吧门票行（权益本身不专属、专属商户取自订单酒吧）同样按本次核销额分摊（第十八批 AI 段 212-R1；ENUM:51「所有支付都会产生通路费、
         //   官方渠道同样产生」「不由该笔业务的收款主体单独承担」），月结从该酒吧直付额扣。
         long routeFeeCent = exclusiveByPrice
-                ? routeFeeShares.shareOf(event.orderId(), domainShare == null ? 0L : domainShare)
+                ? routeFeeShares.shareOf(event.orderId(), domainShare == null ? 0L : domainShare, "settlement_fact",
+                        "st_vs_" + event.verificationId())
                 : event.exclusiveMerchantId() == null && !(pooledAtSale && barFormat)
-                ? routeFeeShares.shareOf(event.orderId(), verified) : 0L;
+                ? routeFeeShares.shareOf(event.orderId(), verified, "settlement_fact", "st_vs_" + event.verificationId()) : 0L;
 
         repository.insertImmutableFact(new SettlementTransactionRecord(
                 "st_vs_" + event.verificationId(),

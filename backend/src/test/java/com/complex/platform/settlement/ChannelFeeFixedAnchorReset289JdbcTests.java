@@ -133,7 +133,7 @@ class ChannelFeeFixedAnchorReset289JdbcTests {
     private long ticketCount(YearMonth month, Instant recoveryCutoff) {
         Instant start = month.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC);
         Instant end = month.plusMonths(1).atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC);
-        List<JdbcSettlementBillRepository.ChannelRevenue> rows = bills.aggregateChannelRevenue(project, start, end, recoveryCutoff);
+        List<JdbcSettlementBillRepository.ChannelRevenue> rows = bills.aggregateChannelRevenue(project, start, end, recoveryCutoff, null);
         return rows.stream().filter(r -> "meituan".equals(r.salesChannel()))
                 .mapToLong(JdbcSettlementBillRepository.ChannelRevenue::ticketCount).sum();
     }

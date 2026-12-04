@@ -7,9 +7,11 @@ import { TablePager } from "../components/TablePager";
 import type { AdminPageProps } from "../types";
 import type { PagedResult } from "../client/adminClient";
 import { formatBusinessStatus } from "../i18n/statusLabels";
-import { KEY_VALUE_LABELS } from "../i18n/fieldLabels";
+import { KEY_VALUE_LABELS, VALUE_LABELS } from "../i18n/fieldLabels";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailEntry";
+import { RETRO_BILL_LINE_KIND_LABELS, retroYuan } from "../i18n/retroLabels";
+import { withBase } from "../../basePath";
 
 // 平台侧结算审阅(审计断层②):列出通票核销产生的结算流水与月度结算单,供平台操作员查看。
 // 流水只读(确认/入账由月度 Job 负责);后端 /api/v1/settlement/transactions,权限 finance.settlement.view。
@@ -77,6 +79,9 @@ export type SettlementBillRow = {
   giftCostCent: number;
   giftActualPaidCent: number;
   giftVarianceCent: number;
+  // 第十八批 DH 段第 395 条 E1-GC-R2（追-134）：赠送权益预估成本追溯在执行当月补记的预扣差额；E1-R11（追-67）：本单追溯行四类往来之和（不进分账合计）。
+  giftRetroAdjustCent?: number;
+  retroNetCent?: number;
   // 第十八批 AL 段 240-R1：五态结算状态（已确认、已归档；未出结果为草稿）。
   settlementState?: string | null;
 };
@@ -98,9 +103,20 @@ type ProviderPriceRow = {
   merchantId: string; merchantName: string | null; businessFormat: string;
   giftDrinkPaidCent: number; paidDirectSettledCent: number; freeDirectSettledCent: number;
 };
+// 第十八批 DH 段第 395 条 E1-R11（追-67、追-68）：本单追溯行与别的月回头改到本单的行；E1P-R7：内部结算价追溯按提供方合计与回头改到本单的。
+type RetroLine = { id: string; applicationId: string; lineType: string; kind: string; merchantId: string | null; businessFormat: string | null;
+  entityId: string | null; amountCent: number; status: string; months: string[] | null };
+type RetroOfBill = { applicationId: string; billMonth: string; amountCent: number };
+type ProviderRetroRow = { merchantId: string; merchantName: string | null; giftDrinkRetroCent: number; exclusiveItemRetroCent: number };
+type ProviderRetroOfBill = { applicationId: string; billMonth: string; merchantId: string; merchantName: string | null; impactCent: number };
 export type SettlementBillReview = {
   domainShares: DomainShareRow[]; allocations: AllocationRow[]; internalPriceByProvider: ProviderPriceRow[];
+  retroLines?: RetroLine[]; retroOfThisBill?: RetroOfBill[];
+  internalPriceRetroByProvider?: ProviderRetroRow[]; internalPriceRetroOfThisBill?: ProviderRetroOfBill[];
 };
+
+const retroLink = (applicationId: string) => withBase(`/admin/settlement/config?retro_application_id=${encodeURIComponent(applicationId)}`);
+const monthText = (month: string) => `${month.slice(0, 4)} 年 ${Number(month.slice(5, 7))} 月`;
 
 function centToYuan(cent: number | undefined | null): string {
   if (cent === undefined || cent === null || Number.isNaN(Number(cent))) return "—";
@@ -200,6 +216,22 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
 
   const empty = !rows.loading && rows.total === 0 && !projectFilter && !merchantFilter;
 
+  // E1-R11、E1P-R9：审阅明细里的追溯部分（老响应没有这几段按空）。
+  const retroLines = review?.data?.retroLines ?? [];
+  const retroSum = (kind: string, format: string) => retroLines.filter((l) => l.kind === kind && l.businessFormat === format).reduce((t, l) => t + l.amountCent, 0);
+  const providerRetro = review?.data?.internalPriceRetroByProvider ?? [];
+  const providerRetroCent = (merchantId: string) => providerRetro.filter((p) => p.merchantId === merchantId)
+    .reduce((t, p) => t + (p.giftDrinkRetroCent ?? 0) + (p.exclusiveItemRetroCent ?? 0), 0);
+  const retroOnlyProviders = providerRetro.filter((p) => !(review?.data?.internalPriceByProvider ?? []).some((x) => x.merchantId === p.merchantId));
+  const merchantNames = new Map<string, string | null>([...(review?.data?.allocations ?? []), ...(review?.data?.internalPriceByProvider ?? []), ...providerRetro]
+    .map((m) => [m.merchantId, m.merchantName]));
+  const entityNames = new Map((review?.data?.domainShares ?? []).map((s) => [s.beneficiaryEntityId, s.beneficiaryEntityName]));
+  const retroOfBill = Object.values((review?.data?.retroOfThisBill ?? []).reduce<Record<string, RetroOfBill>>((acc, r) => {
+    const key = `${r.applicationId}|${r.billMonth}`;
+    acc[key] = { applicationId: r.applicationId, billMonth: r.billMonth, amountCent: (acc[key]?.amountCent ?? 0) + r.amountCent };
+    return acc;
+  }, {}));
+
   return (
     <section data-testid="settlement-review-page">
       <AdminPageHeader title="通票结算审阅" description="查看通票核销结算流水与月度结算单；月度结算单的审阅明细按经营域、责任主体和实际提供方列明第三方渠道费用、域间份额、域内分配与内部结算价权益。流水只读，确认与入账由月度结算负责；第一段合计超过份池的部分由娱乐平台公司承担，结算不设超池待审批。" />
@@ -255,7 +287,7 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
             </p>
             <div className="admin-table-scroll">
               <table className="admin-table" data-testid="settlement-review-bills-table">
-                <thead><tr><th>结算月</th><th>项目</th><th>通票收入（元）</th><th>通路费（元）</th><th>销售渠道费（元）</th><th>综合服务费·池链（元）</th><th>综合服务费·专属（元）</th><th>服务费归属</th><th>赠付预扣（元）</th><th>赠付实付（元）</th><th>赠付差额（元）</th><th>可分配池（元）</th><th>已分配（元）</th><th>分账尾差（元）</th><th>未分配池余额（元）</th><th>通票未核销减除额（归属主体）</th><th>暂挂（元）</th><th>结算状态</th><th>超池（元，娱乐平台公司承担）</th><th>审阅明细</th></tr></thead>
+                <thead><tr><th>结算月</th><th>项目</th><th>通票收入（元）</th><th>通路费（元）</th><th>销售渠道费（元）</th><th>综合服务费·池链（元）</th><th>综合服务费·专属（元）</th><th>服务费归属</th><th>赠付预扣（元）</th><th>赠付实付（元）</th><th>赠付差额（元）</th><th>赠付追溯调整（元）</th><th>可分配池（元）</th><th>已分配（元）</th><th>分账尾差（元）</th><th>未分配池余额（元）</th><th>通票未核销减除额（归属主体）</th><th>暂挂（元）</th><th>追溯调整（元）</th><th>结算状态</th><th>超池（元，娱乐平台公司承担）</th><th>审阅明细</th></tr></thead>
                 <tbody>{bills.map((bill) => (
                   <tr key={bill.id} data-testid={`settlement-review-bill-${bill.id}`}>
                     <td>{bill.periodStart?.slice(0, 7) ?? "—"}</td>
@@ -269,6 +301,7 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
                     <td className="admin-num" style={{ textAlign: "right" }} data-testid={`settlement-bill-gift-cost-${bill.id}`}>{centToYuan(bill.giftCostCent)}</td>
                     <td className="admin-num" style={{ textAlign: "right" }} data-testid={`settlement-bill-gift-paid-${bill.id}`}>{centToYuan(bill.giftActualPaidCent)}</td>
                     <td className="admin-num" style={{ textAlign: "right" }} data-testid={`settlement-bill-gift-variance-${bill.id}`}>{centToYuan(bill.giftVarianceCent)}</td>
+                    <td className="admin-num" style={{ textAlign: "right" }} data-testid={`settlement-bill-gift-retro-${bill.id}`}>{centToYuan(bill.giftRetroAdjustCent ?? 0)}</td>
                     <td className="admin-num" style={{ textAlign: "right" }}>{centToYuan(bill.availablePoolCent)}</td>
                     <td className="admin-num" style={{ textAlign: "right" }}>{centToYuan(bill.distributedCent)}</td>
                     <td className="admin-num" style={{ textAlign: "right" }}>{centToYuan(bill.roundingResidualCent)}</td>
@@ -277,6 +310,7 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
                       {centToYuan(bill.unverifiedDeductionCent)}（{bill.unverifiedDeductionEntityName ?? bill.unverifiedDeductionEntityId ?? "归属未配置"}）
                     </td>
                     <td className="admin-num" style={{ textAlign: "right" }} data-testid={`settlement-bill-suspended-${bill.id}`}>{centToYuan(bill.poolSuspendedCent)}</td>
+                    <td className="admin-num" style={{ textAlign: "right" }} data-testid={`settlement-bill-retro-net-${bill.id}`}>{centToYuan(bill.retroNetCent ?? 0)}</td>
                     <td>{settlementStateLabel(bill.settlementState)}</td>
                     <td className="admin-num" style={{ textAlign: "right" }} data-testid={`settlement-bill-overpool-amount-${bill.id}`}>{isOverPool(bill) ? centToYuan(overPoolCent(bill)) : "—"}</td>
                     <td><button type="button" className="admin-row-detail-btn" data-testid={`settlement-bill-review-${bill.id}`} onClick={() => openReview(bill)}>审阅明细</button></td>
@@ -287,6 +321,11 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
             {review ? (
               <div data-testid="settlement-review-detail">
                 <h4>审阅明细 · {review.bill.periodStart?.slice(0, 7) ?? "—"} · {review.bill.projectId ?? "平台默认"}</h4>
+                {/* E1-R11（追-68）：别的月的单里回头改到本单所属月份的追溯，原月单只提示、不动五态，可点到申请。 */}
+                {retroOfBill.map((r) => (
+                  <p key={`${r.applicationId}|${r.billMonth}`}><a data-testid={`settlement-retro-of-bill-${r.applicationId}`} href={retroLink(r.applicationId)}>
+                    {`${monthText(r.billMonth)}追溯调整 ${centToYuan(r.amountCent)} 元，点开看`}</a></p>
+                ))}
                 {review.error ? <p className="admin-muted-action">{review.error}</p> : review.data === null ? <p className="admin-muted-action">读取中…</p> : (
                   <>
                     <h5>经营域份额</h5>
@@ -294,7 +333,7 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
                     {review.data.domainShares.length === 0 ? <p className="admin-muted-action">本单没有经营域份额</p> : (
                       <div className="admin-table-scroll">
                         <table className="admin-table" data-testid="settlement-review-domain-shares">
-                          <thead><tr><th>经营域</th><th>责任主体</th><th>毛额（元）</th><th>第三方渠道费用（元）</th><th>通路费（元）</th><th>门票综合服务费（元）</th><th>赠送权益预估成本（元）</th><th>赠付实付（元）</th><th>业态净份额（元）</th><th>域间份额（元）</th><th>到期未核销归属（元）</th><th>内部结算价直付（元）</th><th>责任主体承担的差额（元）</th></tr></thead>
+                          <thead><tr><th>经营域</th><th>责任主体</th><th>毛额（元）</th><th>第三方渠道费用（元）</th><th>通路费（元）</th><th>门票综合服务费（元）</th><th>赠送权益预估成本（元）</th><th>赠付实付（元）</th><th>业态净份额（元）</th><th>域间份额（元）</th><th>到期未核销归属（元）</th><th>内部结算价直付（元）</th><th>责任主体承担的差额（元）</th><th>追溯调整（元）</th><th>到期追溯调整（元）</th></tr></thead>
                           <tbody>{review.data.domainShares.map((s) => (
                             <tr key={s.businessFormat}>
                               <td data-testid={`settlement-share-format-${s.businessFormat}`}>{formatBusinessStatus(s.businessFormat)}</td>
@@ -310,11 +349,36 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
                               {yuanCell(s.unverifiedNetCent, `settlement-share-unverified-${s.businessFormat}`)}
                               {yuanCell(s.internalSettledCent)}
                               {yuanCell(s.differenceCent, `settlement-share-difference-${s.businessFormat}`)}
+                              {yuanCell(retroSum("inter_entity", s.businessFormat), `settlement-share-retro-inter-entity-${s.businessFormat}`)}
+                              {yuanCell(retroSum("unverified", s.businessFormat), `settlement-share-retro-unverified-${s.businessFormat}`)}
                             </tr>
                           ))}</tbody>
                         </table>
                       </div>
                     )}
+                    {retroLines.length ? (
+                      <>
+                        <h5>追溯明细</h5>
+                        <p className="admin-muted-action">本单上的追溯行：原月单不动，差额列在执行当月的单上，补一条、退一条不相抵，不进单头合计。</p>
+                        <div className="admin-table-scroll">
+                          <table className="admin-table" data-testid="settlement-review-retro-lines">
+                            <thead><tr><th>类型</th><th>款项</th><th>哪家／哪个主体</th><th>业态</th><th>补或退</th><th>状态</th><th>所属原月</th><th>申请</th></tr></thead>
+                            <tbody>{retroLines.map((l) => (
+                              <tr key={l.id}>
+                                <td>{l.lineType === "reversal" ? "追溯冲回" : "追溯调整"}</td>
+                                <td>{RETRO_BILL_LINE_KIND_LABELS[l.kind] ?? "其他款项"}</td>
+                                <td>{l.merchantId ? merchantNames.get(l.merchantId) ?? l.merchantId : entityNames.get(l.entityId) ?? "—"}</td>
+                                <td>{l.businessFormat ? formatBusinessStatus(l.businessFormat) : "—"}</td>
+                                <td>{`${l.amountCent >= 0 ? "补" : "退"} ${retroYuan(l.amountCent)}`}</td>
+                                <td>{formatBusinessStatus(l.status) !== l.status ? formatBusinessStatus(l.status) : VALUE_LABELS[l.status] ?? l.status}</td>
+                                <td>{(l.months ?? []).map(monthText).join("、") || "—"}</td>
+                                <td><a href={retroLink(l.applicationId)}>看申请</a></td>
+                              </tr>
+                            ))}</tbody>
+                          </table>
+                        </div>
+                      </>
+                    ) : null}
                     <h5>域内分配</h5>
                     {review.data.allocations.length === 0 ? <p className="admin-muted-action">本单没有域内分配明细</p> : (
                       <div className="admin-table-scroll">
@@ -338,10 +402,10 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
                       </div>
                     )}
                     <h5>内部结算价权益（按实际提供方）</h5>
-                    {review.data.internalPriceByProvider.length === 0 ? <p className="admin-muted-action">本单没有内部结算价权益</p> : (
+                    {review.data.internalPriceByProvider.length === 0 && retroOnlyProviders.length === 0 ? <p className="admin-muted-action">本单没有内部结算价权益</p> : (
                       <div className="admin-table-scroll">
                         <table className="admin-table" data-testid="settlement-review-internal-price">
-                          <thead><tr><th>实际提供方</th><th>业态</th><th>赠饮内部结算价应付（元）</th><th>有价权益按内部结算价直付（元）</th><th>零元平台出资权益直付（元，娱乐平台公司承担）</th></tr></thead>
+                          <thead><tr><th>实际提供方</th><th>业态</th><th>赠饮内部结算价应付（元）</th><th>有价权益按内部结算价直付（元）</th><th>零元平台出资权益直付（元，娱乐平台公司承担）</th><th>内部结算价追溯调整（元）</th></tr></thead>
                           <tbody>{review.data.internalPriceByProvider.map((p) => (
                             <tr key={p.merchantId}>
                               <td>{p.merchantName ?? p.merchantId}</td>
@@ -349,11 +413,30 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
                               {yuanCell(p.giftDrinkPaidCent, `settlement-provider-gift-${p.merchantId}`)}
                               {yuanCell(p.paidDirectSettledCent, `settlement-provider-paid-${p.merchantId}`)}
                               {yuanCell(p.freeDirectSettledCent, `settlement-provider-free-${p.merchantId}`)}
+                              {yuanCell(providerRetroCent(p.merchantId), `settlement-provider-retro-${p.merchantId}`)}
+                            </tr>
+                          ))}
+                          {/* E1P-R9：只有追溯、没有原单的提供方另起一行。 */}
+                          {retroOnlyProviders.map((p) => (
+                            <tr key={`retro-${p.merchantId}`}>
+                              <td>{p.merchantName ?? p.merchantId}</td>
+                              <td>—</td>
+                              {yuanCell(null)}
+                              {yuanCell(null)}
+                              {yuanCell(null)}
+                              {yuanCell(providerRetroCent(p.merchantId), `settlement-provider-retro-${p.merchantId}`)}
                             </tr>
                           ))}</tbody>
                         </table>
                       </div>
                     )}
+                    {/* E1P-R9（追-68）：明细营业日落在本单账期月、已执行的内部结算价追溯，可点到申请详情。 */}
+                    {(review.data.internalPriceRetroOfThisBill ?? []).map((r) => (
+                      <p key={`${r.applicationId}|${r.billMonth}|${r.merchantId}`}>
+                        <a data-testid={`settlement-internal-price-retro-of-bill-${r.applicationId}-${r.merchantId}`} href={retroLink(r.applicationId)}>
+                          {`${monthText(r.billMonth)}执行的内部结算价追溯（${r.merchantName ?? r.merchantId}）${centToYuan(r.impactCent)} 元，点开看`}</a>
+                      </p>
+                    ))}
                   </>
                 )}
               </div>

@@ -732,8 +732,8 @@ public class TicketCatalogService {
     }
 
     /**
-     * 发布闸（现表与 236-R7 草稿版同一套，次序不变）：至少一个权益、单一酒吧门票综合服务费（294-R1）、各业态价格、赠送出资方、通票赠酒下限、
-     * 内部结算价、凑整误差。
+     * 发布闸（现表与 236-R7 草稿版同一套，次序不变）：至少一个权益、单一酒吧门票综合服务费（294-R1）、各业态价格、通票含某酒吧有价权益须含该酒吧入场（第 395 条 EC-R7）、
+     * 赠送出资方、通票赠酒下限、内部结算价、凑整误差。
      *
      * @param giftShortfall 通票赠酒下限核对（现表读现表；草稿版按草稿组成与草稿最低杯数）
      */
@@ -755,6 +755,13 @@ public class TicketCatalogService {
             }
         }
         requireComponentPrices(bindings);
+        // 第十八批 DH 段第 395 条 EC-R7（追-127；2026-12-02 EC-Q2「凡不挂单店的票都拦」）：只拦上架，绑定与存草稿版不拦；单一酒吧门票不查。
+        if (trimToNull(ticketType.barId()) == null) {
+            ApiException missingEntry = PassBarEntryCheck.violation(bindings, providers(bindings));
+            if (missingEntry != null) {
+                throw missingEntry;
+            }
+        }
         requireCostBearers(bindings);
         ApiException shortfall = giftShortfall.get();
         if (shortfall != null) {
@@ -766,9 +773,9 @@ public class TicketCatalogService {
     }
 
     /** S5 K17：入场类权益的类型（这些权益让客人能进这家吧的门）。 */
-    private static final java.util.Set<String> ENTRY_ENTITLEMENT_TYPES = java.util.Set.of("entry", "admission");
+    static final java.util.Set<String> ENTRY_ENTITLEMENT_TYPES = java.util.Set.of("entry", "admission");
     /** 酒吧业态（V348 商户业态五值封口）。 */
-    private static final String MERCHANT_TYPE_BAR = "bar";
+    static final String MERCHANT_TYPE_BAR = "bar";
     /** 赠酒类权益。 */
     private static final String GIFT_DRINK_ENTITLEMENT_TYPE = "gift_drink";
     /** 第十八批 AH 段 215-R2：没配过的票种按出厂最低赠酒杯数（ENUM:34「出厂默认 1 杯」）。 */
