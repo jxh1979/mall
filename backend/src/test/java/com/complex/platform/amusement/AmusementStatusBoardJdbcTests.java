@@ -55,6 +55,7 @@ class AmusementStatusBoardJdbcTests {
     private final String kioskDevice = "asb-kiosk-" + s;
     private final String p = "amp_asb_p_" + s;
     private final String q = "amp_asb_q_" + s;
+    private final String ride = "asb-ride-" + s;
     private RequestPostProcessor admin;
     private RequestPostProcessor staff;
 
@@ -87,6 +88,9 @@ class AmusementStatusBoardJdbcTests {
             jdbc.update("INSERT INTO amusement_device_statuses (id, project_id, device_id, provider_code, status, last_seen_at, created_at, updated_at)"
                     + " VALUES (?, ?, ?, 'manual', ?, now(), now(), now())", "ads_asb_" + st + "_" + s, p, "dev_asb_" + st + "_" + s, st);
         }
+        jdbc.update("INSERT INTO amusement_devices(id,project_id,device_code,name,status,safety_check_interval_hours,last_pass_inspection_at,"
+                + "merchant_id,created_at,updated_at,safety_class) VALUES(?,?,?,'木马主机','active',24,now(),?,now(),now(),'auxiliary')",
+                "dev_asb_ride_" + s, p, ride, merchant);
         incident("fault", "processing");
         incident("fault", "closed");
         incident("accident", "created");
@@ -126,7 +130,8 @@ class AmusementStatusBoardJdbcTests {
         assertThat(row.path("occupied_count").asInt()).isEqualTo(12);
         assertThat(row.path("waiting_count").asInt()).isEqualTo(3);
         assertThat(row.path("maintenance_device_count").asInt()).isEqualTo(1);
-        assertThat(row.path("fault_count").asInt()).isEqualTo(1);
+        // 第十八批裁决 97⑧（以设备放行为准）：处理中、已关闭两张在役设备的故障都还没放行，都数；事故不数。
+        assertThat(row.path("fault_count").asInt()).isEqualTo(2);
         assertThat(row.path("safety_notices")).hasSize(1);
         assertThat(row.path("safety_notices").get(0).asText()).isEqualTo("身高 1.2 米以下须家长陪同");
         assertThat(body).doesNotContain("customer_id").doesNotContain("queue_no").doesNotContain("cust_asb_");
@@ -173,9 +178,9 @@ class AmusementStatusBoardJdbcTests {
     }
 
     private void incident(String type, String incidentStatus) {
-        jdbc.update("INSERT INTO amusement_incidents (id, project_id, amusement_project_id, severity, incident_type, status, title, description,"
-                + " reported_by_user_id, reported_channel, occurred_at, created_at, updated_at, merchant_id)"
-                + " VALUES (?, ?, ?, 'medium', ?, ?, '设备异常', '现场登记', 'usr_asb', 'web', now(), now(), now(), ?)",
-                "ainc_asb_" + type + "_" + incidentStatus + "_" + s, complex, p, type, incidentStatus, merchant);
+        jdbc.update("INSERT INTO amusement_incidents (id, project_id, amusement_project_id, device_id, severity, incident_type, status, title,"
+                + " description, reported_by_user_id, reported_channel, occurred_at, created_at, updated_at, merchant_id)"
+                + " VALUES (?, ?, ?, ?, 'medium', ?, ?, '设备异常', '现场登记', 'usr_asb', 'web', now(), now(), now(), ?)",
+                "ainc_asb_" + type + "_" + incidentStatus + "_" + s, p, p, ride, type, incidentStatus, merchant);
     }
 }

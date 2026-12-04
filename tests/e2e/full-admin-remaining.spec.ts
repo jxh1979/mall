@@ -891,7 +891,7 @@ test.describe("full admin remaining pages acceptance", () => {
       if (spec.pageId === "ADM-AMU-003") {
         await expect(page.getByTestId("amusement-safety-summary")).toContainText("待整改");
         await expect(page.getByTestId("amusement-safety-table")).toContainText("SAFE-1");
-        await expect(page.getByTestId("amusement-safety-boundary")).toContainText("事故工单深度闭环");
+        await expect(page.getByTestId("amusement-safety-boundary")).toContainText("主管批准恢复营业");
         continue;
       }
       if (spec.pageId === "ADM-CONT-001") {

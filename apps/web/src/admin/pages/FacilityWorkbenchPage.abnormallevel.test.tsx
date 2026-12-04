@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +14,8 @@ const TEMPLATES = [
 const TASKS = [
   { id: "task-graded", templateId: "tpl-graded", inspectionType: "fire", status: "in_progress", title: "消防通道巡检", scheduleMode: "template" },
   { id: "task-all", templateId: "tpl-all", inspectionType: "fire", status: "in_progress", title: "消防泵房巡检", scheduleMode: "template" },
+  { id: "task-light", templateId: "tpl-graded", inspectionType: "fire", status: "abnormal", title: "消防栓巡检", scheduleMode: "template" },
+  { id: "task-rechecked", templateId: "tpl-graded", inspectionType: "fire", status: "rechecked", title: "防火门巡检", scheduleMode: "template" },
 ];
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 
@@ -87,5 +89,27 @@ describe("FacilityWorkbenchPage 巡检异常分级（第 410 条）", () => {
     fireEvent.click(screen.getByTestId("facility-inspection-record-submit"));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/facility/inspections/tasks/task-all/records", expect.objectContaining({ result: "abnormal" })));
     expect(((post.mock.calls[0] as unknown[])[1] as Record<string, unknown>).abnormalLevel).toBeUndefined();
+  });
+
+  // 第十八批 CV 段第 427 条 427-R1（第十八批裁决 86「只有异常要确认」：记轻记录的停在「发现异常」，等主管确认才关闭）：发现异常（轻记录）的任务行出
+  // 「主管确认」，点了发 supervisor-confirm；巡检中的任务行不出。
+  it("发现异常（轻记录）的任务行出主管确认按钮，点了发 supervisor-confirm", async () => {
+    const post = vi.fn(async () => ({}) as unknown);
+    renderPage(makeApi(post));
+    await waitFor(() => expect(screen.getByTestId("facility-inspection-confirm-task-light")).toBeInTheDocument());
+    expect(screen.queryByTestId("facility-inspection-confirm-task-graded")).toBeNull();
+    fireEvent.click(screen.getByTestId("facility-inspection-confirm-task-light"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/facility/inspections/tasks/task-light/supervisor-confirm", expect.anything()));
+  });
+
+  // 第十八批 CV 段第 427 条（第十八批裁决 97①「主管可转整改工单」：主管在等确认的轻记录上点「转整改工单」）：发现异常（轻记录）的任务行另出「转整改工单」，
+  // 点了发 convert-to-work-order；已复检的任务行不出。
+  it("发现异常（轻记录）的任务行出转整改工单按钮，点了发 convert-to-work-order；已复检行不出", async () => {
+    const post = vi.fn(async () => ({}) as unknown);
+    renderPage(makeApi(post));
+    await waitFor(() => expect(screen.getByTestId("facility-inspection-convert-task-light")).toBeInTheDocument());
+    expect(screen.queryByTestId("facility-inspection-convert-task-rechecked")).toBeNull();
+    fireEvent.click(screen.getByTestId("facility-inspection-convert-task-light"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/facility/inspections/tasks/task-light/convert-to-work-order", expect.anything()));
   });
 });

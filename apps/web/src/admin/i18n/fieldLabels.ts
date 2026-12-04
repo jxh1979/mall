@@ -1,4 +1,4 @@
-// 文件版本：V0.65
+// 文件版本：V0.66
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -456,6 +456,16 @@ export const FIELD_LABELS: Record<string, string> = {
   reasons: "停用原因",
   stopped_at: "停用起点",
   latest_judgement: "最近判定",
+  // 第十八批 CV 段第 443 条 443-R2：游乐设备停运与停用记录（listAmusementDeviceStopEvents）
+  stop_kind: "停用类别",
+  project_stopped: "整项目停止运行",
+  project_stop_started_at: "整项目停止起点",
+  project_stop_ended_at: "整项目停止解除",
+  judgement_id: "继续运行判定",
+  recovered_at: "恢复时间",
+  recovery_inspection_id: "恢复依据巡检",
+  recovery_approved_by: "恢复批准人",
+  recovery_approved_by_name: "恢复批准人姓名",
   from_class: "原分级",
   from_dependency: "原依赖关系",
   to_class: "申请分级",
@@ -3185,6 +3195,12 @@ export const VALUE_LABELS: Record<string, string> = {
   amusement_safety_rectified: "安全整改已登记",
   amusement_safety_rechecked: "安全复查已登记",
   amusement_safety_reopen_approved: "恢复开放已批准",
+  amusement_incident_created: "游乐事件已登记",
+  amusement_incident_processed: "游乐事件已处理",
+  amusement_incident_closed: "游乐事件已关闭",
+  amusement_incident_device_changed: "故障登记设备已修改",
+  amusement_incident_reopen_approved: "事故暂停后已批准恢复营业",
+  accident: "事故",
   amusement_project_created: "游乐项目已创建",
   amusement_project_internal_price_item_saved: "游乐项目内部结算价条目已保存",
   amusement_session_created: "游乐场次已创建",
@@ -3328,6 +3344,7 @@ export const VALUE_LABELS: Record<string, string> = {
   facility_inspection_record_submitted: "巡检记录已提交",
   facility_inspection_recheck: "巡检复查已登记",
   "facility_inspection_supervisor-confirm": "巡检主管已确认",
+  "facility_inspection_convert-to-work-order": "巡检轻记录已转整改工单",
   ledger_payment: "台账收付款已登记",
   ledger_export: "台账已导出",
   ledger_bad_debt: "离职员工提成追收已转坏账",

@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import java.util.List;
 import java.util.Map;
@@ -22,11 +22,12 @@ public final class StaffAppFunctions {
     /**
      * 员工 App 功能码，与安卓 MainActivity.showHome 的功能按钮一一对应；service_order_fulfil＝「我的服务收入」屏里的接单、完成履约。
      * 第 112 条加 voucher_redeem（礼物/券核销，112-R1）、kiosk_claim（一体机模式，112-R2）：扫码核销是必须在公司设备上做的现场操作
-     * （BSM:931、BSM:1896），不进私人手机清单。
+     * （BSM:931、BSM:1896），不进私人手机清单。第十八批 CV 段第 444 条 444-R3 加 amusement_incident（游乐事故 / 故障登记，BSM:1272；契约四个事故操作的终端为
+     * 工作手机与后台网页，第十八批裁决 97⑨），紧跟游乐巡检走点，不进私人手机与平板清单。
      */
     public static final List<String> ALL = List.of(
             "ticket_verify", "voucher_redeem", "trace_handover", "amusement_verify", "bar_order", "tablet_pos", "kiosk_claim",
-            "amusement_maintenance", "amusement_inspection",
+            "amusement_maintenance", "amusement_inspection", "amusement_incident",
             "staff_device", "ticket_reverse", "inbox", "notices", "my_work_orders", "my_alarms",
             "bar_reservation", "my_shifts", "attendance_punch", "my_payroll", "attendance_month", "leave",
             "service_order_create", "my_service_income", "service_order_fulfil", "shift_manage",

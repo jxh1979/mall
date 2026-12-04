@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -97,10 +97,12 @@ class StaffPrivatePhoneFunctionsJdbcIntegrationTests {
         assertThat(phone.get("terminal_type").asText()).isEqualTo(PHONE);
         assertThat(strings(phone.get("functions"))).isEqualTo(PRIVATE_FUNCTIONS)
                 .doesNotContain("ticket_verify", "attendance_punch", "my_alarms", "service_order_fulfil", "bar_order",
-                        "merchant_staff_registration");
+                        "merchant_staff_registration", "amusement_incident");
         JsonNode portal = data(mockMvc.perform(get("/api/v1/terminals/staff-app-functions").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(strings(portal.get("functions"))).isEqualTo(StaffAppFunctions.ALL);
+        // 第十八批 CV 段第 444 条 444-R3：不受清单约束的终端（工作手机同此）下发游乐事故 / 故障登记。
+        assertThat(strings(portal.get("functions"))).contains("amusement_incident");
 
         // (b) 请假照常。
         mockMvc.perform(phone(post("/api/v1/staff/leaves"), token, fingerprint)

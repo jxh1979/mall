@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.32
+// 文件版本：V0.33
 
 import android.app.Activity
 import android.content.Intent
@@ -395,6 +395,8 @@ class MainActivity : Activity() {
       entry("amusement_maintenance", "游乐检修提交 / 主管确认") { showMaintenance() },
       // 第十八批 BS 段第 373 条 373-R5：游乐巡检按序扫码走点（屏在 AmusementInspectionWalkScreen.kt）。
       entry("amusement_inspection", "游乐巡检走点") { showAmusementInspectionWalk() },
+      // 第十八批 CV 段第 444 条 444-R3：游乐事故与设备故障登记、处理（屏在 AmusementIncidentScreen.kt）。
+      entry("amusement_incident", "游乐事故 / 故障登记") { showAmusementIncidents() },
       entry("staff_device", "员工设备凭证") { showStaffDevice() },
       entry("ticket_reverse", "票务核销冲正") { showReverse() },
       declared?.let { statusText("—— 员工自有手机 ——") },
@@ -1279,6 +1281,7 @@ class MainActivity : Activity() {
   private fun showMaintenanceSubmit(staff: LoginResponse?) {
     var projectId: String? = null
     var deviceCode: String? = null
+    var wholeProject = false // 第十八批裁决 97⑩（答复 10「检修单写项目」）：选「整个项目」即项目级检修，不带设备码
     var vendorId: String? = null
     val status = statusText("正在读取游乐项目与检修单位…")
     val projects = rowsContainer()
@@ -1295,10 +1298,12 @@ class MainActivity : Activity() {
           (p.projectName ?: p.id) to {
             projectId = p.id
             deviceCode = null
+            wholeProject = false
             runBackground(
               action = { asMaintainer(staff) { api.listAmusementDevices(p.id) } },
               onSuccess = { rows ->
-                fillSelectableRows(devices, rows.map { d -> "${d.name ?: d.deviceCode}（${d.deviceCode}）" to { deviceCode = d.deviceCode } }, "该项目没有登记设备")
+                fillSelectableRows(devices, listOf<Pair<String, () -> Unit>>("整个项目" to { wholeProject = true; deviceCode = null }) +
+                  rows.map { d -> "${d.name ?: d.deviceCode}（${d.deviceCode}）" to { wholeProject = false; deviceCode = d.deviceCode } }, "该项目没有登记设备")
               },
               onError = { status.text = "设备读取失败：${friendly(it)}" },
             )
@@ -1315,7 +1320,7 @@ class MainActivity : Activity() {
       val name = engineerName.text.toString().trim()
       val pass = result.selectedItemPosition == 0
       val reason = note.text.toString().trim().ifEmpty { null }
-      if (pid == null || did == null || vid == null) { status.text = "请选择项目、设备与检修单位"; return@button }
+      if (pid == null || (did == null && !wholeProject) || vid == null) { status.text = "请选择项目、设备（或整个项目）与检修单位"; return@button }
       if (name.isEmpty()) { status.text = "请填写检修人员"; return@button }
       if (!pass && reason == null) { status.text = "检修不通过须填写异常原因"; return@button }
       status.text = "正在提交…"

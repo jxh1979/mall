@@ -10,6 +10,7 @@ amusement_concurrent_reset_log,direct,complex_id,"complex_id is the locked actua
 amusement_device_class_changes,direct,project_id,project_id column on amusement_device_class_changes,ready for project/merchant scoped query enforcement,V0.07,covered
 amusement_device_continue_judgements,direct,project_id,project_id column on amusement_device_continue_judgements,ready for project/merchant scoped query enforcement,V0.07,covered
 amusement_device_statuses,direct,project_id,project_id column on amusement_device_statuses,ready for project/merchant scoped query enforcement,V0.07,covered
+amusement_device_stop_events,direct,project_id,project_id column on amusement_device_stop_events,ready for project/merchant scoped query enforcement,V0.07,covered
 amusement_devices,direct,project_id,project_id column on amusement_devices,ready for project/merchant scoped query enforcement,V0.07,covered
 amusement_domain_settlement_lines,direct,project_id,project_id column on amusement_domain_settlement_lines,ready for project/merchant scoped query enforcement,V0.07,covered
 amusement_fault_compensation_batches,direct,project_id,project_id column on amusement_fault_compensation_batches,ready for project/merchant scoped query enforcement,V0.07,covered
@@ -234,6 +235,7 @@ facility_alarms,direct,project_id,project_id column on facility_alarms,ready for
 facility_equipment,direct,project_id,project_id column on facility_equipment,ready for project/merchant scoped query enforcement,V0.07,covered
 facility_equipment_scraps,direct,project_id,project_id column on facility_equipment_scraps,ready for project/merchant scoped query enforcement,V0.07,covered
 facility_fault_handling_rules,direct,project_id,project_id column on facility_fault_handling_rules,ready for project/merchant scoped query enforcement,V0.07,covered
+facility_inspection_confirm_todos,direct,project_id,project_id column on facility_inspection_confirm_todos,ready for project/merchant scoped query enforcement,V0.07,covered
 facility_inspection_records,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered
 facility_inspection_tasks,direct,project_id,project_id column on facility_inspection_tasks,ready for project/merchant scoped query enforcement,V0.07,covered
 facility_inspection_templates,direct,project_id,project_id column on facility_inspection_templates,ready for project/merchant scoped query enforcement,V0.07,covered

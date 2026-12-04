@@ -5,11 +5,13 @@ import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.amusement.dto.AmusementIncidentActionRequest;
 import com.complex.platform.amusement.dto.AmusementIncidentCloseRequest;
 import com.complex.platform.amusement.dto.AmusementIncidentCreateRequest;
+import com.complex.platform.amusement.dto.AmusementIncidentDeviceChangeRequest;
 import com.complex.platform.amusement.dto.AmusementSafetyNoticeCreateRequest;
 import com.complex.platform.amusement.dto.AmusementWaiverAcknowledgementRequest;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
+import com.complex.platform.ticketing.dto.StatusChangeRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,13 +25,19 @@ public class AmusementSafetyController {
 
     private final AmusementSafetyService service;
     private final AuthorizationService authorizationService;
+    private final AmusementIncidentDeviceChangeService deviceChangeService;
+    private final AmusementIncidentReopenService reopenService;
 
     public AmusementSafetyController(
             AmusementSafetyService service,
-            AuthorizationService authorizationService
+            AuthorizationService authorizationService,
+            AmusementIncidentDeviceChangeService deviceChangeService,
+            AmusementIncidentReopenService reopenService
     ) {
         this.service = service;
         this.authorizationService = authorizationService;
+        this.deviceChangeService = deviceChangeService;
+        this.reopenService = reopenService;
     }
 
     @GetMapping("/safety-notices")
@@ -90,5 +98,27 @@ public class AmusementSafetyController {
         authorizationService.requirePermission("amusement.incident.close");
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.closeIncident(incidentId, request));
+    }
+
+    /** 第十八批裁决 97⑭：事故暂停后主管批准恢复营业（approveAmusementIncidentReopen）。 */
+    @PostMapping("/incidents/{incidentId}/approve-reopen")
+    public ApiResponse<AmusementIncidentRecord> approveIncidentReopen(
+            @PathVariable String incidentId,
+            @RequestBody(required = false) @jakarta.validation.Valid StatusChangeRequest request
+    ) {
+        authorizationService.requirePermission("amusement.safety_inspection.approve_reopen");
+        requireIdempotencyKey(request == null ? null : request.idempotencyKey());
+        return ApiResponse.ok(reopenService.approve(incidentId, request));
+    }
+
+    /** 第十八批裁决 97⑮：主管修改设备故障的登记设备（changeAmusementIncidentDevice）。 */
+    @PostMapping("/incidents/{incidentId}/device-change")
+    public ApiResponse<AmusementIncidentRecord> changeIncidentDevice(
+            @PathVariable String incidentId,
+            @RequestBody @jakarta.validation.Valid AmusementIncidentDeviceChangeRequest request
+    ) {
+        authorizationService.requirePermission("amusement.maintenance.confirm");
+        requireIdempotencyKey(request == null ? null : request.idempotencyKey());
+        return ApiResponse.ok(deviceChangeService.changeDevice(incidentId, request));
     }
 }

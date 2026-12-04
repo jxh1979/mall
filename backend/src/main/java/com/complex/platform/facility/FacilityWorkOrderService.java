@@ -729,7 +729,7 @@ public class FacilityWorkOrderService {
      * requirePlatformScope 同口径，PGM:528④）、有员工档案、有效持该码的账号——员工档案编号对应其按该码可触及的项目；没有项目归属的不收。
      * ponytail: 有到期单的一轮逐个账号核权限；账号多到成为负担时改成按权限码一次查出持有人。
      */
-    private Map<String, AuthorizationService.ProjectReach> supervisors() {
+    public Map<String, AuthorizationService.ProjectReach> supervisors() {
         Map<String, AuthorizationService.ProjectReach> result = new LinkedHashMap<>();
         if (staffRepository == null || accessRepository == null) {
             return result;

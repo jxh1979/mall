@@ -173,7 +173,8 @@ class AmusementJdbcIntegrationTests {
                 "pass",
                 "passed",
                 List.of("att_inspection"),
-                now
+                now,
+                "usr_jdbc"
         ));
         repository.saveVerification(AmusementVerificationRecord.entry(
                 "verification_jdbc",

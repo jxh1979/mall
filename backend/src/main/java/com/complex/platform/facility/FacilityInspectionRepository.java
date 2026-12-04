@@ -41,6 +41,11 @@ public interface FacilityInspectionRepository {
         return result;
     }
 
+    /** 第十八批 CV 段 A-08②：该任务轻记录待确认的待办已升级、该账号在升级对象（facility_inspection_confirm_todos.escalated_to）内；内存双子无待办表。 */
+    default boolean confirmTodoEscalatedTo(String taskId, String userId) {
+        return false;
+    }
+
     default List<FacilityInspectionTaskRecord> listTasksAssignedTo(String assigneeId, String projectId) {
         return listTasks().stream()
                 .filter(record -> Objects.equals(assigneeId, record.assigneeId()))

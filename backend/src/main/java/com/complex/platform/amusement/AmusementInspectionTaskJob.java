@@ -28,6 +28,10 @@ public class AmusementInspectionTaskJob {
     @Autowired(required = false)
     AmusementSpotCheckService spotChecks;
 
+    /** 第十八批 CV 段第 443 条 443-R1：每轮补记游乐设备停运与停用事件（沿用本作业开关与间隔）；单测未注入即不记。 */
+    @Autowired(required = false)
+    AmusementDeviceStopEventRecorder stopEvents;
+
     @Autowired
     public AmusementInspectionTaskJob(
             AmusementService service,
@@ -56,6 +60,9 @@ public class AmusementInspectionTaskJob {
         service.generateDueInspectionTasks(now);
         if (spotChecks != null) {
             spotChecks.detectMisses(now);
+        }
+        if (stopEvents != null) {
+            stopEvents.sync(now);
         }
     }
 }

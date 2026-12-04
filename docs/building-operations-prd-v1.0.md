@@ -1,4 +1,4 @@
-# 楼宇运营业务域 PRD（V1.20·据需求重建）
+# 楼宇运营业务域 PRD（V1.21·据需求重建）
 
 > **锚点口径（2026-08-05 R7·GAP-36 锚点重建）**：本文引用三份业务 HTML（BSM＝`business-system-map-for-operations-v0.1.html`／PGM＝`platform-governance-map-for-operations-v0.1.html`／ENUM＝`business-enum-quick-reference-v0.1.html`）时，一律采用**「条目名主锚点 + 行号辅助」**；标注「实测 L…」的行号为 **2026-08-05** 按现行 HTML `sed -n 'Np'` 逐条实测值，**以条目名为主锚点**，行号漂移不影响条目效力。变更日志章及既有「锚点复核」块内的历史行号为当时记录，一律不改写。
 
@@ -171,7 +171,7 @@
 - 定时排程由 `FacilityInspectionScheduleJob` 承担，开关为 `facility.inspection.scheduled.enabled=true`，默认固定延迟 `${facility.inspection.scheduled.fixed-delay-ms:300000}`。
 - 现场留痕落 `facility_inspection_records`：照片 `photos`、二维码 `qr_code`、GPS `gps_lat/gps_lng`、检查清单结果 `checklist_result`、备注、异常说明、巡检人（取提交账号，请求体不收巡检人；第十八批 AP 段第 229 条 229-R8）、记录时间。
 - 正常记录：任务从 `in_progress` 写 `normal` 后立即 `closed`。
-- 异常记录必须填 `abnormal_note`。模板 `abnormal_mode=light`（「轻记录/重转整改工单」分级，不挂模板的任务同此）时，提交异常记录与上报异常须带 `abnormal_level`（`light` 轻记录、`heavy` 重转整改工单，由发现异常的巡检人提交时选），缺或非法 400 `VALIDATION_FAILED`，记录不落、任务状态不变；`light` 写 `abnormal` 后直接 `closed`、不建工单；`heavy` 与 `to_work_order`（全部转整改工单，不读 `abnormal_level`）同走 `abnormal` → `rectifying`，发布 `FacilityInspectionAbnormalEvent` 自动生成整改工单（外包巡检账号对派给本人的任务提交异常记录或上报异常同样自动生成，提单方记该账号；第十八批 BS 段第 379 条），整改完成后 `recheck` → `rechecked`，主管确认 `supervisor-confirm` → `closed`。后台「楼宇运营工作台」巡检记录区与「外包巡检任务」页在分级模式下由巡检人选「轻记录」或「重转整改工单」，未选不提交（第十八批 CG 段第 410 条，PGM:846）。
+- 异常记录必须填 `abnormal_note`。模板 `abnormal_mode=light`（「轻记录/重转整改工单」分级，不挂模板的任务同此）时，提交异常记录与上报异常须带 `abnormal_level`（`light` 轻记录、`heavy` 重转整改工单，由发现异常的巡检人提交时选），缺或非法 400 `VALIDATION_FAILED`，记录不落、任务状态不变；`light` 写 `abnormal` 后停在发现异常、不建工单，由主管确认 `supervisor-confirm` → `closed`（第十八批 CV 段第 427 条 427-R1，第十八批裁决 86「只有异常要确认」），或由主管转整改工单 `convert-to-work-order` → `rectifying`（`convertFacilityInspectionToWorkOrder`，第十八批裁决 97①：做法同巡检人选重，自动建整改工单，提单方记原巡检人、说明取该轻记录的异常说明，之后照旧复检、主管确认关闭；其他状态 400 `INVALID_STATE`）；`heavy` 与 `to_work_order`（全部转整改工单，不读 `abnormal_level`）同走 `abnormal` → `rectifying`，发布 `FacilityInspectionAbnormalEvent` 自动生成整改工单（外包巡检账号对派给本人的任务提交异常记录或上报异常同样自动生成，提单方记该账号；第十八批 BS 段第 379 条），整改完成后 `recheck` → `rechecked`，主管确认 `supervisor-confirm` → `closed`。后台「楼宇运营工作台」巡检记录区与「外包巡检任务」页在分级模式下由巡检人选「轻记录」或「重转整改工单」，未选不提交（第十八批 CG 段第 410 条，PGM:846）。主管确认（`confirmFacilityInspectionSupervisor`）只收已复检（`rechecked`）与停在发现异常（`abnormal`）的任务，其余状态 400 `INVALID_STATE`；后台「楼宇运营工作台」巡检任务表对这两种任务行都出「主管确认」（第十八批 CV 段第 427 条，PGM:844「楼宇巡检与游乐设备安全巡检分开管理，但都要主管确认闭环。」），停在发现异常的任务行另出「转整改工单」。轻记录停在发现异常时由 `FacilityInspectionConfirmTodoJob` 列进本项目物业主管（持 `facility.work_order.manage`、范围覆盖该项目）的待办并发员工系统通知（待办表 `facility_inspection_confirm_todos`，V830；开关 `facility.inspection-confirm-todo.scheduled.enabled=true`，默认每分钟一轮）；超审批时限 `facility.inspection.supervisor_confirm`（「楼宇巡检主管确认」，不涉钱出厂 3 个工作日，在主管复核与违规阻断页审批时限区块可改）仍未确认的先提醒物业主管，再超同样时限通知其直接上级，只升级一次，之后保持待办、不自动关闭；升级后直接上级本人在该任务上不持楼宇巡检权限、不核项目范围也能主管确认或转整改工单（第十八批裁决 97②，PGM:529「……系统自动提醒并升级到该节点的上一级」）。发现异常与转整改中（含 `heavy`、`to_work_order`）都记完成时刻＝巡检人提交时刻，外包这份算做完、外包巡检任务页不再算「待记录」；主管确认关闭照旧把完成时刻写成确认时刻（第十八批裁决 97③）。
 - 巡检闭环与游乐安全巡检分离；本域只覆盖楼宇安防/消防/设施设备/环境卫生。
 
 **关键端点（实际 Controller）**
@@ -185,6 +185,7 @@
 - `GET /api/v1/facility/inspections/tasks/{task_id}/records`
 - `POST /api/v1/facility/inspections/tasks/{task_id}/recheck`
 - `POST /api/v1/facility/inspections/tasks/{task_id}/supervisor-confirm`
+- `POST /api/v1/facility/inspections/tasks/{task_id}/convert-to-work-order`
 
 **迁移 / 表 / 权限**
 - 迁移：`V167__facility_inspection.sql`
@@ -303,3 +304,4 @@
 | 2026-11-20 | 改 | 版本、§3、§4、§5A | 版本升至 V1.18：第十八批 BJ 段第 261 条 261-B18-R1～R3——设施工单八个写入口、楼宇巡检七个写入口、进场报备新建与提交进场与审核，同一请求编号重复提交返回第一次的结果并提示已完成；设施工单派单改为先锁工单行，两名主管同时派单只认先到的一笔 | PGM:528⑤；PGM:303；第十八批裁决 50；待开发清单第 261 条 |
 | 2026-11-20 | 改 | 版本、§4 楼宇巡检异常记录 | 版本升至 V1.19：第十八批 BS 段第 379 条 379-R1——巡检异常自动建整改工单的账号口径同发布方：外包巡检员对派给本人的「转工单」模板任务提交异常记录或上报异常，照常落记录并自动建整改工单（提单方记该账号；此前整笔 403 回滚） | BSM:657「……设备告警与巡检异常自动转工单。」；PGM:842「巡检任务分派到人，现场扫码或定位留痕，发现异常生成整改工单。」；PGM:681；待开发清单第 379 条 |
 | 2026-11-20 | 改 | 版本、§1 巡检模板 `abnormal_mode` 行、§4 异常记录条 | 版本升至 V1.20：第十八批 CG 段第 410 条 410-R1、410-R2——巡检模板「轻记录/重转整改工单」分级模式（`light`，不挂模板的任务同此）下，提交异常记录与上报异常须由巡检人选 `abnormal_level`（缺或非法 400），轻记录写 `abnormal` 后关闭、不建工单，重转整改工单与全部转整改工单（`to_work_order`）同走 `rectifying` 并自动生成整改工单；后台楼宇运营工作台巡检记录区与外包巡检任务页在分级模式下选轻重；两种模式显示名按 HTML 原词 | PGM:846；PGM:842；待开发清单第 410 条 |
+| 2026-11-24 | 改 | 版本、§4 楼宇巡检异常记录条与关键端点 | 版本升至 V1.21：第十八批 CV 段第 427 条 427-R1——分级模式下记轻记录的任务停在发现异常（`abnormal`）、不建工单，由主管确认（`confirmFacilityInspectionSupervisor`）后关闭；主管确认只收已复检与发现异常的任务，其余 400 `INVALID_STATE`；后台楼宇运营工作台对发现异常的任务行出「主管确认」；结果为正常的仍一提交就关闭。（续，2026-12-04 第十八批裁决 97①②③）主管可在发现异常的轻记录上转整改工单（`convertFacilityInspectionToWorkOrder`），做法同巡检人选重；轻记录停在发现异常时列进本项目物业主管待办，超审批时限 `facility.inspection.supervisor_confirm` 先提醒、再超同样时限通知其直接上级（`FacilityInspectionConfirmTodoJob`，V830），升级后直接上级在该任务上可直接主管确认或转整改工单；发现异常与转整改中都记完成时刻＝提交时刻，外包这份算做完 | PGM:844；PGM:846；PGM:529；PGM:681；第十八批裁决 86、97；待开发清单第 427 条 |

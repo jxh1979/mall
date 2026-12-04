@@ -329,6 +329,16 @@ class AmusementSafetyControllerTests {
         }
 
         @Bean
+        AmusementIncidentDeviceChangeService amusementIncidentDeviceChangeService() {
+            return Mockito.mock(AmusementIncidentDeviceChangeService.class);
+        }
+
+        @Bean
+        AmusementIncidentReopenService amusementIncidentReopenService() {
+            return Mockito.mock(AmusementIncidentReopenService.class);
+        }
+
+        @Bean
         AuthService authService() {
             return new AuthService("", "");
         }

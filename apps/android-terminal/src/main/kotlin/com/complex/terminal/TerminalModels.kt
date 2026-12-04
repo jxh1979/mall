@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -344,6 +344,54 @@ data class AmusementInspectionPointCheckRequest(
   val result: String,
   val note: String? = null,
 )
+
+/**
+ * 第十八批 CV 段第 444 条 444-R3（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」）：游乐事故与设备故障（GET /api/v1/amusement/incidents）。
+ * incidentType 为 accident 事故、fault 设备故障；status 为 created 已登记、processing 处理中、pending_external 待外部、resolved 已处理、closed 已关闭。
+ * severity 为事故严重度（[amusementSeverityZh]）；设备故障不分级，服务端记 high、不显示（第十八批裁决 97⑬）。
+ */
+@Serializable
+data class AmusementIncident(
+  val id: String = "",
+  val projectId: String = "",
+  val deviceId: String? = null,
+  val severity: String = "",
+  val incidentType: String = "",
+  val status: String = "",
+  val title: String = "",
+  val description: String? = null,
+  val occurredAt: String? = null,
+)
+
+/**
+ * 444-R3：登记（POST /api/v1/amusement/incidents）。设备故障带设备码 deviceId，为空即整个项目（第十八批裁决 97⑩）；渠道固定工作手机。第十八批裁决 97⑪⑫⑬：事故可带关联设备码；
+ * severity 只有事故填，设备故障为空不发；evidenceAttachmentIds 为所附照片编号（选填）；occurredAt 为空不发，服务端取登记当时。
+ */
+@Serializable
+data class AmusementIncidentCreateRequest(
+  val idempotencyKey: String,
+  val projectId: String,
+  val incidentType: String,
+  val deviceId: String? = null,
+  val severity: String? = null,
+  val title: String,
+  val description: String,
+  val reportedChannel: String = "staff_work_phone",
+  val occurredAt: String? = null,
+  val evidenceAttachmentIds: List<String> = emptyList(),
+)
+
+/** 444-R3：处理（POST .../incidents/{id}/actions），targetStatus 为 processing、pending_external 或 resolved。 */
+@Serializable
+data class AmusementIncidentActionRequest(val idempotencyKey: String, val targetStatus: String, val operatorNote: String)
+
+/** 444-R3：关闭（POST .../incidents/{id}/close），resolution 为处理结果。 */
+@Serializable
+data class AmusementIncidentCloseRequest(val idempotencyKey: String, val resolution: String, val operatorNote: String? = null)
+
+/** 第十八批裁决 97⑮：改登记设备（POST .../incidents/{id}/device-change），deviceId 为空即整个项目（不发），reason 为修改理由。 */
+@Serializable
+data class AmusementIncidentDeviceChangeRequest(val idempotencyKey: String, val deviceId: String? = null, val reason: String)
 
 // 游乐检修主管确认恢复 POST .../maintenance-records/{id}/confirm-resume
 // 注意：此处用 remark（非 operator_note）。
@@ -737,6 +785,32 @@ fun entitlementStatusZh(status: String?): String = when (status) {
 val LEAVE_TYPE_LABELS: Map<String, String> = linkedMapOf("personal" to "事假", "sick" to "病假", "comp" to "调休", "annual" to "年假")
 
 fun leaveTypeZh(type: String?): String = type?.let { LEAVE_TYPE_LABELS[it] ?: it } ?: "-"
+
+/** 第十八批 CV 段第 444 条 444-R3：游乐事件类型（工作手机只登记、只列事故与设备故障）。 */
+fun amusementIncidentTypeZh(type: String?): String = when (type) {
+  "accident" -> "事故"
+  "fault" -> "设备故障"
+  else -> type ?: "-"
+}
+
+/** 第十八批裁决 97⑬（ENUM:149 安全严重度「提醒、警告、阻断、重大」）：游乐事故严重度，存值 low、medium、high、critical。 */
+fun amusementSeverityZh(severity: String?): String = when (severity) {
+  "low" -> "提醒"
+  "medium" -> "警告"
+  "high" -> "阻断"
+  "critical" -> "重大"
+  else -> severity ?: "-"
+}
+
+/** 444-R3：游乐事件状态（已登记、处理中、待外部、已处理、已关闭）。 */
+fun amusementIncidentStatusZh(status: String?): String = when (status) {
+  "created" -> "已登记"
+  "processing" -> "处理中"
+  "pending_external" -> "待外部"
+  "resolved" -> "已处理"
+  "closed" -> "已关闭"
+  else -> status ?: "-"
+}
 
 /** 服务单六态（V213 chk_svc_order_status）：created、paid 同后台「服务点单」页，其余同员工端原词。 */
 fun serviceOrderStatusZh(status: String?): String = when (status) {

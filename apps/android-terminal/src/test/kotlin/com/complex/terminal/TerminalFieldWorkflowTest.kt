@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -197,6 +197,105 @@ class TerminalFieldWorkflowTest {
     val view = api.getAmusementInspectionPoints("amu-1")
     assertEquals("mbf_1", view.walk.single().backfillId)
     assertEquals(listOf("1" to "approved", "2" to "pending"), view.backfills.map { it.targetPart to it.status })
+  }
+
+  // 第十八批 CV 段第 444 条 444-R3（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」）：工作手机登记游乐设备故障走 POST /api/v1/amusement/incidents，
+  // 蛇形键带项目、事件类型、设备码、严重度与渠道 staff_work_phone；处理、关闭分别走 .../actions、.../close。
+  // 第十八批裁决 97⑪⑫⑬：设备故障不分级、不带严重度；事故可带关联设备码、照片编号与改早的发生时刻。
+  @Test
+  fun amusementIncidentCreateSendsSnakeKeys() {
+    val captured = mutableListOf<StubHttpClient.Captured>()
+    val api = newApi { req ->
+      captured += req
+      okJson("""{"id":"ami_1","project_id":"amu-1","device_id":"RIDE-1","severity":"high","incident_type":"fault","status":"created","title":"制动器异响"}""")
+    }
+
+    val created = api.createAmusementIncident(AmusementIncidentCreateRequest("k-1", "amu-1", "fault", "RIDE-1", null, "制动器异响", "运行中制动器异响，已停机"))
+    api.addAmusementIncidentAction("ami_1", AmusementIncidentActionRequest("k-2", "processing", "已到场"))
+    api.closeAmusementIncident("ami_1", AmusementIncidentCloseRequest("k-3", "已更换制动片"))
+    api.createAmusementIncident(AmusementIncidentCreateRequest("k-4", "amu-1", "accident", "RIDE-1", "medium", "游客摔倒", "排队区游客摔倒",
+      occurredAt = "2026-12-04T06:00:00Z", evidenceAttachmentIds = listOf("att_1")))
+
+    assertEquals(listOf("/api/v1/amusement/incidents", "/api/v1/amusement/incidents/ami_1/actions", "/api/v1/amusement/incidents/ami_1/close",
+      "/api/v1/amusement/incidents"), captured.map { it.path })
+    val body = captured[0].body
+    assertTrue("\"project_id\":\"amu-1\"" in body, body)
+    assertTrue("\"incident_type\":\"fault\"" in body, body)
+    assertTrue("\"device_id\":\"RIDE-1\"" in body, body)
+    assertFalse("\"severity\"" in body, body)
+    assertTrue("\"reported_channel\":\"staff_work_phone\"" in body, body)
+    assertTrue("\"idempotency_key\":\"k-1\"" in body, body)
+    assertEquals("fault", created.incidentType)
+    assertTrue("\"target_status\":\"processing\"" in captured[1].body, captured[1].body)
+    assertTrue("\"resolution\":\"已更换制动片\"" in captured[2].body, captured[2].body)
+    val accident = captured[3].body
+    assertTrue("\"device_id\":\"RIDE-1\"" in accident, accident)
+    assertTrue("\"evidence_attachment_ids\":[\"att_1\"]" in accident, accident)
+    assertTrue("\"occurred_at\":\"2026-12-04T06:00:00Z\"" in accident, accident)
+  }
+
+  // 第十八批裁决 97⑩⑮（答复 10「另可选「整个项目」」；答复 15「主管可以修改登记的设备」）：改登记设备走 POST .../incidents/{id}/device-change，
+  // 蛇形键带请求编号、设备码与理由；改成整个项目时不带 device_id。
+  @Test
+  fun amusementIncidentDeviceChangeSendsSnakeKeys() {
+    val captured = mutableListOf<StubHttpClient.Captured>()
+    val api = newApi { req ->
+      captured += req
+      okJson("""{"id":"ami_1","project_id":"amu-1","severity":"high","incident_type":"fault","status":"created","title":"制动器异响"}""")
+    }
+
+    val moved = api.changeAmusementIncidentDevice("ami_1", AmusementIncidentDeviceChangeRequest("k-1", "GATE-2", "现场核实是闸机故障"))
+    api.changeAmusementIncidentDevice("ami_1", AmusementIncidentDeviceChangeRequest("k-2", reason = "全线控制柜跳闸"))
+
+    assertEquals(List(2) { "/api/v1/amusement/incidents/ami_1/device-change" }, captured.map { it.path })
+    val body = captured[0].body
+    assertTrue("\"idempotency_key\":\"k-1\"" in body, body)
+    assertTrue("\"device_id\":\"GATE-2\"" in body, body)
+    assertTrue("\"reason\":\"现场核实是闸机故障\"" in body, body)
+    assertFalse("\"device_id\"" in captured[1].body, captured[1].body)
+    assertTrue("\"reason\":\"全线控制柜跳闸\"" in captured[1].body, captured[1].body)
+    assertEquals("fault", moved.incidentType)
+  }
+
+  // 第十八批裁决 97⑩（答复 10「检修单写项目」）：检修屏选「整个项目」即项目级检修，请求不带 device_id，本机事件记「整个项目」。
+  @Test
+  fun amusementMaintenanceWithoutDeviceOmitsDeviceId() {
+    val bodies = mutableListOf<String>()
+    val api = newApi { req ->
+      bodies += req.body
+      okJson("""{"id":"mr-2","status":"pending_confirm"}""")
+    }
+    api.terminalType = "staff_work_phone"
+    val store = storeWithSessionAndBinding()
+
+    TerminalWorkflow(api, store).submitAmusementMaintenance(projectId = "proj-1", deviceId = null, maintenanceVendorId = "sup-1",
+      engineerName = "张工", result = "pass")
+
+    assertFalse("\"device_id\"" in bodies.single(), bodies.single())
+    assertTrue(store.pendingEvents().any { it.eventType == "terminal.amusement.maintenance.submitted" && it.payload["deviceId"] == "整个项目" })
+  }
+
+  // 444-R3：事件列表解析事件类型与状态；类型、状态中文名不含英文。
+  @Test
+  fun amusementIncidentListParsesTypeAndStatus() {
+    val api = newApi {
+      okJson("""{"items":[{"id":"ami_2","project_id":"amu-1","severity":"critical","incident_type":"accident","status":"pending_external","title":"游客摔倒","occurred_at":"2026-11-24T02:00:00Z"}],"page":1,"page_size":50,"total":1}""")
+    }
+
+    val rows = api.listAmusementIncidents()
+
+    assertEquals(listOf("accident" to "pending_external"), rows.map { it.incidentType to it.status })
+    assertEquals("事故", amusementIncidentTypeZh("accident"))
+    assertEquals("设备故障", amusementIncidentTypeZh("fault"))
+    listOf("created", "processing", "pending_external", "resolved", "closed").forEach {
+      assertFalse(Regex("[A-Za-z]").containsMatchIn(amusementIncidentStatusZh(it)), it)
+    }
+  }
+
+  // 第十八批裁决 97⑬（ENUM:149 安全严重度「提醒、警告、阻断、重大」）：事故严重度中文名，对应存值 low、medium、high、critical，不含英文。
+  @Test
+  fun amusementSeverityUsesSafetyLevels() {
+    assertEquals(listOf("提醒", "警告", "阻断", "重大"), listOf("low", "medium", "high", "critical").map(::amusementSeverityZh))
   }
 
   // 第十八批 CF 段第 409 条 409-R3（BSM:1267「超过时仅告警提示、仍可放行」）：游乐核销结果带回已达运营容量标记，屏上多提示一行。

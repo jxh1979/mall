@@ -12,6 +12,7 @@ import com.complex.platform.facility.dto.FacilityInspectionRecheckConfirmRequest
 import com.complex.platform.facility.dto.FacilityInspectionRecordSubmitRequest;
 import com.complex.platform.facility.dto.FacilityInspectionTaskRequest;
 import com.complex.platform.facility.dto.FacilityInspectionTemplateRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,6 +30,9 @@ public class FacilityInspectionController {
     private final FacilityInspectionService service;
     private final AuthorizationService authorizationService;
     private final AuditedOperationExecutor operations;
+    /** 第十八批 CV 段第 427 条：主管把轻记录转整改工单（字段注入，不改既有构造；单测直接 new 时为空）。 */
+    @Autowired(required = false)
+    private FacilityInspectionConvertService convertService;
 
     // 第十八批 N 段第 124 条 124-R3（PGM L738）：写口任一步失败（权限、校验、状态冲突）经 AuditedOperationExecutor.recordingFailure
     // 落 OpenAPI 声明的 x-audit-event-failure 再原样抛出；成功事件照旧由服务层写。
@@ -140,9 +144,27 @@ public class FacilityInspectionController {
         String key = request == null ? null : request.idempotencyKey();
         return ApiResponse.ok(operations.recordingFailure("facility.inspection_task_close_failed", "facility.inspection.manage",
                 "facility_inspection_task", taskId, key, () -> {
-                    authorizationService.requirePermission(PERM);
+                    // 第十八批 CV 段 A-08②：待办已升级给当前账号（直接上级）的，不持楼宇巡检权限也能确认（见 FacilityInspectionService#escalatedToCurrentActor）。
+                    if (!service.escalatedToCurrentActor(taskId)) {
+                        authorizationService.requirePermission(PERM);
+                    }
                     requireIdempotencyKey(key);
                     return service.supervisorConfirm(taskId, request);
+                }));
+    }
+
+    /** 第十八批 CV 段第 427 条（第十八批裁决 97①）：主管在发现异常（轻记录）待确认的任务上转整改工单；闸同主管确认（含 A-08② 升级对象放行）。 */
+    @PostMapping("/tasks/{task_id}/convert-to-work-order")
+    public ApiResponse<FacilityInspectionTaskRecord> convertToWorkOrder(
+            @PathVariable("task_id") String taskId, @RequestBody @jakarta.validation.Valid FacilityInspectionRecheckConfirmRequest request) {
+        String key = request == null ? null : request.idempotencyKey();
+        return ApiResponse.ok(operations.recordingFailure("facility.inspection_task_convert_failed", "facility.inspection.manage",
+                "facility_inspection_task", taskId, key, () -> {
+                    if (!service.escalatedToCurrentActor(taskId)) {
+                        authorizationService.requirePermission(PERM);
+                    }
+                    requireIdempotencyKey(key);
+                    return convertService.convertToWorkOrder(taskId, request);
                 }));
     }
 

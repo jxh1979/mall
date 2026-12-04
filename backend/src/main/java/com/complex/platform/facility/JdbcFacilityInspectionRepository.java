@@ -205,6 +205,14 @@ class JdbcFacilityInspectionRepository implements FacilityInspectionRepository {
     }
 
     @Override
+    public boolean confirmTodoEscalatedTo(String taskId, String userId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM facility_inspection_confirm_todos
+                                WHERE task_id = :task_id AND escalated_at IS NOT NULL AND :user_id = ANY (escalated_to))
+                """, new MapSqlParameterSource("task_id", taskId).addValue("user_id", userId), Boolean.class));
+    }
+
+    @Override
     public void insertRecord(FacilityInspectionRecordRecord r) {
         jdbcTemplate.update("""
                 INSERT INTO facility_inspection_records (id, task_id, result, photos, qr_code, gps_lat, gps_lng,

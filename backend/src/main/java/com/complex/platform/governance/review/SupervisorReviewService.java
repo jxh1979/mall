@@ -1031,6 +1031,9 @@ public class SupervisorReviewService {
     static final String MONEY_GRANT_REQUEST_ACTION = "access.grant_request.money";
     // 第十八批 T 段第 157 条 157-R5（第十八批裁决 37「包厢关台时没付清就发经理待办，超时按通用时限升级」）：包厢关台未付清待办的审批类型（不建复核单）。
     public static final String BAR_UNPAID_CLOSE_ACTION = "bar.bill.unpaid_close";
+    // 第十八批 CV 段第 427 条（第十八批裁决 97②「超过可配天数（出厂默认例如 3 天）先提醒主管，再超期升级给他的直接上级」）：楼宇巡检轻记录待主管确认的
+    // 待办按此类型定提醒与升级期限（不建复核单，不涉钱出厂 3 个工作日）。
+    public static final String FACILITY_INSPECTION_CONFIRM_ACTION = "facility.inspection.supervisor_confirm";
     // 204-R1：授权侧不在代码内策略、也不在准入闸策略表里的授权动作名（AccessService 建单所用），一并列进审批时限清单。
     private static final List<String> ACCESS_REVIEW_ACTIONS = List.of(MONEY_GRANT_REQUEST_ACTION, "access.scope_change",
             "access.scope_change.money", "access.role_viewable_projects.reduce");
@@ -1058,7 +1061,7 @@ public class SupervisorReviewService {
 
     /**
      * 204-R1（PGM:529「按审批类型可配」；PGM:536 合同三类随清单一并可改）：审批类型＝代码内复核策略的动作类型（不含授权档位模板 permission_grant_l1～l3，
-     * 它们不是被审批的动作）∪ 准入闸策略表启用中的阻断策略的动作类型 ∪ 授权侧四个授权动作 ∪ 包厢关台未付清确认，按动作类型排序；
+     * 它们不是被审批的动作）∪ 准入闸策略表启用中的阻断策略的动作类型 ∪ 授权侧四个授权动作 ∪ 包厢关台未付清确认 ∪ 楼宇巡检主管确认（第十八批裁决 97②），按动作类型排序；
      * 后台改过的取所存时限与上下限，否则出厂（上下限 1～30）。
      */
     public List<ApprovalDeadline> listApprovalDeadlines() {
@@ -1068,6 +1071,7 @@ public class SupervisorReviewService {
         policies.stream().map(SupervisorReviewPolicyRecord::actionType).filter(type -> !type.startsWith("permission_grant_l")).forEach(types::add);
         types.addAll(ACCESS_REVIEW_ACTIONS);
         types.add(BAR_UNPAID_CLOSE_ACTION);
+        types.add(FACILITY_INSPECTION_CONFIRM_ACTION);
         return types.stream().map(type -> {
             int factory = factoryWorkingDays(type);
             SupervisorReviewRepository.ApprovalDeadlineSetting setting = saved.get(type);

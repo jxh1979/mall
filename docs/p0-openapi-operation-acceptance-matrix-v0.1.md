@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.24
+# P0 OpenAPI Operation 验收矩阵 V1.25
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1442 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1446 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -548,6 +548,7 @@
 | amusement | `GET` | `/api/v1/amusement/projects/{id}/devices/classification-changes` | `listAmusementDeviceClassChanges` | 查询游乐项目设备分级申请与历史 | `-` | `amusement.device.view` | `staff-token` | `project-amusement` | web | 否 | `not_applicable` | `not_applicable` |
 | amusement | `POST` | `/api/v1/amusement/projects/{id}/devices/{device_id}/classification-changes` | `requestAmusementDeviceClassChange` | 申请变更游乐设备分级（经工程或安全复核后生效） | `AmusementDeviceClassChangeRequest` | `amusement.device.manage` | `staff-token` | `project-amusement` | web | 是 | `amusement.device_class.change_submitted` | `amusement.device_class.change_failed` |
 | amusement | `GET` | `/api/v1/amusement/projects/{id}/devices/stops` | `listAmusementDeviceStops` | 查询游乐项目当前停用的设备 | `-` | `amusement.device.view` | `staff-token` | `project-amusement` | web | 否 | `not_applicable` | `not_applicable` |
+| amusement | `GET` | `/api/v1/amusement/projects/{id}/devices/stop-events` | `listAmusementDeviceStopEvents` | 查询游乐项目设备停运与停用记录 | `-` | `amusement.device.view` | `staff-token` | `project-amusement` | web | 否 | `not_applicable` | `not_applicable` |
 | amusement | `POST` | `/api/v1/amusement/projects/{id}/devices/{device_id}/continue-judgements` | `judgeAmusementDeviceContinue` | 判定辅助设备停用后项目能否继续运行（留痕） | `AmusementDeviceContinueJudgementRequest` | `amusement.device.continue_judge` | `staff-token` | `project-amusement` | web | 是 | `amusement.device.continue_judged` | `amusement.device.continue_judge_failed` |
 | bar | `PUT` | `/api/v1/bar/tables/{table_id}/space` | `assignBarTableSpace` | 卡座/桌台空间指派（回填） | `BarTableSpaceAssignmentRequest` | `bar.table.manage` | `staff-token` | `project-bar-table` | web | 是 | `bar.table_space.assigned` | `bar.table_space.assign_failed` |
 | bar | `GET` | `/api/v1/bar/tables/without-space` | `listBarTablesWithoutSpace` | 未回填空间的卡座/桌台清单 | `-` | `bar.table.manage` | `staff-token` | `project-bar-table` | web | 否 | `bar.table_space_backlog.viewed` | `bar.table_space_backlog.view_failed` |
@@ -601,10 +602,12 @@
 | bar | `POST` | `/api/v1/bar/production-tickets/{ticket_id}/transition` | `transitionBarProductionTicket` | 流转出品工单状态 | `object` | `bar.production_ticket.manage` | `staff-token` | `project-bar-table` | web | 是 | `bar.production_ticket.transition` | `bar.production_ticket.transition_failed` |
 | amusement | `POST` | `/api/v1/amusement/queue-entries/{id}/status` | `changeAmusementQueueEntryStatus` | 变更游乐排队记录状态 | `object` | `amusement.queue.manage` | `staff-token` | `project-amusement` | staff_work_phone | 是 | `amusement.queue_entry.status_change` | `amusement.queue_entry.status_change_failed` |
 | amusement | `POST` | `/api/v1/amusement/reservations/{id}/status` | `changeAmusementReservationStatus` | 变更游乐预约状态 | `object` | `amusement.reservation.manage` | `staff-token` | `project-amusement` | staff_work_phone | 是 | `amusement.reservation.status_change` | `amusement.reservation.status_change_failed` |
-| amusement | `GET` | `/api/v1/amusement/incidents` | `listAmusementIncidents` | 查询游乐安全事件列表 | `-` | `amusement.incident.view` | `staff-token` | `project-amusement` | staff_work_phone | 否 | `amusement.incident.list` | `not_applicable` |
-| amusement | `POST` | `/api/v1/amusement/incidents` | `createAmusementIncident` | 上报游乐安全事件 | `object` | `amusement.incident.create` | `staff-token` | `project-amusement` | staff_work_phone | 是 | `amusement.incident.create` | `amusement.incident.create_failed` |
-| amusement | `POST` | `/api/v1/amusement/incidents/{incidentId}/actions` | `addAmusementIncidentAction` | 添加事件处置动作/流转状态 | `object` | `amusement.incident.process` | `staff-token` | `project-amusement` | staff_work_phone | 是 | `amusement.incident.action` | `amusement.incident.action_failed` |
-| amusement | `POST` | `/api/v1/amusement/incidents/{incidentId}/close` | `closeAmusementIncident` | 关闭游乐安全事件 | `object` | `amusement.incident.close` | `staff-token` | `project-amusement` | staff_work_phone | 是 | `amusement.incident.close` | `amusement.incident.close_failed` |
+| amusement | `GET` | `/api/v1/amusement/incidents` | `listAmusementIncidents` | 查询游乐安全事件列表 | `-` | `amusement.incident.view` | `staff-token` | `project-amusement` | staff_work_phone, web | 否 | `amusement.incident.list` | `not_applicable` |
+| amusement | `POST` | `/api/v1/amusement/incidents` | `createAmusementIncident` | 上报游乐安全事件 | `object` | `amusement.incident.create` | `staff-token` | `project-amusement` | staff_work_phone, web | 是 | `amusement.incident.create` | `amusement.incident.create_failed` |
+| amusement | `POST` | `/api/v1/amusement/incidents/{incidentId}/actions` | `addAmusementIncidentAction` | 添加事件处置动作/流转状态 | `object` | `amusement.incident.process` | `staff-token` | `project-amusement` | staff_work_phone, web | 是 | `amusement.incident.action` | `amusement.incident.action_failed` |
+| amusement | `POST` | `/api/v1/amusement/incidents/{incidentId}/close` | `closeAmusementIncident` | 关闭游乐安全事件 | `object` | `amusement.incident.close` | `staff-token` | `project-amusement` | staff_work_phone, web | 是 | `amusement.incident.close` | `amusement.incident.close_failed` |
+| amusement | `POST` | `/api/v1/amusement/incidents/{incidentId}/approve-reopen` | `approveAmusementIncidentReopen` | 事故暂停后批准恢复营业 | `StatusChangeRequest` | `amusement.safety_inspection.approve_reopen` | `staff-token` | `project-amusement` | web | 是 | `amusement.incident.reopened` | `amusement.incident.reopen_rejected` |
+| amusement | `POST` | `/api/v1/amusement/incidents/{incidentId}/device-change` | `changeAmusementIncidentDevice` | 修改设备故障的登记设备 | `object` | `amusement.maintenance.confirm` | `staff-token` | `project-amusement` | staff_work_phone, web | 是 | `amusement.incident.device_changed` | `amusement.incident.device_change_failed` |
 | amusement | `GET` | `/api/v1/amusement/safety-notices` | `listAmusementSafetyNotices` | 查询游乐安全告知列表 | `-` | `amusement.safety_notice.view` | `staff-token` | `project-amusement` | staff_work_phone | 否 | `amusement.safety_notice.list` | `not_applicable` |
 | amusement | `POST` | `/api/v1/amusement/safety-notices` | `createAmusementSafetyNotice` | 创建游乐安全告知/免责须知 | `object` | `amusement.safety_notice.manage` | `staff-token` | `project-amusement` | staff_work_phone | 是 | `amusement.safety_notice.create` | `amusement.safety_notice.create_failed` |
 | amusement | `POST` | `/api/v1/amusement/safety-notices/{noticeId}/acknowledgements` | `acknowledgeAmusementSafetyNotice` | 登记安全告知签字确认（免责确认） | `object` | `amusement.waiver.acknowledge` | `staff-token` | `project-amusement` | staff_work_phone | 是 | `amusement.waiver.acknowledge` | `amusement.waiver.acknowledge_failed` |
@@ -840,6 +843,7 @@
 | facility | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/records` | `submitFacilityInspectionRecord` | 提交巡检记录 | `FacilityInspectionRecordSubmitRequest` | `facility.inspection.manage` | `staff-token` | `platform` | web | 是 | `facility.inspection_record_submitted` | `facility.inspection_record_submit_failed` |
 | facility | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/recheck` | `recheckFacilityInspectionTask` | 复查整改后的巡检任务 | `FacilityInspectionActionRequest` | `facility.inspection.manage` | `staff-token` | `platform` | web | 是 | `facility.inspection_task_rechecked` | `facility.inspection_task_recheck_failed` |
 | facility | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/supervisor-confirm` | `confirmFacilityInspectionSupervisor` | 主管确认巡检任务关闭 | `FacilityInspectionActionRequest` | `facility.inspection.manage` | `staff-token` | `platform` | web | 是 | `facility.inspection_task_closed` | `facility.inspection_task_close_failed` |
+| facility | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/convert-to-work-order` | `convertFacilityInspectionToWorkOrder` | 主管将巡检轻记录转整改工单 | `FacilityInspectionActionRequest` | `facility.inspection.manage` | `staff-token` | `platform` | web | 是 | `facility.inspection_task_converted` | `facility.inspection_task_convert_failed` |
 | energy | `GET` | `/api/v1/energy/meters` | `listEnergyMeters` | 表计列表 | `-` | `energy.meter.manage` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | energy | `POST` | `/api/v1/energy/meters` | `createEnergyMeter` | 创建能源表计 | `EnergyMeterRequest` | `energy.meter.manage` | `staff-token` | `platform` | web | 是 | `energy.meter_saved` | `energy.meter_save_failed` |
 | energy | `POST` | `/api/v1/energy/meters/{meter_id}` | `updateEnergyMeter` | 更新能源表计 | `EnergyMeterRequest` | `energy.meter.manage` | `staff-token` | `platform` | web | 否 | `energy.meter_saved` | `energy.meter_save_failed` |

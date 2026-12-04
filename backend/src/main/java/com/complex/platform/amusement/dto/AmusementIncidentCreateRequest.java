@@ -17,6 +17,8 @@ public record AmusementIncidentCreateRequest(
         String description,
         String reportedByUserId,
         String reportedChannel,
-        Instant occurredAt
+        Instant occurredAt,
+        // 第十八批 CV 段第 444 条 444-R1（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」）：accident 事故、fault 设备故障，不传即 accident。
+        String incidentType
 ) {
 }

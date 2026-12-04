@@ -170,6 +170,7 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
                     :occurred_at, :resolution, :closed_at, CAST(:evidence_attachment_ids AS jsonb), :created_at, :updated_at, :merchant_id
                 )
                 ON CONFLICT (id) DO UPDATE SET
+                    device_id = EXCLUDED.device_id,
                     status = EXCLUDED.status,
                     resolution = EXCLUDED.resolution,
                     closed_at = EXCLUDED.closed_at,
@@ -184,11 +185,11 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
         jdbcTemplate.update("""
                 INSERT INTO amusement_incident_actions (
                     id, incident_id, action_type, from_status, to_status, operator_user_id,
-                    operator_note, evidence_attachment_ids, created_at
+                    operator_note, evidence_attachment_ids, created_at, from_device_id, to_device_id
                 )
                 VALUES (
                     :id, :incident_id, :action_type, :from_status, :to_status, :operator_user_id,
-                    :operator_note, CAST(:evidence_attachment_ids AS jsonb), :created_at
+                    :operator_note, CAST(:evidence_attachment_ids AS jsonb), :created_at, :from_device_id, :to_device_id
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     incident_id = EXCLUDED.incident_id,
@@ -206,7 +207,7 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
     public List<AmusementIncidentActionRecord> findIncidentActionsByIncidentId(String incidentId) {
         return jdbcTemplate.query("""
                 SELECT id, incident_id, action_type, from_status, to_status, operator_user_id,
-                       operator_note, evidence_attachment_ids, created_at
+                       operator_note, evidence_attachment_ids, created_at, from_device_id, to_device_id
                   FROM amusement_incident_actions
                  WHERE incident_id = :incident_id
                  ORDER BY created_at ASC, id
@@ -256,6 +257,21 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
                  WHERE id = :id
                    AND open_status = 'paused'
                    AND auto_paused_reason = 'hard_capacity'
+                """, new MapSqlParameterSource().addValue("id", projectId));
+        return updated == 1;
+    }
+
+    /** 第十八批裁决 97⑭：事故暂停（safety_incident）的项目经主管批准恢复营业改回 open，清空暂停原因。 */
+    @Override
+    public boolean reopenProjectIfIncidentPaused(String projectId) {
+        int updated = jdbcTemplate.update("""
+                UPDATE amusement_projects
+                   SET open_status = 'open',
+                       auto_paused_reason = NULL,
+                       updated_at = NOW()
+                 WHERE id = :id
+                   AND open_status = 'paused'
+                   AND auto_paused_reason = 'safety_incident'
                 """, new MapSqlParameterSource().addValue("id", projectId));
         return updated == 1;
     }
@@ -332,7 +348,9 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
                 .addValue("operator_user_id", record.operatorUserId())
                 .addValue("operator_note", record.operatorNote())
                 .addValue("evidence_attachment_ids", writeJson(record.evidenceAttachmentIds()))
-                .addValue("created_at", timestampWithTimeZone(record.createdAt()));
+                .addValue("created_at", timestampWithTimeZone(record.createdAt()))
+                .addValue("from_device_id", record.fromDeviceId())
+                .addValue("to_device_id", record.toDeviceId());
     }
 
     private AmusementSafetyNoticeRecord mapNotice(ResultSet resultSet, int rowNumber) throws SQLException {
@@ -390,7 +408,9 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
                 resultSet.getString("operator_user_id"),
                 resultSet.getString("operator_note"),
                 readStringList(resultSet.getString("evidence_attachment_ids")),
-                resultSet.getTimestamp("created_at").toInstant()
+                resultSet.getTimestamp("created_at").toInstant(),
+                resultSet.getString("from_device_id"),
+                resultSet.getString("to_device_id")
         );
     }
 

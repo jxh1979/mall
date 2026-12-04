@@ -1,16 +1,16 @@
-# 游乐设施运营系统开发设计文档 V0.22
+# 游乐设施运营系统开发设计文档 V0.23
 
 > **口径修订（2026-08-06 R10）：「人工放行」已废止**——ENUM「核销记录状态」条 明确「**系统不提供人工放行：核销要么成功、要么拒绝或失败，任何岗位、任何权限都不能以人工方式让一笔不满足规则的核销通过**」（DEC-CFG-2026-08-03-12 / DEC-R6-08）。本文原有的「人工放行」流程（§6.5）、表 `AmusementManualOverride`、状态取值 `manual_override`、端点 `/api/v1/amusement/manual-overrides`、权限点 `amusement.verification.override`、事件 `amusement.verification_overridden`、指标与页面入口**一律废止**，废止处就地标注；已实现的表、端点与取值待代码轮下线，期间不得新增调用、不得新写入。
 
 > **口径修订（2026-08-06 R10）：「场次容量／三维度容量」已废止**——BSM「容量控制」条 明确「**只按单个游乐项目的实时在玩人数控制容量，不再按场次/时段或点位/设备另设容量；排队人数不占用容量**」（DEC-R5-2026-08-04-04；R8 用户裁决 D-02）。本文原「按项目 + 场次/时段 + 点位/设备三维度取最小可放行余量」的容量判定口径**整体废止**，一律改为「**项目容量（实时在玩人数）**」单维；双阈值不变（运营容量软上限告警放行、安全容量硬上限阻断并自动停运）。`amusement_capacity_config`、`amusement_capacity_snapshot` 的场次维与点位/设备维字段待代码轮下线，期间不得据以新增受控维度。
 
-> 版本：V0.22 ｜ 最后更新：2026-11-24 ｜ 迁移证据：保留历史迁移记录；TK-17/18 新增 V483/V484/V487 ｜ 状态：现行；本批同步单项目容量、营业日配置与实际结束实现，未完成项仍单列。
+> 版本：V0.23 ｜ 最后更新：2026-11-24 ｜ 迁移证据：保留历史迁移记录；TK-17/18 新增 V483/V484/V487 ｜ 状态：现行；本批同步单项目容量、营业日配置与实际结束实现，未完成项仍单列。
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 >
 > **M07 收口（2026-09-01）**：现行容量仅为单项目实时在玩人数；电子预约排队、人工放行、离线游乐核销、场次/点位设备容量均为已废止待下线实现。补出场自动扣减、设备关键/辅助分级、点位顺序巡检、全园故障、营业日/项目时区、游乐商户隔离和结算输出；代码事实核到 V385。
 >
-> **M07 二轮复审（2026-09-01，V0.03）**：P1 增强只保留动态容量；事故/故障/投诉记录、设备状态和现场核验留痕按现行业务承接。`approveReopen` 当前只联动 `maintenance/closed → open`，对 `paused` 不强制翻转，完整恢复闭环仍有代码缺口。
+> **M07 二轮复审（2026-09-01，V0.03）**：P1 增强只保留动态容量；事故/故障/投诉记录、设备状态和现场核验留痕按现行业务承接。`approveReopen` 当前只联动 `maintenance/closed → open`，对 `paused` 不强制翻转，完整恢复闭环仍有代码缺口。第十八批裁决 97⑭：阻断、重大事故自动暂停（`paused`、`auto_paused_reason=safety_incident`）改由 `approveAmusementIncidentReopen` 主管批准恢复（见 §5.1.1、§8.8），巡检 `approveReopen` 本身仍不翻 `paused`。
 >
 > **M07 三轮复审（2026-09-01，V0.04）**：游乐报表按现行 P0 经营看板承接；P2 增强仍严格限定为客流预测、自动调度、智能安全预警、游客体验分析。
 >
@@ -170,6 +170,7 @@ stateDiagram-v2
 - 唯一恢复路径：先提交检修记录（`amusement_maintenance_record.result = pass`），再由主管执行"主管确认恢复营业"（`supervisor_confirmed_by` 非空、写入 `confirmed_at`），系统据此把 `resume_business_at` 置当前时间并允许 `maintenance → open`。
 - 检修记录 `result = fail` 或主管未确认时，状态保持 `maintenance`/`abnormal`/`paused`，核销 API 一律拒绝（失败原因 `project_closed`/`project_not_allowed`）。
 - 同一约束适用于 `abnormal → open`：必须有复核/主管确认动作留痕。
+- 事故自动暂停的 `paused → open`（第十八批裁决 97⑭）：阻断、重大事故自动暂停（`auto_paused_reason=safety_incident`）的项目不自动恢复，须主管批准恢复营业（`POST /api/v1/amusement/incidents/{incidentId}/approve-reopen`）：与硬超容自动恢复同一套开放判定，登记或处理过这起事故的人不能批（最高权限本人除外）；只把 `paused` 且原因为 `safety_incident` 的项目改回 `open` 并清空原因，否则 409 `PROJECT_NOT_INCIDENT_PAUSED`。
 
 ### 5.2 场次状态机
 
@@ -389,7 +390,7 @@ stateDiagram-v2
 4. 分类或依赖关系变更须经工程或安全审批。项目上线后把关键设备降为辅助设备，只能在项目停运后生效；普通管理员或运营人员不得直接降级。
 5. 停用设备完成合格巡检后才可放行；涉及项目恢复时仍须经过主管确认。
 
-> 实现现状（第十八批 CF 段第 405、406、407 条，2026-11-24）：开放判定（`evaluateOpenEligibility`）的巡检一段由 `AmusementInspectionDayGate` 承担——当日从上一个闭店时点（出厂 07:00，第十八批裁决 84）起算须有已提交、合格、无须或已获主管批准恢复的巡检，任一巡检未复检或待主管批准即报 `SAFETY_REOPEN_PENDING`；设备停用范围由 `AmusementDeviceStopScope` 按分级判（`CRITICAL_DEVICE_STOPPED`、`AUXILIARY_DEVICE_STOPPED`，分级未生效的设备超期照旧整项目报 `SAFETY_INSPECTION_EXPIRED`），替代原「指定设备周期校验」与「在役设备超期兜底」两段；分级申请与复核由 `AmusementDeviceClassService`（V769 `amusement_device_class_changes`），辅助设备继续运行判定由 `AmusementDeviceContinueJudgementService`（`amusement_device_continue_judgements`）。故障停用来源未接（待开发清单第 444 条），停运与停用事件分别落库未做（待开发清单第 443 条）。
+> 实现现状（第十八批 CF 段第 405、406、407 条，2026-11-24）：开放判定（`evaluateOpenEligibility`）的巡检一段由 `AmusementInspectionDayGate` 承担——当日从上一个闭店时点（出厂 07:00，第十八批裁决 84）起算须有已提交、合格、无须或已获主管批准恢复的巡检，任一巡检未复检或待主管批准即报 `SAFETY_REOPEN_PENDING`；设备停用范围由 `AmusementDeviceStopScope` 按分级判（`CRITICAL_DEVICE_STOPPED`、`AUXILIARY_DEVICE_STOPPED`，分级未生效的设备超期照旧整项目报 `SAFETY_INSPECTION_EXPIRED`），替代原「指定设备周期校验」与「在役设备超期兜底」两段；分级申请与复核由 `AmusementDeviceClassService`（V769 `amusement_device_class_changes`），辅助设备继续运行判定由 `AmusementDeviceContinueJudgementService`（`amusement_device_continue_judgements`）。第十八批 CV 段第 444 条 444-R2 起 `AmusementDeviceStopScope` 接入故障来源（设备有登记的设备故障、且还没同时有故障之后填写并经主管确认的检修与该检修填写之后的合格巡检（这台的设备级巡检，或项目配了点位时的项目级巡检；放行定义 `AmusementDeviceStopScope.RELEASE`，第十八批裁决 97⑦）即停用该台，原因 `fault`，故障单状态不影响；登记为整个项目（`device_id` 为空）的故障未放行另报项目级原因 `PROJECT_FAULT_STOPPED`（`AmusementDeviceStopScope.openProjectFault`，放行为不写设备的项目级检修经主管确认加其后项目级合格巡检），主管改过登记设备的故障在现设备上从改的那一刻起拦（`AmusementDeviceStopScope.BLOCK_START`），第十八批裁决 97⑩⑮）；第 443 条 443-R1 起停运与停用事件由 `AmusementDeviceStopEventRecorder` 在 `AmusementInspectionTaskJob` 每轮补记（V829 `amusement_device_stop_events`，见 §7.9）。
 
 ### 6.7 事故处理流程
 
@@ -567,6 +568,8 @@ stateDiagram-v2
 
 > V143 已创建 `amusement_devices`、为巡检记录增补 `device_id` 并创建 `amusement_inspection_tasks`。`AmusementInspectionTaskJob` 和 `generateDueInspectionTasks` 已实现；调度在配置未提供时默认关闭，`application-prod.yml` 已显式开启。设备关键/辅助分类与依赖关系两列由 V769 落地（第十八批 CF 段第 407 条）；分级申请与复核留痕（申请人、复核人、理由、生效时间、历史）在同迁移建的 `amusement_device_class_changes`，关键降辅助在项目开着时批准被拒；辅助设备继续运行判定在 `amusement_device_continue_judgements`。
 
+> 第十八批 CV 段第 443 条（V829）新建 `amusement_device_stop_events`（关键设备停运与辅助设备停用事件）：`id`、`project_id`、`device_id`（`amusement_devices.id`）、`device_code`、`stop_kind`（`critical` 停运、`auxiliary` 停用）、`reasons`（jsonb 数组：`expired`、`inspection_failed`、`fault`）、`stopped_at`（停用起点）、`project_stopped`（最后一次处置：真＝整项目停止新增核销并停止运行）、`project_stop_started_at`、`project_stop_ended_at`（整项目停止运行起止，第十八批裁决 97⑥：起点只记第一次——辅助设备与依赖的关键设备取停用起点，不依赖的关键设备取另一台关键设备也停用的时刻；解除只记最后一次——辅助设备取由停止改为可继续运行的那条判定时刻（重复判可继续运行不改），不依赖的关键设备取另一台关键设备恢复时刻，恢复时仍整项目停的取恢复时刻；仍整项目停止的解除为空）、`judgement_id`（辅助设备停用起点之后最新一条继续运行判定）、`recorded_at`、`recovered_at`（为空即仍停用）、`recovery_inspection_id`、`recovery_approved_by`；同一设备只许一条未恢复事件（部分唯一索引）。只记分级已生效、且做过第一次合格巡检的设备（第十八批裁决 97⑤），由 `AmusementDeviceStopEventRecorder.sync` 在巡检到期作业每轮写，读路径不写；`listAmusementDeviceStopEvents` 按项目读。
+
 ### 7.10 amusement_device_statuses
 
 > V014 当前只有设备状态快照表，没有 `amusement_device_status_log` 历史表；状态变化历史以审计事件承载，若后续确需独立表须先进入技术方案与迁移。
@@ -615,7 +618,7 @@ stateDiagram-v2
 
 ### 7.13 amusement_safety_inspections
 
-> **当前迁移事实（M07 核到 V385）**：V014 建主表；V114 已增补 `inspector_id`、`inspection_result`、`abnormal_found`、`abnormal_note`；V143 已增补 `device_id`。恢复审批仍由 `reopen_status` + `amusement_safety_actions` 承载，无独立 `amusement_reopen_approvals` 表。
+> **当前迁移事实（M07 核到 V385）**：V014 建主表；V114 已增补 `inspector_id`、`inspection_result`、`abnormal_found`、`abnormal_note`；V143 已增补 `device_id`。恢复审批仍由 `reopen_status` + `amusement_safety_actions` 承载，无独立 `amusement_reopen_approvals` 表。第十八批 CV 段第 442 条（V828）：`amusement_safety_actions` 加 `operator_id`（提交、整改、复检各记一行操作人，批准恢复营业另记 `approve_reopen` 行）；新建巡检的 `inspector_id` 取提交账号。
 
 真实列（V014 + V114 + V143）：
 
@@ -670,7 +673,7 @@ stateDiagram-v2
 | device_id | varchar(128) | 设备 ID（一体机/游乐设备），可为空 |
 | location_point_id | varchar(64) | 点位 ID |
 | maintenance_vendor_id | varchar(64) | 检修单位，软引用供应链 `suppliers.id`（`supplier_category ∈ {maintenance, service}`，amuse-3） |
-| engineer_id | varchar(64) | 执行工程师 ID，可为空（外部工程师无账号时留空） |
+| engineer_id | varchar(64) | 检修记录填写人：取提交账号，请求体所填不再读取（第十八批 CV 段第 442 条 442-R2）；外部工程师以 `engineer_name` 留痕 |
 | engineer_name | varchar(128) | 工程师姓名（文本留痕，外部工程师场景必填） |
 | maintenance_at | timestamptz | 检修时间 |
 | result | varchar(16) | 检修结果：pass、fail |
@@ -736,19 +739,19 @@ stateDiagram-v2
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | id | varchar(64) | 主键 |
-| project_id / amusement_project_id | varchar(64) | 平台项目与游乐项目关联 |
+| project_id / amusement_project_id | varchar(64) | 平台项目与游乐项目关联；人工登记两列都取请求的 `project_id`（须为已登记游乐项目），请求体 `amusement_project_id` 不再读取，`merchant_id` 取项目所属商户（第十八批 CV 段第 444 条） |
 | session_id / device_id / customer_id | varchar(64) | 场次、设备、客人关联，可为空 |
-| incident_type | varchar(32) | accident、fault、complaint、risk、**over_capacity**；V104 已落，当前 `recordOverCapacity` 已写事故与事件，安全硬上限触发时自动停运 |
-| severity | varchar(16) | low、medium、high、critical；重大只通知升级，不自动等同阻断 |
+| incident_type | varchar(32) | accident、fault、complaint、risk、**over_capacity**；V104 已落，当前 `recordOverCapacity` 已写事故与事件，安全硬上限触发时自动停运；人工登记（`createAmusementIncident`）只收 `accident`、`fault`（不传即 `accident`），`fault` 带设备码 `device_id` 的须是该项目已登记的设备，不带即整个项目（第十八批裁决 97⑩），主管可改登记设备（`changeAmusementIncidentDevice`，第十八批裁决 97⑮），只有 `accident` 按严重度 `high`/`critical` 自动停运整个项目（第十八批 CV 段第 444 条） |
+| severity | varchar(16) | low 提醒、medium 警告、high 阻断、critical 重大（ENUM:149）；人工登记的事故必填，阻断、重大自动停运整个项目；设备故障不分级，服务端记 high 只作统一异常表风险级（第十八批裁决 97⑬） |
 | status | varchar(32) | 当前 CHECK：created、processing、pending_external、resolved、closed、cancelled |
 | title | varchar(160) | 标题 |
 | description | varchar(2000) | 描述 |
 | reported_by_user_id / reported_channel | varchar(64) | 上报人、渠道；人工上报的上报人取登录人（请求体所填不采信），系统超容事故记 `system` |
-| occurred_at / closed_at | timestamptz | 发生与关闭时间 |
+| occurred_at / closed_at | timestamptz | 发生与关闭时间；人工登记的发生时刻不传取登记当时，可改早、不能晚于登记（第十八批裁决 97⑫） |
 | resolution | varchar(2000) | 处理结果 |
 | evidence_attachment_ids | jsonb | 证据附件 |
 | merchant_id | varchar(64) | 游乐商户 ID；V049 已增补 |
-| created_at / updated_at | timestamptz | 审计时间 |
+| created_at / updated_at | timestamptz | 审计时间；created_at 即登记时刻，设备故障的阻断时间（停用起点）取它（第十八批裁决 97⑫） |
 
 ### 7.16 amusement_incident_actions
 
@@ -756,12 +759,13 @@ stateDiagram-v2
 |---|---|---|
 | id | varchar(64) | 主键 |
 | incident_id | varchar(64) | 事故 ID |
-| action_type | varchar(32) | 当前 CHECK：created、commented、status_changed、closed |
+| action_type | varchar(32) | 当前 CHECK：created、commented、status_changed、closed、device_changed（V831，主管改登记设备，第十八批裁决 97⑮）、reopen_approved（V831，事故暂停后批准恢复营业，第十八批裁决 97⑭） |
 | from_status / to_status | varchar(32) | 状态变更前后值 |
 | operator_user_id | varchar(64) | 操作人；取登录人（请求体所填不采信） |
 | operator_note | varchar(1000) | 处理说明 |
 | evidence_attachment_ids | jsonb | 证据附件 |
 | created_at | timestamptz | 创建时间 |
+| from_device_id / to_device_id | varchar(64) | device_changed 的前后设备码，空＝整个项目；其余处置为空（V831，第十八批裁决 97⑮） |
 
 ### 7.18 项目入口点位与巡检结构化（当前迁移事实）
 
@@ -913,6 +917,8 @@ stateDiagram-v2
 
 > 第十八批 CF 段第 404、407 条（新增 5 个接口）：`POST /api/v1/amusement/projects/{id}/inspection-points/{seq}/backfill`（点位缺扫码补录，`amusement.safety_inspection.create`，进主管复核）；`GET /api/v1/amusement/projects/{id}/devices/classification-changes`、`POST /api/v1/amusement/projects/{id}/devices/{deviceId}/classification-changes`（设备分级历史／申请变更，`amusement.device.view`／`amusement.device.manage`）；`GET /api/v1/amusement/projects/{id}/devices/stops`、`POST /api/v1/amusement/projects/{id}/devices/{deviceId}/continue-judgements`（停用设备／辅助设备继续运行判定，`amusement.device.view`／`amusement.device.continue_judge`）。`POST /api/v1/amusement/projects/{id}/devices` 须带 `safety_class`（关键带 `dependency`）与 `operator_note`，首次分级随建档进工程或安全复核；`GET /api/v1/amusement/projects/{id}/open-eligibility` 的阻断原因加 `CRITICAL_DEVICE_STOPPED`、`AUXILIARY_DEVICE_STOPPED`。
 
+> 第十八批 CV 段第 442、443 条（新增 1 个接口）：`GET /api/v1/amusement/projects/{id}/devices/stop-events`（停运与停用记录，`listAmusementDeviceStopEvents`，`amusement.device.view`）；`POST /api/v1/amusement/safety-inspections/{id}/approve-reopen` 的批准人是本单巡检人、走点人或提交、整改、复检操作人时 409 `SINGLE_HAND_CLOSE_FORBIDDEN`，`POST /api/v1/amusement/maintenance-records/{id}/confirm-resume` 的确认人是检修记录填写人时同样 409（两处最高权限本人除外，2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」）；`POST /api/v1/amusement/safety-inspections` 的 `inspector_id`、`POST /api/v1/amusement/maintenance-records` 的 `engineer_id` 不再读取，取提交账号。
+
 ### 8.7.1 定期检修 API
 
 > 新增（2026-06-07，amuse-2 / kiosk-4）：原第 8 节无任何检修提交/确认接口。新增"提交检修"与"主管确认恢复营业"两个 API。
@@ -960,6 +966,9 @@ stateDiagram-v2
 | GET | `/api/v1/amusement/incidents` | 查询事故列表 |
 | POST | `/api/v1/amusement/incidents/{incidentId}/actions` | 新增处理动作或流转状态 |
 | POST | `/api/v1/amusement/incidents/{incidentId}/close` | 关闭事故 |
+| POST | `/api/v1/amusement/incidents/{incidentId}/approve-reopen` | 阻断、重大事故自动暂停后批准恢复营业（只在后台网页，第十八批裁决 97⑭） |
+
+> 实现现状（第十八批 CV 段第 444 条 444-R1、444-R3）：`POST /api/v1/amusement/incidents` 只收事故（`accident`）与设备故障（`fault`），见 §7.15；安卓员工端工作手机「游乐事故 / 故障登记」调用这四个接口（功能码 `amusement_incident`）。第十八批裁决 97⑩⑮：`fault` 不带设备即整个项目；主管改登记设备走 `POST /api/v1/amusement/incidents/{incidentId}/device-change`（`changeAmusementIncidentDevice`，`AmusementIncidentDeviceChangeService`，权限 `amusement.maintenance.confirm`），工作手机同屏「改登记设备」。第十八批裁决 97⑨⑭：后台网页「安全巡检/事故」页事故区块（`AmusementIncidentSection`）同样调用这些接口（`reported_channel` 传 `web`，含改登记设备）；阻断、重大事故自动暂停后主管在该区块批准恢复营业（`approveAmusementIncidentReopen`，`AmusementIncidentReopenService`，权限 `amusement.safety_inspection.approve_reopen`，只在后台网页），见 §5.1.1。
 
 ## 9. 后台页面清单
 
@@ -1266,6 +1275,7 @@ P0 完成时必须满足：
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-11-24 | 改 | 抬头、§5.1.1、§6.6.2、§7.9、§7.13、§7.14a、§7.15、§7.16、§8.7、§8.8 | V0.23：第十八批 CV 段第 442、443、444 条：巡检动作行记操作人（V828），批准恢复营业与检修确认禁止本单经手人单人闭环，巡检人与检修填写人取提交账号；关键设备停运、辅助设备停用事件表（V829）由巡检到期作业补记，新增 1 个接口；事故与设备故障登记区分类型、核项目与设备，设备故障并入停用来源；工作手机登记与处理；按 2026-12-04 操作员答复 10、15，设备故障可登记为整个项目（`PROJECT_FAULT_STOPPED`），主管可改登记设备（V831 `amusement_incident_actions` 加前后设备码、CHECK 加 `device_changed`，新增 1 个接口）；按答复 9、14，后台网页同样可办，阻断、重大事故自动暂停后由主管批准恢复营业（V831 CHECK 加 `reopen_approved`，新增 1 个接口） | BSM:940；BSM:1270；BSM:1271；BSM:1272；BSM:1300；BSM:1301；第十八批裁决 97⑨⑩⑭⑮；待开发清单第 442、443、444 条 |
 | 2026-11-24 | 改 | 抬头、§6.4.2 | V0.22：第十八批 CC 段：第 399 条 399-R1、399-R2 游乐权益模板指定游乐项目（V770）、提供方按项目经营商户校验，核销只认指定项目；第 400 条 400-R1、400-R2 游乐类模板新建即 `unlimited_in_day`，当天首次入场照判本场检票，同一人份各设施合计营业日数封顶 | BSM:784；BSM:1033；BSM:800；第十八批裁决 83；待开发清单第 399、400 条 |
 | 2026-11-24 | 改 | 抬头、§6.4、§6.6.2、§7.9、§7.18、§8.7 | V0.21：第十八批 CF 段第 404、405、406、407、409 条：点位缺扫码补录（V768 走点表 `backfill_id`）；开放判定巡检一段按当日（上一个闭店时点起）合格巡检与全部未复检或待批准阻断项判；设备分级与依赖关系、分级申请与历史、辅助设备继续运行判定（V769）与按分级判停用范围；新增 5 个接口；「仅提示」不落软上限事件，核销结果带已达运营容量提示 | BSM:1267；BSM:1271；BSM:1300；PGM:528；第十八批裁决 84；待开发清单第 404、405、406、407、409 条 |
 | 2026-11-20 | 改 | 抬头、§7.18、§8.7 | V0.20：第十八批 BS 段第 373 条：游乐项目巡检点位清单与走点表（V727）、营业中抽检间隔与当班未抽检记录两表（V728）、新增 6 个接口、巡检到期任务作业判当班未抽检；配了点位的项目新建巡检须先走完全部点位 | BSM:1300；第十八批裁决 76；待开发清单第 373 条 |

@@ -306,7 +306,10 @@ public interface AmusementRepository {
         return java.util.Map.of();
     }
 
-    /** 第十八批 N 段第 120 条 120-R5：各游乐项目未结（已登记、处理中、待外部）的故障事件数（游乐设施状态看板）。default 空兼容内存双子。 */
+    /**
+     * 第十八批 N 段第 120 条 120-R5：各游乐项目未结故障数（游乐设施状态看板）。第十八批裁决 97⑧起以设备放行为准：在役设备上还没放行的设备故障，按单计，
+     * 故障单状态不影响（放行口径同停用设备）；裁决 97⑩登记为整个项目的故障未放行也算一起。default 空兼容内存双子。
+     */
     default java.util.Map<String, Integer> countOpenFaultIncidentsByProject() {
         return java.util.Map.of();
     }

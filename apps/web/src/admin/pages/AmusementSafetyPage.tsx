@@ -15,10 +15,11 @@ import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailE
 import { AmusementInspectionWalkPanel, readInspectionWalk, walkComplete, type InspectionPointsView } from "./AmusementInspectionWalkPanel";
 import { AmusementInspectionRulesSection } from "./AmusementInspectionRulesSection";
 import { AmusementDeviceLedgerSection } from "./AmusementDeviceLedgerSection";
+import { AmusementIncidentSection } from "./AmusementIncidentSection";
 
 const TEXT = {
   title: "安全巡检/事故",
-  description: "覆盖游乐项目开放前安全巡检、提交、整改、复检和重开审批；事故工单深度闭环需由后续正式事故接口页承载。",
+  description: "覆盖游乐项目开放前安全巡检、提交、整改、复检和重开审批；事故与设备故障在下方查看、登记、处理、关闭；事故自动暂停后由主管批准恢复营业。",
   loadFailed: "安全巡检数据读取失败",
   actionFailed: "安全巡检操作失败",
   noInspection: "当前没有可操作巡检。",
@@ -35,7 +36,7 @@ const TEXT = {
   pendingRectification: "待整改",
   recheckPending: "待复检/审批",
   selected: "选中巡检",
-  boundary: "事故工单深度闭环当前不在 ADM-AMU-003 正式接口内，本页不伪造事故关闭；高风险整改必须保留附件证据和重开审批留痕。",
+  boundary: "事故与设备故障在下方查看、登记、处理、关闭；事故自动暂停后由主管批准恢复营业；高风险整改必须保留附件证据和重开审批留痕。",
   createTitle: "检查项说明",
   rectifyNote: "整改说明",
   create: "创建巡检",
@@ -123,7 +124,7 @@ function readKpiFocusFromUrl(): KpiFocus | null {
   return { subset: subset === "pending_rectification" || subset === "recheck_pending" ? subset : null };
 }
 
-export function AmusementSafetyPage({ api, setActionResult, setGlobalError, effectivePermissions, navigateTo }: AdminPageProps) {
+export function AmusementSafetyPage({ api, setActionResult, setGlobalError, effectivePermissions, navigateTo, focusObjectId }: AdminPageProps) {
   const [rows, setRows] = React.useState<AmusementSafetyInspectionRow[]>([]);
   const { selectedId, setSelectedId, selected } = useSelectedRow(rows);
   const [createTitle, setCreateTitle] = React.useState("开放前护栏检查");
@@ -143,6 +144,15 @@ export function AmusementSafetyPage({ api, setActionResult, setGlobalError, effe
   const [recheckResult, setRecheckResult] = React.useState("");
   // 行明细抽屉：整行可点 → 该巡检完整字段（结果/状态中文·时间中文·引用可溯源）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
+  // 第十八批 CV 段第 443 条 J443-26（PGM:272「……单据……都必须可点击、可追溯」）：从别的页面带巡检编号下钻来时，打开该巡检明细；
+  // 复核修正：同一编号只打开一次（记在 ref 里），动作成功重新加载列表后不再自己弹出。本页内停运与停用记录的链接走 openInspection。
+  const openedFocusId = React.useRef<string | undefined>(undefined);
+  React.useEffect(() => {
+    const row = focusObjectId && focusObjectId !== openedFocusId.current ? rows.find((item) => item.id === focusObjectId) : undefined;
+    if (!row) return;
+    openedFocusId.current = focusObjectId;
+    openInspectionDetail(row);
+  }, [focusObjectId, rows]);
   // 引导式流程 phase-4：新建巡检收起为主按钮 + 分步引导弹窗（提交/整改/复检/审批动作表单不变）。
   const [createOpen, setCreateOpen] = React.useState(false);
   // 第十八批 BS 段第 373 条 373-R3、373-R5（BSM:1300「巡检必须按点位顺序完成……未走完全部点位的巡检不成立」）：所选游乐项目配了巡检点位时的
@@ -396,6 +406,11 @@ export function AmusementSafetyPage({ api, setActionResult, setGlobalError, effe
     return TEXT.total;
   }
 
+  function openInspection(id?: string) {
+    const row = rows.find((item) => item.id === id);
+    if (row) openInspectionDetail(row);
+  }
+
   function openInspectionDetail(row: AmusementSafetyInspectionRow) {
     setDetail({
       title: `安全巡检明细 · ${displayNo(row)}`,
@@ -574,7 +589,9 @@ export function AmusementSafetyPage({ api, setActionResult, setGlobalError, effe
         <AmusementInspectionRulesSection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError}
           effectivePermissions={effectivePermissions} projects={projects} />
       )}
-      {kpiFocus ? null : <AmusementDeviceLedgerSection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} projects={projects} />}
+      {kpiFocus ? null : <AmusementDeviceLedgerSection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions}
+        navigateTo={navigateTo} openInspection={openInspection} projects={projects} />}
+      {kpiFocus ? null : <AmusementIncidentSection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} />}
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
     </section>
   );

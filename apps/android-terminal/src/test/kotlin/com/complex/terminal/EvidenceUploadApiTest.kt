@@ -45,4 +45,28 @@ class EvidenceUploadApiTest {
       assertEquals("bd6fee8fd9f720c2809af688010ac65c38b4be2562ca42ddfa4656a5d11d99d3", signed.single().lines().last())
     } finally { server.stop(0) }
   }
+
+  /** 第十八批裁决 97⑪（答复 11「拍照附证据（选填）」）：游乐事故登记附照片按所给业务类型 amusement_incident 上传。 */
+  @Test
+  fun uploadEvidenceCarriesGivenBusinessType() {
+    var body = ByteArray(0)
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/") { exchange ->
+      body = exchange.requestBody.readBytes()
+      val bytes = """{"code":"OK","data":{"id":"att_2","content_type":"image/jpeg","file_size":3}}""".toByteArray(Charsets.UTF_8)
+      exchange.sendResponseHeaders(200, bytes.size.toLong()); exchange.responseBody.use { it.write(bytes) }
+    }
+    server.start()
+    try {
+      val api = TerminalApiClient("http://127.0.0.1:${server.address.port}").apply {
+        accessToken = "staff"
+        deviceId = "phone-1"
+        deviceSigner = { "sig-1" }
+      }
+
+      assertEquals("att_2", api.uploadEvidence("p.jpg", "abc".toByteArray(Charsets.UTF_8), "amusement_incident").id)
+      val text = body.toString(Charsets.UTF_8)
+      assertTrue(text.contains("Content-Disposition: form-data; name=\"business_type\"\r\n\r\namusement_incident\r\n"), text)
+    } finally { server.stop(0) }
+  }
 }

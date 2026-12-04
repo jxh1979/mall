@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import java.io.BufferedReader
 import java.net.HttpURLConnection
@@ -368,6 +368,21 @@ class TerminalApiClient(
   fun submitAmusementInspectionPointBackfill(projectId: String, seq: Int, request: AmusementInspectionPointBackfillRequest): TraceHandoverBackfillRow =
     post("/api/v1/amusement/projects/${urlEncode(projectId)}/inspection-points/$seq/backfill", request)
 
+  /** 第十八批 CV 段第 444 条 444-R3（BSM:1272）：工作手机游乐事故 / 故障登记——本商户事件列表、登记、处理、关闭。 */
+  fun listAmusementIncidents(): List<AmusementIncident> = get<Page<AmusementIncident>>("/api/v1/amusement/incidents").items
+
+  fun createAmusementIncident(request: AmusementIncidentCreateRequest): AmusementIncident = post("/api/v1/amusement/incidents", request)
+
+  fun addAmusementIncidentAction(incidentId: String, request: AmusementIncidentActionRequest): AmusementIncident =
+    post("/api/v1/amusement/incidents/${urlEncode(incidentId)}/actions", request)
+
+  fun closeAmusementIncident(incidentId: String, request: AmusementIncidentCloseRequest): AmusementIncident =
+    post("/api/v1/amusement/incidents/${urlEncode(incidentId)}/close", request)
+
+  /** 第十八批裁决 97⑮：主管修改设备故障的登记设备（POST .../incidents/{id}/device-change），deviceId 为空即整个项目。 */
+  fun changeAmusementIncidentDevice(incidentId: String, request: AmusementIncidentDeviceChangeRequest): AmusementIncident =
+    post("/api/v1/amusement/incidents/${urlEncode(incidentId)}/device-change", request)
+
   fun createBarOrder(request: BarOrderRequest): BarOrderRecord =
     post("/api/v1/bar/orders", request)
 
@@ -430,11 +445,11 @@ class TerminalApiClient(
     post("/api/v1/vouchers/redemptions", request)
 
   /** 第 84 条 84-R1（BSM 第 1201 行「扫码缺失的可事后人工补录，但一律须附证据（照片、录音、录像等）」）：工作手机签名上传交接补录证据。
-   *  business_type 固定 manual_backfill；签名摘要取部件规范串（[multipartBodyDigest]）。
+   *  business_type 默认 manual_backfill，游乐事故登记附照片传 amusement_incident（第十八批裁决 97⑪）；签名摘要取部件规范串（[multipartBodyDigest]）。
    *  ponytail: 整个文件读进内存，上限就是服务端 50MB，以后要更大再改流式。 */
-  fun uploadEvidence(fileName: String, bytes: ByteArray): EvidenceAttachmentRecord {
+  fun uploadEvidence(fileName: String, bytes: ByteArray, businessType: String = "manual_backfill"): EvidenceAttachmentRecord {
     val path = "/api/v1/evidence/attachments/upload"
-    val fields = listOf("business_type" to "manual_backfill")
+    val fields = listOf("business_type" to businessType)
     val files = listOf(Triple("file", fileName, bytes))
     val boundary = "complex" + UUID.randomUUID().toString().replace("-", "")
     val connection = open(path, "POST")

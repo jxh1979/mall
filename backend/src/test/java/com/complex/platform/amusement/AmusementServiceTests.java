@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -372,7 +372,8 @@ class AmusementServiceTests {
                         AmusementSafetyInspectionRecord::inspectionResult,
                         AmusementSafetyInspectionRecord::abnormalFound,
                         AmusementSafetyInspectionRecord::abnormalNote)
-                .containsExactly("inspector_reopen_link", "fail", true, "restraint sensor abnormal");
+                // 第十八批 CV 段第 442 条 442-R1（BSM:940）：巡检人取登录账号（本类以平台管理员 usr_admin 登录），请求体所填不采信。
+                .containsExactly("usr_admin", "fail", true, "restraint sensor abnormal");
 
         service.submitSafetyInspection(failed.id(), action("submit-reopen-link", "submit", "submit fail"));
         service.rectifySafetyInspection(failed.id(), action("rectify-reopen-link", "submitted", "fixed"));
@@ -389,7 +390,7 @@ class AmusementServiceTests {
                         AmusementSafetyInspectionRecord::inspectorId,
                         AmusementSafetyInspectionRecord::inspectionResult,
                         AmusementSafetyInspectionRecord::abnormalFound)
-                .containsExactly("inspector_reopen_link", "pass", false);
+                .containsExactly("usr_admin", "pass", false);
         // 断链修复：批准恢复营业联动 open_status closed → open。
         assertThat(amusementRepository.findProjectById(project.id()))
                 .get().extracting(AmusementProjectRecord::openStatus).isEqualTo("open");
@@ -1927,6 +1928,8 @@ class AmusementServiceTests {
                 "kiosk"
         ));
 
+        // 第十八批 CV 段第 442 条 442-R2：检修记录的填写人（usr_admin）不能确认恢复营业，换另一主管确认。
+        TestSecurityActors.asPlatformAdmin("usr_supervisor");
         AmusementMaintenanceRecord confirmed = service.confirmMaintenanceResume(
                 record.id(),
                 new AmusementMaintenanceResumeRequest("maint-open-confirm", "恢复")
@@ -1957,14 +1960,16 @@ class AmusementServiceTests {
                 "kiosk"
         ));
 
+        // 第十八批 CV 段第 442 条 442-R2：检修记录的填写人（usr_admin）不能确认恢复营业，换另一主管确认。
+        TestSecurityActors.asPlatformAdmin("usr_supervisor");
         AmusementMaintenanceRecord confirmed = service.confirmMaintenanceResume(
                 record.id(),
                 new AmusementMaintenanceResumeRequest("maint-resume-confirm", "检修合格恢复")
         );
 
         assertThat(confirmed.status()).isEqualTo("confirmed");
-        // 120-R6：确认人取当前登录主管（本类以平台管理员 usr_admin 登录）。
-        assertThat(confirmed.supervisorConfirmedBy()).isEqualTo("usr_admin");
+        // 120-R6：确认人取当前登录主管（此处为另一平台管理员 usr_supervisor）。
+        assertThat(confirmed.supervisorConfirmedBy()).isEqualTo("usr_supervisor");
         assertThat(confirmed.confirmedAt()).isNotNull();
         assertThat(confirmed.resumeBusinessAt()).isNotNull();
         // 联动 open_status：maintenance → open。
