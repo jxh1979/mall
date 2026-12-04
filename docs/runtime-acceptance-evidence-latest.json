@@ -8,14 +8,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-04T10:00:12.213Z",
+  "generated_at": "2026-12-04T19:50:17.954Z",
   "git": {
-    "head": "c3124c14157c4da283babc774d57f8c7419c5212",
-    "head_short": "c3124c141",
-    "branch": "feature/business-code-batch132-20261106",
+    "head": "2379c2d88b475f4076c0ead8863e16eafc4274ce",
+    "head_short": "2379c2d88",
+    "branch": "feature/business-code-batch120-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "37ad2d85adb321567f89b8e6319cbd4f057a3fe2497f0050e734f525e4a82ac6",
-    "source_fingerprint_file_count": 3840,
+    "source_fingerprint": "9b813203b99d177b64435af0a2b30fbab0848a506533d6ffd9485ffda35e321e",
+    "source_fingerprint_file_count": 3859,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -50,12 +50,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 757,
-    "tests": 7951,
+    "suites": 763,
+    "tests": 8009,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-04T09:57:58.884Z",
+    "latest_mtime": "2026-12-04T19:48:26.214Z",
     "passed": true
   },
   "web_unit_source": {
@@ -105,6 +105,7 @@
       "apps/web/src/admin/pages/AmusementGroupBookingsPage.metricdetail.test.tsx",
       "apps/web/src/admin/pages/AmusementGroupBookingsPage.oneshot.test.tsx",
       "apps/web/src/admin/pages/AmusementGroupBookingsPage.test.tsx",
+      "apps/web/src/admin/pages/AmusementIncidentSection.test.tsx",
       "apps/web/src/admin/pages/AmusementInspectionRulesSection.test.tsx",
       "apps/web/src/admin/pages/AmusementInspectionTasksPage.test.tsx",
       "apps/web/src/admin/pages/AmusementOverCapacityPolicySection.test.tsx",
@@ -449,8 +450,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 388,
-    "test_count_from_source": 2172
+    "file_count": 389,
+    "test_count_from_source": 2190
   },
   "web_build": {
     "dist_index_exists": true,
@@ -468,18 +469,18 @@
         "exists": true
       }
     ],
-    "asset_count": 178,
+    "asset_count": 179,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-99WoxgWy.js",
+        "path": "apps/web/dist/assets/main-DLx4BNoB.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-04T09:58:12.282Z"
+        "mtime": "2026-12-04T19:48:35.774Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-04T09:58:12.284Z"
+      "mtime": "2026-12-04T19:48:35.781Z"
     },
     "no_main_bundle_warning_expected": true
   },
