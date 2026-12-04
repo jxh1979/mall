@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -8,7 +8,7 @@ import { TablePager } from "../components/TablePager";
 import type { AdminPageProps, AuditEventRow, AuditOperationEventRow } from "../types";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { KEY_VALUE_LABELS, TERMINAL_LABELS } from "../i18n/fieldLabels";
-import type { PagedResult } from "../client/adminClient";
+import { saveDownloadedFile, type PagedResult } from "../client/adminClient";
 import { PermissionButton } from "../security/Can";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { firstSubmitTime, forgetSubmitTime } from "../../shared/operationKey";
@@ -33,7 +33,8 @@ const labelOf = (labels: Map<string, string>, code?: string | null, other = "其
 
 const TEXT = {
   title: "审计事件",
-  description: "统一查询员工、客户、第三方、财务和生产操作留痕；审计事件只能追加和导出留痕，不允许在业务后台编辑或删除历史事件。",
+  // 第十八批裁决 98④（「改名只登记」）：证据事件视图这个按钮只登记一条导出留痕、不生成文件；页面说明与边界说明不再说审计事件可以导出。
+  description: "统一查询员工、客户、第三方、财务和生产操作留痕；审计事件只能追加和登记导出留痕，不允许在业务后台编辑或删除历史事件。",
   loadFailed: "审计事件读取失败",
   exportFailed: "审计事件导出留痕失败",
   total: "事件总数",
@@ -42,10 +43,10 @@ const TEXT = {
   categories: "本页分类",
   search: "本页内筛选追踪号／事件／对象／摘要",
   exportReason: "导出原因",
-  export: "导出并留痕",
+  export: "登记导出留痕",
   detail: "查看详情",
   noMatch: "无匹配审计事件",
-  boundary: "审计事件只能追加和导出；每次导出另记一条导出留痕，页面不提供编辑、删除、覆盖历史记录。",
+  boundary: "本按钮只登记、不生成文件；审计事件只能追加和登记导出留痕，页面不提供编辑、删除、覆盖历史记录。",
   eventType: "事件类型",
   category: "分类",
   result: "结果",
@@ -65,6 +66,10 @@ const TEXT = {
   opsBusinessId: "业务对象",
   opsActor: "操作人",
   opsQuery: "查询",
+  opsExport: "导出（带密码的 PDF）",
+  opsExportDenied: "导出须单独授权（审计导出）",
+  opsExportFailed: "操作日志导出失败",
+  opsExported: "已导出（带密码的 PDF），打开密码请到「我的导出」查看",
   opsFocusHint: "正在按对象反查操作日志",
   opsEventName: "操作",
   opsActorCol: "操作人",
@@ -139,7 +144,7 @@ function parseFocusObject(focus?: string): { businessType: string; businessId: s
   return { businessType: trimmed.slice(0, colon), businessId: trimmed.slice(colon + 1) };
 }
 
-export function AuditEventsPage({ api, user, setActionResult, setGlobalError, effectivePermissions, focusObjectId }: AdminPageProps) {
+export function AuditEventsPage({ api, user, setActionResult, setGlobalError, effectivePermissions, refreshEffectivePermissions, focusObjectId }: AdminPageProps) {
   const focusObject = React.useMemo(() => parseFocusObject(focusObjectId), [focusObjectId]);
   // 反查（对象带 类型:id）默认进操作日志视图；否则保持证据事件视图。
   const [view, setView] = React.useState<"evidence" | "operations">(focusObject ? "operations" : "evidence");
@@ -160,6 +165,9 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
   const [opRows, setOpRows] = React.useState<AuditOperationEventRow[]>([]);
   const [opLoading, setOpLoading] = React.useState(false);
   const [opError, setOpError] = React.useState<string | null>(null);
+  const [opExporting, setOpExporting] = React.useState(false);
+  // 第十八批 CU 段收尾 CU-2／CU-4：导出失败原因只写在导出按钮下方一行，不碰操作日志列表的读取错误（同页证据视图 formError 的写法）。
+  const [opExportError, setOpExportError] = React.useState("");
   const [opLabels, setOpLabels] = React.useState<OperationLabels>(() => ({ businessTypes: new Map(), actorTypes: new Map(), eventNames: new Map(), permissions: new Map() }));
   const labelsRequested = React.useRef(false);
 
@@ -221,6 +229,34 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
       setOpLoading(false);
     }
   }, [api, opBusinessType, opBusinessId, opActorId, setGlobalError]);
+
+  // 第十八批 CU 段第 457 条 457-R1（PGM:683「审计人员查看或导出敏感信息（……完整操作记录导出）需先经审批并全程留痕。」；PGM:687「所有导出的文件一律带密码……
+  // 导出人可以在专门的地方查到自己导出文件的密码。」）：按当前筛选下载服务端带密码、带暗纹的 PDF（不带条数，取服务端导出默认值）；授权、留痕与导出记录在服务端。
+  async function exportOperations() {
+    if (!api.getFile) return;
+    setOpExporting(true);
+    setOpExportError("");
+    setGlobalError(null);
+    try {
+      const params = new URLSearchParams();
+      if (opBusinessType.trim()) params.set("business_type", opBusinessType.trim());
+      if (opBusinessId.trim()) params.set("business_id", opBusinessId.trim());
+      if (opActorId.trim()) params.set("actor_id", opActorId.trim());
+      const search = params.toString();
+      saveDownloadedFile(await api.getFile(`/api/v1/audit/operation-events/export${search ? `?${search}` : ""}`));
+      setActionResult({ action: "audit_operation_events_export", status: "exported", message: TEXT.opsExported });
+      // 第十八批裁决 98③（「导完按钮即变灰」）：单次授权导一次即用掉，重读本人有效权限，按钮随之变灰（先例 LeasingWorkbenchPage 看号码）；
+      // 重读失败不影响已下载的文件。
+      if (refreshEffectivePermissions) await refreshEffectivePermissions().catch(() => undefined);
+    } catch (exportError) {
+      const message = exportError instanceof Error ? exportError.message : TEXT.opsExportFailed;
+      setOpExportError(message);
+      setGlobalError(message);
+      setActionResult({ action: "audit_operation_events_export", status: "failed", message });
+    } finally {
+      setOpExporting(false);
+    }
+  }
 
   // 进入操作日志视图（含对象反查跳入）即自动拉取一次；后续手动改条件点「查询」。
   React.useEffect(() => {
@@ -376,7 +412,9 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
           </div>
           <div className="admin-form-row">
             <button type="button" data-testid="audit-events-op-query" disabled={opLoading} onClick={() => void loadOperations()}>{TEXT.opsQuery}</button>
+            <PermissionButton permissionsState={effectivePermissions} permissions={["audit.operation_log.export"]} data-testid="audit-events-op-export" disabled={opLoading || opExporting} deniedHint={TEXT.opsExportDenied} onClick={() => void exportOperations()}>{TEXT.opsExport}</PermissionButton>
           </div>
+          {opExportError ? <div data-testid="audit-events-op-export-error" className="admin-inline-error">{opExportError}</div> : null}
           <AdminDataState loading={opLoading} error={opError} empty={opRows.length === 0} onRetry={loadOperations}>
             <div className="admin-table-scroll">
               <table className="admin-table" data-testid="audit-events-operations-table">

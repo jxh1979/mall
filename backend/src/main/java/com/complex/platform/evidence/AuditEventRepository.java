@@ -21,4 +21,10 @@ public interface AuditEventRepository {
             String eventName, Instant from, Instant to, int limit, String merchantScope, java.util.Set<String> projectScope) {
         return List.of();
     }
+
+    /** 第十八批 CU 段（第十八批裁决 98②）：操作留痕导出分批取全——同上口径，取排在 after 之后（发生时间倒序、同刻按主键）的至多 limit 条，after 为空从头取。 */
+    default List<AuditEvent> searchOperationEventsAfter(String businessType, String businessId, String actorId, String eventName,
+            Instant from, Instant to, AuditEvent after, int limit, String merchantScope, java.util.Set<String> projectScope) {
+        return List.of();
+    }
 }

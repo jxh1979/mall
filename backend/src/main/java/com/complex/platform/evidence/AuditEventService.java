@@ -21,6 +21,9 @@ import org.springframework.web.servlet.HandlerMapping;
 @Service
 public class AuditEventService {
 
+    /** 第十八批裁决 98①：企微会话同步入站签名核验通过后，ComplianceController.syncWecomConversation 在请求上打的标（见 {@link #anonymousRequestActorType}）。 */
+    public static final String WECOM_SIGNATURE_VERIFIED = "audit.wecomSignatureVerified";
+
     private final AuditEventRepository repository;
 
     /** 第十八批 O 段第 127 条 127-R1：网页端执行设备取浏览器设备编号。字段注入免改既有手工构造点；手工构造时为 null，跳过浏览器编号。 */
@@ -41,6 +44,13 @@ public class AuditEventService {
     public java.util.List<AuditEvent> searchOperationEvents(String businessType, String businessId, String actorId, String eventName,
             java.time.Instant from, java.time.Instant to, int limit, String merchantScope, java.util.Set<String> projectScope) {
         return repository.searchOperationEvents(businessType, businessId, actorId, eventName, from, to, limit, merchantScope, projectScope);
+    }
+
+    /** 第十八批 CU 段（第十八批裁决 98②）：操作留痕导出分批取全，见 AuditEventRepository.searchOperationEventsAfter。 */
+    public java.util.List<AuditEvent> searchOperationEventsAfter(String businessType, String businessId, String actorId, String eventName,
+            java.time.Instant from, java.time.Instant to, AuditEvent after, int limit, String merchantScope, java.util.Set<String> projectScope) {
+        return repository.searchOperationEventsAfter(businessType, businessId, actorId, eventName, from, to, after, limit, merchantScope,
+                projectScope);
     }
 
     /**
@@ -227,12 +237,16 @@ public class AuditEventService {
     /**
      * 第十八批 CH 段第 412 条 412-R1（PGM:899「……谁发起……都要能查到。」）：未登录请求按路径认发起方——开放平台第三方读取与回调（/api/open/，
      * 与 TerminalMasterSwitchInterceptor 同一认定）记 third_party；客人端未登录接口（/api/v1/customer/：手机号登录、注册、取验证码）记 customer；
-     * 其余未登录请求（员工登录失败等）没有主体，记 anonymous（柜机上报记 device，见 {@link #kioskDeviceId}）。第三方按路径前缀判定，目前只有 /api/open/。
+     * 其余未登录请求（员工登录失败等）没有主体，记 anonymous（柜机上报记 device，见 {@link #kioskDeviceId}）。第三方按路径前缀判定，目前只有 /api/open/；
+     * 另含企微会话同步入站 /api/v1/compliance/wecom/conversations/sync 整串路径上签名核验通过（请求带 {@link #WECOM_SIGNATURE_VERIFIED} 标）的请求
+     * （第十八批 CU 段 426-R2，PGM:899）；这条路径上没过签名核验的（开关关着先被拒、验签失败）记 anonymous（第十八批裁决 98①「没过核验记匿名访问」）。
      */
     private static String anonymousRequestActorType() {
-        String uri = RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs
-                ? attrs.getRequest().getRequestURI() : null;
-        if (uri != null && uri.startsWith("/api/open/")) {
+        HttpServletRequest request = RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs
+                ? attrs.getRequest() : null;
+        String uri = request == null ? null : request.getRequestURI();
+        if (uri != null && (uri.startsWith("/api/open/") || (uri.equals("/api/v1/compliance/wecom/conversations/sync")
+                && request.getAttribute(WECOM_SIGNATURE_VERIFIED) != null))) {
             return "third_party";
         }
         if (uri != null && uri.startsWith("/api/v1/customer/")) {

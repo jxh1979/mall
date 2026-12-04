@@ -74,7 +74,7 @@ class JdbcAuditEventRepository implements AuditEventRepository {
     @Override
     public java.util.List<AuditEvent> searchOperationEvents(String businessType, String businessId,
             String actorId, String eventName, java.time.Instant from, java.time.Instant to, int limit, String merchantScope) {
-        return search(businessType, businessId, actorId, eventName, from, to, limit, merchantScope, null, false);
+        return search(businessType, businessId, actorId, eventName, from, to, limit, merchantScope, null, false, null);
     }
 
     /**
@@ -85,12 +85,22 @@ class JdbcAuditEventRepository implements AuditEventRepository {
     @Override
     public java.util.List<AuditEvent> searchOperationEvents(String businessType, String businessId, String actorId, String eventName,
             java.time.Instant from, java.time.Instant to, int limit, String merchantScope, java.util.Set<String> projectScope) {
-        return search(businessType, businessId, actorId, eventName, from, to, limit, merchantScope, projectScope, merchantScope == null);
+        return search(businessType, businessId, actorId, eventName, from, to, limit, merchantScope, projectScope, merchantScope == null, null);
+    }
+
+    /**
+     * 第十八批 CU 段（第十八批裁决 98②）：操作留痕导出按筛选分批取全。同上 9 参口径，取排在 after 之后（发生时间倒序、同刻按主键）的至多 limit 条；
+     * after 为空从头取。接着上一批最后一条往下取，导出期间新落的留痕排在前面、不影响后面的批次。
+     */
+    @Override
+    public java.util.List<AuditEvent> searchOperationEventsAfter(String businessType, String businessId, String actorId, String eventName,
+            java.time.Instant from, java.time.Instant to, AuditEvent after, int limit, String merchantScope, java.util.Set<String> projectScope) {
+        return search(businessType, businessId, actorId, eventName, from, to, limit, merchantScope, projectScope, merchantScope == null, after);
     }
 
     private java.util.List<AuditEvent> search(String businessType, String businessId, String actorId, String eventName,
             java.time.Instant from, java.time.Instant to, int limit, String merchantScope, java.util.Set<String> projectScope,
-            boolean hideMerchantCardEvents) {
+            boolean hideMerchantCardEvents, AuditEvent after) {
         if (projectScope != null && projectScope.isEmpty()) {
             return java.util.List.of();
         }
@@ -134,6 +144,10 @@ class JdbcAuditEventRepository implements AuditEventRepository {
         }
         // 第十八批 CM 段第 372 条第 2 段 372-S2-R1（PGM:682；第十八批裁决 77）：外审数据时段按留痕发生时刻，与 from、to 同时生效。
         sql.append(com.complex.platform.access.AuditDataWindow.andInstant("occurred_at"));
+        if (after != null) {
+            sql.append(" AND (occurred_at < :after_ts OR (occurred_at = :after_ts AND id > :after_id))");
+            params.addValue("after_ts", timestampWithTimeZone(after.occurredAt())).addValue("after_id", after.id());
+        }
         sql.append(" ORDER BY occurred_at DESC, id LIMIT :limit");
         params.addValue("limit", Math.max(1, Math.min(limit, 1000)));
         return jdbcTemplate.query(sql.toString(), params, this::mapAuditRow);

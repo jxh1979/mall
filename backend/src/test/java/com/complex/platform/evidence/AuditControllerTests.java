@@ -20,7 +20,7 @@ class AuditControllerTests {
     private final AuthorizationService authz = mock(AuthorizationService.class);
     private final com.complex.platform.security.ExportFileService exportFiles = mock(com.complex.platform.security.ExportFileService.class);
     private final AuditController controller = new AuditController(service, authz, exportFiles, mock(AuditLabels.class),
-            mock(com.complex.platform.access.AccessRepository.class));
+            mock(AuditDisplayNames.class));
 
     @Test
     void queryRequiresViewPermissionAndPassesFilters() {
@@ -37,7 +37,7 @@ class AuditControllerTests {
         when(service.searchOperationEvents(any(), any(), any(), any(), any(), any(), anyInt(), any())).thenReturn(List.of());
         when(exportFiles.create(any(), any(), any(), any(), any()))
                 .thenReturn(new com.complex.platform.security.ExportFileService.ExportFile("exp_1", "操作留痕.pdf", new byte[0]));
-        controller.exportOperationEvents(null, null, null, null, null, null, 1000);
+        controller.exportOperationEvents(null, null, null, null, null, null);
         verify(authz).requirePermission("audit.operation_log.export");
     }
 

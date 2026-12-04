@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.25",
+    "version": "V1.26",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -25479,7 +25479,8 @@
         ],
         "operationId": "syncWecomConversation",
         "summary": "企微会话同步入站（PIPL 合规，开关门控）",
-        "description": "R5 T8：企微会话同步入站（webhook/拉取）。受 T2 终端能力开关 integration.wecom.sync 编程式门控（默认关→TERMINAL_DISABLED，不落库）。落库时调 PiiTextRedactor 生成展示用脱敏文本（手机号/身份证/银行卡等正则），原文以 PII 密钥加密落 content_raw_ref、永久保存；基础关键词质检命中写 risk_flags 进复核。retention_until 留空（永久保存，不自动到期）。",
+        "description": "R5 T8：企微会话同步入站（webhook/拉取）。受 T2 终端能力开关 integration.wecom.sync 编程式门控（默认关→TERMINAL_DISABLED，不落库）。落库时调 PiiTextRedactor 生成展示用脱敏文本（手机号/身份证/银行卡等正则），原文以 PII 密钥加密落 content_raw_ref、永久保存；基础关键词质检命中写 risk_flags 进复核。retention_until 留空（永久保存，不自动到期）。第十八批 CU 段第 426 条 426-R1（BSM:662、BSM:1511）：不需要后台登录、不过终端总开关闸，凭 X-Wecom-Signature 签名、X-Wecom-Timestamp 时间戳（前后 5 分钟）和 X-Wecom-Nonce 一次性随机数核验身份，缺失、不符、过期、随机数挪用回 401；仍受 integration.wecom.sync 开关门控。426-R2（PGM:899）：签名核验通过的请求，同步成功与失败留痕的操作人类型记 third_party（第三方系统）；没过签名核验的记 anonymous（匿名访问，第十八批裁决 98①），含开关关着先被拒的 terminal.access_rejected 与验签失败。验签失败照旧 401，另用独立事务记一条 wecom.conversation_sync_failed（带错误码；PGM:796）。",
+        "security": [],
         "x-permission": "wecom.sync",
         "x-data-scope": "open-endpoint",
         "x-terminal-allowed": [],
@@ -25547,6 +25548,9 @@
             "$ref": "#/components/responses/Page"
           },
           "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
             "$ref": "#/components/responses/Error"
           },
           "403": {
@@ -48318,7 +48322,7 @@
         "x-auth-context": "staff-token",
         "operationId": "getAuditLabels",
         "summary": "读取操作留痕标签中文名",
-        "description": "第十八批 AN 段第 227 条 227-R2、227-R3（PGM:287）：后台审计事件页操作日志视图显示用的中文名。返回四节，每节为「码、中文名」列表、按码排序：business_types 留痕业务类型、actor_types 操作人类型、event_names 操作留痕事件名，取后端标签字典 audit/audit-labels.json；permissions 为权限表里启用码的中文名，并入字典里权限表没有的权限状态与伪码（如 auth.login 登录、not_applicable 无需员工权限）。只读字典，不落留痕。没有 audit.operation_log.view 403（PERMISSION_DENIED）。",
+        "description": "第十八批 AN 段第 227 条 227-R2、227-R3（PGM:287）：后台审计事件页操作日志视图显示用的中文名。返回四节，每节为「码、中文名」列表、按码排序：business_types 留痕业务类型、actor_types 操作人类型、event_names 操作留痕事件名，取后端标签字典 audit/audit-labels.json；permissions 为权限表里各权限（含已停用，照写原名；第十八批裁决 98）的中文名，并入字典里权限表没有的权限状态与伪码（如 auth.login 登录、not_applicable 无需员工权限）。只读字典，不落留痕。没有 audit.operation_log.view 403（PERMISSION_DENIED）。",
         "responses": {
           "200": {
             "description": "标签字典；data 为 AuditLabelsResponse。",
@@ -48515,7 +48519,7 @@
         "x-auth-context": "staff-token",
         "operationId": "exportAuditOperationEvents",
         "summary": "导出操作留痕（敏感）",
-        "description": "导出全量操作留痕，敏感动作；audit.operation_log.export 标 requires_approval，在授予层经审批放行后方可使用。 第 23 条 23-R3（PGM:687「所有导出的文件一律带密码，密码不可取消、不可由导出人自行设定……导出文件中的数据不可复制、不可编辑」）：只交出服务端生成的 PDF：打开密码按导出人账号、导出时刻（秒）、导出所用设备编号（浏览器设备编号，第十八批裁决 6）与接入网络统一算法生成 10 位，密码与文件都不落库、可按密码反查（POST /api/v1/security/export-files/lookup），导出人在 GET /api/v1/security/my-exports 查看；非可编辑版禁止复制与修改（打印不限），每页按页面暗纹同一规则平铺暗纹；每次导出落导出记录 export_files（导出人、时间、设备、网络、内容范围与筛选条件、行数，只增不改不删，PGM:686）。没有已登记的设备编号 409 DEVICE_NOT_REGISTERED（请重新登录）。列：发生时间（北京时间）、事件名称、结果、操作人类型、操作人、终端、权限码、业务类型、业务编号、请求编号、商户编号；导出记录 filters 记各筛选参数与取数所按的 merchant_id、project_ids（按项目口径取数时为项目集合，否则为空）。第十八批 BA 段第 324 条 324-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」；PGM:682「内部稽核可查看本综合体全部数据」；第十八批裁决 71）：可见范围——最高权限与平台管理员看全部；商户账号看本商户；其余不挂商户的账号按 audit.operation_log.export 可触及的项目，看这些项目内商户与人员所做的操作（操作人所属商户在该项目，或操作人账号归属该项目）；不带商户、操作人也不属于任何项目的留痕（如客人操作、系统作业、平台管理员与最高权限的操作）：启用中的综合体都在可触及范围内时一并可见，否则不出现（第十八批 BT 段第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。第十八批 CM 段第 372 条第 2 段（PGM:682、PGM:683；第十八批裁决 77）：外部审计账号划定了数据时段的，只导出时段内发生的留痕，发生时间取 occurred_at；带 from、to 的两者同时生效；导出记录 filters 记 data_window，可编辑版重取同按时段取数。第十八批 CL 段 421-R4（第十八批裁决 79，BSM:833「平台各岗位（含最高权限）一律看不到商户级卡的卡号、持卡人、余额与充值、退款流水」）：不挂商户的读者（最高权限、平台管理员、项目侧）不列以商户级卡账户为对象（business_type＝customer_stored_value，business_id 为商户级卡账户编号）或以商户级卡充值意向为对象（business_type＝payment_intent，business_id 为商户级卡充值的支付意向编号）的事件，也不列商户账号在储值冻结、解冻、线上与柜台退卡写口失败的留痕（business_type＝customer_stored_value、event_result＝failure、带 merchant_id，business_id 为客人编号）；商户账号照旧按本商户。导出与 queryAuditOperationEvents 同一口径。",
+        "description": "导出全量操作留痕，敏感动作；audit.operation_log.export 标 requires_approval，在授予层经审批放行后方可使用。 第 23 条 23-R3（PGM:687「所有导出的文件一律带密码，密码不可取消、不可由导出人自行设定……导出文件中的数据不可复制、不可编辑」）：只交出服务端生成的 PDF：打开密码按导出人账号、导出时刻（秒）、导出所用设备编号（浏览器设备编号，第十八批裁决 6）与接入网络统一算法生成 10 位，密码与文件都不落库、可按密码反查（POST /api/v1/security/export-files/lookup），导出人在 GET /api/v1/security/my-exports 查看；非可编辑版禁止复制与修改（打印不限），每页按页面暗纹同一规则平铺暗纹；每次导出落导出记录 export_files（导出人、时间、设备、网络、内容范围与筛选条件、行数，只增不改不删，PGM:686）。没有已登记的设备编号 409 DEVICE_NOT_REGISTERED（请重新登录）。列：发生时间（北京时间）、事件名称、结果、操作人类型、操作人、终端、权限、业务类型、业务编号、请求编号、商户；导出记录 filters 记各筛选参数与取数所按的 merchant_id、project_ids（按项目口径取数时为项目集合，否则为空）。第十八批 BA 段第 324 条 324-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」；PGM:682「内部稽核可查看本综合体全部数据」；第十八批裁决 71）：可见范围——最高权限与平台管理员看全部；商户账号看本商户；其余不挂商户的账号按 audit.operation_log.export 可触及的项目，看这些项目内商户与人员所做的操作（操作人所属商户在该项目，或操作人账号归属该项目）；不带商户、操作人也不属于任何项目的留痕（如客人操作、系统作业、平台管理员与最高权限的操作）：启用中的综合体都在可触及范围内时一并可见，否则不出现（第十八批 BT 段第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。第十八批 CM 段第 372 条第 2 段（PGM:682、PGM:683；第十八批裁决 77）：外部审计账号划定了数据时段的，只导出时段内发生的留痕，发生时间取 occurred_at；带 from、to 的两者同时生效；导出记录 filters 记 data_window，可编辑版重取同按时段取数。第十八批 CL 段 421-R4（第十八批裁决 79，BSM:833「平台各岗位（含最高权限）一律看不到商户级卡的卡号、持卡人、余额与充值、退款流水」）：不挂商户的读者（最高权限、平台管理员、项目侧）不列以商户级卡账户为对象（business_type＝customer_stored_value，business_id 为商户级卡账户编号）或以商户级卡充值意向为对象（business_type＝payment_intent，business_id 为商户级卡充值的支付意向编号）的事件，也不列商户账号在储值冻结、解冻、线上与柜台退卡写口失败的留痕（business_type＝customer_stored_value、event_result＝failure、带 merchant_id，business_id 为客人编号）；商户账号照旧按本商户。导出与 queryAuditOperationEvents 同一口径。第十八批 CU 段第 428 条 428-R1（PGM:287）：事件名称、结果、操作人类型、终端、权限、业务类型六列写中文名——事件名、业务类型、操作人类型与 GET /api/v1/audit/labels 同一字典，权限取权限表中文名（已停用的权限照写原名）并入字典外权限，结果写成功或失败，终端按 PGM:745 终端名；未登记的事件名写「其他操作」、其余写「其他」，原值为空的照旧留空；业务编号、请求编号照原样。第十八批 CU 段（第十八批裁决 98）：操作人有员工档案的写「姓名（账号）」，没有的（含客人等外部人员）照写编号；商户列写商户名称，查不到照写编号；不设条数上限，按筛选全部导出（每批 200 条分批取全，按发生时间倒序、同刻按主键续取），导出记录 filters 不记条数。可编辑版重取同一口径。",
         "parameters": [
           {
             "name": "business_type",
@@ -48575,17 +48579,6 @@
             "schema": {
               "type": "string",
               "format": "date-time"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "description": "最多返回条数（上限 1000）",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 1000
             }
           }
         ],
@@ -126991,7 +126984,7 @@
           },
           "permissions": {
             "type": "array",
-            "description": "权限中文名（码、中文名）：权限表启用码，并入字典里权限表没有的权限状态与伪码。",
+            "description": "权限中文名（码、中文名）：权限表各权限（含已停用），并入字典里权限表没有的权限状态与伪码。",
             "items": {
               "$ref": "#/components/schemas/AuditLabel"
             }

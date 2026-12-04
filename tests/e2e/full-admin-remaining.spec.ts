@@ -997,7 +997,7 @@ test.describe("full admin remaining pages acceptance", () => {
         await expect(page.getByTestId("audit-events-detail")).toContainText("变更前后：");
         await page.getByTestId("audit-events-export-reason").fill("验收导出审计事件");
         await page.getByTestId("audit-events-export").click();
-        await expect(page.getByTestId("admin-action-result")).toContainText("审计事件已导出");
+        await expect(page.getByTestId("admin-action-result")).toContainText("审计事件导出已登记");
         await expect(page.getByTestId("admin-action-result")).not.toContainText("evidence.events_reported");
         continue;
       }

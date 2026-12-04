@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.api.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -35,6 +35,8 @@ import org.springframework.web.util.UrlPathHelper;
  * （拿不到可信身份），不进本闸，否则第三方回调与一体机心跳会被写请求 fail-closed 误杀。
  * 第十八批 CK 段 418-R1（BSM:1511）：统一 webhook 与机器人上报两个第三方回调同属非终端通道，自带签名、时间戳、随机数验证，
  * 仍受 integration.{type}.sync 开关门控；按整串路径豁免（{@link #PROVIDER_CALLBACK}），后台集成管理写接口照旧过闸。
+ * 第十八批 CU 段 426-R1（BSM:662、BSM:1511）：企微会话同步入站同属非终端通道，凭企微签名、时间戳、一次性随机数核验，仍受 integration.wecom.sync
+ * 开关门控；同样按整串路径豁免，/api/v1/compliance/ 下其余写请求照旧过闸。
  *
  * <p>第十八批 M 段第 116 条（PGM:747「……员工自有手机只开放低风险功能……」；PGM:744；PGM:738「访问被拒绝也要留痕……」）：可信终端是员工私人手机时，
  * 只放行 {@link StaffAppFunctions} 私人手机清单内的接口，读写都判；清单外的先留痕 {@code private_phone_function_not_allowed} 再 403 TERMINAL_NOT_ALLOWED。
@@ -64,8 +66,12 @@ public class TerminalMasterSwitchInterceptor implements HandlerInterceptor {
             "/api/v1/security/page-views"
     );
 
-    /** 第十八批 CK 段 418-R1：两个第三方回调的整串路径，不按 /api/v1/integration/ 前缀豁免。 */
-    private static final Pattern PROVIDER_CALLBACK = Pattern.compile("/api/v1/integration/([^/]+/webhook|robot/report)");
+    /**
+     * 第十八批 CK 段 418-R1：两个第三方回调的整串路径，不按 /api/v1/integration/ 前缀豁免。
+     * 第十八批 CU 段 426-R1：另含企微会话同步入站整串路径，不按 /api/v1/compliance/ 前缀豁免。
+     */
+    private static final Pattern PROVIDER_CALLBACK = Pattern.compile(
+            "/api/v1/integration/([^/]+/webhook|robot/report)|/api/v1/compliance/wecom/conversations/sync");
 
     // ObjectProvider：@WebMvcTest 切片自动纳入 HandlerInterceptor 但不装 gate 依赖，guard 缺席时跳过闸；
     // 完整应用上下文中 TerminalSwitchGuard 恒存在（@Component），生产不会走缺席分支。

@@ -182,29 +182,20 @@ class WecomConversationServiceTests {
 
     @Test
     void syncHitReportsToUnifiedRiskAlertsWithWecomDomain() {
-        // P1：企微违规命中 → 接入统一异常责任链 risk_alerts（RiskAlertService.report），
-        // source_domain='wecom'，带 conversation/message/rule_code/risk_level 上下文。
+        // P1：企微违规命中 → 接入统一异常责任链 risk_alerts，source_domain='wecom'，带 conversation/message/rule_code/risk_level 上下文。
+        // 第十八批 CU 段第 426 条（CU-1、CU-5）：走系统上报入口 recordSystemAlert，上报人记 system:wecom，不再调要登录人的 report。
         service.syncConversation(syncRequest("ext-unified", "加我私微，直接私收款转我"));
 
-        org.mockito.ArgumentCaptor<RiskAlertReportRequest> captor =
-                org.mockito.ArgumentCaptor.forClass(RiskAlertReportRequest.class);
+        org.mockito.ArgumentCaptor<String> summaries = org.mockito.ArgumentCaptor.forClass(String.class);
         // 命中两条规则（诱导私微 + 私收款）→ 统一 risk_alerts 各上报一行。
-        Mockito.verify(riskAlertService, Mockito.times(2)).report(captor.capture());
-        List<RiskAlertReportRequest> reports = captor.getAllValues();
-        assertThat(reports).allSatisfy(req -> {
-            assertThat(req.sourceDomain()).isEqualTo("wecom");
-            assertThat(req.riskLevel()).isIn("normal", "suspicious", "high", "critical");
-            assertThat(req.sourceRef()).isNotBlank();
-            assertThat(req.alertType()).isEqualTo("wecom_risk_hit");
-            assertThat(req.summary()).isNotBlank();
-            assertThat(req.projectId()).isEqualTo("proj_1");
-            assertThat(req.idempotencyKey()).isNotBlank();
-        });
-        // 命中规则码透传到统一上报上下文（reason 或 summary）。
-        assertThat(reports).anySatisfy(
-                req -> assertThat(req.summary()).contains("LURE_PRIVATE_WECHAT"));
-        assertThat(reports).anySatisfy(
-                req -> assertThat(req.summary()).contains("STAFF_PRIVATE_PAYMENT"));
+        Mockito.verify(riskAlertService, Mockito.times(2)).recordSystemAlert(Mockito.startsWith("alert_"), Mockito.eq("wecom"),
+                Mockito.startsWith("wecom_conversation:"), Mockito.eq("wecom_risk_hit"),
+                Mockito.argThat((String level) -> List.of("normal", "suspicious", "high", "critical").contains(level)),
+                summaries.capture(), Mockito.eq("proj_1"), Mockito.eq("system:wecom"));
+        Mockito.verify(riskAlertService, Mockito.never()).report(Mockito.any(RiskAlertReportRequest.class));
+        // 命中规则码透传到统一上报摘要。
+        assertThat(summaries.getAllValues()).anySatisfy(summary -> assertThat(summary).contains("LURE_PRIVATE_WECHAT"));
+        assertThat(summaries.getAllValues()).anySatisfy(summary -> assertThat(summary).contains("STAFF_PRIVATE_PAYMENT"));
     }
 
     @Test
