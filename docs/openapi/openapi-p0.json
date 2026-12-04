@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.24",
+    "version": "V1.25",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -1265,6 +1265,7 @@
         ],
         "operationId": "confirmAmusementMaintenanceResume",
         "summary": "主管确认恢复营业",
+        "description": "第十八批 CV 段第 442 条 442-R2（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」；BSM:1270「主管确认检修通过后，设施才能恢复营业。」）：确认人取当前登录账号；确认人是本检修记录的填写人（createAmusementMaintenanceRecord 的提交账号）的，409 SINGLE_HAND_CLOSE_FORBIDDEN（禁止单人闭环：填写本检修记录的人不能确认恢复营业，须由其他主管或最高权限确认），项目营业态不动；最高权限本人除外（2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」），自己填写的检修记录可自己确认、确认人照记本人，平台管理员不在例外内。",
         "x-permission": "amusement.maintenance.confirm",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -1378,7 +1379,7 @@
         ],
         "operationId": "listAmusementProjectStatusBoard",
         "summary": "查看游乐设施状态看板",
-        "description": "第十八批 N 段第 120 条 120-R5（BSM 第 991 行「查看游乐设施状态：开放、排队、容量、暂停、关闭、故障、维护或安全提醒。」；BSM 第 1268 行「通过触摸屏一体机展示游乐设施开放、排队、容量、暂停、故障和维护状态。」；BSM 第 1004 行「……一体机的下单、领取、状态检查和异常提示都要记录设备、点位和时间。」）：一体机游乐设施状态屏读本接口，与查询游乐项目同权限、同范围。每个项目一行：开放状态 open_status、容量 capacity、在玩人数 occupied_count（项目维容量快照，没有即 0）、排队人数 waiting_count（排队中）、维护中设备数 maintenance_device_count、未结故障数 fault_count（故障事件已登记、处理中、待外部）、当前生效的安全提醒标题 safety_notices；不含客人编号与排队号。读取留痕 amusement.status_board.viewed 的 metadata 记可信终端 terminal_type、设备号 device_id 与该设备在设备台账上的绑定点位 point_id（有才记），即状态检查记录。",
+        "description": "第十八批 N 段第 120 条 120-R5（BSM 第 991 行「查看游乐设施状态：开放、排队、容量、暂停、关闭、故障、维护或安全提醒。」；BSM 第 1268 行「通过触摸屏一体机展示游乐设施开放、排队、容量、暂停、故障和维护状态。」；BSM 第 1004 行「……一体机的下单、领取、状态检查和异常提示都要记录设备、点位和时间。」）：一体机游乐设施状态屏读本接口，与查询游乐项目同权限、同范围。每个项目一行：开放状态 open_status、容量 capacity、在玩人数 occupied_count（项目维容量快照，没有即 0）、排队人数 waiting_count（排队中）、维护中设备数 maintenance_device_count、未结故障数 fault_count（在役设备上登记了设备故障、设备还没放行的起数，放行口径同 listAmusementDeviceStops，按单计，故障单已处理、已关闭不影响；第十八批裁决 97⑧；登记为整个项目的设备故障未放行也算一起，第十八批裁决 97⑩）、当前生效的安全提醒标题 safety_notices；不含客人编号与排队号。读取留痕 amusement.status_board.viewed 的 metadata 记可信终端 terminal_type、设备号 device_id 与该设备在设备台账上的绑定点位 point_id（有才记），即状态检查记录。",
         "x-permission": "amusement.session.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -1436,7 +1437,7 @@
         ],
         "operationId": "getAmusementOpenEligibility",
         "summary": "查询项目或场次安全与容量准入",
-        "description": "第十八批 CF 段第 405、406、407 条（PGM:528「②当天没有做过合格巡检的设施不得开放」；BSM:1298「当日无合格巡检或有未复检阻断项则拒绝核销」；BSM:1300「检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）」；BSM:1271「按其类别处置」；第十八批裁决 84）：返回 allowed 与 blocked_reasons，核销、开放资格查询与硬超容自动恢复同一判定。巡检一段：该项目任一巡检还没复检或复检通过待主管批准（不论日期、不论是不是最新一条）报 SAFETY_REOPEN_PENDING（设备码属本项目在役且分级已生效的登记设备的设备级巡检除外，按设备类别处置）；「当日」从上一个闭店时点（出厂 07:00）起算，与扫码走点「一轮」同一条界线，当日没有已提交、合格且无须或已批准恢复的巡检（项目级与设备级都算，合格时刻有复检取复检时刻）时，当日最新一条合格而未提交报 SAFETY_INSPECTION_NOT_SUBMITTED，其余报 MISSING_SAFETY_INSPECTION。设备一段按设备分级判停用（在役设备巡检超期，或有该设备未复检、待主管批准的设备级巡检，即该台停用；见 listAmusementDeviceStops）：分级未生效的设备超期报 SAFETY_INSPECTION_EXPIRED；关键安全设备登记为依赖的停用，或登记为不依赖的停用且另有关键安全设备也停用，报 CRITICAL_DEVICE_STOPPED；辅助设备停用后，停用起点之后最新一条判定不是可继续运行（含没有判定；见 judgeAmusementDeviceContinue），即报 AUXILIARY_DEVICE_STOPPED；其余只停该台、不拦项目。其余原因（PROJECT_NOT_OPEN、PROJECT_RULE_BLOCKED 等）照旧。",
+        "description": "第十八批 CF 段第 405、406、407 条（PGM:528「②当天没有做过合格巡检的设施不得开放」；BSM:1298「当日无合格巡检或有未复检阻断项则拒绝核销」；BSM:1300「检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）」；BSM:1271「按其类别处置」；第十八批裁决 84）：返回 allowed 与 blocked_reasons，核销、开放资格查询与硬超容自动恢复同一判定。巡检一段：该项目任一巡检还没复检或复检通过待主管批准（不论日期、不论是不是最新一条）报 SAFETY_REOPEN_PENDING（设备码属本项目在役且分级已生效的登记设备的设备级巡检除外，按设备类别处置）；「当日」从上一个闭店时点（出厂 07:00）起算，与扫码走点「一轮」同一条界线，当日没有已提交、合格且无须或已批准恢复的巡检（项目级与设备级都算，合格时刻有复检取复检时刻）时，当日最新一条合格而未提交报 SAFETY_INSPECTION_NOT_SUBMITTED，其余报 MISSING_SAFETY_INSPECTION。设备一段按设备分级判停用（在役设备巡检超期，或有该设备未复检、待主管批准的设备级巡检，或该设备有未放行的设备故障，即该台停用；见 listAmusementDeviceStops）：分级未生效的设备超期报 SAFETY_INSPECTION_EXPIRED；关键安全设备登记为依赖的停用，或登记为不依赖的停用且另有关键安全设备也停用，报 CRITICAL_DEVICE_STOPPED；辅助设备停用后，停用起点之后最新一条判定不是可继续运行（含没有判定；见 judgeAmusementDeviceContinue），即报 AUXILIARY_DEVICE_STOPPED；其余只停该台、不拦项目。其余原因（PROJECT_NOT_OPEN、PROJECT_RULE_BLOCKED 等）照旧。第十八批 CV 段第 444 条 444-R2（BSM:1270「主管确认检修通过后，设施才能恢复营业。」；BSM:1271「……停用的设备完成合格巡检后才放行」）：设备故障停用须故障之后填写并经主管确认的检修、加该检修填写之后的合格巡检（合格时刻有复检取复检时刻；须是这台的设备级巡检，或项目配了点位、走完全部点位的项目级巡检；主管确认与巡检先后不限）才放行，故障单状态不影响（第十八批裁决 97⑦⑧）。第十八批裁决 97⑩：登记为整个项目（createAmusementIncident 不带 device_id）的设备故障未放行报 PROJECT_FAULT_STOPPED，只拦新增核销与开放资格、不改营业态；放行须故障之后填写、不写设备（项目级）、经主管确认的检修，加该检修填写之后的项目级合格巡检（不看是否配点位），设备级检修或巡检不放行。",
         "x-permission": "amusement.safety_inspection.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -1769,7 +1770,7 @@
         ],
         "operationId": "createAmusementSafetyInspection",
         "summary": "创建开放前安全巡检",
-        "description": "第十八批 BS 段第 373 条 373-R1（BSM:1300「巡检必须按点位顺序完成，缺一个点位、上一个点位就不能通过；未走完全部点位的巡检不成立、不得标记为已完成」）：项目配了巡检点位时，不分开放前巡检、营业中抽检与按设备安全检查周期的到期巡检，检查项一律取本轮按序走完的全部点位（请求里的 items 不看、可不传），本轮没走完 409 INSPECTION_POINTS_INCOMPLETE「未走完全部点位的巡检不成立：第 N 个点位（名称）尚未完成」，建成即清空本轮走点；项目没配点位时照旧须带 items，缺则 400 VALIDATION_FAILED。overall_result=pass 而任一检查项为 fail 时 409 SAFETY_INSPECTION_PASS_CONFLICTS_ITEMS，对走点得来的检查项同样生效。第十八批 CF 段 404-R1：走点得来的检查项里，经点位补录复核通过落的点位另带 backfill_id（人工补录单编号）。",
+        "description": "第十八批 BS 段第 373 条 373-R1（BSM:1300「巡检必须按点位顺序完成，缺一个点位、上一个点位就不能通过；未走完全部点位的巡检不成立、不得标记为已完成」）：项目配了巡检点位时，不分开放前巡检、营业中抽检与按设备安全检查周期的到期巡检，检查项一律取本轮按序走完的全部点位（请求里的 items 不看、可不传），本轮没走完 409 INSPECTION_POINTS_INCOMPLETE「未走完全部点位的巡检不成立：第 N 个点位（名称）尚未完成」，建成即清空本轮走点；项目没配点位时照旧须带 items，缺则 400 VALIDATION_FAILED。overall_result=pass 而任一检查项为 fail 时 409 SAFETY_INSPECTION_PASS_CONFLICTS_ITEMS，对走点得来的检查项同样生效。第十八批 CF 段 404-R1：走点得来的检查项里，经点位补录复核通过落的点位另带 backfill_id（人工补录单编号）。第十八批 CV 段第 442 条 442-R1（BSM:940）：巡检人取提交账号，请求体 inspector_id 不再读取。",
         "x-permission": "amusement.safety_inspection.create",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -1806,6 +1807,7 @@
         ],
         "operationId": "approveAmusementReopen",
         "summary": "严重项恢复开放审批",
+        "description": "第十八批 CV 段第 442 条 442-R1（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」；BSM:1270「主管确认检修通过后，设施才能恢复营业。」）：批准人取当前登录账号；批准人是本单的巡检人、走点人（检查项的 checked_by），或本单提交、整改、复检的操作人的，409 SINGLE_HAND_CLOSE_FORBIDDEN（禁止巡检员单人闭环：本单的巡检、走点、提交、整改或复检人不能批准恢复营业，须由其他主管或最高权限批准），整笔不生效、项目营业态不动；最高权限本人除外（2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」），经手过的单可自己批准，平台管理员不在例外内。批准成功另记一条处置动作（action_type=approve_reopen、action_result=approved，操作人为批准人，说明取 reason、附件取 evidence_attachment_ids），供恢复审批留痕与停运停用记录取恢复批准人（listAmusementDeviceStopEvents）。",
         "x-permission": "amusement.safety_inspection.approve_reopen",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -22416,7 +22418,7 @@
         ],
         "operationId": "listApprovalDeadlines",
         "summary": "查询各审批类型的审批时限",
-        "description": "第十八批 AD 段第 204 条 204-R1（PGM:529「任一业务审批节点超过后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）未处理的，系统自动提醒并升级到该节点的上一级」；PGM:536「按合同类型可配，出厂默认 3 个工作日，须同时配置上下限」）：审批类型＝被审批的动作类型，清单为代码内复核策略的动作类型（不含授权档位模板 permission_grant_l1～l3）、准入闸策略表启用中的阻断策略的动作类型、授权侧 access.grant_request.money、access.scope_change、access.scope_change.money、access.role_viewable_projects.reduce 与包厢关台未付清确认 bar.bill.unpaid_close，按 action_type 排序；每项含 action_type、money（出厂是否按涉钱）、factory_working_days（出厂默认，涉钱 1、其余 3）、deadline_working_days、min_working_days、max_working_days（工作日）、customized（后台是否改过）。没改过的时限取出厂默认、上下限 1～30。出厂按涉钱的另含 bar.bill.unpaid_close（第十八批裁决 37）、parking.release.waive（BSM:1438）、bar.bill_reopen（第十八批裁决 39）、ticket.type.rule.publish（第十八批 AJ 段 236-R3，跨域组合通票票种规则发布；第十八批 BP 段 300-R1 起含未挂酒吧的域内票）。第十八批 AL 段 245-R1：清单含锁账补录统一审批 finance.locked_backfill.review（以 finance. 开头按涉钱，出厂 1 个工作日）；准入闸策略 finance_locked_approve_over_scope 由 V628 停用，清单不再含其动作类型 finance.locked_backfill_approve。第十八批 AQ 段：清单含分红方案调整 finance.dividend.plan.change（234-R1）与酒吧关停结算核实 finance.dividend.closeout.verify（243-R1），均以 finance. 开头按涉钱，出厂 1 个工作日。",
+        "description": "第十八批 AD 段第 204 条 204-R1（PGM:529「任一业务审批节点超过后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）未处理的，系统自动提醒并升级到该节点的上一级」；PGM:536「按合同类型可配，出厂默认 3 个工作日，须同时配置上下限」）：审批类型＝被审批的动作类型，清单为代码内复核策略的动作类型（不含授权档位模板 permission_grant_l1～l3）、准入闸策略表启用中的阻断策略的动作类型、授权侧 access.grant_request.money、access.scope_change、access.scope_change.money、access.role_viewable_projects.reduce、包厢关台未付清确认 bar.bill.unpaid_close 与楼宇巡检主管确认 facility.inspection.supervisor_confirm（第十八批 CV 段第 427 条，第十八批裁决 97②；不涉钱，出厂 3 个工作日），按 action_type 排序；每项含 action_type、money（出厂是否按涉钱）、factory_working_days（出厂默认，涉钱 1、其余 3）、deadline_working_days、min_working_days、max_working_days（工作日）、customized（后台是否改过）。没改过的时限取出厂默认、上下限 1～30。出厂按涉钱的另含 bar.bill.unpaid_close（第十八批裁决 37）、parking.release.waive（BSM:1438）、bar.bill_reopen（第十八批裁决 39）、ticket.type.rule.publish（第十八批 AJ 段 236-R3，跨域组合通票票种规则发布；第十八批 BP 段 300-R1 起含未挂酒吧的域内票）。第十八批 AL 段 245-R1：清单含锁账补录统一审批 finance.locked_backfill.review（以 finance. 开头按涉钱，出厂 1 个工作日）；准入闸策略 finance_locked_approve_over_scope 由 V628 停用，清单不再含其动作类型 finance.locked_backfill_approve。第十八批 AQ 段：清单含分红方案调整 finance.dividend.plan.change（234-R1）与酒吧关停结算核实 finance.dividend.closeout.verify（243-R1），均以 finance. 开头按涉钱，出厂 1 个工作日。",
         "x-auth-context": "staff-token",
         "x-permission": "governance.supervisor_review.view",
         "x-data-scope": "platform",
@@ -22446,7 +22448,7 @@
         ],
         "operationId": "updateApprovalDeadline",
         "summary": "配置一种审批类型的审批时限（时限与上下限同配）",
-        "description": "第十八批 AD 段第 204 条 204-R1（PGM:529「后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）」）：配置该审批类型的时限与上下限（工作日），与授权政策写口同一权限 admission.policy.manage；action_type 不在审批时限清单里的 404 APPROVAL_TYPE_NOT_FOUND「没有这种审批类型」；三值须同时填写且 1 ≤ min_working_days ≤ deadline_working_days ≤ max_working_days，否则 400 VALIDATION_FAILED「审批时限须在上下限之间，下限不小于 1 个工作日」；同一类型再保存即覆盖。成功记 governance.approval_deadline.changed（前后值），任一步失败（权限、提交编号、类型、校验）记 governance.approval_deadline.change_failed。此后该类型复核单各审批节点接手时按新时限计到期，超时升级或催办后的重新计时同样按新时限（第十八批 AO 段第 246 条 246-R1）；包厢关台未付清待办登记时按 bar.bill.unpaid_close 的时限定期限。",
+        "description": "第十八批 AD 段第 204 条 204-R1（PGM:529「后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）」）：配置该审批类型的时限与上下限（工作日），与授权政策写口同一权限 admission.policy.manage；action_type 不在审批时限清单里的 404 APPROVAL_TYPE_NOT_FOUND「没有这种审批类型」；三值须同时填写且 1 ≤ min_working_days ≤ deadline_working_days ≤ max_working_days，否则 400 VALIDATION_FAILED「审批时限须在上下限之间，下限不小于 1 个工作日」；同一类型再保存即覆盖。成功记 governance.approval_deadline.changed（前后值），任一步失败（权限、提交编号、类型、校验）记 governance.approval_deadline.change_failed。此后该类型复核单各审批节点接手时按新时限计到期，超时升级或催办后的重新计时同样按新时限（第十八批 AO 段第 246 条 246-R1）；包厢关台未付清待办登记时按 bar.bill.unpaid_close 的时限定期限；楼宇巡检轻记录待主管确认的待办列入时按 facility.inspection.supervisor_confirm 的时限定提醒期限与升级期限（第十八批裁决 97②）。",
         "x-auth-context": "staff-token",
         "x-permission": "admission.policy.manage",
         "x-data-scope": "platform",
@@ -28756,7 +28758,7 @@
         ],
         "operationId": "listAmusementDeviceStops",
         "summary": "查询游乐项目当前停用的设备",
-        "description": "第十八批 CF 段第 407 条 407-R2（BSM:1271「某台设备巡检超期、巡检不合格或发生故障时，按其类别处置……停用的设备完成合格巡检后才放行」）：返回该游乐项目当前停用的在役设备。最近合格巡检加设备安全检查周期（没有时用项目缺省周期）早于当前即巡检超期，reasons 含 expired（从未合格巡检的以建档时刻为到期时刻）；有设备码为该设备、还没复检或复检通过待主管批准的巡检，reasons 含 inspection_failed。stopped_at 为停用起点（超期取到期时刻，不合格取最早那条未结巡检的建立时刻，两者取早）；latest_judgement 为停用起点之后最新一条继续运行判定（没有为空）。项目级怎么拦见 getAmusementOpenEligibility。范围同 listAmusementDeviceClassChanges。只读，不记留痕。",
+        "description": "第十八批 CF 段第 407 条 407-R2（BSM:1271「某台设备巡检超期、巡检不合格或发生故障时，按其类别处置……停用的设备完成合格巡检后才放行」）：返回该游乐项目当前停用的在役设备。最近合格巡检加设备安全检查周期（没有时用项目缺省周期）早于当前即巡检超期，reasons 含 expired（从未合格巡检的以建档时刻为到期时刻）；有设备码为该设备、还没复检或复检通过待主管批准的巡检，reasons 含 inspection_failed；该设备码登记了设备故障（createAmusementIncident 的 incident_type=fault），尚未同时满足「故障之后填写并经主管确认的检修」与该检修填写之后的合格巡检（合格时刻有复检取复检时刻；须是这台的设备级巡检，或项目配了点位、走完全部点位的项目级巡检；主管确认与巡检先后不限）的，reasons 含 fault，故障单状态不影响放行（第十八批 CV 段第 444 条 444-R2；第十八批裁决 97⑦⑧）。stopped_at 为停用起点（超期取到期时刻，不合格取最早那条未结巡检的建立时刻，故障取最早那条未放行故障的登记时刻（阻断时间；放行的「故障之后」仍按发生时刻，第十八批裁决 97⑫），取其中最早者）；latest_judgement 为停用起点之后最新一条继续运行判定（没有为空）。项目级怎么拦见 getAmusementOpenEligibility。第十八批裁决 97⑮：主管改过登记设备（changeAmusementIncidentDevice）的故障，旧设备从改的那一刻起不再因本单停用，新设备的停用起点取改设备时刻；登记为整个项目的设备故障不进本表（见 getAmusementOpenEligibility）。范围同 listAmusementDeviceClassChanges。只读，不记留痕。",
         "x-permission": "amusement.device.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -28813,6 +28815,70 @@
         }
       }
     },
+    "/api/v1/amusement/projects/{id}/devices/stop-events": {
+      "get": {
+        "tags": [
+          "amusement"
+        ],
+        "operationId": "listAmusementDeviceStopEvents",
+        "summary": "查询游乐项目设备停运与停用记录",
+        "description": "第十八批 CV 段第 443 条 443-R1、443-R2（决策台账「关键设备停运事件与辅助设备停用事件必须分别记录设备、原因、时间、处置和恢复审批」；BSM:1271「……停用的设备完成合格巡检后才放行。」；BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」）：返回该游乐项目分级已生效、且做过第一次合格巡检设备的停运（关键安全设备，stop_kind=critical）与停用（辅助设备，stop_kind=auxiliary）记录，按停用起点 stopped_at 倒序。记录由游乐巡检到期作业逐轮按 listAmusementDeviceStops 的停用判定补记（分级未生效的、从没合格巡检过的设备都不记——第十八批裁决 97⑤，投用前照旧由开放判定拦；读路径不写）：新停用的记一条；仍停用的原因取并集，刷新处置 project_stopped 与 judgement_id，并记整项目停止运行起止 project_stop_started_at（只记第一次）、project_stop_ended_at（只记最后一次解除，仍整项目停止为空）；已不在停用里的置恢复——recovery_inspection_id 取停用起点之后最早生效的合格巡检（批准恢复的取批准时刻，否则取提交时刻），含故障的改取本次停用中登记（登记时刻不早于停用起点）的最后一次故障最早具备的放行配对（放行口径同 listAmusementDeviceStops，多对时取检修确认与巡检生效两者较晚者最早的一对；第十八批裁决 97⑦）中的巡检，含巡检不合格的改取该设备码批准恢复营业时刻不早于停用起点、批准最晚的那张设备级巡检（项目级合格巡检解除不了不合格停用），含故障的另取该配对检修的确认时刻，recovered_at 取其中最晚者（放行条件最后满足的时刻）；recovery_approved_by 含故障的取该配对检修的确认人，否则取该巡检的批准恢复营业人（approveAmusementReopen；不需批准的为空）；找不到合格巡检或放行配对（如设备停役）的 recovered_at 取作业时刻，其余为空。一台设备同时只有一条未恢复记录。第十八批裁决 97⑮：「本次停用中登记」改过登记设备的按改设备时刻判，新设备另起一条、stopped_at 取改设备时刻，改设备前已对它填的检修照算；故障被主管改到别的设备或整个项目（changeAmusementIncidentDevice）、旧设备找不到放行配对的，recovery_approved_by 取改设备的主管，只因故障停的 recovered_at 取改设备时刻、recovery_inspection_id 为空，另有超期或不合格的与各自放行时刻取较晚；登记为整个项目的设备故障不进本表。范围同 listAmusementDeviceClassChanges。只读，不记留痕。第十八批 CV 段第 443 条（PGM:682；第十八批裁决 77）：外部审计账号划定了数据时段的，只列时段内发生的记录，发生时间取停用起点 stopped_at。",
+        "x-permission": "amusement.device.view",
+        "x-data-scope": "project-amusement",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "not_applicable",
+        "x-auth-context": "staff-token",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id",
+            "description": "游乐项目编号。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "停运与停用记录；data 为 AmusementDeviceStopEvent 数组。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AmusementDeviceStopEvent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/amusement/projects/{id}/devices/{device_id}/continue-judgements": {
       "post": {
         "tags": [
@@ -28820,7 +28886,7 @@
         ],
         "operationId": "judgeAmusementDeviceContinue",
         "summary": "判定辅助设备停用后项目能否继续运行（留痕）",
-        "description": "第十八批 CF 段第 407 条 407-R2（BSM:1271「辅助设备只停用该台设备本身，项目是否可以在其余条件下继续运行，由工程岗位或安全岗位判断……判断结论必须留痕，记下是谁判的、什么时间判的、依据了哪几项条件，没有留痕的一律按停止运行处理」；决策台账 DEC-R3B-2026-08-04-22「由工程或安全岗位判断、不得由当班运营人员自判」）：对一台停用的辅助设备留痕判定。conclusion 只收 continue（可继续运行）或 stop（停止运行），conditions 去空白后至少一项，否则 400 VALIDATION_FAILED；设备不属该游乐项目 404 DEVICE_NOT_FOUND；设备不是分级已生效的辅助设备 409 DEVICE_NOT_AUXILIARY；该台当前没有停用 409 DEVICE_NOT_STOPPED。判定人取当前登录账号，判定时刻取服务端时刻，返回该判定。只认本次停用起点之后的判定：最新一条为 continue 时项目不再因该台报 AUXILIARY_DEVICE_STOPPED，但指定该台核销仍被拒；该台完成合格巡检后再停用，旧判定不再算。范围同 requestAmusementDeviceClassChange（按本权限码判）。范围闸在幂等之前，同一幂等键重放返回第一次的结果。",
+        "description": "第十八批 CF 段第 407 条 407-R2（BSM:1271「辅助设备只停用该台设备本身，项目是否可以在其余条件下继续运行，由工程岗位或安全岗位判断……判断结论必须留痕，记下是谁判的、什么时间判的、依据了哪几项条件，没有留痕的一律按停止运行处理」；决策台账 DEC-R3B-2026-08-04-22「由工程或安全岗位判断、不得由当班运营人员自判」）：对一台停用的辅助设备留痕判定。conclusion 只收 continue（可继续运行）或 stop（停止运行），conditions 去空白后至少一项，否则 400 VALIDATION_FAILED；设备不属该游乐项目 404 DEVICE_NOT_FOUND；设备不是分级已生效的辅助设备 409 DEVICE_NOT_AUXILIARY；该台当前没有停用（巡检没超期、也没有不合格或未放行的故障）409 DEVICE_NOT_STOPPED。判定人取当前登录账号，判定时刻取服务端时刻，返回该判定。只认本次停用起点之后的判定：最新一条为 continue 时项目不再因该台报 AUXILIARY_DEVICE_STOPPED，但指定该台核销仍被拒；该台完成合格巡检后再停用，旧判定不再算。范围同 requestAmusementDeviceClassChange（按本权限码判）。范围闸在幂等之前，同一幂等键重放返回第一次的结果。",
         "x-permission": "amusement.device.continue_judge",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -32849,7 +32915,8 @@
         "x-permission": "amusement.incident.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
-          "staff_work_phone"
+          "staff_work_phone",
+          "web"
         ],
         "x-idempotency-required": false,
         "x-audit-event-success": "amusement.incident.list",
@@ -32872,11 +32939,13 @@
         ],
         "operationId": "createAmusementIncident",
         "summary": "上报游乐安全事件",
+        "description": "第十八批 CV 段第 444 条 444-R1（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」；BSM:1271「……辅助设备只停用该台设备本身……」）：incident_type 只收 accident（事故，不传即此）与 fault（设备故障），其他值 400 VALIDATION_FAILED（over_capacity 只由系统写）；fault 不带 device_id 即整个项目（库里为空），立即停止该项目新增核销（见 getAmusementOpenEligibility 的 PROJECT_FAULT_STOPPED；第十八批裁决 97⑩）。在幂等之前核：project_id 须是已登记的游乐项目，否则 404 PROJECT_NOT_FOUND；有商户范围的账号只能报本商户的项目，否则 403 CROSS_MERCHANT_FORBIDDEN；fault 带了 device_id 的须是该项目已登记的设备码，否则 404 DEVICE_NOT_FOUND。事件商户归属取项目所属商户，游乐项目号取 project_id。accident 的阻断（high）、重大（critical）照旧自动停运停售，自动暂停后经 approveAmusementIncidentReopen 由主管批准恢复营业（第十八批裁决 97⑭）；fault 不按严重度停运，停用范围按设备分级判（见 listAmusementDeviceStops、getAmusementOpenEligibility）。第十八批裁决 97⑪⑫⑬：fault 不分级，服务端记 high（客户端所带不采信），进统一异常表记 high；occurred_at 晚于登记 400 VALIDATION_FAILED（在幂等之前核）；可附现场照片、accident 可带关联设备。第十八批裁决 97⑨（答复 9「网页四样都能做」）：工作手机与后台网页都能登记，reported_channel 工作手机传 staff_work_phone、后台网页传 web。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.incident.create",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
-          "staff_work_phone"
+          "staff_work_phone",
+          "web"
         ],
         "x-idempotency-required": true,
         "x-audit-event-success": "amusement.incident.create",
@@ -32893,7 +32962,6 @@
                   "project_id",
                   "title",
                   "description",
-                  "severity",
                   "reported_channel"
                 ],
                 "properties": {
@@ -32909,7 +32977,7 @@
                   },
                   "evidence_attachment_ids": {
                     "type": "array",
-                    "description": "证据附件 ID 列表；随本单保存。",
+                    "description": "现场照片等证据附件编号（选填），先经 uploadEvidenceAttachment 上传，business_type 填 amusement_incident；随本单保存（第十八批裁决 97⑪）。",
                     "items": {
                       "type": "string",
                       "maxLength": 64
@@ -32917,12 +32985,12 @@
                   },
                   "project_id": {
                     "type": "string",
-                    "description": "所属项目 ID。",
+                    "description": "游乐项目 ID。",
                     "maxLength": 64
                   },
                   "amusement_project_id": {
                     "type": "string",
-                    "description": "游乐项目 ID。",
+                    "description": "不再读取：游乐项目号取 project_id。",
                     "maxLength": 64
                   },
                   "session_id": {
@@ -32932,7 +33000,7 @@
                   },
                   "device_id": {
                     "type": "string",
-                    "description": "设备 ID。",
+                    "description": "设备码（该游乐项目已登记的设备）；fault 不传即整个项目（第十八批裁决 97⑩）；accident 选填，只作关联记录，不停该台（第十八批裁决 97⑪）。",
                     "maxLength": 64
                   },
                   "customer_id": {
@@ -32940,9 +33008,17 @@
                     "description": "客户 ID。",
                     "maxLength": 64
                   },
+                  "incident_type": {
+                    "type": "string",
+                    "description": "事件类型：accident 事故、fault 设备故障；不传即 accident。",
+                    "enum": [
+                      "accident",
+                      "fault"
+                    ]
+                  },
                   "severity": {
                     "type": "string",
-                    "description": "严重程度。",
+                    "description": "事故严重度：low 提醒、medium 警告、high 阻断、critical 重大（ENUM:149）；accident 必填，high、critical 自动停整个项目；fault 不分级、不填，服务端记 high 只作统一异常表风险级，不显示（第十八批裁决 97⑬）。",
                     "maxLength": 255
                   },
                   "title": {
@@ -32963,7 +33039,7 @@
                   "occurred_at": {
                     "type": "string",
                     "format": "date-time",
-                    "description": "发生时间。"
+                    "description": "发生时刻：不传取登记当时；可填早于登记的实际发生时刻，晚于登记报 400 VALIDATION_FAILED；设备故障放行的「故障之后」按它判，停用起点（阻断时间）按登记时刻（第十八批裁决 97⑫）。"
                   }
                 }
               }
@@ -32978,6 +33054,9 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
@@ -33000,7 +33079,8 @@
         "x-permission": "amusement.incident.process",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
-          "staff_work_phone"
+          "staff_work_phone",
+          "web"
         ],
         "x-idempotency-required": true,
         "x-audit-event-success": "amusement.incident.action",
@@ -33084,11 +33164,13 @@
         ],
         "operationId": "closeAmusementIncident",
         "summary": "关闭游乐安全事件",
+        "description": "2026-12-01 操作员答复判-5「三处都拦：不能自己确认自己」（最高权限除外）：关闭人取当前登录账号；关闭人是本单的登记人（reported_by_user_id），或在本单做过处理动作的人（事故处置记录的操作人，含改过登记设备的人，第十八批裁决 97⑮；批准恢复营业 reopen_approved 不算处理过本单，第十八批裁决 97⑭），409 SINGLE_HAND_CLOSE_FORBIDDEN（登记或处理过本单的人不能自己结案，须由其他人或最高权限关闭），事故不关；最高权限本人除外，可关闭自己登记、处理过的单，平台管理员不在例外内。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.incident.close",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
-          "staff_work_phone"
+          "staff_work_phone",
+          "web"
         ],
         "x-idempotency-required": true,
         "x-audit-event-success": "amusement.incident.close",
@@ -33153,6 +33235,144 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/amusement/incidents/{incidentId}/approve-reopen": {
+      "post": {
+        "tags": [
+          "amusement"
+        ],
+        "operationId": "approveAmusementIncidentReopen",
+        "summary": "事故暂停后批准恢复营业",
+        "description": "第十八批裁决 97⑭（2026-12-04 操作员答复 14 J444-34「主管批准恢复营业」）：阻断（high）、重大（critical）事故自动暂停（auto_paused_reason=safety_incident）的项目，由持本码的主管填恢复理由 reason 批准恢复营业并留痕；系统同时核开放条件。在幂等之前核：缺理由 400 VALIDATION_FAILED；单据不存在 404 INCIDENT_NOT_FOUND；项目不在本人可办范围 403 FORBIDDEN，有商户范围的账号只能批本商户的项目，否则 403 CROSS_MERCHANT_FORBIDDEN（最高权限不核商户）。幂等之内依次：不是阻断、重大级事故（提醒、警告事故，以及设备故障含整个项目故障，设备故障按检修确认加合格巡检放行，见 getAmusementOpenEligibility）409 INCIDENT_REOPEN_NOT_APPLICABLE；登记本单或在本单做过处理动作的人（含改过登记设备的人）409 SINGLE_HAND_CLOSE_FORBIDDEN（登记或处理过这起事故的人不能批准恢复营业，须由其他主管或最高权限批准；最高权限本人除外，平台管理员不在例外内），关过单、批过恢复的不算处理；开放条件未满足 409 SAFETY_BLOCKED（与硬超容自动恢复同一套开放判定：当天有合格巡检、没有未复检阻断项、没有未放行的设备停用等，见 getAmusementOpenEligibility）；项目当前不在事故自动暂停中 409 PROJECT_NOT_INCIDENT_PAUSED。通过后项目营业态改回开放、清空暂停原因，事故处置记录记一行 action_type=reopen_approved（操作人为批准人，说明取 reason、附件取 evidence_attachment_ids），事故单状态不变；不另发通知、不做撤销。关单与批准恢复营业互不算处理。只在后台网页办理，工作手机不开放。触碰越界空间先卡住、上两级复核（准入动作 amusement.reopen）。",
+        "x-auth-context": "staff-token",
+        "x-permission": "amusement.safety_inspection.approve_reopen",
+        "x-data-scope": "project-amusement",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "amusement.incident.reopened",
+        "x-audit-event-failure": "amusement.incident.reopen_rejected",
+        "parameters": [
+          {
+            "name": "incidentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "安全事件 ID。"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/StatusChange"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/amusement/incidents/{incidentId}/device-change": {
+      "post": {
+        "tags": [
+          "amusement"
+        ],
+        "operationId": "changeAmusementIncidentDevice",
+        "summary": "修改设备故障的登记设备",
+        "description": "第十八批裁决 97⑮（2026-12-04 操作员答复 15 J444-26，更正为「主管可以修改登记的设备」）、97⑩：持确认检修码的主管把设备故障（incident_type=fault）的登记设备改成本项目另一台已登记设备，或整个项目（device_id 不传或为空）。理由 reason 必填，写进事故处置记录（action_type=device_changed，记前后设备码），不写入审计事件；改了即生效，不另审批、不另发通知。在幂等之前核：缺理由 400 VALIDATION_FAILED；单据不存在 404 INCIDENT_NOT_FOUND；不是设备故障 400 VALIDATION_FAILED；有商户范围的账号只能改本商户的单，否则 403 CROSS_MERCHANT_FORBIDDEN（最高权限不核商户）；device_id 不是该项目已登记的设备码 404 DEVICE_NOT_FOUND。幂等之内：登记本单或在本单做过处理动作的人（含改过登记设备的人）409 SINGLE_HAND_CLOSE_FORBIDDEN（登记或处理过本单的人不能自己修改登记设备，须由其他主管或最高权限修改；最高权限本人除外，平台管理员不在例外内）；与现登记设备相同 400 VALIDATION_FAILED。已关闭的故障单也可改（答复 8「故障单什么时候关不影响这些」）。改的那一刻起旧设备不再因本单停用，新设备（或整个项目）从改的那一刻起停；放行仍须故障发生之后填写、经主管确认的检修，加该检修填写之后的合格巡检（见 listAmusementDeviceStops、getAmusementOpenEligibility、listAmusementDeviceStopEvents）。",
+        "x-auth-context": "staff-token",
+        "x-permission": "amusement.maintenance.confirm",
+        "x-data-scope": "project-amusement",
+        "x-terminal-allowed": [
+          "staff_work_phone",
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "amusement.incident.device_changed",
+        "x-audit-event-failure": "amusement.incident.device_change_failed",
+        "parameters": [
+          {
+            "name": "incidentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "安全事件 ID。"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "idempotency_key",
+                  "reason"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "description": "操作幂等键；重复提交必须返回同一处理结果，避免重复写入。",
+                    "maxLength": 128
+                  },
+                  "device_id": {
+                    "type": "string",
+                    "description": "改后的登记设备码（该游乐项目已登记的设备）；不传或为空即整个项目。",
+                    "maxLength": 64
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "修改理由，必填；写进事故处置记录，不写入审计事件。",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
@@ -45887,7 +46107,7 @@
         ],
         "operationId": "submitFacilityInspectionRecord",
         "summary": "提交巡检记录",
-        "description": "非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。第十八批 CG 段第 410 条（PGM:846）：分级模式下 light 记录后任务关闭、不建工单；heavy 转整改中并自动建整改工单；全部转整改工单模式下异常一律转工单。",
+        "description": "非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。第十八批 CG 段第 410 条（PGM:846）：分级模式下 light 记录后任务停在发现异常（abnormal）、不建工单，经主管确认（confirmFacilityInspectionSupervisor）关闭或由主管转整改工单（convertFacilityInspectionToWorkOrder）（第十八批 CV 段第 427 条；第十八批裁决 86、97①；PGM:844）；heavy 转整改中并自动建整改工单；发现异常与转整改中都记完成时刻＝巡检人提交时刻，外包这份算做完（第十八批裁决 97③）；全部转整改工单模式下异常一律转工单。",
         "x-permission": "facility.inspection.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -46001,7 +46221,7 @@
         ],
         "operationId": "confirmFacilityInspectionSupervisor",
         "summary": "主管确认巡检任务关闭",
-        "description": "非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。",
+        "description": "非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。第十八批 CV 段第 427 条（第十八批裁决 86；PGM:844、PGM:846）：已复检（rechecked）的任务与分级模式下记轻记录后停在发现异常（abnormal）的任务都由主管确认关闭，其他状态 400 INVALID_STATE（只有已复检或发现异常（轻记录）待确认的巡检任务才能确认）。第十八批裁决 97②：轻记录停在发现异常时列进本项目物业主管（持 facility.work_order.manage、范围覆盖该项目）的待办并发员工系统通知；超审批时限 facility.inspection.supervisor_confirm 仍未确认的先提醒物业主管，再超同样时限通知其直接上级，只升级一次，之后保持待办、不自动关闭（作业 FacilityInspectionConfirmTodoJob）。该任务的待主管确认待办已升级给当前账号（物业主管的直接上级）的，不持 facility.inspection.manage、不核项目范围也能办理（第十八批裁决 97②；PGM:529「升级到该节点的上一级」；同第十八批裁决 37 包厢关台未付清待办升级后店长能办），操作人与留痕照记。",
         "x-permission": "facility.inspection.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -46010,6 +46230,63 @@
         "x-idempotency-required": true,
         "x-audit-event-success": "facility.inspection_task_closed",
         "x-audit-event-failure": "facility.inspection_task_close_failed",
+        "x-auth-context": "staff-token",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "description": "巡检任务 id。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/FacilityInspectionActionRequest"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/facility/inspections/tasks/{task_id}/convert-to-work-order": {
+      "post": {
+        "tags": [
+          "facility"
+        ],
+        "operationId": "convertFacilityInspectionToWorkOrder",
+        "summary": "主管将巡检轻记录转整改工单",
+        "description": "第十八批 CV 段第 427 条（第十八批裁决 97①「主管可转整改工单」：主管在等确认的轻记录上点「转整改工单」，任务转「整改中」并自动建整改工单，之后照旧复检、主管确认关闭；PGM:846）：只收分级模式下记轻记录后停在发现异常（abnormal）待确认的任务，其他状态 400 INVALID_STATE（只有发现异常（轻记录）待确认的巡检任务才能转整改工单）；做法同巡检人当场选重——任务转整改中（rectifying），同一事务自动建来源巡检的整改工单（说明取该轻记录的异常说明，提单方记原巡检人）并回写工单编号，之后照旧复检（recheckFacilityInspectionTask）、主管确认关闭（confirmFacilityInspectionSupervisor）；任务的完成时刻保留巡检人提交时刻。意见 note 选填，写了进留痕。闸同主管确认：越范围 403 CROSS_PROJECT_FORBIDDEN；该任务的待主管确认待办已升级给当前账号（物业主管的直接上级）的，不持 facility.inspection.manage、不核项目范围也能办理（第十八批裁决 97②；PGM:529「升级到该节点的上一级」；同第十八批裁决 37 包厢关台未付清待办升级后店长能办），操作人与留痕照记。同一提交编号重发返回第一次的结果、不重复建单。",
+        "x-permission": "facility.inspection.manage",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "facility.inspection_task_converted",
+        "x-audit-event-failure": "facility.inspection_task_convert_failed",
         "x-auth-context": "staff-token",
         "parameters": [
           {
@@ -50277,7 +50554,7 @@
         ],
         "operationId": "reportInspectionException",
         "summary": "外包对被指派巡检任务上报异常",
-        "description": "非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。第十八批 CG 段第 410 条（PGM:846）：分级模式下 light 记录后任务关闭、不建工单；heavy 转整改中并自动建整改工单；全部转整改工单模式下异常一律转工单。",
+        "description": "非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。第十八批 CG 段第 410 条（PGM:846）：分级模式下 light 记录后任务停在发现异常（abnormal）、不建工单，经主管确认（confirmFacilityInspectionSupervisor）关闭或由主管转整改工单（convertFacilityInspectionToWorkOrder）（第十八批 CV 段第 427 条；第十八批裁决 86、97①；PGM:844）；heavy 转整改中并自动建整改工单；发现异常与转整改中都记完成时刻＝巡检人提交时刻，外包这份算做完（第十八批裁决 97③）；全部转整改工单模式下异常一律转工单。",
         "x-permission": "facility.inspection.report_exception_assigned",
         "x-data-scope": "self",
         "x-terminal-allowed": [
@@ -50401,6 +50678,7 @@
         ],
         "operationId": "listSubordinateCompletion",
         "summary": "机构管理员查看本机构下属工作完成情况",
+        "description": "下属工作完成情况；其中楼宇巡检完成数按巡检人已提交计（完成时刻非空），含发现异常、整改中、已复检、已关闭（第十八批 CV 段第 427 条，第十八批裁决 97③；PGM:681）。",
         "x-permission": "partner.subordinate.view",
         "x-data-scope": "self",
         "x-terminal-allowed": [
@@ -101716,7 +101994,7 @@
           },
           "device_id": {
             "type": "string",
-            "description": "设备 ID（一体机/游乐设备），可为空。",
+            "description": "设备 ID（一体机/游乐设备），可为空；不填即项目级检修，可放行登记为整个项目的设备故障（第十八批裁决 97⑩，见 getAmusementOpenEligibility）。",
             "maxLength": 128
           },
           "location_point_id": {
@@ -101731,7 +102009,7 @@
           },
           "engineer_id": {
             "type": "string",
-            "description": "执行工程师 ID，可为空（外部工程师无账号时留空）。",
+            "description": "不再读取：检修记录填写人取提交账号（第十八批 CV 段第 442 条 442-R2；BSM:940）；检修人员照旧填 engineer_name。",
             "maxLength": 64
           },
           "engineer_name": {
@@ -101900,7 +102178,7 @@
           },
           "inspector_id": {
             "type": "string",
-            "description": "巡检人 ID（可空）；结构化落库，供看板/审计读取。",
+            "description": "不再读取：巡检人取提交账号，结构化落库，供看板/审计读取（第十八批 CV 段第 442 条 442-R1；BSM:940）。",
             "maxLength": 64
           },
           "abnormal_note": {
@@ -103633,6 +103911,7 @@
                 "kiosk_claim",
                 "amusement_maintenance",
                 "amusement_inspection",
+                "amusement_incident",
                 "staff_device",
                 "ticket_reverse",
                 "inbox",
@@ -107879,12 +108158,13 @@
           },
           "reasons": {
             "type": "array",
-            "description": "停用原因：expired 巡检超期、inspection_failed 巡检不合格（还没复检或复检通过待主管批准）。",
+            "description": "停用原因：expired 巡检超期、inspection_failed 巡检不合格（还没复检或复检通过待主管批准）、fault 设备故障（第十八批 CV 段第 444 条 444-R2：登记了设备故障，尚未同时满足故障之后填写并经主管确认的检修与该检修填写之后的合格巡检——这台的设备级巡检，或项目配了点位、走完全部点位的项目级巡检；第十八批裁决 97⑦⑧）。",
             "items": {
               "type": "string",
               "enum": [
                 "expired",
-                "inspection_failed"
+                "inspection_failed",
+                "fault"
               ]
             }
           },
@@ -107903,6 +108183,129 @@
               }
             ],
             "description": "停用起点之后最新一条继续运行判定（没有为空，按停止运行处理）。"
+          }
+        }
+      },
+      "AmusementDeviceStopEvent": {
+        "type": "object",
+        "description": "游乐设备停运（关键安全设备）或停用（辅助设备）记录一条（第十八批 CV 段第 443 条 443-R1）；只记分级已生效、且做过第一次合格巡检的设备（第十八批裁决 97⑤），一台设备同时只有一条未恢复记录。",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "device_id",
+          "device_code",
+          "stop_kind",
+          "reasons",
+          "stopped_at",
+          "project_stopped",
+          "project_stop_started_at",
+          "project_stop_ended_at",
+          "judgement_id",
+          "recovered_at",
+          "recovery_inspection_id",
+          "recovery_approved_by",
+          "recovery_approved_by_name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "记录编号。",
+            "maxLength": 64
+          },
+          "device_id": {
+            "type": "string",
+            "description": "设备编号（设备记录的 id）。",
+            "maxLength": 64
+          },
+          "device_code": {
+            "type": "string",
+            "description": "设备编码。",
+            "maxLength": 128
+          },
+          "stop_kind": {
+            "type": "string",
+            "description": "类别（取停用时的生效分级）：critical 关键设备停运、auxiliary 辅助设备停用。",
+            "enum": [
+              "critical",
+              "auxiliary"
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "description": "停用原因（同一条记录内取并集）：expired 巡检超期、inspection_failed 巡检不合格、fault 设备故障。",
+            "items": {
+              "type": "string",
+              "enum": [
+                "expired",
+                "inspection_failed",
+                "fault"
+              ]
+            }
+          },
+          "stopped_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "停用起点（业务时刻：超期到期时刻、不合格巡检建立时刻、故障登记时刻（阻断时间，第十八批裁决 97⑫）中最早者）；外审数据时段按它判。"
+          },
+          "project_stopped": {
+            "type": "boolean",
+            "description": "最后一次处置：true＝整个游乐项目停止新增核销并停止运行（关键安全设备登记为依赖或另有关键安全设备停用；辅助设备停用起点之后最新一条判定不是可继续运行），false＝只停该台。"
+          },
+          "project_stop_started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "整项目停止运行起点（只记第一次；第十八批裁决 97⑥）：辅助设备、依赖的关键设备取停用起点；不依赖的关键设备取另一台关键设备也停用的时刻；从没整项目停过为空。"
+          },
+          "project_stop_ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "整项目停止运行解除（只记最后一次；第十八批裁决 97⑥）：辅助设备取由停止改为可继续运行的那条判定时刻（重复判可继续运行不改），不依赖的关键设备取另一台关键设备恢复时刻，恢复时仍整项目停的取恢复时刻；起点非空而解除为空＝仍整项目停止。"
+          },
+          "judgement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "辅助设备停用起点之后最新一条继续运行判定的编号（见 judgeAmusementDeviceContinue；没有为空）。",
+            "maxLength": 64
+          },
+          "recovered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "恢复时刻（放行条件最后满足的时刻）；为空表示仍停用。"
+          },
+          "recovery_inspection_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "恢复所依的合格巡检编号（含故障的取放行所认的那条：故障之后填写并经确认的检修，其填写之后的合格巡检；其余取停用起点之后最早生效的一条（批准恢复的取批准时刻，否则提交时刻）；原因含巡检不合格的取该设备码批准恢复营业时刻不早于停用起点、批准最晚的那张设备级巡检；找不到为空；第十八批裁决 97⑦）。",
+            "maxLength": 64
+          },
+          "recovery_approved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "恢复审批人：含故障的取检修确认人，巡检不合格取批准恢复营业人（approveAmusementReopen）；不需批准或找不到为空。",
+            "maxLength": 128
+          },
+          "recovery_approved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "恢复审批人姓名（第十八批 CV 段第 443 条 J443-26，PGM:272；取该账号的员工档案姓名）；恢复审批人为空或没有员工档案为空，页面退回显示账号编号。",
+            "maxLength": 128
           }
         }
       },
@@ -126826,7 +127229,7 @@
     "authContextExtension": "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文",
     "requestBodyRule": "所有 P0 写接口必须使用字段级 requestBody schema，不得使用 GenericWrite 作为正式编码输入",
     "idempotencyRule": "x-idempotency-required=true 的接口必须校验 X-Idempotency-Key，并保证重试返回一致结果+全链路留痕",
-    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、员工、商户与客人账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、平面图导入任务（含候选明细）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。",
+    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、员工、商户与客人账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、平面图导入任务（含候选明细）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。",
     "terminalAllowedRule": "x-terminal-allowed 只能使用 unified-standards-baseline D5 的 10 个终端码加受控第十一端 dealer_portal（独立经销商 Web 门户，CG-11d）；设备能力写入 x-device-capability，服务端/监控调用写入 x-invocation-channel。",
     "authContextRule": "每个 operation 必须显式声明 x-auth-context，允许值为 public、staff-token、customer-token、device-credential、open-app-credential、webhook-signature；不得用 x-permission 或 x-data-scope 代替认证上下文。"
   },

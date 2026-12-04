@@ -1,4 +1,4 @@
-# P1 游乐安全告知、电子免责与事故工单 API 契约 V0.13
+# P1 游乐安全告知、电子免责与事故工单 API 契约 V0.14
 
 文档类型：Implementation / API Contract
 
@@ -21,10 +21,12 @@
 | `GET` | `/api/v1/amusement/safety-notices` | `amusement.safety_notice.view` | 否 | 查询安全告知 |
 | `POST` | `/api/v1/amusement/safety-notices` | `amusement.safety_notice.manage` | 是 | 创建安全告知 |
 | `POST` | `/api/v1/amusement/safety-notices/{notice_id}/acknowledgements` | `amusement.waiver.acknowledge` | 是 | 记录电子免责/告知确认 |
-| `GET` | `/api/v1/amusement/incidents` | `amusement.incident.view` | 否 | 查询事故工单 |
-| `POST` | `/api/v1/amusement/incidents` | `amusement.incident.create` | 是 | 创建事故工单 |
-| `POST` | `/api/v1/amusement/incidents/{id}/actions` | `amusement.incident.process` | 是 | 追加事故处理动作 |
-| `POST` | `/api/v1/amusement/incidents/{id}/close` | `amusement.incident.close` | 是 | 关闭事故工单 |
+| `GET` | `/api/v1/amusement/incidents` | `amusement.incident.view` | 否 | 查询事故工单；工作手机、后台网页（第十八批裁决 97⑨） |
+| `POST` | `/api/v1/amusement/incidents` | `amusement.incident.create` | 是 | 创建事故工单；工作手机、后台网页（第十八批裁决 97⑨） |
+| `POST` | `/api/v1/amusement/incidents/{id}/actions` | `amusement.incident.process` | 是 | 追加事故处理动作；工作手机、后台网页（第十八批裁决 97⑨） |
+| `POST` | `/api/v1/amusement/incidents/{id}/close` | `amusement.incident.close` | 是 | 关闭事故工单；工作手机、后台网页（第十八批裁决 97⑨） |
+| `POST` | `/api/v1/amusement/incidents/{id}/approve-reopen` | `amusement.safety_inspection.approve_reopen` | 是 | 阻断、重大事故自动暂停后批准恢复营业（`approveAmusementIncidentReopen`），理由必填，只在后台网页（第十八批裁决 97⑭） |
+| `POST` | `/api/v1/amusement/incidents/{id}/device-change` | `amusement.maintenance.confirm` | 是 | 修改设备故障的登记设备（第十八批裁决 97⑮） |
 
 ## 3. 状态与枚举
 
@@ -32,9 +34,10 @@
 |---|---|---|
 | 安全告知 | `notice_type` | `safety_notice`/`waiver`/`risk_disclosure` |
 | 安全告知 | `status` | `active`/`inactive`/`archived` |
-| 事故 | `severity` | `low`/`medium`/`high`/`critical` |
+| 事故 | `severity` | `low` 提醒/`medium` 警告/`high` 阻断/`critical` 重大（ENUM:149）；`fault` 不分级、不填，服务端记 `high`（第十八批裁决 97⑬） |
+| 事故 | `incident_type` | 登记只收 `accident`（事故，不传即此）/`fault`（设备故障）；`over_capacity` 由系统写（第十八批 CV 段第 444 条） |
 | 事故 | `status` | `created`/`processing`/`pending_external`/`resolved`/`closed`/`cancelled` |
-| 事故动作 | `action_type` | `created`/`commented`/`status_changed`/`closed` |
+| 事故动作 | `action_type` | `created`/`commented`/`status_changed`/`closed`/`device_changed`（主管改登记设备，第十八批裁决 97⑮）/`reopen_approved`（事故暂停后批准恢复营业，第十八批裁决 97⑭） |
 
 规则：`closed` 与 `cancelled` 为终态，终态后不得继续处理或关闭。
 
@@ -81,17 +84,18 @@
 |---|---|---|---|
 | `idempotency_key` | 是 | string | 同一创建请求幂等 |
 | `operator_note` | 否 | string | 创建说明 |
-| `evidence_attachment_ids` | 否 | string[] | 事故照片/视频/报告引用 |
-| `project_id` | 是 | string | 所属项目 |
-| `amusement_project_id` | 否 | string | 游乐项目 |
+| `evidence_attachment_ids` | 否 | string[] | 现场照片等证据附件编号（选填），先经 `uploadEvidenceAttachment` 上传，`business_type` 填 `amusement_incident`（第十八批裁决 97⑪） |
+| `project_id` | 是 | string | 游乐项目 ID：须是已登记的游乐项目（否则 404 `PROJECT_NOT_FOUND`），有商户范围的账号只能报本商户的项目（否则 403 `CROSS_MERCHANT_FORBIDDEN`）；事故归属取项目所属商户 |
+| `amusement_project_id` | 否 | string | 不再读取，游乐项目取 `project_id` |
+| `incident_type` | 否 | enum | `accident` 事故（不传即此）、`fault` 设备故障；其他取值 400 `VALIDATION_FAILED` |
 | `session_id` | 否 | string | 场次 |
-| `device_id` | 否 | string | 设备 |
+| `device_id` | 否 | string | 设备码；`incident_type=fault` 不传即整个项目（停止该项目新增核销，第十八批裁决 97⑩），传了须是该项目已登记的设备（否则 404 `DEVICE_NOT_FOUND`）；`accident` 选填，只作关联记录、不停该台（第十八批裁决 97⑪） |
 | `customer_id` | 否 | string | 游客 |
-| `severity` | 是 | enum | 严重级别 |
+| `severity` | 否（事故必填） | enum | 事故严重度（提醒、警告、阻断、重大）；`high`（阻断）/`critical`（重大）的事故自动停运整个项目；设备故障不分级、不填，服务端记 `high` 只作统一异常表风险级、不显示，停用范围按设备分级判（第十八批裁决 97⑬） |
 | `title` | 是 | string | 事故标题 |
 | `description` | 是 | string | 事故描述 |
 | `reported_channel` | 是 | string | 上报渠道 |
-| `occurred_at` | 否 | instant | 为空时取服务端当前时间 |
+| `occurred_at` | 否 | instant | 为空时取服务端当前时间（登记当时）；可填早于登记的实际发生时刻，晚于登记 400 `VALIDATION_FAILED`；设备故障停用起点（阻断时间）按登记时刻，放行的「故障之后」按发生时刻（第十八批裁决 97⑫） |
 
 ### 4.4 处理和关闭事故
 
@@ -102,6 +106,8 @@
 | `evidence_attachment_ids` | 否 | string[] | 证据引用 |
 | `target_status` | 处理必填 | enum | `processing`/`pending_external`/`resolved` |
 | `resolution` | 关闭必填 | string | 结论和处理结果 |
+
+改登记设备（`changeAmusementIncidentDevice`，第十八批裁决 97⑮）：请求体 `idempotency_key`、`reason`（修改理由，写进处置记录 `device_changed`、不进审计）必填，`device_id` 不传或为空即整个项目，传了须是该项目已登记的设备（否则 404 `DEVICE_NOT_FOUND`）；只限设备故障（否则 400 `VALIDATION_FAILED`），已关闭的单也可改；有商户范围的账号只能改本商户的单（403 `CROSS_MERCHANT_FORBIDDEN`）；登记或处理过本单的人 409 `SINGLE_HAND_CLOSE_FORBIDDEN`（最高权限本人除外）；与现登记设备相同 400 `VALIDATION_FAILED`。改过登记设备的人算处理过本单，不能自己关单。
 
 ## 5. 事件
 
@@ -114,6 +120,8 @@
 | 创建事故 | `amusement.incident.create` | `amusement.incident.create_failed` |
 | 处理事故 | `amusement.incident.action` | `amusement.incident.action_failed` |
 | 关闭事故 | `amusement.incident.close` | `amusement.incident.close_failed` |
+| 改登记设备 | `amusement.incident.device_changed` | `amusement.incident.device_change_failed` |
+| 事故暂停后批准恢复营业 | `amusement.incident.reopened` | `amusement.incident.reopen_rejected` |
 
 ## 6. 错误处理矩阵
 
@@ -125,6 +133,11 @@
 | 安全告知不存在 | 404 | `SAFETY_NOTICE_NOT_FOUND` | 拒绝确认 |
 | 事故不存在 | 404 | `INCIDENT_NOT_FOUND` | 拒绝处理 |
 | 事故已关闭 | 409 | `INCIDENT_CLOSED` | 拒绝继续处理 |
+| 登记或处理过本单的人关闭事故（最高权限本人除外） | 409 | `SINGLE_HAND_CLOSE_FORBIDDEN` | 拒绝关闭，须由其他人或最高权限关闭 |
+| 登记或处理过这起事故的人批准恢复营业（最高权限本人除外） | 409 | `SINGLE_HAND_CLOSE_FORBIDDEN` | 拒绝批准，须由其他主管或最高权限批准 |
+| 批准恢复营业的不是阻断、重大级别事故 | 409 | `INCIDENT_REOPEN_NOT_APPLICABLE` | 拒绝批准 |
+| 批准恢复营业时开放条件未满足 | 409 | `SAFETY_BLOCKED` | 拒绝批准，项目保持暂停 |
+| 批准恢复营业时项目不在事故自动暂停中 | 409 | `PROJECT_NOT_INCIDENT_PAUSED` | 拒绝批准，营业态不动 |
 | 幂等冲突 | 409 | `IDEMPOTENCY_CONFLICT` | 要求换 key 或查询原请求 |
 
 ## 7. Test Case Specifications

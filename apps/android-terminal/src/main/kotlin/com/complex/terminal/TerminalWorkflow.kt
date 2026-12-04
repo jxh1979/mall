@@ -204,7 +204,7 @@ class TerminalWorkflow(
   // -------------------------------------------------------------------------
   fun submitAmusementMaintenance(
     projectId: String,
-    deviceId: String,
+    deviceId: String?, // 第十八批裁决 97⑩：为空即整个项目（项目级检修，不发 device_id）
     maintenanceVendorId: String,
     engineerName: String,
     result: String,
@@ -232,7 +232,7 @@ class TerminalWorkflow(
       TerminalEvent(
         eventType = "terminal.amusement.maintenance.submitted",
         summary = "游乐检修记录已提交",
-        payload = mapOf("deviceId" to deviceId, "result" to result, "recordId" to record.id),
+        payload = mapOf("deviceId" to (deviceId ?: "整个项目"), "result" to result, "recordId" to record.id),
         occurredAt = nowIso(),
       ),
     )

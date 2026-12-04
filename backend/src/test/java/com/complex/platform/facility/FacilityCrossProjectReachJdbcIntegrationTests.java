@@ -162,6 +162,25 @@ class FacilityCrossProjectReachJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("CROSS_PROJECT_FORBIDDEN"));
     }
 
+    // 第十八批 CV 段第 427 条（第十八批裁决 97①「主管可转整改工单」）：转整改工单的范围闸在幂等之前——勾了 B 的主管转 B 的轻记录 200，
+    // 角色去掉 B 后同一幂等键重放 403、不返回第一次结果；只管 A 的账号转 B 的另一张轻记录 403。去掉转单的范围闸即红（重放与只管 A 的都 200）。
+    @Test
+    void convertToWorkOrderGateRunsBeforeIdempotency() throws Exception {
+        String role = tickedBRole("cv", CODES);
+        RequestPostProcessor ticked = staffOfA("cv", role);
+        RequestPostProcessor plain = staffOfA("cvp", plainRole("cvp", CODES));
+        String url = "/api/v1/facility/inspections/tasks/" + lightRecordTask("cv1") + "/convert-to-work-order";
+        String body = "{\"idempotency_key\":\"cv1-" + suffix + "\"}";
+
+        send(ticked, post(url), body).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("rectifying"));
+        jdbc.update("DELETE FROM role_viewable_projects WHERE role_id=?", role);
+        send(ticked, post(url), body).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("CROSS_PROJECT_FORBIDDEN"));
+        send(plain, post("/api/v1/facility/inspections/tasks/" + lightRecordTask("cv2") + "/convert-to-work-order"),
+                "{\"idempotency_key\":\"cv2-" + suffix + "\"}")
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("CROSS_PROJECT_FORBIDDEN"));
+    }
+
     // 82b-R1 ⑥：项目为空的工单只给平台管理员——勾了全部项目的人看不到，平台管理员看得到。修复前勾全部的人看得到（断言即红）。
     @Test
     void workOrdersWithoutProjectOnlyShowToPlatformAdmin() throws Exception {
@@ -242,6 +261,15 @@ class FacilityCrossProjectReachJdbcIntegrationTests {
                         response_due_at, handle_due_at, project_id)
                 VALUES (?, ?, 'repair', 'high', ?, ?, 'platform', 'usr_old', now(), now() - interval '2 hour', now() - interval '1 hour', ?)
                 """, id("fwo", tag), "FWO-R1" + tag + suffix, status, id("fwo", tag), projectId);
+    }
+
+    /** B 项目一张发现异常（轻记录）待主管确认的巡检任务：任务停在 abnormal，带一条异常记录。 */
+    private String lightRecordTask(String tag) {
+        jdbc.update("INSERT INTO facility_inspection_tasks (id, inspection_type, status, title, project_id) "
+                + "VALUES (?, 'facility', 'abnormal', ?, ?)", id("fitask", tag), id("fitask", tag), projectB);
+        jdbc.update("INSERT INTO facility_inspection_records (id, task_id, result, abnormal_note, recorded_at) "
+                + "VALUES (?, ?, 'abnormal', '消防通道被杂物堵住', now())", id("firec", tag), id("fitask", tag));
+        return id("fitask", tag);
     }
 
     private String space(String tag, String projectId) {

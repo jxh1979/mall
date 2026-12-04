@@ -1,4 +1,4 @@
-# 游乐 P0 安全巡检闭环规格 V0.05
+# 游乐 P0 安全巡检闭环规格 V0.06
 
 > **口径修订（2026-08-06 R10）：「场次容量」已废止**——BSM「容量控制」条 明确「**只按单个游乐项目的实时在玩人数控制容量，不再按场次/时段或点位/设备另设容量；排队人数不占用容量**」（DEC-R5-2026-08-04-04；R8 用户裁决 D-02）。本文原「场次容量」一律改称「**项目容量（实时在玩人数）**」；双阈值不变（运营容量软上限告警放行、安全容量硬上限阻断并自动停运）。仍按场次/时段或点位/设备维度罗列的页面、接口、组件与字段只作历史结构参考，容量口径一律以本条为准，相关字段待代码轮下线，期间不得据以新增受控维度。
 
@@ -60,8 +60,8 @@
 | `amusement_safety_template_items` | `item_id`, `template_id`, `item_name`, `severity`, `requires_photo`, `sort_order` | 巡检项；严重度与业务结论分别记录 | **整表目标增补（P0，尚未迁移）**：真实无此子表，项内嵌于模板 `items_json`；`severity` 列亦不存在（severity 仅在 V024/P1 `amusement_incidents`） |
 | `amusement_safety_inspections` | V014 主列 + V114 `inspector_id/inspection_result/abnormal_found/abnormal_note` + V143 `device_id` | 项目/设备巡检主记录，单项结果内嵌 `items_json` | 真实存在；无独立 `session_id`，也不需要为容量增加场次维度 |
 | `amusement_safety_inspection_items` | `inspection_id`, `item_id`, `result`, `remark`, `evidence_ids` | 单项结果和证据 | **整表目标增补（P0，尚未迁移）**：真实无此子表，单项结果内嵌于 `amusement_safety_inspections.items_json` |
-| `amusement_reopen_approvals` | `approval_id`, `inspection_id`, `approver_id`, `decision`, `reason`, `approved_at` | 阻断项恢复审批 | **整表目标增补（P0，尚未迁移）**：真实无此表，恢复审批以 `amusement_safety_inspections.reopen_status` 列 + `amusement_safety_actions` 行表达 |
-| `amusement_devices` | `project_id`, `device_code`, `location_point_id`, `safety_check_interval_hours`, `last_pass_inspection_at` | V143 设备主数据与巡检周期 | 真实存在；分级 `safety_class` 与依赖关系 `dependency` 已加（第十八批 CF 段第 407 条，V769），分级申请与复核留痕在 `amusement_device_class_changes`，辅助设备停用后能否继续运行的判定在 `amusement_device_continue_judgements` |
+| `amusement_reopen_approvals` | `approval_id`, `inspection_id`, `approver_id`, `decision`, `reason`, `approved_at` | 阻断项恢复审批 | **整表目标增补（P0，尚未迁移）**：真实无此表，恢复审批以 `amusement_safety_inspections.reopen_status` 列 + `amusement_safety_actions` 行表达（动作行带操作人，批准恢复营业另记一行，第十八批 CV 段第 442 条，V828） |
+| `amusement_devices` | `project_id`, `device_code`, `location_point_id`, `safety_check_interval_hours`, `last_pass_inspection_at` | V143 设备主数据与巡检周期 | 真实存在；分级 `safety_class` 与依赖关系 `dependency` 已加（第十八批 CF 段第 407 条，V769），分级申请与复核留痕在 `amusement_device_class_changes`，辅助设备停用后能否继续运行的判定在 `amusement_device_continue_judgements`；关键设备停运、辅助设备停用事件在 `amusement_device_stop_events`（第十八批 CV 段第 443 条，V829，巡检到期作业补记） |
 
 严重度定义（**承载口径**：当前真实迁移无 `amusement_safety_template_items.severity` 列，严重度内嵌在 `items_json` 中；下列枚举为目标口径，结构化 `severity` 列为目标增补字段，P0 尚未迁移）：
 
@@ -203,6 +203,8 @@ Then 系统必须拒绝；只有具备 `amusement.safety_inspection.approve_reop
 
 > 实现现状（第十八批 CF 段第 405 条 405-R1）：复检通过、主管未批准前，开放判定按未复检阻断项报 `SAFETY_REOPEN_PENDING`、拒绝核销；该项目任一巡检未复检或待主管批准即拦，不只看最新一条。
 
+> 实现现状（第十八批 CV 段第 442 条 442-R1、442-R2，V828）：批准恢复营业的人是本单巡检人、走点人或提交、整改、复检操作人的，409 `SINGLE_HAND_CLOSE_FORBIDDEN`；检修记录填写人确认恢复营业同样 409 `SINGLE_HAND_CLOSE_FORBIDDEN`；两处最高权限本人除外（2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」）；巡检人与检修填写人取登录账号。
+
 ### AC-AMU-SAFE-005 核销同时校验安全与容量
 
 Given 某项目巡检已通过但项目容量（实时在玩人数）已满（原称「场次容量」，已废止·见文首口径），  
@@ -243,7 +245,7 @@ Given 设备巡检超期、不合格或发生故障，
 When 系统判定停运范围，
 Then 必须直接使用设备台账登记周期，并依据关键/辅助分类、关键设备依赖关系及工程/安全审批留痕决定停单台设备或整个项目。
 
-> 实现现状（第十八批 CF 段第 407 条，V769）：分级与依赖关系经工程或安全复核才生效；在役设备巡检超期或有未结的设备级巡检即停用该台，关键安全设备为依赖、或不依赖但另有关键安全设备停用的整项目拒绝新增核销（`CRITICAL_DEVICE_STOPPED`），辅助设备停用后，停用起点之后工程或安全岗位最新一条判定不是「可继续运行」（含没有判定）的整项目拒绝（`AUXILIARY_DEVICE_STOPPED`）；故障来源未接（待开发清单第 444 条）；设备周期为空时仍回退项目缺省周期（见文首）。
+> 实现现状（第十八批 CF 段第 407 条，V769）：分级与依赖关系经工程或安全复核才生效；在役设备巡检超期或有未结的设备级巡检即停用该台，关键安全设备为依赖、或不依赖但另有关键安全设备停用的整项目拒绝新增核销（`CRITICAL_DEVICE_STOPPED`），辅助设备停用后，停用起点之后工程或安全岗位最新一条判定不是「可继续运行」（含没有判定）的整项目拒绝（`AUXILIARY_DEVICE_STOPPED`）；设备故障并入停用来源（第十八批 CV 段第 444 条）：登记的设备故障在「故障之后填写、经主管确认的检修」与「该检修填写之后的合格巡检」（这台的设备级巡检，或项目配了点位、走完全部点位的项目级巡检；第十八批裁决 97⑦）都具备前停用该台，故障单状态不影响；主管改过登记设备的，旧设备从改的那一刻起不再因本单停用、新设备从改的那一刻起停（第十八批裁决 97⑮）；登记为整个项目的设备故障不停哪一台，停止该项目新增核销（`PROJECT_FAULT_STOPPED`），不写设备的项目级检修经主管确认、加其后项目级合格巡检才放行（第十八批裁决 97⑩）；停运与停用事件由巡检到期作业补记（第 443 条，V829）；设备周期为空时仍回退项目缺省周期（见文首）。
 
 ### AC-AMU-SAFE-011 营业日与项目时区
 
@@ -280,7 +282,7 @@ Then 局部故障不得直接发补偿通票；全园故障须停止所有新增
 | 巡检失败只写备注，不改变项目状态 | 明确阻断结论须按设备分类/依赖关系改变设备或项目状态；重大严重度单独通知升级 |
 | 主管口头通知恢复开放 | 必须通过审批接口恢复并留事件 |
 | 用删除巡检记录修正误操作 | 只能作废或冲正，保留原记录 |
-| 把未获 HTML 批准的电子免责或深度事故工单列入开发范围 | 不进入现行开发范围；如需新增必须先完成业务立法 |
+| 把未获 HTML 批准的电子免责或深度事故工单列入开发范围 | 不进入现行开发范围；如需新增必须先完成业务立法；事故与设备故障的登记、处理、关闭、改登记设备与事故暂停后批准恢复营业已按第十八批 CV 段第 444 条与第十八批裁决 97⑨⑭⑮ 承接（工作手机与后台网页），不在此列 |
 
 ## 12. 引用
 
@@ -298,6 +300,7 @@ Then 局部故障不得直接发补偿通票；全园故障须停止所有新增
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-11-24 | V0.06 | 第十八批 CV 段第 442、443、444 条：§4 设备主数据行补停运与停用事件表（V829）、恢复审批行记动作行操作人（V828）；AC-AMU-SAFE-004 记禁止单人闭环（批准恢复营业不得由本单巡检、走点、提交、整改、复检人办理，检修填写人不能确认恢复营业）；AC-AMU-SAFE-010 记设备故障并入停用来源，按 2026-12-04 操作员答复 10、15 补整个项目故障与主管改登记设备 |
 | 2026-11-24 | V0.05 | 第十八批 CF 段第 404、405、406、407 条：§4 设备主数据行改记分级与依赖关系（V769）；AC-AMU-SAFE-001、004、008、010 记实现现状（当日从上一个闭店时点起算、复检通过待主管批准按阻断拦、点位缺扫码补录经主管复核、按设备分级判停用范围） |
 | 2026-11-20 | V0.04 | 第十八批 BS 段第 373 条：文首代码事实第二条改记点位清单与走点表（V727）；AC-AMU-SAFE-008、AC-AMU-SAFE-009 记实现现状（点位配在游乐项目上、逐点扫码；抽检间隔按综合体项目、当班未抽检只判定留痕不通知；补录未做） |
 | 2026-09-01 | V0.03 | Grok 只读复审返修：准确登记 `approveReopen` 只联动 `maintenance/closed → open`、不强翻 `paused` 的代码缺口；删除把电子免责和深度事故工单排入 P1 的未授权表述 |

@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -73,7 +73,7 @@ public class AmusementDeviceContinueJudgementService {
                 }
                 Instant now = Instant.now();
                 if (stopScope.stops(project, now).stream().noneMatch(stop -> stop.deviceId().equals(device))) {
-                    throw ApiException.conflict("DEVICE_NOT_STOPPED", "这台设备当前没有停用（巡检没超期、也没有不合格），无须判定");
+                    throw ApiException.conflict("DEVICE_NOT_STOPPED", "这台设备当前没有停用（巡检没超期、也没有不合格或未放行的故障），无须判定");
                 }
                 String id = "adj_" + UUID.randomUUID().toString().replace("-", "");
                 String actor = auth.currentActor().id();
@@ -92,7 +92,7 @@ public class AmusementDeviceContinueJudgementService {
         }
     }
 
-    /** 当前停用的设备（在役、巡检超期或不合格）与停用起点之后最新一条判定。 */
+    /** 当前停用的设备（在役、巡检超期、不合格或有未放行的故障）与停用起点之后最新一条判定。 */
     public List<AmusementDeviceStopScope.Stop> stops(String projectId) {
         String project = requireText(projectId, "project_id");
         scope.requireReadScope(project, "amusement.device.view");

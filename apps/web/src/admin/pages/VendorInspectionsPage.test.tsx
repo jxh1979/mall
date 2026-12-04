@@ -60,6 +60,14 @@ describe("VendorInspectionsPage KPI 聚焦视图", () => {
     expect(screen.queryByTestId("vendor-inspection-templates-table")).toBeNull();
   });
 
+  // 第十八批 CV 段第 427 条（第十八批裁决 97③「提交即算做完」：轻记录和转整改工单两支都在巡检人提交时算外包这份做完，待记录不再算）：
+  // 「待记录」只算待巡检和巡检中，发现异常、整改中、已复检、已关闭都不算。
+  it("待记录只算待巡检和巡检中：发现异常、整改中、已复检、已关闭不算", async () => {
+    const statuses = ["pending", "in_progress", "abnormal", "rectifying", "rechecked", "closed"];
+    renderPage(statuses.map((status, index) => ({ id: `it-s${index}`, title: `巡检 ${index}`, inspection_type: "fire", status, schedule_mode: "manual", assignee_id: "u-9" })));
+    await waitFor(() => expect(screen.getByTestId("vendor-inspections-kpi-pending").textContent).toBe("2"));
+  });
+
   it("聚焦后点「返回全部」→ 恢复 KPI 卡+模板表+全量任务", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("vendor-inspections-kpi-total")).toBeTruthy());

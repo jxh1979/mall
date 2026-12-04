@@ -1,5 +1,6 @@
 package com.complex.platform.amusement;
 
+import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.amusement.dto.AmusementIncidentActionRequest;
 import com.complex.platform.amusement.dto.AmusementIncidentCloseRequest;
@@ -36,6 +37,10 @@ public class AmusementSafetyService {
     private static final Set<String> SEVERITIES = Set.of("low", "medium", "high", "critical");
     private static final Set<String> ACTION_TARGET_STATUSES = Set.of("processing", "pending_external", "resolved");
     private static final Set<String> TERMINAL_STATUSES = Set.of("closed", "cancelled");
+    // 第十八批 CV 段第 444 条 444-R1：登记入口只收事故（accident）与设备故障（fault）；超容（over_capacity）只由系统写。
+    private static final Set<String> INCIDENT_TYPES = Set.of("accident", "fault");
+    /** 经手本单的处置类型（{@link #handledIncident}）：确认类（closed 等）不算。 */
+    private static final Set<String> HANDLING_ACTIONS = Set.of("created", "commented", "status_changed", "device_changed");
 
     private final AmusementSafetyRepository repository;
     private final IdempotencyService idempotencyService;
@@ -45,6 +50,10 @@ public class AmusementSafetyService {
     // 再接入统一 risk_alerts（source_domain='amusement'）。
     // 可为 null（向后兼容/单测无 SecurityContext 环境）；接入为 fail-safe，不阻塞事件创建主链。
     private final RiskAlertService riskAlertService;
+
+    /** 第十八批 CV 段第 444 条 444-R1：登记时核游乐项目与设备（字段注入免改构造点；单测未注入即不核）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    AmusementRepository amusementRepository;
 
     @org.springframework.beans.factory.annotation.Autowired
     public AmusementSafetyService(
@@ -258,15 +267,17 @@ public class AmusementSafetyService {
 
     private AmusementIncidentRecord createIncidentOnce(AmusementIncidentCreateRequest request) {
         Instant now = Instant.now();
+        String projectId = requireText(request.projectId(), "project_id");
         AmusementIncidentRecord record = repository.saveIncident(new AmusementIncidentRecord(
                 "ami_" + slug(request.idempotencyKey()),
-                requireText(request.projectId(), "project_id"),
-                trimToNull(request.amusementProjectId()),
+                projectId,
+                projectId, // 第十八批 CV 段第 444 条 444-R1：游乐项目号取 project_id（同超容事件），看板按它数未结故障；请求体 amusement_project_id 不再读取
                 trimToNull(request.sessionId()),
                 trimToNull(request.deviceId()),
                 trimToNull(request.customerId()),
-                normalizeAllowed(request.severity(), "severity", SEVERITIES),
-                "accident",
+                // 第十八批裁决 97⑬（答复 13「……设备故障不再选级别」）：设备故障不分级，服务端统一记 high 只供统一异常表风险级与审计，客户端所带不采信。
+                "fault".equals(incidentType(request)) ? "high" : normalizeAllowed(request.severity(), "severity", SEVERITIES),
+                incidentType(request),
                 "created",
                 requireText(request.title(), "title"),
                 requireText(request.description(), "description"),
@@ -278,7 +289,7 @@ public class AmusementSafetyService {
                 evidenceIds(request.evidenceAttachmentIds()),
                 now,
                 now,
-                authorizationService.currentMerchantScope().orElse(null)
+                incidentMerchant(projectId)
         ));
         repository.saveIncidentAction(action(
                 record.id(),
@@ -293,11 +304,12 @@ public class AmusementSafetyService {
         reportToUnifiedRiskAlerts(record);
         // 事故停运联动：high/critical 安全事故自动停运停售（项目 open→paused，CAS 幂等：仅当前为 open 才流转，
         // 已 paused/maintenance/closed 不重复动作、不报错）。消除"出事故仍照常售票/核销"的安全敞口；
-        // 恢复营业须走巡检/检修复核流程（reopen），不在此自动恢复。
+        // 恢复营业经 approveAmusementIncidentReopen 主管批准恢复（第十八批裁决 97⑭，AmusementIncidentReopenService），不在此自动恢复。
         // CG-02：记原因 safety_incident（V443）——与硬超容自动停运区分开，出场人数回落的自动恢复只认 hard_capacity；
         // 项目正处硬超容自动停运时发生高危事故，原因升级为 safety_incident，回落后同样不自动恢复。
         boolean autoPaused = false;
-        if ("high".equals(record.severity()) || "critical".equals(record.severity())) {
+        // 第十八批 CV 段第 444 条 444-R1（BSM:1271「……辅助设备只停用该台设备本身……」）：设备故障不按严重度整项目停运，停用范围由 AmusementDeviceStopScope 按设备分级判。
+        if ("accident".equals(record.incidentType()) && ("high".equals(record.severity()) || "critical".equals(record.severity()))) {
             autoPaused = repository.autoPauseProject(record.projectId(), "safety_incident");
             if (!autoPaused) {
                 repository.escalateAutoPausedReasonToSafetyIncident(record.projectId());
@@ -395,8 +407,17 @@ public class AmusementSafetyService {
 
     private AmusementIncidentRecord closeIncidentOnce(String incidentId, AmusementIncidentCloseRequest request) {
         AmusementIncidentRecord existing = findIncident(incidentId);
-        checkIncidentOwnership(existing);
+        AccessActor closer = authorizationService.currentActor();
+        boolean master = authorizationService.isMasterAuthority(closer);
+        if (!master) { // 最高权限不挂商户（currentMerchantScope 对其报 MERCHANT_SCOPE_REQUIRED），本人关闭不核商户归属
+            checkIncidentOwnership(existing);
+        }
         rejectClosed(existing);
+        // 判-5（2026-12-01 操作员选「三处都拦：不能自己确认自己」，最高权限除外；控制席落法：做过前面一步的人不能做最后确认那一步）：
+        // 登记本单或在本单做过处理动作的人（见 handledIncident，含改过登记设备的人，第十八批裁决 97⑮）不能自己结案；最高权限本人放行，平台管理员不在例外内。
+        if (!master && handledIncident(closer.id(), existing, repository.findIncidentActionsByIncidentId(incidentId))) {
+            throw ApiException.conflict("SINGLE_HAND_CLOSE_FORBIDDEN", "登记或处理过本单的人不能自己结案，须由其他人或最高权限关闭");
+        }
         AmusementIncidentRecord closed = repository.saveIncident(existing.close(
                 requireText(request.resolution(), "resolution"),
                 Instant.now()
@@ -420,6 +441,16 @@ public class AmusementSafetyService {
                 Map.of("status", closed.status())
         );
         return closed;
+    }
+
+    /**
+     * 判-5、第十八批裁决 97⑮（D1-12）：userId 是否经手过本单——登记人，或本单 created、commented、status_changed、device_changed 处置的操作人
+     * （关单等主管确认类不算经手）。关单（closeIncidentOnce）、改登记设备（{@link AmusementIncidentDeviceChangeService}）与批准恢复营业
+     * （{@link AmusementIncidentReopenService}，裁决 97⑭；reopen_approved 同属确认类、不算经手）共用。
+     */
+    static boolean handledIncident(String userId, AmusementIncidentRecord incident, List<AmusementIncidentActionRecord> actions) {
+        return userId.equals(incident.reportedByUserId())
+                || actions.stream().anyMatch(done -> HANDLING_ACTIONS.contains(done.actionType()) && userId.equals(done.operatorUserId()));
     }
 
     private AmusementIncidentRecord findIncident(String id) {
@@ -470,10 +501,46 @@ public class AmusementSafetyService {
         }
         requireText(request.idempotencyKey(), "idempotency_key");
         requireText(request.projectId(), "project_id");
-        normalizeAllowed(request.severity(), "severity", SEVERITIES);
+        // 第十八批裁决 97⑬（答复 13「……设备故障不再选级别」）：严重度只有事故必填。
+        boolean fault = "fault".equals(incidentType(request));
+        if (!fault) {
+            normalizeAllowed(request.severity(), "severity", SEVERITIES);
+        }
         requireText(request.title(), "title");
         requireText(request.description(), "description");
         requireText(request.reportedChannel(), "reported_channel");
+        // 第十八批裁决 97⑫（答复 12「默认取登记当时，可改早到实际发生时刻（不能晚于登记）」）。
+        if (request.occurredAt() != null && request.occurredAt().isAfter(Instant.now())) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "发生时刻不能晚于登记时刻");
+        }
+        // 第十八批 CV 段第 444 条 444-R1（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」）：只收事故与设备故障；项目须是已登记的
+        // 游乐项目且属本商户、设备故障带了设备码的须是该项目已登记的设备码（在幂等之前，同巡检 checkProjectOwnership 口径）。
+        // 第十八批裁决 97⑩（答复 10「保留按设备登记，另可选「整个项目」」）：设备故障不带设备码即整个项目（库里 device_id 为空）。
+        String projectId = requireText(request.projectId(), "project_id");
+        if (amusementRepository == null) {
+            return;
+        }
+        AmusementProjectRecord project = amusementRepository.findProjectById(projectId)
+                .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
+        authorizationService.currentMerchantScope().ifPresent(merchantId -> {
+            if (!merchantId.equals(project.merchantId())) {
+                throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该游乐项目不属于当前商户");
+            }
+        });
+        if (fault && trimToNull(request.deviceId()) != null && amusementRepository.findDeviceByCode(projectId, request.deviceId().trim()).isEmpty()) {
+            throw ApiException.notFound("DEVICE_NOT_FOUND", "该游乐项目没有这台设备");
+        }
+    }
+
+    /** 444-R1：事件类型——不传即事故（accident，现行默认），只收事故与设备故障（fault）。 */
+    private String incidentType(AmusementIncidentCreateRequest request) {
+        return trimToNull(request.incidentType()) == null ? "accident" : normalizeAllowed(request.incidentType(), "incident_type", INCIDENT_TYPES);
+    }
+
+    /** 444-R1：事件归属取项目所属商户（平台账号代报商户的项目，该商户也看得到）；单测未注入项目仓储时照旧取登录人的商户范围。 */
+    private String incidentMerchant(String projectId) {
+        return amusementRepository == null ? authorizationService.currentMerchantScope().orElse(null)
+                : amusementRepository.findProjectById(projectId).map(AmusementProjectRecord::merchantId).orElse(null);
     }
 
     private void validateIncidentActionRequest(AmusementIncidentActionRequest request) {

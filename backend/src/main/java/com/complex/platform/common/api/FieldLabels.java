@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.61
+// 文件版本：V0.62
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -598,6 +598,7 @@ public final class FieldLabels {
         // ── 工单 / 风控 / 合规 ──────────────────────────────────────
         p("parent_ticket_id", "父工单");
         p("incident_id", "事件单号");
+        p("incident_type", "事件类型");
         p("exception_id", "异常单号");
         p("abnormal_note", "异常说明");
         p("abnormal_level", "异常分级");

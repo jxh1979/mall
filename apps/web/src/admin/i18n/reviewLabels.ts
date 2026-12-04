@@ -32,6 +32,8 @@ export const REVIEW_LABELS: Record<string, string> = {
   "finance.tax_rule.adjust": "调整税费规则",
   // 第十八批 AD 段第 204 条 204-R2：审批时限清单里另两个审批类型（包厢关台未付清待办，第十八批裁决 37；V099 准入闸游乐人工干预）。
   "bar.bill.unpaid_close": "包厢关台未付清确认", "amusement.manual_override": "游乐人工干预",
+  // 第十八批 CV 段第 427 条（第十八批裁决 97②）：楼宇巡检轻记录待主管确认的待办按此类型定提醒与升级期限。
+  "facility.inspection.supervisor_confirm": "楼宇巡检主管确认",
   reason: "原因说明", before_after: "变更前后资料", operator_note: "操作说明",
   evidence_attachment: "证据附件", violation_summary: "违规说明",
   contract_snapshot: "合同快照", definition_snapshot: "基础定义快照",

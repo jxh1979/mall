@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.access.AuditDataWindow;
@@ -1253,11 +1253,11 @@ class JdbcAmusementRepository implements AmusementRepository {
     public AmusementSafetyActionRecord saveSafetyAction(AmusementSafetyActionRecord action) {
         jdbcTemplate.update("""
                 INSERT INTO amusement_safety_actions (
-                    id, inspection_id, action_type, action_result, comment, attachment_ids, created_at
+                    id, inspection_id, action_type, action_result, comment, attachment_ids, created_at, operator_id
                 )
                 VALUES (
                     :id, :inspection_id, :action_type, :action_result, :comment,
-                    CAST(:attachment_ids AS jsonb), :created_at
+                    CAST(:attachment_ids AS jsonb), :created_at, :operator_id
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     action_result = EXCLUDED.action_result,
@@ -1462,14 +1462,16 @@ class JdbcAmusementRepository implements AmusementRepository {
 
     @Override
     public Map<String, Integer> countOpenFaultIncidentsByProject() {
+        // 第十八批裁决 97⑧（以设备放行为准）：在役设备上还没放行的设备故障，按单计、不看故障单状态、不限日期；放行口径同停用设备（AmusementDeviceStopScope.RELEASE）。
+        // 裁决 97⑩：登记为整个项目（不写设备）的故障未放行也算一起。
         return jdbcTemplate.query("""
-                SELECT amusement_project_id, count(*) AS faults
-                  FROM amusement_incidents
-                 WHERE incident_type = 'fault'
-                   AND status IN ('created', 'processing', 'pending_external')
-                   AND amusement_project_id IS NOT NULL
-                 GROUP BY amusement_project_id
-                """, (rs, rowNum) -> Map.entry(rs.getString("amusement_project_id"), rs.getInt("faults")))
+                SELECT i.project_id, count(*) AS faults
+                  FROM amusement_incidents i
+                  LEFT JOIN amusement_devices d ON d.project_id = i.project_id AND d.device_code = i.device_id AND d.status = 'active'
+                 WHERE i.incident_type = 'fault' AND (i.device_id IS NULL OR d.id IS NOT NULL)
+                   AND NOT EXISTS (SELECT 1 FROM amusement_maintenance_record m, amusement_safety_inspections s WHERE
+                """ + AmusementDeviceStopScope.RELEASE + ") GROUP BY i.project_id",
+                (rs, rowNum) -> Map.entry(rs.getString("project_id"), rs.getInt("faults")))
                 .stream().collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
@@ -2019,7 +2021,8 @@ class JdbcAmusementRepository implements AmusementRepository {
                 .addValue("action_result", action.actionResult())
                 .addValue("comment", action.comment())
                 .addValue("attachment_ids", writeJson(action.attachmentIds()))
-                .addValue("created_at", timestampWithTimeZone(action.createdAt()));
+                .addValue("created_at", timestampWithTimeZone(action.createdAt()))
+                .addValue("operator_id", action.operatorId());
     }
 
     private MapSqlParameterSource verificationParameters(AmusementVerificationRecord verification) {

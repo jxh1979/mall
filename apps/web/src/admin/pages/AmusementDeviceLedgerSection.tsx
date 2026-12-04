@@ -1,7 +1,8 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { PermissionButton } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
+import { TraceLink } from "../components/TraceLink";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import type { AdminPageProps } from "../types";
 
@@ -9,9 +10,15 @@ import type { AdminPageProps } from "../types";
 // 登记……登记内容变更须经工程或安全审批。项目上线后要把某台关键安全设备改为辅助设备……只能在该项目停运后生效」「判断结论必须留痕，记下是谁判的、什么时间判的、
 // 依据了哪几项条件」）：安全巡检页的游乐设备台账——选项目后列设备与分级（复核中提示）、新建设备（分级与理由随建档进工程或安全复核）、申请变更分级、分级历史、
 // 停用设备与辅助设备「能否继续运行」判定。分级、依赖关系、判定结论与停用原因的中文名放本组件（共用状态码表的 critical 已是「紧急」）。
+// 第十八批 CV 段第 443 条 443-R2（决策台账「关键设备停运事件与辅助设备停用事件必须分别记录设备、原因、时间、处置和恢复审批」）：停运与停用记录；
+// 第 444 条 444-R2：停用原因多「设备故障」。J443-26（PGM:272「平台内展示的所有数据、单据、对象以及涉及的人员与角色，都必须可点击、可追溯」；操作员已-15 选
+// 「改成店名、人名、单号、百分比」）：恢复批准人显示姓名（取不到退回账号编号）并可点进该账号，恢复依据巡检与判定显示单号并可点进安全巡检页。
+// 第十八批裁决 97⑥（J443-11「另记整项目停止起止」）：处置格附整项目停止起止，未解除写「未解除」，从没整项目停过不显示。
 
-type Props = Pick<AdminPageProps, "api" | "setActionResult" | "setGlobalError" | "effectivePermissions"> & {
+type Props = Pick<AdminPageProps, "api" | "setActionResult" | "setGlobalError" | "effectivePermissions" | "navigateTo"> & {
   projects: Array<{ id: string; projectName?: string }>;
+  /** 本页巡检明细：恢复依据巡检就在本页，直接打开，不绕页面跳转。 */
+  openInspection: (id?: string) => void;
 };
 type Device = { id: string; deviceCode?: string; name?: string | null; safetyCheckIntervalHours?: number | null; safetyClass?: string | null;
   dependency?: string | null; lastPassInspectionAt?: string | null };
@@ -21,13 +28,17 @@ type Judgement = { conclusion?: string; conditions?: string[]; judgedBy?: string
 type Stop = { deviceId: string; deviceCode?: string; name?: string | null; safetyClass?: string | null; dependency?: string | null; reasons?: string[]; stoppedAt?: string;
   latestJudgement?: Judgement | null };
 type ClassForm = { safetyClass: string; dependency: string; reason: string; finalApproverId: string };
+type StopEvent = { id: string; deviceId?: string; deviceCode?: string; stopKind?: string; reasons?: string[]; stoppedAt?: string; projectStopped?: boolean;
+  projectStopStartedAt?: string | null; projectStopEndedAt?: string | null; judgementId?: string | null; recoveredAt?: string | null; recoveryInspectionId?: string | null; recoveryApprovedBy?: string | null;
+  recoveryApprovedByName?: string | null };
 
 const MANAGE = "amusement.device.manage";
 const JUDGE = "amusement.device.continue_judge";
 const LABELS: Record<string, string> = {
   critical: "关键安全设备", auxiliary: "辅助设备", dependent: "依赖（必经环节）", independent: "不依赖（可顶替或可绕过）",
-  continue: "可继续运行", stop: "停止运行", expired: "巡检超期", inspection_failed: "巡检不合格",
+  continue: "可继续运行", stop: "停止运行", expired: "巡检超期", inspection_failed: "巡检不合格", fault: "设备故障",
 };
+const STOP_KINDS: Record<string, string> = { critical: "关键设备停运", auxiliary: "辅助设备停用" };
 const EMPTY_CLASS: ClassForm = { safetyClass: "auxiliary", dependency: "", reason: "", finalApproverId: "" };
 
 function label(code?: string | null): string {
@@ -71,11 +82,12 @@ function classBody(form: ClassForm) {
   };
 }
 
-export function AmusementDeviceLedgerSection({ api, setActionResult, setGlobalError, effectivePermissions, projects }: Props) {
+export function AmusementDeviceLedgerSection({ api, setActionResult, setGlobalError, effectivePermissions, navigateTo, openInspection, projects }: Props) {
   const [projectId, setProjectId] = React.useState("");
   const [devices, setDevices] = React.useState<Device[]>([]);
   const [changes, setChanges] = React.useState<Change[]>([]);
   const [stops, setStops] = React.useState<Stop[]>([]);
+  const [stopEvents, setStopEvents] = React.useState<StopEvent[]>([]);
   const [create, setCreate] = React.useState({ deviceCode: "", name: "", interval: "", ...EMPTY_CLASS });
   const [changeTarget, setChangeTarget] = React.useState<Device | null>(null);
   const [change, setChange] = React.useState<ClassForm>(EMPTY_CLASS);
@@ -85,14 +97,16 @@ export function AmusementDeviceLedgerSection({ api, setActionResult, setGlobalEr
 
   async function load(id: string) {
     setProjectId(id);
-    setDevices([]); setChanges([]); setStops([]); setChangeTarget(null);
+    setDevices([]); setChanges([]); setStops([]); setStopEvents([]); setChangeTarget(null);
     if (!id) return;
     try {
-      const [deviceRows, changeRows, stopRows] = await Promise.all([
-        api.get<Device[]>(base(id)), api.get<Change[]>(`${base(id)}/classification-changes`), api.get<Stop[]>(`${base(id)}/stops`)]);
+      const [deviceRows, changeRows, stopRows, eventRows] = await Promise.all([
+        api.get<Device[]>(base(id)), api.get<Change[]>(`${base(id)}/classification-changes`), api.get<Stop[]>(`${base(id)}/stops`),
+        api.get<StopEvent[]>(`${base(id)}/stop-events`)]);
       setDevices(Array.isArray(deviceRows) ? deviceRows : []);
       setChanges(Array.isArray(changeRows) ? changeRows : []);
       setStops(Array.isArray(stopRows) ? stopRows : []);
+      setStopEvents(Array.isArray(eventRows) ? eventRows : []);
     } catch (err) {
       setGlobalError(err instanceof Error ? err.message : "游乐设备台账读取失败");
     }
@@ -240,6 +254,27 @@ export function AmusementDeviceLedgerSection({ api, setActionResult, setGlobalEr
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+          <h4>停运与停用记录</h4>
+          <div className="admin-table-scroll">
+            <table className="admin-table" data-testid="amusement-device-stop-events">
+              <thead><tr><th>设备</th><th>类别</th><th>原因</th><th>停用起点</th><th>处置</th><th>恢复时间</th><th>恢复依据巡检</th><th>恢复批准人</th></tr></thead>
+              <tbody>
+                {stopEvents.map((row) => (
+                  <tr key={row.id} data-testid={`amusement-device-stop-event-${row.id}`}>
+                    <td>{row.deviceCode ?? row.deviceId ?? "—"}</td><td>{STOP_KINDS[row.stopKind ?? ""] ?? "—"}</td>
+                    <td>{(row.reasons ?? []).map(label).join("、")}</td><td>{cnDate(row.stoppedAt)}</td>
+                    <td>{row.projectStopped ? "整项目停止运行" : "只停该台"}{row.judgementId ? <>（判定 <TraceLink navigateTo={navigateTo} pageId="ADM-AMU-003"
+                      objectId={row.judgementId}>{row.judgementId}</TraceLink>）</> : ""}{row.projectStopStartedAt
+                      ? `；整项目停止 ${cnDate(row.projectStopStartedAt)}～${row.projectStopEndedAt ? cnDate(row.projectStopEndedAt) : "未解除"}` : ""}</td>
+                    <td>{row.recoveredAt ? cnDate(row.recoveredAt) : "未恢复"}</td>
+                    <td><TraceLink navigateTo={(_pageId, id) => openInspection(id)} pageId="ADM-AMU-003" objectId={row.recoveryInspectionId}>{row.recoveryInspectionId ?? "—"}</TraceLink></td>
+                    <td><TraceLink navigateTo={navigateTo} pageId="ADM-ACC-001" objectId={row.recoveryApprovedBy}>
+                      {row.recoveryApprovedByName ?? row.recoveryApprovedBy ?? "—"}</TraceLink></td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

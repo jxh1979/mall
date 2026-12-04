@@ -169,19 +169,24 @@ class FacilityInspectionServiceTests {
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("FORBIDDEN"));
     }
 
+    // 第十八批 CV 段第 427 条 427-R1（第十八批裁决 86「只有异常要确认」）：分级模式记轻记录，任务停在发现异常、不发工单事件，主管确认后关闭。
     @Test
-    void abnormalLightModeRecordsAndClosesWithoutWorkOrderEvent() {
+    void abnormalLightModeStaysAbnormalUntilSupervisorConfirms() {
         FacilityInspectionTemplateRecord template = service.createTemplate(templateReq("facility", 3, "light", true));
         FacilityInspectionTaskRecord task = service.createTask(taskReq(template.id(), null, "manual", null));
         service.start(task.id(), action("k_start"));
 
         service.submitRecord(task.id(), submit("abnormal", "门禁松动", "light", "k_abnormal"));
 
-        FacilityInspectionTaskRecord closed = inspections.tasks.get(task.id());
-        assertThat(closed.status()).isEqualTo("closed");
-        assertThat(closed.workOrderId()).isNull();
+        FacilityInspectionTaskRecord abnormal = inspections.tasks.get(task.id());
+        assertThat(abnormal.status()).isEqualTo("abnormal");
+        assertThat(abnormal.completedAt()).isNotNull(); // 第十八批裁决 97③：提交即算做完，完成时刻记提交时刻
+        assertThat(abnormal.workOrderId()).isNull();
         assertThat(inspections.records.get(0).abnormalNote()).isEqualTo("门禁松动");
         assertThat(events).isEmpty();
+
+        assertThat(service.supervisorConfirm(task.id(), action("k_confirm")).status()).isEqualTo("closed");
+        assertThat(inspections.tasks.get(task.id()).completedAt()).isNotNull();
     }
 
     // 第十八批 CG 段第 410 条（PGM:846「发现异常支持「轻记录/重转整改工单」分级与「全部转整改工单」两种模式」）：分级模式下巡检人选重，转整改中并发巡检异常事件。

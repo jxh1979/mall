@@ -49,4 +49,12 @@ public interface AmusementSafetyRepository {
     default boolean escalateAutoPausedReasonToSafetyIncident(String projectId) {
         return false;
     }
+
+    /**
+     * 第十八批裁决 97⑭：事故暂停后主管批准恢复营业——只把 paused 且原因为 safety_incident 的项目改回 open（条件写入），返回是否改了。
+     * default 返回 false，以不破坏测试替身。
+     */
+    default boolean reopenProjectIfIncidentPaused(String projectId) {
+        return false;
+    }
 }

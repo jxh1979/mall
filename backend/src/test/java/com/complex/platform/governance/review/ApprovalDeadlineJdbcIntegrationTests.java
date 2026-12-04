@@ -110,6 +110,8 @@ class ApprovalDeadlineJdbcIntegrationTests {
         factory.put("parking.release.waive", 1);
         // 第十八批 AL 段第 245 条 245-R1：日结锁定后补录进统一审批（涉钱）；原审批入口的超合同范围准入策略停用（V628），清单不再有。
         factory.put("finance.locked_backfill.review", 1);
+        // 第十八批 CV 段第 427 条（第十八批裁决 97②）：楼宇巡检轻记录待主管确认的待办按此类型定提醒与升级期限，不涉钱出厂 3 个工作日。
+        factory.put("facility.inspection.supervisor_confirm", 3);
         factory.forEach((type, days) -> assertThat(rows.get(type)).as(type)
                 .containsEntry("money", days == 1).containsEntry("factory_working_days", days)
                 .containsEntry("deadline_working_days", days).containsEntry("min_working_days", 1)

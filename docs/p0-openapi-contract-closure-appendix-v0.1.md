@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.24
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.25
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1442 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1446 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2884 | 人工事件矩阵正文未覆盖 2835 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1442 | 人工任务映射正文未逐项覆盖 1436 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 883 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2892 | 人工事件矩阵正文未覆盖 2843 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1446 | 人工任务映射正文未逐项覆盖 1440 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 886 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -50,7 +50,7 @@
 | `amusement.device_status.view` | staff-token | project | 1 | listAmusementDeviceStatuses | 已在权限矩阵正文出现 |
 | `amusement.device.continue_judge` | staff-token | project-amusement | 1 | judgeAmusementDeviceContinue | OpenAPI 补充，以本附录为准 |
 | `amusement.device.manage` | staff-token | project-amusement | 2 | createAmusementDevice, requestAmusementDeviceClassChange | 已在权限矩阵正文出现 |
-| `amusement.device.view` | staff-token | project-amusement | 3 | listAmusementDevices, listAmusementDeviceClassChanges, listAmusementDeviceStops | 已在权限矩阵正文出现 |
+| `amusement.device.view` | staff-token | project-amusement | 4 | listAmusementDevices, listAmusementDeviceClassChanges, listAmusementDeviceStops, listAmusementDeviceStopEvents | 已在权限矩阵正文出现 |
 | `amusement.entitlement_session.claim` | staff-token | merchant | 1 | claimAmusementEntitlementSession | OpenAPI 补充，以本附录为准 |
 | `amusement.entitlement_session.initiate` | staff-token | merchant | 1 | initiateAmusementEntitlementSession | OpenAPI 补充，以本附录为准 |
 | `amusement.entitlement_session.view` | staff-token | merchant | 2 | listAmusementEntitlementSessions, getAmusementEntitlementSession | OpenAPI 补充，以本附录为准 |
@@ -61,7 +61,7 @@
 | `amusement.incident.create` | staff-token | project-amusement | 1 | createAmusementIncident | OpenAPI 补充，以本附录为准 |
 | `amusement.incident.process` | staff-token | project-amusement | 1 | addAmusementIncidentAction | OpenAPI 补充，以本附录为准 |
 | `amusement.incident.view` | staff-token | project-amusement | 1 | listAmusementIncidents | OpenAPI 补充，以本附录为准 |
-| `amusement.maintenance.confirm` | staff-token | project-amusement | 1 | confirmAmusementMaintenanceResume | OpenAPI 补充，以本附录为准 |
+| `amusement.maintenance.confirm` | staff-token | project-amusement | 2 | confirmAmusementMaintenanceResume, changeAmusementIncidentDevice | OpenAPI 补充，以本附录为准 |
 | `amusement.maintenance.read` | staff-token | project-amusement | 2 | listAmusementMaintenanceRecords, getAmusementMaintenanceRecord | OpenAPI 补充，以本附录为准 |
 | `amusement.maintenance.submit` | staff-token | project-amusement-point | 1 | createAmusementMaintenanceRecord | OpenAPI 补充，以本附录为准 |
 | `amusement.over_capacity_policy.configure` | staff-token | project-amusement | 1 | configureAmusementOverCapacityPolicy | OpenAPI 补充，以本附录为准 |
@@ -76,7 +76,7 @@
 | `amusement.queue.view` | staff-token | project | 1 | listAmusementQueueEntries | 已在权限矩阵正文出现 |
 | `amusement.reservation.manage` | staff-token | project-amusement | 2 | createAmusementReservation, changeAmusementReservationStatus | OpenAPI 补充，以本附录为准 |
 | `amusement.reservation.view` | staff-token | project | 1 | listAmusementReservations | 已在权限矩阵正文出现 |
-| `amusement.safety_inspection.approve_reopen` | staff-token | project-amusement | 1 | approveAmusementReopen | 已在权限矩阵正文出现 |
+| `amusement.safety_inspection.approve_reopen` | staff-token | project-amusement | 2 | approveAmusementReopen, approveAmusementIncidentReopen | 已在权限矩阵正文出现 |
 | `amusement.safety_inspection.create` | staff-token | project-amusement | 3 | createAmusementSafetyInspection, checkAmusementInspectionPoint, submitAmusementInspectionPointBackfill | 已在权限矩阵正文出现 |
 | `amusement.safety_inspection.recheck` | staff-token | project-amusement | 1 | recheckAmusementSafetyInspection | 已在权限矩阵正文出现 |
 | `amusement.safety_inspection.rectify` | staff-token | project-amusement | 1 | rectifyAmusementSafetyInspection | 已在权限矩阵正文出现 |
@@ -243,7 +243,7 @@
 | `facility.equipment.approve` | staff-token | platform | 1 | approveDeleteFacilityEquipment | OpenAPI 补充，以本附录为准 |
 | `facility.equipment.manage` | staff-token | platform | 12 | listFacilityEquipment, createFacilityEquipment, listFacilityMaintenanceDueEquipment, updateFacilityEquipment, changeFacilityEquipmentStatus, recordFacilityEquipmentMaintenanceDone, createFacilityEquipmentScrapRequest, archiveFacilityEquipment, unarchiveFacilityEquipment, requestDeleteFacilityEquipment, listFacilityEquipmentScraps, completeFacilityEquipmentScrapDisposal | OpenAPI 补充，以本附录为准 |
 | `facility.fault_rule.confirm` | staff-token | project | 1 | confirmFacilityFaultRule | OpenAPI 补充，以本附录为准 |
-| `facility.inspection.manage` | staff-token | platform | 10 | listFacilityInspectionTemplates, createFacilityInspectionTemplate, listFacilityInspectionTasks, createFacilityInspectionTask, getFacilityInspectionTask, startFacilityInspectionTask, listFacilityInspectionRecords, submitFacilityInspectionRecord, recheckFacilityInspectionTask, confirmFacilityInspectionSupervisor | OpenAPI 补充，以本附录为准 |
+| `facility.inspection.manage` | staff-token | platform | 11 | listFacilityInspectionTemplates, createFacilityInspectionTemplate, listFacilityInspectionTasks, createFacilityInspectionTask, getFacilityInspectionTask, startFacilityInspectionTask, listFacilityInspectionRecords, submitFacilityInspectionRecord, recheckFacilityInspectionTask, confirmFacilityInspectionSupervisor, convertFacilityInspectionToWorkOrder | OpenAPI 补充，以本附录为准 |
 | `facility.inspection.report_exception_assigned` | staff-token | self | 1 | reportInspectionException | OpenAPI 补充，以本附录为准 |
 | `facility.site_entry.accept` | staff-token | platform | 1 | acceptSiteEntryReport | OpenAPI 补充，以本附录为准 |
 | `facility.site_entry.create_assigned` | staff-token | self | 1 | createSiteEntryReport | OpenAPI 补充，以本附录为准 |
@@ -576,7 +576,11 @@
 | `amusement.incident.close_failed` | failure | `closeAmusementIncident` | `POST` | `/api/v1/amusement/incidents/{incidentId}/close` | AMU-游乐安全 | `amusement.incident.close` | 接口级事件，以本附录为准 |
 | `amusement.incident.create` | success | `createAmusementIncident` | `POST` | `/api/v1/amusement/incidents` | AMU-游乐安全 | `amusement.incident.create` | 接口级事件，以本附录为准 |
 | `amusement.incident.create_failed` | failure | `createAmusementIncident` | `POST` | `/api/v1/amusement/incidents` | AMU-游乐安全 | `amusement.incident.create` | 接口级事件，以本附录为准 |
+| `amusement.incident.device_change_failed` | failure | `changeAmusementIncidentDevice` | `POST` | `/api/v1/amusement/incidents/{incidentId}/device-change` | AMU-游乐安全 | `amusement.maintenance.confirm` | 接口级事件，以本附录为准 |
+| `amusement.incident.device_changed` | success | `changeAmusementIncidentDevice` | `POST` | `/api/v1/amusement/incidents/{incidentId}/device-change` | AMU-游乐安全 | `amusement.maintenance.confirm` | 接口级事件，以本附录为准 |
 | `amusement.incident.list` | success | `listAmusementIncidents` | `GET` | `/api/v1/amusement/incidents` | AMU-游乐安全 | `amusement.incident.view` | 接口级事件，以本附录为准 |
+| `amusement.incident.reopen_rejected` | failure | `approveAmusementIncidentReopen` | `POST` | `/api/v1/amusement/incidents/{incidentId}/approve-reopen` | AMU-游乐安全 | `amusement.safety_inspection.approve_reopen` | 接口级事件，以本附录为准 |
+| `amusement.incident.reopened` | success | `approveAmusementIncidentReopen` | `POST` | `/api/v1/amusement/incidents/{incidentId}/approve-reopen` | AMU-游乐安全 | `amusement.safety_inspection.approve_reopen` | 接口级事件，以本附录为准 |
 | `amusement.inspection_point.check_failed` | failure | `checkAmusementInspectionPoint` | `POST` | `/api/v1/amusement/projects/{id}/inspection-points/{seq}/check` | AMU-游乐安全 | `amusement.safety_inspection.create` | 接口级事件，以本附录为准 |
 | `amusement.inspection_point.checked` | success | `checkAmusementInspectionPoint` | `POST` | `/api/v1/amusement/projects/{id}/inspection-points/{seq}/check` | AMU-游乐安全 | `amusement.safety_inspection.create` | 接口级事件，以本附录为准 |
 | `amusement.inspection_points.configure_failed` | failure | `replaceAmusementProjectInspectionPoints` | `PUT` | `/api/v1/amusement/projects/{id}/inspection-points` | AMU-游乐安全 | `amusement.safety_template.manage` | 接口级事件，以本附录为准 |
@@ -1592,6 +1596,8 @@
 | `facility.inspection_record_submitted` | success | `submitFacilityInspectionRecord` | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/records` | P0-待归类 | `facility.inspection.manage` | 接口级事件，以本附录为准 |
 | `facility.inspection_task_close_failed` | failure | `confirmFacilityInspectionSupervisor` | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/supervisor-confirm` | P0-待归类 | `facility.inspection.manage` | 接口级事件，以本附录为准 |
 | `facility.inspection_task_closed` | success | `confirmFacilityInspectionSupervisor` | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/supervisor-confirm` | P0-待归类 | `facility.inspection.manage` | 接口级事件，以本附录为准 |
+| `facility.inspection_task_convert_failed` | failure | `convertFacilityInspectionToWorkOrder` | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/convert-to-work-order` | P0-待归类 | `facility.inspection.manage` | 接口级事件，以本附录为准 |
+| `facility.inspection_task_converted` | success | `convertFacilityInspectionToWorkOrder` | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/convert-to-work-order` | P0-待归类 | `facility.inspection.manage` | 接口级事件，以本附录为准 |
 | `facility.inspection_task_create_failed` | failure | `createFacilityInspectionTask` | `POST` | `/api/v1/facility/inspections/tasks` | P0-待归类 | `facility.inspection.manage` | 接口级事件，以本附录为准 |
 | `facility.inspection_task_created` | success | `createFacilityInspectionTask` | `POST` | `/api/v1/facility/inspections/tasks` | P0-待归类 | `facility.inspection.manage` | 接口级事件，以本附录为准 |
 | `facility.inspection_task_recheck_failed` | failure | `recheckFacilityInspectionTask` | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/recheck` | P0-待归类 | `facility.inspection.manage` | 接口级事件，以本附录为准 |
@@ -2366,6 +2372,8 @@
 | `not_applicable` | failure | `listAmusementCompensationBatchesByEvent` | `GET` | `/api/v1/amusement/compensation-batches` | AMU-游乐安全 | `amusement.park_fault.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listAmusementDeviceClassChanges` | `GET` | `/api/v1/amusement/projects/{id}/devices/classification-changes` | AMU-游乐安全 | `amusement.device.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listAmusementDeviceClassChanges` | `GET` | `/api/v1/amusement/projects/{id}/devices/classification-changes` | AMU-游乐安全 | `amusement.device.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listAmusementDeviceStopEvents` | `GET` | `/api/v1/amusement/projects/{id}/devices/stop-events` | AMU-游乐安全 | `amusement.device.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listAmusementDeviceStopEvents` | `GET` | `/api/v1/amusement/projects/{id}/devices/stop-events` | AMU-游乐安全 | `amusement.device.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listAmusementDeviceStops` | `GET` | `/api/v1/amusement/projects/{id}/devices/stops` | AMU-游乐安全 | `amusement.device.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listAmusementDeviceStops` | `GET` | `/api/v1/amusement/projects/{id}/devices/stops` | AMU-游乐安全 | `amusement.device.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listAmusementFaultCompensationBatches` | `GET` | `/api/v1/amusement/park-wide-faults/{fault_id}/compensation-batches` | AMU-游乐安全 | `amusement.park_fault.view` | 接口级事件，以本附录为准 |
@@ -3372,17 +3380,19 @@
 | 建议任务簇 | operationId | 方法 | 路径 | 摘要 | 权限 | 成功/失败事件 | 终端/调用通道 | 覆盖状态 |
 |---|---|---|---|---|---|---|---|---|
 | AMU-游乐安全 | `acknowledgeAmusementSafetyNotice` | `POST` | `/api/v1/amusement/safety-notices/{noticeId}/acknowledgements` | 登记安全告知签字确认（免责确认） | `amusement.waiver.acknowledge` | `amusement.waiver.acknowledge` / `amusement.waiver.acknowledge_failed` | staff_work_phone | operation 级补充 |
-| AMU-游乐安全 | `addAmusementIncidentAction` | `POST` | `/api/v1/amusement/incidents/{incidentId}/actions` | 添加事件处置动作/流转状态 | `amusement.incident.process` | `amusement.incident.action` / `amusement.incident.action_failed` | staff_work_phone | operation 级补充 |
+| AMU-游乐安全 | `addAmusementIncidentAction` | `POST` | `/api/v1/amusement/incidents/{incidentId}/actions` | 添加事件处置动作/流转状态 | `amusement.incident.process` | `amusement.incident.action` / `amusement.incident.action_failed` | staff_work_phone, web | operation 级补充 |
 | AMU-游乐安全 | `approveAmusementGroupBooking` | `POST` | `/api/v1/amusement/group-bookings/{id}/approve` | Approve P2 amusement group booking and lock capacity | `amusement.group_booking.approve` | `amusement_group_booking.approved.success` / `amusement_group_booking.approved.failure` | web | operation 级补充 |
+| AMU-游乐安全 | `approveAmusementIncidentReopen` | `POST` | `/api/v1/amusement/incidents/{incidentId}/approve-reopen` | 事故暂停后批准恢复营业 | `amusement.safety_inspection.approve_reopen` | `amusement.incident.reopened` / `amusement.incident.reopen_rejected` | web | operation 级补充 |
 | AMU-游乐安全 | `approveAmusementReopen` | `POST` | `/api/v1/amusement/safety-inspections/{id}/approve-reopen` | 严重项恢复开放审批 | `amusement.safety_inspection.approve_reopen` | `amusement.safety_inspection.reopened` / `amusement.safety_inspection.reopen_rejected` | web | operation 级补充 |
 | AMU-游乐安全 | `approveDeleteAmusementProjectEntitlement` | `POST` | `/api/v1/amusement/projects/{id}/entitlements/{entitlementType}/delete-approve` | 审批游乐项目权益绑定删除申请 | `amusement.project_entitlement.approve` | `amusement.project_entitlement.changed` / `amusement.project_entitlement.change_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `archiveAmusementProjectEntitlement` | `POST` | `/api/v1/amusement/projects/{id}/entitlements/{entitlementType}/archive` | 存档（停用）游乐项目权益绑定 | `amusement.project_entitlement.manage` | `amusement.project_entitlement.changed` / `amusement.project_entitlement.change_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `assignAmusementProjectSpace` | `PUT` | `/api/v1/amusement/projects/{id}/space` | 游乐项目空间指派（回填） | `amusement.session.manage` | `amusement.project_space.assigned` / `amusement.project_space.assign_failed` | web | operation 级补充 |
+| AMU-游乐安全 | `changeAmusementIncidentDevice` | `POST` | `/api/v1/amusement/incidents/{incidentId}/device-change` | 修改设备故障的登记设备 | `amusement.maintenance.confirm` | `amusement.incident.device_changed` / `amusement.incident.device_change_failed` | staff_work_phone, web | operation 级补充 |
 | AMU-游乐安全 | `changeAmusementQueueEntryStatus` | `POST` | `/api/v1/amusement/queue-entries/{id}/status` | 变更游乐排队记录状态 | `amusement.queue.manage` | `amusement.queue_entry.status_change` / `amusement.queue_entry.status_change_failed` | staff_work_phone | operation 级补充 |
 | AMU-游乐安全 | `changeAmusementReservationStatus` | `POST` | `/api/v1/amusement/reservations/{id}/status` | 变更游乐预约状态 | `amusement.reservation.manage` | `amusement.reservation.status_change` / `amusement.reservation.status_change_failed` | staff_work_phone | operation 级补充 |
 | AMU-游乐安全 | `checkAmusementInspectionPoint` | `POST` | `/api/v1/amusement/projects/{id}/inspection-points/{seq}/check` | 按序扫码记录一个巡检点位 | `amusement.safety_inspection.create` | `amusement.inspection_point.checked` / `amusement.inspection_point.check_failed` | staff_work_phone | operation 级补充 |
 | AMU-游乐安全 | `claimAmusementEntitlementSession` | `POST` | `/api/v1/amusement/entitlement-sessions/{id}/claim` | 一体机领取核销权益会话（防错领 + 会话时效） | `amusement.entitlement_session.claim` | `amusement.entitlement_session.claimed` / `amusement.entitlement_session.claim_failed` | web, kiosk | operation 级补充 |
-| AMU-游乐安全 | `closeAmusementIncident` | `POST` | `/api/v1/amusement/incidents/{incidentId}/close` | 关闭游乐安全事件 | `amusement.incident.close` | `amusement.incident.close` / `amusement.incident.close_failed` | staff_work_phone | operation 级补充 |
+| AMU-游乐安全 | `closeAmusementIncident` | `POST` | `/api/v1/amusement/incidents/{incidentId}/close` | 关闭游乐安全事件 | `amusement.incident.close` | `amusement.incident.close` / `amusement.incident.close_failed` | staff_work_phone, web | operation 级补充 |
 | AMU-游乐安全 | `configureAmusementCompensationPolicy` | `POST` | `/api/v1/amusement/compensation-policies/{project_id}` | 配置全园故障补偿有效期参数（含上下限） | `amusement.compensation_policy.manage` | `amusement.fault_compensation.policy_configured` / `amusement.fault_compensation.policy_config_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `configureAmusementOverCapacityPolicy` | `PUT` | `/api/v1/amusement/projects/{projectId}/over-capacity-policy` | 配置游乐项目超容处置策略 | `amusement.over_capacity_policy.configure` | `amusement.over_capacity_policy.configured` / `amusement.over_capacity_policy.configure_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `confirmAmusementFaultCompensationBatch` | `POST` | `/api/v1/amusement/compensation-batches/{batch_id}/confirm` | 第二岗位确认并发放补偿 | `amusement.park_fault.confirm_as_engineering_safety` | `amusement.fault_compensation.batch_issued` / `amusement.fault_compensation.batch_issue_failed` | web | operation 级补充 |
@@ -3393,7 +3403,7 @@
 | AMU-游乐安全 | `createAmusementDevice` | `POST` | `/api/v1/amusement/projects/{id}/devices` | 维护游乐项目游乐设备 | `amusement.device.manage` | `amusement.device.changed` / `amusement.device.change_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `createAmusementExitVerification` | `POST` | `/api/v1/amusement/verifications/exit` | 游乐出场核销 | `amusement.verification.execute` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AMU-游乐安全 | `createAmusementGroupBooking` | `POST` | `/api/v1/amusement/group-bookings` | Create P2 amusement group or private booking request | `amusement.group_booking.manage` | `amusement_group_booking.created.success` / `amusement_group_booking.created.failure` | web | operation 级补充 |
-| AMU-游乐安全 | `createAmusementIncident` | `POST` | `/api/v1/amusement/incidents` | 上报游乐安全事件 | `amusement.incident.create` | `amusement.incident.create` / `amusement.incident.create_failed` | staff_work_phone | operation 级补充 |
+| AMU-游乐安全 | `createAmusementIncident` | `POST` | `/api/v1/amusement/incidents` | 上报游乐安全事件 | `amusement.incident.create` | `amusement.incident.create` / `amusement.incident.create_failed` | staff_work_phone, web | operation 级补充 |
 | AMU-游乐安全 | `createAmusementMaintenanceRecord` | `POST` | `/api/v1/amusement/maintenance-records` | 提交游乐定期检修 | `amusement.maintenance.submit` | `amusement.maintenance_recorded` / `amusement.maintenance_record_failed` | kiosk, web, mobile_admin, staff_work_phone | operation 级补充 |
 | AMU-游乐安全 | `createAmusementProject` | `POST` | `/api/v1/amusement/projects` | 维护游乐项目 | `amusement.session.manage` | `amusement.session.changed` / `amusement.session.change_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `createAmusementProjectEntitlement` | `POST` | `/api/v1/amusement/projects/{id}/entitlements` | 维护游乐项目可用权益绑定 | `amusement.project_entitlement.manage` | `amusement.project_entitlement.changed` / `amusement.project_entitlement.change_failed` | web | operation 级补充 |
@@ -3427,12 +3437,13 @@
 | AMU-游乐安全 | `listAmusementDeviceClassChanges` | `GET` | `/api/v1/amusement/projects/{id}/devices/classification-changes` | 查询游乐项目设备分级申请与历史 | `amusement.device.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AMU-游乐安全 | `listAmusementDevices` | `GET` | `/api/v1/amusement/projects/{id}/devices` | 查询游乐项目游乐设备 | `amusement.device.view` | `amusement.device.viewed` / `amusement.device.view_failed` | web, kiosk, staff_work_phone | operation 级补充 |
 | AMU-游乐安全 | `listAmusementDeviceStatuses` | `GET` | `/api/v1/amusement/device-statuses` | 查询游乐设备状态 | `amusement.device_status.view` | `amusement.device_status.viewed` / `amusement.device_status.viewed_failed` | web | operation 级补充 |
+| AMU-游乐安全 | `listAmusementDeviceStopEvents` | `GET` | `/api/v1/amusement/projects/{id}/devices/stop-events` | 查询游乐项目设备停运与停用记录 | `amusement.device.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AMU-游乐安全 | `listAmusementDeviceStops` | `GET` | `/api/v1/amusement/projects/{id}/devices/stops` | 查询游乐项目当前停用的设备 | `amusement.device.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AMU-游乐安全 | `listAmusementEntitlementSessions` | `GET` | `/api/v1/amusement/entitlement-sessions` | 查询权益会话列表（merchant scope） | `amusement.entitlement_session.view` | `amusement.entitlement_session.listed` / `amusement.entitlement_session.list_failed` | web, kiosk | operation 级补充 |
 | AMU-游乐安全 | `listAmusementFaultCompensationBatches` | `GET` | `/api/v1/amusement/park-wide-faults/{fault_id}/compensation-batches` | 查询某次全园故障的补偿批次 | `amusement.park_fault.view` | `amusement.fault_compensation.viewed` / `not_applicable` | web | operation 级补充 |
 | AMU-游乐安全 | `listAmusementFaultCompensationItems` | `GET` | `/api/v1/amusement/compensation-batches/{batch_id}/items` | 查询补偿批次的补偿记录 | `amusement.park_fault.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AMU-游乐安全 | `listAmusementGroupBookings` | `GET` | `/api/v1/amusement/group-bookings` | List P2 amusement group and private bookings | `amusement.group_booking.view` | `amusement_group_booking.viewed.success` / `amusement_group_booking.viewed.failure` | web | operation 级补充 |
-| AMU-游乐安全 | `listAmusementIncidents` | `GET` | `/api/v1/amusement/incidents` | 查询游乐安全事件列表 | `amusement.incident.view` | `amusement.incident.list` / `not_applicable` | staff_work_phone | operation 级补充 |
+| AMU-游乐安全 | `listAmusementIncidents` | `GET` | `/api/v1/amusement/incidents` | 查询游乐安全事件列表 | `amusement.incident.view` | `amusement.incident.list` / `not_applicable` | staff_work_phone, web | operation 级补充 |
 | AMU-游乐安全 | `listAmusementInspectionTasks` | `GET` | `/api/v1/amusement/inspection-tasks` | 查询游乐巡检到期待办 | `amusement.safety_inspection.view` | `amusement.inspection_task.viewed` / `amusement.inspection_task.viewed_failed` | web, staff_work_phone | operation 级补充 |
 | AMU-游乐安全 | `listAmusementMaintenanceRecords` | `GET` | `/api/v1/amusement/maintenance-records` | 查询游乐定期检修记录 | `amusement.maintenance.read` | `amusement.maintenance.viewed` / `amusement.maintenance.view_failed` | kiosk, web, mobile_admin, staff_work_phone | operation 级补充 |
 | AMU-游乐安全 | `listAmusementParkWideFaultActions` | `GET` | `/api/v1/amusement/park-wide-faults/{fault_id}/actions` | 查询全园故障状态留痕 | `amusement.park_fault.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4250,6 +4261,7 @@
 | P0-待归类 | `confirmMerchantBill` | `POST` | `/api/v1/merchant-billing/bills/{id}/confirm` | 确认商户账单 | `merchant.billing.confirm` | `merchant.billing.confirm` / `merchant.billing.confirm_failed` | web | operation 级补充 |
 | P0-待归类 | `confirmMerchantServiceWorkOrderByMerchant` | `POST` | `/api/v1/merchant-service/work-orders/{id}/merchant-confirm` | 商户确认工单已解决并关闭 | `merchant.service_work_order.create` | `merchant_service.work_order.merchant_confirmed` / `merchant_service.work_order.merchant_confirm_failed` | web, merchant_portal, merchant_app | operation 级补充 |
 | P0-待归类 | `confirmTicketPointsBillUnchanged` | `POST` | `/api/v1/loyalty/ticket-points-billing/objections/{id}/confirm-unchanged` | 申请复核月结原金额无误 | `ticket.points.billing.manage` | `ticket.points.billing.objection.resolution.submitted` / `ticket.points.billing.objection.resolution.submitted.failed` | web | operation 级补充 |
+| P0-待归类 | `convertFacilityInspectionToWorkOrder` | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/convert-to-work-order` | 主管将巡检轻记录转整改工单 | `facility.inspection.manage` | `facility.inspection_task_converted` / `facility.inspection_task_convert_failed` | web | operation 级补充 |
 | P0-待归类 | `countMediaPerformancePendingSettlements` | `GET` | `/api/v1/settlement/media-shows/pending-settlement-count` | 演出结算挂起待确认条数（总控驾驶舱结算待确认卡） | `media.performance.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `createComplianceExpiryItem` | `POST` | `/api/v1/compliance/expiry-items` | 创建合规到期项 | `compliance.expiry_item.manage` | `compliance.expiry_item.create` / `compliance.expiry_item.create_failed` | web | operation 级补充 |
 | P0-待归类 | `createContractDraft` | `POST` | `/api/v1/contracts` | 起草合同(草拟) | `contract.draft.manage` | `contract.drafted` / `contract.draft_failed` | web | operation 级补充 |

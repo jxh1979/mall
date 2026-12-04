@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminDataState } from "../components/AdminDataState";
@@ -684,7 +684,7 @@ export function FacilityWorkbenchPage({ api, user, setActionResult, setGlobalErr
     await reload();
   }
 
-  async function inspectionAction(id: string, action: "recheck" | "supervisor-confirm") {
+  async function inspectionAction(id: string, action: "recheck" | "supervisor-confirm" | "convert-to-work-order") {
     await api.post(`/api/v1/facility/inspections/tasks/${encodeURIComponent(id)}/${action}`, { note: recordForm.note.trim() || undefined });
     setActionResult({ action: `facility_inspection_${action}`, taskId: id });
     await reload();
@@ -1081,7 +1081,8 @@ export function FacilityWorkbenchPage({ api, user, setActionResult, setGlobalErr
                   <button type="button" data-testid={`facility-inspection-select-task-${row.id}`} onClick={() => void selectInspectionTask(row.id)}>记录</button>
                   {row.status === "pending" ? <PermissionButton permissionsState={effectivePermissions} permissions={INSPECTION} data-testid={`facility-inspection-start-${row.id}`} onClick={() => void startInspectionTask(row.id)}>开始</PermissionButton> : null}
                   {row.status === "rectifying" ? <PermissionButton permissionsState={effectivePermissions} permissions={INSPECTION} data-testid={`facility-inspection-recheck-${row.id}`} onClick={() => void inspectionAction(row.id, "recheck")}>复检</PermissionButton> : null}
-                  {row.status === "rechecked" ? <PermissionButton permissionsState={effectivePermissions} permissions={INSPECTION} data-testid={`facility-inspection-confirm-${row.id}`} onClick={() => void inspectionAction(row.id, "supervisor-confirm")}>主管确认</PermissionButton> : null}
+                  {row.status === "rechecked" || row.status === "abnormal" ? <PermissionButton permissionsState={effectivePermissions} permissions={INSPECTION} data-testid={`facility-inspection-confirm-${row.id}`} onClick={() => void inspectionAction(row.id, "supervisor-confirm")}>主管确认</PermissionButton> : null}
+                  {row.status === "abnormal" ? <PermissionButton permissionsState={effectivePermissions} permissions={INSPECTION} data-testid={`facility-inspection-convert-${row.id}`} onClick={() => void inspectionAction(row.id, "convert-to-work-order")}>转整改工单</PermissionButton> : null}
                 </td>
               <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看巡检任务详情" onClick={(event) => { event.stopPropagation(); openInspectionTaskDetail(row); }}>查看详情</button></td></tr>
             ))}</tbody>

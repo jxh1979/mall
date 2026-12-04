@@ -141,7 +141,7 @@ final class AmusementMaintenanceService {
                 trimToNull(actual.deviceId()),
                 trimToNull(actual.locationPointId()),
                 vendorId,
-                trimToNull(actual.engineerId()),
+                authorizationService.currentActor().id(), // 第十八批 CV 段第 442 条 442-R2（BSM:940）：检修记录填写人取提交账号，请求体 engineer_id 不再读取
                 engineerName,
                 actual.maintenanceAt() == null ? now : actual.maintenanceAt(),
                 result,
@@ -170,6 +170,11 @@ final class AmusementMaintenanceService {
         // 硬约束（5.1.1）：result 必须 pass。
         if (!"pass".equals(existing.result())) {
             throw ApiException.conflict("MAINTENANCE_NOT_PASSED", "维保结果为通过后才能恢复运营");
+        }
+        // 第十八批 CV 段第 442 条 442-R2（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」）：填写本检修记录的人不能确认恢复营业。
+        // 2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」：最高权限本人填的检修记录可自己确认（平台管理员照拦），确认人照记本人。
+        if (supervisorId.equals(existing.engineerId()) && !authorizationService.isMasterAuthority(authorizationService.currentActor())) {
+            throw ApiException.conflict("SINGLE_HAND_CLOSE_FORBIDDEN", "禁止单人闭环：填写本检修记录的人不能确认恢复营业，须由其他主管或最高权限确认");
         }
         AmusementProjectRecord project = repository.findProjectById(existing.projectId())
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
@@ -229,6 +234,10 @@ final class AmusementMaintenanceService {
     }
 
     private void checkProjectOwnership(String projectId) {
+        // 2026-12-01 操作员：最高权限「可以做所有操作」，安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」——最高权限本人不挂商户，不按商户核项目归属。
+        if (authorizationService.isMasterAuthority(authorizationService.currentActor())) {
+            return;
+        }
         authorizationService.currentMerchantScope().ifPresent(merchantId -> {
             AmusementProjectRecord project = repository.findProjectById(projectId)
                     .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));

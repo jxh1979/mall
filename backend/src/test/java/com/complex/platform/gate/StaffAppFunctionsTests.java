@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -68,6 +68,19 @@ class StaffAppFunctionsTests {
         assertThat(StaffAppFunctions.functionsFor("tablet")).doesNotContain("amusement_inspection");
         assertThat(StaffAppFunctions.allows("staff_private_phone", "POST",
                 "/api/v1/amusement/projects/amu_1/inspection-points/1/check")).isFalse();
+    }
+
+    /**
+     * 第十八批 CV 段第 444 条 444-R3（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」；契约 createAmusementIncident 等四个操作的终端为工作手机与后台网页，第十八批裁决 97⑨）：
+     * 游乐事故与设备故障登记是工作手机功能，紧跟游乐巡检走点，不进私人手机与平板清单。
+     */
+    @Test
+    void amusementIncidentIsAWorkPhoneFunction() {
+        assertThat(StaffAppFunctions.ALL).containsSubsequence("amusement_inspection", "amusement_incident");
+        assertThat(StaffAppFunctions.functionsFor("staff_work_phone")).contains("amusement_incident");
+        assertThat(StaffAppFunctions.functionsFor("staff_private_phone")).doesNotContain("amusement_incident");
+        assertThat(StaffAppFunctions.functionsFor("tablet")).doesNotContain("amusement_incident");
+        assertThat(StaffAppFunctions.allows("staff_private_phone", "POST", "/api/v1/amusement/incidents")).isFalse();
     }
 
     /** 第十八批 O 段第 129 条（BSM:800「核销必须在线、不做离线核销」）：离线同步通道已下线，功能清单不再有「同步待提交任务」。 */

@@ -198,6 +198,7 @@ final class ServerModuleRoutes {
                     Map.entry("/api/v1/facility/fault-rules/{rule_id}/retire", "ops"),
                     Map.entry("/api/v1/facility/inspections/tasks/{task_id}/recheck", "ops"),
                     Map.entry("/api/v1/facility/inspections/tasks/{task_id}/supervisor-confirm", "ops"),
+                    Map.entry("/api/v1/facility/inspections/tasks/{task_id}/convert-to-work-order", "ops"),
                     Map.entry("/api/v1/facility/site-entry-reports/{report_id}/review", "ops"),
                     Map.entry("/api/v1/facility/site-entry-reports/{report_id}/accept", "ops"),
                     Map.entry("/api/v1/facility/work-orders/overdue", "ops"),

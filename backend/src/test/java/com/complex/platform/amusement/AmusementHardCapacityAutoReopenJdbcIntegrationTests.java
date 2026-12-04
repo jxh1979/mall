@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -124,7 +124,7 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
         enter(1);
         safetyService.createIncident(new AmusementIncidentCreateRequest(
                 "inc_" + suffix, null, List.of(), projectId, projectId, sessionId, null, null,
-                "high", "高危安全事故", "测试：高危事故自动停运", "usr_reporter", "staff", Instant.now()));
+                "high", "高危安全事故", "测试：高危事故自动停运", "usr_reporter", "staff", Instant.now(), null));
         assertThat(projectRow()).containsEntry("open_status", "paused")
                 .containsEntry("auto_paused_reason", "safety_incident");
 
@@ -145,7 +145,7 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
         assertThat(projectRow()).containsEntry("auto_paused_reason", "hard_capacity");
         safetyService.createIncident(new AmusementIncidentCreateRequest(
                 "inc_" + suffix, null, List.of(), projectId, projectId, sessionId, null, null,
-                "critical", "停运期间严重事故", "测试：硬超容停运期间发生事故", "usr_reporter", "staff", Instant.now()));
+                "critical", "停运期间严重事故", "测试：硬超容停运期间发生事故", "usr_reporter", "staff", Instant.now(), null));
         assertThat(projectRow()).containsEntry("open_status", "paused")
                 .containsEntry("auto_paused_reason", "safety_incident");
 

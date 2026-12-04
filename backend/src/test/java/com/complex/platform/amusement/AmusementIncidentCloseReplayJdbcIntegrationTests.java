@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -39,8 +39,9 @@ import org.springframework.test.web.servlet.ResultActions;
  * <p>接口 {@code POST /api/v1/amusement/incidents/{id}/close}（{@code @GuardedAction(admissionAction = "amusement.incident_close")}）。
  * 关闭成功后同一提交编号、同一正文重提：返回第一次的结果并提示已完成，关闭留痕只有一条、不新增复核单；同号改正文按请求编号冲突拒绝；
  * 换新编号再关已关闭的事故照旧被拒（{@code INCIDENT_CLOSED}）。修复前幂等层之前的「已关闭」校验先把重提拒掉（409 INCIDENT_CLOSED）。
+ * 判-5（登记或处理过本单的人不能自己结案，最高权限除外）：事故由本商户另一员工登记，本人只办关闭。
  *
- * <p>V099 种子策略 {@code amusement_incident_close_over_space} 对带商户归属的员工按事故所在空间判定；本类的事故挂在不存在的
+ * <p>V099 种子策略 {@code amusement_incident_close_over_space} 对带商户归属的员工按事故所在空间判定；本类的事故挂在不配空间的
  * 游乐项目上、解析不到空间，恒按 fail-closed 拦截。放行单用真实拦截生成的待审复核单，再把它置为已批准
  * （同 {@code AdmissionReleaseOneShotJdbcIntegrationTests}）。
  * M724-F16（操作员 2026-10-07 裁决「批准只能被『被拦下的那次提交的同样内容』用掉，内容不同的另一笔照常拦截送审」）：
@@ -75,6 +76,7 @@ class AmusementIncidentCloseReplayJdbcIntegrationTests {
 
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
     private final String userId = "usr_f11_" + suffix;
+    private final String reporterId = "usr_f11r_" + suffix;
     private final String merchantId = "mch_f11_" + suffix;
     private final String incidentId = "ami_f11_" + suffix;
     private String createdIncidentId;
@@ -88,8 +90,15 @@ class AmusementIncidentCloseReplayJdbcIntegrationTests {
                 """, Integer.class, ACTION)).as("V099 种子准入策略：事故关闭超空间拦截").isEqualTo(1);
         Instant now = Instant.now();
         accessRepository.createUser(new AccessUser(userId, userId, "staff", "org", merchantId, "active", now));
+        accessRepository.createUser(new AccessUser(reporterId, reporterId, "staff", "org", merchantId, "active", now));
+        // 第十八批 CV 段第 444 条 444-R1：经接口登记的事故须挂本商户已登记的游乐项目；项目不配空间，准入闸照旧解析不到空间。
+        jdbcTemplate.update("INSERT INTO amusement_projects(id,project_name,capacity,open_status,eligibility_rule_json,merchant_id,created_at,updated_at)"
+                + " VALUES(?,'事故关闭回归项目',10,'open','{}'::jsonb,?,now(),now())", "prj_f11_" + suffix, merchantId);
         accessRepository.createTemporaryGrant(new TemporaryGrant(UUID.randomUUID().toString(), userId, List.of(CLOSE, CREATE),
                 now.minusSeconds(3600), now.plusSeconds(86_400), false, false, "active", "M724-F11 事故关闭重提回归",
+                "seed-admin", now, null, null));
+        accessRepository.createTemporaryGrant(new TemporaryGrant(UUID.randomUUID().toString(), reporterId, List.of(CREATE),
+                now.minusSeconds(3600), now.plusSeconds(86_400), false, false, "active", "M724-F11 事故关闭重提回归（登记人）",
                 "seed-admin", now, null, null));
         // 本商户的一条待处理事故；所挂游乐项目不存在，准入闸解析不到空间
         repository.saveIncident(new AmusementIncidentRecord(
@@ -104,7 +113,7 @@ class AmusementIncidentCloseReplayJdbcIntegrationTests {
                 "created",
                 "M724-F11 回归事故",
                 "关闭成功后同号重提回归",
-                userId,
+                reporterId,
                 "staff_app",
                 now,
                 null,
@@ -124,8 +133,9 @@ class AmusementIncidentCloseReplayJdbcIntegrationTests {
         if (createdIncidentId != null) {
             jdbcTemplate.update("DELETE FROM amusement_incidents WHERE id = ?", createdIncidentId);
         }
-        jdbcTemplate.update("DELETE FROM temporary_permission_grants WHERE subject_id = ?", userId);
-        jdbcTemplate.update("DELETE FROM access_users WHERE id = ?", userId);
+        jdbcTemplate.update("DELETE FROM amusement_projects WHERE id = ?", "prj_f11_" + suffix);
+        jdbcTemplate.update("DELETE FROM temporary_permission_grants WHERE subject_id IN (?, ?)", userId, reporterId);
+        jdbcTemplate.update("DELETE FROM access_users WHERE id IN (?, ?)", userId, reporterId);
         jdbcTemplate.update("DELETE FROM idempotency_records WHERE idempotency_key LIKE ?", "f11-%" + suffix);
     }
 
@@ -183,11 +193,11 @@ class AmusementIncidentCloseReplayJdbcIntegrationTests {
      */
     @Test
     void creatingAndClosingAnIncidentRecordsTheDeclaredAuditEventNames() throws Exception {
-        String created = body(send("/api/v1/amusement/incidents", """
+        String created = body(send(reporterId, "/api/v1/amusement/incidents", """
                 {"idempotency_key": "f11-create-%s", "project_id": "prj_f11_%s", "severity": "low",
                  "title": "124-R2a 回归事故", "description": "事件名对齐回归", "reported_by_user_id": "%s",
                  "reported_channel": "staff_app"}
-                """.formatted(suffix, suffix, userId))
+                """.formatted(suffix, suffix, reporterId))
                 .andExpect(status().isOk()));
         createdIncidentId = data(created).get("id").asText();
         blockedThenApproved(createdIncidentId, "f11-create-block-" + suffix, "已处置");
@@ -195,10 +205,10 @@ class AmusementIncidentCloseReplayJdbcIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("closed"));
 
-        assertThat(successEvents("amusement.incident.create")).isEqualTo(1);
-        assertThat(successEvents("amusement.incident.close")).isEqualTo(1);
-        assertThat(successEvents("amusement.incident.created")).isZero();
-        assertThat(successEvents("amusement.incident.closed")).isZero();
+        assertThat(successEvents(reporterId, "amusement.incident.create")).isEqualTo(1);
+        assertThat(successEvents(userId, "amusement.incident.close")).isEqualTo(1);
+        assertThat(successEvents(reporterId, "amusement.incident.created")).isZero();
+        assertThat(successEvents(userId, "amusement.incident.closed")).isZero();
     }
 
     /** 本人以给定处置结论发起一次被拦截的关闭（409 生成待审复核单），再把这张复核单置为已批准，返回其单号。 */
@@ -232,11 +242,15 @@ class AmusementIncidentCloseReplayJdbcIntegrationTests {
     }
 
     private ResultActions send(String path, String body) throws Exception {
+        return send(userId, path, body);
+    }
+
+    private ResultActions send(String actor, String path, String body) throws Exception {
         return mockMvc.perform(post(path)
                 .with(request -> {
                     request.addHeader("X-Terminal-Type", "web");
                     return authentication(new UsernamePasswordAuthenticationToken(
-                            new AccessActor(userId, userId, "staff", "org", merchantId, "active"), null,
+                            new AccessActor(actor, actor, "staff", "org", merchantId, "active"), null,
                             List.of(new SimpleGrantedAuthority("ROLE_P0_STAFF")))).postProcessRequest(request);
                 })
                 .contentType(MediaType.APPLICATION_JSON)
@@ -273,11 +287,11 @@ class AmusementIncidentCloseReplayJdbcIntegrationTests {
                 """, Integer.class, incidentId);
     }
 
-    // 本人名下某事件名的成功留痕条数
-    private Integer successEvents(String eventName) {
+    // 某账号名下某事件名的成功留痕条数
+    private Integer successEvents(String actor, String eventName) {
         return jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM audit_events WHERE actor_id = ? AND event_name = ? AND event_result = 'success'",
-                Integer.class, userId, eventName);
+                Integer.class, actor, eventName);
     }
 
     // 这条事故关闭动作名下的复核单总数（待审、已批准、已放行都算）

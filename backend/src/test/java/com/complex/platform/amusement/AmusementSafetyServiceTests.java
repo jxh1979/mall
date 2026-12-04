@@ -175,7 +175,7 @@ class AmusementSafetyServiceTests {
                 "incident-low", "create incident", List.of("att-photo"),
                 "prj_low", "amu_project_1", "session_1", "device_1", "customer_1",
                 "low", "Minor", "Minor issue", "staff_reporter", "staff_app",
-                Instant.parse("2026-06-15T09:00:00Z")));
+                Instant.parse("2026-06-15T09:00:00Z"), null));
         assertThat(repository.projectOpenStatus.get("prj_low")).isEqualTo("open");
     }
 
@@ -202,6 +202,8 @@ class AmusementSafetyServiceTests {
     @Test
     void closeIncidentRequiresResolutionAndRejectsLaterAction() {
         AmusementIncidentRecord incident = service.createIncident(incidentRequest("incident-close-create"));
+        // 判-5（登记或处理过本单的人不能自己结案）：关闭由另一平台账号办理
+        TestSecurityActors.asPlatformAdmin("usr_closer");
 
         assertThatThrownBy(() -> service.closeIncident(incident.id(), new AmusementIncidentCloseRequest(
                 "incident-close-bad",
@@ -260,7 +262,7 @@ class AmusementSafetyServiceTests {
                 "Guest slipped near entrance",
                 "staff_reporter",
                 "staff_app",
-                Instant.parse("2026-06-15T09:00:00Z")
+                Instant.parse("2026-06-15T09:00:00Z"), null
         ))).isInstanceOfSatisfying(ApiException.class, exception ->
                 assertThat(exception.code()).isEqualTo("VALIDATION_FAILED"));
 
@@ -344,7 +346,7 @@ class AmusementSafetyServiceTests {
                 "Guest minor scrape near queue",
                 "staff_reporter",
                 "staff_app",
-                Instant.parse("2026-06-15T09:00:00Z")));
+                Instant.parse("2026-06-15T09:00:00Z"), null));
 
         ArgumentCaptor<RiskAlertReportRequest> captor = ArgumentCaptor.forClass(RiskAlertReportRequest.class);
         verify(riskAlertService, atLeastOnce()).report(captor.capture());
@@ -392,7 +394,7 @@ class AmusementSafetyServiceTests {
                 "Guest slipped near entrance",
                 "staff_reporter",
                 "staff_app",
-                Instant.parse("2026-06-15T09:00:00Z")
+                Instant.parse("2026-06-15T09:00:00Z"), null
         );
     }
 

@@ -30,6 +30,8 @@ final class AmusementInspectionService {
     private final AuthorizationService authorizationService;
     /** 第十八批 BS 段第 373 条 373-R1：巡检点位走点（AmusementService 注入；单测未注入即 null，照旧要求检查项）。 */
     Supplier<AmusementInspectionPointService> points = () -> null;
+    /** 第十八批 CV 段第 442 条 442-R1：批准恢复营业比对本单经手人（AmusementService 注入；单测未注入即不核）。 */
+    Supplier<AmusementSingleHandCloseGuard> closeGuard = () -> null;
 
     AmusementInspectionService(
             AmusementRepository repository,
@@ -227,7 +229,7 @@ final class AmusementInspectionService {
                 evidence(actual.evidenceAttachmentIds()),
                 now,
                 now,
-                trimToNull(actual.inspectorId()),
+                authorizationService.currentActor().id(), // 第十八批 CV 段第 442 条 442-R1（BSM:940）：巡检人取提交账号，请求体 inspector_id 不再读取
                 overall,
                 abnormal,
                 trimToNull(actual.abnormalNote())
@@ -254,7 +256,8 @@ final class AmusementInspectionService {
                 existing.overallResult(),
                 trimToNull(actual.comment()),
                 evidence(actual.attachmentIds()),
-                now
+                now,
+                authorizationService.currentActor().id() // 442-R1：操作人取登录账号
         ));
         boolean blocked = "fail".equals(existing.overallResult()) || "pending_rectification".equals(existing.overallResult());
         AmusementSafetyInspectionRecord saved = repository.saveSafetyInspection(new AmusementSafetyInspectionRecord(
@@ -316,7 +319,8 @@ final class AmusementInspectionService {
                 trimToDefault(actual.actionResult(), "submitted"),
                 trimToNull(actual.comment()),
                 evidence(actual.attachmentIds()),
-                now
+                now,
+                authorizationService.currentActor().id() // 442-R1：操作人取登录账号
         ));
         return repository.saveSafetyInspection(new AmusementSafetyInspectionRecord(
                 existing.id(),
@@ -370,7 +374,8 @@ final class AmusementInspectionService {
                 result,
                 trimToNull(actual.comment()),
                 evidence(actual.attachmentIds()),
-                now
+                now,
+                authorizationService.currentActor().id() // 442-R1：操作人取登录账号
         ));
         return repository.saveSafetyInspection(new AmusementSafetyInspectionRecord(
                 existing.id(),
@@ -406,6 +411,13 @@ final class AmusementInspectionService {
         if (!"pending_approval".equals(existing.reopenStatus()) || !"pass".equals(existing.overallResult())) {
             throw ApiException.conflict("RECHECK_PASS_REQUIRED", "复检通过后才能审批重新开放");
         }
+        // 第十八批 CV 段第 442 条 442-R1（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」）：批准人不能是本单巡检、走点、提交、整改、复检人。
+        String approver = authorizationService.currentActor().id();
+        AmusementSingleHandCloseGuard guard = closeGuard.get();
+        // 2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」：最高权限本人不拦（平台管理员照拦），批准人照记本人。
+        if (guard != null && !authorizationService.isMasterAuthority(authorizationService.currentActor())) {
+            guard.requireOutsideTicket(existing, approver);
+        }
         Instant now = Instant.now();
         // 断链修复（清单#18）：原"批准恢复营业"仅置 reopen_status=approved，不联动 amusement_projects.open_status，
         // 导致"批准恢复营业却不恢复营业态"。此处补联动——批准后若项目仍处停业态（maintenance/closed），
@@ -436,6 +448,9 @@ final class AmusementInspectionService {
                 existing.abnormalFound(),
                 existing.abnormalNote()
         ));
+        // 442-R1：批准恢复营业另记一条动作行（批准人），恢复审批留痕，也供停运停用事件取恢复审批人（第 443 条）。
+        repository.saveSafetyAction(new AmusementSafetyActionRecord("safety_action_" + slug(actual.idempotencyKey()), existing.id(),
+                "approve_reopen", "approved", trimToNull(actual.reason()), evidence(actual.evidenceAttachmentIds()), now, approver));
         // F-OPS-04：批准恢复营业即巡检 PASS 生效（前置已校验 overall=pass），刷新设备最近 PASS 巡检时间。18CF 收尾复核修正（BSM:1271「停用的设备
         // 完成合格巡检后才放行」）：合格时刻取复检时刻（没有复检取巡检时刻），与当日巡检闸「合格时刻有复检取复检时刻」同一口径。
         refreshDeviceLastPass(existing.projectId(), existing.deviceId(),
@@ -463,6 +478,10 @@ final class AmusementInspectionService {
     }
 
     private void checkProjectOwnership(String projectId) {
+        // 2026-12-01 操作员：最高权限「可以做所有操作」，安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」——最高权限本人不挂商户，不按商户核项目归属。
+        if (authorizationService.isMasterAuthority(authorizationService.currentActor())) {
+            return;
+        }
         authorizationService.currentMerchantScope().ifPresent(merchantId -> {
             AmusementProjectRecord project = repository.findProjectById(projectId)
                     .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));

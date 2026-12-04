@@ -259,14 +259,32 @@ public class FacilityInspectionService {
     public FacilityInspectionTaskRecord supervisorConfirm(String id, FacilityInspectionRecheckConfirmRequest request) {
         authorizationService.requirePlatformScope();
         FacilityInspectionRecheckConfirmRequest r = requireAction(request);
-        requireReach(loadTask(id).projectId()); // 261-B18-R2：范围闸在幂等之前
-        return once("facilityInspectionConfirm:" + id, r.idempotencyKey(), r, () -> supervisorConfirmOnce(id, r), FacilityInspectionTaskRecord.class);
+        boolean escalated = escalatedToCurrentActor(id);
+        if (!escalated) {
+            requireReach(loadTask(id).projectId()); // 261-B18-R2：范围闸在幂等之前
+        }
+        return once("facilityInspectionConfirm:" + id, r.idempotencyKey(), r, () -> supervisorConfirmOnce(id, r, escalated),
+                FacilityInspectionTaskRecord.class);
     }
 
-    private FacilityInspectionTaskRecord supervisorConfirmOnce(String id, FacilityInspectionRecheckConfirmRequest r) {
+    /**
+     * 第十八批 CV 段第 427 条 A-08②（第十八批裁决 97②「再超期升级给他的直接上级」；PGM:529「……系统自动提醒并升级到该节点的上一级」；同第十八批裁决 37
+     * 包厢关台未付清待办升级后店长能办，BarUnpaidCloseTodoService.requireBadDebtAuthority）：本任务轻记录待确认的待办已升级、当前账号是升级对象（直接上级）——
+     * 主管确认与转整改工单两个入口在幂等之前据此放行权限闸与项目范围闸，操作人与留痕照记。
+     */
+    public boolean escalatedToCurrentActor(String taskId) {
+        return repository.confirmTodoEscalatedTo(taskId, authorizationService.currentActor().id());
+    }
+
+    private FacilityInspectionTaskRecord supervisorConfirmOnce(String id, FacilityInspectionRecheckConfirmRequest r, boolean escalated) {
         FacilityInspectionTaskRecord cur = loadTask(id);
-        requireReach(cur.projectId());
-        requireStatus(cur, "rechecked", "只有已复检的巡检任务才能确认");
+        if (!escalated) {
+            requireReach(cur.projectId());
+        }
+        // 第十八批 CV 段第 427 条 427-R1（第十八批裁决 86「只有异常要确认」）：已复检的与停在发现异常的轻记录（转工单的同一事务里已转整改中）都由主管确认关闭。
+        if (!"rechecked".equals(cur.status()) && !"abnormal".equals(cur.status())) {
+            throw ApiException.badRequest("INVALID_STATE", "只有已复检或发现异常（轻记录）待确认的巡检任务才能确认");
+        }
         Instant now = Instant.now();
         FacilityInspectionTaskRecord closed = withTaskState(cur, "closed", cur.startedAt(), now, now);
         repository.updateTask(closed);
@@ -343,19 +361,22 @@ public class FacilityInspectionService {
             return closed.status();
         }
 
-        FacilityInspectionTaskRecord abnormal = withTaskState(cur, "abnormal", cur.startedAt(), null, now);
+        // 第十八批 CV 段第 427 条（第十八批裁决 97③「提交即算做完」：轻记录和转整改工单两支，都在巡检人提交时算外包这份做完（待记录不再算、完成数加一、
+        // 状态照实显示），任务仍等平台主管确认才关闭）：发现异常与转整改中都记完成时刻＝提交时刻；主管确认关闭照旧写确认时刻。
+        FacilityInspectionTaskRecord abnormal = withTaskState(cur, "abnormal", cur.startedAt(), now, now);
         repository.updateTask(abnormal);
         if (toWorkOrder) {
-            FacilityInspectionTaskRecord rectifying = withTaskState(abnormal, "rectifying", abnormal.startedAt(), null, now);
+            FacilityInspectionTaskRecord rectifying = withTaskState(abnormal, "rectifying", abnormal.startedAt(), abnormal.completedAt(), now);
             repository.updateTask(rectifying);
             eventPublisher.publishEvent(new FacilityInspectionAbnormalEvent(
                     rectifying.id(), rectifying.title(), rec.abnormalNote(), rectifying.projectId(),
                     rectifying.spaceId(), rec.inspectorId()));
             return rectifying.status();
         }
-        FacilityInspectionTaskRecord closed = withTaskState(abnormal, "closed", abnormal.startedAt(), now, now);
-        repository.updateTask(closed);
-        return closed.status();
+        // 第十八批 CV 段第 427 条 427-R1（第十八批裁决 86「只有异常要确认」：记轻记录的停在「发现异常」，等主管确认才关闭；PGM:844「……都要主管确认闭环。」；
+        // PGM:846「……整改后复检、主管确认闭环」）：轻记录停在发现异常（完成时刻记提交时刻，外包这份算做完，第十八批裁决 97③）、不建工单，由 supervisorConfirm 关闭，
+        // 或由主管转整改工单（FacilityInspectionConvertService，第十八批裁决 97①）。
+        return abnormal.status();
     }
 
     /**

@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -99,6 +99,7 @@ public class AmusementService {
         this.bookingService = new AmusementBookingService(repository, idempotencyService, auditEventService, authorizationService, () -> sessionLifecycle);
         this.inspectionService = new AmusementInspectionService(repository, idempotencyService, auditEventService, authorizationService);
         this.inspectionService.points = () -> inspectionPoints;
+        this.inspectionService.closeGuard = () -> singleHandCloseGuard;
         this.maintenanceService = new AmusementMaintenanceService(repository, idempotencyService, auditEventService, authorizationService);
     }
 
@@ -139,7 +140,8 @@ public class AmusementService {
      * 第十八批 N 段第 120 条 120-R5（BSM:991「查看游乐设施状态：开放、排队、容量、暂停、关闭、故障、维护或安全提醒。」；BSM:1268「通过触摸屏一体机展示
      * 游乐设施开放、排队、容量、暂停、故障和维护状态。」；BSM:1002「……展示游乐设施开放状态、容量和异常，并形成状态检查……记录。」；BSM:1004「……一体机的下单、
      * 领取、状态检查和异常提示都要记录设备、点位和时间。」）：游乐设施状态看板，与项目列表同权限同范围。每行在玩人数取项目维容量快照（没有即 0），排队人数取
-     * 排队中，维护设备数取设备状态为维护，故障数取未结（已登记、处理中、待外部）的故障事件，安全提醒取当前生效的安全提示标题；不出客人编号与排队号。
+     * 排队中，维护设备数取设备状态为维护，故障数取在役设备上还没放行的设备故障（第十八批裁决 97⑧以设备放行为准，按单计，故障单状态不影响；放行口径同停用设备；裁决 97⑩登记为整个项目的故障未放行也算一起），
+     * 安全提醒取当前生效的安全提示标题；不出客人编号与排队号。
      * 读取留痕即状态检查记录：记可信终端类型、设备号与绑定点位（时间即留痕时间）。
      */
     public PageResponse<AmusementProjectStatusRecord> listProjectStatusBoard() {
@@ -1825,6 +1827,10 @@ public class AmusementService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     AmusementInspectionPointService inspectionPoints;
 
+    // 第十八批 CV 段第 442 条 442-R1：批准恢复营业比对本单经手人（字段注入免改构造点；单测未注入即不核）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    AmusementSingleHandCloseGuard singleHandCloseGuard;
+
     // 第十八批 CF 段第 405、406 条：开放判定的巡检一段按「当日有合格巡检、且没有任何未复检或待批准阻断项」判（字段注入免改构造点；单测未注入即照旧看最新一条）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     AmusementInspectionDayGate inspectionDayGate;
@@ -1911,7 +1917,7 @@ public class AmusementService {
         return evaluateOpenEligibility(projectId, sessionId, deviceId, false);
     }
 
-    private AmusementOpenEligibilityResponse evaluateOpenEligibility(
+    AmusementOpenEligibilityResponse evaluateOpenEligibility(
             String projectId, String sessionId, String deviceId, boolean hardCapacityRecovery) {
         AmusementProjectRecord project = repository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));

@@ -37,7 +37,8 @@ type VendorInspectionTemplateRow = {
 
 const RECORD = ["facility.inspection.record_assigned"];
 const REPORT_EXCEPTION = ["facility.inspection.report_exception_assigned"];
-const DONE_STATUSES = ["completed", "closed"];
+// 第十八批 CV 段第 427 条（第十八批裁决 97③「提交即算做完」）：巡检人提交后停在发现异常、整改中、已复检的都不再算待记录。
+const DONE_STATUSES = ["completed", "closed", "abnormal", "rectifying", "rechecked"];
 
 function nextKey(prefix: string) {
   return `${prefix}-${Date.now()}`;
