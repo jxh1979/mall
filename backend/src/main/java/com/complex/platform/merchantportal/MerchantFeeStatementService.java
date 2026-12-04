@@ -7,9 +7,11 @@ import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.FinanceService;
+import com.complex.platform.settlement.RetroText;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,9 @@ import org.springframework.stereotype.Service;
  * 台账账期 → 到期日所在月，一律取冲正链最早那张原行的（冲正行、重述行沿 origin_item_id 一直追到原行），冲正与重述跟原行同月、计入净额；
  * 门票综合服务费付清后退票只挂的应退（payable）按所属计费月（single_bar_service_fee_adjustments → 计费月）从该名目净额扣除（BSM:755）；营业额抽成冲正应付（turnover_rent_reversal，第十八批 U 段第 155 条 155-R2）按其账期即退款当期从营业额抽成租金净额扣除（ENUM:257「在退款发生的当期生成冲正」）。本商户＝往来对方是本商户（积分发行费往来对方是销售主体，按 merchant_id）；
  * merchant_id 只是账本归属，派驻提成拨付等别人欠的款不算本商户应付。商户范围 fail-closed：无商户归属 403 MERCHANT_SCOPE_REQUIRED。
+ * 第十八批 DH 段第 395 条 E1-R14（追-116、追-69、追-64）：冲正链根行在追溯台账（settlement_config_retro_ledger）登记的不进名目目录，按款项中文名单成一行
+ * 「通票分账（支付通路费追溯追收）（所属 2026 年 11 月）」，费用总表追加同一行；按根行认，服务费作废重开后的冲正行、重述行随根行、不回原名目。
+ * 付给商户的追溯补付本来就不在这里（只收应收），照旧只在门票分账列。
  */
 @Service
 public class MerchantFeeStatementService {
@@ -108,12 +113,15 @@ public class MerchantFeeStatementService {
             SELECT a.id, a.source_type, c.rent_terms ->> 'rentBillingMode' AS billing_mode, c.rent_terms ->> 'rentMode' AS rent_mode,
                    s.sign * a.amount_cent AS amount, s.sign * a.paid_amount_cent AS paid, s.sign * a.unpaid_amount_cent AS unpaid,
                    COALESCE(to_char(sbm.billing_month, 'YYYY-MM'), to_char(ips.billing_period_start, 'YYYY-MM'), pfb.period,
-                            o.accounting_period, to_char(o.due_date, 'YYYY-MM')) AS bill_month
+                            o.accounting_period, to_char(o.due_date, 'YYYY-MM')) AS bill_month,
+                   CASE WHEN rl.ar_ap_item_id IS NOT NULL THEN COALESCE(o.display_label, '') END AS retro_label,
+                   array_to_string(rl.original_months, ',') AS retro_months
               FROM ar_ap_items a
               JOIN chain ON chain.item_id = a.id AND chain.next_id IS NULL
               JOIN ar_ap_items o ON o.id = chain.root_id
+              LEFT JOIN settlement_config_retro_ledger rl ON rl.ar_ap_item_id = o.id
               CROSS JOIN LATERAL (SELECT CASE WHEN a.direction = 'payable' THEN -1 ELSE 1 END AS sign) s
-              LEFT JOIN single_bar_service_fee_adjustments sba ON sba.refund_due_item_id = a.id
+              LEFT JOIN single_bar_service_fee_adjustments sba ON sba.refund_due_item_id = a.id AND sba.retro_application_id IS NULL
               LEFT JOIN single_bar_service_fee_months sbm ON sbm.id = sba.month_id
               LEFT JOIN internal_payable_schedules ips ON ips.ar_ap_item_id = o.id
               LEFT JOIN property_fee_bills pfb ON pfb.ar_ap_item_id = o.id
@@ -126,11 +134,14 @@ public class MerchantFeeStatementService {
     private final JdbcTemplate jdbc;
     private final AuthorizationService auth;
     private final AuditEventService audit;
+    private final com.complex.platform.settlement.SingleBarServiceFeeRetro serviceFeeRetro;
 
-    public MerchantFeeStatementService(JdbcTemplate jdbc, AuthorizationService auth, AuditEventService audit) {
+    public MerchantFeeStatementService(JdbcTemplate jdbc, AuthorizationService auth, AuditEventService audit,
+                                       com.complex.platform.settlement.SingleBarServiceFeeRetro serviceFeeRetro) {
         this.jdbc = jdbc;
         this.auth = auth;
         this.audit = audit;
+        this.serviceFeeRetro = serviceFeeRetro;
     }
 
     public FeeStatement statement(String month) {
@@ -170,13 +181,17 @@ public class MerchantFeeStatementService {
         // 名目 → [金额, 已付, 未付]；目录内名目在前（按目录顺序），目录外来源按中文名排在后。
         Map<String, long[]> known = new LinkedHashMap<>();
         Map<String, long[]> extra = new TreeMap<>();
-        jdbc.query("SELECT source_type, billing_mode, rent_mode, SUM(amount) AS amount, SUM(paid) AS paid, SUM(unpaid) AS unpaid FROM ("
-                + BILL_ROWS + ") r WHERE bill_month = ? GROUP BY 1, 2, 3", rs -> {
+        Map<String, long[]> retro = new TreeMap<>();
+        jdbc.query("SELECT source_type, billing_mode, rent_mode, retro_label, retro_months, SUM(amount) AS amount, SUM(paid) AS paid,"
+                + " SUM(unpaid) AS unpaid FROM (" + BILL_ROWS + ") r WHERE bill_month = ? GROUP BY 1, 2, 3, 4, 5", rs -> {
             String source = rs.getString("source_type");
+            String retroLabel = rs.getString("retro_label");
             String name = "contract_rent".equals(source)
                     ? rentFeeName(rs.getString("billing_mode"), rs.getString("rent_mode"))
                     : SOURCE_FEE_NAMES.get(source);
-            long[] sum = name != null
+            long[] sum = retroLabel != null
+                    ? retro.computeIfAbsent(retroName(retroLabel, source, rs.getString("retro_months")), k -> new long[3])
+                    : name != null
                     ? known.computeIfAbsent(name, k -> new long[3])
                     : extra.computeIfAbsent(FinanceService.sourceTypeLabel(source), k -> new long[3]);
             sum[0] += rs.getLong("amount");
@@ -191,10 +206,17 @@ public class MerchantFeeStatementService {
             feeItems.add(new FeeItem(fee.name(), fee.basis(), merchantName,
                     fee.billed() ? Long.valueOf(sum == null ? 0L : sum[0]) : null));
             if (sum != null) {
-                lines.add(new BillLine(fee.name(), sum[0], sum[1], sum[2]));
+                // 第十八批 DH 段第 395 条 SVC-R6（追-111、追-119）：门票综合服务费名目注明合了多少追溯、或原账单已作废重开在哪个月。
+                String note = "门票综合服务费".equals(fee.name()) ? serviceFeeRetro.billNote(merchantId, YearMonth.parse(period)) : "";
+                lines.add(new BillLine(fee.name() + note, sum[0], sum[1], sum[2]));
             }
         }
         extra.forEach((name, sum) -> lines.add(new BillLine(name, sum[0], sum[1], sum[2])));
+        // E1-R14（追-116）：追溯调整单成一行，费用总表追加同一行；该交多少、已付、未付三列照列。
+        retro.forEach((name, sum) -> {
+            feeItems.add(new FeeItem(name, null, merchantName, sum[0]));
+            lines.add(new BillLine(name, sum[0], sum[1], sum[2]));
+        });
         long total = lines.stream().mapToLong(BillLine::amountCent).sum();
         long paid = lines.stream().mapToLong(BillLine::paidAmountCent).sum();
         long unpaid = lines.stream().mapToLong(BillLine::unpaidAmountCent).sum();
@@ -207,6 +229,14 @@ public class MerchantFeeStatementService {
                         + " WHERE NOT EXISTS (SELECT 1 FROM merchant_bill_reads b WHERE b.merchant_id = ? AND b.bill_kind = 'ar_ap_item'"
                         + " AND b.bill_id = r.id) GROUP BY bill_month ORDER BY bill_month DESC",
                 (rs, i) -> new UnreadMonth(rs.getString("bill_month"), rs.getLong("unread_count")), merchantId, merchantId, merchantId);
+    }
+
+    /** E1-R14：追溯调整行名＝根行款项中文名（缺则来源中文名）＋「（所属 2026 年 11 月）」。 */
+    private static String retroName(String label, String source, String months) {
+        String name = label.isBlank() ? FinanceService.sourceTypeLabel(source) : label;
+        List<String> owned = months == null || months.isBlank() ? List.of()
+                : Arrays.stream(months.split(",")).map(m -> RetroText.month(YearMonth.parse(m))).toList();
+        return owned.isEmpty() ? name : name + "（所属 " + String.join("、", owned) + "）";
     }
 
     /** ENUM:257 把「保底与抽成取高」「保底加抽成叠加」列为营业额抽成模式：凡用到提成的收租方式归营业额抽成租金，账单金额照原值、不拆分。 */

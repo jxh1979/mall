@@ -108,6 +108,7 @@ class PassPoolSnapshotJdbcIntegrationTests {
             AppendOnlyTestBypass.updateOnTable(jdbc, "ticket_refunds", "trg_append_only_d",
                     "DELETE FROM ticket_refunds WHERE target_id = ?", order);
             jdbc.update("DELETE FROM ticket_payment_route_fees WHERE order_id = ?", order);
+            jdbc.update("DELETE FROM ticket_route_fee_parts WHERE order_id = ?", order);
             jdbc.update("DELETE FROM ticket_order_channel_fees WHERE order_id = ?", order);
             AppendOnlyTestBypass.updateOnTable(jdbc, "ticket_payment_intents", "trg_append_only_d",
                     "DELETE FROM ticket_payment_intents WHERE business_order_id = ?", order);

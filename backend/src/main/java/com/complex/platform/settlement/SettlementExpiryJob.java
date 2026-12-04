@@ -64,6 +64,7 @@ public class SettlementExpiryJob {
     private final com.complex.platform.common.BusinessDayResolver businessDays;
     private final Clock clock;
     private final boolean scheduledEnabled;
+    private final JdbcSettlementConfigRetroRepository retroRepository;
 
     @Autowired
     public SettlementExpiryJob(
@@ -72,12 +73,14 @@ public class SettlementExpiryJob {
             RouteFeeShares routeFeeShares,
             JdbcPassPoolRepository passPools,
             com.complex.platform.common.BusinessDayResolver businessDays,
-            @Value("${settlement.expiry.scheduled.enabled:false}") boolean scheduledEnabled) {
+            @Value("${settlement.expiry.scheduled.enabled:false}") boolean scheduledEnabled,
+            JdbcSettlementConfigRetroRepository retroRepository) {
         this.repository = repository;
         this.attributionRepository = attributionRepository;
         this.routeFeeShares = routeFeeShares;
         this.passPools = passPools;
         this.businessDays = businessDays;
+        this.retroRepository = retroRepository;
         this.clock = Clock.systemUTC();
         this.scheduledEnabled = scheduledEnabled;
     }
@@ -85,6 +88,8 @@ public class SettlementExpiryJob {
     /** @Scheduled 薄包装:默认关闭,每日营业后(默认 02:30)归主体。 */
     @ConditionalOnProperty(name = "settlement.expiry.scheduled.enabled", havingValue = "true")
     @Scheduled(cron = "${settlement.expiry.scheduled.cron:0 30 2 * * *}")
+    // 第十八批 DH 段第 395 条 E1-R2 五：生产只走这里，本类自调用 expireUnverified 绕过代理，事务（与其中的全局执行锁）要在这一层开。
+    @Transactional
     public void scheduledExpire() {
         if (!scheduledEnabled) {
             return;
@@ -98,6 +103,9 @@ public class SettlementExpiryJob {
      */
     @Transactional
     public int expireUnverified(Instant now) {
+        // 第十八批 DH 段第 395 条 E1-R2 五（E1-R9）：先取追溯全局执行锁，锁后的数据库时刻为准读池快照（执行完的追溯一律算进，不用等锁前取的 now）。
+        retroRepository.lockExecution();
+        Instant cutoff = retroRepository.clockTimestamp();
         java.util.Map<String, String> entityCache = new java.util.HashMap<>();
         java.util.Map<String, String> skipped = new java.util.LinkedHashMap<>(); // FS-024:本次已单行记错的商户 → 原因
         java.util.List<Fact> facts = new java.util.ArrayList<>();
@@ -146,13 +154,14 @@ public class SettlementExpiryJob {
                         beneficiaryEntityId, businessAt, fee, opened));
             }
         }
-        applyPooledShares(facts);
-        applyChannelFees(facts, entityCache);
+        applyPooledShares(facts, cutoff);
+        applyChannelFees(facts, entityCache, cutoff);
         for (Fact f : facts) {
             var row = f.row;
             String prefix = CATEGORY_SESSION_ENDED.equals(f.category) ? "US" : "UE";
+            String factId = "st_" + prefix.toLowerCase(java.util.Locale.ROOT) + "_" + row.entitlementId();
             repository.insertUnverifiedFact(new SettlementTransactionRecord(
-                    "st_" + prefix.toLowerCase(java.util.Locale.ROOT) + "_" + row.entitlementId(),
+                    factId,
                     "ST-" + prefix + "-" + row.entitlementId(),
                     TRANSACTION_TYPE_UNVERIFIED_EXPIRED,
                     row.entitlementId(),
@@ -180,10 +189,14 @@ public class SettlementExpiryJob {
                     0L, null,   // S6:到期归主体不是核销,无赠送权益预估成本;未使用票积分发行成本为零(ENUM L48)
                     // 第十八批第 3 条(ENUM L48「仅扣实际发生的通路费」):本类未核销额分摊本单付款时固化的通路费,官方渠道同样扣;
                     //   已固化进池的酒吧权益取快照里未开启各份的通路费(见 applyPooledShares)。
-                    f.pooled ? f.routeFee : routeFeeShares.shareOf(row.orderId(), f.amount),
+                    f.pooled ? f.routeFee : routeFeeShares.shareOf(row.orderId(), f.amount, "settlement_fact", factId),
                     null),      // 176-R1 domain_share_cent:到期未核销归主体,非专属直付核销行
                     new JdbcSettlementTransactionRepository.UnverifiedExtras(f.category, f.channelFee, f.feeConfigId,
                             f.residual, f.residualEntityId));
+            if (f.pooled) {
+                // 第十八批 DH 段第 395 条 E1-RF1（追-86）：记下到期那一刻的已开启次数与拆分次序、权重，追溯按同一套逐份细算。
+                passPools.insertPooledExpiryShare(factId, row.parentTicketId(), row.slotIndex(), f.slotOpened, f.seq, f.amount);
+            }
         }
         return facts.size();
     }
@@ -196,7 +209,7 @@ public class SettlementExpiryJob {
      * 按各行未核销额占比分摊,尾差单列(PGM L302):单一经营域由该域公司承担,跨域组合通票由娱乐平台公司承担。
      * 已固化进池的酒吧权益行由 {@link #applyPooledShares} 按快照扣过,这里跳过;其所在票的固定额相应扣除快照里酒吧那部分。
      */
-    private void applyChannelFees(java.util.List<Fact> facts, java.util.Map<String, String> entityCache) {
+    private void applyChannelFees(java.util.List<Fact> facts, java.util.Map<String, String> entityCache, Instant cutoff) {
         java.util.Map<String, java.util.List<Fact>> fixedByTicket = new java.util.LinkedHashMap<>();
         for (Fact f : facts) {
             if (f.pooled) {
@@ -209,16 +222,21 @@ public class SettlementExpiryJob {
                 fixedByTicket.computeIfAbsent(ticket, k -> new java.util.ArrayList<>()).add(f);
             }
         }
+        addTicketRetroShares(facts);
         var snapshots = passPools.findSnapshots(fixedByTicket.keySet());
         for (var entry : fixedByTicket.entrySet()) {
             java.util.List<Fact> group = entry.getValue();
             var snapshot = snapshots.get(entry.getKey());
+            // 第十八批 DH 段第 395 条 E1C-R4：扣回快照里出票时已收的那部分（原额，同月结锚点）；追溯对非池剩余的改动另记在 ticket 行、由上面摊进来。
             long fixed = group.getFirst().fee.fixedAmountCent() - (snapshot == null ? 0L : snapshot.salesChannelFeeCent());
             long weight = group.stream().mapToLong(f -> f.amount).sum();
             long assigned = 0L;
             for (Fact f : group) {
                 f.channelFee = weight == 0L ? 0L : MoneyRounding.prorate(fixed, f.amount, weight);
                 assigned += f.channelFee;
+            }
+            for (Fact f : group) {
+                f.channelFee += f.ticketRetroShare;
             }
             long residual = fixed - assigned;
             if (residual != 0L) {
@@ -233,12 +251,38 @@ public class SettlementExpiryJob {
     }
 
     /**
+     * 第十八批 DH 段第 395 条 E1C-R4（追-73；2026-12-02 E1C-Q4「也按比例打折」）：执行时还没落账的非池部分已记成佣金 ticket 行，
+     * 执行之后才到期的非进池行按「本行未核销额 ÷ base_cent」摊这些行（同月结 TICKET_DELTA 四舍五入），写进本行渠道费；
+     * 落账以后它就是已落账事实，月结只读 channel_fee_cent 与事实差额。比例模式直接加；固定额模式在分完固定额后加（见上）。
+     */
+    private void addTicketRetroShares(java.util.List<Fact> facts) {
+        java.util.List<String> tickets = facts.stream().filter(f -> !f.pooled)
+                .map(f -> f.row.parentTicketId() != null ? f.row.parentTicketId() : f.row.entitlementId()).distinct().toList();
+        var deltas = repository.findSalesFeeTicketDeltas(tickets);
+        if (deltas.isEmpty()) {
+            return;
+        }
+        for (Fact f : facts) {
+            if (f.pooled) {
+                continue;
+            }
+            for (long[] d : deltas.getOrDefault(f.row.parentTicketId() != null ? f.row.parentTicketId() : f.row.entitlementId(),
+                    java.util.List.of())) {
+                f.ticketRetroShare += MoneyRounding.prorate(d[0], f.amount, d[1]);
+            }
+            if (f.fee.fixedAmountCent() == null || f.row.parentAnchored()) {
+                f.channelFee += f.ticketRetroShare;
+            }
+        }
+    }
+
+    /**
      * 第十八批第 2、3 条(ENUM L52「池金额在售票时随订单固化」;ENUM L48「仅扣实际发生的通路费，经第三方渠道售出的再扣实际发生的
      * 销售渠道费……各项均只扣一次」):售票时已固化进池的酒吧权益,其通路费与销售渠道费已按酒吧份额固化在快照里、按份均分——
      * 已开启的份在逐份分账里扣过,这里只扣该人份未开启那几份的份额(同一最大余数均分;比例与固定金额模式一样,不看锚点),
      * 按本人份各行未核销额占比分到各行(累计额差分,合计恰为这几份之和),记快照所用的销售渠道费配置。
      */
-    private void applyPooledShares(java.util.List<Fact> facts) {
+    private void applyPooledShares(java.util.List<Fact> facts, Instant cutoff) {
         java.util.Map<String, java.util.List<Fact>> bySlot = new java.util.LinkedHashMap<>();
         for (Fact f : facts) {
             if (f.row.pooledAtSale()) {
@@ -251,31 +295,41 @@ public class SettlementExpiryJob {
         var snapshots = passPools.findSnapshots(bySlot.values().stream().map(g -> g.getFirst().row.parentTicketId()).distinct().toList());
         for (java.util.List<Fact> group : bySlot.values()) {
             var row = group.getFirst().row;
-            var s = snapshots.get(row.parentTicketId());
-            int units = s.slots() * s.visits();
-            long route = 0L;
-            long sales = 0L;
-            for (int k = Math.min(group.getFirst().opened, s.visits()) + 1; k <= s.visits(); k++) {
-                int index = TicketDistributionSettlementService.unitIndex(units, s.visits(), row.slotIndex(), k);
-                route += TicketDistributionSettlementService.share(s.routeFeeCent(), units, index);
-                sales += TicketDistributionSettlementService.share(s.salesChannelFeeCent(), units, index);
-            }
-            long[] routes = split(route, group);
-            long[] saleses = split(sales, group);
+            var s = snapshots.get(row.parentTicketId()).asOf(cutoff);
+            int opened = Math.min(group.getFirst().opened, s.visits());
+            long route = unopenedShare(s.routeFeeCent(), s.slots(), s.visits(), row.slotIndex(), opened);
+            long sales = unopenedShare(s.salesChannelFeeCent(), s.slots(), s.visits(), row.slotIndex(), opened);
+            long[] weights = group.stream().mapToLong(f -> f.amount).toArray();
+            long[] routes = split(route, weights);
+            long[] saleses = split(sales, weights);
             for (int i = 0; i < group.size(); i++) {
                 Fact f = group.get(i);
                 f.pooled = true;
                 f.routeFee = routes[i];
                 f.channelFee = saleses[i];
                 f.feeConfigId = s.salesChannelFeeConfigId();
+                f.seq = i;
+                f.slotOpened = opened;
             }
         }
     }
 
-    /** 把 total 按各行金额占比分到各行:累计额差分,合计恰为 total;各行金额全为 0 时整笔落第一行。 */
-    private static long[] split(long total, java.util.List<Fact> group) {
-        long weight = group.stream().mapToLong(f -> f.amount).sum();
-        long[] out = new long[group.size()];
+    /**
+     * 一人份未开启各次（k 从 opened+1 到 visits）逐份分到的 total 之和，与逐份分账同式（第十八批 DH 段第 395 条 E1-RF1；到期作业与追溯重算共用，追-86）。
+     */
+    static long unopenedShare(long total, int slots, int visits, int slotIndex, int opened) {
+        int units = slots * visits;
+        long sum = 0L;
+        for (int k = Math.min(opened, visits) + 1; k <= visits; k++) {
+            sum += TicketDistributionSettlementService.share(total, units, TicketDistributionSettlementService.unitIndex(units, visits, slotIndex, k));
+        }
+        return sum;
+    }
+
+    /** 把 total 按各行权重占比分到各行:累计额差分,合计恰为 total;权重全为 0 时整笔落第一行。 */
+    static long[] split(long total, long[] weights) {
+        long weight = java.util.Arrays.stream(weights).sum();
+        long[] out = new long[weights.length];
         if (weight == 0L) {
             out[0] = total;
             return out;
@@ -283,7 +337,7 @@ public class SettlementExpiryJob {
         long cumulative = 0L;
         for (int i = 0; i < out.length; i++) {
             long before = cumulative;
-            cumulative += group.get(i).amount;
+            cumulative += weights[i];
             out[i] = MoneyRounding.prorate(total, cumulative, weight) - MoneyRounding.prorate(total, before, weight);
         }
         return out;
@@ -424,9 +478,13 @@ public class SettlementExpiryJob {
         final JdbcSettlementBillRepository.ChannelFeeConfig fee;
         final int opened; // 该人份已开启的入场次数(从未检票为 0)
         long channelFee;
+        // 第十八批 DH 段第 395 条 E1C-R4：摊到本行的佣金 ticket 行差额（已并进 channelFee）。
+        long ticketRetroShare;
         String feeConfigId;
         boolean pooled; // 已按池快照未开启各份扣过通路费与销售渠道费
         long routeFee;
+        int seq; // 进池份：本人份各行拆分次序（0 起）
+        int slotOpened; // 进池份：已按 visits 封顶的已开启次数
         long residual;
         String residualEntityId;
 

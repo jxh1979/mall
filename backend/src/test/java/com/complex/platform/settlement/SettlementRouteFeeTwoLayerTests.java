@@ -74,6 +74,7 @@ class SettlementRouteFeeTwoLayerTests {
         }
         for (String oid : orderIds) {
             jdbc.update("DELETE FROM ticket_payment_route_fees WHERE order_id = ?", oid);
+            jdbc.update("DELETE FROM ticket_route_fee_parts WHERE order_id = ?", oid);
             jdbc.update("DELETE FROM ticket_order_channel_fees WHERE order_id = ?", oid);
             com.complex.platform.support.AppendOnlyTestBypass.updateOnTable(jdbc, "ticket_payment_intents", "trg_append_only_d",
                     "DELETE FROM ticket_payment_intents WHERE business_order_id = ?", oid);

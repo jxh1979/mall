@@ -23,17 +23,23 @@ public class SettlementQueryService {
     private final TicketDistributionSettlementService distribution;
     private final BusinessDayResolver businessDays;
     private final FinanceRepository finance;
+    private final TicketRetroEngine retroEngine;
+    private final InternalPriceRetroAmounts internalPriceRetro;
 
     public SettlementQueryService(JdbcSettlementTransactionRepository repository,
                                   JdbcSettlementBillRepository billRepository,
                                   TicketDistributionSettlementService distribution,
                                   BusinessDayResolver businessDays,
-                                  FinanceRepository finance) {
+                                  FinanceRepository finance,
+                                  TicketRetroEngine retroEngine,
+                                  InternalPriceRetroAmounts internalPriceRetro) {
         this.repository = repository;
         this.billRepository = billRepository;
         this.distribution = distribution;
         this.businessDays = businessDays;
         this.finance = finance;
+        this.retroEngine = retroEngine;
+        this.internalPriceRetro = internalPriceRetro;
     }
 
     public PageResponse<JdbcSettlementTransactionRepository.SettlementTransactionView> listSettlements(
@@ -92,15 +98,27 @@ public class SettlementQueryService {
         if (bill == null) {
             throw ApiException.notFound("SETTLEMENT_BILL_NOT_FOUND", "结算单不存在：" + billId);
         }
-        java.time.Instant[] window = distribution.monthWindow(bill.projectId(), java.time.YearMonth.from(bill.periodStart()));
+        YearMonth month = YearMonth.from(bill.periodStart());
+        java.time.Instant[] window = distribution.monthWindow(bill.projectId(), month);
         return new BillReview(billRepository.listFormatShareViews(billId), billRepository.listItemViews(billId),
-                billRepository.aggregateInternalPriceByProvider(bill.projectId(), window[0], window[1]));
+                billRepository.aggregateInternalPriceByProvider(bill.projectId(), window[0], window[1]), retroEngine.lines(billId),
+                retroEngine.onOriginalBill(billId), internalPriceRetro.byProvider(bill.projectId(), month),
+                internalPriceRetro.ofBill(bill.projectId(), month));
     }
 
-    /** 第十八批 AI 段 237-R2：结算单审阅明细（经营域份额、域内分配、按实际提供方的内部结算价权益）。 */
+    /**
+     * 第十八批 AI 段 237-R2：结算单审阅明细（经营域份额、域内分配、按实际提供方的内部结算价权益）。第十八批 DH 段第 395 条 E1-R11（追-67、追-68）：
+     * retroLines＝本单追溯行（哪份申请、哪类、哪家或哪业态、补或退、金额、所属原月）；retroOfThisBill＝别的月的单里回头改到本单的行。
+     * 第十八批 DH 段第 395 条 E1P-R7（追-67、追-68）：internalPriceRetroByProvider＝本单账期月里送酒、指定店套餐店家那一层的内部结算价追溯（含冲回）按提供方合计；
+     * internalPriceRetroOfThisBill＝明细营业日落在本单账期月、已执行的这两类追溯按申请、执行月、提供方的影响。单头、月合计、份额行都不含。
+     */
     public record BillReview(java.util.List<JdbcSettlementBillRepository.FormatShareView> domainShares,
                              java.util.List<JdbcSettlementBillRepository.ItemView> allocations,
-                             java.util.List<JdbcSettlementBillRepository.ProviderInternalPrice> internalPriceByProvider) {
+                             java.util.List<JdbcSettlementBillRepository.ProviderInternalPrice> internalPriceByProvider,
+                             java.util.List<TicketRetroEngine.RetroLine> retroLines,
+                             java.util.List<TicketRetroEngine.RetroOnOriginal> retroOfThisBill,
+                             java.util.List<InternalPriceRetroAmounts.ProviderRetro> internalPriceRetroByProvider,
+                             java.util.List<InternalPriceRetroAmounts.RetroOfBill> internalPriceRetroOfThisBill) {
     }
 
     private static String blankToNull(String v) {

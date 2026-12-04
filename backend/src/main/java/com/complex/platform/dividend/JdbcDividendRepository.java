@@ -744,6 +744,41 @@ class JdbcDividendRepository implements DividendRepository {
                         .addValue("period_end", periodEnd, Types.DATE));
     }
 
+    private static final String TICKET_RETRO = """
+              FROM settlement_bill_retro_lines rl
+              JOIN settlement_bills b ON b.id = rl.bill_id
+             WHERE rl.merchant_id = :merchant_id AND rl.kind IN ('exclusive', 'pooled')
+               AND b.status IN ('confirmed', 'settled')
+               AND b.period_start >= :period_start AND b.period_end <= :period_end
+            """;
+
+    @Override
+    public long sumTicketRetroCent(String merchantId, LocalDate periodStart, LocalDate periodEnd) {
+        return sumOrZero("SELECT COALESCE(SUM(rl.amount_cent), 0)" + TICKET_RETRO, new MapSqlParameterSource()
+                .addValue("merchant_id", merchantId).addValue("period_start", periodStart, Types.DATE)
+                .addValue("period_end", periodEnd, Types.DATE));
+    }
+
+    @Override
+    public String ticketRetroNote(String merchantId, LocalDate periodStart, LocalDate periodEnd) {
+        java.util.Set<String> fees = new java.util.LinkedHashSet<>();
+        java.util.Set<String> months = new java.util.TreeSet<>();
+        java.util.Set<String> apps = new java.util.HashSet<>();
+        jdbcTemplate.query("SELECT rl.application_id, a.fee_label, to_char(mo.original_month, 'YYYY-MM') AS month" + TICKET_RETRO.replace(
+                        "WHERE", "JOIN settlement_config_retro_applications a ON a.id = rl.application_id"
+                                + " JOIN settlement_bill_retro_line_months mo ON mo.line_id = rl.id WHERE") + " ORDER BY 2, 3",
+                new MapSqlParameterSource().addValue("merchant_id", merchantId).addValue("period_start", periodStart, Types.DATE)
+                        .addValue("period_end", periodEnd, Types.DATE), rs -> {
+                    apps.add(rs.getString(1));
+                    fees.add(rs.getString(2));
+                    months.add(rs.getString(3));
+                });
+        return String.join("、", fees) + "，所属 " + String.join("、", months.stream().map(m -> {
+            java.time.YearMonth ym = java.time.YearMonth.parse(m);
+            return ym.getYear() + " 年 " + ym.getMonthValue() + " 月";
+        }).toList()) + "，共 " + apps.size() + " 份";
+    }
+
     @Override
     public long sumAmusementDomainSettledCent(String merchantId, LocalDate from, LocalDate to) {
         // 第十八批 BR 段 274-R1：与 357-R3 入账同一营业日口径（business_date），跨期撤销在撤销当期冲减；分红按经营主体取，商户在哪个综合体经营的都计入。
@@ -771,6 +806,17 @@ class JdbcDividendRepository implements DividendRepository {
     @Override
     public long sumSingleBarServiceFeeCent(String merchantId, LocalDate periodStart, LocalDate periodEnd) {
         return singleBarServiceFees.barTotal(merchantId, periodStart, periodEnd);
+    }
+
+    @Override
+    public long sumSingleBarServiceFeeRetroIncludedCent(String merchantId, LocalDate periodStart, LocalDate periodEnd) {
+        return singleBarServiceFees.barRetroIncluded(merchantId, periodStart, periodEnd);
+    }
+
+    @Override
+    public List<ServiceFeeRetroLine> listSingleBarServiceFeeRetro(String merchantId, LocalDate periodStart, LocalDate periodEnd) {
+        return singleBarServiceFees.barRetroLines(merchantId, periodStart, periodEnd).stream()
+                .map(l -> new ServiceFeeRetroLine(l.billingMonth(), l.reversal(), l.amountCent())).toList();
     }
 
     @Override
@@ -837,6 +883,21 @@ class JdbcDividendRepository implements DividendRepository {
                         .addValue("expense_types", expenseTypes),
                 (rs, n) -> new DividendRecords.ExpenseTypeSumRecord(
                         rs.getString("expense_type"), rs.getLong("total_cent")));
+    }
+
+    @Override
+    public List<String> retroBadDebtLaborNotes(String merchantId, List<String> months) {
+        if (months == null || months.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.query("""
+                SELECT note, amount_cent FROM merchant_expense_entries
+                 WHERE merchant_id = :merchant_id AND period IN (:months) AND source = 'auto_payroll'
+                   AND (starts_with(id, 'mex_aru_') OR starts_with(id, 'mex_arv_'))
+                 ORDER BY period, created_at, id
+                """, new MapSqlParameterSource().addValue("merchant_id", merchantId).addValue("months", months),
+                (rs, n) -> rs.getString("note") + new java.text.DecimalFormat("#,##0.00").format(
+                        java.math.BigDecimal.valueOf(Math.abs(rs.getLong("amount_cent")), 2)) + " 元");
     }
 
     /** 210-R3 方案商户经营主体：同 210-R1 口径（生效绑定的运营主体，否则商户档案上的经营主体）。 */

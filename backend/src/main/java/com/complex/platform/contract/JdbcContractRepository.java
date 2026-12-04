@@ -782,6 +782,42 @@ class JdbcContractRepository implements ContractRepository {
                 .addValue("through", through == null ? null : through.toString()), String.class);
     }
 
+    /** E1-R14：往来对方是该商户、应收、账期不晚于截止月的各行沿 origin_item_id 上溯到根行（chain.next_id 为空那一行的 root_id）。 */
+    private static final String RETRO_AR_CHAIN = """
+            WITH RECURSIVE chain(item_id, root_id, next_id) AS (
+                SELECT a.id, a.id, a.origin_item_id FROM ar_ap_items a
+                 WHERE a.counterparty_id = :mid AND a.direction = 'receivable'
+                   AND (CAST(:through AS VARCHAR) IS NULL OR a.accounting_period <= CAST(:through AS VARCHAR))
+                UNION ALL
+                SELECT chain.item_id, p.id, p.origin_item_id FROM chain JOIN ar_ap_items p ON p.id = chain.next_id
+            )
+            """;
+
+    @Override
+    public long sumUnpaidRetroArForMerchant(String merchantId, java.time.YearMonth through) {
+        Long sum = jdbcTemplate.queryForObject(RETRO_AR_CHAIN + """
+                SELECT COALESCE(SUM(i.unpaid_amount_cent), 0) FROM chain
+                  JOIN ar_ap_items i ON i.id = chain.item_id
+                  JOIN settlement_config_retro_ledger rl ON rl.ar_ap_item_id = chain.root_id
+                 WHERE chain.next_id IS NULL
+                """, new MapSqlParameterSource().addValue("mid", merchantId)
+                .addValue("through", through == null ? null : through.toString()), Long.class);
+        return sum == null ? 0L : sum;
+    }
+
+    @Override
+    public List<String> listUnpaidRetroArIdsForMerchant(String merchantId, java.time.YearMonth through) {
+        return jdbcTemplate.queryForList(RETRO_AR_CHAIN + """
+                SELECT i.id FROM chain
+                  JOIN ar_ap_items i ON i.id = chain.item_id
+                  JOIN settlement_config_retro_ledger rl ON rl.ar_ap_item_id = chain.root_id
+                 WHERE chain.next_id IS NULL AND i.unpaid_amount_cent > 0
+                   AND NOT EXISTS (SELECT 1 FROM ar_ap_items c WHERE c.origin_item_id = i.id)
+                 ORDER BY i.due_date, i.id
+                """, new MapSqlParameterSource().addValue("mid", merchantId)
+                .addValue("through", through == null ? null : through.toString()), String.class);
+    }
+
     @Override
     public long sumUnpaidTerminationPenalty(String settlementId) {
         Long sum = jdbcTemplate.queryForObject("""

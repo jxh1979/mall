@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SupervisorReviewPage } from "./SupervisorReviewPage";
 import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
+import { retroApp } from "./retro/retroTestData";
 
 const POLICIES = [
   { id: "sp-1", policy_code: "POL-1", action_type: "contract_violation", required_level: 3, blocks_by_default: true, required_evidence_types: ["contract"], status: "active" },
@@ -62,6 +63,8 @@ function makeApi(options: { policies?: unknown[]; pending?: unknown[]; reviewSta
     if (options.rejectAction && url.endsWith(`/${options.rejectAction}`)) return Promise.resolve(new Response(JSON.stringify({ success: false, code: "BENEFICIARY_REQUIRED", message: "直接受益人未登记" }), { status: 400, headers: { "content-type": "application/json" } }));
     if (url.includes("/approve")) return Promise.resolve(raw({ review_id: "review_p1", review_status: options.reviewStatus ?? "approved" }));
     if (url.includes("/forward")) return Promise.resolve(raw({ review_id: "review_p1", forwarded_to: "usr_x", due_at: "2026-09-09T02:00:00Z", escalation_count: 0 }));
+    // 第十八批 DH 段第 395 条 E1-R17：追溯适用申请详情（待复核行点「查看追溯申请」读它）。
+    if (url.includes("/settlement/config/retro-applications/")) return Promise.resolve(raw(retroApp()));
     return Promise.resolve(envelope([]));
   }));
   return new AdminApi("test-token");
@@ -522,5 +525,24 @@ describe("M043 真实审批信封与既有规则", () => {
     fireEvent.click(screen.getByTestId("supervisor-review-forward"));
     expect(screen.getByTestId("supervisor-review-error").textContent).toContain("不得转交给直接受益人");
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/forward"))).toBe(false);
+  });
+});
+
+// 第十八批 DH 段第 395 条 E1-R17（BSM:521「……经最高权限审批后才可执行，追溯的范围与影响金额逐笔留痕。」）：待复核清单里的追溯适用申请
+// 可点开看申请摘要（各家、逐笔），对象类型显示中文。
+describe("SupervisorReviewPage 追溯适用申请摘要", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("待复核行是结算配置追溯适用申请时可点开摘要，不显示「未识别类型」", async () => {
+    const pending = [{ decision: { review_id: "review_retro", policy_code: "settlement_config_retroactive_apply", action_type: "settlement.config.retroactive_apply",
+      object_type: "settlement_config_retro_application", object_id: "scra_9", initiated_by: "usr_cfg", approval_level: "top_authority", required_level: 3,
+      review_status: "pending_review" }, schedule: null }];
+    renderPage(ADMIN_PERMS, { pending });
+    await waitFor(() => expect(screen.queryByTestId("supervisor-review-retro-review_retro")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("supervisor-review-retro-review_retro"));
+    await waitFor(() => expect(screen.queryByTestId("retro-summary-scra_9")).not.toBeNull());
+    const text = screen.getByTestId("retro-summary-scra_9").textContent ?? "";
+    for (const expected of ["卡座提成费率", "合同晚签", "少补 ¥50.00", "多退 ¥25.00"]) expect(text).toContain(expected);
+    expect(document.body.textContent).not.toContain("未识别类型");
   });
 });

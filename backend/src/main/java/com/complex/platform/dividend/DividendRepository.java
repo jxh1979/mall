@@ -121,6 +121,16 @@ public interface DividendRepository {
      */
     long sumTicketSettledCent(String merchantId, java.time.LocalDate periodStart, java.time.LocalDate periodEnd);
 
+    /** 第十八批 DH 段第 395 条 E1-R11（追-59、追-115）：期间内已确认月度分账单上该商户的门票追溯行（单店直付、池分账）合计，不进上一项。 */
+    default long sumTicketRetroCent(String merchantId, java.time.LocalDate periodStart, java.time.LocalDate periodEnd) {
+        return 0L;
+    }
+
+    /** 同上那几行的说明：「支付通路费，所属 2026 年 11 月，共 1 份」。 */
+    default String ticketRetroNote(String merchantId, java.time.LocalDate periodStart, java.time.LocalDate periodEnd) {
+        return "";
+    }
+
     /** 第十八批 BR 段 274-R1：营业日落在 [from, to] 的游乐域内结算行（该商户为实际提供方）金额合计，settled 为正、reversed 为负。 */
     default long sumAmusementDomainSettledCent(String merchantId, java.time.LocalDate from, java.time.LocalDate to) {
         return 0L;
@@ -132,6 +142,25 @@ public interface DividendRepository {
     /** FS-013/FS-015 单一酒吧门票综合服务费：该酒吧计费月落在期间内的月应收总额合计（按售出月、退票剔除后封顶）。 */
     long sumSingleBarServiceFeeCent(String merchantId, java.time.LocalDate periodStart, java.time.LocalDate periodEnd);
 
+    /** 第十八批 DH 段第 395 条 SVC-R7：上一项里属于追溯的部分（执行月就是计费月的），供说明「其中追溯 x 元」。 */
+    default long sumSingleBarServiceFeeRetroIncludedCent(String merchantId, java.time.LocalDate periodStart, java.time.LocalDate periodEnd) {
+        return 0L;
+    }
+
+    /** SVC-R7（追-59、追-114、追-115、追-124）：会计月落在期间内的门票综合服务费追溯改计，按所属计费月、是否退票冲回各一行。 */
+    default List<ServiceFeeRetroLine> listSingleBarServiceFeeRetro(String merchantId, java.time.LocalDate periodStart, java.time.LocalDate periodEnd) {
+        return List.of();
+    }
+
+    /** 追溯改计一行：amountCent 正＝补收、负＝退回；reversal＝退票里追溯冲回的部分。 */
+    record ServiceFeeRetroLine(java.time.LocalDate billingMonth, boolean reversal, long amountCent) {
+        /** 「门票综合服务费追溯补收（所属 2026 年 11 月）」「……追溯退回（……）」「……追溯冲回（……）」。 */
+        public String note() {
+            return "门票综合服务费追溯" + (reversal ? "冲回" : amountCent < 0 ? "退回" : "补收") + "（所属 " + billingMonth.getYear() + " 年 "
+                    + billingMonth.getMonthValue() + " 月）";
+        }
+    }
+
     // ── V507 FS-014 依法可分配金额 ─────────────────────────────
     Optional<DividendRecords.DividendLegalConfirmationRecord> findLegalConfirmation(String merchantId, String periodLabel);
 
@@ -141,6 +170,11 @@ public interface DividendRepository {
     /** 费用净额：V297 merchant_expense_entries 按月份桶 + 计入类别分类型汇总（冲销行为负值自然抵减）。 */
     List<DividendRecords.ExpenseTypeSumRecord> sumExpenseByType(
             String merchantId, List<String> months, List<String> expenseTypes);
+
+    /** 第十八批 DH 段第 395 条 EC-R10 五（EC-Q5a-9、EC-Q5a-10）：这几个月费用台账里离职员工提成追收转坏账加回、撤销减回的人工行，每行「说明＋金额 元」。 */
+    default List<String> retroBadDebtLaborNotes(String merchantId, List<String> months) {
+        return List.of();
+    }
 
     // ── V616 210-R3 该期税费与第十八批裁决 42 出单闸（经营主体同 210-R1 口径：生效绑定的运营主体，否则商户档案上的经营主体）──
     /** 方案商户经营主体已生效（approved）、所属期末月落在 months 内的税费实际申报金额，按税种汇总（按季申报的整季计入季末那个月）。 */

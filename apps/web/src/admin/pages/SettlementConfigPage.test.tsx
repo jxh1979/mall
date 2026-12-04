@@ -286,15 +286,40 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     expect(document.body.textContent).not.toContain("回补当期");
 
     fireEvent.change(screen.getByTestId("settlement-config-field-ticketGiftAmountYuan"), { target: { value: "59" } });
+    // 第十八批 DH 段第 395 条 E1-GC-R6（追-136 按票计整额上下限）：不填下限或上限有提示、不提交。
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-ticketGiftAmountMinYuan")).not.toBeNull());
     fillEffectiveFrom();
     fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-guided-error")?.textContent ?? "").toContain("整额下限与上限"));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId("settlement-config-field-ticketGiftAmountMinYuan"), { target: { value: "0" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-ticketGiftAmountMaxYuan"), { target: { value: "100" } });
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    await waitFor(() => expect(document.body.textContent).toContain("下限 0 元，上限 100 元"));
     fireEvent.click(screen.getByTestId("settlement-config-submit"));
     await waitFor(() => expect(post).toHaveBeenCalledWith(
       "/api/v1/settlement/config/pass-gift-cost",
-      expect.objectContaining({ predeductMode: "by_ticket_amount", ticketGiftAmountCent: 5900, idempotencyKey: expect.any(String),
-        effectiveFrom: "2026-12-01" }),
+      expect.objectContaining({ predeductMode: "by_ticket_amount", ticketGiftAmountCent: 5900, ticketGiftAmountMinCent: 0,
+        ticketGiftAmountMaxCent: 10000, idempotencyKey: expect.any(String), effectiveFrom: "2026-12-01" }),
     ));
     expect(post.mock.calls[0]?.[1]).not.toHaveProperty("varianceHandling");
+  });
+
+  it("赠送权益预估成本按件计：不显示整额上下限两格，提交体没有两键（E1-GC-R6）", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    renderPage(makeApi(vi.fn().mockResolvedValue(OVERVIEW_NO_DRAFT), post));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-pass_gift_cost")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("settlement-config-edit-pass_gift_cost"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-ticketGiftAmountMinYuan")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("settlement-config-field-predeductMode"), { target: { value: "by_item" } });
+    expect(screen.queryByTestId("settlement-config-field-ticketGiftAmountMinYuan")).toBeNull();
+    expect(screen.queryByTestId("settlement-config-field-ticketGiftAmountMaxYuan")).toBeNull();
+    fillEffectiveFrom();
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    fireEvent.click(screen.getByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/pass-gift-cost", expect.objectContaining({ predeductMode: "by_item" })));
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty("ticketGiftAmountMinCent");
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty("ticketGiftAmountMaxCent");
   });
 
   it("「改」卡座提成费率 → 按项目×商户×角色档 POST 落草案端点", async () => {

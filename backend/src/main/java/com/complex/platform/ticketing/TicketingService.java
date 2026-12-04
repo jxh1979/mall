@@ -56,6 +56,9 @@ public class TicketingService {
     // 第十八批 AW 段 295-R1：票种开启可退逐个申请、高敏审批（字段注入免改构造点；单测未注入）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     TicketRefundableEnableService refundableEnable;
+    // 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1「这次都拦」）：恢复在售的票种与派生价先试算通票池不变负（字段注入免改构造点；单测未注入＝不查）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    PassPoolFloorPort poolFloor;
 
     @org.springframework.beans.factory.annotation.Autowired
     public TicketingService(
@@ -222,7 +225,13 @@ public class TicketingService {
                 request,
                 TicketTypeRecord.class,
                 TicketingWriteOperation.UNARCHIVE_TICKET_TYPE,
-                () -> catalogService.archiveTicketType(ticketTypeId, false, null, actorId())
+                () -> {
+                    TicketTypeRecord restored = catalogService.archiveTicketType(ticketTypeId, false, null, actorId());
+                    if (poolFloor != null) {
+                        poolFloor.requireNonNegative(null, ticketTypeId, () -> { });
+                    }
+                    return restored;
+                }
         );
     }
 
@@ -292,7 +301,13 @@ public class TicketingService {
                 request,
                 TicketPriceRuleRecord.class,
                 TicketingWriteOperation.UNARCHIVE_TICKET_PRICE_RULE,
-                () -> catalogService.archivePriceRule(ruleId, false, null, actorId())
+                () -> {
+                    TicketPriceRuleRecord restored = catalogService.archivePriceRule(ruleId, false, null, actorId());
+                    if (poolFloor != null) {
+                        poolFloor.requireNonNegative(null, restored.ticketTypeId(), () -> { });
+                    }
+                    return restored;
+                }
         );
     }
 

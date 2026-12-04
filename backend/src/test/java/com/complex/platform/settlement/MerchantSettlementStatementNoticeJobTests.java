@@ -13,6 +13,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,6 +55,15 @@ class MerchantSettlementStatementNoticeJobTests {
                 """, merchant, project, cipher.encrypt(phone));
     }
 
+    /**
+     * 本类不套事务：追溯补退钱路规则只在追溯用例里配，用完连同推出的付账日清掉（别的用例要验「没配不许批」，同 TicketRetroEngineJdbcTests）。
+     */
+    @AfterEach
+    void dropRetroRouteRule() {
+        jdbc.update("DELETE FROM internal_payable_schedules WHERE route_rule_id = 'ipdr_fixture_retro_adjustment'");
+        jdbc.update("DELETE FROM internal_pay_day_rules WHERE id = 'ipdr_fixture_retro_adjustment'");
+    }
+
     @Test
     void visibleMerchantStatementNotifiedOnceWithDeadlineAndPassDrinkTotal() {
         Instant past = Instant.now().minusSeconds(3600);
@@ -80,7 +90,7 @@ class MerchantSettlementStatementNoticeJobTests {
             assertThat(cipher.decrypt((String) r.get("recipient"))).isEqualTo(phone);
             assertThat(r.get("amount")).isEqualTo("5000");
             assertThat(r.get("deadline")).isEqualTo(deadline.toString());
-            assertThat((String) r.get("reason")).contains("门票分销出账：应付商户").contains("另含本期通票赠饮应付 30.00 元");
+            assertThat((String) r.get("reason")).contains("通票分账出账：应付商户").contains("另含本期通票赠饮应付 30.00 元");
         });
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_send_log WHERE request_id LIKE 'mamt:%' AND (request_id LIKE ? "
                         + "OR request_id LIKE ? OR request_id LIKE ? OR request_id LIKE ? OR request_id LIKE ?)",
@@ -107,6 +117,52 @@ class MerchantSettlementStatementNoticeJobTests {
                 """, String.class, merchant);
         assertThat(reasons).hasSize(3);
         assertThat(reasons).filteredOn(r -> r.contains("另含本期通票赠饮应付 30.00 元")).hasSize(1);
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 E1-R14（追-44）：冲正链根行在追溯台账登记的往来（追溯补付、追收及其冲正行）不逐笔发；本期赠饮净额不含追溯行。
+     * 没有追溯的门票分销往来照发，金额与赠饮净额一分不变。
+     */
+    @Test
+    void retroRowsAndTheirCorrectionsNotNotifiedAndDrinkTotalExcludesRetro() {
+        Instant past = Instant.now().minusSeconds(3600);
+        LocalDate deadline = LocalDate.now(LocalZone.ID).plusDays(12);
+        jdbc.update("""
+                INSERT INTO internal_pay_day_rules (id, kind, route, statement_day, pay_slot, effective_from, status, reason, submitted_by, decided_by, decided_at)
+                VALUES ('ipdr_fixture_retro_adjustment', 'route', 'retro_adjustment', 1, 1, DATE '2000-01-01', 'approved', '测试夹具', 'fixture-finance',
+                        'fixture-approver', now())
+                ON CONFLICT (id) DO NOTHING
+                """);
+        String app = "scra_mss_" + suffix;
+        jdbc.update("INSERT INTO settlement_config_retro_applications (id, config_type, config_id, retro_from, retro_to, reason, status, submitted_by,"
+                + " reason_category, fee_label) VALUES (?, 'channel_fee', ?, DATE '2026-05-01', DATE '2026-05-31', '合同晚签', 'executed', 'tester',"
+                + " 'late_contract', '支付通路费')", app, "cfc_mss_" + suffix);
+        String statement = schedule("ticket_distribution", merchant, "payable", 5_000L, past, deadline);
+        String retroPay = retroLedger(schedule("retro_adjustment", merchant, "payable", 1_200L, past, deadline), app, "pay");
+        retroLedger(schedule("retro_adjustment", merchant, "receivable", 400L, past, deadline), app, "collect");
+        String correction = schedule("retro_adjustment", merchant, "payable", 1_200L, past, deadline);
+        jdbc.update("UPDATE ar_ap_items SET origin_item_id = ?, amount_cent = -1200, unpaid_amount_cent = -1200 WHERE id = ?", retroPay, correction);
+        drink("payable", "v1");
+        retroLedger(drink("payable", "v9"), app, "pay");
+
+        job.notifyVisibleStatements(Instant.now());
+
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT request_id, params->>'amount_cent' AS amount, params->>'reason' AS reason
+                  FROM notification_send_log WHERE domain='merchant_amount' AND params->>'merchant_id'=?
+                """, merchant);
+        assertThat(rows).singleElement().satisfies(r -> {
+            assertThat(r.get("request_id")).isEqualTo("mamt:settlement_statement:" + statement);
+            assertThat(r.get("amount")).isEqualTo("5000");
+            assertThat((String) r.get("reason")).contains("另含本期通票赠饮应付 30.00 元");
+        });
+    }
+
+    /** 追溯台账一行（差额行、所属 2026-05）。 */
+    private String retroLedger(String item, String app, String baseSide) {
+        jdbc.update("INSERT INTO settlement_config_retro_ledger (ar_ap_item_id, application_id, entry, base_side, original_months)"
+                + " VALUES (?, ?, 'adjust', ?, ARRAY['2026-05']::text[])", item, app, baseSide);
+        return item;
     }
 
     private String schedule(String route, String counterparty, String direction, long amount, Instant visibleAt, LocalDate deadline) {

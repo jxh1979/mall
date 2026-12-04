@@ -183,6 +183,51 @@ class InternalPriceCatalogJdbcIntegrationTests {
                 Integer.class, itemCode)).isGreaterThanOrEqualTo(1);
     }
 
+    /**
+     * 第十八批 DH 段第 395 条 E1P-R3（追-172、追-145）：每份件数随条目定死——新建填 6，草案与转正行都是 6；没批过的草案可改；
+     * 批过以后同码改价不填沿用、填不同 400 CATALOG_ITEM_PACK_IMMUTABLE；新建不填为 1；填 0 拒。旧码没有该列，红。
+     */
+    @Test
+    void packQuantityIsFixedPerItem() {
+        suffix = Long.toString(System.nanoTime());
+        String merchant = seedMerchant();
+        String from = java.time.LocalDate.now(com.complex.platform.common.LocalZone.ID).plusDays(1).toString();
+        String sixPack = writeService.saveInternalPriceItem(new InternalPriceItemRequest(
+                "idem-ipc-pack6-" + suffix, null, merchant, "beer", "IPC六罐装", 3000L, null, from, 6), DRAFTER);
+        assertThat(pack(sixPack, true)).isEqualTo(6);
+        jdbcTemplate.update("INSERT INTO access_users (id, username, account_type, organization_id, status, created_at)"
+                + " VALUES (?, ?, 'staff', 'be_ent_platform', 'active', now()) ON CONFLICT (id) DO NOTHING", APPROVER, APPROVER);
+        com.complex.platform.support.TestSecurityActors.asPlatformAdmin();
+        writeService.activateDraft("internal_price_item", draftId(sixPack), APPROVER);
+        priceActivation.activateDue(java.time.Instant.now().plus(java.time.Duration.ofDays(2)));
+        assertThat(pack(sixPack, false)).as("转正行").isEqualTo(6);
+
+        String draftOnly = writeService.saveInternalPriceItem(new InternalPriceItemRequest(
+                "idem-ipc-packd-" + suffix, null, merchant, "beer", "IPC草案装", 3000L, null, from, 6), DRAFTER);
+        writeService.saveInternalPriceItem(new InternalPriceItemRequest(
+                "idem-ipc-packd2-" + suffix, draftOnly, merchant, "beer", "IPC草案装", 2000L, null, from, 4), DRAFTER);
+        assertThat(pack(draftOnly, true)).as("没批过的草案可改").isEqualTo(4);
+
+        writeService.saveInternalPriceItem(new InternalPriceItemRequest(
+                "idem-ipc-pack6b-" + suffix, sixPack, merchant, "beer", "IPC六罐装", 3300L, null, from), DRAFTER);
+        assertThat(pack(sixPack, true)).as("同码改价不填沿用").isEqualTo(6);
+        assertThatThrownBy(() -> writeService.saveInternalPriceItem(new InternalPriceItemRequest(
+                "idem-ipc-pack6c-" + suffix, sixPack, merchant, "beer", "IPC六罐装", 3300L, null, from, 4), DRAFTER))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("CATALOG_ITEM_PACK_IMMUTABLE"));
+
+        String single = writeService.saveInternalPriceItem(new InternalPriceItemRequest(
+                "idem-ipc-pack1-" + suffix, null, merchant, "beer", "IPC单罐", 500L, null, from), DRAFTER);
+        assertThat(pack(single, true)).as("新建不填为 1").isEqualTo(1);
+        assertThatThrownBy(() -> writeService.saveInternalPriceItem(new InternalPriceItemRequest(
+                "idem-ipc-pack0-" + suffix, null, merchant, "beer", "IPC零件", 500L, null, from, 0), DRAFTER))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_FAILED"));
+    }
+
+    private Integer pack(String itemCode, boolean draft) {
+        return jdbcTemplate.queryForObject("SELECT pack_quantity FROM internal_price_catalog WHERE item_code = ? AND is_draft = ? AND status = 'active'",
+                Integer.class, itemCode, draft);
+    }
+
     private String seedMerchant() {
         String merchant = "merch_ipc_" + suffix;
         jdbcTemplate.update("""

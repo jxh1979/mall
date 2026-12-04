@@ -26,7 +26,7 @@ class JdbcFinanceRepository implements FinanceRepository {
             SELECT id, item_no, direction, counterparty_id, source_type, source_id,
                    amount_cent, paid_amount_cent, unpaid_amount_cent, currency, due_date,
                    accounting_period, status, created_at, updated_at, merchant_id, project_id,
-                   origin_item_id, adjustment_id
+                   origin_item_id, adjustment_id, display_label
               FROM ar_ap_items
             """;
 
@@ -83,13 +83,13 @@ class JdbcFinanceRepository implements FinanceRepository {
                     id, item_no, direction, counterparty_id, source_type, source_id,
                     amount_cent, paid_amount_cent, unpaid_amount_cent, currency, due_date,
                     accounting_period, status, created_at, updated_at, merchant_id, project_id,
-                    origin_item_id, adjustment_id
+                    origin_item_id, adjustment_id, display_label
                 )
                 VALUES (
                     :id, :item_no, :direction, :counterparty_id, :source_type, :source_id,
                     :amount_cent, :paid_amount_cent, :unpaid_amount_cent, :currency, :due_date,
                     :accounting_period, :status, :created_at, :updated_at, :merchant_id, :project_id,
-                    :origin_item_id, :adjustment_id
+                    :origin_item_id, :adjustment_id, :display_label
                 )
                 ON CONFLICT (id) DO NOTHING
                 """, arApItemParameters(item));
@@ -2084,15 +2084,14 @@ class JdbcFinanceRepository implements FinanceRepository {
         // 与补偿履约应付（compensation_fulfillment）的实际付款；两类追收应收（ticket_distribution_recovery、compensation_fulfillment_recovery）的
         // 实际收回＝已完成结算的部分被收回，在收回当期相抵。补偿撤销追加的冲正行与重述行没有付款记录，不重计。
         // 第十八批 BR 段 357-R5（ENUM:257 同句）：游乐域内结算应付的实际付款计入、其跨月撤销追收应收的实际收回相抵。
-        return jdbcTemplate.query("""
-                SELECT p.id, CASE WHEN i.direction = 'receivable' THEN -p.amount_cent ELSE p.amount_cent END AS amount_cent, p.payment_time
+        // 第十八批 DH 段第 395 条 E1P-R8（追-180「补按当月档，退按原月档（现在别的追收都按当月冲，改就一起改）」）：本句只取应付那半；追收的实际收回
+        // （两类追收、游乐跨月追收、内部结算价追溯的追收与冲回，含券的追收）由 VoucherRecoveryRows 逐笔对回原付款，对不上的照旧取负相抵。
+        List<TurnoverSourceRow> rows = new java.util.ArrayList<>(jdbcTemplate.query("""
+                SELECT p.id, p.amount_cent, p.payment_time
                   FROM ar_ap_payments p
                   JOIN ar_ap_items i ON i.id = p.ar_ap_item_id
-                 WHERE ((i.direction = 'payable' AND i.source_type IN ('partner_voucher', 'ticket_distribution', 'compensation_fulfillment',
-                                                                       'amusement_domain_settlement'))
-                        OR (i.direction = 'receivable'
-                            AND i.source_type IN ('ticket_distribution_recovery', 'compensation_fulfillment_recovery',
-                                                  'amusement_domain_settlement')))
+                 WHERE i.direction = 'payable'
+                   AND i.source_type IN ('partner_voucher', 'ticket_distribution', 'compensation_fulfillment', 'amusement_domain_settlement')
                    AND i.counterparty_id = :merchant_id
                    AND p.payment_time >= :from_inclusive
                    AND p.payment_time < :to_exclusive
@@ -2100,7 +2099,9 @@ class JdbcFinanceRepository implements FinanceRepository {
                 .addValue("merchant_id", merchantId)
                 .addValue("from_inclusive", timestampWithTimeZone(fromInclusive))
                 .addValue("to_exclusive", timestampWithTimeZone(toExclusive)), (rs, n) -> new TurnoverSourceRow("voucher_settlement",
-                rs.getString("id"), rs.getTimestamp("payment_time").toInstant(), null, rs.getLong("amount_cent"), null, null));
+                rs.getString("id"), rs.getTimestamp("payment_time").toInstant(), null, rs.getLong("amount_cent"), null, null)));
+        rows.addAll(VoucherRecoveryRows.list(jdbcTemplate, merchantId, fromInclusive, toExclusive));
+        return rows;
     }
 
     @Override
@@ -2493,7 +2494,8 @@ class JdbcFinanceRepository implements FinanceRepository {
                 .addValue("merchant_id", item.merchantId())
                 .addValue("project_id", item.projectId())
                 .addValue("origin_item_id", item.originItemId())
-                .addValue("adjustment_id", item.adjustmentId());
+                .addValue("adjustment_id", item.adjustmentId())
+                .addValue("display_label", item.displayLabel());
     }
 
     private MapSqlParameterSource arApItemSourceParameters(ArApItemSourceRecord source) {
@@ -2627,7 +2629,8 @@ class JdbcFinanceRepository implements FinanceRepository {
                 resultSet.getString("merchant_id"),
                 resultSet.getString("project_id"),
                 resultSet.getString("origin_item_id"),
-                resultSet.getString("adjustment_id")
+                resultSet.getString("adjustment_id"),
+                resultSet.getString("display_label")
         );
     }
 

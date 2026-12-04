@@ -2117,13 +2117,14 @@ public class ContractService implements com.complex.platform.finance.Termination
     /**
      * 未清应收沿变更子合同链汇总：子合同退租结算把变更前挂在父/祖合同的欠租也纳入押金抵扣安全网(P2-1)。
      * HP-C02-R6：只计账期不晚于截止月 through 的应收（null＝退租日未定，不截止）。
+     * 第十八批 DH 段第 395 条 E1-R14（追-23、追-56）：该商户的追溯应收不挂合同，在合同链合计之外加一次（不进循环，免得沿链重复加）。
      */
     private long sumUnpaidArOverChain(ContractRecord c, YearMonth through) {
         long sum = 0L;
         for (String id : repository.contractChainIds(c)) {
             sum += repository.sumUnpaidArForContract(id, through);
         }
-        return sum;
+        return sum + repository.sumUnpaidRetroArForMerchant(c.merchantId(), through);
     }
 
     /** 账单去重跨变更子合同链：父合同已出账的月份，子合同不重开(P2-1 防双开账单)。链 id 走仓储 default（HP-C02 齐单核对共用）。 */
@@ -2228,6 +2229,7 @@ public class ContractService implements com.complex.platform.finance.Termination
             for (String id : chain) {
                 covered.addAll(repository.listUnpaidArIdsForContract(id, through));
             }
+            covered.addAll(repository.listUnpaidRetroArIdsForMerchant(merchantId, through));   // E1-R14：追溯应收同口径，合同链之外加一次
             if (penaltyArId != null) {
                 covered.add(penaltyArId);
             }

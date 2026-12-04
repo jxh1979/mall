@@ -499,6 +499,151 @@ class TicketTypeRuleVersionJdbcIntegrationTests {
         assertThat(JsonPath.<String>read(versions(pass), "$.data.items[0].status")).isEqualTo("effective");
     }
 
+    // ================= 第十八批 DH 段第 395 条 EC-R7（追-127；2026-12-02 EC-Q2） =================
+
+    /**
+     * EC-R7（BSM:755、ENUM:57「酒吧通票和组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益，否则不得发布上架。」）：餐厅烤鱼 80 元＋该吧 100 元酒水
+     * （引用已获批价目）、没有该吧入场 → 发布 409 TICKET_BAR_ENTRY_REQUIRED 点名酒吧与权益，票仍草稿、不建版本、失败留痕；补绑该吧入场 50 元与零元平台出资赠酒、
+     * 改价后再发布进待审，批准后上架。
+     */
+    @Test
+    void crossDomainPassWithPricedBarItemNeedsThatBarsEntry() throws Exception {
+        String pass = createTicketType("q1", 18000L, 100, null);
+        bind(pass, template(restaurant, "烤鱼", "dining", null), 8000L, null).andExpect(status().isOk());
+        bind(pass, template(bar, "100 元酒水", "gift_drink", product), 10000L, null).andExpect(status().isOk());
+
+        String key = "r127-pub-" + UUID.randomUUID();
+        publish(pass, approver, key).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TICKET_BAR_ENTRY_REQUIRED"))
+                .andExpect(jsonPath("$.message").value(Matchers.containsString(barName(bar) + "（「规则版本 · 100 元酒水" + n + "」）")));
+        assertThat(ticketStatus(pass)).isEqualTo("draft");
+        assertThat(JsonPath.<Integer>read(versions(pass), "$.data.items.length()")).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = 'ticket_price.publish_failed' AND event_result = 'failure'"
+                + " AND idempotency_key = ? AND metadata->>'error_code' = 'TICKET_BAR_ENTRY_REQUIRED'", Integer.class, key)).isEqualTo(1);
+
+        bind(pass, template(bar, "酒吧入场", "entry", null), 5000L, null).andExpect(status().isOk());
+        bind(pass, template(bar, "平台赠酒", "gift_drink", product), 0L, "platform_funded").andExpect(status().isOk());
+        reprice(pass, "q1", 23000L, 100).andExpect(status().isOk());
+        publish(pass, approver).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("draft"));
+        assertThat(JsonPath.<String>read(versions(pass), "$.data.items[0].status")).isEqualTo("pending_review");
+        approve(approver, reviewOf(pass), "approved").andExpect(status().isOk());
+        assertThat(ticketStatus(pass)).isEqualTo("published");
+    }
+
+    /** EC-R7 逐家判：甲吧入场＋赠酒、乙吧有价酒水、游乐入场 → 409 只点名乙吧（票里有别家酒吧的入场不算）。 */
+    @Test
+    void entryOfAnotherBarDoesNotCount() throws Exception {
+        String other = otherBar();
+        String pass = createTicketType("q2", 25000L, 100, null);
+        bind(pass, template(bar, "酒吧入场", "entry", null), 10000L, null).andExpect(status().isOk());
+        bind(pass, template(bar, "平台赠酒", "gift_drink", product), 0L, "platform_funded").andExpect(status().isOk());
+        bind(pass, template(other, "乙吧酒水", "drink", null), 3000L, null).andExpect(status().isOk());
+        bind(pass, template(park, "游乐入场", "entry", null), 12000L, null).andExpect(status().isOk());
+
+        publish(pass, approver).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TICKET_BAR_ENTRY_REQUIRED"))
+                .andExpect(jsonPath("$.message").value(Matchers.containsString(barName(other) + "（「规则版本 · 乙吧酒水" + n + "」）")))
+                .andExpect(jsonPath("$.message").value(Matchers.not(Matchers.containsString(barName(bar)))));
+        assertThat(ticketStatus(pass)).isEqualTo("draft");
+    }
+
+    /** EC-R7 零元权益不管（追-128）：餐厅有价烤鱼＋该吧零元平台出资赠酒、没有入场 → 不报 TICKET_BAR_ENTRY_REQUIRED（按其余闸走）。 */
+    @Test
+    void freeBarItemNeedsNoEntry() throws Exception {
+        String pass = createTicketType("q3", 8000L, 100, null);
+        bind(pass, template(restaurant, "烤鱼", "dining", null), 8000L, null).andExpect(status().isOk());
+        bind(pass, template(bar, "平台赠酒", "gift_drink", product), 0L, "platform_funded").andExpect(status().isOk());
+
+        String body = publish(pass, approver).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(body).doesNotContain("TICKET_BAR_ENTRY_REQUIRED");
+    }
+
+    /** EC-R7 有价权益不分酒水、小食：餐厅烤鱼＋该吧有价小食（dining）、没有入场 → 409。 */
+    @Test
+    void snackCountsAsPriced() throws Exception {
+        String pass = createTicketType("q4", 11000L, 100, null);
+        bind(pass, template(restaurant, "烤鱼", "dining", null), 8000L, null).andExpect(status().isOk());
+        bind(pass, template(bar, "果盘小食", "dining", null), 3000L, null).andExpect(status().isOk());
+
+        publish(pass, approver).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TICKET_BAR_ENTRY_REQUIRED"))
+                .andExpect(jsonPath("$.message").value(Matchers.containsString("果盘小食")));
+    }
+
+    /**
+     * EC-R7 只拦上架：已上架组合通票（甲吧入场）加乙吧有价酒水，绑定 200 落草稿版、现表绑定数不变；改价后提交审批 409 TICKET_BAR_ENTRY_REQUIRED，
+     * 草稿版仍为草稿、票仍在架，旧版照卖可下单。
+     */
+    @Test
+    void publishedPassDraftVersionBlockedOnSubmit() throws Exception {
+        String pass = publishedComboPass("q5");
+        salesContract(pass);
+        String other = otherBar();
+        bind(pass, template(other, "乙吧酒水", "drink", null), 3000L, null).andExpect(status().isOk());
+        assertThat(bindingCount(pass)).isEqualTo(3);
+        reprice(pass, "q5", 22500L, 90).andExpect(status().isOk());
+
+        publish(pass, approver).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TICKET_BAR_ENTRY_REQUIRED"))
+                .andExpect(jsonPath("$.message").value(Matchers.containsString(barName(other))));
+        assertThat(JsonPath.<String>read(versions(pass), "$.data.items[0].status")).isEqualTo("draft");
+        assertThat(ticketStatus(pass)).isEqualTo("published");
+        order(pass, 19900);
+    }
+
+    /** EC-R7 已存档模板不算（同赠酒下限口径）：入场模板存档后，该吧有价酒水即缺入场 → 409。 */
+    @Test
+    void archivedEntryTemplateDoesNotCount() throws Exception {
+        String pass = createTicketType("q6", 20000L, 100, null);
+        String entry = template(bar, "酒吧入场", "entry", null);
+        bind(pass, entry, 5000L, null).andExpect(status().isOk());
+        bind(pass, template(bar, "酒水套餐", "drink", null), 3000L, null).andExpect(status().isOk());
+        bind(pass, template(park, "游乐入场", "entry", null), 12000L, null).andExpect(status().isOk());
+        send(operator, post("/api/v1/ticketing/entitlement-templates/" + entry + "/archive"), """
+                {"idempotency_key": "r127-arc-%s", "reason": "入场模板下线"}
+                """.formatted(UUID.randomUUID())).andExpect(status().isOk());
+
+        publish(pass, approver).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TICKET_BAR_ENTRY_REQUIRED"))
+                .andExpect(jsonPath("$.message").value(Matchers.containsString("酒水套餐")));
+    }
+
+    /**
+     * 2026-12-02 EC-Q2「凡不挂单店的票都拦：酒吧通票、组合通票，只要含某酒吧有价权益而没有它的入场都拦」：①纯酒吧通票（甲吧入场＋赠酒＋乙吧有价酒水）
+     * → 409 只点名乙吧；②餐厅零元烤鱼＋乙吧 100 元酒水（收钱的只有酒吧，不算跨域组合通票）→ 409。两张都由最高权限本人发布，同样拦。
+     */
+    @Test
+    void barPassAndNonCrossDomainPassAlsoBlocked() throws Exception {
+        String other = otherBar();
+        String barPass = createTicketType("q7a", 8000L, 100, null);
+        bind(barPass, template(bar, "酒吧入场", "entry", null), 5000L, null).andExpect(status().isOk());
+        bind(barPass, template(bar, "平台赠酒", "gift_drink", product), 0L, "platform_funded").andExpect(status().isOk());
+        bind(barPass, template(other, "乙吧酒水", "drink", null), 3000L, null).andExpect(status().isOk());
+        masterPublishing(barPass).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TICKET_BAR_ENTRY_REQUIRED"))
+                .andExpect(jsonPath("$.message").value(Matchers.containsString(barName(other))))
+                .andExpect(jsonPath("$.message").value(Matchers.not(Matchers.containsString(barName(bar)))));
+
+        String mixed = createTicketType("q7b", 10000L, 100, null);
+        bind(mixed, template(restaurant, "烤鱼", "dining", null), 0L, null).andExpect(status().isOk());
+        bind(mixed, template(other, "100 元酒水", "drink", null), 10000L, null).andExpect(status().isOk());
+        masterPublishing(mixed).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("TICKET_BAR_ENTRY_REQUIRED"));
+        assertThat(ticketStatus(barPass)).isEqualTo("draft");
+        assertThat(ticketStatus(mixed)).isEqualTo("draft");
+    }
+
+    /** 乙酒吧：同一综合体另一家酒吧。 */
+    private String otherBar() {
+        String id = "bar2_r3_" + suffix;
+        merchant(id, "规则版本乙酒吧", "bar");
+        return id;
+    }
+
+    private String barName(String id) {
+        return jdbc.queryForObject("SELECT merchant_name FROM merchants WHERE id = ?", String.class, id);
+    }
+
     /**
      * 236-R4（BSM:756「订单保存基础价、动态价、全部命中资格价、最终选中价和规则版本。」；裁决 61「下单定价与出票都要改成读「当前生效版」」）与
      * 236-R6（BSM:1754「每项权益都必须绑定实际提供方和审批版本，避免悬空账。」）：第 1 版生效时下单 A，记第 1 版、按 199 元；加有价餐饮 30 元并改价
@@ -693,9 +838,12 @@ class TicketTypeRuleVersionJdbcIntegrationTests {
 
     /** 最高权限本人发布（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批」）：不带最终审批人，即上架、本版生效。 */
     private void masterPublish(String type) throws Exception {
-        mockMvc.perform(post("/api/v1/ticketing/ticket-types/" + type + "/publish").with(master()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"idempotency_key\": \"r3-mpub-" + UUID.randomUUID() + "\", \"reason\": \"本人核对后上架\"}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("published"));
+        masterPublishing(type).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("published"));
+    }
+
+    private ResultActions masterPublishing(String type) throws Exception {
+        return mockMvc.perform(post("/api/v1/ticketing/ticket-types/" + type + "/publish").with(master()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"idempotency_key\": \"r3-mpub-" + UUID.randomUUID() + "\", \"reason\": \"本人核对后上架\"}"));
     }
 
     /** 最高权限本人（保留超管账号，组织 platform-company、无商户），经后台 Web 终端。 */
@@ -711,9 +859,13 @@ class TicketTypeRuleVersionJdbcIntegrationTests {
 
     /** 后台发布：跨域组合通票带最终审批人。 */
     private ResultActions publish(String type, String finalApprover) throws Exception {
+        return publish(type, finalApprover, "r3-pub-" + UUID.randomUUID());
+    }
+
+    private ResultActions publish(String type, String finalApprover, String key) throws Exception {
         return send(operator, post("/api/v1/ticketing/ticket-types/" + type + "/publish"), """
-                {"idempotency_key": "r3-pub-%s", "action": "publish", "reason": "组合通票配好上架"%s}
-                """.formatted(UUID.randomUUID(), finalApprover == null ? "" : ", \"final_approver_id\": \"" + finalApprover + "\""));
+                {"idempotency_key": "%s", "action": "publish", "reason": "组合通票配好上架"%s}
+                """.formatted(key, finalApprover == null ? "" : ", \"final_approver_id\": \"" + finalApprover + "\""));
     }
 
     private String versions(String type) throws Exception {

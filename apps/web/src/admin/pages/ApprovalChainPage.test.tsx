@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApprovalChainPage } from "./ApprovalChainPage";
 import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
+import { ok, retroApp } from "./retro/retroTestData";
 
 // 文件版本：V0.15
 
@@ -346,5 +347,33 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     await waitFor(() => expect(screen.getByTestId("approval-chain-original")).toBeTruthy());
     expect(screen.getByTestId("approval-chain-approve")).toBeDisabled();
     expect(screen.getByTestId("approval-chain-reject")).toBeDisabled();
+  });
+});
+
+// 第十八批 DH 段第 395 条 E1-R17（BSM:521「……经最高权限审批后才可执行，追溯的范围与影响金额逐笔留痕。」）：审批链原件区对追溯适用申请
+// 嵌申请摘要（各家、逐笔），对象类型显示中文。
+describe("ApprovalChainPage 追溯适用申请原件", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/admin/governance/approval-chain");
+  });
+
+  it("对象为结算配置追溯适用申请时嵌申请摘要，不显示「未识别类型」", async () => {
+    const decision = { review_id: "review_retro", action_type: "settlement.config.retroactive_apply", object_type: "settlement_config_retro_application",
+      object_id: "scra_9", initiated_by: "usr_cfg", review_status: "pending_review", reason: "结算配置追溯适用申请", evidence_attachment_ids: ["att_1"] };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("supervisor-review/pending")) return Promise.resolve(envelope([{ decision, schedule: null }]));
+      if (url.includes("/review_retro/chain")) return Promise.resolve(raw([{ node_id: "n-retro", review_id: "review_retro", line_code: "main", seq: 1, approver_kind: "master", status: "pending" }]));
+      if (url.endsWith("/supervisor-review/review_retro")) return Promise.resolve(raw(decision));
+      if (url.includes("/settlement/config/retro-applications/scra_9")) return Promise.resolve(ok(retroApp()));
+      return Promise.resolve(raw([]));
+    }));
+    render(<ApprovalChainPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} focusObjectId="review_retro" />);
+    await waitFor(() => expect(screen.queryByTestId("retro-summary-scra_9")).not.toBeNull());
+    const text = screen.getByTestId("approval-chain-original").textContent ?? "";
+    for (const expected of ["卡座提成费率", "合同晚签", "少补 ¥50.00", "多退 ¥25.00", "下个月工资补发"]) expect(text).toContain(expected);
+    expect(document.body.textContent).not.toContain("未识别类型");
   });
 });

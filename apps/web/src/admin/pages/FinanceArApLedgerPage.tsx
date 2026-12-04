@@ -3,6 +3,7 @@ import React from "react";
 import { FinancePayrollPaymentPanel } from "./FinancePayrollPaymentPanel";
 import { FinanceRefundPanel } from "./FinanceRefundPanel";
 import { FinanceInternalPayablePanel, INTERNAL_PAYABLE_ROUTES } from "./FinanceInternalPayablePanel";
+import { FinanceRetroBadDebtPanel } from "./FinanceRetroBadDebtPanel";
 import { PaymentConfirmationPanel } from "./PaymentConfirmationPanel";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -17,6 +18,7 @@ import { formatBusinessStatus } from "../i18n/statusLabels";
 import { KEY_VALUE_LABELS } from "../i18n/fieldLabels";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailEntry";
+import { useCan } from "../security/Can";
 
 // 后端写权限码（与 FinanceController.requirePermission 对齐）
 const PAYMENT_PERMISSION = "finance.payment.register";
@@ -59,6 +61,11 @@ function confirmable(row: FinanceLedgerRow): boolean {
     : row.direction === "receivable" && PLATFORM_PAYER_RECEIVABLE_SOURCES.has(source);
 }
 
+// 第十八批 DH 段第 395 条 EC-R10 八（EC-Q5a-1、EC-Q5a-2「随时能点」）：只有离职员工提成追收、未收>0、未红冲的行出「转坏账」（判法同 confirmable）。
+function badDebtable(row: FinanceLedgerRow): boolean {
+  return row.sourceType === "staff_retro_recovery" && (row.unpaidAmountCent ?? 0) > 0 && row.status !== "reversed";
+}
+
 export function FinanceArApLedgerPage({ api, setActionResult, setGlobalError, effectivePermissions, navigateTo, user }: AdminPageProps) {
   const [refundsOpen, setRefundsOpen] = React.useState(false);
   const [amount, setAmount] = React.useState("");
@@ -72,6 +79,10 @@ export function FinanceArApLedgerPage({ api, setActionResult, setGlobalError, ef
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
   // 241-R2：勾选合发付款确认的款项（同方向、同往来方、同来源即同支付类型；同综合体与应收的收款门店由后端核）。
   const [picked, setPicked] = React.useState<FinanceLedgerRow[]>([]);
+  // EC-R10 八：转坏账弹框；撤销转坏账只给最高权限会话（判法同 TicketingPoliciesPage）。
+  const [badDebtOpen, setBadDebtOpen] = React.useState(false);
+  const canWriteOff = useCan(effectivePermissions, ["finance.ar_ap.manage"]);
+  const isMaster = user?.id === "usr_master_authority" && user?.username === "master-authority";
 
   const fetchPage = React.useCallback(
     (page: number, size: number, keyword: string): Promise<PagedResult<FinanceLedgerRow>> => {
@@ -196,6 +207,8 @@ export function FinanceArApLedgerPage({ api, setActionResult, setGlobalError, ef
         { label: "方向", value: formatBusinessStatus(row.direction ?? "receivable") },
         { label: "往来单位", value: row.counterparty ?? "—" },
         { label: "来源单据", value: row.sourceDoc ?? "—" },
+        // 第十八批 DH 段第 395 条 E1-R17、EC-R6（追-64）：追溯补付、追收、冲回行另列款项名；来源类型仍写类别中文名。
+        ...(row.displayLabel ? [{ label: "款项名称", value: row.displayLabel }] : []),
         { label: "来源类型", value: sourceTypeLabel(row.sourceType) },
         { label: "总额", value: `¥${centToYuan(row.amountCent)}` },
         { label: "已收/已付", value: `¥${centToYuan(row.paidAmountCent)}` },
@@ -236,6 +249,10 @@ export function FinanceArApLedgerPage({ api, setActionResult, setGlobalError, ef
         {selected?.direction === "payable" && INTERNAL_PAYABLE_ROUTES.has(selected.sourceType ?? "")
           ? <FinanceInternalPayablePanel key={selected.id} api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} row={selected} onChanged={ledger.reload} />
           : null}
+        {selected?.sourceType === "staff_retro_recovery"
+          ? <FinanceRetroBadDebtPanel key={selected.id} api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} row={selected}
+            open={badDebtOpen && canWriteOff && badDebtable(selected)} isMaster={isMaster} onClose={() => setBadDebtOpen(false)} onChanged={ledger.reload} />
+          : null}
         {picked[0] ? <PaymentConfirmationPanel key={picked[0].id} api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult}
           objectType="ar_ap_item" objectId={picked[0].id} createPath="/api/v1/finance/ar-ap-payment-confirmations" permission={PAYMENT_PERMISSION}
           extraBody={{ arApItemIds: picked.map((row) => row.id) }}
@@ -266,12 +283,14 @@ export function FinanceArApLedgerPage({ api, setActionResult, setGlobalError, ef
                 <td onClick={(event) => event.stopPropagation()}><input type="radio" aria-label={`选择凭证 ${voucherNo(row)}`} data-testid={`finance-ledger-select-${row.id}`} checked={(selected?.id ?? "") === row.id} onChange={() => setSelectedId(row.id)} /></td>
                 <td onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`勾选凭证 ${voucherNo(row)} 发起付款确认`} data-testid={`finance-ledger-confirm-${row.id}`}
                   checked={picked.some((item) => item.id === row.id)} disabled={!pickable(row)} onChange={() => togglePick(row)} /></td>
-                <td>{voucherNo(row)}</td>
+                <td>{voucherNo(row)}{row.displayLabel ? <div className="admin-muted-action">{row.displayLabel}</div> : null}</td>
                 <td>{formatBusinessStatus(row.direction ?? "receivable")}</td>
                 <td className="admin-num" style={{ textAlign: "right" }}>{centToYuan(row.unpaidAmountCent)} / {centToYuan(row.amountCent)}</td>
                 <td>{row.dueDate ?? (row.sourceType === "dealer_order" ? "待合同约定事件确定" : "—")}</td>
                 <td>{formatBusinessStatus(row.status)}</td>
-              <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看台账单据详情" onClick={(event) => { event.stopPropagation(); openLedgerDetail(row); }}>查看详情</button></td></tr>
+              <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看台账单据详情" onClick={(event) => { event.stopPropagation(); openLedgerDetail(row); }}>查看详情</button>
+                {canWriteOff && badDebtable(row) ? <button type="button" data-testid={`finance-ledger-bad-debt-${row.id}`}
+                  onClick={(event) => { event.stopPropagation(); setSelectedId(row.id); setBadDebtOpen(true); }}>转坏账</button> : null}</td></tr>
             ))}</tbody>
           </table>
           <TablePager testid="finance-ledger-pager" page={ledger.page} pageCount={ledger.pageCount} total={ledger.total} onPrev={ledger.prev} onNext={ledger.next} />

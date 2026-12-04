@@ -13,6 +13,8 @@ const BASE = "/api/v1/settlement/internal-pay-days";
 const ROUTE_LABELS: Record<string, string> = {
   ticket_distribution: "通票分账应付",
   ticket_distribution_recovery: "通票分账追收",
+  // 第十八批 DH 段第 395 条 E1-R17（追-54）：追溯补退的钱路一条规则（后端 InternalPayDayService.ROUTE_RETRO_ADJUSTMENT）。
+  retro_adjustment: "追溯补退",
   platform_incentive_subsidy: "平台激励补贴",
   single_bar_service_fee: "单店门票综合服务费",
   compensation_fulfillment: "补偿新增履约结算",

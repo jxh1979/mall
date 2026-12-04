@@ -42,6 +42,8 @@ type Adjustment = { id: string; itemNo?: string; adjustmentAmountCent?: number; 
   kind?: string; paymentMethod?: string | null; reviewId?: string | null; evidenceAttachmentIds?: string[]; responsibleStaffId?: string | null };
 type DailyClose = { id: string; businessDate?: string; scopeType?: string; scopeId?: string; status?: string; confirmedAt?: string | null; lockedAt?: string | null; archivedAt?: string | null; finalMarkCategories?: string[] };
 type Summary = { id: string; sourceStream?: string; amountCent?: number; refundCent?: number; orderCount?: number };
+// 第十八批 DH 段第 395 条 E1-R16（追-27）：原营业日上挂的已执行追溯差额（后端 DailyCloseRetroService.DailyCloseRetroAdjustment）。
+type RetroAdjustment = { applicationId: string; feeLabel: string; retroFrom: string; retroTo?: string | null; docCount: number; payCent: number; collectCent: number; text: string };
 // 第十八批 Y 段复核修复（BSM:1682「按营业日生成日结批次。」）：180-R1 起对账批次随日结生成，生成成功后回调所在页面（对账差异页据此重读对账批次与差异）。
 type Props = Pick<AdminPageProps, "api" | "user" | "effectivePermissions" | "setGlobalError"> & { onGenerated?: () => void };
 
@@ -81,6 +83,7 @@ function DailyClosePanel({ api, user, effectivePermissions, setGlobalError, onGe
   const list = useServerPagedRows<DailyClose>((page, size) => api.getPaged(`/api/v1/finance/daily-closes?page=${page}&size=${size}`), PAGE_SIZE);
   const [openId, setOpenId] = React.useState("");
   const [summaries, setSummaries] = React.useState<Summary[]>([]);
+  const [retroRows, setRetroRows] = React.useState<RetroAdjustment[]>([]);
   const [businessDate, setBusinessDate] = React.useState("");
   const [scopeType, setScopeType] = React.useState(merchant ? "merchant" : "project");
   const [scopeId, setScopeId] = React.useState(merchant);
@@ -137,6 +140,9 @@ function DailyClosePanel({ api, user, effectivePermissions, setGlobalError, onGe
   async function loadSummaries(id: string) {
     const rows = await api.get<Summary[]>(`/api/v1/finance/daily-closes/${encodeURIComponent(id)}/summaries`);
     setSummaries(Array.isArray(rows) ? rows : []); setOpenId(id);
+    // E1-R16、E1-R17（ENUM:190「……两边互相可查。」）：只展示、不改锁定金额；读不到（无 finance.daily_close.manage）即不显示。
+    const retro = await api.get<RetroAdjustment[]>(`/api/v1/finance/daily-closes/${encodeURIComponent(id)}/retro-adjustments`).catch(() => []);
+    setRetroRows(Array.isArray(retro) ? retro : []);
   }
   // 同一请求（同一请求体、同一行同一动作）重用同一个幂等键：响应丢失后重试不会另生成一张日结或重复办理。
   function keyFor(slot: string) { return (keys.current[slot] ??= crypto.randomUUID()); }
@@ -276,6 +282,16 @@ function DailyClosePanel({ api, user, effectivePermissions, setGlobalError, onGe
           <td>{sourceLabel(row.sourceStream)}</td><td>{yuan(row.amountCent)}</td><td>{yuan(row.refundCent)}</td><td>{row.orderCount ?? 0}</td>
         </tr>)}</tbody>
       </table>
+      {retroRows.length ? <>
+        <div className="admin-section-title">追溯差额（系统执行的追溯，只展示，不改锁定金额）</div>
+        <table className="admin-table" data-testid="daily-close-retro-adjustments">
+          <thead><tr><th>费种</th><th>追溯范围</th><th>笔数</th><th>补（元）</th><th>退（元）</th><th>说明</th><th>申请</th></tr></thead>
+          <tbody>{retroRows.map((r) => <tr key={r.applicationId}>
+            <td>{r.feeLabel}</td><td>{cnDate(r.retroFrom)} 至 {cnDate(r.retroTo)}</td><td>{r.docCount}</td><td>{yuan(r.payCent)}</td><td>{yuan(r.collectCent)}</td>
+            <td>{r.text}</td><td><a href={withBase(`/admin/settlement/config?retro_application_id=${encodeURIComponent(r.applicationId)}`)}>看申请</a></td>
+          </tr>)}</tbody>
+        </table>
+      </> : null}
     </div> : null}
     {opened ? <div className="admin-table-scroll">
       <div className="admin-section-title">五类数据最终标记：{opened.id}</div>

@@ -92,13 +92,10 @@ public class PassPoolSnapshotService {
             }
             // 第十八批 AW 段 293-R1（BSM:752、BSM:754）：酒吧毛额即出票时拆出的酒吧实付份额，折扣按份额由各域承担、不加回。
             long barGross = barAlloc;
-            long routeFee = routeFeeShares.shareOf(fact.orderId(), barAlloc);
+            long routeFee = routeFeeShares.shareOf(fact.orderId(), barAlloc, "pool_snapshot", ticketId);
             // 销售渠道费按本单付款时固化的配置（官方渠道与无固化行＝不扣），与月结、到期同一版。
             JdbcSettlementBillRepository.ChannelFeeConfig salesFee = bills.findOrderSalesChannelFee(fact.orderId());
-            long salesChannelFee = salesFee.id() == null ? 0L
-                    : salesFee.fixedAmountCent() != null
-                            ? (ticketAlloc == 0L ? 0L : MoneyRounding.prorate(salesFee.fixedAmountCent(), barAlloc, ticketAlloc))
-                            : MoneyRounding.bpsOf(barAlloc, salesFee.feeBps());
+            long salesChannelFee = salesChannelFeeOf(salesFee, barAlloc, ticketAlloc);
             var giftCfg = bills.findPassGiftCostConfig(project, ticketType);
             long giftCost = "by_item".equals(giftCfg.predeductMode())
                     ? priceResolver.byItemGiftCostCent(ticketType)
@@ -156,5 +153,16 @@ public class PassPoolSnapshotService {
         return parentTicketId != null && Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM pass_pool_snapshots WHERE ticket_instance_id = :t)",
                 new MapSqlParameterSource("t", parentTicketId), Boolean.class));
+    }
+
+    /**
+     * 池快照上的佣金份额：固定额按酒吧毛额占整票分摊额的比例分（整票分摊额为 0 记 0），比例按酒吧毛额；没有配置（官方渠道）记 0。
+     * 第十八批 DH 段第 395 条 E1C-R3：佣金追溯算池快照新额与出票同一式。
+     */
+    static long salesChannelFeeOf(JdbcSettlementBillRepository.ChannelFeeConfig cfg, long barGross, long ticketAlloc) {
+        return cfg.id() == null ? 0L
+                : cfg.fixedAmountCent() != null
+                        ? (ticketAlloc == 0L ? 0L : MoneyRounding.prorate(cfg.fixedAmountCent(), barGross, ticketAlloc))
+                        : MoneyRounding.bpsOf(barGross, cfg.feeBps());
     }
 }

@@ -187,6 +187,16 @@ public class FinanceController implements com.complex.platform.security.ExportFi
         return ApiResponse.ok(service.listDailyCloseAdjustments(id));
     }
 
+    /** 第十八批 DH 段第 395 条 E1-R16（追-27）：原营业日日结上挂的已执行追溯差额，两边互相可查；与补录同一个码。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    DailyCloseRetroService dailyCloseRetro;
+
+    @GetMapping("/daily-closes/{id}/retro-adjustments")
+    public ApiResponse<List<DailyCloseRetroService.DailyCloseRetroAdjustment>> listDailyCloseRetroAdjustments(@PathVariable String id) {
+        authorizationService.requirePermission("finance.daily_close.manage");
+        return ApiResponse.ok(dailyCloseRetro.list(id));
+    }
+
     /** 第十八批 P 段第 133 条 133-R2（BSM:1848「财务看退款、差异、日结和结算依据。」）：日结批次列表，与汇总查询同一个码。 */
     @GetMapping("/daily-closes")
     public ApiResponse<PageResponse<DailyCloseRecord>> listDailyCloses(
@@ -328,6 +338,50 @@ public class FinanceController implements com.complex.platform.security.ExportFi
     public ApiResponse<PageResponse<ArApPaymentRecord>> listArApPayments(@PathVariable("id") String id) {
         authorizationService.requirePermission("finance.ar_ap.view");
         return ApiResponse.ok(service.listArApPayments(id));
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 EC-R10（2026-12-03 EC-Q5a～EC-Q5a-10）：离职员工提成追收转坏账、撤销与记录。范围闸在幂等之前，按该应收原始行核验
+     * （FinanceService#requireArApScope：最高权限恒过；员工应收不挂商户，商户账号 403 CROSS_MERCHANT_FORBIDDEN；综合体不在范围 403 CROSS_PROJECT_FORBIDDEN）。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    org.springframework.beans.factory.ObjectProvider<com.complex.platform.settlement.CommissionRetroRecovery> retroRecovery;
+
+    @PostMapping("/ar-ap-items/{id}/bad-debts")
+    public ApiResponse<com.complex.platform.settlement.CommissionRetroRecovery.BadDebt> createStaffRetroBadDebt(
+            @PathVariable String id,
+            @RequestBody(required = false) com.complex.platform.settlement.CommissionRetroRecovery.BadDebtRequest request) {
+        authorizationService.requirePermission("finance.ar_ap.manage");
+        var recovery = retroRecovery.getObject();
+        ArApItemRecord root = recovery.origin(id);
+        service.requireArApScope(root, "finance.ar_ap.manage");
+        requireIdempotencyKey(request == null ? null : request.idempotencyKey());
+        return ApiResponse.ok(recovery.writeOff(root, request));
+    }
+
+    @GetMapping("/ar-ap-items/{id}/bad-debts")
+    public ApiResponse<List<com.complex.platform.settlement.CommissionRetroRecovery.BadDebt>> listStaffRetroBadDebts(@PathVariable String id) {
+        authorizationService.requirePermission("finance.ar_ap.view");
+        var recovery = retroRecovery.getObject();
+        ArApItemRecord root = recovery.origin(id);
+        service.requireArApScope(root, "finance.ar_ap.view");
+        return ApiResponse.ok(recovery.listWriteOffs(root));
+    }
+
+    /** EC-Q5a-6「最高权限能撤」：不审批、不填理由，记撤销人和时间。 */
+    @PostMapping("/ar-ap-items/{id}/bad-debts/{bad_debt_id}/revoke")
+    public ApiResponse<com.complex.platform.settlement.CommissionRetroRecovery.BadDebt> revokeStaffRetroBadDebt(
+            @PathVariable String id, @PathVariable("bad_debt_id") String badDebtId,
+            @RequestBody(required = false) com.complex.platform.settlement.CommissionRetroRecovery.RevokeRequest request) {
+        authorizationService.requirePermission("finance.ar_ap.manage");
+        if (!authorizationService.isMasterAuthority(authorizationService.currentActor())) {
+            throw ApiException.forbidden("MASTER_AUTHORITY_REQUIRED", "只有最高权限能撤销转坏账");
+        }
+        var recovery = retroRecovery.getObject();
+        ArApItemRecord root = recovery.origin(id);
+        service.requireArApScope(root, "finance.ar_ap.manage");
+        requireIdempotencyKey(request == null ? null : request.idempotencyKey());
+        return ApiResponse.ok(recovery.revokeWriteOff(root, badDebtId, request));
     }
 
     @GetMapping("/refunds")

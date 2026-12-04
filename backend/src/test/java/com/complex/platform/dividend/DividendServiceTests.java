@@ -78,6 +78,9 @@ class DividendServiceTests {
         // FS-015：已确认月度分账结算额 / 未确认月份 / 单店门票综合服务费。
         final Map<String, Long> ticketSettled = new HashMap<>();
         List<String> unconfirmedTicketMonths = List.of();
+        // 第十八批 DH 段第 395 条 E1-R11：已确认分账单上的门票追溯行合计与说明。
+        final Map<String, Long> ticketRetro = new HashMap<>();
+        String ticketRetroNote = "";
         final Map<String, Long> singleBarServiceFee = new HashMap<>();
         // FS-014：依法核定（商户|期间）；legalDefault=true 时未登记的期间按「核定额足够大」处理（既有用例口径不变）。
         final Map<String, DividendRecords.DividendLegalConfirmationRecord> legal = new HashMap<>();
@@ -285,6 +288,16 @@ class DividendServiceTests {
         @Override
         public long sumTicketSettledCent(String merchantId, java.time.LocalDate start, java.time.LocalDate end) {
             return ticketSettled.getOrDefault(merchantId, 0L);
+        }
+
+        @Override
+        public long sumTicketRetroCent(String merchantId, java.time.LocalDate start, java.time.LocalDate end) {
+            return ticketRetro.getOrDefault(merchantId, 0L);
+        }
+
+        @Override
+        public String ticketRetroNote(String merchantId, java.time.LocalDate start, java.time.LocalDate end) {
+            return ticketRetroNote;
         }
 
         @Override
@@ -843,6 +856,22 @@ class DividendServiceTests {
         assertThat(preview.revenueCent()).isEqualTo(200_000L);
         assertThat(repository.listLines(preview.id(), null)).anyMatch(l -> l.lineType().equals("revenue_ticket")
                 && l.detail().contains("2026-09"));
+    }
+
+    /** 第十八批 DH 段第 395 条 E1-R11（追-59、追-115）：已确认分账单上的门票追溯行另起一行 revenue_ticket，正负都计入当期收入，不并进已核销门票结算额那一行。 */
+    @Test
+    void ticketRetroLinesAddASeparateRevenueTicketLine() {
+        createDefaultPlan();
+        repository.ticketSettled.put(MERCHANT, 200_000L);
+        repository.ticketRetro.put(MERCHANT, 12L);
+        repository.ticketRetroNote = "支付通路费，所属 2026 年 8 月，共 1 份";
+        DividendStatementRecord statement = computeOfficialQuarter();
+        assertThat(statement.revenueCent()).isEqualTo(200_012L);
+        assertThat(repository.listLines(statement.id(), null)).filteredOn(l -> l.lineType().equals("revenue_ticket"))
+                .extracting(l -> l.amountCent() + "|" + l.detail().startsWith("已核销门票结算额"))
+                .containsExactly("200000|true", "12|false");
+        assertThat(repository.listLines(statement.id(), null)).anyMatch(l -> l.amountCent() == 12L
+                && l.detail().equals("门票追溯调整（支付通路费，所属 2026 年 8 月，共 1 份）"));
     }
 
     /** 收入域可选；控制席并入（BSM:1774「减掉这期间的全部成本、费用与税费之后的余额」）：销货成本与全部费用类别一律扣减。 */

@@ -132,7 +132,7 @@ public class FinanceService implements TerminationSettlementPort {
             Map.entry("employee_commission", "员工提成"), Map.entry("inventory_difference", "库存差异"),
             Map.entry("turnover_rent", "营业额抽成租金"), Map.entry("cam", "公共区域维护费"),
             Map.entry("deposit", "押金"), Map.entry("property_fee", "物业费"),
-            Map.entry("pass_drink_settlement", "通票酒水结算"), Map.entry("ticket_distribution", "门票分销"),
+            Map.entry("pass_drink_settlement", "通票酒水结算"), Map.entry("ticket_distribution", "通票分账"),
             Map.entry("dividend_payout", "持股分红发放"), Map.entry("dividend_reserve_withheld", "分红留存待释放"),
             Map.entry("dividend_reserve_released", "分红留存已释放"), Map.entry("dealer_order", "经销订单"),
             // 第十八批 AX 段第 273 条 273-R1（PGM:436）：公司向酒吧借款登记后挂的酒吧应付（归还本息），付款确认支付类型同名。
@@ -146,6 +146,10 @@ public class FinanceService implements TerminationSettlementPort {
             Map.entry("bar_deposit_refund", "订台定金达标退回"),
             Map.entry("ticket_points_issuance", "门票积分发行月结"),
             Map.entry("staff_payroll", "员工工资"),
+            // 第十八批 DH 段第 395 条 EC-R2 七：卡座提成追溯扣回转成的离职员工应收。
+            Map.entry("staff_retro_recovery", "离职员工提成追收"),
+            // 第十八批 DH 段第 395 条 E1-R13：开票清单追溯补退组的来源键（导出来源单号列取名）。
+            Map.entry("retro_adjustment", "追溯调整"),
             Map.entry("dispatch_commission_transfer", "派驻提成月结拨付"),
             Map.entry("bar_payroll_transfer", "酒吧报酬月结拨付"),
             Map.entry("deposit_adjustment", "变更押金补退差额"),
@@ -160,6 +164,8 @@ public class FinanceService implements TerminationSettlementPort {
             Map.entry("saved_bottle_remedy", "存酒补存/赔付损失"),
             Map.entry("saved_bottle_remedy_recovery", "存酒退出承接垫付追收"),
             Map.entry("single_bar_service_fee", "单店门票综合服务费"),
+            // 第十八批 DH 段第 395 条 SVC-R8：开票清单单店门票综合服务费追溯补收那一组的来源名。
+            Map.entry("single_bar_service_fee_retro", "单店门票综合服务费追溯补收"),
             Map.entry("ticket_distribution_recovery", "通票分账追收"),
             // 第十八批 U 段第 155 条 155-R1（PGM:287「界面全中文（所有终端零英文）」）。
             Map.entry("turnover_rent_reversal", "营业额抽成冲正"),
@@ -640,7 +646,7 @@ public class FinanceService implements TerminationSettlementPort {
                         String type = PaymentConfirmationService.arApPaymentType(item.sourceType());
                         targets.add(new PaymentConfirmationService.Target(type, "ar_ap_item", item.id(), item.unpaidAmountCent(), item.projectId(),
                                 item.merchantId(), item.counterpartyId(), type.startsWith("dividend_") ? item.counterpartyId() : null,
-                                item.itemNo() + "（" + sourceTypeLabel(item.sourceType()) + "）"
+                                item.itemNo() + "（" + (item.displayLabel() != null ? item.displayLabel() : sourceTypeLabel(item.sourceType())) + "）"
                                         + java.math.BigDecimal.valueOf(item.unpaidAmountCent(), 2).toPlainString() + " 元，到期 " + item.dueDate(),
                                 "receivable".equals(item.direction())));
                     }
@@ -1952,7 +1958,8 @@ public class FinanceService implements TerminationSettlementPort {
                 settlementProgress.onArApItemPaid(restated);
             }
             notifyMerchantAmount(item.counterpartyId(), "adjustment", adjustment.adjustmentAmountCent(),
-                    sourceTypeLabel(item.sourceType()) + "调整：" + adjustment.reason(), today(), item.projectId(), adjustment.id());
+                    (item.displayLabel() != null ? item.displayLabel() : sourceTypeLabel(item.sourceType())) + "调整：" + adjustment.reason(),
+                    today(), item.projectId(), adjustment.id());
         }
         // reject：不改账，只标状态。
         repository.updateArApAdjustment(new ArApAdjustmentRecord(adjustment.id(), adjustment.arApItemId(), adjustment.lockedDayCloseId(),
@@ -2466,8 +2473,8 @@ public class FinanceService implements TerminationSettlementPort {
         }
     }
 
-    /** 143-R1：按日结号办理或查看前先取日结（无则 404）再过范围闸；在幂等之前调。 */
-    private DailyCloseRecord requireDailyCloseInScope(String dailyCloseId, String permission) {
+    /** 143-R1：按日结号办理或查看前先取日结（无则 404）再过范围闸；在幂等之前调。第 395 条 E1-R16 日结上的追溯差额同用（包内可见）。 */
+    DailyCloseRecord requireDailyCloseInScope(String dailyCloseId, String permission) {
         DailyCloseRecord dailyClose = repository.findDailyCloseById(requireText(dailyCloseId, "daily_close_id"))
                 .orElseThrow(() -> ApiException.notFound("DAILY_CLOSE_NOT_FOUND", "日结记录不存在或已被删除"));
         requireDailyCloseScope(dailyClose.scopeType(), dailyClose.scopeId(), permission);
@@ -3690,9 +3697,12 @@ public class FinanceService implements TerminationSettlementPort {
             // 第十八批 Q 段第 138 条 138-R3（ENUM:257「未计收服务费的商户（餐饮、零售等），其通票或券核销划归本商户并已完成结算的部分计入」；
             // DEC-R8-98-06「券核销结算金额＝平台按内部结算价付给核销商户的钱，对未计收服务费的商户按既有裁决计入其营业额」）：非酒吧商户再计
             // 按内部结算价已付讫的券与通票合作方券结算金额，以付款时点按所属综合体营业日归期；酒吧是计收门票综合服务费的商户（ENUM:57），不计。
-            // 155-R3：券结算逐笔只参与当月累计定位，不记快照。
-            // 第十八批 X 段第 175 条 175-R1：另计已付讫的通票分账专属直付与补偿履约结算，两类追收的实际收回在收回当期相抵（同一取数）。
-            rows.addAll(repository.listSettledVoucherSettlementRows(rule.merchantId(), from, to));
+            // 第十八批 X 段第 175 条 175-R1：另计已付讫的通票分账专属直付与补偿履约结算（同一取数）。
+            // 第十八批 DH 段第 395 条 E1P-R8（追-180「补按当月档，退按原月档」；ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回」）：
+            // 付款逐笔按付款编号留档位快照；追收的实际收回对得上原付款的（voucher_recovery）与退款同走下面的同期相减、跨期按原月快照冲回，对不上的照旧在收回当月相抵。
+            for (FinanceRepository.TurnoverSourceRow row : repository.listSettledVoucherSettlementRows(rule.merchantId(), from, to)) {
+                ("voucher_recovery".equals(row.kind()) ? refunds : rows).add(row);
+            }
         }
         // 第十八批 U 段第 155 条 155-R1、155-R3（ENUM:257「减去当期已成功的退款金额」「在退款发生的当期生成冲正，不回改历史月份」）：所退那笔在本窗内的
         // 同期退款从那笔里减；所退那笔在本窗之前的是跨期退款，不进本期基数，按原账期快照逐笔冲正；回流退款在本系统查不到原订单的不计。
@@ -3718,7 +3728,7 @@ public class FinanceService implements TerminationSettlementPort {
             }
         }
         // 155-R1、155-R3（DEC-R8-54「超额累进下逐段拆分」；财务 PRD:904「按其在当月累计中的位置逐段拆分」）：全部来源按 (时点, 类型, id) 累计，
-        // 净额为正的每张酒吧整单、每笔回流订单记一条快照；规则没有阶梯行时按规则费率一档。
+        // 净额为正的每张酒吧整单、每笔回流订单、每笔券与通票结算付款（E1P-R8）记一条快照；规则没有阶梯行时按规则费率一档。
         rows.sort(java.util.Comparator.comparing(FinanceRepository.TurnoverSourceRow::at)
                 .thenComparing(FinanceRepository.TurnoverSourceRow::kind)
                 .thenComparing(FinanceRepository.TurnoverSourceRow::id));
@@ -3728,7 +3738,8 @@ public class FinanceService implements TerminationSettlementPort {
         long turnover = 0L;
         List<FinanceRepository.TurnoverSaleSnapshot> snapshots = new java.util.ArrayList<>();
         for (FinanceRepository.TurnoverSourceRow row : rows) {
-            if (("bar_bill".equals(row.kind()) || "reflow_order".equals(row.kind())) && row.amountCent() > 0) {
+            if (("bar_bill".equals(row.kind()) || "reflow_order".equals(row.kind()) || "voucher_settlement".equals(row.kind()))
+                    && row.amountCent() > 0) {
                 snapshots.add(new FinanceRepository.TurnoverSaleSnapshot(row.kind(), row.id(), row.amountCent(),
                         TurnoverRentMath.segments(turnover, row.amountCent(), segmentTiers)));
             }
@@ -3771,15 +3782,19 @@ public class FinanceService implements TerminationSettlementPort {
             if (!repository.findTurnoverRentRulesForPeriod(rule.contractId(), rule.merchantId(),
                     origin.atDay(1), origin.atEndOfMonth()).isEmpty()) {
                 throw ApiException.conflict("TURNOVER_RENT_ORIGIN_UNBILLED",
-                        "退款所属原账期 " + origin + " 的营业额抽成尚未出账，请先出原账期");
+                        "退款或追收所属原账期 " + origin + " 的营业额抽成尚未出账，请先出原账期");
             }
         }
         return List.copyOf(reversals);
     }
 
-    /** 155-R1、155-R3：退款行所退那笔销售的来源类型（回流退款退回流订单，酒吧商品退款退酒吧整单）。 */
+    /** 155-R1、155-R3：退款行所退那笔销售的来源类型（回流退款退回流订单，酒吧商品退款退酒吧整单；E1P-R8 追收收回冲券与通票结算付款）。 */
     private static String saleKindOf(String refundKind) {
-        return "reflow_refund".equals(refundKind) ? "reflow_order" : "bar_bill";
+        return switch (refundKind) {
+            case "reflow_refund" -> "reflow_order";
+            case VoucherRecoveryRows.KIND -> "voucher_settlement";
+            default -> "bar_bill";
+        };
     }
 
     /**

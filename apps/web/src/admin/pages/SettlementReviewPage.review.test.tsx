@@ -48,10 +48,10 @@ const REVIEW = {
   ],
 };
 
-function renderPage(review: unknown, items: unknown[] = [TRANSACTION_ROW]) {
+function renderPage(review: unknown, items: unknown[] = [TRANSACTION_ROW], bills: unknown[] = [BILL]) {
   const get = vi.fn(async (url: string) => {
     if (url === "/api/v1/settlement/bills/bill_rv/review") return review;
-    return url.startsWith("/api/v1/settlement/bills") ? [BILL] : [];
+    return url.startsWith("/api/v1/settlement/bills") ? bills : [];
   });
   const api = {
     get,
@@ -123,6 +123,66 @@ function drawerValue(label: string): string | null {
   const term = Array.from(screen.getByTestId("row-detail-drawer").querySelectorAll("dt")).find((node) => node.textContent === label);
   return term?.nextElementSibling?.textContent ?? null;
 }
+
+// 第十八批 DH 段第 395 条 E1-GC-R6（追-134 执行当月补一笔调整）、E1-R11（追-67、追-68）、E1P-R9（追-67、追-68）：结算单头的赠付追溯调整与追溯调整、
+// 审阅明细的追溯明细与原月提示、内部结算价追溯调整列与回头改到本单的行（可点到申请详情）。
+describe("SettlementReviewPage 追溯调整", () => {
+  it("结算单列出赠付追溯调整（元），缺该键显示 0.00", async () => {
+    renderPage(REVIEW, [TRANSACTION_ROW], [{ ...BILL, giftRetroAdjustCent: 2900 }, { ...BILL, id: "bill_old", periodStart: "2026-03-01" }]);
+    await waitFor(() => expect(screen.queryByTestId("settlement-bill-gift-retro-bill_rv")).not.toBeNull());
+    expect(screen.getByTestId("settlement-review-bills-table").textContent).toContain("赠付追溯调整（元）");
+    expect(screen.getByTestId("settlement-bill-gift-retro-bill_rv").textContent).toBe("29.00");
+    expect(screen.getByTestId("settlement-bill-gift-retro-bill_old").textContent).toBe("0.00");
+  });
+
+  it("内部结算价权益表加追溯调整列（只有追溯的提供方另起一行），回头改到本单的追溯可点到申请", async () => {
+    renderPage({ ...REVIEW,
+      internalPriceRetroByProvider: [
+        { merchantId: "bar1", merchantName: "单店酒吧", giftDrinkRetroCent: 600, exclusiveItemRetroCent: 400 },
+        { merchantId: "roof", merchantName: "天台酒吧", giftDrinkRetroCent: 1000, exclusiveItemRetroCent: 0 },
+      ],
+      internalPriceRetroOfThisBill: [{ applicationId: "scra_ip", billMonth: "2026-06", merchantId: "roof", merchantName: "天台酒吧", impactCent: 1000 }],
+    });
+    await openReview();
+    await waitFor(() => expect(screen.queryByTestId("settlement-provider-retro-roof")).not.toBeNull());
+    expect(screen.getByTestId("settlement-review-internal-price").textContent).toContain("内部结算价追溯调整（元）");
+    expect(screen.getByTestId("settlement-provider-retro-roof").textContent).toBe("10.00");
+    expect(screen.getByTestId("settlement-provider-retro-bar1").textContent).toBe("10.00");
+    expect(screen.getByTestId("settlement-provider-retro-rest1").textContent).toBe("0.00");
+    const link = screen.getByTestId("settlement-internal-price-retro-of-bill-scra_ip-roof");
+    expect(link.textContent).toContain("天台酒吧");
+    expect(link.getAttribute("href")).toContain("retro_application_id=scra_ip");
+  });
+
+  it("追溯明细逐行列各家，域间与到期未核销按业态加两列，原月单提示可点到申请", async () => {
+    renderPage({ ...REVIEW,
+      retroLines: [
+        { id: "rl_1", applicationId: "scra_rf", lineType: "adjust", kind: "pooled", merchantId: "bar1", businessFormat: "bar", entityId: null, amountCent: 1200,
+          status: "posted", months: ["2026-03"] },
+        { id: "rl_2", applicationId: "scra_rf", lineType: "adjust", kind: "inter_entity", merchantId: null, businessFormat: "catering", entityId: "be_city",
+          amountCent: -300, status: "posted", months: ["2026-03"] },
+        { id: "rl_3", applicationId: "scra_rf", lineType: "reversal", kind: "unverified", merchantId: null, businessFormat: "amusement", entityId: "be_amusement",
+          amountCent: 500, status: "memo", months: ["2026-03"] },
+      ],
+      retroOfThisBill: [
+        { applicationId: "scra_old", billId: "bill_dec", billMonth: "2026-12", lineType: "adjust", kind: "pooled", merchantId: "bar1", businessFormat: "bar", amountCent: -145000 },
+      ],
+    });
+    await openReview();
+    await waitFor(() => expect(screen.queryByTestId("settlement-review-retro-lines")).not.toBeNull());
+    const lines = screen.getByTestId("settlement-review-retro-lines").textContent ?? "";
+    for (const expected of ["通票分账", "单店酒吧", "补 ¥12.00", "组合通票域间份额", "退 ¥3.00", "追溯冲回", "只列示不入账", "2026 年 3 月"]) {
+      expect(lines).toContain(expected);
+    }
+    expect(screen.getByTestId("settlement-share-retro-inter-entity-catering").textContent).toBe("-3.00");
+    expect(screen.getByTestId("settlement-share-retro-unverified-amusement").textContent).toBe("5.00");
+    const hint = screen.getByTestId("settlement-retro-of-bill-scra_old");
+    expect(hint.textContent).toContain("2026 年 12 月追溯调整");
+    expect(hint.textContent).toContain("-1,450.00 元，点开看");
+    expect(hint.getAttribute("href")).toContain("retro_application_id=scra_old");
+    expect(lines).not.toMatch(/pooled|inter_entity|unverified|reversal|memo/);
+  });
+});
 
 describe("SettlementReviewPage 结算流水内部结算价版本", () => {
   it("流水详情显示核销所用内部结算价版本，没有版本的显示「—」", async () => {

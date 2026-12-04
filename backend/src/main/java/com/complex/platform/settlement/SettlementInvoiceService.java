@@ -53,7 +53,7 @@ public class SettlementInvoiceService {
     /** 第十八批 AZ 段 290-R2：传媒演出结算(V362 isr_show 文化服务费)。 */
     static final String INCOME_SHOW = "show";
     /** 第十八批 AZ 段 290-R1：组合通票业态份额 → 收入类型(游乐、演出、餐饮、零售;酒吧份额走 ② 可分配池,「其他」不开)。 */
-    private static final Map<String, String> FORMAT_INCOME_TYPES = Map.of(
+    static final Map<String, String> FORMAT_INCOME_TYPES = Map.of(
             "amusement", "game", "media", INCOME_SHOW, "catering", "catering", "retail", "retail");
 
     private static final String STATUS_PENDING = "pending";
@@ -346,9 +346,23 @@ public class SettlementInvoiceService {
         for (var summary : repository.listOverIssued(projectId, periodStart)) {
             lines.add(new OverIssuedLine(summary.billId(), summary.incomeType(), summary.settlementItemId(),
                     summary.subjectName(), summary.dueAmountCent(), summary.openAmountCent(),
-                    summary.openAmountCent() - summary.dueAmountCent()));
+                    summary.openAmountCent() - summary.dueAmountCent(), retroNote(summary)));
         }
         return lines;
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 E1-R13 二（追-63）：已超开里属于追溯应退的那部分的说明「2026 年 12 月追溯应退 1,450.00 元，对应 2026 年 11 月单」
+     * （执行月、本行扣掉的追溯应退额、原月单）；没有追溯应退为空（照旧是退款下调所致）。
+     */
+    private static String retroNote(JdbcSettlementInvoiceRepository.OverIssuedRow row) {
+        if (row.retroCent() <= 0 || row.retroMonths() == null || row.originalMonth() == null) {
+            return null;
+        }
+        String months = String.join("、", java.util.Arrays.stream(row.retroMonths().split(","))
+                .map(m -> RetroText.month(java.time.YearMonth.parse(m))).toList());
+        return months + "追溯应退 " + RetroText.money(row.retroCent()) + "，对应 " + RetroText.month(java.time.YearMonth.from(row.originalMonth()))
+                + "单";
     }
 
     /** 汇总视图:主体分组 + 规则表 + 已超开告警。 */
@@ -356,8 +370,8 @@ public class SettlementInvoiceService {
             List<JdbcSettlementInvoiceRepository.InvoiceSubjectRule> rules, List<OverIssuedLine> overIssued) {
     }
 
-    /** 已超开一行:应开 vs 已开 与超出额(须先红冲再重开)。 */
+    /** 已超开一行:应开 vs 已开 与超出额(须先红冲再重开);retroNote 为其中追溯应退的说明(第十八批 DH 段 E1-R13,响应键 retro_note,没有为空)。 */
     public record OverIssuedLine(String billId, String incomeType, String settlementItemId, String subjectName,
-            long dueAmountCent, long openAmountCent, long overIssuedCent) {
+            long dueAmountCent, long openAmountCent, long overIssuedCent, String retroNote) {
     }
 }

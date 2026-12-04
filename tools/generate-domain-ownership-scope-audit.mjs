@@ -177,6 +177,12 @@ function classify(table, definition) {
     scope_path: "bill_id -> settlement_bills -> project_id; merchant_id is the beneficiary bar of each settlement unit, not the row owner",
     multi_complex_note: "must join through scope path before multi-complex rollout",
   };
+  // 第十八批 DH 段第 395 条 E1-R1：追溯逐笔明细的 project_id、merchant_id 是所调单据的归属而非行归属，按申请的范围读写。
+  if (table === "settlement_config_retro_items") return {
+    scope_type: "inherited", scope_source: "application_id",
+    scope_path: "application_id -> settlement_config_retro_applications -> project_ids; project_id/merchant_id are the adjusted document's ownership, not the row owner",
+    multi_complex_note: "must join through scope path before multi-complex rollout",
+  };
   if (table === "pass_pool_snapshot_first_segment") return {
     scope_type: "inherited", scope_source: "ticket_instance_id",
     scope_path: "ticket_instance_id -> pass_pool_snapshots -> project_id; merchant_id is the first-segment bar frozen at sale, not the row owner",

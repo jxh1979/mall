@@ -78,6 +78,9 @@ public class TicketTypeRuleVersionService {
     private final AccessRepository access;
     // 第十八批 BP 段 300-R1：域内票最终审批人须属对应域主管公司（取法同票种写入口域闸）。
     private final TicketTypeWriteScope writeScope;
+    // 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1「这次都拦」）：通票上架、改票价、活动价套回现表前先试算池不变负（字段注入免改构造点；单测未注入＝不查）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    PassPoolFloorPort poolFloor;
 
     public TicketTypeRuleVersionService(JdbcTemplate jdbc, ObjectMapper json, TicketingRepository repository,
             SupervisorReviewService reviews, AuditEventService audit, AuthorizationService auth, AccessRepository access,
@@ -142,6 +145,9 @@ public class TicketTypeRuleVersionService {
         }
         String id = writeOpen(ticketType.id(), snapshot, "pending_review", reason);
         TicketTypeRuleVersionView version = find(id);
+        if (poolFloor != null) {
+            poolFloor.requireNonNegative(null, ticketType.id(), () -> apply(ticketType.id(), version, Instant.now()));
+        }
         if (master) {
             // 不建复核单：此前被驳回、退回草稿时保留的复核单号一并清空，最高权限本人提交即生效的版本 review_id 为空。
             jdbc.update("UPDATE ticket_type_rule_versions SET review_id = NULL WHERE id = ?", id);
@@ -206,6 +212,10 @@ public class TicketTypeRuleVersionService {
             jdbc.update("UPDATE ticket_type_rule_versions SET status = 'draft', updated_at = ? WHERE id = ?", at, version.id());
             audit.recordSuccess("ticket_type.rule_version.returned", APPROVE_PERMISSION, OBJECT_TYPE, version.id(), null, null, trail);
             return;
+        }
+        if (poolFloor != null) {
+            // 提交到批准之间配置可能已批：批准前再试一次，不过 409、复核单不批、版本仍待审。
+            poolFloor.requireNonNegative(null, ticketTypeId, () -> apply(ticketTypeId, version, now));
         }
         apply(ticketTypeId, version, now);
         audit.recordSuccess("ticket_type.rule_version.approved", APPROVE_PERMISSION, OBJECT_TYPE, version.id(), null, null, trail);

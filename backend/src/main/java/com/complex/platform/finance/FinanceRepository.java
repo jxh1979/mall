@@ -98,6 +98,8 @@ public interface FinanceRepository {
      * bar_deposit_forfeited 没收的订台定金（at＝没收时点）；service_order 已完成的服务点单（at＝下单时点）。
      * 155-R3：reflow_order 餐饮、零售回流订单（at＝落库时点）；reflow_refund 回流退款（金额取负，originId、originAt＝本系统所退原订单回流行及其落库时点，
      * 查不到为空）；voucher_settlement 券结算付款（at＝付款时点）。
+     * 第十八批 DH 段第 395 条 E1P-R8（追-180）：voucher_settlement 另含对不上原付款的追收收回（金额取负，在收回当月相抵）；voucher_recovery 追收收回里冲某笔原付款的那份
+     * （金额取负，at＝收回时点，originId、originAt＝原付款编号与付款时点）。
      */
     record TurnoverSourceRow(String kind, String id, Instant at, LocalDate businessDate, long amountCent, String originId, Instant originAt) {
         TurnoverSourceRow withAt(Instant time) {
@@ -140,6 +142,8 @@ public interface FinanceRepository {
      * （统一券 internal_price 核销、通票合作方券 internal_purchased 核销）在 [from, to) 内的实际付款，逐笔（155-R3）；
      * 第十八批 X 段第 175 条 175-R1：另计通票分账专属直付应付（ticket_distribution）与补偿履约应付（compensation_fulfillment）的实际付款，
      * 两类追收应收（ticket_distribution_recovery、compensation_fulfillment_recovery）的实际收回取负相抵。
+     * 第十八批 DH 段第 395 条 E1P-R8（追-180）：追收的实际收回（另含游乐跨月追收、内部结算价追溯的追收与冲回）逐笔对回原付款，出 voucher_recovery 行；
+     * 对不上原付款的照旧出 voucher_settlement 负额。
      * default 返回空兼容既有测试双子。
      */
     default List<TurnoverSourceRow> listSettledVoucherSettlementRows(String merchantId, Instant fromInclusive, Instant toExclusive) {

@@ -80,17 +80,22 @@ public class SettlementPostingService {
     private final SingleBarServiceFeeService singleBarServiceFees;
     private final InternalPayDayService payDays;
     private final com.complex.platform.common.BusinessDayResolver businessDays;
+    private final TicketRetroEngine retroEngine;
+    private final RetroLedger retroLedger;
 
     public SettlementPostingService(JdbcSettlementBillRepository repository, FinanceService financeService,
                                     com.complex.platform.evidence.AuditEventService auditEventService,
                                     SingleBarServiceFeeService singleBarServiceFees, InternalPayDayService payDays,
-                                    com.complex.platform.common.BusinessDayResolver businessDays) {
+                                    com.complex.platform.common.BusinessDayResolver businessDays, TicketRetroEngine retroEngine,
+                                    RetroLedger retroLedger) {
         this.repository = repository;
         this.financeService = financeService;
         this.auditEventService = auditEventService;
         this.singleBarServiceFees = singleBarServiceFees;
         this.payDays = payDays;
         this.businessDays = businessDays;
+        this.retroEngine = retroEngine;
+        this.retroLedger = retroLedger;
     }
 
     /**
@@ -178,6 +183,7 @@ public class SettlementPostingService {
             post(p.direction(), p.sourceId(), p.entityId(), p.amountCent(), p.sourceType(), p.prefix(), ctx.projectId(), shareProject,
                     schedule);
         }
+        postRetroLines(billId, ctx, shareProject);
 
         // FS-013（BSM L755「单店门票综合服务费按前述计费月汇总后的应收总额另行收取，同样走三个付账日……平台内部各主体之间的
         //   应收应付，一律按总额收付、收支两条线，不得轧差」）：本单所属项目×月份的单店服务费计费月，按 min(Σ未退票逐票费, 锁定封顶)
@@ -229,6 +235,52 @@ public class SettlementPostingService {
             out.addAll(row);
         }
         return out;
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 E1-R10 六（追-52、追-55、追-64）：本单未过账的追溯行（先差额行、后冲回行）各经 RetroLedger 挂一笔——
+     * 专属直付与池分账：正挂应付 ticket_distribution、负挂应收 ticket_distribution_recovery；域间份额 pass_domain_share、到期归属
+     * pass_unverified_attribution 正应付负应收。会计月＝本单账期月，原月写台账；往来对方定不出即整单 409。超池补贴拆分基数不含这些行。
+     */
+    private void postRetroLines(String billId, JdbcSettlementBillRepository.OverPoolContext ctx, String shareProject) {
+        List<TicketRetroEngine.RetroLine> lines = retroEngine.draftLines(billId);
+        for (TicketRetroEngine.RetroLine line : lines) {
+            if (line.merchantId() == null && line.entityId() == null) {
+                throw com.complex.platform.common.api.ApiException.conflict("SETTLEMENT_DOMAIN_ENTITY_MISSING",
+                        "结算单某业态追溯行的归属主体未定（餐饮零售须该综合体恰有一家有效城市项目公司），不能过账");
+            }
+        }
+        String accountingMonth = YearMonth.from(ctx.periodStart()).toString();
+        java.time.Instant now = java.time.Instant.now();
+        java.util.Map<String, String> feeLabels = new java.util.HashMap<>();
+        for (TicketRetroEngine.RetroLine line : lines) {
+            boolean merchant = line.merchantId() != null;
+            boolean positive = line.amountCent() > 0;
+            String sourceType = switch (line.kind()) {
+                case "inter_entity" -> SOURCE_PASS_DOMAIN_SHARE;
+                case "unverified" -> SOURCE_PASS_UNVERIFIED_ATTRIBUTION;
+                default -> positive ? SOURCE_TICKET_DISTRIBUTION : SOURCE_TICKET_DISTRIBUTION_RECOVERY;
+            };
+            String lineLabel = switch (line.kind()) {
+                case "exclusive" -> "单店门票结付";
+                case "pooled" -> "通票分账";
+                case "inter_entity" -> "组合通票域间份额";
+                default -> "到期未核销票款归属";
+            };
+            String payeeProject = ctx.projectId() != null ? ctx.projectId()
+                    : merchant && line.merchantProjectId() != null ? line.merchantProjectId() : shareProject;
+            String feeLabel = feeLabels.computeIfAbsent(line.applicationId(), retroEngine::feeLabel);
+            SettlementConfigRetroRecalculator.RetroExecution exec = new SettlementConfigRetroRecalculator.RetroExecution(
+                    line.applicationId(), null, feeLabel, now, false, null, accountingMonth, 1, null, java.util.Map.of(), 0L, null);
+            RetroLedger.Entry entry = new RetroLedger.Entry(line.applicationId(), line.kind(), line.amountCent(),
+                    merchant ? "merchant" : "entity", merchant ? line.merchantId() : line.entityId(), line.merchantId(), ctx.projectId(),
+                    payeeProject, sourceType, line.id(), line.months(), accountingMonth, null, lineLabel, null, null,
+                    merchant ? line.entityId() : null);
+            String item = "reversal".equals(line.lineType())
+                    ? retroLedger.postReversal(exec, entry, retroEngine.reversedItem(line))
+                    : retroLedger.post(exec, entry);
+            retroEngine.markPosted(line.id(), item);
+        }
     }
 
     /** 金额非 0 才挂：正按 positiveDirection，负按反方向挂其绝对值。 */

@@ -185,6 +185,10 @@ public class DividendService {
     @org.springframework.context.annotation.Lazy
     com.complex.platform.merchantportal.MerchantUnreadBillService merchantUnreadBills;
 
+    // 第十八批 DH 段第 395 条 E1P-R7：内部结算价追溯差额取数；为 null（单测手工构造）＝不计。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.complex.platform.settlement.InternalPriceRetroAmounts internalPriceRetro;
+
     // 234-R1（PGM:666「持股分红的方案配置……由最高权限审批」）：方案新版本进统一审批。@Lazy 防初始化环；手工构造的单测走非最高权限提交时须赋桩。
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
@@ -799,6 +803,22 @@ public class DividendService {
                     "已核销门票结算额（已确认月度分账单：单一酒吧门票为已核销票款直付额，通票为核销入场后的池分配额；"
                             + "到期未核销款与通票未核销减除额不计；月份 " + String.join("、", period.months()) + "）"
                             + (pending.isEmpty() ? "" : "；分账未确认月份 " + String.join("、", pending) + " 暂不计"), now);
+            // 第十八批 DH 段第 395 条 E1-R11（追-59、追-115）：已确认分账单上的门票追溯行另起一行，正负都计入当期，不进上一行。
+            long ticketRetro = repository.sumTicketRetroCent(merchantId, period.start(), period.end());
+            if (ticketRetro != 0L) {
+                revenue += ticketRetro;
+                addLine(lines, statementId, merchantId, seq, "revenue_ticket", ticketRetro,
+                        "门票追溯调整（" + repository.ticketRetroNote(merchantId, period.start(), period.end()) + "）", now);
+            }
+            // 第十八批 DH 段第 395 条 E1P-R7（追-59、追-61、追-179）：通票指定本店套餐的内部结算价追溯差额（店家那一层，含冲回）另起一行、计执行（冲回）当期；
+            //   送酒原单不进酒吧分红，差额也不进。
+            var priceRetro = internalPriceRetro == null ? null : internalPriceRetro.merchant(merchantId, "exclusive_item",
+                    java.time.YearMonth.from(period.start()), java.time.YearMonth.from(period.end()));
+            if (priceRetro != null && priceRetro.cent() != 0L) {
+                revenue += priceRetro.cent();
+                addLine(lines, statementId, merchantId, seq, "revenue_ticket", priceRetro.cent(),
+                        "通票指定本店套餐的内部结算价追溯调整（所属 " + priceRetro.monthText() + "）", now);
+            }
             // FS-013 后单一酒吧门票综合服务费按售出月单独计收、不再从直付额内扣，按 BSM L1774 作为费用扣减。
             ticketServiceFee = repository.sumSingleBarServiceFeeCent(merchantId, period.start(), period.end());
         }
@@ -810,6 +830,14 @@ public class DividendService {
             addLine(lines, statementId, merchantId, seq, "revenue_amusement", amusementSettled,
                     "游乐域内结算收入（游乐公司按内部结算价与本商户结算：期内核销为正、期内撤销为负；营业日 " + period.start() + "～"
                             + period.end() + "）", now);
+            // 第十八批 DH 段第 395 条 E1P-R7（追-59、追-61）：游乐入场的内部结算价追溯差额（含冲回）另起一行、计执行（冲回）当期，上一行不变。
+            var entryRetro = internalPriceRetro == null ? null : internalPriceRetro.merchant(merchantId, "amusement_entry",
+                    java.time.YearMonth.from(period.start()), java.time.YearMonth.from(period.end()));
+            if (entryRetro != null && entryRetro.cent() != 0L) {
+                revenue += entryRetro.cent();
+                addLine(lines, statementId, merchantId, seq, "revenue_amusement", entryRetro.cent(),
+                        "游乐入场内部结算价追溯调整（所属 " + entryRetro.monthText() + "）", now);
+            }
         }
 
         long cost = 0L;
@@ -836,15 +864,27 @@ public class DividendService {
         for (ExpenseTypeSumRecord typeSum : repository.sumExpenseByType(
                 merchantId, period.months(), plan.expenseTypes())) {
             expense += typeSum.totalCent();
+            // 第十八批 DH 段第 395 条 EC-R10 五（EC-Q5a-9「只在酒吧费用明细和分红单人工明细里写明」）：人工那行明细后接转坏账加回、撤销减回的说明。
+            List<String> badDebtNotes = "labor".equals(typeSum.expenseType())
+                    ? repository.retroBadDebtLaborNotes(merchantId, period.months()) : List.of();
             addLine(lines, statementId, merchantId, seq, "expense_" + typeSum.expenseType(), -typeSum.totalCent(),
-                    "期间费用（V297 费用归集台账净额，月份桶 " + String.join("、", period.months()) + "）", now);
+                    "期间费用（V297 费用归集台账净额，月份桶 " + String.join("、", period.months()) + "）"
+                            + (badDebtNotes.isEmpty() ? "" : "；其中" + String.join("；", badDebtNotes)), now);
         }
 
         if (ticketServiceFee > 0) {
             expense += ticketServiceFee;
+            long retroIncluded = repository.sumSingleBarServiceFeeRetroIncludedCent(merchantId, period.start(), period.end());
             addLine(lines, statementId, merchantId, seq, "expense_ticket_service_fee", -ticketServiceFee,
                     "单一酒吧门票综合服务费（计费月＝售出月，整张退款成功剔除后按月封顶；计费月 "
-                            + String.join("、", period.months()) + "）", now);
+                            + String.join("、", period.months())
+                            + (retroIncluded != 0L ? "；其中追溯 " + (retroIncluded < 0L ? "-" : "")
+                                    + com.complex.platform.settlement.RetroText.money(retroIncluded) : "") + "）", now);
+        }
+        // 第十八批 DH 段第 395 条 SVC-R7（追-59、追-114、追-115、追-124）：追溯差额计执行当月、退票里的追溯部分计退票当月，各单列一行写所属月；负数照加回。
+        for (DividendRepository.ServiceFeeRetroLine retroLine : repository.listSingleBarServiceFeeRetro(merchantId, period.start(), period.end())) {
+            expense += retroLine.amountCent();
+            addLine(lines, statementId, merchantId, seq, "expense_ticket_service_fee", -retroLine.amountCent(), retroLine.note(), now);
         }
 
         // 210-R3（BSM:1774「……以及该期间的各项税费（含增值税、所得税及其他应由该主体承担的税费）」；BSM:1801「连接税务处理，拿到这期的各项税费，

@@ -178,6 +178,19 @@ public interface ContractRepository {
     List<String> listUnpaidArIdsForContract(String contractId, YearMonth through);
 
     /**
+     * 第十八批 DH 段第 395 条 E1-R14（追-23、追-56）：该商户的追溯应收未付合计——往来对方是该商户、应收、冲正链根行在追溯台账
+     * （settlement_config_retro_ledger）登记、账期不晚于截止月；未付额按冲正链整链相加（E1-R7）。不挂合同，退租清退在合同链合计之外加一次。默认 0。
+     */
+    default long sumUnpaidRetroArForMerchant(String merchantId, YearMonth through) {
+        return 0L;
+    }
+
+    /** E1-R14：同口径的逐笔 id（未收额&gt;0；已被冲正的原行不列，其未清额由冲正行抵消、重述行承接，同 {@link #listUnpaidArIdsForContract}），先到期先抵。默认空。 */
+    default List<String> listUnpaidRetroArIdsForMerchant(String merchantId, YearMonth through) {
+        return List.of();
+    }
+
+    /**
      * 变更子合同链 id 集：[自身, 父, 祖父...]（沿 rent_terms.parentContractId 上溯，带环守卫）。账单查重/未清汇总/齐单核对/作废重排/押金抵扣共用。
      * 只沿同商户父合同上溯（合法子合同由变更终审复制父合同商户）：指向别的商户合同的 parentContractId 不入链，沿链写路径不跨商户。
      */

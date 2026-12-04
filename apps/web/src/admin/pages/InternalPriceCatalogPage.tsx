@@ -28,6 +28,8 @@ type CatalogRow = {
   category: string;
   itemName: string;
   priceCent: number;
+  // 第十八批 DH 段第 395 条 E1P-R3（追-172）：每份件数（空＝1）。
+  packQuantity?: number | null;
   status: string;
   isDraft: boolean;
   updatedBy?: string | null;
@@ -48,8 +50,8 @@ function yuan(cent: number | null | undefined): string {
   return (cent / 100).toFixed(2);
 }
 
-type Form = { itemCode: string; merchantId: string; entityId: string; category: string; itemName: string; priceYuan: string; effectiveFrom: string };
-const EMPTY_FORM: Form = { itemCode: "", merchantId: "", entityId: "", category: "", itemName: "", priceYuan: "", effectiveFrom: "" };
+type Form = { itemCode: string; merchantId: string; entityId: string; category: string; itemName: string; priceYuan: string; packQuantity: string; effectiveFrom: string };
+const EMPTY_FORM: Form = { itemCode: "", merchantId: "", entityId: "", category: "", itemName: "", priceYuan: "", packQuantity: "", effectiveFrom: "" };
 const provider = (row: CatalogRow) => row.merchantId ?? row.providerEntityId ?? "—";
 
 export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError, effectivePermissions, reportViewedObjects }: AdminPageProps) {
@@ -117,6 +119,12 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
       setFormError("内部结算价必须为非负数字（0=商户让利型合法价）");
       return;
     }
+    // E1P-R3：每份件数填了须为大于 0 的整数；不填＝新建按 1、已有条目沿用（后端判）。
+    const pack = form.packQuantity.trim();
+    if (pack && !(Number.isInteger(Number(pack)) && Number(pack) > 0)) {
+      setFormError("每份件数须为大于 0 的整数");
+      return;
+    }
     setBusy("save");
     try {
       const itemCode = await api.post<string>(`${BASE}/internal-price-item`, {
@@ -127,6 +135,7 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
         category,
         itemName,
         priceCent,
+        packQuantity: pack ? Number(pack) : null,
         effectiveFrom,
       });
       setActionResult({ action: "internal_price_item_draft_saved", itemCode });
@@ -198,6 +207,7 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
       <p style={{ color: "var(--adm-text-3)", fontSize: 13 }}>
         条目编码留空＝新建（保存后返回编码，业务页「就地新建」拿它建立引用）；填既有编码＝对该条目改价/改名/改类。
         草案不生效：须由对应域主管公司的另一位人员在下方草案队列「复核转正」，自所填生效起始日期（按营业日，须晚于今天）起对之后的核销/结算生效，届时系统把四处业务快照同步为新价。绑定商户不可更改——要换提供方请新建条目。
+        一份几件写清楚：券一张领几件，就必须引用几件装的价目。
       </p>
       <div className="admin-inline-form" data-testid="ipc-create-form">
         <label><span>条目编码（留空=新建）</span><input data-testid="ipc-form-code" value={form.itemCode} onChange={(e) => setForm({ ...form, itemCode: e.target.value })} /></label>
@@ -206,6 +216,7 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
         <label><span>品类</span><input data-testid="ipc-form-category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder="如 spirit / combo / dining" /></label>
         <label><span>条目名称</span><input data-testid="ipc-form-name" value={form.itemName} onChange={(e) => setForm({ ...form, itemName: e.target.value })} /></label>
         <label><span>内部结算价（元）</span><input data-testid="ipc-form-price" inputMode="decimal" value={form.priceYuan} onChange={(e) => setForm({ ...form, priceYuan: e.target.value })} placeholder="0=商户让利型" /></label>
+        <label><span>每份件数</span><input data-testid="ipc-form-pack" inputMode="numeric" value={form.packQuantity} onChange={(e) => setForm({ ...form, packQuantity: e.target.value })} placeholder="不填＝1；已有条目不填＝沿用" /></label>
         <label><span>生效起始日期</span><input data-testid="ipc-form-effective-from" type="date" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} /></label>
         <PermissionButton permissionsState={effectivePermissions} permissions={SUBMIT} data-testid="ipc-form-submit" disabled={busy === "save"} onClick={() => void submitDraft()}>
           保存草案
@@ -217,10 +228,10 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
         <h3>草案复核队列（{drafts.length}）</h3>
         <p style={{ color: "var(--adm-text-3)", fontSize: 13 }}>草案本身不生效；不能自行转正自己起草的改动，须对应域主管公司的另一位人员复核批准。</p>
         <table className="admin-table" data-testid="ipc-draft-table">
-          <thead><tr><th>条目编码</th><th>提供商家</th><th>业态</th><th>品类</th><th>名称</th><th>草案价（元）</th><th>生效起始日期</th><th>起草人</th><th>操作</th></tr></thead>
+          <thead><tr><th>条目编码</th><th>提供商家</th><th>业态</th><th>品类</th><th>名称</th><th>每份件数</th><th>草案价（元）</th><th>生效起始日期</th><th>起草人</th><th>操作</th></tr></thead>
           <tbody>
             {drafts.length === 0 ? (
-              <tr><td colSpan={9} data-testid="ipc-draft-empty">暂无待复核草案</td></tr>
+              <tr><td colSpan={10} data-testid="ipc-draft-empty">暂无待复核草案</td></tr>
             ) : drafts.map((row) => (
               <tr key={row.id} data-testid={`ipc-draft-${row.itemCode}`}>
                 <td>{row.itemCode}</td>
@@ -228,6 +239,7 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
                 <td>{FORMAT_LABELS[row.businessFormat ?? ""] ?? row.businessFormat ?? "—"}</td>
                 <td>{row.category}</td>
                 <td>{row.itemName}</td>
+                <td className="admin-num">{row.packQuantity ?? 1}</td>
                 <td className="admin-num">¥{yuan(row.priceCent)}</td>
                 <td>{row.effectiveFrom ?? "—"}</td>
                 <td>{row.updatedBy ?? "—"}</td>
@@ -243,10 +255,10 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
 
         <h3>生效条目（{actives.filter((row) => row.status === "active").length}）</h3>
         <table className="admin-table" data-testid="ipc-active-table">
-          <thead><tr><th>条目编码</th><th>提供商家</th><th>业态</th><th>品类</th><th>名称</th><th>生效价（元）</th><th>状态</th><th>下线归档</th></tr></thead>
+          <thead><tr><th>条目编码</th><th>提供商家</th><th>业态</th><th>品类</th><th>名称</th><th>每份件数</th><th>生效价（元）</th><th>状态</th><th>下线归档</th></tr></thead>
           <tbody>
             {actives.length === 0 ? (
-              <tr><td colSpan={8} data-testid="ipc-active-empty">目录暂无条目：新建条目或在业务页「就地新建」后，这里就是全平台内部结算价的唯一真源。</td></tr>
+              <tr><td colSpan={9} data-testid="ipc-active-empty">目录暂无条目：新建条目或在业务页「就地新建」后，这里就是全平台内部结算价的唯一真源。</td></tr>
             ) : actives.map((row) => (
               <tr key={row.id} data-testid={`ipc-active-${row.itemCode}`}>
                 <td>{row.itemCode}</td>
@@ -254,6 +266,7 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
                 <td>{FORMAT_LABELS[row.businessFormat ?? ""] ?? row.businessFormat ?? "—"}</td>
                 <td>{row.category}</td>
                 <td>{row.itemName}</td>
+                <td className="admin-num">{row.packQuantity ?? 1}</td>
                 <td className="admin-num" data-testid={`ipc-price-${row.itemCode}`}>¥{yuan(row.priceCent)}</td>
                 <td>{row.status === "active" ? "生效中" : row.status === "scheduled" ? `待生效（自 ${row.effectiveFrom ?? "—"} 起）` : "已下线（历史留档）"}</td>
                 <td>

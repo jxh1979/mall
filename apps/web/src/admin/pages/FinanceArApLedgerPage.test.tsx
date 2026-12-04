@@ -122,6 +122,31 @@ describe("FinanceArApLedgerPage 来源类型（退租相关可辨识）", () => 
     fireEvent.click(screen.getByTestId("finance-ledger-row-ar-rd"));
     await waitFor(() => expect(screen.queryByText("对账差异")).not.toBeNull());
   });
+
+  // 第十八批 DH 段第 395 条 E1-R17、EC-R6（已-15「工资单上的追收写清是哪笔提成」；追-64 款项中文名）：追溯追收行列表照款项名显示，详情另列来源类型。
+  it("离职员工提成追收：列表显示款项名，详情来源类型写「离职员工提成追收」", async () => {
+    const rows: FinanceLedgerRow[] = [
+      { id: "ar-sr", itemNo: "追溯调整-9", direction: "receivable", status: "pending_collection", amountCent: 20000, unpaidAmountCent: 20000, dueDate: "2026-12-05",
+        sourceType: "staff_retro_recovery", displayLabel: "离职员工张三的提成（卡座提成费率追溯追收）" },
+    ];
+    renderPage(makeApi(vi.fn().mockResolvedValue({ items: rows, total: 1, page: 1, size: 10 })));
+    await waitFor(() => expect(screen.queryByTestId("finance-ledger-row-ar-sr")?.textContent).toContain("离职员工张三的提成（卡座提成费率追溯追收）"));
+    fireEvent.click(screen.getByTestId("finance-ledger-row-ar-sr"));
+    await waitFor(() => expect(screen.queryByText("离职员工提成追收")).not.toBeNull());
+  });
+
+  // 第十八批 DH 段第 395 条 E1P-R9（★追-161：送酒、券的追溯应付随原单、照原单写死到期日，不进付款执行面板）。
+  it("通票送酒的内部结算价追溯应付：显示款项名，不出付款执行面板", async () => {
+    const rows: FinanceLedgerRow[] = [
+      { id: "ap-gd", itemNo: "追溯调整-10", direction: "payable", status: "pending_payment", amountCent: 500, unpaidAmountCent: 500, dueDate: "2026-12-10",
+        sourceType: "pass_drink_settlement", displayLabel: "通票送酒（内部结算价追溯补付）" },
+    ];
+    renderPage(makeApi(vi.fn().mockResolvedValue({ items: rows, total: 1, page: 1, size: 10 })));
+    await waitFor(() => expect(screen.queryByTestId("finance-ledger-row-ap-gd")?.textContent).toContain("通票送酒（内部结算价追溯补付）"));
+    fireEvent.click(screen.getByTestId("finance-ledger-select-ap-gd"));
+    await waitFor(() => expect(screen.getByTestId("finance-ledger-select-ap-gd")).toBeChecked());
+    expect(screen.queryByTestId("internal-payable-panel")).toBeNull();
+  });
 });
 
 
@@ -637,5 +662,70 @@ describe("FinanceArApLedgerPage 页头说明不夹英文（第 267 条收尾复�
     renderPage(makeApi());
     await waitFor(() => expect(document.body.textContent).toContain("完整台账支持应收、应付、部分核销、余额"));
     expect(document.body.textContent).not.toMatch(/(^|[^A-Za-z0-9])P0([^A-Za-z0-9]|$)/);
+  });
+});
+
+// 第十八批 DH 段第 395 条 EC-R10 八（2026-12-03 EC-Q5a-1、EC-Q5a-4、EC-Q5a-5、EC-Q5a-6）：离职员工提成追收的「转坏账」按钮、弹框与转坏账记录表。
+describe("FinanceArApLedgerPage 离职员工提成追收转坏账", () => {
+  const RETRO: FinanceLedgerRow[] = [
+    { id: "rx-1", itemNo: "追溯调整-1", direction: "receivable", status: "pending_collection", amountCent: 20000, unpaidAmountCent: 20000, dueDate: "2026-12-05", sourceType: "staff_retro_recovery" },
+    { id: "rx-2", itemNo: "追溯调整-2", direction: "receivable", status: "settled", amountCent: 5000, unpaidAmountCent: 0, dueDate: "2026-12-05", sourceType: "staff_retro_recovery" },
+    { id: "ct-1", itemNo: "AR-CT-1", direction: "receivable", status: "pending_collection", amountCent: 5000, unpaidAmountCent: 5000, dueDate: "2026-12-05", sourceType: "contract_rent" },
+  ];
+  const FINANCE = { id: "u1", username: "admin", accountType: "platform_admin" } as AdminPageProps["user"];
+  const MASTER = { id: "usr_master_authority", username: "master-authority", accountType: "platform_admin" } as AdminPageProps["user"];
+
+  function mount(api: AdminApiClient, user: AdminPageProps["user"], effectivePermissions: EffectivePermissionsState = ADMIN_PERMS) {
+    return render(<FinanceArApLedgerPage api={api} user={user} setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={effectivePermissions} />);
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("只有未收大于 0 的离职员工提成追收行有「转坏账」；弹框金额默认未收、理由空不能提交，提交带金额、理由与附件", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const api = makeApi(vi.fn().mockResolvedValue({ items: RETRO, total: 3, page: 1, size: 10 }));
+    mount(api, FINANCE);
+    await waitFor(() => expect(screen.queryByTestId("finance-ledger-bad-debt-rx-1")).not.toBeNull());
+    expect(screen.queryByTestId("finance-ledger-bad-debt-rx-2")).toBeNull();
+    expect(screen.queryByTestId("finance-ledger-bad-debt-ct-1")).toBeNull();
+    fireEvent.click(screen.getByTestId("finance-ledger-bad-debt-rx-1"));
+    await waitFor(() => expect(screen.queryByTestId("finance-bad-debt-dialog")).not.toBeNull());
+    expect((screen.getByTestId("finance-bad-debt-amount") as HTMLInputElement).value).toBe("200.00");
+    expect((screen.getByTestId("finance-bad-debt-submit") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByTestId("finance-bad-debt-reason"), { target: { value: "员工失联" } });
+    await waitFor(() => expect((screen.getByTestId("finance-bad-debt-submit") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("finance-bad-debt-submit"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/finance/ar-ap-items/rx-1/bad-debts",
+      { amountCent: 20000, reason: "员工失联", evidenceAttachmentIds: [] }));
+  });
+
+  it("没有 finance.ar_ap.manage 不出「转坏账」", async () => {
+    const api = makeApi(vi.fn().mockResolvedValue({ items: RETRO, total: 3, page: 1, size: 10 }));
+    mount(api, FINANCE, { status: "ready", value: { grants: ["finance.ar_ap.view"], denies: [], wildcard: false } });
+    await waitFor(() => expect(screen.queryByTestId("finance-ledger-select-rx-1")).not.toBeNull());
+    expect(screen.queryByTestId("finance-ledger-bad-debt-rx-1")).toBeNull();
+  });
+
+  it("转坏账记录：最高权限会话的未撤销行有「撤销转坏账」、财务会话没有；已撤销的显示撤销人", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const records = [
+      { id: "srbd_1", amountCent: 8000, reason: "员工失联", evidenceAttachmentIds: [], confirmedByName: "财务甲", confirmedAt: "2026-12-03T02:00:00Z", revokedByName: null, revokedAt: null },
+      { id: "srbd_2", amountCent: 2000, reason: "诉讼无果", evidenceAttachmentIds: ["att_1"], confirmedByName: "财务甲", confirmedAt: "2026-12-03T03:00:00Z", revokedByName: "未登记姓名", revokedAt: "2026-12-03T04:00:00Z" },
+    ];
+    for (const [user, master] of [[MASTER, true], [FINANCE, false]] as const) {
+      const api = makeApi(vi.fn().mockResolvedValue({ items: RETRO, total: 3, page: 1, size: 10 }));
+      (api.get as ReturnType<typeof vi.fn>).mockImplementation((url: string) => Promise.resolve(url.endsWith("/bad-debts") ? records : []));
+      const view = mount(api, user);
+      await waitFor(() => expect(screen.queryByTestId("finance-bad-debt-record-srbd_2")).not.toBeNull());
+      expect(screen.getByTestId("finance-bad-debt-record-srbd_2").textContent).toContain("未登记姓名");
+      expect(screen.queryByTestId("finance-bad-debt-revoke-srbd_2")).toBeNull();
+      if (master) {
+        fireEvent.click(screen.getByTestId("finance-bad-debt-revoke-srbd_1"));
+        await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/finance/ar-ap-items/rx-1/bad-debts/srbd_1/revoke", {}));
+      } else {
+        expect(screen.queryByTestId("finance-bad-debt-revoke-srbd_1")).toBeNull();
+      }
+      view.unmount();
+    }
   });
 });

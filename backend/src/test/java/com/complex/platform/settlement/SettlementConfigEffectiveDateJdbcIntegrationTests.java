@@ -189,8 +189,8 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
                 v -> body("\"project_id\": \"%s\", \"merchant_id\": \"%s\", \"fee_bps\": %d".formatted(project, bar, v == 1 ? 300 : 500), barNext),
                 () -> bills.findComprehensiveServiceFee(project, bar, null).feeBps(), 300, 500);
         twoVersions("pass-gift-cost", "pass_gift_cost", "pass_gift_cost_configs",
-                v -> body("\"project_id\": \"%s\", \"prededuct_mode\": \"by_ticket_amount\", \"ticket_gift_amount_cent\": %d"
-                        .formatted(project, v * 100), projectNext),
+                v -> body(("\"project_id\": \"%s\", \"prededuct_mode\": \"by_ticket_amount\", \"ticket_gift_amount_cent\": %d,"
+                        + " \"ticket_gift_amount_min_cent\": 0, \"ticket_gift_amount_max_cent\": 1000").formatted(project, v * 100), projectNext),
                 () -> bills.findPassGiftCostConfig(project, null).ticketGiftAmountCent(), 100L, 200L);
         twoVersions("combo-discount", "combo_discount", "ticket_combo_discount_configs",
                 v -> body("\"rounding_tolerance_cent\": %d, \"rounding_tolerance_min_cent\": 100, \"rounding_tolerance_max_cent\": 800"

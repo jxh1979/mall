@@ -305,6 +305,24 @@ public class JdbcSettlementTransactionRepository {
     //   第十八批 AI 段 212-R1（ENUM:48「各项均只扣一次」）：固定额锚点另认单一酒吧门票核销行——月结已按其首笔核销扣过一道。
     //   第十八批 AW 段 289-R1（ENUM:51「销售渠道费一律先从整单扣除且只扣一次」）：锚点只认仍有效（未被冲正）的核销——唯一一次核销被撤销、
     //   此后没再核销的票，月结净计 0，到期照扣固定额。
+    /**
+     * 第十八批 DH 段第 395 条 E1C-R4（追-73；2026-12-02 E1C-Q4）：这些票的佣金 ticket 行差额（票编号 → 各行 {差额, base_cent}），
+     * 到期作业按「未核销额 ÷ base_cent」摊进非进池行的渠道费。调用方已持追溯全局执行锁，读到的就是锁前已执行完的全部。
+     */
+    public java.util.Map<String, java.util.List<long[]>> findSalesFeeTicketDeltas(java.util.Collection<String> ticketIds) {
+        java.util.Map<String, java.util.List<long[]>> out = new java.util.HashMap<>();
+        if (ticketIds.isEmpty()) {
+            return out;
+        }
+        jdbcTemplate.query("""
+                SELECT target_id, delta_cent, base_cent FROM ticket_retro_deltas
+                 WHERE component = 'sales_fee' AND target_type = 'ticket' AND target_id IN (:ids)
+                """, new MapSqlParameterSource("ids", ticketIds), rs -> {
+            out.computeIfAbsent(rs.getString(1), k -> new java.util.ArrayList<>()).add(new long[] {rs.getLong(2), rs.getLong(3)});
+        });
+        return out;
+    }
+
     public java.util.List<ExpiredUnverifiedRow> findExpiredUnverifiedEntitlements(Instant now) {
         MapSqlParameterSource params = new MapSqlParameterSource().addValue("now", Timestamp.from(now));
         return jdbcTemplate.query("""
@@ -329,7 +347,13 @@ public class JdbcSettlementTransactionRepository {
                                      JOIN issued_entitlements fe ON fe.id = f.entitlement_id
                                     WHERE fe.parent_ticket_id = c.parent_ticket_id
                                       AND f.transaction_type = 'unverified_expired'
-                                      AND (f.channel_fee_cent <> 0 OR f.channel_fee_residual_cent <> 0))) AS anchored
+                                      -- 第十八批 DH 段第 395 条 E1C-R4：事实上的佣金连同追溯差额一起看（0% 追成固定额后同票后到期的那批不再收一道）；
+                                      --   尾差那一半照旧单判，不与费额加成一个和去判。
+                                      AND (f.channel_fee_cent + COALESCE((SELECT SUM(rd.delta_cent) FROM ticket_retro_deltas rd
+                                                                           WHERE rd.component = 'sales_fee'
+                                                                             AND rd.target_type = 'settlement_fact'
+                                                                             AND rd.target_id = f.id), 0) <> 0
+                                           OR f.channel_fee_residual_cent <> 0))) AS anchored
                   FROM (
                       SELECT e.id, e.order_id, e.ticket_type_id, e.entitlement_type, e.merchant_id,
                              e.total_times, e.used_times, e.allocated_revenue_cent, e.valid_to,

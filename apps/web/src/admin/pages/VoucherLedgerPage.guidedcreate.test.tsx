@@ -123,6 +123,33 @@ describe("VoucherLedgerPage 券台账管理", () => {
     expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({ action: "voucher_definition_created" }));
   });
 
+  // 第十八批 DH 段第 395 条 E1P-R3（追-172）：件数旁提示须与价目每份件数一致；后端以 VOUCHER_CATALOG_PACK_MISMATCH 拦下时照中文原因显示、弹窗不关。
+  it("内部结算价实物券：件数旁有每份件数提示，件数与价目不符被后端拦下时显示中文原因、弹窗不关", async () => {
+    renderPage();
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      (init?.method ?? "GET").toUpperCase() === "POST" && String(input).includes("/vouchers/definitions")
+        ? Promise.resolve(new Response(JSON.stringify({ success: false, code: "VOUCHER_CATALOG_PACK_MISMATCH", message: "一张券领 6 件，必须引用每份 6 件的价目（所填条目每份 1 件）" }),
+          { status: 400, headers: { "content-type": "application/json" } }))
+        : base(input, init));
+    await waitFor(() => expect(screen.getByTestId("voucher-create-def-open")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("voucher-create-def-open"));
+    fireEvent.change(screen.getByTestId("voucher-create-def-kind"), { target: { value: "in_store_goods" } });
+    await waitFor(() => expect(screen.getByTestId("voucher-create-def-guided").textContent).toContain("按内部结算价结的券，引用的价目每份件数须与这里一致"));
+    fireEvent.change(screen.getByTestId("voucher-create-def-name"), { target: { value: "啤酒六罐券" } });
+    fireEvent.change(screen.getByTestId("voucher-create-def-mode"), { target: { value: "internal_price" } });
+    fireEvent.change(screen.getByTestId("voucher-create-def-merchant"), { target: { value: "merchant-1" } });
+    fireEvent.change(screen.getByTestId("voucher-create-def-item"), { target: { value: "item_beer" } });
+    fireEvent.change(screen.getByTestId("voucher-create-def-location"), { target: { value: "loc_1" } });
+    fireEvent.change(screen.getByTestId("voucher-create-def-qty"), { target: { value: "6" } });
+    fireEvent.change(screen.getByTestId("voucher-create-def-internal"), { target: { value: "sku_beer_single" } });
+    fireEvent.click(screen.getByTestId("voucher-create-def-guided-next"));
+    await waitFor(() => expect(screen.getByTestId("voucher-create-def-guided-summary")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("voucher-create-def-save"));
+    await waitFor(() => expect(screen.getByTestId("voucher-create-def-guided-error").textContent).toContain("一张券领 6 件，必须引用每份 6 件的价目"));
+    expect(screen.queryByTestId("voucher-create-def-guided")).not.toBeNull();
+  });
+
   it("发放券（营销赠发）：客人必填→提交带定义/客人/张数", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("voucher-issue-open")).toBeTruthy());

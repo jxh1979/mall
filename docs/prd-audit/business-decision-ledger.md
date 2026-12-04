@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.54
+文档版本：V1.55
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -3991,6 +3991,14 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 | 84 | **第 406 条 闭店时段做完的游乐开放前巡检算不算当天**（题面：「【第 406 条】闭店时段（出厂 07:00～10:00）做完的游乐开放前巡检，算不算当天的合格巡检？前因：PGM:528「②当天没有做过合格巡检的设施不得开放」；BSM:1300「开放前巡检 + 营业中抽检 + 定期检修」；BSM:1682「营业日从当日上午 10:00 起算，至次日上午 10:00 止；其中次日凌晨 07:00 至上午 10:00 为非营业时段（已闭店），该时段内发生的记录仍归属正在进行的这一个营业日」。现状：系统不看日期，只看项目历史上最新一条巡检，合格一次就一直放行（第 406 条要修）。第五轮巡检组已把逐点扫码的「一轮」定为从上一个闭店时点（出厂 07:00）算起。分歧：照 BSM:1682 字面，07:00～10:00 做完的巡检归前一营业日，10:00 开门时就成了「当日无合格巡检」、核销被拦；照「开放前巡检」的用意，开门前做完的应算这一天。每天开门前都会遇到。」）—— 操作员选「从 07:00 闭店起算这一天（推荐）」：从上一个闭店时点（出厂 07:00）起做完并合格的巡检算这一天，与扫码走点「一轮」同一条界线。（未选：「严格按营业日 10:00 起算」）（2026-11-21 弹窗；来由：18CF 只读设计第 406 条待裁题。控制席说明：随 18CF 做） | 待开发清单第 406 条（18CF） |
 | 85 | **第 423 条 商户级卡充值赠送比例由谁设置**（题面：「【第 423 条·商户级卡的充值赠送比例，还由平台运营代为录入并经平台审批吗？】前因：《枚举速查表》第 86 行原句「商户级卡同样可以设赠送……赠送比例由发卡商户提出、由平台运营代为录入后台，商户不自行改动。该笔赠送金的资金与成本全部归发卡商户承担」；2026-08-03 配置裁决第 11 条、待裁第 11 条也都答「商户提出、平台运营代录，商户不自行改动」。你刚定的裁决 79 写「商户级卡的发行、充值、余额与退款完全由发卡商户自行办理，不经平台」，并把同一段「扣款顺序……由平台运营代为录入后台」改成了「由发卡商户在商户后台自行设置」；但「赠送比例」这半句当时没列进题面。现状：商户级卡赠送比例只能由平台运营在后台代录，经平台有审批权的人转正后生效；商户账号提交会被拒。分歧：原句和两条旧裁决是「平台代录」，裁决 79 是「充值不经平台」，方向相反。发卡商户做「充多少送多少」是最常见的促销，每次调比例都会碰到。」）—— 操作员选「改成商户自行设置（推荐）」：ENUM:86 该半句改为「赠送比例由发卡商户在商户后台自行设置」，删「商户不自行改动」；平台不再代录、不再审批；照旧先存草案、填生效日、经本商户有审批权的人转正后生效。（未选：「维持平台代录并审批」）（2026-11-21 弹窗；来由：18CL 只读设计第 423 条待裁题。控制席说明：随 18CL 做 423-R3 与 HTML 改句；取代 2026-08-03 配置裁决第 11 条与待裁第 11 条的同一问） | 待开发清单第 423 条（18CL） |
 | 88 | **工资单：提成与一次性奖金不因事假扣减**（题面：「【已-8】他那个月请过事假，追溯补的钱打不打折？例：他 2 月请了半个月事假，2 月提成是打对折发的；现在追溯补 2 月的差额 1000，在 3 月发。现在：按 2 月的折法补 500；2 月找不到他的工资单时按 1000 全补。——操作员答：「提成不是只有上班才有吗而且，为什么存在提成打折呢？不是拿到多少给多少提成吗？完成多少业绩给多少提成吗？」追问【已-8甲】请事假时，哪些提成不打折？【已-8乙】请事假时，其他项目怎么扣？【已-8丙】什么时候改？【工资单修改 1/3】HTML 要不要补一句？【2/3】旧工资单补不补？【3/3】作废账单扣回提成扣多少？」）—— 操作员选：已-8甲「所有提成都不打折（推荐）」：卡座提成、服务点单提成、提成的追溯调整，全都算多少发多少；已-8乙「一次性奖金也不打折（推荐）」：奖金是按定好的数发的，请假不扣；基础薪资、补贴等照薪资方案的配置；已-8丙「先改它，单独合并（推荐）」；1/3「按拟的改（推荐）」：BSM 第 1481 行「……从其当期应发薪资中扣减。」改为「……从其当期应发薪资中扣减；提成（含提成的追溯调整与冲回）和一次性奖金不因事假扣减。」；2/3 操作员答「提成为什么会打折呀，还在说打折的提成」（不做补差）；3/3「保持：当时实发多少扣多少（推荐）」。（未选：「只有卡座提成不打折」「一次性奖金照旧打折」「每笔奖金自己选扣不扣」「并进第 395 条一起改」「第 395 条做完再改」「不改 HTML，只记裁决」「不补，只管以后」「要补」「按提成全额扣」）（2026-12-01 弹窗；来由：操作员逐条过卡座提成追溯的业务判断时指出。控制席说明：随 18DI 做；取代 2026-09 审计 U05-002「基数改为当期应发薪资合计（固定+提成+奖金等应发项）」的解释） | 18DI |
+| 89 | **酒吧通票与组合通票：含某酒吧有价权益的须同时含该酒吧入场权益，否则不得发布上架**（题面：「【追-127】『烤鱼＋某酒吧 100 元酒水』这种不含酒吧入场的组合票，酒水那份收不收服务费？例：客人在蓝调核销这 100 元酒水，系统按蓝调 8% 抽 8 元，还占蓝调 3 万元的月封顶；同样的酒水放进含酒吧入场的通票里却不抽。」【追-127 HTML】要不要补句；【EC-Q2】拦哪些；【EC-Q4】补句的写法）—— 操作员选：追-127「这种票不卖：不含酒吧入场、却带某酒吧有价酒水的组合票，上架时就拦住」；追-127 HTML「按拟的补：BSM:755 与 ENUM:57『酒吧通票和跨域组合通票中的酒吧部分也可按生效规则收取，但不得封顶。』后面各补一句『组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益，否则不得发布上架。』」（2026-12-01）；EC-Q2「凡不挂单店的票都拦：酒吧通票、组合通票，只要含某酒吧有价权益而没有它的入场都拦」；EC-Q4「按拟的改：……改为『酒吧通票和组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益，否则不得发布上架。』，其余一字不动」（2026-12-02）。（未选：「收，但不占月封顶；追溯时跟着补退」「不收，平时也改成不抽，追溯不管」）（2026-12-01～02 弹窗；随第 395 条 18DH 做） | 18DH |
+| 90 | **第 395 条结算配置追溯：设计第一步 9 题**（题面：①录错、漏配要不要等「登记对方结清」（RF-Q1、E1C-Q1）；②登记金额与系统算的不一样（E1-Q1）；③已批准、等对方结清的申请，对方一直不退（E1-Q2）；④超池怎么批（RF-Q2、E1C-Q2、GC-Q2）；⑤扣回提成时小费、服务费能不能扣（EC-Q1）；⑥20% 上限与追溯扣回（EC-Q3）；⑦追-127 拦哪些（EC-Q2）；⑧回流单没带客人付款时间（E1C-Q3）；⑨通票池变负数拦哪里（GC-Q1））—— 操作员选：①「要登记，可以填 0 元：财务登记「对方已按此费率结过」、传对账单，登记后才能执行」（未选：录错漏配不用等；必须有真金额）；②「能，按登记的金额等比例分：各方按登记数（例 6500）分，差的（例 100 元）等对方补来再补」（未选：按系统算的分、差额收款公司担；对不上不许执行）；③「最高权限可以点「不执行了」作废：申请人不能撤；由最高权限作废，留痕」；④「给追溯开一种激励审批：申请人填理由、列出多少张要贴多少，有平台审批权限的人批了，这份追溯才能提；贴的钱由娱乐平台公司出」；⑤「一起算进可发：例 12 月扣 2800，剩 200 下月接着扣」（未选：不动小费、服务费）；⑥操作员原话「这是两种性质啊综合扣除不超过当月薪资的20%，是指罚没就是处罚性或者员工赔偿性扣除。现在你说的这个是这个是错误发放的回扣，这回补，所以这是两个东西」——追溯扣回不受 20% 上限，HTML 不改；⑦同第 89 条 EC-Q2「凡不挂单店的票都拦：酒吧通票、组合通票，只要含某酒吧有价权益而没有它的入场都拦」；⑧「照收照出票，按收到那天算」；⑨「这次都拦：改票价、活动价、上架票种、调渠道费、服务费、内部结算价时都试算，会让通票池变负的不让改」（未选：这次只拦预估成本和追溯，其余登记）。（2026-12-02 弹窗；随第 395 条 18DH 做） | 18DH |
+| 91 | **第 395 条结算配置追溯：设计第二步 4 题与按已定类比、极端照办的 5 条**（题面：①登记多于系统算的（E1-Q3）；②自收部分算不算进登记（RF-Q3）；③还没入场的票（E1C-Q4，通路费、佣金同一问）；④追-127 的 HTML 句子（EC-Q4））—— 操作员选：①「最多按系统算的分：这份最多分系统数，多出来的留在收款公司，页面写明多了多少」；②「只管娱乐平台公司收款那部分：按登记数÷系统数分，差的等对方补；游乐公司等自收那部分不等登记，执行时按系统数改它自己的收入成本」；③「也按比例打折，不垫钱：以后入场按登记比例分；对方补来时再给这些票的各方补」；④同第 89 条 EC-Q4「按拟的改：BSM:755、ENUM:57 两处「组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益，否则不得发布上架。」改为「酒吧通票和组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益，否则不得发布上架。」，其余一字不动」。按操作员已定的类比照办（列给操作员看过）：E1-Q4 本来就凭激励卖、早已超池的通票，追溯后要多贴→也要先走追溯激励审批（套 2026-12-02「给追溯开一种激励审批」与 ENUM:52「超池的判定与审批一律在事前完成」）；SP-Q1 价目写了「一份几件」批过后改件数→不能改，要新建一条价目、券也新建去引用它（套现行「换提供方请新建条目」与追-145「只认同一条价目」）；SP-Q2 内部结算价追溯补付给店家的钱→记进「通票赠送预扣实付表」执行当月的实付一笔调整，预扣不动（套追-134「执行当月补一笔调整」）。极端、按最简单的现有写法走（列给操作员看过）：E1C-Q5 每张固定佣金的两人票、安全例外只退一人、又追溯→按平时月结整张算，申请页写「以分账单为准」；SVC-Q1 服务费追溯调低已退给酒吧、之后客人又整张退票→按地图 755「只登记尚未被既有记录覆盖的差额」记一行。（2026-12-02 弹窗；随第 395 条 18DH 做） | 18DH |
+| 92 | **第 395 条结算配置追溯：设计第三步 9 题**（题面：①对方多退超出系统数的那部分记不记进利润（E1-Q5）；②卡座提成扣回没扣到手时酒吧人工何时减、收不回谁担（EC-Q5）；③已执行还差的部分最高权限能不能关掉（E1-Q2a）；④内部结算价追溯调低、店家要退钱怎么记（SP-Q2 反方向）；⑤下线预估成本特例要不要试算池（GC-Q1a）；⑥取消存档的活动价、票种要不要试算池（GC-Q1b）；⑦改通票权益组成要不要试算池（GC-Q1c）；⑧追溯范围里有一张票会让池变负（池变负的追溯申请）；⑨送酒、券两种差额这次列不列给商户、给不给异议期（追-161 与追-181））—— 操作员选：①「不记，只写明：只在申请详情写「登记多 400.00 元，留在收款公司」，主体利润不动；利润与实际到账差的由财务手工另行处理」（未选：记进利润，单列一行冲减渠道费）；②「执行月一次减：执行当月（离职的为挂应收当月）酒吧人工一次减足额，分红跟着走；没扣到手的由发薪公司向员工追，收不回由发薪公司承担」（未选：随扣随减、收不回由酒吧担）；③「能关掉：最高权限点「不执行了」，记下操作人和时间，已分的不动，以后不再收登记；详情写「还差 100.00 元，已由最高权限关闭」」；④「同表记负数：同一张实付表执行当月记一笔负的实付调整，预扣不动」；⑤「也拦」；⑥「也拦」；⑦「也拦：提交与批准时各试算一次」；⑧「整份提不了：报错并列出哪几张票会变负，只能改起止日或改勾选的综合体再提」；⑨「跟原单一样，等付账日规则那段：这次不列、不给异议期；付账日规则段做时原单和差额一起改成可配、一起列、一起给异议期」。控制席更正：⑨题面写「付账日规则那段（清单第 499 条）」有误，付账日规则段是裁决 87 那段（并入改-1、改-8），第 499 条只是该段里的一个旁见小项；所选含义不受影响，已向操作员说明。（2026-12-02 弹窗；随第 395 条 18DH 做） | 18DH |
+| 93 | **第 395 条结算配置追溯：设计第四步 3 题**（题面：①本店员工扣回收不回的钱只落公司账吗（EC-Q5a）；②已离职但离职结算没办完时酒吧人工按哪月减（EC-Q5b）；③调过店的本店员工减在哪家酒吧（EC-Q5c））—— 操作员选：①「收不回时酒吧也退回：财务确认 200 元收不回后，把 200 元加回甲酒吧确认当月的人工，分红跟着少分 200 元；只有派驻到别家、由别的公司发薪的，才只由发薪公司担」（未选：只落公司账，酒吧分红不追回）；②「按执行当月：甲酒吧 12 月人工一次减 3,000（和在职的一样），1 月不再减」；③「减在原单那家（甲）：甲酒吧 12 月人工一次减 3,000，分红跟着走；乙酒吧不动；以后那张账单作废、要补还给员工的 3,000 也记回甲酒吧」。（2026-12-02 弹窗；随第 395 条 18DH 做） | 18DH |
+| 94 | **第 395 条结算配置追溯：设计第五步「确认收不回」10 题与套用 4 条**（题面：①适用范围（EC-Q5a-1）；②何时能点（EC-Q5a-2）；③要不要批（EC-Q5a-3）；④理由附件（EC-Q5a-4）；⑤部分确认（EC-Q5a-5）；⑥能否撤销（EC-Q5a-6）；⑦又还钱（EC-Q5a-7）；⑧公司利润（EC-Q5a-8）；⑨通知谁（EC-Q5a-9）；⑩叫法（EC-Q5a-10）；套用 4 条（已办完离职结算整笔挂的也加回；补给调过店员工的也记原单那家；谁能点；确认当月算法））—— 操作员选：①「只限追溯扣回：只有卡座提成追溯扣回转成的员工应收出这个按钮；财务手工录的员工应收照现在由财务在账外处理」；②「随时能点：挂出后财务判断收不回就能点，不看到期日」；③「不审批，点了就生效：已被日结锁住的也照样直接确认」（未选：要批、锁住的走锁定后补录）；④「理由必填，附件可选」；⑤操作员手写原文「田对应的金额。还有某些情况太极端，几乎不会发生。你不要伐，极端情况都考虑进去。」——按语音错字读作「填对应的金额」，即选「可以填金额」：可只确认一部分收不回，其余继续追，以后可再确认；后半句是对出题的批评：极端情况不要拿来问；⑥「最高权限能撤：撤后应收恢复待收款，原单酒吧在撤销当月人工再减回、分红跟着多分，留痕」；⑦「只进公司账、账外处理：钱只进发薪公司账，酒吧人工不再动；系统不另做登记入口，由财务手工记」；⑧「公司利润也记：发薪公司主体利润在确认当月加回工资成本，单列一行，和酒吧那本一致」；⑨「不另发通知：只在酒吧费用明细和分红单人工明细里写明」；⑩「「转坏账」：按钮「转坏账」；款项名后加「（已转坏账 200.00 元）」；费用明细「离职员工提成追收转坏账，加回人工」；追溯详情「……已转坏账」」；套用 4 条「都照办」。（2026-12-02～03 弹窗；随第 395 条 18DH 做） | 18DH |
+| 95 | **后续业务口径先按已答的同类推、极端情形不问**（题面：无，操作员 2026-12-03 主动说明）—— 操作员原话：「有很多问题是我回答过类似的问题或者遵循过的原则，请你仔细分析我之前的回答，基于我回答来去给后续的回答做判断，不要每一题都问我。」并见第 94 条⑤后半句：极端情况不要拿来问。（2026-12-03；第 395 条 18DH 起适用） | 18DH |
+| 96 | **第 395 条转坏账撤销等 12 条：按操作员已答的同类推出**（题面：设计第六步列给操作员扫一眼的 12 条，操作员说「开始写」）—— 推定与所套原句：1.撤销转坏账的字样：按钮「撤销转坏账」，撤销写的冲正单号「撤销转坏账-…」，酒吧费用明细「离职员工提成追收撤销转坏账，减回人工（离职员工应收单 追溯调整-…）」，撤销后款项名后缀改成剩余未撤销合计、全撤则去掉（套第 94 条⑩「款项名后加「（已转坏账 200.00 元）」」与⑥「撤后应收恢复待收款，原单酒吧在撤销当月人工再减回」）；2.撤销不填理由，记撤销人和时间（套第 94 条⑥「最高权限能撤……留痕」、第 92 条③「记下操作人和时间」与最高权限「它是可以做所有操作的……他不需要任何人批准，可以直接操作。」）；3.撤销当月在发薪公司主体利润 payroll_retro_bad_debt 那一行记负数冲回，与酒吧那本同月同额（套第 94 条⑧「发薪公司主体利润在确认当月加回工资成本，单列一行，和酒吧那本一致」与⑥）；4.已被日结锁定的应收，最高权限撤销不走补录、照样直接撤：只追加派生行、记撤销当月，不改已锁定的日结金额（套第 94 条③「已被日结锁住的也照样直接确认」与最高权限不需要任何人批准）；5.撤销当月＝撤销那一刻所属该综合体营业日的月，与转坏账当月同一算法（套第 94 条套用 4 条「确认当月算法」「都照办」与⑥「在撤销当月」）；6.按记录整条撤（每转一次一条记录），不撤一部分（套第 94 条⑥与⑤「可以填金额……以后可再确认」：每次转的是一笔独立的额，撤的也是那一笔）；7.主体利润成本项 payroll_retro_bad_debt「离职员工提成追收转坏账（加回工资）」：平台主体发薪（派驻、营销人员）的按记录整笔加回；名下有酒吧的发薪公司把转坏账加回、撤销减回那几行从「费用·人工」挪到这一行，摊到派驻到别家那几行的部分另按记录加进这一行；两类发薪公司这一行都等于本主体发薪的转坏账额（套第 94 条⑧、⑩与第 93 条①「只有派驻到别家、由别的公司发薪的，才只由发薪公司担」）；8.只转一部分时款项名后缀写本笔应收未撤销的转坏账合计「（已转坏账 X 元）」，追溯详情两句并列「…Y 元记成应收由财务追；1 人已离职、X 元已转坏账」（Y 为扣掉 X 后的额，为 0 不写）（套第 94 条⑩与⑤「可只确认一部分收不回，其余继续追」）；9.撤销不通知，只在酒吧费用明细与分红单「费用·人工」行明细里写明（套第 94 条⑨）；10.转坏账记录与应收应付台账同：有应收应付查看权限且范围覆盖该综合体的能看，最高权限都能看，商户不看这张表、主理人从酒吧费用明细看到（套第 94 条套用「谁能点」「都照办」、已-11「按范围分，商户不能提」、「相关的人看得到与自己有关的、写清楚」与⑨）；11.只转一部分后员工又还钱：没转的那部分照常在应收上登记收款，最多登到剩余未收；多还的只进发薪公司账、账外处理（套第 94 条⑤「其余继续追」与⑦）；12.分红单「费用·人工」那行明细在原句后接「；其中」＋该月费用台账转坏账加回、撤销减回各行的说明与金额，没有这类行的照旧（套第 94 条⑨与⑩）。（2026-12-03 列给操作员，操作员答「开始写」；随第 395 条 18DH 做） | 18DH |
 
 第一段转正前最低池额试算与取消结算环节超池待审批：既有缺口，列入待开发清单第 75 条、随 18C 做（ENUM L52、BSM L752）。
 
@@ -14068,3 +14076,1017 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 - 复核修复（测试与文档，生产代码未动）：PayrollFinalSnapshotCommissionJdbcIntegrationTests.voidedBarCommissionIsTakenBackAtThePaidAmount 作废时把提成记录金额改成另一个数，区分「当时实发多少扣多少」与没选的「按提成全额扣」；leaveDeductsSchemeItemsOnlyAndRevocationRestoresOnlyThem 的补发单加后到卡座提成与手录提成；platform-governance PRD 两处与覆盖表 BSM-0310 行补列「全勤」；settlement-rebuild PRD 修订行改为「工资行取数与销假复算」。
 - 版本位：BSM 文件头 V0.46→V0.47，entry-registry.csv 与 authority-rule-ledger.csv 的 document_version V0.04→V0.05。
 - 18DI 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 3b5e73f1 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 7511 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2135；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-01 21:09 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DH 落地位置补记（2026-12-04）：第十八批 DH 段（batch132）实现待开发清单第 395 条其余五类追溯（支付通路费、第三方平台佣金、门票综合服务费、赠送权益预估成本、内部结算价）与卡座提成追溯扣回，并做改-3、追-127、追-172、追-175、追-180 与 CR 修改；依据第十八批裁决 89～96 与本段定稿设计（b132-audit/e1-*.json）。BSM:755 与 ENUM:57 按操作员逐字确认的追-127 句子各改一处。收尾独立复核 9 个视角共 20 条意见，逐条另派质疑者核过：成立 17 条（重要 9、次要 8）已修并先红后绿，驳回 3 条不改；没有新的待裁题。运行验收证据、终验文档在本段最后一个提交刷新。本段追加时，原台账除文档版本升一版、裁决表加第 89～96 行外，其他历史字节保持。
+
+- 18DH 落地位置补记·K1 共用框架：
+  18DH 第 395 条 K1 共用框架（E1-R1～R8、R12、R15、R16、R18、R19 骨架、R21、EC-R4 中 K1 部分）。本段增量：新增 7 个操作，迁移 V772。
+  一、改法与落地位置
+  1. 迁移 V772__retro_application_common.sql：
+     - 申请加 reason_category，状态七值（含 pending_execute、returned、abandoned）；逐笔明细加 phase，submitted、executed 两份并存。
+     - 新表：parties、events、counterparty_settlements、days、ledger、ticket_retro_deltas、settlement_bill_retro_lines 及 _months。
+     - ar_ap_items.display_label；五张配置表 activated_at 由触发器在转正时记录。
+  2. 接口与类：
+     - SettlementConfigRetroRecalculator：接口与 RetroVersion、RetroScope、RetroDocument、RetroExecution、CounterpartySettled、RetroParties 定死。
+     - SettlementConfigRetroService：submit、resubmit、withdraw、execute、registerCounterparty、abandon、detail、overview、decided。
+     - RetroGates.requireExecutable：未标最终 → 执行闸 → 付账日 → 对方结清。
+     - RetroScopes：分派与范围。
+     - RetroApplicationViews：row、detail、remaining。
+     - RetroLedger：post、reverse、adjustId。
+     - RetroCounterpartyAllocation：allocate、systemTotals。
+     - RetroNotices：afterExecute、notifyCompanyFinance、notifyEmployee。
+     - DailyCloseRetroService.list。
+     - CommissionRateRetroRecalculator 改接 RetroLedger，派驻拨付与作废冲回都走它。
+     - InternalPayDayService：ROUTE_RETRO_ADJUSTMENT、requireRetroRoute。
+     - FinanceService.requireDailyCloseInScope 改为包内可见；AR_AP_SOURCE_TYPE_LABELS 中 ticket_distribution 改为「通票分账」。
+     - ArApItemRecord.displayLabel、JdbcFinanceRepository.appendArApItem 带 display_label。
+     - EvidenceEventService：business_type=settlement_config_retro_application 平台侧可上传，收 pdf、xlsx、csv。
+  3. 契约：
+     - 新操作：settlementConfigGetRetroApplication、settlementConfigResubmitRetroApplication、settlementConfigWithdrawRetroApplication、settlementConfigExecuteRetroApplication、settlementConfigRegisterRetroCounterpartySettlement、settlementConfigAbandonRetroApplication、listDailyCloseRetroAdjustments。
+     - 改写 settlementConfigSubmitRetroApplication、settlementConfigListRetroApplications。
+     - schema：RetroApplicationRequest、RetroApplicationActionRequest、RetroCounterpartySettlementRequest、RetroApplication、RetroItem、RetroParty、RetroEvent、RetroSummary、RetroChange、RetroOriginalGroup、RetroMonth、RetroCounterparty、RetroCounterpartyDirection、RetroCounterpartySettlement、RetroDailyClose、RetroVersion、RetroOverview、DailyCloseRetroAdjustment。
+     - 付账日规则 route 枚举加 retro_adjustment。
+     - FieldLabels 与 fieldLabels.ts 同键同名补追溯键；audit-labels 补 settlement.config.retro_application.* 事件名。
+     - generate-domain-ownership-scope-audit.mjs 的 classify 加 settlement_config_retro_items 的 inherited 覆盖。
+  二、依据
+  - BSM:521「必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行，追溯的范围与影响金额逐笔留痕」；BSM:576；第十八批裁决 82。
+  - 设计 e1-common.json 各 rid，追-7、追-10、追-27、追-34、追-35、追-46、追-47、追-52、追-54、追-64、追-66、追-94，已-12、已-13、已-14③。
+  - 操作员答复，出处 b132-audit/ans-e1-20261202.md：
+    - E1-Q1「能，按登记的金额等比例分：各方按登记数（例 6500）分，差的（例 100 元）等对方补来再补」。
+    - E1-Q3「最多按系统算的分：这份最多分系统数，多出来的留在收款公司，页面写明多了多少」。
+    - RF-Q1、E1C-Q1「要登记，可以填 0 元：财务登记「对方已按此费率结过」、传对账单，登记后才能执行」。
+    - E1-Q2「最高权限可以点「不执行了」作废：申请人不能撤；由最高权限作废，留痕」，E1-Q2a「能关掉：最高权限点「不执行了」，记下操作人和时间，已分的不动，以后不再收登记」。
+  - 平台侧上传追溯凭证套已-14③「必须上传合同或凭证」，写法同锁账补录凭证 finance_locked_backfill。
+  - 前端已有、后端没有的键，后端照前端原名抄（verify-admin-result-labels 第④条「同键同名」）。
+  三、测试
+  - 新用例：RetroApplicationMigrationJdbcTests、RetroCounterpartyAllocationTests、RetroLedgerJdbcTests、RetroCounterparty395Tests、RetroRecalculatorContractTests、SettlementConfigRetroApplicationContractTests，SettlementConfigRetroApplication395Tests 随接口改并新增用例。
+  - 回归：MerchantSettlementStatementNoticeJobTests 文案改为「通票分账出账」；MerchantExpensePayrollAttachJdbcIntegrationTests 说明换成新写法；PayrollFinalSnapshotCommissionJdbcIntegrationTests 的 retro() 夹具补 reason_category、phase。
+  - 红实验共四组变异，后端全量与前端全量都绿。
+- 18DH 落地位置补记·K2 卡座提成追溯扣回：
+  【18DH 落地位置补记·K2（第 395 条 EC-R1～R6、EC-R9 本块部分、EC-R10）】
+  一、改法与落地位置
+  1. EC-R1 追溯扣回随工资分期扣（已-6，追-64）
+     - 新类 settlement.CommissionRetroRecovery：
+       - lock：与 StaffPayrollConfigurationService.lockEmployee 是同一把员工锁。
+       - open：按员工取未扣完的追溯台账行；已离职的不分月份。
+       - afterSettle：定格时结清待处理。
+     - StaffPayrollService（计算时）：
+       - 正额追溯行（少补、作废补还）照付剩余。
+       - 负额在算出可发后再扣，小费与服务费一起算进可发。
+       - 不受各类扣除合计 20% 上限。
+       - 行名：retroLabel 给 scrv_ 行写「卡座提成追溯冲回」，其余写「卡座提成追溯调整」。
+       - 来源编号：retroSource 首扣写台账行编号，以后写「编号#此前已扣分数」。
+       - 没扣完的记待处理 RETRO_RECOVERY_PENDING；HISTORICAL_PAYROLL_PENDING 不取它。
+     - 防重复扣两层：
+       - 定格时在员工锁内按指纹复核，后定格的一张得 409 PAYROLL_SOURCE_CHANGED。
+       - 现有唯一索引 uq_payroll_consumed_source 挡同一段重复扣。
+     - JdbcMerchantExpenseRepository.attachPayrollLabor：
+       - 工资单金额剔除全部追溯工资行（dc 子查询）。
+       - RETRO_ORIGIN_BAR 按明细 adjustment_ref／reversal_ref 找回原单酒吧。
+       - 执行或冲回当月在原单酒吧一次计足额（mex_arr_）。
+       - 以后从工资里接着扣的、员工调店后的都不再计。
+       - 派驻到别家挂过拨付的不记。
+  2. EC-R2 离职员工应收（已-7）
+     - CommissionRetroRecovery.bookReceivables：已办完离职结算的或离职单扣不完的，记 ar_ap_items：
+       - source_type 写 staff_retro_recovery，往来对方是员工，merchant_id 空。
+       - 到期日是下一付账日，款项名「离职员工某某的提成（卡座提成费率追溯追收）」。
+       - 逐笔来源 staff_commission_ledger，前缀 arap_src_rr_（执行时还没办离职结算）或 arap_src_rx_（执行时已离职结算）。
+       - RetroLedger 登记 adjust／collect。
+     - 触发点共四个：
+       - StaffPayrollService 定格后经 afterSettle。
+       - StaffApprovalService.applyEmploymentStatus（离职生效；零点生效认前一月）。
+       - CommissionRateRetroRecalculator.afterApply（执行时；预览不记）。
+       - reverseVoided 末尾。
+     - CommissionRetroRecovery.cancelReceivable：作废只取消未收部分，已收的由工资或补发单发回。
+     - FinanceService：来源中文名「离职员工提成追收」。
+     - 逾期欠款榜按员工单列一户，不算到酒吧名下。
+  3. EC-R3 人工成本
+     - attachPayrollLabor 的离职应收段：执行时已离职结算整笔挂应收的，记原单酒吧 mex_aer_。
+     - EntityProfitService：payroll_retro_receivable「离职员工提成追收（冲减工资）」只记在平台主体口径（platformCost）。
+  4. EC-R4 第 7、9、10 点
+     - CommissionRateRetroRecalculator.afterApply 调 bookReceivables。
+     - settledNote 现算去向：等以后工资接着扣、记成应收由财务追、已转坏账。
+     - CommissionRetroRecovery.noticeText 写四种去向，供 employeeNotice 使用。
+  5. EC-R5 作废冲回
+     - CommissionRateRetroRecalculator.reverseVoided：
+       - 逐笔补记 scrv_ 反向行，说明不露编号。
+       - 回填明细 reversal_ref。
+       - 原来挂过拨付的经 RetroLedger.reverse 反向（按原来挂没挂过判，不按今天重判）。
+       - 扣回的先 cancelReceivable。
+  6. EC-R6 工资页与员工端
+     - StaffPayrollDetail.tsx：lineSource 让追溯行显示台账说明；RETRO_RECOVERY_PENDING 不显示编号。
+     - 安卓 PayrollPresentation：commissionSourceLabel、payrollDetailText。
+     - MainActivity：提成明细按 commissionSourceLabel 分组。
+     - FinanceArApLedgerPage 的 display_label 那例归 K11。
+  7. EC-R9 本块部分
+     - OpenAPI 说明补：staffPayrollCalculate、staffPayrollSettle、staffPayrollDetail、staffPayrollDetailMine、resolveBarBillAnomaly、费用同步、主体利润成本项。
+     - audit-labels.json：staff.commission_retro.receivable_booked、receivable_cancelled、receivable_bad_debt、receivable_bad_debt_revoked 等。
+     - fieldLabels.ts：cost_type 补 payroll_retro_receivable、payroll_retro_bad_debt；source_type 补 staff_retro_recovery。
+     - 页面矩阵 ADM-FIN-001：补三个接口、finance.ar_ap.manage、evidence.attachment.create。
+  8. EC-R10 转坏账（EC-Q5a-1～10）
+     - 迁移 V777：staff_retro_bad_debts。
+     - CommissionRetroRecovery：
+       - origin：找应收原始行。
+       - writeOff：只限追溯扣回转的员工应收；随时可转、不审批；已锁定的也直接转，只追加不改锁定金额；理由必填、附件可选；可只转一部分。红冲 arap_rux_，重述 arap_rus_，逐行来源 staff_retro_uncollectible，前到后摊。
+       - revokeWriteOff：只有最高权限能撤，追加 arap_rvx_／arap_rvs_。
+       - listWriteOffs：列出转坏账记录。
+     - FinanceController：
+       - createStaffRetroBadDebt：POST /api/v1/finance/ar-ap-items/{id}/bad-debts
+       - listStaffRetroBadDebts：GET /api/v1/finance/ar-ap-items/{id}/bad-debts
+       - revokeStaffRetroBadDebt：POST /api/v1/finance/ar-ap-items/{id}/bad-debts/{bad_debt_id}/revoke
+       - 范围闸 FinanceService.requireArApScope 放在幂等之前。
+     - 失败码：VALIDATION_FAILED、AR_AP_ITEM_NOT_FOUND、AR_AP_ITEM_BAD_DEBT_NOT_ALLOWED、AR_AP_ITEM_SETTLED、AR_AP_ITEM_REVERSED、AR_AP_BAD_DEBT_REVOKED、AR_AP_BAD_DEBT_NOT_FOUND、CROSS_PROJECT_FORBIDDEN、CROSS_MERCHANT_FORBIDDEN、MASTER_AUTHORITY_REQUIRED。
+     - attachPayrollLabor：
+       - 转坏账当月在原减项所在那家加回 mex_aru_。
+       - 撤销当月减回 mex_arv_：单独一句，排在加回之后；原来加回没记上的不减。
+     - EntityProfitService payroll_retro_bad_debt：
+       - platformCost 记一句。
+       - barCost 从 expense_labor 挪出单列。
+       - 名下有酒吧的 profit() 另补派驻那部分。
+     - DividendService.computeStatement：expense_labor 明细接 DividendRepository.retroBadDebtLaborNotes 的加回／减回说明。
+     - 前端：FinanceArApLedgerPage「转坏账」按钮；FinanceRetroBadDebtPanel 记录表，最高权限可「撤销转坏账」。
+     - 不另发通知。
+  9. 取代关系：本段取代 18CR 补记里「多退超出本期可付……转 BAR_INCOME_REVERSAL_PENDING」那句的追溯行口径。台账只追加，不改旧文。
+  二、依据
+  - rid：第 395 条 EC-R1、EC-R2、EC-R3、EC-R4（第 7、9、10 点）、EC-R5、EC-R6、EC-R9、EC-R10；已-5、已-6、已-7、已-10、已-11～15、追-64、追-65。
+  - 2026-12-02 操作员答复（原文见 b132-audit/ans-e3-20261202.md、ans-e4-20261202.md）：
+    - EC-Q1「一起算进可发：例 12 月扣 2800，剩 200 下月接着扣」
+    - EC-Q3「这是两种性质啊综合扣除不超过当月薪资的20%，是指罚没就是处罚性或者员工赔偿性扣除。现在你说的这个是这个是错误发放的回扣，这回补，所以这是两个东西」
+    - EC-Q5「执行月一次减：执行当月（离职的为挂应收当月）酒吧人工一次减足额，分红跟着走；没扣到手的由发薪公司向员工追，收不回由发薪公司承担」
+    - EC-Q5a「收不回时酒吧也退回：财务确认 200 元收不回后，把 200 元加回甲酒吧确认当月的人工，分红跟着少分 200 元；只有派驻到别家、由别的公司发薪的，才只由发薪公司担」
+    - EC-Q5b「按执行当月：甲酒吧 12 月人工一次减 3,000（和在职的一样），1 月不再减」
+    - EC-Q5c「减在原单那家（甲）：甲酒吧 12 月人工一次减 3,000，分红跟着走；乙酒吧不动；以后那张账单作废、要补还给员工的 3,000 也记回甲酒吧」
+  - 2026-12-03 EC-Q5a-1～10 与套用 4 条：见 b132-audit/ans-e5-20261203.md 表中「所选（原文）」一列。
+  三、测试
+  - PayrollFinalSnapshotCommissionJdbcIntegrationTests：
+    - 分期扣：retroClawbackIsTakenMonthByMonth、clawbackLeavesRoomForPenalty、clawbackAlsoTakesTipAndServiceFee、supplementalAlsoTakes、refillNetsInSameStatement
+    - 并发：sameSegmentSecondStatementConflicts
+    - 作废冲回：voidTakesBackOverMonths；retroRowsOfEarlierMonthsArePaidInFull（scrvLineHasItsOwnName 断言）
+    - 离职：terminationTakesRetroOfLaterMonth、terminationLeftoverBecomesReceivable、sameReceivableNotTakenTwice、refillOfSettledLeaverIsPaidBySupplement、departureAfterMonthlyLocked、midnightDeparture、rehired
+  - MerchantExpensePayrollAttachJdbcIntegrationTests：
+    - 扣回与调店：dispatchedRetroNotOnHomeBar、homeBarClawbackTakenOnceInExecutionMonth、firstTakeAfterExecutionMonth、voidAfterPartialClawbackNetsToZero、transferredEmployeeChargedToOriginalBar（含分红断言）、topUpOfTransferredEmployeeChargedToOriginalBar
+    - 离职应收：leaverReceivableReducesHomeBarLabor（含分红断言）、leaverOfOtherStoreChargedToOriginalBar、inServiceLeftoverNotBookedTwice、cancelledReceivableAddsBackOnce
+    - 转坏账：badDebtAddsBackToOriginalBar、badDebtOfDispatchedPartNotAddedBack、badDebtOfSettledLeaverAlsoAddedBack、badDebtAfterTransferGoesToOriginalBar、badDebtAfterPayerChangeAddsBackWhereReduced、partialBadDebtAllocatesFrontToBack
+    - 撤销与分红明细：revokeReducesInRevokeMonth、sameMonthWriteOffAndRevokeOneSync、badDebtShownInDividendLaborLine、revokeShownInDividendLaborLine、revokeOfUnrecordedAddBackNotReduced
+  - FinanceArApRetroBadDebtTests（新）：
+    - 转坏账：lockedItemStillWrittenOff、reasonRequiredAttachmentOptional、amountValidated、partialCollectedThenWrittenOff、partialThenRestCollected
+    - 拒绝与范围：nonRetroItemRejected、settledItemRejected、noCurrentRowRejected、otherProjectForbiddenBeforeIdempotency、replayDoesNotDoubleBook、paymentAfterFullWriteOffRejected、voidAndWriteOffSerialized
+    - 撤销与列表：revokeOnlyByMaster、revokeTwiceRejected、revokeAfterFullWriteOffRestoresItem、revokeAfterRestCollected、revokeOneOfTwo、listRecords
+  - EntityTaxJdbcIntegrationTests：platformPayerReceivableReducesPayrollCost、barEntityShowsBadDebtSeparately、platformPayerAddsBackBadDebt
+  - SettlementConfigRetroApplication395Tests：
+    - 应收与预览：settledLeaverGetsReceivable、leaverReceivableNotChargedToBar、previewBooksNothing
+    - 作废冲回：voidAfterReceivableCancelsUnpaidPartOnly、voidOfCollectedReceivable、twoRetrosThenVoid、dispatchEndedSince、voidedBillReversesExecutedRetroAdjustment（改）
+    - 状态句与通知：settledNoteSaysWhereTheMoneyGoes、retroNoticesSayWhereTheMoneyGoes、writeOffShownInSettledNote
+  - 回归：PayrollWorkflowJdbcIntegrationTests、RetroLedgerJdbcTests
+  - 前端：StaffPayrollLeavePage.details.test.tsx、FinanceArApLedgerPage.test.tsx（转坏账按钮与弹框、撤销转坏账）
+  - 安卓：PayrollPresentationTest（commissionSourceLabelNamesRetroRowsByNote、retroRecoveryPendingShowsMessageWithoutLedgerId）
+- 18DH 落地位置补记·K3 门票类追溯重算引擎（前段）：
+  【K3｜E1-R9、E1-R10、E1-R4 ②、E1-R2 五；E1-R11 部分】
+  一、改法与落地位置
+  1. 差额共用件（新类 TicketRetroDeltas）
+     - FACT_DELTA：结算事实差额。冲正行按同一核销取反（'st_vs_'||verification_id）；截止为空一条不取。
+     - SNAPSHOT_DELTA：池快照差额，取「事实时刻与截止较晚者」之前执行的。
+     - insert：0 不写，同轮同目标撞主键。written：补分轮只写「目标 − 已写」。
+     - JdbcPassPoolRepository.Snapshot.asOf：只叠加执行时刻严格早于 t 的差额，预估成本与佣金版本号随差额换，原列一分不动。另有 Snapshot.plus、RetroDelta 记录（带 configId）。
+  2. 月结引擎（新类 TicketRetroEngine）
+     - TicketDistributionSettlementService.settleMonth 末尾调 replaceLines：
+       - 差额行写在执行月的单上，原月单不动。
+       - 原月写进 settlement_bill_retro_line_months 并指向原月单；平台单同样认（billScope：项目单优先，否则平台单）。
+       - 按（申请, 行类, 类别, 商户, 业态）补一条、退一条，各成一行；本单 draft/memo 行先删后写，保证幂等。
+     - TicketDistributionSettlementService.compute 第四参 retroCutoff：每份按 asOf(max(入场时刻, retroCutoff)) 取快照。figures 供引擎前后两算。
+     - 通路费差额接入在 JdbcSettlementBillRepository：新常量 ROUTE_FEE_DELTA，就地接到 sumPooledTotals、aggregateFormatRevenue、aggregateOwnCollectedFormatRevenue、aggregateSingleBarFees、aggregateExclusiveDomainShares、monthWindow。
+     - 到期未核销按业态归行：游乐、传媒（非自收）、餐饮、零售记 unverified；自收的和酒吧记 self_collected（留痕不挂往来）；其他记 income_rest。
+     - collect 分 paid、self、pending 三块。
+  3. 前面月份没出单（E1-R4 ②）：TicketRetroEngine.unsettledMonths，项目单和平台单任一有就不拦。
+  4. 过账：SettlementPostingService.postBill 调私有方法 postRetroLines，经 RetroLedger.post 和 RetroLedger.postReversal 挂往来。
+     - 冲回另记一行，款项名写「追溯冲回」。
+     - 行的往来对方定不出时整单 409 SETTLEMENT_DOMAIN_ENTITY_MISSING。
+     - JdbcSettlementBillRepository.hasUnpostedItems 计入 draft 追溯行：追溯行全过后单才置 settled。
+  5. 到期作业（E1-R2 五）：SettlementExpiryJob.expireUnverified 第一句 JdbcSettlementConfigRetroRepository.lockExecution，锁后 clockTimestamp 作 cutoff，池分摊和渠道费按 asOf(cutoff)；scheduledExpire 加 @Transactional。
+  6. 下游（E1-R11）
+     - 审阅：getSettlementBillReview（SettlementQueryService.billReview）的 BillReview 加 retroLines、retroOfThisBill。
+     - 单列表：listSettlementBills（SettlementQueryService.listBills）的 BillSummary 加 retroNetCent。
+     - 收入：EntityIncomeService.bar 加门票追溯行；platform 按 entity_id 认。
+     - 成本：EntityProfitService 加 pool_distribution_retro、channel_fee_retro，按 rl.entity_id 认，CostItem.note 写所属原月；不另加超池贴补成本项。
+     - 分红：DividendRepository.sumTicketRetroCent 与 ticketRetroNote（default 返回 0 和空串），JdbcDividendRepository 覆写，DividendService 加一行「门票追溯调整（…）」。
+  7. 迁移：无，沿用 K1 已建的表。
+  二、依据
+  设计取 b132-audit/e1-common.json 与 e1-unify.json 中 K3 块里 E1-R2、E1-R4、E1-R9、E1-R10、E1-R11 的 plan，对应裁决：
+  - 追-45、追-49～追-52、追-55、追-61、追-64、追-67、追-68、追-73、追-76、追-78、追-84、追-85。
+  - 超池贴补由娱乐平台公司出：取 2026-12-02 超池答复。
+  三、测试
+  - 新加：TicketRetroDeltasTests 四例、TicketRetroEngineJdbcTests 七例、SettlementExpiryAttributionJdbcIntegrationTests.scheduledExpireIsTransactional。
+  - 红实验：在工作树临时打掉实现取断言红，之后还原，sha1 核对一致。
+  - 全量 --fresh 0 红。
+  四、留意
+  - collect 里的 pending 一笔不分摊到单家酒吧，记 none/pooled。
+- 18DH 落地位置补记·K3 续（追溯补退另起组）：
+  E1-R13 一（追溯补退另起 rta 组）
+  改法：
+  - 追溯台账 settlement_config_retro_ledger 里 base_side='pay' 的行另成一组，组来源键 retro_adjustment。应开额＝差额行已付−冲回行已收回。
+  - 按申请、原来那类来源（冲正来源归回原名）、往来对方、我方主体、业态、商户成组，期间为执行月。
+  - 收入类型同原来那类：通票分账、通票送酒、补偿为 spv_service；域间份额与到期未核销归属按业态；派驻提成拨付为 staff_remuneration。
+  - 购方：补偿取决定的那家公司；派驻提成拨付取该酒吧及其收款主体；域间份额、到期未核销归属、通票送酒取通票收入归属主体。
+  - 票面摘要写「X追溯调整（所属 Y 年 M 月）」。
+  - 单店门票综合服务费、通票餐饮零售代付、游乐域内结算、内部价券不进。
+  - 原有 trf、lnd、stf、gcc、pds、cpf 六支排除追溯台账行。
+  落地位置：
+  - JdbcLedgerInvoiceRepository：常量 RETRO_GROUPS_SQL、GROUPS_SQL 六支 NOT EXISTS 并 UNION 接入 rta；方法 retroGroup；记录 RetroGroup。
+  - LedgerInvoiceService：generate；新私有方法 retroIncomeType、retroRemark；常量 RETRO_ADJUSTMENT、PLATFORM_BUYER_SOURCES。
+  - FinanceService.AR_AP_SOURCE_TYPE_LABELS 加 retro_adjustment。
+  - OpenAPI listSettlementInvoiceItems 追加说明句。
+  E1-R13 二（待红冲）
+  改法：
+  - 结算单分账明细与业态份额的应开额，扣本单为原月单、已过账的追溯应退：追收差额行加上冲回以前追收的冲回行。
+  - 同商户多条明细按金额从大到小扣，不扣成负。
+  - 扣后不高于已开额的不生成、列已超开，红冲或作废后按新额重开。
+  - 已超开行带说明「执行月追溯应退 X 元，对应原月单」。
+  落地位置：
+  - JdbcSettlementInvoiceRepository：常量 RETRO_RECOVERY_FROM、MERCHANT_RETRO_RECOVERY、MERCHANT_RETRO_DEDUCTION、FORMAT_RETRO_RECOVERY、FORMAT_DUE、FORMAT_RETRO_DEDUCT；方法 listMerchantShares、listFormatShares、listOverIssued；记录 OverIssuedRow。
+  - SettlementInvoiceService：OverIssuedLine.retroNote（响应键 retro_note）、私有方法 retroNote。
+  - 字段标签 FieldLabels 与 fieldLabels.ts 的 retro_note。
+  - SettlementInvoicePage 已超开行显示 retroNote。
+  - OpenAPI settlementInvoiceSummary、generateSettlementInvoiceItems 追加说明句。
+  E1-R14（商户侧）
+  改法与落地位置：
+  - 综合账单与费用总表：冲正链根行在追溯台账登记的单成一行「款项中文名（所属 Y 年 M 月）」，同时进综合账单与费用总表；作废重开后的冲正行、重述行随根行。
+    - 位置：MerchantFeeStatementService.BILL_ROWS、statement、私有方法 retroName；OpenAPI getMerchantPortalFeeStatement。
+  - 门票分账：照款项中文名显示。
+    - 位置：InternalPayableExecutionService.Execution.displayLabel（响应键 display_label）与 view；MerchantZoneSettlementsPage 门票分账列；OpenAPI listMerchantPortalTicketSettlements、getInternalPayableExecution。
+  - 出账短信：链上任一行在追溯台账的不逐笔发、不带赠饮；赠饮合计不含追溯行。
+    - 位置：MerchantSettlementStatementNoticeJob.notifyVisibleStatements，主 WHERE、carries_drinks 与赠饮合计各加 NOT EXISTS。
+  - 退租清退：该商户的追溯应收在合同链合计之外加一次，整链未付相加；逐笔抵扣也列入，已被冲正的原行不列。
+    - 位置：ContractRepository 与 JdbcContractRepository 的 sumUnpaidRetroArForMerchant、listUnpaidRetroArIdsForMerchant；ContractService.sumUnpaidArOverChain、postTerminationLedger（就地改，没加方法体）。
+  依据：
+  - 第十八批 DH 段第 395 条设计 E1-R13、E1-R14 所引操作员答复：
+    - 追-62「收到多少进清单多少」、追-160、改-6（rta 组与排除项）
+    - 追-63「已开票又要退的列待红冲」
+    - 追-116、追-69（综合账单与费用总表）
+    - 追-64（门票分账显示款项名）
+    - 追-44（出账短信由执行当天汇总通知）
+    - 追-23、追-56（退租清退含追溯应收），整链相加按 E1-R7
+  - 收入类型、购方取法沿用 290-R1、374-R1、402-R1 原口径。
+  测试：
+  - 新增 RetroInvoiceItemsJdbcTests 四例：rta 组、待红冲、不掺原组、排除项。
+  - 新增 RetroMerchantBillJdbcIntegrationTests 四例：综合账单、费用总表、门票分账、作废重开冲小（含退租仓储整链断言）。
+  - MerchantSettlementStatementNoticeJobTests 加出账短信一例。
+  - ContractServiceTests 加退租一例。
+  - 前端 MerchantZoneSettlementsPage.test、SettlementInvoicePage.test 各加一例。
+  - 旧代码上 12 条断言红，另有 1 条变异红，sha256 还原校验 OK；补丁后相关 24 个后端类与前端全量绿。
+- 18DH 落地位置补记·K3 末段（用例、契约与标签）：
+  第十八批 DH 段第 395 条 E1-R10 余下用例、E1-R11 四例、契约与标签（K3 续做最后一段）。
+  改法：本段只补用例、契约说明和字段中文名，不新增生产类、方法、接口、失败码或迁移。
+  落地位置：
+  - E1-R10 用例在 settlement 包 TicketRetroEngineJdbcTests：
+    - T2 reversalAfterRetroGetsItsOwnReversalLine：追溯后撤销，出自己的冲回行；往来款项名「通票分账（支付通路费追溯冲回）」，台账 settlement_config_retro_ledger 带 application_id 与 reverses_item_id。
+    - T3 reversalAndRetroInOneMonthNetTheSameInEitherOrder：同月先撤后追与先追后撤，净额相同。
+    - T4 entryAfterExecutionSettlesAtTheNewFigureWithoutRetroLines：执行后入场按新数结算、不出追溯行。
+    - T5 twoApplicationsInOneMonthGetTheirOwnLinesAndReversals：同月两份申请各出各的行、各冲各的。
+    - T7 deductionUndistributedAndRoundingDiffsEachGetALine：减除、未分配、尾差三栏各一行。
+    - T10 overflowGrowsAndThePartiesStillAddUpToTheTarget：超池扩大时各家仍合计到目标，self_overflow 记主体 incentive_subsidy。
+  - E1-R11 四例：
+    - 超池不重复记（用 T10 的数）overflowIsNotBookedTwiceInPlatformProfit：EntityProfitService 只记 pool_distribution_retro。
+    - 按主体归属（组合票游乐份 −9）comboAmusementRouteFeeRetroBelongsToTheAmusementCompany：EntityProfitService 的 channel_fee_retro 按受益主体认。
+    - EntityIncome 文字与金额 barEntityIncomeListsTheRetroLineInTheExecutionMonth：EntityIncomeService.bar 经 retroItems 在执行月列追溯行。
+    - 分红单行 dividendCountsRetroLinesOfConfirmedBillsOnly：JdbcDividendRepository 的 sumTicketRetroCent 与 ticketRetroNote 只计已确认单。DividendServiceTests.ticketRetroLinesAddASeparateRevenueTicketLine 覆盖 DividendService 另起 revenue_ticket 一行。
+  - 夹具：抽出 retroRoute，passTicket 委托 pass，另加 overflowTicket、figures、entity、attribute、amusementFact、reverse、lines、net、pooledNet。
+  - 契约：openapi-p0.yaml 与 openapi-p0.json 同改 description，不加操作、不改 schema。
+    - listSettlementBills：每单 retro_net_cent。
+    - getSettlementBillReview：retro_lines 与 retro_of_this_bill 字段说明。
+    - getEntityTaxProfit：cost_items 的 note，以及 cost_type 的 pool_distribution_retro、channel_fee_retro。
+  - 标签：FieldLabels（后端）与 fieldLabels.ts（前端）同键同名补 retro_net_cent、retro_lines、retro_of_this_bill、bill_month、merchant_project_id；fieldLabels.ts 的 cost_type 取值表补 pool_distribution_retro、channel_fee_retro。audit-labels.json 无新审计事件，不改。
+  依据：第 395 条 E1-R10（追溯与撤销次序、同月多份、三栏单列、超池）与 E1-R11（追-67、追-68：结算单追溯净额与审阅追溯明细、主体收入与利润、分红单行）；业务口径沿用 K3 前段已落地的实现，本段没有新增业务判断。
+  测试：
+  - 红：对新码打 A～F 六组变异，逐组断言失败，还原后逐文件 sha256 一致。T4 改用「settleUnits 不按入场那一刻的快照」作变异，因为设计稿的「asOf 全部叠加」被 factMonths 排除，不会红。
+  - 绿：定向 18 个类 179 条全绿；后端全量 7653 条 0 红；前端 typecheck 0 错、vitest 2256 条全过；verify:predeploy 通过。
+- 18DH 落地位置补记·K4 支付通路费追溯（前段）：
+  【第十八批 DH 段第 395 条 K4：支付通路费追溯、通票池类追溯共用池闸、追溯激励审批】
+  一、改法与落地位置
+  - 迁移 V775__retro_route_fee_parts：建 ticket_route_fee_parts、ticket_pooled_expiry_shares、pass_retro_incentive_applications、pass_retro_incentive_tickets；ticket_orders 加 customer_paid_at；不回填。
+  - E1-RF1（逐份分摊记账）：
+    - RouteFeeShares.shareOf 每分一份落一行，在锁内读已执行追溯差额。
+    - 落地类：SettlementSettledConsumer、PassPoolSnapshotService、JdbcPassPoolRepository。
+    - SettlementExpiryJob：到期进池份按当初同一套逐份记拆法，锁后按截止时刻读快照；非进池到期记一份。
+  - E1-RF2（只做列、类、读法）：
+    - TicketCustomerPaidAt.record 写客人付款时间。
+    - RouteFeeRetroRecalculator 列单时刻取客人付款时间，没存的取固化时刻。
+  - E1-RF3、E1-RF4：
+    - 新类 RouteFeeRetroRecalculator，方法 owns、versions、documents、nonFinalDays、executeBlockers、poolIncreases。
+    - 执行时付款与各份写差额，原单一分不动；归到各家走既有 TicketRetroEngine。
+    - 须对方结清，按登记数等比例分、补来再补；自收的全额，到期归自己的照分。
+  - E1-RF5、E1-R20：
+    - 新类 PassPoolRetroGuard，方法 blockers、overflows。
+    - 框架接口 SettlementConfigRetroRecalculator 加 poolComponent、poolIncreases。
+    - RetroGates.poolBlockers 在提交、批准、执行时统一拦（409 RETRO_NOT_ALLOWED）。
+    - 逐张逐份判、到期的份与已退票不看；池变负一律不许并列出票号；超池须有五项全同、金额够的已批追溯激励。
+  - E1-RF6：
+    - 新类 RetroIncentiveService，方法 submit、decide、list。
+    - SettlementConfigController 新增 operationId：settlementConfigSubmitRetroIncentive、settlementConfigListRetroIncentives、settlementConfigApproveRetroIncentive、settlementConfigRejectRetroIncentive。
+    - 失败码 RETRO_INCENTIVE_NOT_NEEDED、INCENTIVE_APPLICATION_NOT_FOUND、INCENTIVE_APPLICATION_NOT_PENDING、SELF_ACTIVATION_FORBIDDEN、RETRO_NOT_ALLOWED。
+    - 同步 FieldLabels、fieldLabels.ts、audit-labels.json（2 表 6 事件）、openapi-p0.yaml/json。
+  - E1-R6 激励一节：RetroApplicationViews 详情加 incentives。
+  二、依据
+  - 追-70～追-94：列单与执行、对方结清。
+  - 追-79：超池先走激励审批。
+  - 追-136：池变负不许。
+  - 裁决 82：原单不动、另记追溯记录。
+  - 2026-12-02 操作员答复：
+    - RF-Q1：录错、漏配可登记 0 元。
+    - RF-Q3：只管娱乐平台公司收款那部分。
+    - E1-Q1、E1-Q3：按登记数分，多登记留在收款公司。
+    - E1-Q4：第 75 条激励不抵，类比 ENUM:52。
+    - 「给追溯开一种激励审批……有平台审批权限的人批了，这份追溯才能提；贴的钱由娱乐平台公司出」。
+    - 「报错并列出哪几张票会变负」。
+  - 审批人取法同 DEC-R3-2026-08-04-13，不得自批，BSM:576 最高权限本人除外。
+  三、测试（均先以变异得红再绿）
+  - 新类：RouteFeePartsJdbcTests、PassPoolRetroGuardJdbcTests、RetroIncentiveJdbcTests、SettlementConfigRetroRouteFee395Tests（RF3 ①～⑰；RF4 ①②③⑬⑭⑮⑯⑰）。
+  - RetroCounterparty395Tests 加 E1-R20 接线三例。
+  - 回归 StoredValueBatchAllocationJdbcIntegrationTests、SettlementRouteFeeTwoLayerTests、PassPoolSnapshotJdbcIntegrationTests、SettlementExpiryAttributionJdbcIntegrationTests 全绿。
+- 18DH 落地位置补记·K4 末段：
+  第十八批 DH 段第 395 条 E1-RF4 ④～⑫（K4 最后一段）落地位置补记
+  一、改法与落地位置
+  1. 单店票没入场的份挂该酒吧
+     - TicketRetroEngine.collect 加参数 pendingByBar（酒吧 → 该店单店票本轮没落到事实上的份）。逐店记 pending｜merchant｜酒吧｜exclusive，通票一笔 pending｜none｜pooled 取「本轮目标增量 − paid − self − 各店之和」。
+     - RouteFeeRetroRecalculator.afterApply 计算 pendingByBar：按单取本轮写到快照与事实上的差额（ticket_retro_deltas 中 component＝route_fee、target_type 不是 payment），减去该单付款差额；以首单据的 merchantId 定酒吧。
+     - 依据：e1-common.json E1-R10 plan 四原句「单店票挂该酒吧，通票一笔 party_type=none「通票还没入场的份」」；e1-routefee.json E1-RF4 用例⑧「没入场那张挂 pending、party_type=none（单店票挂该酒吧）」；追-45。
+  2. 「后来冲回的」A 段按冲正事实写入时刻认
+     - RouteFeeRetroRecalculator.reversed 的 A 段，从按冲正事实营业时刻改为按写入时刻 created_at 判「执行后」。
+     - 原因：原核销月的单没过账时，SettlementReversedConsumer.reversalBusinessAt 会把营业时刻回填到原核销时刻，按营业时刻判会把执行后的冲正漏掉。
+     - 依据：rulings-395.md 追-17「执行时的数留着，那笔标「已冲回」，另列现在净额」（已-13「两个数都写明」、已-9「自动冲回」）；E1-RF4 五 reversed 两数口径。
+  3. RF6 控制器新注入的测试桩
+     - SettlementConfigControllerTests 的 TestBeans 补 RetroIncentiveService 桩。
+  4. 生成物
+     - 新增 4 个操作：settlementConfigSubmitRetroIncentive、settlementConfigListRetroIncentives、settlementConfigApproveRetroIncentive、settlementConfigRejectRetroIncentive。
+     - 已重生成操作验收矩阵、闭合附录、数据隔离规格、域归属 CSV，并回填入口文档基线；安全基线只动计数与 SHA 行。
+     - 本段没有迁移。
+  二、测试（SettlementConfigRetroRouteFee395Tests）
+  - ④ pooledExpirySharesFollowTheNewSnapshot：到期进池份按新快照重摊。
+  - ⑤ nonPooledExpiryGoesToItsCompanyOnTheExecutionBill：非进池到期份记执行当月单。unverified 行挂 pass_unverified_attribution，标签「到期未核销票款归属（支付通路费追溯补付）」；纯游乐的 self_collected 只留痕。
+  - ⑥ singleBarRetroLandsOnTheExecutionMonthBill：单店票追溯记执行当月单 adjust｜exclusive，挂 ticket_distribution，标签「单店门票结付（支付通路费追溯补付）」；原月单逐字不变；下月冲正出 reversal 行。
+  - ⑦ interEntityAndThreeColumns：游乐份进 inter_entity；分到 B 的第二段与未核销减除两处合计对上。
+  - ⑧ partiesAddUpAndSingleBarPendingHangsOnTheBar：三块相加等于 executed_impact_cent；单店票 pending 挂该酒吧。
+  - ⑨ raisedFeeIsCollectedSeparately：调高后追收单列 receivable ticket_distribution_recovery，标签「单店门票结付（支付通路费追溯追收）」，到期日按 retro_adjustment 付账日规则；新单照新费率结付。
+  - ⑩ reversedAfterExecutionShowsTwoNumbers：已冲回、未发生补退两个数分列，申请合计 reversed_cent 与 never_posted_cent 都对上。
+  - ⑪ 两例：
+    - executionsWaitForTheGlobalLock：两次执行互等全局锁 lockExecution。
+    - shareWaitsForTheExecutionRowLock：核销分摊 RouteFeeShares.shareOf 等 apply 的本单行锁，提交后按追溯后费率分。
+  - ⑫ rebuiltFactGetsNoDelta：rebuildMissingSettlements 补建的事实不出差额行。
+  红实验 M1～M9 均为断言失败，还原后哈希核对一致。K4 绿名单在空库上全绿；verify:predeploy 退出 0。
+  三、旁见（未改）
+  MerchantSettlementStatementNoticeJobTests（E1-R14）提交 ipdr_fixture_retro_adjustment 后不清理。同库后跑的 RetroCounterparty395Tests.payDayRuleMustBeConfiguredBeforeApproval 会红，待控制席定由哪段处理。
+- 18DH 落地位置补记·K5 第三方平台佣金追溯：
+  18DH 落地位置补记·K5（第三方平台佣金追溯＋追-71 客人付款时间写入；E1C-R1～E1C-R5 后端部分）
+  改法与落地位置：
+  1. E1C-R1：门票订单回流 createOrderSync 载荷可带 paid_at（客人在第三方平台付款成功的时刻，ISO 8601 带时区）。
+     - IntegrationOrderSyncService 取 ticketPaidAt，经 ChannelTicketIssuePort 与 TicketingChannelTicketIssueAdapter 出票时写订单客人付款时间。
+     - 只写一次；不改系统收到时刻 paid_at；晚于收到时刻的按收到时刻记。
+     - 不带或不带时区的照收照出票，该列留空，追溯范围按收到时刻判。
+  2. E1C-R2：新类 SalesChannelFeeRetroRecalculator（config_type=channel_fee、fee_layer=sales），接 SettlementConfigRetroService 追溯框架。
+     - settlementConfigListRetroApplications 列出曾经生效过的佣金版本，说明写「第三方平台佣金 · 综合体 · 平台 · 百分比或每张金额（第 N 版）」。
+     - settlementConfigSubmitRetroApplication 逐单列出已付清的第三方平台订单（document_type=ticket_order），一单一行，影响取整单扣佣金后的净额之差。
+     - 范围按客人付款时刻判，没存的按系统收到时刻判；只算没退的票。
+     - 更细的版本管着的单不动（本综合体优先于全平台，指定平台优先于其他第三方平台）。
+     - 比例与每张固定额可互换，固定额按有未退部分的票数整张算。
+     - 会让通票第一段超过可分配池或让池变负的，409 RETRO_NOT_ALLOWED。
+  3. E1C-R3：SalesChannelFeeRetroRecalculator.apply 写 ticket_retro_deltas（component=sales_fee），目标三类：
+     - 池快照 pool_snapshot；
+     - 执行时已落账的事实 settlement_fact；
+     - 还没落账的非池部分每票一行 ticket，带 base_cent。
+     - 固定额的非池剩余锚在该票最早一笔活着的核销，与月结固定额锚点一致。
+     - 进池到期份按新快照用 SettlementExpiryJob.unopenedShare 重算（pooledExpiry）。
+     - 登记数与系统数不一样的按比例分，差的补来再分。
+     - TicketRetroDeltas 加 TICKET_DELTA，insert 带 base。
+  4. E1C-R4：
+     - JdbcSettlementBillRepository.aggregateChannelRevenue 加 retroCutoff 参数与 retro_delta_cent 列：非进池行取 FACT_DELTA＋TICKET_DELTA，进池行在快照上接 SNAPSHOT_DELTA。
+     - aggregateSingleBarFees 加 retro_delta_cent；ChannelRevenue 与 SingleBarFee 加尾字段 retroDeltaCent。
+     - TicketDistributionSettlementService 各组佣金加 retroDeltaCent；PassPoolSnapshotService 加 salesChannelFeeOf。
+     - JdbcSettlementTransactionRepository 新增 findSalesFeeTicketDeltas；findExpiredUnverifiedEntitlements 的到期锚点改为费额连同追溯差额一起判，尾差那一半照旧单判。
+     - SettlementExpiryJob.addTicketRetroShares 在取到全局执行锁之后读 ticket 行，按未核销额 ÷ base_cent 摊进执行后才到期的非进池行；固定额剩余扣回原快照额。
+  5. E1C-R5（后端部分）：
+     - openapi-p0.yaml 与 openapi-p0.json：createOrderSync 载荷加 paid_at 说明；document_type 枚举加 ticket_order；settlementConfigSubmitRetroApplication 与 settlementConfigListRetroApplications 的说明加第三方平台佣金层。
+     - FieldLabels 与 fieldLabels.ts 加 customer_paid_at「客人付款时间」。
+  依据：
+  - rid：E1C-R1、E1C-R2、E1C-R3、E1C-R4、E1C-R5。
+  - 追号：追-2、追-16、追-37、追-38、追-45、追-51、追-55、追-65、追-71、追-73、追-79、追-80、追-85、追-86、追-90、追-94、追-99、追-100、追-136。
+  - 操作员 2026-12-02 答复（e1-unify.json 已答部分）：
+    - E1C-Q1：录错、漏配可登记 0 元「对方已按此费率结过」；
+    - E1C-Q3：范围按客人付款时刻，没存的按收到时刻；
+    - E1C-Q4：以后入场也按比例；
+    - E1C-Q5：固定额按票数整张算；
+    - E1-Q1：登记数与系统数不一样的按比例分、补来再分。
+  测试：
+  - 新类：ChannelCustomerPaidAt395JdbcTests、SalesChannelFeeRetro395Tests、SalesChannelFeeRetroDeltasJdbcTests、SalesChannelFeeRetroSettlementJdbcTests，夹具 SalesFeeRetroFixture。
+  - 改动：SettlementConfigRetroRouteFee395Tests 改为不认佣金层；ChannelFeeFixedAnchorReset289JdbcTests 补参。
+  - 回归：ThirdPartyPassTicketEndToEndJdbcTests、PassDomainShareInterEntityPostingJdbcTests、IntegrationServiceTests。
+  偏离设计稿：
+  - 测试里餐饮以游乐代。
+  - 固定额的非池剩余全落锚点，不按金额比例拆。
+  - 「执行后撤销锚点再核销仍只收一道」判为极端，没做。
+- 18DH 落地位置补记·K6 赠送权益预估成本追溯：
+  18DH 落地位置补记·K6 赠送权益预估成本追溯（第 395 条 E1-GC-R1～E1-GC-R4，E1-GC-R6 的后端部分与 V776）
+  改法与落地位置：
+  一、迁移 V776__pass_gift_cost_retro.sql，只加不改，无存量回填。
+  - pass_gift_cost_configs 加 ticket_gift_amount_min_cent、ticket_gift_amount_max_cent 与 CHECK chk_pgc_bounds。本段只建列，写入与校验归 E1-GC-R5。
+  - pass_gift_cost_variance_ledger 加 retro_application_id：空＝平时月结行，非空＝该追溯申请在执行当月补记的一笔。
+  二、新类 settlement.PassGiftCostRetroRecalculator（config_type=pass_gift_cost，document_type=pass_pool_snapshot，差额组件 gift_cost）。
+  - versions、version：申请时那一版，等批期间被替换的照申请版执行。
+  - documents：
+    - 一票一行。卖票时刻＝客人付款时刻，没存的取出票写快照那一刻。
+    - 按营业日、启用时刻、勾选综合体筛（RetroScope）。
+    - 现归版本取 JdbcSettlementConfigRetroRepository.governingConfigs，更细的版本管着的票不列。
+    - unitStates 按人份×次，只列已入场与没入场还能来的份。
+    - 影响＝该票剩余可分配池之差（Snapshot.asOf 含此前全部已执行追溯）。
+  - 按件计：InternalSettlementPriceResolver.byItemGiftCostCent 三参重载，按出票时发出的平台出资赠送件数×可用次数，乘卖票那一刻有效的内部结算价。三次票按 3 杯算，只改追溯，平时预扣不在本段。
+  - nonFinalDays：按综合体×卖票营业日。
+  - executeBlockers：并上 TicketRetroEngine.unsettledMonths。
+  - poolComponent、poolIncreases：接 PassPoolRetroGuard。池变负一律 409 RETRO_NOT_ALLOWED 并列票号；超池须有五项全同的已批追溯激励，批准与执行时在全局执行锁后再核。
+  - apply：锁快照写 ticket_retro_deltas，快照不改。
+  - afterApply：TicketRetroEngine.collect。
+  - 另有 reversed、settledNote。
+  三、新类 settlement.PassGiftCostRetroVariance：
+  - replace：按申请×规则与本单已记净额比，先全额反向再写新数，只插不改，重跑不增行。
+  - diffs：取 TicketRetroEngine.AppMonthDiff 前后两份 giftCostByConfig 之差。
+  - replaceInternalPricePaid：内部结算价追溯的实付调整，预扣 0。调用方是 E1P-R7。
+  四、改动的已有类：
+  - TicketRetroEngine.replaceLines：返回 AppMonthDiff，差额行与冲回行都带前后两份数。
+  - TicketDistributionSettlementService.settleMonth：在 replaceLines 后调 PassGiftCostRetroVariance.replace。
+  - JdbcSettlementBillRepository.findVarianceNetByBill：只取平时行。
+  - JdbcSettlementBillRepository.listBills：赠付差额只计平时行，新增 gift_retro_adjust_cent；BillSummary 加 giftRetroAdjustCent。
+  五、契约（yaml 与 json 同改，操作数不变）：
+  - listSettlementBills 说明补 gift_retro_adjust_cent。
+  - RetroItem.document_type 加 pass_pool_snapshot。
+  - settlementConfigSubmitRetroApplication 说明补本类单据口径与两种 409 RETRO_NOT_ALLOWED。
+  - FieldLabels、fieldLabels.ts 加 gift_retro_adjust_cent「赠付追溯调整」、retro_application_id「追溯申请」。
+  依据：
+  - 分组设计 e1-giftcost.json 的 E1-GC-R1～R4、R6。
+  - rulings-395.md：追-76「票上原数不动，另记差额补退各酒吧」，追-133「没用的不列，来 2 人只列动钱那半」，追-134「执行当月补一笔调整」，追-142「算 3 杯」。
+  - 操作员 2026-12-02 答复：
+    - GC-Q2，原话见 ans-e1-20261202.md：「有平台审批权限的人批了，这份追溯才能提；贴的钱由娱乐平台公司出」。
+    - SP-Q2，原话见 ans-e2-20261202.md：「记进『通票赠送预扣实付表』执行当月的实付一笔调整，预扣不动」。
+    - SP-Q2 反方向，见 ans-e3-20261202.md：「同表记负数」。
+  测试：
+  - 新用例 PassGiftCostRetroJdbcTests ①～㉒，其中 ⑩㉑ 按池之差、与 E1-Q4 类比，GC-R2 ⑬ 测 replaceInternalPricePaid。先红（旧码与三组定点变异）后绿。
+  - 回归 SettlementPassPerTicketEngineTests、SettlementGiftCostS6Tests、SettlementGiftVarianceS7Tests、PassPoolSnapshotJdbcIntegrationTests、SettlementPoolTrialJdbcIntegrationTests、EntityTaxJdbcIntegrationTests 全绿。
+  - TicketRetroEngineJdbcTests 清场改用 AppendOnlyTestBypass.updateOnTable，摘 pass_gift_cost_variance_ledger 自己的触发器。
+  - 后端全量、前端全量与 verify:predeploy 全绿。
+- 18DH 落地位置补记·K7 通票池不变负闸与预估成本上下限：
+  第十八批 DH 段第 395 条 K7：通票池不变负闸、预估成本上下限
+  E1-GC-R5 全部实现。佣金组 E1C-R6、服务费组 SVC-R13、内部结算价组 E1P-R10 并入本条，只留指引；PassPoolTrialService.channelFeeTrial、serviceFeeTrial、InternalPricePoolGuard 与 CHANNEL_FEE_POOL_NEGATIVE、PASS_SERVICE_FEE_POOL_NEGATIVE、INTERNAL_PRICE_POOL_NEGATIVE 都不建，失败码统一为 409 PASS_POOL_NEGATIVE。
+  一、上下限
+  - SettlementConfigWriteRequests.PassGiftCostRequest 末尾加 ticketGiftAmountMinCent、ticketGiftAmountMaxCent，保留 8 参兼容构造。
+  - SettlementConfigWriteService.savePassGiftCost：
+    - 按票计时整额、下限、上限三项必填，且 0≤下限≤整额≤上限，否则 400 VALIDATION_FAILED「按票计须同时填写赠送整额、下限、上限，满足 0 ≤ 下限 ≤ 整额 ≤ 上限」；
+    - 按件计带任一项 400「按件计由票面推导，不填整额与上下限」。
+  - JdbcSettlementConfigWriteRepository.upsertPassGiftCostDraft：INSERT 与 ON CONFLICT SET 写两列；待复核草案摘要加「下限 X 元 上限 Y 元」；审计 metadata 加 ticket_gift_amount_min_cent、ticket_gift_amount_max_cent。
+  - 库列与 CHECK chk_pgc_bounds 沿用 K6 的 V776。
+  - 契约 settlementConfigUpsertPassGiftCost 请求体加两字段。
+  - FieldLabels 与 apps/web fieldLabels.ts 加「赠送整额下限」「赠送整额上限」。
+  二、试算件
+  1. ticketing 包新接口 PassPoolFloorPort.requireNonNegative(projectId, ticketTypeId, change)。
+  2. settlement 包新类 PassPoolFloorGuard 实现它：
+     - 在 TransactionTemplate PROPAGATION_NESTED 保存点里 setRollbackOnly 后先跑 change，按现在试一次；
+     - 再把待生效的赠送权益预估成本、渠道费两层、门票综合服务费、内部结算价目录行按生效日依次临时转正（同日按批准先后），每个生效日各试一次；
+     - 回滚保存点。
+  3. 有负数时抛 409 PASS_POOL_NEGATIVE「按这个改动，以下通票最不利的一张票可分配池会变成负数，不能改：票名（综合体名或全平台，最低实付 X 元，池差 Y 元，自 某日起）；…」。同票种同综合体只写最早那天，最多列 5 个，其余写「等 N 个」。
+  4. PassPoolTrialService 新公开方法 negativePools(projectId, ticketTypeId, day)：
+     - 受试条件同 trial（暂停售卖的已发布票照算）；
+     - 票种属几个综合体就逐个试；
+     - 最不利一份池抽成私有方法 lowestUnitPool，与 trialOf 共用，ENUM:52 同口径。
+  5. 试算范围：
+     - PassPoolFloorGuard.requireConfigRow：赠送预估成本按项目×票种；渠道费按项目、票种不限；服务费按项目×票种，带商户的不试（通票取服务费时商户为空）。
+     - requireDraft：change＝scheduleSingleRowDraft。
+     - requireCatalogDraft：change＝scheduleInternalPriceItemDraft，范围不限。
+  三、入口（预览与到日自动转正不调）
+  1. settlementConfigUpsertPassGiftCost、settlementConfigUpsertChannelFee、settlementConfigUpsertComprehensiveServiceFee：SettlementConfigWriteService.savePassGiftCost、saveChannelFee、saveComprehensiveServiceFee 加 @Transactional，落草案后调 requireDraft。
+  2. settlementConfigActivateDraft：
+     - activateDraft 默认分支在 scheduledActivation.schedule 之前调 requireDraft，以批准那一刻为准；
+     - 内部结算价经 activateInternalPriceItem→activateCatalogDraft，在 scheduleInternalPriceItemDraft 之前调 requireCatalogDraft。
+  3. settlementConfigUpsertInternalPriceItem：saveInternalPriceItem 落草案后调 requireCatalogDraft。最高权限本人提交不在这里调，只在 activateCatalogDraft 试一次。
+  4. settlementConfigArchive：archive 在 softDeleteSingleRow 之前调 requireConfigRow，change＝该软删。下线特例回落到更粗的版本也试，套追-136「配置和申请时就拦」。
+  5. publishTicketType、approveSupervisorReview：TicketTypeRuleVersionService 字段注入 @Autowired(required = false) PassPoolFloorPort。
+     - submit 在 writeOpen 之后、建复核单或最高权限本人套用之前试，change＝apply 本版、范围＝该票种；
+     - decided 批准分支在 apply 之前再试；不过时复核单不批、版本仍待审。
+  6. unarchiveTicketPriceRule、unarchiveTicketType：TicketingService.unarchivePriceRule、unarchiveTicketType 的写闭包在恢复之后调 requireNonNegative(null, 票种, 空改动)，不过就整笔回滚（BSM:569 存档只是售卖开关）。TicketCatalogService 不动。
+  7. OpenAPI 上述十个操作的 description 补 409 PASS_POOL_NEGATIVE 一句。本段新增操作 0 个、新迁移 0 个。
+  四、与设计稿的差别（技术选择）
+  1. negativePools 返回 NegativePool 记录（票种、票名、综合体、最低实付、池、日），不是 List<String>；文案由 PassPoolFloorGuard 拼，便于取同票种同综合体最早那天。
+  2. 内部结算价待生效行用 promoteScheduledSingleRow(INTERNAL_PRICE_ITEM)，只翻目录行，不用 promoteScheduledInternalPrice。原因：后者会把价传播进业务快照，0 价草案遇券引用会撞 chk_vd_internal_price（InternalPriceCatalogJdbcIntegrationTests 回归实见）；而试算只按目录生效价 findActiveCatalogPrice 取价。
+  3. 外层事务已标只回滚（同一事务里前面已有失败）时建不了保存点，PassPoolFloorGuard.requireNonNegative 直接不试，因为这次改动不会落库。回归里多个 @Transactional 用例实见 CannotCreateTransactionException。
+  4. 设计里用例 a 写「池差 1.00 元」，但 3424 时池为 −1 分，显示「池差 0.01 元」，按实算改了断言。
+  5. 全量后端没有旧夹具因新闸 409，附三追-107 的改夹具未触发。只因上下限必填，补了 SettlementConfigWriteJdbcIntegrationTests、SettlementConfigEffectiveDateJdbcIntegrationTests 的按票计夹具。
+  五、依据
+  - E1-GC-R5（b132-audit/e1-giftcost.json）。
+  - 追-136「配置和申请时就拦，补上下限」（引自 b132-audit/blocked-w3-20261202.md）。
+  - 2026-12-02 GC-Q1 所选「这次都拦：改票价、活动价、上架票种、调渠道费、服务费、内部结算价时都试算，会让通票池变负的不让改」（b132-audit/ans-e1-20261202.md）。
+  - ENUM:52 试算口径。
+  - BSM:521「未填写上下限的参数不得上线」。
+  - BSM:569。
+  六、测试
+  PassPoolFloorGuardJdbcTests：
+  - giftCostThatTurnsTheLowestPoolNegativeIsRejected
+  - archivingTheTicketSpecialFallsBackToTheCoarserVersionAndIsTried
+  - bothChannelFeeLayersAreTried
+  - serviceFeeIsTriedExceptMerchantScopedRows
+  - internalPriceOfAByItemGiftIsTried
+  - scheduledVersionsAreStackedByEffectiveDate
+  - approvalOfAGiftCostDraftIsTriedAgain
+  - publishingAndRepricingAPassAreTried
+  - approvalOfARuleVersionIsTriedAgain
+  - restoringAPriceRuleOrAPassToSaleIsTried
+  - ticketAmountModeNeedsBothBoundsAroundTheAmount
+  - databaseKeepsBoundsPairedAndOnlyForTicketAmountMode
+  红实验三组（旧码、漏三处入口、不叠待生效）均断言红，还原核哈希一致；全量后端 0 红。
+- 18DH 落地位置补记·K8 门票综合服务费追溯：
+  【第十八批 DH 段第 395 条 K8 门票综合服务费追溯：SVC-R1～R8、R10，R9 后端接口，R12 后端与契约，R11 只留指引】
+  改法与落地位置：
+  一、SVC-R1：迁移 V773__retro_service_fee（本段迁移号）
+  - 新表 single_bar_service_fee_ticket_retros：一张票一次追溯一行，影响为 0 的也记（追-38）。主键为票＋申请，fee_cent≥0，locks_month_cap 默认假。complex_app 只授 SELECT/INSERT，收回 UPDATE/DELETE。
+  - single_bar_service_fee_adjustments 加 retro_application_id、supplement_item_id、supplement_cent、reopened_cent、retro_due_item_id、retro_due_cent、carried_cent；created_at 默认 clock_timestamp()。
+  - single_bar_service_fee_months 加 posted_retro_cent。
+  - 研发阶段不回填（UD-07）。依据：追-2、追-38、追-111、追-113、追-117、追-119、追-124、追-125。
+  二、SVC-R2：取数与执行
+  - 取数：SingleBarServiceFeeService 的 MONTH_TOTAL_FROM、MONTH_TOTAL、MONTH_BASE、MONTH_RETRO、MONTH_SEPARATE、MONTH_CARRIED 与 monthRetro。
+    - 每张票取最新一次追溯的费；没追溯过的取售出时锁定的费。原票行不改（裁决 82）。
+    - 月封顶随该月第一张票：第一张已退也照换，第一张不在范围内的封顶不动（追-117）。
+  - cut 从 onRefunded 抽出：写冲正行、重述行，并给重述行抄一份付款时点（internal_payable_schedules），付款日与异议截止用原来的（追-122）。退票冲小与追溯冲小共用。
+  - 执行在 SingleBarServiceFeeRetro.apply：
+    - 已出账没付的：作废重开（追-119，操作员选 C）。部分付的只搬没付部分。
+    - 已付清的：另挂补收。
+    - 调低的：先冲没付部分，冲不完列应退（追-120、追-121）。
+    - 0 元没挂过账单、单子已结清的月：照挂（追-110）。
+    - 没出账的月：不写台账，并进当月账单。
+  三、SVC-R3：重算器 ComprehensiveServiceFeeRetroRecalculator
+  - configType comprehensive_service_fee；keepsUnchanged；poolComponent service_fee。
+  - versions、version 与 E1-R2 同口径（追-32）。
+  - 版本写了酒吧的走 SingleBarServiceFeeRetro.documents：一个计费月一行（single_bar_service_fee_month）；范围按客人付款时刻所在的酒吧营业日（追-70～追-72）；具体度按追-37、追-38；差 0 的月照列（追-109）。
+  - nonFinalDays：单店只查该酒吧；通票查有单据的综合体卖票日（追-19、追-75）。
+  - settledNote、merchantNotice（追-44、追-65）。
+  - 共用文件只加两处：SettlementConfigRetroRecalculator 的默认方法 merchantObjectionDeadline，以及 RetroNotices 执行后通知里调用它（追-122）。
+  四、SVC-R4：没出账的月
+  - SingleBarServiceFeeService.markPosted 过账时记 posted_retro_cent（追-111）。
+  五、SVC-R5：退票
+  - SingleBarServiceFeeService.onRefunded 按追溯后的逐票费与封顶回算，追溯那部分记 carried_cent，算退票当月（追-123、追-124）。
+  - 补收或重开的账单里已付的追溯部分，经 reverseRetro 调 RetroLedger.postReversal 记「追溯冲回」（追-113）。
+  - SVC-Q1（追溯调低已退后又整张退票）2026-12-02 已列为极端，按地图 755「只登记尚未被既有记录覆盖的差额」记一行。
+  六、SVC-R6：商户可见
+  - MerchantFeeStatementService：门票综合服务费名目带 SingleBarServiceFeeRetro.billNote 旁注，写「重开在某月账单」或「其中追溯补收/减收 x 元」。BILL_ROWS 的退票应退关联排除追溯行（追-111、追-119）。
+  - MerchantSettlementStatementNoticeJob：origin_item_id 非空的单店服务费行不再发出账短信（追-116）。
+  七、SVC-R7：分红与经营主体损益
+  - SingleBarServiceFeeService：barTotal 扣 MONTH_CARRIED；新增 barRetroIncluded、barRetroLines、monthRetros。
+  - DividendRepository、JdbcDividendRepository：listSingleBarServiceFeeRetro、sumSingleBarServiceFeeRetroIncludedCent。
+  - DividendService：追溯部分单列 expense_ticket_service_fee 行，写所属月，负数照加回；说明写「其中追溯」。
+  - EntityProfitService：cost_type expense_ticket_service_fee_retro。
+  - EntityIncomeService：「单一酒吧门票综合服务费追溯调整/冲回（所属某月）」。
+  - 依据：追-59、追-61、追-114、追-115、追-124。
+  八、SVC-R8：开票（追-62、改-6）
+  - JdbcLedgerInvoiceRepository：
+    - 新增 SBF_COLLECTED（该月已收）。
+    - 单店组应开额改为 MONTH_TOTAL − MONTH_SEPARATE。
+    - 新增 sbfr 组，ledger_source 为 single_bar_service_fee_retro：期间为执行月；应开额为该月已收先抵原账单后余下的部分，最多到补收额。
+    - serviceFeeBillingMonth 按组的项目取（tenant-isolation 门禁要求）。
+  - LedgerInvoiceService：SERVICE_FEE_RETRO，remark「单店门票综合服务费追溯补收（所属某月）」。
+  - FinanceService：来源名。
+  九、SVC-R9 后端（追-125）
+  - 调用链：SettlementConfigController.listRetroServiceFeeTickets → SettlementConfigRetroService.serviceFeeTickets → ComprehensiveServiceFeeRetroRecalculator.tickets → SingleBarServiceFeeRetro.tickets。
+  - operationId 为 settlementConfigListRetroServiceFeeTickets。已执行的读逐票记录；没执行的现算、不落库。
+  - 前端组件与页面矩阵 ADM-STL-001 随前端段。
+  十、SVC-R10：通票（PassServiceFeeRetro）
+  - 方法：documents、refundedSlots、pool、nonFinalDays、executeBlockers、poolIncreases、apply、afterApply、reversed。
+  - document_type 为 pass_pool_service_fee；只算没退的人份（追-16）。
+  - 只记 ticket_retro_deltas（component service_fee、target pool_snapshot），快照一分不动（追-76）。差额随执行月分账单补退各酒吧（追-65）。
+  - 池闸接共用的 PassPoolRetroGuard（追-79、追-136）。
+  - 原来就超池、追溯后要多贴的增加部分也须已批追溯激励：按任务书 green 行「submitBlockers ③ 按 E1-Q4 类比」，套 b132-audit/ans-e2-20261202.md 的 E1-Q4。
+  十一、SVC-R11
+  - 只在 ComprehensiveServiceFeeRetroRecalculator 类注释留指引：上架闸归 EC-R7；SettlementSettledConsumer 的专属有价权益那支照留（追-127、追-128）。
+  十二、SVC-R12：契约与标签
+  - 追-129 不加代码，只加守住用例。
+  - 契约：
+    - 新增 1 个操作与 2 个 schema（RetroServiceFeeTicket、RetroServiceFeeTicketPage）。
+    - RetroItem.document_type 加两值。
+    - 7 个操作说明各补一句：settlementConfigSubmitRetroApplication、settlementPostBill、listSettlementInvoiceItems、getMerchantPortalFeeStatement、listMerchantPortalTicketSettlements、confirmTicketRefundPayout、getEntityTaxProfit。
+  - FieldLabels 与 fieldLabels.ts 补本组字段键。
+  - PRD 与设计文档改写、html-prd-coverage.csv 不在本块；三份 HTML 未动。
+  依据出处：
+  - 追-NN：biz-review/ans-zhui-20261201.md 与 b132-audit/rulings-395.md。
+  - E1-Q4：b132-audit/ans-e2-20261202.md。
+  - SVC-Q1：rulings-395.md 2026-12-02 条。
+  测试：
+  - 新增：SingleBarServiceFeeRetroMigrationTests；SettlementConfigRetroServiceFee395Tests（SVC-R2～R6、R9）；PassServiceFeeRetroJdbcTests（7 例）；DividendJdbcIntegrationTests.negativeRetroIsAddedBack；VoucherSettlementTurnoverRentJdbcTests.barTicketMoneyAndRetroServiceFeeNeverEnterTurnoverRent（追-129 守住例，旧码本来就绿，设计内）。
+  - 先红：其余 44 例在旧码上全是断言失败。
+  - 再绿：后端全量与 verify:predeploy 均绿。
+  - 回归：SingleBarServiceFeeJdbcIntegrationTests、LedgerInvoiceItemsJdbcTests、PassShareInvoiceItemsJdbcTests、InternalExchangeInvoiceItemsJdbcTests 原断言不改，全绿。
+- 18DH 落地位置补记·K9 内部结算价追溯（前段）：
+  18DH 落地位置补记 · 第 395 条 K9 内部结算价追溯（E1P-R1～R9 中本块已落部分；新增接口操作 0 个；三份 HTML 不动）
+  E1P-R1（依据：改-3、追-153、追-170、追-172、追-175、追-176、追-177、追-194）
+  - 迁移 V774__internal_price_retro。
+  - voucher_instances 加 settlement_price_cent、settlement_catalog_entry_id、settlement_issue_date（chk_vi_price_lock）。
+  - voucher_redemption_records 加 business_date、payer_entity_id（只在 INSERT 时写）。
+  - internal_price_catalog 加 pack_quantity。
+  - 新表 internal_price_retro_costs（追溯差额由哪家公司承担）、internal_price_retro_reversals（逐笔冲回，一笔只冲一次）。
+  E1P-R2（依据：改-3、追-153、追-170、追-175）
+  - 新类 voucher.VoucherSettlementPrice、customer.PointsSettlementCenter。
+  - VoucherService 发券锁价；redeemVoucher 按锁定价结（被已执行追溯列过的按追溯后的价），营销赠券照旧按核销时的价。
+  - VoucherRepository、JdbcVoucherRepository：insertRedemption(entry, businessDate, payerEntityId)、findActiveCatalogPack。
+  E1P-R3（依据：追-172，SP-Q1「件数不可改」）
+  - SettlementConfigWriteRequests、SettlementConfigWriteService、JdbcSettlementConfigWriteRepository 支持 pack_quantity。
+  - 失败码：settlementConfigUpsertInternalPriceItem 加 CATALOG_ITEM_PACK_IMMUTABLE；createVoucherDefinition 加 VOUCHER_CATALOG_PACK_MISMATCH。
+  E1P-R4（依据：追-12、追-66、追-155，第 355 条口径）
+  - 新类 settlement.InternalPriceRetroRecalculator：config_type 为 internal_price_item，feeLabel 为「内部结算价」。
+  - 方法：versions、version、visibleTo、documents（先锁原单再取六类单据）、nonFinalDays、apply、afterApply、reversed、settledNote、notes。
+  - SettlementConfigRetroService 新增私有方法 visible，只对 internal_price_item 生效：版本看不到的申请，列表不列、详情 404。
+  - RetroApplicationViews.reversedNote 有说明时用说明。
+  E1P-R5（依据：追-52、追-53、追-54、追-144、追-157、追-158、★追-161、追-176、追-181、追-182）
+  - 新类 settlement.InternalPriceRetroPosting：ref、post。
+  - 每份申请按「店×单据类型×出钱公司×正负」各合并一行。送酒与券的到期日照原单写死、不写付账日固化行；指定店套餐、游乐、补偿走 RetroLedger 追溯补退规则。
+  - 餐饮零售有价的指定店套餐另挂城市项目公司代付层（pass_domain_direct_settlement）。
+  - 城市项目公司定不了时，settlementConfigSubmitRetroApplication、settlementConfigResubmitRetroApplication、settlementConfigExecuteRetroApplication 报 409 SETTLEMENT_DOMAIN_ENTITY_MISSING。
+  E1P-R6（依据：追-177，K12「退票只冲指定店套餐、两层都冲」）
+  - InternalPriceRetroPosting.onReversed（VerificationReversedEvent）、onRefunded（TicketRewardFacts.Refunded）、reverseAll、cancelCompensation、reversed。
+  - reverseTicketVerification、resolveTicketVerificationAnomaly、confirmTicketRefundPayout 的说明补「已执行的内部结算价追溯差额同步冲回」。
+  E1P-R7 部分（依据：追-61、追-139、追-175、追-176；SP-Q2 类比追-134「执行当月补一笔调整」）
+  - 新类 settlement.InternalPriceRetroAmounts：cost、pointsVoucherCost、giftPaidByApplication。
+  - EntityProfitService.platformCost 加 internal_price_retro（note 写所属原月）、points_voucher_settlement。
+  - TicketDistributionSettlementService.settleMonth 调 PassGiftCostRetroVariance.replaceInternalPricePaid，预扣不动。
+  E1P-R9 契约部分（依据：追-66、追-182）
+  - RetroItem.document_type 加六个值。
+  - 主体利润操作的 cost_type 说明加两项成本。
+  - FieldLabels、fieldLabels.ts 加 pack_quantity「每份件数」；fieldLabels.ts 加 cost_type 两项中文。
+  测试
+  - 新用例：InternalPriceRetroMigrationJdbcTests、VoucherIssuePriceLock395Tests、VoucherDefinitionPack395Tests、InternalPriceCatalogJdbcIntegrationTests.packQuantityIsFixedPerItem、InternalPriceRetro395Tests、InternalPriceRetroPosting395Tests、InternalPriceRetroReversal395Tests、InternalPriceRetroDownstream395Tests（③④⑧）。
+  - RetroRecalculatorContractTests 收紧为 feeLabel 恰为六个。
+  - 每类都做过变异实验先红、还原后绿；后端 --fresh 全量 0 红，verify:predeploy 绿。
+- 18DH 落地位置补记·K9 续一：
+  18DH 第 395 条 E1P-R7 剩余部分（追-59、追-61、追-63、追-67、追-68、追-179）落地位置：
+  ① 分红与主体收入（追-59、追-61、追-179）
+  - InternalPriceRetroAmounts.merchant(merchantId, moneyKind, from, to)：追溯台账 settlement_config_retro_ledger 联 ar_ap_items，按店家、money_kind、accounting_period 取带符号净额（payable 为正），所属原月取自 original_months。
+  - DividendService.computeStatement：门票段新增 revenue_ticket 行「通票指定本店套餐的内部结算价追溯调整（所属 …）」，取 exclusive_item；游乐段新增 revenue_amusement 行「游乐入场内部结算价追溯调整（所属 …）」，取 amusement_entry。计执行或冲回当期，原行不动。
+  - EntityIncomeService.income 经私有方法 internalPriceRetro，在 game、ticket 两类各列一条 IncomeItem。送酒不进主体收入。
+  ② 发票待红冲（追-63「已开票又要退的列待红冲」）
+  - InternalPriceRetroAmounts.LIVE_COLLECT 与 collected：取已执行、追收、已挂账、申请 executed、没冲回（internal_price_retro_reversals 无记录）的追溯明细，按原月合计。「申请 executed」用 EXISTS 子查询判定。
+  - JdbcLedgerInvoiceRepository.GROUPS_SQL：pds 支减送酒追收；cpf 支减补偿追收，按决定补偿的公司（amusement_compensation_fulfillments.bearer_company_id）配对。
+  - JdbcSettlementInvoiceRepository.MERCHANT_RETRO_RECOVERY 并入通票指定本店套餐追收，供 listMerchantShares 与 listOverIssued 共用。
+  ③ 用例⑥：只加测试，不改代码。原月账、原单各数不变。
+  ④ 审阅页（追-67、追-68）
+  - InternalPriceRetroAmounts.byProvider 返回 ProviderRetro，InternalPriceRetroAmounts.ofBill 返回 RetroOfBill，由 SettlementQueryService.billReview 接入。
+  - BillReview 新增 internalPriceRetroByProvider、internalPriceRetroOfThisBill。
+  - operationId getSettlementBillReview 的描述补了 internal_price_retro_by_provider（merchant_id、merchant_name、gift_drink_retro_cent、exclusive_item_retro_cent）与 internal_price_retro_of_this_bill（application_id、bill_month、merchant_id、merchant_name、impact_cent）。
+  - FieldLabels 与 fieldLabels.ts 在 retro_of_this_bill 后紧接加了 4 个标签。
+  无迁移，无新接口。
+  测试在 InternalPriceRetroDownstream395Tests：
+  - dividendLinesInExecutionMonth、incomeItemsInExecutionMonth、invoiceDrinkPendingRedReversal、invoiceCompensationAndExclusiveAndOthersStayOut、reviewShowsRetroByProviderAndOnOriginalBill：旧码下断言红，新码下绿。
+  - originalFiguresUntouched 是守卫用例，旧码与新码下都绿。
+- 18DH 落地位置补记·K9 续二：
+  18DH 落地位置补记·第 395 条 K9 之二（E1P-R8 追-180；E1P-R4 ③ ⑪、E1P-R5 ⑤续 ⑧、E1P-R6 真实入口与 ⑦ 补测）
+  **E1P-R8 改法**
+  - 非酒吧商户营业额抽成里，商户收到的四类对方追收不再从收回当月基数直接减：ticket_distribution_recovery、compensation_fulfillment_recovery、amusement_domain_settlement、partner_voucher。
+  - 改为找原来付给该商户的那笔应付及其各笔付款，按原付款所在月快照的档位与费率原额冲回。
+  - 追溯补付照旧，按实际付款当月进基数、走当月档位。
+  **E1P-R8 落地位置**
+  - 新类 finance/VoucherRecoveryRows，静态方法 list(NamedParameterJdbcTemplate, merchantId, from, toExclusive)。
+    - 逐笔找原应付及份额，五种来源：
+      - 追溯冲回：settlement_config_retro_ledger entry=reversal 的 reverses_item_id，全额。
+      - 追溯追收：entry=adjust，按 settlement_config_retro_items 已执行明细找各原单应付，份额为负影响之和。
+      - 月结撤销追收：settlement_item_recoveries 逐个原月结算单，取同商户 exclusive_full 明细应付。
+      - 补偿已付追收：冲正行的 origin_item_id。
+      - 游乐跨月追收：amusement_domain_settlement_lines 的 reversed 行，找同核销 settled 行的应付。
+    - 再按原应付各笔 ar_ap_payments 的占比拆成整分，末笔补差，出 TurnoverSourceRow(kind=voucher_recovery)。
+    - 找不到原付款的出 voucher_settlement 负额，在收回当月减。
+  - JdbcFinanceRepository.listSettledVoucherSettlementRows：SQL 只留应付一半，并上 VoucherRecoveryRows.list。FinanceRepository 同名方法与 TurnoverSourceRow 的 javadoc 同改。
+  - FinanceService.calculateTurnoverRent 非酒吧分支：
+    - voucher_recovery 进 refunds；voucher_settlement 付款写 turnover_rent_sale_snapshots 快照；saleKindOf 加 voucher_recovery 映射到 voucher_settlement。
+    - 之后走第 155 条已有机制：同月的从原笔减；以前月的按原月快照档位原额冲，挂 turnover_rent_reversal 应付，一笔一行。
+    - 原月按保底收租的不冲。
+    - 原月未出账报 409 TURNOVER_RENT_ORIGIN_UNBILLED，文案改为「退款或追收所属原账期 … 的营业额抽成尚未出账，请先出原账期」。
+  - finance/dto/TurnoverRentBillRequest 注释，以及 billTurnoverRent、generateContractRentBill、generateContractPeriodBills 三个操作的 description 各改一句。
+  - 本块无新增操作、无新迁移。
+  **E1P-R8 依据**
+  - ENUM:257：「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回，不按冲正发生当期的档位与费率重算」。
+  - 追-180 操作员答复（b132-audit/rulings-395.md 追-180 行）：「补按当月档，退按原月档（现在别的追收都按当月冲，要改就一起改）」。
+  - 原月按保底不冲，套第十八批裁决 36（「按保底收的月份不冲」）。
+  - 服务费、酒吧门票钱不进抽成，照追-129。
+  **E1P-R8 测试**
+  - VoucherSettlementTurnoverRentJdbcTests 新增 7 例：recoveryIsReversedAtOriginalMonthTier、sameMonthNetsOnTheSale、unpaidOriginFallsBackToCurrentMonth、otherRecoveriesToo、minimumMonthNotReversed、partialReceipts（含原月未出账 409）、barUnaffected。
+  - BarPlatformTurnoverRentJdbcTests 的 409 文案断言随改。
+  **补测（只加测试，生产代码不动）**
+  - E1P-R4 ③（追溯范围按提供方营业日）：InternalPriceRetro395Tests.rangeFollowsProviderBusinessDay。
+    - 酒吧配营业日（日切 4 点、打烊 3 点），餐饮走工厂日切 10 点。
+    - 范围内单据按各提供方营业日取。
+    - 截止日当天按版本启用时刻截：启用前取、启用后不取。
+    - InternalPriceRetroFixture.submit 加带 retroTo 的重载。
+  - E1P-R4 ⑪（执行与核销并发）：新类 InternalPriceRetroConcurrency395Tests，非事务、两线程跑真库、@AfterEach 清理。
+    - executionWaitsForRedemption：核销先锁券行未提交，settlementConfigExecuteRetroApplication 等待；核销提交后执行取到该券，挂 partner_voucher 应付 1000。
+    - redemptionWaitsForExecution：执行先锁并写已执行明细，核销取价等待；执行提交后取到追溯价 9000。
+    - 两例对应 InternalPriceRetroRecalculator.documents 里先锁券行（LOCK_VOUCHERS）、后取数的写法。
+  - E1P-R5 ⑤续（游乐月结只按原价出）：InternalPriceRetroPosting395Tests.amusementMonthlyJobTakesOriginalOnly，走真实 AmusementDomainSettlementJob.run。
+    - 追溯合并应付只记差额。
+    - 月结把未挂行按原价合并出单，已挂行不动。
+  - E1P-R5 ⑧（付款计划与商户专区）：InternalPriceRetroPosting395Tests.scheduleAndPortal。
+    - 通票指定套餐、游乐、补偿三类追溯应付出付款计划，路由 retro_adjustment，due_date＝scheduled_due_date。
+    - listMerchantPortalTicketSettlements 对各商户列出该行，异议截止日与计划一致。
+    - 积分券与送酒不列。
+  - E1P-R6（三个真实入口），均在 InternalPriceRetroReversal395Tests：
+    - giftReversalThroughEndpoint（reverseTicketVerification）：两次冲正各出 500 冲回应收；再冲 409；原两笔 3000 应付不动；平台成本归 0。
+    - anomalyVoidThroughEndpoint（raiseTicketVerificationAnomaly 加 resolveTicketVerificationAnomaly「作废并冲正」）：出 500 冲回，成本归 0。
+    - refundPayoutThroughEndpoint（confirmTicketRefundPayout）：只冲通票指定套餐两层，送酒不动；城市公司成本归 0，平台送酒成本仍为 500。
+    - ⑦：refundOnlyReversesExclusive 补「城市公司成本归 0」断言。
+  **块末**
+  - 为过 verify-admin-result-labels，VoucherRecoveryRows 的两个私有 record 改名为 RecoveryPayment、RecoveryReceipt。
+  - security-scans 两份 md 只改 OpenAPI SHA-256 一行。
+- 18DH 落地位置补记·K10 追-127 上架闸：
+  第十八批 DH 段第 395 条 K10，EC-R7（追-127 上架闸；服务费组 SVC-R11 并入）
+  一、改法
+  1. 新类 ticketing.PassBarEntryCheck.violation(bindings, providers)：
+     - 跳过已存档模板，口径与赠酒下限相同；只看提供方业态为 bar 的绑定。
+     - 入场集合：入场类权益（TicketCatalogService.ENTRY_ENTITLEMENT_TYPES：entry、admission）的提供酒吧。
+     - 逐家判：有某酒吧的有价权益（component_price_cent 大于 0，不分酒水、小食、套餐，入场类除外），而票里没有同一家酒吧的入场类权益。
+     - 有缺时返回 409 TICKET_BAR_ENTRY_REQUIRED，文案「酒吧通票、组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益，否则不得发布上架；还缺入场权益的：酒吧名（「权益名」）」，多家按酒吧名排序、用顿号相连。
+     - 零元权益不管。
+  2. 接入 TicketCatalogService.requirePublishable：
+     - 位置在 requireComponentPrices 之后、requireCostBearers 之前，只对未挂酒吧的票（bar_id 为空）调用。
+     - 现表首次发布与已上架票草稿版提交审批同一处接入。
+     - 绑定与存草稿版不拦，批准时不重查，已在架上的不下架，单一酒吧门票不查。
+     - ENTRY_ENTITLEMENT_TYPES、MERCHANT_TYPE_BAR 两个常量改为包内可见，复用，没有另写。
+  3. 契约：
+     - publishTicketType 说明补 EC-R7 一段；x-failure-codes 加 TICKET_BAR_ENTRY_REQUIRED。
+     - bindTicketTypeEntitlement 说明补「绑定不拦、发布时拦」。
+     - 本段新增操作 0 个，无迁移，无新字段键，无新审计事件，沿用 ticket_price.publish_failed。
+  4. 没改的：服务费计提 SettlementSettledConsumer 与月封顶一字不改（追-127、追-128：这种票以后上不了架，已卖的不追）。设计 e1-svcfee 原拟的 TicketBarPricedEntitlementGate 与 PASS_BAR_PRICED_ENTITLEMENT_REQUIRES_ENTRY 不建（总案 conflicts_resolved）。
+  二、依据
+  - 追-127、追-128。
+  - 2026-12-02 EC-Q2，操作员所选原文「凡不挂单店的票都拦：酒吧通票、组合通票，只要含某酒吧有价权益而没有它的入场都拦」，见 b132-audit/ans-e1-20261202.md。
+  - 2026-12-02 EC-Q4「按拟的改」，见 ans-e2-20261202.md。BSM:755、ENUM:57 新句「酒吧通票和组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益，否则不得发布上架。」，由控制席按 EC-R8 写入 HTML、注册表与决策台账，本块未动。
+  - 实现照定稿设计 e1-commission EC-R7 与总案 e1-unify K10 块，没有新的口径推断。
+  三、测试
+  1. TicketTypeRuleVersionJdbcIntegrationTests 新增 7 例：crossDomainPassWithPricedBarItemNeedsThatBarsEntry、entryOfAnotherBarDoesNotCount、freeBarItemNeedsNoEntry、snackCountsAsPriced、publishedPassDraftVersionBlockedOnSubmit、archivedEntryTemplateDoesNotCount、barPassAndNonCrossDomainPassAlsoBlocked。
+  2. SingleBarServiceFeePublishGate294Tests 新增 1 例：singleBarTicketWithoutEntryIsNotCheckedForBarEntry。
+  3. 红绿情况：
+     - 旧码下 6 例红。
+     - 以下变异各自打红对应用例，还原后全绿：零元算有价、单店也查、任一家入场即放行、存档模板照算、接入条件改成 crossDomain。
+     - 后端全量绿，verify:predeploy 绿。
+- 18DH 落地位置补记·K11 其他五类前端：
+  18DH 落地位置补记 · 第 395 条 K11 块（其他五类前端）
+  【E1-R17 申请页、审批页、台账、日结、付账日、审阅】
+  依据：E1-R17（追-8、追-12、追-32、追-34、追-35、追-36、追-45、追-54、追-64、追-65、追-66、已-12、已-13、已-14②③、已-15、2026-12-02 E1-Q2、超池怎么批；PGM:287 全中文）。
+  - 申请页拆到 pages/retro/：RetroApplicationsPanel、RetroApplicationForm、RetroApplicationDetail、RetroApplicationSummary（导出 readRetro、writeRetro）。旧 pages/RetroApplicationsPanel 只转发。
+  - 中文表集中在 i18n/retroLabels.ts。结算单追溯行款项表 RETRO_BILL_LINE_KIND_LABELS 对 chk_sbrl_kind，叫法取审阅页既有列名与 EntityIncomeService.RETRO_KIND_LABELS。
+  - AdminApi 新增 getData、postData（unwrap/request 的 whole 参数）。原因：AdminApi.unwrap 把 data.items 拍平，追溯申请自身有 items 字段。
+  - 审批页：ApprovalChainPage.ReviewOriginal、SupervisorReviewPage 对 settlement_config_retro_application 嵌 RetroApplicationSummary。returned、pending_execute 的中文 VALUE_LABELS 里已有。
+  - SettlementConfigPage：带 retro_application_id 默认落追溯页签；传 userId 给面板。
+  - 应收应付台账 FinanceArApLedgerPage：
+    - 列表没有「来源类型」列，displayLabel 显示在凭证格下；
+    - 详情加「款项名称」，来源类型照旧写 sourceTypeLabel。EC-R6 要的「离职员工提成追收」因此仍看得到；
+    - 付款执行面板条件 INTERNAL_PAYABLE_ROUTES 不改（★追-161）。
+  - 日结 FinanceDailyClosePanel.loadSummaries：同时取 GET /api/v1/finance/daily-closes/{id}/retro-adjustments，出「追溯差额」表（E1-R16、追-27）。
+  - 付账日 InternalPayDaysPanel.ROUTE_LABELS：加 retro_adjustment「追溯补退」（追-54）。
+  - 审阅页 SettlementReviewPage（E1-R11 追-67、追-68）：
+    - 单头列：赠付追溯调整（settlement-bill-gift-retro-*）、追溯调整（settlement-bill-retro-net-*）；
+    - 域内份额列：追溯调整（settlement-share-retro-inter-entity-*）、到期追溯调整（settlement-share-retro-unverified-*）；
+    - 「追溯明细」表（settlement-review-retro-lines）；
+    - 原月单提示 settlement-retro-of-bill-*，点到 /admin/settlement/config?retro_application_id=。
+  - 综合账单页的款项名与所属原月由后端 MerchantFeeStatementService 组好文字（E1-R14），前端不改。
+  【E1-RF6 追溯激励】依据：E1-RF6（追-12、追-65、追-66、RF-Q2、E1-Q1）。
+  - RetroIncentivePanel 挂在 RetroApplicationsPanel 里。
+  - 提交遇 409 RETRO_NOT_ALLOWED 且句中有「追溯激励」时给 retro-go-incentive，带同一份版本与起止。
+  - 用到 settlementConfigSubmitRetroIncentive 及其列表、approve、reject；持 settlement.bill.special_approve 且不是提交人才见批准、驳回。
+  【E1C-R5】依据：E1C-R5（追-66、追-97）。
+  - 单据类型 ticket_order 写「第三方平台订单」，佣金明细写平台名、佣金原→新，页脚写「以分账单为准」。
+  【SVC-R9】依据：追-125。
+  - RetroServiceFeeTickets 调 settlementConfigListRetroServiceFeeTickets，分页 50；有封顶时写「以月合计为准」。
+  【E1-GC-R6】依据：E1-GC-R6（追-134、追-136、GC-Q1、GC-Q2）。
+  - SettlementConfigPage：赠送权益预估成本按票计时出整额下限、上限两格，校验「按票计须填整额下限与上限（元）。」「整额须满足 0 ≤ 下限 ≤ 整额 ≤ 上限。」。
+  - 提交 ticketGiftAmountMinCent、ticketGiftAmountMaxCent，按件计不带。
+  - 审阅页单头列「赠付追溯调整（元）」。
+  【E1P-R3 每份件数】依据：追-172、2026-12-02 SP-Q1。
+  - InternalPriceCatalogPage：表单加 ipc-form-pack；草案表、生效表加「每份件数」列；说明句照设计原文；提交 packQuantity。
+  - VoucherLedgerPage：建券件数旁加提示，VOUCHER_CATALOG_PACK_MISMATCH 照后端中文显示，弹窗不关。
+  【E1P-R9 内部结算价】依据：追-66、追-155、追-161、追-181、追-182。
+  - 六个单据类型中文。
+  - MerchantZoneSettlementsPage.TICKET_ROUTE_LABELS 加 amusement_domain_settlement「游乐入场」。
+  - 审阅页内部结算价权益表加「内部结算价追溯调整（元）」列（settlement-provider-retro-*），只有追溯的提供方另起一行；原月单行 settlement-internal-price-retro-of-bill-*。
+  - 测试原文「补 5.00 元」按 E1-R17「金额一律¥两位小数」写成「少补 ¥5.00」。
+  【EC-R6】依据：已-15、追-64。
+  - FinanceArApLedgerPage.test 加一例：staff_retro_recovery 的列表显示款项名，详情来源类型「离职员工提成追收」。
+  【页面矩阵】docs/full-admin-page-permission-field-matrix-v0.1.csv：
+  - ADM-STL-001 接口、权限、字段按 E1-R17、E1-RF6 原文补；日结追溯接口按设计原句列在本行。
+  - ADM-FIN-002、ADM-FIN-005、ADM-STL-003、ADM-CUS-002、ADM-MER-005 补字段（E1-R17、E1P-R9）。
+  - SVC-R9 每张票接口设计没列，矩阵不加。
+  【测试】
+  - 新用例：retro/RetroApplicationDetail.test（5）、RetroIncentivePanel.test（2）、RetroServiceFeeTickets.test（1）。
+  - 改写：SettlementConfigPage.retro.test（6）。
+  - 加例：ApprovalChainPage、SupervisorReviewPage、FinanceArApLedgerPage（2）、MerchantZoneSettlementsPage、SettlementReviewPage.review（3）、SettlementConfigPage（改 1 加 1）、InternalPriceCatalogPage、VoucherLedgerPage.guidedcreate。
+  - 后端 SettlementConfigRetroApplicationContractTests.retroLabelsCoverEveryClosedSet：OpenAPI 枚举 ∪ V772、V775 CHECK ∪ RetroText.MONEY_KIND_LABELS ∪ chk_sbrl_kind 逐值要有中文。
+  - 全部先红（断言失败）后绿。前端全量 2280 过；矩阵、UI 体验两道校验过。
+  【旁见登记】KEY_VALUE_LABELS.source_type 与 reviewLabels 的 ticket_distribution 写「门票分销」，后端写「通票分账」，待核实，本块不改。
+- 18DH 落地位置补记·K12 文档与收尾：
+  K12（第十八批 DH 段第 395 条收尾块）
+  一、文档部分：E1-R18，以及 EC-R9、E1-RF6、E1C-R5、SVC-R12、E1-GC-R6、E1P-R9 的文档部分
+  改法：只追加。旧句不改，取代处在新句里写明。三份业务 HTML 不动。
+  落地位置：
+  1. settlement-rebuild-prd-v1.0.md §9 第 395 条实现现状段，改写为 DH 框架，逐条写到：
+     - 申请单：settlementConfigSubmitRetroApplication、settlementConfigResubmitRetroApplication、settlementConfigWithdrawRetroApplication、settlementConfigGetRetroApplication、settlementConfigExecuteRetroApplication。
+     - 提交时在保存点预览并回滚，执行时按当时单据现算。
+     - 闸：RetroGates.requireExecutable，位于全局执行锁 JdbcSettlementConfigRetroRepository.lockExecution 之后。
+     - 台账：RetroLedger.post／postReversal，到期日走「追溯补退」付账日。
+     - 详情：RetroApplicationViews.detail。
+     - 日结：DailyCloseRetroService.list（listDailyCloseRetroAdjustments）。
+     - 开票：JdbcLedgerInvoiceRepository.retroGroup、LedgerInvoiceService.generate。
+     - 对方结清：settlementConfigRegisterRetroCounterpartySettlement。不执行了：settlementConfigAbandonRetroApplication。
+     - 追溯激励与池闸：PassPoolRetroGuard；接口 settlementConfigListRetroIncentives、settlementConfigSubmitRetroIncentive、settlementConfigApproveRetroIncentive、settlementConfigRejectRetroIncentive。
+     - 八类分述：
+       - 卡座提成：CommissionRateRetroRecalculator、CommissionRetroRecovery。
+       - 支付通路费：RouteFeeRetroRecalculator。
+       - 第三方平台佣金：SalesChannelFeeRetroRecalculator。
+       - 赠送权益预估成本：PassGiftCostRetroRecalculator、PassGiftCostRetroVariance。
+       - 门票综合服务费：ComprehensiveServiceFeeRetroRecalculator；单店 SingleBarServiceFeeRetro、通票 PassServiceFeeRetro；逐票明细 settlementConfigListRetroServiceFeeTickets。
+       - 内部结算价：InternalPriceRetroRecalculator、InternalPriceRetroPosting。
+     - 月结与下游：TicketRetroEngine.replaceLines。
+     - 同文档另追加：通票可分配池不得为负（PassPoolFloorGuard，E1-GC-R5）；§7.2 FS-013 实装现状之后的 SVC 现状；结算审阅页赠付差额现状；酒吧通票须含该店入场权益一句。
+  2. 以下七份文档各在原实现现状段后追加 DH 现状句：
+     - finance-settlement-product-prd-v0.1.md
+     - ticketing-entitlement-checkin-product-prd-v0.1.md
+     - platform-governance-prd-v0.1.md
+     - bar-business-operations-product-prd-v0.1.md：追溯扣回按月接着扣；离职单扣；剩余记员工应收。
+     - points-and-voucher-product-prd-v1.0.md：发券锁内部结算价；VOUCHER_CATALOG_PACK_MISMATCH。
+     - finance-ar-ap-ledger-development-design-v0.1.md：staff_retro_recovery、retro_adjustment 来源；createStaffRetroBadDebt、listStaffRetroBadDebts、revokeStaffRetroBadDebt。
+     - dividend-engine-prd-v0.1.md：执行月一次计足额 mex_arr_。
+  3. full-admin-page-permission-field-matrix-v0.1.csv：
+     - ADM-TKT-001 校验补 TICKET_BAR_ENTRY_REQUIRED。
+     - ADM-STF-002 校验补 RETRO_RECOVERY_PENDING。
+     - ADM-STL-001 primary_apis 补逐票明细接口；key_fields 状态闭集 rejected 改 withdrawn，并补 tickets。
+  4. html-prd-coverage.csv 代码现状列：
+     - BSM-0002 换成 DH 框架句。
+     - BSM-0627（追-127）、BSM-0661、BSM-0732 由空填入现状。
+     - BEQ-0018、BEQ-0129、BSM-0647、BEQ-0131、BEQ-0143、BEQ-0155、BEQ-0094、BSM-0618、BSM-0044、BSM-0064 追加现状句。
+  5. business-decision-ledger.md 裁决表在 89 行之后新增 90～96 行（18DH）：
+     - 90：设计第 1 步 9 题。
+     - 91：第 2 步 4 题，加 3 条类推、2 条极端。
+     - 92：第 3 步 9 题，加控制席更正。
+     - 93：第 4 步 3 题。
+     - 94：第 5 步 EC-Q5a-1～10，加套用 4 条。
+     - 95：2026-12-03 总原则（原话）。
+     - 96：derived-w6 12 条套用。
+  取代 18CR 三句：
+  - 「最高权限本人提交的当即执行／驳回作废」改为待执行 pending_execute、退回 returned。
+  - COMMISSION_DATA_NOT_FINAL 改为 SETTLEMENT_DATA_NOT_FINAL（提成月结那处除外）。
+  - 「超出本期可付转 BAR_INCOME_REVERSAL_PENDING，下次可付时随该行结清」改为 RETRO_RECOVERY_PENDING 按月接着扣。
+  依据：
+  - 本块 rid 与 cross_tests 各条 plan。
+  - 操作员答复原话见上述裁决表 90～96 行，出处 rulings-395.md、derived-w6、ans-*.md。
+  - 第十八批裁决 82。
+  已知偏差：
+  - 明细显示「已退票，差额随退票当月分账单冲回」（追-17）。
+  - 同一家的分钱按累计池摊：执行先后不同，各份之间可差 1 分，各家合计不变。
+  - 页面矩阵状态 rejected 改为 withdrawn。
+  二、cross_tests：RetroCrossCategory395Tests 10 例
+  做法：真实请求、真实授权链、真实月结，夹具随事务回滚。10 例为：
+  - sameOrderAllFourTicketClasses
+  - orderOfExecutionAndPoolGuard
+  - refundAfterExecutionReversesEveryClass
+  - partialSettlementThenTopUp
+  - overflowIncentiveAcrossClasses
+  - internalPriceAndGiftCost
+  - dailyCloseAcrossClasses
+  - singleBarTicketServiceFeeAndChannelFees
+  - invoiceAcrossClasses
+  - commissionRetroWithPayroll
+  另增测试夹具 access/staff/PayrollCrossFixture：把本包的已批计薪依据、0 分税额、工资原件追溯行与待处理读法开给别包用例。
+  两处写法说明：
+  - invoiceAcrossClasses 的原票据行直接落库（原因见旁见）。
+  - 开票组与下月任务走同一条路：JdbcLedgerInvoiceRepository.groupsToInvoice（下月 1 日）＋ LedgerInvoiceService.generate。
+  依据：追-13「先后结果一样」、追-17、追-27、追-79、追-136；2026-12-02 E1-Q1、E1-Q3、E1C-Q4、E1-Q4；EC-R1、EC-R2、EC-R5、E1-R12；裁决 82。
+  测试：
+  - 每例对 backend/src/main 被测类做一处变异，断言失败为红；还原后 sha256 一致。之后转绿。
+  - 另修 MerchantSettlementStatementNoticeJobTests 跨例污染：@AfterEach 清 ipdr_fixture_retro_adjustment 行。
+  三、本段迁移与新增操作
+  迁移：
+  - V772__retro_application_common
+  - V773__retro_service_fee
+  - V774__internal_price_retro
+  - V775__retro_route_fee_parts
+  - V776__pass_gift_cost_retro
+  - V777__staff_retro_bad_debts
+  新增接口操作 15 个：
+  - settlementConfigGetRetroApplication、settlementConfigResubmitRetroApplication、settlementConfigWithdrawRetroApplication、settlementConfigExecuteRetroApplication、settlementConfigAbandonRetroApplication
+  - settlementConfigRegisterRetroCounterpartySettlement、settlementConfigListRetroServiceFeeTickets
+  - settlementConfigListRetroIncentives、settlementConfigSubmitRetroIncentive、settlementConfigApproveRetroIncentive、settlementConfigRejectRetroIncentive
+  - listDailyCloseRetroAdjustments
+  - createStaffRetroBadDebt、listStaffRetroBadDebts、revokeStaffRetroBadDebt
+  旁见（待登记，未改）：SettlementInvoiceService.buildId 拼出的 sii_ 编号，在项目或商户编号较长时超过 settlement_invoice_items.id VARCHAR(64)，POST /api/v1/settlement/invoice-items/generate 会 500。
+- 18DH 落地位置补记·收尾复核修复·G1 共用框架：
+  18DH 落地位置补记·收尾复核修复（G1 K1 共用框架：F01、F02、F17）。本段增量：不新增操作；契约只给 RetroEvent.event 加一个枚举值；迁移仍是本段 V772（就地改，未发布）。
+  F01 详情「对方结清」的系统数与「不执行了」不计别家自收的单。
+  - 改法：逐笔明细记下 collectedByOthers；对方结清两个方向的系统应结数只合计非自收的单，与执行时的分法同口径。
+  - 落地位置：
+    - V772 settlement_config_retro_items 新列 collected_by_others；
+    - JdbcSettlementConfigRetroRepository 的 ItemRow.collectedByOthers，以及 replaceSubmittedItems、upsertExecutedItems 共用的 ITEM_UPSERT 与 items()；
+    - RetroApplicationViews.counterparty；remaining() 走同一个方法，供 SettlementConfigRetroService.abandon（settlementConfigAbandonRetroApplication）判断；
+    - 详情接口 settlementConfigGetRetroApplication 的 counterparty.directions 随之改对。
+  - 为什么加列、不在详情里调 RetroCounterpartyAllocation.systemTotals：执行后单据的现值已经含追溯，重取 documents 会算出 0，而且还要取行锁；self_only 不能代替这一列，因为 expired_own 照进比例。
+  - 依据：
+    - e1-common.json E1-R21 二「别家自收的单据（collectedByOthers：只有游乐、传媒自己收款的票）不进 U、D，按系统数全额改」，以及「不能拿 selfOnly 判分法」；
+    - E1-R6「页面按方向列系统数、登记累计、已分、还差」；
+    - 操作员 2026-12-02 RF-Q3 答复（ans-e2-20261202.md）「游乐公司等自收那部分不等登记，执行时按系统数改它自己的收入成本」。
+  - 测试：RetroCounterparty395Tests.collectedByOthersStaysOutOfCounterpartyTotals（新增）。
+  F02 公司没有财务负责人时留痕。
+  - 改法：在共用方法里统一判断「有没有找到持日结锁定权限的财务负责人」，一个都没有时：
+    - 在申请时间线写事件 finance_lead_missing（操作人记「系统」，说明写公司名）；
+    - 写审计 settlement.config.retro_application.finance_lead_missing（metadata 为 entity_id 与「<公司名>：没找到财务负责人」）；
+    - 不另找人。
+  - 落地位置：
+    - RetroNotices.notifyCompanyFinance(applicationId, entityId, text, refKey)；两个调用点 RetroNotices.afterExecute 与 CommissionRetroRecovery.bookReceivables 都传申请编号；
+    - RetroText.EVENT_LABELS 新增中文名；RetroText.person 把 system 显示成「系统」；
+    - V772 chk_scre_event 加 finance_lead_missing；audit-labels.json 新增事件名；
+    - 契约 schema RetroEvent.event 枚举加 finance_lead_missing，yaml 与 json 同改；security-scans 两份 md 的 OpenAPI SHA-256 行同步。
+  - 技术取舍：时间线操作人不取当前登录人，因为离职生效作业 StaffEmploymentStatusJob 经 applyEmploymentStatus 也会走到记应收，那时没有登录人。审计单独用一个事件名，不复用 notified，这样「执行通知按轮次各一条」的条数不变。
+  - 依据：e1-common.json E1-R15「一个人都没有时只在申请详情与审计里写「没找到财务负责人」，不另找人」，以及「notifyCompanyFinance…两个方法 public，卡座提成离职应收（e1-commission EC-R2）直接调」。
+  - 测试：
+    - RetroCounterparty395Tests.companyFinanceLeadsAreNotified 加断言，走执行后通知这一路；
+    - SettlementConfigRetroApplication395Tests.settledLeaverGetsReceivable 加断言，走离职应收这一路。
+  F17 闸在全局执行锁之后的回归用例。
+  - 改法：RetroCounterparty395Tests.gatesRunInsideLock 改成两线程、不开测试事务。
+    - 线程甲直调 SettlementConfigRetroService.run 执行 A，写了差额后持锁不提交；
+    - 线程乙执行 B，断言它等锁；甲提交后乙的执行闸读到含 A 差额的池，得到 RETRO_NOT_ALLOWED；
+    - 两份申请直插，测完自己清。
+  - 生产代码 SettlementConfigRetroService.run 本来就是先 lockExecution、再取单据、再 RetroGates.requireExecutable，不改。
+  - 依据：
+    - e1-common.json E1-R2 三第 4 步「锁前跑闸会让同一秒批准的两份互相看不见对方的差额」；
+    - E1-R2 tests「把 requireExecutable 挪到 lockExecution 之前并用两线程同时批准，两份都过，红」；
+    - e1-unify.json cross_tests「锁序（闸在全局执行锁之后）由 K1 gatesRunInsideLock 两线程用例守」。
+  - 变异验证：把 lockExecution 挪到闸之后，用例红（期望 RETRO_NOT_ALLOWED，实际 executed）；已还原，哈希一致。
+- 18DH 落地位置补记·收尾复核修复·G2 重算引擎：
+  18DH 落地位置补记·收尾复核修复（G2-K3K4K5 引擎组，F03～F06；本组没有新增迁移，也没改 OpenAPI 操作）
+  F03 原月单的追溯提示与单头同口径。改法：TicketRetroEngine.onOriginalBill 只取过账四类，条件 rl.kind IN (POSTED_KINDS)，即 exclusive、pooled、inter_entity、unverified；cost_channel、income_rest、income_service_fee、income_gift、self_* 这些只留痕的行不再回到原月单。SettlementQueryService.billReview 的 retroOfThisBill 随之只含四类；前端 SettlementReviewPage 照旧按（申请, 执行月）相加，没改。依据：E1-R11「BillSummary（列表）加 retro_net_cent（exclusive＋pooled＋inter_entity＋unverified 之和）」、plan「原月单看到「2026 年 12 月追溯调整 −1,450.00 元，点开看」」，tests「12 月单 retroLines 与 totals.retro_net_cent 一致」；rulings-395 追-68「标一行可点开，状态仍「已确认」」。测试：TicketRetroEngineJdbcTests.reviewAndProfitShowRetroLines 不再按 kind 过滤，断言原月单只回 pooled A 12、B 10 两条。
+  F04 支付通路费追溯中单店票「客人还没入场、先挂着的」的口径。改法：RouteFeeRetroRecalculator.afterApply 不再用「本轮写到事实上的差额 − 本轮整笔付款差额」，改由新私有方法 pendingByBar 计算，再交给 TicketRetroEngine.collect。每家酒吧＝该店单店票 RetroExecution.targets 的本申请累计目标（净额、已扣退款）＋本申请各轮写到非付款目标上的通路费差额（按 ticket_orders.bar_id 汇总）−此前各轮已挂该店的 pending（settlement_config_retro_parties 执行段 bucket=pending、party_type=merchant）。三项都取累计，相减即本轮增量，补齐轮也和引擎的 target＝Σtargets − priorTargetCent 一致。依据：E1-R10 四「pending＝本轮目标增量 − 本轮 paid 净额 − 本轮 self 净额（就是付了没入场…；单店票挂该酒吧，通票一笔 party_type=none）」；E1-RF4 ⑧「parties 的 paid＋self＋pending 恰等于逐笔合计；没入场那张挂 pending、party_type=none（单店票挂该酒吧）」；rulings-395 追-16、追-90（扣掉已退的）。测试：SettlementConfigRetroRouteFee395Tests.refundedHalfOfSingleBarOrderLeavesNothingPending，一单两张单店票，执行前退一张、另一张已核销，断言 paid 给该店 exclusive 11、没有任何 pending 行。原有 ⑧ partiesAddUpAndSingleBarPendingHangsOnTheBar 与 ⑭ 补齐两轮照旧全绿。
+  F05 第三方平台佣金追溯中进池到期行只计一次。改法：SalesChannelFeeRetroRecalculator 新增常量 NOT_DERIVED。effectiveDeltas（documents 的原额＝固化费＋别的申请已生效差额）和 reversed 的 mine（本申请对本单的影响）都排除 target_type='settlement_fact' 且在 ticket_pooled_expiry_shares 有记账行的差额：这类差额由 pooledExpiry 按新快照派生，和池快照差额是同一笔钱，与 targets 排除到期进池事实同口径。同根扫过：RouteFeeRetroRecalculator 只按付款差额算原额与影响；PassGiftCostRetroRecalculator、PassServiceFeeRetro 只写池快照差额；ComprehensiveServiceFeeRetroRecalculator、SingleBarServiceFeeRetro、InternalPriceRetroRecalculator 不读 ticket_retro_deltas。这几处都没有重复计，没改。依据：rulings-395 追-2「后执行的为准，只补退两次之差」；E1C-R2「originalFeeCent＝fee(固化配置 locked_id)＋本单已生效的 sales_fee 差额（…application_id IS DISTINCT FROM 本申请的行；只算还在用的目标…）」；E1C-R3 测试 (d)「快照 −170、进池行 −170…整票恰 300」（只计一次）；追-17（冲回按本申请影响折）。测试：SalesChannelFeeRetroDeltasJdbcTests.secondRetroOnExpiredPooledTicketCountsTheSnapshotOnce，已到期的进池票先追 10% 再追 5%，第二份原额 800、影响 +400，执行后快照与进池到期行各 −200，酒吧份 200；reversedIgnoresTheDerivedPooledExpiryDelta，执行后撤销核销，已冲回 −20，不含派生差额。
+  F06 追溯激励试算申请编号为空时的空指针。改法：SalesChannelFeeRetroRecalculator 的 load、targets、absorbed 三处，「是不是本申请」改为由差额行的编号（列非空）去比，编号为空时全部算别的申请；激励提交走的是 RetroIncentiveService.submit → poolIncreases（operationId 对应 POST /retro-incentive-applications）。试算不涉及本申请已生效差额，与 E1C-R2 已生效差额按「application_id IS DISTINCT FROM 本申请」取一致。依据：rulings-395 追-79「试算会超池就不让提，先走短期激励审批」、追-2「同一批单追溯两次，后执行的为准」。测试：SalesChannelFeeRetro395Tests.retroIncentiveTrialsOrdersThatWereRetroedBefore，该单已执行过一次佣金追溯，再用 12% 提追溯激励返回 200，1 张、多贴 0.70 元。
+  全部新用例在改码前跑出断言失败，改码后与 16 个回归类共 244 条全绿；前端 SettlementReviewPage 5 个文件 15 条全绿，typecheck 0 错。
+- 18DH 落地位置补记·收尾复核修复·G3 门票综合服务费：
+  【G3-K8 门票综合服务费追溯·收尾复核修复（F07、F08、F09）】
+  F07（补测，生产代码不变）。依据 e1-svcfee.json：SVC-R7 tests 的 carriedMonths、sameMonthRetroStaysInBillingMonth、EntityIncome／EntityProfit，SVC-R8 tests 的 refundAfterRetro、loweredRate、openMonthCombined；两处原句「变异：……→ 各红」。复核意见 F07 与反驳核实人结论都认定这几条在设计范围内，不需操作员定口径。在 SettlementConfigRetroServiceFee395Tests 补了七条：
+  - carriedMonthsAfterReopen：重开 5000→8000 跨月执行，计费月 barTotal 5000、执行月 barRetroLines 追溯 3000；同月退一张为 2500 与（3000、冲回 −1500）；再退一张为 0 与（3000、−3000）。
+  - carriedMonthsAfterLoweredRate：14000→7000 已付，计费月 14000、执行月 −7000；退一张为 7000 与（−7000、＋3500）。
+  - sameMonthRetroStaysInBillingMonth：执行月即计费月，carried_cent 为 0、当月合计 16800、没有单列行；分红正式单主行「其中追溯 68.00 元」。
+  - entityIncomeAndProfitRetroLines：EntityIncomeService.income 中，ticket_service_fee 归属主体在计费月的「单一酒吧门票综合服务费」不变，执行月另有「单一酒吧门票综合服务费追溯调整（所属 2013 年 9 月）」3000；EntityProfitService.profit 中，酒吧经营主体执行月 expense_ticket_service_fee_retro 为 3000。
+  - invoiceRefundAfterRetro：JdbcLedgerInvoiceRepository.GROUPS_SQL 的 sbf 组 2500、sbfr 组 1500，开票汇总 over_issued 两组各超 2500、1500。
+  - invoiceLoweredRate：sbf 组 7000、超开 7000，没有 sbfr 组。
+  - invoiceOpenMonthCombined：sbf 组 10000；sbfr 组期间为执行月首日，没收时为 0，收齐后为 6800。
+  invoiceGroups 已在 RetroCrossCategory395Tests，没有重写；它没覆盖的「sbfr 不看已收」，由 invoiceOpenMonthCombined 覆盖。追溯走真实提交与统一审批，退票走确认拨付接口，分红走 computeDividendStatements 真实请求，已超开走开票汇总接口，都在真实库上断言。各变异逐个验证能红：SingleBarServiceFeeRetro.apply 的 carried 恒 0 或恒 retroDelta；SingleBarServiceFeeService.barTotal 不减 MONTH_CARRIED；barRetroLines 不按冲回分组；删 EntityIncomeService 的 monthRetros 明细行；删 EntityProfitService.barCost 的 expense_ticket_service_fee_retro；onRefunded 不写 carried_cent（原有退票用例本就红，照记）；GROUPS_SQL 的 sbf 组取 MONTH_TOTAL、sbfr 不限 MONTH_SEPARATE > 0、sbfr 不看已收。补测中没有发现实现与设计不符。
+  F08：SingleBarServiceFeeRetro.document 去掉单票费不变就不出日结行的过滤。每张被覆盖的未退票按其营业日出一条 RetroDay(bar, 酒吧, 日, −(新费 − 旧费))，只改月封顶的记 0，不再落进 SettlementConfigRetroService 按（日结范围、计费月首日、影响额）的兜底（兜底在服务费上日期错、方向反）。依据：
+  - SVC-R3 plan 原句「days：每张被覆盖的未退票按其营业日一条 RetroDay(bar, 酒吧, 日, −(新费 − 旧费))【追-27】，有月封顶时各日之和不等于月合计（追-125 题面已写明）」。
+  - rulings-395.md 追-27「原营业日的日结表上挂一行」。
+  - 追-109「月中只改封顶……照样换版」。
+  反驳核实人结论已排除复核意见的两种写法：「封顶差分摊到首张票」「补一条 −impact」都不是设计写法，没有采用。用例 dailyCloseOnlyCapChange：10% 封顶 100.00 改 200.00，影响 50.00；settlement_config_retro_days 为两张票的营业日各一行，collect 0、pay 0。修前只有计费月 1 日一行 pay 5000，红。
+  F09：DividendService.computeStatement 的门票综合服务费主行说明中，「其中追溯 x 元」在 x 为负时带「-」。依据：SVC-R7 plan 原句「说明末尾在「本期含执行月就是计费月的追溯」时加「；其中追溯 x 元」」，x 取 SingleBarServiceFeeService.barRetroIncluded，该值本身带正负（降费为负）；反驳核实人结论第 3 点「x 本身带正负，设计没要求取绝对值」。保留原文字样、只补符号，因此 SVC-R7 tests 的「其中追溯 68.00 元」照样成立。用例 sameMonthLoweredRateKeepsSign：当月没出账，10% 降到 5%，主行「其中追溯 -70.00 元」；修前显示「其中追溯 70.00 元」，红。
+  本组没有改契约、迁移、前端与生成物。
+- 18DH 落地位置补记·收尾复核修复·G4 内部结算价与应收应付台账：
+  18DH 落地位置补记·收尾复核修复（G4-K9 与台账：F10、F12）
+  F10　E1P-R7 之⑧，SP-Q2 实付调整平台单取不到
+  - 改法：InternalPriceRetroAmounts.giftPaidByApplication 里两段的项目条件都改成「参数为空即不限项目」，即 (CAST(? AS varchar) IS NULL OR i.project_id = ?)。一段是 executed 分支，一段是冲回 UNION 分支。写法与同一个类的 byProvider、ofBill 一致。
+  - 调用链：生产月结是 SettlementMonthlyJob.scheduledSettle → TicketDistributionSettlementService.settleMonth(null, 月)，再交 PassGiftCostRetroVariance.replaceInternalPricePaid。平台单（项目空）从此能取到全部综合体的送酒和零元指定店权益实付调整；项目单的口径不变。
+  - 依据：
+    - e1-settleprice.json E1P-R7 测试⑧：「12 月平台单 pass_gift_cost_variance_ledger 多一行 accrued 0、actual_paid 1600」。
+    - 操作员 SP-Q2 答复（ans-e2-20261202.md、rulings-395.md）：「内部结算价追溯补付给店家的钱 → 记进「通票赠送预扣实付表」执行当月的实付一笔调整，预扣不动。」
+    - rules-decided.md 第 26 条：「补付与退回都记在实付表执行当月，退回记负数（SP-Q2）。」
+  - 测试：InternalPriceRetroDownstream395Tests.giftPaidIntoPlatformBillVarianceLedger 走 settleMonth(null, 执行月)，断言送酒 1000、零元指定店 600 记入平台单；冲回一杯后回落 500。用例在事务内把全部检查单位该月标最终，随事务回滚。旧码断言失败（实付表为空 Map）。
+  F12　E1-R7、E1-R17，台账列表不返回款项中文名
+  - 改法：去掉 ArApItemRecord.displayLabel 的 @JsonIgnore。内部编号 merchantId、projectId 照旧隐藏。
+  - 契约：listArApItems（GET /api/v1/finance/ar-ap-items）的 description 补「每行另带 display_label（string，可空）＝款项中文名……页面有就照它显示；其余为空」，yaml 与 json 同句。本段新增操作 0 个。
+  - 其他返回 ArApItemRecord 的接口也随之带 display_label：createArApItem、registerArApPayment 的 item、postInventoryVariance、billTurnoverRent。字段只是中文款项名，不含隐私，FieldLabels 与 fieldLabels.ts 已有「款项名称」。
+  - 依据：
+    - E1-R7「ArApItemRecord 尾部加 String displayLabel」，没有要求隐藏。
+    - E1-R17「FinanceArApLedgerPage：来源类型列显示 displayLabel ?? sourceTypeLabel，详情同」。
+    - EC-R6、E1P-R9 测试「列表显示 display_label」。
+  - 测试：FinanceArApRetroBadDebtTests.ledgerListCarriesDisplayLabel 经 MockMvc GET 台账列表，断言追溯追收行带 display_label。旧码断言失败（No matching value at JSON path）。
+  两条都是照设计和已有答复直接修，没有新增业务口径，也不涉及迁移。四份生成物重新生成后内容不变。安全基线两份 md 只改了 SHA 行。
+- 18DH 落地位置补记·收尾复核修复·G5 前端：
+  18DH 收尾复核修复 · G5-K11 前端（F11、F13、F14、F15、F16）。只改前端 retro 目录 4 个文件：RetroApplicationDetail、RetroApplicationSummary、RetroApplicationsPanel、RetroApplicationDetail.test。不新增接口或操作，OpenAPI、迁移、页面矩阵、生成物都没改。
+  F11
+  - 改法：RetroApplicationDetail 登记表的显示条件改为 pending_review、pending_execute、approved，或 executed 且还差的没被关掉。
+  - 依据：E1-R21 一「状态 pending_review、pending_execute、approved、executed（且还差的没被关掉）可登」；E1-R21 二「最高权限本人的（pending_execute）登记后由他自己点执行」。与后端 SettlementConfigRetroService.registerCounterparty 的状态判断同口径（settlementConfigRegisterRetroCounterpartySettlement）。
+  - 测试：RetroApplicationDetail.test「最高权限本人提交、待执行的支付通路费：出登记表，登记后再点执行才发 execute」。
+  F13
+  - 改法：
+    - RetroApplicationDetail 新增 hints 状态，取最近一次写请求的响应：run 从返回值取 hints。
+    - act 与登记改用 writeRetro（postData），改后再交的 onDone 也存 hints。
+    - RetroSummaryView 以 {...app, hints} 渲染。
+    - RetroApplicationsPanel 用 openHints 把提交响应（settlementConfigSubmitRetroApplication）的 hints 经 submitHints 带进刚打开的详情。
+  - 原因：GET 详情（settlementConfigGetRetroApplication）的 hints 恒为空。
+  - 依据：追-20 所选「提交提示、批准拦」（rulings-395.md）；E1-R3「只作提示（响应 hints 中文数组），不拦」；E1-R21 二「某道闸没过则登记保留、申请仍 approved、响应 hints 写原因」。
+  - 测试：「提交后详情显示响应里的提示」「改后再交后显示响应里的提示」「登记对方结清时执行闸没过：登记保留，页面显示响应里的原因」。
+  F14
+  - 改法：RetroApplicationDetail 的 unallocated 改为 min(登记累计, 系统应结) > 已分。
+  - 依据：2026-12-02 E1-Q3 所选「最多按系统算的分：这份最多分系统数，多出来的留在收款公司，页面写明多了多少」；E1-R21 三「POST execute 对『executed 且有未分登记』的申请即触发补分」。后端 RetroApplicationViews.counterparty 的已分＝min(登记, 系统数)。
+  - 测试：「登记多于系统数、已分足：不显示执行；登记了还没分的才显示」。
+  F15
+  - 改法：
+    - readRetro 加 page 参数，大于 1 时带 ?page=n，第 1 页沿用后端缺省的 50 笔。
+    - RetroApplicationDetail 新增 page 状态。
+    - RetroSummaryView 新增 onPage，传了就用现有的 TablePager（retro-items-pager）翻页。
+    - 只有申请页详情传 onPage；审批页（ApprovalChainPage、SupervisorReviewPage 嵌的 RetroApplicationSummary）不传，照旧只列第一页。
+  - 依据：E1-R6「items：分页（page、size，默认 50），只列影响≠0 的」；E1-R17 详情「逐笔表（含冲回、自收）」；BSM:521「追溯的范围与影响金额逐笔留痕」。审批页不翻页套的是 E1-R6「审批页……不显示全部逐笔，留『去申请页看逐笔』链接」（反驳核实人结论三）。
+  - 测试：「逐笔表翻页：共 120 笔，点下一页按 page=2 取第 51 笔起」。
+  F16
+  - 改法：RetroApplicationSummary 新增 retroEvidenceLinks，照 ApprovalChainPage 写法用 withBase 指向 /api/v1/evidence/attachments/{id}/file。RetroSummaryView 在原因行后列「查看凭证 n」，RetroApplicationDetail 的对方结清每笔登记后列「凭证 n」。前端类型的 settlements 补 evidenceAttachmentIds。
+  - 依据：E1-R17 详情「……逐笔表（含冲回、自收）、凭证……」；E1-R6 head「附件编号列表」，counterparty「下列每笔登记（金额或『对方已按此费率结过』、日期、凭证、登记人）」。
+  - 测试：「详情列出申请凭证与每笔对方结清登记的凭证链接」。
+  本组没有新推出的业务口径，各条都按设计原文改，没有改过 e1 稿的写法。

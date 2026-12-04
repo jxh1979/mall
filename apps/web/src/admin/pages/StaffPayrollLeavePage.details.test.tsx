@@ -34,6 +34,26 @@ function mount(fail = false, selectedDetail: PayrollStatementDetail = detail) {
 }
 
 describe("工资详情来自已定格原件", () => {
+  // 第十八批 DH 段第 395 条 EC-R6（已-15「全中文」）：卡座提成追溯行来源列显示提成台账说明、不显示 scr_ 编号；别的提成行照旧显示编号；
+  // 追溯扣回待处理（RETRO_RECOVERY_PENDING）只显示文字。
+  it("卡座提成追溯行来源显示台账说明、追溯扣回待处理不显示编号", async () => {
+    mount(false, { ...detail, status: "closed", paidAmountCent: 0, worktime: null, corrections: [], payments: [],
+      pendingItems: [{ code: "RETRO_RECOVERY_PENDING", sourceId: "scr_x1", message: "卡座提成追溯扣回还剩 2,000.00 元，下个月工资接着扣" }],
+      lines: [
+        { id: "retro", componentCode: "commission", componentType: "commission", description: "卡座提成追溯调整", grossCent: -100000, embeddedLeaveCent: 0, additionalLeaveCent: 0, amountCent: -100000, sourceType: "staff_commission_ledger", sourceId: "scr_x1", calculationSnapshot: { source_type: "settlement_retro", note: "卡座提成追溯追收（账单 BB-1，营业日 2099 年 10 月 2 日）" } },
+        { id: "svc", componentCode: "commission", componentType: "commission", description: "已确认服务提成", grossCent: 5000, embeddedLeaveCent: 0, additionalLeaveCent: 0, amountCent: 5000, sourceType: "staff_commission_ledger", sourceId: "cml_svc_1", calculationSnapshot: { source_type: "service_order", note: "服务点单" } },
+      ],
+    });
+    fireEvent.click(await screen.findByTestId("payroll-row-pay-1"));
+    const drawer = await screen.findByTestId("row-detail-drawer");
+    const retro = within(drawer).getByRole("row", { name: /^卡座提成追溯调整/ });
+    expect(within(retro).getAllByRole("cell")[5]?.textContent).toBe("卡座提成追溯追收（账单 BB-1，营业日 2099 年 10 月 2 日）");
+    const service = within(drawer).getByRole("row", { name: /^已确认服务提成/ });
+    expect(within(service).getAllByRole("cell")[5]?.textContent).toBe("cml_svc_1");
+    expect(drawer.textContent).toContain("下个月工资接着扣");
+    expect(drawer.textContent).not.toContain("scr_");
+  });
+
   it("读取所选单详情，分开显示事假去重、补差与真实已付，不提供凭空已发按钮", async () => {
     const { api } = mount();
     fireEvent.click(await screen.findByTestId("payroll-row-pay-1"));

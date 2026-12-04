@@ -454,6 +454,47 @@ describe("MerchantZoneSettlementsPage 门票分账", () => {
     expect(row).toContain("2026年12月12日");
     expect(screen.getByTestId("merchant-zone-ticket-settlements").textContent).toContain("门票分账与押金退还");
   });
+
+  // 第十八批 DH 段第 395 条 E1-R14（追-64）：追溯补付、追收、冲回行照款项中文名显示，与原分账行分得开；异议截止日、指定付账日照列。
+  it("追溯补付行显示款项中文名，异议截止日与指定付账日照列", async () => {
+    const retro = { ar_ap_item_id: "ap-rta", direction: "payable", source_type: "ticket_distribution", display_label: "通票分账（支付通路费追溯补付）",
+      counterparty_id: "bar-1", project_id: "p1", amount_cent: 1200, unpaid_amount_cent: 1200, visible_at: "2026-12-01T00:00:00Z",
+      objection_deadline: "2026-12-15", designated_pay_day: "2026-12-25", due_date: "2026-12-25", execution_status: "pending", in_transit: false,
+      failure_reason: null, expected_repay_date: null, attempts: [], postponements: [] };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) =>
+      Promise.resolve(String(input).includes("/ticket-settlements") ? single([retro]) : envelope([]))));
+    render(<MerchantZoneSettlementsPage api={new AdminApi("test-token")} user={{ id: "u1", username: "merchant", accountType: "merchant_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} navigateTo={vi.fn()} />);
+    await waitFor(() => expect(screen.queryByTestId("merchant-zone-ticket-row-ap-rta")).not.toBeNull());
+    const row = screen.getByTestId("merchant-zone-ticket-row-ap-rta").textContent ?? "";
+    expect(row).toContain("通票分账（支付通路费追溯补付）");
+    expect(row).toContain("2026年12月15日");
+    expect(row).toContain("2026年12月25日");
+  });
+
+  // 第十八批 DH 段第 395 条 E1P-R9（追-181、追-182 给店家看的叫法「游乐入场」）：指定店权益、游乐、补偿三种内部结算价追溯行照款项名显示，
+  // 游乐入场原单不再显示「其他内部结算」。
+  it("内部结算价追溯行显示款项名，游乐入场原单显示「游乐入场」", async () => {
+    const base = { direction: "payable", counterparty_id: "bar-1", project_id: "p1", unpaid_amount_cent: 1000, visible_at: "2026-12-01T00:00:00Z",
+      objection_deadline: "2026-12-15", designated_pay_day: "2026-12-25", due_date: "2026-12-25", execution_status: "pending", in_transit: false,
+      failure_reason: null, expected_repay_date: null, attempts: [], postponements: [] };
+    const rows = [
+      { ...base, ar_ap_item_id: "ap-ex", source_type: "pass_domain_direct_settlement", display_label: "通票指定本店的套餐（内部结算价追溯补付）", amount_cent: 1000 },
+      { ...base, ar_ap_item_id: "ap-am", source_type: "amusement_domain_settlement", display_label: "游乐入场（内部结算价追溯补付）", amount_cent: 1000 },
+      { ...base, ar_ap_item_id: "ap-cp", source_type: "compensation_fulfillment", display_label: "补偿给客人的（内部结算价追溯补付）", amount_cent: 1000 },
+      { ...base, ar_ap_item_id: "ap-am0", source_type: "amusement_domain_settlement", display_label: null, amount_cent: 8000 },
+    ];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) =>
+      Promise.resolve(String(input).includes("/ticket-settlements") ? single(rows) : envelope([]))));
+    render(<MerchantZoneSettlementsPage api={new AdminApi("test-token")} user={{ id: "u1", username: "merchant", accountType: "merchant_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} navigateTo={vi.fn()} />);
+    await waitFor(() => expect(screen.queryByTestId("merchant-zone-ticket-row-ap-am0")).not.toBeNull());
+    expect(screen.getByTestId("merchant-zone-ticket-row-ap-ex").textContent).toContain("通票指定本店的套餐（内部结算价追溯补付）");
+    expect(screen.getByTestId("merchant-zone-ticket-row-ap-am").textContent).toContain("游乐入场（内部结算价追溯补付）");
+    expect(screen.getByTestId("merchant-zone-ticket-row-ap-cp").textContent).toContain("补偿给客人的（内部结算价追溯补付）");
+    expect(screen.getByTestId("merchant-zone-ticket-row-ap-am0").textContent).toContain("游乐入场");
+    expect(screen.getByTestId("merchant-zone-ticket-row-ap-am0").textContent).not.toContain("其他内部结算");
+  });
 });
 
 // 18B 复核后操作员裁决第 10 条「商户专区显示通告」：系统挂进本商户专区的通告，专区可查看即送达。

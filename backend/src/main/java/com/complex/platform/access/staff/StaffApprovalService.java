@@ -184,6 +184,10 @@ public class StaffApprovalService {
         }
     }
 
+    // 第十八批 DH 段第 395 条 EC-R2 四 d：离职生效时转卡座提成追溯扣回应收；字段注入，单测未注入不调。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    org.springframework.beans.factory.ObjectProvider<com.complex.platform.settlement.CommissionRetroRecovery> retroRecovery;
+
     /** CG-12：全部通过 → 写入员工状态（departed 即「生效即转离职」）；复核期间状态已被别的已生效复核改动则拒绝，须重新发起。 */
     @Transactional
     public void applyEmploymentStatus(String reviewId, Instant checkedAt) {
@@ -207,6 +211,10 @@ public class StaffApprovalService {
                     "suspended".equals(after) ? "员工停岗生效" : "员工离职生效", checkedAt);
         }
         repository.markEmploymentStatusRevisionApplied(reviewId);
+        // EC-R2 四 d（已-7「已结算完的记成应收，财务去追」）：离职那个月的月薪单早已定格、上面还有没扣完的追溯扣回，只有这里能接住。
+        if ("departed".equals(after) && retroRecovery != null) {
+            retroRecovery.ifAvailable(r -> r.bookReceivables(profile.userId(), false));
+        }
         audit.recordSuccess("staff.profile.employment_status_changed", "staff.profile.review", "staff_profile", profileId, null, null,
                 Map.of("before", before, "after", after, "reason", String.valueOf(row.get("reason")), "review_id", reviewId,
                         "initiated_by", String.valueOf(row.get("initiated_by"))));

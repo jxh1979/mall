@@ -33,11 +33,60 @@ public class JdbcPassPoolRepository {
     record EntryUse(String ticketId, int slotIndex, String merchantId, boolean poolBarEntry, Instant at) {
     }
 
-    /** 售票池快照（含售票时固化的第一段名单）。 */
+    /**
+     * 售票池快照（含售票时固化的第一段名单）；retroDeltas＝这张票的追溯差额（第十八批 DH 段第 395 条 E1-R9），原列一分不动，读时用 {@link #asOf}。
+     */
     record Snapshot(String ticketId, String projectId, int slots, int visits, long barGrossCent, long platformBorneCent,
                     long routeFeeCent, long salesChannelFeeCent, String salesChannelFeeConfigId, long giftCostCent,
                     String giftCostConfigId, long serviceFeeCent, String schemeVersionId, Instant schemeEffectiveAt,
-                    List<String> coveredBarIds, List<FirstSegment> firstSegment) {
+                    List<String> coveredBarIds, List<FirstSegment> firstSegment, List<RetroDelta> retroDeltas) {
+
+        /**
+         * t 那一刻的快照：通路费、佣金、预估成本、通票服务费四列各加执行时刻严格早于 t 的差额（追-73、追-76）；预估成本与佣金的版本号换成
+         * 该费种最后一条已叠加差额的版本。池金额、第一段、档位、名单一律不动（追-78）。读现行传 Instant.MAX。
+         */
+        Snapshot asOf(Instant t) {
+            long route = routeFeeCent;
+            long sales = salesChannelFeeCent;
+            long gift = giftCostCent;
+            long service = serviceFeeCent;
+            String salesConfig = salesChannelFeeConfigId;
+            String giftConfig = giftCostConfigId;
+            for (RetroDelta d : retroDeltas) { // 已按执行时刻升序
+                if (!d.executedAt().isBefore(t)) {
+                    continue;
+                }
+                switch (d.component()) {
+                    case "route_fee" -> route += d.deltaCent();
+                    case "sales_fee" -> {
+                        sales += d.deltaCent();
+                        salesConfig = d.configId();
+                    }
+                    case "gift_cost" -> {
+                        gift += d.deltaCent();
+                        giftConfig = d.configId();
+                    }
+                    case "service_fee" -> service += d.deltaCent();
+                    default -> throw new IllegalStateException("未知费种：" + d.component());
+                }
+            }
+            return new Snapshot(ticketId, projectId, slots, visits, barGrossCent, platformBorneCent, route, sales, salesConfig, gift,
+                    giftConfig, service, schemeVersionId, schemeEffectiveAt, coveredBarIds, firstSegment, List.of());
+        }
+
+        /** 共用闸试算：某费种再加 delta（不落库）。 */
+        Snapshot plus(String component, long delta) {
+            return new Snapshot(ticketId, projectId, slots, visits, barGrossCent, platformBorneCent,
+                    routeFeeCent + ("route_fee".equals(component) ? delta : 0L),
+                    salesChannelFeeCent + ("sales_fee".equals(component) ? delta : 0L), salesChannelFeeConfigId,
+                    giftCostCent + ("gift_cost".equals(component) ? delta : 0L), giftCostConfigId,
+                    serviceFeeCent + ("service_fee".equals(component) ? delta : 0L), schemeVersionId, schemeEffectiveAt, coveredBarIds,
+                    firstSegment, retroDeltas);
+        }
+    }
+
+    /** 池快照的一行追溯差额：configId＝该申请所适用的配置版本。 */
+    record RetroDelta(String component, long deltaCent, Instant executedAt, String applicationId, String configId) {
     }
 
     record FirstSegment(String merchantId, String ruleType, long amountCent) {
@@ -104,6 +153,16 @@ public class JdbcPassPoolRepository {
             firstSegment.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
                     .add(new FirstSegment(rs.getString(2), rs.getString(3), rs.getLong(4)));
         });
+        Map<String, List<RetroDelta>> deltas = new HashMap<>();
+        jdbc.query("""
+                SELECT rd.target_id, rd.component, rd.delta_cent, rd.executed_at, rd.application_id, a.config_id
+                  FROM ticket_retro_deltas rd JOIN settlement_config_retro_applications a ON a.id = rd.application_id
+                 WHERE rd.target_type = 'pool_snapshot' AND rd.target_id IN (:ids)
+                 ORDER BY rd.target_id, rd.executed_at, rd.round_no, rd.component
+                """, ids, rs -> {
+            deltas.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(new RetroDelta(rs.getString(2), rs.getLong(3),
+                    rs.getTimestamp(4).toInstant(), rs.getString(5), rs.getString(6)));
+        });
         jdbc.query("""
                 SELECT s.*, v.effective_at AS scheme_effective_at FROM pass_pool_snapshots s
                   JOIN ticket_distribution_scheme_versions v ON v.id = s.scheme_version_id
@@ -117,9 +176,19 @@ public class JdbcPassPoolRepository {
                     rs.getLong("service_fee_cent"), rs.getString("scheme_version_id"),
                     rs.getTimestamp("scheme_effective_at").toInstant(),
                     Arrays.asList((String[]) rs.getArray("covered_bar_ids").getArray()),
-                    firstSegment.getOrDefault(id, List.of())));
+                    firstSegment.getOrDefault(id, List.of()), deltas.getOrDefault(id, List.of())));
         });
         return out;
+    }
+
+    /** 到期进池份的拆法记一行（第十八批 DH 段第 395 条 E1-RF1，追-86「按当初同一套逐份细算」）；只插不改。 */
+    void insertPooledExpiryShare(String factId, String ticketId, int slotIndex, int opened, int seq, long weightCent) {
+        jdbc.update("""
+                INSERT INTO ticket_pooled_expiry_shares (fact_id, ticket_instance_id, slot_index, opened, seq, weight_cent)
+                VALUES (:fact_id, :ticket_id, :slot, :opened, :seq, :weight)
+                ON CONFLICT (fact_id) DO NOTHING
+                """, new MapSqlParameterSource().addValue("fact_id", factId).addValue("ticket_id", ticketId)
+                .addValue("slot", slotIndex).addValue("opened", opened).addValue("seq", seq).addValue("weight", weightCent));
     }
 
     /** 方案版本的参与家数档位表：家数 → 各名次比例（万分比，下标 0＝第 1 名）。 */

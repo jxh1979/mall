@@ -211,6 +211,9 @@ type Form = {
   // S6 赠送权益预估成本：预扣模式 + 按票计整额（元，提交时换算成分）。
   predeductMode: string;
   ticketGiftAmountYuan: string;
+  // 第十八批 DH 段第 395 条 E1-GC-R6（追-136）：按票计整额下限、上限（元）。
+  ticketGiftAmountMinYuan: string;
+  ticketGiftAmountMaxYuan: string;
   // 第十八批第 24 条：高价值判定阈值与其下限、上限（元，提交时换算成分）＋调整理由。
   highValueThresholdYuan: string;
   highValueThresholdMinYuan: string;
@@ -227,7 +230,7 @@ const EMPTY_FORM: Form = {
   roundingToleranceYuan: "5", roundingToleranceMinYuan: "", roundingToleranceMaxYuan: "", roundingAllowedEndings: "089", revenueStream: "all_pass_ticket", managementEntityId: "",
   beneficiaryKind: "entity",
   roleType: "sales", rateBp: "",
-  predeductMode: "by_ticket_amount", ticketGiftAmountYuan: "",
+  predeductMode: "by_ticket_amount", ticketGiftAmountYuan: "", ticketGiftAmountMinYuan: "", ticketGiftAmountMaxYuan: "",
   highValueThresholdYuan: "", highValueThresholdMinYuan: "", highValueThresholdMaxYuan: "", reason: "",
   effectiveFrom: "",
 };
@@ -525,7 +528,8 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
         <Tabs
           type="card"
           data-testid="settlement-config-tabs"
-          defaultActiveKey="overview"
+          // 第十八批 DH 段第 395 条 E1-R17：日结页、审阅页带 retro_application_id 点过来的直接落在追溯适用申请页签。
+          defaultActiveKey={typeof window !== "undefined" && new URLSearchParams(window.location.search).has("retro_application_id") ? "retro-applications" : "overview"}
           items={[
             { key: "overview", label: "概览", children: overviewTab },
             { key: "ticket-distribution", label: "通票分账", forceRender: true, children: ticketDistributionTab },
@@ -536,7 +540,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
             { key: "high-value", label: "高价值判定", forceRender: true, children: highValueTab },
             // 第十八批 CR 段第 395 条 395-R1（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请……经最高权限审批后才可执行」）。
             { key: "retro-applications", label: "追溯适用申请", forceRender: true,
-              children: <RetroApplicationsPanel api={api} effectivePermissions={effectivePermissions} isMaster={isMaster} /> },
+              children: <RetroApplicationsPanel api={api} effectivePermissions={effectivePermissions} isMaster={isMaster} userId={user.id} /> },
           ]}
         />
         {/* 待复核草案队列各栏目共用一份（testid 唯一），放在页签下方常驻，任一栏目改动落草案后都在此复核转正。 */}
@@ -651,6 +655,12 @@ function editSteps(
           <label>该票种赠送部分的售价整额（元；0 = 预扣关闭）
             <input data-testid="settlement-config-field-ticketGiftAmountYuan" type="number" min={0} step="0.01" value={form.ticketGiftAmountYuan} onChange={setField("ticketGiftAmountYuan")} />
           </label>
+        ) : null}
+        {form.predeductMode === "by_ticket_amount" ? (
+          <>
+            <label>整额下限（元）<input data-testid="settlement-config-field-ticketGiftAmountMinYuan" type="number" min={0} step="0.01" value={form.ticketGiftAmountMinYuan} onChange={setField("ticketGiftAmountMinYuan")} /></label>
+            <label>整额上限（元）<input data-testid="settlement-config-field-ticketGiftAmountMaxYuan" type="number" min={0} step="0.01" value={form.ticketGiftAmountMaxYuan} onChange={setField("ticketGiftAmountMaxYuan")} /></label>
+          </>
         ) : (
           <div style={{ fontSize: 12 }} data-testid="settlement-config-by-item-hint">
             按件计的预扣金额由票面推导（各赠送权益数量 × 提供方内部结算价之和），无需手填；商户让利型权益不进预扣。
@@ -780,6 +790,8 @@ function summaryFields(key: EditKey, form: Form, ticketTypes: TicketTypeOption[]
     case "pass_gift_cost": return [scope, { label: "票种", value: ticketTypeLabel(form.ticketTypeId) },
       { label: "预扣模式", value: PREDEDUCT_MODE_OPTIONS.find(([v]) => v === form.predeductMode)?.[1] ?? form.predeductMode },
       { label: "按票计整额", value: form.predeductMode === "by_ticket_amount" ? `${form.ticketGiftAmountYuan || "0"} 元` : "由票面推导" },
+      ...(form.predeductMode === "by_ticket_amount"
+        ? [{ label: "整额上下限", value: `下限 ${form.ticketGiftAmountMinYuan} 元，上限 ${form.ticketGiftAmountMaxYuan} 元` }] : []),
       { label: "每月封顶（分）", value: form.monthlyCapAmountCent.trim() || "不封顶" },
       { label: "差额处理", value: VARIANCE_FIXED_LABEL }];
     case "combo_discount": return [{ label: "作用范围", value: "全平台统一" },
@@ -829,6 +841,11 @@ function validateFields(key: EditKey, form: Form): string | null {
         if (form.ticketGiftAmountYuan.trim() === "" || !Number.isFinite(yuan) || yuan < 0) {
           return "按票计模式必须填该票种赠送部分的售价整额（元，可为 0 = 预扣关闭）。";
         }
+        // E1-GC-R5、E1-GC-R6：三项同填、0 ≤ 下限 ≤ 整额 ≤ 上限（后端与库里 CHECK 同锁）。
+        const min = form.ticketGiftAmountMinYuan.trim() === "" ? NaN : Number(form.ticketGiftAmountMinYuan);
+        const max = form.ticketGiftAmountMaxYuan.trim() === "" ? NaN : Number(form.ticketGiftAmountMaxYuan);
+        if (!Number.isFinite(min) || !Number.isFinite(max)) return "按票计须填整额下限与上限（元）。";
+        if (!(min >= 0 && min <= yuan && yuan <= max)) return "整额须满足 0 ≤ 下限 ≤ 整额 ≤ 上限。";
       }
       if (orUndef(form.monthlyCapAmountCent) !== undefined && !isIntInRange(form.monthlyCapAmountCent, 0, Number.MAX_SAFE_INTEGER)) return "每月封顶需为不小于 0 的整数（分），留空 = 不封顶。";
       return null;
@@ -905,6 +922,11 @@ function buildFields(key: EditKey, form: Form, idempotencyKey: string): Record<s
         // 按件计不许带整额（后端与 DB CHECK 同锁）；按票计元→分。
         ticketGiftAmountCent: form.predeductMode === "by_ticket_amount"
           ? Math.round(Number(form.ticketGiftAmountYuan || "0") * 100) : null,
+        // E1-GC-R6：按票计带整额上下限（元→分）；按件计不带这两键。
+        ...(form.predeductMode === "by_ticket_amount" ? {
+          ticketGiftAmountMinCent: Math.round(Number(form.ticketGiftAmountMinYuan) * 100),
+          ticketGiftAmountMaxCent: Math.round(Number(form.ticketGiftAmountMaxYuan) * 100),
+        } : {}),
         monthlyCapAmountCent: orUndef(form.monthlyCapAmountCent) === undefined ? null : Number(form.monthlyCapAmountCent),
       };
     case "combo_discount":

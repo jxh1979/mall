@@ -40,6 +40,8 @@ type Rule = {
 type OverIssued = {
   billId: string; incomeType: string; settlementItemId?: string | null; subjectName?: string | null;
   dueAmountCent: number; openAmountCent: number; overIssuedCent: number;
+  // 第十八批 DH 段第 395 条 E1-R13（追-63）：其中追溯应退的说明（「2026 年 12 月追溯应退 1,450.00 元，对应 2026 年 11 月单」），没有为空。
+  retroNote?: string | null;
 };
 type Summary = { subjects: Subject[]; rules: Rule[]; overIssued: OverIssued[] };
 type Page<T> = { items: T[]; page: number; pageSize: number; total: number };
@@ -226,7 +228,7 @@ export function SettlementInvoicePage({ api, setActionResult, setGlobalError, ef
                 <li key={`${o.billId ?? "arap"}-${o.incomeType}-${o.settlementItemId ?? "bill"}-${index}`}>
                   {o.subjectName ?? "（归属未配置）"} · {label(INCOME_LABELS, o.incomeType)}：
                   应开 {yuan(o.dueAmountCent)} 元、已开 {yuan(o.openAmountCent)} 元，
-                  超出 {yuan(o.overIssuedCent)} 元（结算单退款后金额下调所致）。
+                  超出 {yuan(o.overIssuedCent)} 元（{o.retroNote ?? "结算单退款后金额下调所致"}）。
                 </li>
               ))}
             </ul>

@@ -32,6 +32,9 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
     private static final String ORIGINAL_AT = "(SELECT COALESCE(o.business_at, o.created_at) FROM settlement_transactions o"
             + " WHERE o.transaction_no = 'ST-VS-' || st.verification_id)";
 
+    /** 第十八批 DH 段第 395 条 E1-R9、E1-R10：核销与冲正行的通路费追溯差额（:retro_cutoff 为空＝不取，当月结算与撤销追收照原样）。 */
+    private static final String ROUTE_FEE_DELTA = TicketRetroDeltas.FACT_DELTA.formatted("route_fee", "st");
+
     /**
      * 月窗（FS-021-R2，操作员裁决 2026-10-19 第 4 条「单独列追收、按原月重算」）：按 business_at 落窗，但原月已结付后才撤销的
      * 核销——冲正行落在当月、其原核销早于本窗——不计入当月（当月应付照常全额），改由原月口径另列追收。
@@ -210,15 +213,18 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      * (严格二分,不另写查询)——两处各写各的迟早口径漂移,费被双记或漏记时对账查不出来。
      */
     public PooledTotals sumPooledTotals(String projectId, Instant monthStart, Instant nextMonthStart) {
-        return sumPooledTotals(projectId, monthStart, nextMonthStart, null);
+        return sumPooledTotals(projectId, monthStart, nextMonthStart, null, null);
     }
 
-    public PooledTotals sumPooledTotals(String projectId, Instant monthStart, Instant nextMonthStart, Instant recoveryCutoff) {
+    /** retroCutoff：E1-R10 追溯截止，只叠加执行时刻早于它的通路费差额；为空＝原样。 */
+    public PooledTotals sumPooledTotals(String projectId, Instant monthStart, Instant nextMonthStart, Instant recoveryCutoff,
+                                        Instant retroCutoff) {
         return jdbcTemplate.queryForObject("""
                 SELECT COALESCE(SUM(st.verified_amount_cent), 0)  AS revenue_cent,
                        COALESCE(SUM(st.comp_service_fee_cent), 0) AS comp_service_fee_cent,
                        COALESCE(SUM(st.gift_cost_cent), 0)        AS gift_cost_cent,
-                       COALESCE(SUM(st.route_fee_cent), 0)        AS route_fee_cent
+                       COALESCE(SUM(st.route_fee_cent + """ + ROUTE_FEE_DELTA + """
+                       ), 0) AS route_fee_cent
                   FROM settlement_transactions st
                   LEFT JOIN merchants m ON m.id = st.merchant_id
                  WHERE st.transaction_type IN ('verification_settled','verification_reversed')
@@ -226,7 +232,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                    AND st.exclusive_merchant_id IS NULL
                    AND NOT """ + POOLED_AT_SALE.formatted("st", "m") + WINDOW + """
                    AND (:project_id::text IS NULL OR st.project_id = :project_id)
-                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff),
+                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff, retroCutoff),
                 (rs, i) -> new PooledTotals(rs.getLong("revenue_cent"), rs.getLong("comp_service_fee_cent"),
                         rs.getLong("gift_cost_cent"), rs.getLong("route_fee_cent")));
     }
@@ -243,8 +249,8 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      * 真要 fail-loud 需先把各处测试夹具补齐商户行，届时把 COALESCE 去掉即可。
      */
     public List<FormatRevenue> aggregateFormatRevenue(String projectId, Instant monthStart, Instant nextMonthStart,
-                                                      Instant recoveryCutoff) {
-        return formatRevenue(projectId, monthStart, nextMonthStart, recoveryCutoff, "");
+                                                      Instant recoveryCutoff, Instant retroCutoff) {
+        return formatRevenue(projectId, monthStart, nextMonthStart, recoveryCutoff, retroCutoff, "");
     }
 
     /**
@@ -253,14 +259,14 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      * 按业态汇总——这部分不是娱乐平台公司代收，不进域间份额。
      */
     public List<FormatRevenue> aggregateOwnCollectedFormatRevenue(String projectId, Instant monthStart, Instant nextMonthStart,
-                                                                  Instant recoveryCutoff) {
-        return formatRevenue(projectId, monthStart, nextMonthStart, recoveryCutoff,
+                                                                  Instant recoveryCutoff, Instant retroCutoff) {
+        return formatRevenue(projectId, monthStart, nextMonthStart, recoveryCutoff, retroCutoff,
                 "   AND COALESCE(m.merchant_type, 'bar') IN ('amusement','media')\n   AND "
                         + OWN_COLLECTED.formatted("st", "COALESCE(m.merchant_type, 'bar')") + "\n");
     }
 
     private List<FormatRevenue> formatRevenue(String projectId, Instant monthStart, Instant nextMonthStart,
-                                              Instant recoveryCutoff, String extraCondition) {
+                                              Instant recoveryCutoff, Instant retroCutoff, String extraCondition) {
         // S4:各业态行带上本业态计提的综合服务费——费跟着核销走,游乐/餐饮份额的费从各自净份额扣,
         //   不错扣进酒吧池;Σ各业态费 与 sumPooledTotals 的费合计由引擎 K20 运行期互核。
         // S6:赠送权益预估成本(G)同一范式跟核销走——计提落在哪行核销上就扣在那行所属业态的份额里,
@@ -271,7 +277,8 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                        COALESCE(SUM(st.discount_amount_cent), 0)   AS discount_cent,
                        COALESCE(SUM(st.comp_service_fee_cent), 0)  AS comp_service_fee_cent,
                        COALESCE(SUM(st.gift_cost_cent), 0)         AS gift_cost_cent,
-                       COALESCE(SUM(st.route_fee_cent), 0)         AS route_fee_cent
+                       COALESCE(SUM(st.route_fee_cent + """ + ROUTE_FEE_DELTA + """
+                       ), 0) AS route_fee_cent
                   FROM settlement_transactions st
                   LEFT JOIN merchants m ON m.id = st.merchant_id
                  WHERE st.transaction_type IN ('verification_settled','verification_reversed')
@@ -282,7 +289,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                 """ + extraCondition + """
                  GROUP BY 1
                  ORDER BY 1
-                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff), (rs, i) ->
+                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff, retroCutoff), (rs, i) ->
                 new FormatRevenue(rs.getString("business_format"),
                         rs.getLong("revenue_cent"), rs.getLong("discount_cent"),
                         rs.getLong("comp_service_fee_cent"), rs.getLong("gift_cost_cent"),
@@ -342,14 +349,22 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      * 一并计入，比例基数取其域份额，锚点同样认它。
      */
     public List<ChannelRevenue> aggregateChannelRevenue(String projectId, Instant monthStart, Instant nextMonthStart) {
-        return aggregateChannelRevenue(projectId, monthStart, nextMonthStart, null);
+        return aggregateChannelRevenue(projectId, monthStart, nextMonthStart, null, null);
     }
+
+    /** 第十八批 DH 段第 395 条 E1C-R4：核销与冲正行的佣金追溯差额（执行时已落账的事实；:retro_cutoff 为空＝不取）。 */
+    private static final String SALES_FEE_DELTA = TicketRetroDeltas.FACT_DELTA.formatted("sales_fee", "st");
 
     private static final String POOL_LIVE = NO_OTHER_LIVE_VERIFICATION.formatted("st",
             "(u.exclusive_merchant_id IS NULL OR u.domain_share_cent IS NOT NULL)");
 
+    /**
+     * 第十八批 DH 段第 395 条 E1C-R4（追-73、追-76）：佣金追溯差额另给一列 retro_delta_cent＝执行时已落账事实的差额（retroCutoff 为空＝不取）
+     * ＋摊到的 ticket 行差额（进池酒吧行不摊：其佣金在池快照上，由逐份分账读快照差额）。固定额锚点扣回的快照佣金仍取出票时的原额——
+     * 非池剩余的改动整笔记在锚点事实或 ticket 行上（新固定额 − 新快照额，减原固定额 − 原快照额），不再随快照差额联动，免得池与非池各扣一次。
+     */
     public List<ChannelRevenue> aggregateChannelRevenue(String projectId, Instant monthStart, Instant nextMonthStart,
-                                                        Instant recoveryCutoff) {
+                                                        Instant recoveryCutoff, Instant retroCutoff) {
         return jdbcTemplate.query("""
                 SELECT COALESCE(o.sales_channel, '')              AS sales_channel,
                        f.sales_fee_config_id, COALESCE(f.sales_fee_bps, 0) AS sales_fee_bps, f.sales_fixed_amount_cent,
@@ -361,7 +376,12 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                        COALESCE(SUM(CASE WHEN """ + POOL_LIVE + """
                                          THEN CASE st.transaction_type WHEN 'verification_settled' THEN 1 ELSE -1 END
                                               * COALESCE(ps.sales_channel_fee_cent, 0)
-                                         ELSE 0 END), 0)          AS pooled_at_sale_fee_cent
+                                         ELSE 0 END), 0)          AS pooled_at_sale_fee_cent,
+                       COALESCE(SUM(""" + SALES_FEE_DELTA + """
+                                    + CASE WHEN """ + POOLED_AT_SALE.formatted("st", "m") + """
+                                           THEN 0 ELSE """
+                + " " + TicketRetroDeltas.TICKET_DELTA.formatted("sales_fee", "st", "COALESCE(st.domain_share_cent, st.verified_amount_cent)") + """
+                                      END), 0)                    AS retro_delta_cent
                   FROM settlement_transactions st
                   LEFT JOIN merchants m ON m.id = st.merchant_id
                   LEFT JOIN pass_pool_snapshots ps ON ps.ticket_instance_id = st.parent_ticket_id
@@ -374,11 +394,12 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                    AND (:project_id::text IS NULL OR st.project_id = :project_id)
                  GROUP BY 1, 2, 3, 4
                  ORDER BY 1, 2
-                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff), (rs, i) ->
+                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff, retroCutoff), (rs, i) ->
                 new ChannelRevenue(rs.getString("sales_channel"),
                         new ChannelFeeConfig(rs.getString("sales_fee_config_id"), rs.getInt("sales_fee_bps"),
                                 (Long) rs.getObject("sales_fixed_amount_cent")),
-                        rs.getLong("revenue_cent"), rs.getLong("ticket_count"), rs.getLong("pooled_at_sale_fee_cent")));
+                        rs.getLong("revenue_cent"), rs.getLong("ticket_count"), rs.getLong("pooled_at_sale_fee_cent"),
+                        rs.getLong("retro_delta_cent")));
     }
 
     /** 第十八批第 3 条：订单付款时固化的销售渠道费配置；官方渠道或没有固化行（存量）＝不扣（费率 0、无配置行）。 */
@@ -400,16 +421,20 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      * {@link #aggregateChannelRevenue}，第十八批 AW 段 289-R1）。官方渠道没有固化配置＝不扣销售渠道费。
      */
     public List<SingleBarFee> aggregateSingleBarFees(String projectId, Instant monthStart, Instant nextMonthStart,
-                                                     Instant recoveryCutoff) {
+                                                     Instant recoveryCutoff, Instant retroCutoff) {
         return jdbcTemplate.query("""
                 SELECT st.exclusive_merchant_id                    AS merchant_id,
                        f.sales_fee_config_id, COALESCE(f.sales_fee_bps, 0) AS sales_fee_bps, f.sales_fixed_amount_cent,
                        COALESCE(SUM(st.verified_amount_cent), 0) AS revenue_cent,
-                       COALESCE(SUM(st.route_fee_cent), 0)       AS route_fee_cent,
+                       COALESCE(SUM(st.route_fee_cent + """ + ROUTE_FEE_DELTA + """
+                       ), 0) AS route_fee_cent,
                        COALESCE(SUM(CASE WHEN """ + NO_OTHER_LIVE_VERIFICATION.formatted("st",
                 "u.domain_share_cent IS NULL AND " + SINGLE_BAR_ROW.formatted("u")) + """
                                          THEN CASE st.transaction_type WHEN 'verification_settled' THEN 1 ELSE -1 END
-                                         ELSE 0 END), 0)          AS ticket_count
+                                         ELSE 0 END), 0)          AS ticket_count,
+                       COALESCE(SUM(""" + SALES_FEE_DELTA + " + "
+                + TicketRetroDeltas.TICKET_DELTA.formatted("sales_fee", "st", "st.verified_amount_cent") + """
+                       ), 0)                                      AS retro_delta_cent
                   FROM settlement_transactions st
                   LEFT JOIN ticket_order_channel_fees f ON f.order_id = st.order_id
                  WHERE st.transaction_type IN ('verification_settled','verification_reversed')
@@ -419,11 +444,12 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                    AND (:project_id::text IS NULL OR st.project_id = :project_id)
                  GROUP BY 1, 2, 3, 4
                  ORDER BY 1, 2
-                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff), (rs, i) ->
+                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff, retroCutoff), (rs, i) ->
                 new SingleBarFee(rs.getString("merchant_id"),
                         new ChannelFeeConfig(rs.getString("sales_fee_config_id"), rs.getInt("sales_fee_bps"),
                                 (Long) rs.getObject("sales_fixed_amount_cent")),
-                        rs.getLong("revenue_cent"), rs.getLong("route_fee_cent"), rs.getLong("ticket_count")));
+                        rs.getLong("revenue_cent"), rs.getLong("route_fee_cent"), rs.getLong("ticket_count"),
+                        rs.getLong("retro_delta_cent")));
     }
 
     /**
@@ -452,7 +478,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                    AND (:project_id::text IS NULL OR st.project_id = :project_id)
                  GROUP BY st.merchant_id
                  ORDER BY guest_count DESC, st.merchant_id
-                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff), (rs, i) ->
+                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff, null), (rs, i) ->
                 new MerchantMonthlyStat(rs.getString("merchant_id"),
                         rs.getInt("verified_count"), rs.getInt("guest_count")));
     }
@@ -480,7 +506,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                    AND (:project_id::text IS NULL OR project_id = :project_id)
                  GROUP BY exclusive_merchant_id, entitlement_type
                  ORDER BY exclusive_merchant_id, entitlement_type
-                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff), (rs, i) ->
+                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff, null), (rs, i) ->
                 new ExclusiveMerchantRevenue(rs.getString("merchant_id"), rs.getString("entitlement_type"),
                         rs.getLong("revenue_cent"), rs.getLong("discount_cent"),
                         rs.getInt("verified_count"), rs.getInt("guest_count"),
@@ -493,11 +519,12 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      * 零元权益不记域份额、不进（BSM:749「零元免费权益不参与域间分配」）。
      */
     public List<ExclusiveDomainShare> aggregateExclusiveDomainShares(String projectId, Instant monthStart, Instant nextMonthStart,
-                                                                     Instant recoveryCutoff) {
+                                                                     Instant recoveryCutoff, Instant retroCutoff) {
         return jdbcTemplate.query("""
                 SELECT COALESCE(m.merchant_type, 'bar')          AS business_format,
                        COALESCE(SUM(st.domain_share_cent), 0)    AS domain_share_cent,
-                       COALESCE(SUM(st.route_fee_cent), 0)       AS route_fee_cent,
+                       COALESCE(SUM(st.route_fee_cent + """ + ROUTE_FEE_DELTA + """
+                       ), 0) AS route_fee_cent,
                        COALESCE(SUM(st.verified_amount_cent), 0) AS internal_settled_cent
                   FROM settlement_transactions st
                   LEFT JOIN merchants m ON m.id = st.exclusive_merchant_id
@@ -508,7 +535,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                    AND (:project_id::text IS NULL OR st.project_id = :project_id)
                  GROUP BY 1
                  ORDER BY 1
-                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff), (rs, i) ->
+                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff, retroCutoff), (rs, i) ->
                 new ExclusiveDomainShare(rs.getString("business_format"), rs.getLong("domain_share_cent"),
                         rs.getLong("route_fee_cent"), rs.getLong("internal_settled_cent")));
     }
@@ -603,17 +630,18 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
     }
 
     private MapSqlParameterSource monthWindow(String projectId, Instant monthStart, Instant nextMonthStart) {
-        return monthWindow(projectId, monthStart, nextMonthStart, null);
+        return monthWindow(projectId, monthStart, nextMonthStart, null, null);
     }
 
     private MapSqlParameterSource monthWindow(String projectId, Instant monthStart, Instant nextMonthStart,
-                                              Instant recoveryCutoff) {
+                                              Instant recoveryCutoff, Instant retroCutoff) {
         return new MapSqlParameterSource()
                 .addValue("project_id", projectId)
                 .addValue("start", Timestamp.from(monthStart))
                 .addValue("end", Timestamp.from(nextMonthStart))
                 .addValue("recovery_cutoff", recoveryCutoff == null ? null : Timestamp.from(recoveryCutoff),
-                        java.sql.Types.TIMESTAMP);
+                        java.sql.Types.TIMESTAMP)
+                .addValue("retro_cutoff", retroCutoff == null ? null : Timestamp.from(retroCutoff), java.sql.Types.TIMESTAMP);
     }
 
     /**
@@ -690,7 +718,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                    AND (:project_id::text IS NULL OR project_id = :project_id)
                  GROUP BY 1
                  ORDER BY 1
-                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff), (rs, i) ->
+                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff, null), (rs, i) ->
                 new ConfigGiftCost(rs.getString("config_id"), rs.getLong("gift_cost_cent")));
     }
 
@@ -740,7 +768,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                 ) paid
                  GROUP BY 1, 2
                  ORDER BY 1, 2
-                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff), (rs, i) ->
+                """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff, null), (rs, i) ->
                 new GiftPaid(rs.getString("ticket_type_id"), rs.getString("business_format"),
                         rs.getLong("paid_cent")));
     }
@@ -809,7 +837,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                        COALESCE(SUM(actual_paid_cent), 0)     AS paid,
                        MAX(id) FILTER (WHERE reversal_of IS NULL) AS latest_statement_id
                   FROM pass_gift_cost_variance_ledger
-                 WHERE bill_id = :bill_id
+                 WHERE bill_id = :bill_id AND retro_application_id IS NULL
                  GROUP BY config_id
                 """, new MapSqlParameterSource().addValue("bill_id", billId), rs -> {
             out.put(rs.getString("config_id"), new VarianceNet(
@@ -1281,11 +1309,12 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                 .addValue("id", itemId).addValue("ar_ap_item_id", arApItemId));
     }
 
-    /** 该单是否仍有未过账（draft 且 final≠0）明细；无 → 可置 settled。 */
+    /** 该单是否仍有未过账（draft 且 final≠0）明细或未过账的追溯行（第十八批 DH 段第 395 条 E1-R10 六）；无 → 可置 settled。 */
     public boolean hasUnpostedItems(String billId) {
         Integer cnt = jdbcTemplate.queryForObject("""
-                SELECT count(*) FROM settlement_items
-                 WHERE bill_id = :bill_id AND status = 'draft' AND final_amount_cent <> 0
+                SELECT (SELECT count(*) FROM settlement_items
+                         WHERE bill_id = :bill_id AND status = 'draft' AND final_amount_cent <> 0)
+                     + (SELECT count(*) FROM settlement_bill_retro_lines WHERE bill_id = :bill_id AND status = 'draft')
                 """, new MapSqlParameterSource().addValue("bill_id", billId), Integer.class);
         return cnt != null && cnt > 0;
     }
@@ -1370,15 +1399,20 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                                                 (SELECT min(p.id) FROM projects p WHERE p.status = 'active' HAVING count(*) = 1))
                                             AND fpc.period_month = b.period_start) THEN 'archived'
                             ELSE 'confirmed' END AS settlement_state,
+                       (SELECT COALESCE(SUM(rl.amount_cent), 0) FROM settlement_bill_retro_lines rl
+                         WHERE rl.bill_id = b.id AND rl.kind IN ('exclusive', 'pooled', 'inter_entity', 'unverified')) AS retro_net_cent,
                        COALESCE(v.paid, 0)     AS gift_actual_paid_cent,
-                       COALESCE(v.variance, 0) AS gift_variance_cent
+                       COALESCE(v.variance, 0) AS gift_variance_cent,
+                       COALESCE(v.retro, 0)    AS gift_retro_adjust_cent
                   FROM settlement_bills b
                   LEFT JOIN business_entities be ON be.id = b.fee_beneficiary_entity_id
                   LEFT JOIN business_entities ude ON ude.id = b.unverified_deduction_entity_id
                   -- S7 赠付差额(台账 append-only 净额:冲正行自带负号,SUM 即现值;差额一律留娱乐平台公司)
                   LEFT JOIN LATERAL (
+                       -- 第十八批 DH 段第 395 条 E1-GC-R2 五（追-134）：追溯行只进实付合计与「赠付追溯调整」，不进赠付差额。
                        SELECT SUM(l.actual_paid_cent)     AS paid,
-                              SUM(l.variance_cent)        AS variance
+                              SUM(l.variance_cent) FILTER (WHERE l.retro_application_id IS NULL) AS variance,
+                              SUM(l.accrued_cost_cent) FILTER (WHERE l.retro_application_id IS NOT NULL) AS retro
                          FROM pass_gift_cost_variance_ledger l
                         WHERE l.bill_id = b.id) v ON TRUE
                  WHERE (:project_id::text IS NULL OR b.project_id = :project_id)
@@ -1406,7 +1440,8 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                         rs.getString("unverified_deduction_entity_id"), rs.getString("unverified_deduction_entity_name"),
                         rs.getLong("pool_suspended_cent"),
                         rs.getLong("gift_cost_cent"), rs.getLong("gift_actual_paid_cent"),
-                        rs.getLong("gift_variance_cent"), rs.getString("settlement_state")));
+                        rs.getLong("gift_variance_cent"), rs.getString("settlement_state"), rs.getLong("retro_net_cent"),
+                        rs.getLong("gift_retro_adjust_cent")));
     }
 
     /**
@@ -1430,7 +1465,11 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                               // 差额多少(giftVariance=预扣−实付,一律留娱乐平台公司;18B 复核后裁决第 11 条)。
                               long giftCostCent, long giftActualPaidCent, long giftVarianceCent,
                               // 第十八批 AL 段 240-R1（ENUM:192；第十八批裁决 54、64）：五态结算状态 draft／confirmed／archived（月结单不出待复核、已调整）。
-                              String settlementState) {
+                              String settlementState,
+                              // 第十八批 DH 段第 395 条 E1-R11（追-67、追-68）：本单追溯行（各家与域间、到期）合计，不进本月分账合计、可分配池与分账差值。
+                              long retroNetCent,
+                              // 第十八批 DH 段第 395 条 E1-GC-R2 五（追-134「执行当月补一笔调整」）：本单预扣实付表追溯行的预估成本合计；赠付差额不含它。
+                              long giftRetroAdjustCent) {
     }
 
     /**
@@ -1529,7 +1568,11 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
     }
 
     /** 第十八批 AI 段 212-R1：单一酒吧门票某酒吧 × 销售渠道费配置的当月核销额、已分摊通路费与固定额锚点票数。 */
-    public record SingleBarFee(String merchantId, ChannelFeeConfig fee, long revenueCent, long routeFeeCent, long ticketCount) {
+    public record SingleBarFee(String merchantId, ChannelFeeConfig fee, long revenueCent, long routeFeeCent, long ticketCount,
+                               long retroDeltaCent) {
+        public SingleBarFee(String merchantId, ChannelFeeConfig fee, long revenueCent, long routeFeeCent, long ticketCount) {
+            this(merchantId, fee, revenueCent, routeFeeCent, ticketCount, 0L);
+        }
     }
 
     /** 第十八批第 3 条：某支付通路的通路费率（万分比）与所用配置行 id（未配置＝0 / null）。 */
@@ -1542,6 +1585,10 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      * 第十八批第 2 条 pooledAtSaleFeeCent：锚点票里有池快照的，快照已按酒吧份额扣过的那部分销售渠道费（固定金额模式扣回，整票只扣一次）。
      */
     public record ChannelRevenue(String salesChannel, ChannelFeeConfig fee, long revenueCent, long ticketCount,
-                                 long pooledAtSaleFeeCent) {
+                                 long pooledAtSaleFeeCent, long retroDeltaCent) {
+        public ChannelRevenue(String salesChannel, ChannelFeeConfig fee, long revenueCent, long ticketCount,
+                              long pooledAtSaleFeeCent) {
+            this(salesChannel, fee, revenueCent, ticketCount, pooledAtSaleFeeCent, 0L);
+        }
     }
 }

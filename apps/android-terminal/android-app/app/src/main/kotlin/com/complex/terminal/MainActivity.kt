@@ -3185,17 +3185,12 @@ class MainActivity : Activity() {
   /** 工资条提成明细:按来源归类合计(酒水/卡座 vs 服务点单 …),与 commissionCent 对账。 */
   private fun commissionBreakdown(lines: List<StaffCommissionLineRow>): String {
     if (lines.isEmpty()) return "提成明细: 本月无提成台账"
-    val label = mapOf(
-      "bar_table" to "酒水/卡座提成", "service_order" to "服务点单份额",
-      "amusement" to "游乐提成", "ticket" to "票务提成", "other" to "其他",
-      // 第十八批 CR 段第 395 条（PGM:287「界面全中文（所有终端零英文）」）：提成台账的卡座提成追溯调整行。
-      "settlement_retro" to "卡座提成追溯调整",
-    )
     return buildString {
       append("提成明细(按来源):\n")
-      lines.groupBy { it.sourceType ?: "other" }.forEach { (type, rows) ->
+      // 第十八批 DH 段第 395 条 EC-R6：来源名取 PayrollPresentation.commissionSourceLabel（追溯冲回与追溯调整分开）。
+      lines.groupBy { commissionSourceLabel(it.sourceType, it.note) }.forEach { (label, rows) ->
         val sum = rows.sumOf { it.amountCent ?: 0 }
-        append("· ").append(label[type] ?: type).append(": ¥").append(yuan(sum))
+        append("· ").append(label).append(": ¥").append(yuan(sum))
           .append(" (").append(rows.size).append("笔)\n")
       }
     }.trimEnd()

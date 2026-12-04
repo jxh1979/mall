@@ -62,7 +62,9 @@ public class InternalPayDayService {
             "platform_incentive_subsidy", SingleBarServiceFeeService.SOURCE_TYPE, COMPENSATION_FULFILLMENT,
             COMPENSATION_FULFILLMENT_RECOVERY, PARKING_CREDIT_COST, SettlementPostingService.SOURCE_PASS_DOMAIN_SHARE,
             SettlementPostingService.SOURCE_PASS_DOMAIN_DIRECT_SETTLEMENT, SettlementPostingService.SOURCE_PASS_UNVERIFIED_ATTRIBUTION,
-            GeneralCardConsumptionSettlement.ROUTE, AmusementDomainSettlement.ROUTE);
+            GeneralCardConsumptionSettlement.ROUTE, AmusementDomainSettlement.ROUTE, InternalPayDayService.ROUTE_RETRO_ADJUSTMENT);
+    /** 第十八批 DH 段第 395 条 E1-R7（追-26、追-54）：追溯补退的付账日规则（追溯调整台账一律走它，卡座提成除外）。 */
+    public static final String ROUTE_RETRO_ADJUSTMENT = "retro_adjustment";
     private static final String GLOBAL = "__global__";
 
     public record Rule(String id, String kind, String route, Integer firstPayDay, Integer secondPayDay, Integer thirdPayDay,
@@ -131,6 +133,25 @@ public class InternalPayDayService {
         LocalDate due = designated.isBefore(deadline) ? firstPayDayOnOrAfter(days.payDays(), deadline) : designated;
         return new Schedule(route, periodStart, visibleAt, deadline, designated, calendar.bankDayOnOrAfter(due),
                 days.id(), rule.id(), objection);
+    }
+
+    /**
+     * 第十八批 DH 段第 395 条 E1-R4 ③（追-26、追-54）：批准与执行前，涉及的每个综合体按执行月试推一次追溯补退的付账日；缺规则、缺日历的汇成一句
+     * 409 PAY_DAY_NOT_CONFIGURED「财务还没配好，先配再批：……」，不落任何行。
+     */
+    public void requireRetroRoute(Set<String> projectIds, YearMonth executionMonth, Instant now) {
+        java.util.LinkedHashSet<String> missing = new java.util.LinkedHashSet<>();
+        for (String project : new java.util.TreeSet<>(projectIds)) {
+            try {
+                schedule(ROUTE_RETRO_ADJUSTMENT, project, executionMonth.atDay(1), now);
+            } catch (ApiException error) {
+                missing.add(error.getMessage().replace("钱路「" + ROUTE_RETRO_ADJUSTMENT + "」该账期没有已审批的付账日指派规则，请财务先制定并审批",
+                        "追溯补退的付账日规则（该账期还没有已审批的付账日指派规则）"));
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw ApiException.conflict("PAY_DAY_NOT_CONFIGURED", "财务还没配好，先配再批：" + String.join("；", missing));
+        }
     }
 
     /** 固化一笔往来的付款时点（重放命中已有行不改）；项目取业务所属项目（平台域往来如激励补贴台账无项目归属，收款方仍按本项目可见）。 */

@@ -451,7 +451,7 @@ class BarPlatformTurnoverRentJdbcTests {
 
         periodBills("2026-08").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("TURNOVER_RENT_ORIGIN_UNBILLED"))
-                .andExpect(jsonPath("$.message").value("退款所属原账期 2026-07 的营业额抽成尚未出账，请先出原账期"));
+                .andExpect(jsonPath("$.message").value("退款或追收所属原账期 2026-07 的营业额抽成尚未出账，请先出原账期"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM turnover_rent_sale_snapshots WHERE merchant_id = ?", Integer.class, bar)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM contract_rent_bills WHERE contract_id = ?", Integer.class, contract)).isZero();
         assertThat(reversals()).isEmpty();

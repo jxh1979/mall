@@ -21,6 +21,8 @@ import org.springframework.stereotype.Component;
  * objection_deadline。停车抵免成本同此（第 110 条）。去重靠发送日志 request_id，不加列。
  * 操作员裁决（第十八批第 2 条「不逐笔发：只在结算账单出账时发一条，里面已含这些赠饮应付」）：通票赠饮逐杯挂给出品酒吧的应付不逐笔发；
  * 该酒吧本期赠饮应付净额只写进本期一条门票分销出账短信的原因里（同一酒吧同期有几条门票分销往来时取最先出账、编号最小的那条；追收不带）。
+ * 第十八批 DH 段第 395 条 E1-R14（追-44）：冲正链根行在追溯台账登记的往来不逐笔发（追溯的钱由执行当天那一条汇总通知），也不当带赠饮的那条、
+ * 赠饮净额不含追溯行。
  * 逻辑在可直调的 {@link #notifyVisibleStatements(Instant)}；@Scheduled 薄包装，默认关，prod 开（每日一轮）。
  */
 @Component
@@ -58,12 +60,20 @@ public class MerchantSettlementStatementNoticeJob {
                        s.ar_ap_item_id = (SELECT x.ar_ap_item_id FROM internal_payable_schedules x
                                            WHERE x.route = 'ticket_distribution' AND x.counterparty_id = s.counterparty_id
                                              AND x.billing_period_start = s.billing_period_start
+                                             AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl
+                                                              WHERE rl.ar_ap_item_id = x.ar_ap_item_id)
                                            ORDER BY x.visible_at, x.ar_ap_item_id LIMIT 1) AS carries_drinks
                   FROM internal_payable_schedules s
                   JOIN ar_ap_items i ON i.id = s.ar_ap_item_id
                   JOIN merchants m ON m.id = s.counterparty_id
                  WHERE s.visible_at <= ?
                    AND NOT EXISTS (SELECT 1 FROM notification_send_log l WHERE l.request_id = 'mamt:settlement_statement:' || s.ar_ap_item_id)
+                   AND NOT (i.source_type = 'single_bar_service_fee' AND i.origin_item_id IS NOT NULL)
+                   AND NOT EXISTS (WITH RECURSIVE up(id, origin_id) AS (
+                                       SELECT i.id, i.origin_item_id
+                                       UNION ALL
+                                       SELECT p.id, p.origin_item_id FROM ar_ap_items p JOIN up ON p.id = up.origin_id)
+                                   SELECT 1 FROM up JOIN settlement_config_retro_ledger rl ON rl.ar_ap_item_id = up.id)
                  ORDER BY s.visible_at, s.ar_ap_item_id
                 """, (rs, n) -> new Row(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
                 rs.getObject(5, LocalDate.class), rs.getObject(6, LocalDate.class), rs.getLong(7), rs.getString(8),
@@ -74,6 +84,7 @@ public class MerchantSettlementStatementNoticeJob {
                 long drinks = jdbc.queryForObject("""
                         SELECT COALESCE(SUM(CASE direction WHEN 'payable' THEN amount_cent ELSE -amount_cent END), 0) FROM ar_ap_items
                          WHERE source_type = 'pass_drink_settlement' AND counterparty_id = ? AND accounting_period = ?
+                           AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = ar_ap_items.id)
                         """, Long.class, r.merchantId(), YearMonth.from(r.periodStart()).toString());
                 if (drinks != 0) {
                     reason += "；另含本期通票赠饮应付 " + BigDecimal.valueOf(drinks, 2).toPlainString() + " 元";

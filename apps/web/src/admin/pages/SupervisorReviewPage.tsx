@@ -11,6 +11,7 @@ import { useAdminResource } from "../hooks/useAdminResource";
 import type { AdminPageProps, SupervisorReviewPolicyRow } from "../types";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { ManualBackfillPolicySection } from "./ManualBackfillPolicySection";
+import { RetroApplicationSummary } from "./retro/RetroApplicationSummary";
 
 const TEXT = {
   title: "主管复核与违规阻断",
@@ -138,6 +139,8 @@ export function SupervisorReviewPage({ api, user, setActionResult, setGlobalErro
   const [kpiFocus, setKpiFocus] = React.useState<KpiFocus | null>(readKpiFocusFromUrl);
   // 行明细抽屉：整行可点 → 该复核策略完整字段（枚举中文·布尔中文）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
+  // 第十八批 DH 段第 395 条 E1-R17：待复核清单里点开的追溯适用申请（摘要显示在清单下方）。
+  const [retroId, setRetroId] = React.useState("");
   const [deadlines, setDeadlines] = React.useState<ApprovalDeadlineRow[]>([]);
   const [deadlineForm, setDeadlineForm] = React.useState<ApprovalDeadlineForm | null>(null);
 
@@ -453,12 +456,13 @@ export function SupervisorReviewPage({ api, user, setActionResult, setGlobalErro
                       <td>{formatReviewValue(row.decision.approvalLevel ?? "")}（主管级 {displayValue(row.decision.requiredLevel)}）</td>
                       <td>{row.schedule?.dueAt ? cnDate(row.schedule.dueAt) : "-"}</td>
                       <td>{(row.schedule?.escalationCount ?? 0) > 0 ? `已升级 ${row.schedule?.escalationCount} 次` : "待审"}{row.schedule?.forwardedTo ? `，已转交给 ${row.schedule.forwardedTo}` : ""}</td>
-                      <td>{row.decision.objectType === "customer_home_content" && row.decision.objectId ? <button type="button" data-testid={`supervisor-review-home-content-${row.decision.reviewId}`} onClick={() => void openHomeContentDraft(row.decision.objectId as string)}>查看待发布内容</button> : null} <a data-testid={`supervisor-review-chain-link-${row.decision.reviewId}`} href={withBase(`/admin/governance/approval-chain?review_id=${encodeURIComponent(row.decision.reviewId)}`)}>审批链</a> <button type="button" data-testid={`supervisor-review-pending-select-${row.decision.reviewId}`} onClick={() => { setForwardReviewId(row.decision.reviewId); setLatestReviewId(row.decision.reviewId); }}>{TEXT.selectForForward}</button></td>
+                      <td>{row.decision.objectType === "customer_home_content" && row.decision.objectId ? <button type="button" data-testid={`supervisor-review-home-content-${row.decision.reviewId}`} onClick={() => void openHomeContentDraft(row.decision.objectId as string)}>查看待发布内容</button> : null}{row.decision.objectType === "settlement_config_retro_application" && row.decision.objectId ? <button type="button" data-testid={`supervisor-review-retro-${row.decision.reviewId}`} onClick={() => setRetroId(row.decision.objectId as string)}>查看追溯申请</button> : null} <a data-testid={`supervisor-review-chain-link-${row.decision.reviewId}`} href={withBase(`/admin/governance/approval-chain?review_id=${encodeURIComponent(row.decision.reviewId)}`)}>审批链</a> <button type="button" data-testid={`supervisor-review-pending-select-${row.decision.reviewId}`} onClick={() => { setForwardReviewId(row.decision.reviewId); setLatestReviewId(row.decision.reviewId); }}>{TEXT.selectForForward}</button></td>
                     </tr>
                   ))}</tbody>
                 </table>
               </div>
             )}
+            {retroId ? <RetroApplicationSummary key={retroId} api={api} id={retroId} /> : null}
             <div className="admin-inline-form" data-testid="supervisor-review-forward-form">
               <span>{forwardReviewId ? `转交复核单 ${forwardReviewId}` : "未选择复核单"}</span>
               <input aria-label={TEXT.forwardTarget} data-testid="supervisor-review-forward-target" placeholder={TEXT.forwardHint} value={forwardTarget} onChange={(event) => setForwardTarget(event.target.value)} />

@@ -11,6 +11,7 @@ import { useAdminResource } from "../hooks/useAdminResource";
 import type { AdminPageProps } from "../types";
 import { cnDate } from "../components/RowDetailDrawer";
 import { withBase } from "../../basePath";
+import { RetroApplicationSummary } from "./retro/RetroApplicationSummary";
 
 // 文件版本：V0.09
 
@@ -130,7 +131,7 @@ function taxFact(value: unknown, labels: Record<string, string> = TAX_FIELD_LABE
   return value == null ? "未填写／不适用" : String(value);
 }
 
-function ReviewOriginal({ decision }: { decision: PendingRow["decision"] }) {
+function ReviewOriginal({ api, decision }: { api: AdminPageProps["api"]; decision: PendingRow["decision"] }) {
   const reason = decision.reason ?? "";
   let content: React.ReactNode = <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{reason || "本单未记录原始说明"}</p>;
   if (["payroll_tax_version", "payroll_tax_assessment", "amusement_business_day_config", "bar_business_day_config", "high_value_threshold", "compliance_expiry_item", "supply_contract", "inventory_purchase_request", "purchase_quantity_resolution", "purchase_return", "purchase_prepayment_resolution"].includes(decision.objectType ?? "")) {
@@ -144,6 +145,10 @@ function ReviewOriginal({ decision }: { decision: PendingRow["decision"] }) {
       }
       catch { /* 原说明完整保留，解析失败不得伪造或省略税务原件。 */ }
     }
+  }
+  // 第十八批 DH 段第 395 条 E1-R17（BSM:521「……追溯的范围与影响金额逐笔留痕。」）：追溯适用申请嵌申请摘要（各家、逐笔）。
+  if (decision.objectType === "settlement_config_retro_application" && decision.objectId) {
+    content = <>{content}<RetroApplicationSummary api={api} id={decision.objectId} /></>;
   }
   return <section data-testid="approval-chain-original"><h3>提交时原始内容与凭证</h3>{content}
     <div>{(decision.evidenceAttachmentIds ?? []).map((id, index) => <a key={id} href={withBase(`/api/v1/evidence/attachments/${encodeURIComponent(id)}/file`)} target="_blank" rel="noreferrer">查看原始凭证 {index + 1} </a>)}</div>
@@ -312,7 +317,7 @@ export function ApprovalChainPage({ api, setActionResult, setGlobalError, effect
 
         <h3>{TEXT.chain}</h3>
         <div className="admin-muted-action" data-testid="approval-chain-current">{TEXT.chosen}：{reviewId || "未选择"}</div>
-        {selectedReview ? <ReviewOriginal decision={selectedReview} /> : null}
+        {selectedReview ? <ReviewOriginal api={api} decision={selectedReview} /> : null}
         {selectedReview && selectedReview.reviewStatus !== "pending_review" ? <p>原单状态：{formatBusinessStatus(selectedReview.reviewStatus)}，不能再次裁决。</p> : null}
         {originalError ? <p role="alert" className="admin-inline-error">{originalError}</p> : null}
         {reviewId && chainLoaded && nodes.length === 0 ? (

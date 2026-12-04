@@ -81,6 +81,6 @@ class SettlementQueryServiceTests {
     /** 营业日用无库构造（出厂 10:00）；结算单仓储与财务仓储为 Mockito 桩（查不到单、封账一律 false）。 */
     private static SettlementQueryService service(CapturingRepo repo) {
         return new SettlementQueryService(repo, mock(JdbcSettlementBillRepository.class), null, new BusinessDayResolver(),
-                mock(FinanceRepository.class));
+                mock(FinanceRepository.class), null, null);
     }
 }

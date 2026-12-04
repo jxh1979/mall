@@ -164,7 +164,8 @@ public class EvidenceEventService {
         // 18Y 复核修复（ENUM:202「上传渠道提供的对账单原件」，原件即渠道给的文件本身）：对账差异原件另收 pdf、xlsx、csv。
         // 第十八批 AL 段第 253 条 253-R1（第十八批裁决 56「上传原始凭证（银行回单、转账截图、异议处理结论等）」）：锁账补录凭证同收 pdf、xlsx、csv。
         EvidenceFileStorage.StoredFile stored = "manual_backfill".equals(type) ? fileStorage.storeComplaintMedia(file)
-                : "finance_reconciliation_difference".equals(type) || "finance_locked_backfill".equals(type) ? fileStorage.storeReconciliationStatement(file)
+                : "finance_reconciliation_difference".equals(type) || "finance_locked_backfill".equals(type)
+                        || "settlement_config_retro_application".equals(type) ? fileStorage.storeReconciliationStatement(file)
                 : fileStorage.store(file);
         Instant now = Instant.now();
         String id = "att_" + slug(stored.objectKey());
@@ -640,6 +641,11 @@ public class EvidenceEventService {
         if ("finance_locked_backfill".equals(type) && (!reading || (authorizationService.currentMerchantIdQuietly().isEmpty()
                 && lockedBackfills.getObject().canViewLockedBackfillEvidence(businessId)))) {
             return authorizationService.currentMerchantIdQuietly();
+        }
+        // 第十八批 DH 段第 395 条 E1-R1（已-14③「必须上传合同或凭证」；E1-R21 对账单等凭证）：追溯适用申请与对方结清登记的凭证由平台侧账号上传，
+        //   不带商户编号也可上传（同锁账补录凭证）；商户账号与回读照旧。
+        if ("settlement_config_retro_application".equals(type) && !reading && authorizationService.currentMerchantIdQuietly().isEmpty()) {
+            return Optional.empty();
         }
         // 第十八批 AV 段第 307 条 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：人工补录凭证，无商户编号的账号也可上传
         //   （同锁账补录凭证）；回读时不带商户编号的账号按引用该凭证的补录单过闸（ManualBackfillService#canViewEvidence：复核链上审批人或可查看该补录对象）；

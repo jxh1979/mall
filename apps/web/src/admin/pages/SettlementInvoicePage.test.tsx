@@ -149,6 +149,17 @@ describe("开票清单 ADM-STL-002", () => {
     expect(alert.textContent).toContain("超出 60.00 元");
   });
 
+  // 第十八批 DH 段第 395 条 E1-R13（追-63）：已开票又要退的追溯应退列已超开，原因写执行月、应退额与对应原月单。
+  it("追溯应退的已超开行写明执行月、应退额与对应原月单", async () => {
+    renderPage({ ...SUMMARY, overIssued: [
+      { billId: "sb_5", incomeType: "spv_service", settlementItemId: "si_a", subjectName: "追溯酒吧", dueAmountCent: 705000, openAmountCent: 850000,
+        overIssuedCent: 145000, retroNote: "2026 年 6 月追溯应退 1,450.00 元，对应 2026 年 5 月单" },
+    ] });
+    await waitFor(() => expect(screen.getByTestId("settlement-invoice-over-issued").textContent)
+      .toContain("超出 1450.00 元（2026 年 6 月追溯应退 1,450.00 元，对应 2026 年 5 月单）"));
+    expect(screen.getByTestId("settlement-invoice-over-issued").textContent).not.toContain("结算单退款后金额下调所致");
+  });
+
   // 18AZ 收尾复核（控制席补充 b）：同月两条传媒演出结算行超开（结算单号为空、收入类型同为 show），每行 key 唯一，两行都显示、不报重复 key。
   it("同月两条演出结算行超开时都显示、不报重复 key", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);

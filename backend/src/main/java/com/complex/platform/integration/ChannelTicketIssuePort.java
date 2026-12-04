@@ -2,6 +2,7 @@ package com.complex.platform.integration;
 
 // 文件版本：V0.01
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
 
@@ -32,8 +33,14 @@ public interface ChannelTicketIssuePort {
             LocalDate visitDate,
             String salesChannel,
             String buyerPhone,
-            String reason
+            String reason,
+            // 第十八批 DH 段第 395 条 E1C-R1（追-71）：客人在第三方平台付款成功的时刻，回流报文 paid_at；空＝没给或格式不对。
+            Instant customerPaidAt
     ) {
+        public IssueCommand(String idempotencyBase, String ticketTypeId, String priceRuleId, int quantity,
+                LocalDate visitDate, String salesChannel, String buyerPhone, String reason) {
+            this(idempotencyBase, ticketTypeId, priceRuleId, quantity, visitDate, salesChannel, buyerPhone, reason, null);
+        }
     }
 
     record RejectionResult(String refundId) {

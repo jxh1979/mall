@@ -166,6 +166,7 @@
 > - **历史单处理**：**历史分红单不重算**——已 approved/paid 的单按单内快照追溯（§5 快照冻结），只在改造生效期之后的新期间使用核销口径，并在单上标注基数口径版本，避免新旧口径混在同一序列里无从分辨。
 > - **改造前边界**：本条只登记缺口，**不得据现实现把「发放即分摊」反向写成业务规则**，也不得据本条认为已改造。
 > - **已关闭（V0.05，FS-015）**：ticket 侧改取已确认月度分账单的已核销结算额（与结算域同一事实源）；退票只发生在完全未核销的票上、从未计入结算额，不再另扣；FS-013 后单一酒吧门票综合服务费按售出月单独计收，分红按费用行 `expense_ticket_service_fee` 扣减；期间内有月份分账单未确认（缺单或超池待特批 draft）时不得确认正式分红（409 `TICKET_SETTLEMENT_PENDING`），月度预览只计已确认月份并在明细写明。历史单按单内快照不重算，口径见 `revenue_ticket` 行说明。
+> - **实现现状（第十八批 DH 段第 395 条 E1-R11、EC-R3、EC-R10、SVC-R7、E1P-R7，2026-12-03）**：结算配置追溯在分红单上另起行、记执行（或冲回、转坏账、撤销）当月，原月分红单不动：已确认分账单上的门票追溯行另起 revenue_ticket 一行「门票追溯调整（…）」（`JdbcDividendRepository.sumTicketRetroCent`、`ticketRetroNote`）；单一酒吧门票综合服务费 expense_ticket_service_fee 分两种行——平时那行不含改计到别的月的追溯部分（退票里追溯那部分记 carried_cent、算退票当月），追溯部分单列一行写所属月、说明「其中追溯」，负数照加回（`DividendRepository.listSingleBarServiceFeeRetro`、`sumSingleBarServiceFeeRetroIncludedCent`）；卡座提成追溯扣回在执行当月（离职的为挂应收当月）原单酒吧费用·人工一次减足额，转坏账当月加回、撤销当月减回，人工明细写说明（`DividendRepository.retroBadDebtLaborNotes`）；内部结算价追溯另起 revenue_ticket「通票指定本店套餐的内部结算价追溯调整（所属 …）」与游乐段「游乐入场内部结算价追溯调整（所属 …）」（`InternalPriceRetroAmounts.merchant`），送酒不进。
 
 ```
 本次正式分配额 distributable = 财务依据专业财税核算结果及公司有效分配决议确认、且满足借款清偿前置的本次分配金额；不得超过依法可分配金额，不能直接用 max(经营净利润, 0) 替代（亏损期不倒扣主理人现金）

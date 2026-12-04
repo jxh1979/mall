@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 第十八批第 3 条：票务订单的两层渠道费——付款成功时按实际支付通路固化通路费、按订单销售渠道固化销售渠道费所用配置；
- * 核销与到期时通路费按金额占比分摊。
+ * 核销与到期时通路费按金额占比分摊；追溯后按追溯后的整单通路费分摊（第十八批 DH 段第 395 条 E1-RF1，追-73「以后直接按新数」）。
  *
  * <p>依据：BSM L749「通路费（银行、微信、支付宝等支付通路收取）所有支付都会产生、官方渠道同样产生……两者一律在拆分给各域之前
  * 从整单扣除且只扣一次，由各域按分配份额自然共担……每笔分摊须记录所用合同版本」；BSM L1757「多方分配产生的非涉税尾差单独留痕」；
@@ -105,16 +105,19 @@ public class RouteFeeShares {
      * 本单某一部分（一次核销额、一份未核销额、一张票的酒吧毛额）应分摊的通路费，按本单累计额差分：
      * 本部分＝round(合计 ×（已分摊部分＋本部分）÷ 实付) − round(合计 × 已分摊部分 ÷ 实付)。本单各部分分摊完后合计恰为固化的通路费，
      * 不留尾差。每一部分只调用一次（调用即计入已分摊部分）。本单无固化行（无付款、存量订单）＝0。
+     *
+     * <p>第十八批 DH 段第 395 条 E1-RF1：每份记一行 ticket_route_fee_parts（targetType＝pool_snapshot 记父票编号、settlement_fact 记结算事实编号），
+     * 追溯执行按同一份重摊写差额（追-76、追-86）。次序不能换：先累加进度取得本单行锁，锁后才读「固化费＋全部付款差额」——执行事务持本单行锁到提交，
+     * 排在后面的分摊读到的就是新数（追-73「以后直接按新数」）；一单多笔付款合在一起按整单摊（追-88）。
      */
-    public long shareOf(String orderId, long partCent) {
+    public long shareOf(String orderId, long partCent, String targetType, String targetId) {
         if (orderId == null || partCent == 0L) {
             return 0L;
         }
         Map<String, Object> totals = jdbc.queryForMap("""
-                SELECT COALESCE(SUM(fee_cent), 0) AS fee, COALESCE(SUM(amount_cent), 0) AS paid, MAX(project_id) AS project_id
+                SELECT COALESCE(SUM(amount_cent), 0) AS paid, MAX(project_id) AS project_id
                   FROM ticket_payment_route_fees WHERE order_id = :order_id
                 """, new MapSqlParameterSource("order_id", orderId));
-        long fee = ((Number) totals.get("fee")).longValue();
         long paid = ((Number) totals.get("paid")).longValue();
         if (paid == 0L) {
             return 0L;
@@ -127,6 +130,19 @@ public class RouteFeeShares {
                 RETURNING route_allocated_part_cent
                 """, new MapSqlParameterSource().addValue("order_id", orderId)
                 .addValue("project_id", totals.get("project_id")).addValue("part", partCent), Long.class);
+        long fee = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(f.fee_cent), 0)
+                       + COALESCE((SELECT SUM(d.delta_cent) FROM ticket_retro_deltas d
+                                    WHERE d.component = 'route_fee' AND d.target_type = 'payment'
+                                      AND d.target_id IN (SELECT payment_intent_id FROM ticket_payment_route_fees WHERE order_id = :order_id)), 0)
+                  FROM ticket_payment_route_fees f WHERE f.order_id = :order_id
+                """, new MapSqlParameterSource("order_id", orderId), Long.class);
+        jdbc.update("""
+                INSERT INTO ticket_route_fee_parts (target_type, target_id, order_id, part_cent, part_to_cent)
+                VALUES (:target_type, :target_id, :order_id, :part, :part_to)
+                ON CONFLICT DO NOTHING
+                """, new MapSqlParameterSource().addValue("target_type", targetType).addValue("target_id", targetId)
+                .addValue("order_id", orderId).addValue("part", partCent).addValue("part_to", after));
         return MoneyRounding.prorate(fee, after, paid) - MoneyRounding.prorate(fee, after - partCent, paid);
     }
 }

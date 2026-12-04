@@ -6,6 +6,7 @@ import com.complex.platform.bar.BarRevenueSourceService;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.dividend.DividendRepository;
+import com.complex.platform.settlement.InternalPriceRetroAmounts;
 import com.complex.platform.settlement.JdbcSettlementTransactionRepository;
 import com.complex.platform.settlement.RevenueStreamAttributionRepository;
 import com.complex.platform.settlement.SingleBarServiceFeeService;
@@ -60,10 +61,12 @@ public class EntityIncomeService {
     private final SingleBarServiceFeeService singleBarFees;
     private final TicketDistributionSettlementService ticketSettlement;
     private final DividendRepository dividends;
+    private final InternalPriceRetroAmounts internalPriceRetro;
 
     public EntityIncomeService(JdbcTemplate jdbc, BarRevenueSourceService barSources, BusinessDayResolver businessDays,
             RevenueStreamAttributionRepository attribution, JdbcSettlementTransactionRepository transactions,
-            SingleBarServiceFeeService singleBarFees, TicketDistributionSettlementService ticketSettlement, DividendRepository dividends) {
+            SingleBarServiceFeeService singleBarFees, TicketDistributionSettlementService ticketSettlement, DividendRepository dividends,
+            InternalPriceRetroAmounts internalPriceRetro) {
         this.jdbc = jdbc;
         this.barSources = barSources;
         this.businessDays = businessDays;
@@ -72,6 +75,7 @@ public class EntityIncomeService {
         this.singleBarFees = singleBarFees;
         this.ticketSettlement = ticketSettlement;
         this.dividends = dividends;
+        this.internalPriceRetro = internalPriceRetro;
     }
 
     /** 该主体该月的各项收入（金额为 0 的不列）。 */
@@ -92,6 +96,7 @@ public class EntityIncomeService {
                     // 401-R1：同持股分红正式单 revenue_amusement（DividendService.computeStatement）取数，营业日落在本月。
                     items.add(new IncomeItem("game", dividends.sumAmusementDomainSettledCent(merchantId, month.atDay(1), month.atEndOfMonth()),
                             name + "：游乐域内结算收入（游乐公司按内部结算价结算，本月核销为正、本月撤销为负）"));
+                    internalPriceRetro(items, "game", merchantId, name, "amusement_entry", "游乐入场", month);
                 } else {
                     bar(merchantId, name, month, items);
                 }
@@ -153,6 +158,38 @@ public class EntityIncomeService {
                     items.add(new IncomeItem(type, rs.getLong("amount_cent"),
                             name + ("ticket".equals(type) ? "：已确认月度分账单单一酒吧门票直付额" : "：已确认月度分账单通票可分配池分账")));
                 }, merchantId, month.atDay(1), month.atEndOfMonth());
+        // 第十八批 DH 段第 395 条 E1-R11（追-61）：本月已确认分账单上本店的门票追溯行另列（单店直付计门票收入、池分账计通票分账），写费种与所属原月。
+        retroItems(items, name + "：", "CASE rl.kind WHEN 'exclusive' THEN 'ticket' ELSE 'spv_service' END",
+                "rl.merchant_id = ? AND rl.kind IN ('exclusive', 'pooled')", month.atDay(1), merchantId);
+        internalPriceRetro(items, "ticket", merchantId, name, "exclusive_item", "通票指定本店套餐", month);
+    }
+
+    /** 第十八批 DH 段第 395 条 E1P-R7（追-61）：店家那一层的内部结算价追溯差额（含冲回）计执行（冲回）当月，单列一条写所属原月；送酒不进（追-179）。 */
+    private void internalPriceRetro(List<IncomeItem> items, String type, String merchantId, String name, String moneyKind, String what,
+                                    YearMonth month) {
+        var retro = internalPriceRetro.merchant(merchantId, moneyKind, month, month);
+        items.add(new IncomeItem(type, retro.cent(), name + "：" + what + "内部结算价追溯调整（所属 " + retro.monthText() + "）"));
+    }
+
+    private static final Map<String, String> RETRO_KIND_LABELS = Map.of("exclusive", "单店门票结付", "pooled", "通票分账",
+            "inter_entity", "组合通票域间份额", "income_rest", "业态份额", "income_service_fee", "门票综合服务费", "income_gift",
+            "赠送权益预估成本", "unverified", "到期未核销票款归属", "self_collected", "到期未核销票款（自收）");
+
+    /** 第十八批 DH 段第 395 条 E1-R11：已确认分账单上本月的追溯行按（收入类型、申请、类别）各成一行，文字写费种、类别与所属原月（追-28、追-61）。 */
+    private void retroItems(List<IncomeItem> items, String prefix, String typeExpr, String filter, Object... args) {
+        jdbc.query("SELECT " + typeExpr + " AS income_type, rl.kind, a.fee_label, SUM(mo.amount_cent) AS amount_cent,"
+                        + " string_agg(DISTINCT to_char(mo.original_month, 'YYYY-MM'), ',' ORDER BY to_char(mo.original_month, 'YYYY-MM')) AS months"
+                        + " FROM settlement_bill_retro_lines rl JOIN settlement_bill_retro_line_months mo ON mo.line_id = rl.id"
+                        + " JOIN settlement_bills b ON b.id = rl.bill_id JOIN settlement_config_retro_applications a ON a.id = rl.application_id"
+                        + " WHERE " + CONFIRMED + " AND b.period_start = ? AND " + filter
+                        + " GROUP BY 1, 2, 3, rl.application_id ORDER BY 1, 2, 3, rl.application_id",
+                rs -> {
+                    String months = java.util.Arrays.stream(rs.getString("months").split(","))
+                            .map(m -> com.complex.platform.settlement.RetroText.month(YearMonth.parse(m)))
+                            .collect(java.util.stream.Collectors.joining("、"));
+                    items.add(new IncomeItem(rs.getString("income_type"), rs.getLong("amount_cent"), prefix + "门票追溯调整（"
+                            + rs.getString("fee_label") + "，" + RETRO_KIND_LABELS.get(rs.getString("kind")) + "，所属 " + months + "）"));
+                }, args);
     }
 
     private void platform(String entityId, YearMonth month, List<IncomeItem> items) {
@@ -191,6 +228,10 @@ public class EntityIncomeService {
                         items.add(new IncomeItem(rs.getString("income_type"), amount, "跨月撤销核销按原月重算之差在当期冲减"));
                     }
                 }, bill, bill, bill));
+        // a3）第十八批 DH 段第 395 条 E1-R11（追-61）：本月已确认分账单上的追溯行，域间份额、业态份额余数、门票综合服务费、赠送权益预估成本、到期未核销
+        //   （含自收）按行的受益主体归到本主体，按业态类型各成一行；不进 a）原行。
+        retroItems(items, "", FORMAT_TYPE.formatted("rl.business_format"), "rl.entity_id = ? AND rl.kind IN ('inter_entity', 'income_rest',"
+                + " 'income_service_fee', 'income_gift', 'unverified', 'self_collected')", first, entityId);
         // 同该月月结的月窗：按唯一启用综合体切营业日（TicketDistributionSettlementService.monthWindow 平台单口径）。
         String dayProject = businessDays.soleProject();
         Timestamp from = Timestamp.from(businessDays.start(dayProject, null, first));
@@ -213,6 +254,13 @@ public class EntityIncomeService {
             }
         }
         items.add(new IncomeItem("ticket", singleBar, "单一酒吧门票综合服务费"));
+        // 第十八批 DH 段第 395 条 SVC-R7 四（追-61）：追溯差额计执行当月、退票里的追溯部分计退票当月，逐条单列写所属月。
+        for (var retro : singleBarFees.monthRetros(first)) {
+            if (entityId.equals(attribution.resolveManagementEntity(retro.projectId(), "ticket_service_fee"))) {
+                items.add(new IncomeItem("ticket", retro.amountCent(), "单一酒吧门票综合服务费追溯" + (retro.reversal() ? "冲回" : "调整") + "（所属 "
+                        + com.complex.platform.settlement.RetroText.month(java.time.YearMonth.from(retro.billingMonth())) + "）"));
+            }
+        }
         // d）传媒演出结算：收方一律传媒公司，按应收应付台账出账营业日（应付到期日）取月；原应付留在原月，跨月调整的冲正行与新应付都落调整当日，当期计新额−原额
         //   （BSM:1760「跨月退款和调整在当期生成冲正」；BSM:1145「关联原记录并按既有历史调整规则办理，不覆盖原结果」）。
         items.add(new IncomeItem("show", jdbc.queryForObject("SELECT COALESCE(SUM(amount_cent), 0) FROM ar_ap_items WHERE direction = 'payable'"
