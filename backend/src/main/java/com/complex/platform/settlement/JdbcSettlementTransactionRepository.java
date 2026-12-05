@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.sql.Timestamp;
@@ -527,10 +527,11 @@ public class JdbcSettlementTransactionRepository {
      * 供平台操作员查看项目/商户/核销张数/金额/状态——补此前只有 DB+月度 Job、无查看页的缺口。
      */
     public List<SettlementTransactionView> listVerificationSettled(
-            String projectId, String merchantId, int limit, int offset) {
+            String projectId, String merchantId, java.util.Set<String> projects, int limit, int offset) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("project_id", projectId)
                 .addValue("merchant_id", merchantId)
+                .addValue("project_scope", projects)
                 .addValue("limit", limit)
                 .addValue("offset", offset);
         return jdbcTemplate.query("""
@@ -548,6 +549,7 @@ public class JdbcSettlementTransactionRepository {
                    AND (:project_id::text  IS NULL OR project_id  = :project_id)
                    AND (:merchant_id::text IS NULL OR merchant_id = :merchant_id)
                 """ + com.complex.platform.access.AuditDataWindow.andInstant("COALESCE(business_at, created_at)") // 372-S3-R2：外审数据时段按核销业务时刻
+                + SettlementProjectScope.and("project_id", projects) // 第十八批 DD 段 458-R1：按可触及的综合体收窄（null＝不收窄）
                 + """
                  ORDER BY created_at DESC, id
                  LIMIT :limit OFFSET :offset
@@ -571,16 +573,18 @@ public class JdbcSettlementTransactionRepository {
     }
 
     /** 平台侧结算审阅:同筛选条件下的总条数(分页 total)。 */
-    public long countVerificationSettled(String projectId, String merchantId) {
+    public long countVerificationSettled(String projectId, String merchantId, java.util.Set<String> projects) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("project_id", projectId)
-                .addValue("merchant_id", merchantId);
+                .addValue("merchant_id", merchantId)
+                .addValue("project_scope", projects);
         Long n = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM settlement_transactions
                  WHERE transaction_type = 'verification_settled'
                    AND (:project_id::text  IS NULL OR project_id  = :project_id)
                    AND (:merchant_id::text IS NULL OR merchant_id = :merchant_id)
-                """ + com.complex.platform.access.AuditDataWindow.andInstant("COALESCE(business_at, created_at)"), params, Long.class); // 372-S3-R2：与清单同一条件
+                """ + com.complex.platform.access.AuditDataWindow.andInstant("COALESCE(business_at, created_at)")
+                + SettlementProjectScope.and("project_id", projects), params, Long.class); // 372-S3-R2、458-R1：与清单同一条件
         return n == null ? 0L : n;
     }
 

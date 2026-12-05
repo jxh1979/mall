@@ -419,7 +419,7 @@ class InternalPriceRetroDownstream395Tests {
 
     /** 本用例已开票的那行在已超开清单里的「应开|已开」。 */
     private List<String> overIssued() {
-        return invoices.listOverIssued(f.project, origMonth.atDay(1)).stream().filter(r -> ("ipr_" + s).equals(r.subjectName()))
+        return invoices.listOverIssued(f.project, origMonth.atDay(1), null).stream().filter(r -> ("ipr_" + s).equals(r.subjectName()))
                 .map(r -> r.dueAmountCent() + "|" + r.openAmountCent()).toList();
     }
 

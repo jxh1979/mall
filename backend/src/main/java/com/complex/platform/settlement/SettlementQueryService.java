@@ -43,14 +43,15 @@ public class SettlementQueryService {
     }
 
     public PageResponse<JdbcSettlementTransactionRepository.SettlementTransactionView> listSettlements(
-            String projectId, String merchantId, int page, int size) {
+            String projectId, String merchantId, java.util.Set<String> projects, int page, int size) {
         int safePage = Math.max(1, page);
         int safeSize = Math.min(MAX_SIZE, Math.max(1, size));
         String project = blankToNull(projectId);
         String merchant = blankToNull(merchantId);
-        long total = repository.countVerificationSettled(project, merchant);
+        // 第十八批 DD 段 458-R1：projects 为可触及的综合体（null＝不收窄），与 projectId 等筛选同时生效。
+        long total = repository.countVerificationSettled(project, merchant, projects);
         // ponytail: 逐行至多三次索引查询（页长上限 100）；慢了再按（项目, 月）去重。
-        var items = repository.listVerificationSettled(project, merchant, safeSize, (safePage - 1) * safeSize).stream()
+        var items = repository.listVerificationSettled(project, merchant, projects, safeSize, (safePage - 1) * safeSize).stream()
                 .map(row -> row.withSettlementState(transactionState(row.projectId(), row.businessAt())))
                 .toList();
         return new PageResponse<>(items, safePage, safeSize, total);
@@ -80,12 +81,12 @@ public class SettlementQueryService {
      * S4 财务对账:月度结算单头列表(最多近 24 单)。回答三个问题——这单收了多少门票综合服务费、
      * 池链支与专属支各多少、归了谁(收款主体中文名)。金额带符号:负数月 = 当月净追回。
      */
-    public java.util.List<JdbcSettlementBillRepository.BillSummary> listBills(String projectId, String month) {
+    public java.util.List<JdbcSettlementBillRepository.BillSummary> listBills(String projectId, String month, java.util.Set<String> projects) {
         java.time.LocalDate periodStart = null;
         if (month != null && !month.isBlank()) {
             periodStart = java.time.YearMonth.parse(month.trim()).atDay(1);
         }
-        return billRepository.listBills(blankToNull(projectId), periodStart, 24);
+        return billRepository.listBills(blankToNull(projectId), periodStart, projects, 24);
     }
 
     /**

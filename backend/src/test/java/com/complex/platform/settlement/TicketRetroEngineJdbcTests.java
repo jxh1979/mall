@@ -299,7 +299,7 @@ class TicketRetroEngineJdbcTests {
                 .containsExactly(dec + "|pooled|A|12", dec + "|pooled|B|10");
         assertThat(query.billReview(dec).retroLines().stream().filter(l -> "pooled".equals(l.kind()))
                 .map(l -> l.amountCent() + "|" + l.months()).sorted().toList()).containsExactly("10|[2015-11]", "12|[2015-11]");
-        assertThat(query.listBills(project, "2015-12").stream().filter(s -> dec.equals(s.id())).findFirst().orElseThrow().retroNetCent())
+        assertThat(query.listBills(project, "2015-12", null).stream().filter(s -> dec.equals(s.id())).findFirst().orElseThrow().retroNetCent())
                 .isEqualTo(22L);
 
         String entity = jdbc.queryForObject("SELECT entity_id FROM settlement_bill_retro_lines WHERE bill_id = ? AND kind = 'pooled' LIMIT 1",

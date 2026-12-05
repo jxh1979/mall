@@ -8,14 +8,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-05T13:02:52.494Z",
+  "generated_at": "2026-12-05T16:17:35.591Z",
   "git": {
-    "head": "2b467a2c7ca1d1ac6b74dbe19876ad85582a2b4f",
-    "head_short": "2b467a2c7",
-    "branch": "feature/business-code-batch122-20261106",
+    "head": "a388fd1bc0fe28e9f1a6bc9b48f93e5913f4cee3",
+    "head_short": "a388fd1bc",
+    "branch": "feature/business-code-batch128-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "91fb0bedcba744b8b72b4e68cc3174f112d3937dff3f5fa1d7e1519d4bf65376",
-    "source_fingerprint_file_count": 3876,
+    "source_fingerprint": "c867df65e555dc3abd5df84de8e1e8aebabf74304571a40645ce31d5e8428766",
+    "source_fingerprint_file_count": 3880,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -50,12 +50,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 767,
-    "tests": 8053,
+    "suites": 769,
+    "tests": 8065,
     "failures": 0,
     "errors": 0,
-    "skipped": 1,
-    "latest_mtime": "2026-12-05T13:01:02.149Z",
+    "skipped": 0,
+    "latest_mtime": "2026-12-05T16:15:45.265Z",
     "passed": true
   },
   "web_unit_source": {
@@ -478,13 +478,13 @@
       {
         "path": "apps/web/dist/assets/main-Bl_bqjjM.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-05T13:01:11.891Z"
+        "mtime": "2026-12-05T16:15:55.025Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-05T13:01:11.894Z"
+      "mtime": "2026-12-05T16:15:55.027Z"
     },
     "no_main_bundle_warning_expected": true
   },

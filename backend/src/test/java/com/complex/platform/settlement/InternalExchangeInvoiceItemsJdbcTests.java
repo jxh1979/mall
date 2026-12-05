@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -161,7 +161,7 @@ class InternalExchangeInvoiceItemsJdbcTests {
         lending();
         generate();
 
-        var views = invoiceRepository.list(project, JUNE, null, null, 50, 0).stream()
+        var views = invoiceRepository.list(project, JUNE, null, null, null, 50, 0).stream()
                 .filter(v -> "inventory_lending".equals(v.ledgerSource())).toList();
         assertThat(views).hasSize(1);
         assertThat(SettlementInvoiceController.exportRow(views.getFirst()).get(12)).isEqualTo("商户借调货款与赔偿 2026-06");

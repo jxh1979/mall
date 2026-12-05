@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -427,7 +427,7 @@ class TicketRewardJdbcIntegrationTests {
         org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }
     private List<com.complex.platform.settlement.JdbcSettlementInvoiceRepository.SettlementInvoiceItemView> pointsLines(Fixture f,String bill){
-        return invoices.list(f.project(),java.time.LocalDate.parse("2026-01-01"),null,null,1,50).items().stream().filter(i->bill.equals(i.pointsBillId())).toList();
+        return invoices.list(f.project(),java.time.LocalDate.parse("2026-01-01"),null,null,null,1,50).items().stream().filter(i->bill.equals(i.pointsBillId())).toList();
     }
 
     private void seedBilling(Fixture f) {

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
@@ -322,28 +322,30 @@ public class SettlementInvoiceService {
     // ------------------------------------------------------------------
 
     public PageResponse<JdbcSettlementInvoiceRepository.SettlementInvoiceItemView> list(String projectId,
-            LocalDate periodStart, String subjectEntityId, String status, int page, int size) {
+            LocalDate periodStart, String subjectEntityId, String status, java.util.Set<String> projects, int page, int size) {
         int safePage = Math.max(1, page);
         int safeSize = Math.min(MAX_SIZE, Math.max(1, size));
-        long total = repository.count(projectId, periodStart, subjectEntityId, status);
-        var items = repository.list(projectId, periodStart, subjectEntityId, status, safeSize,
+        // 第十八批 DD 段 458-R2：projects 为可触及的综合体（null＝不收窄），与各筛选同时生效。
+        long total = repository.count(projectId, periodStart, subjectEntityId, status, projects);
+        var items = repository.list(projectId, periodStart, subjectEntityId, status, projects, safeSize,
                 (safePage - 1) * safeSize);
         return new PageResponse<>(items, safePage, safeSize, total);
     }
 
     /** 按开票主体分组汇总 + 开票映射规则(财务据此按主体开票,并看清每项税率/凭证要件从哪来)。 */
-    public InvoiceSummaryView summarize(String projectId, LocalDate periodStart) {
-        return new InvoiceSummaryView(repository.summarizeBySubject(projectId, periodStart),
-                repository.listRules(projectId), overIssued(projectId, periodStart));
+    public InvoiceSummaryView summarize(String projectId, LocalDate periodStart, java.util.Set<String> projects) {
+        // 458-R2：主体分组与已超开同列表按可触及的综合体收窄；映射规则是配置，不收窄。
+        return new InvoiceSummaryView(repository.summarizeBySubject(projectId, periodStart, projects),
+                repository.listRules(projectId), overIssued(projectId, periodStart, projects));
     }
 
     /**
      * 已超开明细:某来源的已开额 > 结算单当期应开额(通常是结算单重跑因退款下调所致)。
      * 业务 HTML 要求「退款后先红冲再重开」,这里把该红冲的条目挑出来给财务。
      */
-    private List<OverIssuedLine> overIssued(String projectId, LocalDate periodStart) {
+    private List<OverIssuedLine> overIssued(String projectId, LocalDate periodStart, java.util.Set<String> projects) {
         var lines = new ArrayList<OverIssuedLine>();
-        for (var summary : repository.listOverIssued(projectId, periodStart)) {
+        for (var summary : repository.listOverIssued(projectId, periodStart, projects)) {
             lines.add(new OverIssuedLine(summary.billId(), summary.incomeType(), summary.settlementItemId(),
                     summary.subjectName(), summary.dueAmountCent(), summary.openAmountCent(),
                     summary.openAmountCent() - summary.dueAmountCent(), retroNote(summary)));

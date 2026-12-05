@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.settlement;
 
 import static org.mockito.Mockito.doThrow;
@@ -126,6 +126,12 @@ class SettlementControllerPostBillTests {
         @Bean
         SettlementPostingService settlementPostingService() {
             return Mockito.mock(SettlementPostingService.class);
+        }
+
+        // 第十八批 DD 段 458-R1：控制器构造注入项目范围；本类只测过账入口，桩不收窄。
+        @Bean
+        SettlementProjectScope settlementProjectScope() {
+            return Mockito.mock(SettlementProjectScope.class);
         }
 
         @Bean

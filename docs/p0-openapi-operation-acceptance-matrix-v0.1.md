@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.30
+# P0 OpenAPI Operation 验收矩阵 V1.31
 
 ## 1. 文档定位
 
@@ -1194,10 +1194,10 @@
 | settlement | `POST` | `/api/v1/settlement/config/{configType}/{id}/activate` | `settlementConfigActivateDraft` | 复核转正:单行/归属/归因规则草案转正 | `-` | `settlement.config.manage` | `staff-token` | `platform` | web | 否 | `settlement.config.draft.activated` | `settlement.config.draft.activate_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/{configType}/{id}/archive` | `settlementConfigArchive` | 软删结算配置(status→inactive) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 否 | `settlement.config.archived` | `settlement.config.archive_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/attribution-rules/{id}/activate` | `settlementConfigActivateAttributionRuleAlias` | 复核转正:归因规则草案(弃用薄别名) | `-` | `settlement.config.manage` | `staff-token` | `platform` | web | 否 | `settlement.config.draft.activated` | `settlement.config.draft.activate_failed` |
-| settlement | `GET` | `/api/v1/settlement/bills` | `listSettlementBills` | 月度结算单头列表 | `-` | `finance.settlement.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
+| settlement | `GET` | `/api/v1/settlement/bills` | `listSettlementBills` | 月度结算单头列表 | `-` | `finance.settlement.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | settlement | `POST` | `/api/v1/settlement/bills/{id}/post` | `settlementPostBill` | 结算单过账(挂应付台账) | `-` | `settlement.bill.post` | `staff-token` | `platform` | web | 否 | `settlement.bill.posted` | `settlement.bill.post_failed` |
 | settlement | `GET` | `/api/v1/settlement/bills/{id}/review` | `getSettlementBillReview` | 月度结算单审阅明细 | `-` | `finance.settlement.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
-| settlement | `GET` | `/api/v1/settlement/transactions` | `listSettlementTransactions` | 通票核销结算流水列表 | `-` | `finance.settlement.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
+| settlement | `GET` | `/api/v1/settlement/transactions` | `listSettlementTransactions` | 通票核销结算流水列表 | `-` | `finance.settlement.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | bar | `GET` | `/api/v1/bar/order-item-voids` | `listBarOrderItemVoids` | 退酒审批待审队列 | `-` | `bar.order_item.void` | `staff-token` | `project-bar-table` | web | 否 | `bar.order_item_void.viewed` | `bar.order_item_void.view_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/high-value-threshold` | `settlementConfigUpsertHighValueThreshold` | 提交高价值判定阈值调整(最高权限审批) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.high_value_thresholds.updated` | `settlement.config.high_value_thresholds.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/pass-gift-cost` | `settlementConfigUpsertPassGiftCost` | 维护赠送权益预估成本预扣规则(草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.pass_gift_cost_configs.updated` | `settlement.config.pass_gift_cost_configs.update_failed` |
@@ -1209,9 +1209,9 @@
 | evidence | `GET` | `/api/v1/evidence/manual-backfills` | `listManualBackfills` | 查某对象的人工补录记录（与原始记录并列展示） | `-` | `authenticated` | `staff-token` | `merchant` | web | 否 | `not_applicable` | `not_applicable` |
 | evidence | `POST` | `/api/v1/evidence/attachments/upload` | `uploadEvidenceAttachment` | 上传证据照片/视频 | `object` | `evidence.attachment.create` | `staff-token` | `merchant` | web, staff_work_phone | 否 | `evidence.attachment_uploaded` | `evidence.attachment_upload_failed` |
 | evidence | `GET` | `/api/v1/evidence/attachments/{attachment_id}/file` | `readEvidenceAttachmentFile` | 回读证据文件 | `-` | `evidence.timeline.view` | `staff-token` | `merchant` | web | 否 | `evidence.attachment_file_viewed` | `evidence.attachment_file_view_failed` |
-| settlement | `GET` | `/api/v1/settlement/invoice-items` | `listSettlementInvoiceItems` | 开票清单列表 | `-` | `settlement.invoice.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
-| settlement | `GET` | `/api/v1/settlement/invoice-items/summary` | `settlementInvoiceSummary` | 开票清单按主体汇总 | `-` | `settlement.invoice.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
-| settlement | `GET` | `/api/v1/settlement/invoice-items/export` | `exportSettlementInvoiceItems` | 导出开票清单（带密码 PDF） | `-` | `settlement.invoice.export` | `staff-token` | `platform` | web | 否 | `settlement.invoice.exported` | `settlement.invoice.export_failed` |
+| settlement | `GET` | `/api/v1/settlement/invoice-items` | `listSettlementInvoiceItems` | 开票清单列表 | `-` | `settlement.invoice.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
+| settlement | `GET` | `/api/v1/settlement/invoice-items/summary` | `settlementInvoiceSummary` | 开票清单按主体汇总 | `-` | `settlement.invoice.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
+| settlement | `GET` | `/api/v1/settlement/invoice-items/export` | `exportSettlementInvoiceItems` | 导出开票清单（带密码 PDF） | `-` | `settlement.invoice.export` | `staff-token` | `project` | web | 否 | `settlement.invoice.exported` | `settlement.invoice.export_failed` |
 | settlement | `POST` | `/api/v1/settlement/invoice-items/generate` | `generateSettlementInvoiceItems` | 按结算单生成开票清单 | `-` | `settlement.invoice.manage` | `staff-token` | `platform` | web | 否 | `settlement.invoice.generated` | `settlement.invoice.generate_failed` |
 | settlement | `POST` | `/api/v1/settlement/invoice-items/{id}/status` | `changeSettlementInvoiceItemStatus` | 流转开票状态 | `object` | `settlement.invoice.manage` | `staff-token` | `platform` | web | 否 | `settlement.invoice.status_changed` | `settlement.invoice.status_change_failed` |
 | ticketing | `GET` | `/api/v1/ticketing/ticket-types/{id}/price-check` | `ticketTypePriceCheck` | 票种定价核算（系统算出售价 vs 填的售价） | `-` | `ticket.product.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |

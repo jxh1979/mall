@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import java.time.LocalDate;
 import java.util.List;
@@ -429,8 +429,15 @@ public class JdbcSettlementInvoiceRepository {
                AND (CAST(:status AS VARCHAR) IS NULL OR status = CAST(:status AS VARCHAR))
             """;
 
+    /**
+     * 第十八批 DD 段第 458 条 458-R3（第十八批裁决 102「按出单那刻判」）：开票条目的出单那刻——平台单生成的行取所属结算单的建立时刻（补开、红冲重开都随原单）；
+     * 非结算单来源（bill_id 为空）的不在该裁决内，取 'infinity' 使时刻条件恒真，仍按启用中的综合体判。表名限定。
+     */
+    private static final String ISSUED_AT = "COALESCE((SELECT sb.created_at FROM settlement_bills sb WHERE sb.id = settlement_invoice_items.bill_id),"
+            + " 'infinity')";
+
     public List<SettlementInvoiceItemView> list(String projectId, LocalDate periodStart, String subjectEntityId,
-            String status, int limit, int offset) {
+            String status, java.util.Set<String> projects, int limit, int offset) {
         String sql = """
                 SELECT id, bill_id, settlement_item_id, project_id, period_start, period_end, income_type,
                        subject_entity_id, subject_name, invoice_item_name, tax_category, evidence_required,
@@ -441,11 +448,12 @@ public class JdbcSettlementInvoiceRepository {
                        ledger_source
                   FROM settlement_invoice_items
                 """ + LIST_FILTER + com.complex.platform.access.AuditDataWindow.andPeriod("period_start", "period_end") // 372-S3-R3：外审数据时段按开票期间整段
+                + SettlementProjectScope.and("project_id", ISSUED_AT, projects) // 第十八批 DD 段 458-R2：按可触及的综合体收窄（null＝不收窄）；458-R3：平台单生成的行按出单那刻判
                 + """
                  ORDER BY period_start DESC, subject_name NULLS LAST, income_type, id
                  LIMIT :limit OFFSET :offset
                 """;
-        return jdbcTemplate.query(sql, filterParams(projectId, periodStart, subjectEntityId, status)
+        return jdbcTemplate.query(sql, filterParams(projectId, periodStart, subjectEntityId, status, projects)
                 .addValue("limit", limit).addValue("offset", offset),
                 (rs, i) -> new SettlementInvoiceItemView(
                         rs.getString("id"), rs.getString("bill_id"), rs.getString("settlement_item_id"),
@@ -462,16 +470,17 @@ public class JdbcSettlementInvoiceRepository {
                         rs.getString("ledger_source")));
     }
 
-    public long count(String projectId, LocalDate periodStart, String subjectEntityId, String status) {
+    public long count(String projectId, LocalDate periodStart, String subjectEntityId, String status, java.util.Set<String> projects) {
         String sql = "SELECT count(*) FROM settlement_invoice_items" + LIST_FILTER
-                + com.complex.platform.access.AuditDataWindow.andPeriod("period_start", "period_end"); // 372-S3-R3：与清单同一条件
-        Long v = jdbcTemplate.queryForObject(sql, filterParams(projectId, periodStart, subjectEntityId, status),
+                + com.complex.platform.access.AuditDataWindow.andPeriod("period_start", "period_end") // 372-S3-R3：与清单同一条件
+                + SettlementProjectScope.and("project_id", ISSUED_AT, projects); // 458-R2、458-R3：与清单同一条件
+        Long v = jdbcTemplate.queryForObject(sql, filterParams(projectId, periodStart, subjectEntityId, status, projects),
                 Long.class);
         return v == null ? 0L : v;
     }
 
     /** 按开票主体分组汇总(财务拿到即按主体开票);已红冲/已作废不计入。 */
-    public List<InvoiceSubjectSummary> summarizeBySubject(String projectId, LocalDate periodStart) {
+    public List<InvoiceSubjectSummary> summarizeBySubject(String projectId, LocalDate periodStart, java.util.Set<String> projects) {
         String sql = """
                 SELECT subject_entity_id, subject_name,
                        COUNT(*)                        AS item_count,
@@ -479,12 +488,12 @@ public class JdbcSettlementInvoiceRepository {
                        COALESCE(SUM(vat_amount_cent), 0) AS vat_amount_cent,
                        COALESCE(SUM(cultural_fee_cent), 0) AS cultural_fee_cent
                   FROM settlement_invoice_items
-                """ + LIST_FILTER + """
+                """ + LIST_FILTER + SettlementProjectScope.and("project_id", ISSUED_AT, projects) + """
                    AND status NOT IN ('reversed','voided')
                  GROUP BY subject_entity_id, subject_name
                  ORDER BY subject_name NULLS LAST
                 """;
-        return jdbcTemplate.query(sql, filterParams(projectId, periodStart, null, null),
+        return jdbcTemplate.query(sql, filterParams(projectId, periodStart, null, null, projects),
                 (rs, i) -> new InvoiceSubjectSummary(
                         rs.getString("subject_entity_id"), rs.getString("subject_name"),
                         rs.getInt("item_count"), rs.getLong("amount_cent"),
@@ -500,7 +509,7 @@ public class JdbcSettlementInvoiceRepository {
      * 第十八批 DH 段第 395 条 E1-R13 二(追-63):分账明细与业态份额行的应开额同 {@link #listMerchantShares}、{@link #listFormatShares} 扣待红冲的追溯追收,
      * 另带本行扣掉的追溯应退额、执行月与原月(retro_cent、retro_months、original_month)供页面写说明;其余行这三列为空。
      */
-    public List<OverIssuedRow> listOverIssued(String projectId, LocalDate periodStart) {
+    public List<OverIssuedRow> listOverIssued(String projectId, LocalDate periodStart, java.util.Set<String> projects) {
         String sql = """
                 SELECT * FROM (
                     SELECT s.bill_id, s.income_type, s.settlement_item_id,
@@ -525,6 +534,7 @@ public class JdbcSettlementInvoiceRepository {
                      WHERE s.status IN ('pending','issuing','issued')
                        AND (CAST(:project_id AS VARCHAR) IS NULL OR s.project_id = CAST(:project_id AS VARCHAR))
                        AND (CAST(:period_start AS DATE) IS NULL OR s.period_start = CAST(:period_start AS DATE))
+                    """ + SettlementProjectScope.and("s.project_id", "b.created_at", projects) + """
                      GROUP BY s.bill_id, s.income_type, s.settlement_item_id,
                               i.final_amount_cent, b.comp_service_fee_pooled_cent, b.comp_service_fee_exclusive_cent,
                               f.inter_entity_net_cent, f.recovery_net_cent, f.unverified_net_cent, d.deduct_cent, d.exec_months, r.cent,
@@ -538,6 +548,7 @@ public class JdbcSettlementInvoiceRepository {
                      WHERE s.status IN ('pending','issuing','issued')
                        AND (CAST(:project_id AS VARCHAR) IS NULL OR s.project_id = CAST(:project_id AS VARCHAR))
                        AND (CAST(:period_start AS DATE) IS NULL OR s.period_start = CAST(:period_start AS DATE))
+                    """ + SettlementProjectScope.and("s.project_id", projects) + """
                      GROUP BY s.income_type, a.id, a.amount_cent
                     UNION ALL
                     SELECT NULL, s.income_type, NULL, MIN(s.subject_name), GREATEST(g.due_cent, 0), SUM(s.amount_cent), NULL, NULL, NULL
@@ -547,6 +558,7 @@ public class JdbcSettlementInvoiceRepository {
                      WHERE s.status IN ('pending','issuing','issued')
                        AND (CAST(:project_id AS VARCHAR) IS NULL OR s.project_id = CAST(:project_id AS VARCHAR))
                        AND (CAST(:period_start AS DATE) IS NULL OR s.period_start = CAST(:period_start AS DATE))
+                    """ + SettlementProjectScope.and("s.project_id", projects) + """
                      GROUP BY s.income_type, g.group_key, g.due_cent
                 ) t
                  WHERE open_amount_cent > due_amount_cent
@@ -554,7 +566,8 @@ public class JdbcSettlementInvoiceRepository {
                 """;
         var params = new MapSqlParameterSource()
                 .addValue("project_id", projectId)
-                .addValue("period_start", periodStart);
+                .addValue("period_start", periodStart)
+                .addValue("project_scope", projects); // 458-R2
         return jdbcTemplate.query(sql, params, (rs, i) -> new OverIssuedRow(
                 rs.getString("bill_id"), rs.getString("income_type"), rs.getString("settlement_item_id"),
                 rs.getString("subject_name"), rs.getLong("due_amount_cent"), rs.getLong("open_amount_cent"),
@@ -562,12 +575,13 @@ public class JdbcSettlementInvoiceRepository {
     }
 
     private static MapSqlParameterSource filterParams(String projectId, LocalDate periodStart,
-            String subjectEntityId, String status) {
+            String subjectEntityId, String status, java.util.Set<String> projects) {
         return new MapSqlParameterSource()
                 .addValue("project_id", projectId)
                 .addValue("period_start", periodStart)
                 .addValue("subject_entity_id", subjectEntityId)
-                .addValue("status", status);
+                .addValue("status", status)
+                .addValue("project_scope", projects);
     }
 
     // ------------------------------------------------------------------
