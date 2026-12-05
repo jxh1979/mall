@@ -8,14 +8,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-04T23:40:06.246Z",
+  "generated_at": "2026-12-05T04:44:15.523Z",
   "git": {
-    "head": "f7295450ed7998b2b8242e7a7418529438cde1cb",
-    "head_short": "f7295450e",
-    "branch": "feature/business-code-batch119-20261106",
+    "head": "5b3ae5cbf728270a998bf8a9a8d20ed34e70016d",
+    "head_short": "5b3ae5cbf",
+    "branch": "feature/business-code-batch125-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "f41f14274d0d1eb9bfb477b817f70d4fbb22dd00a44c246d434d5467be2bec03",
-    "source_fingerprint_file_count": 3861,
+    "source_fingerprint": "4885e4d89dd1ba35d7f06d1e4762f842493e97538e84eabc014ec4bd59374abf",
+    "source_fingerprint_file_count": 3871,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -50,12 +50,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 764,
-    "tests": 8022,
+    "suites": 766,
+    "tests": 8037,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-04T23:38:14.003Z",
+    "latest_mtime": "2026-12-05T04:42:24.671Z",
     "passed": true
   },
   "web_unit_source": {
@@ -120,6 +120,8 @@
       "apps/web/src/admin/pages/AmusementSessionsPage.entitlementsoftdelete.test.tsx",
       "apps/web/src/admin/pages/AmusementSessionsPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/AmusementSessionsPage.internalprice.test.tsx",
+      "apps/web/src/admin/pages/AmusementSessionsPage.merchant.test.tsx",
+      "apps/web/src/admin/pages/AmusementSessionsPage.merchantchange.test.tsx",
       "apps/web/src/admin/pages/AmusementSessionsPage.metricdetail.test.tsx",
       "apps/web/src/admin/pages/AmusementSessionsPage.test.tsx",
       "apps/web/src/admin/pages/AmusementVerificationRecordsPage.capacityleft.test.tsx",
@@ -450,8 +452,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 389,
-    "test_count_from_source": 2196
+    "file_count": 391,
+    "test_count_from_source": 2206
   },
   "web_build": {
     "dist_index_exists": true,
@@ -472,15 +474,15 @@
     "asset_count": 179,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-BH4A5e2u.js",
+        "path": "apps/web/dist/assets/main-Dx8MMz5V.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-04T23:38:23.938Z"
+        "mtime": "2026-12-05T04:42:34.453Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-04T23:38:23.941Z"
+      "mtime": "2026-12-05T04:42:34.456Z"
     },
     "no_main_bundle_warning_expected": true
   },
