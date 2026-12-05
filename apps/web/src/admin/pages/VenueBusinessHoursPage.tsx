@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -40,7 +40,7 @@ function crossesMidnight(openTime: string, closeTime: string): boolean {
 }
 
 /** 场地营业时间：给每个场地按星期几配开业、歇业时刻。 */
-export function VenueBusinessHoursPage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
+export function VenueBusinessHoursPage({ api, user, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
   const [rows, setRows] = React.useState<VenueBusinessHoursRow[]>([]);
   const [spaces, setSpaces] = React.useState<GovernanceSpaceRow[]>([]);
   const [spacesNotice, setSpacesNotice] = React.useState<string | null>(null);
@@ -143,7 +143,7 @@ export function VenueBusinessHoursPage({ api, setActionResult, setGlobalError, e
         title="场地营业时间"
         description="按场地配每个星期几的开业和歇业时刻。歇业时刻早于开业时刻表示营业到次日凌晨（如 20:00 至次日 02:00）。"
       />
-      <CustomerHomeContentSection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} />
+      <CustomerHomeContentSection api={api} user={user} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} />
       <AdminDataState loading={loading} error={error} empty={false} onRetry={reload}>
         <div className="admin-kpi-grid" data-testid="venue-business-hours-summary">
           <div className="admin-kpi-card"><span>已配营业时间的场地</span><strong data-testid="venue-business-hours-kpi-venues">{configuredVenues}</strong><small>至少配了一天且未停用</small></div>

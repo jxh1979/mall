@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { StaffShiftAttendancePage } from "./StaffShiftAttendancePage";
@@ -12,7 +12,7 @@ function fixture(nightDuty = false) {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     let data: unknown = [];
-    if (url.includes("/staff/attendance/receipt-events")) data = [{ id: "event-1", device_id: "phone", status: "pending_review",
+    if (url.includes("/staff/attendance/receipt-events")) data = [{ id: "event-1", user_id: "original", device_id: "phone", status: "pending_review",
       observed_at: "2099-08-03T12:00:00Z", method: "charging_disconnect" }];
     // 第十八批 CJ 段第 416 条 416-R3：排班可排员工（原员工不在清单里，照显示编号）。
     if (url.includes("/staff/shift-staff-options")) data = [{ user_id: "cover", name: "顶班乙" }, { user_id: "night-manager", name: "夜班经理丙" }];
@@ -117,8 +117,11 @@ it("核时补证须填写原班和交接事实，提交后等待真实上一级�
   fireEvent.click(screen.getByText("提交上一级核时审批"));
   expect(await screen.findByRole("alert")).toHaveTextContent("实际交接核实事实");
   expect(posts).toHaveLength(0);
-  for (const [label, value] of [["原班次编号", "source"], ["核实的实际领取时间", "2099-08-03T20:00"],
-    ["补证原因", "补充时间依据"], ["实际交接核实事实", "值班登记和双方交接已核对"]] as const)
+  // 第 445 条 445-R2：原班次按核实的实际领取时刻从该员工前后 12 小时的班次里选。
+  fireEvent.change(screen.getByLabelText("核实的实际领取时间"), { target: { value: "2099-08-03T20:00" } });
+  await waitFor(() => expect(Array.from((screen.getByLabelText("原班次") as HTMLSelectElement).options).map((o) => o.value)).toContain("source"));
+  fireEvent.change(screen.getByLabelText("原班次"), { target: { value: "source" } });
+  for (const [label, value] of [["补证原因", "补充时间依据"], ["实际交接核实事实", "值班登记和双方交接已核对"]] as const)
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fireEvent.click(screen.getByText("提交上一级核时审批"));
   await waitFor(() => expect(posts).toHaveLength(1));

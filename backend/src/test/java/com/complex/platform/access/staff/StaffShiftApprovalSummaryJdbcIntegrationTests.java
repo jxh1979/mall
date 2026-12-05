@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -79,7 +79,7 @@ class StaffShiftApprovalSummaryJdbcIntegrationTests {
     @Test
     void singleShiftOriginalShowsBeijingMinutesAndSpaceName() throws Exception {
         String reason = reasonOf(single("2099-01-01", "[\"" + spaceId + "\"]", false));
-        assertThat(reason).contains("赵六" + s + "：新增 → 2099-01-01 09:00 至 2099-01-01 17:00").contains("点位：一号服务区" + s)
+        assertThat(reason).contains("赵六" + s + "（" + employee + "）：新增 → 2099-01-01 09:00 至 2099-01-01 17:00").contains("点位：一号服务区" + s)
                 .doesNotContain("T01:00").doesNotContain(spaceId);
 
         assertThat(reasonOf(single("2099-01-02", "[]", false))).contains("点位：未指定");
@@ -113,7 +113,7 @@ class StaffShiftApprovalSummaryJdbcIntegrationTests {
                 + "\",\"work_date\":\"2099-01-07\",\"start_at\":\"2099-01-07T02:00:00Z\",\"end_at\":\"2099-01-07T10:00:00Z\","
                 + "\"point_space_ids\":[],\"note\":\"客流调整晚到一小时\",\"night_duty_manager\":false}";
         String reason = reasonOf(submit("/api/v1/staff/shifts", body));
-        assertThat(reason).contains("赵六" + s + "：2099-01-07 09:00 至 2099-01-07 17:00 → 2099-01-07 10:00 至 2099-01-07 18:00")
+        assertThat(reason).contains("赵六" + s + "（" + employee + "）：2099-01-07 09:00 至 2099-01-07 17:00 → 2099-01-07 10:00 至 2099-01-07 18:00")
                 .doesNotContain("T01:00").doesNotContain("T02:00");
     }
 

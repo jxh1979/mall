@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -178,7 +178,7 @@ describe("已存档内容页（第 343 条）", () => {
     expect(gets.some((url) => url.includes("/api/v1/amusement/projects/proj-1/entitlements?include_archived=true"))).toBe(true);
     expect(gets.some((url) => url.includes("/api/v1/amusement/projects/proj-2/entitlements?include_archived=true"))).toBe(true);
     expect(headers()).toEqual(["名称", "编号", "存档时间", "存档人", "存档理由", "操作"]);
-    expect(cells("archived-content-row-ent-1").slice(0, -1)).toEqual(["旋转木马 · 入园", "ent-1", "2026年11月4日 12:00", "usr-amu-1", "设备检修"]);
+    expect(cells("archived-content-row-ent-1").slice(0, -1)).toEqual(["旋转木马 · 入场", "ent-1", "2026年11月4日 12:00", "usr-amu-1", "设备检修"]);
     // 生效中的绑定、已审批删除的绑定都不是「被存档的对象」。
     expect(screen.queryByTestId("archived-content-row-ent-2")).toBeNull();
     expect(screen.queryByTestId("archived-content-row-ent-3")).toBeNull();

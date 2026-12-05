@@ -1,11 +1,13 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
+import com.complex.platform.evidence.AuditDisplayNames;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.gate.ActionGateAspect;
 import com.complex.platform.gate.GuardedAction;
 import java.time.Instant;
 import java.time.LocalTime;
@@ -50,22 +52,34 @@ public class CustomerShowcaseService {
     public record HomeContentRequest(String idempotencyKey, String intro, String announcement) {
     }
 
-    /** intro / announcement＝已发布（客人端可见）；draft*＝已提交待审批的原文（裁决第 5 条，审批人审批前据此核对；未提交为空）。 */
+    /**
+     * intro / announcement＝已发布（客人端可见）；draft*＝已提交待审批的原文（裁决第 5 条，审批人审批前据此核对；未提交为空）。
+     * draftSubmittedByName＝提交人员工档案姓名（取不到为空）；draftReviewStatus / draftReviewComment＝这份待审原文那次送审的进度与驳回意见
+     * （第十八批 CW 段第 430 条 430-R1，对不上为空）。
+     */
     public record HomeContent(String projectId, String intro, String announcement, String publishedBy, Instant publishedAt,
-            String draftIntro, String draftAnnouncement, String draftSubmittedBy, Instant draftSubmittedAt) {
+            String draftIntro, String draftAnnouncement, String draftSubmittedBy, Instant draftSubmittedAt,
+            String draftSubmittedByName, String draftReviewStatus, String draftReviewComment) {
+
+        HomeContent withDraft(String name, String status, String comment) {
+            return new HomeContent(projectId, intro, announcement, publishedBy, publishedAt, draftIntro, draftAnnouncement, draftSubmittedBy,
+                    draftSubmittedAt, name, status, comment);
+        }
     }
 
     private final NamedParameterJdbcTemplate jdbc;
     private final AuthorizationService authorizationService;
     private final IdempotencyService idempotencyService;
     private final AuditEventService auditEventService;
+    private final AuditDisplayNames displayNames;
 
     public CustomerShowcaseService(NamedParameterJdbcTemplate jdbc, AuthorizationService authorizationService,
-            IdempotencyService idempotencyService, AuditEventService auditEventService) {
+            IdempotencyService idempotencyService, AuditEventService auditEventService, AuditDisplayNames displayNames) {
         this.jdbc = jdbc;
         this.authorizationService = authorizationService;
         this.idempotencyService = idempotencyService;
         this.auditEventService = auditEventService;
+        this.displayNames = displayNames;
     }
 
     /** 客人端（匿名可读）：启用中的综合体、各场地营业时间（停用的星期不列）、已发布的介绍与公告。 */
@@ -138,7 +152,7 @@ public class CustomerShowcaseService {
         } else {
             requireManage(projectId);
         }
-        return jdbc.query("""
+        HomeContent content = jdbc.query("""
                 SELECT p.id AS project_id, c.intro, c.announcement, c.published_by, c.published_at,
                        d.intro AS draft_intro, d.announcement AS draft_announcement, d.submitted_by, d.submitted_at
                   FROM projects p
@@ -148,8 +162,39 @@ public class CustomerShowcaseService {
                 """, new MapSqlParameterSource("project", projectId),
                 (rs, i) -> new HomeContent(rs.getString("project_id"), rs.getString("intro"), rs.getString("announcement"),
                         rs.getString("published_by"), instant(rs.getTimestamp("published_at")), rs.getString("draft_intro"),
-                        rs.getString("draft_announcement"), rs.getString("submitted_by"), instant(rs.getTimestamp("submitted_at"))))
+                        rs.getString("draft_announcement"), rs.getString("submitted_by"), instant(rs.getTimestamp("submitted_at")), null, null, null))
                 .stream().findFirst().orElse(null);
+        if (content == null || content.draftIntro() == null) {
+            return content;
+        }
+        // 第十八批 CW 段第 430 条 430-R1（推出项 §1 第 2、4 处；第十八批裁决 100）：写明提交人与这份待审原文那次送审到了哪一步。
+        // 用准入闸同一摘要对上被拦下的那次提交（M724-F16「批准只能被「被拦下的那次提交的同样内容」用掉」）。
+        String submittedBy = content.draftSubmittedBy();
+        String digest = ActionGateAspect.contentDigestOf(new Object[] {projectId,
+                new HomeContentRequest(null, content.draftIntro(), content.draftAnnouncement())});
+        Map<String, Object> review = draftReview(projectId, submittedBy, digest);
+        return content.withDraft(displayNames.staffNames(List.of(submittedBy)).get(submittedBy), (String) review.get("review_status"),
+                (String) review.get("review_comment"));
+    }
+
+    /**
+     * 同提交人、同内容摘要、尚未放行的复核单（与放行判定 findApprovedUnreleasedSupervisorReview 同一组条件）。同一内容重复送审会有多张：
+     * 已批准优先（有已批未放行的就能用掉），其次待审批，再次已驳回，同态取最近裁决或建单的；驳回意见取该单最近一次裁决留痕的意见。查不到为空表。
+     */
+    private Map<String, Object> draftReview(String projectId, String submittedBy, String digest) {
+        return jdbc.queryForList("""
+                SELECT r.review_status,
+                       CASE WHEN r.review_status = 'rejected' THEN (SELECT e.metadata->>'comment' FROM audit_events e
+                             WHERE e.event_name = 'governance.supervisor_review.decided' AND e.business_id = r.review_id
+                             ORDER BY e.occurred_at DESC LIMIT 1) END AS review_comment
+                  FROM supervisor_review_decisions r
+                 WHERE r.action_type = 'customer.home_content.publish' AND r.object_type = 'customer_home_content'
+                   AND r.object_id = :project AND r.initiated_by = :submitted_by AND r.blocked_content_digest = :digest
+                   AND r.released_at IS NULL
+                 ORDER BY CASE r.review_status WHEN 'approved' THEN 0 WHEN 'pending_review' THEN 1 ELSE 2 END, r.evaluated_at DESC
+                 LIMIT 1
+                """, new MapSqlParameterSource().addValue("project", projectId).addValue("submitted_by", submittedBy).addValue("digest", digest))
+                .stream().findFirst().orElse(Map.of());
     }
 
     /**
@@ -211,7 +256,7 @@ public class CustomerShowcaseService {
                         new MapSqlParameterSource("project", projectId));
                 auditEventService.recordSuccess("customer.home_content_published", MANAGE_PERMISSION, "customer_home_content", projectId,
                         null, key, Map.of("intro_length", intro.length(), "announcement_length", announcement.length()));
-                return new HomeContent(projectId, intro, announcement, actor, Instant.now(), null, null, null, null);
+                return new HomeContent(projectId, intro, announcement, actor, Instant.now(), null, null, null, null, null, null, null);
             }, HomeContent.class);
         } catch (RuntimeException failure) {
             auditEventService.recordFailure("customer.home_content_publish_failed", MANAGE_PERMISSION, "customer_home_content", projectId,

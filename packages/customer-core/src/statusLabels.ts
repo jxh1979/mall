@@ -1,4 +1,4 @@
-// 文件版本：V0.19
+// 文件版本：V0.20
 // 3.8 业务枚举中文化：展示层把后端状态码翻成中文业务口径；提交/请求仍用原码。
 // 未知码原样返回（不阻断展示），新增码逐步补此表即可。
 const STATUS_LABELS: Record<string, string> = {
@@ -242,7 +242,7 @@ const STATUS_LABELS: Record<string, string> = {
   project: "项目",
   merchant_project: "商户分项目", // 18F 第 80 条：指标快照商户分项目段（商户|项目）
   // 票务权益类型（entitlement_type）
-  entry: "入园",
+  entry: "入场", // 第 429 条：ENUM:36 权益类型「入场、游乐……」
   ride: "游乐项目",
   gift_drink: "赠饮",
   drink: "酒水",

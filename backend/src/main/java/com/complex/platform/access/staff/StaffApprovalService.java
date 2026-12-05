@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.staff.dto.StaffAdjustmentAppealRequest;
@@ -39,8 +39,11 @@ public class StaffApprovalService {
     // 第十八批 CJ 段第 416 条 416-R2：排班发布审批原件的点位写空间名。
     @org.springframework.beans.factory.annotation.Autowired private com.complex.platform.governance.PlatformRepository platform;
     /** 第十八批 CJ 段第 416 条 416-R2（PGM:287 日期时间全中文）：排班发布审批原件的起止按北京时间到分钟。 */
-    private static final java.time.format.DateTimeFormatter TIME =
+    static final java.time.format.DateTimeFormatter TIME =
             java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(com.complex.platform.common.LocalZone.ID);
+    /** 第十八批 CW 段第 446 条 446-R1（ENUM:240「员工状态」行「待入职、在职、试岗、停岗、离职」；PGM:287）：状态变更审批原件写中文员工状态。 */
+    private static final Map<String, String> EMPLOYMENT_ZH = Map.of("pending_entry", "待入职", "employed", "在职", "trial", "试岗",
+            "suspended", "停岗", "departed", "离职");
     private final JdbcStaffRepository repository;
     private final SupervisorReviewService reviews;
     private final AuthorizationService authorization;
@@ -68,8 +71,9 @@ public class StaffApprovalService {
         Instant effectiveAt = request.effectiveAt() == null ? Instant.now() : request.effectiveAt();
         var review = reviews.evaluate(new SupervisorReviewEvaluateRequest(request.idempotencyKey() + ":review", reason,
                 List.of(), SupervisorReviewService.STAFF_EMPLOYMENT_STATUS_ACTION, "staff_profile", profile.id(), 0L,
-                "员工 " + displayName(profile) + " 状态 " + before + " → " + request.employmentStatus()
-                        + "；生效时间 " + effectiveAt + "（须审批通过）：" + reason,
+                "员工 " + displayName(profile) + " 状态 " + EMPLOYMENT_ZH.getOrDefault(before, before) + " → "
+                        + EMPLOYMENT_ZH.getOrDefault(request.employmentStatus(), request.employmentStatus())
+                        + "；生效时间 " + TIME.format(effectiveAt) + "（须审批通过）：" + reason,
                 null, List.of(), profile.userId()));
         repository.saveEmploymentStatusRevision(review.reviewId(), profile.id(), profile.userId(), before, request.employmentStatus(),
                 reason, authorization.currentActor().id(), effectiveAt);
@@ -83,7 +87,8 @@ public class StaffApprovalService {
         String reason = request.reason().trim();
         var review = reviews.evaluate(new SupervisorReviewEvaluateRequest(request.idempotencyKey() + ":review", reason,
                 List.of(), SupervisorReviewService.STAFF_ADJUSTMENT_ACTION, "staff_payroll_adjustment", id, request.amountCent(),
-                ("bonus".equals(request.adjType()) ? "奖励 " : "扣罚 ") + userId + " " + request.month() + " " + request.amountCent() + " 分："
+                ("bonus".equals(request.adjType()) ? "奖励 " : "扣罚 ") + nameOf(repository, userId) + " " + request.month() + " "
+                        + java.math.BigDecimal.valueOf(request.amountCent(), 2).toPlainString() + " 元："
                         + reason, null, List.of(), userId));
         repository.saveAdjustmentRequest(id, review.reviewId(), userId, request.month(), request.adjType(), request.amountCent(), reason,
                 authorization.currentActor().id());
@@ -97,8 +102,8 @@ public class StaffApprovalService {
         String reason = request.reason().trim();
         var review = reviews.evaluate(new SupervisorReviewEvaluateRequest(request.idempotencyKey() + ":review", reason,
                 List.of(), SupervisorReviewService.STAFF_ADJUSTMENT_APPEAL_ACTION, "staff_payroll_adjustment_appeal", id, adjustment.amountCent(),
-                "员工申诉扣罚 " + adjustment.id() + "（" + adjustment.month() + "，" + adjustment.amountCent() + " 分，" + adjustment.reason() + "）："
-                        + reason, null, List.of(), employeeId));
+                "员工 " + nameOf(repository, employeeId) + " 申诉扣罚（原扣罚单 " + adjustment.id() + "，" + adjustment.month() + "，"
+                        + java.math.BigDecimal.valueOf(adjustment.amountCent(), 2).toPlainString() + " 元，原事由 " + adjustment.reason() + "）：" + reason, null, List.of(), employeeId));
         var record = new StaffAdjustmentAppealRecord(id, adjustment.id(), employeeId, adjustment.month(), adjustment.adjType(),
                 adjustment.amountCent(), reason, review.reviewId(), "pending", null, employeeId, Instant.now(), null);
         repository.saveAppeal(record);
@@ -109,7 +114,12 @@ public class StaffApprovalService {
     }
 
     private static String displayName(StaffProfileRecord profile) {
-        return profile.name() == null || profile.name().isBlank() ? profile.userId() : profile.name();
+        return profile.name() == null || profile.name().isBlank() ? profile.userId() : profile.name() + "（" + profile.userId() + "）";
+    }
+
+    /** 第十八批裁决 100（规矩 40）：审批原件写到人写「姓名（账号）」，取不到档案或姓名为空的只写账号编号（同 AuditController.exportRow 操作人列、18DA 改正申请页提交人）。 */
+    static String nameOf(JdbcStaffRepository repository, String userId) {
+        return repository.findProfileByUserId(userId).map(StaffApprovalService::displayName).orElse(userId);
     }
 
     StaffShiftBatchResult submitShifts(List<StaffShiftRecord> drafts, String key) {
@@ -120,7 +130,7 @@ public class StaffApprovalService {
         Map<String, String> spaceNames = new java.util.HashMap<>();
         String proposal = drafts.stream().map(draft -> {
             var before = repository.findShiftById(draft.id()).orElse(null);
-            String name = repository.findProfileByUserId(draft.userId()).map(StaffProfileRecord::name).orElse(draft.userId());
+            String name = nameOf(repository, draft.userId());
             return name + "：" + (before == null ? "新增" : TIME.format(before.startAt()) + " 至 " + TIME.format(before.endAt()))
                     + " → " + TIME.format(draft.startAt()) + " 至 " + TIME.format(draft.endAt())
                     + "；夜班值班职责：" + (draft.nightDutyProjectId() == null ? "无" : "承担所属项目本日夜班值班经理职责")

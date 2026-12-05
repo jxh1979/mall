@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.27",
+    "version": "V1.28",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -52649,7 +52649,7 @@
         ],
         "operationId": "listStaffShiftPointOptions",
         "summary": "排班可选点位",
-        "description": "第十八批 BL 段第 390 条 390-R1（BSM:1474「主管排班：排到几点几分，可指定当天工作点位（比如某个服务区、某片保洁区域）」）：排班指定点位用的可选空间，只列启用中的空间，按空间名称排序，每项含 id（空间编号）、space_name（空间名称）。范围按排班员：持授权 U 盘密钥的最高权限与平台管理员看全部（第十八批裁决 71）；挂商户（含派驻到一家酒吧）的看本商户名下；其余看 staff.shift.manage 可触及项目下的，没有可触及项目返回空页。缺 staff.shift.manage 403 PERMISSION_DENIED。",
+        "description": "第十八批 BL 段第 390 条 390-R1（BSM:1474「主管排班：排到几点几分，可指定当天工作点位（比如某个服务区、某片保洁区域）」）：排班指定点位用的可选空间，只列启用中的空间，按空间名称排序，每项含 id（空间编号）、space_name（空间名称）。范围按排班员：持授权 U 盘密钥的最高权限与平台管理员看全部（第十八批裁决 71）；挂商户（含派驻到一家酒吧）的看本商户名下；其余看 staff.shift.manage 可触及项目下的，没有可触及项目返回空页。缺 staff.shift.manage 403 PERMISSION_DENIED。传 include_inactive=true 时另含同一范围内已停用（unavailable）的空间，供排班表、考勤表取名（第十八批 CW 段第 445 条）；不传照旧只列启用中的空间。",
         "x-permission": "staff.shift.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -52660,6 +52660,16 @@
         "x-idempotency-required": false,
         "x-audit-event-success": "not_applicable",
         "x-audit-event-failure": "not_applicable",
+        "parameters": [
+          {
+            "name": "include_inactive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "$ref": "#/components/responses/Page"
@@ -52681,7 +52691,7 @@
         ],
         "operationId": "listStaffShiftStaffOptions",
         "summary": "排班可选员工",
-        "description": "第十八批 CJ 段第 416 条 416-R1（BSM:1474「主管排班……主管在手机上也能排。」「由领班直接安排其他工作人员顶班并在系统中记录顶班人员」；BSM:1143「其他公司的人员派驻到某家酒吧工作期间，由该酒吧负责排班、现场考勤和履约调度。」）：排班、按周批量排班与安排顶班选员工用的可排员工清单，每项含 user_id（员工账号编号）、name（档案姓名，为空时为编号），按姓名、再按编号排序。范围与提交排班（upsertStaffShift）、按周批量排班（batchUpsertStaffShifts）、安排顶班（coverStaffShift）同一判定；商户账号另含派驻到本商户、结束日为空或不早于本店今日营业日的员工（第十八批裁决 46；未开始的派驻也列）。不列停岗（suspended）、离职（departed）、已存档的，也不列未通过登记、没有账号的档案。持授权 U 盘密钥的最高权限与平台管理员看全部（第十八批裁决 71）。缺 staff.shift.manage 403 PERMISSION_DENIED。",
+        "description": "第十八批 CJ 段第 416 条 416-R1（BSM:1474「主管排班……主管在手机上也能排。」「由领班直接安排其他工作人员顶班并在系统中记录顶班人员」；BSM:1143「其他公司的人员派驻到某家酒吧工作期间，由该酒吧负责排班、现场考勤和履约调度。」）：排班、按周批量排班与安排顶班选员工用的可排员工清单，每项含 user_id（员工账号编号）、name（档案姓名，为空时为编号），按姓名、再按编号排序。范围与提交排班（upsertStaffShift）、按周批量排班（batchUpsertStaffShifts）、安排顶班（coverStaffShift）同一判定；商户账号另含派驻到本商户、结束日为空或不早于本店今日营业日的员工（第十八批裁决 46；未开始的派驻也列）。不列停岗（suspended）、离职（departed）、已存档的，也不列未通过登记、没有账号的档案。持授权 U 盘密钥的最高权限与平台管理员看全部（第十八批裁决 71）。缺 staff.shift.manage 403 PERMISSION_DENIED。每项另含 employment_status（员工状态码，ENUM:240）。传 include_inactive=true 时另含同一范围内的停岗、离职、已存档员工，商户账号另含派驻已结束的员工（这类只供取名，employment_status 为空），供排班与考勤页取名，也让核时查询选得到停岗、离职员工（第十八批 CW 段第 445 条；PGM:581）；不传或为 false 时照旧只列可排员工。",
         "x-permission": "staff.shift.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -52692,6 +52702,16 @@
         "x-idempotency-required": false,
         "x-audit-event-success": "not_applicable",
         "x-audit-event-failure": "not_applicable",
+        "parameters": [
+          {
+            "name": "include_inactive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "$ref": "#/components/responses/Page"
@@ -92185,7 +92205,7 @@
         ],
         "operationId": "getCustomerHomeContent",
         "summary": "查客人端首页已发布与待审批的综合体介绍与活动公告",
-        "description": "ROOT-03 clients-R9（BSM 第 857 行）＋第十三批裁决第 5 条「运营编辑后走审批，批准才对客人展示」：发布走现有准入审批（主管复核，一级上级）——首次提交建复核单并 409 ADMISSION_BLOCKED（提示复核单号），批准后原样再提交才写入，客人端 /api/v1/customer/projects 随即可见。返回已发布的 intro、announcement、published_by、published_at 与已提交待审批的原文 draft_intro、draft_announcement、draft_submitted_by、draft_submitted_at（审批人审批前据此核对，不盲批）；编辑人（customer.home_content.manage）与审批人（governance.supervisor_review.approve）可读，项目须在各自权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。都没有时 data 为空。",
+        "description": "ROOT-03 clients-R9（BSM 第 857 行）＋第十三批裁决第 5 条「运营编辑后走审批，批准才对客人展示」：发布走现有准入审批（主管复核，一级上级）——首次提交建复核单并 409 ADMISSION_BLOCKED（提示复核单号），批准后原样再提交才写入，客人端 /api/v1/customer/projects 随即可见。返回已发布的 intro、announcement、published_by、published_at 与已提交待审批的原文 draft_intro、draft_announcement、draft_submitted_by、draft_submitted_at（审批人审批前据此核对，不盲批）；另返回 draft_submitted_by_name（提交人员工档案姓名，取不到为空）、draft_review_status（这份待审原文对应的送审：按提交人与内容摘要对上被拦下那次提交、尚未放行的复核单，有已批准的取已批准，其次待审批，再次已驳回；pending_review 待审批、approved 已批准、rejected 已驳回；对不上为空）、draft_review_comment（已驳回时的驳回意见）；没有待审原文时三者都为空；编辑人（customer.home_content.manage）与审批人（governance.supervisor_review.approve）可读，项目须在各自权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。都没有时 data 为空。",
         "x-permission": "customer.home_content.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [

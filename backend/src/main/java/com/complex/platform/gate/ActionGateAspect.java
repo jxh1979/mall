@@ -133,8 +133,9 @@ public class ActionGateAspect {
      * M724-F16（操作员 2026-10-07 裁决「批准只能被『被拦下的那次提交的同样内容』用掉」）：受闸方法全部实参（按声明顺序，路径里的字符串
      * 参数也算）去掉提交编号后的规范 JSON 的 SHA-256（十六进制 64 位）。提交编号只删各实参顶层的 idempotencyKey / idempotency_key
      * （请求 record 的组件名是前者，Map 请求体的键是后者）。不做任何归一；序列化失败直接抛，不降级成「无摘要」。
+     * CustomerShowcaseService.getHomeContent 据此把待审原文对上被拦下的那次送审（第十八批 CW 段第 430 条 430-R1）。
      */
-    private static String contentDigestOf(Object[] args) {
+    public static String contentDigestOf(Object[] args) {
         try {
             JsonNode content = CONTENT_MAPPER.valueToTree(args);
             for (JsonNode arg : content) {

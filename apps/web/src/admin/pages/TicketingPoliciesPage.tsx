@@ -1,4 +1,4 @@
-// 文件版本：V0.19
+// 文件版本：V0.20
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -1210,7 +1210,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         <div className="admin-state" data-testid="ticketing-policies-focus">已从下钻定位到票种：{focusObjectId}（下表高亮行）</div>
       )}
       <div className="admin-preview" data-testid="ticketing-workflow-guide">
-        <strong>怎么用这一页（票务策略配置流程）：</strong>① 先在「票种 / 通票」建好票种并发布（要做跨经营域的组合通票，新建时勾选「先存为草稿、不立即上架」）→ ② 建「权益模板」（入园 / 酒水兑换 / 游乐等可复用的权益）→ ③ 用「通票组装」把票种绑上权益，或用「组合式套票配置」一次性给一张通票配好套票权益（已上架的票只能加同一经营域的收费权益；没挂酒吧的票发布要提交审批、获批即上架，上架后的改动存入草稿版、获批换成新版）→ ④ 最后配「派生价规则」（新人 / 学生 / 多人 / 渠道 / 会员的折扣或固定价）。切换下方标签逐步配置。
+        <strong>怎么用这一页（票务策略配置流程）：</strong>① 先在「票种 / 通票」建好票种并发布（要做跨经营域的组合通票，新建时勾选「先存为草稿、不立即上架」）→ ② 建「权益模板」（入场 / 酒水兑换 / 游乐等可复用的权益）→ ③ 用「通票组装」把票种绑上权益，或用「组合式套票配置」一次性给一张通票配好套票权益（已上架的票只能加同一经营域的收费权益；没挂酒吧的票发布要提交审批、获批即上架，上架后的改动存入草稿版、获批换成新版）→ ④ 最后配「派生价规则」（新人 / 学生 / 多人 / 渠道 / 会员的折扣或固定价）。切换下方标签逐步配置。
       </div>
       <div className="admin-preview" data-testid="ticketing-qr-refresh-config">
         <strong>动态验证码刷新间隔（全场统一）：</strong>
@@ -1742,7 +1742,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         </table>
       </div>
       <div className="admin-inline-form" data-testid="entitlement-template-form">
-        <input aria-label="模板名称" placeholder="模板名称（如 入园1次）" value={tplForm.name} onChange={(event) => setTplForm({ ...tplForm, name: event.target.value })} />
+        <input aria-label="模板名称" placeholder="模板名称（如 入场1次）" value={tplForm.name} onChange={(event) => setTplForm({ ...tplForm, name: event.target.value })} />
         <select aria-label="提供方商户" data-testid="entitlement-template-merchant" value={tplForm.merchantId} disabled={Boolean(user.merchantId)} onChange={(event) => setTplForm({ ...tplForm, merchantId: event.target.value })}>
           {user.merchantId ? <option value={user.merchantId}>{ownBarName}</option> : <>
             <option value="">选择提供方商户</option>

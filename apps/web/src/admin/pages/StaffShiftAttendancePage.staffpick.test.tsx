@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -75,7 +75,7 @@ describe("StaffShiftAttendancePage 排班员工从可排员工清单选（第 41
     renderPage();
     await ready();
     await waitFor(() => expect(screen.getByTestId("shift-row-sh-a").textContent).toContain("张三"));
-    expect(screen.getByTestId("shift-row-sh-a").textContent).not.toContain("usr_a");
+    expect(screen.getByTestId("shift-row-sh-a").textContent).toContain("张三（usr_a）");
     expect(screen.getByTestId("shift-row-sh-x").textContent).toContain("usr_x");
   });
 
@@ -83,13 +83,13 @@ describe("StaffShiftAttendancePage 排班员工从可排员工清单选（第 41
     renderPage();
     await ready();
     fireEvent.click(screen.getByTestId("shift-create-open"));
-    await waitFor(() => expect(optionTexts(screen.getByTestId("shift-user-select"))).toEqual(["请选择员工", "张三", "李四"]));
+    await waitFor(() => expect(optionTexts(screen.getByTestId("shift-user-select"))).toEqual(["请选择员工", "张三（usr_a）", "李四（usr_b）"]));
     fireEvent.change(screen.getByTestId("shift-user-select"), { target: { value: "usr_a" } });
     fireEvent.change(screen.getByTestId("shift-start-input"), { target: { value: "2026-07-05T09:00" } });
     fireEvent.change(screen.getByTestId("shift-end-input"), { target: { value: "2026-07-05T18:00" } });
     fireEvent.click(screen.getByTestId("shift-create-guided-next"));
     await waitFor(() => expect(screen.getByTestId("shift-create-guided-summary").textContent).toContain("张三"));
-    expect(screen.getByTestId("shift-create-guided-summary").textContent).not.toContain("usr_a");
+    expect(screen.getByTestId("shift-create-guided-summary").textContent).toContain("张三（usr_a）");
     fireEvent.click(screen.getByTestId("shift-save"));
     await waitFor(() => expect(posts.some((post) => post.url.endsWith("/api/v1/staff/shifts"))).toBe(true));
     expect(posts.find((post) => post.url.endsWith("/api/v1/staff/shifts"))?.body.user_id).toBe("usr_a");
@@ -99,12 +99,12 @@ describe("StaffShiftAttendancePage 排班员工从可排员工清单选（第 41
     renderPage();
     await ready();
     fireEvent.click(screen.getByTestId("shift-batch-open"));
-    await waitFor(() => expect(optionTexts(screen.getByTestId("shift-batch-users-select"))).toEqual(["张三", "李四"]));
+    await waitFor(() => expect(optionTexts(screen.getByTestId("shift-batch-users-select"))).toEqual(["张三（usr_a）", "李四（usr_b）"]));
     choose("shift-batch-users-select", ["usr_a", "usr_b"]);
     fireEvent.change(screen.getByTestId("shift-batch-start-time"), { target: { value: "09:00" } });
     fireEvent.change(screen.getByTestId("shift-batch-end-time"), { target: { value: "18:00" } });
     fireEvent.click(screen.getByTestId("shift-batch-guided-next"));
-    await waitFor(() => expect(screen.getByTestId("shift-batch-guided-summary").textContent).toContain("张三、李四(共 2 名)"));
+    await waitFor(() => expect(screen.getByTestId("shift-batch-guided-summary").textContent).toContain("张三（usr_a）、李四（usr_b）(共 2 名)"));
     fireEvent.click(screen.getByTestId("shift-batch-save"));
     await waitFor(() => expect(posts.some((post) => post.url.includes("/staff/shifts/batch"))).toBe(true));
     expect(posts.find((post) => post.url.includes("/staff/shifts/batch"))?.body.user_ids).toEqual(["usr_a", "usr_b"]);
@@ -117,8 +117,8 @@ describe("StaffShiftAttendancePage 排班员工从可排员工清单选（第 41
     await ready();
     await waitFor(() => expect(screen.getByTestId("shift-row-sh-a").textContent).toContain("张三"));
     fireEvent.click(screen.getByText("安排顶班"));
-    await waitFor(() => expect(screen.getByText("安排临时顶班 · 原员工 张三")).toBeTruthy());
-    expect(optionTexts(screen.getByLabelText("顶班员工"))).toEqual(["请选择顶班员工", "李四"]);
+    await waitFor(() => expect(screen.getByText("安排临时顶班 · 原员工 张三（usr_a）")).toBeTruthy());
+    expect(optionTexts(screen.getByLabelText("顶班员工"))).toEqual(["请选择顶班员工", "李四（usr_b）"]);
     fireEvent.change(screen.getByLabelText("顶班员工"), { target: { value: "usr_b" } });
     for (const [label, value] of [["顶班开始", "2099-08-03T22:00"], ["顶班结束", "2099-08-04T04:00"], ["顶班事由", "临时缺岗"],
       ["实际交接事实", "领班确认交接"]] as const) fireEvent.change(screen.getByLabelText(label), { target: { value } });

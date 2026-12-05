@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { ApiError } from "../../shared/apiError";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -281,13 +281,22 @@ export function MerchantCardExitNoticeSection({ api, setActionResult, setGlobalE
   );
 }
 
-type HomeContent = { intro?: string; announcement?: string; publishedAt?: string };
+type HomeContent = { intro?: string; announcement?: string; publishedAt?: string;
+  draftIntro?: string | null; draftAnnouncement?: string | null; draftSubmittedBy?: string | null; draftSubmittedByName?: string | null;
+  draftSubmittedAt?: string | null; draftReviewStatus?: string | null; draftReviewComment?: string | null };
+
+// 第十八批 CW 段第 430 条 430-R1（推出项 §1 第 2 处；ENUM:282 待审批、已批准、已驳回）：这份待审原文那次送审到了哪一步。
+const REVIEW_PROGRESS: Record<string, string> = {
+  pending_review: "待审批",
+  approved: "已批准，提交人原样点「提交发布」即上线",
+  rejected: "已驳回",
+};
 
 /**
  * ROOT-03 clients-R9（BSM 第 857 行）＋第十三批裁决第 5 条「运营编辑后走审批，批准才对客人展示」：场地营业时间页内。
  * 首次提交即建复核单；上级在「治理 → 主管复核与违规阻断」批准后，原样再提交一次才对客人展示。
  */
-export function CustomerHomeContentSection({ api, setActionResult, setGlobalError, effectivePermissions }: SectionProps) {
+export function CustomerHomeContentSection({ api, user, setActionResult, setGlobalError, effectivePermissions }: SectionProps & Pick<AdminPageProps, "user">) {
   const [projectId, setProjectId] = React.useState("");
   const [published, setPublished] = React.useState<HomeContent | null | undefined>(undefined);
   const [intro, setIntro] = React.useState("");
@@ -303,8 +312,11 @@ export function CustomerHomeContentSection({ api, setActionResult, setGlobalErro
     try {
       const content = await api.get<HomeContent | null>(base());
       setPublished(content ?? null);
-      setIntro(content?.intro ?? "");
-      setAnnouncement(content?.announcement ?? "");
+      // 第十八批 CW 段第 430 条 430-R1（第十三批裁决第 5 条；M724-F16「批准只能被「被拦下的那次提交的同样内容」用掉」）：有待审原文就填回待审原文，
+      // 编辑人获批后原样提交即可，不用逐字重打；没有才填已发布内容。
+      const draft = Boolean(content?.draftIntro);
+      setIntro((draft ? content?.draftIntro : content?.intro) ?? "");
+      setAnnouncement((draft ? content?.draftAnnouncement : content?.announcement) ?? "");
     } catch (err) {
       setGlobalError(errorText(err, "客人端首页内容读取失败"));
     }
@@ -320,6 +332,7 @@ export function CustomerHomeContentSection({ api, setActionResult, setGlobalErro
     } catch (err) {
       if (err instanceof ApiError && err.detailCode === "ADMISSION_BLOCKED") {
         setNote("已提交上级审批：审批通过后，请原样再点一次「提交发布」，客人端随即展示。");
+        void load(); // 第 430 条 430-R1：重查，写明这次送审的进度与提交时间
       }
       setGlobalError(errorText(err, "客人端首页内容提交失败"));
     }
@@ -330,10 +343,23 @@ export function CustomerHomeContentSection({ api, setActionResult, setGlobalErro
       <strong>客人端首页：综合体介绍与活动公告（运营编辑后须上级审批，批准才对客人展示）</strong>
       <div className="admin-form-grid" style={{ marginTop: 8 }}>
         <label>项目编号<input aria-label="首页内容项目编号" value={projectId} onChange={(e) => setProjectId(e.target.value)} /></label>
-        <button type="button" data-testid="customer-home-content-query" onClick={() => void load()}>查询已发布内容</button>
+        <button type="button" data-testid="customer-home-content-query" onClick={() => void load()}>查询首页内容</button>
         <span className="admin-muted-action" data-testid="customer-home-content-current">
           {published === undefined ? "未查询" : !published?.publishedAt ? "尚未发布" : `已发布于 ${cnDate(published.publishedAt)}`}
         </span>
+        {/* 第 430 条 430-R1（推出项 §1 第 2～4 处；第十八批裁决 100）：写明提交人「姓名（账号）」与送审进度，批准只有提交人原样再交才用得掉；另列线上正文。 */}
+        {published?.draftIntro ? <span className="admin-muted-action" data-testid="customer-home-content-draft">
+          上次提交待发布的内容已填入下方，提交人 {published.draftSubmittedByName ? `${published.draftSubmittedByName}（${published.draftSubmittedBy}）` : published.draftSubmittedBy}，提交时间 {cnDate(published.draftSubmittedAt)}：{published.draftSubmittedBy === user.id
+            ? "获批后原样点「提交发布」即对客人展示；未获批可修改后重新提交"
+            : "须由提交人本人获批后原样点「提交发布」才对客人展示；你修改后提交会另走你自己的审批"}
+        </span> : null}
+        {published?.draftIntro && published.draftReviewStatus && REVIEW_PROGRESS[published.draftReviewStatus] ? <span className="admin-muted-action" data-testid="customer-home-content-review">
+          送审进度：{REVIEW_PROGRESS[published.draftReviewStatus]}{published.draftReviewStatus === "rejected" ? `，驳回意见：${published.draftReviewComment ?? ""}` : null}
+        </span> : null}
+        {published?.draftIntro && published.publishedAt ? <div className="admin-muted-action" data-testid="customer-home-content-live">
+          <div>客人现在看到的介绍：{published.intro}</div>
+          <div>客人现在看到的公告：{published.announcement || "（无）"}</div>
+        </div> : null}
         <label>综合体介绍<textarea aria-label="综合体介绍" value={intro} onChange={(e) => setIntro(e.target.value)} /></label>
         <label>活动公告<textarea aria-label="活动公告" value={announcement} onChange={(e) => setAnnouncement(e.target.value)} /></label>
         <PermissionButton permissionsState={effectivePermissions} permissions={["customer.home_content.manage"]}

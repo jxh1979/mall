@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -97,6 +97,15 @@ class StaffShiftPointOptionsJdbcIntegrationTests {
         mockMvc.perform(get(URL).with(viewer)).andExpect(status().isForbidden());
     }
 
+    // ⑤第十八批 CW 段第 445 条（推出项 §1 第 6 处；第十八批裁决 100）：带 include_inactive=true 另列同一范围内已停用的空间，供排班表、考勤表取名。
+    // 修复前参数被忽略、没有停用的卡座-02（断言失败）。
+    @Test
+    void includeInactiveAlsoListsUnavailableSpacesInScope() throws Exception {
+        RequestPostProcessor supervisor = new StaffRequestFixture(jdbc).staff("usr_b84pt_ia_" + s, "staff", projectP, barA, "staff.shift.manage");
+        assertThat(names(supervisor, "?include_inactive=true")).containsExactlyInAnyOrder("卡座-01" + s, "卡座-02" + s);
+        assertThat(names(admin, "?include_inactive=true")).contains("卡座-02" + s);
+    }
+
     private void space(String project, String merchant, String name, String spaceStatus) throws Exception {
         String body = "{\"idempotency_key\":\"b84pt-sp-" + (++seq) + "-" + s + "\",\"project_id\":\"" + project + "\",\"space_name\":\"" + name
                 + "\",\"space_type\":\"zone\",\"status\":\"" + spaceStatus + "\"" + (merchant == null ? "" : ",\"merchant_id\":\"" + merchant + "\"") + "}";
@@ -105,7 +114,11 @@ class StaffShiftPointOptionsJdbcIntegrationTests {
     }
 
     private List<String> names(RequestPostProcessor who) throws Exception {
-        String content = mockMvc.perform(get(URL).with(who)).andExpect(status().isOk())
+        return names(who, "");
+    }
+
+    private List<String> names(RequestPostProcessor who, String query) throws Exception {
+        String content = mockMvc.perform(get(URL + query).with(who)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         return JsonPath.read(content, "$.data.items[*].space_name");
     }

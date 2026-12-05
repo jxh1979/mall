@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.AccessRepository;
@@ -273,7 +273,7 @@ public class StaffWorkPhoneAttendanceService {
         if(details.isEmpty()) throw ApiException.conflict("RECOVERY_EVIDENCE_REQUIRED","须保留主管代补报原始依据");
         return ("SUPERVISOR_CONTEXT_RECOVERY_REVIEW_REQUIRED".equals(event.reason())
                 ?"；原事件缺少领用编号：以下员工及领用关联由主管提出，须本次审批核实，尚非已确认身份"
-                :"；原事件由主管代补报")+"；代补报主管 "+event.submittedBy()+details.getFirst();
+                :"；原事件由主管代补报")+"；代补报主管 "+StaffApprovalService.nameOf(staff,event.submittedBy())+details.getFirst();
     }
 
     public List<Event> events(String userId) {

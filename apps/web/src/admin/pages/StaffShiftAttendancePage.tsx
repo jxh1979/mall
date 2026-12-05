@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { CnDatePicker } from "../components/CnDatePicker";
@@ -24,6 +24,8 @@ type ReceiptReview = { id: string; reviewId: string; status: string; actualAt: s
 
 const METHOD_LABELS: Record<string, string> = { nfc: "NFC", qr: "扫码", manual: "人工记录", charging_disconnect: "离开充电设施", device_return: "本班手机归还" };
 const TYPE_LABELS: Record<string, string> = { check_in: "上班", check_out: "下班" };
+// 第十八批 CW 段第 445 条（PGM:581；ENUM:240）：核时查询下拉另列的停岗、离职员工的标注。
+const LEFT_LABELS: Record<string, string> = { suspended: "，已停岗", departed: "，已离职" };
 const WEEKDAY_LABELS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
 /** 结束时刻不晚于开始时刻 = 跨零点班，后端把班次结束顺延到次日；这里照同一口径提示排班员。 */
@@ -58,6 +60,7 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
   const [reviewError, setReviewError] = React.useState("");
   const [reviewSaving, setReviewSaving] = React.useState(false);
   const [receiptReviewHistory, setReceiptReviewHistory] = React.useState<ReceiptReview[] | null>(null);
+  const [reviewShifts, setReviewShifts] = React.useState<ShiftRow[]>([]);
   const [date, setDate] = React.useState(today);
   const [shifts, setShifts] = React.useState<ShiftRow[]>([]);
   const [attendance, setAttendance] = React.useState<AttendanceRow[]>([]);
@@ -89,35 +92,47 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
   const [batchSummary, setBatchSummary] = React.useState("");
   // 第十八批 BL 段第 390 条 390-R2（BSM:1474「主管排班……可指定当天工作点位（比如某个服务区、某片保洁区域）」）：点位从可选点位多选
   // （按排班员范围列启用中的空间）；列表、详情与确认摘要显示空间名，清单里没有的显示编号。
+  // 第十八批 CW 段第 445 条（推出项 §1 第 6 处）：取名另读带 include_inactive=true 的清单（同一范围另含已停用空间），已停用点位照写空间名。
   const [pointOptions, setPointOptions] = React.useState<Array<{ id: string; spaceName?: string }>>([]);
+  const [pointHistory, setPointHistory] = React.useState<Array<{ id: string; spaceName?: string }>>([]);
   React.useEffect(() => {
     let cancelled = false;
     api.get<Array<{ id: string; spaceName?: string }>>("/api/v1/staff/shift-point-options").then(
       (rows) => { if (!cancelled) setPointOptions(Array.isArray(rows) ? rows : []); },
       (actionError) => { if (!cancelled) setGlobalError(actionError instanceof Error ? actionError.message : "可选点位读取失败"); });
+    api.get<Array<{ id: string; spaceName?: string }>>("/api/v1/staff/shift-point-options?include_inactive=true").then(
+      (rows) => { if (!cancelled) setPointHistory(Array.isArray(rows) ? rows : []); },
+      (actionError) => { if (!cancelled) setGlobalError(actionError instanceof Error ? actionError.message : "可选点位读取失败"); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
   const pointNames = (ids?: string[]) => (ids?.length
-    ? ids.map((id) => pointOptions.find((option) => option.id === id)?.spaceName ?? id).join("、") : "未指定");
-  // 修改排班时原点位不在清单里的也保留为选项（显示编号），免得只改时间保存时把原点位静默丢掉。
+    ? ids.map((id) => pointHistory.find((option) => option.id === id)?.spaceName ?? id).join("、") : "未指定");
+  // 修改排班时原点位不在清单里的也保留为选项（写其空间名），免得只改时间保存时把原点位静默丢掉。
   const pointChoices = (selected: string[]) => [...pointOptions,
-    ...selected.filter((id) => !pointOptions.some((option) => option.id === id)).map((id) => ({ id, spaceName: id }))];
+    ...selected.filter((id) => !pointOptions.some((option) => option.id === id)).map((id) => ({ id, spaceName: pointNames([id]) }))];
   // 第十八批 CJ 段第 416 条 416-R3（BSM:1474「主管排班……」「由领班直接安排其他工作人员顶班并在系统中记录顶班人员」）：员工从可排员工清单选
   // （与提交同一范围判定）；排班表、明细、顶班与确认摘要显示姓名，清单里没有的显示编号。
-  const [staffOptions, setStaffOptions] = React.useState<Array<{ userId: string; name?: string }>>([]);
+  // 第十八批 CW 段第 445 条（第十八批裁决 100、规矩 40；推出项 §1 第 5、6 处）：写到人一律「姓名（账号）」，取不到档案姓名的只写账号；
+  // 取名另读带 include_inactive=true 的清单（同一范围另含停岗、离职、已存档与派驻已结束的员工），这些员工照写姓名。
+  const [staffOptions, setStaffOptions] = React.useState<Array<{ userId: string; name?: string; employmentStatus?: string }>>([]);
+  const [staffHistory, setStaffHistory] = React.useState<Array<{ userId: string; name?: string; employmentStatus?: string }>>([]);
   React.useEffect(() => {
     let cancelled = false;
-    api.get<Array<{ userId: string; name?: string }>>("/api/v1/staff/shift-staff-options").then(
+    api.get<Array<{ userId: string; name?: string; employmentStatus?: string }>>("/api/v1/staff/shift-staff-options").then(
       (rows) => { if (!cancelled) setStaffOptions(Array.isArray(rows) ? rows : []); },
+      (actionError) => { if (!cancelled) setGlobalError(actionError instanceof Error ? actionError.message : "可排员工读取失败"); });
+    api.get<Array<{ userId: string; name?: string; employmentStatus?: string }>>("/api/v1/staff/shift-staff-options?include_inactive=true").then(
+      (rows) => { if (!cancelled) setStaffHistory(Array.isArray(rows) ? rows : []); },
       (actionError) => { if (!cancelled) setGlobalError(actionError instanceof Error ? actionError.message : "可排员工读取失败"); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
-  const staffName = (id?: string) => (id ? staffOptions.find((option) => option.userId === id)?.name ?? id : "—");
-  // 申请修改时锁定的原员工不在清单里的也保留为选项（显示编号）。
+  const staffLabel = (option: { userId: string; name?: string }) => (option.name && option.name !== option.userId ? `${option.name}（${option.userId}）` : option.userId);
+  const staffName = (id?: string) => (id ? staffLabel(staffHistory.find((option) => option.userId === id) ?? { userId: id }) : "—");
+  // 申请修改时锁定的原员工不在清单里的也保留为选项（写「姓名（账号）」）。
   const staffChoices = (selected: string[]) => [...staffOptions,
-    ...selected.filter((id) => id && !staffOptions.some((option) => option.userId === id)).map((id) => ({ userId: id, name: id }))];
+    ...selected.filter((id) => id && !staffOptions.some((option) => option.userId === id)).map((id) => staffHistory.find((option) => option.userId === id) ?? { userId: id })];
 
   const toggleWeekday = (weekday: number) => {
     setBatchWeekdays((prev) => (prev.includes(weekday)
@@ -142,14 +157,14 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
 
   function openAttendanceDetail(row: AttendanceRow) {
     setDetail({
-      title: `考勤明细 · ${row.userId ?? row.id}`,
+      title: `考勤明细 · ${row.userId ? staffName(row.userId) : row.id}`,
       fields: [
-        { label: "员工", value: row.userId ?? "—" },
+        { label: "员工", value: staffName(row.userId) },
         { label: "类型", value: TYPE_LABELS[row.punchType ?? ""] ?? row.punchType ?? "—" },
         { label: "已核实实际时间", value: localTime(row.punchedAt) },
         { label: "方式", value: METHOD_LABELS[row.method ?? ""] ?? row.method ?? "—" },
         { label: "判定", value: JUDGE_LABELS[row.judgement ?? ""] ?? row.judgement ?? "—" },
-        { label: "点位", value: row.spaceId ?? "—" },
+        { label: "点位", value: row.spaceId ? pointNames([row.spaceId]) : "—" },
         { label: "设备指纹", value: row.deviceFingerprint ?? "—" },
         { label: "考勤编号", value: row.id },
       ],
@@ -205,9 +220,15 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
     } catch (e) { setShiftError((e as Error).message); } finally { setShiftSaving(false); }
   };
 
+  // 第十八批 CW 段第 445 条 445-R2（BSM:1476「考勤打卡从领取工作手机开始算……」）：原班次候选按核实的实际领取时刻算，与后端
+  // StaffAttendanceShiftMatcher 同窗（前后 12 小时内有重叠的该员工班次）；不按未核实的手机记录时间。最终是否匹配仍由后端判。
+  const reviewAt = reviewForm.actualAt ? new Date(reviewForm.actualAt).getTime() : NaN;
+  const reviewCandidates = Number.isNaN(reviewAt) ? [] : reviewShifts.filter((shift) =>
+    new Date(shift.endAt ?? "").getTime() >= reviewAt - 12 * 3600000 && new Date(shift.startAt ?? "").getTime() <= reviewAt + 12 * 3600000);
+
   const submitReceiptReview = async () => {
-    if (!reviewEvent || !reviewForm.shiftId.trim() || !reviewForm.actualAt || !reviewForm.reason.trim() || !reviewForm.handoverEvidence.trim()) {
-      setReviewError("请填写原班次、核实的实际领取时间、原因和实际交接核实事实"); return;
+    if (!reviewEvent || !reviewCandidates.some((shift) => shift.id === reviewForm.shiftId) || !reviewForm.actualAt || !reviewForm.reason.trim() || !reviewForm.handoverEvidence.trim()) {
+      setReviewError("请选择原班次，并填写核实的实际领取时间、原因和实际交接核实事实"); return;
     }
     setReviewSaving(true); setReviewError("");
     try {
@@ -322,7 +343,7 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
         <p>原班次：{localTime(coverShift.startAt)} 至 {localTime(coverShift.endAt)}。记录实际交接，原员工缺勤不被抹除；顶班不直接等同加班。</p>
         <label>顶班员工<select aria-label="顶班员工" value={coverForm.userId} onChange={(e) => setCoverForm({ ...coverForm, userId: e.target.value })}>
           <option value="">请选择顶班员工</option>
-          {staffOptions.filter((option) => option.userId !== coverShift.userId).map((option) => <option key={option.userId} value={option.userId}>{option.name ?? option.userId}</option>)}
+          {staffOptions.filter((option) => option.userId !== coverShift.userId).map((option) => <option key={option.userId} value={option.userId}>{staffLabel(option)}</option>)}
         </select></label>
         <label>顶班开始<input aria-label="顶班开始" type="datetime-local" value={coverForm.start} onChange={(e) => setCoverForm({ ...coverForm, start: e.target.value })} /></label>
         <label>顶班结束<input aria-label="顶班结束" type="datetime-local" value={coverForm.end} onChange={(e) => setCoverForm({ ...coverForm, end: e.target.value })} /></label>
@@ -382,7 +403,12 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
           </table>
         </div>
         <h3>工作手机领取事件</h3>
-        <label>查询领取事件的员工<input aria-label="查询领取事件的员工" placeholder="留空查本人" value={receiptUser} onChange={(e) => setReceiptUser(e.target.value)} /></label>
+        {/* 第十八批 CW 段第 445 条 445-R1（PGM:272、PGM:581）：查询员工从可排员工清单选，首项查本人，其后另列本范围内停岗、离职员工并标注（他们留下的待核记录照样查、核）。 */}
+        <label>查询领取事件的员工<select aria-label="查询领取事件的员工" data-testid="receipt-user-select" value={receiptUser} onChange={(e) => setReceiptUser(e.target.value)}>
+          <option value="">本人</option>
+          {[...staffOptions, ...staffHistory.filter((option) => LEFT_LABELS[option.employmentStatus ?? ""])].map((option) =>
+            <option key={option.userId} value={option.userId}>{staffLabel(option) + (LEFT_LABELS[option.employmentStatus ?? ""] ?? "")}</option>)}
+        </select></label>
         <button type="button" onClick={async () => {
           setReceiptError(""); setReceiptRows(null);
           try { setReceiptRows(await api.get<ReceiptEvent[]>("/api/v1/staff/attendance/receipt-events" + (receiptUser.trim() ? "?user_id=" + encodeURIComponent(receiptUser.trim()) : ""))); }
@@ -397,8 +423,10 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
               <td>{localTime(row.observedAt)}</td><td>{localTime(row.actualAt)}</td><td>{METHOD_LABELS[row.method] ?? row.method}</td>
               <td>{({ pending_review: "时间待核实", accepted: "已计入考勤", rejected: "未采纳" } as Record<string, string>)[row.status] ?? row.status}</td>
               <td>{row.status === "pending_review" ? <button type="button" onClick={() => {
-                setReviewEvent(row); setReviewError("");
+                setReviewEvent(row); setReviewError(""); setReviewShifts([]);
                 setReviewForm({ shiftId: row.shiftId ?? "", actualAt: "", reason: "", handoverEvidence: "" });
+                api.get<ShiftRow[]>("/api/v1/staff/shifts?user_id=" + encodeURIComponent(row.userId ?? "")).then(
+                  (rows) => setReviewShifts(rows ?? []), (error) => setReviewError((error as Error).message));
               }}>提交实际时间核实</button> : null}
                 <button type="button" onClick={async () => {
                   setReceiptError("");
@@ -411,9 +439,12 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
         </div> : null}
         {reviewEvent ? <fieldset aria-label="实际领取时间核实">
           <legend>核实原领取事件 {reviewEvent.id}</legend>
-          <p>员工：{reviewEvent.userId ?? "原事件员工"}；设备：{reviewEvent.deviceId}；原领用：{reviewEvent.contextId ?? "待核对"}。经办主管的上一级审批，不能自行指定审批人。</p>
-          <label>原班次编号<input aria-label="原班次编号" value={reviewForm.shiftId} onChange={(e) => setReviewForm({ ...reviewForm, shiftId: e.target.value })} /></label>
+          <p>员工：{reviewEvent.userId ? staffName(reviewEvent.userId) : "原事件员工"}；设备：{reviewEvent.deviceId}；原领用：{reviewEvent.contextId ?? "待核对"}。经办主管的上一级审批，不能自行指定审批人。</p>
           <label>核实的实际领取时间<input aria-label="核实的实际领取时间" type="datetime-local" value={reviewForm.actualAt} onChange={(e) => setReviewForm({ ...reviewForm, actualAt: e.target.value })} /></label>
+          <label>原班次<select aria-label="原班次" data-testid="receipt-review-shift" value={reviewForm.shiftId} onChange={(e) => setReviewForm({ ...reviewForm, shiftId: e.target.value })}>
+            <option value="">{!reviewForm.actualAt ? "请先填写核实的实际领取时间" : reviewCandidates.length ? "请选择原班次" : "该时刻前后 12 小时内没有该员工的班次"}</option>
+            {reviewCandidates.map((shift) => <option key={shift.id} value={shift.id}>{localTime(shift.startAt)} 至 {localTime(shift.endAt)}</option>)}
+          </select></label>
           <label>补证原因<input aria-label="补证原因" value={reviewForm.reason} onChange={(e) => setReviewForm({ ...reviewForm, reason: e.target.value })} /></label>
           <label>实际交接核实事实<textarea aria-label="实际交接核实事实" value={reviewForm.handoverEvidence} onChange={(e) => setReviewForm({ ...reviewForm, handoverEvidence: e.target.value })} /></label>
           <p>请写明核对的原领用登记、交接人员及已确认事实。手机墙钟不作为已核实时间；审批前保持待核，驳回不会直接认定缺勤。</p>
@@ -436,12 +467,12 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
                 <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`attendance-row-${row.id}`}
                   onClick={() => openAttendanceDetail(row)}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openAttendanceDetail(row); } }}>
-                  <td>{row.userId ?? "—"}</td>
+                  <td>{staffName(row.userId)}</td>
                   <td>{TYPE_LABELS[row.punchType ?? ""] ?? row.punchType ?? "—"}</td>
                   <td>{localTime(row.punchedAt)}</td>
                   <td>{METHOD_LABELS[row.method ?? ""] ?? row.method ?? "—"}</td>
                   <td>{JUDGE_LABELS[row.judgement ?? ""] ?? row.judgement ?? "—"}</td>
-                  <td>{row.spaceId ?? "—"}</td>
+                  <td>{row.spaceId ? pointNames([row.spaceId]) : "—"}</td>
                 <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看考勤详情" onClick={(event) => { event.stopPropagation(); openAttendanceDetail(row); }}>查看详情</button></td></tr>
               ))}
               {attendance.length === 0 ? <tr><td colSpan={99} className="admin-empty-cell">本日暂无考勤记录</td></tr> : null}
@@ -468,7 +499,7 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
               <>
                 <label>员工<select data-testid="shift-user-select" aria-label="员工" value={userId} disabled={Boolean(editingShift)} onChange={(event) => setUserId(event.target.value)}>
                   <option value="">请选择员工</option>
-                  {staffChoices([userId]).map((option) => <option key={option.userId} value={option.userId}>{option.name ?? option.userId}</option>)}
+                  {staffChoices([userId]).map((option) => <option key={option.userId} value={option.userId}>{staffLabel(option)}</option>)}
                 </select></label>
                 <label>开始<input data-testid="shift-start-input" type="datetime-local" value={start} onChange={(event) => setStart(event.target.value)} /></label>
                 <label>结束<input data-testid="shift-end-input" type="datetime-local" value={end} onChange={(event) => setEnd(event.target.value)} /></label>
@@ -524,7 +555,7 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
             content: (
               <>
                 <label>员工(可多选)<select multiple data-testid="shift-batch-users-select" aria-label="员工" value={batchUsers} onChange={(event) => setBatchUsers(Array.from(event.target.selectedOptions, (option) => option.value))}>
-                  {staffOptions.map((option) => <option key={option.userId} value={option.userId}>{option.name ?? option.userId}</option>)}
+                  {staffOptions.map((option) => <option key={option.userId} value={option.userId}>{staffLabel(option)}</option>)}
                 </select></label>
                 <label>起始日期<CnDatePicker data-testid="shift-batch-start-date" value={batchStartDate} onChange={(v) => setBatchStartDate(v || today())} /></label>
                 <label>天数(自起始日期起算,默认一周 7 天)<input data-testid="shift-batch-days-input" type="number" min={1} max={31} value={batchDays} onChange={(event) => setBatchDays(event.target.value)} /></label>

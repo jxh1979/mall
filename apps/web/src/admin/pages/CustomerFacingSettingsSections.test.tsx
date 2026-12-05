@@ -1,8 +1,9 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../../shared/apiError";
+import { AdminApi } from "../client/adminClient";
 import { MerchantZoneContractsPage } from "./MerchantZoneContractsPage";
 import { StoredValueRulesPage } from "./StoredValueRulesPage";
 import { TicketingPoliciesPage } from "./TicketingPoliciesPage";
@@ -33,7 +34,20 @@ function props(api: AdminApiClient): AdminPageProps {
   };
 }
 
+// 第 430 条 430-R1 新用例走真实 AdminApi（文本体响应、蛇形键）；首页内容以外的读取回空清单。
+function realApi(homeContent: unknown): AdminApiClient {
+  vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => Promise.resolve(new Response(JSON.stringify({
+    success: true, code: "OK", message: "success",
+    data: String(input).includes("/home-contents/") ? homeContent : { items: [], page: 1, page_size: 50, total: 0 },
+  }), { status: 200, headers: { "content-type": "application/json" } }))));
+  return new AdminApi("test-token");
+}
+
 describe("客人端相关后台配置（ROOT-03 B 段券与展示组）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("储值规则页：商户卡退出公示天数值与上下限同配后保存", async () => {
     const api = makeApi((url) => (url.includes("exit-notice-policy") ? null : {}));
     const p = props(api);
@@ -119,10 +133,17 @@ describe("客人端相关后台配置（ROOT-03 B 段券与展示组）", () => 
     fireEvent.change(screen.getByLabelText("首页内容项目编号"), { target: { value: "prj_1" } });
     fireEvent.click(screen.getByTestId("customer-home-content-query"));
     await waitFor(() => expect(screen.getByTestId("customer-home-content-current").textContent).toBe("已发布于 2026年7月5日 13:20"));
+    // 第 430 条：没有待审原文时照旧填已发布原文，也不出现待审原文提示。
+    expect((screen.getByLabelText("综合体介绍") as HTMLTextAreaElement).value).toBe("城市娱乐综合体");
+    expect(screen.queryByTestId("customer-home-content-draft")).toBeNull();
   });
 
   it("场地营业时间页：首页介绍与公告首次提交被拦下送审，提示批准后原样再提交", async () => {
-    const api = makeApi((url) => (url.includes("home-contents") ? null : []));
+    // 第 430 条 430-R1：被拦下后页面自动重新查询，读回刚交的待审稿与「待审批」进度。
+    const api = makeApi((url) => (url.includes("home-contents") ? {
+      intro: null, announcement: null, publishedAt: null, draftIntro: "城市娱乐综合体", draftAnnouncement: "周六乐队演出",
+      draftSubmittedBy: "u1", draftSubmittedByName: "赵六", draftSubmittedAt: "2026-07-05T05:20:00Z", draftReviewStatus: "pending_review",
+    } : []));
     (api.post as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new ApiError("操作已被拦截，等待主管复核，复核单号：review_1",
       { detail: {} as never, code: "STATE_CONFLICT", detailCode: "ADMISSION_BLOCKED" }));
     const p = props(api);
@@ -133,6 +154,7 @@ describe("客人端相关后台配置（ROOT-03 B 段券与展示组）", () => 
     fireEvent.change(screen.getByLabelText("活动公告"), { target: { value: "周六乐队演出" } });
     fireEvent.click(screen.getByTestId("customer-home-content-publish"));
     await waitFor(() => expect(screen.getByTestId("customer-home-content-note").textContent).toContain("已提交上级审批"));
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-review")?.textContent).toBe("送审进度：待审批"));
     expect(api.post).toHaveBeenCalledWith("/api/v1/home-contents/prj_1/publish", { intro: "城市娱乐综合体", announcement: "周六乐队演出" });
     fireEvent.click(screen.getByTestId("customer-home-content-publish"));
     await waitFor(() => expect(p.setActionResult).toHaveBeenCalledWith({ action: "customer_home_content_published", projectId: "prj_1" }));
@@ -148,5 +170,63 @@ describe("客人端相关后台配置（ROOT-03 B 段券与展示组）", () => 
     fireEvent.change(screen.getByLabelText("首页内容项目编号"), { target: { value: "prj_1" } });
     fireEvent.click(screen.getByTestId("customer-home-content-query"));
     await waitFor(() => expect(screen.getByTestId("customer-home-content-current").textContent).toBe("尚未发布"));
+  });
+
+  // 第十八批 CW 段第 430 条 430-R1（第十三批裁决第 5 条「运营编辑后走审批，批准才对客人展示」；M724-F16「批准只能被「被拦下的那次提交的同样内容」
+  // 用掉」）：编辑人回来查询时，有待审原文就把它填回输入框并注明提交时间，原样提交即用掉批准，不用逐字重打。
+  it("场地营业时间页：有待审原文时查询回填待审原文，原样提交", async () => {
+    const api = makeApi((url) => (url.includes("home-contents") ? {
+      intro: "旧介绍", announcement: "旧公告", publishedAt: "2026-07-01T02:00:00Z",
+      draftIntro: "新介绍", draftAnnouncement: "新公告", draftSubmittedAt: "2026-07-05T05:20:00Z",
+    } : []));
+    render(<VenueBusinessHoursPage {...props(api)} />);
+    await waitFor(() => expect(screen.getByTestId("customer-home-content")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("首页内容项目编号"), { target: { value: "prj_1" } });
+    fireEvent.click(screen.getByTestId("customer-home-content-query"));
+    await waitFor(() => expect((screen.getByLabelText("综合体介绍") as HTMLTextAreaElement).value).toBe("新介绍"));
+    expect((screen.getByLabelText("活动公告") as HTMLTextAreaElement).value).toBe("新公告");
+    expect(screen.getByTestId("customer-home-content-draft").textContent).toContain("2026年7月5日 13:20");
+    fireEvent.click(screen.getByTestId("customer-home-content-publish"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/home-contents/prj_1/publish", { intro: "新介绍", announcement: "新公告" }));
+  });
+
+  // 第 430 条 430-R1（推出项 §1 第 1～4 处；第十八批裁决 100 写到人「姓名（账号）」）：按钮叫「查询首页内容」；待审稿写明提交人与这次送审到了哪一步，
+  // 已驳回附驳回意见；另列客人现在看到的介绍与公告。
+  it("场地营业时间页：有待审原文时写明提交人与送审进度，另列客人现在看到的介绍与公告", async () => {
+    const api = realApi({
+      project_id: "prj_1", intro: "旧介绍", announcement: "旧公告", published_by: "u9", published_at: "2026-07-01T02:00:00Z",
+      draft_intro: "新介绍", draft_announcement: "新公告", draft_submitted_by: "u1", draft_submitted_by_name: "赵六",
+      draft_submitted_at: "2026-07-05T05:20:00Z", draft_review_status: "rejected", draft_review_comment: "公告措辞要改",
+    });
+    render(<VenueBusinessHoursPage {...props(api)} />);
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-query")?.textContent).toBe("查询首页内容"));
+    fireEvent.change(screen.getByLabelText("首页内容项目编号"), { target: { value: "prj_1" } });
+    fireEvent.click(screen.getByTestId("customer-home-content-query"));
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-review")?.textContent).toBe("送审进度：已驳回，驳回意见：公告措辞要改"));
+    const draft = screen.getByTestId("customer-home-content-draft").textContent;
+    expect(draft).toContain("提交人 赵六（u1），提交时间 2026年7月5日 13:20");
+    expect(draft).toContain("获批后原样点「提交发布」即对客人展示");
+    const live = screen.getByTestId("customer-home-content-live").textContent;
+    expect(live).toContain("客人现在看到的介绍：旧介绍");
+    expect(live).toContain("客人现在看到的公告：旧公告");
+  });
+
+  // 第 430 条 430-R1（推出项 §1 第 4 处；规矩 14 批准只有原提交人原样再交才用得掉）：查询人不是提交人时写明须由提交人本人获批后原样提交，
+  // 取不到提交人姓名只写账号；从未发布的不列线上正文。
+  it("场地营业时间页：查询人不是提交人时写明须由提交人本人获批后原样提交", async () => {
+    const api = realApi({
+      project_id: "prj_1", intro: null, announcement: null, published_by: null, published_at: null, draft_intro: "新介绍", draft_announcement: "",
+      draft_submitted_by: "u2", draft_submitted_by_name: null, draft_submitted_at: "2026-07-05T05:20:00Z", draft_review_status: "approved",
+      draft_review_comment: null,
+    });
+    render(<VenueBusinessHoursPage {...props(api)} />);
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content")).not.toBeNull());
+    fireEvent.change(screen.getByLabelText("首页内容项目编号"), { target: { value: "prj_1" } });
+    fireEvent.click(screen.getByTestId("customer-home-content-query"));
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-review")?.textContent).toBe("送审进度：已批准，提交人原样点「提交发布」即上线"));
+    const draft = screen.getByTestId("customer-home-content-draft").textContent;
+    expect(draft).toContain("提交人 u2，提交时间");
+    expect(draft).toContain("须由提交人本人获批后原样点「提交发布」才对客人展示；你修改后提交会另走你自己的审批");
+    expect(screen.queryByTestId("customer-home-content-live")).toBeNull();
   });
 });

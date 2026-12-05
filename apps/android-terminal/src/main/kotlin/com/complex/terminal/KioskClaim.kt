@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 /**
  * 第十八批 M 段第 112 条 112-R2（BSM:985「扫码查看客人当前可领取的赠饮、礼物、积分兑换权益和领取状态。」；BSM:1948「……需要扫码后在一体机上
@@ -47,7 +47,7 @@ fun TerminalApiClient.redeemVoucherOnce(code: String, traceCodes: List<String>?,
  * 第十八批 AH 段 217-R1 补 retail：后台组合配置可建零售券（ENUM:36「餐饮券、零售券」），领取屏显示中文（PGM:287「展示给用户的一切文字……必须全部为中文」）。
  */
 fun entitlementTypeZh(type: String?): String = when (type) {
-  "entry" -> "入园"
+  "entry" -> "入场"
   "ride" -> "游乐项目"
   "gift_drink" -> "赠饮"
   "drink" -> "酒水"

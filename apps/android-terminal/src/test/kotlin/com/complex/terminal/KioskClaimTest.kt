@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -22,6 +22,12 @@ class KioskClaimTest {
   @Test
   fun retailEntitlementTypeShowsChinese() {
     assertEquals("零售", entitlementTypeZh("retail"))
+  }
+
+  // 第十八批 CW 段第 429 条 429-R1（ENUM:36「权益类型」行「入场、游乐、酒水（赠饮/兑换券）……」）：entry 显示「入场」。
+  @Test
+  fun entryEntitlementTypeShowsAdmissionWording() {
+    assertEquals("入场", entitlementTypeZh("entry"))
   }
 
   @Test

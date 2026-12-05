@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
@@ -29,8 +29,8 @@ const TEXT = {
   loadFailed: "游乐核销记录读取失败",
 };
 
-// 方向枚举中文（direction=entry/exit）。注意：不可复用 formatBusinessStatus——
-// 全局码表里 entry 已被票务权益类型占用为“入园”，此处语义是核销方向“入场”，故页级独立 label。
+// 方向枚举中文（direction=entry/exit）。全局码表里 entry 是票务权益类型（同样显示「入场」），exit 不在全局码表；
+// 此处语义是核销方向，故用页级独立 label。
 const DIRECTION_LABEL: Record<string, string> = { entry: "入场", exit: "出场" };
 function directionLabel(value?: string): string {
   if (!value) return "—";

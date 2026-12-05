@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.bar.BarPayrollRequests;
+import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.support.CustomerTicketPaymentFixture;
 import com.complex.platform.support.StaffRequestFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -52,6 +53,7 @@ class CustomerShowcaseJdbcIntegrationTests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper json;
     @Autowired private CustomerRepository customers;
+    @Autowired private PiiCipher piiCipher;
 
     private CustomerTicketPaymentFixture f;
     private StaffRequestFixture staffs;
@@ -97,11 +99,18 @@ class CustomerShowcaseJdbcIntegrationTests {
         List<String> pending = jdbc.queryForList("SELECT review_id FROM supervisor_review_decisions WHERE action_type = 'customer.home_content.publish'"
                 + " AND object_id = ? AND review_status = 'pending_review'", String.class, f.projectId).stream().filter(blocked::contains).toList();
         assertThat(pending).hasSize(1);
+        // 第 430 条 430-R1（第十八批裁决 100）：编辑人有员工档案，待审稿带回提交人档案姓名，页面写「姓名（账号）」。
+        String editorName = "首页编辑" + System.nanoTime() % 1_000_000;
+        jdbc.update("INSERT INTO staff_profiles(id,project_id,user_id,name,registration_status,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,'approved','active',now(),now())", "sp_show_ed_" + f.suffix, f.projectId, editorId, piiCipher.encrypt(editorName));
         // 第 414 条：编辑人在场地营业时间页查询，只有待审原文、从未发布——没有发布时间，后台据此显示「尚未发布」。
         mockMvc.perform(get("/api/v1/home-contents/" + f.projectId).with(editor)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.published_at").value(nullValue()))
                 .andExpect(jsonPath("$.data.intro").value(nullValue()))
-                .andExpect(jsonPath("$.data.draft_intro").value("城市娱乐综合体，含酒吧与游乐。"));
+                .andExpect(jsonPath("$.data.draft_intro").value("城市娱乐综合体，含酒吧与游乐。"))
+                // 第 430 条 430-R1（推出项 §1 第 2、4 处）：写明提交人与这次送审到了哪一步——刚被拦下，待审批。
+                .andExpect(jsonPath("$.data.draft_submitted_by_name").value(editorName))
+                .andExpect(jsonPath("$.data.draft_review_status").value("pending_review"));
         // 裁决第 5 条「运营编辑后走审批」：审批人审批前能读到这次要发布的原文（不是盲批）。
         mockMvc.perform(get("/api/v1/home-contents/" + f.projectId).with(supervisor)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.draft_intro").value("城市娱乐综合体，含酒吧与游乐。"))
@@ -115,14 +124,66 @@ class CustomerShowcaseJdbcIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
                                 "idempotency_key", "show-approve-" + f.suffix, "decision", "approved", "comment", "内容已核"))))
                 .andExpect(status().isOk());
-        publish(editor, body).andExpect(status().isOk()).andExpect(jsonPath("$.data.intro").value("城市娱乐综合体，含酒吧与游乐。"));
+        // 第 430 条 430-R1（M724-F16「批准只能被「被拦下的那次提交的同样内容」用掉」）：编辑人回来查询时后台把待审原文填回输入框，
+        // 原样提交即用掉批准——这里就用 GET 读回的 draft_intro、draft_announcement 提交。
+        String page = mockMvc.perform(get("/api/v1/home-contents/" + f.projectId).with(editor)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        String draftIntro = com.jayway.jsonpath.JsonPath.read(page, "$.data.draft_intro");
+        String draftAnnouncement = com.jayway.jsonpath.JsonPath.read(page, "$.data.draft_announcement");
+        String reviewStatus = com.jayway.jsonpath.JsonPath.read(page, "$.data.draft_review_status");
+        assertThat(reviewStatus).isEqualTo("approved");
+        publish(editor, Map.of("intro", draftIntro, "announcement", draftAnnouncement)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.intro").value("城市娱乐综合体，含酒吧与游乐。"));
         anonymous("/api/v1/customer/projects").andExpect(status().isOk())
                 .andExpect(jsonPath(project + ".intro").value(contains("城市娱乐综合体，含酒吧与游乐。")))
                 .andExpect(jsonPath(project + ".announcement").value(contains("本周六晚有乐队演出。")));
+        // 第 430 条 430-R1：批准已被用掉，原样再交是新的一次送审——已放行的那张批准单不再算，显示待审批。
+        publish(editor, body).andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("ADMISSION_BLOCKED"));
+        mockMvc.perform(get("/api/v1/home-contents/" + f.projectId).with(editor)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.draft_review_status").value("pending_review"));
         // 内容改了再提交：仍被拦下送审，客人端仍是已批准的那份。
         publish(editor, Map.of("intro", "城市娱乐综合体（新版介绍）。", "announcement", "")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("ADMISSION_BLOCKED"));
         anonymous("/api/v1/customer/projects").andExpect(jsonPath(project + ".intro").value(contains("城市娱乐综合体，含酒吧与游乐。")));
+        mockMvc.perform(get("/api/v1/home-contents/" + f.projectId).with(editor)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.draft_intro").value("城市娱乐综合体（新版介绍）。"))
+                .andExpect(jsonPath("$.data.draft_review_status").value("pending_review"));
+    }
+
+    /**
+     * 第十八批 CW 段第 430 条 430-R1（推出项 §1 第 2 处；PGM:528「驳回则整单退回起草人」）：被驳回的送审，编辑人查询时看到「已驳回」与驳回意见；
+     * 进度只认与当前待审稿内容对上（同提交人、同内容摘要、尚未放行）的复核单，同一内容重复送审时已批准优先于待审批、待审批优先于已驳回。
+     */
+    @Test
+    void homeContentRejectionShownToEditorWithComment() throws Exception {
+        String editorId = "usr_show_ed_" + f.suffix;
+        String supervisorId = "usr_show_sup_" + f.suffix;
+        RequestPostProcessor editor = staffs.staff(editorId, "staff", f.projectId, null, "customer.home_content.manage");
+        RequestPostProcessor supervisor = staffs.staff(supervisorId, "staff", f.projectId, null,
+                "governance.supervisor_review.view", "governance.supervisor_review.approve", "governance.supervisor_review.manage");
+        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", editorId, supervisorId);
+        Map<String, Object> body = Map.of("intro", "城市娱乐综合体，含酒吧与游乐。", "announcement", "本周六晚有乐队演出。");
+        String first = blockedReview(editor, body);
+        decide(supervisor, first, "rejected", "公告措辞要改，请重写");
+        homeContent(editor).andExpect(jsonPath("$.data.draft_review_status").value("rejected"))
+                .andExpect(jsonPath("$.data.draft_review_comment").value("公告措辞要改，请重写"))
+                .andExpect(jsonPath("$.data.draft_intro").value("城市娱乐综合体，含酒吧与游乐。"));
+        // 待审稿内容与那次送审对不上：不显示那次的进度。
+        jdbc.update("UPDATE customer_home_content_drafts SET intro = ? WHERE project_id = ?", "城市娱乐综合体（另一版）。", f.projectId);
+        homeContent(editor).andExpect(jsonPath("$.data.draft_intro").value("城市娱乐综合体（另一版）。"))
+                .andExpect(jsonPath("$.data.draft_review_status").value(nullValue()));
+        // 原文再交：新的一次送审待审批，不带上次的驳回意见。
+        String second = blockedReview(editor, body);
+        homeContent(editor).andExpect(jsonPath("$.data.draft_review_status").value("pending_review"))
+                .andExpect(jsonPath("$.data.draft_review_comment").value(nullValue()));
+        // 原样重复点一次「提交发布」又建一张；批准前一张、驳回后一张：有已批准未放行的就能用掉，显示已批准。
+        String third = blockedReview(editor, body);
+        decide(supervisor, second, "approved", "内容已核");
+        // 此时第三张仍待审批：已批准优先于待审批（设计 H-02）。
+        homeContent(editor).andExpect(jsonPath("$.data.draft_review_status").value("approved"));
+        decide(supervisor, third, "rejected", "重复送审");
+        homeContent(editor).andExpect(jsonPath("$.data.draft_review_status").value("approved"))
+                .andExpect(jsonPath("$.data.draft_review_comment").value(nullValue()));
     }
 
     @Test
@@ -187,6 +248,30 @@ class CustomerShowcaseJdbcIntegrationTests {
         actual.put("idempotency_key", "show-pub-" + UUID.randomUUID());
         return mockMvc.perform(post("/api/v1/home-contents/" + f.projectId + "/publish").with(who)
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(actual)));
+    }
+
+    private ResultActions homeContent(RequestPostProcessor who) throws Exception {
+        return mockMvc.perform(get("/api/v1/home-contents/" + f.projectId).with(who)).andExpect(status().isOk());
+    }
+
+    /** 提交被准入闸拦下送审，返回这次新建的待审批复核单号。 */
+    private String blockedReview(RequestPostProcessor who, Map<String, Object> body) throws Exception {
+        String blocked = publish(who, body).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("ADMISSION_BLOCKED")).andReturn().getResponse().getContentAsString();
+        List<String> ids = jdbc.queryForList("SELECT review_id FROM supervisor_review_decisions WHERE action_type = 'customer.home_content.publish'"
+                + " AND object_id = ? AND review_status = 'pending_review'", String.class, f.projectId).stream().filter(blocked::contains).toList();
+        assertThat(ids).hasSize(1);
+        return ids.get(0);
+    }
+
+    /** 复核单在独立事务里建立，看不到本例事务里补的组织层级：先按真实接口重生成审批链，再由一级上级经真实审批接口裁决。 */
+    private void decide(RequestPostProcessor supervisor, String reviewId, String decision, String comment) throws Exception {
+        mockMvc.perform(post("/api/v1/platform/supervisor-review/" + reviewId + "/chain/regenerate").with(supervisor))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/platform/supervisor-review/" + reviewId + "/approve").with(supervisor)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "idempotency_key", "show-decide-" + UUID.randomUUID(), "decision", decision, "comment", comment))))
+                .andExpect(status().isOk());
     }
 
     private String barTable(String bar, String tag, String type, long minConsumption) {
