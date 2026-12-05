@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.31
+# P0 OpenAPI Operation 验收矩阵 V1.32
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1448 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1449 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -930,6 +930,7 @@
 | analytics | `GET` | `/api/v1/analytics/finance-receivables/debtors` | `listArOverdueDebtors` | 欠费商户明细排行(账龄钻取) | `-` | `finance.ar_ap.view` | `staff-token` | `platform` | web | 否 | `analytics.ar_debtors.viewed` | `analytics.ar_debtors.view_failed` |
 | analytics | `GET` | `/api/v1/analytics/occupancy/vacant-spaces` | `listVacantSpaces` | 空置铺位明细(出租率钻取) | `-` | `contract.view` | `staff-token` | `platform` | web | 否 | `analytics.vacant_spaces.viewed` | `analytics.vacant_spaces.view_failed` |
 | analytics | `GET` | `/api/v1/analytics/occupancy/expiring-contracts` | `listExpiringContracts` | 到期预警合同明细 | `-` | `contract.view` | `staff-token` | `platform` | web | 否 | `analytics.expiring_contracts.viewed` | `analytics.expiring_contracts.view_failed` |
+| analytics | `GET` | `/api/v1/analytics/occupancy/parking-rental` | `getParkingRentalDetail` | 车位出租明细(车位出租率钻取) | `-` | `contract.view` | `staff-token` | `platform` | web | 否 | `analytics.parking_rental.viewed` | `analytics.parking_rental.view_failed` |
 | analytics | `GET` | `/api/v1/analytics/work-order-sla/overdue-orders` | `listOverdueWorkOrders` | 超时工单明细(时效钻取) | `-` | `facility.work_order.manage` | `staff-token` | `platform` | web | 否 | `analytics.overdue_work_orders.viewed` | `analytics.overdue_work_orders.view_failed` |
 | analytics | `GET` | `/api/v1/analytics/energy/abnormal-readings` | `listAbnormalReadings` | 异常读数明细(能耗钻取) | `-` | `energy.reading.manage` | `staff-token` | `platform` | web | 否 | `analytics.abnormal_readings.viewed` | `analytics.abnormal_readings.view_failed` |
 | analytics | `GET` | `/api/v1/analytics/monthly-comparison` | `getMonthlyComparison` | 月度对比(环比/同比) | `-` | `analytics.dashboard.view` | `staff-token` | `platform` | web | 否 | `analytics.monthly_comparison.viewed` | `analytics.monthly_comparison.view_failed` |

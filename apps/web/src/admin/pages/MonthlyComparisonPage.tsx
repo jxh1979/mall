@@ -45,6 +45,7 @@ const TEXT = {
 const AGG_LABELS: Record<string, string> = { monthly_sum: "月累计", period_end: "期末时点" };
 
 // 数据孤岛消除:月度对比每个指标按业务域跳到承载该数据的业务页(落到源页即可溯源)。
+// 第十八批 DB 段 J438-06（BSM:1839、PGM:272）：「车位出租率」一行另跳出租与到期页的车位出租明细（ADM-ANA-005，focus=parking）。
 const DOMAIN_PAGE: Record<string, string> = {
   finance: "ADM-FIN-001",
   ticketing: "ADM-TKT-003",
@@ -215,7 +216,7 @@ export function MonthlyComparisonPage({ api, setActionResult, setGlobalError, ef
                 <tr key={row.metricKey} className="admin-row-clickable" tabIndex={0} data-testid={`monthly-comparison-row-${row.metricKey}`}
                   onClick={() => openComparisonDetail(row)}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openComparisonDetail(row); } }}>
-                  <td onClick={(event) => { if (DOMAIN_PAGE[row.domain ?? ""]) event.stopPropagation(); }}>{DOMAIN_PAGE[row.domain ?? ""] ? <button type="button" className="admin-trace-link" data-testid={`monthly-comparison-metric-${row.metricKey}`} onClick={() => navigateTo?.(DOMAIN_PAGE[row.domain ?? ""]!)}>{row.label ?? row.metricKey}</button> : (row.label ?? row.metricKey)}</td>
+                  <td onClick={(event) => { if (DOMAIN_PAGE[row.domain ?? ""]) event.stopPropagation(); }}>{DOMAIN_PAGE[row.domain ?? ""] ? <button type="button" className="admin-trace-link" data-testid={`monthly-comparison-metric-${row.metricKey}`} onClick={() => (row.metricKey === "occupancy.parking_rate" ? navigateTo?.("ADM-ANA-005", "parking") : navigateTo?.(DOMAIN_PAGE[row.domain ?? ""]!))}>{row.label ?? row.metricKey}</button> : (row.label ?? row.metricKey)}</td>
                   <td>{AGG_LABELS[row.aggregation ?? ""] ?? row.aggregation ?? "—"}</td>
                   <td>{fmt(row.current, row.unit)}</td>
                   <td>{fmt(row.prevMonth, row.unit)}</td>

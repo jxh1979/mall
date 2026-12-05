@@ -12,6 +12,7 @@ const RESPONSE = {
     { metricKey: "revenue.ticket", label: "售票收入", domain: "ticketing", unit: "cent", aggregation: "monthly_sum", current: 100, prevMonth: 90, momPct: 0.1 },
     { metricKey: "energy.total_electricity", label: "用电量", domain: "energy", unit: "kwh", aggregation: "monthly_sum", current: 1200, prevMonth: 1100, momPct: 0.09 },
     { metricKey: "occupancy.rate", label: "出租率", domain: "leasing", unit: "rate", aggregation: "period_end", current: 0.82, prevMonth: 0.8, momPct: 0.02 },
+    { metricKey: "occupancy.parking_rate", label: "车位出租率", domain: "leasing", unit: "rate", aggregation: "period_end", current: 0.65, prevMonth: 0.6, momPct: 0.05 },
   ],
 };
 
@@ -49,6 +50,16 @@ describe("MonthlyComparisonPage 指标按业务域跳源页", () => {
     await waitFor(() => expect(screen.getByTestId(testid)).toBeTruthy());
     fireEvent.click(screen.getByTestId(testid));
     expect(nav).toHaveBeenCalledWith(target);
+  });
+});
+
+// 第十八批 DB 段 J438-06（BSM:1839、PGM:272）：「车位出租率」一行跳出租与到期页的车位出租明细，其余行照旧按业务域跳（上一组）。
+describe("MonthlyComparisonPage 车位出租率跳车位出租明细", () => {
+  it("点车位出租率 → navigateTo(ADM-ANA-005, parking)", async () => {
+    const nav = renderPage();
+    await waitFor(() => expect(screen.getByTestId("monthly-comparison-metric-occupancy.parking_rate")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("monthly-comparison-metric-occupancy.parking_rate"));
+    expect(nav).toHaveBeenCalledWith("ADM-ANA-005", "parking");
   });
 });
 

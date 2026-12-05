@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -80,6 +80,7 @@ class ContractApprovalChainJdbcIntegrationTests {
     @Autowired private FinanceService financeService;
     @Autowired private com.complex.platform.finance.ContractDepositReceivableService contractDeposits;
     @Autowired private com.complex.platform.analytics.AnalyticsRepository analytics;
+    @Autowired private com.complex.platform.compliance.ComplianceService complianceService;
 
     private String suffix;
     private String projectId;
@@ -786,6 +787,70 @@ class ContractApprovalChainJdbcIntegrationTests {
         assertThat(depositLedger(change)).containsExactly("collect:" + half + ":" + half, "refund:" + half + ":0");
     }
 
+    /**
+     * 第十八批 DB 段 440-R3（第十八批裁决 103 问 2「合同生效时自动生成一条「装修截止日」关键日期，提醒招商和商户」；规矩 45）：约定了装修截止日的合同
+     * 经真实接口生效即建一条合同派生的「装修截止日」关键日期（挂合同商户、责任人为生效操作人）；未约定的不建。
+     */
+    @Test
+    void activationDerivesFitoutKeyDate() throws Exception {
+        ContractRecord agreed = activatedViaHttp("c440a", "2027-03-31");
+        assertThat(jdbc.queryForList("SELECT date_type || '|' || source_type || '|' || status || '|' || due_date || '|' || merchant_id"
+                + " || '|' || owner_user_id FROM contract_key_dates WHERE contract_id = ?", String.class, agreed.id()))
+                .containsExactly("fitout_deadline|contract|active|2027-03-31|" + agreed.merchantId() + "|" + drafter);
+        ContractRecord none = activatedViaHttp("c440z", null);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM contract_key_dates WHERE contract_id = ?", Integer.class, none.id())).isZero();
+    }
+
+    /**
+     * 第十八批 DB 段 440-R3（推出项 J440-06「位置变更表单加选填「新装修截止日」」；裁决 103 问 2「面积变更、位置变更、续租另约定了新装修截止日的，
+     * 跟着换成新日期」）：前端蛇形载荷带 fitout_deadline 的位置变更终审后，子合同条款为新日期（驼峰键），父合同那条存档、其提醒关闭，子合同建新条。
+     */
+    @Test
+    void locationChangeWithNewFitoutDeadlineMovesKeyDateToChild() throws Exception {
+        ContractRecord parent = activatedViaHttp("c440b", "2027-03-31");
+        complianceService.scanAllOn(LocalDate.parse("2027-01-15"));
+        assertThat(fitoutFacts(parent.id())).containsExactly("active|2027-03-31|open");
+
+        approveAll(raiseViaHttp(parent.id(), "location_change",
+                "\"base_rent_cent\":120000,\"deposit_deadline\":\"2027-01-31\",\"fitout_deadline\":\"2027-06-30\""));
+        ContractRecord child = repository.listChildContracts(parent.id()).get(0);
+        assertThat(jdbc.queryForObject("SELECT (rent_terms->>'fitoutDeadline') || '|' || jsonb_exists(rent_terms, 'fitout_deadline')"
+                + " FROM contracts WHERE id = ?", String.class, child.id())).isEqualTo("2027-06-30|false");
+        assertThat(fitoutFacts(parent.id())).containsExactly("archived|2027-03-31|closed");
+        assertThat(fitoutFacts(child.id())).containsExactly("active|2027-06-30|");
+    }
+
+    /**
+     * 第十八批 DB 段 440-R3（推出项 J440-06「不填沿用原合同」、J440-11「续租表单加选填「续租后装修截止日」」）：不带新日期的面积变更，子合同沿用原日期、
+     * 原条留在父合同上；随后在子合同上先续租一次不带新日期（J440-11「不填沿用原值」：条款仍是原日期，有效的那条原样不动、不存档重建），
+     * 再续租带新日期，变更链上有效的装修截止日只剩子合同上新的一条，父合同那条存档。
+     */
+    @Test
+    void areaChangeWithoutDateKeepsKeyDateThenRenewalReplacesAcrossChain() throws Exception {
+        ContractRecord parent = activatedViaHttp("c440c", "2027-03-31");
+        approveAll(raiseViaHttp(parent.id(), "area_change", "\"base_rent_cent\":150000,\"deposit_deadline\":\"2027-01-31\""));
+        ContractRecord child = repository.listChildContracts(parent.id()).get(0);
+        assertThat(jdbc.queryForObject("SELECT rent_terms->>'fitoutDeadline' FROM contracts WHERE id = ?", String.class, child.id()))
+                .isEqualTo("2027-03-31");
+        assertThat(fitoutFacts(parent.id())).containsExactly("active|2027-03-31|");
+        assertThat(fitoutFacts(child.id())).isEmpty();
+
+        // 续租月租同变更后月租（押金差额 0、不登记押金台账项），只看装修截止日。先续租一次不带新日期（J440-11「不填沿用原值」）。
+        String activeFitout = "SELECT id FROM contract_key_dates WHERE contract_id IN (?, ?) AND date_type = 'fitout_deadline' AND status = 'active'";
+        List<String> kept = jdbc.queryForList(activeFitout, String.class, parent.id(), child.id());
+        approveAll(raiseViaHttp(child.id(), "renewal", "\"base_rent_cent\":150000,\"new_expiry_date\":\"2028-01-31\",\"deposit_deadline\":\"2027-06-30\""));
+        assertThat(jdbc.queryForObject("SELECT rent_terms->>'fitoutDeadline' FROM contracts WHERE id = ?", String.class, child.id()))
+                .isEqualTo("2027-03-31");
+        assertThat(jdbc.queryForList(activeFitout, String.class, parent.id(), child.id())).isEqualTo(kept);
+
+        approveAll(raiseViaHttp(child.id(), "renewal", "\"base_rent_cent\":150000,\"new_expiry_date\":\"2028-07-31\","
+                + "\"deposit_deadline\":\"2027-06-30\",\"fitout_deadline\":\"2028-02-28\""));
+        assertThat(jdbc.queryForObject("SELECT rent_terms->>'fitoutDeadline' FROM contracts WHERE id = ?", String.class, child.id()))
+                .isEqualTo("2028-02-28");
+        assertThat(fitoutFacts(child.id())).containsExactly("active|2028-02-28|");
+        assertThat(fitoutFacts(parent.id())).containsExactly("archived|2027-03-31|");
+    }
+
     /** 前置态：该酒吧卡座一张未结账单带服务费分项（营业日 businessDate），尚无月结。 */
     private void serviceFeeAwaitingMonthClose(String merchant, LocalDate businessDate) {
         String table = key("bt_c138");
@@ -1037,6 +1102,53 @@ class ContractApprovalChainJdbcIntegrationTests {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"amount_cent\":" + amountCent
                         + ",\"payment_method\":\"bank_transfer\",\"bank_flow_ref\":\"flow_" + UUID.randomUUID() + "\"}"));
+    }
+
+    /**
+     * 待生效合同（2026-08-01 起、月租 1000 元；rent_terms 写装修截止日，null＝未约定）绑本项目一个铺位，起草人按后台网页请求形状（蛇形键）
+     * 经真实接口 activate 生效。
+     */
+    private ContractRecord activatedViaHttp(String tag, String fitoutDeadline) throws Exception {
+        actAs(drafter);
+        jdbc.update("INSERT INTO role_permissions (role_id, permission_code) VALUES (?, 'contract.lifecycle.activate') ON CONFLICT DO NOTHING",
+                "role_hpc01_" + suffix);
+        ContractRecord contract = draft(tag);
+        String space = "sp_" + key(tag);
+        jdbc.update("INSERT INTO spaces (id, space_name, space_type, floor_no, area_square_meter, polygon_points, status, project_id, created_at,"
+                + " updated_at) VALUES (?, '装修截止日测试铺位', 'shop', '1F', 80, '[]'::jsonb, 'active', ?, now(), now())", space, projectId);
+        jdbc.update("UPDATE contracts SET lifecycle_status = 'pending_effective' WHERE id = ?", contract.id());
+        if (fitoutDeadline != null) {
+            jdbc.update("UPDATE contracts SET rent_terms = rent_terms || jsonb_build_object('fitoutDeadline', CAST(? AS text)) WHERE id = ?",
+                    fitoutDeadline, contract.id());
+        }
+        mockMvc.perform(post("/api/v1/contracts/" + contract.id() + "/activate").with(webSession(drafter))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"" + key("act_" + tag) + "\",\"space_ids\":[\"" + space + "\"]}"))
+                .andExpect(status().isOk());
+        return repository.findContractById(contract.id()).orElseThrow();
+    }
+
+    /** 起草人按后台网页请求形状（蛇形键）经真实接口发起变更（主线最终审批人＝总经理、三线各最终审批人），返回复核单号。 */
+    private String raiseViaHttp(String contractId, String type, String payload) throws Exception {
+        String lines = LINE_CODES.stream()
+                .map(code -> "{\"line_code\":\"" + code + "\",\"final_approver_id\":\"" + lineFinal.get(code) + "\"}")
+                .collect(java.util.stream.Collectors.joining(","));
+        String body = mockMvc.perform(post("/api/v1/contracts/" + contractId + "/changes").with(webSession(drafter))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"change_type\":\"" + type + "\",\"payload\":{" + payload
+                                + "},\"final_approver_id\":\"" + gm + "\",\"parallel_lines\":[" + lines + "],\"reason\":\"装修截止日变更\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        actAs(drafter);   // 请求结束时过滤器链清掉了线程上的登录主体，approveAll 读审批链要登录
+        return com.jayway.jsonpath.JsonPath.read(body, "$.data.review_id");
+    }
+
+    /** 该合同上装修截止日合同关键日期逐条「状态|到期日|其提醒状态（逗号连，无则空）」，按到期日排。 */
+    private List<String> fitoutFacts(String contractId) {
+        return jdbc.queryForList("SELECT d.status || '|' || d.due_date || '|' || coalesce(string_agg(r.status, ',' ORDER BY r.status), '')"
+                + " FROM contract_key_dates d LEFT JOIN compliance_reminders r ON r.source_type = 'contract_key_date' AND r.source_id = d.id"
+                + " WHERE d.contract_id = ? AND d.date_type = 'fitout_deadline' GROUP BY d.id, d.status, d.due_date ORDER BY d.due_date",
+                String.class, contractId);
     }
 
     private String key(String tag) {

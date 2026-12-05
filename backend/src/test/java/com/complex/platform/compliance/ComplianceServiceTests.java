@@ -330,6 +330,11 @@ class ComplianceServiceTests {
         }
 
         @Override
+        public int archiveActiveKeyDates(String contractId, String dateType) {
+            return 0;
+        }
+
+        @Override
         public List<ComplianceExpiryItemRecord> findAllExpiryItems() {
             return new ArrayList<>(expiryItems.values());
         }

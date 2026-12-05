@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ const DASHBOARD = {
     "occupancy.total_area": { value: 12000 },
     "occupancy.leased_area": { value: 8200 },
     "occupancy.signed_pending_area": { value: 300 },
+    "occupancy.vacant_area": { value: 1500 },
     "occupancy.parking_rate": { value: 0.65 },
     "contract.expiring_90d": { value: 2 },
     "parking.utilization_rate": { value: 0.6 },
@@ -32,6 +33,13 @@ const VACANT = [
 const EXPIRING = [
   { contract_id: "c-1", merchant_name: "商户甲", expiry_date: "2026-08-01", days_left: 27, bound_area: 120 },
 ];
+const PARKING = {
+  spaces: [
+    { space_id: "pk-1", space_name: "B1-001", floor_no: "B1", contract_id: "c-9" },
+    { space_id: "pk-2", space_name: "B1-002", floor_no: "B1" },
+  ],
+  staff_vehicles: [{ vehicle_id: "v-1", plate_no: "粤A00001", user_id: "u-7", staff_name: "测试员工甲" }],
+};
 
 function dataEnvelope(data: unknown): Response {
   return new Response(
@@ -43,14 +51,15 @@ function listEnvelope(items: unknown[]): Response {
   return dataEnvelope({ items, page: 1, page_size: 200, total: items.length });
 }
 
-function makeApi(): AdminApi {
+function makeApi(dashboard: unknown = DASHBOARD): AdminApi {
   vi.stubGlobal(
     "fetch",
     vi.fn().mockImplementation((input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes("/dashboards/leasing")) return Promise.resolve(dataEnvelope(DASHBOARD));
+      if (url.includes("/dashboards/leasing")) return Promise.resolve(dataEnvelope(dashboard));
       if (url.includes("/occupancy/vacant-spaces")) return Promise.resolve(listEnvelope(VACANT));
       if (url.includes("/occupancy/expiring-contracts")) return Promise.resolve(listEnvelope(EXPIRING));
+      if (url.includes("/occupancy/parking-rental")) return Promise.resolve(dataEnvelope(PARKING));
       return Promise.resolve(listEnvelope([]));
     }),
   );
@@ -59,9 +68,10 @@ function makeApi(): AdminApi {
 
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 
-function renderPage() {
+function renderPage(options: { dashboard?: unknown; navigateTo?: AdminPageProps["navigateTo"] } = {}) {
   const fullProps: AdminPageProps = {
-    api: makeApi(),
+    api: makeApi(options.dashboard),
+    navigateTo: options.navigateTo,
     user: { id: "u1", username: "admin", accountType: "platform_admin" },
     setActionResult: vi.fn(),
     setGlobalError: vi.fn(),
@@ -76,11 +86,46 @@ describe("OccupancyAnalyticsPage KPI 聚焦视图", () => {
     window.history.replaceState({}, "", "/admin/analytics/occupancy");
   });
 
-  it("出租率显示含不可租的总面积，空置面积仍只统计可租部分", async () => {
+  // 第十八批 DB 段 437-R2（ENUM:259「不混作空置或已交付」）：空置面积读后端单列的 occupancy.vacant_area（不含已签待交），
+  // 不再用可租 10,000 减已租 8,200 得 1,800。
+  it("出租率显示含不可租的总面积，空置面积读空置面积指标（不含已签待交）", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByTestId("occupancy-rate")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("occupancy-kpi-vacant").textContent).toContain("1,500"));
     expect(screen.getByTestId("occupancy-rate").parentElement?.textContent).toContain("铺位总面积 12,000");
-    expect(screen.getByTestId("occupancy-kpi-vacant").textContent).toContain("1,800");
+  });
+
+  it("没有空置面积指标时空置面积卡片显示「—」，不拿可租减已租顶替", async () => {
+    const metrics: Record<string, unknown> = { ...DASHBOARD.metrics };
+    delete metrics["occupancy.vacant_area"];
+    renderPage({ dashboard: { ...DASHBOARD, metrics } });
+    await waitFor(() => expect(screen.queryByTestId("occupancy-rate")?.textContent).toBe("68.33%"));
+    expect(screen.getByTestId("occupancy-kpi-vacant").textContent).toBe("—");
+  });
+
+  // 第十八批 DB 段 J438-05、J438-06（BSM:1839「卡片上的数字就是它下面明细的合计，点进去能核到每一笔」；PGM:272）：车位出租率点开
+  // 在本页展开车位出租明细，不跳页（铺位看板只出商铺与摊位）；合计行写清分子与分母，员工写「姓名（账号）」可点。
+  it("点「车位出租率」→ 本页展开车位出租明细，不跳页", async () => {
+    const navigateTo = vi.fn();
+    renderPage({ navigateTo });
+    await waitFor(() => expect(screen.queryByTestId("occupancy-parking-rate")?.textContent).toBe("65.00%"));
+    fireEvent.click(screen.getByTestId("occupancy-parking-rate"));
+    expect(window.location.search).toContain("kpi=parking");
+    expect(screen.getByTestId("occupancy-kpi-focus-banner").textContent).toContain("正在查看：车位出租明细（2）");
+    expect(screen.getByTestId("occupancy-parking-summary").textContent).toContain("（已租车位 1 个＋在职员工登记车辆 1 辆）÷ 未标不可租的车位 2 个");
+    expect(screen.getByTestId("occupancy-parking-row-pk-1").textContent).toContain("已租");
+    expect(screen.getByTestId("occupancy-parking-row-pk-1").textContent).toContain("c-9");
+    expect(screen.getByTestId("occupancy-parking-row-pk-2").textContent).toContain("空置");
+    expect(screen.getByTestId("trace-link-ADM-ACC-001-u-7").textContent).toBe("测试员工甲（u-7）");
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("occupancy-summary")).toBeNull();
+    expect(screen.queryByTestId("occupancy-vacant-table")).toBeNull();
+  });
+
+  it("带 focus=parking 进入（月度对比跳来）→ 直接呈现车位出租明细", async () => {
+    window.history.replaceState({}, "", "/admin/analytics/occupancy?focus=parking");
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("occupancy-kpi-focus-banner")?.textContent).toContain("正在查看：车位出租明细"));
+    expect(screen.getByTestId("occupancy-parking-table")).toBeTruthy();
   });
 
   // 第十八批 CE 段 403-R2：已签待交口径含已生效未到生效日的合同，说明改用 PGM:540 原词「已签约未交付」，不再写「未生效」。

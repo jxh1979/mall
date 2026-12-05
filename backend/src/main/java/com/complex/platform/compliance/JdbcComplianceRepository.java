@@ -79,6 +79,27 @@ class JdbcComplianceRepository implements ComplianceRepository {
     }
 
     @Override
+    public int archiveActiveKeyDates(String contractId, String dateType) {
+        Integer archived = jdbcTemplate.queryForObject("""
+                WITH RECURSIVE chain(id, merchant_id, parent_id) AS (
+                    SELECT id, merchant_id, rent_terms->>'parentContractId' FROM contracts WHERE id = :contract_id
+                    UNION
+                    SELECT c.id, c.merchant_id, c.rent_terms->>'parentContractId'
+                      FROM contracts c JOIN chain ON c.id = chain.parent_id AND c.merchant_id = chain.merchant_id
+                ), archived AS (
+                    UPDATE contract_key_dates SET status = 'archived', updated_at = now()
+                     WHERE contract_id IN (SELECT id FROM chain) AND date_type = :date_type AND status = 'active'
+                    RETURNING id
+                ), closed AS (
+                    UPDATE compliance_reminders SET status = 'closed'
+                     WHERE source_type = 'contract_key_date' AND source_id IN (SELECT id FROM archived) AND status <> 'closed'
+                )
+                SELECT count(*)::int FROM archived
+                """, new MapSqlParameterSource().addValue("contract_id", contractId).addValue("date_type", dateType), Integer.class);
+        return archived == null ? 0 : archived;
+    }
+
+    @Override
     public List<ComplianceExpiryItemRecord> findAllExpiryItems() {
         return jdbcTemplate.query("""
                 SELECT id, subject_type, subject_id, merchant_id, item_type, item_name, document_no,

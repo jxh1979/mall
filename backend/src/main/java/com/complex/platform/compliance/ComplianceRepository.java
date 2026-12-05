@@ -15,6 +15,12 @@ public interface ComplianceRepository {
     /** 第十八批 AN 段 258-R2：合同所属商户；合同不存在返回 null。 */
     String findContractMerchantId(String contractId);
 
+    /**
+     * 第十八批 DB 段 440-R3：该合同及其变更链前序合同（沿 rent_terms.parentContractId 上溯、只认同商户，同 ContractRepository.contractChainIds）
+     * 上该类型的有效关键日期置 archived，并关闭它们未关闭的提醒；返回存档条数。
+     */
+    int archiveActiveKeyDates(String contractId, String dateType);
+
     List<ComplianceExpiryItemRecord> findAllExpiryItems();
 
     List<ComplianceExpiryItemRecord> findExpiryItemsByMerchant(String merchantId);

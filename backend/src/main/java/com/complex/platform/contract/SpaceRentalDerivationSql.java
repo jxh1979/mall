@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 /**
  * CG-09 铺位租赁状态推导共用 SQL 片段（PGM「合同运营细则」：「铺位租赁状态随意向与合同自动联动并在平面图着色（洽谈中、已租、即将到期等），
@@ -20,6 +20,7 @@ package com.complex.platform.contract;
  *       只有已签约未生效合同的铺位不算已退租。</li>
  * </ul>
  * 已签约未交付的铺位另带「已签待交」标注（{@link #SIGNED_PENDING_LATERAL}，第十八批 CE 段 403-R1），不改上述六态。
+ * 铺位看板只出商铺与摊位（第十八批 DB 段 438-R1）；经营看板空置面积与空置明细不含已签待交铺位（437-R1）。
  */
 public final class SpaceRentalDerivationSql {
 

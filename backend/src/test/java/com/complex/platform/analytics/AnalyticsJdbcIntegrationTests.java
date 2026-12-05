@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
@@ -55,6 +55,8 @@ class AnalyticsJdbcIntegrationTests {
         assertThat(areas.totalArea().subtract(baseline.totalArea())).isEqualByComparingTo("700");
         assertThat(areas.leasedArea().subtract(baseline.leasedArea())).isEqualByComparingTo("100");
         assertThat(areas.signedPendingArea().subtract(baseline.signedPendingArea())).isEqualByComparingTo("40");
+        // 第十八批 DB 段 437-R1：空置面积只计 sp_s3_shop_vacant（sp_s3_booth 绑待生效合同，算已签待交、不算空置）。
+        assertThat(areas.vacantArea().subtract(baseline.vacantArea())).isEqualByComparingTo("60");
         // HP-P01（第十二批操作员裁决补充第 5 条）：车位按个数计——合同已租车位个数÷车位个数。
         assertThat(areas.parkingSpaces().subtract(baseline.parkingSpaces())).isEqualByComparingTo("1");
         assertThat(areas.parkingRentedSpaces().subtract(baseline.parkingRentedSpaces())).isEqualByComparingTo("1");
@@ -62,7 +64,7 @@ class AnalyticsJdbcIntegrationTests {
         java.util.List<AnalyticsRecords.VacantSpaceRow> vacant = repository.listVacantSpaces(asOf, 200, 0).stream()
                 .filter(row -> row.spaceId().startsWith("sp_s3_")).toList();
         assertThat(vacant).extracting(AnalyticsRecords.VacantSpaceRow::spaceId)
-                .containsExactlyInAnyOrder("sp_s3_shop_vacant", "sp_s3_booth");
+                .containsExactly("sp_s3_shop_vacant");
 
         assertThat(repository.countExpiringContracts(asOf, 90)).isGreaterThanOrEqualTo(2);
         java.util.List<AnalyticsRecords.ExpiringContractRow> expiring = repository.listExpiringContracts(asOf, 90, 200, 0).stream()

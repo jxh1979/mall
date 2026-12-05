@@ -732,6 +732,8 @@
     "analytics.notification_windows.updated": "维护提醒窗天数",
     "analytics.overdue_work_orders.view_failed": "超时工单明细失败",
     "analytics.overdue_work_orders.viewed": "超时工单明细",
+    "analytics.parking_rental.view_failed": "车位出租明细失败",
+    "analytics.parking_rental.viewed": "车位出租明细",
     "analytics.rent_to_sales.view_failed": "店级/业态级/平台级租售比失败",
     "analytics.rent_to_sales.viewed": "店级/业态级/平台级租售比",
     "analytics.revenue_attribution_rule.update_failed": "维护商户收入归因口径规则失败",

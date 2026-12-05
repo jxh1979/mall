@@ -1,6 +1,6 @@
-# 合同关键日期与证照资质保险到期开发设计 V0.11
+# 合同关键日期与证照资质保险到期开发设计 V0.12
 
-> 版本：V0.11 ｜ 最后更新：2026-08-31 ｜ 状态：现行开发设计
+> 版本：V0.12 ｜ 最后更新：2026-11-24 ｜ 状态：现行开发设计
 > 业务最终解释权：三份业务 HTML。本文把 HTML 规则映射到 V028/V051 当前实现，并明确尚未落地的差距。
 
 ## 1. 业务目标
@@ -52,13 +52,13 @@ V028 已建立上述三张表，V051 为提醒表补商户隔离与去重约束�
 | `id` | `VARCHAR(80)` PK | 关键日期 ID |
 | `contract_id` | `VARCHAR(80)` NOT NULL | 合同 |
 | `merchant_id` | `VARCHAR(80)` NOT NULL | 商户查询维度 |
-| `date_type` | `VARCHAR(40)` + CHECK | `contract_start/contract_end/renewal_notice/deposit_return/rent_free_end/custom` |
+| `date_type` | `VARCHAR(40)` + CHECK | `contract_start/contract_end/renewal_notice/deposit_return/rent_free_end/fitout_deadline/custom`（V852 加 `fitout_deadline`） |
 | `title` | `VARCHAR(160)` NOT NULL | 页面名称 |
 | `due_date` | `DATE` NOT NULL | 到期日 |
 | `reminder_days` | `JSONB` NOT NULL，默认 `[]` | 提醒提前日集合；业务默认不得在代码写死 |
 | `status` | `VARCHAR(32)` + CHECK | `active/completed/waived/archived` |
 | `owner_user_id` | `VARCHAR(80)` NOT NULL | 责任人 |
-| `source_type` | `VARCHAR(32)` + CHECK | `manual/ai_suggestion/imported` |
+| `source_type` | `VARCHAR(32)` + CHECK | `manual/ai_suggestion/imported/contract`（V852 加 `contract`：合同派生，只由合同生效与面积／位置变更、续租终审生成） |
 | `human_confirmed` | `BOOLEAN` NOT NULL | 人工确认标记 |
 | `evidence_attachment_ids` | `JSONB` NOT NULL，默认 `[]` | 证据附件 |
 | `created_at/updated_at` | `TIMESTAMPTZ` | 时间留痕 |
@@ -67,7 +67,7 @@ V028 已建立上述三张表，V051 为提醒表补商户隔离与去重约束�
 
 - 合同约定的租金递增幅度、免租期、交付日和装修截止日均须录入系统供自动计算账目；系统只据以计算，不对合同约定本身作判断。
 - 交付日即起租日，可用 `contract_start` 承载；免租期及递增幅度由 `rent_terms` 承载，免租期结束另有 `rent_free_end`；租金递增是幅度和租金条款，不属于关键日期类型。
-- 装修截止日由合同约定，商户须在该日之前完成，铺位一般按毛坯交付。该日期当前在 `date_type` 中无专门值，只能落 `custom`，尚未完整承载；合同结束和续约通知已有当前类型。
+- 装修截止日由合同约定，商户须在该日之前完成，铺位一般按毛坯交付。2026-11-24 第十八批 DB 段第 440 条起，合同起草与草稿编辑把它录入租金条款 `rent_terms.fitoutDeadline`（选填），合同明细显示，生效时随租金规则快照固化，不参与计租。`date_type` 新增 `fitout_deadline`（装修截止日）：合同生效时按 `rent_terms.fitoutDeadline` 自动生成一条（`source_type=contract`）；面积／位置变更或续租约定新日期时，变更链上原条存档、提醒关闭，再建新条（面积／位置变更建在子合同上，续租建在续租后的本合同上）；提前量按类型配置（`compliance_item_type_configs.item_type=fitout_deadline`，出厂 3 个月，宽限不适用）；到期只提醒不阻断；在合规提醒页补录装修截止日即替换该合同原条（第十八批裁决 103）。合同结束和续约通知已有当前类型。
 - 合同结束应提醒，但三份 HTML 没有规定固定提醒组合；提醒时点必须来自合同约定或经授权的可配业务参数，不得由文档自设默认。
 - 合同到期终止须走审批；日期提醒记录不能直接替代审批。
 - 合同到期、续约及其他合同所在地日期判断，须按合同对应门店/点位当地时间执行，不使用服务器默认时区；当前 `LocalZone.ID` 固定为 `Asia/Shanghai`，只承载当前单地实现，尚未满足跨地区合同日期判断。

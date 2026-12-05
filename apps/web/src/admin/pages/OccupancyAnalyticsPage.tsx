@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
@@ -14,13 +14,17 @@ type MetricValue = { value?: number | string | null; unit?: string | null; note?
 type LeasingDashboard = { businessDate?: string; metrics?: Record<string, MetricValue> };
 type VacantRow = { spaceId: string; spaceName?: string; spaceType?: string; floorNo?: string; areaSqm?: number | string; rentalStatus?: string };
 type ExpiringRow = { contractId: string; merchantId?: string; merchantName?: string; expiryDate?: string; daysLeft?: number; boundArea?: number | string };
+// 第十八批 DB 段 J438-06：车位出租明细（contractId＝算已租时所绑合同，空置为空）与在职员工登记车辆。
+type ParkingSpaceRow = { spaceId: string; spaceName?: string; floorNo?: string; contractId?: string | null };
+type StaffVehicleRow = { vehicleId: string; plateNo?: string; userId: string; staffName?: string | null };
+type ParkingRental = { spaces?: ParkingSpaceRow[]; staffVehicles?: StaffVehicleRow[] };
 // 18F 第 80 条：店级、业态级按项目分行，projectId 为该行项目（平台行为空）。
 type RentToSalesRow = { key: string; label: string; rentCent?: number; salesCent?: number; ratioBps?: number | null; note?: string | null; projectId?: string | null };
 type RentToSales = { period?: string; byMerchant?: RentToSalesRow[]; byMerchantType?: RentToSalesRow[]; platform?: RentToSalesRow | null; unattributedSalesCent?: number; note?: string | null };
 
 const TEXT = {
   title: "出租与到期",
-  description: "铺位出租率按已租面积除以全部商铺和摊位面积，包含不可租；车位单列，已签约未交付的单列「已签待交」，不算已租。",
+  description: "铺位出租率按已租面积除以全部商铺和摊位面积，包含不可租；车位单列，已签约未交付的单列「已签待交」，不算已租，也不算空置。",
   loadFailed: "出租分析读取失败",
   focusClear: "清除筛选，返回全部",
 };
@@ -53,13 +57,15 @@ function ratioLabel(bps?: number | null) {
 }
 
 // KPI 聚焦（照样板）：本页多为比率/面积指标（无承载表，不可点）；仅「空置面积」承载空置铺位明细表、
-// 「90 天内到期」承载到期预警表两卡可点。?kpi=<vacant|expiring>。
-type KpiTable = "vacant" | "expiring";
+// 「90 天内到期」承载到期预警表、「车位出租率」承载车位出租明细三卡可点。?kpi=<vacant|expiring|parking>，另认 ?focus=parking（月度对比跳来）。
+type KpiTable = "vacant" | "expiring" | "parking";
+const FOCUS_LABELS: Record<KpiTable, string> = { vacant: "空置铺位明细", expiring: "到期预警", parking: "车位出租明细" };
 
 function readKpiFocusFromUrl(): KpiTable | null {
   if (typeof window === "undefined") return null;
-  const table = new URLSearchParams(window.location.search).get("kpi");
-  return table === "vacant" || table === "expiring" ? table : null;
+  const params = new URLSearchParams(window.location.search);
+  const table = params.get("kpi") ?? (params.get("focus") === "parking" ? "parking" : null);
+  return table === "vacant" || table === "expiring" || table === "parking" ? table : null;
 }
 
 export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: AdminPageProps) {
@@ -70,6 +76,9 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
   const [expiringNotice, setExpiringNotice] = React.useState<string | null>(null);
   const [rentToSales, setRentToSales] = React.useState<RentToSales | null>(null);
   const [rentToSalesNotice, setRentToSalesNotice] = React.useState<string | null>(null);
+  const [parkingSpaces, setParkingSpaces] = React.useState<ParkingSpaceRow[]>([]);
+  const [staffVehicles, setStaffVehicles] = React.useState<StaffVehicleRow[]>([]);
+  const [parkingNotice, setParkingNotice] = React.useState<string | null>(null);
   const [kpiFocus, setKpiFocus] = React.useState<KpiTable | null>(readKpiFocusFromUrl);
   // 行明细抽屉：整行可点 → 该空置铺位/到期合同完整字段（类型/状态中文·面积·日期中文）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
@@ -91,6 +100,7 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
   function exitKpiFocus() {
     const params = new URLSearchParams(window.location.search);
     params.delete("kpi");
+    params.delete("focus");
     const search = params.toString();
     window.history.pushState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}`);
     setKpiFocus(null);
@@ -101,11 +111,12 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
     async () => {
       // 副资源容错（外包页范式）：空置铺位/到期预警两张下钻表可能因权限/500 单独失败——
       // 各自降级为区块提示，不拖垮出租率等仪表盘 KPI 主内容。
-      const [dash, vacantRows, expiringRows, r2sRes] = await Promise.all([
+      const [dash, vacantRows, expiringRows, r2sRes, parkingRes] = await Promise.all([
         api.get<LeasingDashboard>("/api/v1/analytics/dashboards/leasing"),
         loadSecondary(() => api.get<VacantRow[]>("/api/v1/analytics/occupancy/vacant-spaces?limit=200"), [] as VacantRow[]),
         loadSecondary(() => api.get<ExpiringRow[]>("/api/v1/analytics/occupancy/expiring-contracts?window_days=90&limit=200"), [] as ExpiringRow[]),
         loadSecondary<RentToSales | null>(() => api.get<RentToSales>("/api/v1/analytics/rent-to-sales"), null),
+        loadSecondary<ParkingRental>(() => api.get<ParkingRental>("/api/v1/analytics/occupancy/parking-rental"), { spaces: [], staffVehicles: [] }),
       ]);
       setDashboard(dash);
       setVacant(vacantRows.data);
@@ -114,13 +125,15 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
       setExpiringNotice(expiringRows.notice);
       setRentToSales(r2sRes.data);
       setRentToSalesNotice(r2sRes.notice);
+      setParkingSpaces(parkingRes.data.spaces ?? []);
+      setStaffVehicles(parkingRes.data.staffVehicles ?? []);
+      setParkingNotice(parkingRes.notice);
     },
     { onError: setGlobalError, fallbackMessage: TEXT.loadFailed, onStart: () => setGlobalError(null) },
   );
 
   const metrics = dashboard?.metrics ?? {};
   const rate = num(metrics["occupancy.rate"]);
-  const rentable = num(metrics["occupancy.rentable_area"]);
   const totalArea = num(metrics["occupancy.total_area"]);
   const leased = num(metrics["occupancy.leased_area"]);
   const signedPending = num(metrics["occupancy.signed_pending_area"]);
@@ -131,10 +144,13 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
   const parkingCreditShare = num(metrics["parking.credit_share"]);
   const parkingAvgStay = num(metrics["parking.avg_stay_minutes"]);
   const expiring90 = num(metrics["contract.expiring_90d"]);
-  const vacantArea = rentable !== null && leased !== null ? rentable - leased : null;
+  // 第十八批 DB 段 437-R2（ENUM:259「不混作空置或已交付」）：读后端单列的空置面积（不含已签待交），不在前端用可租减已租。
+  const vacantArea = num(metrics["occupancy.vacant_area"]);
 
   const pagedVacant = usePagedRows(vacant, 10);
   const pagedExpiring = usePagedRows(expiring, 10);
+  const pagedParking = usePagedRows(parkingSpaces, 10);
+  const pagedStaffVehicles = usePagedRows(staffVehicles, 10);
 
   function openVacantDetail(row: VacantRow) {
     setDetail({
@@ -224,6 +240,52 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
     </>
   );
 
+  // 第十八批 DB 段 J438-06（BSM:1839「卡片上的数字就是它下面明细的合计，点进去能核到每一笔」）：合计行写清分子与分母；
+  // 员工写「姓名（账号）」并可点到员工账号页（规矩 40、PGM:276）。只在聚焦里出现。
+  const parkingSection = (
+    <>
+      <h3>车位出租明细(实时,与车位出租率同口径)</h3>
+      {parkingNotice ? (
+        <div className="admin-state" data-testid="occupancy-parking-degraded">{parkingNotice}</div>
+      ) : (
+      <>
+        <div className="admin-muted-action" data-testid="occupancy-parking-summary">车位出租率＝（已租车位 {parkingSpaces.filter((row) => row.contractId).length} 个＋在职员工登记车辆 {staffVehicles.length} 辆）÷ 未标不可租的车位 {parkingSpaces.length} 个</div>
+        <div className="admin-table-scroll">
+          <table className="admin-table" data-testid="occupancy-parking-table">
+            <thead><tr><th>车位</th><th>楼层</th><th>状态</th><th>合同</th></tr></thead>
+            <tbody>
+              {pagedParking.pageRows.map((row) => (
+                <tr key={row.spaceId} data-testid={`occupancy-parking-row-${row.spaceId}`}>
+                  <td>{row.spaceName ?? row.spaceId}</td>
+                  <td>{row.floorNo ?? "—"}</td>
+                  <td>{row.contractId ? "已租" : RENTAL_LABELS.vacant}</td>
+                  <td>{row.contractId ? <TraceLink navigateTo={navigateTo} pageId="ADM-CONT-001" objectId={row.contractId}>{row.contractId}</TraceLink> : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <TablePager testid="occupancy-parking-pager" page={pagedParking.page} pageCount={pagedParking.pageCount} total={pagedParking.total} onPrev={pagedParking.prev} onNext={pagedParking.next} />
+        </div>
+        <h4>在职员工登记车辆</h4>
+        <div className="admin-table-scroll">
+          <table className="admin-table" data-testid="occupancy-staff-vehicle-table">
+            <thead><tr><th>车牌</th><th>员工</th></tr></thead>
+            <tbody>
+              {pagedStaffVehicles.pageRows.map((row) => (
+                <tr key={row.vehicleId} data-testid={`occupancy-staff-vehicle-row-${row.vehicleId}`}>
+                  <td>{row.plateNo}</td>
+                  <td><TraceLink navigateTo={navigateTo} pageId="ADM-ACC-001" objectId={row.userId}>{row.staffName && row.staffName !== row.userId ? `${row.staffName}（${row.userId}）` : row.userId}</TraceLink></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <TablePager testid="occupancy-staff-vehicle-pager" page={pagedStaffVehicles.page} pageCount={pagedStaffVehicles.pageCount} total={pagedStaffVehicles.total} onPrev={pagedStaffVehicles.prev} onNext={pagedStaffVehicles.next} />
+        </div>
+      </>
+      )}
+    </>
+  );
+
   const rentToSalesSection = (
     <>
       <h3>租售比(店级 / 业态级 / 平台级)</h3>
@@ -287,10 +349,10 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
         {kpiFocus ? (
           <>
             <div className="admin-state" data-testid="occupancy-kpi-focus-banner">
-              正在查看：{kpiFocus === "vacant" ? "空置铺位明细" : "到期预警"}（{kpiFocus === "vacant" ? vacant.length : expiring.length}）
+              正在查看：{FOCUS_LABELS[kpiFocus]}（{{ vacant: vacant.length, expiring: expiring.length, parking: parkingSpaces.length }[kpiFocus]}）
               <button type="button" data-testid="occupancy-kpi-focus-clear" onClick={exitKpiFocus}>{TEXT.focusClear}</button>
             </div>
-            {kpiFocus === "vacant" ? vacantSection : expiringSection}
+            {{ vacant: vacantSection, expiring: expiringSection, parking: parkingSection }[kpiFocus]}
           </>
         ) : (
           <>
@@ -300,7 +362,8 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
               <div className="admin-kpi-card admin-kpi-card--clickable"><span>空置面积</span><button type="button" className="admin-kpi-value" data-testid="occupancy-kpi-vacant" onClick={() => enterKpiFocus("vacant")}>{sqm(vacantArea)}</button><small>可招商,查看空置铺位</small></div>
               <div className="admin-kpi-card admin-kpi-card--clickable"><span>已签待交</span><button type="button" className="admin-kpi-value" data-testid="occupancy-signed-pending" onClick={() => navigateTo?.("ADM-LEASE-002")}>{sqm(signedPending)}</button><small>已签约未交付,不计已租，查看租赁状态看板</small></div>
               <div className="admin-kpi-card admin-kpi-card--clickable"><span>90 天内到期</span><button type="button" className="admin-kpi-value" data-testid="occupancy-kpi-expiring" onClick={() => enterKpiFocus("expiring")}>{expiring90 === null ? "—" : expiring90}</button><small>生效合同,查看到期预警</small></div>
-              <div className="admin-kpi-card admin-kpi-card--clickable"><span>车位出租率</span><button type="button" className="admin-kpi-value" data-testid="occupancy-parking-rate" onClick={() => navigateTo?.("ADM-LEASE-002")}>{pct(parkingRate)}</button><small>单列口径,不与铺位混算（月租车位与在职员工登记车辆计入），查看租赁状态看板</small></div>
+              {/* 第十八批 DB 段 J438-05、J438-06（BSM:1839、PGM:272）：车位出租率点开在本页展开车位出租明细。 */}
+              <div className="admin-kpi-card admin-kpi-card--clickable"><span>车位出租率</span><button type="button" className="admin-kpi-value" data-testid="occupancy-parking-rate" onClick={() => enterKpiFocus("parking")}>{pct(parkingRate)}</button><small>单列口径,不与铺位混算（月租车位与在职员工登记车辆计入），查看车位出租明细</small></div>
               {/* HP-P01（BSM「停车场」章「连接经营看板」）：停车场五项与车位出租率并列。 */}
               <div className="admin-kpi-card"><span>车位使用率</span><strong className="admin-kpi-value" data-testid="occupancy-parking-utilization">{pct(parkingUtilization)}</strong><small>停车系统回传在场车辆÷车位</small></div>
               <div className="admin-kpi-card"><span>日周转次数</span><strong className="admin-kpi-value" data-testid="occupancy-parking-turnover">{parkingTurnover === null ? "—" : `${parkingTurnover.toFixed(2)} 次`}</strong><small>当日入场车次÷车位</small></div>

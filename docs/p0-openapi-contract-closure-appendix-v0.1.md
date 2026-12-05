@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.31
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.32
 
 ## 1. 文档定位
 
@@ -14,10 +14,10 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1448 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1449 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2896 | 人工事件矩阵正文未覆盖 2847 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1448 | 人工任务映射正文未逐项覆盖 1442 个 operation；逐 operation 映射以本文第 5 节为准 |
+| OpenAPI 成功/失败事件数 | 2898 | 人工事件矩阵正文未覆盖 2849 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1449 | 人工任务映射正文未逐项覆盖 1443 个 operation；逐 operation 映射以本文第 5 节为准 |
 | 写接口数量 | 887 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
@@ -180,7 +180,7 @@
 | `contract.settlement.dispute.resolve` | staff-token | platform | 1 | resolveContractDispute | OpenAPI 补充，以本附录为准 |
 | `contract.settlement.manage` | staff-token | platform | 3 | settleContract, listContractSettlements, checkContractSettlementDocuments | OpenAPI 补充，以本附录为准 |
 | `contract.space.color.manage` | staff-token | project | 2 | listSpaceExpiryColorRules, saveSpaceExpiryColorRule | OpenAPI 补充，以本附录为准 |
-| `contract.view` | staff-token | merchant, platform | 4 | listMerchantPortalContracts, listVacantSpaces, listExpiringContracts, getRentToSales | 已在权限矩阵正文出现 |
+| `contract.view` | staff-token | merchant, platform | 5 | listMerchantPortalContracts, listVacantSpaces, listExpiringContracts, getParkingRentalDetail, getRentToSales | 已在权限矩阵正文出现 |
 | `customer.account.manage` | staff-token | platform, project | 9 | lookupCustomerAccountByPhone, suspendCustomerAccount, reinstateCustomerAccount, getCustomerRestrictionSetting, configureCustomerRestrictionSetting, getCustomerFrequentEntryAlertSetting, configureCustomerFrequentEntryAlertSetting, getCustomerChurnAlertSetting, configureCustomerChurnAlertSetting | OpenAPI 补充，以本附录为准 |
 | `customer.blacklist.approve` | staff-token | project | 2 | approveCustomerBlacklistRequest, rejectCustomerBlacklistRequest | OpenAPI 补充，以本附录为准 |
 | `customer.blacklist.request` | staff-token | project | 2 | requestCustomerBlacklistChange, listCustomerBlacklistRequests | OpenAPI 补充，以本附录为准 |
@@ -751,6 +751,8 @@
 | `analytics.notification_windows.updated` | success | `upsertNotificationWindow` | `POST` | `/api/v1/analytics/notification-windows` | ANA-风控分析 | `platform.notification_window.manage` | 接口级事件，以本附录为准 |
 | `analytics.overdue_work_orders.view_failed` | failure | `listOverdueWorkOrders` | `GET` | `/api/v1/analytics/work-order-sla/overdue-orders` | ANA-风控分析 | `facility.work_order.manage` | 接口级事件，以本附录为准 |
 | `analytics.overdue_work_orders.viewed` | success | `listOverdueWorkOrders` | `GET` | `/api/v1/analytics/work-order-sla/overdue-orders` | ANA-风控分析 | `facility.work_order.manage` | 接口级事件，以本附录为准 |
+| `analytics.parking_rental.view_failed` | failure | `getParkingRentalDetail` | `GET` | `/api/v1/analytics/occupancy/parking-rental` | ANA-风控分析 | `contract.view` | 接口级事件，以本附录为准 |
+| `analytics.parking_rental.viewed` | success | `getParkingRentalDetail` | `GET` | `/api/v1/analytics/occupancy/parking-rental` | ANA-风控分析 | `contract.view` | 接口级事件，以本附录为准 |
 | `analytics.rent_to_sales.view_failed` | failure | `getRentToSales` | `GET` | `/api/v1/analytics/rent-to-sales` | ANA-风控分析 | `contract.view` | 接口级事件，以本附录为准 |
 | `analytics.rent_to_sales.viewed` | success | `getRentToSales` | `GET` | `/api/v1/analytics/rent-to-sales` | ANA-风控分析 | `contract.view` | 接口级事件，以本附录为准 |
 | `analytics.revenue_attribution_rule.update_failed` | failure | `upsertRevenueAttributionRule` | `POST` | `/api/v1/analytics/revenue-attribution-rules` | ANA-风控分析 | `analytics.operating_params.manage` | 接口级事件，以本附录为准 |
@@ -3499,6 +3501,7 @@
 | ANA-风控分析 | `getMetricDetail` | `GET` | `/api/v1/analytics/metric-detail` | KPI统一指标明细(指标登记簿) | `analytics.dashboard.view` | `analytics.metric_detail.viewed` / `analytics.metric_detail.view_failed` | web | operation 级补充 |
 | ANA-风控分析 | `getMonthlyComparison` | `GET` | `/api/v1/analytics/monthly-comparison` | 月度对比(环比/同比) | `analytics.dashboard.view` | `analytics.monthly_comparison.viewed` / `analytics.monthly_comparison.view_failed` | web | operation 级补充 |
 | ANA-风控分析 | `getP0OverviewDashboard` | `GET` | `/api/v1/analytics/dashboards/p0-overview` | P0 经营总览 | `analytics.dashboard.view` | `analytics.dashboard_viewed` / `analytics.dashboard_view_failed` | web | operation 级补充 |
+| ANA-风控分析 | `getParkingRentalDetail` | `GET` | `/api/v1/analytics/occupancy/parking-rental` | 车位出租明细(车位出租率钻取) | `contract.view` | `analytics.parking_rental.viewed` / `analytics.parking_rental.view_failed` | web | operation 级补充 |
 | ANA-风控分析 | `getRentToSales` | `GET` | `/api/v1/analytics/rent-to-sales` | 店级/业态级/平台级租售比 | `contract.view` | `analytics.rent_to_sales.viewed` / `analytics.rent_to_sales.view_failed` | web | operation 级补充 |
 | ANA-风控分析 | `getRobotAnalytics` | `GET` | `/api/v1/analytics/robot` | 获取机器人经营分析 | `analytics.dashboard.view` | `analytics.robot.viewed` / `analytics.robot.viewed_failed` | web | operation 级补充 |
 | ANA-风控分析 | `listAbnormalReadings` | `GET` | `/api/v1/analytics/energy/abnormal-readings` | 异常读数明细(能耗钻取) | `energy.reading.manage` | `analytics.abnormal_readings.viewed` / `analytics.abnormal_readings.view_failed` | web | operation 级补充 |

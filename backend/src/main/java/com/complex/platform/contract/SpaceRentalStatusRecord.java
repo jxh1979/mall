@@ -14,6 +14,7 @@ public record SpaceRentalStatusRecord(
         String color,           // 命中着色分类色（仅 expiring 非空）
         Integer daysToExpiry,   // 距到期天数（已租/即将到期非空）
         String projectId,
+        String projectName,     // 所属综合体名称（projects.name），第十八批 DB 段 441
         String spaceType,
         BigDecimal areaSqm,     // spaces.area_square_meter
         String signedPendingContractId,         // 已签待交关联合同（没有为空）

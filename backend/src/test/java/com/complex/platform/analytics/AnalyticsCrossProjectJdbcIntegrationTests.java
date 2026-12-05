@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -69,6 +69,9 @@ class AnalyticsCrossProjectJdbcIntegrationTests {
 
     @Autowired
     private AnalyticsRepository analyticsRepository;
+
+    @Autowired
+    private com.complex.platform.common.crypto.PiiCipher piiCipher;
 
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
     private final String projectA = "prj_m737_a_" + suffix;
@@ -241,6 +244,117 @@ class AnalyticsCrossProjectJdbcIntegrationTests {
         // 勾全部：含平台段与商户合计段
         assertThat(snapshots(staffOfA("all", allProjectsRole("all", code))))
                 .containsExactlyInAnyOrder(platform, ofProjectA, ofProjectB, ofMerchantA, ofMerchantB, ofMerchantProjectA);
+    }
+
+    // 第十八批 DB 段 J438-05、J438-06（BSM:1839「卡片上的数字就是它下面明细的合计，点进去能核到每一笔」；PGM:272）：车位出租明细逐个列出
+    // 未标不可租的车位（已租的带所绑合同）与在职员工登记车辆，与 occupancyAreasByProject 车位两列同口径；范围同空置铺位明细（M737-F07）。
+    // A：已租车位 pk_let（绑生效合同）、空置车位 pk_free、不可租车位 pk_off、一间商铺；员工车辆在职且登记中、账号停用、登记已撤销各一辆。
+    // B：空置车位 pkb_free、在职员工车辆一辆。修复前没有这个接口（第一处断言即红）。
+    @Test
+    void parkingRentalDetailListsEachSpaceAndStaffVehicleMatchingCardWithinReach() throws Exception {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        String let = parkingSpace("pk_let", projectA, "active");
+        String free = parkingSpace("pk_free", projectA, "active");
+        parkingSpace("pk_off", projectA, "unavailable");
+        vacantSpace("a", projectA);
+        String freeB = parkingSpace("pkb_free", projectB, "active");
+        String contract = "ct_m737_pk_" + suffix;
+        jdbcTemplate.update("""
+                INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
+                        lifecycle_status, created_at, updated_at)
+                VALUES (?, 'mch_m737_pk', 'subj_m737', 'subj_m737', ?, ?, 'effective', now(), now())
+                """, contract, today.minusDays(5), today.plusDays(30));
+        jdbcTemplate.update("INSERT INTO contract_spaces (contract_id, space_id) VALUES (?, ?)", contract, let);
+        String onA = staffVehicle("on", projectA, "active", "active");
+        staffVehicle("left", projectA, "active", "inactive");
+        staffVehicle("revoked", projectA, "revoked", "active");
+        String onB = staffVehicle("onb", projectB, "active", "active");
+        // 员工写「姓名（账号）」：档案姓名经 PiiCipher 加密落库（同 JdbcStaffRepository），明细出解密后的姓名；修复前原样出密文 enc:v1:…
+        String staffName = "王车位";
+        jdbcTemplate.update("INSERT INTO staff_profiles(id,project_id,user_id,name,registration_status,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,'approved','active',now(),now())", "sp_m737_pv_on_" + suffix, projectA, "usr_m737_pv_on_" + suffix,
+                piiCipher.encrypt(staffName));
+        String code = "contract.view";
+
+        // 平台管理员：全部车位与车辆；不可租车位、商铺、停用账号与已撤销登记的车辆不出
+        RequestPostProcessor admin = platformAdmin(code);
+        assertThat(parkingRentalSpaces(admin)).containsExactlyInAnyOrder(let + "=" + contract, free + "=null", freeB + "=null");
+        assertThat(parkingRentalVehicles(admin)).containsExactlyInAnyOrder(onA, onB);
+        mockMvc.perform(get("/api/v1/analytics/occupancy/parking-rental").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.staff_vehicles[?(@.vehicle_id == '" + onA + "')].staff_name").value(staffName));
+
+        // 同口径：A 的车位行数＝卡片分母；A 有合同的车位数加 A 的车辆数＝卡片分子
+        RequestPostProcessor plain = staffOfA("plain", plainRole("plain", code));
+        List<String> spacesOfA = parkingRentalSpaces(plain);
+        List<String> vehiclesOfA = parkingRentalVehicles(plain);
+        assertThat(spacesOfA).containsExactlyInAnyOrder(let + "=" + contract, free + "=null");
+        assertThat(vehiclesOfA).containsExactly(onA);
+        AnalyticsRecords.OccupancyAreas card = analyticsRepository.occupancyAreasByProject(today).get(projectA);
+        assertThat(card.parkingSpaces()).isEqualByComparingTo(String.valueOf(spacesOfA.size()));
+        assertThat(card.parkingRentedSpaces()).isEqualByComparingTo(
+                String.valueOf(spacesOfA.stream().filter(row -> !row.endsWith("=null")).count() + vehiclesOfA.size()));
+
+        // 只勾 B：只有 B 的；勾全部：A 与 B
+        RequestPostProcessor ticked = staffOfA("ticked", tickedBRole("ticked", code));
+        assertThat(parkingRentalSpaces(ticked)).containsExactly(freeB + "=null");
+        assertThat(parkingRentalVehicles(ticked)).containsExactly(onB);
+        RequestPostProcessor all = staffOfA("all", allProjectsRole("all", code));
+        assertThat(parkingRentalSpaces(all)).containsExactlyInAnyOrder(let + "=" + contract, free + "=null", freeB + "=null");
+        assertThat(parkingRentalVehicles(all)).containsExactlyInAnyOrder(onA, onB);
+    }
+
+    // 第十八批 DB 段 J439-08（PGM:445「汇总多个综合体的收入、客流、异常、商户和结算」）、J439-23（PGM:447「汇总、下钻各项目明细」、PGM:448
+    // 「全平台合计只给平台管理员和勾选了「可以查看全部项目」的人看」）：很靠后的经营日有平台段、项目段 A 与 B、商户分项目段 m1|A、m2|A、m1|B
+    // 与商户段 m1、m2。项目行商户数按本项目商户分项目快照计；全平台口径的人在项目行上方另得「全平台合计」一行。
+    // 修复前首行是项目行（J439-23 即红）、A 行商户数为 0（J439-08 即红）。
+    @Test
+    void groupOverviewProjectMerchantCountAndPlatformTotalRow() throws Exception {
+        LocalDate day = LocalDate.of(9000, 1, 15);
+        String m1 = "mch_m737_g1_" + suffix;
+        String m2 = "mch_m737_g2_" + suffix;
+        etl(day, "revenue.net", "finance", "platform", null, "50000");
+        etl(day, "revenue.net", "finance", "project", projectA, "30000");
+        etl(day, "revenue.net", "finance", "project", projectB, "20000");
+        etl(day, "revenue.bar", "bar", "merchant_project", m1 + "|" + projectA, "100");
+        etl(day, "verify.done", "ticketing", "merchant_project", m2 + "|" + projectA, "1");
+        etl(day, "supply.balance", "supply", "merchant_project", m1 + "|" + projectB, "5");
+        etl(day, "revenue.bar", "bar", "merchant", m1, "100");
+        etl(day, "verify.done", "ticketing", "merchant", m2, "1");
+        String code = "analytics.group.view";
+        String url = "/api/v1/analytics/group-overview?groupBy=project";
+
+        String body = mockMvc.perform(get(url).with(platformAdmin(code)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        org.assertj.core.api.SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(String.valueOf(JsonPath.<Object>read(body, "$.data.business_date"))).isEqualTo("9000-01-15");
+            soft.assertThat(String.valueOf(JsonPath.<Object>read(body, "$.data.projects[0].project_id"))).isEqualTo("platform");
+            soft.assertThat(String.valueOf(JsonPath.<Object>read(body, "$.data.projects[0].project_name"))).isEqualTo("全平台合计");
+            soft.assertThat(String.valueOf(JsonPath.<Object>read(body, "$.data.projects[0].merchant_count"))).isEqualTo("2");
+            soft.assertThat(new java.math.BigDecimal(String.valueOf(JsonPath.<Object>read(body, "$.data.projects[0].metrics['revenue.net'].value"))))
+                    .isEqualByComparingTo("50000");
+            soft.assertThat(values(body, "$.data.projects[?(@.project_id=='" + projectA + "')].merchant_count")).containsExactly("2");
+            soft.assertThat(values(body, "$.data.projects[?(@.project_id=='" + projectA + "')].project_name")).containsExactly("M737 " + projectA);
+            soft.assertThat(values(body, "$.data.projects[?(@.project_id=='" + projectB + "')].merchant_count")).containsExactly("1");
+        });
+
+        // 勾全部：也有全平台合计行；只勾 B：只有 B 一行，没有全平台合计
+        assertThat(groupOverviewRows(staffOfA("all", allProjectsRole("all", code)), url)).contains("platform", projectA, projectB);
+        assertThat(groupOverviewRows(staffOfA("ticked", tickedBRole("ticked", code)), url)).containsExactly(projectB);
+    }
+
+    // 第十八批 DB 段 J439-21（已-15「改成店名、人名、单号、百分比」、规矩 40）：指标快照项目段各行带项目名称 segment_name；
+    // 商户段取不到（第 588 条另记）。修复前响应没有 segment_name（第一处断言即红）。
+    @Test
+    void projectSegmentSnapshotRowsCarryProjectName() throws Exception {
+        String ofProjectA = snapshot("pa", "project", projectA);
+        String ofMerchantA = snapshot("ma", "merchant", merchant("m", projectA));
+
+        String body = mockMvc.perform(get("/api/v1/analytics/business-metric-snapshots").with(platformAdmin("analytics.dashboard.view")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(values(body, "$.data.items[?(@.snapshot_id=='" + ofProjectA + "')].segment_name")).containsExactly("M737 " + projectA);
+        assertThat(values(body, "$.data.items[?(@.snapshot_id=='" + ofMerchantA + "')].segment_name")).isSubsetOf("null");
     }
 
     // J5（M737-F06 租售比逐商户行）：商户甲（主项目 A）与「无」（主项目为空——V432 不回填历史商户的项目）同一账期各有一笔合同租金（100 分、900 分）。
@@ -578,6 +692,34 @@ class AnalyticsCrossProjectJdbcIntegrationTests {
         return id;
     }
 
+    /** 车位（第十八批 DB 段 J438-06）：status 为 active，或 unavailable（人工标为不可租）。 */
+    private String parkingSpace(String tag, String projectId, String status) {
+        String id = "sp_m737_" + tag + "_" + suffix;
+        jdbcTemplate.update("""
+                INSERT INTO spaces (id, project_id, space_name, space_type, floor_no, area_square_meter, polygon_points,
+                        status, created_at, updated_at)
+                VALUES (?, ?, ?, 'parking', 'B1', 12, '[]'::jsonb, ?, now(), now())
+                """, id, projectId, id, status);
+        return id;
+    }
+
+    /** 员工登记车辆（V533）：账号直接写 access_users（userStatus 为账号状态），status 为登记状态。返回车辆编号。 */
+    private String staffVehicle(String tag, String projectId, String status, String userStatus) {
+        String user = "usr_m737_pv_" + tag + "_" + suffix;
+        jdbcTemplate.update("INSERT INTO access_users (id, username, account_type, organization_id, status, created_at) "
+                + "VALUES (?, ?, 'staff', ?, ?, now())", user, user, projectId, userStatus);
+        String id = "psv_m737_" + tag + "_" + suffix;
+        jdbcTemplate.update("INSERT INTO parking_staff_vehicles (id, project_id, user_id, plate_no, status, registered_by) "
+                + "VALUES (?, ?, ?, ?, ?, 'm737')", id, projectId, user, "粤M" + tag.toUpperCase(), status);
+        return id;
+    }
+
+    /** 某经营日一行 ETL 日快照（随测试事务回滚）。 */
+    private void etl(LocalDate day, String metricKey, String domain, String segmentType, String segmentId, String value) {
+        analyticsRepository.upsertMetricSnapshot(new AnalyticsRecords.MetricSnapshotKey(metricKey, domain, "daily", day, segmentType, segmentId),
+                new java.math.BigDecimal(value), "etl_aggregate", Instant.now());
+    }
+
     // 一笔逾期未清应收，返回欠费商户编号（欠费列表按商户汇总，每笔用各自的商户编号）。金额取极大值，理由同上（按未清金额降序、最多 200 行）。
     private String overdueReceivable(String tag, String projectId) {
         String id = "ar_m737_" + tag + "_" + suffix;
@@ -661,6 +803,34 @@ class AnalyticsCrossProjectJdbcIntegrationTests {
 
     private List<String> vacantSpaces(RequestPostProcessor session) throws Exception {
         return mine(session, "/api/v1/analytics/occupancy/vacant-spaces", "$.data.items[*].space_id");
+    }
+
+    /** 车位出租明细里本次夹具的车位「编号=所绑合同」（空置写 null）。 */
+    private List<String> parkingRentalSpaces(RequestPostProcessor session) throws Exception {
+        List<Map<String, Object>> rows = JsonPath.read(mockMvc.perform(get("/api/v1/analytics/occupancy/parking-rental").with(session))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.spaces[*]");
+        return rows.stream().filter(r -> r.get("space_id") != null && r.get("space_id").toString().endsWith(suffix))
+                .map(r -> r.get("space_id") + "=" + r.get("contract_id")).toList();
+    }
+
+    private List<String> parkingRentalVehicles(RequestPostProcessor session) throws Exception {
+        return mine(session, "/api/v1/analytics/occupancy/parking-rental", "$.data.staff_vehicles[*].vehicle_id");
+    }
+
+    /** 集团总览各行编号（全平台合计行为 platform），只看本次夹具的项目与全平台合计行。 */
+    private List<String> groupOverviewRows(RequestPostProcessor session, String url) throws Exception {
+        String body = mockMvc.perform(get(url).with(session))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return values(body, "$.data.projects[*].project_id").stream()
+                .filter(id -> id.equals("platform") || id.endsWith(suffix)).toList();
+    }
+
+    /** JSON 路径下各值的字符串形式（null 写作 "null"）。 */
+    private static List<String> values(String body, String path) {
+        List<Object> raw = JsonPath.read(body, path);
+        return raw.stream().map(String::valueOf).toList();
     }
 
     private List<String> debtors(RequestPostProcessor session) throws Exception {

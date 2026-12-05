@@ -521,7 +521,7 @@ OpenAPI 端点的权限码以 **`x-permission`** 扩展字段落在每个 operat
 
 **数据表**：`analytics_business_metric_snapshots`（既有，V070 唯一键含 segment_type，segment_id=project_id 独立成行）。`DashboardAggregationJob` 末尾按 project_id 维 upsert `segment_type='project'` 行（与 platform/merchant 并存不互破）。V115 仅补权限。
 
-**API/operationId**（grep openapi）：`getGroupOverview` GET `/api/v1/analytics/group-overview`（perm `analytics.group.view`）。返回 metric_key → actual_value（segment_type='platform' 口径 rollup）。
+**API/operationId**（grep openapi）：`getGroupOverview` GET `/api/v1/analytics/group-overview`（perm `analytics.group.view`）。返回各项目行的 metric_key → actual_value（读 segment_type='project' 真实项目快照；没有可出行的项目时回退 segment_type='platform' 口径单行（回退行只给平台管理员和勾选了「可以查看全部项目」的人，其余人项目列表为空）；第十八批 DB 段第 439 条；有项目行时平台管理员与勾选了「可以查看全部项目」的人在首行另得一行全平台合计 `project_id=platform`，第十八批裁决 103 推出项 J439-23）。
 
 **事件**：n/a（ETL job 产出快照）。
 
@@ -531,7 +531,7 @@ OpenAPI 端点的权限码以 **`x-permission`** 扩展字段落在每个 operat
 
 **G/W/T 验收**：
 - G: DashboardAggregationJob 已运行。W: getGroupOverview。T: 返回 segment_type='project'/'platform' 口径的 metric 合计；商户角色无 `analytics.group.view` 被拒。
-- G: 当前单综合体（单 project）。W: 查询。T: project 维 rollup = 平台口径合计（不破坏 platform/merchant 行）。
+- G: 汇总作业已按真实项目写 project 维快照（第十八批 DB 段第 439 条）。W: 查询。T: 各真实项目各一行、取该项目自己的 project 维快照，不再是合成项目 project_1；只带出租类等集团目录外指标的项目不出行（不破坏 platform/merchant 行）。
 
 ---
 

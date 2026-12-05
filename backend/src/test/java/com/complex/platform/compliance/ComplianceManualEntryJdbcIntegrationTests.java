@@ -1,15 +1,18 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.compliance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.amusement.AmusementBusinessDayTestFixture;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.support.StaffRequestFixture;
+import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.UUID;
 import org.hamcrest.Matchers;
@@ -133,6 +136,72 @@ class ComplianceManualEntryJdbcIntegrationTests {
                 .andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT subject_id || '|' || owner_user_id FROM compliance_expiry_items WHERE merchant_id = ?",
                 String.class, merchant)).isEqualTo(merchant + "|cme_p_" + suffix);
+    }
+
+    /**
+     * 第十八批 DB 段 440-R3（第十八批裁决 103 问 2「只提醒不阻断，提前量按类型单独配」；规矩 45）：补录的装修截止日按「装修截止日」类型的预警提前月数
+     * （出厂 3 个月）出提醒、不看扫描的提前天数；改配 1 个月后 50 天后到期的不提醒；过期只出不阻断的已到期提醒。
+     */
+    @Test
+    void fitoutDeadlineRemindsByTypeWarningMonthsAndNeverBlocks() throws Exception {
+        String a = fitout(contract(merchant), today.plusDays(80));
+        scan();
+        assertThat(reminderFacts(a)).containsExactly("upcoming|false");
+        mockMvc.perform(put(BASE + "/item-type-configs/fitout_deadline").with(platform).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"" + key() + "\",\"warning_months\":1,\"warning_min_months\":1,\"warning_max_months\":6}"))
+                .andExpect(status().isOk());
+        String b = fitout(contract(merchant), today.plusDays(50));
+        scan();
+        assertThat(reminderFacts(b)).isEmpty();
+        String c = fitout(contract(merchant), today.minusDays(1));
+        scan();
+        assertThat(reminderFacts(c)).containsExactly("expired|false");
+    }
+
+    /**
+     * 第十八批 DB 段 440-R3（第十八批裁决 103 问 2「合同生效后装修延期在合规提醒页改那条提醒」）：同一合同再补录装修截止日即替换——原条存档、原提醒关闭，
+     * 留痕记存档条数；变更链（rent_terms.parentContractId，同商户）上前序合同的有效条一并存档。
+     */
+    @Test
+    void fitoutDeadlineEntryReplacesActiveOneAlongChain() throws Exception {
+        String a = contract(merchant);
+        String first = fitout(a, today.plusDays(30));
+        scan();
+        assertThat(jdbc.queryForList("SELECT status FROM compliance_reminders WHERE source_id = ?", String.class, first)).containsExactly("open");
+        String second = fitout(a, today.plusDays(60));
+        assertThat(jdbc.queryForList("SELECT status FROM compliance_reminders WHERE source_id = ?", String.class, first)).containsExactly("closed");
+        assertThat(jdbc.queryForList("SELECT id || '|' || status FROM contract_key_dates WHERE contract_id = ? ORDER BY due_date", String.class, a))
+                .containsExactly(first + "|archived", second + "|active");
+        assertThat(jdbc.queryForObject("SELECT metadata->>'archived_count' FROM audit_events WHERE event_name = 'compliance.contract_key_date.create'"
+                + " AND business_id = ?", String.class, second)).isEqualTo("1");
+
+        String b = "cme_ct_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        jdbc.update("""
+                INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
+                    rent_terms, lifecycle_status, project_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, DATE '2026-01-01', DATE '2028-12-31', jsonb_build_object('parentContractId', CAST(? AS text)),
+                    'effective', ?, now(), now())""", b, merchant, merchant, merchant, a, project);
+        String third = fitout(b, today.plusDays(90));
+        assertThat(jdbc.queryForList("SELECT id FROM contract_key_dates WHERE contract_id IN (?, ?) AND status = 'active'", String.class, a, b))
+                .containsExactly(third);
+    }
+
+    private String fitout(String contract, LocalDate due) throws Exception {
+        String body = send(platform, "/contract-key-dates", "{\"idempotency_key\":\"" + key() + "\",\"contract_id\":\"" + contract
+                + "\",\"title\":\"装修截止日\",\"date_type\":\"fitout_deadline\",\"due_date\":\"" + due
+                + "\",\"source_type\":\"manual\",\"human_confirmed\":true,\"owner_user_id\":\"cme_p_" + suffix + "\"}")
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return JsonPath.read(body, "$.data.id");
+    }
+
+    private void scan() throws Exception {
+        send(platform, "/reminders/scan", "{\"idempotency_key\":\"" + key() + "\",\"default_lookahead_days\":30}").andExpect(status().isOk());
+    }
+
+    private java.util.List<String> reminderFacts(String keyDate) {
+        return jdbc.queryForList("SELECT reminder_type || '|' || blocking_suggested FROM compliance_reminders"
+                + " WHERE source_type = 'contract_key_date' AND source_id = ? ORDER BY reminder_type", String.class, keyDate);
     }
 
     private ResultActions createKeyDate(RequestPostProcessor who, String contract, String dateType) throws Exception {

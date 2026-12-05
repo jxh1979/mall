@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.62
+文档版本：V1.63
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -4006,6 +4006,7 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 | 100 | **第 446 条（18CW）开工前业务判断 1 题**（题面：人事审批原件（员工状态变更、奖惩、申诉、工作手机核时）给上一级看的文字里，人名只写姓名还是写「姓名（账号）」；当时 18CU 审计导出与 18DA 改正申请页写「姓名（账号）」，第 416 条排班原件与第 445 条考勤页只写姓名；账号是 usr_ 开头的系统编号；答了以后全平台同类照这个写（J446-02））—— 弹窗选「一律写「姓名（账号）」」：页面、审批原件、导出文件写到人一律写「姓名（账号）」。其余细节按已答原则推出并列给操作员过目：权益类型 entry 一律写「入场」（ENUM:36）；首页内容按钮改名、写明送审进度与提交人、有待审稿时另列线上正文（规矩 19、规矩 37、PGM:528）；停岗离职员工留下的待核领取记录仍能核（PGM:581）、离职停岗员工与停用点位照写名称（已-15）；奖惩与申诉原件金额写元（ans-e3 写法）。（2026-12-05 弹窗；随第 429、430、445、446 条 18CW 做） | 18CW |
 | 101 | **第 431、451、452、453 条（18CX）开工前业务判断 2 题**（①题面：酒吧从平台总库「门店要货」领来的货，报损判高低价值时按哪个价比；现在高价值判定的到货价只认采购收货流水（findLatestPurchaseArrivalUnitCostCent 只认 business_type=purchase_request），要货签收写调拨流水、单价是内部结算价，不计入，酒吧没自己采购过的要货货一律按「没有到货价」当高价值（J452-30）；②题面：风控预警页一条预警都没有时「＋创建预警」要不要照样显示；本页预警只来自企业微信违规命中、指标异常转告警、页面手工创建三处，刚上线时全平台都空（J453-10））—— ①弹窗选「按签收时内部结算价」：要货来的货以签收时的内部结算价当到货价判高低价值，本段不改代码，登记待开发清单第 575 条；②弹窗选「空时也显示」：列表空时「＋创建预警」照常显示，随本段第 453 条改 RiskAlertsPage。其余判断点按已答原则推出并列给操作员过目（derived-cx-20261205）：入库位置只收本商户已建档库位或库房本身、挪过去的货按目标库房记商户与项目、盘点冻结含调入调出库房下已建档库位、按钮旁说明句照实改写、无可用库存时两个登记按钮变灰写明原因、报损情形用 HTML 原词且不预选、整库记账的库位写库房名称、报损数量当场比可用数、存酒库房低价值报损的照片视频随审批单留存、定价试算无规则前端先拦；范围外旁见登记待开发清单第 568～574、576、577 条。（2026-12-05 弹窗；随第 431、451、452、453 条 18CX 做） | 18CX |
 | 102 | **第 456、458 条（18DD）开工前业务判断 1 题**（题面：以后开了第二个综合体（乙），不挂综合体的「全平台」月结单和由它生成的开票条目给谁看；月结任务按平台口径出单（SettlementMonthlyJob 的 projectId 为空），现在只有甲，甲的财务、内部稽核都看得到；现做法按「当前」启用的综合体判（SettlementProjectScope 照抄第 370 条 370-R1 的启用综合体条件），开乙当天起甲的财务、稽核连开乙之前出的旧单与开票条目也看不到（J458-03））—— 弹窗选「按出单那刻判」：开乙之前出的单归甲，甲的财务、稽核照看；开乙之后的全平台单只给平台管理员、最高权限和勾了「可以查看全部项目」的人（PGM:448），随本段第 458 条改。其余判断点按已答原则推出并列给操作员过目（derived-dd-20261205）：不挂商户的账号按入口权限码可触及的综合体看三张票务清单与结算、开票清单，平台管理员与最高权限看全部，外部审计只到本人综合体并叠加划定时段，没有综合体的订单不列，项目之上的公司账号要配可跨项目角色才看得到，开票导出须导出码、范围按查看码，导出记录写实际范围；与判-3、裁决 77 相反的外审两处（审阅明细、开票汇总与超开按时段截）归 12-01 外审段，与下单定不出综合体一起登记待开发清单第 579～581 条。（2026-12-05 弹窗；随第 456、458 条 18DD 做） | 18DD |
+| 103 | **第 437～441 条（18DB）开工前业务判断 2 题**（①题面：经营分析「出租与到期」页的空置面积卡片和空置铺位明细，算不算「洽谈中」和「已退租（结算没办完）」的铺；现做法三种都算、明细逐行标状态（JdbcAnalyticsRepository.occupancyAreasByProject、listVacantSpaces），卡片小字「可招商」；台账 D-14 与 HTMLGAP-20261017 第 4 题定的是看板显示什么状态，不是空置面积怎么算（J437-05）。②题面：合同上录的「装修截止日」快到时要不要自动提醒招商和商户；现做法合同关键日期都靠合规提醒页手工补录（ComplianceService），装修截止日只能录成「其他」，除合同到期外只提醒不阻断，每条可设提前天数、不设默认提前 30 天；PGM:531 合同关键日期到期预警提前发出、同时送达商户侧（J440-08））—— ①选「三种都算」：空置、洽谈中、已退租（结算未完）都算进空置面积与空置明细，照现做法；②选「自动提醒」：合同生效时自动生成一条「装修截止日」合同关键日期，提醒招商和商户，只提醒不阻断，提前量按类型单独配；生效后装修延期在合规提醒页改那条提醒，面积变更、位置变更、续租另约定了新装修截止日的跟着换，随本段第 440 条做。其余判断点按已答原则推出并列给操作员过目（derived-db-20261206）：车位出租率卡片点开在本页展开车位出租明细、月度对比「车位出租率」一行跳同一明细；集团总览项目行商户数按当日在本项目有经营数据的商户计、项目行上方给平台管理员、最高权限和勾了全部项目的人加全平台合计行；全平台坪效除以各综合体可经营面积之和；快照表项目段写项目名称；装修截止日选填、能清空、商户专区「我的合同」显示、面积与位置变更和续租可另约定；铺位看板与平面图按综合体、楼层、铺位名称排并写综合体名称。HTML 已定而非本段带出的缺口登记待开发清单第 582～588 条。（2026-12-06 弹窗；随第 437～441 条 18DB 做） | 18DB |
 
 第一段转正前最低池额试算与取消结算环节超池待审批：既有缺口，列入待开发清单第 75 条、随 18C 做（ENUM L52、BSM L752）。
 
@@ -15786,3 +15787,275 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   测试：文档组没有新增用例。node tools/verify-full-admin-page-matrix.mjs 通过；git diff --check 无输出。
 - 18DD 合并前变基（2026-12-05）：本段自 7c96e6c7 变基到 origin/main c317fcf2；合并时 OpenAPI 共 1448 个操作（主干 1448）、info.version V1.31、决策台账 V1.62，Flyway 最新 V849（共 652 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DD 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 a388fd1b 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8065 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2238；TicketingService.java 行数由 1410 改为 1423，其余被核文件行数无变化；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-05 16:18 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DB 落地位置补记（2026-11-20）：第十八批 DB 段（batch126）按 18DB 只读设计实现待开发清单第 437、438、439、440、441 条（租赁空置与出租率组）；运行验收证据、终验文档在本段最后一个提交刷新；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DB 落地位置补记·控制席判定（2026-11-20）：本段（第十八批 DB 段，batch126）实现待开发清单第 437、438、439、440、441 条（18DB 只读设计 b126-audit/d8-db.json，两轮质疑者修订后定稿，无待裁题）。控制席判定：照设计做 437-R1、437-R2、438-R1、438-R2、439-R1、439-R2、440-R1、440-R2、441-R1（顺序照设计 batching）。本段工作树开工前快进到现主干，设计里的行号以现码 grep 为准；按字面或常理定的各点照设计 notes 执行。设计范围外旁见已登记待开发清单第 485～488 条（待核实），本段不改。第五、六轮设计与修复代理的范围外旁见已登记为待开发清单第 388～446 条（待核实）。本段从 f447ef87 开工（第八轮），变基到 4ba0b82c 后收尾；汇总文件由合并前脚本 summary_tool.py 剥离与重写。
+- 第十八批 DB 段（batch126，第 437～441 条）落地位置补记。本段增量：新增操作 1 个（getParkingRentalDetail，第十八批裁决 103 推出项 J438-05、J438-06）；迁移 1 个（V852：合同关键日期类型与类型配置闭集加装修截止日、关键日期来源加合同派生；V853～V855 未用）；页面矩阵 ADM-ANA-005、ADM-ANA-008、ADM-LEASE-002、ADM-CONT-001、ADM-ANA-001、ADM-ANA-002、ADM-MER-006、ADM-COMP-001 只就地改行内说明，未加行。
+  437-R1（后端：新增空置面积指标，空置铺位明细不含已签待交）
+  - 改法：新增指标 occupancy.vacant_area，等于可租铺位中既不算已租、也不是已签待交的面积。后端单列，不用「可租−已租−已签待交」相减，因为预租铺位同时计已租与已签待交，相减会重复扣。空置铺位明细排除已签待交铺位。
+  - 落地位置：
+    - AnalyticsRecords.OccupancyAreas：加 vacantArea 组件与 sum。
+    - JdbcAnalyticsRepository.occupancyAreasByProject：加空置列，与 SpaceRentalDerivationSql.IS_LET、SIGNED_PENDING_LATERAL 同口径。
+    - JdbcAnalyticsRepository.listVacantSpaces：排除已签待交铺位。
+    - DashboardAggregationJob：加 OCC_VACANT_AREA，由 writeOccupancy 写。
+    - AnalyticsService.METRIC_CATALOG：加 leasing 域目录项，经 getAnalyticsDomainDashboard 带出。
+    - listVacantSpaces 的说明由契约代理补。
+  - 依据：
+    - ENUM:259「铺位租赁状态｜空置、洽谈中、已租、即将到期、已退租、不可租；看板对已签合同但尚未交付的铺位另加「已签待交」标注并关联合同与交付依据，不新增第七种铺位租赁状态，不混作空置或已交付」
+    - docs/decisions/2026-10-18-cg-pending-decisions.md 第 9 项「补看板呈现与关联依据；验证不会混入空置或已交付统计。」
+  - 测试：
+    - OccupancyVacantAreaJdbcIntegrationTests：vacantAreaMetricExcludesSignedPendingSpaces、leasingDashboardCarriesVacantAreaKey、vacantSpaceListExcludesSignedPendingSpaces
+    - AnalyticsJdbcIntegrationTests.occupancyAreasHonorDenominatorRulingAndVacantListMatches
+    - DashboardAggregationJobNetRevenueTests.occupancyRateUsesTotalAreaIncludingUnavailableAndSkipsWhenTotalZero
+  437-R2（前端：出租与到期页空置面积卡片改读空置面积指标）
+  - 改法：空置面积卡片改读 occupancy.vacant_area，没有该指标时显示「—」，不再用可租面积减已租面积。页说明加「也不算空置」。指标中文名定为「空置面积」。
+  - 落地位置：apps/web 的 OccupancyAnalyticsPage、i18n/metricLabels。
+  - 依据：同 437-R1；另有 BSM:1829「看板单列「已签待交」标注，展示合同已签约但尚未交付的铺位」。
+  - 测试：OccupancyAnalyticsPage.test.tsx 中两条：
+    - 「出租率显示含不可租的总面积，空置面积读空置面积指标（不含已签待交）」
+    - 「没有空置面积指标时空置面积卡片显示「—」，不拿可租减已租顶替」
+  438-R1（后端：铺位看板与平面图数据源只出商铺与摊位）
+  - 改法：铺位看板与合同工作台平面图的数据源只出商铺与摊位（space_type 为 shop、booth），与经营分析出租率、空置明细同一「铺位」口径。
+  - 落地位置：
+    - JdbcContractRepository.listSpaceRentalRaw。
+    - ContractRepository.listSpaceRentalRaw 与 SpaceRentalDerivationSql 的头注释同步补句。
+    - listSpaceRentalStatus 的说明由契约代理补。
+  - 依据：
+    - BSM:1354「铺位看板：铺位租赁状态分空置、洽谈中、已租、即将到期、已退租、不可租」
+    - PGM:540「铺位租赁状态随意向与合同自动联动并在平面图着色（洽谈中、已租、即将到期等），退租结算完成即转空置，不可租人工标注」
+  - 测试：SpaceRentalBoardShopBoothOnlyJdbcIntegrationTests.boardListsOnlyShopsAndBooths。
+  438-R2（前端：车位出租率卡片不再跳铺位看板）
+  - 改法：车位出租率卡片不再跳租赁状态看板（看板上已经没有车位），点开在本页展开车位出租明细（第十八批裁决 103 推出项 J438-05、J438-06，见下「438 推出项落地」）。
+  - 落地位置：OccupancyAnalyticsPage。
+  - 依据：BSM:1829「车位出租率单独列（月租和员工车位占用计入），不混在一起」。
+  - 测试：OccupancyAnalyticsPage.test.tsx「点「车位出租率」→ 本页展开车位出租明细，不跳页」。
+  438 推出项落地（第十八批裁决 103、derived-db-20261206；J438-05、J438-06）
+  - 改法：
+    - 「出租与到期」页车位出租率卡片改回可点，点开进入 ?kpi=parking 聚焦，在本页展开车位出租明细，不跳租赁状态看板；原 438-R2「卡片改为不可点」作废，上面 438-R2 已就地改。
+    - 明细逐个列出未被人工标为不可租的车位（已租的写所绑合同，空置为空），另列在职员工登记的车辆；合计行写「车位出租率＝（已租车位 N 个＋在职员工登记车辆 M 辆）÷ 未标不可租的车位 K 个」，与卡片的分子、分母相等。
+    - 合同列可点到合同工作台 ADM-CONT-001；员工写「姓名（账号）」，可点到员工账号页 ADM-ACC-001。姓名取员工档案：AnalyticsProjectSegmentQueries.parkingRental 取完员工车辆后经 AuditDisplayNames.staffNames 按账号取最新一份档案姓名、解密回填（档案姓名落库是密文），没有档案或解出为空的留空、前端照写账号（18DB 推出项复核意见，先红后绿）。
+    - 月度对比页「车位出租率」一行改跳 ADM-ANA-005 车位出租明细（?focus=parking），其余行照旧按业务域跳。
+    - 数据范围同 listVacantSpaces（M737-F07）：平台管理员（含最高权限）看全部行；其余人只出项目落在 contract.view 可触及项目内的行，项目为空的行不出；商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。
+  - 落地位置：
+    - 新增操作 getParkingRentalDetail（GET /api/v1/analytics/occupancy/parking-rental，contract.view）：AnalyticsController.getParkingRentalDetail，先核 contract.view，再按其可触及项目取范围。
+    - AnalyticsService.parkingRentalDetail：经 readSingle 留痕 analytics.parking_rental.viewed / analytics.parking_rental.view_failed；audit-labels.json 记作「车位出租明细」「车位出租明细失败」。
+    - AnalyticsProjectSegmentQueries.parkingRental 取数，与 JdbcAnalyticsRepository.occupancyAreasByProject 车位两列同谓词（SpaceRentalDerivationSql.LATEST_CONTRACT_LATERAL、IS_LET；员工车辆取车辆与账号都在用的）；AnalyticsRepository.parkingRentalDetail（default 返回两张空表）。
+    - AnalyticsRecords.ParkingRentalDetail、ParkingSpaceRow、StaffVehicleRow。
+    - 前端：OccupancyAnalyticsPage（readKpiFocusFromUrl 认 ?kpi=parking 与 ?focus=parking；车位出租明细区）；MonthlyComparisonPage「车位出租率」一行的跳转。
+    - 架构：超过 1500 行的 AnalyticsService 新增的 parkingRentalDetail 是单语句委托（readSingle 包仓储调用，同 listVacantSpaces）；JdbcAnalyticsRepository 新增的 @Override 也是单语句委托（同 activeProjectIds、projectNames）；取数方法体放在同包 AnalyticsProjectSegmentQueries。
+  - 依据：
+    - BSM:1839「总控上每一张汇总卡片都能点开看明细——卡片上的数字就是它下面明细的合计，点进去能核到每一笔，数字对不上一眼看得出。」
+    - PGM:272「不允许出现无法点击溯源的孤立数据」
+    - PGM:276「页面上每个名称、编号、金额、状态、人员，都能点开看它的明细和来源单据」
+    - 规矩 40「页面、审批原件、导出文件里写到人，一律写「姓名（账号）」」
+    - 第十八批裁决 103「车位出租率卡片点开在本页展开车位出租明细、月度对比「车位出租率」一行跳同一明细」
+  - 测试：
+    - AnalyticsCrossProjectJdbcIntegrationTests.parkingRentalDetailListsEachSpaceAndStaffVehicleMatchingCardWithinReach（夹具含加密落库的员工档案姓名，经真实接口断言 staff_name 为明文；修复前拿到 enc:v1: 开头的密文）
+    - OccupancyAnalyticsPage.test.tsx：「点「车位出租率」→ 本页展开车位出租明细，不跳页」「带 focus=parking 进入（月度对比跳来）→ 直接呈现车位出租明细」
+    - MonthlyComparisonPage.kpi.test.tsx「点车位出租率 → navigateTo(ADM-ANA-005, parking)」
+  439-R1（后端汇总：出租类与停车五项按真实项目写项目段）
+  - 改法：出租类七项（可租、总、已租、已签待交、空置面积、出租率、车位出租率）与停车五项，按真实项目编号写项目段；平台段等于各项目之和；不再写合成项目 project_1。员工车辆计入其登记项目。集团总览跳过只带集团目录外指标的项目。
+  - 落地位置：
+    - AnalyticsRepository.occupancyAreasByProject，default occupancyAreas 为各项求和。
+    - JdbcAnalyticsRepository.occupancyAreasByProject。
+    - DashboardAggregationJob 的 writeOccupancy、upsertParking、writeParking、writeRatio、writeSegment。
+    - AnalyticsService.buildGroupOverview。
+  - 依据：
+    - BSM:1829「铺位出租率＝已租铺位面积 ÷ 本项目拥有的铺位总面积」
+    - PGM:448「只逐个勾选了项目的人，只能分别查看被选中项目各自的数据。」
+    - 裁决 M737-iter1 所选选项原文「汇总按项目拆分登记给 M287，审到它时做。」
+  - 测试：
+    - OccupancyByProjectSnapshotJdbcIntegrationTests.occupancySnapshotsSplitByRealProject
+    - DashboardAggregationJobNetRevenueTests：occupancyWrittenPerRealProjectAndPlatformIsTheSum、parkingMetricsEmittedFromDayFactsAndRentalRateCountsSpaces
+    - AnalyticsServiceTests.groupOverviewSkipsProjectsCarryingNoGroupMetric
+  439-R2（后端汇总：其余经营快照与月度快照按真实项目写项目段）
+  - 改法：其余经营日快照与月度快照都按真实项目编号写项目段，删除 upsertByProject，不再把平台合计写成合成项目 project_1。可加类指标（数量、金额类的求和与计数）项目段按在用项目补 0，与平台段同口径（18DB 收尾复核意见 1、3、6）：DashboardAggregationJob.writeProjectSegments 对本轮平台段写了的可加类键（PROJECT_ADDITIVE_KEYS，另加本轮平台段写了的 energy.total_* 各表计类型），给在用项目（AnalyticsRepository.activeProjectIds → AnalyticsProjectSegmentQueries.activeProjects，projects 状态为启用）本轮没取到值的补 0 后再写，refreshRevenueMetrics 重算历史营业日时只补本轮重算的收入类键，月度期末值随日快照归 0、rollupMonthlySnapshots 不改；核销率分母为 0 照旧记 0（与平台段同口径），其余比率类与 P50 类分母为 0 照旧不产出，只写平台段的指标照旧不写项目段。依据：基线项目段一直等于最新值（含 0），另同下 PGM:448 与裁决 M737-iter1。各指标分三类：
+    - (a) 源行带商户的，按「商户|项目」键求和：酒吧收入与酒吧退款、合同租金、净收入、通票两项分摊、账龄四桶与欠费总额。
+    - (b) 按项目分组查询：核销、拒绝、发放（按订单所属项目，含不落商户的权益）与核销率；补录数量；库存余额与缺货预警；售票收入与售票退款；本月实收、本月应收与回款率；90 天内到期合同；设施工单四项；能耗与异常读数；每平米电耗（分母为该项目可租面积）；招商漏斗三项；游乐客流（按核销所属综合体）；坪效（该项目净收入÷该项目可经营面积）。
+    - (c) 来源不带综合体项目归属，只出平台段：会员新增、待复核、第三方回流、租售比、商户服务工单。
+    - 月度快照：平台段与项目段各自滚动。
+    - 集团总览（18DB 收尾复核意见 2、7、8）：缺值说明改为中文——AnalyticsService.buildGroupMetrics 在有快照但缺该指标时写「当日没有这项指标的数据」，还没有任何快照时写「还没有汇总数据」，依据 PGM:287「展示给用户的一切文字……必须全部为中文，不得出现任何英文」。按项目分组时项目列与行明细标题显示项目名称——AnalyticsService.projectDisplayName 先取项目名称（AnalyticsRepository.projectNames → AnalyticsProjectSegmentQueries.projectNames，projects 全部状态的编号→名称），取不到再用原逻辑；按主体分组的显示不变；依据操作员已-15 选「改成店名、人名、单号、百分比」、rules-decided 规矩 40（不只写编号）。
+  - 落地位置：
+    - AnalyticsProjectSegmentQueries（新类）。
+    - AnalyticsRepository 的项目段 default 取数方法。
+    - JdbcAnalyticsRepository 的注入与委托；JdbcAnalyticsRepository.rollupMonthlySnapshots。
+    - AmusementBusinessDayAnalytics.countByComplex。
+    - DashboardAggregationJob 的 refreshSnapshots、upsertRevenueMetrics、refreshRevenueMetrics、writeProjectSegments、putProject、sumByProject、ratioByKey。
+    - listBusinessMetricSnapshots 与 getGroupOverview 的说明由契约代理补。
+  - 依据：
+    - PGM:448「项目级操作人员只看本项目范围内的 KPI……全平台合计只给平台管理员和勾选了「可以查看全部项目」的人看；只逐个勾选了项目的人，只能分别查看被选中项目各自的数据。」
+    - PGM:413「当前先按一个综合体落地，但所有基础对象都要带“综合体项目归属”。未来需要集团视图和跨项目汇总。」
+    - 裁决 M737-iter1 所选选项原文「汇总按项目拆分登记给 M287，审到它时做。」及说明（一）「后台汇总任务 DashboardAggregationJob 把平台合计原样写成项目段 project_1 的快照，没有按真实项目拆分；月度快照只有平台段」
+  - 测试：
+    - MetricSnapshotsByProjectJdbcIntegrationTests：dailyAndMonthlySnapshotsSplitByRealProject（另核月度期末值 contract.expiring_90d 按项目滚动、平台段同键月度行仍在；只调 refreshRevenueMetrics 重算历史营业日后，项目段售票收入日快照与月度同步更新）、projectSegmentDropsToZeroAfterProjectValueClears（项目欠费收清后同日重刷、次日刷新，项目段 ar.balance 两日日快照与当月月度期末值都为 0；当天没有售票的启用项目 revenue.ticket 为 0）
+    - DashboardAggregationJobNetRevenueTests：etlWritesProjectSegmentsByRealProjectAndNeverProject1（项目净收入由售票分摊、售票退款、酒吧收入、酒吧退款、合同租金各「商户|项目」分量合成，不等于酒吧收入；配了可经营面积的项目坪效＝项目净收入÷面积，未配的不产出）、perSqmDerivesNetDividedByOperatingAreaAndSkipsWhenAreaUnset、projectSegmentWritesZeroWhenProjectValueClearsOnRerun（同一营业日连刷两轮，第二轮取不到值的 contract.expiring_90d 与 ar.balance 项目段写 0，核销率与会员新增不出项目段）
+    - AnalyticsServiceTests：groupOverviewNoteForMissingProjectMetricIsChinese（项目段缺待复核时说明不含英文字母）、groupOverviewShowsProjectName（项目行显示项目名称）
+  439 推出项落地（第十八批裁决 103、derived-db-20261206；J439-08、J439-15、J439-21、J439-23）
+  - 改法：
+    - J439-08：集团总览项目行的商户数改为当日在本项目有商户分项目快照（merchant_project 段，按商户编号去重）的商户数，与全平台计数同口径按项目拆。
+    - J439-15：全平台坪效＝全平台净收入÷各综合体可经营面积之和（只加大于 0 的面积，都没录不产出）；项目段坪效不变。
+    - J439-21：经营分析页指标快照表项目段写项目名称，取不到照旧写编号；商户段、商户分项目段仍写编号，归第 588 条。
+    - J439-23：集团总览有项目行时，平台管理员（含最高权限）与勾了「可以查看全部项目」的人在首行另得一行「全平台合计」（project_id=platform，指标取平台段快照，商户数同回退行，不进平均值与低于基准标记），按项目、按主体两种分组都有；只逐个勾选了项目的人与项目员工不出这一行；没有项目行时的回退行不变。
+  - 落地位置：
+    - J439-08：JdbcAnalyticsRepository.countMerchantsWithEtlSnapshotByProject 就地改 SQL；出在 getGroupOverview。
+    - J439-15：DashboardAggregationJob.upsertRevenueMetrics 平台段坪效分母取 listOperatingParams 各综合体可经营面积之和；删去不再使用的 DEFAULT_PROJECT_ID。
+    - J439-21：JdbcAnalyticsRepository.listBusinessMetricSnapshots 出 segment_name；AnalyticsRecords.BusinessMetricSnapshotRecord.segmentName；BusinessAnalyticsPage.segmentLabel；出在 listBusinessMetricSnapshots。
+    - J439-23：AnalyticsService.buildGroupOverview 就地改（行编号用 DashboardAggregationJob.SEGMENT_PLATFORM，商户数取 countMerchantsWithEtlSnapshot）；GroupOverviewPage 不改。
+  - 依据：
+    - J439-08：PGM:445「预留集团视图，后续汇总多个综合体的收入、客流、异常、商户和结算。」；第十八批裁决 103「集团总览项目行商户数按当日在本项目有经营数据的商户计」。
+    - J439-15：推出项 J439-15「与平台出租率「面积先加总再除」同理」；第十八批裁决 103「全平台坪效除以各综合体可经营面积之和」。
+    - J439-21：已-15「改成店名、人名、单号、百分比」；规矩 40「不只写姓名，也不只写编号」；第十八批裁决 103「快照表项目段写项目名称」。
+    - J439-23：PGM:447「不同职位有不同可见范围（汇总、下钻各项目明细、跨项目对标）」；PGM:448「全平台合计只给平台管理员和勾选了「可以查看全部项目」的人看；只逐个勾选了项目的人，只能分别查看被选中项目各自的数据。」；第十八批裁决 103「项目行上方给平台管理员、最高权限和勾了全部项目的人加全平台合计行」。
+  - 测试：
+    - AnalyticsCrossProjectJdbcIntegrationTests：groupOverviewProjectMerchantCountAndPlatformTotalRow、projectSegmentSnapshotRowsCarryProjectName
+    - DashboardAggregationJobNetRevenueTests.platformPerSqmDividesNetBySumOfAllComplexAreas
+    - BusinessAnalyticsPage.test.tsx「项目段分组写项目名称」
+    - AnalyticsServiceTests 集团总览各用例随改（全平台合计行）
+  440-R1（后端契约与文档：合同租金条款收「装修截止日」）
+  - 改法：装修截止日存在租金条款 rent_terms.fitoutDeadline（yyyy-MM-dd，选填）。起草与草稿编辑原样收下，生效时随租金规则快照固化，不参与计租。后端业务代码不改，只在 ContractRentMath 头注释补这项约定。
+  - 落地位置：
+    - ContractRentMath 头注释。
+    - createContractDraft、editContractDraftRentTerms 与 ContractDraftRequest、ContractDraftRentTermsRequest 的 rent_terms 说明由契约代理补。
+    - 前端字段中文名：fieldLabels.ts 的 fitout_deadline「装修截止日」；另补结果区字段 segment_name「分组名称」（BusinessMetricSnapshotRecord，与 BusinessAnalyticsPage 分组列同名）、spaces「车位」（ParkingRentalDetail）、vehicle_id「车辆编号」（StaffVehicleRow），verify-admin-result-labels 由红转绿。
+  - 依据：
+    - BSM:1347「合同约定的租金递增幅度、免租期、交付日（即起租日）、装修截止日，均须录入系统供系统自动计算账目之用，系统只据以计算、不对约定本身作判断。」
+    - DEC-R4-2026-08-04-69
+  - 测试：ContractFitoutDeadlineJdbcIntegrationTests.draftAndDraftEditKeepFitoutDeadlineInRentTerms（契约保护，旧码即绿）。
+  440-R2（前端：合同工作台起草、草稿编辑录入装修截止日，合同明细显示）
+  - 改法：起草向导「租期与租金」步和草稿编辑各加一个装修截止日日期选择（选填）；确认页列出，空值显示「未约定」；合同明细显示该日期。
+  - 落地位置：ContractWorkbenchPage 的 rentTermsOf、起草向导、确认页、openTermsEdit、编辑表单、合同明细抽屉。
+  - 依据：BSM:1347「装修截止日，均须录入系统」。
+  - 测试：ContractWorkbenchPage.fitout.test.tsx 三条：
+    - 「起草向导录入装修截止日，确认页列出，提交带 rent_terms.fitout_deadline」
+    - 「合同明细显示装修截止日」
+    - 「草稿编辑录入装修截止日，保存带 rent_terms.fitout_deadline」
+  440 推出项落地（第十八批裁决 103、derived-db-20261206；J440-02、J440-04、J440-06、J440-11、J440-08，代码注释记作 440-R3）
+  - 改法：
+    - J440-02：起草向导与草稿编辑可清空装修截止日，回到「未约定」；草稿编辑传 null 即删除 rent_terms.fitoutDeadline 键。
+    - J440-04：商户专区「我的合同」明细只读显示装修截止日，没有就写「—」。
+    - J440-06、J440-11：面积变更、位置变更表单选填「新装修截止日」，续租表单选填「续租后装修截止日」，不填沿用原值；终审生效后，子合同或续租后合同带新值。
+    - J440-08（裁决 103 问 2）：
+      - 合同生效时按约定自动建一条合同关键日期「装修截止日」（date_type=fitout_deadline、source_type=contract），只提醒不阻断；过期后与其他合同关键日期一样，留一条不阻断的已到期提醒。
+      - 提前量在合规提醒页「按类型配置」里配：出厂 3 个月，上下限同证照，宽限不适用（PGM:531 证照先例）。
+      - 生效后装修延期：在合规提醒页补录一条装修截止日，即把该合同（含变更链上的前序合同）原有效条存档、原提醒关闭。
+      - 面积／位置变更、续租约定新日期时同样处理；不带新日期时原条留在父合同上，不搬。
+      - 未约定不建；本段上线前已生效的合同不回填。
+  - 落地位置：
+    - ContractFitoutKeyDates.replace（compliance 包新类；审计复用 compliance.contract_key_date.create）。
+    - ComplianceRepository.archiveActiveKeyDates，实现在 JdbcComplianceRepository.archiveActiveKeyDates（一条 WITH RECURSIVE 语句沿 rent_terms.parentContractId 上溯、只取同商户，存档有效条并关闭对应提醒）。
+    - ComplianceService：createContractKeyDateOnce（补录装修截止日先沿链存档，审计元数据加 archived_count）、listItemTypeConfigs 与 validateItemTypeConfig（CONFIG_TYPE_ORDER）、generateReminders、reminderForContractDate。
+    - ContractService：editDraftRentTermsOnce（null 删键）、raiseChangeOnce（归一 fitout_deadline）；activateOnce、applyAmendment、applyRenewal 各一行委托 ContractFitoutKeyDates.replace，applyRenewal 另写入续租后日期。超过 1500 行，只加字段注入与一行委托。
+    - MerchantContractView.fitoutDeadline。
+    - 迁移 V852：删后重建 chk_contract_key_dates_type、chk_contract_key_dates_source、chk_citc_item_type 三条约束。
+    - 前端：ComplianceRemindersPage、ContractWorkbenchPage、MerchantZoneContractsPage。
+    - 涉及操作（只改说明）：editContractDraftRentTerms、raiseContractChange、activateContract、createContractKeyDate、listComplianceItemTypeConfigs、saveComplianceItemTypeConfig、scanComplianceReminders、listMerchantPortalContracts。
+  - 依据：
+    - BSM:1347「合同约定的租金递增幅度、免租期、交付日（即起租日）、装修截止日，均须录入系统」
+    - BSM:1323「我的合同（关键条款、租期、到期情况）」
+    - BSM:1352「位置变更（换铺位／位置调整子合同，与面积变更并列）」；BSM:1353「基于原合同开一份有继承关系的「变更子合同」来接着处理」
+    - PGM:531「管理证照、资质、保险和合同关键日期的到期预警与到期阻断」「到期预警一律提前发出（业务参数，按证照类型可配，出厂默认提前三个月，须同时配置上下限）」
+    - 第十八批裁决 103 问 2「合同生效时自动生成一条「装修截止日」合同关键日期，提醒招商和商户，只提醒不阻断，提前量按类型单独配；生效后装修延期在合规提醒页改那条提醒，面积变更、位置变更、续租另约定了新装修截止日的跟着换」；其余各点为裁决 103「装修截止日选填、能清空、商户专区「我的合同」显示、面积与位置变更和续租可另约定」。
+    - 规矩 45「合同生效时把「装修截止日」自动生成一条合同关键日期，提醒招商和商户，只提醒不阻断，提前量按类型单独配；变更、续租另约定新日期时跟着换」
+  - 测试（后端）：
+    - ContractFitoutDeadlineJdbcIntegrationTests.draftEditWithNullFitoutDeadlineClearsIt
+    - MerchantPortalJdbcIntegrationTests.myContractsShowFitoutDeadline
+    - ContractApprovalChainJdbcIntegrationTests：activationDerivesFitoutKeyDate、locationChangeWithNewFitoutDeadlineMovesKeyDateToChild、areaChangeWithoutDateKeepsKeyDateThenRenewalReplacesAcrossChain（J440-11「不填沿用原值」：面积变更后先在子合同上续租一次不带 fitout_deadline，断言 fitoutDeadline 仍是原日期、有效关键日期不存档重建，再续租带新日期换成新条；变异验证去掉 ContractService.applyRenewal 的判空覆盖、或把 ContractFitoutKeyDates.replace 入参换成续租后条款都变红）
+    - ComplianceManualEntryJdbcIntegrationTests：fitoutDeadlineRemindsByTypeWarningMonthsAndNeverBlocks、fitoutDeadlineEntryReplacesActiveOneAlongChain
+    - ComplianceGracePeriodJdbcIntegrationTests.platformConfiguresGraceAndWarningPerItemTypeWithBounds（改为 10 行）
+  - 测试（前端）：
+    - ContractWorkbenchPage.fitout.test.tsx：「起草向导装修截止日可清空回到未约定」「草稿编辑清空装修截止日发 null」「位置变更可填新装修截止日，随载荷提交 fitout_deadline」「续租可填续租后装修截止日，随载荷提交 fitout_deadline」
+    - ContractWorkbenchPage.test.tsx：「面积变更：随载荷提交变更后月租与押金补退办理期限，不再有手工「新押金」」加不发 fitout_deadline 的断言
+    - MerchantZoneContractsPage.test.tsx「我的合同明细显示装修截止日」
+    - ComplianceRemindersPage.test.tsx：「合同关键日期：列表与下拉按后端七类显示中文；不填到期日拦截；提交带登录人为责任人、不带商户」「类型配置含装修截止日、宽限不适用」
+  - 送达限制：不挂商户的平台员工（招商）读合规三张清单仍 403，属第 463 条（18DF）；补录与扫描入口属第 493 条。
+  441-R1（后端：铺位看板与平面图数据源去掉 1000 行上限）
+  - 改法：铺位看板与平面图的数据源去掉 1000 行上限，整项目全量返回。
+  - 落地位置：JdbcContractRepository.listSpaceRentalRaw，与 438-R1 同一条 SQL。
+  - 依据：
+    - BSM:1829「铺位出租率＝已租铺位面积 ÷ 本项目拥有的铺位总面积（总面积包含空置、洽谈中、已租、即将到期、已退租、不可租各种状态，不因状态变化而增减）」
+    - PGM:413「未来需要集团视图和跨项目汇总。」
+  - 测试：SpaceRentalBoardShopBoothOnlyJdbcIntegrationTests.boardReturnsWholeProjectBeyondThousandRows。
+  441 推出项落地（第十八批裁决 103、derived-db-20261206；J441-04、J441-05）
+  - 改法：
+    - 铺位看板表格与合同工作台「④ 铺位平面图」先按综合体分开，每个综合体内按楼层（spaces.floor_no 文字序）、铺位名称排；看得到两个以上综合体时在各综合体的铺位前标出综合体名称，只看得到一个时不标。
+    - 看板上方出租率一个综合体一行，行首写综合体名称、不写项目编号，各行按综合体名称先后（照接口行序，前端不另排）。
+    - 排法写在 SQL 的 ORDER BY：综合体名称、项目编号、楼层、铺位名称、铺位编号。平台管理员不带项目的一次取数，与其余账号按可触及项目的取数共用同一条 SQL：多个项目一次取，不再逐项目拼接；可触及集合为空照旧返回空表。
+  - 落地位置：
+    - JdbcContractRepository.listSpaceRentalRaw 两个重载（单项目与项目集合），共用私有方法 spaceRentalRaw（LEFT JOIN projects 取 project_name）。
+    - ContractRepository.listSpaceRentalRaw 的项目集合重载由 default 改为抽象。
+    - SpaceRentalStatusRecord.projectName（接口键 project_name），出在 listSpaceRentalStatus。
+    - 前端：LeasingRentalStatusPage.occupancyByProject 与铺位表分段行（rental-project-*）；ContractWorkbenchPage「④ 铺位平面图」的 multiProject 与分段名称（floorplan-project-*）。
+  - 依据：
+    - HTML 没写排法，也没写看板上用名称还是编号（判断点 J441-04、J441-05 的 HTML 栏「没有原句」）。
+    - 第十八批裁决 103「铺位看板与平面图按综合体、楼层、铺位名称排并写综合体名称」。
+    - 推出项 J441-04「先按综合体分开并标出综合体名称，每个综合体内按楼层、铺位名称排」；J441-05「写综合体名称（已-15、规矩 40）」。
+    - 已-15「改成店名、人名、单号、百分比」；规矩 40「不只写姓名，也不只写编号」。
+  - 测试：
+    - SpaceRentalBoardShopBoothOnlyJdbcIntegrationTests：新 boardOrdersByComplexNameFloorAndSpaceNameForPlatformAdmin、boardOrdersSameWayForStaffTickingSeveralComplexes；改 boardReturnsWholeProjectBeyondThousandRows（末行断言按新排法）。两条排序用例共用夹具 seedTwoComplexes，铺位名取成只按铺位名、按综合体名再铺位名（不排楼层）、先楼层不分综合体三种错排都会红（变异验证各跑一次红）。
+    - LeasingRentalStatusPage.test.tsx：「多个综合体分行各算各的，每行开头写综合体名称、不写项目编号，各行按综合体名称先后」（改写 18CE 403-R2 用例）、「多个综合体时铺位表按综合体分段，每段前一行写综合体名称」；「出租率按面积：只算商铺和摊位、分母含不可租，不按行数；只有一个项目时不带项目前缀」末尾加不分段守护。
+    - ContractWorkbenchPage.test.tsx：「多个综合体按综合体分段，每段前写综合体名称」「只看得到一个综合体时不写综合体名称」。
+- 18DB 契约（K-contract）落地位置补记：本段新增操作 1 个（getParkingRentalDetail）；本段迁移 1 个（V852），V853～V855 不用。
+  - 437-R1：listVacantSpaces 说明在 CG-09 句后加「第十八批 DB 段 437-R1：已签待交铺位（与 listSpaceRentalStatus 已签待交同口径：绑定待生效合同，或已生效但未到生效日的合同）不列入」。对应代码是 JdbcAnalyticsRepository.listVacantSpaces 加的 NOT EXISTS (SpaceRentalDerivationSql.SIGNED_PENDING_LATERAL)。依据：ENUM:259「不混作空置或已交付」。getAnalyticsDomainDashboard 与 listBusinessMetricSnapshots 的说明都不列指标键，新键 occupancy.vacant_area 由 AnalyticsService.METRIC_CATALOG 目录带出，契约不改。
+  - 438-R1：listSpaceRentalStatus 说明末尾加「第十八批 DB 段 438-R1：只出商铺与摊位（space_type 为 shop、booth）；楼栋、楼层、区域、公共区域、车位等其他空间不列」。对应代码是 JdbcContractRepository.listSpaceRentalRaw。依据：BSM:1354「铺位看板」、PGM:540。
+  - 441-R1：listSpaceRentalStatus 说明里本来没写行数上限，契约不改。
+  - 441 推出项（J441-04、J441-05）：listSpaceRentalStatus 说明末尾加一句：新增响应键 project_name；行序先按综合体名称，再按楼层（文字序）、铺位名称。对应代码是 JdbcContractRepository.listSpaceRentalRaw、SpaceRentalStatusRecord。
+  - 440-R1：createContractDraft 与 editContractDraftRentTerms 的说明末尾加「第十八批 DB 段 440-R1：rent_terms 可带 fitout_deadline（装修截止日，yyyy-MM-dd，选填；只录入留存并随租金规则快照固化，不参与计租）」。components.schemas 下 ContractDraftRequest、ContractDraftRentTermsRequest 的 rent_terms 字段说明末尾加同一句；components.requestBodies 的同名项只是 $ref，不改。对应代码是 ContractService 起草与草稿编辑经 camelKeys 存成 rent_terms.fitoutDeadline，以及 ContractRentMath 头注释。依据：BSM:1347「装修截止日……均须录入系统」。
+  - 439-R1/R2：listBusinessMetricSnapshots 说明加句：项目段（segment_type=project，segment_id＝项目编号）的日快照与月度快照都按真实项目编号写，不再写合成项目 project_1。按项目写的指标：出租类与停车五项、收入（售票、酒吧、退款、合同租金、净收入、通票分摊、坪效）、核销与发放（按订单所属项目）、库存、补录、欠费账龄与月内回款、到期合同、设施工单、能耗、招商漏斗、游乐客流（按核销所属综合体）。只出平台段的指标：会员新增、待复核、第三方回流、租售比、商户服务工单。getGroupOverview 说明加句：项目行取真实项目编号的项目段快照，不再是合成项目 project_1；只列至少带一个集团目录指标（净收入、售票、酒吧、客流、核销、待复核）的项目。对应代码是 DashboardAggregationJob.writeProjectSegments、writeOccupancy、writeParking，JdbcAnalyticsRepository.rollupMonthlySnapshots，AnalyticsService.buildGroupOverview。依据：裁决 M737-iter1 所选选项原文「汇总按项目拆分」，PGM:448「只逐个勾选了项目的人，只能分别查看被选中项目各自的数据」。
+  - 438 推出项（J438-05、J438-06）：新增操作 getParkingRentalDetail（GET /api/v1/analytics/occupancy/parking-rental），放在 listExpiringContracts 之后；x-permission contract.view、x-data-scope platform、x-terminal-allowed web、不要求幂等，留痕 analytics.parking_rental.viewed / analytics.parking_rental.view_failed；无参数；响应 data 蛇形键 spaces[]（space_id、space_name、floor_no、contract_id）与 staff_vehicles[]（vehicle_id、plate_no、user_id、staff_name）；200 引通用 Success，403、500 引通用 Error（商户账号、外包账号 403 PLATFORM_SCOPE_REQUIRED）。对应代码是 AnalyticsController.getParkingRentalDetail、AnalyticsService.parkingRentalDetail、AnalyticsProjectSegmentQueries.parkingRental。依据：BSM:1839、PGM:272。
+  - 439 推出项（J439-08、J439-21、J439-23）：listBusinessMetricSnapshots 说明末尾加 segment_name（项目段为项目名称，其余分段与取不到名称的为空）；getGroupOverview 说明末尾加项目行 merchant_count 口径与全平台合计行（project_id=platform、project_name「全平台合计」，只给平台管理员含最高权限与勾了全部项目的人）。对应代码是 JdbcAnalyticsRepository.listBusinessMetricSnapshots、countMerchantsWithEtlSnapshotByProject，AnalyticsService.buildGroupOverview。J439-15 不涉契约。
+  - 440 推出项（J440-02、J440-04、J440-06、J440-11、J440-08）：只改说明，不加操作、不加错误码——editContractDraftRentTerms 与 ContractDraftRentTermsRequest.rent_terms 加「传 null 即删除该键（回到未约定）」；ContractChangeRequest.payload（raiseContractChange）加 area_change、location_change、renewal 可带 fitout_deadline；activateContract 加生效自动生成装修截止日合同关键日期；createContractKeyDate 的 date_type 加 fitout_deadline 并写沿链存档；listComplianceItemTypeConfigs、saveComplianceItemTypeConfig 的类型闭集加装修截止日（约束名 chk_citc_item_type），saveComplianceItemTypeConfig 加「fitout_deadline 只按预警三项生成提醒，宽限三项不使用」；scanComplianceReminders 的 default_lookahead_days 只对装修截止日以外的合同关键日期生效；listMerchantPortalContracts 加 fitout_deadline。对应代码见上「440 推出项落地」。
+  - 校验：openapi-p0.yaml 与 openapi-p0.json 深比较一致；verify:openapi、verify:openapi-examples、verify:client-routes、verify:client-openapi、verify:client-payload --strict 都通过。
+- 18DB 汇合（J）：tests/e2e 不改；operation-matrix、openapi-closure、data-isolation-spec 三份生成物随新操作 getParkingRentalDetail 与迁移 V852 重生成，domain-ownership-scope 不变；各门禁全绿。
+  - e2e 现有断言都仍成立：
+    - full-admin-remaining 出租与到期页的 occupancy-rate、occupancy-summary「1,000 ㎡」、空置与到期明细。
+    - 合同工作台起草的 getByLabel 生效日期、到期日期。
+  - 车位出租率卡片跳转、装修截止日、空置面积卡片都没有 e2e 断言。
+  - mock-api.ts 的 leasing 看板夹具不补 occupancy.vacant_area，依据 437 not_doing「e2e 不断言空置面积卡片」。
+  - 视觉基线四张（overview、ops-readiness、bar-orders、dynamic-pricing）不含本段页面，不重拍。
+  - 门禁结果：
+    - 后端 --fresh 全量 8092 条 0 红（2026-12-06 变基到 0a6ffd76、按推出项与第十八批裁决 103 实现及复核修复后重跑）。
+    - 前端：typecheck 0 错，vitest 2370 条全过；根 build 与根 typecheck 通过。
+    - 客人三个工作区与商户端：131、87、77、4 条全过。
+    - 安卓：员工端 155 条全过，android-app 编译通过。
+    - chromium 五份后台 spec：33 条全过。
+    - 四个 docs 生成器在镜像重生成与工作树一致，verify:p0-contract 全部通过，verify:predeploy 通过。
+    - yaml 与 json 深比较一致；对主干新增 1 个操作、改既有 12 个操作与 3 个 schema；git diff --check 通过。
+  - 契约增量：新增 1 个操作（getParkingRentalDetail，第十八批裁决 103 推出项 J438-05、J438-06），其余只改说明。437～441 原条涉及 listVacantSpaces、listSpaceRentalStatus、createContractDraft、editContractDraftRentTerms、listBusinessMetricSnapshots、getGroupOverview 六个操作，以及 ContractDraftRequest、ContractDraftRentTermsRequest 两个 schema；推出项另改的说明见上 K-contract 补记。
+  - 本段迁移 1 个（V852，推出项 J440-08），V853～V855 未用。
+- 18DB 复核（2026-12-06）：第八轮收尾复核成立 11 条，本段修并先红后绿——项目段归零写 0 且按在用项目补可加类（DashboardAggregationJob.writeProjectSegments、PROJECT_ADDITIVE_KEYS）、集团总览项目列写项目名称与缺值说明写中文（AnalyticsService.buildGroupMetrics、projectDisplayName）、439-R2 既有用例断言收紧与重算、月度期末项目段补用例、验收包 G7 与统一口径基准 D14.5 等文档现状句改准、核销率分母为 0 记 0 的措辞改准，门禁条数按本次全量重写；驳回 4 条。开工前业务判断逐条另派质疑者核过，2 题经弹窗由操作员答复（第十八批裁决 103：空置面积三种都算、照现做法；装修截止日自动提醒，本段实现），其余按已答原则推出并列给操作员过目（derived-db-20261206），旁见登记待开发清单第 582～588 条。推出项与裁决 103 实现前先派怀疑者预攻三组设计，意见实现时逐条处理；实现后六视角独立复核，逐条另派反驳核实人：成立 7 条（车位出租明细员工姓名未解密、看板排序用例夹具分不出排法、续租不填沿用缺用例、用例注释错位、3 个结果区字段缺中文名、文档 3 处句子），本段修并先红后绿或变异验证，修后逐组另派核实人复核无新意见；驳回 4 条；范围外旁见登记待开发清单第 589～593 条。装修截止日提醒送达：商户侧经合规提醒到达；不挂商户的招商员工读合规提醒三张清单仍是 403，归第 463 条（18DF 段）。
+- 18DB 落地位置补记·文档组（第 437～441 条现状同步与第十八批裁决 103 推出项落地同步；文档组不改代码；本段新增操作 1 个、本段迁移 1 个，见本段增量）：按各实现段交付与现码，把下位文档里的现状句就地改成实情，每份只升一版。
+  ①经营看板指标产品 PRD
+  - §2A.2 加「空置面积口径（第 437 条实现现状）」：
+    - 空置面积单列指标 occupancy.vacant_area＝可租商铺摊位中不算已租、也不是已签待交的面积；DashboardAggregationJob 经 AnalyticsRepository.occupancyAreasByProject 取数写入。
+    - 「出租与到期」页（OccupancyAnalyticsPage）空置面积卡片读该指标。
+    - listVacantSpaces 不列已签待交铺位。
+    - 车位出租率卡片不再跳租赁状态看板，点开在本页展开车位出租明细（第 438 条，推出项 J438-05、J438-06）。
+  - §2A.2 加「按项目（第 439 条实现现状）」：出租类与停车五项按所属项目写项目段。
+  - §4「多综合体 / KPI 按项目作用域收紧」：
+    - 看板处补「分项目汇总已写出、读取端未改」。
+    - 指标快照处加 18DB 补记：DashboardAggregationJob.writeProjectSegments 按真实项目编号写日快照，不再写合成项目 project_1；逐类列出按项目写与只出平台段的指标。
+    - JdbcAnalyticsRepository.rollupMonthlySnapshots 平台段与项目段各自滚动，月度对比仍只读平台段。
+  - §8.2 末句改为现状。
+  ②平台治理层 PRD：§12 第 15 条 M737 补记②③⑭（5）的「现状事实」改为 439 落地后的实情。AnalyticsService.buildGroupOverview 出各真实项目行，只带集团目录外指标的项目不出行；总控与分域看板、分时客流读取端未改。
+  ③集团治理重建 PRD：§4 业务规则第一条与回退行一条同步——不带 GROUP_METRIC_CATALOG 键的项目不出行，都不出行时回退平台口径单行。
+  ④地产全链业务域 PRD
+  - 「装修报批与起租口径」补第 440 条现状：
+    - rent_terms.fitoutDeadline 选填，createContractDraft、editContractDraftRentTerms 收 fitout_deadline。
+    - ContractWorkbenchPage 起草向导与草稿编辑录入，合同明细显示。
+    - 生效随租金规则快照固化，不参与计租。
+  - 「铺位平面图＋租赁状态着色看板」补第 437、438、441 条现状：JdbcContractRepository.listSpaceRentalRaw 只出 shop、booth，整项目全量不设行数上限。
+  ⑤其余三份同步项目口径与装修截止日现状句：终端与页面产品 PRD §15A.2、V099–V124 统一规格 §18、合同关键日期开发设计 §4.2。
+  ⑥第十八批裁决 103 推出项落地同步：OpenAPI 新增 getParkingRentalDetail 并改 438～441 推出项涉及操作的说明（见上 K-contract 补记）；经营看板指标产品 PRD、集团治理重建 PRD、平台治理层 PRD、终端与页面产品 PRD、V099–V124 统一规格、统一标准基线、地产全链业务域 PRD、合同关键日期开发设计（§4.1、§4.2）、合同合规到期接口契约、商户专区 PRD、后台 UI 验收矩阵（UI-ADM-ANA-002）、后台页面权限字段矩阵（ADM-ANA-005、ADM-ANA-008、ADM-ANA-001、ADM-ANA-002、ADM-LEASE-002、ADM-CONT-001、ADM-MER-006、ADM-COMP-001）、HTML 覆盖表（BSM-0439、BSM-0274、PGM-0052）就地改现状句，不加新段；四份生成物与入口文档基线随 V852 与新操作重生成。
+  依据：
+  - ENUM:259「不混作空置或已交付」
+  - BSM:1347「合同约定的租金递增幅度、免租期、交付日（即起租日）、装修截止日，均须录入系统供系统自动计算账目之用」
+  - BSM:1354「铺位看板：铺位租赁状态分空置、洽谈中、已租、即将到期、已退租、不可租」
+  - BSM:1829「本项目拥有的铺位总面积」「车位出租率单独列（月租和员工车位占用计入），不混在一起」
+  - PGM:540「铺位租赁状态随意向与合同自动联动并在平面图着色」
+  - PGM:448「只逐个勾选了项目的人，只能分别查看被选中项目各自的数据。」
+  - 裁决 decisions/2026-10-18-cg-pending-decisions.md 第 9 项「验证不会混入空置或已交付统计。」
+  - 汇总裁决 M737-iter1「汇总按项目拆分登记给 M287，审到它时做。」
+  测试名：无（纯文档）。核验：verify-full-admin-page-matrix 通过，git diff --check 干净。
+- 18DB 合并前变基（2026-12-06）：本段自 上一基线 变基到 origin/main 0a6ffd76；合并时 OpenAPI 共 1449 个操作（主干 1448）、info.version V1.32、决策台账 V1.63，Flyway 最新 V852（共 653 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DB 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 ef71fa9e 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8092 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2255；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-05 20:51 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

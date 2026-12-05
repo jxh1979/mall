@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -131,14 +131,12 @@ public interface ContractRepository {
     /**
      * 铺位租赁状态原始数据（每铺最近一份合同 + 退租结算单状态 + 距到期天数）；即将到期按铺位所在综合体自己的着色分类（没有则平台默认）在本查询内判定。
      * CG-09：推导口径见 {@link SpaceRentalDerivationSql}（退租结算完成即转空置，结算单开立起已退租）。
+     * 第十八批 DB 段 438-R1：铺位看板只出商铺与摊位；441-R1：不设行数上限。
      */
     List<SpaceRentalStatusRecord> listSpaceRentalRaw(String projectId, LocalDate asOf);
 
-    /** 第十八批 G 段 82b-R3：给定多个项目的铺位租赁状态（空集合＝空表）。 */
-    default List<SpaceRentalStatusRecord> listSpaceRentalRaw(Collection<String> projectIds, LocalDate asOf) {
-        // ponytail: 逐项目各查一次单项目口径；可触及项目多到成为负担时改成 WHERE s.project_id IN (:ids) 一次取
-        return projectIds.stream().sorted().flatMap(p -> listSpaceRentalRaw(p, asOf).stream()).toList();
-    }
+    /** 第十八批 G 段 82b-R3：给定多个项目的铺位租赁状态（空集合＝空表）；441（J441-04）：一次 IN 取，与单项目同一条 SQL、同一排法。 */
+    List<SpaceRentalStatusRecord> listSpaceRentalRaw(Collection<String> projectIds, LocalDate asOf);
 
     /** 该 (合同,期,费目) 是否已挂账（幂等依据）；已作废（V501 voided_at 非空）的账单不算已挂账。 */
     boolean rentBillExists(String contractId, String period, String feeType);

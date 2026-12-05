@@ -106,6 +106,23 @@ describe("BusinessAnalyticsPage 分组列英文枚举业务化", () => {
     expect(table).not.toContain("project:pj-1");
   });
 
+  // 第十八批 DB 段 J439-21（已-15「改成店名、人名、单号、百分比」、规矩 40）：项目段分组写项目名称；取不到照旧写编号（上一条）。
+  it("项目段分组写项目名称", async () => {
+    const get = vi.fn().mockImplementation((path: string) => {
+      if (path.includes("/analytics/review-locks")) return Promise.resolve([]);
+      if (path.includes("/analytics/business-metric-snapshots")) {
+        return Promise.resolve([
+          { snapshotId: "s6", metricKey: "revenue.bar", domain: "bar", businessDate: "2026-07-01", actualValue: 100, baselineValue: 90, varianceRate: 0.1, trendDirection: "up", segmentType: "project", segmentId: "pj-1", segmentName: "甲综合体" },
+        ]);
+      }
+      if (path.includes("/analytics/traffic-hourly")) return Promise.resolve({ buckets: [] });
+      return Promise.resolve([]);
+    });
+    renderPage(makeApi(get));
+    await waitFor(() => expect(screen.getByTestId("business-analytics-table").textContent).toContain("项目:甲综合体"));
+    expect(screen.getByTestId("business-analytics-table").textContent).not.toContain("pj-1");
+  });
+
   it("18F 第 80 条：商户分项目段渲染为「商户分项目:商户|项目」，不直出 merchant_project", async () => {
     const get = vi.fn().mockImplementation((path: string) => {
       if (path.includes("/analytics/review-locks")) return Promise.resolve([]);

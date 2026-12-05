@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -20,8 +20,23 @@ public final class AnalyticsRecords {
             // HP-P01（第十二批操作员裁决补充第 5 条）：车位按个数计——车位个数（不可租除外）与已租个数（合同已租车位＋已登记且在职的员工车辆）。
             java.math.BigDecimal parkingSpaces,
             java.math.BigDecimal parkingRentedSpaces,
-            java.math.BigDecimal totalArea
+            java.math.BigDecimal totalArea,
+            // 第十八批 DB 段 437-R1（ENUM:259「不混作空置或已交付」）：空置面积＝可租铺位中既不算已租、也不是已签待交的面积。
+            java.math.BigDecimal vacantArea
     ) {
+        /** 第十八批 DB 段 439-R1：逐项相加（平台合计＝各项目之和；空值按 0）。 */
+        public static OccupancyAreas sum(java.util.Collection<OccupancyAreas> parts) {
+            java.math.BigDecimal[] total = new java.math.BigDecimal[7];
+            java.util.Arrays.fill(total, java.math.BigDecimal.ZERO);
+            for (OccupancyAreas a : parts) {
+                java.math.BigDecimal[] values = {a.rentableArea, a.leasedArea, a.signedPendingArea, a.parkingSpaces,
+                        a.parkingRentedSpaces, a.totalArea, a.vacantArea};
+                for (int i = 0; i < total.length; i++) {
+                    total[i] = values[i] == null ? total[i] : total[i].add(values[i]);
+                }
+            }
+            return new OccupancyAreas(total[0], total[1], total[2], total[3], total[4], total[5], total[6]);
+        }
     }
 
     /**
@@ -51,6 +66,20 @@ public final class AnalyticsRecords {
             long daysLeft,
             java.math.BigDecimal boundArea
     ) {
+    }
+
+    /**
+     * 第十八批 DB 段 J438-06（BSM:1839「卡片上的数字就是它下面明细的合计，点进去能核到每一笔」）：车位出租明细。
+     * spaces＝未标不可租的车位（contractId＝算已租时所绑合同，空置为 null）；staffVehicles＝已登记且员工在职的员工车辆。
+     * 有合同的车位数＋员工车辆数＝车位出租率分子，spaces 行数＝分母（与 occupancyAreasByProject 车位两列同谓词）。
+     */
+    public record ParkingRentalDetail(List<ParkingSpaceRow> spaces, List<StaffVehicleRow> staffVehicles) {
+    }
+
+    public record ParkingSpaceRow(String spaceId, String spaceName, String floorNo, String contractId) {
+    }
+
+    public record StaffVehicleRow(String vehicleId, String plateNo, String userId, String staffName) {
     }
 
     /** 欠费商户明细一行；18F 第 80 条按（商户, 项目）分行，projectId 为该行应收所属项目。 */
@@ -193,7 +222,9 @@ public final class AnalyticsRecords {
             BigDecimal projectedValue,
             BigDecimal confidenceScore,
             Map<String, Object> payload,
-            Instant createdAt
+            Instant createdAt,
+            // 第十八批 DB 段 J439-21（已-15、规矩 40）：项目段为项目名称，其余段为空。
+            String segmentName
     ) {
     }
 

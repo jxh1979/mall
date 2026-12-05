@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -140,13 +140,13 @@ describe("ComplianceRemindersPage 补录合同关键日期与证照按后端闭�
     return setGlobalError;
   }
 
-  it("合同关键日期：列表与下拉按后端六类显示中文；不填到期日拦截；提交带登录人为责任人、不带商户", async () => {
+  it("合同关键日期：列表与下拉按后端七类显示中文；不填到期日拦截；提交带登录人为责任人、不带商户", async () => {
     const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
     renderReal(posts);
     await waitFor(() => expect(screen.queryByTestId("compliance-key-date-row-ckd_1")?.textContent ?? "").toContain("合同到期"));
     fireEvent.click(screen.getByTestId("compliance-key-date-create-open"));
     const options = Array.from(screen.getByTestId("compliance-key-date-type").querySelectorAll("option")).map((o) => o.textContent);
-    expect(options).toEqual(["合同开始", "合同到期", "续约通知", "押金退还", "免租期结束", "其他"]);
+    expect(options).toEqual(["合同开始", "合同到期", "续约通知", "押金退还", "免租期结束", "装修截止日", "其他"]);
 
     fireEvent.change(screen.getByTestId("compliance-key-date-contract"), { target: { value: "ct_1" } });
     fireEvent.change(screen.getByTestId("compliance-key-date-title"), { target: { value: "续约提醒" } });
@@ -162,6 +162,39 @@ describe("ComplianceRemindersPage 补录合同关键日期与证照按后端闭�
     expect(posts[0]!.body).toMatchObject({ contract_id: "ct_1", title: "续约提醒", date_type: "renewal_notice", due_date: "2027-01-31",
       owner_user_id: "u1", source_type: "manual", human_confirmed: true });
     expect(posts[0]!.body).not.toHaveProperty("merchant_id");
+  });
+
+  // 第十八批 DB 段 440-R3（第十八批裁决 103 问 2「提前量按类型单独配」）：类型配置表含装修截止日，宽限不适用、只配预警三项。
+  it("类型配置含装修截止日、宽限不适用", async () => {
+    const puts: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      let data: unknown = { items: [], page: 1, page_size: 50, total: 0 };
+      if ((init?.method ?? "GET").toUpperCase() === "PUT") {
+        puts.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+        data = {};
+      } else if (url.includes("/api/v1/compliance/item-type-configs")) {
+        data = [...TYPES, "fitout_deadline"].map((item_type) => ({ item_type, grace_days: null, grace_min_days: null, grace_max_days: null,
+          warning_months: 3, warning_min_months: null, warning_max_months: null }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }),
+        { status: 200, headers: { "content-type": "application/json" } }));
+    }));
+    render(<ComplianceRemindersPage api={new AdminApi()} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+    await waitFor(() => expect(screen.queryByTestId("compliance-type-config-row-fitout_deadline")?.textContent ?? "").toContain("装修截止日"));
+    expect(screen.getByTestId("compliance-type-config-row-fitout_deadline").textContent).toContain("不适用");
+    expect(screen.getByTestId("compliance-type-config-table").querySelector("thead th")?.textContent).toBe("类型");
+    fireEvent.click(screen.getByTestId("compliance-type-config-edit-fitout_deadline"));
+    expect(screen.queryByTestId("compliance-type-config-grace-days")).toBeNull();
+    fireEvent.change(screen.getByTestId("compliance-type-config-warning-months"), { target: { value: "2" } });
+    fireEvent.change(screen.getByTestId("compliance-type-config-warning-min-months"), { target: { value: "1" } });
+    fireEvent.change(screen.getByTestId("compliance-type-config-warning-max-months"), { target: { value: "6" } });
+    fireEvent.click(screen.getByTestId("compliance-type-config-submit"));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.url).toContain("/api/v1/compliance/item-type-configs/fitout_deadline");
+    expect(puts[0]!.body).toMatchObject({ grace_days: null, grace_min_days: null, grace_max_days: null,
+      warning_months: 2, warning_min_months: 1, warning_max_months: 6 });
   });
 
   it("证照：下拉列出商户；未选商户不发请求并提示；选商户后主体与商户都是所选商户、责任人为登录人", async () => {

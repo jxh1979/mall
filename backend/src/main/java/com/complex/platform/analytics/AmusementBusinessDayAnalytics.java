@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.amusement.AmusementBusinessDayService;
 import com.complex.platform.common.LocalZone;
@@ -63,6 +63,15 @@ public class AmusementBusinessDayAnalytics {
         // 第 382 条 382-R1（ENUM:144）：按所在地时区（北京时间，LocalZone）钟点分桶，与票务核销同一口径。
         jdbc.query(q.sql()+" SELECT date_part('hour',created_at AT TIME ZONE :zone)::int AS hour, count(*) AS total FROM filtered GROUP BY hour",q.params().addValue("zone",LocalZone.ID.getId()),
                 (org.springframework.jdbc.core.RowCallbackHandler)rs->result.put(rs.getInt("hour"),rs.getLong("total")));
+        return result;
+    }
+    /** 第十八批 DB 段 439-R2：某营业日成功游乐核销按综合体计数（键＝综合体项目编号），口径同 traffic.amusement。 */
+    public Map<String,BigDecimal> countByComplex(LocalDate date) {
+        Query q=query(definition("traffic.amusement"),date,date,Instant.now(),false,null);
+        requireComplete(q);
+        Map<String,BigDecimal> result=new LinkedHashMap<>();
+        jdbc.query(q.sql()+" SELECT analytics_complex_id, count(*) FROM filtered GROUP BY 1",q.params(),
+                (org.springframework.jdbc.core.RowCallbackHandler)rs->result.put(rs.getString(1),rs.getBigDecimal(2)));
         return result;
     }
     private record Query(String sql,MapSqlParameterSource params,boolean dated,boolean balance) {}

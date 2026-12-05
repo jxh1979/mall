@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 package com.complex.platform.compliance;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -105,7 +105,9 @@ class ComplianceGracePeriodJdbcIntegrationTests {
 
         mockMvc.perform(get(BASE + "/item-type-configs").with(merchantUser))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data", hasSize(9)))
+                .andExpect(jsonPath("$.data", hasSize(10)))
+                .andExpect(jsonPath("$.data[?(@.item_type == 'fitout_deadline')].warning_months").value(contains(3)))
+                .andExpect(jsonPath("$.data[?(@.item_type == 'fitout_deadline')].grace_days").value(contains(nullValue())))
                 .andExpect(jsonPath("$.data[?(@.item_type == 'business_license')].grace_days").value(contains(15)))
                 .andExpect(jsonPath("$.data[?(@.item_type == 'insurance')].warning_months").value(contains(3)))
                 .andExpect(jsonPath("$.data[?(@.item_type == 'insurance')].grace_days").value(contains(nullValue())));

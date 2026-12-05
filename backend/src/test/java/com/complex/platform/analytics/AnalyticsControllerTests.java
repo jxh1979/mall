@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 package com.complex.platform.analytics;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -350,7 +350,8 @@ class AnalyticsControllerTests {
                 new BigDecimal("135000"),
                 new BigDecimal("0.70"),
                 Map.of("source", "p2_seed"),
-                now()
+                now(),
+                null
         );
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -499,12 +499,28 @@ class JdbcContractRepository implements ContractRepository {
 
     @Override
     public List<SpaceRentalStatusRecord> listSpaceRentalRaw(String projectId, LocalDate asOf) {
+        return spaceRentalRaw("(CAST(:pid AS text) IS NULL OR s.project_id = :pid)", new MapSqlParameterSource("pid", projectId), asOf);
+    }
+
+    @Override
+    public List<SpaceRentalStatusRecord> listSpaceRentalRaw(Collection<String> projectIds, LocalDate asOf) {
+        // ContractService 在带的项目不在可触及范围时传空集合；IN () 是语法错误，直接返回空表。
+        if (projectIds.isEmpty()) return List.of();
+        return spaceRentalRaw("s.project_id IN (:pids)", new MapSqlParameterSource("pids", projectIds), asOf);
+    }
+
+    private List<SpaceRentalStatusRecord> spaceRentalRaw(String projectFilter, MapSqlParameterSource params, LocalDate asOf) {
         // CG-09：推导片段与经营看板出租率/空置明细共用（SpaceRentalDerivationSql），退租结算完成即转空置。
         // 第十八批 BW 段 386-R1：即将到期按铺位所在综合体自己的在用着色分类（一条都没有时按平台默认）判定，命中最紧一档（rc）。
         // 第十八批 CE 段 403-R1：另带所属项目、空间类型、面积与「已签待交」标注（sp，与经营看板已签待交面积共用 SIGNED_PENDING_LATERAL）。
+        // 第十八批 DB 段 438-R1（BSM:1354「铺位看板」；PGM:540「在平面图着色」）：只出商铺与摊位，与经营分析出租率、空置明细同一「铺位」口径；
+        // 441-R1（BSM:1829「本项目拥有的铺位总面积」）：整项目全量返回，不设行数上限。
+        // 441（J441-04，第十八批裁决 103 推出项）：先按综合体名称、再按楼层（floor_no 文字序）、铺位名称排；单项目与多项目同一条 SQL、同一排法。
+        // ponytail: floor_no 是手填文本，ORDER BY 按文字序排：B1 等地下层排在地上楼层之后，10F 及以上排在 1F 与 2F 之间；
+        // 要按真实楼层高低排需另有楼层次序数据（现无），届时改下面的 ORDER BY。
         String sql = """
                 SELECT s.id AS space_id, s.space_name, COALESCE(s.status, '') AS space_status,
-                       s.project_id, s.space_type, s.area_square_meter,
+                       s.project_id, p.name AS project_name, s.space_type, s.area_square_meter,
                        sp.contract_id AS signed_pending_contract_id, sp.effective_date AS signed_pending_effective_date,
                        (l.expiry_date - :as_of) AS days_to_expiry,
                        COALESCE(__IS_LET__, false) AS is_let,
@@ -512,6 +528,7 @@ class JdbcContractRepository implements ContractRepository {
                        EXISTS(SELECT 1 FROM leasing_intents li WHERE li.intended_space_id = s.id) AS in_negotiation,
                        rc.color AS rule_color
                   FROM spaces s
+                  LEFT JOIN projects p ON p.id = s.project_id
                   LEFT JOIN LATERAL (__LATEST__) l ON true
                   LEFT JOIN LATERAL (SELECT r.color FROM space_expiry_color_rules r
                                       WHERE r.active AND (l.expiry_date - :as_of) <= r.threshold_days
@@ -519,13 +536,15 @@ class JdbcContractRepository implements ContractRepository {
                                              SELECT 1 FROM space_expiry_color_rules o WHERE o.active AND o.project_id = s.project_id)))
                                       ORDER BY r.threshold_days, r.seq, r.id LIMIT 1) rc ON true
                   LEFT JOIN LATERAL (__SIGNED_PENDING__) sp ON true
-                 WHERE (CAST(:pid AS text) IS NULL OR s.project_id = :pid)
-                 ORDER BY s.id LIMIT 1000
+                 WHERE __PROJECT_FILTER__
+                   AND s.space_type IN ('shop','booth')
+                 ORDER BY p.name, s.project_id, s.floor_no, s.space_name, s.id
                 """.replace("__LATEST__", SpaceRentalDerivationSql.LATEST_CONTRACT_LATERAL)
                 .replace("__IS_LET__", SpaceRentalDerivationSql.IS_LET)
                 .replace("__IS_MOVED_OUT__", SpaceRentalDerivationSql.IS_MOVED_OUT)
-                .replace("__SIGNED_PENDING__", SpaceRentalDerivationSql.SIGNED_PENDING_LATERAL);
-        return jdbcTemplate.query(sql, new MapSqlParameterSource().addValue("pid", projectId).addValue("as_of", asOf), (rs, n) -> {
+                .replace("__SIGNED_PENDING__", SpaceRentalDerivationSql.SIGNED_PENDING_LATERAL)
+                .replace("__PROJECT_FILTER__", projectFilter);
+        return jdbcTemplate.query(sql, params.addValue("as_of", asOf), (rs, n) -> {
             // 6 态（PGM「合同运营细则」/ ENUM「铺位租赁状态」）：不可租(人工 status=unavailable) > 已退租(最近一份合同结算未完)
             //   > 已租(生效合同在租期内且无开立中结算单；即将到期按铺位所在综合体自己的着色分类（没有则平台默认）在本查询内判定)
             //   > 洽谈中(招商意向占用) > 空置(结算 settled 或从未绑约)
@@ -546,7 +565,7 @@ class JdbcContractRepository implements ContractRepository {
                 status = "vacant";
             }
             return new SpaceRentalStatusRecord(rs.getString("space_id"), rs.getString("space_name"), status, color, days,
-                    rs.getString("project_id"), rs.getString("space_type"), rs.getBigDecimal("area_square_meter"),
+                    rs.getString("project_id"), rs.getString("project_name"), rs.getString("space_type"), rs.getBigDecimal("area_square_meter"),
                     rs.getString("signed_pending_contract_id"), rs.getObject("signed_pending_effective_date", LocalDate.class));
         });
     }

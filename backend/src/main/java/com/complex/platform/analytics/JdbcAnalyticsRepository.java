@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.16
+// 文件版本：V0.17
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.contract.SpaceRentalDerivationSql;
@@ -196,8 +196,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         return jdbcTemplate.query("""
                 SELECT snapshot_id, metric_key, domain, period_type, business_date, segment_type,
                        segment_id, actual_value, baseline_value, variance_rate, trend_direction,
-                       projection_method, projected_value, confidence_score, payload_json, created_at
-                  FROM analytics_business_metric_snapshots
+                       projection_method, projected_value, confidence_score, payload_json, created_at,
+                       (SELECT p.name FROM projects p WHERE s.segment_type = 'project' AND p.id = s.segment_id) AS segment_name
+                  FROM analytics_business_metric_snapshots s
                  ORDER BY business_date DESC, domain, metric_key, segment_type, segment_id NULLS FIRST
                 """, this::mapBusinessMetricSnapshot);
     }
@@ -999,6 +1000,106 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 dayRange(windowDomain, businessDate));
     }
 
+    // 第十八批 DB 段 439-R2（裁决 M737-iter1「汇总按项目拆分」）：指标快照项目段取数，SQL 在同包 AnalyticsProjectSegmentQueries，
+    // 营业日窗与平台口径同取（dayStart/dayEnd）；游乐核销按综合体计数委托 AmusementBusinessDayAnalytics。
+    @org.springframework.beans.factory.annotation.Autowired
+    private AnalyticsProjectSegmentQueries projectSegments;
+
+    @Override
+    public Map<String, BigDecimal> countAmusementVerificationSuccessByProject(LocalDate businessDate) {
+        return amusementDays.countByComplex(businessDate);
+    }
+
+    @Override
+    public Map<String, BigDecimal> countTicketVerificationSuccessByProject(LocalDate businessDate) {
+        return projectSegments.ticketVerifications("success", dayStart(businessDate), dayEnd(businessDate));
+    }
+
+    @Override
+    public Map<String, BigDecimal> countTicketVerificationRejectedByProject(LocalDate businessDate) {
+        return projectSegments.ticketVerifications("rejected", dayStart(businessDate), dayEnd(businessDate));
+    }
+
+    @Override
+    public Map<String, BigDecimal> countTicketIssuedByProject(LocalDate businessDate) {
+        return projectSegments.ticketIssued(dayStart(businessDate), dayEnd(businessDate));
+    }
+
+    @Override
+    public Map<String, BigDecimal> sumTicketRevenueCentsByProject(LocalDate businessDate, String windowDomain) {
+        return projectSegments.ticketRevenue(dayStart(businessDate), dayEnd(businessDate));
+    }
+
+    @Override
+    public Map<String, BigDecimal> sumTicketRefundCentsByProject(LocalDate businessDate, String windowDomain) {
+        return projectSegments.ticketRefund(dayStart(businessDate), dayEnd(businessDate));
+    }
+
+    @Override
+    public Map<String, BigDecimal> sumInventoryBalanceByProject() {
+        return projectSegments.inventoryBalance();
+    }
+
+    @Override
+    public Map<String, BigDecimal> countLowStockByProject() {
+        return projectSegments.lowStock();
+    }
+
+    @Override
+    public Map<String, BigDecimal> countManualBackfillByProject(LocalDate businessDate, String windowDomain) {
+        return projectSegments.manualBackfill(dayStart(businessDate), dayEnd(businessDate));
+    }
+
+    @Override
+    public Map<String, BigDecimal> arCollectedCentsBetweenByProject(Instant start, Instant end) {
+        return projectSegments.arCollected(start, end);
+    }
+
+    @Override
+    public Map<String, BigDecimal> arReceivableDueCentsBetweenByProject(LocalDate monthStart, LocalDate endExclusive) {
+        return projectSegments.arReceivableDue(monthStart, endExclusive);
+    }
+
+    @Override
+    public Map<String, BigDecimal> countExpiringContractsByProject(LocalDate asOf, int windowDays) {
+        return projectSegments.expiringContracts(asOf, windowDays);
+    }
+
+    @Override
+    public Map<String, AnalyticsRecords.WorkOrderSla> workOrderSlaByProject(Instant start, Instant end, Instant asOf) {
+        return projectSegments.workOrderSla(start, end, asOf);
+    }
+
+    @Override
+    public Map<String, Map<String, BigDecimal>> energyConsumptionByProjectAndType(Instant start, Instant end) {
+        return projectSegments.energyByType(start, end);
+    }
+
+    @Override
+    public Map<String, BigDecimal> countAbnormalReadingsByProject(Instant start, Instant end) {
+        return projectSegments.abnormalReadings(start, end);
+    }
+
+    @Override
+    public Map<String, AnalyticsRecords.LeasingFunnel> leasingFunnelByProject(LocalDate businessDate, String windowDomain) {
+        return projectSegments.leasingFunnel(dayStart(businessDate), dayEnd(businessDate));
+    }
+
+    @Override
+    public List<String> activeProjectIds() {
+        return projectSegments.activeProjects();
+    }
+
+    @Override
+    public Map<String, String> projectNames() {
+        return projectSegments.projectNames();
+    }
+
+    @Override
+    public AnalyticsRecords.ParkingRentalDetail parkingRentalDetail(LocalDate asOf, java.util.Collection<String> projectIds) {
+        return projectSegments.parkingRental(asOf, projectIds);
+    }
+
     @Override
     public BigDecimal countPendingReview() {
         // 待复核主管审批的规范状态值=SupervisorReviewService 写入的 'pending_review'（V050 索引亦以此为准）；
@@ -1062,15 +1163,16 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
 
     @Override
     public long countMerchantsWithEtlSnapshotByProject(LocalDate businessDate, String projectId) {
+        // 第十八批 DB 段 J439-08（PGM:445「汇总多个综合体的……商户」）：当日在本项目有商户分项目快照（收入、核销、库存、补录、欠费任一项）的商户数，
+        // 与全平台计数 countMerchantsWithEtlSnapshot 同口径按项目拆。
         Long count = jdbcTemplate.queryForObject("""
-                SELECT COUNT(DISTINCT s.segment_id)
-                  FROM analytics_business_metric_snapshots s
-                  JOIN projects p ON p.merchant_id = s.segment_id
-                 WHERE s.business_date = :business_date
-                   AND s.period_type = 'daily'
-                   AND s.segment_type = 'merchant'
-                   AND s.projection_method = 'etl_aggregate'
-                   AND p.id = :project_id
+                SELECT COUNT(DISTINCT split_part(segment_id, '|', 1))
+                  FROM analytics_business_metric_snapshots
+                 WHERE business_date = :business_date
+                   AND period_type = 'daily'
+                   AND segment_type = 'merchant_project'
+                   AND projection_method = 'etl_aggregate'
+                   AND split_part(segment_id, '|', 2) = :project_id
                 """, new MapSqlParameterSource()
                         .addValue("business_date", businessDate)
                         .addValue("project_id", projectId), Long.class);
@@ -1078,12 +1180,16 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     }
 
     @Override
-    public AnalyticsRecords.OccupancyAreas occupancyAreas(LocalDate asOf) {
+    public Map<String, AnalyticsRecords.OccupancyAreas> occupancyAreasByProject(LocalDate asOf) {
         MapSqlParameterSource params = new MapSqlParameterSource().addValue("as_of", asOf);
         // CG-09：已租口径与铺位看板共用 SpaceRentalDerivationSql（开立中退租结算单的铺位＝已退租，不计入已租面积）。
         // 第十八批 CE 段 403-R1：已签待交口径同样与铺位看板共用（SIGNED_PENDING_LATERAL：待生效，或已生效但未到生效日）。
+        // 第十八批 DB 段 437-R1（ENUM:259「不混作空置或已交付」）：空置面积＝可租铺位中既不算已租、也不是已签待交的面积；
+        //   不用「可租−已租−已签待交」相减（预租铺位同时计已租与已签待交，相减会重复扣）。
+        // 第十八批 DB 段 439-R1（BSM:1829「本项目拥有的铺位总面积」）：按空间所属项目分组（项目为空的归空串键，只进平台合计）；
+        //   员工车辆计入其登记项目。
         String sql = """
-                SELECT
+                SELECT s.project_id,
                   COALESCE(SUM(s.area_square_meter) FILTER (WHERE s.space_type IN ('shop','booth')), 0) AS total,
                   COALESCE(SUM(s.area_square_meter) FILTER (WHERE s.space_type IN ('shop','booth')
                       AND s.status <> 'unavailable'), 0) AS rentable,
@@ -1091,19 +1197,29 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                       AND s.status <> 'unavailable' AND __IS_LET__), 0) AS leased,
                   COALESCE(SUM(s.area_square_meter) FILTER (WHERE s.space_type IN ('shop','booth')
                       AND s.status <> 'unavailable' AND EXISTS (__SIGNED_PENDING__)), 0) AS signed_pending,
+                  COALESCE(SUM(s.area_square_meter) FILTER (WHERE s.space_type IN ('shop','booth')
+                      AND s.status <> 'unavailable' AND NOT COALESCE(__IS_LET__, false)
+                      AND NOT EXISTS (__SIGNED_PENDING__)), 0) AS vacant,
                   COUNT(*) FILTER (WHERE s.space_type = 'parking' AND s.status <> 'unavailable') AS parking_rentable,
                   COUNT(*) FILTER (WHERE s.space_type = 'parking' AND s.status <> 'unavailable' AND __IS_LET__)
                       -- HP-P01（第十二批操作员裁决补充第 5 条）：员工按已登记且在职的员工车辆数计入，一辆算一个车位。
                       + (SELECT COUNT(*) FROM parking_staff_vehicles v JOIN access_users u ON u.id = v.user_id
-                          WHERE v.status = 'active' AND u.status = 'active') AS parking_leased
+                          WHERE v.status = 'active' AND u.status = 'active' AND v.project_id = s.project_id) AS parking_leased
                   FROM spaces s
                   LEFT JOIN LATERAL (__LATEST__) l ON true
+                 GROUP BY s.project_id
                 """.replace("__LATEST__", SpaceRentalDerivationSql.LATEST_CONTRACT_LATERAL)
                 .replace("__IS_LET__", SpaceRentalDerivationSql.IS_LET)
                 .replace("__SIGNED_PENDING__", SpaceRentalDerivationSql.SIGNED_PENDING_LATERAL);
-        return jdbcTemplate.queryForObject(sql, params, (rs, n) -> new AnalyticsRecords.OccupancyAreas(
-                rs.getBigDecimal("rentable"), rs.getBigDecimal("leased"), rs.getBigDecimal("signed_pending"),
-                rs.getBigDecimal("parking_rentable"), rs.getBigDecimal("parking_leased"), rs.getBigDecimal("total")));
+        Map<String, AnalyticsRecords.OccupancyAreas> out = new LinkedHashMap<>();
+        jdbcTemplate.query(sql, params, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+            String projectId = rs.getString("project_id");
+            out.put(projectId == null ? "" : projectId, new AnalyticsRecords.OccupancyAreas(
+                    rs.getBigDecimal("rentable"), rs.getBigDecimal("leased"), rs.getBigDecimal("signed_pending"),
+                    rs.getBigDecimal("parking_rentable"), rs.getBigDecimal("parking_leased"), rs.getBigDecimal("total"),
+                    rs.getBigDecimal("vacant")));
+        });
+        return out;
     }
 
     /**
@@ -1178,6 +1294,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 .addValue("limit", Math.min(Math.max(limit, 1), 200))
                 .addValue("offset", Math.max(offset, 0)), projectIds);
         // CG-09：与铺位看板同口径（SpaceRentalDerivationSql）：已退租 > 洽谈中 > 空置；结算完成即转空置。
+        // 第十八批 DB 段 437-R1（ENUM:259「不混作空置」）：已签待交铺位不列（在租赁状态看板看标注）。
         String sql = """
                 SELECT s.id, s.space_name, s.space_type, s.floor_no, s.area_square_meter,
                        CASE WHEN COALESCE(__IS_MOVED_OUT__, false) THEN 'moved_out'
@@ -1188,12 +1305,14 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                  WHERE s.space_type IN ('shop','booth')
                    AND s.status <> 'unavailable'
                    AND NOT COALESCE(__IS_LET__, false)
+                   AND NOT EXISTS (__SIGNED_PENDING__)
                    AND (:all_projects OR s.project_id IN (:project_ids))
                  ORDER BY s.area_square_meter DESC NULLS LAST, s.id
                  LIMIT :limit OFFSET :offset
                 """.replace("__LATEST__", SpaceRentalDerivationSql.LATEST_CONTRACT_LATERAL)
                 .replace("__IS_LET__", SpaceRentalDerivationSql.IS_LET)
-                .replace("__IS_MOVED_OUT__", SpaceRentalDerivationSql.IS_MOVED_OUT);
+                .replace("__IS_MOVED_OUT__", SpaceRentalDerivationSql.IS_MOVED_OUT)
+                .replace("__SIGNED_PENDING__", SpaceRentalDerivationSql.SIGNED_PENDING_LATERAL);
         return jdbcTemplate.query(sql, params, (rs, n) -> new AnalyticsRecords.VacantSpaceRow(
                 rs.getString("id"), rs.getString("space_name"), rs.getString("space_type"),
                 rs.getString("floor_no"), rs.getBigDecimal("area_square_meter"), rs.getString("rental_status")));
@@ -1770,18 +1889,19 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 .addValue("sum_keys", sumKeys)
                 .addValue("last_keys", lastKeys)
                 .addValue("now", timestampWithTimeZone(now));
+        // 第十八批 DB 段 439-R2（裁决 M737-iter1 说明（一）「月度快照只有平台段」）：平台段与项目段各自滚动（段类型、段编号取源行）。
         if (!sumKeys.isEmpty()) {
             jdbcTemplate.update("""
                     INSERT INTO analytics_business_metric_snapshots (
                         snapshot_id, metric_key, domain, period_type, business_date, segment_type, segment_id,
                         actual_value, trend_direction, projection_method, payload_json, created_at)
-                    SELECT 'etl_' || gen_random_uuid(), metric_key, MIN(domain), 'monthly', :month_first, 'platform', NULL,
+                    SELECT 'etl_' || gen_random_uuid(), metric_key, MIN(domain), 'monthly', :month_first, segment_type, segment_id,
                            SUM(actual_value), 'unknown', 'etl_aggregate', '{}'::jsonb, :now
                       FROM analytics_business_metric_snapshots
-                     WHERE period_type = 'daily' AND segment_type = 'platform'
+                     WHERE period_type = 'daily' AND segment_type IN ('platform', 'project')
                        AND business_date >= :month_first AND business_date <= :up_to
                        AND metric_key IN (:sum_keys)
-                     GROUP BY metric_key
+                     GROUP BY metric_key, segment_type, segment_id
                     ON CONFLICT (metric_key, period_type, business_date, segment_type, COALESCE(segment_id, '__platform__'))
                     DO UPDATE SET actual_value = EXCLUDED.actual_value, created_at = EXCLUDED.created_at
                     """, params);
@@ -1791,14 +1911,15 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                     INSERT INTO analytics_business_metric_snapshots (
                         snapshot_id, metric_key, domain, period_type, business_date, segment_type, segment_id,
                         actual_value, trend_direction, projection_method, payload_json, created_at)
-                    SELECT 'etl_' || gen_random_uuid(), latest.metric_key, latest.domain, 'monthly', :month_first, 'platform', NULL,
-                           latest.actual_value, 'unknown', 'etl_aggregate', '{}'::jsonb, :now
-                      FROM (SELECT DISTINCT ON (metric_key) metric_key, domain, actual_value
+                    SELECT 'etl_' || gen_random_uuid(), latest.metric_key, latest.domain, 'monthly', :month_first, latest.segment_type,
+                           latest.segment_id, latest.actual_value, 'unknown', 'etl_aggregate', '{}'::jsonb, :now
+                      FROM (SELECT DISTINCT ON (metric_key, segment_type, segment_id)
+                                   metric_key, domain, segment_type, segment_id, actual_value
                               FROM analytics_business_metric_snapshots
-                             WHERE period_type = 'daily' AND segment_type = 'platform'
+                             WHERE period_type = 'daily' AND segment_type IN ('platform', 'project')
                                AND business_date >= :month_first AND business_date <= :up_to
                                AND metric_key IN (:last_keys)
-                             ORDER BY metric_key, business_date DESC) latest
+                             ORDER BY metric_key, segment_type, segment_id, business_date DESC) latest
                     ON CONFLICT (metric_key, period_type, business_date, segment_type, COALESCE(segment_id, '__platform__'))
                     DO UPDATE SET actual_value = EXCLUDED.actual_value, created_at = EXCLUDED.created_at
                     """, params);
@@ -2191,7 +2312,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 resultSet.getBigDecimal("projected_value"),
                 resultSet.getBigDecimal("confidence_score"),
                 readJson(resultSet.getString("payload_json"), MAP_TYPE),
-                instant(resultSet, "created_at")
+                instant(resultSet, "created_at"),
+                resultSet.getString("segment_name")
         );
     }
 
@@ -3584,7 +3706,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     // 无可信领取时刻补证（staff_attendance_receipt_reviews，项目取所属排班，无商户），以及第十八批 F 段第 14 条人工补录单
     // （manual_backfills：交接扫码补录、销售归属补录、服务责任补录，类型即 target_type，项目/商户取补录对象）。一条申请计一笔，按提交时刻落窗；
     // 批准、驳回只改状态，同一提交编号重放不新建行，驳回后重新提交是新申请。不出补录原因原文。
-    private static final String MANUAL_BACKFILL_SOURCE = """
+    static final String MANUAL_BACKFILL_SOURCE = """
             (SELECT 'locked_backfill' AS source_type, a.id, a.ar_ap_item_id AS object_id, a.requested_by AS initiated_by,
                     a.approval_status AS status, a.created_at, a.decided_at, i.project_id, i.merchant_id
                FROM ar_ap_adjustments a

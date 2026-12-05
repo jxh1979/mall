@@ -25,9 +25,10 @@ const AREA_ROWS = [
   row("s4", "unavailable", "shop", 200), row("s5", "let", "parking", 10), row("s6", "vacant", "public_area", 999),
 ];
 
+// 接口已按综合体名称排好（第 441 条 J441-04）：prj-b（A广场）在前、prj-a（B广场）在后。
 const TWO_PROJECTS = [
-  row("a1", "let", "shop", 100, "prj-a"), row("a2", "vacant", "shop", 100, "prj-a"),
-  row("b1", "let", "booth", 30, "prj-b"), row("b2", "vacant", "shop", 70, "prj-b"),
+  { ...row("b1", "let", "booth", 30, "prj-b"), projectName: "A广场" }, { ...row("b2", "vacant", "shop", 70, "prj-b"), projectName: "A广场" },
+  { ...row("a1", "let", "shop", 100, "prj-a"), projectName: "B广场" }, { ...row("a2", "vacant", "shop", 100, "prj-a"), projectName: "B广场" },
 ];
 
 function makeApi(get = vi.fn().mockResolvedValue(ROWS)): AdminApiClient {
@@ -87,17 +88,35 @@ describe("LeasingRentalStatusPage 第十八批 CE 段 403-R2：按项目按面�
     expect(summary).toContain("500 ㎡");
     expect(summary).not.toContain("50.0%");
     expect(summary).not.toContain("prj-1");
+    expect(screen.queryByTestId("rental-project-prj-1")).toBeNull();
   });
 
-  it("多个项目分行各算各的，并带项目前缀", async () => {
+  // 第 441 条 J441-05（第十八批裁决 103 推出项「写综合体名称（已-15、规矩 40）」）：改写 403-R2 原用例「多个项目分行各算各的，并带项目前缀」。
+  it("多个综合体分行各算各的，每行开头写综合体名称、不写项目编号，各行按综合体名称先后", async () => {
     renderPage(makeApi(vi.fn().mockResolvedValue(TWO_PROJECTS)));
-    await waitFor(() => expect(screen.queryByTestId("leasing-occupancy-prj-a")).not.toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("leasing-occupancy-prj-a")?.textContent).toContain("B广场"));
     const a = screen.getByTestId("leasing-occupancy-prj-a").textContent ?? "";
     const b = screen.getByTestId("leasing-occupancy-prj-b").textContent ?? "";
-    expect(a).toContain("prj-a");
     expect(a).toContain("50.0%");
-    expect(b).toContain("prj-b");
+    expect(a).not.toContain("prj-a");
+    expect(a).not.toContain("项目 ");
+    expect(b).toContain("A广场");
     expect(b).toContain("30.0%");
+    expect(b).not.toContain("prj-b");
+    const summary = screen.getByTestId("leasing-occupancy-summary").textContent ?? "";
+    expect(summary.indexOf("A广场")).toBeLessThan(summary.indexOf("B广场"));
+  });
+
+  // 第 441 条 J441-04（第十八批裁决 103 推出项「先按综合体分开并标出综合体名称，每个综合体内按楼层、铺位名称排」）：行序照接口。
+  it("多个综合体时铺位表按综合体分段，每段前一行写综合体名称", async () => {
+    renderPage(makeApi(vi.fn().mockResolvedValue(TWO_PROJECTS)));
+    await waitFor(() => expect(screen.queryByTestId("rental-project-prj-b")?.textContent).toBe("A广场"));
+    expect(screen.getByTestId("rental-project-prj-a").textContent).toBe("B广场");
+    const order = ["rental-project-prj-b", "rental-status-b1", "rental-project-prj-a", "rental-status-a1"].map((id) => screen.getByTestId(id));
+    order.reduce((prev, el) => {
+      expect(prev.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      return el;
+    });
   });
 
   // ENUM:259「看板对已签合同但尚未交付的铺位另加「已签待交」标注并关联合同与交付依据」；BSM:1347「交付日（即起租日）」。

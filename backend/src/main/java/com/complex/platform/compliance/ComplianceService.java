@@ -44,7 +44,8 @@ public class ComplianceService {
     private static final String CONTRACT_DATE_TYPE = "contract_key_date";
     private static final String EXPIRY_ITEM_TYPE = "compliance_expiry_item";
     private static final Set<String> CONTRACT_DATE_TYPES = Set.of(
-            "contract_start", "contract_end", "renewal_notice", "deposit_return", "rent_free_end", "custom"
+            // 第十八批 DB 段 440-R3：加装修截止日（合同生效时自动生成，补录也可选，见 ContractFitoutKeyDates）。
+            "contract_start", "contract_end", "renewal_notice", "deposit_return", "rent_free_end", ContractFitoutKeyDates.DATE_TYPE, "custom"
     );
     private static final Set<String> EXPIRY_SUBJECT_TYPES = Set.of("merchant", "contract", "supplier", "asset", "amusement_device");
     private static final List<String> EXPIRY_ITEM_TYPE_ORDER = List.of(
@@ -52,6 +53,9 @@ public class ComplianceService {
             "insurance", "supplier_qualification", "inspection_certificate", "custom"
     );
     private static final Set<String> EXPIRY_ITEM_TYPES = Set.copyOf(EXPIRY_ITEM_TYPE_ORDER);
+    /** 第十八批 DB 段 440-R3（裁决 103 问 2「提前量按类型单独配」）：按类型配置＝九类证照＋装修截止日（装修截止日只用预警三项，宽限只对证照或资质）。 */
+    private static final List<String> CONFIG_TYPE_ORDER = java.util.stream.Stream.concat(EXPIRY_ITEM_TYPE_ORDER.stream(),
+            java.util.stream.Stream.of(ContractFitoutKeyDates.DATE_TYPE)).toList();
     private static final Set<String> STATUSES = Set.of("active", "completed", "waived", "archived");
     private static final Set<String> SOURCE_TYPES = Set.of("manual", "ai_suggestion", "imported");
     private static final Set<String> EXPIRY_ACTIONS = Set.of("remind_only", "block_operation", "supervisor_approval");
@@ -179,11 +183,11 @@ public class ComplianceService {
         );
     }
 
-    /** 第十八批 E 段第 22 条（PGM:531）：九类证照各自的宽限与预警配置；预警未配置按出厂 3 个月（上下限留空，首次调整一并填写）。 */
+    /** 第十八批 E 段第 22 条（PGM:531）：九类证照与装修截止日（第十八批 DB 段 440-R3）各自的宽限与预警配置；预警未配置按出厂 3 个月（上下限留空，首次调整一并填写）。 */
     public List<ComplianceItemTypeConfigRecord> listItemTypeConfigs() {
         Map<String, ComplianceItemTypeConfigRecord> configured = new HashMap<>();
         repository.findItemTypeConfigs().forEach(config -> configured.put(config.itemType(), config));
-        return EXPIRY_ITEM_TYPE_ORDER.stream().map(type -> {
+        return CONFIG_TYPE_ORDER.stream().map(type -> {
             ComplianceItemTypeConfigRecord config = configured.getOrDefault(type,
                     new ComplianceItemTypeConfigRecord(type, null, null, null, null, null, null));
             return config.warningMonths() != null ? config : new ComplianceItemTypeConfigRecord(type, config.graceDays(),
@@ -392,7 +396,7 @@ public class ComplianceService {
             throw ApiException.badRequest("VALIDATION_FAILED", "请求内容不能为空");
         }
         requireText(request.idempotencyKey(), "idempotency_key");
-        if (itemType == null || !EXPIRY_ITEM_TYPES.contains(itemType)) {
+        if (itemType == null || !CONFIG_TYPE_ORDER.contains(itemType)) {
             throw ApiException.badRequest("VALIDATION_FAILED", "证照类型不存在");
         }
         requireBounds(request.graceDays(), request.graceMinDays(), request.graceMaxDays(), "宽限天数");
@@ -432,7 +436,7 @@ public class ComplianceService {
             throw ApiException.badRequest("VALIDATION_FAILED", "关联合同不存在");
         }
         Instant now = Instant.now();
-        ContractKeyDateRecord record = repository.saveContractKeyDate(new ContractKeyDateRecord(
+        ContractKeyDateRecord record = new ContractKeyDateRecord(
                 "ckd_" + UUID.randomUUID(),
                 contractId,
                 resolveMerchantScopedId(contractMerchantId),
@@ -447,7 +451,11 @@ public class ComplianceService {
                 evidenceIds(request.evidenceAttachmentIds()),
                 now,
                 now
-        ));
+        );
+        // 第十八批 DB 段 440-R3（裁决 103 问 2「合同生效后装修延期在合规提醒页改那条提醒」）：补录装修截止日即替换该合同（含变更链前序合同）原有效条。
+        int archived = ContractFitoutKeyDates.DATE_TYPE.equals(record.dateType())
+                ? repository.archiveActiveKeyDates(contractId, record.dateType()) : 0;
+        repository.saveContractKeyDate(record);
         auditEventService.recordSuccess(
                 "compliance.contract_key_date.create",
                 "compliance.contract_key_date.manage",
@@ -455,7 +463,7 @@ public class ComplianceService {
                 record.id(),
                 requestId(),
                 request.idempotencyKey(),
-                Map.of("date_type", record.dateType(), "due_date", record.dueDate().toString())
+                Map.of("date_type", record.dateType(), "due_date", record.dueDate().toString(), "archived_count", archived)
         );
         return record;
     }
@@ -536,7 +544,8 @@ public class ComplianceService {
         return java.util.stream.Stream.concat(
                         dates.stream()
                                 .filter(record -> "active".equals(record.status()))
-                                .flatMap(record -> reminderForContractDate(record, scanDate, defaultLookaheadDays).stream()),
+                                .flatMap(record -> reminderForContractDate(record, scanDate, defaultLookaheadDays,
+                                        warningMonths.getOrDefault(ContractFitoutKeyDates.DATE_TYPE, FACTORY_WARNING_MONTHS)).stream()),
                         items.stream()
                                 .filter(record -> "active".equals(record.status()))
                                 .flatMap(record -> reminderForExpiryItem(record, scanDate,
@@ -549,7 +558,8 @@ public class ComplianceService {
     private List<ComplianceReminderRecord> reminderForContractDate(
             ContractKeyDateRecord record,
             LocalDate scanDate,
-            int defaultLookaheadDays
+            int defaultLookaheadDays,
+            int fitoutWarningMonths
     ) {
         long days = ChronoUnit.DAYS.between(scanDate, record.dueDate());
         if (days < 0) {
@@ -566,7 +576,11 @@ public class ComplianceService {
                     record.title() + "已于" + record.dueDate() + "到期"
             ));
         }
-        if (days <= lookaheadDays(record.reminderDays(), defaultLookaheadDays)) {
+        // 第十八批 DB 段 440-R3（裁决 103 问 2「提前量按类型单独配」）：装修截止日按类型配置的预警提前月数（同证照式），其余按提前天数。
+        boolean upcoming = ContractFitoutKeyDates.DATE_TYPE.equals(record.dateType())
+                ? !scanDate.isBefore(record.dueDate().minusMonths(fitoutWarningMonths))
+                : days <= lookaheadDays(record.reminderDays(), defaultLookaheadDays);
+        if (upcoming) {
             return List.of(reminder(
                     record.merchantId(),
                     CONTRACT_DATE_TYPE,
