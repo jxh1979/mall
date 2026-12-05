@@ -310,6 +310,38 @@ describe("已存档内容页（第 343 条）", () => {
     expect(screen.queryByTestId("archived-content-row-st-2")).toBeNull();
   });
 
+  // 收尾复核 F2（d8-cy.json 454-R3 plan②「成功后刷新该页」；BSM:569）：批量存档当场存档后重读本页已存档表。
+  it("批量存档当场存档后，上方同一分类的已存档表随即重读", async () => {
+    let archived = false;
+    const { posts } = renderPage(perms(["bar.product.view", "bar.product.manage"]), {
+      "/bar/products": () => [{ id: "p1", product_name: "冬季热红酒", archived_at: archived ? "2026-12-08T02:00:00Z" : null }],
+    }, () => { archived = true; return { id: "abr_1", kind: "bar_product", item_count: 1, status: "executed" }; });
+    await waitFor(() => expect(screen.queryByTestId("batch-archive-row-p1")).not.toBeNull(), { timeout: 3000 });
+    expect(screen.queryByTestId("archived-content-row-p1")).toBeNull();
+    fireEvent.click(screen.getByTestId("batch-archive-check-p1"));
+    fireEvent.change(screen.getByTestId("batch-archive-reason"), { target: { value: "换季下架" } });
+    fireEvent.click(screen.getByTestId("batch-archive-submit"));
+    await waitFor(() => expect(posts).toHaveLength(1), { timeout: 3000 });
+    await waitFor(() => expect(screen.queryByTestId("archived-content-row-p1")).not.toBeNull(), { timeout: 3000 });
+  });
+
+  // 第 454 条 J454-04、J454-27（BSM:521、PGM:650）：持综合体查看、管理码的也能进本页，查看的看条数上限、管理的另能设。
+  it("只持综合体查看码、没有任何分类查看码的人也能进本页：分类处说明没有可查看的存档分类、不发分类请求，页尾显示条数上限现值、不出设置输入", async () => {
+    const { gets } = renderPage(perms(["governance.project.view"]), {
+      "/api/v1/platform/projects": () => [{ id: "prj_1", name: "长沙综合体" }],
+      "/batch-archive-limits/": () => ({ project_id: "prj_1", configured: true, limit_count: 5, limit_min: 1, limit_max: 50 }),
+    });
+    await waitFor(() => expect(screen.queryByTestId("batch-archive-limit-state")?.textContent ?? "").toContain("已配置：一次最多 5 条"), { timeout: 3000 });
+    const route = adminRoutes.find((item) => item.pageId === "ADM-OPS-003");
+    expect(route?.requiredPermissions).toContain("governance.project.view");
+    expect(route?.requiredPermissions).toContain("governance.project.manage");
+    expect(screen.queryByTestId("archived-content-no-category")).not.toBeNull();
+    expect(screen.queryByTestId("archived-content-error")).toBeNull();
+    expect(screen.queryByTestId("batch-archive-limit-save")).toBeNull();
+    expect(screen.queryByTestId("batch-archive-limit-count")).toBeNull();
+    expect(gets.every((url) => url.includes("/api/v1/ops/") || url.includes("/api/v1/platform/projects"))).toBe(true);
+  });
+
   it("没有任何分类的查看权限时给出说明，不发请求", async () => {
     const { gets } = renderPage(perms(["finance.ar_ap.view"]), {});
     await waitFor(() => expect(screen.queryByTestId("archived-content-no-category")).not.toBeNull());

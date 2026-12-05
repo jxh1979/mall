@@ -1,6 +1,6 @@
 package com.complex.platform.merchantservice;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -78,6 +78,23 @@ class MerchantWorkOrderListPagingJdbcIntegrationTests {
     @Test
     void platformStaffIncludeArchivedListPagesPastFirstHundred() throws Exception {
         assertPagesPastFirstHundred(platformViewer);
+    }
+
+    /**
+     * 第 432 条 432-R1 合同守护（BSM:1372「派单到人、跟踪处理、回访验收、统计时效。」）：后台主列表（不带 include_archived）按 page、size
+     * 也能翻到第 100 条以后未办结的单（最早一张改为已提交、未存档）。后端不改，红绿由前端 MerchantWorkOrdersPage.allPages 用例承担。
+     */
+    @Test
+    void activeListPagesPastFirstHundredForOpenOrder() throws Exception {
+        jdbc.update("UPDATE merchant_service_work_orders SET status = 'created', closed_at = NULL, archived_at = NULL, archived_by = NULL,"
+                + " archive_reason = NULL WHERE id = ?", earliest);
+        String list = "/api/v1/merchant-service/work-orders";
+        String first = body(viewer, list);
+        assertThat(JsonPath.<List<String>>read(first, "$.data.items[*].id")).hasSize(100).doesNotContain(earliest);
+        String second = body(viewer, list + "?page=2&size=100");
+        assertThat(JsonPath.<List<String>>read(second, "$.data.items[*].id")).containsExactly(earliest);
+        assertThat(JsonPath.<Integer>read(second, "$.data.page")).isEqualTo(2);
+        assertThat(JsonPath.<Integer>read(second, "$.data.page_size")).isEqualTo(100);
     }
 
     private void assertPagesPastFirstHundred(RequestPostProcessor who) throws Exception {

@@ -19,16 +19,16 @@ function envelope(items: unknown[]): Response {
   );
 }
 
-function makeApi(): AdminApi {
-  vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(envelope(ROWS))));
+function makeApi(rows: unknown[] = ROWS): AdminApi {
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(envelope(rows))));
   return new AdminApi("test-token");
 }
 
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 
-function renderPage() {
+function renderPage(rows: unknown[] = ROWS) {
   const fullProps: AdminPageProps = {
-    api: makeApi(),
+    api: makeApi(rows),
     user: { id: "u1", username: "admin", accountType: "platform_admin" },
     setActionResult: vi.fn(),
     setGlobalError: vi.fn(),
@@ -56,6 +56,22 @@ describe("MerchantWorkOrdersPage KPI 聚焦视图", () => {
     expect(text).toContain("工单甲");
     expect(text).toContain("工单丙");
     expect(text).not.toContain("工单乙");
+  });
+
+  // 第十八批裁决 104 第 1 题（J432-10）：「高优先级」和「待处理」一样排除已关闭、已取消，点进去也只列这些。
+  it("「高优先级」只数没关闭、没取消的高、紧急单，点进去也只列这些（第十八批裁决 104 第 1 题）", async () => {
+    renderPage([...ROWS,
+      { id: "wo-4", merchant_id: "m-1", work_order_type: "repair", title: "工单丁", priority: "high", status: "closed" },
+      { id: "wo-5", merchant_id: "m-1", work_order_type: "service", title: "工单戊", priority: "critical", status: "cancelled" },
+    ]);
+    await waitFor(() => expect(screen.queryByTestId("merchant-work-orders-kpi-high")?.textContent).toBe("2"));
+    fireEvent.click(screen.getByTestId("merchant-work-orders-kpi-high"));
+    expect(screen.getByTestId("merchant-work-orders-kpi-focus-banner").textContent).toContain("正在查看：高优先级工单（2）");
+    const text = screen.getByTestId("merchant-work-orders-table").textContent ?? "";
+    expect(text).toContain("工单甲");
+    expect(text).toContain("工单丙");
+    expect(text).not.toContain("工单丁");
+    expect(text).not.toContain("工单戊");
   });
 
   it("点“待处理”数字 → 未终结子集(2)", async () => {

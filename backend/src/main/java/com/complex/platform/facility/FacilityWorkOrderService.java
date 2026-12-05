@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -1055,7 +1055,10 @@ public class FacilityWorkOrderService {
                 new FacilityEquipmentRecord(e.id(), e.name(), e.equipmentType(), e.spaceId(), e.brand(), e.model(),
                         e.vendor(), e.responsibleUserId(), "normal", e.maintenanceCycleDays(), e.lastMaintenanceAt(),
                         e.nextMaintenanceDue(), e.installDate(), e.warrantyUntil(), null, null, null,
-                        e.projectId(), e.merchantId(), e.createdAt(), Instant.now())));
+                        e.projectId(), e.merchantId(), e.createdAt(), Instant.now(),
+                        // 第 455 条 455-R1：工单关闭回写不清存档与删除申请标记。
+                        e.archivedAt(), e.archivedBy(), e.deleteStatus(), e.deleteRequestedBy(),
+                        e.deleteRequestedAt(), e.deleteReason(), e.lastMaintenanceType(), e.archiveReason())));
     }
 
     /**

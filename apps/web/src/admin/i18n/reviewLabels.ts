@@ -1,4 +1,4 @@
-// 文件版本：V0.20
+// 文件版本：V0.21
 // 第十八批 I 段第 87 条（PGM:287「界面全中文（所有终端零英文）」）：主管复核的动作码、对象码、档位码与证据类型中文名，
 // 主管复核页与审批链页（ADM-GOV-009）共用（展示层翻译，提交仍原码）。原表与 formatReviewValue 自 SupervisorReviewPage.tsx 搬入。
 import { formatBusinessStatus } from "./statusLabels";
@@ -53,6 +53,8 @@ export const REVIEW_LABELS: Record<string, string> = {
   "work_order.bearer_dispute": "工单费用承担方争议", work_order_bearer_dispute: "工单费用承担方争议单",
   // 第十八批 AB 段第 190 条 190-R2（BSM:1079「达到上限后须主管审批才能继续转台」）：超限转台申请。
   "bar.table_session.transfer_over_limit": "转台超过次数上限", bar_table_transfer_limit_approval: "超限转台申请",
+  // 第十八批 CY 段第 454 条 454-R2（BSM:569「一次性存档超过后台配置条数的，或整店、整类存档的，须经审批后执行」）：批量存档申请。
+  "data.batch_archive": "一次性存档", archive_batch_request: "批量存档申请",
   // 第十八批 AK 段第 221 条 221-R1（ENUM:111「沽清分两档……沽清与解除同样须审批留痕」）：三动作分开，主管从动作名看出批的是哪一种。
   "bar.product_sold_out": "酒吧商品临时沽清", "bar.product_delist": "酒吧商品长期下架", "bar.product_sold_out_release": "酒吧商品解除沽清",
   bar_product: "酒吧商品",

@@ -10,6 +10,7 @@ import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowD
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { FormModal } from "../components/FormModal";
 import type { AdminPageProps, MerchantWorkOrderRow } from "../types";
+import { getAllPages } from "../client/getAllPages";
 
 const WO_CREATE = ["merchant.service_work_order.create"];
 
@@ -145,7 +146,8 @@ export function MerchantZoneWorkOrdersPage({ api, setActionResult, setGlobalErro
 
   const { loading, error, reload } = useAdminResource(
     async () => {
-      setRows(await api.get<MerchantWorkOrderRow[]>("/api/v1/merchant-service/work-orders"));
+      // 第 432 条 432-R1：逐页取完（后端每页 100 条）。
+      setRows(await getAllPages<MerchantWorkOrderRow>(api, "/api/v1/merchant-service/work-orders"));
       const methods = await api.get<CloseMethodRow[]>("/api/v1/merchant-service/work-order-close-methods");
       setCloseMethods(Object.fromEntries(methods.map((method) => [method.workOrderType, method.closeMethod])));
     },

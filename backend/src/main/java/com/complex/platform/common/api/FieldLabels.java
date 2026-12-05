@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.62
+// 文件版本：V0.63
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -631,6 +631,11 @@ public final class FieldLabels {
         p("request_type", "申请类型");
         p("approval_note", "审批意见");
         p("archive_reason", "归档原因");
+        // 第十八批 CY 段第 454 条：批量存档所选对象、一次性存档条数上限（值与上下限）。
+        p("item_ids", "存档对象");
+        p("limit_count", "一次性存档条数上限");
+        p("limit_min", "条数上限下限");
+        p("limit_max", "条数上限上限");
         p("close_reason", "关闭原因");
         p("close_method", "关单方式");
         // 第十八批 M 段第 111 条 111-R4、第 118 条 118-R1：客诉跟进的涉及门店与投诉类别。

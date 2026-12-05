@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -9,6 +9,7 @@ import type { AdminApiClient, AdminPageProps } from "../types";
 import { zhLevel, zhPosition } from "./AccessGovernancePage";
 import { VARIANT_LABELS } from "./TicketingPoliciesPage";
 import { priceModeLabel, priceModeValue } from "./ticketPriceModes";
+import { BatchArchivePanel } from "./BatchArchivePanel";
 
 // 第十八批 BE 段第 343 条 343-R1（BSM:569「后台另设「已存档内容」页，进去可以看到全部被存档的对象，按分类查阅、可逐条恢复。」；
 // BSM:571「所有存档与删除的数据都按分类（票种、商品、商户、员工、设备、工单、预订等）分门别类归拢，便于按类查阅、恢复与清理。」）：
@@ -20,6 +21,9 @@ import { priceModeLabel, priceModeValue } from "./ticketPriceModes";
 // F14 补游乐项目权益绑定、岗位角色模板两类（「全部被存档的对象」）；
 // F15 读取记请求序号，过期响应丢弃；恢复完成后按当前分类重读。
 // 第十八批 BY 段 383-R6：商户服务工单含已存档列表按 page、size 分页，同商户档案逐页取完。
+// 第十八批 CY 段第 454 条 454-R3（BSM:569「一次性存档超过后台配置条数的，或整店、整类存档的，须经审批后执行」）：页尾「批量存档」块
+// （BatchArchivePanel）另走批量存档与条数上限接口；查阅与恢复仍不另设接口。
+// 收尾复核 F2（d8-cy.json 454-R3 plan②「成功后刷新该页」；BSM:569）：批量存档当场存档或执行后重读本页已存档表。
 
 type Row = Record<string, unknown> & { id: string };
 
@@ -147,8 +151,9 @@ export const ARCHIVED_CATEGORIES: Category[] = [
     isArchived: (row) => Boolean(row.archivedAt) && !row.deletedAt, reasonAction: "restore" },
 ];
 
-/** 本页入口权限：持任一分类的查看权限即可进入（AdminApp 按任一即可判）。 */
-export const ARCHIVED_CONTENT_VIEW_PERMISSIONS = Array.from(new Set(ARCHIVED_CATEGORIES.map((category) => category.view[0]!)));
+/** 本页入口权限：持任一分类的查看权限即可进入（AdminApp 按任一即可判）；另收综合体查看、管理码（只为页尾条数上限，J454-04）。 */
+export const ARCHIVED_CONTENT_VIEW_PERMISSIONS = [...Array.from(new Set(ARCHIVED_CATEGORIES.map((category) => category.view[0]!))),
+  "governance.project.view", "governance.project.manage"];
 
 const NAME_KEYS = ["merchantName", "ticketName", "productName", "categoryName", "comboName", "typeName", "name", "title"];
 
@@ -156,7 +161,7 @@ function text(value: unknown): string {
   return typeof value === "string" && value.trim() ? value : typeof value === "number" ? String(value) : "";
 }
 
-function displayName(row: Row): string {
+export function displayName(row: Row): string {
   for (const key of NAME_KEYS) {
     const value = text(row[key]);
     if (value) return value;
@@ -261,6 +266,8 @@ export function ArchivedContentPage({ api, setActionResult, setGlobalError, effe
           )}
         </>
       )}
+      <BatchArchivePanel api={api} effectivePermissions={effectivePermissions} setGlobalError={setGlobalError} categories={ARCHIVED_CATEGORIES} nameOf={displayName}
+        onArchived={() => void latestLoad.current()} />
     </section>
   );
 }
