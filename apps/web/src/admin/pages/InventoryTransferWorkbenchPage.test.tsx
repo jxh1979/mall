@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -622,5 +622,18 @@ describe("借用只转保管责任：约定归还时间、交货与收货扫码�
     await waitFor(() => expect(screen.getByTestId("inventory-transfer-disposal-complete-trd_u3")).toBeInTheDocument());
     fireEvent.click(screen.getByTestId("inventory-transfer-disposal-complete-trd_u3"));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/inventory/transfer-orders/trf_borrow_codes/dispositions/trd_u3/disposal-completed", { operatorNote: null }));
+  });
+});
+
+// 第十八批 CX 段第 453 条 453-R1（BSM:1212「门店要货依次经过门店提交、供货主体审核、仓库拣配、出库、配送、门店签收和差异处理……」；BSM:582）：
+// 一张流转单都没有时「＋ 新建流转单」照样可点，空态由表格下方「当前筛选下没有流转单」接住。
+describe("一张流转单都没有时也能新建第一张（第 453 条）", () => {
+  it("流转单列表为空：新建流转单入口在且可用，表格下方显示没有流转单", async () => {
+    const base = getResolver();
+    renderPage(makeApi(vi.fn().mockImplementation((path: string) => (path === "/api/v1/inventory/transfer-orders" ? Promise.resolve([]) : base(path)))),
+      { effectivePermissions: { status: "ready", value: { grants: ["inventory.transfer_order.manage"], denies: [], wildcard: false } } });
+    await waitFor(() => expect(screen.queryByTestId("inventory-transfer-create-open")).not.toBeNull());
+    expect(screen.getByTestId("inventory-transfer-create-open")).toBeEnabled();
+    expect(screen.queryByTestId("inventory-transfer-filter-empty")).not.toBeNull();
   });
 });

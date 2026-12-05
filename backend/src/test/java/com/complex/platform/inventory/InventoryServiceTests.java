@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -937,6 +937,9 @@ class InventoryServiceTests {
                 List.of(Map.of("item_id", item.id(), "quantity", 4)),
                 "TRACE-1"
         ));
+        // 第十八批 CX 段推出项 §2-1：调拨入库位置须为已建档库位或库房本身——bar_2 建成与物料同为不挂商户的库房。
+        inventoryRepository.saveWarehouse(new WarehouseRecord("bar_2", null, null, "bar", "bar_2", "active", false,
+                Instant.now(), Instant.now()));
         service.transferStockMovement(new StockMovementRequest(
                 "transfer",
                 "transfer",

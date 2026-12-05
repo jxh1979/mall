@@ -1,4 +1,4 @@
-// 文件版本：V0.69
+// 文件版本：V0.70
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -363,6 +363,7 @@ export const FIELD_LABELS: Record<string, string> = {
   stocktake_id: "盘点单号",
   stock_location_id: "库位",
   location_id: "库位",
+  location_name: "库位名称",
   from_location_id: "调出库位",
   to_location_id: "调入库位",
   warehouse_id: "仓库",
@@ -3394,6 +3395,7 @@ export const VALUE_LABELS: Record<string, string> = {
   internal_price_item_activated: "内部价格已批准，到生效起始日期生效",
   internal_price_item_archived: "内部价格已存档",
   inventory_stock_movement_created: "出入库已登记",
+  inventory_damage_reported: "报损已登记",
   inventory_item_high_value_marked: "高价值标记已更新",
   inventory_item_safety_stock_updated: "安全库存已修改",
   inventory_item_created: "库存商品规格已新建",
@@ -3901,7 +3903,10 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   voucher_kind: { merchant_discount: "商户折扣券", in_store_goods: "店内实物券" },
   redeem_method: { in_store_staff: "店员核销", onsite_code: "场内扫码" },
   settlement_mode: { none: "不结算", internal_price: "内部结算价挂应付" },
-  movement_type: { outbound: "出库", redeem_consume: "积分兑换消耗", gift_claim_consume: "礼物领取消耗" },
+  movement_type: { outbound: "出库", transfer: "调拨", redeem_consume: "积分兑换消耗", gift_claim_consume: "礼物领取消耗" },
+  // 第十八批 CX 段收尾复核（PGM:287；ENUM:162 库存流水类型「调拨」）：调拨结果的出入库类型 transfer；后台登记的库存流水业务类型 manual
+  //   用同码现成中文名（source_type.manual「手工录入」，同后端 AR_AP_SOURCE_TYPE_LABELS）。
+  business_type: { manual: "手工录入" },
   table_type: { card_seat: "卡座", bar_counter: "吧台位", vip: "包厢", loose_table: "散台" },
   // 第十八批 T 段第 157 条 157-R2（BSM:1105「已挂起待付款、已结清、取消审批中、已取消、待退款、坏账损耗处理中、已核销结案」）。
   suspension_status: { hanging_unpaid: "已挂起待付款", settled: "已结清", cancel_pending_approval: "取消审批中", cancelled: "已取消", pending_refund: "待退款", bad_debt_processing: "坏账损耗处理中", written_off_closed: "已核销结案" },
@@ -3969,7 +3974,8 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   // 18AW 收尾复核修正（PGM:287「展示给用户的一切文字，包括……状态、枚举取值……必须全部为中文，不得出现任何英文」）：动态定价规则的调整类型
   //   （同后端 TicketPricingService.DYNAMIC_ADJUSTMENT_TYPES），用语同 DynamicPricingPage ADJUSTMENT_TYPE_LABELS。
   // 第十八批 AY 段第 347 条 347-R1（PGM:287）：酒吧账单退款结果的调整类型 refund 显示「退款」；收尾复核：退款整笔转低消留款 min_spend_retained、卡座转台 transfer、并台 merge 同此（BSM:1064、BSM:1079）。
-  adjustment_type: { percent_delta: "按比例", fixed_delta: "按固定金额", fixed_price: "固定价", refund: "退款", min_spend_retained: "低消留款", transfer: "转台", merge: "并台" },
+  // 第十八批 CX 段收尾复核（PGM:287；ENUM:162 库存流水类型「报损」）：库存报损调整单 damage。
+  adjustment_type: { percent_delta: "按比例", fixed_delta: "按固定金额", fixed_price: "固定价", refund: "退款", min_spend_retained: "低消留款", transfer: "转台", merge: "并台", damage: "报损" },
   // 第十八批 AY 段 329-R1（PGM:287）：存酒取酒流水的核销方式，取值同后端 V512 chk_saved_bottle_claims_verification_method 闭集，中文名取 BSM:1073 原词。
   verification_method: { sms: "短信验证码", pickup_code: "动态取酒码", manual_exception: "人工例外取酒" },
 };

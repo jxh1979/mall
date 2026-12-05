@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -141,7 +141,7 @@ describe("MerchantWorkOrdersPage 第 383 条工单存档与删除", () => {
   //   当前范围没有未存档工单（列表空态）时也能勾，已存档工单照样出「取消存档」「申请删除」。
   it("没有未存档工单时仍能勾「显示已存档工单」，已存档行出「取消存档」「申请删除」", async () => {
     const { gets } = renderPage({ open: [] });
-    await waitFor(() => expect(screen.queryByTestId("admin-empty")).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(screen.queryByTestId("merchant-work-orders-filter-empty")).not.toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(screen.queryByTestId("merchant-work-orders-include-archived")).not.toBeNull());
 
     await showArchived("wo-2");

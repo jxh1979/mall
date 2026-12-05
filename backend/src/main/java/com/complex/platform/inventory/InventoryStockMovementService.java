@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -149,7 +149,8 @@ final class InventoryStockMovementService {
                             adjustmentId,
                             null,
                             safeList(actual.evidenceAttachmentIds()),
-                            merchantId
+                            merchantId,
+                            null
                     );
                     return repository.saveStockAdjustment(new StockAdjustmentRecord(
                             adjustmentId,
@@ -213,7 +214,8 @@ final class InventoryStockMovementService {
                                 trimToNull(actual.sourceId()),
                                 null,
                                 safeList(actual.evidenceAttachmentIds()),
-                                merchantId
+                                merchantId,
+                                null
                         );
                     }
                     return last;
@@ -259,7 +261,8 @@ final class InventoryStockMovementService {
                 purchaseRequestId,
                 null,
                 safeList(evidenceAttachmentIds),
-                merchantId
+                merchantId,
+                null
         );
     }
 
@@ -338,13 +341,19 @@ final class InventoryStockMovementService {
         StockMovementRequest actual = requireRequest(request);
         String sourceLocationId = trimToNull(actual.fromLocationId());
         String targetLocationId = trimToNull(actual.toLocationId());
+        WarehouseRecord target = null;
         if (decreaseSource) {
             requireText(sourceLocationId, "from_location_id");
-            requireNoActiveStocktake(sourceLocationId);
+            // 第十八批 CX 段推出项 §2-3（供应链 PRD §6 盘点与差异「建盘点单后该库房入库、出库、调拨等库存变动冻结」；119-R1 库位归库房）：
+            // 只有调拨（increaseTarget，仅 transferStockMovement）的出库位按所属库房判；登记出库与各类消耗照旧只认所填编号。
+            requireNoActiveStocktake(increaseTarget ? warehouseOf(sourceLocationId).map(WarehouseRecord::id).orElse(sourceLocationId) : sourceLocationId);
         }
         if (increaseTarget) {
             requireText(targetLocationId, "to_location_id");
-            requireNoActiveStocktake(targetLocationId);
+            // 第十八批 CX 段推出项 §2-1（改-11「库位没建档先卡住」；119-R1 采购验收只收已建档库位）：入库位置须为已建档库位或库房本身。
+            target = warehouseOf(targetLocationId).orElseThrow(() -> ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID",
+                    "入库位置须为已建档的库位或库房，请先在库存台账「库房」区块建库位"));
+            requireNoActiveStocktake(target.id());
         }
         String merchantId = authorizationService.currentMerchantScope().orElse(null);
         // OBS-13-02（BSM L1072「转库存之后的报废、赠送、内部使用等处置必须走审批并保留操作记录」；第十四批第 4 条门店主管与财务审批）：
@@ -354,7 +363,13 @@ final class InventoryStockMovementService {
         for (Map<String, Object> item : requireItems(actual.items(), "items")) {
             String itemId = requireItemText(item, "item_id");
             // C1/C4：出库/移库前校验物料存在 + 归属当前商户（跨商户扣减 403，不存在 404）。
-            requireItemOwnership(itemId);
+            InventoryItemRecord owned = requireItemOwnership(itemId);
+            // 第十八批 CX 段推出项 §2-1（BSM:1201「「调」是买断，成交时所有权转移给接收方」）：本店按物料所属商户判——平台账号代办时跟物料的商户走，
+            // 平台物料只进平台库房；入库位置属其他商户或平台的不在这里直接挪，走流转单。
+            if (target != null && !java.util.Objects.equals(target.merchantId(), owned.merchantId())) {
+                throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID",
+                        "入库位置是其他商户或平台的库位；跨主体调货请在「跨主体调拨与借调」建流转单");
+            }
             int quantity = requirePositiveItemQuantity(item, "quantity");
             if (savedBottleDisposal) {
                 last = requestSavedBottleStockDisposal(actual, movementType, itemId, sourceLocationId, quantity, merchantId);
@@ -365,7 +380,10 @@ final class InventoryStockMovementService {
                 consumeBatchesFefo(itemId, sourceLocationId, quantity);
             }
             if (increaseTarget) {
-                increaseBalance(itemId, targetLocationId, quantity);
+                // 第十八批 CX 段第 431 条 431-R1 复核（BSM「管理库房和库位……」；第十八批 M 段 119-R1 库位归库房）：入库位余额行挂所属库房，否则采购验收、调拨入库按库房校验即拒、
+                // 盘点账面按库房求和漏算；推出项 §2-2（BSM:1201；第十八批裁决 18「按业务发生地」；103-R2「按物料归属商户」）：商户、项目取目标库房。
+                repository.atomicIncreaseStockBalance(itemId, targetLocationId, quantity, "balance_" + slug(itemId + ":" + targetLocationId),
+                        target.merchantId(), target.id(), target.projectId());
             }
             last = saveMovement(
                     "movement_" + slug(actual.idempotencyKey() + ":" + itemId + ":" + movementType),
@@ -380,7 +398,8 @@ final class InventoryStockMovementService {
                     null,
                     trimToNull(actual.traceCode()),
                     safeList(actual.evidenceAttachmentIds()),
-                    merchantId
+                    target != null ? target.merchantId() : merchantId,
+                    target != null ? target.projectId() : null
             );
         }
         return last;
@@ -405,7 +424,7 @@ final class InventoryStockMovementService {
         }
         consumeBatchesFefo(itemId, locationId, quantity);
         return saveMovement("movement_" + slug(idempotencyKey + ":" + itemId + ":" + businessType), "outbound", itemId, locationId,
-                null, quantity, null, businessType, workOrderId, null, List.of(), null);
+                null, quantity, null, businessType, workOrderId, null, List.of(), null, null);
     }
 
     /**
@@ -438,8 +457,10 @@ final class InventoryStockMovementService {
             String businessId,
             String traceCode,
             List<String> evidenceAttachmentIds,
-            String merchantId
+            String merchantId,
+            String projectId
     ) {
+        // 流水项目为空取操作人项目；只有调拨传目标库房项目（第十八批 CX 段推出项 §2-2）。
         return repository.saveStockMovement(new StockMovementRecord(
                 id,
                 movementType,
@@ -457,7 +478,7 @@ final class InventoryStockMovementService {
                 "completed",
                 Instant.now(),
                 merchantId
-        ), authorizationService.currentProjectScopeQuietly().orElse(null));
+        ), projectId != null ? projectId : authorizationService.currentProjectScopeQuietly().orElse(null));
     }
 
     // P0-1: 原子增加余额，消除 read-modify-write 竞态
@@ -472,6 +493,13 @@ final class InventoryStockMovementService {
         // C2：余额行落归属 project_id（写入者项目 scope），供项目级读隔离。
         String projectId = authorizationService.currentProjectScopeQuietly().orElse(null);
         repository.atomicIncreaseStockBalance(itemId, locationId, quantity, balanceId, merchantId, warehouseId, projectId);
+    }
+
+    // 库位所属库房：已建档库位取其所属库房；编号本身就是库房时取该库房；两者都不是返回空。
+    // ponytail: 全表扫 warehouse_locations，每次调拨扫两次；库位上千时再给仓储加按编号取库位的方法（JdbcInventoryRepository 已超 1500 行，本段不加）。
+    private java.util.Optional<WarehouseRecord> warehouseOf(String locationId) {
+        return repository.findWarehouseById(repository.listWarehouseLocations().stream().filter(l -> l.id().equals(locationId))
+                .map(WarehouseLocationRecord::warehouseId).findFirst().orElse(locationId));
     }
 
     // P0-1: 原子减少余额，消除 read-modify-write 竞态
@@ -562,7 +590,8 @@ final class InventoryStockMovementService {
     }
 
     // 2e 盘点冻结：库房存在未关闭盘点单（counting/reviewing）时该库房出入库冻结，避免盘点期间库存变动致差异基线失真。
-    // 参数为出入库 location/warehouse 标识（库房级库存 location 即 warehouse_id；子库位/消费点不命中库房盘点，不误冻结）。
+    // 参数为出入库 location/warehouse 标识；调拨两侧由 createMovement 先换成所属库房再传；其余仍按所填编号——库房级库存 location 即 warehouse_id，
+    // 子库位、消费点不命中库房盘点。
     private void requireNoActiveStocktake(String warehouseOrLocationId) {
         if (warehouseOrLocationId != null && repository.hasActiveStocktakeForWarehouse(warehouseOrLocationId)) {
             throw ApiException.conflict("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED",
@@ -732,7 +761,7 @@ final class InventoryStockMovementService {
      * 且在有商户 scope 时必须归属当前商户（否则 403 CROSS_MERCHANT_FORBIDDEN，杜绝跨商户改他人库存）。
      * 平台/项目管理员（空 scope）不做归属限制（放行全量），与既有 loadXxxScoped 口径一致。
      */
-    private void requireItemOwnership(String itemId) {
+    private InventoryItemRecord requireItemOwnership(String itemId) {
         InventoryItemRecord item = repository.findInventoryItemById(itemId)
                 .orElseThrow(() -> ApiException.notFound(
                         "INVENTORY_ITEM_NOT_FOUND", "库存商品不存在或已被删除"));
@@ -742,6 +771,7 @@ final class InventoryStockMovementService {
                         "该库存商品不属于当前商户");
             }
         });
+        return item;
     }
 
 

@@ -20,6 +20,8 @@ const TEXT = {
   loadFailed: "\u52a8\u6001\u5b9a\u4ef7\u89c4\u5219\u8bfb\u53d6\u5931\u8d25",
   actionFailed: "\u52a8\u6001\u5b9a\u4ef7\u64cd\u4f5c\u5931\u8d25",
   ruleRequired: "\u8bf7\u5148\u9009\u62e9\u8981\u53d1\u5e03\u7684\u89c4\u5219\u3002",
+  // 18CX 推出项 §2-11（J453-15「前端先拦，提示先新建并选中一条定价规则」）：句式照「发布」。
+  simulateRuleRequired: "请先新建并选中一条定价规则。",
   nameRequired: "\u89c4\u5219\u540d\u79f0\u5fc5\u586b\u3002",
   ruleName: "\u89c4\u5219\u540d\u79f0",
   channel: "\u6e20\u9053",
@@ -243,6 +245,10 @@ export function DynamicPricingPage({ api, setActionResult, setGlobalError, effec
   }
 
   async function simulate() {
+    if (!selectedRule) {
+      setFormError(TEXT.simulateRuleRequired);
+      return;
+    }
     const context = { ...(simulateTime ? { atTime: simulateTime } : {}), ...(simulateDaySold.trim() ? { daySold: Number(simulateDaySold) } : {}) };
     const result = await runAction("ticket_dynamic_pricing_simulated", () => api.post<TicketDynamicPricingSimulationResult>("/api/v1/ticketing/dynamic-pricing/simulations", {
       ticketTypeId: selectedRule?.ticketTypeId,
@@ -280,7 +286,7 @@ export function DynamicPricingPage({ api, setActionResult, setGlobalError, effec
   return (
     <section data-testid="dynamic-pricing-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
-      <AdminDataState loading={loading} error={error} empty={rules.length === 0} onRetry={reloadResource}>
+      <AdminDataState loading={loading} error={error} onRetry={reloadResource}>
         {kpiFocus ? (
           <div className="admin-state" data-testid="dynamic-pricing-kpi-focus-banner">
             正在查看：{formatBusinessStatus(kpiFocus)}（{visibleRules.length}）
@@ -375,7 +381,8 @@ export function DynamicPricingPage({ api, setActionResult, setGlobalError, effec
         </>
         )}
 
-        <div className="admin-table-scroll">
+        {/* 第十八批 CX 段第 453 条 453-R1：「暂无数据」只占规则表，没有规则时新建入口照样显示。 */}
+        <AdminDataState loading={false} error={null} empty={visibleRules.length === 0}><div className="admin-table-scroll">
           <table className="admin-table" data-testid="dynamic-pricing-table">
             <thead>
               <tr><th>{TEXT.select}</th><th>{TEXT.ruleName}</th><th>{TEXT.channel}</th><th>{TEXT.priority}</th><th>{TEXT.adjustment}</th><th>{TEXT.status}</th><th>{TEXT.effective}</th><th>详情</th></tr>
@@ -396,7 +403,7 @@ export function DynamicPricingPage({ api, setActionResult, setGlobalError, effec
               ))}
             </tbody>
           </table>
-        </div>
+        </div></AdminDataState>
       </AdminDataState>
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
     </section>

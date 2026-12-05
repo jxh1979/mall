@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -426,8 +426,55 @@ describe("InventoryLedgerPage 登记物品码（第十八批 L 段 103-R2）", (
 describe("InventoryLedgerPage 说明文字不夹英文（第 267 条收尾复核）", () => {
   it("页头与边界说明写业务说法，不含 OpenAPI 与原始字段名", async () => {
     renderPage();
-    await waitFor(() => expect(document.body.textContent).toContain("库存移动必须填调出库位、调入库位、明细项和提交编号"));
+    await waitFor(() => expect(document.body.textContent).toContain("填了入库位置即本店库位之间调拨（货仍在本店库存），不填即出库；提交编号由页面自动生成，不用填。"));
     expect(document.body.textContent).not.toContain("OpenAPI");
     expect(document.body.textContent).not.toMatch(/from_location_id|to_location_id|idempotency_key|(^|[^A-Za-z_])items([^A-Za-z_]|$)/);
+  });
+});
+
+// 第十八批 CX 段第 451 条 451-R1（ENUM:79「定价、库存、结算、对账一律按商品规格逐项进行。」；BSM:582 新建入口）：物料、余额、流水全空时
+// 「暂无数据」只占三张表，「＋ 新建库存商品规格」「＋ 登记库存移动」照样在，新开酒吧的库管建得出第一个商品规格。
+describe("InventoryLedgerPage 全空时也能新建第一个商品规格（第 451 条）", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState({}, "", "/admin/inventory/ledger");
+  });
+
+  it("物料、余额、流水全空：两个入口都在，三张表各显示暂无数据，点新建弹出引导", async () => {
+    renderPage(makeApi(vi.fn().mockResolvedValue([])));
+    await waitFor(() => expect(screen.queryByTestId("inventory-item-create-open")).not.toBeNull());
+    expect(screen.queryByTestId("inventory-movement-open")).not.toBeNull();
+    expect(screen.getAllByTestId("admin-empty")).toHaveLength(3);
+    fireEvent.click(screen.getByTestId("inventory-item-create-open"));
+    await waitFor(() => expect(screen.queryByTestId("inventory-item-create-guided")).not.toBeNull());
+  });
+
+  // 18CX 推出项 §2-5（规矩 36；BSM:892、ENUM:111「置灰……不隐藏」）：办不了的登记入口变灰并写明原因，新建商品规格照常可点。
+  it("一个商品规格都没有：登记库存移动、登记报损变灰并写明当前没有可操作库存物料", async () => {
+    renderPage(makeApi(vi.fn().mockResolvedValue([])));
+    await waitFor(() => expect(screen.getAllByTestId("admin-empty")).toHaveLength(3));
+    for (const id of ["inventory-movement-open", "inventory-damage-open"]) {
+      expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId(id).getAttribute("title")).toBe("当前没有可操作库存物料。");
+    }
+    expect((screen.getByTestId("inventory-item-create-open") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("选中的规格各库位都没有可用库存：变灰并写明原因，改选有库存的规格后可点", async () => {
+    const items = [ITEMS[0], { ...ITEMS[0], id: "i-2", itemCode: "SKU-2", itemName: "红酒" }];
+    renderPage(makeApi(vi.fn().mockImplementation((path: string) => {
+      if (path.includes("/inventory/items")) return Promise.resolve(items);
+      if (path.includes("/inventory/stock-balances")) return Promise.resolve([{ id: "sb-1", itemId: "i-1", locationId: "bar-main", quantity: 2, availableQuantity: 0 }, { id: "sb-2", itemId: "i-2", locationId: "bar-main", quantity: 3, availableQuantity: 3, status: "normal" }]);
+      return getResolver()(path);
+    })));
+    await waitFor(() => expect(screen.getByTestId("inventory-movement-open").getAttribute("title")).toBe("选中的物料在各库位都没有可用库存。"));
+    expect((screen.getByTestId("inventory-movement-open") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("inventory-damage-open") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("inventory-damage-open").getAttribute("title")).toBe("选中的物料在各库位都没有可用库存。");
+    fireEvent.click(screen.getByLabelText("选择物料 SKU-2"));
+    await waitFor(() => expect((screen.getByTestId("inventory-movement-open") as HTMLButtonElement).disabled).toBe(false));
+    expect((screen.getByTestId("inventory-damage-open") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByTestId("inventory-movement-open").getAttribute("title")).toBeNull();
+    expect(screen.getByTestId("inventory-damage-open").getAttribute("title")).toBeNull();
   });
 });

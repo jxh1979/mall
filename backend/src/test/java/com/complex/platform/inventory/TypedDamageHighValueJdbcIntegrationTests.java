@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -144,6 +144,25 @@ class TypedDamageHighValueJdbcIntegrationTests {
         assertThat(jdbc.queryForList("SELECT movement_type,business_type,quantity FROM inventory_stock_movements WHERE item_id=? AND movement_type='damage'", item))
                 .singleElement().satisfies(m -> assertThat(m)
                         .containsEntry("business_type", "inventory_stock_adjustment").containsEntry("quantity", 3));
+    }
+
+    // 第十八批 CX 段第 452 条 452-R1（BSM:1196「报损仅限两种情形……两种情形均须留存视频与照片」；第十八批裁决 14「低价值的维持现状，即时生效」）：
+    // 后台库存台账「登记报损」把上传的照片同时作为证据附件提交——低价值报损即时扣减时，照片随调整单与 damage 流水留存。
+    @Test
+    void lowValueDamageKeepsUploadedPhotoAsEvidence() throws Exception {
+        arrival(1_000L);
+        String photo = upload("evidence.jpg", "image/jpeg", "photo");
+
+        report("damage", "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"operator_note\":\"碰落等损坏：吧台碰落一瓶\","
+                + "\"from_location_id\":\"" + location + "\",\"items\":[{\"item_id\":\"" + item + "\",\"quantity\":1}],"
+                + "\"photo_attachment_ids\":[\"" + photo + "\"],\"evidence_attachment_ids\":[\"" + photo + "\"]}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("completed"))
+                .andExpect(jsonPath("$.data.evidence_attachment_ids[0]").value(photo));
+
+        assertThat(available()).isEqualTo(9);
+        assertThat(jdbc.queryForObject("SELECT evidence_attachment_ids::text FROM inventory_stock_movements WHERE item_id=? AND movement_type='damage'",
+                String.class, item)).contains(photo);
     }
 
     // 第十八批第 24 条 24-R2（ENUM:164「报损/盘点差异/存酒作废须照片+视频双证据+主管复核」；BSM:1658 主管复核强制项）：

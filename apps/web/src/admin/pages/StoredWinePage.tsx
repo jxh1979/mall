@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import React from "react";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { AdminDataState } from "../components/AdminDataState";
@@ -1122,7 +1122,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
       ) : (
         <div className="admin-muted-action" data-testid="stored-wine-register-merchant-only">{TEXT.registerMerchantOnly}</div>
       )}
-      <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
+      <AdminDataState loading={loading} error={error} onRetry={reload}>
         {kpiFocus ? (
           <div className="admin-state" data-testid="stored-wine-kpi-focus-banner">
             正在查看：{kpiFocus === "stored" ? TEXT.storedBottles : TEXT.totalBottles}（{kpiRows.length}）

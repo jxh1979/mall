@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -934,7 +934,7 @@ export function InventoryTransferWorkbenchPage({
   return (
     <section data-testid="inventory-transfer-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
-      <AdminDataState loading={loading} error={error} empty={orders.length === 0} onRetry={reload}>
+      <AdminDataState loading={loading} error={error} onRetry={reload}>
         {kpiFocus ? (
           <div className="admin-state" data-testid="inventory-transfer-kpi-focus-banner">
             正在查看：{KPI_FOCUS_TITLES[kpiFocus]}（{visibleOrders.length}）
