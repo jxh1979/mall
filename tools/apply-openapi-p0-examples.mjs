@@ -92,18 +92,21 @@ const requestBodyExamples = {
 const responseExamples = {
   Success: {
     success: true,
-    trace_id: "req_20260612_000001",
+    code: "OK",
+    message: "success",
+    request_id: "req_20260612_000001",
+    server_time: "2026-06-12T12:00:00Z",
     data: {
       id: "biz_object_000001",
       status: "accepted"
-    },
-    meta: {
-      server_time: "2026-06-12T12:00:00Z"
     }
   },
   Page: {
     success: true,
-    trace_id: "req_20260612_000002",
+    code: "OK",
+    message: "success",
+    request_id: "req_20260612_000002",
+    server_time: "2026-06-12T12:00:00Z",
     data: {
       items: [],
       page: 1,

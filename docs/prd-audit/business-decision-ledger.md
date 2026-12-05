@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.59
+文档版本：V1.60
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -15566,3 +15566,47 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 门禁：verify-full-admin-page-matrix 通过；git diff --check 通过。
 - 18CW 合并前变基（2026-12-05）：本段自 4ba0b82c 变基到 origin/main 6b078ca6；合并时 OpenAPI 共 1448 个操作（主干 1448）、info.version V1.28、决策台账 V1.59，Flyway 最新 V849（共 652 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18CW 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 66761680 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8044 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2214；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-05 08:19 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DC 落地位置补记（2026-11-20）：第十八批 DC 段（batch127）按 18DC 只读设计实现待开发清单第 450 条（契约响应包络文档组）；运行验收证据、终验文档在本段最后一个提交刷新；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DC 落地位置补记·控制席判定（2026-11-20）：本段（第十八批 DC 段，batch127）实现待开发清单第 450 条（18DC 只读设计 b127-audit/d8-dc.json，两轮质疑者修订后定稿，无待裁题）。控制席判定：照设计做 450-R1、450-R2、450-R3（顺序照设计 batching）。本段工作树开工前快进到现主干，设计里的行号以现码 grep 为准；按字面或常理定的各点照设计 notes 执行。设计范围外旁见已登记待开发清单第 489 条（待核实），本段不改。设计旁见⑥（OpenAPI 81 处 code 描述「成功响应默认 SUCCESS」）已并入第 489 条另做，本段不改。第五、六轮设计与修复代理的范围外旁见已登记为待开发清单第 388～446 条（待核实）。本段从 f447ef87 开工（第八轮 15 段并行），变基到 7c96e6c7 后收尾；汇总文件由合并前脚本 summary_tool.py 剥离与重写。
+- 18DC 落地位置补记：第十八批 DC 段（batch127）按 18DC 只读设计（d8-dc.json，两轮质疑者修订后定稿，无待裁题）实现待开发清单第 450 条（契约响应包络文档组），只改契约示例、示例工具与两份设计文档，不改代码。本段新增 0 个 OpenAPI 操作、0 个迁移（不占预留的 V856～V859）。
+  - 450-R1（OpenAPI 通用成功、分页响应示例改成实际统一包络，示例工具同步）
+    - 改法与落地位置：components.responses.Success 的示例改为 success、code OK、message success、request_id、server_time、data（id、status），删去 trace_id 与 meta；components.responses.Page 的示例改为同一包络，data 为 items、page、page_size、total，删去 trace_id。键序照 responses.WebhookAccepted 示例。两份契约由契约代理同值改。示例工具 apply-openapi-p0-examples 的 responseExamples.Success、Page 同步改成同一对象，WebhookAccepted 不动。不改 ApiResponse、PageResponse、GlobalExceptionHandler，不改 SuccessResponse、PageResponse、ErrorResponse 的 schema。
+    - 依据：无 HTML 原句（技术口径）；BSM:2025「已拍板：第三方接口资料当前未确定，先完成自有系统和对外对接接口示例，后续再接第三方对接。」；PGM:965「已拍板：第三方接口资料当前未确定，先做自有系统和对外对接接口示例，后续再接第三方对接。」；本台账 §13「第三方接口」当前规则「现阶段完成自有系统和对外接口示例；」；第 232 条「OpenAPI 与代码一致」先例；本台账 18G 82c-R4「以代码和权威字典为准，只改契约」；与第 419 条同根（419-R1 已把 WebhookAccepted 改成统一包络）。
+    - 测试：新增 ProductionReadinessControllerTests.responseEnvelopeMatchesOpenApiCommonExamples。读契约 Page、Success 示例，与 GET 生产前置台账列表、POST 准入检查的实际响应比对：实际顶层键包含示例全部键，没有 trace_id、meta，code 都是 OK，分页 data 键集合相等。错误旁证：缺 idempotency_key 回 400，code PARAM_INVALID、detail_code VALIDATION_FAILED，没有 error、trace_id。
+  - 450-R2（p0 契约包 §5.1～5.3 成功、分页、错误响应示例改成实际统一包络）
+    - 改法与落地位置：docs/p0-api-contract-pack-v0.1.md §5.1 成功示例改为 success、code OK、message、request_id、server_time、data，并补一句 code 固定 OK 与 request_id、server_time 的含义（OpenAPI SuccessResponse），replayed 段保留；§5.2 分页示例改为同一包络，注明 OpenAPI PageResponse；§5.3 错误示例改为 code STATE_CONFLICT、detail_code TICKET_SOLD_OUT、message 票种库存不足（TicketOrderService 实抛 ApiException.conflict，409 归一为 STATE_CONFLICT），并补一句：顶层 code 只取 ErrorResponse.code 的 10 个稳定枚举之一，细码放 detail_code，没有嵌套 error 对象；删去 trace_id、meta 与嵌套 error 对象（user_message、details）。§14 变更日志表末加「响应包络对齐」一行。§4.1、§6、§9 不动。
+    - 依据：同 450-R1；登记出处为本台账 18CK 文档组补记「没改第三方集成开发设计 §7.3 和契约包 §5、§9 的旧回执约定：属设计旁见，由控制席另行登记」。
+    - 测试：文档组不新增用例，HTTP 证据是 ProductionReadinessControllerTests.responseEnvelopeMatchesOpenApiCommonExamples 的成功、分页、错误三段。
+  - 450-R3（第三方集成开发设计 §7.3 平台返回约定与 §6.4 通用响应格式改成实际统一包络）
+    - 改法与落地位置：docs/third-party-integration-development-design.md 两节和变更日志：
+      - §6.4：成功示例改为 request_id、server_time（删 requestId、traceId）；错误示例改为 code UNAUTHORIZED、detail_code OPEN_TIMESTAMP_STALE、message 开放平台请求时间戳已过期（IntegrationService.rejectStaleTimestamp），并补一句字段同 SuccessResponse、ErrorResponse。
+      - §7.3：回执示例改为 OpenAPI WebhookAccepted 示例（data.event_id、data.deduplicated）。dedupStatus 表改为「data.deduplicated 取值」两行：false 为首次接收、落信封，event_id 取请求体的，没带就由平台生成 evt_ 开头的编号；true 为同一端点、同一合作方、同一幂等键（X-Idempotency-Key 或请求体 idempotency_key）的重投或同时投递，不比较请求体，返回首次事件、不新落信封。另补两句：同一随机数再发在去重之前回 401 OPEN_WEBHOOK_NONCE_REPLAYED；event_id 被别的回调占用回 409 DUPLICATE_KEY、不改写原事件（IntegrationService.receiveWebhook、IntegrationService.eventId、IntegrationRepository.acceptOpenEvent、JdbcIntegrationRepository.saveOpenEvent）。删去 code ACCEPTED、eventId、dedupStatus、replayed_same_payload、conflict_payload。
+      - §21 变更日志表末加一行。§6.1、§6.5、§7.2、§9 不动。
+    - 依据：同 450-R1（BSM:2025、本台账 §13「现阶段完成自有系统和对外接口示例；」、第 232 条先例、第 419 条同根）；登记出处同 450-R2（18CK 文档组补记）。
+    - 测试：既有用例 CallbackOneShotJdbcIntegrationTests.callbacksNeedNoStaffSessionOrTerminalIdentity（回执统一包络，event_id、deduplicated 在 data 下）、openWebhookDeliveredTwiceAtOnceKeepsTheFirstEvent（同一幂等键返回首次事件、deduplicated=true）、anotherKeyCarryingATakenEventIdIsRejectedWithoutOverwriting（409 DUPLICATE_KEY）、OpenPlatformControllerTests 的 data.event_id、data.deduplicated 断言，都是绿的。
+- 450-R1（契约部分）：OpenAPI components.responses.Success 与 components.responses.Page 的示例改成实际统一包络，yaml 与 json 同值，键序照 components.responses.WebhookAccepted 示例：success、code、message、request_id、server_time、data。
+  - Success 示例：code 为 OK、message 为 success、request_id 为 req_20260612_000001、server_time，data 保持 id 与 status；删去 trace_id 与 meta。
+  - Page 示例：code 为 OK、message 为 success、request_id 为 req_20260612_000002、server_time，data 为 items、page、page_size、total；删去 trace_id。
+  落地位置：
+  - OpenAPI components.responses.Success、components.responses.Page 两段示例；示例工具 tools/apply-openapi-p0-examples.mjs 的 responseExamples.Success、responseExamples.Page 同步，由 C1 改。
+  - 对照代码：ApiResponse.ok 固定 code OK，非重复提交时 message 为 success（重复提交为「该操作已完成（重复提交，返回首次结果）」并带 replayed），每次响应生成 request_id 与 server_time；PageResponse 的 items、page、page_size、total。
+  依据：决策台账 §13「第三方接口」当前规则「现阶段完成自有系统和对外接口示例；」；第 232 条「OpenAPI 与代码一致」先例；18G 82c-R4「以代码和权威字典为准，只改契约」；与第 419 条 419-R1（WebhookAccepted 已改）同根。
+  测试：ProductionReadinessControllerTests.responseEnvelopeMatchesOpenApiCommonExamples。改前因示例里的 trace_id 在实际响应中没有而红，改后绿。
+  其余：本段新增 0 个操作、0 个迁移；操作计数不变；不改 SuccessResponse、PageResponse、ErrorResponse 的 schema，不改 components.responses.Error 与 x-p0-example-coverage。
+- 18DC 汇合段 J：e2e 不用改。本段只改了 OpenAPI components.responses.Success、Page 两段示例（schema 仍是 SuccessResponse、PageResponse），示例工具 apply-openapi-p0-examples 的 responseExamples.Success、Page，契约包 §5.1～5.3，第三方集成开发设计 §6.4、§7.3，另在 ProductionReadinessControllerTests 新增一个用例 responseEnvelopeMatchesOpenApiCommonExamples。没改页面、前端代码和接口行为。tests/e2e 的 spec 与 mock-api 都不引用这两段示例、示例工具和两份文档，也不引用旧包络字段；mock-api 里的 traceId 是审计事件的数据字段，不是响应包络。所以 spec、mock、选择器、视觉基线都不改。门禁结论（在 f447ef87 基线上实跑）：后端全量 --fresh 跑 7461 个用例 0 红；前端 typecheck 0 错，vitest 2244 个用例全过；客人三个工作区（customer-app、customer-miniapp、customer-core）单测全过；安卓员工端单测全过，android-app 编译通过；chromium 后台五份 spec 33 个用例全过。四份生成物重生成后无差异，verify:p0-contract 全链通过，yaml 与 json 深比较一致。本段增量：新增 0 个操作，不改既有操作和 schema，只有 responses.Success、Page 两段示例有变化；迁移 0 个（预留的 V856～V859 一个没用）。
+- 18DC 落地位置补记·文档组（D-docs，第 450 条文档同步；无迁移、新增 0 个操作）：
+  - 依据：无 HTML 原句，与第 419 条同根（契约与实际包络一致），依第 232 条「OpenAPI 与代码一致」先例；决策台账 §13「现阶段完成自有系统和对外接口示例；」；18G 82c-R4「以代码和权威字典为准，只改契约」。
+  - 改法与落地位置（文档改动由 450-R2、450-R3 落笔，文档组按现码逐条复核，没有另加修订行）：
+    - p0 契约包（docs/p0-api-contract-pack-v0.1.md）§5.1～5.3：成功、分页、错误响应示例改为实际统一包络，顶层是 success、code（成功固定 OK）、message、request_id、server_time、data，错误另带 detail_code；删去 trace_id、meta 与嵌套 error 对象。现码依据：ApiResponse.ok、ApiResponse.error；GlobalExceptionHandler.topLevelCode 与 TOP_LEVEL_CODES（10 个顶层枚举）。§5.3 示例取 TicketOrderService 的 TICKET_SOLD_OUT（409 归一为 STATE_CONFLICT）。§14 修订表末行「V0.12 响应包络对齐」，标题版本由收尾统一 +0.01 后与之对齐。
+    - 第三方集成开发设计（docs/third-party-integration-development-design.md）：
+      - §6.4 通用响应改为同一包络，错误示例取 IntegrationService.rejectStaleTimestamp 的 OPEN_TIMESTAMP_STALE（401 归一为 UNAUTHORIZED）。
+      - §7.3 回执改为 OpenAPI responses.WebhookAccepted 示例的写法：data.event_id、data.deduplicated；去重按端点、合作方、幂等键，不比较请求体；随机数在去重前预留，重放回 401 OPEN_WEBHOOK_NONCE_REPLAYED；event_id 被占用回 409 DUPLICATE_KEY。现码依据：IntegrationService.receiveWebhook、IntegrationService.eventId、IntegrationRepository.acceptOpenEvent、JdbcIntegrationRepository.saveOpenEvent。
+      - 删去 requestId、traceId、code ACCEPTED、eventId、dedupStatus 旧写法；§21 修订表加一行。
+    - 文档组在其余 PRD、下位契约文档与矩阵里按旧包络标记（trace_id、meta、user_message、dedupStatus、ACCEPTED、eventId）和「待补」「未实现」类句子 grep，没有需同步的现状句：third-party-business-access-product-prd-v0.1.md §11 实现现状条（第十八批 BN 段第 261 条、CK 段第 418/419 条）已按实际写明回执包络、去重和 409；其余 trace_id 都是审计或事件数据字段，不是响应包络。
+    - 人工权限矩阵、契约包、任务映射表、事件矩阵都没扩表。
+  - 测试：ProductionReadinessControllerTests.responseEnvelopeMatchesOpenApiCommonExamples（450-R1 新增）；既有 CallbackOneShotJdbcIntegrationTests.callbacksNeedNoStaffSessionOrTerminalIdentity、openWebhookDeliveredTwiceAtOnceKeepsTheFirstEvent、anotherKeyCarryingATakenEventIdIsRejectedWithoutOverwriting，以及 OpenPlatformControllerTests 的 data.event_id、data.deduplicated 断言。
+- 18DC 复核与开工前业务判断（2026-12-05）：第八轮收尾复核成立 2 条，都是本段补记引用笔误，已改——DC-1 第三方业务接入 PRD 实现现状条节号与出处（改为 §11、补 BN 段第 261 条）；DC-2 开工轮次（改为第八轮 15 段并行）。开工前按 12-01 以来的规矩补列业务判断 6 点，逐条另派质疑者核过，没有要问操作员的：Webhook 重投与同时投递只认首次、回首次事件编号与重复标记，event_id 被占用回 409 不改原事件（第 261 条 261-B23-R1 已落地口径，PGM:528、PGM:303）；同一随机数再发先回 401（第 418 条 418-R1 已落地口径，BSM:1511）；同一幂等键换内容重投属对方差错、正常业务不会发生；普通成功回复的 message success 各端不上屏（PGM:287 管展示文字）；同一编号的网络重发在收件处只算一次、不另生成异常回流记录（PGM:528⑤，ENUM:212 管的是已落成回流记录的重复推送）。质疑者另核出契约包 §5.1 本段新句把 request_id 写成「用于日志追踪、客服排查和跨系统对账」，现码每次响应新生成编号、不落库，已改成「平台每次响应生成的编号」（与第三方集成开发设计 §6.4 同一说法）；OpenAPI 各处 request_id 字段说明同一说法属既有，补记待开发清单第 489 条，本段不改。补改后两视角只读复核（文档与代码逐句一致、台账与清单），逐条另派反驳核实人：成立 1 条（450-R1 契约部分「对照代码」把 ApiResponse.ok 的 message 写成固定 success，已改准），驳回 7 条。
+- 18DC 合并前变基（2026-12-05）：本段自 7c96e6c7 变基到 origin/main 955c7576；合并时 OpenAPI 共 1448 个操作（主干 1448）、info.version V1.29、决策台账 V1.60，Flyway 最新 V849（共 652 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DC 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 81b6ac97 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8045 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2214；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-05 09:22 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
