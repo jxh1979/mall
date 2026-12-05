@@ -1,8 +1,12 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.complex.platform.amusement.*;
 import com.complex.platform.governance.review.SupervisorReviewService;
 import com.complex.platform.ticketing.dto.VerificationRequest;
@@ -14,14 +18,18 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties={
     "spring.datasource.url=jdbc:postgresql://127.0.0.1:5432/complex_test",
     "spring.datasource.username=complex",
     "spring.datasource.password=${COMPLEX_DATABASE_PASSWORD:complex_dev_pwd}"})
+@AutoConfigureMockMvc
 @Transactional
 class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
     @Autowired JdbcTemplate jdbc;
@@ -38,6 +46,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
     @Autowired com.complex.platform.customer.TicketRewardService rewards;
     @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
     @Autowired com.complex.platform.access.AuthorizationService authorization;
+    @Autowired MockMvc mockMvc;
 
     private String key, ride, session, entitlement, code, device, complex;
     @AfterEach void clear(){SecurityContextHolder.clearContext();}
@@ -197,6 +206,106 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT status FROM ticket_credentials WHERE id=?",
                 String.class,secondCredential.id())).isEqualTo("consumed");
         assertThat(used()).isEqualTo(1);
+    }
+
+    // 第十八批 DG 段 460-R1（BSM:746「多次票按每次实际核销次份归属」「同一人次不得重复计算」；ENUM:144「一律按营业日计算」；
+    // 第十八批裁决 83「游乐票的「一次」即一个营业日（场次）」「多次票即可在多天、不同场次各入场一次」）：纯游乐多设施多日票隔天换设施另记一份，
+    // 同一营业日各设施并为一份。按员工端门票核销屏实发形状走真实入口与授权链。修复前第二天乙设施按自己的已用次数编 1、并入第一天那份，[1,2] 断言即红。
+    @Test void pureAmusementPassAnotherRideNextBusinessDayEarnsItsOwnShare() throws Exception {
+        seed(2);
+        String member=rewardMember(),parent="ud_parent_"+key,ent2="ud_ent2_"+key;
+        jdbc.update("""
+            INSERT INTO issued_entitlements(id,ticket_type_id,order_id,entitlement_template_id,entitlement_code,
+                entitlement_type,total_times,used_times,value_amount_cent,allocated_revenue_cent,status,
+                consumption_window,valid_from,valid_to,created_at,updated_at)
+            VALUES(?,?,?,?,?,'amusement_pass',2,0,5500,0,'active','unlimited_in_day',
+                now()-interval '1 day',now()+interval '3 days',now(),now())
+            """,ent2,"ud_type_"+key,"ud_order_"+key,"ud_template_"+key,"ud_code2_"+key);
+        jdbc.update("UPDATE issued_entitlements SET parent_ticket_id=?,slot_index=1 WHERE id=?",parent,ent2);
+        http(verifications.refreshCredential(entitlement,member).credentialToken(),"dg460_day1_ride1");
+        assertThat(rewardIndexes(parent)).containsExactly(1);
+        // 第一天的营业日激活整体前移一天，模拟次日。
+        jdbc.update("""
+            UPDATE entitlement_business_day_activations SET business_date=business_date-1,
+                business_start_at=business_start_at-interval '1 day',business_end_at=business_end_at-interval '1 day',
+                first_activated_at=first_activated_at-interval '1 day' WHERE entitlement_id=?
+            """,entitlement);
+        String secondDay=http(verifications.refreshCredential(ent2,member).credentialToken(),"dg460_day2_ride2");
+        assertThat(rewardIndexes(parent)).as("隔天换设施是新的一个入场营业日，另记一份").containsExactly(1,2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_growth_ledger WHERE customer_id=? AND change_type='earn'",
+                Integer.class,member)).isEqualTo(2);
+        assertThat(customers.findPointsByCustomerId(member).orElseThrow().keepThresholdProgress()).isEqualTo(14);
+        assertThat(rewardIndexOf(secondDay)).isEqualTo(2);
+        String sameDay=http(verifications.refreshCredential(entitlement,member).credentialToken(),"dg460_day2_ride1");
+        assertThat(rewardIndexes(parent)).as("同一营业日各设施并为一份").containsExactly(1,2);
+        assertThat(customers.findPointsByCustomerId(member).orElseThrow().keepThresholdProgress()).isEqualTo(14);
+        assertThat(rewardIndexOf(sameDay)).isEqualTo(2);
+    }
+
+    // 第十八批 DG 段 460-R1 收尾复核（BSM:746「多次票按每次实际核销次份归属」「同一人次不得重复计算」；第十八批裁决 83「游乐票的「一次」即一个营业日」）：
+    // 被冲正的营业日仍占号。第一天进甲、第二天进乙记 [1,2]；后台事后冲正第一天进甲那条，第 1 份冲回；第三天再进甲另记第 3 份，不并入第二天那份。
+    // 编号只计 active 激活时第三天编 2、并入第 2 份，[2,3] 断言即红。
+    @Test void reversedBusinessDayKeepsItsIndexSoALaterDayEarnsItsOwnShare() throws Exception {
+        seed(2);
+        String member=rewardMember(),parent="ud_parent_"+key,ent2="ud_ent2_"+key;
+        jdbc.update("""
+            INSERT INTO issued_entitlements(id,ticket_type_id,order_id,entitlement_template_id,entitlement_code,
+                entitlement_type,total_times,used_times,value_amount_cent,allocated_revenue_cent,status,
+                consumption_window,valid_from,valid_to,created_at,updated_at)
+            VALUES(?,?,?,?,?,'amusement_pass',2,0,5500,0,'active','unlimited_in_day',
+                now()-interval '1 day',now()+interval '3 days',now(),now())
+            """,ent2,"ud_type_"+key,"ud_order_"+key,"ud_template_"+key,"ud_code2_"+key);
+        jdbc.update("UPDATE issued_entitlements SET parent_ticket_id=?,slot_index=1 WHERE id=?",parent,ent2);
+        String firstDay=http(verifications.refreshCredential(entitlement,member).credentialToken(),"dg460r_day1_ride1");
+        previousBusinessDay(entitlement);
+        http(verifications.refreshCredential(ent2,member).credentialToken(),"dg460r_day2_ride2");
+        assertThat(rewardIndexes(parent)).containsExactly(1,2);
+        // 首个请求结束安全上下文已清，冲正前重新放入操作人。
+        SecurityContextHolder.getContext().setAuthentication(
+            new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(httpActor,"fixture",List.of()));
+        verifications.reverseVerification(firstDay,"误核销冲正","test");
+        assertThat(jdbc.queryForObject("SELECT status FROM ticket_use_rewards WHERE parent_ticket_id=? AND use_index=1",
+                String.class,parent)).isEqualTo("cancelled");
+        previousBusinessDay(entitlement,ent2);
+        String thirdDay=http(verifications.refreshCredential(entitlement,member).credentialToken(),"dg460r_day3_ride1");
+        assertThat(rewardIndexes(parent)).as("被冲正的营业日仍占号，第三天另记一份").containsExactly(2,3);
+        assertThat(rewardIndexOf(thirdDay)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_growth_ledger WHERE customer_id=? AND change_type='earn'",
+                Integer.class,member)).isEqualTo(3);
+        assertThat(customers.findPointsByCustomerId(member).orElseThrow().keepThresholdProgress()).isEqualTo(14);
+    }
+    /** 把这些权益的营业日激活整体前移一天，模拟次日。 */
+    private void previousBusinessDay(String... entitlementIds){
+        for(String id:entitlementIds) jdbc.update("""
+            UPDATE entitlement_business_day_activations SET business_date=business_date-1,
+                business_start_at=business_start_at-interval '1 day',business_end_at=business_end_at-interval '1 day',
+                first_activated_at=first_activated_at-interval '1 day' WHERE entitlement_id=?
+            """,id);
+    }
+
+    private com.complex.platform.access.AccessActor httpActor;
+    /** 员工端门票核销屏实发形状（蛇形键、credential_type=qr、business_context 带 scenario 与 staff_id）走真实入口与授权链；返回票务核销编号。 */
+    private String http(String payload,String request) throws Exception {
+        // seed 把操作人放在安全上下文里，首个请求结束即被清掉：首次取用时留存。
+        if(httpActor==null)httpActor=(com.complex.platform.access.AccessActor)SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        String body=json.writeValueAsString(Map.of("idempotency_key","ud_"+request+"_"+key,"credential_type","qr",
+                "credential_payload",payload,"device_id",device,"point_id","ud_gate_"+key,
+                "business_context",Map.of("scenario","ticket_checkin","staff_id","gate")));
+        String response=mockMvc.perform(post("/api/v1/ticketing/verifications").with(r->{
+                    r.addHeader("X-Terminal-Type","web");
+                    return authentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(httpActor,null,
+                            List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_P0_STAFF")))).postProcessRequest(r);})
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("success"))
+            .andExpect(jsonPath("$.data.result_reason").value(org.hamcrest.Matchers.not("day_replay")))
+            .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        return json.readTree(response).path("data").path("id").asText();
+    }
+    private List<Integer> rewardIndexes(String parent){
+        return jdbc.queryForList("SELECT use_index FROM ticket_use_rewards WHERE parent_ticket_id=? AND status='pending' ORDER BY use_index",Integer.class,parent);
+    }
+    private Integer rewardIndexOf(String verification){
+        return jdbc.queryForObject("SELECT r.use_index FROM ticket_reward_uses u JOIN ticket_use_rewards r ON r.id=u.reward_id WHERE u.verification_id=?",Integer.class,verification);
     }
 
     @Test void newAdmissionCannotReuseAConsumedDynamicCredential() throws Exception {
