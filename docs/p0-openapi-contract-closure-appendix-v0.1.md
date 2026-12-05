@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.26
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.27
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1446 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1448 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2892 | 人工事件矩阵正文未覆盖 2843 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1446 | 人工任务映射正文未逐项覆盖 1440 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 886 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2896 | 人工事件矩阵正文未覆盖 2847 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1448 | 人工任务映射正文未逐项覆盖 1442 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 887 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -87,8 +87,8 @@
 | `amusement.safety_template.manage` | staff-token | project, project-amusement | 3 | replaceAmusementProjectInspectionPoints, saveAmusementSpotCheckPolicy, createAmusementSafetyTemplate | 已在权限矩阵正文出现 |
 | `amusement.safety_template.view` | staff-token | project-amusement | 1 | listAmusementSafetyTemplates | 已在权限矩阵正文出现 |
 | `amusement.session.end` | staff-token | project-amusement | 1 | endAmusementSession | OpenAPI 补充，以本附录为准 |
-| `amusement.session.manage` | staff-token | project, project-amusement | 6 | createAmusementProject, createAmusementSession, assignAmusementProjectSpace, setAmusementProjectInternalPriceItem, listAmusementProjectsWithoutSpace, listAmusementProjectsWithoutDeviceRegistry | 已在权限矩阵正文出现 |
-| `amusement.session.view` | staff-token | project-amusement | 5 | listAmusementProjects, listAmusementProjectStatusBoard, listAmusementSessions, listAmusementSessionEndings, listAmusementSessionFollowups | 已在权限矩阵正文出现 |
+| `amusement.session.manage` | staff-token | project, project-amusement | 7 | createAmusementProject, createAmusementSession, assignAmusementProjectSpace, setAmusementProjectInternalPriceItem, requestAmusementProjectMerchantChange, listAmusementProjectsWithoutSpace, listAmusementProjectsWithoutDeviceRegistry | 已在权限矩阵正文出现 |
+| `amusement.session.view` | staff-token | project, project-amusement | 6 | listAmusementProjects, listAmusementProjectStatusBoard, listAmusementSessions, listAmusementProjectMerchantChangeRequests, listAmusementSessionEndings, listAmusementSessionFollowups | 已在权限矩阵正文出现 |
 | `amusement.verification.execute` | staff-token | project-amusement-point | 2 | createAmusementVerification, createAmusementExitVerification | 已在权限矩阵正文出现 |
 | `amusement.verification.view` | staff-token | project-amusement | 3 | listAmusementVerifications, listAmusementCountReleases, listAmusementCapacitySnapshots | 已在权限矩阵正文出现 |
 | `amusement.waiver.acknowledge` | staff-token | project-amusement | 1 | acknowledgeAmusementSafetyNotice | OpenAPI 补充，以本附录为准 |
@@ -631,6 +631,8 @@
 | `amusement.project_space.assigned` | success | `assignAmusementProjectSpace` | `PUT` | `/api/v1/amusement/projects/{id}/space` | AMU-游乐安全 | `amusement.session.manage` | 接口级事件，以本附录为准 |
 | `amusement.project.internal_price_ref.update_failed` | failure | `setAmusementProjectInternalPriceItem` | `PUT` | `/api/v1/amusement/projects/{id}/internal-price-item` | AMU-游乐安全 | `amusement.session.manage` | 接口级事件，以本附录为准 |
 | `amusement.project.internal_price_ref.updated` | success | `setAmusementProjectInternalPriceItem` | `PUT` | `/api/v1/amusement/projects/{id}/internal-price-item` | AMU-游乐安全 | `amusement.session.manage` | 接口级事件，以本附录为准 |
+| `amusement.project.merchant_change.request_failed` | failure | `requestAmusementProjectMerchantChange` | `POST` | `/api/v1/amusement/projects/{id}/merchant-change-requests` | AMU-游乐安全 | `amusement.session.manage` | 接口级事件，以本附录为准 |
+| `amusement.project.merchant_change.requested` | success | `requestAmusementProjectMerchantChange` | `POST` | `/api/v1/amusement/projects/{id}/merchant-change-requests` | AMU-游乐安全 | `amusement.session.manage` | 接口级事件，以本附录为准 |
 | `amusement.project.resumed` | success | `confirmAmusementMaintenanceResume` | `POST` | `/api/v1/amusement/maintenance-records/{id}/confirm-resume` | AMU-游乐安全 | `amusement.maintenance.confirm` | 接口级事件，以本附录为准 |
 | `amusement.queue_entry.create` | success | `createAmusementQueueEntry` | `POST` | `/api/v1/amusement/queue-entries` | AMU-游乐安全 | `amusement.queue.manage` | 接口级事件，以本附录为准 |
 | `amusement.queue_entry.create_failed` | failure | `createAmusementQueueEntry` | `POST` | `/api/v1/amusement/queue-entries` | AMU-游乐安全 | `amusement.queue.manage` | 接口级事件，以本附录为准 |
@@ -670,11 +672,13 @@
 | `amusement.session.end_completed` | success | `endAmusementSession` | `POST` | `/api/v1/amusement/sessions/{id}/end` | AMU-游乐安全 | `amusement.session.end` | 接口级事件，以本附录为准 |
 | `amusement.session.end_failed` | failure | `endAmusementSession` | `POST` | `/api/v1/amusement/sessions/{id}/end` | AMU-游乐安全 | `amusement.session.end` | 接口级事件，以本附录为准 |
 | `amusement.session.view_failed` | failure | `listAmusementCountReleases` | `GET` | `/api/v1/amusement/count-releases` | AMU-游乐安全 | `amusement.verification.view` | 接口级事件，以本附录为准 |
+| `amusement.session.view_failed` | failure | `listAmusementProjectMerchantChangeRequests` | `GET` | `/api/v1/amusement/projects/{id}/merchant-change-requests` | AMU-游乐安全 | `amusement.session.view` | 接口级事件，以本附录为准 |
 | `amusement.session.view_failed` | failure | `listAmusementProjects` | `GET` | `/api/v1/amusement/projects` | AMU-游乐安全 | `amusement.session.view` | 接口级事件，以本附录为准 |
 | `amusement.session.view_failed` | failure | `listAmusementSessionEndings` | `GET` | `/api/v1/amusement/sessions/{id}/endings` | AMU-游乐安全 | `amusement.session.view` | 接口级事件，以本附录为准 |
 | `amusement.session.view_failed` | failure | `listAmusementSessionFollowups` | `GET` | `/api/v1/amusement/sessions/{id}/followups` | AMU-游乐安全 | `amusement.session.view` | 接口级事件，以本附录为准 |
 | `amusement.session.view_failed` | failure | `listAmusementSessions` | `GET` | `/api/v1/amusement/sessions` | AMU-游乐安全 | `amusement.session.view` | 接口级事件，以本附录为准 |
 | `amusement.session.viewed` | success | `listAmusementCountReleases` | `GET` | `/api/v1/amusement/count-releases` | AMU-游乐安全 | `amusement.verification.view` | 接口级事件，以本附录为准 |
+| `amusement.session.viewed` | success | `listAmusementProjectMerchantChangeRequests` | `GET` | `/api/v1/amusement/projects/{id}/merchant-change-requests` | AMU-游乐安全 | `amusement.session.view` | 接口级事件，以本附录为准 |
 | `amusement.session.viewed` | success | `listAmusementProjects` | `GET` | `/api/v1/amusement/projects` | AMU-游乐安全 | `amusement.session.view` | 接口级事件，以本附录为准 |
 | `amusement.session.viewed` | success | `listAmusementSessionEndings` | `GET` | `/api/v1/amusement/sessions/{id}/endings` | AMU-游乐安全 | `amusement.session.view` | 接口级事件，以本附录为准 |
 | `amusement.session.viewed` | success | `listAmusementSessionFollowups` | `GET` | `/api/v1/amusement/sessions/{id}/followups` | AMU-游乐安全 | `amusement.session.view` | 接口级事件，以本附录为准 |
@@ -3449,6 +3453,7 @@
 | AMU-游乐安全 | `listAmusementParkWideFaultActions` | `GET` | `/api/v1/amusement/park-wide-faults/{fault_id}/actions` | 查询全园故障状态留痕 | `amusement.park_fault.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AMU-游乐安全 | `listAmusementParkWideFaults` | `GET` | `/api/v1/amusement/park-wide-faults` | 查询全园故障状态记录 | `amusement.park_fault.view` | `amusement.park_fault.viewed` / `not_applicable` | web | operation 级补充 |
 | AMU-游乐安全 | `listAmusementProjectEntitlements` | `GET` | `/api/v1/amusement/projects/{id}/entitlements` | 查询游乐项目可用权益绑定 | `amusement.project_entitlement.manage` | `amusement.project_entitlement.viewed` / `amusement.project_entitlement.view_failed` | web | operation 级补充 |
+| AMU-游乐安全 | `listAmusementProjectMerchantChangeRequests` | `GET` | `/api/v1/amusement/projects/{id}/merchant-change-requests` | 查看游乐项目改正所属商户申请 | `amusement.session.view` | `amusement.session.viewed` / `amusement.session.view_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `listAmusementProjects` | `GET` | `/api/v1/amusement/projects` | 查询游乐项目 | `amusement.session.view` | `amusement.session.viewed` / `amusement.session.view_failed` | web, staff_work_phone, kiosk | operation 级补充 |
 | AMU-游乐安全 | `listAmusementProjectStatusBoard` | `GET` | `/api/v1/amusement/projects/status-board` | 查看游乐设施状态看板 | `amusement.session.view` | `amusement.status_board.viewed` / `amusement.status_board.view_failed` | web, kiosk | operation 级补充 |
 | AMU-游乐安全 | `listAmusementProjectsWithoutDeviceRegistry` | `GET` | `/api/v1/amusement/projects/without-device-registry` | 待建档（无在役设备档案）的游乐项目清单 | `amusement.session.manage` | `amusement.device_registry_backlog.viewed` / `amusement.device_registry_backlog.view_failed` | web | operation 级补充 |
@@ -3470,6 +3475,7 @@
 | AMU-游乐安全 | `removeAmusementProjectEntitlement` | `POST` | `/api/v1/amusement/projects/{id}/entitlements/{entitlementType}/remove` | 解除游乐项目权益绑定 | `amusement.project_entitlement.manage` | `amusement.project_entitlement.changed` / `amusement.project_entitlement.change_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `replaceAmusementProjectInspectionPoints` | `PUT` | `/api/v1/amusement/projects/{id}/inspection-points` | 整份替换游乐项目巡检点位清单 | `amusement.safety_template.manage` | `amusement.inspection_points.configured` / `amusement.inspection_points.configure_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `requestAmusementDeviceClassChange` | `POST` | `/api/v1/amusement/projects/{id}/devices/{device_id}/classification-changes` | 申请变更游乐设备分级（经工程或安全复核后生效） | `amusement.device.manage` | `amusement.device_class.change_submitted` / `amusement.device_class.change_failed` | web | operation 级补充 |
+| AMU-游乐安全 | `requestAmusementProjectMerchantChange` | `POST` | `/api/v1/amusement/projects/{id}/merchant-change-requests` | 申请改正游乐项目所属商户(须审批生效) | `amusement.session.manage` | `amusement.project.merchant_change.requested` / `amusement.project.merchant_change.request_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `requestDeleteAmusementProjectEntitlement` | `POST` | `/api/v1/amusement/projects/{id}/entitlements/{entitlementType}/delete-request` | 发起游乐项目权益绑定删除申请 | `amusement.project_entitlement.manage` | `amusement.project_entitlement.changed` / `amusement.project_entitlement.change_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `saveAmusementSpotCheckPolicy` | `PUT` | `/api/v1/amusement/spot-check-policies/{project_id}` | 配置营业中抽检间隔及上下限（按综合体项目，最高权限本人） | `amusement.safety_template.manage` | `amusement.spot_check_policy.updated` / `amusement.spot_check_policy.update_failed` | web | operation 级补充 |
 | AMU-游乐安全 | `setAmusementProjectInternalPriceItem` | `PUT` | `/api/v1/amusement/projects/{id}/internal-price-item` | 游乐项目引用内部结算价目录条目 | `amusement.session.manage` | `amusement.project.internal_price_ref.updated` / `amusement.project.internal_price_ref.update_failed` | web | operation 级补充 |

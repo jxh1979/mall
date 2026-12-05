@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -14,6 +14,7 @@ import com.complex.platform.evidence.EvidenceEventService;
 import com.complex.platform.governance.review.SupervisorReviewApprovalRequest;
 import com.complex.platform.governance.review.SupervisorReviewRepository;
 import com.complex.platform.governance.review.SupervisorReviewService;
+import com.complex.platform.support.PaymentConfirmationFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -234,6 +235,44 @@ class InventoryTransferOrderProjectJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT status FROM inventory_transfer_orders WHERE id=?", String.class, id)).isEqualTo("created");
     }
 
+    // 第十八批 DA 段第 436 条 436-R1（第十八批裁决 18「之后办理、赔偿应付、逾期工单都按单上的项目」；BSM:1753「每笔流转结算进应收应付台账，按主体、来源查询」；
+    // 第十八批裁决 55「所有应付都先走付款确认」）：借调买断收货挂的货款应付（借入方 m 应付借出方）记单上的项目 B——只在 B 的非商户财务在应收应付台账里看得到、
+    // 付款确认通过后登记付款得了，只在 A 的看不到。修复前红：应付不带项目，B 的财务列表里没有、登记付款 403 CROSS_PROJECT_FORBIDDEN
+    @Test
+    void lendingPurchasePayableIsBookedInTheOrderProject() throws Exception {
+        jdbc.update("INSERT INTO role_permissions(role_id,permission_code) SELECT ?,permission_code FROM permissions WHERE permission_code IN('finance.ar_ap.view','finance.payment.register')",
+                "role_r18a_" + suffix);
+        String liquor = "item_r18a_liq_" + suffix;
+        String warehouse = "wh_r18a_b_" + suffix;
+        String shelf = "loc_r18a_b_" + suffix;
+        jdbc.update("INSERT INTO inventory_items(id,item_name,item_type,unit,min_quantity,status,merchant_id,created_at,updated_at) VALUES(?,'出让方酒水','liquor','瓶',0,'active',?,now(),now())", liquor, lender);
+        repository.atomicIncreaseStockBalance(liquor, location, 10, "bal_r18a_liq_" + suffix, lender, null, projectA);
+        jdbc.update("INSERT INTO warehouses(id,project_id,warehouse_type,name,status,merchant_id) VALUES(?,?,'main','B 门店仓','active',?)", warehouse, projectB, merchant);
+        jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?)", shelf, warehouse);
+        String id = id(create(admin, """
+                {"idempotency_key":"%s","transfer_type":"lending","lending_mode":"purchase","from_owner_type":"merchant","from_owner_id":"%s",
+                 "to_owner_type":"merchant","to_owner_id":"%s","from_location_id":"%s","project_id":"%s",
+                 "lines":[{"item_id":"%s","quantity":4,"unit_price_cent":250,"trace_codes":[]}]}
+                """.formatted(key(), lender, merchant, location, projectB, liquor)).andExpect(status().isOk()));
+        call(lenderStaff, id, "ship", "{}").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("shipped"));
+        call(storeB, id, "receive", "{\"warehouse_id\":\"" + warehouse + "\",\"location_id\":\"" + shelf + "\",\"scanned_trace_codes\":[],"
+                + "\"lines\":[{\"line_id\":\"" + id + "_l0\",\"item_id\":\"" + item + "\"}]}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("received"));
+
+        String payable = "arap_trf_" + id;
+        assertThat(jdbc.queryForMap("SELECT project_id,merchant_id,counterparty_id,source_type FROM ar_ap_items WHERE id=?", payable))
+                .containsEntry("project_id", projectB).containsEntry("merchant_id", merchant)
+                .containsEntry("counterparty_id", lender).containsEntry("source_type", "inventory_transfer");
+        assertThat(arApListed(staffB, id)).contains(payable);
+        assertThat(arApListed(staffA, id)).doesNotContain(payable);
+
+        PaymentConfirmationFixture.approvedArAp(jdbc, payable);
+        mockMvc.perform(post("/api/v1/finance/ar-ap-items/" + payable + "/payments").with(staffB).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"" + key() + "\",\"amount_cent\":1000,\"payment_method\":\"bank_transfer\",\"bank_flow_ref\":\"FLOW-r18a-" + suffix + "\"}"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT unpaid_amount_cent FROM ar_ap_items WHERE id=?", Long.class, payable)).isZero();
+    }
+
     // ── 夹具 ──
 
     private String supplyBody(String to, String project) {
@@ -267,6 +306,12 @@ class InventoryTransferOrderProjectJdbcIntegrationTests {
     private List<String> listed(RequestPostProcessor who) throws Exception {
         return JsonPath.read(mockMvc.perform(get(BASE).with(who)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.items[*].id");
+    }
+
+    /** 后台应收应付台账按单号搜（蛇形键）：返回列出的款项编号。 */
+    private List<String> arApListed(RequestPostProcessor who, String orderId) throws Exception {
+        return JsonPath.read(mockMvc.perform(get("/api/v1/finance/ar-ap-items?keyword=ARAP-TRF-" + orderId + "&page=1&size=20").with(who))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.items[*].id");
     }
 
     private ResultActions read(RequestPostProcessor who, String id) throws Exception {

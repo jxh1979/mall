@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.access.AuditDataWindow;
@@ -969,7 +969,7 @@ class JdbcAmusementRepository implements AmusementRepository {
         return jdbcTemplate.query("""
                 SELECT id, project_id, session_id, credential_payload, device_id, staff_id,
                        verification_result, failure_reason, evidence_attachment_ids, created_at, verified_people,
-                       direction, released_at, entry_verification_id, entitlement_id, location_point_id
+                       direction, released_at, entry_verification_id, entitlement_id, location_point_id, merchant_id
                   FROM amusement_verifications
                  WHERE entitlement_id = :entitlement_id
                    AND direction = 'entry'
@@ -987,7 +987,7 @@ class JdbcAmusementRepository implements AmusementRepository {
         return jdbcTemplate.query("""
                 SELECT id, project_id, session_id, credential_payload, device_id, staff_id,
                        verification_result, failure_reason, evidence_attachment_ids, created_at, verified_people,
-                       direction, released_at, entry_verification_id, entitlement_id, location_point_id
+                       direction, released_at, entry_verification_id, entitlement_id, location_point_id, merchant_id
                   FROM amusement_verifications
                  WHERE entitlement_id = :entitlement_id
                    AND direction = 'exit'
@@ -1003,7 +1003,7 @@ class JdbcAmusementRepository implements AmusementRepository {
         return jdbcTemplate.query("""
                 SELECT id, project_id, session_id, credential_payload, device_id, staff_id,
                        verification_result, failure_reason, evidence_attachment_ids, created_at, verified_people,
-                       direction, released_at, entry_verification_id, entitlement_id, location_point_id
+                       direction, released_at, entry_verification_id, entitlement_id, location_point_id, merchant_id
                   FROM amusement_verifications
                  WHERE entry_verification_id = :entry_id
                    AND direction = 'exit'
@@ -1269,16 +1269,19 @@ class JdbcAmusementRepository implements AmusementRepository {
 
     @Override
     public AmusementVerificationRecord saveVerification(AmusementVerificationRecord verification) {
+        // 第十八批 DA 段第 435 条（第十八批裁决 99②「只管改了以后新发生的核销和结算，之前的不动」）：merchant_id 记落库时项目的所属商户，
+        // 改正所属商户后改前的核销仍归原商户。
         jdbcTemplate.update("""
                 INSERT INTO amusement_verifications (
                     id, project_id, session_id, credential_payload, device_id, staff_id,
                     verification_result, failure_reason, evidence_attachment_ids, created_at, verified_people,
-                    direction, released_at, entry_verification_id, entitlement_id, location_point_id
+                    direction, released_at, entry_verification_id, entitlement_id, location_point_id, merchant_id
                 )
                 VALUES (
                     :id, :project_id, :session_id, :credential_payload, :device_id, :staff_id,
                     :verification_result, :failure_reason, CAST(:evidence_attachment_ids AS jsonb), :created_at, :verified_people,
-                    :direction, :released_at, :entry_verification_id, :entitlement_id, :location_point_id
+                    :direction, :released_at, :entry_verification_id, :entitlement_id, :location_point_id,
+                    (SELECT merchant_id FROM amusement_projects WHERE id = :project_id)
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     verification_result = EXCLUDED.verification_result,
@@ -1294,7 +1297,7 @@ class JdbcAmusementRepository implements AmusementRepository {
         return jdbcTemplate.query("""
                 SELECT id, project_id, session_id, credential_payload, device_id, staff_id,
                        verification_result, failure_reason, evidence_attachment_ids, created_at, verified_people,
-                       direction, released_at, entry_verification_id, entitlement_id, location_point_id
+                       direction, released_at, entry_verification_id, entitlement_id, location_point_id, merchant_id
                   FROM amusement_verifications
                  ORDER BY created_at DESC, id
                 """, rowMapper::mapVerification);
@@ -1305,9 +1308,9 @@ class JdbcAmusementRepository implements AmusementRepository {
         return jdbcTemplate.query("""
                 SELECT id, project_id, session_id, credential_payload, device_id, staff_id,
                        verification_result, failure_reason, evidence_attachment_ids, created_at, verified_people,
-                       direction, released_at, entry_verification_id, entitlement_id, location_point_id
+                       direction, released_at, entry_verification_id, entitlement_id, location_point_id, merchant_id
                   FROM amusement_verifications
-                 WHERE project_id IN (SELECT id FROM amusement_projects WHERE merchant_id = :merchant_id)
+                 WHERE merchant_id = :merchant_id
                  ORDER BY created_at DESC, id
                 """, Map.of("merchant_id", merchantId), rowMapper::mapVerification);
     }
@@ -1315,19 +1318,20 @@ class JdbcAmusementRepository implements AmusementRepository {
     @Override
     public List<AmusementVerificationListItem> listVerificationItems(AmusementVerificationQuery query, String merchantId) {
         // 阶段3 只读：核销记录本体 + 反查关联通票号（LEFT JOIN，未分流记录为 null）。
-        // merchant scope 沿用同域范式：租户视角加 project_id IN (SELECT ... WHERE merchant_id=:merchant_id)。
+        // merchant scope：租户视角比核销当时记下的商户 av.merchant_id（第十八批 DA 段第 435 条，第十八批裁决 99②：改正所属商户后改前的核销仍归原商户）。
         StringBuilder sql = new StringBuilder("""
                 SELECT av.id, av.project_id, av.session_id, av.device_id, av.staff_id,
                        av.verification_result, av.verified_people, av.direction, av.created_at,
-                       av.released_at, av.entry_verification_id, av.entitlement_id, av.location_point_id,
-                       tv.verification_no AS linked_ticket_no
+                       av.released_at, av.entry_verification_id, av.entitlement_id, av.location_point_id, av.merchant_id,
+                       tv.verification_no AS linked_ticket_no, ap.project_name
                   FROM amusement_verifications av
                   LEFT JOIN ticket_verifications tv ON tv.amusement_verification_id = av.id
+                  LEFT JOIN amusement_projects ap ON ap.id = av.project_id
                  WHERE 1 = 1
                 """);
         MapSqlParameterSource params = new MapSqlParameterSource();
         if (merchantId != null && !merchantId.isBlank()) {
-            sql.append(" AND av.project_id IN (SELECT id FROM amusement_projects WHERE merchant_id = :merchant_id)");
+            sql.append(" AND av.merchant_id = :merchant_id");
             params.addValue("merchant_id", merchantId);
         }
         if (query.projectId() != null) {

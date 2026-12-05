@@ -1,17 +1,20 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.amusement.AmusementBusinessDayService;
+import com.complex.platform.amusement.AmusementBusinessDayTestFixture;
 import com.complex.platform.amusement.AmusementRepository;
 import com.complex.platform.amusement.AmusementSessionLifecycleService;
+import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.governance.review.SupervisorReviewService;
 import com.complex.platform.settlement.AmusementDomainSettlement;
@@ -35,6 +38,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
  * 第十八批 BR 段第 357 条 357-R2（BSM:753「游乐公司再按已批准的内部结算价或域内规则，与实际提供服务的游乐商户结算。」；BSM:1689「通票权益核销后才按所属域的
@@ -71,7 +75,10 @@ class AmusementDomainSettlementJdbcIntegrationTests {
     @AfterEach void cleanup(){
         try {
             if(f!=null)jdbc.update("DELETE FROM amusement_domain_settlement_lines WHERE amusement_project_id=?",f.project());
-            for(var ticket:seeded)AmusementTicketJdbcFixture.cleanupTicket(jdbc,ticket);
+            // 后种的票可能引用首张票的模板（435 用例），倒序删；改正所属商户申请引用项目，先删。
+            for(var ticket:seeded.reversed())AmusementTicketJdbcFixture.cleanupTicket(jdbc,ticket);
+            if(f!=null)jdbc.update("DELETE FROM amusement_project_merchant_change_requests WHERE amusement_project_id=?",f.project());
+            jdbc.update("DELETE FROM contracts WHERE id IN (?, ?)","ctr_"+merchant,"ctr_ads_n_"+s);
             if(f!=null)AmusementTicketJdbcFixture.cleanupProject(jdbc,f);
         } finally {SecurityContextHolder.clearContext();}
     }
@@ -158,6 +165,69 @@ class AmusementDomainSettlementJdbcIntegrationTests {
         assertThat(used(next)).isEqualTo(1);
     }
 
+    /**
+     * 第十八批 DA 段第 435 条（第十八批裁决 99②「只管改了以后新发生的核销和结算，之前的不动」）：原商户员工核销一张权益（模板指定本项目、提供方＝原商户），
+     * 域内结算行记原商户；最高权限经真实接口改正所属商户（本人提交直接生效、原引用的内部结算价清掉），平台管理员按新商户重新引用；新商户员工核同模板出的
+     * 另一张权益 200，结算行记新商户、新条目；原商户员工再核 403；撤销改前那笔，冲减行仍记原商户。修复前新商户员工被 403 CROSS_MERCHANT_FORBIDDEN：状态断言红。
+     * 改后那笔的票务核销记录按核销当时的商户记新商户（推出项 §6 第 1 题）：原商户账号冲正 403 CROSS_MERCHANT_FORBIDDEN，新商户账号冲正 200、冲减行记新商户
+     * （两家商户账号测试内授予 ticket.verify.reverse，各有经营范围不限的生效合同以过合同准入闸）。修复前票务核销记录记出票时的提供方（原商户）：原商户冲正得 200，状态断言红。
+     * 新商户员工扫改前售出的那张票、因没有开放场次被规则拒绝（409 AMUSEMENT_NO_OPEN_SESSION），另落的 rejected 票务核销记录同样按核销当时的商户记新商户
+     * （推出项 §6 第 1 题）。修复前记出票时的提供方（原商户）：merchant_id 断言红。
+     */
+    @Test void merchantChangeOnlyAffectsLaterSettlements() throws Exception {
+        String v1=seed(true);
+        String successor="ads_n_"+s,successorCode="sku_ads_n_"+s;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, project_id, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'amusement', ?, 'active', now(), now())",successor,"游乐域内结算接手商户"+s,f.complex());
+        jdbc.update("INSERT INTO internal_price_catalog (id, item_code, merchant_id, category, item_name, price_cent, status, is_draft, updated_by,"
+                + " created_at, updated_at) VALUES (?, ?, ?, 'service', '游乐域内结算接手条目', 4000, 'active', FALSE, 'seed_435', now(), now())",
+                successorCode+"_v1",successorCode,successor);
+        var next=AmusementTicketJdbcFixture.anotherTicket(jdbc,f,3,"per_use");seeded.add(next);
+        jdbc.update("UPDATE entitlement_templates SET amusement_project_id=?, merchant_id=? WHERE id=?",f.project(),merchant,f.template());
+        jdbc.update("UPDATE issued_entitlements SET entitlement_template_id=?, merchant_id=? WHERE id IN (?, ?)",f.template(),merchant,
+                f.entitlement(),next.entitlement());
+        AccessActor original=account(merchant,"verification.execute","amusement.verification.execute","ticket.verify.reverse");
+        AccessActor taker=account(successor,"verification.execute","amusement.verification.execute","ticket.verify.reverse");
+
+        String before=admit(original,f,"m435_before");
+        assertThat(lines(f.project())).containsExactly("settled/3000/"+merchant+"/"+payer()+"/"+v1);
+
+        as(master(),post("/api/v1/amusement/projects/"+f.project()+"/merchant-change-requests"),Map.of("idempotency_key","ads_m435_"+s,
+                "merchant_id",successor,"reason","原商户退场换接手商户")).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("approved"));
+        as(account(null,"amusement.session.manage"),put("/api/v1/amusement/projects/"+f.project()+"/internal-price-item"),
+                Map.of("idempotency_key","ads_m435p_"+s,"catalog_item_code",successorCode)).andExpect(status().isOk());
+
+        String after=admit(taker,next,"m435_after");
+        assertThat(jdbc.queryForObject("SELECT kind||'/'||amount_cent||'/'||provider_merchant_id||'/'||price_catalog_entry_id"
+                + " FROM amusement_domain_settlement_lines WHERE verification_id=?",String.class,after))
+                .isEqualTo("settled/4000/"+successor+"/"+successorCode+"_v1");
+        http(original,f,"m435_again").andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("CROSS_MERCHANT_FORBIDDEN"));
+
+        as(actor,"/api/v1/ticketing/verifications/"+before+"/reverse",Map.of("idempotency_key","ads_m435r_"+s,"reason","复核误刷入场"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForList("SELECT kind||'/'||amount_cent||'/'||provider_merchant_id||'/'||price_catalog_entry_id"
+                + " FROM amusement_domain_settlement_lines WHERE verification_id=? ORDER BY kind DESC",String.class,before))
+                .containsExactly("settled/3000/"+merchant+"/"+v1,"reversed/-3000/"+merchant+"/"+v1);
+
+        for(String m:List.of(merchant,successor))
+            jdbc.update("INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,"
+                    + " lifecycle_status, allowed_business_scope, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'effective', '[]'::jsonb, now(), now())",
+                    "ctr_"+m,m,"cs_"+m,"ss_"+m,LocalDate.now().minusDays(1),LocalDate.now().plusDays(1));
+        as(original,"/api/v1/ticketing/verifications/"+after+"/reverse",Map.of("idempotency_key","ads_m435ra_"+s,"reason","复核误刷入场"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("CROSS_MERCHANT_FORBIDDEN"));
+        as(taker,"/api/v1/ticketing/verifications/"+after+"/reverse",Map.of("idempotency_key","ads_m435rb_"+s,"reason","复核误刷入场"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT merchant_id FROM ticket_verifications WHERE id=?",String.class,after)).isEqualTo(successor);
+        assertThat(jdbc.queryForList("SELECT kind||'/'||amount_cent||'/'||provider_merchant_id||'/'||price_catalog_entry_id"
+                + " FROM amusement_domain_settlement_lines WHERE verification_id=? ORDER BY kind DESC",String.class,after))
+                .containsExactly("settled/4000/"+successor+"/"+successorCode+"_v1","reversed/-4000/"+successor+"/"+successorCode+"_v1");
+
+        jdbc.update("UPDATE amusement_sessions SET start_time=now()-interval '2 hours',end_time=now()-interval '1 hour' WHERE id=?",f.session());
+        http(taker,f,"m435_rejected").andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("AMUSEMENT_NO_OPEN_SESSION"));
+        assertThat(jdbc.queryForList("SELECT result_reason||'/'||merchant_id FROM ticket_verifications WHERE entitlement_id=? AND status='rejected'",
+                String.class,f.entitlement())).containsExactly("amusement_no_open_session/"+successor);
+    }
+
     // ---------- 夹具 ----------
 
     /** 种项目并交给游乐商户经营；referenced 时项目引用该商户 3000 分的已生效目录条目。返回生效目录行 id。 */
@@ -194,21 +264,46 @@ class AmusementDomainSettlementJdbcIntegrationTests {
                 Instant.now().plusSeconds(86400),null,null,null,f.complex(),f.parent(),compensationItemId);
     }
 
+    /** 夹具综合体的后台账号（中文角色名）：merchantId 非空为该游乐商户的员工，为空为平台管理员。 */
+    private AccessActor account(String merchantId,String... permissions){
+        String id=AmusementBusinessDayTestFixture.actor(jdbc,f.complex(),List.of(permissions));
+        String type=merchantId==null?"platform_admin":"staff";
+        jdbc.update("UPDATE access_users SET account_type=?, merchant_id=? WHERE id=?",type,merchantId,id);
+        return new AccessActor(id,id,type,f.complex(),merchantId,"active");
+    }
+
+    /** 持授权 U 盘密钥的最高权限本人（生产会话形状）。 */
+    private AccessActor master(){
+        return new AccessActor(SessionIssuer.MASTER_USER_ID,SessionIssuer.MASTER_USERNAME,SessionIssuer.MASTER_ACCOUNT_TYPE,"platform-company",null,"active");
+    }
+
     /** 员工端门票核销屏实发形状入场，返回票务核销记录号。 */
     private String admit(AmusementTicketJdbcFixture.Data ticket,String request) throws Exception {
-        String body=http(ticket,request).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("success"))
+        return admit(actor,ticket,request);
+    }
+
+    private String admit(AccessActor who,AmusementTicketJdbcFixture.Data ticket,String request) throws Exception {
+        String body=http(who,ticket,request).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("success"))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         return JSON.readTree(body).path("data").path("id").asText();
     }
 
     private ResultActions http(AmusementTicketJdbcFixture.Data ticket,String request) throws Exception {
-        return as(actor,"/api/v1/ticketing/verifications",Map.of("idempotency_key","ads_"+request+"_"+ticket.code(),"credential_type","qr",
+        return http(actor,ticket,request);
+    }
+
+    private ResultActions http(AccessActor who,AmusementTicketJdbcFixture.Data ticket,String request) throws Exception {
+        return as(who,"/api/v1/ticketing/verifications",Map.of("idempotency_key","ads_"+request+"_"+ticket.code(),"credential_type","qr",
                 "credential_payload",ticket.code(),"device_id",f.device(),"point_id",f.point(),
                 "business_context",Map.of("scenario","ticket_checkin","staff_id","gate")));
     }
 
     private ResultActions as(AccessActor who,String path,Map<String,?> body) throws Exception {
-        return mockMvc.perform(post(path).with(r->{
+        return as(who,post(path),body);
+    }
+
+    private ResultActions as(AccessActor who,MockHttpServletRequestBuilder request,Map<String,?> body) throws Exception {
+        return mockMvc.perform(request.with(r->{
                     r.addHeader("X-Terminal-Type","web");
                     return authentication(new UsernamePasswordAuthenticationToken(who,null,
                             List.of(new SimpleGrantedAuthority("ROLE_P0_STAFF")))).postProcessRequest(r);})

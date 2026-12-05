@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -67,6 +67,8 @@ final class ServerModuleRoutes {
                     // 409-R2：软上限处置方式只有项目与场次页调（工作手机检修屏读设备列表不受本表约束）。
                     Map.entry("/api/v1/amusement/projects/{id}/devices", "amusement"),
                     Map.entry("/api/v1/amusement/projects/{projectId}/over-capacity-policy", "amusement"),
+                    // 第十八批 DA 段 435：改正所属商户只有项目与场次页调。
+                    Map.entry("/api/v1/amusement/projects/{id}/merchant-change-requests", "amusement"),
                     Map.entry("/api/v1/bar-business-day-configs", "amusement"),
                     Map.entry("/api/v1/audit", "audit"),
                     Map.entry("/api/v1/security/export-files", "audit"),

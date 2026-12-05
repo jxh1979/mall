@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -132,7 +132,7 @@ public class AmusementService {
                 "amusement.session.view_failed",
                 "amusement.session.view",
                 "amusement_project",
-                () -> visibleProjectRows(repository.listProjects(), AmusementProjectRecord::id, "amusement.session.view")
+                () -> visibleProjectRows(repository.listProjects(), AmusementProjectRecord::id, "amusement.session.view", null)
         );
     }
 
@@ -147,7 +147,7 @@ public class AmusementService {
     public PageResponse<AmusementProjectStatusRecord> listProjectStatusBoard() {
         Map<String, Object> metadata = terminalDeviceService == null ? new java.util.HashMap<>() : terminalDeviceService.terminalTraceMetadata();
         try {
-            List<AmusementProjectRecord> projects = visibleProjectRows(repository.listProjects(), AmusementProjectRecord::id, "amusement.session.view");
+            List<AmusementProjectRecord> projects = visibleProjectRows(repository.listProjects(), AmusementProjectRecord::id, "amusement.session.view", null);
             Map<String, Integer> occupied = new java.util.HashMap<>();
             repository.listCapacitySnapshots(authorizationService.currentActor().merchantId()).stream()
                     .filter(row -> "project".equals(row.dimension()))
@@ -993,7 +993,7 @@ public class AmusementService {
                     // 第十八批 E 段 20-R4（治理地图第 659 行「一个商户在两个或更多项目中有经营的，看到的是每一个项目内他经营的商户」）：商户账号只按商户取，不再限本人项目
                     return visibleProjectRows(repository.listSessionsScoped(reach.platformAdmin() || merchant != null,
                                     reach.organizationIds(), merchant),
-                            AmusementSessionRecord::projectId, reach, merchant);
+                            AmusementSessionRecord::projectId, reach, merchant, null);
                 }
         );
     }
@@ -1021,7 +1021,8 @@ public class AmusementService {
                 "amusement.verification.view_failed",
                 "amusement.verification.view",
                 "amusement_verification",
-                () -> visibleProjectRows(repository.listVerifications(), AmusementVerificationRecord::projectId, "amusement.verification.view")
+                () -> visibleProjectRows(repository.listVerifications(), AmusementVerificationRecord::projectId, "amusement.verification.view",
+                        AmusementVerificationRecord::merchantId)
         );
     }
 
@@ -1033,7 +1034,7 @@ public class AmusementService {
                 "amusement.verification.view",
                 "amusement_verification",
                 () -> visibleProjectRows(repository.listVerificationItems(query, authorizationService.currentActor().merchantId()),
-                        AmusementVerificationListItem::projectId, "amusement.verification.view")
+                        AmusementVerificationListItem::projectId, "amusement.verification.view", AmusementVerificationListItem::merchantId)
         );
     }
 
@@ -1046,23 +1047,26 @@ public class AmusementService {
                 "amusement_capacity_snapshot",
                 () -> visibleProjectRows(repository.listCapacitySnapshots(authorizationService.currentActor().merchantId()).stream()
                         .filter(row -> "project".equals(row.dimension())).toList(),
-                        AmusementCapacitySnapshotRecord::projectId, "amusement.verification.view")
+                        AmusementCapacitySnapshotRecord::projectId, "amusement.verification.view", null)
         );
     }
 
-    private <T> List<T> visibleProjectRows(List<T> rows, Function<T, String> projectId, String permission) {
+    private <T> List<T> visibleProjectRows(List<T> rows, Function<T, String> projectId, String permission, Function<T, String> rowMerchant) {
         authorizationService.requirePermission(permission);
         var actor = authorizationService.currentActor();
         var reach = authorizationService.projectReach(actor, permission);
-        return visibleProjectRows(rows, projectId, reach, trimToNull(actor.merchantId()));
+        return visibleProjectRows(rows, projectId, reach, trimToNull(actor.merchantId()), rowMerchant);
     }
 
     private <T> List<T> visibleProjectRows(List<T> rows, Function<T, String> projectId,
-            AuthorizationService.ProjectReach reach, String merchant) {
+            AuthorizationService.ProjectReach reach, String merchant, Function<T, String> rowMerchant) {
         Map<String, Boolean> visible = new java.util.HashMap<>();
-        return rows.stream().filter(row -> visible.computeIfAbsent(projectId.apply(row), id -> {
+        // 第十八批 DA 段第 435 条（第十八批裁决 99②「只管改了以后新发生的核销和结算，之前的不动」）：传了 rowMerchant（核销记录）的，
+        // 商户账号比行上记下的核销当时商户，不比项目现在的所属商户；其余记录照旧跟项目现商户。
+        return rows.stream().filter(row -> (rowMerchant == null || merchant == null || merchant.equals(rowMerchant.apply(row)))
+                && visible.computeIfAbsent(projectId.apply(row), id -> {
             var project = repository.findProjectById(id).orElse(null);
-            if (project == null || (merchant != null && !merchant.equals(project.merchantId()))) return false;
+            if (project == null || (rowMerchant == null && merchant != null && !merchant.equals(project.merchantId()))) return false;
             // 第十八批 E 段 20-R4（治理地图第 659 行「一个商户在两个或更多项目中有经营的，看到的是每一个项目内他经营的商户」）：
             // 商户账号（非平台管理员）只按商户，不再限本人项目；本方法只用于读。
             if (merchant != null && !reach.platformAdmin()) return true;
@@ -1138,7 +1142,7 @@ public class AmusementService {
                 trimToNull(actual.locationPointId()),
                 now,
                 now,
-                authorizationService.currentMerchantScope().orElse(null)
+                projectMerchants == null ? authorizationService.currentMerchantScope().orElse(null) : projectMerchants.ownerForCreate(actual.merchantId())
         ));
     }
 
@@ -1580,7 +1584,8 @@ public class AmusementService {
                 now,
                 entry.id(),
                 entitlement.id(),
-                trimToNull(actual.pointId()));
+                trimToNull(actual.pointId()),
+                null);
         // 原子释放：条件标记入场 released_at（并发/幂等赢家）→ 赢家 -N 并发快照 + 写 exit 记录。
         boolean released = repository.releaseEntryConcurrentCapacity(entry, exitRecord, now);
         if (!released) {
@@ -1842,6 +1847,10 @@ public class AmusementService {
     // 第十八批 CF 段第 407 条 407-R1：建档时首次分级进工程或安全复核（字段注入免改构造点；单测未注入即只校验分级）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     AmusementDeviceClassService deviceClasses;
+
+    // 第十八批 DA 段第 435 条 435-R1：新建项目登记所属游乐商户（字段注入免改构造点；单测未注入即照旧取建单人商户范围）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    AmusementProjectMerchantService projectMerchants;
 
     // 第十八批 N 段第 123 条 123-R2：敏感操作定位闸（字段注入免改构造点；单测未注入即不查）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)

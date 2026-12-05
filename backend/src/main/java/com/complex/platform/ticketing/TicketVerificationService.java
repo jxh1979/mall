@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.amusement.AmusementEntryRequest;
@@ -100,6 +100,11 @@ public class TicketVerificationService {
     // 第十八批 CF 段第 409 条 409-R3：游乐入场放行后是否已达运营容量，随核销结果带回现场提示。字段注入免改构造点；未注入（内存单测）为空。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.complex.platform.amusement.AmusementOperatingCapacityNotice operatingCapacityNotice;
+
+    // 第十八批 DA 段第 435 条（第十八批裁决 99②）：模板指定了游乐项目的游乐权益，核销商户闸按该项目现所属商户判。字段注入免改构造点；
+    // 未注入（内存单测）照旧比权益上的提供方。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    AmusementTemplateProjectGuard amusementTemplateProjects;
 
     // CG-05 核销记录状态闭集（ENUM「核销记录状态」：成功、拒绝（规则不允许）、失败（设备或网络原因）、已冲正、异常）。
     // 落记录的非成功结果按 result_reason 归类：规则不允许 → rejected；设备 / 网络 / 凭证技术原因 → failed。
@@ -261,7 +266,7 @@ public class TicketVerificationService {
     VerificationPreviewResponse previewVerification(VerificationRequest request) {
         IssuedEntitlementRecord entitlement = entitlementByCredential(request);
         if(isAmusementEntitlement(entitlement)) {
-            requireAmusementActorMerchantScope(entitlement.merchantId());
+            requireAmusementActorMerchantScope(entitlement);
             if(amusementService==null)
                 throw ApiException.conflict("AMUSEMENT_PROJECT_UNRESOLVED","游乐项目无法定位");
             Instant at=Instant.now();
@@ -329,6 +334,10 @@ public class TicketVerificationService {
         if (entitlement == null) {
             return;
         }
+        // 第十八批 DA 段第 435 条（推出项 §6 第 1 题「按核销当时的商户」）：游乐权益被拒或失败另落的记录与 recordAmusementAdmission 同一取值——
+        // 模板指定了游乐项目的记该项目现所属商户，取不到回退权益上出票时定格的提供方；非游乐权益照旧。
+        String owner = isAmusementEntitlement(entitlement) && amusementTemplateProjects != null
+                ? amusementTemplateProjects.currentProjectMerchantOfTemplate(entitlement.entitlementTemplateId()) : null;
         String payload = request.credentialPayload();
         VerificationRecord outcome = new VerificationRecord(
                 "ver_" + UUID.randomUUID().toString().replace("-", ""),
@@ -347,7 +356,7 @@ public class TicketVerificationService {
                 Instant.now(),
                 null,
                 null,
-                entitlement.merchantId(),
+                owner != null ? owner : entitlement.merchantId(),
                 null,
                 null,
                 entitlement.numPeople(),
@@ -968,12 +977,15 @@ public class TicketVerificationService {
         InternalSettlementPriceResolver.VersionedPrice compensationPrice=dayReplay||consumed.compensationItemId()==null?null:compensationPrice(consumed);
         Long settlementPriceCent=dayReplay?null:consumed.compensationItemId()==null?consumed.valueAmountCent()
                 :compensationPrice==null?null:compensationPrice.priceCent();
+        // 第十八批 DA 段第 435 条（第十八批裁决 99②；推出项 §6 第 1 题「按核销当时的商户」）：票务核销记录的商户与核销商户闸同一取值——模板指定了游乐项目的
+        // 记该项目现所属商户，取不到回退权益上出票时定格的提供方；冲正、异常、核销列表等据此随核销当时的商户。结算事件仍带权益提供方（设计 B-D09）。
+        String owner=amusementTemplateProjects==null?null:amusementTemplateProjects.currentProjectMerchantOfTemplate(consumed.entitlementTemplateId());
         VerificationRecord verification=repository.saveVerification(new VerificationRecord(
                 ticketId,"VA"+hash(admission.id()).substring(0,48),consumed.id(),consumed.entitlementCode(),
                 credential==null?"entitlement_code":"dynamic_qr",verificationPayload(admission.credentialPayload(),credential),
                 terminalDeviceId,admission.locationPointId(),"success",dayReplay?DAY_REPLAY_REASON:"amusement_verified",
                 "amusement_online",null,now,credential==null?null:credential.nonce(),admission.staffId(),
-                consumed.merchantId(),windowValid,signatureValid,admission.verifiedPeople(),null,null,null,
+                owner!=null?owner:consumed.merchantId(),windowValid,signatureValid,admission.verifiedPeople(),null,null,null,
                 settlementPriceCent,admission.id())
                 .withSettlementCatalogEntryId(compensationPrice==null?null:compensationPrice.catalogEntryId()));
         if(!dayReplay) {
@@ -996,7 +1008,7 @@ public class TicketVerificationService {
     void requireAmusementConsumption(IssuedEntitlementRecord entitlement,Instant now) {
         if(!isAmusementEntitlement(entitlement))
             throw ApiException.conflict("ENTITLEMENT_NOT_AMUSEMENT","该权益不是游乐类权益");
-        requireAmusementActorMerchantScope(entitlement.merchantId());
+        requireAmusementActorMerchantScope(entitlement);
         if(!"active".equals(entitlement.status()))
             throw ApiException.conflict("ENTITLEMENT_NOT_ACTIVE","该权益未生效");
         requireParentTicketActive(entitlement);
@@ -1048,13 +1060,19 @@ public class TicketVerificationService {
             if(!authorizationService.projectReach(authorizationService.currentActor(),"verification.execute").covers(project))
                 throw ApiException.forbidden("FORBIDDEN","无权核销或写入该综合体门票的核销结果");
         }
-        requireAmusementActorMerchantScope(entitlement.merchantId());
+        requireAmusementActorMerchantScope(entitlement);
     }
 
-    private void requireAmusementActorMerchantScope(String merchantId) {
+    /**
+     * 商户账号只能核本商户的游乐权益。第十八批 DA 段第 435 条（第十八批裁决 99②「只管改了以后新发生的核销和结算」；PGM:772-773 游乐商户办本项目核销）：
+     * 模板指定了游乐项目的按该项目现所属商户判（改正所属商户生效后新商户能核、原商户不能），否则比权益上出票时定格的提供方。
+     */
+    private void requireAmusementActorMerchantScope(IssuedEntitlementRecord entitlement) {
         if(authorizationService==null) return;
         String limitedMerchant=authorizationService.currentActor().merchantId();
-        if(limitedMerchant!=null && !limitedMerchant.equals(merchantId))
+        if(limitedMerchant==null) return;
+        String owner=amusementTemplateProjects==null?null:amusementTemplateProjects.currentProjectMerchantOfTemplate(entitlement.entitlementTemplateId());
+        if(!limitedMerchant.equals(owner!=null?owner:entitlement.merchantId()))
             throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN","无权操作其他商户的权益");
     }
 

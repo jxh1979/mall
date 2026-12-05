@@ -24,6 +24,7 @@ function makeApi(): AdminApi {
     "fetch",
     vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.includes("/api/v1/platform/merchants")) return Promise.resolve(envelope([{ id: "m_amu_a", merchant_name: "游乐商户甲", merchant_type: "amusement" }]));
       if ((init?.method ?? "GET").toUpperCase() === "POST" && url.includes("/amusement/projects")) {
         lastPostBody = init?.body ? JSON.parse(String(init.body)) : null;
         return Promise.resolve(envelope([{ id: "p-new" }]));
@@ -73,6 +74,9 @@ describe("AmusementSessionsPage 引导式新建项目(phase-8)", () => {
 
     fireEvent.change(screen.getByTestId("amusement-project-name"), { target: { value: "新星球大冒险" } });
     fireEvent.change(screen.getByTestId("amusement-project-capacity"), { target: { value: "45" } });
+    // 第十八批裁决 99①：平台侧新建必选所属游乐商户。
+    await waitFor(() => expect(Array.from((screen.getByTestId("amusement-project-merchant") as HTMLSelectElement).options).some((o) => o.value === "m_amu_a")).toBe(true));
+    fireEvent.change(screen.getByTestId("amusement-project-merchant"), { target: { value: "m_amu_a" } });
     fireEvent.click(screen.getByTestId("amusement-project-guided-next"));
     await waitFor(() => expect(screen.getByTestId("amusement-project-guided-summary")).toBeTruthy());
     fireEvent.click(screen.getByTestId("amusement-project-create"));
@@ -80,6 +84,7 @@ describe("AmusementSessionsPage 引导式新建项目(phase-8)", () => {
     await waitFor(() => expect(lastPostBody).toBeTruthy());
     expect((lastPostBody as { project_name: string }).project_name).toBe("新星球大冒险");
     expect((lastPostBody as { capacity: number }).capacity).toBe(45);
+    expect((lastPostBody as { merchant_id: string }).merchant_id).toBe("m_amu_a");
     // 第 198 条 198-R3⑦：新建项目不再带写死的 operator_note 与空 evidence_attachment_ids（服务端不读）。
     expect(lastPostBody).not.toHaveProperty("operator_note");
     expect(lastPostBody).not.toHaveProperty("evidence_attachment_ids");

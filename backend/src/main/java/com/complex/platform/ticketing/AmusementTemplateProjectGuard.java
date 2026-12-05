@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.Strings;
 import com.complex.platform.common.api.ApiException;
@@ -37,5 +37,15 @@ public class AmusementTemplateProjectGuard {
         if (owner != null && !owner.equals(merchantId)) {
             throw ApiException.badRequest("AMUSEMENT_PROJECT_MERCHANT_MISMATCH", "游乐权益的提供方商户必须是所指定游乐项目的经营商户");
         }
+    }
+
+    /**
+     * 第十八批 DA 段第 435 条（第十八批裁决 99②「只管改了以后新发生的核销和结算」）：权益模板所指定游乐项目的现所属商户，供核销商户闸
+     * （TicketVerificationService.requireAmusementActorMerchantScope）按项目现所属商户判；模板没指定项目或项目没挂商户为 null。
+     */
+    public String currentProjectMerchantOfTemplate(String templateId) {
+        List<String> owners = jdbc.queryForList("SELECT p.merchant_id FROM entitlement_templates t JOIN amusement_projects p"
+                + " ON p.id = t.amusement_project_id WHERE t.id = ?", String.class, templateId);
+        return owners.isEmpty() ? null : owners.get(0);
     }
 }

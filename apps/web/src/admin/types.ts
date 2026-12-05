@@ -1,4 +1,4 @@
-// 文件版本：V0.38
+// 文件版本：V0.39
 export type AdminUser = {
   id: string;
   username: string;
@@ -611,6 +611,8 @@ export type AmusementProjectRow = {
   status?: string;
   /** 第十八批 BR 段 357-R1：游乐公司为该项目引用的所属商户内部结算价目录条目；空＝不参与域内结算。 */
   catalogItemCode?: string | null;
+  /** 第十八批 DA 段 435-R1：项目所属游乐商户（18CC 起列表与新建返回带该字段）。 */
+  merchantId?: string | null;
 };
 
 /** 游乐项目↔权益类型绑定（V341 软删范式：存档轴 + 删除轴，delete_status='approved' 为墓碑）。 */
@@ -659,6 +661,8 @@ export type AmusementVerificationRow = {
   entitlementId?: string;
   locationPointId?: string;
   linkedTicketNo?: string;
+  // 第十八批 DA 段第 435 条：核销所属项目的名称（项目改正所属商户后原商户查不到该项目，页面按它写项目名）。
+  projectName?: string;
 };
 
 // 阶段3：并发在场容量快照（在场容量看板）。

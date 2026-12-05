@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.57
+文档版本：V1.58
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -4002,6 +4002,7 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 | 96 | **第 395 条转坏账撤销等 12 条：按操作员已答的同类推出**（题面：设计第六步列给操作员扫一眼的 12 条，操作员说「开始写」）—— 推定与所套原句：1.撤销转坏账的字样：按钮「撤销转坏账」，撤销写的冲正单号「撤销转坏账-…」，酒吧费用明细「离职员工提成追收撤销转坏账，减回人工（离职员工应收单 追溯调整-…）」，撤销后款项名后缀改成剩余未撤销合计、全撤则去掉（套第 94 条⑩「款项名后加「（已转坏账 200.00 元）」」与⑥「撤后应收恢复待收款，原单酒吧在撤销当月人工再减回」）；2.撤销不填理由，记撤销人和时间（套第 94 条⑥「最高权限能撤……留痕」、第 92 条③「记下操作人和时间」与最高权限「它是可以做所有操作的……他不需要任何人批准，可以直接操作。」）；3.撤销当月在发薪公司主体利润 payroll_retro_bad_debt 那一行记负数冲回，与酒吧那本同月同额（套第 94 条⑧「发薪公司主体利润在确认当月加回工资成本，单列一行，和酒吧那本一致」与⑥）；4.已被日结锁定的应收，最高权限撤销不走补录、照样直接撤：只追加派生行、记撤销当月，不改已锁定的日结金额（套第 94 条③「已被日结锁住的也照样直接确认」与最高权限不需要任何人批准）；5.撤销当月＝撤销那一刻所属该综合体营业日的月，与转坏账当月同一算法（套第 94 条套用 4 条「确认当月算法」「都照办」与⑥「在撤销当月」）；6.按记录整条撤（每转一次一条记录），不撤一部分（套第 94 条⑥与⑤「可以填金额……以后可再确认」：每次转的是一笔独立的额，撤的也是那一笔）；7.主体利润成本项 payroll_retro_bad_debt「离职员工提成追收转坏账（加回工资）」：平台主体发薪（派驻、营销人员）的按记录整笔加回；名下有酒吧的发薪公司把转坏账加回、撤销减回那几行从「费用·人工」挪到这一行，摊到派驻到别家那几行的部分另按记录加进这一行；两类发薪公司这一行都等于本主体发薪的转坏账额（套第 94 条⑧、⑩与第 93 条①「只有派驻到别家、由别的公司发薪的，才只由发薪公司担」）；8.只转一部分时款项名后缀写本笔应收未撤销的转坏账合计「（已转坏账 X 元）」，追溯详情两句并列「…Y 元记成应收由财务追；1 人已离职、X 元已转坏账」（Y 为扣掉 X 后的额，为 0 不写）（套第 94 条⑩与⑤「可只确认一部分收不回，其余继续追」）；9.撤销不通知，只在酒吧费用明细与分红单「费用·人工」行明细里写明（套第 94 条⑨）；10.转坏账记录与应收应付台账同：有应收应付查看权限且范围覆盖该综合体的能看，最高权限都能看，商户不看这张表、主理人从酒吧费用明细看到（套第 94 条套用「谁能点」「都照办」、已-11「按范围分，商户不能提」、「相关的人看得到与自己有关的、写清楚」与⑨）；11.只转一部分后员工又还钱：没转的那部分照常在应收上登记收款，最多登到剩余未收；多还的只进发薪公司账、账外处理（套第 94 条⑤「其余继续追」与⑦）；12.分红单「费用·人工」那行明细在原句后接「；其中」＋该月费用台账转坏账加回、撤销减回各行的说明与金额，没有这类行的照旧（套第 94 条⑨与⑩）。（2026-12-03 列给操作员，操作员答「开始写」；随第 395 条 18DH 做） | 18DH |
 | 97 | **第 427、442、443、444 条（18CV）开工前业务判断 15 题**（题面：①楼宇巡检轻记录记错了（J427-08）；②轻记录等主管确认一直没人点（J427-09）；③外包的巡检什么时候算做完（J427-10）；④故障线上同一主管确认检修又自己做放行巡检（J442-15）；⑤新设备投用前记不记停用（J443-02、J443-06）；⑥停用中途分级处置变了（J443-11）；⑦故障放行认哪次巡检（J443-29、J444-19）；⑧设备故障什么时候算结束（J444-22）；⑨网页能不能办游乐事故与故障（J444-01）；⑩登记设备故障必须选哪台设备吗（J444-06）；⑪事故与故障登记填什么（J444-07）；⑫发生时刻能不能改（J444-08）；⑬严重度叫法与哪几级事故自动停运（J444-10、J444-11）；⑭事故自动暂停后怎么恢复（J444-34）；⑮故障登记错了设备（J444-26））—— 操作员选：①「主管可转整改工单（推荐）」：主管在等确认的轻记录上点「转整改工单」，任务转「整改中」并自动建整改工单，之后照旧复检、主管确认关闭；②「待办＋可配期限升级」：列进楼宇主管的待办，超过可配天数（出厂默认例如 3 天）先提醒主管，再超期升级给他的直接上级；③「提交即算做完（推荐）」：轻记录和转整改工单两支，都在巡检人提交时算外包这份做完（待记录不再算、完成数加一、状态照实显示），任务仍等平台主管确认才关闭；④「维持不拦（推荐）」；⑤「投用前不记（推荐）」：第一次合格巡检之前不记，分级没生效的也不记，投用后的超期、不合格、故障照记；⑥「另记整项目停止起止（推荐）」：加记「整项目停止运行」的起止时刻，最后的处置照记，来回改判多次的只记第一次开始和最后一次解除；⑦「修好后，点位齐的项目级也算（推荐）」：放行认的合格巡检必须在检修记录填写之后，配了点位、走完全部点位的项目级巡检也算，没配点位的要对这台单独做；⑧「以设备放行为准（推荐）」：一体机「故障 n 起」数还没放行的故障，改-13 判「有没有故障」也按没放行判，故障单什么时候关不影响这些；⑨「网页四样都能做」（未选推荐「网页可看可办、登记仍在手机」）：后台网页能看、登记、处理、关闭游乐事故与设备故障，工作手机照旧；⑩「加「整个项目」一项（推荐）」：保留按设备登记，另可选「整个项目」，选了就整个项目立即停止新增核销，检修单写项目，经主管确认并完成合格巡检后放行；⑪「加选填照片与事故关联设备（推荐）」：拍照附证据（选填），事故可选关联设备（选填），其余照旧；⑫「可改早到实际时刻（推荐）」：默认取登记当时，可改早到实际发生时刻（不能晚于登记），阻断时间另按登记时刻记；⑬「用游乐安全四级、故障不分级（推荐）」：事故严重度改叫提醒、警告、阻断、重大，阻断、重大自动停整个项目，设备故障不再选级别；⑭「主管批准恢复营业（推荐）」：加「批准恢复营业」动作，主管填恢复理由并留痕，系统同时核开放条件（当天有合格巡检、没有未放行的设备停用），登记或处理过这起事故的人不能自己批，最高权限除外；⑮弹窗选「维持走完整放行（推荐）」，操作员随后更正，原话「最后一个我写错了，应该是主管可以修改。」即主管可以修改故障登记的设备。（2026-12-04 弹窗；随第 427、442、443、444 条 18CV 做） | 18CV |
 | 98 | **第 426、428、457 条（18CU）开工前业务判断 4 题**（题面：①企微收件口被拒的请求（「企业微信」开关关着时推来的、签名不对的、来路不明的扫描请求）操作日志「操作人类型」记什么（J426-18）；②审计事件页操作日志导出只给最近 1000 条、文件和页面不提示少了，页面也没有起止时间筛选（J457-09、J457-10）；③单次导出授权用完后导出按钮仍亮、再点只提示「当前账号无权进行此操作」（J457-07）；④证据事件视图「导出并留痕」只登记一条「审计事件已导出」、不生成也不下载文件（J457-25））—— ①弹窗选「没过核验记匿名访问」（未选推荐项）：签名核验通过的才记第三方系统，没通过的记匿名访问，开关关着时先被拒的也记匿名访问；②选「全部导出（推荐）」：去掉 1000 条上限，按筛选全部导出，与应收应付台账、开票清单一样，不加起止时间筛选（外审时段照旧自动生效）；③选「导完按钮即变灰（推荐）」：导出成功后重读本人权限，单次授权用完按钮马上变灰、显示「导出须单独授权」，审计事件页随 18CU 改，挂起订单看板、开票清单、应收应付台账另立待开发清单第 545 条；④选「改名只登记（推荐）」：不出文件，按钮改叫「登记导出留痕」，说明改成「本按钮只登记、不生成文件」。其余细节按已答原则推出并列给操作员过目：企微命中违规词照常落库、进企微合规复核与风控预警两处复核队列；企微收件口验签失败记拒收留痕（PGM:796）；审计导出权限列已停用的权限照写原名、操作人列员工写「姓名（账号）」（客人等照写编号）、商户列写店名（已-15）；导出失败改在导出处提示、不动已查出的表格；业务编号改成看得懂的另立第 544 条。（2026-12-04 弹窗；随第 426、428、457 条 18CU 做） | 18CU |
+| 99 | **第 435 条（18DA）开工前业务判断 2 题**（题面：①游乐公司在后台新建游乐项目时不选所属游乐商户怎么办——下拉默认「游乐公司自营（不挂商户）」，不挂商户的项目算不出所在综合体，后台项目表看不到、开不了场次、办不了核销，也没有页面能补救；HTML 的「自营」是商户档案上的合作方式（BSM:1017、BSM:1463）（J435-04）；②游乐项目建好以后能不能改所属商户（建时选错、漏选、原商户退场换另一家接手），第 435 条标题含「改正」、设计因 HTML 没写放进了不做（J435-05））—— ①弹窗选「必须挂游乐商户（推荐）」：游乐公司自己经营的，也先建一家合作方式为「自营」的游乐商户再挂上（同酒吧做法），新建不选就报错，下拉去掉「游乐公司自营」一项；②选「能改，须审批（推荐）」：只有游乐公司一侧能办，填理由，经提交人直接上级批准后生效（最高权限本人直接生效）；只管改了以后新发生的核销和结算，之前的不动；原引用的内部结算价清掉，要按新商户重新引用（PGM:498 只对生效之后的业务有效）。其余细节按已答原则推出并列给操作员过目：只能选游乐业态商户、商户账号只能建在本商户名下、项目表写商户名（商户存档后仍写名，已-15）、不另发通知；第 436 条借调买断货款按借用单所属项目记（裁决 18）、截止日按收货方营业日（酒吧按该酒吧，BSM:1682）、不另填会计期间、到期日等付账日规则段一起改。（2026-12-04 弹窗；随第 435、436 条 18DA 做） | 18DA |
 
 第一段转正前最低池额试算与取消结算环节超池待审批：既有缺口，列入待开发清单第 75 条、随 18C 做（ENUM L52、BSM L752）。
 
@@ -15402,3 +15403,104 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 本段增量（按答复实现部分）：新增操作 0 个，改既有操作 3 个（syncWecomConversation 说明、getAuditLabels 说明、exportAuditOperationEvents 删 limit 参数与说明），改 schema 1 个（AuditLabelsResponse 说明）；新类 evidence.AuditDisplayNames；无迁移、无新权限码。
 - 18CU 合并前变基（2026-12-05）：本段自 65b7a02d 变基到 origin/main dced5010；合并时 OpenAPI 共 1446 个操作（主干 1446）、info.version V1.26、决策台账 V1.57，Flyway 最新 V831（共 650 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18CU 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 f7295450 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8022 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2196；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-04 23:41 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DA 落地位置补记（2026-11-20）：第十八批 DA 段（batch125）按 18DA 只读设计实现待开发清单第 435、436 条（游乐项目所属商户与酒吧借调应付组）；运行验收证据、终验文档在本段最后一个提交刷新；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DA 落地位置补记·控制席判定（2026-11-20）：本段（第十八批 DA 段，batch125）实现待开发清单第 435、436 条（18DA 只读设计 b125-audit/d8-da.json，两轮质疑者修订后定稿；开工前业务判断 2 题，经第十八批裁决 99 答复）。控制席判定：照设计做 435-R1、436-R1（顺序照设计 batching）。本段工作树开工前快进到现主干，设计里的行号以现码 grep 为准；在跑各段（18CC）若先合入，按合入后的现码定位、动同一文件同一处的照设计写清先后；按字面或常理定的各点照设计 notes 执行。设计范围外旁见已登记待开发清单第 483、484 条（待核实），本段不改。第五、六轮设计与修复代理的范围外旁见已登记为待开发清单第 388～446 条（待核实）。本段从 f447ef87 开工（第八轮），变基到 4ba0b82c 后收尾；汇总文件由合并前脚本 summary_tool.py 剥离与重写。
+- 18DA 落地位置补记（第 435、436 条：游乐项目所属商户与酒吧借调应付组；依据见各 rid）。本段增量：新增 2 个操作（requestAmusementProjectMerchantChange、listAmusementProjectMerchantChangeRequests，435-R2）；迁移 2 个（V848、V849，435-R2；预留 V850、V851 未用）；新增 2 个 schema（AmusementProjectMerchantChangeRequest、AmusementProjectMerchantChangeRecord），改 1 个 schema AmusementProjectRequest（加 merchant_id）；改 5 个既有操作：createAmusementProject（描述补句、x-failure-codes 加三项、加 403 响应）、listAmusementProjects（描述删 18CC 括号里「空＝游乐公司自营」半句）、approveSupervisorReview（说明补第 435 条改正所属商户一句）、listAmusementVerifications（说明补核销记录按核销当时商户归属与 project_name）、getEntityTaxProfit（说明改游乐商户收入口径）。
+  436-R1 借调买断货款应付按单上的所属项目记，截止日按收货方营业日：收货方是酒吧的按该酒吧营业日，其他按单上项目所在综合体营业日（BSM:1682）
+  - 改法：
+    - inventory 包 InventoryService.recordLendingSettlementOnReceipt 就地改：借调买断收货挂的「接收方应付出让方」货款应付，改用带项目的 ArApItemRecord 构造，项目取借用单上的 projectId。截止日由商户主项目营业日改为 days().merchantBusinessDate(单上项目, 接收方, 收货时刻)（接收方是酒吧的按该酒吧营业日），与同单赔偿应付 InventoryTransferFlowService.postPayable 同口径。
+    - 来源记录不变；会计期间仍为空（裁决 18 只写按单上的项目，同单赔偿应付与门店要货货款也不填）。
+    - 源头带上项目后，payment_adjustment 处置的冲正与重述行沿用原行 projectId，随之带上项目。18CD 开票清单分组的 COALESCE 兜底不改，改后两者同值。契约不改。
+  - 依据：
+    - 第十八批裁决 18「要货单、借用单建单时记所属项目（在 m 的经营项目里选，只有一个时自动带），之后办理、赔偿应付、逾期工单都按单上的项目。」
+    - BSM:1753「商户↔商户借调一律按内部结算价结算。每笔流转结算进应收应付台账，按主体、来源查询，并与货物溯源记录对账。」
+    - 第十八批裁决 55「所有应付都先走付款确认，按支付类型分别设流程。」
+  - 测试：InventoryTransferOrderProjectJdbcIntegrationTests.lendingPurchasePayableIsBookedInTheOrderProject。
+    - 断言：货款应付记单上项目 B；只在 B 的非商户财务能在应收应付台账搜到，只在 A 的搜不到；付款确认通过后，B 的财务登记全额付款 200，未付清零。
+    - 修复前红：项目为空。
+  435-R1 新建游乐项目登记所属游乐商户（平台侧必选游乐业态商户，第十八批裁决 99①）
+  - 改法：
+    - amusement 包新类 AmusementProjectMerchantService.ownerForCreate：
+      - 有商户范围的账号不填或填本商户即记本商户，填别的商户 403 CROSS_MERCHANT_FORBIDDEN；
+      - 平台侧（只有平台管理员走到这一支）必填，不填 400 VALIDATION_FAILED（Strings.requireText，出口译成「商户未填写」）；填了须为已登记的游乐业态商户，否则 400 AMUSEMENT_PROJECT_MERCHANT_INVALID。
+    - 请求记录 AmusementProjectRequest 加 merchantId。AmusementService 只加字段注入 projectMerchants；createProjectInternal 的所属商户改取 ownerForCreate，仍在原写操作执行器内，失败照旧留痕 amusement.session.change_failed。
+    - 不加迁移（amusement_projects.merchant_id 已有）。
+    - 前端 AmusementSessionsPage，平台侧（账号不挂商户）：
+      - 新建项目引导弹窗加「所属游乐商户」必选下拉：首项占位「请选择所属游乐商户」，其余取 GET /api/v1/platform/merchants?merchantType=amusement&includeArchived=true（需 merchant.profile.view，读失败降级为空）后只列未存档、未批删的游乐商户（selectableMerchants）；「项目信息」步不选拦下、提示「请选择所属游乐商户。」，没有可选游乐商户时提示先到商户档案建一家游乐业态商户；
+      - 选了才带 merchant_id；汇总页加「所属游乐商户」一行；
+      - 项目表在「容量」后加「所属游乐商户」列，按含已存档商户的全集写商户名（商户存档后仍写名），空显示「-」。
+    - 商户账号不显示下拉与列，也不取商户列表。types 的 AmusementProjectRow 加 merchantId。
+    - 契约：schema AmusementProjectRequest 加 merchant_id（string 或 null）；createAmusementProject 描述补同义规则一句，x-failure-codes 列 VALIDATION_FAILED、AMUSEMENT_PROJECT_MERCHANT_INVALID、CROSS_MERCHANT_FORBIDDEN，加 403 响应；createAmusementProject、listAmusementProjects 说明里 18CC 括号删「空＝游乐公司自营」。返回项目带 merchant_id 依赖 18CC 399-R1（AmusementProjectRecord.merchantId 去 @JsonIgnore）。
+    - 页面矩阵 ADM-AMU-001 行加：权限 merchant.profile.view、接口 GET /api/v1/platform/merchants、字段 merchant_id、动作「登记所属游乐商户」与校验一句；remaining 矩阵同步接口与测试文件。
+    - 建后改正所属商户已做，见 435-R2（第十八批裁决 99②：只有游乐公司一侧能办、填理由，经提交人直接上级批准后生效，最高权限本人提交直接生效）；设备、巡检待办、安全提示、事故按建单人范围记商户的旧缺口不在本条，由控制席另登记。
+  - 依据：
+    - BSM:1932「因为票务、酒吧、游乐、商户、员工、设备都必须知道自己属于哪个综合体、哪个项目、哪个空间、哪个商户、由谁负责」
+    - BSM:1260「建立游乐项目和项目入口点位。」
+    - ENUM:195「每个商户必须归入一种业态，业态用于确定经营域、主管公司和域内结算规则：酒吧归娱乐平台公司，游乐归游乐公司」
+    - PGM:772-773「游乐/乐园商户」「项目、项目场次安排（游乐项目自身的开放批次）、实时在玩人数容量（只按实时在玩人数控制，不按场次另设）、核销、巡检、检修、异常、员工、看板。」
+    - PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」
+    - 同类先例 BSM:1017「各处填写「所属酒吧」时从已引进的酒吧商户里下拉选择，不再手工输入。」
+    - 第十八批裁决 99①（游乐项目必须挂一家游乐商户，游乐公司自己经营的也先建一家合作方式为「自营」的游乐商户再挂上；新建不选就报错，下拉去掉「游乐公司自营（不挂商户）」一项）；规矩 38「不留「不挂商户＝公司自营」的空值」。
+    - 按字面或常理定（未出题）：商户账号恒为本商户；所选须为游乐业态；项目表在商户存档后仍写商户名（已-15，推出项 §1-1）。
+  - 测试：
+    - 后端 AmusementProjectMerchantJdbcIntegrationTests 四条：
+      - platformRegistersTheOwningAmusementMerchant：平台登记甲，响应 merchant_id 与库内都记甲，甲的商户账号项目列表含该项目；
+      - platformMustChooseTheOwningAmusementMerchant：平台管理员不填 400 VALIDATION_FAILED「商户未填写」，不落行；
+      - nonAmusementOrUnknownMerchantIsRejected：酒吧商户与不存在的编号 400，不落行；
+      - merchantAccountCanOnlyRegisterItsOwnMerchant：商户账号不填归本商户，填乙 403，不落行。
+      - 修复前红：库内为空、400/403 处为 200。
+    - 前端 AmusementSessionsPage.merchant.test.tsx 五条：平台选商户请求带 merchant_id；平台账号不选所属游乐商户被拦（下拉无「游乐公司自营」项，不进确认页、不提交）；还没有游乐商户时提示先到商户档案建一家游乐业态商户；商户存档后项目表仍写商户名、新建下拉不列已存档商户；商户账号无下拉、无商户列表请求。AmusementProjects.guidedcreate.test.tsx「入口→步进→提交」选所属游乐商户后请求带 merchant_id。
+- 435-R1 契约：
+  - 改法：components.schemas.AmusementProjectRequest 加 merchant_id（可空字符串，maxLength 64）。规则是平台管理员必须填已登记的游乐业态商户（第十八批裁决 99①），不填 400 VALIDATION_FAILED，填了非游乐业态或不存在的商户 400 AMUSEMENT_PROJECT_MERCHANT_INVALID；商户账号只能不填（即本商户）或填本商户，填别的商户 403 CROSS_MERCHANT_FORBIDDEN。createAmusementProject 的说明补这条规则，新增 x-failure-codes 三项（VALIDATION_FAILED、AMUSEMENT_PROJECT_MERCHANT_INVALID、CROSS_MERCHANT_FORBIDDEN），responses 加 403；createAmusementProject、listAmusementProjects 说明里 18CC 括号删「空＝游乐公司自营」。
+  - 依据：BSM:1932「因为票务、酒吧、游乐、商户、员工、设备都必须知道自己属于哪个综合体、哪个项目、哪个空间、哪个商户、由谁负责」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」；第十八批裁决 99①（游乐项目必须挂一家游乐商户，游乐公司自己经营的也先建一家合作方式为「自营」的游乐商户再挂上；新建不选就报错，下拉去掉「游乐公司自营（不挂商户）」一项）；规矩 38「不留「不挂商户＝公司自营」的空值」
+  - 契约照现码写：AmusementProjectMerchantService.ownerForCreate，经 AmusementService.createProjectInternal 调用。
+  - 435-R1 契约增量：新增 0 个操作（本段新增的 2 个操作属 435-R2，见「18DA 落地位置补记·按裁决 99 实现」）。
+  - 436-R1：无契约变化。
+- 18DA 汇合段 J（按裁决 99 实现前）：e2e 不用改。tests/e2e 对游乐项目与场次页（ADM-AMU-001）只断言页面可见与项目表含既有项目；mock 的 /api/v1/platform/merchants 按路径返回，不受 merchantType 参数影响；视觉基线不含该页，没有重拍截图。门禁结论：
+  - 后端全量 --fresh 本段 0 红。另有 AmusementHardCapacityAutoReopenJdbcIntegrationTests、AmusementExitReleaseJdbcIntegrationTests 两类在北京时间 04:00～07:00 既有时段性红：夹具营业日起点 04:00、闭店 07:00 时，AmusementInspectionPointService.roundStart 的本轮起点晚于当前时刻，AmusementInspectionDayGate.reasons 报 MISSING_SAFETY_INSPECTION。07:00 后定向补跑两类全绿。
+  - 前端 typecheck 与 vitest 全量过（AdminApp.purchase 负载偶发，单独重跑过）。
+  - 客人三个工作区单测、安卓员工端 gradle test 与 android-app 编译都过。
+  - chromium 五份后台 e2e spec 全过。
+  - 四份生成物重生成与工作树一致，verify:p0-contract 全条通过。
+  - 契约 yaml 与 json 一致，当时新增 0 个操作，只改 createAmusementProject（说明、x-failure-codes 三项、403 响应）、listAmusementProjects（说明）与 AmusementProjectRequest（merchant_id）。
+  - 当时 0 个迁移（按裁决 99 实现后 435-R2 用 V848、V849）。
+- 18DA 落地位置补记·文档组（D-docs，第 435、436 条现状句同步）：按现码就地改 PRD 现状句，各文件升一版并在修订表加一行；不新增业务规则，不扩表。本组增量：迁移 0 个，新增 0 个操作（本段迁移与新增操作属 435-R2）。
+  - 游乐基础运营 PRD（docs/amusement-business-operations-product-prd-v0.1.md）§8 页面清单「游乐项目管理」行补 435-R1 现状：
+    - 契约：createAmusementProject 的请求 schema AmusementProjectRequest 加 merchant_id。
+    - 后端：AmusementService.createProjectInternal 委托 AmusementProjectMerchantService.ownerForCreate 定所属商户。平台管理员必选已登记的游乐业态商户，不选 400 VALIDATION_FAILED，所选不是游乐业态或不存在的 400 AMUSEMENT_PROJECT_MERCHANT_INVALID。商户账号恒属本商户，填别的商户 403 CROSS_MERCHANT_FORBIDDEN。建后改正所属商户走 AmusementProjectMerchantChangeService：游乐公司一侧提交、须填理由，经提交人直接上级批准后生效，最高权限本人提交直接生效（第十八批裁决 99②，435-R2）。
+    - 前端：AmusementSessionsPage 平台侧新建弹窗加「所属游乐商户」必选下拉（持 merchant.profile.view 时经 listMerchants 取 merchantType=amusement、includeArchived=true，下拉只列未存档的游乐业态商户），项目表加同名列写商户名，商户存档后仍写名。
+    - 依据：BSM:1932「因为票务、酒吧、游乐、商户、员工、设备都必须知道自己属于哪个综合体、哪个项目、哪个空间、哪个商户、由谁负责」；ENUM:195「每个商户必须归入一种业态，业态用于确定经营域、主管公司和域内结算规则：酒吧归娱乐平台公司，游乐归游乐公司」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」；同类先例 BSM:1017「各处填写「所属酒吧」时从已引进的酒吧商户里下拉选择，不再手工输入。」；第十八批裁决 99①（游乐项目必须挂一家游乐商户，游乐公司自己经营的也先建一家合作方式为「自营」的游乐商户再挂上；新建不选就报错，下拉去掉「游乐公司自营（不挂商户）」一项）；规矩 38「不留「不挂商户＝公司自营」的空值」。
+    - 测试：AmusementProjectMerchantJdbcIntegrationTests 四例（platformRegistersTheOwningAmusementMerchant、platformMustChooseTheOwningAmusementMerchant、nonAmusementOrUnknownMerchantIsRejected、merchantAccountCanOnlyRegisterItsOwnMerchant）；AmusementSessionsPage.merchant.test.tsx 五例；AmusementProjects.guidedcreate.test.tsx「入口→步进→提交」。
+  - 财务经营 PRD（docs/finance-settlement-product-prd-v0.1.md）§4C 应收台账的项目范围补 436-R1 现状：
+    - 改法：InventoryService.recordLendingSettlementOnReceipt 挂借调买断货款应付时改用带 projectId 的 ArApItemRecord 构造，记借用单所属项目；截止日按收货方营业日：收货方是酒吧的按该酒吧营业日，其他按单上项目所在综合体营业日（BSM:1682），与 InventoryTransferFlowService.postPayable 的同单赔偿应付同口径。
+    - 效果：不挂商户的项目财务按所属项目看得到这笔应付，付款确认通过后登记得了付款；存量行不回填。
+    - 依据：第十八批裁决 18「要货单、借用单建单时记所属项目（在 m 的经营项目里选，只有一个时自动带），之后办理、赔偿应付、逾期工单都按单上的项目」；第十八批裁决 55「所有应付都先走付款确认，按支付类型分别设流程。」；BSM:1753「每笔流转结算进应收应付台账，按主体、来源查询，并与货物溯源记录对账。」
+    - 测试：InventoryTransferOrderProjectJdbcIntegrationTests.lendingPurchasePayableIsBookedInTheOrderProject。
+  - 供应链与库存 PRD（docs/supply-chain-inventory-product-prd-v0.1.md）§7.2 实装现状「所属项目」：在「之后……都按单上的项目，不再取商户主项目（第十八批裁决 18）」句后补一句，借调买断收货挂的货款应付自 436-R1 起同样记单上的项目，截止日按收货方营业日：收货方是酒吧的按该酒吧营业日，其他按单上项目所在综合体营业日（BSM:1682）。依据同上，裁决 18；BSM:1682。
+  - 未改：
+    - 页面矩阵两份 csv 已由实现组同步 ADM-AMU-001 行。
+    - settlement-rebuild-prd 附录 B.1 与财务 PRD §6A 第 402 条现状（借调开票组「项目取台账行项目、缺时取借用单所属项目」）仍成立，不改。
+    - 游乐项目响应带 merchant_id 由 18CC 第 399 条负责，本组文档没写。
+- 18DA 落地位置补记·按裁决 99 实现（2026-12-04；第十八批裁决 99①② 与开工前推出项 derived-da §1、§6，推出项列给操作员过目；早先收尾复核 DA-1 一并修）：
+  - 435-R1 必须挂商户（裁决 99①、规矩 38）：上文 435-R1 各条已就地改为必选口径——AmusementProjectMerchantService.ownerForCreate 平台分支改调 Strings.requireText，不填 400 VALIDATION_FAILED「商户未填写」；AmusementSessionsPage 新建下拉必选、只列 selectableMerchants（未存档、未批删的游乐商户），无可选商户时提示先建一家游乐业态商户；推出项 §1-1 项目表按含已存档商户的全集写商户名；推出项 §1-3（DA-1）AmusementProjectMerchantJdbcIntegrationTests 补 $.data.merchant_id 响应断言并经变异验证。18BR、18CC 的「空＝自营」后端分支与票务策略页兜底下拉照设计不动，登记第 551 条。
+  - 436-R1 截止日文字（推出项 §1-2，BSM:1682）：财务 PRD §4C、供应链 PRD §7.2、本台账 436-R1 与 InventoryService.recordLendingSettlementOnReceipt 注释统一改为「截止日按收货方营业日：收货方是酒吧的按该酒吧营业日，其他按单上项目所在综合体营业日」；无行为改动。
+  - 435-R2 建后改正所属商户（裁决 99②「能改，须审批」；规矩 39、规矩 3、规矩 14；推出项 §6 落地细节）：
+    - 迁移 V848 建表 amusement_project_merchant_change_requests（游乐项目、申请时所在综合体、原商户、新商户、理由不超过 500 字、状态 pending_approval／approved／rejected、申请人与时间、复核单、决定人与时间）；部分唯一索引保证同一游乐项目只有一张待批；不回填。
+    - requestAmusementProjectMerchantChange（POST /api/v1/amusement/projects/{id}/merchant-change-requests）：AmusementProjectMerchantChangeController.request → AmusementProjectMerchantChangeService.request／submit。闸序：requirePlatformScope（商户账号 403 PLATFORM_SCOPE_REQUIRED，只有游乐公司一侧能办）→ 权限 amusement.session.manage → 幂等键 → 项目不存在 404 PROJECT_NOT_FOUND → 无唯一综合体 409 → 范围闸放在幂等之前，管不到该综合体 403 PROJECT_SCOPE_MISMATCH。缺新商户或理由、理由超 500 字 400 VALIDATION_FAILED；新商户不是游乐业态 400 AMUSEMENT_PROJECT_MERCHANT_INVALID（与新建共用 AmusementProjectMerchantService.requireAmusementMerchant）；已有待批 409 AMUSEMENT_PROJECT_MERCHANT_CHANGE_PENDING。普通提交人进主管复核（SupervisorReviewService 策略 amusement_project_merchant_change，动作 amusement.project.merchant_change，one_level_up，批准人为提交人直接上级），留痕 amusement.project.merchant_change.requested；最高权限本人提交直接生效、不建复核单，理由、业态、待批唯一校验照过，留痕 approved（master_self_initiated）；失败留痕 request_failed。
+    - 审批回写 AmusementProjectMerchantChangeService.decided（监听主管复核决定）：批准即生效，驳回只结案、可重提；不做撤回；不另发通知。
+    - 生效 AmusementProjectMerchantChangeService.takeEffect（批准与最高权限两路共用、同一事务）：amusement_projects.merchant_id 改为新商户、catalog_item_code 清空，须经 setAmusementProjectInternalPriceItem 按新商户重新引用，开放状态不动（开放闸登记第 553 条）；推出项 §6 第 2 题：指定本项目、提供方为原商户的游乐权益模板一并改为新商户并清模板目录条目，已售权益与票种规则版本快照不动；清掉的原条目与被改模板记进 approved 留痕（cleared_catalog_item_code、moved_entitlement_templates）。
+    - listAmusementProjectMerchantChangeRequests（GET 同路径）：权限 amusement.session.view，同一范围闸，按申请时间倒序；每行带申请人姓名 requested_by_name（复用 evidence.AuditDisplayNames.staffNames，员工档案取最新一份并解密，取不到为空；为跨包复用把该类与方法改为 public）。
+    - 复核单读取范围 JdbcPlatformRepository.REVIEW_OBJECT_PROJECT_SQL 加 amusement_project_merchant_change_request（取申请行综合体）；ServerModuleRoutes 登记新路径归游乐模块；audit-labels.json 加四个事件与业务类型；前端 fieldLabels、reviewLabels 加对应中文名。
+    - 网页（ADM-AMU-001）：同包新组件 AmusementProjectMerchantChange，AmusementSessionsPage 只加 import、isMaster 与一行组件 JSX。平台侧引用内部结算价表单块内选游乐项目、新所属游乐商户（只列 selectableMerchants）、填理由；普通账号「提交审批」，最高权限「提交即生效」并重取项目列表；选中项目最新一条为待审批时禁用提交并显示「待审批：原商户→新商户，提交人 姓名（账号），提交时间」，已驳回同样显示；商户名按含已存档商户的全集取，原商户存档后仍写名。
+  - 改正后的核销与收入归属（裁决 99②「只管改了以后新发生的核销和结算，之前的不动」；推出项 §6 第 1 题「改正前的核销记录归哪家看：按核销当时的商户」与落地细节「新商户员工能核这个项目的票，原商户员工不能」）：
+    - 核销商户闸 TicketVerificationService.requireAmusementActorMerchantScope 改按模板所指游乐项目的现所属商户判（新增 AmusementTemplateProjectGuard.currentProjectMerchantOfTemplate；previewVerification、requireAmusementConsumption、requireAmusementSourceScope 三处传权益）；模板没指定项目的照旧比权益提供方。
+    - 票务核销记录：TicketVerificationService.recordAmusementAdmission（成功入场）与 recordRuleRejection（规则拒绝、技术失败）写 ticket_verifications.merchant_id 取核销当时项目所属商户，取不到回退权益上出票时定格的提供方；冲正闸 TicketAmusementAdmissionService.requireReversalScope、核销异常提起与处置、票务核销列表、客人票使用记录、商户日结未处置异常闸、看板核销与拒绝计数随之按核销当时商户。SettlementSettledEvent 的商户照设计仍取权益提供方，与结算重建口径一致；非游乐核销不动。
+    - 游乐核销记录：迁移 V849 给 amusement_verifications 加 merchant_id（可空、建索引、不回填），JdbcAmusementRepository.saveVerification 落库取项目当时的所属商户；listAmusementVerifications 的商户账号按行上商户看（AmusementService.visibleProjectRows 两个重载就地加可空参数 rowMerchant），场次、容量、巡检、排队、预约等其余记录照旧跟项目现所属商户；列表每条加 project_name（listVerificationItems LEFT JOIN amusement_projects），原商户看改前核销时游乐核销记录页写项目名（场次本无名称列，照旧写编号，登记第 554 条）。
+    - 主体收入：EntityIncomeService.bars 游乐商户条件改为「名下有游乐项目或有过游乐域内结算行」，项目改走后原商户改前的游乐域内结算收入仍算在其主体收入、利润（EntityProfitService 同口径）与税费里。
+  - 契约与文档：契约见上「本段增量」；游乐 PRD §8「游乐项目管理」行与修订行、财务 PRD §6D.8 与修订行、票务 PRD §6 与 §14 变更日志、页面矩阵与 remaining 矩阵 ADM-AMU-001、html-prd-coverage.csv 的 BSM-0232、BSM-0779、BSM-0785 行同步现行为；docs/*.html 未改。
+  - 测试：AmusementProjectMerchantChangeJdbcIntegrationTests（submitGoesToDirectSuperiorAndOnlyApprovalChangesProject、rejectLeavesProjectAndPendingBlocksResubmit、masterSelfSubmitTakesEffectImmediately、rejectsMerchantAccountAndInvalidTargets、outOfReachStaffForbiddenBeforeIdempotency、verificationVisibilityFollowsMerchantAtVerification、templatesOfProjectFollowNewMerchantOnEffect）；ReviewObjectProjectLookupJdbcIntegrationTests.amusementProjectMerchantChangeRequestResolvesItsComplex；ServerModuleRoutesTests.exclusiveSubpathsUnderNonePrefixesAreRegistered；AmusementDomainSettlementJdbcIntegrationTests.merchantChangeOnlyAffectsLaterSettlements（改前核销记原商户；改正后新商户核销 200、原商户 403；原商户冲正改后那笔 403、新商户冲正 200，冲减行记新商户；新商户现场被拒的记录记新商户；平台撤销改前那笔冲减行仍记原商户）；EntityTaxJdbcIntegrationTests.oldMerchantAmusementIncomeKeptAfterProjectsMovedAway；前端 AmusementSessionsPage.merchantchange.test.tsx 四例、ApprovalChainPage.test.tsx 补新复核码、AmusementVerificationRecordsPage.robustness.test.tsx「项目列表查不到核销所属项目」一例。各条先在现码上断言红再转绿，只缺测试的行为经变异验证。
+  - 复核：按裁决 99 实现后 9 视角独立复核，逐条另派反驳核实人：成立 4 条（去重 3 件：票务核销记录与冲正闸跟核销当时商户、游乐核销记录页写项目名、改正表单写商户名与人名）已修，驳回 10 条；修复后复核再成立 1 条（核销被拒、失败记录同口径）已修。设计与复核的范围外旁见登记待开发清单第 551～554 条；开工前业务判断旁见登记第 548～550 条、补记第 483 条。
+- 18DA 合并前变基（2026-12-05）：本段自 4ba0b82c 变基到 origin/main 22f675e8；合并时 OpenAPI 共 1448 个操作（主干 1446）、info.version V1.27、决策台账 V1.58，Flyway 最新 V849（共 652 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DA 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 5b3ae5cb 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8037 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2206；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-05 04:45 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -1122,6 +1122,45 @@ class EntityTaxJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.revenue_items[0].income_type").value("game"));
         profitOf(self, "2031-05", "2031-05").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.basis").value("platform"));
+    }
+
+    /**
+     * 第十八批 DA 段第 435 条（第十八批裁决 99②「只管改了以后新发生的核销和结算，之前的不动」）：原商户唯一的游乐项目 2031-05 有游乐域内结算 3180 元、
+     * 同月撤销 1060 元，之后最高权限经真实接口把项目改正给另一家游乐商户（本人提交直接生效）：查 2031-05，原商户的经营主体仍按持股分红口径，收入为改前的
+     * 游乐域内结算收入 2120 元，不落平台口径。修复前原商户名下已没有游乐项目，主体按平台口径：断言红。
+     */
+    @Test
+    void oldMerchantAmusementIncomeKeptAfterProjectsMovedAway() throws Exception {
+        String operator = newEntity("ko", "management_company", "游乐项目原经营主体");
+        String successor = newEntity("kn", "management_company", "游乐项目接手经营主体");
+        String payer = newEntity("kp", "management_company", "游乐公司");
+        String shop = "etd_mko_" + s;
+        String nextShop = "etd_mkn_" + s;
+        String amusementProject = "etd_akp_" + s;
+        for (String[] m : List.of(new String[]{shop, operator}, new String[]{nextShop, successor})) {
+            jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, business_entity_id, project_id, status, created_at, updated_at)"
+                    + " VALUES (?, ?, 'amusement', ?, ?, 'active', now(), now())", m[0], "税费游乐商户" + m[0], m[1], project);
+        }
+        jdbc.update("INSERT INTO amusement_projects (id, project_name, capacity, open_status, merchant_id, created_at, updated_at)"
+                + " VALUES (?, '税费改正所属商户游乐项目', 10, 'open', ?, now(), now())", amusementProject, shop);
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, ?, DATE '2031-05-01', DATE '2031-05-31',"
+                + " 'confirmed')", "sb_etd_ko_" + s, project);
+        for (String[] line : List.of(new String[]{"settled", "318000"}, new String[]{"reversed", "-106000"})) {
+            jdbc.update("INSERT INTO amusement_domain_settlement_lines (id, verification_id, kind, amusement_project_id, project_id, provider_merchant_id,"
+                    + " payer_entity_id, amount_cent, price_catalog_entry_id, business_at, business_date)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'etd_ipc', now(), DATE '2031-05-12')",
+                    "adsl_etd_k" + line[0] + "_" + s, "ver_etd_k_" + s, line[0], amusementProject, project, shop, payer, Long.parseLong(line[1]));
+        }
+
+        mockMvc.perform(post("/api/v1/amusement/projects/" + amusementProject + "/merchant-change-requests").with(master())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"idempotency_key\":\"etd-ko-" + s + "\",\"merchant_id\":\"" + nextShop
+                        + "\",\"reason\":\"原商户退场换接手商户\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("approved"));
+        profitOf(operator, "2031-05", "2031-05").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.basis").value("dividend"))
+                .andExpect(jsonPath("$.data.revenue_cent").value(212_000))
+                .andExpect(jsonPath("$.data.revenue_items.length()").value(1))
+                .andExpect(jsonPath("$.data.revenue_items[0].income_type").value("game"));
     }
 
     /** 233-R6「主体收入成本利润」页签的真实请求形状（蛇形键）。 */

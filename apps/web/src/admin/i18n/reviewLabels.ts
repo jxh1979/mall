@@ -1,4 +1,4 @@
-// 文件版本：V0.19
+// 文件版本：V0.20
 // 第十八批 I 段第 87 条（PGM:287「界面全中文（所有终端零英文）」）：主管复核的动作码、对象码、档位码与证据类型中文名，
 // 主管复核页与审批链页（ADM-GOV-009）共用（展示层翻译，提交仍原码）。原表与 formatReviewValue 自 SupervisorReviewPage.tsx 搬入。
 import { formatBusinessStatus } from "./statusLabels";
@@ -70,6 +70,7 @@ export const REVIEW_LABELS: Record<string, string> = {
   "leasing.blacklist_exception": "黑名单例外放行", leasing_blacklist_exception: "黑名单例外放行单",
   "leasing.intent.key_stage": "招商意向关键阶段确认", leasing_intent: "招商意向",
   "merchant.project.add": "商户加经营项目", merchant_project_request: "加经营项目申请",
+  amusement_project_merchant_change_request: "游乐项目所属商户改正申请",   // 第十八批 DA 段第 435 条 435-R2（第十八批裁决 99②）
   "compliance.expiry_item.grace": "证照宽限期申请", compliance_expiry_item: "证照",
   // 第十八批 H 段第 23 条 23-R4（PGM:687）：导出文件可编辑版申请。
   "security.export.editable_copy": "可编辑版导出申请", export_file: "导出文件",
@@ -77,6 +78,7 @@ export const REVIEW_LABELS: Record<string, string> = {
   "inventory.trace.scan_backfill": "交接扫码补录", "bar.sales.backfill": "销售归属补录", "bar.service.backfill": "服务责任补录",
   // 第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录复核动作。
   "amusement.inspection.point_backfill": "游乐巡检点位补录",
+  "amusement.project.merchant_change": "改正游乐项目所属商户",   // 第十八批 DA 段第 435 条 435-R2（第十八批裁决 99②）
   manual_backfill: "人工补录单",
   // 第十八批 I 段第 87 条 87-R1：会建复核单的其余动作码。码闭集三路：① evaluate（SupervisorReviewService 策略表）；
   // ② 准入闸（V068/V099/V541 中 outcome=block 且有 @GuardedAction(admissionAction) 的行）；③ AccessService 直接建单。

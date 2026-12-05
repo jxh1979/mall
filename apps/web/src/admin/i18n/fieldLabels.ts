@@ -1,4 +1,4 @@
-// 文件版本：V0.67
+// 文件版本：V0.68
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -1188,6 +1188,8 @@ export const FIELD_LABELS: Record<string, string> = {
   card_scope: "卡适用范围",
   cash_diff_cent: "现金差额",
   catalog_item_code: "商品目录编码",
+  cleared_catalog_item_code: "清掉的原内部结算价目录条目",   // 第十八批 DA 段第 435 条 435-R2：改正所属商户生效时清掉的原引用条目。
+  moved_entitlement_templates: "改为新商户的游乐权益模板",   // 第十八批 DA 段第 435 条：改正所属商户生效时一并改为新商户的游乐权益模板（编号与清掉的原目录条目）。
   category_id: "分类",
   challenge: "校验挑战",
   change_reason: "变更原因",
@@ -2373,6 +2375,7 @@ export const FIELD_LABELS: Record<string, string> = {
   request_no: "申请编号",
   requested_at: "申请时间",
   requested_by: "申请人",
+  requested_by_name: "申请人姓名",   // 第十八批 DA 段第 435 条：改正所属商户申请列表带出的申请人姓名。
   requested_by_user_id: "申请人",
   requested_quantity: "申请数量",
   required_approver_permission: "所需审批权限",
@@ -3424,6 +3427,9 @@ export const VALUE_LABELS: Record<string, string> = {
   leasing_brand_blacklisted: "品牌已拉黑",
   leasing_blacklist_exception_requested: "黑名单例外放行已申请",
   merchant_operating_project_requested: "加经营项目申请已提交审批",
+  // 第十八批 DA 段第 435 条 435-R2（第十八批裁决 99②）：游乐项目改正所属商户。
+  amusement_project_merchant_change_requested: "改正所属商户申请已提交审批",
+  amusement_project_merchant_changed: "所属商户已改正（最高权限本人提交即生效）",
   mdm_whitelist_saved: "设备管理白名单已保存",
   media_show_created: "演出已创建",
   media_show_updated: "演出已更新",

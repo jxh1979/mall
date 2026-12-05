@@ -14,6 +14,8 @@ import java.util.List;
  *   <li>{@code entryVerificationId}：exit 记录指向其配对入场记录 id（幂等：一入场至多一出场）。</li>
  *   <li>{@code entitlementId}：入场用到的票务权益实例 id（并发硬化唯一约束键 + 出场定位）。</li>
  *   <li>{@code locationPointId}：入场核销点位（出场按同一 point/device 维度键释放并发快照）。</li>
+ *   <li>{@code merchantId}：核销当时项目的所属游乐商户（saveVerification 落库时取项目的 merchant_id，读回才有值；第十八批 DA 段第 435 条，
+ *       第十八批裁决 99②），商户账号按它看核销记录；不出接口。</li>
  * </ul>
  */
 public record AmusementVerificationRecord(
@@ -33,7 +35,9 @@ public record AmusementVerificationRecord(
         Instant releasedAt,
         String entryVerificationId,
         String entitlementId,
-        String locationPointId
+        String locationPointId,
+        @JsonIgnore
+        String merchantId
 ) {
 
     /** 入场核销记录工厂（direction=entry、未释放）：阶段1 既有构造语义的兼容入口。 */
@@ -55,6 +59,6 @@ public record AmusementVerificationRecord(
         return new AmusementVerificationRecord(
                 id, projectId, sessionId, credentialPayload, deviceId, staffId,
                 verificationResult, failureReason, evidenceAttachmentIds, createdAt, verifiedPeople,
-                "entry", null, null, entitlementId, locationPointId);
+                "entry", null, null, entitlementId, locationPointId, null);
     }
 }

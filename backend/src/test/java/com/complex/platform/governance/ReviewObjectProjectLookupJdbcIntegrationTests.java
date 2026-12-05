@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -85,6 +85,24 @@ class ReviewObjectProjectLookupJdbcIntegrationTests {
         jdbc.update("INSERT INTO ar_ap_adjustments (id, ar_ap_item_id, locked_day_close_id, adjustment_amount_cent, requested_by, reason) "
                 + "VALUES (?, ?, ?, 30, 'usr_g83', 'G83 锁账补录')", adjustment, item, close);
         assertThat(repository.reviewObjectProjectIds("ar_ap_adjustment", adjustment)).containsExactly(e);
+    }
+
+    // 第十八批 DA 段第 435 条（18F 操作员裁决补充第 17 条「对象有所属项目的，普通查看人按对象项目判」）：游乐项目改正所属商户申请取申请行上记的综合体项目。
+    // 修复前红：返回空
+    @Test
+    void amusementProjectMerchantChangeRequestResolvesItsComplex() {
+        String complex = project("amc");
+        String merchant = "mch_g83_amc_" + suffix;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at, project_id) "
+                + "VALUES (?, 'G83 游乐商户', 'amusement', 'active', now(), now(), ?)", merchant, complex);
+        String amusement = "ap_g83_" + suffix;
+        jdbc.update("INSERT INTO amusement_projects (id, project_name, capacity, open_status, eligibility_rule_json, created_at, updated_at, merchant_id) "
+                + "VALUES (?, 'G83 游乐项目', 20, 'open', '{}'::jsonb, now(), now(), ?)", amusement, merchant);
+        String request = "apmc_g83_" + suffix;
+        jdbc.update("INSERT INTO amusement_project_merchant_change_requests (id, amusement_project_id, project_id, from_merchant_id, to_merchant_id, "
+                + "reason, requested_by, review_id) VALUES (?, ?, ?, ?, ?, 'G83 改正所属商户', 'usr_g83', ?)",
+                request, amusement, complex, merchant, merchant, "review_g83_apmc_" + suffix);
+        assertThat(repository.reviewObjectProjectIds("amusement_project_merchant_change_request", request)).containsExactly(complex);
     }
 
     private String project(String tag) {

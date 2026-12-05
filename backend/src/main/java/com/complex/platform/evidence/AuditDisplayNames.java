@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 package com.complex.platform.evidence;
 
 import com.complex.platform.common.crypto.PiiCipher;
@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
  * 档案姓名经 PiiCipher 加密落库，读出先解密）；商户名称（已-15「改成店名」，取法同 BarSuspendedOrderBoard 导出的酒吧列）。
  */
 @Repository
-class AuditDisplayNames {
+public class AuditDisplayNames {
 
     private final NamedParameterJdbcTemplate jdbc;
     private final PiiCipher piiCipher;
@@ -31,7 +31,7 @@ class AuditDisplayNames {
     }
 
     /** 账号编号 → 员工档案姓名（同一账号有多份档案取最新建的，密文解密后放）；没有档案的、解出为空的不在表里。 */
-    Map<String, String> staffNames(Collection<String> userIds) {
+    public Map<String, String> staffNames(Collection<String> userIds) {
         Map<String, String> names = userIds.isEmpty() ? new HashMap<>() : names("SELECT DISTINCT ON (user_id) user_id AS code, name FROM staff_profiles"
                 + " WHERE user_id IN (:ids) ORDER BY user_id, created_at DESC", new MapSqlParameterSource("ids", userIds));
         names.replaceAll((userId, stored) -> piiCipher.decrypt(stored));

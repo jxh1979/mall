@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -171,6 +171,8 @@ class ServerModuleRoutesTests {
         assertThat(web("GET", "/api/v1/amusement/projects/a1/entitlements")).as("只有项目与场次页调").isEqualTo("amusement");
         assertThat(web("POST", "/api/v1/amusement/projects/a1/entitlements")).as("只有票务策略页调").isEqualTo("ticketing");
         assertThat(web("POST", "/api/v1/amusement/projects/a1/entitlements/e1/archive")).isEqualTo("amusement");
+        assertThat(web("POST", "/api/v1/amusement/projects/a1/merchant-change-requests")).as("改正所属商户只有项目与场次页调").isEqualTo("amusement");
+        assertThat(web("GET", "/api/v1/amusement/projects/a1/merchant-change-requests")).isEqualTo("amusement");
         assertThat(web("GET", "/api/v1/inventory/items")).isNull();
         assertThat(web("POST", "/api/v1/inventory/items")).as("新建物品只有库存台账页调").isEqualTo("inventory");
         assertThat(web("POST", "/api/v1/inventory/items/i1/safety-stock")).isEqualTo("inventory");
