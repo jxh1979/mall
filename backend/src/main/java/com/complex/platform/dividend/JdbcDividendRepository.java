@@ -1,9 +1,10 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
+import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.dividend.DividendRecords.DividendPlanRecord;
 import com.complex.platform.dividend.DividendRecords.DividendStatementLineRecord;
@@ -305,8 +306,16 @@ class JdbcDividendRepository implements DividendRepository {
 
     @Override
     public PageResponse<DividendStatementRecord> pageStatements(
-            String merchantId, String kind, String periodLabel, String status, int page, int pageSize) {
+            String merchantId, String kind, String periodLabel, String status, int page, int pageSize,
+            java.util.Collection<String> merchantIds) {
+        if (merchantIds != null && merchantIds.isEmpty()) {
+            return new PageResponse<>(List.of(), page, pageSize, 0L); // 459-R2：可触及项目里没有商户
+        }
+        // 459-R5（第十八批裁决 77）：划了时段的外审只列账期整段落在时段内的单（同 372-S3-R1）
+        String where = (merchantIds == null ? STMT_FILTER_WHERE : STMT_FILTER_WHERE + "   AND merchant_id IN (:merchant_ids)")
+                + AuditDataWindow.andPeriod("period_start", "period_end");
         MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("merchant_ids", merchantIds)
                 .addValue("merchant_id", merchantId, Types.VARCHAR)
                 .addValue("kind", kind, Types.VARCHAR)
                 .addValue("period_label", periodLabel, Types.VARCHAR)
@@ -314,11 +323,11 @@ class JdbcDividendRepository implements DividendRepository {
                 .addValue("limit", pageSize)
                 .addValue("offset", (long) (page - 1) * pageSize);
         List<DividendStatementRecord> items = jdbcTemplate.query(
-                "SELECT " + STMT_COLS + " FROM dividend_statements" + STMT_FILTER_WHERE
+                "SELECT " + STMT_COLS + " FROM dividend_statements" + where
                         + " ORDER BY period_label DESC, merchant_id, created_at DESC LIMIT :limit OFFSET :offset",
                 params, this::mapStatement);
         Long total = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM dividend_statements" + STMT_FILTER_WHERE, params, Long.class);
+                "SELECT count(*) FROM dividend_statements" + where, params, Long.class);
         return new PageResponse<>(items, page, pageSize, total == null ? 0L : total);
     }
 
@@ -613,8 +622,15 @@ class JdbcDividendRepository implements DividendRepository {
 
     @Override
     public PageResponse<DividendRecords.DividendReserveLedgerRecord> pageReserveLedger(
-            String merchantId, String releasedFilter, int page, int pageSize) {
+            String merchantId, String releasedFilter, int page, int pageSize, java.util.Collection<String> merchantIds) {
+        if (merchantIds != null && merchantIds.isEmpty()) {
+            return new PageResponse<>(List.of(), page, pageSize, 0L); // 459-R2：可触及项目里没有商户
+        }
+        // 459-R5：划了时段的外审只列账期整段落在时段内的单
+        String where = (merchantIds == null ? RESERVE_LEDGER_WHERE : RESERVE_LEDGER_WHERE + "   AND s.merchant_id IN (:merchant_ids)")
+                + AuditDataWindow.andPeriod("s.period_start", "s.period_end");
         MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("merchant_ids", merchantIds)
                 .addValue("merchant_id", merchantId, Types.VARCHAR)
                 .addValue("released_filter", releasedFilter, Types.VARCHAR)
                 .addValue("limit", pageSize)
@@ -625,13 +641,13 @@ class JdbcDividendRepository implements DividendRepository {
                        r.id AS release_id, r.trigger_type, r.released_by, r.released_at
                   FROM dividend_statements s
                   LEFT JOIN dividend_reserve_releases r ON r.statement_id = s.id
-                """ + RESERVE_LEDGER_WHERE + """
+                """ + where + """
                  ORDER BY (r.id IS NOT NULL), s.period_label DESC, s.merchant_id LIMIT :limit OFFSET :offset
                 """, params, this::mapReserveLedger);
         Long total = jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM dividend_statements s
                   LEFT JOIN dividend_reserve_releases r ON r.statement_id = s.id
-                """ + RESERVE_LEDGER_WHERE, params, Long.class);
+                """ + where, params, Long.class);
         return new PageResponse<>(items, page, pageSize, total == null ? 0L : total);
     }
 

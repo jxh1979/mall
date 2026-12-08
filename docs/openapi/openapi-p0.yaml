@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.36
+  version: V1.37
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -7175,7 +7175,7 @@ paths:
         - inventory
       operationId: listInventoryItems
       summary: 查询库存明细
-      description: 用于查询库存明细。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。
+      description: 用于查询库存明细。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。按在可触及项目经营的商户（主项目或已批准经营项目），另含不带商户归属的平台自有物料；行带 merchant_id（平台自有物料为空）；外审照常显示。
       x-permission: inventory.stock.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7196,7 +7196,7 @@ paths:
         - inventory
       operationId: createInventoryItem
       summary: 创建库存物品
-      description: 用于创建库存物品。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：spec_volume_ml 规格容量（毫升，大于 0，如 700 毫升瓶装填 700），按杯按标准出酒量扣库存的物料须登记；手工标记高价值、改安全库存不改该值。
+      description: 用于创建库存物品。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：spec_volume_ml 规格容量（毫升，大于 0，如 700 毫升瓶装填 700），按杯按标准出酒量扣库存的物料须登记；手工标记高价值、改安全库存不改该值。第十八批 DF 段第 463 条：返回体带 merchant_id（平台自有物料为空）。
       x-permission: inventory.stock.move
       x-data-scope: project
       x-terminal-allowed:
@@ -7224,7 +7224,7 @@ paths:
         - inventory
       operationId: markInventoryItemHighValue
       summary: 物料手工标记或取消标记高价值
-      description: 第十八批第 24 条 24-R5（ENUM:164「或由库房主管以上岗位手工标记为高价值，标记与取消标记都必须填写理由并留痕，一线库管无此权限」；BSM:1196「限库房主管及以上岗位」）：持库房主管复核码；manual_high_value=true 标记、false 取消，reason 必填（缺 400）；物料不存在 404、跨商户 403 CROSS_MERCHANT_FORBIDDEN、值未变 409 INVENTORY_ITEM_HIGH_VALUE_MARK_UNCHANGED；成功审计留标记前后值与理由。建物料不再接受手工标记。
+      description: 第十八批第 24 条 24-R5（ENUM:164「或由库房主管以上岗位手工标记为高价值，标记与取消标记都必须填写理由并留痕，一线库管无此权限」；BSM:1196「限库房主管及以上岗位」）：持库房主管复核码；manual_high_value=true 标记、false 取消，reason 必填（缺 400）；物料不存在 404、跨商户 403 CROSS_MERCHANT_FORBIDDEN、值未变 409 INVENTORY_ITEM_HIGH_VALUE_MARK_UNCHANGED；成功审计留标记前后值与理由。建物料不再接受手工标记。第十八批 DF 段第 463 条：返回体带 merchant_id（平台自有物料为空）。
       x-permission: inventory.high_value.review
       x-data-scope: project
       x-terminal-allowed:
@@ -7284,7 +7284,7 @@ paths:
         - inventory
       operationId: updateInventoryItemSafetyStock
       summary: 修改已有物料的安全库存
-      description: 第十八批第 33 条 33-R4：物料安全库存（inventory_items.min_quantity）供智能采购建议量「安全库存＋近 7 天销量－当前可用库存－在途量」使用；权限与新建物料同码 inventory.stock.move；min_quantity 必填且不得为负（400 VALIDATION_FAILED），物料不存在 404 INVENTORY_ITEM_NOT_FOUND，跨商户 403 CROSS_MERCHANT_FORBIDDEN，无权限 403 PERMISSION_DENIED；成功审计留修改前后值，失败（含无权限）记失败事件。只改安全库存，不开放别的物料字段。
+      description: 第十八批第 33 条 33-R4：物料安全库存（inventory_items.min_quantity）供智能采购建议量「安全库存＋近 7 天销量－当前可用库存－在途量」使用；权限与新建物料同码 inventory.stock.move；min_quantity 必填且不得为负（400 VALIDATION_FAILED），物料不存在 404 INVENTORY_ITEM_NOT_FOUND，跨商户 403 CROSS_MERCHANT_FORBIDDEN，无权限 403 PERMISSION_DENIED；成功审计留修改前后值，失败（含无权限）记失败事件。只改安全库存，不开放别的物料字段。第十八批 DF 段第 463 条：返回体带 merchant_id（平台自有物料为空）。
       x-permission: inventory.stock.move
       x-data-scope: project
       x-terminal-allowed:
@@ -8898,7 +8898,7 @@ paths:
         - inventory
       operationId: listStockBalances
       summary: 查询库存余额
-      description: 用于查询库存余额。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：每行带 opened_volume_ml 已开瓶余量（毫升）——按杯出品先用已开瓶余量、不够再开新瓶，开新瓶才减瓶数 quantity。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 CX 段第 452 条：每行带 location_name——库位编号本身是库房编号（按整库记的货）时为该库房名称，其余（如已建档子库位）为空。
+      description: 用于查询库存余额。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：每行带 opened_volume_ml 已开瓶余量（毫升）——按杯出品先用已开瓶余量、不够再开新瓶，开新瓶才减瓶数 quantity。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 CX 段第 452 条：每行带 location_name——库位编号本身是库房编号（按整库记的货）时为该库房名称，其余（如已建档子库位）为空。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。按行上项目；外审照常显示当前结存。
       x-permission: inventory.stock.view
       x-data-scope: project
       x-terminal-allowed:
@@ -8992,7 +8992,7 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: staff-token
-      description: 用于查询库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：按杯出品、按杯退品回库与驳回重扣的流水带 volume_ml 出酒量与 loss_volume_ml 损耗量（毫升），只动已开瓶余量、没开新瓶的流水 quantity 为 0；按瓶流水两列为空。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。
+      description: 用于查询库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：按杯出品、按杯退品回库与驳回重扣的流水带 volume_ml 出酒量与 loss_volume_ml 损耗量（毫升），只动已开瓶余量、没开新瓶的流水 quantity 为 0；按瓶流水两列为空。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。按行上项目；外审按流水建立时刻 created_at（北京时间自然日）；成本列 unit_cost_cent、total_cost_cent 对没有 inventory.cost.view 的置空；按项目收窄的账号，inventory.cost.view 可触及范围窄于 inventory.stock.view 时，范围外的行（含平台自有物料的行）成本列置空（PGM:660）。
   /api/v1/inventory/stock-movements/transfer:
     post:
       tags:
@@ -27124,6 +27124,7 @@ paths:
         - compliance
       operationId: listContractKeyDates
       summary: 查询合同关键日期列表
+      description: "第十八批 DF 段第 463 条（PGM:531、PGM:659、PGM:682）：不挂商户的员工账号（平台侧合规岗、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目）的记录；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的按到期日 due_date 落在时段内（判-3；第十八批裁决 77）；平台管理员与最高权限看全部；商户账号只看本商户。"
       x-auth-context: staff-token
       x-permission: compliance.contract_key_date.view
       x-terminal-allowed:
@@ -27143,7 +27144,7 @@ paths:
         - compliance
       operationId: createContractKeyDate
       summary: 创建合同关键日期
-      description: "第十八批 AN 段 258-R2（PGM:531）：商户由 contract_id 对应的合同带出，请求体不传 merchant_id；合同不存在 400 VALIDATION_FAILED（关联合同不存在）；商户账号用别家商户的合同 403 CROSS_MERCHANT_FORBIDDEN。due_date、owner_user_id 必填，human_confirmed 须为 true，否则 400 VALIDATION_FAILED。第十八批 DB 段第 440 条：date_type=fitout_deadline 时，先把该合同（含变更链前序合同）原有效的装修截止日存档、其提醒关闭，再建新条。"
+      description: "第十八批 AN 段 258-R2（PGM:531）：商户由 contract_id 对应的合同带出，请求体不传 merchant_id；合同不存在 400 VALIDATION_FAILED（关联合同不存在）；商户账号用别家商户的合同 403 CROSS_MERCHANT_FORBIDDEN。第十八批 DF 段第 493 条（PGM:531、PGM:659、PGM:681、PGM:682；第十八批裁决 71）：范围闸在幂等之前（同一 idempotency_key 重发也先按当前范围判），外部人员账号 403 MERCHANT_SCOPE_REQUIRED；最高权限与平台管理员不限范围；商户账号只到本商户；其余不挂商户的员工账号按本写码可触及的项目办理，不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED。due_date、owner_user_id 必填，human_confirmed 须为 true，否则 400 VALIDATION_FAILED。第十八批 DB 段第 440 条：date_type=fitout_deadline 时，先把该合同（含变更链前序合同）原有效的装修截止日存档、其提醒关闭，再建新条。"
       x-auth-context: staff-token
       x-permission: compliance.contract_key_date.manage
       x-terminal-allowed:
@@ -27230,6 +27231,7 @@ paths:
         - compliance
       operationId: listComplianceExpiryItems
       summary: 查询合规到期项列表
+      description: "第十八批 DF 段第 463 条（PGM:531、PGM:659、PGM:682）：不挂商户的员工账号（平台侧合规岗、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目）的记录；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，证照台账属资料，划了数据时段的照常显示（第十八批裁决 77）；平台管理员与最高权限看全部；商户账号只看本商户。"
       x-auth-context: staff-token
       x-permission: compliance.expiry_item.view
       x-terminal-allowed:
@@ -27249,6 +27251,7 @@ paths:
         - compliance
       operationId: createComplianceExpiryItem
       summary: 创建合规到期项
+      description: "第十八批 DF 段第 493 条（PGM:531、PGM:659、PGM:681、PGM:682；第十八批裁决 71）：范围闸在幂等之前（同一 idempotency_key 重发也先按当前范围判），外部人员账号 403 MERCHANT_SCOPE_REQUIRED；最高权限与平台管理员不限范围；商户账号只到本商户；其余不挂商户的员工账号按本写码可触及的项目办理，不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED。merchant_id 对各类账号都必填（缺 400 VALIDATION_FAILED），按所填商户判范围；商户账号填别家商户 403 CROSS_MERCHANT_FORBIDDEN（不能为其他商户创建合规记录）。"
       x-auth-context: staff-token
       x-permission: compliance.expiry_item.manage
       x-terminal-allowed:
@@ -27361,6 +27364,7 @@ paths:
         - compliance
       operationId: listComplianceReminders
       summary: 查询合规提醒列表
+      description: "第十八批 DF 段第 463 条（PGM:531、PGM:659、PGM:682）：不挂商户的员工账号（平台侧合规岗、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目）的记录；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的按到期日 due_date 落在时段内（宽限期每日提醒的到期日即生成当天；判-3；第十八批裁决 77）；平台管理员与最高权限看全部；商户账号只看本商户。"
       x-auth-context: staff-token
       x-permission: compliance.reminder.view
       x-terminal-allowed:
@@ -27381,7 +27385,7 @@ paths:
         - compliance
       operationId: scanComplianceReminders
       summary: 触发合规提醒扫描
-      description: "第十八批 AN 段 258-R1（PGM:531）：scan_date 留空按当天（北京时间），同每日定时扫描；操作人取登录人记入留痕，请求体不传操作人。default_lookahead_days 留空按 30，须在 0 到 366 之间，否则 400 VALIDATION_FAILED。"
+      description: "第十八批 AN 段 258-R1（PGM:531）：scan_date 留空按当天（北京时间），同每日定时扫描；操作人取登录人记入留痕，请求体不传操作人。default_lookahead_days 留空按 30，须在 0 到 366 之间，否则 400 VALIDATION_FAILED。第十八批 DF 段第 493 条（PGM:531、PGM:659、PGM:681、PGM:682；第十八批裁决 71）：范围闸在幂等之前（同一 idempotency_key 重发也先按当前范围判），外部人员账号 403 MERCHANT_SCOPE_REQUIRED；手动扫描只扫操作人范围内商户的合同关键日期与证照——最高权限与平台管理员扫全平台，商户账号只扫本商户，其余不挂商户的员工账号只扫 compliance.reminder.scan 可触及的项目里经营的商户，没有项目归属 403 PROJECT_SCOPE_REQUIRED；每日自动扫描仍为全平台。"
       x-auth-context: staff-token
       x-permission: compliance.reminder.scan
       x-terminal-allowed:
@@ -27576,7 +27580,7 @@ paths:
         - compliance
       operationId: renewComplianceExpiryItem
       summary: 证照续期登记（更新有效期）
-      description: "第十八批 E 段第 22 条（PGM:531「超过宽限期仍未更新的一律阻断」）：原条目就地更新有效期止（必须晚于原有效期止，否则 400 VALIDATION_FAILED），未填的证号、有效期起、凭证沿用原值；同时清空宽限申请（grace_status、grace_until 与审批单号），新到期可重新申请，在审的旧申请此后批准或驳回均不回写。范围与新建一致：商户账号只能更新本商户条目（403 CROSS_MERCHANT_FORBIDDEN），闸在幂等之前；条目不存在 404 COMPLIANCE_EXPIRY_ITEM_NOT_FOUND。留痕记原有效期止与新有效期止。"
+      description: "第十八批 E 段第 22 条（PGM:531「超过宽限期仍未更新的一律阻断」）：原条目就地更新有效期止（必须晚于原有效期止，否则 400 VALIDATION_FAILED），未填的证号、有效期起、凭证沿用原值；同时清空宽限申请（grace_status、grace_until 与审批单号），新到期可重新申请，在审的旧申请此后批准或驳回均不回写。第十八批 DF 段第 493 条（PGM:531、PGM:659、PGM:681、PGM:682；第十八批裁决 71）：按原条目商户判，范围闸在幂等之前（同一 idempotency_key 重发也先按当前范围判）；外部人员账号 403 MERCHANT_SCOPE_REQUIRED、没有项目归属 403 PROJECT_SCOPE_REQUIRED 先于条目是否存在；条目不存在 404 COMPLIANCE_EXPIRY_ITEM_NOT_FOUND；最高权限与平台管理员不限范围；商户账号只能更新本商户条目（403 CROSS_MERCHANT_FORBIDDEN）；其余不挂商户的员工账号按本写码可触及的项目办理，不在范围 403 CROSS_PROJECT_FORBIDDEN。留痕记原有效期止与新有效期止。"
       x-auth-context: staff-token
       x-permission: compliance.expiry_item.manage
       x-terminal-allowed:
@@ -28854,7 +28858,7 @@ paths:
         - inventory
       operationId: listInventoryStocktakes
       summary: 查询库存盘点单列表
-      description: 第十八批 BK 段第 384 条 384-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」；PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）：最高权限与平台管理员看全部盘点单；商户账号只看本商户库房的盘点单；不挂商户的账号（财务 BP、平台库管）看以 inventory.stocktake.view 可触及综合体内库房的盘点单（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）。平台侧账号给酒吧库房建的盘点单带该酒吧商户，酒吧账号看得到。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。第十八批 CQ 段第 372 条第 6 段 372-S6-R5（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只列盘点营业日 business_date 在时段内的盘点单，items 与 total 同一条件。
+      description: 第十八批 BK 段第 384 条 384-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」；PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）：最高权限与平台管理员看全部盘点单；商户账号只看本商户库房的盘点单；不挂商户的账号（财务 BP、平台库管）看以 inventory.stocktake.view 可触及综合体内库房的盘点单（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）。平台侧账号给酒吧库房建的盘点单带该酒吧商户，酒吧账号看得到。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。第十八批 CQ 段第 372 条第 6 段 372-S6-R5（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只列盘点营业日 business_date 在时段内的盘点单，items 与 total 同一条件。第十八批 DF 段第 463 条：盘点单带 merchant_id（取库房的商户，平台库房为空）。
       x-permission: inventory.stocktake.view
       x-data-scope: project
       x-terminal-allowed:
@@ -28876,7 +28880,7 @@ paths:
         - inventory
       operationId: createInventoryStocktake
       summary: 建库存盘点单
-      description: 第十八批 BK 段第 384 条 384-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」；PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）（另 PGM:948「库房、库存报损和盘点差异，都要看商户归属、合同范围和复核权限。」）：盘点单商户取盘点库房的商户（平台库房为空），不取操作人商户；库房不存在 404 WAREHOUSE_NOT_FOUND；最高权限与平台管理员不限；商户账号只能给本商户库房建单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以 inventory.stocktake.create 可触及库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。第十八批 BK 段修复项 F01：建单后该库房出入库等库存变动冻结（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED），直到结束盘点（closeInventoryStocktake）。
+      description: 第十八批 BK 段第 384 条 384-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」；PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）（另 PGM:948「库房、库存报损和盘点差异，都要看商户归属、合同范围和复核权限。」）：盘点单商户取盘点库房的商户（平台库房为空），不取操作人商户；库房不存在 404 WAREHOUSE_NOT_FOUND；最高权限与平台管理员不限；商户账号只能给本商户库房建单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以 inventory.stocktake.create 可触及库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。第十八批 BK 段修复项 F01：建单后该库房出入库等库存变动冻结（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED），直到结束盘点（closeInventoryStocktake）。第十八批 DF 段第 463 条：盘点单带 merchant_id（取库房的商户，平台库房为空）。
       x-permission: inventory.stocktake.create
       x-data-scope: project
       x-terminal-allowed:
@@ -28907,7 +28911,7 @@ paths:
         - inventory
       operationId: getInventoryStocktake
       summary: 查询库存盘点单详情（含差异明细）
-      description: 第十八批 BK 段第 384 条 384-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」；PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.view 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。第十八批 CQ 段第 372 条第 6 段 372-S6-R5（第十八批裁决 77）：外部审计账号划定了数据时段的，盘点营业日 business_date 不在时段内时 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在库房商户与综合体判定之后判；差异明细随该盘点单列出。
+      description: 第十八批 BK 段第 384 条 384-R1（PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定、异常单据处置、报损物品的财务确认——由该酒吧对应的财务 BP 负责」；PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.view 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。第十八批 CQ 段第 372 条第 6 段 372-S6-R5（第十八批裁决 77）：外部审计账号划定了数据时段的，盘点营业日 business_date 不在时段内时 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在库房商户与综合体判定之后判；差异明细随该盘点单列出。第十八批 DF 段第 463 条：盘点单带 merchant_id（取库房的商户，平台库房为空）。
       x-failure-codes:
         - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: inventory.stocktake.view
@@ -29004,7 +29008,7 @@ paths:
         - inventory
       operationId: closeInventoryStocktake
       summary: 结束库存盘点
-      description: 第十八批 BK 段修复项 F01（BSM:1164「记录入库、出库、调拨、盘点、报损、报溢和库存调整。」）：把盘点单置已结束（status=closed）。建盘点单后该库房出入库等库存变动被冻结（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED），结束盘点后恢复。请求体只带 idempotency_key（必填，缺 400 VALIDATION_FAILED）。盘点单不存在 404 STOCKTAKE_NOT_FOUND；已结束的不能再结束（409 STOCKTAKE_NOT_OPEN）；还有待复核（pending）的差异时不许结束（409 STOCKTAKE_HAS_PENDING_VARIANCE）；同一 idempotency_key 换了内容 409 IDEMPOTENCY_CONFLICT。已结束的盘点单不能再登记差异（recordInventoryStocktakeVariance 409 STOCKTAKE_NOT_OPEN）；差异复核与过账不依赖盘点单状态。范围（第十八批 BK 段第 384 条 384-R1）：最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.create 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。响应 data 同建单返回：id、stocktake_no、warehouse_id、business_date、status（closed）、remark、created_at、updated_at。
+      description: 第十八批 BK 段修复项 F01（BSM:1164「记录入库、出库、调拨、盘点、报损、报溢和库存调整。」）：把盘点单置已结束（status=closed）。建盘点单后该库房出入库等库存变动被冻结（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED），结束盘点后恢复。请求体只带 idempotency_key（必填，缺 400 VALIDATION_FAILED）。盘点单不存在 404 STOCKTAKE_NOT_FOUND；已结束的不能再结束（409 STOCKTAKE_NOT_OPEN）；还有待复核（pending）的差异时不许结束（409 STOCKTAKE_HAS_PENDING_VARIANCE）；同一 idempotency_key 换了内容 409 IDEMPOTENCY_CONFLICT。已结束的盘点单不能再登记差异（recordInventoryStocktakeVariance 409 STOCKTAKE_NOT_OPEN）；差异复核与过账不依赖盘点单状态。范围（第十八批 BK 段第 384 条 384-R1）：最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.create 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。响应 data 同建单返回：id、stocktake_no、warehouse_id、merchant_id、business_date、status（closed）、remark、created_at、updated_at。第十八批 DF 段第 463 条：盘点单带 merchant_id（取库房的商户，平台库房为空）。
       x-permission: inventory.stocktake.create
       x-data-scope: project
       x-terminal-allowed:
@@ -30001,6 +30005,7 @@ paths:
         - finance
       operationId: listMerchantExpenses
       summary: 商户费用归集台账分页查询（分红净利润费用侧）
+      description: "第十八批 DF 段第 459 条（BSM:1793、PGM:659、PGM:682）：不挂商户的员工账号（平台财务、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目），平台视图不脱敏；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule；最高权限与平台管理员看全部；商户账号只看本商户。外审只列费用月份 period 整月落在时段内的行，items 与 total 同一条件（判-3；第十八批裁决 77）。"
       x-auth-context: staff-token
       x-permission: finance.merchant_expense.view
       x-data-scope: merchant
@@ -30080,6 +30085,7 @@ paths:
         - finance
       operationId: createMerchantExpenseEntry
       summary: 手工录入商户费用（人工/摊销/其他，理由必填）
+      description: "第十八批 DF 段第 491 条（BSM:1692、BSM:1793、PGM:659、PGM:682；第十八批裁决 71）：按 finance.merchant_expense.manage 定写范围，范围闸在幂等之前（同一 idempotency_key 重发也先按当前范围判，不回放第一次的结果）——最高权限与平台管理员可为任一商户录入；不挂商户的员工账号只到该码可触及的项目里经营的商户（主项目或已批准经营项目），不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED；商户账号只到本商户（403 CROSS_MERCHANT_FORBIDDEN）；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。被拒落 merchant_expense.manual_create_failed。"
       x-auth-context: staff-token
       x-permission: finance.merchant_expense.manage
       x-data-scope: merchant
@@ -30103,12 +30109,17 @@ paths:
           $ref: "#/components/responses/Error"
       x-failure-codes:
         - DIVIDEND_PERIOD_LOCKED
+        - CROSS_MERCHANT_FORBIDDEN
+        - CROSS_PROJECT_FORBIDDEN
+        - PROJECT_SCOPE_REQUIRED
+        - MERCHANT_SCOPE_REQUIRED
   /api/v1/finance/merchant-expenses/summary:
     get:
       tags:
         - finance
       operationId: summarizeMerchantExpenses
       summary: 商户费用期间汇总（按商户+月份分类型合计，分红引擎费用侧取数点）
+      description: "第十八批 DF 段第 459 条（BSM:1793、PGM:659、PGM:682）：不挂商户的员工账号（平台财务、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目），平台视图不脱敏；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule；最高权限与平台管理员看全部；商户账号只看本商户。外审所选月份 period 不整月落在时段内时返回空数组（判-3；第十八批裁决 77）。"
       x-auth-context: staff-token
       x-permission: finance.merchant_expense.view
       x-data-scope: merchant
@@ -30147,6 +30158,7 @@ paths:
         - finance
       operationId: listMerchantExpensePeriodLocks
       summary: 查询某月已关账（分红核算完成、费用台账冻结）的商户清单（前端据此禁用费用录入/冲销）
+      description: "第十八批 DF 段第 459 条（BSM:1793、PGM:659、PGM:682）：不挂商户的员工账号（平台财务、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目），平台视图不脱敏；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule；最高权限与平台管理员看全部；商户账号只看本商户。外审所选月份 period 不整月落在时段内时返回空数组（判-3；第十八批裁决 77）。"
       x-auth-context: staff-token
       x-permission: finance.merchant_expense.view
       x-data-scope: merchant
@@ -30178,6 +30190,7 @@ paths:
         - finance
       operationId: reverseMerchantExpenseEntry
       summary: 红字冲销费用台账行（负金额新行，不改历史行，理由必填）
+      description: "第十八批 DF 段第 491 条（BSM:1692、BSM:1793、PGM:659、PGM:682；第十八批裁决 71）：按 finance.merchant_expense.manage 定写范围，按原行商户判，范围闸在幂等之前（同一 idempotency_key 重发也先按当前范围判，不回放第一次的结果）——最高权限与平台管理员可冲销任一商户的行；不挂商户的员工账号只到该码可触及的项目里经营的商户（主项目或已批准经营项目），不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED；商户账号只到本商户（403 CROSS_MERCHANT_FORBIDDEN）；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。范围 403 先于理由必填（400 VALIDATION_FAILED）与关账锁（409 DIVIDEND_PERIOD_LOCKED）；原行不存在仍 404 EXPENSE_ENTRY_NOT_FOUND。被拒落 merchant_expense.reverse_failed。"
       x-auth-context: staff-token
       x-permission: finance.merchant_expense.manage
       x-data-scope: merchant
@@ -30206,6 +30219,10 @@ paths:
           $ref: "#/components/responses/Error"
       x-failure-codes:
         - DIVIDEND_PERIOD_LOCKED
+        - CROSS_MERCHANT_FORBIDDEN
+        - CROSS_PROJECT_FORBIDDEN
+        - PROJECT_SCOPE_REQUIRED
+        - MERCHANT_SCOPE_REQUIRED
   /api/v1/finance/merchant-expenses/sync-auto:
     post:
       tags:
@@ -48672,7 +48689,7 @@ paths:
       description: V296 成本台账：按商户+期间返回出库成本合计（持股分红净利润制的成本侧取数点）。成本=内部口径：要求独立高危权限 inventory.cost.view（仅授权后台可见）。查询参数
         period_start/period_end 必填（yyyy-MM-dd，窗口=[period_start 经营日起, period_end+1 经营日起)，与财务日结同切分基准）；merchant_id
         可选，仅对平台/项目管理员生效，商户员工强制按自身商户。返回 outbound_total_cost_cent 出库成本合计、outbound_movement_count 出库笔数、no_cost_basis_count
-        无成本基准笔数（提示合计存在低估）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。
+        无成本基准笔数（提示合计存在低估）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。入口码 inventory.cost.view；按可触及项目逐个按各自营业日窗口相加；带 merchant_id 只计该商户在可触及项目内的出库，越界为 0（不报 CROSS_PROJECT_FORBIDDEN）；外审按所选期间与时段的交集统计，无交集 200 且三项计数为 0；period_start、period_end 回显所请求期间。
   /api/v1/inventory/bar-consumption-stats:
     get:
       tags:
@@ -48711,14 +48728,14 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: staff-token
-      description: 第十八批 K 段 97-R3（BSM:1168「记录吧台售卖后的酒水消耗，支持按杯、按瓶、按套餐或其他形式统计」）：按酒吧、销售形式（sale_form＝by_glass 按杯、by_bottle 按瓶、combo 套餐）、套餐、酒吧商品汇总期间内出品的售卖明细。查询参数 period_start、period_end 必填（yyyy-MM-dd，营业日窗口与库存台账本月出库成本 cost-summary 同一切分），结束日期早于开始日期 400 VALIDATION_FAILED；商户员工只看本商户，平台管理员看全量。赠送明细与小吃不计；回库退品的数量与出酒量不计，损耗不退。返回 bar_id、bar_name、sale_form、combo_id、combo_name、product_id、product_name、inventory_item_id、item_name、quantity、pour_volume_ml、loss_volume_ml。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。
+      description: 第十八批 K 段 97-R3（BSM:1168「记录吧台售卖后的酒水消耗，支持按杯、按瓶、按套餐或其他形式统计」）：按酒吧、销售形式（sale_form＝by_glass 按杯、by_bottle 按瓶、combo 套餐）、套餐、酒吧商品汇总期间内出品的售卖明细。查询参数 period_start、period_end 必填（yyyy-MM-dd，营业日窗口与库存台账本月出库成本 cost-summary 同一切分），结束日期早于开始日期 400 VALIDATION_FAILED；商户员工只看本商户，平台管理员看全量，其余员工账号见下文第十八批 DF 段第 463 条。赠送明细与小吃不计；回库退品的数量与出酒量不计，损耗不退。返回 bar_id、bar_name、sale_form、combo_id、combo_name、product_id、product_name、inventory_item_id、item_name、quantity、pour_volume_ml、loss_volume_ml。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。按酒吧所属项目（merchants.project_id；酒吧订单没有项目列）；外审按出品时刻 delivered_at 所在营业日，期间与时段取交集，无交集返回空数组。
   /api/v1/finance/dividends/plans:
     get:
       tags:
         - finance
       operationId: listDividendPlans
       summary: 分红方案列表（商户 scope 账号只见本商户）
-      description: "第十八批 AQ 段第 234 条 234-R1（BSM:521）：返回全部方案版本（含待审批、已驳回、已过期与已被新版本取代的），新建在前；元素字段同 createDividendPlan 响应，另带 version_state（只在列表里填，按各商户当前营业日计）：pending 待审批、scheduled 已批准待生效、in_force 当前生效（status=ended 即已停用）、superseded 已被新版本取代、rejected 已驳回、expired 审批时已过生效日。第十八批 BA 段第 314 条 314-R1（第十八批裁决 71）：最高权限不按商户收窄，看全部商户的方案。"
+      description: "第十八批 AQ 段第 234 条 234-R1（BSM:521）：返回全部方案版本（含待审批、已驳回、已过期与已被新版本取代的），新建在前；元素字段同 createDividendPlan 响应，另带 version_state（只在列表里填，按各商户当前营业日计）：pending 待审批、scheduled 已批准待生效、in_force 当前生效（status=ended 即已停用）、superseded 已被新版本取代、rejected 已驳回、expired 审批时已过生效日。第十八批 BA 段第 314 条 314-R1（第十八批裁决 71）：最高权限不按商户收窄，看全部商户的方案。第十八批 DF 段第 459 条（BSM:1793、PGM:659、PGM:682）：不挂商户的员工账号（平台财务、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目），平台视图不脱敏；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule；最高权限与平台管理员看全部；商户账号只看本商户。分红方案是规则设置，外审照常显示（第十八批裁决 77）。"
       x-auth-context: staff-token
       x-permission: finance.dividend.view
       x-data-scope: merchant
@@ -48859,7 +48876,7 @@ paths:
         - finance
       operationId: listDividendStatements
       summary: 分红计算单分页（商户 scope 账号只见本商户，主理人视图同入口）
-      description: "商户 scope 账号读到即记本页审批通过(含已发放)的分红单已读(首页未读账单提醒，第 92 条，BSM L1597)；平台账号看列表不记已读。第十八批 AQ 段第 234 条 234-R2：每条计算单另带 other_shareholders_gross_cent 与 rounding_residual_cent（见 getDividendStatement）；第十八批 AX 段 271-R1、273-R2 起另带 tax_rate_version_id 与 loan_repayment_cent（见 getDividendStatement）。第十八批 BA 段第 314 条 314-R1（第十八批裁决 71）：最高权限看全部商户，按平台视图、不脱敏（同平台账号，不记已读）。"
+      description: "商户 scope 账号读到即记本页审批通过(含已发放)的分红单已读(首页未读账单提醒，第 92 条，BSM L1597)；平台账号看列表不记已读。第十八批 AQ 段第 234 条 234-R2：每条计算单另带 other_shareholders_gross_cent 与 rounding_residual_cent（见 getDividendStatement）；第十八批 AX 段 271-R1、273-R2 起另带 tax_rate_version_id 与 loan_repayment_cent（见 getDividendStatement）。第十八批 BA 段第 314 条 314-R1（第十八批裁决 71）：最高权限看全部商户，按平台视图、不脱敏（同平台账号，不记已读）。第十八批 DF 段第 459 条（BSM:1793、PGM:659、PGM:682）：不挂商户的员工账号（平台财务、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目），平台视图不脱敏；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule；最高权限与平台管理员看全部；商户账号只看本商户。外审只列账期（period_start～period_end）整段落在时段内的单，items 与 total 同一条件（判-3；第十八批裁决 77）。"
       x-auth-context: staff-token
       x-permission: finance.dividend.view
       x-data-scope: merchant
@@ -48940,7 +48957,7 @@ paths:
         - finance
       operationId: getDividendStatement
       summary: 分红计算单详情（头 + 算式明细行，逐项可追溯到三个来源台账）
-      description: "第十八批 AQ 段第 234 条 234-R2：计算单头含 other_shareholders_gross_cent（其他股东应得合计，不小于 0）与 rounding_residual_cent（多方各自四舍五入的尾差，带符号，由该酒吧公司承担）；明细行 line_type 另有 shareholder_gross、shareholder_tax_withheld、shareholder_payout（每位其他股东各一行）与 rounding_residual（尾差不为 0 时）。第十八批 AX 段第 271 条 271-R1：计算单头 tax_rate_bps 为出单当日营业日已生效的全平台统一代扣税率（公司股东主理人为 0），tax_rate_version_id（可空）为所用税率版本 ID（见 listDividendTaxRates）。第十八批 AX 段第 273 条 273-R2：计算单头另含 loan_repayment_cent（出单先偿的到期未还借款本息，int64，不小于 0；distributable_cent＝min（经营口径可分配额，依法核定额）− loan_repayment_cent）；明细行 line_type 另有 loan_repayment（负额，逐笔借款一行）。第十八批 BA 段第 314 条 314-R1（第十八批裁决 71）：最高权限看全部商户的单，按平台视图、不脱敏。第十八批 BR 段第 274 条 274-R1、274-R2：明细行 line_type 另有 revenue_amusement（游乐域内结算收入）；商户名下没有酒吧的方案，尾差与欠款抵扣由本经营主体承担，platform_share 为参股方（引进该项目的域主管公司）分成。"
+      description: "第十八批 AQ 段第 234 条 234-R2：计算单头含 other_shareholders_gross_cent（其他股东应得合计，不小于 0）与 rounding_residual_cent（多方各自四舍五入的尾差，带符号，由该酒吧公司承担）；明细行 line_type 另有 shareholder_gross、shareholder_tax_withheld、shareholder_payout（每位其他股东各一行）与 rounding_residual（尾差不为 0 时）。第十八批 AX 段第 271 条 271-R1：计算单头 tax_rate_bps 为出单当日营业日已生效的全平台统一代扣税率（公司股东主理人为 0），tax_rate_version_id（可空）为所用税率版本 ID（见 listDividendTaxRates）。第十八批 AX 段第 273 条 273-R2：计算单头另含 loan_repayment_cent（出单先偿的到期未还借款本息，int64，不小于 0；distributable_cent＝min（经营口径可分配额，依法核定额）− loan_repayment_cent）；明细行 line_type 另有 loan_repayment（负额，逐笔借款一行）。第十八批 BA 段第 314 条 314-R1（第十八批裁决 71）：最高权限看全部商户的单，按平台视图、不脱敏。第十八批 BR 段第 274 条 274-R1、274-R2：明细行 line_type 另有 revenue_amusement（游乐域内结算收入）；商户名下没有酒吧的方案，尾差与欠款抵扣由本经营主体承担，platform_share 为参股方（引进该项目的域主管公司）分成。第十八批 DF 段第 459 条（BSM:1793、PGM:659、PGM:682）：不挂商户的员工账号（平台财务、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目），平台视图不脱敏；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule；最高权限与平台管理员看全部；商户账号只看本商户。单不存在 404 DIVIDEND_STATEMENT_NOT_FOUND；先判范围（商户账号读别家 403 CROSS_MERCHANT_FORBIDDEN，读不在可触及项目的商户的单 403 CROSS_PROJECT_FORBIDDEN）再判账期：划了数据时段的外审，账期（period_start～period_end）不整段在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）（判-3；第十八批裁决 77）。"
       x-auth-context: staff-token
       x-permission: finance.dividend.view
       x-data-scope: merchant
@@ -48954,6 +48971,9 @@ paths:
       x-failure-codes:
         - DIVIDEND_STATEMENT_NOT_FOUND
         - CROSS_MERCHANT_FORBIDDEN
+        - CROSS_PROJECT_FORBIDDEN
+        - PROJECT_SCOPE_REQUIRED
+        - OUT_OF_AUDIT_DATA_WINDOW
       parameters:
         - name: id
           in: path
@@ -49206,7 +49226,7 @@ paths:
         - finance
       operationId: listDividendReserveReleases
       summary: 发放保护线留存·待释放/已释放台账（商户 scope 账号只见本商户，主理人视图同入口）
-      description: "第十八批 BA 段第 314 条 314-R1（第十八批裁决 71）：最高权限看全部商户，按平台视图、不脱敏。"
+      description: "第十八批 BA 段第 314 条 314-R1（第十八批裁决 71）：最高权限看全部商户，按平台视图、不脱敏。第十八批 DF 段第 459 条（BSM:1793、PGM:659、PGM:682）：不挂商户的员工账号（平台财务、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目），平台视图不脱敏；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule；最高权限与平台管理员看全部；商户账号只看本商户。外审按所属分红单账期（period_start～period_end）整段落在时段内才列，items 与 total 同一条件（判-3；第十八批裁决 77）。"
       x-auth-context: staff-token
       x-permission: finance.dividend.view
       x-data-scope: merchant
@@ -49310,7 +49330,7 @@ paths:
         - finance
       operationId: listDividendPeriodHolds
       summary: 整期暂不分红／暂缓分红登记列表（平台财务持股分红页用，最近登记在前）
-      description: 第十八批 AC 段第 211 条 211-R1（BSM:1777；第十八批裁决 43）：响应 data 为数组，元素 id、merchant_id、period_label、hold_type（skip 暂不分红 / defer 暂缓分红）、reason、negotiation_result、recorded_by、recorded_at、lifted_by、lifted_at、lift_result（暂缓分红恢复时登记的恢复人、时间与协商结果，未恢复为空）。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。
+      description: 第十八批 AC 段第 211 条 211-R1（BSM:1777；第十八批裁决 43）：响应 data 为数组，元素 id、merchant_id、period_label、hold_type（skip 暂不分红 / defer 暂缓分红）、reason、negotiation_result、recorded_by、recorded_at、lifted_by、lifted_at、lift_result（暂缓分红恢复时登记的恢复人、时间与协商结果，未恢复为空）。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。第十八批 DF 段第 459 条（并了结第 492 条；PGM:659、PGM:682；判-3）：最高权限与平台管理员看全部；其余员工账号按 finance.dividend.view 可触及的项目读在这些项目经营的商户的记录，没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目（不再 403 PLATFORM_SCOPE_REQUIRED），划了数据时段的见 auditDataWindowRule。外审按所暂停的账期（period_label）整段落在时段内才列，不按登记时间（第十八批裁决 43）。
       x-auth-context: staff-token
       x-permission: finance.dividend.view
       x-data-scope: platform
@@ -49406,7 +49426,7 @@ paths:
         - finance
       operationId: listDividendCloseouts
       summary: 酒吧关停结算登记列表（平台财务持股分红页用，最近登记在前）
-      description: 第十八批 AQ 段第 243 条 243-R1（BSM:1787「酒吧关闭须完成关停结算，依法核清本次分红、已算未发分红与发放保护线待释放款项」）：响应 data 为数组，元素 id、merchant_id、closed_business_date（关店最后营业日）、reason（关店原因）、status（open 待提交核实、pending_review 财务法务核实中、verified 已核实待处理、closed 已结案）、review_id（复核单号）、created_by、created_at、submitted_by、submitted_at、closed_by、closed_at、closeout_items（款项数组：待提交核实时现查，其余取提交核实时的快照；顺序为本次分红一行在前，再列已算未发分红，最后是保护线待释放）。closeout_items 元素：id（快照编号，待提交核实时为空）、item_type（current_period 本次分红＝关店所在期正式单；unpaid_dividend 已算未发分红＝其余草稿、已驳回、待审批的正式单与未付清的分红应付；reserve_pending 保护线待释放＝未付的留存应付）、period_label、statement_id、statement_status、hold_type（本次分红该期没有正式单时的暂不分红 skip 或暂缓分红 defer 登记）、ar_ap_item_id、source_type（台账来源）、amount_cent、legal_nature、handling、handled_note、handled_by、handled_at。merchant_id 非空只看该商户。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。
+      description: 第十八批 AQ 段第 243 条 243-R1（BSM:1787「酒吧关闭须完成关停结算，依法核清本次分红、已算未发分红与发放保护线待释放款项」）：响应 data 为数组，元素 id、merchant_id、closed_business_date（关店最后营业日）、reason（关店原因）、status（open 待提交核实、pending_review 财务法务核实中、verified 已核实待处理、closed 已结案）、review_id（复核单号）、created_by、created_at、submitted_by、submitted_at、closed_by、closed_at、closeout_items（款项数组：待提交核实时现查，其余取提交核实时的快照；顺序为本次分红一行在前，再列已算未发分红，最后是保护线待释放）。closeout_items 元素：id（快照编号，待提交核实时为空）、item_type（current_period 本次分红＝关店所在期正式单；unpaid_dividend 已算未发分红＝其余草稿、已驳回、待审批的正式单与未付清的分红应付；reserve_pending 保护线待释放＝未付的留存应付）、period_label、statement_id、statement_status、hold_type（本次分红该期没有正式单时的暂不分红 skip 或暂缓分红 defer 登记）、ar_ap_item_id、source_type（台账来源）、amount_cent、legal_nature、handling、handled_note、handled_by、handled_at。merchant_id 非空只看该商户。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。第十八批 DF 段第 459 条（并了结第 492 条；PGM:659、PGM:682；判-3）：最高权限与平台管理员看全部；其余员工账号按 finance.dividend.view 可触及的项目读在这些项目经营的商户的记录，没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目（不再 403 PLATFORM_SCOPE_REQUIRED），划了数据时段的见 auditDataWindowRule。外审按关店最后营业日 closed_business_date；待处理项随结算单列出。
       x-auth-context: staff-token
       x-permission: finance.dividend.view
       x-data-scope: platform
@@ -49607,7 +49627,7 @@ paths:
         - finance
       operationId: listDividendTaxRates
       summary: 分红代扣个税税率版本列表（全平台统一，含待审批与已驳回）
-      description: 第十八批 AX 段第 271 条 271-R1（BSM:1776「全平台统一可配，调整须经财务、税务、法务三审并由顶层平台公司最终确认，出厂默认 20%，须同时配置上下限」；BSM:521「每一笔单据在生成时就把所用配置版本固化在单上」）：列全平台统一分红代扣个税（股息红利）税率的全部版本（含待审批与已驳回），按生效起始日期倒序、出厂版本排最后，同日再按提交时间倒序、id。无查询参数。响应 data 为数组，每项 id、rate_bps（int32，万分比 0～10000）、min_bps、max_bps（int32，可空，出厂版本未配上下限为空）、effective_from（日期，可空，空＝出厂版本、自始有效）、status（pending_review 待财务、税务、法务审核与最高确认 / approved 已生效 / rejected 已驳回）、reason（理由）、review_id（复核单号，可空）、created_by（提交人，可空）、created_at。出厂版本 id 为 dtrv_factory，税率 2000（20%），上下限不预置。取用口径：分红出单取出单当日营业日已生效的版本（生效起始日期不晚于该日的最新已生效版本，没有则取出厂版本），主理人与其他个人股东同用，公司股东不代扣，计算单 tax_rate_version_id 固化所用版本（见 computeDividendStatements）。缺 finance.dividend.view 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。
+      description: 第十八批 AX 段第 271 条 271-R1（BSM:1776「全平台统一可配，调整须经财务、税务、法务三审并由顶层平台公司最终确认，出厂默认 20%，须同时配置上下限」；BSM:521「每一笔单据在生成时就把所用配置版本固化在单上」）：列全平台统一分红代扣个税（股息红利）税率的全部版本（含待审批与已驳回），按生效起始日期倒序、出厂版本排最后，同日再按提交时间倒序、id。无查询参数。响应 data 为数组，每项 id、rate_bps（int32，万分比 0～10000）、min_bps、max_bps（int32，可空，出厂版本未配上下限为空）、effective_from（日期，可空，空＝出厂版本、自始有效）、status（pending_review 待财务、税务、法务审核与最高确认 / approved 已生效 / rejected 已驳回）、reason（理由）、review_id（复核单号，可空）、created_by（提交人，可空）、created_at。出厂版本 id 为 dtrv_factory，税率 2000（20%），上下限不预置。取用口径：分红出单取出单当日营业日已生效的版本（生效起始日期不晚于该日的最新已生效版本，没有则取出厂版本），主理人与其他个人股东同用，公司股东不代扣，计算单 tax_rate_version_id 固化所用版本（见 computeDividendStatements）。缺 finance.dividend.view 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。第十八批 DF 段第 459 条（并了结第 492 条；PGM:659、PGM:682；判-3）：个税税率全平台统一（BSM:1776），不按项目收窄、不截数据时段，各员工账号与外部人员账号照常显示；不挂商户又没有项目归属的员工账号 403 PROJECT_SCOPE_REQUIRED。
       x-auth-context: staff-token
       x-permission: finance.dividend.view
       x-data-scope: platform
@@ -49661,7 +49681,7 @@ paths:
         - finance
       operationId: listDividendBarLoans
       summary: 公司向酒吧借款登记列表（平台财务持股分红页用；带所挂应付的未还本息与到期状态）
-      description: 第十八批 AX 段第 273 条 273-R1（PGM:436「任何公司向酒吧提供的借款，出借时须写明金额、利率、还款期限与还款顺序；酒吧当期可分配利润必须先偿还全部到期借款本息，剩余部分才可用于分红，存在逾期未还借款的一律不得分红，分红方案提交时须附借款清偿情况」）：列公司向酒吧借款的登记，merchant_id 非空只看该酒吧；按 merchant_id、还款顺序、还款期限排序（同序再按登记时间、id）。响应 data 为数组，每项 id、merchant_id（借款酒吧）、lender_entity_id（出借方主体 ID，可空，外部公司为空）、lender_name（出借方名称）、principal_cent（本金，int64）、annual_rate_bps（年利率，万分比 0～10000）、interest_cent（借款协议约定的到期应付利息，int64）、lent_on（出借日）、due_date（还款期限）、repay_order（还款顺序，不小于 1）、note（备注，可空）、evidence_attachment_ids（凭证附件 ID 数组）、ar_ap_item_id（登记时所挂酒吧应付的台账项 ID）、item_no（该应付台账单号）、outstanding_cent（该应付未付额，即未还本息，int64）、status（按该酒吧当前营业日判：not_due 未到期、due 还款期限即当日且未还清、overdue 逾期未还、repaid 已还清）、created_by、created_at。已还多少以所挂应付为准（还款走该应付的付款确认与登记付款）。缺 finance.dividend.view 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。
+      description: 第十八批 AX 段第 273 条 273-R1（PGM:436「任何公司向酒吧提供的借款，出借时须写明金额、利率、还款期限与还款顺序；酒吧当期可分配利润必须先偿还全部到期借款本息，剩余部分才可用于分红，存在逾期未还借款的一律不得分红，分红方案提交时须附借款清偿情况」）：列公司向酒吧借款的登记，merchant_id 非空只看该酒吧；按 merchant_id、还款顺序、还款期限排序（同序再按登记时间、id）。响应 data 为数组，每项 id、merchant_id（借款酒吧）、lender_entity_id（出借方主体 ID，可空，外部公司为空）、lender_name（出借方名称）、principal_cent（本金，int64）、annual_rate_bps（年利率，万分比 0～10000）、interest_cent（借款协议约定的到期应付利息，int64）、lent_on（出借日）、due_date（还款期限）、repay_order（还款顺序，不小于 1）、note（备注，可空）、evidence_attachment_ids（凭证附件 ID 数组）、ar_ap_item_id（登记时所挂酒吧应付的台账项 ID）、item_no（该应付台账单号）、outstanding_cent（该应付未付额，即未还本息，int64）、status（按该酒吧当前营业日判：not_due 未到期、due 还款期限即当日且未还清、overdue 逾期未还、repaid 已还清）、created_by、created_at。已还多少以所挂应付为准（还款走该应付的付款确认与登记付款）。缺 finance.dividend.view 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。第十八批 DF 段第 459 条（并了结第 492 条；PGM:659、PGM:682；判-3）：最高权限与平台管理员看全部；其余员工账号按 finance.dividend.view 可触及的项目读在这些项目经营的商户的记录，没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目（不再 403 PLATFORM_SCOPE_REQUIRED），划了数据时段的见 auditDataWindowRule。不带 statement_id 时外审按出借日 lent_on。带 statement_id 时 merchant_id 不起作用，按该分红单判范围与账期（单不存在 404 DIVIDEND_STATEMENT_NOT_FOUND；该单商户不在可触及项目 403 CROSS_PROJECT_FORBIDDEN；划了数据时段的外审，该单账期不整段在时段内 403 OUT_OF_AUDIT_DATA_WINDOW），列该单商户出借日不晚于该单提交日营业日（未提交的取当天营业日）的借款，不再按出借日筛；outstanding_cent 按提交时刻回推（应付金额减去付款时刻不晚于提交时刻的付款合计，不计补录调整与付款退回），status 按提交日营业日判（未提交的按当前）（PGM:436「分红方案提交时须附借款清偿情况」）。
       x-auth-context: staff-token
       x-permission: finance.dividend.view
       x-data-scope: platform
@@ -49678,10 +49698,19 @@ paths:
             type: string
             maxLength: 64
           description: 酒吧商户 ID 筛选（选填）。
+        - name: statement_id
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+          description: 分红单 ID（选填）；非空即分红单详情随单列出借款（见本操作描述），merchant_id 不起作用。
       responses:
         "200":
           $ref: "#/components/responses/Success"
         "403":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
@@ -94217,7 +94246,7 @@ x-contract-rules:
   authContextExtension: "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文"
   requestBodyRule: 所有 P0 写接口必须使用字段级 requestBody schema，不得使用 GenericWrite 作为正式编码输入
   idempotencyRule: x-idempotency-required=true 的接口必须校验 X-Idempotency-Key，并保证重试返回一致结果+全链路留痕
-  auditDataWindowRule: 外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、员工、商户与客人账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、平面图导入任务（含候选明细）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。
+  auditDataWindowRule: 外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、员工、商户与客人账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。
   terminalAllowedRule: x-terminal-allowed 只能使用 unified-standards-baseline D5 的 10 个终端码加受控第十一端 dealer_portal（独立经销商 Web 门户，CG-11d）；设备能力写入
     x-device-capability，服务端/监控调用写入 x-invocation-channel。
   authContextRule: 每个 operation 必须显式声明 x-auth-context，允许值为

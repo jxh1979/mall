@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -69,10 +69,12 @@ public record AuditDataWindow(LocalDate from, LocalDate to) {
 
     /** 372-S3-R1：内存筛选（子记录须先过项目闸、不能先在 SQL 里筛时）——无时段或时刻为空为真，否则北京日期在起止内（两端都含）。 */
     public static boolean covers(Instant at) {
-        return at == null || current().map(window -> {
-            LocalDate on = at.atZone(LocalZone.ID).toLocalDate();
-            return !on.isBefore(window.from) && !on.isAfter(window.to);
-        }).orElse(true);
+        return at == null || covers(at.atZone(LocalZone.ID).toLocalDate());
+    }
+
+    /** 第十八批 DF 段 459-R6：日期（出借日、关店最后营业日、账期起止等）——无时段或日期为空为真，否则在起止内（两端都含）。 */
+    public static boolean covers(LocalDate on) {
+        return on == null || current().map(window -> !on.isBefore(window.from) && !on.isAfter(window.to)).orElse(true);
     }
 
     /** 明细：有时段且该记录的发生时刻不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW。 */

@@ -3,6 +3,7 @@ package com.complex.platform.merchantexpense;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
+import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.common.api.PageResponse;
 import java.sql.ResultSet;
@@ -76,16 +77,24 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
 
     @Override
     public PageResponse<MerchantExpenseEntryRecord> listEntries(
-            String merchantId, String period, String expenseType, String source, int page, int pageSize) {
+            String merchantId, String period, String expenseType, String source, int page, int pageSize,
+            java.util.Collection<String> merchantIds) {
+        if (merchantIds != null && merchantIds.isEmpty()) {
+            return new PageResponse<>(List.of(), page, pageSize, 0L); // 459-R3：可触及项目里没有商户
+        }
+        // 459-R5（第十八批裁决 77）：划了时段的外审只列整月落在时段内的月份（同 372-S3-R1）
+        String where = (merchantIds == null ? FILTER_WHERE : FILTER_WHERE + "   AND merchant_id IN (:merchant_ids)")
+                + AuditDataWindow.andMonth("period");
         MapSqlParameterSource params = filterParams(merchantId, period, expenseType, source)
+                .addValue("merchant_ids", merchantIds)
                 .addValue("limit", pageSize)
                 .addValue("offset", (long) (page - 1) * pageSize);
         List<MerchantExpenseEntryRecord> items = jdbcTemplate.query(
-                "SELECT " + COLS + " FROM merchant_expense_entries" + FILTER_WHERE
+                "SELECT " + COLS + " FROM merchant_expense_entries" + where
                         + " ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset",
                 params, this::mapEntry);
         Long total = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM merchant_expense_entries" + FILTER_WHERE,
+                "SELECT count(*) FROM merchant_expense_entries" + where,
                 params, Long.class);
         return new PageResponse<>(items, page, pageSize, total == null ? 0L : total);
     }

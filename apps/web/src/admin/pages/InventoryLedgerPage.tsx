@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 import React from "react";
 import { InventoryQuarantinePanel } from "./InventoryQuarantinePanel";
 import { InventoryWarehousePanel } from "./InventoryWarehousePanel";
@@ -140,7 +140,7 @@ function asNumber(value: unknown, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-export function InventoryLedgerPage({ api, setActionResult, setGlobalError, effectivePermissions, reportViewedObjects }: AdminPageProps) {
+export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError, effectivePermissions, reportViewedObjects }: AdminPageProps) {
   const [items, setItems] = React.useState<InventoryItemRow[]>([]);
   const [balances, setBalances] = React.useState<StockBalanceRow[]>([]);
   const canReadQuarantine = useCan(effectivePermissions, ["inventory.stock.view"]);
@@ -444,16 +444,22 @@ export function InventoryLedgerPage({ api, setActionResult, setGlobalError, effe
     });
   }
 
+  // 第十八批 DF 段 463-R8 J463-29（规矩 36）：库存写入口取商户范围，平台管理员以外不挂商户的账号（含最高权限、外部人员账号）提交即 403
+  // MERCHANT_SCOPE_REQUIRED；第 568 条放开写入前，建规格、登记库存移动、登记报损，以及物料行内修改安全库存、标记高价值、登记物品码
+  // 先置灰并写明原因（第 568 条落地时撤掉）。
+  const merchantOnlyReason = !user.merchantId && user.accountType !== "platform_admin" ? "暂只能由商户账号办理" : "";
   // 18CX 推出项 §2-5（规矩 36；BSM:892、ENUM:111「置灰……不隐藏」）：没有物料、或选中物料各库位都没有可用库存时，
   // 登记库存移动、登记报损变灰并写明原因。
-  const blockedReason = !selectedItem ? TEXT.noItem : balances.some((row) => row.itemId === selectedItem.id && asNumber(row.availableQuantity) > 0) ? "" : TEXT.noStock;
+  const blockedReason = merchantOnlyReason || (!selectedItem ? TEXT.noItem : balances.some((row) => row.itemId === selectedItem.id && asNumber(row.availableQuantity) > 0) ? "" : TEXT.noStock);
+  // 第十八批 DF 段 463-R6 J463-31（判-3②；裁决 77；全表 #231「结存照常，汇总与统计只算时段内」）：外部人员账号的出库成本与吧台消耗统计写明。
+  const windowNote = user.accountType === "outsourced_vendor" ? "外部人员账号划了数据时段的，这里只统计时段内的数据" : null;
 
   // 物料区：登记表单（对选中物料操作）+ 物料承载表。聚焦「物料」时表单一起呈现，登记不断。
   const itemsSection = (
     <>
       {/* 引导式：登记库存移动收起为入口按钮，先在下方物料表选中物料，再点开分步引导（位置→数量→确认）。 */}
       <div className="admin-form-row" data-testid="inventory-movement-form">
-        <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-item-create-open" onClick={() => { setItemCreateError(""); setItemCreateOpen(true); }}>＋ 新建库存商品规格</PermissionButton>
+        <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-item-create-open" disabled={merchantOnlyReason !== ""} disabledHint={merchantOnlyReason || undefined} onClick={() => { setItemCreateError(""); setItemCreateOpen(true); }}>＋ 新建库存商品规格</PermissionButton>
         <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-movement-open" disabled={blockedReason !== ""} disabledHint={blockedReason || undefined} onClick={() => { setFormError(""); setCreateOpen(true); }}>＋ {TEXT.submit}</PermissionButton>
         <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-damage-open" disabled={blockedReason !== ""} disabledHint={blockedReason || undefined} onClick={() => setDamageOpen(true)}>＋ 登记报损</PermissionButton>
         <span className="admin-muted-action" data-testid="inventory-ledger-boundary">{TEXT.boundary}</span>
@@ -582,7 +588,7 @@ export function InventoryLedgerPage({ api, setActionResult, setGlobalError, effe
       <AdminDataState loading={false} error={null} empty={items.length === 0}><div className="admin-table-scroll">
         <table className="admin-table" data-testid="inventory-ledger-items-table">
           <thead><tr><th>{TEXT.itemCode}</th><th>{TEXT.itemName}</th><th>{TEXT.category}</th><th>{TEXT.unit}</th><th>{TEXT.status}</th><th>安全库存</th><th>高价值标记</th><th>物品码</th><th>详情</th></tr></thead>
-          <tbody>{items.map((item) => <tr key={item.id} className="admin-row-clickable" tabIndex={0} data-testid={`inventory-item-row-${item.id}`} onClick={() => openItemDetail(item)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openItemDetail(item); } }}><td onClick={(event) => event.stopPropagation()}>{item.itemCode ?? item.id} <input type="radio" aria-label={`选择物料 ${item.itemCode ?? item.id}`} checked={selectedItemId === item.id} onChange={() => setSelectedItemId(item.id)} /></td><td>{item.itemName ?? "-"}</td><td>{item.category ?? "-"}</td><td>{item.unit ?? "-"}</td><td>{formatBusinessStatus(item.status)}</td><td onClick={(event) => event.stopPropagation()}><span data-testid={`inventory-item-min-quantity-${item.id}`}>{item.minQuantity ?? 0}</span> <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid={`inventory-item-safety-stock-${item.id}`} onClick={() => { setStockValue(String(item.minQuantity ?? 0)); setStockError(""); setStockTarget(item); }}>修改安全库存</PermissionButton></td><td onClick={(event) => event.stopPropagation()}>{item.manualHighValue ? "已手工标记" : "未标记"} <PermissionButton permissionsState={effectivePermissions} permissions={[HIGH_VALUE_MARK_PERMISSION]} data-testid={`inventory-item-high-value-mark-${item.id}`} onClick={() => { setMarkReason(""); setMarkError(""); setMarkTarget(item); }}>{item.manualHighValue ? "取消标记" : "标记高价值"}</PermissionButton></td><td onClick={(event) => event.stopPropagation()}><PermissionButton permissionsState={effectivePermissions} permissions={[TRACE_CODE_REGISTER_PERMISSION]} data-testid={`inventory-item-trace-code-${item.id}`} onClick={() => { setTraceValue(""); setTraceError(""); setTraceTarget(item); }}>登记物品码</PermissionButton></td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看物料详情" onClick={(event) => { event.stopPropagation(); openItemDetail(item); }}>查看详情</button></td></tr>)}</tbody>
+          <tbody>{items.map((item) => <tr key={item.id} className="admin-row-clickable" tabIndex={0} data-testid={`inventory-item-row-${item.id}`} onClick={() => openItemDetail(item)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openItemDetail(item); } }}><td onClick={(event) => event.stopPropagation()}>{item.itemCode ?? item.id} <input type="radio" aria-label={`选择物料 ${item.itemCode ?? item.id}`} checked={selectedItemId === item.id} onChange={() => setSelectedItemId(item.id)} /></td><td>{item.itemName ?? "-"}</td><td>{item.category ?? "-"}</td><td>{item.unit ?? "-"}</td><td>{formatBusinessStatus(item.status)}</td><td onClick={(event) => event.stopPropagation()}><span data-testid={`inventory-item-min-quantity-${item.id}`}>{item.minQuantity ?? 0}</span> <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid={`inventory-item-safety-stock-${item.id}`} disabled={merchantOnlyReason !== ""} disabledHint={merchantOnlyReason || undefined} onClick={() => { setStockValue(String(item.minQuantity ?? 0)); setStockError(""); setStockTarget(item); }}>修改安全库存</PermissionButton></td><td onClick={(event) => event.stopPropagation()}>{item.manualHighValue ? "已手工标记" : "未标记"} <PermissionButton permissionsState={effectivePermissions} permissions={[HIGH_VALUE_MARK_PERMISSION]} data-testid={`inventory-item-high-value-mark-${item.id}`} disabled={merchantOnlyReason !== ""} disabledHint={merchantOnlyReason || undefined} onClick={() => { setMarkReason(""); setMarkError(""); setMarkTarget(item); }}>{item.manualHighValue ? "取消标记" : "标记高价值"}</PermissionButton></td><td onClick={(event) => event.stopPropagation()}><PermissionButton permissionsState={effectivePermissions} permissions={[TRACE_CODE_REGISTER_PERMISSION]} data-testid={`inventory-item-trace-code-${item.id}`} disabled={merchantOnlyReason !== ""} disabledHint={merchantOnlyReason || undefined} onClick={() => { setTraceValue(""); setTraceError(""); setTraceTarget(item); }}>登记物品码</PermissionButton></td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看物料详情" onClick={(event) => { event.stopPropagation(); openItemDetail(item); }}>查看详情</button></td></tr>)}</tbody>
         </table>
       </div></AdminDataState>
     </>
@@ -623,6 +629,7 @@ export function InventoryLedgerPage({ api, setActionResult, setGlobalError, effe
         <button type="button" data-testid="inventory-bar-consumption-query" disabled={!consumptionStart || !consumptionEnd || consumptionLoading} onClick={() => void queryConsumption()}>查询</button>
       </div>
       {consumptionError ? <div className="admin-inline-error" data-testid="inventory-bar-consumption-error">{consumptionError}</div> : null}
+      {windowNote && consumptionRows !== null ? <div className="admin-muted-action" data-testid="inventory-bar-consumption-window-note">{windowNote}</div> : null}
       {consumptionRows ? (
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="inventory-bar-consumption-table">
@@ -674,6 +681,7 @@ export function InventoryLedgerPage({ api, setActionResult, setGlobalError, effe
                 <span>{TEXT.monthlyCost}</span>
                 <strong data-testid="inventory-cost-summary-total">{costSummary ? fmtCostCent(costSummary.outboundTotalCostCent) : "—"}</strong>
                 <small>{costSummary ? `出库 ${costSummary.outboundMovementCount} 笔 · ${TEXT.noCostBasis} ${costSummary.noCostBasisCount} 笔` : TEXT.costPending}</small>
+                {windowNote && costSummary ? <small data-testid="inventory-cost-summary-window-note">{windowNote}</small> : null}
               </div>
               {/* 负库存禁止/高价值酒水在线核销=策略与状态说明，无独立承载表→不可点。 */}
               <div className="admin-kpi-card"><span>{TEXT.noNegative}</span><strong>必需</strong><small>{TEXT.quantityInvalid}</small></div>

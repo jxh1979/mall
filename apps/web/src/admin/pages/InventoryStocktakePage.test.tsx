@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -313,5 +313,46 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
     fireEvent.click(screen.getByTestId("stocktake-variance-submit"));
     await waitFor(() => expect(posts).toHaveLength(1), { timeout: 5000 });
     expect(posts[0]!.body).toMatchObject({ item_id: "item-1", counted_qty: 7, reason: "shortage" });
+  });
+});
+
+// 第十八批 DF 段 463-R5 J463-32（PGM:948；384-R1「盘点单商户取库房的商户」）：登记差异的物料下拉只列与这张盘点单同一商户的物料，
+// 平台总库的盘点单（商户为空）只列平台自有物料；只持盘点码、读不到库房的人同样生效。
+describe("InventoryStocktakePage 物料下拉按盘点单商户筛（第十八批 DF 段 463-R5）", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("选商户的盘点单只列该商户物料、不列别家同名物料；选平台总库的盘点单只列平台自有物料", async () => {
+    const text = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "text/plain" } });
+    const okText = (data: unknown) => text(200, { success: true, code: "OK", message: "success", data });
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/inventory/stocktakes/")) return Promise.resolve(okText({ variances: [] }));
+      if (url.includes("/api/v1/inventory/stocktakes")) {
+        return Promise.resolve(okText({ items: [
+          { id: "st_x", stocktake_no: "STX", warehouse_id: "wh_x", merchant_id: "m_x", status: "counting" },
+          { id: "st_p", stocktake_no: "STP", warehouse_id: "wh_p", merchant_id: null, status: "counting" },
+        ] }));
+      }
+      if (url.includes("/api/v1/inventory/warehouses")) {
+        return Promise.resolve(text(403, { success: false, code: "FORBIDDEN", detail_code: "PERMISSION_DENIED", message: "无权限" }));
+      }
+      if (url.includes("/api/v1/inventory/items")) {
+        return Promise.resolve(okText({ items: [
+          { id: "itm_x", item_name: "青岛纯生", unit: "箱", merchant_id: "m_x" },
+          { id: "itm_y", item_name: "青岛纯生", unit: "箱", merchant_id: "m_y" },
+          { id: "itm_p", item_name: "平台礼品", unit: "个", merchant_id: null },
+        ] }));
+      }
+      return Promise.resolve(okText({ items: [] }));
+    }));
+    render(<InventoryStocktakePage api={new AdminApi("test-token")} user={{ id: "u-count", username: "盘点员", accountType: "staff" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={perms(["inventory.stocktake.view", "inventory.stocktake.variance_record"])} />);
+    const optionValues = () => Array.from(screen.getByTestId("stocktake-variance-item").querySelectorAll("option")).map((option) => option.getAttribute("value"));
+
+    await waitFor(() => expect(screen.queryByTestId("stocktake-select-st_x")).not.toBeNull(), { timeout: 3000 });
+    fireEvent.click(screen.getByTestId("stocktake-select-st_x"));
+    await waitFor(() => expect(optionValues()).toEqual(["", "itm_x"]), { timeout: 3000 });
+    fireEvent.click(screen.getByTestId("stocktake-select-st_p"));
+    await waitFor(() => expect(optionValues()).toEqual(["", "itm_p"]), { timeout: 3000 });
   });
 });

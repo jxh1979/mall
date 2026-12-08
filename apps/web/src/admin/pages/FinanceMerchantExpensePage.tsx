@@ -105,12 +105,14 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
   // 冲销理由
   const [reverseNote, setReverseNote] = React.useState("");
 
+  // 第十八批 DF 段 459-R5 J459-28：商户名单只给商户一栏与筛选下拉配名称；读不到（外审、只授费用查看权的平台财务）不拖垮主表，
+  // 只在表上方写明，商户一栏先显示编号。
   const merchantsResource = useAdminResource(
     async () => {
       const rows = await api.get<MerchantAdmissionRow[]>("/api/v1/platform/merchants");
       setMerchants(rows);
     },
-    { onError: setGlobalError, fallbackMessage: TEXT.loadFailed, onStart: () => setGlobalError(null) },
+    { onError: () => {}, fallbackMessage: TEXT.loadFailed, onStart: () => setGlobalError(null) },
   );
 
   const fetchPage = React.useCallback(
@@ -397,7 +399,8 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
       )}
 
       {/* ── 台账列表 ─────────────────────────────────────────── */}
-      <AdminDataState loading={rows.loading || merchantsResource.loading} error={rows.error ?? merchantsResource.error} empty={empty} onRetry={rows.reload}>
+      {merchantsResource.error ? <div className="admin-state" data-testid="finance-merchant-expense-merchants-degraded">商户名单读取失败：{merchantsResource.error.message}；商户一栏先显示编号</div> : null}
+      <AdminDataState loading={rows.loading || merchantsResource.loading} error={rows.error} empty={empty} onRetry={rows.reload}>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="merchant-expense-table">
             <thead><tr><th>月份</th><th>商户</th><th>类型</th><th>金额（元）</th><th>来源</th><th>备注/理由</th><th>记账时间</th><th>操作</th></tr></thead>

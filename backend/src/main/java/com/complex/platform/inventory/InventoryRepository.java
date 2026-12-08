@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import java.time.Instant;
 import java.util.List;
@@ -144,8 +144,9 @@ public interface InventoryRepository {
 
     List<StockMovementRecord> listStockMovements();
 
+    /** 第十八批 DF 段 463-R5：projectIds 为 null 即不按项目收窄，否则只列这些项目的流水（调用方不传空集合）。 */
     com.complex.platform.common.api.PageResponse<StockMovementRecord> listStockMovementsPaged(
-            String merchantId, String projectId, int page, int size);
+            String merchantId, java.util.Collection<String> projectIds, int page, int size);
 
     StockAdjustmentRecord saveStockAdjustment(StockAdjustmentRecord adjustment);
 

@@ -1,4 +1,4 @@
-# P1 合同关键日期与证照到期 API 合同 V0.14
+# P1 合同关键日期与证照到期 API 合同 V0.15
 
 ## 1. 定位与边界
 
@@ -28,6 +28,8 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 
 权限：`compliance.contract_key_date.view`
 
+范围（第十八批 DF 段第 463 条）：商户账号只看本商户；平台管理员与最高权限看全部；其余员工按本权限码可触及项目，读在该项目经营的商户的记录，没有项目归属 403 `PROJECT_SCOPE_REQUIRED`；外部人员账号只到本人项目，按到期日 `due_date` 落在划定时段内。
+
 返回合同关键日期分页结果。
 
 ### 3.2 创建合同关键日期
@@ -35,6 +37,8 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 `POST /api/v1/compliance/contract-key-dates`
 
 权限：`compliance.contract_key_date.manage`
+
+范围（第十八批 DF 段第 493 条）：范围闸在幂等之前（同一 `idempotency_key` 重发也先按当前范围判），外部人员账号 403 `MERCHANT_SCOPE_REQUIRED`；最高权限与平台管理员不限范围；商户账号只到本商户；其余不挂商户的员工账号按本写码可触及的项目办理，不在范围 403 `CROSS_PROJECT_FORBIDDEN`，没有项目归属 403 `PROJECT_SCOPE_REQUIRED`。
 
 请求：
 
@@ -66,11 +70,15 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 
 权限：`compliance.expiry_item.view`
 
+范围（第十八批 DF 段第 463 条）：商户账号只看本商户；平台管理员与最高权限看全部；其余员工按本权限码可触及项目，读在该项目经营的商户的记录，没有项目归属 403 `PROJECT_SCOPE_REQUIRED`；外部人员账号只到本人项目，证照台账属资料，照常显示。
+
 ### 3.4 创建证照/资质/保险到期台账
 
 `POST /api/v1/compliance/expiry-items`
 
 权限：`compliance.expiry_item.manage`
+
+范围（第十八批 DF 段第 493 条）：范围闸在幂等之前（同一 `idempotency_key` 重发也先按当前范围判），外部人员账号 403 `MERCHANT_SCOPE_REQUIRED`；最高权限与平台管理员不限范围；商户账号只到本商户；其余不挂商户的员工账号按本写码可触及的项目办理，不在范围 403 `CROSS_PROJECT_FORBIDDEN`，没有项目归属 403 `PROJECT_SCOPE_REQUIRED`。`merchant_id` 对各类账号都必填（缺 400 `VALIDATION_FAILED`），按所填商户判范围；商户账号填别家商户 403 `CROSS_MERCHANT_FORBIDDEN`。
 
 请求：
 
@@ -108,6 +116,8 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 
 权限：`compliance.reminder.view`
 
+范围（第十八批 DF 段第 463 条）：商户账号只看本商户；平台管理员与最高权限看全部；其余员工按本权限码可触及项目，读在该项目经营的商户的记录，没有项目归属 403 `PROJECT_SCOPE_REQUIRED`；外部人员账号只到本人项目，按到期日 `due_date` 落在划定时段内（宽限期每日提醒的到期日即生成当天）。
+
 ### 3.6 执行到期扫描
 
 `POST /api/v1/compliance/reminders/scan`
@@ -134,6 +144,7 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 - 证照/资质/保险在「有效期止减该证照类型的预警提前月数」当日及以后、有效期止当日及以前生成 `upcoming`（预警提前月数按类型配置，未配置按出厂 3 个月；不再用条目上的 `reminder_days` 与请求的 `default_lookahead_days`，后者只对装修截止日以外的合同关键日期生效）；`block_operation` 或 `supervisor_approval` 给出阻断或审批建议。
 - 宽限期已批准、扫描日在宽限截止日（含）以内的证照，每个扫描日另生成一条 `grace`（`due_date`＝扫描日，`blocking_suggested=false`）。
 - 提醒 `message` 为中文：「{名称}将于{日期}到期」「{名称}已于{日期}到期」「{名称}宽限期至{日期}，到期仍未更新将阻断」。
+- 手动扫描按操作人范围（第十八批 DF 段第 493 条）：范围闸在幂等之前，外部人员账号 403 `MERCHANT_SCOPE_REQUIRED`；最高权限与平台管理员扫全平台，商户账号只扫本商户，其余不挂商户的员工账号只扫 `compliance.reminder.scan` 可触及的项目里经营的商户的合同关键日期与证照，没有项目归属 403 `PROJECT_SCOPE_REQUIRED`。
 - 每日 08:00（北京时间）系统自动对全平台执行同一套扫描（prod 开启 `compliance.reminder.scheduled.enabled`），留痕 `compliance.reminder.scan`。
 - 同一 `idempotency_key` 重放返回同一扫描结果，不重复生成。
 
@@ -149,7 +160,7 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 
 ### 3.9 证照续期登记
 
-`POST /api/v1/compliance/expiry-items/{id}/renewal`（权限 `compliance.expiry_item.manage`，须幂等键）：请求体 `idempotency_key`、`valid_to`（必填，须晚于原有效期止，否则 400）、`valid_from`、`document_no`、`evidence_attachment_ids`（不填沿用原值）。商户账号只能更新本商户条目（403 `CROSS_MERCHANT_FORBIDDEN`），闸在幂等之前。更新后清空宽限申请，新到期可重新申请。
+`POST /api/v1/compliance/expiry-items/{id}/renewal`（权限 `compliance.expiry_item.manage`，须幂等键）：请求体 `idempotency_key`、`valid_to`（必填，须晚于原有效期止，否则 400）、`valid_from`、`document_no`、`evidence_attachment_ids`（不填沿用原值）。按原条目商户判，范围同 §3.4（第十八批 DF 段第 493 条）：闸在幂等之前；外部人员账号 403 `MERCHANT_SCOPE_REQUIRED`、没有项目归属 403 `PROJECT_SCOPE_REQUIRED` 先于条目是否存在（不存在 404 `COMPLIANCE_EXPIRY_ITEM_NOT_FOUND`）；最高权限与平台管理员不限范围；商户账号只能更新本商户条目（403 `CROSS_MERCHANT_FORBIDDEN`）；其余不挂商户的员工账号按本写码可触及的项目办理，不在范围 403 `CROSS_PROJECT_FORBIDDEN`。更新后清空宽限申请，新到期可重新申请。
 
 ### 3.10 到期阻断
 

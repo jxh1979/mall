@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -144,7 +144,8 @@ class InventoryServiceTests {
                 null,
                 null,
                 highValueDecisionService,
-                evidenceAttachmentValidator()
+                evidenceAttachmentValidator(),
+                new com.complex.platform.access.MerchantDataReadScope(authorizationService, null)
         );
         service.otpVerifier = lenientOtp();
         service.pickupCodeWindowSeconds = () -> 20;
@@ -2114,7 +2115,8 @@ class InventoryServiceTests {
                 new com.complex.platform.gate.TerminalSwitchGuard(
                         terminalDeviceRepository, new AuditEventService(auditEventRepository)),
                 new com.complex.platform.evidence.TraceabilityService(traceabilityRepository, authorizationService),
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null,
+                new com.complex.platform.access.MerchantDataReadScope(authorizationService, null));
         InventoryItemRecord outItem = nullSafeService.createInventoryItem(new InventoryItemRequest(
                 "fs-out-item", null, List.of(), null, null, "FS Out", "spirit", "bottle", 0, "active", null));
         inventoryRepository.saveStockBalance(new StockBalanceRecord(
@@ -2828,7 +2830,8 @@ class InventoryServiceTests {
                 null,
                 null,
                 highValueDecisionService,
-                evidenceAttachmentValidator()
+                evidenceAttachmentValidator(),
+                new com.complex.platform.access.MerchantDataReadScope(authorizationService, null)
         );
         built.otpVerifier = lenientOtp();
         built.pickupCodeWindowSeconds = () -> 20;
@@ -3703,10 +3706,10 @@ class InventoryServiceTests {
 
         @Override
         public com.complex.platform.common.api.PageResponse<StockMovementRecord> listStockMovementsPaged(
-                String merchantId, String projectId, int page, int size) {
+                String merchantId, java.util.Collection<String> projectIds, int page, int size) {
             List<StockMovementRecord> filtered = stockMovements.stream()
                     .filter(m -> merchantId == null || merchantId.equals(m.merchantId()))
-                    .filter(m -> projectId == null || projectId.equals(movementProjects.get(m.id())))
+                    .filter(m -> projectIds == null || projectIds.contains(movementProjects.get(m.id())))
                     .toList();
             int safePage = Math.max(1, page);
             int safeSize = Math.min(Math.max(1, size), 200);

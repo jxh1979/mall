@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -34,7 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
  * BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」。最高权限（保留超管账号，组织 platform-company、无商户）
  * 读库存物料、余额、流水、库房、高价值复核、出库成本汇总、吧台消耗统计、交接链列表与详情都看两个商户、两个项目的数据（读取改取
  * {@link com.complex.platform.access.AuthorizationService#currentMerchantReadScope}）。修复前各读 403 MERCHANT_SCOPE_REQUIRED。
- * 回归：不挂商户的项目员工读物料仍 403 MERCHANT_SCOPE_REQUIRED；商户账号只看本商户；商户甲读乙的交接单详情仍 403 CROSS_MERCHANT_FORBIDDEN。
+ * 回归：商户账号只看本商户；商户甲读乙的交接单详情仍 403 CROSS_MERCHANT_FORBIDDEN。第十八批 DF 段 463-R5（看-39「按权限管得到的项目放开查看」）：
+ * 不挂商户的项目员工按入口权限码可触及的项目读物料（推翻 82b-R6 判定①）。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -128,16 +129,15 @@ class InventoryMasterReadsJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("CROSS_MERCHANT_FORBIDDEN"));
     }
 
-    /** 回归：商户账号只看本商户；不挂商户的项目员工读物料仍 403 MERCHANT_SCOPE_REQUIRED（控制席 82b-R6 判定不变）。 */
+    /** 回归：商户账号只看本商户；463-R5（看-39）：不挂商户的项目员工按库存查看码可触及的项目读物料，只见本项目。修复前 403 MERCHANT_SCOPE_REQUIRED。 */
     @Test
-    void merchantAndProjectStaffKeepTheirScope() throws Exception {
+    void merchantKeepsOwnScopeProjectStaffReadsReachableItems() throws Exception {
         StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
         RequestPostProcessor merchantA = staffs.staff("r362usr_ma_" + s, "staff", a.project(), a.merchant(), "inventory.stock.view");
         assertThat(this.<String>read(merchantA, "/api/v1/inventory/items", "$.data.items[*].id")).contains(a.item()).doesNotContain(b.item());
 
         RequestPostProcessor projectStaff = staffs.staff("r362usr_pa_" + s, "staff", a.project(), null, "inventory.stock.view");
-        mockMvc.perform(get("/api/v1/inventory/items").with(projectStaff)).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.detail_code").value("MERCHANT_SCOPE_REQUIRED"));
+        assertThat(this.<String>read(projectStaff, "/api/v1/inventory/items", "$.data.items[*].id")).contains(a.item()).doesNotContain(b.item());
     }
 
     // ---------- 夹具 ----------

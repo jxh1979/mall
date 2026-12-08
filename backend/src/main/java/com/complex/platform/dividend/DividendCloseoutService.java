@@ -1,12 +1,14 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
+import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.MerchantDataReadScope;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.dividend.DividendRecords.DividendPeriodHoldRecord;
@@ -88,28 +90,38 @@ public class DividendCloseoutService {
     private final AuthorizationService auth;
     private final AuditedOperationExecutor operations;
     private final SupervisorReviewService reviews;
+    /** 第十八批 DF 段 459-R6（第 492 条）：列表的商户读范围。 */
+    private final MerchantDataReadScope readScope;
 
     public DividendCloseoutService(JdbcTemplate jdbc, DividendRepository repository, BusinessDayResolver businessDays,
-                                   AuthorizationService auth, AuditedOperationExecutor operations, SupervisorReviewService reviews) {
+                                   AuthorizationService auth, AuditedOperationExecutor operations, SupervisorReviewService reviews,
+                                   MerchantDataReadScope readScope) {
         this.jdbc = jdbc;
         this.repository = repository;
         this.businessDays = businessDays;
         this.auth = auth;
         this.operations = operations;
         this.reviews = reviews;
+        this.readScope = readScope;
     }
 
-    /** 关停结算列表（平台口径），最近登记在前；merchantId 非空只看该商户。 */
+    /**
+     * 关停结算列表（平台口径），最近登记在前；merchantId 非空只看该商户。459-R6（第 492 条，PGM:659）：不挂商户的员工按 finance.dividend.view 可触及项目经营的商户读，
+     * 划了时段的外审按关店最后营业日截时段（J459-15），待处理项随结算单列出；商户账号 403 PLATFORM_SCOPE_REQUIRED。
+     */
     public List<Closeout> list(String merchantId) {
         auth.requirePermission(DividendService.VIEW_PERM);
-        auth.requirePlatformScope();
         String merchant = trimToNull(merchantId);
         return operations.readSingle(
                 AuditedOperation.of("dividend.closeouts_listed", "dividend.closeouts_list_failed", DividendService.VIEW_PERM, OBJECT),
-                () -> (merchant == null
-                        ? jdbc.query("SELECT * FROM dividend_closeouts ORDER BY created_at DESC, id", this::mapHead)
-                        : jdbc.query("SELECT * FROM dividend_closeouts WHERE merchant_id = ? ORDER BY created_at DESC, id", this::mapHead, merchant))
-                        .stream().map(this::withItems).toList(),
+                () -> {
+                    MerchantDataReadScope.Read read = readScope.forPlatformReach(DividendService.VIEW_PERM);
+                    return (merchant == null
+                            ? jdbc.query("SELECT * FROM dividend_closeouts ORDER BY created_at DESC, id", this::mapHead)
+                            : jdbc.query("SELECT * FROM dividend_closeouts WHERE merchant_id = ? ORDER BY created_at DESC, id", this::mapHead, merchant))
+                            .stream().filter(c -> read.covers(c.merchantId()) && AuditDataWindow.covers(c.closedBusinessDate()))
+                            .map(this::withItems).toList();
+                },
                 result -> "all");
     }
 

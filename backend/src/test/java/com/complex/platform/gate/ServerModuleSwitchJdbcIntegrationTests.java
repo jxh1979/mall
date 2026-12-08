@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -124,7 +124,7 @@ class ServerModuleSwitchJdbcIntegrationTests {
     }
 
     /** 100-R1 (c)：库存模块关闭——酒吧页也用的库存余额照常可用；库房列表（只有库存页用）403 并按 inventory 留痕。
-     *  平台账号（库存余额要商户范围或平台账号，无商户的普通员工本就 403 MERCHANT_SCOPE_REQUIRED）。 */
+     *  平台账号（库存余额对商户账号按本商户、对不挂商户的员工按库存查看码可触及的项目读，第十八批 DF 段 463-R5）。 */
     @Test
     void inventoryModuleOffKeepsSharedStockBalancesButRejectsWarehouses() throws Exception {
         account(staff, "platform_admin", null, "inventory.stock.view", "inventory.warehouse.manage");

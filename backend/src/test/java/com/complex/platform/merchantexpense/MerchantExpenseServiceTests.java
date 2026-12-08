@@ -3,6 +3,8 @@ package com.complex.platform.merchantexpense;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -57,9 +59,11 @@ class MerchantExpenseServiceTests {
 
         @Override
         public PageResponse<MerchantExpenseEntryRecord> listEntries(
-                String merchantId, String period, String expenseType, String source, int page, int pageSize) {
+                String merchantId, String period, String expenseType, String source, int page, int pageSize,
+                java.util.Collection<String> merchantIds) {
             List<MerchantExpenseEntryRecord> filtered = rows.values().stream()
                     .filter(r -> merchantId == null || r.merchantId().equals(merchantId))
+                    .filter(r -> merchantIds == null || merchantIds.contains(r.merchantId()))
                     .filter(r -> period == null || r.period().equals(period))
                     .filter(r -> expenseType == null || r.expenseType().equals(expenseType))
                     .filter(r -> source == null || r.source().equals(source))
@@ -142,7 +146,8 @@ class MerchantExpenseServiceTests {
         AuditedOperationExecutor operations = new AuditedOperationExecutor(
                 new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()),
                 mock(AuditEventService.class));
-        service = new MerchantExpenseService(repository, authorizationService, operations);
+        service = new MerchantExpenseService(repository, authorizationService, operations,
+                new com.complex.platform.access.MerchantDataReadScope(authorizationService, null));
     }
 
     private static MerchantExpenseEntryRequest manualRequest(String key, long amountCent, String note) {
@@ -292,6 +297,39 @@ class MerchantExpenseServiceTests {
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).code()).isEqualTo("CROSS_MERCHANT_FORBIDDEN"));
         assertThat(repository.rows).hasSize(1);
+    }
+
+    @Test
+    void masterCreatesAndReversesForAnyMerchant() {
+        // 第十八批 DF 段 491-R1 ①（第十八批裁决 71「最高权限可以做所有操作」）：最高权限不挂商户，对任一商户都能录入、冲销。修复前两步都 403 MERCHANT_SCOPE_REQUIRED。
+        when(authorizationService.isMasterAuthority(any())).thenReturn(true);
+        when(authorizationService.currentMerchantScope())
+                .thenThrow(ApiException.forbidden("MERCHANT_SCOPE_REQUIRED", "此操作必须在商户范围内进行"));
+        assertThat(catchThrowable(() -> service.createManual(
+                new MerchantExpenseEntryRequest("master-key", "merchant-any", "2026-07", "labor", 100_00L, "最高权限代录")))).isNull();
+        MerchantExpenseEntryRecord saved = repository.rows.values().iterator().next();
+        assertThat(saved.merchantId()).isEqualTo("merchant-any");
+        assertThat(catchThrowable(() -> service.reverse(saved.id(),
+                new MerchantExpenseReversalRequest("master-rev", "最高权限红字冲销")))).isNull();
+        assertThat(repository.rows).hasSize(2);
+    }
+
+    @Test
+    void scopeGateRunsBeforeIdempotentReplay() {
+        // 491-R1 ②（范围闸放在幂等之前，M724-F10 同类）：平台视角用同一编号录入、冲销成功后，失去该商户范围的人用同一编号、同样载荷重发，
+        // 仍按当前范围判 403 CROSS_MERCHANT_FORBIDDEN，不回放第一次的结果、不落新行。修复前重放直接返回第一次的结果。
+        MerchantExpenseEntryRequest create = new MerchantExpenseEntryRequest("replay-key", "merchant-other", "2026-07", "labor", 100_00L, "平台代录");
+        MerchantExpenseEntryRecord saved = service.createManual(create);
+        MerchantExpenseReversalRequest reverse = new MerchantExpenseReversalRequest("replay-rev", "平台红字冲销");
+        service.reverse(saved.id(), reverse);
+        when(authorizationService.currentMerchantScope()).thenReturn(Optional.of("merchant-scope"));
+        assertThatThrownBy(() -> service.createManual(create))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).code()).isEqualTo("CROSS_MERCHANT_FORBIDDEN"));
+        assertThatThrownBy(() -> service.reverse(saved.id(), reverse))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).code()).isEqualTo("CROSS_MERCHANT_FORBIDDEN"));
+        assertThat(repository.rows).hasSize(2);
     }
 
     @Test

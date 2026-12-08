@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -101,11 +101,13 @@ function fillVersion() {
   fireEvent.change(screen.getByTestId("dividend-plan-reason"), { target: { value: "按工商登记持股比例" } });
 }
 
-function renderPage() {
+const MASTER = { id: "usr_master_authority", username: "master", accountType: "master_authority" };
+
+function renderPage(user: AdminPageProps["user"] = { id: "u1", username: "admin", accountType: "platform_admin" }) {
   const setActionResult = vi.fn();
   const props: AdminPageProps = {
     api: makeApi(),
-    user: { id: "u1", username: "admin", accountType: "platform_admin" },
+    user,
     setActionResult,
     setGlobalError: vi.fn(),
     effectivePermissions: ADMIN_PERMS,
@@ -262,7 +264,7 @@ describe("FinanceDividendsPage 持股分红", () => {
   });
 
   it("期间作业：填期间标签生成计算单；驳回走理由必填弹窗", async () => {
-    renderPage();
+    renderPage(MASTER); // 驳回只认最高权限本人（BSM:1794）
     await waitFor(() => expect(screen.getByTestId("dividend-compute-run")).toBeTruthy());
     fireEvent.change(screen.getByTestId("dividend-compute-label"), { target: { value: "2026-Q2" } });
     fireEvent.click(screen.getByTestId("dividend-compute-run"));
@@ -353,5 +355,36 @@ describe("FinanceDividendsPage 持股分红", () => {
     expect(await screen.findByText("欠款抵扣（主理人本人欠款）")).toBeTruthy();
     expect(await screen.findByText("发放保护线留存")).toBeTruthy();
     expect(await screen.findByText("实发额（挂应付）")).toBeTruthy();
+  });
+});
+
+// 第十八批 DF 段收尾复核（规矩 36「不让人再点撞『无权』」；BSM:1794「有最高权限的管理者：审批分红单」）：后端审批通过、驳回只认最高权限本人
+// （314-R1，其余 403 MASTER_APPROVAL_REQUIRED）；459-R5 放开分红单读取后平台财务等不挂商户的员工也看得到待审批单，最高权限以外先置灰写明原因。
+describe("FinanceDividendsPage 审批通过与驳回只认最高权限本人（第十八批 DF 段收尾复核）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const REVIEW_BUTTONS = ["dividend-approve-divs_pending", "dividend-reject-open-divs_pending"];
+
+  it.each([
+    ["不挂商户的平台财务", { id: "u-fin", username: "平台财务", accountType: "staff" }],
+    ["平台管理员", { id: "u1", username: "admin", accountType: "platform_admin" }],
+  ])("%s：待审批单的审批通过、驳回置灰，悬停写明分红单须由最高权限本人审批", async (_label, user) => {
+    renderPage(user);
+    await waitFor(() => expect(screen.queryByTestId("dividend-approve-divs_pending")?.getAttribute("title")).toBe("分红单须由最高权限本人审批"));
+    for (const id of REVIEW_BUTTONS) {
+      expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId(id).getAttribute("title")).toBe("分红单须由最高权限本人审批");
+    }
+  });
+
+  it("最高权限：待审批单的审批通过、驳回可点", async () => {
+    renderPage(MASTER);
+    await waitFor(() => expect(screen.queryByTestId("dividend-approve-divs_pending")).not.toBeNull());
+    for (const id of REVIEW_BUTTONS) {
+      expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(false);
+      expect(screen.getByTestId(id).getAttribute("title")).toBeNull();
+    }
   });
 });

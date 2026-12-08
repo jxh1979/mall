@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -290,7 +290,7 @@ const DEFAULT_PLAN_FORM: PlanForm = {
   otherShareholders: [],
 };
 
-export function FinanceDividendsPage({ api, setActionResult, setGlobalError, effectivePermissions, navigateTo }: AdminPageProps) {
+export function FinanceDividendsPage({ api, user, setActionResult, setGlobalError, effectivePermissions, navigateTo }: AdminPageProps) {
   const [merchants, setMerchants] = React.useState<MerchantAdmissionRow[]>([]);
   const [plans, setPlans] = React.useState<DividendPlanRow[]>([]);
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
@@ -327,12 +327,14 @@ export function FinanceDividendsPage({ api, setActionResult, setGlobalError, eff
   const [liftTarget, setLiftTarget] = React.useState<DividendHoldRow | null>(null);
   const [liftResult, setLiftResult] = React.useState("");
 
+  // 第十八批 DF 段 459-R5 J459-28：商户名单只给商户一栏与筛选下拉配名称；读不到（外审、只授分红查看权的平台财务）不拖垮主表，
+  // 只在表上方写明，商户一栏先显示编号。
   const merchantsResource = useAdminResource(
     async () => {
       const rows = await api.get<MerchantAdmissionRow[]>("/api/v1/platform/merchants");
       setMerchants(rows);
     },
-    { onError: setGlobalError, fallbackMessage: TEXT.loadFailed, onStart: () => setGlobalError(null) },
+    { onError: () => {}, fallbackMessage: TEXT.loadFailed, onStart: () => setGlobalError(null) },
   );
 
   const plansResource = useAdminResource(
@@ -686,8 +688,9 @@ export function FinanceDividendsPage({ api, setActionResult, setGlobalError, eff
       const merchant = merchants.find((m) => m.id === statement.merchantId);
       // 234-R2：按该单所用方案版本列各方比例。
       const version = plans.find((plan) => plan.id === statement.planId);
-      // 273-R3（PGM:436「分红方案提交时须附借款清偿情况」）：另取该酒吧登记的借款，逐笔列清偿情况（读不到不阻断详情）。
-      const loans = await api.get<DividendBarLoanRow[]>(`/api/v1/finance/dividends/loans?merchant_id=${encodeURIComponent(statement.merchantId ?? "")}`)
+      // 273-R3（PGM:436「分红方案提交时须附借款清偿情况」）：逐笔列借款清偿情况（读不到不阻断详情）。
+      // 第十八批 DF 段 459-R6 J459-17：按该单取，随单列出出借日不晚于该单提交日的借款，未还本息与状态按提交时（草稿按今天）。
+      const loans = await api.get<DividendBarLoanRow[]>(`/api/v1/finance/dividends/loans?statement_id=${encodeURIComponent(row.id)}`)
         .catch(() => null);
       const fields: RowDetailField[] = [
         { label: "商户", value: merchant ? merchantLabel(merchant) : statement.merchantId ?? "—" },
@@ -720,6 +723,9 @@ export function FinanceDividendsPage({ api, setActionResult, setGlobalError, eff
   const merchantOptions = merchants.filter((m) => m.status === "active" || m.status === undefined);
   // 234-R1：同商户已有待审批版本时，各版本行的「修改」禁用（后端同时只收一个待审批版本）。
   const pendingMerchants = new Set(plans.filter((plan) => plan.versionState === "pending").map((plan) => plan.merchantId));
+  // 第十八批 DF 段收尾复核（规矩 36；BSM:1794「有最高权限的管理者：审批分红单」）：审批通过、驳回后端只认最高权限本人（314-R1，其余 403
+  // MASTER_APPROVAL_REQUIRED）；459-R5 放开分红单读取后平台财务等也看得到待审批单，最高权限以外先置灰写明原因（判法同 WecomComplianceReviewPage）。
+  const masterOnlyReason = user.id === "usr_master_authority" && user.accountType === "master_authority" ? "" : "分红单须由最高权限本人审批";
   const empty = !rows.loading && rows.total === 0 && !merchantFilter && !kindFilter && !statusFilter && !periodFilter;
 
   return (
@@ -859,7 +865,8 @@ export function FinanceDividendsPage({ api, setActionResult, setGlobalError, eff
         <label>期间<input data-testid="dividend-filter-period" type="text" placeholder="2026-07 / 2026-Q3 / 2026-H1 / 2026" value={periodFilter} onChange={(event) => setPeriodFilter(event.target.value)} /></label>
       </div>
 
-      <AdminDataState loading={rows.loading || merchantsResource.loading || plansResource.loading} error={rows.error ?? merchantsResource.error ?? plansResource.error} empty={empty} onRetry={rows.reload}>
+      {merchantsResource.error ? <div className="admin-state" data-testid="finance-dividends-merchants-degraded">商户名单读取失败：{merchantsResource.error.message}；商户一栏先显示编号</div> : null}
+      <AdminDataState loading={rows.loading || merchantsResource.loading || plansResource.loading} error={rows.error ?? plansResource.error} empty={empty} onRetry={rows.reload}>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="dividend-statement-table">
             <thead><tr><th>期间</th><th>商户</th><th>类别</th><th>净利润（元）</th><th>主理人应得（元）</th><th>代扣税（元）</th><th>实发（元）</th><th>状态</th><th>操作</th></tr></thead>
@@ -905,9 +912,11 @@ export function FinanceDividendsPage({ api, setActionResult, setGlobalError, eff
                       <>
                         <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE_PERMS}
                           data-testid={`dividend-approve-${row.id}`}
+                          disabled={masterOnlyReason !== ""} disabledHint={masterOnlyReason || undefined}
                           onClick={() => void runTransition(row, "dividend_approved", "approve")}>审批通过</PermissionButton>
                         <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE_PERMS}
                           data-testid={`dividend-reject-open-${row.id}`}
+                          disabled={masterOnlyReason !== ""} disabledHint={masterOnlyReason || undefined}
                           onClick={() => { setFormError(""); setRejectReason(""); setRejectTarget(row); }}>驳回</PermissionButton>
                       </>
                     ) : null}

@@ -85,7 +85,7 @@ class MerchantExpenseJdbcIntegrationTests {
         repository.insertEntry(manualEntry("mex_jdbc_2", "merchant_jdbc_other", 200_00L));
 
         PageResponse<MerchantExpenseEntryRecord> page =
-                repository.listEntries("merchant_jdbc", "2026-07", "labor", "manual", 1, 50);
+                repository.listEntries("merchant_jdbc", "2026-07", "labor", "manual", 1, 50, null);
         assertThat(page.items()).extracting(MerchantExpenseEntryRecord::id).containsExactly("mex_jdbc_1");
         assertThat(page.total()).isEqualTo(1);
 

@@ -1,7 +1,9 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.17
+// 文件版本：V0.18
 
+import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.MerchantDataReadScope;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
@@ -174,6 +176,8 @@ public class DividendService {
     private final InternalPayDayService payDays;
     private final DividendTaxRateService taxRates;
     private final DividendLoanService loans;
+    /** 第十八批 DF 段第 459 条 459-R2：方案、分红单清单与详情、留存台账四个读取的商户读范围（不挂商户的员工按入口权限码可触及项目）。 */
+    private final MerchantDataReadScope readScope;
 
     // 第十八批第 13 条（BSM 第 1597 行「分红出单与发放」，第 1598 行不可关闭）：业务提交后通知商户。@Lazy 防初始化环；为 null（单测手工构造）＝不发。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -218,7 +222,8 @@ public class DividendService {
             FinanceService payoutPort,
             InternalPayDayService payDays,
             DividendTaxRateService taxRates,
-            DividendLoanService loans) {
+            DividendLoanService loans,
+            MerchantDataReadScope readScope) {
         this.repository = repository;
         this.inventoryRepository = inventoryRepository;
         this.businessDayResolver = businessDayResolver;
@@ -228,6 +233,7 @@ public class DividendService {
         this.payDays = payDays;
         this.taxRates = taxRates;
         this.loans = loans;
+        this.readScope = readScope;
     }
 
     // ── 方案配置 ──────────────────────────────────────────────
@@ -237,7 +243,12 @@ public class DividendService {
         authorizationService.requirePermission(VIEW_PERM);
         return operations.readSingle(
                 AuditedOperation.of("dividend.plans_listed", "dividend.plans_list_failed", VIEW_PERM, PLAN_TYPE),
-                () -> withVersionStates(repository.listPlans(blankToNull(scopeMerchant(merchantId)))),
+                () -> {
+                    // 459-R2（PGM:659）：不挂商户的员工按入口权限码可触及项目经营的商户读；方案行少，内存筛
+                    MerchantDataReadScope.Read read = readScope.forReach(VIEW_PERM);
+                    return withVersionStates(repository.listPlans(blankToNull(read.merchantFilter(merchantId))).stream()
+                            .filter(plan -> read.covers(plan.merchantId())).toList());
+                },
                 result -> "all");
     }
 
@@ -1127,12 +1138,13 @@ public class DividendService {
                     }
                     int safePage = Math.max(page, 1);
                     int safeSize = Math.min(Math.max(pageSize, 1), 200);
+                    // 459-R2（PGM:659）：不挂商户的员工按入口权限码可触及项目经营的商户读，平台视图不脱敏
+                    MerchantDataReadScope.Read read = readScope.forReach(VIEW_PERM);
                     PageResponse<DividendStatementRecord> pageResult = repository.pageStatements(
-                            blankToNull(scopeMerchant(merchantId)), blankToNull(kind),
-                            blankToNull(periodLabel), blankToNull(status), safePage, safeSize);
+                            blankToNull(read.merchantFilter(merchantId)), blankToNull(kind),
+                            blankToNull(periodLabel), blankToNull(status), safePage, safeSize, read.merchantIds());
                     // S-3：商户 scope（主理人视图）不外发内部操作员 id 与应付款项 id（平台侧全量）。314-R1：最高权限按平台视图（裁决 71）。
-                    Optional<String> scoped = authorizationService.isMasterAuthority(authorizationService.currentActor()) ? Optional.empty()
-                            : authorizationService.currentMerchantScope();
+                    Optional<String> scoped = Optional.ofNullable(read.merchantId());
                     if (scoped.isEmpty()) {
                         return pageResult;
                     }
@@ -1154,11 +1166,15 @@ public class DividendService {
                 AuditedOperation.of("dividend.statement_viewed", "dividend.statement_view_failed",
                         VIEW_PERM, STMT_TYPE),
                 () -> {
+                    // 459-R2：先定读范围，再核这张单的商户在不在范围内；459-R5（第十八批裁决 77）：划了时段的外审再核账期整段在时段内
+                    // （先 404、再 CROSS_*、最后 403 OUT_OF_AUDIT_DATA_WINDOW，同 372-R4）
+                    MerchantDataReadScope.Read read = readScope.forReach(VIEW_PERM);
                     DividendStatementRecord statement = requireStatement(statementId);
-                    checkMerchantOwnership(statement.merchantId());
-                    // 314-R1：最高权限按平台视图（裁决 71）。
-                    String scoped = (authorizationService.isMasterAuthority(authorizationService.currentActor()) ? Optional.<String>empty()
-                            : authorizationService.currentMerchantScope()).orElse(null);
+                    readScope.requireReadable(read, statement.merchantId());
+                    AuditDataWindow.requireCovers(statement.periodStart());
+                    AuditDataWindow.requireCovers(statement.periodEnd());
+                    // 314-R1：最高权限按平台视图（裁决 71）；只有商户账号走主理人视图。
+                    String scoped = read.merchantId();
                     // S-3：商户 scope（主理人视图）不外发内部操作员 id 与应付款项 id（平台侧全量）。
                     return new DividendStatementDetailRecord(
                             scoped == null ? statement : statement.forMerchantView(),
@@ -1434,11 +1450,12 @@ public class DividendService {
                     }
                     int safePage = Math.max(page, 1);
                     int safeSize = Math.min(Math.max(pageSize, 1), 200);
+                    // 459-R2（PGM:659）：不挂商户的员工按入口权限码可触及项目经营的商户读
+                    MerchantDataReadScope.Read read = readScope.forReach(VIEW_PERM);
                     PageResponse<DividendReserveLedgerRecord> result = repository.pageReserveLedger(
-                            blankToNull(scopeMerchant(merchantId)), filter, safePage, safeSize);
-                    // 314-R1：最高权限按平台视图（裁决 71）。
-                    if ((authorizationService.isMasterAuthority(authorizationService.currentActor()) ? Optional.<String>empty()
-                            : authorizationService.currentMerchantScope()).isEmpty()) {
+                            blankToNull(read.merchantFilter(merchantId)), filter, safePage, safeSize, read.merchantIds());
+                    // 314-R1：最高权限按平台视图（裁决 71）；只有商户账号走主理人视图。
+                    if (read.merchantId() == null) {
                         return result;
                     }
                     // 商户（主理人）视图脱敏：不外发内部操作员 id。
@@ -1539,13 +1556,24 @@ public class DividendService {
 
     // ── 211-R1 整期暂不分红／暂缓分红登记 ──────────────────────
 
-    /** 登记列表（平台财务持股分红页用；商户账号拒）。 */
+    /**
+     * 登记列表（平台财务持股分红页用；商户账号拒）。第十八批 DF 段 459-R6（第 492 条，PGM:659）：不挂商户的员工按 finance.dividend.view 可触及项目经营的商户读；
+     * 划了时段的外审只列所暂停的那一期整段在时段内的（J459-14；裁决 43：登记本身就是该期分红的处理结果），不按登记那天。
+     */
     public List<DividendPeriodHoldRecord> listHolds() {
         authorizationService.requirePermission(VIEW_PERM);
-        authorizationService.requirePlatformScope();
         return operations.readSingle(
                 AuditedOperation.of("dividend.holds_listed", "dividend.holds_list_failed", VIEW_PERM, HOLD_OBJECT),
-                repository::listHolds,
+                () -> {
+                    MerchantDataReadScope.Read read = readScope.forPlatformReach(VIEW_PERM);
+                    return repository.listHolds().stream().filter(hold -> {
+                        if (!read.covers(hold.merchantId())) {
+                            return false;
+                        }
+                        DividendPeriod period = DividendPeriod.parse(hold.periodLabel());
+                        return AuditDataWindow.covers(period.start()) && AuditDataWindow.covers(period.end());
+                    }).toList();
+                },
                 result -> "all");
     }
 
@@ -1646,25 +1674,6 @@ public class DividendService {
             throw ApiException.conflict("DIVIDEND_PAY_SLOT_MISSING", "请先在分红方案中指定发放付账日");
         }
         return payDays.payDayOnOrAfter(slot, businessDayResolver.merchantBusinessDate(null, statement.merchantId(), at));
-    }
-
-    /** 314-R1（第十八批裁决 71「最高权限什么都能看」；照 265-R1 BarService.listScope）：最高权限不按商户收窄。 */
-    private String scopeMerchant(String requested) {
-        if (authorizationService.isMasterAuthority(authorizationService.currentActor())) {
-            return requested;
-        }
-        return authorizationService.currentMerchantScope().orElse(requested);
-    }
-
-    private void checkMerchantOwnership(String resourceMerchantId) {
-        if (authorizationService.isMasterAuthority(authorizationService.currentActor())) {
-            return; // 314-R1：最高权限看全部商户（裁决 71）
-        }
-        Optional<String> scope = authorizationService.currentMerchantScope();
-        if (scope.isPresent() && !scope.get().equals(resourceMerchantId)) {
-            throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN",
-                    "无权操作其他商户的数据");
-        }
     }
 
     private String currentOperator() {

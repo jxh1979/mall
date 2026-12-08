@@ -1,19 +1,23 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.compliance;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.access.AccessActor;
 import com.complex.platform.amusement.AmusementBusinessDayTestFixture;
+import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.support.StaffRequestFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +27,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -32,6 +38,9 @@ import org.springframework.transaction.annotation.Transactional;
  * 第十八批 AN 段第 258 条（PGM:531「管理证照、资质、保险和合同关键日期的到期预警与到期阻断……」）：合规提醒页扫描、补录合同关键日期、
  * 补录证照三处按页面实发的请求体落库。扫描基准日留空按当天、操作人取登录人（BSM:940）；合同关键日期的商户由合同带出。
  * 真库、真实授权链，请求体按前端蛇形键。
+ * 第十八批 DF 段第 493 条 493-R1（PGM:531；PGM:659「角色能查看哪些项目，持有这类角色的员工就能在哪些项目新建记录」；PGM:681、PGM:682；
+ * 第十八批裁决 71）：补录关键日期、补录证照、登记续期、手动扫描四个写入口对不挂商户的平台侧员工按写权限码可触及项目里经营的商户办理，
+ * 最高权限不限范围，外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED；范围闸在幂等之前。修复前不挂商户的员工与最高权限一律 403 MERCHANT_SCOPE_REQUIRED。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -43,6 +52,7 @@ import org.springframework.transaction.annotation.Transactional;
 class ComplianceManualEntryJdbcIntegrationTests {
 
     private static final String BASE = "/api/v1/compliance";
+    private static final String[] WRITE = {"compliance.contract_key_date.manage", "compliance.expiry_item.manage", "compliance.reminder.scan"};
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
@@ -53,6 +63,11 @@ class ComplianceManualEntryJdbcIntegrationTests {
     private String merchant;
     private StaffRequestFixture staffs;
     private RequestPostProcessor platform;
+    /** 493-R1 夹具：另一综合体 p2、在 p2 经营的商户 b，以及商户 a、b 各一份合同。 */
+    private String p2;
+    private String merchantB;
+    private String ca;
+    private String cb;
 
     @BeforeEach
     void seed() {
@@ -186,6 +201,155 @@ class ComplianceManualEntryJdbcIntegrationTests {
                 .containsExactly(third);
     }
 
+    /**
+     * 493-R1 a 平台侧员工（本人在 p1、不挂商户、普通角色持三个写码）：补录关键日期、补录证照、续期只到 p1 经营的商户，p2 的 403 CROSS_PROJECT_FORBIDDEN。
+     * 修复前 403 MERCHANT_SCOPE_REQUIRED。
+     */
+    @Test
+    void projectStaffWritesReachableMerchantsOnly() throws Exception {
+        seedSecondProject();
+        RequestPostProcessor staff = staffs.staff("cme_s_" + suffix, "staff", project, null, WRITE);
+        createKeyDate(staff, ca, "renewal_notice").andExpect(status().isOk()).andExpect(jsonPath("$.data.merchant_id").value(merchant));
+        forbidden(createKeyDate(staff, cb, "renewal_notice"), "CROSS_PROJECT_FORBIDDEN");
+        createExpiryItem(staff, merchant).andExpect(status().isOk()).andExpect(jsonPath("$.data.merchant_id").value(merchant));
+        forbidden(createExpiryItem(staff, merchantB), "CROSS_PROJECT_FORBIDDEN");
+        String ia = expiryItem(merchant);
+        String ib = expiryItem(merchantB);
+        renew(staff, ia, today.plusYears(2)).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT valid_to FROM compliance_expiry_items WHERE id = ?", LocalDate.class, ia))
+                .isEqualTo(today.plusYears(2));
+        forbidden(renew(staff, ib, today.plusYears(2)), "CROSS_PROJECT_FORBIDDEN");
+    }
+
+    /** 493-R1 a 平台侧员工手动扫描只扫可触及的商户：p1 的关键日期生成「将到期」提醒，p2 的不生成。修复前 403 MERCHANT_SCOPE_REQUIRED。 */
+    @Test
+    void projectStaffScansReachableMerchantsOnly() throws Exception {
+        seedSecondProject();
+        String ka = keyDate(ca, merchant, today.plusDays(10));
+        String kb = keyDate(cb, merchantB, today.plusDays(10));
+        RequestPostProcessor staff = staffs.staff("cme_s_" + suffix, "staff", project, null, WRITE);
+        send(staff, "/reminders/scan", scanBody(key())).andExpect(status().isOk()).andExpect(jsonPath("$.data.generated_count").value(1));
+        assertThat(reminderFacts(ka)).containsExactly("upcoming|false");
+        assertThat(reminderFacts(kb)).isEmpty();
+    }
+
+    /** 493-R1 b（M736）：本人在 p1、写码只来自只勾了 p2 的可跨项目角色——给 p2 的商户补录 200，给 p1 的 403 CROSS_PROJECT_FORBIDDEN。修复前 403。 */
+    @Test
+    void tickedRoleStaffWritesTickedProjectOnly() throws Exception {
+        seedSecondProject();
+        RequestPostProcessor ticked = tickedStaff();
+        createKeyDate(ticked, cb, "renewal_notice").andExpect(status().isOk()).andExpect(jsonPath("$.data.merchant_id").value(merchantB));
+        forbidden(createKeyDate(ticked, ca, "renewal_notice"), "CROSS_PROJECT_FORBIDDEN");
+    }
+
+    /**
+     * 493-R1 c（M724-F10 范围闸在幂等之前）：同一编号、同样正文重发时按当前范围判——勾选被撤后重发得 403 CROSS_PROJECT_FORBIDDEN，不回放第一次的结果，
+     * 并在幂等之前落一条补录失败留痕。修复前第一次即 403 MERCHANT_SCOPE_REQUIRED。
+     */
+    @Test
+    void scopeGateRunsBeforeIdempotentReplay() throws Exception {
+        seedSecondProject();
+        RequestPostProcessor ticked = tickedStaff();
+        String k = key();
+        createKeyDate(ticked, cb, "renewal_notice", k).andExpect(status().isOk());
+        jdbc.update("DELETE FROM role_viewable_projects WHERE role_id = ?", "role_cme_t_" + suffix);
+        forbidden(createKeyDate(ticked, cb, "renewal_notice", k), "CROSS_PROJECT_FORBIDDEN");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = 'compliance.contract_key_date.create_failed'"
+                + " AND idempotency_key = ?", Integer.class, k)).isEqualTo(1);
+    }
+
+    /** 493-R1 d（裁决 71「最高权限可以做所有操作」）：最高权限给任一商户补录关键日期与证照、续期，扫描覆盖 p2 的关键日期。修复前 403 MERCHANT_SCOPE_REQUIRED。 */
+    @Test
+    void masterWritesAnyMerchant() throws Exception {
+        seedSecondProject();
+        String kb = keyDate(cb, merchantB, today.plusDays(10));
+        createKeyDate(master(), ca, "renewal_notice").andExpect(status().isOk());
+        createKeyDate(master(), cb, "renewal_notice").andExpect(status().isOk());
+        createExpiryItem(master(), merchant).andExpect(status().isOk());
+        createExpiryItem(master(), merchantB).andExpect(status().isOk());
+        renew(master(), expiryItem(merchantB), today.plusYears(2)).andExpect(status().isOk());
+        send(master(), "/reminders/scan", scanBody(key())).andExpect(status().isOk());
+        assertThat(reminderFacts(kb)).containsExactly("upcoming|false");
+    }
+
+    /** 493-R1 e（PGM:682「两类都只能查看、不能修改任何业务数据」；PGM:681）：外部人员账号对本项目商户的四个写入口一律 403 MERCHANT_SCOPE_REQUIRED。 */
+    @Test
+    void vendorCannotWrite() throws Exception {
+        seedSecondProject();
+        String ia = expiryItem(merchant);
+        RequestPostProcessor vendor = staffs.staff("cme_vd_" + suffix, "outsourced_vendor", project, null, WRITE);
+        forbidden(createKeyDate(vendor, ca, "renewal_notice"), "MERCHANT_SCOPE_REQUIRED");
+        forbidden(createExpiryItem(vendor, merchant), "MERCHANT_SCOPE_REQUIRED");
+        forbidden(renew(vendor, ia, today.plusYears(2)), "MERCHANT_SCOPE_REQUIRED");
+        forbidden(send(vendor, "/reminders/scan", scanBody(key())), "MERCHANT_SCOPE_REQUIRED");
+    }
+
+    /** 493-R1 f 没有项目归属的员工补录证照 403 PROJECT_SCOPE_REQUIRED；g 回归：商户账号给本商户补录证照 200、商户为本商户。 */
+    @Test
+    void homelessStaffNeedsProjectMerchantKeepsOwn() throws Exception {
+        RequestPostProcessor homeless = staffs.staff("cme_np_" + suffix, "staff", null, null, WRITE);
+        forbidden(createExpiryItem(homeless, merchant), "PROJECT_SCOPE_REQUIRED");
+        RequestPostProcessor own = staffs.staff("cme_mo_" + suffix, "staff", project, merchant, WRITE);
+        createExpiryItem(own, merchant).andExpect(status().isOk()).andExpect(jsonPath("$.data.merchant_id").value(merchant));
+    }
+
+    private void seedSecondProject() {
+        p2 = AmusementBusinessDayTestFixture.complex(jdbc);
+        merchantB = merchant("b2", p2);
+        ca = contract(merchant);
+        cb = contract(merchantB, p2);
+    }
+
+    /** 本人在 p1、写码只来自只勾了 p2 的可跨项目角色（照 AmusementIncidentWriteScopeJdbcIntegrationTests）。 */
+    private RequestPostProcessor tickedStaff() {
+        String id = "cme_t_" + suffix;
+        RequestPostProcessor ticked = staffs.staff(id, "staff", project, null, WRITE);
+        jdbc.update("INSERT INTO role_viewable_projects (role_id, viewable_id) VALUES (?, ?)", "role_" + id, p2);
+        return ticked;
+    }
+
+    private String expiryItem(String merchantId) {
+        String id = "cei_cme_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        jdbc.update("INSERT INTO compliance_expiry_items (id, subject_type, subject_id, merchant_id, item_type, item_name, document_no, valid_to,"
+                + " reminder_days, expiry_action, status, owner_user_id, source_type, human_confirmed, evidence_attachment_ids, created_at, updated_at)"
+                + " VALUES (?, 'merchant', ?, ?, 'business_license', '营业执照', 'LIC-1', ?, '[]'::jsonb, 'remind_only', 'active', 'owner', 'manual',"
+                + " TRUE, '[]'::jsonb, now(), now())", id, merchantId, merchantId, today.plusYears(1));
+        return id;
+    }
+
+    /** 合规提醒页「补录证照」的真实请求形状（主体即所选商户）。 */
+    private ResultActions createExpiryItem(RequestPostProcessor who, String merchantId) throws Exception {
+        return send(who, "/expiry-items", "{\"idempotency_key\":\"" + key() + "\",\"subject_type\":\"merchant\",\"subject_id\":\""
+                + merchantId + "\",\"merchant_id\":\"" + merchantId + "\",\"item_type\":\"business_license\",\"item_name\":\"营业执照\","
+                + "\"valid_to\":\"" + today.plusYears(1) + "\",\"source_type\":\"manual\",\"human_confirmed\":true,"
+                + "\"owner_user_id\":\"cme_p_" + suffix + "\"}");
+    }
+
+    /** 合规提醒页「登记续期」。 */
+    private ResultActions renew(RequestPostProcessor who, String itemId, LocalDate validTo) throws Exception {
+        return send(who, "/expiry-items/" + itemId + "/renewal", "{\"idempotency_key\":\"" + key() + "\",\"valid_to\":\"" + validTo
+                + "\",\"document_no\":\"LIC-2\"}");
+    }
+
+    private static String scanBody(String key) {
+        return "{\"idempotency_key\":\"" + key + "\",\"default_lookahead_days\":30}";
+    }
+
+    private static void forbidden(ResultActions result, String code) throws Exception {
+        result.andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value(code));
+    }
+
+    /** 最高权限本人（保留超管账号，组织 platform-company、无商户），经后台 Web 终端。 */
+    private RequestPostProcessor master() {
+        AccessActor actor = new AccessActor(SessionIssuer.MASTER_USER_ID, SessionIssuer.MASTER_USERNAME,
+                SessionIssuer.MASTER_ACCOUNT_TYPE, "platform-company", null, "active");
+        return request -> {
+            request.addHeader("X-Terminal-Type", "web");
+            return authentication(new UsernamePasswordAuthenticationToken(actor, null,
+                    List.of(new SimpleGrantedAuthority("ROLE_P0_STAFF")))).postProcessRequest(request);
+        };
+    }
+
     private String fitout(String contract, LocalDate due) throws Exception {
         String body = send(platform, "/contract-key-dates", "{\"idempotency_key\":\"" + key() + "\",\"contract_id\":\"" + contract
                 + "\",\"title\":\"装修截止日\",\"date_type\":\"fitout_deadline\",\"due_date\":\"" + due
@@ -205,7 +369,11 @@ class ComplianceManualEntryJdbcIntegrationTests {
     }
 
     private ResultActions createKeyDate(RequestPostProcessor who, String contract, String dateType) throws Exception {
-        return send(who, "/contract-key-dates", "{\"idempotency_key\":\"" + key() + "\",\"contract_id\":\"" + contract
+        return createKeyDate(who, contract, dateType, key());
+    }
+
+    private ResultActions createKeyDate(RequestPostProcessor who, String contract, String dateType, String key) throws Exception {
+        return send(who, "/contract-key-dates", "{\"idempotency_key\":\"" + key + "\",\"contract_id\":\"" + contract
                 + "\",\"title\":\"续约通知\",\"date_type\":\"" + dateType + "\",\"due_date\":\"" + today.plusDays(60)
                 + "\",\"source_type\":\"manual\",\"human_confirmed\":true,\"owner_user_id\":\"cme_p_" + suffix + "\"}");
     }
@@ -216,29 +384,41 @@ class ComplianceManualEntryJdbcIntegrationTests {
     }
 
     private String merchant(String tag) {
+        return merchant(tag, project);
+    }
+
+    private String merchant(String tag, String projectId) {
         String id = "cme_mer_" + tag + "_" + suffix;
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,status,created_at,updated_at)"
-                + " VALUES(?,?,'bar',?,'active',now(),now())", id, "合规回归商户" + tag, project);
+                + " VALUES(?,?,'bar',?,'active',now(),now())", id, "合规回归商户" + tag, projectId);
         return id;
     }
 
     private String contract(String merchantId) {
+        return contract(merchantId, project);
+    }
+
+    private String contract(String merchantId, String projectId) {
         String id = "cme_ct_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         jdbc.update("""
                 INSERT INTO contracts (id, merchant_id, contract_subject_id, settlement_subject_id, effective_date, expiry_date,
                     lifecycle_status, project_id, created_at, updated_at)
                 VALUES (?, ?, ?, ?, DATE '2026-01-01', DATE '2028-12-31', 'effective', ?, now(), now())""",
-                id, merchantId, merchantId, merchantId, project);
+                id, merchantId, merchantId, merchantId, projectId);
         return id;
     }
 
     private String keyDate(String contract, LocalDate due) {
+        return keyDate(contract, merchant, due);
+    }
+
+    private String keyDate(String contract, String merchantId, LocalDate due) {
         String id = "ckd_cme_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         jdbc.update("""
                 INSERT INTO contract_key_dates (id, contract_id, merchant_id, date_type, title, due_date, reminder_days, status,
                     owner_user_id, source_type, human_confirmed, evidence_attachment_ids, created_at, updated_at)
                 VALUES (?, ?, ?, 'renewal_notice', '续约通知', ?, '[]'::jsonb, 'active', 'owner', 'manual', TRUE, '[]'::jsonb, now(), now())
-                """, id, contract, merchant, due);
+                """, id, contract, merchantId, due);
         return id;
     }
 

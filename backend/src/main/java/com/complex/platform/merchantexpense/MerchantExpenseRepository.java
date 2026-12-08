@@ -8,9 +8,10 @@ import java.util.Optional;
 /** 商户费用归集台账存取（append-only：只 INSERT，不 UPDATE/DELETE）。 */
 public interface MerchantExpenseRepository {
 
-    /** 分页查询（筛选参数均可空；null=不过滤）。 */
+    /** 分页查询（筛选参数均可空；null=不过滤）。merchantIds 不为 null 时只取这些商户（空集合取不到，第十八批 DF 段 459-R3）。 */
     PageResponse<MerchantExpenseEntryRecord> listEntries(
-            String merchantId, String period, String expenseType, String source, int page, int pageSize);
+            String merchantId, String period, String expenseType, String source, int page, int pageSize,
+            java.util.Collection<String> merchantIds);
 
     /** 期间汇总：period 必填，merchantId 可空（空=全部商户），按商户 + 类型分组合计。 */
     List<MerchantExpenseSummaryRecord> summarize(String period, String merchantId);

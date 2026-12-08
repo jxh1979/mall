@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -383,6 +383,54 @@ describe("InventoryLedgerPage 吧台消耗统计（第十八批 K 段 97-R4）",
   });
 });
 
+// 第十八批 DF 段 463-R6 J463-31（判-3②；裁决 77；全表 #231「结存照常，汇总与统计只算时段内」）：外部人员账号看出库成本小卡与吧台消耗统计时
+// 写明只统计时段内；取不到成本时不写，免得把「无权」说成「被截」；其他账号不写。
+describe("InventoryLedgerPage 外部人员账号写明只统计时段内（第十八批 DF 段 463-R6）", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState({}, "", "/admin/inventory/ledger");
+  });
+
+  const VIEW_COST: EffectivePermissionsState = { status: "ready", value: { grants: ["inventory.stock.view", "inventory.cost.view"], denies: [], wildcard: false } };
+
+  function renderAs(accountType: string, cost: () => Promise<unknown>) {
+    const base = getResolver();
+    const get = vi.fn((path: string) => (path.includes("/inventory/cost-summary") ? cost()
+      : path.startsWith("/api/v1/inventory/bar-consumption-stats") ? Promise.resolve([]) : base(path)));
+    render(<InventoryLedgerPage api={makeApi(get)} user={{ id: "u-ext", username: "查看人", accountType }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={VIEW_COST} />);
+  }
+
+  async function queryConsumption() {
+    await waitFor(() => expect(screen.queryByTestId("inventory-bar-consumption-start")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("inventory-bar-consumption-start"), { target: { value: "2097-05-01" } });
+    fireEvent.change(screen.getByTestId("inventory-bar-consumption-end"), { target: { value: "2097-07-31" } });
+    fireEvent.click(screen.getByTestId("inventory-bar-consumption-query"));
+    await waitFor(() => expect(screen.queryByTestId("inventory-bar-consumption-table")).not.toBeNull());
+  }
+
+  it("外部人员账号：出库成本小卡与吧台消耗统计都写明只统计时段内", async () => {
+    renderAs("outsourced_vendor", () => Promise.resolve({ outboundTotalCostCent: 0, outboundMovementCount: 0, noCostBasisCount: 0 }));
+    await waitFor(() => expect(screen.queryByTestId("inventory-cost-summary-window-note")?.textContent ?? "").toContain("只统计时段内"));
+    await queryConsumption();
+    await waitFor(() => expect(screen.queryByTestId("inventory-bar-consumption-window-note")?.textContent ?? "").toContain("只统计时段内"));
+  });
+
+  it("外部人员账号取不到成本（403）：成本小卡不写时段提示", async () => {
+    renderAs("outsourced_vendor", () => Promise.reject(new Error("当前账号无权进行此操作")));
+    await waitFor(() => expect(screen.getByTestId("inventory-cost-summary-total").textContent).toBe("—"));
+    expect(screen.queryByTestId("inventory-cost-summary-window-note")).toBeNull();
+  });
+
+  it("员工账号：两处都不写时段提示", async () => {
+    renderAs("staff", () => Promise.resolve(COST_SUMMARY));
+    await waitFor(() => expect(screen.getByTestId("inventory-cost-summary-total").textContent).toBe("¥123.45"));
+    await queryConsumption();
+    expect(screen.queryByTestId("inventory-cost-summary-window-note")).toBeNull();
+    expect(screen.queryByTestId("inventory-bar-consumption-window-note")).toBeNull();
+  });
+});
+
 // 第十八批 L 段 105-R1（BSM:1162「管理库房和库位，包括总库、酒吧库、吧台库存、消耗品库、礼品库和存酒区。」）：
 // 库房区块只对持 inventory.warehouse.manage（列表与新建同一权限码）的账号挂载。
 describe("InventoryLedgerPage 库房区块（第十八批 L 段 105-R1）", () => {
@@ -476,5 +524,49 @@ describe("InventoryLedgerPage 全空时也能新建第一个商品规格（第 4
     expect((screen.getByTestId("inventory-damage-open") as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByTestId("inventory-movement-open").getAttribute("title")).toBeNull();
     expect(screen.getByTestId("inventory-damage-open").getAttribute("title")).toBeNull();
+  });
+});
+
+// 第十八批 DF 段 463-R8 J463-29（规矩 36「不让人再点撞『无权』」）：库存写入口取商户范围，平台管理员以外不挂商户的账号（含最高权限）
+// 提交即 403 MERCHANT_SCOPE_REQUIRED；第 568 条放开写入前，建规格、登记库存移动、登记报损三个按钮先置灰并写明原因；
+// 物料行内修改安全库存、标记高价值、登记物品码三个按钮同根（后端同样先取商户范围），一并置灰。
+describe("InventoryLedgerPage 库存写入口暂只能由商户账号办理（第十八批 DF 段 463-R8）", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState({}, "", "/admin/inventory/ledger");
+  });
+
+  const MOVE_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: ["inventory.stock.move", "inventory.stock.view", "inventory.high_value.review", "inventory.trace_code.register"], denies: [], wildcard: false } };
+  const WRITE_BUTTONS = ["inventory-item-create-open", "inventory-movement-open", "inventory-damage-open",
+    "inventory-item-safety-stock-i-1", "inventory-item-high-value-mark-i-1", "inventory-item-trace-code-i-1"];
+  const stocked = () => makeApi(vi.fn().mockImplementation((path: string) => {
+    if (path.includes("/inventory/stock-balances")) return Promise.resolve([{ ...BALANCES[0], availableQuantity: 12 }]);
+    return getResolver()(path);
+  }));
+
+  it.each([
+    ["不挂商户的员工", { id: "u-plat", username: "平台库管", accountType: "staff" }],
+    ["最高权限", { id: "usr_master_authority", username: "master", accountType: "master_authority" }],
+  ])("%s：上方三个按钮与物料行内三个按钮置灰，悬停写明暂只能由商户账号办理", async (_label, user) => {
+    render(<InventoryLedgerPage api={stocked()} user={user} setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={MOVE_PERMS} />);
+    await waitFor(() => expect(screen.getByTestId("inventory-movement-open").getAttribute("title")).toBe("暂只能由商户账号办理"));
+    await waitFor(() => expect(screen.queryByTestId("inventory-item-safety-stock-i-1")?.getAttribute("title")).toBe("暂只能由商户账号办理"));
+    for (const id of WRITE_BUTTONS) {
+      expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId(id).getAttribute("title")).toBe("暂只能由商户账号办理");
+    }
+  });
+
+  it.each([
+    ["商户账号", { id: "u-bar", username: "酒吧库管", accountType: "staff", merchantId: "bar-1" }],
+    ["平台管理员", { id: "u-padm", username: "平台管理员", accountType: "platform_admin" }],
+  ])("%s同条件下上方三个按钮与物料行内三个按钮都可点", async (_label, user) => {
+    render(<InventoryLedgerPage api={stocked()} user={user} setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={MOVE_PERMS} />);
+    await waitFor(() => expect(screen.queryByTestId("inventory-item-row-i-1")).not.toBeNull());
+    await waitFor(() => expect((screen.getByTestId("inventory-movement-open") as HTMLButtonElement).disabled).toBe(false));
+    for (const id of WRITE_BUTTONS) {
+      expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(false);
+      expect(screen.getByTestId(id).getAttribute("title")).toBeNull();
+    }
   });
 });
