@@ -1,9 +1,10 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { useAdminResource } from "../hooks/useAdminResource";
 import type { AdminPageProps } from "../types";
+import { getAllPages } from "../client/getAllPages";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDrawer";
 import { MERCHANT_WORK_ORDER_STATUS_LABELS, MERCHANT_WORK_ORDER_TYPE_LABELS } from "./MerchantZoneWorkOrdersPage";
@@ -115,7 +116,7 @@ export function MerchantScopePage({ api, user, setGlobalError }: AdminPageProps)
         throw new Error(TEXT.scopeMissing);
       }
       const [workOrderRows, billRows] = await Promise.all([
-        api.get<WorkOrderRow[]>("/api/v1/merchant-service/work-orders"),
+        getAllPages<WorkOrderRow>(api, "/api/v1/merchant-service/work-orders"), // 第 432 条 432-R1：逐页取完（后端每页 100 条）
         api.get<BillRow[]>("/api/v1/merchant-billing/bills"),
       ]);
       setWorkOrders(workOrderRows.filter((row) => matchesMerchant(user.merchantId, row.merchantId)));

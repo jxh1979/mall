@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.32
+  version: V1.33
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -12295,6 +12295,290 @@ paths:
           $ref: "#/components/responses/Success"
         "400":
           $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+  /api/v1/ops/batch-archive-limits/{project_id}:
+    get:
+      tags:
+        - ops
+      operationId: getBatchArchiveLimit
+      summary: 查询本综合体一次性存档条数上限
+      description: 第十八批 CY 段第 454 条 454-R1（BSM:569「一次性存档超过后台配置条数的，或整店、整类存档的，须经审批后执行（业务参数，按综合体可配，须同时配置上下限）」；BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线。」）：读本综合体一次性存档条数上限。无出厂默认（HTML 未给数值，同 DEC-R7-18）：未配置时 configured=false，limit_count、limit_min、limit_max、updated_by、updated_at 为空，未配置期间批量存档一次多于 1 条即须审批（见 submitBatchArchive）。须持 governance.project.view，否则 403 PERMISSION_DENIED；项目须在该码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN；project_id 为空白时取本人项目，平台管理员没有本人项目 400 VALIDATION_FAILED「必须指定综合体项目」。只读，无审计事件写点。
+      x-permission: governance.project.view
+      x-data-scope: project
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: not_applicable
+      x-audit-event-failure: not_applicable
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - CROSS_PROJECT_FORBIDDEN
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+          description: 综合体项目 id（须在入口权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN）
+      responses:
+        "200":
+          description: 本综合体一次性存档条数上限；data 为 BatchArchiveLimitRecord。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BatchArchiveLimitRecord"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+    put:
+      tags:
+        - ops
+      operationId: configureBatchArchiveLimit
+      summary: 设置本综合体一次性存档条数上限（值与上下限同配）
+      description: 第十八批 CY 段第 454 条 454-R1（BSM:569「一次性存档超过后台配置条数的，或整店、整类存档的，须经审批后执行（业务参数，按综合体可配，须同时配置上下限）」；BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线。」）：设置本综合体一次性存档条数上限，已配置的整行覆盖为新值。limit_count、limit_min、limit_max 须同时填写且 1 ≤ limit_min ≤ limit_count ≤ limit_max，否则 400 VALIDATION_FAILED「一次性存档条数上限须与下限、上限同时填写，且 1 ≤ 下限 ≤ 上限值 ≤ 上限」；不另设硬上下限。须持 governance.project.manage，否则 403 PERMISSION_DENIED；项目须在该码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN（范围闸在幂等之前）；项目不存在 404 PROJECT_NOT_FOUND。idempotency_key 必填，缺失 400 VALIDATION_FAILED；同一请求编号重复提交返回第一次的结果、不重复留痕。成功留痕 data.batch_archive_limit.configured（business_type archive_batch_limit_setting、business_id 为项目编号，元数据记 limit_count、limit_min、limit_max，已配置过的另记 limit_count_before、limit_min_before、limit_max_before）；上述 400、403、404 失败落 data.batch_archive_limit.config_failed。批量存档据此判超条数（见 submitBatchArchive）。
+      x-permission: governance.project.manage
+      x-data-scope: project
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: data.batch_archive_limit.configured
+      x-audit-event-failure: data.batch_archive_limit.config_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - CROSS_PROJECT_FORBIDDEN
+        - PROJECT_NOT_FOUND
+      parameters:
+        - name: project_id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+          description: 综合体项目 id（须在入口权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchArchiveLimitRequest"
+            example:
+              idempotency_key: batch-archive-limit-20261124-000001
+              limit_count: 20
+              limit_min: 1
+              limit_max: 200
+      responses:
+        "200":
+          description: 已保存；data 为 BatchArchiveLimitRecord。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BatchArchiveLimitRecord"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+  /api/v1/ops/batch-archives:
+    get:
+      tags:
+        - ops
+      operationId: listMyBatchArchives
+      summary: 查询我的批量存档申请
+      description: 第十八批 CY 段第 454 条 454-R2、454-R3（BSM:569「一次性存档超过后台配置条数的，或整店、整类存档的，须经审批后执行」）：返回当前登录人本人提交的批量存档申请（含当场已执行的、待审批的、已通过待执行的、已驳回的、已撤回的），按提交时间倒序最近 100 条；登录即可（同 getEffectivePermissions），只回本人的。每条带申请内容摘要 summary、审批单号 review_id、已驳回时的驳回意见。只读，无审计事件写点。
+      x-permission: authenticated
+      x-data-scope: self
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: not_applicable
+      x-audit-event-failure: not_applicable
+      responses:
+        "200":
+          description: 本人的批量存档申请；data 为 BatchArchiveRecord 数组（按提交时间倒序，最多 100 条）。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/BatchArchiveRecord"
+        "401":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+    post:
+      tags:
+        - ops
+      operationId: submitBatchArchive
+      summary: 提交批量存档（超条数、整店、整类走审批）
+      description: 第十八批 CY 段第 454 条 454-R2（BSM:569「逐条存档属日常操作，不用审批；但一次性存档超过后台配置条数的，或整店、整类存档的，须经审批后执行」；BSM:576、BSM:577「超过配置条数、整店或整类存档依前述例外审批。……持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；PGM:528「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」；决策台账 DEC-R3B-2026-08-04-35）：一次存档同一分类的多条对象。kind 取 BSM:571 存档归拢分类中的十类之一，并须持该类存档权限码（与该类逐条存档接口、已存档内容页恢复同码），否则 403 PERMISSION_DENIED：merchant 商户档案→merchant.profile.manage（archiveMerchant）、ticket_type 票种→ticket.product.manage（archiveTicketType）、price_rule 票价规则→ticket.price_variant.manage（archiveTicketPriceRule）、bar_category 酒吧商品分类→bar.category.manage（archiveBarProductCategory）、bar_product 酒吧商品→bar.product.manage（archiveBarProduct）、bar_combo 酒吧套餐→bar.combo.manage（archiveBarCombo）、staff_profile 员工档案→staff.profile.submit（archiveStaffProfile）、facility_equipment 设施设备→facility.equipment.manage（archiveFacilityEquipment）、merchant_work_order 商户服务工单→merchant.service_work_order.close（archiveMerchantServiceWorkOrder）、bar_reservation 卡座预订→bar.reservation.manage（archiveBarReservation）；其余分类只能逐条存档。kind 不在十类、item_ids 去空去重后为空、reason 为空 400 VALIDATION_FAILED；所选对象有不存在或已审批删除的 404 BATCH_ARCHIVE_ITEM_NOT_FOUND，有已存档的 409 BATCH_ARCHIVE_ITEM_ARCHIVED。判定：去重后只有 1 条按逐条直接存档（不判整店整类）；持授权 U 盘密钥的最高权限本人直接存档，不判条数、整店整类与综合体（第十八批裁决 71）；其余所选里取得到综合体的须同一综合体，否则 400 BATCH_ARCHIVE_MIXED_PROJECTS；含取不到综合体的，整笔按未配置；条数不超本综合体一次性存档条数上限（getBatchArchiveLimit；未配置按 1 条；票种按所属综合体（与售票同口径，恰属一个才算），票价规则按所属票种；属多个或取不到的按未配置）且非整店、非整类的直接存档；否则走统一主管复核（动作 data.batch_archive、对象 archive_batch_request，恒阻断；final_approver_id 填了即沿发起人直接上级链补全到该最终审批人，未填只到直接上级），落一条 pending_approval 申请（limit_count 记判定所用上限，整店时 whole_store_id 记该店，整类时 whole_kind=true），任何对象都不改；经 approveSupervisorReview 定案后回写 approved 或 rejected 与 decided_at，批准后由申请人调 executeBatchArchive 执行（审批人不代为执行）。整店＝该类有店列（酒吧商品分类、酒吧商品、酒吧套餐、卡座预订按酒吧，员工档案、设施设备、商户服务工单按商户）、所选同店且条数等于该店该类未存档条数；整类＝条数等于该综合体该类未存档条数（票种、票价规则按只属该综合体的计；取不到综合体的不判整类）；酒吧商品所选全属同一商品分类、且等于该分类全部未存档未审批删除商品的也算整类（第十八批裁决 104 第 2 题；夹了别的分类或未分类商品的不算，同整店）。直接存档在同一事务里逐条照该类既有逐条存档服务办理（存档理由为 reason），各服务的权限与范围闸照走；票种、票价规则另在提交时（幂等之前）与执行时逐条先过与逐条存档接口同一道范围闸（TicketTypeWriteScope.requireWrite／requirePriceRule：有商户号的只能办理本店的单一酒吧门票；没有商户号的不能办理挂酒吧的票，只能办理本公司主管经营域的票；平台管理员与最高权限本人不受限），不符 403 TICKET_TYPE_SCOPE_FORBIDDEN，定不出域主管公司 409 REVENUE_STREAM_ATTRIBUTION_MISSING 或 CITY_PROJECT_COMPANY_MISSING（第 354 条）；错误码同上列各逐条存档接口，任一条出错整笔回滚；申请记 status=executed 与 executed_at（单条与最高权限本人直接存档时 limit_count 为空）。返回的申请带申请内容摘要 summary。idempotency_key 必填，缺失 400 VALIDATION_FAILED；同一请求编号重复提交返回第一次的结果、不重复存档与留痕。成功留痕 data.batch_archive.submitted（business_type archive_batch_request、business_id 为申请编号，元数据 kind、item_count、status，走审批时另记 review_id），直接存档时各条另落该类逐条存档的留痕；失败（含上述 400、403、404、409 与逐条存档的错误）落 data.batch_archive.submit_failed。
+      x-permission: authenticated
+      x-data-scope: project
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: data.batch_archive.submitted
+      x-audit-event-failure: data.batch_archive.submit_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - BATCH_ARCHIVE_MIXED_PROJECTS
+        - BATCH_ARCHIVE_ITEM_NOT_FOUND
+        - BATCH_ARCHIVE_ITEM_ARCHIVED
+        - TICKET_TYPE_SCOPE_FORBIDDEN
+        - REVENUE_STREAM_ATTRIBUTION_MISSING
+        - CITY_PROJECT_COMPANY_MISSING
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchArchiveRequest"
+            example:
+              idempotency_key: batch-archive-20261124-000001
+              kind: bar_product
+              item_ids:
+                - bar-product-demo-01
+                - bar-product-demo-02
+                - bar-product-demo-03
+              reason: 换季下架
+              final_approver_id: user-demo-area-manager
+      responses:
+        "200":
+          description: 已当场存档（status=executed）或已提交审批（status=pending_approval）；data 为 BatchArchiveRecord。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BatchArchiveRecord"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+  /api/v1/ops/batch-archives/{id}/execute:
+    post:
+      tags:
+        - ops
+      operationId: executeBatchArchive
+      summary: 执行已审批通过的批量存档
+      description: 第十八批 CY 段第 454 条 454-R2（BSM:569「逐条存档属日常操作，不用审批；但一次性存档超过后台配置条数的，或整店、整类存档的，须经审批后执行」；BSM:576、BSM:577「超过配置条数、整店或整类存档依前述例外审批。……持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；PGM:528「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」；决策台账 DEC-R3B-2026-08-04-35）：申请人执行已审批通过的批量存档申请（审批人未必持该分类存档权限，同超限转台先例由申请人批准后执行）。申请不存在 404 BATCH_ARCHIVE_NOT_FOUND；不是申请人本人 403 BATCH_ARCHIVE_NOT_REQUESTER；状态不是 approved（待审批、已驳回、已执行、已撤回）409 BATCH_ARCHIVE_NOT_APPROVED；执行时仍须持该类存档权限码（见 submitBatchArchive），否则 403 PERMISSION_DENIED。同一事务里逐条重读：执行时已存档的跳过，其余照该类既有逐条存档服务办理（存档理由为申请理由；各服务的权限与范围闸照走；票种、票价规则另在执行时逐条先过与逐条存档接口同一道范围闸（同 submitBatchArchive），不符 403 TICKET_TYPE_SCOPE_FORBIDDEN，定不出域主管公司 409 REVENUE_STREAM_ATTRIBUTION_MISSING 或 CITY_PROJECT_COMPANY_MISSING，整笔不存、申请仍为已通过；错误码同 submitBatchArchive 所列各逐条存档接口），任一条出错整笔回滚、原错误返回；成功后申请改 executed、记 executed_at。不收请求体（带了也忽略），不经幂等层：已执行的再调 409 BATCH_ARCHIVE_NOT_APPROVED，不会重复存档。成功留痕 data.batch_archive.executed（business_type archive_batch_request、business_id 为申请编号，元数据 kind、item_count 为本次实际存档条数），各条另落该类逐条存档的留痕；失败（含上述 403、404、409 与逐条存档的错误）落 data.batch_archive.execute_failed。
+      x-permission: authenticated
+      x-data-scope: self
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: data.batch_archive.executed
+      x-audit-event-failure: data.batch_archive.execute_failed
+      x-failure-codes:
+        - BATCH_ARCHIVE_NOT_FOUND
+        - BATCH_ARCHIVE_NOT_REQUESTER
+        - BATCH_ARCHIVE_NOT_APPROVED
+        - PERMISSION_DENIED
+        - TICKET_TYPE_SCOPE_FORBIDDEN
+        - REVENUE_STREAM_ATTRIBUTION_MISSING
+        - CITY_PROJECT_COMPANY_MISSING
+      parameters:
+        - $ref: "#/components/parameters/Id"
+          description: 批量存档申请编号；须是当前登录人本人提交的申请。
+      responses:
+        "200":
+          description: 已执行；data 为 BatchArchiveRecord（status=executed）。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BatchArchiveRecord"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+  /api/v1/ops/batch-archives/{id}/withdraw:
+    post:
+      tags:
+        - ops
+      operationId: withdrawBatchArchive
+      summary: 撤回待审批的批量存档申请
+      description: 第十八批 CY 段第 454 条（第十八批裁决 104 第 3 题「还没批的申请人自己撤回，审批人那边的单子一并撤掉，已批未执行的不点执行即可」）：申请人本人撤回自己待审批的批量存档申请。申请不存在 404 BATCH_ARCHIVE_NOT_FOUND；不是申请人本人 403 BATCH_ARCHIVE_NOT_REQUESTER；状态不是 pending_approval 409 BATCH_ARCHIVE_NOT_WITHDRAWABLE——已批准未执行的不能撤回，不点执行即不生效、不设期限；已执行、已驳回、已撤回的也不能撤回。撤回时统一主管复核里的待复核单一并撤掉（SupervisorReviewService.cancelPendingReview：复核单置驳回、待审节点取消，从审批人待办和超时升级里消失，不发定案事件、不回写），申请改 withdrawn，所选对象都不动。只认申请人本人，不另设权限码。不收请求体（带了也忽略），不经幂等层。成功留痕 data.batch_archive.withdrawn（business_type archive_batch_request、business_id 为申请编号，元数据 kind、review_id）；失败（含上述 403、404、409）落 data.batch_archive.withdraw_failed。
+      x-permission: authenticated
+      x-data-scope: self
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: data.batch_archive.withdrawn
+      x-audit-event-failure: data.batch_archive.withdraw_failed
+      x-failure-codes:
+        - BATCH_ARCHIVE_NOT_FOUND
+        - BATCH_ARCHIVE_NOT_REQUESTER
+        - BATCH_ARCHIVE_NOT_WITHDRAWABLE
+      parameters:
+        - $ref: "#/components/parameters/Id"
+          description: 批量存档申请编号；须是当前登录人本人提交的申请。
+      responses:
+        "200":
+          description: 已撤回；data 为 BatchArchiveRecord（status=withdrawn）。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BatchArchiveRecord"
         "403":
           $ref: "#/components/responses/Error"
         "404":
@@ -70511,6 +70795,206 @@ components:
           type: string
           description: 检查备注；用于记录本次检查目的、范围或例外说明。
           maxLength: 1000
+    BatchArchiveLimitRequest:
+      type: object
+      description: 请求载荷 `BatchArchiveLimitRequest`；第十八批 CY 段第 454 条 454-R1 本综合体一次性存档条数上限，值与上下限同配。
+      additionalProperties: false
+      required:
+        - idempotency_key
+        - limit_count
+        - limit_min
+        - limit_max
+      properties:
+        idempotency_key:
+          type: string
+          description: 操作幂等键；重复提交返回同一处理结果。
+          maxLength: 128
+        limit_count:
+          type: integer
+          minimum: 1
+          description: 一次性存档条数上限（一次批量存档超过即须审批），须在 limit_min 与 limit_max 闭区间内。
+        limit_min:
+          type: integer
+          minimum: 1
+          description: 条数上限的下限，与上限值、上限同时配置。
+        limit_max:
+          type: integer
+          minimum: 1
+          description: 条数上限的上限，与上限值、下限同时配置。
+    BatchArchiveLimitRecord:
+      type: object
+      description: 本综合体一次性存档条数上限（第十八批 CY 段第 454 条 454-R1）；未配置时 configured=false、其余值为空。
+      additionalProperties: false
+      required:
+        - project_id
+        - configured
+      properties:
+        project_id:
+          type: string
+          description: 综合体项目 id。
+        configured:
+          type: boolean
+          description: 本综合体是否已配置；未配置期间批量存档一次多于 1 条即须审批。
+        limit_count:
+          type: integer
+          nullable: true
+          description: 一次性存档条数上限；未配置为空。
+        limit_min:
+          type: integer
+          nullable: true
+          description: 条数上限的下限；未配置为空。
+        limit_max:
+          type: integer
+          nullable: true
+          description: 条数上限的上限；未配置为空。
+        updated_by:
+          type: string
+          nullable: true
+          description: 最后设置人；未配置为空。
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 最后设置时间；未配置为空。
+    BatchArchiveRequest:
+      type: object
+      description: 请求载荷 `BatchArchiveRequest`；第十八批 CY 段第 454 条 454-R2 批量存档申请。
+      additionalProperties: false
+      required:
+        - idempotency_key
+        - kind
+        - item_ids
+        - reason
+      properties:
+        idempotency_key:
+          type: string
+          description: 操作幂等键；重复提交返回同一处理结果。
+          maxLength: 128
+        kind:
+          type: string
+          enum:
+            - merchant
+            - ticket_type
+            - price_rule
+            - bar_category
+            - bar_product
+            - bar_combo
+            - staff_profile
+            - facility_equipment
+            - merchant_work_order
+            - bar_reservation
+          description: 存档分类：merchant 商户档案、ticket_type 票种、price_rule 票价规则、bar_category 酒吧商品分类、bar_product 酒吧商品、bar_combo 酒吧套餐、staff_profile 员工档案、facility_equipment 设施设备、merchant_work_order 商户服务工单、bar_reservation 卡座预订。
+        item_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            maxLength: 64
+          description: 所选该分类对象编号；去空去重后至少 1 条，须都未存档且同一综合体（最高权限本人不限综合体）。
+        reason:
+          type: string
+          description: 存档理由（必填，各条存档理由同此）。
+        final_approver_id:
+          type: string
+          nullable: true
+          maxLength: 64
+          description: 走审批时指定的最终审批人账号编号（可空）；填了即沿发起人直接上级链补全到该人，未填只到直接上级（PGM:528）。
+    BatchArchiveRecord:
+      type: object
+      description: 批量存档申请（第十八批 CY 段第 454 条 454-R2）。
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - item_ids
+        - item_count
+        - whole_kind
+        - summary
+        - reason
+        - requested_by
+        - status
+        - created_at
+      properties:
+        id:
+          type: string
+          description: 申请编号。
+        project_id:
+          type: string
+          nullable: true
+          description: 所选对象所属综合体（票种按所属综合体，票价规则按所属票种）；所选含取不到综合体的对象，或最高权限本人跨综合体存档时为空。
+        kind:
+          type: string
+          enum:
+            - merchant
+            - ticket_type
+            - price_rule
+            - bar_category
+            - bar_product
+            - bar_combo
+            - staff_profile
+            - facility_equipment
+            - merchant_work_order
+            - bar_reservation
+          description: 存档分类（取值同 BatchArchiveRequest.kind）。
+        item_ids:
+          type: array
+          items:
+            type: string
+          description: 所选对象编号（去空去重后）。
+        item_count:
+          type: integer
+          description: 所选条数。
+        limit_count:
+          type: integer
+          nullable: true
+          description: 判定所用的本综合体一次性存档条数上限（未配置按 1）；单条与最高权限本人直接存档时为空。
+        whole_store_id:
+          type: string
+          nullable: true
+          description: 整店存档时的店（酒吧或商户）编号；非整店为空。
+        whole_kind:
+          type: boolean
+          description: 是否整类存档：所选等于该综合体该类全部未存档对象，或（酒吧商品）所选全属同一商品分类、且等于该分类全部未存档未审批删除商品（第十八批裁决 104 第 2 题）；分类整类时分类名见 summary。
+        summary:
+          type: string
+          description: 申请内容：分类、条数与所选对象名称（有店的按店分组写店名；写到人的写「姓名（账号）」），判过条数上限的写判定所用上限（单条与最高权限本人直接存档不写），整店、整类写「整店存档」「整类存档」，商品分类整类写分类名，末尾是理由；走审批的即复核单摘要；全部列出，不截断。
+        reason:
+          type: string
+          description: 存档理由。
+        requested_by:
+          type: string
+          description: 申请人账号编号；只有申请人本人能执行、撤回。
+        review_id:
+          type: string
+          nullable: true
+          description: 主管复核单编号（走审批时有；当场执行为空）。
+        status:
+          type: string
+          enum:
+            - executed
+            - pending_approval
+            - approved
+            - rejected
+            - withdrawn
+          description: executed 已执行、pending_approval 待审批、approved 已通过待申请人执行、rejected 已驳回、withdrawn 已撤回。
+        decided_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 审批定案时间；未定案为空。
+        executed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 执行时间；未执行为空。
+        created_at:
+          type: string
+          format: date-time
+          description: 提交时间。
+        reject_comment:
+          type: string
+          nullable: true
+          description: 已驳回时驳回审批人填写的意见；其余为空。
     TicketTypeRequest:
       type: object
       description: 请求载荷 `TicketTypeRequest`；字段、必填项和枚举用于生成 DTO、校验和契约测试。

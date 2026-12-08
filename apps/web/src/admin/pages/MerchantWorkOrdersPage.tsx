@@ -17,6 +17,7 @@ import { WorkOrderMaterialsPanel } from "./WorkOrderMaterialsPanel";
 import { ArchiveLifecycleActions, archiveStateLabel } from "./ArchiveLifecycleActions";
 import { MERCHANT_WORK_ORDER_STATUS_LABELS, MERCHANT_WORK_ORDER_TYPE_LABELS } from "./MerchantZoneWorkOrdersPage";
 import { shortId } from "../format/ids";
+import { getAllPages } from "../client/getAllPages";
 
 const WO_ASSIGN = ["merchant.service_work_order.assign"];
 const WO_PROCESS = ["merchant.service_work_order.process"];
@@ -90,7 +91,7 @@ const TEXT = {
 };
 
 // KPI 聚焦视图（照 OrganizationMerchantPage 样板）：?kpi=<all|pending|high>；点 KPI 数字=带参重进本页只渲染工单表（对应子集）。
-// 本页单表：工单总数=全量、待处理=未终结子集、高优先级=high/critical 子集；选中工单=交互态无子集，KPI 数字保持纯文本不可点。
+// 本页单表：工单总数=全量、待处理=未终结子集、高优先级=未关闭、未取消（同待处理 nonTerminal）的 high/critical 子集（第十八批裁决 104 第 1 题，J432-10）；选中工单=交互态无子集，KPI 数字保持纯文本不可点。
 type KpiTarget = "all" | "pending" | "high";
 type KpiFocus = { table: KpiTarget };
 
@@ -111,7 +112,7 @@ function kpiFocusTitle(focus: KpiFocus): string {
 function kpiSubset(rows: MerchantWorkOrderRow[], focus: KpiFocus | null): MerchantWorkOrderRow[] {
   if (!focus || focus.table === "all") return rows;
   if (focus.table === "pending") return rows.filter(nonTerminal);
-  return rows.filter((row) => ["high", "critical"].includes(row.priority ?? ""));
+  return rows.filter((row) => nonTerminal(row) && ["high", "critical"].includes(row.priority ?? ""));
 }
 
 function nextKey(prefix: string) {
@@ -185,7 +186,8 @@ export function MerchantWorkOrdersPage({ api, user, setActionResult, setGlobalEr
 
   const { loading, error, reload } = useAdminResource(
     async () => {
-      const workOrders = await api.get<MerchantWorkOrderRow[]>(includeArchivedRef.current
+      // 第 432 条 432-R1（BSM:1372「派单到人、跟踪处理、回访验收、统计时效。」）：逐页取完（后端每页 100 条），更早未办结的单也在表里、计入 KPI。
+      const workOrders = await getAllPages<MerchantWorkOrderRow>(api, includeArchivedRef.current
         ? "/api/v1/merchant-service/work-orders?include_archived=true" : "/api/v1/merchant-service/work-orders");
       setRows(workOrders);
       // 时限读写都要派单权限（与后端同码）；没有的不读，免得整页读取失败。
@@ -213,7 +215,7 @@ export function MerchantWorkOrdersPage({ api, user, setActionResult, setGlobalEr
   }, [api, ownerOrderId, ownerOrderStatus, canSetPolicy]);
 
   const pendingCount = rows.filter(nonTerminal).length;
-  const highPriorityCount = rows.filter((row) => ["high", "critical"].includes(row.priority ?? "")).length;
+  const highPriorityCount = kpiSubset(rows, { table: "high" }).length;
 
   // 聚焦时先按 KPI 子集收窄，再进搜索/排序/分页；非聚焦=全量。
   const baseRows = kpiSubset(rows, kpiFocus);

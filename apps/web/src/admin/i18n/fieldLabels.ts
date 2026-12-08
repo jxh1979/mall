@@ -1,4 +1,4 @@
-// 文件版本：V0.71
+// 文件版本：V0.72
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -515,6 +515,15 @@ export const FIELD_LABELS: Record<string, string> = {
   request_type: "申请类型",
   approval_note: "审批意见",
   archive_reason: "归档原因",
+  // 第十八批 CY 段第 454 条：批量存档申请（archive_batch_requests）与一次性存档条数上限（archive_batch_limit_settings）。
+  item_ids: "存档对象",
+  whole_store_id: "整店",
+  whole_kind: "整类",
+  reject_comment: "驳回意见",
+  limit_count: "一次性存档条数上限",
+  limit_min: "条数上限下限",
+  limit_max: "条数上限上限",
+  configured: "已配置",
   close_reason: "关闭原因",
   close_method: "关单方式",
   // 第十八批 M 段第 111 条 111-R3：客诉跟进（GET/POST /api/v1/complaint-followups/{chain}/{work_order_id}）。
@@ -3874,7 +3883,10 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   // 第十八批 Z 段第 186 条 186-R1：锁定后补录类型（ar_ap_adjustments.kind）金额调整 amount、收付款补录 payment；186-R2 退款补录 refund。
   kind: { official: "正式单", preview: "月度预览", app: "预装软件", site: "网站白名单", amount: "金额调整", payment: "收付款补录", refund: "退款补录",
     // 第十八批 AR 段第 233 条（V645 entity_tax_adjustments.chk_eta_kind）：补提、冲回、差异调整单。
-    supplement: "补提调整单", reversal: "冲回调整单", period_difference: "差异调整单" },
+    supplement: "补提调整单", reversal: "冲回调整单", period_difference: "差异调整单",
+    // 第十八批 CY 段第 454 条：批量存档分类（archive_batch_requests.kind）。
+    merchant: "商户档案", ticket_type: "票种", price_rule: "票价规则", bar_category: "酒吧商品分类", bar_product: "酒吧商品", bar_combo: "酒吧套餐",
+    staff_profile: "员工档案", facility_equipment: "设施设备", merchant_work_order: "商户服务工单", bar_reservation: "卡座预订" },
   matter_type: { delivery_receipt: "签收", return_request: "退货申请", freight_confirmation: "运费确认", delivery_resolution: "交付差异", overpayment_use: "超收用途", result_delivery: "结果交付" },
   expense_type: { labor: "人工", rent_allocation: "房租分摊", energy: "能耗费", property_fee: "物业费", amortization: "摊销" },
   unit: { unit: "未填单位" },

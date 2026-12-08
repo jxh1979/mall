@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.64
+文档版本：V1.65
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -4007,6 +4007,7 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 | 101 | **第 431、451、452、453 条（18CX）开工前业务判断 2 题**（①题面：酒吧从平台总库「门店要货」领来的货，报损判高低价值时按哪个价比；现在高价值判定的到货价只认采购收货流水（findLatestPurchaseArrivalUnitCostCent 只认 business_type=purchase_request），要货签收写调拨流水、单价是内部结算价，不计入，酒吧没自己采购过的要货货一律按「没有到货价」当高价值（J452-30）；②题面：风控预警页一条预警都没有时「＋创建预警」要不要照样显示；本页预警只来自企业微信违规命中、指标异常转告警、页面手工创建三处，刚上线时全平台都空（J453-10））—— ①弹窗选「按签收时内部结算价」：要货来的货以签收时的内部结算价当到货价判高低价值，本段不改代码，登记待开发清单第 575 条；②弹窗选「空时也显示」：列表空时「＋创建预警」照常显示，随本段第 453 条改 RiskAlertsPage。其余判断点按已答原则推出并列给操作员过目（derived-cx-20261205）：入库位置只收本商户已建档库位或库房本身、挪过去的货按目标库房记商户与项目、盘点冻结含调入调出库房下已建档库位、按钮旁说明句照实改写、无可用库存时两个登记按钮变灰写明原因、报损情形用 HTML 原词且不预选、整库记账的库位写库房名称、报损数量当场比可用数、存酒库房低价值报损的照片视频随审批单留存、定价试算无规则前端先拦；范围外旁见登记待开发清单第 568～574、576、577 条。（2026-12-05 弹窗；随第 431、451、452、453 条 18CX 做） | 18CX |
 | 102 | **第 456、458 条（18DD）开工前业务判断 1 题**（题面：以后开了第二个综合体（乙），不挂综合体的「全平台」月结单和由它生成的开票条目给谁看；月结任务按平台口径出单（SettlementMonthlyJob 的 projectId 为空），现在只有甲，甲的财务、内部稽核都看得到；现做法按「当前」启用的综合体判（SettlementProjectScope 照抄第 370 条 370-R1 的启用综合体条件），开乙当天起甲的财务、稽核连开乙之前出的旧单与开票条目也看不到（J458-03））—— 弹窗选「按出单那刻判」：开乙之前出的单归甲，甲的财务、稽核照看；开乙之后的全平台单只给平台管理员、最高权限和勾了「可以查看全部项目」的人（PGM:448），随本段第 458 条改。其余判断点按已答原则推出并列给操作员过目（derived-dd-20261205）：不挂商户的账号按入口权限码可触及的综合体看三张票务清单与结算、开票清单，平台管理员与最高权限看全部，外部审计只到本人综合体并叠加划定时段，没有综合体的订单不列，项目之上的公司账号要配可跨项目角色才看得到，开票导出须导出码、范围按查看码，导出记录写实际范围；与判-3、裁决 77 相反的外审两处（审阅明细、开票汇总与超开按时段截）归 12-01 外审段，与下单定不出综合体一起登记待开发清单第 579～581 条。（2026-12-05 弹窗；随第 456、458 条 18DD 做） | 18DD |
 | 103 | **第 437～441 条（18DB）开工前业务判断 2 题**（①题面：经营分析「出租与到期」页的空置面积卡片和空置铺位明细，算不算「洽谈中」和「已退租（结算没办完）」的铺；现做法三种都算、明细逐行标状态（JdbcAnalyticsRepository.occupancyAreasByProject、listVacantSpaces），卡片小字「可招商」；台账 D-14 与 HTMLGAP-20261017 第 4 题定的是看板显示什么状态，不是空置面积怎么算（J437-05）。②题面：合同上录的「装修截止日」快到时要不要自动提醒招商和商户；现做法合同关键日期都靠合规提醒页手工补录（ComplianceService），装修截止日只能录成「其他」，除合同到期外只提醒不阻断，每条可设提前天数、不设默认提前 30 天；PGM:531 合同关键日期到期预警提前发出、同时送达商户侧（J440-08））—— ①选「三种都算」：空置、洽谈中、已退租（结算未完）都算进空置面积与空置明细，照现做法；②选「自动提醒」：合同生效时自动生成一条「装修截止日」合同关键日期，提醒招商和商户，只提醒不阻断，提前量按类型单独配；生效后装修延期在合规提醒页改那条提醒，面积变更、位置变更、续租另约定了新装修截止日的跟着换，随本段第 440 条做。其余判断点按已答原则推出并列给操作员过目（derived-db-20261206）：车位出租率卡片点开在本页展开车位出租明细、月度对比「车位出租率」一行跳同一明细；集团总览项目行商户数按当日在本项目有经营数据的商户计、项目行上方给平台管理员、最高权限和勾了全部项目的人加全平台合计行；全平台坪效除以各综合体可经营面积之和；快照表项目段写项目名称；装修截止日选填、能清空、商户专区「我的合同」显示、面积与位置变更和续租可另约定；铺位看板与平面图按综合体、楼层、铺位名称排并写综合体名称。HTML 已定而非本段带出的缺口登记待开发清单第 582～588 条。（2026-12-06 弹窗；随第 437～441 条 18DB 做） | 18DB |
+| 104 | **第 432、454、455 条（18CY）开工前业务判断 4 题**（①题面：后台商户服务工单页顶上的「高优先级」卡要不要只数还没办完的单；逐页取完后这张卡数的是全部未存档单里优先级为高、紧急的，早就关闭、取消的也算，点卡筛出来的表也一样，旁边「待处理」卡只数没关闭、没取消的（MerchantWorkOrdersPage）；HTML 只写「管理层看工单量、时效和积压」（BSM:1394）（J432-10）。②题面：「整店、整类存档须审批」（BSM:569）里的「整类」指什么；现做法「整类」＝本综合体某一大类的全部（BatchArchiveService），例：酒吧甲把「鸡尾酒」分类下 12 个商品一次存档、上限 20 条，现做法当场存掉不审批（J454-07）。③题面：已提交、还没批的批量存档申请，申请人能不能自己撤回；现在不能，勾错了只能等上级驳回后重提，已批不想存的不点执行即不生效、不设期限（已-14①）；已-14②「没批的能撤回，执行完不能撤」，18DA 推出的「不做撤回」与之不一致，待开发清单第 558 条登记时写明要问（J454-19）。④题面：已存档的设备到了维保周期，还要不要出现在楼宇运营工作台的「维保到期」表里；「停用」「报废」不进、已存档照进（JdbcFacilityRepository.listMaintenanceDue）；BSM:569 只说存档后从各处选择列表隐藏、不再被新业务选用（J455-08））—— ①选「只数没办完的」：和「待处理」一样排除已关闭、已取消，点进去也只列这些，本段改；②选「商品分类也算」：把某个商品分类下的商品一次全部存掉也算整类、要审批，本综合体一大类全部存掉照旧也算，本段改后端判定；③选「没批的能撤回」：还没批的申请人自己撤回，审批人那边的单子一并撤掉，已批未执行的不点执行即可，本段加撤回；第 558 条与 18DA 改游乐项目所属商户申请（及同写法的商户新增经营项目申请）照此答案另做（待开发清单第 558、597 条）；④选「照常提醒」：存档只管选择列表，提醒看设备状态，不想再提醒就改「停用」，照现做法。其余判断点按已答原则推出并列给操作员过目（derived-cy-20261208）：票种、票价规则按所属票种的综合体取一次性存档上限与整类；审批摘要与「我的批量存档申请」写店名与对象名称，并显示审批单号、当前进度与驳回意见；只持综合体管理或查看权限的人也能进「已存档内容」页，查看的能看一次性存档条数上限、管理的能设。HTML 已定而非本段带出的缺口登记待开发清单第 594～597 条。（2026-12-08 弹窗；随第 432、454、455 条 18CY 做） | 18CY |
 
 第一段转正前最低池额试算与取消结算环节超池待审批：既有缺口，列入待开发清单第 75 条、随 18C 做（ENUM L52、BSM L752）。
 
@@ -16075,3 +16076,102 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 - 18DG 落地位置补记·文档（D-docs）：460-R1 的文档现状落在 docs/points-and-voucher-product-prd-v1.0.md。§6.3 票务积分规则末加「实现现状（第十八批 DG 段第 460 条 460-R1）」一条，写的是 TicketRewardService.used 的现码口径，修订表加一行，标题版本 +0.01。内容：门票核销积分与成长值按同一人份的次份编号去重，同号只记一份，后到的核销并入该份；游乐按营业日计次的票，次份按同一人份原票（不含补偿补发行）各游乐设施合计的第几个入场营业日编号，同一营业日各设施只算一份，隔天换设施各算一份，被冲正的营业日仍占号；补偿补发不发奖励；其余票种仍按该条权益第几次核销编号。依据：BSM:746「多人票和多次票的积分、成长值、冲正及重复核销按对应人次计算，同一人次不得重复计算。」及「多次票按每次实际核销次份归属」；ENUM:73「父票不得只算一次，同一人次不得重复计算」；ENUM:144 游乐「当天／每天」「一律按营业日计算，不按自然日」；第十八批裁决 83（游乐票的「一次」即一个营业日）。契约：无，新增 0 个操作，createTicketVerification 与 TicketUseRewardRecord、TicketPointsBillingFeeLine 的 use_index 字段与类型不变；本段无迁移。测试：AmusementUnlimitedBusinessDayJdbcIntegrationTests.pureAmusementPassAnotherRideNextBusinessDayEarnsItsOwnShare、reversedBusinessDayKeepsItsIndexSoALaterDayEarnsItsOwnShare。覆盖表 html-prd-coverage.csv 的 BSM-0039、BEQ-0138 两行在 conflict_summary 末尾追加同一代码现状句，两行 coverage_status 因同根的酒吧通票缺口（待开发清单第 495 条，待核实）由 FULL 改为 PARTIAL。其余 PRD 与下位文档只有规则原句、没有编号口径的现状句，不改。
 - 18DG 合并前变基（2026-12-06）：本段自 7c96e6c7 变基到 origin/main 18f31fdd；合并时 OpenAPI 共 1449 个操作（主干 1449）、info.version V1.32、决策台账 V1.64，Flyway 最新 V852（共 653 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DG 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 61918fd4 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8094 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2255；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-05 21:57 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18CY 落地位置补记（2026-11-20）：第十八批 CY 段（batch123）按 18CY 只读设计实现待开发清单第 432、454、455 条（服务工单与存档审批组）；运行验收证据、终验文档在本段最后一个提交刷新；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18CY 落地位置补记·控制席判定（2026-11-20）：本段（第十八批 CY 段，batch123）实现待开发清单第 432、454、455 条（18CY 只读设计 b123-audit/d8-cy.json，两轮质疑者修订后定稿，无待裁题）。控制席判定：照设计做 432-R1、454-R1、454-R2、454-R3、455-R1（顺序照设计 batching）。本段工作树开工前快进到现主干，设计里的行号以现码 grep 为准；按字面或常理定的各点照设计 notes 执行。设计范围外旁见已登记待开发清单第 480 条（待核实），本段不改。第五、六轮设计与修复代理的范围外旁见已登记为待开发清单第 388～446 条（待核实）。本段从 f447ef87 开工（第八轮），变基到 687cfd2b7 后收尾；汇总文件由合并前脚本 summary_tool.py 剥离与重写。
+- 18CY 落地位置补记（本段增量：迁移 1 个 V853 archive_batch_limit_and_requests，含 archive_batch_limit_settings、archive_batch_requests 两表；OpenAPI 新增 6 个操作；权限码不新增）
+  432-R1 商户服务工单三处列表逐页取完
+  - 改法：后台商户服务工单页、商户专区服务工单页、商户范围页读商户服务工单列表，由只取第 1 页 100 条改为逐页取完。第 1 页照原路径；满 100 条再按 page、size=100 往后取，某页不足 100 条即止。本地搜索、排序、每页 10 条翻页、KPI 与选中派单照旧按全量。后端与契约不变：listMerchantServiceWorkOrders 已有 page、size。第十八批裁决 104 第 1 题（J432-10；规矩 46「提醒积压的统计卡只数没办完的：「高优先级」这类卡和「待处理」一样排除已关闭、已取消，点卡筛出来的表也只列这些」）：「高优先级」卡与点卡子集加 nonTerminal（排除已关闭、已取消），与「待处理」同口径。
+  - 落地位置：前端帮手 getAllPages（admin/client/getAllPages.ts）；MerchantWorkOrdersPage、MerchantZoneWorkOrdersPage、MerchantScopePage 的加载处；MerchantWorkOrdersPage.kpiSubset（highPriorityCount 改取 kpiSubset(rows, { table: "high" })，卡上数字与点卡子集同一判断）。
+  - 依据：BSM:1372「商户报修、客人投诉、设备故障、巡检发现的问题都进统一工单……派单到人、跟踪处理、回访验收、统计时效。」；BSM:1380「派单到具体人员或班组，记录处理过程、用料和结果。」
+  - 测试：MerchantWorkOrdersPage.allPages.test.tsx（后台商户服务工单页第 101 条计入总数与待处理、搜得到并能派单；商户专区服务工单页总数 101、进行中 1；商户范围页工单数 101）；后端合同守护 MerchantWorkOrderListPagingJdbcIntegrationTests.activeListPagesPastFirstHundredForOpenOrder；MerchantWorkOrdersPage.test.tsx「「高优先级」只数没关闭、没取消的高、紧急单，点进去也只列这些（第十八批裁决 104 第 1 题）」；收尾复核 F6（getAllPages 带查询串的路径无用例）：MerchantWorkOrdersPage.allPages.test.tsx「后台商户服务工单页勾「显示已存档工单」：带查询串的路径第 2 页按 & 接 page、size，取完计入总数」（变异实验：getAllPages 分隔符固定成 "?" 时红，复原后绿）。
+  454-R1 一次性存档条数上限
+  - 改法：按综合体配置，值与上下限同填，须满足 1 ≤ 下限 ≤ 上限值 ≤ 上限，否则拒绝。读用 governance.project.view，设置用 governance.project.manage，都按综合体可触及范围校验。设置幂等，留痕前后值。无出厂默认，未配置期间批量存档一次多于 1 条即须审批。
+  - 落地位置：迁移 V853 archive_batch_limit_settings；BatchArchiveLimitService.get/configure/configuredLimit；BatchArchiveController.getBatchArchiveLimit、configureBatchArchiveLimit；operationId getBatchArchiveLimit、configureBatchArchiveLimit，schema BatchArchiveLimitRecord、BatchArchiveLimitRequest；留痕 data.batch_archive_limit.configured／config_failed。
+  - 依据：BSM:569「一次性存档超过后台配置条数的……须经审批后执行（业务参数，按综合体可配，须同时配置上下限）。」；BSM:521「还必须写明取值的上限与下限，超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线。」；DEC-R7-18「无出厂默认」先例。
+  - 测试：BatchArchiveJdbcIntegrationTests.limitConfiguredWithBoundsReadsBack、limitRejectsBadBoundsOutOfReachAndReplaysOnce。
+  454-R2 批量存档申请
+  - 改法：十类可批量存档——商户档案、票种、票价规则、酒吧商品分类、酒吧商品、酒吧套餐、员工档案、设施设备、商户服务工单、卡座预订。按各类既有存档权限码提交。
+  - 只选 1 条按逐条直接执行，不判整店整类。最高权限本人直接执行，不判条数、整店整类与综合体。
+  - 其余须同一综合体：不超本综合体上限且非整店、非整类的当场存档；否则走统一审批，动作 data.batch_archive、对象 archive_batch_request，发起时可指定最终审批人，沿直接上级链补全，未指定到直接上级，期间对象不动。
+  - 批准后由申请人本人执行，执行时已存档的跳过，任一条出错整笔回滚；驳回的不能执行。逐条存档照各分类既有服务办理，权限与范围闸照走。
+  - 落地位置：迁移 V853 archive_batch_requests；BatchArchiveService.submit/execute/listMine/decided/withdraw；SupervisorReviewService 策略清单 data_batch_archive；BatchArchiveController.submitBatchArchive、executeBatchArchive、listMyBatchArchives、withdrawBatchArchive；operationId submitBatchArchive、executeBatchArchive、listMyBatchArchives、withdrawBatchArchive，schema BatchArchiveRequest、BatchArchiveRecord；留痕 data.batch_archive.submitted／submit_failed／executed／execute_failed／withdrawn／withdraw_failed；字典 FieldLabels.java 与 fieldLabels.ts 新键、KEY_VALUE_LABELS.kind 十类取值、reviewLabels.ts 的 data.batch_archive 与 archive_batch_request。
+  - 依据：BSM:569「逐条存档属日常操作，不用审批；但一次性存档超过后台配置条数的，或整店、整类存档的，须经审批后执行」；BSM:571「所有存档与删除的数据都按分类（票种、商品、商户、员工、设备、工单、预订等）分门别类归拢」；BSM:576、BSM:577「逐条存档按前述规则免审批；超过配置条数、整店或整类存档依前述例外审批。……持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；PGM:528「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」；决策台账 DEC-R3B-2026-08-04-35；第十八批裁决 71。
+  - 测试：BatchArchiveJdbcIntegrationTests 的 withinLimitArchivesAtOnce、overLimitWaitsForApprovalThenRequesterExecutes、singleItemArchivesDirectlyEvenAsLastOfStore、wholeStoreNeedsApprovalAndRejectedCannotExecute、unconfiguredProjectNeedsApprovalForMoreThanOne、finalApproverExtendsChainThroughDirectSuperior、masterAuthorityArchivesWithoutReview、mixedProjectsRejected、withoutArchivePermissionForbidden、replayReturnsFirstResultAndListsMine；SupervisorReviewServiceTests.listPoliciesReturnsBlockingCatalogAndWritesAudit；前端 ApprovalChainPage.test.tsx 复核码清单用例。
+  454-R3 已存档内容页「批量存档」块
+  - 改法：已存档内容页页尾加批量存档块。分类下拉只列持该类存档码的。可多选未存档对象，填存档理由（必填）与最终审批人（可空）后提交。下方是「我的批量存档申请」表，已通过的行显示「已通过，待执行」并可点「执行」。持 governance.project.view 的可看、持 governance.project.manage 的可设一次性存档条数上限，未配置时提示一次多于 1 条即须审批。第十八批裁决 104 第 3 题前端半（J454-19；规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：「我的批量存档申请」待审批行加「撤回」（operationId withdrawBatchArchive），已通过待执行的不给撤回，已撤回的显示「已撤回」。J454-23、J454-28（规矩 19「相关的人看得到与自己有关的、写清楚」；同 18CW 首页送审写法）：表加「摘要」列（BatchArchiveRecord.summary，写店名与存档对象名称）和「审批单号」列（review_id）；已驳回的状态写「已驳回，驳回意见：…」（BatchArchiveRecord.reject_comment）；待审批只写「待审批」。收尾复核 F2（454-R3 plan②「成功后刷新该页」；BSM:569）：当场存档（status=executed）或执行成功后，重读同页上方已存档表。J454-04、J454-27：ADM-OPS-003 进页权限补 governance.project.view、governance.project.manage；页尾条数上限块按 view 显示综合体与现值，输入框与保存按钮仍只给 manage。
+  - 落地位置：BatchArchivePanel（admin/pages/BatchArchivePanel.tsx）；ArchivedContentPage 一行渲染；页面矩阵 ADM-OPS-003 行（权限、接口、动作、校验、留痕、实现状态）；BatchArchivePanel（onArchived、withdraw、canViewLimit、BatchRow.summary／rejectComment）；ArchivedContentPage（ARCHIVED_CONTENT_VIEW_PERMISSIONS、面板传 onArchived 走 latestLoad）；adminRoutes ADM-OPS-003 行；fieldLabels.ts reject_comment。
+  - 依据：BSM:569（同上）；入口放已存档内容页属界面选型，HTML 未写入口位置。
+  - 测试：BatchArchivePanel.test.tsx（列出未存档商品并提交带分类、编号与理由，走审批时提示审批单号；填最终审批人时请求体带上；已通过行可执行；无综合体查看权限不显示上限设置，有的保存发 PUT 带三值）；BatchArchivePanel.test.tsx「待审批的申请可撤回，点了发撤回请求并重读我的申请；已通过的行没有撤回，已撤回的行显示「已撤回」」、「我的批量存档申请写申请内容摘要（店名、存档对象名称）、审批单号与进度，驳回的附驳回意见」；ArchivedContentPage.test.tsx「批量存档当场存档后，上方同一分类的已存档表随即重读」、「只持综合体查看码、没有任何分类查看码的人也能进本页：分类处说明没有可查看的存档分类、不发分类请求，页尾显示条数上限现值、不出设置输入」。
+  455-R1 设备状态变更、维保完成、编辑、工单关闭回写沿用存档与删除申请字段
+  - 改法：设备重建时沿用存档时间、存档人、存档理由、删除申请状态、删除申请人、申请时间、删除理由与最近维保类型，已存档设备照常保养、改状态，不再回到选择列表，待审批的删除申请也不再被撤掉。仓储与契约不变。
+  - 落地位置：FacilityEquipmentService.withStatus（changeStatus、recordMaintenanceDone）、FacilityEquipmentService.update、FacilityWorkOrderService.resetEquipmentIfClosed。
+  - 依据：BSM:569「存档（先下线）：配错了或暂时不用，点"存档"就从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账。」；BSM:577「员工档案、设施设备、商户服务工单、卡座预订这类业务记录，现在也支持存档、以及审批后删除」。
+  - 测试：FacilityEquipmentArchiveKeptJdbcIntegrationTests 的 maintenanceDoneKeepsArchiveMark、statusChangeKeepsArchiveMark、maintenanceDoneKeepsPendingDeleteRequest；FacilityWorkOrderServiceTests.closingRepairOrderKeepsEquipmentArchiveMark。
+- 18CY 落地位置补记·第十八批裁决 104 与收尾复核：按第十八批裁决 104 与其推出项、收尾复核 F1～F7 补改。迁移仍是 V853 一个（就地加 summary 列与 withdrawn 状态，未另开迁移）；本段 OpenAPI 合计新增 6 个操作（本块新增 withdrawBatchArchive）；权限码不新增。前端改动并入上面 432-R1、454-R3 两条。
+  B1 商品分类整类（第十八批裁决 104 第 2 题，规矩 47「「整类」含商品分类：把某个商品分类下的商品一次全部存掉也算整类、要审批；一大类全部存掉照旧也算」，J454-07；口径同 J454-08、J454-16）
+  - 改法：BatchArchiveService.Kind 加 categoryColumn（只有 bar_product 为 category_id）。私有方法 wholeStore 就地改成通用的 BatchArchiveService.whole，整店与整分类同口径：所选全属同一商品分类，且条数等于该分类剩下的全部未存档、未审批删除的商品，才算整类；夹了别的分类或未分类商品的不算。
+  - BatchArchiveService.submit 改为「一大类整类或商品分类整类」走审批，申请行 whole_kind 记 true；审批摘要写「整类存档（商品分类「名」）」。
+  - 测试：BatchArchiveJdbcIntegrationTests.productCategoryWholeNeedsApproval。
+  B2 待审批可撤回（第十八批裁决 104 第 3 题，规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」，J454-19，同已-14②）
+  - 落地：BatchArchiveService.withdraw；BatchArchiveController.withdrawBatchArchive（operationId withdrawBatchArchive，POST /api/v1/ops/batch-archives/{id}/withdraw）。
+  - 只认申请人本人：非本人 403 BATCH_ARCHIVE_NOT_REQUESTER；查不到 404 BATCH_ARCHIVE_NOT_FOUND；不是待审批的 409 BATCH_ARCHIVE_NOT_WITHDRAWABLE。
+  - 待审批的先经 SupervisorReviewService.cancelPendingReview 撤掉复核单（锁序复核单→申请行，不发定案事件），申请置 withdrawn。
+  - 留痕 data.batch_archive.withdrawn／data.batch_archive.withdraw_failed，audit-labels.json 已补两条中文名。
+  - BatchArchiveService.execute 的 409 提示补「已撤回」，码不变。V853 的状态约束加 withdrawn。
+  - 撤回后复核单已不在待审、待审节点已取消，原审批人不能再裁决。
+  - 测试：withdrawPendingCancelsReviewAndNothingArchives、approvedRequestCannotBeWithdrawnButStillExecutes。
+  B3 票种、票价规则按所属综合体（推出项 J454-14，BSM:569「按综合体可配」）
+  - 改法：BatchArchiveService.Kind 加 ticketTypeSql；新私有方法 ticketProject（经 TicketingRepository.listTicketTypeProjectIds，恰属一个才算，同 PassPoolTrialService.trialOf）、projectOf、countTicketKind。
+  - 票种按所属综合体，票价规则按所属票种，判条数上限与一大类整类；整类只计只属该综合体的；属多个或取不到的按未配置。
+  - 合并规则十类统一：所选里取得到综合体的须同一综合体，否则 400 BATCH_ARCHIVE_MIXED_PROJECTS；含取不到的整笔按未配置。
+  - 测试：ticketTypesAndPriceRulesFollowTheirComplex；ticketMixedWithUnresolvableComplexCountsAsUnconfigured（变异红）。
+  B4 申请内容摘要（推出项 J454-23；已-15，规矩 19、35、40）
+  - 改法：V853 的 archive_batch_requests 加 summary TEXT NOT NULL。BatchArchiveService.Kind 加 nameSql、accountColumn；所选对象多取名称（员工姓名经 PiiCipher 解密）、账号、店名。新私有方法 summary、nameOf。
+  - 写法：分类、条数与所选对象名称；有店的按店分组写店名；写到人的写「姓名（账号）」；全部列出不截断。判过条数上限的写判定所用上限，整店、整类照写，末尾是理由。
+  - 票价规则名称「票种名 · 价格档」，叫法同 TicketingPoliciesPage.VARIANT_LABELS；卡座预订写「桌台 · 北京时间到店时刻 · 人数」，同已存档内容页。
+  - 走审批的即复核单摘要；BatchArchiveRecord 加 summary。
+  - 测试：summaryWritesStoreAndObjectNames。
+  B5 申请表显示进度与驳回意见（推出项 J454-28，规矩 19；写法同 18CW 第 430 条 CustomerShowcaseService.draftReview）
+  - 改法：BatchArchiveService.listMine 与 find 加一列 reject_comment，取已驳回时 governance.supervisor_review.decided 留痕的 comment。
+  - BatchArchiveRecord 加 rejectComment；审批单号与进度（待审批／已批准／已驳回附驳回意见）沿用 review_id 与 status。
+  - 测试：myListShowsProgressAndRejectComment。
+  B6 票务两类补范围闸（第 354 条 354-R1／R2，收尾复核 F1）
+  - 改法：新私有方法 BatchArchiveService.requireTicketScope，先权限后范围，同 TicketingController.archiveTicketType／archivePriceRule。
+  - BatchArchiveService.submit 在幂等之前、BatchArchiveService.execute 在逐条存档之前，逐条过 TicketTypeWriteScope.requireWrite／requirePriceRule。
+  - 越界 403 TICKET_TYPE_SCOPE_FORBIDDEN，不建申请、不送审；执行时越界整笔不存，申请仍为已通过。submitBatchArchive、executeBatchArchive 的失败码补 TICKET_TYPE_SCOPE_FORBIDDEN、REVENUE_STREAM_ATTRIBUTION_MISSING、CITY_PROJECT_COMPANY_MISSING。
+  - 测试：ticketScopeGateBeforeIdempotency；ticketScopeRecheckedAtExecute（改前红，另做变异红）。
+  B7 复核单可见性按所选对象综合体（18F 操作员裁决补充第 17 条，即第 83 条；收尾复核 F7）
+  - 改法：JdbcPlatformRepository.REVIEW_OBJECT_PROJECT_SQL 登记 archive_batch_request（取申请时记下的 project_id，为空的照旧按发起人），不加方法。
+  - 测试：wholeKindReviewVisibleByObjectsComplex（改前红）；ReviewObjectProjectLookupJdbcIntegrationTests 自动纳入新表项。
+  F3～F5 补用例（收尾复核 F3、F4、F5）
+  - F3：并进 wholeKindReviewVisibleByObjectsComplex，B 综合体设备构成一大类整类、不构成整店，走审批。把一大类整类判定改成 false 的变异会被这条杀掉。
+  - F4：replayReturnsFirstResultAndListsMine 补「本人列表不含别人的申请」；limitRejectsBadBoundsOutOfReachAndReplaysOnce 补「够不着的综合体读上限 403 CROSS_PROJECT_FORBIDDEN」。
+  - F5：overLimitWaitsForApprovalThenRequesterExecutes 补「批准后执行前已被别人逐条存档的跳过，保留原存档人与理由」。
+  - F4、F5 现码已对，补的是守护用例。
+  文档与契约
+  - OpenAPI：新增 withdrawBatchArchive；BatchArchiveRecord 加 summary（必填）、reject_comment，status 加 withdrawn，whole_kind、project_id、requested_by 说明改；submitBatchArchive、executeBatchArchive 的失败码与说明，listMyBatchArchives 的说明。
+  - 平台治理 PRD §15C.1（已存档内容页进页权限、批量存档实现现状）与修订表本段一行；存档删除范式设计第 1 节注③；产品需求总纲 §14 第 44 条；覆盖表 BSM-0003、BSM-0010、BSM-0011；页面矩阵 ADM-OPS-003 行；P1 商户服务工单契约 §3 GET work-orders 行（高优先级卡口径）。
+  旁见（本段不改，已登记待开发清单第 599 条待核实）：TicketTypeRuleVersionService.VARIANT_NAMES 的派生价叫法（新人价、学生价、团体价）与 HTML 的叫法（新人票、学生票、多人票）不一致。
+- 18CY 复核（2026-12-08）：按裁决 104 实现后另派后端、前端、用例、文档四个视角复核并逐条派反驳人核实，成立 4 条，驳回 4 条。
+  - 多做（重要）：「我的批量存档申请」曾多回当前审批人两个字段，前端不显示、推出项 J454-28 只要审批单号、进度与驳回意见；已从 BatchArchiveService（COLUMNS、map、构造器注入 AuditDisplayNames）、BatchArchiveRecord、OpenAPI BatchArchiveRecord 与 listMyBatchArchives 说明、fieldLabels.ts、平台治理 PRD 与本台账收掉，myListShowsProgressAndRejectComment 改断审批单号、进度与驳回意见（把驳回意见子查询改成空即红）。
+  - 本台账 B2 撤回句原写成「原审批人再裁决一律 403」，只对发起人带商户号的成立，已改为「原审批人不能再裁决」；BatchArchiveService.summary 的方法注释改成「判过条数上限的写判定所用上限」，与代码、契约一致。
+  - 收尾复核 F2「执行成功后重读上方已存档表」补断言：BatchArchivePanel.test.tsx 点「执行」后 onArchived 被调 1 次、走审批时不调（删掉 BatchArchivePanel.execute 里的 onArchived 调用即红）。
+  - 驳回 4 条：productCategoryWholeNeedsApproval 第二步抓不到夹带分类（照设计写、第一步已钉住分歧口径）；ticketScopeGateBeforeIdempotency 没钉住「幂等之前」（代码已对，执行时另有用例变异红）；员工档案「姓名（账号）」与解密没用例；驳回意见只在已驳回时取没被钉住（均非须修项）。
+  - 旁见已登记待开发清单（待核实）：第 598 条风险预警页「高风险」卡计入已解决、已忽略的预警（按规矩 46）；第 599 条 VARIANT_NAMES 派生价叫法与 HTML 不一致（复核中有反驳人以 BSM「会员、新人、学生、团体和渠道」一句判前提不成立，控制席按三份 HTML 去标签计数，「新人价」「学生价」「团体价」均 0 次，HTML 写「新人票」「学生票」「多人票」，前提成立）。
+- 454-R1、454-R2 契约（契约代理）：
+  - 改法：新增 6 个操作（ops 标签，插在数据清理工具各操作旁）和 4 个 schema（插在 ProductionReadinessCheckRequest 旁）。
+  - 新增操作：getBatchArchiveLimit、configureBatchArchiveLimit（条数上限的读与设，按综合体）；submitBatchArchive（提交批量存档）；executeBatchArchive（申请人执行已批准的申请）；listMyBatchArchives（本人申请最近 100 条）；withdrawBatchArchive（申请人撤回待审批的申请）。
+  - 新增 schema：BatchArchiveLimitRequest、BatchArchiveLimitRecord、BatchArchiveRequest、BatchArchiveRecord。
+  - 落地位置：控制器 BatchArchiveController；服务 BatchArchiveLimitService.get／configure 与 BatchArchiveService.submit／execute／listMine／decided／withdraw。
+  - 权限：条数上限读 governance.project.view、设 governance.project.manage，按综合体可触及范围；提交与执行用 authenticated 写法，再按 kind 校验该类存档码，十类对照写在 submitBatchArchive 说明里；申请列表登录即可、只回本人的；撤回只认申请人本人。
+  - 审批：走统一主管复核，动作 data.batch_archive、对象 archive_batch_request；定案由既有 approveSupervisorReview 回写。
+  - 留痕：data.batch_archive_limit.configured／config_failed，data.batch_archive.submitted／submit_failed，data.batch_archive.executed／execute_failed，data.batch_archive.withdrawn／withdraw_failed。
+  - 依据：BSM:569「逐条存档属日常操作，不用审批；但一次性存档超过后台配置条数的，或整店、整类存档的，须经审批后执行（业务参数，按综合体可配，须同时配置上下限）。」；BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线。」；BSM:576、BSM:577「超过配置条数、整店或整类存档依前述例外审批。……持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；PGM:528「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」；决策台账 DEC-R3B-2026-08-04-35；第十八批裁决 71。
+  - 本段增量：新增 6 个操作、4 个 schema，既有操作不改；本段迁移号 V853（实现段）。
+  - 验证：npm run verify:openapi、verify:openapi-examples、verify:client-routes、verify:client-openapi、verify:client-payload --strict 全部通过。
+- 18CY 汇合核对（第 432、454、455 条）：第 432 条改 MerchantWorkOrdersPage、MerchantZoneWorkOrdersPage、MerchantScopePage 经 getAllPages 逐页取完，第 454 条在 ArchivedContentPage 页尾加 BatchArchivePanel，e2e 的选择器、断言与 mock 均不受影响，e2e 零改动；视觉基线四张均不涉及本段改动页面，未重拍。门禁（2026-12-08 按第十八批裁决 104 实现、复核修复后重跑）：后端先删 target 再 --fresh 全量 8121 条 0 红（一次性空库真迁 V853）；前端根 typecheck 0 错、apps/web vitest 2383 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 131、customer-miniapp 87、merchant-app 4 条）；安卓员工端 155 条全过、android-app 编译通过；五份后台 spec 的 chromium 33 条全过；四份生成物在镜像重生成后 verify:p0-contract 整条通过；OpenAPI yaml 与 json 深比较一致，本段增量 6 个操作（getBatchArchiveLimit、configureBatchArchiveLimit、submitBatchArchive、executeBatchArchive、listMyBatchArchives、withdrawBatchArchive）、4 个 schema（BatchArchiveLimitRecord、BatchArchiveLimitRequest、BatchArchiveRecord、BatchArchiveRequest），既有操作未改。本段迁移号 V853。
+- **文档（D-docs，第 432、454、455 条）**：平台治理 PRD §15C.1 新增批量存档申请与一次性存档条数上限的实现现状（BatchArchiveService.submit／execute／listMine／decided，BatchArchiveLimitService.get／configure，submitBatchArchive、executeBatchArchive、listMyBatchArchives、getBatchArchiveLimit、configureBatchArchiveLimit，BatchArchivePanel），原「本页不另设接口」改为「查阅与恢复不另设接口」；§2A.5 补复核策略 data_batch_archive（动作 data.batch_archive、对象 archive_batch_request，不按涉钱、出厂 3 个工作日，审批时限清单多「一次性存档」一行）。存档删除范式设计第 1 节注③、§9、§10 的批量存档「未体现／不引入／未做」句改为实现现状（批量删除仍不做）。产品需求总纲 §14 第 44 条补实现现状。楼宇运营 PRD §2 补已存档设备的状态变更、维保完成、编辑与维修工单关闭回写沿用存档与删除申请字段（FacilityEquipmentService.withStatus／update、FacilityWorkOrderService.resetEquipmentIfClosed）。P1 商户服务工单契约 §3 GET work-orders 行补后台商户服务工单页、商户专区「我的工单」页、商户授权工作台逐页取完（getAllPages，回归 MerchantWorkOrdersPage.allPages.test.tsx）。依据：BSM:569「逐条存档属日常操作，不用审批；但一次性存档超过后台配置条数的，或整店、整类存档的，须经审批后执行（业务参数，按综合体可配，须同时配置上下限）。」；BSM:571「所有存档与删除的数据都按分类（票种、商品、商户、员工、设备、工单、预订等）分门别类归拢」；BSM:576、BSM:577「逐条存档按前述规则免审批；超过配置条数、整店或整类存档依前述例外审批。」；BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线。」；PGM:528；BSM:1372「派单到人、跟踪处理、回访验收、统计时效。」；决策台账 DEC-R3B-2026-08-04-35；第十八批裁决 71。本组增量：无迁移、无新增操作、无代码改动。
+- 18CY 落地位置补记·收尾覆盖表：docs/prd-audit/html-prd-coverage.csv 的 BSM-0003、BSM-0010、BSM-0011 三行 conflict_summary 中「一次性存档超过后台配置条数、整店或整类存档须经审批……没有落地，见待开发清单第 454 条（待核实）」一句就地改为第 454 条 454-R1～454-R3 的落地现状（BatchArchiveLimitService、BatchArchiveService.submit／execute、BatchArchivePanel，迁移 V853）。BSM-0003（BSM:569「存档（先下线）」）各分句已全部有代码落地，coverage_status 由 PARTIAL 改为 FULL；BSM-0010、BSM-0011 仍有最高权限本人发起即免审批的其余缺口（见 BSM-0010 所列待开发清单第 394、433、434、447 条，待核实），保持 PARTIAL。
+- 18CY 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 df3a6733 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8121 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2268；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-08 07:09 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

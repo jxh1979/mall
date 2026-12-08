@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -208,7 +208,10 @@ public class FacilityEquipmentService {
                 r.spaceId(), r.brand(), r.model(), r.vendor(), r.responsibleUserId(), cur.status(),
                 r.maintenanceCycleDays(), cur.lastMaintenanceAt(), nextDue, r.installDate(), r.warrantyUntil(),
                 cur.alarmSource(), cur.alarmNote(), cur.alarmRaisedAt(), r.projectId(), r.merchantId(),
-                cur.createdAt(), Instant.now());
+                cur.createdAt(), Instant.now(),
+                // 第 455 条 455-R1：编辑不清存档与删除申请标记。
+                cur.archivedAt(), cur.archivedBy(), cur.deleteStatus(), cur.deleteRequestedBy(),
+                cur.deleteRequestedAt(), cur.deleteReason(), cur.lastMaintenanceType(), cur.archiveReason());
         repository.updateEquipment(rec);
         auditEventService.recordSuccess("facility.equipment_updated", PERM, "facility_equipment", id,
                 null, r.idempotencyKey(), Map.of());
@@ -337,6 +340,9 @@ public class FacilityEquipmentService {
         return new FacilityEquipmentRecord(c.id(), c.name(), c.equipmentType(), c.spaceId(), c.brand(), c.model(),
                 c.vendor(), c.responsibleUserId(), status, c.maintenanceCycleDays(), lastMaintenanceAt, nextDue,
                 c.installDate(), c.warrantyUntil(), alarmSource, alarmNote, alarmRaisedAt, c.projectId(),
-                c.merchantId(), c.createdAt(), Instant.now());
+                c.merchantId(), c.createdAt(), Instant.now(),
+                // 第 455 条 455-R1（BSM:569「存档……从各处的选择列表里隐藏」）：状态变更、维保完成不清存档与删除申请标记。
+                c.archivedAt(), c.archivedBy(), c.deleteStatus(), c.deleteRequestedBy(), c.deleteRequestedAt(),
+                c.deleteReason(), c.lastMaintenanceType(), c.archiveReason());
     }
 }

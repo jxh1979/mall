@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.32
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.33
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1449 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1455 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2898 | 人工事件矩阵正文未覆盖 2849 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1449 | 人工任务映射正文未逐项覆盖 1443 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 887 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2910 | 人工事件矩阵正文未覆盖 2861 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1455 | 人工任务映射正文未逐项覆盖 1449 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 891 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -102,7 +102,7 @@
 | `analytics.risk_alert.view` | staff-token | project | 8 | listAiQualityResults, listAiQualityTasks, listCustomerIntents, listMetricAnomalies, listMetricAnomalyTimeline, listRiskAlerts, listRiskRules, listStaffServiceScores | 已在权限矩阵正文出现 |
 | `audit.operation_log.export` | staff-token | project, project-bar-table | 2 | exportBarSuspendedOrders, exportAuditOperationEvents | OpenAPI 补充，以本附录为准 |
 | `audit.operation_log.view` | staff-token | platform, project | 2 | getAuditLabels, queryAuditOperationEvents | OpenAPI 补充，以本附录为准 |
-| `authenticated` | staff-token | current-session, merchant, platform, self | 9 | logout, refreshToken, getEffectivePermissions, approveDeleteSpaceType, listManualBackfills, recordPageView, listMyExports, requestEditableExportCopy, downloadEditableExportCopy | 已在权限矩阵正文出现 |
+| `authenticated` | staff-token | current-session, merchant, platform, project, self | 13 | logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, approveDeleteSpaceType, listManualBackfills, recordPageView, listMyExports, requestEditableExportCopy ... | 已在权限矩阵正文出现 |
 | `bar.bill.adjust` | staff-token | project-bar-table | 2 | raiseBarBillAnomaly, adjustBarBill | OpenAPI 补充，以本附录为准 |
 | `bar.bill.anomaly.resolve` | staff-token | project-bar-table | 1 | resolveBarBillAnomaly | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang` | staff-token | project-bar-table | 2 | suspendBarOrder, requestBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
@@ -286,8 +286,8 @@
 | `floor_plan.import.view` | staff-token | project-space | 2 | listFloorPlanImports, getFloorPlanImportDetails | OpenAPI 补充，以本附录为准 |
 | `floor_plan.manage` | staff-token | -, project-space | 2 | createFloorPlan, saveFloorPlanShape | OpenAPI 补充，以本附录为准 |
 | `floor_plan.view` | staff-token | project-space | 2 | listFloorPlans, listFloorPlanShapes | OpenAPI 补充，以本附录为准 |
-| `governance.project.manage` | staff-token | project | 1 | createProject | 已在权限矩阵正文出现 |
-| `governance.project.view` | staff-token | project | 1 | listProjects | 已在权限矩阵正文出现 |
+| `governance.project.manage` | staff-token | project | 2 | configureBatchArchiveLimit, createProject | 已在权限矩阵正文出现 |
+| `governance.project.view` | staff-token | project | 2 | getBatchArchiveLimit, listProjects | 已在权限矩阵正文出现 |
 | `governance.space.manage` | staff-token | platform, project | 8 | createSpace, updateSpace, saveVenueBusinessHours, createSpaceType, deleteSpaceType, archiveSpaceType, unarchiveSpaceType, requestDeleteSpaceType | 已在权限矩阵正文出现 |
 | `governance.space.view` | staff-token | platform, project, project-merchant-space | 3 | listSpaces, listVenueBusinessHours, listSpaceTypes | 已在权限矩阵正文出现 |
 | `governance.supervisor_review.approve` | staff-token | project-entity | 2 | approveSupervisorReview, forwardSupervisorReview | OpenAPI 补充，以本附录为准 |
@@ -1274,6 +1274,14 @@
 | `customer.ticket_transfer_outgoing_viewed` | success | `listOutgoingCustomerTicketTransfers` | `GET` | `/api/v1/customer/ticket-transfers/outgoing` | CUS/TIC-客人购票 | `not_applicable` | 接口级事件，以本附录为准 |
 | `customer.ticket_usages_view_failed` | failure | `listCustomerTicketUsages` | `GET` | `/api/v1/customer/tickets/{ticket_id}/usages` | CUS/TIC-客人购票 | `not_applicable` | 接口级事件，以本附录为准 |
 | `customer.ticket_usages_viewed` | success | `listCustomerTicketUsages` | `GET` | `/api/v1/customer/tickets/{ticket_id}/usages` | CUS/TIC-客人购票 | `not_applicable` | 接口级事件，以本附录为准 |
+| `data.batch_archive_limit.config_failed` | failure | `configureBatchArchiveLimit` | `PUT` | `/api/v1/ops/batch-archive-limits/{project_id}` | OPS-生产前置 | `governance.project.manage` | 接口级事件，以本附录为准 |
+| `data.batch_archive_limit.configured` | success | `configureBatchArchiveLimit` | `PUT` | `/api/v1/ops/batch-archive-limits/{project_id}` | OPS-生产前置 | `governance.project.manage` | 接口级事件，以本附录为准 |
+| `data.batch_archive.execute_failed` | failure | `executeBatchArchive` | `POST` | `/api/v1/ops/batch-archives/{id}/execute` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `data.batch_archive.executed` | success | `executeBatchArchive` | `POST` | `/api/v1/ops/batch-archives/{id}/execute` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `data.batch_archive.submit_failed` | failure | `submitBatchArchive` | `POST` | `/api/v1/ops/batch-archives` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `data.batch_archive.submitted` | success | `submitBatchArchive` | `POST` | `/api/v1/ops/batch-archives` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `data.batch_archive.withdraw_failed` | failure | `withdrawBatchArchive` | `POST` | `/api/v1/ops/batch-archives/{id}/withdraw` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `data.batch_archive.withdrawn` | success | `withdrawBatchArchive` | `POST` | `/api/v1/ops/batch-archives/{id}/withdraw` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `data.cleanup.execute_failed` | failure | `approveDataCleanupJob` | `POST` | `/api/v1/ops/data-cleanup/jobs/{id}/approve` | OPS-生产前置 | `data.cleanup.approve` | 接口级事件，以本附录为准 |
 | `data.cleanup.executed` | success | `approveDataCleanupJob` | `POST` | `/api/v1/ops/data-cleanup/jobs/{id}/approve` | OPS-生产前置 | `data.cleanup.approve` | 接口级事件，以本附录为准 |
 | `data.cleanup.submit_failed` | failure | `submitDataCleanupJob` | `POST` | `/api/v1/ops/data-cleanup/jobs/{id}/submit` | OPS-生产前置 | `data.cleanup.request` | 接口级事件，以本附录为准 |
@@ -2278,6 +2286,8 @@
 | `not_applicable` | failure | `getBarCatalogImage` | `GET` | `/api/v1/bar/catalog/images/{name}` | BAR-酒吧经营 | `bar.product.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getBarReservationInvitation` | `GET` | `/api/v1/bar/reservations/{id}/invitation` | BAR-酒吧经营 | `bar.reservation.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getBarReservationInvitation` | `GET` | `/api/v1/bar/reservations/{id}/invitation` | BAR-酒吧经营 | `bar.reservation.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `getBatchArchiveLimit` | `GET` | `/api/v1/ops/batch-archive-limits/{project_id}` | OPS-生产前置 | `governance.project.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getBatchArchiveLimit` | `GET` | `/api/v1/ops/batch-archive-limits/{project_id}` | OPS-生产前置 | `governance.project.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getComplaintFollowup` | `GET` | `/api/v1/complaint-followups/{chain}/{work_order_id}` | P0-待归类 | `facility.work_order.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getComplaintFollowup` | `GET` | `/api/v1/complaint-followups/{chain}/{work_order_id}` | P0-待归类 | `facility.work_order.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getContractDepositMonths` | `GET` | `/api/v1/contracts/deposit-months` | P0-待归类 | `contract.deposit_months.manage` | 接口级事件，以本附录为准 |
@@ -2550,6 +2560,8 @@
 | `not_applicable` | success | `listMerchantServiceWorkOrderPolicies` | `GET` | `/api/v1/merchant-service/work-order-policies` | P0-待归类 | `merchant.service_work_order.assign` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listMerchantServiceWorkOrderPolicies` | `GET` | `/api/v1/merchant-service/work-order-policies` | P0-待归类 | `merchant.service_work_order.assign` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listMerchantServiceWorkOrders` | `GET` | `/api/v1/merchant-service/work-orders` | P0-待归类 | `merchant.service_work_order.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listMyBatchArchives` | `GET` | `/api/v1/ops/batch-archives` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listMyBatchArchives` | `GET` | `/api/v1/ops/batch-archives` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listMyExports` | `GET` | `/api/v1/security/my-exports` | EVD-事件证据 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listMyExports` | `GET` | `/api/v1/security/my-exports` | EVD-事件证据 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listMyFacilityAlarms` | `GET` | `/api/v1/facility/alarms/mine` | P0-待归类 | `facility.alarm.take_over` | 接口级事件，以本附录为准 |
@@ -4218,12 +4230,18 @@
 | OPEN-开放平台 | `listOpenParkingPayments` | `GET` | `/api/open/d/{endpoint_key}/parking/payments` | 停车系统拉取平台已收停车费 | `not_applicable` | `api_call.logged` / `api_call.rejected` | <br>channel: server-to-server | operation 级补充 |
 | OPEN-开放平台 | `receiveOpenWebhook` | `POST` | `/api/open/d/{endpoint_key}/webhooks/{provider}/{event}` | 第三方或供应商回调 | `not_applicable` | `api_call.logged` / `api_call.rejected` | <br>channel: server-to-server | operation 级补充 |
 | OPS-生产前置 | `approveDataCleanupJob` | `POST` | `/api/v1/ops/data-cleanup/jobs/{id}/approve` | 审批并执行数据清理 | `data.cleanup.approve` | `data.cleanup.executed` / `data.cleanup.execute_failed` | web | operation 级补充 |
+| OPS-生产前置 | `configureBatchArchiveLimit` | `PUT` | `/api/v1/ops/batch-archive-limits/{project_id}` | 设置本综合体一次性存档条数上限（值与上下限同配） | `governance.project.manage` | `data.batch_archive_limit.configured` / `data.batch_archive_limit.config_failed` | web | operation 级补充 |
 | OPS-生产前置 | `createProductionReadinessCheck` | `POST` | `/api/v1/ops/production-readiness/checks` | 执行生产前置准入检查 | `ops.production_readiness.check` | `production_readiness.checked` / `production_readiness.check_failed` | web, mobile_admin | 已在任务映射正文出现 |
+| OPS-生产前置 | `executeBatchArchive` | `POST` | `/api/v1/ops/batch-archives/{id}/execute` | 执行已审批通过的批量存档 | `authenticated` | `data.batch_archive.executed` / `data.batch_archive.execute_failed` | web | operation 级补充 |
+| OPS-生产前置 | `getBatchArchiveLimit` | `GET` | `/api/v1/ops/batch-archive-limits/{project_id}` | 查询本综合体一次性存档条数上限 | `governance.project.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `listDataCleanupJobs` | `GET` | `/api/v1/ops/data-cleanup/jobs` | 查询数据清理作业 | `data.cleanup.request` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| OPS-生产前置 | `listMyBatchArchives` | `GET` | `/api/v1/ops/batch-archives` | 查询我的批量存档申请 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `listProductionReadinessItems` | `GET` | `/api/v1/ops/production-readiness/items` | 查询生产前置责任状态 | `ops.production_readiness.view` | `production_readiness.viewed` / `production_readiness.view_failed` | web, mobile_admin | 已在任务映射正文出现 |
 | OPS-生产前置 | `previewDataCleanup` | `POST` | `/api/v1/ops/data-cleanup/preview` | 数据清理试运行 | `data.cleanup.request` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| OPS-生产前置 | `submitBatchArchive` | `POST` | `/api/v1/ops/batch-archives` | 提交批量存档（超条数、整店、整类走审批） | `authenticated` | `data.batch_archive.submitted` / `data.batch_archive.submit_failed` | web | operation 级补充 |
 | OPS-生产前置 | `submitDataCleanupJob` | `POST` | `/api/v1/ops/data-cleanup/jobs/{id}/submit` | 提交数据清理申请 | `data.cleanup.request` | `data.cleanup.submitted` / `data.cleanup.submit_failed` | web | operation 级补充 |
 | OPS-生产前置 | `updateProductionReadinessItem` | `PUT` | `/api/v1/ops/production-readiness/items/{id}` | 更新生产前置责任状态 | `ops.production_readiness.manage` | `production_readiness.updated` / `production_readiness.update_failed` | web, mobile_admin | 已在任务映射正文出现 |
+| OPS-生产前置 | `withdrawBatchArchive` | `POST` | `/api/v1/ops/batch-archives/{id}/withdraw` | 撤回待审批的批量存档申请 | `authenticated` | `data.batch_archive.withdrawn` / `data.batch_archive.withdraw_failed` | web | operation 级补充 |
 | P0-待归类 | `acceptFacilityWorkOrder` | `POST` | `/api/v1/facility/work-orders/{work_order_id}/accept` | 主管验收工单 | `facility.work_order.manage` | `facility.work_order_accepted` / `facility.work_order_accept_failed` | web | operation 级补充 |
 | P0-待归类 | `acceptServiceOrder` | `POST` | `/api/v1/services/orders/{id}/accept` | 接单(仅指定履约人) | `service.order.perform` | `service.order.accepted` / `service.order.accept_failed` | web, staff_work_phone | operation 级补充 |
 | P0-待归类 | `acceptSiteEntryReport` | `POST` | `/api/v1/facility/site-entry-reports/{report_id}/accept` | 物业验收完工（平台侧） | `facility.site_entry.accept` | `facility.site_entry_report_accepted` / `facility.site_entry.accept_failed` | web | operation 级补充 |

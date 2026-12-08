@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -314,6 +314,25 @@ class FacilityWorkOrderServiceTests {
 
         assertThat(ok(() -> service.review(completed.id(), action(null, 3, null, "k_rev"))).status()).isEqualTo("closed");
         assertThat(facility.store.get("feq_1").status()).isEqualTo("retired");
+    }
+
+    /**
+     * 第 455 条 455-R1（BSM:569「存档……从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查」）：设备存档时还挂着未关的维修工单，
+     * 工单关闭回写设备状态为在用时不清存档标记。修复前红：存档时间、存档人被清空。
+     */
+    @Test
+    void closingRepairOrderKeepsEquipmentArchiveMark() {
+        facility.store.put("feq_1", equipment("feq_1", "alarm"));
+        FacilityWorkOrderRecord completed = ok(() -> service.complete(
+                start(service.create(req("repair", "high", "platform", "feq_1"))).id(), action("已修复", null, null, "k_done")));
+        Instant archivedAt = Instant.now();
+        facility.store.put("feq_1", facility.store.get("feq_1").withArchive(archivedAt, "usr_arch", archivedAt));
+        ok(() -> service.accept(completed.id(), action(null, null, null, "k_acc")));
+
+        assertThat(ok(() -> service.review(completed.id(), action(null, 3, null, "k_rev"))).status()).isEqualTo("closed");
+        assertThat(facility.store.get("feq_1").status()).isEqualTo("normal");
+        assertThat(facility.store.get("feq_1").archivedAt()).isEqualTo(archivedAt);
+        assertThat(facility.store.get("feq_1").archivedBy()).isEqualTo("usr_arch");
     }
 
     /** R2：提单方先确认 → 仍待验收；主管验收后关闭。 */

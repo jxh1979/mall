@@ -8,14 +8,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-05T21:56:09.485Z",
+  "generated_at": "2026-12-08T07:08:06.525Z",
   "git": {
-    "head": "61918fd4a4047a2abc9d74073f6a0bec06422719",
-    "head_short": "61918fd4a",
-    "branch": "feature/business-code-batch131-20261106",
+    "head": "df3a67334d2f13959bdca927921c19579acf6ad3",
+    "head_short": "df3a67334",
+    "branch": "feature/business-code-batch123-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "97ebef31f8d4acd39f021bfe062fcab625604b458b8cf174c06dc9d29a8db94b",
-    "source_fingerprint_file_count": 3889,
+    "source_fingerprint": "df0b88217a2799089ae9eefba5be983528bcdfedc422f420939bd5a806e6eb35",
+    "source_fingerprint_file_count": 3899,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -50,12 +50,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 774,
-    "tests": 8094,
+    "suites": 776,
+    "tests": 8121,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-05T21:54:17.448Z",
+    "latest_mtime": "2026-12-08T07:06:14.853Z",
     "passed": true
   },
   "web_unit_source": {
@@ -181,6 +181,7 @@
       "apps/web/src/admin/pages/BarTableSessionsPage.staffbooking.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.transfer.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.transferUndo.test.tsx",
+      "apps/web/src/admin/pages/BatchArchivePanel.test.tsx",
       "apps/web/src/admin/pages/BusinessAnalyticsPage.degraded.test.tsx",
       "apps/web/src/admin/pages/BusinessAnalyticsPage.disposition.test.tsx",
       "apps/web/src/admin/pages/BusinessAnalyticsPage.guidedcreate.test.tsx",
@@ -284,6 +285,7 @@
       "apps/web/src/admin/pages/MemberLoyaltyConfigPage.test.tsx",
       "apps/web/src/admin/pages/MerchantPenaltyPage.test.tsx",
       "apps/web/src/admin/pages/MerchantScopePage.test.tsx",
+      "apps/web/src/admin/pages/MerchantWorkOrdersPage.allPages.test.tsx",
       "apps/web/src/admin/pages/MerchantWorkOrdersPage.archive.test.tsx",
       "apps/web/src/admin/pages/MerchantWorkOrdersPage.test.tsx",
       "apps/web/src/admin/pages/MerchantZoneBillsPage.test.tsx",
@@ -455,8 +457,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 394,
-    "test_count_from_source": 2255
+    "file_count": 396,
+    "test_count_from_source": 2268
   },
   "web_build": {
     "dist_index_exists": true,
@@ -477,15 +479,15 @@
     "asset_count": 179,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-C6jZXJn8.js",
+        "path": "apps/web/dist/assets/main-Dar1-kmF.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-05T21:54:26.993Z"
+        "mtime": "2026-12-08T07:06:24.768Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-05T21:54:26.995Z"
+      "mtime": "2026-12-08T07:06:24.770Z"
     },
     "no_main_bundle_warning_expected": true
   },

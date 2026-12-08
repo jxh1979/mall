@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -281,7 +281,7 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       "parking.release.waive", "ticket.reward.rule", "ticket.reward.national", "ticket.reward.sales_contract", "staff.shift.publish", "staff.attendance.receipt.review",
       "staff.payroll.penalty_cap.adjust", "manual_release", "bill_waiver", "refund", "ar_ap_adjustment", "contract_violation", "base_definition_violation",
       "permission_grant_l3", "finance.tax_rule.adjust", "staff.profile.employment_status.change", "staff.payroll.adjustment.add", "staff.payroll.adjustment.appeal",
-      "bar.table_session.transfer_over_limit", "ticket.type.rule.publish",
+      "bar.table_session.transfer_over_limit", "data.batch_archive", "ticket.type.rule.publish",
       // 第十八批 AL 段第 245 条 245-R1：日结锁定后补录改走统一审批（原准入闸 finance.locked_backfill_approve 随旧审批接口停用）。
       "finance.locked_backfill.review",
       // 第十八批 CR 段第 395 条：结算配置追溯适用申请。
@@ -306,7 +306,7 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       "payroll_tax_assessment", "staff_shift_batch", "staff_penalty_cap", "bar_payroll_rule", "bar_business_day_config", "inspection",
       "amusement_maintenance_record", "amusement_incident", "amusement_group_booking", "bar_order_item", "bar_shift", "ticket_refund",
       "ticket_dynamic_pricing_rule", "verification", "inventory_stock_adjustment", "saved_bottle", "finance_refund", "finance_offline_payment_confirmation",
-      "customer_home_content", "position_role_template", "bar_table_transfer_limit_approval", "ticket_type_rule_version", "bar_product",
+      "customer_home_content", "position_role_template", "bar_table_transfer_limit_approval", "archive_batch_request", "ticket_type_rule_version", "bar_product",
       "settlement_config_retro_application"];
     const levels = ["one_level_up", "two_levels_up", "top_authority", "specific_role", "hr_three_levels_up"];
     const actions = [...evaluateActions, ...admissionActions, ...accessActions];

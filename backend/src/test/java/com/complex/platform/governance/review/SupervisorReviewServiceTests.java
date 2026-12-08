@@ -1,4 +1,4 @@
-// 文件版本：V0.30
+// 文件版本：V0.31
 package com.complex.platform.governance.review;
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
@@ -70,7 +70,7 @@ class SupervisorReviewServiceTests {
                         "inventory.transfer_order.cancel", "facility.equipment.scrap", "work_order.bearer_dispute", "parking.release.waive",
                         "leasing.blacklist_exception", "leasing.intent.key_stage", "settlement.high_value_threshold.configure",
                         "security.export.editable_copy", "finance.reconciliation_difference.close",
-                        "bar.table_session.transfer_over_limit", "finance.locked_backfill.review", "finance.dividend.plan.change",
+                        "bar.table_session.transfer_over_limit", "data.batch_archive", "finance.locked_backfill.review", "finance.dividend.plan.change",
                         "finance.dividend.closeout.verify", "ticket.type.refundable.enable",
                         "contract.new", "contract.expiry_termination", "contract.change",
                         "staff.payroll.scheme.change", "staff.performance.points.deduct", "bar.payroll_rule.adjust",

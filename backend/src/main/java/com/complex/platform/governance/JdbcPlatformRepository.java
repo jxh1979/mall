@@ -83,6 +83,8 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
             // 第十八批 AB 段第 190 条 190-R2：超限转台申请取酒吧（merchants.id＝bar_id）所属项目。
             Map.entry("bar_table_transfer_limit_approval", "SELECT m.project_id FROM bar_table_transfer_limit_approvals a"
                     + " JOIN merchants m ON m.id = a.bar_id WHERE a.id = :id"),
+            // 第十八批 CY 段第 454 条（收尾复核 F7）：批量存档申请取申请时记下的综合体（所选对象所属；取不到的为空，照旧按发起人）。
+            Map.entry("archive_batch_request", "SELECT project_id FROM archive_batch_requests WHERE id = :id"),
             Map.entry("inventory_purchase_request", "SELECT project_id FROM inventory_purchase_requests WHERE id = :id"),
             Map.entry("supply_contract", "SELECT project_id FROM supply_contracts WHERE id = :id"),
             Map.entry("purchase_quantity_resolution", "SELECT p.project_id FROM purchase_quantity_resolutions x"

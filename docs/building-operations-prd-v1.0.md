@@ -1,4 +1,4 @@
-# 楼宇运营业务域 PRD（V1.21·据需求重建）
+# 楼宇运营业务域 PRD（V1.22·据需求重建）
 
 > **锚点口径（2026-08-05 R7·GAP-36 锚点重建）**：本文引用三份业务 HTML（BSM＝`business-system-map-for-operations-v0.1.html`／PGM＝`platform-governance-map-for-operations-v0.1.html`／ENUM＝`business-enum-quick-reference-v0.1.html`）时，一律采用**「条目名主锚点 + 行号辅助」**；标注「实测 L…」的行号为 **2026-08-05** 按现行 HTML `sed -n 'Np'` 逐条实测值，**以条目名为主锚点**，行号漂移不影响条目效力。变更日志章及既有「锚点复核」块内的历史行号为当时记录，一律不改写。
 
@@ -56,6 +56,7 @@
 - 状态改为 `alarm` 或 `fault` 时必须带优先级 `priority=urgent|high|normal`（紧急/高/普通，由上报人或物联网上报当场选；第十二批操作员裁决 2026-10-21 第 1 条），缺失或取值不对拒绝（`VALIDATION_FAILED`）。
 - 状态改为 `alarm` 或 `fault` 时发布 `FacilityEquipmentAlarmedEvent`（带设备项目、位置、四组台账分类、负责人与上报优先级），工单服务监听后自动生成 `repair` 工单：优先级取上报优先级，项目与位置取设备台账，`source=equipment_alarm`，标题为“设备告警: 设备名”；同一事务落接警单并首次派发（见 §3「自动告警接警」实现现状）。
 - 维保完成调用 `maintenance-done`：须带 `maintenance_type`（缺失或不在五类内 400 `VALIDATION_FAILED`），写 `last_maintenance_at=now` 与 `last_maintenance_type`，状态回 `normal`，按维保周期重算 `next_maintenance_due`；审计 `facility.equipment_maintained` 载荷记维保类型。设备编辑、状态变更与维修工单关闭回写不改最近维保类型。后台设备行「维保完成」先选维保类型再确认，设备明细显示最近维保类型。
+- **已存档设备的存档标记（实现现状，2026-12-01 第十八批 CY 段第 455 条 455-R1；BSM:569「点"存档"就从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账。」）**：已存档设备的状态变更、维保完成（`FacilityEquipmentService.withStatus`）、编辑（`FacilityEquipmentService.update`）与维修工单关闭回写（`FacilityWorkOrderService.resetEquipmentIfClosed`）都沿用原存档时间、存档人、存档理由与删除申请（状态、申请人、申请时间、理由），不再清掉；要恢复仍点「取消存档」。
 - **设备报废（HP-F03，V532）**：BSM「楼宇设备报废由设备所有权主体确认」。报废不能经状态变更直接置（`FACILITY_EQUIPMENT_SCRAP_APPROVAL_REQUIRED`），须提交报废申请（报废原因、处置方式，可指定最终审批人）进统一审批（`action_type=facility.equipment.scrap`，审批策略 `facility_equipment_scrap` 恒阻断、发起人沿直接上级链到其指定的最终审批人；设备台账只由平台／项目物业方维护，所有权主体即该方）；审批通过才把设备置 `retired` 并记批准人（终审人），驳回设备照常在用、可重新申请；同一设备同时只能有一张待审批申请。已报废设备不能经状态变更、维保完成或维修工单关闭改回在用（`FACILITY_EQUIPMENT_RETIRED`）。
   - 报废单 `facility_equipment_scraps` 分别记三项事实：审批（状态、批准人、批准时间、处置方式）；实物处置（批准后单独登记，须附已上传且绑定本报废单的凭证，`EVIDENCE_REQUIRED` / `EVIDENCE_BINDING_MISMATCH`，凭证只收真实文件上传）；款项（批准后财务登记一次残值与损失：残值记对回收方的应收 `source_type=facility_equipment_scrap`，收款走应收应付既有登记收付款，收足才算结清；损失记内部核算 `source_type=facility_equipment_scrap_loss`，登记即确认；两项均关联本报废单并归原设备项目）。清单按审批／实物处置／款项分列，实物已处置且款项已结清才算全部收尾；标报废不等于实物处置或款项完成。
   - 借入设备的报废按库存借用流程（FS-019）的双方确认、实物归还与赔偿款分别收尾办理，不进本表。
@@ -305,3 +306,4 @@
 | 2026-11-20 | 改 | 版本、§4 楼宇巡检异常记录 | 版本升至 V1.19：第十八批 BS 段第 379 条 379-R1——巡检异常自动建整改工单的账号口径同发布方：外包巡检员对派给本人的「转工单」模板任务提交异常记录或上报异常，照常落记录并自动建整改工单（提单方记该账号；此前整笔 403 回滚） | BSM:657「……设备告警与巡检异常自动转工单。」；PGM:842「巡检任务分派到人，现场扫码或定位留痕，发现异常生成整改工单。」；PGM:681；待开发清单第 379 条 |
 | 2026-11-20 | 改 | 版本、§1 巡检模板 `abnormal_mode` 行、§4 异常记录条 | 版本升至 V1.20：第十八批 CG 段第 410 条 410-R1、410-R2——巡检模板「轻记录/重转整改工单」分级模式（`light`，不挂模板的任务同此）下，提交异常记录与上报异常须由巡检人选 `abnormal_level`（缺或非法 400），轻记录写 `abnormal` 后关闭、不建工单，重转整改工单与全部转整改工单（`to_work_order`）同走 `rectifying` 并自动生成整改工单；后台楼宇运营工作台巡检记录区与外包巡检任务页在分级模式下选轻重；两种模式显示名按 HTML 原词 | PGM:846；PGM:842；待开发清单第 410 条 |
 | 2026-11-24 | 改 | 版本、§4 楼宇巡检异常记录条与关键端点 | 版本升至 V1.21：第十八批 CV 段第 427 条 427-R1——分级模式下记轻记录的任务停在发现异常（`abnormal`）、不建工单，由主管确认（`confirmFacilityInspectionSupervisor`）后关闭；主管确认只收已复检与发现异常的任务，其余 400 `INVALID_STATE`；后台楼宇运营工作台对发现异常的任务行出「主管确认」；结果为正常的仍一提交就关闭。（续，2026-12-04 第十八批裁决 97①②③）主管可在发现异常的轻记录上转整改工单（`convertFacilityInspectionToWorkOrder`），做法同巡检人选重；轻记录停在发现异常时列进本项目物业主管待办，超审批时限 `facility.inspection.supervisor_confirm` 先提醒、再超同样时限通知其直接上级（`FacilityInspectionConfirmTodoJob`，V830），升级后直接上级在该任务上可直接主管确认或转整改工单；发现异常与转整改中都记完成时刻＝提交时刻，外包这份算做完 | PGM:844；PGM:846；PGM:529；PGM:681；第十八批裁决 86、97；待开发清单第 427 条 |
+| 2026-12-01 | 改 | 版本、§2 | 版本升至 V1.22：第十八批 CY 段第 455 条 455-R1——已存档设备的状态变更、维保完成、编辑与维修工单关闭回写沿用存档与删除申请字段，不再清掉存档标记与待审批的删除申请 | BSM:569；BSM:570；BSM:577；待开发清单第 455 条 |
