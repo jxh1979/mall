@@ -8,14 +8,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-08T14:49:54.733Z",
+  "generated_at": "2026-12-08T18:29:45.908Z",
   "git": {
-    "head": "81dd811800b0d7481e6b95e71782c01dc042c671",
-    "head_short": "81dd81180",
-    "branch": "feature/business-code-batch118-20261106",
+    "head": "a7299cb88da4b14a13e893b643eee88d2143c2cc",
+    "head_short": "a7299cb88",
+    "branch": "feature/business-code-batch129-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "f2ff3c2fa1836f2506c338bdd251281bf1f283814a9fc40603ac7d91a0827b44",
-    "source_fingerprint_file_count": 3921,
+    "source_fingerprint": "e08aae3635ad187761ebdbbc8c6625458c34e4606d23f8eca355189e89182223",
+    "source_fingerprint_file_count": 3926,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -50,12 +50,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 783,
-    "tests": 8169,
+    "suites": 786,
+    "tests": 8196,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-08T14:48:03.327Z",
+    "latest_mtime": "2026-12-08T18:27:53.551Z",
     "passed": true
   },
   "web_unit_source": {
@@ -484,13 +484,13 @@
       {
         "path": "apps/web/dist/assets/main-BOk3dtXH.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-08T14:48:13.040Z"
+        "mtime": "2026-12-08T18:28:03.418Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-08T14:48:13.046Z"
+      "mtime": "2026-12-08T18:28:03.421Z"
     },
     "no_main_bundle_warning_expected": true
   },
