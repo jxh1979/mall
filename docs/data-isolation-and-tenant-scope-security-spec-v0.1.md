@@ -56,7 +56,7 @@ scope 类型（与盘点 CSV 的 `scope_type` 对齐）：
 
 <!-- DATA_ISOLATION_SPEC_AUTO_START -->
 ### 3A. 自动迁移隔离基线（由 `npm run docs:data-isolation-spec` 生成）
-> 事实源：`backend/src/main/resources/db/migration`。当前解析到最新迁移 **V853**，发现 **292** 张含 scope 字段的表。不要手工修改本区块；新增迁移后运行 `npm run docs:data-isolation-spec`，提交前运行 `npm run verify:data-isolation-spec`。
+> 事实源：`backend/src/main/resources/db/migration`。当前解析到最新迁移 **V855**，发现 **294** 张含 scope 字段的表。不要手工修改本区块；新增迁移后运行 `npm run docs:data-isolation-spec`，提交前运行 `npm run verify:data-isolation-spec`。
 | 表 | scope 字段 | scope 类型 | 首次出现迁移 | 证据文件 |
 |---|---|---|---|---|
 | `access_grant_requests` | `merchant_id` + `project_id` | direct | V170 | `V170__access_grant_requests.sql` |
@@ -314,6 +314,8 @@ scope 类型（与盘点 CSV 的 `scope_type` 对齐）：
 | `staff_shift_schedules` | `project_id` | direct | V214 | `V214__tenant_scope_staff_service_tables.sql` |
 | `staff_work_phone_events` | `space_id` | direct | V468 | `V468__staff_cover_and_work_phone_attendance.sql` |
 | `stocktake` | `merchant_id` | direct | V108 | `V108__inventory_variance_to_ap.sql` |
+| `stored_value_counter_topup_reversal_requests` | `merchant_id` + `project_id` | direct | V855 | `V855__stored_value_counter_topup_general_card_and_reversal.sql` |
+| `stored_value_counter_topups` | `merchant_id` + `project_id` | direct | V854, V855 | `V854__stored_value_counter_topups.sql`<br>`V855__stored_value_counter_topup_general_card_and_reversal.sql` |
 | `stored_value_merchant_refund_rules` | `merchant_id` | direct | V176 | `V176__stored_value_merchant_refund_rules.sql` |
 | `stored_value_topup_batches` | `project_id` | direct | V517 | `V517__stored_value_topup_batches_and_consume_reversal.sql` |
 | `stored_value_topup_intents` | `merchant_id` + `project_id` | direct | V284 | `V284__stored_value_topup_intents.sql` |

@@ -5,6 +5,7 @@ package com.complex.platform.customer;
 import static com.complex.platform.support.CustomerProjectSwitchRequests.keyed;
 import static com.complex.platform.support.CustomerProjectSwitchRequests.rejected;
 import static com.complex.platform.support.CustomerTicketPaymentFixture.read;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -93,6 +94,28 @@ class CustomerWalletProjectSwitchJdbcIntegrationTests {
         Map<String, Object> merchantCard = keyed("b16-topup", "project_id", b.projectId, "merchant_id", a.merchantId,
                 "amount_cent", 5000, "channel", "wechat");
         rejected(b.projectId, h -> req.post(TOPUP, a.token, h, merchantCard));
+    }
+
+    /**
+     * 第十八批裁决 105 A1（J424-08「付成功才开卡」）：名下没有卡的客人发起充值只建支付意向、不开卡；未付款去入账 409 PAYMENT_NOT_SUCCEEDED，
+     * 仍没有卡；付款成功后入账 200，此时才开该综合体的通用卡，余额＝实付。修复前发起充值即建卡。
+     */
+    @Test
+    void storedValueCardOpensOnlyWhenTopupIsPaid() throws Exception {
+        jdbc.update("DELETE FROM customer_stored_value_accounts WHERE id = ?", a.accountId);
+        String intent = read(req.post(TOPUP, a.token, null, keyed("b105-topup", "project_id", a.projectId, "amount_cent", 5000,
+                "channel", "wechat")).andExpect(status().isOk()), "$.data.id");
+        assertThat(cards(a)).isZero();
+        Map<String, Object> settle = Map.of("project_id", a.projectId, "payment_intent_id", intent);
+        req.post(SETTLE, a.token, null, settle).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("PAYMENT_NOT_SUCCEEDED"));
+        assertThat(cards(a)).isZero();
+
+        b.markPaid(intent);
+        req.post(SETTLE, a.token, null, settle).andExpect(status().isOk());
+        assertThat(cards(a)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT balance_cent FROM customer_stored_value_accounts WHERE customer_id = ? AND project_id = ?"
+                + " AND merchant_id IS NULL", Long.class, a.customerId, a.projectId)).isEqualTo(5000L);
     }
 
     @Test
@@ -342,6 +365,11 @@ class CustomerWalletProjectSwitchJdbcIntegrationTests {
         } finally {
             TestSecurityActors.clear();
         }
+    }
+
+    /** 该客人名下的储值卡张数。 */
+    private int cards(CustomerTicketPaymentFixture f) {
+        return jdbc.queryForObject("SELECT count(*) FROM customer_stored_value_accounts WHERE customer_id = ?", Integer.class, f.customerId);
     }
 
     private static String transactionsPath(String accountId) {

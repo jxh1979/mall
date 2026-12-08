@@ -141,6 +141,9 @@ class JdbcAuditEventRepository implements AuditEventRepository {
             // 421-R1 后商户账号只办本商户卡，一并不列；商户账号的成功留痕以账户为对象（如酒吧结账扣通用卡），按上两条判，通用卡的照列。
             sql.append(" AND (business_type IS DISTINCT FROM 'customer_stored_value' OR event_result IS DISTINCT FROM 'failure'"
                     + " OR merchant_id IS NULL)");
+            // 第十八批 CT 段第 424 条（第十八批裁决 105 A4、A2「也看不到」）：商户卡柜台充值撤销的复核单留痕（以复核单为对象）一并不列。
+            sql.append(" AND (business_type IS DISTINCT FROM 'supervisor_review' OR NOT EXISTS (SELECT 1 FROM stored_value_counter_topup_reversal_requests r"
+                    + " WHERE r.review_id = audit_events.business_id AND r.merchant_id IS NOT NULL))");
         }
         // 第十八批 CM 段第 372 条第 2 段 372-S2-R1（PGM:682；第十八批裁决 77）：外审数据时段按留痕发生时刻，与 from、to 同时生效。
         sql.append(com.complex.platform.access.AuditDataWindow.andInstant("occurred_at"));

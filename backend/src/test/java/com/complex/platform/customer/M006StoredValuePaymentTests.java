@@ -310,12 +310,14 @@ class M006StoredValuePaymentTests {
         when(customers.findStoredValueMerchantRefundRule("merchant_1")).thenReturn(Optional.of(
                 new StoredValueMerchantRefundRuleRecord("merchant_1",true,10000,true,"platform_collect",now,now)));
         when(customers.findStoredValueAccount("customer_1",null,"merchant_1")).thenAnswer(i->Optional.of(balance.get()));
-        var intent=new com.complex.platform.finance.PaymentIntentRecord("pay","stored_value_topup_merchant","customer_1",5000L,"CNY","wechat","created",now,now);
-        when(finance.createPaymentIntent(any())).thenReturn(intent);
-        when(customers.bindStoredValueTopupIntent(eq("pay"),eq("customer_1"),isNull(),eq("merchant_1"),any())).thenReturn(1);
-        service.topup("customer_1",null,"merchant_1",5000L,"wechat","regular-recharge");
-        var request=org.mockito.ArgumentCaptor.forClass(com.complex.platform.finance.dto.PaymentIntentRequest.class);
-        verify(finance).createPaymentIntent(request.capture());
-        assertThat(request.getValue().fundMode()).isEqualTo(balance.get().fundOwnership());
+        // 第十八批裁决 105：客人端不再给商户卡发起充值（A2，409、不建支付意向），发起也不再读卡（A1）。
+        assertThatThrownBy(() -> service.topup("customer_1",null,"merchant_1",5000L,"wechat","regular-recharge"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("STORED_VALUE_MERCHANT_COUNTER_ONLY"));
+        verify(finance, never()).createPaymentIntent(any());
+        // 此前已绑定到该卡的商户卡充值意向入账：向渠道核验时带卡上定格的资金模式（merchant_prepaid），不取商户现配置（platform_collect）。
+        when(customers.findStoredValueTopupIntent("pay")).thenReturn(Optional.of(
+                new StoredValueTopupIntentScope("pay","customer_1",null,"merchant_1")));
+        assertThatThrownBy(() -> service.settleTopup("customer_1",null,"merchant_1","pay")).isInstanceOf(ApiException.class);
+        verify(finance).confirmOnlinePaymentIntent("pay","merchant_1",balance.get().fundOwnership());
     }
 }

@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.34
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.35
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1455 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1461 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2910 | 人工事件矩阵正文未覆盖 2861 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1455 | 人工任务映射正文未逐项覆盖 1449 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 891 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2922 | 人工事件矩阵正文未覆盖 2873 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1461 | 人工任务映射正文未逐项覆盖 1455 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 894 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -192,7 +192,7 @@
 | `customer.stored_value.consume` | customer-token | self | 1 | payCustomerTicketOrderWithStoredValue | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.freeze` | staff-token | project | 2 | freezeStoredValueAccount, unfreezeStoredValueAccount | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.refund` | staff-token | merchant, platform, project, project-merchant | 8 | refundStoredValueAccount, configureStoredValueMerchantRefundRule, getStoredValueMerchantRefundRule, configureStoredValueMerchantCard, counterRefundStoredValueAccount, lookupStoredValueRefundCards, getMerchantCardExitNoticePolicy, saveMerchantCardExitNoticePolicy | OpenAPI 补充，以本附录为准 |
-| `customer.stored_value.topup` | customer-token | customer | 2 | customerStoredValueTopup, customerStoredValueSettle | OpenAPI 补充，以本附录为准 |
+| `customer.stored_value.topup` | customer-token, staff-token | customer, project, project-merchant | 8 | customerStoredValueTopup, customerStoredValueSettle, counterTopupStoredValue, getStoredValueCounterTopupRules, listStoredValueCounterTopupProjects, listMyStoredValueCounterTopups, requestStoredValueCounterTopupReversal, withdrawStoredValueCounterTopupReversal | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.view` | customer-token, staff-token | customer, project-merchant | 3 | customerStoredValueAccount, customerStoredValueAccounts, queryStoredValueLedger | OpenAPI 补充，以本附录为准 |
 | `customer.voucher.manage` | staff-token | merchant | 3 | createVoucherDefinition, issueVouchers, revokeVoucher | OpenAPI 补充，以本附录为准 |
 | `customer.voucher.redeem` | staff-token | merchant | 2 | redeemVoucher, previewVoucherRedemption | OpenAPI 补充，以本附录为准 |
@@ -2361,6 +2361,8 @@
 | `not_applicable` | failure | `getSiteEntryReport` | `GET` | `/api/v1/facility/site-entry-reports/{report_id}` | P0-待归类 | `facility.site_entry.view_assigned` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getStaffPenaltyCap` | `GET` | `/api/v1/staff/settings/payroll-penalty-cap` | STAFF-员工 | `staff.payroll.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getStaffShiftVisibility` | `GET` | `/api/v1/staff/settings/shift-visible-days` | STAFF-员工 | `staff.shift.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `getStoredValueCounterTopupRules` | `GET` | `/api/v1/loyalty/stored-value/counter-topup-rules` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getStoredValueCounterTopupRules` | `GET` | `/api/v1/loyalty/stored-value/counter-topup-rules` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getStoredValueMerchantRefundRule` | `GET` | `/api/v1/loyalty/stored-value/merchant-refund-rules/{merchant_id}` | CUS-客人端 | `customer.stored_value.refund` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getStoredValueMerchantRefundRule` | `GET` | `/api/v1/loyalty/stored-value/merchant-refund-rules/{merchant_id}` | CUS-客人端 | `customer.stored_value.refund` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getSupervisorReviewChain` | `GET` | `/api/v1/platform/supervisor-review/{review_id}/chain` | GOV-平台治理 | `governance.supervisor_review.view` | 接口级事件，以本附录为准 |
@@ -2581,6 +2583,8 @@
 | `not_applicable` | failure | `listMyStaffPayrollCommissions` | `GET` | `/api/v1/staff/payroll/mine/commissions` | STAFF-员工 | `staff.payroll.view_mine` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listMyStaffShifts` | `GET` | `/api/v1/staff/shifts/mine` | STAFF-员工 | `staff.shift.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listMyStaffShifts` | `GET` | `/api/v1/staff/shifts/mine` | STAFF-员工 | `staff.shift.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listMyStoredValueCounterTopups` | `GET` | `/api/v1/loyalty/stored-value/counter-topups/mine` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listMyStoredValueCounterTopups` | `GET` | `/api/v1/loyalty/stored-value/counter-topups/mine` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listNotificationWindows` | `GET` | `/api/v1/analytics/notification-windows` | ANA-风控分析 | `analytics.dashboard.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listNotificationWindows` | `GET` | `/api/v1/analytics/notification-windows` | ANA-风控分析 | `analytics.dashboard.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listOperatingParams` | `GET` | `/api/v1/analytics/operating-params` | ANA-风控分析 | `analytics.dashboard.view` | 接口级事件，以本附录为准 |
@@ -2665,6 +2669,8 @@
 | `not_applicable` | failure | `listStaffShifts` | `GET` | `/api/v1/staff/shifts` | STAFF-员工 | `staff.shift.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listStaffShiftStaffOptions` | `GET` | `/api/v1/staff/shift-staff-options` | STAFF-员工 | `staff.shift.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listStaffShiftStaffOptions` | `GET` | `/api/v1/staff/shift-staff-options` | STAFF-员工 | `staff.shift.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listStoredValueCounterTopupProjects` | `GET` | `/api/v1/loyalty/stored-value/counter-topup-projects` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listStoredValueCounterTopupProjects` | `GET` | `/api/v1/loyalty/stored-value/counter-topup-projects` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listSubordinateCompletion` | `GET` | `/api/v1/partner/subordinates/completion` | P0-待归类 | `partner.subordinate.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listSubordinateCompletion` | `GET` | `/api/v1/partner/subordinates/completion` | P0-待归类 | `partner.subordinate.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listSupervisorReviewPolicies` | `GET` | `/api/v1/platform/supervisor-review-policies` | GOV-平台治理 | `governance.supervisor_review.view` | 接口级事件，以本附录为准 |
@@ -3118,6 +3124,12 @@
 | `stored_value.consume` | success | `payCustomerTicketOrderWithStoredValue` | `POST` | `/api/v1/customer/orders/{order_id}/stored-value/pay` | CUS/TIC-客人购票 | `customer.stored_value.consume` | 接口级事件，以本附录为准 |
 | `stored_value.counter_refund` | success | `counterRefundStoredValueAccount` | `POST` | `/api/v1/loyalty/stored-value/{customer_id}/counter-refund` | CUS-客人端 | `customer.stored_value.refund` | 接口级事件，以本附录为准 |
 | `stored_value.counter_refund_failed` | failure | `counterRefundStoredValueAccount` | `POST` | `/api/v1/loyalty/stored-value/{customer_id}/counter-refund` | CUS-客人端 | `customer.stored_value.refund` | 接口级事件，以本附录为准 |
+| `stored_value.counter_topup` | success | `counterTopupStoredValue` | `POST` | `/api/v1/loyalty/stored-value/counter-topup` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
+| `stored_value.counter_topup_failed` | failure | `counterTopupStoredValue` | `POST` | `/api/v1/loyalty/stored-value/counter-topup` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
+| `stored_value.counter_topup_reversal_request_failed` | failure | `requestStoredValueCounterTopupReversal` | `POST` | `/api/v1/loyalty/stored-value/counter-topups/{txn_id}/reversal-requests` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
+| `stored_value.counter_topup_reversal_requested` | success | `requestStoredValueCounterTopupReversal` | `POST` | `/api/v1/loyalty/stored-value/counter-topups/{txn_id}/reversal-requests` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
+| `stored_value.counter_topup_reversal_withdraw_failed` | failure | `withdrawStoredValueCounterTopupReversal` | `POST` | `/api/v1/loyalty/stored-value/counter-topup-reversal-requests/{request_id}/withdraw` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
+| `stored_value.counter_topup_reversal_withdrawn` | success | `withdrawStoredValueCounterTopupReversal` | `POST` | `/api/v1/loyalty/stored-value/counter-topup-reversal-requests/{request_id}/withdraw` | CUS-客人端 | `customer.stored_value.topup` | 接口级事件，以本附录为准 |
 | `stored_value.exit_notice_policy_config_failed` | failure | `saveMerchantCardExitNoticePolicy` | `POST` | `/api/v1/loyalty/stored-value/merchant-card-exit-notice-policy` | CUS-客人端 | `customer.stored_value.refund` | 接口级事件，以本附录为准 |
 | `stored_value.exit_notice_policy_configured` | success | `saveMerchantCardExitNoticePolicy` | `POST` | `/api/v1/loyalty/stored-value/merchant-card-exit-notice-policy` | CUS-客人端 | `customer.stored_value.refund` | 接口级事件，以本附录为准 |
 | `stored_value.exit_notice_publish_failed` | failure | `publishMerchantCardExitNotice` | `POST` | `/api/v1/merchant-portal/card-exit-notices` | P0-待归类 | `merchant.portal.card_exit_notice.publish` | 接口级事件，以本附录为准 |
@@ -3744,6 +3756,7 @@
 | CUS-客人端 | `confirmCustomerDepositPayment` | `POST` | `/api/v1/customer/bar-reservations/{reservation_id}/deposit-payments/{payment_intent_id}/confirm` | 客人回前台确认定金在线付款（查单） | `not_applicable` | `customer.payment_confirmed` / `customer.payment_confirm_failed` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `confirmCustomerParkingPayment` | `POST` | `/api/v1/customer/parking/payments/{payment_id}/confirm` | 客人停车缴费确认 | `not_applicable` | `parking.payment_paid` / `parking.payment_confirm_failed` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `counterRefundStoredValueAccount` | `POST` | `/api/v1/loyalty/stored-value/{customer_id}/counter-refund` | 会员储值到店柜台退款（商户预收卡唯一可达退款路径） | `customer.stored_value.refund` | `stored_value.counter_refund` / `stored_value.counter_refund_failed` | web | operation 级补充 |
+| CUS-客人端 | `counterTopupStoredValue` | `POST` | `/api/v1/loyalty/stored-value/counter-topup` | 柜台开卡充值（商户账号办本商户卡、不挂商户的账号办综合体通用卡；现金或 POS 收款，首次充值即开卡） | `customer.stored_value.topup` | `stored_value.counter_topup` / `stored_value.counter_topup_failed` | web, merchant_app | operation 级补充 |
 | CUS-客人端 | `createCustomerConsent` | `POST` | `/api/v1/customer/consents` | 隐私同意记录 | `not_applicable` | `customer.consent.created` / `customer.consent.create_failed` | miniapp, app, kiosk | operation 级补充 |
 | CUS-客人端 | `createCustomerParkingPayment` | `POST` | `/api/v1/customer/parking/payments` | 客人停车缴费下单 | `not_applicable` | `parking.payment_created` / `parking.payment_create_failed` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `createVoucherDefinition` | `POST` | `/api/v1/vouchers/definitions` | 新建券定义（商户折扣券/店内实物券；外部伙伴券仍配置在通票权益模板 V282） | `customer.voucher.manage` | `voucher.definition_created` / `voucher.definition_create_failed` | web | operation 级补充 |
@@ -3776,6 +3789,7 @@
 | CUS-客人端 | `getMerchantCardExitNoticePolicy` | `GET` | `/api/v1/loyalty/stored-value/merchant-card-exit-notice-policy` | 查商户卡退出公示天数（全平台） | `customer.stored_value.refund` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `getMyStudentCertification` | `GET` | `/api/v1/customer/student-certifications/current` | 我的学生认证 | `not_applicable` | `not_applicable` / `not_applicable` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `getOwnMerchantConsumptionRewards` | `GET` | `/api/v1/customer/merchant-rewards` | 查看本人商户消费积分与成长值 | `not_applicable` | `merchant.reward.customer.viewed` / `merchant.reward.customer.viewed.failed` | miniapp, app | operation 级补充 |
+| CUS-客人端 | `getStoredValueCounterTopupRules` | `GET` | `/api/v1/loyalty/stored-value/counter-topup-rules` | 柜台开卡充值前读将办的卡的规则与发卡状态（扣款顺序、赠送金、退卡规则） | `customer.stored_value.topup` | `not_applicable` / `not_applicable` | web, merchant_app | operation 级补充 |
 | CUS-客人端 | `getStoredValueMerchantRefundRule` | `GET` | `/api/v1/loyalty/stored-value/merchant-refund-rules/{merchant_id}` | 查询商户级储值卡退款规则 | `customer.stored_value.refund` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `initiateCustomerVoucherTransfer` | `POST` | `/api/v1/customer/voucher-transfers` | 发起券转赠(手机号/微信链接/二维码) | `not_applicable` | `voucher_transfer.created` / `voucher_transfer.create_failed` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `issueVouchers` | `POST` | `/api/v1/vouchers/instances` | 营销赠发券（按定义给客人发放；商户 scope 只能发自家券） | `customer.voucher.manage` | `voucher.issued` / `voucher.issue_failed` | web | operation 级补充 |
@@ -3798,7 +3812,9 @@
 | CUS-客人端 | `listMemberLevels` | `GET` | `/api/v1/loyalty/member-levels` | 会员等级配置列表 | `customer.loyalty.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `listMyCustomerComplaints` | `GET` | `/api/v1/customer/complaints` | 我的投诉 | `not_applicable` | `customer.complaints_viewed` / `customer.complaints_view_failed` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `listMyCustomerSavedBottles` | `GET` | `/api/v1/customer/my-saved-bottles` | 我的存酒（本人名下全部存酒与到期日，跨店汇总，每条标明所属酒吧） | `not_applicable` | `customer.my_saved_bottles_viewed` / `customer.my_saved_bottles_view_failed` | miniapp, app | operation 级补充 |
+| CUS-客人端 | `listMyStoredValueCounterTopups` | `GET` | `/api/v1/loyalty/stored-value/counter-topups/mine` | 我办理的柜台开卡充值（最近 50 笔，供申请撤销） | `customer.stored_value.topup` | `not_applicable` / `not_applicable` | web, merchant_app | operation 级补充 |
 | CUS-客人端 | `listOutgoingCustomerVoucherTransfers` | `GET` | `/api/v1/customer/voucher-transfers/outgoing` | 我发起的转赠(撤回入口/状态查看) | `not_applicable` | `not_applicable` / `not_applicable` | miniapp, app | operation 级补充 |
+| CUS-客人端 | `listStoredValueCounterTopupProjects` | `GET` | `/api/v1/loyalty/stored-value/counter-topup-projects` | 柜台开卡充值可选综合体（不挂商户的账号办综合体通用卡时选综合体） | `customer.stored_value.topup` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `listStudentCertifications` | `GET` | `/api/v1/student-certifications` | 学生认证审核列表（票务运营岗） | `ticket.student_cert.review` | `customer.student_certs_viewed` / `customer.student_certs_view_failed` | web | operation 级补充 |
 | CUS-客人端 | `listVoucherDefinitions` | `GET` | `/api/v1/vouchers/definitions` | 券定义列表（统一台账模板：类型/核销方式/结算口径；内部结算价按 voucher.internal_price.view 权限脱敏；每行带只读 merchant_type＝券定义商户业态） | `customer.voucher.view` | `voucher.definitions_viewed` / `voucher.definitions_view_failed` | web | operation 级补充 |
 | CUS-客人端 | `listVoucherInstances` | `GET` | `/api/v1/vouchers/instances` | 券实例台账（收编积分兑换券＋营销赠券；状态机 issued→redeemed/expired/revoked） | `customer.voucher.view` | `voucher.instances_viewed` / `voucher.instances_view_failed` | web | operation 级补充 |
@@ -3826,6 +3842,7 @@
 | CUS-客人端 | `requestCustomerLoginSmsCode` | `POST` | `/api/v1/customer/auth/sms-codes` | 客人登录取短信验证码 | `public` | `customer.otp_requested` / `customer.otp_request_failed` | miniapp, app, kiosk | operation 级补充 |
 | CUS-客人端 | `requestCustomerSavedBottleRenewalCode` | `POST` | `/api/v1/customer/saved-bottles/{saved_bottle_id}/renewal-code` | 客人本人转存发码（只对当前持有人本人，发到本人手机） | `not_applicable` | `bar.saved_bottle.verification_code_requested` / `bar.saved_bottle.verification_code_request_failed` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `requestCustomerStoredValueSmsCode` | `POST` | `/api/v1/customer/stored-value/sms` | 储值付款短信验证码 | `not_applicable` | `customer.otp_requested` / `customer.otp_request_failed` | app, miniapp | operation 级补充 |
+| CUS-客人端 | `requestStoredValueCounterTopupReversal` | `POST` | `/api/v1/loyalty/stored-value/counter-topups/{txn_id}/reversal-requests` | 申请撤销本人办理的一笔柜台开卡充值（直接上级批准后撤销） | `customer.stored_value.topup` | `stored_value.counter_topup_reversal_requested` / `stored_value.counter_topup_reversal_request_failed` | web, merchant_app | operation 级补充 |
 | CUS-客人端 | `revokeCustomerVoucherTransfer` | `POST` | `/api/v1/customer/voucher-transfers/{transfer_id}/revoke` | 撤回转赠(领取前发起人可撤回) | `not_applicable` | `voucher_transfer.revoked` / `voucher_transfer.revoke_failed` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `revokeVoucher` | `POST` | `/api/v1/vouchers/instances/{id}/revoke` | 作废券（仅未核销可作废；理由必填，存进券实例） | `customer.voucher.manage` | `voucher.revoked` / `voucher.revoke_failed` | web | operation 级补充 |
 | CUS-客人端 | `saveLoyaltyConfigBirthdayRule` | `POST` | `/api/v1/loyalty/config/birthday-rules` | 新增或更新生日加倍规则（全平台，仅全国范围账号） | `customer.loyalty.manage` | `customer.birthday_rule.saved` / `customer.birthday_rule.save_failed` | web | operation 级补充 |
@@ -3837,6 +3854,7 @@
 | CUS-客人端 | `suspendCustomerAccount` | `POST` | `/api/v1/customer-accounts/{customer_id}/suspend` | 置为受限（只停自助订台与员工代订，到期自动恢复有效） | `customer.account.manage` | `customer.account.suspended` / `customer.account.suspend_failed` | web | operation 级补充 |
 | CUS-客人端 | `unfreezePointsAccount` | `POST` | `/api/v1/loyalty/points-accounts/{customer_id}/unfreeze` | 解冻会员积分账户 | `customer.points.freeze` | `customer.points.unfrozen` / `customer.points.unfreeze_failed` | web | operation 级补充 |
 | CUS-客人端 | `unfreezeStoredValueAccount` | `POST` | `/api/v1/loyalty/stored-value/{customer_id}/unfreeze` | 解冻会员储值账户（后台） | `customer.stored_value.freeze` | `stored_value.unfrozen` / `stored_value.unfrozen_failed` | web | operation 级补充 |
+| CUS-客人端 | `withdrawStoredValueCounterTopupReversal` | `POST` | `/api/v1/loyalty/stored-value/counter-topup-reversal-requests/{request_id}/withdraw` | 撤回本人待审批的柜台充值撤销申请 | `customer.stored_value.topup` | `stored_value.counter_topup_reversal_withdrawn` / `stored_value.counter_topup_reversal_withdraw_failed` | web, merchant_app | operation 级补充 |
 | CUS/BAR-客人订台 | `confirmCustomerBarInvitation` | `POST` | `/api/v1/customer/bar-invitations/confirm` | 客人确认接受订卡邀请函 | `not_applicable` | `customer.bar_invitation.confirmed` / `customer.bar_invitation.confirm_failed` | miniapp, app | operation 级补充 |
 | CUS/BAR-客人订台 | `confirmCustomerBarScanOrder` | `POST` | `/api/v1/customer/bar-tables/{table_id}/scan-orders/{scan_order_id}/confirm` | 扫码点单回前台确认付款（查单） | `public` | `customer.bar_scan_order.paid` / `customer.bar_scan_order.pay_failed` | app, miniapp | operation 级补充 |
 | CUS/BAR-客人订台 | `createCustomerBarReservation` | `POST` | `/api/v1/customer/bar-reservations` | 客人卡座预订 | `not_applicable` | `customer.bar_reservation.created` / `customer.bar_reservation.create_failed` | miniapp, app, kiosk | operation 级补充 |

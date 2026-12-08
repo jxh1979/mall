@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 // 官方客人 App 外壳（移动布局）：底部四标签（首页／票与订单／酒吧／我的）＋二级页，页面栈在内存里（不靠地址栏），
 // Android 返回键回上一页、首页再按退出；深链经 platform.onDeepLink 进入（只认 customer-core 白名单路由）。
 // 终端开关（PGM「关闭后菜单不可见或不可点，接口也要拒绝业务动作」）：本端被关、本版本被关或拉取失败显示「本端暂停服务」；模块被关隐藏该模块入口。
@@ -311,7 +311,7 @@ export default function CustomerApp(): React.ReactElement {
       case "points":
         return <PointsPage service={service} />;
       case "wallet":
-        return <WalletPage service={service} />;
+        return <WalletPage service={service} projectOpen={projectOpen} />;
       case "vouchers":
         return <VoucherWalletPage service={service} initialClaimCode={route.params?.claim_code} />;
       case "bottles":

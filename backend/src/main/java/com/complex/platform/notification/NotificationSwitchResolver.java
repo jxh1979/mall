@@ -26,6 +26,8 @@ public class NotificationSwitchResolver {
     static final Set<String> MANDATORY_EVENTS = Set.of(
             "stored_value.topup",
             "stored_value.consume",
+            // 第十八批 CT 段第 424 条（第十八批裁决 105 A4；BSM:1598「涉及客人金额发生变化的通知」）：柜台充值撤销扣回。
+            "stored_value.counter_topup_reversal",
             "stored_wine.expiring",
             "bar_reservation.deposit_forfeited",
             "bar_reservation.deposit_refunded",

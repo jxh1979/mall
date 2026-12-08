@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,6 +44,14 @@ class ServerModuleRoutesTests {
         assertThat(web("POST", "/api/v1/loyalty/stored-value/ledger/query")).isEqualTo("governance"); // 364-R1
         assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/refund")).isEqualTo("governance");
         assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/counter-refund")).isEqualTo("governance");
+        // 第十八批 CT 段 424-R3：柜台开卡充值与充值前规则也只在储值退卡页（商户分支）。
+        assertThat(web("POST", "/api/v1/loyalty/stored-value/counter-topup")).isEqualTo("governance");
+        assertThat(web("GET", "/api/v1/loyalty/stored-value/counter-topup-rules")).isEqualTo("governance");
+        // 第十八批裁决 105 A3、A4：可选综合体、我办理的柜台充值、申请撤销与撤回申请也只在储值开卡与退卡页。
+        assertThat(web("GET", "/api/v1/loyalty/stored-value/counter-topup-projects")).isEqualTo("governance");
+        assertThat(web("GET", "/api/v1/loyalty/stored-value/counter-topups/mine")).isEqualTo("governance");
+        assertThat(web("POST", "/api/v1/loyalty/stored-value/counter-topups/svtxn_1/reversal-requests")).isEqualTo("governance");
+        assertThat(web("POST", "/api/v1/loyalty/stored-value/counter-topup-reversal-requests/svctr_1/withdraw")).isEqualTo("governance");
         // 18BC 收尾复核修正（365-R1 后冻结、解冻只有储值退卡页调；PGM:737「关闭后菜单不可见或不可点，接口也要拒绝业务动作。」）。
         assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/freeze")).isEqualTo("governance");
         assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/unfreeze")).isEqualTo("governance");

@@ -1104,8 +1104,10 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     public BigDecimal countPendingReview() {
         // 待复核主管审批的规范状态值=SupervisorReviewService 写入的 'pending_review'（V050 索引亦以此为准）；
         // 曾误写 'pending' 致主管复核部分恒为 0（总控「待复核」卡漏计），修正与 JdbcPlatformRepository.listPendingReviews 同谓词。
+        // 第十八批 CT 段第 424 条（第十八批裁决 79、105 A2「也看不到」）：商户卡的柜台充值撤销复核单不计入平台待复核。
         BigDecimal reviews = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM supervisor_review_decisions WHERE review_status = 'pending_review'
+                   AND NOT (object_type = 'stored_value_counter_topup_reversal_request' AND EXISTS (SELECT 1 FROM stored_value_counter_topup_reversal_requests r WHERE r.id = supervisor_review_decisions.object_id AND r.merchant_id IS NOT NULL))
                 """, new MapSqlParameterSource(), BigDecimal.class);
         BigDecimal alerts = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM analytics_risk_alerts WHERE status = 'open'
@@ -3562,11 +3564,13 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         java.util.Objects.requireNonNull(asOf, "pending review detail asOf must not be null");
         MapSqlParameterSource params = pagedParams(limit, offset)
                 .addValue("as_of_end", timestampWithTimeZone(asOf.plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()));
+        // 第十八批 CT 段第 424 条：商户卡的柜台充值撤销复核单不列（同 countPendingReview）。
         String union = """
                 SELECT '主管复核' AS source, review_id AS id, object_type, object_id,
                        policy_code AS detail, review_status AS status, evaluated_at AS created_at
                   FROM supervisor_review_decisions
                  WHERE review_status = 'pending_review' AND evaluated_at < :as_of_end
+                   AND NOT (object_type = 'stored_value_counter_topup_reversal_request' AND EXISTS (SELECT 1 FROM stored_value_counter_topup_reversal_requests r WHERE r.id = supervisor_review_decisions.object_id AND r.merchant_id IS NOT NULL))
                 UNION ALL
                 SELECT '风险预警' AS source, id, object_type, object_id,
                        summary AS detail, status, created_at

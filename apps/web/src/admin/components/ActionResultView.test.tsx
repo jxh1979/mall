@@ -89,6 +89,13 @@ describe("后台结果区中文展示", () => {
     expect(formatActionResult({ verification_method: "manual_exception" })).toBe("核销方式：人工例外取酒");
   });
 
+  // 第十八批 CT 段第 424 条收尾复核（PGM:291「用户看到的每一处文字都是中文，含状态、枚举……」）：柜台开卡充值结果的流水类型显示「充值」，不出 topup。
+  it("柜台开卡充值结果的流水类型显示「充值」，不出现 topup", async () => {
+    render(<ActionResultView value={{ id: "svtxn_1", txnType: "topup", amountCent: 10000 }} />);
+    await waitFor(() => expect(screen.getByTestId("admin-action-result").textContent).toContain("流水类型：充值"));
+    expect(screen.getByTestId("admin-action-result").textContent).not.toContain("topup");
+  });
+
   // 第十八批 AY 段第 347 条 347-R1（PGM:287「展示给用户的一切文字……必须全部为中文」）：退款、转台等结果里的服务端快照 snapshot_json 已落库留痕，结果区不展示。
   it("退款结果与卡座转台结果不显示服务端快照（snapshot_json），其余字段照常中文", async () => {
     const snapshot = '{"bill_id":"b1","payment_status_before":"paid","payment_status_after":"partially_refunded"}';

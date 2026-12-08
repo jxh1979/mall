@@ -1,9 +1,9 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { Alert, Button, Card, Empty, Input, List, Space, Spin, Tag, Typography } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { CustomerService } from "@complex/customer-core";
-import type { MerchantCardExitNotice, StoredValueAccount, StoredValueTopupRules, StoredValueTransaction } from "@complex/customer-core";
+import type { CustomerProject, MerchantCardExitNotice, StoredValueAccount, StoredValueTopupRules, StoredValueTransaction } from "@complex/customer-core";
 import { formatBusinessStatus } from "@complex/customer-core";
 
 import { OnlinePayment } from "../components/OnlinePayment";
@@ -43,6 +43,8 @@ function txnDetail(txn: StoredValueTransaction): string {
 }
 
 const scopeOf = (acc: StoredValueAccount) => ({ projectId: acc.projectId ?? undefined, merchantId: acc.merchantId ?? undefined });
+// 第十八批 CT 段 424-R1：未开卡的综合体通用卡的选中值为 new:{projectId}。
+const NEW_CARD = "new:";
 
 // ROOT-03-R31（ENUM「可用到哪天、能否退、退多少比例、怎么退、找谁退」）。
 function noticeLines(notice: MerchantCardExitNotice): string[] {
@@ -58,7 +60,12 @@ function noticeLines(notice: MerchantCardExitNotice): string[] {
 // ⑦ 我的余额（BSM「查看本人储值卡余额，含本金与赠送金分列……逐笔记录……通用卡与商户级卡分列展示」）：多卡分卡余额、逐笔记录（充值支付通路、扣款商户）；
 // 充值前先读该卡的扣款顺序、赠送金性质与退卡口径并展示（ENUM「须在客人充值之前告知」，读不到不许充值）；在线充值按渠道拉起，回到前台由服务端确认
 // 收款后入账（未回前台的由服务端结算作业查单入账）。商户卡退出公告按 ENUM 在客人手机应用公示（第十三批裁决第 2 条：商户自行发公告）。
-export function WalletPage({ service }: { service: CustomerService }): React.ReactElement {
+// 第十八批 CT 段 424-R1（BSM:833「客人可充值到余额」）：名下没有某综合体通用卡（任何状态）时列出「未开卡，首次充值即开通」，选中即读该综合体
+// 通用卡的规则，按综合体发起充值（支付成功入账才开卡（onPaid 后重读））；客人端已暂停服务的综合体不列。商户卡由发卡商户在店开卡（BSM:833），本页不列。
+// 第十八批裁决 105 A2（J424-10，操作员原话「商户发的卡和我们什么关系都没有也看不到」）：名下商户卡照旧列余额与逐笔记录（BSM:833「客人在客人端仍可
+// 查看本人名下的商户级卡」），但不读充值规则、不出充值入口，写明「商户卡请到发卡商户门店柜台充值」。
+export function WalletPage({ service, projectOpen = () => true }: { service: CustomerService;
+  projectOpen?: (projectId: string) => boolean }): React.ReactElement {
   const [accounts, setAccounts] = useState<StoredValueAccount[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,6 +80,7 @@ export function WalletPage({ service }: { service: CustomerService }): React.Rea
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [topupDone, setTopupDone] = useState(false);
+  const [projects, setProjects] = useState<CustomerProject[]>([]);
 
   const load = useCallback(() => {
     let active = true;
@@ -84,7 +92,12 @@ export function WalletPage({ service }: { service: CustomerService }): React.Rea
         if (!active) return;
         const cards = accs ?? [];
         setAccounts(cards);
-        setSelectedId((prev) => prev ?? cards[0]?.id);
+        // 424-R1：选的是未开卡项而该综合体的通用卡已经出现（支付成功入账才开卡（onPaid 后重读）），改选这张新卡。
+        setSelectedId((prev) => {
+          const opened = prev?.startsWith(NEW_CARD)
+            ? cards.find((c) => !c.merchantId && c.projectId === prev.slice(NEW_CARD.length)) : undefined;
+          return opened?.id ?? prev ?? cards[0]?.id;
+        });
       })
       .catch((err) => {
         if (active) setError(err instanceof Error ? err.message : "钱包加载失败");
@@ -103,35 +116,52 @@ export function WalletPage({ service }: { service: CustomerService }): React.Rea
     service.listMerchantCardExitNotices().then((rows) => setNotices(rows ?? [])).catch(() => setNotices([]));
   }, [service]);
 
-  const selected = useMemo(() => accounts.find((a) => a.id === selectedId), [accounts, selectedId]);
+  // 只在进入本页时读一次综合体（同停车页）。
+  useEffect(() => {
+    service.listProjects()
+      .then((rows) => setProjects((rows ?? []).filter((row) => projectOpen(row.projectId))))
+      .catch(() => setProjects([]));
+  }, [service]);
+
+  // 卡列表读到之后才判哪些综合体可开通（读不到卡时不列，免得把已有卡的综合体当成未开卡）。
+  const openables = useMemo(() => (loading || error ? []
+    : projects.filter((p) => !accounts.some((a) => !a.merchantId && a.projectId === p.projectId))), [loading, error, projects, accounts]);
+  const currentId = selectedId ?? accounts[0]?.id ?? (openables[0] ? NEW_CARD + openables[0].projectId : undefined);
+  const selected = useMemo(() => accounts.find((a) => a.id === currentId), [accounts, currentId]);
+  const opening = useMemo(() => openables.find((p) => NEW_CARD + p.projectId === currentId), [openables, currentId]);
+  // 当前卡范围：已有卡按该卡；未开卡项按该综合体（不带商户）。
+  const scope = useMemo(() => (selected ? scopeOf(selected) : opening ? { projectId: opening.projectId } : undefined), [selected, opening]);
+  const scopeLabel = selected ? cardLabel(selected) : opening ? `综合体通用卡（${opening.projectName}）` : null;
+  const historyId = selected?.id;
+  const merchantCard = Boolean(selected?.merchantId);
 
   useEffect(() => {
     let active = true;
     setTransactions([]);
     setHistoryError(null);
-    if (!selectedId) return;
+    if (!historyId) return;
     setHistoryLoading(true);
-    service.getStoredValueTransactions(selectedId, historyPage)
+    service.getStoredValueTransactions(historyId, historyPage)
       .then((rows) => { if (active) setTransactions(rows); })
       .catch((err) => { if (active) setHistoryError(err instanceof Error ? err.message : "交易记录加载失败"); })
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
-  }, [service, selectedId, historyPage, accounts]);
+  }, [service, historyId, historyPage, accounts]);
 
-  // 选卡即读该卡的充值规则（商户卡按发卡商户、通用卡按综合体）。
+  // 选卡即读该卡的充值规则（通用卡按综合体；商户卡不在客人端充值，不读，裁决 105 A2）。
   useEffect(() => {
     let active = true;
     setRules(null);
     setRulesError(false);
-    if (!selected) return;
-    service.getStoredValueTopupRules(scopeOf(selected))
+    if (!scope || merchantCard) return;
+    service.getStoredValueTopupRules(scope)
       .then((value) => { if (active) setRules(value); })
       .catch(() => { if (active) setRulesError(true); });
     return () => { active = false; };
-  }, [service, selected]);
+  }, [service, scope, merchantCard]);
 
   const amountCent = Math.round(Number(amountYuan) * 100);
-  const canTopup = Boolean(selected && rules && Number.isFinite(amountCent) && amountCent > 0);
+  const canTopup = Boolean(scope && rules && Number.isFinite(amountCent) && amountCent > 0);
 
   return (
     <div data-testid="wallet-page">
@@ -165,17 +195,17 @@ export function WalletPage({ service }: { service: CustomerService }): React.Rea
       <Card title="我的储值卡" data-testid="wallet-cards">
         {loading ? (
           <Spin />
-        ) : error ? null : accounts.length ? (
-          <List
+        ) : error ? null : accounts.length || openables.length ? (<>
+          {accounts.length ? <List
             dataSource={accounts}
             locale={{ emptyText: "暂无储值卡" }}
             renderItem={(acc) => (
               <List.Item
                 data-testid="wallet-card-item"
                 actions={[
-                  <Button key="pick" size="small" type={acc.id === selectedId ? "primary" : "default"} onClick={() => { setSelectedId(acc.id); setHistoryPage(1); }}
+                  <Button key="pick" size="small" type={acc.id === currentId ? "primary" : "default"} onClick={() => { setSelectedId(acc.id); setHistoryPage(1); }}
                     data-testid={`wallet-pick-${acc.id}`}>
-                    {acc.id === selectedId ? "已选" : "选这张"}
+                    {acc.id === currentId ? "已选" : "选这张"}
                   </Button>,
                 ]}
               >
@@ -198,15 +228,33 @@ export function WalletPage({ service }: { service: CustomerService }): React.Rea
                 />
               </List.Item>
             )}
-          />
-        ) : (
+          /> : null}
+          {openables.length ? <List
+            dataSource={openables}
+            renderItem={(p) => (
+              <List.Item
+                data-testid="wallet-open-item"
+                actions={[
+                  <Button key="pick" size="small" type={NEW_CARD + p.projectId === currentId ? "primary" : "default"}
+                    onClick={() => { setSelectedId(NEW_CARD + p.projectId); setHistoryPage(1); }} data-testid={`wallet-open-general-${p.projectId}`}>
+                    {NEW_CARD + p.projectId === currentId ? "已选" : "选这张"}
+                  </Button>,
+                ]}
+              >
+                <List.Item.Meta title={`综合体通用卡（${p.projectName}）· 未开卡，首次充值即开通`} />
+              </List.Item>
+            )}
+          /> : null}
+        </>) : (
           <Empty description="暂无储值卡" />
         )}
       </Card>
 
-      <Card title={selected ? `充值 · ${cardLabel(selected)}` : "充值"} style={{ marginTop: 16 }}>
+      <Card title={scopeLabel ? `充值 · ${scopeLabel}` : "充值"} style={{ marginTop: 16 }}>
         {loading ? (
           <Spin />
+        ) : merchantCard ? (
+          <Alert type="info" showIcon data-testid="wallet-topup-merchant-counter-only" message="商户卡请到发卡商户门店柜台充值" />
         ) : (
           <Space direction="vertical" style={{ width: "100%" }} size="middle">
             {topupDone ? <Alert type="success" showIcon message="充值已到账" /> : null}
@@ -220,27 +268,27 @@ export function WalletPage({ service }: { service: CustomerService }): React.Rea
                 </Space>
               ) : rulesError ? (
                 <Alert type="warning" showIcon message="充值规则暂时读不到，读到规则后才能充值" />
-              ) : selected ? <Spin size="small" /> : <Text type="secondary">请先选一张储值卡</Text>}
+              ) : scope ? <Spin size="small" /> : <Text type="secondary">请先选一张储值卡</Text>}
             </div>
             <label>充值支付方式<select aria-label="充值支付方式" value={channel} onChange={(e) => setChannel(e.target.value)}>
               <option value="wechat">微信支付</option><option value="alipay">支付宝</option><option value="unionpay">银联</option>
             </select></label>
             <label htmlFor="wallet-amount">充值金额（元）</label>
             <Input id="wallet-amount" type="number" min={0.01} step={1} value={amountYuan} onChange={(e) => setAmountYuan(e.target.value)} />
-            {selected ? (
+            {scope ? (
               <OnlinePayment
                 testId="wallet-topup"
                 label="充值"
                 disabled={!canTopup}
                 start={async () => {
-                  const intent = await service.topupStoredValue({ ...scopeOf(selected), amountCent, channel });
-                  return { paymentIntentId: String(intent.id ?? ""), businessOrderId: selected.id, amountCent,
+                  const intent = await service.topupStoredValue({ ...scope, amountCent, channel });
+                  return { paymentIntentId: String(intent.id ?? ""), businessOrderId: selected?.id ?? scope.projectId ?? "", amountCent,
                     channel: (intent.channel as string | undefined) ?? null, gatewayStatus: (intent.gatewayStatus as string | undefined) ?? null,
                     paymentUrl: (intent.paymentUrl as string | undefined) ?? null,
                     launch: (intent.launch as { kind: string; params: Record<string, string> | null } | undefined) ?? null };
                 }}
                 confirm={async (paymentIntentId) => {
-                  await service.settleStoredValueTopup({ paymentIntentId, ...scopeOf(selected) });
+                  await service.settleStoredValueTopup({ paymentIntentId, ...scope });
                   return true;
                 }}
                 onPaid={() => {

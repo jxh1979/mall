@@ -4,6 +4,9 @@ import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.customer.dto.LoyaltyFreezeRequest;
 import com.complex.platform.customer.dto.StoredValueCounterRefundRequest;
+import com.complex.platform.customer.dto.StoredValueCounterTopupRequest;
+import com.complex.platform.customer.dto.StoredValueCounterTopupReversalRequest;
+import com.complex.platform.customer.dto.StoredValueCounterTopupReversalWithdrawRequest;
 import com.complex.platform.customer.dto.StoredValueFreezeRequest;
 import com.complex.platform.customer.dto.StoredValueMerchantCardConfigRequest;
 import com.complex.platform.customer.dto.StoredValueMerchantRefundRuleRequest;
@@ -12,11 +15,13 @@ import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.evidence.AuditedOperationExecutor;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -35,6 +40,8 @@ public class LoyaltyController {
     private final AuditEventService audit;
     private final StoredValueRefundLookupService refundLookupService;
     private final StoredValueLedgerService ledgerService;
+    private final StoredValueCounterTopupService counterTopupService;
+    private final StoredValueCounterTopupReversalService counterTopupReversalService;
 
     // 第十八批 N 段第 124 条 124-R5（PGM L966「已拍板：所有有过程的业务动作都必须留痕……」、L738「访问被拒绝也要留痕……」）：写口任一步失败
     // 经 AuditedOperationExecutor.recordingFailure 落 OpenAPI 声明的 x-audit-event-failure 再原样抛出；服务层原本不写成功事件的，
@@ -42,7 +49,9 @@ public class LoyaltyController {
     public LoyaltyController(LoyaltyService service,
                              StoredValueService storedValueService, CustomerRepository repository,
                              CustomerService customerService, AuditedOperationExecutor operations, AuditEventService audit,
-                             StoredValueRefundLookupService refundLookupService, StoredValueLedgerService ledgerService) {
+                             StoredValueRefundLookupService refundLookupService, StoredValueLedgerService ledgerService,
+                             StoredValueCounterTopupService counterTopupService,
+                             StoredValueCounterTopupReversalService counterTopupReversalService) {
         this.service = service;
         this.storedValueService = storedValueService;
         this.repository = repository;
@@ -51,6 +60,8 @@ public class LoyaltyController {
         this.audit = audit;
         this.refundLookupService = refundLookupService;
         this.ledgerService = ledgerService;
+        this.counterTopupService = counterTopupService;
+        this.counterTopupReversalService = counterTopupReversalService;
     }
 
     /** 积分虚拟券核销领取(店员端):库存足则扣库存领实物,缺货则退回积分。 */
@@ -148,6 +159,68 @@ public class LoyaltyController {
                         request.projectId(), request.merchantId(), request.amountCent() == null ? 0L : request.amountCent(),
                         request.reason(), Boolean.TRUE.equals(request.closeAccount()), request.redemptionVoucherNo(),
                         request.idempotencyKey())));
+    }
+
+    /**
+     * 第十八批 CT 段第 424 条 424-R3（BSM:833 第十八批裁决 79 新句「商户级卡的发行、充值……完全由发卡商户自行办理，不经平台」；BSM:1066、ENUM:107
+     * 「现金（记收款人）、POS（记流水号+收款人）」）：发卡商户柜台开卡充值。手机号走请求体（AUD-020）；权限、商户范围、定位、校验、幂等冲突等
+     * 任一步失败落 stored_value.counter_topup_failed（124-R5 同一写法），成功留痕由服务层写。
+     */
+    @PostMapping("/stored-value/counter-topup")
+    public ApiResponse<CustomerStoredValueTransactionRecord> counterTopupStoredValue(
+            @RequestBody @jakarta.validation.Valid StoredValueCounterTopupRequest request
+    ) {
+        return ApiResponse.ok(operations.recordingFailure("stored_value.counter_topup_failed", "customer.stored_value.topup",
+                "customer_stored_value", null, request.idempotencyKey(), () -> counterTopupService.topup(request)));
+    }
+
+    /**
+     * 424-R3（ENUM:86「……须在客人充值之前告知」）：柜台开卡充值前读将办的卡的扣款顺序、赠送金与退款规则；商户卡另带发卡状态（第十八批裁决 105 推出项 D7）；
+     * 不挂商户的账号带所选综合体读通用卡（A3、D8）。
+     */
+    @GetMapping("/stored-value/counter-topup-rules")
+    @com.complex.platform.access.DoesNotConsumeSingleUseGrant
+    public ApiResponse<StoredValueCounterTopupRulesView> getStoredValueCounterTopupRules(
+            @RequestParam(name = "project_id", required = false) String projectId
+    ) {
+        return ApiResponse.ok(counterTopupService.rules(projectId));
+    }
+
+    /** 第十八批裁决 105 A3：不挂商户的账号办综合体通用卡时可选的已启用综合体；挂商户的账号为空。 */
+    @GetMapping("/stored-value/counter-topup-projects")
+    @com.complex.platform.access.DoesNotConsumeSingleUseGrant
+    public ApiResponse<Map<String, List<JdbcStoredValueCounterTopupRepository.CounterTopupProject>>> listStoredValueCounterTopupProjects() {
+        return ApiResponse.ok(Map.of("items", counterTopupService.projects()));
+    }
+
+    /** 第十八批 CT 段第 424 条（第十八批裁决 105 A4）：当前账号作为收款人办理的柜台开卡充值，最近 50 笔，供申请撤销与撤回。只读，不扣单次授权，不留痕。 */
+    @GetMapping("/stored-value/counter-topups/mine")
+    @com.complex.platform.access.DoesNotConsumeSingleUseGrant
+    public ApiResponse<Map<String, List<StoredValueCounterTopupReversalService.CounterTopupRow>>> listMyStoredValueCounterTopups() {
+        return ApiResponse.ok(Map.of("items", counterTopupReversalService.listMine()));
+    }
+
+    /**
+     * 第十八批 CT 段第 424 条（第十八批裁决 105 A4「办理人填理由、本店主管（直接上级）批准后撤销该笔」）：办理人本人申请撤销一笔柜台开卡充值。任一步失败落
+     * stored_value.counter_topup_reversal_request_failed（124-R5 同一写法），成功留痕由服务层写。
+     */
+    @PostMapping("/stored-value/counter-topups/{txn_id}/reversal-requests")
+    public ApiResponse<StoredValueCounterTopupReversalService.ReversalRecord> requestStoredValueCounterTopupReversal(
+            @PathVariable("txn_id") String txnId,
+            @RequestBody @jakarta.validation.Valid StoredValueCounterTopupReversalRequest request
+    ) {
+        return ApiResponse.ok(operations.recordingFailure("stored_value.counter_topup_reversal_request_failed", "customer.stored_value.topup",
+                "customer_stored_value", txnId, request.idempotencyKey(), () -> counterTopupReversalService.request(txnId, request)));
+    }
+
+    /** 第十八批 CT 段第 424 条（规矩 48）：申请人撤回本人待审批的柜台充值撤销申请，复核单一并撤掉。失败落 stored_value.counter_topup_reversal_withdraw_failed。 */
+    @PostMapping("/stored-value/counter-topup-reversal-requests/{request_id}/withdraw")
+    public ApiResponse<StoredValueCounterTopupReversalService.ReversalRecord> withdrawStoredValueCounterTopupReversal(
+            @PathVariable("request_id") String requestId,
+            @RequestBody @jakarta.validation.Valid StoredValueCounterTopupReversalWithdrawRequest request
+    ) {
+        return ApiResponse.ok(operations.recordingFailure("stored_value.counter_topup_reversal_withdraw_failed", "customer.stored_value.topup",
+                "customer_stored_value", requestId, request.idempotencyKey(), () -> counterTopupReversalService.withdraw(requestId, request)));
     }
 
     /**

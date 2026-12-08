@@ -1,10 +1,10 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AdminApi } from "./adminClient";
 
 // 第十八批 N 段第 123 条 123-R3（BSM:1876「Web 端同样适用：核销、收款、退款、放行等敏感操作在授权位置范围之外一律拒绝并留痕。」）：
-// 现场动作闭集（与后端定位闸同一份 11 条）带上当下位置，不论终端；预览、读取与其他写请求一律不带。
+// 现场动作闭集（与后端定位闸同一份 12 条）带上当下位置，不论终端；预览、读取与其他写请求一律不带。
 
 function stubFetch() {
   const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
@@ -37,6 +37,15 @@ describe("AdminApi 敏感操作带位置（第 123 条 123-R3）", () => {
 
     expect(geoHeaders(fetchMock, 0)).toEqual(["31.1", "121.5"]);
     expect(geoHeaders(fetchMock, 1)).toEqual(["31.1", "121.5"]);
+  });
+
+  // 第十八批 CT 段 424-R4（BSM:1630「核销、收款、退款、放行等敏感操作……」；第十八批裁决 31）：柜台开卡充值同属现场收款。
+  it("柜台开卡充值带上 x-geo-latitude 与 x-geo-longitude", async () => {
+    const fetchMock = stubFetch();
+
+    await new AdminApi().post("/api/v1/loyalty/stored-value/counter-topup", { phone: "13900001234", amountCent: 10000, paymentMethod: "cash" });
+
+    expect(geoHeaders(fetchMock, 0)).toEqual(["31.1", "121.5"]);
   });
 
   it("核销预览、读取与闭集外的写请求都不带位置", async () => {

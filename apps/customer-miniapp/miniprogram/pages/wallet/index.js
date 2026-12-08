@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 储值与会员（BSM「我的余额：查看本人储值卡余额，含本金与赠送金分列。我的余额同时提供逐笔记录：每笔充值（时间、金额、本金与赠送金拆分、支付通路）、
 // 每笔扣款（商户、扣减的本金与赠送金各多少）、每笔退款与回冲（含回冲顺序结果）；通用卡与商户级卡分列展示」）：
 // - 商户储值卡退出公告（ENUM「可用到哪天、能否退、退多少比例、怎么退、找谁退」；第十三批裁决第 2 条「商户自己发，不卡」：公告由商户在商户门户自行发布，
@@ -15,6 +15,10 @@ const PAGE_SIZE = 20
 
 const split = (principalCent, bonusCent) => `本金 ${yuan(principalCent || 0)} · 赠送金 ${yuan(bonusCent || 0)}`
 const scopeOf = (card) => ({ projectId: card.projectId || undefined, merchantId: card.merchantId || undefined })
+// 第十八批 CT 段 424-R2（BSM:833「客人可充值到余额」）：未开卡的综合体通用卡的选中值为 new:{projectId}，支付成功入账才开卡（到账后重读）。
+// 第十八批裁决 105 A2（J424-10，操作员原话「商户发的卡和我们什么关系都没有也看不到」）：名下商户卡照旧列余额与逐笔记录（BSM:833），
+// 选中时不读充值规则、不出充值入口（merchantCard），写明「商户卡请到发卡商户门店柜台充值」。
+const NEW_CARD = 'new:'
 
 function cardView(card) {
   return Object.assign({}, card, {
@@ -53,7 +57,7 @@ function txnView(t) {
 
 Component({
   data: {
-    loggedIn: false, paused: false, loading: true, error: '', cards: [], selectedId: '', notices: [], rules: null, rulesError: false,
+    loggedIn: false, paused: false, loading: true, error: '', cards: [], openables: [], selectedId: '', notices: [], rules: null, rulesError: false, merchantCard: false,
     amountText: '', busy: false, unavailable: false, unavailableText: pay.PAYMENT_UNAVAILABLE_TEXT, awaitingIntentId: '', payError: '', topupDone: false,
     transactions: [], historyPage: 1, hasNext: false, historyError: '',
   },
@@ -73,30 +77,46 @@ Component({
       const s = this.service()
       this.setData({ loading: true, error: '' })
       s.listMerchantCardExitNotices().then((rows) => this.setData({ notices: (rows || []).map(noticeView) })).catch(() => this.setData({ notices: [] }))
-      return s.getStoredValueAccounts().then((rows) => {
+      // 424-R2：名下没有该综合体通用卡（任何状态）的综合体列为可开通；客人端已暂停服务的综合体不列；综合体读不到时不列。
+      return Promise.all([s.getStoredValueAccounts(), s.listProjects().catch(() => [])]).then(([rows, projects]) => {
         const cards = (rows || []).map(cardView)
-        const keep = cards.some((c) => c.id === this.data.selectedId)
-        this.setData({ cards, selectedId: keep ? this.data.selectedId : (cards[0] ? cards[0].id : '') })
+        const openables = (projects || [])
+          .filter((p) => api.projectOpen(p.projectId) && !cards.some((c) => !c.merchantId && c.projectId === p.projectId))
+          .map((p) => ({ id: NEW_CARD + p.projectId, projectId: p.projectId, projectName: p.projectName,
+            label: `综合体通用卡（${p.projectName}）· 未开卡` }))
+        const prev = this.data.selectedId
+        // 选的是未开卡项而该综合体的通用卡已经出现（支付成功入账才开卡，到账后重读），改选这张新卡。
+        const opened = prev.indexOf(NEW_CARD) === 0 ? cards.find((c) => !c.merchantId && c.projectId === prev.slice(NEW_CARD.length)) : null
+        const keep = cards.some((c) => c.id === prev) || openables.some((o) => o.id === prev)
+        const first = cards[0] || openables[0]
+        this.setData({ cards, openables, selectedId: opened ? opened.id : keep ? prev : (first ? first.id : '') })
         this.afterSelect()
       }).catch((err) => this.setData({ error: err.message || '钱包加载失败' }))
         .then(() => this.setData({ loading: false }))
     },
     selected() {
-      return this.data.cards.find((c) => c.id === this.data.selectedId)
+      const card = this.data.cards.find((c) => c.id === this.data.selectedId)
+      if (card) return card
+      const open = this.data.openables.find((o) => o.id === this.data.selectedId)
+      return open ? { id: open.id, projectId: open.projectId, merchantId: null } : undefined
     },
     pick(e) {
       this.setData({ selectedId: e.currentTarget.dataset.id, historyPage: 1, topupDone: false })
       this.afterSelect()
     },
-    // 选卡即读该卡的充值规则（商户卡按发卡商户、通用卡按综合体）与逐笔记录。
+    // 选卡即读该卡的充值规则（通用卡按综合体；商户卡不读，裁决 105 A2）与逐笔记录。load() 默认选中首张也经这里，首屏同样生效。
     afterSelect() {
       const card = this.selected()
-      this.setData({ rules: null, rulesError: false, transactions: [], historyError: '' })
+      const merchantCard = Boolean(card && card.merchantId)
+      this.setData({ rules: null, rulesError: false, transactions: [], historyError: '', merchantCard })
       if (!card) return
-      this.service().getStoredValueTopupRules(scopeOf(card))
-        .then((rules) => this.setData({ rules }))
-        .catch(() => this.setData({ rulesError: true }))
-      this.loadHistory()
+      if (!merchantCard) {
+        this.service().getStoredValueTopupRules(scopeOf(card))
+          .then((rules) => this.setData({ rules }))
+          .catch(() => this.setData({ rulesError: true }))
+      }
+      // 未开卡项只读规则，不拉逐笔记录。
+      if (card.id.indexOf(NEW_CARD) !== 0) this.loadHistory()
     },
     loadHistory() {
       return this.service().getStoredValueTransactions(this.data.selectedId, this.data.historyPage)

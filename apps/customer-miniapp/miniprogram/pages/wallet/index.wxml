@@ -1,4 +1,4 @@
-<!-- 文件版本：V0.01 -->
+<!-- 文件版本：V0.02 -->
 <view class="page">
   <view wx:if="{{!loggedIn}}" id="login-required" class="card">
     <view>查看余额需要先登录</view>
@@ -19,39 +19,49 @@
     <view id="cards" class="card">
       <view class="section-title">我的储值卡</view>
       <view wx:if="{{loading}}" class="hint">加载中……</view>
-      <view wx:elif="{{!cards.length && !error}}" class="hint">暂无储值卡</view>
+      <view wx:elif="{{!cards.length && !openables.length && !error}}" class="hint">暂无储值卡</view>
       <view wx:for="{{cards}}" wx:key="id" id="card-{{item.id}}" class="item">
         <view>{{item.label}} <text wx:if="{{item.fundText}}" class="tag">{{item.fundText}}</text><text class="tag {{item.status === 'active' ? 'green' : ''}}">{{item.statusText}}</text></view>
         <view>{{item.balanceText}}</view>
         <view class="hint">{{item.splitText}}</view>
         <button id="pick-{{item.id}}" size="mini" type="{{item.id === selectedId ? 'primary' : 'default'}}" data-id="{{item.id}}" bindtap="pick">{{item.id === selectedId ? '已选' : '选这张'}}</button>
       </view>
+      <!-- 第十八批 CT 段 424-R2：名下没有该综合体通用卡时可开通，支付成功入账才开卡。 -->
+      <view wx:for="{{openables}}" wx:key="id" id="open-general-{{item.projectId}}" class="item">
+        <view>{{item.label}}</view>
+        <view class="hint">首次充值即开通</view>
+        <button id="open-general-pick-{{item.projectId}}" size="mini" type="{{item.id === selectedId ? 'primary' : 'default'}}" data-id="{{item.id}}" bindtap="pick">{{item.id === selectedId ? '已选' : '选这张'}}</button>
+      </view>
     </view>
 
     <view class="card">
       <view class="section-title">充值</view>
-      <view wx:if="{{topupDone}}" id="topup-done" class="alert success">充值已到账</view>
-      <view id="topup-rules">
-        <block wx:if="{{rules}}">
-          <view>充值前请阅读本卡规则</view>
-          <view>扣款顺序：{{rules.consumeOrderText}}</view>
-          <view>赠送金：{{rules.bonusRuleText}}</view>
-          <view>退卡：{{rules.refundRuleText}}</view>
-        </block>
-        <view wx:elif="{{rulesError}}" class="alert warn">充值规则暂时读不到，读到规则后才能充值</view>
-        <view wx:elif="{{selectedId}}" class="hint">正在读取本卡充值规则……</view>
-        <view wx:else class="hint">请先选一张储值卡</view>
-      </view>
-      <view class="field row">充值金额（元）<input id="topup-amount" type="digit" value="{{amountText}}" bindinput="onAmount" /></view>
-      <view class="hint">小程序内充值使用微信支付。</view>
-      <button id="topup-pay" type="primary" loading="{{busy}}" disabled="{{busy || !rules}}" bindtap="topup">充值</button>
-      <view wx:if="{{unavailable}}" id="topup-unavailable" class="alert warn">{{unavailableText}}</view>
-      <view wx:if="{{awaitingIntentId}}" class="alert info">
-        支付完成后点下方按钮确认到账
-        <button id="topup-recheck" size="mini" disabled="{{busy}}" bindtap="recheck">我已完成支付</button>
-      </view>
-      <view wx:if="{{payError}}" id="topup-error" class="alert error">{{payError}}</view>
-      <view class="hint">在对应订单中可选择储值余额支付；现场消费报手机号并验证短信后按账单扣款。商户预收卡退卡请到店办理。</view>
+      <!-- 第十八批裁决 105 A2：商户卡不在客人端充值，只写明到发卡商户门店柜台充值。 -->
+      <block wx:if="{{!merchantCard}}">
+        <view wx:if="{{topupDone}}" id="topup-done" class="alert success">充值已到账</view>
+        <view id="topup-rules">
+          <block wx:if="{{rules}}">
+            <view>充值前请阅读本卡规则</view>
+            <view>扣款顺序：{{rules.consumeOrderText}}</view>
+            <view>赠送金：{{rules.bonusRuleText}}</view>
+            <view>退卡：{{rules.refundRuleText}}</view>
+          </block>
+          <view wx:elif="{{rulesError}}" class="alert warn">充值规则暂时读不到，读到规则后才能充值</view>
+          <view wx:elif="{{selectedId}}" class="hint">正在读取本卡充值规则……</view>
+          <view wx:else class="hint">请先选一张储值卡</view>
+        </view>
+        <view class="field row">充值金额（元）<input id="topup-amount" type="digit" value="{{amountText}}" bindinput="onAmount" /></view>
+        <view class="hint">小程序内充值使用微信支付。</view>
+        <button id="topup-pay" type="primary" loading="{{busy}}" disabled="{{busy || !rules}}" bindtap="topup">充值</button>
+        <view wx:if="{{unavailable}}" id="topup-unavailable" class="alert warn">{{unavailableText}}</view>
+        <view wx:if="{{awaitingIntentId}}" class="alert info">
+          支付完成后点下方按钮确认到账
+          <button id="topup-recheck" size="mini" disabled="{{busy}}" bindtap="recheck">我已完成支付</button>
+        </view>
+        <view wx:if="{{payError}}" id="topup-error" class="alert error">{{payError}}</view>
+        <view class="hint">在对应订单中可选择储值余额支付；现场消费报手机号并验证短信后按账单扣款。商户预收卡退卡请到店办理。</view>
+      </block>
+      <view wx:else id="topup-merchant-counter-only" class="alert info">商户卡请到发卡商户门店柜台充值</view>
     </view>
 
     <view id="transactions" class="card">
