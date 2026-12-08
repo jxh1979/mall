@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import static com.complex.platform.bar.BarBillRecords.*;
 import static com.complex.platform.bar.BarValidation.*;
@@ -33,6 +33,9 @@ public class BarBillingService {
     // 第十批 TK-24-R3：结账补足低消后判定金达标退回（字段注入免改构造点；单测手工置位）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     BarDepositSettlementService depositSettlements;
+    // 第十八批 DE 段第 461 条 461-R2：账单奖励对不挂商户的项目侧账号按账单所属酒吧的项目核（字段注入免改构造点；单测未注入即照旧核商户）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    BarProjectReadScope projectReads;
     private final BarRepository repository;
     private final BarReceivableLedgerService receivableLedgerService;
     private final AuthorizationService authorizationService;
@@ -546,7 +549,11 @@ public class BarBillingService {
         BarBillRecord bill = repository.findBillById(billId)
                 .orElseThrow(() -> ApiException.notFound("BAR_BILL_NOT_FOUND", "账单不存在或已被删除"));
         // 第十八批 AY 段第 344 条 344-R1（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」；BSM:576）：最高权限读任一酒吧账单的奖励，不核商户。
-        if (!authorizationService.isMasterAuthority(authorizationService.currentActor())) {
+        // 第十八批 DE 段第 461 条 461-R2（PGM:682「内部稽核可查看本综合体全部数据」）：不挂商户的项目侧账号（内部稽核、项目侧员工、外部审计）
+        // 按账单所属酒吧的项目核，越界 403 CROSS_PROJECT_FORBIDDEN；外审数据时段随账单（账单只能从按下单时刻筛过的订单清单拿到），不另筛。
+        if (projectReads != null) {
+            projectReads.requireBar(bill.barId(), bill.merchantId(), BarReadOperation.LIST_BILL_REWARDS.permissionCode());
+        } else if (!authorizationService.isMasterAuthority(authorizationService.currentActor())) {
             checkMerchantOwnership(bill.merchantId());
         }
         return merchantRewards == null ? java.util.List.of()

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.PageResponse;
@@ -32,6 +32,10 @@ public class BarService {
     // 第十八批 N 段第 123 条 123-R2：敏感操作定位闸（字段注入免改构造点；单测未注入即不查）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.complex.platform.gate.SensitiveLocationGuard locationGuard;
+    // 第十八批 DE 段第 461 条 461-R1：卡座、开台会话、订台三张清单对不挂商户的项目侧账号按可触及项目列出（字段注入免改构造点；
+    // 直接构造的单测未注入即照旧按商户范围）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    BarProjectReadScope projectReads;
 
     public BarService(
             BarRepository repository,
@@ -276,7 +280,11 @@ public class BarService {
     public PageResponse<BarReservationRecord> listReservations(boolean includeArchived) {
         return operations.readPage(
                 BarReadOperation.LIST_RESERVATIONS,
-                () -> repository.listReservations(listScope(), includeArchived)
+                // 第十八批 DE 段第 461 条 461-R1（PGM:682「内部稽核可查看本综合体全部数据」）：外审数据时段按订台建立时刻。
+                () -> projectReads == null ? repository.listReservations(listScope(), includeArchived)
+                        : projectReads.list(BarReadOperation.LIST_RESERVATIONS.permissionCode(),
+                                scope -> repository.listReservations(scope, includeArchived),
+                                BarReservationRecord::barId, BarReservationRecord::createdAt)
         );
     }
 
@@ -640,7 +648,10 @@ public class BarService {
     public PageResponse<BarTableRecord> listTables() {
         return operations.readPage(
                 BarReadOperation.LIST_TABLES,
-                () -> repository.listTables(listScope())
+                // 第十八批 DE 段第 461 条 461-R1：卡座是资料，外审数据时段下照常显示。
+                () -> projectReads == null ? repository.listTables(listScope())
+                        : projectReads.list(BarReadOperation.LIST_TABLES.permissionCode(), repository::listTables,
+                                BarTableRecord::barId, table -> null)
         );
     }
 
@@ -777,7 +788,11 @@ public class BarService {
     public PageResponse<BarTableSessionRecord> listTableSessions() {
         return operations.readPage(
                 BarReadOperation.LIST_TABLE_SESSIONS,
-                () -> repository.listTableSessions(listScope())
+                // 第十八批 DE 段第 461 条 461-R1：外审数据时段按营业日。
+                () -> projectReads == null ? repository.listTableSessions(listScope())
+                        : projectReads.list(BarReadOperation.LIST_TABLE_SESSIONS.permissionCode(), repository::listTableSessions,
+                                BarTableSessionRecord::barId, session -> session.businessDate() == null ? null
+                                        : session.businessDate().atStartOfDay(com.complex.platform.common.LocalZone.ID).toInstant())
         );
     }
 

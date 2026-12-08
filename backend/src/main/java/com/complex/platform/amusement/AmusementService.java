@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -64,6 +64,8 @@ public class AmusementService {
     // 再接入统一 risk_alerts（source_domain='amusement'），让统一表真实承载游乐风险数据。
     // 可为 null（向后兼容/单测无 SecurityContext 环境）；接入为 fail-safe，不阻塞核销主链。
     private final RiskAlertService riskAlertService;
+    /** 第十八批 DE 段第 462 条 462-R1：安全巡检、维保、巡检到期任务、团体预订四张清单的项目侧读闸。 */
+    private final AmusementProjectReadScope projectReadScope;
 
     /**
      * CG-02：硬超容自动停运及其留痕要在独立事务里落库。字段注入免改构造点；生产恒注入，单测（无 Spring）为 null 则就地执行。
@@ -96,11 +98,14 @@ public class AmusementService {
         this.entitlementGateway = entitlementGateway;
         this.safetyRepository = safetyRepository;
         this.riskAlertService = riskAlertService;
-        this.bookingService = new AmusementBookingService(repository, idempotencyService, auditEventService, authorizationService, () -> sessionLifecycle);
-        this.inspectionService = new AmusementInspectionService(repository, idempotencyService, auditEventService, authorizationService);
+        this.projectReadScope = new AmusementProjectReadScope(authorizationService, () -> amusementBusinessDayService);
+        this.bookingService = new AmusementBookingService(repository, idempotencyService, auditEventService, authorizationService, () -> sessionLifecycle,
+                projectReadScope);
+        this.inspectionService = new AmusementInspectionService(repository, idempotencyService, auditEventService, authorizationService, projectReadScope);
         this.inspectionService.points = () -> inspectionPoints;
         this.inspectionService.closeGuard = () -> singleHandCloseGuard;
-        this.maintenanceService = new AmusementMaintenanceService(repository, idempotencyService, auditEventService, authorizationService);
+        this.maintenanceService = new AmusementMaintenanceService(repository, idempotencyService, auditEventService, authorizationService,
+                projectReadScope);
     }
 
     public PageResponse<AmusementDeviceStatusRecord> listDeviceStatuses() {
@@ -116,13 +121,17 @@ public class AmusementService {
 
     /** T3.4 巡检前端：列出巡检到期待办（V143 amusement_inspection_tasks，由 AmusementInspectionTaskJob 预生成）。 */
     public PageResponse<AmusementInspectionTaskRecord> listInspectionTasks() {
-        Optional<String> scope = authorizationService.currentMerchantScope();
+        // 第十八批 DE 段第 462 条 462-R1（PGM:682；第十八批裁决 71、77）：商户账号照旧按本商户；其余账号经项目侧读闸（最高权限看全部，
+        // 不挂商户的按可触及综合体），外审数据时段按到期时刻（任务由作业提前生成，到期才是业务发生）。
+        Optional<String> scope = authorizationService.currentMerchantIdQuietly();
         return readPage(
                 "amusement.inspection_task.viewed",
                 "amusement.inspection_task.viewed_failed",
                 "amusement.safety_inspection.view",
                 "amusement_inspection_task",
-                () -> repository.listInspectionTasks(scope)
+                () -> scope.isPresent() ? repository.listInspectionTasks(scope)
+                        : projectReadScope.rows(repository.listInspectionTasks(Optional.empty()), AmusementInspectionTaskRecord::projectId,
+                                AmusementInspectionTaskRecord::dueAt, "amusement.safety_inspection.view")
         );
     }
 
@@ -591,7 +600,10 @@ public class AmusementService {
 
     public PageResponse<AmusementDeviceRecord> listDevices(String projectId) {
         String id = requireText(projectId, "project_id");
-        checkProjectOwnership(id);
+        // 第十八批 DE 段第 462 条 462-R2（PGM:682；第十八批裁决 71）：读闸同同区设备分级与停运清单（AmusementSessionLifecycleService.requireReadScope）；
+        // 设备台账是资料，外审数据时段下照常显示。直接构造的单测未注入 sessionLifecycle 时照旧按商户范围。
+        if (sessionLifecycle != null) sessionLifecycle.requireReadScope(id, "amusement.device.view");
+        else checkProjectOwnership(id);
         return readPage(
                 "amusement.device.viewed",
                 "amusement.device.view_failed",
@@ -628,7 +640,9 @@ public class AmusementService {
         try {
             repository.findProjectById(id)
                     .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-            checkProjectOwnership(id);
+            // 第十八批 DE 段第 462 条 462-R2：读闸同 listDevices；超容策略是资料，外审数据时段下照常显示。
+            if (sessionLifecycle != null) sessionLifecycle.requireReadScope(id, "amusement.over_capacity_policy.view");
+            else checkProjectOwnership(id);
             AmusementOverCapacityPolicy policy = repository.findOverCapacityPolicy(id);
             auditEventService.recordSuccess(
                     "amusement.over_capacity_policy.viewed",
@@ -953,7 +967,7 @@ public class AmusementService {
     }
 
     public PageResponse<AmusementSafetyTemplateRecord> listSafetyTemplates() {
-        Optional<String> scope = authorizationService.currentMerchantScope();
+        Optional<String> scope = authorizationService.currentMerchantReadScope(); // 第十八批 DE 段第 462 条 462-R10（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：最高权限看全部模板，其余账号照旧。
         return readPage(
                 "amusement.safety_template.viewed",
                 "amusement.safety_template.view_failed",

@@ -55,6 +55,12 @@ public class AmusementSafetyService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     AmusementRepository amusementRepository;
 
+    /** 第十八批 DE 段第 462 条 462-R7、462-R8：解析游乐项目所属综合体（字段注入免改构造点；单测未注入即写入只核商户）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    AmusementBusinessDayService businessDays;
+    /** 462-R7、462-R8：不挂商户账号按可触及综合体的范围（同 AmusementService 的 projectReadScope）。 */
+    private final AmusementProjectReadScope readScope;
+
     @org.springframework.beans.factory.annotation.Autowired
     public AmusementSafetyService(
             AmusementSafetyRepository repository,
@@ -68,6 +74,7 @@ public class AmusementSafetyService {
         this.auditEventService = auditEventService;
         this.authorizationService = authorizationService;
         this.riskAlertService = riskAlertService;
+        this.readScope = new AmusementProjectReadScope(authorizationService, () -> businessDays);
     }
 
     public PageResponse<AmusementSafetyNoticeRecord> listSafetyNotices() {
@@ -125,10 +132,14 @@ public class AmusementSafetyService {
     }
 
     public PageResponse<AmusementIncidentRecord> listIncidents() {
-        Optional<String> scope = authorizationService.currentMerchantScope();
+        // 第十八批 DE 段第 462 条 462-R7（PGM:682「内部稽核可查看本综合体全部数据，外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 71、77；
+        // 第十八批裁决 97⑨⑫）：商户账号照旧只看本商户；平台管理员、最高权限看全部；其余账号（内部稽核、不挂商户的项目侧员工、外审）按
+        // amusement.incident.view 可触及的综合体列出，解析不到唯一综合体的游乐项目不列，外审按发生时刻 occurred_at 筛时段。
+        Optional<String> scope = authorizationService.currentMerchantIdQuietly();
         List<AmusementIncidentRecord> records = scope.isPresent()
                 ? repository.findIncidentsByMerchant(scope.get())
-                : repository.findAllIncidents();
+                : readScope.rows(repository.findAllIncidents(), AmusementIncidentRecord::projectId, AmusementIncidentRecord::occurredAt,
+                        "amusement.incident.view");
         auditEventService.recordSuccess(
                 "amusement.incident.list",
                 "amusement.incident.view",
@@ -169,7 +180,10 @@ public class AmusementSafetyService {
                 id,
                 () -> {
                     validateIncidentActionRequest(request);
-                    rejectClosed(findIncident(id));
+                    AmusementIncidentRecord incident = findIncident(id);
+                    // 第十八批 DE 段第 462 条 462-R8（PRD §12 M724-F10 重复提交先核范围）：范围闸在幂等之前。
+                    checkIncidentOwnership(incident.projectId(), incident.merchantId(), "amusement.incident.process", "该事件不属于当前商户");
+                    rejectClosed(incident);
                 },
                 () -> addIncidentActionOnce(id, request)
         );
@@ -192,7 +206,9 @@ public class AmusementSafetyService {
                     // 不再核对「已关闭」——关闭成功后同一提交编号、同一正文重提要由幂等层返回第一次的结果，排在幂等层之前的
                     // 「已关闭」校验会先把它拒掉（409 INCIDENT_CLOSED）。首次执行的「已关闭」校验在幂等层之内（closeIncidentOnce）：
                     // 换新编号再关已关闭的事故照旧被拒。
-                    findIncident(id);
+                    AmusementIncidentRecord incident = findIncident(id);
+                    // 第十八批 DE 段第 462 条 462-R8：范围闸在幂等之前；平台管理员、最高权限不核（见 checkIncidentOwnership）。
+                    checkIncidentOwnership(incident.projectId(), incident.merchantId(), "amusement.incident.close", "该事件不属于当前商户");
                 },
                 () -> closeIncidentOnce(id, request)
         );
@@ -380,7 +396,6 @@ public class AmusementSafetyService {
 
     private AmusementIncidentRecord addIncidentActionOnce(String incidentId, AmusementIncidentActionRequest request) {
         AmusementIncidentRecord existing = findIncident(incidentId);
-        checkIncidentOwnership(existing);
         rejectClosed(existing);
         String targetStatus = normalizeAllowed(request.targetStatus(), "target_status", ACTION_TARGET_STATUSES);
         AmusementIncidentRecord saved = repository.saveIncident(existing.transitionTo(targetStatus, Instant.now()));
@@ -409,9 +424,6 @@ public class AmusementSafetyService {
         AmusementIncidentRecord existing = findIncident(incidentId);
         AccessActor closer = authorizationService.currentActor();
         boolean master = authorizationService.isMasterAuthority(closer);
-        if (!master) { // 最高权限不挂商户（currentMerchantScope 对其报 MERCHANT_SCOPE_REQUIRED），本人关闭不核商户归属
-            checkIncidentOwnership(existing);
-        }
         rejectClosed(existing);
         // 判-5（2026-12-01 操作员选「三处都拦：不能自己确认自己」，最高权限除外；控制席落法：做过前面一步的人不能做最后确认那一步）：
         // 登记本单或在本单做过处理动作的人（见 handledIncident，含改过登记设备的人，第十八批裁决 97⑮）不能自己结案；最高权限本人放行，平台管理员不在例外内。
@@ -522,11 +534,7 @@ public class AmusementSafetyService {
         }
         AmusementProjectRecord project = amusementRepository.findProjectById(projectId)
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
-        authorizationService.currentMerchantScope().ifPresent(merchantId -> {
-            if (!merchantId.equals(project.merchantId())) {
-                throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该游乐项目不属于当前商户");
-            }
-        });
+        checkIncidentOwnership(projectId, project.merchantId(), "amusement.incident.create", "该游乐项目不属于当前商户"); // 462-R8
         if (fault && trimToNull(request.deviceId()) != null && amusementRepository.findDeviceByCode(projectId, request.deviceId().trim()).isEmpty()) {
             throw ApiException.notFound("DEVICE_NOT_FOUND", "该游乐项目没有这台设备");
         }
@@ -676,12 +684,23 @@ public class AmusementSafetyService {
         }
     }
 
-    private void checkIncidentOwnership(AmusementIncidentRecord incident) {
-        authorizationService.currentMerchantScope().ifPresent(merchantId -> {
-            if (!merchantId.equals(incident.merchantId())) {
-                throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该事件不属于当前商户");
+    /**
+     * 第十八批 DE 段第 462 条 462-R8（补记一②照搬全园故障 AmusementParkWideFaultService.initiate 的 requireReachableProject；看-38；
+     * PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」；第十八批裁决 71）：事件登记、处理、关闭的范围闸，调用方放在幂等之前。
+     * 商户账号（含派驻期内）照旧只核本商户；平台管理员、最高权限不核（第 462 条 12-05 补记、判-2）；其余不挂商户的账号按入口权限码可触及
+     * 该游乐项目所属综合体（含可跨项目角色勾选的），越界 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED，
+     * 游乐项目没有唯一综合体归属 409 AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED。单测未注入营业日服务时只核商户。
+     */
+    private void checkIncidentOwnership(String amusementProjectId, String ownerMerchantId, String permission, String crossMerchantMessage) {
+        Optional<String> merchant = authorizationService.currentMerchantIdQuietly();
+        if (merchant.isPresent()) {
+            if (!merchant.get().equals(ownerMerchantId)) {
+                throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", crossMerchantMessage);
             }
-        });
+        } else if (businessDays != null && !readScope.unrestricted()) {
+            authorizationService.requireReachableProject(businessDays.complexId(amusementProjectId), permission,
+                    AuthorizationService.PROJECT_OUT_OF_REACH);
+        }
     }
 
     private String normalizeAllowed(String value, String field, Set<String> allowed) {

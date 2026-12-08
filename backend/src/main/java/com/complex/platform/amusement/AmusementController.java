@@ -531,15 +531,28 @@ public class AmusementController {
     // ── XM-009（PGM-1.15.2.c2 / c3）：团体预订读接口只出脱敏联系人手机号，不见明文、不设关闭开关（无 pii 明文权限分支）；
     // 要看客人只能走手机号专门通道（CustomerAccountAdminController /lookup：先鉴权、留痕、仍只显示脱敏）。
     // 脱敏放在 controller（service 外，服务层内部仍需明文回写密文），与 V339 多主体联系人展示脱敏同款范式。 ──
-    private static AmusementGroupBookingRecord maskContactPhone(AmusementGroupBookingRecord record) {
-        return record == null ? null : record.withMaskedPhone();
+    // 第十八批 DE 段 J462-38（PGM:686「客人的姓名与手机号默认脱敏；例外：商户查询与导出属于本商户的客户信息不脱敏」「未脱敏原文只允许持授权 U 盘密钥的
+    // 最高权限本人导出」）：客户名称只对本商户账号与最高权限给原文，平台管理员、内部稽核、外审与不挂商户的员工看打码；联系电话照旧一律掩码。
+    // 挂商户的账号只拿得到本商户项目的团体预订（清单按商户取，写入经 checkProjectOwnership），故挂商户即该预订所属商户。
+    private AmusementGroupBookingRecord maskContactPhone(AmusementGroupBookingRecord record) {
+        return record == null ? null : mask(record, customerNamePlaintext());
     }
 
-    private static PageResponse<AmusementGroupBookingRecord> maskContactPhones(PageResponse<AmusementGroupBookingRecord> page) {
+    private PageResponse<AmusementGroupBookingRecord> maskContactPhones(PageResponse<AmusementGroupBookingRecord> page) {
         if (page == null) {
             return null;
         }
-        return new PageResponse<>(page.items().stream().map(AmusementGroupBookingRecord::withMaskedPhone).toList(),
+        boolean plaintext = customerNamePlaintext();
+        return new PageResponse<>(page.items().stream().map(record -> mask(record, plaintext)).toList(),
                 page.page(), page.pageSize(), page.total());
+    }
+
+    private static AmusementGroupBookingRecord mask(AmusementGroupBookingRecord record, boolean customerNamePlaintext) {
+        return customerNamePlaintext ? record.withMaskedPhone() : record.withMaskedPhone().withMaskedCustomerName();
+    }
+
+    private boolean customerNamePlaintext() {
+        return authorizationService.currentMerchantIdQuietly().isPresent()
+                || authorizationService.isMasterAuthority(authorizationService.currentActor());
     }
 }

@@ -1,4 +1,4 @@
-# P1 游乐安全告知、电子免责与事故工单 API 契约 V0.14
+# P1 游乐安全告知、电子免责与事故工单 API 契约 V0.15
 
 文档类型：Implementation / API Contract
 
@@ -85,7 +85,7 @@
 | `idempotency_key` | 是 | string | 同一创建请求幂等 |
 | `operator_note` | 否 | string | 创建说明 |
 | `evidence_attachment_ids` | 否 | string[] | 现场照片等证据附件编号（选填），先经 `uploadEvidenceAttachment` 上传，`business_type` 填 `amusement_incident`（第十八批裁决 97⑪） |
-| `project_id` | 是 | string | 游乐项目 ID：须是已登记的游乐项目（否则 404 `PROJECT_NOT_FOUND`），有商户范围的账号只能报本商户的项目（否则 403 `CROSS_MERCHANT_FORBIDDEN`）；事故归属取项目所属商户 |
+| `project_id` | 是 | string | 游乐项目 ID：须是已登记的游乐项目（否则 404 `PROJECT_NOT_FOUND`），有商户范围的账号只能报本商户的项目（否则 403 `CROSS_MERCHANT_FORBIDDEN`）；不挂商户的账号（平台管理员、最高权限除外）须该游乐项目所属综合体在 `amusement.incident.create` 可触及范围内（含可跨项目角色勾选的综合体），否则 403 `CROSS_PROJECT_FORBIDDEN`，游乐项目没有唯一综合体归属 409 `AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED`，没有项目归属 403 `PROJECT_SCOPE_REQUIRED`；处理、关闭同此（入口码 `amusement.incident.process`、`amusement.incident.close`，在幂等之前核）（第十八批 DE 段第 462 条补做 462-R8）；事故归属取项目所属商户 |
 | `amusement_project_id` | 否 | string | 不再读取，游乐项目取 `project_id` |
 | `incident_type` | 否 | enum | `accident` 事故（不传即此）、`fault` 设备故障；其他取值 400 `VALIDATION_FAILED` |
 | `session_id` | 否 | string | 场次 |

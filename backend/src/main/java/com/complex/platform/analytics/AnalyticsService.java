@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityResultRecord;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityTaskRecord;
@@ -2037,6 +2037,13 @@ public class AnalyticsService {
             BigDecimal summaryValue, BigDecimal numeratorValue, BigDecimal denominatorValue, String summaryNote,
             List<MetricRegistry.MetricColumn> columns, AnalyticsRecords.MetricDetailRows detail,
             int page, int size, boolean rowTraceLinkable) {
+        // 第十八批 DE 段 J462-38（PGM:686「客人的姓名与手机号默认脱敏」；同条凭条「姓名只印姓氏」）：团体预订两指标明细是同一团体预订记录的读出口，
+        // 客户名称与 listAmusementGroupBookings 同口径打码；本接口先拒商户账号，故只对最高权限给原文（未注入判定服务时按打码兜底）。
+        if (("amusement.group_booking_count".equals(definition.metricKey()) || "amusement.group_reserved_capacity".equals(definition.metricKey()))
+                && (authorizationService == null || !authorizationService.isMasterAuthority(authorizationService.currentActor()))) {
+            detail.rows().forEach(row -> row.computeIfPresent("customerName",
+                    (key, name) -> com.complex.platform.amusement.AmusementGroupBookingRecord.maskCustomerName((String) name)));
+        }
         return new AnalyticsRecords.MetricDetailResponse(
                 definition.metricKey(),
                 definition.name(),

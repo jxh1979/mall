@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -161,7 +161,7 @@ class AmusementSafetyOperatorJdbcIntegrationTests {
 
     /**
      * 判-5 最高权限除外：登记人、处理人都是最高权限本人的单，最高权限本人关闭——200，关闭人记最高权限本人。
-     * 最高权限本人经接口登记、追加处置会先被商户范围拦下（MERCHANT_SCOPE_REQUIRED，既有，不在本组），这张单由夹具直接落库。
+     * 本用例仍用夹具落库，只测关闭。
      */
     @Test
     void masterAuthorityClosesOwnIncident() throws Exception {

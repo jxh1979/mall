@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -32,19 +32,23 @@ final class AmusementBookingService {
     private final AuditEventService auditEventService;
     private final AuthorizationService authorizationService;
     private final Supplier<AmusementSessionLifecycleService> sessionLifecycle;
+    /** 第十八批 DE 段第 462 条 462-R1：团体预订清单的项目侧读闸。 */
+    private final AmusementProjectReadScope readScope;
 
     AmusementBookingService(
             AmusementRepository repository,
             IdempotencyService idempotencyService,
             AuditEventService auditEventService,
             AuthorizationService authorizationService,
-            Supplier<AmusementSessionLifecycleService> sessionLifecycle
+            Supplier<AmusementSessionLifecycleService> sessionLifecycle,
+            AmusementProjectReadScope readScope
     ) {
         this.repository = repository;
         this.idempotencyService = idempotencyService;
         this.auditEventService = auditEventService;
         this.authorizationService = authorizationService;
         this.sessionLifecycle = sessionLifecycle;
+        this.readScope = readScope;
     }
 
     PageResponse<AmusementQueueEntryRecord> listQueueEntries(int page, int size) {
@@ -128,13 +132,18 @@ final class AmusementBookingService {
     }
 
     PageResponse<AmusementGroupBookingRecord> listGroupBookings(int page, int size) {
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
+        // 第十八批 DE 段第 462 条 462-R1（PGM:682；第十八批裁决 71、77）：商户账号、平台管理员与最高权限照旧走 SQL 分页（最高权限传空即全部）；
+        // 其余账号按可触及综合体筛、外审数据时段按建立时刻，再内存分页（同序同上限，total 为筛后条数）。
+        String merchantId = authorizationService.currentMerchantIdQuietly().orElse(null);
         return readPage(
                 "amusement_group_booking.viewed.success",
                 "amusement_group_booking.viewed.failure",
                 "amusement.group_booking.view",
                 "amusement_group_booking",
-                () -> repository.listGroupBookingsPaged(merchantId, page, size)
+                () -> merchantId != null || readScope.unrestricted() ? repository.listGroupBookingsPaged(merchantId, page, size)
+                        : PageResponse.of(readScope.rows(repository.listGroupBookings(), AmusementGroupBookingRecord::projectId,
+                                AmusementGroupBookingRecord::createdAt, "amusement.group_booking.view"),
+                                page < 1 ? 1 : page, size < 1 ? 50 : Math.min(size, 200))
         );
     }
 

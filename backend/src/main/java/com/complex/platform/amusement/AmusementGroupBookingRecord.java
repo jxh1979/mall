@@ -56,4 +56,16 @@ public record AmusementGroupBookingRecord(
                 com.complex.platform.common.PhoneMask.mask(contactPhone), partySize, reservedCapacity, bookingStatus,
                 approvalNote, operatorNote, evidenceAttachmentIds, approvedAt, releasedAt, createdAt, updatedAt, paidAt);
     }
+
+    /** 第十八批 DE 段 J462-38（PGM:686「客人的姓名与手机号默认脱敏」；同条凭条「姓名只印姓氏」）：客户名称只留首字、其余打码。 */
+    public AmusementGroupBookingRecord withMaskedCustomerName() {
+        return new AmusementGroupBookingRecord(id, projectId, sessionId, bookingType,
+                maskCustomerName(customerName), contactPhone, partySize, reservedCapacity,
+                bookingStatus, approvalNote, operatorNote, evidenceAttachmentIds, approvedAt, releasedAt, createdAt, updatedAt, paidAt);
+    }
+
+    /** J462-38 客户名称打码：只留首个码点，后接「**」；团体预订清单与指标明细（AnalyticsService）共用。 */
+    public static String maskCustomerName(String customerName) {
+        return customerName.substring(0, customerName.offsetByCodePoints(0, 1)) + "**";
+    }
 }

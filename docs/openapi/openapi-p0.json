@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.35",
+    "version": "V1.36",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -989,7 +989,7 @@
         ],
         "operationId": "listAmusementGroupBookings",
         "summary": "List P2 amusement group and private bookings",
-        "description": "List P2 amusement group and private bookings. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements.",
+        "description": "List P2 amusement group and private bookings. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. 第十八批 DE 段第 462 条 462-R1（PGM:682「内部稽核可查看本综合体全部数据」；第十八批裁决 71）：最高权限看全部；不挂商户、又不是平台管理员的账号（内部稽核、项目侧员工、外部审计）按本入口权限码可触及的综合体列出（游乐项目所属综合体，同 listAmusementProjects；没有唯一综合体归属的游乐项目的记录不列）；商户账号与平台管理员读法不变。外部审计账号划定了数据时段的（见 setAuditDataWindow），只列时段内的记录，发生时间取建立时刻 created_at（total 同口径）。 第十八批 DE 段 J462-38（PGM:686「客人的姓名与手机号默认脱敏」；PGM:686「未脱敏原文只允许持授权 U 盘密钥的最高权限本人导出」）：客户名称 customer_name 对不是该预订所属商户的账号、也不是最高权限的账号返回打码值；该预订所属商户的账号与最高权限看原文；联系电话 contact_phone 照旧掩码。",
         "x-permission": "amusement.group_booking.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -1017,7 +1017,7 @@
         ],
         "operationId": "createAmusementGroupBooking",
         "summary": "Create P2 amusement group or private booking request",
-        "description": "Create P2 amusement group or private booking request. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements.",
+        "description": "Create P2 amusement group or private booking request. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. 第十八批 DE 段 J462-38（PGM:686）：返回记录的客户名称 customer_name 打码口径同 listAmusementGroupBookings（该预订所属商户的账号与最高权限看原文，其余账号打码）；联系电话 contact_phone 照旧掩码。",
         "x-permission": "amusement.group_booking.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -1059,7 +1059,7 @@
         ],
         "operationId": "approveAmusementGroupBooking",
         "summary": "Approve P2 amusement group booking and lock capacity",
-        "description": "Approve P2 amusement group booking and lock capacity. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements.",
+        "description": "Approve P2 amusement group booking and lock capacity. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. 第十八批 DE 段 J462-38（PGM:686）：返回记录的客户名称 customer_name 打码口径同 listAmusementGroupBookings（该预订所属商户的账号与最高权限看原文，其余账号打码）；联系电话 contact_phone 照旧掩码。",
         "x-permission": "amusement.group_booking.approve",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -1107,7 +1107,7 @@
         ],
         "operationId": "releaseAmusementGroupBooking",
         "summary": "Release P2 amusement group booking and free locked capacity",
-        "description": "Release P2 amusement group booking and free locked capacity. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements.",
+        "description": "Release P2 amusement group booking and free locked capacity. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. 第十八批 DE 段 J462-38（PGM:686）：返回记录的客户名称 customer_name 打码口径同 listAmusementGroupBookings（该预订所属商户的账号与最高权限看原文，其余账号打码）；联系电话 contact_phone 照旧掩码。",
         "x-permission": "amusement.group_booking.manage",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -1178,7 +1178,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "用于查询游乐定期检修记录。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。"
+        "description": "用于查询游乐定期检修记录。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DE 段第 462 条 462-R1（PGM:682「内部稽核可查看本综合体全部数据」；第十八批裁决 71）：最高权限看全部；不挂商户、又不是平台管理员的账号（内部稽核、项目侧员工、外部审计）按本入口权限码可触及的综合体列出（游乐项目所属综合体，同 listAmusementProjects；没有唯一综合体归属的游乐项目的记录不列）；商户账号与平台管理员读法不变。外部审计账号划定了数据时段的（见 setAuditDataWindow），只列时段内的记录，发生时间取维保时刻 maintenance_at。"
       },
       "post": {
         "tags": [
@@ -1752,6 +1752,7 @@
         ],
         "operationId": "listAmusementSafetyInspections",
         "summary": "查询安全巡检",
+        "description": "第十八批 DE 段第 462 条 462-R1（PGM:682「内部稽核可查看本综合体全部数据」；第十八批裁决 71）：最高权限看全部；不挂商户、又不是平台管理员的账号（内部稽核、项目侧员工、外部审计）按本入口权限码可触及的综合体列出（游乐项目所属综合体，同 listAmusementProjects；没有唯一综合体归属的游乐项目的记录不列）；商户账号与平台管理员读法不变。外部审计账号划定了数据时段的（见 setAuditDataWindow），只列时段内的记录，发生时间取巡检时刻 inspected_at。",
         "x-permission": "amusement.safety_inspection.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -2507,6 +2508,7 @@
         ],
         "operationId": "listAmusementSafetyTemplates",
         "summary": "查询巡检模板",
+        "description": "第十八批 DE 段第 462 条补设计（第十八批裁决 71）：最高权限看全部模板（新建巡检选模板用）；平台管理员看全部，商户账号只看本商户的；其余账号照旧 403 MERCHANT_SCOPE_REQUIRED。",
         "x-permission": "amusement.safety_template.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -3499,7 +3501,7 @@
         ],
         "operationId": "getMetricDetail",
         "summary": "KPI统一指标明细(指标登记簿)",
-        "description": "统一明细端点(2026-07-18 拍板方案A): 按代码内指标登记簿(MetricRegistry)返回分页明细行+合计校验值+口径说明+数据截至时间, 保证「页面数字=明细合计」同源。口径铁律: 可加=区间求和; 比率=分子/分母(part 两页签); 余额=区间末值(取 to, from 不参与)。除本操作 x-permission 外, 服务端按登记项权限码二次校验(首批: revenue.ticket=analytics.dashboard.view; finance.recon_diff_count=finance.reconciliation.view; energy.total_electricity 与 energy.electricity_per_sqm=energy.reading.manage; finance.ar_balance=finance.ar_ap.view)。project_id/merchant_id 为预留维度参数, 首批平台口径指标不支持, 传入即 VALIDATION_FAILED。未登记 metric 亦为 VALIDATION_FAILED(fail-closed)。 M737：可触及项目取 analytics.dashboard.view 与登记项权限码两项的交集。登记了项目列的指标：平台管理员看全量，其余人只出可触及项目内的行与合计。没有项目列的指标：平台管理员与两项权限都经勾选了「可以查看全部项目」的角色持有的人看平台全量，其余人 403（PLATFORM_METRIC_PROJECT_FORBIDDEN）。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。 ROOT-04：另登记 revenue.thirdparty（第三方回流收入，登记项权限 analytics.dashboard.view，平台口径）、supply.received（采购到货，登记项权限 inventory.purchase_request.view，按项目列过滤）、risk.manual_backfill（补录数量，登记项权限 governance.supervisor_review.view，按项目列过滤）；supply.received 按商品及单位分列、summary_value 为空，另返回 group_columns（分组表头）与 groups（按商品及单位的合格接收、实到、拒收与到货次数，与明细同谓词），其余指标这两项为空。 第十八批 AL 段 240-R3（ENUM:192「结算状态 草稿、待复核、已确认、已调整、已归档」；第十八批裁决 54「通票流水（随所属月结单）」）：结算三指标（settlement.transaction_count、settlement.verified_amount、settlement.verified_count）明细行的「结算状态」列为 settlementState（五态派生值，同 listSettlementTransactions 的 settlement_state），不再返回流水原值 settlementStatus。",
+        "description": "统一明细端点(2026-07-18 拍板方案A): 按代码内指标登记簿(MetricRegistry)返回分页明细行+合计校验值+口径说明+数据截至时间, 保证「页面数字=明细合计」同源。口径铁律: 可加=区间求和; 比率=分子/分母(part 两页签); 余额=区间末值(取 to, from 不参与)。除本操作 x-permission 外, 服务端按登记项权限码二次校验(首批: revenue.ticket=analytics.dashboard.view; finance.recon_diff_count=finance.reconciliation.view; energy.total_electricity 与 energy.electricity_per_sqm=energy.reading.manage; finance.ar_balance=finance.ar_ap.view)。project_id/merchant_id 为预留维度参数, 首批平台口径指标不支持, 传入即 VALIDATION_FAILED。未登记 metric 亦为 VALIDATION_FAILED(fail-closed)。 M737：可触及项目取 analytics.dashboard.view 与登记项权限码两项的交集。登记了项目列的指标：平台管理员看全量，其余人只出可触及项目内的行与合计。没有项目列的指标：平台管理员与两项权限都经勾选了「可以查看全部项目」的角色持有的人看平台全量，其余人 403（PLATFORM_METRIC_PROJECT_FORBIDDEN）。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。 ROOT-04：另登记 revenue.thirdparty（第三方回流收入，登记项权限 analytics.dashboard.view，平台口径）、supply.received（采购到货，登记项权限 inventory.purchase_request.view，按项目列过滤）、risk.manual_backfill（补录数量，登记项权限 governance.supervisor_review.view，按项目列过滤）；supply.received 按商品及单位分列、summary_value 为空，另返回 group_columns（分组表头）与 groups（按商品及单位的合格接收、实到、拒收与到货次数，与明细同谓词），其余指标这两项为空。 第十八批 AL 段 240-R3（ENUM:192「结算状态 草稿、待复核、已确认、已调整、已归档」；第十八批裁决 54「通票流水（随所属月结单）」）：结算三指标（settlement.transaction_count、settlement.verified_amount、settlement.verified_count）明细行的「结算状态」列为 settlementState（五态派生值，同 listSettlementTransactions 的 settlement_state），不再返回流水原值 settlementStatus。 第十八批 DE 段 J462-38（PGM:686「客人的姓名与手机号默认脱敏」）：团体预订两指标（amusement.group_booking_count、amusement.group_reserved_capacity）明细的客户名称 customerName 对最高权限以外的账号打码，口径同 listAmusementGroupBookings。",
         "x-permission": "analytics.dashboard.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -4716,7 +4718,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "用于查询酒吧预约。持授权 U 盘密钥的最高权限本人看全部酒吧的订台，不按商户范围；其他人照旧按当前商户范围（第十八批裁决 71，第十八批 AU 段第 265 条 265-R1）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BY 段第 387 条 387-R1（第十八批裁决 81「每个分类都显示存档理由」）：每行另带 archive_reason（string，可为空），为存档时所填理由，取消存档后为空；单条返回的同类记录也带该键（值以列表读出为准）。"
+        "description": "用于查询酒吧预约。持授权 U 盘密钥的最高权限本人看全部酒吧的订台，不按商户范围；其他人照旧按当前商户范围（第十八批裁决 71，第十八批 AU 段第 265 条 265-R1）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BY 段第 387 条 387-R1（第十八批裁决 81「每个分类都显示存档理由」）：每行另带 archive_reason（string，可为空），为存档时所填理由，取消存档后为空；单条返回的同类记录也带该键（值以列表读出为准）。第十八批 DE 段第 461 条 461-R1（PGM:682「内部稽核可查看本综合体全部数据」）：不挂商户、又不是平台管理员与最高权限的账号（内部稽核、项目侧员工、外部审计）按本入口权限码可触及的项目列出（酒吧所属项目，同 listBarOrders 项目侧口径）；商户账号、平台管理员、最高权限读法不变。外部审计账号划定了数据时段的（见 setAuditDataWindow），只列建立时刻 created_at 在时段内的订台。"
       }
     },
     "/api/v1/bar/reservations/{id}/invitation": {
@@ -4919,7 +4921,7 @@
         ],
         "operationId": "listBarTables",
         "summary": "查询桌台或卡座",
-        "description": "台位列表随行返回 held_reservation_id：ROOT-03-R19（ENUM 第 100 行「一个台位同一时刻只能存在一笔有效预留（排他锁，不是展示标记）」）正被有效预留占着该台位的订台号，后台显示「已预留」，员工到店开台须带上它；没有为空。持授权 U 盘密钥的最高权限本人看全部酒吧的台位，不按商户范围；其他人照旧按当前商户范围（第十八批裁决 71，第十八批 AU 段第 265 条 265-R1）。",
+        "description": "台位列表随行返回 held_reservation_id：ROOT-03-R19（ENUM 第 100 行「一个台位同一时刻只能存在一笔有效预留（排他锁，不是展示标记）」）正被有效预留占着该台位的订台号，后台显示「已预留」，员工到店开台须带上它；没有为空。持授权 U 盘密钥的最高权限本人看全部酒吧的台位，不按商户范围；其他人照旧按当前商户范围（第十八批裁决 71，第十八批 AU 段第 265 条 265-R1）。第十八批 DE 段第 461 条 461-R1（PGM:682「内部稽核可查看本综合体全部数据」）：不挂商户、又不是平台管理员与最高权限的账号（内部稽核、项目侧员工、外部审计）按本入口权限码可触及的项目列出（酒吧所属项目，同 listBarOrders 项目侧口径）；商户账号、平台管理员、最高权限读法不变。卡座是资料，外审数据时段下照常显示。",
         "x-permission": "bar.table.view",
         "x-data-scope": "project-bar",
         "x-terminal-allowed": [
@@ -28976,7 +28978,7 @@
         ],
         "operationId": "listAmusementDevices",
         "summary": "查询游乐项目游乐设备",
-        "description": "第十八批 CF 段第 407 条 407-R1（BSM:1271「每台关键安全设备属于哪一种，须在设备台账中登记」）：设备记录另带 safety_class（critical 关键安全设备、auxiliary 辅助设备）与 dependency（关键安全设备的 dependent 依赖、independent 不依赖；辅助设备为空），两者是工程或安全复核通过后生效的分级，同时为空表示分级还没生效；分级申请与历史见 listAmusementDeviceClassChanges。",
+        "description": "第十八批 CF 段第 407 条 407-R1（BSM:1271「每台关键安全设备属于哪一种，须在设备台账中登记」）：设备记录另带 safety_class（critical 关键安全设备、auxiliary 辅助设备）与 dependency（关键安全设备的 dependent 依赖、independent 不依赖；辅助设备为空），两者是工程或安全复核通过后生效的分级，同时为空表示分级还没生效；分级申请与历史见 listAmusementDeviceClassChanges。第十八批 DE 段第 462 条 462-R2（PGM:682「内部稽核可查看本综合体全部数据」；第十八批裁决 71）：读闸同 listAmusementDeviceClassChanges、listAmusementDeviceStops——商户账号只读本商户的游乐项目，否则 403 CROSS_MERCHANT_FORBIDDEN；其余账号（含平台管理员、最高权限、内部稽核、项目侧员工、外部审计）须该游乐项目所属综合体在本入口权限码可触及范围内，否则 403 FORBIDDEN；其余账号读不存在的游乐项目 404 AMUSEMENT_PROJECT_NOT_FOUND，没有唯一综合体归属 409 AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED。设备台账属资料，外审数据时段下照常显示。",
         "x-permission": "amusement.device.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -28999,6 +29001,12 @@
             "$ref": "#/components/responses/Page"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -30130,6 +30138,7 @@
         ],
         "operationId": "reportRiskAlert",
         "summary": "上报统一风险预警",
+        "description": "第十八批 DE 段第 462 条补设计（第十八批裁决 71；同 411-R1）：预警商户取登录人的商户——挂商户的账号记本商户；平台管理员、最高权限与不挂商户的账号记空，不再 403 MERCHANT_SCOPE_REQUIRED。游乐事件登记的统一预警双写同走本操作。",
         "x-auth-context": "staff-token",
         "x-permission": "risk_alert.report",
         "x-data-scope": "platform",
@@ -31992,7 +32001,7 @@
         ],
         "operationId": "listBarTableSessions",
         "summary": "查询酒水台位会话列表",
-        "description": "持授权 U 盘密钥的最高权限本人看全部酒吧的开台会话，不按商户范围；其他人照旧按当前商户范围（第十八批裁决 71，第十八批 AU 段第 265 条 265-R1）。",
+        "description": "持授权 U 盘密钥的最高权限本人看全部酒吧的开台会话，不按商户范围；其他人照旧按当前商户范围（第十八批裁决 71，第十八批 AU 段第 265 条 265-R1）。第十八批 DE 段第 461 条 461-R1（PGM:682「内部稽核可查看本综合体全部数据」）：不挂商户、又不是平台管理员与最高权限的账号（内部稽核、项目侧员工、外部审计）按本入口权限码可触及的项目列出（酒吧所属项目，同 listBarOrders 项目侧口径）；商户账号、平台管理员、最高权限读法不变。外部审计账号划定了数据时段的（见 setAuditDataWindow），只列营业日 business_date 在时段内的开台会话。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.table_session.view",
         "x-data-scope": "project-bar-table",
@@ -32800,7 +32809,7 @@
         ],
         "operationId": "listBarBillMerchantRewards",
         "summary": "查询酒水账单产生的商户消费积分与成长值",
-        "description": "第十一批 TK-04-R5：从酒吧账单反查本单产生的商户消费积分与成长值记录（ENUM L77「从消费单据可以反查该单产生的积分与成长值记录」）；限本商户，不返回客人身份。第十八批 AY 段第 344 条 344-R1（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：最高权限读任一酒吧账单的记录，不核商户。",
+        "description": "第十一批 TK-04-R5：从酒吧账单反查本单产生的商户消费积分与成长值记录（ENUM L77「从消费单据可以反查该单产生的积分与成长值记录」）；限本商户，不返回客人身份。第十八批 AY 段第 344 条 344-R1（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：最高权限读任一酒吧账单的记录，不核商户。第十八批 DE 段第 461 条 461-R2（PGM:682「内部稽核可查看本综合体全部数据」）：不挂商户、又不是平台管理员与最高权限的账号（内部稽核、项目侧员工、外部审计），账单所属酒吧须在 bar.order.view 可触及的项目内，否则 403 CROSS_PROJECT_FORBIDDEN（所选项目不在本权限可触及的项目范围内）；商户账号读其他商户的账单照旧 403 CROSS_MERCHANT_FORBIDDEN；外审数据时段下随账单，不另筛。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.order.view",
         "x-data-scope": "project-bar-table",
@@ -33514,6 +33523,7 @@
         ],
         "operationId": "listAmusementIncidents",
         "summary": "查询游乐安全事件列表",
+        "description": "第十八批 DE 段第 462 条补设计（PGM:682「内部稽核可查看本综合体全部数据，外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 71、77）：平台管理员、最高权限看全部；商户账号只看本商户的；其余账号（内部稽核、不挂商户的项目侧员工、外部审计）按 amusement.incident.view 可触及的综合体列出（游乐项目所属综合体，同 listAmusementSafetyInspections；没有唯一综合体归属的游乐项目的事件不列；不挂商户又没有项目归属的 403 PROJECT_SCOPE_REQUIRED）。外部审计账号划定了数据时段的（见 setAuditDataWindow），只列发生时刻 occurred_at 在时段内的事件。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.incident.view",
         "x-data-scope": "project-amusement",
@@ -33542,7 +33552,7 @@
         ],
         "operationId": "createAmusementIncident",
         "summary": "上报游乐安全事件",
-        "description": "第十八批 CV 段第 444 条 444-R1（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」；BSM:1271「……辅助设备只停用该台设备本身……」）：incident_type 只收 accident（事故，不传即此）与 fault（设备故障），其他值 400 VALIDATION_FAILED（over_capacity 只由系统写）；fault 不带 device_id 即整个项目（库里为空），立即停止该项目新增核销（见 getAmusementOpenEligibility 的 PROJECT_FAULT_STOPPED；第十八批裁决 97⑩）。在幂等之前核：project_id 须是已登记的游乐项目，否则 404 PROJECT_NOT_FOUND；有商户范围的账号只能报本商户的项目，否则 403 CROSS_MERCHANT_FORBIDDEN；fault 带了 device_id 的须是该项目已登记的设备码，否则 404 DEVICE_NOT_FOUND。事件商户归属取项目所属商户，游乐项目号取 project_id。accident 的阻断（high）、重大（critical）照旧自动停运停售，自动暂停后经 approveAmusementIncidentReopen 由主管批准恢复营业（第十八批裁决 97⑭）；fault 不按严重度停运，停用范围按设备分级判（见 listAmusementDeviceStops、getAmusementOpenEligibility）。第十八批裁决 97⑪⑫⑬：fault 不分级，服务端记 high（客户端所带不采信），进统一异常表记 high；occurred_at 晚于登记 400 VALIDATION_FAILED（在幂等之前核）；可附现场照片、accident 可带关联设备。第十八批裁决 97⑨（答复 9「网页四样都能做」）：工作手机与后台网页都能登记，reported_channel 工作手机传 staff_work_phone、后台网页传 web。",
+        "description": "第十八批 CV 段第 444 条 444-R1（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」；BSM:1271「……辅助设备只停用该台设备本身……」）：incident_type 只收 accident（事故，不传即此）与 fault（设备故障），其他值 400 VALIDATION_FAILED（over_capacity 只由系统写）；fault 不带 device_id 即整个项目（库里为空），立即停止该项目新增核销（见 getAmusementOpenEligibility 的 PROJECT_FAULT_STOPPED；第十八批裁决 97⑩）。在幂等之前核：project_id 须是已登记的游乐项目，否则 404 PROJECT_NOT_FOUND；有商户范围的账号只能报本商户的项目，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（平台管理员、最高权限除外）须该游乐项目所属综合体在 amusement.incident.create 可触及范围内（含可跨项目角色勾选的综合体），否则 403 CROSS_PROJECT_FORBIDDEN（所选项目不在本权限可触及的项目范围内）；游乐项目没有唯一综合体归属 409 AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED（第十八批 DE 段第 462 条补设计；看-38；PGM:659）；fault 带了 device_id 的须是该项目已登记的设备码，否则 404 DEVICE_NOT_FOUND。事件商户归属取项目所属商户，游乐项目号取 project_id。accident 的阻断（high）、重大（critical）照旧自动停运停售，自动暂停后经 approveAmusementIncidentReopen 由主管批准恢复营业（第十八批裁决 97⑭）；fault 不按严重度停运，停用范围按设备分级判（见 listAmusementDeviceStops、getAmusementOpenEligibility）。第十八批裁决 97⑪⑫⑬：fault 不分级，服务端记 high（客户端所带不采信），进统一异常表记 high；occurred_at 晚于登记 400 VALIDATION_FAILED（在幂等之前核）；可附现场照片、accident 可带关联设备。第十八批裁决 97⑨（答复 9「网页四样都能做」）：工作手机与后台网页都能登记，reported_channel 工作手机传 staff_work_phone、后台网页传 web。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.incident.create",
         "x-data-scope": "project-amusement",
@@ -33678,6 +33688,7 @@
         ],
         "operationId": "addAmusementIncidentAction",
         "summary": "添加事件处置动作/流转状态",
+        "description": "在幂等之前核：事件不存在 404 INCIDENT_NOT_FOUND；商户账号只能处理本商户的事件，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（平台管理员、最高权限除外）须事件所在游乐项目所属综合体在 amusement.incident.process 可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN，游乐项目没有唯一综合体归属 409 AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED；已关闭或已取消 409 INCIDENT_CLOSED（第十八批 DE 段第 462 条补设计）。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.incident.process",
         "x-data-scope": "project-amusement",
@@ -33751,6 +33762,9 @@
           "403": {
             "$ref": "#/components/responses/Error"
           },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
@@ -33767,7 +33781,7 @@
         ],
         "operationId": "closeAmusementIncident",
         "summary": "关闭游乐安全事件",
-        "description": "2026-12-01 操作员答复判-5「三处都拦：不能自己确认自己」（最高权限除外）：关闭人取当前登录账号；关闭人是本单的登记人（reported_by_user_id），或在本单做过处理动作的人（事故处置记录的操作人，含改过登记设备的人，第十八批裁决 97⑮；批准恢复营业 reopen_approved 不算处理过本单，第十八批裁决 97⑭），409 SINGLE_HAND_CLOSE_FORBIDDEN（登记或处理过本单的人不能自己结案，须由其他人或最高权限关闭），事故不关；最高权限本人除外，可关闭自己登记、处理过的单，平台管理员不在例外内。",
+        "description": "2026-12-01 操作员答复判-5「三处都拦：不能自己确认自己」（最高权限除外）：关闭人取当前登录账号；关闭人是本单的登记人（reported_by_user_id），或在本单做过处理动作的人（事故处置记录的操作人，含改过登记设备的人，第十八批裁决 97⑮；批准恢复营业 reopen_approved 不算处理过本单，第十八批裁决 97⑭），409 SINGLE_HAND_CLOSE_FORBIDDEN（登记或处理过本单的人不能自己结案，须由其他人或最高权限关闭），事故不关；最高权限本人除外，可关闭自己登记、处理过的单，平台管理员不在例外内。在幂等之前核：事件不存在 404 INCIDENT_NOT_FOUND；商户账号只能关本商户的事件（403 CROSS_MERCHANT_FORBIDDEN）；不挂商户的账号（平台管理员、最高权限除外）须事件所在游乐项目所属综合体在 amusement.incident.close 可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN，游乐项目没有唯一综合体归属 409 AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED（第十八批 DE 段第 462 条补设计）。",
         "x-auth-context": "staff-token",
         "x-permission": "amusement.incident.close",
         "x-data-scope": "project-amusement",
@@ -33838,6 +33852,9 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
@@ -39179,7 +39196,7 @@
         ],
         "operationId": "getAmusementOverCapacityPolicy",
         "summary": "查询游乐项目超容处置策略",
-        "description": "第十八批 CF 段第 409 条 409-R1（BSM:1267「达到运营容量（软上限）时的处置方式可在后台配置为两种之一：「记录异常事件」（超过软上限即生成异常事件留痕，出厂默认）或「仅提示」（只在现场提示、不生成异常事件）；两种方式都不改变硬安全容量的阻断与自动停运」；DEC-R7-02）：返回运营容量 operating_capacity 与处置方式 disposal_mode（block_hard＝记录异常事件，出厂默认；warn_only＝仅提示，只在现场提示、不生成异常事件；两者都不改变硬上限阻断与自动停运）；未配置时返回禁用占位（operating_capacity=0、block_hard、enabled=false）。",
+        "description": "第十八批 CF 段第 409 条 409-R1（BSM:1267「达到运营容量（软上限）时的处置方式可在后台配置为两种之一：「记录异常事件」（超过软上限即生成异常事件留痕，出厂默认）或「仅提示」（只在现场提示、不生成异常事件）；两种方式都不改变硬安全容量的阻断与自动停运」；DEC-R7-02）：返回运营容量 operating_capacity 与处置方式 disposal_mode（block_hard＝记录异常事件，出厂默认；warn_only＝仅提示，只在现场提示、不生成异常事件；两者都不改变硬上限阻断与自动停运）；未配置时返回禁用占位（operating_capacity=0、block_hard、enabled=false）。第十八批 DE 段第 462 条 462-R2（PGM:682「内部稽核可查看本综合体全部数据」；第十八批裁决 71）：游乐项目不存在照旧 404 PROJECT_NOT_FOUND；读闸同 listAmusementDeviceClassChanges、listAmusementDeviceStops——商户账号只读本商户的游乐项目，否则 403 CROSS_MERCHANT_FORBIDDEN；其余账号（含平台管理员、最高权限、内部稽核、项目侧员工、外部审计）须该游乐项目所属综合体在本入口权限码可触及范围内，否则 403 FORBIDDEN，没有唯一综合体归属 409 AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED。超容策略属资料，外审数据时段下照常显示。",
         "x-permission": "amusement.over_capacity_policy.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -39203,6 +39220,9 @@
             "$ref": "#/components/responses/Error"
           },
           "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -41320,6 +41340,7 @@
         ],
         "operationId": "listAmusementInspectionTasks",
         "summary": "查询游乐巡检到期待办",
+        "description": "第十八批 DE 段第 462 条 462-R1（PGM:682「内部稽核可查看本综合体全部数据」；第十八批裁决 71）：最高权限看全部；不挂商户、又不是平台管理员的账号（内部稽核、项目侧员工、外部审计）按本入口权限码可触及的综合体列出（游乐项目所属综合体，同 listAmusementProjects；没有唯一综合体归属的游乐项目的记录不列）；商户账号与平台管理员读法不变。外部审计账号划定了数据时段的（见 setAuditDataWindow），只列时段内的记录，发生时间取到期时刻 due_at（任务由作业提前生成，到期才是业务发生）。",
         "x-permission": "amusement.safety_inspection.view",
         "x-data-scope": "project-amusement",
         "x-terminal-allowed": [
@@ -71998,7 +72019,7 @@
         ],
         "operationId": "uploadEvidenceAttachment",
         "summary": "上传证据照片/视频",
-        "description": "证据文件本地存储（同商品图片先例，不上云）；content_type 由服务端按扩展名判定，不信客户端自报。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.manage 与 evidence.attachment.create，并处于两者授权项目交集；绑定同时核验原附件及目标经销商，拒绝上传时不写文件。 dealer_overpayment用途凭证须绑定真实超收记录，同时满足经销到账核验与证据上传权限以及原收款订单真实项目范围。finance_refund仅在来源为dealer_order_refund时允许对应平台项目范围办理；其他来源见下文第十八批 AV 段 316-R1。文件须实际上传且来源绑定一致，登记元数据不能替代真实凭证。 本轮dealer_delivery、inventory_quarantine、facility_site_entry_report、ticket_sales_contract只能上传真实文件；禁止意向/绑定/完成元数据模拟上传，业务类型先去首尾空格再核验，按实际业务项目、货权及对应权限交集校验。 18F：business_type=manual_backfill（人工补录凭证，BSM 第 1642 行「微信截图、通话录音等」）另收语音 m4a/aac/mp3/amr/wav，且只能上传真实文件。 18Y：business_type=finance_reconciliation_difference（渠道对账单原件，ENUM:202「上传渠道提供的对账单原件」）照片、视频之外另收 pdf、xlsx、csv，这三种另要求客户端报的内容类型与扩展名一致（csv 另认 application/vnd.ms-excel），不符 400 VALIDATION_FAILED，不收 xlsm 等带宏格式；平台侧不带商户归属的员工也可上传。 第十八批 AL 段 253-R1（第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）」）：business_type=finance_locked_backfill（锁账补录原始凭证，上传时不带业务编号）同 finance_reconciliation_difference——收照片 jpg、jpeg、png、webp、heic，视频 mp4、mov、webm，另收 pdf、xlsx、csv（同样要求内容类型与扩展名一致），只能上传真实文件；不带商户归属的员工也可上传，merchant_id 记空。 第十八批 DH 段第 395 条 E1-R1（已-14③「必须上传合同或凭证」）：business_type=settlement_config_retro_application（追溯适用申请与对方结清登记的合同、对账单等凭证，上传时不带业务编号）同 finance_locked_backfill——照片、视频之外另收 pdf、xlsx、csv；不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧。 18I：工作手机（staff_work_phone）签名上传时，签名量第 6 行取部件规范串的 SHA-256——参数按名排序逐行 p:<名>=<值>，再文件按字段名排序逐行 f:<名>:<原文件名>:<文件字节 SHA-256>，换行连接；文件名用 ASCII；体积上限同不签名上传（Spring multipart 上限），不受 JSON 签名体 1MB 限制。 第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证，不带商户编号的账号也可上传，merchant_id 记空；商户账号照旧记本商户。第十八批 AV 段 316-R1（BSM:806「原路退回结果」；BSM:1673「所有数据默认按项目隔离」）：business_type=finance_refund 时，经销退款（dealer_order_refund）以外的全部来源（ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、bar_deposit_rejection、bar_scan_order_rejection）按退款所属项目与商户办理——须持 finance.refund.create 并可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN；商户账号只限本商户的退款，否则 403 CROSS_MERCHANT_FORBIDDEN（通用卡储值本金退款不挂商户，商户账号一律 403）。 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」）：business_type=inventory_variance 且带 business_id（盘点单编号）时，须同时持 inventory.stocktake.variance_record 与 evidence.attachment.create（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；附件 merchant_id 记上传人商户（不挂商户的记空）。不带 business_id 的照旧按商户判。",
+        "description": "证据文件本地存储（同商品图片先例，不上云）；content_type 由服务端按扩展名判定，不信客户端自报。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.manage 与 evidence.attachment.create，并处于两者授权项目交集；绑定同时核验原附件及目标经销商，拒绝上传时不写文件。 dealer_overpayment用途凭证须绑定真实超收记录，同时满足经销到账核验与证据上传权限以及原收款订单真实项目范围。finance_refund仅在来源为dealer_order_refund时允许对应平台项目范围办理；其他来源见下文第十八批 AV 段 316-R1。文件须实际上传且来源绑定一致，登记元数据不能替代真实凭证。 本轮dealer_delivery、inventory_quarantine、facility_site_entry_report、ticket_sales_contract只能上传真实文件；禁止意向/绑定/完成元数据模拟上传，业务类型先去首尾空格再核验，按实际业务项目、货权及对应权限交集校验。 18F：business_type=manual_backfill（人工补录凭证，BSM 第 1642 行「微信截图、通话录音等」）另收语音 m4a/aac/mp3/amr/wav，且只能上传真实文件。 18Y：business_type=finance_reconciliation_difference（渠道对账单原件，ENUM:202「上传渠道提供的对账单原件」）照片、视频之外另收 pdf、xlsx、csv，这三种另要求客户端报的内容类型与扩展名一致（csv 另认 application/vnd.ms-excel），不符 400 VALIDATION_FAILED，不收 xlsm 等带宏格式；平台侧不带商户归属的员工也可上传。 第十八批 AL 段 253-R1（第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）」）：business_type=finance_locked_backfill（锁账补录原始凭证，上传时不带业务编号）同 finance_reconciliation_difference——收照片 jpg、jpeg、png、webp、heic，视频 mp4、mov、webm，另收 pdf、xlsx、csv（同样要求内容类型与扩展名一致），只能上传真实文件；不带商户归属的员工也可上传，merchant_id 记空。 第十八批 DH 段第 395 条 E1-R1（已-14③「必须上传合同或凭证」）：business_type=settlement_config_retro_application（追溯适用申请与对方结清登记的合同、对账单等凭证，上传时不带业务编号）同 finance_locked_backfill——照片、视频之外另收 pdf、xlsx、csv；不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧。 18I：工作手机（staff_work_phone）签名上传时，签名量第 6 行取部件规范串的 SHA-256——参数按名排序逐行 p:<名>=<值>，再文件按字段名排序逐行 f:<名>:<原文件名>:<文件字节 SHA-256>，换行连接；文件名用 ASCII；体积上限同不签名上传（Spring multipart 上限），不受 JSON 签名体 1MB 限制。 第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证，不带商户编号的账号也可上传，merchant_id 记空；商户账号照旧记本商户。第十八批 AV 段 316-R1（BSM:806「原路退回结果」；BSM:1673「所有数据默认按项目隔离」）：business_type=finance_refund 时，经销退款（dealer_order_refund）以外的全部来源（ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、bar_deposit_rejection、bar_scan_order_rejection）按退款所属项目与商户办理——须持 finance.refund.create 并可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN；商户账号只限本商户的退款，否则 403 CROSS_MERCHANT_FORBIDDEN（通用卡储值本金退款不挂商户，商户账号一律 403）。 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」）：business_type=inventory_variance 且带 business_id（盘点单编号）时，须同时持 inventory.stocktake.variance_record 与 evidence.attachment.create（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；附件 merchant_id 记上传人商户（不挂商户的记空）。不带 business_id 的照旧按商户判。 第十八批 DE 段第 462 条补设计（补记一②、补记三；第十八批裁决 71、97⑪）：business_type=amusement_incident（游乐事件照片，上传时不带业务编号），商户账号照旧记本商户，平台管理员、最高权限与不挂商户的员工也可上传，merchant_id 记空（同 settlement_config_retro_application）；business_type=amusement_safety_inspection（游乐巡检证据），最高权限本人上传不按商户、merchant_id 记空，其余照旧按商户。两类回读照旧。",
         "x-permission": "evidence.attachment.create",
         "x-data-scope": "merchant",
         "x-terminal-allowed": [
@@ -129212,7 +129233,7 @@
     "authContextExtension": "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文",
     "requestBodyRule": "所有 P0 写接口必须使用字段级 requestBody schema，不得使用 GenericWrite 作为正式编码输入",
     "idempotencyRule": "x-idempotency-required=true 的接口必须校验 X-Idempotency-Key，并保证重试返回一致结果+全链路留痕",
-    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、员工、商户与客人账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、平面图导入任务（含候选明细）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。",
+    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、员工、商户与客人账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、平面图导入任务（含候选明细）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。",
     "terminalAllowedRule": "x-terminal-allowed 只能使用 unified-standards-baseline D5 的 10 个终端码加受控第十一端 dealer_portal（独立经销商 Web 门户，CG-11d）；设备能力写入 x-device-capability，服务端/监控调用写入 x-invocation-channel。",
     "authContextRule": "每个 operation 必须显式声明 x-auth-context，允许值为 public、staff-token、customer-token、device-credential、open-app-credential、webhook-signature；不得用 x-permission 或 x-data-scope 代替认证上下文。"
   },
