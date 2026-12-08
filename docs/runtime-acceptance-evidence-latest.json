@@ -8,14 +8,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-08T07:08:06.525Z",
+  "generated_at": "2026-12-08T08:59:33.613Z",
   "git": {
-    "head": "df3a67334d2f13959bdca927921c19579acf6ad3",
-    "head_short": "df3a67334",
-    "branch": "feature/business-code-batch123-20261106",
+    "head": "e4c315fa0de204de1aa9b4c4d0b46e6d6845b25d",
+    "head_short": "e4c315fa0",
+    "branch": "feature/business-code-batch124-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "df0b88217a2799089ae9eefba5be983528bcdfedc422f420939bd5a806e6eb35",
-    "source_fingerprint_file_count": 3899,
+    "source_fingerprint": "b51467925203f95623b051e8ebe5239079503dda3227baa970b6455327b1f0c8",
+    "source_fingerprint_file_count": 3903,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -50,12 +50,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 776,
-    "tests": 8121,
+    "suites": 779,
+    "tests": 8128,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-08T07:06:14.853Z",
+    "latest_mtime": "2026-12-08T08:57:41.024Z",
     "passed": true
   },
   "web_unit_source": {
@@ -342,6 +342,7 @@
       "apps/web/src/admin/pages/RiskLevelFourTiers.test.tsx",
       "apps/web/src/admin/pages/RowDetailDrawer.test.tsx",
       "apps/web/src/admin/pages/ServiceOrdersPage.delete.test.tsx",
+      "apps/web/src/admin/pages/ServiceOrdersPage.feedraft433.test.tsx",
       "apps/web/src/admin/pages/ServiceOrdersPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/ServiceOrdersPage.kpi.test.tsx",
       "apps/web/src/admin/pages/ServiceOrdersPage.robustness.test.tsx",
@@ -457,8 +458,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 396,
-    "test_count_from_source": 2268
+    "file_count": 397,
+    "test_count_from_source": 2274
   },
   "web_build": {
     "dist_index_exists": true,
@@ -479,15 +480,15 @@
     "asset_count": 179,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-Dar1-kmF.js",
+        "path": "apps/web/dist/assets/main-BFErfHg7.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-08T07:06:24.768Z"
+        "mtime": "2026-12-08T08:57:50.717Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-08T07:06:24.770Z"
+      "mtime": "2026-12-08T08:57:50.721Z"
     },
     "no_main_bundle_warning_expected": true
   },

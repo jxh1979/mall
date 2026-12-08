@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.33",
+    "version": "V1.34",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -279,6 +279,7 @@
         ],
         "operationId": "updatePermissionTemplate",
         "summary": "修改权限模板",
+        "description": "第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：本次新增的授予权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人修改的除外，不经审批、直接生效。",
         "x-permission": "access.permission_template.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -329,7 +330,7 @@
         ],
         "operationId": "applyPermissionTemplate",
         "summary": "应用权限模板",
-        "description": "第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：所套模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external）时，各目标账号须已划定外审数据时段（见 setAuditDataWindow），缺的逐个列出用户名，409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不套用；在模板可套给目标的判定之后、写套用行之前判。",
+        "description": "第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：所套模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external）时，各目标账号须已划定外审数据时段（见 setAuditDataWindow），缺的逐个列出用户名，409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不套用；在模板可套给目标的判定之后、写套用行之前判。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：模板含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人套用的（含外部审计模板 tpl_auditor_external）不经审批、直接生效，外审数据时段、授出不超本人权限等其余闸照旧。",
         "x-permission": "access.permission_template.apply",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -370,6 +371,7 @@
         "x-auth-context": "staff-token",
         "x-failure-codes": [
           "GRANT_EXCEEDS_OWN_PERMISSIONS",
+          "GRANT_REQUIRES_APPROVAL",
           "AUDIT_DATA_WINDOW_REQUIRED"
         ]
       }
@@ -649,7 +651,7 @@
         ],
         "operationId": "createTemporaryGrant",
         "summary": "临时授权",
-        "description": "第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external）而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不发授权；在目标账号范围判定之后判。临时权限申请审批通过后的落地不再判（建单时已判，见 createAccessGrantRequest）。",
+        "description": "第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external）而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不发授权；在目标账号范围判定之后判。临时权限申请审批通过后的落地不再判（建单时已判，见 createAccessGrantRequest）。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所授权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人发起的除外，不经审批、直接生效。",
         "x-permission": "access.temporary_grant.create",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -47390,6 +47392,7 @@
         ],
         "operationId": "assignUserRole",
         "summary": "为用户分配角色",
+        "description": "第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所装配角色含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人装配的除外，不经审批、直接生效。",
         "x-permission": "access.role.assign",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -47993,7 +47996,7 @@
         ],
         "operationId": "setUserPermissionOverrides",
         "summary": "设置员工单独授予或显式拒绝",
-        "description": "第十八批 AE 段第 201 条 201-R5（PGM:661「最终权限 = 角色权限 + 基础模板 + 有效临时模板 + 员工单独授予 − 显式拒绝；显式拒绝优先级最高。」）：写员工级覆盖。effect=deny 写显式拒绝，立即生效、不设审批，但其他人不能给最高权限账号设显式拒绝（403 MASTER_AUTHORITY_DENY_FORBIDDEN，最高权限本人可以给自己设）；effect=grant 写单独授予，与直接装配同口径：须审批的高危码 403 GRANT_REQUIRES_APPROVAL（改走授权申请 user_permission_grant），操作人只临时或单次持有、或不持有的码 403 GRANT_EXCEEDS_OWN_PERMISSIONS。effect 只能是 grant 或 deny、permission_codes 不能为空或含空码，否则 400 VALIDATION_FAILED；未登记的权限码 400 UNKNOWN_PERMISSION；路径用户编号超过 64 字 400 VALIDATION_FAILED；目标账号不存在 404 USER_NOT_FOUND；目标不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN。reason 为空时以 operator_note 作覆盖理由。成功记 access.user_permission_override.set（效果、权限码、理由与 operator_note 原文），返回目标员工的有效权限；任一步失败记 access.user_permission_override.set_failed。",
+        "description": "第十八批 AE 段第 201 条 201-R5（PGM:661「最终权限 = 角色权限 + 基础模板 + 有效临时模板 + 员工单独授予 − 显式拒绝；显式拒绝优先级最高。」）：写员工级覆盖。effect=deny 写显式拒绝，立即生效、不设审批，但其他人不能给最高权限账号设显式拒绝（403 MASTER_AUTHORITY_DENY_FORBIDDEN，最高权限本人可以给自己设）；effect=grant 写单独授予，与直接装配同口径：须审批的高危码 403 GRANT_REQUIRES_APPROVAL（改走授权申请 user_permission_grant；持授权 U 盘密钥的最高权限本人发起的除外，不经审批，第十八批 CZ 段第 447 条 447-R1），操作人只临时或单次持有、或不持有的码 403 GRANT_EXCEEDS_OWN_PERMISSIONS。effect 只能是 grant 或 deny、permission_codes 不能为空或含空码，否则 400 VALIDATION_FAILED；未登记的权限码 400 UNKNOWN_PERMISSION；路径用户编号超过 64 字 400 VALIDATION_FAILED；目标账号不存在 404 USER_NOT_FOUND；目标不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN。reason 为空时以 operator_note 作覆盖理由。成功记 access.user_permission_override.set（效果、权限码、理由与 operator_note 原文），返回目标员工的有效权限；任一步失败记 access.user_permission_override.set_failed。",
         "x-failure-codes": [
           "VALIDATION_FAILED",
           "UNKNOWN_PERMISSION",
@@ -55328,7 +55331,7 @@
         ],
         "operationId": "draftServiceCatalogFeeChange",
         "summary": "提交服务目录项管理费变更草案(指定生效日)",
-        "description": "TK-23-R3(ENUM L291 / BSM L1127「配置主体与审批、出厂默认值、变更版本化与指定生效日、单据下单时锁定费率版本……一律比照销售提成的对应规则执行」):已有目录项的管理费不再直接保存生效,改为提交草案(拟改模式/数值 + 生效日,生效日不得早于当日营业日),由他人复核转正;区间校验同 upsertServiceCatalogItem(percent 0..10000 bp、fixed 0..price_cent,越界 400 VALIDATION_FAILED)。同一 idempotency_key 同体重放返回第一次结果、异体 409。",
+        "description": "TK-23-R3(ENUM L291 / BSM L1127「配置主体与审批、出厂默认值、变更版本化与指定生效日、单据下单时锁定费率版本……一律比照销售提成的对应规则执行」):已有目录项的管理费不再直接保存生效,改为提交草案(拟改模式/数值 + 生效日,生效日不得早于当日营业日),由他人复核转正;持授权 U 盘密钥的最高权限本人提交的即转正(第十八批 CZ 段第 433 条 433-R1,BSM:521、BSM:576、第十八批裁决 74)——同一事务记本人为复核人(next_approved_by)、留痕 service.catalog.fee_activated、向受影响方通告并留痕 service.catalog.fee_change_notified,不建待复核状态,生效日校验照旧,自所填生效营业日起由下单路径翻为新版本;区间校验同 upsertServiceCatalogItem(percent 0..10000 bp、fixed 0..price_cent,越界 400 VALIDATION_FAILED)。同一 idempotency_key 同体重放返回第一次结果、异体 409。",
         "x-permission": "service.catalog.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -55419,7 +55422,7 @@
         ],
         "operationId": "activateServiceCatalogFeeDraft",
         "summary": "复核转正服务目录项管理费草案(差人)",
-        "description": "TK-23-R3 比照销售提成 activateDraft:起草人不得自审(403 SELF_APPROVAL_FORBIDDEN);转正只标记复核人,草案自指定生效营业日起由下单路径翻为新版本(fee_version+1、清空草案),之前下的单仍按下单时锁定的版本分账;转正时向该目录项近 90 天履约人与所属酒吧联系人通告并留痕 service.catalog.fee_change_notified。",
+        "description": "TK-23-R3 比照销售提成 activateDraft:起草人不得自审(403 SELF_APPROVAL_FORBIDDEN);持授权 U 盘密钥的最高权限本人提交的草案在提交时即已转正(见 draftServiceCatalogFeeChange,第十八批 CZ 段第 433 条 433-R1,BSM:576),对已复核草案调本操作原样返回该目录项、不重复留痕与通告;转正只标记复核人,草案自指定生效营业日起由下单路径翻为新版本(fee_version+1、清空草案),之前下的单仍按下单时锁定的版本分账;转正时向该目录项近 90 天履约人与所属酒吧联系人通告并留痕 service.catalog.fee_change_notified。",
         "x-permission": "service.catalog.approve",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -82879,7 +82882,7 @@
         ],
         "operationId": "submitAmusementBusinessDayConfig",
         "summary": "提交综合体游乐营业日最高权限审批",
-        "description": "同一综合体统一所在地IANA时区与日切小时，必须完整提供上下限和未来生效时间；复用组织链及USB最高权限终审。批准迟于拟生效时点记expired并需重新提交，不回写历史。审批原件保存旧版及新配置完整快照；附件业务权限与evidence权限分别核对项目范围。重放前与锁后均核当前权限。后台Web交付，其他终端仍受统一终端控制与设备准入约束。第十八批第1条：须同时提交闭店小时及其上下限（出厂起点10时、闭店7时）；本综合体非酒吧钱账也按这一套营业日归集。",
+        "description": "同一综合体统一所在地IANA时区与日切小时，必须完整提供上下限和未来生效时间；复用组织链及USB最高权限终审。批准迟于拟生效时点记expired并需重新提交，不回写历史。审批原件保存旧版及新配置完整快照；附件业务权限与evidence权限分别核对项目范围。重放前与锁后均核当前权限。后台Web交付，其他终端仍受统一终端控制与设备准入约束。第十八批第1条：须同时提交闭店小时及其上下限（出厂起点10时、闭店7时）；本综合体非酒吧钱账也按这一套营业日归集。第十八批 CZ 段第 434 条 434-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：持授权 U 盘密钥的最高权限本人提交的不进审批、直接批准（status=approved、review_id 为空、decided_by 为本人），到生效时点启用，留痕 amusement.business_day.submitted 与 amusement.business_day.decided（元数据 master_self_initiated=true）；同一综合体同一生效时点已有已批准版本 409 AMUSEMENT_BUSINESS_DAY_VERSION_CONFLICT。",
         "x-permission": "amusement.business_day.manage",
         "x-data-scope": "project",
         "x-auth-context": "staff-token",
@@ -83211,7 +83214,7 @@
         ],
         "operationId": "submitBarBusinessDayConfig",
         "summary": "提交酒吧营业日最高权限审批",
-        "description": "第十八批第1条（ENUM:187「调整须最高权限审批并留痕，出厂默认起点为上午10:00、闭店为次日07:00，须同时配置上下限」）：按酒吧提交起点与闭店小时及各自上下限和未来生效时间，进入最高权限审批；批准迟于拟生效时点记expired并需重新提交，只影响未来、不回改历史。未配置的酒吧按出厂起点10时。商户限定授权不能提交。后台Web交付，其他终端仍受统一终端控制与设备准入约束。",
+        "description": "第十八批第1条（ENUM:187「调整须最高权限审批并留痕，出厂默认起点为上午10:00、闭店为次日07:00，须同时配置上下限」）：按酒吧提交起点与闭店小时及各自上下限和未来生效时间，进入最高权限审批；批准迟于拟生效时点记expired并需重新提交，只影响未来、不回改历史。未配置的酒吧按出厂起点10时。商户限定授权不能提交。后台Web交付，其他终端仍受统一终端控制与设备准入约束。第十八批 CZ 段第 434 条 434-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：持授权 U 盘密钥的最高权限本人提交的不进审批、直接批准（status=approved、review_id 为空、decided_by 为本人），到生效时点启用，留痕 bar.business_day.submitted 与 bar.business_day.decided（元数据 master_self_initiated=true）；同一酒吧同一生效时点已有已批准版本 409 BAR_BUSINESS_DAY_VERSION_CONFLICT。",
         "x-permission": "bar.business_day.manage",
         "x-data-scope": "project",
         "x-auth-context": "staff-token",
@@ -93144,7 +93147,7 @@
         ],
         "operationId": "downloadEditableExportCopy",
         "summary": "下载导出文件可编辑版（一次批准发放一次）",
-        "description": "第 23 条 23-R4（PGM:687「经最高权限审批后发放，可编辑版同样带密码与暗纹并逐次留痕」）：登录即可，只能下载本人导出的文件的可编辑版（不是本人导出的或不存在 403 EXPORT_NOT_OWNED）。review_id 须是本人为这份导出申请、已经最高权限批准的复核单，否则 409 EDITABLE_EXPORT_NOT_APPROVED；一次批准发放一次（M007-A-01「一次批准只放行一次」），已发放过 409 EDITABLE_EXPORT_ALREADY_ISSUED，再要须另行申请。按原导出的导出类型与筛选条件、以申请人当前的查看范围重取数据（审批即授权，不再要导出权限：月度对比按 analytics.dashboard.view＋全平台口径，应收应付台账按 finance.ar_ap.view 的范围，操作留痕按 audit.operation_log.view，开票清单按 settlement.invoice.view），生成新的带打开密码、带暗纹的 PDF，只放开复制与修改（不可编辑版的其余保护照旧）；落新的导出记录 export_files（editable＝true、source_export_id＝原导出、review_id＝复核单，导出人、时间、设备、网络照常记），打开密码到「我的导出」查看。没有已登记的设备编号 409 DEVICE_NOT_REGISTERED（请重新登录）。成功写审计 security.export.editable_downloaded。不加 @GuardedAction。",
+        "description": "第 23 条 23-R4（PGM:687「经最高权限审批后发放，可编辑版同样带密码与暗纹并逐次留痕」）：登录即可，只能下载本人导出的文件的可编辑版（不是本人导出的或不存在 403 EXPORT_NOT_OWNED）。review_id 须是本人为这份导出申请、已经最高权限批准的复核单（不带的 400 VALIDATION_FAILED，最高权限本人除外，见下），否则 409 EDITABLE_EXPORT_NOT_APPROVED；一次批准发放一次（M007-A-01「一次批准只放行一次」），已发放过 409 EDITABLE_EXPORT_ALREADY_ISSUED，再要须另行申请。按原导出的导出类型与筛选条件、以申请人当前的查看范围重取数据（审批即授权，不再要导出权限：月度对比按 analytics.dashboard.view＋全平台口径，应收应付台账按 finance.ar_ap.view 的范围，操作留痕按 audit.operation_log.view，开票清单按 settlement.invoice.view），生成新的带打开密码、带暗纹的 PDF，只放开复制与修改（不可编辑版的其余保护照旧）；落新的导出记录 export_files（editable＝true、source_export_id＝原导出、review_id＝复核单（最高权限本人不经申请的为空），导出人、时间、设备、网络照常记），打开密码到「我的导出」查看。没有已登记的设备编号 409 DEVICE_NOT_REGISTERED（请重新登录）。成功写审计 security.export.editable_downloaded。第十八批 CZ 段第 434 条 434-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：持授权 U 盘密钥的最高权限本人下载自己导出的文件的可编辑版不带 review_id、不经申请与审批，每次下载都按上述口径生成新文件并逐次留痕 security.export.editable_downloaded（元数据 master_self_initiated=true，不带 review_id），不设一次一发。不加 @GuardedAction。",
         "x-auth-context": "staff-token",
         "x-permission": "authenticated",
         "x-data-scope": "self",
@@ -93169,12 +93172,12 @@
           {
             "name": "review_id",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "maxLength": 64
             },
-            "description": "已经最高权限批准的可编辑版申请复核单号。"
+            "description": "已经最高权限批准的可编辑版申请复核单号；持授权 U 盘密钥的最高权限本人下载自己导出的可编辑版时不带（第十八批 CZ 段第 434 条 434-R3）。"
           }
         ],
         "responses": {
@@ -122965,7 +122968,7 @@
               "null"
             ],
             "maxLength": 255,
-            "description": "最高权限审批单编号"
+            "description": "最高权限审批单编号；持授权 U 盘密钥的最高权限本人提交即批准的为空"
           },
           "reason": {
             "type": "string",
@@ -123255,7 +123258,7 @@
               "null"
             ],
             "maxLength": 255,
-            "description": "最高权限审批单编号"
+            "description": "最高权限审批单编号；持授权 U 盘密钥的最高权限本人提交即批准的为空"
           },
           "reason": {
             "type": "string",

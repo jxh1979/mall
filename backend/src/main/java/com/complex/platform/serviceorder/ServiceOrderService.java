@@ -1,6 +1,6 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -122,7 +122,7 @@ public class ServiceOrderService {
         return saved;
     }
 
-    /** TK-23-R3:管理费变更草案(拟改模式/数值 + 指定生效日 ≥ 当日 bar 营业日);区间校验同保存;起草人留痕,待他人复核。
+    /** TK-23-R3:管理费变更草案(拟改模式/数值 + 指定生效日 ≥ 当日 bar 营业日);区间校验同保存;起草人留痕,待他人复核(最高权限本人提交即转正,433-R1)。
      *  复核 authz M4(PGM L303):草案写入走 IdempotencyService——同号同体重放返回第一次结果,不得把已有复核人抹成 NULL。 */
     public ServiceCatalogItemRecord draftFeeChange(String id, com.complex.platform.serviceorder.dto.ServiceCatalogFeeDraftRequest request) {
         return withFailureAudit("service.catalog.fee_draft_failed", "service.catalog.manage", "service_catalog_item", id,
@@ -152,6 +152,12 @@ public class ServiceOrderService {
         auditEventService.recordSuccess("service.catalog.fee_drafted", "service.catalog.manage",
                 "service_catalog_item", id, null, request.idempotencyKey(),
                 Map.of("mgmt_fee_mode", feeMode, "mgmt_fee_value", feeValue, "effective_from", request.effectiveFrom().toString()));
+        var drafted = repository.findCatalogItem(id).orElseThrow();
+        // 第十八批 CZ 段第 433 条 433-R1（汇合 J433-02 改口径；BSM:521「先存为草案、经高敏权限“转正”审批通过后按指定日期生效」；
+        // BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：
+        // 最高权限本人提交即转正——同在本幂等事务内记本人为复核人、留痕 fee_activated、通告受影响方；到所填生效日由下单路径照旧翻版本。
+        if (!isMaster()) return drafted;
+        markFeeDraftApproved(drafted, actor == null ? null : actor.id(), request.idempotencyKey());
         return repository.findCatalogItem(id).orElseThrow();
     }
 
@@ -172,14 +178,19 @@ public class ServiceOrderService {
             if (actor != null && actor.id() != null && actor.id().equals(item.nextRequestedBy())) {
                 throw ApiException.forbidden("SELF_APPROVAL_FORBIDDEN", "管理费草案须由起草人以外的人复核转正");
             }
-            repository.approveFeeDraft(id, actor == null ? null : actor.id());
-            auditEventService.recordSuccess("service.catalog.fee_activated", "service.catalog.approve",
-                    "service_catalog_item", id, null, idempotencyKey,
-                    Map.of("mgmt_fee_mode", item.nextMgmtFeeMode(), "mgmt_fee_value", item.nextMgmtFeeValue(),
-                            "effective_from", item.nextEffectiveFrom().toString(), "fee_version_next", item.feeVersion() + 1));
-            notifyFeeChange(item);
+            markFeeDraftApproved(item, actor == null ? null : actor.id(), idempotencyKey);
             return repository.findCatalogItem(id).orElseThrow();
         });
+    }
+
+    /** 转正三步：记复核人、留痕 fee_activated、通告受影响方。activateFeeDraft 与第 433 条 433-R1 最高权限本人提交即转正共用；item 须已带草案字段。 */
+    private void markFeeDraftApproved(ServiceCatalogItemRecord item, String approverId, String idempotencyKey) {
+        repository.approveFeeDraft(item.id(), approverId);
+        auditEventService.recordSuccess("service.catalog.fee_activated", "service.catalog.approve",
+                "service_catalog_item", item.id(), null, idempotencyKey,
+                Map.of("mgmt_fee_mode", item.nextMgmtFeeMode(), "mgmt_fee_value", item.nextMgmtFeeValue(),
+                        "effective_from", item.nextEffectiveFrom().toString(), "fee_version_next", item.feeVersion() + 1));
+        notifyFeeChange(item);
     }
 
     /** 通告受影响方(复用 notification 现有发送口),留痕 fee_change_notified。操作员裁决 2026-10-20 第三轮第 8 条「可接该服务的履约人

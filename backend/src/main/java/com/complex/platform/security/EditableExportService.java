@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.security;
 
 import static com.complex.platform.common.Strings.requireText;
@@ -14,6 +14,7 @@ import com.complex.platform.governance.review.SupervisorReviewRepository;
 import com.complex.platform.governance.review.SupervisorReviewService;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -101,18 +102,30 @@ public class EditableExportService {
     public ExportFileService.ExportFile issue(String exportFileId, String reviewId) {
         ExportFileService.Owned source = exports.owned(exportFileId);
         String me = authorization.currentActor().id();
-        SupervisorReviewDecisionRecord review = reviewRepository.findSupervisorReviewById(requireText(reviewId, "review_id"))
-                .filter(found -> ACTION.equals(found.actionType()) && OBJECT_TYPE.equals(found.objectType())
-                        && source.id().equals(found.objectId()) && me.equals(found.initiatedBy()) && "approved".equals(found.reviewStatus()))
-                .orElseThrow(() -> ApiException.conflict("EDITABLE_EXPORT_NOT_APPROVED", "这份导出的可编辑版申请还没有经最高权限批准"));
-        if (!reviewRepository.markSupervisorReviewReleased(review.reviewId(), me, Instant.now())) {
-            throw ApiException.conflict("EDITABLE_EXPORT_ALREADY_ISSUED", "这次批准的可编辑版已发放过，再要须另行申请");
+        // 第十八批 CZ 段第 434 条 434-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人下载自己导出的
+        // 可编辑版不带复核单、不经申请与审批，每次下载逐次留痕（没有批准可消耗，不设一次一发）；其余照旧核复核单、一次批准发放一次。
+        boolean master = (reviewId == null || reviewId.isBlank()) && authorization.isMasterAuthority(authorization.currentActor());
+        String approvedReviewId = null;
+        if (!master) {
+            SupervisorReviewDecisionRecord review = reviewRepository.findSupervisorReviewById(requireText(reviewId, "review_id"))
+                    .filter(found -> ACTION.equals(found.actionType()) && OBJECT_TYPE.equals(found.objectType())
+                            && source.id().equals(found.objectId()) && me.equals(found.initiatedBy()) && "approved".equals(found.reviewStatus()))
+                    .orElseThrow(() -> ApiException.conflict("EDITABLE_EXPORT_NOT_APPROVED", "这份导出的可编辑版申请还没有经最高权限批准"));
+            if (!reviewRepository.markSupervisorReviewReleased(review.reviewId(), me, Instant.now())) {
+                throw ApiException.conflict("EDITABLE_EXPORT_ALREADY_ISSUED", "这次批准的可编辑版已发放过，再要须另行申请");
+            }
+            approvedReviewId = review.reviewId();
         }
         ExportFileService.Table table = sources.get(source.exportType()).viewTable(source.filters());
         ExportFileService.ExportFile file = exports.create(source.exportType(), table.title(), table.filters(), table.columns(), table.rows(),
-                true, source.id(), review.reviewId());
-        audit.recordSuccess("security.export.editable_downloaded", ACTION, OBJECT_TYPE, file.id(), null, null,
-                Map.of("source_export_id", source.id(), "review_id", review.reviewId(), "row_count", table.rows().size()));
+                true, source.id(), approvedReviewId);
+        Map<String, Object> metadata = new LinkedHashMap<>(Map.of("source_export_id", source.id(), "row_count", table.rows().size()));
+        if (master) {
+            metadata.put("master_self_initiated", true);
+        } else {
+            metadata.put("review_id", approvedReviewId);
+        }
+        audit.recordSuccess("security.export.editable_downloaded", ACTION, OBJECT_TYPE, file.id(), null, null, metadata);
         return file;
     }
 

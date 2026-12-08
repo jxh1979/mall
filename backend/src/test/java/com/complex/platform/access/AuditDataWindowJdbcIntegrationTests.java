@@ -152,9 +152,9 @@ class AuditDataWindowJdbcIntegrationTests {
         setWindow(master(), vendor, "2026-01-01", "2026-12-31").andExpect(status().isOk());
         applyAuditTemplate(copy, vendor).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM permission_template_applications WHERE target_id = ?", Long.class, vendor)).isPositive();
-        // 外部审计模板本身划定后过了本闸（其后被既有的须审批码闸 GRANT_REQUIRES_APPROVAL 拦，与本条无关）
-        assertThat(applyAuditTemplate("tpl_auditor_external", vendor).andReturn().getResponse().getContentAsString())
-                .doesNotContain("AUDIT_DATA_WINDOW_REQUIRED");
+        // 外部审计模板本身划定后过了本闸；最高权限本人套用不过须审批码闸、直接生效（第 447 条 447-R1，BSM:576「持授权 U 盘密钥的最高权限本人
+        // 发起的操作，不需要经过任何审批。」；操作员 2026-12-01「他不需要任何人批准，可以直接操作」）。非最高权限照旧 403 GRANT_REQUIRES_APPROVAL。
+        applyAuditTemplate("tpl_auditor_external", vendor).andExpect(status().isOk());
 
         String positioned = "usr_adw_posvendor_" + s;
         staffs.staff(positioned, "outsourced_vendor", p1, null);

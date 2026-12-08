@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,6 +71,7 @@ import org.springframework.transaction.annotation.Transactional;
 class EditableExportJdbcIntegrationTests {
 
     private static final KeyPair MASTER_KEY_PAIR = generateMasterKeyPair();
+    private static final String MASTER_USER_ID = com.complex.platform.auth.SessionIssuer.MASTER_USER_ID;
 
     static {
         System.setProperty("java.awt.headless", "true");
@@ -189,6 +190,38 @@ class EditableExportJdbcIntegrationTests {
         // 可编辑版本身不再申请可编辑版
         requestEditable(exporter, (String) row.get("id"), "再加工", "某某").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("EXPORT_ALREADY_EDITABLE"));
+    }
+
+    /**
+     * 第十八批 CZ 段第 434 条 434-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；PGM:687 可编辑版「经最高权限审批后发放」）：
+     * 最高权限本人对自己的导出不带复核单直接下载可编辑版，不进审批、逐次留痕；普通导出人不带复核单仍 400。修复前最高权限也 400，断言红。
+     */
+    @Test
+    void masterDownloadsOwnEditableCopyWithoutRequest434() throws Exception {
+        Session master = masterLogin();
+        List<String> before = jdbc.queryForList("SELECT id FROM export_files WHERE exporter_id = ?", String.class, MASTER_USER_ID);
+        mockMvc.perform(get("/api/v1/analytics/reports/monthly-export?month=2026-07").cookie(master.cookies())
+                .header("X-Terminal-Type", "web")).andExpect(status().isOk());
+        String source = jdbc.queryForList("SELECT id FROM export_files WHERE exporter_id = ? AND NOT editable", String.class, MASTER_USER_ID)
+                .stream().filter(id -> !before.contains(id)).findFirst().orElseThrow();
+
+        MockHttpServletResponse copy = mockMvc.perform(get("/api/v1/security/export-files/" + source + "/editable-copy")
+                .cookie(master.cookies()).header("X-Terminal-Type", "web")).andExpect(status().isOk()).andReturn().getResponse();
+
+        assertThat(copy.getContentType()).isEqualTo(MediaType.APPLICATION_PDF_VALUE);
+        Map<String, Object> row = jdbc.queryForMap("SELECT id, review_id FROM export_files WHERE source_export_id = ? AND editable", source);
+        assertThat(row.get("review_id")).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = 'security.export.editable_downloaded' AND business_id = ?"
+                + " AND metadata->>'master_self_initiated' = 'true'", Integer.class, row.get("id"))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM supervisor_review_decisions WHERE object_id = ?", Integer.class, source)).isZero();
+
+        // 对照：普通导出人对本人导出不带复核单下载仍 400 VALIDATION_FAILED，不新增可编辑版
+        Session exporter = webLogin("exporter");
+        String own = exportMonthlyReport(exporter);
+        mockMvc.perform(get("/api/v1/security/export-files/" + own + "/editable-copy").cookie(exporter.cookies()).header("X-Terminal-Type", "web"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM export_files WHERE source_export_id = ?", Integer.class, own)).isZero();
     }
 
     @Test
