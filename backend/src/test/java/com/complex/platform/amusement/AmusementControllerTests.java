@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 package com.complex.platform.amusement;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -425,12 +425,14 @@ class AmusementControllerTests {
     }
 
     // ---------- XM-009（PGM-1.15.2.c2 / c3）：团体预订列表 / 创建 / 审批 / 释放响应只出脱敏联系人手机号，不见明文 ----------
+    // J462-38（PGM:686）：四个出口的客户名称对不挂商户、非最高权限的账号（此处 mock 授权）只留首字打码。
     @org.junit.jupiter.api.Test
     void groupBookingResponsesReturnMaskedContactPhone() throws Exception {
         mockMvc.perform(get("/api/v1/amusement/group-bookings").with(user("amusement").roles("P0_SMOKE")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].id").value("group_booking_1"))
-                .andExpect(jsonPath("$.data.items[0].contact_phone").value("138****0000"));
+                .andExpect(jsonPath("$.data.items[0].contact_phone").value("138****0000"))
+                .andExpect(jsonPath("$.data.items[0].customer_name").value("C**"));
         for (String path : List.of("/api/v1/amusement/group-bookings",
                 "/api/v1/amusement/group-bookings/group_booking_1/approve",
                 "/api/v1/amusement/group-bookings/group_booking_1/release")) {
@@ -440,7 +442,8 @@ class AmusementControllerTests {
                             .content(bodyFor(path, true)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.id").value("group_booking_1"))
-                    .andExpect(jsonPath("$.data.contact_phone").value("138****0000"));
+                    .andExpect(jsonPath("$.data.contact_phone").value("138****0000"))
+                    .andExpect(jsonPath("$.data.customer_name").value("C**"));
         }
     }
 

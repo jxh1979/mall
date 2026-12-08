@@ -35,21 +35,26 @@ final class AmusementMaintenanceService {
     private final IdempotencyService idempotencyService;
     private final AuditEventService auditEventService;
     private final AuthorizationService authorizationService;
+    /** 第十八批 DE 段第 462 条 462-R1：维保记录清单的项目侧读闸。 */
+    private final AmusementProjectReadScope readScope;
 
     AmusementMaintenanceService(
             AmusementRepository repository,
             IdempotencyService idempotencyService,
             AuditEventService auditEventService,
-            AuthorizationService authorizationService
+            AuthorizationService authorizationService,
+            AmusementProjectReadScope readScope
     ) {
         this.repository = repository;
         this.idempotencyService = idempotencyService;
         this.auditEventService = auditEventService;
         this.authorizationService = authorizationService;
+        this.readScope = readScope;
     }
 
     PageResponse<AmusementMaintenanceRecord> listMaintenanceRecords() {
-        Optional<String> scope = authorizationService.currentMerchantScope();
+        // 第十八批 DE 段第 462 条 462-R1（PGM:682；第十八批裁决 71、77）：商户账号照旧按本商户；其余账号经项目侧读闸，外审数据时段按维保时刻。
+        Optional<String> scope = authorizationService.currentMerchantIdQuietly();
         return readPage(
                 "amusement.maintenance.viewed",
                 "amusement.maintenance.view_failed",
@@ -57,7 +62,8 @@ final class AmusementMaintenanceService {
                 "amusement_maintenance_record",
                 scope.isPresent()
                         ? () -> repository.listMaintenanceRecordsByMerchant(scope.get())
-                        : repository::listMaintenanceRecords
+                        : () -> readScope.rows(repository.listMaintenanceRecords(), AmusementMaintenanceRecord::projectId,
+                                AmusementMaintenanceRecord::maintenanceAt, "amusement.maintenance.read")
         );
     }
 

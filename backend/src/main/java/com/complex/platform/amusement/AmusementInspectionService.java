@@ -28,6 +28,8 @@ final class AmusementInspectionService {
     private final IdempotencyService idempotencyService;
     private final AuditEventService auditEventService;
     private final AuthorizationService authorizationService;
+    /** 第十八批 DE 段第 462 条 462-R1：安全巡检清单的项目侧读闸。 */
+    private final AmusementProjectReadScope readScope;
     /** 第十八批 BS 段第 373 条 373-R1：巡检点位走点（AmusementService 注入；单测未注入即 null，照旧要求检查项）。 */
     Supplier<AmusementInspectionPointService> points = () -> null;
     /** 第十八批 CV 段第 442 条 442-R1：批准恢复营业比对本单经手人（AmusementService 注入；单测未注入即不核）。 */
@@ -37,22 +39,27 @@ final class AmusementInspectionService {
             AmusementRepository repository,
             IdempotencyService idempotencyService,
             AuditEventService auditEventService,
-            AuthorizationService authorizationService
+            AuthorizationService authorizationService,
+            AmusementProjectReadScope readScope
     ) {
         this.repository = repository;
         this.idempotencyService = idempotencyService;
         this.auditEventService = auditEventService;
         this.authorizationService = authorizationService;
+        this.readScope = readScope;
     }
 
     PageResponse<AmusementSafetyInspectionRecord> listSafetyInspections() {
-        Optional<String> scope = authorizationService.currentMerchantScope();
+        // 第十八批 DE 段第 462 条 462-R1（PGM:682；第十八批裁决 71、77）：商户账号照旧按本商户；其余账号经项目侧读闸，外审数据时段按巡检时刻。
+        Optional<String> scope = authorizationService.currentMerchantIdQuietly();
         return readPage(
                 "amusement.safety_inspection.viewed",
                 "amusement.safety_inspection.view_failed",
                 "amusement.safety_inspection.view",
                 "amusement_safety_inspection",
-                scope.isPresent() ? () -> repository.listSafetyInspectionsByMerchant(scope.get()) : repository::listSafetyInspections
+                scope.isPresent() ? () -> repository.listSafetyInspectionsByMerchant(scope.get())
+                        : () -> readScope.rows(repository.listSafetyInspections(), AmusementSafetyInspectionRecord::projectId,
+                                AmusementSafetyInspectionRecord::inspectedAt, "amusement.safety_inspection.view")
         );
     }
 

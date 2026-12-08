@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -96,7 +96,9 @@ public class RiskAlertService {
                     String alertType = requireText(actual.alertType(), "alert_type");
                     String summary = requireText(actual.summary(), "summary");
                     AccessActor actor = authorizationService.currentActor();
-                    String merchantId = authorizationService.currentMerchantScope().orElse(null);
+                    // 第十八批 DE 段第 462 条 462-R8⑤（第十八批裁决 71；同 411-R1）：预警商户取登录人的商户，平台管理员、最高权限与不挂商户的账号记空、不抛
+                    // （游乐事件登记的统一预警双写同走这里，抛了会把登记事务标成只回滚）。
+                    String merchantId = authorizationService.currentMerchantIdQuietly().orElse(null);
                     Instant now = Instant.now();
                     String alertId = "alert_" + slug(actual.idempotencyKey());
 

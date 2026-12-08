@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -1099,8 +1099,12 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
                 .containsExactly(merchant);
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM audit_events WHERE event_name='amusement.incident.over_capacity' AND actor_id=?",
                 Integer.class, actor)).isEqualTo(1);
+        // 第十八批 DE 段第 462 条 462-R8⑤（第十八批裁决 71；同 411-R1）：不挂商户的账号上报统一预警不再 403 MERCHANT_SCOPE_REQUIRED，
+        // 超容事件的统一预警镜像照常写入、预警商户记空，不再留上报失败记录。
+        assertThat(jdbcTemplate.queryForList("SELECT merchant_id FROM risk_alerts WHERE source_ref IN (SELECT id FROM amusement_incidents WHERE project_id=?)",
+                String.class, projectId)).containsExactly((String) null);
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM audit_events WHERE event_name='amusement.risk.unified_alert_failed' AND actor_id=?",
-                Integer.class, actor)).isEqualTo(1);
+                Integer.class, actor)).isZero();
     }
 
     @Test

@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -664,9 +664,17 @@ public class EvidenceEventService {
             stocktakeScopes.getObject().requireStocktake(businessId, stocktakePermission, evidencePermission);
             return reading ? Optional.empty() : authorizationService.currentMerchantIdQuietly();
         }
+        // 第十八批 DE 段第 462 条 462-R9（第 462 条补记一②、补记三；第十八批裁决 71、97⑪「登记可附现场照片」）：游乐事件照片上传时不带业务编号，
+        //   商户账号照旧记本商户；平台管理员、最高权限与不挂商户的员工也可上传、记空商户（同 settlement_config_retro_application、411-R1）。
+        //   附件经事件登记、处理、关闭入口才绑到事件上，那三处已核范围（462-R8）。回读照旧。
+        if (!reading && "amusement_incident".equals(type)) {
+            return authorizationService.currentMerchantIdQuietly();
+        }
         if (!java.util.Set.of("dealer_admission", "dealer_overpayment").contains(type == null ? "" : type)) {
             // 第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」；BSM:576）：回读附件与证据时间线时最高权限不按商户；上传、绑定等写入照旧。
-            return reading && authorizationService.isMasterAuthority(authorizationService.currentActor()) ? Optional.empty()
+            // 第十八批 DE 段第 462 条 462-R9（第 462 条补记二①；2026-12-01 操作员「它是可以做所有操作的」）：最高权限本人上传游乐巡检证据也不按商户、记空商户。
+            return authorizationService.isMasterAuthority(authorizationService.currentActor())
+                    && (reading || "amusement_safety_inspection".equals(type)) ? Optional.empty()
                     : authorizationService.currentMerchantScope();
         }
         String dealerId = requireText(businessId, "business_id");
