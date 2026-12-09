@@ -8,14 +8,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-08T18:29:45.908Z",
+  "generated_at": "2026-12-09T00:50:58.122Z",
   "git": {
-    "head": "a7299cb88da4b14a13e893b643eee88d2143c2cc",
-    "head_short": "a7299cb88",
-    "branch": "feature/business-code-batch129-20261106",
+    "head": "3d7a88f716b4275ba36b0fe27f95732ef618b700",
+    "head_short": "3d7a88f71",
+    "branch": "feature/business-code-batch130-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "e08aae3635ad187761ebdbbc8c6625458c34e4606d23f8eca355189e89182223",
-    "source_fingerprint_file_count": 3926,
+    "source_fingerprint": "d086a7751f2f866bbe7442d9a1a385645fd07edda9370e33b69643915e9f7260",
+    "source_fingerprint_file_count": 3930,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -50,12 +50,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 786,
-    "tests": 8196,
+    "suites": 788,
+    "tests": 8232,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-08T18:27:53.551Z",
+    "latest_mtime": "2026-12-09T00:49:06.497Z",
     "passed": true
   },
   "web_unit_source": {
@@ -235,6 +235,7 @@
       "apps/web/src/admin/pages/FinanceDividendLoansPanel.test.tsx",
       "apps/web/src/admin/pages/FinanceDividendTaxRatePanel.test.tsx",
       "apps/web/src/admin/pages/FinanceDividendsPage.amusement.test.tsx",
+      "apps/web/src/admin/pages/FinanceDividendsPage.auditor.test.tsx",
       "apps/web/src/admin/pages/FinanceDividendsPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/FinanceDividendsPage.hold.test.tsx",
       "apps/web/src/admin/pages/FinanceDividendsPage.legal.test.tsx",
@@ -460,8 +461,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 399,
-    "test_count_from_source": 2304
+    "file_count": 400,
+    "test_count_from_source": 2312
   },
   "web_build": {
     "dist_index_exists": true,
@@ -482,15 +483,15 @@
     "asset_count": 179,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-BOk3dtXH.js",
+        "path": "apps/web/dist/assets/main-cxhvMe3g.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-08T18:28:03.418Z"
+        "mtime": "2026-12-09T00:49:16.579Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-08T18:28:03.421Z"
+      "mtime": "2026-12-09T00:49:16.582Z"
     },
     "no_main_bundle_warning_expected": true
   },
