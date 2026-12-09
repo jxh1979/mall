@@ -245,7 +245,8 @@ class JdbcMdmRepository implements MdmRepository {
                        disposition, blocked_at, created_at
                   FROM mdm_policy_violations
                 """
-                + (deviceId == null ? "" : " WHERE device_id = :device_id")
+                + " WHERE TRUE" + (deviceId == null ? "" : " AND device_id = :device_id")
+                + com.complex.platform.access.AuditDataWindow.andInstant("occurred_at") // 612-R3：外审按发生时刻截
                 + " ORDER BY occurred_at DESC, id LIMIT 1000";
         MapSqlParameterSource params = new MapSqlParameterSource();
         if (deviceId != null) {

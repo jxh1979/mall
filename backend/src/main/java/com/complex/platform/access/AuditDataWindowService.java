@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.access.dto.AuditDataWindowRequest;
@@ -18,7 +18,8 @@ import org.springframework.stereotype.Service;
 /**
  * 第十八批 BX 段第 372 条（PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出
  * 只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：外审数据时段的划定、查看、取值与开外审权限前的「先划定」闸。
- * 只有外部人员账号（outsourced_vendor）能划定、按时段受限；平台管理员、最高权限、员工、商户、客人不查库、不受限。
+ * 外部人员账号（outsourced_vendor）与员工账号（staff）能划定。外部人员账号有时段即受限；第十八批 DK 段第 613 条 613-R1（判-3 选②「全部加时段」）：
+ * 员工账号有时段且挂着外审标记（外部审计角色、模板或岗位）期间受限，摘掉即恢复。平台管理员、最高权限、商户、客人不查库、不受限。
  */
 @Service
 public class AuditDataWindowService {
@@ -40,9 +41,13 @@ public class AuditDataWindowService {
         this.idempotency = idempotency;
     }
 
-    /** 该账号的外审数据时段：只对外部人员账号查库，有行返回该时段，否则空。 */
+    /** 该账号的外审数据时段：外部人员账号有行返回该时段；员工账号有行且挂着外审标记才返回（613-R1）；其余账号类型不查库，空。 */
     public Optional<AuditDataWindow> resolve(AccessActor actor) {
-        return authorization.isOutsourcedVendor(actor) ? find(actor.id()) : Optional.empty();
+        if (authorization.isOutsourcedVendor(actor)) {
+            return find(actor.id());
+        }
+        // ponytail: 员工每次请求多一次主键查询，有时段行才再查外审标记；员工请求量成负担时改成登录时算好放会话。
+        return "staff".equals(actor.accountType()) ? find(actor.id()).filter(window -> marks(actor.id())) : Optional.empty();
     }
 
     /** 本请求登录人的时段；未登录、匿名、认不出的主体即空。 */
@@ -58,8 +63,14 @@ public class AuditDataWindowService {
 
     /** setAuditDataWindow：划定或改划（access.user.manage）；改动前后值记进留痕 access.audit_data_window.set。 */
     public AuditDataWindowRecord set(String userId, AuditDataWindowRequest request) {
+        // 18DK 控制席判定改动 5（工程规矩「范围闸放在幂等之前」）：跨组织范围闸先于幂等判，同一请求编号重放不绕过它
+        AccessActor actor = authorization.currentActor();
+        AccessUser target = access.findUserById(userId)
+                .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "账号不存在：" + userId));
+        if (!authorization.canReachUser(actor, target, "access.user.manage")) {
+            throw ApiException.forbidden("CROSS_ORG_FORBIDDEN", "不能操作其他组织的用户");
+        }
         return idempotency.execute("setAuditDataWindow:" + userId, request.idempotencyKey(), request, () -> {
-            AccessActor actor = authorization.currentActor();
             LocalDate from = request.dataFrom();
             LocalDate to = request.dataTo();
             if (from == null || to == null) {
@@ -68,13 +79,9 @@ public class AuditDataWindowService {
             if (from.isAfter(to)) {
                 throw ApiException.badRequest("VALIDATION_FAILED", "数据起始日期不能晚于截止日期");
             }
-            AccessUser target = access.findUserById(userId)
-                    .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "账号不存在：" + userId));
-            if (!"outsourced_vendor".equals(target.accountType())) {
-                throw ApiException.conflict("AUDIT_DATA_WINDOW_TARGET_INVALID", "只能给外部人员账号划定数据时段");
-            }
-            if (!authorization.canReachUser(actor, target, "access.user.manage")) {
-                throw ApiException.forbidden("CROSS_ORG_FORBIDDEN", "不能操作其他组织的用户");
+            // 613-R1：员工挂外审角色、模板或岗位前先要时段，所以员工账号也能划；商户等其余账号仍不能
+            if (!"outsourced_vendor".equals(target.accountType()) && !"staff".equals(target.accountType())) {
+                throw ApiException.conflict("AUDIT_DATA_WINDOW_TARGET_INVALID", "只能给外部人员账号或员工账号划定数据时段");
             }
             Optional<AuditDataWindow> before = find(userId);
             jdbc.update("""
@@ -115,12 +122,33 @@ public class AuditDataWindowService {
     /**
      * 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：套外部审计模板（含其直接复制件）、定外部审计岗位，或给带外审标记的账号
      * 直接发临时授权、提临时权限申请之前，目标账号须已划定时段；缺的逐个列用户名后 409 AUDIT_DATA_WINDOW_REQUIRED。
+     * 第十八批 DK 段第 604 条 604-R1：员工单独授予（直接授出与授权申请建单）同判。
      */
     public void requireBeforeGrant(PermissionTemplate template, List<AccessUser> targets) {
-        boolean auditTemplate = template != null
+        require(auditTemplate(template), targets);
+    }
+
+    /**
+     * 604-R1（第十八批裁决 77；判-3「全部加时段」）：直接装配角色、角色申请建单、定岗一族——授出的是外部审计角色，或映射模板是外部审计模板
+     * （含直接复制件），或目标已带外审标记时，目标须已划定时段。
+     */
+    public void requireBeforeRoleGrant(RoleRecord role, PermissionTemplate template, AccessUser target) {
+        require("role_auditor_external".equals(role.id()) || auditTemplate(template), List.of(target));
+    }
+
+    /** 18DK 控制席判定改动 3（第十八批裁决 77）：把账号绑进外部审计类机构即带上外审标记，绑之前该账号须已划定时段。 */
+    public void requireBeforeAuditOrgBind(String userId) {
+        access.findUserById(userId).ifPresent(user -> require(true, List.of(user)));
+    }
+
+    private static boolean auditTemplate(PermissionTemplate template) {
+        return template != null
                 && (EXTERNAL_AUDIT_TEMPLATE.equals(template.id()) || EXTERNAL_AUDIT_TEMPLATE.equals(template.sourceTemplateId()));
+    }
+
+    private void require(boolean auditGrant, List<AccessUser> targets) {
         List<String> missing = targets.stream()
-                .filter(target -> (auditTemplate || marks(target.id())) && find(target.id()).isEmpty())
+                .filter(target -> (auditGrant || marks(target.id())) && find(target.id()).isEmpty())
                 .map(AccessUser::username)
                 .toList();
         if (!missing.isEmpty()) {
@@ -129,12 +157,20 @@ public class AuditDataWindowService {
         }
     }
 
-    /** 外审标记：归属外部审计类外部机构，或装配了外部审计角色。 */
+    /**
+     * 外审标记：归属外部审计类外部机构，或装配了外部审计角色（含岗位派生，岗位行的派生角色），或套用了外部审计模板（含直接复制件；岗位派生的
+     * 模板套用也记在套用表）。613-R1：模板一支与有效权限同口径，套用与模板都启用中才算。
+     */
     private boolean marks(String userId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM access_users u JOIN external_partner_orgs o ON o.id = u.partner_org_id
                                 WHERE u.id = :id AND o.org_category = 'external_audit')
                     OR EXISTS (SELECT 1 FROM user_roles WHERE user_id = :id AND role_id = 'role_auditor_external')
+                    OR EXISTS (SELECT 1 FROM user_position_assignments WHERE user_id = :id AND assigned_role_id = 'role_auditor_external')
+                    OR EXISTS (SELECT 1 FROM permission_template_applications p
+                                 JOIN permission_templates t ON t.id = p.template_id AND t.status = 'active'
+                                WHERE p.target_type = 'user' AND p.target_id = :id AND p.status = 'active'
+                                  AND 'tpl_auditor_external' IN (t.id, t.source_template_id))
                 """, Map.of("id", userId), Boolean.class));
     }
 

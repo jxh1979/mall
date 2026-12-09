@@ -10,6 +10,7 @@ import type { AccessUserRow, AdminPageProps, PermissionDefinitionRow, Permission
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
+import { APPROVAL_ROUTES, approvalNamesIn, isAuditTemplate } from "./permissionTemplateApproval";
 
 const TEMPLATE_MANAGE_PERMISSION = "access.permission_template.manage";
 const TEMPLATE_APPLY_PERMISSION = "access.permission_template.apply";
@@ -64,7 +65,7 @@ function parseTargetUsers(value: string) {
     .filter(Boolean);
 }
 
-export function PermissionTemplatesPage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
+export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
   const [rows, setRows] = React.useState<PermissionTemplateRow[]>([]);
   const [permissions, setPermissions] = React.useState<PermissionDefinitionRow[]>([]);
   const [users, setUsers] = React.useState<AccessUserRow[]>([]);
@@ -108,6 +109,10 @@ export function PermissionTemplatesPage({ api, setActionResult, setGlobalError, 
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
 
   const selected = mode === "existing" ? rows.find((row) => row.id === selectedId) : undefined;
+  // 第十八批 DK 段第 605 条 605-R1（rules-decided 第 36 条；PGM:666）：非最高权限套含须审批权限的模板必被拒，「应用模板」预先变灰并写明该走哪条路；
+  // 最高权限照旧直接套（rules-decided 第 3 条）。读不到权限字典（没有 access.permission.view）时保持点了才提示。
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
+  const approvalNames = isMaster ? [] : approvalNamesIn(selected, permissions);
 
   const { loading, error, reload } = useAdminResource(
     async () => {
@@ -405,7 +410,7 @@ export function PermissionTemplatesPage({ api, setActionResult, setGlobalError, 
           <HighRiskConfirm
             label="应用模板"
             impact="将把选中模板的权限项应用到目标账号并落库；单次有效模式会影响目标账号实际可操作范围。"
-            disabled={submitting || !selected?.id}
+            disabled={submitting || !selected?.id || approvalNames.length > 0}
             precheck={validateApply}
             onConfirm={() => void runExclusive(applyTemplate)}
             permissionsState={effectivePermissions}
@@ -414,6 +419,11 @@ export function PermissionTemplatesPage({ api, setActionResult, setGlobalError, 
           />
         </div>
 
+        {approvalNames.length ? (
+          <div className="admin-state" data-testid="permission-template-apply-approval-hint">
+            {isAuditTemplate(selected) ? "外审账号须先在员工账号页『划定外审数据时段』；" : ""}该模板含须审批的权限（{approvalNames.join("、")}），不能直接套用：{APPROVAL_ROUTES}
+          </div>
+        ) : null}
         {formError ? <div className="admin-inline-error" data-testid="permission-templates-error">{formError}</div> : null}
 
         <div className="admin-permission-grid" data-testid="permission-template-permission-grid">

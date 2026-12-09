@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -105,7 +105,8 @@ public class StaffAttendanceReceiptReviewService {
         try {
             var event=event(eventId);
             if(event.userId().equals(auth.currentActor().id())) auth.requirePermission("staff.shift.view");
-            else {auth.requirePermission("staff.attendance.view");phone.requireEventScope(event,"staff.attendance.view");}
+            else {auth.requirePermission("staff.attendance.view");phone.requireEventScope(event,"staff.attendance.view");
+                com.complex.platform.access.AuditDataWindow.requireCovers(event.receivedAt());} // 612-R5：复核明细随回执
             var result=jdbc.query("SELECT * FROM staff_attendance_receipt_reviews WHERE event_id=:event ORDER BY created_at,id",Map.of("event",eventId),this::map);
             audit.recordSuccess("staff.attendance.receipt_review_viewed","staff.attendance.view","staff_work_phone_event",eventId,null,null,Map.of("count",result.size()));
             return result;

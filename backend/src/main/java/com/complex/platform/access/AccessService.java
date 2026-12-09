@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.50
+// 文件版本：V0.51
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.access.dto.AccessGrantApplyRequest;
@@ -1764,7 +1764,7 @@ public class AccessService {
 
     private List<AccessGrantRequestRecord> visibleGrantRequests(Instant cutoff, AccessActor actor, ProjectReach reach) {
         return repository.listGrantRequests(cutoff).stream()
-                .filter(request -> canViewGrantRequest(actor, request, reach))
+                .filter(request -> com.complex.platform.access.AuditDataWindow.covers(request.createdAt()) && canViewGrantRequest(actor, request, reach)) // 612-R6：清单与汇总同截
                 .toList();
     }
 
@@ -2042,6 +2042,7 @@ public class AccessService {
         boolean enforceApproval = reach != null;
         RoleGrantContext context = resolveRoleGrant(request, reach, enforceApproval); // M087/M002-F04：审批落地不按落地人自身权限与组织限制
         if (enforceApproval) {
+            if (auditDataWindows != null) auditDataWindows.requireBeforeRoleGrant(context.role(), null, context.targetUser()); // 604-R1：先于跨项目闸与须审批闸
             // M736（治理地图第 703 行「跨商户、跨项目权限每次均须先审批，审批通过后方可生效」；操作员 2026-10-01 所选选项原文「项目管理员
             // 给本项目建的角色也能勾其他项目；分配这类角色仍按之前的答复先审批。」；2026-09-25「平台管理员可直接分配」，2026-10-01 确认句的
             // 选项原文「只免「跨项目」这一项审批，角色里的高危码照旧先审批。」）：非平台管理员直接分配可跨项目角色一律先走授权申请，不落行；
@@ -2114,6 +2115,7 @@ public class AccessService {
                         }
                         requireKnownPermissions(permissionCodes);
                         if (set && effect == AccessRepository.Effect.GRANT) {
+                            if (auditDataWindows != null) auditDataWindows.requireBeforeGrant(null, List.of(targetUser)); // 604-R1
                             requireNotHeldOnlyTemporarily(permissionCodes); // M723-F12：先于「须审批」
                             requireGrantApprovalIfNeeded(permissionCodes);
                             requireActorCanGrant(permissionCodes);
@@ -2494,6 +2496,7 @@ public class AccessService {
         AccessActor actor = authorizationService.currentActor();
         AccessUser target = requireTargetUser(requireText(request.targetUserId(), "target_user_id"));
         requireSameOrganization(actor, target, reach);
+        if (REQUEST_USER_PERMISSION_GRANT.equals(type) && auditDataWindows != null) auditDataWindows.requireBeforeGrant(null, List.of(target)); // 604-R1
         List<String> requested = safeList(request.permissionCodes());
         if (requested.isEmpty()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "必须填写权限编码列表");
@@ -2530,6 +2533,7 @@ public class AccessService {
                 request.targetUserId(),
                 request.roleId()
         ), reach, false);
+        if (auditDataWindows != null) auditDataWindows.requireBeforeRoleGrant(context.role(), null, context.targetUser()); // 604-R1
         Instant now = Instant.now();
         return new AccessGrantRequestRecord(
                 "agr_" + UUID.randomUUID(),
@@ -2882,7 +2886,7 @@ public class AccessService {
         requireRoleAssignableToTarget(role, targetUser);
         requireTemplateAssignableToTarget(template, targetUser);
         // 372-R2：定岗、岗位申请建单判；审批落地（reach 为空）不判——建单时已判、时段不能删；有岗位时改职级、保存岗位映射后的在岗重算同判
-        if (reach != null && auditDataWindows != null) auditDataWindows.requireBeforeGrant(template, List.of(targetUser));
+        if (reach != null && auditDataWindows != null) auditDataWindows.requireBeforeRoleGrant(role, template, targetUser); // 372-R2、604-R1：映射角色同判
         // M002-F20（[10]）：员工行之后、读条目之前取模板共享锁，与模板编辑的排他锁互斥——编辑进行中的定岗等编辑提交后按新条目派生，
         // 编辑前已取得共享锁的定岗先提交、再由编辑在锁下对账，不会按编辑前条目在编辑之后落库。
         repository.lockTemplateForApply(template.id());

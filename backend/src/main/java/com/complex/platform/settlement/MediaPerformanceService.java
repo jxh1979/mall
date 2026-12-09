@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -216,6 +216,7 @@ public class MediaPerformanceService {
             authorizationService.requirePermission(PERM_VIEW);
             ShowRecord show = requireShow(showId);
             requireScope(show, reach(PERM_VIEW));
+            com.complex.platform.access.AuditDataWindow.requireCovers(show.showDate()); // 612-R3：外审只看演出日在时段内的场次，版本与结算随场次
             ShowDetail detail = new ShowDetail(show, repository.findFulfillmentByShow(show.id()).orElse(null),
                     repository.listSettlementViews(show.id()));
             auditEventService.recordSuccess("media_show.viewed", PERM_VIEW, BUSINESS_TYPE, show.id(), null, null, Map.of());

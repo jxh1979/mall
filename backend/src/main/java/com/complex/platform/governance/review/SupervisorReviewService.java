@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.47
+// 文件版本：V0.48
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -44,6 +44,9 @@ public class SupervisorReviewService {
     private com.complex.platform.access.staff.StaffHrRoutingService staffHrRouting;
     @Autowired
     private com.complex.platform.access.staff.JdbcStaffRepository staffRepository;
+    // 第十八批 DK 段第 612 条 612-R4：外审按复核单发起时刻（initiated_at，建单写入、审批办结后不变）判原件与审批链。
+    @Autowired
+    private SupervisorReviewInitiatedAt initiatedAt;
     // U09-005：事件发布器必填注入——批准后的员工落地（U05 StaffApprovalService.afterDecision）依赖该事件，不得静默不发。
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
@@ -800,6 +803,7 @@ public class SupervisorReviewService {
         SupervisorReviewDecisionRecord record = supervisorReviewRepository.findSupervisorReviewById(id)
                 .orElseThrow(() -> ApiException.notFound("SUPERVISOR_REVIEW_NOT_FOUND", "主管复核单不存在"));
         requireVisibleReview(record, VIEW_PERMISSION);
+        initiatedAt.requireCovers(id); // 612-R4：外审按发起时刻（initiated_at，审批办结后不变）判，待复核清单同列截
         return supervisorReviewRepository.listChainNodes(id);
     }
 
@@ -1332,6 +1336,7 @@ public class SupervisorReviewService {
             authorizationService.requirePermission(VIEW_PERMISSION);
             SupervisorReviewDecisionRecord record = findReview(reviewId, VIEW_PERMISSION)
                     .orElseThrow(() -> ApiException.notFound("SUPERVISOR_REVIEW_NOT_FOUND", "主管复核单不存在"));
+            initiatedAt.requireCovers(record.reviewId()); // 612-R4：发起时刻（initiated_at）
             auditEventService.recordSuccess("governance.supervisor_review.original_viewed", VIEW_PERMISSION,
                     "supervisor_review", record.reviewId(), null, null, Map.of("review_status", record.reviewStatus()));
             return record;

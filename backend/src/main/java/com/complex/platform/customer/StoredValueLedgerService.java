@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -120,6 +120,7 @@ public class StoredValueLedgerService {
             rowWhere.add("(acc.merchant_id = :merchant OR cm.id = :merchant)");
             params.addValue("merchant", merchantFilter);
         }
+        rowWhere.add("TRUE" + com.complex.platform.access.AuditDataWindow.andInstant("tx.created_at")); // 612-R2：外审按发生时刻截；变动后余额仍按卡的全部流水累计
         params.addValue("size", size).addValue("offset", (long) (page - 1) * size);
         AtomicLong total = new AtomicLong();
         // 变动后本金、赠送金先按卡的全部流水累计，再按期间与商户过滤，余额才对。

@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.31
+// 文件版本：V0.32
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -959,15 +959,15 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
                     review_id, policy_code, action_type, object_type, object_id,
                     blocked, review_status, required_level, reviewer_level, decision,
                     reason, evidence_attachment_ids, evaluated_at, initiated_by,
-                    approval_level, required_approver_rank
+                    approval_level, required_approver_rank, initiated_at
                 )
                 VALUES (
                     :review_id, :policy_code, :action_type, :object_type, :object_id,
                     :blocked, :review_status, :required_level, :reviewer_level, :decision,
                     :reason, CAST(:evidence_attachment_ids AS jsonb), :evaluated_at, :initiated_by,
-                    :approval_level, :required_approver_rank
+                    :approval_level, :required_approver_rank, :evaluated_at
                 )
-                ON CONFLICT (review_id) DO UPDATE SET
+                ON CONFLICT (review_id) DO UPDATE SET -- 发起时刻 initiated_at 只在建单写入（V857），办结不改
                     review_status = EXCLUDED.review_status,
                     reviewer_level = EXCLUDED.reviewer_level,
                     decision = EXCLUDED.decision,
@@ -1174,7 +1174,8 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
     @Override
     public List<SupervisorReviewRepository.PendingReview> listPendingSupervisorReviews(int limit) {
         return jdbcTemplate.query(PENDING_REVIEW_COLUMNS + """
-                 WHERE review_status = 'pending_review'
+                 WHERE review_status = 'pending_review'""" + com.complex.platform.access.AuditDataWindow.andInstant("initiated_at") + """
+
                  ORDER BY due_at NULLS LAST, evaluated_at
                  LIMIT :limit
                 """, new MapSqlParameterSource().addValue("limit", limit),

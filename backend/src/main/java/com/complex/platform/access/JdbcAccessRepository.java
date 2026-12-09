@@ -1,5 +1,5 @@
 package com.complex.platform.access;
-// 文件版本：V0.24
+// 文件版本：V0.25
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -1148,7 +1148,7 @@ class JdbcAccessRepository implements AccessRepository {
                        (target.organization_id = :organization_id
                         AND (request.project_id IS NULL OR request.project_id = :organization_id)))
                   AND (:merchant_id IS NULL OR request.merchant_id = :merchant_id)
-                """;
+                """ + com.complex.platform.access.AuditDataWindow.andInstant("request.created_at"); // 612-R6：外审在「近 N 天」内再按建立时刻截，行与总数同用
         long total = jdbcTemplate.queryForObject("SELECT count(*) " + from, parameters, Long.class);
         List<AccessGrantRequestRecord> items = jdbcTemplate.query("SELECT request.* " + from
                 + " ORDER BY request.created_at DESC, request.id LIMIT :size OFFSET :offset", parameters, this::mapGrantRequest);

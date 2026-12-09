@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -15,7 +15,8 @@ import org.springframework.web.context.request.RequestContextHolder;
  * 第十八批 BX 段第 372 条 372-R1、372-R3：外审数据时段（北京时间自然日，起止两端都含）。依据 PGM:682「外部审计/监管只能查看划定的范围与时间段」；
  * 第十八批裁决 77 所选选项原文「外审账号在各清单、明细和导出里只看得到这段时间内发生的记录；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示」。
  *
- * <p>读取侧只认请求属性：{@link AuditDataWindowWebMvcConfig} 在请求开始时给已划定时段的外部人员账号放入；没有请求或未放入即无时段
+ * <p>读取侧只认请求属性：{@link AuditDataWindowWebMvcConfig} 在请求开始时给已划定时段的外部人员账号，以及挂外审角色、模板或岗位期间的
+ * 员工账号（第十八批 DK 段第 613 条 613-R1）放入；没有请求或未放入即无时段
  * （定时作业、回调、直调服务的单测不受影响）。有发生日期的清单在查询尾拼 {@link #andInstant}、{@link #andDate}（行与总数共用同一 where），
  * 明细在过完项目与商户闸后 {@link #requireCovers}。
  */

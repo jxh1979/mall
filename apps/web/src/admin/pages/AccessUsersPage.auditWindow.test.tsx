@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,7 @@ import type { AdminPageProps, EffectivePermissionsState } from "../types";
 const USERS = [
   { id: "u-1", username: "外审甲", account_type: "outsourced_vendor", status: "active", organization_id: "org-1" },
   { id: "u-2", username: "员工乙", account_type: "staff", status: "active", organization_id: "org-1" },
+  { id: "u-3", username: "商户丙", account_type: "merchant_staff", status: "active", organization_id: "org-1" },
 ];
 const WINDOWS = [{ user_id: "u-1", data_from: "2026-01-01", data_to: "2026-12-31" }];
 
@@ -52,7 +53,7 @@ function renderPage(putResponse: () => Response, windowsResponse: () => Response
 
 async function fillAndSubmit() {
   const userSelect = screen.getByTestId("audit-window-user") as HTMLSelectElement;
-  await waitFor(() => expect(userSelect.options.length).toBe(2)); // 空选项＋外部人员账号；员工账号不能划定
+  await waitFor(() => expect(userSelect.options.length).toBe(3)); // 空选项＋外部人员账号＋员工账号（613-R2）；商户账号不能划定
   fireEvent.change(userSelect, { target: { value: "u-1" } });
   fireEvent.change(screen.getByTestId("audit-window-from"), { target: { value: "2026-03-01" } });
   fireEvent.change(screen.getByTestId("audit-window-to"), { target: { value: "2026-09-30" } });
@@ -84,6 +85,27 @@ describe("AccessUsersPage 外审数据时段（372-R5）", () => {
     await fillAndSubmit();
 
     await waitFor(() => expect(screen.getByTestId("access-users-error").textContent).toContain("数据起始日期不能晚于截止日期"));
+  });
+
+  // 第十八批 DK 段第 613 条 613-R2（判-3 选②「划了哪些就给哪些，逐项放开、全部加时段」）：员工账号挂外审角色、模板或岗位期间同样按时段受限，
+  // 所以员工账号也能在这里划定；商户账号仍不能。
+  it("员工账号也能选来划定时段，商户账号不在下拉里 → PUT 该员工账号的外审数据时段（613-R2）", async () => {
+    const puts = renderPage(() => text(200, { success: true, code: "OK", message: "success",
+      data: { user_id: "u-2", data_from: "2026-03-01", data_to: "2026-03-31" } }));
+    const optionValues = () => Array.from((screen.getByTestId("audit-window-user") as HTMLSelectElement).options).map((option) => option.value);
+    await waitFor(() => expect(optionValues()).toContain("u-2"));
+    expect(optionValues()).not.toContain("u-3");
+    expect(screen.getByTestId("audit-window-user").getAttribute("aria-label")).toBe("选择外部人员或员工账号");
+    fireEvent.change(screen.getByTestId("audit-window-user"), { target: { value: "u-2" } });
+    fireEvent.change(screen.getByTestId("audit-window-from"), { target: { value: "2026-03-01" } });
+    fireEvent.change(screen.getByTestId("audit-window-to"), { target: { value: "2026-03-31" } });
+    fireEvent.click(screen.getByTestId("audit-window-submit"));
+
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.url).toContain("/api/v1/access/users/u-2/audit-data-window");
+    expect(puts[0]!.body).toMatchObject({ data_from: "2026-03-01", data_to: "2026-03-31" });
+    expect(typeof puts[0]!.body.idempotency_key).toBe("string");
+    await waitFor(() => expect(screen.getByTestId("access-user-row-u-2").textContent).toContain("2026-03-01～2026-03-31"));
   });
 
   // useAdminResource.loadSecondary「有权限才走 loadSecondary（此时失败=真故障，保留区块提示）」；同页权限模板副资源同范式。

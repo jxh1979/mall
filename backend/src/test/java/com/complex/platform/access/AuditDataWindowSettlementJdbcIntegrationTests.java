@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -155,6 +155,61 @@ class AuditDataWindowSettlementJdbcIntegrationTests {
                 + " AND actor_id = ?", String.class, auditor)).isEqualTo("1");
     }
 
+    // ---------- 第十八批 DK 段第 580 条 580-R1 开票按主体汇总与已超开 ----------
+
+    @Test
+    void invoiceSummaryAndOverIssuedCountOnlyInvoicePeriodsWhollyInsideWindowLikeTheList() throws Exception {
+        // 第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」：与开票清单同口径，开票期间整段落在时段内才计入。
+        // 每条开票条目各挂一张结算单，门票行应开额为 0、已开 10000，所以每条自带「已超开」。
+        setWindow("2026-03-01", "2026-03-31");
+        String a = invoiceItem("2026-03-01", "2026-03-31");
+        invoiceItem("2026-02-28", "2026-03-30");
+        invoiceItem("2026-03-02", "2026-04-01");
+        String d = invoiceItem("2026-03-31", "2026-03-31");
+        String summary = "/api/v1/settlement/invoice-items/summary?projectId=" + p1;
+        assertInvoiceSummaryInsideMarch(read(summary, auditorRequest), a, d);
+        assertThat(total(read("/api/v1/settlement/invoice-items?projectId=" + p1, auditorRequest))).isEqualTo(2L);
+        RequestPostProcessor admin = staffs.staff("usr_adws_admin_" + s, "platform_admin", null, null, PERMISSIONS);
+        RequestPostProcessor plainVendor = staffs.staff("usr_adws_plain_" + s, "outsourced_vendor", p1, null, PERMISSIONS);
+        for (RequestPostProcessor who : List.of(controlRequest, master(), admin, plainVendor)) {
+            String all = read(summary, who);
+            assertThat(((Number) JsonPath.read(all, "$.data.subjects[0].item_count")).longValue()).isEqualTo(4L);
+            assertThat(ids(all, "$.data.over_issued[*].bill_id")).hasSize(4);
+        }
+    }
+
+    @Test
+    void staffWithExternalAuditRoleAndWindowGetsTheSameInvoiceSummaryAsTheExternalAuditor() throws Exception {
+        // 第 613 条 613-R1（判-3 选②「全部加时段」）：员工账号挂外部审计角色、有同一时段，与外部人员同口径。
+        String a = invoiceItem("2026-03-01", "2026-03-31");
+        invoiceItem("2026-02-28", "2026-03-30");
+        invoiceItem("2026-03-02", "2026-04-01");
+        String d = invoiceItem("2026-03-31", "2026-03-31");
+        String staffAuditor = "usr_adws_staffaud_" + s;
+        RequestPostProcessor staffAuditorRequest = staffs.staff(staffAuditor, "staff", p1, null, PERMISSIONS);
+        jdbc.update("INSERT INTO audit_data_windows (user_id, data_from, data_to) VALUES (?, DATE '2026-03-01', DATE '2026-03-31')",
+                staffAuditor);
+        jdbc.update("INSERT INTO user_roles (user_id, role_id) VALUES (?, 'role_auditor_external')", staffAuditor);
+        assertInvoiceSummaryInsideMarch(read("/api/v1/settlement/invoice-items/summary?projectId=" + p1, staffAuditorRequest), a, d);
+    }
+
+    @Test
+    void overIssuedFromMediaPerformanceLedgerRowsAndLedgerGroupsAlsoNeedInvoicePeriodsWhollyInsideWindow() throws Exception {
+        // 580-R1：已超开三个来源分支各拼一处时段条件；结算单一支见上两例，这里钉传媒演出结算台账行（ar_ap_item_id）与台账来源月度组
+        // （ledger_group_key，取 GROUPS_SQL 里的停车抵免成本组「pcc:月表编号」）两支。两条开票期间都跨时段止日（3-02～4-01），开票额都大于应开额。
+        setWindow("2026-03-01", "2026-03-31");
+        String media = arApItem("media", "payable", "media_performance_settlement", 5000);
+        String parkingMonth = "pccm_adws_" + s;
+        jdbc.update("INSERT INTO parking_credit_cost_months (id, project_id, merchant_id, bearer_entity_id, receiver_entity_id, cost_month,"
+                + " amount_cent, ar_ap_item_id) VALUES (?, ?, ?, 'be_adws_bearer', 'be_adws_receiver', DATE '2026-03-01', 1200, ?)",
+                parkingMonth, p1, m1, arApItem("parking", "receivable", "parking_credit_cost", 1200));
+        crossWindowEndInvoiceItem("ar_ap_item_id", media, "show");
+        crossWindowEndInvoiceItem("ledger_group_key", "pcc:" + parkingMonth, "parking");
+        String summary = "/api/v1/settlement/invoice-items/summary?projectId=" + p1;
+        assertThat(ids(read(summary, auditorRequest), "$.data.over_issued[*].income_type")).isEmpty();
+        assertThat(ids(read(summary, controlRequest), "$.data.over_issued[*].income_type")).containsExactlyInAnyOrder("show", "parking");
+    }
+
     // ---------- 372-S3-R4 工资银行付款明细 ----------
 
     @Test
@@ -248,6 +303,17 @@ class AuditDataWindowSettlementJdbcIntegrationTests {
         return JsonPath.read(body, path);
     }
 
+    /** 580-R1：时段 3 月，只有 A（3-01～3-31）、D（3-31～3-31）两条计入主体汇总与已超开。 */
+    private void assertInvoiceSummaryInsideMarch(String body, String a, String d) {
+        assertThat(((Number) JsonPath.read(body, "$.data.subjects[0].item_count")).longValue()).isEqualTo(2L);
+        assertThat(((Number) JsonPath.read(body, "$.data.subjects[0].amount_cent")).longValue()).isEqualTo(20000L);
+        assertThat(ids(body, "$.data.over_issued[*].bill_id")).containsExactlyInAnyOrder(billOf(a), billOf(d));
+    }
+
+    private String billOf(String invoiceItemId) {
+        return jdbc.queryForObject("SELECT bill_id FROM settlement_invoice_items WHERE id = ?", String.class, invoiceItemId);
+    }
+
     private static long total(String body) {
         return ((Number) JsonPath.read(body, "$.data.total")).longValue();
     }
@@ -282,6 +348,23 @@ class AuditDataWindowSettlementJdbcIntegrationTests {
                 VALUES (?, ?, ?, CAST(? AS date), CAST(? AS date), 'ticket', '综合体验服务费', 10000, 'pending')
                 """, id, bill(start, end), p1, start, end);
         return id;
+    }
+
+    /** p1 的一行未付台账（会计期间 2026-03）。 */
+    private String arApItem(String tag, String direction, String sourceType, long amount) {
+        String id = "arap_adws_" + tag + "_" + s;
+        jdbc.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,"
+                + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, merchant_id, project_id)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'CNY', DATE '2026-04-05', '2026-03', ?, now(), now(), ?, ?)",
+                id, id, direction, m1, sourceType, id, amount, amount, "payable".equals(direction) ? "pending_payment" : "pending_collection", m1, p1);
+        return id;
+    }
+
+    /** p1 的开票清单条目，来源为台账行（ar_ap_item_id）或台账来源月度组（ledger_group_key）；开票期间 3-02～4-01，开票额 10000。 */
+    private void crossWindowEndInvoiceItem(String sourceColumn, String source, String incomeType) {
+        jdbc.update("INSERT INTO settlement_invoice_items (id, " + sourceColumn + ", project_id, period_start, period_end, income_type,"
+                + " invoice_item_name, amount_cent, status) VALUES (?, ?, ?, DATE '2026-03-02', DATE '2026-04-01', ?, '综合体验服务费', 10000, 'pending')",
+                "sii_adws_" + incomeType + "_" + s, source, p1, incomeType);
     }
 
     /** p1 员工某月的已定格工资单（已批准方案、日历与期间事实，发薪主体即 p1）；每张用各自的员工账号。 */

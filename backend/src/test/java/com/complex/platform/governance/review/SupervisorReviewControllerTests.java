@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -360,6 +360,12 @@ class SupervisorReviewControllerTests {
         @Bean
         StaffHrRoutingService staffHrRoutingService() {
             return Mockito.mock(StaffHrRoutingService.class);
+        }
+
+        // 第十八批 DK 段第 612 条 612-R4：服务按字段注入发起时刻小类（外审按 initiated_at 判复核单），切片里给桩
+        @Bean
+        SupervisorReviewInitiatedAt supervisorReviewInitiatedAt() {
+            return Mockito.mock(SupervisorReviewInitiatedAt.class);
         }
 
         // 18E 复核后操作员裁决补充第 16 条：服务按字段注入人事仓储（三类人事复核单按所处理员工的登记项目判可见），切片里给桩

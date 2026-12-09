@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.settlement.MediaPerformanceRecords.FulfillmentRecord;
 import com.complex.platform.settlement.MediaPerformanceRecords.SettlementRecord;
@@ -98,7 +98,8 @@ public class JdbcMediaPerformanceRepository {
     public List<ShowListItem> listShows(String projectId, String merchantId) {
         return jdbc.query(SHOW_LIST_SELECT + """
                  WHERE (:project_id::text IS NULL OR project_id = :project_id)
-                   AND (:merchant_id::text IS NULL OR bar_merchant_id = :merchant_id OR media_merchant_id = :merchant_id)
+                   AND (:merchant_id::text IS NULL OR bar_merchant_id = :merchant_id OR media_merchant_id = :merchant_id)""" + com.complex.platform.access.AuditDataWindow.andDate("show_date") + """
+
                  ORDER BY show_date DESC, show_group_id, contract_version DESC
                  LIMIT 500
                 """, new MapSqlParameterSource().addValue("project_id", projectId).addValue("merchant_id", merchantId), SHOW_LIST_ITEM);
@@ -111,7 +112,8 @@ public class JdbcMediaPerformanceRepository {
         }
         return jdbc.query(SHOW_LIST_SELECT + """
                  WHERE project_id IN (:project_ids)
-                   AND (:merchant_id::text IS NULL OR bar_merchant_id = :merchant_id OR media_merchant_id = :merchant_id)
+                   AND (:merchant_id::text IS NULL OR bar_merchant_id = :merchant_id OR media_merchant_id = :merchant_id)""" + com.complex.platform.access.AuditDataWindow.andDate("show_date") + """
+
                  ORDER BY show_date DESC, show_group_id, contract_version DESC
                  LIMIT 500
                 """, new MapSqlParameterSource().addValue("project_ids", projectIds).addValue("merchant_id", merchantId), SHOW_LIST_ITEM);

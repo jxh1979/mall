@@ -2,7 +2,7 @@ package com.complex.platform.access.staff;
 
 import com.complex.platform.common.api.ApiException;
 
-// 文件版本：V0.28
+// 文件版本：V0.29
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -607,7 +607,8 @@ public class JdbcStaffRepository {
         String where = "WHERE punched_at >= :day_start AND punched_at < :day_end"
                 + "   AND (:project_scope::text IS NULL OR project_id = :project_scope)"
                 + staffMerchantOrDispatchFilter("(CASE WHEN punched_at < :punch_day_start THEN CAST(:punch_day AS date) - 1 ELSE CAST(:punch_day AS date) END)")
-                + " AND (:all_staff OR user_id IN (SELECT p.user_id FROM staff_profiles p WHERE p.company_id = :company_scope::text OR p.project_id IN (:project_ids)))";
+                + " AND (:all_staff OR user_id IN (SELECT p.user_id FROM staff_profiles p WHERE p.company_id = :company_scope::text OR p.project_id IN (:project_ids)))"
+                + com.complex.platform.access.AuditDataWindow.andInstant("punched_at"); // 612-R5：外审按考勤日（打卡时刻落在北京日期）截
         org.springframework.jdbc.core.namedparam.MapSqlParameterSource params = withStaffScope(
                 new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
                         .addValue("day_start", java.sql.Timestamp.from(date.atStartOfDay(LocalZone.ID).toInstant()))
