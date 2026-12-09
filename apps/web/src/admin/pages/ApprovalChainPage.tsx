@@ -13,7 +13,7 @@ import { cnDate } from "../components/RowDetailDrawer";
 import { withBase } from "../../basePath";
 import { RetroApplicationSummary } from "./retro/RetroApplicationSummary";
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 // M087-A-02（PGM-1.7.1「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全……逐级审批」「任一节点驳回则整单退回起草人」
 // 「主线与各条平行线全部通过……才生效」）：审批链与节点裁决页——查看某复核单的主线/平行线节点，逐节点通过、驳回或转交；
@@ -336,7 +336,7 @@ export function ApprovalChainPage({ api, setActionResult, setGlobalError, effect
                   <td>{node.seq}</td>
                   <td>{KIND_ZH[node.approverKind] ?? node.approverKind}</td>
                   <td>{node.approverId ?? (node.approverKind === "master" ? "最高权限本人" : "按角色解析")}</td>
-                  <td>{(STATUS_ZH[node.status] ?? node.status) + (currentNodeIds.has(node.nodeId) ? "（当前）" : "")}</td>
+                  <td>{(node.status === "cancelled" && selectedReview?.reviewStatus === "withdrawn" ? "已撤回" : (STATUS_ZH[node.status] ?? node.status)) + (currentNodeIds.has(node.nodeId) ? "（当前）" : "")}</td>
                   <td>{node.forwardedTo ?? "-"}</td>
                   <td>{node.escalationCount ?? 0}</td>
                   <td>{node.decidedBy ? `${node.decidedBy}${node.decidedAt ? ` · ${cnDate(node.decidedAt)}` : ""}` : "-"}</td>

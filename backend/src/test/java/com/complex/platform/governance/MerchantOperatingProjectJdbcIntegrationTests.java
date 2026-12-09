@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -229,6 +229,69 @@ class MerchantOperatingProjectJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM merchant_project_requests WHERE merchant_id=?", Integer.class, m)).isZero();
     }
 
+    /**
+     * 第十八批 DJ 段第 597 条 597-R2（第十八批裁决 104 第 3 题、规矩 48「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」）：上级撤别人的申请
+     * 403（只有申请人本人或最高权限能撤回）；申请人撤回待审批的申请，申请记已撤回、不记审批人与审批时间（控制席判定改动 4），复核单记已撤回（改动 2）、
+     * 没有待审节点，上级再批报复核单不存在、不写经营项目，撤回留痕一条；可以重新申请同一项目；最高权限撤申请人的可以（改动 1，规矩 3），留痕记最高权限账号。
+     * 修复前没有该接口：状态断言红。
+     */
+    @Test
+    void requesterOrMasterWithdrawsPendingRequestAndReviewIsWithdrawn() throws Exception {
+        String m = merchant("w");
+        String first = idOf(apply(mgr, m, projectB, "w1").andExpect(status().isOk()));
+        String review = reviewOf(first);
+        withdraw(mid, m, first).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("MERCHANT_PROJECT_REQUEST_NOT_REQUESTER"))
+                .andExpect(jsonPath("$.message").value("只有申请人本人或最高权限能撤回这条申请"));
+        assertThat(requestState(first)).isEqualTo("pending_approval/-/-");
+
+        withdraw(mgr, m, first).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(first))
+                .andExpect(jsonPath("$.data.status").value("withdrawn"));
+        assertThat(requestState(first)).isEqualTo("withdrawn/-/-");
+        assertThat(reviewState(review)).isEqualTo("withdrawn/withdrawn/0");
+        approve(mid, review, "approved").andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail_code").value("SUPERVISOR_REVIEW_NOT_FOUND"));
+        assertThat(operating(m, projectB)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name='merchant.operating_project.withdrawn' AND business_id=?",
+                Integer.class, first)).isEqualTo(1);
+
+        String second = idOf(apply(mgr, m, projectB, "w2").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("pending_approval")));
+        withdraw(master(), m, second).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("withdrawn"));
+        assertThat(reviewState(reviewOf(second))).isEqualTo("withdrawn/withdrawn/0");
+        assertThat(jdbc.queryForObject("SELECT actor_id FROM audit_events WHERE event_name='merchant.operating_project.withdrawn' AND business_id=?",
+                String.class, second)).isEqualTo(SessionIssuer.MASTER_USER_ID);
+    }
+
+    /**
+     * 597-R2：够不着该商户的 C 项目员工 403 PROJECT_SCOPE_MISMATCH（范围闸最先，申请仍待审批）；只有待审批的能撤：已驳回、已批准（经营项目已写入）、
+     * 已撤回的再撤都 409，状态与经营项目不变；该商户下没有这条申请 404。
+     */
+    @Test
+    void onlyPendingRequestIsWithdrawableAndOutOfReachForbidden() throws Exception {
+        String m = merchant("v");
+        String rejected = idOf(apply(mgr, m, projectB, "v1").andExpect(status().isOk()));
+        withdraw(staffC, m, rejected).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("PROJECT_SCOPE_MISMATCH"));
+        assertThat(requestState(rejected)).isEqualTo("pending_approval/-/-");
+        approve(mid, reviewOf(rejected), "rejected").andExpect(status().isOk());
+        String approved = idOf(apply(mgr, m, projectB, "v2").andExpect(status().isOk()));
+        approve(mid, reviewOf(approved), "approved").andExpect(status().isOk());
+        String withdrawn = idOf(apply(mgr, m, projectC, "v3").andExpect(status().isOk()));
+        withdraw(mgr, m, withdrawn).andExpect(status().isOk());
+        for (String id : List.of(rejected, approved, withdrawn)) {
+            withdraw(mgr, m, id).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.detail_code").value("MERCHANT_PROJECT_REQUEST_NOT_WITHDRAWABLE"));
+        }
+        assertThat(requestState(rejected)).startsWith("rejected/");
+        assertThat(requestState(approved)).startsWith("approved/");
+        assertThat(requestState(withdrawn)).isEqualTo("withdrawn/-/-");
+        assertThat(operating(m, projectB)).isEqualTo(1);
+        withdraw(mgr, m, "mpr_none_" + suffix).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail_code").value("MERCHANT_PROJECT_REQUEST_NOT_FOUND"));
+    }
+
     // ── 夹具 ─────────────────────────────────────────────────────────────────────────────────────
 
     /** 商户加经营项目：走真实流程——A 项目员工申请、直接上级批准（20-R1）。 */
@@ -251,6 +314,11 @@ class MerchantOperatingProjectJdbcIntegrationTests {
                         + (finalApprover == null ? "" : ",\"final_approver_id\":\"" + finalApprover + "\"") + "}");
     }
 
+    /** 前端撤回形状：POST …/operating-projects/requests/{request_id}/withdraw，请求体为空对象。 */
+    private ResultActions withdraw(RequestPostProcessor who, String merchantId, String requestId) throws Exception {
+        return send(who, post("/api/v1/platform/merchants/" + merchantId + "/operating-projects/requests/" + requestId + "/withdraw"), "{}");
+    }
+
     private ResultActions approve(RequestPostProcessor who, String review, String decision) throws Exception {
         return send(who, post("/api/v1/platform/supervisor-review/" + review + "/approve"), "{\"decision\":\"" + decision
                 + "\",\"comment\":\"已核对\",\"idempotency_key\":\"ap_" + UUID.randomUUID() + "\"}");
@@ -258,6 +326,18 @@ class MerchantOperatingProjectJdbcIntegrationTests {
 
     private String reviewOf(String requestId) {
         return jdbc.queryForObject("SELECT review_id FROM merchant_project_requests WHERE id=?", String.class, requestId);
+    }
+
+    /** 申请状态／审批人／审批时间，没记的写 -。 */
+    private String requestState(String requestId) {
+        return jdbc.queryForObject("SELECT status || '/' || COALESCE(decided_by, '-') || '/' || COALESCE(decided_at::text, '-')"
+                + " FROM merchant_project_requests WHERE id=?", String.class, requestId);
+    }
+
+    /** 复核单状态／结论／待审节点数，如 withdrawn/withdrawn/0。 */
+    private String reviewState(String review) {
+        return jdbc.queryForObject("SELECT d.review_status || '/' || COALESCE(d.decision, '-') || '/' || (SELECT count(*) FROM supervisor_review_nodes n"
+                + " WHERE n.review_id = d.review_id AND n.status = 'pending') FROM supervisor_review_decisions d WHERE d.review_id = ?", String.class, review);
     }
 
     private int operating(String merchantId, String projectId) {

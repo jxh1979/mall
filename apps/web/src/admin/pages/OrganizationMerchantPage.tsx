@@ -1,4 +1,4 @@
-// 文件版本：V0.16
+// 文件版本：V0.17
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -20,9 +20,9 @@ type MerchantRow = MerchantAdmissionRow & { projectId?: string | null };
 // 第十八批 E 段第 20 条（治理地图第 659 行「一个商户要在别的项目经营的，由能管理商户档案的人在商户档案里加经营项目，要经过审批才生效。」）：
 // GET /api/v1/platform/merchants/{merchant_id}/operating-projects 的返回（主项目、已生效的经营项目、申请记录、可申请的项目）。
 type ProjectOption = { projectId: string; projectName?: string | null };
-type OperatingProjectRequestRow = { id: string; projectId: string; projectName?: string | null; status: string; reason?: string | null; requestedAt?: string | null; decidedAt?: string | null };
+type OperatingProjectRequestRow = { id: string; projectId: string; projectName?: string | null; status: string; reason?: string | null; requestedBy?: string | null; requestedAt?: string | null; decidedAt?: string | null };
 type OperatingProjectsView = { primaryProjectId?: string | null; primaryProjectName?: string | null; operatingProjects?: ProjectOption[]; requests?: OperatingProjectRequestRow[]; projectOptions?: ProjectOption[] };
-const OPERATING_REQUEST_STATUS_LABELS: Record<string, string> = { pending_approval: "待审批", approved: "已批准", rejected: "已驳回" };
+const OPERATING_REQUEST_STATUS_LABELS: Record<string, string> = { pending_approval: "待审批", approved: "已批准", rejected: "已驳回", withdrawn: "已撤回" };
 const ORGANIZATION_STATUS_LABELS: Record<string, string> = { pending_admission: "待准入", active: "正常", suspended: "暂停", terminated: "终止", archived: "归档", blacklisted: "黑名单" };
 const PROJECT_STATUS_LABELS: Record<string, string> = { draft: "草稿", pending_activation: "待启用", active: "已启用", suspended: "暂停", terminated: "终止", archived: "归档" };
 function formatOrganizationStatus(code?: string | null) {
@@ -125,6 +125,8 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
   const [operatingApprover, setOperatingApprover] = React.useState("");
   const [approverUsers, setApproverUsers] = React.useState<AccessUserRow[]>([]);
   const [operatingError, setOperatingError] = React.useState("");
+  // 第十八批 DJ 段第 597 条 597-R2（控制席判定改动 1，规矩 3）：最高权限也能撤别人待审批的加经营项目申请。
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
 
   // 浏览器后退/前进也能进出聚焦视图：pushState 配合页面级 popstate 监听。
   // AdminApp 的 popstate 只重建 route/focus，本页的 ?kpi= 参数由本页自理，互不干扰。
@@ -466,6 +468,19 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
     }
   }
 
+  // 第十八批 DJ 段第 597 条 597-R2（第十八批裁决 104 第 3 题、规矩 48「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」）：
+  // 申请人本人或最高权限撤回待审批的申请，成功后重取；撤回不是审批，该行「审批时间」空着。
+  async function withdrawOperatingProjectRequest(requestId: string) {
+    if (!operating) return;
+    setOperatingError("");
+    try {
+      await api.post<unknown>(`/api/v1/platform/merchants/${operating.merchant.id}/operating-projects/requests/${encodeURIComponent(requestId)}/withdraw`, {});
+      await loadOperatingProjects(operating.merchant);
+    } catch (withdrawError) {
+      setOperatingError(withdrawError instanceof Error ? withdrawError.message : "撤回加经营项目申请失败，请稍后重试。");
+    }
+  }
+
   // 状态子集 KPI（正常商户）聚焦时对商户表做客户端筛选：仅过滤已加载的内存数组，不发起后端查询。
   const merchantStatusFilter = kpiFocus?.table === "merchants" ? kpiFocus.status : null;
   const visibleMerchants = merchantStatusFilter ? merchants.filter((row) => row.status === merchantStatusFilter) : merchants;
@@ -595,8 +610,8 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
               <div>主项目：{display(operating.view.primaryProjectName ?? operating.view.primaryProjectId)}</div>
               <div>已生效的经营项目：{operating.view.operatingProjects?.length ? operating.view.operatingProjects.map((row) => display(row.projectName ?? row.projectId)).join("、") : "无"}</div>
               <table className="admin-table" data-testid="merchant-operating-project-requests">
-                <thead><tr><th>申请经营项目</th><th>状态</th><th>理由</th><th>申请时间</th><th>审批时间</th></tr></thead>
-                <tbody>{(operating.view.requests ?? []).map((row) => <tr key={row.id} data-testid={`merchant-operating-project-request-${row.id}`}><td>{display(row.projectName ?? row.projectId)}</td><td>{OPERATING_REQUEST_STATUS_LABELS[row.status] ?? "未识别状态"}</td><td>{display(row.reason)}</td><td>{cnDate(row.requestedAt)}</td><td>{cnDate(row.decidedAt)}</td></tr>)}</tbody>
+                <thead><tr><th>申请经营项目</th><th>状态</th><th>理由</th><th>申请时间</th><th>审批时间</th><th>操作</th></tr></thead>
+                <tbody>{(operating.view.requests ?? []).map((row) => <tr key={row.id} data-testid={`merchant-operating-project-request-${row.id}`}><td>{display(row.projectName ?? row.projectId)}</td><td>{OPERATING_REQUEST_STATUS_LABELS[row.status] ?? "未识别状态"}</td><td>{display(row.reason)}</td><td>{cnDate(row.requestedAt)}</td><td>{cnDate(row.decidedAt)}</td><td>{row.status === "pending_approval" && (row.requestedBy === user.id || isMaster) ? <PermissionButton permissionsState={effectivePermissions} permissions={["merchant.profile.manage"]} data-testid={`merchant-operating-project-request-withdraw-${row.id}`} onClick={() => void withdrawOperatingProjectRequest(row.id)}>撤回</PermissionButton> : null}</td></tr>)}</tbody>
               </table>
               <Can permissionsState={effectivePermissions} permissions={["merchant.profile.manage"]}>
                 <div className="admin-form-grid" data-testid="merchant-operating-project-form">

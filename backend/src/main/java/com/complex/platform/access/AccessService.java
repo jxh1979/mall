@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.49
+// 文件版本：V0.50
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.access.dto.AccessGrantApplyRequest;
@@ -177,7 +177,7 @@ public class AccessService {
             if (!"pending".equals(pending.status())) continue;
             repository.saveGrantRequest(withDecision(pending, "rejected", actorId, now));
             if (pending.reviewId() != null) requireSupervisorReviewService().cancelPendingReview(
-                    pending.reviewId(), actorId, "停岗或离职生效，原待批授权作废");
+                    pending.reviewId(), actorId, "停岗或离职生效，原待批授权作废", false);
         }
         auditEventService.recordSuccess("staff.business_access.revoked", "staff.profile.review", "access_user", userId,
                 null, reviewId, Map.of("review_id", reviewId, "roles", roles, "template_applications", applications,
@@ -1393,7 +1393,7 @@ public class AccessService {
     private void voidPositionRelease(AccessGrantRequestRecord pending, String actorId, Instant now) {
         repository.saveGrantRequest(withDecision(pending, "rejected", actorId, now));
         if (supervisorReviewService != null && pending.reviewId() != null) {
-            supervisorReviewService.cancelPendingReview(pending.reviewId(), actorId, "岗位高危释放单作废（换岗、模板停用或修改、范围变更或整单审批落地）");
+            supervisorReviewService.cancelPendingReview(pending.reviewId(), actorId, "岗位高危释放单作废（换岗、模板停用或修改、范围变更或整单审批落地）", false);
         }
     }
 

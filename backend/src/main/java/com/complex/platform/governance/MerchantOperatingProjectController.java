@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -42,5 +42,14 @@ public class MerchantOperatingProjectController {
         authorizationService.requirePermission(MerchantOperatingProjectService.MANAGE);
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.request(merchantId, request));
+    }
+
+    /** 第十八批 DJ 段第 597 条 597-R2：申请人本人或最高权限撤回待审批的加经营项目申请；无请求体，不走幂等（同 18CY 批量存档撤回）。 */
+    @PostMapping("/requests/{request_id}/withdraw")
+    public ApiResponse<MerchantOperatingProjectService.ProjectRequestRow> withdrawMerchantOperatingProjectRequest(
+            @PathVariable("merchant_id") String merchantId, @PathVariable("request_id") String requestId) {
+        authorizationService.requirePlatformScope();
+        authorizationService.requirePermission(MerchantOperatingProjectService.MANAGE);
+        return ApiResponse.ok(service.withdraw(merchantId, requestId));
     }
 }

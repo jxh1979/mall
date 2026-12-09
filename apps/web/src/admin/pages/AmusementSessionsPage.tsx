@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -449,7 +449,7 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
         <PermissionButton permissionsState={effectivePermissions} permissions={SESSION_MANAGE} data-testid="amusement-price-ref-save" onClick={() => void saveInternalPriceItem()}>保存</PermissionButton>
       </div>
       {priceRefError ? <div className="admin-form-error" data-testid="amusement-price-ref-error">{priceRefError}</div> : null}
-      <AmusementProjectMerchantChange api={api} setActionResult={setActionResult} effectivePermissions={effectivePermissions} projects={projects} merchants={selectableMerchants} merchantNames={amusementMerchants} isMaster={isMaster} onChanged={reload} />
+      <AmusementProjectMerchantChange api={api} setActionResult={setActionResult} effectivePermissions={effectivePermissions} projects={projects} merchants={selectableMerchants} merchantNames={amusementMerchants} isMaster={isMaster} userId={user.id} onChanged={reload} />
       </>}
       <div className="admin-table-scroll"><table className="admin-table" data-testid="amusement-projects-table"><thead><tr><th>项目</th><th>编码</th><th>容量</th>{platformSide ? <th>所属游乐商户</th> : null}<th>状态</th><th>内部结算价目录条目</th><th>详情</th></tr></thead><tbody>{projects.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`amusement-project-row-${row.id}`} onClick={() => openProjectDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openProjectDetail(row); } }}><td>{display(row.projectName)}</td><td>{display(row.projectCode)}</td><td>{display(row.capacity)}</td>{platformSide ? <td>{merchantLabel(row.merchantId)}</td> : null}<td>{formatBusinessStatus(row.status)}</td><td>{row.catalogItemCode || "不引用（不参与域内结算）"}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看项目详情" onClick={(event) => { event.stopPropagation(); openProjectDetail(row); }}>查看详情</button></td></tr>)}</tbody></table></div>
       <AmusementOverCapacityPolicySection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} projects={projects} />

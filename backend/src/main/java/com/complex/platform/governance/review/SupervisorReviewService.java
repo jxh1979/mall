@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.46
+// 文件版本：V0.47
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -291,8 +291,8 @@ public class SupervisorReviewService {
         this.workingDayCalendar = workingDayCalendar;
     }
 
-    // M724-F16：准入闸切面过闸期间绑在本线程上的「本次受闸调用的请求内容摘要」
-    private static final ThreadLocal<String> GATED_REQUEST_CONTENT = new ThreadLocal<>();
+    // M724-F16：准入闸切面过闸期间绑在本线程上的「本次受闸调用的请求内容摘要」；第 566 条送审去重（同包 AdmissionPendingReviewReuse）同读此值
+    static final ThreadLocal<String> GATED_REQUEST_CONTENT = new ThreadLocal<>();
 
     /** 绑定（null 即清除）并返回原值；切面在 finally 里用返回值还原。 */
     public static String bindGatedRequestContent(String contentDigest) {
@@ -763,8 +763,10 @@ public class SupervisorReviewService {
     /**
      * M002-F20（XMX-10 / XM-M002-N）：复核单所审的业务对象已被作废（如岗位高危释放单随换岗、模板停用或修改作废）时，由作废方在同一事务内
      * 关闭该复核单：待审节点置 CANCELLED，复核单置 rejected 并留痕，从审批人待办与超时升级中消失。复核单不存在或已不在待审直接返回。
+     * 第十八批 DJ 段（ENUM:282 已驳回与提交人自行撤回分开；规矩 48 申请人撤回）：withdrawn＝true 是申请人撤回，复核单状态与结论记 withdrawn
+     * （审批链页按单号打开显示「已撤回」）；false 是作废，照旧记 rejected。两者都不发定案事件。
      */
-    public void cancelPendingReview(String reviewId, String actorId, String reason) {
+    public void cancelPendingReview(String reviewId, String actorId, String reason, boolean withdrawn) {
         if (reviewId == null || reviewId.isBlank()) {
             return;
         }
@@ -780,9 +782,10 @@ public class SupervisorReviewService {
                 cancelledNodes.add(node.nodeId());
             }
         }
+        String closed = withdrawn ? "withdrawn" : "rejected";
         supervisorReviewRepository.saveSupervisorReview(new SupervisorReviewDecisionRecord(
                 reviewId, pending.policyCode(), pending.actionType(), pending.objectType(), pending.objectId(), false,
-                "rejected", pending.requiredLevel(), pending.reviewerLevel(), "rejected", pending.reason(),
+                closed, pending.requiredLevel(), pending.reviewerLevel(), closed, pending.reason(),
                 pending.evidenceAttachmentIds(), now, pending.initiatedBy(), pending.approvalLevel(), pending.requiredApproverRank()));
         auditEventService.recordSuccess("governance.supervisor_review.cancelled", APPROVE_PERMISSION, "supervisor_review", reviewId,
                 null, null, Map.of("reason", reason == null ? "" : reason, "action_type", pending.actionType(),

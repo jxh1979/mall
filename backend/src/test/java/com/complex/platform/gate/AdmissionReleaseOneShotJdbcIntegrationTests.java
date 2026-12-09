@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -388,7 +389,8 @@ class AdmissionReleaseOneShotJdbcIntegrationTests {
         draftRule();
         // 两张待审单先后建好（新单的 evaluated_at 较晚），只批准旧单
         String oldReviewId = blocked("b01-block-" + suffix, "放行回归并发重复");
-        String newReviewId = blocked("b01-block-second-" + suffix, "放行回归并发重复");
+        // 第 566 条起同一人同内容待审期间再交返回原单、不另建：第二张同内容待审单照改动前的样子用 SQL 复制旧单（只换单号、建单晚 1 秒）
+        String newReviewId = copyReview(oldReviewId);
         assertThat(newReviewId).isNotEqualTo(oldReviewId);
         approve(oldReviewId);
         String key = "b01-race-dup-" + suffix;
@@ -415,6 +417,73 @@ class AdmissionReleaseOneShotJdbcIntegrationTests {
         publish(userId, publishJson(nextKey, "放行回归并发重复")).andExpect(status().isOk());
         assertReleasedOnce(newReviewId);
         assertThat(published(nextKey)).isEqualTo(1);
+    }
+
+    // 第 566 条（PGM:303「同一个操作被重复提交，系统只认一次」；PGM:528 红线⑤「同一笔操作重复提交不重复生效」）：被拦下送审后，同一人
+    // 同内容换提交编号再交（双击、待审期间再点），返回原待审单号，不另建、不再记拦截留痕；批准后原样再交恰好用掉这张批准一次，之后再交是新的一次送审；
+    // 同事交同样内容各算各的。修复前第二次另建一张，单号不同
+    @Test
+    void aRepeatedBlockedSubmissionReturnsTheSamePendingReview() throws Exception {
+        draftRule();
+        String reason = "放行回归重复送审";
+        String reviewId = blocked("b01-dup-1-" + suffix, reason);
+        assertThat(body(publish(userId, publishJson("b01-dup-2-" + suffix, reason))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("ADMISSION_BLOCKED")))).contains(reviewId);
+        assertThat(pendingReviews(userId)).isEqualTo(1);
+        assertThat(blockedTrails(userId)).isEqualTo(1);
+
+        approve(reviewId);
+        String thirdKey = "b01-dup-3-" + suffix;
+        publish(userId, publishJson(thirdKey, reason)).andExpect(status().isOk());
+        assertReleasedOnce(reviewId);
+        assertThat(published(thirdKey)).isEqualTo(1);
+        // 批准已用掉：再交是新的一次送审，另建一张、不执行（没有多余的放行单）
+        String fourthKey = "b01-dup-4-" + suffix;
+        assertThat(blocked(fourthKey, reason)).isNotEqualTo(reviewId);
+        assertThat(pendingReviews(userId)).isEqualTo(1);
+        assertThat(published(fourthKey)).isZero();
+
+        // 同事交同样内容：另建自己的单
+        publish(otherUserId, publishJson("b01-dup-5-" + suffix, reason))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("ADMISSION_BLOCKED"));
+        assertThat(pendingReviews(otherUserId)).isEqualTo(1);
+    }
+
+    // 第 566 条：同一人同内容的两笔被拦提交同时进来。测试连接先以 SHARE ROW EXCLUSIVE 锁住复核单表（只挡建单的 INSERT，不挡读与 FOR UPDATE）：
+    // 第一笔停在建单，第二笔停在送审锁上；放开后两笔都 409、同一单号、只有一张待审单。修复前（以及只查不锁）两笔都停在建单、建出两张
+    @Test
+    void twoConcurrentIdenticalBlockedSubmissionsShareOnePendingReview() throws Exception {
+        String reason = "放行回归并发送审";
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Connection lock = dataSource.getConnection();
+        List<MvcResult> results;
+        try {
+            lock.setAutoCommit(false);
+            try (Statement statement = lock.createStatement()) {
+                statement.execute("LOCK TABLE supervisor_review_decisions IN SHARE ROW EXCLUSIVE MODE");
+            }
+            Future<MvcResult> first = pool.submit(() -> publish(userId, publishJson("b01-dup-a-" + suffix, reason)).andReturn());
+            awaitLockWait("INSERT INTO supervisor_review_decisions", first);
+            Future<MvcResult> second = pool.submit(() -> publish(userId, publishJson("b01-dup-b-" + suffix, reason)).andReturn());
+            awaitLockWait("pg_advisory_xact_lock", second);
+            lock.commit();
+            results = List.of(first.get(60, TimeUnit.SECONDS), second.get(60, TimeUnit.SECONDS));
+        } finally {
+            lock.close();
+            pool.shutdownNow();
+        }
+
+        assertThat(results).extracting(result -> result.getResponse().getStatus()).containsExactly(409, 409);
+        List<String> pending = jdbcTemplate.queryForList("""
+                SELECT review_id FROM supervisor_review_decisions
+                 WHERE action_type = ? AND object_id = ? AND initiated_by = ? AND review_status = 'pending_review'
+                """, String.class, ACTION, ruleId, userId);
+        assertThat(pending).hasSize(1);
+        for (MvcResult result : results) {
+            assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).contains(pending.get(0));
+        }
     }
 
     // 第一次没被准入闸拦截、凭常规授权成功，什么单次来源都没用掉；之后同键同正文重放时新用掉的单次授权或放行单
@@ -649,6 +718,29 @@ class AdmissionReleaseOneShotJdbcIntegrationTests {
         return jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM audit_events WHERE event_name = 'admission.release_executed' AND business_id = ?",
                 Integer.class, reviewId);
+    }
+
+    /** 照第 566 条之前的样子再造一张同五键的待审单：整行复制，只换单号、建单时间晚 1 秒。 */
+    private String copyReview(String reviewId) {
+        String copy = "review_" + UUID.randomUUID();
+        String columns = String.join(", ", jdbcTemplate.queryForList("""
+                SELECT column_name FROM information_schema.columns
+                 WHERE table_schema = current_schema() AND table_name = 'supervisor_review_decisions'
+                   AND column_name NOT IN ('review_id', 'evaluated_at')
+                 ORDER BY ordinal_position
+                """, String.class));
+        jdbcTemplate.update("INSERT INTO supervisor_review_decisions (review_id, evaluated_at, " + columns + ")"
+                + " SELECT ?, evaluated_at + interval '1 second', " + columns + " FROM supervisor_review_decisions WHERE review_id = ?",
+                copy, reviewId);
+        return copy;
+    }
+
+    /** 本人在本规则上被拦下送审的留痕条数（按复核单的对象与发起人过滤）。 */
+    private Integer blockedTrails(String user) {
+        return jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM audit_events e JOIN supervisor_review_decisions r ON r.review_id = e.business_id
+                 WHERE e.event_name = 'admission.blocked' AND r.object_id = ? AND r.initiated_by = ?
+                """, Integer.class, ruleId, user);
     }
 
     private Integer pendingReviews(String user) {

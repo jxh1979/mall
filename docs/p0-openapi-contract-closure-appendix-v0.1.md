@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.37
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.38
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1461 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1464 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2922 | 人工事件矩阵正文未覆盖 2873 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1461 | 人工任务映射正文未逐项覆盖 1455 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 894 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2928 | 人工事件矩阵正文未覆盖 2879 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1464 | 人工任务映射正文未逐项覆盖 1458 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 897 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -87,7 +87,7 @@
 | `amusement.safety_template.manage` | staff-token | project, project-amusement | 3 | replaceAmusementProjectInspectionPoints, saveAmusementSpotCheckPolicy, createAmusementSafetyTemplate | 已在权限矩阵正文出现 |
 | `amusement.safety_template.view` | staff-token | project-amusement | 1 | listAmusementSafetyTemplates | 已在权限矩阵正文出现 |
 | `amusement.session.end` | staff-token | project-amusement | 1 | endAmusementSession | OpenAPI 补充，以本附录为准 |
-| `amusement.session.manage` | staff-token | project, project-amusement | 7 | createAmusementProject, createAmusementSession, assignAmusementProjectSpace, setAmusementProjectInternalPriceItem, requestAmusementProjectMerchantChange, listAmusementProjectsWithoutSpace, listAmusementProjectsWithoutDeviceRegistry | 已在权限矩阵正文出现 |
+| `amusement.session.manage` | staff-token | project, project-amusement | 8 | createAmusementProject, createAmusementSession, assignAmusementProjectSpace, setAmusementProjectInternalPriceItem, requestAmusementProjectMerchantChange, withdrawAmusementProjectMerchantChange, listAmusementProjectsWithoutSpace, listAmusementProjectsWithoutDeviceRegistry | 已在权限矩阵正文出现 |
 | `amusement.session.view` | staff-token | project, project-amusement | 6 | listAmusementProjects, listAmusementProjectStatusBoard, listAmusementSessions, listAmusementProjectMerchantChangeRequests, listAmusementSessionEndings, listAmusementSessionFollowups | 已在权限矩阵正文出现 |
 | `amusement.verification.execute` | staff-token | project-amusement-point | 2 | createAmusementVerification, createAmusementExitVerification | 已在权限矩阵正文出现 |
 | `amusement.verification.view` | staff-token | project-amusement | 3 | listAmusementVerifications, listAmusementCountReleases, listAmusementCapacitySnapshots | 已在权限矩阵正文出现 |
@@ -184,7 +184,7 @@
 | `customer.account.manage` | staff-token | platform, project | 9 | lookupCustomerAccountByPhone, suspendCustomerAccount, reinstateCustomerAccount, getCustomerRestrictionSetting, configureCustomerRestrictionSetting, getCustomerFrequentEntryAlertSetting, configureCustomerFrequentEntryAlertSetting, getCustomerChurnAlertSetting, configureCustomerChurnAlertSetting | OpenAPI 补充，以本附录为准 |
 | `customer.blacklist.approve` | staff-token | project | 2 | approveCustomerBlacklistRequest, rejectCustomerBlacklistRequest | OpenAPI 补充，以本附录为准 |
 | `customer.blacklist.request` | staff-token | project | 2 | requestCustomerBlacklistChange, listCustomerBlacklistRequests | OpenAPI 补充，以本附录为准 |
-| `customer.home_content.manage` | staff-token | project | 2 | getCustomerHomeContent, publishCustomerHomeContent | OpenAPI 补充，以本附录为准 |
+| `customer.home_content.manage` | staff-token | project | 3 | getCustomerHomeContent, publishCustomerHomeContent, withdrawCustomerHomeContentDraft | OpenAPI 补充，以本附录为准 |
 | `customer.loyalty.evaluate` | staff-token | project | 1 | evaluateMemberLevel | OpenAPI 补充，以本附录为准 |
 | `customer.loyalty.manage` | staff-token | platform, project | 4 | saveLoyaltyConfigMemberLevel, saveLoyaltyConfigCheckInTier, saveLoyaltyConfigBirthdayRule, fulfillPointsRedemption | OpenAPI 补充，以本附录为准 |
 | `customer.loyalty.view` | staff-token | platform, project | 4 | listMemberLevels, listLoyaltyConfigMemberLevels, listLoyaltyConfigCheckInTiers, listLoyaltyConfigBirthdayRules | OpenAPI 补充，以本附录为准 |
@@ -368,7 +368,7 @@
 | `merchant.portal.settlement.dispute` | staff-token | merchant | 2 | submitMerchantPortalSettlementDispute, rejectMerchantPortalSettlementResolution | OpenAPI 补充，以本附录为准 |
 | `merchant.portal.settlement.view` | staff-token | merchant | 3 | listMerchantPortalTicketSettlements, listMerchantPortalNotices, listMerchantPortalSettlements | OpenAPI 补充，以本附录为准 |
 | `merchant.profile.approve` | staff-token | project-merchant | 1 | approveDeleteMerchant | OpenAPI 补充，以本附录为准 |
-| `merchant.profile.manage` | staff-token | project, project-merchant | 11 | createMerchant, updateMerchant, assignMerchantProject, archiveMerchant, unarchiveMerchant, requestDeleteMerchant, configureMerchantPendingClearAlert, configureMerchantTableTransferLimit, configureMerchantStaffBookingNoShowLimit, configureMerchantPourLossRate, requestMerchantOperatingProject | 已在权限矩阵正文出现 |
+| `merchant.profile.manage` | staff-token | project, project-merchant | 12 | createMerchant, updateMerchant, assignMerchantProject, archiveMerchant, unarchiveMerchant, requestDeleteMerchant, configureMerchantPendingClearAlert, configureMerchantTableTransferLimit, configureMerchantStaffBookingNoShowLimit, configureMerchantPourLossRate, requestMerchantOperatingProject, withdrawMerchantOperatingProjectRequest | 已在权限矩阵正文出现 |
 | `merchant.profile.view` | staff-token | platform, project-merchant | 7 | listMerchants, getMerchantPendingClearAlert, getMerchantTableTransferLimit, getMerchantStaffBookingNoShowLimit, getMerchantPourLossRate, getMerchantOperatingProjects, listLeasingFollowUpsForMerchant | 已在权限矩阵正文出现 |
 | `merchant.service_work_order.approve` | staff-token | project-merchant | 1 | approveDeleteMerchantServiceWorkOrder | OpenAPI 补充，以本附录为准 |
 | `merchant.service_work_order.assign` | staff-token | platform, project-merchant | 5 | listMerchantServiceWorkOrderPolicies, saveMerchantServiceWorkOrderPolicy, saveMerchantServiceWorkOrderCloseMethod, assignMerchantServiceWorkOrder, listMerchantServiceWorkOrderOwnerCandidates | OpenAPI 补充，以本附录为准 |
@@ -633,6 +633,8 @@
 | `amusement.project.internal_price_ref.updated` | success | `setAmusementProjectInternalPriceItem` | `PUT` | `/api/v1/amusement/projects/{id}/internal-price-item` | AMU-游乐安全 | `amusement.session.manage` | 接口级事件，以本附录为准 |
 | `amusement.project.merchant_change.request_failed` | failure | `requestAmusementProjectMerchantChange` | `POST` | `/api/v1/amusement/projects/{id}/merchant-change-requests` | AMU-游乐安全 | `amusement.session.manage` | 接口级事件，以本附录为准 |
 | `amusement.project.merchant_change.requested` | success | `requestAmusementProjectMerchantChange` | `POST` | `/api/v1/amusement/projects/{id}/merchant-change-requests` | AMU-游乐安全 | `amusement.session.manage` | 接口级事件，以本附录为准 |
+| `amusement.project.merchant_change.withdraw_failed` | failure | `withdrawAmusementProjectMerchantChange` | `POST` | `/api/v1/amusement/projects/{id}/merchant-change-requests/{request_id}/withdraw` | AMU-游乐安全 | `amusement.session.manage` | 接口级事件，以本附录为准 |
+| `amusement.project.merchant_change.withdrawn` | success | `withdrawAmusementProjectMerchantChange` | `POST` | `/api/v1/amusement/projects/{id}/merchant-change-requests/{request_id}/withdraw` | AMU-游乐安全 | `amusement.session.manage` | 接口级事件，以本附录为准 |
 | `amusement.project.resumed` | success | `confirmAmusementMaintenanceResume` | `POST` | `/api/v1/amusement/maintenance-records/{id}/confirm-resume` | AMU-游乐安全 | `amusement.maintenance.confirm` | 接口级事件，以本附录为准 |
 | `amusement.queue_entry.create` | success | `createAmusementQueueEntry` | `POST` | `/api/v1/amusement/queue-entries` | AMU-游乐安全 | `amusement.queue.manage` | 接口级事件，以本附录为准 |
 | `amusement.queue_entry.create_failed` | failure | `createAmusementQueueEntry` | `POST` | `/api/v1/amusement/queue-entries` | AMU-游乐安全 | `amusement.queue.manage` | 接口级事件，以本附录为准 |
@@ -1199,6 +1201,8 @@
 | `customer.consent.created` | success | `createCustomerConsent` | `POST` | `/api/v1/customer/consents` | CUS-客人端 | `not_applicable` | 接口级事件，以本附录为准 |
 | `customer.frequent_entry_alert_setting.config_failed` | failure | `configureCustomerFrequentEntryAlertSetting` | `PUT` | `/api/v1/customer-frequent-entry-alert-settings/{project_id}` | CUS-客人端 | `customer.account.manage` | 接口级事件，以本附录为准 |
 | `customer.frequent_entry_alert_setting.configured` | success | `configureCustomerFrequentEntryAlertSetting` | `PUT` | `/api/v1/customer-frequent-entry-alert-settings/{project_id}` | CUS-客人端 | `customer.account.manage` | 接口级事件，以本附录为准 |
+| `customer.home_content_draft_withdraw_failed` | failure | `withdrawCustomerHomeContentDraft` | `POST` | `/api/v1/home-contents/{project_id}/draft/withdraw` | CUS-客人端 | `customer.home_content.manage` | 接口级事件，以本附录为准 |
+| `customer.home_content_draft_withdrawn` | success | `withdrawCustomerHomeContentDraft` | `POST` | `/api/v1/home-contents/{project_id}/draft/withdraw` | CUS-客人端 | `customer.home_content.manage` | 接口级事件，以本附录为准 |
 | `customer.home_content_publish_failed` | failure | `publishCustomerHomeContent` | `POST` | `/api/v1/home-contents/{project_id}/publish` | CUS-客人端 | `customer.home_content.manage` | 接口级事件，以本附录为准 |
 | `customer.home_content_published` | success | `publishCustomerHomeContent` | `POST` | `/api/v1/home-contents/{project_id}/publish` | CUS-客人端 | `customer.home_content.manage` | 接口级事件，以本附录为准 |
 | `customer.level_evaluate_failed` | failure | `evaluateMemberLevel` | `POST` | `/api/v1/loyalty/points-accounts/{customer_id}/evaluate-level` | CUS-客人端 | `customer.loyalty.evaluate` | 接口级事件，以本附录为准 |
@@ -2188,6 +2192,8 @@
 | `merchant.delete_requested` | success | `requestDeleteMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/delete-request` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.operating_project.request_failed` | failure | `requestMerchantOperatingProject` | `POST` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.operating_project.requested` | success | `requestMerchantOperatingProject` | `POST` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
+| `merchant.operating_project.withdraw_failed` | failure | `withdrawMerchantOperatingProjectRequest` | `POST` | `/api/v1/platform/merchants/{merchant_id}/operating-projects/requests/{request_id}/withdraw` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
+| `merchant.operating_project.withdrawn` | success | `withdrawMerchantOperatingProjectRequest` | `POST` | `/api/v1/platform/merchants/{merchant_id}/operating-projects/requests/{request_id}/withdraw` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.penalty_bounds_update_failed` | failure | `saveMerchantPenaltyBounds` | `PUT` | `/api/v1/merchant-penalty-bounds/{project_id}` | ANA-风控分析 | `merchant.penalty.bounds.manage` | 接口级事件，以本附录为准 |
 | `merchant.penalty_bounds_updated` | success | `saveMerchantPenaltyBounds` | `PUT` | `/api/v1/merchant-penalty-bounds/{project_id}` | ANA-风控分析 | `merchant.penalty.bounds.manage` | 接口级事件，以本附录为准 |
 | `merchant.penalty_record_failed` | failure | `recordMerchantPenalty` | `POST` | `/api/v1/merchant-penalties` | ANA-风控分析 | `merchant.penalty.record` | 接口级事件，以本附录为准 |
@@ -3509,6 +3515,7 @@
 | AMU-游乐安全 | `submitAmusementInspectionPointBackfill` | `POST` | `/api/v1/amusement/projects/{id}/inspection-points/{seq}/backfill` | 游乐巡检点位缺扫码人工补录（附证据、进主管复核，通过后才生效） | `amusement.safety_inspection.create` | `evidence.manual_backfill_submitted` / `evidence.manual_backfill_submit_failed` | staff_work_phone | operation 级补充 |
 | AMU-游乐安全 | `submitAmusementSafetyInspection` | `POST` | `/api/v1/amusement/safety-inspections/{id}/submit` | 提交巡检结果 | `amusement.safety_inspection.submit` | `amusement.safety_inspection.submitted` / `amusement.safety_inspection.blocked` | staff_work_phone, web | operation 级补充 |
 | AMU-游乐安全 | `unarchiveAmusementProjectEntitlement` | `POST` | `/api/v1/amusement/projects/{id}/entitlements/{entitlementType}/unarchive` | 恢复游乐项目权益绑定 | `amusement.project_entitlement.manage` | `amusement.project_entitlement.changed` / `amusement.project_entitlement.change_failed` | web | operation 级补充 |
+| AMU-游乐安全 | `withdrawAmusementProjectMerchantChange` | `POST` | `/api/v1/amusement/projects/{id}/merchant-change-requests/{request_id}/withdraw` | 撤回待审批的游乐项目改正所属商户申请 | `amusement.session.manage` | `amusement.project.merchant_change.withdrawn` / `amusement.project.merchant_change.withdraw_failed` | web | operation 级补充 |
 | ANA-风控分析 | `createReviewLock` | `POST` | `/api/v1/analytics/review-locks` | 锁定经营复盘快照 | `analytics.review.lock` | `analytics.review.locked` / `analytics.review.lock_failed` | web | operation 级补充 |
 | ANA-风控分析 | `createRiskAlert` | `POST` | `/api/v1/analytics/risk-alerts` | 创建风险alert | `analytics.risk_alert.manage` | `risk_alert.created` / `risk_alert.create_failed` | web | operation 级补充 |
 | ANA-风控分析 | `disposeMetricAnomaly` | `POST` | `/api/v1/analytics/metric-anomalies/{id}/dispose` | 处置指标异常 | `analytics.metric_anomaly.manage` | `analytics.metric_anomaly.disposed` / `analytics.metric_anomaly.disposed_failed` | web | operation 级补充 |
@@ -3854,6 +3861,7 @@
 | CUS-客人端 | `suspendCustomerAccount` | `POST` | `/api/v1/customer-accounts/{customer_id}/suspend` | 置为受限（只停自助订台与员工代订，到期自动恢复有效） | `customer.account.manage` | `customer.account.suspended` / `customer.account.suspend_failed` | web | operation 级补充 |
 | CUS-客人端 | `unfreezePointsAccount` | `POST` | `/api/v1/loyalty/points-accounts/{customer_id}/unfreeze` | 解冻会员积分账户 | `customer.points.freeze` | `customer.points.unfrozen` / `customer.points.unfreeze_failed` | web | operation 级补充 |
 | CUS-客人端 | `unfreezeStoredValueAccount` | `POST` | `/api/v1/loyalty/stored-value/{customer_id}/unfreeze` | 解冻会员储值账户（后台） | `customer.stored_value.freeze` | `stored_value.unfrozen` / `stored_value.unfrozen_failed` | web | operation 级补充 |
+| CUS-客人端 | `withdrawCustomerHomeContentDraft` | `POST` | `/api/v1/home-contents/{project_id}/draft/withdraw` | 撤回首页内容送审或放弃待审稿 | `customer.home_content.manage` | `customer.home_content_draft_withdrawn` / `customer.home_content_draft_withdraw_failed` | web | operation 级补充 |
 | CUS-客人端 | `withdrawStoredValueCounterTopupReversal` | `POST` | `/api/v1/loyalty/stored-value/counter-topup-reversal-requests/{request_id}/withdraw` | 撤回本人待审批的柜台充值撤销申请 | `customer.stored_value.topup` | `stored_value.counter_topup_reversal_withdrawn` / `stored_value.counter_topup_reversal_withdraw_failed` | web, merchant_app | operation 级补充 |
 | CUS/BAR-客人订台 | `confirmCustomerBarInvitation` | `POST` | `/api/v1/customer/bar-invitations/confirm` | 客人确认接受订卡邀请函 | `not_applicable` | `customer.bar_invitation.confirmed` / `customer.bar_invitation.confirm_failed` | miniapp, app | operation 级补充 |
 | CUS/BAR-客人订台 | `confirmCustomerBarScanOrder` | `POST` | `/api/v1/customer/bar-tables/{table_id}/scan-orders/{scan_order_id}/confirm` | 扫码点单回前台确认付款（查单） | `public` | `customer.bar_scan_order.paid` / `customer.bar_scan_order.pay_failed` | app, miniapp | operation 级补充 |
@@ -4063,6 +4071,7 @@
 | GOV-平台治理 | `updateApprovalDeadline` | `PUT` | `/api/v1/platform/approval-deadlines/{action_type}` | 配置一种审批类型的审批时限（时限与上下限同配） | `admission.policy.manage` | `governance.approval_deadline.changed` / `governance.approval_deadline.change_failed` | web | operation 级补充 |
 | GOV-平台治理 | `updateMerchant` | `PUT` | `/api/v1/platform/merchants/{merchant_id}` | 修改商户 | `merchant.profile.manage` | `merchant.updated` / `merchant.update_failed` | web | operation 级补充 |
 | GOV-平台治理 | `updateSpace` | `PUT` | `/api/v1/platform/spaces/{space_id}` | 修改场馆、区域、点位 | `governance.space.manage` | `space.updated` / `space.update_failed` | web | operation 级补充 |
+| GOV-平台治理 | `withdrawMerchantOperatingProjectRequest` | `POST` | `/api/v1/platform/merchants/{merchant_id}/operating-projects/requests/{request_id}/withdraw` | 撤回待审批的商户加经营项目申请 | `merchant.profile.manage` | `merchant.operating_project.withdrawn` / `merchant.operating_project.withdraw_failed` | web | operation 级补充 |
 | INT-第三方集成 | `archiveIntegrationChannelStoreMap` | `POST` | `/api/v1/integration/channel-store-maps/{id}/archive` | 停用渠道门店映射 | `integration.channel_store_map.manage` | `integration.channel_store_map.archived` / `integration.channel_store_map.archive_failed` | web | operation 级补充 |
 | INT-第三方集成 | `archiveIntegrationChannelTicketTypeMap` | `POST` | `/api/v1/integration/channel-ticket-type-maps/{id}/archive` | 停用渠道票种映射 | `integration.channel_store_map.manage` | `integration.channel_ticket_type_map.archived` / `integration.channel_ticket_type_map.archive_failed` | web | operation 级补充 |
 | INT-第三方集成 | `createCompensationTask` | `POST` | `/api/v1/integration/compensation-tasks` | 创建补偿任务 | `integration.compensation.manage` | `integration.compensation_task.created` / `integration.compensation_task.create_failed` | web | operation 级补充 |

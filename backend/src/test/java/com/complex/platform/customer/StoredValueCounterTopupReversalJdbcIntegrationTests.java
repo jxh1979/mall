@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
@@ -210,8 +210,9 @@ class StoredValueCounterTopupReversalJdbcIntegrationTests {
         withdraw(desk, id, "w2").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("withdrawn"));
 
         assertThat(pendingReviews(deskBoss)).doesNotContain(review);
+        // 第十八批 DJ 段控制席判定改动 2（ENUM:282 已驳回与提交人自行撤回分开）：撤回的复核单记已撤回，不记已驳回。
         assertThat(jdbc.queryForObject("SELECT review_status FROM supervisor_review_decisions WHERE review_id = ?", String.class, review))
-                .isEqualTo("rejected");
+                .isEqualTo("withdrawn");
         assertThat(card(f.accountId)).isEqualTo("3000/0");
         assertThat(events("stored_value.counter_topup_reversal_withdrawn", f.accountId, id)).isEqualTo(1);
         withdraw(desk, id, "w3").andExpect(status().isConflict())

@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.complex.platform.access.AccessActor;
@@ -84,6 +85,24 @@ class AdmissionGuardTests {
                     assertThat(e.getMessage()).contains("review_x");
                 });
         verify(reviewService).blockForAdmission("p_block", "bar.bill_waiver", "bar_bill", "b1", "one_level_up", 2);
+    }
+
+    // 第 559 条（规矩 3：12-01「它是可以做所有操作的……他不需要任何人批准，可以直接操作」；BSM:576/577）：最高权限本人过 block 策略直接放行——
+    // 不求值、不用放行单、不建复核单；恒命中的 always 与要求值的 over_space 都一样。修复前 always 照样建单拦下
+    @Test
+    void masterAuthorityPassesBlockPolicyWithoutEvaluationOrReview() {
+        AccessActor master = new AccessActor("usr_master", "master", "master_authority", "platform-company", null, "active");
+        when(authz.currentActor()).thenReturn(master);
+        when(authz.isMasterAuthority(master)).thenReturn(true);
+        for (String trigger : List.of("always", "over_space")) {
+            when(policyRepo.findEnabledPolicy(any(), any())).thenReturn(Optional.of(new AdmissionPolicyRecord(
+                    "p_block", "customer.home_content.publish", "customer_home_content", trigger, "block", "one_level_up", 1, true)));
+            assertThatCode(() -> guard.check("customer.home_content.publish", "customer_home_content", "prj_1"))
+                    .doesNotThrowAnyException();
+        }
+        verify(reviewService, never()).blockForAdmission(any(), any(), any(), any(), any(), anyInt());
+        verify(reviewService, never()).consumeApprovedRelease(any(), any(), any(), any());
+        verifyNoInteractions(factRepo);
     }
 
     // M007-A-01（PGM-1.2 第 5 步「放行结果都要记录」、PGM-1.7.1「审批通过才生效」逐笔放行）：

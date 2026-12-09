@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -23,7 +23,7 @@ function json(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
 }
 
-function renderPage(gets: string[]) {
+function renderPage(gets: string[], superseded = false) {
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
     const url = String(input);
     gets.push(url);
@@ -35,7 +35,7 @@ function renderPage(gets: string[]) {
     if (url.includes("/home-contents/prj_1")) {
       return Promise.resolve(json({ project_id: "prj_1", intro: null, announcement: null, published_by: null, published_at: null,
         draft_intro: "城市娱乐综合体，含酒吧与游乐。", draft_announcement: "本周六晚有乐队演出。", draft_submitted_by: "usr_editor",
-        draft_submitted_at: "2026-10-22T10:00:00Z" }));
+        draft_submitted_at: "2026-10-22T10:00:00Z", draft_superseded: superseded }));
     }
     return Promise.resolve(json({ items: [], page: 1, page_size: 50, total: 0 }));
   }));
@@ -56,6 +56,18 @@ describe("SupervisorReviewPage 客人端首页内容审批前看原文", () => {
     fireEvent.click(screen.getByTestId("supervisor-review-home-content-review_home"));
     await waitFor(() => expect(screen.queryByText("城市娱乐综合体，含酒吧与游乐。")).not.toBeNull(), { timeout: 3000 });
     expect(screen.queryByText("本周六晚有乐队演出。")).not.toBeNull();
-    expect(gets.some((url) => url.includes("/api/v1/home-contents/prj_1"))).toBe(true);
+    expect(gets.some((url) => url.includes("/api/v1/home-contents/prj_1?review_id=review_home"))).toBe(true);
+    expect(screen.queryByText("之后已另交新稿；这里是这张单被拦下时的原文")).toBeNull();
+  });
+
+  // 第 557 条（rules-decided 第 2 条「审批照申请那一版」）：按这张单的单号取它被拦下时那一版；该单之后同综合体另交过新稿的写明。
+  it("按单号打开该单被拦下时那一版，之后另交过新稿的写明", async () => {
+    const gets: string[] = [];
+    renderPage(gets, true);
+    await waitFor(() => expect(screen.queryByTestId("supervisor-review-home-content-review_home")).not.toBeNull(), { timeout: 3000 });
+    fireEvent.click(screen.getByTestId("supervisor-review-home-content-review_home"));
+    await waitFor(() => expect(screen.queryByText("之后已另交新稿；这里是这张单被拦下时的原文")).not.toBeNull(), { timeout: 3000 });
+    expect(screen.queryByText("城市娱乐综合体，含酒吧与游乐。")).not.toBeNull();
+    expect(gets.some((url) => url.includes("/api/v1/home-contents/prj_1?review_id=review_home"))).toBe(true);
   });
 });

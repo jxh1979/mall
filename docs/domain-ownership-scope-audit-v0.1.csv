@@ -146,6 +146,7 @@ customer_consents,inherited,customer_id,customer_id -> customers -> project/cust
 customer_deregistration_marks,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered
 customer_frequent_entry_alert_settings,direct,project_id,project_id column on customer_frequent_entry_alert_settings,ready for project/merchant scoped query enforcement,V0.07,covered
 customer_growth_ledger,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered
+customer_home_content_draft_versions,direct,project_id,project_id column on customer_home_content_draft_versions,ready for project/merchant scoped query enforcement,V0.07,covered
 customer_home_content_drafts,direct,project_id,project_id column on customer_home_content_drafts,ready for project/merchant scoped query enforcement,V0.07,covered
 customer_home_contents,direct,project_id,project_id column on customer_home_contents,ready for project/merchant scoped query enforcement,V0.07,covered
 customer_level_notices,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered

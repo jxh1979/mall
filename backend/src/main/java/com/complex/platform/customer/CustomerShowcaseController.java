@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.api.ApiRequests;
 import com.complex.platform.common.api.ApiResponse;
@@ -18,10 +18,13 @@ public class CustomerShowcaseController {
 
     private final CustomerShowcaseService service;
     private final CustomerProjectSwitch projectSwitch;
+    private final CustomerHomeContentDraftWithdrawal draftWithdrawal;
 
-    public CustomerShowcaseController(CustomerShowcaseService service, CustomerProjectSwitch projectSwitch) {
+    public CustomerShowcaseController(CustomerShowcaseService service, CustomerProjectSwitch projectSwitch,
+            CustomerHomeContentDraftWithdrawal draftWithdrawal) {
         this.service = service;
         this.projectSwitch = projectSwitch;
+        this.draftWithdrawal = draftWithdrawal;
     }
 
     @GetMapping("/api/v1/customer/projects")
@@ -38,8 +41,10 @@ public class CustomerShowcaseController {
     }
 
     @GetMapping("/api/v1/home-contents/{project_id}")
-    public ApiResponse<CustomerShowcaseService.HomeContent> getHomeContent(@PathVariable("project_id") String projectId) {
-        return ApiResponse.ok(service.getHomeContent(projectId));
+    public ApiResponse<CustomerShowcaseService.HomeContent> getHomeContent(@PathVariable("project_id") String projectId,
+            @RequestParam(name = "review_id", required = false) String reviewId) {
+        // 第 557 条：审批人按复核单号看该单被拦下时那一版。
+        return ApiResponse.ok(service.getHomeContent(projectId, reviewId));
     }
 
     @PostMapping("/api/v1/home-contents/{project_id}/publish")
@@ -49,5 +54,11 @@ public class CustomerShowcaseController {
         // 裁决第 5 条：先存待审原文（独立提交，含编辑权限与项目范围校验），再过准入审批；被拦下送审时审批人可读到这份原文。
         service.saveDraft(projectId, request);
         return ApiResponse.ok(service.publishHomeContent(projectId, request));
+    }
+
+    /** 第 558 条：待审稿提交人本人（或最高权限）撤回送审、放弃待审稿；无请求体，不走幂等（同 18CY 批量存档撤回）。 */
+    @PostMapping("/api/v1/home-contents/{project_id}/draft/withdraw")
+    public ApiResponse<CustomerShowcaseService.HomeContent> withdrawHomeContentDraft(@PathVariable("project_id") String projectId) {
+        return ApiResponse.ok(draftWithdrawal.withdraw(projectId));
     }
 }

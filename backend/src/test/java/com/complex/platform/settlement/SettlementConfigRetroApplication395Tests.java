@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -925,8 +925,9 @@ class SettlementConfigRetroApplication395Tests {
                 .andExpect(jsonPath("$.detail_code").value("RETRO_APPLICATION_SUBMITTER_ONLY"));
         JsonNode withdrawn = read(action(staff, id, "withdraw").andExpect(status().isOk())).path("data");
         assertThat(withdrawn.path("status").asText()).isEqualTo("withdrawn");
+        // 第十八批 DJ 段控制席判定改动 2（ENUM:282 已驳回与提交人自行撤回分开）：撤回的复核单记已撤回，不记已驳回。
         assertThat(jdbc.queryForObject("SELECT review_status FROM supervisor_review_decisions WHERE review_id = ?", String.class, review))
-                .isEqualTo("rejected");
+                .isEqualTo("withdrawn");
         AmusementBusinessDayTestFixture.master();
         try {
             approveInSavepoint(review);

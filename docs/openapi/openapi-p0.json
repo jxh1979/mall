@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.37",
+    "version": "V1.38",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -16632,7 +16632,7 @@
         ],
         "operationId": "withdrawBatchArchive",
         "summary": "撤回待审批的批量存档申请",
-        "description": "第十八批 CY 段第 454 条（第十八批裁决 104 第 3 题「还没批的申请人自己撤回，审批人那边的单子一并撤掉，已批未执行的不点执行即可」）：申请人本人撤回自己待审批的批量存档申请。申请不存在 404 BATCH_ARCHIVE_NOT_FOUND；不是申请人本人 403 BATCH_ARCHIVE_NOT_REQUESTER；状态不是 pending_approval 409 BATCH_ARCHIVE_NOT_WITHDRAWABLE——已批准未执行的不能撤回，不点执行即不生效、不设期限；已执行、已驳回、已撤回的也不能撤回。撤回时统一主管复核里的待复核单一并撤掉（SupervisorReviewService.cancelPendingReview：复核单置驳回、待审节点取消，从审批人待办和超时升级里消失，不发定案事件、不回写），申请改 withdrawn，所选对象都不动。只认申请人本人，不另设权限码。不收请求体（带了也忽略），不经幂等层。成功留痕 data.batch_archive.withdrawn（business_type archive_batch_request、business_id 为申请编号，元数据 kind、review_id）；失败（含上述 403、404、409）落 data.batch_archive.withdraw_failed。",
+        "description": "第十八批 CY 段第 454 条（第十八批裁决 104 第 3 题「还没批的申请人自己撤回，审批人那边的单子一并撤掉，已批未执行的不点执行即可」）：申请人本人撤回自己待审批的批量存档申请。申请不存在 404 BATCH_ARCHIVE_NOT_FOUND；不是申请人本人 403 BATCH_ARCHIVE_NOT_REQUESTER；状态不是 pending_approval 409 BATCH_ARCHIVE_NOT_WITHDRAWABLE——已批准未执行的不能撤回，不点执行即不生效、不设期限；已执行、已驳回、已撤回的也不能撤回。撤回时统一主管复核里的待复核单一并撤掉（SupervisorReviewService.cancelPendingReview：复核单置已撤回（review_status、decision 为 withdrawn）、待审节点取消，从审批人待办和超时升级里消失，不发定案事件、不回写），申请改 withdrawn，所选对象都不动。只认申请人本人，不另设权限码。不收请求体（带了也忽略），不经幂等层。成功留痕 data.batch_archive.withdrawn（business_type archive_batch_request、business_id 为申请编号，元数据 kind、review_id）；失败（含上述 403、404、409）落 data.batch_archive.withdraw_failed。",
         "x-permission": "authenticated",
         "x-data-scope": "self",
         "x-terminal-allowed": [
@@ -17945,7 +17945,7 @@
         ],
         "operationId": "getMerchantOperatingProjects",
         "summary": "查询商户经营项目与加经营项目申请",
-        "description": "第十八批 E 段第 20 条（PGM:659「一个商户要在别的项目经营的，由能管理商户档案的人在商户档案里加经营项目，要经过审批才生效。」）：返回 merchant_id、主项目（primary_project_id、primary_project_name）、已生效的经营项目（operating_projects，各含 project_id、project_name，不含主项目）、加经营项目申请记录（requests，新的在前；各含 id、project_id、project_name、status、reason、requested_by、requested_at、review_id、decided_by、decided_at；status 为 pending_approval 待审批／approved 已批准／rejected 已驳回）、可申请的项目（project_options，去掉主项目与已生效的经营项目）。该商户的经营项目（主项目加经审批追加的项目）里须有一个在本入口权限码可触及的范围内，否则 403 PROJECT_SCOPE_MISMATCH；平台管理员不限；商户不存在 404 MERCHANT_NOT_FOUND。",
+        "description": "第十八批 E 段第 20 条（PGM:659「一个商户要在别的项目经营的，由能管理商户档案的人在商户档案里加经营项目，要经过审批才生效。」）：返回 merchant_id、主项目（primary_project_id、primary_project_name）、已生效的经营项目（operating_projects，各含 project_id、project_name，不含主项目）、加经营项目申请记录（requests，新的在前；各含 id、project_id、project_name、status、reason、requested_by、requested_at、review_id、decided_by、decided_at（撤回的为空）；status 为 pending_approval 待审批／approved 已批准／rejected 已驳回／withdrawn 已撤回）、可申请的项目（project_options，去掉主项目与已生效的经营项目）。该商户的经营项目（主项目加经审批追加的项目）里须有一个在本入口权限码可触及的范围内，否则 403 PROJECT_SCOPE_MISMATCH；平台管理员不限；商户不存在 404 MERCHANT_NOT_FOUND。",
         "x-permission": "merchant.profile.view",
         "x-data-scope": "project-merchant",
         "x-terminal-allowed": [
@@ -18039,6 +18039,66 @@
           },
           "400": {
             "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/platform/merchants/{merchant_id}/operating-projects/requests/{request_id}/withdraw": {
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "operationId": "withdrawMerchantOperatingProjectRequest",
+        "summary": "撤回待审批的商户加经营项目申请",
+        "description": "第十八批 DJ 段第 597 条 597-R2（第十八批裁决 104 第 3 题、规矩 48「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉……统一审批里的同类申请照此办」；规矩 3 最高权限「他不需要任何人批准，可以直接操作」）：申请人本人或最高权限撤回待审批的加经营项目申请。复核单一并撤掉：review_status 与 decision 记 withdrawn（审批链页「已撤回」），待审节点作废，不发定案事件，从审批人待办消失，审批人再批 404 SUPERVISOR_REVIEW_NOT_FOUND。撤回不是审批，不记 decided_by、decided_at（撤回人与时间只进操作留痕）；不写经营项目，撤回后可重新申请。商户账号 403 PLATFORM_SCOPE_REQUIRED；不持 merchant.profile.manage 403 PERMISSION_DENIED；商户不存在 404 MERCHANT_NOT_FOUND；该商户的经营项目（主项目加经审批追加的项目）没有一个在本入口权限码可触及的范围内 403 PROJECT_SCOPE_MISMATCH（平台管理员不限；范围闸最先，同 requestMerchantOperatingProject）；该商户下没有这条申请 404 MERCHANT_PROJECT_REQUEST_NOT_FOUND「加经营项目申请不存在」；不是申请人本人也不是最高权限 403 MERCHANT_PROJECT_REQUEST_NOT_REQUESTER「只有申请人本人或最高权限能撤回这条申请」；已批准、已驳回、已撤回的 409 MERCHANT_PROJECT_REQUEST_NOT_WITHDRAWABLE「只有待审批的申请可以撤回」。不收请求体（前端发 {}，带了也忽略），不经幂等层。返回该申请行（与 requestMerchantOperatingProject 同结构：id、merchant_id、project_id、project_name、status=withdrawn、reason、requested_by、requested_at、review_id、decided_by、decided_at；decided_by、decided_at 为空）。成功留痕 merchant.operating_project.withdrawn（元数据 merchant_id、project_id、review_id）；失败落 merchant.operating_project.withdraw_failed。",
+        "x-permission": "merchant.profile.manage",
+        "x-data-scope": "project-merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "merchant.operating_project.withdrawn",
+        "x-audit-event-failure": "merchant.operating_project.withdraw_failed",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "PERMISSION_DENIED",
+          "MERCHANT_NOT_FOUND",
+          "PROJECT_SCOPE_MISMATCH",
+          "MERCHANT_PROJECT_REQUEST_NOT_FOUND",
+          "MERCHANT_PROJECT_REQUEST_NOT_REQUESTER",
+          "MERCHANT_PROJECT_REQUEST_NOT_WITHDRAWABLE"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MerchantId"
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "description": "加经营项目申请编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
           },
           "403": {
             "$ref": "#/components/responses/Error"
@@ -21590,7 +21650,7 @@
         ],
         "operationId": "withdrawTicketTypeRuleVersion",
         "summary": "撤回票种规则草稿版或待审提交（未挂酒吧的票）",
-        "description": "第十八批 AJ 段 236-R7（第十八批裁决 61「改动另存一份草稿版审批，审批期间照旧版卖，获批后自动换成新版」）：撤回该票种唯一一份未结版本——草稿版（放弃草稿）或待审提交（撤回提交）。待审的先作废复核单（复核单置驳回、待审节点取消，从审批人待办消失、不能再批准），再把版本置 withdrawn、reason 记撤回理由；现表不变、旧版照卖。撤回后再改价、加权益或改最低赠酒杯数由现表另起新草稿（版本号续增）；首次发布待审的票撤回后仍为草稿，可改可再发布。reason 必填，缺失或幂等键缺失、超过 128 个字符 400 VALIDATION_FAILED；票种不存在 404 TICKET_TYPE_NOT_FOUND；没有草稿或待审版本（含撤回前已获批）409 TICKET_RULE_VERSION_NOT_OPEN「这张票没有可撤回的草稿或待审批版本」。成功留痕 ticket_type.rule_version.withdrawn（业务类型 ticket_type_rule_version，对象为该版本），失败留痕 ticket_type.rule_version.withdraw_failed。 第十八批 AS 段第 297 条 297-R2：撤回后，草稿版里新建的派生价随之作废（从未写入现表），草稿版里存入的动态价仍为草稿、可再发布（再进新草稿版）。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票由对应酒吧商户定价和办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。",
+        "description": "第十八批 AJ 段 236-R7（第十八批裁决 61「改动另存一份草稿版审批，审批期间照旧版卖，获批后自动换成新版」）：撤回该票种唯一一份未结版本——草稿版（放弃草稿）或待审提交（撤回提交）。待审的先撤掉复核单（复核单置已撤回（review_status、decision 为 withdrawn）、待审节点取消，从审批人待办消失、不能再批准），再把版本置 withdrawn、reason 记撤回理由；现表不变、旧版照卖。撤回后再改价、加权益或改最低赠酒杯数由现表另起新草稿（版本号续增）；首次发布待审的票撤回后仍为草稿，可改可再发布。reason 必填，缺失或幂等键缺失、超过 128 个字符 400 VALIDATION_FAILED；票种不存在 404 TICKET_TYPE_NOT_FOUND；没有草稿或待审版本（含撤回前已获批）409 TICKET_RULE_VERSION_NOT_OPEN「这张票没有可撤回的草稿或待审批版本」。成功留痕 ticket_type.rule_version.withdrawn（业务类型 ticket_type_rule_version，对象为该版本），失败留痕 ticket_type.rule_version.withdraw_failed。 第十八批 AS 段第 297 条 297-R2：撤回后，草稿版里新建的派生价随之作废（从未写入现表），草稿版里存入的动态价仍为草稿、可再发布（再进新草稿版）。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票由对应酒吧商户定价和办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。",
         "x-permission": "ticket.product.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -29783,6 +29843,87 @@
           },
           "400": {
             "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/amusement/projects/{id}/merchant-change-requests/{request_id}/withdraw": {
+      "post": {
+        "tags": [
+          "amusement"
+        ],
+        "operationId": "withdrawAmusementProjectMerchantChange",
+        "summary": "撤回待审批的游乐项目改正所属商户申请",
+        "description": "第十八批 DJ 段第 597 条 597-R1（第十八批裁决 104 第 3 题、规矩 48「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉……统一审批里的同类申请照此办」；规矩 3 最高权限「他不需要任何人批准，可以直接操作」）：申请人本人或最高权限撤回待审批的申请。复核单一并撤掉：review_status 与 decision 记 withdrawn（审批链页「已撤回」），待审节点作废，不发定案事件，从审批人待办消失，审批人再批 404 SUPERVISOR_REVIEW_NOT_FOUND。撤回不是审批，不记 decided_by、decided_at（撤回人与时间只进操作留痕）。项目所属商户与内部结算价引用都不动，撤回后可重新申请。商户账号 403 PLATFORM_SCOPE_REQUIRED；不持 amusement.session.manage 403 PERMISSION_DENIED；项目不存在 404 PROJECT_NOT_FOUND；项目没有唯一综合体 409 AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED；项目所在综合体不在本人 amusement.session.manage 可触及的范围内 403 PROJECT_SCOPE_MISMATCH（范围闸最先，同 requestAmusementProjectMerchantChange）；该项目下没有这条申请 404 AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_FOUND「改正所属商户申请不存在」；不是申请人本人也不是最高权限 403 AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_REQUESTER「只有申请人本人或最高权限能撤回这条申请」；已批准（含最高权限本人提交即生效）、已驳回、已撤回的 409 AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_WITHDRAWABLE「只有待审批的申请可以撤回」。不收请求体（前端发 {}，带了也忽略），不经幂等层。返回该申请行（status=withdrawn，decided_by、decided_at 为空）。成功留痕 amusement.project.merchant_change.withdrawn（元数据 amusement_project_id、review_id）；失败落 amusement.project.merchant_change.withdraw_failed。",
+        "x-permission": "amusement.session.manage",
+        "x-data-scope": "project",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "amusement.project.merchant_change.withdrawn",
+        "x-audit-event-failure": "amusement.project.merchant_change.withdraw_failed",
+        "x-auth-context": "staff-token",
+        "x-failure-codes": [
+          "PLATFORM_SCOPE_REQUIRED",
+          "PERMISSION_DENIED",
+          "PROJECT_NOT_FOUND",
+          "PROJECT_SCOPE_MISMATCH",
+          "AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED",
+          "AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_FOUND",
+          "AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_REQUESTER",
+          "AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_WITHDRAWABLE"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id",
+            "description": "游乐项目 ID（amusement_projects.id）。"
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "description": "改正所属商户申请编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已撤回；data 为 AmusementProjectMerchantChangeRecord（status=withdrawn，decided_by、decided_at 为空）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AmusementProjectMerchantChangeRecord"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
           },
           "403": {
             "$ref": "#/components/responses/Error"
@@ -58893,7 +59034,7 @@
         ],
         "operationId": "withdrawStoredValueCounterTopupReversal",
         "summary": "撤回本人待审批的柜台充值撤销申请",
-        "description": "第十八批 CT 段第 424 条（第十八批裁决 105 A4；规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：申请人本人撤回自己待审批的柜台充值撤销申请。申请不存在或不是本人提交的 404 STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_FOUND；状态不是 pending_approval（已撤销、已驳回、已撤回）409 STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_PENDING。撤回时主管复核里的待复核单一并撤掉（同 withdrawBatchArchive），申请改 withdrawn，卡与流水都不动；之后可重新申请。不持 customer.stored_value.topup 403 PERMISSION_DENIED。同一幂等键重提返回第一次结果。成功留痕 stored_value.counter_topup_reversal_withdrawn，失败留痕 stored_value.counter_topup_reversal_withdraw_failed。",
+        "description": "第十八批 CT 段第 424 条（第十八批裁决 105 A4；规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：申请人本人撤回自己待审批的柜台充值撤销申请。申请不存在或不是本人提交的 404 STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_FOUND；状态不是 pending_approval（已撤销、已驳回、已撤回）409 STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_PENDING。撤回时主管复核里的待复核单一并撤掉（同 withdrawBatchArchive，复核单置已撤回（review_status、decision 为 withdrawn）），申请改 withdrawn，卡与流水都不动；之后可重新申请。不持 customer.stored_value.topup 403 PERMISSION_DENIED。同一幂等键重提返回第一次结果。成功留痕 stored_value.counter_topup_reversal_withdrawn，失败留痕 stored_value.counter_topup_reversal_withdraw_failed。",
         "x-permission": "customer.stored_value.topup",
         "x-data-scope": "project-merchant",
         "x-terminal-allowed": [
@@ -69829,7 +69970,7 @@
         ],
         "operationId": "settlementConfigWithdrawRetroApplication",
         "summary": "撤回结算配置追溯适用申请",
-        "description": "第十八批 DH 段共用框架 E1-R1 三 3（已-14②；2026-12-02 E1-Q2）：提交人本人或最高权限撤回还没批的申请（pending_review、pending_execute、returned），置 withdrawn、撤掉待审的审批单；已批准或已执行的不能撤 409 RETRO_APPLICATION_NOT_WITHDRAWABLE「已批准或已执行的不能撤」（已批准的只能由最高权限点「不执行了」）。不是提交人本人也不是最高权限 403 RETRO_APPLICATION_SUBMITTER_ONLY。范围：全平台默认版本只有管全部项目的人能办，其余须可触及所涉全部综合体，不在范围的按不存在 404 RETRO_APPLICATION_NOT_FOUND（已-11、追-40）。缺 settlement.config.manage 403 PERMISSION_DENIED；商户账号与外包供应商 403 PLATFORM_SCOPE_REQUIRED。撤回不发通知。成功留痕 settlement.config.retro_application.withdrawn（元数据 status_before）。",
+        "description": "第十八批 DH 段共用框架 E1-R1 三 3（已-14②；2026-12-02 E1-Q2）：提交人本人或最高权限撤回还没批的申请（pending_review、pending_execute、returned），置 withdrawn、撤掉待审的审批单（复核单置已撤回（review_status、decision 为 withdrawn））；已批准或已执行的不能撤 409 RETRO_APPLICATION_NOT_WITHDRAWABLE「已批准或已执行的不能撤」（已批准的只能由最高权限点「不执行了」）。不是提交人本人也不是最高权限 403 RETRO_APPLICATION_SUBMITTER_ONLY。范围：全平台默认版本只有管全部项目的人能办，其余须可触及所涉全部综合体，不在范围的按不存在 404 RETRO_APPLICATION_NOT_FOUND（已-11、追-40）。缺 settlement.config.manage 403 PERMISSION_DENIED；商户账号与外包供应商 403 PLATFORM_SCOPE_REQUIRED。撤回不发通知。成功留痕 settlement.config.retro_application.withdrawn（元数据 status_before）。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -93283,7 +93424,7 @@
         ],
         "operationId": "getCustomerHomeContent",
         "summary": "查客人端首页已发布与待审批的综合体介绍与活动公告",
-        "description": "ROOT-03 clients-R9（BSM 第 857 行）＋第十三批裁决第 5 条「运营编辑后走审批，批准才对客人展示」：发布走现有准入审批（主管复核，一级上级）——首次提交建复核单并 409 ADMISSION_BLOCKED（提示复核单号），批准后原样再提交才写入，客人端 /api/v1/customer/projects 随即可见。返回已发布的 intro、announcement、published_by、published_at 与已提交待审批的原文 draft_intro、draft_announcement、draft_submitted_by、draft_submitted_at（审批人审批前据此核对，不盲批）；另返回 draft_submitted_by_name（提交人员工档案姓名，取不到为空）、draft_review_status（这份待审原文对应的送审：按提交人与内容摘要对上被拦下那次提交、尚未放行的复核单，有已批准的取已批准，其次待审批，再次已驳回；pending_review 待审批、approved 已批准、rejected 已驳回；对不上为空）、draft_review_comment（已驳回时的驳回意见）；没有待审原文时三者都为空；编辑人（customer.home_content.manage）与审批人（governance.supervisor_review.approve）可读，项目须在各自权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。都没有时 data 为空。",
+        "description": "ROOT-03 clients-R9（BSM 第 857 行）＋第十三批裁决第 5 条「运营编辑后走审批，批准才对客人展示」：发布走现有准入审批（主管复核，一级上级）——首次提交建复核单并 409 ADMISSION_BLOCKED（提示复核单号），批准后原样再提交才写入，客人端 /api/v1/customer/projects 随即可见。返回已发布的 intro、announcement、published_by、published_at 与已提交待审批的原文 draft_intro、draft_announcement、draft_submitted_by、draft_submitted_at（审批人审批前据此核对，不盲批）；另返回 draft_submitted_by_name（提交人员工档案姓名，取不到为空）、draft_review_status（这份待审原文对应的送审：按提交人与内容摘要对上被拦下那次提交、尚未放行的复核单，有已批准的取已批准，其次待审批，再次已驳回；pending_review 待审批、approved 已批准、rejected 已驳回、withdrawn 已撤回；对不上为空）、draft_review_comment（已驳回时的驳回意见）；没有待审原文时三者都为空，但该综合体最近一张 customer.home_content.publish 复核单（按 evaluated_at）已撤回且其后未发布的，draft_review_status 为 withdrawn（没有待审稿、最近一次送审已撤回且其后未发布；申请人本人撤回与最高权限撤回一样，项目级、谁打开都一样），draft_submitted_by、draft_submitted_by_name、draft_submitted_at 取该单发起人与被拦下那次提交的时间，draft_intro、draft_announcement 为空，撤回人只进留痕；编辑人（customer.home_content.manage）与审批人（governance.supervisor_review.approve）可读，项目须在各自权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。从未发布、已无待审稿且最近一次送审不是已撤回的 data 为空。 第十八批 DJ 段第 557 条（rules-decided 第 2 条「所有的审批当然是遵从这个审批版本对应的那个时间的呀」）：审批人按复核单号看该单被拦下时那一版——带 query review_id 时，draft_intro、draft_announcement、draft_submitted_by、draft_submitted_at、draft_submitted_by_name 取该复核单被拦下时那一版（每次提交发布另记一行版本，按发起人与被拦下那次提交的内容摘要对上版本行，对不上为空），draft_review_status、draft_review_comment 取该单本身；另返回 draft_superseded（boolean，可空）：带 review_id 时，该单之后同综合体另交过不同内容（新稿待审、新稿已发布、最高权限直接发布）为 true，否则 false；不带 review_id 时为空。已发布字段照常。单号不是该综合体 customer.home_content.publish 的复核单 404 SUPERVISOR_REVIEW_NOT_FOUND「主管复核单不存在」。第十八批 DJ 段第 559 条：最高权限本人提交直接发布，不建复核单。第十八批 DJ 段第 558 条：待审稿提交人本人或最高权限可经 withdrawCustomerHomeContentDraft 撤回送审或放弃待审稿。",
         "x-permission": "customer.home_content.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -93292,12 +93433,27 @@
         "x-idempotency-required": false,
         "x-audit-event-success": "not_applicable",
         "x-audit-event-failure": "not_applicable",
+        "x-failure-codes": [
+          "PERMISSION_DENIED",
+          "CROSS_PROJECT_FORBIDDEN",
+          "SUPERVISOR_REVIEW_NOT_FOUND"
+        ],
         "parameters": [
           {
             "name": "project_id",
             "in": "path",
             "required": true,
             "description": "综合体项目。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "review_id",
+            "in": "query",
+            "required": false,
+            "description": "复核单号（该综合体 customer.home_content.publish 的主管复核单）；带上时待审原文取该单被拦下时那一版。",
             "schema": {
               "type": "string",
               "maxLength": 64
@@ -93309,6 +93465,9 @@
             "$ref": "#/components/responses/Success"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -93325,7 +93484,7 @@
         ],
         "operationId": "publishCustomerHomeContent",
         "summary": "提交发布客人端首页综合体介绍与活动公告（审批后生效）",
-        "description": "ROOT-03 clients-R9（BSM 第 857 行）＋第十三批裁决第 5 条「运营编辑后走审批，批准才对客人展示」：发布走现有准入审批（主管复核，一级上级）——首次提交建复核单并 409 ADMISSION_BLOCKED（提示复核单号），批准后原样再提交才写入，客人端 /api/v1/customer/projects 随即可见。每次提交先把本次原文存为待审原文（被拦下送审时照样留下，审批人在主管复核页可读），发布写入后删除待审原文；内容改了再提交仍被拦下送审。intro 必填，announcement 可空。项目须在入口权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。",
+        "description": "ROOT-03 clients-R9（BSM 第 857 行）＋第十三批裁决第 5 条「运营编辑后走审批，批准才对客人展示」：发布走现有准入审批（主管复核，一级上级）——首次提交建复核单并 409 ADMISSION_BLOCKED（提示复核单号），批准后原样再提交才写入，客人端 /api/v1/customer/projects 随即可见。每次提交先把本次原文存为待审原文（被拦下送审时照样留下，审批人在主管复核页可读），发布写入后删除待审原文；内容改了再提交仍被拦下送审。intro 必填，announcement 可空。项目须在入口权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。 第十八批 DJ 段第 566 条（PGM:303「同一个操作被重复提交，系统只认一次」；PGM:528 红线⑤「同一笔操作重复提交不重复生效」）：同一人同内容待审期间再提交（双击、待审期间再点、并发），返回原复核单号（409 ADMISSION_BLOCKED 提示里的单号同原单），不另建。第十八批 DJ 段第 559 条（规矩 3「他不需要任何人批准，可以直接操作」）：最高权限本人提交直接发布，不建复核单，业务校验照过。第十八批 DJ 段第 557 条：每次提交另记一行版本，供审批人按复核单号看该单被拦下时的原文（getCustomerHomeContent 的 review_id）。",
         "x-permission": "customer.home_content.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -93389,6 +93548,56 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/home-contents/{project_id}/draft/withdraw": {
+      "post": {
+        "tags": [
+          "customer"
+        ],
+        "operationId": "withdrawCustomerHomeContentDraft",
+        "summary": "撤回首页内容送审或放弃待审稿",
+        "description": "第十八批 DJ 段第 558 条（第十八批裁决 104 第 3 题、规矩 48「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限」；PGM:528 任一节点驳回整单退回起草人、由起草人定；规矩 3 最高权限「他不需要任何人批准，可以直接操作」）：待审稿提交人本人撤回送审或放弃待审稿；最高权限撤的是该综合体当前待审稿提交人的（该综合体没有待审稿时撤本人的）。一次撤掉此人在该综合体首页内容（action_type=customer.home_content.publish）的全部待审复核单：review_status 与 decision 置 withdrawn（审批链页「已撤回」），待审节点作废，从审批人待办消失，不发定案事件，审批人再批 404 SUPERVISOR_REVIEW_NOT_FOUND；删掉此人的待审稿（待审稿是别人的不动）；已批准未用的批准不作废，原样再交仍能发布。不持 customer.home_content.manage 403 PERMISSION_DENIED；项目不在该码可触及的范围内（含可跨项目角色勾选的项目）403 CROSS_PROJECT_FORBIDDEN；别人的、什么都没有的 404 CUSTOMER_HOME_CONTENT_DRAFT_NOT_FOUND「这个综合体没有你的送审或待审稿」。不收请求体（前端发 {}，带了也忽略），不经幂等层。返回与 getCustomerHomeContent 同一结构的首页内容（不带 review_id 的读法；撤掉了待审单的 draft_review_status 为 withdrawn（最近一次送审已撤回）；从未发布、已无待审稿且最近一次送审不是已撤回的 data 为空）。成功留痕 customer.home_content_draft_withdrawn（元数据 project_id、draft_submitted_by、cancelled_review_ids、draft_removed）；失败落 customer.home_content_draft_withdraw_failed。",
+        "x-permission": "customer.home_content.manage",
+        "x-data-scope": "project",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "customer.home_content_draft_withdrawn",
+        "x-audit-event-failure": "customer.home_content_draft_withdraw_failed",
+        "x-failure-codes": [
+          "PERMISSION_DENIED",
+          "CROSS_PROJECT_FORBIDDEN",
+          "CUSTOMER_HOME_CONTENT_DRAFT_NOT_FOUND"
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "description": "综合体项目。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -110035,7 +110244,7 @@
       },
       "AmusementProjectMerchantChangeRecord": {
         "type": "object",
-        "description": "游乐项目改正所属商户申请一行（requestAmusementProjectMerchantChange 响应 data、listAmusementProjectMerchantChangeRequests 的 items）。",
+        "description": "游乐项目改正所属商户申请一行（requestAmusementProjectMerchantChange、withdrawAmusementProjectMerchantChange 响应 data，listAmusementProjectMerchantChangeRequests 的 items）。",
         "additionalProperties": false,
         "required": [
           "id",
@@ -110088,9 +110297,10 @@
             "enum": [
               "pending_approval",
               "approved",
-              "rejected"
+              "rejected",
+              "withdrawn"
             ],
-            "description": "pending_approval 待审批；approved 已生效（批准或最高权限本人提交）；rejected 已驳回。"
+            "description": "pending_approval 待审批；approved 已生效（批准或最高权限本人提交）；rejected 已驳回；withdrawn 已撤回（没批前由申请人本人或最高权限撤回，withdrawAmusementProjectMerchantChange）。"
           },
           "requested_by": {
             "type": "string",
@@ -110102,7 +110312,7 @@
               "string",
               "null"
             ],
-            "description": "申请人姓名（员工档案按账号取最新一份、解密后写；已-15「改成人名」），取不到为空。listAmusementProjectMerchantChangeRequests 带出，requestAmusementProjectMerchantChange 响应里为空。"
+            "description": "申请人姓名（员工档案按账号取最新一份、解密后写；已-15「改成人名」），取不到为空。listAmusementProjectMerchantChangeRequests 带出，requestAmusementProjectMerchantChange、withdrawAmusementProjectMerchantChange 响应里为空。"
           },
           "requested_at": {
             "type": "string",
@@ -110123,7 +110333,7 @@
               "null"
             ],
             "maxLength": 64,
-            "description": "作出结论的审批人；最高权限本人提交即生效的为本人。"
+            "description": "作出结论的审批人；最高权限本人提交即生效的为本人；撤回的为空（撤回不是审批）。"
           },
           "decided_at": {
             "type": [
@@ -110131,7 +110341,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "结论时间。"
+            "description": "结论时间；撤回的为空。"
           }
         }
       },
@@ -123824,7 +124034,8 @@
             "type": "boolean"
           },
           "review_status": {
-            "type": "string"
+            "type": "string",
+            "description": "复核单状态；withdrawn＝申请人撤回（已撤回，第十八批 DJ 段）；作废仍为 rejected。"
           },
           "required_level": {
             "type": "integer"
@@ -123839,7 +124050,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "复核结论；withdrawn＝申请人撤回（已撤回，第十八批 DJ 段）；作废仍为 rejected。"
           },
           "reason": {
             "type": "string"

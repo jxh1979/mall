@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -144,6 +144,43 @@ public class MerchantOperatingProjectService {
         audit.recordSuccess("merchant.operating_project." + d.reviewStatus(), MANAGE, OBJECT, id, null, null,
                 Map.of("review_id", d.reviewId(), "merchant_id", row.get("merchant_id"), "project_id", row.get("project_id"),
                         "decided_by", reviewer));
+    }
+
+    /**
+     * 第十八批 DJ 段第 597 条 597-R2（第十八批裁决 104 第 3 题、规矩 48「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」；控制席判定改动 1
+     * 规矩 3 最高权限「可以做所有操作」）：申请人本人或最高权限撤回待审批的申请，复核单一并撤掉记已撤回（改动 2；锁序复核单→申请行，同审批回写 decided；
+     * 不发定案事件）。撤回不是审批，不记审批人与审批时间（改动 4）；不写经营项目。范围闸最先；已批准、已驳回、已撤回的 409。
+     */
+    @Transactional
+    public ProjectRequestRow withdraw(String merchantId, String requestId) {
+        try {
+            auth.requirePlatformScope();
+            auth.requirePermission(MANAGE);
+            MerchantRecord merchant = requireMerchantInReach(merchantId, MANAGE);
+            ProjectRequestRow row = jdbc.query(SELECT + " WHERE r.id=? AND r.merchant_id=?", this::map, requestId, merchant.id()).stream()
+                    .findFirst().orElseThrow(() -> ApiException.notFound("MERCHANT_PROJECT_REQUEST_NOT_FOUND", "加经营项目申请不存在"));
+            AccessActor actor = auth.currentActor();
+            if (!row.requestedBy().equals(actor.id()) && !auth.isMasterAuthority(actor)) {
+                throw ApiException.forbidden("MERCHANT_PROJECT_REQUEST_NOT_REQUESTER", "只有申请人本人或最高权限能撤回这条申请");
+            }
+            if ("pending_approval".equals(row.status())) {
+                reviews.cancelPendingReview(row.reviewId(), actor.id(), "加经营项目申请已撤回", true);
+            }
+            if (jdbc.update("UPDATE merchant_project_requests SET status='withdrawn' WHERE id=? AND status='pending_approval'", row.id()) == 0) {
+                throw ApiException.conflict("MERCHANT_PROJECT_REQUEST_NOT_WITHDRAWABLE", "只有待审批的申请可以撤回");
+            }
+            audit.recordSuccess("merchant.operating_project.withdrawn", MANAGE, OBJECT, row.id(), null, null,
+                    Map.of("merchant_id", merchant.id(), "project_id", row.projectId(), "review_id", row.reviewId()));
+            return find(row.id());
+        } catch (RuntimeException error) {
+            try {
+                audit.recordFailure("merchant.operating_project.withdraw_failed", MANAGE, OBJECT, String.valueOf(requestId), null, null,
+                        error instanceof ApiException api ? api.code() : error.getClass().getSimpleName());
+            } catch (RuntimeException auditError) {
+                error.addSuppressed(auditError);
+            }
+            throw error;
+        }
     }
 
     /** 商户档案里的经营项目：主项目、已生效的经营项目、申请记录（新的在前）、可申请的项目（去掉已经营的）。 */

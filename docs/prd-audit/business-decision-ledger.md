@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.69
+文档版本：V1.70
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -16788,3 +16788,266 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 业务判断：定稿设计的推出项按操作员已答原则推出、列给操作员过目（b130-audit/derived-df-20261208.md），本段无弹窗。
 - 18DF 合并前变基（2026-12-09）：本段自 65b7a02d 变基到 origin/main 3b8b20b9；合并时 OpenAPI 共 1461 个操作（主干 1461）、info.version V1.37、决策台账 V1.69，Flyway 最新 V855（共 656 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DF 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 3d7a88f7 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8232 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2312；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-09 00:51 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DJ 落地位置补记（2026-12-09）：第十八批 DJ 段（batch134）按 18DJ 设计与控制席判定实现待开发清单第 566、559、557、558、597 条（准入闸送审同一人、同动作、同对象、同内容在待审期间只认一次；最高权限本人提交受 block 策略管的动作直接放行；首页内容复核单按单号显示该单被拦下时那一版；首页内容送审、改游乐项目所属商户申请、商户新增经营项目申请的撤回，撤回类复核单记「已撤回」）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DJ 落地位置补记·控制席判定（2026-12-09）：本段（第十八批 DJ 段，batch134）实现待开发清单第 566、559、557、558、597 条，照设计 b134-audit/d9-dj.json（566-R1、566-R2、559-R1、559-R2、557-R1、558-R1、597-R1、597-R2，三视角质疑后定稿）。控制席按操作员已答原则对设计改了五处：①最高权限也能撤回别人没批的申请（规矩 3、裁决 71；597 两处 403 文案改「只有申请人本人或最高权限能撤回这条申请」，558 最高权限撤回对象是该综合体当前待审稿的提交人）；②撤回类复核单记「已撤回」（withdrawn），与作废类（AccessService 两处，照旧 rejected）分开（ENUM:282、规矩 19、33、37）；③559-R2 最高权限查看别人待审稿时提示后半句改「你提交即直接发布，替换客人现在看到的内容」；④597 两处撤回不写 decided_by、decided_at，撤回人与时间只进操作留痕；⑤558-R1「放弃待审稿」依据为 PGM:528 退回起草人、由起草人定与 18CW 推出项「没有待审稿才填已发布内容」。推出项按操作员已答原则推出、列给操作员过目（b134-audit/derived-dj-20261209.md），无新裁决、未另弹窗。设计旁见与不做项已另登记待开发清单第 677～682 条。汇总文件由合并前脚本 summary_tool.py 剥离与重写。
+- 18DJ 落地位置补记（第一组：迁移、566-R1、559-R1、557-R1）：本组新增操作 0 个；改两个既有操作：getCustomerHomeContent 加查询参数 review_id、响应字段 draft_superseded 与 404 SUPERVISOR_REVIEW_NOT_FOUND，publishCustomerHomeContent 改描述；本段迁移 V856。
+  - 迁移 V856__admission_review_lifecycle
+    - 改法：
+      - 新建 customer_home_content_draft_versions：主键 project_id＋submitted_by＋content_digest，列 intro、announcement、submitted_at；project_id 引用 projects；complex_app 授 SELECT、INSERT、UPDATE。
+      - amusement_project_merchant_change_requests、merchant_project_requests 的状态 CHECK 加 withdrawn（已撤回），补 status 列注释。
+      - 研发阶段无存量，不回填（UD-07）。
+    - 依据：
+      - rules-decided 第 2 条「所有的审批当然是遵从这个审批版本对应的那个时间的呀，所有的都应该是这个样子。」
+      - 第十八批裁决 104 第 3 题（规矩 48）「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」。
+  - 566-R1
+    - 改法：
+      - 准入闸拦下送审时，同一人、同动作、同对象、同内容（被拦下那次提交的内容摘要）在待审期间再提交（双击、待审期间再点、并发），不另建复核单，报同一个 409 ADMISSION_BLOCKED 带原单号；不重生成审批链，不再记 admission.blocked。
+      - 内容不同的照常另建；驳回、批准或放行之后再交，算新的一次送审；同事交同样内容各算各的。
+      - AccessService 直接建单的路径没有内容摘要，行为不变。
+    - 落地位置：
+      - 新类 AdmissionPendingReviewReuse.lockAndFindPending：在调用方事务里按五键加事务级咨询锁，再查 pending_review 单。
+      - AdmissionGuard.setPendingReviewReuse（可选注入）；AdmissionGuard.blockToReview 在开独立事务建单之前调用它。
+      - SupervisorReviewService.GATED_REQUEST_CONTENT 改为包内可见，没有加方法体。
+    - 依据：
+      - PGM:303「同一个操作被重复提交，系统只认一次」。
+      - PGM:528 红线⑤「同一笔操作重复提交不重复生效（重复点击、网络重发、渠道重复回调都只算一次）」。
+      - M724-F16「内容不同的另一笔照常拦截送审」。
+    - 测试：
+      - 新增 AdmissionReleaseOneShotJdbcIntegrationTests.aRepeatedBlockedSubmissionReturnsTheSamePendingReview、twoConcurrentIdenticalBlockedSubmissionsShareOnePendingReview。
+      - 改 AdmissionReleaseOneShotJdbcIntegrationTests.aDuplicateSubmissionRacingTheFirstDoesNotSpendAnotherApprovedRelease：同内容第二张待审单改用 SQL 整行复制。
+      - 改 CustomerShowcaseJdbcIntegrationTests.homeContentRejectionShownToEditorWithComment：原样再点返回同一单号；H-02 排序覆盖改用 SQL 复制的同五键待审单。
+  - 559-R1
+    - 改法：
+      - 最高权限本人提交受准入闸 block 策略管的动作，直接放行：不求值、不用放行单、不建复核单，业务校验照过；warn、allow 照旧。
+      - 不另记「免审批」留痕，业务事件本身记着最高权限账号。
+      - 没有登录会话的调用按「不是最高权限」处理。
+      - 现实中因此放开的只有首页内容发布。酒吧免单、重开、沽清、下架、解除沽清对最高权限仍被写入口商户范围闸拒绝（403 MERCHANT_SCOPE_REQUIRED），与第 594、568 条同根，本段不做。
+    - 落地位置：AdmissionGuard.check（策略匹配后、isTriggered 前）；新私有方法 AdmissionGuard.currentActorIsMasterAuthority。
+    - 依据：
+      - BSM:576、BSM:577「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批」。
+      - 规矩 3（12-01）「它是可以做所有操作的。最高权限的权力等级高过平台管理员，他不需要任何人批准，可以直接操作。」
+    - 测试：AdmissionGuardTests.masterAuthorityPassesBlockPolicyWithoutEvaluationOrReview、CustomerShowcaseJdbcIntegrationTests.masterPublishesHomeContentWithoutReview。
+  - 557-R1
+    - 改法：
+      - 首页内容每次提交发布记一行版本：同综合体、同提交人、同内容只一行，再交只更新提交时间；摘要用原始请求按准入闸同一算法算。
+      - 查首页内容带 review_id 时：
+        - 待审原文取该复核单被拦下时那一版，进度与驳回意见取该单本身；
+        - 返回 draft_superseded：该单之后同综合体另交过不同内容（新稿待审、新稿已发布、最高权限直接发布）为真；
+        - 单号不是该综合体首页内容送审的，报 404 SUPERVISOR_REVIEW_NOT_FOUND「主管复核单不存在」。
+      - 不带 review_id 时行为不变。
+      - 旧单不作废，审批人照常批或驳。
+      - 主管复核页「查看待发布内容」按该单单号取原文；之后另交过新稿的，加一行「之后已另交新稿；这里是这张单被拦下时的原文」。
+    - 落地位置：
+      - 后端：CustomerShowcaseService.saveDraft（写版本行）；CustomerShowcaseService.getHomeContent 加 reviewId 参数；新私有方法 CustomerShowcaseService.reviewedVersion；HomeContent 加 draftSuperseded；CustomerShowcaseController.getHomeContent 收 review_id。
+      - 前端：SupervisorReviewPage.openHomeContentDraft；fieldLabels.ts 加 draft_superseded「已另交新稿」。
+      - 页面矩阵：ADM-GOV-006 的 primary_apis 补 GET /api/v1/home-contents/{project_id}。
+    - 依据：
+      - rules-decided 第 2 条「所有的审批当然是遵从这个审批版本对应的那个时间的呀，所有的都应该是这个样子。」
+      - 第十三批裁决第 5 条「运营编辑后走审批，批准才对客人展示」。
+      - M724-F16「批准只能被『被拦下的那次提交的同样内容』用掉」。
+    - 测试：
+      - CustomerShowcaseJdbcIntegrationTests.eachReviewShowsItsOwnBlockedVersion。
+      - SupervisorReviewPage.homecontent.test.tsx 新增「按单号打开该单被拦下时那一版，之后另交过新稿的写明」；原用例的地址断言改为带 review_id。
+- 18DJ 落地位置补记（第二组）
+  - 控制席判定改动 2（撤回类复核单记「已撤回」）
+    - 改法：
+      - SupervisorReviewService.cancelPendingReview 加参数 withdrawn。true 是申请人撤回，复核单 review_status 与 decision 记 withdrawn；false 是作废，照旧记 rejected。两者都不发定案事件，待审节点都置 CANCELLED。
+      - 撤回类调用传 true：StoredValueCounterTopupReversalService.withdraw、BatchArchiveService.withdraw、SettlementConfigRetroService.withdraw、TicketTypeRuleVersionService.withdraw，以及本段新增的 CustomerHomeContentDraftWithdrawal.withdraw。
+      - 作废类调用传 false：AccessService 停岗或离职作废待批授权一处、AccessService.voidPositionRelease 一处。
+      - 审批链页 ApprovalChainPage「原单状态」经 formatBusinessStatus 显示「已撤回」。公共状态字典已有 withdrawn，前端代码未改。
+    - 依据：
+      - ENUM:282「请假单状态待审批、已批准、已驳回、已撤销（提交人在假期开始前自行撤回）」，把驳回与提交人自行撤回分为两种状态；
+      - 第十八批裁决 104 第 3 题（规矩 48）「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」。
+    - 测试：
+      - CustomerShowcaseJdbcIntegrationTests.draftSubmitterWithdrawsPendingReview（撤回后 GET 复核单，review_status=withdrawn）；
+      - 改钉 withdrawn 的四条：StoredValueCounterTopupReversalJdbcIntegrationTests.requesterWithdrawsPendingAndReviewIsCancelled、TicketTypeRuleVersionJdbcIntegrationTests.rejectedDraftKeepsContentAndWithdrawCancelsReviewWhileCurrentVersionKeepsSelling、SettlementConfigRetroApplication395Tests.submitterWithdrawsPendingButNotExecuted、BatchArchiveJdbcIntegrationTests.withdrawPendingCancelsReviewAndNothingArchives；
+      - 前端 ApprovalChainPage.test.tsx「提交人撤回的复核单按单号打开显示原单状态已撤回」。
+  - 558-R1（首页内容撤回送审、放弃待审稿；含控制席判定改动 1）
+    - 改法：
+      - 新增操作 withdrawCustomerHomeContentDraft（本段新增 1 个操作）：无请求体，不走幂等，返回 HomeContent。
+      - CustomerShowcaseController.withdrawHomeContentDraft 委托给新类 CustomerHomeContentDraftWithdrawal.withdraw。
+      - 先调 CustomerShowcaseService.requireManage：没有编辑码报 403 PERMISSION_DENIED，够不着该综合体报 403 CROSS_PROJECT_FORBIDDEN。
+      - 撤谁的：普通人撤本人的；最高权限撤该综合体当前待审稿提交人的。
+      - 锁住此人在该综合体 customer.home_content.publish 下的全部待审单，逐张 cancelPendingReview(…, true)，原因记「提交人撤回送审」（最高权限撤别人的记「最高权限撤回送审」）；再删此人的待审稿。
+      - 都没有时报 404 CUSTOMER_HOME_CONTENT_DRAFT_NOT_FOUND「这个综合体没有你的送审或待审稿」。
+      - 留痕 customer.home_content_draft_withdrawn {project_id, draft_submitted_by, cancelled_review_ids, draft_removed}，失败记 customer.home_content_draft_withdraw_failed；返回刷新后的 HomeContent。
+      - 已批准未用的批准不作废。
+    - 落地位置：
+      - 前端 CustomerFacingSettingsSections.CustomerHomeContentSection 的按钮 customer-home-content-withdraw：待审稿提交人本人可见，最高权限有待审稿时可见；待审批时写「撤回送审」，否则写「放弃待审稿」。
+      - 页面矩阵 ADM-GOV-008 补三个接口与 customer.home_content.manage。
+    - 依据：
+      - 第十八批裁决 104 第 3 题（规矩 48）「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限」；
+      - 放弃待审稿依据 PGM:528「任一节点驳回则整单退回起草人」（由起草人定）与 18CW 推出项「没有待审稿才填已发布内容」；
+      - 最高权限可撤依据规矩 3（12-01「它是可以做所有操作的……他不需要任何人批准，可以直接操作」）。
+    - 测试：
+      - CustomerShowcaseJdbcIntegrationTests.draftSubmitterWithdrawsPendingReview、draftSubmitterAbandonsRejectedOrApprovedDraft、masterWithdrawsDraftSubmittersPendingReview；
+      - 前端 CustomerFacingSettingsSections.test.tsx「场地营业时间页：待审稿提交人本人撤回送审，被驳回的可放弃待审稿，别人的没有按钮」。
+  - 566-R2（提交发布按钮防连点）
+    - 改法：CustomerHomeContentSection 加 busy 状态，提交发布与撤回请求进行中按钮禁用，finally 复位；两个按钮共用。
+    - 依据：PGM:303「同一个操作被重复提交，系统只认一次」。
+    - 测试：CustomerFacingSettingsSections.test.tsx「场地营业时间页：提交发布请求未返回时按钮禁用，连点只发一次 POST」。
+  - 559-R2（最高权限文案；含控制席判定改动 3）
+    - 改法：
+      - CustomerHomeContentSection 判断最高权限（user.id 为 usr_master_authority 且 username 为 master-authority），按钮文字改为「提交发布（最高权限本人提交即发布）」；
+      - 最高权限查看别人的待审稿时，提示后半句改为「你提交即直接发布，替换客人现在看到的内容」；
+      - 其他人照旧（「提交发布（须上级审批）」「你修改后提交会另走你自己的审批」）。
+    - 依据：规矩 3（12-01「它是可以做所有操作的……他不需要任何人批准，可以直接操作」）。
+    - 测试：CustomerFacingSettingsSections.test.tsx「场地营业时间页：最高权限按钮写提交即发布，查看别人的待审稿时写明提交即直接发布」。
+  - 留痕字典：audit-labels.json 补 customer.home_content_draft_withdrawn「首页内容送审已撤回或待审稿已放弃」、customer.home_content_draft_withdraw_failed「撤回首页内容送审或放弃待审稿失败」。
+  - 本段没有新增迁移，沿用第一组的 V856。
+- 18DJ 落地位置补记·第 597 条 597-R1（改游乐项目所属商户申请的撤回）
+  - 改法：
+    - 申请人本人或最高权限撤回待审批的申请。
+    - 范围闸最先（requireReach，越界 403 PROJECT_SCOPE_MISMATCH）。
+    - 申请不在该项目下，报 404 AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_FOUND「改正所属商户申请不存在」。
+    - 不是申请人也不是最高权限，报 403 AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_REQUESTER「只有申请人本人或最高权限能撤回这条申请」。
+    - 待审批的先经 SupervisorReviewService.cancelPendingReview（撤回类，withdrawn=true）撤掉复核单，review_status 与 decision 记 withdrawn：审批人待办里消失，再批报 404 SUPERVISOR_REVIEW_NOT_FOUND，审批链页显示「已撤回」。
+    - 再条件改申请 status=withdrawn。已批准（含最高权限本人提交即生效的）、已驳回、已撤回的，报 409 AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_WITHDRAWABLE「只有待审批的申请可以撤回」。
+    - 撤回不是审批，不写 decided_by、decided_at。
+    - 项目所属商户与内部结算价引用不动；不走幂等；撤回后可重新申请。
+    - 留痕 amusement.project.merchant_change.withdrawn（amusement_project_id、review_id），失败记 amusement.project.merchant_change.withdraw_failed，操作人照记（最高权限撤的记最高权限账号）。
+    - 前端「项目与场次」页（ADM-AMU-001）改正所属商户表单：选中项目最近一条待审批、且本人是申请人或最高权限时，显示「撤回申请」，与提交共用进行中禁用；成功后重取申请记录，提交按钮恢复可用。
+  - 落地位置：
+    - 后端：AmusementProjectMerchantChangeService.withdraw；AmusementProjectMerchantChangeController.withdrawAmusementProjectMerchantChange（operationId withdrawAmusementProjectMerchantChange）。
+    - 迁移：V856 换 chk_amusement_project_merchant_change_requests_status，取值加 withdrawn。
+    - audit-labels.json：amusement.project.merchant_change.withdrawn、amusement.project.merchant_change.withdraw_failed。
+    - 前端：AmusementProjectMerchantChange（Props 加 userId，ChangeRow 加 id，新函数 withdraw）；AmusementSessionsPage 传 userId。
+    - 页面矩阵 ADM-AMU-001 的 primary_apis 加该 POST。
+  - 依据：
+    - 第十八批裁决 104 第 3 题「③选「没批的能撤回」：还没批的申请人自己撤回，审批人那边的单子一并撤掉，已批未执行的不点执行即可……第 558 条与 18DA 改游乐项目所属商户申请（及同写法的商户新增经营项目申请）照此答案另做」。
+    - 规矩 48「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤……统一审批里的同类申请照此办」。
+    - 控制席判定改动 1，依据规矩 3（12-01）「它是可以做所有操作的。最高权限的权力等级高过平台管理员，他不需要任何人批准，可以直接操作。」
+    - 改动 2，依据 ENUM:282「已驳回、已撤销（提交人在假期开始前自行撤回）」：已驳回与提交人自行撤回分为两种状态。
+    - 改动 4：撤回不是审批，「审批时间」一格空着。
+  - 测试：
+    - AmusementProjectMerchantChangeJdbcIntegrationTests.requesterWithdrawsPendingChangeAndReviewIsWithdrawn、onlyRequesterOrMasterMayWithdraw、onlyPendingChangeIsWithdrawable。
+    - AmusementSessionsPage.merchantchange.test.tsx「⑤ 本人待审批的申请可「撤回申请」，撤回后重取记录、提交恢复可用；别人的不显示撤回，最高权限显示」。
+- 18DJ 落地位置补记·第 597 条 597-R2（商户加经营项目申请的撤回）
+  - 改法：
+    - 申请人本人或最高权限撤回待审批的申请。
+    - 先 requirePlatformScope、requirePermission(merchant.profile.manage)、requireMerchantInReach：商户不存在 404 MERCHANT_NOT_FOUND，够不着该商户的经营项目 403 PROJECT_SCOPE_MISMATCH。
+    - 申请不在该商户下，报 404 MERCHANT_PROJECT_REQUEST_NOT_FOUND「加经营项目申请不存在」。
+    - 不是申请人也不是最高权限，报 403 MERCHANT_PROJECT_REQUEST_NOT_REQUESTER「只有申请人本人或最高权限能撤回这条申请」。
+    - 待审批的先经 cancelPendingReview（撤回类）撤掉复核单，记 withdrawn。
+    - 再条件改申请 status=withdrawn；非待审批的报 409 MERCHANT_PROJECT_REQUEST_NOT_WITHDRAWABLE「只有待审批的申请可以撤回」。
+    - 不写 decided_by、decided_at；不写 merchant_projects；不走幂等；撤回后可重新申请同一项目。
+    - 留痕 merchant.operating_project.withdrawn（merchant_id、project_id、review_id），失败记 merchant.operating_project.withdraw_failed。
+    - 前端「组织与商户档案」页（ADM-GOV-002）经营项目面板：申请表加「操作」列，待审批、且本人是申请人或最高权限的行显示「撤回」；成功后重取，该行状态「已撤回」，「审批时间」空着。
+  - 落地位置：
+    - 后端：MerchantOperatingProjectService.withdraw；MerchantOperatingProjectController.withdrawMerchantOperatingProjectRequest（operationId withdrawMerchantOperatingProjectRequest）。
+    - 迁移：V856 换 chk_merchant_project_requests_status，取值加 withdrawn。
+    - audit-labels.json：merchant.operating_project.withdrawn、merchant.operating_project.withdraw_failed。
+    - 前端：OrganizationMerchantPage（OperatingProjectRequestRow 加 requestedBy，OPERATING_REQUEST_STATUS_LABELS 加 withdrawn「已撤回」，新函数 withdrawOperatingProjectRequest）。
+    - 页面矩阵 ADM-GOV-002 的 primary_apis 加该 POST。
+  - 依据：
+    - 同 597-R1：第十八批裁决 104 第 3 题、规矩 48、控制席判定改动 1、2、4。
+    - PGM:659「一个商户要在别的项目经营的，由能管理商户档案的人在商户档案里加经营项目，要经过审批才生效。」
+    - PGM:528「任一节点驳回则整单退回起草人。」
+  - 测试：
+    - MerchantOperatingProjectJdbcIntegrationTests.requesterOrMasterWithdrawsPendingRequestAndReviewIsWithdrawn、onlyPendingRequestIsWithdrawableAndOutOfReachForbidden。
+    - OrganizationMerchantPage.test.tsx「本人待审批的加经营项目申请可「撤回」，重取后显示「已撤回」；别人的待审申请不显示撤回，最高权限显示」。
+- 本组增量：
+  - 新增 2 个操作（withdrawAmusementProjectMerchantChange、withdrawMerchantOperatingProjectRequest），连同 558 本段共新增 3 个。
+  - 本段迁移 V856（两张申请表 CHECK 加 withdrawn 在其中），本组未另开迁移。
+  - 权限码不新增；新增留痕事件 4 个。
+  - 推出项按控制席判定改动 1 改写：最高权限可撤别人待审批的这两类申请，原设计 not_doing「最高权限代别人撤回」作废。
+- 契约落地（K-contract；本段新增 3 个操作，无迁移；只改 OpenAPI 契约两份）：
+  - 566-R1：publishCustomerHomeContent 说明补「同一人同内容待审期间再提交（双击、待审期间再点、并发），返回原复核单号（409 ADMISSION_BLOCKED 提示里的单号同原单），不另建」。其余受准入闸的操作说明里没有「每次被拦都新建复核单」一类字样，未改。依据：PGM:303「同一个操作被重复提交，系统只认一次」；PGM:528 红线⑤「同一笔操作重复提交不重复生效」。落地代码：AdmissionGuard.blockToReview → AdmissionPendingReviewReuse.lockAndFindPending。
+  - 559-R1：publishCustomerHomeContent 说明补「最高权限本人提交直接发布，不建复核单，业务校验照过」，getCustomerHomeContent 说明补同句前半。reopenBarBill、adjustBarBill、markBarProductSoldOut 的 x-failure-codes 不改。依据：规矩 3（12-01「它是可以做所有操作的……他不需要任何人批准，可以直接操作」）。落地代码：AdmissionGuard.check。
+  - 557-R1：getCustomerHomeContent 改了以下几处：
+    - 加 query 参数 review_id（复核单号）；
+    - 说明补：带单号时 draft_intro、draft_announcement、draft_submitted_by、draft_submitted_at、draft_submitted_by_name 取该单被拦下时那一版，draft_review_status、draft_review_comment 取该单本身；
+    - 说明补 draft_superseded（boolean，可空）：带单号时该单之后同综合体另交过不同内容为 true，否则 false；不带单号时为空；
+    - draft_review_status 取值补 withdrawn 已撤回；
+    - 单号不是该综合体 customer.home_content.publish 的复核单报 404 SUPERVISOR_REVIEW_NOT_FOUND，新增 404 响应；
+    - x-failure-codes 写 PERMISSION_DENIED、CROSS_PROJECT_FORBIDDEN、SUPERVISOR_REVIEW_NOT_FOUND。
+    publishCustomerHomeContent 说明补「每次提交另记一行版本，供审批人按复核单号看该单被拦下时的原文」。依据：rules-decided 第 2 条「所有的审批当然是遵从这个审批版本对应的那个时间的呀」；第十三批裁决第 5 条「运营编辑后走审批，批准才对客人展示」。落地代码：CustomerShowcaseController.getHomeContent → CustomerShowcaseService.getHomeContent／reviewedVersion，CustomerShowcaseService.saveDraft。
+  - 558-R1：新增 withdrawCustomerHomeContentDraft，POST /api/v1/home-contents/{project_id}/draft/withdraw，落地代码 CustomerShowcaseController.withdrawHomeContentDraft → CustomerHomeContentDraftWithdrawal.withdraw。
+    - x 字段：customer.home_content.manage、project、staff-token、web；不幂等；无请求体；
+    - 留痕 customer.home_content_draft_withdrawn／customer.home_content_draft_withdraw_failed；
+    - x-failure-codes：PERMISSION_DENIED、CROSS_PROJECT_FORBIDDEN、CUSTOMER_HOME_CONTENT_DRAFT_NOT_FOUND；
+    - 返回与 getCustomerHomeContent 同结构。
+    既有撤回类操作只改说明：withdrawBatchArchive、withdrawTicketTypeRuleVersion 的「复核单置驳回」改为「复核单置已撤回（review_status、decision 为 withdrawn）」；withdrawStoredValueCounterTopupReversal、settlementConfigWithdrawRetroApplication 补同句。SupervisorReviewOriginal 的 review_status、decision 补「withdrawn＝申请人撤回（已撤回）；作废仍为 rejected」。依据：
+    - 规矩 48（第十八批裁决 104 第 3 题）「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限」；
+    - PGM:528 任一节点驳回整单退回起草人；
+    - ENUM:282 已驳回与「已撤销（提交人……自行撤回）」分列；
+    - 规矩 3；
+    - 落地代码 SupervisorReviewService.cancelPendingReview 的 withdrawn 参数。
+  - 597-R1：新增 withdrawAmusementProjectMerchantChange，POST /api/v1/amusement/projects/{id}/merchant-change-requests/{request_id}/withdraw，落地代码 AmusementProjectMerchantChangeController.withdrawAmusementProjectMerchantChange → AmusementProjectMerchantChangeService.withdraw。
+    - x 字段：amusement.session.manage、project、staff-token、web；不幂等；无请求体；
+    - 留痕 amusement.project.merchant_change.withdrawn／amusement.project.merchant_change.withdraw_failed；
+    - x-failure-codes：PLATFORM_SCOPE_REQUIRED、PERMISSION_DENIED、PROJECT_NOT_FOUND、PROJECT_SCOPE_MISMATCH、AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED、AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_FOUND、AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_REQUESTER、AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_WITHDRAWABLE；
+    - 200 返回 AmusementProjectMerchantChangeRecord。
+    AmusementProjectMerchantChangeRecord：status 枚举加 withdrawn；decided_by、decided_at 补「撤回的为空」；requested_by_name 补「撤回响应里为空」。listAmusementProjectMerchantChangeRequests、requestAmusementProjectMerchantChange 经该 schema 同步。依据：规矩 48「……统一审批里的同类申请照此办」；规矩 3；控制席判定改动 4（撤回不是审批，不记 decided_by、decided_at）。
+  - 597-R2：新增 withdrawMerchantOperatingProjectRequest，POST /api/v1/platform/merchants/{merchant_id}/operating-projects/requests/{request_id}/withdraw，落地代码 MerchantOperatingProjectController.withdrawMerchantOperatingProjectRequest → MerchantOperatingProjectService.withdraw。
+    - x 字段：merchant.profile.manage；x-data-scope project-merchant（同 requestMerchantOperatingProject，范围闸同为 requireMerchantInReach）；staff-token、web；不幂等；无请求体；
+    - 留痕 merchant.operating_project.withdrawn／merchant.operating_project.withdraw_failed；
+    - x-failure-codes：PLATFORM_SCOPE_REQUIRED、PERMISSION_DENIED、MERCHANT_NOT_FOUND、PROJECT_SCOPE_MISMATCH、MERCHANT_PROJECT_REQUEST_NOT_FOUND、MERCHANT_PROJECT_REQUEST_NOT_REQUESTER、MERCHANT_PROJECT_REQUEST_NOT_WITHDRAWABLE；
+    - 返回申请行，与 requestMerchantOperatingProject 同结构。
+    getMerchantOperatingProjects 说明：requests[].status 补 withdrawn 已撤回，decided_by、decided_at 补「撤回的为空」。依据同 597-R1。
+  - 验证：verify:openapi（含 yaml 与 json 深等价）、verify:openapi-examples、verify:client-openapi、verify:client-payload --strict 均绿。本段不新增测试；operation-matrix 与 closure appendix 由收尾重生成。
+- 18DJ 落地位置补记·汇合段 J（e2e 与门禁）：
+  - 段间波及只有一处：F2 段 558 前端用例里，CustomerFacingSettingsSections.test.tsx 的 fetch 假响应用 url.indexOf("/api/") 截取调用路径，被 verify:client-routes 当成非正式路径。改成 url.indexOf("/api/v1/")，记录的调用串与断言都不变。业务代码不改。
+  - e2e：逐个核了本段五个页面在 tests/e2e 下的选择器、断言与 mock。五个页面是：场地营业时间页首页内容区 CustomerHomeContentSection、主管复核页 SupervisorReviewPage、审批链页 ApprovalChainPage、项目与场次页 AmusementProjectMerchantChange、商户档案加经营项目。
+    - 首页内容（getCustomerHomeContent、publishCustomerHomeContent、withdrawCustomerHomeContentDraft）、改正所属商户与加经营项目的撤回（withdrawAmusementProjectMerchantChange、withdrawMerchantOperatingProjectRequest）、ADMISSION_BLOCKED，在 e2e 里都没有用到。
+    - full-admin-remaining 对 ADM-GOV-006、ADM-GOV-008、ADM-GOV-009、ADM-AMU-001、ADM-GOV-002 只断言整页可见与既有表格。
+    - mock 里主管复核待审单的对象类型是 contract，不走按 review_id 查看首页内容。
+    - 结论：e2e 不改；四张视觉基线都不含本段页面，没有重拍。
+  - 门禁：
+    - 后端先删 target，再从空库 --fresh 真迁本段 V856，全量 8245 条 0 红。
+    - 前端根 typecheck 0 错，apps/web vitest 2440 条全过。
+    - 客人三个工作区单测全过：customer-core 77、customer-app 135、customer-miniapp 91 条。
+    - 安卓员工端 156 条全过，android-app 编译通过。
+    - 五份后台 e2e spec 在 chromium 33 条全过。
+    - operation-matrix、openapi-closure、data-isolation-spec、domain-ownership-scope 四份生成物在镜像里重生成后，verify:p0-contract 通过；data-isolation 规格与 domain-ownership CSV 新增 customer_home_content_draft_versions。
+    - OpenAPI yaml 与 json 深比较一致，git diff --check 干净。
+  - 本段增量：新增 3 个操作（withdrawCustomerHomeContentDraft、withdrawAmusementProjectMerchantChange、withdrawMerchantOperatingProjectRequest），迁移 V856。
+- 18DJ 落地位置补记（D-docs，文档组）：按 F1、F2、F3 三段的「文档要点」和现码，把四份 PRD 的现状句就地改成实情，各升一版、修订表各加一行。不新增业务规则，人工权限矩阵、契约包、任务映射表、事件矩阵都不扩表。
+  ①第 566、559 条：
+  - 改法：在 platform-governance-prd-v0.1.md §12 第 8、9 条 M724-F16 补记旁加 DJ 补记，写两件事：准入闸送审同人、同动作、同对象、同内容在待审期间只认一次，返回原复核单号；最高权限本人提交受 block 策略管的动作直接放行，业务校验照过。同时写明酒吧免单、重开、沽清、下架、解除沽清对最高权限仍报 403 MERCHANT_SCOPE_REQUIRED（另行登记），AccessService 直接建单的几处不在此列。
+  - 落地位置：AdmissionGuard.check、AdmissionGuard.blockToReview、AdmissionPendingReviewReuse.lockAndFindPending。
+  - 依据：PGM:303「同一个操作被重复提交，系统只认一次」；PGM:528 红线⑤「同一笔操作重复提交不重复生效」；BSM:576、BSM:577「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；规矩 3。
+  ②第 557、558、559-R2、566-R2 条：
+  - 改法：在 customer-app-miniapp-product-prd-v0.1.md §3（430-R1 现状句后）加 DJ 段，写以下几点：
+    - 最高权限本人提交即发布，按钮与提示语随之改写；提交与撤回进行中按钮禁用。
+    - 每次提交记一行版本；审批人按复核单号看该单被拦下时那一版，之后另交过新稿的旧单写明。
+    - 待审稿提交人本人或最高权限可撤回送审、放弃待审稿，复核单记已撤回。
+  - 落地位置：
+    - 557：getCustomerHomeContent 的 review_id 参数和 draft_superseded 字段，表 customer_home_content_draft_versions。
+    - 558：withdrawCustomerHomeContentDraft，CustomerHomeContentDraftWithdrawal.withdraw。
+  - 依据：第十三批裁决第 5 条「运营编辑后走审批，批准才对客人展示」；第十八批裁决 104 第 3 题「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」；规矩 2、48；PGM:528。
+  ③撤回类复核单记已撤回：
+  - 改法：
+    - platform-governance-prd-v0.1.md §2A.5 加一条实现现状：撤回类七种记 withdrawn，审批链页显示「已撤回」；作废类照旧记 rejected。
+    - §15C.1 批量存档撤回处补「记已撤回」。
+    - ticketing-entitlement-checkin-product-prd-v0.1.md §5 第 236 条实现现状里「待审的同时作废复核单」改为「撤掉复核单（记已撤回）」。
+  - 落地位置：SupervisorReviewService.cancelPendingReview（加参数 withdrawn）；调用方 BatchArchiveService.withdraw、StoredValueCounterTopupReversalService.withdraw、SettlementConfigRetroService、TicketTypeRuleVersionService.withdraw、CustomerHomeContentDraftWithdrawal.withdraw、AmusementProjectMerchantChangeService.withdraw、MerchantOperatingProjectService.withdraw。
+  - 依据：ENUM:282 请假单「已驳回」与「已撤销（提交人在假期开始前自行撤回）」分列；第十八批裁决 104 第 3 题。
+  ④第 597 条：
+  - 改法：在 amusement-business-operations-product-prd-v0.1.md §8 游乐项目管理行，以及 platform-governance-prd-v0.1.md §12 第 13、14、14B 条 18E 商户经营项目补记处，就地补：
+    - 两类申请待审批时由申请人本人或最高权限撤回，复核单一并撤掉、记已撤回，申请状态 withdrawn（V856）。
+    - 不记审批人与审批时间，可重新申请。
+    - 写明错误码与留痕。
+  - 落地位置：withdrawAmusementProjectMerchantChange（AmusementProjectMerchantChangeService.withdraw）、withdrawMerchantOperatingProjectRequest（MerchantOperatingProjectService.withdraw）。
+  - 依据：第十八批裁决 104 第 3 题；规矩 3、48；PGM:659「一个商户要在别的项目经营的……要经过审批才生效」。
+  本组不新增操作、不加迁移、不加测试。
+- 18DJ 收尾复核补（第 597 条 597-R1，推出项第 13 条「最高权限撤了别人的，申请人那边照样显示「已撤回」」）：
+  - 「项目与场次」页改正所属游乐商户表单（AmusementProjectMerchantChange）的状态行原来只认待审批与已驳回，撤回后整行消失。现在最近一条申请为 withdrawn 时也显示，文字分「待审批」「已驳回」「已撤回」三种，原商户→新商户、提交人、提交时间照驳回时的写法。
+  - 回归：AmusementSessionsPage.merchantchange.test.tsx 用例⑤撤回后断言状态行含「已撤回」；新增用例⑥「选中项目最近一条申请已撤回时状态行显示「已撤回」」。
+  - 同根扫过加经营项目申请表（OrganizationMerchantPage）、审批链页原单状态（ApprovalChainPage，经共用状态码表）、主管复核页（SupervisorReviewPage）、首页内容区（CustomerFacingSettingsSections），以及柜台充值撤销、批量存档、结算追溯、票种规则版本四处既有撤回的状态字典，碰到 withdrawn 都显示「已撤回」或不会出现，没有再改。
+- 18DJ 收尾复核补测（第 558 条「撤掉此人在该综合体 customer.home_content.publish 的全部待审单」）：CustomerShowcaseJdbcIntegrationTests 的 draftSubmitterWithdrawsPendingReview 与 masterWithdrawsDraftSubmittersPendingReview 两条用例补成多张待审单。做法是撤回前让提交人先后交两版不同内容，各被拦下得到两张待审单（M724-F16「内容不同的另一笔照常拦截送审」，566-R1 只合并同内容）。撤回后断言两张的 review_status 都是 withdrawn，都没有 pending 节点；审批人待复核清单（GET /api/v1/platform/supervisor-review/pending）在撤回前有这两张、撤回后都没有；customer.home_content_draft_withdrawn 留痕的 cancelled_review_ids 恰好是这两张；最高权限撤回时，两张的 governance.supervisor_review.cancelled 留痕 operator_id 都是最高权限账号。只补测试，主代码 CustomerHomeContentDraftWithdrawal.withdraw 没改。做过变异验证：把待审单查询改成只取一张后，上述两条用例断言失败；还原后 sha256 与改前一致，复跑全绿。
+- 第十八批 DJ 段控制席补改（推出项速览第 13 条「最高权限撤了别人的，申请人那边照样显示「已撤回」，留痕记撤回人」、第 15 条撤回和驳回分开显示；ENUM:282 已驳回与提交人自行撤回分列）：①审批链页 ApprovalChainPage 节点表：原单 review_status 为 withdrawn 时，撤回时作废的节点（cancelled）显示「已撤回」；作废类（AccessService 停岗或离职作废待批授权、岗位高危释放单作废，原单 rejected）照旧「已作废」；只改 JSX 表达式，后端节点状态不变。测试 ApprovalChainPage.test.tsx「提交人撤回的复核单按单号打开显示原单状态已撤回」补节点断言，新增「作废类复核单按单号打开节点照旧显示已作废」。②首页内容区：CustomerShowcaseService.getHomeContent 不带 review_id、该综合体没有待审稿时，经私有方法 withdrawnDraft 取该综合体 customer.home_content.publish 最近一张复核单（按 evaluated_at）；它已撤回、且已发布时刻为空或早于该单 evaluated_at 的，返回 draft_review_status=withdrawn，draft_submitted_by、draft_submitted_by_name 取该单发起人，draft_submitted_at 取被拦下那次提交的版本行时间（cancelPendingReview 撤回时把 evaluated_at 改成了撤回时刻），draft_intro、draft_announcement 为空；项目级，谁打开都一样，撤回人只进留痕。范围闸仍最先，带 review_id 的读法不变。publishHomeContent 写 published_at 改用 clock_timestamp()（同 saveDraft 的版本行），撤回与发布的先后在同一事务里也分得出。前端 CustomerHomeContentSection 在 draftReviewStatus 为 withdrawn 时显示「最近一次送审已撤回：提交人 姓名（账号），提交于 时间」，不显示待审稿正文与撤回送审、放弃待审稿按钮，「提交发布」照常可用。契约 getCustomerHomeContent 的 draft_review_status 说明补 withdrawn 的含义（没有待审稿、最近一次送审已撤回且其后未发布），withdrawCustomerHomeContentDraft 的返回说明随之改；yaml 与 json 同改，不新增操作。customer-app-miniapp-product-prd-v0.1.md §3 DJ 段现状句补撤回后显示的那一句。测试：CustomerShowcaseJdbcIntegrationTests.draftSubmitterWithdrawsPendingReview（编辑人本人撤回后再查得 withdrawn）、masterWithdrawsDraftSubmittersPendingReview（最高权限撤了编辑人的，编辑人再查得 withdrawn；之后最高权限直接发布，不再是 withdrawn）、draftSubmitterAbandonsRejectedOrApprovedDraft（被驳回后放弃待审稿不算撤回）；CustomerFacingSettingsSections.test.tsx「场地营业时间页：最近一次送审已撤回时写明已撤回与提交人，没有撤回送审按钮」。
+- 第十八批 DJ 段复核补改 FX2：
+  - ① 首页内容撤回送审时，同一提交人在该综合体有多张待审单（M724-F16 内容不同另建单）。CustomerHomeContentDraftWithdrawal.withdraw 原来按 review_id（随机单号）顺序逐张调 SupervisorReviewService.cancelPendingReview，后撤的单撤回时刻较晚。CustomerShowcaseService.withdrawnDraft 按 evaluated_at 取最近一张，「最近一次送审已撤回」的提交于因此随机显示成较早那一版的时间。
+  - 现改为按 evaluated_at, review_id 加锁撤单。待审单的 evaluated_at 就是被拦下时刻：AdmissionPendingReviewReuse 只查不写，证据并入经 withEvidenceAttachmentIds 原样带回，生成审批链只写节点与 due_at。这样最近一次送审最后撤，提交于取到的是它被拦下那一版的版本行提交时间。
+  - CustomerShowcaseJdbcIntegrationTests.draftSubmitterWithdrawsPendingReview 与 masterWithdrawsDraftSubmittersPendingReview 撤回后补断言：draft_submitted_at 等于后交那一版版本行的 submitted_at（新增 helper versionSubmittedAt）。改前断言失败，改后连跑都绿。
+  - ② 契约 getCustomerHomeContent 描述末句「都没有时 data 为空」改为与 withdrawCustomerHomeContentDraft 一致的「从未发布、已无待审稿且最近一次送审不是已撤回的 data 为空」，yaml 与 json 同改。本组修复不新增操作。
+- 18DJ 复核（2026-12-09）：实现完成后另派收尾六视角复核（准入闸、首页内容、撤回、已撤回新状态的读写方、测试质量、依据文档与范围），每条意见派反驳人核实；修复后再派三视角复核、二次修复后再派一视角复核，逐条派反驳人。
+  - 收尾复核意见 5 条，反驳不倒 2 条、驳回 3 条（559-R1 单测一半钉不住「不求值」、warn 照旧没有用例、契约把 withdrawn 写成「申请人撤回」），无待裁。成立的 2 条：项目与场次页改所属商户撤回后状态行不显示「已撤回」（已改，先红后绿）；首页内容撤回多张待审单没有用例钉住「全部」（已补，LIMIT 1 变异下断言失败）。
+  - 前端同根扫描交回两处，控制席按推出项速览第 13、15 条推出（未另问）：审批链页撤回的单节点格显示「已撤回」，作废类照旧「已作废」；首页内容区在没有待审稿、最近一次送审已撤回且其后未发布时显示「最近一次送审已撤回：提交人、提交于」，撤回人只进留痕。
+  - 修复后复核意见 4 条，成立 2 条（多张待审单一起撤回时「提交于」随撤单顺序随机，改按被拦下先后撤并补断言；契约 getCustomerHomeContent 一句「data 为空」与现码不一致，已对齐），驳回 2 条；二次修复后复核 0 条。
+  - 门禁（2026-12-09 二次修复后在 4df6c82d8 基线上全量重跑）：后端先删 target 再 --fresh 全量 8245 条 0 红、迁到 V856；前端根 typecheck 0 错、apps/web vitest 2443 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 33 条全过；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；yaml 与 json 深比较一致，新增 3 个操作；git diff --check 干净。
+  - 业务判断：设计推出项按操作员已答原则推出、列给操作员过目（b134-audit/derived-dj-20261209.md），本段无弹窗；「交 v1、v2 后又原样交回 v1」一类极端组合不处理。
+- 18DJ 合并前变基（2026-12-09）：本段自 上一基线 变基到 origin/main 4df6c82d；合并时 OpenAPI 共 1464 个操作（主干 1461）、info.version V1.38、决策台账 V1.70，Flyway 最新 V856（共 657 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.37
+# P0 OpenAPI Operation 验收矩阵 V1.38
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1461 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1464 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -352,6 +352,7 @@
 | platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}/pour-loss-rate` | `configureMerchantPourLossRate` | 配置酒吧损耗率阈值(值与上下限同配) | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.pour_loss_rate_configured` | `merchant.pour_loss_rate_config_failed` |
 | platform | `GET` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | `getMerchantOperatingProjects` | 查询商户经营项目与加经营项目申请 | `-` | `merchant.profile.view` | `staff-token` | `project-merchant` | web | 否 | `merchant.viewed` | `merchant.view_failed` |
 | platform | `POST` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | `requestMerchantOperatingProject` | 申请商户加经营项目(须审批生效) | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.operating_project.requested` | `merchant.operating_project.request_failed` |
+| platform | `POST` | `/api/v1/platform/merchants/{merchant_id}/operating-projects/requests/{request_id}/withdraw` | `withdrawMerchantOperatingProjectRequest` | 撤回待审批的商户加经营项目申请 | `-` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 否 | `merchant.operating_project.withdrawn` | `merchant.operating_project.withdraw_failed` |
 | platform | `GET` | `/api/v1/platform/projects` | `listProjects` | 查询综合体项目 | `-` | `governance.project.view` | `staff-token` | `project` | web | 否 | `project.viewed` | `not_applicable` |
 | platform | `POST` | `/api/v1/platform/projects` | `createProject` | 创建项目 | `ProjectRequest` | `governance.project.manage` | `staff-token` | `project` | web | 是 | `project.created` | `project.create_failed` |
 | platform | `GET` | `/api/v1/platform/projects/{project_id}/sensitive-operation-range` | `getProjectSensitiveOperationRange` | 查询项目敏感操作授权范围 | `-` | `platform.sensitive_operation_range.manage` | `staff-token` | `project` | web | 否 | `platform.sensitive_operation_range.viewed` | `platform.sensitive_operation_range.view_failed` |
@@ -563,6 +564,7 @@
 | amusement | `PUT` | `/api/v1/amusement/projects/{id}/internal-price-item` | `setAmusementProjectInternalPriceItem` | 游乐项目引用内部结算价目录条目 | `AmusementProjectInternalPriceItemRequest` | `amusement.session.manage` | `staff-token` | `project` | web | 是 | `amusement.project.internal_price_ref.updated` | `amusement.project.internal_price_ref.update_failed` |
 | amusement | `GET` | `/api/v1/amusement/projects/{id}/merchant-change-requests` | `listAmusementProjectMerchantChangeRequests` | 查看游乐项目改正所属商户申请 | `-` | `amusement.session.view` | `staff-token` | `project` | web | 否 | `amusement.session.viewed` | `amusement.session.view_failed` |
 | amusement | `POST` | `/api/v1/amusement/projects/{id}/merchant-change-requests` | `requestAmusementProjectMerchantChange` | 申请改正游乐项目所属商户(须审批生效) | `AmusementProjectMerchantChangeRequest` | `amusement.session.manage` | `staff-token` | `project` | web | 是 | `amusement.project.merchant_change.requested` | `amusement.project.merchant_change.request_failed` |
+| amusement | `POST` | `/api/v1/amusement/projects/{id}/merchant-change-requests/{request_id}/withdraw` | `withdrawAmusementProjectMerchantChange` | 撤回待审批的游乐项目改正所属商户申请 | `-` | `amusement.session.manage` | `staff-token` | `project` | web | 否 | `amusement.project.merchant_change.withdrawn` | `amusement.project.merchant_change.withdraw_failed` |
 | amusement | `GET` | `/api/v1/amusement/projects/without-space` | `listAmusementProjectsWithoutSpace` | 未回填空间的游乐项目清单 | `-` | `amusement.session.manage` | `staff-token` | `project` | web | 否 | `amusement.project_space_backlog.viewed` | `amusement.project_space_backlog.view_failed` |
 | bar | `GET` | `/api/v1/bar/shifts` | `listBarShifts` | 查询收银班次 | `-` | `bar.shift.manage` | `staff-token` | `project-bar-table` | web | 否 | `bar.shift.viewed` | `bar.shift.view_failed` |
 | bar | `POST` | `/api/v1/bar/shifts/open` | `openBarShift` | 开班 | `BarShiftOpenRequest` | `bar.shift.manage` | `staff-token` | `project-bar-table` | web | 是 | `bar.shift_opened` | `bar.shift_open_failed` |
@@ -1476,6 +1478,7 @@
 | bar | `PUT` | `/api/v1/bar/arrival-reminder-policies/{project_id}` | `saveBarArrivalReminderPolicy` | 配置最晚到店时间前提醒提前分钟数及上下限（按项目） | `object` | `bar.reservation.manage` | `staff-token` | `project` | web | 是 | `bar.arrival_reminder_policy_updated` | `bar.arrival_reminder_policy_update_failed` |
 | customer | `GET` | `/api/v1/home-contents/{project_id}` | `getCustomerHomeContent` | 查客人端首页已发布与待审批的综合体介绍与活动公告 | `-` | `customer.home_content.manage` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | customer | `POST` | `/api/v1/home-contents/{project_id}/publish` | `publishCustomerHomeContent` | 提交发布客人端首页综合体介绍与活动公告（审批后生效） | `object` | `customer.home_content.manage` | `staff-token` | `project` | web | 是 | `customer.home_content_published` | `customer.home_content_publish_failed` |
+| customer | `POST` | `/api/v1/home-contents/{project_id}/draft/withdraw` | `withdrawCustomerHomeContentDraft` | 撤回首页内容送审或放弃待审稿 | `-` | `customer.home_content.manage` | `staff-token` | `project` | web | 否 | `customer.home_content_draft_withdrawn` | `customer.home_content_draft_withdraw_failed` |
 | evidence | `POST` | `/api/v1/security/page-views` | `recordPageView` | 登记页面打开并发暗纹码 | `object` | `authenticated` | `staff-token` | `self` | web, merchant_portal, merchant_app, staff_work_phone, staff_private_phone | 是 | `security.sensitive_page.viewed` | `security.page_view.failed` |
 | evidence | `POST` | `/api/v1/security/watermarks/trace` | `traceWatermark` | 截屏或拍屏照片按暗纹反查 | `object` | `security.watermark.trace` | `staff-token` | `project` | web | 否 | `security.watermark.traced` | `security.watermark.trace_failed` |
 | evidence | `GET` | `/api/v1/security/my-exports` | `listMyExports` | 我的导出（本人导出文件与打开密码） | `-` | `authenticated` | `staff-token` | `self` | web, merchant_portal, merchant_app | 否 | `not_applicable` | `not_applicable` |

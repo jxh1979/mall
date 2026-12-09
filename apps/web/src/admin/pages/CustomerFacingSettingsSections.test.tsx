@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -228,5 +228,99 @@ describe("客人端相关后台配置（ROOT-03 B 段券与展示组）", () => 
     expect(draft).toContain("提交人 u2，提交时间");
     expect(draft).toContain("须由提交人本人获批后原样点「提交发布」才对客人展示；你修改后提交会另走你自己的审批");
     expect(screen.queryByTestId("customer-home-content-live")).toBeNull();
+  });
+
+  // 第十八批 DJ 段第 566 条 566-R2（PGM:303「同一个操作被重复提交，系统只认一次」）：提交发布请求未返回时按钮禁用，连点只发一次。
+  it("场地营业时间页：提交发布请求未返回时按钮禁用，连点只发一次 POST", async () => {
+    const api = makeApi((url) => (url.includes("home-contents") ? null : []));
+    let finish: (value: unknown) => void = () => undefined;
+    (api.post as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    render(<VenueBusinessHoursPage {...props(api)} />);
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-publish")).not.toBeNull());
+    fireEvent.change(screen.getByLabelText("首页内容项目编号"), { target: { value: "prj_1" } });
+    fireEvent.change(screen.getByLabelText("综合体介绍"), { target: { value: "城市娱乐综合体" } });
+    fireEvent.click(screen.getByTestId("customer-home-content-publish"));
+    fireEvent.click(screen.getByTestId("customer-home-content-publish"));
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("customer-home-content-publish")).toBeDisabled();
+    finish({});
+    await waitFor(() => expect(screen.getByTestId("customer-home-content-publish")).not.toBeDisabled());
+  });
+
+  // 第十八批 DJ 段第 558 条（第十八批裁决 104 第 3 题、规矩 48「没批的能撤回……审批人那边的单子一并撤掉」；PGM:528 退回起草人、由起草人定）：
+  // 待审稿提交人本人在送审待审批时可「撤回送审」，被驳回或批了没发布时可「放弃待审稿」；撤回后重新查询。别人的待审稿没有这个按钮。
+  it("场地营业时间页：待审稿提交人本人撤回送审，被驳回的可放弃待审稿，别人的没有按钮", async () => {
+    const draft = { project_id: "prj_1", intro: "旧介绍", announcement: "", published_by: "u9", published_at: "2026-07-01T02:00:00Z",
+      draft_intro: "新介绍", draft_announcement: "", draft_submitted_by: "u1", draft_submitted_by_name: "赵六",
+      draft_submitted_at: "2026-07-05T05:20:00Z", draft_review_status: "pending_review", draft_review_comment: null };
+    const live = { ...draft, draft_intro: null, draft_submitted_by: null, draft_submitted_by_name: null, draft_submitted_at: null,
+      draft_review_status: null };
+    const calls: string[] = [];
+    let current: unknown = draft;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/draft/withdraw")) {
+        calls.push(`${init?.method} ${url.slice(url.indexOf("/api/v1/"))}`);
+        current = live;
+      }
+      return Promise.resolve(new Response(JSON.stringify({ success: true, code: "OK", message: "success",
+        data: url.includes("/home-contents/") ? current : { items: [], page: 1, page_size: 50, total: 0 } }),
+        { status: 200, headers: { "content-type": "application/json" } }));
+    }));
+    render(<VenueBusinessHoursPage {...props(new AdminApi("test-token"))} />);
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content")).not.toBeNull());
+    expect(screen.queryByTestId("customer-home-content-publish")?.textContent).toBe("提交发布（须上级审批）");
+    fireEvent.change(screen.getByLabelText("首页内容项目编号"), { target: { value: "prj_1" } });
+    fireEvent.click(screen.getByTestId("customer-home-content-query"));
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-withdraw")?.textContent).toBe("撤回送审"));
+    fireEvent.click(screen.getByTestId("customer-home-content-withdraw"));
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-note")?.textContent).toBe("已撤回送审，审批人那边的单子已一并撤掉"));
+    expect(calls).toEqual(["POST /api/v1/home-contents/prj_1/draft/withdraw"]);
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-withdraw")).toBeNull());
+    expect((screen.getByLabelText("综合体介绍") as HTMLTextAreaElement).value).toBe("旧介绍");
+    current = { ...draft, draft_review_status: "rejected", draft_review_comment: "公告措辞要改" };
+    fireEvent.click(screen.getByTestId("customer-home-content-query"));
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-withdraw")?.textContent).toBe("放弃待审稿"));
+    current = { ...draft, draft_submitted_by: "u2" };
+    fireEvent.click(screen.getByTestId("customer-home-content-query"));
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-draft")?.textContent).toContain("提交人 赵六（u2）"));
+    expect(screen.queryByTestId("customer-home-content-withdraw")).toBeNull();
+  });
+
+  // 第十八批 DJ 段推出项速览第 13、15 条（最高权限撤了别人的，申请人那边照样显示「已撤回」；撤回和驳回分开显示）：没有待审稿、最近一次送审已撤回的，
+  // 写明已撤回与提交人、提交时间；不显示待审稿正文与撤回按钮，输入框是客人现在看到的内容，提交按钮照常可用。
+  it("场地营业时间页：最近一次送审已撤回时写明已撤回与提交人，没有撤回送审按钮", async () => {
+    const api = realApi({
+      project_id: "prj_1", intro: "旧介绍", announcement: "", published_by: "u9", published_at: "2026-07-01T02:00:00Z",
+      draft_intro: null, draft_announcement: null, draft_submitted_by: "u1", draft_submitted_by_name: "赵六",
+      draft_submitted_at: "2026-07-05T05:20:00Z", draft_review_status: "withdrawn", draft_review_comment: null,
+    });
+    render(<VenueBusinessHoursPage {...props(api)} />);
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content")).not.toBeNull());
+    fireEvent.change(screen.getByLabelText("首页内容项目编号"), { target: { value: "prj_1" } });
+    fireEvent.click(screen.getByTestId("customer-home-content-query"));
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-withdrawn")?.textContent)
+      .toBe("最近一次送审已撤回：提交人 赵六（u1），提交于 2026年7月5日 13:20"));
+    expect(screen.queryByTestId("customer-home-content-withdraw")).toBeNull();
+    expect(screen.queryByTestId("customer-home-content-draft")).toBeNull();
+    expect((screen.getByLabelText("综合体介绍") as HTMLTextAreaElement).value).toBe("旧介绍");
+    expect(screen.getByTestId("customer-home-content-publish")).not.toBeDisabled();
+  });
+
+  // 第十八批 DJ 段第 559 条 559-R2（规矩 3：12-01「它是可以做所有操作的……他不需要任何人批准，可以直接操作」）与控制席判定改动 3、改动 1：最高权限的按钮写
+  // 「提交即发布」；查看别人的待审稿时提示后半句写明提交即直接发布、替换客人现在看到的内容；有待审稿时可撤回该提交人的送审。
+  it("场地营业时间页：最高权限按钮写提交即发布，查看别人的待审稿时写明提交即直接发布", async () => {
+    const api = realApi({
+      project_id: "prj_1", intro: "旧介绍", announcement: "", published_by: "u9", published_at: "2026-07-01T02:00:00Z",
+      draft_intro: "新介绍", draft_announcement: "", draft_submitted_by: "u2", draft_submitted_by_name: "钱七",
+      draft_submitted_at: "2026-07-05T05:20:00Z", draft_review_status: "pending_review", draft_review_comment: null,
+    });
+    render(<VenueBusinessHoursPage {...props(api)} user={{ id: "usr_master_authority", username: "master-authority", accountType: "master_authority" }} />);
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-publish")?.textContent).toBe("提交发布（最高权限本人提交即发布）"));
+    fireEvent.change(screen.getByLabelText("首页内容项目编号"), { target: { value: "prj_1" } });
+    fireEvent.click(screen.getByTestId("customer-home-content-query"));
+    await waitFor(() => expect(screen.queryByTestId("customer-home-content-withdraw")?.textContent).toBe("撤回送审"));
+    expect(screen.getByTestId("customer-home-content-draft").textContent)
+      .toContain("须由提交人本人获批后原样点「提交发布」才对客人展示；你提交即直接发布，替换客人现在看到的内容");
   });
 });
