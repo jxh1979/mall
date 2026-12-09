@@ -1,9 +1,10 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.security;
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.PhoneMask;
 import com.complex.platform.common.Strings;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
@@ -35,6 +36,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.apache.pdfbox.Loader;
@@ -70,6 +75,11 @@ import org.springframework.stereotype.Service;
  * （{@link WatermarkQr}，码由 {@link WatermarkMarkService} 按 kind=export 发）；AES-256 加密，用户密码＝本文件的打开密码，所有者密码随机且不落地，
  * 非可编辑版关掉复制、无障碍提取、修改、注释、填表与重组（打印不限：HTML 对文件只限复制与编辑）。密码＝HMAC-SHA256(密钥, 导出人|导出时刻（秒）|
  * 设备编号|接入网络|文件编号) 取 10 位（31 字符表，不用 0、O、1、I、L）；密码与文件都不落库，export_files 只存密码摘要，反查按摘要找回。
+ *
+ * <p>第 616 条（改-10「登记并补导出前自动打码，敏感字段按 PGM:686 所列」）：PGM:686「导出文件是否脱敏，不由导出人判断，也不提供关闭开关：系统按导出内容
+ * 自动判定并强制执行。」「系统在生成导出文件前先扫描内容并自动打码，导出人无权取消、无权选择不脱敏……」「跨商户、平台侧批量场景的未脱敏原文只允许持授权
+ * U 盘密钥的最高权限本人导出；每一次未脱敏导出都单独留痕……」。各导出出口与可编辑版都经 {@link #create} 这一处按 {@link #mask} 打码；最高权限本人拿原文，
+ * 文件里确有会被打码的值时另记 security.export.unmasked。
  */
 @Service
 public class ExportFileService {
@@ -170,14 +180,88 @@ public class ExportFileService {
         String id = "exp_" + UUID.randomUUID().toString().replace("-", "");
         String code = marks.issue("export", null, id, false, List.of()).code();
         String password = password(actor.id(), exportedAt, deviceNo, network, id);
-        byte[] pdf = pdf(title, columns, rows, code, password, editable);
+        // 第 616 条 616-R1：生成前逐格扫描打码，导出人没有能关掉的参数；只有最高权限本人拿原文（616-R2）。标题与下载文件名是服务端拼的固定文字加
+        // 月份或件数、金额，不扫描。
+        boolean plaintext = authorization.isMasterAuthority(actor);
+        Masked masked = mask(rows);
+        byte[] pdf = pdf(title, columns, plaintext ? rows : masked.rows(), code, password, editable);
         jdbc.update("""
                 INSERT INTO export_files (id, exporter_id, exported_at, device_no, network, export_type, filters, row_count,
                                           password_digest, mark_code, editable, source_export_id, review_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)""",
                 id, actor.id(), Timestamp.from(exportedAt), deviceNo, network, exportType, json(filters), rows.size(),
                 digest(password), code, editable, sourceExportId, reviewId);
+        if (plaintext && masked.count() > 0) {
+            // 616-R2（PGM:686「每一次未脱敏导出都单独留痕」）：导出时间取本条留痕时间，内容范围看同一编号导出记录的筛选与类型；不记用途与接收方
+            // （改-12「最高权限不做任何限制」类推）。
+            audit.recordSuccess("security.export.unmasked", null, "export_file", id, null, null,
+                    Map.of("unmasked_value_count", masked.count()));
+        }
         return new ExportFile(id, title + ".pdf", pdf);
+    }
+
+    /** 第 616 条 616-R1 打码结果：打码后的各行（新列表，不动传入的行）与打码处数。 */
+    record Masked(List<List<String>> rows, int count) {
+    }
+
+    // 三条规则前后都要求紧挨的不是字母或数字：编号里贴着字母的数字串（BILL1733700000000、exp_0a138…）不认。
+    // ponytail: 只按文字认三类，支付账号只认卡号形态（16～19 位、过 Luhn）；15 位旧证件号、对公账号、经纬度不扫（与金额、编号的数字分不开）；
+    // 姓名、住址、人脸与生物特征、精确位置与第二类敏感经营数据从文字认不出、只能按列认，现有导出没有这类列，以后新增导出带这类列时在此按列声明。
+    private static final Pattern ID_NO = Pattern.compile("(?<![A-Za-z0-9])\\d{17}[\\dXx](?![A-Za-z0-9])");
+    private static final Pattern CARD_NO = Pattern.compile("(?<![A-Za-z0-9])\\d{16,19}(?![A-Za-z0-9])");
+    private static final Pattern PHONE = Pattern.compile("(?<![A-Za-z0-9])1[3-9]\\d{9}(?![A-Za-z0-9])");
+    private static final int[] ID_WEIGHTS = {7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2};
+
+    /**
+     * 第 616 条 616-R1 导出前自动打码（PGM:686「系统在生成导出文件前先扫描内容并自动打码」）：逐格依次认证件号（GB 11643 校验位对得上，末位 x 按大写核）、
+     * 卡号形态支付账号（过 Luhn），整串换成「******」；再认手机号，按 {@link PhoneMask#mask} 留前 3 后 4。null 与空串原样，行长不变。
+     */
+    static Masked mask(List<List<String>> rows) {
+        int[] count = {0};
+        List<List<String>> out = new ArrayList<>(rows.size());
+        for (List<String> row : rows) {
+            List<String> cells = new ArrayList<>(row.size());
+            for (String cell : row) {
+                String value = cell;
+                if (value != null && !value.isEmpty()) {
+                    value = replace(ID_NO, value, ExportFileService::idNo, no -> "******", count);
+                    value = replace(CARD_NO, value, ExportFileService::luhn, no -> "******", count);
+                    value = replace(PHONE, value, no -> true, PhoneMask::mask, count);
+                }
+                cells.add(value);
+            }
+            out.add(cells);
+        }
+        return new Masked(out, count[0]);
+    }
+
+    private static String replace(Pattern pattern, String text, Predicate<String> hit, UnaryOperator<String> to, int[] count) {
+        return pattern.matcher(text).replaceAll(match -> {
+            String value = match.group();
+            if (!hit.test(value)) {
+                return Matcher.quoteReplacement(value);
+            }
+            count[0]++;
+            return Matcher.quoteReplacement(to.apply(value));
+        });
+    }
+
+    /** GB 11643 校验位：前 17 位加权和模 11 对应的校验码与末位（大写）一致。 */
+    private static boolean idNo(String value) {
+        int sum = 0;
+        for (int i = 0; i < 17; i++) {
+            sum += (value.charAt(i) - '0') * ID_WEIGHTS[i];
+        }
+        return "10X98765432".charAt(sum % 11) == Character.toUpperCase(value.charAt(17));
+    }
+
+    private static boolean luhn(String digits) {
+        int sum = 0;
+        for (int i = 0; i < digits.length(); i++) {
+            int digit = digits.charAt(digits.length() - 1 - i) - '0';
+            sum += i % 2 == 0 ? digit : digit * 2 > 9 ? digit * 2 - 9 : digit * 2;
+        }
+        return sum % 10 == 0;
     }
 
     /** 「我的导出」（PGM:687「导出人可以在专门的地方查到自己导出文件的密码」）：只列本人导出，密码按行内要素重算。 */

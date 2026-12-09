@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -293,6 +293,8 @@ describe("TicketingPoliciesPage 第十八批 AH 段", () => {
     await waitFor(() => expect(screen.getByTestId("combo-ticket-select").querySelector('option[value="tt-1"]')).toBeTruthy());
     fireEvent.change(screen.getByTestId("combo-ticket-select"), { target: { value: "tt-1" } });
     await waitFor(() => expect(screen.queryByTestId("combo-gift-floor-current")?.textContent ?? "").toContain("出厂默认 1 杯"));
+    // 回显 effect（依赖 shownFloor）把三个输入框写成现值；等它落定再填，免得随后冲刷的 effect 把刚填的 2 盖回 1。
+    await waitFor(() => expect((screen.getByTestId("combo-gift-floor-cups") as HTMLInputElement).value).toBe("1"));
 
     fireEvent.change(screen.getByTestId("combo-gift-floor-cups"), { target: { value: "2" } });
     fireEvent.change(screen.getByTestId("combo-gift-floor-lower"), { target: { value: "1" } });

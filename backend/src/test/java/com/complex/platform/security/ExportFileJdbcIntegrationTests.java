@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,8 +16,10 @@ import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.Signature;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -76,6 +78,7 @@ import org.springframework.transaction.annotation.Transactional;
 class ExportFileJdbcIntegrationTests {
 
     private static final KeyPair MASTER_KEY_PAIR = generateMasterKeyPair();
+    private static final String MASTER_USER_ID = com.complex.platform.auth.SessionIssuer.MASTER_USER_ID;
 
     static {
         System.setProperty("java.awt.headless", "true");
@@ -178,6 +181,11 @@ class ExportFileJdbcIntegrationTests {
             assertThat(text(doc)).contains("操作留痕", "事件名称");
         }
 
+        // 第 616 条 616-R1：台账来源编号里混进手机号，导出打码。
+        jdbc.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,"
+                + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, merchant_id, project_id)"
+                + " VALUES (?, ?, 'receivable', ?, 'manual', '13812345678', 10000, 0, 10000, 'CNY', DATE '2026-04-05', '2026-03', 'pending_collection',"
+                + " now(), now(), ?, ?)", "arap_b616_" + suffix, "arap_b616_" + suffix, merchant, merchant, project);
         MockHttpServletResponse ledger = export(account, "/api/v1/finance/ar-ap-items/export");
         assertThat(ledger.getContentType()).isEqualTo(MediaType.APPLICATION_PDF_VALUE);
         Map<String, Object> ledgerRow = jdbc.queryForMap("""
@@ -190,8 +198,97 @@ class ExportFileJdbcIntegrationTests {
         assertThat(exported.get("format")).isEqualTo("pdf");
         assertThat(exported.get("export_file_id")).isEqualTo(ledgerRow.get("id"));
         try (PDDocument doc = Loader.loadPDF(ledger.getContentAsByteArray(), myExportPassword(account, (String) ledgerRow.get("id")))) {
-            assertThat(text(doc)).contains("应收应付台账", "单据编号", "未收付金额(分)");
+            String text = text(doc);
+            assertThat(text).contains("应收应付台账", "单据编号", "未收付金额(分)");
+            assertThat(text.replaceAll("\\s", "")).contains("138****5678").doesNotContain("13812345678");
         }
+    }
+
+    /**
+     * 第 616 条 616-R1（PGM:686「导出文件是否脱敏，不由导出人判断，也不提供关闭开关：系统按导出内容自动判定并强制执行。」「系统在生成导出文件前先扫描内容并
+     * 自动打码，导出人无权取消、无权选择不脱敏……」；改-10「登记并补导出前自动打码，敏感字段按 PGM:686 所列」；稽核、外审依 DEC-R3-2026-08-04-43 未脱敏
+     * 原文「其他任何岗位任何权限都不得导出」）：商户、平台管理员、内部稽核、外审（带数据时段）导出操作留痕，手机号打成前 3 后 4、证件号与卡号形态支付账号
+     * 整串打成 ******，两头贴着字母的数字串不动；平台管理员导出开票清单的发票号同样打码；都不记未脱敏导出。修复前红：PDF 里有原号码。
+     */
+    @Test
+    void exportMasksPhoneIdAndCardForEveryoneButMaster616() throws Exception {
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, project_id, status, created_at, updated_at)"
+                + " VALUES (?, '打码回归商户', 'bar', ?, 'active', now(), now())", merchant, project);
+        String bt = probeRows();
+        accountOfType("platadmin", "platform_admin", "platform-company", null);
+        accountOfType("auditin", "staff", project, null);
+        access.assignUserRole(user("auditin"), "role_auditor_internal");
+        accountOfType("auditex", "outsourced_vendor", project, null);
+        access.assignUserRole(user("auditex"), "role_auditor_external");
+        jdbc.update("INSERT INTO audit_data_windows (user_id, data_from, data_to) VALUES (?, DATE '2026-01-01', DATE '2026-12-31')", user("auditex"));
+        for (String tag : List.of("platadmin", "auditin", "auditex")) {
+            singleUseGrant(tag, "audit.operation_log.export");
+        }
+        Map<String, String> texts = new java.util.LinkedHashMap<>();
+        for (String tag : List.of("merchant", "platadmin", "auditin", "auditex")) {
+            texts.put(tag, auditExportText(webLogin(tag), tag, bt, ""));
+            assertThat(jdbc.queryForObject("SELECT row_count FROM export_files WHERE exporter_id = ? AND filters->>'business_type' = ?",
+                    Integer.class, user(tag), bt)).as(tag).isEqualTo(2);
+        }
+        assertThat(jdbc.queryForObject("SELECT filters->>'data_window' FROM export_files WHERE exporter_id = ? AND filters->>'business_type' = ?",
+                String.class, user("auditex"), bt)).isEqualTo("2026-01-01～2026-12-31");
+
+        String bill = "sb_b616_" + suffix;
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status)"
+                + " VALUES (?, ?, DATE '2026-05-01', DATE '2026-05-31', 'confirmed')", bill, project);
+        jdbc.update("INSERT INTO settlement_invoice_items (id, bill_id, project_id, period_start, period_end, income_type, invoice_item_name, amount_cent,"
+                + " status, invoice_no) VALUES (?, ?, ?, DATE '2026-05-01', DATE '2026-05-31', 'ticket', '综合体验服务费', 10000, 'pending', '13812345678')",
+                "sii_b616_" + suffix, bill, project);
+        singleUseGrant("platadmin", "settlement.invoice.export");
+        Session admin = webLogin("platadmin");
+        MockHttpServletResponse invoice = export(admin, "/api/v1/settlement/invoice-items/export?projectId=" + project + "&periodStart=2026-05-01");
+        Map<String, Object> invoiceRow = jdbc.queryForMap("SELECT id, row_count FROM export_files WHERE exporter_id = ?"
+                + " AND export_type = 'settlement_invoice_items'", user("platadmin"));
+        assertThat(invoiceRow.get("row_count")).isEqualTo(1);
+        try (PDDocument doc = Loader.loadPDF(invoice.getContentAsByteArray(), myExportPassword(admin, (String) invoiceRow.get("id")))) {
+            texts.put("platadmin-invoice", text(doc).replaceAll("\\s", ""));
+        }
+
+        texts.forEach((tag, text) -> assertThat(text).as(tag).doesNotContain("13812345678", "11010519491231002x", "4111111111111111")
+                .contains("138****5678"));
+        texts.forEach((tag, text) -> assertThat(text).as(tag).contains(tag.endsWith("-invoice")
+                ? List.of("开票清单", "发票号") : List.of("******", "exp_0a15987654321b", "操作留痕", "业务编号")));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = 'security.export.unmasked' AND actor_id IN (?, ?, ?, ?)",
+                Integer.class, user("merchant"), user("platadmin"), user("auditin"), user("auditex"))).isZero();
+    }
+
+    /**
+     * 第 616 条 616-R2（PGM:686「跨商户、平台侧批量场景的未脱敏原文只允许持授权 U 盘密钥的最高权限本人导出；每一次未脱敏导出都单独留痕……」；规矩 3
+     * 「它是可以做所有操作的……他不需要任何人批准，可以直接操作。」；改-12「最高权限不做任何限制」类推，不填用途和接收方）：最高权限本人导出拿原文，文件里确有
+     * 会被打码的值时另记一条 security.export.unmasked（business_id 导出文件编号，metadata 只记 unmasked_value_count）；没有可打码值的导出不记。
+     * 修复前红：未脱敏导出留痕 0 条。
+     */
+    @Test
+    void masterExportsPlaintextAndRecordsUnmasked616() throws Exception {
+        String bt = probeRows();
+        String bc = "b616_clean_" + suffix;
+        jdbc.update("INSERT INTO audit_events (id, occurred_at, event_name, event_result, business_type, business_id, merchant_id)"
+                + " VALUES (gen_random_uuid(), TIMESTAMPTZ '2026-06-15 10:00:00+08', 'ticket_refund.approved', 'success', ?, 'exp_0a15987654321b', ?)",
+                bc, merchant);
+        Session master = masterLogin();
+
+        MockHttpServletResponse plain = export(master, "/api/v1/audit/operation-events/export?business_type=" + bt);
+        Map<String, Object> row = jdbc.queryForMap("SELECT id, row_count FROM export_files WHERE exporter_id = ? AND filters->>'business_type' = ?",
+                MASTER_USER_ID, bt);
+        assertThat(row.get("row_count")).isEqualTo(2);
+        try (PDDocument doc = Loader.loadPDF(plain.getContentAsByteArray(), myExportPassword(master, (String) row.get("id")))) {
+            assertThat(text(doc).replaceAll("\\s", "")).contains("13812345678", "11010519491231002x", "4111111111111111");
+        }
+        assertThat(jdbc.queryForList("SELECT actor_id || '|' || (metadata->>'unmasked_value_count') FROM audit_events"
+                + " WHERE event_name = 'security.export.unmasked' AND business_type = 'export_file' AND business_id = ?", String.class, row.get("id")))
+                .containsExactly(MASTER_USER_ID + "|3");
+
+        export(master, "/api/v1/audit/operation-events/export?business_type=" + bc);
+        Map<String, Object> clean = jdbc.queryForMap("SELECT id, row_count FROM export_files WHERE exporter_id = ? AND filters->>'business_type' = ?",
+                MASTER_USER_ID, bc);
+        assertThat(clean.get("row_count")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = 'security.export.unmasked' AND business_id = ?",
+                Integer.class, clean.get("id"))).isZero();
     }
 
     /**
@@ -431,6 +528,23 @@ class ExportFileJdbcIntegrationTests {
                 login.getResponse().getCookie(BrowserDeviceRegistry.COOKIE));
     }
 
+    /** 最高权限：USB 签名破窗登录（同 EditableExportJdbcIntegrationTests）。 */
+    private Session masterLogin() throws Exception {
+        MvcResult challenge = mockMvc.perform(post("/api/v1/auth/master/challenge")).andExpect(status().isOk()).andReturn();
+        String text = objectMapper.readTree(challenge.getResponse().getContentAsString()).at("/data/challenge").asText();
+        Signature signer = Signature.getInstance("Ed25519");
+        signer.initSign(MASTER_KEY_PAIR.getPrivate());
+        signer.update(text.getBytes(StandardCharsets.UTF_8));
+        MvcResult login = mockMvc.perform(post("/api/v1/auth/master/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("challenge", text,
+                                "signature", Base64.getEncoder().encodeToString(signer.sign())))))
+                .andExpect(status().isOk())
+                .andReturn();
+        return new Session(login.getResponse().getCookie("admin_access_token"), login.getResponse().getCookie("XSRF-TOKEN"),
+                login.getResponse().getCookie(BrowserDeviceRegistry.COOKIE));
+    }
+
     private MockHttpServletResponse export(Session session, String url) throws Exception {
         return mockMvc.perform(get(url).cookie(session.cookies()).header("X-Terminal-Type", "web"))
                 .andExpect(status().isOk()).andReturn().getResponse();
@@ -479,16 +593,35 @@ class ExportFileJdbcIntegrationTests {
     }
 
     private void account(String tag, String organization, String merchantId, String... roles) {
-        jdbc.update("INSERT INTO access_users(id,username,account_type,organization_id,merchant_id,status,created_at) VALUES(?,?,'staff',?,?,'active',now())",
-                user(tag), user(tag), organization, merchantId);
+        accountOfType(tag, "staff", organization, merchantId);
+        for (String role : roles) {
+            access.assignUserRole(user(tag), "b28ex_" + role + "_" + suffix);
+        }
+    }
+
+    /** 建账号与登录口令（账号类型：员工、平台管理员、外部人员）。 */
+    private void accountOfType(String tag, String accountType, String organization, String merchantId) {
+        jdbc.update("INSERT INTO access_users(id,username,account_type,organization_id,merchant_id,status,created_at) VALUES(?,?,?,?,?,'active',now())",
+                user(tag), user(tag), accountType, organization, merchantId);
         jdbc.update("""
                 INSERT INTO auth_credentials (user_id, password_hash, password_algo, failed_attempt_count, locked_until,
                                               password_changed_at, status, created_at, updated_at)
                 VALUES (?, ?, 'bcrypt', 0, NULL, now(), 'active', now(), now())
                 """, user(tag), new BCryptPasswordEncoder(10).encode(password(tag)));
-        for (String role : roles) {
-            access.assignUserRole(user(tag), "b28ex_" + role + "_" + suffix);
+    }
+
+    /**
+     * 第 616 条探针：本商户两行留痕（固定发生时间）。甲行业务编号是手机号、请求编号是证件号（末位小写 x，校验位正确）；乙行业务编号是卡号（过 Luhn）、
+     * 请求编号是两头贴着字母的对照值。返回这两行的业务类型。
+     */
+    private String probeRows() {
+        String bt = "b616_probe_" + suffix;
+        for (List<String> ids : List.of(List.of("13812345678", "11010519491231002x"), List.of("4111111111111111", "exp_0a15987654321b"))) {
+            jdbc.update("INSERT INTO audit_events (id, occurred_at, event_name, event_result, business_type, business_id, request_id, merchant_id)"
+                    + " VALUES (gen_random_uuid(), TIMESTAMPTZ '2026-06-15 10:00:00+08', 'ticket_refund.approved', 'success', ?, ?, ?, ?)",
+                    bt, ids.get(0), ids.get(1), merchant);
         }
+        return bt;
     }
 
     private void singleUseGrant(String tag, String permission) {
