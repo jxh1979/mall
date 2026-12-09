@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -10,6 +10,7 @@ import { zhLevel, zhPosition } from "./AccessGovernancePage";
 import { VARIANT_LABELS } from "./TicketingPoliciesPage";
 import { priceModeLabel, priceModeValue } from "./ticketPriceModes";
 import { BatchArchivePanel } from "./BatchArchivePanel";
+import { pricingGate, useTicketPricingScope } from "./ticketPricingScope";
 
 // 第十八批 BE 段第 343 条 343-R1（BSM:569「后台另设「已存档内容」页，进去可以看到全部被存档的对象，按分类查阅、可逐条恢复。」；
 // BSM:571「所有存档与删除的数据都按分类（票种、商品、商户、员工、设备、工单、预订等）分门别类归拢，便于按类查阅、恢复与清理。」）：
@@ -71,6 +72,8 @@ async function loadPriceRules(api: AdminApiClient): Promise<Row[]> {
   ]);
   return rules.map((rule) => ({
     ...rule,
+    // 第十八批 DL 段 JDL-24（规矩 36、57）：所属票种挂的酒吧（空＝通票），恢复按钮按定价范围变灰。
+    barId: tickets.find((ticket) => ticket.id === rule.ticketTypeId)?.barId ?? null,
     name: [
       text(tickets.find((ticket) => ticket.id === rule.ticketTypeId)?.ticketName) || text(rule.ticketTypeId),
       VARIANT_LABELS[text(rule.variantType)] ?? text(rule.variantType),
@@ -181,6 +184,8 @@ export function ArchivedContentPage({ api, setActionResult, setGlobalError, effe
   const [restoringId, setRestoringId] = React.useState("");
   const category = visible.find((item) => item.key === selected) ?? visible[0];
   const categoryKey = category?.key ?? "";
+  // JDL-24：只在看票价规则时读定价范围（单一酒吧门票的派生价恢复算动票价，规矩 57）。
+  const pricingScope = useTicketPricingScope(api, categoryKey === "price-rules");
 
   // 每次读取记一个序号，只认最新一次的结果：切分类后旧请求晚到不盖住当前分类。
   const loadSeq = React.useRef(0);
@@ -256,7 +261,8 @@ export function ArchivedContentPage({ api, setActionResult, setGlobalError, effe
                     <td>{text(row.archivedBy) || "—"}</td>
                     <td>{text(row.archiveReason) || "—"}</td>
                     <td>
-                      <PermissionButton permissionsState={effectivePermissions} permissions={category?.restore ?? []} disabled={restoringId === row.id}
+                      <PermissionButton permissionsState={effectivePermissions} permissions={category?.restore ?? []}
+                        {...pricingGate(categoryKey === "price-rules" ? pricingScope : null, text(row.barId), restoringId === row.id)}
                         onClick={() => void restore(row)} data-testid={`archived-content-restore-${row.id}`}>恢复</PermissionButton>
                     </td>
                   </tr>

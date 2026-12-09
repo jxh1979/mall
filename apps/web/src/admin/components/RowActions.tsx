@@ -14,6 +14,9 @@ export type RowAction = {
   danger?: boolean;
   /** 沿用原按钮 data-testid，保持 e2e/门禁兼容。 */
   testId?: string;
+  /** 有权限、但系统事先知道办不成（规矩 36）：灰显不藏，悬停 disabledHint 写明为什么。 */
+  disabled?: boolean;
+  disabledHint?: string;
 };
 
 // 「操作▾」行内动作（2026-07-07 用户拍板：表格每行多个动作收进一个下拉，表格更清爽）。
@@ -33,13 +36,14 @@ export function RowActions({ actions, permissionsState, testId, triggerLabel = "
   if (allowed.length === 1) {
     const a = allowed[0]!;
     return (
-      <Button danger={a.danger} data-testid={a.testId} onClick={a.onClick}>{a.label}</Button>
+      <Button danger={a.danger} data-testid={a.testId} disabled={a.disabled} title={a.disabled ? a.disabledHint : undefined} onClick={a.onClick}>{a.label}</Button>
     );
   }
   const items = allowed.map((a) => ({
     key: a.key,
     danger: a.danger,
-    label: <span data-testid={a.testId}>{a.label}</span>,
+    disabled: a.disabled,
+    label: <span data-testid={a.testId} title={a.disabled ? a.disabledHint : undefined}>{a.label}</span>,
   }));
   return (
     <Dropdown

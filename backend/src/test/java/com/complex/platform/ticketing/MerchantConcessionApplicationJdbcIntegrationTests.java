@@ -1,14 +1,17 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.access.AccessActor;
+import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.support.StaffRequestFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
@@ -25,6 +28,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -88,6 +93,7 @@ class MerchantConcessionApplicationJdbcIntegrationTests {
         for (String template : templates) {
             jdbc.update("DELETE FROM entitlement_templates WHERE id = ?", template);
         }
+        jdbc.update("DELETE FROM staff_dispatch_records WHERE merchant_id = ?", bar);
         jdbc.update("UPDATE projects SET status = 'suspended' WHERE id = ?", project);
     }
 
@@ -240,6 +246,48 @@ class MerchantConcessionApplicationJdbcIntegrationTests {
 
         bind(pass, snack, 0L, "merchant_concession", application).andExpect(status().isOk());
         assertThat(bindings(pass)).isEqualTo(1);
+    }
+
+    /**
+     * ⑦第十八批 DL 段第 614 条 614-R2（2026-12-01 改-4「商户账号只能读本店的票种与价格」；BSM:707 红线④「看不到别的商户和别的项目的数据」；
+     * DEC-R4-2026-08-04-65「仅其他酒吧分得的具体金额不开放」）：按票种列让利申请，商户账号（含派驻期内）只见本店的申请；
+     * 娱乐平台公司、平台管理员、最高权限照旧看全部。
+     */
+    @Test
+    void merchantAccountListsOnlyItsOwnConcessionApplicationsOnATicket() throws Exception {
+        String pass = ticketType("让利通票", null, false);
+        String mine = ConcessionApplicationFixture.forMerchant(jdbc, pass, bar);
+        String theirs = ConcessionApplicationFixture.forMerchant(jdbc, pass, otherBar);
+        RequestPostProcessor viewA = staffs.staff("usr_tca_va_" + suffix, "staff", project, bar, "ticket.product.view");
+        RequestPostProcessor viewB = staffs.staff("usr_tca_vb_" + suffix, "staff", project, otherBar, "ticket.product.view");
+        String dispatchedId = "usr_tca_dsp_" + suffix;
+        RequestPostProcessor dispatched = staffs.staff(dispatchedId, "staff", project, null, "ticket.product.view");
+        jdbc.update("INSERT INTO staff_dispatch_records (id, user_id, company_id, merchant_id, project_id, start_date, status, created_at)"
+                + " VALUES (?, ?, 'be_ent_platform', ?, ?, DATE '2024-11-01', 'active', now())", "dsp_tca_" + suffix, dispatchedId, bar, project);
+        RequestPostProcessor ent = staffs.staff("usr_tca_ent_" + suffix, "staff", "be_ent_platform", null, "ticket.product.view");
+
+        String path = "/api/v1/ticketing/ticket-types/" + pass + "/concession-applications";
+        for (RequestPostProcessor who : List.of(viewA, dispatched)) {
+            assertThat(JsonPath.<List<String>>read(body(mockMvc.perform(get(path).with(who)).andExpect(status().isOk())), "$.data[*].id"))
+                    .containsExactly(mine);
+        }
+        assertThat(JsonPath.<List<String>>read(body(mockMvc.perform(get(path).with(viewB)).andExpect(status().isOk())), "$.data[*].id"))
+                .containsExactly(theirs);
+        for (RequestPostProcessor who : List.of(ent, operator, master())) {
+            assertThat(JsonPath.<List<String>>read(body(mockMvc.perform(get(path).with(who)).andExpect(status().isOk())), "$.data[*].id"))
+                    .containsExactlyInAnyOrder(mine, theirs);
+        }
+    }
+
+    /** 最高权限本人（保留超管账号，组织 platform-company、无商户），经后台 Web 终端。 */
+    private static RequestPostProcessor master() {
+        AccessActor actor = new AccessActor(SessionIssuer.MASTER_USER_ID, SessionIssuer.MASTER_USERNAME,
+                SessionIssuer.MASTER_ACCOUNT_TYPE, "platform-company", null, "active");
+        return request -> {
+            request.addHeader("X-Terminal-Type", "web");
+            return authentication(new UsernamePasswordAuthenticationToken(actor, null,
+                    List.of(new SimpleGrantedAuthority("ROLE_P0_STAFF")))).postProcessRequest(request);
+        };
     }
 
     private ResultActions submit(RequestPostProcessor who, String key, String ticketTypeId, String content, String confirmed) throws Exception {

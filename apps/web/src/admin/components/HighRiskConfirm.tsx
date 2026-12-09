@@ -28,6 +28,8 @@ export type HighRiskConfirmProps = {
   permissions?: string[];
   /** 无权限时的提示，默认“当前账号无此操作权限”。 */
   deniedHint?: string;
+  /** 有权限、但被 disabled 时按钮上的 title：写明现在为什么办不了（同 PermissionButton）；不传则不提示。 */
+  disabledHint?: string;
 };
 
 const IRREVERSIBLE_HINT = "此操作不可逆，请确认证据齐备后再继续。";
@@ -49,6 +51,7 @@ export function HighRiskConfirm({
   permissionsState,
   permissions = [],
   deniedHint = "当前账号无此操作权限",
+  disabledHint,
   ...rest
 }: HighRiskConfirmProps) {
   const testId = rest["data-testid"];
@@ -80,7 +83,7 @@ export function HighRiskConfirm({
       className={className}
       disabled={blocked}
       aria-disabled={blocked}
-      title={denied ? deniedHint : undefined}
+      title={denied ? deniedHint : disabled ? disabledHint : undefined}
       data-testid={testId}
       onClick={handleClick}
     >

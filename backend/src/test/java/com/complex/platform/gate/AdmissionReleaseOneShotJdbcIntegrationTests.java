@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -108,6 +108,10 @@ class AdmissionReleaseOneShotJdbcIntegrationTests {
         // 第十八批 BP 段 354-R1（商户账号只能办理本店的单一酒吧门票）：票种挂在本类商户（业态 bar）名下。
         jdbcTemplate.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at)"
                 + " VALUES (?, ?, 'bar', 'active', now(), now())", merchantId, "放行回归酒吧-" + suffix);
+        // 第 615 条（看-40；第十批裁决 10「主理人取该酒吧分红方案里的主理人」）：单一酒吧门票的动态价发布店侧只许本店主理人，本人是该酒吧主理人；
+        // 同店的同事、另一项目的员工用 principal() 临时换成主理人扮演（M724-F03 的提交范围断言不变）。
+        jdbcTemplate.update("INSERT INTO dividend_plans (id, merchant_id, principal_user_id, principal_name, status, payout_pay_slot, effective_from)"
+                + " VALUES (?, ?, ?, '主理人', 'active', 1, DATE '2000-01-01')", "divp_b01_" + suffix, merchantId, userId);
         jdbcTemplate.update("""
                 INSERT INTO ticket_types (id, ticket_name, base_calendar_price_mode, stock_required, status, bar_id, created_at, updated_at)
                 VALUES (?, ?, 'weekday_weekend_holiday', FALSE, 'published', ?, now(), now())
@@ -119,6 +123,7 @@ class AdmissionReleaseOneShotJdbcIntegrationTests {
         SecurityContextHolder.clearContext();
         jdbcTemplate.update("DELETE FROM ticket_dynamic_pricing_rules WHERE id = ?", ruleId);
         jdbcTemplate.update("DELETE FROM ticket_types WHERE id = ?", ticketTypeId);
+        jdbcTemplate.update("DELETE FROM dividend_plans WHERE merchant_id = ?", merchantId);
         jdbcTemplate.update("DELETE FROM contracts WHERE id = ?", contractId);
         jdbcTemplate.update("DELETE FROM temporary_permission_grants WHERE subject_id IN (?, ?, ?, ?)",
                 userId, otherUserId, outsiderId, strangerId);
@@ -222,6 +227,7 @@ class AdmissionReleaseOneShotJdbcIntegrationTests {
         // M724-F03（操作员裁决「同一项目、同一商户的员工用同一个提交编号，只算一次、返回第一次的结果」）：换操作人——同项目同商户的同事
         // 拿同键同正文：闸口认重放不限定操作人，返回第一次的结果并提示已完成，不建复核单、不再执行。
         // 修复前闸口只认同一操作人的重放：同事被拦下、另建一张待审复核单（409 ADMISSION_BLOCKED）
+        principal(otherUserId);
         String byColleague = body(publish(otherUserId, body)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value("该操作已完成（重复提交，返回首次结果）"))
@@ -230,6 +236,7 @@ class AdmissionReleaseOneShotJdbcIntegrationTests {
         assertThat(pendingReviews(otherUserId)).isZero();
         assertThat(published(key)).isEqualTo(1);
         assertReleasedOnce(reviewId);
+        principal(userId);
 
         // 另一个商户的员工（同样的常规授权）拿同键同正文：第十八批 BP 段 354-R1 起票种范围闸在幂等之前，按「商户账号只能办理本店的单一酒吧门票」拒绝（403），
         // 不建复核单、拿不到第一次的结果、不再执行
@@ -244,12 +251,14 @@ class AdmissionReleaseOneShotJdbcIntegrationTests {
         // M724-F03 ⑥后半「其他项目或其他商户的人」的另一类：同商户、另一个项目的员工（同样的常规授权）拿同键同正文——同样 409
         // 「该提交编号已被使用」，其名下没有待审复核单、不再执行
         staff(strangerId, strangerProjectId, merchantId);
+        principal(strangerId);
         publish(strangerId, strangerProjectId, merchantId, body)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("IDEMPOTENCY_KEY_USED"));
         assertThat(pendingReviews(strangerId)).isZero();
         assertThat(published(key)).isEqualTo(1);
         assertReleasedOnce(reviewId);
+        principal(userId);
 
         // 同对象另有一张已批准未用、内容相同的放行单：重放仍返回第一次的结果，不去用这张新单
         String secondReviewId = blockedThenApproved("b01-block-second-" + suffix, "放行回归发布");
@@ -445,6 +454,7 @@ class AdmissionReleaseOneShotJdbcIntegrationTests {
         assertThat(published(fourthKey)).isZero();
 
         // 同事交同样内容：另建自己的单
+        principal(otherUserId);
         publish(otherUserId, publishJson("b01-dup-5-" + suffix, reason))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("ADMISSION_BLOCKED"));
@@ -614,6 +624,11 @@ class AdmissionReleaseOneShotJdbcIntegrationTests {
 
     private void staff(String user) {
         staff(user, merchantId);
+    }
+
+    /** 第 615 条：把本类酒吧当日生效分红方案的主理人换成 user。 */
+    private void principal(String user) {
+        jdbcTemplate.update("UPDATE dividend_plans SET principal_user_id = ? WHERE merchant_id = ?", user, merchantId);
     }
 
     private void staff(String user, String merchant) {

@@ -1,6 +1,6 @@
 package com.complex.platform.ops;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -534,6 +534,9 @@ class BatchArchiveJdbcIntegrationTests {
     private RequestPostProcessor ticketStaff() {
         RequestPostProcessor kt = staffs.staff(user("kt"), "staff", projectA, barA, "ticket.product.manage", "ticket.price_variant.manage");
         hierarchy("kt", "boss");
+        // 第 615 条、规矩 57：单一酒吧门票的派生价存档店侧只许本店主理人（第十批裁决 10「主理人取该酒吧分红方案里的主理人」），kt 是酒吧甲的主理人。
+        jdbc.update("INSERT INTO dividend_plans (id, merchant_id, principal_user_id, principal_name, status, payout_pay_slot, effective_from)"
+                + " VALUES (?, ?, ?, '主理人', 'active', 1, DATE '2000-01-01')", "divp_r454_" + s, barA, user("kt"));
         return kt;
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.63
+// 文件版本：V0.64
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1092,6 +1092,9 @@ public final class FieldLabels {
         p("sale_starts_at", "开售时间");
         p("sale_ends_at", "停售时间");
         p("sale_paused", "暂停售卖");
+        // 第十八批 DL 段 JDL-24 单一酒吧门票定价范围（GET /api/v1/ticketing/pricing-scope；同前端 fieldLabels.ts）。
+        p("all_bars", "可给全部酒吧定价");
+        p("bar_ids", "可定价的酒吧");
     }
 
     /** 字段键（snake 或 camel）→ 中文业务名；认不出返回 null。 */

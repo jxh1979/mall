@@ -1,6 +1,6 @@
 package com.complex.platform.common.idempotency;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -130,6 +130,9 @@ class IdempotentReplayCompletedJdbcIntegrationTests {
         // 第十八批 BP 段 354-R1（商户账号只能办理本店的单一酒吧门票）：票种挂在本类商户（业态 bar）名下。
         jdbcTemplate.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at)"
                 + " VALUES (?, ?, 'bar', 'active', now(), now())", merchantId, "已完成提示回归酒吧-" + suffix);
+        // 第 615 条（看-40；第十批裁决 10「主理人取该酒吧分红方案里的主理人」）：单一酒吧门票的动态价发布店侧只许本店主理人，本类员工是该酒吧主理人。
+        jdbcTemplate.update("INSERT INTO dividend_plans (id, merchant_id, principal_user_id, principal_name, status, payout_pay_slot, effective_from)"
+                + " VALUES (?, ?, ?, '主理人', 'active', 1, DATE '2000-01-01')", "divp_b02_" + suffix, merchantId, userId);
         jdbcTemplate.update("""
                 INSERT INTO ticket_types (id, ticket_name, base_calendar_price_mode, stock_required, status, bar_id, created_at, updated_at)
                 VALUES (?, ?, 'weekday_weekend_holiday', FALSE, 'published', ?, now(), now())

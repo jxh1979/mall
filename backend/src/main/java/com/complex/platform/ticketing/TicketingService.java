@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import com.complex.platform.common.api.ApiException;
 
@@ -62,6 +62,9 @@ public class TicketingService {
     // 第十八批 DD 段第 456 条 456-R1：票务订单、已发放权益、核销记录三个后台清单按入口权限码可触及的综合体收窄（字段注入免改构造点；单测未注入即不收窄）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     TicketListProjectScope listScope;
+    // 第十八批 DL 段第 614 条 614-R1（改-4）：商户账号的票种、派生价、动态价、权益模板清单与单票详情、价格试算按本店收窄（字段注入免改构造点；单测未注入即不收窄）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    TicketTypeReadScope readScope;
 
     @org.springframework.beans.factory.annotation.Autowired
     public TicketingService(
@@ -105,20 +108,27 @@ public class TicketingService {
         return rows.stream().filter(row -> merchantId.equals(merchantIdOf.apply(row))).toList();
     }
 
+    /** 顾客端与自助机的售卖列表（CustomerService）：对外公开，不按商户收窄（614-R1）。 */
     public PageResponse<TicketTypeRecord> listTicketTypes() {
-        return listTicketTypes(false);
+        return operations.readPage(TicketingReadOperation.LIST_TICKET_TYPES, () -> repository.listTicketTypes(false));
     }
 
     public PageResponse<TicketTypeRecord> listTicketTypes(boolean includeArchived) {
         return operations.readPage(
                 TicketingReadOperation.LIST_TICKET_TYPES,
-                () -> repository.listTicketTypes(includeArchived)
+                () -> {
+                    java.util.List<TicketTypeRecord> rows = repository.listTicketTypes(includeArchived);
+                    return readScope == null ? rows : readScope.byTicketType(rows, TicketTypeRecord::id);
+                }
         );
     }
 
     /** S5 票面赠酒清单：该票种各酒吧分别赠几杯（售票时写明票面）。与 K17 发布校验同一份数据。 */
     public PageResponse<TicketTypeGiftCoverageRow> listGiftCoverage(String ticketTypeId) {
         String id = operations.requireText(ticketTypeId, "ticket_type_id");
+        if (readScope != null) {
+            readScope.requireVisible(id);
+        }
         return operations.readPage(
                 TicketingReadOperation.LIST_TICKET_TYPES,
                 () -> catalogService.listGiftCoverage(id)
@@ -128,6 +138,9 @@ public class TicketingService {
     /** 第十八批 AJ 段 236-R3：票种规则版本（跨域组合通票），新版在前。 */
     public PageResponse<TicketTypeRuleVersionView> listTicketTypeRuleVersions(String ticketTypeId) {
         String id = operations.requireText(ticketTypeId, "ticket_type_id");
+        if (readScope != null) {
+            readScope.requireVisible(id);
+        }
         return operations.readPage(
                 TicketingReadOperation.LIST_TICKET_TYPES,
                 () -> catalogService.listRuleVersions(id)
@@ -139,7 +152,11 @@ public class TicketingService {
      * 建票/改票页拿它做实时提示，发布闸拒绝时报的是同一份计算。
      */
     public TicketTypePriceCheck ticketTypePriceCheck(String ticketTypeId) {
-        return catalogService.priceCheck(operations.requireText(ticketTypeId, "ticket_type_id"));
+        String id = operations.requireText(ticketTypeId, "ticket_type_id");
+        if (readScope != null) {
+            readScope.requireVisible(id);
+        }
+        return catalogService.priceCheck(id);
     }
 
     /** V369 改票种售价／折扣：保存当场比对允许误差，超出即拒（不等到发布才报错）。 */
@@ -165,7 +182,11 @@ public class TicketingService {
 
     /** 第十八批 AH 段 215-R2 票种最低赠酒杯数（没配过的按出厂 1 杯）。 */
     public TicketTypeGiftFloor getGiftFloor(String ticketTypeId) {
-        return catalogService.getGiftFloor(operations.requireText(ticketTypeId, "ticket_type_id"));
+        String id = operations.requireText(ticketTypeId, "ticket_type_id");
+        if (readScope != null) {
+            readScope.requireVisible(id);
+        }
+        return catalogService.getGiftFloor(id);
     }
 
     /** 215-R2 改票种最低赠酒杯数（杯数与上下限同配）：成功留痕记改前改后；已上架通票跌破即退回草稿。 */
@@ -200,7 +221,10 @@ public class TicketingService {
     public PageResponse<TicketPriceRuleRecord> listTicketPriceRules(boolean includeArchived) {
         return operations.readPage(
                 TicketingReadOperation.LIST_TICKET_PRICE_RULES,
-                () -> repository.listPriceRules(includeArchived)
+                () -> {
+                    java.util.List<TicketPriceRuleRecord> rows = repository.listPriceRules(includeArchived);
+                    return readScope == null ? rows : readScope.byTicketType(rows, TicketPriceRuleRecord::ticketTypeId);
+                }
         );
     }
 
@@ -358,7 +382,10 @@ public class TicketingService {
     public PageResponse<TicketDynamicPricingRuleRecord> listDynamicPricingRules() {
         return operations.readPage(
                 TicketingReadOperation.LIST_DYNAMIC_PRICING_RULES,
-                repository::listDynamicPricingRules
+                () -> {
+                    java.util.List<TicketDynamicPricingRuleRecord> rows = repository.listDynamicPricingRules();
+                    return readScope == null ? rows : readScope.byTicketType(rows, TicketDynamicPricingRuleRecord::ticketTypeId);
+                }
         );
     }
 
@@ -398,6 +425,9 @@ public class TicketingService {
 
     @Transactional
     public TicketDynamicPricingSimulationResponse simulateDynamicPricing(TicketDynamicPricingSimulationRequest request) {
+        if (readScope != null) {
+            readScope.requireVisible(request == null ? null : request.ticketTypeId()); // 614-R1：范围闸在幂等之前
+        }
         return operations.executeWrite(
                 "simulateTicketDynamicPricing",
                 request == null ? null : request.idempotencyKey(),
@@ -530,7 +560,10 @@ public class TicketingService {
     public PageResponse<EntitlementTemplateRecord> listEntitlementTemplates(boolean includeArchived) {
         return operations.readPage(
                 TicketingReadOperation.LIST_ENTITLEMENT_TEMPLATES,
-                () -> repository.listEntitlementTemplates(includeArchived)
+                () -> {
+                    java.util.List<EntitlementTemplateRecord> rows = repository.listEntitlementTemplates(includeArchived);
+                    return readScope == null ? rows : readScope.templates(rows);
+                }
         );
     }
 

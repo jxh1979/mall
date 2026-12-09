@@ -47,9 +47,11 @@ type Props = {
   testId: string;
   /** 单屏模式（默认 true）：所有步字段并到一屏。仅当后步依赖前步结果时传 false 走逐步。 */
   singlePage?: boolean;
+  /** 系统事先知道提交必被拒时（规矩 36）：主按钮灰显、悬停写明为什么，弹窗内同时显示这句；不传照常。 */
+  submitBlockedHint?: string;
 };
 
-export function GuidedFlowModal({ open, title, steps, summary, submitLabel = "创建", submitTestId, submitting = false, error, onSubmit, onClose, testId, singlePage = true }: Props) {
+export function GuidedFlowModal({ open, title, steps, summary, submitLabel = "创建", submitTestId, submitting = false, error, onSubmit, onClose, testId, singlePage = true, submitBlockedHint }: Props) {
   const [current, setCurrent] = React.useState(0);
   const [stepError, setStepError] = React.useState("");
 
@@ -99,7 +101,7 @@ export function GuidedFlowModal({ open, title, steps, summary, submitLabel = "�
       {current > 0 ? <Button data-testid={`${testId}-prev`} onClick={prev}>上一步</Button> : null}
       {current < confirmIndex ? <Button type="primary" data-testid={`${testId}-next`} onClick={next}>下一步</Button> : null}
       {current === confirmIndex ? (
-        <Button type="primary" data-testid={submitTestId} disabled={submitting} loading={submitting} onClick={onSubmit}>{submitLabel}</Button>
+        <Button type="primary" data-testid={submitTestId} disabled={submitting || Boolean(submitBlockedHint)} title={submitBlockedHint} loading={submitting} onClick={onSubmit}>{submitLabel}</Button>
       ) : null}
     </div>
   );
@@ -139,6 +141,7 @@ export function GuidedFlowModal({ open, title, steps, summary, submitLabel = "�
             </dl>
           </div>
         )}
+        {submitBlockedHint ? <div className="admin-inline-error" data-testid={`${testId}-blocked`}>{submitBlockedHint}</div> : null}
         {stepError || error ? <div className="admin-inline-error" data-testid={`${testId}-error`}>{stepError || error}</div> : null}
       </div>
     </Modal>
