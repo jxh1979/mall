@@ -90,7 +90,7 @@
   },
   "architecture_line_counts": {
     "apps/web/src/main.tsx": 50,
-    "backend/src/main/java/com/complex/platform/ticketing/TicketingService.java": 1423,
+    "backend/src/main/java/com/complex/platform/ticketing/TicketingService.java": 1456,
     "backend/src/main/java/com/complex/platform/bar/BarService.java": 1376,
     "backend/src/main/java/com/complex/platform/bar/BarOrderService.java": 1801,
     "backend/src/main/java/com/complex/platform/bar/BarBillingService.java": 1174,
@@ -128,10 +128,10 @@
       "reason": "current live mount check failed, and historical passed evidence cannot prove current automount or production recovery readiness"
     },
     "runtime_acceptance": {
-      "backend_tests": 8285,
+      "backend_tests": 8298,
       "backend_failures": 0,
       "backend_errors": 0,
-      "web_unit_tests": 2333,
+      "web_unit_tests": 2342,
       "ui_tests": 47,
       "real_backend_ui_tests": 3,
       "last_run_passed": true,
