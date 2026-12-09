@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -88,6 +89,33 @@ class ExportFileServiceTest {
         try (PDDocument doc = Loader.loadPDF(pdf, "PASSWD2345")) {
             assertThat(new PDFTextStripper().getText(doc)).contains(title, "arap_mcr_a_2a35ff3d", "ff fi fl ffi");
         }
+    }
+
+    /**
+     * 第 616 条 616-R1（PGM:686「系统在生成导出文件前先扫描内容并自动打码」）：手机号留前 3 后 4；证件号（校验位对得上，末位大小写 x 都认）、卡号形态
+     * 支付账号（过 Luhn）整串换成 ******；前后紧挨字母或数字的数字串、校验不过的号码、时间、金额、税率、20 位发票号都不动。null 与空串原样、行长不变，
+     * 传入的行不被改动，count 等于打码处数。
+     */
+    @Test
+    void maskCoversPhoneIdAndCardOnlyAtAlphanumericBoundaries616() {
+        List<String> sensitive = Arrays.asList("联系电话13812345678，", null, "", "11010519491231002X", "11010519491231002x", "4111111111111111");
+        // 从 BILL4111111111111111 起各值本身都命中规则，只靠某一侧紧挨字母或数字挡住；三条规则任一侧去掉、只拦字母或只拦数字，都会有值被打码：
+        // 前贴字母——BILL 后的卡号、T 后的证件号、BILL13812345678；后贴字母——13812345678b、4111111111111111b、110105199001010002b；
+        // 后贴数字——20 位里前 18 位对得上校验位（11010519900101000212）、前 19 位过 Luhn（24112000000012340098）、138123456780；
+        // 前贴数字——20 位里后 18 位对得上校验位（24110105199001010002）、后 19 位过 Luhn（20004111111111111111）、013812345678。
+        List<String> untouched = List.of("110105194912310021", "4111111111111112", "BILL1733700000000", "exp_0a15987654321b",
+                "exp_0a13812345678bcdef0123456789abcd", "1b4e28ba-2fa1-11d2-883f-0016d3cca427", "2026-12-09 10:00:00", "¥1,234.56", "6.00%",
+                "24112000000012345678", "BILL4111111111111111", "T11010519491231002X", "11010519900101000212", "24112000000012340098",
+                "BILL13812345678", "13812345678b", "4111111111111111b", "110105199001010002b", "24110105199001010002", "20004111111111111111",
+                "013812345678", "138123456780");
+        List<List<String>> rows = List.of(sensitive, untouched);
+
+        ExportFileService.Masked masked = ExportFileService.mask(rows);
+
+        assertThat(masked.rows().get(0)).containsExactly("联系电话138****5678，", null, "", "******", "******", "******");
+        assertThat(masked.rows().get(1)).containsExactlyElementsOf(untouched);
+        assertThat(masked.count()).isEqualTo(4);
+        assertThat(sensitive).containsExactly("联系电话13812345678，", null, "", "11010519491231002X", "11010519491231002x", "4111111111111111");
     }
 
     @Test

@@ -2323,6 +2323,7 @@
     "security.export.editable_downloaded": "下载导出文件可编辑版",
     "security.export.editable_request_failed": "申请导出文件可编辑版失败",
     "security.export.editable_requested": "申请导出文件可编辑版",
+    "security.export.unmasked": "未脱敏导出",
     "security.export_password.trace_failed": "导出密码反查失败",
     "security.export_password.traced": "导出密码反查",
     "security.page_view.failed": "登记页面打开并发暗纹码失败",

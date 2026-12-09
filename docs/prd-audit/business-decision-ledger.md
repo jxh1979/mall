@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.72
+文档版本：V1.73
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -17573,3 +17573,60 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 业务判断：设计推出项按操作员已答原则推出、列给操作员过目（b136-audit/derived-dl-20261209.md）；三处推不出的弹窗问过操作员，记为规矩 56（单店票娱乐平台公司可整张代办）、规矩 57（动票价含发布与启停）、规矩 58（无分红方案的酒吧只许娱乐平台公司定价）。
 - 18DL 合并前变基（2026-12-10）：本段自 9301b874 变基到 origin/main 9301b874；合并时 OpenAPI 共 1465 个操作（主干 1464）、info.version V1.40、决策台账 V1.72，Flyway 最新 V857（共 658 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DL 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 c3613088 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8298 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2342；TicketingService.java 行数由 1423 改为 1456，其余被核文件行数无变化；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-09 16:59 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DM 落地位置补记（2026-12-09）：第十八批 DM 段（batch137）按 18DM 设计与控制席判定实现待开发清单第 616 条（导出前自动打码：所有导出出口经 ExportFileService 同一入口在生成文件前逐格扫描，手机号打成前 3 后 4，证件号与卡号形态支付账号整串打成 ******，导出人不能取消；最高权限本人导出拿原文，文件里确有会被打码的值时另记一条未脱敏导出；台账与开票清单金额照常导出）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DM 落地位置补记·控制席判定（2026-12-09）：本段（第十八批 DM 段，batch137）实现待开发清单第 616 条（改-10，全表 475 号，12-01 操作员答「按建议」：登记并补导出前自动打码，敏感字段按 PGM:686 所列），照设计 b137-audit/d9-dm.json（616-R1、616-R2、616-R3，三视角质疑后定稿）。控制席按操作员已答原则与本段三问的答复对设计定了五处：①规矩 59（2026-12-09 弹窗 JDM-13，操作员选「照常导出」）：应收应付台账里金额恰好等于单件内部结算价的行（内部价券结算、补偿新增履约结算、存酒补存/赔付损失）导出照常写金额，台账与开票清单的金额按往来金额处理、不按 PGM:686 第二类打码，设计待定的 616-R4 不立；②规矩 60（JDM-14，操作员选「不算，照常导出」）：平台激励补贴不算「域内补贴缺口」，照常导出；③规矩 61（JDM-16，操作员选「另立条目以后做」）：「其他被标记为敏感的数据」所需的敏感标记功能另登记待开发清单第 690 条，本段不做；④未脱敏导出留痕（JDM-11）：最高权限本人导出原文时只另记 security.export.unmasked（未脱敏导出），不让最高权限填用途和接收方，依据改-12「最高权限不做任何限制」与 12-01 原话「他不需要任何人批准，可以直接操作」类推，已列给操作员过目（b137-audit/derived-dm-20261209.md 第二部分）；⑤稽核、外审导出拿打码版（JDM-08）：依据 DEC-R3-2026-08-04-43 原话「其他任何岗位任何权限都不得导出」。推出项按操作员已答原则推出、列给操作员过目（b137-audit/derived-dm-20261209.md）。设计与判断旁见另登记待开发清单第 690～693 条，并补记第 544、616 条（更正：18DE J462-38 是页面打码，不是导出打码）。汇总文件由合并前脚本统一重写。
+- 落地位置补记·第 616 条（改-10，全表 475 号；第十八批 DM 段）。本段不新增操作，无迁移，不新增权限码，前端不改，六个导出出口的代码不改。
+  616-R1 导出前自动打码。
+  - 改法：所有导出出口和可编辑版都经 ExportFileService.create 生成文件。create 在生成 PDF 前调用包内静态方法 ExportFileService.mask（返回 record Masked：打码后的各行与打码处数），逐格依次认三类：证件号（18 位，GB 11643 校验位对得上，末位 x 按大写核）和卡号形态支付账号（16～19 位，过 Luhn）整串换成「******」；手机号（1[3-9] 开头 11 位）按 PhoneMask.mask 留前 3 后 4。
+  - 三条规则前后都要求紧挨的不是字母或数字，编号里贴着字母的数字串不认；null 格、空串原样；标题和下载文件名是服务端拼的固定文字，不扫描。
+  - 导出人没有任何能关掉打码的参数。非最高权限一律拿打码版：平台管理员、商户、内部稽核、外审、不挂商户的员工，以及获批的可编辑版。
+  - 上限（规则旁 ponytail 注释）：支付账号只认卡号形态；15 位旧证件号、对公账号、经纬度不扫；姓名、住址、人脸与生物特征、精确位置和第二类敏感经营数据只能按列认，现有五类导出（月度经营对比、应收应付台账、操作留痕、开票清单、酒吧挂起订单看板）及其可编辑版都没有这类列，以后新增导出在 ExportFileService.mask 按列声明。
+  - 台账与开票清单金额照常导出，依规矩 59、60（2026-12-09 弹窗 JDM-13、JDM-14），不立 616-R4。「其他被标记为敏感的数据」另立第 690 条（规矩 61）。
+  - 依据：
+    - PGM:686「导出文件是否脱敏，不由导出人判断，也不提供关闭开关：系统按导出内容自动判定并强制执行。」「系统在生成导出文件前先扫描内容并自动打码，导出人无权取消、无权选择不脱敏，也不得通过更换导出模板、拆分字段或改变导出格式来规避。」
+    - 改-10 操作员答「按建议」：「登记并补导出前自动打码，敏感字段按 PGM:686 所列」。
+    - 稽核、外审拿打码版依 DEC-R3-2026-08-04-43：未脱敏原文只允许持授权 U 盘密钥的最高权限本人导出，「其他任何岗位任何权限都不得导出；原「申请—审批—按次发放—申请人自证销毁」整套删除」。
+  - 测试：ExportFileJdbcIntegrationTests.exportMasksPhoneIdAndCardForEveryoneButMaster616（商户、平台管理员、内部稽核、带数据时段的外审导出操作留痕，平台管理员导出开票清单）、ExportFileJdbcIntegrationTests.auditAndLedgerExportsAreProtectedPdfsRecordingFiltersAndScope（台账来源编号探针）、EditableExportJdbcIntegrationTests.editableCopyIsMaskedToo616、ExportFileServiceTest.maskCoversPhoneIdAndCardOnlyAtAlphanumericBoundaries616。
+  616-R2 最高权限原文与未脱敏导出留痕。
+  - 改法：ExportFileService.create 按 AuthorizationService.isMasterAuthority 判，最高权限本人用原文生成 PDF。文件里确有本会被打码的值（Masked.count>0）时，写完导出记录后另记一条 security.export.unmasked：业务类型 export_file，业务编号为导出文件编号，权限码空，metadata 只记 unmasked_value_count。没有可打码值的导出不另记。
+  - 导出时间取这条留痕的时间；内容范围看同一编号导出记录（export_files）的导出类型与筛选条件。
+  - 不让最高权限填用途和接收方：依据改-12「最高权限不做任何限制」类推（改-12 原题即 PGM:686「记录导出时间、用途、接收方」，备选「仍须填用途和接收方」未被选），已列给操作员过目（derived-dm-20261209.md 第二部分 JDM-11）。
+  - audit-labels.json 的 event_names 加「security.export.unmasked」：「未脱敏导出」。
+  - 依据：PGM:686「跨商户、平台侧批量场景的未脱敏原文只允许持授权 U 盘密钥的最高权限本人导出；每一次未脱敏导出都单独留痕，记录导出时间、用途、接收方与实际导出内容范围。」；规矩 3「它是可以做所有操作的。最高权限的权力等级高过平台管理员，他不需要任何人批准，可以直接操作。」；裁决 71。
+  - 测试：ExportFileJdbcIntegrationTests.masterExportsPlaintextAndRecordsUnmasked616。
+  616-R3 契约与文档。
+  - 契约：exportMonthlyReport、exportArApItems、exportAuditOperationEvents、exportSettlementInvoiceItems、exportBarSuspendedOrders、downloadEditableExportCopy 六个操作的 description 各补打码与未脱敏导出留痕一句；x-failure-codes、x-audit-event-success、x-audit-event-failure 不变。
+  - PRD：§15A.1 补实现现状，§16 补变更日志。
+  - 覆盖表：PGM-0246、PGM-0251 改 FULL；PGM-0247、0248、0250、0252 保持 PARTIAL 并改写现状；PGM-0249、0253 不改。
+  - 全后台矩阵：ADM-SEC-001 的 audit_events 加 security.export.unmasked；ADM-SEC-001、ADM-EVD-001、ADM-FIN-001、ADM-ANA-008、ADM-STL-002、ADM-BAR-002 的 validation_and_edge_cases 补打码句。
+  - 三份 HTML 一句不改。
+- 18DM 落地位置补记·契约（第 616 条 616-R3 ①，改-10，全表 475 号）：本段不新增操作、无迁移，不新增错误码，请求与响应结构不变；x-failure-codes、x-audit-event-success、x-audit-event-failure、x-permission、x-data-scope、x-auth-context、x-terminal-allowed 都不动。改法：在六个既有导出相关操作的 description 末尾补同一句打码说明；exportAuditOperationEvents 前文第十八批 CU 段「业务编号、请求编号照原样」一句另就地补括注「（第 616 条起，其中的手机号、证件号与卡号形态支付账号在生成前自动打码，最高权限本人导出除外）」，与操作留痕 PRD §4.2 同句口径一致；契约 yaml 与 json 两份同值。六个操作是 exportMonthlyReport（GET /api/v1/analytics/reports/monthly-export）、exportArApItems（GET /api/v1/finance/ar-ap-items/export）、exportAuditOperationEvents（GET /api/v1/audit/operation-events/export）、exportSettlementInvoiceItems（GET /api/v1/settlement/invoice-items/export）、exportBarSuspendedOrders（GET /api/v1/bar/suspended-orders/export）、downloadEditableExportCopy（GET /api/v1/security/export-files/{id}/editable-copy）。所补句子的内容：生成文件前逐格扫描内容，手机号打成前 3 后 4、中间 ****，证件号（校验位对得上）和支付账号（卡号形态：16～19 位、通过 Luhn 校验）整串打成 ******，导出人不能取消；持授权 U 盘密钥的最高权限本人导出时不打码，内容里确实有会被打码的值时，另记一条 security.export.unmasked（未脱敏导出，metadata 记 unmasked_value_count）。exportArApItems 与 exportSettlementInvoiceItems 两条另接「台账与开票清单的金额照常导出，不按 PGM:686 第二类打码（规矩 59、60，2026-12-09 弹窗）」。落地位置：契约说明照现码写。统一入口是 ExportFileService.create，按 AuthorizationService.isMasterAuthority 分原文、打码两支；打码用包内静态方法 ExportFileService.mask（证件号按 GB 11643 校验位，卡号按 Luhn，手机号按 PhoneMask.mask，前后都不能紧挨字母或数字）；未脱敏留痕由 ExportFileService.create 记 security.export.unmasked。五个导出出口（AuditController、FinanceService.exportArApItems 等）与可编辑版 EditableExportService.issue 都经 ExportFileService.create。依据：PGM:686 原句「系统在生成导出文件前先扫描内容并自动打码，导出人无权取消、无权选择不脱敏……」「跨商户、平台侧批量场景的未脱敏原文只允许持授权 U 盘密钥的最高权限本人导出；每一次未脱敏导出都单独留痕……」；改-10「登记并补导出前自动打码，敏感字段按 PGM:686 所列」；未脱敏留痕不记用途与接收方，按改-12「最高权限不做任何限制」类推，已列给操作员过目；台账与开票金额照常导出，依据规矩 59、60（2026-12-09 弹窗，JDM-13 选「照常导出」、JDM-14 选「不算，照常导出」）。测试：契约侧用 yaml 包把 yaml 与 json 深比较一致；npm run verify:openapi、verify:openapi-examples、verify:client-routes、verify:client-openapi、verify:client-payload --strict 全过。对应行为用例：ExportFileJdbcIntegrationTests.exportMasksPhoneIdAndCardForEveryoneButMaster616、ExportFileJdbcIntegrationTests.masterExportsPlaintextAndRecordsUnmasked616、EditableExportJdbcIntegrationTests.editableCopyIsMaskedToo616、ExportFileServiceTest.maskCoversPhoneIdAndCardOnlyAtAlphanumericBoundaries616。
+- 18DM 汇合段：tests/e2e 不用改。e2e 的导出 mock（tests/e2e/support/mock-api.ts 的 EXPORT_FILE_PATHS）只回一个固定的 PDF 附件。没有用例断言导出文件的内容。第 616 条的打码在 ExportFileService.create 里按 ExportFileService.mask 生成文件时做。exportArApItems、exportAuditOperationEvents、exportSettlementInvoiceItems、exportMonthlyReport、exportBarSuspendedOrders、downloadEditableExportCopy 这六个操作的路径、参数和响应形态都没变。本段没改页面，也没重拍视觉基线。
+  门禁结论：后端全量（空库）0 红。前端 typecheck 与 vitest 全量、客人三个工作区单测、安卓员工端 gradle test 与 android-app 编译都全绿。后台五份 chromium e2e 全过。四份生成物（operation-matrix、openapi-closure、data-isolation-spec、domain-ownership-scope）重生成后没有差异，verify:p0-contract 整条通过。yaml 与 json 深比较一致。本段不新增操作、无迁移，既有操作只改上述六个的 description。
+- 18DM 落地位置补记（D-docs，文档组）：按 F1、K-contract 的「文档要点」和现码，把现状句就地改成实情，不新增业务规则；本段不新增操作，无迁移。
+  ① 平台治理 PRD（升一版，§16 变更日志加一行）
+  - §15A.1 末尾新增「实现现状（第十八批 DM 段第 616 条 616-R1、616-R2）」：
+    - 统一入口与打码样式：五类导出（exportMonthlyReport、exportArApItems、exportAuditOperationEvents、exportSettlementInvoiceItems、exportBarSuspendedOrders）与可编辑版（downloadEditableExportCopy，EditableExportService.issue 重取），都经同一入口 ExportFileService.create，在生成前由 ExportFileService.mask 逐格打码。证件号（GB 11643 校验位）与卡号形态支付账号（16～19 位、过 Luhn）整串打成 ******；手机号按 PhoneMask.mask 留前 3 后 4；号码前后紧挨字母或数字的不认；null 格与空串原样；标题与下载文件名不扫描。
+    - 上限：支付账号只认卡号形态；15 位旧证件号、对公账号、经纬度不扫；姓名、住址、人脸与生物特征、精确位置与第二类按列认，现有导出没有这类列。
+    - 谁拿打码版：最高权限以外的人一律拿打码版，稽核、外审依据 DEC-R3-2026-08-04-43「其他任何岗位任何权限都不得导出」；可编辑版获批照样打码。
+    - 最高权限：本人（AuthorizationService.isMasterAuthority）拿原文；文件里确有会被打码的值时另记 security.export.unmasked（对象 export_file，元数据 unmasked_value_count）。不记用途和接收方，依据是改-12「最高权限不做任何限制」类推，已列给操作员过目（derived-dm-20261209.md 第二部分 JDM-11）。
+    - 台账与开票金额按规矩 59、60（2026-12-09 弹窗）照常导出；「其他被标记为敏感的数据」另立第 690 条（规矩 61）。
+  - 依据：PGM:686「导出文件是否脱敏，不由导出人判断，也不提供关闭开关：系统按导出内容自动判定并强制执行。」「系统在生成导出文件前先扫描内容并自动打码，导出人无权取消、无权选择不脱敏……」「跨商户、平台侧批量场景的未脱敏原文只允许持授权 U 盘密钥的最高权限本人导出；每一次未脱敏导出都单独留痕……」；改-10（全表 475 号）「登记并补导出前自动打码，敏感字段按 PGM:686 所列」。
+  ② 操作留痕 PRD（升一版，变更日志加一行）
+  - §4.2 第 428 条实现现状「发生时间、业务编号、请求编号照原样」补括注：其中的手机号、证件号与卡号形态支付账号同其余各格一样在生成前自动打码，最高权限本人导出除外。
+  ③ 全后台页面权限字段矩阵（只改已有列，不扩表）
+  - ADM-SEC-001：audit_events 加 security.export.unmasked；validation_and_edge_cases 补「导出文件生成前自动打码手机号、证件号、支付账号（卡号形态），最高权限本人导出不打码并另记未脱敏导出」。
+  - ADM-EVD-001、ADM-FIN-001、ADM-ANA-008、ADM-STL-002、ADM-BAR-002：validation_and_edge_cases 各补「导出前自动打码（第 616 条）」。
+  对应测试（实现段写的，本组不新增）：
+  - ExportFileJdbcIntegrationTests：exportMasksPhoneIdAndCardForEveryoneButMaster616、masterExportsPlaintextAndRecordsUnmasked616、auditAndLedgerExportsAreProtectedPdfsRecordingFiltersAndScope（台账探针）
+  - EditableExportJdbcIntegrationTests：editableCopyIsMaskedToo616
+  - ExportFileServiceTest：maskCoversPhoneIdAndCardOnlyAtAlphanumericBoundaries616
+  校验：verify-full-admin-page-matrix 通过，git diff --check 为 0。
+- 18DM 复核（2026-12-10）：实现完成后另派收尾六视角复核（打码核心、未脱敏留痕、出口与身份全覆盖、误伤与跨域回归、测试质量、依据文档范围与安全），每条意见派反驳人核实；修复后另派独立核实人逐条核对修法与同根，第三轮无问题。
+  - 收尾复核意见 5 条，反驳不倒 2 条、驳回 3 条（契约「照原样」一句另一视角判驳回、单元用例未测一格多号码与 17～19 位卡号、页面矩阵 ADM-SEC-001 少写「确有可打码值时」），无待裁。成立的 2 条：证件号、卡号两条规则的字母数字边界没有用例锁住（ExportFileServiceTest.maskCoversPhoneIdAndCardOnlyAtAlphanumericBoundaries616 补 12 个前后紧挨字母或数字的对照值，核实中又补齐手机号单侧，三条规则各侧去掉边界、只拦字母或只拦数字的变异全部断言失败）；exportAuditOperationEvents 说明前文仍写「业务编号、请求编号照原样」（yaml 与 json 就地补括注，与操作留痕 PRD §4.2 同句一致）。
+  - 另修 CI 偶发：TicketingPoliciesPage.combo.test.tsx 的 215-R2 用例先等输入框回显落定再填值（18DL PR #670 web-tests 首跑因此偶发红）。修复只改测试与契约说明，ExportFileService 主类不变。
+  - 门禁（2026-12-10 修复后在 bd848981 基线上全量重跑）：后端先删 target 再 --fresh 全量 8302 条 0 红、迁到 V857（本段无迁移）；前端根 typecheck 0 错、apps/web vitest 2463 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 33 条全过；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；本段不新增操作；git diff --check 干净。
+  - 业务判断：设计推出项按操作员已答原则推出、列给操作员过目（b137-audit/derived-dm-20261209.md）；三处推不出的弹窗问过操作员，记为规矩 59（台账与开票金额照常导出）、规矩 60（平台激励补贴不算域内补贴缺口）、规矩 61（敏感标记功能另立第 690 条）。
+- 18DM 合并前变基（2026-12-10）：本段自 bd848981 变基到 origin/main bd848981；合并时 OpenAPI 共 1465 个操作（主干 1465）、info.version V1.41、决策台账 V1.73，Flyway 最新 V857（共 658 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

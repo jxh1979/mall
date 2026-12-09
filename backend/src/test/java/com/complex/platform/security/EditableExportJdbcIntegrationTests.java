@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -275,6 +275,41 @@ class EditableExportJdbcIntegrationTests {
                 assertThat(doc.getCurrentAccessPermission().canExtractContent()).isTrue();
                 assertThat(new PDFTextStripper().getText(doc)).contains(each.getValue().get(2));
             }
+        }
+    }
+
+    /**
+     * 第 616 条 616-R1（PGM:686「系统在生成导出文件前先扫描内容并自动打码，导出人无权取消、无权选择不脱敏，也不得通过更换导出模板、拆分字段或改变导出
+     * 格式来规避。」）：可编辑版获批后照样打码——那次审批批的是能不能改，不是能不能看原文。商户账号导出含手机号、证件号、卡号的操作留痕，最高权限批准
+     * 可编辑版后下载，重取的内容同样打码。修复前红：可编辑版里有原号码。
+     */
+    @Test
+    void editableCopyIsMaskedToo616() throws Exception {
+        role("views", false, "audit.operation_log.view");
+        account("multi", "views");
+        String merchant = "b28ed_mch_" + suffix;
+        jdbc.update("UPDATE access_users SET merchant_id = ? WHERE id = ?", merchant, user("multi"));
+        String bt = "b616_probe_" + suffix;
+        for (List<String> ids : List.of(List.of("13812345678", "11010519491231002x"), List.of("4111111111111111", "exp_0a15987654321b"))) {
+            jdbc.update("INSERT INTO audit_events (id, occurred_at, event_name, event_result, business_type, business_id, request_id, merchant_id)"
+                    + " VALUES (gen_random_uuid(), TIMESTAMPTZ '2026-06-15 10:00:00+08', 'ticket_refund.approved', 'success', ?, ?, ?, ?)",
+                    bt, ids.get(0), ids.get(1), merchant);
+        }
+        Session multi = webLogin("multi");
+        singleUseGrant("multi", "audit.operation_log.export");
+        mockMvc.perform(get("/api/v1/audit/operation-events/export?business_type=" + bt).cookie(multi.cookies()).header("X-Terminal-Type", "web"))
+                .andExpect(status().isOk());
+        String source = jdbc.queryForObject("SELECT id FROM export_files WHERE exporter_id = ? AND NOT editable", String.class, user("multi"));
+        String reviewId = data(requestEditable(multi, source, "二次加工", "某某").andExpect(status().isOk())).at("/review_id").asText();
+        approve(masterLogin(), reviewId).andExpect(status().isOk());
+
+        byte[] pdf = editableCopy(multi, source, reviewId).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+
+        Map<String, Object> copy = jdbc.queryForMap("SELECT id, row_count FROM export_files WHERE source_export_id = ? AND editable", source);
+        assertThat(copy.get("row_count")).isEqualTo(2);
+        try (PDDocument doc = Loader.loadPDF(pdf, myExport(multi, (String) copy.get("id")).at("/password").asText())) {
+            assertThat(new PDFTextStripper().getText(doc).replaceAll("\\s", "")).contains("138****5678", "******", "exp_0a15987654321b")
+                    .doesNotContain("13812345678", "11010519491231002x", "4111111111111111");
         }
     }
 
