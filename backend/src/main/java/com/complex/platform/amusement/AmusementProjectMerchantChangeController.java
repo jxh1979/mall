@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -41,5 +41,14 @@ public class AmusementProjectMerchantChangeController {
         authorizationService.requirePermission(AmusementProjectMerchantChangeService.MANAGE);
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.request(id, request));
+    }
+
+    /** 第十八批 DJ 段第 597 条 597-R1：申请人本人或最高权限撤回待审批的申请；无请求体，不走幂等（同 18CY 批量存档撤回）。 */
+    @PostMapping("/{request_id}/withdraw")
+    public ApiResponse<AmusementProjectMerchantChangeService.MerchantChangeRow> withdrawAmusementProjectMerchantChange(@PathVariable String id,
+            @PathVariable("request_id") String requestId) {
+        authorizationService.requirePlatformScope();
+        authorizationService.requirePermission(AmusementProjectMerchantChangeService.MANAGE);
+        return ApiResponse.ok(service.withdraw(id, requestId));
     }
 }

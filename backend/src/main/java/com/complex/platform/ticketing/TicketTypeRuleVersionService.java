@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -174,7 +174,7 @@ public class TicketTypeRuleVersionService {
     TicketTypeRuleVersionView withdraw(String ticketTypeId, String reason) {
         String actor = auth.currentActor().id();
         findOpen(ticketTypeId).filter(open -> "pending_review".equals(open.status()))
-                .ifPresent(open -> reviews.cancelPendingReview(open.reviewId(), actor, "票种规则提交已撤回"));
+                .ifPresent(open -> reviews.cancelPendingReview(open.reviewId(), actor, "票种规则提交已撤回", true));
         lockTicketType(ticketTypeId);
         TicketTypeRuleVersionView open = findOpen(ticketTypeId).orElseThrow(() ->
                 ApiException.conflict("TICKET_RULE_VERSION_NOT_OPEN", "这张票没有可撤回的草稿或待审批版本"));

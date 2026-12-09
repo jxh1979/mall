@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -66,8 +66,12 @@ function makeApi(extraPending: unknown[] = []): AdminApi {
     if (url.includes("/review_assessment/chain")) return Promise.resolve(raw(NODES));
     if (url.includes("/review_master/chain")) return Promise.resolve(raw([{ node_id: "n-master", review_id: "review_master", line_code: "main", seq: 1, approver_kind: "master", status: "pending" }]));
     if (url.includes("/review_final/chain")) return Promise.resolve(raw([]));
+    if (url.includes("/review_withdrawn/chain")) return Promise.resolve(raw([{ node_id: "n-withdrawn", review_id: "review_withdrawn", line_code: "main", seq: 1, approver_kind: "user", approver_id: "usr_a", status: "cancelled" }]));
+    if (url.includes("/review_voided/chain")) return Promise.resolve(raw([{ node_id: "n-voided", review_id: "review_voided", line_code: "main", seq: 1, approver_kind: "user", approver_id: "usr_a", status: "cancelled" }]));
     if (url.endsWith("/review_master") && init?.method !== "POST") return Promise.resolve(raw({ ...PENDING.find(row => row.decision.review_id === "review_tax")?.decision, review_id: "review_master" }));
     if (url.endsWith("/review_final") && init?.method !== "POST") return Promise.resolve(raw({ ...PENDING.find(row => row.decision.review_id === "review_tax")?.decision, review_id: "review_final", review_status: "approved" }));
+    if (url.endsWith("/review_withdrawn") && init?.method !== "POST") return Promise.resolve(raw({ ...PENDING.find(row => row.decision.review_id === "review_tax")?.decision, review_id: "review_withdrawn", review_status: "withdrawn" }));
+    if (url.endsWith("/review_voided") && init?.method !== "POST") return Promise.resolve(raw({ ...PENDING.find(row => row.decision.review_id === "review_tax")?.decision, review_id: "review_voided", review_status: "rejected" }));
     if (url.endsWith("/review_missing") && init?.method !== "POST") return Promise.resolve(new Response(JSON.stringify({ success: false, code: "SUPERVISOR_REVIEW_SCOPE_FORBIDDEN", message: "无权查看该原件" }), { status: 403, headers: { "content-type": "application/json" } }));
     if (init?.method !== "POST") {
       const original = PENDING.find(row => url.endsWith(`/supervisor-review/${row.decision.review_id}`));
@@ -351,6 +355,24 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     await waitFor(() => expect(screen.getByTestId("approval-chain-original")).toBeTruthy());
     expect(screen.getByTestId("approval-chain-approve")).toBeDisabled();
     expect(screen.getByTestId("approval-chain-reject")).toBeDisabled();
+  });
+
+  // 第十八批 DJ 段控制席判定改动 2（ENUM:282 已驳回与提交人自行撤回分开）：提交人撤回的复核单按单号打开显示「已撤回」，不显示「已驳回」。
+  it("提交人撤回的复核单按单号打开显示原单状态已撤回", async () => {
+    renderPage(ADMIN_PERMS, "review_withdrawn");
+    await waitFor(() => expect(screen.queryByText("原单状态：已撤回，不能再次裁决。")).not.toBeNull());
+    // 推出项速览第 13、15 条（撤回和驳回分开显示）：撤回时作废的节点也写「已撤回」，不写「已作废」。
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-node-main-1")).not.toBeNull());
+    expect(screen.getByTestId("approval-chain-node-main-1").textContent).toContain("已撤回");
+    expect(screen.getByTestId("approval-chain-node-main-1").textContent).not.toContain("已作废");
+  });
+
+  // 作废类（AccessService 停岗或离职作废待批授权、岗位高危释放单作废）原单记已驳回，节点照旧写「已作废」。
+  it("作废类复核单按单号打开节点照旧显示已作废", async () => {
+    renderPage(ADMIN_PERMS, "review_voided");
+    await waitFor(() => expect(screen.queryByText("原单状态：已驳回，不能再次裁决。")).not.toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-node-main-1")).not.toBeNull());
+    expect(screen.getByTestId("approval-chain-node-main-1").textContent).toContain("已作废");
   });
 });
 

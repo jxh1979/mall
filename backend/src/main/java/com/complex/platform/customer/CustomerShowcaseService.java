@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -56,14 +56,16 @@ public class CustomerShowcaseService {
      * intro / announcement＝已发布（客人端可见）；draft*＝已提交待审批的原文（裁决第 5 条，审批人审批前据此核对；未提交为空）。
      * draftSubmittedByName＝提交人员工档案姓名（取不到为空）；draftReviewStatus / draftReviewComment＝这份待审原文那次送审的进度与驳回意见
      * （第十八批 CW 段第 430 条 430-R1，对不上为空）。
+     * 按复核单号查（第十八批 DJ 段第 557 条）时 draft*＝该单被拦下时那一版，进度与意见取该单本身；draftSuperseded＝该单之后同综合体另交过不同内容
+     * （新稿待审、新稿已发布或最高权限直接发布）；不按单号查为空。
      */
     public record HomeContent(String projectId, String intro, String announcement, String publishedBy, Instant publishedAt,
             String draftIntro, String draftAnnouncement, String draftSubmittedBy, Instant draftSubmittedAt,
-            String draftSubmittedByName, String draftReviewStatus, String draftReviewComment) {
+            String draftSubmittedByName, String draftReviewStatus, String draftReviewComment, Boolean draftSuperseded) {
 
         HomeContent withDraft(String name, String status, String comment) {
             return new HomeContent(projectId, intro, announcement, publishedBy, publishedAt, draftIntro, draftAnnouncement, draftSubmittedBy,
-                    draftSubmittedAt, name, status, comment);
+                    draftSubmittedAt, name, status, comment, null);
         }
     }
 
@@ -142,8 +144,11 @@ public class CustomerShowcaseService {
         authorizationService.requireReachableProject(projectId, permission, AuthorizationService.PROJECT_OUT_OF_REACH);
     }
 
-    /** 已发布内容与待审原文。编辑人（编辑权限）与审批人（主管复核审批权限，裁决第 5 条审批前须看到要发布的原文）可读，均限各自权限码可触及的项目。 */
-    public HomeContent getHomeContent(String projectId) {
+    /**
+     * 已发布内容与待审原文。编辑人（编辑权限）与审批人（主管复核审批权限，裁决第 5 条审批前须看到要发布的原文）可读，均限各自权限码可触及的项目。
+     * 带复核单号（第 557 条，rules-decided 第 2 条「审批照申请那一版」）时待审原文取该单被拦下时那一版，单号不是该综合体首页内容送审的 404。
+     */
+    public HomeContent getHomeContent(String projectId, String reviewId) {
         // 复核：审批码够不着该项目、又持编辑码的，回落按编辑码判（两个码哪个能触及该项目都能读，不新增权限）。
         if (authorizationService.currentActorHasPermission(APPROVE_PERMISSION)
                 && (!authorizationService.currentActorHasPermission(MANAGE_PERMISSION)
@@ -162,10 +167,15 @@ public class CustomerShowcaseService {
                 """, new MapSqlParameterSource("project", projectId),
                 (rs, i) -> new HomeContent(rs.getString("project_id"), rs.getString("intro"), rs.getString("announcement"),
                         rs.getString("published_by"), instant(rs.getTimestamp("published_at")), rs.getString("draft_intro"),
-                        rs.getString("draft_announcement"), rs.getString("submitted_by"), instant(rs.getTimestamp("submitted_at")), null, null, null))
+                        rs.getString("draft_announcement"), rs.getString("submitted_by"), instant(rs.getTimestamp("submitted_at")), null, null, null,
+                        null))
                 .stream().findFirst().orElse(null);
+        String requestedReview = trimToNull(reviewId);
+        if (requestedReview != null) {
+            return reviewedVersion(projectId, requestedReview, content);
+        }
         if (content == null || content.draftIntro() == null) {
-            return content;
+            return withdrawnDraft(projectId, content);
         }
         // 第十八批 CW 段第 430 条 430-R1（推出项 §1 第 2、4 处；第十八批裁决 100）：写明提交人与这份待审原文那次送审到了哪一步。
         // 用准入闸同一摘要对上被拦下的那次提交（M724-F16「批准只能被「被拦下的那次提交的同样内容」用掉」）。
@@ -175,6 +185,58 @@ public class CustomerShowcaseService {
         Map<String, Object> review = draftReview(projectId, submittedBy, digest);
         return content.withDraft(displayNames.staffNames(List.of(submittedBy)).get(submittedBy), (String) review.get("review_status"),
                 (String) review.get("review_comment"));
+    }
+
+    /**
+     * 第十八批 DJ 段推出项速览第 13 条「最高权限撤了别人的，申请人那边照样显示「已撤回」，留痕记撤回人」、第 15 条撤回和驳回分开显示：没有待审稿时，
+     * 该综合体首页内容最近一张复核单（按 evaluated_at）已撤回、其后未发布的，写明最近一次送审已撤回——提交人取该单发起人，提交时间取被拦下那次提交
+     * （版本行），不带待审稿正文；项目级，谁打开都一样，撤回人只进留痕。其余照旧。
+     */
+    private HomeContent withdrawnDraft(String projectId, HomeContent content) {
+        return jdbc.queryForList("""
+                SELECT c.intro, c.announcement, c.published_by, c.published_at, r.initiated_by, v.submitted_at
+                  FROM (SELECT object_id, initiated_by, blocked_content_digest, review_status, evaluated_at
+                          FROM supervisor_review_decisions
+                         WHERE action_type = 'customer.home_content.publish' AND object_type = 'customer_home_content' AND object_id = :project
+                         ORDER BY evaluated_at DESC LIMIT 1) r
+                  LEFT JOIN customer_home_contents c ON c.project_id = r.object_id
+                  LEFT JOIN customer_home_content_draft_versions v
+                    ON v.project_id = r.object_id AND v.submitted_by = r.initiated_by AND v.content_digest = r.blocked_content_digest
+                 WHERE r.review_status = 'withdrawn' AND (c.published_at IS NULL OR c.published_at < r.evaluated_at)
+                """, new MapSqlParameterSource("project", projectId)).stream().findFirst().map(row -> {
+                    String by = (String) row.get("initiated_by");
+                    return new HomeContent(projectId, (String) row.get("intro"), (String) row.get("announcement"), (String) row.get("published_by"),
+                            instant((java.sql.Timestamp) row.get("published_at")), null, null, by, instant((java.sql.Timestamp) row.get("submitted_at")),
+                            displayNames.staffNames(List.of(by)).get(by), "withdrawn", null, null);
+                }).orElse(content);
+    }
+
+    /**
+     * 第 557 条：该综合体首页内容送审的这张复核单被拦下时那一版（版本行按发起人＋被拦下那次提交的内容摘要对上），进度与驳回意见取该单本身；
+     * 版本行之后同综合体另有不同内容、提交更晚的版本行即「之后已另交新稿」。已发布字段照常。
+     */
+    private HomeContent reviewedVersion(String projectId, String reviewId, HomeContent published) {
+        Map<String, Object> row = jdbc.queryForList("""
+                SELECT v.intro, v.announcement, v.submitted_by, v.submitted_at, r.review_status,
+                       CASE WHEN r.review_status = 'rejected' THEN (SELECT e.metadata->>'comment' FROM audit_events e
+                             WHERE e.event_name = 'governance.supervisor_review.decided' AND e.business_id = r.review_id
+                             ORDER BY e.occurred_at DESC LIMIT 1) END AS review_comment,
+                       EXISTS (SELECT 1 FROM customer_home_content_draft_versions o
+                                WHERE o.project_id = v.project_id AND o.content_digest <> v.content_digest
+                                  AND o.submitted_at > v.submitted_at) AS superseded
+                  FROM supervisor_review_decisions r
+                  LEFT JOIN customer_home_content_draft_versions v
+                    ON v.project_id = r.object_id AND v.submitted_by = r.initiated_by AND v.content_digest = r.blocked_content_digest
+                 WHERE r.review_id = :review AND r.action_type = 'customer.home_content.publish' AND r.object_id = :project
+                """, new MapSqlParameterSource().addValue("review", reviewId).addValue("project", projectId))
+                .stream().findFirst()
+                .orElseThrow(() -> ApiException.notFound("SUPERVISOR_REVIEW_NOT_FOUND", "主管复核单不存在"));
+        String submittedBy = (String) row.get("submitted_by");
+        return new HomeContent(projectId, published == null ? null : published.intro(), published == null ? null : published.announcement(),
+                published == null ? null : published.publishedBy(), published == null ? null : published.publishedAt(),
+                (String) row.get("intro"), (String) row.get("announcement"), submittedBy, instant((java.sql.Timestamp) row.get("submitted_at")),
+                submittedBy == null ? null : displayNames.staffNames(List.of(submittedBy)).get(submittedBy),
+                (String) row.get("review_status"), (String) row.get("review_comment"), (Boolean) row.get("superseded"));
     }
 
     /**
@@ -200,6 +262,8 @@ public class CustomerShowcaseService {
     /**
      * 提交发布时先存待审原文（裁决第 5 条「运营编辑后走审批」：审批人须看到这次要发布的内容）。独立事务：随后的发布被准入闸拦下送审时原文照样留下；
      * 批准后同一内容再提交才发布并删掉待审原文。失败按发布动作留痕。
+     * 第 557 条：同时记一行版本（同综合体、同提交人、同内容一行，再交只更新提交时间），摘要用原始请求按准入闸同一算法算（不含提交编号），
+     * 与复核单上记的被拦下那次提交的摘要逐字节一致；clock_timestamp 让同一事务里先后提交的版本也分得出先后。
      */
     @Transactional
     public void saveDraft(String projectId, HomeContentRequest request) {
@@ -211,13 +275,21 @@ public class CustomerShowcaseService {
                 throw ApiException.badRequest("VALIDATION_FAILED", "综合体介绍不能为空");
             }
             String announcement = trimToNull(request.announcement()) == null ? "" : request.announcement().trim();
+            MapSqlParameterSource params = new MapSqlParameterSource().addValue("project", projectId).addValue("intro", intro)
+                    .addValue("announcement", announcement).addValue("actor", authorizationService.currentActor().id())
+                    .addValue("digest", ActionGateAspect.contentDigestOf(new Object[] {projectId,
+                            new HomeContentRequest(null, request.intro(), request.announcement())}));
             jdbc.update("""
                     INSERT INTO customer_home_content_drafts (project_id, intro, announcement, submitted_by, submitted_at)
                     VALUES (:project, :intro, :announcement, :actor, now())
                     ON CONFLICT (project_id) DO UPDATE SET intro = EXCLUDED.intro, announcement = EXCLUDED.announcement,
                         submitted_by = EXCLUDED.submitted_by, submitted_at = EXCLUDED.submitted_at
-                    """, new MapSqlParameterSource().addValue("project", projectId).addValue("intro", intro)
-                    .addValue("announcement", announcement).addValue("actor", authorizationService.currentActor().id()));
+                    """, params);
+            jdbc.update("""
+                    INSERT INTO customer_home_content_draft_versions (project_id, submitted_by, content_digest, intro, announcement, submitted_at)
+                    VALUES (:project, :actor, :digest, :intro, :announcement, clock_timestamp())
+                    ON CONFLICT (project_id, submitted_by, content_digest) DO UPDATE SET submitted_at = EXCLUDED.submitted_at
+                    """, params);
         } catch (RuntimeException failure) {
             auditEventService.recordFailure("customer.home_content_publish_failed", MANAGE_PERMISSION, "customer_home_content", projectId,
                     null, key, failure instanceof ApiException api ? api.code() : "INTERNAL_ERROR");
@@ -245,9 +317,10 @@ public class CustomerShowcaseService {
             String announcement = trimToNull(request.announcement()) == null ? "" : request.announcement().trim();
             return idempotencyService.execute("publishCustomerHomeContent:" + projectId, key, request, () -> {
                 String actor = authorizationService.currentActor().id();
+                // 发布时刻取语句执行时刻（同 saveDraft 的版本行）：「最近一次送审已撤回」按撤回时刻与发布时刻比先后，同一事务里先撤后发也分得出。
                 jdbc.update("""
                         INSERT INTO customer_home_contents (project_id, intro, announcement, published_by, published_at)
-                        VALUES (:project, :intro, :announcement, :actor, now())
+                        VALUES (:project, :intro, :announcement, :actor, clock_timestamp())
                         ON CONFLICT (project_id) DO UPDATE SET intro = EXCLUDED.intro, announcement = EXCLUDED.announcement,
                             published_by = EXCLUDED.published_by, published_at = EXCLUDED.published_at
                         """, new MapSqlParameterSource().addValue("project", projectId).addValue("intro", intro)
@@ -256,7 +329,7 @@ public class CustomerShowcaseService {
                         new MapSqlParameterSource("project", projectId));
                 auditEventService.recordSuccess("customer.home_content_published", MANAGE_PERMISSION, "customer_home_content", projectId,
                         null, key, Map.of("intro_length", intro.length(), "announcement_length", announcement.length()));
-                return new HomeContent(projectId, intro, announcement, actor, Instant.now(), null, null, null, null, null, null, null);
+                return new HomeContent(projectId, intro, announcement, actor, Instant.now(), null, null, null, null, null, null, null, null);
             }, HomeContent.class);
         } catch (RuntimeException failure) {
             auditEventService.recordFailure("customer.home_content_publish_failed", MANAGE_PERMISSION, "customer_home_content", projectId,

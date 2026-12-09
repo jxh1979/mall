@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -185,7 +185,7 @@ public class StoredValueCounterTopupReversalService {
             ReversalRecord request = jdbc.query(SELECT + " WHERE id = ? AND requested_by = ?", this::map, requestId, actor).stream().findFirst()
                     .orElseThrow(() -> ApiException.notFound("STORED_VALUE_COUNTER_TOPUP_REVERSAL_NOT_FOUND", "没有你提交的这笔撤销申请"));
             if ("pending_approval".equals(request.status())) {
-                reviews.cancelPendingReview(request.reviewId(), actor, "申请人撤回");
+                reviews.cancelPendingReview(request.reviewId(), actor, "申请人撤回", true);
             }
             if (jdbc.update("UPDATE stored_value_counter_topup_reversal_requests SET status = 'withdrawn', decided_by = ?, decided_at = ?"
                     + " WHERE id = ? AND status = 'pending_approval'", actor, Timestamp.from(Instant.now()), requestId) == 0) {

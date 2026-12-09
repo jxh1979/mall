@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -415,8 +415,9 @@ class TicketTypeRuleVersionJdbcIntegrationTests {
         publish(pass, approver).andExpect(status().isOk());
         String review = reviewOf(pass);
         withdraw(pass).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("withdrawn"));
+        // 第十八批 DJ 段控制席判定改动 2（ENUM:282 已驳回与提交人自行撤回分开）：撤回的复核单记已撤回，不记已驳回。
         mockMvc.perform(get("/api/v1/platform/supervisor-review/" + review).with(session(operator, "platform_admin", "org_1")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.review_status").value("rejected"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.review_status").value("withdrawn"));
         approve(approver, review, "approved").andExpect(status().is4xxClientError());
         assertThat(JsonPath.<String>read(versions(pass), "$.data.items[0].status")).isEqualTo("withdrawn");
         withdraw(pass).andExpect(status().isConflict())

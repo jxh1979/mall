@@ -1,5 +1,5 @@
-// 文件版本：V0.16
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.17
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -750,5 +750,39 @@ describe("OrganizationMerchantPage 商户加经营项目（第十八批 E 段第
     fireEvent.click(screen.getByTestId("merchant-operating-projects-m-1"));
     await waitFor(() => expect(screen.getByTestId("merchant-operating-projects-panel").textContent).toContain("项目一"));
     expect(screen.queryByTestId("merchant-operating-project-form")).toBeNull();
+  });
+
+  // 第十八批 DJ 段第 597 条 597-R2（第十八批裁决 104 第 3 题、规矩 48「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」；控制席判定改动 1、4）：
+  // 申请表「操作」列，本人待审批的申请显示「撤回」，点后 POST …/requests/{id}/withdraw 并重取，该行显示「已撤回」；别人的待审申请不显示撤回，最高权限显示。
+  it("本人待审批的加经营项目申请可「撤回」，重取后显示「已撤回」；别人的待审申请不显示撤回，最高权限显示", async () => {
+    const requests: Array<Record<string, unknown>> = [
+      { id: "req1", merchant_id: "m-1", project_id: "p-2", project_name: "项目二", status: "pending_approval", reason: "在项目二开店", requested_by: "u1", requested_at: "2026-12-08T08:00:00Z" },
+      { id: "req2", merchant_id: "m-1", project_id: "p-4", project_name: "项目四", status: "pending_approval", reason: "在项目四开店", requested_by: "usr_l1", requested_at: "2026-12-08T09:00:00Z" },
+    ];
+    const posts: string[] = [];
+    const base = operatingApi(requests);
+    const respond = (url: string, init?: RequestInit) => {
+      if (init?.method === "POST" && url.endsWith("/withdraw")) {
+        posts.push(url);
+        requests[0] = { ...requests[0], status: "withdrawn" };
+        return ok(requests[0]);
+      }
+      return base(url, init);
+    };
+    renderPage(respond);
+    await waitFor(() => expect(screen.queryByTestId("merchant-operating-projects-m-1")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("merchant-operating-projects-m-1"));
+    await waitFor(() => expect(screen.queryByTestId("merchant-operating-project-request-withdraw-req1")?.textContent).toBe("撤回"));
+    expect(screen.queryByTestId("merchant-operating-project-request-withdraw-req2")).toBeNull();
+    fireEvent.click(screen.getByTestId("merchant-operating-project-request-withdraw-req1"));
+    await waitFor(() => expect(posts.some((url) => url.endsWith("/api/v1/platform/merchants/m-1/operating-projects/requests/req1/withdraw"))).toBe(true));
+    await waitFor(() => expect(screen.getByTestId("merchant-operating-project-request-req1").textContent).toContain("已撤回"));
+    expect(screen.queryByTestId("merchant-operating-project-request-withdraw-req1")).toBeNull();
+    cleanup();
+
+    renderPage(respond, { user: { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" } });
+    await waitFor(() => expect(screen.queryByTestId("merchant-operating-projects-m-1")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("merchant-operating-projects-m-1"));
+    await waitFor(() => expect(screen.queryByTestId("merchant-operating-project-request-withdraw-req2")?.textContent).toBe("撤回"));
   });
 });

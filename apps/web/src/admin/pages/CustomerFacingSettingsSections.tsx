@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { ApiError } from "../../shared/apiError";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -302,6 +302,10 @@ export function CustomerHomeContentSection({ api, user, setActionResult, setGlob
   const [intro, setIntro] = React.useState("");
   const [announcement, setAnnouncement] = React.useState("");
   const [note, setNote] = React.useState("");
+  // 第十八批 DJ 段第 566 条 566-R2（PGM:303「同一个操作被重复提交，系统只认一次」）：提交发布、撤回请求进行中按钮禁用，连点只发一次。
+  const [busy, setBusy] = React.useState(false);
+  // 第 559 条 559-R2（规矩 3：最高权限「不需要任何人批准，可以直接操作」）：最高权限本人提交即发布。
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
 
   function base(): string {
     return `/api/v1/home-contents/${encodeURIComponent(projectId.trim())}`;
@@ -325,6 +329,7 @@ export function CustomerHomeContentSection({ api, user, setActionResult, setGlob
   async function publish() {
     if (!projectId.trim() || !intro.trim()) { setGlobalError("请填写综合体项目编号与综合体介绍"); return; }
     setNote("");
+    setBusy(true);
     try {
       await api.post(`${base()}/publish`, { intro: intro.trim(), announcement: announcement.trim() });
       setActionResult({ action: "customer_home_content_published", projectId: projectId.trim() });
@@ -335,6 +340,25 @@ export function CustomerHomeContentSection({ api, user, setActionResult, setGlob
         void load(); // 第 430 条 430-R1：重查，写明这次送审的进度与提交时间
       }
       setGlobalError(errorText(err, "客人端首页内容提交失败"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // 第十八批 DJ 段第 558 条（第十八批裁决 104 第 3 题、规矩 48「没批的能撤回……审批人那边的单子一并撤掉」；PGM:528 退回起草人、由起草人定）：
+  // 待审稿提交人本人撤回送审或放弃待审稿；最高权限撤的是当前待审稿提交人的（控制席判定改动 1）。撤完重查，输入框回到客人现在看到的内容。
+  async function withdraw() {
+    const pending = published?.draftReviewStatus === "pending_review";
+    setNote("");
+    setBusy(true);
+    try {
+      await api.post(`${base()}/draft/withdraw`, {});
+      setNote(pending ? "已撤回送审，审批人那边的单子已一并撤掉" : "已放弃待审稿");
+      void load();
+    } catch (err) {
+      setGlobalError(errorText(err, "撤回送审失败"));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -351,7 +375,11 @@ export function CustomerHomeContentSection({ api, user, setActionResult, setGlob
         {published?.draftIntro ? <span className="admin-muted-action" data-testid="customer-home-content-draft">
           上次提交待发布的内容已填入下方，提交人 {published.draftSubmittedByName ? `${published.draftSubmittedByName}（${published.draftSubmittedBy}）` : published.draftSubmittedBy}，提交时间 {cnDate(published.draftSubmittedAt)}：{published.draftSubmittedBy === user.id
             ? "获批后原样点「提交发布」即对客人展示；未获批可修改后重新提交"
-            : "须由提交人本人获批后原样点「提交发布」才对客人展示；你修改后提交会另走你自己的审批"}
+            : `须由提交人本人获批后原样点「提交发布」才对客人展示；${isMaster ? "你提交即直接发布，替换客人现在看到的内容" : "你修改后提交会另走你自己的审批"}`}
+        </span> : null}
+        {/* 第十八批 DJ 段推出项速览第 13、15 条（最高权限撤了别人的，申请人那边照样显示「已撤回」；撤回和驳回分开显示）：没有待审稿、最近一次送审已撤回的写明；撤回人只进留痕。 */}
+        {published?.draftReviewStatus === "withdrawn" ? <span className="admin-muted-action" data-testid="customer-home-content-withdrawn">
+          最近一次送审已撤回：提交人 {published.draftSubmittedByName ? `${published.draftSubmittedByName}（${published.draftSubmittedBy}）` : published.draftSubmittedBy}，提交于 {cnDate(published.draftSubmittedAt)}
         </span> : null}
         {published?.draftIntro && published.draftReviewStatus && REVIEW_PROGRESS[published.draftReviewStatus] ? <span className="admin-muted-action" data-testid="customer-home-content-review">
           送审进度：{REVIEW_PROGRESS[published.draftReviewStatus]}{published.draftReviewStatus === "rejected" ? `，驳回意见：${published.draftReviewComment ?? ""}` : null}
@@ -362,8 +390,11 @@ export function CustomerHomeContentSection({ api, user, setActionResult, setGlob
         </div> : null}
         <label>综合体介绍<textarea aria-label="综合体介绍" value={intro} onChange={(e) => setIntro(e.target.value)} /></label>
         <label>活动公告<textarea aria-label="活动公告" value={announcement} onChange={(e) => setAnnouncement(e.target.value)} /></label>
-        <PermissionButton permissionsState={effectivePermissions} permissions={["customer.home_content.manage"]}
-          data-testid="customer-home-content-publish" onClick={() => void publish()}>提交发布（须上级审批）</PermissionButton>
+        <PermissionButton permissionsState={effectivePermissions} permissions={["customer.home_content.manage"]} disabled={busy}
+          data-testid="customer-home-content-publish" onClick={() => void publish()}>{isMaster ? "提交发布（最高权限本人提交即发布）" : "提交发布（须上级审批）"}</PermissionButton>
+        {published?.draftIntro && (published.draftSubmittedBy === user.id || isMaster) ? <PermissionButton permissionsState={effectivePermissions}
+          permissions={["customer.home_content.manage"]} disabled={busy} data-testid="customer-home-content-withdraw" onClick={() => void withdraw()}>
+          {published.draftReviewStatus === "pending_review" ? "撤回送审" : "放弃待审稿"}</PermissionButton> : null}
       </div>
       {note && <p className="admin-muted-action" data-testid="customer-home-content-note">{note}</p>}
     </div>

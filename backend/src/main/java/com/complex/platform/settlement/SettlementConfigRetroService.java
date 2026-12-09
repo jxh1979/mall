@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -215,7 +215,7 @@ public class SettlementConfigRetroService {
         AccessActor actor = auth.currentActor();
         idempotency.execute("settlementConfigWithdrawRetroApplication", idem, new Keyed(id, request), () -> {
             if (current.reviewId() != null && "pending_review".equals(current.status())) {
-                reviews.cancelPendingReview(current.reviewId(), actor.id(), "追溯申请已撤回");
+                reviews.cancelPendingReview(current.reviewId(), actor.id(), "追溯申请已撤回", true);
             }
             RetroHead locked = repository.lock(current.id());
             if (!Set.of("pending_review", "pending_execute", "returned").contains(locked.status())) {

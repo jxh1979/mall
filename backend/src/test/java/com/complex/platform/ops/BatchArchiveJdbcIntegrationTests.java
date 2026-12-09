@@ -1,6 +1,6 @@
 package com.complex.platform.ops;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -307,8 +307,9 @@ class BatchArchiveJdbcIntegrationTests {
         String review = JsonPath.read(body, "$.data.review_id");
         withdraw(k2, id).andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("BATCH_ARCHIVE_NOT_REQUESTER"));
         withdraw(k, id).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("withdrawn"));
+        // 第十八批 DJ 段控制席判定改动 2（ENUM:282 已驳回与提交人自行撤回分开）：撤回的复核单记已撤回，不记已驳回。
         assertThat(jdbc.queryForObject("SELECT review_status FROM supervisor_review_decisions WHERE review_id = ?", String.class, review))
-                .isEqualTo("rejected");
+                .isEqualTo("withdrawn");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM supervisor_review_nodes WHERE review_id = ? AND status = 'pending'", Integer.class,
                 review)).isZero();
         // 撤掉后 boss 已不是当前审批人，按编号读复核单即被可见范围拒（发起人带商户号），批不了。

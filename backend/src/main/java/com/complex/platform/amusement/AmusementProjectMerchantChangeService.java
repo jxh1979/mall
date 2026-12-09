@@ -1,10 +1,11 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
+import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
@@ -156,6 +157,39 @@ public class AmusementProjectMerchantChangeService {
                 d.reviewStatus(), reviewer, id);
         metadata.putAll(Map.of("review_id", d.reviewId(), "amusement_project_id", project, "to_merchant_id", to, "decided_by", reviewer));
         audit.recordSuccess(EVENT + d.reviewStatus(), MANAGE, OBJECT, id, null, null, metadata);
+    }
+
+    /**
+     * 第十八批 DJ 段第 597 条 597-R1（第十八批裁决 104 第 3 题、规矩 48「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」；控制席判定改动 1
+     * 规矩 3 最高权限「可以做所有操作」）：申请人本人或最高权限撤回待审批的申请，复核单一并撤掉记已撤回（改动 2；锁序复核单→申请行，同审批回写 decided；
+     * 不发定案事件）。撤回不是审批，不记审批人与审批时间（改动 4）；项目所属商户与内部结算价引用都不动。范围闸最先；已批准、已驳回、已撤回的 409。
+     */
+    @Transactional
+    public MerchantChangeRow withdraw(String projectId, String requestId) {
+        try {
+            AmusementProjectRecord project = requireProject(projectId);
+            requireReach(project.id(), MANAGE);
+            MerchantChangeRow row = jdbc.query(SELECT + " WHERE id=? AND amusement_project_id=?", this::map, requestId, project.id()).stream()
+                    .findFirst().orElseThrow(() -> ApiException.notFound("AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_FOUND", "改正所属商户申请不存在"));
+            AccessActor actor = auth.currentActor();
+            if (!row.requestedBy().equals(actor.id()) && !auth.isMasterAuthority(actor)) {
+                throw ApiException.forbidden("AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_REQUESTER", "只有申请人本人或最高权限能撤回这条申请");
+            }
+            if ("pending_approval".equals(row.status())) {
+                reviews.cancelPendingReview(row.reviewId(), actor.id(), "改正所属商户申请已撤回", true);
+            }
+            if (jdbc.update("UPDATE amusement_project_merchant_change_requests SET status='withdrawn' WHERE id=? AND status='pending_approval'",
+                    row.id()) == 0) {
+                throw ApiException.conflict("AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_WITHDRAWABLE", "只有待审批的申请可以撤回");
+            }
+            audit.recordSuccess(EVENT + "withdrawn", MANAGE, OBJECT, row.id(), null, null,
+                    Map.of("amusement_project_id", project.id(), "review_id", row.reviewId()));
+            return find(row.id());
+        } catch (RuntimeException error) {
+            audit.recordFailure(EVENT + "withdraw_failed", MANAGE, OBJECT, String.valueOf(requestId), null, null,
+                    error instanceof ApiException api ? api.code() : error.getClass().getSimpleName());
+            throw error;
+        }
     }
 
     /** 该游乐项目的改正所属商户申请（新的在前），每行带申请人员工档案姓名（已-15「改成人名」，取法同审计导出操作人列），取不到为空。 */

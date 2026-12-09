@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -254,6 +254,80 @@ class AmusementProjectMerchantChangeJdbcIntegrationTests {
         assertThat(entitlementMerchant(after)).isEqualTo(shopB);
     }
 
+    /**
+     * ⑧ 第十八批 DJ 段第 597 条 597-R1（第十八批裁决 104 第 3 题、规矩 48「没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」）：申请人撤回
+     * 待审批的申请，申请记已撤回；撤回不是审批，不记审批人与审批时间（控制席判定改动 4）；复核单记已撤回、不记已驳回（改动 2，ENUM:282 把已驳回与
+     * 提交人自行撤回分开）、没有待审节点，上级再批报复核单不存在；项目所属商户与内部结算价引用都不变，撤回留痕一条；可以重新申请。
+     * 修复前没有该接口：状态断言红。
+     */
+    @Test
+    void requesterWithdrawsPendingChangeAndReviewIsWithdrawn() throws Exception {
+        String id = idOf(change(requester, "w1", shopB, "建时选错了所属商户").andExpect(status().isOk()));
+        String review = reviewOf(id);
+        withdraw(requester, id).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(id))
+                .andExpect(jsonPath("$.data.status").value("withdrawn"));
+        assertThat(column("decided_by", id)).isNull();
+        assertThat(column("decided_at", id)).isNull();
+        assertThat(reviewState(review)).isEqualTo("withdrawn/withdrawn/0");
+        approve(superior, review, "approved").andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail_code").value("SUPERVISOR_REVIEW_NOT_FOUND"));
+        assertThat(owner()).isEqualTo(shopA);
+        assertThat(item()).isEqualTo(item);
+        assertThat(events("withdrawn", id)).isEqualTo(1);
+        change(requester, "w2", shopB, "建时选错了所属商户").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("pending_approval"));
+    }
+
+    /**
+     * ⑨ 597-R1：上级、同事撤别人的申请 403（只有申请人本人或最高权限能撤回），够不到项目所在综合体的员工 403（范围闸最先），申请与复核单仍待审；
+     * 最高权限撤申请人的可以（控制席判定改动 1，规矩 3「它是可以做所有操作的……他不需要任何人批准，可以直接操作」），留痕记最高权限账号。
+     */
+    @Test
+    void onlyRequesterOrMasterMayWithdraw() throws Exception {
+        RequestPostProcessor colleague = account("col", complexA, null, "role_435r2_" + s);
+        String id = idOf(change(requester, "o1", shopB, "建时选错了所属商户").andExpect(status().isOk()));
+        for (RequestPostProcessor other : List.of(superior, colleague)) {
+            withdraw(other, id).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.detail_code").value("AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_REQUESTER"))
+                    .andExpect(jsonPath("$.message").value("只有申请人本人或最高权限能撤回这条申请"));
+        }
+        withdraw(far, id).andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PROJECT_SCOPE_MISMATCH"));
+        assertThat(column("status", id)).isEqualTo("pending_approval");
+        assertThat(reviewState(reviewOf(id))).startsWith("pending_review/");
+
+        withdraw(master(), id).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("withdrawn"));
+        assertThat(reviewState(reviewOf(id))).isEqualTo("withdrawn/withdrawn/0");
+        assertThat(jdbc.queryForObject("SELECT actor_id FROM audit_events WHERE event_name = 'amusement.project.merchant_change.withdrawn'"
+                + " AND business_id = ?", String.class, id)).isEqualTo(SessionIssuer.MASTER_USER_ID);
+    }
+
+    /** ⑩ 597-R1：只有待审批的能撤：已驳回、已撤回、已批准（项目已改挂）、最高权限本人提交即生效的再撤都 409，状态与项目不变；该项目下没有这条申请 404。 */
+    @Test
+    void onlyPendingChangeIsWithdrawable() throws Exception {
+        String rejected = idOf(change(requester, "n1", shopB, "原商户退场换乙接手").andExpect(status().isOk()));
+        approve(superior, reviewOf(rejected), "rejected").andExpect(status().isOk());
+        String withdrawn = idOf(change(requester, "n2", shopB, "原商户退场换乙接手").andExpect(status().isOk()));
+        withdraw(requester, withdrawn).andExpect(status().isOk());
+        String approved = idOf(change(requester, "n3", shopB, "原商户退场换乙接手").andExpect(status().isOk()));
+        approve(superior, reviewOf(approved), "approved").andExpect(status().isOk());
+        for (String id : List.of(rejected, withdrawn, approved)) {
+            withdraw(requester, id).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.detail_code").value("AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_WITHDRAWABLE"));
+        }
+        assertThat(column("status", rejected) + "/" + column("status", withdrawn) + "/" + column("status", approved))
+                .isEqualTo("rejected/withdrawn/approved");
+        assertThat(owner()).isEqualTo(shopB);
+
+        String direct = idOf(change(master(), "n4", shopA, "原商户退场换乙接手").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("approved")));
+        withdraw(master(), direct).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_WITHDRAWABLE"));
+        assertThat(owner()).isEqualTo(shopA);
+        withdraw(requester, "apmc_none_" + s).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail_code").value("AMUSEMENT_PROJECT_MERCHANT_CHANGE_NOT_FOUND"));
+    }
+
     // ── 夹具 ─────────────────────────────────────────────────────────────────────────────────────
 
     private String verification(String tag, String session) {
@@ -292,6 +366,11 @@ class AmusementProjectMerchantChangeJdbcIntegrationTests {
                 + "\",\"comment\":\"已核对\",\"idempotency_key\":\"ap_" + UUID.randomUUID() + "\"}");
     }
 
+    /** 前端撤回形状：POST …/merchant-change-requests/{request_id}/withdraw，请求体为空对象。 */
+    private ResultActions withdraw(RequestPostProcessor who, String requestId) throws Exception {
+        return send(who, post(url() + "/" + requestId + "/withdraw"), "{}");
+    }
+
     private ResultActions send(RequestPostProcessor who, MockHttpServletRequestBuilder request, String body) throws Exception {
         return mockMvc.perform(request.with(who).contentType(MediaType.APPLICATION_JSON).content(body));
     }
@@ -302,6 +381,12 @@ class AmusementProjectMerchantChangeJdbcIntegrationTests {
 
     private String reviewOf(String requestId) {
         return column("review_id", requestId);
+    }
+
+    /** 复核单状态／结论／待审节点数，如 withdrawn/withdrawn/0。 */
+    private String reviewState(String review) {
+        return jdbc.queryForObject("SELECT d.review_status || '/' || COALESCE(d.decision, '-') || '/' || (SELECT count(*) FROM supervisor_review_nodes n"
+                + " WHERE n.review_id = d.review_id AND n.status = 'pending') FROM supervisor_review_decisions d WHERE d.review_id = ?", String.class, review);
     }
 
     private String column(String name, String requestId) {

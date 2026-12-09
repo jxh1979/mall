@@ -1,6 +1,6 @@
 package com.complex.platform.ops;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -269,7 +269,7 @@ public class BatchArchiveService {
                 throw ApiException.forbidden("BATCH_ARCHIVE_NOT_REQUESTER", "只有申请人本人能撤回这笔批量存档申请");
             }
             if ("pending_approval".equals(request.status())) {
-                reviews.cancelPendingReview(request.reviewId(), actor, "批量存档申请已撤回");
+                reviews.cancelPendingReview(request.reviewId(), actor, "批量存档申请已撤回", true);
             }
             if (jdbc.update("UPDATE archive_batch_requests SET status = 'withdrawn', updated_at = now() WHERE id = :id AND status = 'pending_approval'",
                     Map.of("id", id)) == 0) {

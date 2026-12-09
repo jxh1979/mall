@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import React from "react";
 import { withBase } from "../../basePath";
 import { formatReviewValue } from "../i18n/reviewLabels";
@@ -366,14 +366,16 @@ export function SupervisorReviewPage({ api, user, setActionResult, setGlobalErro
   }
 
   // 第十三批裁决第 5 条「上级审批后发布：运营编辑后走审批，批准才对客人展示」：审批客人端首页内容前先读这次要发布的原文（不盲批）。
-  async function openHomeContentDraft(projectId: string) {
+  // 第 557 条（rules-decided 第 2 条「审批照申请那一版」）：按这张单的单号取它被拦下时那一版；该单之后同综合体另交过新稿的写明。
+  async function openHomeContentDraft(projectId: string, reviewId: string) {
     try {
       const content = await api.get<{ intro?: string | null; announcement?: string | null; draftIntro?: string | null;
-        draftAnnouncement?: string | null; draftSubmittedBy?: string | null; draftSubmittedAt?: string | null }>(
-        `/api/v1/home-contents/${encodeURIComponent(projectId)}`);
+        draftAnnouncement?: string | null; draftSubmittedBy?: string | null; draftSubmittedAt?: string | null; draftSuperseded?: boolean | null }>(
+        `/api/v1/home-contents/${encodeURIComponent(projectId)}?review_id=${encodeURIComponent(reviewId)}`);
       setDetail({
         title: `待发布的客人端首页内容 · ${projectId}`,
         fields: [
+          ...(content?.draftSuperseded ? [{ label: "提示", value: "之后已另交新稿；这里是这张单被拦下时的原文" }] : []),
           { label: "综合体介绍（待发布）", value: content?.draftIntro || "（无）" },
           { label: "活动公告（待发布）", value: content?.draftAnnouncement || "（无）" },
           { label: "提交人", value: content?.draftSubmittedBy ?? "-" },
@@ -456,7 +458,7 @@ export function SupervisorReviewPage({ api, user, setActionResult, setGlobalErro
                       <td>{formatReviewValue(row.decision.approvalLevel ?? "")}（主管级 {displayValue(row.decision.requiredLevel)}）</td>
                       <td>{row.schedule?.dueAt ? cnDate(row.schedule.dueAt) : "-"}</td>
                       <td>{(row.schedule?.escalationCount ?? 0) > 0 ? `已升级 ${row.schedule?.escalationCount} 次` : "待审"}{row.schedule?.forwardedTo ? `，已转交给 ${row.schedule.forwardedTo}` : ""}</td>
-                      <td>{row.decision.objectType === "customer_home_content" && row.decision.objectId ? <button type="button" data-testid={`supervisor-review-home-content-${row.decision.reviewId}`} onClick={() => void openHomeContentDraft(row.decision.objectId as string)}>查看待发布内容</button> : null}{row.decision.objectType === "settlement_config_retro_application" && row.decision.objectId ? <button type="button" data-testid={`supervisor-review-retro-${row.decision.reviewId}`} onClick={() => setRetroId(row.decision.objectId as string)}>查看追溯申请</button> : null} <a data-testid={`supervisor-review-chain-link-${row.decision.reviewId}`} href={withBase(`/admin/governance/approval-chain?review_id=${encodeURIComponent(row.decision.reviewId)}`)}>审批链</a> <button type="button" data-testid={`supervisor-review-pending-select-${row.decision.reviewId}`} onClick={() => { setForwardReviewId(row.decision.reviewId); setLatestReviewId(row.decision.reviewId); }}>{TEXT.selectForForward}</button></td>
+                      <td>{row.decision.objectType === "customer_home_content" && row.decision.objectId ? <button type="button" data-testid={`supervisor-review-home-content-${row.decision.reviewId}`} onClick={() => void openHomeContentDraft(row.decision.objectId as string, row.decision.reviewId)}>查看待发布内容</button> : null}{row.decision.objectType === "settlement_config_retro_application" && row.decision.objectId ? <button type="button" data-testid={`supervisor-review-retro-${row.decision.reviewId}`} onClick={() => setRetroId(row.decision.objectId as string)}>查看追溯申请</button> : null} <a data-testid={`supervisor-review-chain-link-${row.decision.reviewId}`} href={withBase(`/admin/governance/approval-chain?review_id=${encodeURIComponent(row.decision.reviewId)}`)}>审批链</a> <button type="button" data-testid={`supervisor-review-pending-select-${row.decision.reviewId}`} onClick={() => { setForwardReviewId(row.decision.reviewId); setLatestReviewId(row.decision.reviewId); }}>{TEXT.selectForForward}</button></td>
                     </tr>
                   ))}</tbody>
                 </table>

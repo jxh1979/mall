@@ -1,8 +1,10 @@
 package com.complex.platform.gate;
 
+import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.governance.review.AdmissionPendingReviewReuse;
 import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
 import com.complex.platform.governance.review.SupervisorReviewService;
 import java.util.Map;
@@ -71,6 +73,8 @@ public class AdmissionGuard {
     // XM-ONESHOT-RETURN B01 审查修正（C3「任何 trigger 求值异常 → 统一 fail-closed、按策略建 pending 复核」）：已在事务里时求值走保存点（NESTED），
     // 求值 SQL 报错只回滚到保存点，外层事务仍可继续认重放、消费放行单、建复核单或带警示放行。
     private TransactionTemplate savepoint;
+    // 第 566 条：送审前在调用方事务里查同人同动作同对象同内容的待审单。经 setter 可选注入（同 setTransactionManager），单测 new 构造不传则不去重。
+    private AdmissionPendingReviewReuse pendingReviewReuse;
 
     public AdmissionGuard(
             JdbcAdmissionPolicyRepository policyRepository,
@@ -100,6 +104,11 @@ public class AdmissionGuard {
         this.savepoint = nested;
     }
 
+    @Autowired(required = false)
+    public void setPendingReviewReuse(AdmissionPendingReviewReuse pendingReviewReuse) {
+        this.pendingReviewReuse = pendingReviewReuse;
+    }
+
     public void check(String actionType, String objectType, String objectId) {
         if (actionType == null || actionType.isBlank()) {
             return;
@@ -110,6 +119,11 @@ public class AdmissionGuard {
             return; // 无策略=放行
         }
         AdmissionPolicyRecord policy = match.get();
+        // 第 559 条（规矩 3：12-01「它是可以做所有操作的……他不需要任何人批准，可以直接操作」；BSM:576/577）：最高权限本人提交受 block 策略管的动作
+        // 直接放行——不求值、不用放行单、不建复核单；业务校验照过（在各业务方法里）。warn、allow 照旧。
+        if ("block".equals(policy.outcome()) && currentActorIsMasterAuthority()) {
+            return;
+        }
         if (!isTriggered(policy, actionType, objectType, objectId)) {
             return; // 命中判定未触发=放行
         }
@@ -155,8 +169,19 @@ public class AdmissionGuard {
      *
      * <p>XM-M002-J：复核单（含 admission.blocked 事件）在独立事务里建立并提交。随后抛出的 409 让调用方事务或
      * 单次授权请求事务回滚时，提示语里的复核单号在库里仍然存在，主管能看到并逐笔放行（PGM-1.2 第 5 步、PGM-1.7.1）。
+     *
+     * <p>第 566 条（PGM:303「同一个操作被重复提交，系统只认一次」；PGM:528 红线⑤）：开独立事务建单之前，先在调用方事务里加锁并查同人、同动作、
+     * 同对象、同内容的待审单；查到就报同一个 409 带原单号，不另建、不重生成审批链、不再记 admission.blocked。
      */
     private void blockToReview(AdmissionPolicyRecord policy, String actionType, String objectType, String objectId) {
+        if (pendingReviewReuse != null) {
+            AccessActor actor = authorizationService.currentActor();
+            Optional<String> pendingReview = pendingReviewReuse.lockAndFindPending(
+                    actionType, objectType, objectId, actor == null ? null : actor.id());
+            if (pendingReview.isPresent()) {
+                throw admissionBlocked(pendingReview.get());
+            }
+        }
         Supplier<SupervisorReviewDecisionRecord> block = () -> supervisorReviewService.blockForAdmission(
                 policy.policyCode(),
                 actionType,
@@ -168,10 +193,24 @@ public class AdmissionGuard {
         SupervisorReviewDecisionRecord pending = independentTransaction == null
                 ? block.get()
                 : independentTransaction.execute(status -> block.get());
-        throw new ApiException(
+        throw admissionBlocked(pending.reviewId());
+    }
+
+    private static ApiException admissionBlocked(String reviewId) {
+        return new ApiException(
                 org.springframework.http.HttpStatus.CONFLICT,
                 "ADMISSION_BLOCKED",
-                "操作已被拦截，等待主管复核，复核单号：" + pending.reviewId());
+                "操作已被拦截，等待主管复核，复核单号：" + reviewId);
+    }
+
+    /** 当前操作人是否持授权 U 盘密钥的最高权限本人；没有登录会话（定时任务等）按否。 */
+    private boolean currentActorIsMasterAuthority() {
+        try {
+            AccessActor actor = authorizationService.currentActor();
+            return actor != null && authorizationService.isMasterAuthority(actor);
+        } catch (RuntimeException unauthenticated) {
+            return false;
+        }
     }
 
 
