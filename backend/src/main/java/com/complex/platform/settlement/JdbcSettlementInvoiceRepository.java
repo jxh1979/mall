@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import java.time.LocalDate;
 import java.util.List;
@@ -488,7 +488,8 @@ public class JdbcSettlementInvoiceRepository {
                        COALESCE(SUM(vat_amount_cent), 0) AS vat_amount_cent,
                        COALESCE(SUM(cultural_fee_cent), 0) AS cultural_fee_cent
                   FROM settlement_invoice_items
-                """ + LIST_FILTER + SettlementProjectScope.and("project_id", ISSUED_AT, projects) + """
+                """ + LIST_FILTER + com.complex.platform.access.AuditDataWindow.andPeriod("period_start", "period_end") // 第十八批 DK 段第 580 条 580-R1：与清单同口径（开票期间整段）
+                + SettlementProjectScope.and("project_id", ISSUED_AT, projects) + """
                    AND status NOT IN ('reversed','voided')
                  GROUP BY subject_entity_id, subject_name
                  ORDER BY subject_name NULLS LAST
@@ -534,7 +535,8 @@ public class JdbcSettlementInvoiceRepository {
                      WHERE s.status IN ('pending','issuing','issued')
                        AND (CAST(:project_id AS VARCHAR) IS NULL OR s.project_id = CAST(:project_id AS VARCHAR))
                        AND (CAST(:period_start AS DATE) IS NULL OR s.period_start = CAST(:period_start AS DATE))
-                    """ + SettlementProjectScope.and("s.project_id", "b.created_at", projects) + """
+                    """ + com.complex.platform.access.AuditDataWindow.andPeriod("s.period_start", "s.period_end") // 580-R1：s. 前缀，结算单 b 也有 period_start
+                    + SettlementProjectScope.and("s.project_id", "b.created_at", projects) + """
                      GROUP BY s.bill_id, s.income_type, s.settlement_item_id,
                               i.final_amount_cent, b.comp_service_fee_pooled_cent, b.comp_service_fee_exclusive_cent,
                               f.inter_entity_net_cent, f.recovery_net_cent, f.unverified_net_cent, d.deduct_cent, d.exec_months, r.cent,
@@ -548,7 +550,8 @@ public class JdbcSettlementInvoiceRepository {
                      WHERE s.status IN ('pending','issuing','issued')
                        AND (CAST(:project_id AS VARCHAR) IS NULL OR s.project_id = CAST(:project_id AS VARCHAR))
                        AND (CAST(:period_start AS DATE) IS NULL OR s.period_start = CAST(:period_start AS DATE))
-                    """ + SettlementProjectScope.and("s.project_id", projects) + """
+                    """ + com.complex.platform.access.AuditDataWindow.andPeriod("s.period_start", "s.period_end") // 580-R1
+                    + SettlementProjectScope.and("s.project_id", projects) + """
                      GROUP BY s.income_type, a.id, a.amount_cent
                     UNION ALL
                     SELECT NULL, s.income_type, NULL, MIN(s.subject_name), GREATEST(g.due_cent, 0), SUM(s.amount_cent), NULL, NULL, NULL
@@ -558,7 +561,8 @@ public class JdbcSettlementInvoiceRepository {
                      WHERE s.status IN ('pending','issuing','issued')
                        AND (CAST(:project_id AS VARCHAR) IS NULL OR s.project_id = CAST(:project_id AS VARCHAR))
                        AND (CAST(:period_start AS DATE) IS NULL OR s.period_start = CAST(:period_start AS DATE))
-                    """ + SettlementProjectScope.and("s.project_id", projects) + """
+                    """ + com.complex.platform.access.AuditDataWindow.andPeriod("s.period_start", "s.period_end") // 580-R1
+                    + SettlementProjectScope.and("s.project_id", projects) + """
                      GROUP BY s.income_type, g.group_key, g.due_cent
                 ) t
                  WHERE open_amount_cent > due_amount_cent

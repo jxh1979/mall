@@ -1,5 +1,5 @@
 package com.complex.platform.integration;
-// 文件版本：V0.05
+// 文件版本：V0.06
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -200,7 +200,10 @@ class JdbcIntegrationRepository implements IntegrationRepository {
                 SELECT id, ledger_type, provider_code, business_id, status,
                        payload_json, created_at, updated_at
                   FROM integration_read_ledger
-                 WHERE ledger_type = :ledger_type
+                 WHERE ledger_type = :ledger_type""" // 612-R3：事件类按记录时刻截；设备、商品、摄像头、绑定是台账（裁决 77），照常
+                + (java.util.Set.of("device", "retail_sku", "video_camera", "wecom_binding").contains(ledgerType) ? ""
+                        : com.complex.platform.access.AuditDataWindow.andInstant("created_at")) + """
+
                  ORDER BY created_at DESC, id
                  LIMIT 200
                 """, Map.of("ledger_type", ledgerType), rowMapper::mapLedger);
@@ -249,6 +252,8 @@ class JdbcIntegrationRepository implements IntegrationRepository {
                        status, amount_cent, currency, channel, external_channel_order_id,
                        merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id
                   FROM integration_order_syncs
+                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + """
+
                  ORDER BY created_at DESC, id
                  LIMIT 200
                 """, rowMapper::mapOrderSync);
@@ -492,7 +497,8 @@ class JdbcIntegrationRepository implements IntegrationRepository {
                        merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id
                   FROM integration_order_syncs
                  WHERE merchant_id IS NULL
-                   AND sync_type = 'order'
+                   AND sync_type = 'order'""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + """
+
                  ORDER BY created_at DESC, id
                  LIMIT 200
                 """, rowMapper::mapOrderSync);
@@ -614,6 +620,8 @@ class JdbcIntegrationRepository implements IntegrationRepository {
                        expected_count, actual_count, difference_count, total_difference_cent,
                        created_at, updated_at
                   FROM integration_reconciliation_batches
+                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andPeriod("period_start", "period_end") + """
+
                  ORDER BY period_end DESC, created_at DESC, id
                  LIMIT 200
                 """, rowMapper::mapReconciliationBatch);
@@ -671,6 +679,8 @@ class JdbcIntegrationRepository implements IntegrationRepository {
                        provider_payload_json, evidence_attachment_ids, amount_source, registered_by_user_id,
                        created_at, updated_at
                   FROM integration_reconciliation_differences
+                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + """
+
                  ORDER BY created_at DESC, id
                  LIMIT 200
                 """, rowMapper::mapReconciliationDifference);
@@ -753,6 +763,8 @@ class JdbcIntegrationRepository implements IntegrationRepository {
         return jdbcTemplate.query("""
                 SELECT id, point_id, event_time, business_ref, clip_index_ref, created_at
                   FROM integration_video_anchors
+                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("event_time") + """
+
                  ORDER BY event_time DESC, id
                  LIMIT 200
                 """, rowMapper::mapVideoAnchor);
@@ -802,15 +814,17 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     }
 
     private List<IntegrationTaskRecord> listTasks(String tableName, String taskCategory) {
-        return jdbcTemplate.query("""
+        return jdbcTemplate.query(("""
                 SELECT id, provider_code, task_type, business_type, external_business_id,
                        status, retry_count, max_retry_count, next_retry_at,
                        operator_user_id, resolution_note, payload_json, evidence_attachment_ids,
                        created_at, updated_at
                   FROM %s
+                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + """
+
                  ORDER BY created_at DESC, id
                  LIMIT 200
-                """.formatted(tableName), (rs, row) -> rowMapper.mapTask(rs, row, taskCategory));
+                """).formatted(tableName), (rs, row) -> rowMapper.mapTask(rs, row, taskCategory));
     }
 
     private MapSqlParameterSource openEventParameters(OpenApiEventRecord event) {

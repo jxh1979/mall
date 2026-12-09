@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
@@ -79,6 +79,7 @@ public class DealerCounterpartyConfirmationService {
     public PageResponse<Confirmation> list(String orderId) {
         try {
             String project = scoped(orderId, DealerOrderService.VIEW);
+            com.complex.platform.access.AuditDataWindow.requireCovers(orders.findOrder(orderId).orElseThrow().createdAt()); // 612-R3（规矩 54）：对方确认留证随订单
             List<Confirmation> items = jdbc.query("SELECT * FROM dealer_counterparty_confirmations WHERE order_id = :order AND project_id = :project ORDER BY created_at DESC",
                     Map.of("order", orderId, "project", project), this::map);
             audit.recordSuccess("dealer.counterparty_confirmation.viewed", DealerOrderService.VIEW, "dealer_order", orderId, null, null, Map.of("count", items.size()));

@@ -298,3 +298,112 @@ describe("PermissionTemplatesPage 套模板目标员工不预填（第 229 条�
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "POST")).toBe(false);
   });
 });
+
+// 第十八批 DK 段第 605 条 605-R1（rules-decided 第 36 条：系统事先知道必被拒的，先变灰并写明该走哪条路；PGM:666；PGM:287 界面全中文）：
+// 非最高权限选中含须审批权限的模板，「应用模板」先变灰，写明含哪些须审批权限（中文名）与三条路；外审模板先提示划时段；最高权限照旧直接套。
+describe("PermissionTemplatesPage 含须审批权限的模板预先变灰（605-R1）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const APPROVAL_NAME = "查看酒吧商品目录(含内部结算价)";
+  const GATED_TEMPLATES = [
+    { id: "tpl-a", template_name: "酒吧稽核", template_type: "base", status: "active", permission_codes: ["bar.product.view", "finance.view"] },
+    { id: "tpl-b", template_name: "财务查看", template_type: "base", status: "active", permission_codes: ["finance.view"] },
+    { id: "tpl_auditor_external", template_name: "外部审计模板", template_type: "base", status: "active", permission_codes: ["bar.product.view"] },
+  ];
+  const GATED_PERMISSIONS = [
+    ...PERMISSIONS,
+    { permission_code: "bar.product.view", permission_name: APPROVAL_NAME, domain: "bar", requires_approval: true },
+  ];
+  const PLATFORM_ADMIN = { id: "u1", username: "admin", accountType: "platform_admin" };
+  const MASTER = { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" };
+
+  function renderGated(user: AdminPageProps["user"] = PLATFORM_ADMIN, effectivePermissions: EffectivePermissionsState = ADMIN_PERMS) {
+    const bodies: string[] = [];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+        bodies.push(String(init?.body));
+        return Promise.resolve(new Response(JSON.stringify({ success: true, code: "OK", message: "success", data: {} }),
+          { status: 200, headers: { "content-type": "application/json" } }));
+      }
+      if (url.includes("permission-templates")) return Promise.resolve(envelope(GATED_TEMPLATES));
+      if (url.includes("access/permissions")) return Promise.resolve(envelope(GATED_PERMISSIONS));
+      if (url.includes("access/users")) return Promise.resolve(envelope(USERS));
+      return Promise.resolve(envelope([]));
+    }));
+    const props: AdminPageProps = { api: new AdminApi("test-token"), user, setActionResult: vi.fn(), setGlobalError: vi.fn(), effectivePermissions };
+    render(<PermissionTemplatesPage {...props} />);
+    return bodies;
+  }
+
+  const hint = () => screen.queryByTestId("permission-template-apply-approval-hint")?.textContent ?? "";
+  const applyButton = () => screen.getByTestId("permission-template-apply") as HTMLButtonElement;
+  const editName = () => (screen.getByTestId("permission-template-edit-name") as HTMLInputElement).value;
+
+  it("非最高权限选中含须审批权限的模板：提示写中文名与三条路，「应用模板」变灰", async () => {
+    renderGated();
+    await waitFor(() => {
+      expect(editName()).toBe("酒吧稽核");
+      expect(hint()).toContain(APPROVAL_NAME);
+    });
+    expect(hint()).toContain("定岗");
+    expect(hint()).toContain("岗位高危权限释放");
+    expect(hint()).toContain("用户职位");
+    expect(hint()).toContain("员工单独授予");
+    expect(hint()).not.toContain("bar.product.view");
+    expect(applyButton().disabled).toBe(true);
+  });
+
+  it("同一账号改选不含须审批权限的模板：没有提示，照常应用", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const bodies = renderGated();
+    await waitFor(() => expect(hint()).toContain(APPROVAL_NAME));
+    fireEvent.click(screen.getByTestId("permission-template-select-tpl-b"));
+    await waitFor(() => {
+      expect(editName()).toBe("财务查看");
+      expect(applyButton().disabled).toBe(false);
+    });
+    expect(hint()).toBe("");
+    fireEvent.change(screen.getByTestId("permission-template-target-users"), { target: { value: "u-1" } });
+    fireEvent.click(applyButton());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+  });
+
+  it("最高权限选中含须审批权限的模板：不变灰，照旧直接套", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const bodies = renderGated(MASTER);
+    await waitFor(() => {
+      expect(editName()).toBe("酒吧稽核");
+      expect(applyButton().disabled).toBe(false);
+    });
+    expect(hint()).toBe("");
+    fireEvent.change(screen.getByTestId("permission-template-target-users"), { target: { value: "u-1" } });
+    fireEvent.click(applyButton());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(JSON.parse(bodies[0]!).target_user_ids).toEqual(["u-1"]);
+    expect(JSON.parse(bodies[0]!).mode).toBe("append");
+  });
+
+  it("非最高权限选中外部审计模板：提示先写须先划定外审数据时段，再接三条路", async () => {
+    renderGated();
+    await waitFor(() => expect(hint()).toContain(APPROVAL_NAME));
+    fireEvent.click(screen.getByTestId("permission-template-select-tpl_auditor_external"));
+    await waitFor(() => expect(hint().startsWith("外审账号须先在员工账号页『划定外审数据时段』")).toBe(true));
+    expect(hint()).toContain("员工单独授予");
+    expect(applyButton().disabled).toBe(true);
+  });
+
+  it("没有 access.permission.view 读不到权限字典：没有提示，「应用模板」照常可点（现状）", async () => {
+    renderGated(PLATFORM_ADMIN, { status: "ready", value: {
+      grants: ["access.permission_template.view", "access.permission_template.apply", "access.user.view"], denies: [], wildcard: false } });
+    await waitFor(() => {
+      expect(editName()).toBe("酒吧稽核");
+      expect(applyButton().disabled).toBe(false);
+    });
+    expect(hint()).toBe("");
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("access/permissions"))).toBe(false);
+  });
+});

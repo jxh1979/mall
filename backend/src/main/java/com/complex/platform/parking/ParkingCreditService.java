@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -347,8 +347,9 @@ public class ParkingCreditService {
         List<Map<String, Object>> credits = jdbc.queryForList("""
                 SELECT id, customer_id, business_date::text AS business_date, threshold_cent, credit_minutes, eligible_amount_cent, status,
                        session_id, offset_hours, hour_price_cent, cost_cent, used_at, revoked_at
-                  FROM parking_credits WHERE project_id=? AND (?::date IS NULL OR business_date=?)
-                 ORDER BY business_date DESC, created_at DESC LIMIT 200""", project, businessDate, businessDate);
+                  FROM parking_credits WHERE project_id=? AND (?::date IS NULL OR business_date=?)""" + com.complex.platform.access.AuditDataWindow.andDate("business_date") + """
+
+                 ORDER BY business_date DESC, created_at DESC LIMIT 200""", project, businessDate, businessDate); // 612-R1：外审按营业日截
         List<Map<String, Object>> items = new ArrayList<>();
         for (Map<String, Object> c : credits) {
             Map<String, Object> row = ParkingVendorService.iso(c);

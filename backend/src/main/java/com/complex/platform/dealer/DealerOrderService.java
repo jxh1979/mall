@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -179,6 +179,7 @@ public class DealerOrderService {
         authorization.requirePermission(VIEW);
         DealerOrderRecord order = getOrder(orderId, VIEW);
         requireOrderProject(order.id(), VIEW);
+        com.complex.platform.access.AuditDataWindow.requireCovers(order.createdAt()); // 612-R3：外审只看建立时刻在时段内的订单
         return order;
     }
 
@@ -189,8 +190,9 @@ public class DealerOrderService {
 
     public PageResponse<DealerOrderLineRecord> listLines(String orderId) {
         authorization.requirePermission(VIEW);
-        requireOrder(orderId, VIEW);
+        DealerOrderRecord order = requireOrder(orderId, VIEW);
         requireOrderProject(orderId, VIEW);
+        com.complex.platform.access.AuditDataWindow.requireCovers(order.createdAt()); // 612-R3：明细行随订单
         return listLines(orderId, VIEW);
     }
 
@@ -202,8 +204,9 @@ public class DealerOrderService {
 
     public PageResponse<DealerOrderPaymentRecord> listPayments(String orderId) {
         authorization.requirePermission(VIEW);
-        requireOrder(orderId, VIEW);
+        DealerOrderRecord order = requireOrder(orderId, VIEW);
         requireOrderProject(orderId, VIEW);
+        com.complex.platform.access.AuditDataWindow.requireCovers(order.createdAt()); // 612-R3（规矩 54）：付款随订单，订单在时段内全列、不按付款时刻截
         return listPayments(orderId, VIEW);
     }
 
@@ -215,8 +218,9 @@ public class DealerOrderService {
 
     public PageResponse<DealerOrderRefundRecord> listRefunds(String orderId) {
         authorization.requirePermission(VIEW);
-        requireOrder(orderId, VIEW);
+        DealerOrderRecord order = requireOrder(orderId, VIEW);
         requireOrderProject(orderId, VIEW);
+        com.complex.platform.access.AuditDataWindow.requireCovers(order.createdAt()); // 612-R3（规矩 54）：退款随订单
         return page(orders.listRefunds(orderId));
     }
 

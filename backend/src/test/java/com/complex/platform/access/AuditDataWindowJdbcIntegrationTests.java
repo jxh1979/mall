@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -97,15 +97,17 @@ class AuditDataWindowJdbcIntegrationTests {
     }
 
     @Test
-    void rejectsReversedRangeStaffTargetAndOtherProjectTargetWithoutWritingRows() throws Exception {
+    void rejectsReversedRangeMerchantTargetAndOtherProjectTargetWithoutWritingRows() throws Exception {
         setWindow(master(), auditor, "2026-12-31", "2026-01-01")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
-        String staffTarget = "usr_adw_staff_" + s;
-        staffs.staff(staffTarget, "staff", p1, null, "finance.ar_ap.view");
-        setWindow(master(), staffTarget, "2026-01-01", "2026-12-31")
+        // 第十八批 DK 段第 613 条 613-R1：员工账号也能划；商户账号仍不能划，提示改为新文案
+        String merchantTarget = "usr_adw_merchant_" + s;
+        staffs.staff(merchantTarget, "merchant_staff", p1, m1, "finance.ar_ap.view");
+        setWindow(master(), merchantTarget, "2026-01-01", "2026-12-31")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail_code").value("AUDIT_DATA_WINDOW_TARGET_INVALID"));
+                .andExpect(jsonPath("$.detail_code").value("AUDIT_DATA_WINDOW_TARGET_INVALID"))
+                .andExpect(jsonPath("$.message").value("只能给外部人员账号或员工账号划定数据时段"));
         String p2Vendor = "usr_adw_p2vendor_" + s;
         staffs.staff(p2Vendor, "outsourced_vendor", p2, null);
         RequestPostProcessor p1Manager = staffs.staff("usr_adw_p1mgr_" + s, "staff", p1, null, "access.user.manage");
@@ -113,7 +115,35 @@ class AuditDataWindowJdbcIntegrationTests {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail_code").value("CROSS_ORG_FORBIDDEN"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_data_windows WHERE user_id IN (?, ?, ?)", Long.class,
-                auditor, staffTarget, p2Vendor)).isZero();
+                auditor, merchantTarget, p2Vendor)).isZero();
+    }
+
+    @Test
+    void staffTargetCanBeWindowed() throws Exception {
+        // 613-R1（判-3 选②「全部加时段」）：员工挂外审角色、模板或岗位前先要有时段，所以员工账号也能划
+        String staffTarget = "usr_adw_staff_" + s;
+        staffs.staff(staffTarget, "staff", p1, null, "finance.ar_ap.view");
+        setWindow(master(), staffTarget, "2026-01-01", "2026-12-31")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.data_from").value("2026-01-01"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_data_windows WHERE user_id = ?", Long.class, staffTarget)).isEqualTo(1L);
+    }
+
+    @Test
+    void replayAfterTargetLeftTheActorsProjectIsStillRefusedByTheScopeGate() throws Exception {
+        // 18DK 控制席判定改动 5（工程规矩「范围闸放在幂等之前」）：同一操作人以同一请求编号重放，目标已调离其可触及项目时不返回第一次的结果
+        String vendor = "usr_adw_moved_" + s;
+        staffs.staff(vendor, "outsourced_vendor", p1, null);
+        RequestPostProcessor p1Manager = staffs.staff("usr_adw_p1mgr_" + s, "staff", p1, null, "access.user.manage");
+        String body = "{\"idempotency_key\":\"adw-replay-" + s + "\",\"data_from\":\"2026-01-01\",\"data_to\":\"2026-12-31\"}";
+        mockMvc.perform(put("/api/v1/access/users/" + vendor + "/audit-data-window").with(p1Manager)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        jdbc.update("UPDATE access_users SET organization_id = ? WHERE id = ?", p2, vendor);
+        mockMvc.perform(put("/api/v1/access/users/" + vendor + "/audit-data-window").with(p1Manager)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("CROSS_ORG_FORBIDDEN"));
     }
 
     @Test

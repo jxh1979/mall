@@ -1,15 +1,16 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
 import { hasPermissions } from "../security/PermissionGate";
-import type { AccessUserRow, AdminPageProps, AuditDataWindowRow, PermissionTemplateRow } from "../types";
+import type { AccessUserRow, AdminPageProps, AuditDataWindowRow, PermissionDefinitionRow, PermissionTemplateRow } from "../types";
 import { PermissionButton } from "../security/Can";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailEntry";
+import { APPROVAL_ROUTES, approvalNamesIn, isAuditTemplate } from "./permissionTemplateApproval";
 
 function templateLabel(template: PermissionTemplateRow) {
   return template.templateName ?? template.name ?? template.id;
@@ -27,7 +28,7 @@ function shortId(id: string | null | undefined): string {
   return id.length > 8 ? `…${id.slice(-8)}` : id;
 }
 
-export function AccessUsersPage({ api, setActionResult, setGlobalError, effectivePermissions, focusObjectId, navigateTo }: AdminPageProps) {
+export function AccessUsersPage({ api, user, setActionResult, setGlobalError, effectivePermissions, focusObjectId, navigateTo }: AdminPageProps) {
   const [rows, setRows] = React.useState<AccessUserRow[]>([]);
   const [templates, setTemplates] = React.useState<PermissionTemplateRow[]>([]);
   const [templateNotice, setTemplateNotice] = React.useState<string | null>(null);
@@ -53,6 +54,11 @@ export function AccessUsersPage({ api, setActionResult, setGlobalError, effectiv
   const [windowBusy, setWindowBusy] = React.useState(false);
   const [status, setStatus] = React.useState("active");
   const [selectedTemplateId, setSelectedTemplateId] = React.useState("");
+  // 第十八批 DK 段第 605 条 605-R1：权限字典（须审批标记与中文名），只用来给新建弹窗的模板下拉预先变灰。
+  const [permissionDictionary, setPermissionDictionary] = React.useState<PermissionDefinitionRow[]>([]);
+  // 第 606 条 606-R1（规矩 55）：选外审模板时一并填的可查看数据起止日期。
+  const [newWindowFrom, setNewWindowFrom] = React.useState("");
+  const [newWindowTo, setNewWindowTo] = React.useState("");
   // 组织 / 商户显名字典（页面级拉取，失败降级回 ID）。
   const [orgNames, setOrgNames] = React.useState<Record<string, string>>({});
   const [merchantNames, setMerchantNames] = React.useState<Record<string, string>>({});
@@ -66,22 +72,25 @@ export function AccessUsersPage({ api, setActionResult, setGlobalError, effectiv
   // 无权限副资源不请求（根因修）：权限模板端点需 access.permission_template.view，页面基础权限 access.user.view 不含之。
   const canPermissionTemplates = hasPermissions(effectivePermissions, ["access.permission_template.view"]);
   const canViewUsers = hasPermissions(effectivePermissions, ["access.user.view"]);
+  const canPermissionView = hasPermissions(effectivePermissions, ["access.permission.view"]);
   const { loading, error, reload } = useAdminResource(
     async () => {
       // 副资源容错（外包页范式）：权限模板仅供创建账号时套用（下拉选项），可能因权限/500 单独失败——
       // 降级为空（下拉仅剩「暂不赋权」）+ 区块提示，不拖垮员工账号主列表。
-      // 原第三个 /access/permissions 拉取结果从未被使用却会拖垮整页（一失败即整页白屏），已删除。
-      const [users, templatesRes, windowsRes] = await Promise.all([
+      // 原第三个 /access/permissions 拉取结果从未被使用却会拖垮整页（一失败即整页白屏），已删除；605-R1 起按 access.permission.view
+      // 走副资源容错再读（用须审批标记给模板下拉预先变灰），读不到就降级为点了才提示。
+      const [users, templatesRes, windowsRes, dictionaryRes] = await Promise.all([
         api.get<AccessUserRow[]>("/api/v1/access/users"),
         loadSecondaryIfPermitted(canPermissionTemplates, () => api.get<PermissionTemplateRow[]>("/api/v1/access/permission-templates"), [] as PermissionTemplateRow[]),
         loadSecondaryIfPermitted(canViewUsers, () => api.get<AuditDataWindowRow[]>("/api/v1/access/audit-data-windows"), [] as AuditDataWindowRow[]),
+        loadSecondaryIfPermitted(canPermissionView, () => api.get<PermissionDefinitionRow[]>("/api/v1/access/permissions"), [] as PermissionDefinitionRow[]),
       ]);
       setRows(users);
       setAuditWindows(Object.fromEntries(windowsRes.data.map((entry) => [entry.userId, entry])));
       setAuditWindowNotice(windowsRes.notice);
       setTemplates(templatesRes.data);
       setTemplateNotice(templatesRes.notice);
-      setSelectedTemplateId((current) => current || templatesRes.data[0]?.id || "");
+      setPermissionDictionary(dictionaryRes.data); // 606-R1：模板下拉默认「暂不赋权」，不再取第一项（可能落在变灰项上）
       // 显名字典拉取失败不阻断主流程，直接降级显示 ID。
       try {
         const [entities, merchants] = await Promise.all([
@@ -98,6 +107,14 @@ export function AccessUsersPage({ api, setActionResult, setGlobalError, effectiv
     },
     { onError: setGlobalError, fallbackMessage: "账号数据读取失败", onStart: () => setGlobalError(null) },
   );
+
+  // 605-R1（rules-decided 第 36 条；PGM:666）：非最高权限套含须审批权限的模板必被拒，弹窗里预先变灰并标出中文名；最高权限照旧直接套（rules-decided 第 3 条）。
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
+  const approvalNames = (template: PermissionTemplateRow) => (isMaster ? [] : approvalNamesIn(template, permissionDictionary));
+  const blockedTemplates = templates.filter((template) => approvalNames(template).length > 0);
+  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
+  // 606-R1（规矩 55）：选外审模板（含直接复制件）时弹窗一并填可查看数据起止日期。
+  const needsWindow = accountType === "outsourced_vendor" && isAuditTemplate(selectedTemplate);
 
   function validateForm() {
     if (!username.trim()) {
@@ -144,29 +161,45 @@ export function AccessUsersPage({ api, setActionResult, setGlobalError, effectiv
         operatorNote: "后台手动录入工作人员",
       });
       // M038-012：账号已落库后套模板被拒不算整笔失败——账号照常入表、关弹窗，提示写清「账号已创建；套用权限模板失败」。
-      let applyError = "";
-      if (selectedTemplateId) {
+      // 606-R1（规矩 55）：选外审模板时依次建号、划定数据时段、套模板，每步写清成败，前一步失败后一步不做并写明；提示写模板中文名（PGM:287）。
+      const outcome = ["账号已创建"];
+      let failure = "";
+      const templateName = selectedTemplate ? `「${templateLabel(selectedTemplate)}」` : "";
+      if (needsWindow) {
         try {
-          await api.post(`/api/v1/access/permission-templates/${encodeURIComponent(selectedTemplateId)}/apply`, {
+          const saved = await api.put<AuditDataWindowRow>(`/api/v1/access/users/${encodeURIComponent(created.id)}/audit-data-window`, {
+            dataFrom: newWindowFrom,
+            dataTo: newWindowTo,
+          });
+          setAuditWindows((current) => ({ ...current, [saved.userId]: saved }));
+          outcome.push(`数据时段已划定（${saved.dataFrom}～${saved.dataTo}）`);
+        } catch (windowFailure) {
+          failure = windowFailure instanceof Error ? windowFailure.message : "划定数据时段失败";
+          outcome.push(`划定数据时段失败：${failure}`, `未套用权限模板${templateName}`);
+        }
+      }
+      if (selectedTemplate && !failure) {
+        try {
+          await api.post(`/api/v1/access/permission-templates/${encodeURIComponent(selectedTemplate.id)}/apply`, {
             targetUserIds: [created.id],
             mode: "append",
           });
+          outcome.push(`已应用权限模板${templateName}`);
         } catch (applyFailure) {
-          applyError = applyFailure instanceof Error ? applyFailure.message : "套用权限模板失败";
+          failure = applyFailure instanceof Error ? applyFailure.message : "套用权限模板失败";
+          outcome.push(`套用权限模板${templateName}失败：${failure}`);
         }
       }
       const enriched = { ...created, organizationId: organizationId.trim(), merchantId: merchantId.trim() || created.merchantId, status, accountType };
       setRows((current) => [...current, enriched]);
-      if (applyError) {
-        setGlobalError(applyError);
-        setActionResult(`创建员工：${created.username}（${formatBusinessStatus(accountType)}），账号已创建；套用权限模板 ${selectedTemplateId} 失败：${applyError}`);
-      } else {
-        setActionResult(`${selectedTemplateId ? "创建员工并赋权" : "创建员工"}：${created.username}（${formatBusinessStatus(accountType)}）${selectedTemplateId ? `，已应用权限模板 ${selectedTemplateId}` : ""}`);
-      }
+      if (failure) setGlobalError(failure);
+      setActionResult(`${selectedTemplate && !failure ? "创建员工并赋权" : "创建员工"}：${created.username}（${formatBusinessStatus(accountType)}）${selectedTemplate ? `，${outcome.join("；")}` : ""}`);
       setUsername("");
       setPassword("");
       setConsentReference("");
       setEvidenceAttachmentIds("");
+      setNewWindowFrom("");
+      setNewWindowTo("");
       setCreateOpen(false);
     } catch (actionError) {
       const message = actionError instanceof Error ? actionError.message : "创建员工失败";
@@ -265,7 +298,7 @@ export function AccessUsersPage({ api, setActionResult, setGlobalError, effectiv
 
   async function saveAuditDataWindow() {
     if (!windowUserId || !windowFrom || !windowTo) {
-      setFormError("请选择外部人员账号并填写数据起止日期。");
+      setFormError("请选择外部人员或员工账号并填写数据起止日期。");
       return;
     }
     setFormError("");
@@ -320,10 +353,11 @@ export function AccessUsersPage({ api, setActionResult, setGlobalError, effectiv
         </div>
         <div className="admin-inline-form" data-testid="access-audit-window">
           <h3>划定外审数据时段</h3>
-          <p className="admin-preview">给外部审计、监管开查看权限前先划定；外审账号只看得到这段时间内发生的记录。</p>
-          <select aria-label="选择外部人员账号" data-testid="audit-window-user" value={windowUserId} onChange={(event) => setWindowUserId(event.target.value)}>
+          <p className="admin-preview">给外部审计、监管开查看权限前先划定；外审账号只看得到这段时间内发生的记录，员工账号挂外审角色、模板或岗位期间生效。</p>
+          {/* 第十八批 DK 段第 613 条 613-R2（判-3 选②「全部加时段」）：员工账号挂外审期间同样按时段受限，所以员工账号也能划定；商户账号不能。 */}
+          <select aria-label="选择外部人员或员工账号" data-testid="audit-window-user" value={windowUserId} onChange={(event) => setWindowUserId(event.target.value)}>
             <option value="">选择账号</option>
-            {rows.filter((u) => u.accountType === "outsourced_vendor").map((u) => (<option key={u.id} value={u.id}>{u.username}（{shortId(u.id)}）</option>))}
+            {rows.filter((u) => u.accountType === "outsourced_vendor" || u.accountType === "staff").map((u) => (<option key={u.id} value={u.id}>{u.username}（{shortId(u.id)}）</option>))}
           </select>
           <label>数据起始日期<input type="date" data-testid="audit-window-from" value={windowFrom} onChange={(event) => setWindowFrom(event.target.value)} /></label>
           <label>数据截止日期<input type="date" data-testid="audit-window-to" value={windowTo} onChange={(event) => setWindowTo(event.target.value)} /></label>
@@ -402,6 +436,12 @@ export function AccessUsersPage({ api, setActionResult, setGlobalError, effectiv
           {
             title: "状态与权限",
             description: "员工经对应公司审批后开通账号和员工自助权限，岗位授权在批准后分配。",
+            // 606-R1（规矩 55）：外审模板的可查看数据起止日期缺一不可、起日不晚于止日，提交前提示
+            validate: () => {
+              if (!needsWindow) return null;
+              if (!newWindowFrom || !newWindowTo) return "选外部审计模板须填可查看数据起日与止日。";
+              return newWindowFrom > newWindowTo ? "可查看数据起日不能晚于止日。" : null;
+            },
             content: (
               <>
                 {accountType !== "outsourced_vendor" ? <p>注册申请提交后，请在员工档案中完成公司审批；此处不提前生成可用账号或发放权限。</p> : <>
@@ -410,8 +450,16 @@ export function AccessUsersPage({ api, setActionResult, setGlobalError, effectiv
                 </select></label>
                 <label>权限模板<select data-testid="access-user-template" value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)}>
                   <option value="">暂不赋权</option>
-                  {templates.map((template) => <option key={template.id} value={template.id}>{templateLabel(template)}</option>)}
+                  {templates.map((template) => {
+                    const names = approvalNames(template);
+                    return <option key={template.id} value={template.id} disabled={names.length > 0}>{`${templateLabel(template)}${names.length ? `（含须审批权限：${names.join("、")}）` : ""}`}</option>;
+                  })}
                 </select></label>
+                {blockedTemplates.length ? <p className="admin-preview" data-testid="access-user-template-hint">{blockedTemplates.some((template) => isAuditTemplate(template)) ? `${blockedTemplates.filter((template) => isAuditTemplate(template)).map((template) => `「${templateLabel(template)}」`).join("、")}不能在此直接套用：须先建号（暂不赋权）并在本页『划定外审数据时段』；` : ""}标「含须审批权限」的模板不能直接套用：{APPROVAL_ROUTES}</p> : null}
+                {needsWindow ? <>
+                <label>可查看数据起日<input type="date" data-testid="access-user-window-from" value={newWindowFrom} onChange={(event) => setNewWindowFrom(event.target.value)} /></label>
+                <label>可查看数据止日<input type="date" data-testid="access-user-window-to" value={newWindowTo} onChange={(event) => setNewWindowTo(event.target.value)} /></label>
+                </> : null}
                 </>}
               </>
             ),
@@ -423,7 +471,8 @@ export function AccessUsersPage({ api, setActionResult, setGlobalError, effectiv
           { label: "所属组织", value: orgDisplay(organizationId.trim() || null) },
           { label: "所属商户", value: merchantDisplay(merchantId.trim() || null) },
           { label: "初始状态", value: accountType === "outsourced_vendor" ? formatBusinessStatus(status) : "等待注册审批" },
-          { label: "权限模板", value: accountType !== "outsourced_vendor" ? "审批后自动获得员工自助权限" : (() => { const template = templates.find((t) => t.id === selectedTemplateId); return template ? templateLabel(template) : "暂不赋权"; })() },
+          { label: "权限模板", value: accountType !== "outsourced_vendor" ? "审批后自动获得员工自助权限" : (selectedTemplate ? templateLabel(selectedTemplate) : "暂不赋权") },
+          ...(needsWindow ? [{ label: "可查看数据时段", value: `${newWindowFrom}～${newWindowTo}` }] : []),
           ...(accountType === "outsourced_vendor" ? [
             { label: "授权凭据", value: consentReference.trim() || "未填写" },
             { label: "证据附件", value: evidenceAttachmentIds.trim() || "未填写" },

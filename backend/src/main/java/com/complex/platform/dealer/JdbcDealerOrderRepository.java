@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -76,7 +76,7 @@ public class JdbcDealerOrderRepository {
     }
 
     public List<DealerOrderRecord> listOrders(String dealerId) {
-        return jdbc.query("SELECT * FROM dealer_orders WHERE dealer_id = :d ORDER BY created_at DESC", Map.of("d", dealerId), this::mapOrder);
+        return jdbc.query("SELECT * FROM dealer_orders WHERE dealer_id = :d" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + " ORDER BY created_at DESC", Map.of("d", dealerId), this::mapOrder);
     }
 
     /** E-13：首付款截止已过且仍未出库付款阶段的订单。 */
@@ -280,7 +280,7 @@ public class JdbcDealerOrderRepository {
     }
 
     public List<DealerOrderOverpaymentRecord> listOverpayments(String dealerId) {
-        return jdbc.query("SELECT * FROM dealer_order_overpayments WHERE dealer_id = :d ORDER BY created_at DESC", Map.of("d", dealerId), this::mapOverpayment);
+        return jdbc.query("SELECT * FROM dealer_order_overpayments WHERE dealer_id = :d" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + " ORDER BY created_at DESC", Map.of("d", dealerId), this::mapOverpayment);
     }
 
     public Optional<DealerOrderOverpaymentRecord> lockOverpayment(String id) {

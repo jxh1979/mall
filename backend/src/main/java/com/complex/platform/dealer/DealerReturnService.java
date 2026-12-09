@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -93,7 +93,9 @@ public class DealerReturnService {
 
     public DealerReturnRecord getReturn(String returnId) {
         authorization.requirePermission(VIEW);
-        return requireReturn(returnId, VIEW);
+        DealerReturnRecord ret = requireReturn(returnId, VIEW);
+        com.complex.platform.access.AuditDataWindow.requireCovers(ret.createdAt()); // 612-R3：外审只看建立时刻在时段内的退货单
+        return ret;
     }
 
     public PageResponse<DealerReturnRecord> listReturns(String orderId) {
@@ -104,12 +106,13 @@ public class DealerReturnService {
     /** 门户 / 内部共用实现：调用方已完成权限核验，permission 只用于审计留痕。 */
     PageResponse<DealerReturnRecord> listReturns(String orderId, String permission) {
         requireOrder(orderId, permission);
-        return page(returns.listReturns(orderId));
+        return page(returns.listReturns(orderId).stream().filter(r -> com.complex.platform.access.AuditDataWindow.covers(r.createdAt())).toList()); // 612-R3：退货清单按建立时刻截
     }
 
     public PageResponse<DealerReturnLineRecord> listReturnLines(String returnId) {
         authorization.requirePermission(VIEW);
-        requireReturn(returnId, VIEW);
+        DealerReturnRecord ret = requireReturn(returnId, VIEW);
+        com.complex.platform.access.AuditDataWindow.requireCovers(ret.createdAt()); // 612-R3：退货明细行随退货单
         return page(returns.listLines(returnId));
     }
 
@@ -120,7 +123,8 @@ public class DealerReturnService {
 
     /** 门户 / 内部共用实现：调用方已完成权限核验，permission 只用于审计留痕。 */
     PageResponse<DealerInvoiceRecord> listInvoices(String orderId, String permission) {
-        requireOrder(orderId, permission);
+        DealerOrderRecord order = requireOrder(orderId, permission);
+        com.complex.platform.access.AuditDataWindow.requireCovers(order.createdAt()); // 612-R3（规矩 54）：订单发票随订单
         return page(returns.listInvoices(orderId));
     }
 

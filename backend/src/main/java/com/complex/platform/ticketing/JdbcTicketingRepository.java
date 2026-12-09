@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -466,7 +466,8 @@ class JdbcTicketingRepository implements TicketingRepository {
 
     @Override
     public List<TicketInstanceRecord> listTicketInstances() {
-        return jdbcTemplate.query(JdbcTicketingSql.ticketInstanceSelect() + " ORDER BY created_at DESC, id",
+        return jdbcTemplate.query(JdbcTicketingSql.ticketInstanceSelect() + " WHERE TRUE" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") // 612-R7：外审按建立时刻截
+                        + " ORDER BY created_at DESC, id",
                 rowMapper::mapTicketInstance);
     }
 
@@ -2094,7 +2095,8 @@ class JdbcTicketingRepository implements TicketingRepository {
 
     @Override
     public List<TicketTransferRecord> listTicketTransfers() {
-        return jdbcTemplate.query(transferSelect() + " ORDER BY created_at DESC, id", this::mapTransfer);
+        return jdbcTemplate.query(transferSelect() + " WHERE TRUE" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") // 612-R3：外审按发起时刻截
+                + " ORDER BY created_at DESC, id", this::mapTransfer);
     }
 
     private static java.time.OffsetDateTime off(java.time.Instant instant) {

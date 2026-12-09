@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -310,7 +310,7 @@ public class JdbcDealerRepository {
     }
 
     public List<DealerInquiryRecord> listInquiries(String dealerId) {
-        return jdbc.query("SELECT * FROM dealer_inquiries WHERE dealer_id = :d ORDER BY created_at DESC", Map.of("d", dealerId), this::mapInquiry);
+        return jdbc.query("SELECT * FROM dealer_inquiries WHERE dealer_id = :d" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + " ORDER BY created_at DESC", Map.of("d", dealerId), this::mapInquiry);
     }
 
     private DealerInquiryRecord mapInquiry(ResultSet rs, int i) throws SQLException {

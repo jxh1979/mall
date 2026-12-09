@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AuthorizationService;
@@ -59,7 +59,9 @@ public class DealerReturnFinancialService {
     }
     public DealerReturnFinancialRecord get(String returnId) {
         return audited("dealer.return.financial_viewed","dealer.return.financial_view_failed",DealerReturnService.VIEW,"dealer_return",returnId,null,()->{
-            var ret=requireReturn(returnId);project(ret.orderId(),DealerReturnService.VIEW);return summary(returnId);
+            var ret=requireReturn(returnId);project(ret.orderId(),DealerReturnService.VIEW);
+            com.complex.platform.access.AuditDataWindow.requireCovers(ret.createdAt()); // 612-R3：退货财务随退货单
+            return summary(returnId);
         });
     }
     // 仅供已通过当前经销商、门户开关及订单归属验证的门户服务使用。
@@ -68,7 +70,9 @@ public class DealerReturnFinancialService {
     void goodsAccepted(String orderId) {refreshInvoiceBasis(orderId);}
     public List<JdbcDealerReturnRepository.ReturnSource> returnSources(String orderId) {
         return audited("dealer.return.sources_viewed","dealer.return.sources_view_failed",DealerReturnService.VIEW,"dealer_order",orderId,null,()->{
-            project(orderId,DealerReturnService.VIEW);return returns.returnSources(orderId);
+            project(orderId,DealerReturnService.VIEW);
+            com.complex.platform.access.AuditDataWindow.requireCovers(orders.findOrder(orderId).orElseThrow().createdAt()); // 612-R3（规矩 54）：可退来源随订单
+            return returns.returnSources(orderId);
         });
     }
     @Transactional

@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.70
+文档版本：V1.71
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -17052,3 +17052,300 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 业务判断：设计推出项按操作员已答原则推出、列给操作员过目（b134-audit/derived-dj-20261209.md），本段无弹窗；「交 v1、v2 后又原样交回 v1」一类极端组合不处理。
 - 18DJ 合并前变基（2026-12-09）：本段自 上一基线 变基到 origin/main 4df6c82d；合并时 OpenAPI 共 1464 个操作（主干 1461）、info.version V1.38、决策台账 V1.70，Flyway 最新 V856（共 657 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DJ 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 3a52825c 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8245 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2322；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-09 04:50 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DK 落地位置补记（2026-12-09）：第十八批 DK 段（batch135）按 18DK 设计与控制席判定实现待开发清单第 580、604、605、606、612、613 条（外审数据时段补漏：开票按主体汇总与已超开按时段截；员工账号挂外审角色、模板或岗位期间按时段受限，可给员工账号划时段；授出外审标记的各条授予路与绑进外部审计类机构都先要划时段；经销、对接、演出、终端违规、转赠、票券实例、停车、储值、主管复核、员工考勤与派驻、授权申请各读口按时段截，经销订单与退货单的子记录随主单；员工账号页与权限模板页对非最高权限预先变灰含须审批权限的模板；新建外部协作账号选外审模板时一并划时段）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DK 落地位置补记·控制席判定（2026-12-09）：本段（第十八批 DK 段，batch135）实现待开发清单第 580、604、605、606、612、613 条，照设计 b135-audit/d9-dk.json（580-R1、613-R1、604-R1、612-R1～R6、613-R2、605-R1、606-R1，三视角质疑后定稿）。控制席按操作员已答原则与本段两问的答复对设计改了五处：①606-R1 按规矩 55（2026-12-09 弹窗，操作员选「弹窗里一并填起止日期」）：员工账号页新建外部协作账号选外部审计模板（含直接复制件）时一并填可查看数据起日与止日，提交依次建号、划定数据时段（setAuditDataWindow）、套模板，三步分别提示成败，前一步失败后一步不做并写明；模板下拉默认「暂不赋权」；提示写模板中文名（PGM:287）；②612-R3 经销订单与退货单的子记录按规矩 54（2026-12-09 弹窗，操作员选「随订单走，全部列出」）随主单：主单在时段内子记录不论哪天发生都全列，主单在时段外报 403 OUT_OF_AUDIT_DATA_WINDOW；③604-R1 补一条路：把账号绑进外部审计类机构（PartnerService.bindUserToOrg，org_category 为 external_audit）也先判时段，最高权限同判，其他类别照旧（裁决 77 推出）；④新增 612-R7：票券实例清单按建立时刻截；⑤AuditDataWindowService.set 的取当前操作人、查目标账号与跨机构范围闸挪到幂等执行体之前（范围闸放在幂等之前）。推出项按操作员已答原则推出、列给操作员过目（b135-audit/derived-dk-20261209.md）。规矩 54 与第十八批全表 229 号（应收应付付款按各自时刻截）方向相反，已另登记待开发清单第 687 条待核实，本段不改应收应付。设计旁见与不做项已另登记待开发清单第 683～687 条，并补记第 494、643 条。汇总文件由合并前脚本统一重写。
+- 18DK 落地位置补记（F1 段：第 580、613、604 条后端；本段不新增操作，本段迁移 V857（主管复核发起时刻））
+  - 580-R1
+    - 改法：开票清单的「按开票主体汇总」与「已超开」提醒按外审数据时段截，与开票清单同口径，开票期间整段落在时段内才计入。
+    - 落地位置：
+      - JdbcSettlementInvoiceRepository.summarizeBySubject，在既有 WHERE 段拼 AuditDataWindow.andPeriod（period_start、period_end）；
+      - JdbcSettlementInvoiceRepository.listOverIssued，三个分支各拼 AuditDataWindow.andPeriod（s.period_start、s.period_end）；
+      - 映射规则 listRules 是配置，照常；
+      - 经 SettlementInvoiceService.summarize 到 settlementInvoiceSummary，响应 subjects、rules、over_issued 结构不变。
+    - 依据：第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」；判-3「全部加时段」。
+    - 测试：AuditDataWindowSettlementJdbcIntegrationTests.invoiceSummaryAndOverIssuedCountOnlyInvoicePeriodsWhollyInsideWindowLikeTheList、staffWithExternalAuditRoleAndWindowGetsTheSameInvoiceSummaryAsTheExternalAuditor。
+  - 613-R1
+    - 改法：员工账号挂外部审计角色（含岗位派生）、外部审计模板（含直接复制件）期间，按划定的数据时段受限，摘掉即恢复；员工账号也能划时段。
+    - 落地位置：
+      - AuditDataWindowService.resolve 按账号类型短路：外部人员账号有时段即受限；员工账号有时段且外审标记成立才受限；其余账号类型不查库、不受限。
+      - AuditDataWindowService.marks 加两支：岗位行派生角色为外部审计角色；启用中的外部审计模板或其直接复制件的启用中套用，与有效权限同口径。
+      - AuditDataWindowService.set（setAuditDataWindow）目标放宽为外部人员或员工账号；商户等其余账号仍报 409 AUDIT_DATA_WINDOW_TARGET_INVALID，文案改「只能给外部人员账号或员工账号划定数据时段」。
+      - 按 18DK 控制席判定改动 5，set 的账号存在判定与跨组织范围闸（CROSS_ORG_FORBIDDEN）挪到幂等执行之前，同一请求编号重放不再绕过范围闸。
+      - AuditDataWindow、AuditDataWindowWebMvcConfig 类注释改为新的受限对象。
+    - 不加「挂标记没划时段即全看不到」的兜底，靠 604-R1 各授予入口先判时段。
+    - 依据：PGM:682「外部审计/监管只能查看划定的范围与时间段」；2026-12-01 判-3 操作员选②「划了哪些就给哪些，逐项放开、全部加时段」；工程规矩「范围闸放在幂等之前」。
+    - 测试：
+      - AuditDataWindowStaffMarksJdbcIntegrationTests 六例：staffWithWindowIsLimitedWhileAssignedTheExternalAuditRoleAndFreedAfterRemoval、staffWithWindowIsLimitedAfterApplyingADirectCopyOfTheExternalAuditTemplate、positionWhoseMappedRoleIsTheExternalAuditRoleLimitsTheStaff、positionWhoseMappedTemplateIsTheExternalAuditTemplateLimitsTheStaff、windowWithoutAnyExternalAuditMarkDoesNotLimitStaffAndOtherAccountTypesAreNeverLimited、externalAuditOrgVendorWithWindowIsLimitedAndPlainVendorWithoutWindowIsNot；
+      - AuditDataWindowJdbcIntegrationTests.rejectsReversedRangeMerchantTargetAndOtherProjectTargetWithoutWritingRows（由原 rejectsReversedRangeStaffTargetAndOtherProjectTargetWithoutWritingRows 拆分改名）、staffTargetCanBeWindowed、replayAfterTargetLeftTheActorsProjectIsStillRefusedByTheScopeGate。
+  - 604-R1
+    - 改法：员工单独授予（直接授出与授权申请建单）、装配角色（直接装配与角色申请建单）、定岗一族的映射角色，与套模板、临时授权、临时权限申请同口径先判数据时段；按 18DK 控制席判定改动 3，把账号绑进外部审计类机构也先判。
+    - 落地位置：
+      - AuditDataWindowService 抽出 auditTemplate、require。
+      - 新增 requireBeforeRoleGrant：授出外部审计角色、映射模板为外部审计模板或其直接复制件、或目标已带外审标记时须有时段。
+      - 新增 requireBeforeAuditOrgBind。
+      - AccessService 只在既有方法里加条件：changeUserPermissionOverrides 的授予分支、buildUserPermissionOverrideRequest（仅 user_permission_grant）、assignUserRoleDirect（先于跨项目闸与须审批闸）、buildUserRoleGrantRequest、resolvePositionGrant（改调 requireBeforeRoleGrant）。
+      - PartnerService.bindUserToOrg 在目标机构类别为 external_audit 时调 requireBeforeAuditOrgBind，其他类别照旧。
+      - 没划时段一律报 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：用户名），最高权限同判。
+    - 不判的：审批落地（applyApprovedGrant、landUserPermissionOverride）；解除显式拒绝单；外审机构管理员自建下属 createSubordinate。
+    - 契约：setUserPermissionOverrides、assignUserRole、createAccessGrantRequest、assignUserPosition、assignStaffLevel、createPositionRoleTemplate、updatePositionRoleTemplate、bindUserToPartnerOrg、setAuditDataWindow 的描述与失败码，以及 auditDataWindowRule，由契约代理补。
+    - 依据：PGM:682；第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」；规矩 3「它是可以做所有操作的……他不需要任何人批准，可以直接操作」（外审时段是数据范围，最高权限同样先划，JDK-10）；18DK 控制席判定改动 3（JDK-07 推出）。
+    - 测试：AuditDataWindowGrantPathsJdbcIntegrationTests 九例：directUserPermissionGrantToAMarkedAccountNeedsWindowFirstEvenForMaster、userPermissionGrantRequestForAMarkedAccountNeedsWindowFirst、directRoleAssignmentNeedsWindowForTheExternalAuditRoleOrForAMarkedTarget、userRoleGrantRequestNeedsWindowBeforeTheApprovalNotRequiredCheck、windowGateComesBeforeTheApprovalGateOnDirectRoleAssignment、positionWhoseMappedRoleIsTheExternalAuditRoleNeedsWindowFirst、unmarkedStaffAndFacilityVendorNeedNoWindow、approvedUserPermissionGrantLandsWithoutCheckingTheWindowAgain、bindingIntoAnExternalAuditOrgNeedsWindowFirstWhileOtherOrgsDoNot。
+- 本段不新增操作，本段迁移 V857（主管复核发起时刻）。依据统一为：PGM:682「外部审计/监管只能查看划定的范围与时间段」；判-3 操作员选②「划了哪些就给哪些」「全部加时段」；第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」。
+  - 612-R1（停车）
+    - 改动：在场与出场记录按进场时刻截；消费抵免按营业日截；车位占用照常。
+    - 落点：ParkingService.overview、ParkingCreditService.list。
+    - 测试：AuditDataWindowParkingCustomerJdbcIntegrationTests 的 parkingOverviewKeepsSessionsEnteredInsideWindowWhileOccupancyStaysCurrent、parkingCreditsKeepOnlyBusinessDatesInsideWindow。
+  - 612-R2（储值流水）
+    - 改动：流水按发生时刻截，变动后余额仍按全部流水累计。
+    - 落点：StoredValueLedgerService.query（操作 queryStoredValueLedger）。
+    - 测试：storedValueLedgerKeepsTransactionsInsideWindowButRunningBalancesCountEveryTransaction；回归 voucherInstancesStayClosedToAuditorsWithoutMerchant、temporaryGrantToExternalAuditorWithoutWindowIsStillRefused。
+  - 612-R3（经销、对接、演出、终端违规、转赠）
+    - 依据另加：规矩 54「外审点开时段内的一张单，它的付款、退款、发货签收等子记录不管哪天发生都全列，不按各自时刻截」（18DK 控制席判定改动 2）。
+    - 经销清单按建立时刻截：JdbcDealerOrderRepository.listOrders、listOverpayments，JdbcDealerRepository.listInquiries，DealerReturnService.listReturns。
+    - 随订单 requireCovers：DealerOrderService.getOrder、listLines、listPayments、listRefunds，DealerDeliveryService.get，DealerReturnService.listInvoices，DealerReturnFinancialService.returnSources。
+    - 随退货单 requireCovers：DealerReturnService.getReturn、listReturnLines，DealerReturnFinancialService.get。
+    - 对接：JdbcIntegrationRepository 的 listOrderSyncs、listUnattributedOrderSyncs、listTasks、listReconciliationDifferences 按 created_at；listReconciliationBatches 按账期整段；listVideoAnchors 按 event_time；listLedger 事件类按 created_at，device、retail_sku、video_camera、wecom_binding 台账照常（裁决 77「设备台账」）。
+    - 演出：JdbcMediaPerformanceRepository.listShows、listShowsIn 按演出日，MediaPerformanceService.getDetail 加 requireCovers。
+    - 终端违规：JdbcMdmRepository.listViolations 按发生时刻。
+    - 转赠：JdbcTicketingRepository.listTicketTransfers 按发起时刻。
+    - 测试：AuditDataWindowOtherDomainsJdbcIntegrationTests 的 dealerOrderOverpaymentAndInquiryListsKeepRecordsCreatedInsideWindow、dealerOrderChildRecordsFollowTheOrderNotTheirOwnTime、dealerReturnsListByTheirOwnTimeAndTheirChildRecordsFollowTheReturn、integrationOrderSyncsTasksAndDifferencesKeepRecordsCreatedInsideWindow、integrationReconciliationBatchesNeedTheWholePeriodInsideWindow、integrationEventLedgersFollowWindowWhileDeviceLedgerStaysAsIs、integrationVideoAnchorsKeepEventTimesInsideWindow、mediaShowsListByShowDateAndDetailOutsideWindowIsForbidden、mdmViolationsKeepOccurrencesInsideWindow、ticketTransfersAndTicketInstancesKeepRecordsCreatedInsideWindow。
+  - 612-R4（主管复核）
+    - 改动：待复核清单按发起时刻截；原单详情、审批链时段外 403。发起时刻取本段迁移 V857 新增的 supervisor_review_decisions.initiated_at（建单写入、审批办结后不变）；evaluated_at 在审批办结时被改写成办结时刻，不作发起时刻。
+    - 落点：JdbcPlatformRepository.listPendingSupervisorReviews、SupervisorReviewService.readReview、chain。
+    - 测试：supervisorReviewPendingDetailAndChainFollowTheInitiatedTime。
+  - 612-R5（员工）
+    - 改动：考勤按打卡日截；派驻按开始日截；看别人的工作手机回执按收到时刻截，本人照常；复核明细随回执。
+    - 落点：JdbcStaffRepository.listAttendanceOnPaged、StaffService.listDispatches、StaffWorkPhoneAttendanceService.events、StaffAttendanceReceiptReviewService.history。
+    - 测试：staffAttendanceDispatchesAndReceiptEventsFollowWindow。
+  - 612-R6（授权申请）
+    - 改动：授权申请清单与授权汇总按申请建立时刻截，与「近 N 天」取交集。
+    - 落点：JdbcAccessRepository.pageGrantRequests、AccessService.visibleGrantRequests。
+    - 测试：grantRequestListAndSummaryKeepRequestsCreatedInsideWindowWithinTheRecentDays。
+  - 612-R7（票券实例，18DK 控制席判定改动 4，属第 612 条「等」）
+    - 改动：票券实例清单按建立时刻截。
+    - 落点：JdbcTicketingRepository.listTicketInstances（操作 listTicketInstances）。
+    - 测试：ticketTransfersAndTicketInstancesKeepRecordsCreatedInsideWindow。
+- 18DK 落地位置补记（第三组：前端 613-R2、605-R1、606-R1）
+  - 本组增量：不新增操作，不改 schema，无迁移；后端不改。
+  - 613-R2（员工账号页划定外审数据时段可选员工账号）
+    - 改法：
+      - 员工账号页 AccessUsersPage「划定外审数据时段」区的账号下拉（audit-window-user），原来只列外部人员账号（outsourced_vendor），现在外部人员账号与员工账号（staff）都列；商户等其余账号不列。
+      - 下拉名改为「选择外部人员或员工账号」；说明句补上「员工账号挂外审角色、模板或岗位期间生效」；缺项提示改为「请选择外部人员或员工账号并填写数据起止日期。」
+      - 仍调 setAuditDataWindow，与 613-R1 的 AuditDataWindowService.set 一致。
+    - 落地位置：
+      - AccessUsersPage 的 audit-window-user 下拉与 saveAuditDataWindow；
+      - 页面矩阵 ADM-ACC-001 的 primary_actions「显示并划定外审数据时段（外部人员或员工账号）」。
+    - 依据：
+      - PGM:682「外部审计/监管只能查看划定的范围与时间段」；
+      - 判-3（2026-12-01）操作员选②「划了哪些就给哪些，逐项放开、全部加时段」。
+    - 测试：
+      - AccessUsersPage.auditWindow.test.tsx「员工账号也能选来划定时段，商户账号不在下拉里 → PUT 该员工账号的外审数据时段（613-R2）」；
+      - 既有 fillAndSubmit 改为钉 3 项（空、外部人员账号、员工账号）。
+  - 605-R1（权限模板页与员工账号页新建弹窗，对非最高权限预先禁用含须审批权限的模板）
+    - 改法：
+      - 新文件 permissionTemplateApproval.ts，放三样：
+        - approvalNamesIn：模板权限码与权限字典须审批码取交集，返回中文名 permission_name；
+        - isAuditTemplate：tpl_auditor_external，或 source_template_id 指向它；
+        - APPROVAL_ROUTES：三条路的说明句。
+      - 权限模板页 PermissionTemplatesPage：
+        - 非最高权限选中的模板含须审批权限时，「应用模板」禁用；
+        - 下方 permission-template-apply-approval-hint 显示：「该模板含须审批的权限（中文名，顿号分隔），不能直接套用：请走定岗（须审批的权限先挂起，再提『岗位高危权限释放』申请），或在授权申请里提『用户职位』『员工单独授予』申请。」
+        - 选中外部审计模板（含直接复制件）时，句首并上「外审账号须先在员工账号页『划定外审数据时段』；」。
+      - 员工账号页 AccessUsersPage：
+        - 持 access.permission.view 时按副资源容错读 listPermissions；
+        - 新建外部协作账号弹窗的模板下拉，对非最高权限禁用含须审批权限的模板，选项名后缀「（含须审批权限：中文名）」；
+        - 下方 access-user-template-hint 写同一句三条路；被禁用的模板里有外部审计模板时，句首并上「外审账号须先建号（暂不赋权）并在本页『划定外审数据时段』；」。
+      - 最高权限两页都不变灰。没有 access.permission.view、读不到字典时保持点了才提示。不给模板列表接口加字段。
+    - 落地位置：
+      - permissionTemplateApproval 的 approvalNamesIn、isAuditTemplate、APPROVAL_ROUTES；
+      - PermissionTemplatesPage「应用模板」按钮与 permission-template-apply-approval-hint；
+      - AccessUsersPage 新建弹窗的 access-user-template 下拉与 access-user-template-hint；
+      - 页面矩阵 ADM-ACC-001、ADM-ACC-002：permissions 补 access.permission.view，ADM-ACC-002 的 primary_apis 补 GET /api/v1/access/permissions，validation 补本做法。
+    - 依据：
+      - rules-decided 第 36 条（J457-07）「不让人再点撞『无权』」，第 605 条同类推法 J447-13 操作员已过目；
+      - PGM:666「以下五类权限授出前须先审批才生效」；
+      - PGM:287「界面全中文（所有终端零英文）」；
+      - 最高权限照旧直接套：rules-decided 第 3 条（2026-12-01「它是可以做所有操作的。最高权限的权力等级高过平台管理员，他不需要任何人批准，可以直接操作。」）。
+    - 测试：
+      - PermissionTemplatesPage.test.tsx：
+        - 「非最高权限选中含须审批权限的模板：提示写中文名与三条路，「应用模板」变灰」
+        - 「同一账号改选不含须审批权限的模板：没有提示，照常应用」
+        - 「最高权限选中含须审批权限的模板：不变灰，照旧直接套」
+        - 「非最高权限选中外部审计模板：提示先写须先划定外审数据时段，再接三条路」
+        - 「没有 access.permission.view 读不到权限字典：没有提示，「应用模板」照常可点（现状）」
+      - AccessUsersPage.test.tsx：
+        - 「非最高权限：含须审批权限的模板选项变灰并标出中文名，下方写明三条路（605-R1）」
+        - 「最高权限：模板下拉默认「暂不赋权」，含须审批权限的模板照常可选，建号后直接套用（605-R1、606-R1）」
+  - 606-R1（新建外部协作账号选外部审计模板一并划时段；18DK 控制席判定改动 1，推翻设计②）
+    - 改法：
+      - 新建外部协作账号弹窗选外部审计模板（含直接复制件）时，多出两个必填日期格「可查看数据起日」「可查看数据止日」。
+      - 缺一或起日晚于止日，点「下一步」就提示，不发请求；确认页列「可查看数据时段」。
+      - 提交依次：建号 → 划时段（setAuditDataWindow，与本页「划定外审数据时段」同一接口）→ 套模板（applyPermissionTemplate）。三步各自写成败，例如「账号已创建；数据时段已划定（起～止）；已应用权限模板「外部审计模板」」。
+      - 划时段失败就不套模板，写「划定数据时段失败：原因；未套用权限模板「…」」；套模板失败写「套用权限模板「…」失败：原因」。
+      - 账号照常入表，弹窗照常关闭（沿用 M038-012）。
+      - 外审模板对最高权限可选；对非最高权限仍按 605-R1：原外审模板含须审批权限，仍不可选；去掉须审批权限的复制件可选，同样走三步。
+      - 模板下拉默认改为「暂不赋权」（原来取第一项）。
+      - 套模板的成功与失败提示都显示模板中文名，不再显示模板编号。
+    - 落地位置：
+      - AccessUsersPage.createUser；
+      - 新建弹窗第三步校验、access-user-window-from 与 access-user-window-to 两格、确认页；
+      - 页面矩阵 ADM-ACC-001 的 validation。
+    - 依据：
+      - 规矩 55（JDK-16，2026-12-09 弹窗，操作员选「弹窗里一并填起止日期」）「新建外审账号一次办完：新建外部协作账号弹窗选外审模板时一并填数据起止日期，提交时依次建号、划时段、套模板，三步分别提示成败」；
+      - 第十八批裁决 77「开外审权限必须划定数据起止日期」；
+      - PGM:287「界面全中文（所有终端零英文）」。
+    - 测试：
+      - AccessUsersPage.test.tsx：
+        - 「最高权限选外部审计模板：弹窗多出数据起止日期，提交依次建号、划时段、套模板，结果逐步写清并显示模板中文名（606-R1）」
+        - 「非最高权限选外审模板的复制件（不含须审批权限）也一并划时段；划时段失败就不套模板并写明（606-R1）」
+        - 「选外部审计模板但起止日期缺一或起日晚于止日：提交前提示，不发写请求（606-R1）」
+        - 上面 605-R1 的「最高权限：模板下拉默认「暂不赋权」…」一条
+      - 改既有 M038-012「账号 POST 成功、套模板 403…（198-R5）」：失败提示写模板中文名，不含模板编号。
+- 【18DK 落地位置补记·契约】本段不新增操作，不改 schema、权限码、审计事件；本段迁移 V857（主管复核发起时刻）。openapi-p0.yaml 与 .json 两份同值、就地改。
+  1. 580-R1
+  - 改法与落地位置：settlementInvoiceSummary 的说明补「外审数据时段生效的账号：主体汇总与 over_issued 只计开票期间整段落在时段内的条目，与开票清单同口径；映射规则 rules 照常」。x-contract-rules.auditDataWindowRule「已承载」补「开票按主体汇总与已超开（开票期间整段）」。
+  - 代码：JdbcSettlementInvoiceRepository.summarizeBySubject、listOverIssued 拼 AuditDataWindow.andPeriod。
+  - 依据：第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」。
+  - 测试：AuditDataWindowSettlementJdbcIntegrationTests。
+  2. 613-R1
+  - auditDataWindowRule 生效对象改为外部人员账号，以及已划时段、挂外审角色、模板或岗位期间的员工账号（外部审计角色含岗位派生，外部审计模板含直接复制件，摘掉即恢复）；不受限的改为「平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号」。
+  - setAuditDataWindow 说明：目标改为外部人员账号或员工账号；409 AUDIT_DATA_WINDOW_TARGET_INVALID 文案改为「只能给外部人员账号或员工账号划定数据时段」；补「账号存在与范围（CROSS_ORG_FORBIDDEN）两闸在幂等重放与日期校验之前判」（控制席判定改动 5）。
+  - 7 处外审标记定义改为「归属外部审计类外部机构，或装配了外部审计角色（含岗位派生），或套用了外部审计模板（含直接复制件）」，涉及 applyPermissionTemplate、createTemporaryGrant、assignStaffLevel、createPositionRoleTemplate、updatePositionRoleTemplate、assignUserPosition、createAccessGrantRequest。
+  - 代码：AuditDataWindowService.resolve、set、marks。
+  - 依据：PGM:682「外部审计/监管只能查看划定的范围与时间段」；判-3 操作员选②「划了哪些就给哪些，逐项放开、全部加时段」。
+  - 测试：AuditDataWindowStaffMarksJdbcIntegrationTests、AuditDataWindowJdbcIntegrationTests。
+  3. 604-R1
+  - setUserPermissionOverrides：说明补「effect=grant 时，目标带外审标记而未划时段 409 AUDIT_DATA_WINDOW_REQUIRED；在未登记码判定之后、只临时持有与须审批闸之前判；最高权限同判」；x-failure-codes 补 AUDIT_DATA_WINDOW_REQUIRED。
+  - assignUserRole：说明补「装配外部审计角色，或目标带外审标记时须已划时段，否则 409；在跨项目与须审批闸之前判；user_role 申请获批后的落地不判」。没有新开 x-failure-codes 块。
+  - createAccessGrantRequest：说明补 user_permission_grant、user_role 建单判时段，user_position 映射角色同判。
+  - assignUserPosition、assignStaffLevel、createPositionRoleTemplate、updatePositionRoleTemplate：说明补「岗位映射的角色是外部审计角色时同样须先划时段」。
+  - setAuditDataWindow：「见…的 AUDIT_DATA_WINDOW_REQUIRED」那串补 setUserPermissionOverrides、assignUserRole、bindUserToPartnerOrg。
+  - bindUserToPartnerOrg（控制席判定改动 3）：说明补「目标机构 org_category 为 external_audit 时，被绑账号须已划时段，否则 409 AUDIT_DATA_WINDOW_REQUIRED；最高权限同判；其他类别机构照旧」；新开 x-failure-codes，含 AUDIT_DATA_WINDOW_REQUIRED。
+  - 代码：AuditDataWindowService.requireBeforeGrant、requireBeforeRoleGrant、requireBeforeAuditOrgBind；AccessService.assignUserRoleDirect、changeUserPermissionOverrides、buildUserPermissionOverrideRequest、buildUserRoleGrantRequest、resolvePositionGrant；PartnerService.bindUserToOrg。
+  - 依据：第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」；规矩 3（最高权限业务校验照过，时段是数据范围不是审批，JDK-10）。
+  - 测试：AuditDataWindowGrantPathsJdbcIntegrationTests。
+  4. 612-R1
+  - getParkingOverview：停车记录按 entered_at 截，车位占用照常。listParkingCredits：按 business_date 截。auditDataWindowRule「已承载」补停车记录、停车消费抵免。
+  - 代码：ParkingService、ParkingCreditService 既有 SQL。
+  - 依据：裁决 77。
+  - 测试：AuditDataWindowParkingCustomerJdbcIntegrationTests。
+  5. 612-R2
+  - queryStoredValueLedger：流水按 created_at 截，principal_after_cent、bonus_after_cent 仍按该卡全部流水累计。「已承载」补储值流水。
+  - 代码：StoredValueLedgerService。
+  - 依据：裁决 77。
+  - 测试：AuditDataWindowParkingCustomerJdbcIntegrationTests。
+  6. 612-R3
+  - 明细口 x-failure-codes 补 OUT_OF_AUDIT_DATA_WINDOW：
+    - 随订单建立时刻（规矩 54：订单在时段内，子记录全列不另截）：getDealerOrder、listDealerOrderLines、listDealerOrderPayments、listDealerOrderRefunds、getDealerDelivery、listDealerInvoices、getDealerReturnSources；
+    - 随退货单建立时刻：getDealerReturn、listDealerReturnLines、getDealerReturnFinancial；
+    - getMediaPerformanceShow：按演出日。
+  - 清单说明写截法：
+    - created_at：listDealerOrders、listDealerOverpayments、listDealerInquiries、listDealerReturns、listIntegrationOrderSyncs、listIntegrationUnattributedOrderSyncs、listIntegrationRetryTasks、listIntegrationCompensationTasks、listIntegrationReconciliationDifferences、listIntegrationDeviceEvents、listIntegrationOfflineSyncBatches、listRobotTaskEvents、listRobotTasks、listVoucherVerifications、listWecomConversations、listWecomMessages、listIntegrationWecomRiskHits、listTicketTransfers；
+    - listIntegrationReconciliationBatches：账期整段；
+    - listIntegrationVideoAnchors：event_time；
+    - listMediaPerformanceShows：show_date；
+    - listMdmPolicyViolations：occurred_at；
+    - 照常：listIntegrationDevices、listIntegrationRetailSkus、listVideoCameras、listWecomBindings。
+  - 「已承载」逐口补上。
+  - 代码：DealerOrderService、DealerReturnService、DealerDeliveryService、DealerReturnFinancialService、JdbcDealerOrderRepository、JdbcDealerRepository、JdbcIntegrationRepository、JdbcMediaPerformanceRepository、MediaPerformanceService、JdbcMdmRepository、JdbcTicketingRepository.listTicketTransfers。
+  - 依据：裁决 77；规矩 54（2026-12-09 弹窗，JDK-21）。
+  - 测试：AuditDataWindowOtherDomainsJdbcIntegrationTests。
+  7. 612-R7
+  - listTicketInstances：说明补「按建立时刻 created_at 截」；「已承载」补票券实例。
+  - 代码：JdbcTicketingRepository.listTicketInstances。
+  - 依据：裁决 77（第 612 条「等」）。
+  - 测试：AuditDataWindowOtherDomainsJdbcIntegrationTests。
+  8. 612-R4
+  - listPendingSupervisorReviews：按发起时刻（复核单建立时刻，审批办结后不变；本段迁移 V857 的 initiated_at）截，时段外发起、至今未批的也不列。
+  - readSupervisorReviewOriginal、getSupervisorReviewChain：时段外 403 OUT_OF_AUDIT_DATA_WINDOW，x-failure-codes 补该码。
+  - listSupervisorReviewPolicies、listApprovalDeadlines：配置资料照常。
+  - 代码：JdbcPlatformRepository.listPendingSupervisorReviews；SupervisorReviewService 的 readReview、chain。
+  - 依据：裁决 77。
+  - 测试：AuditDataWindowOtherDomainsJdbcIntegrationTests。
+  9. 612-R5
+  - listStaffAttendance：按 punched_at（北京日期）截。listStaffDispatches：按 start_date 截。listStaffPhoneReceipts：看他人按 received_at 截，看本人照常。
+  - listStaffAttendanceReceiptReviews：看他人时回执在时段外 403，x-failure-codes 补 OUT_OF_AUDIT_DATA_WINDOW。
+  - 代码：JdbcStaffRepository、StaffService.listDispatches、StaffWorkPhoneAttendanceService、StaffAttendanceReceiptReviewService。
+  - 依据：裁决 77。
+  - 测试：AuditDataWindowOtherDomainsJdbcIntegrationTests。
+  10. 612-R6
+  - listAccessGrantRequests、getAccessGrantSummary：按建立时刻截，与 window_days 取交集。
+  - 代码：JdbcAccessRepository 授权申请分页 SQL；AccessService.visibleGrantRequests。
+  - 依据：裁决 77。
+  - 测试：AuditDataWindowOtherDomainsJdbcIntegrationTests。
+  11. 606-R1
+  - setAuditDataWindow 说明补：员工账号页新建外部协作账号弹窗选外审模板（含直接复制件）时一并填起止日期，提交依次建号、调本操作划时段、套模板（applyPermissionTemplate），三步分别提示成败。
+  - 依据：规矩 55（2026-12-09 弹窗，操作员选「弹窗里一并填起止日期」）。
+  - 测试：前端 AccessUsersPage.test.tsx。
+  12. 605-R1、613-R2：不涉契约改动。
+- 18DK 汇合段 J：
+  e2e 改动：
+  - 用例：tests/e2e/full-admin-mvp.spec.ts 的 ADM-MVP-02「account and permission template workflows are actionable」。
+  - 改法：在新建外部协作账号那一步，「下一步」之前补一步，在模板下拉（access-user-template）里显式选 mock 模板 template-basic。
+  - 原因：第 606 条 606-R1（规矩 55）把 AccessUsersPage.createUser 所在新建弹窗的模板下拉默认改为「暂不赋权」。
+  - 原断言「创建员工并赋权」不变，用例意图不变。
+  - 其余后台 e2e 不受影响：mock 权限字典没有须审批标记，权限模板页「应用模板」照常可点。
+  - 本段改动的页面（员工账号页、权限模板页）没有视觉基线，没有重拍截图。
+  门禁结论（160 镜像）：
+  - 后端全量（删 target 后 --fresh）0 红。
+  - 前端 typecheck 与 vitest 全量 0 红。
+  - 客人三个工作区（customer-app、customer-miniapp、customer-core）单测全绿。
+  - Android 员工端 gradle test 全绿，android-app 编译通过。
+  - chromium 后台五份 spec 全过。
+  - 四份生成物（操作验收矩阵、契约闭合附录、数据隔离规格、领域归属范围表）重生成后与工作树一致。
+  - verify:p0-contract 全过。
+  - yaml 与 json 深比较一致。
+  - 本段不新增操作，本段迁移 V857（主管复核发起时刻）。只改了既有操作的说明与 x-failure-codes，以及 x-contract-rules.auditDataWindowRule；components 没改。
+  - git diff --check 通过。
+- 18DK 落地位置补记·文档组（D-docs）：按 F1、F2、F3、K 各段文档要点与现码，就地改两份文档，各升一版，不新增业务规则；本段不新增操作，本段迁移 V857（主管复核发起时刻）。
+  - platform-governance-prd-v0.1.md
+    - §4 角色边界补充「审计人员」条的实现现状段：
+      - 可划时段的账号改为外部人员账号或员工账号（setAuditDataWindow；其余账号 409 AUDIT_DATA_WINDOW_TARGET_INVALID「只能给外部人员账号或员工账号划定数据时段」；范围闸先于幂等，AuditDataWindowService.set）。
+      - 受限对象补「已划时段、挂外审角色、模板或岗位期间的员工账号，摘掉即恢复」；不受限的改为未挂外审的员工（AuditDataWindowService.resolve、marks；613-R1、613-R2）。
+      - 补新建外部协作账号弹窗选外审模板时依次建号、划时段、套模板，三步分别提示成败，模板下拉默认暂不赋权（AccessUsersPage.createUser；606-R1）。
+      - 判时段的路补员工单独授予（直接与 user_permission_grant 申请）、装配角色（直接与 user_role 申请）、映射角色是外部审计角色的定岗一族、绑进外部审计类合作方机构。最高权限同判，获批落地与解除显式拒绝不判（AuditDataWindowService.requireBeforeGrant、requireBeforeRoleGrant、requireBeforeAuditOrgBind；AccessService、PartnerService.bindUserToOrg；604-R1 与控制席判定改动 3）。外审标记定义补岗位派生与外审模板（含直接复制件）。
+      - 已承载补开票按主体汇总与已超开（settlementInvoiceSummary；JdbcSettlementInvoiceRepository.summarizeBySubject、listOverIssued；580-R1）与 612-R1～R7 各口截法，经销子记录随订单（规矩 54）。企微风险命中分两个入口：对接域 listIntegrationWecomRiskHits 按建立时刻截，列入已承载；合规页 listWecomRiskHits 先过平台合规范围闸，对外部人员账号本就 403，仍在「本就 403」清单。
+    - §12 第 14 条 AUD-011 补记补 605-R1：权限模板页与新建外部协作账号弹窗对非最高权限预先禁用含须审批权限的模板，写明中文名与三条路；外审模板先提示划时段；读不到权限字典时仍点了才提示（PermissionTemplatesPage、AccessUsersPage、permissionTemplateApproval.isAuditTemplate、approvalNamesIn）。
+    - 变更日志加一行。
+  - data-isolation-and-tenant-scope-security-spec-v0.1.md §10「审计人员」行：补「对外部人员账号与挂外审角色、模板或岗位期间的员工账号生效」（613-R1），「已按时段过滤」补 580-R1 与 612 新增各口。
+  - 依据：PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期」「各清单、明细、导出只看得到这段时间发生的记录」；判-3 选②「划了哪些就给哪些，逐项放开、全部加时段」；规矩 54、55；规矩 36「不让人再点撞『无权』」；PGM:666；PGM:287。
+  - 页面矩阵 ADM-ACC-001、ADM-ACC-002 由 F3 段改，文档组核过未再改。
+  - 验证：node tools/verify-full-admin-page-matrix.mjs 通过；npm run verify:data-isolation-spec 同步；git diff --check 通过。测试名：无（本组只改文档）。
+- 18DK 收尾修复（FX-backend）。
+  本段增量：本段迁移 V857（V857__supervisor_review_initiated_at），不新增操作。
+  - 迁移 V857：supervisor_review_decisions 新增 initiated_at「发起时刻」列（建单写入、审批办结后不变，DEFAULT now()，既有行取 evaluated_at）。
+  - 写入：JdbcPlatformRepository.saveSupervisorReview 的 INSERT 写 initiated_at，取当次 evaluated_at；ON CONFLICT DO UPDATE 不碰这一列。
+  - 读侧：
+    - 新类 governance.review.SupervisorReviewInitiatedAt.requireCovers(reviewId)：有外审时段时按 initiated_at 判。
+    - SupervisorReviewService.chain 和 SupervisorReviewService.readReview 改调它，service 只加一个注入字段。
+    - JdbcPlatformRepository.listPendingSupervisorReviews 的时段条件改用 initiated_at。
+  - 经销（612-R3，规矩 54）：DealerCounterpartyConfirmationService.list 在 scoped 之后按订单 createdAt 判时段。
+  - 测试 AuditDataWindowOtherDomainsJdbcIntegrationTests：
+    - 新增 supervisorReviewDetailAndChainKeepTheInitiatedTimeAfterTheDecision，配辅助方法 decidedReview。
+    - dealerOrderChildRecordsFollowTheOrderNotTheirOwnTime 的子口清单补了 /counterparty-confirmations。
+    - supervisorReviewPendingDetailAndChainFollowTheInitiatedTime 的夹具显式写 initiated_at。
+  - 契约（openapi-p0 yaml 与 json）：
+    - readSupervisorReviewOriginal、getSupervisorReviewChain、listPendingSupervisorReviews 与 x-contract-rules.auditDataWindowRule 里的「发起时刻 evaluated_at」改为「发起时刻（复核单建立时刻，审批办结后不变）」。
+    - listDealerCounterpartyConfirmations 补了随订单判时段的说明和 x-failure-codes OUT_OF_AUDIT_DATA_WINDOW；auditDataWindowRule 的订单随附清单补了「对方确认留证」。
+    - setAuditDataWindow 的路径参数 user_id 和 schema AuditDataWindowRecord.user_id 的说明改为「外部人员账号或员工账号 id」。
+  - 生成物：data-isolation spec 按 V857 重生成。
+- 18DK 收尾复核 FX-tests 补记（只补测试，主代码不改，本组不新增操作、不加迁移）：
+  - 580-R1：AuditDataWindowSettlementJdbcIntegrationTests 新增 overIssuedFromMediaPerformanceLedgerRowsAndLedgerGroupsAlsoNeedInvoicePeriodsWhollyInsideWindow，与助手 arApItem、crossWindowEndInvoiceItem，钉 JdbcSettlementInvoiceRepository.listOverIssued 第二支（传媒演出结算台账行，ar_ap_item_id）与第三支（JdbcLedgerInvoiceRepository.GROUPS_SQL 停车抵免成本组 pcc，ledger_group_key）的 AuditDataWindow.andPeriod。开票期间跨时段止日的已超开，外审在 settlementInvoiceSummary 的 over_issued 里看不到，同权限员工看得到。
+  - 604-R1：AuditDataWindowGrantPathsJdbcIntegrationTests 新增 windowGateComesBeforeTheApprovalGateOnDirectUserPermissionGrant，钉 AccessService.changeUserPermissionOverrides 里 AuditDataWindowService.requireBeforeGrant 先于 requireGrantApprovalIfNeeded：经 setUserPermissionOverrides 直接授须审批码，没划时段得 409 AUDIT_DATA_WINDOW_REQUIRED，划时段后得 403 GRANT_REQUIRES_APPROVAL。
+  - 613-R1：AuditDataWindowStaffMarksJdbcIntegrationTests.staffWithWindowIsLimitedAfterApplyingADirectCopyOfTheExternalAuditTemplate 末尾补「摘掉即恢复」，钉 AuditDataWindowService.marks 模板一支的套用 status 与模板 status 两个条件：applyPermissionTemplate 套外审模板复制件后，撤销套用、或把模板停用，员工在 listSettlementTransactions 恢复看全部。
+  - 变异：分别删 listOverIssued 第二、三支的 andPeriod，把 requireBeforeGrant 挪到须审批闸之后，删 marks 的 p.status、t.status；每个都只让对应用例断言见红，复原后全绿。
+- 18DK 收尾复核修正（FX-front-docs）。
+  606-R1 更正：AccessUsersPage 新建外部协作账号弹窗的 access-user-template-hint 不再泛指「外审账号须先建号（暂不赋权）」。现在只在变灰模板里有外审模板（isAuditTemplate）时，按 blockedTemplates 中外审模板的中文名（templateLabel）拼成「「外部审计模板」不能在此直接套用：须先建号（暂不赋权）并在本页『划定外审数据时段』；」，后面照旧接 APPROVAL_ROUTES 三条路。可选的外审复制件仍按规矩 55 在弹窗里一并填起止日期，依次调 createAccessUser、setAuditDataWindow、applyPermissionTemplate。只改原有表达式，没有新增方法体。用例：AccessUsersPage.test.tsx 中「非最高权限：含须审批权限的模板选项变灰并标出中文名，下方写明三条路；有可选的外审复制件时，外审句只点名被变灰的外部审计模板（605-R1、606-R1）」。
+  18DK 补记更正：文档组补记原写「企微风险命中（listIntegrationWecomRiskHits）从『本就 403』清单移出」，把两个入口混成了一个，已在原处改正。对接域企微风险命中 listIntegrationWecomRiskHits（JdbcIntegrationRepository.listLedger）按建立时刻截，已承载；合规页企微风险命中 listWecomRiskHits（ComplianceController.listWecomRiskHits，先过 AuthorizationService.requirePlatformComplianceScope）对外部人员账号仍本就 403，本段未改。PRD §4 审计人员现状段、修订记录行和 html-prd-coverage.csv 的 PGM-0095 已按此分开写名。
+  主管复核按发起时刻（复核单建立时刻，审批办结后不变）截时段，PRD §4 与 PGM-0095 已统一用这个说法（涉及 readSupervisorReviewOriginal、getSupervisorReviewChain、listPendingSupervisorReviews）。
+  经销订单的对方确认留证（listDealerCounterpartyConfirmations）随订单建立时刻判时段，PRD §4 与 PGM-0095 已把它列进「随订单」的子记录，PGM-0095 代码位置补 DealerCounterpartyConfirmationService。
+  本组不新增操作，没有迁移。
+- 18DK 复核（2026-12-09）：实现完成后另派收尾六视角复核（时段核心、各读口、前端、跨域回归、测试质量、依据文档与范围），每条意见派反驳人核实；修复后再派两视角复核，逐条派反驳人。
+  - 收尾复核意见 12 条，反驳不倒 9 条（去重 8 条）、驳回 3 条（传媒待结算计数未按时段截两条、「划时段成功套模板失败」组合用例），无待裁。成立的 8 条：主管复核原件与审批链按 evaluated_at 判发起时刻、办结时被改写（新增迁移 V857 initiated_at，建单写入、办结不变，先红后绿）；经销订单「对方确认留证」子清单未随订单判时段（已补，先红后绿）；setAuditDataWindow 与 AuditDataWindowRecord 的 user_id 说明漏了员工账号；员工账号页新建弹窗提示句沿用被规矩 55 推翻的旧写法；580 已超开第二、三支、员工单独授予时段闸先于审批闸、外审模板摘掉即恢复三处没有用例钉住（已补，变异下断言失败）；PRD §4 把合规页与对接两个企微风险命中入口混成一个（已分开写）。
+  - 修复后两视角复核意见 0 条。因本段新增迁移 V857，本段先前写的「无迁移」七处同批改为「本段迁移 V857（主管复核发起时刻）」。
+  - 门禁（2026-12-09 修复后在 420a5f130 基线上全量重跑）：后端先删 target 再 --fresh 全量 8285 条 0 红、迁到 V857（共 658 个）；前端根 typecheck 0 错、apps/web vitest 2454 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 33 条全过；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；yaml 与 json 深比较一致，操作数 1464 不变；git diff --check 干净。
+  - 业务判断：设计推出项按操作员已答原则推出、列给操作员过目（b135-audit/derived-dk-20261209.md）；两处推不出的弹窗问过操作员，记为规矩 54（子记录随主单走）与规矩 55（新建外审账号一次办完）。
+- 18DK 合并前变基（2026-12-09）：本段自 上一基线 变基到 origin/main 420a5f13；合并时 OpenAPI 共 1464 个操作（主干 1464）、info.version V1.39、决策台账 V1.71，Flyway 最新 V857（共 658 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DK 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 0e753890 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8285 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2333；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-09 09:47 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

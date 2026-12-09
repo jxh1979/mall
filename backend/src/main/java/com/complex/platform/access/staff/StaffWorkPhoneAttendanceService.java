@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.AccessRepository;
@@ -285,6 +285,7 @@ public class StaffWorkPhoneAttendanceService {
             // 第十八批 AB 段复核意见（第 191 条）：经派驻放行只列事件所在设备属于本商户的
             var result=jdbc.query("SELECT * FROM staff_work_phone_events WHERE user_id=:user"
                     +" AND (CAST(:merchant AS VARCHAR) IS NULL OR device_id IN (SELECT device_id FROM terminal_devices WHERE merchant_id=:merchant))"
+                    +(target.equals(auth.currentActor().id())?"":com.complex.platform.access.AuditDataWindow.andInstant("received_at")) // 612-R5：看别人的回执按收到时刻截，本人照常
                     +" ORDER BY received_at DESC,id",new MapSqlParameterSource("user",target).addValue("merchant",dispatchMerchant),this::mapEvent);
             audit.recordSuccess("staff.attendance.receipts_viewed","staff.attendance.view","staff",target,null,null,Map.of("count",result.size()));
             return result;

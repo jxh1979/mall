@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.38
+  version: V1.39
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -201,7 +201,7 @@ paths:
         - access
       operationId: applyPermissionTemplate
       summary: 应用权限模板
-      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：所套模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external）时，各目标账号须已划定外审数据时段（见 setAuditDataWindow），缺的逐个列出用户名，409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不套用；在模板可套给目标的判定之后、写套用行之前判。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：模板含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人套用的（含外部审计模板 tpl_auditor_external）不经审批、直接生效，外审数据时段、授出不超本人权限等其余闸照旧。
+      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：所套模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，各目标账号须已划定外审数据时段（见 setAuditDataWindow），缺的逐个列出用户名，409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不套用；在模板可套给目标的判定之后、写套用行之前判。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：模板含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人套用的（含外部审计模板 tpl_auditor_external）不经审批、直接生效，外审数据时段、授出不超本人权限等其余闸照旧。
       x-permission: access.permission_template.apply
       x-data-scope: project
       x-terminal-allowed:
@@ -435,7 +435,7 @@ paths:
         - access
       operationId: createTemporaryGrant
       summary: 临时授权
-      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external）而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不发授权；在目标账号范围判定之后判。临时权限申请审批通过后的落地不再判（建单时已判，见 createAccessGrantRequest）。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所授权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人发起的除外，不经审批、直接生效。
+      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不发授权；在目标账号范围判定之后判。临时权限申请审批通过后的落地不再判（建单时已判，见 createAccessGrantRequest）。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所授权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人发起的除外，不经审批、直接生效。
       x-permission: access.temporary_grant.create
       x-data-scope: project
       x-terminal-allowed:
@@ -586,7 +586,7 @@ paths:
         - access
       operationId: setAuditDataWindow
       summary: 划定外审数据时段
-      description: 第十八批 BX 段第 372 条 372-R1（PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：给外部人员账号（account_type 为 outsourced_vendor）划定或改划外审数据时段 data_from～data_to（北京时间自然日，起止两端都含）。划定后该账号在已承载的清单、明细与导出里只看得到时段内发生的记录（口径见 x-contract-rules 的 auditDataWindowRule）；给外部审计账号开查看权限前须先划定（见 applyPermissionTemplate、assignUserPosition、assignStaffLevel、createTemporaryGrant、createAccessGrantRequest、createPositionRoleTemplate、updatePositionRoleTemplate 的 AUDIT_DATA_WINDOW_REQUIRED）。可改划，改前改后值留痕；不提供删除或清空。门禁 access.user.manage（缺 403 PERMISSION_DENIED）；缺幂等键 400 VALIDATION_FAILED；data_from、data_to 缺任一 400 VALIDATION_FAILED（必须划定数据起止日期），起始日期晚于截止日期 400 VALIDATION_FAILED（数据起始日期不能晚于截止日期）；账号不存在 404 USER_NOT_FOUND；目标不是外部人员账号 409 AUDIT_DATA_WINDOW_TARGET_INVALID（只能给外部人员账号划定数据时段）；目标账号不在操作人按 access.user.manage 可触及的范围内 403 CROSS_ORG_FORBIDDEN（不能操作其他组织的用户）。响应 data 为 user_id、data_from、data_to。同一幂等键重发返回首次结果。成功留痕 access.audit_data_window.set（metadata 带 data_from、data_to 与改前的 data_from_before、data_to_before，首次划定改前值为空串）；任一步失败留痕 access.audit_data_window.set_failed。
+      description: 第十八批 BX 段第 372 条 372-R1（PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：给外部人员账号（account_type 为 outsourced_vendor）或员工账号（account_type 为 staff，挂外审角色、模板或岗位期间生效；第十八批 DK 段第 613 条 613-R1）划定或改划外审数据时段 data_from～data_to（北京时间自然日，起止两端都含）。划定后该账号在已承载的清单、明细与导出里只看得到时段内发生的记录（口径见 x-contract-rules 的 auditDataWindowRule）；给外部审计账号开查看权限前须先划定（见 applyPermissionTemplate、assignUserPosition、assignStaffLevel、createTemporaryGrant、createAccessGrantRequest、createPositionRoleTemplate、updatePositionRoleTemplate、setUserPermissionOverrides、assignUserRole、bindUserToPartnerOrg 的 AUDIT_DATA_WINDOW_REQUIRED）。可改划，改前改后值留痕；不提供删除或清空。门禁 access.user.manage（缺 403 PERMISSION_DENIED）；缺幂等键 400 VALIDATION_FAILED；data_from、data_to 缺任一 400 VALIDATION_FAILED（必须划定数据起止日期），起始日期晚于截止日期 400 VALIDATION_FAILED（数据起始日期不能晚于截止日期）；账号不存在 404 USER_NOT_FOUND；目标既不是外部人员账号也不是员工账号 409 AUDIT_DATA_WINDOW_TARGET_INVALID（只能给外部人员账号或员工账号划定数据时段）；目标账号不在操作人按 access.user.manage 可触及的范围内 403 CROSS_ORG_FORBIDDEN（不能操作其他组织的用户）；账号存在与范围两闸在幂等重放与日期校验之前判，同一幂等键重发也先过这两闸。响应 data 为 user_id、data_from、data_to。同一幂等键重发返回首次结果。成功留痕 access.audit_data_window.set（metadata 带 data_from、data_to 与改前的 data_from_before、data_to_before，首次划定改前值为空串）；任一步失败留痕 access.audit_data_window.set_failed。第十八批 DK 段第 606 条 606-R1（规矩 55）：员工账号页「新建外部协作账号」弹窗选外部审计模板（含直接复制件）时一并填数据起止日期，提交时依次建号、调本操作划定时段、套模板（applyPermissionTemplate），三步分别提示成败，前一步失败后一步不做。
       x-permission: access.user.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -605,7 +605,7 @@ paths:
         - name: user_id
           in: path
           required: true
-          description: 要划定数据时段的外部人员账号 id。
+          description: 要划定数据时段的外部人员账号或员工账号 id。
           schema:
             type: string
             maxLength: 64
@@ -6307,7 +6307,7 @@ paths:
         - integration
       operationId: listIntegrationCompensationTasks
       summary: 查询第三方集成补偿任务
-      description: 用于查询第三方集成补偿任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询第三方集成补偿任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -6409,7 +6409,7 @@ paths:
         - integration
       operationId: listIntegrationDevices
       summary: 查询第三方集成设备
-      description: 用于查询第三方集成设备。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询第三方集成设备。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -6431,7 +6431,7 @@ paths:
         - integration
       operationId: listIntegrationDeviceEvents
       summary: 查询第三方集成设备事件
-      description: 用于查询第三方集成设备事件。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询第三方集成设备事件。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -6453,7 +6453,7 @@ paths:
         - integration
       operationId: listIntegrationOfflineSyncBatches
       summary: 查询第三方集成离线批次
-      description: 用于查询第三方集成离线批次。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询第三方集成离线批次。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -6475,7 +6475,7 @@ paths:
         - integration
       operationId: listIntegrationOrderSyncs
       summary: 查询第三方集成订单syncs
-      description: 用于查询第三方集成订单syncs。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询第三方集成订单syncs。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -6589,7 +6589,7 @@ paths:
         - integration
       operationId: listIntegrationUnattributedOrderSyncs
       summary: "未归属商户的第三方回流订单"
-      description: "第十八批 AE 段第 201 条 201-R6（照现码补契约）：运营视图：列出还没落到商户的第三方回流订单（sync_type=order 且商户为空：没带门店号或门店号未映射，或回流自带的商户号在系统里查不到），按回流时间倒序最多 200 条，供人工补登渠道门店映射。无 integration.order_sync.view 权限 403 PERMISSION_DENIED。"
+      description: "第十八批 AE 段第 201 条 201-R6（照现码补契约）：运营视图：列出还没落到商户的第三方回流订单（sync_type=order 且商户为空：没带门店号或门店号未映射，或回流自带的商户号在系统里查不到），按回流时间倒序最多 200 条，供人工补登渠道门店映射。无 integration.order_sync.view 权限 403 PERMISSION_DENIED。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。"
       x-auth-context: staff-token
       x-permission: integration.order_sync.view
       x-data-scope: platform
@@ -6762,7 +6762,7 @@ paths:
         - integration
       operationId: listIntegrationRetailSkus
       summary: 查询第三方集成零售SKU
-      description: 用于查询第三方集成零售SKU。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询第三方集成零售SKU。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -6815,8 +6815,7 @@ paths:
         - integration
       operationId: listIntegrationVideoAnchors
       summary: 调阅视频点位时间锚点（敏感，写调阅审计）
-      description: R5 T14：视频点位+时间锚点调阅。敏感操作需权限 integration.video.view，逐条写 integration_video_access_audits（viewer +
-        approval_ref）。clip_index_ref 留空待厂商监控片段索引接入。
+      description: R5 T14：视频点位+时间锚点调阅。敏感操作需权限 integration.video.view，逐条写 integration_video_access_audits（viewer + approval_ref）。clip_index_ref 留空待厂商监控片段索引接入。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列事件时刻 event_time 在时段内的锚点。
       x-permission: integration.video.view
       x-data-scope: project
       x-terminal-allowed:
@@ -6897,7 +6896,7 @@ paths:
         - integration
       operationId: listIntegrationRetryTasks
       summary: 查询第三方集成retry任务
-      description: 用于查询第三方集成retry任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询第三方集成retry任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -6999,7 +6998,7 @@ paths:
         - integration
       operationId: listRobotTaskEvents
       summary: 查询机器人task事件
-      description: 用于查询机器人task事件。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询机器人task事件。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7021,7 +7020,7 @@ paths:
         - integration
       operationId: listRobotTasks
       summary: 查询机器人任务
-      description: 用于查询机器人任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询机器人任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7043,7 +7042,7 @@ paths:
         - integration
       operationId: listVideoCameras
       summary: 查询视频摄像头
-      description: 用于查询视频摄像头。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询视频摄像头。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7065,7 +7064,7 @@ paths:
         - integration
       operationId: listVoucherVerifications
       summary: 查询券核销记录
-      description: 用于查询券核销记录。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询券核销记录。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7087,7 +7086,7 @@ paths:
         - integration
       operationId: listWecomBindings
       summary: 查询企业微信绑定
-      description: 用于查询企业微信绑定。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询企业微信绑定。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7109,7 +7108,7 @@ paths:
         - integration
       operationId: listWecomConversations
       summary: 查询企业微信会话
-      description: 用于查询企业微信会话。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询企业微信会话。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7131,7 +7130,7 @@ paths:
         - integration
       operationId: listWecomMessages
       summary: 查询企业微信消息
-      description: 用于查询企业微信消息。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询企业微信消息。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7153,7 +7152,7 @@ paths:
         - integration
       operationId: listIntegrationWecomRiskHits
       summary: 查询企业微信风险命中
-      description: 用于查询企业微信风险命中。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询企业微信风险命中。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -14823,8 +14822,7 @@ paths:
         - ticketing
       operationId: listTicketInstances
       summary: 查询父票实例
-      description: 用于查询父票实例（订单每买 1 张票 = 1 条父票实例，多人票内每人一个权益组 slot；方案2 整票退款/方案3 转赠锚点）。必须按 OpenAPI
-        schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。
+      description: 用于查询父票实例（订单每买 1 张票 = 1 条父票实例，多人票内每人一个权益组 slot；方案2 整票退款/方案3 转赠锚点）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R7（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的票券实例。
       x-permission: ticket.verify.view
       x-data-scope: project
       x-terminal-allowed:
@@ -17015,7 +17013,7 @@ paths:
         - platform
       operationId: listApprovalDeadlines
       summary: 查询各审批类型的审批时限
-      description: "第十八批 AD 段第 204 条 204-R1（PGM:529「任一业务审批节点超过后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）未处理的，系统自动提醒并升级到该节点的上一级」；PGM:536「按合同类型可配，出厂默认 3 个工作日，须同时配置上下限」）：审批类型＝被审批的动作类型，清单为代码内复核策略的动作类型（不含授权档位模板 permission_grant_l1～l3）、准入闸策略表启用中的阻断策略的动作类型、授权侧 access.grant_request.money、access.scope_change、access.scope_change.money、access.role_viewable_projects.reduce、包厢关台未付清确认 bar.bill.unpaid_close 与楼宇巡检主管确认 facility.inspection.supervisor_confirm（第十八批 CV 段第 427 条，第十八批裁决 97②；不涉钱，出厂 3 个工作日），按 action_type 排序；每项含 action_type、money（出厂是否按涉钱）、factory_working_days（出厂默认，涉钱 1、其余 3）、deadline_working_days、min_working_days、max_working_days（工作日）、customized（后台是否改过）。没改过的时限取出厂默认、上下限 1～30。出厂按涉钱的另含 bar.bill.unpaid_close（第十八批裁决 37）、parking.release.waive（BSM:1438）、bar.bill_reopen（第十八批裁决 39）、ticket.type.rule.publish（第十八批 AJ 段 236-R3，跨域组合通票票种规则发布；第十八批 BP 段 300-R1 起含未挂酒吧的域内票）。第十八批 AL 段 245-R1：清单含锁账补录统一审批 finance.locked_backfill.review（以 finance. 开头按涉钱，出厂 1 个工作日）；准入闸策略 finance_locked_approve_over_scope 由 V628 停用，清单不再含其动作类型 finance.locked_backfill_approve。第十八批 AQ 段：清单含分红方案调整 finance.dividend.plan.change（234-R1）与酒吧关停结算核实 finance.dividend.closeout.verify（243-R1），均以 finance. 开头按涉钱，出厂 1 个工作日。"
+      description: "第十八批 AD 段第 204 条 204-R1（PGM:529「任一业务审批节点超过后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）未处理的，系统自动提醒并升级到该节点的上一级」；PGM:536「按合同类型可配，出厂默认 3 个工作日，须同时配置上下限」）：审批类型＝被审批的动作类型，清单为代码内复核策略的动作类型（不含授权档位模板 permission_grant_l1～l3）、准入闸策略表启用中的阻断策略的动作类型、授权侧 access.grant_request.money、access.scope_change、access.scope_change.money、access.role_viewable_projects.reduce、包厢关台未付清确认 bar.bill.unpaid_close 与楼宇巡检主管确认 facility.inspection.supervisor_confirm（第十八批 CV 段第 427 条，第十八批裁决 97②；不涉钱，出厂 3 个工作日），按 action_type 排序；每项含 action_type、money（出厂是否按涉钱）、factory_working_days（出厂默认，涉钱 1、其余 3）、deadline_working_days、min_working_days、max_working_days（工作日）、customized（后台是否改过）。没改过的时限取出厂默认、上下限 1～30。出厂按涉钱的另含 bar.bill.unpaid_close（第十八批裁决 37）、parking.release.waive（BSM:1438）、bar.bill_reopen（第十八批裁决 39）、ticket.type.rule.publish（第十八批 AJ 段 236-R3，跨域组合通票票种规则发布；第十八批 BP 段 300-R1 起含未挂酒吧的域内票）。第十八批 AL 段 245-R1：清单含锁账补录统一审批 finance.locked_backfill.review（以 finance. 开头按涉钱，出厂 1 个工作日）；准入闸策略 finance_locked_approve_over_scope 由 V628 停用，清单不再含其动作类型 finance.locked_backfill_approve。第十八批 AQ 段：清单含分红方案调整 finance.dividend.plan.change（234-R1）与酒吧关停结算核实 finance.dividend.closeout.verify（243-R1），均以 finance. 开头按涉钱，出厂 1 个工作日。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「没有发生日期的资料照常显示」）：配置资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。"
       x-auth-context: staff-token
       x-permission: governance.supervisor_review.view
       x-data-scope: platform
@@ -17100,7 +17098,7 @@ paths:
         - platform
       operationId: listSupervisorReviewPolicies
       summary: 查询主管复核与违规阻断策略
-      description: 平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。
+      description: 平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「没有发生日期的资料照常显示」）：配置资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。
       x-permission: governance.supervisor_review.view
       x-data-scope: project-entity
       x-terminal-allowed:
@@ -17150,7 +17148,7 @@ paths:
         - platform
       operationId: listPendingSupervisorReviews
       summary: 待复核清单（到期与升级、转交状态）
-      description: 第十八批 AE 段第 201 条 201-R5（PGM:528「系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」）：列出最近 200 张待复核单及其排期（直接受益人、到期时间（单据到期取各当前节点中最早的，第十八批 AO 段第 246 条 246-R1）、升级次数与时间、转交对象）。平台管理员看全部，并记 governance.supervisor_review.pending_listed_cross_scope（跨范围查看留痕）；其余查看人（持密钥最高权限也一样，不整表）的可见范围与 readSupervisorReviewOriginal（GET /api/v1/platform/supervisor-review/{review_id}）相同：按 governance.supervisor_review.view 可触及的项目判，当前节点审批人、被转发人、发起人本人照旧可见，看不到的单据不列出。无 governance.supervisor_review.view 403 PERMISSION_DENIED。其余查看不落审计事件。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销复核单（action_type=customer.stored_value.counter_topup_reversal、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不列。
+      description: 第十八批 AE 段第 201 条 201-R5（PGM:528「系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」）：列出最近 200 张待复核单及其排期（直接受益人、到期时间（单据到期取各当前节点中最早的，第十八批 AO 段第 246 条 246-R1）、升级次数与时间、转交对象）。平台管理员看全部，并记 governance.supervisor_review.pending_listed_cross_scope（跨范围查看留痕）；其余查看人（持密钥最高权限也一样，不整表）的可见范围与 readSupervisorReviewOriginal（GET /api/v1/platform/supervisor-review/{review_id}）相同：按 governance.supervisor_review.view 可触及的项目判，当前节点审批人、被转发人、发起人本人照旧可见，看不到的单据不列出。无 governance.supervisor_review.view 403 PERMISSION_DENIED。其余查看不落审计事件。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销复核单（action_type=customer.stored_value.counter_topup_reversal、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不列。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列发起时刻（复核单建立时刻，审批办结后不变） 在时段内的待复核单，时段外发起、至今未批的也不列。
       x-failure-codes:
         - PERMISSION_DENIED
       x-permission: governance.supervisor_review.view
@@ -17287,10 +17285,11 @@ paths:
         - platform
       operationId: getSupervisorReviewChain
       summary: 查看复核单的审批链节点
-      description: 第十八批 AE 段第 201 条 201-R5（PGM:528「系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」）：返回复核单的审批链节点（主线与各平行线，按线与序号；含审批人、转交对象、状态与裁决人）。可见范围与 readSupervisorReviewOriginal（GET /api/v1/platform/supervisor-review/{review_id}）相同：按 governance.supervisor_review.view 可触及的项目判，当前节点审批人、被转发人、发起人本人照旧可见，看不到的 403 SUPERVISOR_REVIEW_SCOPE_FORBIDDEN；持密钥最高权限查看范围外单据逐笔放行并记 governance.supervisor_review.viewed_cross_scope。单据不存在 404 SUPERVISOR_REVIEW_NOT_FOUND。其余查看不落审计事件。每个节点带 due_at（第十八批 AO 段第 246 条 246-R1）：该节点自接手时起按该审批类型时限的到期时刻（各线首节点自发起时起算，前一节点通过后下一节点起算，超时升级或催办后自该时起重新计时）；还没轮到的节点为空。
+      description: 第十八批 AE 段第 201 条 201-R5（PGM:528「系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点，逐级审批」）：返回复核单的审批链节点（主线与各平行线，按线与序号；含审批人、转交对象、状态与裁决人）。可见范围与 readSupervisorReviewOriginal（GET /api/v1/platform/supervisor-review/{review_id}）相同：按 governance.supervisor_review.view 可触及的项目判，当前节点审批人、被转发人、发起人本人照旧可见，看不到的 403 SUPERVISOR_REVIEW_SCOPE_FORBIDDEN；持密钥最高权限查看范围外单据逐笔放行并记 governance.supervisor_review.viewed_cross_scope。单据不存在 404 SUPERVISOR_REVIEW_NOT_FOUND。其余查看不落审计事件。每个节点带 due_at（第十八批 AO 段第 246 条 246-R1）：该节点自接手时起按该审批类型时限的到期时刻（各线首节点自发起时起算，前一节点通过后下一节点起算，超时升级或催办后自该时起重新计时）；还没轮到的节点为空。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看发起时刻（复核单建立时刻，审批办结后不变） 不在时段内的复核单 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在可见范围判定之后判。
       x-failure-codes:
         - SUPERVISOR_REVIEW_NOT_FOUND
         - SUPERVISOR_REVIEW_SCOPE_FORBIDDEN
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: governance.supervisor_review.view
       x-data-scope: project-entity
       x-terminal-allowed:
@@ -17441,8 +17440,7 @@ paths:
         - access
       operationId: assignStaffLevel
       summary: 分配员工职级与薪资
-      description: 用于为员工分配职级与具体薪资（职级只给薪资大范围，具体薪资单独填写；币种 P0 仅 CNY，金额整数分）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3
-        深度能力不得反向扩大 P0 范围。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：已定岗员工改职级按新职级的岗位映射重算，与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external）而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），职级不变；未定岗或职级未变的只记职级与薪资，不判。
+      description: 用于为员工分配职级与具体薪资（职级只给薪资大范围，具体薪资单独填写；币种 P0 仅 CNY，金额整数分）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：已定岗员工改职级按新职级的岗位映射重算，与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），职级不变；未定岗或职级未变的只记职级与薪资，不判。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
       x-permission: access.staff_level.manage
@@ -19570,6 +19568,7 @@ paths:
         - terminals
       operationId: listMdmPolicyViolations
       summary: 查询 MDM 设备违规留痕
+      description: 第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列发生时刻 occurred_at 在时段内的违规记录。
       x-permission: mdm.violation.view
       x-data-scope: project-device
       x-terminal-allowed:
@@ -23900,6 +23899,7 @@ paths:
         - integration
       operationId: listIntegrationReconciliationBatches
       summary: 查询对账批次列表
+      description: 第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列账期（period_start～period_end）整段落在时段内的对账批次。
       x-auth-context: staff-token
       x-permission: integration.reconciliation.view
       x-data-scope: platform
@@ -23993,6 +23993,7 @@ paths:
         - integration
       operationId: listIntegrationReconciliationDifferences
       summary: 查询对账差异列表
+      description: 第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
       x-auth-context: staff-token
       x-permission: integration.reconciliation.view
       x-data-scope: platform
@@ -35107,7 +35108,7 @@ paths:
         - access
       operationId: assignUserRole
       summary: 为用户分配角色
-      description: 第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所装配角色含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人装配的除外，不经审批、直接生效。
+      description: 第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所装配角色含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人装配的除外，不经审批、直接生效。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：装配的是外部审计角色 role_auditor_external，或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不装配；在目标账号与角色判定之后、跨项目审批与须审批闸之前判，最高权限同判；角色申请（createAccessGrantRequest 的 user_role）获批后的落地不判。
       x-permission: access.role.assign
       x-data-scope: project
       x-terminal-allowed:
@@ -35201,7 +35202,7 @@ paths:
         - access
       operationId: createPositionRoleTemplate
       summary: 创建岗位角色模板
-      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：保存启用的映射后按新映射重算在岗员工的派生权限，逐人与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或在岗员工带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external）而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不保存。
+      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：保存启用的映射后按新映射重算在岗员工的派生权限，逐人与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或在岗员工带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不保存。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
       x-permission: access.role.assign
@@ -35235,7 +35236,7 @@ paths:
         - access
       operationId: updatePositionRoleTemplate
       summary: 更新岗位角色模板
-      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：保存启用的映射后按新映射重算在岗员工的派生权限，逐人与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或在岗员工带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external）而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不保存。
+      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：保存启用的映射后按新映射重算在岗员工的派生权限，逐人与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或在岗员工带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不保存。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
       x-permission: access.role.assign
@@ -35415,7 +35416,7 @@ paths:
       x-audit-event-success: access.user_position.assigned
       x-audit-event-failure: access.user_position.assign_failed
       x-auth-context: staff-token
-      description: 目标 user_id 由路径参数提供；后端按岗位+职级匹配岗位角色模板并分配角色/权限模板。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）（如种子映射 prt_auditor_external 把外部审计岗位 auditor_external 映射到外部审计角色与该模板），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external）时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不定岗；在目标账号范围与模板可套给目标的判定之后判。已定岗改职级（assignStaffLevel）、岗位申请建单（createAccessGrantRequest 的 user_position）与保存岗位映射后的在岗重算（createPositionRoleTemplate、updatePositionRoleTemplate）同判；审批通过后的落地不判。
+      description: 目标 user_id 由路径参数提供；后端按岗位+职级匹配岗位角色模板并分配角色/权限模板。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）（如种子映射 prt_auditor_external 把外部审计岗位 auditor_external 映射到外部审计角色与该模板），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不定岗；在目标账号范围与模板可套给目标的判定之后判。已定岗改职级（assignStaffLevel）、岗位申请建单（createAccessGrantRequest 的 user_position）与保存岗位映射后的在岗重算（createPositionRoleTemplate、updatePositionRoleTemplate）同判；审批通过后的落地不判。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
       parameters:
@@ -35562,14 +35563,7 @@ paths:
         - access
       operationId: setUserPermissionOverrides
       summary: 设置员工单独授予或显式拒绝
-      description: 第十八批 AE 段第 201 条 201-R5（PGM:661「最终权限 = 角色权限 + 基础模板 + 有效临时模板 + 员工单独授予 − 显式拒绝；显式拒绝优先级最高。」）：写员工级覆盖。effect=deny
-        写显式拒绝，立即生效、不设审批，但其他人不能给最高权限账号设显式拒绝（403 MASTER_AUTHORITY_DENY_FORBIDDEN，最高权限本人可以给自己设）；effect=grant
-        写单独授予，与直接装配同口径：须审批的高危码 403 GRANT_REQUIRES_APPROVAL（改走授权申请 user_permission_grant；持授权 U 盘密钥的最高权限本人发起的除外，不经审批，第十八批 CZ 段第 447 条 447-R1），操作人只临时或单次持有、或不持有的码 403
-        GRANT_EXCEEDS_OWN_PERMISSIONS。effect 只能是 grant 或 deny、permission_codes 不能为空或含空码，否则 400 VALIDATION_FAILED；未登记的权限码
-        400 UNKNOWN_PERMISSION；路径用户编号超过 64 字 400 VALIDATION_FAILED；目标账号不存在 404 USER_NOT_FOUND；目标不在操作人按
-        access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN。reason 为空时以
-        operator_note 作覆盖理由。成功记 access.user_permission_override.set（效果、权限码、理由与 operator_note 原文），返回目标员工的有效权限；任一步失败记
-        access.user_permission_override.set_failed。
+      description: 第十八批 AE 段第 201 条 201-R5（PGM:661「最终权限 = 角色权限 + 基础模板 + 有效临时模板 + 员工单独授予 − 显式拒绝；显式拒绝优先级最高。」）：写员工级覆盖。effect=deny 写显式拒绝，立即生效、不设审批，但其他人不能给最高权限账号设显式拒绝（403 MASTER_AUTHORITY_DENY_FORBIDDEN，最高权限本人可以给自己设）；effect=grant 写单独授予，与直接装配同口径：须审批的高危码 403 GRANT_REQUIRES_APPROVAL（改走授权申请 user_permission_grant；持授权 U 盘密钥的最高权限本人发起的除外，不经审批，第十八批 CZ 段第 447 条 447-R1），操作人只临时或单次持有、或不持有的码 403 GRANT_EXCEEDS_OWN_PERMISSIONS。effect 只能是 grant 或 deny、permission_codes 不能为空或含空码，否则 400 VALIDATION_FAILED；未登记的权限码 400 UNKNOWN_PERMISSION；路径用户编号超过 64 字 400 VALIDATION_FAILED；目标账号不存在 404 USER_NOT_FOUND；目标不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN。reason 为空时以 operator_note 作覆盖理由。成功记 access.user_permission_override.set（效果、权限码、理由与 operator_note 原文），返回目标员工的有效权限；任一步失败记 access.user_permission_override.set_failed。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：effect=grant 时，目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不写授予；在未登记权限码判定之后、只临时持有与须审批闸之前判，最高权限同判。
       x-failure-codes:
         - VALIDATION_FAILED
         - UNKNOWN_PERMISSION
@@ -35579,6 +35573,7 @@ paths:
         - MASTER_AUTHORITY_DENY_FORBIDDEN
         - GRANT_REQUIRES_APPROVAL
         - GRANT_EXCEEDS_OWN_PERMISSIONS
+        - AUDIT_DATA_WINDOW_REQUIRED
       x-permission: access.role.assign
       x-data-scope: project
       x-terminal-allowed:
@@ -35747,6 +35742,7 @@ paths:
         - access
       operationId: listAccessGrantRequests
       summary: 授权申请列表
+      description: 第十八批 DK 段第 612 条 612-R6（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的授权申请，与 window_days（近 N 天）取交集。
       x-permission: access.grant_request.view
       x-data-scope: project
       x-terminal-allowed:
@@ -35786,12 +35782,7 @@ paths:
       x-audit-event-success: access.grant_request.applied
       x-audit-event-failure: access.grant_request.apply_failed
       x-auth-context: staff-token
-      description: request_type 为 user_permission_grant、user_permission_deny_removal、position_high_risk_release 时，发起人还必须具备
-        access.role.assign，否则 403（入口对 access.grant_request.apply 与 access.role.assign
-        一次核验，同一单次授予来源只消耗一次；不具备的拒绝不消耗任何来源）。目标员工不在发起人可触及的项目内、或发起人带商户而目标属其他商户的（平台管理员除外），403（CROSS_ORG_FORBIDDEN /
-        CROSS_MERCHANT_FORBIDDEN），不建单。可触及的项目按入口核验的权限判（M736）：发起人经可跨项目角色持有该权限的，按该角色可查看的项目判，上述三类申请取
-        access.grant_request.apply 与 access.role.assign 各自可触及项目的交集；其余发起人仍是本人所属项目（细则见平台治理 PRD §12 M736 补记）。request_type 为
-        role_project_reapproval（M736）时须带 role_id，只收对该角色有待重新审批的可查看项目的员工，否则 400（VALIDATION_FAILED）；不论发起人是谁、角色是否含须审批的权限都受理。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：request_type 为 temporary_permission 且目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external），或 request_type 为 user_position 且岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）、或目标账号带外审标记时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不建单；在目标账号范围判定之后判，审批通过后的落地不再判。
+      description: request_type 为 user_permission_grant、user_permission_deny_removal、position_high_risk_release 时，发起人还必须具备 access.role.assign，否则 403（入口对 access.grant_request.apply 与 access.role.assign 一次核验，同一单次授予来源只消耗一次；不具备的拒绝不消耗任何来源）。目标员工不在发起人可触及的项目内、或发起人带商户而目标属其他商户的（平台管理员除外），403（CROSS_ORG_FORBIDDEN / CROSS_MERCHANT_FORBIDDEN），不建单。可触及的项目按入口核验的权限判（M736）：发起人经可跨项目角色持有该权限的，按该角色可查看的项目判，上述三类申请取 access.grant_request.apply 与 access.role.assign 各自可触及项目的交集；其余发起人仍是本人所属项目（细则见平台治理 PRD §12 M736 补记）。request_type 为 role_project_reapproval（M736）时须带 role_id，只收对该角色有待重新审批的可查看项目的员工，否则 400（VALIDATION_FAILED）；不论发起人是谁、角色是否含须审批的权限都受理。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：request_type 为 temporary_permission 且目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件）），或 request_type 为 user_position 且岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）、或目标账号带外审标记时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不建单；在目标账号范围判定之后判，审批通过后的落地不再判。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：request_type 为 user_permission_grant 且目标账号带外审标记，或 request_type 为 user_role 且所申请角色是外部审计角色 role_auditor_external、或目标账号带外审标记时，同样须已划定时段，否则 409 AUDIT_DATA_WINDOW_REQUIRED，不建单；user_position 的岗位映射角色是外部审计角色时同判。审批通过后的落地仍不判。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
       requestBody:
@@ -35857,6 +35848,7 @@ paths:
         - access
       operationId: getAccessGrantSummary
       summary: 授权申请治理汇总
+      description: 第十八批 DK 段第 612 条 612-R6（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只统计建立时刻 created_at 在时段内的授权申请，与 window_days（近 N 天）取交集。
       x-permission: access.grant_request.view
       x-data-scope: project
       x-terminal-allowed:
@@ -40258,7 +40250,7 @@ paths:
         - staff
       operationId: listStaffAttendance
       summary: 按日查考勤(后台/主管)
-      description: 18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目（不按考勤行自己记的项目）是否在 staff.attendance.view 可触及的项目内列出；该权限另有非可跨项目角色来源时本公司员工照旧列出；不持这类角色的照旧按所属公司。
+      description: 18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目（不按考勤行自己记的项目）是否在 staff.attendance.view 可触及的项目内列出；该权限另有非可跨项目角色来源时本公司员工照旧列出；不持这类角色的照旧按所属公司。第十八批 DK 段第 612 条 612-R5（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列打卡时刻 punched_at（北京日期）在时段内的考勤。
       x-permission: staff.attendance.view
       x-data-scope: platform
       x-terminal-allowed:
@@ -40671,7 +40663,7 @@ paths:
         - staff
       operationId: listStaffDispatches
       summary: 查询派驻记录
-      description: CG-07：按员工账号 / 派驻酒吧筛选派驻记录（所属主体、派驻酒吧、派驻起止时间分别记录）；商户角色只见本商户的派驻记录。
+      description: CG-07：按员工账号 / 派驻酒吧筛选派驻记录（所属主体、派驻酒吧、派驻起止时间分别记录）；商户角色只见本商户的派驻记录。第十八批 DK 段第 612 条 612-R5（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列派驻开始日 start_date 在时段内的派驻记录。
       x-permission: staff.profile.view
       x-data-scope: project
       x-terminal-allowed:
@@ -43621,6 +43613,7 @@ paths:
         - ticketing
       operationId: listTicketTransfers
       summary: 查询门票转赠记录(客服纠纷排查,只读)
+      description: 第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列发起时刻 created_at 在时段内的门票转赠记录。
       x-permission: ticket.transfer.read
       x-data-scope: project
       x-terminal-allowed:
@@ -44123,7 +44116,7 @@ paths:
         - customer
       operationId: queryStoredValueLedger
       summary: 储值台账查询（按客人、商户、期间查储值逐笔明细与余额构成；手机号走请求体不进 URL）
-      description: 第十八批 BD 段第 364 条 364-R1（BSM:833「运营端提供储值台账，可按客人、商户、期间查询逐笔明细与余额构成。」「商户的员工只能管理本商户发行的储值卡。」；ENUM:86「每笔充值拆为本金与赠送金两段分别记账」；PGM:659「所有业务数据默认按项目隔离」「在所分配的权限内可以查看、处理该角色可查看项目的数据」「商户账号持有这类角色也不能跨项目」）：供后台「储值台账」页（ADM-CUS-007）按客人（phone，完整手机号精确匹配）、商户（merchant_id，发卡商户或扣款商户是它的都出）、期间（date_from、date_to，北京时间日期，含首尾）查储值逐笔流水，三项都可不填，起止颠倒不另报错（结果为空）；每笔给本金、赠送金变动及变动后的本金、赠送金与余额，变动后本金与赠送金按该卡全部流水累计（不受期间与商户筛选影响），同一时刻写入的多条流水（如退卡、消费回冲与随后的赠送金作废）按先非调整行、后调整（adjust）行累计。范围先比商户（第十八批 CL 段第 421 条 421-R2，第十八批裁决 79，BSM:833「平台各岗位（含最高权限）一律看不到商户级卡的卡号、持卡人、余额与充值、退款流水」）：商户账号只见本商户发的卡，卡带项目的再限本人项目；不挂商户的账号（平台管理员、最高权限、项目侧与可跨项目角色账号）只列综合体通用卡的流水、不列任何商户级卡，其中最高权限与平台管理员见全部通用卡，其余按 customer.stored_value.view 可触及的项目（本人项目与可跨项目角色勾选的项目，PGM:659）见卡带项目的通用卡，不带项目的卡不出；这类账号按商户筛选时只得通用卡在该商户扣款的流水。扣款商户（consume_merchant_id、consume_merchant_name，只在 consume 与 consume_reversal 行，回冲行按原消费取）取商户卡的发卡商户、票务订单的 bar_id，或通用卡酒吧结账储值支付的结账酒吧商户，取不到为空；支付通路 payment_channel 只在 topup 行。按 created_at 倒序分页，同一时刻的流水里调整（adjust，如赠送金作废）行排在最上，再按 txn_id 倒序（修复项 F07）；手机号查不到客人返回空页。查询不扣单次授权（M723 操作员 2026-10-03「预览、查询不扣一次性授权」），不记审计事件，查了谁由外壳敏感页登记（PGM:878，同 lookupStoredValueRefundCards）。page 小于 1 或 size 不在 1～100 返回 400 VALIDATION_FAILED「分页参数无效」；缺 customer.stored_value.view 403 PERMISSION_DENIED；没有项目归属的非平台账号 403 PROJECT_SCOPE_REQUIRED。 第十八批 CT 段第 424 条（第十八批裁决 105 推出项，规矩 19、规矩 40）：柜台开卡充值行另给收款人 counter_cashier（「姓名（账号）」，员工档案无姓名只给账号）与 POS 流水号 pos_transaction_no（POS 收款时），其余行为空；只对本来看得到该流水的人。
+      description: 第十八批 BD 段第 364 条 364-R1（BSM:833「运营端提供储值台账，可按客人、商户、期间查询逐笔明细与余额构成。」「商户的员工只能管理本商户发行的储值卡。」；ENUM:86「每笔充值拆为本金与赠送金两段分别记账」；PGM:659「所有业务数据默认按项目隔离」「在所分配的权限内可以查看、处理该角色可查看项目的数据」「商户账号持有这类角色也不能跨项目」）：供后台「储值台账」页（ADM-CUS-007）按客人（phone，完整手机号精确匹配）、商户（merchant_id，发卡商户或扣款商户是它的都出）、期间（date_from、date_to，北京时间日期，含首尾）查储值逐笔流水，三项都可不填，起止颠倒不另报错（结果为空）；每笔给本金、赠送金变动及变动后的本金、赠送金与余额，变动后本金与赠送金按该卡全部流水累计（不受期间与商户筛选影响），同一时刻写入的多条流水（如退卡、消费回冲与随后的赠送金作废）按先非调整行、后调整（adjust）行累计。范围先比商户（第十八批 CL 段第 421 条 421-R2，第十八批裁决 79，BSM:833「平台各岗位（含最高权限）一律看不到商户级卡的卡号、持卡人、余额与充值、退款流水」）：商户账号只见本商户发的卡，卡带项目的再限本人项目；不挂商户的账号（平台管理员、最高权限、项目侧与可跨项目角色账号）只列综合体通用卡的流水、不列任何商户级卡，其中最高权限与平台管理员见全部通用卡，其余按 customer.stored_value.view 可触及的项目（本人项目与可跨项目角色勾选的项目，PGM:659）见卡带项目的通用卡，不带项目的卡不出；这类账号按商户筛选时只得通用卡在该商户扣款的流水。扣款商户（consume_merchant_id、consume_merchant_name，只在 consume 与 consume_reversal 行，回冲行按原消费取）取商户卡的发卡商户、票务订单的 bar_id，或通用卡酒吧结账储值支付的结账酒吧商户，取不到为空；支付通路 payment_channel 只在 topup 行。按 created_at 倒序分页，同一时刻的流水里调整（adjust，如赠送金作废）行排在最上，再按 txn_id 倒序（修复项 F07）；手机号查不到客人返回空页。查询不扣单次授权（M723 操作员 2026-10-03「预览、查询不扣一次性授权」），不记审计事件，查了谁由外壳敏感页登记（PGM:878，同 lookupStoredValueRefundCards）。page 小于 1 或 size 不在 1～100 返回 400 VALIDATION_FAILED「分页参数无效」；缺 customer.stored_value.view 403 PERMISSION_DENIED；没有项目归属的非平台账号 403 PROJECT_SCOPE_REQUIRED。 第十八批 CT 段第 424 条（第十八批裁决 105 推出项，规矩 19、规矩 40）：柜台开卡充值行另给收款人 counter_cashier（「姓名（账号）」，员工档案无姓名只给账号）与 POS 流水号 pos_transaction_no（POS 收款时），其余行为空；只对本来看得到该流水的人。第十八批 DK 段第 612 条 612-R2（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列发生时刻 created_at 在时段内的流水（分页与 total 同一条件）；变动后本金 principal_after_cent、赠送金 bonus_after_cent 仍按该卡全部流水累计。
       x-permission: customer.stored_value.view
       x-data-scope: project-merchant
       x-terminal-allowed:
@@ -44207,7 +44200,9 @@ paths:
       x-auth-context: staff-token
       operationId: bindUserToPartnerOrg
       summary: 账号绑定外部协作机构
-      description: 平台管理员把既有后台账号绑到外部协作机构（机构须 active）；外包工作台按机构过滤的前置。
+      description: 平台管理员把既有后台账号绑到外部协作机构（机构须 active）；外包工作台按机构过滤的前置。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；与给外部审计角色加闸同理）：目标机构是外部审计类（org_category 为 external_audit）时，被绑账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不绑定；在机构启用与账号类型判定之后判，最高权限同判；其他类别机构照旧。
+      x-failure-codes:
+        - AUDIT_DATA_WINDOW_REQUIRED
       parameters:
         - name: org_id
           in: path
@@ -45044,7 +45039,7 @@ paths:
         - dealer
       operationId: listDealerInquiries
       summary: 询价清单
-      description: ENUM:171 四态 pending_quote 待报价 / quote_approval 报价审批中 / quoted 已报价 / expired 已失效。
+      description: ENUM:171 四态 pending_quote 待报价 / quote_approval 报价审批中 / quoted 已报价 / expired 已失效。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的询价。
       x-permission: dealer.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -45467,7 +45462,7 @@ paths:
         - dealer
       operationId: listDealerOrders
       summary: 经销订单清单
-      description: ENUM:173 十五态：draft 草稿 / pending_review 待审核 / rejected 已驳回 / pending_payment 待付款 / payment_verifying 付款核验中 / pending_shipment 待出库 / shipping 配送中 / signed 已签收 / completed 已完成 / cancelling 取消中 / cancelled 已取消 / pending_refund 待退款 / returning 退货中 / partially_returned 部分退货 / returned 已退货。
+      description: ENUM:173 十五态：draft 草稿 / pending_review 待审核 / rejected 已驳回 / pending_payment 待付款 / payment_verifying 付款核验中 / pending_shipment 待出库 / shipping 配送中 / signed 已签收 / completed 已完成 / cancelling 取消中 / cancelled 已取消 / pending_refund 待退款 / returning 退货中 / partially_returned 部分退货 / returned 已退货。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的订单。
       x-permission: dealer.order.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -45586,8 +45581,7 @@ paths:
         - dealer
       operationId: listDealerOverpayments
       summary: 经销超收记录
-      description: 原超收总额保持，返回每次用途分配、未确认金额、可用预付款与已抵用金额。用途状态为
-        unconfirmed/partially_allocated/prepayment/offset_applied。目标订单取消产生原路现金退款；未完成退款不释放为可重花余额。
+      description: 原超收总额保持，返回每次用途分配、未确认金额、可用预付款与已抵用金额。用途状态为 unconfirmed/partially_allocated/prepayment/offset_applied。目标订单取消产生原路现金退款；未完成退款不释放为可重花余额。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的超额收款，用途分配随超额收款列出、不另筛。
       x-permission: dealer.order.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -45633,7 +45627,9 @@ paths:
         - dealer
       operationId: getDealerOrder
       summary: 经销订单详情
-      description: 含固化的价格目录版本、销售主体、中心仓、运费模板版本、首付款门槛与截止、尾款到期、已收、逾期标记。
+      description: 含固化的价格目录版本、销售主体、中心仓、运费模板版本、首付款门槛与截止、尾款到期、已收、逾期标记。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看订单建立时刻 created_at 不在时段内的订单 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在订单项目判定之后判；订单的明细行、付款、退款、发货签收、发票与可退来源随订单（规矩 54）。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: dealer.order.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -45665,7 +45661,9 @@ paths:
         - dealer
       operationId: listDealerOrderLines
       summary: 经销订单明细
-      description: 通知付款时固化的单价、税率快照（ENUM:180）与价格来源（catalog / inquiry）。
+      description: 通知付款时固化的单价、税率快照（ENUM:180）与价格来源（catalog / inquiry）。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）随订单建立时刻 created_at 判——订单在时段内全列，不按子记录自身时刻截（规矩 54）；订单不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在订单项目判定之后判。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: dealer.order.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -45812,7 +45810,9 @@ paths:
         - dealer
       operationId: listDealerOrderPayments
       summary: 经销订单到账记录
-      description: status：pending_verification / verified / rejected / late（取消后迟到，进待退款）。
+      description: status：pending_verification / verified / rejected / late（取消后迟到，进待退款）。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）随订单建立时刻 created_at 判——订单在时段内全列，不按子记录自身时刻截（规矩 54）；订单不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在订单项目判定之后判。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: dealer.order.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -46036,7 +46036,9 @@ paths:
         - dealer
       operationId: listDealerCounterpartyConfirmations
       summary: 经办人确认留证清单
-      description: 第十八批第 31 条：本订单的对方确认留证（确认事项 matter_type、已核验联系人 contact_name、确认内容与时间、凭证、经办人 handler_user_id；used_by_id / used_at 为被哪个入口用掉）。
+      description: 第十八批第 31 条：本订单的对方确认留证（确认事项 matter_type、已核验联系人 contact_name、确认内容与时间、凭证、经办人 handler_user_id；used_by_id / used_at 为被哪个入口用掉）。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）随订单建立时刻 created_at 判——订单在时段内全列，不按子记录自身时刻截（规矩 54）；订单在时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在订单项目判定之后判。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: dealer.order.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -46356,8 +46358,9 @@ paths:
         - dealer
       operationId: listDealerOrderRefunds
       summary: 经销订单退款记录
-      description: 状态
-        pending_request/pending_approval/approved/rejected/processing/failed/refunded/voided。review_id关联原业务审批；finance_refund_id关联统一财务办理。实际成功才结清，未核实到账不得实际退款。
+      description: 状态 pending_request/pending_approval/approved/rejected/processing/failed/refunded/voided。review_id关联原业务审批；finance_refund_id关联统一财务办理。实际成功才结清，未核实到账不得实际退款。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）随订单建立时刻 created_at 判——订单在时段内全列，不按子记录自身时刻截（规矩 54）；订单不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在订单项目判定之后判。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: dealer.order.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -46624,7 +46627,7 @@ paths:
         - dealer
       operationId: listDealerReturns
       summary: 经销订单退货单列表
-      description: 退货单十态（ENUM:174）：pending_approval / rejected / pending_receipt / inspecting / pending_reversal / pending_refund / refunding / refund_failed / partially_completed / completed；reason_type unopened_resalable / quality_issue；return_freight_bearer dealer / sales_entity / pending_confirmation。
+      description: 退货单十态（ENUM:174）：pending_approval / rejected / pending_receipt / inspecting / pending_reversal / pending_refund / refunding / refund_failed / partially_completed / completed；reason_type unopened_resalable / quality_issue；return_freight_bearer dealer / sales_entity / pending_confirmation。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的退货单。
       x-permission: dealer.return.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -46801,7 +46804,9 @@ paths:
         - dealer
       operationId: getDealerReturn
       summary: 经销退货单详情
-      description: 含验收数量、退货金额、冲减未收货款金额、待退款 / 已退款金额、退款复核单、运费承担方、各环节操作人。
+      description: 含验收数量、退货金额、冲减未收货款金额、待退款 / 已退款金额、退款复核单、运费承担方、各环节操作人。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看退货单建立时刻 created_at 不在时段内的退货单 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在退货单项目判定之后判；明细行与退货财务随退货单。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: dealer.return.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -46833,7 +46838,9 @@ paths:
         - dealer
       operationId: listDealerReturnLines
       summary: 经销退货单明细
-      description: 申请数量、验收数量、可复售（回可用库存）数量、隔离禁售数量、退货单价（原成交价；减价留用来源按签收行净额分摊）与退货金额（BSM:1240）。
+      description: 申请数量、验收数量、可复售（回可用库存）数量、隔离禁售数量、退货单价（原成交价；减价留用来源按签收行净额分摊）与退货金额（BSM:1240）。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）随退货单建立时刻 created_at 判，退货单不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在项目判定之后判。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: dealer.return.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -47525,7 +47532,9 @@ paths:
         - dealer
       operationId: listDealerInvoices
       summary: 经销订单电子发票列表
-      description: 发票状态 pending / issuing / issued / failed / reversed / voided；开票主体为订单固化的合同销售主体（ENUM:182）。
+      description: 发票状态 pending / issuing / issued / failed / reversed / voided；开票主体为订单固化的合同销售主体（ENUM:182）。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）随订单建立时刻 created_at 判——订单在时段内全列，不按子记录自身时刻截（规矩 54）；订单不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在订单项目判定之后判。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: dealer.return.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -50550,7 +50559,7 @@ paths:
         - settlement
       operationId: listMediaPerformanceShows
       summary: 逐场演出合同记录列表
-      description: TK-29：按项目 / 商户范围列出逐场演出合同记录（商户用户只见自己是酒吧方或传媒方的场次）。第十八批 G 段 82b-R5：非商户、非平台管理员按 media.performance.view 可触及的项目取（含可跨项目角色勾选的项目），带 project_id 的须可触及（否则 403 PROJECT_SCOPE_MISMATCH）；商户账号照旧只看本人项目里本商户的场次。第十八批 Y 段 183-R2 复核修复（BSM:1839「卡片上的数字就是它下面明细的合计，点进去能核到每一笔」）：每行另带 pending_settlement_count——本场现行（已锁定）版本上挂起待确认的演出结算条数（status=pending，含未确认、有争议、合同未约定），与 countMediaPerformancePendingSettlements 同口径；被新版本取代的版本与草案为 0。
+      description: TK-29：按项目 / 商户范围列出逐场演出合同记录（商户用户只见自己是酒吧方或传媒方的场次）。第十八批 G 段 82b-R5：非商户、非平台管理员按 media.performance.view 可触及的项目取（含可跨项目角色勾选的项目），带 project_id 的须可触及（否则 403 PROJECT_SCOPE_MISMATCH）；商户账号照旧只看本人项目里本商户的场次。第十八批 Y 段 183-R2 复核修复（BSM:1839「卡片上的数字就是它下面明细的合计，点进去能核到每一笔」）：每行另带 pending_settlement_count——本场现行（已锁定）版本上挂起待确认的演出结算条数（status=pending，含未确认、有争议、合同未约定），与 countMediaPerformancePendingSettlements 同口径；被新版本取代的版本与草案为 0。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列演出日 show_date 在时段内的场次。
       x-auth-context: staff-token
       x-permission: media.performance.view
       x-data-scope: project
@@ -50678,7 +50687,9 @@ paths:
         - settlement
       operationId: getMediaPerformanceShow
       summary: 逐场演出合同详情（含履约事实与三项结算）
-      description: TK-29：合同记录 + 实际履约记录 + 三项结算行（pending/posted/adjusted）。第十八批 AL 段 240-R1（ENUM:192「结算状态 草稿、待复核、已确认、已调整、已归档」；第十八批裁决 54「……按五态显示：未出结果或未出账→草稿；演出挂起、积分账单有未处理异议→待复核；已出结果或已入账→已确认；被财务调整取代的演出行→已调整；所属综合体该月已封账（裁决 41）→已归档」；裁决 64「只有本身已确认或已调整、且该月已封账的才显示已归档」）：settlements 每行另带 settlement_state（只是显示口径，不改 status）——现行已锁定合同版本上的挂起 pending 为 pending_review（待复核）；被新合同版本取代的版本上残留的 pending 为 draft（草稿）；posted、adjusted 的行，场次所在项目演出月已封账为 archived（已归档），否则 posted 为 confirmed（已确认）、adjusted 为 adjusted（已调整）。第十八批 G 段 82b-R5：场次所在项目须在入口权限码可触及的项目内（含可跨项目角色勾选的项目），否则 403 PROJECT_SCOPE_MISMATCH；商户账号照旧只到本人项目。
+      description: TK-29：合同记录 + 实际履约记录 + 三项结算行（pending/posted/adjusted）。第十八批 AL 段 240-R1（ENUM:192「结算状态 草稿、待复核、已确认、已调整、已归档」；第十八批裁决 54「……按五态显示：未出结果或未出账→草稿；演出挂起、积分账单有未处理异议→待复核；已出结果或已入账→已确认；被财务调整取代的演出行→已调整；所属综合体该月已封账（裁决 41）→已归档」；裁决 64「只有本身已确认或已调整、且该月已封账的才显示已归档」）：settlements 每行另带 settlement_state（只是显示口径，不改 status）——现行已锁定合同版本上的挂起 pending 为 pending_review（待复核）；被新合同版本取代的版本上残留的 pending 为 draft（草稿）；posted、adjusted 的行，场次所在项目演出月已封账为 archived（已归档），否则 posted 为 confirmed（已确认）、adjusted 为 adjusted（已调整）。第十八批 G 段 82b-R5：场次所在项目须在入口权限码可触及的项目内（含可跨项目角色勾选的项目），否则 403 PROJECT_SCOPE_MISMATCH；商户账号照旧只到本人项目。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看演出日 show_date 不在时段内的场次 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在场次项目判定之后判；合同版本、履约与结算行随场次。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-auth-context: staff-token
       x-permission: media.performance.view
       x-data-scope: project
@@ -53657,7 +53668,7 @@ paths:
         - settlement
       operationId: settlementInvoiceSummary
       summary: 开票清单按主体汇总
-      description: 按开票主体分组的金额/税额/文建费汇总 + 开票主体与税目映射规则 + 已超开告警(已开>应开须先红冲再重开)。第十八批 AZ 段第 290 条 290-R1、290-R2：已超开按来源判——单头级 ticket 行应开额取门票综合服务费两支合计，game、show、catering、retail 业态份额行取该业态份额三列之和；传媒演出结算行应开额为该台账行加回指它的冲正行（调整后原行为 0），这类行在 over_issued 里 bill_id、settlement_item_id 为空。第十八批 BU 段第 374 条：over_issued 另含台账来源月度行（bill_id、settlement_item_id 为空），应开额为该组台账现值，为负按 0。第十八批 CD 段第 402 条：映射规则不再含通票赠送权益兑付（V760 停用 isr_giveaway）。第十八批 DH 段第 395 条 E1-R13（追-63「已开票又要退的列待红冲」）：分账明细行与业态份额行的应开额再扣本单为原月单、已过账的追溯应退（追溯追收的差额行与冲回以前追收的冲回行；同一商户多条明细按金额从大到小扣，不扣成负），已开超出即列 over_issued；over_issued 每项另带 retro_note（string，可空）＝其中追溯应退的说明（如「2026 年 6 月追溯应退 1,450.00 元，对应 2026 年 5 月单」：执行月、本行扣掉的追溯应退额、原月单），没有追溯应退为空；追溯补退 retro_adjustment 行同台账来源月度行。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。开票映射规则 rules 不按综合体收窄。
+      description: 按开票主体分组的金额/税额/文建费汇总 + 开票主体与税目映射规则 + 已超开告警(已开>应开须先红冲再重开)。第十八批 AZ 段第 290 条 290-R1、290-R2：已超开按来源判——单头级 ticket 行应开额取门票综合服务费两支合计，game、show、catering、retail 业态份额行取该业态份额三列之和；传媒演出结算行应开额为该台账行加回指它的冲正行（调整后原行为 0），这类行在 over_issued 里 bill_id、settlement_item_id 为空。第十八批 BU 段第 374 条：over_issued 另含台账来源月度行（bill_id、settlement_item_id 为空），应开额为该组台账现值，为负按 0。第十八批 CD 段第 402 条：映射规则不再含通票赠送权益兑付（V760 停用 isr_giveaway）。第十八批 DH 段第 395 条 E1-R13（追-63「已开票又要退的列待红冲」）：分账明细行与业态份额行的应开额再扣本单为原月单、已过账的追溯应退（追溯追收的差额行与冲回以前追收的冲回行；同一商户多条明细按金额从大到小扣，不扣成负），已开超出即列 over_issued；over_issued 每项另带 retro_note（string，可空）＝其中追溯应退的说明（如「2026 年 6 月追溯应退 1,450.00 元，对应 2026 年 5 月单」：执行月、本行扣掉的追溯应退额、原月单），没有追溯应退为空；追溯补退 retro_adjustment 行同台账来源月度行。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。开票映射规则 rules 不按综合体收窄。第十八批 DK 段第 580 条 580-R1（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）按主体汇总与 over_issued 只计开票期间（period_start～period_end）整段落在时段内的条目，与开票清单同口径；映射规则 rules 照常。
       x-auth-context: staff-token
       x-permission: settlement.invoice.view
       x-data-scope: project
@@ -56794,7 +56805,7 @@ paths:
         - staff
       operationId: listStaffPhoneReceipts
       summary: 查询工作手机领取事件和待核事实
-      description: 查本人须staff.shift.view；查询他人另须staff.attendance.view和员工真实范围。待核事实不视为已确认考勤。
+      description: 查本人须staff.shift.view；查询他人另须staff.attendance.view和员工真实范围。待核事实不视为已确认考勤。第十八批 DK 段第 612 条 612-R5（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看他人的回执只列收到时刻 received_at 在时段内的；看本人的照常。
       x-permission: staff.shift.view
       x-data-scope: self-project
       x-auth-context: staff-token
@@ -56973,7 +56984,9 @@ paths:
         - dealer
       operationId: getDealerDelivery
       summary: 查看发运、签收及差异处理
-      description: 按真实订单项目/本企业门户范围查看；原始发运、每次实际签收、审批与实物处置分别保留，不把批准视为实际完成。
+      description: 按真实订单项目/本企业门户范围查看；原始发运、每次实际签收、审批与实物处置分别保留，不把批准视为实际完成。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）随订单建立时刻 created_at 判——订单在时段内全列，不按子记录自身时刻截（规矩 54）；订单不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在订单项目判定之后判。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: dealer.order.view
       x-data-scope: project-merchant
       x-auth-context: staff-token
@@ -59329,7 +59342,9 @@ paths:
         - staff
       operationId: listStaffAttendanceReceiptReviews
       summary: 查看领取时间核实记录
-      description: 经办主管补充实际时刻、班次及交接事实，由其真实上一级审批，不能自行指定审批人或自审；原领取事件保持。查询本人须staff.shift.view，查他人须staff.attendance.view且在真实管理范围。批准后才投影考勤，驳回保留待核事实。
+      description: 经办主管补充实际时刻、班次及交接事实，由其真实上一级审批，不能自行指定审批人或自审；原领取事件保持。查询本人须staff.shift.view，查他人须staff.attendance.view且在真实管理范围。批准后才投影考勤，驳回保留待核事实。第十八批 DK 段第 612 条 612-R5（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看他人回执的复核记录时，回执收到时刻 received_at 不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在员工范围判定之后判；看本人的照常。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: staff.shift.view
       x-data-scope: self-project
       x-auth-context: staff-token
@@ -60432,7 +60447,9 @@ paths:
         - dealer
       operationId: getDealerReturnSources
       summary: 查看真实可退签收来源
-      description: 当前真实订单项目/本企业权限校验；不从客户端自报来源。
+      description: 当前真实订单项目/本企业权限校验；不从客户端自报来源。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）随订单建立时刻 created_at 判——订单在时段内全列，不按子记录自身时刻截（规矩 54）；订单不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在订单项目判定之后判。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: dealer.return.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -60509,7 +60526,9 @@ paths:
         - dealer
       operationId: getDealerReturnFinancial
       summary: 查看货款及首程运费资金进度
-      description: 当前真实订单项目/本企业权限校验；不从客户端自报来源。
+      description: 当前真实订单项目/本企业权限校验；不从客户端自报来源。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）随退货单建立时刻 created_at 判，退货单不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在项目判定之后判。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: dealer.return.view
       x-data-scope: project
       x-auth-context: staff-token
@@ -61579,9 +61598,9 @@ paths:
         - platform
       operationId: readSupervisorReviewOriginal
       summary: 按编号读取有权查看的主管复核原件
-      description: 审批依赖逐笔读取的真实原件及状态，不依赖待审列表前200条。复用原件项目和商户范围校验；最高权限按既有逐笔跨范围规则读取时额外留痕，不扩大待审清单。附件另走受控证据读取。 实际交付客户端为后台
-        Web；后端沿统一终端总开关，没有新增 web-only 白名单。
-        18E：可见范围按 governance.supervisor_review.view 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；当前审批人、被转发人、发起人本人照旧可见；看不到的 403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）。18E 复核后操作员裁决补充第 16 条：员工状态变更、奖惩、排班发布三类人事复核单改按所处理员工的登记项目（员工档案 project_id）判，排班批次须全部员工的登记项目都在可触及的项目内。该单审批链上的审批人、被转发人与裁决人（含已裁决的）照旧按发起人判。 18F 第 83 条（18F 核对后操作员裁决补充第 17 条）：其余复核单所处理对象有所属项目的（如采购、供货合同、招商签约生成的租赁合同、授权申请、设备报废、营业日配置、经销退款），不是商户账号的普通查看人按对象所属项目判（商户加经营项目申请取商户的主项目与各经营项目，任一可触及即可）；对象没有项目的（全平台或全国配置、手填对象、没带项目的合同）照旧按发起人；审批人、发起人本人、商户账号照旧。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销复核单（action_type=customer.stored_value.counter_topup_reversal、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不给读，403 SUPERVISOR_REVIEW_SCOPE_FORBIDDEN。
+      description: 审批依赖逐笔读取的真实原件及状态，不依赖待审列表前200条。复用原件项目和商户范围校验；最高权限按既有逐笔跨范围规则读取时额外留痕，不扩大待审清单。附件另走受控证据读取。 实际交付客户端为后台 Web；后端沿统一终端总开关，没有新增 web-only 白名单。 18E：可见范围按 governance.supervisor_review.view 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；当前审批人、被转发人、发起人本人照旧可见；看不到的 403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）。18E 复核后操作员裁决补充第 16 条：员工状态变更、奖惩、排班发布三类人事复核单改按所处理员工的登记项目（员工档案 project_id）判，排班批次须全部员工的登记项目都在可触及的项目内。该单审批链上的审批人、被转发人与裁决人（含已裁决的）照旧按发起人判。 18F 第 83 条（18F 核对后操作员裁决补充第 17 条）：其余复核单所处理对象有所属项目的（如采购、供货合同、招商签约生成的租赁合同、授权申请、设备报废、营业日配置、经销退款），不是商户账号的普通查看人按对象所属项目判（商户加经营项目申请取商户的主项目与各经营项目，任一可触及即可）；对象没有项目的（全平台或全国配置、手填对象、没带项目的合同）照旧按发起人；审批人、发起人本人、商户账号照旧。 第十八批 CT 段第 424 条（第十八批裁决 79，裁决 105 A2 原话「也看不到」）：商户级卡的柜台充值撤销复核单（action_type=customer.stored_value.counter_topup_reversal、申请带发卡商户的）对不挂商户的读者（含平台管理员、最高权限）不给读，403 SUPERVISOR_REVIEW_SCOPE_FORBIDDEN。第十八批 DK 段第 612 条 612-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看发起时刻（复核单建立时刻，审批办结后不变） 不在时段内的复核单 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在可见范围判定之后判。
+      x-failure-codes:
+        - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: governance.supervisor_review.view
       x-data-scope: project-merchant
       x-auth-context: staff-token
@@ -66140,7 +66159,7 @@ paths:
         - parking
       operationId: getParkingOverview
       summary: 在场与出场记录及车位占用
-      description: BSM「停车场」L1433「入出场记录和车位占用由第三方停车系统回传」：返回本项目停车记录（车牌或临时码、车辆类型、入出场时间、停车系统应收与自收、平台已收）与最近一次车位占用回传。
+      description: BSM「停车场」L1433「入出场记录和车位占用由第三方停车系统回传」：返回本项目停车记录（车牌或临时码、车辆类型、入出场时间、停车系统应收与自收、平台已收）与最近一次车位占用回传。第十八批 DK 段第 612 条 612-R1（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）停车记录只列入场时刻 entered_at 在时段内的；车位占用回传是当前数据，照常。
       x-permission: parking.ops.view
       x-data-scope: project
       x-terminal-allowed:
@@ -66592,7 +66611,7 @@ paths:
         - parking
       operationId: listParkingCredits
       summary: 停车消费抵免台账
-      description: BSM「停车场」章「消费抵免」条：列出本项目的消费抵免（同一客人当日一条；门槛与抵免时长为生成时的本项目参数快照；状态 available 可用／used 已使用／revoked 已撤销），每条带构成资格的酒吧账单与商户服务点单及其归属商户与合同主体（门票不计入，第十二批操作员裁决补充第 3 条）、实际抵掉的计费小时数、首次使用时固化的每小时内部结算价与抵免成本（第 4 条），以及按组成有效消费金额比例的成本分担（尾差单列，由停车收款主体城市项目公司承担）与是否已并入月度内部结算。
+      description: BSM「停车场」章「消费抵免」条：列出本项目的消费抵免（同一客人当日一条；门槛与抵免时长为生成时的本项目参数快照；状态 available 可用／used 已使用／revoked 已撤销），每条带构成资格的酒吧账单与商户服务点单及其归属商户与合同主体（门票不计入，第十二批操作员裁决补充第 3 条）、实际抵掉的计费小时数、首次使用时固化的每小时内部结算价与抵免成本（第 4 条），以及按组成有效消费金额比例的成本分担（尾差单列，由停车收款主体城市项目公司承担）与是否已并入月度内部结算。第十八批 DK 段第 612 条 612-R1（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列营业日 business_date 在时段内的消费抵免。
       x-permission: parking.ops.view
       x-data-scope: project
       x-terminal-allowed:
@@ -76044,7 +76063,7 @@ components:
         user_id:
           type: string
           maxLength: 64
-          description: 外部人员账号 id。
+          description: 外部人员账号或员工账号 id。
         data_from:
           type: string
           format: date
@@ -94395,7 +94414,7 @@ x-contract-rules:
   authContextExtension: "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文"
   requestBodyRule: 所有 P0 写接口必须使用字段级 requestBody schema，不得使用 GenericWrite 作为正式编码输入
   idempotencyRule: x-idempotency-required=true 的接口必须校验 X-Idempotency-Key，并保证重试返回一致结果+全链路留痕
-  auditDataWindowRule: 外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、员工、商户与客人账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。
+  auditDataWindowRule: 外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。
   terminalAllowedRule: x-terminal-allowed 只能使用 unified-standards-baseline D5 的 10 个终端码加受控第十一端 dealer_portal（独立经销商 Web 门户，CG-11d）；设备能力写入
     x-device-capability，服务端/监控调用写入 x-invocation-channel。
   authContextRule: 每个 operation 必须显式声明 x-auth-context，允许值为

@@ -1,5 +1,6 @@
 package com.complex.platform.partner;
 
+import com.complex.platform.access.AuditDataWindowService;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
@@ -10,6 +11,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import static com.complex.platform.common.Strings.trimToNull;
 import static com.complex.platform.common.Strings.requireText;
@@ -24,6 +26,13 @@ public class PartnerService {
     private final JdbcPartnerRepository repository;
     private final AuthorizationService authorizationService;
     private final AuditEventService auditEventService;
+    // 18DK 控制席判定改动 3：绑进外部审计类机构先判外审数据时段；可选注入，手工构造的单测不传即不判（同 AccessService.setAuditDataWindows）。
+    private AuditDataWindowService auditDataWindows;
+
+    @Autowired(required = false)
+    public void setAuditDataWindows(AuditDataWindowService auditDataWindows) {
+        this.auditDataWindows = auditDataWindows;
+    }
 
     public PartnerService(JdbcPartnerRepository repository, AuthorizationService authorizationService,
             AuditEventService auditEventService) {
@@ -86,6 +95,11 @@ public class PartnerService {
             if (!"outsourced_vendor".equals(accountType)) {
                 throw ApiException.badRequest("ACCESS_USER_NOT_OUTSOURCED",
                         "只有外包供应商账号才能绑定合作方组织");
+            }
+            // 18DK 控制席判定改动 3（第十八批裁决 77「开外审权限必须划定数据起止日期」；与第 604 条给外部审计角色加闸同理）：绑进外部审计类机构即带
+            // 外审标记，没划时段 409 AUDIT_DATA_WINDOW_REQUIRED，最高权限同判；其他类别机构照旧。
+            if ("external_audit".equals(org.orgCategory()) && auditDataWindows != null) {
+                auditDataWindows.requireBeforeAuditOrgBind(userId.trim());
             }
             repository.updateUserPartnerOrg(userId.trim(), orgId);
             auditEventService.recordSuccess("partner.org.user_bound", "partner.org.manage",

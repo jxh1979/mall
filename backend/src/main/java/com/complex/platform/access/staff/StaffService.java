@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.36
+// 文件版本：V0.37
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -1466,6 +1466,7 @@ public class StaffService {
         // 第十八批 E 段 20-R3：商户账号只按商户（effectiveMerchant 已是本商户），看得到各经营项目里本商户的派驻记录
         java.util.List<StaffDispatchRecord> items = repository.listDispatches(trimToNull(userId), effectiveMerchant,
                 merchantScope != null ? null : reach.onlyOwnProject().orElse(null)).stream()
+                .filter(row -> com.complex.platform.access.AuditDataWindow.covers(row.startDate())) // 612-R5：外审按派驻开始日截
                 .filter(row -> merchantScope != null || reach.covers(row.projectId()))
                 .filter(row -> merchantScope != null || accessRepository.findUserById(row.userId())
                         .filter(employee -> authorizationService.canReachUser(reach, employee)).isPresent())

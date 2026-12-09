@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 
@@ -58,6 +58,8 @@ test.describe("full admin MVP acceptance", () => {
     await page.getByTestId("access-user-evidence").fill("ev-staff-001,ev-hr-001");
     await page.getByTestId("access-user-status").selectOption("active");
     await expect(page.getByTestId("access-user-template")).toBeVisible();
+    // 第 606 条 606-R1：模板下拉默认「暂不赋权」，要赋权须显式选模板。
+    await page.getByTestId("access-user-template").selectOption("template-basic");
     await page.getByTestId("access-user-flow-next").click();
     await page.getByTestId("access-user-create").click();
     await expect(page.getByTestId("admin-action-result")).toContainText("创建员工并赋权");

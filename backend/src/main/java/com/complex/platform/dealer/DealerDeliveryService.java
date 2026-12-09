@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AuthorizationService;
@@ -44,6 +44,7 @@ public class DealerDeliveryService {
     DealerDeliveryRecord get(String orderId,String permission) {
         try {
             DealerOrderRecord order=scoped(orderId,permission);
+            com.complex.platform.access.AuditDataWindow.requireCovers(order.createdAt()); // 612-R3（规矩 54）：发货与签收随订单
             long pending=delivery.pendingRefundCent(orderId);
             var result=new DealerDeliveryRecord(orderId,order.deliveryCompletedAt(),order.netReceivableCent(),order.paidAmountCent(),pending,
                     pending>0?"pending_refund":order.paidAmountCent()<order.netReceivableCent()?"unpaid":"settled",

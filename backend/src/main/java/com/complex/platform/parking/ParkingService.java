@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -145,9 +145,10 @@ public class ParkingService {
                        COALESCE((SELECT sum(p.amount_cent) FROM parking_payments p WHERE p.session_id=s.id AND p.status='paid'), 0)
                            AS platform_paid_cent
                   FROM parking_sessions s
-                 WHERE s.project_id=? AND (?::text IS NULL OR s.status=?)
+                 WHERE s.project_id=? AND (?::text IS NULL OR s.status=?)""" + com.complex.platform.access.AuditDataWindow.andInstant("s.entered_at") + """
+
                  ORDER BY s.entered_at DESC, s.id LIMIT 500
-                """, project, filter, filter);
+                """, project, filter, filter); // 612-R1：外审按进场时刻截；下面的车位占用是当前数据，照常
         Map<String, Object> occupancy = jdbc.queryForList("""
                 SELECT reported_at, total_spaces, occupied_total, occupied_monthly, occupied_staff
                   FROM parking_occupancy_snapshots WHERE project_id=? ORDER BY reported_at DESC LIMIT 1
