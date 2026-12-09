@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -407,14 +407,19 @@ class SingleUseGrantPreviewThenVerifyJdbcIntegrationTests {
     // 操作员 2026-10-04：价格仿真「不算用掉」。只持单次「动态定价仿真」授权（ticket.dynamic_pricing.simulate）的员工仿真两次都 200，
     // 来源未消耗、没有消耗日志。修复前第一次仿真就把授权扣掉，第二次 403。
     // 去掉 TicketingController.simulateDynamicPricing 上的 DoesNotConsumeSingleUseGrant 标记则红。
+    // 第十八批 DL 段 614-R1 起商户账号只能试算本店的票：票挂在本商户名下（单一酒吧门票）。
     @Test
     void aPriceSimulationDoesNotUseUpTheSingleUseGrant() throws Exception {
         java.sql.Timestamp ts = java.sql.Timestamp.from(Instant.now());
         jdbcTemplate.update("""
+                INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at)
+                VALUES (?, ?, 'bar', 'active', now(), now()) ON CONFLICT (id) DO NOTHING
+                """, MERCHANT, "单次授权回归商户-" + MERCHANT);
+        jdbcTemplate.update("""
                 INSERT INTO ticket_types (id, ticket_name, base_calendar_price_mode, weekday_price_cent, stock_required, status,
-                    created_at, updated_at)
-                VALUES (?, 'M723 Type', 'fixed', 10000, FALSE, 'active', ?, ?)
-                """, "tt_" + code, ts, ts);
+                    bar_id, created_at, updated_at)
+                VALUES (?, 'M723 Type', 'fixed', 10000, FALSE, 'active', ?, ?, ?)
+                """, "tt_" + code, MERCHANT, ts, ts);
         staffWithSingleUseGrant("ticket.dynamic_pricing.simulate");
 
         for (int i = 0; i < 2; i++) {

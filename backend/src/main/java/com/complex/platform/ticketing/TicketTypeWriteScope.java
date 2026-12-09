@@ -1,12 +1,15 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.trimToNull;
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.dividend.DividendRepository;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -14,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,6 +32,12 @@ import org.springframework.stereotype.Component;
  * 权益不参与域间分配」，同跨域判定口径）；跨域组合通票与还没有有价权益的票不设域闸；绑权益只对已上架的票设域闸（组合配置逐条写入）。
  *
  * <p>300-R1（第十八批裁决 74）：域内票的票种规则由对应域主管公司的人审批，审批人资格同此处取法。
+ *
+ * <p>第十八批 DL 段第 615 条（看-40 操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」；第十批裁决 10「主理人取该酒吧分红方案里的主理人」）：
+ * 单一酒吧门票动票价——新建票种、改价、新建派生价，派生价的存档、取消存档、申请删除，新建与发布动态价（规矩 57）——只许本店主理人（该酒吧当日生效分红方案的主理人）
+ * 与娱乐平台公司的人（没有商户号即不在派驻期、所属公司是该酒吧的域主管公司）；派驻人员、本店非主理人员工、别店账号一律不行；没有生效分红方案的酒吧只剩娱乐平台公司的人
+ * （规矩 58）。单一酒吧门票其余写入口（上架、存档、取消存档、申请删除、配权益、售卖设置、最低赠酒、申请可退、撤回规则版本）对娱乐平台公司的人放行（规矩 56），
+ * 配权益只能配该酒吧提供的模板。JDL-24（规矩 36）：{@link #pricingScope()} 供页面预先变灰，与定价闸同一判断。
  */
 @Component
 public class TicketTypeWriteScope {
@@ -37,43 +47,86 @@ public class TicketTypeWriteScope {
     private final AuthorizationService auth;
     private final TicketingRepository repository;
     private final TicketDomainCompanyPort port;
+    private final DividendRepository dividends;
+    private final JdbcTemplate jdbc;
 
-    public TicketTypeWriteScope(AuthorizationService auth, TicketingRepository repository, TicketDomainCompanyPort port) {
+    public TicketTypeWriteScope(AuthorizationService auth, TicketingRepository repository, TicketDomainCompanyPort port,
+            DividendRepository dividends, JdbcTemplate jdbc) {
         this.auth = auth;
         this.repository = repository;
         this.port = port;
+        this.dividends = dividends;
+        this.jdbc = jdbc;
     }
 
-    /** 建票：有商户号的只能建本店的单一酒吧门票；没有商户号的不能建挂酒吧的票。 */
+    /** 建票：单一酒吧门票走第 615 条定价闸；通票有商户号的不能建。 */
     public void requireCreate(String barId) {
         if (unrestricted()) {
             return;
         }
         String bar = trimToNull(barId);
-        Optional<String> own = auth.currentMerchantIdQuietly();
-        if (own.isPresent() ? !own.get().equals(bar) : bar != null) {
-            throw own.isPresent() ? merchantOnly() : barOnly();
+        if (bar != null) {
+            requireBarPricing(bar);
+        } else if (auth.currentMerchantIdQuietly().isPresent()) {
+            throw merchantOnly();
         }
     }
 
-    /** 改已有票种（改价、发布、撤回、存档、售卖设置、最低赠酒杯数、申请可退、派生价与动态价）：商户闸＋域闸。票种不存在不拦，交原逻辑报 404。 */
+    /** 改已有票种（发布、撤回、存档、售卖设置、最低赠酒杯数、申请可退）：商户闸＋域闸。票种不存在不拦，交原逻辑报 404。 */
     public void requireWrite(String ticketTypeId) {
-        check(ticketTypeId, false);
+        check(ticketTypeId, false, null);
     }
 
-    /** 绑权益：商户闸＋已上架票的域闸（未上架票的组成不按域限制）。 */
-    public void requireBind(String ticketTypeId) {
-        check(ticketTypeId, true);
+    /** 绑权益：商户闸＋已上架票的域闸（未上架票的组成不按域限制）；娱乐平台公司的人给单一酒吧门票只能配该酒吧提供的模板（规矩 56）。 */
+    public void requireBind(String ticketTypeId, String templateId) {
+        check(ticketTypeId, true, trimToNull(templateId));
     }
 
-    /** 派生价存档、取消存档、申请删除：按所属票种。 */
+    /** 第 615 条、规矩 57：改价、新建派生价、新建动态价。单一酒吧门票只许本店主理人与娱乐平台公司的人；通票同 {@link #requireWrite}。 */
+    public void requirePricing(String ticketTypeId) {
+        String id = trimToNull(ticketTypeId);
+        if (id == null || unrestricted()) {
+            return;
+        }
+        String bar = repository.findTicketTypeById(id).map(type -> trimToNull(type.barId())).orElse(null);
+        if (bar == null) {
+            check(id, false, null);
+        } else {
+            requireBarPricing(bar);
+        }
+    }
+
+    /** 派生价存档、取消存档、申请删除：按所属票种，单一酒吧门票算动票价（规矩 57）。 */
     public void requirePriceRule(String priceRuleId) {
-        repository.findPriceRuleById(priceRuleId).ifPresent(rule -> requireWrite(rule.ticketTypeId()));
+        repository.findPriceRuleById(priceRuleId).ifPresent(rule -> requirePricing(rule.ticketTypeId()));
     }
 
-    /** 动态价发布：按所属票种。 */
+    /** 动态价发布：按所属票种，单一酒吧门票算动票价（第 615 条、规矩 57）。 */
     public void requireDynamicRule(String dynamicRuleId) {
-        repository.findDynamicPricingRuleById(dynamicRuleId).ifPresent(rule -> requireWrite(rule.ticketTypeId()));
+        repository.findDynamicPricingRuleById(dynamicRuleId).ifPresent(rule -> requirePricing(rule.ticketTypeId()));
+    }
+
+    /**
+     * JDL-24（规矩 36「系统事先知道必被拒的先变灰并写明该走哪条路」）：当前账号能给哪些酒吧的单一酒吧门票定价，与定价闸同一判断，无副作用。
+     * 平台管理员、最高权限为全部酒吧；定不出域主管公司的酒吧（定价闸会报 409）按不能定价列。
+     */
+    public PricingScope pricingScope() {
+        if (unrestricted()) {
+            return new PricingScope(true, List.of());
+        }
+        // ponytail: 逐家酒吧判一次（每家三四次查询），酒吧多到成为负担时改成批量取主理人与域主管公司
+        return new PricingScope(false, jdbc.queryForList("SELECT id FROM merchants WHERE merchant_type = 'bar' AND archived_at IS NULL"
+                + " AND delete_status <> 'approved' ORDER BY id", String.class).stream().filter(bar -> {
+                    try {
+                        return canPrice(bar);
+                    } catch (ApiException unresolved) {
+                        return false;
+                    }
+                }).toList());
+    }
+
+    /** 定价范围：all_bars 为真时 bar_ids 为空。 */
+    public record PricingScope(boolean allBars, List<String> barIds) {
     }
 
     /** 建权益模板：有商户号的只能建本店提供的。 */
@@ -116,7 +169,7 @@ public class TicketTypeWriteScope {
         }
     }
 
-    private void check(String ticketTypeId, boolean binding) {
+    private void check(String ticketTypeId, boolean binding, String templateId) {
         String id = trimToNull(ticketTypeId);
         if (id == null || unrestricted()) {
             return;
@@ -134,7 +187,14 @@ public class TicketTypeWriteScope {
             return;
         }
         if (bar != null) {
-            throw barOnly();
+            // 规矩 56：娱乐平台公司的人可整张代办单一酒吧门票；配权益只能配该酒吧提供的模板（提供方取 COALESCE(merchant_id, exclusive_merchant_id)）。
+            if (!barCompanyStaff(bar)) {
+                throw barOnly();
+            }
+            if (templateId != null && repository.findEntitlementTemplateById(templateId).filter(template -> !bar.equals(provider(template))).isPresent()) {
+                throw ApiException.forbidden(SCOPE_FORBIDDEN, "单一酒吧门票只能配该酒吧提供的权益模板");
+            }
+            return;
         }
         if (binding && !"published".equals(type.status())) {
             return;
@@ -165,6 +225,33 @@ public class TicketTypeWriteScope {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
+    private void requireBarPricing(String bar) {
+        if (!canPrice(bar)) {
+            throw ApiException.forbidden(SCOPE_FORBIDDEN, "单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理");
+        }
+    }
+
+    /** 第 615 条：该酒吧当日生效分红方案的主理人（第十批裁决 10），或娱乐平台公司的人；没有生效方案的酒吧只剩后者（规矩 58）。 */
+    private boolean canPrice(String bar) {
+        String me = auth.currentActor().id();
+        return dividends.findPlanInForce(bar, LocalDate.now(LocalZone.ID)).filter(plan -> me.equals(plan.principalUserId())).isPresent()
+                || barCompanyStaff(bar);
+    }
+
+    /** 第 615 条、规矩 56：娱乐平台公司的人——没有商户号（不在派驻期），所属公司是该酒吧的域主管公司。 */
+    private boolean barCompanyStaff(String bar) {
+        if (auth.currentMerchantIdQuietly().isPresent()) {
+            return false;
+        }
+        String company = port.companyOfUser(auth.currentActor().id());
+        return company != null && company.equals(port.domainCompanyOfMerchant(bar));
+    }
+
+    private static String provider(EntitlementTemplateRecord template) {
+        String merchant = trimToNull(template.merchantId());
+        return merchant != null ? merchant : trimToNull(template.exclusiveMerchantId());
+    }
+
     private boolean unrestricted() {
         AccessActor actor = auth.currentActor();
         return auth.isPlatformAdmin(actor) || auth.isMasterAuthority(actor);
@@ -175,6 +262,6 @@ public class TicketTypeWriteScope {
     }
 
     private static ApiException barOnly() {
-        return ApiException.forbidden(SCOPE_FORBIDDEN, "单一酒吧门票由对应酒吧商户定价和办理");
+        return ApiException.forbidden(SCOPE_FORBIDDEN, "单一酒吧门票只能由本店或娱乐平台公司的人员办理");
     }
 }

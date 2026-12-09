@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.39
+# P0 OpenAPI Operation 验收矩阵 V1.40
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1464 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1465 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -414,6 +414,7 @@
 | ticketing | `POST` | `/api/v1/ticketing/safety-events/{safety_event_id}/approve` | `approveTicketSafetyEvent` | 批准通票安全事件 | `StatusChangeRequest` | `ticket.refund.approve` | `staff-token` | `project-order` | web | 是 | `ticket_safety_event.approved` | `ticket_safety_event.approve_failed` |
 | ticketing | `GET` | `/api/v1/ticketing/qr-refresh-config` | `getTicketQrRefreshConfig` | 读全场统一动态码刷新间隔 | `-` | `ticket.product.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | ticketing | `PUT` | `/api/v1/ticketing/qr-refresh-config` | `updateTicketQrRefreshConfig` | 改全场统一动态码刷新间隔 | `object` | `ticket.product.manage` | `staff-token` | `platform` | web | 是 | `ticket.qr_refresh_config.updated` | `ticket.qr_refresh_config.update_failed` |
+| ticketing | `GET` | `/api/v1/ticketing/pricing-scope` | `getTicketPricingScope` | 读当前账号可定价的酒吧 | `-` | `ticket.product.view` | `staff-token` | `self` | web | 否 | `not_applicable` | `not_applicable` |
 | ticketing | `GET` | `/api/v1/ticketing/ticket-types` | `listTicketTypes` | 票种查询 | `-` | `ticket.product.view` | `staff-token` | `project` | web | 否 | `ticket_product.viewed` | `ticket_product.view_failed` |
 | ticketing | `POST` | `/api/v1/ticketing/ticket-types` | `createTicketType` | 创建票种 | `TicketTypeRequest` | `ticket.product.manage` | `staff-token` | `project` | web | 是 | `ticket_product.changed` | `ticket_product.change_failed` |
 | ticketing | `GET` | `/api/v1/ticketing/ticket-types/{id}/gift-coverage` | `listTicketTypeGiftCoverage` | 票面赠酒清单（按酒吧分组） | `-` | `ticket.product.view` | `staff-token` | `project` | web | 否 | `ticket_product.viewed` | `ticket_product.view_failed` |

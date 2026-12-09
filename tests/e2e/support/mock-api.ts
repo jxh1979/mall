@@ -1,4 +1,4 @@
-// 文件版本：V0.22
+// 文件版本：V0.23
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -236,6 +236,8 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/ticketing/entitlement-templates": [{ id: "tpl-1", name: "入园1次", entitlementType: "entry", status: "active" }],
     "/api/v1/ticketing/price-rules": state.priceRules ?? [],
     "/api/v1/ticketing/dynamic-pricing-rules": state.dynamicPricingRules,
+    // 第十八批 DL 段 JDL-24：单一酒吧门票定价范围（getTicketPricingScope）；平台管理员可给全部酒吧定价，其余账号空范围。
+    "/api/v1/ticketing/pricing-scope": { all_bars: (options.user?.accountType ?? "platform_admin") === "platform_admin", bar_ids: [] },
     "/api/v1/ticketing/orders": state.ticketOrders,
     "/api/v1/ticketing/entitlement-templates": [{ id: "tpl-1", name: "Entry", entitlementType: "entry", defaultTotalTimes: 1, defaultValueAmount: 9900, status: "active" }],
     "/api/v1/ticketing/issued-entitlements": state.issuedEntitlements,

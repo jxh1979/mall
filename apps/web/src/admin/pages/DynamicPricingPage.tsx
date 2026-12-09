@@ -8,6 +8,8 @@ import { useSelectedRow } from "../hooks/useSelectedRow";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { CnDatePicker } from "../components/CnDatePicker";
+import { PermissionButton } from "../security/Can";
+import { pricingGate, useTicketPricingScope } from "./ticketPricingScope";
 import type { AdminPageProps, TicketDynamicPricingConditionRule, TicketDynamicPricingRuleRow, TicketDynamicPricingSimulationResult } from "../types";
 
 // 后端写权限码（TicketingController：/dynamic-pricing-rules/{id}/publish）
@@ -108,8 +110,8 @@ export function dynamicConditions(c?: TicketDynamicPricingConditionRule | null):
   return parts.join(" · ");
 }
 
-// 第 229 条 229-R7：票种下拉项（GET /api/v1/ticketing/ticket-types 的元素，本页只用 id 与票名）。
-type TicketTypeOption = { id: string; ticketName?: string };
+// 第 229 条 229-R7：票种下拉项（GET /api/v1/ticketing/ticket-types 的元素，本页只用 id 与票名）；JDL-24 另取所挂酒吧（空＝通票）判定价范围。
+type TicketTypeOption = { id: string; ticketName?: string; barId?: string | null };
 
 export function DynamicPricingPage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
   const [rules, setRules] = React.useState<TicketDynamicPricingRuleRow[]>([]);
@@ -146,6 +148,9 @@ export function DynamicPricingPage({ api, setActionResult, setGlobalError, effec
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
   // 引导式流程 phase-3：新建定价规则（创建草稿）收起为主按钮，点击弹出分步引导；仿真/发布仍留原表单区（对已存在规则的操作，非创建流）。
   const [createOpen, setCreateOpen] = React.useState(false);
+  // 第十八批 DL 段 JDL-24（规矩 36；第 615 条、规矩 57）：单一酒吧门票本人定不了价的，新建提交与发布预先变灰并写明谁能办。
+  const pricingScope = useTicketPricingScope(api);
+  const barOf = (id?: string) => ticketTypes.find((type) => type.id === id)?.barId;
 
   function openRuleDetail(rule: TicketDynamicPricingRuleRow) {
     setDetail({
@@ -303,17 +308,20 @@ export function DynamicPricingPage({ api, setActionResult, setGlobalError, effec
         </div>
 
         <div className="admin-form-row" data-testid="dynamic-pricing-form">
-          {/* 引导式流程 phase-3：新建定价规则入口按钮（权限门仍由发布环节的 HighRiskConfirm 把守；创建草稿为低风险操作）。 */}
-          <button type="button" data-testid="dynamic-pricing-create-open" onClick={() => { setFormError(""); setCreateOpen(true); }}>＋ 新建定价规则</button>
+          {/* 引导式流程 phase-3：新建定价规则入口按钮；第十八批 DL 段 574-R1（规矩 36、42）：按 manage 码置灰、不藏。 */}
+          <PermissionButton permissionsState={effectivePermissions} permissions={["ticket.dynamic_pricing.manage"]} data-testid="dynamic-pricing-create-open"
+            onClick={() => { setFormError(""); setCreateOpen(true); }}>＋ 新建定价规则</PermissionButton>
           <select data-testid="dynamic-pricing-channel" aria-label={TEXT.channel} value={simulateChannel} onChange={(event) => setSimulateChannel(event.target.value)}>{SALES_CHANNEL_CODES.map((code) => <option key={code} value={code}>{formatBusinessStatus(code)}</option>)}</select>
           <input data-testid="dynamic-pricing-visit-date" value={visitDate} onChange={(event) => setVisitDate(event.target.value)} placeholder={TEXT.visitDate} />
           <label><span>试算时刻（空＝此刻）</span><input type="time" data-testid="dynamic-pricing-simulate-time" aria-label="试算时刻" title="试算时刻（空＝此刻）" value={simulateTime} onChange={(event) => setSimulateTime(event.target.value)} /></label>
           <input type="number" min={0} step={1} data-testid="dynamic-pricing-simulate-day-sold" aria-label="试算当天已售张数" value={simulateDaySold} onChange={(event) => setSimulateDaySold(event.target.value)} placeholder="试算当天已售张数（空＝按实际）" />
-          <button type="button" data-testid="dynamic-pricing-simulate" disabled={busyAction !== ""} onClick={() => void simulate()}>{TEXT.simulate}</button>
+          {/* 574-R2：试算按 simulate 码置灰（后端 TicketingController 试算要求 ticket.dynamic_pricing.simulate）。 */}
+          <PermissionButton permissionsState={effectivePermissions} permissions={["ticket.dynamic_pricing.simulate"]} disabled={busyAction !== ""}
+            data-testid="dynamic-pricing-simulate" onClick={() => void simulate()}>{TEXT.simulate}</PermissionButton>
           <HighRiskConfirm
             label={TEXT.publish}
             impact="将发布选中动态定价规则并写入审计留痕，规则生效后影响对应渠道/日期的售价计算。"
-            disabled={busyAction !== ""}
+            {...pricingGate(pricingScope, barOf(selectedRule?.ticketTypeId), busyAction !== "")}
             precheck={validatePublish}
             onConfirm={() => void publishRule()}
             permissionsState={effectivePermissions}
@@ -328,6 +336,7 @@ export function DynamicPricingPage({ api, setActionResult, setGlobalError, effec
           submitTestId="dynamic-pricing-create"
           submitLabel={TEXT.createDraft}
           submitting={busyAction !== ""}
+          submitBlockedHint={pricingGate(pricingScope, barOf(ticketTypeId)).disabledHint}
           error={formError}
           onClose={() => setCreateOpen(false)}
           onSubmit={() => void createDraft()}

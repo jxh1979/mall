@@ -1,4 +1,4 @@
-// 文件版本：V0.20
+// 文件版本：V0.21
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -19,6 +19,7 @@ import { priceModeLabel, priceModeValue } from "./ticketPriceModes";
 import { TICKET_SALE_STATUS_LABELS, TicketTypeSaleSettings, saleTimeLabel } from "./TicketTypeSaleSettings";
 import { ConcessionApplicationSelect } from "./TicketConcessionApplicationSelect";
 import { TicketFinalApproverField } from "./TicketFinalApproverField";
+import { pricingGate, useTicketPricingScope } from "./ticketPricingScope";
 
 // 3.10 票务策略配置化：票种/通票、权益模板、票种↔权益组装（通票）、派生价规则全部后台可配，
 // 替代旧骨架页（名称写死、派生规则只是文案）。请求字段对齐后端真实契约（snake_case）。
@@ -214,6 +215,8 @@ const DRAFT_VERSION_NOTE = "已上架的未挂酒吧的票改动存入草稿版�
 export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalError, effectivePermissions, focusObjectId, navigateTo, reportViewedObjects }: AdminPageProps) {
   // 第十八批 AO 段第 249 条 249-R8：持授权 U 盘密钥的最高权限本人发起的删除不需要审批（BSM:576），按钮与提示照员工档案页判最高权限。
   const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
+  // 第十八批 DL 段 JDL-24（规矩 36；第 615 条、规矩 57、58）：单一酒吧门票本人定不了价的，建票提交、改价、新建派生价与派生价存档／取消存档／申请删除预先变灰并写明谁能办。
+  const pricingScope = useTicketPricingScope(api);
   const [tickets, setTickets] = React.useState<TicketTypeRow[]>([]);
   const [templates, setTemplates] = React.useState<EntitlementTemplateRow[]>([]);
   const [rules, setRules] = React.useState<PriceRuleRow[]>([]);
@@ -477,8 +480,10 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
     return "生效中";
   }
 
-  function catalogActions(kind: CatalogKind, row: { id: string; archivedAt?: string | null; deleteStatus?: string; status?: string }) {
+  function catalogActions(kind: CatalogKind, row: { id: string; archivedAt?: string | null; deleteStatus?: string; status?: string; ticketTypeId?: string }) {
     const { manage, approve, testId: prefix } = CATALOG_KINDS[kind];
+    // JDL-24（规矩 57）：单一酒吧门票的派生价存档、取消存档、申请删除算动票价；删除审批不改。
+    const gate = kind === "price-rules" ? pricingGate(pricingScope, tickets.find((t) => t.id === row.ticketTypeId)?.barId) : {};
     const actions: RowAction[] = row.deleteStatus === "pending"
       ? [
           { key: "approve", label: "批准删除", permissions: approve, onClick: () => void approveDeleteCatalog(kind, row.id, "approved"), testId: `${prefix}-delete-approve-${row.id}` },
@@ -486,15 +491,15 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         ]
       : row.archivedAt
       ? [
-          { key: "unarchive", label: "取消存档", permissions: manage, onClick: () => void archiveCatalog(kind, row.id, false), testId: `${prefix}-unarchive-${row.id}` },
-          { key: "delete-request", label: isMaster ? "直接删除" : "申请删除", permissions: manage, danger: true, onClick: () => void requestDeleteCatalog(kind, row.id), testId: `${prefix}-delete-request-${row.id}` },
+          { key: "unarchive", label: "取消存档", permissions: manage, onClick: () => void archiveCatalog(kind, row.id, false), testId: `${prefix}-unarchive-${row.id}`, ...gate },
+          { key: "delete-request", label: isMaster ? "直接删除" : "申请删除", permissions: manage, danger: true, onClick: () => void requestDeleteCatalog(kind, row.id), testId: `${prefix}-delete-request-${row.id}`, ...gate },
         ]
       : [
           // 第十八批 AJ 段 236-R5①（关闭第 287 条）：草稿票种行「发布」。
           ...(kind === "ticket-types" && row.status === "draft"
             ? [{ key: "publish", label: "发布", permissions: MANAGE, onClick: () => void publishDraftTicket(row.id), testId: `ticket-type-publish-${row.id}` }]
             : []),
-          { key: "archive", label: "存档", permissions: manage, onClick: () => void archiveCatalog(kind, row.id, true), testId: `${prefix}-archive-${row.id}` },
+          { key: "archive", label: "存档", permissions: manage, onClick: () => void archiveCatalog(kind, row.id, true), testId: `${prefix}-archive-${row.id}`, ...gate },
         ];
     return <RowActions actions={actions} permissionsState={effectivePermissions} testId={`${prefix}-actions-${row.id}`} />;
   }
@@ -1299,6 +1304,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         submitTestId="ticket-publish"
         submitLabel={draftOnly ? "保存草稿" : "发布策略"}
         submitting={busy}
+        submitBlockedHint={pricingGate(pricingScope, barId).disabledHint}
         error={error}
         onClose={() => setCreateOpen(false)}
         onSubmit={() => void publish()}
@@ -1508,7 +1514,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
             onChange={(event) => setPricingReason(event.target.value)} placeholder="例如：按新的业态构成重新定价" />
         </label>
         <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="combo-pricing-save"
-          disabled={pricingBusy} onClick={() => void savePricing()}>保存售价</PermissionButton>
+          {...pricingGate(pricingScope, comboTicket?.barId, pricingBusy)} onClick={() => void savePricing()}>保存售价</PermissionButton>
       </div>
       {shownCheck && pricingLiveDiffCent ? (
         <div className="admin-preview" data-testid="combo-pricing-live-hint">
@@ -1910,7 +1916,8 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         ) : (
           <input aria-label="折扣率" type="number" min={0} max={100} step="0.01" value={ruleForm.discount} onChange={(event) => setRuleForm({ ...ruleForm, discount: event.target.value })} placeholder="折扣率（%，80＝8 折，100＝不打折）" />
         )}
-        <PermissionButton permissionsState={effectivePermissions} permissions={["ticket.price_variant.manage"]} data-testid="price-rule-create" onClick={() => void createRule()}>
+        <PermissionButton permissionsState={effectivePermissions} permissions={["ticket.price_variant.manage"]} data-testid="price-rule-create"
+          {...pricingGate(pricingScope, tickets.find((t) => t.id === ruleForm.ticketTypeId)?.barId)} onClick={() => void createRule()}>
           新建派生价
         </PermissionButton>
       </div>

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -160,7 +161,10 @@ public class TicketConcessionApplicationService {
                 Timestamp.from(Instant.now()), id);
     }
 
-    /** 运营配票用：该票各商户的申请，在用的带上所选权益；不在用的（含撤回草稿版里的选用）选用三项置空、可再选。 */
+    /**
+     * 运营配票用：该票各商户的申请，在用的带上所选权益；不在用的（含撤回草稿版里的选用）选用三项置空、可再选。
+     * 第十八批 DL 段 614-R2（改-4；BSM:707 红线④；DEC-R4-2026-08-04-65「仅其他酒吧分得的具体金额不开放」）：商户账号（含派驻期内）只列本店的申请。
+     */
     public List<TicketConcessionApplicationView> listForTicketType(String ticketTypeId) {
         auth.requirePermission("ticket.product.view");
         String id = requireText(ticketTypeId, "id");
@@ -169,7 +173,10 @@ public class TicketConcessionApplicationService {
             throw ApiException.notFound("TICKET_TYPE_NOT_FOUND", "票种不存在或已被删除");
         }
         Map<String, String> live = liveBindings(id);
-        return jdbc.query(SELECT + " WHERE a.ticket_type_id = ? ORDER BY a.confirmed_at DESC", this::map, id).stream()
+        Optional<String> own = auth.currentMerchantIdQuietly();
+        Object[] args = own.isPresent() ? new Object[] {id, own.get()} : new Object[] {id};
+        return jdbc.query(SELECT + " WHERE a.ticket_type_id = ?" + (own.isPresent() ? " AND a.merchant_id = ?" : "")
+                        + " ORDER BY a.confirmed_at DESC", this::map, args).stream()
                 .map(view -> view.bound(view.bindingId() == null ? null : live.get(view.bindingId()))).toList();
     }
 

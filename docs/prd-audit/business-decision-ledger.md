@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.71
+文档版本：V1.72
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -17349,3 +17349,227 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 业务判断：设计推出项按操作员已答原则推出、列给操作员过目（b135-audit/derived-dk-20261209.md）；两处推不出的弹窗问过操作员，记为规矩 54（子记录随主单走）与规矩 55（新建外审账号一次办完）。
 - 18DK 合并前变基（2026-12-09）：本段自 上一基线 变基到 origin/main 420a5f13；合并时 OpenAPI 共 1464 个操作（主干 1464）、info.version V1.39、决策台账 V1.71，Flyway 最新 V857（共 658 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DK 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 0e753890 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8285 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2333；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-09 09:47 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DL 落地位置补记（2026-12-09）：第十八批 DL 段（batch136）按 18DL 设计与控制席判定实现待开发清单第 574、614、615 条（票务读写范围与定价权：商户账号只看本店单一酒吧门票与含本店权益的已上架通票，派生价、动态价、权益模板、单票详情与试算同口径，通票让利申请只看本店的；单一酒吧门票的新建与定价只许本店主理人与娱乐平台公司的人办，派驻期内的人员与本店非主理人员工不能办，没有生效分红方案的酒吧只许娱乐平台公司；娱乐平台公司可整张代办单一酒吧门票到上架；新增只读操作供后台预先变灰不能定价的按钮；动态定价页新建与试算按权限码变灰）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DL 落地位置补记·控制席判定（2026-12-09）：本段（第十八批 DL 段，batch136）实现待开发清单第 574、614、615 条，照设计 b136-audit/d9-dl.json（614-R1、614-R2、615-R1、615-R2、574-R1、574-R2，三视角质疑后定稿）。控制席按操作员已答原则与本段三问的答复对设计改了六处：①规矩 56（2026-12-09 弹窗 JDL-20，操作员选「整张代办到上架」）：娱乐平台公司的人（不在派驻期、所属公司＝该酒吧的域主管公司）对单一酒吧门票的各条写路径放行（新建、改价、配权益、上架、存档、取消存档、申请删除、售卖设置、最低赠酒、申请可退等），配权益只能配该酒吧提供的模板；设计 615-R3（建票向导对娱乐平台公司只存草稿）撤销；②规矩 57（JDL-23，操作员选「两类都算」）：单一酒吧门票的派生价存档、取消存档、申请删除与动态价各写动作一律走定价闸，只许本店主理人与娱乐平台公司的人办（平台管理员、最高权限照旧），派驻人员、本店非主理人员工不能办；③规矩 58（JDL-29，操作员选「只许娱乐平台公司」）：没有生效分红方案的酒吧，单一酒吧门票的新建、改价、派生价、动态价只许娱乐平台公司的人办；④票券实例清单不按商户收窄（18DD J456-12 操作员已过目「不做、不登记」），票转赠清单同；⑤预先变灰（规矩 36、18DF 推出项第 15 条，推翻设计 not_doing 第 1 条）：新增只读操作 getTicketPricingScope（GET /api/v1/ticketing/pricing-scope，权限码 ticket.product.view）返回当前账号能给哪些酒吧的单一酒吧门票定价，与写闸共用同一判断；前端据此把不能定价的单一酒吧门票各定价按钮变灰并写明谁能办，读不到时保持现状；⑥文案（JDL-25）：定价闸拒绝句为「单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理」，原「单一酒吧门票由对应酒吧商户定价和办理」改为「单一酒吧门票只能由本店或娱乐平台公司的人员办理」。推出项按操作员已答原则推出、列给操作员过目（b136-audit/derived-dl-20261209.md）。设计旁见另登记待开发清单第 688、689 条。汇总文件由合并前脚本统一重写。
+- 18DL 落地位置补记·第 615 条 615-R1（单一酒吧门票的新建与改价：本店侧只许主理人，娱乐平台公司的人可办，派驻人员不许）
+  - 改法：
+    - 新建单一酒吧门票、改三档价与折扣，在权限码之后、幂等之前过定价闸。放行两类人：
+      - 本店主理人：该酒吧当日生效分红方案的主理人，取法同 DividendRepository.findPlanInForce；
+      - 娱乐平台公司的人：没有商户号即不在派驻期，所属公司是该酒吧的域主管公司。
+    - 派驻人员（派驻期内商户号＝派驻酒吧）、本店非主理人账号、别店账号、游乐公司人员、普通员工：403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理」，不落库。
+    - 范围闸在幂等之前：派驻人员拿主理人用过的提交编号、同一正文改价，按范围拒绝，不是重放。
+    - 平台管理员与最高权限不受限。通票的新建与改价口径不变。
+  - 落地位置：
+    - 后端 TicketTypeWriteScope：requireCreate 改为单一酒吧门票走 requireBarPricing；新增 requirePricing；私有方法 requireBarPricing、canPrice、barCompanyStaff；构造器注入 DividendRepository。
+    - TicketingController：createTicketType 经 requireCreate；updateTicketTypePricing 改走 requirePricing。
+    - 无迁移。
+  - 依据：
+    - 看-40（2026-12-01）操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」。
+    - 第十批裁决 10「主理人取该酒吧分红方案里的主理人」。
+    - ENUM:32「单一酒吧门票由对应酒吧商户定价」：娱乐平台公司也可动票价按裁决记，HTML 原句不动。
+    - BSM:1143（派驻）。
+    - 规矩 3（12-01）「它是可以做所有操作的。最高权限的权力等级高过平台管理员，他不需要任何人批准，可以直接操作。」；D-032 红线④不约束平台管理员。
+  - 测试：TicketTypeWriteScope354Tests 的 singleBarTicketCreateAndRepriceOnlyByPrincipalOrEntertainmentCompany615、dispatchedStaffAndStaffWithoutMerchantCannotPriceASingleBarTicket615；原有用例 merchantAccountCreatesAndRepricesOnlyItsOwnSingleBarTicket 靠主理人种子保持绿。
+- 18DL 落地位置补记·第 615 条 615-R2 与控制席判定改动 2（规矩 57：派生价、动态价写动作都算动票价）
+  - 改法：
+    - 单一酒吧门票的以下写动作，一律走 615-R1 同一道定价闸：新建派生价；派生价的存档、取消存档、申请删除，含批量存档的票价规则项；新建动态价、发布动态价。
+    - 派驻人员、本店非主理人员工、别店账号 403；主理人与娱乐平台公司的人 200。
+    - 通票照旧按商户闸＋域闸。申请删除的审批（别人批）不改。
+    - 动态价在现码里只有新建与发布两个写入口，没有修改、存档、取消存档、申请删除入口。
+  - 落地位置：
+    - TicketTypeWriteScope.requirePriceRule、requireDynamicRule 改为转调 requirePricing。
+    - TicketingController.createTicketPriceRule、createDynamicPricingRule 改走 requirePricing；publishDynamicPricingRule 经 requireDynamicRule。
+    - 涉及操作：archivePriceRule、unarchivePriceRule、requestDeletePriceRule（operationId archiveTicketPriceRule、unarchiveTicketPriceRule、requestDeleteTicketPriceRule）经 requirePriceRule；BatchArchiveService 的票价规则项同一闸。
+  - 依据：
+    - 规矩 57（2026-12-09 弹窗 JDL-23，操作员选「两类都算」）：发布动态价，派生价的存档、取消存档、申请删除，都算动票价，只许主理人和娱乐平台公司的人办（平台管理员、最高权限照旧）；派驻人员、本店非主理人员工不能办。
+    - 看-40 原话「派驻人员不允许动票价」：派生价新建即生效、动态价发布后参与正式定价，都会改客人实付价。
+  - 测试：
+    - TicketTypeWriteScope354Tests.priceAndDynamicRules615（甲店插一份生效合同，主理人发布不被超经营范围准入策略拦成 409）。
+    - 回归补主理人种子：IdempotentReplayCompletedJdbcIntegrationTests、AdmissionReleaseBoundToRequestJdbcIntegrationTests、AdmissionReleaseOneShotJdbcIntegrationTests、BatchArchiveJdbcIntegrationTests。其中 OneShot 用 principal() 换主理人扮演同事与另一项目员工，M724-F03 原断言不动。
+- 18DL 落地位置补记·控制席判定改动 1（规矩 56：娱乐平台公司对单一酒吧门票整张代办到上架）
+  - 改法：
+    - 单一酒吧门票原按 barOnly 拒绝的写路径，对娱乐平台公司的人放行。判法与定价闸第二条同一个私有判断 barCompanyStaff。涉及：上架、存档、取消存档、申请删除、配权益、售卖设置、最低赠酒、申请可退、撤回规则版本，以及批量存档的票种项。
+    - 娱乐平台公司的人给单一酒吧门票配权益时，模板提供方须是该酒吧（取 COALESCE(merchant_id, exclusive_merchant_id)），否则 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票只能配该酒吧提供的权益模板」。
+    - 游乐公司人员、普通员工、别店账号仍 403。barOnly 文案改为「单一酒吧门票只能由本店或娱乐平台公司的人员办理」（改动 6，JDL-25）。
+    - 615-R3 撤销（建票向导不再对娱乐平台公司锁「只存草稿」）。
+  - 落地位置：
+    - TicketTypeWriteScope.check 的单一酒吧门票分支；requireBind 改为 requireBind(ticketTypeId, templateId)。
+    - TicketingController.bindTicketTypeEntitlement 传入权益模板编号。
+    - 涉及操作 publishTicketType、archiveTicketType、unarchiveTicketType、requestDeleteTicketType、bindTicketTypeEntitlement、updateTicketTypeSaleSettings、configureTicketTypeMinGiftCups、requestTicketRefundableEnable、withdrawTicketTypeRuleVersion、submitBatchArchive、executeBatchArchive。
+  - 依据：
+    - 规矩 56（2026-12-09 弹窗 JDL-20，操作员选「整张代办到上架」）：单店门票娱乐平台公司可整张代办，配权益、上架都放开。
+    - 控制席推出：281 号原题「代办」含新建、改价、上架、存档，存档、取消存档、申请删除、售卖设置、最低赠酒、申请可退随之放开。
+  - 测试：TicketTypeWriteScope354Tests.entertainmentCompanyHandlesASingleBarTicketThroughToPublish56。
+- 18DL 落地位置补记·控制席判定改动 3（规矩 58：没有生效分红方案的酒吧）
+  - 改法：不另加分支。定价闸第一条找不到当日生效分红方案就认不出主理人，落到第二条，只放行娱乐平台公司的人；店里的人新建、改价、派生价、动态价一律 403。
+  - 落地位置：TicketTypeWriteScope.canPrice。
+  - 依据：规矩 58（2026-12-09 弹窗 JDL-29，操作员选「只许娱乐平台公司」）：没有分红方案的酒吧（自营、租赁、代运营等认不出主理人），单店门票的新建、改价、派生价、动态价只许娱乐平台公司的人办，店里的人都不行。
+  - 测试：TicketTypeWriteScope354Tests.barWithoutDividendPlanIsPricedOnlyByEntertainmentCompany58。
+- 18DL 落地位置补记·控制席判定改动 5 后端部分（JDL-24：读定价范围，供预先变灰）
+  - 改法：
+    - 新增只读操作 GET /api/v1/ticketing/pricing-scope，权限码 ticket.product.view，无副作用，不留痕。响应 all_bars 与 bar_ids：
+      - 平台管理员、最高权限 all_bars=true；
+      - 其余逐家酒吧（业态 bar、未存档、删除未获批）用与定价闸同一判断 canPrice 算出可定价的酒吧；
+      - 定不出域主管公司的酒吧不列。
+    - 派驻期内的人员、本店非主理人员工、游乐公司人员为空。
+  - 落地位置：
+    - TicketTypeWriteScope.pricingScope 与嵌套记录 PricingScope；TicketingController.getTicketPricingScope（operationId getTicketPricingScope）。
+    - 本段新增 1 个操作、无迁移。
+  - 依据：规矩 36（J457-07）「系统事先知道必被拒的先变灰并写明该走哪条路」；18DF 推出项第 15 条；规矩 42 新建入口照常显示、不藏。
+  - 测试：TicketTypeWriteScope354Tests.pricingScopeFollowsThePricingGate（主理人、娱乐平台公司、派驻、本店非主理人员工、没有生效方案的酒吧的店员、游乐公司、平台管理员、最高权限各一断言）。
+- 18DL 落地位置补记·控制席判定改动 6（JDL-25 两句拒绝文案）
+  - 运行时 requireBarPricing 用「单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理」。
+  - barOnly 旧句「单一酒吧门票由对应酒吧商户定价和办理」改为「单一酒吧门票只能由本店或娱乐平台公司的人员办理」，运行时只有 TicketTypeWriteScope 一处。
+  - 契约与票务 PRD 里引用旧句的各处，由契约代理与文档组同批替换。
+- 18DL 落地位置补记·第 614 条 614-R1（商户账号的票务读范围）
+  - 改法：
+    - 商户账号（currentMerchantIdQuietly 非空；派驻期内取派驻酒吧）的可见集合＝两类票：
+      - 本店的单一酒吧门票（bar_id＝本店，状态不限，含草稿与已存档）。
+      - 含本店提供权益的非草稿通票（bar_id 为空、不是草稿、至少绑一项提供方为本店的权益；提供方取 COALESCE(merchant_id, exclusive_merchant_id)，同 TicketConcessionApplicationService.claim）。
+    - 票种清单（含 includeArchived=true）、派生价清单、动态价清单，只留可见集合内的票及其规则。
+    - 权益模板清单，只留提供方为本店的模板，以及模板商户、专属商户都为空的旧模板。
+    - 单票详情四个读接口（定价核算、赠酒清单、规则版本、最低赠酒杯数）与价格试算：商户账号查可见集合以外的编号（含不存在的编号）一律 403 TICKET_TYPE_SCOPE_FORBIDDEN「商户账号只能查看本店的门票和含本店权益的通票」。平台侧查不存在的编号仍是 404 TICKET_TYPE_NOT_FOUND。
+    - 价格试算的范围闸在幂等之前：别人用过的提交编号、同一正文再发，仍得 403，不按重放处理。
+    - 可见通票的赠酒清单（各酒吧几杯）属票面内容，整份可见。
+    - 以下不收窄：平台管理员、最高权限、没有商户号的账号（娱乐平台公司、游乐公司、普通员工等）；顾客端与自助机的售卖列表（无参 listTicketTypes）。
+    - 票券实例清单（listTicketInstances）不收窄。
+    - 本段无迁移，不新增操作。
+  - 落地位置：
+    - 后端：
+      - 新类 TicketTypeReadScope（byTicketType、templates、requireVisible）。
+      - TicketingService 字段注入 readScope。listTicketTypes(boolean)、listTicketPriceRules(boolean)、listDynamicPricingRules、listEntitlementTemplates(boolean) 按可见集合过滤；listGiftCoverage、listTicketTypeRuleVersions、ticketTypePriceCheck、getGiftFloor、simulateDynamicPricing 先 requireVisible；无参 listTicketTypes 直接取数、不收窄。
+    - 契约：
+      - listTicketTypes、listTicketPriceRules、listTicketDynamicPricingRules、listEntitlementTemplates 的说明补收窄口径。
+      - ticketTypePriceCheck、listTicketTypeGiftCoverage、simulateTicketDynamicPricing 新建 x-failure-codes [TICKET_TYPE_SCOPE_FORBIDDEN]；getTicketTypeMinGiftCups、listTicketTypeRuleVersions 追加该码；这五个操作的说明各补一句。
+    - 页面矩阵：ADM-TKT-001、ADM-TKT-002 的 validation_and_edge_cases 与 implementation_status 补 614 口径。
+  - 依据：
+    - 改-4（全表 365 号，2026-12-01 操作员答「按建议」），建议原文「商户账号只能读本店的票种与价格；别家单店票、草稿一律不显示」。
+    - BSM:707、PGM:528 红线「④看不到别的商户和别的项目的数据」。
+    - ENUM:52「通票分账的计算规则对该酒吧主理人完全可见……仅其他酒吧分得的具体金额不对其开放」；DEC-R4-2026-08-04-65「仅其他酒吧分得的具体金额不开放」。
+    - 票券实例清单不收窄：18DL 控制席判定改动 4，依据 18DD J456-12「票实例、票转赠记录两个后台清单正常业务不会有人打开，不做、不登记」。
+  - 测试：
+    - TicketTypeReadScope614Tests：merchantAccountListsOnlyItsOwnTicketsAndPassesWithItsEntitlements、merchantAccountListsOnlyPriceRulesOfVisibleTickets、merchantAccountListsOnlyItsOwnAndProviderlessTemplates、merchantAccountCannotReadDetailsOfInvisibleTickets、merchantAccountCannotSimulateInvisibleTicketEvenWithAReplayedKey。
+    - 回归改动：SingleUseGrantPreviewThenVerifyJdbcIntegrationTests.aPriceSimulationDoesNotUseUpTheSingleUseGrant。被试算的票改挂到该商户账号名下，原断言不变。
+- 18DL 落地位置补记·第 614 条 614-R2（票种详情下的让利申请清单）
+  - 改法：
+    - 按票种列让利申请时，商户账号（含派驻期内）只返回本店提交的申请（申请商户＝本店）。
+    - 平台侧、娱乐平台公司、最高权限照旧看全部。
+    - 不另加可见性闸。
+    - 本段无迁移，不新增操作。
+  - 落地位置：
+    - 后端：TicketConcessionApplicationService.listForTicketType。
+    - 契约：listTicketTypeConcessionApplications 的说明补「商户账号（含派驻期内）只返回本店的申请」。
+    - 页面矩阵：ADM-TKT-001 补该句。
+  - 依据：
+    - 改-4（全表 365 号）。
+    - BSM:707 红线④「看不到别的商户和别的项目的数据」。
+    - DEC-R4-2026-08-04-65「仅其他酒吧分得的具体金额不开放」。
+  - 测试：MerchantConcessionApplicationJdbcIntegrationTests.merchantAccountListsOnlyItsOwnConcessionApplicationsOnATicket。
+- 18DL 落地位置补记（F3-d9-dl，前端，本组新增 0 个操作、无迁移；本段只调用 F1 已加的 getTicketPricingScope）
+  574-R1：
+  - 改法：DynamicPricingPage 的「＋ 新建定价规则」从原生 button 改成 PermissionButton，按 ticket.dynamic_pricing.manage 判断，没码时变灰、不藏。
+  - 落地位置：apps/web/src/admin/pages/DynamicPricingPage.tsx，DynamicPricingPage 组件的 data-testid=dynamic-pricing-create-open。
+  - 依据：rules-decided 规矩 36 同类推出（系统事先知道必被拒的先变灰）；规矩 42（「＋ 创建／新建」类入口照常显示、不跟着藏）；后端 createTicketDynamicPricingRule 要求 ticket.dynamic_pricing.manage。
+  - 测试：DynamicPricingPage.permission574.test.tsx 的「只有查看码：「＋ 新建定价规则」与「价格仿真」灰、不藏」「持 manage 与 simulate 码：两个按钮可点」。
+  574-R2：
+  - 改法：「价格仿真」改成 PermissionButton，按 ticket.dynamic_pricing.simulate 判断，没码时变灰。
+  - 落地位置：DynamicPricingPage 组件的 data-testid=dynamic-pricing-simulate。
+  - 依据：规矩 36；后端价格试算接口要求 ticket.dynamic_pricing.simulate。
+  - 测试：同 574-R1 两条。
+  JDL-24（控制席判定改动 5 的前端部分）：
+  - 改法：新模块 ticketPricingScope.ts 提供 loadTicketPricingScope、canPriceBar、pricingGate、useTicketPricingScope，读 getTicketPricingScope（响应 schema TicketPricingScope {all_bars, bar_ids}）。单一酒吧门票（barId 非空）本人定不了价时，相关按钮变灰、不藏，写明「单一酒吧门票的定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理」。通票不受影响；读不到定价范围时保持现状。
+  - 落地位置：
+    - TicketingPoliciesPage：建票向导提交 ticket-publish（GuidedFlowModal.submitBlockedHint）、combo-pricing-save、price-rule-create，以及 catalogActions 里 price-rules 的 archive、unarchive、delete-request。
+    - DynamicPricingPage：dynamic-pricing-publish（HighRiskConfirm.disabledHint）、新建向导提交 dynamic-pricing-create。
+    - ArchivedContentPage：loadPriceRules 补 barId，票价规则分类的 archived-content-restore。
+    - 共用组件：RowActions 的 RowAction.disabled、disabledHint，GuidedFlowModal.submitBlockedHint，HighRiskConfirm.disabledHint。
+    - 字段中文名：FieldLabels.java 与 fieldLabels.ts 的 all_bars、bar_ids。
+    - 矩阵：页面权限字段矩阵 ADM-TKT-001、ADM-TKT-002、ADM-OPS-003 的 primary_apis 加 GET /api/v1/ticketing/pricing-scope（ticket.product.view）。
+  - 依据：控制席判定改动 5（JDL-24）；规矩 36；第 615 条与规矩 57、58（单一酒吧门票的派生价、动态价、改价算动票价，只能由本店主理人或娱乐平台公司的人员办理）；后端 TicketTypeWriteScope.pricingScope、TicketingController.getTicketPricingScope；requirePricing 与 createTicketPriceRule、createTicketDynamicPricingRule、updateTicketTypePricing、requirePriceRule、requireDynamicRule 的判定对齐。
+  - 测试：ticketPricingScope.test.tsx 的 7 条：
+    1. 票务策略建票向导：选了本人定不了价的酒吧，提交灰并写明；换成能定价的酒吧照常
+    2. 挂店账号（本店非主理人或派驻期内）：建票向导一打开本店就定不了价，提交灰并写明
+    3. 改价与新建派生价：别店单一酒吧门票灰并写明，本店票与通票可点
+    4. 派生价存档、取消存档、申请删除：别店单一酒吧门票的派生价灰并写明、点了不发请求，本店的可点
+    5. 读不到定价范围或可给全部酒吧定价（平台管理员、最高权限）：保持现状，不变灰
+    6. 动态定价页：选中规则属别店单一酒吧门票，发布灰并写明；新建选了别店票，提交灰并写明
+    7. 已存档内容页恢复派生价：别店单一酒吧门票的派生价灰并写明，本店的可点
+  615-R3：已取消，没做。
+  （文档收口按现码更正：原写「本段新增 0 个操作」，本段实际新增 1 个操作 getTicketPricingScope（F1 实现、K 写契约），本组不新增，已改为「本组新增 0 个操作」；原写响应「PricingScope {all_bars, bar_ids}」，契约 schema 名为 TicketPricingScope（后端记录为 TicketTypeWriteScope.PricingScope），已改。）
+- 18DL K-contract（契约，本段新增 1 个操作、无迁移；x-data-scope 均不动）：
+  ① 新增操作 getTicketPricingScope（GET /api/v1/ticketing/pricing-scope）。权限码 ticket.product.view，x-data-scope self，x-terminal-allowed web，x-auth-context staff-token，只读不留痕，x-failure-codes 为 PERMISSION_DENIED。响应 data 为新 schema TicketPricingScope（all_bars boolean、bar_ids string[]，均必填；all_bars 为真时 bar_ids 为空数组）。落地位置：TicketingController.getTicketPricingScope → TicketTypeWriteScope.pricingScope，与 requireBarPricing 共用 canPrice 判断；只在未存档、未批准删除的酒吧里判，定不出域主管公司的酒吧不列。依据：规矩 36（JDL-24，系统事先知道必被拒的先变灰并写明该走哪条路）、第 615 条、规矩 57、58。
+  ② 第 615 条定价闸：createTicketType、updateTicketTypePricing、createTicketPriceRule、archiveTicketPriceRule、unarchiveTicketPriceRule、requestDeleteTicketPriceRule、createTicketDynamicPricingRule、publishTicketDynamicPricingRule 的说明追加：单一酒吧门票的该动作只限本店主理人（该酒吧当日生效分红方案的主理人）与娱乐平台公司人员（没有商户号、所属公司为该酒吧域主管公司）；派驻人员、本店非主理人员工、别店账号、游乐公司人员等一律 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理」；没有生效分红方案的酒吧只许娱乐平台公司人员；通票照 354。createTicketType 的 x-failure-codes 追加 REVENUE_STREAM_ATTRIBUTION_MISSING、CITY_PROJECT_COMPANY_MISSING（没有商户号的人员办理时定不出该酒吧域主管公司即 409）。落地位置：TicketTypeWriteScope.requireCreate、requirePricing、requirePriceRule、requireDynamicRule、requireBarPricing。依据：看-40 操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」；第十批裁决 10「主理人取该酒吧分红方案里的主理人」；规矩 57（发布动态价与派生价的存档、取消存档、申请删除都算动票价）；规矩 58（没有生效分红方案的酒吧只许娱乐平台公司）。
+  ③ 规矩 56（JDL-20，单一酒吧门票娱乐平台公司可整张代办到上架）：publishTicketType、archiveTicketType、unarchiveTicketType、requestDeleteTicketType、bindTicketTypeEntitlement、updateTicketTypeSaleSettings、configureTicketTypeMinGiftCups、requestTicketRefundableEnable、withdrawTicketTypeRuleVersion 的说明追加：单一酒吧门票对娱乐平台公司人员放行；所属公司不是该酒吧域主管公司的人员（如游乐公司人员）仍 403「单一酒吧门票只能由本店或娱乐平台公司的人员办理」，别店商户账号仍 403「商户账号只能办理本店的单一酒吧门票」；定不出该酒吧域主管公司 409。bindTicketTypeEntitlement 另写：娱乐平台公司人员配的模板，提供方（merchant_id，为空取 exclusive_merchant_id）须是该酒吧，否则 403「单一酒吧门票只能配该酒吧提供的权益模板」。submitBatchArchive、executeBatchArchive 补一句：票价规则项走第 615 条定价闸，票种项对娱乐平台公司人员放行。落地位置：TicketTypeWriteScope.check、requireBind、barCompanyStaff；BatchArchiveService.requireTicketScope。
+  ④ JDL-25：契约里的旧句「单一酒吧门票由对应酒吧商户定价和办理」同批替换为「单一酒吧门票只能由本店或娱乐平台公司的人员办理」，两份契约各 16 处，替换后为 0。运行时是 TicketTypeWriteScope.barOnly。
+  ⑤ 第 614 条 614-R1：listTicketTypes、listTicketPriceRules、listTicketDynamicPricingRules、listEntitlementTemplates 的说明补商户账号收窄口径。可见集合为本店单一酒吧门票（状态不限）加上含本店提供权益的非草稿通票；模板只留本店提供的与没有提供方的；没有商户号的账号不收窄。ticketTypePriceCheck、listTicketTypeGiftCoverage、getTicketTypeMinGiftCups、listTicketTypeRuleVersions、simulateTicketDynamicPricing 的说明补：可见集合以外的票（含不存在的编号）403 TICKET_TYPE_SCOPE_FORBIDDEN「商户账号只能查看本店的门票和含本店权益的通票」，试算的范围闸在幂等之前。这 5 个操作的 x-failure-codes 补 TICKET_TYPE_SCOPE_FORBIDDEN。落地位置：TicketTypeReadScope.byTicketType、templates、requireVisible，以及 TicketingService 对应的读方法。614-R2：listTicketTypeConcessionApplications 的说明补「商户账号（含派驻期内）只返回本店的申请」，落地位置 TicketConcessionApplicationService.listForTicketType。依据：改-4「商户账号只能读本店的票种与价格；别家单店票、草稿一律不显示」；BSM:707 红线④；DEC-R4-2026-08-04-65「仅其他酒吧分得的具体金额不开放」。listTicketInstances 不改（控制席判定改动 4，J456-12）。
+  校验：verify:openapi、verify:openapi-examples、verify:client-routes、verify:client-openapi、verify:client-payload --strict 全过；yaml 与 json 深比较一致。
+- 18DL 汇合段 J（e2e 与门禁）：
+  - 改法：tests/e2e/support/mock-api.ts 的 fixedRows 补了只读路由 getTicketPricingScope（GET /api/v1/ticketing/pricing-scope，响应 schema 为 TicketPricingScope）。mock 里平台管理员账号返回 all_bars=true、bar_ids 为空；其余账号类型返回空范围。依据：F1 段 e2e 要点；JDL-24 预先变灰（规矩 36）。
+  - 选择器与断言：后台 e2e 里与本段页面有关的选择器（DynamicPricingPage 的新建、试算、发布，TicketingPoliciesPage 的建票提交）都走平台管理员账号，范围是全部酒吧，不变灰。断言、步骤与截图基线都不改。full-admin-dynamic-pricing-mobile 对着现有基线比对通过，没有重拍。
+  - 真实后端 spec：order-tickets-live-evidence 与 web-ui-real-backend 默认用 admin 平台账号，不受本段 403 影响。
+  - 门禁结论：后端全量（--fresh）0 红；前端 typecheck 与 vitest 全量绿；客人三个工作区单测绿；安卓员工端 gradle test 与 android-app 编译绿；chromium 五份后台 e2e 全过；四份生成物重生成后 verify:p0-contract 全过；yaml 与 json 深比较一致；git diff --check 通过。
+  - 本段增量：新增 1 个操作（getTicketPricingScope），无迁移。
+- 18DL 落地位置补记（D-docs，文档组）：按 F1、F2、F3、K 各段的「文档要点」和现码，把票务 PRD、平台治理 PRD 的现状句就地改成实情，各升一版、修订表各加一行；页面权限字段矩阵只改 ADM-TKT-001、ADM-TKT-002 两行的已有列，不新增业务规则。人工权限矩阵、契约包、任务映射表、事件矩阵都不扩表。
+  ①第 615 条（含规矩 56、57、58，JDL-24、JDL-25）：
+  - 改法：
+    - ticketing-entitlement-checkin-product-prd-v0.1.md §5 第 354 条实现现状就地改：
+      - 有商户号账号的建票、改价与派生价、动态价写动作，另按第 615 条定价闸判。
+      - 旧拒绝句「单一酒吧门票由对应酒吧商户定价和办理」改为「单一酒吧门票只能由本店或娱乐平台公司的人员办理」，娱乐平台公司的人除外。
+      - 定价类按钮预先变灰。
+    - 其后新增第 615 条实现现状，写以下几点：
+      - 动票价 8 个写动作只许本店主理人（当天生效分红方案的主理人）与娱乐平台公司的人。
+      - 没有生效分红方案的酒吧只许娱乐平台公司的人。
+      - 其余 9 个写入口对娱乐平台公司的人放行，配权益限该酒吧提供的模板。
+      - 批量存档同口径。
+      - 新只读接口 getTicketPricingScope 及三页变灰的按钮。
+    - platform-governance-prd-v0.1.md §15C.1 批量存档范围闸处补第 615 条口径。
+    - 页面矩阵 ADM-TKT-001、ADM-TKT-002 的 validation_and_edge_cases 与 implementation_status 补 615 口径。ADM-TKT-002 原句「商户账号只能给本店的单一酒吧门票建与发布动态价」改为「单一酒吧门票的动态价新建与发布只限本店主理人与娱乐平台公司的人员」，通票口径照旧。
+  - 落地位置：
+    - 定价闸：TicketTypeWriteScope.requireCreate、requirePricing、requirePriceRule、requireDynamicRule、canPrice、barCompanyStaff。
+    - 规矩 56 放行与配权益模板限制：TicketTypeWriteScope.check、requireBind。
+    - 批量存档：BatchArchiveService.requireTicketScope。
+    - 定价范围：TicketTypeWriteScope.pricingScope；getTicketPricingScope，schema TicketPricingScope。
+    - 页面：ticketPricingScope.ts 的 pricingGate 与 useTicketPricingScope；TicketingPoliciesPage、DynamicPricingPage、ArchivedContentPage。
+    - 契约：createTicketType、updateTicketTypePricing、createTicketPriceRule、archiveTicketPriceRule、unarchiveTicketPriceRule、requestDeleteTicketPriceRule、createTicketDynamicPricingRule、publishTicketDynamicPricingRule；publishTicketType、archiveTicketType、unarchiveTicketType、requestDeleteTicketType、bindTicketTypeEntitlement、updateTicketTypeSaleSettings、configureTicketTypeMinGiftCups、requestTicketRefundableEnable、withdrawTicketTypeRuleVersion；submitBatchArchive、executeBatchArchive。
+  - 依据：
+    - 看-40（全表 281 号）操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」。
+    - 第十批裁决 10「主理人取该酒吧分红方案里的主理人」。
+    - 规矩 56「单店门票娱乐平台公司可整张代办：配权益、上架都放开」。
+    - 规矩 57「发布动态价，派生价的存档、取消存档、申请删除，都算动票价，只许主理人和娱乐平台公司的人办」。
+    - 规矩 58「单店门票的新建、改价、派生价、动态价只许娱乐平台公司的人办，店里的人都不行」。
+    - 预先变灰为规矩 36 同类推出（JDL-24）。
+  ②第 614 条：
+  - 改法：
+    - 票务 PRD §5 新增第 614 条实现现状，写以下几点：
+      - 四张清单按本店收窄。
+      - 五个单票读与试算对可见集合以外的票 403，试算的范围闸在幂等之前。
+      - 614-R2 按票种列让利申请只列本店的。
+      - 售卖列表、票券实例清单不收窄。
+    - §6 第 264 条按票种列让利申请处补 614-R2。
+    - 页面矩阵两行的 614 句由 F2、F3 写好，本组未动。
+  - 落地位置：
+    - 读范围：TicketTypeReadScope.byTicketType、templates、requireVisible。
+    - 让利申请：TicketConcessionApplicationService.listForTicketType。
+    - 契约：listTicketTypes、listTicketPriceRules、listTicketDynamicPricingRules、listEntitlementTemplates、ticketTypePriceCheck、listTicketTypeGiftCoverage、listTicketTypeRuleVersions、getTicketTypeMinGiftCups、simulateTicketDynamicPricing、listTicketTypeConcessionApplications。
+  - 依据：
+    - 改-4（全表 365 号）「商户账号只能读本店的票种与价格；别家单店票、草稿一律不显示」。
+    - BSM:707「④看不到别的商户和别的项目的数据」。
+    - ENUM:52「通票分账的计算规则对该酒吧主理人完全可见」。
+    - DEC-R4-2026-08-04-65「仅其他酒吧分得的具体金额不开放」。
+  ③第 574 条：
+  - 改法：票务 PRD §12A.2 新增第 574 条实现现状：动态定价页「＋ 新建定价规则」按 ticket.dynamic_pricing.manage、「价格仿真」按 ticket.dynamic_pricing.simulate 置灰、不藏。
+  - 落地位置：DynamicPricingPage 的 PermissionButton（testId 为 dynamic-pricing-create-open、dynamic-pricing-simulate）。
+  - 依据：
+    - BSM:892「渠道未接入前相关入口置灰、不展示伪造数据」。
+    - ENUM:111「置灰展示为已售完，不隐藏」。
+    - 规矩 42。
+  本组不新增操作、不加迁移、不加测试（本段增量：新增 1 个操作 getTicketPricingScope，由 K 完成；无迁移）。
+- 18DL 复核（2026-12-09）：实现完成后另派收尾六视角复核（定价权与写闸、读范围、前端、跨域回归、测试质量、依据文档范围与安全），每条意见派反驳人核实；修复后另派独立核实人逐条核对修法与同根。
+  - 收尾复核意见 6 条，反驳不倒 3 条（去重 2 条）、驳回 3 条（前端新用例的桩写法两条、台账引规矩 58 的写法一条），无待裁。成立的 2 条：TicketTypeWriteScope354Tests 的派驻账号夹具账号机构不是娱乐平台公司，定价闸里「派驻期内不算娱乐平台公司的人」（TicketTypeWriteScope.barCompanyStaff）没有用例守着（夹具改为娱乐平台公司人员，变异删掉该判断后 4 条用例断言失败）；缺设计 615-R1 指定的「派驻人员与本店非主理人员工照旧能办非定价写」守护断言（新增 dispatchedStaffStillHandlesNonPricingWrites615、nonPrincipalStaffStillHandlesNonPricingWrites615，变异下断言失败）。
+  - 修复只改测试文件，主类、契约、PRD 不变；独立核实无问题。
+  - 门禁（2026-12-10 修复后在 9301b874d 基线上全量重跑）：后端先删 target 再 --fresh 全量 8298 条 0 红、迁到 V857（本段无迁移）；前端根 typecheck 0 错、apps/web vitest 2463 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 33 条全过；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；本段新增 1 个操作（getTicketPricingScope）；git diff --check 干净。
+  - 业务判断：设计推出项按操作员已答原则推出、列给操作员过目（b136-audit/derived-dl-20261209.md）；三处推不出的弹窗问过操作员，记为规矩 56（单店票娱乐平台公司可整张代办）、规矩 57（动票价含发布与启停）、规矩 58（无分红方案的酒吧只许娱乐平台公司定价）。
+- 18DL 合并前变基（2026-12-10）：本段自 9301b874 变基到 origin/main 9301b874；合并时 OpenAPI 共 1465 个操作（主干 1464）、info.version V1.40、决策台账 V1.72，Flyway 最新 V857（共 658 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DL 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 c3613088 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8298 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2342；TicketingService.java 行数由 1423 改为 1456，其余被核文件行数无变化；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-09 16:59 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

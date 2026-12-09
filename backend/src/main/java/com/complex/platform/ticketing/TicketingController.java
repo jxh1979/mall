@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -187,7 +187,7 @@ public class TicketingController {
     @PostMapping("/ticketing/price-rules")
     public ApiResponse<TicketPriceRuleRecord> createTicketPriceRule(@RequestBody @jakarta.validation.Valid TicketPriceRuleRequest request) {
         authorizationService.requirePermission("ticket.price_variant.manage");
-        writeScope.requireWrite(request == null ? null : request.ticketTypeId());
+        writeScope.requirePricing(request == null ? null : request.ticketTypeId());
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.createTicketPriceRule(request));
     }
@@ -204,7 +204,7 @@ public class TicketingController {
             @RequestBody @jakarta.validation.Valid TicketDynamicPricingRuleRequest request
     ) {
         authorizationService.requirePermission("ticket.dynamic_pricing.manage");
-        writeScope.requireWrite(request == null ? null : request.ticketTypeId());
+        writeScope.requirePricing(request == null ? null : request.ticketTypeId());
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.createDynamicPricingRule(request));
     }
@@ -290,13 +290,20 @@ public class TicketingController {
         return ApiResponse.ok(service.ticketTypePriceCheck(id));
     }
 
+    /** 第十八批 DL 段 JDL-24（规矩 36）：当前账号能给哪些酒吧的单一酒吧门票定价（第 615 条定价闸同一判断），供页面预先变灰；只读、无副作用。 */
+    @GetMapping("/ticketing/pricing-scope")
+    public ApiResponse<TicketTypeWriteScope.PricingScope> getTicketPricingScope() {
+        authorizationService.requirePermission("ticket.product.view");
+        return ApiResponse.ok(writeScope.pricingScope());
+    }
+
     /** V369 改票种售价／折扣：保存当场比对允许误差，超出即拒（不等到发布才报错）。 */
     @PutMapping("/ticketing/ticket-types/{id}/pricing")
     public ApiResponse<TicketTypeRecord> updateTicketTypePricing(
             @PathVariable("id") String id,
             @RequestBody @jakarta.validation.Valid com.complex.platform.ticketing.dto.TicketTypePricingRequest request) {
         authorizationService.requirePermission("ticket.product.manage");
-        writeScope.requireWrite(id);
+        writeScope.requirePricing(id);
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.updateTicketTypePricing(id, request));
     }
@@ -374,7 +381,7 @@ public class TicketingController {
             @RequestBody @jakarta.validation.Valid TicketTypeEntitlementRequest request
     ) {
         authorizationService.requirePermission("ticket.product.manage");
-        writeScope.requireBind(id);
+        writeScope.requireBind(id, request == null ? null : request.entitlementTemplateId());
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.bindTicketTypeEntitlement(id, request));
     }
