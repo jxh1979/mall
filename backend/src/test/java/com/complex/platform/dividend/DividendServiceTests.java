@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -161,9 +161,11 @@ class DividendServiceTests {
 
         @Override
         public PageResponse<DividendStatementRecord> pageStatements(
-                String merchantId, String kind, String periodLabel, String status, int page, int pageSize) {
+                String merchantId, String kind, String periodLabel, String status, int page, int pageSize,
+                java.util.Collection<String> merchantIds) {
             List<DividendStatementRecord> filtered = statements.values().stream()
                     .filter(s -> merchantId == null || s.merchantId().equals(merchantId))
+                    .filter(s -> merchantIds == null || merchantIds.contains(s.merchantId()))
                     .filter(s -> kind == null || s.kind().equals(kind))
                     .filter(s -> periodLabel == null || s.periodLabel().equals(periodLabel))
                     .filter(s -> status == null || s.status().equals(status))
@@ -380,12 +382,13 @@ class DividendServiceTests {
 
         @Override
         public PageResponse<DividendReserveLedgerRecord> pageReserveLedger(
-                String merchantId, String releasedFilter, int page, int pageSize) {
+                String merchantId, String releasedFilter, int page, int pageSize, java.util.Collection<String> merchantIds) {
             List<DividendReserveLedgerRecord> filtered = statements.values().stream()
                     .filter(s -> "official".equals(s.kind()))
                     .filter(s -> "approved".equals(s.status()) || "paid".equals(s.status()))
                     .filter(s -> s.reserveWithheldCent() > 0)
                     .filter(s -> merchantId == null || s.merchantId().equals(merchantId))
+                    .filter(s -> merchantIds == null || merchantIds.contains(s.merchantId()))
                     .map(s -> {
                         DividendReserveReleaseRecord r = reserveReleases.get(s.id());
                         return new DividendReserveLedgerRecord(s.id(), s.merchantId(), s.principalUserId(),
@@ -480,7 +483,8 @@ class DividendServiceTests {
                 new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()),
                 mock(AuditEventService.class));
         service = new DividendService(repository, inventoryRepository, new BusinessDayResolver(),
-                authorizationService, operations, payoutPort, payDays, factoryTaxRate(), mock(DividendLoanService.class));
+                authorizationService, operations, payoutPort, payDays, factoryTaxRate(), mock(DividendLoanService.class),
+                new com.complex.platform.access.MerchantDataReadScope(authorizationService, null));
     }
 
     /** 211-R2 建方案必填发放付账日：既有用例统一取第一个付账日。234-R1 提交版本必填生效起始日（未给取次日）与理由。244-R1 周期上下限取月～年。272-R1 平台比例上下限取 0%～100%。 */
@@ -679,7 +683,8 @@ class DividendServiceTests {
         };
         service = new DividendService(repository, inventoryRepository, noonBar, authorizationService,
                 new AuditedOperationExecutor(new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()),
-                        mock(AuditEventService.class)), payoutPort, payDays, factoryTaxRate(), mock(DividendLoanService.class));
+                        mock(AuditEventService.class)), payoutPort, payDays, factoryTaxRate(), mock(DividendLoanService.class),
+                new com.complex.platform.access.MerchantDataReadScope(authorizationService, null));
         createDefaultPlan();
         computeOfficialQuarter();
         Instant from = Instant.parse("2026-07-01T04:00:00Z");
@@ -1014,7 +1019,8 @@ class DividendServiceTests {
                 new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()),
                 mock(AuditEventService.class));
         DividendService guardedService = new DividendService(guarded, inventoryRepository,
-                new BusinessDayResolver(), authorizationService, operations, payoutPort, payDays, factoryTaxRate(), mock(DividendLoanService.class));
+                new BusinessDayResolver(), authorizationService, operations, payoutPort, payDays, factoryTaxRate(), mock(DividendLoanService.class),
+                new com.complex.platform.access.MerchantDataReadScope(authorizationService, null));
         repository = guarded;
         service = guardedService;
         createDefaultPlan();

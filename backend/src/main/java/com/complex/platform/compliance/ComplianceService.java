@@ -1,6 +1,8 @@
 package com.complex.platform.compliance;
 
+import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.MerchantDataReadScope;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
@@ -71,6 +73,11 @@ public class ComplianceService {
     private final SupervisorReviewService reviews;
     private final SupervisorReviewRepository reviewRepository;
     private final ObjectMapper json;
+    /**
+     * 第十八批 DF 段第 463 条 463-R3：合同关键日期、证照台账、到期提醒三张清单的商户读范围（不挂商户的员工按入口权限码可触及项目）；
+     * 第 493 条 493-R1：补录关键日期、补录证照、续期、手动扫描四个写入口的范围（{@link MerchantDataReadScope#forWrite}）。
+     */
+    private final MerchantDataReadScope readScope;
 
     public ComplianceService(
             ComplianceRepository repository,
@@ -79,7 +86,8 @@ public class ComplianceService {
             AuthorizationService authorizationService,
             SupervisorReviewService reviews,
             SupervisorReviewRepository reviewRepository,
-            ObjectMapper json
+            ObjectMapper json,
+            MerchantDataReadScope readScope
     ) {
         this.repository = repository;
         this.idempotencyService = idempotencyService;
@@ -88,13 +96,17 @@ public class ComplianceService {
         this.reviews = reviews;
         this.reviewRepository = reviewRepository;
         this.json = json;
+        this.readScope = readScope;
     }
 
     public PageResponse<ContractKeyDateRecord> listContractKeyDates() {
-        Optional<String> scope = authorizationService.currentMerchantScope();
-        List<ContractKeyDateRecord> records = scope.isPresent()
-                ? repository.findContractKeyDatesByMerchant(scope.get())
-                : repository.findAllContractKeyDates();
+        // 463-R3（PGM:531、PGM:659、PGM:682）：不挂商户的员工按入口权限码可触及项目经营的商户读；最高权限看全部。
+        // 463-R6（判-3②；第十八批裁决 77）：划了时段的外审按到期日截
+        MerchantDataReadScope.Read read = readScope.forReach("compliance.contract_key_date.view");
+        List<ContractKeyDateRecord> records = (read.merchantId() != null
+                ? repository.findContractKeyDatesByMerchant(read.merchantId()).stream()
+                : repository.findAllContractKeyDates().stream().filter(row -> read.covers(row.merchantId())))
+                .filter(row -> AuditDataWindow.covers(row.dueDate())).toList();
         auditEventService.recordSuccess(
                 "compliance.contract_key_date.list",
                 "compliance.contract_key_date.view",
@@ -108,6 +120,7 @@ public class ComplianceService {
     }
 
     public ContractKeyDateRecord createContractKeyDate(ContractKeyDateRequest request) {
+        String[] merchant = new String[1];
         return executeWrite(
                 "createContractKeyDate",
                 request == null ? null : request.idempotencyKey(),
@@ -115,17 +128,28 @@ public class ComplianceService {
                 "compliance.contract_key_date.create_failed",
                 "compliance.contract_key_date.manage",
                 "new",
-                () -> validateContractKeyDateRequest(request),
-                () -> createContractKeyDateOnce(request),
+                () -> {
+                    validateContractKeyDateRequest(request);
+                    // 第十八批 DF 段 493-R1（PGM:659；裁决 71；M724-F10）：范围闸在幂等之前。商户由合同带出（258-R2）：商户账号只到本商户，
+                    // 不挂商户的员工到写码可触及项目里经营的商户，最高权限不限，外部人员账号 403。
+                    MerchantDataReadScope.Read scope = readScope.forWrite("compliance.contract_key_date.manage");
+                    merchant[0] = repository.findContractMerchantId(requireText(request.contractId(), "contract_id"));
+                    if (merchant[0] == null) {
+                        throw ApiException.badRequest("VALIDATION_FAILED", "关联合同不存在");
+                    }
+                    requireWritable(scope, merchant[0], "不能为其他商户创建合规记录");
+                },
+                () -> createContractKeyDateOnce(request, merchant[0]),
                 ContractKeyDateRecord.class
         );
     }
 
     public PageResponse<ComplianceExpiryItemRecord> listExpiryItems() {
-        Optional<String> scope = authorizationService.currentMerchantScope();
-        List<ComplianceExpiryItemRecord> records = scope.isPresent()
-                ? repository.findExpiryItemsByMerchant(scope.get())
-                : repository.findAllExpiryItems();
+        // 463-R3（PGM:531、PGM:659、PGM:682）：不挂商户的员工按入口权限码可触及项目经营的商户读；最高权限看全部
+        MerchantDataReadScope.Read read = readScope.forReach("compliance.expiry_item.view");
+        List<ComplianceExpiryItemRecord> records = read.merchantId() != null
+                ? repository.findExpiryItemsByMerchant(read.merchantId())
+                : repository.findAllExpiryItems().stream().filter(row -> read.covers(row.merchantId())).toList();
         auditEventService.recordSuccess(
                 "compliance.expiry_item.list",
                 "compliance.expiry_item.view",
@@ -139,6 +163,7 @@ public class ComplianceService {
     }
 
     public ComplianceExpiryItemRecord createExpiryItem(ComplianceExpiryItemRequest request) {
+        String[] merchant = new String[1];
         return executeWrite(
                 "createComplianceExpiryItem",
                 request == null ? null : request.idempotencyKey(),
@@ -146,17 +171,26 @@ public class ComplianceService {
                 "compliance.expiry_item.create_failed",
                 "compliance.expiry_item.manage",
                 "new",
-                () -> validateExpiryItemRequest(request),
-                () -> createExpiryItemOnce(request),
+                () -> {
+                    validateExpiryItemRequest(request);
+                    // 第十八批 DF 段 493-R1：范围闸在幂等之前；商户取请求体所选商户（校验已要求必填，商户账号只能是本商户）。
+                    MerchantDataReadScope.Read scope = readScope.forWrite("compliance.expiry_item.manage");
+                    merchant[0] = requireText(request.merchantId(), "merchant_id");
+                    requireWritable(scope, merchant[0], "不能为其他商户创建合规记录");
+                },
+                () -> createExpiryItemOnce(request, merchant[0]),
                 ComplianceExpiryItemRecord.class
         );
     }
 
     public PageResponse<ComplianceReminderRecord> listReminders() {
-        Optional<String> scope = authorizationService.currentMerchantScope();
-        List<ComplianceReminderRecord> records = scope.isPresent()
-                ? repository.findRemindersByMerchant(scope.get())
-                : repository.findAllReminders();
+        // 463-R3（PGM:531、PGM:659、PGM:682）：不挂商户的员工按入口权限码可触及项目经营的商户读；最高权限看全部。
+        // 463-R6（判-3②；第十八批裁决 77；J463-14）：划了时段的外审按到期日截（宽限期每日提醒的到期日即生成当天）
+        MerchantDataReadScope.Read read = readScope.forReach("compliance.reminder.view");
+        List<ComplianceReminderRecord> records = (read.merchantId() != null
+                ? repository.findRemindersByMerchant(read.merchantId()).stream()
+                : repository.findAllReminders().stream().filter(row -> read.covers(row.merchantId())))
+                .filter(row -> AuditDataWindow.covers(row.dueDate())).toList();
         auditEventService.recordSuccess(
                 "compliance.reminder.list",
                 "compliance.reminder.view",
@@ -170,6 +204,7 @@ public class ComplianceService {
     }
 
     public ComplianceReminderScanResult scanReminders(ComplianceReminderScanRequest request) {
+        MerchantDataReadScope.Read[] scope = new MerchantDataReadScope.Read[1];
         return executeWrite(
                 "scanComplianceReminders",
                 request == null ? null : request.idempotencyKey(),
@@ -177,8 +212,12 @@ public class ComplianceService {
                 "compliance.reminder.scan_failed",
                 "compliance.reminder.scan",
                 "all",
-                () -> validateScanRequest(request),
-                () -> scanRemindersOnce(request),
+                () -> {
+                    validateScanRequest(request);
+                    // 第十八批 DF 段 493-R1：手动扫描按操作人的范围扫（每日任务 scanAllOn 仍扫全平台），范围闸在幂等之前。
+                    scope[0] = readScope.forWrite("compliance.reminder.scan");
+                },
+                () -> scanRemindersOnce(request, scope[0]),
                 ComplianceReminderScanResult.class
         );
     }
@@ -294,7 +333,9 @@ public class ComplianceService {
                 "compliance.expiry_item.manage",
                 itemId == null ? "unknown" : itemId,
                 () -> {
-                    requireScopedItem(itemId, authorizationService.currentMerchantScope());
+                    // 第十八批 DF 段 493-R1：范围闸在幂等之前；外部人员账号先 403、后 404（与改前相同）。
+                    MerchantDataReadScope.Read scope = readScope.forWrite("compliance.expiry_item.manage");
+                    requireWritable(scope, requireScopedItem(itemId, Optional.empty()).merchantId(), "不能处理其他商户的证照");
                     if (request == null) {
                         throw ApiException.badRequest("VALIDATION_FAILED", "请求内容不能为空");
                     }
@@ -428,18 +469,14 @@ public class ComplianceService {
         }
     }
 
-    private ContractKeyDateRecord createContractKeyDateOnce(ContractKeyDateRequest request) {
+    private ContractKeyDateRecord createContractKeyDateOnce(ContractKeyDateRequest request, String contractMerchantId) {
         String contractId = requireText(request.contractId(), "contract_id");
-        // 第十八批 AN 段 258-R2（PGM:531）：商户由合同带出，请求体的 merchant_id 不再读取；商户账号用别家商户的合同照旧 403。
-        String contractMerchantId = repository.findContractMerchantId(contractId);
-        if (contractMerchantId == null) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "关联合同不存在");
-        }
+        // 第十八批 AN 段 258-R2（PGM:531）：商户由合同带出（493-R1 在幂等之前取出并过范围闸），请求体的 merchant_id 不再读取。
         Instant now = Instant.now();
         ContractKeyDateRecord record = new ContractKeyDateRecord(
                 "ckd_" + UUID.randomUUID(),
                 contractId,
-                resolveMerchantScopedId(contractMerchantId),
+                contractMerchantId,
                 normalizeAllowed(request.dateType(), "date_type", CONTRACT_DATE_TYPES),
                 requireText(request.title(), "title"),
                 requireDate(request.dueDate(), "due_date"),
@@ -468,13 +505,13 @@ public class ComplianceService {
         return record;
     }
 
-    private ComplianceExpiryItemRecord createExpiryItemOnce(ComplianceExpiryItemRequest request) {
+    private ComplianceExpiryItemRecord createExpiryItemOnce(ComplianceExpiryItemRequest request, String merchantId) {
         Instant now = Instant.now();
         ComplianceExpiryItemRecord record = repository.saveExpiryItem(new ComplianceExpiryItemRecord(
                 "cei_" + UUID.randomUUID(),
                 normalizeAllowed(request.subjectType(), "subject_type", EXPIRY_SUBJECT_TYPES),
                 requireText(request.subjectId(), "subject_id"),
-                resolveMerchantScopedId(request.merchantId()),
+                merchantId,
                 normalizeAllowed(request.itemType(), "item_type", EXPIRY_ITEM_TYPES),
                 requireText(request.itemName(), "item_name"),
                 trimToNull(request.documentNo()),
@@ -505,17 +542,18 @@ public class ComplianceService {
         return record;
     }
 
-    private ComplianceReminderScanResult scanRemindersOnce(ComplianceReminderScanRequest request) {
+    private ComplianceReminderScanResult scanRemindersOnce(ComplianceReminderScanRequest request, MerchantDataReadScope.Read scope) {
         // 第十八批 AN 段 258-R1：基准日留空按当天（同每日任务 ComplianceReminderScanJob）。
         LocalDate scanDate = request.scanDate() == null ? LocalDate.now(LocalZone.ID) : request.scanDate();
         int defaultLookaheadDays = request.defaultLookaheadDays() == null ? 30 : request.defaultLookaheadDays();
         if (defaultLookaheadDays < 0 || defaultLookaheadDays > 366) {
             throw ApiException.badRequest("VALIDATION_FAILED", "默认提前提醒天数必须在 0 到 366 之间");
         }
-        Optional<String> scope = authorizationService.currentMerchantScope();
         List<ComplianceReminderRecord> generated = generateReminders(
-                scope.isPresent() ? repository.findContractKeyDatesByMerchant(scope.get()) : repository.findAllContractKeyDates(),
-                scope.isPresent() ? repository.findExpiryItemsByMerchant(scope.get()) : repository.findAllExpiryItems(),
+                scope.merchantId() != null ? repository.findContractKeyDatesByMerchant(scope.merchantId())
+                        : repository.findAllContractKeyDates().stream().filter(row -> scope.covers(row.merchantId())).toList(),
+                scope.merchantId() != null ? repository.findExpiryItemsByMerchant(scope.merchantId())
+                        : repository.findAllExpiryItems().stream().filter(row -> scope.covers(row.merchantId())).toList(),
                 scanDate,
                 defaultLookaheadDays);
         auditEventService.recordSuccess(
@@ -808,21 +846,14 @@ public class ComplianceService {
     }
 
     /**
-     * Merchant ownership must come from the caller's security scope, never blindly from the request body.
-     * For a merchant-scoped caller the body merchant_id (if present) must match their own scope; the stored
-     * value is always the caller's scope. For an unscoped caller (e.g. platform admin) the body value is required.
+     * 第十八批 DF 段 493-R1：写入口的单条范围核对——商户账号碰别家 403 CROSS_MERCHANT_FORBIDDEN（保留各入口原提示语）；其余照
+     * {@link MerchantDataReadScope#requireReadable}（不在写码可触及项目 403 CROSS_PROJECT_FORBIDDEN）。
      */
-    private String resolveMerchantScopedId(String requestedMerchantId) {
-        Optional<String> scope = authorizationService.currentMerchantScope();
-        if (scope.isPresent()) {
-            String requested = trimToNull(requestedMerchantId);
-            if (requested != null && !scope.get().equals(requested)) {
-                throw ApiException.forbidden(
-                        "CROSS_MERCHANT_FORBIDDEN", "不能为其他商户创建合规记录");
-            }
-            return scope.get();
+    private void requireWritable(MerchantDataReadScope.Read scope, String merchantId, String crossMerchantMessage) {
+        if (scope.merchantId() != null && !scope.merchantId().equals(merchantId)) {
+            throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", crossMerchantMessage);
         }
-        return requireText(requestedMerchantId, "merchant_id");
+        readScope.requireReadable(scope, merchantId);
     }
 
     private String requestId() {

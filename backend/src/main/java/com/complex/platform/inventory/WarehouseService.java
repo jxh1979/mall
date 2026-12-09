@@ -61,7 +61,7 @@ public class WarehouseService {
                 "warehouse",
                 () -> {
                     // 第十八批 BZ 段第 391 条（控制席判定：管库房的人看得到自己管的库房，BSM:1162「管理库房和库位……」）：商户账号只看本商户；
-                    // 不挂商户的账号按 inventory.warehouse.manage 可触及的项目列（平台管理员、最高权限为全部）。余额、流水、物料等读仍照控制席 82b-R6。
+                    // 不挂商户的账号按 inventory.warehouse.manage 可触及的项目列（平台管理员、最高权限为全部）。余额、流水、物料等读按第十八批 DF 段 463-R5（看-39「按权限管得到的项目放开查看」）各按入口权限码可触及的项目。
                     Optional<String> merchant = authorizationService.currentMerchantIdQuietly();
                     if (merchant.isPresent()) {
                         return repository.listWarehousesByMerchant(merchant.get());

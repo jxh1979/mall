@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.68
+文档版本：V1.69
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -16481,3 +16481,310 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 业务判断：开工前 67 点经提取人与质疑人两轮核对，按 HTML 原句、既有裁决与操作员已答原则推出，推出项列给操作员过目（b129-audit/derived-de-20261208.md）；J462-31（事故现场照片稽核点开前要不要先审批）属事件照片回读，挂第 538 条做时再问，不挡本段。
 - 18DE 合并前变基（2026-12-09）：本段自 7c96e6c7 变基到 origin/main c5e8fac9；合并时 OpenAPI 共 1461 个操作（主干 1461）、info.version V1.36、决策台账 V1.68，Flyway 最新 V855（共 656 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DE 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 a7299cb8 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8196 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2304；BarService.java 行数由 1361 改为 1376、BarBillingService.java 行数由 1167 改为 1174，其余被核文件行数无变化；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-08 18:30 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DF 落地位置补记（2026-12-08）：第十八批 DF 段（batch130）按 18DF 定稿设计实现待开发清单第 459、463、491、492、493 条（持股分红、商户费用台账、库存台账与合规三张清单对不挂商户的员工按可触及项目读，外审按时段截；商户费用与合规写入口按写范围判）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DF 落地位置补记·控制席判定（2026-12-08）：本段（第十八批 DF 段，batch130）实现待开发清单第 459、463、491、492、493 条。11-24 版旧实现（第 459、463 条）暂存后变基到含 18DE 的主干，按 12-01 操作员答复（判-3 选②「划了哪些就给哪些，逐项放开，全部加时段」、看-39、裁决 71「最高权限可以做所有操作」）重做定稿设计 b130-audit/d9-df-final.json，经代码、业务、测试三视角质疑后定稿，差量 459-R5、459-R6、492-R1、463-R5、463-R6、463-R8、491-R1、493-R1 与 DF-DOC。463-R8（库存台账建规格、登记库存移动、登记报损，以及物料行内修改安全库存、标记高价值、登记物品码六个写入口对平台管理员以外不挂商户的账号置灰、写明「暂只能由商户账号办理」）由控制席按既定规矩「不让人再点撞『无权』」加，待第 568 条放开写入时一并撤。推出项按操作员已答原则推出、列给操作员过目（b130-audit/derived-df-20261208.md），未另弹窗。旧设计 d8-df.json 中「外部人员账号仍 403」「普通员工仍 403、只放内部稽核」口径作废。补录证照对各类账号都要求 merchant_id，以现码为准。汇总文件由合并前脚本 summary_tool.py 剥离与重写。
+- 18DF 落地位置补记·依据：看-39、判-3、判-4（转第 494 条）；第十八批裁决 43、71、77、103②；PGM:436、PGM:531、PGM:659、PGM:660、PGM:681、PGM:682、PGM:948；BSM:1692、BSM:1776、BSM:1793；控制席 D1～D8。
+- 18DF 落地位置补记·改动（按类名、方法名；按现码列，较定稿设计第九节第 2 点补列了 11-24 版旧实现已改、本段沿用的 DividendService.listPlans、listStatements、listReserveLedger 与 MerchantExpenseService.listEntries，以及两个仓储接口；MerchantDataReadScope 是本段新增类，主干没有，「删 merchantOrInternalAuditScope、isInternalAuditor」指删掉 11-24 版旧实现里的这两个方法）：
+  - MerchantDataReadScope（本段新增）：forReach、forPlatformReach、forWrite、requireReadable；Read 带 projectIds；11-24 版旧实现的 merchantOrInternalAuditScope、isInternalAuditor 已删。
+  - AuditDataWindow：新增 covers(LocalDate)，covers(Instant) 委托给它。
+  - 分红：DividendService.listPlans、listStatements、getStatement、listReserveLedger、listHolds（删私有 scopeMerchant、checkMerchantOwnership）；DividendCloseoutService.list；DividendLoanService.list、forStatement；DividendTaxRateService.list；DividendController.listLoans（新增查询参数 statement_id）；DividendRepository 与 JdbcDividendRepository 的 pageStatements、pageReserveLedger（加商户集合参数）。
+  - 商户费用：MerchantExpenseService.listEntries、summarize、listLockedMerchants、createManual、createManualInternal、reverse、reverseInternal（删私有 scopeMerchant、checkMerchantOwnership，加私有 wholeMonthInWindow）；MerchantExpenseRepository 与 JdbcMerchantExpenseRepository 的 listEntries。
+  - 库存：InventoryService.listInventoryItems、listStockBalances、getCostSummary、listBarConsumptionStats；InventoryStockMovementService.listStockMovements；InventoryRepository 与 JdbcInventoryRepository 的 listStockMovementsPaged；InventoryItemRecord.merchantId、StocktakeRecord.merchantId 去掉 @JsonIgnore；WarehouseService.listWarehouses 只改注释。
+  - 合规：ComplianceService.listContractKeyDates、listExpiryItems、listReminders、createContractKeyDate、createExpiryItem、renewExpiryItem、scanReminders、scanRemindersOnce、requireWritable（删 resolveMerchantScopedId）。
+  - 前端：FinanceDividendsPage、FinanceMerchantExpensePage、InventoryLedgerPage、InventoryStocktakePage。
+  - 新增测试类：DividendFinanceReadScopeJdbcIntegrationTests、InventoryComplianceReachReadsJdbcIntegrationTests（11-24 版 InternalAuditorReadsJdbcIntegrationTests 改名重写）、FinanceDividendsPage.auditor.test.tsx。
+  - 改名测试方法：InventoryMasterReadsJdbcIntegrationTests.merchantAndProjectStaffKeepTheirScope 改为 merchantKeepsOwnScopeProjectStaffReadsReachableItems。
+  - 既有测试类新增测试方法：ComplianceManualEntryJdbcIntegrationTests 的 projectStaffWritesReachableMerchantsOnly、projectStaffScansReachableMerchantsOnly、tickedRoleStaffWritesTickedProjectOnly、scopeGateRunsBeforeIdempotentReplay、masterWritesAnyMerchant、vendorCannotWrite、homelessStaffNeedsProjectMerchantKeepsOwn；DividendBarLoanJdbcIntegrationTests.statementDetailListsLoansAsAtSubmissionAndAuditorFollowsWindow；MerchantExpenseServiceTests 的 masterCreatesAndReversesForAnyMerchant、scopeGateRunsBeforeIdempotentReplay；前端用例见下「前端部分」条。
+  - operationId 见下「契约落地位置」条。
+- 18DF 落地位置补记·推出项结论（按操作员已答原则推出，列给操作员过目，未另弹窗）：
+  - J459-14：外审读暂不分红登记，按所暂停的那一期账期整段落在时段内才列，不按登记那天（第十八批裁决 43）。
+  - J459-15：外审读关停结算，按关店最后营业日 closed_business_date 截时段。
+  - J459-16：外审读借款块，按出借日 lent_on 截时段。
+  - J459-17：分红单详情的「借款清偿情况」随单列出出借日不晚于该单提交日的借款，未还本息与状态按提交时（草稿按今天），对所有能看详情的人生效；单独的借款块仍显示当前状态（PGM:436）。
+  - J459-28：商户名单读不到时，持股分红页、商户费用台账页主表照常显示，商户一栏先显示编号并写明商户名单读取失败；商户名单对外审放开并入第 643 条。
+  - J463-12：外审默认没有 inventory.cost.view，管理员另授后才看得到出库成本。
+  - J463-14：证照台账属资料照常显示，到期提醒按到期日 due_date 截时段，外审会看到证照、却看不到它落在时段外的提醒（已核认可）。
+  - J463-31：外部人员账号看库存台账时，「本月出库成本」小卡（取到成本时）与「吧台消耗统计」写明只统计时段内的数据，取不到成本时不写。
+  - J463-32：盘点页登记差异的物料下拉只列与该盘点单同一商户的物料，平台总库的盘点只列平台自有物料（PGM:948、384-R1）。
+  - 流水成本列按成本码范围（PGM:660）：库存流水的成本列按 inventory.cost.view 可触及的项目显示，超出部分的行（含平台自有行）成本列置空。
+- 18DF 落地位置补记·已被取代（只列位置标签，旧行不改）：控制席 82b-R6 判定①；18BK、18BZ 补记里「照 82b-R6 不放开」各句；18CN 第 372 条第 3 段不承载清单中的分红、商户费用；18CQ 第 372 条第 6 段不承载清单中的库存流水、成本汇总、吧台消耗统计、合规关键日期与提醒、证照台账；DF 段 463-R1～R4 与 459 原 R1/R2 中「外部人员账号仍 403」句；全表 #121 后半句。
+- 18DF 落地位置补记·改口：12-01「不用你定、我打算这样办的」第 2 条（吧台消耗统计「照契约改代码」，即待开发清单第 645 条）改为「照代码改契约」。原因：当时依据的「按行上项目」只在 DF 的未提交草稿里，酒吧订单表没有项目列，所谓行上的项目就是酒吧所属项目（merchants.project_id）；系统行为不变，契约 listBarConsumptionStats 改写为按酒吧所属项目，第 645 条待操作员过目后关闭。
+- 【18DF E1 段：459-R5、459-R6（第 492 条）、491-R1 后端】
+  459-R5（第 459 条：分红与商户费用读取对外审按授权放开、加时段）
+  - 改法：
+    · MerchantDataReadScope.Read 增 projectIds；
+    · MerchantDataReadScope.forReach 去掉外部人员账号的 403 MERCHANT_SCOPE_REQUIRED 回抛，外部人员账号经 AuthorizationService.projectReach 只到本人项目；
+    · AuditDataWindow 增 covers(LocalDate)，covers(Instant) 改为委托给它；
+    · 分红单清单与留存台账（JdbcDividendRepository.pageStatements、pageReserveLedger）拼 AuditDataWindow.andPeriod，账期整段落在时段内才列；
+    · DividendService.getStatement 过商户闸后对账期起止 requireCovers，判断顺序为先 404 DIVIDEND_STATEMENT_NOT_FOUND、再 CROSS_*、最后 403 OUT_OF_AUDIT_DATA_WINDOW；
+    · 商户费用清单 JdbcMerchantExpenseRepository.listEntries 拼 AuditDataWindow.andMonth（整月在时段内才列）；
+    · MerchantExpenseService.summarize、listLockedMerchants 在所选月份不整月在时段内时返回空（私有 wholeMonthInWindow）；
+    · DividendService.listPlans 不加时段（方案属规则设置）。
+    · 本条推翻 18CN 第 372 条第 3 段「不承载」清单里的分红、商户费用两项。
+  - 落地位置：listDividendStatements、listDividendReserveReleases、getDividendStatement、listDividendPlans、listMerchantExpenses、summarizeMerchantExpenses、listMerchantExpensePeriodLocks。
+  - 依据：
+    · PGM:682「审计人员分两类：内部稽核可查看本综合体全部数据，外部审计/监管只能查看划定的范围与时间段；两类都只能查看、不能修改任何业务数据。」；
+    · 2026-12-01 判-3 选②「划了哪些就给哪些，逐项放开，全部加时段」；
+    · 第十八批裁决 77 所选选项原文「外审账号在各清单、明细和导出里只看得到这段时间内发生的记录；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示」。
+  - 测试：DividendFinanceReadScopeJdbcIntegrationTests.windowedExternalAuditorReadsOwnProjectInsideWindowOnly；DividendFinanceReadScopeJdbcIntegrationTests.noProjectAccountsNeedProjectScope（原 outsourcedVendorStaysForbiddenAndNoProjectNeedsProjectScope 改名）；AuditDataWindowTests.periodWholeMonthAndCoversFollowWindowInBeijingDays（补 LocalDate 重载断言）。
+  459-R6（第 492 条全文：持股分红页暂不分红登记、关停结算、借款三块按可触及项目收窄；另含外审时段与税率闸、J459-17）
+  - 改法：
+    · MerchantDataReadScope 增 forPlatformReach：同 forReach，商户账号 403 PLATFORM_SCOPE_REQUIRED「商户账号无权查看平台级经营分析」；
+    · DividendService.listHolds、DividendCloseoutService.list、DividendLoanService.list、DividendTaxRateService.list 由 AuthorizationService.requirePlatformScope 改为 forPlatformReach；
+    · 前三块按 finance.dividend.view 可触及项目经营的商户筛；外审时段分别按所暂停期间整段（DividendPeriod.parse 的起止，J459-14，不按登记时刻）、关店最后营业日（J459-15）、出借日（J459-16）；
+    · 税率全平台统一，不收窄、不截时段；
+    · 分红单详情随单借款（J459-17）：DividendController.listLoans 增查询参数 statement_id；DividendLoanService.list(merchantId, statementId) 带单号时走私有 forStatement，判断顺序为先 404 DIVIDEND_STATEMENT_NOT_FOUND、再商户闸 CROSS_*、再账期整段 OUT_OF_AUDIT_DATA_WINDOW；
+    · 随单列出出借日不晚于提交时刻所在营业日（草稿为今天营业日）的借款；未还本息按提交时刻回推（常量 SELECT_AS_OF：应付金额减去付款时刻不晚于提交时刻的付款合计；不重放补录调整与付款退回，ponytail 注释标上限）；状态按该营业日判。
+  - 落地位置：listDividendPeriodHolds、listDividendCloseouts、listDividendBarLoans（新增查询参数 statement_id）、listDividendTaxRates。
+  - 依据：
+    · PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总。」；
+    · PGM:436「分红方案提交时须附借款清偿情况」；
+    · BSM:1776 个税税率「全平台统一可配」；
+    · 第十八批裁决 43（整期暂不分红登记即该期分红的处理结果）；判-3 选②；第十八批裁决 77。
+  - 测试：DividendFinanceReadScopeJdbcIntegrationTests.windowedExternalAuditorReadsDividendSidePanelsInsideWindow；DividendFinanceReadScopeJdbcIntegrationTests.projectStaffSidePanelsNarrowToReachableProjectsMerchantStaysForbidden；DividendBarLoanJdbcIntegrationTests.statementDetailListsLoansAsAtSubmissionAndAuditorFollowsWindow。
+  491-R1（第 491 条：商户费用手工录入、红字冲销）
+  - 改法：
+    · MerchantDataReadScope 增 forWrite：外部人员账号 403 MERCHANT_SCOPE_REQUIRED，其余同 forReach；
+    · MerchantExpenseService.createManual、reverse 在 AuditedOperationExecutor.executeWrite 之前，经 AuditedOperationExecutor.recordingFailure 走范围闸（forWrite 加 requireReadable；录入核请求的 merchant_id，冲销核原行商户）；
+    · 被拒时落 merchant_expense.manual_create_failed、merchant_expense.reverse_failed；同一编号重发按当前范围判，不回放；
+    · 关账锁 DIVIDEND_PERIOD_LOCKED 与各项校验仍在幂等之内；删掉私有 checkMerchantOwnership。
+  - 结果：
+    · 最高权限、平台管理员对任一商户都能录入、冲销；
+    · 商户账号只到本商户，CROSS_MERCHANT_FORBIDDEN 的码与文案不变；
+    · 不挂商户的员工按 finance.merchant_expense.manage 可触及项目经营的商户办，越界 403 CROSS_PROJECT_FORBIDDEN（排在 409 关账锁之前），没有项目归属 403 PROJECT_SCOPE_REQUIRED；
+    · 外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。
+  - 落地位置：createMerchantExpenseEntry、reverseMerchantExpenseEntry。
+  - 依据：
+    · BSM:1692「台账只追加、更正走红字冲销，不回改历史。」；
+    · BSM:1793「平台财务：出分红单、审阅、把关净利润基数、发起发放。」；
+    · PGM:659；
+    · PGM:681「只能处理被指派的工单、负责的区域或任务」；
+    · PGM:682「两类都只能查看、不能修改任何业务数据」；
+    · 第十八批裁决 71 与 2026-12-01 操作员答复（最高权限「可以做所有操作……不需要任何人批准」）。
+  - 测试：MerchantExpenseServiceTests.masterCreatesAndReversesForAnyMerchant；MerchantExpenseServiceTests.scopeGateRunsBeforeIdempotentReplay；DividendFinanceReadScopeJdbcIntegrationTests.projectStaffWritesOnlyReachableMerchants；DividendFinanceReadScopeJdbcIntegrationTests.masterAndAllProjectsFinanceWriteAnyMerchantVendorForbidden（外部人员段经变异实验验证：forWrite 换回 forReach 即变红）。
+  本段无迁移，不新增操作，只给 listDividendBarLoans 增一个查询参数。
+- 【463-R5】库存读入口按入口权限码可触及的项目放开（取代 DF 463-R1、463-R2）
+  改动与落点：
+  - InventoryService 的 listInventoryItems、listStockBalances、listBarConsumptionStats，以及 InventoryStockMovementService.listStockMovements，改用 MerchantDataReadScope.forReach("inventory.stock.view")；InventoryService.getCostSummary 改用 forReach("inventory.cost.view")。
+    · 最高权限和平台管理员看全部；
+    · 商户账号只看本商户；
+    · 其余不挂商户的员工账号按角色可触及的项目读：勾了项目的角色只到所勾项目，勾了「全部项目」的看全部（M736）；
+    · 物料按在该项目经营的商户，另含不带商户归属的平台自有物料；
+    · 没有项目归属的报 403 PROJECT_SCOPE_REQUIRED。
+  - 对应的 operationId：listInventoryItems、listStockBalances、listStockMovements、listBarConsumptionStats、getInventoryCostSummary。
+  - getCostSummary 与 listBarConsumptionStats 逐个可触及项目调用 sumOutboundCost 或 listBarConsumptionStats 再累加；merchant_id 指向不可触及的商户时得 200，金额为 0。
+  - InventoryRepository.listStockMovementsPaged 与 JdbcInventoryRepository.listStockMovementsPaged 的第二参数改成项目集合（project_id IN），行与计数用同一个 where。
+  - listStockMovements：inventory.cost.view 可触及的项目窄于 inventory.stock.view 时，范围外的行用 withoutCosts 置空成本列。
+  - InventoryItemRecord.merchantId、StocktakeRecord.merchantId 去掉 @JsonIgnore（J463-32 后端部分）。
+  - MerchantDataReadScope 删除 merchantOrInternalAuditScope 与 isInternalAuditor。
+  依据：
+  - 看-39「按权限管得到的项目放开查看」；
+  - PGM:659「角色能查看哪些项目，持有这类角色的员工就能在哪些项目新建记录」所在的项目范围规则；
+  - PGM:682；
+  - PGM:660：流水成本列按成本查看码可触及的项目显示；
+  - 第十八批裁决 71：最高权限看全部；
+  - J463-32（PGM:948、384-R1）。
+  推翻：82b-R6 判定①，以及 18BK、18BZ 补记里「照 82b-R6 不放开」各句。
+  测试：
+  - InventoryComplianceReachReadsJdbcIntegrationTests 的 platformKeeperReadsReachableProjectInventory、financeBpCostSummaryCountsReachableProjectOnly、costColumnFollowsCostCodeReachNotStockCodeReach、crossProjectRoleReadsBothProjectsCosts、tickedRoleReachesTickedProjectOnly、internalAuditorReadsOwnProjectStockButNotCost、homelessStaffNeedsProject、masterAndPlatformAdminReadEveryProject、merchantKeepsOwnScope、platformCompanyStaffWithoutCrossRoleSeesPlatformItemsOnly；
+  - InventoryMasterReadsJdbcIntegrationTests.merchantKeepsOwnScopeProjectStaffReadsReachableItems。
+  【463-R6】已划时段的外部人员账号只看时段内发生的记录（取代 463-R3）
+  改动与落点：
+  - JdbcInventoryRepository.listStockMovementsPaged 的 where 末尾拼 AuditDataWindow.andInstant("created_at")。
+  - InventoryService 的 getCostSummary 与 listBarConsumptionStats：
+    · 请求期间先与 AuditDataWindow.current() 取交集，再算营业日窗口；
+    · 无交集时分别返回金额 0 和空列表；
+    · period_start、period_end 照请求回显。
+  - ComplianceService 的 listContractKeyDates 与 listReminders 加按 AuditDataWindow.covers(dueDate) 的筛选。
+  - listExpiryItems、物料、结存照常。
+  - 没划时段的外部人员看本人项目的全部时间。
+  - 对应的 operationId：listStockMovements、getInventoryCostSummary、listBarConsumptionStats、listContractKeyDates、listComplianceReminders。
+  依据：
+  - 判-3 选项②；
+  - 第十八批裁决 77：只看时段内发生的记录，没有发生日期的资料照常显示；
+  - 全表 #231：结存照常，汇总与统计只算时段内；
+  - 全表 #235：没划时段的外审看本人项目的全部时间；
+  - D1：合同关键日期与到期提醒按 due_date 判时段，证照台账照常；
+  - J462-10、J459-29、J463-12、J463-14。
+  取代：
+  - 全表 #121「外审仍不能看」那半句；
+  - 18CQ 第 372 条第 6 段「不承载」清单里的库存流水、出库成本汇总、吧台消耗统计、合规关键日期与提醒、证照台账。
+  测试：InventoryComplianceReachReadsJdbcIntegrationTests 的 windowedExternalAuditorReadsOwnProjectInventoryAndComplianceInsideWindow、unwindowedExternalAuditorSeesOwnProjectAllTime、auditorAndProjectComplianceStaffReadOwnProjectsComplianceLists、allProjectsStaffAndMasterReadEveryComplianceListMerchantKeepsOwn。
+  【493-R1】合规四个写入口按写码可触及的项目放开
+  改动与落点：
+  - ComplianceService 的 createContractKeyDate、createExpiryItem、renewExpiryItem、scanReminders：
+    · 范围闸统一为 MerchantDataReadScope.forWrite（对应写码）加私有方法 requireWritable；
+    · 全部放进 executeWrite 的 preValidation，在幂等之前；失败记 compliance.*_failed。
+  - 各入口的判定对象：
+    · 关键日期按合同所属商户判，合同不存在时 400「关联合同不存在」；
+    · 证照补录按请求里的 merchant_id；
+    · 续期按证照所属商户；
+    · 扫描按可触及的商户取关键日期与证照。
+  - 删除 resolveMerchantScopedId；requestGrace 与 scanAllOn 不变。
+  - 错误：
+    · 外部人员账号 403 MERCHANT_SCOPE_REQUIRED；
+    · 没有项目归属 403 PROJECT_SCOPE_REQUIRED；
+    · 不可触及的项目 403 CROSS_PROJECT_FORBIDDEN；
+    · 商户账号跨商户 403 CROSS_MERCHANT_FORBIDDEN，文案不变；
+    · 最高权限和平台管理员可写全部。
+  - 对应的 operationId：createContractKeyDate、createComplianceExpiryItem、renewComplianceExpiryItem、scanComplianceReminders。
+  依据：
+  - PGM:531；
+  - PGM:659「角色能查看哪些项目，持有这类角色的员工就能在哪些项目新建记录」；
+  - PGM:681、PGM:682；
+  - 规矩 3；
+  - 第十八批裁决 71；
+  - 裁决 103②（规矩 45）；
+  - 18DE 同类 J462-18、J462-23；
+  - 范围闸在幂等之前（M724-F10）。
+  测试：ComplianceManualEntryJdbcIntegrationTests 的 projectStaffWritesReachableMerchantsOnly、projectStaffScansReachableMerchantsOnly、tickedRoleStaffWritesTickedProjectOnly、scopeGateRunsBeforeIdempotentReplay、masterWritesAnyMerchant、vendorCannotWrite、homelessStaffNeedsProjectMerchantKeepsOwn。
+- 18DF 落地位置补记（前端部分）：
+  - 459-R5 ⑦（J459-28）
+    · 改法：持股分红页、商户费用台账页的商户名单（listMerchants）读取失败时，主表不再整块显示「读取失败」，也不报全局错误。表上方写明「商户名单读取失败：（原因）；商户一栏先显示编号」，商户一栏先显示编号，商户筛选下拉为空。
+    · 落地位置：FinanceDividendsPage、FinanceMerchantExpensePage 的 merchantsResource（onError 不再报全局错误）与主表 AdminDataState（error 只取计算单与方案、费用台账本身）；testid 为 finance-dividends-merchants-degraded、finance-merchant-expense-merchants-degraded。
+    · 依据：2026-12-01 判-3 选②「划了哪些就给哪些，逐项放开，全部加时段」。listMerchants 对外审放开并入第 643 条。
+    · 测试：FinanceDividendsPage.auditor.test.tsx「商户名单读不到：计算单主表照常显示、商户一栏显示编号，表上方写明商户名单读取失败，不报全局错误」；FinanceMerchantExpensePage.lock.test.tsx「商户名单读不到（403）：费用台账主表照常显示、商户一栏显示编号，表上方写明商户名单读取失败」。
+  - 459-R6 ⑥（J459-17）
+    · 改法：分红计算单详情的「借款清偿情况」改为按该单取（listDividendBarLoans 带 statement_id），随单列出出借日不晚于该单提交日的借款，未还本息与状态按提交时算（草稿按今天）。单独的借款块照旧。
+    · 落地位置：FinanceDividendsPage.openDetail。
+    · 依据：PGM:436「分红方案提交时须附借款清偿情况」。
+    · 测试：FinanceDividendsPage.auditor.test.tsx「点开计算单详情：借款清偿情况按该单取（statement_id），不再按商户取」。
+  - 463-R5 前端（J463-32）
+    · 改法：库存盘点页登记差异的物料下拉，只列与所选盘点单同一商户的物料（按 listInventoryStocktakes、listInventoryItems 响应里的 merchant_id 比对），平台总库的盘点单只列平台自有物料，不再依赖库房列表。
+    · 落地位置：InventoryStocktakePage（Stocktake、Item 类型带 merchantId，物料下拉按盘点单商户筛）。
+    · 依据：PGM:948「治理连接供应链供应商、供应合同、采购、库房、库存报损和盘点差异，都要看商户归属、合同范围和复核权限。」；384-R1「盘点单商户取库房的商户」；看-39「盘点时可直接选物料」。
+    · 测试：InventoryStocktakePage.test.tsx「选商户的盘点单只列该商户物料、不列别家同名物料；选平台总库的盘点单只列平台自有物料」。
+  - 463-R6 前端（J463-31）
+    · 改法：外部人员账号看库存台账时，「本月出库成本」小卡（取到成本时）和「吧台消耗统计」（查询后）写明「外部人员账号划了数据时段的，这里只统计时段内的数据」。取不到成本时不写，其他账号不写，流水清单不加提示。
+    · 落地位置：InventoryLedgerPage；testid 为 inventory-cost-summary-window-note、inventory-bar-consumption-window-note。
+    · 依据：第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」；判-3 选②。
+    · 测试：InventoryLedgerPage.test.tsx「外部人员账号：出库成本小卡与吧台消耗统计都写明只统计时段内」「外部人员账号取不到成本（403）：成本小卡不写时段提示」「员工账号：两处都不写时段提示」。
+  - 463-R8（J463-29）
+    · 改法：库存台账页六个写入口——上方「＋ 新建库存商品规格」「＋ 登记库存移动」「＋ 登记报损」，以及物料行内「修改安全库存」「标记高价值」「登记物品码」（行内三个由收尾时前端组同步置灰）——对平台管理员以外不挂商户的账号（含最高权限、外部人员账号）置灰，悬停写明「暂只能由商户账号办理」。置灰范围与后端 createInventoryItem、createStockMovement、transferStockMovement、createDamageStockAdjustment、updateInventoryItemSafetyStock、markInventoryItemHighValue、registerInventoryTraceCode 经 AuthorizationService.currentMerchantScope 拒绝的账号一致。第 568 条放开写入时一并撤掉。
+    · 落地位置：InventoryLedgerPage（商户账号限定原因并入登记按钮的置灰原因；建规格按钮与物料行内三个按钮的 disabled 与 disabledHint）。
+    · 依据：规矩 36（不让人再点撞「无权」，J457-07）；控制席 12-08 定 J463-29。
+    · 测试：InventoryLedgerPage.test.tsx「不挂商户的员工：上方三个按钮与物料行内三个按钮置灰，悬停写明暂只能由商户账号办理」「最高权限：上方三个按钮与物料行内三个按钮置灰，悬停写明暂只能由商户账号办理」「商户账号同条件下上方三个按钮与物料行内三个按钮都可点」「平台管理员同条件下上方三个按钮与物料行内三个按钮都可点」。
+- 契约落地位置（第十八批 DF 段 DF-DOC 的 OpenAPI 部分；openapi-p0.yaml 与 openapi-p0.json 同句同改，深比较一致；本段新增操作 0 个，无迁移）：
+  459-R5（第 459 条，外审放开并加时段）：
+  - 改法：listDividendPlans、listDividendStatements、getDividendStatement、listDividendReserveReleases、listMerchantExpenses、summarizeMerchantExpenses、listMerchantExpensePeriodLocks 七个描述，把 DF 旧句「外部人员账号仍 403 MERCHANT_SCOPE_REQUIRED」改为「外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule」。逐个补时段口径：
+    · 方案是规则设置，照常显示；
+    · 分红单与留存台账按账期 period_start～period_end 整段落在时段内；
+    · 费用台账按月份 period 整月，汇总与关账锁所选月不整月返回空数组。
+  - getDividendStatement 写明：先 404 DIVIDEND_STATEMENT_NOT_FOUND，再 CROSS_MERCHANT_FORBIDDEN 或 CROSS_PROJECT_FORBIDDEN，最后 403 OUT_OF_AUDIT_DATA_WINDOW；x-failure-codes 加 OUT_OF_AUDIT_DATA_WINDOW。
+  - 代码：MerchantDataReadScope.forReach、requireReadable；AuditDataWindow.covers(LocalDate)、andPeriod、andMonth；DividendService.listPlans、listStatements、getStatement、listReserveLedger；JdbcDividendRepository.pageStatements、pageReserveLedger；MerchantExpenseService.listEntries、summarize、listLockedMerchants；JdbcMerchantExpenseRepository.listEntries。
+  - 依据：12-01 判-3 选②「划了哪些就给哪些，逐项放开，全部加时段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」；PGM:682「外部审计/监管只能查看划定的范围与时间段」。
+  459-R6、492-R1（第 492 条，持股分红页四块旁载）：
+  - 改法：listDividendPeriodHolds、listDividendCloseouts、listDividendBarLoans 三个描述加共用句：最高权限与平台管理员看全部；其余员工按 finance.dividend.view 可触及项目读；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，不再 403 PLATFORM_SCOPE_REQUIRED。各自时段口径：
+    · 暂不分红登记按所暂停账期整段（裁决 43）；
+    · 关停结算按 closed_business_date；
+    · 借款按 lent_on。
+  - listDividendBarLoans 新增可选查询参数 statement_id，并补 404 response。带 statement_id 时随单列出出借日不晚于该单提交日营业日的借款，未还本息按提交时刻回推、状态按提交日判（未提交按当前）；错误码为 404 DIVIDEND_STATEMENT_NOT_FOUND、403 CROSS_PROJECT_FORBIDDEN、403 OUT_OF_AUDIT_DATA_WINDOW。
+  - listDividendTaxRates 写明全平台统一、不收窄、不截时段，员工与外部人员账号照常显示。
+  - 代码：MerchantDataReadScope.forPlatformReach；DividendService.listHolds；DividendCloseoutService.list；DividendLoanService.list、forStatement；DividendController.listLoans；DividendTaxRateService.list。
+  - 依据：PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总。」；PGM:436「分红方案提交时须附借款清偿情况」；BSM:1776；判-3。
+  463-R5、463-R6（第 463 条，库存台账五读与合规三张清单）：
+  - 改法：listInventoryItems、listStockBalances、listStockMovements、getInventoryCostSummary、listBarConsumptionStats 五个描述，把 DF 旧句（只放内部稽核、照控制席 82b-R6 其余仍 403）整句换成：商户账号本商户；平台管理员、最高权限全部；其余员工按入口权限码可触及项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目。各自另补：
+    · 物料：另含平台自有物料，行带 merchant_id，外审照常；
+    · 结存：外审照常；
+    · 流水：按 created_at，成本列按 inventory.cost.view 可触及范围置空（PGM:660）；
+    · 出库成本汇总：按 inventory.cost.view 逐项目相加，越界商户得 0，外审取期间与时段交集；
+    · 吧台消耗：按酒吧所属项目、delivered_at，取交集。
+  - createInventoryItem、markInventoryItemHighValue、updateInventoryItemSafetyStock 写明返回体带 merchant_id。
+  - listInventoryStocktakes、createInventoryStocktake、getInventoryStocktake、closeInventoryStocktake 写明盘点单带 merchant_id（J463-32）。
+  - 合规三张清单：listContractKeyDates、listComplianceReminders 按 due_date 截时段；listComplianceExpiryItems 照常显示。
+  - 代码：InventoryService.listInventoryItems、listStockBalances、getCostSummary、listBarConsumptionStats；InventoryStockMovementService.listStockMovements；JdbcInventoryRepository.listStockMovementsPaged；InventoryItemRecord.merchantId、StocktakeRecord.merchantId 去掉 @JsonIgnore；ComplianceService.listContractKeyDates、listExpiryItems、listReminders。
+  - 依据：12-01 看-39「按权限管得到的项目放开查看，盘点时可直接选物料，这个是权限设置的问题」；PGM:682「内部稽核可查看本综合体全部数据」；PGM:531；判-3；第十八批裁决 77。
+  491-R1（第 491 条）：
+  - 改法：createMerchantExpenseEntry、reverseMerchantExpenseEntry 新加描述：按 finance.merchant_expense.manage 定写范围，范围闸在幂等之前；最高权限与平台管理员不限；不挂商户的员工到可触及项目经营的商户（CROSS_PROJECT_FORBIDDEN、PROJECT_SCOPE_REQUIRED）；商户账号本商户（CROSS_MERCHANT_FORBIDDEN）；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。冲销按原行商户判，范围 403 先于 400 与 409 DIVIDEND_PERIOD_LOCKED。被拒分别落 merchant_expense.manual_create_failed、merchant_expense.reverse_failed。
+  - x-failure-codes 补 CROSS_MERCHANT_FORBIDDEN、CROSS_PROJECT_FORBIDDEN、PROJECT_SCOPE_REQUIRED、MERCHANT_SCOPE_REQUIRED。
+  - 代码：MerchantDataReadScope.forWrite；MerchantExpenseService.createManual、reverse（删 checkMerchantOwnership）。
+  - 依据：BSM:1692「台账只追加、更正走红字冲销，不回改历史。」；BSM:1793「平台财务：出分红单、审阅、把关净利润基数、发起发放。」；第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」；PGM:682「两类都只能查看、不能修改任何业务数据」。
+  493-R1（第 493 条）：
+  - 改法：createContractKeyDate、createComplianceExpiryItem、renewComplianceExpiryItem、scanComplianceReminders 四个描述加范围句：闸在幂等之前；外部人员账号 403 MERCHANT_SCOPE_REQUIRED；最高权限与平台管理员不限；商户账号本商户；其余按写码可触及项目（CROSS_PROJECT_FORBIDDEN、PROJECT_SCOPE_REQUIRED）。
+    · 补录证照的 merchant_id 对各类账号都必填；
+    · 续期按原条目商户判，账号闸先于 404；
+    · 手动扫描只扫操作人范围内的商户，每日自动扫描仍全平台。
+  - 这四个操作没有新加 x-failure-codes 键。
+  - 代码：ComplianceService.createContractKeyDate、createExpiryItem、renewExpiryItem、scanReminders、requireWritable（删 resolveMerchantScopedId）。
+  - 依据：PGM:531「管理证照、资质、保险和合同关键日期的到期预警与到期阻断」；PGM:659；PGM:681；PGM:682；第十八批裁决 71。
+  x-contract-rules.auditDataWindowRule：已承载清单加入以下各项：
+  - 持股分红：分红单与留存按账期整段，详情时段外 403；暂不分红登记按所暂停账期；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛；
+  - 商户费用台账：按月整月；
+  - 库存流水：按建立时刻；
+  - 出库成本汇总与吧台消耗统计：期间与时段取交集；
+  - 合同关键日期与到期提醒：按到期日。
+  测试与门禁：yaml 与 json 整份深比较一致；verify:openapi、verify:openapi-examples、verify:client-routes、verify:client-openapi、verify:client-payload 全部通过；业务行为由各 rid 的 HTTP 用例覆盖。
+- 18DF 汇合段（J）：
+  - e2e：逐个核了五个页面（持股分红、商户费用台账、库存台账、库存盘点、合规到期提醒台账）在 tests/e2e 下的选择器、断言和 mock。
+    - 平台侧用例都用 platform_admin 会话，463-R8 的写入口置灰不触发。
+    - 平台商户名单 mock 返回 200，J459-28 的降级提示不出现。
+    - 借款 mock 按路径匹配，listDividendBarLoans 带 statement_id 照常命中。
+    - 盘点单和物料 mock 都不带 merchant_id，J463-32 的下拉照常全列。
+    - 结论：e2e 不改，视觉基线页面都不在本段范围内，没有重拍。
+  - 变异实验（只改镜像，跑完恢复）：
+    - ① 把 MerchantExpenseService.createManual、reverse（范围闸，在幂等之前）与 ComplianceService 四个写入口的 MerchantDataReadScope.forWrite 换回 forReach，DividendFinanceReadScopeJdbcIntegrationTests.masterAndAllProjectsFinanceWriteAnyMerchantVendorForbidden、ComplianceManualEntryJdbcIntegrationTests.vendorCannotWrite 两条都由 403 变成 200 而变红。
+    - ② 去掉 InventoryStockMovementService.listStockMovements 按 inventory.cost.view 收窄成本列，InventoryComplianceReachReadsJdbcIntegrationTests.costColumnFollowsCostCodeReachNotStockCodeReach 变红：超出成本码范围的那行显示成本 30000，用例要求是空。
+    - ③ 把 DividendService.getStatement 的 AuditDataWindow.requireCovers 挪到 MerchantDataReadScope.requireReadable 之前，DividendFinanceReadScopeJdbcIntegrationTests.windowedExternalAuditorReadsOwnProjectInsideWindowOnly 变红：跨项目且在时段外的单得 OUT_OF_AUDIT_DATA_WINDOW，用例要求 CROSS_PROJECT_FORBIDDEN。
+  - 门禁：
+    - 后端全量 0 红；全量里因北京整点前两分钟跳过的 BarBusinessDayWindowsJdbcIntegrationTests 已定向补跑转绿。
+    - 前端全量单测与类型检查、客人三个工作区单测、chromium e2e 全部通过。
+    - 四份生成物重生成后与提交树一致，verify:p0-contract 通过。
+    - 契约 yaml 与 json 深比较一致，本段操作数 +0。
+    - git diff --check 通过。
+- DF-DOC（文档组；第十八批 DF 段第 459、463、491、492、493 条的文档现状句；无迁移、操作数不变）：按 d9-df-final docs_plan 一次改完，DF 旧口径（外部人员账号仍 403、只放内部稽核、照控制席 82b-R6 不放开）全部改掉，历史修订行与台账历史补记不改。
+  - 改法与落地位置：
+    · dividend-engine-prd：版本说明行还原为主干原文；§7 第 459 条实现现状整条重写，写明方案、分红单、详情、留存台账按 MerchantDataReadScope.forReach，外审按账期整段、详情时段外 403 OUT_OF_AUDIT_DATA_WINDOW、方案照常；暂不分红登记、关停结算、借款按 forPlatformReach 收窄、税率照常；分红单详情借款按 listDividendBarLoans 的 statement_id 随单列出、按提交时回推；商户名单读不到时主表照常显示（J459-28）。
+    · finance-settlement-prd：§14 商户费用三读外审按整月；新增第 491 条实现现状（createMerchantExpenseEntry、reverseMerchantExpenseEntry 经 MerchantDataReadScope.forWrite，范围闸在幂等之前）；§15 指针句改写。
+    · platform-governance-prd：§4「审计人员」条第 372 条现状段，把持股分红、商户费用台账、库存流水、出库成本汇总与吧台消耗统计、合同关键日期与提醒从「本就 403」移入「已承载」；段末加回 DF 段（forReach、forPlatformReach；V180 种子角色缺码转第 494 条；库存批次、风险预警、溯源码、成本台账、商户账单归第 494 条）。§7.5.1 第 463 条三清单读与第 493 条四写入口两条实现现状；§7.8.1 改为 forReach、forWrite 口径。
+    · supply-chain-inventory-prd：§6 库房管理行、§7.3 第 97 条吧台消耗统计、§10.1 权限与数据隔离行改为五读按入口权限码可触及项目（MerchantDataReadScope.forReach，不再走 currentMerchantReadScope）、流水成本列按成本码范围、外审时段与页面提示（J463-31）、物料与盘点单带 merchant_id 与盘点下拉按商户筛（J463-32）、建规格、登记库存移动、登记报损，以及物料行内修改安全库存、标记高价值、登记物品码六个写入口置灰待第 568 条（463-R8）。
+    · data-isolation 规格 §10「审计人员」行（生成块之外的手写行）：补时段过滤项与按可触及项目读。
+    · p1-contract-compliance-expiry-api-contract：§3.1～§3.6、§3.9 补读写范围句，手动扫描按操作人范围。
+    · html-prd-coverage.csv：共改 PGM-0095、BSM-0422、BSM-0381、PGM-0052、PGM-0273、PGM-0274、PGM-0276、PGM-0282、BSM-0800 九行的 conflict_summary；其中 PGM-0273、PGM-0274、PGM-0276、PGM-0282、BSM-0800 五行把「分红属平台财务与域主管公司、不按项目」与「库存台账余额、流水、成本汇总只对商户账号……开放，不带商户的项目员工一律 403 MERCHANT_SCOPE_REQUIRED」两句旧口径改为本段落地现状（MerchantDataReadScope.forReach、forPlatformReach、forWrite，引类名与方法名）；PGM-0273、PGM-0282、BSM-0800 三行由 FULL 改 PARTIAL，conflict_summary 尾部加「未落：」句（依据：HTML 原句「查看、处理该角色可查看项目的数据」未全落——库存六个写入口见第 568 条、游乐巡检与检修写入见第 611 条、库存批次等五个读见第 494 条），PGM-0274、PGM-0276 状态不动。这是收尾对 docs_plan 第八节「coverage_status 不动」的调整。
+  - 依据：PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总。」；PGM:682「审计人员分两类：内部稽核可查看本综合体全部数据，外部审计/监管只能查看划定的范围与时间段；两类都只能查看、不能修改任何业务数据。」；PGM:436「分红方案提交时须附借款清偿情况」；PGM:531；PGM:660；PGM:681；BSM:1692；BSM:1776；BSM:1793；第十八批裁决 43、71、77、103②；12-01 判-3②「划了哪些就给哪些」、看-39。
+  - 以现码为准：补录证照 createComplianceExpiryItem 的 merchant_id 对各类账号都必填（ComplianceService.createExpiryItem 现行校验），不写「商户账号不带时取本商户」。
+  - 校验：verify-full-admin-page-matrix、verify:html-ledger-sync、verify:entry-anchors、verify:data-isolation-spec、git diff --check 全过；本段不新增测试，业务行为由各 rid 的测试覆盖。
+- 18DF 收尾测试补强（只补测试，不改主代码）。
+  DividendFinanceReadScopeJdbcIntegrationTests：
+  - windowedExternalAuditorReadsDividendSidePanelsInsideWindow 钉住 J459-15，即 DividendCloseoutService.list 按关店最后营业日截外审时段：p1 另一家商户关店日在时段外，外审不列，同项目未划时段的员工与最高权限照列。
+  - 同一用例与 windowedExternalAuditorReadsOwnProjectInsideWindowOnly 的时段起日改为月中，钉住「账期整段（费用整月）在时段内」的起日一侧，涉及 DividendService.getStatement、DividendService.listHolds、MerchantExpenseService.wholeMonthInWindow（summarize、listLockedMerchants）。
+  - 夹具新增 plan(merchant) 助手。
+  DividendBarLoanJdbcIntegrationTests.statementDetailListsLoansAsAtSubmissionAndAuditorFollowsWindow：
+  - 钉住 DividendLoanService.forStatement 的两条规则：随单列出、不按出借日筛（借款 G 出借日在时段止日之后、提交日之前）；只覆盖账期止日的时段得 403 OUT_OF_AUDIT_DATA_WINDOW。
+  InventoryComplianceReachReadsJdbcIntegrationTests.windowedExternalAuditorReadsOwnProjectInventoryAndComplianceInsideWindow：
+  - 钉住 InventoryService.getCostSummary 与 listBarConsumptionStats 按时段起日截取。
+  - seed 新增一条时段起日前的出库流水与出品，platformKeeperReadsReachableProjectInventory、internalAuditorReadsOwnProjectStockButNotCost 的流水断言同步加这一条。
+  以上各条都经变异验证（删去或改坏对应判断，新断言红）。
+- 18DF 收尾复核前端行内按钮组
+  一、库存台账页 InventoryLedgerPage（463-R8 同根）
+  1. 物料表每行三个 PermissionButton 改为与上方三个按钮同样置灰：
+     - 「修改安全库存」：inventory.stock.move，对应 InventoryService.updateInventoryItemSafetyStock
+     - 「标记高价值／取消标记」：inventory.high_value.review，对应 InventoryService.markInventoryItemHighValue
+     - 「登记物品码」：inventory.trace_code.register，对应 InventoryService.registerTraceCode
+  2. 写法：接 463-R8 同一个 merchantOnlyReason，即 disabled 加 disabledHint。平台管理员以外不挂商户的账号（含最高权限、外部人员账号）置灰，悬停写「暂只能由商户账号办理」。
+  3. 原因：后端三处都先取 currentMerchantScope，这类账号一律 403 MERCHANT_SCOPE_REQUIRED。
+  4. 第 568 条放开写入时，与「＋ 新建库存商品规格」「＋ 登记库存移动」「＋ 登记报损」一并撤掉。
+  5. 用例：InventoryLedgerPage.test.tsx「库存写入口暂只能由商户账号办理（第十八批 DF 段 463-R8）」
+     - 置灰：「不挂商户的员工：上方三个按钮与物料行内三个按钮置灰，悬停写明暂只能由商户账号办理」「最高权限：上方三个按钮与物料行内三个按钮置灰，悬停写明暂只能由商户账号办理」
+     - 可点：「商户账号同条件下上方三个按钮与物料行内三个按钮都可点」「平台管理员同条件下上方三个按钮与物料行内三个按钮都可点」
+  二、分红页 FinanceDividendsPage（同根扫描另得）
+  1. 计算单行内「审批通过」「驳回」：finance.dividend.manage，对应 DividendService.approve、DividendService.reject。
+  2. 原因：后端按 314-R1 与 BSM:1794 只认最高权限本人，其余账号 403 MASTER_APPROVAL_REQUIRED。459-R5 放开分红单读取后，平台财务第一次看得到待审批单。
+  3. 写法：按 masterOnlyReason 置灰（最高权限判法同 WecomComplianceReviewPage），悬停写「分红单须由最高权限本人审批」。这是长期规则，不随第 568 条撤。
+  4. 用例：FinanceDividendsPage.guidedcreate.test.tsx「审批通过与驳回只认最高权限本人（第十八批 DF 段收尾复核）」
+     - 置灰：「不挂商户的平台财务：待审批单的审批通过、驳回置灰，悬停写明分红单须由最高权限本人审批」「平台管理员：待审批单的审批通过、驳回置灰，悬停写明分红单须由最高权限本人审批」
+     - 可点：「最高权限：待审批单的审批通过、驳回可点」
+  5. 既有用例的登录身份改为最高权限：
+     - 同文件「期间作业：填期间标签生成计算单；驳回走理由必填弹窗」
+     - FinanceDividendsPage.oneshot.test.tsx 的审批再点、双击两组
+  三、无需改动的页面
+  商户费用页 FinanceMerchantExpensePage 和盘点页 InventoryStocktakePage 的写按钮：对不挂商户的员工和最高权限，后端照常放行，未改。
+- 18DF 复核（2026-12-09）：差量实现完成后另派收尾复核，每条意见派反驳人核实；修复后再派测试补口、前端同根、文档台账三视角复核并逐条派反驳人。
+  - 收尾复核意见 10 条，反驳不倒 9 条、驳回 1 条（切换盘点单不清空已选物料：基线既有、正常业务走不到），无待裁。成立的 9 条：测试补口 5 条（关停结算按关店最后营业日截时段、账期整段与整月的起日一侧、出库成本汇总与吧台消耗统计按时段起日截取、借款随单列出不按出借日筛，主代码原已正确，补断言并逐个变异验证能红）；前端 1 条（物料行内修改安全库存、标记高价值、登记物品码三个写按钮与 463-R8 同根，已同样置灰）；文档台账 3 条（覆盖表 PGM-0282、BSM-0800 旧口径，DF-DOC 覆盖表行数，变异实验方法名，均已更正）。
+  - 前端同根扫描另得 1 处：459-R5 放开分红单读取后，平台财务等不挂商户的员工看得到待审批计算单，行内审批通过、驳回按 314-R1 只认最高权限本人，已对最高权限以外的账号置灰并写明「分红单须由最高权限本人审批」（长期规则，不随第 568 条撤），dividend-engine-prd §7 与修订行同步。
+  - 修复后三视角复核意见 1 条，驳回（BSM-0791 覆盖行写法与现码不矛盾）。
+  - 门禁（2026-12-09 修复后在 3b8b20b9 基线上全量重跑）：后端先删 target 再 --fresh 全量 8232 条 0 红；前端根 typecheck 0 错、apps/web vitest 2433 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 33 条全过；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；yaml 与 json 深比较一致，不新增、不删除操作；git diff --check 干净。
+  - 业务判断：定稿设计的推出项按操作员已答原则推出、列给操作员过目（b130-audit/derived-df-20261208.md），本段无弹窗。
+- 18DF 合并前变基（2026-12-09）：本段自 65b7a02d 变基到 origin/main 3b8b20b9；合并时 OpenAPI 共 1461 个操作（主干 1461）、info.version V1.37、决策台账 V1.69，Flyway 最新 V855（共 656 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DF 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 3d7a88f7 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8232 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2312；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-09 00:51 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

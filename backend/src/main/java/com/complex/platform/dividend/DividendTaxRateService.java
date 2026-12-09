@@ -1,11 +1,12 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.MerchantDataReadScope;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.dividend.dto.DividendTaxRateRequest;
 import com.complex.platform.evidence.AuditedOperation;
@@ -57,18 +58,24 @@ public class DividendTaxRateService {
     private final AuthorizationService auth;
     private final AuditedOperationExecutor operations;
     private final EntityTaxService entityTaxes;
+    private final MerchantDataReadScope readScope;
 
-    public DividendTaxRateService(JdbcTemplate jdbc, AuthorizationService auth, AuditedOperationExecutor operations, EntityTaxService entityTaxes) {
+    public DividendTaxRateService(JdbcTemplate jdbc, AuthorizationService auth, AuditedOperationExecutor operations, EntityTaxService entityTaxes,
+                                  MerchantDataReadScope readScope) {
         this.jdbc = jdbc;
         this.auth = auth;
         this.operations = operations;
         this.entityTaxes = entityTaxes;
+        this.readScope = readScope;
     }
 
-    /** 全部版本（含审批中与已驳回），生效起始日新的在前，出厂版本在末。平台口径（商户账号拒）。 */
+    /**
+     * 全部版本（含审批中与已驳回），生效起始日新的在前，出厂版本在末。平台口径（商户账号拒）。第十八批 DF 段 459-R6：税率全平台统一（BSM:1776），
+     * 不按项目收窄、不截时段，同页其余旁载放开的账号（不挂商户的员工、外审）照常看；闸同 {@link MerchantDataReadScope#forPlatformReach}。
+     */
     public List<Version> list() {
         auth.requirePermission(DividendService.VIEW_PERM);
-        auth.requirePlatformScope();
+        readScope.forPlatformReach(DividendService.VIEW_PERM);
         return operations.readSingle(
                 AuditedOperation.of("dividend.tax_rates_listed", "dividend.tax_rates_list_failed", DividendService.VIEW_PERM, OBJECT),
                 () -> jdbc.query(SELECT + " ORDER BY effective_from DESC NULLS LAST, created_at DESC, id", this::row),

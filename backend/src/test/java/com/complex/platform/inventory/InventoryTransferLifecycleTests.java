@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -101,7 +101,8 @@ class InventoryTransferLifecycleTests {
                 null,
                 null,
                 null,
-                financeRepository, null, null, null);
+                financeRepository, null, null, null,
+                new com.complex.platform.access.MerchantDataReadScope(authorizationService, null));
         service.transferFlow = mock(InventoryTransferFlowService.class);
         // 第十八批 AO 段 261-B04-R2：发货与取消改为经 transferFlow 加锁读单，按内存表返回。
         when(service.transferFlow.lockForUpdate(anyString())).thenAnswer(inv -> orders.get(inv.<String>getArgument(0)));

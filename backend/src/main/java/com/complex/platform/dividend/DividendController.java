@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
@@ -210,11 +210,16 @@ public class DividendController {
 
     // ── 第十八批 AX 段第 273 条 273-R1 公司向酒吧借款登记（PGM:436）──────────
 
-    /** 借款列表（finance.dividend.view，平台口径）；merchant_id 非空只看该酒吧。带所挂应付的未还本息与状态（按该酒吧当前营业日判）。 */
+    /**
+     * 借款列表（finance.dividend.view，平台口径）；merchant_id 非空只看该酒吧。带所挂应付的未还本息与状态（按该酒吧当前营业日判）。
+     * 第十八批 DF 段 459-R6（J459-17，PGM:436「分红方案提交时须附借款清偿情况」）：statement_id 非空即分红单详情随单列出——出借日不晚于该单提交日的借款，
+     * 未还本息与状态按提交时（草稿按今天）。
+     */
     @GetMapping("/loans")
     public ApiResponse<List<DividendLoanService.Loan>> listLoans(
-            @RequestParam(value = "merchant_id", required = false) String merchantId) {
-        return ApiResponse.ok(loans.list(merchantId));
+            @RequestParam(value = "merchant_id", required = false) String merchantId,
+            @RequestParam(value = "statement_id", required = false) String statementId) {
+        return ApiResponse.ok(loans.list(merchantId, statementId));
     }
 
     /** 登记借款（finance.dividend.manage；只适用于酒吧；同事务挂酒吧应付，还款走付款确认与登记付款）。 */

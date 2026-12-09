@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -352,7 +352,7 @@ class SupplyChainT6ServiceTests {
         @Override public List<PurchaseRequestRecord> listPurchaseRequestsByMerchant(String m) { throw nyi(); }
         @Override public List<StockBalanceRecord> listStockBalancesByMerchant(String m) { throw nyi(); }
         @Override public List<StockBalanceRecord> listStockBalancesByProject(String p) { throw nyi(); }
-        @Override public com.complex.platform.common.api.PageResponse<StockMovementRecord> listStockMovementsPaged(String m, String p, int page, int size) { throw nyi(); }
+        @Override public com.complex.platform.common.api.PageResponse<StockMovementRecord> listStockMovementsPaged(String m, java.util.Collection<String> p, int page, int size) { throw nyi(); }
         @Override public List<InventoryStockBatchRecord> listStockBatchesByMerchant(String m) { throw nyi(); }
         @Override public List<InventoryStockBatchRecord> listStockBatchesByProject(String p) { throw nyi(); }
         @Override public List<InventoryRiskAlertRecord> listRiskAlertsByMerchant(String m) { throw nyi(); }

@@ -1,6 +1,8 @@
 package com.complex.platform.merchantexpense;
 
+import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.MerchantDataReadScope;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.evidence.AuditedOperation;
@@ -10,8 +12,8 @@ import com.complex.platform.merchantexpense.dto.MerchantExpenseReversalRequest;
 import com.complex.platform.merchantexpense.dto.MerchantExpenseSyncRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.YearMonth;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -43,14 +45,21 @@ public class MerchantExpenseService {
     private final MerchantExpenseRepository repository;
     private final AuthorizationService authorizationService;
     private final AuditedOperationExecutor operations;
+    /**
+     * 第十八批 DF 段第 459 条 459-R3：台账清单、期间汇总、关账锁三个读取的商户读范围（不挂商户的员工按入口权限码可触及项目，最高权限看全部）；
+     * 第 491 条 491-R1：手工录入、红字冲销的写范围（{@link MerchantDataReadScope#forWrite}，外部人员账号一律拒）。
+     */
+    private final MerchantDataReadScope readScope;
 
     public MerchantExpenseService(
             MerchantExpenseRepository repository,
             AuthorizationService authorizationService,
-            AuditedOperationExecutor operations) {
+            AuditedOperationExecutor operations,
+            MerchantDataReadScope readScope) {
         this.repository = repository;
         this.authorizationService = authorizationService;
         this.operations = operations;
+        this.readScope = readScope;
     }
 
     /** 台账分页查询。商户 scope 账号强制只看自己（覆盖请求参数）。 */
@@ -60,7 +69,7 @@ public class MerchantExpenseService {
         return operations.readPageResult(
                 AuditedOperation.of("merchant_expense.listed", "merchant_expense.list_failed", VIEW_PERM, BUSINESS_TYPE),
                 () -> {
-                    String scopedMerchant = scopeMerchant(merchantId);
+                    MerchantDataReadScope.Read read = readScope.forReach(VIEW_PERM); // 459-R3（PGM:659）
                     if (period != null && !period.isBlank()) {
                         requirePeriod(period);
                     }
@@ -72,8 +81,8 @@ public class MerchantExpenseService {
                     }
                     int safePage = Math.max(page, 1);
                     int safeSize = Math.min(Math.max(pageSize, 1), 200);
-                    return repository.listEntries(blankToNull(scopedMerchant), blankToNull(period),
-                            blankToNull(expenseType), blankToNull(source), safePage, safeSize);
+                    return repository.listEntries(blankToNull(read.merchantFilter(merchantId)), blankToNull(period),
+                            blankToNull(expenseType), blankToNull(source), safePage, safeSize, read.merchantIds());
                 });
     }
 
@@ -87,10 +96,14 @@ public class MerchantExpenseService {
                 AuditedOperation.of("merchant_expense.period_locks_viewed",
                         "merchant_expense.period_locks_view_failed", VIEW_PERM, BUSINESS_TYPE),
                 () -> {
-                    List<String> locked = repository.listLockedMerchants(requirePeriod(period));
-                    // x-data-scope: merchant——商户 scope 账号只回自己商户的关账状态（0 或 1 条），不外泄他商户。
-                    Optional<String> scope = authorizationService.currentMerchantScope();
-                    return scope.map(own -> locked.stream().filter(own::equals).toList()).orElse(locked);
+                    String month = requirePeriod(period);
+                    // x-data-scope: merchant——商户 scope 账号只回自己商户的关账状态（0 或 1 条），不外泄他商户；
+                    // 459-R3：不挂商户的员工只回可触及项目经营的商户，最高权限与平台管理员全部。
+                    MerchantDataReadScope.Read read = readScope.forReach(VIEW_PERM);
+                    if (!wholeMonthInWindow(month)) {
+                        return List.<String>of();
+                    }
+                    return repository.listLockedMerchants(month).stream().filter(read::covers).toList();
                 },
                 result -> "period:" + period);
     }
@@ -101,13 +114,23 @@ public class MerchantExpenseService {
         return operations.readSingle(
                 AuditedOperation.of(
                         "merchant_expense.summary_viewed", "merchant_expense.summary_view_failed", VIEW_PERM, BUSINESS_TYPE),
-                () -> repository.summarize(requirePeriod(period), blankToNull(scopeMerchant(merchantId))),
+                () -> {
+                    String month = requirePeriod(period);
+                    MerchantDataReadScope.Read read = readScope.forReach(VIEW_PERM); // 459-R3：按商户分组的汇总、不分页，内存筛
+                    if (!wholeMonthInWindow(month)) {
+                        return List.<MerchantExpenseSummaryRecord>of();
+                    }
+                    return repository.summarize(month, blankToNull(read.merchantFilter(merchantId))).stream()
+                            .filter(row -> read.covers(row.merchantId())).toList();
+                },
                 result -> "period:" + period);
     }
 
     /**
      * 手工录入（人工/摊销/其他等）：理由必填；幂等键带请求指纹（同 key 同载荷重放返回同一行，
-     * 同 key 不同载荷抛 IDEMPOTENCY_CONFLICT）。商户 scope 账号只能记自己商户，传他商户 id 拒绝。
+     * 同 key 不同载荷抛 IDEMPOTENCY_CONFLICT）。第十八批 DF 段 491-R1（BSM:1793；PGM:659；裁决 71）：商户范围闸放在幂等之前（同一编号重发也按当前范围判）——
+     * 商户账号只能记自己商户，传他商户 id 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的员工只到 manage 码可触及项目经营的商户（越界 403 CROSS_PROJECT_FORBIDDEN）；
+     * 最高权限、平台管理员不限；外部人员账号 403 MERCHANT_SCOPE_REQUIRED。被拒落 manual_create_failed；关账锁与各项校验仍在幂等之内。
      */
     @Transactional
     public MerchantExpenseEntryRecord createManual(MerchantExpenseEntryRequest request) {
@@ -115,23 +138,28 @@ public class MerchantExpenseService {
         if (request == null) {
             throw ApiException.badRequest("VALIDATION_FAILED", "请求内容不能为空");
         }
+        AuditedOperation operation = AuditedOperation.of(
+                "merchant_expense.manual_created", "merchant_expense.manual_create_failed", MANAGE_PERM, BUSINESS_TYPE);
+        String merchantId = operations.recordingFailure(operation.failureEvent(), MANAGE_PERM, BUSINESS_TYPE, null, request.idempotencyKey(),
+                () -> {
+                    MerchantDataReadScope.Read scope = readScope.forWrite(MANAGE_PERM);
+                    String id = requireText(request.merchantId(), "merchant_id");
+                    readScope.requireReadable(scope, id);
+                    return id;
+                });
         return operations.executeWrite(
                 "createMerchantExpenseEntry",
                 request.idempotencyKey(),
                 request,
                 MerchantExpenseEntryRecord.class,
-                AuditedOperation.of(
-                        "merchant_expense.manual_created", "merchant_expense.manual_create_failed", MANAGE_PERM, BUSINESS_TYPE),
-                () -> createManualInternal(request),
+                operation,
+                () -> createManualInternal(request, merchantId),
                 MerchantExpenseService::businessId,
                 java.util.Map.of());
     }
 
-    private MerchantExpenseEntryRecord createManualInternal(MerchantExpenseEntryRequest request) {
-        // I-2 商户 scope 守卫（MerchantBillingService.createBillOnce 同款）：请求体显式携带 merchant_id 的写路径，
-        // 商户账号传他商户 id 一律拒绝（不静默改写）；平台账号（scope 为空）可代任意商户录入。
-        String merchantId = requireText(request.merchantId(), "merchant_id");
-        checkMerchantOwnership(merchantId);
+    private MerchantExpenseEntryRecord createManualInternal(MerchantExpenseEntryRequest request, String merchantId) {
+        // I-2：商户范围已在幂等之前由 createManual 核过（请求体显式携带 merchant_id，商户账号传他商户 id 一律拒绝、不静默改写）。
         String period = requirePeriod(request.period());
         requirePeriodOpen(merchantId, period);
         String expenseType = requireText(request.expenseType(), "expense_type");
@@ -156,7 +184,8 @@ public class MerchantExpenseService {
      * 红字冲销：生成原行金额取负的新行（source=manual、source_ref=原行 id），不改历史行。
      * 每行仅允许一次全额冲销（冲销行 id 由原行 id 派生，天然幂等）；冲销行本身不可再被冲销。
      * 幂等以「操作 × 原行」为界（operationId 含 entryId）：同 key 重放同一原行返回首次响应，
-     * 同 key 不同载荷（note 不同等）抛 IDEMPOTENCY_CONFLICT。商户 scope 账号不得冲销他商户行。
+     * 同 key 不同载荷（note 不同等）抛 IDEMPOTENCY_CONFLICT。491-R1：原行商户的范围闸放在幂等之前，口径同 {@link #createManual}
+     * （台账只追加，行上的商户不会变，只核一次）；原行不存在仍由幂等之内报 404 EXPENSE_ENTRY_NOT_FOUND。
      */
     @Transactional
     public MerchantExpenseEntryRecord reverse(String entryId, MerchantExpenseReversalRequest request) {
@@ -165,13 +194,19 @@ public class MerchantExpenseService {
             throw ApiException.badRequest("VALIDATION_FAILED", "请求内容不能为空");
         }
         String id = requireText(entryId, "entry_id");
+        AuditedOperation operation = AuditedOperation.of(
+                "merchant_expense.reversed", "merchant_expense.reverse_failed", MANAGE_PERM, BUSINESS_TYPE);
+        operations.recordingFailure(operation.failureEvent(), MANAGE_PERM, BUSINESS_TYPE, id, request.idempotencyKey(), () -> {
+            MerchantDataReadScope.Read scope = readScope.forWrite(MANAGE_PERM);
+            repository.findById(id).ifPresent(row -> readScope.requireReadable(scope, row.merchantId()));
+            return null;
+        });
         return operations.executeWrite(
                 "reverseMerchantExpenseEntry:" + id,
                 request.idempotencyKey(),
                 request,
                 MerchantExpenseEntryRecord.class,
-                AuditedOperation.of(
-                        "merchant_expense.reversed", "merchant_expense.reverse_failed", MANAGE_PERM, BUSINESS_TYPE),
+                operation,
                 () -> reverseInternal(id, request),
                 MerchantExpenseService::businessId,
                 java.util.Map.of());
@@ -181,8 +216,6 @@ public class MerchantExpenseService {
         String note = requireText(request.note(), "note");
         MerchantExpenseEntryRecord original = repository.findById(entryId)
                 .orElseThrow(() -> ApiException.notFound("EXPENSE_ENTRY_NOT_FOUND", "费用记录不存在：" + entryId));
-        // I-2 归属校验（FinanceService.checkMerchantOwnership 同款）：商户 scope 账号不得冲销他商户的台账行。
-        checkMerchantOwnership(original.merchantId());
         // 关账锁：已被 approved/paid 正式分红单覆盖的月份禁止冲销（否则已发放分红的基数被改）。
         requirePeriodOpen(original.merchantId(), original.period());
         if (original.isReversal()) {
@@ -242,19 +275,10 @@ public class MerchantExpenseService {
                 java.util.Map.of());
     }
 
-    /** 商户 scope 账号强制只看/只记自己商户；平台账号透传请求参数。 */
-    private String scopeMerchant(String requested) {
-        Optional<String> scope = authorizationService.currentMerchantScope();
-        return scope.orElse(requested);
-    }
-
-    /** 商户 scope 账号访问的台账行必须归属自己商户（FinanceService 同款守卫）。 */
-    private void checkMerchantOwnership(String resourceMerchantId) {
-        Optional<String> scope = authorizationService.currentMerchantScope();
-        if (scope.isPresent() && !scope.get().equals(resourceMerchantId)) {
-            throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN",
-                    "无权操作其他商户的数据");
-        }
+    /** 459-R5（第十八批裁决 77；写法同 372-S4-R3 BarPayrollAllocationService.overview）：无时段，或所选月份整月落在外审时段内。 */
+    private static boolean wholeMonthInWindow(String month) {
+        YearMonth m = YearMonth.parse(month);
+        return AuditDataWindow.covers(m.atDay(1)) && AuditDataWindow.covers(m.atEndOfMonth());
     }
 
     /**

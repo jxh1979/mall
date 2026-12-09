@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -40,7 +40,12 @@ class AuditDataWindowTests {
         assertThat(AuditDataWindow.covers(Instant.parse("2026-01-14T15:59:59Z"))).isFalse();
         assertThat(AuditDataWindow.covers(Instant.parse("2026-12-31T15:59:59Z"))).isTrue();
         assertThat(AuditDataWindow.covers(Instant.parse("2026-12-31T16:00:00Z"))).isFalse();
-        assertThat(AuditDataWindow.covers(null)).isTrue();
+        assertThat(AuditDataWindow.covers((Instant) null)).isTrue();
+        assertThat(AuditDataWindow.covers((LocalDate) null)).isTrue();
+        assertThat(AuditDataWindow.covers(LocalDate.parse("2026-01-15"))).isTrue();
+        assertThat(AuditDataWindow.covers(LocalDate.parse("2026-12-31"))).isTrue();
+        assertThat(AuditDataWindow.covers(LocalDate.parse("2026-01-14"))).isFalse();
+        assertThat(AuditDataWindow.covers(LocalDate.parse("2027-01-01"))).isFalse();
     }
 
     @Test

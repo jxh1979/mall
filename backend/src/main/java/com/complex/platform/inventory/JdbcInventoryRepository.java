@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -762,16 +762,17 @@ class JdbcInventoryRepository implements InventoryRepository {
     // 租户谓词 (:x IS NULL OR col=:x), 参数带 SQL 类型供 PG 推断 NULL 分支。
     @Override
     public com.complex.platform.common.api.PageResponse<StockMovementRecord> listStockMovementsPaged(
-            String merchantId, String projectId, int page, int size) {
+            String merchantId, java.util.Collection<String> projectIds, int page, int size) {
         int safePage = page < 1 ? 1 : page;
         int safeSize = size < 1 ? 50 : Math.min(size, 200);
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("merchant_id", merchantId, java.sql.Types.VARCHAR)
-                .addValue("project_id", projectId, java.sql.Types.VARCHAR);
+                .addValue("project_ids", projectIds);
+        // 第十八批 DF 段 463-R5：按项目集合收窄（null＝不收窄）；463-R6（判-3②、第十八批裁决 77）：划了时段的外审只列时段内建立的流水。行与总数共用同一 where。
         String where = """
                  WHERE (:merchant_id IS NULL OR merchant_id = :merchant_id)
-                   AND (:project_id IS NULL OR project_id = :project_id)
-                """;
+                """ + (projectIds != null ? "   AND project_id IN (:project_ids)" : "")
+                + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + "\n";
         Long total = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM inventory_stock_movements" + where, params, Long.class);
         params.addValue("limit", safeSize).addValue("offset", (long) (safePage - 1) * safeSize);

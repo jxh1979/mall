@@ -1,12 +1,15 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
+import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
+import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.MerchantDataReadScope;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.dividend.dto.DividendLoanRequest;
@@ -51,6 +54,9 @@ public class DividendLoanService {
     static final String SOURCE_TYPE = "bar_loan";
     private static final String SELECT = "SELECT l.*, a.item_no, a.unpaid_amount_cent FROM dividend_bar_loans l JOIN ar_ap_items a ON a.id = l.ar_ap_item_id";
     private static final String ORDER = " ORDER BY l.repay_order, l.due_date, l.created_at, l.id";
+    /** 459-R6（J459-17）：未还本息按某一时刻回推＝应付金额减去付款时刻不晚于该时刻的付款合计。第一个参数为该时刻。 */
+    private static final String SELECT_AS_OF = "SELECT l.*, a.item_no, GREATEST(0, a.amount_cent - COALESCE((SELECT SUM(p.amount_cent) FROM ar_ap_payments p"
+            + " WHERE p.ar_ap_item_id = a.id AND p.payment_time <= ?), 0)) AS unpaid_amount_cent FROM dividend_bar_loans l JOIN ar_ap_items a ON a.id = l.ar_ap_item_id";
 
     /**
      * 一笔借款。itemNo 为所挂应付的台账单号；outstandingCent 为该应付未付额（未还本息）；status 按该酒吧当前营业日判：not_due 未到期、due 已到期未还、
@@ -73,9 +79,12 @@ public class DividendLoanService {
     private final AuditedOperationExecutor operations;
     private final EvidenceAttachmentValidator attachments;
     private final ObjectMapper json;
+    private final MerchantDataReadScope readScope;
+    private final DividendRepository statements;
 
     public DividendLoanService(JdbcTemplate jdbc, FinanceRepository ledger, BusinessDayResolver businessDays, AuthorizationService auth,
-                               AuditedOperationExecutor operations, EvidenceAttachmentValidator attachments, ObjectMapper json) {
+                               AuditedOperationExecutor operations, EvidenceAttachmentValidator attachments, ObjectMapper json,
+                               MerchantDataReadScope readScope, DividendRepository statements) {
         this.jdbc = jdbc;
         this.ledger = ledger;
         this.businessDays = businessDays;
@@ -83,25 +92,56 @@ public class DividendLoanService {
         this.operations = operations;
         this.attachments = attachments;
         this.json = json;
+        this.readScope = readScope;
+        this.statements = statements;
     }
 
-    /** 借款列表（平台口径），按还款顺序；merchantId 非空只看该酒吧。状态按各酒吧当前营业日判。 */
-    public List<Loan> list(String merchantId) {
+    /**
+     * 借款列表（平台口径），按还款顺序；merchantId 非空只看该酒吧。状态按各酒吧当前营业日判。第十八批 DF 段 459-R6（第 492 条，PGM:659）：不挂商户的员工按
+     * finance.dividend.view 可触及项目经营的商户读，划了时段的外审按出借日截时段（J459-16）；商户账号 403 PLATFORM_SCOPE_REQUIRED。
+     * statementId 非空即分红单详情随单列出（{@link #forStatement}），merchantId 不再起作用。
+     */
+    public List<Loan> list(String merchantId, String statementId) {
         auth.requirePermission(DividendService.VIEW_PERM);
-        auth.requirePlatformScope();
         String merchant = trimToNull(merchantId);
+        String statement = trimToNull(statementId);
         return operations.readSingle(
                 AuditedOperation.of("dividend.loans_listed", "dividend.loans_list_failed", DividendService.VIEW_PERM, OBJECT),
                 () -> {
+                    MerchantDataReadScope.Read read = readScope.forPlatformReach(DividendService.VIEW_PERM);
+                    if (statement != null) {
+                        return forStatement(read, statement);
+                    }
                     List<Loan> rows = merchant == null
                             ? jdbc.query(SELECT + " ORDER BY l.merchant_id, l.repay_order, l.due_date, l.created_at, l.id", this::row)
                             : jdbc.query(SELECT + " WHERE l.merchant_id = ?" + ORDER, this::row, merchant);
                     Map<String, LocalDate> days = new HashMap<>();
                     Instant now = Instant.now();
-                    return rows.stream().map(loan -> loan.withStatus(days.computeIfAbsent(loan.merchantId(),
-                            id -> businessDays.merchantBusinessDate(null, id, now)))).toList();
+                    return rows.stream().filter(loan -> read.covers(loan.merchantId()) && AuditDataWindow.covers(loan.lentOn()))
+                            .map(loan -> loan.withStatus(days.computeIfAbsent(loan.merchantId(),
+                                    id -> businessDays.merchantBusinessDate(null, id, now)))).toList();
                 },
-                rows -> merchant == null ? "all" : merchant);
+                rows -> statement != null ? statement : merchant == null ? "all" : merchant);
+    }
+
+    /**
+     * 459-R6（J459-17，PGM:436「分红方案提交时须附借款清偿情况」）：分红单详情随单列出出借日不晚于该单提交日营业日的借款（草稿按今天），未还本息按提交时刻回推、
+     * 状态按提交日判；先核该单商户在读范围内（CROSS_*），再核账期整段在外审时段内（OUT_OF_AUDIT_DATA_WINDOW），随单列出的借款不再按出借日筛。
+     */
+    private List<Loan> forStatement(MerchantDataReadScope.Read read, String id) {
+        DividendRecords.DividendStatementRecord statement = statements.findStatementById(id)
+                .orElseThrow(() -> ApiException.notFound("DIVIDEND_STATEMENT_NOT_FOUND", "分红结算单不存在：" + id));
+        readScope.requireReadable(read, statement.merchantId());
+        AuditDataWindow.requireCovers(statement.periodStart());
+        AuditDataWindow.requireCovers(statement.periodEnd());
+        Instant at = statement.submittedAt() != null ? statement.submittedAt() : Instant.now();
+        LocalDate day = businessDays.merchantBusinessDate(null, statement.merchantId(), at);
+        // ponytail: 按付款时刻回推提交时的未还本息，不重放补录调整（ar_ap_adjustments）与付款退回；借款应付出现这两类时改为提交时落快照。
+        List<Loan> rows = statement.submittedAt() == null
+                ? jdbc.query(SELECT + " WHERE l.merchant_id = ? AND l.lent_on <= ?" + ORDER, this::row, statement.merchantId(), day)
+                : jdbc.query(SELECT_AS_OF + " WHERE l.merchant_id = ? AND l.lent_on <= ?" + ORDER, this::row,
+                        timestampWithTimeZone(at), statement.merchantId(), day);
+        return rows.stream().map(loan -> loan.withStatus(day)).toList();
     }
 
     /** 登记借款并同事务挂酒吧应付（只适用于酒吧）。 */

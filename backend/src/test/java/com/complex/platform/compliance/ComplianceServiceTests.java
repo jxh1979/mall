@@ -43,14 +43,16 @@ class ComplianceServiceTests {
         TestSecurityActors.asMerchantUser("merchant_1");
         repository = new InMemoryComplianceRepository();
         auditEventRepository = new InMemoryAuditEventRepository();
+        AuthorizationService authorization = new AuthorizationService(Mockito.mock(AccessRepository.class));
         service = new ComplianceService(
                 repository,
                 new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()),
                 new AuditEventService(auditEventRepository),
-                new AuthorizationService(Mockito.mock(AccessRepository.class)),
+                authorization,
                 null,
                 null,
-                new ObjectMapper()
+                new ObjectMapper(),
+                new com.complex.platform.access.MerchantDataReadScope(authorization, null)
         );
     }
 

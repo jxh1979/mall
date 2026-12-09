@@ -19,6 +19,8 @@ function envelope(data: unknown): Response {
 }
 
 let lastCreatePostUrl: string | null = null;
+// 第十八批 DF 段 459-R5 J459-28：外审、只授费用查看权的平台财务读商户名单得 403。
+let merchantsForbidden = false;
 function makeApi(): AdminApi {
   vi.stubGlobal(
     "fetch",
@@ -34,7 +36,12 @@ function makeApi(): AdminApi {
       if (url.includes("/merchant-expenses")) {
         return Promise.resolve(envelope({ items: ENTRIES, page: 1, page_size: 20, total: ENTRIES.length }));
       }
-      if (url.includes("/platform/merchants")) return Promise.resolve(envelope(MERCHANTS));
+      if (url.includes("/platform/merchants")) {
+        return Promise.resolve(merchantsForbidden
+          ? new Response(JSON.stringify({ success: false, code: "FORBIDDEN", detail_code: "PLATFORM_SCOPE_REQUIRED", message: "外包供应商无权查看平台级数据" }),
+            { status: 403, headers: { "content-type": "text/plain" } })
+          : envelope(MERCHANTS));
+      }
       return Promise.resolve(envelope([]));
     }),
   );
@@ -44,20 +51,23 @@ function makeApi(): AdminApi {
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 
 function renderPage() {
+  const setGlobalError = vi.fn();
   const props: AdminPageProps = {
     api: makeApi(),
     user: { id: "u1", username: "admin", accountType: "platform_admin" },
     setActionResult: vi.fn(),
-    setGlobalError: vi.fn(),
+    setGlobalError,
     effectivePermissions: ADMIN_PERMS,
   };
   render(<FinanceMerchantExpensePage {...props} />);
+  return { setGlobalError };
 }
 
 describe("FinanceMerchantExpensePage 分红期间关账锁", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     lastCreatePostUrl = null;
+    merchantsForbidden = false;
   });
 
   it("已关账月份显示锁定提示，且该商户行不再提供红字冲销按钮", async () => {
@@ -88,5 +98,18 @@ describe("FinanceMerchantExpensePage 分红期间关账锁", () => {
     await waitFor(() =>
       expect(screen.getByTestId("merchant-expense-create-guided-error").textContent).toContain("关账"));
     expect(lastCreatePostUrl).toBeNull();
+  });
+
+  // 第十八批 DF 段 459-R5 J459-28（判-3②「划了哪些就给哪些」）：商户名单读不到时费用台账主表照常显示，表上方写明原因，不报全局错误。
+  it("商户名单读不到（403）：费用台账主表照常显示、商户一栏显示编号，表上方写明商户名单读取失败", async () => {
+    merchantsForbidden = true;
+    const { setGlobalError } = renderPage();
+    await waitFor(() => expect(screen.queryByTestId("merchant-expense-row-mex_m_1")).not.toBeNull());
+    expect(screen.getByTestId("merchant-expense-row-mex_m_1").textContent).toContain("merchant-1");
+    const degraded = screen.getByTestId("finance-merchant-expense-merchants-degraded").textContent ?? "";
+    expect(degraded).toContain("商户名单读取失败");
+    expect(degraded).toContain("当前账号无权进行此操作");
+    expect(degraded).toContain("商户一栏先显示编号");
+    expect(setGlobalError.mock.calls.filter(([value]) => value)).toEqual([]);
   });
 });

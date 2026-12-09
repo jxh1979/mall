@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.dividend.DividendRecords.DividendPlanRecord;
@@ -44,8 +44,10 @@ public interface DividendRepository {
     void replaceCustomDeductions(String planId, List<DividendRecords.DividendCustomDeductionRecord> items);
 
     // ── 计算单 ────────────────────────────────────────────────
+    /** 第十八批 DF 段 459-R2：merchantIds 不为 null 时只取这些商户的单（空集合取不到），null 不收窄。 */
     PageResponse<DividendStatementRecord> pageStatements(
-            String merchantId, String kind, String periodLabel, String status, int page, int pageSize);
+            String merchantId, String kind, String periodLabel, String status, int page, int pageSize,
+            java.util.Collection<String> merchantIds);
 
     Optional<DividendStatementRecord> findStatementById(String id);
 
@@ -91,10 +93,11 @@ public interface DividendRepository {
 
     /**
      * 待释放/已释放留存台账分页：有留存的正式单（approved/paid + reserve_withheld_cent>0）LEFT JOIN 释放台账。
-     * releasedFilter：'pending'=仅待释放 / 'released'=仅已释放 / null=全部；merchantId 非空叠加商户谓词。
+     * releasedFilter：'pending'=仅待释放 / 'released'=仅已释放 / null=全部；merchantId 非空叠加商户谓词；
+     * merchantIds 不为 null 时只取这些商户（空集合取不到，第十八批 DF 段 459-R2）。
      */
     PageResponse<DividendRecords.DividendReserveLedgerRecord> pageReserveLedger(
-            String merchantId, String releasedFilter, int page, int pageSize);
+            String merchantId, String releasedFilter, int page, int pageSize, java.util.Collection<String> merchantIds);
 
     /** 自动释放候选：待释放留存（approved/paid + reserve>0 + 未释放）+ 所属方案释放规则，供定时作业判到期。 */
     List<DividendRecords.DividendReserveReleaseCandidateRecord> listReserveReleaseCandidates();

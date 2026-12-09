@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -144,7 +144,8 @@ class DividendJdbcIntegrationTests {
         // 234-R1：按最高权限本人提交方案版本（直接生效，不进审批）。
         when(authorizationService.isMasterAuthority(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> master[0]);
         return new DividendService(repository, inventoryRepository, businessDayResolver,
-                authorizationService, operations, payoutPort, payDays, taxRates, loans);
+                authorizationService, operations, payoutPort, payDays, taxRates, loans,
+                new com.complex.platform.access.MerchantDataReadScope(authorizationService, null));
     }
 
     /** 资金链使用真实账号与逐项授权；平台账号类型不能代替分红审批或付款权限。 */
@@ -165,7 +166,8 @@ class DividendJdbcIntegrationTests {
     private DividendService serviceWithRealPlatformActor(String actorId) {
         authorizePlatformActor(actorId, DividendService.MANAGE_PERM);
         return new DividendService(repository, inventoryRepository, businessDayResolver,
-                realAuthorizationService, operations, payoutPort, payDays, taxRates, loans);
+                realAuthorizationService, operations, payoutPort, payDays, taxRates, loans,
+                new com.complex.platform.access.MerchantDataReadScope(realAuthorizationService, null));
     }
 
     private static DividendPlanRecord plan(String id, String periodType) {

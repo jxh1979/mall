@@ -1,6 +1,5 @@
 package com.complex.platform.inventory;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -14,7 +13,7 @@ public record StocktakeRecord(
         String id,
         String stocktakeNo,
         String warehouseId,
-        @JsonIgnore String merchantId,
+        String merchantId,
         LocalDate businessDate,
         String status,
         String remark,

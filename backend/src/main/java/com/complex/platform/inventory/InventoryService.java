@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.31
+// 文件版本：V0.32
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -174,6 +174,8 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
     private final StocktakeCloseService stocktakeCloseService;
     /** 第十八批 BK 段第 384 条 384-R1：盘点单各动作的范围闸（商户账号按本商户，不挂商户的账号按入口权限码可触及库房所在综合体）。 */
     private final InventoryProjectScope stocktakeScope;
+    /** 第十八批 DF 段第 463 条 463-R5：库存台账页五个读取的商户与项目范围（看-39「按权限管得到的项目放开查看」：不挂商户的员工按入口权限码可触及的项目）。 */
+    private final com.complex.platform.access.MerchantDataReadScope readScope;
     private final TerminalSwitchGuard terminalSwitchGuard;
     private final InventoryHighValueReviewService highValueReviewService;
     /** V350：「高价值」判定全平台唯一入口（存酒登记快照 / 存酒作废 / 报损 / 盘点差异共用）。 */
@@ -216,9 +218,11 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
             com.complex.platform.finance.FinanceRepository financeRepository,
             com.complex.platform.common.BusinessDayResolver businessDayResolver,
             HighValueDecisionService highValueDecisionService,
-            com.complex.platform.evidence.EvidenceAttachmentValidator evidenceAttachmentValidator
+            com.complex.platform.evidence.EvidenceAttachmentValidator evidenceAttachmentValidator,
+            com.complex.platform.access.MerchantDataReadScope readScope
     ) {
         this.repository = repository;
+        this.readScope = readScope;
         this.idempotencyService = idempotencyService;
         this.auditEventService = auditEventService;
         this.authorizationService = authorizationService;
@@ -239,7 +243,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                 evidenceAttachmentValidator);
         this.stockMovementService = new InventoryStockMovementService(
                 repository, idempotencyService, auditEventService, authorizationService,
-                highValueReviewService, this.highValueDecisionService);
+                highValueReviewService, this.highValueDecisionService, readScope);
         this.stocktakeScope = new InventoryProjectScope(authorizationService, repository);
         this.stocktakeCloseService = new StocktakeCloseService(
                 repository, idempotencyService, auditEventService, stocktakeScope);
@@ -258,9 +262,17 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                 "inventory.stock.view",
                 "inventory_item",
                 () -> {
-                    Optional<String> scope = authorizationService.currentMerchantReadScope();
-                    return scope.map(repository::listInventoryItemsByMerchant)
-                                .orElseGet(repository::listInventoryItems);
+                    // 463-R5（看-39；PGM:659）：商户账号只看本商户；不挂商户的员工看库存查看码可触及项目经营的商户的物料，另含不带商户归属的
+                    // 平台自有物料；平台管理员、最高权限全部
+                    com.complex.platform.access.MerchantDataReadScope.Read read = readScope.forReach("inventory.stock.view");
+                    if (read.merchantId() != null) {
+                        return repository.listInventoryItemsByMerchant(read.merchantId());
+                    }
+                    if (read.merchantIds() == null) {
+                        return repository.listInventoryItems();
+                    }
+                    return repository.listInventoryItems().stream()
+                            .filter(item -> item.merchantId() == null || read.merchantIds().contains(item.merchantId())).toList();
                 }
         );
     }
@@ -3039,13 +3051,13 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                 "inventory.stock.view",
                 "inventory_stock_balance",
                 () -> {
-                    // C2：商户员工按 merchant 隔离；商户空但项目非空（项目员工）按 project 隔离；
-                    // 平台管理员（二者皆空）看全量。杜绝项目员工越读他项目/全平台库存余额。
-                    Optional<String> merchantScope = authorizationService.currentMerchantReadScope();
-                    List<StockBalanceRecord> rows = merchantScope.isPresent()
-                            ? repository.listStockBalancesByMerchant(merchantScope.get())
-                            : authorizationService.currentProjectScopeQuietly().map(repository::listStockBalancesByProject)
-                                    .orElseGet(repository::listStockBalances);
+                    // C2：商户员工按 merchant 隔离；463-R5（看-39）：不挂商户的员工按库存查看码可触及的项目逐个取；
+                    // 平台管理员、最高权限看全量。外审结存照常显示（裁决 77：没有发生日期的资料）。
+                    com.complex.platform.access.MerchantDataReadScope.Read read = readScope.forReach("inventory.stock.view");
+                    List<StockBalanceRecord> rows = read.merchantId() != null
+                            ? repository.listStockBalancesByMerchant(read.merchantId())
+                            : read.projectIds() == null ? repository.listStockBalances()
+                            : read.projectIds().stream().flatMap(project -> repository.listStockBalancesByProject(project).stream()).toList();
                     // 第十八批 CX 段推出项 §2-8：库位编号本身是库房编号（按整库记的货）时带该库房名称；已建档子库位为空。
                     Map<String, String> warehouseNames = repository.listWarehouses().stream()
                             .collect(java.util.stream.Collectors.toMap(WarehouseRecord::id, WarehouseRecord::name));
@@ -3195,10 +3207,14 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
             if (end.isBefore(start)) {
                 throw ApiException.badRequest("VALIDATION_FAILED", "期间结束日期不能早于开始日期");
             }
-            String scope = authorizationService.currentMerchantReadScope().orElse(null);
-            String merchantId = scope != null ? scope : trimToNull(merchantIdParam);
-            String projectId = scope != null ? null
-                    : authorizationService.currentProjectScopeQuietly().orElse(null);
+            // 463-R5（看-39；与控制器同码 inventory.cost.view）：商户账号强制本商户；不挂商户的员工按该码可触及的项目逐个求和，
+            // 带越界商户号时按商户与项目两个条件求和得 0（J463-07、J463-22）；平台管理员、最高权限不收窄（项目传空、单次求和）。
+            com.complex.platform.access.MerchantDataReadScope.Read read = readScope.forReach("inventory.cost.view");
+            String merchantId = read.merchantFilter(merchantIdParam);
+            // 463-R6（判-3②；第十八批裁决 77）：划了时段的外审只算所选期间与时段重叠的营业日，没有重叠得 0；期间一律回显原请求
+            com.complex.platform.access.AuditDataWindow window = com.complex.platform.access.AuditDataWindow.current().orElse(null);
+            LocalDate s = window != null && start.isBefore(window.from()) ? window.from() : start;
+            LocalDate e = window != null && end.isAfter(window.to()) ? window.to() : end;
             // S-2：经营日切分必须来自注入的 bean（配置口径），不做硬编码兜底——分红成本侧取数点不许口径漂移。
             if (businessDayResolver == null) {
                 throw new IllegalStateException(
@@ -3206,10 +3222,22 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
             }
             // 第十八批第 1 条：与分红收入侧同窗——商户名下唯一酒吧按该酒吧营业日，否则按所属综合体。
             String bar = businessDayResolver.barOfMerchant(merchantId);
-            String dayProject = bar != null ? null : merchantId != null ? businessDayResolver.projectOfMerchant(merchantId) : projectId;
-            InventoryCostSummaryRecord summary = repository.sumOutboundCost(
-                    merchantId, projectId, start.toString(), end.toString(),
-                    businessDayResolver.start(dayProject, bar, start), businessDayResolver.end(dayProject, bar, end));
+            long totalCost = 0;
+            long movementCount = 0;
+            long noBasisCount = 0;
+            if (!e.isBefore(s)) {
+                for (String projectId : read.projectIds() == null ? java.util.Collections.<String>singletonList(null) : read.projectIds()) {
+                    String dayProject = bar != null ? null : merchantId != null ? businessDayResolver.projectOfMerchant(merchantId) : projectId;
+                    InventoryCostSummaryRecord part = repository.sumOutboundCost(
+                            merchantId, projectId, start.toString(), end.toString(),
+                            businessDayResolver.start(dayProject, bar, s), businessDayResolver.end(dayProject, bar, e));
+                    totalCost += part.outboundTotalCostCent();
+                    movementCount += part.outboundMovementCount();
+                    noBasisCount += part.noCostBasisCount();
+                }
+            }
+            InventoryCostSummaryRecord summary = new InventoryCostSummaryRecord(
+                    merchantId, start.toString(), end.toString(), totalCost, movementCount, noBasisCount);
             auditEventService.recordSuccess(
                     "inventory.cost_summary.viewed", "inventory.stock.view", "inventory_stock_movement",
                     "all", null, null,
@@ -3236,13 +3264,22 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
             if (end.isBefore(start)) {
                 throw ApiException.badRequest("VALIDATION_FAILED", "期间结束日期不能早于开始日期");
             }
-            String merchantId = authorizationService.currentMerchantReadScope().orElse(null);
-            String projectId = merchantId != null ? null
-                    : authorizationService.currentProjectScopeQuietly().orElse(null);
+            // 463-R5（看-39）：商户账号本商户；不挂商户的员工按库存查看码可触及的项目逐个取（SQL 按酒吧所属项目）；平台管理员、最高权限单次全量。
+            com.complex.platform.access.MerchantDataReadScope.Read read = readScope.forReach("inventory.stock.view");
+            String merchantId = read.merchantId();
+            // 463-R6（判-3②；第十八批裁决 77）：划了时段的外审只算所选期间与时段重叠的营业日，没有重叠为空表
+            com.complex.platform.access.AuditDataWindow window = com.complex.platform.access.AuditDataWindow.current().orElse(null);
+            LocalDate s = window != null && start.isBefore(window.from()) ? window.from() : start;
+            LocalDate e = window != null && end.isAfter(window.to()) ? window.to() : end;
             String bar = days().barOfMerchant(merchantId);
-            String dayProject = bar != null ? null : merchantId != null ? days().projectOfMerchant(merchantId) : projectId;
-            List<BarConsumptionStatRecord> rows = repository.listBarConsumptionStats(merchantId, projectId,
-                    days().start(dayProject, bar, start), days().end(dayProject, bar, end));
+            List<BarConsumptionStatRecord> rows = new ArrayList<>();
+            if (!e.isBefore(s)) {
+                for (String projectId : read.projectIds() == null ? java.util.Collections.<String>singletonList(null) : read.projectIds()) {
+                    String dayProject = bar != null ? null : merchantId != null ? days().projectOfMerchant(merchantId) : projectId;
+                    rows.addAll(repository.listBarConsumptionStats(merchantId, projectId,
+                            days().start(dayProject, bar, s), days().end(dayProject, bar, e)));
+                }
+            }
             auditEventService.recordSuccess(
                     "inventory.bar_consumption_stats.viewed", "inventory.stock.view", "bar_order_item",
                     "all", null, null, Map.of("count", rows.size()));

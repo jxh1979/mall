@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -50,6 +50,8 @@ final class InventoryStockMovementService {
     private final AuthorizationService authorizationService;
     private final InventoryHighValueReviewService highValueReviewService;
     private final HighValueDecisionService highValueDecisionService;
+    /** 第十八批 DF 段第 463 条 463-R5：流水读取的商户与项目范围（不挂商户的员工按库存查看码可触及的项目，成本列按成本查看码可触及的范围）。 */
+    private final com.complex.platform.access.MerchantDataReadScope readScope;
 
     InventoryStockMovementService(
             InventoryRepository repository,
@@ -57,7 +59,8 @@ final class InventoryStockMovementService {
             AuditEventService auditEventService,
             AuthorizationService authorizationService,
             InventoryHighValueReviewService highValueReviewService,
-            HighValueDecisionService highValueDecisionService
+            HighValueDecisionService highValueDecisionService,
+            com.complex.platform.access.MerchantDataReadScope readScope
     ) {
         this.repository = repository;
         this.idempotencyService = idempotencyService;
@@ -65,6 +68,7 @@ final class InventoryStockMovementService {
         this.authorizationService = authorizationService;
         this.highValueReviewService = highValueReviewService;
         this.highValueDecisionService = highValueDecisionService;
+        this.readScope = readScope;
     }
 
     StockAdjustmentRecord createStockAdjustment(StockAdjustmentRequest request) {
@@ -273,13 +277,24 @@ final class InventoryStockMovementService {
                 "inventory.stock.view",
                 "inventory_stock_movement",
                 () -> {
-                    // C2: merchant staff -> merchant; project staff (no merchant) -> project; platform admin -> all.
-                    // AUD-013: 真分页在 SQL 层, 租户谓词经 nullable merchantId/projectId 下推。
-                    java.util.Optional<String> merchantScope = authorizationService.currentMerchantReadScope();
-                    String merchantId = merchantScope.orElse(null);
-                    String projectId = merchantId != null ? null
-                            : authorizationService.currentProjectScopeQuietly().orElse(null);
-                    return repository.listStockMovementsPaged(merchantId, projectId, page, size);
+                    // C2 + 463-R5（看-39；PGM:659）：商户员工按本商户；不挂商户的员工按库存查看码可触及的项目；平台管理员、最高权限全量。
+                    // AUD-013: 真分页在 SQL 层, 租户谓词经 nullable merchantId/projectIds 下推（463-R6 外审时段也在 SQL 层）。
+                    com.complex.platform.access.MerchantDataReadScope.Read read = readScope.forReach("inventory.stock.view");
+                    if (read.projectIds() != null && read.projectIds().isEmpty()) {
+                        return new PageResponse<>(List.of(), page, size, 0);
+                    }
+                    PageResponse<StockMovementRecord> rows = repository.listStockMovementsPaged(read.merchantId(), read.projectIds(), page, size);
+                    // 463-R5（PGM:660「没有相应价格权限的……不得查看」）：持成本查看码、但该码可触及的范围窄于库存查看码的，超出那部分的行
+                    // （含平台自有物料的流水，从严）隐去成本；不持该码的由控制器整页隐去。
+                    if (read.projectIds() != null && authorizationService.currentActorHasPermission("inventory.cost.view")) {
+                        com.complex.platform.access.MerchantDataReadScope.Read cost = readScope.forReach("inventory.cost.view");
+                        if (cost.projectIds() != null && !cost.projectIds().containsAll(read.projectIds())) {
+                            return new PageResponse<>(rows.items().stream()
+                                    .map(row -> cost.covers(row.merchantId()) ? row : row.withoutCosts()).toList(),
+                                    rows.page(), rows.pageSize(), rows.total());
+                        }
+                    }
+                    return rows;
                 }
         );
     }

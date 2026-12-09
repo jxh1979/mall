@@ -65,7 +65,7 @@ function renderPage() {
   const setGlobalError = vi.fn();
   const props: AdminPageProps = {
     api: makeApi(),
-    user: { id: "u-admin", username: "admin", accountType: "platform" },
+    user: { id: "usr_master_authority", username: "master", accountType: "master_authority" }, // 审批通过只认最高权限本人（BSM:1794）
     setActionResult: vi.fn(),
     setGlobalError,
     effectivePermissions: ADMIN_PERMS,
@@ -161,7 +161,7 @@ describe("FinanceDividendsPage 双击审批通过／留存释放", () => {
         <ReplayedNotice />
         <FinanceDividendsPage
           api={new AdminApi("test-token")}
-          user={{ id: "u-admin", username: "admin", accountType: "platform" }}
+          user={{ id: "usr_master_authority", username: "master", accountType: "master_authority" }}
           setActionResult={setActionResult}
           setGlobalError={setGlobalError}
           effectivePermissions={ADMIN_PERMS}

@@ -1,11 +1,12 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -20,6 +21,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,6 +80,7 @@ class DividendBarLoanJdbcIntegrationTests {
     private RequestPostProcessor finLine;
     private RequestPostProcessor legalLine;
     private LocalDate today;
+    private StaffRequestFixture staffs;
 
     @BeforeEach
     void seed() {
@@ -99,7 +103,7 @@ class DividendBarLoanJdbcIntegrationTests {
                 + " include_inventory_cost, status, payout_pay_slot, effective_from, reason, period_min_months, period_max_months, principal_type)"
                 + " VALUES (?, ?, ?, 8000, 'monthly', 'ticket', TRUE, 'active', 1, DATE '2000-01-01', '工商登记持股比例', 1, 12, 'individual')",
                 "divp_dbl_" + s, bar, "usr_dbl_principal_" + s);
-        StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
+        staffs = new StaffRequestFixture(jdbc);
         finance = staffs.staff("usr_dbl_fin_" + s, "platform_admin", project, null, "finance.dividend.manage", "finance.dividend.view");
         approver = master(); // 第十八批 BA 段第 314 条 314-R1：分红计算单批准只认最高权限本人
         String payerId = "usr_dbl_pay_" + s;
@@ -227,7 +231,107 @@ class DividendBarLoanJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.computed[0].payout_cent").value(0));
     }
 
+    /**
+     * 459-R6（J459-17；PGM:436「分红方案提交时须附借款清偿情况」）：分红单详情随单列出借日不晚于该单提交日的借款，未还本息与状态按提交时回推（出单后才还清的
+     * D 仍显示出单时的未还本息与未到期），草稿按今天（明天才出借的 E 不列）；单独看借款块仍按当前状态。外审（外部人员账号，判-3②）只到本人项目：借款块按出借日截
+     * 时段，随单列出的不按出借日筛，但单的账期须整段在时段内；别项目的单 403 CROSS_PROJECT_FORBIDDEN。商户账号 403 PLATFORM_SCOPE_REQUIRED。
+     * G 出借日在时段止日之后、提交日之前：外审带 statement_id 照样随单列出，借款块按出借日截掉；只覆盖账期止日、不覆盖起日的时段同样 403。
+     * 修复前忽略 statement_id、列全部借款并按今天判状态，外审 403。
+     */
+    @Test
+    void statementDetailListsLoansAsAtSubmissionAndAuditorFollowsWindow() throws Exception {
+        String project2 = "dbl_p2_" + s;
+        String bar2 = "dbl_bar2_" + s;
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at)"
+                + " VALUES(?,'complex','酒吧借款另一综合体','active',TIMESTAMPTZ '2026-05-01 00:00:00+08',now())", project2);
+        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at)"
+                + " VALUES(?,?,'bar','active',?,?,now())", bar2, "酒吧借款另一酒吧" + s, project2, Timestamp.from(Instant.parse("2026-04-30T16:00:00Z")));
+        jdbc.update("INSERT INTO dividend_plans (id, merchant_id, principal_user_id, platform_share_bps, period_type, revenue_domains,"
+                + " include_inventory_cost, status, payout_pay_slot, effective_from, reason, period_min_months, period_max_months, principal_type)"
+                + " VALUES (?, ?, ?, 8000, 'monthly', 'ticket', TRUE, 'active', 1, DATE '2000-01-01', '工商登记持股比例', 1, 12, 'individual')",
+                "divp_dbl2_" + s, bar2, "usr_dbl_principal_" + s);
+        YearMonth period = YearMonth.from(today.minusMonths(3));
+        Instant submitted = Instant.now().minus(10, ChronoUnit.DAYS);
+        String st = statementRow(bar, "divp_dbl_" + s, period, submitted);
+        String st2 = statementRow(bar2, "divp_dbl2_" + s, period, submitted);
+        String draft = statementRow(bar, "divp_dbl_" + s, period.minusMonths(1), null);
+        LocalDate due = today.plusYears(1);
+        String a = JsonPath.read(okBody(register("6a", bar, 1, 1_000_000L, 30_000L, today.minusDays(40), due)), "$.data.id");
+        String dBody = okBody(register("6d", bar, 2, 1_000_000L, 30_000L, today.minusDays(30), due));
+        String d = JsonPath.read(dBody, "$.data.id");
+        String dItem = JsonPath.read(dBody, "$.data.ar_ap_item_id");
+        String c = JsonPath.read(okBody(register("6c", bar, 3, 1_000_000L, 30_000L, today.minusDays(20), due)), "$.data.id");
+        String b = JsonPath.read(okBody(register("6b", bar, 4, 1_000_000L, 30_000L, today.minusDays(5), due)), "$.data.id");
+        String e = JsonPath.read(okBody(register("6e", bar, 5, 1_000_000L, 30_000L, today.plusDays(1), due)), "$.data.id");
+        String g = JsonPath.read(okBody(register("6g", bar, 6, 1_000_000L, 30_000L, today.minusDays(12), due)), "$.data.id");
+        String f = JsonPath.read(okBody(register("6f", bar2, 1, 1_000_000L, 30_000L, today.minusDays(20), due)), "$.data.id");
+        // D 在出单后还清（付款时刻晚于提交时刻）
+        jdbc.update("INSERT INTO ar_ap_payments (id, ar_ap_item_id, amount_cent, payment_method, payment_time, created_at)"
+                + " VALUES (?, ?, ?, 'bank_transfer', now(), now())", "arp_dbl_" + s, dItem, DUE);
+        jdbc.update("UPDATE ar_ap_items SET paid_amount_cent = amount_cent, unpaid_amount_cent = 0 WHERE id = ?", dItem);
+
+        String withStatement = loans(finance, "statement_id", st);
+        assertThat(JsonPath.<List<String>>read(withStatement, "$.data[*].id")).containsExactlyInAnyOrder(a, d, c, g);
+        assertThat(JsonPath.<List<Integer>>read(withStatement, "$.data[?(@.id == '" + d + "')].outstanding_cent")).containsExactly((int) DUE);
+        assertThat(JsonPath.<List<String>>read(withStatement, "$.data[?(@.id == '" + d + "')].status")).containsExactly("not_due");
+        String current = loans(finance, "merchant_id", bar);
+        assertThat(JsonPath.<List<String>>read(current, "$.data[*].id")).contains(a, b, c, d, e, g);
+        assertThat(JsonPath.<List<String>>read(current, "$.data[?(@.id == '" + d + "')].status")).containsExactly("repaid");
+        assertThat(JsonPath.<List<String>>read(loans(finance, "statement_id", draft), "$.data[*].id")).containsExactlyInAnyOrder(a, b, c, d, g);
+
+        String extId = "usr_dbl_ext_" + s;
+        RequestPostProcessor ext = staffs.staff(extId, "outsourced_vendor", project, null, "finance.dividend.view");
+        setWindow(extId, period.atDay(1), today.minusDays(15));
+        assertThat(JsonPath.<List<String>>read(loans(ext, "statement_id", st), "$.data[*].id")).containsExactlyInAnyOrder(a, d, c, g);
+        assertThat(JsonPath.<List<String>>read(loans(ext, "merchant_id", bar), "$.data[*].id")).containsExactlyInAnyOrder(a, d, c);
+        assertThat(JsonPath.<List<String>>read(loans(ext, null, null), "$.data[*].id")).doesNotContain(f);
+        mockMvc.perform(get(LOANS).param("statement_id", st2).with(ext)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("CROSS_PROJECT_FORBIDDEN"));
+        setWindow(extId, today.minusDays(9), today);
+        mockMvc.perform(get(LOANS).param("statement_id", st).with(ext)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("OUT_OF_AUDIT_DATA_WINDOW"));
+        setWindow(extId, period.atDay(2), today);
+        mockMvc.perform(get(LOANS).param("statement_id", st).with(ext)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("OUT_OF_AUDIT_DATA_WINDOW"));
+
+        RequestPostProcessor merchant = staffs.staff("usr_dbl_mer_" + s, "staff", project, bar, "finance.dividend.view");
+        mockMvc.perform(get(LOANS).param("statement_id", st).with(merchant)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("PLATFORM_SCOPE_REQUIRED"));
+    }
+
     // ---------- helpers ----------
+
+    /** 459-R6：直插一张月度正式分红单（照 DividendFinanceReadScopeJdbcIntegrationTests 的分红单直插，不走出单）；submittedAt 为空即草稿。 */
+    private String statementRow(String merchant, String plan, YearMonth period, Instant submittedAt) {
+        String id = "dbl_ds_" + period + "_" + merchant;
+        jdbc.update("INSERT INTO dividend_statements (id, merchant_id, plan_id, kind, period_label, period_start, period_end,"
+                + " principal_user_id, platform_share_bps, tax_rate_bps, revenue_domains, include_inventory_cost, expense_types,"
+                + " revenue_cent, cost_cent, expense_cent, net_profit_cent, distributable_cent, platform_share_cent,"
+                + " principal_gross_cent, tax_cent, principal_net_cent, reserve_withheld_cent, payout_cent, status, computed_by, submitted_at)"
+                + " VALUES (?, ?, ?, 'official', ?, ?, ?, ?, 2000, 0, 'ticket', TRUE, 'labor',"
+                + " 10000, 0, 0, 10000, 10000, 2000, 8000, 0, 8000, 1000, 7000, ?, 'dbl_computer', ?)",
+                id, merchant, plan, period.toString(), period.atDay(1), period.atEndOfMonth(), "usr_dbl_principal_" + s,
+                submittedAt == null ? "draft" : "approved", submittedAt == null ? null : Timestamp.from(submittedAt));
+        return id;
+    }
+
+    private static String okBody(ResultActions result) throws Exception {
+        return result.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    /** 持股分红页借款块（不带参数或带 merchant_id）与分红单详情（带 statement_id）的真实请求。 */
+    private String loans(RequestPostProcessor who, String param, String value) throws Exception {
+        var request = get(LOANS).with(who);
+        return okBody(mockMvc.perform(param == null ? request : request.param(param, value)));
+    }
+
+    /** 最高权限在「账号与权限」页给外部人员账号划外审数据时段（照 BarProjectSideReadJdbcIntegrationTests）。 */
+    private void setWindow(String user, LocalDate from, LocalDate to) throws Exception {
+        mockMvc.perform(put("/api/v1/access/users/" + user + "/audit-data-window").with(master())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"dbl-w-" + UUID.randomUUID() + "\",\"data_from\":\"" + from + "\",\"data_to\":\"" + to + "\"}"))
+                .andExpect(status().isOk());
+    }
 
     /** 持股分红页「酒吧借款」面板「登记借款」的真实请求形状（蛇形键）。 */
     private ResultActions register(String tag, String merchant, int order, long principal, long interest, LocalDate lentOn, LocalDate due)

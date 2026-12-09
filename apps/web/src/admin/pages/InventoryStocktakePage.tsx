@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -29,7 +29,7 @@ const REVIEW = "inventory.stocktake.variance_review";
 const POST = "finance.inventory_variance.post";
 const BASE = "/api/v1/inventory/stocktakes";
 
-type Stocktake = { id: string; stocktakeNo: string; warehouseId: string; businessDate?: string | null; status: string; remark?: string | null; createdAt?: string | null };
+type Stocktake = { id: string; stocktakeNo: string; warehouseId: string; merchantId?: string | null; businessDate?: string | null; status: string; remark?: string | null; createdAt?: string | null };
 type Variance = {
   id: string; itemId: string; batchNo?: string | null; bookQty?: number | null; countedQty?: number | null; varianceQty?: number | null;
   varianceAmountCent?: number | null; hasVarianceAmount?: boolean | null; reason: string; supplierId?: string | null; reviewStatus: string; reviewedBy?: string | null;
@@ -37,7 +37,7 @@ type Variance = {
   photoAttachmentIds?: string[] | null; videoAttachmentIds?: string[] | null;
 };
 type Warehouse = { id: string; name?: string | null };
-type Item = { id: string; itemName?: string | null; unit?: string | null };
+type Item = { id: string; itemName?: string | null; unit?: string | null; merchantId?: string | null };
 type EvidenceFile = { id: string; fileName: string; video: boolean };
 
 const STATUS_LABELS: Record<string, string> = { counting: "盘点中", reviewing: "复核中", closed: "已关闭" };
@@ -78,6 +78,9 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
   const selected = stocktakes.find((row) => row.id === selectedId) ?? null;
   const warehouseName = (id: string) => warehouses.find((row) => row.id === id)?.name ?? id;
   const itemName = (id: string) => items.find((row) => row.id === id)?.itemName ?? id;
+  // 第十八批 DF 段 463-R5 J463-32（PGM:948；384-R1「盘点单商户取库房的商户」）：登记差异的物料只列与这张盘点单同一商户的物料，
+  // 平台总库的盘点单（商户为空）只列平台自有物料；不靠库房列表（只持盘点码的人读不到库房）。
+  const pickItems = selected ? items.filter((row) => (row.merchantId ?? null) === (selected.merchantId ?? null)) : items;
 
   const loadList = React.useCallback(async () => {
     setLoading(true);
@@ -318,7 +321,7 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
                 {items.length > 0 ? (
                   <select data-testid="stocktake-variance-item" value={varianceForm.itemId} onChange={(event) => setVarianceForm({ ...varianceForm, itemId: event.target.value })}>
                     <option value="">请选择</option>
-                    {items.map((row) => <option key={row.id} value={row.id}>{row.itemName ?? row.id}{row.unit ? `（${row.unit}）` : ""}</option>)}
+                    {pickItems.map((row) => <option key={row.id} value={row.id}>{row.itemName ?? row.id}{row.unit ? `（${row.unit}）` : ""}</option>)}
                   </select>
                 ) : (
                   <input data-testid="stocktake-variance-item" value={varianceForm.itemId} placeholder="物料编号" onChange={(event) => setVarianceForm({ ...varianceForm, itemId: event.target.value })} />
