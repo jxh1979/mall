@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.73
+文档版本：V1.74
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -17631,3 +17631,355 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 业务判断：设计推出项按操作员已答原则推出、列给操作员过目（b137-audit/derived-dm-20261209.md）；三处推不出的弹窗问过操作员，记为规矩 59（台账与开票金额照常导出）、规矩 60（平台激励补贴不算域内补贴缺口）、规矩 61（敏感标记功能另立第 690 条）。
 - 18DM 合并前变基（2026-12-10）：本段自 bd848981 变基到 origin/main bd848981；合并时 OpenAPI 共 1465 个操作（主干 1465）、info.version V1.41、决策台账 V1.73，Flyway 最新 V857（共 658 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DM 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 cbefab23 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8302 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2342；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-09 19:11 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DN 落地位置补记（2026-12-10）：第十八批 DN 段（batch138）按 18DN 设计与控制席判定实现待开发清单第 694、695、696、617、533、505、502、503、535、618 条（开票清单：开票项目、税目与往来来源对应的开票规则改由财务经三审加最高确认维护，现有规则当初值、没配的行照样出并标开票项目未配置；税额与文建费改为系统计算参考数、舍入随税率版本；登记已开票与红冲时原样存开票平台结果，录错经直接上级批准改正；内部往来七类与单店服务费按已收−已退−已开；游乐域内结算与内部价券进清单；超开说明写清原因与原月；撤销追收回原月；审阅页补撤销追收列；编号定长）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DN 落地位置补记·控制席判定（2026-12-10）：本段（第十八批 DN 段，batch138）实现队列第 6 段待开发清单第 694、695、696、617、533、505、502、503、535、618 条，照设计 b138-audit/d9-dn.json（三视角质疑后定稿；第一版设计把「券与游乐开什么票目」拿去问操作员，2026-12-10 被驳回：「如何开票和开什么票，这个不是税务系统决定的吗？」，随即做第三方越界核查并登记第 694～704 条，第 694～696 条并入本段先做）。37 个业务判断全部按 HTML、裁决与已答原则推出（b138-audit/d1-dn-prep-full.json，ask 为 0）。控制席对设计定了：①未配置开票项目的行照样能登记开票中、已开票并原样存结果，不加闸（JDN2-21 按判断质疑改判，依据 PGM:302、BSM:1750）；②登记已开票时发票号、实际开票金额、实际税额必填，红冲时红字发票号、红冲金额、红冲税额必填，原样保存（JDN2-27、JDN2-35，PGM:302「平台必须原样保存依法形成的涉税结果」、BSM:1760「保留凭证关联」）；③登记录错的，办理人填理由、经直接上级批准后改正并留痕，最高权限本人直接改（JDN2-36，按规矩 14、32、53 与规矩 3 推出）；④开票规则版本没批完申请人可撤回（JDN2-37，规矩 48）；⑤现有税率版本舍入方式以 HALF_UP 作初值照常生效、新版本必填（第三方越界核查 invoice-1 反驳人「现有各行照常生效、当作初值」；是三审可改的版本值，不与 DEC-R8-92 冲突）；⑥购方按交易事实取（核查 invoice-3 反驳人：金额、开票方、购方、分组照设计做）；⑦系统计算的税额与文建费用 HTML 现成叫法「系统计算」，写明不是发票税额、以开票平台结果为准；⑧开票清单页头如实写明哪几类已按已收、通票分账与业态份额与传媒演出结算仍按账面另段改（第 705 条）。设计与判断旁见另登记第 705～710 条，并补记第 531、617、698 条。汇总文件由合并前脚本统一重写。
+- 落地位置补记·第 535 条、第 618 条（第十八批 DN 段 A 组，两条同根：编号超长）。本组不新增操作，无迁移，不新增权限码与错误码，前端不改，OpenAPI 不改。
+  535-R1 开票清单条目编号定长。
+  - 改法：SettlementInvoiceService.buildId 不再拼收入类型与来源号，改为定长 sii_bl_＋32 位十六进制（39 位），去掉三个形参；generateLine 改调 buildId()。来源仍记在 bill_id、settlement_item_id 列，同一来源占额三态至多一行仍由 uq_sii_source_open 保证。原拼法遇池分账结算项（平台单号 sb_default_年-月＋商户号 mch_＋UUID，共 62 位）时整串 87 位，超过 settlement_invoice_items.id 的 VARCHAR(64)，generateSettlementInvoiceItems 报 500。先例是 sii_lg_、sii_pts_、sii_mps_ 都定长。
+  - 不回填旧编号，不加宽列（DEC-R6-28，UD-07：研发环境无存量）。
+  - 落地位置：SettlementInvoiceService.buildId、SettlementInvoiceService.generateLine。
+  - 依据：改-6（全表 334 号，操作员选「收到多少钱开多少票」，开票清单要能生成）；BSM:1750「开票金额≤已收−已退−已开」「开票由税务／电子发票第三方平台对接完成，本系统不自建开票引擎，只做状态对接与留痕」。
+  - 测试：SettlementIdLengthJdbcTests.invoiceListGeneratesForPooledShareOfProductionFormatMerchant。修前 Status expected:<200> but was:<500>，根因 value too long for type character varying(64)。
+  618-R1 通票分账结算项编号定长。
+  - 改法：TicketDistributionSettlementService.settleMonth 里的结算项编号，原为「si_」＋单号＋商户号＋方式后缀（_excl、_f、_g、_rs），改为 si_＋UUID.nameUUIDFromBytes(单号|商户|方式) 去横线，定长 35 位，写法同追收明细 si_rcv_。
+  - 同单、同商户、同方式重跑得到同一编号，专属直付、第一段、续算与该家第二段池分账明细各不相同。
+  - 原拼法在商户号为 mch_＋UUID 时，专属直付 67 位、续算 65 位，超过 settlement_items.id 的 VARCHAR(64)，整月月结失败。
+  - upsertItem 按（单、商户、方式）冲突时不改编号；旧格式行不回填（UD-07）。
+  - 本条原标「待核实」，本段基线实跑复现属实。
+  - 落地位置：TicketDistributionSettlementService.settleMonth（结算项编号表达式，类里没加方法）。
+  - 依据：改-6（全表 334 号，开票清单要能生成，月结须先出单）；BSM:1750（同上）。
+  - 测试：SettlementIdLengthJdbcTests.monthlySettlementWithExclusiveAndResumedProductionFormatMerchantsSettles。修前 settleMonth(null, 月) 抛 DataIntegrityViolationException（value too long for type character varying(64)）；修后审阅明细（billReview）含专属直付与续算两行，编号长 35，重跑后编号与行数不变。
+  - 两条用例都在同包新类 SettlementIdLengthJdbcTests：平台财务走真实网页登录（浏览器设备编号 Cookie）和真实授权链；月结走作业同一入口 settleMonth(null, 月)；商户号按生产格式 mch_＋UUID。
+- 18DN 落地位置补记（B-694）。本段新增 3 个操作：listInvoiceSubjectRules、submitInvoiceSubjectRule、withdrawInvoiceSubjectRule；本段迁移 V858。
+  694-R1（开票规则按往来来源取；没有规则的照样出行）
+  - 依据：
+    - BSM:1803「平台内部各主体之间的往来需要开具发票，开票的具体规则一律按国家财税相关规定执行」。
+    - BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置并保留凭证关联」。
+    - 控制席判定第 1 点：未配置行照样能登记开票中、已开票，不加闸；设计里「不能登记」作废。
+  - 改法：
+    - V858__invoice_subject_rule_versions.sql：invoice_subject_rules 加 source_key、effective_from、is_draft 等列，原种子和原 Java 写死映射按来源抄成初值（isr_src_*，自始有效），旧的按收入类型的行停用；唯一键改为 uq_isr_source_version。
+    - settlement_invoice_items 加 source_key；income_type、invoice_item_name 改为可空；uq_sii_source_open 改按来源键。
+    - JdbcSettlementInvoiceRepository.findRule(projectId, sourceKey, date) 取所属月末已生效的版本。
+    - SettlementInvoiceService.rule、generateLine、generateForMediaSettlement、generateForPointsBill 与 LedgerInvoiceService.generate、sourceKey 改按来源取规则：没有规则时出行并留空，规则不对外开票时不出行。
+    - InvoiceSummaryView 去掉 rules。
+  - 测试：
+    - InvoiceSubjectRuleJdbcTests.unconfiguredLedgerSourceStillListsRow
+    - InvoiceSubjectRuleJdbcTests.seedsKeepCurrentRules
+    - InvoiceSubjectRuleJdbcTests.changedIncomeTypeDoesNotDuplicateBillLine
+    - MediaPerformanceInvoiceJdbcTests.mediaUnconfiguredListsRowAtPostingAndAdjustmentWithoutDuplicate
+  - 方案写「22 条种子／24 个来源」，按方案自己的映射清单实为 21 条有种子加 2 条无种子，共 23 个来源，照此实现。
+  694-R2（开票规则版本经三审加最高确认；审批没完可撤回）
+  - 依据：
+    - BSM:1760「所有税费规则和税费调整均须经过财务审核、税务审核、法务审核，再由顶层平台公司的老板最终确认后生效」。
+    - ENUM:201「税率、税目不属于普通后台配置项」。
+    - BSM:521「每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效」。
+    - 控制席判定第 5 点（规矩 48）：审批没完，申请人可撤回。
+  - 改法：
+    - 新类 InvoiceSubjectRuleController 与 InvoiceSubjectRuleService。
+      - list：权限 settlement.invoice.view，平台口径。
+      - submit：权限 finance.entity_tax.manage；复用 EntityTaxService.submitReview（复核动作 finance.tax_rule.adjust，对象类型 invoice_subject_rule）；业态份额与通用卡 8 个来源收入类型固定，提交其他值返回 400；同来源同生效日返回 409 INVOICE_RULE_VERSION_CONFLICT。
+      - withdraw：只有提交人或最高权限可撤，经 SupervisorReviewService.cancelPendingReview 撤回，状态置 withdrawn。
+      - decided：复核终态回写。
+    - EntityTaxService.INCOME_LABELS 改为 public。
+    - audit-labels.json 新增 invoice_subject_rule 与 settlement.invoice_rule(s)_* 六个事件。
+  - 测试：
+    - InvoiceSubjectRuleJdbcTests.submitApproveAndApplyByEffectiveDate
+    - InvoiceSubjectRuleJdbcTests.rejectedVersionNeverApplies
+    - InvoiceSubjectRuleJdbcTests.sameDateConflict
+    - InvoiceSubjectRuleJdbcTests.gatesRejectMerchantMissingPermissionAndInvalidInput
+    - InvoiceSubjectRuleJdbcTests.formatShareSourceKeepsFixedIncomeType
+    - InvoiceSubjectRuleJdbcTests.migratedRulesListedPerSource
+    - InvoiceSubjectRuleJdbcTests.submitterWithdrawsPendingVersion
+  694-R3（开票清单页「开票规则」区与「开票项目未配置」显示）
+  - 依据：
+    - BSM:1803（同上）。
+    - PGM:287「界面全中文」。
+    - 控制席判定第 1 点、第 5 点。
+  - 改法：
+    - 新组件 SettlementInvoiceRulePanel：来源表沿用 settlement-invoice-rule-table；无规则的来源标「开票项目未配置」；版本表含已撤回状态和撤回按钮（审批中版本的撤回按钮对非提交人置灰并写明原因，最高权限本人不置灰；R1 意见 2）；固定收入类型的来源下拉置灰并注明「按业态归收入类，不可改」，请求不带收入类型；含三条线最终审批人。
+    - SettlementInvoicePage：规则区换成新组件，删营销成本说明和 marketing；无规则的行显示「开票项目未配置」，收入类型、税率、税额、文建费显示「—」，登记按钮不变。
+    - SettlementInvoiceController.exportRow：同上写法。
+    - fieldLabels.ts 新增结果区字段名、KEY_VALUE_LABELS.invoiceable 和 invoice_rule_submitted、invoice_rule_withdrawn 两个动作码；reviewLabels.ts 新增 invoice_subject_rule。
+    - 矩阵 ADM-STL-002 行加 3 个接口路径、finance.entity_tax.manage、sourceKey，并改写营销成本那句。
+  - 测试（SettlementInvoicePage.test.tsx）：
+    - 没有开票规则的来源标「开票项目未配置」
+    - 清单里没有规则的行标「开票项目未配置」，收入类型、税率、税额、文建费为「—」，仍可登记已开票
+    - 规则表按来源列今天生效的版本，版本表列审批中的版本
+    - 固定说明写按来源月末生效的规则取、没有规则的照样出行
+    - 非业态来源提交新版本带来源、收入类型、项目名、税目、是否对外开票、生效起始日、理由与三条线审批人
+    - 业态份额来源的收入类型置灰、注明不可改，提交不带收入类型
+    - 提交人本人可撤回审批中的版本
+    - 非提交人看到审批中版本的撤回钮置灰并写明原因
+    - 最高权限看到别人提交的审批中版本，撤回钮不置灰
+    - 后端导出行断言在 InvoiceSubjectRuleJdbcTests.unconfiguredLedgerSourceStillListsRow。
+- 第十八批 DN 段第 695 条（C 组：695-R1、695-R2，迁移 V859）
+  695-R1 舍入方式随税率版本
+  - 改法：
+    - 税率版本加舍入方式，闭集为 HALF_UP 四舍五入、DOWN 直接舍去、UP 见分进一，精度到分。
+    - 现有版本迁成 HALF_UP 当初值、照常生效；新版本必须写明，没有默认值。
+    - 初值依据：第十八批 DN 段控制席判定第 11 点；第三方越界核查 invoice-1 反驳人「现有各行照常生效、当作初值，以后改动走 ENUM:201 复核链」。
+    - 与 DEC-R8-92 不冲突：那条管的是持股分红把截断或 HALF_UP 无条件写死，这里是经三审加最高确认可以改的版本值。
+    - 第 698 条落地、种子转草案重提时，舍入方式由财务随新版本写明。
+    - DDL 写成可重入，第 699 条共用这一列。
+  - 落地位置：
+    - 迁移 V859__tax_version_rounding_mode：settlement_tax_configs.rounding_mode 非空、无默认值，CHECK 为 chk_stc_rounding_mode；同一迁移改写 settlement_invoice_items.vat_amount_cent、cultural_fee_cent 的列注释。
+    - EntityTaxService.submitRate：缺失或不在闭集返回 400 VALIDATION_FAILED，写入这一列，复核摘要带舍入方式中文名。
+    - EntityTaxService.ROUNDING_LABELS；EntityTaxService.listRates 经 rateRow 带出。
+    - EntityTaxDeclaration.RateRequest、EntityTaxDeclaration.Rate 加 roundingMode。
+    - JdbcSettlementInvoiceRepository.TaxRate 加 roundingMode，findTaxRateVersion 带出。
+    - 页面 EntityTaxDeclarationsPage：「提交税率版本」弹窗加舍入方式下拉（必选），确认摘要与版本表加舍入方式。
+    - 字典 fieldLabels.ts：rounding_mode 键与 KEY_VALUE_LABELS.rounding_mode。
+    - 矩阵 ADM-FIN-010 行。
+  - 契约：
+    - submitEntityTaxRate 的请求体 EntityTaxRateRequest 加必填 rounding_mode（enum HALF_UP、DOWN、UP），响应加 rounding_mode；
+    - listEntityTaxRates 每项加 rounding_mode；
+    - x-failure-codes 不变。
+  - 依据：
+    - PGM:302「涉税金额……其计算精度、舍入方式、申报与开票口径，一律按照……专业财税、开票系统要求执行。平台必须原样保存依法形成的涉税结果、计算依据和规则版本」；
+    - ENUM:201「涉税金额的计算精度、舍入方式……不适用平台统一的金额舍入规则」。
+  - 测试：
+    - EntityTaxRoundingJdbcTests.rateVersionRequiresRoundingMode；
+    - EntityTaxDeclarationsPage.test.tsx「税率版本必须选舍入方式，选「直接舍去」蛇形键提交 DOWN」；
+    - 既有用例「税率配置页签点开才加载、列表全中文，提交税率版本按百分数转万分比、蛇形键提交」补选四舍五入、断言 rounding_mode。
+  695-R2 开票清单税额为系统计算金额
+  - 改法：
+    - 开票清单的税额、文建费按所用税率版本的舍入方式到分，不再套平台统一舍入（MoneyRounding）。
+    - 清单、导出、页面的列名用 HTML 现成叫法「系统计算税额」「系统计算文建费」（JDN2-26，规矩 30），注明不是发票税额、以开票平台结果为准。
+    - 页头删去「财务拿来直接开票，不用再手工拆」。
+  - 落地位置：
+    - SettlementInvoiceService.tax 与新增私有方法 SettlementInvoiceService.byVersion；台账来源走 LedgerInvoiceService.generate，同一路径生效。
+    - SettlementInvoiceController.EXPORT_COLUMNS。
+    - SettlementInvoicePage：页头、汇总表与明细表列名、新加的说明句。
+  - 契约：
+    - listSettlementInvoiceItems、settlementInvoiceSummary 中 vat_amount_cent、cultural_fee_cent 的说明改为系统计算、不是发票税额；
+    - exportSettlementInvoiceItems 在 18DM 打码句之后续写列名改动。
+  - 依据：
+    - PGM:302「涉税金额……不适用本平台统一的金额舍入规则」；
+    - BSM:1750「开票由税务／电子发票第三方平台对接完成，本系统不自建开票引擎，只做状态对接与留痕」；
+    - BSM:1760「系统计算金额」「专业财税或开票系统依法形成的结果，作为平台对接、核对和留痕的依据」。
+  - 测试：
+    - EntityTaxRoundingJdbcTests.referenceTaxFollowsVersionRounding：含税 100.09 元，增值税 6% 直接舍去得 566、文建费 3% 见分进一得 301；出厂种子四舍五入得 567、300。
+    - SettlementInvoicePage.test.tsx「税额、文建费列叫「系统计算」，注明不是发票税额、以开票平台结果为准，不写「直接开票」」。
+  本段增量：新增操作 0 个；迁移 V859 一个（本段 3 个迁移中的第 2 个）；新增权限码、失败码都没有。
+- 696-R1（第十八批 DN 段第 696 条，控制席判定第 2、3、4 点）
+  1. 登记已开票、已红冲原样存开票平台的结果
+  - 改动：新迁移 V860__invoice_actual_amounts.sql 给 settlement_invoice_items 加五列：actual_amount_cent、actual_tax_cent、red_invoice_no、reversed_amount_cent、reversed_tax_cent。
+  - 落点：SettlementInvoiceService.changeStatus 和 requirePlatformResult；请求体 SettlementInvoiceService.StatusChangeRequest（从 Controller 挪过来）；JdbcSettlementInvoiceRepository.updateStatus。登记已开票三项必填；登记已红冲三项必填，红字票为负数。不满足 400 VALIDATION_FAILED。
+  - 依据：PGM:302「涉税金额，包括……发票金额和红冲金额……平台必须原样保存依法形成的涉税结果」；BSM:1760「保留凭证关联」；JDN2-27、JDN2-35；控制席判定第 2、3 点。
+  - 测试：issuedAndReversedKeepPlatformResultsAsIs、issuedAndReversedRequireAllThreeResults，以及前端「登记已开票要填发票号、实际开票金额与实际税额，缺一项不提交」「红冲要填红字发票号、红冲金额与税额（负数）和理由」。
+  2. 页面和导出显示实际数与系统计算数之差（只显示）
+  - 落点：JdbcSettlementInvoiceRepository.list 和 SettlementInvoiceItemView（加 amount_difference_cent、tax_difference_cent 等 8 个字段）；SettlementInvoiceController.exportRow 和 EXPORT_COLUMNS（加到 21 列）；SettlementInvoicePage 新增「实际开票（元）」「红字发票」两列。
+  - 依据：BSM:1760「系统计算金额」；控制席判定第 3、9 点。
+  - 测试：issuedAndReversedKeepPlatformResultsAsIs（含 exportRow 断言），前端「已开票行显示实际开票金额、税额与差异，已红冲行显示红字发票」。
+  3. 登记录错的改正
+  - 改动：新表 settlement_invoice_corrections；新类 SettlementInvoiceCorrectionService，方法 request、withdraw、decided；SettlementInvoiceController 新增 requestCorrection、withdrawCorrection。
+  - 新增 operation：requestSettlementInvoiceCorrection、withdrawSettlementInvoiceCorrection。
+  - 落点：SupervisorReviewService 的策略表加一条 settlement_invoice_registration_correction（one_level_up）。规则：请求体 registration 选改哪次登记（issued 蓝字票登记：发票号、实际开票金额、实际税额；reversed 红字票登记：红字发票号、红冲金额、红冲税额），已开票行只能选 issued、传 reversed 回 400 VALIDATION_FAILED，已红冲行两种都能选、不传按 reversed（R1 意见 4）；直接上级批准后改正所选那次登记的三项，改前改后都记；最高权限本人直接改正，同样按所选登记；没有直接上级回 409；申请人或最高权限可撤回。
+  - 依据：规矩 32「登记错了：主管可以修改」、规矩 53「办理人填理由、直接上级批准」、规矩 14、规矩 3、规矩 48；JDN2-36；控制席判定第 4 点。
+  - 测试：correctionApprovedByDirectSuperiorKeepsBeforeAndAfter、masterCorrectsDirectlyAndNoSuperiorCannotRequest、requesterWithdrawsPendingCorrection、reversedRowCorrectsIssuedRegistrationWhenChosen、issuedRowCannotChooseReversedRegistration，以及前端「已开票行可申请改正登记，带出当前登记、提示待直接上级批准」「已红冲行先选改蓝字票登记或红字票登记，按所选预填并带上所选登记」「待批改正的行显示待批，只有申请人能撤回」「登记已开票与申请改正按蛇形键提交」。
+  - 字典：audit-labels.json 加 6 个事件名；fieldLabels.ts 加 16 个键；reviewLabels.ts 加改正的动作名和对象名；矩阵 ADM-STL-002 已更新。
+  4. 旁修
+  - 开票清单页的列表在真实 AdminApi 下恒为空（分页结果被拍平成数组）。在 SettlementInvoicePage 的 reload 里两种形状都收；接线测试已覆盖。
+  本组增量：新增 operation 2 个，新增迁移 1 个（V860）；本段累计迁移 3 个（V858～V860），无新增权限码。
+- 617-R1（内部往来七类付多少开多少）
+  - 怎么改：
+    - JdbcLedgerInvoiceRepository.GROUPS_SQL 的 trf、lnd、stf、pcc、gcc、pds、cpf 各支拆成 book_cent（账面）与 paid_cent（已收），外层 due_cent＝LEAST(book_cent, paid_cent)。
+    - 已收：trf、lnd 取已付合计；stf、gcc、pds、cpf 只计应付行已付，追收和对冲应收收回的钱不另计；pcc 取月表应收（PCC_RECEIVABLES，source_id＝月表编号）已付，减去这些收款上 status='success' 的 finance_refunds（REFUNDS_FROM），申请中、处理中都不扣。
+    - 账面：pcc 取该月表所挂应收链（PCC_RECEIVABLES，含锁账补录的冲正、重述行）金额合计，不取月表金额，锁账补录调整过的月份按调整后金额开（R1 意见 5；BSM:1760「跨月退款和调整在当期生成冲正」）；trf、lnd、stf、gcc、pds、cpf 各支本来就取台账行金额合计。
+    - LedgerInvoiceService.generate 的可开额仍是 due_cent 减 sumOpen，只改了注释。
+  - 落点：JdbcLedgerInvoiceRepository.GROUPS_SQL、REFUNDS_FROM、PCC_RECEIVABLES；JdbcSettlementInvoiceRepository.listOverIssued 的台账组那支；SettlementInvoiceService.overIssued。
+  - 第 10 点页头：SettlementInvoicePage 页头写明「通票分账明细、组合通票业态份额、传媒演出结算暂仍按账面应开额出（另行改造）；其余各类按收到多少开多少」。
+  - 依据：
+    - BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」。
+    - 改-6（全表 334 号）「内部往来各类改成与积分月账单同口径，可开额＝已收−已退−已开」。
+    - rules-decided 第 9 条「收到多少进清单多少」。
+    - ENUM:45「只有“成功”的退款才计入“已退金额”」。
+    - JDN2-01、JDN2-02、JDN2-05、JDN2-07、JDN2-30；规矩 37。
+  - 测试：
+    - 新增：LedgerInvoiceCollectedJdbcTests.unpaidLedgerGroupsWaitUntilPaid、LedgerInvoiceCollectedJdbcTests.parkingCreditCostInvoicesCollectedNetOfSuccessfulRefund、LedgerInvoiceCollectedJdbcTests.parkingCreditCostBookFollowsLockedBackfillRaise、LedgerInvoiceCollectedJdbcTests.parkingCreditCostBookFollowsLockedBackfillCut、InternalExchangeInvoiceCollectedJdbcTests.lendingAndPassDrinkInvoicePaidOnly、ParkWideFaultCompensationInvoiceJdbcTests.partiallyPaidCompensationInvoicesPaidAndReversalListsPendingRedReversal、前端「页头写明哪几类暂仍按账面应开额出」。
+    - ④ 夹具与期望：LedgerInvoiceItemsJdbcTests.item、InternalExchangeInvoiceItemsJdbcTests.item 改为默认已付；parkingCreditCostMonthEntersInvoiceList 改用 parkingMonth 并真实付款；RetroInvoiceItemsJdbcTests.item 改为已付；InvoiceSubjectRuleJdbcTests.seedsKeepCurrentRules 先付款；InternalPriceRetroDownstream395Tests 的 invoiceDrinkPendingRedReversal、invoiceCompensationAndExclusiveAndOthersStayOut 先 payInFull；ParkWide 的 compensationFulfillmentEntersInvoiceListFromProviderToBearer 先付 1200；paidCompensationReversalNetsOriginalMonthToZero 超开改为 500。
+  617-R2（单店门票综合服务费原账单按已收）
+  - 怎么改：
+    - sbf 支 book_cent＝MONTH_TOTAL−MONTH_SEPARATE，paid_cent＝SBF_COLLECTED。
+    - SBF_COLLECTED 抽出 SBF_RECEIVABLES，并再减这些应收行收款上已成功的财务退款。
+    - sbfr 支改写为 book＝MONTH_SEPARATE、paid＝GREATEST(0, 已收−原账单)，结果与原先相同。
+  - 落点：JdbcLedgerInvoiceRepository.SBF_RECEIVABLES、SBF_COLLECTED、GROUPS_SQL 的 sbf/sbfr 两支。
+  - 依据：改-6「内部往来各类改成与积分月账单同口径」；BSM:1750；BSM:755；SVC-R8「先算原账单、再算追溯」；JDN2-07。
+  - 测试：
+    - 新增 LedgerInvoiceCollectedJdbcTests.singleBarServiceFeeWaitsForCollection。
+    - ② 夹具与期望：singleBarServiceFeeMonthEntersInvoiceListAndRefundFlagsOverIssue 的应收 source_id 改为月行编号，并真实收款 300；SettlementConfigRetroServiceFee395Tests.invoiceLoweredRate 先收 14000；SettlementConfigRetroServiceFee395Tests.invoiceOpenMonthCombined 改为未收时 sbf 0、sbfr 0，收齐 16800 后 sbf 10000、sbfr 6800。
+  533-R1（撤销追收按原月重算、已超开说明与红冲/作废提示）
+  - 怎么改：
+    - 并回原组：gcc 支追收应收经 general_card_consume_lines 回指原消费流水所在应付的会计期间；pds 支对冲应收按同一核销号找原应付月。两者都按原月组成组，已开超出即列已超开。
+    - 新增列：各支带出 cut_retro/recovery/refund 的金额与执行月（YYYY-MM 是台账会计期间；「@纪元秒」是登记或退款成功时刻）以及 biz_merchant_id。InternalPriceRetroAmounts.collectedMonths 取追溯追收执行月。
+    - JdbcSettlementInvoiceRepository.listOverIssued：OverIssuedRow 加 issuedCent、recoveryCent、recoveryMonths、refundCent、refundMonths、ledgerSource、projectId、bizMerchantId。
+    - SettlementInvoiceService.overIssuedNote 写「{执行营业月}{原因} X 元；…，对应 {原月}（单）」。原因按款项实际叫法：追溯应退、撤销追收、派驻提成追回、报酬退款差额、补偿冲正、退款（RECOVERY_NAMES）。「@纪元秒」用 BusinessDayResolver.merchantBusinessDate 换成营业月。
+    - OverIssuedLine 新增 redReversalRequired（响应键 red_reversal_required），条件是已开票额大于应开额。
+    - 前端 SettlementInvoicePage 每行写「需先红冲再重开」或「需作废未开出的行后重出」，不再兜底「结算单退款后金额下调所致」。
+    - FieldLabels 与 fieldLabels.ts：retro_note 改名「超开原因说明」，新增 red_reversal_required「需先红冲」。
+  - 依据：
+    - rules-decided 第 9 条「撤销核销单独列追收、按原月重算」。
+    - 追-63 选 A「待红冲 1,450 元，对应 11 月单」；追-64「款项用原来的名字」。
+    - ENUM:187「全系统的钱账统一按「营业日」归集」。
+    - BSM:1750「退款后先红冲再重开」；状态机 ALLOWED_TRANSITIONS 只有已开票能红冲。
+    - JDN2-10（操作员选「按推出写」）；JDN-34；规矩 19。
+  - 测试：
+    - 新增：InternalExchangeInvoiceCollectedJdbcTests.passDrinkCrossMonthReversalReturnsToOriginalMonth、GeneralCardInvoiceJdbcTests.crossMonthRefundListsOverIssueOnOriginalMonth、ParkWideFaultCompensationInvoiceJdbcTests.partiallyPaidCompensationInvoicesPaidAndReversalListsPendingRedReversal（补偿冲正说明与 red_reversal_required）、LedgerInvoiceCollectedJdbcTests.parkingCreditCostInvoicesCollectedNetOfSuccessfulRefund（退款说明）、前端「超开部分还没开出时提示作废后重出、不写先红冲」「没有原因说明的超开行不兜底写结算单退款」。
+    - 改断言：前端「已超开时提示先红冲再重开」。
+- 505-R1（游乐域内结算与内部价券结算按已收进开票清单）
+  - 改法与落点：
+    - JdbcLedgerInvoiceRepository.GROUPS_SQL 加游乐域内结算组 ads（JdbcLedgerInvoiceRepository.AMUSEMENT_GROUPS）与三个券组 pvc、ppv、ppa（JdbcLedgerInvoiceRepository.VOUCHER_GROUPS、JdbcLedgerInvoiceRepository.PASS_VOUCHER_GROUPS，营业日归月用 JdbcLedgerInvoiceRepository.PASS_VOUCHER_MONTH）。
+    - 可开额＝账面应得与已收的较小者。游乐域内结算按（综合体、游乐商户、付款方、入账营业月）成组；跨月撤销追收应收并回原月（超开说明写「撤销追收」），已执行且未冲回的追溯追收从原组扣（说明写「追溯应退」）。
+    - pvc 按（综合体、券所属商户、出资公司、核销营业月）成组，追溯追收回指核销记录。通票所含商户券按出品商户的营业日归月，纯游乐通票的归 ppa（JdbcSettlementBillRepository.OWN_COLLECTED），其余归 ppv。
+    - 外部合作方与非商户往来方不出。
+    - LedgerInvoiceService.generate：ppv 的购方取 all_pass_ticket 的管理主体，ppa 的购方取 amusement_ticket 的管理主体，其余组用组里带出的付款方；开票方与购方为同一主体的行返回 0。
+    - 来源键 amusement_domain_settlement、partner_voucher 没有种子规则，列为「开票项目未配置」，由财务经 submitInvoiceSubjectRule 配置。
+  - 依据：
+    - BSM:1803「平台内部各主体之间的往来需要开具发票，开票的具体规则一律按国家财税相关规定执行」。
+    - BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」「退款后先红冲再重开」。
+    - ENUM:84「各自全额挂账、各自开票」。
+    - 追-160「算缺口，登记；差额等原单一起」；追-175（积分兑换券的钱由全国积分结算中心出）；JDN-16 的开票方与购方部分；JDN-18～JDN-22；JDN-35。
+    - 18DN 控制席判定第 8 点（ppv、ppa 按出品商户营业日归月，不按自然日）与第 12 点（购方按交易事实取）。
+  - 测试：
+    - AmusementVoucherInvoiceItemsJdbcTests.amusementDomainSettlementEntersInvoiceListUnconfiguredThenConfigured
+    - AmusementVoucherInvoiceItemsJdbcTests.voucherSettlementsEnterInvoiceListByPayerAndBusinessDay
+    - InternalPriceRetroInvoiceJdbcTests.pointsVoucherRetroDeductsRedemptionMonth
+    - InternalPriceRetroInvoiceJdbcTests.amusementRetroCollectDeductsEntryMonth
+    - InternalPriceRetroDownstream395Tests.invoiceCompensationAndExclusiveAndOthersStayOut（改）
+  505-R2（游乐域内结算与内部价券的追溯补差进 retro_adjustment 组）
+  - 改法与落点：
+    - JdbcLedgerInvoiceRepository.RETRO_GROUPS_SQL 不再排除 amusement_domain_settlement 与 partner_voucher；两类的购方取追溯台账的 our_entity_id（原单出钱的公司：游乐公司、全国积分结算中心，营销赠券为空）。
+    - LedgerInvoiceService.generate 里来源键与原单相同（retro.source()），与原单共用开票规则；同一主体的行返回 0；备注自动写「游乐域内结算追溯调整（所属 …）」或「内部价券结算追溯调整（所属 …）」。
+  - 依据：追-160「差额等原单一起」；追-62「归执行月，另起一组，不和当月相加减」；BSM:1750「开票金额≤已收−已退−已开」；控制席判定第 12 点。
+  - 测试：
+    - RetroInvoiceItemsJdbcTests.amusementAndVoucherRetroEnterOthersStayOutAndCompensationSplitsByDecidingCompany（原名 excludedSourcesStayOutAndCompensationSplitsByDecidingCompany）
+    - InternalPriceRetroInvoiceJdbcTests.amusementRetroTopUpEntersRtaAfterPaid
+  本组增量：新增操作 0 个，迁移 0 个；FieldLabels 不改；x-failure-codes 不变。
+- 18DN 落地位置补记——第 502 条 502-R1（撤销追收已开票又要退，列待红冲）：
+  - 改法：
+    - 开票清单分账明细的待红冲额并入已过账、净额为负的撤销追收（exclusive_recovery 归专属直付那一组，pooled_recovery 归池分账那一组）。按追收明细逐原月单拆分的金额（settlement_item_recoveries）摊：只取负额原月，负额最大的先扣，合计以净额为限。
+    - 净额为正的追收明细已在追收月单上按净额出分账开票行，一律不回扣原月。这与过账口径一致：SettlementPostingService.postBill 净额为正挂应付、为负挂追收应收。
+    - 同一商户同组多条明细仍按金额从大到小扣，先扣追溯应退、后扣撤销追收。
+    - 已超开说明把两种分开写各多少，执行月为追收明细所在结算单的月，例「2008 年 12 月追溯应退 500.00 元；2008 年 12 月撤销追收 1,000.00 元，对应 2008 年 11 月单」。
+    - 已开票的超过应开额时 red_reversal_required 为 true。
+    - 不加迁移，新增 0 个操作。
+  - 落地位置：
+    - JdbcSettlementInvoiceRepository：MERCHANT_RETRO_RECOVERY 加撤销追收一支、分出种类与两类执行月；MERCHANT_RETRO_DEDUCTION 总扣额不变、另拆追溯部分；listMerchantShares（生成扣额）、listOverIssued（OverIssuedRow.recoveryCent、recoveryMonths 对分账明细行填撤销追收部分）同用。
+    - SettlementInvoiceService.overIssuedNote：沿用 533-R1 拼接；结算单行来源为空时，查叫法表前先判空。
+    - 契约：settlementInvoiceSummary（over_issued.retro_note 说明）、listSettlementInvoiceItems 与 generateSettlementInvoiceItems（分账明细句），只改说明。
+  - 依据：
+    - BSM:1750「开票金额≤已收−已退−已开」「退款后先红冲再重开」；
+    - 追-63：操作员选 A「清单里列一条「待红冲 1,450 元，对应 11 月单」」，答「撤销追收同样的毛病登记」（JDN-25）；
+    - JDN-26「追溯应退和撤销追收两种都有的，分开写各多少」；
+    - 控制席判定第 7 点：原因用实际叫法，执行月按营业月（ENUM:187）；
+    - 追收按明细净额认定，与过账一致。
+  - 测试：RecoveryInvoiceItemsJdbcTests 的 postedRecoveryOnOriginalBillListsPendingRedReversalApartFromRetro、mixedRecoveryNetPositiveIsInvoicedInRecoveryMonthWithoutTouchingOriginal、mixedRecoveryNetNegativeDeductsOnlyTheNetFromOriginalMonth。既有 RetroInvoiceItemsJdbcTests、InternalPriceRetroDownstream395Tests 等不回归。
+- 第十八批 DN 段 H 组 503-R1（结算单审阅明细补撤销追收）。
+  - 改法：通票结算审阅页月度结算单的「审阅明细」里，经营域份额每行补撤销追收（原月已过账后撤销核销、在本月按原月重算追回的域间份额，为负），页面在「域间份额（元）」后面加「撤销追收（元）」列。
+  - 落地位置：
+    - 后端：JdbcSettlementBillRepository.FormatShareView 加组件 recoveryNetCent；JdbcSettlementBillRepository.listFormatShareViews 读出 settlement_bill_format_shares.recovery_net_cent（这一列是 214-R1 已有、月结已写，原先审阅明细没带出）。经 SettlementQueryService.billReview、SettlementController.billReview 在 getSettlementBillReview 的 domain_shares[] 带出 recovery_net_cent。
+    - 前端：SettlementReviewPage 的 DomainShareRow 加 recoveryNetCent，经营域份额表加列，testid settlement-share-recovery-{业态}，缺键按 0 显示；fieldLabels.ts 补 recovery_net_cent「撤销追收」。
+    - 契约：getSettlementBillReview 说明里 domain_shares 字段列举补 recovery_net_cent。
+  - 依据：
+    - BSM:1754「通票结算审阅财务侧设置独立审阅台账，按项目、经营域、责任主体和实际提供方列明第三方渠道费用、域间份额、域内分配、内部结算价权益、酒吧入场可分配池和责任主体承担的差额。」
+    - 追-67，操作员 2026-12-01 答「撤销追收没列的旧缺口登记」（JDN-27）。
+  - 测试：
+    - 后端 RecoveryInvoiceItemsJdbcTests.recoveryMonthBillReviewListsRecoveredDomainShare：真实网页登录；11 月餐饮核销 300.00 元并过账，12 月撤销、月结，读 12 月单审阅明细，餐饮份额行 recovery_net_cent＝−30000。
+    - 前端 SettlementReviewPage.review.test.tsx「经营域份额表列出撤销追收（元），缺该键显示 0.00」。
+  - 本组新增操作 0 个，不加迁移、权限码、错误码；矩阵 ADM-FIN-005 不改（不逐个列份额子键）。
+- 本段契约落地，两份 OpenAPI 同值。本段新增 5 个操作，权限码新增 0 个；新增 requestBodies 与 schemas 各 4 个，名字相同：InvoiceSubjectRuleRequest、InvoiceSubjectRuleWithdrawRequest、SettlementInvoiceCorrectionRequest、SettlementInvoiceCorrectionWithdrawRequest。本段 3 个迁移（V858、V859、V860）由实现段补记。
+  - 694-R1：
+    - 改法：listSettlementInvoiceItems 的说明补响应键 source_key（往来来源键）。每行的 income_type、invoice_item_name、tax_category、evidence_required 与是否对外开票，按来源键取该行所属月末已生效的开票规则；没有规则的照样出行，这几项为空即「开票项目未配置」，税率、税额、文建费为 0；规则明示不对外开票的不出行；追溯组按原来那类的来源键取规则。
+    - generateSettlementInvoiceItems：删「营销成本规则不进对外清单」与「该收入类型未配规则或规则不可开票的不生成」，改为按来源键取规则，占额也按来源键算。
+    - settlementInvoiceSummary：删 rules 和第 402 条映射规则句；over_issued 的结算单行按来源键成组，income_type 可空。
+    - 落地：SettlementInvoiceService#rule、generateForBill，LedgerInvoiceService，JdbcSettlementInvoiceRepository#findRule、listOverIssued。
+    - 依据：BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置并保留凭证关联」；BSM:1803「开票的具体规则一律按国家财税相关规定执行」。
+  - 694-R2：
+    - 新增 listInvoiceSubjectRules（GET /api/v1/settlement/invoice-rules）：权限 settlement.invoice.view，平台口径。
+    - 新增 submitInvoiceSubjectRule（POST 同一路径）：权限 finance.entity_tax.manage；请求体 InvoiceSubjectRuleRequest，source_key 为 23 个来源的闭集；x-failure-codes 为 VALIDATION_FAILED、INVOICE_RULE_VERSION_CONFLICT、TAX_DEPARTMENT_ROUTING_REQUIRED、TAX_APPROVAL_REQUIRED、EVIDENCE_ATTACHMENT_NOT_FOUND；复核走 finance.tax_rule.adjust，对象类型 invoice_subject_rule。
+    - 控制席判定第 5 点：新增 withdrawInvoiceSubjectRule（POST /api/v1/settlement/invoice-rules/{id}/withdraw），请求体 InvoiceSubjectRuleWithdrawRequest，x-failure-codes 为 INVOICE_RULE_NOT_FOUND、INVOICE_RULE_SUBMITTER_ONLY、INVOICE_RULE_NOT_WITHDRAWABLE。
+    - 落地：InvoiceSubjectRuleController，InvoiceSubjectRuleService#list、submit、withdraw、decided。
+    - 依据：BSM:1760「所有税费规则和税费调整均须经过财务审核、税务审核、法务审核，再由顶层平台公司的老板最终确认后生效，提交人不得审批自己提交的调整」；ENUM:201「税率、税目不属于普通后台配置项」；BSM:521「每次改动生成新版本，必须填写生效起始日期」；规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」。
+  - 694-R3：
+    - 改法：exportSettlementInvoiceItems 的说明补一句：未配置行的开票项目列写「开票项目未配置」，收入类型、增值税率、系统计算税额、系统计算文建费列写「—」。
+    - 落地：SettlementInvoiceController#exportRow。
+  - 695-R1：
+    - 改法：EntityTaxRateRequest 加必填 rounding_mode（HALF_UP、DOWN、UP）；listEntityTaxRates 的响应项和 submitEntityTaxRate 的说明补舍入方式，缺则 400 VALIDATION_FAILED。
+    - 落地：EntityTaxService#submitRate，EntityTaxDeclaration.Rate、RateRequest。
+    - 依据：PGM:302 涉税金额「不适用本平台统一的金额舍入规则」；控制席判定第 11 点。
+  - 695-R2：
+    - 改法：listSettlementInvoiceItems、settlementInvoiceSummary、exportSettlementInvoiceItems 的税额、文建费改称「系统计算税额」「系统计算文建费」，写明按所用税率版本的舍入方式到分，不是发票税额，以开票平台结果为准。
+    - 落地：SettlementInvoiceService#tax。
+    - 依据：PGM:302「平台必须原样保存依法形成的涉税结果」；JDN2-26。
+  - 696-R1：
+    - changeSettlementInvoiceItemStatus：请求体加 actual_amount_cent、actual_tax_cent、red_invoice_no、reversed_amount_cent、reversed_tax_cent；说明写「原样保存开票平台结果」，登记已开票、已红冲各三项必填，缺则 400 VALIDATION_FAILED；未配置行照样能登记。
+    - listSettlementInvoiceItems：响应键加 actual_amount_cent、actual_tax_cent、amount_difference_cent、tax_difference_cent、red_invoice_no、reversed_amount_cent、reversed_tax_cent、pending_correction_by。
+    - exportSettlementInvoiceItems：「十四列」改「二十一列」，金额照常导出（规矩 59）。
+    - 控制席判定第 4 点：新增 requestSettlementInvoiceCorrection（POST /api/v1/settlement/invoice-items/{id}/corrections，请求体 SettlementInvoiceCorrectionRequest（registration 选改蓝字票登记 issued 或红字票登记 reversed，已开票行只能选 issued），x-failure-codes 为 VALIDATION_FAILED、INVOICE_ITEM_NOT_FOUND、INVOICE_CORRECTION_NOT_REGISTERED、INVOICE_CORRECTION_PENDING、INVOICE_CORRECTION_NO_APPROVER、IDEMPOTENCY_CONFLICT）和 withdrawSettlementInvoiceCorrection（POST /api/v1/settlement/invoice-items/{id}/corrections/withdraw，请求体 SettlementInvoiceCorrectionWithdrawRequest，x-failure-codes 为 INVOICE_CORRECTION_NOT_FOUND、INVOICE_CORRECTION_NOT_REQUESTER、INVOICE_CORRECTION_NOT_PENDING）。approveSupervisorReview 的说明补一句：批准即改正，驳回只结案。
+    - 落地：SettlementInvoiceService#changeStatus、requirePlatformResult，SettlementInvoiceCorrectionService#request、withdraw、decided，SettlementInvoiceController#requestCorrection、withdrawCorrection。
+    - 依据：PGM:302「平台必须原样保存依法形成的涉税结果」；BSM:1760「专业财税或开票系统依法形成的结果，作为平台对接、核对和留痕的依据」；控制席判定第 1～4 点；规矩 32、53、14、3、48。
+  - 617-R1、617-R2：
+    - 改法：listSettlementInvoiceItems 的共同口径改为「应开额＝账面应得与已收的较小者」，各类句改称「账面应得」；补写已收的取法（只计开票方收钱的一侧；单店门票综合服务费、停车抵免成本再减已成功的退款）。settlementInvoiceSummary 的台账组应开额同样改写。
+    - 落地：JdbcLedgerInvoiceRepository GROUPS_SQL、SBF_COLLECTED、REFUNDS_FROM。
+    - 依据：BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」；ENUM:45「只有“成功”的退款才计入“已退金额”」；改-6；规矩 9。
+  - 533-R1：
+    - 改法：listSettlementInvoiceItems 的通用卡消费结算句改为跨月撤销追收按原消费月并回原组，通票酒水结算句改为跨月对冲应收按原应付月并回原组。
+    - settlementInvoiceSummary：retro_note 改为各类超开原因说明（追溯应退、撤销追收／派驻提成追回／报酬退款差额／补偿冲正、退款各多少，执行月按营业月），over_issued 加 red_reversal_required。
+    - 落地：SettlementInvoiceService#overIssuedNote、OverIssuedLine。
+    - 依据：追-63「待红冲 1,450 元，对应 11 月单」；追-64；BSM:1750「退款后先红冲再重开」；ENUM:187；JDN2-10。
+  - 505-R1、505-R2：
+    - 改法：listSettlementInvoiceItems 的 ledger_source 加 amusement_domain_settlement、partner_voucher，写明成组口径、开票方、购方（积分兑换券为全国积分结算中心，营销赠券为空，通票所含商户券按通票类别为娱乐平台公司或游乐公司；同一主体的不出行）；「追溯不进」一句改为这两类的追溯进。settlementInvoiceSummary 补这两类的超开说明。
+    - 落地：JdbcLedgerInvoiceRepository AMUSEMENT_GROUPS、VOUCHER_GROUPS、PASS_VOUCHER_GROUPS，LedgerInvoiceService。
+    - 依据：BSM:1803「平台内部各主体之间的往来需要开具发票」；追-160「差额等原单一起」；追-175「积分兑换券的钱由全国积分结算中心出」。
+  - 502-R1：
+    - 改法：settlementInvoiceSummary 补写：已过账、净额为负的撤销追收按原月单摊扣、以净额为限，retro_note 分开写各多少；listSettlementInvoiceItems、generateSettlementInvoiceItems 的分账明细句补「另扣撤销追收」。
+    - 落地：JdbcSettlementInvoiceRepository MERCHANT_RETRO_RECOVERY、listOverIssued。
+    - 依据：追-63「撤销追收同样的毛病登记」；JDN-25、JDN-26。
+  - 503-R1：
+    - 改法：getSettlementBillReview 的 domain_shares 补 recovery_net_cent。
+    - 落地：JdbcSettlementBillRepository.FormatShareView。
+    - 依据：追-67。
+  - 535-R1、618-R1：契约不改。
+  校验：npm run verify:openapi、verify:openapi-examples、verify:client-routes、verify:client-openapi、verify:client-payload --strict、verify:audit-labels 都是绿；closure appendix 与 operation-matrix 由收尾重生成。
+- J（汇合）：
+  - e2e：tests/e2e/support/mock-api.ts 的 fixedRows 里，开票清单汇总桩（getSettlementInvoiceSummary）去掉 rules，改为只带 subjects 与 over_issued；新增开票规则桩（listInvoiceSubjectRules），返回空的 sources 与 versions。依据是 694-R3：开票规则改由 SettlementInvoiceRulePanel 单独读取，汇总不再带规则。
+  - full-admin-remaining.spec.ts 对 ADM-STL-002 的断言（settlement-invoice-rule-table 等）沿用原 testid，不改。ADM-FIN-010 与 ADM-FIN-005 也不用改；ADM-FIN-005 审阅明细的 domain_shares 缺键时按 0 显示。
+  - 视觉基线没有本段页面，不重拍。
+  - 门禁结论：
+    - 后端全量（--fresh，含本段 3 个迁移）0 红；前端全量 typecheck 与 vitest 全绿；客人三个工作区全绿；安卓员工端单测与 android-app 编译全绿；后台五份 e2e（chromium）全过。
+    - 镜像里重生成操作矩阵、契约闭环附录、数据隔离规格、域归属 CSV 后，verify:p0-contract 全过。
+    - 两份 OpenAPI 深比较一致；本段新增操作 5 个：requestSettlementInvoiceCorrection、withdrawSettlementInvoiceCorrection、listInvoiceSubjectRules、submitInvoiceSubjectRule、withdrawInvoiceSubjectRule，无删除。
+    - git diff --check 无问题。
+- D-docs（文档组）：本组只把 PRD 与页面矩阵的现状句同步为现码与契约实情，不新增业务规则，没有迁移，也没有新操作。依据：BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置并保留凭证关联」；BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」「退款后先红冲再重开」；PGM:302「平台必须原样保存依法形成的涉税结果、计算依据和规则版本」；BSM:1754、BSM:1803、ENUM:45、ENUM:187、ENUM:201；以及各实现段 ledger_note 所引的裁决（改-6、追-63、追-67、追-160、追-175，规矩 3、9、14、32、48、53、59）。
+  一、settlement-rebuild-prd-v1.0.md
+  1. §5.0a「一律走 MoneyRounding」补涉税例外（第 695 条：开票清单的系统计算税额、文建费按所用税率版本的舍入方式到分）。
+  2. §5.3 第 237 条审阅明细经营域份额补「撤销追收」：getSettlementBillReview 的 domain_shares.recovery_net_cent，页面列「撤销追收（元）」（第 503 条）。
+  3. §6.4 批 3-4 记录的 `_excl` 补第 618 条：结算项编号改为按单号、商户、方式定出的定长 si_＋32 位（TicketDistributionSettlementService）。
+  4. §9 第 395 条开票补第 502 条：撤销追收按原月单摊扣、以净额为限。
+  5. 附录 C 补税率版本舍入方式：EntityTaxRateRequest.rounding_mode，V859 初值为 HALF_UP。
+  6. 附录 D 补开票规则维护入口：listInvoiceSubjectRules、submitInvoiceSubjectRule、withdrawInvoiceSubjectRule。
+  7. 附录 B.1 各旧句补注现状，末尾补两条 DN 段实现现状：
+     - 第 694、695、696 条：InvoiceSubjectRuleService.SOURCES 共 23 个来源；requestSettlementInvoiceCorrection、withdrawSettlementInvoiceCorrection；表 settlement_invoice_corrections。
+     - 第 617、533、505、502、535、618 条：JdbcLedgerInvoiceRepository.GROUPS_SQL；settlementInvoiceSummary 的 over_issued.retro_note、red_reversal_required。
+  二、finance-settlement-product-prd-v0.1.md
+  1. §6A 落地对应补实际开票与红冲五个字段（changeSettlementInvoiceItemStatus）。
+  2. 374 现状「应开额取台账现值」补注改按已收。
+  3. 395 现状改为游乐域内结算与内部价券的追溯自 505-R2 起进 retro_adjustment 组。
+  4. 458-R2 现状的 rules 补注改由 listInvoiceSubjectRules 列出。
+  5. 补 DN 段实现现状一段（第 617、533、505 条）。
+  6. §6A.3 补按已收与作废重出。
+  7. §6D.8 补 rounding_mode 与 V859 初值（submitEntityTaxRate、listEntityTaxRates）。
+  三、platform-governance-prd-v0.1.md
+  §15A.2 的 23-R3 现状里，开票清单导出「十四列」补注为二十一列（exportSettlementInvoiceItems，第 695、696 条）。
+  四、full-admin-page-permission-field-matrix-v0.1.csv
+  1. ADM-STL-002 改四处：系统计算税额写法；超开写明原因、没开出的作废重出；补 settlement.invoice_rules_listed、settlement.invoice_rule_submitted、settlement.invoice_rule_withdrawn 三个审计事件；实现现状补 DN 段。
+  2. ADM-FIN-005 实现现状补撤销追收列。
+  校验：verify-full-admin-page-matrix 通过；git diff --check 通过。本组没有新增或改动测试。
+- 18DN 复核（2026-12-10）：实现完成后另派收尾六视角复核（开票规则可配、系统计算税额与舍入、开票登记红冲与改正、已收口径与新进来源、测试质量、依据文档范围与安全），每条意见派反驳人核实；修复后另派独立核实人逐条核对修法与同根，第二轮无问题。
+  - 收尾复核意见 10 条，反驳不倒 7 条、驳回 3 条（税率版本复核摘要原版本一侧不写舍入方式、开票项目未配置行税额差异按系统计算税额 0 算、旧类新用例写法一条与成立的第 7 条重复），无待裁。成立的 7 条：开票规则区说明指错税率入口（SettlementInvoiceRulePanel 改指「税费申报登记」页「税率配置」页签）；撤回只限提交人的分支没有用例锁住（InvoiceSubjectRuleJdbcTests 另建持维护码的平台财务乙，断言 INVOICE_RULE_SUBMITTER_ONLY；页面撤回钮对非提交人置灰，最高权限除外）；settlementInvoiceSummary 说明没补系统计算口径（yaml 与 json 就地补齐）；已红冲行的蓝字票登记改不了（SettlementInvoiceCorrectionRequest 加 registration，已开票行只能改蓝字票登记，已红冲行两次都可改，不填按当前状态）；停车抵免成本账面仍取月行原值（JdbcLedgerInvoiceRepository.GROUPS_SQL 的 pcc 支账面改为应收链上合计，补录调高后付清按改后额开）；游乐追溯追收扣原月无用例、券用例日期随运行时刻（InternalPriceRetroInvoiceJdbcTests 固定日期补齐，删分支与改归组月的变异都断言失败）；旧类里注入身份的 11 个新用例挪进 7 个 prod 档类走网页登录（共用 WebLoginFixture，最高权限走挑战签名）。
+  - 门禁（2026-12-10 修复后在 587363c0 基线上全量重跑）：后端先删 target 再 --fresh 全量 8341 条 0 红、迁到 V860；前端根 typecheck 0 错、apps/web vitest 2483 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 33 条全过；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；本段新增 5 个操作；git diff --check 干净。
+  - 业务判断：第一版设计把「券与游乐开什么票目」拿去问操作员被驳回后，第二版 37 个判断全部按 HTML、裁决与已答原则推出（ask 为 0），列给操作员过目（b138-audit/derived-dn-20261210.md）；第三方越界核查另登记第 697～704 条，设计旁见另登记第 705～710 条。
+- 18DN 合并前变基（2026-12-10）：本段自 587363c0 变基到 origin/main 587363c0；合并时 OpenAPI 共 1470 个操作（主干 1465）、info.version V1.42、决策台账 V1.74，Flyway 最新 V860（共 661 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DN 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 32a8f02d6 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8341 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2362；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-10 05:58 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

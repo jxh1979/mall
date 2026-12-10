@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -975,7 +975,7 @@ class RetroCrossCategory395Tests {
         assertThat(issuedA).isPositive();
         jdbc.update("""
                 INSERT INTO settlement_invoice_items (id, bill_id, settlement_item_id, project_id, period_start, period_end, income_type, invoice_item_name,
-                    amount_cent, status, invoice_no) VALUES (?, ?, ?, ?, ?, ?, 'spv_service', '服务费', ?, 'issued', ?)""",
+                    amount_cent, status, invoice_no, source_key) VALUES (?, ?, ?, ?, ?, ?, 'spv_service', '服务费', ?, 'issued', ?, 'pass_pool_share')""",
                 "sii_x395_" + w.f.s, may, itemA.get("id"), w.f.project, last.atDay(1), last.atEndOfMonth(), issuedA, "INV-X395-" + w.f.s);
 
         String route = w.run(ROUTE);

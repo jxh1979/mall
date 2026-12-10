@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import java.time.LocalDate;
 
@@ -38,6 +38,8 @@ public record SettlementInvoiceItemRecord(
         String arApItemId,
         /** 第十八批 BU 段 374-R1：台账来源月度组的来源类型与组键（与 billId、pointsBillId、arApItemId 四选一）；其余来源为 null。 */
         String ledgerSource,
-        String ledgerGroupKey
+        String ledgerGroupKey,
+        /** 第十八批 DN 段 694-R1：往来来源键（取开票规则用）；invoiceItemName、incomeType 为空即开票项目未配置。 */
+        String sourceKey
 ) {
 }

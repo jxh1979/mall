@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.finance.FinanceService;
@@ -212,14 +212,11 @@ public class TicketDistributionSettlementService {
         List<ItemCalc> billItems = new ArrayList<>(calc.items());
         billItems.addAll(calc.resumeItems());
         for (ItemCalc item : billItems) {
-            // 专属直付 / 第一段 / 续算明细 id 加 method 后缀，与该家第二段池分账明细 id 区分（否则 PK/唯一键相撞被覆盖丢账）。
-            String itemId = "si_" + actualBillId + "_" + item.merchantId() + switch (item.method()) {
-                case METHOD_EXCLUSIVE_FULL -> "_excl";
-                case METHOD_BY_FIXED_AMOUNT -> "_f";
-                case METHOD_BY_VENUE_PER_GUEST -> "_g";
-                case METHOD_POOLED_RESUME -> "_rs";
-                default -> "";
-            };
+            // 明细 id 由（单、商户、方式）定出：专属直付 / 第一段 / 续算明细与该家第二段池分账明细 id 各不相同（否则 PK/唯一键相撞被覆盖丢账），
+            //   同单同商户同方式重跑得同一编号。第十八批 DN 段 618-R1（改-6 月结先能出单）：定长 si_＋32 位，同下方追收明细写法——
+            //   原拼「si_」＋单号＋商户号＋方式后缀，商户号 mch_＋UUID 时专属直付 67 位、续算 65 位，超 settlement_items.id 的 VARCHAR(64)，整月月结失败。
+            String itemId = "si_" + java.util.UUID.nameUUIDFromBytes((actualBillId + "|" + item.merchantId() + "|" + item.method())
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-", "");
             repository.upsertItem(new SettlementItemRecord(
                     itemId,
                     actualBillId, item.merchantId(),

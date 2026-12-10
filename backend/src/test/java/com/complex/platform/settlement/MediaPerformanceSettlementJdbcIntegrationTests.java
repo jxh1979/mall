@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.settlement.MediaPerformanceTestFixtures.BASE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -382,8 +382,10 @@ class MediaPerformanceSettlementJdbcIntegrationTests {
                 Mockito.mock(LedgerInvoiceService.class));
 
         String first = openShowLine(item);
-        invoiceStatus(invoiceManager, first, "{\"status\":\"issued\",\"invoice_no\":\"FP-MPS-" + suffix + "\",\"remark\":\"第三方平台已开具\"}");
-        invoiceStatus(invoiceManager, first, "{\"status\":\"reversed\",\"remark\":\"购方信息开错\"}");
+        invoiceStatus(invoiceManager, first, "{\"status\":\"issued\",\"invoice_no\":\"FP-MPS-" + suffix
+                + "\",\"remark\":\"第三方平台已开具\",\"actual_amount_cent\":50000,\"actual_tax_cent\":0}");
+        invoiceStatus(invoiceManager, first, "{\"status\":\"reversed\",\"remark\":\"购方信息开错\",\"red_invoice_no\":\"FP-MPS-R-" + suffix
+                + "\",\"reversed_amount_cent\":-50000,\"reversed_tax_cent\":0}");
         job.run();
         String reopened = openShowLine(item);
         job.run();

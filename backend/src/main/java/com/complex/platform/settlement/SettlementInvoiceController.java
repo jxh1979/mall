@@ -40,17 +40,20 @@ public class SettlementInvoiceController implements ExportFileService.Source {
     private final com.complex.platform.evidence.AuditedOperationExecutor operations;
     // 第十八批 DD 段第 458 条 458-R2：列表、汇总、导出与可编辑版重取按 settlement.invoice.view 可触及的综合体收窄。
     private final SettlementProjectScope projectScope;
+    // 第十八批 DN 段第 696 条（控制席判定第 4 点，JDN2-36）：开票登记录错的改正。
+    private final SettlementInvoiceCorrectionService corrections;
 
     // 第十八批 N 段第 124 条 124-R4（PGM L738）：生成、流转写口任一步失败经 AuditedOperationExecutor.recordingFailure 落 OpenAPI 声明的
     // x-audit-event-failure 再原样抛出；成功事件照旧由服务层写。
     public SettlementInvoiceController(SettlementInvoiceService service, AuthorizationService authorizationService,
             ExportFileService exportFiles, com.complex.platform.evidence.AuditedOperationExecutor operations,
-            SettlementProjectScope projectScope) {
+            SettlementProjectScope projectScope, SettlementInvoiceCorrectionService corrections) {
         this.service = service;
         this.authorizationService = authorizationService;
         this.exportFiles = exportFiles;
         this.operations = operations;
         this.projectScope = projectScope;
+        this.corrections = corrections;
     }
 
     /** 开票清单分页列表(可按项目/结算月/开票主体/开票状态筛)。 */
@@ -70,7 +73,8 @@ public class SettlementInvoiceController implements ExportFileService.Source {
 
     /**
      * 第 23 条 23-R3 开票清单导出：参数与列表一致、范围同列表、分页取全；导出须单独授权（settlement.invoice.export，不预授，PGM:685、PGM:666），
-     * 导一次扣一次；只交出服务端生成的带密码、不可复制不可编辑、带暗纹的 PDF（PGM:687），十四列同开票清单页面。
+     * 导一次扣一次；只交出服务端生成的带密码、不可复制不可编辑、带暗纹的 PDF（PGM:687），二十一列同开票清单页面（第十八批 DN 段 696-R1 在末尾加
+     * 实际开票金额、实际税额、开票金额差异、税额差异、红字发票号、红冲金额、红冲税额七列）。
      */
     @GetMapping("/export")
     @ConsumesSingleUseGrant(PERM_EXPORT)
@@ -136,7 +140,9 @@ public class SettlementInvoiceController implements ExportFileService.Source {
     }
 
     private static final List<String> EXPORT_COLUMNS = List.of("结算月", "开票主体", "开票项目", "税目口径", "收入类型", "开票金额(元)",
-            "增值税率", "税额(元)", "文化事业建设费(元)", "凭证要件", "开票状态", "发票号", "来源单号", "购方");
+            "增值税率", "系统计算税额(元)", "系统计算文建费(元)", "凭证要件", "开票状态", "发票号", "来源单号", "购方",
+            // 第十八批 DN 段第 696 条 696-R1（PGM:302；JDN2-27、JDN2-35）：开票平台结果与系统计算数之差（实际−清单），金额照常导出（规矩 59）。
+            "实际开票金额(元)", "实际税额(元)", "开票金额差异(元)", "税额差异(元)", "红字发票号", "红冲金额(元)", "红冲税额(元)");
 
     /** 收入类型的说法同开票清单页面（SettlementInvoicePage.tsx）。 */
     private static String incomeLabel(String incomeType) {
@@ -174,27 +180,38 @@ public class SettlementInvoiceController implements ExportFileService.Source {
     }
 
     static List<String> exportRow(JdbcSettlementInvoiceRepository.SettlementInvoiceItemView item) {
+        // 第十八批 DN 段 694-R3：来源没有开票规则的行（收入类型为空），开票项目列写「开票项目未配置」，收入类型、增值税率、税额、文建费列写「—」。
+        boolean unconfigured = item.incomeType() == null;
         return Arrays.asList(item.periodStart() == null ? "" : item.periodStart().toString(),
-                item.subjectName() == null ? "（归属未配置）" : item.subjectName(), item.invoiceItemName(), item.taxCategory(),
-                incomeLabel(item.incomeType()), yuan(item.amountCent()), rate(item.vatRateBps()),
-                yuan(item.vatAmountCent()), item.culturalFeeApplicable() ? yuan(item.culturalFeeCent()) : "不计", item.evidenceRequired(),
+                item.subjectName() == null ? "（归属未配置）" : item.subjectName(),
+                item.invoiceItemName() == null ? "开票项目未配置" : item.invoiceItemName(), item.taxCategory(),
+                unconfigured ? "—" : incomeLabel(item.incomeType()), yuan(item.amountCent()), unconfigured ? "—" : rate(item.vatRateBps()),
+                unconfigured ? "—" : yuan(item.vatAmountCent()),
+                unconfigured ? "—" : item.culturalFeeApplicable() ? yuan(item.culturalFeeCent()) : "不计", item.evidenceRequired(),
                 statusLabel(item.status()), item.invoiceNo(),
                 // 374-R1（PGM:287「界面全中文」）：台账来源月度组行写来源中文名加年月。
                 item.ledgerSource() != null
                         ? com.complex.platform.finance.FinanceService.sourceTypeLabel(item.ledgerSource()) + " " + item.periodStart().toString().substring(0, 7)
                         : item.billId() != null ? item.billId() : item.pointsBillId() != null ? item.pointsBillId() : item.arApItemId(),
-                item.buyerName());
+                item.buyerName(),
+                // 696-R1：未登记的为空。
+                yuanOrNull(item.actualAmountCent()), yuanOrNull(item.actualTaxCent()), yuanOrNull(item.amountDifferenceCent()),
+                yuanOrNull(item.taxDifferenceCent()), item.redInvoiceNo(), yuanOrNull(item.reversedAmountCent()), yuanOrNull(item.reversedTaxCent()));
     }
 
     private static String yuan(long cent) {
         return BigDecimal.valueOf(cent, 2).toPlainString();
     }
 
+    private static String yuanOrNull(Long cent) {
+        return cent == null ? null : yuan(cent);
+    }
+
     private static String rate(int bps) {
         return BigDecimal.valueOf(bps, 2).toPlainString() + "%";
     }
 
-    /** 按开票主体分组汇总(含税率税额)+ 开票映射规则 + 已超开告警。 */
+    /** 按开票主体分组汇总(含税率税额)+ 已超开告警;开票规则见 GET /api/v1/settlement/invoice-rules(694-R2)。 */
     @GetMapping("/summary")
     public ApiResponse<SettlementInvoiceService.InvoiceSummaryView> summary(
             @RequestParam(name = "projectId", required = false) String projectId,
@@ -211,18 +228,39 @@ public class SettlementInvoiceController implements ExportFileService.Source {
                 null, () -> service.generateForBill(billId, requireManageActor())));
     }
 
-    /** 流转开票状态(登记第三方开票结果 / 红冲 / 作废);本系统不发起开票。 */
+    /**
+     * 流转开票状态(登记第三方开票结果 / 红冲 / 作废);本系统不发起开票。第十八批 DN 段 696-R1:登记已开票带发票号、实际开票金额、实际税额,
+     * 登记已红冲带红字发票号、红冲金额、红冲税额,都必填并原样存。
+     */
     @PostMapping("/{id}/status")
     public ApiResponse<Void> changeStatus(@PathVariable("id") String itemId,
-            @RequestBody StatusChangeRequest request) {
+            @RequestBody SettlementInvoiceService.StatusChangeRequest request) {
         operations.recordingFailure("settlement.invoice.status_change_failed", PERM_MANAGE, "settlement_invoice_item", itemId, null,
                 () -> {
                     String actorId = requireManageActor();
-                    service.changeStatus(itemId, request == null ? null : request.status(),
-                            request == null ? null : request.invoiceNo(), request == null ? null : request.remark(), actorId);
+                    service.changeStatus(itemId, request, actorId);
                     return null;
                 });
         return ApiResponse.ok(null);
+    }
+
+    /**
+     * 第十八批 DN 段第 696 条控制席判定第 4 点(JDN2-36;规矩 32、53、14、3):申请改正该行已开票或已红冲登记的发票号与金额、税额(理由必填);
+     * 直接上级批准后改正并留痕,最高权限本人直接生效。失败落 settlement.invoice.correction_request_failed,成功留痕由服务层写。
+     */
+    @PostMapping("/{id}/corrections")
+    public ApiResponse<SettlementInvoiceCorrectionService.Correction> requestCorrection(@PathVariable("id") String itemId,
+            @RequestBody(required = false) SettlementInvoiceCorrectionService.CorrectionRequest request) {
+        return ApiResponse.ok(operations.recordingFailure("settlement.invoice.correction_request_failed", PERM_MANAGE, "settlement_invoice_item",
+                itemId, request == null ? null : request.idempotencyKey(), () -> corrections.request(itemId, request)));
+    }
+
+    /** 规矩 48:申请人本人或最高权限撤回该行待审批的改正申请,复核单一并撤掉。失败落 settlement.invoice.correction_withdraw_failed。 */
+    @PostMapping("/{id}/corrections/withdraw")
+    public ApiResponse<SettlementInvoiceCorrectionService.Correction> withdrawCorrection(@PathVariable("id") String itemId,
+            @RequestBody(required = false) SettlementInvoiceCorrectionService.WithdrawRequest request) {
+        return ApiResponse.ok(operations.recordingFailure("settlement.invoice.correction_withdraw_failed", PERM_MANAGE, "settlement_invoice_item",
+                itemId, request == null ? null : request.idempotencyKey(), () -> corrections.withdraw(itemId, request)));
     }
 
     private String requireManageActor() {
@@ -233,9 +271,5 @@ public class SettlementInvoiceController implements ExportFileService.Source {
 
     private static String blankToNull(String v) {
         return v == null || v.isBlank() ? null : v.trim();
-    }
-
-    /** 状态流转请求体:目标状态 + 第三方发票号(可空) + 备注(红冲/作废理由)。 */
-    public record StatusChangeRequest(String status, String invoiceNo, String remark) {
     }
 }

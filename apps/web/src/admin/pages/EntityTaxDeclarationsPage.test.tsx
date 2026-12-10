@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -45,13 +45,13 @@ const ROWS = [
 // 第十八批 AR 段第 233 条 233-R2：税率版本（平台默认的出厂种子生效日为空；含本条新增的停车费、零售、供货货款与企业所得税「全部收入」）。
 const RATES = [
   { id: "stc_1", business_entity_id: null, entity_name: null, income_type: "parking", tax_type: "vat", applicable: true, rate_bps: 600,
-    effective_from: null, reason: null, status: "approved", review_id: null },
+    effective_from: null, reason: null, status: "approved", review_id: null, rounding_mode: "HALF_UP" },
   { id: "stc_2", business_entity_id: "be_1", entity_name: "甲酒吧公司", income_type: "retail", tax_type: "surcharge", applicable: true, rate_bps: 900,
-    effective_from: "2026-03-01", reason: "零售附加税", status: "pending_review", review_id: "review_9" },
+    effective_from: "2026-03-01", reason: "零售附加税", status: "pending_review", review_id: "review_9", rounding_mode: "DOWN" },
   { id: "stc_3", business_entity_id: "be_1", entity_name: "甲酒吧公司", income_type: "goods", tax_type: "cultural_fee", applicable: false, rate_bps: 0,
-    effective_from: "2026-04-01", reason: "供货货款不计", status: "rejected", review_id: "review_10" },
+    effective_from: "2026-04-01", reason: "供货货款不计", status: "rejected", review_id: "review_10", rounding_mode: "UP" },
   { id: "stc_4", business_entity_id: "be_1", entity_name: "甲酒吧公司", income_type: "all", tax_type: "corporate_income", applicable: true, rate_bps: 2500,
-    effective_from: "2026-01-01", reason: "企业所得税比例", status: "approved", review_id: "review_11" },
+    effective_from: "2026-01-01", reason: "企业所得税比例", status: "approved", review_id: "review_11", rounding_mode: "HALF_UP" },
 ];
 
 // 第十八批 AR 段第 233 条 233-R6：娱乐平台公司一季度收入、成本分项与利润（平台主体口径，第十八批裁决 60）。
@@ -206,10 +206,10 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
     await waitFor(() => expect(screen.queryByTestId("entity-tax-rate-row-stc_2")).not.toBeNull());
     const table = screen.getByTestId("entity-tax-rate-table").textContent ?? "";
     for (const label of ["平台默认", "停车费", "零售", "供货货款", "全部收入", "企业所得税", "附加税", "文化事业建设费", "9.00%", "25.00%", "2026-03-01", "自始有效",
-      "已生效", "待财务、税务、法务审核与最高确认"]) {
+      "已生效", "待财务、税务、法务审核与最高确认", "舍入方式", "四舍五入", "直接舍去", "见分进一"]) {
       expect(table).toContain(label);
     }
-    expect(table).not.toMatch(/parking|retail|goods|surcharge|corporate_income|pending_review|rejected/);
+    expect(table).not.toMatch(/parking|retail|goods|surcharge|corporate_income|pending_review|rejected|HALF_UP|DOWN/);
     fireEvent.click(screen.getByTestId("entity-tax-rate-open"));
 
     fireEvent.change(screen.getByTestId("entity-tax-rate-entity"), { target: { value: "be_1" } });
@@ -218,6 +218,7 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
     fireEvent.change(screen.getByTestId("entity-tax-rate-percent"), { target: { value: "9" } });
     fireEvent.change(screen.getByTestId("entity-tax-rate-from"), { target: { value: "2026-03-01" } });
     fireEvent.change(screen.getByTestId("entity-tax-rate-reason"), { target: { value: "餐饮增值税调整" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-rounding"), { target: { value: "HALF_UP" } });
     for (const code of ["finance_review", "tax_review", "legal_review"]) {
       fireEvent.change(screen.getByTestId(`entity-tax-rate-${code}`), { target: { value: `usr_${code}` } });
     }
@@ -232,6 +233,7 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
       tax_type: "vat",
       applicable: true,
       rate_bps: 900,
+      rounding_mode: "HALF_UP",
       effective_from: "2026-03-01",
       reason: "餐饮增值税调整",
       parallel_lines: [
@@ -242,6 +244,36 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
     });
     expect(typeof lastPost?.body.idempotency_key).toBe("string");
     expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({ action: "entity_tax_rate_submitted" }));
+  });
+
+  // 第十八批 DN 段第 695 条 695-R1（PGM:302「涉税金额……其计算精度、舍入方式、申报与开票口径，一律按照……专业财税、开票系统要求执行。平台必须原样保存
+  // 依法形成的涉税结果、计算依据和规则版本」）：税率版本的舍入方式必选，不选页面拦下；选「直接舍去」后确认摘要带中文、蛇形键提交 DOWN。
+  it("税率版本必须选舍入方式，选「直接舍去」蛇形键提交 DOWN", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("entity-tax-tab-rates")).not.toBeNull());
+    await waitFor(() => expect(screen.getByTestId("entity-tax-filter-entity").textContent).toContain("甲酒吧公司"));
+    fireEvent.click(screen.getByTestId("entity-tax-tab-rates"));
+    await waitFor(() => expect(screen.queryByTestId("entity-tax-rate-row-stc_2")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("entity-tax-rate-open"));
+    await waitFor(() => expect(screen.queryByTestId("entity-tax-rate-rounding")).not.toBeNull());
+    expect(screen.getByTestId("entity-tax-rate-rounding").textContent).toContain("见分进一");
+    fireEvent.change(screen.getByTestId("entity-tax-rate-income"), { target: { value: "catering" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-percent"), { target: { value: "6" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-from"), { target: { value: "2026-03-01" } });
+    fireEvent.change(screen.getByTestId("entity-tax-rate-reason"), { target: { value: "按开票系统口径舍去" } });
+    for (const code of ["finance_review", "tax_review", "legal_review"]) {
+      fireEvent.change(screen.getByTestId(`entity-tax-rate-${code}`), { target: { value: `usr_${code}` } });
+    }
+    fireEvent.click(screen.getByTestId("entity-tax-rate-guided-next"));
+    await waitFor(() => expect(screen.getByTestId("entity-tax-rate-guided-error").textContent).toContain("请选择舍入方式"));
+    expect(lastPost).toBeNull();
+
+    fireEvent.change(screen.getByTestId("entity-tax-rate-rounding"), { target: { value: "DOWN" } });
+    fireEvent.click(screen.getByTestId("entity-tax-rate-guided-next"));
+    await waitFor(() => expect(screen.getByTestId("entity-tax-rate-guided-summary").textContent).toContain("直接舍去"));
+    fireEvent.click(screen.getByTestId("entity-tax-rate-save"));
+    await waitFor(() => expect(lastPost?.url).toContain("/api/v1/finance/entity-taxes/rates"));
+    expect(lastPost?.body).toMatchObject({ income_type: "catering", tax_type: "vat", rate_bps: 600, rounding_mode: "DOWN" });
   });
 
   // 第十八批 BU 段 374-R4（ENUM:201「每个主体 × 每类收入 × 每种税（增值税/文化事业建设费/附加税）后台各自配」；BSM:1760「税率、税目、发票对象和红冲流程

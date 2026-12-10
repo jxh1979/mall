@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -125,13 +125,8 @@ class InternalExchangeInvoiceItemsJdbcTests {
                 .andExpect(jsonPath("$.data.over_issued[?(@.income_type == 'spv_service')].over_issued_cent", contains(1_200)));
     }
 
-    /** 402-R1：通票赠送权益兑付「不开票」规则已停用（V760），汇总接口的映射规则表不再列它；积分与折扣券营销成本仍标不开票。 */
-    @Test
-    void summaryRulesNoLongerListGiveawayTransfer() throws Exception {
-        summary().andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.rules[?(@.income_type == 'giveaway_transfer')]").isEmpty())
-                .andExpect(jsonPath("$.data.rules[?(@.income_type == 'marketing')].invoiceable", contains(false)));
-    }
+    // 402-R1 的「汇总接口映射规则表不再列赠送权益兑付」：第十八批 DN 段 694-R2 起规则改由 GET /api/v1/settlement/invoice-rules 取，
+    // 断言移到 InvoiceSubjectRuleJdbcTests.migratedRulesListedPerSource（营销成本 isr_marketing 已随 V858 停用）。
 
     /**
      * 402-R3（BSM:1201）：酒吧之间借调买断签收货款（台账行不带项目，按借用单所属项目）与无法归还赔偿（台账行记单上项目）同月合成一行，
@@ -230,14 +225,14 @@ class InternalExchangeInvoiceItemsJdbcTests {
         return id;
     }
 
-    /** 一行台账；sourceId 为空取自身 id。 */
+    /** 一行台账；sourceId 为空取自身 id。617-R1 ④：已付清，可开额按已收取小后期望值不变。 */
     private void item(String direction, String counterparty, String source, String sourceId, long amount, LocalDate due, String period,
             String merchant, String projectId) {
         String id = "arap_iei_" + s + "_" + (++seq);
         jdbc.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,"
                 + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, merchant_id, project_id)"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'CNY', ?, ?, ?, now(), now(), ?, ?)",
-                id, "ARAP-IEI-" + s + "-" + seq, direction, counterparty, source, sourceId == null ? id : sourceId, amount, amount, due, period,
-                "payable".equals(direction) ? "pending_payment" : "pending_collection", merchant, projectId);
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'CNY', ?, ?, ?, now(), now(), ?, ?)",
+                id, "ARAP-IEI-" + s + "-" + seq, direction, counterparty, source, sourceId == null ? id : sourceId, amount, amount, 0L, due, period,
+                "settled", merchant, projectId);
     }
 }

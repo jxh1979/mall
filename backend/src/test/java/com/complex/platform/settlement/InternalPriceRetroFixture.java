@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -55,14 +55,24 @@ final class InternalPriceRetroFixture {
     final String amusementCo = "be_ipr_amu_" + s;
     final String center = "be_ipr_ctr_" + s;
     private final String device = "td_ipr_" + s;
+    private final RequestPostProcessor masterSession;
     final LocalDate today;
     final LocalDate from;
     private String evidence;
     private int seq;
 
     InternalPriceRetroFixture(JdbcTemplate jdbc, MockMvc mvc, BusinessDayResolver days) throws Exception {
+        this(jdbc, mvc, days, master(), null);
+    }
+
+    /**
+     * 第十八批 DN 段 R1 意见 6、7：prod 档用例传真实破窗登录的最高权限（提交、执行追溯与上传凭证都用它）与固定的追溯起始日（空＝今天前 10 天）。
+     */
+    InternalPriceRetroFixture(JdbcTemplate jdbc, MockMvc mvc, BusinessDayResolver days, RequestPostProcessor masterSession, LocalDate retroFrom)
+            throws Exception {
         this.jdbc = jdbc;
         this.mvc = mvc;
+        this.masterSession = masterSession;
         jdbc.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at) VALUES (?, 'complex', '内部价追溯综合体', 'active',"
                 + " now() - interval '400 days', now())", project);
         merchant(bar, "天台酒吧", "bar");
@@ -88,7 +98,7 @@ final class InternalPriceRetroFixture {
                     decided_at) VALUES (?, 'route', 'retro_adjustment', 1, 1, DATE '2000-01-01', 'approved', '测试夹具', 'fixture-finance',
                     'fixture-approver', now() + interval '1 day')""", "ipdr_ipr_" + s);
         today = days.merchantBusinessDate(project, noodle, Instant.now());
-        from = today.minusDays(10);
+        from = retroFrom == null ? today.minusDays(10) : retroFrom;
         if (mvc != null) {
             evidence = upload();
         }
@@ -318,8 +328,8 @@ final class InternalPriceRetroFixture {
 
     /** 最高权限本人提交并执行。返回申请编号。 */
     String run(String configId) throws Exception {
-        String id = read(submit(master(), configId).andExpect(status().isOk())).path("data").path("id").asText();
-        execute(master(), id).andExpect(status().isOk());
+        String id = read(submit(masterSession, configId).andExpect(status().isOk())).path("data").path("id").asText();
+        execute(masterSession, id).andExpect(status().isOk());
         return id;
     }
 
@@ -345,7 +355,7 @@ final class InternalPriceRetroFixture {
     private String upload() throws Exception {
         String body = mvc.perform(multipart("/api/v1/evidence/attachments/upload")
                         .file(new MockMultipartFile("file", "price.pdf", "application/pdf", "%PDF-1.4 ipr".getBytes(StandardCharsets.UTF_8)))
-                        .param("business_type", "settlement_config_retro_application").with(master()))
+                        .param("business_type", "settlement_config_retro_application").with(masterSession))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         return json.readTree(body).path("data").path("id").asText();
     }

@@ -452,6 +452,7 @@ settlement_config_retro_events,single_complex_default,P0_SINGLE_COMPLEX,single-c
 settlement_config_retro_items,inherited,application_id,"application_id -> settlement_config_retro_applications -> project_ids; project_id/merchant_id are the adjusted document's ownership, not the row owner",must join through scope path before multi-complex rollout,V0.07,covered
 settlement_config_retro_ledger,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered
 settlement_config_retro_parties,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered
+settlement_invoice_corrections,direct,project_id,project_id column on settlement_invoice_corrections,ready for project/merchant scoped query enforcement,V0.07,covered
 settlement_invoice_items,direct,project_id,project_id column on settlement_invoice_items,ready for project/merchant scoped query enforcement,V0.07,covered
 settlement_item_recoveries,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered
 settlement_items,direct,merchant_id,merchant_id column on settlement_items,ready for project/merchant scoped query enforcement,V0.07,covered

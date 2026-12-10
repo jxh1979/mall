@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -27,7 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 第十八批 DH 段第 395 条 E1-R13：追溯补退进开票清单。一（追-62「收到多少进清单多少」、追-160、改-6）：追溯台账（settlement_config_retro_ledger）登记、
  * 对方开给我们的一侧另起 rta 组（来源 retro_adjustment），应开额＝已收、差额与冲回同组相抵，不掺进原来那类的组；单店门票综合服务费、通票餐饮零售代付、
- * 游乐域内结算与内部价券不进；两家公司各自决定的补偿分开成组、各带各的购方。二（追-63「已开票又要退的列待红冲」）：结算单分账明细与业态份额的应开额扣
+ * 两家公司各自决定的补偿分开成组、各带各的购方；第十八批 DN 段第 505 条 505-R2（追-160「差额等原单一起」）起游乐域内结算与内部价券的追溯同原单一起进，
+ * 来源键同原单、购方＝原单出钱的公司。二（追-63「已开票又要退的列待红冲」）：结算单分账明细与业态份额的应开额扣
  * 本单为原月单的追溯应退，商户多条明细按金额从大到小扣；已开超出的列已超开并写明执行月、应退额与原月单，红冲后按新额重开。
  *
  * <p>夹具随测试事务回滚：随机后缀的综合体、主体、酒吧，直接插台账行、追溯台账与结算单追溯行；台账组生成走定时作业同一入口
@@ -145,9 +146,13 @@ class RetroInvoiceItemsJdbcTests {
                 .andExpect(jsonPath("$.data.items[?(@.ledger_source == 'retro_adjustment')].buyer_name", contains("追溯酒吧经营公司" + s)));
     }
 
-    /** 一（追-160、改-6）：单店门票综合服务费、通票餐饮零售代付、游乐域内结算、内部价券的追溯不进；补偿按决定的公司分开成组、购方各是该公司。 */
+    /**
+     * 一（追-160、改-6）：单店门票综合服务费、通票餐饮零售代付的追溯不进；补偿按决定的公司分开成组、购方各是该公司。第十八批 DN 段第 505 条 505-R2
+     * （追-160「差额等原单一起」；追-62「归执行月，另起一组」；控制席判定第 12 点）：游乐域内结算、内部价券的追溯进，来源键同原单（开票项目未配置）、
+     * 购方＝原单出钱的公司（追溯台账的我方主体），票面摘要写「游乐域内结算追溯调整」「内部价券结算追溯调整」。修前这两类不进：生成条数断言即红。
+     */
     @Test
-    void excludedSourcesStayOutAndCompensationSplitsByDecidingCompany() throws Exception {
+    void amusementAndVoucherRetroEnterOthersStayOutAndCompensationSplitsByDecidingCompany() throws Exception {
         String coA = entity("be_rti_coa_" + s, "补偿承担甲公司" + s);
         String coB = entity("be_rti_cob_" + s, "补偿承担乙公司" + s);
         String app = app();
@@ -157,13 +162,25 @@ class RetroInvoiceItemsJdbcTests {
         retro(app, "adjust", "payable", bar, "compensation_fulfillment", 4_000, 4_000, bar, coA, "2026-05");
         retro(app, "adjust", "payable", bar, "compensation_fulfillment", 6_000, 6_000, bar, coB, "2026-05");
 
-        assertThat(generate()).isEqualTo(2);
+        assertThat(generate()).isEqualTo(4);
 
         list(JUNE).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.items[?(@.ledger_source == 'retro_adjustment')].amount_cent", containsInAnyOrder(4_000, 6_000)))
+                .andExpect(jsonPath("$.data.items[?(@.ledger_source == 'retro_adjustment')].amount_cent", containsInAnyOrder(4_000, 6_000, 700, 700)))
+                .andExpect(jsonPath("$.data.items[?(@.ledger_source == 'retro_adjustment')].source_key", containsInAnyOrder("compensation_fulfillment",
+                        "compensation_fulfillment", "amusement_domain_settlement", "partner_voucher")))
                 .andExpect(jsonPath("$.data.items[?(@.ledger_source == 'retro_adjustment' && @.amount_cent == 4000)].buyer_entity_id", contains(coA)))
                 .andExpect(jsonPath("$.data.items[?(@.ledger_source == 'retro_adjustment' && @.amount_cent == 6000)].buyer_entity_id", contains(coB)))
-                .andExpect(jsonPath("$.data.items[?(@.ledger_source == 'retro_adjustment')].income_type", contains("spv_service", "spv_service")));
+                .andExpect(jsonPath("$.data.items[?(@.ledger_source == 'retro_adjustment' && @.source_key == 'compensation_fulfillment')].income_type",
+                        contains("spv_service", "spv_service")))
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'amusement_domain_settlement')].buyer_entity_id", contains(PLATFORM)))
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'amusement_domain_settlement')].subject_entity_id", contains(barCo)))
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'amusement_domain_settlement')].invoice_item_name", contains((Object) null)))
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'amusement_domain_settlement')].remark",
+                        contains("游乐域内结算追溯调整（所属 2026 年 5 月）")))
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'partner_voucher')].buyer_entity_id", contains(PLATFORM)))
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'partner_voucher')].invoice_item_name", contains((Object) null)))
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'partner_voucher')].remark",
+                        contains("内部价券结算追溯调整（所属 2026 年 5 月）")));
     }
 
     // ------------------------------------------------------------------
@@ -236,13 +253,13 @@ class RetroInvoiceItemsJdbcTests {
     }
 
     /** 一行普通台账（会计期间 period，未付）。 */
+    /** 一行已付清的台账（第十八批 DN 段第 617 条 617-R1 ④：原组按已收出，期望值不变；追溯行由 {@link #retro} 另按给定已付改写）。 */
     private String item(String direction, String counterparty, String source, long amount, String period, String merchantId) {
         String id = "arap_rti_" + s + "_" + (++seq);
         jdbc.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,"
                 + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, merchant_id, project_id)"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'CNY', DATE '2026-07-05', ?, ?, now(), now(), ?, ?)",
-                id, "ARAP-RTI-" + s + "-" + seq, direction, counterparty, source, id, amount, amount, period,
-                "payable".equals(direction) ? "pending_payment" : "pending_collection", merchantId, project);
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'CNY', DATE '2026-07-05', ?, 'settled', now(), now(), ?, ?)",
+                id, "ARAP-RTI-" + s + "-" + seq, direction, counterparty, source, id, amount, amount, period, merchantId, project);
         return id;
     }
 
@@ -251,7 +268,8 @@ class RetroInvoiceItemsJdbcTests {
             String ourEntity, String month) {
         String id = item(direction, counterparty, source, amount, "2026-06", merchantId);
         jdbc.update("UPDATE ar_ap_items SET paid_amount_cent = ?, unpaid_amount_cent = amount_cent - ?, status = CASE WHEN ? = amount_cent THEN 'settled'"
-                + " ELSE status END, display_label = ? WHERE id = ?", paid, paid, paid, "追溯夹具款项", id);
+                + " WHEN direction = 'payable' THEN 'pending_payment' ELSE 'pending_collection' END, display_label = ? WHERE id = ?",
+                paid, paid, paid, "追溯夹具款项", id);
         boolean payable = "payable".equals(direction);
         boolean reversal = "reversal".equals(entry);
         jdbc.update("INSERT INTO settlement_config_retro_ledger (ar_ap_item_id, application_id, entry, base_side, original_months, our_entity_id)"

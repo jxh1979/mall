@@ -1,11 +1,13 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
+import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
-import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.evidence.AuditEventService;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,13 +24,13 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p><b>清单怎么来</b>:一张 confirmed/settled 的月度结算单 →
  * <ul>
- *   <li>① 门票综合服务费(= 娱乐平台公司留存,同一项只扣一次)→ 收入类型 {@code ticket},
- *       开票主体经 {@code revenue_stream_attribution(ticket_service_fee)} 解析 = 娱乐平台公司,
- *       发票项目「综合体验服务费」;</li>
- *   <li>② 每条可分配池分账 → 收入类型 {@code spv_service},开票主体 = 该酒吧商户自身的结算主体,
- *       发票项目「运营服务费」。</li>
+ *   <li>① 门票综合服务费(= 娱乐平台公司留存,同一项只扣一次)→ 来源 {@code ticket_service_fee},
+ *       开票主体经 {@code revenue_stream_attribution(ticket_service_fee)} 解析 = 娱乐平台公司;</li>
+ *   <li>② 每条可分配池分账 → 来源 {@code pass_pool_share},开票主体 = 该酒吧商户自身的结算主体。</li>
  * </ul>
- * 积分/折扣券(营销成本)在 {@code invoice_subject_rules} 里 {@code invoiceable=false},<b>永不进对外清单</b>——底稿 23 第 11 行口径。
+ * 第十八批 DN 段第 694 条 694-R1(BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置」;BSM:1803「平台内部各主体之间的往来需要开具发票」):
+ * 每一行的发票项目名称、税目口径、凭证要件、是否对外开票与收入类型,按该行来源键在所属月末生效的开票规则取({@link #rule});规则由财务经三审加
+ * 最高确认维护({@link InvoiceSubjectRuleService})。来源没有规则的照样出行、标「开票项目未配置」(收入类型等为空、不计税),规则明示不对外开票的不生成。
  * 通票免费酒水(赠送权益兑付)自第 402 条起(BSM:1803;V760 停用 isr_giveaway)按台账来源月度组由出品酒吧开给娱乐平台公司,见 {@link LedgerInvoiceService}。
  *
  * <p><b>金额铁律</b>(业务 HTML 逐字):「开票金额 ≤ 已收 − 已退 − 已开;退款后先红冲再重开」。
@@ -44,17 +46,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class SettlementInvoiceService {
 
+    // 第十八批 DN 段 694-R1：结算单、传媒演出结算与积分月账单的往来来源键(开票规则按来源键取,见 V858 与 InvoiceSubjectRuleService.SOURCES)。
     /** 门票综合服务费 → 娱乐平台公司(底稿 23 第 1 行)。 */
-    static final String INCOME_TICKET = "ticket";
-    /** 可分配池分账 → 各酒吧商户运营服务费(底稿 23 第 2 行)。 */
-    static final String INCOME_SPV_SERVICE = "spv_service";
+    static final String SOURCE_TICKET_SERVICE_FEE = "ticket_service_fee";
+    /** 可分配池分账 → 各酒吧商户(底稿 23 第 2 行)。 */
+    static final String SOURCE_PASS_POOL_SHARE = "pass_pool_share";
+    /** 第十八批 AZ 段 290-R1：组合通票业态份额,来源键＝前缀＋业态(游乐、演出、餐饮、零售;酒吧份额走 ② 可分配池,「其他」不开)。 */
+    static final String SOURCE_PASS_FORMAT_SHARE = "pass_format_share:";
+    /** 第十八批 AZ 段 290-R2：传媒演出结算。 */
+    static final String SOURCE_MEDIA_PERFORMANCE = "media_performance_settlement";
     /** FS-022-R1 积分发行费(ENUM L84「平台应收的积分发行费各自全额挂账、各自开票」)。 */
-    static final String INCOME_POINTS_ISSUANCE = "points_issuance";
-    /** 第十八批 AZ 段 290-R2：传媒演出结算(V362 isr_show 文化服务费)。 */
-    static final String INCOME_SHOW = "show";
-    /** 第十八批 AZ 段 290-R1：组合通票业态份额 → 收入类型(游乐、演出、餐饮、零售;酒吧份额走 ② 可分配池,「其他」不开)。 */
-    static final Map<String, String> FORMAT_INCOME_TYPES = Map.of(
-            "amusement", "game", "media", INCOME_SHOW, "catering", "catering", "retail", "retail");
+    static final String SOURCE_POINTS_ISSUANCE = "points_issuance";
+    private static final Tax NO_TAX = new Tax(0, 0L, false, 0, 0L);
 
     private static final String STATUS_PENDING = "pending";
     private static final Set<String> BILL_INVOICEABLE_STATUSES = Set.of("confirmed", "settled");
@@ -75,12 +78,14 @@ public class SettlementInvoiceService {
     private final JdbcSettlementInvoiceRepository repository;
     private final RevenueStreamAttributionRepository attributionRepository;
     private final AuditEventService auditEventService;
+    private final BusinessDayResolver businessDays;
 
     public SettlementInvoiceService(JdbcSettlementInvoiceRepository repository,
-            RevenueStreamAttributionRepository attributionRepository, AuditEventService auditEventService) {
+            RevenueStreamAttributionRepository attributionRepository, AuditEventService auditEventService, BusinessDayResolver businessDays) {
         this.repository = repository;
         this.attributionRepository = attributionRepository;
         this.auditEventService = auditEventService;
+        this.businessDays = businessDays;
     }
 
     // ------------------------------------------------------------------
@@ -101,10 +106,10 @@ public class SettlementInvoiceService {
 
         int created = 0;
         // ① 单头级:门票综合服务费 → 娱乐平台公司
-        created += generateLine(source, null, INCOME_TICKET, source.compServiceFeeCent(), null, null, null, actorId);
+        created += generateLine(source, null, SOURCE_TICKET_SERVICE_FEE, source.compServiceFeeCent(), null, null, null, actorId);
         // ② 明细级:各酒吧分账 → 各酒吧商户
         for (var share : repository.listMerchantShares(billId)) {
-            created += generateLine(source, share.settlementItemId(), INCOME_SPV_SERVICE, share.finalAmountCent(),
+            created += generateLine(source, share.settlementItemId(), SOURCE_PASS_POOL_SHARE, share.finalAmountCent(),
                     share.entityId(), share.merchantName(), null, actorId);
         }
         // ③ 第十八批 AZ 段 290-R1(BSM:1803「平台内部各主体之间的往来需要开具发票」;BSM:755「一律按总额收付」):组合通票游乐、演出、餐饮、零售
@@ -114,7 +119,7 @@ public class SettlementInvoiceService {
         String platform = formatShares.isEmpty() ? null : attributionRepository.resolveManagementEntity(source.projectId(),
                 TicketDistributionSettlementService.REVENUE_STREAM_ALL_PASS_TICKET);
         for (var share : formatShares) {
-            created += generateLine(source, null, FORMAT_INCOME_TYPES.get(share.businessFormat()), share.dueAmountCent(),
+            created += generateLine(source, null, SOURCE_PASS_FORMAT_SHARE + share.businessFormat(), share.dueAmountCent(),
                     share.beneficiaryEntityId(), null, platform, actorId);
         }
 
@@ -127,16 +132,17 @@ public class SettlementInvoiceService {
     /**
      * 生成一行清单。{@code fallbackEntityId} 非空时按该主体开票(商户侧收款方、业态份额归属主体),
      * 否则按规则里的收入流查归属主体。{@code buyerEntityId} 为购方(业态份额行为娱乐平台公司),其余为 null。
+     * 694-R1:规则按来源键在结算单期末生效的版本取;没有规则照样出行(开票项目未配置),规则明示不对外开票的不生成。
      */
     private int generateLine(JdbcSettlementInvoiceRepository.InvoiceSource source, String settlementItemId,
-            String incomeType, long dueAmountCent, String fallbackEntityId, String fallbackName, String buyerEntityId,
+            String sourceKey, long dueAmountCent, String fallbackEntityId, String fallbackName, String buyerEntityId,
             String actorId) {
-        var rule = repository.findRule(source.projectId(), incomeType);
-        if (rule == null || !rule.invoiceable()) {
-            return 0;   // 未配规则,或规则明示「内部转付/营销成本不开票」
+        var rule = rule(source.projectId(), sourceKey, source.periodEnd());
+        if (!rule.invoiceable()) {
+            return 0;
         }
         // 可开票金额 = 已收 − 已退 − 已开(前两项即结算单当期净额,月结重跑已扣冲正)
-        long invoiceable = dueAmountCent - repository.sumOpenAmountCent(source.billId(), incomeType, settlementItemId);
+        long invoiceable = dueAmountCent - repository.sumOpenAmountCent(source.billId(), sourceKey, settlementItemId);
         if (invoiceable <= 0) {
             return 0;
         }
@@ -155,15 +161,15 @@ public class SettlementInvoiceService {
             subjectName = fallbackName;
         }
 
-        Tax tax = tax(subjectEntityId, incomeType, invoiceable, source.periodEnd());
+        Tax tax = tax(subjectEntityId, rule.incomeType(), invoiceable, source.periodEnd());
         repository.insert(new SettlementInvoiceItemRecord(
-                buildId(source.billId(), incomeType, settlementItemId),
+                buildId(),
                 source.billId(), settlementItemId, source.projectId(),
-                source.periodStart(), source.periodEnd(), incomeType,
+                source.periodStart(), source.periodEnd(), rule.incomeType(),
                 subjectEntityId, subjectName, rule.invoiceItemName(), rule.taxCategory(), rule.evidenceRequired(),
                 invoiceable, tax.vatRateBps(), tax.vatCent(),
                 tax.culturalApplicable(), tax.culturalRateBps(), tax.culturalCent(),
-                STATUS_PENDING, null, actorId, null, buyerEntityId, null, null, null, null));
+                STATUS_PENDING, null, actorId, null, buyerEntityId, null, null, null, null, sourceKey));
         return 1;
     }
 
@@ -177,26 +183,26 @@ public class SettlementInvoiceService {
     @Transactional
     public int generateForMediaSettlement(String arApItemId, String projectId, LocalDate showDate, String payeeEntityId,
             String payerEntityId, String payerMerchantId, String actorId) {
-        var rule = repository.findRule(projectId, INCOME_SHOW);
-        if (rule == null || !rule.invoiceable()) {
+        LocalDate start = showDate.withDayOfMonth(1);
+        LocalDate end = showDate.withDayOfMonth(showDate.lengthOfMonth());
+        var rule = rule(projectId, SOURCE_MEDIA_PERFORMANCE, end);
+        if (!rule.invoiceable()) {
             return 0;
         }
         long invoiceable = repository.arApDueAmountCent(arApItemId) - repository.sumOpenArApAmountCent(arApItemId);
         if (invoiceable <= 0) {
             return 0;
         }
-        LocalDate start = showDate.withDayOfMonth(1);
-        LocalDate end = showDate.withDayOfMonth(showDate.lengthOfMonth());
-        Tax tax = tax(payeeEntityId, INCOME_SHOW, invoiceable, end);
+        Tax tax = tax(payeeEntityId, rule.incomeType(), invoiceable, end);
         repository.insert(new SettlementInvoiceItemRecord(
                 "sii_mps_" + java.util.UUID.randomUUID().toString().replace("-", ""), null, null, projectId, start, end,
-                INCOME_SHOW, payeeEntityId, repository.findEntityName(payeeEntityId),
+                rule.incomeType(), payeeEntityId, repository.findEntityName(payeeEntityId),
                 rule.invoiceItemName(), rule.taxCategory(), rule.evidenceRequired(),
                 invoiceable, tax.vatRateBps(), tax.vatCent(),
                 tax.culturalApplicable(), tax.culturalRateBps(), tax.culturalCent(),
                 STATUS_PENDING, null, actorId, null,
                 payerEntityId != null ? payerEntityId : repository.findMerchantEntityId(payerMerchantId), payerMerchantId, arApItemId,
-                null, null));
+                null, null, SOURCE_MEDIA_PERFORMANCE));
         auditEventService.recordSuccess("settlement.invoice.generated", "settlement.invoice.manage",
                 "ar_ap_item", arApItemId, "req_" + java.util.UUID.randomUUID(), null,
                 Map.of("created_item_count", 1, "amount_cent", invoiceable, "period_start", String.valueOf(start)));
@@ -228,25 +234,26 @@ public class SettlementInvoiceService {
         if (source == null) {
             return 0;   // 尚未形成正式应收,没有已收额可开
         }
-        var rule = repository.findRule(source.projectId(), INCOME_POINTS_ISSUANCE);
-        if (rule == null || !rule.invoiceable()) {
+        LocalDate monthEnd = source.billingMonth().withDayOfMonth(source.billingMonth().lengthOfMonth());
+        var rule = rule(source.projectId(), SOURCE_POINTS_ISSUANCE, monthEnd);
+        if (!rule.invoiceable()) {
             return 0;
         }
         long invoiceable = source.paidAmountCent() - repository.sumOpenPointsAmountCent(pointsBillId);
         if (invoiceable <= 0) {
             return 0;
         }
-        LocalDate monthEnd = source.billingMonth().withDayOfMonth(source.billingMonth().lengthOfMonth());
-        Tax tax = tax(source.receiverEntityId(), INCOME_POINTS_ISSUANCE, invoiceable, monthEnd);
+        Tax tax = tax(source.receiverEntityId(), rule.incomeType(), invoiceable, monthEnd);
         repository.insert(new SettlementInvoiceItemRecord(
                 // 积分账单号本身已较长,条目 id 不再拼来源,免超 64 位;来源由 points_bill_id 列承载。
                 "sii_pts_" + java.util.UUID.randomUUID().toString().replace("-", ""), null, null, source.projectId(),
                 source.billingMonth(), monthEnd,
-                INCOME_POINTS_ISSUANCE, source.receiverEntityId(), repository.findEntityName(source.receiverEntityId()),
+                rule.incomeType(), source.receiverEntityId(), repository.findEntityName(source.receiverEntityId()),
                 rule.invoiceItemName(), rule.taxCategory(), rule.evidenceRequired(),
                 invoiceable, tax.vatRateBps(), tax.vatCent(),
                 tax.culturalApplicable(), tax.culturalRateBps(), tax.culturalCent(),
-                STATUS_PENDING, null, actorId, pointsBillId, source.sellerEntityId(), source.sellerMerchantId(), null, null, null));
+                STATUS_PENDING, null, actorId, pointsBillId, source.sellerEntityId(), source.sellerMerchantId(), null, null, null,
+                SOURCE_POINTS_ISSUANCE));
         auditEventService.recordSuccess("settlement.invoice.generated", "settlement.invoice.manage",
                 "ticket_points_bill", pointsBillId, "req_" + java.util.UUID.randomUUID(), null,
                 Map.of("created_item_count", 1, "amount_cent", invoiceable,
@@ -255,41 +262,70 @@ public class SettlementInvoiceService {
     }
 
     /**
-     * 税额:含税额 × 率 ÷ (10000 + 率),四舍五入到分(全局金额口径 D15.1);文化事业建设费计费依据 = 取得的全部含税价款
+     * 系统计算税额:含税额 × 率 ÷ (10000 + 率);系统计算文建费:含税额 × 率 ÷ 10000;都按所用税率版本的舍入方式到分(第十八批 DN 段第 695 条 695-R2;
+     * PGM:302 涉税金额「不适用本平台统一的金额舍入规则」),不是发票税额,开票以开票平台结果为准(BSM:1760)。文化事业建设费计费依据 = 取得的全部含税价款
      * (财税〔2016〕25 号),最终认定权留财务,费率后台可配。未配即 0。第十八批 AR 段第 233 条 233-R2:税率按开票主体、按业务日期(开票期间末日)
      * 当时生效的版本取(ENUM:201「每个主体 × 每类收入 × 每种税」;BSM:521「已发生的业务一律按当时生效的版本计算」)。
      * 第十八批 BU 段 374-R1:台账来源月度组开票行({@link LedgerInvoiceService})同用,故包内可见。
+     * 694-R1:开票项目未配置的行(收入类型为空)税率、税额、文建费为 0。
      */
     Tax tax(String subjectEntityId, String incomeType, long amountCent, LocalDate date) {
+        if (incomeType == null) {
+            return NO_TAX;
+        }
         var vat = repository.findTaxRate(subjectEntityId, incomeType, "vat", date);
         int vatRateBps = vat == null ? 0 : vat.rateBps();
-        long vatCent = MoneyRounding.prorate(amountCent, vatRateBps, MoneyRounding.BPS_DENOMINATOR + vatRateBps);
+        long vatCent = vat == null ? 0L : byVersion(amountCent, vatRateBps, 10_000L + vatRateBps, vat);
         var cultural = repository.findTaxRate(subjectEntityId, incomeType, "cultural_fee", date);
         int culturalRate = cultural == null ? 0 : cultural.rateBps();
         boolean culturalApplicable = culturalRate > 0;
         return new Tax(vatRateBps, vatCent, culturalApplicable, culturalRate,
-                culturalApplicable ? MoneyRounding.bpsOf(amountCent, culturalRate) : 0L);
+                culturalApplicable ? byVersion(amountCent, culturalRate, 10_000L, cultural) : 0L);
+    }
+
+    /** 含税额 × 率 ÷ 分母，按该税率版本的舍入方式到分（695-R2）。 */
+    private static long byVersion(long amountCent, int rateBps, long denominator, JdbcSettlementInvoiceRepository.TaxRate version) {
+        return BigDecimal.valueOf(amountCent).multiply(BigDecimal.valueOf(rateBps))
+                .divide(BigDecimal.valueOf(denominator), 0, RoundingMode.valueOf(version.roundingMode())).longValueExact();
     }
 
     record Tax(int vatRateBps, long vatCent, boolean culturalApplicable, int culturalRateBps, long culturalCent) {
     }
 
     /**
-     * 条目 id:同来源可能因红冲后重开而生成多条,故带一个短随机后缀。
-     * 唯一性由 {@code uq_sii_source_open}(占额三态内唯一)保证,不靠 id 本身。
+     * 第十八批 DN 段第 694 条 694-R1(BSM:1803「平台内部各主体之间的往来需要开具发票」;BSM:521「已发生的业务一律按当时生效的版本计算」):
+     * 某来源在业务日期(所属月末)生效的开票规则;来源没有规则时返回收入类型、开票项目、税目、凭证都为空的「开票项目未配置」——照样出行、不计税,
+     * 主体只按调用方给的主体定(没有规则就没有收入流可解析)。台账来源月度组({@link LedgerInvoiceService})同用,故包内可见。
      */
-    private static String buildId(String billId, String incomeType, String settlementItemId) {
-        String source = settlementItemId != null ? settlementItemId : billId;
-        return "sii_" + incomeType + "_" + source + "_" + java.util.UUID.randomUUID().toString().substring(0, 8);
+    JdbcSettlementInvoiceRepository.InvoiceSubjectRule rule(String projectId, String sourceKey, LocalDate date) {
+        var rule = repository.findRule(projectId, sourceKey, date);
+        return rule != null ? rule : new JdbcSettlementInvoiceRepository.InvoiceSubjectRule(sourceKey, null, null, null, null, null, true);
+    }
+
+    /**
+     * 条目 id:定长 sii_bl_＋32 位十六进制(39 位)。同来源可能因红冲后重开而生成多条;来源由 bill_id、settlement_item_id 列记录,
+     * 唯一性由 {@code uq_sii_source_open}(占额三态内唯一)保证,不靠 id 本身。
+     * 第十八批 DN 段 535-R1(改-6 开票清单要能生成):不再拼收入类型与来源号——原拼法遇池分账结算项(单号＋商户号 mch_＋UUID)整串 87 位,
+     * 超 settlement_invoice_items.id 的 VARCHAR(64),生成报 500;同 sii_lg_、sii_pts_、sii_mps_ 先例。
+     */
+    private static String buildId() {
+        return "sii_bl_" + java.util.UUID.randomUUID().toString().replace("-", "");
     }
 
     // ------------------------------------------------------------------
     // 状态流转(第三方开票结果回填 / 红冲 / 作废)
     // ------------------------------------------------------------------
 
-    /** 流转开票状态。本系统不发起开票,只登记第三方结果与红冲/作废留痕。 */
+    /**
+     * 流转开票状态。本系统不发起开票,只登记第三方结果与红冲/作废留痕。
+     * 第十八批 DN 段第 696 条 696-R1 与控制席判定第 2、3 点(PGM:302「涉税金额,包括……发票金额和红冲金额……平台必须原样保存依法形成的涉税结果」;
+     * BSM:1760「保留凭证关联」;JDN2-27、JDN2-35):流转到已开票时发票号、实际开票金额、实际税额必填并原样存,流转到已红冲时红字发票号、红冲金额、
+     * 红冲税额必填并原样存(红字票为负数),缺或不合理 400 VALIDATION_FAILED;开票项目未配置的行照样能登记(控制席判定第 1 点)。
+     * 已开额与超开仍按清单金额算(第 696 条只要求原样存、显示差异)。
+     */
     @Transactional
-    public void changeStatus(String itemId, String targetStatus, String invoiceNo, String remark, String actorId) {
+    public void changeStatus(String itemId, StatusChangeRequest request, String actorId) {
+        String targetStatus = request == null ? null : request.status();
         String current = repository.findStatus(itemId);
         if (current == null) {
             throw ApiException.notFound("INVOICE_ITEM_NOT_FOUND", "开票清单条目不存在:" + itemId);
@@ -299,10 +335,52 @@ public class SettlementInvoiceService {
             throw ApiException.conflict("INVOICE_STATUS_TRANSITION_FORBIDDEN",
                     "开票状态不可从「" + zh(current) + "」流转到「" + zh(targetStatus) + "」");
         }
-        repository.updateStatus(itemId, targetStatus, invoiceNo, remark, actorId);
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        metadata.put("from", current);
+        metadata.put("to", targetStatus);
+        metadata.put("invoice_no", request.invoiceNo() == null ? "" : request.invoiceNo());
+        if ("issued".equals(targetStatus)) {
+            requirePlatformResult(targetStatus, request.invoiceNo(), request.actualAmountCent(), request.actualTaxCent());
+            metadata.put("actual_amount_cent", request.actualAmountCent());
+            metadata.put("actual_tax_cent", request.actualTaxCent());
+        } else if ("reversed".equals(targetStatus)) {
+            requirePlatformResult(targetStatus, request.redInvoiceNo(), request.reversedAmountCent(), request.reversedTaxCent());
+            metadata.put("red_invoice_no", request.redInvoiceNo());
+            metadata.put("reversed_amount_cent", request.reversedAmountCent());
+            metadata.put("reversed_tax_cent", request.reversedTaxCent());
+        }
+        repository.updateStatus(itemId, request, actorId);
         auditEventService.recordSuccess("settlement.invoice.status_changed", "settlement.invoice.manage",
-                "settlement_invoice_item", itemId, "req_" + java.util.UUID.randomUUID(), null,
-                Map.of("from", current, "to", targetStatus, "invoice_no", invoiceNo == null ? "" : invoiceNo));
+                "settlement_invoice_item", itemId, "req_" + java.util.UUID.randomUUID(), null, metadata);
+    }
+
+    /**
+     * 696-R1:开票平台开出的一张票的三项(登记已开票、已红冲与改正登记共用,见 {@link SettlementInvoiceCorrectionService}):发票号必填且不超过 64 字;
+     * 已开票(issued)的实际开票金额大于 0、实际税额不小于 0;已红冲(reversed)的红冲金额小于 0、红冲税额不大于 0(红字发票原样为负数)。
+     */
+    static void requirePlatformResult(String registration, String invoiceNo, Long amountCent, Long taxCent) {
+        boolean issued = "issued".equals(registration);
+        if (invoiceNo == null || invoiceNo.isBlank() || amountCent == null || taxCent == null) {
+            throw ApiException.badRequest("VALIDATION_FAILED", issued ? "登记已开票须填开票平台开出的发票号、实际开票金额与实际税额"
+                    : "登记已红冲须填开票平台开出的红字发票号、红冲金额与红冲税额");
+        }
+        if (invoiceNo.length() > 64) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "发票号不能超过 64 字");
+        }
+        if (issued ? amountCent <= 0 : amountCent >= 0) {
+            throw ApiException.badRequest("VALIDATION_FAILED", issued ? "实际开票金额须大于 0" : "红冲金额按红字发票原样填负数");
+        }
+        if (issued ? taxCent < 0 : taxCent > 0) {
+            throw ApiException.badRequest("VALIDATION_FAILED", issued ? "实际税额不能为负" : "红冲税额按红字发票原样填负数或 0");
+        }
+    }
+
+    /**
+     * 状态流转请求体(蛇形键):目标状态 + 第三方发票号 + 备注(红冲/作废理由);696-R1 登记已开票另带实际开票金额、实际税额,
+     * 登记已红冲另带红字发票号、红冲金额、红冲税额(红字票原样为负数)。
+     */
+    public record StatusChangeRequest(String status, String invoiceNo, String remark, Long actualAmountCent, Long actualTaxCent,
+            String redInvoiceNo, Long reversedAmountCent, Long reversedTaxCent) {
     }
 
     private static String zh(String status) {
@@ -332,11 +410,11 @@ public class SettlementInvoiceService {
         return new PageResponse<>(items, safePage, safeSize, total);
     }
 
-    /** 按开票主体分组汇总 + 开票映射规则(财务据此按主体开票,并看清每项税率/凭证要件从哪来)。 */
+    /** 按开票主体分组汇总 + 已超开(财务据此按主体开票);694-R2 起开票规则改由 GET /api/v1/settlement/invoice-rules 取({@link InvoiceSubjectRuleService})。 */
     public InvoiceSummaryView summarize(String projectId, LocalDate periodStart, java.util.Set<String> projects) {
-        // 458-R2：主体分组与已超开同列表按可触及的综合体收窄；映射规则是配置，不收窄。
+        // 458-R2：主体分组与已超开同列表按可触及的综合体收窄。
         return new InvoiceSummaryView(repository.summarizeBySubject(projectId, periodStart, projects),
-                repository.listRules(projectId), overIssued(projectId, periodStart, projects));
+                overIssued(projectId, periodStart, projects));
     }
 
     /**
@@ -348,32 +426,69 @@ public class SettlementInvoiceService {
         for (var summary : repository.listOverIssued(projectId, periodStart, projects)) {
             lines.add(new OverIssuedLine(summary.billId(), summary.incomeType(), summary.settlementItemId(),
                     summary.subjectName(), summary.dueAmountCent(), summary.openAmountCent(),
-                    summary.openAmountCent() - summary.dueAmountCent(), retroNote(summary)));
+                    summary.openAmountCent() - summary.dueAmountCent(), overIssuedNote(summary),
+                    summary.issuedCent() > summary.dueAmountCent()));
         }
         return lines;
     }
 
+    /** 533-R1（追-64「款项用原来的名字」；JDN2-10）：台账组撤销追收按来源写实际叫法，其余写「撤销追收」。 */
+    private static final Map<String, String> RECOVERY_NAMES = Map.of("dispatch_commission_transfer", "派驻提成追回",
+            "bar_payroll_transfer", "报酬退款差额", "compensation_fulfillment", "补偿冲正");
+
     /**
      * 第十八批 DH 段第 395 条 E1-R13 二（追-63）：已超开里属于追溯应退的那部分的说明「2026 年 12 月追溯应退 1,450.00 元，对应 2026 年 11 月单」
-     * （执行月、本行扣掉的追溯应退额、原月单）；没有追溯应退为空（照旧是退款下调所致）。
+     * （执行月、本行扣掉的追溯应退额、原月单）。
+     * 第十八批 DN 段第 533 条 533-R1（追-63；追-64；ENUM:187「全系统的钱账统一按「营业日」归集」；规矩 19；JDN2-10；控制席判定第 7 点）：台账组与传媒演出结算行
+     * 同样写明——「{执行营业月}追溯应退 X 元；{执行营业月}撤销追收 Y 元；{退款营业月}退款 Z 元，对应 {原月}」，几种都有时分开写各多少，撤销追收按来源写实际叫法
+     * （{@link #RECOVERY_NAMES}）；三项都没有时结算单行写「结算单退款后金额下调所致」，其余写「{来源}金额下调，对应 {原月}」。
+     * 第十八批 DN 段第 502 条 502-R1（JDN-25、JDN-26）：分账明细行的已过账撤销追收同样写「{执行月}撤销追收 Y 元」，与追溯应退分开写，结尾「对应 {原月}单」。
      */
-    private static String retroNote(JdbcSettlementInvoiceRepository.OverIssuedRow row) {
-        if (row.retroCent() <= 0 || row.retroMonths() == null || row.originalMonth() == null) {
-            return null;
+    private String overIssuedNote(JdbcSettlementInvoiceRepository.OverIssuedRow row) {
+        var parts = new ArrayList<String>();
+        if (row.retroCent() > 0) {
+            parts.add(months(row, row.retroMonths()) + "追溯应退 " + RetroText.money(row.retroCent()));
         }
-        String months = String.join("、", java.util.Arrays.stream(row.retroMonths().split(","))
-                .map(m -> RetroText.month(java.time.YearMonth.parse(m))).toList());
-        return months + "追溯应退 " + RetroText.money(row.retroCent()) + "，对应 " + RetroText.month(java.time.YearMonth.from(row.originalMonth()))
-                + "单";
+        if (row.recoveryCent() > 0) {
+            String name = row.ledgerSource() == null ? null : RECOVERY_NAMES.get(row.ledgerSource()); // 结算单行无来源，Map.of 不收空键
+            parts.add(months(row, row.recoveryMonths()) + (name == null ? "撤销追收" : name) + " "
+                    + RetroText.money(row.recoveryCent()));
+        }
+        if (row.refundCent() > 0) {
+            parts.add(months(row, row.refundMonths()) + "退款 " + RetroText.money(row.refundCent()));
+        }
+        if (row.originalMonth() == null || parts.isEmpty() && row.ledgerSource() == null) {
+            return "结算单退款后金额下调所致";
+        }
+        String of = "对应 " + RetroText.month(java.time.YearMonth.from(row.originalMonth())) + (row.billId() != null ? "单" : "");
+        return parts.isEmpty() ? com.complex.platform.finance.FinanceService.sourceTypeLabel(row.ledgerSource()) + "金额下调，" + of
+                : String.join("；", parts) + "，" + of;
     }
 
-    /** 汇总视图:主体分组 + 规则表 + 已超开告警。 */
+    /** 执行月：YYYY-MM 原样，「@纪元秒」按该行商户营业日换成营业月（ENUM:187）；去重升序、顿号连写。 */
+    private String months(JdbcSettlementInvoiceRepository.OverIssuedRow row, String tokens) {
+        if (tokens == null) {
+            return "";
+        }
+        return String.join("、", java.util.Arrays.stream(tokens.split(",")).map(String::trim).filter(t -> !t.isEmpty())
+                .map(t -> t.startsWith("@")
+                        ? java.time.YearMonth.from(businessDays.merchantBusinessDate(row.projectId(), row.bizMerchantId(),
+                                java.time.Instant.ofEpochSecond(Long.parseLong(t.substring(1)))))
+                        : java.time.YearMonth.parse(t))
+                .distinct().sorted().map(RetroText::month).toList());
+    }
+
+    /** 汇总视图:主体分组 + 已超开告警。 */
     public record InvoiceSummaryView(List<JdbcSettlementInvoiceRepository.InvoiceSubjectSummary> subjects,
-            List<JdbcSettlementInvoiceRepository.InvoiceSubjectRule> rules, List<OverIssuedLine> overIssued) {
+            List<OverIssuedLine> overIssued) {
     }
 
-    /** 已超开一行:应开 vs 已开 与超出额(须先红冲再重开);retroNote 为其中追溯应退的说明(第十八批 DH 段 E1-R13,响应键 retro_note,没有为空)。 */
+    /**
+     * 已超开一行:应开 vs 已开 与超出额;retroNote 为超开原因说明(第十八批 DH 段 E1-R13 起写追溯应退,第十八批 DN 段 533-R1 起各类原因都写,响应键 retro_note);
+     * redReversalRequired 为已开票的超过应开额、须先红冲再重开(响应键 red_reversal_required),否则作废没开出的行后重出即可(533-R1,BSM:1750「退款后先红冲再重开」;
+     * 状态机只有已开票能红冲)。
+     */
     public record OverIssuedLine(String billId, String incomeType, String settlementItemId, String subjectName,
-            long dueAmountCent, long openAmountCent, long overIssuedCent, String retroNote) {
+            long dueAmountCent, long openAmountCent, long overIssuedCent, String retroNote, boolean redReversalRequired) {
     }
 }

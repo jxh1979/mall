@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.64
+// 文件版本：V0.65
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -408,7 +408,8 @@ public final class FieldLabels {
         p("decision_note", "审批意见");
         p("ar_ap_item_id", "应收应付明细");
         p("ledger_source", "台账来源");
-        p("retro_note", "追溯应退说明");   // 第十八批 DH 段第 395 条 E1-R13：开票清单已超开里追溯应退的说明
+        p("retro_note", "超开原因说明");   // 第十八批 DH 段第 395 条 E1-R13；DN 段 533-R1 起写各类超开原因
+        p("red_reversal_required", "需先红冲");   // 第十八批 DN 段 533-R1：已开票的超过应开额，须先红冲再重开
         // 第十八批 AM 段第 241 条 241-R1（BSM:1803 付款确认；第十八批裁决 65「按台账来源逐个分」、68 台账勾选合发）。
         p("ar_ap_item_ids", "应收应付款项");
         p("payment_type", "支付类型");

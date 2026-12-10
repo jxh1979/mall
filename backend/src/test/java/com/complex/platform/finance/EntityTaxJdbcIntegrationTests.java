@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -838,8 +838,8 @@ class EntityTaxJdbcIntegrationTests {
     /** 主体特例税率版本（已生效、自始有效），返回版本 id。 */
     private String taxRate(String entityId, String incomeType, String taxType, int bps) {
         String id = "stc_etd" + (++seq) + "_" + s;
-        jdbc.update("INSERT INTO settlement_tax_configs (id, business_entity_id, income_type, tax_type, applicable, rate_bps, status, is_draft)"
-                + " VALUES (?, ?, ?, ?, TRUE, ?, 'active', FALSE)", id, entityId, incomeType, taxType, bps);
+        jdbc.update("INSERT INTO settlement_tax_configs (id, business_entity_id, income_type, tax_type, applicable, rate_bps, rounding_mode, status,"
+                + " is_draft) VALUES (?, ?, ?, ?, TRUE, ?, 'HALF_UP', 'active', FALSE)", id, entityId, incomeType, taxType, bps);
         return id;
     }
 
@@ -991,12 +991,13 @@ class EntityTaxJdbcIntegrationTests {
                         + ",\"reason\":\"更正申报表\",\"evidence_attachment_ids\":[]," + lines + "}"));
     }
 
-    /** 233-R2「税率配置」页签「提交税率版本」弹窗的真实请求形状（蛇形键）；主体为空表示平台默认（不带 business_entity_id）。 */
+    /** 233-R2「税率配置」页签「提交税率版本」弹窗的真实请求形状（蛇形键）；主体为空表示平台默认（不带 business_entity_id）。695-R1：舍入方式选四舍五入。 */
     private ResultActions rate(String key, String entityId, String incomeType, String taxType, boolean applicable, int bps, String from)
             throws Exception {
         return mockMvc.perform(post("/api/v1/finance/entity-taxes/rates").with(finance).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"idempotency_key\":\"" + key + "\"," + (entityId == null ? "" : "\"business_entity_id\":\"" + entityId + "\",")
                         + "\"income_type\":\"" + incomeType + "\",\"tax_type\":\"" + taxType + "\",\"applicable\":" + applicable + ",\"rate_bps\":" + bps
+                        + ",\"rounding_mode\":\"HALF_UP\""
                         + ",\"effective_from\":\"" + from + "\",\"reason\":\"按税务口径调整税率\",\"evidence_attachment_ids\":[]," + lines + "}"));
     }
 

@@ -1,4 +1,4 @@
-// 文件版本：V0.74
+// 文件版本：V0.75
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -2041,7 +2041,8 @@ export const FIELD_LABELS: Record<string, string> = {
   other_shareholders_gross_cent: "其他股东应得合计",   // 234-R2
   over_issued: "超发",
   over_issued_cent: "超发金额",
-  retro_note: "追溯应退说明",   // 第十八批 DH 段 E1-R13：开票清单已超开里追溯应退的说明（同后端 FieldLabels）
+  retro_note: "超开原因说明",   // 第十八批 DH 段 E1-R13；DN 段 533-R1 起写各类超开原因（同后端 FieldLabels）
+  red_reversal_required: "需先红冲",   // 第十八批 DN 段 533-R1：已开票的超过应开额，须先红冲再重开（同后端 FieldLabels）
   overall_result: "总体结果",
   overall_status: "总体状态",
   overdue: "已逾期",
@@ -2146,6 +2147,8 @@ export const FIELD_LABELS: Record<string, string> = {
   origin_period_end_month: "原所属期末月",
   // 第十八批 AR 段第 233 条 233-R2：税率版本（V646 settlement_tax_configs；ENUM:201「有没有这笔费用 + 收多少」）。
   applicable: "有没有这笔费用",
+  // 第十八批 DN 段第 695 条 695-R1：税率版本的舍入方式（V859 settlement_tax_configs.rounding_mode；PGM:302）。
+  rounding_mode: "舍入方式",
   // 第十八批 AR 段第 233 条 233-R5：系统计算金额、申报差异、差异处理与计算依据各行（V647；calculation_basis 沿用既有「计税依据」）。
   system_calculated_amount_cent: "系统计算金额",
   declaration_difference_cent: "申报差异",
@@ -3175,6 +3178,7 @@ export const FIELD_LABELS: Record<string, string> = {
   comp_service_fee_cent: "门票综合服务费",
   net_revenue_cent: "业态净份额",
   inter_entity_net_cent: "域间份额",
+  recovery_net_cent: "撤销追收",
   unverified_net_cent: "到期未核销归属",
   internal_settled_cent: "内部结算价直付",
   difference_cent: "责任主体承担的差额",
@@ -3211,6 +3215,29 @@ export const FIELD_LABELS: Record<string, string> = {
   issuer_merchant_name: "发卡商户名称",
   consume_merchant_id: "扣款商户",
   consume_merchant_name: "扣款商户名称",
+  // 第十八批 DN 段第 694 条 694-R2：开票规则按往来来源列出（GET /api/v1/settlement/invoice-rules）。
+  source_key: "往来来源",
+  source_label: "来源名称",
+  subject_source: "开票主体来源",
+  fixed_income_type: "固定收入类型",
+  in_force: "今天生效的版本",
+  // 第十八批 DN 段第 696 条 696-R1：开票清单的开票平台结果与差异、红冲登记（V860 settlement_invoice_items；actual_amount_cent 沿用既有「实际金额」）。
+  actual_tax_cent: "实际税额",
+  amount_difference_cent: "开票金额差异",
+  tax_difference_cent: "税额差异",
+  red_invoice_no: "红字发票号",
+  reversed_amount_cent: "红冲金额",
+  reversed_tax_cent: "红冲税额",
+  pending_correction_by: "待批改正申请人",
+  // 696 控制席判定第 4 点：开票登记改正申请（V860 settlement_invoice_corrections）。
+  correction_id: "改正申请编号",
+  registration: "改正的登记",
+  before_invoice_no: "改前发票号",
+  before_invoice_amount_cent: "改前金额",
+  before_invoice_tax_cent: "改前税额",
+  after_invoice_no: "改后发票号",
+  after_invoice_amount_cent: "改后金额",
+  after_invoice_tax_cent: "改后税额",
 };
 
 // 结果对象里页面自定的取值（action 动作码、status 状态码）→ 中文；STATUS_LABELS 已有的码不重复列。
@@ -3393,6 +3420,9 @@ export const VALUE_LABELS: Record<string, string> = {
   dividend_closeout_item_handled: "关停结算款项处理已登记",
   dividend_closeout_closed: "关停结算已结案",
   dividend_tax_rate_submitted: "分红代扣税率已提交审批",
+  // 第十八批 DN 段第 694 条 694-R3：开票清单页「开票规则」区提交与撤回规则版本。
+  invoice_rule_submitted: "开票规则已提交审批",
+  invoice_rule_withdrawn: "开票规则版本已撤回",
   dividend_bar_loan_registered: "酒吧借款已登记",
   merchant_expense_created: "商户费用已登记",
   entity_tax_declared: "税费申报已登记并提交审批",
@@ -3837,6 +3867,8 @@ export const VALUE_LABELS: Record<string, string> = {
 export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   // 第十八批 AC 段第 210 条 210-R2：税费申报登记的税种（同后端 entity_tax_declarations.chk_etd_tax_type）。
   tax_type: { vat: "增值税", cultural_fee: "文化事业建设费", surcharge: "附加税", corporate_income: "企业所得税", other: "其他税费" },
+  // 第十八批 DN 段第 695 条 695-R1：税率版本的舍入方式（同后端 EntityTaxService.ROUNDING_LABELS、V859 CHECK 闭集）。
+  rounding_mode: { HALF_UP: "四舍五入", DOWN: "直接舍去", UP: "见分进一" },
   // 第十八批 AR 段第 233 条 233-R2：税率版本的收入类型（同后端 EntityTaxService.INCOME_LABELS，开票清单页同码同名；goods、parking、retail 为本条新增，
   // all 只用于企业所得税）。第十八批 BU 段 374-R4：staff_remuneration 人员报酬拨付（派驻提成与酒吧报酬拨付开票行的税率）。
   income_type: { ticket: "平台通票 / 门票综合服务费", spv_service: "通票可分配池分账", nonstd_service: "非散台服务费", catering: "订台低消 / 二次消费 / 额外酒水",
@@ -4007,6 +4039,8 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   adjustment_type: { percent_delta: "按比例", fixed_delta: "按固定金额", fixed_price: "固定价", refund: "退款", min_spend_retained: "低消留款", transfer: "转台", merge: "并台", damage: "报损" },
   // 第十八批 AY 段 329-R1（PGM:287）：存酒取酒流水的核销方式，取值同后端 V512 chk_saved_bottle_claims_verification_method 闭集，中文名取 BSM:1073 原词。
   verification_method: { sms: "短信验证码", pickup_code: "动态取酒码", manual_exception: "人工例外取酒" },
+  // 第十八批 DN 段第 694 条 694-R3：开票规则是否对外开票（用语同开票清单页规则表）。
+  invoiceable: { true: "对外开票", false: "不开票" },
 };
 
 // 终端码 → 中文名（PGM:745 受控的十一类终端）：终端开关矩阵与审计页「终端」列共用（第十八批 N 段第 122 条 122-R2）。

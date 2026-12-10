@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -11,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.finance.PaymentConfirmationService;
+import com.complex.platform.support.PaymentConfirmationFixture;
 import com.complex.platform.support.StaffRequestFixture;
 import java.time.LocalDate;
 import java.util.List;
@@ -69,7 +71,7 @@ class LedgerInvoiceItemsJdbcTests {
         entity(barCo, "拨付酒吧经营公司" + s, "management_company");
         merchant(bar, "台账开票酒吧" + s, barCo);
         finance = new StaffRequestFixture(jdbc).staff("usr_lgi_fin_" + s, "staff", project, null,
-                "settlement.invoice.manage", "settlement.invoice.view");
+                "settlement.invoice.manage", "settlement.invoice.view", "finance.payment.register");
     }
 
     /** 374-R1：已结束月份的派驻提成拨付组出一行（人员所属主体开给酒吧）；本月的同类台账行不出；再跑一轮不重复生成。 */
@@ -137,10 +139,8 @@ class LedgerInvoiceItemsJdbcTests {
     /** 374-R2（BSM:755）：已挂应收的计费月出一行门票综合服务费（娱乐平台公司开给酒吧），未挂应收的月不出；整张退款后月应收总额下降即列入已超开。 */
     @Test
     void singleBarServiceFeeMonthEntersInvoiceListAndRefundFlagsOverIssue() throws Exception {
-        String receivable = item("receivable", bar, "single_bar_service_fee", 300, "2026-06", bar, null);
         String month = "sbfm_lgi_" + s;
-        jdbc.update("INSERT INTO single_bar_service_fee_months (id, project_id, bar_merchant_id, billing_month, ar_ap_item_id) VALUES (?, ?, ?, ?, ?)",
-                month, project, bar, JUNE, receivable);
+        pay(serviceFeeMonth(month, 300), 300);
         jdbc.update("INSERT INTO single_bar_service_fee_months (id, project_id, bar_merchant_id, billing_month) VALUES (?, ?, ?, ?)",
                 month + "_u", project, bar, JUNE.minusMonths(1));
         ticket(month, "a", 300, null);
@@ -209,8 +209,8 @@ class LedgerInvoiceItemsJdbcTests {
         item("payable", staffCo, "bar_payroll_transfer", 3_000, "2026-06", bar, null);
         item("payable", staffCo, "bar_payroll_transfer", 2_000, "2026-06", bar, null);
         item("receivable", staffCo, "bar_payroll_transfer", 500, "2026-06", bar, null);
-        jdbc.update("INSERT INTO settlement_tax_configs (id, business_entity_id, income_type, tax_type, applicable, rate_bps, status, is_draft)"
-                + " VALUES (?, ?, 'staff_remuneration', 'vat', TRUE, 600, 'active', FALSE)", "stc_lgi_" + s, staffCo);
+        jdbc.update("INSERT INTO settlement_tax_configs (id, business_entity_id, income_type, tax_type, applicable, rate_bps, rounding_mode, status,"
+                + " is_draft) VALUES (?, ?, 'staff_remuneration', 'vat', TRUE, 600, 'HALF_UP', 'active', FALSE)", "stc_lgi_" + s, staffCo);
 
         assertThat(generate()).isEqualTo(2);
 
@@ -229,9 +229,7 @@ class LedgerInvoiceItemsJdbcTests {
     void parkingCreditCostMonthEntersInvoiceList() throws Exception {
         String city = entity("be_lgi_city_" + s, "停车城市项目公司" + s, "project_company");
         String bearer = entity("be_lgi_bear_" + s, "停车承担商户主体" + s, "management_company");
-        String receivable = item("receivable", bar, "parking_credit_cost", 1_200, "2026-06", bar, null);
-        jdbc.update("INSERT INTO parking_credit_cost_months (id, project_id, merchant_id, bearer_entity_id, receiver_entity_id, cost_month, amount_cent,"
-                + " ar_ap_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", "pccm_lgi_" + s, project, bar, bearer, city, JUNE, 1_200, receivable);
+        pay(parkingMonth(city, bearer, 1_200), 1_200);
 
         assertThat(generate()).isEqualTo(1);
 
@@ -291,6 +289,38 @@ class LedgerInvoiceItemsJdbcTests {
                 .param("size", "200").with(finance));
     }
 
+    /**
+     * 真实登记收付款（POST /api/v1/finance/ar-ap-items/{id}/payments，蛇形键，统一回写点 settleArApItem）；应付与付款方是平台主体的应收先补已通过的
+     * 付款确认（第十八批裁决 55、69）。
+     */
+    private void pay(String itemId, long cent) throws Exception {
+        var row = jdbc.queryForMap("SELECT direction, source_type FROM ar_ap_items WHERE id = ?", itemId);
+        if ("payable".equals(row.get("direction")) || PaymentConfirmationService.PLATFORM_PAYER_RECEIVABLE_SOURCES.contains(row.get("source_type"))) {
+            PaymentConfirmationFixture.approvedArAp(jdbc, itemId);
+        }
+        mockMvc.perform(post("/api/v1/finance/ar-ap-items/" + itemId + "/payments").with(finance).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"lgi-pay-" + s + "-" + (++seq) + "\",\"amount_cent\":" + cent
+                                + ",\"payment_method\":\"bank_transfer\",\"bank_flow_ref\":\"FLOW-LGI-" + s + "-" + seq + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    /** 单店服务费计费月与其月账单应收（照生产写法：source_id＝月行编号，月行 ar_ap_item_id 指回），应收未收；返回应收编号。 */
+    private String serviceFeeMonth(String month, long cent) {
+        String receivable = item("receivable", bar, "single_bar_service_fee", month, cent, PAY_DAY, "2026-06", bar, null, false);
+        jdbc.update("INSERT INTO single_bar_service_fee_months (id, project_id, bar_merchant_id, billing_month, ar_ap_item_id) VALUES (?, ?, ?, ?, ?)",
+                month, project, bar, JUNE, receivable);
+        return receivable;
+    }
+
+    /** 停车抵免成本月表与其月度应收（照 ParkingCreditService 写法：source_id＝月表编号），应收未收；返回应收编号。 */
+    private String parkingMonth(String receiver, String bearer, long cent) {
+        String month = "pccm_lgi_" + s;
+        String receivable = item("receivable", bar, "parking_credit_cost", month, cent, PAY_DAY, "2026-06", bar, null, false);
+        jdbc.update("INSERT INTO parking_credit_cost_months (id, project_id, merchant_id, bearer_entity_id, receiver_entity_id, cost_month, amount_cent,"
+                + " ar_ap_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", month, project, bar, bearer, receiver, JUNE, cent, receivable);
+        return receivable;
+    }
+
     private String entity(String id, String name, String role) {
         jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at) VALUES (?, ?, ?, 'active', now(), now())",
                 id, name, role);
@@ -313,15 +343,22 @@ class LedgerInvoiceItemsJdbcTests {
         return item(direction, counterparty, source, amount, PAY_DAY, period, merchant, origin);
     }
 
-    /** 一行台账；amount 为负即冲正行（须挂 origin）。 */
+    /** 一行台账；amount 为负即冲正行（须挂 origin）。617-R1 ④：已付清（冲正行三列同取反），可开额按已收取小后期望值不变。 */
     private String item(String direction, String counterparty, String source, long amount, LocalDate due, String period, String merchant,
             String origin) {
+        return item(direction, counterparty, source, null, amount, due, period, merchant, origin, true);
+    }
+
+    /** 一行台账；sourceId 为空取自身编号；paid 为假即一分未付（617-R1 先红用例造未付行，再走真实登记收付款）。 */
+    private String item(String direction, String counterparty, String source, String sourceId, long amount, LocalDate due, String period,
+            String merchant, String origin, boolean paid) {
         String id = "arap_lgi_" + s + "_" + (++seq);
-        String state = amount < 0 ? "reversed" : "payable".equals(direction) ? "pending_payment" : "pending_collection";
+        String state = amount < 0 ? "reversed" : paid ? "settled" : "payable".equals(direction) ? "pending_payment" : "pending_collection";
         jdbc.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,"
                 + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, merchant_id, project_id, origin_item_id)"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'CNY', ?, ?, ?, now(), now(), ?, ?, ?)",
-                id, "ARAP-LGI-" + s + "-" + seq, direction, counterparty, source, id, amount, amount, due, period, state, merchant, project, origin);
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'CNY', ?, ?, ?, now(), now(), ?, ?, ?)",
+                id, "ARAP-LGI-" + s + "-" + seq, direction, counterparty, source, sourceId == null ? id : sourceId, amount, paid ? amount : 0L,
+                paid ? 0L : amount, due, period, state, merchant, project, origin);
         return id;
     }
 }

@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -621,6 +621,7 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
         VerificationResponse drink = verify("cd402-cpf-" + suffix, compensationEntitlement(itemId, "bar_drink"));
         YearMonth lastMonth = moveCompensationPayableToLastMonth();
         String viewer = user("inv", List.of("settlement.invoice.view"));
+        payCompensation(payableOf(drink.id()), 1_200L, "cd402");
 
         assertThat(generateLedgerInvoices()).isEqualTo(1);
         invoiceView(viewer, "/api/v1/settlement/invoice-items", lastMonth).andExpect(status().isOk())
@@ -639,7 +640,8 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
 
     /**
      * 402-R2（BSM:1750）：补偿应付 1200 已付 500 后跨月撤销——冲正、重述沿用原月，记在撤销月的已付追收也并入原履约月，原月应开额净为 0，
-     * 已开的 1200 列入已超开（追收若按撤销月入组，原月会留 500、撤销月的负额又无行可抵）。
+     * 已开的列入已超开（追收若按撤销月入组，原月会留 500、撤销月的负额又无行可抵）。第十八批 DN 段第 617 条 617-R1（付多少开多少）起撤销前只开出已付的 500，
+     * 超开额随之为 500。
      */
     @Test
     void paidCompensationReversalNetsOriginalMonthToZero() throws Exception {
@@ -653,7 +655,29 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
                 "staff_fs012");
         invoiceView(viewer, "/api/v1/settlement/invoice-items/summary", lastMonth).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.over_issued[?(@.income_type == 'spv_service')].due_amount_cent", contains(0)))
-                .andExpect(jsonPath("$.data.over_issued[?(@.income_type == 'spv_service')].over_issued_cent", contains(1200)));
+                .andExpect(jsonPath("$.data.over_issued[?(@.income_type == 'spv_service')].over_issued_cent", contains(500)));
+    }
+
+    /** 该次核销形成的补偿应付编号。 */
+    private String payableOf(String verificationId) {
+        return jdbcTemplate.queryForObject("SELECT payable_item_id FROM amusement_compensation_fulfillments WHERE verification_id = ?",
+                String.class, verificationId);
+    }
+
+    /** 承担方财务经登记收付款接口（蛇形键，统一回写点 settleArApItem）付补偿应付；出款前置已通过的付款确认（夹具，第十八批裁决 55）。 */
+    private void payCompensation(String payableId, long cent, String tag) throws Exception {
+        com.complex.platform.support.PaymentConfirmationFixture.approvedArAp(jdbcTemplate, payableId);
+        AccessActor admin = new AccessActor(financeUser, "u_" + financeUser, "platform_admin", "org_1", null, "active");
+        mockMvc.perform(post("/api/v1/finance/ar-ap-items/" + payableId + "/payments")
+                        .with(request -> {
+                            request.addHeader("X-Terminal-Type", "web");
+                            return authentication(new UsernamePasswordAuthenticationToken(admin, "token", List.of()))
+                                    .postProcessRequest(request);
+                        })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"dn617-pay-" + tag + "-" + suffix + "\",\"amount_cent\":" + cent
+                                + ",\"payment_method\":\"bank_transfer\",\"bank_flow_ref\":\"BANK-DN617-" + tag + "-" + suffix + "\"}"))
+                .andExpect(status().isOk());
     }
 
     /** 402-R2：给补偿提供方配收款主体（开票主体取商户收款主体）；返回该主体。 */

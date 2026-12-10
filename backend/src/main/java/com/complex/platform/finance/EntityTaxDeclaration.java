@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.governance.review.SupervisorReviewEvaluateRequest;
 import java.time.Instant;
@@ -121,6 +121,8 @@ public record EntityTaxDeclaration(
             String taxType,
             boolean applicable,
             int rateBps,
+            // 695-R1 该版本涉税金额的舍入方式（HALF_UP 四舍五入、DOWN 直接舍去、UP 见分进一，精度到分；PGM:302）。
+            String roundingMode,
             LocalDate effectiveFrom,
             String reason,
             String status,
@@ -136,6 +138,8 @@ public record EntityTaxDeclaration(
             String taxType,
             Boolean applicable,
             Integer rateBps,
+            // 695-R1 必填，闭集 HALF_UP、DOWN、UP。
+            String roundingMode,
             LocalDate effectiveFrom,
             String reason,
             List<String> evidenceAttachmentIds,

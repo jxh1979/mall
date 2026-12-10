@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import java.time.LocalDate;
 import java.util.List;
@@ -38,22 +38,39 @@ public class JdbcSettlementInvoiceRepository {
      * E1-R13 二：分账明细应退额，按（原月单、商户、是否专属直付）——专属直付行对 exclusive_full 明细，池分账行对其余方式。
      * 第十八批 DH 段第 395 条 E1P-R7（追-63）：通票指定本店套餐的内部结算价追溯追收（已执行、没冲回，{@link InternalPriceRetroAmounts#LIVE_COLLECT}）按单据营业日
      * 对到该月的单，并进专属直付那一组一起按金额从大到小扣；执行月取差额行的会计月。
+     * 第十八批 DN 段第 502 条 502-R1（追-63「撤销追收同样的毛病登记」，JDN-25；口径同 {@link SettlementPostingService} 按明细净额过账：正额挂应付、负额挂
+     * 追收应收）：另并入已过账、净额为负的撤销追收明细（exclusive_recovery 对专属直付那一组，pooled_recovery 对池分账那一组），按 settlement_item_recoveries
+     * 逐原月单摊——只取负额的原月，负额最大的先扣，合计以|净额|为限；净额为正的明细已在追收月单上按净额开票，一律不回扣。各支带 kind（retro 追溯应退、
+     * recovery 撤销追收），另出 retro_cent 与两类执行月（exec_months、recovery_months），供超开说明分开写各多少（JDN-26）。
      */
     private static final String MERCHANT_RETRO_RECOVERY = """
             SELECT x.bill_id, x.merchant_id, x.excl, SUM(x.cent) AS cent,
-                   string_agg(DISTINCT x.exec_month, ',' ORDER BY x.exec_month) AS exec_months
+                   COALESCE(SUM(x.cent) FILTER (WHERE x.kind = 'retro'), 0) AS retro_cent,
+                   string_agg(DISTINCT x.exec_month, ',' ORDER BY x.exec_month) FILTER (WHERE x.kind = 'retro') AS exec_months,
+                   string_agg(DISTINCT x.exec_month, ',' ORDER BY x.exec_month) FILTER (WHERE x.kind = 'recovery' AND x.cent > 0) AS recovery_months
               FROM (SELECT mo.original_bill_id AS bill_id, l.merchant_id, l.kind = 'exclusive' AS excl, -mo.amount_cent AS cent,
-                           to_char(eb.period_start, 'YYYY-MM') AS exec_month
+                           to_char(eb.period_start, 'YYYY-MM') AS exec_month, 'retro' AS kind
             """ + RETRO_RECOVERY_FROM + """
                        AND l.kind IN ('exclusive', 'pooled')
                     UNION ALL
-                    SELECT ob.id, ri.merchant_id, TRUE, -ri.impact_cent, ea.accounting_period
+                    SELECT ob.id, ri.merchant_id, TRUE, -ri.impact_cent, ea.accounting_period, 'retro'
                       FROM settlement_config_retro_items ri
                       JOIN ar_ap_items ea ON ea.id = ri.adjustment_ref
                       JOIN settlement_bills ob ON ri.business_date BETWEEN ob.period_start AND ob.period_end
                                               AND (ob.project_id = ri.project_id OR ob.project_id IS NULL)
                      WHERE ri.document_type = '""" + InternalPriceRetroRecalculator.EXCLUSIVE + "' AND " + InternalPriceRetroAmounts.LIVE_COLLECT + """
 
+                    UNION ALL
+                    SELECT r.original_bill_id, i.merchant_id, i.distribution_method = 'exclusive_recovery',
+                           LEAST(-r.amount_cent, GREATEST(0, -i.final_amount_cent - COALESCE(SUM(-r.amount_cent) OVER (
+                               PARTITION BY r.item_id ORDER BY r.amount_cent, r.original_bill_id
+                               ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0))),
+                           to_char(eb.period_start, 'YYYY-MM'), 'recovery'
+                      FROM settlement_item_recoveries r
+                      JOIN settlement_items i ON i.id = r.item_id
+                      JOIN settlement_bills eb ON eb.id = i.bill_id
+                     WHERE i.status = 'posted' AND i.distribution_method IN ('exclusive_recovery', 'pooled_recovery')
+                       AND i.final_amount_cent < 0 AND r.amount_cent < 0
                    ) x
              GROUP BY x.bill_id, x.merchant_id, x.excl
             """;
@@ -61,16 +78,22 @@ public class JdbcSettlementInvoiceRepository {
     /**
      * E1-R13 二：各分账明细要扣的待红冲额（列 item_id、deduct_cent、exec_months）——该商户该组明细按 final_amount_cent 从大到小摊扣：
      * 本行扣 LEAST(本行, 应退额 − 之前各行合计)，不扣成负；{@link #listMerchantShares} 与 {@link #listOverIssued} 共用。
+     * 502-R1：总扣额照旧，另按种类拆、先追溯后追收——本行追溯部分 retro_deduct_cent＝LEAST(本行扣额, 组内追溯合计 − 之前各行扣额合计)（不为负，之前各行扣额
+     * 合计即 LEAST(应退额, 之前各行合计)），其余为撤销追收；两类执行月分列 exec_months、recovery_months。
      */
     private static final String MERCHANT_RETRO_DEDUCTION = """
-            SELECT i.id AS item_id, r.exec_months,
-                   GREATEST(0, LEAST(i.final_amount_cent, r.cent - COALESCE(SUM(GREATEST(i.final_amount_cent, 0)) OVER (
-                       PARTITION BY i.bill_id, i.merchant_id, r.excl ORDER BY i.final_amount_cent DESC, i.id
-                       ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0))) AS deduct_cent
-              FROM settlement_items i
-              JOIN (""" + MERCHANT_RETRO_RECOVERY + """
-                   ) r ON r.bill_id = i.bill_id AND r.merchant_id = i.merchant_id AND r.excl = (i.distribution_method = 'exclusive_full')
-             WHERE i.status <> 'reversed'
+            SELECT q.item_id, q.exec_months, q.recovery_months,
+                   GREATEST(0, LEAST(q.final_amount_cent, q.cent - q.prior_cent)) AS deduct_cent,
+                   LEAST(GREATEST(0, LEAST(q.final_amount_cent, q.cent - q.prior_cent)),
+                         GREATEST(0, q.retro_cent - GREATEST(0, LEAST(q.cent, q.prior_cent)))) AS retro_deduct_cent
+              FROM (SELECT i.id AS item_id, i.final_amount_cent, r.cent, r.retro_cent, r.exec_months, r.recovery_months,
+                           COALESCE(SUM(GREATEST(i.final_amount_cent, 0)) OVER (
+                               PARTITION BY i.bill_id, i.merchant_id, r.excl ORDER BY i.final_amount_cent DESC, i.id
+                               ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS prior_cent
+                      FROM settlement_items i
+                      JOIN (""" + MERCHANT_RETRO_RECOVERY + """
+                           ) r ON r.bill_id = i.bill_id AND r.merchant_id = i.merchant_id AND r.excl = (i.distribution_method = 'exclusive_full')
+                     WHERE i.status <> 'reversed') q
             """;
 
     /** E1-R13 二：业态份额应退额，按（原月单、业态），域间份额与到期未核销归属两类合计。 */
@@ -96,40 +119,31 @@ public class JdbcSettlementInvoiceRepository {
     // 规则(invoice_subject_rules):项目特例 > 平台默认 > 未配置(null)
     // ------------------------------------------------------------------
 
-    public InvoiceSubjectRule findRule(String projectId, String incomeType) {
+    /**
+     * 第十八批 DN 段第 694 条 694-R1（BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置」；BSM:521「已发生的业务一律按当时生效的版本计算」）：
+     * 某往来来源在业务日期（所属月末）当时生效的开票规则——已批准、生效起始日不晚于该日的最新版本，项目特例优先，出厂初值生效日为空、排最后
+     * （写法同 {@link #findTaxRateVersion}）。草案、驳回、撤回的不取；没有返回 null（＝开票项目未配置）。
+     */
+    public InvoiceSubjectRule findRule(String projectId, String sourceKey, LocalDate date) {
         String sql = """
-                SELECT income_type, revenue_stream, invoice_item_name, tax_category,
+                SELECT source_key, income_type, revenue_stream, invoice_item_name, tax_category,
                        evidence_required, invoiceable
                   FROM invoice_subject_rules
-                 WHERE income_type = :income_type AND status = 'active'
+                 WHERE source_key = :source_key AND status = 'active' AND NOT is_draft
+                   AND (effective_from IS NULL OR effective_from <= :date)
                    AND (project_id = :project_id OR project_id IS NULL)
-                 ORDER BY (project_id IS NOT NULL) DESC
+                 ORDER BY (project_id IS NOT NULL) DESC, effective_from DESC NULLS LAST
                  LIMIT 1
                 """;
         var params = new MapSqlParameterSource()
                 .addValue("project_id", projectId)
-                .addValue("income_type", incomeType);
+                .addValue("source_key", sourceKey)
+                .addValue("date", date);
         return jdbcTemplate.query(sql, params, rs -> rs.next()
-                ? new InvoiceSubjectRule(rs.getString("income_type"), rs.getString("revenue_stream"),
+                ? new InvoiceSubjectRule(rs.getString("source_key"), rs.getString("income_type"), rs.getString("revenue_stream"),
                         rs.getString("invoice_item_name"), rs.getString("tax_category"),
                         rs.getString("evidence_required"), rs.getBoolean("invoiceable"))
                 : null);
-    }
-
-    public List<InvoiceSubjectRule> listRules(String projectId) {
-        String sql = """
-                SELECT DISTINCT ON (income_type)
-                       income_type, revenue_stream, invoice_item_name, tax_category,
-                       evidence_required, invoiceable
-                  FROM invoice_subject_rules
-                 WHERE status = 'active' AND (project_id = :project_id OR project_id IS NULL)
-                 ORDER BY income_type, (project_id IS NOT NULL) DESC
-                """;
-        var params = new MapSqlParameterSource().addValue("project_id", projectId);
-        return jdbcTemplate.query(sql, params, (rs, i) -> new InvoiceSubjectRule(
-                rs.getString("income_type"), rs.getString("revenue_stream"),
-                rs.getString("invoice_item_name"), rs.getString("tax_category"),
-                rs.getString("evidence_required"), rs.getBoolean("invoiceable")));
     }
 
     // ------------------------------------------------------------------
@@ -142,7 +156,7 @@ public class JdbcSettlementInvoiceRepository {
      */
     public TaxRate findTaxRateVersion(String entityId, String incomeType, String taxType, LocalDate date) {
         String sql = """
-                SELECT id, applicable, rate_bps, effective_from FROM settlement_tax_configs
+                SELECT id, applicable, rate_bps, rounding_mode, effective_from FROM settlement_tax_configs
                  WHERE income_type = :income_type AND tax_type = :tax_type
                    AND status = 'active' AND is_draft = FALSE
                    AND (effective_from IS NULL OR effective_from <= :date)
@@ -156,7 +170,7 @@ public class JdbcSettlementInvoiceRepository {
                 .addValue("tax_type", taxType)
                 .addValue("date", date);
         return jdbcTemplate.query(sql, params, rs -> rs.next()
-                ? new TaxRate(rs.getString("id"), rs.getBoolean("applicable"), rs.getInt("rate_bps"),
+                ? new TaxRate(rs.getString("id"), rs.getBoolean("applicable"), rs.getInt("rate_bps"), rs.getString("rounding_mode"),
                         rs.getObject("effective_from", LocalDate.class))
                 : null);
     }
@@ -186,7 +200,10 @@ public class JdbcSettlementInvoiceRepository {
                 : null);
     }
 
-    /** 该结算单的各酒吧分账行(仅未冲正行进清单);第十八批 DH 段 E1-R13 二:应开额扣本单待红冲的追溯追收({@link #MERCHANT_RETRO_DEDUCTION})。 */
+    /**
+     * 该结算单的各酒吧分账行(仅未冲正行进清单);第十八批 DH 段 E1-R13 二:应开额扣本单待红冲的追溯追收({@link #MERCHANT_RETRO_DEDUCTION});
+     * 第十八批 DN 段 502-R1 起另扣以本单为原月、已过账且净额为负的撤销追收。
+     */
     public List<BillMerchantShare> listMerchantShares(String billId) {
         String sql = """
                 SELECT i.id, i.merchant_id, i.final_amount_cent - COALESCE(d.deduct_cent, 0) AS final_amount_cent,
@@ -288,15 +305,16 @@ public class JdbcSettlementInvoiceRepository {
     // 额度:已开票额(占额状态合计)——服务层用它算「应开 − 已开」
     // ------------------------------------------------------------------
 
-    public long sumOpenAmountCent(String billId, String incomeType, String settlementItemId) {
+    /** 694-R1：结算单来源的已开额按（结算单、来源键、分账行）算，同 {@code uq_sii_source_open}；规则改了收入类型也不重复生成。 */
+    public long sumOpenAmountCent(String billId, String sourceKey, String settlementItemId) {
         String sql = """
                 SELECT COALESCE(SUM(amount_cent), 0) FROM settlement_invoice_items
-                 WHERE bill_id = :bill_id AND income_type = :income_type
+                 WHERE bill_id = :bill_id AND source_key = :source_key
                    AND COALESCE(settlement_item_id, :bill_level) = COALESCE(:item_id, :bill_level)
                    AND status IN """ + OPEN_STATUSES;
         var params = new MapSqlParameterSource()
                 .addValue("bill_id", billId)
-                .addValue("income_type", incomeType)
+                .addValue("source_key", sourceKey)
                 .addValue("item_id", settlementItemId)
                 .addValue("bill_level", BILL_LEVEL_KEY);
         Long v = jdbcTemplate.queryForObject(sql, params, Long.class);
@@ -357,14 +375,14 @@ public class JdbcSettlementInvoiceRepository {
                     amount_cent, vat_rate_bps, vat_amount_cent,
                     cultural_fee_applicable, cultural_fee_rate_bps, cultural_fee_cent,
                     status, remark, created_by, updated_by, points_bill_id, buyer_entity_id, buyer_merchant_id, ar_ap_item_id,
-                    ledger_source, ledger_group_key
+                    ledger_source, ledger_group_key, source_key
                 ) VALUES (
                     :id, :bill_id, :settlement_item_id, :project_id, :period_start, :period_end, :income_type,
                     :subject_entity_id, :subject_name, :invoice_item_name, :tax_category, :evidence_required,
                     :amount_cent, :vat_rate_bps, :vat_amount_cent,
                     :cultural_fee_applicable, :cultural_fee_rate_bps, :cultural_fee_cent,
                     :status, :remark, :actor, :actor, :points_bill_id, :buyer_entity_id, :buyer_merchant_id, :ar_ap_item_id,
-                    :ledger_source, :ledger_group_key
+                    :ledger_source, :ledger_group_key, :source_key
                 )
                 """;
         jdbcTemplate.update(sql, new MapSqlParameterSource()
@@ -394,7 +412,8 @@ public class JdbcSettlementInvoiceRepository {
                 .addValue("buyer_merchant_id", item.buyerMerchantId())
                 .addValue("ar_ap_item_id", item.arApItemId())
                 .addValue("ledger_source", item.ledgerSource())
-                .addValue("ledger_group_key", item.ledgerGroupKey()));
+                .addValue("ledger_group_key", item.ledgerGroupKey())
+                .addValue("source_key", item.sourceKey()));
     }
 
     public String findStatus(String itemId) {
@@ -403,18 +422,27 @@ public class JdbcSettlementInvoiceRepository {
                 rs -> rs.next() ? rs.getString("status") : null);
     }
 
-    public int updateStatus(String itemId, String status, String invoiceNo, String remark, String actorId) {
+    /** 第十八批 DN 段 696-R1:流转到已开票时存实际开票金额、税额,流转到已红冲时存红字发票号、红冲金额、税额;其余流转不动这五列。 */
+    public int updateStatus(String itemId, SettlementInvoiceService.StatusChangeRequest request, String actorId) {
         String sql = """
                 UPDATE settlement_invoice_items
                    SET status = :status,
                        invoice_no = COALESCE(:invoice_no, invoice_no),
                        remark = COALESCE(:remark, remark),
+                       actual_amount_cent = CASE WHEN :status = 'issued' THEN CAST(:actual_amount AS BIGINT) ELSE actual_amount_cent END,
+                       actual_tax_cent = CASE WHEN :status = 'issued' THEN CAST(:actual_tax AS BIGINT) ELSE actual_tax_cent END,
+                       red_invoice_no = CASE WHEN :status = 'reversed' THEN CAST(:red_invoice_no AS VARCHAR) ELSE red_invoice_no END,
+                       reversed_amount_cent = CASE WHEN :status = 'reversed' THEN CAST(:reversed_amount AS BIGINT) ELSE reversed_amount_cent END,
+                       reversed_tax_cent = CASE WHEN :status = 'reversed' THEN CAST(:reversed_tax AS BIGINT) ELSE reversed_tax_cent END,
                        updated_by = :actor, updated_at = now()
                  WHERE id = :id
                 """;
         return jdbcTemplate.update(sql, new MapSqlParameterSource()
-                .addValue("id", itemId).addValue("status", status)
-                .addValue("invoice_no", invoiceNo).addValue("remark", remark)
+                .addValue("id", itemId).addValue("status", request.status())
+                .addValue("invoice_no", request.invoiceNo()).addValue("remark", request.remark())
+                .addValue("actual_amount", request.actualAmountCent()).addValue("actual_tax", request.actualTaxCent())
+                .addValue("red_invoice_no", request.redInvoiceNo()).addValue("reversed_amount", request.reversedAmountCent())
+                .addValue("reversed_tax", request.reversedTaxCent())
                 .addValue("actor", actorId));
     }
 
@@ -445,7 +473,11 @@ public class JdbcSettlementInvoiceRepository {
                        cultural_fee_applicable, cultural_fee_rate_bps, cultural_fee_cent,
                        status, invoice_no, remark, points_bill_id, buyer_entity_id,
                        (SELECT be.entity_name FROM business_entities be WHERE be.id = buyer_entity_id) AS buyer_name, ar_ap_item_id,
-                       ledger_source
+                       ledger_source, source_key,
+                       actual_amount_cent, actual_tax_cent, actual_amount_cent - amount_cent AS amount_difference_cent,
+                       actual_tax_cent - vat_amount_cent AS tax_difference_cent, red_invoice_no, reversed_amount_cent, reversed_tax_cent,
+                       (SELECT c.requested_by FROM settlement_invoice_corrections c
+                         WHERE c.item_id = settlement_invoice_items.id AND c.status = 'pending_approval') AS pending_correction_by
                   FROM settlement_invoice_items
                 """ + LIST_FILTER + com.complex.platform.access.AuditDataWindow.andPeriod("period_start", "period_end") // 372-S3-R3：外审数据时段按开票期间整段
                 + SettlementProjectScope.and("project_id", ISSUED_AT, projects) // 第十八批 DD 段 458-R2：按可触及的综合体收窄（null＝不收窄）；458-R3：平台单生成的行按出单那刻判
@@ -467,7 +499,11 @@ public class JdbcSettlementInvoiceRepository {
                         rs.getLong("cultural_fee_cent"), rs.getString("status"),
                         rs.getString("invoice_no"), rs.getString("remark"), rs.getString("points_bill_id"),
                         rs.getString("buyer_entity_id"), rs.getString("buyer_name"), rs.getString("ar_ap_item_id"),
-                        rs.getString("ledger_source")));
+                        rs.getString("ledger_source"), rs.getString("source_key"),
+                        rs.getObject("actual_amount_cent", Long.class), rs.getObject("actual_tax_cent", Long.class),
+                        rs.getObject("amount_difference_cent", Long.class), rs.getObject("tax_difference_cent", Long.class),
+                        rs.getString("red_invoice_no"), rs.getObject("reversed_amount_cent", Long.class),
+                        rs.getObject("reversed_tax_cent", Long.class), rs.getString("pending_correction_by")));
     }
 
     public long count(String projectId, LocalDate periodStart, String subjectEntityId, String status, java.util.Set<String> projects) {
@@ -506,30 +542,41 @@ public class JdbcSettlementInvoiceRepository {
      * 只会在结算单重跑(退款/冲正致金额下调)后出现;业务 HTML 要求「退款后先红冲再重开」。
      * 第十八批 AZ 段 290-R1:单头级行的应开额按收入类型取——ticket 取门票综合服务费两支合计,game、show、catering、retail 取该业态份额行三列之和;
      * 290-R2:传媒演出结算行(ar_ap_item_id 非空)的应开额＝该台账行加回指它的冲正行(调整后原行为 0)。
-     * 第十八批 BU 段 374-R1:台账来源月度组行(ledger_group_key 非空)的应开额＝该组台账现值({@link JdbcLedgerInvoiceRepository#GROUPS_SQL}),为负按 0。
+     * 第十八批 BU 段 374-R1:台账来源月度组行(ledger_group_key 非空)的应开额＝该组应开额({@link JdbcLedgerInvoiceRepository#GROUPS_SQL}),为负按 0;
+     * 第十八批 DN 段第 617 条 617-R1 起该组应开额＝账面应得与已收取小。
      * 第十八批 DH 段第 395 条 E1-R13 二(追-63):分账明细与业态份额行的应开额同 {@link #listMerchantShares}、{@link #listFormatShares} 扣待红冲的追溯追收,
      * 另带本行扣掉的追溯应退额、执行月与原月(retro_cent、retro_months、original_month)供页面写说明;其余行这三列为空。
+     * 第十八批 DN 段第 694 条 694-R1:结算单来源按来源键成组(门票综合服务费 ticket_service_fee、业态份额 pass_format_share:业态),同组前后两行
+     * 收入类型不同也不拆组;三支都显示组内 MIN(income_type),开票项目未配置的行为空。
+     * 第十八批 DN 段第 533 条 533-R1(追-63;BSM:1750「退款后先红冲再重开」;JDN2-10):三支都另带 issued_cent(其中已开票的,只有它要红冲,待开票、开票中的
+     * 作废即可)、recovery_cent／recovery_months、refund_cent／refund_months(台账组的撤销追收与成功退款额及执行月)、ledger_source、project_id、
+     * biz_merchant_id(换营业月用),台账组与传媒演出结算行的追溯应退额、执行月与原月也带出,供 {@link SettlementInvoiceService} 写超开原因。
+     * 第十八批 DN 段第 502 条 502-R1(追-63;JDN-25、JDN-26):分账明细行的扣额拆成追溯应退(retro_cent／retro_months)与已过账撤销追收
+     * (recovery_cent／recovery_months,执行月为追收明细所在单的月)两部分,分开写各多少。
      */
     public List<OverIssuedRow> listOverIssued(String projectId, LocalDate periodStart, java.util.Set<String> projects) {
         String sql = """
                 SELECT * FROM (
-                    SELECT s.bill_id, s.income_type, s.settlement_item_id,
+                    SELECT s.bill_id, MIN(s.income_type) AS income_type, s.settlement_item_id,
                            MIN(s.subject_name) AS subject_name,
-                           COALESCE(i.final_amount_cent - COALESCE(d.deduct_cent, 0), CASE WHEN s.income_type = 'ticket'
+                           COALESCE(i.final_amount_cent - COALESCE(d.deduct_cent, 0), CASE WHEN s.source_key = 'ticket_service_fee'
                                    THEN b.comp_service_fee_pooled_cent + b.comp_service_fee_exclusive_cent
                                    ELSE COALESCE(""" + FORMAT_DUE + " - " + FORMAT_RETRO_DEDUCT + """
                                                  , 0) END) AS due_amount_cent,
                            SUM(s.amount_cent) AS open_amount_cent,
-                           COALESCE(d.deduct_cent, """ + FORMAT_RETRO_DEDUCT + """
-                                   ) AS retro_cent, COALESCE(d.exec_months, r.exec_months) AS retro_months, b.period_start AS original_month
+                           COALESCE(d.retro_deduct_cent, """ + FORMAT_RETRO_DEDUCT + """
+                                   ) AS retro_cent, COALESCE(d.exec_months, r.exec_months) AS retro_months, b.period_start AS original_month,
+                           SUM(CASE WHEN s.status = 'issued' THEN s.amount_cent ELSE 0 END) AS issued_cent,
+                           COALESCE(d.deduct_cent - d.retro_deduct_cent, 0) AS recovery_cent, d.recovery_months AS recovery_months,
+                           0::bigint AS refund_cent, NULL::text AS refund_months, NULL::varchar AS ledger_source,
+                           NULL::varchar AS project_id, NULL::varchar AS biz_merchant_id
                       FROM settlement_invoice_items s
                       JOIN settlement_bills b ON b.id = s.bill_id
                       LEFT JOIN settlement_items i ON i.id = s.settlement_item_id
                       LEFT JOIN (""" + MERCHANT_RETRO_DEDUCTION + """
                            ) d ON d.item_id = s.settlement_item_id
                       LEFT JOIN settlement_bill_format_shares f ON f.bill_id = s.bill_id AND s.settlement_item_id IS NULL
-                           AND f.business_format = CASE s.income_type WHEN 'game' THEN 'amusement' WHEN 'show' THEN 'media'
-                                                                      ELSE s.income_type END
+                           AND s.source_key = 'pass_format_share:' || f.business_format
                       LEFT JOIN (""" + FORMAT_RETRO_RECOVERY + """
                            ) r ON r.bill_id = f.bill_id AND r.business_format = f.business_format
                      WHERE s.status IN ('pending','issuing','issued')
@@ -537,14 +584,15 @@ public class JdbcSettlementInvoiceRepository {
                        AND (CAST(:period_start AS DATE) IS NULL OR s.period_start = CAST(:period_start AS DATE))
                     """ + com.complex.platform.access.AuditDataWindow.andPeriod("s.period_start", "s.period_end") // 580-R1：s. 前缀，结算单 b 也有 period_start
                     + SettlementProjectScope.and("s.project_id", "b.created_at", projects) + """
-                     GROUP BY s.bill_id, s.income_type, s.settlement_item_id,
+                     GROUP BY s.bill_id, s.source_key, s.settlement_item_id,
                               i.final_amount_cent, b.comp_service_fee_pooled_cent, b.comp_service_fee_exclusive_cent,
                               f.inter_entity_net_cent, f.recovery_net_cent, f.unverified_net_cent, d.deduct_cent, d.exec_months, r.cent,
-                              r.exec_months, b.period_start
+                              r.exec_months, b.period_start, d.retro_deduct_cent, d.recovery_months
                     UNION ALL
-                    SELECT NULL, s.income_type, NULL, MIN(s.subject_name),
+                    SELECT NULL, MIN(s.income_type), NULL, MIN(s.subject_name),
                            a.amount_cent + COALESCE((SELECT SUM(r.amount_cent) FROM ar_ap_items r WHERE r.origin_item_id = a.id), 0),
-                           SUM(s.amount_cent), NULL, NULL, NULL
+                           SUM(s.amount_cent), 0, NULL, MIN(s.period_start), SUM(CASE WHEN s.status = 'issued' THEN s.amount_cent ELSE 0 END),
+                           0, NULL, 0, NULL, 'media_performance_settlement', NULL, NULL
                       FROM settlement_invoice_items s
                       JOIN ar_ap_items a ON a.id = s.ar_ap_item_id
                      WHERE s.status IN ('pending','issuing','issued')
@@ -552,9 +600,11 @@ public class JdbcSettlementInvoiceRepository {
                        AND (CAST(:period_start AS DATE) IS NULL OR s.period_start = CAST(:period_start AS DATE))
                     """ + com.complex.platform.access.AuditDataWindow.andPeriod("s.period_start", "s.period_end") // 580-R1
                     + SettlementProjectScope.and("s.project_id", projects) + """
-                     GROUP BY s.income_type, a.id, a.amount_cent
+                     GROUP BY a.id, a.amount_cent
                     UNION ALL
-                    SELECT NULL, s.income_type, NULL, MIN(s.subject_name), GREATEST(g.due_cent, 0), SUM(s.amount_cent), NULL, NULL, NULL
+                    SELECT NULL, MIN(s.income_type), NULL, MIN(s.subject_name), GREATEST(g.due_cent, 0), SUM(s.amount_cent), g.cut_retro_cent,
+                           g.cut_retro_months, g.period_start, SUM(CASE WHEN s.status = 'issued' THEN s.amount_cent ELSE 0 END), g.cut_recovery_cent,
+                           g.cut_recovery_months, g.cut_refund_cent, g.cut_refund_months, g.ledger_source, g.project_id, g.biz_merchant_id
                       FROM settlement_invoice_items s
                       JOIN (""" + JdbcLedgerInvoiceRepository.GROUPS_SQL + """
                       ) g ON g.group_key = s.ledger_group_key
@@ -563,7 +613,8 @@ public class JdbcSettlementInvoiceRepository {
                        AND (CAST(:period_start AS DATE) IS NULL OR s.period_start = CAST(:period_start AS DATE))
                     """ + com.complex.platform.access.AuditDataWindow.andPeriod("s.period_start", "s.period_end") // 580-R1
                     + SettlementProjectScope.and("s.project_id", projects) + """
-                     GROUP BY s.income_type, g.group_key, g.due_cent
+                     GROUP BY g.group_key, g.due_cent, g.cut_retro_cent, g.cut_retro_months, g.period_start, g.cut_recovery_cent,
+                              g.cut_recovery_months, g.cut_refund_cent, g.cut_refund_months, g.ledger_source, g.project_id, g.biz_merchant_id
                 ) t
                  WHERE open_amount_cent > due_amount_cent
                  ORDER BY bill_id NULLS LAST, income_type
@@ -575,7 +626,9 @@ public class JdbcSettlementInvoiceRepository {
         return jdbcTemplate.query(sql, params, (rs, i) -> new OverIssuedRow(
                 rs.getString("bill_id"), rs.getString("income_type"), rs.getString("settlement_item_id"),
                 rs.getString("subject_name"), rs.getLong("due_amount_cent"), rs.getLong("open_amount_cent"),
-                rs.getLong("retro_cent"), rs.getString("retro_months"), rs.getObject("original_month", LocalDate.class)));
+                rs.getLong("retro_cent"), rs.getString("retro_months"), rs.getObject("original_month", LocalDate.class), rs.getLong("issued_cent"),
+                rs.getLong("recovery_cent"), rs.getString("recovery_months"), rs.getLong("refund_cent"), rs.getString("refund_months"),
+                rs.getString("ledger_source"), rs.getString("project_id"), rs.getString("biz_merchant_id")));
     }
 
     private static MapSqlParameterSource filterParams(String projectId, LocalDate periodStart,
@@ -592,12 +645,15 @@ public class JdbcSettlementInvoiceRepository {
     // 投影
     // ------------------------------------------------------------------
 
-    /** 税率版本(settlement_tax_configs 一行):applicable 有没有这笔费用;rateBps 万分比;effectiveFrom 为空=出厂种子、自始有效。 */
-    public record TaxRate(String id, boolean applicable, int rateBps, LocalDate effectiveFrom) {
+    /**
+     * 税率版本(settlement_tax_configs 一行):applicable 有没有这笔费用;rateBps 万分比;roundingMode 该版本涉税金额舍入方式(695-R1,HALF_UP/DOWN/UP,
+     * 即 java.math.RoundingMode 同名常量);effectiveFrom 为空=出厂种子、自始有效。
+     */
+    public record TaxRate(String id, boolean applicable, int rateBps, String roundingMode, LocalDate effectiveFrom) {
     }
 
-    /** 开票映射规则(invoice_subject_rules 一行)。 */
-    public record InvoiceSubjectRule(String incomeType, String revenueStream, String invoiceItemName,
+    /** 开票规则(invoice_subject_rules 一行;694-R1 按来源键取,incomeType 等为空即开票项目未配置)。 */
+    public record InvoiceSubjectRule(String sourceKey, String incomeType, String revenueStream, String invoiceItemName,
             String taxCategory, String evidenceRequired, boolean invoiceable) {
     }
 
@@ -626,7 +682,13 @@ public class JdbcSettlementInvoiceRepository {
             // 第十八批 AZ 段 290-R2：传媒演出结算行的来源台账行；其余为 null。
             String arApItemId,
             // 第十八批 BU 段 374-R1：台账来源月度组行的来源类型（响应键 ledger_source）；其余为 null。
-            String ledgerSource) {
+            String ledgerSource,
+            // 第十八批 DN 段 694-R1：往来来源键（响应键 source_key），取开票规则用；invoiceItemName、incomeType 为空即开票项目未配置。
+            String sourceKey,
+            // 第十八批 DN 段第 696 条 696-R1（PGM:302；JDN2-27、JDN2-35、JDN2-36）：开票平台开出的实际开票金额、实际税额，与清单金额、系统计算税额之差
+            // （实际−清单，未登记为空，只显示）；红字发票号、红冲金额、红冲税额（负数）；该行待审批改正申请的申请人（没有为空）。
+            Long actualAmountCent, Long actualTaxCent, Long amountDifferenceCent, Long taxDifferenceCent,
+            String redInvoiceNo, Long reversedAmountCent, Long reversedTaxCent, String pendingCorrectionBy) {
     }
 
     /** FS-022-R1：开票所需的积分月账单事实（收款方＝开票主体，合同销售方＝购方，已收额取应收应付台账）。 */
@@ -639,8 +701,15 @@ public class JdbcSettlementInvoiceRepository {
             long amountCent, long vatAmountCent, long culturalFeeCent) {
     }
 
-    /** 已超开一行(已开额 > 应开额),须先红冲再重开;retroCent、retroMonths、originalMonth 为其中追溯应退额、执行月(逗号分隔 YYYY-MM)与原月(E1-R13 二)。 */
+    /**
+     * 已超开一行(已开额 > 应开额);retroCent、retroMonths、originalMonth 为其中追溯应退额、执行月(逗号分隔 YYYY-MM)与原月(E1-R13 二)。
+     * 533-R1:issuedCent 为其中已开票的(超过应开额才要先红冲);recoveryCent／recoveryMonths、refundCent／refundMonths 为台账组的撤销追收与成功退款额及
+     * 执行月(YYYY-MM 或「@纪元秒」),502-R1 起分账明细行为已过账撤销追收回扣本行的部分及其执行月;ledgerSource 为台账来源(结算单行为空)；
+     * projectId、bizMerchantId 供把时刻换成营业月。
+     */
     public record OverIssuedRow(String billId, String incomeType, String settlementItemId, String subjectName,
-            long dueAmountCent, long openAmountCent, long retroCent, String retroMonths, LocalDate originalMonth) {
+            long dueAmountCent, long openAmountCent, long retroCent, String retroMonths, LocalDate originalMonth, long issuedCent,
+            long recoveryCent, String recoveryMonths, long refundCent, String refundMonths, String ledgerSource, String projectId,
+            String bizMerchantId) {
     }
 }

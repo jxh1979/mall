@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.48
+// 文件版本：V0.49
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -205,6 +205,9 @@ public class SupervisorReviewService {
                     List.of("reason"), "active", "one_level_up"),
             // 第十八批 CT 段第 424 条（第十八批裁决 105 A4「办理人填理由、本店主管（直接上级）批准后撤销该笔」）：柜台充值撤销由申请人的直接上级复核。
             new SupervisorReviewPolicyRecord("stored_value_counter_topup_reversal", "customer.stored_value.counter_topup_reversal", 0, 1, true,
+                    List.of("reason"), "active", "one_level_up"),
+            // 第十八批 DN 段第 696 条（控制席判定第 4 点，JDN2-36；规矩 53「办理人填理由、直接上级批准」、规矩 14）：开票登记改正由申请人的直接上级复核。
+            new SupervisorReviewPolicyRecord("settlement_invoice_registration_correction", "settlement.invoice.registration_correction", 0, 1, true,
                     List.of("reason"), "active", "one_level_up"),
             // HP-P01（BSM L1438「免费放行和减免须经物业主管审批」）：恒阻断；最终审批人须经角色持有停车减免审批权限（物业主管）。
             new SupervisorReviewPolicyRecord("parking_release_waive", "parking.release.waive", 0, 1, true,
