@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.finance.FinanceService;
@@ -242,6 +242,9 @@ public class TicketDistributionSettlementService {
         //   执行当月（冲回当月）的实付一笔调整，预扣不动；重跑按申请整组替换、幂等。
         giftRetroVariance.replaceInternalPricePaid(actualBillId, projectId, month, calc.bill().giftBeneficiaryEntityId(),
                 internalPriceRetro.giftPaidByApplication(projectId, month));
+        // 第十八批 DO 段第 524 条 524-R1（FS-021 裁决 4「单独列追收、按原月重算」；已-9「自动冲回」）：原月已结付后本窗撤销核销或退票，
+        //   按原月重算的赠付预扣与实付之差记进本单预扣实付表的追收行，原月行不改；重跑按原月与规则整组替换、幂等。
+        giftRetroVariance.replaceRecovery(actualBillId, projectId, month, calc.bill().giftBeneficiaryEntityId(), recoveries.giftDiffs());
         return actualBillId;
     }
 
@@ -296,15 +299,25 @@ public class TicketDistributionSettlementService {
      * FS-021-R2：本窗内被撤销核销所属的原月（已结付），以原月口径两次重算——只含早于本窗的撤销 vs 再含本窗的撤销——之差，
      * 逐家形成追收：单店（专属直付）即该次核销原结付金额，分池即原月剔除该次核销后各家应得的变化。原月账单与已付款不回改。
      * 第十八批 AI 段 214-R1（BSM:804「再冲回域间份额」）：同两次重算另比游乐、传媒、餐饮、零售业态行的域间份额与按内部结算价应直付额，按业态记追收。
+     * 第十八批 DO 段第 524 条 524-R1：同两次重算另比赠付预扣与实付（按规则），供本单预扣实付表追收行（追溯部分另由追溯冲回行冲，追-55）。
      */
     private Recoveries recoveries(String projectId, Instant windowStart, Instant windowEnd) {
         java.util.LinkedHashMap<String, RecoveryCalc> out = new java.util.LinkedHashMap<>();
         // 业态 → {域间份额之差, 应直付额之差}
         java.util.Map<String, long[]> formatDiffs = new java.util.LinkedHashMap<>();
+        // 「原月|规则」→ {赠付预扣之差, 赠付实付之差}
+        java.util.Map<String, long[]> giftDiffs = new java.util.TreeMap<>();
         for (YearMonth original : originalMonths(projectId, windowStart, windowEnd)) {
             String originalBillId = repository.findBillId(projectId, original.atDay(1), original.atEndOfMonth());
             MonthCalc beforeCalc = compute(projectId, original, windowStart, null);
             MonthCalc afterCalc = compute(projectId, original, windowEnd, null);
+            for (int sign : new int[] {1, -1}) {
+                for (VarianceTarget t : (sign > 0 ? afterCalc : beforeCalc).giftVariance().targets()) {
+                    long[] d = giftDiffs.computeIfAbsent(original + "|" + t.configId(), k -> new long[2]);
+                    d[0] += sign * t.accruedCostCent();
+                    d[1] += sign * t.actualPaidCent();
+                }
+            }
             java.util.LinkedHashSet<String> formats = new java.util.LinkedHashSet<>(beforeCalc.formatShares().keySet());
             formats.addAll(afterCalc.formatShares().keySet());
             for (String format : formats) {
@@ -334,7 +347,8 @@ public class TicketDistributionSettlementService {
             }
         }
         formatDiffs.values().removeIf(d -> d[0] == 0L && d[1] == 0L);
-        return new Recoveries(new ArrayList<>(out.values()), formatDiffs);
+        giftDiffs.values().removeIf(d -> d[0] == 0L && d[1] == 0L);
+        return new Recoveries(new ArrayList<>(out.values()), formatDiffs, giftDiffs);
     }
 
     /**
@@ -497,10 +511,10 @@ public class TicketDistributionSettlementService {
         // ①b S7 赠付差额结算(ENUM L52「该笔预扣归娱乐平台公司，预扣数与日后实付数的差额也留在娱乐平台公司」):
         //    同一事务、同一月窗,按「项目 × 规则(pass_gift_cost_configs)」结出 差额 V = 预扣 G − 实付 A。
         //    G = 本月进池计提净额(按计提行快照的规则 id 分组) + 本月有池快照各份按快照规则 id 均分的 G;
-        //    A = ar_ap_items(pass_drink_settlement) 对冲净额(月窗/项目/票种锚点取该核销的结算事实行,票种再走与计提同一个
-        //    findPassGiftCostConfig 归到规则)＋零元专属直付(平台出资的餐饮、零售赠送)按内部结算价直付的核销与冲正额(216-R1)。
+        //    A = ar_ap_items(pass_drink_settlement) 对冲净额(月窗/项目/父票锚点取该核销的结算事实行,523-R1 按该票池快照在兑付那一刻
+        //    的规则版本归,与预扣同一版;没快照归出厂规则)＋零元专属直付(平台出资的餐饮、零售赠送)按内部结算价直付的核销与冲正额(216-R1)。
         //    处理规则只剩 platform_absorb:差额留娱乐平台公司仅留痕(ENUM L52;18B 复核后裁决第 11 条)。
-        GiftVarianceCalc giftVariance = settleGiftVariance(projectId, windowStart, windowEnd, recoveryCutoff,
+        GiftVarianceCalc giftVariance = settleGiftVariance(projectId, windowStart, windowEnd, recoveryCutoff, retroCutoff,
                 pooledGiftCost + units.giftCostCent(), units.giftCostByConfig());
 
         // ② 赠酒成本不在此扣(D5,2026-07-21 用户拍板删):通票免费酒水由 bar 域 BarGiftConsumer 每次核销按【内部结算价】
@@ -1060,8 +1074,10 @@ public class TicketDistributionSettlementService {
      * S7 赠付差额结算(HTML:962):按「项目 × 规则」结出 当期差额 V = 预扣 G − 实付 A。
      *
      * <p><b>G 按规则</b>:计提行落库时快照的 gift_cost_config_id 分组(冲正行沿用原行规则 id,净额天然正确);
-     * <b>A 按规则</b>:兑付行按其核销的票种走与计提<b>同一个</b> {@code findPassGiftCostConfig} 归到规则——
-     * 预扣关闭(整额 0,无计提行)时兑付照样归到该规则,差额为负 = 平台没预扣却真金白银付了出去,财务必须看见。
+     * <b>A 按规则</b>(第十八批 DO 段第 523 条 523-R1;操作员 2026-12-01「所有的审批当然是遵从这个审批版本对应的那个时间的呀」;
+     * 追-134「以后入场的归到新版」):兑付行按其父票池快照在兑付那一刻(本次带追溯截止点时取两者较晚,同 {@link #settleUnits} 预扣取版本)
+     * 的规则版本归——与预扣<b>同一版</b>;没快照(不含酒吧入场的票不预扣)或快照没记规则的归出厂规则
+     * {@link PassGiftCostRetroVariance#PAID_CONFIG}。预扣为 0 时兑付照样归到该版,差额为负 = 平台没预扣却真金白银付了出去,财务必须看见。
      *
      * <p>处理规则只剩 platform_absorb(ENUM L52「预扣数与日后实付数的差额也留在娱乐平台公司」;18B 复核后裁决第 11 条下线
      * 结转下期与回补当期可分配池):差额只留痕,不动池。G/A 全为 0 的规则不出行(留痕表零膨胀;K9 逐分不变基线 = 不落任何行)。
@@ -1070,7 +1086,7 @@ public class TicketDistributionSettlementService {
      * 若有 G 落库却没带规则 id,差额表会悄悄少一块,宁可当场拒绝出账。
      */
     private GiftVarianceCalc settleGiftVariance(String projectId,
-                                                Instant windowStart, Instant windowEnd, Instant recoveryCutoff,
+                                                Instant windowStart, Instant windowEnd, Instant recoveryCutoff, Instant retroCutoff,
                                                 long pooledGiftCost, Map<String, Long> unitGiftCostByConfig) {
         List<JdbcSettlementBillRepository.ConfigGiftCost> gRows =
                 repository.aggregateGiftCostByConfig(projectId, windowStart, windowEnd, recoveryCutoff);
@@ -1092,10 +1108,15 @@ public class TicketDistributionSettlementService {
         }
         java.util.LinkedHashMap<String, Long> aByConfig = new java.util.LinkedHashMap<>();
         java.util.LinkedHashMap<String, Long> paidByFormat = new java.util.LinkedHashMap<>();
-        for (var p : repository.aggregateGiftPaid(projectId, windowStart, windowEnd, recoveryCutoff)) {
+        List<JdbcSettlementBillRepository.GiftPaid> paidRows = repository.aggregateGiftPaid(projectId, windowStart, windowEnd, recoveryCutoff);
+        Map<String, JdbcPassPoolRepository.Snapshot> paidSnapshots = passPools.findSnapshots(paidRows.stream()
+                .map(JdbcSettlementBillRepository.GiftPaid::parentTicketId).filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet()));
+        for (var p : paidRows) {
             paidByFormat.merge(p.businessFormat(), p.paidCent(), Long::sum);
-            aByConfig.merge(repository.findPassGiftCostConfig(projectId, p.ticketTypeId()).id(),
-                    p.paidCent(), Long::sum);
+            JdbcPassPoolRepository.Snapshot s = paidSnapshots.get(p.parentTicketId());
+            String configId = s == null ? null : s.asOf(retroCutoff != null && retroCutoff.isAfter(p.at()) ? retroCutoff : p.at()).giftCostConfigId();
+            aByConfig.merge(configId == null ? PassGiftCostRetroVariance.PAID_CONFIG : configId, p.paidCent(), Long::sum);
         }
         java.util.LinkedHashSet<String> configIds = new java.util.LinkedHashSet<>(gByConfig.keySet());
         configIds.addAll(aByConfig.keySet());
@@ -1240,8 +1261,11 @@ public class TicketDistributionSettlementService {
                              List<JdbcPassPoolRepository.UnitResult> unitResults, List<ItemCalc> resumeItems) {
     }
 
-    /** FS-021-R2 追收明细与第十八批 AI 段 214-R1 业态追收（业态 → {域间份额之差, 应直付额之差}）。 */
-    private record Recoveries(List<RecoveryCalc> items, java.util.Map<String, long[]> formatDiffs) {
+    /**
+     * FS-021-R2 追收明细与第十八批 AI 段 214-R1 业态追收（业态 → {域间份额之差, 应直付额之差}）；
+     * 第十八批 DO 段第 524 条 524-R1 赠付追收（「原月|规则」→ {赠付预扣之差, 赠付实付之差}）。
+     */
+    private record Recoveries(List<RecoveryCalc> items, java.util.Map<String, long[]> formatDiffs, java.util.Map<String, long[]> giftDiffs) {
     }
 
     /** FS-021-R2 追收明细：某家某支的追收合计（负＝向该家追回）及按原月结算单拆分。 */

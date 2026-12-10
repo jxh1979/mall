@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import java.util.List;
 
@@ -109,21 +109,23 @@ public final class SettlementConfigWriteRequests {
 
     /**
      * S6(V373)pass_gift_cost_configs:赠送权益预估成本预扣规则。范围=项目 × 票种(留空=该层通用)。
-     * predeductMode 二选一:by_item 按件计(票面各权益数量 × 内部结算价之和,ticketGiftAmountCent 必须留空)/
+     * predeductMode 二选一:by_item 按件计(票面各权益数量 × 可用次数 × 内部结算价之和,第 520 条;ticketGiftAmountCent 必须留空)/
      * by_ticket_amount 按票计(该票种赠送部分售价整额,ticketGiftAmountCent 必填 ≥0,0=预扣关闭态)。
-     * monthlyCapAmountCent 留空=不封顶;varianceHandling 只收 platform_absorb(留空同义:差额留娱乐平台公司;
+     * varianceHandling 只收 platform_absorb(留空同义:差额留娱乐平台公司;
      * 18B 复核后裁决第 11 条下线结转下期与回补当期可分配池)。
+     * 第十八批 DO 段第 521 条 521-R1（追-143「追溯不套，格子删掉，登记」；第十八批第 11 条「相关选项与说明一起删掉」）：不再有每月封顶，
+     * 旧请求多带 monthly_cap_amount_cent 照默认忽略、不落库不留痕。
      * 第十八批 DH 段第 395 条 E1-GC-R5（追-136「补上下限」）：按票计另收赠送整额下限 ticketGiftAmountMinCent、上限 ticketGiftAmountMaxCent（分，
      * 三项同填、0 ≤ 下限 ≤ 整额 ≤ 上限）；按件计两项留空。
      */
     public record PassGiftCostRequest(String idempotencyKey, String projectId, String ticketTypeId,
                                       String predeductMode, Long ticketGiftAmountCent,
-                                      Long monthlyCapAmountCent, String varianceHandling, String effectiveFrom,
+                                      String varianceHandling, String effectiveFrom,
                                       Long ticketGiftAmountMinCent, Long ticketGiftAmountMaxCent) {
         /** 不带上下限（按件计；测试夹具沿用）。 */
         public PassGiftCostRequest(String idempotencyKey, String projectId, String ticketTypeId, String predeductMode,
-                                   Long ticketGiftAmountCent, Long monthlyCapAmountCent, String varianceHandling, String effectiveFrom) {
-            this(idempotencyKey, projectId, ticketTypeId, predeductMode, ticketGiftAmountCent, monthlyCapAmountCent, varianceHandling,
+                                   Long ticketGiftAmountCent, String varianceHandling, String effectiveFrom) {
+            this(idempotencyKey, projectId, ticketTypeId, predeductMode, ticketGiftAmountCent, varianceHandling,
                     effectiveFrom, null, null);
         }
     }

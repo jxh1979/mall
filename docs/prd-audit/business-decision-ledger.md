@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.74
+文档版本：V1.75
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -17983,3 +17983,172 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 业务判断：第一版设计把「券与游乐开什么票目」拿去问操作员被驳回后，第二版 37 个判断全部按 HTML、裁决与已答原则推出（ask 为 0），列给操作员过目（b138-audit/derived-dn-20261210.md）；第三方越界核查另登记第 697～704 条，设计旁见另登记第 705～710 条。
 - 18DN 合并前变基（2026-12-10）：本段自 587363c0 变基到 origin/main 587363c0；合并时 OpenAPI 共 1470 个操作（主干 1465）、info.version V1.42、决策台账 V1.74，Flyway 最新 V860（共 661 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DN 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 32a8f02d6 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8341 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2362；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-10 05:58 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DO 落地位置补记（2026-12-10）：第十八批 DO 段（batch139）按 18DO 设计与控制席判定实现待开发清单第 520、521、522、523、524 条（赠送权益预估成本链：按件计的赠送按每次入场一份算、三次票算 3 杯，出票快照、试算与池不变负闸同口径；不含酒吧入场的票首笔核销不再误扣；赠送规则「每月封顶」一格下线；预扣实付表的实付按该票快照的规则版本归类；原月已结付后撤销核销或退票，在撤销所在月单列追收、结算单加「赠付预扣撤销追收」列）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DO 落地位置补记·控制席判定（2026-12-10）：本段（第十八批 DO 段，batch139）实现队列第 7 段待开发清单第 520、521、522、523、524 条，照设计 b139-audit/d9-do.json（三视角质疑后定稿）；25 个业务判断全部按 HTML、裁决与已答原则推出（b139-audit/d1-do-prep-full.json，ask 为 0，速览 b139-audit/derived-do-20261210.md）。控制席对设计定了：①给用户看的按件计公式四处（结算配置页块说明、预扣模式下拉项、按件计提示正文、SettlementConfigService 平台默认摘要）都补「× 可用次数」，与 PRD、settlementConfigUpsertPassGiftCost 说明同一写法（JDO-06，设计里「配置页提示句不改」作废）；②结算单新列叫「赠付预扣撤销追收」，与同表「赠付预扣」一族，说明写明冲回的实付已含在赠付实付里、本月赠付预扣减赠付实付不等于赠付差额，审阅页原「赠付差额＝赠付预扣减去赠付实付」一句同批改准（JDO-23）；③追收行的实付之差进赠付实付、不进差额与追溯栏，照 18DH SP-Q2 现成放法（JDO-22）；④只撤销入场与赠饮兑付本身被冲正分开写，只撤入场时追收行只有预扣之差（JDO-18）；⑤追溯之后再跨月撤销记两行：追收行只冲入场时那一版的原额，追溯差额由追溯冲回行另冲（追-55、JDO-25），保一条用例守住不重不漏；⑥已核销单次通票走安全例外退款且原月已过账属极端组合，不另设计（JDO-20）；⑦本段新增的经 HTTP 调接口的后端用例一律放 prod 档类走网页登录（18DN 收尾复核因此返工过，本段一开始就照做；设计放在非 prod 档旧类的 HTTP 用例改放 PassGiftCostChainJdbcTests）。设计与判断旁见另登记第 711 条（主体利润赠送兑付跨月不冲，并入第 9 段）。汇总文件由合并前脚本统一重写。
+- 522-R1（不含酒吧入场的票首笔核销误扣赠送权益预估成本）
+  改法：删掉 SettlementSettledConsumer.onSettlementSettled 里核销逐笔计提赠送权益预估成本的那一块（原条件为有父票、无专属商户、售时没进池；按 JdbcSettlementBillRepository.findPassGiftCostConfig 首笔计提整额，再套每月封顶）。结算事实的赠送预估成本恒记 0、不带规则 id。只给它用的 InternalSettlementPriceResolver 注入，以及 JdbcSettlementBillRepository.sumTicketGiftCostCent、sumMonthToDateGiftCost 一并删除（该仓储类超过 1500 行，只删不加）。
+  落地位置：此后预扣只剩一条路——含酒吧入场的通票出票时冻结进池快照（PassPoolSnapshotService.onIssued），月结按份计提（TicketDistributionSettlementService.settleUnits）。不含酒吧入场的票（纯游乐、餐饮等，含不含酒吧入场的跨域组合票，不建快照）不再预扣，改前只有这类票首笔核销误扣一次。事实侧读链（JdbcSettlementBillRepository.aggregateGiftCostByConfig、结算单赠送预估成本列、退票取反）保留，此后恒为 0。综合服务费的父票锁照旧。
+  依据：ENUM:52「第三步仅对酒吧份额继续扣减——先扣赠送权益预估成本……池金额在售票时随订单固化」；追-132「枚举 52 只『对酒吧份额』扣；现在误扣的已登记另改」。
+  测试：
+  - PassGiftCostChainJdbcTests.barlessTicketAccruesNothing：prod 档、网页登录；平台票种特例按票计 500，经结算配置员起草、另一人批准、到日转正；只含游乐入场的票核销后，结算事实不计提，月结预扣实付表里这条规则没有预扣。改前两处都是 500。
+  - SettlementGiftCostS6Tests.byTicketAmount_verificationsNoLongerAccrueGiftCost：改前首笔计提 5900；按件计、冲正复位、每月封顶三例随行为删除。
+  - PassPoolSnapshotJdbcIntegrationTests.comboTicketWithBarGiftButNoBarEntryPutsBarNetIntoUndistributedPool：酒吧业态净额与未分配池从 1288 改为 1788。
+  - SettlementGiftVarianceS7Tests 用到预扣的四例改到池快照上，期望值不变。
+  本条不新增操作、不加迁移（本段的 1 个迁移属于 521-R1、524-R1）。
+- 521-R1（后端，赠送权益预估成本规则「每月封顶」下线）：
+  - 改法：
+    - SettlementConfigWriteRequests.PassGiftCostRequest 删 monthlyCapAmountCent 分量。请求多带 monthly_cap_amount_cent 时按默认忽略：不报错、不落库、不留痕，也不加错误码。
+    - SettlementConfigWriteService.savePassGiftCost 删封顶校验，留痕 settlement.config.pass_gift_cost_configs.updated 的元数据不再带 monthly_cap_amount_cent。
+    - JdbcSettlementConfigWriteRepository.upsertPassGiftCostDraft 不再写 pass_gift_cost_configs.monthly_cap_amount_cent；listPendingConfigDrafts 的 pass_gift_cost 待复核摘要去掉「封顶…分」。
+    - SettlementConfigService.overview 的平台默认摘要去掉「每月封顶」。
+    - JdbcSettlementBillRepository.findPassGiftCostConfig 不再读该列，PassGiftCostConfig 记录删该分量。
+    - 列保留：迁移 V861 加列注释「已下线……不再写入」，照 V557 对 pass_gift_cost_variance_ledger.carried_in_cent 只改注释的先例，V373 的 chk_pgc_cap 不动，不做存量处理（UD-07）。
+    - 门票综合服务费的月度封顶（BSM:755、ENUM:57）不动。
+  - 契约：settlementConfigUpsertPassGiftCost 请求体删 monthly_cap_amount_cent，说明删「可选每月封顶」。
+  - 依据：
+    - 操作员 2026-12-01 答追-143「追溯不套，格子删掉，登记」；
+    - 第十八批裁决第 11 条「配置页和结算审阅页的相关选项与说明一起删掉」；
+    - 三份 HTML 讲赠送权益预估成本时都没有每月封顶，HTML 里的「月度封顶」只指门票综合服务费（BSM:755、ENUM:57）。
+  - 测试：
+    - PassGiftCostChainJdbcTests.passGiftCostNoLongerKeepsMonthlyCap：prod 档，真实网页登录，蛇形键多带 monthly_cap_amount_cent。断言草案该列为空、留痕没有该键、待复核摘要不含「封顶」、平台默认摘要不含「每月封顶」。
+    - SettlementConfigWriteJdbcIntegrationTests.passGiftCostPath2DraftThenActivateThenArchive、passGiftCostModeGuardsAndSeedProtection 随构造签名改。
+  521-R2（前端）：
+  - 改法：结算配置中心 SettlementConfigPage 的赠送权益预估成本表单删掉「每月封顶」输入、确认摘要里的「每月封顶（分）」、校验和提交键 monthlyCapAmountCent；门票综合服务费表单的月度封顶照旧。
+  - 依据：同 521-R1。
+  - 测试：SettlementConfigPage.test.tsx 的「521：赠送权益预估成本表单没有每月封顶，确认摘要与提交体都不带」「521：综合服务费表单的月度封顶仍在」。
+  本组增量：不新增操作；迁移只有 V861 一个（与 524-R1 共用本段这一个迁移）。
+- 520-R1（第十八批 DO 段第 520 条：平时的通票预扣按件计三次票只按一次计）
+  - 改法：InternalSettlementPriceResolver.byItemGiftCostCent(String) 单参重载的件数，由 quantity × max(1,num_people) 改为再乘 max(1,total_times)，按次计，javadoc 写明。调用方跟着变：
+    - 售票池快照 PassPoolSnapshotService.onIssued；
+    - 可分配池试算 PassPoolTrialService.lowestUnitPool，经 trial 与 negativePools；
+    - 池不变负闸 PassPoolFloorGuard。
+  - 不动的：三参重载（追溯 PassGiftCostRetroRecalculator，本就按张数 × 可用次数算）。不加迁移，不回刷已售快照（DEC-R6-28／UD-07）。
+  - 给用户看的四处公式补「× 可用次数」（JDO-06，控制席判定第 1 点）：结算配置页 SettlementConfigPage 的赠送权益预估成本块说明、预扣模式下拉项「按件计（票面各权益数量 × 可用次数 × 内部结算价之和）」、按件计提示，以及 SettlementConfigService.overview 的平台默认摘要。PassGiftCostRequest 的说明同步改了。
+  - 依据：
+    - 追-142「算 3 杯；平时的预扣登记一起改」；
+    - BSM:780「每一次入场都是一份完整全新的票权益……该窗口内票面附带的各项权益按完整一份配足」；
+    - 上架闸 TicketCatalogService.barGiftCoverageViolation 的杯数按份数 × 次数算，同口径；
+    - ENUM:52「按件计＝票面各权益数量乘提供方内部结算价之和」「试算不通过的配置无效、不得生效」。
+  - 测试：
+    - PassPoolSnapshotJdbcIntegrationTests.byItemGiftCountsEveryVisit：真实出票链；三次票一杯可用 3 次的平台出资赠饮，目录价 1000，快照赠送 3000（改前 1000），池 5940。
+    - PassGiftCostChainJdbcTests.byItemThreeVisitFloorCountsEveryCup：prod 档真实网页登录，结算配置员把三次通票改按件计，409 PASS_POOL_NEGATIVE「池差 3.52 元」（改前 200）。
+    - 前端 SettlementConfigPage.test.tsx「赠送权益预估成本按件计：不显示整额上下限两格，提交体没有两键（E1-GC-R6）；公式乘可用次数（520）」。
+  - 契约：settlementConfigUpsertPassGiftCost 的说明，by_item 公式补「× 可用次数」；结构、权限码、错误码不变。本段不新增操作；本组无迁移（本段 1 个迁移 V861 属 521-R1 与 524-R1）。
+- 523-R1（第 523 条：预扣实付表的「实付」按该票快照的规则版本归）
+  - 改法：
+    - 月结时，TicketDistributionSettlementService.settleGiftVariance 的实付 A 不再按月结那一刻 JdbcSettlementBillRepository.findPassGiftCostConfig 取的现行规则归，改按该票池快照在兑付那一刻的规则版本归。
+    - 用 JdbcPassPoolRepository.findSnapshots 一次取齐快照，用 Snapshot.asOf 取规则编号。本次重算带追溯截止点时，取兑付时刻与截止点中较晚的一个；这与 settleUnits 预扣取版本同一方法、同一口径，已执行的追溯也算在内。
+    - 没快照（不含酒吧入场的票不预扣）或快照没记规则的，归出厂规则 pgc_default（PassGiftCostRetroVariance.PAID_CONFIG）。
+    - settleGiftVariance 加参数 retroCutoff，由 compute 传入。
+    - JdbcSettlementBillRepository.aggregateGiftPaid 由按「票种 × 业态」聚合改为按「父票 × 发生时刻 × 业态」聚合：冲正行取原核销时刻，其余行取本行业务时刻。记录 JdbcSettlementBillRepository.GiftPaid 改为 parentTicketId、at、businessFormat、paidCent。
+  - 结果：账单头的赠付预扣、赠付实付、赠付差额三个合计不变。
+  - 本段增量：本条不新增操作、不改契约、无迁移（本段 1 个迁移 V861 不属本条）。
+  - 核实「按版本归类有没有人用」：全仓只有三处读预扣实付表——JdbcSettlementBillRepository.findVarianceNetByBill（重结冲正）、JdbcSettlementBillRepository.listBills（按单汇总）、PassGiftCostRetroVariance（追溯行），没有页面、导出或对账按 config_id 读。不加按版本查看的页面（JDO-16）。
+  - 依据：
+    - 操作员 2026-12-01「所有的审批当然是遵从这个审批版本对应的那个时间的呀」（rules-decided 第 2 条）；
+    - 追-134（操作员选「执行当月补一笔调整，以后入场的归到新版」）；
+    - BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；
+    - 没快照归 pgc_default：操作员 SP-Q2 只定了记哪张表、哪个月，config_id 是 18DH 现成写法（PassGiftCostRetroVariance.PAID_CONFIG）。
+  - 测试：
+    - PassGiftCostChainJdbcTests.paidFollowsSnapshotVersion：prod 档真实登录，经接口写 v1、v2，另一人批准转正，真实出票与核销后月结。断言 v1 预扣 4000、实付 3000、差额 1000；v2 预扣 6000、实付 3000、差额 3000；GET 账单列表三数合计不变，只作守卫。
+    - SettlementGiftVarianceS7Tests.zeroPredeductWithRealPayout_negativeVarianceStillRecorded：另配整额 0 的项目规则、票没快照，实付仍归 pgc_default。
+- 本段增量：不新增操作；迁移沿用 B 组新建的 V861__gift_variance_recovery_month.sql，本组在其中追加 1 列，不另增迁移文件。
+  524-R1
+  - 改法：
+    - 预扣实付表 pass_gift_cost_variance_ledger 新增列 recovery_original_month（追收行记原月月初）。
+    - 月结引擎 TicketDistributionSettlementService.recoveries 沿用原有的两次原月重算，再按「原月|规则」累计赠付预扣之差与实付之差（记录 Recoveries 新增分量 giftDiffs）。
+    - TicketDistributionSettlementService.settleMonth 末尾调用 PassGiftCostRetroVariance.replaceRecovery，写进撤销或退款所在月单的追收行，与 PassGiftCostRetroVariance.write 同一写法：全额反向一行再写新数，结论不变不写，只插不改。原月行不改。
+    - JdbcSettlementBillRepository.findVarianceNetByBill 排除追收行。
+    - JdbcSettlementBillRepository.listBills 新增 gift_recovery_cent，gift_variance_cent 排除追收行，gift_actual_paid_cent 含追收行的实付之差；记录 BillSummary 新增 giftRecoveryCent。
+    - 契约 operationId listSettlementBills 的 description 由契约代理补写。
+  - 两件事分开（JDO-18）：只撤销入场时，追收行只有预扣之差、实付为 0；赠饮兑付本身被冲正收回时，实付才另记负数。撤销入场不会自动收回兑付。
+  - 追溯与追收不重叠（JDO-25、追-55）：追收行按入场时那一版只冲原额，追溯差额由追溯冲回行冲。
+  - 超开退款（JDO-20）不另设计，走同一套原月重算（ST-RR 同属 verification_reversed）。
+  - 依据：
+    - 决策台账 FS-021 裁决 4 原文：「被撤销那笔按原月口径另列追收：单店按该次核销原结付金额，分池按原月剔除该次核销后重算各家应得的差额逐家追回；两笔分别收付」，以及裁决 6「补付」。
+    - 操作员 2026-12-01 答已-9「自动冲回」。
+    - BSM:1760「已封账历史账单不回改，跨月退款和调整在当期生成冲正」。
+    - BSM:804「其他非多次通票仍可免除其通票费用，即使已核销也予以退款」（引文按 BSM:804 现行原句逐字改正，原记作「也可退款」）。
+    - 2026-12-02 SP-Q2：实付进赠付实付，不进差额、不进追溯栏。
+  - 测试：PassGiftCostChainJdbcTests.crossMonthReversalRecoveredInCurrentMonth（新增，prod 档、经 webLogin 读 listSettlementBills）；PassGiftCostRetroJdbcTests.reversalNextMonthWritesItsOwnReversalLines（补追收行与各单预扣合计归零的断言）。
+  524-R2
+  - 改法：
+    - SettlementReviewPage 的结算单表在「赠付追溯调整（元）」后加一列「赠付预扣撤销追收（元）」（testid settlement-bill-gift-recovery-<id>，缺该键显示 0.00）。
+    - 说明区原句改为「赠付差额＝赠付预扣……减去本月平时核销的赠付实付……」，并写明：内部结算价追溯的实付调整进赠付实付、不进赠付差额；预估成本追溯的预扣差额单列「赠付追溯调整」。
+    - 新增追收说明，照控制席原文。
+    - FieldLabels.java 与 fieldLabels.ts 新增 gift_recovery_cent「赠付预扣撤销追收」。
+    - 页面矩阵 ADM-FIN-005 的 key_fields 加 gift_recovery_cent。
+  - 依据：控制席判定第 2～4 点（列名「赠付预扣撤销追收」；说明句原文；同批改写「赠付差额＝赠付预扣……减去赠付实付」并写明差在哪里）；决策台账 FS-021 裁决 4「单独列追收」。
+  - 测试：SettlementReviewPage.review.test.tsx「结算单单列赠付预扣撤销追收（元），缺该键显示 0.00，说明写明赠付预扣减赠付实付不等于赠付差额」。
+- 18DO 契约（K-contract）。本段不新增操作，迁移 1 个（V861）。
+  - 520-R1
+   - 改法：settlementConfigUpsertPassGiftCost 说明里按件计公式改为「票面各权益数量 × 可用次数 × 提供方内部结算价之和」；末尾补一句：按件计每次入场各算一份，三次票送一杯可用 3 次的赠饮按 3 杯计，售票池快照、试算与池不变负闸同一口径。
+   - 落地位置：OpenAPI 操作 settlementConfigUpsertPassGiftCost 的 description（yaml、json 同值）；代码依据 InternalSettlementPriceResolver.byItemGiftCostCent。
+   - 依据：追-142「算 3 杯；平时的预扣登记一起改」；BSM:780「每一次入场都是一份完整全新的票权益……该窗口内票面附带的各项权益按完整一份配足」。
+   - 测试：PassGiftCostChainJdbcTests.byItemThreeVisitFloorCountsEveryCup。
+  - 521-R1
+   - 改法：settlementConfigUpsertPassGiftCost 请求体删 monthly_cap_amount_cent 属性；说明删「可选每月封顶」，补一句：赠送规则不再有每月封顶，请求多带 monthly_cap_amount_cent 时忽略，不落库、不进留痕、待复核摘要不显示，不报错。
+   - 不变：权限码 settlement.config.manage、成功留痕 settlement.config.pass_gift_cost_configs.updated、失败留痕 update_failed、数据范围 platform、幂等、各响应。综合服务费 settlementConfigUpsertComprehensiveServiceFee 的同名属性不动。
+   - 落地位置：settlementConfigUpsertPassGiftCost 的 requestBody 与 description；代码依据 SettlementConfigWriteRequests.PassGiftCostRequest、SettlementConfigWriteService.savePassGiftCost。
+   - 依据：追-143「追溯不套，格子删掉，登记」；第十八批裁决 11「配置页和结算审阅页的相关选项与说明一起删掉」。
+   - 测试：PassGiftCostChainJdbcTests.passGiftCostNoLongerKeepsMonthlyCap。
+  - 522-R1、523-R1：不改契约。OpenAPI 里没有核销计提赠送预估成本的描述；账单列表单头合计不变，按设计不写进 listSettlementBills 说明。
+  - 524-R1、524-R2
+   - 改法：listSettlementBills 说明补一句：每单另带 gift_recovery_cent（int64），是本单预扣实付表追收行（原月已结付后在本单所属月撤销核销或退票，按原月重算；原月单不改）的赠付预扣之差合计，正＝预扣调高、负＝调低；gift_variance_cent 不含追收行；gift_actual_paid_cent 含追收行的赠付实付之差（只撤销入场时为 0，那次兑付本身冲正收回时才记负数）。
+   - 响应仍为通用 Success，权限 finance.settlement.view、范围与错误码不变。
+   - 落地位置：listSettlementBills 的 description；代码依据 JdbcSettlementBillRepository.BillSummary（giftRecoveryCent）、PassGiftCostRetroVariance.replaceRecovery、TicketDistributionSettlementService.recoveries。
+   - 依据：决策台账 FS-021 裁决 4「单独列追收、按原月重算」；控制席判定 JDO-18、JDO-22。
+   - 测试：PassGiftCostChainJdbcTests.crossMonthReversalRecoveredInCurrentMonth。
+- 18DO 汇合段 J（e2e 与门禁）：
+  - e2e 改动：无。grep 过 tests/e2e 全部 spec 和 support/mock-api.ts，下面这些都没有命中，不用改断言、步骤和 mock：
+    - 赠送规则每月封顶（settlementConfigUpsertPassGiftCost 删掉的 monthly_cap_amount_cent，页面 testid settlement-config-field-monthlyCapAmountCent 在赠送表单里已不渲染）
+    - 按件计公式文案（SettlementConfigPage 的块说明、预扣模式下拉、按件计提示补了「× 可用次数」）
+    - listSettlementBills 新增的 gift_recovery_cent 与 SettlementReviewPage 新列「赠付预扣撤销追收」
+  - full-admin-remaining 的 ADM-STL-001 只断言综合服务费块的「同一项、只扣一次」，ADM-FIN-005 只做打开页面的冒烟。视觉基线四张（overview、ops-readiness、bar-orders、dynamic-pricing）都不涉及本段页面，没有重拍。
+  - 门禁结论（160 镜像）：
+    - 后端全量（--fresh，空库含 V861）0 红
+    - 前端 typecheck 与 vitest 全量绿
+    - 客人三个工作区单测绿
+    - 安卓员工端 gradle test 与 android-app 编译绿
+    - chromium 五份后台 e2e 全过
+    - 四份生成物（operation-matrix、openapi-closure、data-isolation-spec、domain-ownership-scope）重生成后，verify:p0-contract 整条通过；只有 data-isolation spec 的最新迁移行随 V861 变化，由收尾按最终主干重生成
+    - yaml 与 json 深比较一致
+    - git diff --check 通过
+  - 本段增量：不新增操作，1 个迁移（V861）。既有操作只改 settlementConfigUpsertPassGiftCost（删请求属性 monthly_cap_amount_cent，改说明）和 listSettlementBills（改说明）。
+- 18DO 落地位置补记（D-docs，文档组）：按 A-522、B-521、C-520、D-523、E-524、K-contract 的「文档要点」和现码，把现状句就地改成实情，不新增业务规则；本段不新增操作，1 个迁移（V861）。
+  ① 通票权益结算重构 PRD（docs/settlement-rebuild-prd-v1.0.md；升一版，§16 变更日志加一行）
+  - §5.3 S6「池前预扣两模式」：by_item 按件计公式补「× 可用次数」。其下新增两条实现现状：
+    - 520-R1：按件计按每次入场一份算，InternalSettlementPriceResolver.byItemGiftCostCent 每项平台出资赠送权益再乘绑定的可用次数，三次票送一杯可用 3 次的赠饮算 3 杯。售票池快照 PassPoolSnapshotService.onIssued、试算与池不变负闸 PassPoolTrialService（PassPoolFloorGuard 经它试算）走同一处，与追溯重算、上架闸 TicketCatalogService.barGiftCoverageViolation 同口径。结算配置中心块说明、预扣模式下拉项、按件计提示和 SettlementConfigService 平台默认摘要都写「× 可用次数」。
+    - 521-R1、521-R2：赠送规则「每月封顶」下线。settlementConfigUpsertPassGiftCost 请求体不再有 monthly_cap_amount_cent，多带的照默认忽略；不落库，不进 settlement.config.pass_gift_cost_configs.updated 留痕，待复核摘要和平台默认摘要都不显示。列保留，V861 加注释标为已下线。门票综合服务费的月度封顶照旧。
+  - 「计提落账」改写为 522-R1 现状：预扣只在含酒吧入场的通票出票时冻结进池快照（PassPoolSnapshotService.onIssued），月结由 TicketDistributionSettlementService.settleUnits 按份计提。SettlementSettledConsumer 核销不再计提，不含酒吧入场的票（含不含酒吧入场的跨域组合票）不预扣，改前只有这类票首笔核销误扣一次；结算事实 gift_cost_cent 恒为 0。原「首笔进池核销一次性计提、净额闸、冲正复位、可选每月封顶」一并删去。「瀑布」句的 G 落点同步改为：只来自池快照，并入酒吧业态份额。
+  - S7「差额调账台账」：实付锚点由票种改为父票；归类改为按该票池快照在兑付那一刻的规则版本（523-R1），没快照的归 pgc_default。其下新增两条实现现状：
+    - 523-R1：TicketDistributionSettlementService.settleGiftVariance、JdbcSettlementBillRepository.aggregateGiftPaid，冲正行取原核销时刻。操作员 SP-Q2 只定了记哪张表、哪个月，config_id 沿用 PassGiftCostRetroVariance.PAID_CONFIG。账单头三数合计不变；核实过，没有页面、导出或对账按规则读这张表。
+    - 524-R1、524-R2：TicketDistributionSettlementService.recoveries 以原月口径两次重算，按「原月 × 规则」比赠付预扣与实付之差，由 PassGiftCostRetroVariance.replaceRecovery 写本月单的追收行（列 recovery_original_month）。实付之差进赠付实付，预扣之差单列，都不进赠付差额，也不进 findVarianceNetByBill。只撤销一次入场时实付为 0，兑付本身被冲正才记负数。追溯之后再跨月撤销的，追收行只冲原额，追溯差额由追溯冲回行另冲。JdbcSettlementBillRepository.listBills（listSettlementBills）新增 gift_recovery_cent，正＝预扣调高、负＝调低；结算审阅页加「赠付预扣撤销追收（元）」列，说明句同步改。
+  - 其余同步：§5.0 试算公式 ⑤ 补「按件计乘可用次数」；§7.2 并发闸第 3 条和 §10.2F 零迁移行为改动 ② 都补「父票锁现在只有 S3 在用，G 规则锁随 S6 核销计提删除」；§8 FS-021 追收句补赠付预扣与实付之差也记追收行；§10.2E 迁移清单补 V861；§14.2 对照表 S6 行改为「出票快照冻结、按份计提」。
+  - 依据：
+    - ENUM:52「第三步仅对酒吧份额继续扣减——先扣赠送权益预估成本」「池金额在售票时随订单固化」
+    - BSM:780「每一次入场都是一份完整全新的票权益……该窗口内票面附带的各项权益按完整一份配足」
+    - BSM:1760「已封账历史账单不回改，跨月退款和调整在当期生成冲正」
+    - BSM:804「每一段冲回都生成反向结算记录，不覆盖原归属、原计算与原结算记录」
+    - 追-132「枚举 52 只『对酒吧份额』扣；现在误扣的已登记另改」；追-134「以后入场的归到新版」；追-142「算 3 杯；平时的预扣登记一起改」；追-143「追溯不套，格子删掉，登记」；追-55「自动冲：原额一行、追溯差额一行」；已-9「自动冲回」
+    - 第十八批第 11 条「相关选项与说明一起删掉」；FS-021 裁决 4「单独列追收、按原月重算」、裁决 6
+    - 操作员 2026-12-01「所有的审批当然是遵从这个审批版本对应的那个时间的呀」
+  ② 不改：
+    - 术语表 terminology-canonical-v1.0.md 的按件计公式照 HTML 原句写（ENUM:52、BSM:752 仍是「乘提供方内部结算价之和」），按 C 段建议不改。
+    - 页面矩阵 ADM-FIN-005 的字段列已由 E 段补 gift_recovery_cent，不扩表。
+    - 其余 grep 命中的都是历史记录或生成物。
+  对应测试（各实现段写的，本组不新增）：
+  - PassGiftCostChainJdbcTests：barlessTicketAccruesNothing、passGiftCostNoLongerKeepsMonthlyCap、byItemThreeVisitFloorCountsEveryCup、paidFollowsSnapshotVersion、crossMonthReversalRecoveredInCurrentMonth
+  - PassPoolSnapshotJdbcIntegrationTests：byItemGiftCountsEveryVisit、comboTicketWithBarGiftButNoBarEntryPutsBarNetIntoUndistributedPool
+  - SettlementGiftCostS6Tests.byTicketAmount_verificationsNoLongerAccrueGiftCost；SettlementGiftVarianceS7Tests.zeroPredeductWithRealPayout_negativeVarianceStillRecorded；PassGiftCostRetroJdbcTests.reversalNextMonthWritesItsOwnReversalLines
+  - SettlementConfigPage.test.tsx：「521：赠送权益预估成本表单没有每月封顶，确认摘要与提交体都不带」「521：综合服务费表单的月度封顶仍在」，以及按件计用例（公式乘可用次数，520）
+  - SettlementReviewPage.review.test.tsx：「结算单单列赠付预扣撤销追收（元），缺该键显示 0.00，说明写明赠付预扣减赠付实付不等于赠付差额」
+  校验：verify-full-admin-page-matrix 通过，git diff --check 为 0。
+- 18DO 复核（2026-12-10）：实现完成后另派收尾六视角复核（预扣口径、每月封顶下线、实付按版本归类、跨月撤销追收、测试质量、依据文档范围与安全），每条意见派反驳人核实；修复后另派独立核实人逐条核对修法与同根，第二轮无问题。
+  - 收尾复核意见 3 条，反驳不倒 1 条、驳回 2 条（跨月撤销用例直接调撤销消费者而不走撤销核销接口：该消费者在事务提交后另开事务运行，回滚型夹具结构上走不通，退票与撤销走同一条落月与原月重算路径；测试注释里引 ENUM:52 的标点与原句不同：注释不是逐字门禁对象），无待裁。成立的 1 条：五处写了「组合票不进池的部分也不再与快照重复扣」，与 JDO-08 裁定（有快照的票本来就不走核销计提，改前不存在重复扣）不符；SettlementSettledConsumer 注释、PRD「计提落账」、本段补记两处与 html-prd-coverage 的 BEQ-0129、BSM-0544 两行已改成「改前只有不建快照的票（含不含酒吧入场的跨域组合票）首笔核销误扣一次」。
+  - 门禁（2026-12-10 修复后在 add33f1e 基线上全量重跑）：后端先删 target 再 --fresh 全量 8344 条 0 红、迁到 V861，本段 11 个测试类另跑一次 132 条全过；前端根 typecheck 0 错、apps/web vitest 2486 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 33 条全过；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；本段不新增操作；git diff --check 干净。
+  - 业务判断：25 个全部按 HTML、裁决与已答原则推出（ask 为 0），列给操作员过目（b139-audit/derived-do-20261210.md）；设计与判断旁见另登记第 711 条（主体利润赠送兑付跨月不冲，并入第 9 段）。
+- 18DO 合并前变基（2026-12-10）：本段自 add33f1e 变基到 origin/main add33f1e；合并时 OpenAPI 共 1470 个操作（主干 1470）、info.version V1.43、决策台账 V1.75，Flyway 最新 V861（共 662 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DO 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 d56ac34f 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8344 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2365；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-10 08:17 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

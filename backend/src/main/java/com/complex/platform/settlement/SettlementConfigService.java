@@ -47,10 +47,8 @@ public class SettlementConfigService {
         var giftCost = configRepository.findPassGiftCostConfig(null, null);
         defaults.add(new ConfigItem("赠送权益预估成本", "pass_gift_cost", "预扣模式(按件计/按票计)",
                 "by_item".equals(giftCost.predeductMode())
-                        ? "按件计(票面各权益数量 × 内部结算价之和)"
-                        : "按票计 整额 " + giftCost.ticketGiftAmountCent() + " 分"
-                                + (giftCost.monthlyCapAmountCent() == null ? ""
-                                        : ",每月封顶 " + giftCost.monthlyCapAmountCent() + " 分")));
+                        ? "按件计(票面各权益数量 × 可用次数 × 内部结算价之和)"
+                        : "按票计 整额 " + giftCost.ticketGiftAmountCent() + " 分"));
         JdbcSettlementBillRepository.ComboDiscountConfig combo = configRepository.findComboDiscountConfig();
         // V369:综合/联合通票「凑整允许误差」。运营给通票填的近似售价与系统算出售价差多少还算凑整、
         // 差多少就是填错了——超出这个数的票一律不许开卖。第十八批 AW 段 293-R1 起不再有套票折扣归属(折扣与凑整差额按份额由各域承担);

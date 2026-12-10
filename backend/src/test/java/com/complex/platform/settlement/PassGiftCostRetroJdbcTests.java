@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -555,7 +555,11 @@ class PassGiftCostRetroJdbcTests {
                 .containsEntry("adjust|self_overflow|", -900L);
     }
 
-    /** R2 ⑨ 冲回：M2 单已过账，次月撤销 T1 两次入场 → 追收原结付额各 −8500，另列冲回各 +1450；新单预扣实付表追溯行 P0 +3000、v −5900。 */
+    /**
+     * R2 ⑨ 冲回：M2 单已过账，次月撤销 T1 两次入场 → 追收原结付额各 −8500，另列冲回各 +1450；新单预扣实付表追溯行 P0 +3000、v −5900。
+     * 第十八批 DO 段第 524 条 524-R1（追-55「自动冲：原额一行、追溯差额一行」；追-113「拆两行：退票、追溯冲回」）：新单另有一条追收行只冲入场时那版的原额
+     * （原月 M0、P0 −3000），追溯部分由追溯冲回行冲，不重不漏——这张票在各单预扣实付表上的预扣合计归零。
+     */
     @Test
     void reversalNextMonthWritesItsOwnReversalLines() throws Exception {
         InternalPayDayFixtures.allWorking(jdbc, m0.atDay(1), f.today.plusDays(150));
@@ -578,6 +582,11 @@ class PassGiftCostRetroJdbcTests {
                 + " AND distribution_method = 'pooled_recovery'", String.class, next)).containsExactlyInAnyOrder(a + "|-8500", b + "|-8500");
         assertThat(merchantLines(next, app)).containsOnly(entry("reversal|pooled|" + a, 1_450L), entry("reversal|pooled|" + b, 1_450L));
         assertThat(retroLedger(next)).containsOnly(entry(app + "|" + p0 + "|3000|0", 3_000L), entry(app + "|" + v + "|-5900|0", -5_900L));
+        assertThat(jdbc.queryForList("SELECT recovery_original_month || '|' || config_id || '|' || SUM(accrued_cost_cent) || '|' || SUM(actual_paid_cent)"
+                + " FROM pass_gift_cost_variance_ledger WHERE bill_id = ? AND recovery_original_month IS NOT NULL"
+                + " GROUP BY recovery_original_month, config_id", String.class, next)).containsExactly(m0.atDay(1) + "|" + p0 + "|-3000|0");
+        assertThat(jdbc.queryForObject("SELECT SUM(accrued_cost_cent) FROM pass_gift_cost_variance_ledger WHERE project_id = ?", Long.class,
+                f.project)).as("各单预扣合计归零").isZero();
     }
 
     /** R2 ⑩ 过账：A、B 各一条应收「通票分账（赠送权益预估成本追溯追收）」1450、会计月 M2、到期按追溯补退。 */

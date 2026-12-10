@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -260,24 +260,24 @@ public class JdbcSettlementConfigWriteRepository {
     public String upsertPassGiftCostDraft(String id, String projectId, String ticketTypeId,
                                           String predeductMode, Long ticketGiftAmountCent,
                                           Long ticketGiftAmountMinCent, Long ticketGiftAmountMaxCent,
-                                          Long monthlyCapAmountCent, String varianceHandling, LocalDate effectiveFrom,
+                                          String varianceHandling, LocalDate effectiveFrom,
                                           String updatedBy) {
         // 第十八批 DH 段第 395 条 E1-GC-R5（追-136）：按票计整额的下限、上限随草案落库（V776 chk_pgc_bounds 兜底）。
+        // 第十八批 DO 段第 521 条 521-R1（追-143「格子删掉」）：每月封顶不再写（列留着，V861 注释已下线）。
         return jdbcTemplate.queryForObject("""
                 INSERT INTO pass_gift_cost_configs
                     (id, project_id, ticket_type_id, prededuct_mode, ticket_gift_amount_cent,
                      ticket_gift_amount_min_cent, ticket_gift_amount_max_cent,
-                     monthly_cap_amount_cent, variance_handling, effective_from, status, is_draft, updated_by, updated_at)
+                     variance_handling, effective_from, status, is_draft, updated_by, updated_at)
                 VALUES (:id, :project_id, :ticket_type_id, :prededuct_mode, :ticket_gift_amount_cent,
                      :ticket_gift_amount_min_cent, :ticket_gift_amount_max_cent,
-                     :monthly_cap_amount_cent, :variance_handling, :effective_from, 'active', TRUE, :updated_by, now())
+                     :variance_handling, :effective_from, 'active', TRUE, :updated_by, now())
                 ON CONFLICT (COALESCE(project_id, '__DEFAULT__'), COALESCE(ticket_type_id, '__ANY__'),
                              is_draft) WHERE status = 'active' DO UPDATE SET
                     prededuct_mode = EXCLUDED.prededuct_mode,
                     ticket_gift_amount_cent = EXCLUDED.ticket_gift_amount_cent,
                     ticket_gift_amount_min_cent = EXCLUDED.ticket_gift_amount_min_cent,
                     ticket_gift_amount_max_cent = EXCLUDED.ticket_gift_amount_max_cent,
-                    monthly_cap_amount_cent = EXCLUDED.monthly_cap_amount_cent,
                     variance_handling = EXCLUDED.variance_handling,
                     effective_from = EXCLUDED.effective_from,
                     updated_by = EXCLUDED.updated_by,
@@ -289,7 +289,6 @@ public class JdbcSettlementConfigWriteRepository {
                 .addValue("ticket_gift_amount_cent", ticketGiftAmountCent)
                 .addValue("ticket_gift_amount_min_cent", ticketGiftAmountMinCent)
                 .addValue("ticket_gift_amount_max_cent", ticketGiftAmountMaxCent)
-                .addValue("monthly_cap_amount_cent", monthlyCapAmountCent)
                 .addValue("variance_handling", varianceHandling)
                 .addValue("effective_from", effectiveFrom)
                 .addValue("updated_by", updatedBy), String.class);
@@ -942,8 +941,6 @@ public class JdbcSettlementConfigWriteRepository {
                                || COALESCE(' 整额' || g.ticket_gift_amount_cent || '分', '')
                                || COALESCE(' 下限 ' || (g.ticket_gift_amount_min_cent / 100.0)::numeric(14, 2) || ' 元 上限 '
                                            || (g.ticket_gift_amount_max_cent / 100.0)::numeric(14, 2) || ' 元', '')
-                               || CASE WHEN g.monthly_cap_amount_cent IS NULL THEN ''
-                                       ELSE ' 封顶' || g.monthly_cap_amount_cent || '分' END
                                || ' 生效起=' || g.effective_from,
                            g.updated_at
                       FROM pass_gift_cost_configs g

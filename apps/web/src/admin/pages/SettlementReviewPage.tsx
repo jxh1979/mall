@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -81,6 +81,8 @@ export type SettlementBillRow = {
   giftVarianceCent: number;
   // 第十八批 DH 段第 395 条 E1-GC-R2（追-134）：赠送权益预估成本追溯在执行当月补记的预扣差额；E1-R11（追-67）：本单追溯行四类往来之和（不进分账合计）。
   giftRetroAdjustCent?: number;
+  // 第十八批 DO 段第 524 条 524-R2（FS-021 裁决 4）：原月已结付后本月撤销核销或退票、按原月重算的赠付预扣之差（实付之差已含在赠付实付）。
+  giftRecoveryCent?: number;
   retroNetCent?: number;
   // 第十八批 AL 段 240-R1：五态结算状态（已确认、已归档；未出结果为草稿）。
   settlementState?: string | null;
@@ -285,11 +287,13 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
             <p className="admin-muted-action">
               门票综合服务费＝娱乐平台公司留存／项目管理费，同一项只扣一次，分「池链」「专属」两支：池链支从可分配池前扣、专属支从专属商户直付前扣。可分配池＝酒吧份额扣完通路费、销售渠道费与池链服务费后的剩余，仅用于各酒吧分配，池内不再二次扣留存。金额为负＝该月冲正多于新核销，属向对方追回。
               第一段合计超过份池的部分由娱乐平台公司承担（过账时单列为娱乐平台公司承担的补贴），结算不设超池待审批——超池在第一段配置生效前就已试算、确需超池须事先经短期经营激励审批。
-              赠付差额＝赠付预扣（分账时按票种规则预扣的赠送权益预估成本）减去赠付实付（客人核销后娱乐平台公司按内部结算价付给提供方商户的钱），核销一件付一件、没核销就不付；差额留在娱乐平台公司，逐期在差额台账留痕。
+              赠付差额＝赠付预扣（分账时按票种规则预扣的赠送权益预估成本）减去本月平时核销的赠付实付（客人核销后娱乐平台公司按内部结算价付给提供方商户的钱），核销一件付一件、没核销就不付；差额留在娱乐平台公司，逐期在差额台账留痕。
+              赠付实付另含内部结算价追溯在执行当月补付或追收给店家的实付调整，这笔不进赠付差额；赠送权益预估成本追溯在执行当月补记的预扣差额单列在「赠付追溯调整」，也不进赠付差额。
+              「赠付预扣撤销追收」：原月已结付后撤销核销或退票，按原月重算的赠付预扣之差记在本月本栏；冲回的实付已含在赠付实付里，所以本月赠付预扣减赠付实付不等于赠付差额。
             </p>
             <div className="admin-table-scroll">
               <table className="admin-table" data-testid="settlement-review-bills-table">
-                <thead><tr><th>结算月</th><th>项目</th><th>通票收入（元）</th><th>通路费（元）</th><th>销售渠道费（元）</th><th>综合服务费·池链（元）</th><th>综合服务费·专属（元）</th><th>服务费归属</th><th>赠付预扣（元）</th><th>赠付实付（元）</th><th>赠付差额（元）</th><th>赠付追溯调整（元）</th><th>可分配池（元）</th><th>已分配（元）</th><th>分账尾差（元）</th><th>未分配池余额（元）</th><th>通票未核销减除额（归属主体）</th><th>暂挂（元）</th><th>追溯调整（元）</th><th>结算状态</th><th>超池（元，娱乐平台公司承担）</th><th>审阅明细</th></tr></thead>
+                <thead><tr><th>结算月</th><th>项目</th><th>通票收入（元）</th><th>通路费（元）</th><th>销售渠道费（元）</th><th>综合服务费·池链（元）</th><th>综合服务费·专属（元）</th><th>服务费归属</th><th>赠付预扣（元）</th><th>赠付实付（元）</th><th>赠付差额（元）</th><th>赠付追溯调整（元）</th><th>赠付预扣撤销追收（元）</th><th>可分配池（元）</th><th>已分配（元）</th><th>分账尾差（元）</th><th>未分配池余额（元）</th><th>通票未核销减除额（归属主体）</th><th>暂挂（元）</th><th>追溯调整（元）</th><th>结算状态</th><th>超池（元，娱乐平台公司承担）</th><th>审阅明细</th></tr></thead>
                 <tbody>{bills.map((bill) => (
                   <tr key={bill.id} data-testid={`settlement-review-bill-${bill.id}`}>
                     <td>{bill.periodStart?.slice(0, 7) ?? "—"}</td>
@@ -304,6 +308,7 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
                     <td className="admin-num" style={{ textAlign: "right" }} data-testid={`settlement-bill-gift-paid-${bill.id}`}>{centToYuan(bill.giftActualPaidCent)}</td>
                     <td className="admin-num" style={{ textAlign: "right" }} data-testid={`settlement-bill-gift-variance-${bill.id}`}>{centToYuan(bill.giftVarianceCent)}</td>
                     <td className="admin-num" style={{ textAlign: "right" }} data-testid={`settlement-bill-gift-retro-${bill.id}`}>{centToYuan(bill.giftRetroAdjustCent ?? 0)}</td>
+                    <td className="admin-num" style={{ textAlign: "right" }} data-testid={`settlement-bill-gift-recovery-${bill.id}`}>{centToYuan(bill.giftRecoveryCent ?? 0)}</td>
                     <td className="admin-num" style={{ textAlign: "right" }}>{centToYuan(bill.availablePoolCent)}</td>
                     <td className="admin-num" style={{ textAlign: "right" }}>{centToYuan(bill.distributedCent)}</td>
                     <td className="admin-num" style={{ textAlign: "right" }}>{centToYuan(bill.roundingResidualCent)}</td>
