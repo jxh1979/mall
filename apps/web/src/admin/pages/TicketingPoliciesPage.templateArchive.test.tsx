@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -162,5 +162,43 @@ describe("TicketingPoliciesPage 第 383 条权益模板存档与删除", () => {
     fireEvent.click(screen.getByTestId("ticket-policy-next"));
     await waitFor(() => expect(screen.queryByTestId("ticket-create-template")).not.toBeNull());
     expect(optionValues(screen.getByTestId("ticket-create-template"))).toEqual(["", "tpl-1"]);
+  });
+});
+
+// 第十八批 DP 段第 512 条 512-R4（规矩 62；2026-12-10 18DP 控制席判定第 1、4 点）：票种「取消存档」（恢复在售）被 409 PASS_POOL_OVERFLOW 拦下时当场给
+// 「提交超池审批申请」。
+describe("TicketingPoliciesPage 第 512 条恢复在售超池", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); cleanup(); });
+
+  it("已存档票种「取消存档」被 PASS_POOL_OVERFLOW 拦下：当场出「提交超池审批申请」，提交体带 ticket_type_unarchive 与票种编号", async () => {
+    const archivedTicket = '{"id":"tt-9","ticket_name":"夜场通票","status":"published","archived_at":"2026-11-01T00:00:00Z","delete_status":"none"}';
+    const posts: Post[] = [];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if ((init?.method ?? "GET").toUpperCase() !== "GET") {
+        posts.push({ url, body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown> });
+        if (url.endsWith("/tt-9/unarchive")) {
+          return Promise.resolve(new Response('{"success":false,"code":"CONFLICT","detail_code":"PASS_POOL_OVERFLOW","message":"按这个改动，以下通票第一段应分合计会超过最不利一张票的可分配池：夜场通票（一号综合体，第一段 1,600.00 元，池 1,500.00 元，每份超出 100.00 元，已批超出 0.00 元，自 2026 年 12 月 1 日起）。须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）"}',
+            { status: 409, headers: { "content-type": "application/json" } }));
+        }
+        return Promise.resolve(okText('{"id":"ppo_new","status":"pending"}'));
+      }
+      if (/\/ticketing\/ticket-types(\?|$)/.test(url)) return Promise.resolve(list(url.includes("includeArchived=true") ? [TICKET, archivedTicket] : [TICKET]));
+      return Promise.resolve(list([]));
+    }));
+    const props = { api: new AdminApi("test-token"), user: STAFF, setActionResult: vi.fn(), setGlobalError: vi.fn(), effectivePermissions: ALL } as unknown as AdminPageProps;
+    render(<TicketingPoliciesPage {...props} />);
+    await waitFor(() => expect(screen.queryByTestId("ticket-type-tt-1")).not.toBeNull(), { timeout: 3000 });
+    fireEvent.click(screen.getByTestId("ticket-catalog-show-archived").querySelector("input")!);
+    await waitFor(() => expect(screen.queryByTestId("ticket-type-actions-tt-9")).not.toBeNull(), { timeout: 3000 });
+    fireEvent.click(screen.getByTestId("ticket-type-actions-tt-9"));
+    await waitFor(() => expect(screen.queryByTestId("ticket-type-unarchive-tt-9")?.textContent).toBe("取消存档"));
+    fireEvent.click(screen.getByTestId("ticket-type-unarchive-tt-9"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-apply-submit")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "节日恢复在售" } });
+    fireEvent.click(screen.getByTestId("pool-overflow-apply-submit"));
+    await waitFor(() => expect(posts.some((p) => p.url.endsWith("/settlement/config/pool-overflow-applications"))).toBe(true));
+    expect(posts.find((p) => p.url.endsWith("/settlement/config/pool-overflow-applications"))?.body)
+      .toMatchObject({ change_type: "ticket_type_unarchive", change_id: "tt-9", reason: "节日恢复在售" });
   });
 });

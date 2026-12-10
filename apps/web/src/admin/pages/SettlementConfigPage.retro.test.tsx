@@ -1,11 +1,11 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SettlementConfigPage } from "./SettlementConfigPage";
 import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps } from "../types";
-import { ALL_PERMS, MASTER, listRow, ok, retroApp, retroItem, stubFetch, VERSION, type Write } from "./retro/retroTestData";
+import { ALL_PERMS, MASTER, listRow, ok, renderRetroPanel, retroApp, retroItem, stubFetch, VERSION, type Write } from "./retro/retroTestData";
 
 // 第十八批 CR 段第 395 条 395-R1、DH 段 E1-R17（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后
 // 才可执行，追溯的范围与影响金额逐笔留痕。」；BSM:576 最高权限本人发起不需审批；追-10 原因分类；追-32、追-34 截止日；追-35 勾选综合体；
@@ -157,5 +157,68 @@ describe("SettlementConfigPage 追溯适用申请（395-R1、E1-R17）", () => {
     for (const expected of ["内部结算价", "通票送酒", "少补 ¥5.00", "发券营业日", "还没核销的券", "客人还没用的券"]) expect(text).toContain(expected);
     expect(screen.getByTestId("retro-item-scra_ip-pv_1").textContent).toContain("客人拿券领的（积分兑换）");
     expect(text).not.toMatch(/vi_|arap_|cfg_|bar_|ipc_/);
+  });
+});
+
+// 第十八批 DP 段第 512 条 512-R4（规矩 62「……有平台审批权限的人批了才生效」；规矩 31 提交或发起的人不能自己批，最高权限除外；规矩 40「姓名（账号）」；
+// 规矩 48 送审没批的能撤回；2026-12-10 18DP 控制席判定第 2、5、6 点）：追溯适用申请页签下方列超池审批申请——改动写中文与后端拼好的内容、逐票超出、理由、
+// 状态与提交人、发起人「姓名（账号）」；持 settlement.bill.special_approve 的可批准、驳回，提交人与改动发起人置灰写原因；提交人可撤回。
+const POOL = "/api/v1/settlement/config/pool-overflow-applications";
+function poolApp(over: Record<string, unknown> = {}) {
+  return {
+    id: "ppo_1", change_type: "channel_fee", change_type_label: "渠道费", change_id: "cfc_d_1", change_summary: "销售渠道费 美团：8% → 12%",
+    initiated_by: "u3", initiated_by_name: "王五", reason: "美团大促让利", status: "pending", max_excess_cent: 10000,
+    submitted_by: "u2", submitted_by_name: "李四", submitted_at: "2026-12-10T02:00:00Z", decided_by: null, decided_by_name: null, decided_at: null,
+    decision_note: null, lines: [{ scheme_version_id: "sv_1", ticket_type_id: "tt_1", ticket_name: "夜场通票", project_id: "prj_1", project_name: "一号综合体",
+      from_date: "2026-12-01", lowest_price_cent: 20000, pool_cent: 150000, first_segment_cent: 160000, excess_cent: 10000 }],
+    ...over,
+  };
+}
+function stubPool(rows: unknown[]): Write[] {
+  return stubFetch((url, method) => {
+    if (method === "GET" && url.endsWith(POOL)) return ok(rows);
+    if (method === "GET" && url.endsWith(BASE)) return ok({ versions: [], applications: [] });
+    return null;
+  });
+}
+
+describe("超池审批申请列表（第 512 条 512-R4）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("持审批权限的第三人：行写改动中文与内容、逐票超出、理由、状态与「姓名（账号）」，可批准", async () => {
+    const writes = stubPool([poolApp()]);
+    renderRetroPanel({ userId: "u1" });
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-approve-ppo_1")).not.toBeNull());
+    const row = screen.getByTestId("pool-overflow-ppo_1").textContent ?? "";
+    for (const text of ["渠道费", "销售渠道费 美团：8% → 12%", "夜场通票（一号综合体，第一段 1,600.00 元，池 1,500.00 元，每份超出 100.00 元，自 2026年12月1日起）",
+      "美团大促让利", "待审批", "李四（u2）", "王五（u3）"]) expect(row).toContain(text);
+    expect(row).not.toContain("channel_fee");
+    expect(screen.queryByTestId("pool-overflow-withdraw-ppo_1")).toBeNull();
+    fireEvent.click(screen.getByTestId("pool-overflow-approve-ppo_1"));
+    await waitFor(() => expect(writes.some((w) => w.method === "POST" && w.url.endsWith(`${POOL}/ppo_1/approve`))).toBe(true));
+  });
+
+  it("提交人或改动发起人本人：批准、驳回置灰并写明原因，提交人可撤回；最高权限本人不受限", async () => {
+    const writes = stubPool([poolApp({ id: "ppo_s", submitted_by: "u1", submitted_by_name: "张三" }), poolApp({ id: "ppo_i", initiated_by: "u1", initiated_by_name: "张三" })]);
+    const view = renderRetroPanel({ userId: "u1" });
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-approve-ppo_s")).not.toBeNull());
+    for (const id of ["ppo_s", "ppo_i"]) {
+      expect((screen.getByTestId(`pool-overflow-approve-${id}`) as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByTestId(`pool-overflow-reject-${id}`) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId(`pool-overflow-self-${id}`).textContent).toBe("提交人与改动发起人不能审批这份超池审批申请，须另一位有平台审批权限的人审批");
+    }
+    expect(screen.queryByTestId("pool-overflow-withdraw-ppo_i")).toBeNull();
+    fireEvent.click(screen.getByTestId("pool-overflow-withdraw-ppo_s"));
+    await waitFor(() => expect(writes.some((w) => w.method === "POST" && w.url.endsWith(`${POOL}/ppo_s/withdraw`))).toBe(true));
+    view.unmount();
+
+    stubPool([poolApp({ id: "ppo_m", submitted_by: MASTER, submitted_by_name: "最高权限", initiated_by: MASTER, initiated_by_name: "最高权限" })]);
+    renderRetroPanel({ userId: MASTER, isMaster: true });
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-approve-ppo_m")).not.toBeNull());
+    expect((screen.getByTestId("pool-overflow-approve-ppo_m") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId("pool-overflow-self-ppo_m")).toBeNull();
   });
 });

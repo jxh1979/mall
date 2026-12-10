@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -401,5 +401,47 @@ describe("ApprovalChainPage 追溯适用申请原件", () => {
     const text = screen.getByTestId("approval-chain-original").textContent ?? "";
     for (const expected of ["卡座提成费率", "合同晚签", "少补 ¥50.00", "多退 ¥25.00", "下个月工资补发"]) expect(text).toContain(expected);
     expect(document.body.textContent).not.toContain("未识别类型");
+  });
+});
+
+// 第十八批 DP 段第 512 条 512-R4（规矩 62；2026-12-10 18DP 控制席判定第 1、4 点）：通过票种规则版本当前节点被 409 PASS_POOL_OVERFLOW 拦下时当场给「提交超池审批申请」。
+describe("ApprovalChainPage 票种规则版本超池（第 512 条 512-R4）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    window.history.replaceState({}, "", "/admin/governance/approval-chain");
+  });
+
+  it("通过票种规则版本当前节点被 PASS_POOL_OVERFLOW 拦下：当场出「提交超池审批申请」，提交体带 ticket_rule_version 与版本编号", async () => {
+    const decision = { review_id: "review_rv", action_type: "ticketing.ticket_type.publish", object_type: "ticket_type_rule_version", object_id: "ttrv_1",
+      initiated_by: "usr_l1", review_status: "pending_review", reason: "跨域组合通票改价", evidence_attachment_ids: [] };
+    const posts: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") posts.push({ url, body: JSON.parse(String(init.body ?? "{}")) as Record<string, unknown> });
+      if (url.includes("supervisor-review/pending")) return Promise.resolve(envelope([{ decision, schedule: null }]));
+      if (url.includes("/review_rv/chain")) {
+        return Promise.resolve(raw([{ node_id: "n-rv", review_id: "review_rv", line_code: "main", seq: 1, approver_kind: "user", approver_id: "u1", status: "pending" }]));
+      }
+      if (url.includes("/review_rv/approve")) {
+        return Promise.resolve(new Response(JSON.stringify({ success: false, code: "CONFLICT", detail_code: "PASS_POOL_OVERFLOW", message: "按这个改动，以下通票第一段应分合计会超过最不利一张票的可分配池：夜场通票（一号综合体，第一段 1,600.00 元，池 1,500.00 元，每份超出 100.00 元，已批超出 0.00 元，自 2026 年 12 月 1 日起）。须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）" }),
+          { status: 409, headers: { "content-type": "application/json" } }));
+      }
+      if (url.endsWith("/supervisor-review/review_rv")) return Promise.resolve(raw(decision));
+      if (init?.method === "POST") return Promise.resolve(raw({ id: "ppo_new", status: "pending" }));
+      return Promise.resolve(raw([]));
+    }));
+    render(<ApprovalChainPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} focusObjectId="review_rv" />);
+    await waitFor(() => expect((screen.queryByTestId("approval-chain-approve") as HTMLButtonElement | null)?.disabled).toBe(false));
+    fireEvent.change(screen.getByTestId("approval-chain-comment"), { target: { value: "价格核对无误" } });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(screen.getByTestId("approval-chain-approve"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-apply-submit")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "跨域组合通票首月让利" } });
+    fireEvent.click(screen.getByTestId("pool-overflow-apply-submit"));
+    await waitFor(() => expect(posts.some((p) => p.url.endsWith("/settlement/config/pool-overflow-applications"))).toBe(true));
+    expect(posts.find((p) => p.url.endsWith("/settlement/config/pool-overflow-applications"))?.body)
+      .toMatchObject({ change_type: "ticket_rule_version", change_id: "ttrv_1", reason: "跨域组合通票首月让利" });
   });
 });

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
@@ -28,6 +28,7 @@ import com.complex.platform.settlement.SettlementConfigWriteRequests.PassGiftCos
 import com.complex.platform.settlement.SettlementConfigWriteRequests.RankTierInput;
 import com.complex.platform.settlement.SettlementConfigWriteRequests.RankTiersRequest;
 import com.complex.platform.settlement.SettlementConfigWriteRequests.RevenueStreamAttributionRequest;
+import com.complex.platform.ticketing.PassPoolFloorPort.OverflowLine;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -168,7 +169,7 @@ public class SettlementConfigWriteService {
     }
 
     @Transactional
-    public void saveComprehensiveServiceFee(ComprehensiveServiceFeeRequest request, String actorId) {
+    public PoolOverflowResult saveComprehensiveServiceFee(ComprehensiveServiceFeeRequest request, String actorId) {
         ComprehensiveServiceFeeRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
         rejectSentinel(req.projectId(), "project_id");
@@ -200,7 +201,8 @@ public class SettlementConfigWriteService {
                 + "|" + anyScope(ticketTypeId);
         String landedId = writeRepository.upsertComprehensiveServiceFeeDraft(draftId("csfc_d_", scopeKey, idem),
                 req.projectId(), req.merchantId(), ticketTypeId, feeBps, fixed, cap, effectiveFrom, actorId);
-        poolFloor.requireDraft(SingleRowConfig.COMPREHENSIVE_SERVICE_FEE, landedId, actorId);
+        // 第十八批 DP 段第 512 条 512-R1（2026-12-10 18DP 控制席判定第 1 点）：负池照拦；超池照存、照送审，明细随响应带回。
+        List<OverflowLine> poolOverflow = poolFloor.requireDraft(SingleRowConfig.COMPREHENSIVE_SERVICE_FEE, landedId, actorId);
         audit("settlement.config.comprehensive_service_fee_configs.updated",
                 "comprehensive_service_fee_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()),
@@ -210,6 +212,7 @@ public class SettlementConfigWriteService {
                         "fixed_amount_cent", fixed == null ? "-" : String.valueOf(fixed),
                         "monthly_cap_amount_cent", cap == null ? "-" : String.valueOf(cap),
                         "effective_from", effectiveFrom.toString()));
+        return new PoolOverflowResult(landedId, poolOverflow);
     }
 
     public void saveComboDiscount(ComboDiscountRequest request, String actorId) {
@@ -258,7 +261,7 @@ public class SettlementConfigWriteService {
     }
 
     @Transactional
-    public void saveChannelFee(ChannelFeeRequest request, String actorId) {
+    public PoolOverflowResult saveChannelFee(ChannelFeeRequest request, String actorId) {
         ChannelFeeRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
         rejectSentinel(req.projectId(), "project_id");
@@ -286,11 +289,13 @@ public class SettlementConfigWriteService {
         String scopeKey = defaultScope(req.projectId()) + "|" + feeLayer + "|" + channelScope(req.channel());
         String landedId = writeRepository.upsertChannelFeeDraft(draftId("cfc_d_", scopeKey, idem),
                 req.projectId(), feeLayer, req.channel(), feeBps, fixed, effectiveFrom, actorId);
-        poolFloor.requireDraft(SingleRowConfig.CHANNEL_FEE, landedId, actorId);
+        // 第十八批 DP 段第 512 条 512-R1（2026-12-10 18DP 控制席判定第 1 点）：负池照拦；超池照存、照送审，明细随响应带回。
+        List<OverflowLine> poolOverflow = poolFloor.requireDraft(SingleRowConfig.CHANNEL_FEE, landedId, actorId);
         audit("settlement.config.channel_fee_configs.updated", "channel_fee_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()), "fee_layer", feeLayer,
                         "channel", channelScope(req.channel()), "fee_bps", String.valueOf(feeBps),
                         "fixed_amount_cent", fixed == null ? "-" : String.valueOf(fixed), "effective_from", effectiveFrom.toString()));
+        return new PoolOverflowResult(landedId, poolOverflow);
     }
 
     /**
@@ -321,7 +326,7 @@ public class SettlementConfigWriteService {
      * 第十八批 DO 段第 521 条 521-R1（追-143「格子删掉」）：不再收、存、留痕每月封顶。
      */
     @Transactional
-    public void savePassGiftCost(PassGiftCostRequest request, String actorId) {
+    public PoolOverflowResult savePassGiftCost(PassGiftCostRequest request, String actorId) {
         PassGiftCostRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
         rejectSentinel(req.projectId(), "project_id");
@@ -353,7 +358,8 @@ public class SettlementConfigWriteService {
         String scopeKey = defaultScope(req.projectId()) + "|" + anyScope(ticketTypeId);
         String landedId = writeRepository.upsertPassGiftCostDraft(draftId("pgc_d_", scopeKey, idem),
                 req.projectId(), ticketTypeId, mode, amount, amountMin, amountMax, variance, effectiveFrom, actorId);
-        poolFloor.requireDraft(SingleRowConfig.PASS_GIFT_COST, landedId, actorId);
+        // 第十八批 DP 段第 512 条 512-R1（2026-12-10 18DP 控制席判定第 1 点）：负池照拦；超池照存、照送审，明细随响应带回。
+        List<OverflowLine> poolOverflow = poolFloor.requireDraft(SingleRowConfig.PASS_GIFT_COST, landedId, actorId);
         audit("settlement.config.pass_gift_cost_configs.updated", "pass_gift_cost_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()),
                         "ticket_type_scope", anyScope(ticketTypeId),
@@ -362,6 +368,7 @@ public class SettlementConfigWriteService {
                         "ticket_gift_amount_min_cent", amountMin == null ? "-" : String.valueOf(amountMin),
                         "ticket_gift_amount_max_cent", amountMax == null ? "-" : String.valueOf(amountMax),
                         "variance_handling", variance, "effective_from", effectiveFrom.toString()));
+        return new PoolOverflowResult(landedId, poolOverflow);
     }
 
     /**
@@ -529,7 +536,18 @@ public class SettlementConfigWriteService {
      * 价基整体划给 B 家,引用它的对象一夜之间全部跨商户 —— 要换提供方,请新建条目重新引用。
      */
     public String saveInternalPriceItem(InternalPriceItemRequest request, String actorId) {
-        return saveInternalPriceItem(request, actorId, false);
+        return saveInternalPriceItem(request, actorId, false).itemCode();
+    }
+
+    /**
+     * 第十八批 DP 段第 512 条 512-R1（2026-12-10 18DP 控制席判定第 1 点）：保存配置草案的响应——逐票超池明细 pool_overflow，没有为空表；
+     * 512-R4：另带落地草案编号 draft_id，页面凭它当场提交超池审批申请。
+     */
+    public record PoolOverflowResult(String draftId, List<OverflowLine> poolOverflow) {
+    }
+
+    /** 同上，内部结算价目录草案另带落地条目编码 item_code（业务页「就地新建」拿它立刻建立引用）。 */
+    public record InternalPriceItemSaved(String itemCode, String draftId, List<OverflowLine> poolOverflow) {
     }
 
     /**
@@ -538,7 +556,7 @@ public class SettlementConfigWriteService {
      * 只跳过他人复核，审计记 master_self_initiated。
      */
     @Transactional
-    public String saveInternalPriceItem(InternalPriceItemRequest request, String actorId, boolean masterSelfInitiated) {
+    public InternalPriceItemSaved saveInternalPriceItem(InternalPriceItemRequest request, String actorId, boolean masterSelfInitiated) {
         InternalPriceItemRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
         // HP-P01：提供方可为经营主体（城市项目公司经营停车，BSM「内部结算价目录」「实际提供商品或服务的主体提交价格」），与商户二选一。
@@ -599,9 +617,8 @@ public class SettlementConfigWriteService {
         }
         String landedId = writeRepository.upsertInternalPriceItemDraft(
                 draftId("ipc_d_", itemCode, idem), itemCode, merchantId, providerEntityId, category, itemName, price, effectiveFrom, actorId, pack);
-        if (!masterSelfInitiated) {
-            poolFloor.requireCatalogDraft(landedId, actorId);
-        }
+        // 第十八批 DP 段第 512 条 512-R1：他人提交负池照拦、超池照存并带回明细；最高权限本人提交即生效，在转正时按生效档试（超池直接生效并自动记批准）。
+        List<OverflowLine> poolOverflow = masterSelfInitiated ? List.of() : poolFloor.requireCatalogDraft(landedId, actorId);
         auditEventService.recordSuccess("settlement.config.internal_price_catalog.updated", InternalPriceScope.SUBMIT,
                 "internal_price_catalog", landedId, null, idem,
                 Map.of("item_code", itemCode, merchantId != null ? "merchant_id" : "provider_entity_id", provider, "category", category,
@@ -609,7 +626,7 @@ public class SettlementConfigWriteService {
         if (masterSelfInitiated) {
             activateCatalogDraft(writeRepository.findCatalogDraftById(landedId), actorId, true);
         }
-        return itemCode;
+        return new InternalPriceItemSaved(itemCode, landedId, poolOverflow);
     }
 
     /**
@@ -650,7 +667,8 @@ public class SettlementConfigWriteService {
                 InternalPriceScheduledActivationService.providerBusinessDate(businessDays, draft.merchantId(), now))) {
             throw ApiException.conflict("INTERNAL_PRICE_EFFECTIVE_DATE_PASSED", "生效起始日期已到，请改期后重新提交草案");
         }
-        poolFloor.requireCatalogDraft(draft.id(), actorId);
+        // 第十八批 DP 段第 512 条 512-R1：生效档——超池且超过批准额 409 PASS_POOL_OVERFLOW，最高权限本人直接生效并自动记一份已批准申请。
+        poolFloor.approveCatalogDraft(draft.id(), actorId);
         requireActivated(writeRepository.scheduleInternalPriceItemDraft(draft.id(), actorId, now));
         Map<String, Object> metadata = new java.util.LinkedHashMap<>();
         metadata.put("config_group", "internal_price_catalog");
@@ -669,7 +687,10 @@ public class SettlementConfigWriteService {
      * <p>V346(P0-E)新增 {@code turnover_rent_rule}(营业额抽成规则):写面在
      * {@code FinanceService.createTurnoverRentRule}(落草案),转正走本方法 default 分支——
      * 同 contract_id + merchant_id 的旧生效规则软替换为 inactive,草案翻为生效,起草人不得自审。
+     *
+     * <p>第十八批 DP 段第 512 条 512-R1：最高权限本人转正超池草案时守卫自动记的批准行与排期同一事务，生效起始日期已到 409 时一并回滚。
      */
+    @Transactional
     public void activateDraft(String configType, String id, String actorId) {
         String type = requireText(configType, "config_type");
         String draftId = requireText(id, "id");
@@ -694,7 +715,8 @@ public class SettlementConfigWriteService {
                     // 第十八批 BQ 段第 371 条 371-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：批准后待生效，
                     //   生效起始日期已到 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（改期重报），到日由系统转正。
                     // 第十八批 DH 段第 395 条 E1-GC-R5：预估成本、渠道费、服务费以批准那一刻为准再试算（别的配置直接放过）。
-                    poolFloor.requireDraft(cfg, draftId, actorId);
+                    // 第十八批 DP 段第 512 条 512-R1：生效档另试超池（超过批准额 409 PASS_POOL_OVERFLOW；最高权限本人直接生效并自动记批准）。
+                    poolFloor.approveDraft(cfg, draftId, actorId);
                     LocalDate effectiveFrom = scheduledActivation.schedule(cfg, draftId, actorId, now);
                     audit("settlement.config.draft.activated", type, draftId, null,
                             Map.of("config_group", type, "effective_from", effectiveFrom.toString()));
@@ -734,7 +756,10 @@ public class SettlementConfigWriteService {
      *
      * <p>V340 提成率必须可软删的理由:提成率一旦落了<b>商户级特例</b>行,该商户就永久被特例遮挡、
      * 再也回落不到项目/全局默认口径(改回同值只是又一条特例行)。软删 = 该特例下线、商户回落默认,且留档可追溯。
+     *
+     * <p>第十八批 DP 段第 512 条 512-R1：最高权限本人下线造成超池时守卫自动记的批准行与软删同一事务，0 行 400 时一并回滚。
      */
+    @Transactional
     public void archive(String configType, String id, ArchiveRequest request, String actorId) {
         String type = requireText(configType, "config_type");
         String targetId = requireText(id, "id");
@@ -767,7 +792,8 @@ public class SettlementConfigWriteService {
                 rejectDefaultSeedArchive(targetId);
                 requireDifferentActor(writeRepository.singleRowActiveUpdatedBy(cfg, targetId), actorId);
                 // 第十八批 DH 段第 395 条 E1-GC-R5（追-136「配置时就拦」）：下线预估成本特例会回落到更粗的版本，先试算（别的配置直接放过）。
-                poolFloor.requireConfigRow(cfg, targetId, () -> writeRepository.softDeleteSingleRow(cfg, targetId, reason, actorId, now));
+                // 第十八批 DP 段第 512 条 512-R1：下线即生效点，另试超池（改动类型 pass_gift_cost_archive）。
+                poolFloor.archiveConfigRow(cfg, targetId, () -> writeRepository.softDeleteSingleRow(cfg, targetId, reason, actorId, now));
                 rows = writeRepository.softDeleteSingleRow(cfg, targetId, reason, actorId, now);
             }
             default -> throw ApiException.badRequest("UNSUPPORTED_ARCHIVE",

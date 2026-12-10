@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -44,13 +44,24 @@ public class TicketingController {
     private final TicketTypeSaleService saleService;
     // 第十八批 BP 段 354-R1、354-R2：票种各写入口的商户与经营域范围闸（requirePermission 之后、幂等之前）。
     private final TicketTypeWriteScope writeScope;
+    // 第十八批 DP 段第 512 条 512-R1：提交上架或改动后随响应带回待审版本的逐票超池明细。
+    private final TicketTypeRuleVersionService ruleVersions;
 
     public TicketingController(TicketingService service, AuthorizationService authorizationService,
-            TicketTypeSaleService saleService, TicketTypeWriteScope writeScope) {
+            TicketTypeSaleService saleService, TicketTypeWriteScope writeScope, TicketTypeRuleVersionService ruleVersions) {
         this.service = service;
         this.authorizationService = authorizationService;
         this.saleService = saleService;
         this.writeScope = writeScope;
+        this.ruleVersions = ruleVersions;
+    }
+
+    /**
+     * 第十八批 DP 段第 512 条 512-R1（2026-12-10 18DP 控制席判定第 1 点）：提交上架或改动的响应＝票种（键不变）另带逐票超池明细 pool_overflow，
+     * 没有为空表；512-R4 另带待审版本编号 pending_rule_version_id（没有待审版本为空），页面凭它当场提交超池审批申请。
+     */
+    public record PublishedTicketType(@com.fasterxml.jackson.annotation.JsonUnwrapped TicketTypeRecord ticketType, String pendingRuleVersionId,
+                                      java.util.List<PassPoolFloorPort.OverflowLine> poolOverflow) {
     }
 
     @GetMapping("/ticketing/ticket-types")
@@ -124,14 +135,16 @@ public class TicketingController {
      * （第十八批裁决 74）起未挂酒吧的域内票同，最终审批人为对应域主管公司的人。
      */
     @PostMapping("/ticketing/ticket-types/{id}/publish")
-    public ApiResponse<TicketTypeRecord> publishTicketType(
+    public ApiResponse<PublishedTicketType> publishTicketType(
             @PathVariable String id,
             @RequestBody @jakarta.validation.Valid TicketTypePublishRequest request
     ) {
         authorizationService.requirePermission("ticket.product.manage");
         writeScope.requireWrite(id);
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
-        return ApiResponse.ok(service.publishTicketType(id, request));
+        TicketTypeRecord saved = service.publishTicketType(id, request);
+        return ApiResponse.ok(new PublishedTicketType(saved, ruleVersions.findOpen(id).filter(open -> "pending_review".equals(open.status()))
+                .map(TicketTypeRuleVersionView::id).orElse(null), ruleVersions.pendingPoolOverflow(id)));
     }
 
     @GetMapping("/ticketing/price-rules")

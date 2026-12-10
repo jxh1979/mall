@@ -1,9 +1,10 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { PermissionButton } from "../security/Can";
 import type { AdminPageProps } from "../types";
+import { PoolOverflowApply, PoolOverflowStatus, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 
 // 内部结算价目录（内部结算 SKU 目录，ADM-STL-003）—— 批10/E（V379/V380），业务 HTML「内部结算价目录」节。
 // 平台所有内部结算价集中在这里维护，是成本侧唯一真源、唯一可改价处：
@@ -54,7 +55,7 @@ type Form = { itemCode: string; merchantId: string; entityId: string; category: 
 const EMPTY_FORM: Form = { itemCode: "", merchantId: "", entityId: "", category: "", itemName: "", priceYuan: "", packQuantity: "", effectiveFrom: "" };
 const provider = (row: CatalogRow) => row.merchantId ?? row.providerEntityId ?? "—";
 
-export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError, effectivePermissions, reportViewedObjects }: AdminPageProps) {
+export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobalError, effectivePermissions, reportViewedObjects }: AdminPageProps) {
   const [rows, setRows] = React.useState<CatalogRow[]>([]);
   // 第 23 条 23-R5：敏感页这一次看到的对象（PGM:687「哪个客人、哪个商户、哪些单据」）。
   React.useEffect(() => reportViewedObjects?.("internal_price_item", rows), [rows, reportViewedObjects]);
@@ -71,6 +72,10 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
   const [form, setForm] = React.useState<Form>(EMPTY_FORM);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [archiveReason, setArchiveReason] = React.useState<Record<string, string>>({});
+  // 第十八批 DP 段第 512 条 512-R4（2026-12-10 18DP 控制席判定第 1、4 点）：发起处响应带超池明细、生效那一步 409 PASS_POOL_OVERFLOW 时当场给「提交超池审批申请」。
+  const [overflow, setOverflow] = React.useState<PoolOverflowTarget | null>(null);
+  // R1 修复（意见 4）：申请块提交或撤回后，草案行的超池审批状态随这个序号重读。
+  const [poolNonce, setPoolNonce] = React.useState(0);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -127,7 +132,7 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
     }
     setBusy("save");
     try {
-      const itemCode = await api.post<string>(`${BASE}/internal-price-item`, {
+      const saved = await api.post<{ itemCode: string } & PoolOverflowSaved>(`${BASE}/internal-price-item`, {
         idempotencyKey: `ipc-${Date.now()}`,
         itemCode: form.itemCode.trim() || null,
         merchantId: merchantId || null,
@@ -138,7 +143,8 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
         packQuantity: pack ? Number(pack) : null,
         effectiveFrom,
       });
-      setActionResult({ action: "internal_price_item_draft_saved", itemCode });
+      setActionResult({ action: "internal_price_item_draft_saved", itemCode: saved.itemCode });
+      setOverflow(poolOverflowSaved(saved, "internal_price_item"));
       setForm(EMPTY_FORM);
       await load();
     } catch (submitError) {
@@ -152,11 +158,13 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
 
   async function activate(row: CatalogRow) {
     setBusy(row.id);
+    setOverflow(null);
     try {
       await api.post(`${BASE}/internal_price_item/${row.id}/activate`);
       setActionResult({ action: "internal_price_item_activated", itemCode: row.itemCode });
       await load();
     } catch (activateError) {
+      setOverflow(poolOverflowOf(activateError, "internal_price_item", row.id));
       setGlobalError(activateError instanceof Error ? activateError.message : "复核转正失败");
     } finally {
       setBusy(null);
@@ -223,6 +231,10 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
         </PermissionButton>
       </div>
       {formError ? <p className="admin-error" data-testid="ipc-form-error">{formError}</p> : null}
+      {/* 控制席判定第 2 点：商户人员起草的照样看到超池提示，申请入口对他置灰并写原因，由平台的转正审批人提。 */}
+      {overflow ? <PoolOverflowApply api={api} effectivePermissions={effectivePermissions} user={user} target={overflow}
+        permissions={overflow.lines ? SUBMIT : MANAGE} blockedReason={user.merchantId ? "超池审批申请须由平台人员提交" : undefined}
+        onChanged={() => setPoolNonce((n) => n + 1)} /> : null}
 
       <AdminDataState loading={loading} error={error} onRetry={() => void load()}>
         <h3>草案复核队列（{drafts.length}）</h3>
@@ -247,6 +259,7 @@ export function InternalPriceCatalogPage({ api, setActionResult, setGlobalError,
                   <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`ipc-activate-${row.itemCode}`} disabled={busy === row.id} onClick={() => void activate(row)}>
                     复核转正
                   </PermissionButton>
+                  <PoolOverflowStatus api={api} changeType="internal_price_item" changeId={row.id} nonce={poolNonce} />
                 </td>
               </tr>
             ))}

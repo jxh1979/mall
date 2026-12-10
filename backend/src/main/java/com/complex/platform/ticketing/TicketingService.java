@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import com.complex.platform.common.api.ApiException;
 
@@ -255,7 +255,8 @@ public class TicketingService {
                 () -> {
                     TicketTypeRecord restored = catalogService.archiveTicketType(ticketTypeId, false, null, actorId());
                     if (poolFloor != null) {
-                        poolFloor.requireNonNegative(null, ticketTypeId, () -> { });
+                        // 第十八批 DP 段第 512 条 512-R1：恢复在售即生效点，超池同闸（最高权限本人直接生效并自动记批准）。
+                        poolFloor.requireWithinPool("ticket_type_unarchive", ticketTypeId, null, ticketTypeId, () -> { });
                     }
                     return restored;
                 }
@@ -331,7 +332,8 @@ public class TicketingService {
                 () -> {
                     TicketPriceRuleRecord restored = catalogService.archivePriceRule(ruleId, false, null, actorId());
                     if (poolFloor != null) {
-                        poolFloor.requireNonNegative(null, restored.ticketTypeId(), () -> { });
+                        // 第十八批 DP 段第 512 条 512-R1：恢复在售即生效点，超池同闸（最高权限本人直接生效并自动记批准）。
+                        poolFloor.requireWithinPool("ticket_price_rule_unarchive", ruleId, null, restored.ticketTypeId(), () -> { });
                     }
                     return restored;
                 }

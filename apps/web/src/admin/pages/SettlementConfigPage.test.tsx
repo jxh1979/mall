@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -46,10 +46,11 @@ function makeApi(
   };
 }
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
-function renderPage(api: AdminApiClient, setGlobalError = vi.fn()) {
+function renderPage(api: AdminApiClient, setGlobalError = vi.fn(),
+  user: AdminPageProps["user"] = { id: "u1", username: "admin", accountType: "platform_admin" }) {
   const props: AdminPageProps = {
     api,
-    user: { id: "u1", username: "admin", accountType: "platform_admin" },
+    user,
     setActionResult: vi.fn(),
     setGlobalError,
     effectivePermissions: ADMIN_PERMS,
@@ -921,5 +922,256 @@ describe("SettlementConfigPage 高价值判定阈值（第十八批第 24 条）
     expect(screen.getByTestId("settlement-config-draft-hvt_d_1").textContent).toContain("高价值判定阈值(最近一次实际到货价)");
     expect(screen.queryByTestId("settlement-config-activate-hvt_d_1")).toBeNull();
     expect(screen.queryByTestId("settlement-config-archive-hvt_d_1")).toBeNull();
+  });
+});
+
+// 第十八批 DP 段第 512 条 512-R4（规矩 62「方案生效后改配置会让通票第一段超池：照追溯激励开审批——……会超池时可提申请，填理由、列出哪些票每份超多少，
+// 有平台审批权限的人批了才生效……批准的超出额记下来，之后的改动不得再超过它」；规矩 48 送审没批的能撤回；2026-12-10 18DP 控制席判定第 1、4、6 点）：
+// 保存草案响应带超池明细当场提示并给「提交超池审批申请」；复核转正、下线被 409 PASS_POOL_OVERFLOW 拦下时给入口；已有申请写状态与提交人。
+const POOL_URL = "/api/v1/settlement/config/pool-overflow-applications";
+const POOL_DRAFTS = {
+  platformDefaults: DEFAULTS,
+  pendingDraftCount: 2,
+  pendingDrafts: [
+    { id: "cfc_d_1", configGroup: "channel_fee", summary: "销售渠道费 美团 8%" },
+    { id: "pgc_d_1", configGroup: "pass_gift_cost", summary: "赠送权益预估成本 夜场通票 按件计" },
+  ],
+};
+const OVERFLOW_409 = "按这个改动，以下通票第一段应分合计会超过最不利一张票的可分配池：夜场通票（一号综合体，第一段 1,600.00 元，池 1,500.00 元，"
+  + "每份超出 100.00 元，已批超出 0.00 元，自 2026 年 12 月 1 日起）；日场通票（一号综合体，第一段 1,200.00 元，池 1,180.00 元，每份超出 20.00 元，"
+  + "已批超出 0.00 元，自 2026 年 12 月 1 日起）。须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）";
+function overflowError(message = OVERFLOW_409): ApiError {
+  return new ApiError(`操作冲突：${message}`, { detail: { path: "x", status: 409, requestId: null, raw: "" }, code: "CONFLICT", detailCode: "PASS_POOL_OVERFLOW" });
+}
+/** 超池审批申请查询回 applications，其余读取回带两条草案的概览。 */
+function poolGet(applications: unknown[] = []) {
+  return vi.fn().mockImplementation((url: string) => Promise.resolve(url.startsWith(POOL_URL) ? applications : POOL_DRAFTS));
+}
+/** 生效那一步的 409 文案（同后端 PassPoolFloorGuard.overflowText）：逐票 [票名, 每份超出, 已批超出, 自某日]，金额写元。 */
+function overflow409(...tickets: Array<[string, string, string, string]>) {
+  return `按这个改动，以下通票第一段应分合计会超过最不利一张票的可分配池：${tickets.map(([name, excess, approved, from]) => `${name}（一号综合体，`
+    + `第一段 1,600.00 元，池 1,500.00 元，每份超出 ${excess} 元，已批超出 ${approved} 元，自 ${from}起）`).join("；")}。`
+    + "须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）";
+}
+function rejectOn(suffix: string, message = OVERFLOW_409) {
+  return vi.fn().mockImplementation((url: string) => (url.endsWith(suffix) ? Promise.reject(overflowError(message)) : Promise.resolve({ id: "ppo_new" })));
+}
+function poolLine(ticketName: string, fromDate: string, excessCent = 10000) {
+  return { ticketTypeId: `tt_${ticketName}`, ticketName, projectId: "prj_1", projectName: "一号综合体", schemeVersionId: "sv_1", lowestPriceCent: 20000,
+    firstSegmentCent: 150000 + excessCent, poolCent: 150000, excessCent, approvedExcessCent: 0, fromDate };
+}
+const MASTER_USER: AdminPageProps["user"] = { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" };
+/** 已批申请里的一行（票种、综合体的编号与名称同 poolLine 与 409 文案）。 */
+function approvedLine(ticketName: string, excessCent: number) {
+  return poolLine(ticketName, "2026-12-01", excessCent);
+}
+/** 结算配置中心起草一条微信支付通路费草案并保存。 */
+async function saveRouteFee() {
+  await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-channel_fee")).not.toBeNull());
+  fireEvent.click(screen.getByTestId("settlement-config-edit-channel_fee"));
+  await waitFor(() => expect(screen.queryByTestId("settlement-config-field-feeLayer")).not.toBeNull());
+  fireEvent.change(screen.getByTestId("settlement-config-field-feeLayer"), { target: { value: "route" } });
+  fireEvent.change(screen.getByTestId("settlement-config-field-channel"), { target: { value: "wechat" } });
+  fireEvent.change(screen.getByTestId("settlement-config-field-feeBps"), { target: { value: "60" } });
+  fillEffectiveFrom();
+  fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+  fireEvent.click(screen.getByTestId("settlement-config-submit"));
+}
+
+describe("SettlementConfigPage 超池审批申请（第 512 条 512-R4）", () => {
+  it("复核转正被 PASS_POOL_OVERFLOW 拦下：当场出「提交超池审批申请」，理由为空不能提交；提交体带改动类型、草案编号与理由", async () => {
+    const post = rejectOn("/activate");
+    renderPage(makeApi(poolGet(), post));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-activate-cfc_d_1")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("settlement-config-activate-cfc_d_1"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-apply-submit")).not.toBeNull());
+    expect((screen.getByTestId("pool-overflow-apply-submit") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "美团大促让利到年底" } });
+    expect((screen.getByTestId("pool-overflow-apply-submit") as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByTestId("pool-overflow-apply-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(POOL_URL, { changeType: "channel_fee", changeId: "cfc_d_1", reason: "美团大促让利到年底" }));
+  });
+
+  it("下线赠送权益预估成本被拦：申请的改动类型为 pass_gift_cost_archive", async () => {
+    const post = rejectOn("/archive");
+    renderPage(makeApi(poolGet(), post));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-archive-pgc_d_1")).not.toBeNull());
+    vi.spyOn(window, "prompt").mockReturnValue("回落全平台默认");
+    fireEvent.click(screen.getByTestId("settlement-config-archive-pgc_d_1"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-apply-submit")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "回落全平台默认" } });
+    fireEvent.click(screen.getByTestId("pool-overflow-apply-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(POOL_URL, { changeType: "pass_gift_cost_archive", changeId: "pgc_d_1", reason: "回落全平台默认" }));
+  });
+
+  it("这笔改动已有本人提交的待审申请：草案行写「超池待审批」与提交人；被拦后写「待平台审批」、可撤回，不再出提交框", async () => {
+    const pending = { id: "ppo_1", changeType: "channel_fee", changeId: "cfc_d_1", status: "pending", maxExcessCent: 10000, reason: "美团大促让利",
+      submittedBy: "u1", submittedByName: "张三", initiatedBy: "u1", initiatedByName: "张三" };
+    const post = rejectOn("/activate");
+    renderPage(makeApi(poolGet([pending]), post));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-status-cfc_d_1")?.textContent).toBe("超池待审批（提交人 张三（u1））"));
+    expect(screen.queryByTestId("pool-overflow-status-pgc_d_1")).toBeNull();
+    fireEvent.click(screen.getByTestId("settlement-config-activate-cfc_d_1"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-pending")?.textContent).toContain("已提交超池审批申请，待平台审批（提交人 张三（u1））"));
+    expect(screen.queryByTestId("pool-overflow-apply-submit")).toBeNull();
+    fireEvent.click(screen.getByTestId("pool-overflow-withdraw"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(`${POOL_URL}/ppo_1/withdraw`, {}));
+  });
+
+  it("已批准的申请、转正仍被拦：照 409 文案逐票写已批超出与本次每份超出、须再申请并出提交框", async () => {
+    const approved = { id: "ppo_1", changeType: "channel_fee", changeId: "cfc_d_1", status: "approved", maxExcessCent: 5000, reason: "美团大促让利",
+      submittedBy: "u2", submittedByName: "李四", initiatedBy: "u2", initiatedByName: "李四",
+      lines: [approvedLine("夜场通票", 5000), approvedLine("日场通票", 2000)] };
+    renderPage(makeApi(poolGet([approved]), rejectOn("/activate", overflow409(["夜场通票", "100.00", "50.00", "2026 年 12 月 1 日"]))));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-status-cfc_d_1")?.textContent).toBe("超池审批已批准，待重新转正或批准（提交人 李四（u2））"));
+    fireEvent.click(screen.getByTestId("settlement-config-activate-cfc_d_1"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-reapply")?.textContent)
+      .toBe("夜场通票（一号综合体）已批超出 50.00 元，本次每份超出 100.00 元，须再申请"));
+    expect(screen.queryByTestId("pool-overflow-apply-submit")).not.toBeNull();
+    expect(screen.queryByTestId("pool-overflow-approved")).toBeNull();
+  });
+
+  // R1 修复（意见 3、6；控制席判定第 4 点；规矩 62「批准的超出额记下来，之后的改动不得再超过它」）：批准额逐票封顶，低额票再超（低于申请里最大的那张）
+  // 也出提交框，逐票写该票的已批与本次超出（取后端给的数）。修前按全票最大值比：两条「须再申请」断言即红。
+  it("被拦处两票不同额、批准后只有低额票再超：写该票的已批与本次超出、须再申请并出提交框", async () => {
+    const approved = { id: "ppo_1", changeType: "channel_fee", changeId: "cfc_d_1", status: "approved", maxExcessCent: 20000, reason: "美团大促让利",
+      submittedBy: "u2", submittedByName: "李四", initiatedBy: "u2", initiatedByName: "李四",
+      lines: [approvedLine("夜场通票", 20000), approvedLine("日场通票", 1000)] };
+    renderPage(makeApi(poolGet([approved]), rejectOn("/activate", overflow409(["日场通票", "20.00", "10.00", "2026 年 12 月 1 日"]))));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-activate-cfc_d_1")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("settlement-config-activate-cfc_d_1"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-reapply")?.textContent)
+      .toBe("日场通票（一号综合体）已批超出 10.00 元，本次每份超出 20.00 元，须再申请"));
+    expect(screen.queryByTestId("pool-overflow-apply-submit")).not.toBeNull();
+    expect(screen.queryByTestId("pool-overflow-approved")).toBeNull();
+  });
+
+  it("保存处两票不同额、批准后只有低额票再超：明细只列这张票，写它自带的已批与本次超出、须再申请并出提交框", async () => {
+    const approved = { id: "ppo_7", changeType: "channel_fee", changeId: "cfc_d_9", status: "approved", maxExcessCent: 10000, reason: "通路费上调",
+      submittedBy: "u2", submittedByName: "李四", initiatedBy: "u1", initiatedByName: "张三",
+      lines: [approvedLine("一号票", 10000), approvedLine("五号票", 1000)] };
+    const post = vi.fn().mockImplementation((url: string) => Promise.resolve(url.endsWith("/channel-fee")
+      ? { draftId: "cfc_d_9", poolOverflow: [{ ...poolLine("五号票", "2026-12-02", 2000), approvedExcessCent: 1000 }] } : { id: "ppo_new" }));
+    renderPage(makeApi(poolGet([approved]), post));
+    await saveRouteFee();
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-reapply")?.textContent)
+      .toBe("五号票（一号综合体）已批超出 10.00 元，本次每份超出 20.00 元，须再申请"));
+    expect(screen.queryByTestId("pool-overflow-apply-submit")).not.toBeNull();
+  });
+
+  // R1 修复第二轮（独立核实：意见 3、6 同根漏）：批准额按「方案版本×票种×综合体」逐票封顶（PassPoolTrialService.approvedCapCent；JDP2-18 换了一版
+  // 方案生效，原批准数不再适用），409 与保存明细列出的票都已超过各自的批准数。修前按票名或编号拿已批申请里别的版本的行比，落进「请重新操作一次」：两条断言即红。
+  it("被拦处：已批申请里这张票只有旧版本的行，这次 409 是新版本（已批超出 0）、每份超出同额：仍写须再申请并出提交框", async () => {
+    const approved = { id: "ppo_1", changeType: "channel_fee", changeId: "cfc_d_1", status: "approved", maxExcessCent: 10000, reason: "美团大促让利",
+      submittedBy: "u2", submittedByName: "李四", initiatedBy: "u2", initiatedByName: "李四", lines: [approvedLine("夜场通票", 10000)] };
+    renderPage(makeApi(poolGet([approved]), rejectOn("/activate", overflow409(["夜场通票", "100.00", "0.00", "2027 年 1 月 1 日"]))));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-activate-cfc_d_1")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("settlement-config-activate-cfc_d_1"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-reapply")?.textContent)
+      .toBe("夜场通票（一号综合体）已批超出 0.00 元，本次每份超出 100.00 元，须再申请"));
+    expect(screen.queryByTestId("pool-overflow-apply-submit")).not.toBeNull();
+    expect(screen.queryByTestId("pool-overflow-approved")).toBeNull();
+  });
+
+  it("保存处：已批申请里这张票只有旧版本的行，这次明细是新版本的行（已批超出 0）、每份超出同额：仍写须再申请并出提交框", async () => {
+    const approved = { id: "ppo_7", changeType: "channel_fee", changeId: "cfc_d_9", status: "approved", maxExcessCent: 10000, reason: "通路费上调",
+      submittedBy: "u2", submittedByName: "李四", initiatedBy: "u1", initiatedByName: "张三", lines: [approvedLine("一号票", 10000)] };
+    const post = vi.fn().mockImplementation((url: string) => Promise.resolve(url.endsWith("/channel-fee")
+      ? { draftId: "cfc_d_9", poolOverflow: [{ ...poolLine("一号票", "2027-01-01"), schemeVersionId: "sv_2" }] } : { id: "ppo_new" }));
+    renderPage(makeApi(poolGet([approved]), post));
+    await saveRouteFee();
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-reapply")?.textContent)
+      .toBe("一号票（一号综合体）已批超出 0.00 元，本次每份超出 100.00 元，须再申请"));
+    expect(screen.queryByTestId("pool-overflow-apply-submit")).not.toBeNull();
+  });
+
+  it("最高权限在保存处当场提交、申请当即批准：写「超池审批已批准，请重新操作一次」，不再出提交框", async () => {
+    let rows: unknown[] = [];
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(url.startsWith(POOL_URL) ? rows : POOL_DRAFTS));
+    const post = vi.fn().mockImplementation((url: string) => {
+      if (url.endsWith("/channel-fee")) return Promise.resolve({ draftId: "cfc_d_9", poolOverflow: [poolLine("一号票", "2026-12-01")] });
+      rows = [{ id: "ppo_9", changeType: "channel_fee", changeId: "cfc_d_9", status: "approved", maxExcessCent: 10000, reason: "通路费上调后通票让利",
+        submittedBy: MASTER_USER.id, submittedByName: "最高权限", initiatedBy: MASTER_USER.id, initiatedByName: "最高权限", lines: [approvedLine("一号票", 10000)] }];
+      return Promise.resolve(rows[0]);
+    });
+    renderPage(makeApi(get, post), vi.fn(), MASTER_USER);
+    await saveRouteFee();
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-apply-reason")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "通路费上调后通票让利" } });
+    fireEvent.click(screen.getByTestId("pool-overflow-apply-submit"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-approved")?.textContent).toBe("超池审批已批准，请重新操作一次"));
+    expect(screen.queryByTestId("pool-overflow-apply-submit")).toBeNull();
+    expect(screen.queryByTestId("pool-overflow-reapply")).toBeNull();
+  });
+
+  // R1 修复（意见 4；控制席判定第 4 点第二条；规矩 19）：申请块提交或撤回后，原行的超池审批状态同页重读。修前原行只在挂载时读一次：两条状态断言即红。
+  it("申请块撤回后，草案行不再写「超池待审批」，改写已撤回", async () => {
+    const pending = { id: "ppo_1", changeType: "channel_fee", changeId: "cfc_d_1", status: "pending", maxExcessCent: 10000, reason: "美团大促让利",
+      submittedBy: "u1", submittedByName: "张三", initiatedBy: "u1", initiatedByName: "张三" };
+    let rows: unknown[] = [pending];
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(url.startsWith(POOL_URL) ? rows : POOL_DRAFTS));
+    const post = vi.fn().mockImplementation((url: string) => {
+      if (url.endsWith("/activate")) return Promise.reject(overflowError());
+      rows = [{ ...pending, status: "withdrawn" }];
+      return Promise.resolve({ id: "ppo_1" });
+    });
+    renderPage(makeApi(get, post));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-status-cfc_d_1")?.textContent).toBe("超池待审批（提交人 张三（u1））"));
+    fireEvent.click(screen.getByTestId("settlement-config-activate-cfc_d_1"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-withdraw")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("pool-overflow-withdraw"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(`${POOL_URL}/ppo_1/withdraw`, {}));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-status-cfc_d_1")?.textContent).toBe("超池审批已撤回（提交人 张三（u1））"));
+  });
+
+  it("保存草案后在申请块当场提交，新草案行写「超池待审批」与提交人", async () => {
+    let rows: unknown[] = [];
+    const drafts = { ...POOL_DRAFTS, pendingDrafts: [...POOL_DRAFTS.pendingDrafts] };
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(url.startsWith(POOL_URL) ? rows : drafts));
+    const post = vi.fn().mockImplementation((url: string) => {
+      if (url.endsWith("/channel-fee")) {
+        drafts.pendingDrafts.push({ id: "cfc_d_9", configGroup: "channel_fee", summary: "支付通路费 微信 0.6%" });
+        return Promise.resolve({ draftId: "cfc_d_9", poolOverflow: [poolLine("一号票", "2026-12-01")] });
+      }
+      rows = [{ id: "ppo_9", changeType: "channel_fee", changeId: "cfc_d_9", status: "pending", maxExcessCent: 10000, reason: "通路费上调后通票让利",
+        submittedBy: "u1", submittedByName: "张三", initiatedBy: "u1", initiatedByName: "张三" }];
+      return Promise.resolve(rows[0]);
+    });
+    renderPage(makeApi(get, post));
+    await saveRouteFee();
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-draft-cfc_d_9")).not.toBeNull());
+    expect(screen.queryByTestId("pool-overflow-status-cfc_d_9")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-apply-reason")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "通路费上调后通票让利" } });
+    fireEvent.click(screen.getByTestId("pool-overflow-apply-submit"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-pending")).not.toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-status-cfc_d_9")?.textContent).toBe("超池待审批（提交人 张三（u1））"));
+  });
+
+  it("保存渠道费草案响应带超池明细：当场按日期逐票写、最多列 5 张写「等 N 张」，以「已照存，须先提交超池审批申请，批准后才能生效」收尾，按草案编号提交申请", async () => {
+    const lines = [poolLine("六号票", "2026-12-06"), poolLine("一号票", "2026-12-01"), poolLine("二号票", "2026-12-02"), poolLine("三号票", "2026-12-03"),
+      poolLine("四号票", "2026-12-04"), poolLine("五号票", "2026-12-05", 2000)];
+    const post = vi.fn().mockImplementation((url: string) => Promise.resolve(url.endsWith("/channel-fee") ? { draftId: "cfc_d_9", poolOverflow: lines } : { id: "ppo_new" }));
+    renderPage(makeApi(poolGet(), post));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-channel_fee")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("settlement-config-edit-channel_fee"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-feeLayer")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("settlement-config-field-feeLayer"), { target: { value: "route" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-channel"), { target: { value: "wechat" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-feeBps"), { target: { value: "60" } });
+    fillEffectiveFrom();
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    fireEvent.click(screen.getByTestId("settlement-config-submit"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-saved")).not.toBeNull());
+    const text = screen.getByTestId("pool-overflow-saved").textContent ?? "";
+    expect(text).toContain("：一号票（一号综合体，第一段 1,600.00 元，池 1,500.00 元，每份超出 100.00 元，已批超出 0.00 元，自 2026年12月1日起）；二号票");
+    expect(text).toContain("五号票（一号综合体，第一段 1,520.00 元，池 1,500.00 元，每份超出 20.00 元");
+    expect(text).not.toContain("六号票");
+    expect(text).toContain("；等 6 张。已照存，须先提交超池审批申请，批准后才能生效");
+    expect(text).not.toMatch(/channel_fee|cfc_d_9/);
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-apply-reason")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "通路费上调后通票让利" } });
+    fireEvent.click(screen.getByTestId("pool-overflow-apply-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(POOL_URL, { changeType: "channel_fee", changeId: "cfc_d_9", reason: "通路费上调后通票让利" }));
   });
 });

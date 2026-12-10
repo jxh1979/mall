@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.43
+# P0 OpenAPI Operation 验收矩阵 V1.44
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1470 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1475 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1199,6 +1199,11 @@
 | settlement | `POST` | `/api/v1/settlement/config/retro-incentive-applications` | `settlementConfigSubmitRetroIncentive` | 提交追溯激励申请(试算逐张要多贴多少·平台审批) | `RetroIncentiveApplicationRequest` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.retro_incentive.submitted` | `settlement.config.retro_incentive.submit_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/retro-incentive-applications/{id}/approve` | `settlementConfigApproveRetroIncentive` | 批准追溯激励申请(项目之上的平台权限) | `RetroIncentiveDecisionRequest` | `settlement.bill.special_approve` | `staff-token` | `platform` | web | 是 | `settlement.config.retro_incentive.approved` | `settlement.config.retro_incentive.approve_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/retro-incentive-applications/{id}/reject` | `settlementConfigRejectRetroIncentive` | 驳回追溯激励申请(项目之上的平台权限) | `RetroIncentiveDecisionRequest` | `settlement.bill.special_approve` | `staff-token` | `platform` | web | 是 | `settlement.config.retro_incentive.rejected` | `settlement.config.retro_incentive.reject_failed` |
+| settlement | `GET` | `/api/v1/settlement/config/pool-overflow-applications` | `settlementConfigListPoolOverflowApplications` | 超池审批申请列表(按范围或本人过滤) | `-` | `authenticated` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
+| settlement | `POST` | `/api/v1/settlement/config/pool-overflow-applications` | `settlementConfigSubmitPoolOverflowApplication` | 提交超池审批申请(逐票试算超出额·平台审批) | `PoolOverflowApplicationRequest` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.pool_overflow.submitted` | `settlement.config.pool_overflow.submit_failed` |
+| settlement | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/approve` | `settlementConfigApprovePoolOverflowApplication` | 批准超池审批申请(项目之上的平台权限) | `RetroIncentiveDecisionRequest` | `settlement.bill.special_approve` | `staff-token` | `platform` | web | 是 | `settlement.config.pool_overflow.approved` | `settlement.config.pool_overflow.approve_failed` |
+| settlement | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/reject` | `settlementConfigRejectPoolOverflowApplication` | 驳回超池审批申请(项目之上的平台权限) | `RetroIncentiveDecisionRequest` | `settlement.bill.special_approve` | `staff-token` | `platform` | web | 是 | `settlement.config.pool_overflow.rejected` | `settlement.config.pool_overflow.reject_failed` |
+| settlement | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/withdraw` | `settlementConfigWithdrawPoolOverflowApplication` | 撤回超池审批申请(提交人本人或最高权限) | `RetroIncentiveDecisionRequest` | `authenticated` | `staff-token` | `self` | web | 是 | `settlement.config.pool_overflow.withdrawn` | `settlement.config.pool_overflow.withdraw_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/rank-tiers/activate` | `settlementConfigActivateRankTiers` | 复核转正:排名档位梯子整体换梯 | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 否 | `settlement.config.draft.activated` | `settlement.config.draft.activate_failed` |
 | settlement | `GET` | `/api/v1/settlement/config/distribution-scheme` | `settlementConfigDistributionScheme` | 通票分账方案:版本、通告期与缺档位行待办 | `-` | `settlement.config.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | settlement | `POST` | `/api/v1/settlement/config/distribution-scheme` | `settlementConfigSaveDistributionScheme` | 通票分账方案整套落草案(参与家数档位表+第一段名单) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.distribution_scheme.updated` | `settlement.config.distribution_scheme.update_failed` |

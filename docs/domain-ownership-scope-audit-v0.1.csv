@@ -382,6 +382,8 @@ partner_voucher_redemptions,single_complex_default,P0_SINGLE_COMPLEX,single-comp
 pass_gift_cost_configs,direct,project_id,project_id column on pass_gift_cost_configs,ready for project/merchant scoped query enforcement,V0.07,covered
 pass_gift_cost_variance_ledger,direct,project_id,project_id column on pass_gift_cost_variance_ledger,ready for project/merchant scoped query enforcement,V0.07,covered
 pass_incentive_applications,direct,project_id,project_id column on pass_incentive_applications,ready for project/merchant scoped query enforcement,V0.07,covered
+pass_pool_overflow_applications,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.07,covered
+pass_pool_overflow_lines,direct,project_id,project_id column on pass_pool_overflow_lines,ready for project/merchant scoped query enforcement,V0.07,covered
 pass_pool_snapshot_first_segment,inherited,ticket_instance_id,"ticket_instance_id -> pass_pool_snapshots -> project_id; merchant_id is the first-segment bar frozen at sale, not the row owner",must join through scope path before multi-complex rollout,V0.07,covered
 pass_pool_snapshots,direct,project_id,project_id column on pass_pool_snapshots,ready for project/merchant scoped query enforcement,V0.07,covered
 pass_pool_unit_results,inherited,bill_id,"bill_id -> settlement_bills -> project_id; merchant_id is the beneficiary bar of each settlement unit, not the row owner",must join through scope path before multi-complex rollout,V0.07,covered

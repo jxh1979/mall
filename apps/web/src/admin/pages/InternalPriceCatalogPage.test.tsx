@@ -1,8 +1,9 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { InternalPriceCatalogPage } from "./InternalPriceCatalogPage";
+import { ApiError } from "../../shared/apiError";
 import type { AdminApiClient, AdminPageProps, EffectivePermissionsState } from "../types";
 
 // 内部结算价目录（ADM-STL-003，批10/E V379/V380）组件测试：
@@ -16,7 +17,7 @@ const ROWS = [
 
 function makeApi(
   get = vi.fn().mockResolvedValue(ROWS),
-  post = vi.fn().mockResolvedValue("sku_new_1"),
+  post = vi.fn().mockResolvedValue({ itemCode: "sku_new_1", poolOverflow: [] }),
 ): AdminApiClient {
   return {
     get,
@@ -66,7 +67,7 @@ describe("InternalPriceCatalogPage 内部结算价目录(ADM-STL-003)", () => {
   });
 
   it("新建条目落草案：POST internal-price-item 带商家/品类/名称/价(分)，编码留空=新建", async () => {
-    const post = vi.fn().mockResolvedValue("sku_new_1");
+    const post = vi.fn().mockResolvedValue({ itemCode: "sku_new_1", poolOverflow: [] });
     renderPage(makeApi(vi.fn().mockResolvedValue([]), post));
     await screen.findByTestId("ipc-create-form");
     fireEvent.change(screen.getByTestId("ipc-form-merchant"), { target: { value: "m_bar_1" } });
@@ -87,7 +88,7 @@ describe("InternalPriceCatalogPage 内部结算价目录(ADM-STL-003)", () => {
 
   // 第十八批 DH 段第 395 条 E1P-R3（追-172「价目写明一份几件，建券时领几件必须引用几件装的价目」）：每份件数随草案提交、两表都列出。
   it("每份件数：填 6 提交体带 packQuantity=6，草案表与生效表列出每份件数（不填按 1）", async () => {
-    const post = vi.fn().mockResolvedValue("sku_new_6");
+    const post = vi.fn().mockResolvedValue({ itemCode: "sku_new_6", poolOverflow: [] });
     const rows = [{ ...ROWS[0], packQuantity: 6 }, { ...ROWS[1], packQuantity: null }];
     renderPage(makeApi(vi.fn().mockResolvedValue(rows), post));
     await waitFor(() => expect(screen.queryByTestId("ipc-form-pack")).not.toBeNull());
@@ -110,7 +111,7 @@ describe("InternalPriceCatalogPage 内部结算价目录(ADM-STL-003)", () => {
   // HP-P01（BSM「内部结算价目录」「实际提供商品或服务的主体提交价格」；第十二批操作员裁决补充第 4 条「每小时内部价」）：
   // 停车由城市项目公司经营，停车抵免每小时内部结算价的提供方是经营主体而非商户，提供商家与提供主体二选一。
   it("提供方为经营主体：只填提供主体，POST 带 providerEntityId、merchantId 为空；两者都填被拦", async () => {
-    const post = vi.fn().mockResolvedValue("sku_pk_1");
+    const post = vi.fn().mockResolvedValue({ itemCode: "sku_pk_1", poolOverflow: [] });
     renderPage(makeApi(vi.fn().mockResolvedValue([]), post));
     await waitFor(() => expect(screen.queryByTestId("ipc-form-entity")).not.toBeNull());
     fireEvent.change(screen.getByTestId("ipc-form-merchant"), { target: { value: "m_bar_1" } });
@@ -137,7 +138,7 @@ describe("InternalPriceCatalogPage 内部结算价目录(ADM-STL-003)", () => {
   // 提交单列 settlement.internal_price.submit，只有提交码、没有结算配置维护码的提供方账号能提交新条目，不能复核转正。
   it("持 settlement.internal_price.submit、无 settlement.config.manage 的账号：可提交新条目、不能转正", async () => {
     const get = vi.fn().mockResolvedValue(ROWS);
-    const post = vi.fn().mockResolvedValue("sku_new_2");
+    const post = vi.fn().mockResolvedValue({ itemCode: "sku_new_2", poolOverflow: [] });
     const perms: EffectivePermissionsState = {
       status: "ready", value: { grants: ["settlement.config.view", "settlement.internal_price.submit"], denies: [], wildcard: false },
     };
@@ -174,7 +175,7 @@ describe("InternalPriceCatalogPage 内部结算价目录(ADM-STL-003)", () => {
   it("355-R1：生效起始日期必填并随草案提交，待生效版本显示待生效（自某日起）", async () => {
     const scheduled = { ...ROWS[0], id: "row_s", priceCent: 5600, status: "scheduled", effectiveFrom: "2026-12-01" };
     const draft = { ...ROWS[1], effectiveFrom: "2026-12-05" };
-    const post = vi.fn().mockResolvedValue("sku_bp_p1");
+    const post = vi.fn().mockResolvedValue({ itemCode: "sku_bp_p1", poolOverflow: [] });
     renderPage(makeApi(vi.fn().mockResolvedValue([scheduled, draft]), post));
     await waitFor(() => expect(screen.queryByTestId("ipc-form-effective-from")).not.toBeNull());
     await waitFor(() => expect(screen.queryByTestId("ipc-active-sku_bp_p1")).not.toBeNull());
@@ -219,5 +220,48 @@ describe("InternalPriceCatalogPage 内部结算价目录(ADM-STL-003)", () => {
       "/api/v1/settlement/config/internal_price_item/row_a/archive",
       expect.objectContaining({ archiveReason: "该 SKU 已停售", idempotencyKey: expect.any(String) }),
     ));
+  });
+});
+
+// 第十八批 DP 段第 512 条 512-R4（规矩 62；2026-12-10 18DP 控制席判定第 1、2、4、6 点）：复核转正被 409 PASS_POOL_OVERFLOW 拦下当场给「提交超池审批申请」；
+// 商户人员起草的照样看到超池提示，申请入口对他置灰并写原因。
+describe("InternalPriceCatalogPage 超池审批申请（第 512 条 512-R4）", () => {
+  const POOL_URL = "/api/v1/settlement/config/pool-overflow-applications";
+  const overflowError = () => new ApiError("操作冲突：按这个改动，以下通票第一段应分合计会超过最不利一张票的可分配池：夜场通票（一号综合体，第一段 1,600.00 元，池 1,500.00 元，每份超出 100.00 元，已批超出 0.00 元，自 2026 年 12 月 1 日起）。须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）",
+    { detail: { path: "x", status: 409, requestId: null, raw: "" }, code: "CONFLICT", detailCode: "PASS_POOL_OVERFLOW" });
+
+  it("复核转正被 PASS_POOL_OVERFLOW 拦下：当场出「提交超池审批申请」，提交体带 internal_price_item 与草案编号", async () => {
+    const post = vi.fn().mockImplementation((url: string) => (url.endsWith("/activate") ? Promise.reject(overflowError()) : Promise.resolve({ id: "ppo_new" })));
+    renderPage(makeApi(vi.fn().mockResolvedValue(ROWS), post));
+    await waitFor(() => expect(screen.queryByTestId("ipc-activate-sku_bp_p1")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("ipc-activate-sku_bp_p1"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-apply-submit")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "威士忌提价后通票让利" } });
+    fireEvent.click(screen.getByTestId("pool-overflow-apply-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(POOL_URL, { changeType: "internal_price_item", changeId: "row_d", reason: "威士忌提价后通票让利" }));
+  });
+
+  it("商户人员保存草案响应带超池明细：照样写超池提示，申请入口置灰并写明「超池审批申请须由平台人员提交」", async () => {
+    const line = { ticketTypeId: "tt_1", ticketName: "夜场通票", projectId: "prj_1", projectName: "一号综合体", schemeVersionId: "sv_1", lowestPriceCent: 20000,
+      firstSegmentCent: 160000, poolCent: 150000, excessCent: 10000, approvedExcessCent: 0, fromDate: "2026-12-01" };
+    const post = vi.fn().mockResolvedValue({ itemCode: "sku_new_1", draftId: "ipc_d_9", poolOverflow: [line] });
+    render(<InternalPriceCatalogPage api={makeApi(vi.fn().mockResolvedValue([]), post)}
+      user={{ id: "u_bar", username: "bar-staff", accountType: "staff", merchantId: "m_bar_1" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+    await waitFor(() => expect(screen.queryByTestId("ipc-create-form")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("ipc-form-merchant"), { target: { value: "m_bar_1" } });
+    fireEvent.change(screen.getByTestId("ipc-form-category"), { target: { value: "spirit" } });
+    fireEvent.change(screen.getByTestId("ipc-form-name"), { target: { value: "新款金酒" } });
+    fireEvent.change(screen.getByTestId("ipc-form-price"), { target: { value: "68" } });
+    await waitFor(() => expect(screen.queryByTestId("ipc-form-effective-from")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("ipc-form-effective-from"), { target: { value: "2026-12-01" } });
+    fireEvent.click(screen.getByTestId("ipc-form-submit"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-saved")?.textContent).toContain(
+      "夜场通票（一号综合体，第一段 1,600.00 元，池 1,500.00 元，每份超出 100.00 元，已批超出 0.00 元，自 2026年12月1日起）。已照存，须先提交超池审批申请，批准后才能生效"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-apply-blocked")?.textContent).toBe("超池审批申请须由平台人员提交"));
+    fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "想提申请" } });
+    const submit = screen.getByTestId("pool-overflow-apply-submit") as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    expect(submit.title).toBe("超池审批申请须由平台人员提交");
   });
 });

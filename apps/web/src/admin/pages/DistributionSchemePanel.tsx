@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { PermissionButton, useCan } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -21,12 +21,16 @@ const STATE_LABELS: Record<string, string> = {
 const APPROVE = ["settlement.bill.special_approve"];
 const KIND_LABELS: Record<string, string> = { initial: "首次申请", renewal: "到期重审" };
 const APPLICATION_STATUS_LABELS: Record<string, string> = { pending: "待审批", approved: "已批准", rejected: "已驳回" };
+// 第十八批 DP 段第 619 条（改-14「按建议」；规矩 36 事先知道必被拒的先变灰）：短期经营激励只许娱乐平台公司的人提交，派驻期内的不算；
+// 后端总览按当前登录人给各版 incentive_submittable，不能提交的激励按钮置灰并写明原因。
+const INCENTIVE_SUBMITTER_HINT = "短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交";
 
 type Tier = { participantCount: number; rankNo: number; shareBps: number; minBps?: number | null; maxBps?: number | null };
 type FirstSegment = { merchantId: string; ruleType: string; perGuestCent?: number | null; fixedAmountCent?: number | null };
 type Version = {
   id: string; projectId?: string | null; status: string; state: string; draftedBy?: string | null; approvedBy?: string | null;
   notifiedAt?: string | null; effectiveAt?: string | null; tiers: Tier[]; firstSegment: FirstSegment[];
+  incentiveSubmittable?: boolean;
 };
 type NoticePeriod = { periodValue: number; periodUnit: string; minValue?: number | null; maxValue?: number | null };
 type MissingRow = { projectId?: string | null; participantCount: number; units: number; amountCent: number };
@@ -223,7 +227,9 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged }
               ) : "—"}</td>
               <td>{(v.state === "draft" && trialFailed.includes(v.id)) || (v.state !== "draft" && v.state !== "incentive_expired" && renewable(v.id)) ? (
                 <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`distribution-scheme-incentive-${v.id}`}
-                  disabled={busy} onClick={() => setApplying(v.id)}>{v.state === "draft" ? "提交短期经营激励申请" : "提交重审"}</PermissionButton>
+                  disabled={busy || v.incentiveSubmittable === false}
+                  disabledHint={v.incentiveSubmittable === false ? INCENTIVE_SUBMITTER_HINT : undefined}
+                  onClick={() => setApplying(v.id)}>{v.state === "draft" ? "提交短期经营激励申请" : "提交重审"}</PermissionButton>
               ) : "—"}</td>
             </tr>
           ))}</tbody>

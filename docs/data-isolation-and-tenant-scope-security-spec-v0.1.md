@@ -56,7 +56,7 @@ scope 类型（与盘点 CSV 的 `scope_type` 对齐）：
 
 <!-- DATA_ISOLATION_SPEC_AUTO_START -->
 ### 3A. 自动迁移隔离基线（由 `npm run docs:data-isolation-spec` 生成）
-> 事实源：`backend/src/main/resources/db/migration`。当前解析到最新迁移 **V861**，发现 **296** 张含 scope 字段的表。不要手工修改本区块；新增迁移后运行 `npm run docs:data-isolation-spec`，提交前运行 `npm run verify:data-isolation-spec`。
+> 事实源：`backend/src/main/resources/db/migration`。当前解析到最新迁移 **V862**，发现 **297** 张含 scope 字段的表。不要手工修改本区块；新增迁移后运行 `npm run docs:data-isolation-spec`，提交前运行 `npm run verify:data-isolation-spec`。
 | 表 | scope 字段 | scope 类型 | 首次出现迁移 | 证据文件 |
 |---|---|---|---|---|
 | `access_grant_requests` | `merchant_id` + `project_id` | direct | V170 | `V170__access_grant_requests.sql` |
@@ -259,6 +259,7 @@ scope 类型（与盘点 CSV 的 `scope_type` 对齐）：
 | `pass_gift_cost_configs` | `project_id` | direct | V373 | `V373__pass_gift_cost_configs.sql` |
 | `pass_gift_cost_variance_ledger` | `project_id` | direct | V377 | `V377__pass_gift_variance_ledger.sql` |
 | `pass_incentive_applications` | `project_id` | direct | V562 | `V562__pass_first_segment_pool_trial_and_incentive.sql` |
+| `pass_pool_overflow_lines` | `project_id` | direct | V862 | `V862__pass_pool_overflow_applications.sql` |
 | `pass_pool_snapshot_first_segment` | `merchant_id` | direct | V556 | `V556__pass_pool_per_ticket_distribution.sql` |
 | `pass_pool_snapshots` | `project_id` | direct | V556 | `V556__pass_pool_per_ticket_distribution.sql` |
 | `pass_pool_unit_results` | `merchant_id` | direct | V556 | `V556__pass_pool_per_ticket_distribution.sql` |

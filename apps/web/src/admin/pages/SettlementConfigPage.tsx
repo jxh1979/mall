@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -12,6 +12,7 @@ import type { AdminPageProps, BusinessEntityRow } from "../types";
 import { InternalPayDaysPanel } from "./InternalPayDaysPanel";
 import { DistributionSchemePanel } from "./DistributionSchemePanel";
 import { RetroApplicationsPanel } from "./RetroApplicationsPanel";
+import { PoolOverflowApply, PoolOverflowStatus, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 
 // 结算配置中心（新立项）总控页 —— PRD settlement-rebuild §9（ADM-STL-001）。
 // 批0：①「看全局」当前生效配置一览；②草案待复核队列 + 复核转正。
@@ -177,6 +178,8 @@ const ARCHIVABLE = new Set([
   // 批10/E：目录条目草案可直接下线（弃草案）；生效条目的下线归档在「内部结算价目录」页做。
   "internal_price_item",
 ]);
+// 第十八批 DP 段第 512 条 512-R4（2026-12-10 18DP 控制席判定第 4 点）：草案行写这笔改动超池审批状态的配置组（与超池审批申请的改动类型同名）。
+const POOL_TYPES = new Set(["channel_fee", "comprehensive_service_fee", "pass_gift_cost", "internal_price_item"]);
 
 // S2：票种下拉项（/api/v1/ticketing/ticket-types 分页信封的 items 元素，本页只用 id + 票名）。
 type TicketTypeOption = { id: string; ticketName?: string; status?: string };
@@ -271,6 +274,10 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
   const [editing, setEditing] = React.useState<EditKey | null>(null);
   const [form, setForm] = React.useState<Form>(EMPTY_FORM);
   const [formError, setFormError] = React.useState<string>("");
+  // 第十八批 DP 段第 512 条 512-R4（2026-12-10 18DP 控制席判定第 1、4 点）：发起处响应带超池明细、生效那一步 409 PASS_POOL_OVERFLOW 时当场给「提交超池审批申请」。
+  const [overflow, setOverflow] = React.useState<PoolOverflowTarget | null>(null);
+  // R1 修复（意见 4）：申请块提交或撤回后，草案行的超池审批状态随这个序号重读。
+  const [poolNonce, setPoolNonce] = React.useState(0);
 
   // 归因主体下拉数据源。该端点要 entity.binding.view（与本页 settlement.config.manage 是两个权限），
   // 缺权限就别请求（403 会污染整页），降级成手填主体 id —— 与改造前行为一致。
@@ -335,7 +342,8 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
     }
     setBusy(`edit-${editing}`);
     try {
-      await api.post(`${BASE}/${block.endpoint}`, body);
+      const saved = await api.post<PoolOverflowSaved | null>(`${BASE}/${block.endpoint}`, body);
+      setOverflow(poolOverflowSaved(saved, editing));
       setEditing(null);
       reload();
     } catch (e: unknown) {
@@ -347,6 +355,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
 
   async function activate(draft: DraftItem) {
     setBusy(`activate-${draft.id}`);
+    setOverflow(null);
     try {
       if (draft.configGroup === "rank_tiers") {
         await api.post(`${BASE}/rank-tiers/activate`, { projectId: projectFromSummary(draft.summary) });
@@ -355,6 +364,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
       }
       reload();
     } catch (e: unknown) {
+      setOverflow(POOL_TYPES.has(draft.configGroup) ? poolOverflowOf(e, draft.configGroup, draft.id) : null);
       setGlobalError(friendlyError(e, "草案转正失败"));
     } finally {
       setBusy(null);
@@ -366,6 +376,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
     if (reason == null) return; // 取消
     if (reason.trim() === "") { setGlobalError("下线原因必填。"); return; }
     setBusy(`archive-${draft.id}`);
+    setOverflow(null);
     try {
       await api.post(`${BASE}/${draft.configGroup}/${draft.id}/archive`, {
         idempotencyKey: nextKey(`archive-${draft.configGroup}`),
@@ -373,6 +384,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
       });
       reload();
     } catch (e: unknown) {
+      setOverflow(draft.configGroup === "pass_gift_cost" ? poolOverflowOf(e, "pass_gift_cost_archive", draft.id) : null);
       setGlobalError(friendlyError(e, "草案下线失败"));
     } finally {
       setBusy(null);
@@ -449,6 +461,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
                   <td>{GROUP_LABELS[d.configGroup] ?? d.configGroup}</td>
                   <td>
                     {d.summary}
+                    {POOL_TYPES.has(d.configGroup) ? <PoolOverflowStatus api={api} changeType={d.configGroup} changeId={d.id} nonce={poolNonce} /> : null}
                     {d.configGroup === "turnover_rent_rule" ? (
                       <div className="admin-muted-action">
                         初始规则按填写日期生效；已有规则变更统一按实际批准次月1日生效，批准当月仍按旧规则，手填起日不决定变更生效。
@@ -544,6 +557,8 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
           ]}
         />
         {/* 待复核草案队列各栏目共用一份（testid 唯一），放在页签下方常驻，任一栏目改动落草案后都在此复核转正。 */}
+        {overflow ? <PoolOverflowApply api={api} effectivePermissions={effectivePermissions} user={user} target={overflow} permissions={MANAGE}
+          onChanged={() => setPoolNonce((n) => n + 1)} /> : null}
         {draftQueue}
       </AdminDataState>
 

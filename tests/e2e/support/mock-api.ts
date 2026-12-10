@@ -1,4 +1,4 @@
-// 文件版本：V0.24
+// 文件版本：V0.25
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -765,7 +765,8 @@ async function handleWrite(route: Route, pathname: string, state: MockState, opt
     return json(route, rule);
   }
   if (/^\/api\/v1\/ticketing\/ticket-types\/[^/]+\/publish$/.test(pathname)) {
-    return json(route, { id: pathname.split("/").at(-2), status: "published" });
+    // 第十八批 DP 段第 512 条 512-R1、512-R4：发布结果另带待审版本编号与逐票超池明细（PublishedTicketType，直接上架时为空与空数组）。
+    return json(route, { id: pathname.split("/").at(-2), status: "published", pending_rule_version_id: null, pool_overflow: [] });
   }
   if (pathname === "/api/v1/ticketing/entitlement-templates") return json(route, { id: "tpl-new", name: "P0 Web Entry Entitlement", entitlementType: "entry", defaultTotalTimes: 1, defaultValueAmount: 9900, status: "active" });
   if (/^\/api\/v1\/ticketing\/ticket-types\/[^/]+\/entitlements$/.test(pathname)) return json(route, { id: "link-1", status: "active" });

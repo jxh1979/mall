@@ -1,4 +1,4 @@
-// 文件版本：V0.76
+// 文件版本：V0.77
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -2687,9 +2687,28 @@ export const FIELD_LABELS: Record<string, string> = {
   special_approval_term_min_value: "有效期上限参数的下限",
   special_approval_term_max_value: "有效期上限参数的上限",
   incentive_applications: "短期经营激励申请",
+  incentive_submittable: "可提交短期经营激励", // 第十八批 DP 段第 619 条 619-R2
   term_value: "激励期限",
   term_unit: "激励期限单位",
   max_excess_cent: "最大超出额",
+  pool_overflow: "超池明细", // 第十八批 DP 段第 512 条 512-R1
+  lowest_price_cent: "最低实付价",
+  first_segment_cent: "第一段应分合计",
+  pool_cent: "可分配池",
+  excess_cent: "每份超出额",
+  approved_excess_cent: "已批超出额",
+  from_date: "起始日期",
+  change_type_label: "变更类型名称", // 第十八批 DP 段第 512 条 512-R2
+  change_summary: "改动内容",
+  initiated_by_name: "发起人姓名",
+  draft_id: "草案编号", // 第十八批 DP 段第 512 条 512-R4
+  pending_rule_version_id: "待审版本编号",
+  ticket_type: "票种",
+  trial: "试算",
+  prededuct_mode: "预扣方式",
+  ticket_gift_amount_cent: "赠送整额",
+  monthly_cap_amount_cent: "每月封顶金额",
+  variance_handling: "差额处理规则",
   trial_result: "逐票种试算结果",
   subsidy_cent: "要贴金额",
   ticket_count: "票数",

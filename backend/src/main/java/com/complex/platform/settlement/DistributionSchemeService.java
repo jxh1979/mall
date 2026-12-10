@@ -1,10 +1,11 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
 
+import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
@@ -20,6 +21,7 @@ import com.complex.platform.settlement.SettlementConfigWriteRequests.IncentiveAp
 import com.complex.platform.settlement.SettlementConfigWriteRequests.IncentiveDecisionRequest;
 import com.complex.platform.settlement.SettlementConfigWriteRequests.NoticePeriodRequest;
 import com.complex.platform.settlement.SettlementConfigWriteRequests.ParticipantTierInput;
+import com.complex.platform.ticketing.PassPoolFloorPort;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -63,6 +65,8 @@ public class DistributionSchemeService {
     private static final String INCENTIVE_TABLE = "pass_incentive_applications";
     private static final String INCENTIVE_APPROVE_PERM = "settlement.bill.special_approve";
     private static final DateTimeFormatter CN_DATE = DateTimeFormatter.ofPattern("yyyy年M月d日");
+    /** 第十八批 DP 段第 619 条（JDP-07）：提交人闸的拒绝原因与页面置灰提示同一句。 */
+    private static final String INCENTIVE_SUBMITTER_TEXT = "短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交";
 
     private final NamedParameterJdbcTemplate jdbc;
     private final AuditEventService audit;
@@ -75,13 +79,18 @@ public class DistributionSchemeService {
     private final com.fasterxml.jackson.databind.ObjectMapper json;
     private final AuthorizationService auth;
     private final SettlementConfigScheduledActivationService scheduledActivation;
+    private final InternalPriceScope companies;
+    private final RevenueStreamAttributionRepository attributions;
+    private final PassPoolFloorPort poolFloor;
 
     public DistributionSchemeService(NamedParameterJdbcTemplate jdbc, AuditEventService audit,
                                      NotificationService notifications, MerchantFeeNotificationRecipientResolver recipients,
                                      BusinessDayResolver businessDays, MerchantZoneNoticeService zoneNotices,
                                      PassPoolTrialService poolTrials, JdbcSettlementBillRepository bills,
                                      com.fasterxml.jackson.databind.ObjectMapper json, AuthorizationService auth,
-                                     SettlementConfigScheduledActivationService scheduledActivation) {
+                                     SettlementConfigScheduledActivationService scheduledActivation,
+                                     InternalPriceScope companies, RevenueStreamAttributionRepository attributions,
+                                     PassPoolFloorPort poolFloor) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.notifications = notifications;
@@ -93,6 +102,9 @@ public class DistributionSchemeService {
         this.json = json;
         this.auth = auth;
         this.scheduledActivation = scheduledActivation;
+        this.companies = companies;
+        this.attributions = attributions;
+        this.poolFloor = poolFloor;
     }
 
     /** 参与家数档位表一格（万分比）。上下限出厂留空，配置时须同时填写。 */
@@ -109,10 +121,11 @@ public class DistributionSchemeService {
     /**
      * state：draft 草案 / pending 已通告待生效 / effective 现行 / superseded 已被后续版本取代 /
      * incentive_expired 凭短期经营激励转正、激励已到期（裁决第 12 条：到期营业日起新售出的票改按此前在用的方案，本版不再是现行版）。
+     * incentiveSubmittable：当前登录人能否为该版提交短期经营激励（第十八批 DP 段第 619 条，见 {@link #incentiveSubmitterAllowed}），页面据此置灰。
      */
     public record SchemeVersion(String id, String projectId, String status, String state, String draftedBy, String approvedBy,
                                 Instant notifiedAt, Instant effectiveAt, List<SchemeTier> tiers,
-                                List<FirstSegmentRow> firstSegment) {
+                                List<FirstSegmentRow> firstSegment, boolean incentiveSubmittable) {
     }
 
     public record NoticePeriod(int periodValue, String periodUnit, Integer minValue, Integer maxValue) {
@@ -192,6 +205,10 @@ public class DistributionSchemeService {
      * 并逐家通告，是配置生效前的最后一道闸——任一受试票种不通过、且本版没有已批准的首次激励申请即 409 POOL_TRIAL_FAILED、状态不变、不发通告；
      * 凭激励放行的，该申请有效期自本版生效营业日起算（激励的内容是让第一段合计高于池金额，这件事从该版生效才发生），
      * 激励到期日与「到期未重新获批的，自该日起新售出的票改按此前在用的方案」写进本次通告（裁决第 12 条，不另发通告与短信）。
+     * 第十八批 DP 段第 512 条 512-R3（ENUM:52「超池的判定与审批一律在事前完成」；JDP-17、JDP-19；2026-12-10 18DP 控制席判定第 3、6 点）：凭已批首次激励
+     * 转正时，今天逐票的每份超出额大于该笔激励试算的，按试算不通过 409 POOL_TRIAL_FAILED（可再提交激励，获批后取最近一笔转正）；转正连同已排期的渠道费、
+     * 服务费、预估成本、内部结算价，在各排期生效日、本版生效日、每期激励到期日逐日再试（{@link PassPoolFloorPort#requireWithinPool}，改动类型
+     * distribution_scheme），超池 409 PASS_POOL_OVERFLOW、变负 409 PASS_POOL_NEGATIVE；方案本身超池须带激励期限（BSM:752），最高权限也拦、不自动记批准。
      */
     @Transactional
     public SchemeVersion activate(String versionId, String actorId) {
@@ -218,22 +235,21 @@ public class DistributionSchemeService {
         if (!failed.isEmpty() && incentive == null) {
             throw ApiException.conflict("POOL_TRIAL_FAILED", trialFailureMessage(failed));
         }
+        String incentiveId = incentive == null ? null : (String) incentive.get("id");
+        if (incentiveId != null) {
+            requireWithinIncentive(failed, incentiveId);
+        }
         Timestamp effectiveAt = Timestamp.from(businessDays.start(scopeProject, null, effectiveDate));
-        jdbc.update("""
-                UPDATE ticket_distribution_scheme_versions
-                   SET status = 'notified', approved_by = :actor, notified_at = now(), effective_at = :effective_at
-                 WHERE id = :id AND status = 'draft'
-                """, new MapSqlParameterSource().addValue("id", versionId).addValue("actor", actorId)
-                .addValue("effective_at", effectiveAt));
+        LocalDate incentiveUntil = incentive == null ? null : term(incentive).after(effectiveDate);
+        // 512-R3（JDP-17）：先在保存点里置已通告、定激励有效期，连同已排期的配置逐日再试，通过后再真正置。
+        Runnable notify = () -> markNotified(versionId, actorId, effectiveAt, incentiveId, incentiveUntil, scopeProject);
+        poolFloor.requireWithinPool(PassPoolFloorGuard.SCHEME, versionId, scopeProject, null, notify);
+        notify.run();
         Map<String, Object> poolTrial = new LinkedHashMap<>();
         poolTrial.put("tested", trials.size());
         poolTrial.put("failed", failed.size());
-        LocalDate incentiveUntil = incentive == null ? null : term(incentive).after(effectiveDate);
-        if (incentive != null) {
-            jdbc.update("UPDATE pass_incentive_applications SET valid_from = :from, valid_until = :until WHERE id = :id",
-                    new MapSqlParameterSource().addValue("id", incentive.get("id")).addValue("from", effectiveAt)
-                            .addValue("until", Timestamp.from(businessDays.start(scopeProject, null, incentiveUntil))));
-            poolTrial.put("incentive_application_id", incentive.get("id"));
+        if (incentiveId != null) {
+            poolTrial.put("incentive_application_id", incentiveId);
         }
         audit.recordSuccess("settlement.config.draft.activated", PERM, TABLE, versionId, null, null,
                 Map.of("config_group", TABLE, "effective_date", effectiveDate.toString(), "pool_trial", poolTrial));
@@ -280,13 +296,23 @@ public class DistributionSchemeService {
      * 第 75 条短期经营激励申请（ENUM L52「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请……初始有效期不超过
      * 后台配置的上限……到期重审」；BSM L752「单次激励期限不得超过后台配置的上限……期限届满须重新提交审批，不得自动续期」）：
      * 草案版本提交的是首次申请（配置生效前）；已凭激励放行转正的版本提交的是重审。提交时按转正同一口径重跑试算，留存逐票种结果与最大超出额；
-     * 期限换成同一参照日的到期日后不得超过本版项目的激励期限上限（项目特例＞全局默认）。系统没有娱乐平台公司员工归属，由结算配置管理人员代提交。
+     * 期限换成同一参照日的到期日后不得超过本版项目的激励期限上限（项目特例＞全局默认）。
+     * 第十八批 DP 段第 619 条（改-14 按建议）：只许娱乐平台公司的人提交（{@link #incentiveSubmitterAllowed}），不放行 403 INCENTIVE_SUBMITTER_SCOPE，
+     * 先于幂等重放判——换人拿同一幂等键也越不过。
      * 激励已到期的版本不再受理重审（裁决第 12、13 条：到期营业日起已改回此前在用的方案）。
      * 同一幂等键重放返回原申请。
      */
     @Transactional
     public IncentiveApplication submitIncentive(String versionId, IncentiveApplicationRequest request, String actorId) {
         String idem = requireText(request == null ? null : request.idempotencyKey(), "idempotency_key");
+        List<String> scope = jdbc.queryForList("SELECT project_id FROM ticket_distribution_scheme_versions WHERE id = :id",
+                new MapSqlParameterSource("id", versionId), String.class);
+        if (scope.isEmpty()) {
+            throw ApiException.notFound("DISTRIBUTION_SCHEME_NOT_FOUND", "通票分账方案版本不存在");
+        }
+        if (!incentiveSubmitterAllowed(scope.getFirst())) {
+            throw ApiException.forbidden("INCENTIVE_SUBMITTER_SCOPE", INCENTIVE_SUBMITTER_TEXT);
+        }
         String id = "pia_" + Hashing.idempotencyCode(versionId + "|" + idem);
         IncentiveApplication existing = findIncentive(id);
         if (existing != null) {
@@ -298,10 +324,7 @@ public class DistributionSchemeService {
         }
         Map<String, Object> version = jdbc.queryForList(
                 "SELECT status, project_id, effective_at FROM ticket_distribution_scheme_versions WHERE id = :id FOR UPDATE",
-                new MapSqlParameterSource("id", versionId)).stream().findFirst().orElse(null);
-        if (version == null) {
-            throw ApiException.notFound("DISTRIBUTION_SCHEME_NOT_FOUND", "通票分账方案版本不存在");
-        }
+                new MapSqlParameterSource("id", versionId)).stream().findFirst().orElseThrow();
         String project = (String) version.get("project_id");
         boolean initial = STATUS_DRAFT.equals(version.get("status"));
         if (!initial) {
@@ -429,16 +452,19 @@ public class DistributionSchemeService {
             }
         }
         List<SchemeVersion> versions = new ArrayList<>();
+        Map<String, Boolean> submittable = new LinkedHashMap<>(); // 第 619 条：按项目只判一次
         for (Map<String, Object> r : rows) {
             String id = (String) r.get("id");
+            String project = (String) r.get("project_id");
             Instant at = instant(r.get("effective_at"));
             String state = STATUS_DRAFT.equals(r.get("status")) ? "draft"
                     : at.isAfter(now) ? "pending"
                     : lapsed(r, now) ? "incentive_expired"
                     : id.equals(currentId.get(String.valueOf(r.get("project_id")))) ? "effective" : "superseded";
-            versions.add(new SchemeVersion(id, (String) r.get("project_id"), (String) r.get("status"), state,
+            versions.add(new SchemeVersion(id, project, (String) r.get("status"), state,
                     (String) r.get("drafted_by"), (String) r.get("approved_by"), instant(r.get("notified_at")), at,
-                    tierRows(id), firstSegment(id)));
+                    tierRows(id), firstSegment(id),
+                    submittable.computeIfAbsent(String.valueOf(project), k -> incentiveSubmitterAllowed(project))));
         }
         List<MissingRow> missing = jdbc.query("""
                 SELECT u.project_id, u.n, COUNT(*) AS units, COALESCE(SUM(u.p2), 0) AS amount
@@ -466,6 +492,18 @@ public class DistributionSchemeService {
      * 已售票按池快照固化的版本与第一段结算，不经此处。
      */
     public String effectiveVersionId(String projectId, Instant at) {
+        String id = versionOn(jdbc, projectId, businessDays.businessDate(projectId, null, at));
+        if (id == null) {
+            throw ApiException.badRequest("SETTLEMENT_CONFIG_MISSING", "结算配置缺失且无默认种子:" + TABLE + ";请先在结算配置中心配置并转正");
+        }
+        return id;
+    }
+
+    /**
+     * 第十八批 DP 段第 512 条 512-R1：项目 projectId 售票营业日 saleDay 在用的方案版本（取法同 {@link #effectiveVersionId}），取不到为 null。
+     * 静态取用，试算服务不注入本类（本类依赖试算服务，不成环）。
+     */
+    static String versionOn(NamedParameterJdbcTemplate jdbc, String projectId, LocalDate saleDay) {
         return jdbc.queryForList("""
                 SELECT v.id FROM ticket_distribution_scheme_versions v
                  WHERE v.status = 'notified' AND (v.effective_at AT TIME ZONE :zone)::date <= :sale_day
@@ -475,13 +513,17 @@ public class DistributionSchemeService {
                  LIMIT 1
                 """.formatted(incentiveExpiryDate("v")),
                 new MapSqlParameterSource().addValue("zone", LocalZone.ID.getId())
-                        .addValue("sale_day", java.sql.Date.valueOf(businessDays.businessDate(projectId, null, at)))
+                        .addValue("sale_day", java.sql.Date.valueOf(saleDay))
                         .addValue("project_id", projectId),
-                String.class).stream().findFirst().orElseThrow(() -> ApiException.badRequest("SETTLEMENT_CONFIG_MISSING",
-                        "结算配置缺失且无默认种子:" + TABLE + ";请先在结算配置中心配置并转正"));
+                String.class).stream().findFirst().orElse(null);
     }
 
     List<FirstSegmentRow> firstSegment(String versionId) {
+        return firstSegment(jdbc, versionId);
+    }
+
+    /** 第十八批 DP 段第 512 条 512-R1：某版第一段名单（试算服务按版本静态取用）。 */
+    static List<FirstSegmentRow> firstSegment(NamedParameterJdbcTemplate jdbc, String versionId) {
         return jdbc.query("""
                 SELECT merchant_id, rule_type, per_guest_cent, fixed_amount_cent FROM ticket_distribution_first_segment_rows
                  WHERE version_id = :v ORDER BY merchant_id
@@ -539,6 +581,30 @@ public class DistributionSchemeService {
         }
     }
 
+    /**
+     * 第十八批 DP 段第 619 条（改-14「按建议」：短期经营激励只许娱乐平台公司的人提交；ENUM:52「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前
+     * 提交短期经营激励申请并经项目之上的平台权限审批」；规矩 57 派驻人员不能办；规矩 3、BSM:576 最高权限照旧）：当前登录人能否为 project（空＝全平台版）
+     * 的方案提交激励——最高权限、平台管理员放行；派驻期内的不算（同 TicketTypeWriteScope.barCompanyStaff）；其余须所属公司
+     * （{@link InternalPriceScope#companyOfUser}）等于本项目通票收入归属主体（项目特例＞平台默认）。取不到一律 false、不往外抛：
+     * 总览在转正的写事务里逐版调用，两个被调方都不是事务代理。
+     */
+    private boolean incentiveSubmitterAllowed(String project) {
+        AccessActor actor = auth.currentActor();
+        if (auth.isMasterAuthority(actor) || auth.isPlatformAdmin(actor)) {
+            return true;
+        }
+        if (auth.currentMerchantIdQuietly().isPresent()) {
+            return false;
+        }
+        try {
+            String company = companies.companyOfUser(actor.id());
+            return company != null && company.equals(
+                    attributions.resolveManagementEntity(project, TicketDistributionSettlementService.REVENUE_STREAM_ALL_PASS_TICKET));
+        } catch (ApiException unresolved) {
+            return false;
+        }
+    }
+
     /** 本版若此刻转正的生效营业日＝转正营业日＋通告期（裁决第十八批第 1 条；按方案所属项目，全平台方案按出厂起点）。 */
     private LocalDate pendingEffectiveDate(String scopeProject) {
         NoticePeriod period = noticePeriod();
@@ -581,6 +647,43 @@ public class DistributionSchemeService {
     private static JdbcSettlementBillRepository.SpecialApprovalTerm term(Map<String, Object> application) {
         return new JdbcSettlementBillRepository.SpecialApprovalTerm(((Number) application.get("term_value")).intValue(),
                 (String) application.get("term_unit"));
+    }
+
+    /**
+     * 第十八批 DP 段第 512 条 512-R3：置已通告、写生效时刻；凭激励转正的，该笔激励有效期自本版生效营业日起点到 incentiveUntil 营业日起点。
+     * 转正先在守卫的保存点里跑一次试算、通过后再真正跑一次。
+     */
+    private void markNotified(String versionId, String actorId, Timestamp effectiveAt, String incentiveId, LocalDate incentiveUntil,
+                              String scopeProject) {
+        jdbc.update("""
+                UPDATE ticket_distribution_scheme_versions
+                   SET status = 'notified', approved_by = :actor, notified_at = now(), effective_at = :effective_at
+                 WHERE id = :id AND status = 'draft'
+                """, new MapSqlParameterSource().addValue("id", versionId).addValue("actor", actorId)
+                .addValue("effective_at", effectiveAt));
+        if (incentiveId != null) {
+            jdbc.update("UPDATE pass_incentive_applications SET valid_from = :from, valid_until = :until WHERE id = :id",
+                    new MapSqlParameterSource().addValue("id", incentiveId).addValue("from", effectiveAt)
+                            .addValue("until", Timestamp.from(businessDays.start(scopeProject, null, incentiveUntil))));
+        }
+    }
+
+    /**
+     * 第十八批 DP 段第 512 条 512-R3（JDP-19；ENUM:52「试算不通过的配置无效、不得生效」）：凭已批首次激励转正时，今天逐票的每份超出额大于该笔激励试算的
+     * 该票每份超出额（{@link PassPoolTrialService#incentiveExcessCent}），按试算不通过 409 POOL_TRIAL_FAILED，逐票写「每份超出 X 元，超过已批激励 Y 元」。
+     */
+    private void requireWithinIncentive(List<PassPoolTrialService.TicketTypeTrial> failed, String incentiveId) {
+        List<String> parts = new ArrayList<>();
+        for (PassPoolTrialService.TicketTypeTrial t : failed) {
+            long approved = poolTrials.incentiveExcessCent(incentiveId, t.ticketTypeId());
+            if (t.excessCent() > approved) {
+                parts.add("票种「" + t.ticketName() + "」：每份超出 " + yuan(t.excessCent()) + " 元，超过已批激励 " + yuan(approved) + " 元");
+            }
+        }
+        if (!parts.isEmpty()) {
+            throw ApiException.conflict("POOL_TRIAL_FAILED", "第一段试算不通过，配置不得生效：" + String.join("；", parts)
+                    + "。确需超池须先提交短期经营激励申请并经平台审批");
+        }
     }
 
     /** 逐个未通过的票种写明金额（元），让起草人知道差多少、该改第一段还是走激励申请。 */

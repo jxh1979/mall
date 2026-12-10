@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -497,5 +497,45 @@ describe("TicketingPoliciesPage 236-R5⑩「④ 通票组装」报错显示", ()
     expect(screen.queryByTestId("rule-version-submit")).toBeNull();
     await bindAmusement("tt-eff");
     await waitFor(() => expect(screen.queryByTestId("rule-version-submit")).not.toBeNull());
+  });
+});
+
+// 第十八批 DP 段第 512 条 512-R4（规矩 62；规矩 40「姓名（账号）」；2026-12-10 18DP 控制席判定第 1、4、6 点）：提交草稿版的响应带超池明细时当场提示并按
+// 待审版本编号提交超池审批申请；待审版本的版本注写这版的超池审批状态与提交人。
+describe("TicketingPoliciesPage 第 512 条规则版本超池", () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  const LINE = '{"ticket_type_id":"tt-eff","ticket_name":"已上架跨域组合通票","project_id":"prj-1","project_name":"一号综合体","scheme_version_id":"sv-1",'
+    + '"lowest_price_cent":17800,"first_segment_cent":160000,"pool_cent":150000,"excess_cent":10000,"approved_excess_cent":0,"from_date":"2026-12-01"}';
+
+  it("提交草稿版响应带超池明细：当场写逐票超出与「已照存……」，按待审版本编号提交超池审批申请", async () => {
+    const sent: Sent[] = [];
+    const draft = version(2, "draft", `"review_id":null,"price_check":${DRAFT_CHECK}`);
+    stubBackend(sent, { versions: { "tt-eff": `${draft},${EFFECTIVE}` }, reply: (url, method) => (method === "POST" && url.endsWith("/ticket-types/tt-eff/publish")
+      ? okBody(`{"id":"tt-eff","ticket_name":"已上架跨域组合通票","status":"published","pending_rule_version_id":"rv-2","pool_overflow":[${LINE}]}`) : null) });
+    await selectCombo("tt-eff");
+    await waitFor(() => expect(screen.queryByTestId("rule-version-submit")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("rule-version-submit-reason"), { target: { value: "加游乐后重新定价" } });
+    fireEvent.change(screen.getByTestId("rule-version-submit-approver"), { target: { value: "usr_platform_1" } });
+    fireEvent.click(screen.getByTestId("rule-version-submit"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-saved")?.textContent).toContain(
+      "已上架跨域组合通票（一号综合体，第一段 1,600.00 元，池 1,500.00 元，每份超出 100.00 元，已批超出 0.00 元，自 2026年12月1日起）"));
+    expect(screen.getByTestId("pool-overflow-saved").textContent).toMatch(/已照存，须先提交超池审批申请，批准后才能生效$/);
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-apply-reason")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "跨域组合通票首月让利" } });
+    fireEvent.click(screen.getByTestId("pool-overflow-apply-submit"));
+    await waitFor(() => expect(posts(sent, "/settlement/config/pool-overflow-applications")[0]?.body)
+      .toMatchObject({ change_type: "ticket_rule_version", change_id: "rv-2", reason: "跨域组合通票首月让利" }));
+  });
+
+  it("待审版本有超池审批申请：版本注写「超池待审批（提交人 姓名（账号））」", async () => {
+    const sent: Sent[] = [];
+    const pending = version(2, "pending_review", `"review_id":"review_2","price_check":${DRAFT_CHECK}`);
+    stubBackend(sent, { versions: { "tt-eff": `${pending},${EFFECTIVE}` }, reply: (url, method) => (method === "GET" && url.includes("/pool-overflow-applications?")
+      ? okBody('[{"id":"ppo_1","change_type":"ticket_rule_version","change_id":"rv-2","status":"pending","max_excess_cent":10000,'
+        + '"submitted_by":"u1","submitted_by_name":"张三","initiated_by":"u1","initiated_by_name":"张三","reason":"首月让利"}]') : null) });
+    await selectCombo("tt-eff");
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-status-rv-2")?.textContent).toBe("超池待审批（提交人 张三（u1））"));
+    expect(screen.getByTestId("rule-version-open-note").textContent).toContain("审批中，须先撤回提交才能再改");
   });
 });
