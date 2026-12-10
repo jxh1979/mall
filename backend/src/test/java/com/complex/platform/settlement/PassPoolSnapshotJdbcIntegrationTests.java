@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -120,6 +120,7 @@ class PassPoolSnapshotJdbcIntegrationTests {
             jdbc.update("DELETE FROM entitlement_templates WHERE id = ?", t);
         }
         jdbc.update("DELETE FROM channel_fee_configs WHERE project_id = ?", project);
+        jdbc.update("DELETE FROM internal_price_catalog WHERE item_code = ?", "sku_pps_" + key);
         jdbc.update("DELETE FROM pass_gift_cost_configs WHERE project_id = ?", project);
         jdbc.update("DELETE FROM comprehensive_service_fee_configs WHERE project_id = ?", project);
         jdbc.update("DELETE FROM ticket_types WHERE id = ?", type);
@@ -304,7 +305,10 @@ class PassPoolSnapshotJdbcIntegrationTests {
      * 跨域组合票只送一杯酒吧赠饮、不含任何酒吧入场（订单不挂酒吧），按真实出票链出票：该票未覆盖任何第二段酒吧，不建池快照。
      * 核销后月结，该票酒吧业态净额按 ENUM L52「该票从无第二段参与者时（……或该票未覆盖任何符合条件的第二段酒吧），余额单列为未分配池余额
      * 并归娱乐平台公司」进未分配池余额（18B 复核后裁决第 11 条「未分配池余额栏只放无第二段参与者的余额」），各栏守恒。
-     * 酒吧赠饮 2000：通路费 60 × 2000 ÷ 10000 ＝ 12、赠送权益预估成本 500（该票首笔进池核销）、综合服务费 10% ＝ 200 → 净额 1288。
+     * 酒吧赠饮 2000：通路费 60 × 2000 ÷ 10000 ＝ 12、综合服务费 10% ＝ 200 → 净额 1788。
+     * 第十八批 DO 段第 522 条 522-R1（ENUM:52「第三步仅对酒吧份额继续扣减——先扣赠送权益预估成本……池金额在售票时随订单固化」；
+     * 追-132「枚举 52 只『对酒吧份额』扣；现在误扣的已登记另改」）：赠送权益预估成本只在含酒吧入场的通票出票时冻结进池快照，本票不建快照、
+     * 核销不再计提，不扣（改前首笔进池核销误扣本票种规则 500，净额 1288）。
      */
     @Test
     void comboTicketWithBarGiftButNoBarEntryPutsBarNetIntoUndistributedPool() {
@@ -316,7 +320,7 @@ class PassPoolSnapshotJdbcIntegrationTests {
         orderService.issuePaidOrderAutomatically(order);
         String ticket = jdbc.queryForObject("SELECT id FROM ticket_instances WHERE order_id = ?", String.class, order);
         assertThat(count(ticket)).as("不含酒吧入场：不建池快照").isZero();
-        for (String kind : List.of("gift_drink", "amusement_entry")) { // 赠饮先核销：G 随该票首笔进池核销落在酒吧业态
+        for (String kind : List.of("gift_drink", "amusement_entry")) {
             Map<String, Object> ent = jdbc.queryForMap(
                     "SELECT * FROM issued_entitlements WHERE order_id = ? AND entitlement_type = ?", order, kind);
             settled.onSettlementSettled(new SettlementSettledEvent("v_pps_" + (++seq) + "_" + key, SOLD.plusSeconds(86_400L + seq),
@@ -330,10 +334,10 @@ class PassPoolSnapshotJdbcIntegrationTests {
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM settlement_bills WHERE id = ?", bill);
         Map<String, Object> bar = jdbc.queryForMap(
                 "SELECT * FROM settlement_bill_format_shares WHERE bill_id = ? AND business_format = 'bar'", bill);
-        assertThat(num(bar, "net_revenue_cent")).as("酒吧业态净额 2000 − 12 − 500 − 200").isEqualTo(1_288L);
-        assertThat(num(row, "pool_undistributed_cent")).as("酒吧业态净额单列未分配池余额").isEqualTo(1_288L);
+        assertThat(num(bar, "net_revenue_cent")).as("酒吧业态净额 2000 − 12 − 200（不扣赠送权益预估成本）").isEqualTo(1_788L);
+        assertThat(num(row, "pool_undistributed_cent")).as("酒吧业态净额单列未分配池余额").isEqualTo(1_788L);
         assertThat(row.get("pool_undistributed_entity_id")).as("归娱乐平台公司").isEqualTo("be_ent_platform");
-        assertThat(num(row, "available_pool_cent")).as("可分配池＝酒吧业态净额").isEqualTo(1_288L);
+        assertThat(num(row, "available_pool_cent")).as("可分配池＝酒吧业态净额").isEqualTo(1_788L);
         assertThat(num(row, "available_pool_cent") + num(row, "pool_overflow_cent"))
                 .as("池 + 超池 ＝ 实分 + 减除 + 未分配 + 暂挂 + 尾差")
                 .isEqualTo(num(row, "distributed_cent") + num(row, "unverified_deduction_cent")
@@ -345,6 +349,33 @@ class PassPoolSnapshotJdbcIntegrationTests {
                 .as("收入 ＝ Σ各业态净额 + 销售渠道费 + 通路费 + 赠送权益预估成本 + 综合服务费")
                 .isEqualTo(num(row, "ticket_revenue_cent"))
                 .isEqualTo(10_000L);
+    }
+
+    /**
+     * 第十八批 DO 段第 520 条 520-R1（追-142「算 3 杯；平时的预扣登记一起改」；BSM:780「每一次入场都是一份完整全新的票权益……该窗口内票面附带的
+     * 各项权益按完整一份配足」）：三次通票（酒吧 a 入场 3 次）配一杯平台出资赠饮、可用 3 次，目录价 1000，本票种按件计。按真实出票链出票：
+     * 快照的赠送权益预估成本按每次入场一份算 1 × 3 × 1000 ＝ 3000（改前只算一次 1000）；池＝10000 − 通路费 60 − 3000 − 综合服务费 1000 ＝ 5940。
+     */
+    @Test
+    void byItemGiftCountsEveryVisit() {
+        String code = "sku_pps_" + key;
+        jdbc.update("INSERT INTO internal_price_catalog (id, item_code, merchant_id, category, item_name, price_cent, status, is_draft,"
+                + " updated_by, created_at, updated_at) VALUES (?, ?, ?, 'beverage', '赠酒一杯', 1000, 'active', FALSE, 'seed_pps', now(), now())",
+                code, code, barA);
+        bind("entry", barA, 10_000L, 3);
+        String gift = bind("gift_drink", barA, 0L, 3);
+        jdbc.update("UPDATE entitlement_templates SET catalog_item_code = ? WHERE id = ?", code, gift);
+        jdbc.update("UPDATE ticket_type_entitlements SET cost_bearer = 'platform_funded' WHERE entitlement_template_id = ?", gift);
+        jdbc.update("UPDATE pass_gift_cost_configs SET prededuct_mode = 'by_item', ticket_gift_amount_cent = NULL WHERE id = ?", "pgc_pps_" + key);
+        String order = order("app", SOLD);
+        jdbc.update("UPDATE ticket_orders SET issue_status = 'not_issued' WHERE id = ?", order);
+
+        orderService.issuePaidOrderAutomatically(order);
+
+        Map<String, Object> snapshot = jdbc.queryForMap("SELECT p.* FROM pass_pool_snapshots p JOIN ticket_instances t"
+                + " ON t.id = p.ticket_instance_id WHERE t.order_id = ?", order);
+        assertThat(num(snapshot, "gift_cost_cent")).as("一杯赠饮可用 3 次按 3 杯：1 × 3 × 1000").isEqualTo(3_000L);
+        assertThat(num(snapshot, "pool_cent")).as("池＝10000 − 60 − 3000 − 1000").isEqualTo(5_940L);
     }
 
     /** 有池快照的票：核销时不再逐笔计提综合服务费与赠送权益预估成本，酒吧核销也不再分摊通路费（快照里已扣，防双扣）；游乐核销照常分摊通路费。 */
@@ -458,16 +489,22 @@ class PassPoolSnapshotJdbcIntegrationTests {
 
     /** 本票种绑一条权益模板（模板归属商户、票面原价，出票时按票面原价占比拆份额）。 */
     private void bind(String entitlementType, String merchant, long componentPrice) {
+        bind(entitlementType, merchant, componentPrice, 1);
+    }
+
+    /** 同上，每份可用 times 次；返回模板编号。 */
+    private String bind(String entitlementType, String merchant, long componentPrice, int times) {
         String template = "et_pps_" + (++seq) + "_" + key;
         templates.add(template);
         jdbc.update("""
                 INSERT INTO entitlement_templates (id, name, entitlement_type, default_total_times, default_value_cent, status,
-                    merchant_id, created_at, updated_at) VALUES (?, ?, ?, 1, 0, 'active', ?, now(), now())""",
-                template, entitlementType, entitlementType, merchant);
+                    merchant_id, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 'active', ?, now(), now())""",
+                template, "通票权益模板" + System.nanoTime() % 1_000_000, entitlementType, times, merchant);
         jdbc.update("""
                 INSERT INTO ticket_type_entitlements (id, ticket_type_id, entitlement_template_id, quantity, total_times, num_people,
                     value_amount_cent, component_price_cent, created_at, updated_at)
-                VALUES (?, ?, ?, 1, 1, 1, 0, ?, now(), now())""", "tte_" + template, type, template, componentPrice);
+                VALUES (?, ?, ?, 1, ?, 1, 0, ?, now(), now())""", "tte_" + template, type, template, times, componentPrice);
+        return template;
     }
 
     /** 一份已发布的本项目分账方案版本（含出厂 1～3 家行）与其第一段名单一行。 */

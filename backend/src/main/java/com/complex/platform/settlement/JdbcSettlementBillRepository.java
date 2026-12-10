@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.common.api.ApiException;
 import java.sql.Timestamp;
@@ -31,6 +31,10 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
     /** 冲正行所冲原核销（ST-VS 行）的业务时刻。 */
     private static final String ORIGINAL_AT = "(SELECT COALESCE(o.business_at, o.created_at) FROM settlement_transactions o"
             + " WHERE o.transaction_no = 'ST-VS-' || st.verification_id)";
+
+    /** 第十八批 DO 段第 523 条 523-R1：兑付实付的发生时刻——冲正行取原核销时刻，其余取本行业务时刻。 */
+    private static final String PAID_AT = "COALESCE(CASE WHEN st.transaction_type = 'verification_reversed' THEN " + ORIGINAL_AT
+            + " END, st.business_at, st.created_at)";
 
     /** 第十八批 DH 段第 395 条 E1-R9、E1-R10：核销与冲正行的通路费追溯差额（:retro_cutoff 为空＝不取，当月结算与撤销追收照原样）。 */
     private static final String ROUTE_FEE_DELTA = TicketRetroDeltas.FACT_DELTA.formatted("route_fee", "st");
@@ -589,46 +593,6 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
         return sum == null ? 0L : sum;
     }
 
-    /**
-     * S6「一张票只计提一道赠送权益预估成本」判定:该父票<b>迄今</b>已落的 G 净额(核销正 + 冲正负)。
-     *
-     * <p>与 {@link #sumTicketServiceFeeCent} 同一范式:净额非零 = 这张票计提过了 → 后续核销不再计提;
-     * 冲正取原行之反把净额抵回 0 → 锚点自动复位,该票下一次核销可重新计提(票还在、成本该预扣)。
-     * 不切月窗:「一张票一道」是票的属性,不是月的属性。
-     */
-    public long sumTicketGiftCostCent(String parentTicketId) {
-        Long sum = jdbcTemplate.queryForObject("""
-                SELECT COALESCE(SUM(gift_cost_cent), 0)
-                  FROM settlement_transactions
-                 WHERE parent_ticket_id = :parent_ticket_id
-                   AND transaction_type IN ('verification_settled','verification_reversed')
-                """, new MapSqlParameterSource().addValue("parent_ticket_id", parentTicketId), Long.class);
-        return sum == null ? 0L : sum;
-    }
-
-    /**
-     * S6 增量封顶:某「项目 × G 规则」在 [monthStart,nextMonthStart) 内已落的 G 累计
-     * (核销正 + 冲正负 → 冲正天然释放封顶额度)。与 {@link #sumMonthToDateServiceFee} 同范式,
-     * 分组键换「项目 × 规则」(V372 拍定):G 归娱乐平台公司,封顶管的是"这个项目这条规则当月最多预扣多少",
-     * 与商户无关。project NULL 对 NULL 配对(平台默认口径自成一桶)。
-     */
-    public long sumMonthToDateGiftCost(String projectId, String configId,
-                                       Instant monthStart, Instant nextMonthStart) {
-        Long sum = jdbcTemplate.queryForObject("""
-                SELECT COALESCE(SUM(gift_cost_cent), 0)
-                  FROM settlement_transactions
-                 WHERE transaction_type IN ('verification_settled','verification_reversed')
-                   AND (project_id = :project_id OR (:project_id::text IS NULL AND project_id IS NULL))
-                   AND gift_cost_config_id = :config_id
-                   AND COALESCE(business_at, created_at) >= :start AND COALESCE(business_at, created_at) < :end
-                """, new MapSqlParameterSource()
-                .addValue("project_id", projectId)
-                .addValue("config_id", configId)
-                .addValue("start", Timestamp.from(monthStart))
-                .addValue("end", Timestamp.from(nextMonthStart)), Long.class);
-        return sum == null ? 0L : sum;
-    }
-
     private MapSqlParameterSource monthWindow(String projectId, Instant monthStart, Instant nextMonthStart) {
         return monthWindow(projectId, monthStart, nextMonthStart, null, null);
     }
@@ -723,14 +687,15 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
     }
 
     /**
-     * S7 当月<b>兑付实付 A</b> 按(票种 × 提供方业态)聚合:
+     * S7 当月<b>兑付实付 A</b> 按(父票 × 发生时刻 × 提供方业态)聚合:
      * A = ar_ap_items(source_type='pass_drink_settlement') 的应付净额(payable 为正、对冲 receivable 为负,
-     * V344 红冲行金额自带符号随 direction 归并)。月窗/项目/票种锚点取该核销在
+     * V344 红冲行金额自带符号随 direction 归并)。月窗/项目/父票锚点取该核销在
      * settlement_transactions 里的结算事实行——应付联原核销行(verification_settled)、
      * 对冲联冲正行(verification_reversed):跨月红冲的对冲与 G 的冲正行落<b>同一个月</b>,K12 不被跨月错位打破。
      * 业态 = 提供方商户(应付对手方)的 merchant_type,与 {@link #aggregateFormatRevenue} 同一取法
      * (解析不到按酒吧计,同一 COALESCE 口径,不静默丢钱)。
-     * 票种维度供引擎按「项目 × 票种」解析差额规则(与 G 计提用同一个 {@link #findPassGiftCostConfig})。
+     * 第十八批 DO 段第 523 条 523-R1:父票与发生时刻(冲正行取原核销时刻,同 {@link #WINDOW} 的原月口径;其余取本行业务时刻)
+     * 供引擎按该票池快照在那一刻的规则版本归类,与预扣同一版(不再按月结时的现行规则归)。
      *
      * <p>ponytail: 核销无结算事实行(direct 出票无分摊快照被消费者跳过)时其兑付不进本聚合——
      * 该场景无月窗/项目锚点可依;真出现由结算重建任务补建事实行后自然并入。
@@ -742,8 +707,8 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
     public List<GiftPaid> aggregateGiftPaid(String projectId, Instant monthStart, Instant nextMonthStart,
                                             Instant recoveryCutoff) {
         return jdbcTemplate.query("""
-                SELECT ticket_type_id, business_format, COALESCE(SUM(paid_cent), 0) AS paid_cent FROM (
-                SELECT st.ticket_type_id,
+                SELECT parent_ticket_id, at, business_format, COALESCE(SUM(paid_cent), 0) AS paid_cent FROM (
+                SELECT st.parent_ticket_id, %1$s AS at,
                        COALESCE(m.merchant_type, 'bar')       AS business_format,
                        CASE WHEN a.direction = 'payable' THEN a.amount_cent ELSE -a.amount_cent END AS paid_cent
                   FROM ar_ap_items a
@@ -753,23 +718,23 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                                                               ELSE 'verification_reversed' END
                   LEFT JOIN merchants m ON m.id = a.counterparty_id
                  WHERE a.source_type = 'pass_drink_settlement'
-                """ + WINDOW + """
+                """.formatted(PAID_AT) + WINDOW + """
                    AND (:project_id::text IS NULL OR st.project_id = :project_id)
                  UNION ALL
-                SELECT st.ticket_type_id, COALESCE(m.merchant_type, 'bar'), st.verified_amount_cent
+                SELECT st.parent_ticket_id, %1$s, COALESCE(m.merchant_type, 'bar'), st.verified_amount_cent
                   FROM settlement_transactions st
                   LEFT JOIN merchants m ON m.id = st.exclusive_merchant_id
                  WHERE st.transaction_type IN ('verification_settled','verification_reversed')
                    AND st.verification_id IS NOT NULL
                    AND st.exclusive_merchant_id IS NOT NULL
                    AND st.domain_share_cent IS NULL
-                """ + "   AND NOT " + SINGLE_BAR_ROW.formatted("st") + "\n" + WINDOW + """
+                """.formatted(PAID_AT) + "   AND NOT " + SINGLE_BAR_ROW.formatted("st") + "\n" + WINDOW + """
                    AND (:project_id::text IS NULL OR st.project_id = :project_id)
                 ) paid
-                 GROUP BY 1, 2
-                 ORDER BY 1, 2
+                 GROUP BY 1, 2, 3
+                 ORDER BY 1, 2, 3
                 """, monthWindow(projectId, monthStart, nextMonthStart, recoveryCutoff, null), (rs, i) ->
-                new GiftPaid(rs.getString("ticket_type_id"), rs.getString("business_format"),
+                new GiftPaid(rs.getString("parent_ticket_id"), rs.getTimestamp("at").toInstant(), rs.getString("business_format"),
                         rs.getLong("paid_cent")));
     }
 
@@ -837,7 +802,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                        COALESCE(SUM(actual_paid_cent), 0)     AS paid,
                        MAX(id) FILTER (WHERE reversal_of IS NULL) AS latest_statement_id
                   FROM pass_gift_cost_variance_ledger
-                 WHERE bill_id = :bill_id AND retro_application_id IS NULL
+                 WHERE bill_id = :bill_id AND retro_application_id IS NULL AND recovery_original_month IS NULL
                  GROUP BY config_id
                 """, new MapSqlParameterSource().addValue("bill_id", billId), rs -> {
             out.put(rs.getString("config_id"), new VarianceNet(
@@ -874,8 +839,8 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
     public record ConfigGiftCost(String configId, long giftCostCent) {
     }
 
-    /** S7 当月(票种 × 提供方业态)的兑付实付净额(带符号;票种供按「项目×票种」解析差额规则)。 */
-    public record GiftPaid(String ticketTypeId, String businessFormat, long paidCent) {
+    /** S7 当月(父票 × 发生时刻 × 提供方业态)的兑付实付净额(带符号;父票与时刻供按池快照的规则版本归类,523-R1)。 */
+    public record GiftPaid(String parentTicketId, Instant at, String businessFormat, long paidCent) {
     }
 
     /** S7 本单台账某规则的净额现状(append-only 聚合;latestStatementId 供冲正行回指)。 */
@@ -945,7 +910,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      */
     public PassGiftCostConfig findPassGiftCostConfig(String projectId, String ticketTypeId) {
         PassGiftCostConfig cfg = jdbcTemplate.query("""
-                SELECT id, prededuct_mode, ticket_gift_amount_cent, monthly_cap_amount_cent
+                SELECT id, prededuct_mode, ticket_gift_amount_cent
                   FROM pass_gift_cost_configs
                  WHERE status = 'active' AND is_draft = FALSE
                    AND (project_id IS NULL OR project_id = :project_id)
@@ -959,9 +924,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                 rs -> rs.next()
                         ? new PassGiftCostConfig(rs.getString("id"), rs.getString("prededuct_mode"),
                                 rs.getObject("ticket_gift_amount_cent") == null ? null
-                                        : rs.getLong("ticket_gift_amount_cent"),
-                                rs.getObject("monthly_cap_amount_cent") == null ? null
-                                        : rs.getLong("monthly_cap_amount_cent"))
+                                        : rs.getLong("ticket_gift_amount_cent"))
                         : null);
         return requireConfigured(cfg, "pass_gift_cost_configs", projectId);
     }
@@ -1404,16 +1367,19 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                          WHERE rl.bill_id = b.id AND rl.kind IN ('exclusive', 'pooled', 'inter_entity', 'unverified')) AS retro_net_cent,
                        COALESCE(v.paid, 0)     AS gift_actual_paid_cent,
                        COALESCE(v.variance, 0) AS gift_variance_cent,
-                       COALESCE(v.retro, 0)    AS gift_retro_adjust_cent
+                       COALESCE(v.retro, 0)    AS gift_retro_adjust_cent,
+                       COALESCE(v.recovery, 0) AS gift_recovery_cent
                   FROM settlement_bills b
                   LEFT JOIN business_entities be ON be.id = b.fee_beneficiary_entity_id
                   LEFT JOIN business_entities ude ON ude.id = b.unverified_deduction_entity_id
                   -- S7 赠付差额(台账 append-only 净额:冲正行自带负号,SUM 即现值;差额一律留娱乐平台公司)
                   LEFT JOIN LATERAL (
                        -- 第十八批 DH 段第 395 条 E1-GC-R2 五（追-134）：追溯行只进实付合计与「赠付追溯调整」，不进赠付差额。
+                       -- 第十八批 DO 段第 524 条 524-R1：追收行实付之差进实付合计，预扣之差单列「赠付预扣撤销追收」，都不进赠付差额。
                        SELECT SUM(l.actual_paid_cent)     AS paid,
-                              SUM(l.variance_cent) FILTER (WHERE l.retro_application_id IS NULL) AS variance,
-                              SUM(l.accrued_cost_cent) FILTER (WHERE l.retro_application_id IS NOT NULL) AS retro
+                              SUM(l.variance_cent) FILTER (WHERE l.retro_application_id IS NULL AND l.recovery_original_month IS NULL) AS variance,
+                              SUM(l.accrued_cost_cent) FILTER (WHERE l.retro_application_id IS NOT NULL) AS retro,
+                              SUM(l.accrued_cost_cent) FILTER (WHERE l.recovery_original_month IS NOT NULL) AS recovery
                          FROM pass_gift_cost_variance_ledger l
                         WHERE l.bill_id = b.id) v ON TRUE
                  WHERE (:project_id::text IS NULL OR b.project_id = :project_id)
@@ -1444,7 +1410,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                         rs.getLong("pool_suspended_cent"),
                         rs.getLong("gift_cost_cent"), rs.getLong("gift_actual_paid_cent"),
                         rs.getLong("gift_variance_cent"), rs.getString("settlement_state"), rs.getLong("retro_net_cent"),
-                        rs.getLong("gift_retro_adjust_cent")));
+                        rs.getLong("gift_retro_adjust_cent"), rs.getLong("gift_recovery_cent")));
     }
 
     /**
@@ -1472,7 +1438,10 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                               // 第十八批 DH 段第 395 条 E1-R11（追-67、追-68）：本单追溯行（各家与域间、到期）合计，不进本月分账合计、可分配池与分账差值。
                               long retroNetCent,
                               // 第十八批 DH 段第 395 条 E1-GC-R2 五（追-134「执行当月补一笔调整」）：本单预扣实付表追溯行的预估成本合计；赠付差额不含它。
-                              long giftRetroAdjustCent) {
+                              long giftRetroAdjustCent,
+                              // 第十八批 DO 段第 524 条 524-R1（FS-021 裁决 4）：本单预扣实付表追收行（原月已结付后本月撤销核销或退票、按原月重算）的
+                              //   赠付预扣之差合计；实付之差已含在 giftActualPaidCent，赠付差额不含追收行。
+                              long giftRecoveryCent) {
     }
 
     /**
@@ -1533,8 +1502,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      *  V336 monthlyCapAmountCent:该费率规则当月封顶(绝对分值);非空则封顶。id=解析到的规则主键,
      *  供引擎按「商户×规则」聚合封顶(同一商户多票种落同一条规则时封顶按合计压,honor「商户级规则=该商户当月封顶」)。 */
     /** S6 赠送权益预扣规则一行:predeductMode ∈ {by_item, by_ticket_amount};按票计必有整额、按件计恒 null(DB CHECK 锁死)。 */
-    public record PassGiftCostConfig(String id, String predeductMode, Long ticketGiftAmountCent,
-                                     Long monthlyCapAmountCent) {
+    public record PassGiftCostConfig(String id, String predeductMode, Long ticketGiftAmountCent) {
     }
 
     public record ServiceFeeConfig(String id, int feeBps, Long fixedAmountCent, Long monthlyCapAmountCent) {

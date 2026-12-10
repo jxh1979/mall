@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SettlementReviewPage } from "./SettlementReviewPage";
@@ -144,6 +144,17 @@ describe("SettlementReviewPage 追溯调整", () => {
     expect(screen.getByTestId("settlement-review-bills-table").textContent).toContain("赠付追溯调整（元）");
     expect(screen.getByTestId("settlement-bill-gift-retro-bill_rv").textContent).toBe("29.00");
     expect(screen.getByTestId("settlement-bill-gift-retro-bill_old").textContent).toBe("0.00");
+  });
+
+  // 第十八批 DO 段第 524 条 524-R2（决策台账 FS-021 裁决 4「单独列追收、按原月重算」）：赠付预扣撤销追收单列，说明写明冲回的实付已含在赠付实付里。
+  it("结算单单列赠付预扣撤销追收（元），缺该键显示 0.00，说明写明赠付预扣减赠付实付不等于赠付差额", async () => {
+    renderPage(REVIEW, [TRANSACTION_ROW], [{ ...BILL, giftRecoveryCent: -2000 }, { ...BILL, id: "bill_old", periodStart: "2026-03-01" }]);
+    await waitFor(() => expect(screen.queryByTestId("settlement-bill-gift-recovery-bill_rv")?.textContent).toBe("-20.00"));
+    expect(screen.getByTestId("settlement-bill-gift-recovery-bill_old").textContent).toBe("0.00");
+    expect(screen.getByTestId("settlement-review-bills-table").textContent).toContain("赠付预扣撤销追收（元）");
+    const note = screen.getByTestId("settlement-review-bills").textContent ?? "";
+    expect(note).toContain("原月已结付后撤销核销或退票，按原月重算的赠付预扣之差记在本月本栏；冲回的实付已含在赠付实付里，所以本月赠付预扣减赠付实付不等于赠付差额");
+    expect(note).not.toContain("减去赠付实付（客人核销后");
   });
 
   it("内部结算价权益表加追溯调整列（只有追溯的提供方另起一行），回头改到本单的追溯可点到申请", async () => {

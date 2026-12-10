@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
@@ -317,7 +317,8 @@ public class SettlementConfigWriteService {
     /**
      * S6(V373)赠送权益预扣规则落草案:项目 × 票种。两模式二选一(镜像 chk_pgc_amount):
      * by_item 按件计=票面推导、不许带整额(带了也没人读=必然口径漂);by_ticket_amount 按票计=整额必填 ≥0
-     * (0=预扣关闭态,合法)。封顶可选 ≥0;差额处理规则三选一,留空=platform_absorb(S7 消费,本刀只落快照)。
+     * (0=预扣关闭态,合法)。差额处理规则三选一,留空=platform_absorb(S7 消费,本刀只落快照)。
+     * 第十八批 DO 段第 521 条 521-R1（追-143「格子删掉」）：不再收、存、留痕每月封顶。
      */
     @Transactional
     public void savePassGiftCost(PassGiftCostRequest request, String actorId) {
@@ -344,10 +345,6 @@ public class SettlementConfigWriteService {
                 || amount > amountMax) {
             throw ApiException.badRequest("VALIDATION_FAILED", "按票计须同时填写赠送整额、下限、上限，满足 0 ≤ 下限 ≤ 整额 ≤ 上限");
         }
-        Long cap = req.monthlyCapAmountCent();
-        if (cap != null) {
-            requireNonNegative(cap, "monthly_cap_amount_cent");
-        }
         // 18B 复核后裁决第 11 条「对，下线两个选项（推荐）」:差额一律留娱乐平台公司(ENUM L52),结转下期/回补当期池已下线。
         String variance = req.varianceHandling() == null || req.varianceHandling().isBlank()
                 ? "platform_absorb"
@@ -355,7 +352,7 @@ public class SettlementConfigWriteService {
         LocalDate effectiveFrom = scheduledActivation.requireFutureEffectiveDate(req.effectiveFrom(), req.projectId(), null);
         String scopeKey = defaultScope(req.projectId()) + "|" + anyScope(ticketTypeId);
         String landedId = writeRepository.upsertPassGiftCostDraft(draftId("pgc_d_", scopeKey, idem),
-                req.projectId(), ticketTypeId, mode, amount, amountMin, amountMax, cap, variance, effectiveFrom, actorId);
+                req.projectId(), ticketTypeId, mode, amount, amountMin, amountMax, variance, effectiveFrom, actorId);
         poolFloor.requireDraft(SingleRowConfig.PASS_GIFT_COST, landedId, actorId);
         audit("settlement.config.pass_gift_cost_configs.updated", "pass_gift_cost_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()),
@@ -364,7 +361,6 @@ public class SettlementConfigWriteService {
                         "ticket_gift_amount_cent", amount == null ? "-" : String.valueOf(amount),
                         "ticket_gift_amount_min_cent", amountMin == null ? "-" : String.valueOf(amountMin),
                         "ticket_gift_amount_max_cent", amountMax == null ? "-" : String.valueOf(amountMax),
-                        "monthly_cap_amount_cent", cap == null ? "-" : String.valueOf(cap),
                         "variance_handling", variance, "effective_from", effectiveFrom.toString()));
     }
 

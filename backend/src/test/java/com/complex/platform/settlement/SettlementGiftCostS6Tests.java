@@ -1,11 +1,10 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.complex.platform.ticketing.SettlementSettledEvent;
-import com.complex.platform.ticketing.VerificationReversedEvent;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
@@ -27,18 +26,19 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * <p>业务口径(business-system-map §「通票收入分账全流程」:739 / §「综合／联合通票收入分账」:742 /
  * §「免费权益的成本承担」:737):通票的钱先扣渠道抽成,<b>再扣赠送权益预估成本(归娱乐平台公司)</b>,
  * 再扣门票综合服务费,剩余进可分配池——预扣金额按票种配置,<b>按件计</b>＝票面各权益数量 × 内部结算价之和,
- * <b>按票计</b>＝该票种赠送部分的售价整额;<b>商户让利型</b>权益平台不承担成本、不进预扣。本类七组断言:
+ * <b>按票计</b>＝该票种赠送部分的售价整额;<b>商户让利型</b>权益平台不承担成本、不进预扣。
+ *
+ * <p>第十八批 DO 段第 522 条 522-R1(ENUM:52「第三步仅对酒吧份额继续扣减——先扣赠送权益预估成本……池金额在售票时随订单固化」;
+ * 追-132「枚举 52 只『对酒吧份额』扣;现在误扣的已登记另改」):预扣只在出票时冻结进池快照、随入场按份计提
+ * (PassPoolSnapshotJdbcIntegrationTests、SettlementGiftVarianceS7Tests),核销不再逐笔计提——原「首笔进池核销一次性计提、按件计、
+ * 冲正取反复位、增量封顶」四组验的行为整体删除,改为一组「核销不计提」。本类四组断言:
  *
  * <ol>
  *   <li><b>K9 逐分不变(上线安全网)</b>:种子 by_ticket_amount + 整额 0 → G 恒 0 → 结算单整行
  *       {@code SELECT *} 全列比对与改造前(S4 K9 同一组手算数)逐分一致,新列仅 0/归属快照;</li>
- *   <li><b>按票计</b>:该票首笔进池核销一次性计提配置整额,后续核销不再计提;</li>
- *   <li><b>按件计</b>:Σ(quantity × num_people × 内部结算价),只数「票面原价 0 + 平台出资型 + 提供方兑付类」,
- *       商户让利型/有票面价的权益不进和;</li>
- *   <li><b>冲正取反 + 锚点复位</b>:冲正行 G 取原行之反、config 沿用,该票净额抵回 0 后可再计提;</li>
- *   <li><b>增量封顶</b>:按「项目 × 规则」月内累计,超出部分不计提;</li>
- *   <li><b>瀑布 P = R − C − G − F_pool</b>:月结时 G 从酒吧份额扣、进结算单与业态份额行,守恒成立;</li>
- *   <li><b>线性取反净零 / 专属不计提 / 无锚点拒绝计提</b>。</li>
+ *   <li><b>核销不计提</b>:配了非零规则,核销落的结算事实 G 一律 0、不带规则 id;</li>
+ *   <li><b>瀑布 P = R − C − G − F_pool</b>:月结时 G 从酒吧份额扣、进结算单与业态份额行,守恒成立(直插带 G 的事实行);</li>
+ *   <li><b>线性取反净零 / 专属不计提 / 无锚点不计提</b>。</li>
  * </ol>
  *
  * <p>非 @Transactional(settleMonth/消费者内部真提交);@AfterEach 按项目/商户/票种清理。
@@ -54,15 +54,12 @@ class SettlementGiftCostS6Tests {
     private static final Instant AT = MONTH.atDay(12).atTime(21, 0).toInstant(ZoneOffset.UTC);
 
     @Autowired private SettlementSettledConsumer settledConsumer;
-    @Autowired private SettlementReversedConsumer reversedConsumer;
     @Autowired private TicketDistributionSettlementService settlementService;
     @Autowired private JdbcTemplate jdbcTemplate;
 
     private final List<String> projectIds = new ArrayList<>();
     private final List<String> merchants = new ArrayList<>();
     private final List<String> giftConfigIds = new ArrayList<>();
-    private final List<String> ticketTypeIds = new ArrayList<>();
-    private final List<String> templateIds = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -94,19 +91,9 @@ class SettlementGiftCostS6Tests {
         for (String id : giftConfigIds) {
             jdbcTemplate.update("DELETE FROM pass_gift_cost_configs WHERE id = ?", id);
         }
-        for (String id : ticketTypeIds) {
-            jdbcTemplate.update("DELETE FROM ticket_type_entitlements WHERE ticket_type_id = ?", id);
-            jdbcTemplate.update("DELETE FROM ticket_types WHERE id = ?", id);
-        }
-        for (String id : templateIds) {
-            jdbcTemplate.update("DELETE FROM entitlement_templates WHERE id = ?", id);
-            jdbcTemplate.update("DELETE FROM internal_price_catalog WHERE item_code = ?", "sku_et_" + id);
-        }
         projectIds.clear();
         merchants.clear();
         giftConfigIds.clear();
-        ticketTypeIds.clear();
-        templateIds.clear();
     }
 
     // ───────────────── ① K9 逐分不变:种子 by_ticket_amount + 0 → G 恒 0,整行全列一致 ─────────────────
@@ -170,14 +157,17 @@ class SettlementGiftCostS6Tests {
         assertThat(((Number) barShare.get("net_revenue_cent")).longValue()).isEqualTo(120000L);
     }
 
-    // ───────────────── ② 按票计:首笔进池核销一次性计提整额 ─────────────────
+    // ───────────────── ② 核销不计提(第十八批 DO 段 522-R1) ─────────────────
 
-    /** 按票计 5900:同一张票核销 3 次只有首笔计提 5900,其余 0;不同的票各计各的一道。 */
+    /**
+     * 规则按票计 5900:同一张票核销 3 次、另一张票核销 1 次,结算事实 G 一律 0、不带规则 id(改前首笔进池核销计提 5900)。
+     * 无池快照的票(纯游乐、餐饮等不含酒吧入场)按 ENUM:52 本不预扣;有池快照的票预扣已在出票时冻结、月结按份计提。
+     */
     @Test
-    void byTicketAmount_firstPooledVerificationProvisionsWholeAmountOnce() {
+    void byTicketAmount_verificationsNoLongerAccrueGiftCost() {
         String pid = newProject();
         String merchant = merchant();
-        seedGiftConfig(pid, null, "by_ticket_amount", 5900L, null);
+        seedGiftConfig(pid, "by_ticket_amount", 5900L);
         String t1 = "tkt_bta1_" + Long.toHexString(System.nanoTime());
         String t2 = "tkt_bta2_" + Long.toHexString(System.nanoTime());
 
@@ -186,90 +176,13 @@ class SettlementGiftCostS6Tests {
         verifyPooled(pid, merchant, t1, "vbta3_" + t1, 3);
         verifyPooled(pid, merchant, t2, "vbta1_" + t2, 1);
 
-        assertThat(giftOf("ST-VS-vbta1_" + t1)).as("首笔进池核销计提整额").isEqualTo(5900L);
-        assertThat(giftOf("ST-VS-vbta2_" + t1)).as("同一张票第 2 笔不再计提").isZero();
-        assertThat(giftOf("ST-VS-vbta3_" + t1)).isZero();
-        assertThat(giftOf("ST-VS-vbta1_" + t2)).as("另一张票是另一道,照计").isEqualTo(5900L);
-        assertThat(ticketGiftNet(t1)).as("一张票 G 净额恒 = 一道").isEqualTo(5900L);
+        for (String no : List.of("ST-VS-vbta1_" + t1, "ST-VS-vbta2_" + t1, "ST-VS-vbta3_" + t1, "ST-VS-vbta1_" + t2)) {
+            assertThat(giftOf(no)).as("核销不再计提赠送权益预估成本:" + no).isZero();
+        }
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT gift_cost_config_id FROM settlement_transactions WHERE transaction_no = ?",
                 String.class, "ST-VS-vbta1_" + t1))
-                .as("计提行落解析到的规则 id(供封顶月累计 + 冲正沿用)").isNotNull();
-    }
-
-    // ───────────────── ③ 按件计:Σ(数量 × 人数 × 内部结算价),三判据过滤 ─────────────────
-
-    /**
-     * 票面三条 binding:①平台出资型赠饮(票面价 0,签约内部价 800,数量 2 × 每份 1 人)→ 进和 1600;
-     * ②商户让利型赠品(内部价 500)→ 平台不承担成本,不进和;③付费入场(票面价 10000)→ 参与拆份额,不是赠送,不进和。
-     * → G = 1600。
-     */
-    @Test
-    void byItem_sumsOnlyPlatformFundedZeroPricedProviderRedeemedEntitlements() {
-        String pid = newProject();
-        String merchant = merchant();
-        String ticketType = seedTicketType("byitem");
-        seedGiftBinding(ticketType, "physical", 800L, 2, 1, "platform_funded", 0L);
-        seedGiftBinding(ticketType, "physical", 500L, 1, 1, "merchant_concession", 0L);
-        seedGiftBinding(ticketType, "virtual", null, 1, 1, "platform_funded", 10000L); // 付费组成
-        seedGiftConfig(pid, ticketType, "by_item", null, null);
-        String ticket = "tkt_bi_" + Long.toHexString(System.nanoTime());
-
-        verifyPooledWithType(pid, merchant, ticketType, ticket, "vbi1_" + ticket, 1);
-
-        assertThat(giftOf("ST-VS-vbi1_" + ticket))
-                .as("按件计 = 2×1×800(平台出资型赠饮);让利型/付费组成不进和")
-                .isEqualTo(1600L);
-    }
-
-    // ───────────────── ④ 冲正取反 + 锚点复位 ─────────────────
-
-    /** 冲掉计提了 G 的首笔核销:冲正行 G 取反、config 沿用 → 净额抵回 0 → 下一笔重新计提;全生命周期净额恒一道。 */
-    @Test
-    void reversalNegatesGiftCost_anchorResets_nextVerificationProvisionsAgain() {
-        String pid = newProject();
-        String merchant = merchant();
-        seedGiftConfig(pid, null, "by_ticket_amount", 5900L, null);
-        String ticket = "tkt_rev_" + Long.toHexString(System.nanoTime());
-        String v1 = "vgrv1_" + ticket;
-        String v3 = "vgrv3_" + ticket;
-
-        verifyPooled(pid, merchant, ticket, v1, 1);
-        assertThat(giftOf("ST-VS-" + v1)).isEqualTo(5900L);
-
-        reversedConsumer.onVerificationReversed(new VerificationReversedEvent(
-                v1, "rev_" + v1, "ent_" + ticket, "ord_x", merchant, 1));
-
-        assertThat(giftOf("ST-VR-rev_" + v1)).as("冲正行 G 取原行之反").isEqualTo(-5900L);
-        assertThat(jdbcTemplate.queryForObject(
-                "SELECT gift_cost_config_id FROM settlement_transactions WHERE transaction_no = ?",
-                String.class, "ST-VR-rev_" + v1)).as("冲正行沿用原行规则 id").isNotNull();
-        assertThat(ticketGiftNet(ticket)).as("冲正后该票 G 净额抵回 0(锚点复位)").isZero();
-
-        verifyPooled(pid, merchant, ticket, v3, 2);
-        assertThat(giftOf("ST-VS-" + v3)).as("锚点复位后重新计提一道").isEqualTo(5900L);
-        assertThat(ticketGiftNet(ticket)).as("全生命周期净额恒 = 一道").isEqualTo(5900L);
-    }
-
-    // ───────────────── ⑤ 增量封顶:按「项目 × 规则」月内累计 ─────────────────
-
-    /** 整额 5900、封顶 8000:第 1 张票 5900,第 2 张票只剩 2100,第 3 张票 0——增量封顶,不月末 clamp。 */
-    @Test
-    void monthlyCapAppliesIncrementallyAcrossTickets() {
-        String pid = newProject();
-        String merchant = merchant();
-        seedGiftConfig(pid, null, "by_ticket_amount", 5900L, 8000L);
-        String t1 = "tkt_cap1_" + Long.toHexString(System.nanoTime());
-        String t2 = "tkt_cap2_" + Long.toHexString(System.nanoTime());
-        String t3 = "tkt_cap3_" + Long.toHexString(System.nanoTime());
-
-        verifyPooled(pid, merchant, t1, "vcap_" + t1, 1);
-        verifyPooled(pid, merchant, t2, "vcap_" + t2, 1);
-        verifyPooled(pid, merchant, t3, "vcap_" + t3, 1);
-
-        assertThat(giftOf("ST-VS-vcap_" + t1)).isEqualTo(5900L);
-        assertThat(giftOf("ST-VS-vcap_" + t2)).as("月内剩余额度 8000−5900").isEqualTo(2100L);
-        assertThat(giftOf("ST-VS-vcap_" + t3)).as("额度用尽不再计提").isZero();
+                .as("不计提即不带规则 id").isNull();
     }
 
     // ───────────────── ⑥ 瀑布:P = R − C − G − F_pool,G 落业态份额行 ─────────────────
@@ -325,7 +238,7 @@ class SettlementGiftCostS6Tests {
     void exclusiveVerificationDoesNotProvisionGiftCost() {
         String pid = newProject();
         String merchant = merchant();
-        seedGiftConfig(pid, null, "by_ticket_amount", 5900L, null);
+        seedGiftConfig(pid, "by_ticket_amount", 5900L);
         String ticket = "tkt_ex_" + Long.toHexString(System.nanoTime());
         String vid = "vex_" + ticket;
 
@@ -336,19 +249,19 @@ class SettlementGiftCostS6Tests {
         assertThat(giftOf("ST-VS-" + vid)).as("专属行不计提 G").isZero();
     }
 
-    /** parent_ticket_id 为空 = 不合规发放数据 → 拒绝计提(与 S3 综合服务费同一态度);核销流水本身照落。 */
+    /** parent_ticket_id 为空 = 不合规发放数据 → 不计提;核销流水本身照落。 */
     @Test
     void missingParentTicket_refusesGiftAccrual() {
         String pid = newProject();
         String merchant = merchant();
-        seedGiftConfig(pid, null, "by_ticket_amount", 5900L, null);
+        seedGiftConfig(pid, "by_ticket_amount", 5900L);
         String vid = "vnog_" + Long.toHexString(System.nanoTime());
 
         settledConsumer.onSettlementSettled(new SettlementSettledEvent(
                 vid, AT, "ent_" + vid, "ord_x", "tt_x", "entry", merchant,
                 1, 1, 1, 10000L, AT.plusSeconds(86400), null, null, null, pid, null));
 
-        assertThat(giftOf("ST-VS-" + vid)).as("无锚点直接拒绝计提").isZero();
+        assertThat(giftOf("ST-VS-" + vid)).as("无锚点不计提").isZero();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT verified_amount_cent FROM settlement_transactions WHERE transaction_no = ?",
                 Long.class, "ST-VS-" + vid)).isEqualTo(10000L);
@@ -368,73 +281,21 @@ class SettlementGiftCostS6Tests {
         return m;
     }
 
-    /** 项目级 G 预扣规则(ticketTypeId 可空=该项目所有票种通用),直接生效(is_draft=FALSE)。 */
-    private void seedGiftConfig(String projectId, String ticketTypeId, String mode,
-                                Long ticketGiftAmountCent, Long capCent) {
+    /** 项目级 G 预扣规则(该项目所有票种通用),直接生效(is_draft=FALSE)。 */
+    private void seedGiftConfig(String projectId, String mode, Long ticketGiftAmountCent) {
         String id = "pgc_s6_" + Long.toHexString(System.nanoTime());
         giftConfigIds.add(id);
         jdbcTemplate.update(
                 "INSERT INTO pass_gift_cost_configs (id, project_id, ticket_type_id, prededuct_mode,"
-                        + " ticket_gift_amount_cent, monthly_cap_amount_cent, status, is_draft, updated_by)"
-                        + " VALUES (?, ?, ?, ?, ?, ?, 'active', FALSE, 'tester')",
-                id, projectId, ticketTypeId, mode, ticketGiftAmountCent, capCent);
-    }
-
-    private String seedTicketType(String label) {
-        String id = "tts6_" + label + "_" + Long.toHexString(System.nanoTime());
-        ticketTypeIds.add(id);
-        jdbcTemplate.update(
-                "INSERT INTO ticket_types (id, ticket_name, base_calendar_price_mode, stock_required, status,"
-                        + " created_at, updated_at) VALUES (?, ?, 'fixed_price', FALSE, 'active', now(), now())",
-                id, "S6测试票种-" + label);
-        return id;
-    }
-
-    /**
-     * 票面 binding + 模板:kind=physical 走签约内部价,提供方商户挂模板;
-     * componentPriceCent=0 即免费/赠送权益,>0 即付费组成(参与拆份额,不进 G)。
-     * 批10/E(V380)收编形态:有价模板 = 目录生效条目 + 模板挂引用 + agreement_price_cent 转快照;
-     * 无价(agreementPriceCent=null)= 不挂引用(解析 fail-closed,与旧 NULL 签约价同语义)。
-     */
-    private void seedGiftBinding(String ticketTypeId, String kind, Long agreementPriceCent,
-                                 int quantity, int numPeople, String costBearer, long componentPriceCent) {
-        String tpl = "ets6_" + Long.toHexString(System.nanoTime());
-        templateIds.add(tpl);
-        String itemCode = agreementPriceCent == null ? null : "sku_et_" + tpl;
-        if (itemCode != null) {
-            jdbcTemplate.update(
-                    "INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at)"
-                            + " VALUES ('m_prov_s6', 'S6测试提供方', 'bar', 'active', now(), now())"
-                            + " ON CONFLICT (id) DO NOTHING");
-            jdbcTemplate.update(
-                    "INSERT INTO internal_price_catalog (id, item_code, merchant_id, category, item_name,"
-                            + " price_cent, status, is_draft, updated_by, created_at, updated_at)"
-                            + " VALUES (?, ?, 'm_prov_s6', 'gift_item', ?, ?, 'active', FALSE, 'seed_s6', now(), now())",
-                    itemCode, itemCode, "S6模板-" + tpl, agreementPriceCent);
-        }
-        jdbcTemplate.update(
-                "INSERT INTO entitlement_templates (id, name, entitlement_type, default_total_times,"
-                        + " default_value_cent, status, merchant_id, entitlement_kind, agreement_price_cent,"
-                        + " catalog_item_code, created_at, updated_at)"
-                        + " VALUES (?, ?, 'gift_item', 1, 0, 'active', 'm_prov_s6', ?, ?, ?, now(), now())",
-                tpl, "S6模板-" + tpl, kind, agreementPriceCent, itemCode);
-        jdbcTemplate.update(
-                "INSERT INTO ticket_type_entitlements (id, ticket_type_id, entitlement_template_id, quantity,"
-                        + " total_times, value_amount_cent, num_people, component_price_cent, cost_bearer,"
-                        + " created_at, updated_at) VALUES (?, ?, ?, ?, 1, 0, ?, ?, ?, now(), now())",
-                "ttes6_" + Long.toHexString(System.nanoTime()), ticketTypeId, tpl, quantity,
-                numPeople, componentPriceCent, costBearer);
+                        + " ticket_gift_amount_cent, status, is_draft, updated_by)"
+                        + " VALUES (?, ?, NULL, ?, ?, 'active', FALSE, 'tester')",
+                id, projectId, mode, ticketGiftAmountCent);
     }
 
     /** 进池(非专属)核销:同一张票(parent=ticket)的第 used 次核销(allocated 50000/5 次,增量各 10000)。 */
     private void verifyPooled(String projectId, String merchant, String ticket, String verificationId, int used) {
-        verifyPooledWithType(projectId, merchant, "tt_x", ticket, verificationId, used);
-    }
-
-    private void verifyPooledWithType(String projectId, String merchant, String ticketTypeId,
-                                      String ticket, String verificationId, int used) {
         settledConsumer.onSettlementSettled(new SettlementSettledEvent(
-                verificationId, AT.plusSeconds(used), "ent_" + ticket, "ord_x", ticketTypeId, "entry", merchant,
+                verificationId, AT.plusSeconds(used), "ent_" + ticket, "ord_x", "tt_x", "entry", merchant,
                 5, used, 1, 50000L, AT.plusSeconds(86400), null, null, null, projectId, ticket));
     }
 
@@ -481,12 +342,6 @@ class SettlementGiftCostS6Tests {
         return jdbcTemplate.queryForObject(
                 "SELECT gift_cost_cent FROM settlement_transactions WHERE transaction_no = ?",
                 Long.class, transactionNo);
-    }
-
-    private long ticketGiftNet(String parentTicketId) {
-        return jdbcTemplate.queryForObject(
-                "SELECT COALESCE(SUM(gift_cost_cent), 0) FROM settlement_transactions WHERE parent_ticket_id = ?",
-                Long.class, parentTicketId);
     }
 
     private Map<String, Object> bill(String projectId) {

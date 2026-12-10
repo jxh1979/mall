@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.42
+  version: V1.43
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -52927,7 +52927,7 @@ paths:
         - settlement
       operationId: listSettlementBills
       summary: "月度结算单头列表"
-      description: "第十八批 AE 段第 201 条 201-R6（照现码补契约）：财务对账查看月度结算单头（门票综合服务费池链与专属两支及收款主体、可分配池与已分配、未核销扣减、赠付成本与实付差额等），按结算期起日倒序，最多 24 单；projectId 只看该项目的结算单，month 只看该月账期的结算单，都不填即最近 24 单。只读，不落审计事件。无 finance.settlement.view 权限 403 PERMISSION_DENIED。 第十八批 AL 段 240-R1（ENUM:192「结算状态 草稿、待复核、已确认、已调整、已归档」；第十八批裁决 54「……按五态显示：未出结果或未出账→草稿；演出挂起、积分账单有未处理异议→待复核；已出结果或已入账→已确认；被财务调整取代的演出行→已调整；所属综合体该月已封账（裁决 41）→已归档」；裁决 64「只有本身已确认或已调整、且该月已封账的才显示已归档」）：每单另带 settlement_state（只是显示口径，不改 status）——status 不是 confirmed、settled 的为 draft（草稿）；否则所属综合体该月已封账（finance_period_closes）为 archived（已归档），未封账为 confirmed（已确认）；平台单（project_id 为空）的所属综合体取唯一启用综合体，启用综合体不止一个时不显示已归档。月结单不出 pending_review、adjusted。 第十八批 CN 段第 372 条第 3 段 372-S3-R2（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只列账期 period_start～period_end 整段落在时段内的结算单，month 与时段同时生效（落在时段外返回空数组）。 第十八批 DH 段第 395 条 E1-R11（追-67）：每单另带 retro_net_cent（int64）——本单追溯行里要挂往来的四类（单店门票结付、通票分账、组合通票域间份额、到期未核销票款归属）金额之和，正为补付、负为追收；本月分账合计、可分配池、分账差值一律不含它，逐行见 getSettlementBillReview 的 retro_lines。 第十八批 DH 段第 395 条 E1-GC-R2（追-134「执行当月补一笔调整」；2026-12-02 SP-Q2）：每单另带 gift_retro_adjust_cent（int64）——本单预扣实付表里赠送权益预估成本追溯在执行当月补记的预扣差额合计（正＝预扣调高、负＝调低）；gift_variance_cent 与平时重跑比对不含追溯行，gift_actual_paid_cent 含内部结算价追溯在执行当月记的实付调整。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列按 finance.settlement.view 可触及综合体的记录；综合体为空的记录（平台单）按出单那刻（结算单建立时刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448）；projectId 等筛选与范围同时生效；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。"
+      description: "第十八批 AE 段第 201 条 201-R6（照现码补契约）：财务对账查看月度结算单头（门票综合服务费池链与专属两支及收款主体、可分配池与已分配、未核销扣减、赠付成本与实付差额等），按结算期起日倒序，最多 24 单；projectId 只看该项目的结算单，month 只看该月账期的结算单，都不填即最近 24 单。只读，不落审计事件。无 finance.settlement.view 权限 403 PERMISSION_DENIED。 第十八批 AL 段 240-R1（ENUM:192「结算状态 草稿、待复核、已确认、已调整、已归档」；第十八批裁决 54「……按五态显示：未出结果或未出账→草稿；演出挂起、积分账单有未处理异议→待复核；已出结果或已入账→已确认；被财务调整取代的演出行→已调整；所属综合体该月已封账（裁决 41）→已归档」；裁决 64「只有本身已确认或已调整、且该月已封账的才显示已归档」）：每单另带 settlement_state（只是显示口径，不改 status）——status 不是 confirmed、settled 的为 draft（草稿）；否则所属综合体该月已封账（finance_period_closes）为 archived（已归档），未封账为 confirmed（已确认）；平台单（project_id 为空）的所属综合体取唯一启用综合体，启用综合体不止一个时不显示已归档。月结单不出 pending_review、adjusted。 第十八批 CN 段第 372 条第 3 段 372-S3-R2（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只列账期 period_start～period_end 整段落在时段内的结算单，month 与时段同时生效（落在时段外返回空数组）。 第十八批 DH 段第 395 条 E1-R11（追-67）：每单另带 retro_net_cent（int64）——本单追溯行里要挂往来的四类（单店门票结付、通票分账、组合通票域间份额、到期未核销票款归属）金额之和，正为补付、负为追收；本月分账合计、可分配池、分账差值一律不含它，逐行见 getSettlementBillReview 的 retro_lines。 第十八批 DH 段第 395 条 E1-GC-R2（追-134「执行当月补一笔调整」；2026-12-02 SP-Q2）：每单另带 gift_retro_adjust_cent（int64）——本单预扣实付表里赠送权益预估成本追溯在执行当月补记的预扣差额合计（正＝预扣调高、负＝调低）；gift_variance_cent 与平时重跑比对不含追溯行，gift_actual_paid_cent 含内部结算价追溯在执行当月记的实付调整。 第十八批 DO 段第 524 条 524-R1、524-R2（决策台账 FS-021 裁决 4「单独列追收、按原月重算」）：每单另带 gift_recovery_cent（int64）——本单预扣实付表追收行（原月已结付后在本单所属月撤销核销或退票，按原月重算；原月单不改）的赠付预扣之差合计（正＝预扣调高、负＝调低）；gift_variance_cent 不含追收行；gift_actual_paid_cent 含追收行的赠付实付之差（只撤销入场时为 0，那次兑付本身冲正收回时才记负数）。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列按 finance.settlement.view 可触及综合体的记录；综合体为空的记录（平台单）按出单那刻（结算单建立时刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448）；projectId 等筛选与范围同时生效；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。"
       x-auth-context: staff-token
       x-permission: finance.settlement.view
       x-data-scope: project
@@ -53196,8 +53196,8 @@ paths:
       operationId: settlementConfigUpsertPassGiftCost
       summary: 维护赠送权益预估成本预扣规则(草案)
       description: 结算配置中心 S6(V373)：按 项目公司 × 票种 配置通票分账池前预扣的「赠送权益预估成本」(归娱乐平台公司)。两模式二选一：by_item 按件计＝票面各权益数量 ×
-        提供方内部结算价之和(金额由票面推导,不接受手填整额)；by_ticket_amount
-        按票计＝该票种赠送部分的售价整额(必填,0=预扣关闭)。可选每月封顶；差额处理规则只收 platform_absorb(差额留娱乐平台公司)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；不晚于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期须晚于今天（按营业日）」。复核批准（settlementConfigActivateDraft）后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136「补上下限」）：按票计须同时填写赠送整额、下限、上限（ticket_gift_amount_min_cent、ticket_gift_amount_max_cent，分），满足 0 ≤ 下限 ≤ 整额 ≤ 上限，否则 400 VALIDATION_FAILED「按票计须同时填写赠送整额、下限、上限，满足 0 ≤ 下限 ≤ 整额 ≤ 上限」；按件计三项都不收，400 VALIDATION_FAILED「按件计由票面推导，不填整额与上下限」。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。
+        可用次数 × 提供方内部结算价之和(金额由票面推导,不接受手填整额)；by_ticket_amount
+        按票计＝该票种赠送部分的售价整额(必填,0=预扣关闭)。差额处理规则只收 platform_absorb(差额留娱乐平台公司)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；不晚于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期须晚于今天（按营业日）」。复核批准（settlementConfigActivateDraft）后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136「补上下限」）：按票计须同时填写赠送整额、下限、上限（ticket_gift_amount_min_cent、ticket_gift_amount_max_cent，分），满足 0 ≤ 下限 ≤ 整额 ≤ 上限，否则 400 VALIDATION_FAILED「按票计须同时填写赠送整额、下限、上限，满足 0 ≤ 下限 ≤ 整额 ≤ 上限」；按件计三项都不收，400 VALIDATION_FAILED「按件计由票面推导，不填整额与上下限」。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DO 段第 520 条 520-R1（追-142「算 3 杯」；BSM:780「该窗口内票面附带的各项权益按完整一份配足」）：按件计每次入场各算一份，三次票送一杯可用 3 次的赠饮按 3 杯计；售票池快照、试算与池不变负闸同一口径。 第十八批 DO 段第 521 条 521-R1（追-143「追溯不套，格子删掉，登记」；第十八批裁决 11「相关选项与说明一起删掉」）：赠送规则不再有每月封顶，请求多带 monthly_cap_amount_cent 时忽略，不落库、不进留痕、待复核摘要不显示，不报错。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -53231,8 +53231,6 @@ paths:
                 ticket_gift_amount_max_cent:
                   type: integer
                   description: 赠送整额上限（分）：按票计与整额、下限三项同填，按件计留空（第十八批 DH 段第 395 条 E1-GC-R5，追-136）。
-                monthly_cap_amount_cent:
-                  type: integer
                 variance_handling:
                   type: string
                   enum:

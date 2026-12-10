@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.sql.Date;
 import java.time.YearMonth;
@@ -23,6 +23,9 @@ import org.springframework.stereotype.Component;
  *
  * <p>两者都与本单同一申请已记的净额比：相同不动（重跑零膨胀），不同先写一行反向（全额取反、reversal_of 指最近一条非冲正行）再写新数行，
  * 新数为 0 的只写反向行；只插不改，同平时那条陈述行的写法（{@link TicketDistributionSettlementService} writeGiftVarianceLedger）。
+ *
+ * <p>第十八批 DO 段第 524 条 524-R1 {@link #replaceRecovery}：原月已结付后撤销核销或退票，按原月重算的赠付预扣与实付之差记在撤销或退款所在月单上的追收行
+ * （recovery_original_month＝原月月初），原月行不改（决策台账 FS-021 裁决 4「单独列追收、按原月重算」；已-9「自动冲回」）；同一写法。
  */
 @Component
 public class PassGiftCostRetroVariance {
@@ -45,7 +48,7 @@ public class PassGiftCostRetroVariance {
         Map<String, Net> current = net(billId, false);
         Map<String, Long> all = new TreeMap<>(wanted);
         current.keySet().forEach(k -> all.putIfAbsent(k, 0L));
-        all.forEach((key, cent) -> write(billId, projectId, month, beneficiaryEntityId, key, current.get(key), cent, 0L));
+        all.forEach((key, cent) -> write(billId, projectId, month, beneficiaryEntityId, key, current.get(key), cent, 0L, false));
     }
 
     /** 月结引擎各份前后两份数 → 申请 → 规则 → 预估成本之差（after − before，差额行与冲回行同一处累计，E1-GC-R2 三）。 */
@@ -73,7 +76,15 @@ public class PassGiftCostRetroVariance {
         Map<String, Long> all = new TreeMap<>();
         paidByApplication.forEach((app, cent) -> all.put(app + "|" + PAID_CONFIG, cent));
         current.keySet().forEach(k -> all.putIfAbsent(k, 0L));
-        all.forEach((key, cent) -> write(billId, projectId, month, beneficiaryEntityId, key, current.get(key), 0L, cent));
+        all.forEach((key, cent) -> write(billId, projectId, month, beneficiaryEntityId, key, current.get(key), 0L, cent, false));
+    }
+
+    /** diffs＝「原月（yyyy-MM）|规则」→ {赠付预扣之差, 赠付实付之差}（月结引擎按原月两次重算之差）。 */
+    public void replaceRecovery(String billId, String projectId, YearMonth month, String beneficiaryEntityId, Map<String, long[]> diffs) {
+        Map<String, Net> current = net(billId, "to_char(recovery_original_month, 'YYYY-MM')", "recovery_original_month IS NOT NULL GROUP BY 1");
+        Map<String, long[]> all = new TreeMap<>(diffs);
+        current.keySet().forEach(k -> all.putIfAbsent(k, new long[2]));
+        all.forEach((key, d) -> write(billId, projectId, month, beneficiaryEntityId, key, current.get(key), d[0], d[1], true));
     }
 
     private record Net(long accrued, long paid, String latest) {
@@ -84,47 +95,53 @@ public class PassGiftCostRetroVariance {
      * 按组里有没有预扣数分开：paidRows 为真只取实付调整组。
      */
     private Map<String, Net> net(String billId, boolean paidRows) {
+        return net(billId, "retro_application_id", "retro_application_id IS NOT NULL GROUP BY 1 HAVING bool_and(accrued_cost_cent = 0) = " + paidRows);
+    }
+
+    /** head 与 config_id 拼键；filter 接在 bill_id 条件后（含分组）。 */
+    private Map<String, Net> net(String billId, String head, String filter) {
         Map<String, Net> out = new LinkedHashMap<>();
-        jdbc.query("""
-                SELECT retro_application_id || '|' || config_id, SUM(accrued_cost_cent), SUM(actual_paid_cent),
-                       (ARRAY_AGG(id ORDER BY created_at DESC, id DESC) FILTER (WHERE reversal_of IS NULL))[1]
-                  FROM pass_gift_cost_variance_ledger
-                 WHERE bill_id = :bill AND retro_application_id IS NOT NULL
-                 GROUP BY retro_application_id, config_id
-                HAVING bool_and(accrued_cost_cent = 0) = :paid
-                """, new MapSqlParameterSource().addValue("bill", billId).addValue("paid", paidRows), rs -> {
+        jdbc.query("SELECT " + head + " || '|' || config_id, SUM(accrued_cost_cent), SUM(actual_paid_cent),"
+                + " (ARRAY_AGG(id ORDER BY created_at DESC, id DESC) FILTER (WHERE reversal_of IS NULL))[1]"
+                + " FROM pass_gift_cost_variance_ledger WHERE bill_id = :bill AND " + filter,
+                new MapSqlParameterSource().addValue("bill", billId), rs -> {
             out.put(rs.getString(1), new Net(rs.getLong(2), rs.getLong(3), rs.getString(4)));
         });
         return out;
     }
 
-    private void write(String billId, String projectId, YearMonth month, String beneficiary, String key, Net now, long accrued, long paid) {
+    /** recovery 为真：键头是原月（yyyy-MM），写追收行（不挂申请）；否则键头是追溯申请。 */
+    private void write(String billId, String projectId, YearMonth month, String beneficiary, String key, Net now, long accrued, long paid,
+                       boolean recovery) {
         long nowAccrued = now == null ? 0L : now.accrued();
         long nowPaid = now == null ? 0L : now.paid();
         if (nowAccrued == accrued && nowPaid == paid) {
             return;
         }
         int bar = key.indexOf('|');
-        String app = key.substring(0, bar);
+        String head = key.substring(0, bar);
+        String app = recovery ? null : head;
+        Date original = recovery ? Date.valueOf(YearMonth.parse(head).atDay(1)) : null;
         String config = key.substring(bar + 1);
         if (now != null && (nowAccrued != 0L || nowPaid != 0L)) {
-            insert(billId, projectId, month, beneficiary, app, config, -nowAccrued, -nowPaid, now.latest());
+            insert(billId, projectId, month, beneficiary, app, original, config, -nowAccrued, -nowPaid, now.latest());
         }
         if (accrued != 0L || paid != 0L) {
-            insert(billId, projectId, month, beneficiary, app, config, accrued, paid, null);
+            insert(billId, projectId, month, beneficiary, app, original, config, accrued, paid, null);
         }
     }
 
-    private void insert(String billId, String projectId, YearMonth month, String beneficiary, String app, String config, long accrued, long paid,
-                        String reversalOf) {
+    private void insert(String billId, String projectId, YearMonth month, String beneficiary, String app, Date original, String config, long accrued,
+                        long paid, String reversalOf) {
         jdbc.update("""
                 INSERT INTO pass_gift_cost_variance_ledger (id, bill_id, project_id, period_start, period_end, config_id, variance_handling,
-                    accrued_cost_cent, actual_paid_cent, variance_cent, beneficiary_entity_id, reversal_of, retro_application_id)
-                VALUES (:id, :bill, :project, :ps, :pe, :config, :handling, :accrued, :paid, :variance, :beneficiary, :reversal_of, :app)
+                    accrued_cost_cent, actual_paid_cent, variance_cent, beneficiary_entity_id, reversal_of, retro_application_id,
+                    recovery_original_month)
+                VALUES (:id, :bill, :project, :ps, :pe, :config, :handling, :accrued, :paid, :variance, :beneficiary, :reversal_of, :app, :original)
                 """, new MapSqlParameterSource().addValue("id", "pgv_" + String.format("%016x", System.nanoTime()) + "_r" + (++seq))
                 .addValue("bill", billId).addValue("project", projectId).addValue("ps", Date.valueOf(month.atDay(1)))
                 .addValue("pe", Date.valueOf(month.atEndOfMonth())).addValue("config", config).addValue("handling", HANDLING)
                 .addValue("accrued", accrued).addValue("paid", paid).addValue("variance", accrued - paid).addValue("beneficiary", beneficiary)
-                .addValue("reversal_of", reversalOf).addValue("app", app));
+                .addValue("reversal_of", reversalOf).addValue("app", app).addValue("original", original));
     }
 }

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.api.ApiException;
 import java.util.Optional;
@@ -129,8 +129,13 @@ public class InternalSettlementPriceResolver {
 
     /**
      * S6「按件计」预扣基数：该票种<b>票面</b>全部平台出资型赠送权益的
-     * {@code Σ(quantity × num_people × 内部结算价)}（HTML:739「按件计＝票面各权益数量 × 内部结算价之和」；
+     * {@code Σ(quantity × num_people × total_times × 内部结算价)}（HTML:739「按件计＝票面各权益数量 × 内部结算价之和」；
      * 发放时每个 binding 恰好展开成 quantity × num_people 张独立权益，故这就是「票面数量」的真值）。
+     *
+     * <p>第十八批 DO 段第 520 条 520-R1（追-142「算 3 杯；平时的预扣登记一起改」；BSM:780「每一次入场都是一份完整全新的票权益……
+     * 该窗口内票面附带的各项权益按完整一份配足」）：<b>按次计</b>——每张再乘该绑定的可用次数（三次票送一杯可用 3 次的赠饮＝3 杯），
+     * 与追溯重算（下面的三参重载）、上架闸 {@code TicketCatalogService.barGiftCoverageViolation}（杯数＝份数 × 次数）同口径；
+     * 售票池快照（{@code PassPoolSnapshotService.onIssued}）、试算与池不变负闸（{@code PassPoolTrialService}）都走本方法。
      *
      * <p>哪些 binding 进和（三条都要满足，判据与 S5/S11 同源、不另造）：
      * <ol>
@@ -148,7 +153,8 @@ public class InternalSettlementPriceResolver {
      * {@code ticket.gift_verified} 事件下发）必须同一个 bean 同一套取价逻辑，月底「预扣了多少/实付了多少」才可比。
      */
     public long byItemGiftCostCent(String ticketTypeId) {
-        return byItemGiftCostCent(ticketTypeId, b -> (long) b.quantity() * Math.max(1, b.numPeople()), repository::findActiveCatalogPrice);
+        return byItemGiftCostCent(ticketTypeId, b -> (long) b.quantity() * Math.max(1, b.numPeople()) * Math.max(1, b.totalTimes()),
+                repository::findActiveCatalogPrice);
     }
 
     /**

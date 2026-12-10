@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.65
+// 文件版本：V0.66
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -834,6 +834,7 @@ public final class FieldLabels {
         // 第十八批 DH 段第 395 条 E1-R11：结算单列表追溯净额、审阅追溯明细与回头改到本单的追溯（同前端 fieldLabels.ts）。
         p("retro_net_cent", "追溯调整净额");
         p("gift_retro_adjust_cent", "赠付追溯调整");
+        p("gift_recovery_cent", "赠付预扣撤销追收"); // 第十八批 DO 段第 524 条 524-R2
         p("retro_application_id", "追溯申请");
         p("retro_lines", "追溯明细");
         p("retro_of_this_bill", "回头改到本单的追溯");

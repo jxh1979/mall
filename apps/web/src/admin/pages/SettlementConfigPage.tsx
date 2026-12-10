@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -44,7 +44,7 @@ type BlockDef = { key: EditKey; title: string; defaultKey?: string; note?: strin
 const BLOCKS: BlockDef[] = [
   { key: "distribution_method", title: "各酒吧分配方式（第二段）", defaultKey: "distribution_method", endpoint: "distribution-method", note: "两段分配：第一段名单内的酒吧每份票按固定金额或固定单价先拿（不再参与第二段）；其余覆盖酒吧按下方通票分账方案的参与家数档位表分第二段。此处配分配方式与短期经营激励单次有效期上限（按项目可配，出厂 3 个月，须同时配置上下限）。" },
   { key: "comprehensive_service_fee", title: "门票综合服务费", defaultKey: "comprehensive_service_fee", endpoint: "comprehensive-service-fee", note: "按「项目 × 商户 × 票种」配置（商户 / 票种留空 = 通用）。即娱乐平台公司留存 / 项目管理费——与原「项目公司留存比例」为同一项、只扣一次，原留存卡片已并入本费率。" },
-  { key: "pass_gift_cost", title: "赠送权益预估成本", defaultKey: "pass_gift_cost", endpoint: "pass-gift-cost", note: "通票分账在进入可分配池之前预扣的一笔「赠送权益预估成本」，归娱乐平台公司。按「项目 × 票种」配置（票种留空 = 通用）：按件计 = 票面各赠送权益数量 × 提供方内部结算价之和（金额由票面推导，无需手填）；按票计 = 该票种赠送部分的售价整额。商户让利型权益（在票种配置里标明）不进预扣。改动落草案、复核转正后按生效起始日期生效。" },
+  { key: "pass_gift_cost", title: "赠送权益预估成本", defaultKey: "pass_gift_cost", endpoint: "pass-gift-cost", note: "通票分账在进入可分配池之前预扣的一笔「赠送权益预估成本」，归娱乐平台公司。按「项目 × 票种」配置（票种留空 = 通用）：按件计 = 票面各赠送权益数量 × 可用次数 × 提供方内部结算价之和（金额由票面推导，无需手填）；按票计 = 该票种赠送部分的售价整额。商户让利型权益（在票种配置里标明）不进预扣。改动落草案、复核转正后按生效起始日期生效。" },
   // 第十八批 AW 段 293-R2（BSM:754「凑整产生的差额按各业态价格比例，与折扣一并分摊到各域，由各域主管公司按份额各自承担或取得」）：不再配折扣归属；
   // 339-R2（BSM:754「允许误差可配（业务参数，全平台统一可配，出厂默认 5 元，须同时配置上下限）」）：全平台一行，误差与上下限同填。
   { key: "combo_discount", title: "通票凑整参数（允许误差与允许尾数）", defaultKey: "rounding_tolerance_cent", endpoint: "combo-discount", note: "全平台统一配置：运营给通票填的售价与系统按各业态价格×折扣算出的售价，差额超过「通票凑整允许误差」的票一律不许开卖；允许误差须同时配置上下限。" },
@@ -103,7 +103,7 @@ const TERM_UNIT_OPTIONS: [string, string][] = [
 // S6：赠送权益预扣两模式（业务系统地图「通票收入分账全流程」原文口径）。
 const PREDEDUCT_MODE_OPTIONS: [string, string][] = [
   ["by_ticket_amount", "按票计（该票种赠送部分的售价整额）"],
-  ["by_item", "按件计（票面各权益数量 × 内部结算价之和）"],
+  ["by_item", "按件计（票面各权益数量 × 可用次数 × 内部结算价之和）"],
 ];
 // 18B 复核后裁决第 11 条「对，下线两个选项（推荐）」：预扣与实付的差额一律留娱乐平台公司（ENUM 第 52 行），不再可选。
 const VARIANCE_FIXED_LABEL = "差额留娱乐平台公司";
@@ -663,12 +663,9 @@ function editSteps(
           </>
         ) : (
           <div style={{ fontSize: 12 }} data-testid="settlement-config-by-item-hint">
-            按件计的预扣金额由票面推导（各赠送权益数量 × 提供方内部结算价之和），无需手填；商户让利型权益不进预扣。
+            按件计的预扣金额由票面推导（各赠送权益数量 × 可用次数 × 提供方内部结算价之和），无需手填；商户让利型权益不进预扣。
           </div>
         )}
-        <label>每月封顶（分，可留空 = 不封顶）
-          <input data-testid="settlement-config-field-monthlyCapAmountCent" type="number" min={0} value={form.monthlyCapAmountCent} onChange={setField("monthlyCapAmountCent")} />
-        </label>
         <div style={{ fontSize: 12 }} data-testid="settlement-config-variance-fixed">预扣与实付差额：{VARIANCE_FIXED_LABEL}</div></>);
       break;
     case "combo_discount":
@@ -792,7 +789,6 @@ function summaryFields(key: EditKey, form: Form, ticketTypes: TicketTypeOption[]
       { label: "按票计整额", value: form.predeductMode === "by_ticket_amount" ? `${form.ticketGiftAmountYuan || "0"} 元` : "由票面推导" },
       ...(form.predeductMode === "by_ticket_amount"
         ? [{ label: "整额上下限", value: `下限 ${form.ticketGiftAmountMinYuan} 元，上限 ${form.ticketGiftAmountMaxYuan} 元` }] : []),
-      { label: "每月封顶（分）", value: form.monthlyCapAmountCent.trim() || "不封顶" },
       { label: "差额处理", value: VARIANCE_FIXED_LABEL }];
     case "combo_discount": return [{ label: "作用范围", value: "全平台统一" },
       { label: "通票凑整允许误差", value: `${form.roundingToleranceYuan} 元（下限 ${form.roundingToleranceMinYuan} 元，上限 ${form.roundingToleranceMaxYuan} 元）` },
@@ -847,7 +843,6 @@ function validateFields(key: EditKey, form: Form): string | null {
         if (!Number.isFinite(min) || !Number.isFinite(max)) return "按票计须填整额下限与上限（元）。";
         if (!(min >= 0 && min <= yuan && yuan <= max)) return "整额须满足 0 ≤ 下限 ≤ 整额 ≤ 上限。";
       }
-      if (orUndef(form.monthlyCapAmountCent) !== undefined && !isIntInRange(form.monthlyCapAmountCent, 0, Number.MAX_SAFE_INTEGER)) return "每月封顶需为不小于 0 的整数（分），留空 = 不封顶。";
       return null;
     }
     case "combo_discount": {
@@ -927,7 +922,6 @@ function buildFields(key: EditKey, form: Form, idempotencyKey: string): Record<s
           ticketGiftAmountMinCent: Math.round(Number(form.ticketGiftAmountMinYuan) * 100),
           ticketGiftAmountMaxCent: Math.round(Number(form.ticketGiftAmountMaxYuan) * 100),
         } : {}),
-        monthlyCapAmountCent: orUndef(form.monthlyCapAmountCent) === undefined ? null : Number(form.monthlyCapAmountCent),
       };
     case "combo_discount":
       // 339-R2：全平台一行，不带项目；误差与上下限元→分。

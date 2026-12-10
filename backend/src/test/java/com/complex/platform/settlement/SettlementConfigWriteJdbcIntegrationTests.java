@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -529,19 +529,18 @@ class SettlementConfigWriteJdbcIntegrationTests {
     @Test
     void passGiftCostPath2DraftThenActivateThenArchive() {
         writeService.savePassGiftCost(
-                new PassGiftCostRequest("g1", PROJECT, null, "by_ticket_amount", 5900L, 8000L, null, next, 0L, 10000L), DRAFTER);
+                new PassGiftCostRequest("g1", PROJECT, null, "by_ticket_amount", 5900L, null, next, 0L, 10000L), DRAFTER);
         // 草案不被读 → 回落全局种子(by_ticket_amount + 0 = 上线逐分不变保值)。
         var effective = billRepository.findPassGiftCostConfig(PROJECT, null);
         assertThat(effective.predeductMode()).isEqualTo("by_ticket_amount");
         assertThat(effective.ticketGiftAmountCent()).isZero();
 
-        // 同人转正 → 403;换人转正 → 生效切 5900/封顶 8000。
+        // 同人转正 → 403;换人转正 → 生效切 5900。
         String rowId = draftRowId("pass_gift_cost_configs");
         assertForbidden(() -> activate("pass_gift_cost", rowId, DRAFTER));
         activate("pass_gift_cost", rowId, APPROVER);
         var activated = billRepository.findPassGiftCostConfig(PROJECT, null);
         assertThat(activated.ticketGiftAmountCent()).isEqualTo(5900L);
-        assertThat(activated.monthlyCapAmountCent()).isEqualTo(8000L);
 
         // 软删项目特例(差人)→ 回落全局种子;行留库 inactive + 理由。
         writeService.archive("pass_gift_cost", rowId,
@@ -556,18 +555,18 @@ class SettlementConfigWriteJdbcIntegrationTests {
     @Test
     void passGiftCostModeGuardsAndSeedProtection() {
         assertValidationFailed(() -> writeService.savePassGiftCost(
-                new PassGiftCostRequest("g2", PROJECT, null, "by_item", 5900L, null, null, next), DRAFTER));
+                new PassGiftCostRequest("g2", PROJECT, null, "by_item", 5900L, null, next), DRAFTER));
         assertValidationFailed(() -> writeService.savePassGiftCost(
-                new PassGiftCostRequest("g3", PROJECT, null, "by_ticket_amount", null, null, null, next), DRAFTER));
+                new PassGiftCostRequest("g3", PROJECT, null, "by_ticket_amount", null, null, next), DRAFTER));
         assertValidationFailed(() -> writeService.savePassGiftCost(
-                new PassGiftCostRequest("g4", PROJECT, "tt_missing_s6", "by_item", null, null, null, next), DRAFTER));
+                new PassGiftCostRequest("g4", PROJECT, "tt_missing_s6", "by_item", null, null, next), DRAFTER));
         assertThatThrownBy(() -> writeService.archive("pass_gift_cost", "pgc_default",
                 new ArchiveRequest("g5", "试删种子"), DRAFTER))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("全局默认配置不可下线");
         // 按件计合法落草案(票种维度用真实票种,整额留空)。
         writeService.savePassGiftCost(
-                new PassGiftCostRequest("g6", PROJECT, TICKET_TYPE, "by_item", null, null, null, next), DRAFTER);
+                new PassGiftCostRequest("g6", PROJECT, TICKET_TYPE, "by_item", null, null, next), DRAFTER);
         assertThat(draftRowId("pass_gift_cost_configs")).isNotNull();
     }
 

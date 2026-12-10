@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -305,21 +305,50 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     expect(post.mock.calls[0]?.[1]).not.toHaveProperty("varianceHandling");
   });
 
-  it("赠送权益预估成本按件计：不显示整额上下限两格，提交体没有两键（E1-GC-R6）", async () => {
+  it("赠送权益预估成本按件计：不显示整额上下限两格，提交体没有两键（E1-GC-R6）；公式乘可用次数（520）", async () => {
     const post = vi.fn().mockResolvedValue({});
     renderPage(makeApi(vi.fn().mockResolvedValue(OVERVIEW_NO_DRAFT), post));
     await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-pass_gift_cost")).not.toBeNull());
+    // 第 520 条 520-R1（追-142「算 3 杯；平时的预扣登记一起改」）：块说明、下拉项、按件计提示三处公式都写明乘可用次数。
+    expect(screen.getByTestId("settlement-config-block-pass_gift_cost").textContent).toContain("票面各赠送权益数量 × 可用次数 × 提供方内部结算价之和");
     fireEvent.click(screen.getByTestId("settlement-config-edit-pass_gift_cost"));
     await waitFor(() => expect(screen.queryByTestId("settlement-config-field-ticketGiftAmountMinYuan")).not.toBeNull());
+    expect(screen.getByTestId("settlement-config-field-predeductMode").textContent).toContain("按件计（票面各权益数量 × 可用次数 × 内部结算价之和）");
     fireEvent.change(screen.getByTestId("settlement-config-field-predeductMode"), { target: { value: "by_item" } });
     expect(screen.queryByTestId("settlement-config-field-ticketGiftAmountMinYuan")).toBeNull();
     expect(screen.queryByTestId("settlement-config-field-ticketGiftAmountMaxYuan")).toBeNull();
+    expect(screen.getByTestId("settlement-config-by-item-hint").textContent).toContain("各赠送权益数量 × 可用次数 × 提供方内部结算价之和");
     fillEffectiveFrom();
     fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
     fireEvent.click(screen.getByTestId("settlement-config-submit"));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/pass-gift-cost", expect.objectContaining({ predeductMode: "by_item" })));
     expect(post.mock.calls[0]?.[1]).not.toHaveProperty("ticketGiftAmountMinCent");
     expect(post.mock.calls[0]?.[1]).not.toHaveProperty("ticketGiftAmountMaxCent");
+  });
+
+  // 第 521 条 521-R2（追-143「追溯不套，格子删掉，登记」；第十八批第 11 条「相关选项与说明一起删掉」）。
+  it("521：赠送权益预估成本表单没有每月封顶，确认摘要与提交体都不带", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    renderPage(makeApi(vi.fn().mockResolvedValue(OVERVIEW_NO_DRAFT), post));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-pass_gift_cost")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("settlement-config-edit-pass_gift_cost"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-predeductMode")).not.toBeNull());
+    expect(screen.queryByTestId("settlement-config-field-monthlyCapAmountCent")).toBeNull();
+    fireEvent.change(screen.getByTestId("settlement-config-field-predeductMode"), { target: { value: "by_item" } });
+    fillEffectiveFrom();
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-guided-summary")?.textContent ?? "").toContain("由票面推导"));
+    expect(screen.getByTestId("settlement-config-guided-summary").textContent).not.toContain("每月封顶");
+    fireEvent.click(screen.getByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/pass-gift-cost", expect.objectContaining({ predeductMode: "by_item" })));
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty("monthlyCapAmountCent");
+  });
+
+  it("521：综合服务费表单的月度封顶仍在", async () => {
+    renderPage(makeApi());
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-comprehensive_service_fee")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("settlement-config-edit-comprehensive_service_fee"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-monthlyCapAmountCent")).not.toBeNull());
   });
 
   it("「改」卡座提成费率 → 按项目×商户×角色档 POST 落草案端点", async () => {

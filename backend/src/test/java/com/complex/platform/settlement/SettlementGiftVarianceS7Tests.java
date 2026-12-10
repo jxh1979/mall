@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,7 +37,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *       与 S6 K9 同一组手算数逐分一致;</li>
  *   <li><b>platform_absorb</b>:差额留娱乐平台公司仅留痕——台账一行(预扣/实付/差额/规则/主体快照),
  *       可分配池不动;<b>K12</b> Σ差额 = ΣG − ΣA 逐分;</li>
- *   <li><b>预扣关零仍有兑付</b>:差额为负(平台没预扣却真付了钱),归到解析的规则行,财务看得见;</li>
+ *   <li><b>预扣关零仍有兑付</b>:差额为负(平台没预扣却真付了钱),没快照的票归出厂规则行(523-R1),财务看得见;</li>
  *   <li><b>下线的两个规则写不进库</b>:规则表与差额台账的处理规则词表只剩 platform_absorb;</li>
  *   <li><b>冲正取反净零</b>:核销+冲正、挂账+对冲同月配对 → G/A 双净零 → 不落行;</li>
  *   <li><b>幂等重算冲正取反</b>:结论有变时追加「旧净额全额取反」冲正行 + 新陈述行,历史不灭、
@@ -46,6 +46,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *       兑付只有实付、没有核销收入的业态也有自己的行;</li>
  *   <li><b>append-only 硬强制</b>:台账 UPDATE/DELETE 被 DB 触发器当场拒绝。</li>
  * </ol>
+ *
+ * <p>第十八批 DO 段第 522 条 522-R1(ENUM:52「先扣赠送权益预估成本……池金额在售票时随订单固化」;追-132):核销不再逐笔计提 G,
+ * 预扣只在出票时冻结进池快照、月结按份计提。用到预扣的四例(②⑤⑥⑧)给每张票补一行池快照({@link #snapshot}:单人单次一份,
+ * G 5900 记本例规则、整额落在这一份上),期望值不变——预扣仍是同一张票的 5900、归同一条规则,只是从「首笔核销计提」换成「快照按份计提」。
  *
  * <p>非 @Transactional(settleMonth/消费者内部真提交);@AfterEach 按项目/来源清理(旁路触发器)。
  */
@@ -101,6 +105,7 @@ class SettlementGiftVarianceS7Tests {
                     pid);
             jdbcTemplate.update("DELETE FROM settlement_bills WHERE project_id = ?", pid);
             jdbcTemplate.update("DELETE FROM ticket_distribution_rank_tiers WHERE project_id = ?", pid);
+            jdbcTemplate.update("DELETE FROM pass_pool_snapshots WHERE project_id = ?", pid);
         }
         for (String id : giftConfigIds) {
             jdbcTemplate.update("DELETE FROM pass_gift_cost_configs WHERE id = ?", id);
@@ -185,9 +190,10 @@ class SettlementGiftVarianceS7Tests {
         String ticket = "tkt_s7ab_" + Long.toHexString(System.nanoTime());
         String v1 = "v7ab1_" + ticket;
         String v2 = "v7ab2_" + ticket;
+        snapshot(pid, ticket, cfg);
 
         verifyPooled(pid, merchant, ticket, v1, 1, AT);
-        verifyPooled(pid, merchant, ticket, v2, 2, AT); // 同票第 2 笔:不再计提 G,承载兑付挂账
+        verifyPooled(pid, merchant, ticket, v2, 2, AT); // 同票同一营业日第 2 笔:同一份,承载兑付挂账
         seedPayable(v2, merchant, 4000L);
 
         String billId = settlementService.settleMonth(pid, MONTH);
@@ -206,19 +212,23 @@ class SettlementGiftVarianceS7Tests {
         assertThat(ledgerSum(billId, "variance_cent"))
                 .isEqualTo(ledgerSum(billId, "accrued_cost_cent") - ledgerSum(billId, "actual_paid_cent"));
 
-        // absorb 不动份额:酒吧净份额 = R(2×10000) − G 5900 − F(2×2000) = 10100,差额 1900 不回补、不进未分配池余额;
-        //   夹具无池快照,未分配池余额只是该净份额本身(ENUM L52 末句)。
+        // absorb 不动份额:酒吧净份额 = 快照这一份的 R 20000 − G 5900 − F 4000 = 10100,差额 1900 不回补、不进未分配池余额;
+        //   快照不覆盖第二段酒吧,这一份池按 ENUM L52「该票未覆盖任何符合条件的第二段酒吧,余额单列为未分配池余额」整笔单列。
         assertThat(((Number) formatShare(billId, "bar").get("net_revenue_cent")).longValue()).isEqualTo(10100L);
         assertThat(num(bill(pid), "pool_undistributed_cent")).isEqualTo(10100L);
     }
 
     // ───────────────── ③ 预扣关零仍有兑付:差额为负照样留痕 ─────────────────
 
-    /** 命中全局种子(整额 0,无计提行):兑付 800 → 台账行 accrued 0/paid 800/variance −800,归种子规则。 */
+    /**
+     * 票没有池快照、无计提行:兑付 800 → 台账行 accrued 0/paid 800/variance −800。523-R1:没快照的实付归出厂规则 pgc_default
+     * ({@link PassGiftCostRetroVariance#PAID_CONFIG}),本项目另配一条整额 0 的项目规则也不归它(改前按月结时现行规则归到项目规则)。
+     */
     @Test
     void zeroPredeductWithRealPayout_negativeVarianceStillRecorded() {
         String pid = newProject();
         String merchant = merchant();
+        seedGiftConfig(pid, "by_ticket_amount", 0L, "platform_absorb");
         String ticket = "tkt_s7ng_" + Long.toHexString(System.nanoTime());
         String v1 = "v7ng1_" + ticket;
 
@@ -229,7 +239,7 @@ class SettlementGiftVarianceS7Tests {
 
         List<Map<String, Object>> rows = ledgerRows(billId);
         assertThat(rows).hasSize(1);
-        assertThat(rows.get(0).get("config_id")).as("归到解析的规则(全局种子)").isEqualTo("pgc_default");
+        assertThat(rows.get(0).get("config_id")).as("没快照归出厂规则").isEqualTo("pgc_default");
         assertThat(num(rows.get(0), "accrued_cost_cent")).isZero();
         assertThat(num(rows.get(0), "actual_paid_cent")).isEqualTo(800L);
         assertThat(num(rows.get(0), "variance_cent")).as("平台没预扣却真付了钱 → 差额为负").isEqualTo(-800L);
@@ -259,15 +269,16 @@ class SettlementGiftVarianceS7Tests {
 
     // ───────────────── ⑤ 冲正取反净零:核销+冲正、挂账+对冲同月配对 → 不落行 ─────────────────
 
-    /** 核销计提 G 5900 + 挂应付 4000;随后冲正核销(G 取反)+ 对冲应收 4000 → 双净零,台账零行。 */
+    /** 快照预扣 G 5900 的票入场 + 挂应付 4000;随后冲正该次入场(这一份不再计提)+ 对冲应收 4000 → 双净零,台账零行。 */
     @Test
     void reversalPairsNetToZero_noLedgerRows() {
         String pid = newProject();
         String merchant = merchant();
-        seedGiftConfig(pid, "by_ticket_amount", 5900L, "platform_absorb");
+        String cfg = seedGiftConfig(pid, "by_ticket_amount", 5900L, "platform_absorb");
         setRankTier(pid, 1, 9, 10000);
         String ticket = "tkt_s7rv_" + Long.toHexString(System.nanoTime());
         String v1 = "v7rv1_" + ticket;
+        snapshot(pid, ticket, cfg);
 
         verifyPooled(pid, merchant, ticket, v1, 1, AT);
         seedPayable(v1, merchant, 4000L);
@@ -287,11 +298,12 @@ class SettlementGiftVarianceS7Tests {
     void rerunAppendsReversalAndRestatement_historyPreserved() {
         String pid = newProject();
         String merchant = merchant();
-        seedGiftConfig(pid, "by_ticket_amount", 5900L, "platform_absorb");
+        String cfg = seedGiftConfig(pid, "by_ticket_amount", 5900L, "platform_absorb");
         setRankTier(pid, 1, 9, 10000);
         String ticket = "tkt_s7rr_" + Long.toHexString(System.nanoTime());
         String v1 = "v7rr1_" + ticket;
         String v2 = "v7rr2_" + ticket;
+        snapshot(pid, ticket, cfg);
 
         verifyPooled(pid, merchant, ticket, v1, 1, AT);
         seedPayable(v1, merchant, 4000L);
@@ -363,9 +375,10 @@ class SettlementGiftVarianceS7Tests {
     void ledgerRejectsUpdateAndDelete() {
         String pid = newProject();
         String merchant = merchant();
-        seedGiftConfig(pid, "by_ticket_amount", 5900L, "platform_absorb");
+        String cfg = seedGiftConfig(pid, "by_ticket_amount", 5900L, "platform_absorb");
         setRankTier(pid, 1, 9, 10000);
         String ticket = "tkt_s7ao_" + Long.toHexString(System.nanoTime());
+        snapshot(pid, ticket, cfg);
         verifyPooled(pid, merchant, ticket, "v7ao1_" + ticket, 1, AT);
         String billId = settlementService.settleMonth(pid, MONTH);
         assertThat(ledgerRows(billId)).hasSize(1);
@@ -415,12 +428,25 @@ class SettlementGiftVarianceS7Tests {
         return id;
     }
 
-    /** 进池核销(消费者真路径:计提 G/费、落结算事实行),business_at 可指定月份。 */
+    /** 进池核销(消费者真路径:落结算事实行;有池快照的票核销不再计提费与 G),business_at 可指定月份。 */
     private void verifyPooled(String projectId, String merchant, String ticket, String verificationId,
                               int used, Instant at) {
         settledConsumer.onSettlementSettled(new SettlementSettledEvent(
                 verificationId, at.plusSeconds(used), "ent_" + ticket, "ord_x", "tt_s7", "entry", merchant,
                 5, used, 1, 50000L, at.plusSeconds(86400), null, null, null, projectId, ticket));
+    }
+
+    /**
+     * 该票出票时冻结的池快照(522-R1):单人单次一份、不覆盖第二段酒吧,酒吧毛额 20000(两次入场各 10000)、G 5900 记规则 configId、
+     * 门票综合服务费 4000(每次 10000 × 20%),池＝毛额 − G − F。
+     */
+    private void snapshot(String projectId, String ticket, String configId) {
+        jdbcTemplate.update("""
+                INSERT INTO pass_pool_snapshots (ticket_instance_id, order_id, project_id, slots, visits, bar_gross_cent,
+                    route_fee_cent, sales_channel_fee_cent, gift_cost_cent, gift_cost_config_id, service_fee_cent, pool_cent,
+                    scheme_version_id, covered_bar_ids)
+                VALUES (?, 'ord_x', ?, 1, 1, 20000, 0, 0, 5900, ?, 4000, 10100, ?, '{}')""",
+                ticket, projectId, configId, com.complex.platform.support.PassPoolFixtures.FACTORY_SCHEME);
     }
 
     /** 兑付挂账:平台按内部结算价向提供方商户挂应付(source=pass_drink_settlement,幂等键=核销号)。 */

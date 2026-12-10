@@ -1,4 +1,4 @@
-// 文件版本：V0.75
+// 文件版本：V0.76
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -728,6 +728,7 @@ export const FIELD_LABELS: Record<string, string> = {
   // 第十八批 DH 段第 395 条 E1-R11：结算单列表追溯净额、审阅追溯明细与回头改到本单的追溯（同后端 FieldLabels）。
   retro_net_cent: "追溯调整净额",
   gift_retro_adjust_cent: "赠付追溯调整",
+  gift_recovery_cent: "赠付预扣撤销追收", // 第十八批 DO 段第 524 条 524-R2
   retro_application_id: "追溯申请",
   retro_lines: "追溯明细",
   retro_of_this_bill: "回头改到本单的追溯",
