@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.41
+  version: V1.42
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -17215,7 +17215,7 @@ paths:
         - platform
       operationId: approveSupervisorReview
       summary: 主管审批或驳回复核记录
-      description: "平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。复核单为授权申请（object_type=access_grant_request）且待审时转入授权申请审批，与 reviewAccessGrantRequest 同一门禁：access.grant_request.review 与 governance.supervisor_review.approve 一次核验（员工显式拒绝优先，最高权限会话同样受约束；同一单次授予来源只消耗一次），缺任一即 403 PERMISSION_DENIED，不推进审批节点、不落地。 18E：通过与驳回之前的读取按 governance.supervisor_review.approve 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；发起人不在其内、又不是当前审批人、被转发人或发起人本人的，403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）；最高权限逐笔开放不变。 第十八批 AL 段 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：对账差异关闭复核（action_type=finance.reconciliation_difference.close）终审通过、差异转已关闭时，提交时勾选 ledger_entry 的向原往来方入应收应付台账（写 ar_ap_items，source_type=reconciliation_difference，source_id 为差异号）；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔审批不生效。第十八批 AL 段 245-R1（ENUM:190「日结锁定后的补录须上级审批」）：日结锁定后补录（action_type=finance.locked_backfill.review，object_type=ar_ap_adjustment）终审通过即按补录类型落账（见 requestArApAdjustment），落账各闸不过整笔审批不生效、补录与复核单保持待审；驳回不改账。第十八批 AM 段第 241 条 241-R1（BSM:1803「主线与各条平行线都通过才完成付款确认」）：付款确认（action_type=finance.payment_confirm.＜支付类型＞，object_type=payment_confirmation，object_id 为付款确认单号）全部节点通过即该确认转已通过（approved），任一节点驳回即转已驳回（rejected），驳回后可重新发起。锁账收付款补录终审落账的付款确认闸见 requestArApAdjustment：应付及付款方是平台主体的 9 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement）的应收未确认时 409 PAYMENT_CONFIRMATION_REQUIRED，补录与复核单保持待审。第十八批 AV 段第 306 条 306-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」）：整单终态（通过或驳回）的 evidence_attachment_ids 为提交时凭证在前、并上审批人本次所附凭证（去重保序），不覆盖提交时凭证。第十八批 BA 段第 353 条 353-R1（PGM:899；PGM:528）：每个节点审批人所附凭证（evidence_attachment_ids）都并入复核单凭证（提交时与前序节点所附在前，去重保序），中间节点通过后返回的复核单（review_status=pending_review）已含本节点所附；本节点所附另记入 governance.supervisor_review.node_decided 元数据 evidence_attachment_ids（未附为空数组）。第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录（action_type=amusement.inspection.point_backfill，object_type=manual_backfill）终审通过即落走点；该点位本轮已记录、点位已更换或上一个点位已不在本轮 409 MANUAL_BACKFILL_TARGET_CHANGED，整笔审批不生效。第十八批 CF 段第 407 条 407-R1：游乐设备分级（action_type=amusement.device.class.change，object_type=amusement_device_class_change）终审通过即写入设备分级；关键安全设备改为辅助设备而项目开放中 409 DEVICE_DOWNGRADE_REQUIRES_PROJECT_STOPPED，整笔审批不生效、申请仍待复核。第十八批 DA 段第 435 条：游乐项目改正所属商户（action_type=amusement.project.merchant_change，object_type=amusement_project_merchant_change_request），终审通过即把项目所属商户改为申请值、清掉原引用的内部结算价目录条目，生效时一并把指定本项目、提供方为原商户的游乐权益模板改为新商户，模板上的内部结算价目录条目清掉；驳回只结案。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：票种规则版本（object_type=ticket_type_rule_version）批准前按本版套回现表再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔审批不生效、版本仍待审。 第十八批 CT 段第 424 条（第十八批裁决 105 A4「主管批准撤销该笔」）：柜台充值撤销（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request）批准时同一事务执行撤销（见 requestStoredValueCounterTopupReversal）；该卡本金或赠送金余额已不足该笔 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」、落账营业日已锁定 409 DAY_CLOSE_LOCKED，本次审批不生效、申请仍待审；驳回只结案。"
+      description: "平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。复核单为授权申请（object_type=access_grant_request）且待审时转入授权申请审批，与 reviewAccessGrantRequest 同一门禁：access.grant_request.review 与 governance.supervisor_review.approve 一次核验（员工显式拒绝优先，最高权限会话同样受约束；同一单次授予来源只消耗一次），缺任一即 403 PERMISSION_DENIED，不推进审批节点、不落地。 18E：通过与驳回之前的读取按 governance.supervisor_review.approve 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；发起人不在其内、又不是当前审批人、被转发人或发起人本人的，403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）；最高权限逐笔开放不变。 第十八批 AL 段 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：对账差异关闭复核（action_type=finance.reconciliation_difference.close）终审通过、差异转已关闭时，提交时勾选 ledger_entry 的向原往来方入应收应付台账（写 ar_ap_items，source_type=reconciliation_difference，source_id 为差异号）；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔审批不生效。第十八批 AL 段 245-R1（ENUM:190「日结锁定后的补录须上级审批」）：日结锁定后补录（action_type=finance.locked_backfill.review，object_type=ar_ap_adjustment）终审通过即按补录类型落账（见 requestArApAdjustment），落账各闸不过整笔审批不生效、补录与复核单保持待审；驳回不改账。第十八批 AM 段第 241 条 241-R1（BSM:1803「主线与各条平行线都通过才完成付款确认」）：付款确认（action_type=finance.payment_confirm.＜支付类型＞，object_type=payment_confirmation，object_id 为付款确认单号）全部节点通过即该确认转已通过（approved），任一节点驳回即转已驳回（rejected），驳回后可重新发起。锁账收付款补录终审落账的付款确认闸见 requestArApAdjustment：应付及付款方是平台主体的 9 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement）的应收未确认时 409 PAYMENT_CONFIRMATION_REQUIRED，补录与复核单保持待审。第十八批 AV 段第 306 条 306-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」）：整单终态（通过或驳回）的 evidence_attachment_ids 为提交时凭证在前、并上审批人本次所附凭证（去重保序），不覆盖提交时凭证。第十八批 BA 段第 353 条 353-R1（PGM:899；PGM:528）：每个节点审批人所附凭证（evidence_attachment_ids）都并入复核单凭证（提交时与前序节点所附在前，去重保序），中间节点通过后返回的复核单（review_status=pending_review）已含本节点所附；本节点所附另记入 governance.supervisor_review.node_decided 元数据 evidence_attachment_ids（未附为空数组）。第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录（action_type=amusement.inspection.point_backfill，object_type=manual_backfill）终审通过即落走点；该点位本轮已记录、点位已更换或上一个点位已不在本轮 409 MANUAL_BACKFILL_TARGET_CHANGED，整笔审批不生效。第十八批 CF 段第 407 条 407-R1：游乐设备分级（action_type=amusement.device.class.change，object_type=amusement_device_class_change）终审通过即写入设备分级；关键安全设备改为辅助设备而项目开放中 409 DEVICE_DOWNGRADE_REQUIRES_PROJECT_STOPPED，整笔审批不生效、申请仍待复核。第十八批 DA 段第 435 条：游乐项目改正所属商户（action_type=amusement.project.merchant_change，object_type=amusement_project_merchant_change_request），终审通过即把项目所属商户改为申请值、清掉原引用的内部结算价目录条目，生效时一并把指定本项目、提供方为原商户的游乐权益模板改为新商户，模板上的内部结算价目录条目清掉；驳回只结案。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：票种规则版本（object_type=ticket_type_rule_version）批准前按本版套回现表再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔审批不生效、版本仍待审。 第十八批 CT 段第 424 条（第十八批裁决 105 A4「主管批准撤销该笔」）：柜台充值撤销（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request）批准时同一事务执行撤销（见 requestStoredValueCounterTopupReversal）；该卡本金或赠送金余额已不足该笔 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」、落账营业日已锁定 409 DAY_CLOSE_LOCKED，本次审批不生效、申请仍待审；驳回只结案。 第十八批 DN 段第 696 条：开票登记改正（action_type=settlement.invoice.registration_correction，object_type=settlement_invoice_correction）批准时同一事务改正该开票行的登记、留痕 settlement.invoice.corrected（见 requestSettlementInvoiceCorrection）；驳回只结案、留痕 settlement.invoice.correction_rejected。"
       x-permission: governance.supervisor_review.approve
       x-data-scope: project-entity
       x-terminal-allowed:
@@ -30009,7 +30009,7 @@ paths:
         - finance
       operationId: listEntityTaxRates
       summary: 税率版本列表（按经营主体 × 收入类型 × 税种，含待审批与已驳回）
-      description: 第十八批 AR 段第 233 条 233-R2（ENUM:201；BSM:521）：列 settlement_tax_configs 的全部税率版本（含待审批与已驳回），平台默认在前，再按主体名、收入类型、税种、生效起始日期倒序（出厂种子排在有生效日的版本之后）。无查询参数。响应 data 为数组，每项 id、business_entity_id（可空，空＝平台默认）、entity_name（可空）、income_type、tax_type（vat 增值税 / cultural_fee 文化事业建设费 / surcharge 附加税 / corporate_income 企业所得税）、applicable（布尔，有没有这笔费用）、rate_bps（int32，万分比 0～10000）、effective_from（日期，可空，空＝出厂种子、自始有效）、reason（可空）、status（pending_review 待财务、税务、法务审核与最高确认 / approved 已生效 / rejected 已驳回）、review_id（可空）。income_type：ticket 平台通票 / 门票综合服务费、spv_service 通票可分配池分账、nonstd_service 非散台服务费、catering 订台低消 / 二次消费 / 额外酒水、retail 零售、game 游乐收入、show 演出票、rent 商业租赁 / 市集摊位、parking 停车费、points_issuance 积分发行费、goods 供货货款、staff_remuneration 人员报酬拨付、all 全部收入（只用于企业所得税）。取用口径（系统计算金额与开票清单）：主体特例优先，否则平台默认；取生效起始日期不晚于业务日期的最新已生效版本，该版本 applicable=false 即不计这笔费用，未配置记 0。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。
+      description: 第十八批 AR 段第 233 条 233-R2（ENUM:201；BSM:521）：列 settlement_tax_configs 的全部税率版本（含待审批与已驳回），平台默认在前，再按主体名、收入类型、税种、生效起始日期倒序（出厂种子排在有生效日的版本之后）。无查询参数。响应 data 为数组，每项 id、business_entity_id（可空，空＝平台默认）、entity_name（可空）、income_type、tax_type（vat 增值税 / cultural_fee 文化事业建设费 / surcharge 附加税 / corporate_income 企业所得税）、applicable（布尔，有没有这笔费用）、rate_bps（int32，万分比 0～10000）、rounding_mode（该版本涉税金额的舍入方式，精度到分：HALF_UP 四舍五入 / DOWN 直接舍去 / UP 见分进一；第十八批 DN 段第 695 条，V859 前已有版本的初值为 HALF_UP）、effective_from（日期，可空，空＝出厂种子、自始有效）、reason（可空）、status（pending_review 待财务、税务、法务审核与最高确认 / approved 已生效 / rejected 已驳回）、review_id（可空）。income_type：ticket 平台通票 / 门票综合服务费、spv_service 通票可分配池分账、nonstd_service 非散台服务费、catering 订台低消 / 二次消费 / 额外酒水、retail 零售、game 游乐收入、show 演出票、rent 商业租赁 / 市集摊位、parking 停车费、points_issuance 积分发行费、goods 供货货款、staff_remuneration 人员报酬拨付、all 全部收入（只用于企业所得税）。取用口径（系统计算金额与开票清单）：主体特例优先，否则平台默认；取生效起始日期不晚于业务日期的最新已生效版本，该版本 applicable=false 即不计这笔费用，未配置记 0。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。 第十八批 DN 段第 695 条 695-R1（PGM:302 涉税金额「不适用本平台统一的金额舍入规则」）：开票清单的系统计算税额、文建费按所用版本的 rounding_mode 到分。
       x-auth-context: staff-token
       x-permission: finance.entity_tax.view
       x-data-scope: platform
@@ -30030,7 +30030,7 @@ paths:
         - finance
       operationId: submitEntityTaxRate
       summary: 提交税率版本（存为草案并提交财务、税务、法务审核与最高确认，批准后按生效起始日期起用）
-      description: 第十八批 AR 段第 233 条 233-R2（ENUM:201；BSM:521；BSM:1760）：按经营主体 × 收入类型 × 税种提交一个税率版本（有没有这笔费用、比例、生效起始日期），存为草案并提交审批（复核动作 finance.tax_rule.adjust，复核对象类型 entity_tax_rate，摘要列原生效版本 → 新版本与生效日，终点为最高权限确认，提交人不能审批自己的提交）；批准后按 effective_from 起用（此前发生的业务仍按原版本），驳回留痕。business_entity_id 省略＝平台默认。增值税、文化事业建设费、附加税按收入类型分别配（income_type 不收 all）；企业所得税只配全部收入（income_type=all）；其他税费没有系统计算基数、不配比例（第十八批裁决 59）。tax_type=other、收入类型与税种不配、rate_bps 越出 0～10000、缺 applicable、缺 effective_from 或缺 reason 返回 400 VALIDATION_FAILED；经营主体不存在返回 404 BUSINESS_ENTITY_NOT_FOUND；同主体、同收入类型、同税种、同生效起始日期已有待审批或已生效版本返回 409 TAX_RATE_VERSION_CONFLICT；三条线未配真实部门起点返回 409 TAX_DEPARTMENT_ROUTING_REQUIRED。响应 data 为税率版本（字段同 GET /api/v1/finance/entity-taxes/rates 的数组元素，status=pending_review）。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。
+      description: 第十八批 AR 段第 233 条 233-R2（ENUM:201；BSM:521；BSM:1760）：按经营主体 × 收入类型 × 税种提交一个税率版本（有没有这笔费用、比例、生效起始日期），存为草案并提交审批（复核动作 finance.tax_rule.adjust，复核对象类型 entity_tax_rate，摘要列原生效版本 → 新版本与生效日，终点为最高权限确认，提交人不能审批自己的提交）；批准后按 effective_from 起用（此前发生的业务仍按原版本），驳回留痕。business_entity_id 省略＝平台默认。增值税、文化事业建设费、附加税按收入类型分别配（income_type 不收 all）；企业所得税只配全部收入（income_type=all）；其他税费没有系统计算基数、不配比例（第十八批裁决 59）。tax_type=other、收入类型与税种不配、rate_bps 越出 0～10000、缺 applicable、缺 effective_from 或缺 reason 返回 400 VALIDATION_FAILED；经营主体不存在返回 404 BUSINESS_ENTITY_NOT_FOUND；同主体、同收入类型、同税种、同生效起始日期已有待审批或已生效版本返回 409 TAX_RATE_VERSION_CONFLICT；三条线未配真实部门起点返回 409 TAX_DEPARTMENT_ROUTING_REQUIRED。响应 data 为税率版本（字段同 GET /api/v1/finance/entity-taxes/rates 的数组元素，status=pending_review）。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。 第十八批 DN 段第 695 条 695-R1（PGM:302 涉税金额「不适用本平台统一的金额舍入规则」，舍入方式按专业财税、开票系统要求执行）：rounding_mode 必填（HALF_UP 四舍五入、DOWN 直接舍去、UP 见分进一，精度到分），缺或不在这三种之内返回 400 VALIDATION_FAILED（「请选择舍入方式（四舍五入、直接舍去、见分进一）」）；复核摘要另列新版本的舍入方式；批准后开票清单的系统计算税额、文建费按该版本的舍入方式到分。
       x-auth-context: staff-token
       x-permission: finance.entity_tax.manage
       x-data-scope: platform
@@ -53001,7 +53001,7 @@ paths:
         - settlement
       operationId: getSettlementBillReview
       summary: "月度结算单审阅明细"
-      description: "第十八批 AI 段 237-R2（BSM:1754「通票结算审阅」行「财务侧设置独立审阅台账，按项目、经营域、责任主体和实际提供方列明第三方渠道费用、域间份额、域内分配、内部结算价权益、酒吧入场可分配池和责任主体承担的差额」）：某张月度结算单的审阅明细，只读，不落审计事件；项目、酒吧入场可分配池与整单渠道费用见结算单头（listSettlementBills）。data 分三段：domain_shares（经营域份额，每业态一行）：business_format、beneficiary_kind（entity 归属主体／per_merchant 逐商户）、beneficiary_entity_id 与 beneficiary_entity_name（可空）、gross_revenue_cent、channel_fee_cent（第三方渠道费用）、route_fee_cent（通路费）、comp_service_fee_cent（综合服务费）、gift_cost_cent、gift_actual_paid_cent、net_revenue_cent（净份额）、inter_entity_net_cent（域间份额）、unverified_net_cent（到期未核销归属）、internal_settled_cent（按内部结算价直付额）、difference_cent（责任主体承担（负）或所得（正）的差额＝net_revenue_cent−internal_settled_cent，internal_settled_cent 为 0 时为空）；allocations（域内分配，本单各商户分账明细）：merchant_id、merchant_name、business_format、distribution_method（by_rank_tier／by_venue_per_guest／by_fixed_amount／exclusive_full／exclusive_recovery／pooled_recovery／pooled_resume）、verified_count、guest_count、rank_no（可空）、final_amount_cent、single_bar_route_fee_cent、single_bar_channel_fee_cent、status（draft／posted／reversed）；internal_price_by_provider（按实际提供方的内部结算价权益，月窗同该单月结）：merchant_id、merchant_name、business_format、gift_drink_paid_cent（赠饮兑付应付净额）、paid_direct_settled_cent（有价权益按内部结算价直付额，差额由该域归属主体承担）、free_direct_settled_cent（零元平台出资直付额，娱乐平台公司承担）；单一酒吧门票行是门票票款，不进此段。 第十八批 DH 段第 395 条 E1-R11（追-67、追-68）另两段：retro_lines（本单上的票务追溯行；原月单不动，差额列在执行月的单上，补一条、退一条不相抵，不进单头合计）：id、bill_id、application_id（追溯申请编号）、line_type（adjust 追溯调整／reversal 追溯冲回）、kind（exclusive 单店门票结付／pooled 通票分账／inter_entity 组合通票域间份额／unverified 到期未核销票款归属／self_collected 到期未核销票款（自收）／self_deduction 未核销减除／self_undistributed 未分配／self_rounding 尾差／self_overflow 超池贴补／income_rest 业态份额余数／income_service_fee 门票综合服务费／income_gift 赠送权益预估成本／cost_channel 渠道费）、merchant_id 与 merchant_project_id（商户所属综合体）、business_format、entity_id（受益主体）、amount_cent（正为补、负为退）、status（draft 待过账／posted 已过账／memo 只列示不入账）、ar_ap_item_id（过账后的往来）、months（所属原月 YYYY-MM 数组），可空的为空；retro_of_this_bill（别的月的单里回头改到本单所属月份的追溯行，金额取本月那部分）：application_id、bill_id（执行月的单）、bill_month（YYYY-MM）、line_type、kind、merchant_id、business_format、amount_cent。第十八批 DH 段第 395 条 E1P-R7（追-67、追-68）另两段：internal_price_retro_by_provider（本单账期月里通票送酒、通票指定本店的套餐两类内部结算价追溯台账行店家那一层按提供方合计，应付为正、应收为负、含冲回；城市项目公司代付层不在内；单头、月合计与份额行一律不含）：merchant_id、merchant_name、gift_drink_retro_cent（通票送酒）、exclusive_item_retro_cent（通票指定本店的套餐）；internal_price_retro_of_this_bill（明细营业日落在本单账期月、已执行的这两类追溯，按申请、执行月、提供方汇总，执行时的数）：application_id、bill_month（执行月 YYYY-MM）、merchant_id、merchant_name、impact_cent（正为补、负为退）。权限 finance.settlement.view，另限平台范围（列各家分得金额，ENUM:52「仅其他酒吧分得的具体金额不对其开放」）：无权限 403 PERMISSION_DENIED，商户账号或外包供应商 403 PLATFORM_SCOPE_REQUIRED；结算单不存在 404 SETTLEMENT_BILL_NOT_FOUND。 第十八批 DD 段第 458 条（PGM:659；PGM:682；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：平台管理员与最高权限不限；其余账号按 finance.settlement.view 可触及的综合体判定，结算单所属综合体不在可触及范围、或平台单而其出单那刻已启用的综合体不全在范围内的 403 CROSS_PROJECT_FORBIDDEN；没有项目归属的 403 PROJECT_SCOPE_REQUIRED；不存在的单照旧 404 SETTLEMENT_BILL_NOT_FOUND。"
+      description: "第十八批 AI 段 237-R2（BSM:1754「通票结算审阅」行「财务侧设置独立审阅台账，按项目、经营域、责任主体和实际提供方列明第三方渠道费用、域间份额、域内分配、内部结算价权益、酒吧入场可分配池和责任主体承担的差额」）：某张月度结算单的审阅明细，只读，不落审计事件；项目、酒吧入场可分配池与整单渠道费用见结算单头（listSettlementBills）。data 分三段：domain_shares（经营域份额，每业态一行）：business_format、beneficiary_kind（entity 归属主体／per_merchant 逐商户）、beneficiary_entity_id 与 beneficiary_entity_name（可空）、gross_revenue_cent、channel_fee_cent（第三方渠道费用）、route_fee_cent（通路费）、comp_service_fee_cent（综合服务费）、gift_cost_cent、gift_actual_paid_cent、net_revenue_cent（净份额）、inter_entity_net_cent（域间份额）、recovery_net_cent（int64，撤销追收：原月已过账后撤销核销、在本月按原月重算追回的域间份额，为负；本月没有追收为 0；第十八批 DN 段第 503 条，追-67）、unverified_net_cent（到期未核销归属）、internal_settled_cent（按内部结算价直付额）、difference_cent（责任主体承担（负）或所得（正）的差额＝net_revenue_cent−internal_settled_cent，internal_settled_cent 为 0 时为空）；allocations（域内分配，本单各商户分账明细）：merchant_id、merchant_name、business_format、distribution_method（by_rank_tier／by_venue_per_guest／by_fixed_amount／exclusive_full／exclusive_recovery／pooled_recovery／pooled_resume）、verified_count、guest_count、rank_no（可空）、final_amount_cent、single_bar_route_fee_cent、single_bar_channel_fee_cent、status（draft／posted／reversed）；internal_price_by_provider（按实际提供方的内部结算价权益，月窗同该单月结）：merchant_id、merchant_name、business_format、gift_drink_paid_cent（赠饮兑付应付净额）、paid_direct_settled_cent（有价权益按内部结算价直付额，差额由该域归属主体承担）、free_direct_settled_cent（零元平台出资直付额，娱乐平台公司承担）；单一酒吧门票行是门票票款，不进此段。 第十八批 DH 段第 395 条 E1-R11（追-67、追-68）另两段：retro_lines（本单上的票务追溯行；原月单不动，差额列在执行月的单上，补一条、退一条不相抵，不进单头合计）：id、bill_id、application_id（追溯申请编号）、line_type（adjust 追溯调整／reversal 追溯冲回）、kind（exclusive 单店门票结付／pooled 通票分账／inter_entity 组合通票域间份额／unverified 到期未核销票款归属／self_collected 到期未核销票款（自收）／self_deduction 未核销减除／self_undistributed 未分配／self_rounding 尾差／self_overflow 超池贴补／income_rest 业态份额余数／income_service_fee 门票综合服务费／income_gift 赠送权益预估成本／cost_channel 渠道费）、merchant_id 与 merchant_project_id（商户所属综合体）、business_format、entity_id（受益主体）、amount_cent（正为补、负为退）、status（draft 待过账／posted 已过账／memo 只列示不入账）、ar_ap_item_id（过账后的往来）、months（所属原月 YYYY-MM 数组），可空的为空；retro_of_this_bill（别的月的单里回头改到本单所属月份的追溯行，金额取本月那部分）：application_id、bill_id（执行月的单）、bill_month（YYYY-MM）、line_type、kind、merchant_id、business_format、amount_cent。第十八批 DH 段第 395 条 E1P-R7（追-67、追-68）另两段：internal_price_retro_by_provider（本单账期月里通票送酒、通票指定本店的套餐两类内部结算价追溯台账行店家那一层按提供方合计，应付为正、应收为负、含冲回；城市项目公司代付层不在内；单头、月合计与份额行一律不含）：merchant_id、merchant_name、gift_drink_retro_cent（通票送酒）、exclusive_item_retro_cent（通票指定本店的套餐）；internal_price_retro_of_this_bill（明细营业日落在本单账期月、已执行的这两类追溯，按申请、执行月、提供方汇总，执行时的数）：application_id、bill_month（执行月 YYYY-MM）、merchant_id、merchant_name、impact_cent（正为补、负为退）。权限 finance.settlement.view，另限平台范围（列各家分得金额，ENUM:52「仅其他酒吧分得的具体金额不对其开放」）：无权限 403 PERMISSION_DENIED，商户账号或外包供应商 403 PLATFORM_SCOPE_REQUIRED；结算单不存在 404 SETTLEMENT_BILL_NOT_FOUND。 第十八批 DD 段第 458 条（PGM:659；PGM:682；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：平台管理员与最高权限不限；其余账号按 finance.settlement.view 可触及的综合体判定，结算单所属综合体不在可触及范围、或平台单而其出单那刻已启用的综合体不全在范围内的 403 CROSS_PROJECT_FORBIDDEN；没有项目归属的 403 PROJECT_SCOPE_REQUIRED；不存在的单照旧 404 SETTLEMENT_BILL_NOT_FOUND。"
       x-auth-context: staff-token
       x-permission: finance.settlement.view
       x-data-scope: platform
@@ -53646,7 +53646,7 @@ paths:
         - settlement
       operationId: listSettlementInvoiceItems
       summary: 开票清单列表
-      description: 按结算单及积分发行费月账单生成的开票清单条目分页列表(开票主体/发票项目/税率/税额/凭证要件/开票状态)。积分发行费行(income_type=points_issuance)按该账单已收额生成,开票主体为账单收款方,points_bill_id 为来源积分月账单、buyer_entity_id/buyer_name 为购方(合同销售方),bill_id 为空;结算单行 points_bill_id 为空，buyer_entity_id、buyer_name 除下述业态份额行外为空。税率按开票主体、开票期间末日当时生效的税率版本取(主体特例优先,否则平台默认;未配置或该版本没有这笔费用记 0;第十八批 AR 段第 233 条 233-R2)。系统只生成清单交财务,不自建开票引擎。第十八批 AZ 段第 290 条 290-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；BSM:755「一律按总额收付」）：结算单行另含组合通票游乐、演出、餐饮、零售各业态的域间份额（含追收与到期未核销归属，即月结过账挂往来的同三列之和）行——income_type 为 game、show、catering、retail（新增 retail 零售），开票主体为该业态份额归属主体，buyer_entity_id、buyer_name 为娱乐平台公司，settlement_item_id 为空，按总额、不与代付相抵，代付不开票。290-R2（BSM:1144「酒吧门票上的演出加价部分，随酒吧门票由娱乐平台公司售票收款后分给传媒公司」；BSM:1145）：传媒演出结算（门票加价分配、固定演出费、酒水提成）出账即生成一行——income_type=show（文化服务费），开票主体为收方传媒公司，购方为付方（门票加价为娱乐平台公司；固定演出费、酒水提成为该酒吧的收款主体），期间为演出日所在月；响应新增 ar_ap_item_id（string，可空）＝该行来源的传媒演出结算台账行，其余行为空，这类行 bill_id、points_bill_id 为空；结算调整后原行应开降为 0、列入已超开（先红冲），新额另出一行。第十八批 BU 段第 374 条（BSM:1803）：另含平台内部主体其余往来的台账来源月度行——响应项另带 ledger_source（string，可空）：single_bar_service_fee 单店门票综合服务费、inventory_transfer 门店要货货款、dispatch_commission_transfer 派驻提成月结拨付、bar_payroll_transfer 酒吧报酬月结拨付、parking_credit_cost 停车抵免成本、general_card_consume 通用卡消费结算，第十八批 CD 段第 402 条（BSM:1803）另有 pass_drink_settlement 通票酒水结算、compensation_fulfillment 补偿新增履约结算、inventory_lending 商户借调货款与赔偿，其余行为空；这类行 bill_id、points_bill_id、ar_ap_item_id 为空。单店门票综合服务费：income_type=ticket，开票主体按 ticket_service_fee 收入归属，购方为该酒吧及其收款主体，期间为计费月，只取已挂应收的计费月，应开额为未退票逐票费合计与锁定封顶取小。门店要货货款：income_type=goods，开票主体按 supply_goods 收入归属，购方为门店及其收款主体；往来对方为供货主体的应付按到期日所在月合计（签收货款为签收营业日；收货方担责的损失为财务复核通过当日营业日；货款调整的冲正与重述沿用原行到期日），货款调整的冲正与重述、收货方担责的损失一并计入，往来对方不是供货主体的（商户之间借调）另成 inventory_lending 行。派驻提成月结拨付、酒吧报酬月结拨付：income_type=staff_remuneration，两类分别成行，开票主体为人员所属主体，购方为该酒吧及其收款主体，按会计期间取应付减应收。停车抵免成本：income_type=parking，开票主体为停车收款主体城市项目公司，购方为承担主体。通用卡消费结算按收款方逐行：收款方是酒吧商户的为 catering，开票主体为该酒吧收款主体；收款方是游乐票、演出票收入归属主体的为 game、show；其余为 ticket；购方为该综合体唯一的城市项目公司，不唯一时为空；应开额按会计期间取应付减跨月追收应收，小于等于 0 不出行。通票酒水结算（第 402 条；BSM:751、BSM:1691）：income_type=spv_service，开票主体为出品酒吧收款主体，购方为娱乐平台公司（通票收入归属主体），按出品酒吧与会计期间取应付减对冲应收，跨月冲正落在冲正所在月。补偿新增履约结算（第 402 条；BSM:800）：income_type=spv_service，开票主体为提供方商户收款主体，购方为补偿批次承担主体，按原应付会计期间取应付减已付追收应收，冲正、重述与已付追收都并入原履约月。商户借调货款与赔偿（第 402 条；BSM:1201）：income_type=goods，开票主体为借出方收款主体，购方为借入方及其收款主体，取往来对方不是供货主体的门店要货台账应付（借调买断签收货款与无法归还的借用物赔偿），按到期日所在月合计，项目取台账行项目，缺时取借用单所属项目。共同口径：只出已结束月份；应开额取台账现值；晚到流水另出差额行；由定时补开生成，红冲或作废后下一轮按新应开额重开。第十八批 CN 段第 372 条第 3 段 372-S3-R3（第十八批裁决 77）：外部审计账号划定了数据时段的，只列开票期间 period_start～period_end 整段落在时段内的条目，分页结果与 total 同一条件，periodStart 与时段同时生效。第十八批 DH 段第 395 条 E1-R13（追-62「收到多少进清单多少」、追-160、改-6）：追溯补退另成 ledger_source=retro_adjustment 行，不与原来那类的组相加减——取追溯台账里对方开给我们的一侧（差额行已付减冲回行已收回），按申请、原来那类来源（冲正来源归回原名）、往来对方、我方主体、业态、商户成组，期间为执行月；收入类型、开票主体、购方同原来那类（通票分账、通票送酒、补偿为 spv_service，域间份额与到期未核销归属按业态为 game、show、catering、retail，派驻提成拨付为 staff_remuneration；补偿购方为决定补偿的那家公司，派驻提成拨付购方为该酒吧及其收款主体，域间份额、到期未核销归属与通票送酒购方为娱乐平台公司）；remark 为票面摘要（如「通票分账追溯调整（所属 2026 年 5 月）」）。单店门票综合服务费、通票餐饮零售代付、游乐域内结算与内部价券的追溯不进。结算单分账明细行与业态份额行的应开额扣本单为原月单、已过账的追溯应退（见 settlementInvoiceSummary）。第十八批 DH 段第 395 条 SVC-R8（追-62、改-6）：单店门票综合服务费的追溯补收另成 ledger_source=single_bar_service_fee_retro 行（不进 retro_adjustment 组），一个计费月一行，期间为执行月，应开额为该月已收先抵原账单后余下的部分、最多到追溯补收额，收入类型、开票主体与购方同单店门票综合服务费，remark 为「单店门票综合服务费追溯补收（所属 2026 年 5 月）」；单店门票综合服务费行的应开额相应不含追溯补收部分。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。
+      description: 按结算单及积分发行费月账单生成的开票清单条目分页列表(开票主体/发票项目/税率/税额/凭证要件/开票状态)。积分发行费行(income_type=points_issuance)按该账单已收额生成,开票主体为账单收款方,points_bill_id 为来源积分月账单、buyer_entity_id/buyer_name 为购方(合同销售方),bill_id 为空;结算单行 points_bill_id 为空，buyer_entity_id、buyer_name 除下述业态份额行外为空。税率按开票主体、开票期间末日当时生效的税率版本取(主体特例优先,否则平台默认;未配置或该版本没有这笔费用记 0;第十八批 AR 段第 233 条 233-R2)。系统只生成清单交财务,不自建开票引擎。第十八批 AZ 段第 290 条 290-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；BSM:755「一律按总额收付」）：结算单行另含组合通票游乐、演出、餐饮、零售各业态的域间份额（含追收与到期未核销归属，即月结过账挂往来的同三列之和）行——income_type 为 game、show、catering、retail（新增 retail 零售），开票主体为该业态份额归属主体，buyer_entity_id、buyer_name 为娱乐平台公司，settlement_item_id 为空，按总额、不与代付相抵，代付不开票。290-R2（BSM:1144「酒吧门票上的演出加价部分，随酒吧门票由娱乐平台公司售票收款后分给传媒公司」；BSM:1145）：传媒演出结算（门票加价分配、固定演出费、酒水提成）出账即生成一行——income_type=show（文化服务费），开票主体为收方传媒公司，购方为付方（门票加价为娱乐平台公司；固定演出费、酒水提成为该酒吧的收款主体），期间为演出日所在月；响应新增 ar_ap_item_id（string，可空）＝该行来源的传媒演出结算台账行，其余行为空，这类行 bill_id、points_bill_id 为空；结算调整后原行应开降为 0、列入已超开（先红冲），新额另出一行。第十八批 BU 段第 374 条（BSM:1803）：另含平台内部主体其余往来的台账来源月度行——响应项另带 ledger_source（string，可空）：single_bar_service_fee 单店门票综合服务费、inventory_transfer 门店要货货款、dispatch_commission_transfer 派驻提成月结拨付、bar_payroll_transfer 酒吧报酬月结拨付、parking_credit_cost 停车抵免成本、general_card_consume 通用卡消费结算，第十八批 CD 段第 402 条（BSM:1803）另有 pass_drink_settlement 通票酒水结算、compensation_fulfillment 补偿新增履约结算、inventory_lending 商户借调货款与赔偿，其余行为空；这类行 bill_id、points_bill_id、ar_ap_item_id 为空。单店门票综合服务费：income_type=ticket，开票主体按 ticket_service_fee 收入归属，购方为该酒吧及其收款主体，期间为计费月，只取已挂应收的计费月，账面应得为未退票逐票费合计与锁定封顶取小。门店要货货款：income_type=goods，开票主体按 supply_goods 收入归属，购方为门店及其收款主体；往来对方为供货主体的应付按到期日所在月合计（签收货款为签收营业日；收货方担责的损失为财务复核通过当日营业日；货款调整的冲正与重述沿用原行到期日），货款调整的冲正与重述、收货方担责的损失一并计入，往来对方不是供货主体的（商户之间借调）另成 inventory_lending 行。派驻提成月结拨付、酒吧报酬月结拨付：income_type=staff_remuneration，两类分别成行，开票主体为人员所属主体，购方为该酒吧及其收款主体，账面应得按会计期间取应付减应收。停车抵免成本：income_type=parking，开票主体为停车收款主体城市项目公司，购方为承担主体。通用卡消费结算按收款方逐行：收款方是酒吧商户的为 catering，开票主体为该酒吧收款主体；收款方是游乐票、演出票收入归属主体的为 game、show；其余为 ticket；购方为该综合体唯一的城市项目公司，不唯一时为空；账面应得按会计期间取应付减撤销追收应收（跨月撤销的追收按所撤那笔消费的原消费月并回原组，第十八批 DN 段第 533 条），应开额小于等于 0 不出行。通票酒水结算（第 402 条；BSM:751、BSM:1691）：income_type=spv_service，开票主体为出品酒吧收款主体，购方为娱乐平台公司（通票收入归属主体），账面应得按出品酒吧与会计期间取应付减对冲应收，跨月的对冲应收按同一核销的原应付月并回原组（第十八批 DN 段第 533 条）。补偿新增履约结算（第 402 条；BSM:800）：income_type=spv_service，开票主体为提供方商户收款主体，购方为补偿批次承担主体，账面应得按原应付会计期间取应付减已付追收应收，冲正、重述与已付追收都并入原履约月。商户借调货款与赔偿（第 402 条；BSM:1201）：income_type=goods，开票主体为借出方收款主体，购方为借入方及其收款主体，取往来对方不是供货主体的门店要货台账应付（借调买断签收货款与无法归还的借用物赔偿），按到期日所在月合计，项目取台账行项目，缺时取借用单所属项目。共同口径：只出已结束月份；应开额＝账面应得与已收的较小者（第十八批 DN 段第 617 条，见下）；晚到的收付款另出差额行；由定时补开生成，红冲或作废后下一轮按新应开额重开。第十八批 CN 段第 372 条第 3 段 372-S3-R3（第十八批裁决 77）：外部审计账号划定了数据时段的，只列开票期间 period_start～period_end 整段落在时段内的条目，分页结果与 total 同一条件，periodStart 与时段同时生效。第十八批 DH 段第 395 条 E1-R13（追-62「收到多少进清单多少」、追-160、改-6）：追溯补退另成 ledger_source=retro_adjustment 行，不与原来那类的组相加减——取追溯台账里对方开给我们的一侧（差额行已付减冲回行已收回），按申请、原来那类来源（冲正来源归回原名）、往来对方、我方主体、业态、商户成组，期间为执行月；收入类型、开票主体、购方同原来那类（通票分账、通票送酒、补偿为 spv_service，域间份额与到期未核销归属按业态为 game、show、catering、retail，派驻提成拨付为 staff_remuneration；补偿购方为决定补偿的那家公司，派驻提成拨付购方为该酒吧及其收款主体，域间份额、到期未核销归属与通票送酒购方为娱乐平台公司）；remark 为票面摘要（如「通票分账追溯调整（所属 2026 年 5 月）」）。单店门票综合服务费、通票餐饮零售代付的追溯不进；游乐域内结算与内部价券的追溯进（第十八批 DN 段第 505 条 505-R2，追-160「差额等原单一起」），来源键（开票规则）同原单，购方为原单出钱的公司（追溯台账的我方主体：游乐公司、全国积分结算中心，营销赠券为空），开票方与购方同一主体的不进。结算单分账明细行与业态份额行的应开额扣本单为原月单、已过账的追溯应退（见 settlementInvoiceSummary）；分账明细行另扣以本单为原月、已过账的撤销追收（按追收明细净额认定，净额为负的才扣、以净额为限；第十八批 DN 段第 502 条）。第十八批 DH 段第 395 条 SVC-R8（追-62、改-6）：单店门票综合服务费的追溯补收另成 ledger_source=single_bar_service_fee_retro 行（不进 retro_adjustment 组），一个计费月一行，期间为执行月，应开额为该月已收先抵原账单后余下的部分、最多到追溯补收额，收入类型、开票主体与购方同单店门票综合服务费，remark 为「单店门票综合服务费追溯补收（所属 2026 年 5 月）」；单店门票综合服务费行的应开额相应不含追溯补收部分。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。 第十八批 DN 段第 694 条 694-R1（BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置并保留凭证关联」；BSM:1803「开票的具体规则一律按国家财税相关规定执行」）：响应项另带 source_key（string：往来来源键，取开票规则用，见 listInvoiceSubjectRules）。每行的 income_type、invoice_item_name、tax_category、evidence_required与是否对外开票，按 source_key 在该行所属月末（开票期间末日）已生效的开票规则版本取（上文各来源写的 income_type 是 V858 抄入的初值，以后随财务提交、三审加最高确认的新版本变）；来源没有规则的照样出行，income_type、invoice_item_name、tax_category、evidence_required 为空即「开票项目未配置」，此时税率、税额、文建费为 0；规则明示不对外开票的不出行。追溯补退组按原来那类的来源键取规则（通票分账同 pass_pool_share，域间份额与到期未核销归属按业态同 pass_format_share:业态，其余同原来源名）。开票项目未配置的行照样能登记开票中、已开票并原样存结果（见 changeSettlementInvoiceItemStatus）。 第十八批 DN 段第 695 条 695-R2（PGM:302 涉税金额「不适用本平台统一的金额舍入规则」「平台必须原样保存依法形成的涉税结果」）：vat_amount_cent、cultural_fee_cent 是系统计算税额与系统计算文建费（含税额×率÷(10000＋率)、含税额×率÷10000），按所用税率版本的舍入方式（rounding_mode，见 listEntityTaxRates）到分，不是发票税额，以开票平台结果为准。 第十八批 DN 段第 696 条 696-R1（PGM:302；BSM:1760「专业财税或开票系统依法形成的结果，作为平台对接、核对和留痕的依据」）：响应项另带 actual_amount_cent、actual_tax_cent（int64：登记已开票时原样存的开票平台实际开票金额与实际税额）、amount_difference_cent（int64：实际开票金额−清单金额 amount_cent）、tax_difference_cent（int64：实际税额−系统计算税额 vat_amount_cent）、red_invoice_no、reversed_amount_cent、reversed_tax_cent（登记已红冲时原样存的红字发票号、红冲金额与红冲税额，红字票为负数）、pending_correction_by（string：该行待审批的登记改正申请的申请人，见 requestSettlementInvoiceCorrection），都可为空（未登记、没有待审批的改正为空）；差异只显示，已开额与超开仍按清单金额算。 第十八批 DN 段第 617 条 617-R1、617-R2（BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」；改-6；ENUM:45「只有“成功”的退款才计入“已退金额”」）：单店门票综合服务费、门店要货货款、商户借调货款与赔偿、派驻提成月结拨付、酒吧报酬月结拨付、停车抵免成本、通用卡消费结算、通票酒水结算、补偿新增履约结算的应开额＝账面应得（上文各类的取法，冲回、追收、对冲应收登记即扣）与已收的较小者，付多少开多少，余款到账后下一轮另出差额行。已收只计开票方收钱的一侧：应付行的已付合计；单店门票综合服务费取该计费月应收行已付合计减应退行已付合计（先填原账单、余下的再填追溯补收行），停车抵免成本取应收行已付合计，这两类再减这些收款上已成功的退款（申请中、处理中不扣）。 第十八批 DN 段第 505 条 505-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；追-160；追-175「积分兑换券的钱由全国积分结算中心出」）：ledger_source 另有 amusement_domain_settlement 游乐域内结算、partner_voucher 内部价券结算，同样按账面应得（应付）与已收（应付已付）取小。游乐域内结算按综合体、游乐商户、付款方与入场营业月成组，开票主体为游乐商户收款主体，购方为结算行付款方（游乐公司）；跨月撤销的追收按所撤那笔入场的营业月并回原组，已执行、没冲回的内部结算价追溯追收扣原月组。内部价券结算：券核销按综合体、券归属商户、出钱公司与核销营业月成组，购方为核销记录的出钱公司（积分兑换券为全国积分结算中心，营销赠券为空），已执行、没冲回的追溯追收扣原月组；通票所含商户券按综合体、商户与出品店家营业日所在月（不按自然日）成组，购方按通票类别为娱乐平台公司（纯游乐通票以外）或游乐公司（纯游乐通票）；开票主体都为提供商户收款主体。往来对方不是入驻商户的（外部合作方）不进，开票方与购方同一主体的不出行。这两类的 source_key 即来源名，开票规则没有初值，未配置照样出行（「开票项目未配置」）。
       x-auth-context: staff-token
       x-permission: settlement.invoice.view
       x-data-scope: project
@@ -53709,7 +53709,7 @@ paths:
         - settlement
       operationId: settlementInvoiceSummary
       summary: 开票清单按主体汇总
-      description: 按开票主体分组的金额/税额/文建费汇总 + 开票主体与税目映射规则 + 已超开告警(已开>应开须先红冲再重开)。第十八批 AZ 段第 290 条 290-R1、290-R2：已超开按来源判——单头级 ticket 行应开额取门票综合服务费两支合计，game、show、catering、retail 业态份额行取该业态份额三列之和；传媒演出结算行应开额为该台账行加回指它的冲正行（调整后原行为 0），这类行在 over_issued 里 bill_id、settlement_item_id 为空。第十八批 BU 段第 374 条：over_issued 另含台账来源月度行（bill_id、settlement_item_id 为空），应开额为该组台账现值，为负按 0。第十八批 CD 段第 402 条：映射规则不再含通票赠送权益兑付（V760 停用 isr_giveaway）。第十八批 DH 段第 395 条 E1-R13（追-63「已开票又要退的列待红冲」）：分账明细行与业态份额行的应开额再扣本单为原月单、已过账的追溯应退（追溯追收的差额行与冲回以前追收的冲回行；同一商户多条明细按金额从大到小扣，不扣成负），已开超出即列 over_issued；over_issued 每项另带 retro_note（string，可空）＝其中追溯应退的说明（如「2026 年 6 月追溯应退 1,450.00 元，对应 2026 年 5 月单」：执行月、本行扣掉的追溯应退额、原月单），没有追溯应退为空；追溯补退 retro_adjustment 行同台账来源月度行。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。开票映射规则 rules 不按综合体收窄。第十八批 DK 段第 580 条 580-R1（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）按主体汇总与 over_issued 只计开票期间（period_start～period_end）整段落在时段内的条目，与开票清单同口径；映射规则 rules 照常。
+      description: 按开票主体分组的金额/系统计算税额/系统计算文建费汇总 + 已超开告警(已开>应开)；响应 data 为 subjects 与 over_issued 两项（第十八批 DN 段第 694 条 694-R2 起不再带开票映射规则 rules，开票规则见 listInvoiceSubjectRules（GET /api/v1/settlement/invoice-rules））。第十八批 AZ 段第 290 条 290-R1、290-R2：已超开按来源判——单头级 ticket 行应开额取门票综合服务费两支合计，game、show、catering、retail 业态份额行取该业态份额三列之和；传媒演出结算行应开额为该台账行加回指它的冲正行（调整后原行为 0），这类行在 over_issued 里 bill_id、settlement_item_id 为空。第十八批 BU 段第 374 条：over_issued 另含台账来源月度行（bill_id、settlement_item_id 为空），应开额为该组账面应得与已收的较小者（第十八批 DN 段第 617 条，同 listSettlementInvoiceItems），为负按 0。第十八批 DH 段第 395 条 E1-R13（追-63「已开票又要退的列待红冲」）：分账明细行与业态份额行的应开额再扣本单为原月单、已过账的追溯应退（追溯追收的差额行与冲回以前追收的冲回行；同一商户多条明细按金额从大到小扣，不扣成负），已开超出即列 over_issued；over_issued 每项另带 retro_note（string）＝超开原因说明（如「2026 年 6 月追溯应退 1,450.00 元，对应 2026 年 5 月单」：执行月、本行扣掉的追溯应退额、原月单；第十八批 DN 段第 533 条起各类原因都写，见下）；追溯补退 retro_adjustment 行同台账来源月度行。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。第十八批 DK 段第 580 条 580-R1（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）按主体汇总与 over_issued 只计开票期间（period_start～period_end）整段落在时段内的条目，与开票清单同口径。 第十八批 DN 段第 694 条 694-R1：over_issued 的结算单行按来源键成组（门票综合服务费、各业态份额同组前后收入类型不同也不拆组），income_type 取组内收入类型，开票项目未配置的为空。 第十八批 DN 段第 533 条 533-R1（追-63「待红冲 1,450 元，对应 11 月单」；追-64 款项用原来的名字；BSM:1750「退款后先红冲再重开」；ENUM:187 钱账按营业日归集）：retro_note 各类行都写，几种原因都有时用「；」分开写各多少——「{执行营业月}追溯应退 X 元；{执行营业月}撤销追收 Y 元；{退款营业月}退款 Z 元，对应 {原月}」，结算单行原月后加「单」；撤销追收按来源写原来的叫法（派驻提成月结拨付写派驻提成追回、酒吧报酬月结拨付写报酬退款差额、补偿新增履约结算写补偿冲正，其余写撤销追收）；执行月、退款月都按营业月。三项都没有时，台账来源月度行写「{来源中文名}金额下调，对应 {原月}」，其余行写「结算单退款后金额下调所致」。over_issued 每项另带 red_reversal_required（boolean）：其中已开票的部分超过应开额为 true，须先红冲再重开；为 false 时作废其中待开票、开票中的行后按新应开额重出。台账来源月度行的应开额与开票清单同口径（通用卡消费结算的跨月撤销追收、通票酒水结算的跨月对冲应收按原消费月、原应付月并回原组）。 第十八批 DN 段第 502 条 502-R1（追-63「撤销追收同样的毛病登记」）：分账明细行的应开额另扣以本单为原月、已过账、净额为负的撤销追收（exclusive_recovery 扣专属直付明细，pooled_recovery 扣其余方式），按追收明细逐原月单拆分的金额摊，负额原月最大的先扣，合计以净额为限；净额为正的在追收月单上按净额开票，不回扣原月。同一商户同组多条明细仍按金额从大到小扣，先扣追溯应退、后扣撤销追收。两种都有时 retro_note 分开写各多少，例「2008 年 12 月追溯应退 500.00 元；2008 年 12 月撤销追收 1,000.00 元，对应 2008 年 11 月单」，撤销追收的执行月为追收明细所在结算单的月。 第十八批 DN 段第 505 条 505-R1：over_issued 的台账来源月度行含游乐域内结算与内部价券结算两类；游乐域内结算的跨月撤销追收写「撤销追收」，内部结算价追溯追收写「追溯应退」。 subjects 的 vat_amount_cent、cultural_fee_cent 为各行系统计算税额、系统计算文建费合计（按所用税率版本的舍入方式到分），不是发票税额，以开票平台结果为准。
       x-auth-context: staff-token
       x-permission: settlement.invoice.view
       x-data-scope: project
@@ -53746,7 +53746,7 @@ paths:
         - settlement
       operationId: exportSettlementInvoiceItems
       summary: 导出开票清单（带密码 PDF）
-      description: 参数与开票清单列表一致（projectId、periodStart、subjectEntityId、status），范围同列表，分页取全；十四列同开票清单页面（结算月、开票主体、开票项目、税目口径、收入类型、开票金额(元)、增值税率、税额(元)、文化事业建设费(元)、凭证要件、开票状态、发票号、来源单号、购方）。来源单号列：台账来源月度行（第十八批 BU 段第 374 条）写来源中文名加空格加年月，如「派驻提成月结拨付 2026-06」；收入类型列写中文名，含 goods 供货货款、parking 停车费、staff_remuneration 人员报酬拨付。导出须单独授权（PGM:685「导出须单独授权、逐次留痕」）：settlement.invoice.export 为未归类的新功能，按高危处理、逐项单独授予，不预授任何角色（PGM:666、DEC-R3B-2026-08-04-10），经临时或单次授权取得，导一次扣一次。第 23 条 23-R3（PGM:687「所有导出的文件一律带密码，密码不可取消、不可由导出人自行设定……导出文件中的数据不可复制、不可编辑」）：只交出服务端生成的 PDF：打开密码按导出人账号、导出时刻（秒）、导出所用设备编号（浏览器设备编号，第十八批裁决 6）与接入网络统一算法生成 10 位，密码与文件都不落库、可按密码反查（POST /api/v1/security/export-files/lookup），导出人在 GET /api/v1/security/my-exports 查看；非可编辑版禁止复制与修改（打印不限），每页按页面暗纹同一规则平铺暗纹；每次导出落导出记录 export_files（导出人、时间、设备、网络、内容范围与筛选条件、行数，只增不改不删，PGM:686）。没有已登记的设备编号 409 DEVICE_NOT_REGISTERED（请重新登录）。导出记录 filters 记 project_id、period_start、subject_entity_id、status、scope（不收窄为全平台，否则为可触及综合体）、project_ids（收窄时所按的综合体编号）与 data_window（外审数据时段，起～止，无时段为空）。第十八批 CN 段第 372 条第 3 段 372-S3-R3（第十八批裁决 77）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只导出开票期间 period_start～period_end 整段落在时段内的条目（与开票清单列表同取数），可编辑版重取按领取时的时段取数。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。 第 616 条（PGM:686「系统在生成导出文件前先扫描内容并自动打码」）：生成文件前逐格扫描内容，手机号打成前 3 后 4、中间 ****，证件号（校验位对得上）和支付账号（卡号形态：16～19 位、通过 Luhn 校验）整串打成 ******，导出人不能取消；持授权 U 盘密钥的最高权限本人导出时不打码，内容里确实有会被打码的值时，另记一条 security.export.unmasked（未脱敏导出，metadata 记 unmasked_value_count）；台账与开票清单的金额照常导出，不按 PGM:686 第二类打码（规矩 59、60，2026-12-09 弹窗）。
+      description: 参数与开票清单列表一致（projectId、periodStart、subjectEntityId、status），范围同列表，分页取全；二十一列同开票清单页面（结算月、开票主体、开票项目、税目口径、收入类型、开票金额(元)、增值税率、系统计算税额(元)、系统计算文建费(元)、凭证要件、开票状态、发票号、来源单号、购方、实际开票金额(元)、实际税额(元)、开票金额差异(元)、税额差异(元)、红字发票号、红冲金额(元)、红冲税额(元)）。来源单号列：台账来源月度行（第十八批 BU 段第 374 条）写来源中文名加空格加年月，如「派驻提成月结拨付 2026-06」；收入类型列写中文名，含 goods 供货货款、parking 停车费、staff_remuneration 人员报酬拨付。导出须单独授权（PGM:685「导出须单独授权、逐次留痕」）：settlement.invoice.export 为未归类的新功能，按高危处理、逐项单独授予，不预授任何角色（PGM:666、DEC-R3B-2026-08-04-10），经临时或单次授权取得，导一次扣一次。第 23 条 23-R3（PGM:687「所有导出的文件一律带密码，密码不可取消、不可由导出人自行设定……导出文件中的数据不可复制、不可编辑」）：只交出服务端生成的 PDF：打开密码按导出人账号、导出时刻（秒）、导出所用设备编号（浏览器设备编号，第十八批裁决 6）与接入网络统一算法生成 10 位，密码与文件都不落库、可按密码反查（POST /api/v1/security/export-files/lookup），导出人在 GET /api/v1/security/my-exports 查看；非可编辑版禁止复制与修改（打印不限），每页按页面暗纹同一规则平铺暗纹；每次导出落导出记录 export_files（导出人、时间、设备、网络、内容范围与筛选条件、行数，只增不改不删，PGM:686）。没有已登记的设备编号 409 DEVICE_NOT_REGISTERED（请重新登录）。导出记录 filters 记 project_id、period_start、subject_entity_id、status、scope（不收窄为全平台，否则为可触及综合体）、project_ids（收窄时所按的综合体编号）与 data_window（外审数据时段，起～止，无时段为空）。第十八批 CN 段第 372 条第 3 段 372-S3-R3（第十八批裁决 77）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只导出开票期间 period_start～period_end 整段落在时段内的条目（与开票清单列表同取数），可编辑版重取按领取时的时段取数。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。 第 616 条（PGM:686「系统在生成导出文件前先扫描内容并自动打码」）：生成文件前逐格扫描内容，手机号打成前 3 后 4、中间 ****，证件号（校验位对得上）和支付账号（卡号形态：16～19 位、通过 Luhn 校验）整串打成 ******，导出人不能取消；持授权 U 盘密钥的最高权限本人导出时不打码，内容里确实有会被打码的值时，另记一条 security.export.unmasked（未脱敏导出，metadata 记 unmasked_value_count）；台账与开票清单的金额照常导出，不按 PGM:686 第二类打码（规矩 59、60，2026-12-09 弹窗）。 第十八批 DN 段（第 694 条 694-R3、第 695 条 695-R2、第 696 条 696-R1；PGM:302）：开票项目未配置的行，开票项目列写「开票项目未配置」，收入类型、增值税率、系统计算税额、系统计算文建费列写「—」；系统计算税额、系统计算文建费按所用税率版本的舍入方式到分，不是发票税额，以开票平台结果为准；末七列为登记已开票、已红冲时原样存的开票平台结果与差异（实际−清单），未登记为空，金额同样照常导出（规矩 59）。
       x-auth-context: staff-token
       x-permission: settlement.invoice.export
       x-data-scope: project
@@ -53808,7 +53808,7 @@ paths:
         - settlement
       operationId: generateSettlementInvoiceItems
       summary: 按结算单生成开票清单
-      description: 把已确认/已结算的月度结算单拆成开票清单条目(门票综合服务费归娱乐平台公司、可分配池分账归各酒吧商户)。幂等:本次可开额 = 应开额 − 已开额,≤0 不生成;营销成本规则不进对外清单。返回本次新增条目数。第十八批 AZ 段第 290 条 290-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；BSM:755「一律按总额收付」）：另按结算单组合通票游乐、演出、餐饮、零售各业态的域间份额（含追收与到期未核销归属，即月结过账挂往来的同三列之和）逐业态出单头级行——income_type 游乐为 game、演出为 show、餐饮为 catering、零售为 retail，开票主体为该业态份额归属主体，购方为娱乐平台公司（该项目 all_pass_ticket 收入归属的管理主体），按总额、不与代付相抵；代付是垫付款，不开票。该收入类型未配规则或规则不可开票的不生成。第十八批 DH 段第 395 条 E1-R13（追-63）：分账明细行与业态份额行的应开额扣本单为原月单、已过账的追溯应退（同一商户多条明细按金额从大到小扣，不扣成负），扣后不高于已开额的不生成，列已超开待红冲，红冲或作废后按新应开额重开。
+      description: 把已确认/已结算的月度结算单拆成开票清单条目(门票综合服务费归娱乐平台公司、可分配池分账归各酒吧商户)。幂等:本次可开额 = 应开额 − 已开额,≤0 不生成。返回本次新增条目数。第十八批 AZ 段第 290 条 290-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；BSM:755「一律按总额收付」）：另按结算单组合通票游乐、演出、餐饮、零售各业态的域间份额（含追收与到期未核销归属，即月结过账挂往来的同三列之和）逐业态出单头级行——income_type 游乐为 game、演出为 show、餐饮为 catering、零售为 retail，开票主体为该业态份额归属主体，购方为娱乐平台公司（该项目 all_pass_ticket 收入归属的管理主体），按总额、不与代付相抵；代付是垫付款，不开票。第十八批 DH 段第 395 条 E1-R13（追-63）：分账明细行与业态份额行的应开额扣本单为原月单、已过账的追溯应退（同一商户多条明细按金额从大到小扣，不扣成负），扣后不高于已开额的不生成，列已超开待红冲，红冲或作废后按新应开额重开。 第十八批 DN 段第 694 条 694-R1（BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置并保留凭证关联」；BSM:1803「开票的具体规则一律按国家财税相关规定执行」）：开票项目、税目、凭证、是否对外开票与收入类型，按来源（门票综合服务费 ticket_service_fee、可分配池分账 pass_pool_share、业态份额 pass_format_share:业态）在该单月末生效的开票规则取（见 listInvoiceSubjectRules；上文的收入类型是初值）；来源没有规则的照样出行、标「开票项目未配置」（收入类型等为空，税率、税额、文建费为 0），规则明示不对外开票的不生成；同一结算单来源的占额按来源键算，改了收入类型也不会重复出行。 第十八批 DN 段第 502 条 502-R1（追-63「撤销追收同样的毛病登记」）：分账明细行另扣以本单为原月、已过账的撤销追收（按追收明细净额认定，净额为负的才扣、以净额为限）。
       x-auth-context: staff-token
       x-permission: settlement.invoice.manage
       x-data-scope: platform
@@ -53844,7 +53844,7 @@ paths:
         - settlement
       operationId: changeSettlementInvoiceItemStatus
       summary: 流转开票状态
-      description: 登记第三方税务/电子发票平台回传的开票结果,或对已开票条目红冲/对未开出条目作废。状态机:待开票→开票中/已开票/开票失败/已作废;开票中→已开票/开票失败/已作废;已开票→已红冲;开票失败→待开票/已作废;已红冲、已作废为终态。
+      description: 登记第三方税务/电子发票平台回传的开票结果,或对已开票条目红冲/对未开出条目作废。状态机:待开票→开票中/已开票/开票失败/已作废;开票中→已开票/开票失败/已作废;已开票→已红冲;开票失败→待开票/已作废;已红冲、已作废为终态。 第十八批 DN 段第 696 条 696-R1（PGM:302 涉税金额含发票金额和红冲金额，「平台必须原样保存依法形成的涉税结果」；BSM:1760「专业财税或开票系统依法形成的结果，作为平台对接、核对和留痕的依据」）：原样保存开票平台结果——流转到已开票（issued）时 invoice_no、actual_amount_cent（实际开票金额，大于 0）、actual_tax_cent（实际税额，不小于 0）必填；流转到已红冲（reversed）时 red_invoice_no（红字发票号）、reversed_amount_cent（红冲金额，小于 0）、reversed_tax_cent（红冲税额，不大于 0）必填（红字发票原样为负数）；发票号不超过 64 字；缺或不合要求返回 400 VALIDATION_FAILED。其余流转不动这几项。开票项目未配置的行照样能登记。已开额与超开仍按清单金额算。登记录错的改正走 requestSettlementInvoiceCorrection。留痕 settlement.invoice.status_changed 的元数据另记所登记的发票号、金额与税额。
       x-auth-context: staff-token
       x-permission: settlement.invoice.manage
       x-data-scope: platform
@@ -53877,12 +53877,220 @@ paths:
                   maxLength: 24
                 invoice_no:
                   type: string
-                  description: 税务/电子发票平台开出的发票号;本系统不生成发票号,仅回填留痕。
+                  description: 税务/电子发票平台开出的发票号;本系统不生成发票号,仅回填留痕。流转到已开票（issued）时必填（第十八批 DN 段 696-R1）。
                   maxLength: 64
                 remark:
                   type: string
                   description: 红冲/作废理由等备注。
                   maxLength: 500
+                actual_amount_cent:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  description: 第十八批 DN 段 696-R1（PGM:302）：开票平台开出的蓝字票实际开票金额（分）；流转到已开票时必填并原样保存。
+                actual_tax_cent:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                  description: 开票平台开出的蓝字票实际税额（分）；流转到已开票时必填并原样保存，与系统计算税额之差只显示。
+                red_invoice_no:
+                  type: string
+                  maxLength: 64
+                  description: 开票平台开出的红字发票号；流转到已红冲时必填并原样保存（第十八批 DN 段 696-R1，BSM:1760 保留凭证关联）。
+                reversed_amount_cent:
+                  type: integer
+                  format: int64
+                  maximum: -1
+                  description: 红字票红冲金额（分，按红字发票原样为负数）；流转到已红冲时必填并原样保存。
+                reversed_tax_cent:
+                  type: integer
+                  format: int64
+                  maximum: 0
+                  description: 红字票红冲税额（分，负数或 0）；流转到已红冲时必填并原样保存。
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/settlement/invoice-items/{id}/corrections:
+    post:
+      tags:
+        - settlement
+      operationId: requestSettlementInvoiceCorrection
+      summary: 申请改正开票登记（已开票、已红冲行登记的发票号与金额、税额录错；直接上级批准后改正并留痕）
+      description: 第十八批 DN 段第 696 条（规矩 32 登记错了主管可以修改、规矩 53 办理人填理由直接上级批准、规矩 14、规矩 3 最高权限不需要任何人批准；PGM:302「平台必须原样保存依法形成的涉税结果」）：已开票、已红冲行登记的开票平台结果录错时，填理由申请改正——registration 选改哪一次登记：issued 改蓝字票登记（发票号、实际开票金额、实际税额），reversed 改红字票登记（红字发票号、红冲金额、红冲税额）；已开票行只能改蓝字票登记，已红冲行两次登记都可改；不填按该行当前状态（已开票行 issued，已红冲行 reversed）；registration 不是 issued、reversed，或已开票行填 reversed，返回 400 VALIDATION_FAILED。改前三项取所选那次登记，批准后只改所选那次登记的三项。reason 必填、不超过 500 字；invoice_no 必填、不超过 64 字；invoice_amount_cent、invoice_tax_cent 必填——改蓝字票登记金额大于 0、税额不小于 0，改红字票登记按红字发票原样填金额小于 0、税额不大于 0；不符返回 400 VALIDATION_FAILED。开票行不存在 404 INVOICE_ITEM_NOT_FOUND；不是已开票、已红冲的行 409 INVOICE_CORRECTION_NOT_REGISTERED；该行已有待审批的改正申请 409 INVOICE_CORRECTION_PENDING。普通账号提交即进主管复核（action_type=settlement.invoice.registration_correction，object_type=settlement_invoice_correction，策略 settlement_invoice_registration_correction（one_level_up），链上只有申请人的直接上级一个节点），返回 status=pending_approval 与 review_id；申请人没有直接上级 409 INVOICE_CORRECTION_NO_APPROVER（「你没有直接上级，改正申请无人审批」），不建申请与复核单。批准与驳回都经 approveSupervisorReview 的 decision：批准即在同一事务内改正该行登记，留痕 settlement.invoice.corrected；驳回只结案、留痕 settlement.invoice.correction_rejected，可重新申请。批准前申请人本人或最高权限可撤回（withdrawSettlementInvoiceCorrection，规矩 48）。最高权限本人提交当场改正、不建复核单，返回 status=approved、review_id 为空，留痕 settlement.invoice.corrected（元数据 master_self_initiated=true）。改前改后三项都记在改正申请里，留痕挂该开票行（settlement_invoice_item）。已开额与超开仍按清单金额算。响应 data 为改正申请：id、item_id（开票清单条目）、registration（issued 已开票登记 / reversed 已红冲登记）、before_invoice_no、before_invoice_amount_cent、before_invoice_tax_cent（改前的发票号、金额、税额，可空）、after_invoice_no、after_invoice_amount_cent、after_invoice_tax_cent（改后）、reason、status（pending_approval 待审批 / approved 已改正 / rejected 已驳回 / withdrawn 已撤回）、requested_by（申请人）、review_id（复核单号，可空）、decided_by、decided_at（办结人与时刻，可空）、created_at。权限与平台范围闸在幂等之前；缺 idempotency_key 返回 400 VALIDATION_FAILED；同一幂等键同一正文重提返回第一次结果，同键改正文 409 IDEMPOTENCY_CONFLICT。缺 settlement.invoice.manage 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。成功留痕 settlement.invoice.correction_requested（最高权限为 settlement.invoice.corrected），失败留痕 settlement.invoice.correction_request_failed。
+      x-auth-context: staff-token
+      x-permission: settlement.invoice.manage
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: settlement.invoice.correction_requested
+      x-audit-event-failure: settlement.invoice.correction_request_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - INVOICE_ITEM_NOT_FOUND
+        - INVOICE_CORRECTION_NOT_REGISTERED
+        - INVOICE_CORRECTION_PENDING
+        - INVOICE_CORRECTION_NO_APPROVER
+        - IDEMPOTENCY_CONFLICT
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+          description: 开票清单条目 id。
+      requestBody:
+        $ref: "#/components/requestBodies/SettlementInvoiceCorrectionRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/settlement/invoice-items/{id}/corrections/withdraw:
+    post:
+      tags:
+        - settlement
+      operationId: withdrawSettlementInvoiceCorrection
+      summary: 撤回该开票行待审批的登记改正申请（申请人本人或最高权限；复核单一并撤掉）
+      description: 第十八批 DN 段第 696 条（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」）：撤回该开票行待审批的登记改正申请：申请改 withdrawn，主管复核里的待复核单一并撤掉（复核单 review_status、decision 置 withdrawn），开票行的登记不动；之后可重新申请。该行没有待审批的改正申请 404 INVOICE_CORRECTION_NOT_FOUND；不是申请人本人又不是最高权限 403 INVOICE_CORRECTION_NOT_REQUESTER（「只有申请人本人或最高权限能撤回这条改正申请」）；撤回时申请已不是待审批 409 INVOICE_CORRECTION_NOT_PENDING。权限与平台范围闸在幂等之前；缺 idempotency_key 返回 400 VALIDATION_FAILED；同一幂等键重提返回第一次结果。响应 data 为改正申请（字段同 requestSettlementInvoiceCorrection，status=withdrawn）。缺 settlement.invoice.manage 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。成功留痕 settlement.invoice.correction_withdrawn，失败留痕 settlement.invoice.correction_withdraw_failed。
+      x-auth-context: staff-token
+      x-permission: settlement.invoice.manage
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: settlement.invoice.correction_withdrawn
+      x-audit-event-failure: settlement.invoice.correction_withdraw_failed
+      x-failure-codes:
+        - INVOICE_CORRECTION_NOT_FOUND
+        - INVOICE_CORRECTION_NOT_REQUESTER
+        - INVOICE_CORRECTION_NOT_PENDING
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+          description: 开票清单条目 id（撤回该行待审批的那条改正申请）。
+      requestBody:
+        $ref: "#/components/requestBodies/SettlementInvoiceCorrectionWithdrawRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/settlement/invoice-rules:
+    get:
+      tags:
+        - settlement
+      operationId: listInvoiceSubjectRules
+      summary: 开票规则（按往来来源：各来源今天生效的版本与全部版本，含待审批、已驳回、已撤回）
+      description: 第十八批 DN 段第 694 条 694-R2（BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置并保留凭证关联」；ENUM:201「税率、税目不属于普通后台配置项」；BSM:1803「开票的具体规则一律按国家财税相关规定执行」；BSM:521「每次改动生成新版本，必须填写生效起始日期」）：开票清单页「开票规则」区，列开票清单每个往来来源的开票规则。无查询参数。响应 data：sources（数组，全部 23 个往来来源，固定顺序）每项 source_key、source_label（来源中文名）、subject_source（开票主体来源说明）、fixed_income_type（string，可空：组合通票业态份额与通用卡 8 个来源按业态固定的收入类型，有值即不可改，其余为空）、in_force（今天（平台时区）已生效的最新版本，字段同 versions 的元素；为空即「开票项目未配置」）；versions（数组，全部版本，按 source_key、生效起始日期倒序（初值排最后）、更新时间倒序、id）每项 id、source_key、income_type（收入类型，闭集同 listEntityTaxRates，不含 all）、invoice_item_name（发票项目名称）、tax_category（税目口径）、evidence_required（凭证要件，可空）、invoiceable（布尔，是否对外开票）、effective_from（日期，可空，空＝V858 抄入的初值、自始有效）、review_status（pending_review 待财务、税务、法务审核与最高确认 / approved 已生效 / rejected 已驳回 / withdrawn 已撤回）、reason（理由，可空）、review_id（复核单号，可空）、created_by（提交人）。source_key 闭集：ticket_service_fee 门票综合服务费、pass_pool_share 通票可分配池分账、pass_format_share:amusement／media／catering／retail 组合通票游乐／演出／餐饮／零售份额、media_performance_settlement 传媒演出结算、points_issuance 积分发行费、single_bar_service_fee 单店门票综合服务费、single_bar_service_fee_retro 单店门票综合服务费追溯补收、inventory_transfer 门店要货货款、inventory_lending 商户借调货款与赔偿、dispatch_commission_transfer 派驻、营销提成拨付、bar_payroll_transfer 酒吧报酬拨付、parking_credit_cost 停车抵免成本、pass_drink_settlement 通票免费酒水结算、compensation_fulfillment 补偿新增履约结算、general_card_consume:bar／amusement／performance／other 通用卡消费结算（酒吧／游乐／演出／其他收款）、amusement_domain_settlement 游乐域内结算、partner_voucher 内部价券结算。V858 把原种子与原写死的来源映射抄成前 21 个来源的初值（照常生效），游乐域内结算、内部价券两类没有初值；只维护平台默认。取用口径：开票清单每行按来源键取该行所属月末（开票期间末日）已生效的最新版本（见 listSettlementInvoiceItems）。缺 settlement.invoice.view 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED；不挂商户又没有项目归属的员工账号 403 PROJECT_SCOPE_REQUIRED。成功留痕 settlement.invoice_rules_listed，失败留痕 settlement.invoice_rules_list_failed（对象类型 invoice_subject_rule）。
+      x-auth-context: staff-token
+      x-permission: settlement.invoice.view
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: settlement.invoice_rules_listed
+      x-audit-event-failure: settlement.invoice_rules_list_failed
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    post:
+      tags:
+        - settlement
+      operationId: submitInvoiceSubjectRule
+      summary: 提交开票规则新版本（按往来来源；存为草案并提交财务、税务、法务审核与最高确认，批准后自生效起始日期起用）
+      description: 第十八批 DN 段第 694 条 694-R2（BSM:1760「所有税费规则和税费调整均须经过财务审核、税务审核、法务审核，再由顶层平台公司的老板最终确认后生效，提交人不得审批自己提交的调整」；ENUM:201「税率、税目不属于普通后台配置项」；BSM:521「每次改动生成新版本，必须填写生效起始日期」）：平台财务在开票清单页提交某往来来源的开票规则新版本（发票项目名称、税目口径、凭证要件、是否对外开票、收入类型、生效起始日期与理由），存为草案并提交审批（复核动作 finance.tax_rule.adjust，复核对象类型 invoice_subject_rule、对象 ID 为新版本 ID，摘要列原生效版本 → 新版本与生效日，终点为最高权限确认，提交人不能审批自己的提交）；批准后 review_status=approved，自 effective_from 起开票清单按新版本取（按每行所属月末取版本，此前已生成的开票行不变），驳回为 rejected。source_key 须为 listInvoiceSubjectRules 的 23 个来源之一，否则 400 VALIDATION_FAILED。income_type：组合通票业态份额与通用卡 8 个来源按业态固定（fixed_income_type），可省，填了须等于固定值，否则 400 VALIDATION_FAILED（「该来源按业态归收入类，收入类型不能改」）；其余来源必填，须为税率版本的收入类型且不能是 all，否则 400 VALIDATION_FAILED（「请选择收入类型（全部收入只用于企业所得税）」）。invoice_item_name、tax_category 必填且不超过 64 字，evidence_required 选填、不超过 255 字，invoiceable、effective_from 与 reason（不超过 500 字）必填，不符返回 400 VALIDATION_FAILED。evidence_attachment_ids 选填，每项须为已上传的证据附件，否则 400 EVIDENCE_ATTACHMENT_NOT_FOUND。同一来源同一生效起始日期已有待审批或已生效版本返回 409 INVOICE_RULE_VERSION_CONFLICT（「该来源在同一生效日已有待审批或已生效的开票规则版本，驳回或撤回后才能重新提交」）。财务、税务、法务三条线未配真实部门起点返回 409 TAX_DEPARTMENT_ROUTING_REQUIRED；复核未进入待审批返回 409 TAX_APPROVAL_REQUIRED（「税费事项必须进入财税法和最高确认审批」）。主体归属不在请求里，新版本沿用生效起始日当时版本的值。审批没完的版本可撤回（withdrawInvoiceSubjectRule）。权限与平台范围闸在幂等之前；同一幂等键重发返回首次结果，同键换载荷返回 409 IDEMPOTENCY_CONFLICT。响应 data 为规则版本（字段同 listInvoiceSubjectRules 的 versions 元素，review_status=pending_review）。缺 finance.entity_tax.manage 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。成功留痕 settlement.invoice_rule_submitted，失败留痕 settlement.invoice_rule_submit_failed。
+      x-auth-context: staff-token
+      x-permission: finance.entity_tax.manage
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: settlement.invoice_rule_submitted
+      x-audit-event-failure: settlement.invoice_rule_submit_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - INVOICE_RULE_VERSION_CONFLICT
+        - TAX_DEPARTMENT_ROUTING_REQUIRED
+        - TAX_APPROVAL_REQUIRED
+        - EVIDENCE_ATTACHMENT_NOT_FOUND
+      requestBody:
+        $ref: "#/components/requestBodies/InvoiceSubjectRuleRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/settlement/invoice-rules/{id}/withdraw:
+    post:
+      tags:
+        - settlement
+      operationId: withdrawInvoiceSubjectRule
+      summary: 撤回审批中的开票规则版本（提交人本人或最高权限；复核单一并撤掉）
+      description: 第十八批 DN 段第 694 条（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」）：撤回一条审批中（review_status=pending_review）的开票规则版本：版本置 withdrawn，主管复核里的待复核单一并撤掉（复核单 review_status、decision 置 withdrawn，同 withdrawStoredValueCounterTopupReversal）；之后同来源同生效起始日期可重新提交。版本不存在 404 INVOICE_RULE_NOT_FOUND；不是提交人本人又不是最高权限 403 INVOICE_RULE_SUBMITTER_ONLY（「只有提交人本人或最高权限可以撤回」）；不是审批中（已生效、已驳回、已撤回）409 INVOICE_RULE_NOT_WITHDRAWABLE（「只有审批中的开票规则版本可以撤回」）。权限与平台范围闸在幂等之前；缺 idempotency_key 返回 400 VALIDATION_FAILED；同一幂等键重发返回首次结果。响应 data 为规则版本（字段同 listInvoiceSubjectRules 的 versions 元素，review_status=withdrawn）。缺 finance.entity_tax.manage 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。成功留痕 settlement.invoice_rule_withdrawn，失败留痕 settlement.invoice_rule_withdraw_failed。
+      x-auth-context: staff-token
+      x-permission: finance.entity_tax.manage
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: settlement.invoice_rule_withdrawn
+      x-audit-event-failure: settlement.invoice_rule_withdraw_failed
+      x-failure-codes:
+        - INVOICE_RULE_NOT_FOUND
+        - INVOICE_RULE_SUBMITTER_ONLY
+        - INVOICE_RULE_NOT_WITHDRAWABLE
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+          description: 开票规则版本 ID（listInvoiceSubjectRules 的 versions[].id）。
+      requestBody:
+        $ref: "#/components/requestBodies/InvoiceSubjectRuleWithdrawRequest"
       responses:
         "200":
           $ref: "#/components/responses/Success"
@@ -69752,6 +69960,58 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/EnergyRetirementRequest"
+    InvoiceSubjectRuleRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/InvoiceSubjectRuleRequest"
+          example:
+            idempotency_key: isr-submit-0001
+            source_key: parking_credit_cost
+            income_type: parking
+            invoice_item_name: 停车费
+            tax_category: 停车费
+            evidence_required: 对账单
+            invoiceable: true
+            effective_from: "2027-01-01"
+            reason: 按财务新口径调整开票规则
+            evidence_attachment_ids: []
+            parallel_lines:
+              - line_code: finance_review
+                final_approver_id: usr_probe_finance
+              - line_code: tax_review
+                final_approver_id: usr_probe_tax
+              - line_code: legal_review
+                final_approver_id: usr_probe_legal
+    InvoiceSubjectRuleWithdrawRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/InvoiceSubjectRuleWithdrawRequest"
+          example:
+            idempotency_key: isr-withdraw-0001
+    SettlementInvoiceCorrectionRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SettlementInvoiceCorrectionRequest"
+          example:
+            idempotency_key: sic-req-0001
+            reason: 发票号录错
+            invoice_no: PROBE-INV-0002
+            invoice_amount_cent: 145000
+            invoice_tax_cent: 8208
+    SettlementInvoiceCorrectionWithdrawRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SettlementInvoiceCorrectionWithdrawRequest"
+          example:
+            idempotency_key: sic-withdraw-0001
   responses:
     Success:
       description: 统一成功响应
@@ -80553,7 +80813,7 @@ components:
             additionalProperties: false
     EntityTaxRateRequest:
       type: object
-      description: 请求载荷 `EntityTaxRateRequest`（税率版本，第十八批 AR 段第 233 条 233-R2）：按经营主体 × 收入类型 × 税种提交一个税率版本（有没有这笔费用、比例、生效起始日期），存为草案并提交财务、税务、法务审核与最高确认，批准后按生效起始日期起用。
+      description: 请求载荷 `EntityTaxRateRequest`（税率版本，第十八批 AR 段第 233 条 233-R2）：按经营主体 × 收入类型 × 税种提交一个税率版本（有没有这笔费用、比例、舍入方式、生效起始日期），存为草案并提交财务、税务、法务审核与最高确认，批准后按生效起始日期起用。
       additionalProperties: false
       required:
         - idempotency_key
@@ -80561,6 +80821,7 @@ components:
         - tax_type
         - applicable
         - rate_bps
+        - rounding_mode
         - effective_from
         - reason
         - parallel_lines
@@ -80607,6 +80868,13 @@ components:
           minimum: 0
           maximum: 10000
           description: 比例（万分比 0～10000；页面按百分数输入后转换）。
+        rounding_mode:
+          type: string
+          description: 第十八批 DN 段第 695 条 695-R1（PGM:302 涉税金额「不适用本平台统一的金额舍入规则」）：该版本涉税金额的舍入方式，精度到分——HALF_UP 四舍五入、DOWN 直接舍去、UP 见分进一；必填。开票清单的系统计算税额、文建费按所用版本的舍入方式到分。
+          enum:
+            - HALF_UP
+            - DOWN
+            - UP
         effective_from:
           type: string
           format: date
@@ -94468,6 +94736,172 @@ components:
                 type: string
                 format: date-time
                 description: 动作时间。
+    InvoiceSubjectRuleRequest:
+      type: object
+      description: 请求载荷 `InvoiceSubjectRuleRequest`（submitInvoiceSubjectRule，第十八批 DN 段第 694 条 694-R2，BSM:1760、ENUM:201、BSM:521）：某往来来源的开票规则新版本——来源、发票项目名称、税目口径、是否对外开票、生效起始日期、理由与财务、税务、法务三条线的最终审批人必填；收入类型对组合通票业态份额与通用卡 8 个来源可省（按业态固定），其余来源必填；存为草案并提交财务、税务、法务审核与最高确认，批准后自生效起始日期起用。
+      additionalProperties: false
+      required:
+        - idempotency_key
+        - source_key
+        - invoice_item_name
+        - tax_category
+        - invoiceable
+        - effective_from
+        - reason
+        - parallel_lines
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          description: 操作幂等键；同键同载荷重放返回同一版本，不重复提交审批。
+        source_key:
+          type: string
+          description: 往来来源键：ticket_service_fee 门票综合服务费、pass_pool_share 通票可分配池分账、pass_format_share:amusement／media／catering／retail 组合通票游乐／演出／餐饮／零售份额、media_performance_settlement 传媒演出结算、points_issuance 积分发行费、single_bar_service_fee 单店门票综合服务费、single_bar_service_fee_retro 单店门票综合服务费追溯补收、inventory_transfer 门店要货货款、inventory_lending 商户借调货款与赔偿、dispatch_commission_transfer 派驻、营销提成拨付、bar_payroll_transfer 酒吧报酬拨付、parking_credit_cost 停车抵免成本、pass_drink_settlement 通票免费酒水结算、compensation_fulfillment 补偿新增履约结算、general_card_consume:bar／amusement／performance／other 通用卡消费结算（酒吧／游乐／演出／其他收款）、amusement_domain_settlement 游乐域内结算、partner_voucher 内部价券结算。
+          enum:
+            - ticket_service_fee
+            - pass_pool_share
+            - pass_format_share:amusement
+            - pass_format_share:media
+            - pass_format_share:catering
+            - pass_format_share:retail
+            - media_performance_settlement
+            - points_issuance
+            - single_bar_service_fee
+            - single_bar_service_fee_retro
+            - inventory_transfer
+            - inventory_lending
+            - dispatch_commission_transfer
+            - bar_payroll_transfer
+            - parking_credit_cost
+            - pass_drink_settlement
+            - compensation_fulfillment
+            - general_card_consume:bar
+            - general_card_consume:amusement
+            - general_card_consume:performance
+            - general_card_consume:other
+            - amusement_domain_settlement
+            - partner_voucher
+        income_type:
+          type: string
+          description: 收入类型（闭集同税率版本，不收 all）。组合通票业态份额（pass_format_share:amusement／media／catering／retail 为 game、show、catering、retail）与通用卡（general_card_consume:bar／amusement／performance／other 为 catering、game、show、ticket）8 个来源按业态固定，可不填，填了须等于固定值；其余来源必填。
+          enum:
+            - ticket
+            - spv_service
+            - nonstd_service
+            - catering
+            - retail
+            - game
+            - show
+            - rent
+            - parking
+            - points_issuance
+            - goods
+            - staff_remuneration
+        invoice_item_name:
+          type: string
+          maxLength: 64
+          description: 发票项目名称；必填。
+        tax_category:
+          type: string
+          maxLength: 64
+          description: 税目口径；必填。
+        evidence_required:
+          type: string
+          maxLength: 255
+          description: 可选：凭证要件。
+        invoiceable:
+          type: boolean
+          description: 是否对外开票；false 即自生效起始日期起该来源不进开票清单。
+        effective_from:
+          type: string
+          format: date
+          description: 生效起始日期（年-月-日）；批准后开票清单按每行所属月末取版本，此前已生成的开票行不变。同一来源同一生效起始日期至多一条待审批或已生效版本。
+        reason:
+          type: string
+          maxLength: 500
+          description: 调整理由；必填，存进规则版本，随复核单给审批人查看。
+        evidence_attachment_ids:
+          type: array
+          items:
+            type: string
+          description: 可选：已上传的证据附件 ID，随复核单给审批人查看。
+        parallel_lines:
+          type: array
+          description: 财务（finance_review）、税务（tax_review）、法务（legal_review）三条线各自的最终审批人，须逐线给齐。
+          items:
+            type: object
+            properties:
+              line_code:
+                type: string
+                minLength: 1
+                description: 平行审批线代码（finance_review、tax_review、legal_review）
+              final_approver_id:
+                type: string
+                minLength: 1
+                description: 该线最终审批人
+            required:
+              - line_code
+              - final_approver_id
+            additionalProperties: false
+    InvoiceSubjectRuleWithdrawRequest:
+      type: object
+      description: 请求载荷 `InvoiceSubjectRuleWithdrawRequest`（withdrawInvoiceSubjectRule，第十八批 DN 段第 694 条）：撤回审批中的开票规则版本。
+      additionalProperties: false
+      required:
+        - idempotency_key
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          description: 操作幂等键；同键同载荷重放返回首次结果。
+    SettlementInvoiceCorrectionRequest:
+      type: object
+      description: 请求载荷 `SettlementInvoiceCorrectionRequest`（requestSettlementInvoiceCorrection，第十八批 DN 段第 696 条）：改正开票登记——理由与改后的发票号、金额、税额都必填；改蓝字票登记（registration=issued）填改后的发票号、实际开票金额（大于 0）与实际税额（不小于 0），改红字票登记（registration=reversed）填改后的红字发票号、红冲金额（小于 0）与红冲税额（不大于 0）；已开票行只能改蓝字票登记，已红冲行两次登记都可改。
+      additionalProperties: false
+      required:
+        - idempotency_key
+        - reason
+        - invoice_no
+        - invoice_amount_cent
+        - invoice_tax_cent
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          description: 操作幂等键；同键同载荷重放返回首次结果。
+        reason:
+          type: string
+          maxLength: 500
+          description: 改正理由；必填，随复核单给直接上级查看。
+        invoice_no:
+          type: string
+          maxLength: 64
+          description: 改后的发票号（改红字票登记时为红字发票号）；必填。
+        invoice_amount_cent:
+          type: integer
+          format: int64
+          description: 改后的金额（分）：改蓝字票登记为实际开票金额，大于 0；改红字票登记为红冲金额，按红字发票原样小于 0。
+        invoice_tax_cent:
+          type: integer
+          format: int64
+          description: 改后的税额（分）：改蓝字票登记为实际税额，不小于 0；改红字票登记为红冲税额，不大于 0。
+        registration:
+          type: string
+          enum:
+            - issued
+            - reversed
+          description: 改哪一次登记：issued 改蓝字票登记（发票号、实际开票金额、实际税额），reversed 改红字票登记（红字发票号、红冲金额、红冲税额）。已开票行只能填 issued（填 reversed 返回 400 VALIDATION_FAILED）；已红冲行两种都可填。不填按该行当前状态（已开票行 issued，已红冲行 reversed）。
+    SettlementInvoiceCorrectionWithdrawRequest:
+      type: object
+      description: 请求载荷 `SettlementInvoiceCorrectionWithdrawRequest`（withdrawSettlementInvoiceCorrection，第十八批 DN 段第 696 条）：撤回该开票行待审批的登记改正申请。
+      additionalProperties: false
+      required:
+        - idempotency_key
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          description: 操作幂等键；同键同载荷重放返回首次结果。
 x-contract-rules:
   permissionExtension: "`x-permission` 仅表达员工/系统权限码或 public/authenticated/not_applicable 三类通用状态"
   authContextExtension: "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文"

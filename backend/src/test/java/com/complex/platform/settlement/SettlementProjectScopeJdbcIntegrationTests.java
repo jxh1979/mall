@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -333,9 +333,9 @@ class SettlementProjectScopeJdbcIntegrationTests {
         String id = "sii_sps_" + tag + "_" + s;
         jdbc.update("""
                 INSERT INTO settlement_invoice_items (id, bill_id, project_id, period_start, period_end, income_type, subject_entity_id,
-                    subject_name, invoice_item_name, amount_cent, status)
+                    subject_name, invoice_item_name, amount_cent, status, source_key)
                 VALUES (?, ?, ?, CAST(? AS date), (CAST(? AS date) + INTERVAL '1 month' - INTERVAL '1 day')::date, 'ticket', ?, ?,
-                    '综合体验服务费', 10000, 'pending')
+                    '综合体验服务费', 10000, 'pending', 'ticket_service_fee')
                 """, id, billId, project, INVOICE_PERIOD, INVOICE_PERIOD, subject(tag),
                 "结算清单隔离开票主体" + tag);
         return id;

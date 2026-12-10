@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -79,14 +79,16 @@ public class EntityTaxService {
     /** 233-R2 ENUM:201「每类收入」（同前端 KEY_VALUE_LABELS.income_type，开票清单页同码同名）：V223 种子各类＋goods 供货货款、parking 停车费、retail 零售
      * （BSM:1722、1723 分行列出；组合通票业态份额餐饮、零售分列）；all 只用于企业所得税。
      * 第十八批 BU 段 374-R4：加 staff_remuneration 人员报酬拨付（派驻提成与酒吧报酬拨付开票行的税率；ENUM:201、BSM:1760），不进主体收入汇总。 */
-    static final Map<String, String> INCOME_LABELS = Map.ofEntries(Map.entry("ticket", "平台通票 / 门票综合服务费"),
+    public static final Map<String, String> INCOME_LABELS = Map.ofEntries(Map.entry("ticket", "平台通票 / 门票综合服务费"),
             Map.entry("spv_service", "通票可分配池分账"), Map.entry("nonstd_service", "非散台服务费"),
             Map.entry("catering", "订台低消 / 二次消费 / 额外酒水"), Map.entry("retail", "零售"), Map.entry("game", "游乐收入"),
             Map.entry("show", "演出票"), Map.entry("rent", "商业租赁 / 市集摊位"), Map.entry("parking", "停车费"),
             Map.entry("points_issuance", "积分发行费"), Map.entry("goods", "供货货款"),
             Map.entry("staff_remuneration", "人员报酬拨付"), Map.entry("all", "全部收入"));
+    /** 第十八批 DN 段第 695 条 695-R1（PGM:302「其计算精度、舍入方式……一律按照……专业财税、开票系统要求执行」）：税率版本的舍入方式闭集（V859 CHECK 同集）。 */
+    static final Map<String, String> ROUNDING_LABELS = Map.of("HALF_UP", "四舍五入", "DOWN", "直接舍去", "UP", "见分进一");
     private static final String RATE_SELECT = "SELECT c.id, c.business_entity_id, e.entity_name, c.income_type, c.tax_type, c.applicable, c.rate_bps,"
-            + " c.effective_from, c.reason, CASE WHEN c.status = 'inactive' THEN 'rejected' WHEN c.is_draft THEN 'pending_review' ELSE 'approved' END"
+            + " c.rounding_mode, c.effective_from, c.reason, CASE WHEN c.status = 'inactive' THEN 'rejected' WHEN c.is_draft THEN 'pending_review' ELSE 'approved' END"
             + " AS review_status, c.review_id FROM settlement_tax_configs c LEFT JOIN business_entities e ON e.id = c.business_entity_id";
     private static final Map<String, String> TABLES = Map.of(TYPE, "entity_tax_declarations", PAYMENT, "entity_tax_payments",
             ADJUSTMENT, "entity_tax_adjustments");
@@ -328,6 +330,8 @@ public class EntityTaxService {
                     }
                     if (r.applicable() == null) throw invalid("请选择有没有这笔费用");
                     if (r.rateBps() == null || r.rateBps() < 0 || r.rateBps() > 10000) throw invalid("比例须在 0%～100% 之间");
+                    String rounding = r.roundingMode() == null ? null : r.roundingMode().trim();
+                    if (rounding == null || !ROUNDING_LABELS.containsKey(rounding)) throw invalid("请选择舍入方式（四舍五入、直接舍去、见分进一）");
                     if (r.effectiveFrom() == null) throw invalid("须填写生效起始日期");
                     String reason = requireText(r.reason(), "reason");
                     List<String> evidence = r.evidenceAttachmentIds() == null ? List.of() : List.copyOf(r.evidenceAttachmentIds());
@@ -350,12 +354,13 @@ public class EntityTaxService {
                     String summary = entityName + " " + INCOME_LABELS.get(incomeType) + " " + TAX_LABELS.get(taxType) + "：原生效版本 "
                             + (before == null ? "未配置" : rateText(before.applicable(), before.rateBps())
                                     + (before.effectiveFrom() == null ? "（自始有效）" : "（" + before.effectiveFrom() + " 起）"))
-                            + " → 新版本 " + rateText(r.applicable(), r.rateBps()) + "，" + from + " 起生效（此前发生的业务仍按原版本）";
+                            + " → 新版本 " + rateText(r.applicable(), r.rateBps()) + "，舍入方式" + ROUNDING_LABELS.get(rounding) + "，" + from
+                            + " 起生效（此前发生的业务仍按原版本）";
                     var review = submitReview(r.idempotencyKey(), evidence, r.parallelLines(), RATE, id, reason, summary);
-                    jdbc.update("INSERT INTO settlement_tax_configs(id, business_entity_id, income_type, tax_type, applicable, rate_bps, effective_from,"
-                                    + " status, is_draft, reason, evidence_attachment_ids, review_id, created_by, updated_by, updated_at)"
-                                    + " VALUES (?, ?, ?, ?, ?, ?, ?, 'active', TRUE, ?, ?::jsonb, ?, ?, ?, clock_timestamp())",
-                            id, entity, incomeType, taxType, r.applicable(), r.rateBps(), from, reason, encode(evidence), review.reviewId(),
+                    jdbc.update("INSERT INTO settlement_tax_configs(id, business_entity_id, income_type, tax_type, applicable, rate_bps, rounding_mode,"
+                                    + " effective_from, status, is_draft, reason, evidence_attachment_ids, review_id, created_by, updated_by, updated_at)"
+                                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', TRUE, ?, ?::jsonb, ?, ?, ?, clock_timestamp())",
+                            id, entity, incomeType, taxType, r.applicable(), r.rateBps(), rounding, from, reason, encode(evidence), review.reviewId(),
                             auth.currentActor().id(), auth.currentActor().id());
                     return jdbc.query(RATE_SELECT + " WHERE c.id = ?", this::rateRow, id).getFirst();
                 }, saved -> ((EntityTaxDeclaration.Rate) saved).id(), Map.of());
@@ -510,6 +515,7 @@ public class EntityTaxService {
     /**
      * 照 PayrollTaxService.submitReview：三条线须配真实部门起点（在用、具正式审批角色），再进 finance.tax_rule.adjust 复核链。
      * 第十八批 AX 段第 271 条 271-R1 起分红代扣税率版本（DividendTaxRateService）同用本链。
+     * 第十八批 DN 段第 694 条 694-R2 起开票规则版本（InvoiceSubjectRuleService）同用本链。
      */
     public SupervisorReviewDecisionRecord submitReview(String idempotencyKey, List<String> evidenceIds,
             List<SupervisorReviewEvaluateRequest.ParallelLine> parallelLines, String objectType,
@@ -556,7 +562,7 @@ public class EntityTaxService {
 
     private EntityTaxDeclaration.Rate rateRow(ResultSet rs, int n) throws SQLException {
         return new EntityTaxDeclaration.Rate(rs.getString("id"), rs.getString("business_entity_id"), rs.getString("entity_name"),
-                rs.getString("income_type"), rs.getString("tax_type"), rs.getBoolean("applicable"), rs.getInt("rate_bps"),
+                rs.getString("income_type"), rs.getString("tax_type"), rs.getBoolean("applicable"), rs.getInt("rate_bps"), rs.getString("rounding_mode"),
                 rs.getObject("effective_from", LocalDate.class), rs.getString("reason"), rs.getString("review_status"), rs.getString("review_id"));
     }
 

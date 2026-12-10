@@ -1,7 +1,9 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
+import com.complex.platform.common.BusinessDayResolver;
+import com.complex.platform.common.LocalZone;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -10,7 +12,9 @@ import org.springframework.stereotype.Repository;
 
 /**
  * 第十八批 BU 段第 374 条 374-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；BSM:1750「开票金额≤已收−已退−已开」「退款后先红冲再重开」）：
- * 台账来源月度组取数。每组＝一类往来 × 主体 × 月，应开额取台账现值（出账即进清单，同 290-R2）；同月冲回、货款调整落在原月组里抵减。
+ * 台账来源月度组取数。每组＝一类往来 × 主体 × 月；同月冲回、货款调整落在原月组里抵减。
+ * 第十八批 DN 段第 617 条 617-R1、617-R2（BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」；改-6「内部往来各类改成与积分月账单同口径」）：
+ * 应开额＝账面应得与已收取小（付多少开多少，余款到账后下一轮另出差额行），不再出账即按账面进清单。
  */
 @Repository
 public class JdbcLedgerInvoiceRepository {
@@ -20,7 +24,7 @@ public class JdbcLedgerInvoiceRepository {
      * 我方主体、业态、账本商户）成组——两家公司各自决定的补偿分开成组、购方定得出；只取对方开给我们的一侧（base_side='pay'），应开额＝已收：
      * 差额行已付为正、冲回行已收回为负；期间＝最早一行的会计月（执行月）。冲正来源归回原名（ticket_distribution_recovery→ticket_distribution、
      * compensation_fulfillment_recovery→compensation_fulfillment），差额与冲回同组相抵。单店门票综合服务费（服务费组按已收口径自开）、通票餐饮零售代付
-     * （代垫款不开票）、游乐域内结算与内部价券（追-160 等原单一起）不进。比 {@link #GROUPS_SQL} 多 retro_source、business_format、original_months
+     * （代垫款不开票）不进；第十八批 DN 段第 505 条 505-R2（追-160「差额等原单一起」）起游乐域内结算与内部价券进，购方＝追溯台账的我方主体（原单出钱的公司）。比 {@link #GROUPS_SQL} 多 retro_source、business_format、original_months
      * 三列，供 {@link LedgerInvoiceService} 定收入类型、购方与票面摘要。
      */
     static final String RETRO_GROUPS_SQL = """
@@ -32,6 +36,7 @@ public class JdbcLedgerInvoiceRepository {
                             x.counterparty_id) AS seller_entity_id,
                    (SELECT b.merchant_name FROM merchants b WHERE b.id = x.counterparty_id) AS seller_name,
                    CASE x.retro_source WHEN 'compensation_fulfillment' THEN x.our_entity_id
+                        WHEN 'amusement_domain_settlement' THEN x.our_entity_id WHEN 'partner_voucher' THEN x.our_entity_id
                         WHEN 'dispatch_commission_transfer' THEN (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b
                                                                    WHERE b.id = x.merchant_id) END AS buyer_entity_id,
                    CASE WHEN x.retro_source = 'dispatch_commission_transfer' THEN x.merchant_id END AS buyer_merchant_id,
@@ -45,58 +50,202 @@ public class JdbcLedgerInvoiceRepository {
                       JOIN settlement_config_retro_ledger rl ON rl.ar_ap_item_id = a.id
                       LEFT JOIN settlement_bill_retro_lines l ON l.id = a.source_id
                      WHERE rl.base_side = 'pay'
-                       AND a.source_type NOT IN ('single_bar_service_fee', 'pass_domain_direct_settlement', 'amusement_domain_settlement',
-                                                 'partner_voucher')) x
+                       AND a.source_type NOT IN ('single_bar_service_fee', 'pass_domain_direct_settlement')) x
              GROUP BY x.application_id, x.retro_source, x.counterparty_id, x.base_side, x.our_entity_id, x.business_format, x.merchant_id
+            """;
+
+    /** cpf 支扣的补偿追溯追收（E1P-R7，按决定补偿的公司配）及其执行月（533-R1）。 */
+    private static final String CPF_RETRO_EXTRA = " AND ri.project_id = a.project_id AND EXISTS (SELECT 1 FROM amusement_compensation_fulfillments rf"
+            + " WHERE rf.id = ri.document_id AND rf.bearer_company_id = f.bearer_company_id)";
+    private static final String CPF_COLLECTED = InternalPriceRetroAmounts.collected(InternalPriceRetroRecalculator.COMPENSATION, "a.counterparty_id",
+            "p.accounting_period", CPF_RETRO_EXTRA);
+    private static final String CPF_COLLECTED_MONTHS = InternalPriceRetroAmounts.collectedMonths(InternalPriceRetroRecalculator.COMPENSATION,
+            "a.counterparty_id", "p.accounting_period", CPF_RETRO_EXTRA);
+
+    /**
+     * 第十八批 DN 段第 617 条 617-R2：某计费月的应收行（月账单、补收与重开，含冲正、重述）；别名 i，外层 m＝计费月（SVC-R8 原写法抽出共用）。
+     */
+    static final String SBF_RECEIVABLES = "i.direction = 'receivable' AND i.source_type = 'single_bar_service_fee' AND (i.source_id = m.id"
+            + " OR i.source_id IN (SELECT a.refund_id FROM single_bar_service_fee_adjustments a WHERE a.month_id = m.id AND a.supplement_item_id IS NOT NULL))";
+
+    /** 停车抵免成本月表的月度应收（ParkingCreditService 写法：source_id＝月表编号）；别名 i，外层 pm＝月表。 */
+    static final String PCC_RECEIVABLES = "i.source_type = 'parking_credit_cost' AND i.source_id = pm.id";
+
+    /**
+     * 第十八批 DN 段第 617 条 617-R1 ③、617-R2（ENUM:45「只有“成功”的退款才计入“已退金额”」；BSM:1243；JDN2-07）：经财务退款入口从某些应收行的收款上退回、
+     * 已成功的退款（别名 f；申请中、处理中都不算），后接应收行条件（{@link #SBF_RECEIVABLES}、{@link #PCC_RECEIVABLES}）。
+     */
+    static final String REFUNDS_FROM = " FROM finance_refunds f JOIN ar_ap_payments p ON p.id = f.target_id JOIN ar_ap_items i ON i.id = p.ar_ap_item_id"
+            + " WHERE f.source_type = 'ar_ap_payment' AND f.status = 'success' AND ";
+
+    /** 533-R1（ENUM:187）：退款成功时刻、台账行登记时刻写成「@纪元秒」，由 {@link SettlementInvoiceService} 按商户营业日换成营业月。 */
+    static final String REFUND_AT = "'@' || floor(extract(epoch FROM f.succeeded_at))::bigint";
+    static final String CREATED_AT = "'@' || floor(extract(epoch FROM a.created_at))::bigint";
+
+    /**
+     * 第十八批 DH 段第 395 条 SVC-R8（改-6「收到多少进清单多少」，先算原账单、再算追溯）：某计费月已收＝该月应收行已付合计 − 应退行（退票应退、追溯冲回）已付合计；
+     * 第十八批 DN 段第 617 条 617-R2 再减这些应收行收款上已成功的退款（{@link #REFUNDS_FROM}）。
+     */
+    static final String SBF_COLLECTED = "((SELECT COALESCE(SUM(i.paid_amount_cent), 0) FROM ar_ap_items i WHERE " + SBF_RECEIVABLES + ")"
+            + " - (SELECT COALESCE(SUM(i.paid_amount_cent), 0) FROM ar_ap_items i"
+            + " JOIN single_bar_service_fee_adjustments a ON i.id IN (a.refund_due_item_id, a.retro_due_item_id) WHERE a.month_id = m.id)"
+            + " - (SELECT COALESCE(SUM(f.refund_amount_cent), 0)" + REFUNDS_FROM + SBF_RECEIVABLES + "))";
+
+    /**
+     * 第十八批 DN 段第 505 条 505-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；BSM:1750「开票金额≤已收−已退−已开」；追-63；JDN-16）：游乐域内结算组
+     * ads＝（综合体、游乐商户、付款方、营业月），开票方＝游乐商户收款主体，购方＝结算行付款方（游乐公司）；账面＝应付，已收＝应付已付。跨月撤销的追收应收按所撤那笔
+     * 入场的营业月并回原组（同 533-R1，记撤销追收）；已执行、没冲回的内部结算价追溯追收按入场营业月扣原组（同 pds、cpf，记追溯应退；追-160「差额等原单一起」）。
+     */
+    static final String AMUSEMENT_GROUPS = """
+            SELECT 'ads:' || md5(concat(x.project_id, '|', x.counterparty_id, '|', x.payer, '|', x.period)), 'amusement_domain_settlement', x.project_id,
+                   to_date(x.period || '-01', 'YYYY-MM-DD'),
+                   (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = x.counterparty_id), NULL,
+                   x.payer, NULL, SUM(x.book), SUM(x.paid), SUM(x.retro), string_agg(DISTINCT x.retro_month, ','), SUM(x.recovery),
+                   string_agg(DISTINCT x.recovery_month, ','), 0, NULL, NULL
+              FROM (SELECT a.project_id, a.counterparty_id, (SELECT MIN(l.payer_entity_id) FROM amusement_domain_settlement_lines l
+                                                              WHERE l.ar_ap_item_id = COALESCE(a.origin_item_id, a.id)) AS payer,
+                           a.accounting_period AS period, a.amount_cent AS book, a.paid_amount_cent AS paid, 0::bigint AS retro,
+                           NULL::varchar AS retro_month, 0::bigint AS recovery, NULL::varchar AS recovery_month
+                      FROM ar_ap_items a
+                     WHERE a.source_type = 'amusement_domain_settlement' AND a.direction = 'payable'
+                       AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
+                    UNION ALL
+                    SELECT l.project_id, l.provider_merchant_id, l.payer_entity_id, to_char(s.business_date, 'YYYY-MM'), l.amount_cent, 0, 0, NULL,
+                           -l.amount_cent, a.accounting_period
+                      FROM amusement_domain_settlement_lines l
+                      JOIN ar_ap_items a ON a.id = l.ar_ap_item_id AND a.direction = 'receivable'
+                      JOIN amusement_domain_settlement_lines s ON s.verification_id = l.verification_id AND s.kind = 'settled'
+                    UNION ALL
+                    SELECT s.project_id, s.provider_merchant_id, s.payer_entity_id, to_char(s.business_date, 'YYYY-MM'), ri.impact_cent, 0,
+                           -ri.impact_cent, rx.accounting_period, 0, NULL
+                      FROM settlement_config_retro_items ri
+                      JOIN amusement_domain_settlement_lines s ON s.id = ri.document_id
+                      JOIN ar_ap_items rx ON rx.id = ri.adjustment_ref
+                     WHERE ri.document_type = 'amusement_domain_settlement_line' AND """ + " " + InternalPriceRetroAmounts.LIVE_COLLECT + """
+            ) x
+             GROUP BY x.project_id, x.counterparty_id, x.payer, x.period
+            """;
+
+    /**
+     * 505-R1（追-175「积分兑换券的钱由全国积分结算中心出」；JDN-18、JDN-19、JDN-21、JDN-22）：券核销组 pvc＝（综合体、券归属商户、出钱公司、核销营业月），
+     * 开票方＝商户收款主体，购方＝核销记录的出钱公司（积分兑换券为全国积分结算中心，营销赠券为空）；往来对方不是入驻商户的（外部合作方）不进。已执行、没冲回的
+     * 追溯追收（积分兑换券按券、营销赠券按核销记录对到核销记录）按核销营业月扣原组。
+     */
+    static final String VOUCHER_GROUPS = """
+            SELECT 'pvc:' || md5(concat(x.project_id, '|', x.counterparty_id, '|', x.payer, '|', x.period)), 'partner_voucher', x.project_id,
+                   to_date(x.period || '-01', 'YYYY-MM-DD'),
+                   (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = x.counterparty_id), NULL,
+                   x.payer, NULL, SUM(x.book), SUM(x.paid), SUM(x.retro), string_agg(DISTINCT x.retro_month, ','), 0, NULL, 0, NULL, NULL
+              FROM (SELECT m.project_id, a.counterparty_id, r.payer_entity_id AS payer, to_char(r.business_date, 'YYYY-MM') AS period,
+                           a.amount_cent AS book, a.paid_amount_cent AS paid, 0::bigint AS retro, NULL::varchar AS retro_month
+                      FROM ar_ap_items a
+                      JOIN voucher_redemption_records r ON r.ar_ap_item_id = COALESCE(a.origin_item_id, a.id)
+                      JOIN merchants m ON m.id = a.counterparty_id
+                     WHERE a.source_type = 'partner_voucher' AND a.direction = 'payable'
+                       AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
+                    UNION ALL
+                    SELECT m.project_id, a.counterparty_id, r.payer_entity_id, to_char(r.business_date, 'YYYY-MM'), ri.impact_cent, 0,
+                           -ri.impact_cent, rx.accounting_period
+                      FROM settlement_config_retro_items ri
+                      JOIN voucher_redemption_records r ON (ri.document_type = 'points_voucher' AND r.voucher_instance_id = ri.document_id)
+                                                        OR (ri.document_type = 'gift_voucher_redemption' AND r.id = ri.document_id)
+                      JOIN ar_ap_items a ON a.id = r.ar_ap_item_id
+                      JOIN merchants m ON m.id = a.counterparty_id
+                      JOIN ar_ap_items rx ON rx.id = ri.adjustment_ref
+                     WHERE """ + " " + InternalPriceRetroAmounts.LIVE_COLLECT + """
+            ) x
+             GROUP BY x.project_id, x.counterparty_id, x.payer, x.period
+            """;
+
+    /**
+     * 505-R1（控制席判定第 8 点；追-152；ENUM:187「钱账统一按营业日归集」）：通票所含商户券回流（别名 pr）按出品店家（别名 m）营业日所在月，同
+     * {@link BusinessDayResolver#merchantBusinessDate}——核销时刻当时生效的营业日起点（酒吧按该酒吧，否则按综合体；没有配置取出厂起点）与综合体时区。
+     * ponytail: 不含起点调晚当日的顺延（BusinessDayResolver 的 joined），回流表没有营业日列、在 SQL 里分组只能这样换算；要逐分对齐就给回流表加营业日列、导入时写。
+     */
+    static final String PASS_VOUCHER_MONTH = "to_char((timezone(COALESCE((SELECT c.zone_id FROM amusement_business_day_configs c"
+            + " WHERE c.project_id = m.project_id AND c.status = 'approved' AND c.effective_at <= pr.redeemed_at ORDER BY c.effective_at DESC LIMIT 1), '"
+            + LocalZone.ID.getId() + "'), pr.redeemed_at) - make_interval(hours => COALESCE(CASE WHEN m.merchant_type = 'bar'"
+            + " THEN (SELECT c.cutoff_hour FROM bar_business_day_configs c WHERE c.bar_id = m.id AND c.status = 'approved'"
+            + " AND c.effective_at <= pr.redeemed_at ORDER BY c.effective_at DESC LIMIT 1)"
+            + " ELSE (SELECT c.cutoff_hour FROM amusement_business_day_configs c WHERE c.project_id = m.project_id AND c.status = 'approved'"
+            + " AND c.effective_at <= pr.redeemed_at ORDER BY c.effective_at DESC LIMIT 1) END, " + BusinessDayResolver.FACTORY_CUTOFF_HOUR
+            + ")))::date, 'YYYY-MM')";
+
+    /**
+     * 505-R1（JDN-20、JDN-21、JDN-22）：通票所含商户券组——纯游乐通票（{@link JdbcSettlementBillRepository#OWN_COLLECTED}）为 ppa、其余为 ppv，＝（综合体、商户、
+     * 出品店家营业月，{@link #PASS_VOUCHER_MONTH}）；开票方＝商户收款主体，购方由 {@link LedgerInvoiceService} 按通票类别定（娱乐平台公司或游乐公司）；
+     * 只取合作方是入驻商户的回流。
+     */
+    static final String PASS_VOUCHER_GROUPS = """
+            SELECT x.kind || ':' || md5(concat(x.project_id, '|', x.counterparty_id, '|', x.period)), 'partner_voucher', x.project_id,
+                   to_date(x.period || '-01', 'YYYY-MM-DD'),
+                   (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = x.counterparty_id), NULL,
+                   NULL, NULL, SUM(x.book), SUM(x.paid), 0, NULL, 0, NULL, 0, NULL, NULL
+              FROM (SELECT CASE WHEN """ + " " + JdbcSettlementBillRepository.OWN_COLLECTED.formatted("ie", "'amusement'") + """
+             THEN 'ppa' ELSE 'ppv' END AS kind,
+                           m.project_id, a.counterparty_id, """ + " " + PASS_VOUCHER_MONTH + """
+             AS period, a.amount_cent AS book, a.paid_amount_cent AS paid
+                      FROM ar_ap_items a
+                      JOIN partner_voucher_redemptions pr ON pr.ar_ap_item_id = COALESCE(a.origin_item_id, a.id) AND pr.partner_kind = 'merchant'
+                      JOIN issued_entitlements ie ON ie.id = pr.issued_entitlement_id
+                      JOIN merchants m ON m.id = a.counterparty_id
+                     WHERE a.source_type = 'partner_voucher' AND a.direction = 'payable'
+                       AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)) x
+             GROUP BY x.kind, x.project_id, x.counterparty_id, x.period
             """;
 
     /**
      * 各来源月度组（不含绑定参数，好让 {@link JdbcSettlementInvoiceRepository#listOverIssued} 直接 JOIN）。统一列：group_key、ledger_source、
      * project_id、period_start、seller_entity_id、seller_name（只通用卡酒吧商户行有，兼作「收款方是酒吧商户」标记）、buyer_entity_id、
-     * buyer_merchant_id、due_cent。
+     * buyer_merchant_id、book_cent（账面应得）、paid_cent（已收）、due_cent（应开额）；另带已超开说明用的 cut_retro_cent／cut_retro_months（追溯应退额与执行月）、
+     * cut_recovery_cent／cut_recovery_months（撤销追收、派驻提成追回、报酬退款差额、补偿冲正的额与执行月）、cut_refund_cent／cut_refund_months（成功退款额与时刻）、
+     * biz_merchant_id（把时刻换成营业月用的商户）。执行月写 YYYY-MM 的是台账会计期间（已是营业月），写「@纪元秒」的是登记时刻。
      * 第十八批 CD 段第 402 条另加三支（BSM:1803；BSM:1750「开票金额≤已收−已退−已开」）：lnd 商户之间借调买断货款与借用物赔偿（往来对方不是供货主体，
-     * 与 trf 互补；项目缺时取借用单所属项目，第十八批裁决 18）；pds 通票免费酒水结算（出品酒吧 × 会计期间，应付减对冲应收，跨月冲正落冲正所在月）；
+     * 与 trf 互补；项目缺时取借用单所属项目，第十八批裁决 18）；pds 通票免费酒水结算（出品酒吧 × 会计期间，应付减对冲应收）；
      * cpf 补偿新增履约结算（提供方 × 批次承担主体 × 原应付会计期间，冲正、重述与已付追收都并入原履约月）。
      * 第十八批 DH 段第 395 条 E1-R13 一：另加 rta 一支（{@link #RETRO_GROUPS_SQL}）；按台账行取数的 trf、lnd、stf、gcc、pds、cpf 六支剔除追溯台账行
      * （NOT EXISTS settlement_config_retro_ledger），追溯行不掺进原组（派驻提成追溯同样改进 rta）。
      * 第十八批 DH 段第 395 条 E1P-R7（追-63「已开票又要退的列待红冲」）：pds、cpf 两支应开额再减本店原月已执行、没冲回的内部结算价追溯追收
      * （{@link InternalPriceRetroAmounts#collected}；补偿另按决定补偿的公司配），已开超出即列已超开。
+     * 第十八批 DN 段第 617 条 617-R1、617-R2（BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」；改-6「内部往来各类改成与积分月账单同口径，
+     * 可开额＝已收−已退−已开」；rules-decided 第 9 条「收到多少进清单多少」；JDN2-01、JDN2-02）：sbf、trf、lnd、stf、pcc、gcc、pds、cpf 八支应开额＝账面应得与
+     * 已收取小。已收＝登记收付款回写的已付合计，只计开票方收钱的一侧（应付行取已付；停车、单店服务费取应收行已付）；追收、对冲应收收回的钱不另计（登记即从
+     * 账面扣过，JDN2-05）。停车、单店服务费再减这些收款上已成功的退款（{@link #REFUNDS_FROM}）。sbfr、rta 两支原已按已收，账面列同已收。
+     * 第十八批 DN 段 R1 意见 5（BSM:1760「跨月退款和调整在当期生成冲正」）：pcc 账面取该月表所挂应收链（{@link #PCC_RECEIVABLES}，含锁账补录的冲正、
+     * 重述行）金额合计，不取月表金额——锁账补录调整过的月份按调整后金额开。
+     * 第十八批 DN 段第 533 条 533-R1（rules-decided 第 9 条「撤销核销单独列追收、按原月重算」；追-63；JDN-34）：gcc 的跨月撤销追收按所撤那笔消费的原消费月
+     * （general_card_consume_lines 回指原消费流水所在应付的会计期间）、pds 的对冲应收按同一核销号的原应付月并回原组，不再落追收所在月；原组已开超出即列已超开。
+     * 第十八批 DN 段第 505 条 505-R1（BSM:1803；追-160；追-175；JDN-16、JDN-18～22）：另加游乐域内结算 ads（{@link #AMUSEMENT_GROUPS}）与内部价券结算
+     * pvc、ppv、ppa（{@link #VOUCHER_GROUPS}、{@link #PASS_VOUCHER_GROUPS}）几支，同样按账面应得与已收取小。
      * ponytail: 每轮全量聚合这几类来源的台账行（ar_ap_items 无 source_type 单列索引），行数大了再加 (source_type, accounting_period) 索引或只扫近几个月；
      * 通票酒水逐杯一行，是这些来源里行数最多的一类，聚合慢了先加这个索引。
      */
-    /**
-     * 第十八批 DH 段第 395 条 SVC-R8（改-6「收到多少进清单多少」，先算原账单、再算追溯）：某计费月已收＝该月应收行（月账单、补收与重开，含冲正、重述）已付合计
-     * − 应退行（退票应退、追溯冲回）已付合计。
-     */
-    static final String SBF_COLLECTED = """
-            ((SELECT COALESCE(SUM(i.paid_amount_cent), 0) FROM ar_ap_items i
-               WHERE i.direction = 'receivable' AND i.source_type = 'single_bar_service_fee'
-                 AND (i.source_id = m.id OR i.source_id IN (SELECT a.refund_id FROM single_bar_service_fee_adjustments a
-                                                             WHERE a.month_id = m.id AND a.supplement_item_id IS NOT NULL)))
-             - (SELECT COALESCE(SUM(i.paid_amount_cent), 0) FROM ar_ap_items i
-                  JOIN single_bar_service_fee_adjustments a ON i.id IN (a.refund_due_item_id, a.retro_due_item_id) WHERE a.month_id = m.id))""";
-
     static final String GROUPS_SQL = """
+            SELECT u.*, LEAST(u.book_cent, u.paid_cent) AS due_cent FROM (
             SELECT 'sbf:' || m.id AS group_key, 'single_bar_service_fee'::varchar AS ledger_source, m.project_id,
                    m.billing_month AS period_start, NULL::varchar AS seller_entity_id, NULL::varchar AS seller_name,
                    (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = m.bar_merchant_id) AS buyer_entity_id,
                    m.bar_merchant_id AS buyer_merchant_id,
-            """ + "(" + SingleBarServiceFeeService.MONTH_TOTAL + ") - " + SingleBarServiceFeeService.MONTH_SEPARATE + " AS due_cent FROM "
-            + SingleBarServiceFeeService.MONTH_TOTAL_FROM + """
+            """ + "CAST((" + SingleBarServiceFeeService.MONTH_TOTAL + ") - " + SingleBarServiceFeeService.MONTH_SEPARATE + " AS bigint) AS book_cent, CAST("
+            + SBF_COLLECTED + " AS bigint) AS paid_cent, 0::bigint AS cut_retro_cent, NULL::text AS cut_retro_months, 0::bigint AS cut_recovery_cent,"
+            + " NULL::text AS cut_recovery_months, CAST((SELECT COALESCE(SUM(f.refund_amount_cent), 0)" + REFUNDS_FROM + SBF_RECEIVABLES
+            + ") AS bigint) AS cut_refund_cent, (SELECT string_agg(DISTINCT " + REFUND_AT + ", ',')" + REFUNDS_FROM + SBF_RECEIVABLES
+            + ")::text AS cut_refund_months, m.bar_merchant_id::varchar AS biz_merchant_id FROM " + SingleBarServiceFeeService.MONTH_TOTAL_FROM + """
              WHERE m.ar_ap_item_id IS NOT NULL
             UNION ALL
             SELECT 'sbfr:' || m.id, 'single_bar_service_fee_retro', m.project_id,
                    COALESCE((SELECT to_date(MAX(a.accounting_period) || '-01', 'YYYY-MM-DD') FROM single_bar_service_fee_adjustments a
                               WHERE a.month_id = m.id AND a.retro_application_id IS NOT NULL), m.billing_month), NULL, NULL,
                    (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = m.bar_merchant_id), m.bar_merchant_id,
-            """ + "LEAST(" + SingleBarServiceFeeService.MONTH_SEPARATE + ", GREATEST(0, " + SBF_COLLECTED + " - ((" + SingleBarServiceFeeService.MONTH_TOTAL
-            + ") - " + SingleBarServiceFeeService.MONTH_SEPARATE + "))) FROM " + SingleBarServiceFeeService.MONTH_TOTAL_FROM
+            """ + SingleBarServiceFeeService.MONTH_SEPARATE + ", GREATEST(0, " + SBF_COLLECTED + " - ((" + SingleBarServiceFeeService.MONTH_TOTAL
+            + ") - " + SingleBarServiceFeeService.MONTH_SEPARATE + ")), 0, NULL, 0, NULL, 0, NULL, m.bar_merchant_id FROM "
+            + SingleBarServiceFeeService.MONTH_TOTAL_FROM
             + " WHERE m.ar_ap_item_id IS NOT NULL AND " + SingleBarServiceFeeService.MONTH_SEPARATE + " > 0 " + """
             UNION ALL
             SELECT 'trf:' || md5(concat(a.project_id, '|', a.merchant_id, '|', date_trunc('month', a.due_date::timestamp))), 'inventory_transfer',
                    a.project_id, date_trunc('month', a.due_date::timestamp)::date, NULL, NULL,
                    (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = a.merchant_id), a.merchant_id,
-                   SUM(a.amount_cent)
+                   SUM(a.amount_cent), SUM(a.paid_amount_cent), 0, NULL, 0, NULL, 0, NULL, a.merchant_id
               FROM ar_ap_items a
              WHERE a.source_type = 'inventory_transfer' AND a.direction = 'payable'
                AND a.counterparty_id IN (SELECT id FROM supply_entities)
@@ -108,7 +257,7 @@ public class JdbcLedgerInvoiceRepository {
                    COALESCE(a.project_id, o.project_id), date_trunc('month', a.due_date::timestamp)::date,
                    (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = a.counterparty_id), NULL,
                    (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = a.merchant_id), a.merchant_id,
-                   SUM(a.amount_cent)
+                   SUM(a.amount_cent), SUM(a.paid_amount_cent), 0, NULL, 0, NULL, 0, NULL, a.merchant_id
               FROM ar_ap_items a
               LEFT JOIN inventory_transfer_orders o ON o.id = a.source_id
              WHERE a.source_type = 'inventory_transfer' AND a.direction = 'payable'
@@ -119,45 +268,83 @@ public class JdbcLedgerInvoiceRepository {
             SELECT 'stf:' || md5(concat(a.source_type, '|', a.merchant_id, '|', a.counterparty_id, '|', a.accounting_period)), a.source_type,
                    MAX(a.project_id), to_date(a.accounting_period || '-01', 'YYYY-MM-DD'), a.counterparty_id, NULL,
                    (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = a.merchant_id), a.merchant_id,
-                   SUM(CASE WHEN a.direction = 'payable' THEN a.amount_cent ELSE -a.amount_cent END)
+                   SUM(CASE WHEN a.direction = 'payable' THEN a.amount_cent ELSE -a.amount_cent END),
+                   SUM(CASE WHEN a.direction = 'payable' THEN a.paid_amount_cent ELSE 0 END), 0, NULL,
+                   SUM(CASE WHEN a.direction = 'receivable' THEN a.amount_cent ELSE 0 END),
+            """ + "       string_agg(DISTINCT CASE WHEN a.direction = 'receivable' THEN " + CREATED_AT + " END, ','), 0, NULL, a.merchant_id" + """
+
               FROM ar_ap_items a
              WHERE a.source_type IN ('dispatch_commission_transfer', 'bar_payroll_transfer')
                AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
              GROUP BY a.source_type, a.merchant_id, a.counterparty_id, a.accounting_period
             UNION ALL
             SELECT 'pcc:' || pm.id, 'parking_credit_cost', pm.project_id, pm.cost_month, pm.receiver_entity_id, NULL,
-                   pm.bearer_entity_id, pm.merchant_id, pm.amount_cent
+                   pm.bearer_entity_id, pm.merchant_id,
+            """ + "       (SELECT COALESCE(SUM(i.amount_cent), 0) FROM ar_ap_items i WHERE " + PCC_RECEIVABLES + "),"
+            + " (SELECT COALESCE(SUM(i.paid_amount_cent), 0) FROM ar_ap_items i WHERE " + PCC_RECEIVABLES + ")"
+            + " - (SELECT COALESCE(SUM(f.refund_amount_cent), 0)" + REFUNDS_FROM + PCC_RECEIVABLES + "), 0, NULL, 0, NULL,"
+            + " (SELECT COALESCE(SUM(f.refund_amount_cent), 0)" + REFUNDS_FROM + PCC_RECEIVABLES + "),"
+            + " (SELECT string_agg(DISTINCT " + REFUND_AT + ", ',')" + REFUNDS_FROM + PCC_RECEIVABLES + "), pm.merchant_id" + """
+
               FROM parking_credit_cost_months pm
             UNION ALL
-            SELECT 'gcc:' || md5(concat(a.project_id, '|', a.counterparty_id, '|', a.accounting_period)), 'general_card_consume', a.project_id,
-                   to_date(a.accounting_period || '-01', 'YYYY-MM-DD'),
-                   CASE WHEN m.id IS NULL THEN a.counterparty_id ELSE COALESCE(m.settlement_entity_id, m.business_entity_id) END, m.merchant_name,
-                   NULL, NULL, SUM(CASE WHEN a.direction = 'payable' THEN a.amount_cent ELSE -a.amount_cent END)
-              FROM ar_ap_items a
-              LEFT JOIN merchants m ON m.id = a.counterparty_id
-             WHERE a.source_type = 'general_card_consume'
-               AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
-             GROUP BY a.project_id, a.counterparty_id, a.accounting_period, m.id, m.settlement_entity_id, m.business_entity_id, m.merchant_name
+            SELECT 'gcc:' || md5(concat(x.project_id, '|', x.counterparty_id, '|', x.period)), 'general_card_consume', x.project_id,
+                   to_date(x.period || '-01', 'YYYY-MM-DD'),
+                   CASE WHEN m.id IS NULL THEN x.counterparty_id ELSE COALESCE(m.settlement_entity_id, m.business_entity_id) END, m.merchant_name,
+                   NULL, NULL, SUM(x.book), SUM(x.paid), 0, NULL, SUM(x.cut), string_agg(DISTINCT x.cut_month, ','), 0, NULL, NULL
+              FROM (SELECT a.project_id, a.counterparty_id, a.accounting_period AS period, a.amount_cent AS book, a.paid_amount_cent AS paid,
+                           0::bigint AS cut, NULL::varchar AS cut_month
+                      FROM ar_ap_items a
+                     WHERE a.source_type = 'general_card_consume' AND a.direction = 'payable'
+                       AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
+                    UNION ALL
+                    SELECT a.project_id, a.counterparty_id, COALESCE(o.accounting_period, a.accounting_period), COALESCE(l.amount_cent, -a.amount_cent),
+                           0, -COALESCE(l.amount_cent, -a.amount_cent), a.accounting_period
+                      FROM ar_ap_items a
+                      LEFT JOIN general_card_consume_lines l ON l.ar_ap_item_id = a.id
+                      LEFT JOIN customer_stored_value_transactions t ON t.id = l.txn_id
+                      LEFT JOIN general_card_consume_lines ol ON ol.txn_id = t.original_txn_id
+                      LEFT JOIN ar_ap_items o ON o.id = ol.ar_ap_item_id
+                     WHERE a.source_type = 'general_card_consume' AND a.direction = 'receivable'
+                       AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)) x
+              LEFT JOIN merchants m ON m.id = x.counterparty_id
+             GROUP BY x.project_id, x.counterparty_id, x.period, m.id, m.settlement_entity_id, m.business_entity_id, m.merchant_name
             UNION ALL
-            SELECT 'pds:' || md5(concat(a.counterparty_id, '|', a.accounting_period)), 'pass_drink_settlement', MAX(a.project_id),
-                   to_date(a.accounting_period || '-01', 'YYYY-MM-DD'),
-                   (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = a.counterparty_id), NULL,
-                   NULL, NULL, SUM(CASE WHEN a.direction = 'payable' THEN a.amount_cent ELSE -a.amount_cent END)
-            """ + "       - " + InternalPriceRetroAmounts.collected(InternalPriceRetroRecalculator.DRINK, "a.counterparty_id", "a.accounting_period", "")
-            + """
+            SELECT 'pds:' || md5(concat(x.counterparty_id, '|', x.period)), 'pass_drink_settlement', MAX(x.project_id),
+                   to_date(x.period || '-01', 'YYYY-MM-DD'),
+                   (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = x.counterparty_id), NULL,
+                   NULL, NULL,
+            """ + "       SUM(x.book) - " + InternalPriceRetroAmounts.collected(InternalPriceRetroRecalculator.DRINK, "x.counterparty_id", "x.period", "")
+            + ", SUM(x.paid), " + InternalPriceRetroAmounts.collected(InternalPriceRetroRecalculator.DRINK, "x.counterparty_id", "x.period", "")
+            + ", " + InternalPriceRetroAmounts.collectedMonths(InternalPriceRetroRecalculator.DRINK, "x.counterparty_id", "x.period", "")
+            + ", SUM(x.cut), string_agg(DISTINCT x.cut_month, ','), 0, NULL, NULL" + """
 
-              FROM ar_ap_items a
-             WHERE a.source_type = 'pass_drink_settlement'
-               AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
-             GROUP BY a.counterparty_id, a.accounting_period
+              FROM (SELECT a.counterparty_id, a.project_id, a.accounting_period AS period, a.amount_cent AS book, a.paid_amount_cent AS paid,
+                           0::bigint AS cut, NULL::varchar AS cut_month
+                      FROM ar_ap_items a
+                     WHERE a.source_type = 'pass_drink_settlement' AND a.direction = 'payable'
+                       AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
+                    UNION ALL
+                    SELECT a.counterparty_id, a.project_id,
+                           COALESCE((SELECT MIN(p.accounting_period) FROM ar_ap_items p WHERE p.direction = 'payable'
+                                        AND p.source_type = 'pass_drink_settlement' AND p.source_id = a.source_id AND p.origin_item_id IS NULL),
+                                    a.accounting_period),
+                           -a.amount_cent, 0, a.amount_cent, a.accounting_period
+                      FROM ar_ap_items a
+                     WHERE a.source_type = 'pass_drink_settlement' AND a.direction = 'receivable'
+                       AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)) x
+             GROUP BY x.counterparty_id, x.period
             UNION ALL
             SELECT 'cpf:' || md5(concat(a.project_id, '|', a.counterparty_id, '|', f.bearer_company_id, '|', p.accounting_period)),
                    'compensation_fulfillment', a.project_id, to_date(p.accounting_period || '-01', 'YYYY-MM-DD'),
                    (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = a.counterparty_id), NULL,
                    f.bearer_company_id, NULL, SUM(CASE WHEN a.direction = 'payable' THEN a.amount_cent ELSE -a.amount_cent END)
-            """ + "       - " + InternalPriceRetroAmounts.collected(InternalPriceRetroRecalculator.COMPENSATION, "a.counterparty_id", "p.accounting_period",
-                    " AND ri.project_id = a.project_id AND EXISTS (SELECT 1 FROM amusement_compensation_fulfillments rf WHERE rf.id = ri.document_id"
-                    + " AND rf.bearer_company_id = f.bearer_company_id)") + """
+            """ + "       - " + CPF_COLLECTED + ", SUM(CASE WHEN a.direction = 'payable' THEN a.paid_amount_cent ELSE 0 END), " + CPF_COLLECTED + ", "
+            + CPF_COLLECTED_MONTHS + ",\n"
+            + "       -SUM(CASE WHEN a.direction = 'payable' AND a.origin_item_id IS NULL THEN 0 WHEN a.direction = 'payable' THEN a.amount_cent"
+            + " ELSE -a.amount_cent END),\n"
+            + "       string_agg(DISTINCT CASE WHEN a.origin_item_id IS NOT NULL OR a.direction = 'receivable' THEN " + CREATED_AT + " END, ','),"
+            + " 0, NULL, a.counterparty_id" + """
 
               FROM ar_ap_items a
               JOIN amusement_compensation_fulfillments f
@@ -168,10 +355,13 @@ public class JdbcLedgerInvoiceRepository {
                AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
              GROUP BY a.project_id, a.counterparty_id, f.bearer_company_id, p.accounting_period
             UNION ALL
+            """ + AMUSEMENT_GROUPS + "UNION ALL\n" + VOUCHER_GROUPS + "UNION ALL\n" + PASS_VOUCHER_GROUPS + """
+            UNION ALL
             SELECT group_key, ledger_source, project_id, period_start, seller_entity_id, seller_name, buyer_entity_id, buyer_merchant_id,
-                   due_cent
+                   due_cent, due_cent, 0, NULL, 0, NULL, 0, NULL, NULL
               FROM (""" + RETRO_GROUPS_SQL + """
                    ) rta
+            ) u
             """;
 
     private static final String OPEN_STATUSES = "('pending','issuing','issued')";

@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -344,8 +344,8 @@ class AuditDataWindowSettlementJdbcIntegrationTests {
         String id = "sii_adws_" + start + "_" + s;
         jdbc.update("""
                 INSERT INTO settlement_invoice_items (id, bill_id, project_id, period_start, period_end, income_type, invoice_item_name,
-                    amount_cent, status)
-                VALUES (?, ?, ?, CAST(? AS date), CAST(? AS date), 'ticket', '综合体验服务费', 10000, 'pending')
+                    amount_cent, status, source_key)
+                VALUES (?, ?, ?, CAST(? AS date), CAST(? AS date), 'ticket', '综合体验服务费', 10000, 'pending', 'ticket_service_fee')
                 """, id, bill(start, end), p1, start, end);
         return id;
     }

@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.41
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.42
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1465 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1470 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2930 | 人工事件矩阵正文未覆盖 2881 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1465 | 人工任务映射正文未逐项覆盖 1459 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 897 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2940 | 人工事件矩阵正文未覆盖 2891 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1470 | 人工任务映射正文未逐项覆盖 1464 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 901 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -261,7 +261,7 @@
 | `finance.deposit.manage` | staff-token | platform | 1 | recordDepositAction | OpenAPI 补充，以本附录为准 |
 | `finance.dividend.manage` | staff-token | platform | 17 | createDividendPlan, updateDividendPlan, computeDividendStatements, confirmDividendLegalAmount, submitDividendStatement, approveDividendStatement, rejectDividendStatement, markDividendStatementPaid, releaseDividendReserve, recordDividendPeriodHold, liftDividendPeriodHold, registerDividendCloseout ... | OpenAPI 补充，以本附录为准 |
 | `finance.dividend.view` | staff-token | merchant, platform | 8 | listDividendPlans, listDividendStatements, getDividendStatement, listDividendReserveReleases, listDividendPeriodHolds, listDividendCloseouts, listDividendTaxRates, listDividendBarLoans | OpenAPI 补充，以本附录为准 |
-| `finance.entity_tax.manage` | staff-token | platform | 4 | declareEntityTax, submitEntityTaxRate, registerEntityTaxPayment, registerEntityTaxAdjustment | OpenAPI 补充，以本附录为准 |
+| `finance.entity_tax.manage` | staff-token | platform | 6 | declareEntityTax, submitEntityTaxRate, registerEntityTaxPayment, registerEntityTaxAdjustment, submitInvoiceSubjectRule, withdrawInvoiceSubjectRule | OpenAPI 补充，以本附录为准 |
 | `finance.entity_tax.view` | staff-token | platform | 3 | listEntityTaxDeclarations, listEntityTaxRates, getEntityTaxProfit | OpenAPI 补充，以本附录为准 |
 | `finance.inventory_variance.post` | staff-token | project-merchant | 1 | postInventoryVariance | OpenAPI 补充，以本附录为准 |
 | `finance.locked_backfill.request` | staff-token | project-entity | 1 | requestArApAdjustment | OpenAPI 补充，以本附录为准 |
@@ -411,8 +411,8 @@
 | `settlement.config.view` | staff-token | platform, project, project-provider | 9 | settlementConfigOverview, settlementConfigListRetroApplications, settlementConfigGetRetroApplication, settlementConfigListRetroServiceFeeTickets, settlementConfigListRetroIncentives, settlementConfigDistributionScheme, listInternalPayDayRules, getSettlementObjectionPeriod, settlementConfigListInternalPriceItems | OpenAPI 补充，以本附录为准 |
 | `settlement.internal_price.submit` | staff-token | provider-self | 1 | settlementConfigUpsertInternalPriceItem | OpenAPI 补充，以本附录为准 |
 | `settlement.invoice.export` | staff-token | project | 1 | exportSettlementInvoiceItems | OpenAPI 补充，以本附录为准 |
-| `settlement.invoice.manage` | staff-token | platform | 2 | generateSettlementInvoiceItems, changeSettlementInvoiceItemStatus | OpenAPI 补充，以本附录为准 |
-| `settlement.invoice.view` | staff-token | project | 2 | listSettlementInvoiceItems, settlementInvoiceSummary | OpenAPI 补充，以本附录为准 |
+| `settlement.invoice.manage` | staff-token | platform | 4 | generateSettlementInvoiceItems, changeSettlementInvoiceItemStatus, requestSettlementInvoiceCorrection, withdrawSettlementInvoiceCorrection | OpenAPI 补充，以本附录为准 |
+| `settlement.invoice.view` | staff-token | platform, project | 3 | listSettlementInvoiceItems, settlementInvoiceSummary, listInvoiceSubjectRules | OpenAPI 补充，以本附录为准 |
 | `staff.attendance.punch` | staff-token | platform, self | 4 | punchStaffAttendance, issueStaffPhoneTimeAnchor, recordStaffPhoneReceipt, getCurrentStaffWorkPhoneContext | OpenAPI 补充，以本附录为准 |
 | `staff.attendance.view` | staff-token | platform | 1 | listStaffAttendance | OpenAPI 补充，以本附录为准 |
 | `staff.device.bind` | device-credential, staff-token | project | 3 | bindStaffDeviceCredential, reportStaffDeviceIntegrity, reportMyStaffDeviceIntegrity | OpenAPI 补充，以本附录为准 |
@@ -2953,6 +2953,16 @@
 | `settlement.internal_pay_day_rule.decision_failed` | failure | `decideInternalPayDayRule` | `POST` | `/api/v1/settlement/internal-pay-days/rules/{rule_id}/decision` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.internal_pay_day_rule.submit_failed` | failure | `submitInternalPayDayRule` | `POST` | `/api/v1/settlement/internal-pay-days/rules` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.internal_pay_day_rule.submitted` | success | `submitInternalPayDayRule` | `POST` | `/api/v1/settlement/internal-pay-days/rules` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.invoice_rule_submit_failed` | failure | `submitInvoiceSubjectRule` | `POST` | `/api/v1/settlement/invoice-rules` | P0-待归类 | `finance.entity_tax.manage` | 接口级事件，以本附录为准 |
+| `settlement.invoice_rule_submitted` | success | `submitInvoiceSubjectRule` | `POST` | `/api/v1/settlement/invoice-rules` | P0-待归类 | `finance.entity_tax.manage` | 接口级事件，以本附录为准 |
+| `settlement.invoice_rule_withdraw_failed` | failure | `withdrawInvoiceSubjectRule` | `POST` | `/api/v1/settlement/invoice-rules/{id}/withdraw` | P0-待归类 | `finance.entity_tax.manage` | 接口级事件，以本附录为准 |
+| `settlement.invoice_rule_withdrawn` | success | `withdrawInvoiceSubjectRule` | `POST` | `/api/v1/settlement/invoice-rules/{id}/withdraw` | P0-待归类 | `finance.entity_tax.manage` | 接口级事件，以本附录为准 |
+| `settlement.invoice_rules_list_failed` | failure | `listInvoiceSubjectRules` | `GET` | `/api/v1/settlement/invoice-rules` | P0-待归类 | `settlement.invoice.view` | 接口级事件，以本附录为准 |
+| `settlement.invoice_rules_listed` | success | `listInvoiceSubjectRules` | `GET` | `/api/v1/settlement/invoice-rules` | P0-待归类 | `settlement.invoice.view` | 接口级事件，以本附录为准 |
+| `settlement.invoice.correction_request_failed` | failure | `requestSettlementInvoiceCorrection` | `POST` | `/api/v1/settlement/invoice-items/{id}/corrections` | P0-待归类 | `settlement.invoice.manage` | 接口级事件，以本附录为准 |
+| `settlement.invoice.correction_requested` | success | `requestSettlementInvoiceCorrection` | `POST` | `/api/v1/settlement/invoice-items/{id}/corrections` | P0-待归类 | `settlement.invoice.manage` | 接口级事件，以本附录为准 |
+| `settlement.invoice.correction_withdraw_failed` | failure | `withdrawSettlementInvoiceCorrection` | `POST` | `/api/v1/settlement/invoice-items/{id}/corrections/withdraw` | P0-待归类 | `settlement.invoice.manage` | 接口级事件，以本附录为准 |
+| `settlement.invoice.correction_withdrawn` | success | `withdrawSettlementInvoiceCorrection` | `POST` | `/api/v1/settlement/invoice-items/{id}/corrections/withdraw` | P0-待归类 | `settlement.invoice.manage` | 接口级事件，以本附录为准 |
 | `settlement.invoice.export_failed` | failure | `exportSettlementInvoiceItems` | `GET` | `/api/v1/settlement/invoice-items/export` | P0-待归类 | `settlement.invoice.export` | 接口级事件，以本附录为准 |
 | `settlement.invoice.exported` | success | `exportSettlementInvoiceItems` | `GET` | `/api/v1/settlement/invoice-items/export` | P0-待归类 | `settlement.invoice.export` | 接口级事件，以本附录为准 |
 | `settlement.invoice.generate_failed` | failure | `generateSettlementInvoiceItems` | `POST` | `/api/v1/settlement/invoice-items/generate` | P0-待归类 | `settlement.invoice.manage` | 接口级事件，以本附录为准 |
@@ -4477,6 +4487,7 @@
 | P0-待归类 | `listFloorPlans` | `GET` | `/api/v1/floor-plans` | 查询 P1/P2 商场平面图 | `floor_plan.view` | `floor_plan.viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listFloorPlanShapes` | `GET` | `/api/v1/floor-plans/{id}/shapes` | 查询平面图正式区域 | `floor_plan.view` | `floor_plan.shape_viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listInternalPayDayRules` | `GET` | `/api/v1/settlement/internal-pay-days/rules` | 查三个付账日与钱路指派规则(含待审与历史版本) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| P0-待归类 | `listInvoiceSubjectRules` | `GET` | `/api/v1/settlement/invoice-rules` | 开票规则（按往来来源：各来源今天生效的版本与全部版本，含待审批、已驳回、已撤回） | `settlement.invoice.view` | `settlement.invoice_rules_listed` / `settlement.invoice_rules_list_failed` | web | operation 级补充 |
 | P0-待归类 | `listLeasingBlacklistExceptions` | `GET` | `/api/v1/leasing/blacklist-exceptions` | 招商黑名单例外放行单清单 | `leasing.lead.manage` | `leasing.blacklist_exception.viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listLeasingBrands` | `GET` | `/api/v1/leasing/brands` | 招商品牌/客户库清单 | `leasing.brand.manage` | `leasing.brand.viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listLeasingFollowUps` | `GET` | `/api/v1/leasing/follow-ups` | 跟进记录(按 ref 查) | `leasing.lead.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4580,6 +4591,7 @@
 | P0-待归类 | `requestDeleteFacilityEquipment` | `POST` | `/api/v1/facility/equipment/{equipment_id}/delete-request` | 申请删除设施设备 | `facility.equipment.manage` | `facility.equipment_delete_requested` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `requestDeleteMerchantServiceWorkOrder` | `POST` | `/api/v1/merchant-service/work-orders/{id}/delete-request` | 申请删除商户服务工单 | `merchant.service_work_order.close` | `merchant_service.work_order.delete_requested` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `requestDeleteServiceCatalogItem` | `POST` | `/api/v1/services/catalog/{id}/delete-request` | 申请删除服务目录项 | `service.catalog.manage` | `service.catalog.delete_requested` / `service.catalog.delete_request_failed` | web | operation 级补充 |
+| P0-待归类 | `requestSettlementInvoiceCorrection` | `POST` | `/api/v1/settlement/invoice-items/{id}/corrections` | 申请改正开票登记（已开票、已红冲行登记的发票号与金额、税额录错；直接上级批准后改正并留痕） | `settlement.invoice.manage` | `settlement.invoice.correction_requested` / `settlement.invoice.correction_request_failed` | web | operation 级补充 |
 | P0-待归类 | `resolveContractDispute` | `POST` | `/api/v1/contracts/settlements/{settlement_id}/resolve-dispute` | 裁决退租争议→回到待结算 | `contract.settlement.dispute.resolve` | `contract.dispute_resolved` / `contract.dispute_resolve_failed` | web | operation 级补充 |
 | P0-待归类 | `resolveMediaPerformanceDispute` | `POST` | `/api/v1/settlement/media-shows/{id}/fulfillment/dispute/resolve` | 主管裁决履约争议 | `media.performance.dispute.resolve` | `media_fulfillment.dispute_resolved` / `media_fulfillment.dispute_resolve_failed` | web | operation 级补充 |
 | P0-待归类 | `resumeFacilityWorkOrder` | `POST` | `/api/v1/facility/work-orders/{work_order_id}/resume` | 恢复工单 | `facility.work_order.manage` | `facility.work_order_resumed` / `facility.work_order_resume_failed` | web | operation 级补充 |
@@ -4667,6 +4679,7 @@
 | P0-待归类 | `submitDealerPriceCatalog` | `POST` | `/api/v1/dealers/price-catalogs/{id}/submit` | 提交价格目录审批 | `dealer.price_catalog.edit` | `dealer.price_catalog.submitted` / `dealer.price_catalog.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `submitFacilityInspectionRecord` | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/records` | 提交巡检记录 | `facility.inspection.manage` | `facility.inspection_record_submitted` / `facility.inspection_record_submit_failed` | web | operation 级补充 |
 | P0-待归类 | `submitInternalPayDayRule` | `POST` | `/api/v1/settlement/internal-pay-days/rules` | 提交三个付账日或钱路指派规则(待另一人审批) | `settlement.config.manage` | `settlement.internal_pay_day_rule.submitted` / `settlement.internal_pay_day_rule.submit_failed` | web | operation 级补充 |
+| P0-待归类 | `submitInvoiceSubjectRule` | `POST` | `/api/v1/settlement/invoice-rules` | 提交开票规则新版本（按往来来源；存为草案并提交财务、税务、法务审核与最高确认，批准后自生效起始日期起用） | `finance.entity_tax.manage` | `settlement.invoice_rule_submitted` / `settlement.invoice_rule_submit_failed` | web | operation 级补充 |
 | P0-待归类 | `submitMerchantBillDispute` | `POST` | `/api/v1/merchant-billing/bills/{id}/disputes` | 提交账单争议 | `merchant.billing.dispute.submit` | `merchant.billing.dispute.submit` / `merchant.billing.dispute.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `submitMerchantConcessionApplication` | `POST` | `/api/v1/merchant-portal/concession-applications` | 商户专区·提交并确认让利申请 | `merchant.portal.concession.apply` | `merchant_portal.concession_application.submitted` / `merchant_portal.concession_application.submit_failed` | web, merchant_portal, merchant_app | operation 级补充 |
 | P0-待归类 | `submitMerchantPortalSettlementDispute` | `POST` | `/api/v1/merchant-portal/settlements/{settlement_id}/dispute` | 商户专区·结算单异议留言 | `merchant.portal.settlement.dispute` | `merchant_portal.settlement.disputed` / `merchant_portal.settlement.dispute_failed` | web, merchant_portal, merchant_app | operation 级补充 |
@@ -4697,6 +4710,8 @@
 | P0-待归类 | `verifyDealerOrderPayment` | `POST` | `/api/v1/dealers/payments/{id}/verify` | 财务核验到账 | `dealer.order.payment.verify` | `dealer.order.payment_verified` / `dealer.order.payment_verify_failed` | web | operation 级补充 |
 | P0-待归类 | `verifyEnergyReading` | `POST` | `/api/v1/energy/readings/{reading_id}/verification` | 第二人核表并发起真实主管确认 | `energy.reading.manage` | `energy.reading_verification_submitted` / `energy.reading_verification_submitted_failed` | web | operation 级补充 |
 | P0-待归类 | `viewWecomConversationMessages` | `GET` | `/api/v1/compliance/wecom/conversations/{id}/messages` | 分级查看企微会话消息（脱敏/原文，原文需审批+审计） | `wecom.view_raw` | `wecom.raw_viewed` / `wecom.raw_view_failed` | web, mobile_admin | operation 级补充 |
+| P0-待归类 | `withdrawInvoiceSubjectRule` | `POST` | `/api/v1/settlement/invoice-rules/{id}/withdraw` | 撤回审批中的开票规则版本（提交人本人或最高权限；复核单一并撤掉） | `finance.entity_tax.manage` | `settlement.invoice_rule_withdrawn` / `settlement.invoice_rule_withdraw_failed` | web | operation 级补充 |
+| P0-待归类 | `withdrawSettlementInvoiceCorrection` | `POST` | `/api/v1/settlement/invoice-items/{id}/corrections/withdraw` | 撤回该开票行待审批的登记改正申请（申请人本人或最高权限；复核单一并撤掉） | `settlement.invoice.manage` | `settlement.invoice.correction_withdrawn` / `settlement.invoice.correction_withdraw_failed` | web | operation 级补充 |
 | STAFF-员工 | `addStaffCommission` | `POST` | `/api/v1/staff/payroll/commissions` | 提成入台账(手录/系统写入口) | `staff.payroll.manage` | `staff.payroll.commission_added` / `staff.payroll.commission_add_failed` | web | operation 级补充 |
 | STAFF-员工 | `addStaffPayrollAdjustment` | `POST` | `/api/v1/staff/payroll/adjustments` | 发起奖金/处罚复核(必须带事由；HR 会签＋直属领导向上三级通过后入账) | `staff.payroll.manage` | `staff.payroll.adjustment_requested` / `staff.payroll.adjustment_add_failed` | web | operation 级补充 |
 | STAFF-员工 | `assignStaffBusinessHandover` | `POST` | `/api/v1/staff/profiles/{id}/handover` | 将一个真实未结事项交给在岗人员 | `staff.profile.review` | `staff.business_handover.assigned` / `staff.business_handover.assign_failed` | web, staff_work_phone | operation 级补充 |

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -39,6 +39,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 第十八批 DH 段第 395 条 E1P-R7（追-59、追-61、追-63、追-67、追-68、追-139、追-175、追-176、追-179，SP-Q2 类比追-134）：内部结算价追溯差额的下游——
  * 分红与主体收入在执行当期另起一行（送酒不进酒吧分红）、公司成本单列一行、积分兑换券核销进出钱公司成本、开票原组扣待红冲的追溯追收、
  * 原单取数一分不变、结算单审阅页按提供方与原月单列追溯、送酒与零元指定店权益记进通票赠送预扣实付表执行当月的实付调整。旧码没有这些，红。
+ * 第十八批 DN 段第 505 条（追-160「差额等原单一起」）：积分兑换券的追溯追收扣在核销营业月的内部价券原组（pvc），游乐域内结算与内部价券的追溯补付
+ * 付清后进追溯调整组（rta）——这两条在 {@link InternalPriceRetroInvoiceJdbcTests}（prod 档真实登录，R1 意见 7）。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -65,6 +67,7 @@ class InternalPriceRetroDownstream395Tests {
     private Instant day3;
     private YearMonth execMonth;
     private YearMonth origMonth;
+    private int pays;
 
     @BeforeEach
     void seed() throws Exception {
@@ -222,6 +225,7 @@ class InternalPriceRetroDownstream395Tests {
         String a = f.drink(f.bar, wine, 3000, day3);
         String period = origMonth.toString();
         jdbc.update("UPDATE ar_ap_items SET accounting_period = ? WHERE id = ?", period, "arap_ipr_d_" + a);
+        payInFull("arap_ipr_d_" + a);
         String key = jdbc.queryForObject("SELECT 'pds:' || md5(concat(CAST(? AS text), '|', CAST(? AS text)))", String.class, f.bar, period);
         issued(key, 3000);
         assertThat(due(key)).isEqualTo(3000L);
@@ -237,7 +241,8 @@ class InternalPriceRetroDownstream395Tests {
 
     /**
      * ⑤ 补偿 3000→2700（游乐公司决定的补偿）：cpf 组应开 2700；酒吧小吃（指定本店）2000→1600：原月单该店专属直付应开 1600；各冲回后回原额。
-     * 游乐入场与积分兑换券的追收不出组（追-160）。
+     * 第十八批 DN 段第 505 条 505-R1 ⑤（追-160「差额等原单一起」；BSM:1750「开票金额≤已收−已退−已开」）：积分兑换券 8000→7000 的追溯追收扣在核销营业月的
+     * pvc 原组——对店应付没付时应开 0，付清后＝8000 减已执行的追溯追收 1000＝7000。修前没有 pvc 组：取组断言即红。
      */
     @Test
     void invoiceCompensationAndExclusiveAndOthersStayOut() throws Exception {
@@ -245,6 +250,7 @@ class InternalPriceRetroDownstream395Tests {
         String ride = f.item(f.park, "k4_" + s, "碰碰车", 3000);
         String comp = f.compensation(f.park, ride, 3000, f.amusementCo, day3);
         jdbc.update("UPDATE ar_ap_items SET accounting_period = ? WHERE source_type = 'compensation_fulfillment' AND source_id = ?", period, comp);
+        payInFull(jdbc.queryForObject("SELECT payable_item_id FROM amusement_compensation_fulfillments WHERE id = ?", String.class, comp));
         String cpf = jdbc.queryForObject("SELECT 'cpf:' || md5(concat(CAST(? AS text), '|', CAST(? AS text), '|', CAST(? AS text), '|', CAST(? AS text)))",
                 String.class, f.project, f.park, f.amusementCo, period);
         String snack = f.item(f.bar, "k3_" + s, "小吃拼盘", 2000);
@@ -262,14 +268,16 @@ class InternalPriceRetroDownstream395Tests {
         assertThat(due(cpf)).isEqualTo(2700L);
         assertThat(share(bill)).isEqualTo(1600L);
 
-        List<String> before = groups();
         String horse = f.item(f.park, "k5_" + s, "旋转木马", 3000);
         f.amusement(f.park, horse, 3000, f.today.minusDays(3));
         String gift = f.item(f.shop, "k6_" + s, "纪念品", 8000);
-        f.pointsVoucher(f.shop, "k6_" + s, gift, 8000, f.today.minusDays(3), true);
+        String voucher = f.pointsVoucher(f.shop, "k6_" + s, gift, 8000, f.today.minusDays(3), true);
         f.run(f.reprice("k5_" + s, 2500));
         f.run(f.reprice("k6_" + s, 7000));
-        assertThat(groups()).isEqualTo(before);
+        String pvc = pvc(f.shop, f.center, period);
+        assertThat(groups()).as("对店应付没付：应开 0").contains(pvc + "|0");
+        payInFull("arap_ipr_v_" + voucher);
+        assertThat(due(pvc)).as("付清后＝8000 减已执行的追溯追收 1000").isEqualTo(7000L);
 
         reverse(jdbc.queryForObject("SELECT verification_id FROM amusement_compensation_fulfillments WHERE id = ?", String.class, comp));
         reverse(v);
@@ -406,6 +414,23 @@ class InternalPriceRetroDownstream395Tests {
         return incomes.income(entity, month).stream().map(i -> i.incomeType() + "|" + i.amountCent() + "|" + i.source()).toList();
     }
 
+    /**
+     * 第十八批 DN 段第 617 条 617-R1 ④（BSM:1750「开票金额≤已收−已退−已开」；改-6）：台账组应开额按账面与已收取小，先经真实登记付款付清该应付
+     * （POST /api/v1/finance/ar-ap-items/{id}/payments；出款前置已通过的付款确认，夹具），原期望值不变。
+     */
+    private void payInFull(String payableId) throws Exception {
+        com.complex.platform.support.PaymentConfirmationFixture.approvedArAp(jdbc, payableId);
+        long cent = jdbc.queryForObject("SELECT unpaid_amount_cent FROM ar_ap_items WHERE id = ?", Long.class, payableId);
+        // 第十八批 DN 段第 505 条：同一用例可付多笔，经办人与请求编号逐笔不同。
+        int n = ++pays;
+        RequestPostProcessor finance = new StaffRequestFixture(jdbc).staff("usr_ipr_pay_" + n + "_" + s, "platform_admin", null, null,
+                "finance.payment.register", "finance.ar_ap.view");
+        mockMvc.perform(post("/api/v1/finance/ar-ap-items/" + payableId + "/payments").with(finance).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"ipr-pay-" + n + "-" + s + "\",\"amount_cent\":" + cent
+                                + ",\"payment_method\":\"bank_transfer\",\"bank_flow_ref\":\"FLOW-IPR-" + n + "-" + s + "\"}"))
+                .andExpect(status().isOk());
+    }
+
     /** 原月该台账组已开票（占额）。 */
     private void issued(String groupKey, long cent) {
         jdbc.update("INSERT INTO settlement_invoice_items (id, project_id, period_start, period_end, income_type, subject_name, invoice_item_name,"
@@ -426,6 +451,12 @@ class InternalPriceRetroDownstream395Tests {
     private long share(String bill) {
         return invoices.listMerchantShares(bill).stream().filter(x -> x.settlementItemId().equals("si_ipr_" + s)).findFirst().orElseThrow()
                 .finalAmountCent();
+    }
+
+    /** 第十八批 DN 段第 505 条：内部价券核销原组的组键（综合体、店、出钱公司、核销营业月）。 */
+    private String pvc(String merchant, String payer, String period) {
+        return jdbc.queryForObject("SELECT 'pvc:' || md5(concat(CAST(? AS text), '|', CAST(? AS text), '|', CAST(? AS text), '|', CAST(? AS text)))",
+                String.class, f.project, merchant, payer, period);
     }
 
     /** 本综合体各台账来源月度组「组键|应开额」。 */

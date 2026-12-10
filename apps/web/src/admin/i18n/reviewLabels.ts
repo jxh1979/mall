@@ -1,4 +1,4 @@
-// 文件版本：V0.21
+// 文件版本：V0.22
 // 第十八批 I 段第 87 条（PGM:287「界面全中文（所有终端零英文）」）：主管复核的动作码、对象码、档位码与证据类型中文名，
 // 主管复核页与审批链页（ADM-GOV-009）共用（展示层翻译，提交仍原码）。原表与 formatReviewValue 自 SupervisorReviewPage.tsx 搬入。
 import { formatBusinessStatus } from "./statusLabels";
@@ -125,6 +125,10 @@ export const REVIEW_LABELS: Record<string, string> = {
   "finance.dividend.closeout.verify": "酒吧关停结算核实", dividend_closeout: "酒吧关停结算",
   // 第十八批 AX 段第 271 条 271-R1（BSM:1776「调整须经财务、税务、法务三审并由顶层平台公司最终确认」）：分红代扣税率版本同走税费三审与最高确认。
   dividend_tax_rate: "分红代扣税率",
+  // 第十八批 DN 段第 694 条 694-R2（BSM:1760「所有税费规则和税费调整均须经过财务审核、税务审核、法务审核，再由顶层平台公司的老板最终确认后生效」）：开票规则版本同走税费三审与最高确认。
+  invoice_subject_rule: "开票规则版本",
+  // 第十八批 DN 段第 696 条（控制席判定第 4 点，JDN2-36；规矩 53、14）：开票登记录错的改正，申请人的直接上级复核。
+  "settlement.invoice.registration_correction": "改正开票登记", settlement_invoice_correction: "开票登记改正申请",
 };
 
 export function formatReviewValue(value?: string | null) {

@@ -61,6 +61,16 @@ public class InternalPriceRetroAmounts {
                 + " AND to_char(ri.business_date, 'YYYY-MM') = " + month + extra + ")";
     }
 
+    /**
+     * 第十八批 DN 段第 533 条 533-R1（追-63「待红冲 1,450 元，对应 11 月单」；ENUM:187「钱账统一按营业日归集」；JDN2-10）：同 {@link #collected} 那几笔追溯追收的
+     * 执行月（追收台账行 adjustment_ref 的会计期间，已是营业月），逗号分隔、去重；没有为空。供已超开说明写「{执行月}追溯应退」。
+     */
+    static String collectedMonths(String documentType, String merchant, String month, String extra) {
+        return "(SELECT string_agg(DISTINCT rx.accounting_period, ',') FROM settlement_config_retro_items ri JOIN ar_ap_items rx ON rx.id = ri.adjustment_ref"
+                + " WHERE " + LIVE_COLLECT + " AND ri.document_type = '" + documentType + "' AND ri.merchant_id = " + merchant
+                + " AND to_char(ri.business_date, 'YYYY-MM') = " + month + extra + ")";
+    }
+
     /** 预扣实付表只收送酒与零元指定店权益（同 JdbcSettlementBillRepository.aggregateGiftPaid 的原单口径）。 */
     private static final String GIFT_TYPES = " AND (i.document_type = 'pass_gift_drink_verification' OR (i.document_type = 'pass_exclusive_verification'"
             + " AND EXISTS (SELECT 1 FROM settlement_transactions st WHERE st.transaction_no = 'ST-VS-' || i.document_id AND st.domain_share_cent IS NULL)))";

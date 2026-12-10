@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.common.api.ApiException;
 import java.sql.Timestamp;
@@ -1198,7 +1198,8 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                             rs.getString("beneficiary_entity_id"), rs.getString("beneficiary_entity_name"),
                             rs.getLong("gross_revenue_cent"), rs.getLong("channel_fee_cent"), rs.getLong("route_fee_cent"),
                             rs.getLong("comp_service_fee_cent"), rs.getLong("gift_cost_cent"), rs.getLong("gift_actual_paid_cent"),
-                            net, rs.getLong("inter_entity_net_cent"), rs.getLong("unverified_net_cent"), internal,
+                            net, rs.getLong("inter_entity_net_cent"), rs.getLong("recovery_net_cent"), rs.getLong("unverified_net_cent"),
+                            internal,
                             internal == 0L ? null : net - internal);
                 });
     }
@@ -1476,12 +1477,14 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
 
     /**
      * 第十八批 AI 段 237-R2：审阅明细的业态份额行。interEntityNetCent＝域间份额（237-R1），unverifiedNetCent＝到期未核销归属（214-R2），
+     * recoveryNetCent＝撤销追收（214-R1：原月已过账后撤销、在本月追回的域间份额，负；第十八批 DN 段 503-R1 起列进审阅明细，追-67），
      * differenceCent＝净份额−按内部结算价直付额（ENUM:53 责任主体承担（负）或所得（正）的差额；无直付的行为空）。
      */
     public record FormatShareView(String businessFormat, String beneficiaryKind, String beneficiaryEntityId,
                                   String beneficiaryEntityName, long grossRevenueCent, long channelFeeCent, long routeFeeCent,
                                   long compServiceFeeCent, long giftCostCent, long giftActualPaidCent, long netRevenueCent,
-                                  long interEntityNetCent, long unverifiedNetCent, long internalSettledCent, Long differenceCent) {
+                                  long interEntityNetCent, long recoveryNetCent, long unverifiedNetCent, long internalSettledCent,
+                                  Long differenceCent) {
     }
 
     /** 第十八批 AI 段 237-R2：审阅明细的域内分配行（settlement_items 一行连商户名与业态）。 */

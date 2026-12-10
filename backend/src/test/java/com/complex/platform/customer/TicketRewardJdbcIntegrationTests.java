@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -405,7 +405,8 @@ class TicketRewardJdbcIntegrationTests {
         String item=node.path("id").asText();
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/settlement/invoice-items/"+item+"/status")
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"issued\",\"invoice_no\":\"FP-POINTS-001\",\"remark\":\"第三方平台已开具\"}")
+                        .content("{\"status\":\"issued\",\"invoice_no\":\"FP-POINTS-001\",\"remark\":\"第三方平台已开具\",\"actual_amount_cent\":"
+                                +node.path("amount_cent").asLong()+",\"actual_tax_cent\":0}")
                         .header("X-Terminal-Type","web").with(who))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
         assertThat(jdbc.queryForObject("SELECT status||'|'||invoice_no FROM settlement_invoice_items WHERE id=?",String.class,item)).isEqualTo("issued|FP-POINTS-001");

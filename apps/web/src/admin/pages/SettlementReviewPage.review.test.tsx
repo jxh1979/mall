@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SettlementReviewPage } from "./SettlementReviewPage";
@@ -104,6 +104,17 @@ describe("SettlementReviewPage 结算单审阅明细", () => {
     expect(screen.getByTestId("settlement-provider-gift-bar1").textContent).toBe("8.00");
     expect(screen.getByTestId("settlement-provider-paid-rest1").textContent).toBe("20.00");
     expect(screen.getByTestId("settlement-provider-free-rest1").textContent).toBe("20.00");
+  });
+
+  // 第十八批 DN 段第 503 条 503-R1（BSM 第 1754 行；追-67「撤销追收没列的旧缺口登记」）：经营域份额表在域间份额后列撤销追收，缺该键显示 0.00。
+  it("经营域份额表列出撤销追收（元），缺该键显示 0.00", async () => {
+    renderPage({ ...REVIEW, domainShares: [REVIEW.domainShares[0], { ...REVIEW.domainShares[1], recoveryNetCent: -12345 }] });
+    await openReview();
+
+    await waitFor(() => expect(screen.queryByTestId("settlement-share-recovery-amusement")).not.toBeNull());
+    expect(screen.getByTestId("settlement-share-recovery-amusement").textContent).toBe("-123.45");
+    expect(screen.getByTestId("settlement-share-recovery-catering").textContent).toBe("0.00");
+    expect(screen.getByTestId("settlement-review-domain-shares").textContent).toContain("撤销追收（元）");
   });
 
   it("本单没有份额、分配与内部结算价权益时逐表提示", async () => {

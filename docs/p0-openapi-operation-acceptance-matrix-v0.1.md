@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.41
+# P0 OpenAPI Operation 验收矩阵 V1.42
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1465 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1470 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1230,6 +1230,11 @@
 | settlement | `GET` | `/api/v1/settlement/invoice-items/export` | `exportSettlementInvoiceItems` | 导出开票清单（带密码 PDF） | `-` | `settlement.invoice.export` | `staff-token` | `project` | web | 否 | `settlement.invoice.exported` | `settlement.invoice.export_failed` |
 | settlement | `POST` | `/api/v1/settlement/invoice-items/generate` | `generateSettlementInvoiceItems` | 按结算单生成开票清单 | `-` | `settlement.invoice.manage` | `staff-token` | `platform` | web | 否 | `settlement.invoice.generated` | `settlement.invoice.generate_failed` |
 | settlement | `POST` | `/api/v1/settlement/invoice-items/{id}/status` | `changeSettlementInvoiceItemStatus` | 流转开票状态 | `object` | `settlement.invoice.manage` | `staff-token` | `platform` | web | 否 | `settlement.invoice.status_changed` | `settlement.invoice.status_change_failed` |
+| settlement | `POST` | `/api/v1/settlement/invoice-items/{id}/corrections` | `requestSettlementInvoiceCorrection` | 申请改正开票登记（已开票、已红冲行登记的发票号与金额、税额录错；直接上级批准后改正并留痕） | `SettlementInvoiceCorrectionRequest` | `settlement.invoice.manage` | `staff-token` | `platform` | web | 是 | `settlement.invoice.correction_requested` | `settlement.invoice.correction_request_failed` |
+| settlement | `POST` | `/api/v1/settlement/invoice-items/{id}/corrections/withdraw` | `withdrawSettlementInvoiceCorrection` | 撤回该开票行待审批的登记改正申请（申请人本人或最高权限；复核单一并撤掉） | `SettlementInvoiceCorrectionWithdrawRequest` | `settlement.invoice.manage` | `staff-token` | `platform` | web | 是 | `settlement.invoice.correction_withdrawn` | `settlement.invoice.correction_withdraw_failed` |
+| settlement | `GET` | `/api/v1/settlement/invoice-rules` | `listInvoiceSubjectRules` | 开票规则（按往来来源：各来源今天生效的版本与全部版本，含待审批、已驳回、已撤回） | `-` | `settlement.invoice.view` | `staff-token` | `platform` | web | 否 | `settlement.invoice_rules_listed` | `settlement.invoice_rules_list_failed` |
+| settlement | `POST` | `/api/v1/settlement/invoice-rules` | `submitInvoiceSubjectRule` | 提交开票规则新版本（按往来来源；存为草案并提交财务、税务、法务审核与最高确认，批准后自生效起始日期起用） | `InvoiceSubjectRuleRequest` | `finance.entity_tax.manage` | `staff-token` | `platform` | web | 是 | `settlement.invoice_rule_submitted` | `settlement.invoice_rule_submit_failed` |
+| settlement | `POST` | `/api/v1/settlement/invoice-rules/{id}/withdraw` | `withdrawInvoiceSubjectRule` | 撤回审批中的开票规则版本（提交人本人或最高权限；复核单一并撤掉） | `InvoiceSubjectRuleWithdrawRequest` | `finance.entity_tax.manage` | `staff-token` | `platform` | web | 是 | `settlement.invoice_rule_withdrawn` | `settlement.invoice_rule_withdraw_failed` |
 | ticketing | `GET` | `/api/v1/ticketing/ticket-types/{id}/price-check` | `ticketTypePriceCheck` | 票种定价核算（系统算出售价 vs 填的售价） | `-` | `ticket.product.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | ticketing | `PUT` | `/api/v1/ticketing/ticket-types/{id}/pricing` | `updateTicketTypePricing` | 改票种售价／折扣（凑整误差闸） | `TicketTypePricingRequest` | `ticket.product.manage` | `staff-token` | `project` | web | 是 | `ticket_product.pricing_changed` | `ticket_product.pricing_change_failed` |
 | settlement | `GET` | `/api/v1/settlement/internal-pay-days/rules` | `listInternalPayDayRules` | 查三个付账日与钱路指派规则(含待审与历史版本) | `-` | `settlement.config.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |

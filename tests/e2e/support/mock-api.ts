@@ -1,4 +1,4 @@
-// 文件版本：V0.23
+// 文件版本：V0.24
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -345,7 +345,9 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
       { window_key: "inventory.saved_bottle", days: 7, description: "存酒临期提醒提前天数" },
       { window_key: "leasing.lead_follow_up", days: 3, description: "招商线索未跟进提醒天数" },
     ],
-    "/api/v1/settlement/invoice-items/summary": { subjects: [], rules: [], over_issued: [] },
+    // 第十八批 DN 段 694-R3：开票规则改由 GET /api/v1/settlement/invoice-rules 单独读（listInvoiceSubjectRules），汇总不再带规则。
+    "/api/v1/settlement/invoice-items/summary": { subjects: [], over_issued: [] },
+    "/api/v1/settlement/invoice-rules": { sources: [], versions: [] },
     // 第十八批 Y 段第 183 条 183-R2：总控驾驶舱「结算待确认」取演出结算挂起待确认条数。
     "/api/v1/settlement/media-shows/pending-settlement-count": { pending_count: 0 },
     "/api/v1/settlement/invoice-items": { items: [], page: 1, page_size: 200, total: 0 },

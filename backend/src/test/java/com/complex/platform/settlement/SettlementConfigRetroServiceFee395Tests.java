@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -804,6 +804,7 @@ class SettlementConfigRetroServiceFee395Tests {
         jdbc.update("UPDATE comprehensive_service_fee_configs SET fee_bps = 1000 WHERE id = ?", oldCfg);
         sell(2, 140_000L, sold(10, 12));
         postMonth();
+        pay(only(items("receivable")).get("id").toString(), 14_000L); // 第十八批 DN 段 617-R2：原账单按已收出，先收齐（期望值不变）
         issued("sbf:", 14_000L);
 
         approved(switchTo(500, null, null, EFFECTIVE), FROM, null);
@@ -813,7 +814,10 @@ class SettlementConfigRetroServiceFee395Tests {
         assertThat(overIssued()).containsExactly("sbf:|7000|7000");
     }
 
-    /** 没出账合进月账单 16800（执行月晚于计费月）：sbf 组 10000；sbfr 组期间＝执行月首日，没收为 0，收齐 16800 后 6800。 */
+    /**
+     * 没出账合进月账单 16800（执行月晚于计费月）：sbfr 组期间＝执行月首日；第十八批 DN 段第 617 条 617-R2（改-6「内部往来各类改成与积分月账单同口径」；
+     * BSM:1750）起 sbf 组也按已收——没收时两组都为 0，收齐 16800 后 sbf 10000、sbfr 6800。
+     */
     @Test
     void invoiceOpenMonthCombined() throws Exception {
         jdbc.update("UPDATE comprehensive_service_fee_configs SET fee_bps = 1000, monthly_cap_amount_cent = 10000 WHERE id = ?", oldCfg);
@@ -822,11 +826,12 @@ class SettlementConfigRetroServiceFee395Tests {
         postMonth();
         YearMonth exec = fees.businessMonth(f.project, bar, Instant.now());
 
-        assertThat(groupDue("sbf:")).isEqualTo(10_000L);
+        assertThat(groupDue("sbf:")).isZero();
         assertThat(groupDue("sbfr:")).isZero();
         assertThat(jdbc.queryForObject("SELECT g.period_start FROM (" + JdbcLedgerInvoiceRepository.GROUPS_SQL + ") g WHERE g.group_key = ?",
                 LocalDate.class, "sbfr:" + monthId())).isEqualTo(exec.atDay(1));
         pay(only(items("receivable")).get("id").toString(), 16_800L);
+        assertThat(groupDue("sbf:")).isEqualTo(10_000L);
         assertThat(groupDue("sbfr:")).isEqualTo(6_800L);
     }
 

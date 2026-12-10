@@ -119,13 +119,7 @@ class SettlementInvoiceListJdbcIntegrationTests {
         assertThat(platform.amountCent()).isEqualTo(COMP_SERVICE_FEE);
         assertThat(platform.vatAmountCent()).isEqualTo(566L);
         assertThat(summary.overIssued()).isEmpty();
-
-        // 营销成本永不进对外清单(底稿 23 第 11 行);通票赠送权益兑付「不开票」规则自第 402 条起停用(V760;BSM:1803),免费酒水按台账来源月度组开票
-        assertThat(summary.rules()).noneMatch(r -> "giveaway_transfer".equals(r.incomeType()));
-        assertThat(summary.rules()).anySatisfy(r -> {
-            assertThat(r.incomeType()).isEqualTo("marketing");
-            assertThat(r.invoiceable()).isFalse();
-        });
+        // 第十八批 DN 段 694-R2：开票规则改由 GET /api/v1/settlement/invoice-rules 取，见 InvoiceSubjectRuleJdbcTests.migratedRulesListedPerSource。
     }
 
     // ------------------------------------------------------------------
@@ -144,7 +138,7 @@ class SettlementInvoiceListJdbcIntegrationTests {
     void refundedBillDoesNotIssueMoreAndIsReportedAsOverIssued() {
         service.generateForBill(BILL, "tester");
         String ticketItemId = ticketItemId();
-        service.changeStatus(ticketItemId, "issued", "INV-0001", null, "tester");
+        service.changeStatus(ticketItemId, issued("INV-0001"), "tester");
 
         // 退款后月结重跑把综合服务费下调到 4000(已开 10000 > 应开 4000)
         jdbcTemplate.update("UPDATE settlement_bills SET comp_service_fee_exclusive_cent = 4000 WHERE id = ?", BILL);
@@ -162,11 +156,11 @@ class SettlementInvoiceListJdbcIntegrationTests {
     void reverseThenReissueMatchesTheReducedAmount() {
         service.generateForBill(BILL, "tester");
         String ticketItemId = ticketItemId();
-        service.changeStatus(ticketItemId, "issued", "INV-0001", null, "tester");
+        service.changeStatus(ticketItemId, issued("INV-0001"), "tester");
         jdbcTemplate.update("UPDATE settlement_bills SET comp_service_fee_exclusive_cent = 4000 WHERE id = ?", BILL);
 
         // 先红冲(释放已开额度)
-        service.changeStatus(ticketItemId, "reversed", null, "退款后红冲", "tester");
+        service.changeStatus(ticketItemId, reversed("退款后红冲"), "tester");
         // 再重开:新条目金额 = 下调后的应开额
         assertThat(service.generateForBill(BILL, "tester")).isEqualTo(1);
 
@@ -194,14 +188,14 @@ class SettlementInvoiceListJdbcIntegrationTests {
         service.generateForBill(BILL, "tester");
         String ticketItemId = ticketItemId();
         // 待开票不能直接红冲(没开出去的票没什么可冲,只能作废)
-        assertThatThrownBy(() -> service.changeStatus(ticketItemId, "reversed", null, null, "tester"))
+        assertThatThrownBy(() -> service.changeStatus(ticketItemId, reversed(null), "tester"))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("不可从「待开票」流转到「已红冲」");
 
-        service.changeStatus(ticketItemId, "issued", "INV-0002", null, "tester");
-        service.changeStatus(ticketItemId, "reversed", null, "红冲", "tester");
+        service.changeStatus(ticketItemId, issued("INV-0002"), "tester");
+        service.changeStatus(ticketItemId, reversed("红冲"), "tester");
         // 已红冲是终态
-        assertThatThrownBy(() -> service.changeStatus(ticketItemId, "issued", null, null, "tester"))
+        assertThatThrownBy(() -> service.changeStatus(ticketItemId, issued(null), "tester"))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("不可从「已红冲」流转到「已开票」");
     }
@@ -209,6 +203,16 @@ class SettlementInvoiceListJdbcIntegrationTests {
     // ------------------------------------------------------------------
     // 夹具
     // ------------------------------------------------------------------
+
+    /** 第十八批 DN 段 696-R1：登记已开票带开票平台开出的实际开票金额与税额（必填）。 */
+    private static SettlementInvoiceService.StatusChangeRequest issued(String invoiceNo) {
+        return new SettlementInvoiceService.StatusChangeRequest("issued", invoiceNo, null, COMP_SERVICE_FEE, 566L, null, null, null);
+    }
+
+    /** 696-R1：登记已红冲带红字发票号、红冲金额与税额（必填，红字票为负数）。 */
+    private static SettlementInvoiceService.StatusChangeRequest reversed(String remark) {
+        return new SettlementInvoiceService.StatusChangeRequest("reversed", null, remark, null, null, "RED-0001", -COMP_SERVICE_FEE, -566L);
+    }
 
     private String ticketItemId() {
         return jdbcTemplate.queryForObject(

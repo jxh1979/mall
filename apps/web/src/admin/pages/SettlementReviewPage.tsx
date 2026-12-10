@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -92,6 +92,8 @@ type DomainShareRow = {
   businessFormat: string; beneficiaryKind: string; beneficiaryEntityId: string | null; beneficiaryEntityName: string | null;
   grossRevenueCent: number; channelFeeCent: number; routeFeeCent: number; compServiceFeeCent: number; giftCostCent: number;
   giftActualPaidCent: number; netRevenueCent: number; interEntityNetCent: number; unverifiedNetCent: number;
+  // 第十八批 DN 段 503-R1（追-67）：撤销追收——原月已过账后撤销、在本月追回的域间份额（负）。
+  recoveryNetCent?: number | null;
   internalSettledCent: number; differenceCent: number | null;
 };
 type AllocationRow = {
@@ -333,7 +335,7 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
                     {review.data.domainShares.length === 0 ? <p className="admin-muted-action">本单没有经营域份额</p> : (
                       <div className="admin-table-scroll">
                         <table className="admin-table" data-testid="settlement-review-domain-shares">
-                          <thead><tr><th>经营域</th><th>责任主体</th><th>毛额（元）</th><th>第三方渠道费用（元）</th><th>通路费（元）</th><th>门票综合服务费（元）</th><th>赠送权益预估成本（元）</th><th>赠付实付（元）</th><th>业态净份额（元）</th><th>域间份额（元）</th><th>到期未核销归属（元）</th><th>内部结算价直付（元）</th><th>责任主体承担的差额（元）</th><th>追溯调整（元）</th><th>到期追溯调整（元）</th></tr></thead>
+                          <thead><tr><th>经营域</th><th>责任主体</th><th>毛额（元）</th><th>第三方渠道费用（元）</th><th>通路费（元）</th><th>门票综合服务费（元）</th><th>赠送权益预估成本（元）</th><th>赠付实付（元）</th><th>业态净份额（元）</th><th>域间份额（元）</th><th>撤销追收（元）</th><th>到期未核销归属（元）</th><th>内部结算价直付（元）</th><th>责任主体承担的差额（元）</th><th>追溯调整（元）</th><th>到期追溯调整（元）</th></tr></thead>
                           <tbody>{review.data.domainShares.map((s) => (
                             <tr key={s.businessFormat}>
                               <td data-testid={`settlement-share-format-${s.businessFormat}`}>{formatBusinessStatus(s.businessFormat)}</td>
@@ -346,6 +348,7 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
                               {yuanCell(s.giftActualPaidCent)}
                               {yuanCell(s.netRevenueCent)}
                               {yuanCell(s.interEntityNetCent, `settlement-share-inter-entity-${s.businessFormat}`)}
+                              {yuanCell(s.recoveryNetCent ?? 0, `settlement-share-recovery-${s.businessFormat}`)}
                               {yuanCell(s.unverifiedNetCent, `settlement-share-unverified-${s.businessFormat}`)}
                               {yuanCell(s.internalSettledCent)}
                               {yuanCell(s.differenceCent, `settlement-share-difference-${s.businessFormat}`)}
