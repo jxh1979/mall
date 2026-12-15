@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -37,7 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后
  * 按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」；ENUM:52「通告期为业务参数，后台可配，出厂默认一个月，须同时配置上下限。」；
  * BSM:1597「异议期长度由后台配置（业务参数，按项目可配，出厂默认 10 个工作日，须同时配置上下限）」）：通票分账通告期与非积分商户账单异议期改为
- * 落草案（必填生效起始日期，须晚于今天）→ 他人在结算配置中心复核转正 → 批准后待生效 → 到日由系统生效；草案期与待生效期取值不变。
+ * 落草案（必填生效起始日期，不得早于今天）→ 他人在结算配置中心复核转正 → 批准后待生效 → 到日由系统生效；草案期与待生效期取值不变。
+ * 第十八批 DR 段第 622 条 622-R1（看-3「凡是要关联时间的都可以设置」）：本类用例填明天或昨天；填当天批准即生效见 SameDayEffectiveConfigWebTests。
  * 真实请求（蛇形键）与真实授权链，夹具随测试事务回滚。
  */
 @SpringBootTest(properties = {
@@ -135,7 +136,7 @@ class SettlementNoticeObjectionVersioning398Tests {
         assertThat(schedule().objectionWorkingDays()).as("付款时点推算按到日生效的异议期").isEqualTo(12);
     }
 
-    /** ③ 两个保存入口都必填生效起始日期：不带 400 VALIDATION_FAILED，带今天 400「生效起始日期须晚于今天（按营业日）」。修复前不收日期、保存即生效，断言红。 */
+    /** ③ 两个保存入口都必填生效起始日期：不带 400 VALIDATION_FAILED，带昨天 400「生效起始日期不得早于今天（按营业日）」。修复前不收日期、保存即生效，断言红。 */
     @Test
     void effectiveFromRequired() throws Exception {
         LocalDate today = businessDays.businessDate(null, null, Instant.now());
@@ -145,8 +146,8 @@ class SettlementNoticeObjectionVersioning398Tests {
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
         postJson(NOTICE, drafter, """
                 {"idempotency_key": "%s", "period_value": 2, "period_unit": "month", "min_value": 1, "max_value": 3,
-                 "effective_from": "%s"}""".formatted(key(), today)).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("生效起始日期须晚于今天（按营业日）"));
+                 "effective_from": "%s"}""".formatted(key(), today.minusDays(1))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("生效起始日期不得早于今天（按营业日）"));
 
         LocalDate projectToday = businessDays.businessDate(project, null, Instant.now());
         postJson(OBJECTION, drafter, """
@@ -155,8 +156,8 @@ class SettlementNoticeObjectionVersioning398Tests {
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
         postJson(OBJECTION, drafter, """
                 {"idempotency_key": "%s", "project_id": "%s", "working_days": 12, "min_days": 5, "max_days": 15,
-                 "effective_from": "%s"}""".formatted(key(), project, projectToday)).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("生效起始日期须晚于今天（按营业日）"));
+                 "effective_from": "%s"}""".formatted(key(), project, projectToday.minusDays(1))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("生效起始日期不得早于今天（按营业日）"));
     }
 
     // ---------- helpers ----------

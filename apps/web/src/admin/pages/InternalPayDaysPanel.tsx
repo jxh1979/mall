@@ -1,7 +1,8 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { PermissionButton } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
+import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 import type { AdminPageProps } from "../types";
 
 // FS-021-R3（BSM L1673「三个付账日为业务参数（全平台统一可配，初始为每月 5 日、15 日、25 日），各笔普通内部结算应付只在配置的付账日
@@ -53,6 +54,8 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
   const [days, setDays] = React.useState(["", "", ""]);
   const [reason, setReason] = React.useState("");
   const [policy, setPolicy] = React.useState({ projectId: "", workingDays: "", minDays: "", maxDays: "", effectiveFrom: "" });
+  // 第十八批 DR 段第 622 条 622-R7：异议期日期框最早可选所填项目的当前营业日（项目留空取平台默认）。
+  const objectionMinDate = useScopeBusinessDate(api, policy.projectId.trim() || null, null, true);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
 
@@ -147,7 +150,7 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
         <label>工作日数<input data-testid="internal-pay-day-objection-days" type="number" min={0} value={policy.workingDays} onChange={(e) => setPolicy({ ...policy, workingDays: e.target.value })} /></label>
         <label>下限<input data-testid="internal-pay-day-objection-min" type="number" min={0} value={policy.minDays} onChange={(e) => setPolicy({ ...policy, minDays: e.target.value })} /></label>
         <label>上限<input data-testid="internal-pay-day-objection-max" type="number" min={0} value={policy.maxDays} onChange={(e) => setPolicy({ ...policy, maxDays: e.target.value })} /></label>
-        <label>生效起始日期<input data-testid="internal-pay-day-objection-effective-from" type="date" value={policy.effectiveFrom} onChange={(e) => setPolicy({ ...policy, effectiveFrom: e.target.value })} /></label>
+        <label>生效起始日期<input data-testid="internal-pay-day-objection-effective-from" type="date" min={objectionMinDate} value={policy.effectiveFrom} onChange={(e) => setPolicy({ ...policy, effectiveFrom: e.target.value })} /></label>
         <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="internal-pay-day-objection-save" disabled={busy} onClick={savePolicy}>保存异议期草案</PermissionButton>
       </div>
       {error ? <div className="admin-inline-error" data-testid="internal-pay-day-error">{error}</div> : null}

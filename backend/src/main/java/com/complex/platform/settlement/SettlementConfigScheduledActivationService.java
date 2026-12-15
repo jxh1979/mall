@@ -1,13 +1,15 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
 
 import com.complex.platform.common.BusinessDayResolver;
+import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.governance.review.ReviewEffectiveDateSource;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.DatedRow;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.SingleRowConfig;
 import java.time.Instant;
@@ -23,14 +25,19 @@ import org.springframework.stereotype.Service;
  * 第十八批 BQ 段第 371 条 371-R1、371-R3（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限
  * “转正”审批通过后按指定日期生效，不即改即生效。新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；BSM:521「无法判断是否涉及钱的，
  * 一律按涉及钱处理。」；ENUM:187「全系统的钱账统一按「营业日」归集。」；第十八批裁决 72）：结算配置中心单行涉钱配置（{@link #DATED}）落草案必填生效起始日期
- * （须晚于该配置范围当前营业日），复核批准（高价值判定阈值为最高权限批准）后待生效，到日由 {@link #activateDue} 逐条转正（同范围旧生效行软替换留库，
- * 同一生效日后批准的覆盖先批准的）。做法同 355-R1 内部结算价（{@link InternalPriceScheduledActivationService}），由
+ * （不得早于该配置范围当前营业日），复核批准（高价值判定阈值为最高权限批准）时等于当天的批准即生效，晚于当天的批准后待生效、到日由 {@link #activateDue}
+ * 逐条转正（同范围旧生效行软替换留库，同一生效日后批准的覆盖先批准的）。做法同 355-R1 内部结算价（{@link InternalPriceScheduledActivationService}），由
  * {@link InternalPriceScheduledActivationJob} 同一开关、同一周期调用；业务读侧不动（各取值处只认 status = active 且 is_draft = FALSE）。
+ * 第十八批 DR 段第 622 条 622-R1（看-1、看-2「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：生效起始日期可填当天，
+ * 自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算。
+ * 622-R6：高价值判定阈值待审单在审批处写明生效时机的来源（{@link ReviewEffectiveDateSource}）。
  */
 @Service
-public class SettlementConfigScheduledActivationService {
+public class SettlementConfigScheduledActivationService implements ReviewEffectiveDateSource {
 
     private static final String PERM = "settlement.config.manage";
+    /** 第十八批 DR 段第 622 条 622-R8：批准时生效起始日期已过的 409 说明（结算配置与内部结算价同文）。 */
+    static final String PASSED = "生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案";
     /**
      * 371-R1 六类（分配方式、门票综合服务费、通票凑整参数、渠道费用、卡座提成费率、赠送权益预估成本）＋ 371-R3 高价值判定阈值
      * ＋ 第十八批 CB 段第 398 条 398-R1 通票分账通告期（全平台一行）与非积分商户账单异议期（按项目）。
@@ -56,40 +63,68 @@ public class SettlementConfigScheduledActivationService {
         return merchantId != null ? businessDays.merchantBusinessDate(projectId, merchantId, at) : businessDays.businessDate(projectId, null, at);
     }
 
-    /** 落草案：生效起始日期必填、须为有效日期且晚于该配置范围当前营业日（两句报错与 355-R1 内部结算价同文）。 */
-    public LocalDate requireFutureEffectiveDate(String effectiveFrom, String projectId, String merchantId) {
+    /**
+     * 第十八批 DR 段第 622 条 622-R5（规矩 36、19）：草案队列标注用的生效时机，按该草案范围当前营业日判，与 {@link #schedule} 批准时的 409 是同一判断；
+     * 不是待复核草案（已转正、已下线或编号不存在）返回 null。
+     */
+    public EffectiveTiming timing(SingleRowConfig cfg, String id, Instant now) {
+        DatedRow row = repository.findDatedDraft(cfg, id);
+        return row == null ? null : EffectiveTiming.of(row.effectiveFrom(), scopeBusinessDate(row.projectId(), row.merchantId(), now));
+    }
+
+    /** 第十八批 DR 段第 622 条 622-R6：高价值判定阈值审批单（object_id 即草案行编号）。 */
+    @Override
+    public String objectType() {
+        return SettlementConfigWriteService.HIGH_VALUE_THRESHOLD_OBJECT;
+    }
+
+    /** 622-R6：高价值判定阈值待审草案的生效时机（全平台一行，按平台默认营业日），与 {@link SettlementConfigWriteService#highValueThresholdDecided} 批准时下线同一判断。 */
+    @Override
+    public EffectiveTiming find(String objectId, Instant now) {
+        return timing(SingleRowConfig.HIGH_VALUE_THRESHOLD, objectId, now);
+    }
+
+    /** 落草案：生效起始日期必填、须为有效日期且不得早于该配置范围当前营业日（等于当天的批准即生效，晚于当天的批准后待生效、到日由系统转正；两句报错与 355-R1 内部结算价同文）。 */
+    public LocalDate requireEffectiveDate(String effectiveFrom, String projectId, String merchantId) {
         LocalDate date;
         try {
             date = LocalDate.parse(requireText(effectiveFrom, "effective_from"));
         } catch (DateTimeParseException error) {
             throw ApiException.badRequest("VALIDATION_FAILED", "生效起始日期须为有效日期");
         }
-        if (!date.isAfter(scopeBusinessDate(trimToNull(projectId), trimToNull(merchantId), Instant.now()))) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "生效起始日期须晚于今天（按营业日）");
+        if (date.isBefore(scopeBusinessDate(trimToNull(projectId), trimToNull(merchantId), Instant.now()))) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "生效起始日期不得早于今天（按营业日）");
         }
         return date;
     }
 
-    /** 复核批准：生效起始日期已到 409（草案不动，起草人改日期重存即覆盖同一草案槽），否则置待生效并返回生效起始日期。 */
+    /** 复核批准：生效起始日期已过 409（草案不动，起草人改日期重存即覆盖同一草案槽）；等于当天的批准即生效，晚于当天的批准后待生效、到日由系统转正；返回生效起始日期。 */
     public LocalDate schedule(SingleRowConfig cfg, String id, String actorId, Instant now) {
-        LocalDate effectiveFrom = scheduleIfAhead(cfg, id, actorId, now);
+        LocalDate effectiveFrom = scheduleOrActivate(cfg, id, actorId, now);
         if (effectiveFrom == null) {
-            throw ApiException.conflict("SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED", "生效起始日期已到，请改期后重新提交草案");
+            throw ApiException.conflict("SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED", PASSED);
         }
         return effectiveFrom;
     }
 
-    /** 批准：生效起始日期仍晚于该范围当前营业日则置待生效并返回该日期；已到（或为空）返回 null、草案不动。 */
-    public LocalDate scheduleIfAhead(SingleRowConfig cfg, String id, String actorId, Instant now) {
+    /**
+     * 批准（第十八批 DR 段第 622 条 622-R1、622-R5①）：生效起始日期早于该范围当前营业日（或为空）返回 null、草案不动；等于当天的置待生效后同一事务当场转正
+     * （自批准那一刻起对之后发生的单生效）；晚于当天的置待生效、到日由 {@link #activateDue} 转正。后两种返回生效起始日期。
+     */
+    public LocalDate scheduleOrActivate(SingleRowConfig cfg, String id, String actorId, Instant now) {
         DatedRow draft = repository.findDatedDraft(cfg, id);
         if (draft == null) {
             throw ApiException.badRequest("DRAFT_NOT_ACTIVATABLE", "草案不存在或非草案态,无法转正");
         }
-        if (due(draft, now)) {
+        EffectiveTiming timing = EffectiveTiming.of(draft.effectiveFrom(), scopeBusinessDate(draft.projectId(), draft.merchantId(), now));
+        if (timing.passed()) {
             return null;
         }
         if (repository.scheduleSingleRowDraft(cfg, id, actorId, now) == 0) {
             throw ApiException.badRequest("DRAFT_NOT_ACTIVATABLE", "草案不存在或非草案态,无法转正");
+        }
+        if ("today".equals(timing.timing())) {
+            activate(cfg, draft, now);
         }
         return draft.effectiveFrom();
     }
@@ -99,9 +134,7 @@ public class SettlementConfigScheduledActivationService {
         int promoted = 0;
         for (SingleRowConfig cfg : DATED) {
             for (DatedRow row : repository.listScheduledSingleRows(cfg)) {
-                if (due(row, now) && repository.promoteScheduledSingleRow(cfg, row.id(), now) > 0) {
-                    auditEventService.recordSuccess("settlement.config.version.effective", PERM, cfg.table(), row.id(), null, null,
-                            Map.of("config_group", cfg.name().toLowerCase(Locale.ROOT), "effective_from", String.valueOf(row.effectiveFrom())));
+                if (due(row, now) && activate(cfg, row, now)) {
                     promoted++;
                 }
             }
@@ -109,7 +142,17 @@ public class SettlementConfigScheduledActivationService {
         return promoted;
     }
 
-    /** 生效起始日期为空（既有行，自始有效）或不晚于该范围当前营业日＝已到。 */
+    /** 待生效版本转正（同范围旧生效行软替换留库）并落按日生效留痕；到日作业与当天批准共用。 */
+    private boolean activate(SingleRowConfig cfg, DatedRow row, Instant now) {
+        if (repository.promoteScheduledSingleRow(cfg, row.id(), now) == 0) {
+            return false;
+        }
+        auditEventService.recordSuccess("settlement.config.version.effective", PERM, cfg.table(), row.id(), null, null,
+                Map.of("config_group", cfg.name().toLowerCase(Locale.ROOT), "effective_from", String.valueOf(row.effectiveFrom())));
+        return true;
+    }
+
+    /** 到日作业：生效起始日期为空（既有行，自始有效）或不晚于该范围当前营业日＝到日。 */
     private boolean due(DatedRow row, Instant now) {
         return row.effectiveFrom() == null || !row.effectiveFrom().isAfter(scopeBusinessDate(row.projectId(), row.merchantId(), now));
     }

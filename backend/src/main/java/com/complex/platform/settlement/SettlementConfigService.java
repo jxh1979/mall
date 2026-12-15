@@ -1,8 +1,14 @@
 package com.complex.platform.settlement;
 
+import com.complex.platform.common.EffectiveTiming;
+import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.CatalogEntryRow;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.PendingConfigDraft;
+import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.SingleRowConfig;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
@@ -19,15 +25,24 @@ public class SettlementConfigService {
     private final JdbcSettlementConfigWriteRepository writeRepository;
     private final JdbcCommissionPointsConfigRepository commissionPointsConfigRepository;
     private final JdbcHighValueThresholdRepository highValueThresholdRepository;
+    private final SettlementConfigScheduledActivationService scheduledActivation;
+    private final InternalPriceScheduledActivationService internalPriceActivation;
+    private final JdbcTemplate jdbcTemplate;
 
     public SettlementConfigService(JdbcSettlementBillRepository configRepository,
                                    JdbcSettlementConfigWriteRepository writeRepository,
                                    JdbcCommissionPointsConfigRepository commissionPointsConfigRepository,
-                                   JdbcHighValueThresholdRepository highValueThresholdRepository) {
+                                   JdbcHighValueThresholdRepository highValueThresholdRepository,
+                                   SettlementConfigScheduledActivationService scheduledActivation,
+                                   InternalPriceScheduledActivationService internalPriceActivation,
+                                   JdbcTemplate jdbcTemplate) {
         this.configRepository = configRepository;
         this.writeRepository = writeRepository;
         this.commissionPointsConfigRepository = commissionPointsConfigRepository;
         this.highValueThresholdRepository = highValueThresholdRepository;
+        this.scheduledActivation = scheduledActivation;
+        this.internalPriceActivation = internalPriceActivation;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     /** 平台默认口径概览 + 待复核草案队列(批1 起草案源=全部结算配置表 UNION,见 {@link JdbcSettlementConfigWriteRepository#listPendingConfigDrafts})。 */
@@ -76,10 +91,41 @@ public class SettlementConfigService {
                         : String.valueOf(highValueThresholdCent)));
 
         List<DraftItem> drafts = new ArrayList<>();
+        Instant now = Instant.now();
+        RetroText names = new RetroText(jdbcTemplate);
         for (PendingConfigDraft d : writeRepository.listPendingConfigDrafts()) {
-            drafts.add(new DraftItem(d.id(), d.configGroup(), d.summary()));
+            drafts.add(draftItem(d, now, names));
         }
         return new SettlementConfigOverview(defaults, drafts.size(), drafts);
+    }
+
+    /**
+     * 第十八批 DR 段第 622 条 622-R5（规矩 36「事先知道必被拒的先变灰」、规矩 19；2026-12-15 18DR 控制席判定第 6 点）：带生效起始日期的九类与内部结算价，
+     * 按该草案范围当前营业日给生效时机（与批准时的 409 同一判断）；已过的写明起草人（各草案表的最后修改人）账号与姓名。其余组都为空。
+     */
+    private DraftItem draftItem(PendingConfigDraft d, Instant now, RetroText names) {
+        EffectiveTiming timing = null;
+        String drafter = null;
+        if (SingleRowConfig.INTERNAL_PRICE_ITEM.configType().equals(d.configGroup())) {
+            CatalogEntryRow row = writeRepository.findCatalogDraftById(d.id());
+            if (row != null) {
+                timing = internalPriceActivation.timing(row, now);
+                drafter = row.updatedBy();
+            }
+        } else {
+            for (SingleRowConfig cfg : SettlementConfigScheduledActivationService.DATED) {
+                if (cfg.configType().equals(d.configGroup())) {
+                    timing = scheduledActivation.timing(cfg, d.id(), now);
+                    drafter = timing != null && timing.passed() ? writeRepository.singleRowDraftUpdatedBy(cfg, d.id()) : null;
+                }
+            }
+        }
+        if (timing == null) {
+            return new DraftItem(d.id(), d.configGroup(), d.summary(), null, null, null, null);
+        }
+        String draftedBy = timing.passed() ? drafter : null;
+        return new DraftItem(d.id(), d.configGroup(), d.summary(), timing.effectiveFrom(), timing.timing(), draftedBy,
+                draftedBy == null ? null : names.person(draftedBy));
     }
 
     /** 结算配置总览投影(批0)。 */
@@ -95,15 +141,22 @@ public class SettlementConfigService {
     public List<JdbcSettlementConfigWriteRepository.CatalogEntryRow> listInternalPriceItems(
             String merchantId, String businessFormat, String category,
             boolean includeDrafts, boolean includeArchived) {
-        return writeRepository.listCatalogEntries(merchantId, businessFormat, category,
-                includeDrafts, includeArchived);
+        // 第十八批 DR 段第 622 条 622-R5：待复核草案（is_draft、status=active）按提供方当前营业日带生效时机，其余行为空。
+        Instant now = Instant.now();
+        return writeRepository.listCatalogEntries(merchantId, businessFormat, category, includeDrafts, includeArchived).stream()
+                .map(row -> row.isDraft() && "active".equals(row.status()) ? row.withEffectiveTiming(internalPriceActivation.timing(row, now).timing()) : row)
+                .toList();
     }
 
     public record ConfigItem(String group, String key, String label, String value) {
     }
 
-    /** 待复核草案条目(展示用)。 */
-    public record DraftItem(String id, String configGroup, String summary) {
+    /**
+     * 待复核草案条目(展示用)。第十八批 DR 段第 622 条 622-R5：effectiveFrom、effectiveTiming（passed／today／future）只有带生效起始日期的九类与内部结算价有；
+     * draftedBy、draftedByName 只在已过时给（起草人改期后重新提交）。
+     */
+    public record DraftItem(String id, String configGroup, String summary, LocalDate effectiveFrom, String effectiveTiming,
+                            String draftedBy, String draftedByName) {
     }
 
     /** 分 → 元（去掉多余的零，如 500 → 5、350 → 3.5）。 */

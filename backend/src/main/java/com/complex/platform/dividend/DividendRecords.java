@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -59,7 +59,30 @@ public final class DividendRecords {
             List<DividendShareholderRecord> otherShareholders,
             // 第十八批 AX 段 272-R1 平台（参股方）比例上下限（万分比，BSM:1775「须同时配置上下限」），随方案版本一起审批。
             Integer platformShareMinBps,
-            Integer platformShareMaxBps) {
+            Integer platformShareMaxBps,
+            // 第十八批 DR 段第 622 条（2026-12-15 18DR 控制席判定第 7 点）：effectiveTiming 不落库，列表时给待审批版本按该商户当前营业日填
+            // （passed 已过、today 今天、future 以后；与批准时记 expired 同一判断），其余版本为空。
+            String effectiveTiming) {
+
+        /** 向后兼容构造（第十八批 DR 段之前的 36 参形态）：生效时机为空。 */
+        public DividendPlanRecord(
+                String id, String merchantId, String principalUserId, String principalName,
+                int platformShareBps, String periodType, List<String> revenueDomains,
+                boolean includeInventoryCost, List<String> expenseTypes, LocalDate effectiveFrom, String status,
+                String note, String updatedBy, Instant createdAt, Instant updatedAt,
+                boolean lossCarryforwardEnabled, boolean arrearsOffsetEnabled, boolean payoutFloorEnabled,
+                int payoutFloorBps, long payoutFloorFixedCent, String reserveReleaseMode,
+                int reserveReleaseDelayPeriods, String principalType, List<DividendCustomDeductionRecord> customDeductions,
+                Integer payoutPaySlot, boolean stopRequested, String reason, String reviewId, String decidedBy,
+                Instant decidedAt, String versionState, Integer periodMinMonths, Integer periodMaxMonths,
+                List<DividendShareholderRecord> otherShareholders, Integer platformShareMinBps, Integer platformShareMaxBps) {
+            this(id, merchantId, principalUserId, principalName, platformShareBps, periodType,
+                    revenueDomains, includeInventoryCost, expenseTypes, effectiveFrom, status, note, updatedBy,
+                    createdAt, updatedAt, lossCarryforwardEnabled, arrearsOffsetEnabled, payoutFloorEnabled,
+                    payoutFloorBps, payoutFloorFixedCent, reserveReleaseMode, reserveReleaseDelayPeriods,
+                    principalType, customDeductions, payoutPaySlot, stopRequested, reason, reviewId, decidedBy, decidedAt,
+                    versionState, periodMinMonths, periodMaxMonths, otherShareholders, platformShareMinBps, platformShareMaxBps, null);
+        }
 
         /** 向后兼容构造（272-R1 之前的 34 参形态）：平台比例上下限为空。 */
         public DividendPlanRecord(
@@ -136,14 +159,14 @@ public final class DividendRecords {
                     principalType, customDeductions, payoutPaySlot, false, null, null, null, null, null);
         }
 
-        /** 234-R1 列表时填版本状态。 */
-        public DividendPlanRecord withVersionState(String state) {
+        /** 234-R1 列表时填版本状态；第十八批 DR 段第 622 条：待审批版本另填生效时机。 */
+        public DividendPlanRecord withVersionState(String state, String timing) {
             return new DividendPlanRecord(id, merchantId, principalUserId, principalName, platformShareBps, periodType,
                     revenueDomains, includeInventoryCost, expenseTypes, effectiveFrom, status, note, updatedBy,
                     createdAt, updatedAt, lossCarryforwardEnabled, arrearsOffsetEnabled, payoutFloorEnabled,
                     payoutFloorBps, payoutFloorFixedCent, reserveReleaseMode, reserveReleaseDelayPeriods,
                     principalType, customDeductions, payoutPaySlot, stopRequested, reason, reviewId, decidedBy, decidedAt, state,
-                    periodMinMonths, periodMaxMonths, otherShareholders, platformShareMinBps, platformShareMaxBps);
+                    periodMinMonths, periodMaxMonths, otherShareholders, platformShareMinBps, platformShareMaxBps, timing);
         }
 
         /** 向后兼容构造（V616 之前的 24 参形态）：发放付账日未指定。 */

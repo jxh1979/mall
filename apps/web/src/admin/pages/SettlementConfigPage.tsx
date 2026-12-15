@@ -1,4 +1,4 @@
-// 文件版本：V0.15
+// 文件版本：V0.16
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -12,7 +12,9 @@ import type { AdminPageProps, BusinessEntityRow } from "../types";
 import { InternalPayDaysPanel } from "./InternalPayDaysPanel";
 import { DistributionSchemePanel } from "./DistributionSchemePanel";
 import { RetroApplicationsPanel } from "./RetroApplicationsPanel";
-import { PoolOverflowApply, PoolOverflowStatus, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
+import { PoolOverflowApply, PoolOverflowStatus, person, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
+import { PASSED_RESUBMIT, effectiveTimingText, type EffectiveTiming } from "./effectiveTiming";
+import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 
 // 结算配置中心（新立项）总控页 —— PRD settlement-rebuild §9（ADM-STL-001）。
 // 批0：①「看全局」当前生效配置一览；②草案待复核队列 + 复核转正。
@@ -24,7 +26,11 @@ const MANAGE = ["settlement.config.manage"];
 const BASE = "/api/v1/settlement/config";
 
 type ConfigItem = { group: string; key: string; label: string; value: string };
-type DraftItem = { id: string; configGroup: string; summary: string };
+// 第十八批 DR 段第 622 条 622-R5：带生效起始日期的九类与内部结算价另带生效起始日期与生效时机；已过的另带起草人账号与姓名。
+type DraftItem = {
+  id: string; configGroup: string; summary: string;
+  effectiveFrom?: string | null; effectiveTiming?: EffectiveTiming | null; draftedBy?: string | null; draftedByName?: string | null;
+};
 type Overview = { platformDefaults: ConfigItem[]; pendingDraftCount: number; pendingDrafts: DraftItem[] };
 
 // 通票分账配置块 + V340 卡座提成（configGroup 即转正泛化 configType，rank_tiers 例外走 /rank-tiers/activate）。
@@ -49,7 +55,7 @@ const BLOCKS: BlockDef[] = [
   // 第十八批 AW 段 293-R2（BSM:754「凑整产生的差额按各业态价格比例，与折扣一并分摊到各域，由各域主管公司按份额各自承担或取得」）：不再配折扣归属；
   // 339-R2（BSM:754「允许误差可配（业务参数，全平台统一可配，出厂默认 5 元，须同时配置上下限）」）：全平台一行，误差与上下限同填。
   { key: "combo_discount", title: "通票凑整参数（允许误差与允许尾数）", defaultKey: "rounding_tolerance_cent", endpoint: "combo-discount", note: "全平台统一配置：运营给通票填的售价与系统按各业态价格×折扣算出的售价，差额超过「通票凑整允许误差」的票一律不许开卖；允许误差须同时配置上下限。" },
-  { key: "channel_fee", title: "渠道费用（通路费／销售渠道费）", endpoint: "channel-fee", note: "两层分别配、不可混用：通路费按支付通路（微信、支付宝、聚合支付、银联及第三方回款通路，填通路码）配比例，所有付款都扣、官方渠道同样扣；销售渠道费按第三方销售渠道（美团、抖音等，填渠道码，留空＝第三方通用）配比例或每张票固定金额，只有第三方渠道售出的票才扣、官方渠道不扣。两层都在拆分各业态之前从整单扣、由各业态按份额共担。改动落草案并须填生效起始日期（按营业日，须晚于今天）；复核批准后待生效，到日由系统生效，旧版本留档。" },
+  { key: "channel_fee", title: "渠道费用（通路费／销售渠道费）", endpoint: "channel-fee", note: "两层分别配、不可混用：通路费按支付通路（微信、支付宝、聚合支付、银联及第三方回款通路，填通路码）配比例，所有付款都扣、官方渠道同样扣；销售渠道费按第三方销售渠道（美团、抖音等，填渠道码，留空＝第三方通用）配比例或每张票固定金额，只有第三方渠道售出的票才扣、官方渠道不扣。两层都在拆分各业态之前从整单扣、由各业态按份额共担。改动落草案并须填生效起始日期（按营业日，可填今天）；复核批准后，填今天的立即生效，填以后日期的到日由系统生效，旧版本留档。" },
   { key: "revenue_stream_attribution", title: "收入流业态归因", endpoint: "revenue-stream-attribution", note: "六业态收入流 → 管理公司 / 业态主体，改动落草案；可对草案「下线」。" },
 ];
 
@@ -78,7 +84,7 @@ const HIGH_VALUE_BLOCKS: BlockDef[] = [
 
 const ALL_BLOCKS: BlockDef[] = [...BLOCKS, ...COMMISSION_POINTS_BLOCKS, ...HIGH_VALUE_BLOCKS];
 // 第十八批 BQ 段第 371 条 371-R2、371-R3（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、
-// 经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：这些配置的草案须带生效起始日期（晚于今天由后端按营业日判）。
+// 经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：这些配置的草案须带生效起始日期（不早于今天由后端按营业日判）。
 const DATED_KEYS = new Set<EditKey>([
   "distribution_method", "comprehensive_service_fee", "pass_gift_cost", "combo_discount", "channel_fee", "commission_rate",
   "high_value_threshold",
@@ -278,6 +284,11 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
   const [overflow, setOverflow] = React.useState<PoolOverflowTarget | null>(null);
   // R1 修复（意见 4）：申请块提交或撤回后，草案行的超池审批状态随这个序号重读。
   const [poolNonce, setPoolNonce] = React.useState(0);
+  // 第十八批 DR 段第 622 条 622-R7：日期框最早可选该配置范围的当前营业日（项目、商户与各类保存口所用范围一一对应）。
+  const minDate = useScopeBusinessDate(api,
+    editing === "combo_discount" || editing === "high_value_threshold" ? null : form.projectId.trim() || null,
+    editing === "comprehensive_service_fee" || editing === "commission_rate" ? form.merchantId.trim() || null : null,
+    editing !== null && DATED_KEYS.has(editing));
 
   // 归因主体下拉数据源。该端点要 entity.binding.view（与本页 settlement.config.manage 是两个权限），
   // 缺权限就别请求（403 会污染整页），降级成手填主体 id —— 与改造前行为一致。
@@ -461,6 +472,14 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
                   <td>{GROUP_LABELS[d.configGroup] ?? d.configGroup}</td>
                   <td>
                     {d.summary}
+                    {/* 第十八批 DR 段第 622 条 622-R5：按后端给的生效时机写明；已过的写明起草人（2026-12-15 18DR 控制席判定第 6 点）。 */}
+                    {d.effectiveTiming ? (
+                      <div data-testid={`settlement-config-draft-timing-${d.id}`}>
+                        {effectiveTimingText(d.effectiveTiming, d.effectiveFrom, d.configGroup === "high_value_threshold")}
+                        {d.effectiveTiming === "passed" && d.configGroup !== "high_value_threshold" && d.draftedBy
+                          ? `（起草人 ${person(d.draftedByName, d.draftedBy)}）` : null}
+                      </div>
+                    ) : null}
                     {POOL_TYPES.has(d.configGroup) ? <PoolOverflowStatus api={api} changeType={d.configGroup} changeId={d.id} nonce={poolNonce} /> : null}
                     {d.configGroup === "turnover_rent_rule" ? (
                       <div className="admin-muted-action">
@@ -477,7 +496,8 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
                         permissionsState={effectivePermissions}
                         permissions={MANAGE}
                         data-testid={`settlement-config-activate-${d.id}`}
-                        disabled={busy === `activate-${d.id}`}
+                        disabled={busy === `activate-${d.id}` || d.effectiveTiming === "passed"}
+                        disabledHint={d.effectiveTiming === "passed" ? PASSED_RESUBMIT : undefined}
                         onClick={() => void activate(d)}
                       >{busy === `activate-${d.id}` ? "转正中…" : "复核转正"}</PermissionButton>
                     )}
@@ -573,7 +593,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
           error={formError || undefined}
           onClose={() => setEditing(null)}
           onSubmit={() => void submitEdit()}
-          steps={editSteps(editing, form, setField, entities, canEntityView, ticketTypes, canTicketTypeView)}
+          steps={editSteps(editing, form, setField, entities, canEntityView, ticketTypes, canTicketTypeView, minDate)}
           summary={editSummary(editing, form, ticketTypes, isMaster)}
         />
       ) : null}
@@ -590,6 +610,7 @@ function editSteps(
   canEntityView: boolean,
   ticketTypes: TicketTypeOption[],
   canTicketTypeView: boolean,
+  minDate: string | undefined,
 ): GuidedStep[] {
   const projectField = (
     <label>项目（留空 = 全平台默认）
@@ -776,8 +797,8 @@ function editSteps(
   }
   if (DATED_KEYS.has(key)) {
     content = (<>{content}
-      <label>生效起始日期（按营业日，须晚于今天；批准后到该日起生效）
-        <input data-testid="settlement-config-field-effectiveFrom" type="date" value={form.effectiveFrom} onChange={setField("effectiveFrom")} />
+      <label>生效起始日期（按营业日，可填今天；填今天的批准后立即生效，填以后日期的到该日起生效）
+        <input data-testid="settlement-config-field-effectiveFrom" type="date" min={minDate} value={form.effectiveFrom} onChange={setField("effectiveFrom")} />
       </label></>);
   }
   return [{ title: "配置内容", validate: () => validate(key, form), content }];

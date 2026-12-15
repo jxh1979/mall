@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -105,11 +105,15 @@ class DividendPlanVersionJdbcIntegrationTests {
                 .containsEntry("object_type", "dividend_plan").containsEntry("object_id", id);
     }
 
-    /** ② 生效起始日须晚于当前营业日、理由必填；已有待审批版本、在待审版本上再提交、给已有方案的商户新建，各返回对应业务码。 */
+    /**
+     * ② 生效起始日不得早于当前营业日（第十八批 DR 段第 622 条 622-R3：可填当天，填昨天 400）、理由必填；已有待审批版本、在待审版本上再提交、给已有方案的商户新建，
+     * 各返回对应业务码。
+     */
     @Test
     void versionSubmissionValidatesDateReasonAndVersionState() throws Exception {
-        submit(finance, v1, body("dpv-2a-" + s, 7000, today(), "生效日填当天"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+        submit(finance, v1, body("dpv-2a-" + s, 7000, today().minusDays(1), "生效日填昨天"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("生效起始日期不得早于今天（按营业日）"));
         submit(finance, v1, "{\"idempotency_key\":\"dpv-2b-" + s + "\",\"platform_share_bps\":7000,\"payout_pay_slot\":1,"
                 + "\"effective_from\":\"" + tomorrow() + "\"}")
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
@@ -152,11 +156,11 @@ class DividendPlanVersionJdbcIntegrationTests {
         assertThat(statusOf(rejected)).isEqualTo("rejected");
     }
 
-    /** ④ 审批通过时生效起始日已到：记审批时已过生效日（expired），不生效，V1 仍在生效。 */
+    /** ④ 审批通过时生效起始日已过（早于当前营业日，622-R3）：记审批时已过生效日（expired），不生效，V1 仍在生效。 */
     @Test
     void approvalAfterEffectiveDateExpiresVersion() throws Exception {
         String id = idOf(submit(finance, v1, body("dpv-4-" + s, 7000, tomorrow(), "比例调整")).andExpect(status().isOk()));
-        jdbc.update("UPDATE dividend_plans SET effective_from = ? WHERE id = ?", today(), id);
+        jdbc.update("UPDATE dividend_plans SET effective_from = ? WHERE id = ?", today().minusDays(1), id);
         String review = reviewOf(id);
         decide(superior, review, "approved").andExpect(status().isOk());
         decide(master(), review, "approved").andExpect(status().isOk());

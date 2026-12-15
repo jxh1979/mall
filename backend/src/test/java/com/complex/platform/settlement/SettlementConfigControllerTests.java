@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 package com.complex.platform.settlement;
 
 import static org.mockito.Mockito.doThrow;
@@ -146,6 +146,12 @@ class SettlementConfigControllerTests {
         @Bean
         PassPoolOverflowService passPoolOverflowService() {
             return Mockito.mock(PassPoolOverflowService.class);
+        }
+
+        // 第十八批 DR 段第 622 条 622-R7：营业日读口（控制器新注入）。
+        @Bean
+        ScopeBusinessDateService scopeBusinessDateService() {
+            return Mockito.mock(ScopeBusinessDateService.class);
         }
 
         @Bean

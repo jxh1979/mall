@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -520,7 +520,7 @@ class DividendServiceTests {
     }
 
     /**
-     * 234-R1：最高权限本人提交的版本直接生效（生效起始日只能晚于今天），再把它的生效起始日挪到 2000-01-01，
+     * 234-R1：最高权限本人提交的版本直接生效（生效起始日不得早于今天），再把它的生效起始日挪到 2000-01-01，
      * 充当既有用例出历史期间单所用的已批准版本（每期出单取期末日已生效的版本）。
      */
     private DividendPlanRecord createApproved(DividendPlanRequest request) {

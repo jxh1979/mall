@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.78
+文档版本：V1.79
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -18614,3 +18614,178 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 
 2026-12-15 三份最高业务解释权 HTML 逐句拍板修订定版（BSM V0.49 / PGM V0.42 / ENUM V0.40）：操作员经五轮逐句弹窗确认，正式批准写入三份业务最终解释权 HTML 共 45 处修订（《业务系统地图》23 处、《平台治理地图》7 处、《业务枚举速查表》15 处），涵盖：①最高权限钥匙U盘托管更换与移交闭环（持有效旧钥匙插盘授权办理正常换钥或移交并当场更新预留手机号与预留人脸，仅遗失或损坏至无法插盘授权时走预留登记本人短信+人脸双验，同时失能失联保持冻结不设代验或接管，全程无需管理层见证，周期弹窗提醒由最高权限本人设置）；②管理岗位整桌请客独立专条与后台独立开关（内部预订同员工免收订台定金，商品内部结算价及内部价口径卡座服务费下单即占用当月额度、复核核销扣减额度，客人与本人均不付现金，不计入商户营业额与抽成基数、不产生销售提成、本人与受邀客人均不产生积分和成长值，卡座服务费按生效方案照常计发当班履约员工并按每人差额冲补，单品赠送不计低消、不能开台、不得累加成整桌免单）；③有最低消费台位开台与提交首单前置达标，已到店未达低消未能开台的预留顺延后台配置时长（业务参数，按酒吧可配，出厂默认 1 小时，须同时配置上下限）后按超时自动释放路径退出，普通台达低消且应付款全部结清后定金原路退回、转坏账先冻结定金由财务逐笔决定退回或没收；④订台有效未开台时已接受邀请成员可凭本人动态入场码先入场，最终未开台则未用邀请作废、已入场保留记录转异常复核且不自动补收票款；⑤商品库存降至安全库存阈值自动触发补货单，可售库存归零点单菜单自动置灰显示已售完、无需另走人工沽清审批，质量问题隔离并直接更换同款合格商品、同款无货按退品规则退回后重新点单；⑥财务封账四流一致核对项与核对方法按业务类型配置并审批生效，缺配置或差异未清不得封账；⑦员工请假或调休提前回岗由主管确认销假并填写实际结束日期和时间，调休未休时长按可配规则返还（出厂默认全额返还，特殊规则须审批）。
 - 生效版本与 SHA-256：`docs/business-system-map-for-operations-v0.1.html` V0.48→V0.49（`1917843d43e697aaa701c7f35026a2921df70d485a763b24416c18468cc6225b`）；`docs/platform-governance-map-for-operations-v0.1.html` V0.41→V0.42（`ae66cd74b2048d37a77a9b62ed79449bc3042ee3b2cc645b314f089bac95b2df`）；`docs/business-enum-quick-reference-v0.1.html` V0.39→V0.40（`3a10dd2bcb48eb0939ad3995c6c2db86eb9dcbec438c9be5fa71819e1e9fa628`）；`entry-registry.csv` 与 `authority-rule-ledger.csv` `document_version` V0.06→V0.07。
+
+18DR 落地位置补记（2026-12-15）：第十八批 DR 段（batch142）按 18DR 设计、增补设计与控制席判定实现待开发清单第 622、623 条（六类涉钱配置以及内部结算价、高价值阈值、通票分账通告期、非积分商户账单异议期、分红方案的生效起始日期可填当天，按该范围营业日判，批准即生效、批准前已发生的单不回算（卡座提成费率除外，下单锁定费率版本仍未做，第 724 条）；新销售渠道与新支付通路第一版可填当天；草案队列、审批链页、主管复核列表与分红版本表写明已过、今天、以后三种生效时机，已过的复核转正先置灰；日期框最早可选该范围当前营业日）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DR 落地位置补记·控制席判定（2026-12-15）：本段（第十八批 DR 段，batch142）实现队列第 10 段待开发清单第 622、623 条。第一版设计 b142-audit/d9-dr.json 三视角质疑后定稿，增补设计 b142-audit/d9-dr2.json 补已过先变灰、日期框最早可选日、审批处写明生效时机；判断 JDR-01～22、JDR2-01～08 按 HTML、裁决与已答原则推出（b142-audit/d1-dr-prep-full.json、d1-dr2-prep-full.json，速览 b142-audit/derived-dr-20261215.md），要问操作员的 0 条。控制席对设计定了：①审批链页高价值阈值与分红待审单的「生效起始日期已过，批准后不生效，须重报」各审批节点都显示，「批准即生效」「批准后某日起生效」两句只在当前节点有最高权限节点时显示（JDR2-01，规矩 19、36）；②主管复核列表页这两类待审行同口径写明，批量批准确认框对已过的单写「已过」那句（JDR2-02）；③通票分账通告期、非积分商户账单异议期日期框同样最早可选该范围当前营业日（JDR2-04）；④范围营业日读口按与保存口相同的范围核：商户账号只能查本商户，平台人员只能查自己能触及的项目及其下商户，不带参数给平台默认营业日，最高权限不受限（JDR2-06，PGM:528）；⑤高价值阈值、分红的批准与驳回按钮不置灰；⑥结算配置中心草案队列已过的行写明起草人「姓名（账号）」（JDR2-08，规矩 40）；⑦分红版本表待审批已过的写明须重报，由后端按商户营业日判（JDR2-03）；⑧批准时已过的 409 统一为「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」；⑨最高权限本人改这些配置不要任何人批，填今天当场生效（JDR-20，规矩 3）；⑩「通告期」指通票分账通告期这个配置自己的生效日，ENUM:52 档位表与分账方案本身的通告不动（JDR-02）。设计与判断旁见另登记第 724～733 条。汇总文件由合并前脚本统一重写。
+- 622-R1
+  - 改动：SettlementConfigScheduledActivationService.requireFutureEffectiveDate 改名 requireEffectiveDate，只在早于范围营业日时 400「生效起始日期不得早于今天（按营业日）」。调用方已同步：SettlementConfigWriteService 七个 save 方法（分配方式、门票综合服务费、通票凑整参数、渠道费、卡座提成费率、赠送权益预估成本、高价值阈值）、DistributionSchemeService.saveNoticePeriod、InternalPayDayService 异议期保存。
+  - 改动：scheduleIfAhead 改名 scheduleOrActivate（调用方 schedule 与 SettlementConfigWriteService.highValueThresholdDecided）。passed 返回 null；today 置待生效后由私有 activate 同事务转正并落 settlement.config.version.effective；future 待生效。activateDue 改调 activate。同步改了类、方法与请求记录（SettlementConfigWriteRequests）的注释。
+  - 依据：看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；控制席判定「生效日填当天的，自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算」；BSM:521；ENUM:187。
+  - 测试：SameDayEffectiveConfigWebTests 的 channelFeeEffectiveTodayAppliesToOrdersPaidAfterApproval、tomorrowStillWaitsForItsDay、highValueThresholdSameDayDecidesItems、noticeAndObjectionSameDay、sameDayOverflowStillGuardedAtApproval、retroToTodayOnlyCoversOrdersBeforeActivation、newBarFirstConfigsSellSameDay；另有 SettlementConfigEffectiveDateJdbcIntegrationTests、HighValueThresholdMasterApprovalJdbcIntegrationTests（effectiveFromIsRequiredAndMustNotBeBeforeToday）、SettlementNoticeObjectionVersioning398Tests.effectiveFromRequired。
+  622-R2
+  - 改动：SettlementConfigWriteService.saveInternalPriceItem 只在早于提供方营业日时 400（同文）。activateCatalogDraft 中 passed 返回 409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED；today 在 scheduleInternalPriceItemDraft 后调新公开方法 InternalPriceScheduledActivationService.promote（转正、四处快照、落 settlement.config.internal_price_catalog.effective 留痕）；future 待生效。activateDue 循环改调 promote，try/catch 保留。SettlementConfigWriteService 构造器注入 InternalPriceScheduledActivationService。
+  - 依据：同 622-R1，另加 BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」。
+  - 测试：SameDayEffectiveConfigWebTests.internalPriceEffectiveTodayAppliesToRedemptionAfterApproval、newBarFirstConfigsSellSameDay；InternalPriceEffectiveDateJdbcIntegrationTests 两条。
+  622-R8
+  - 改动：SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（SettlementConfigScheduledActivationService.schedule）与 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED（activateCatalogDraft）的 message 统一为常量 PASSED「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」。highValueThresholdDecided 下线原因改为「审批通过时生效起始日期已过，未生效（审批单号）」。错误码不变。
+  - 依据：18DR 控制席判定 A 组 622-R8 原句。
+  - 测试：SettlementConfigEffectiveDateJdbcIntegrationTests.approvalAfterTheEffectiveDateHasArrivedIsRejected、InternalPriceEffectiveDateJdbcIntegrationTests.approvalAfterTheEffectiveDateHasArrivedIsRejected、HighValueThresholdMasterApprovalJdbcIntegrationTests.approvalAfterTheEffectiveDateHasArrivedRetiresTheDraft。
+  623-R1
+  - 改动：只加测试，不改生产代码。回退顺序已核实：findChannelFee 先项目后全局、先专属渠道后通用；findRouteFee 只取专属通路，未配置时为 RouteFee(null, 0)。新通路、新渠道的第一版（version_no=1）填当天，批准即生效，付款时固化到 ticket_payment_route_fees、ticket_order_channel_fees 和 pass_pool_snapshots。
+  - 依据：同 622-R1。
+  - 测试：SameDayEffectiveConfigWebTests.newPaymentRouteFirstVersionEffectiveSameDay、newSalesChannelFirstVersionEffectiveSameDay。
+  622-R5①
+  - 改动：新增 common/EffectiveTiming（of、passed），622-R1 的 passed 判定（scheduleOrActivate）与 622-R2 的 409 判定（activateCatalogDraft）都调用它。
+  - 依据：控制席判定 622-R5①。
+  - 测试：同 622-R1、622-R2 各条。
+  增量：本组不新增迁移、不新增 operation、不新增 schema 字段。新 operation settlementConfigScopeBusinessDate 属 B 组。
+- 18DR B 组补记（本段新增 1 个操作、无迁移）：
+  - 622-R4（看-1、看-2「如果设置的日期是当天啊，那么当天就可以生效」）
+    - SettlementConfigPage 改了三处：渠道费块说明换成「改动落草案并须填生效起始日期（按营业日，可填今天）；复核批准后，填今天的立即生效，填以后日期的到日由系统生效，旧版本留档。」；生效起始日期标签换成「生效起始日期（按营业日，可填今天；填今天的批准后立即生效，填以后日期的到该日起生效）」；DATED_KEYS 注释改「不早于今天」。
+    - InternalPriceCatalogPage 说明改「（按营业日，可填今天；填今天的批准后立即生效）」，头注释补「填当天的批准即生效」。
+    - 测试：SettlementConfigPage.test.tsx 的渠道费用例与「371-R2」用例；InternalPriceCatalogPage.test.tsx 的「355-R1」用例。
+  - 622-R5（JDR-10、JDR-12；规矩 36「事先知道必被拒的先变灰」、规矩 19；ENUM:187 营业日）
+    - 后端：SettlementConfigScheduledActivationService.timing、InternalPriceScheduledActivationService.timing 都调 EffectiveTiming.of，和批准时的 409 是同一判断。
+    - SettlementConfigService.overview 经 draftItem 给 DraftItem 加 effectiveFrom、effectiveTiming、draftedBy、draftedByName；九类 DATED 与 internal_price_item 有值，其余组为空。
+    - SettlementConfigService.listInternalPriceItems 用 CatalogEntryRow.withEffectiveTiming 给草案行填生效时机。
+    - 前端：pages/effectiveTiming.ts（effectiveTimingText、PASSED_RESUBMIT、PASSED_VOID）。两页队列写已过、今天、以后，已过的复核转正置灰并提示同一句；高价值阈值已过写「批准后不生效，须重报」。fieldLabels.ts 补 effective_timing、drafted_by_name。
+    - 测试：SameDayEffectiveConfigWebTests.draftQueueMarksEffectiveTiming、internalPriceDraftMarksEffectiveTiming；前端「622-R5：草案队列按生效时机标注，已过的复核转正置灰并写明起草人」「622-R5：草案按生效时机标注，已过的复核转正置灰」。
+  - 控制席判定第 6 点（JDR2-08，规矩 40、19）
+    - 已过的行在 PASSED_RESUBMIT 后写「（起草人 姓名（账号））」，写法照 PoolOverflowApply.person，人名用 RetroText.person。
+    - 起草人取各草案表的 updated_by：DATED 九表经 JdbcSettlementConfigWriteRepository.singleRowDraftUpdatedBy，内部结算价经 findCatalogDraftById；各表落草案时都写 updated_by，已逐表核实。
+    - 内部结算价草案表「起草人」列仍只显示编号，属第 733 条，本段未改。
+  - 622-R7（JDR-11 日期框最早今天）
+    - 新增操作 settlementConfigScopeBusinessDate（SettlementConfigController.scopeBusinessDate 委托 ScopeBusinessDateService.read，回 ScopeBusinessDate.businessDate）。
+    - 前端 hooks/useScopeBusinessDate.ts。SettlementConfigPage 七类日期框与 InternalPriceCatalogPage 日期框加 min。
+    - 测试：scopeBusinessDateMatchesSaveCheck；前端「622-R7：涉钱配置的生效起始日期框最早可选该范围当前营业日」「622-R7：生效起始日期框最早可选提供方当前营业日」。
+    - 第一版 622-R4 末段与 not_doing 第 1 条「日期框不加 min」作废。
+  - 控制席判定第 3 点（JDR2-04）
+    - DistributionSchemePanel 通告期日期框按平台默认营业日加 min，InternalPayDaysPanel 异议期日期框按所填项目加 min。钱路指派日期框没做（第 730 条）。
+    - 测试：前端「622-R7：通告期与异议期的生效起始日期框最早可选该范围当前营业日」。
+  - 控制席判定第 4 点（JDR2-06，PGM:528 红线④）
+    - 读口按保存口同一范围核，复用现成判法：商户本人范围同 InternalPriceScope 提交口；项目可触及用 AuthorizationService.canReachProject，即 requireReachableProject 的同一判断，在三个保存口权限码中任一可触及即可。商户账号查本商户只核本商户相等、不再核该商户所属项目可触及（收尾复核意见 2：挂在已批准经营项目上的商户员工、挂在经营主体公司的自营商户员工原先查本商户被 403），项目可触及只核所带项目与非商户账号所带商户的所属项目。
+    - 越界 403：CROSS_MERCHANT_FORBIDDEN「无权操作其他商户的数据」，CROSS_PROJECT_FORBIDDEN 用 AuthorizationService.PROJECT_OUT_OF_REACH。最高权限不受限，不带参数为平台默认营业日。
+    - 测试：scopeBusinessDateRefusesOutOfScope、scopeBusinessDateOwnMerchantForStaffOnOperatingProject、scopeBusinessDateOwnMerchantForSelfOperatedStaffUnderCompany。
+  - 控制席判定第 8 点：页面与代码都没写「下线照常可点」，下线按钮没动。
+  - 测试夹具：SettlementConfigControllerTests.TestBeans 补 ScopeBusinessDateService mock。
+- 622-R6（审批处写明生效时机；2026-12-15 18DR 控制席判定第 1、2、5 点，JDR2-01、JDR2-02）
+  改法与落地位置：
+  - 后端新建 governance/review 下三个类：
+    - ReviewEffectiveDateSource：接口，方法 objectType、find(objectId, now)；对象不在待审草案态返回空。
+    - SupervisorReviewOriginalView：复核单平铺，另带 effective_from、effective_timing。
+    - SupervisorReviewPendingView：decision 为同形原件，另有 schedule、master_node_current。
+  - SupervisorReviewController 注入 List<ReviewEffectiveDateSource>：
+    - readSupervisorReviewOriginal（readReview）：复核单待审且对象有来源时带 effective_from、effective_timing，其余为空；
+    - listPendingSupervisorReviews（listPending）：每行 decision 同形；有生效时机的行另带 master_node_current，经 SupervisorReviewService.chain 与 ApprovalChainService.currentNodes 判当前节点里有无最高权限节点。
+    - SupervisorReviewService 超 1500 行，未改。
+  - SettlementConfigScheduledActivationService 实现 ReviewEffectiveDateSource：objectType 为 high_value_threshold；find 即 timing(HIGH_VALUE_THRESHOLD, …)，按平台默认营业日判，与 SettlementConfigWriteService.highValueThresholdDecided 批准时下线同一判断（EffectiveTiming.of）。
+  - 前端 effectiveTiming.ts 加 reviewTimingText。
+  - ApprovalChainPage 在原件下写生效时机：已过的各审批节点都写；「生效日为今天，批准即生效」「批准后待生效，YYYY年M月D日起生效」只在当前节点是最高权限节点时写。批准确认框对已过的单在「全部节点通过后单据生效。」后同写「生效起始日期已过，批准后不生效，须重报。」
+  - SupervisorReviewPage（ADM-GOV-006）待复核清单的高价值阈值、分红待审行同口径写明（按后端 master_node_current 判）；批准确认框对已过的单在「全部节点通过后整单才生效。」后同写那句。
+  - 两页的批准、驳回按钮不置灰。
+  - FIELD_LABELS 补 master_node_current「当前节点是最高权限节点」。
+  - AccessServiceTests.m002ChainController 补构造参数。
+  - 分红的生效日来源由第四组接入，两页按后端给的生效时机通用显示。
+  - 本组无新增操作、无迁移。
+  依据：
+  - 18DR 控制席判定第 1 点：「ApprovalChainPage 上高价值阈值、分红待审单的『生效起始日期已过，批准后不生效，须重报』各审批节点都显示（上级看到可直接驳回，起草人好早点重报）；『生效日为今天，批准即生效』『批准后待生效，YYYY年M月D日起生效』两句照增补设计只在当前节点有最高权限节点时显示。」
+  - 第 2 点：「主管复核列表页（ADM-GOV-006，SupervisorReviewPage）同口径写明……该页批量批准的确认框（『全部节点通过后整单才生效』那句所在处）对已过的单同写『已过』那句。数据由后端给……照 622-R6 在控制器层经 ReviewEffectiveDateSource 补字段。」
+  - 第 5 点：「高价值阈值、分红的批准与驳回按钮不置灰」。
+  - JDR2-01 verdict：ApprovalChainPage 批准确认框「落实时确认框里同写『已过』那句」。
+  - 规矩 19「相关的人看得到与自己有关的、写清楚」；规矩 36（系统事先知道必被拒的先变灰）。
+  - 增补设计 not_doing 第 2 条（ADM-GOV-006 不加生效时机说明）作废，第 3 条（上级节点不显示）收窄为只针对「今天」「以后」两句。
+  测试：
+  - SameDayEffectiveConfigWebTests.highValueThresholdReviewOriginalCarriesTiming；
+  - ApprovalChainPage.test.tsx「ApprovalChainPage 审批处写明生效时机（622-R6）」5 例；
+  - SupervisorReviewPage.test.tsx「SupervisorReviewPage 待复核清单写明生效时机（622-R6）」2 例。
+- 18DR 落地位置补记（D 组：分红）
+  - 622-R3（分红方案生效日可填当天）
+    - 改法：DividendService.submitVersion 生效起始日期早于该商户当前营业日才 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」（原「须晚于今天」）。DividendService.onPlanChangeDecided 批准时的已过判断改调 common.EffectiveTiming.of(生效起始日, 商户当前营业日).passed()：早于当天记 expired，等于当天的批准当场按申请落 active 或 ended。最高权限本人提交填今天，当场落已批准版本、不建复核单。每期按期末日取版本（findPlanInForce），当天批准后期末日不早于今天的期次即取新版本，分红没有「批准前已发生的单」，不涉及追溯。注释同改 DividendService、DividendPlanRequest。
+    - 依据：看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「必须填写生效起始日期……按指定日期生效」；规矩 3；2026-12-15 18DR 控制席判定第 10、11 点。
+    - 测试：SameDayEffectiveConfigWebTests.sameDayApprovalTakesEffectImmediately、SameDayEffectiveConfigWebTests.masterDividendSubmissionTodayTakesEffectAtOnce（prod 档网页登录）；DividendPlanVersionJdbcIntegrationTests.versionSubmissionValidatesDateReasonAndVersionState（改填昨天，断言新文案）、DividendPlanVersionJdbcIntegrationTests.approvalAfterEffectiveDateExpiresVersion（SQL 改昨天）。第一版③「新增用例放该类、用 MockMvc」改为放 prod 档类（任务书测试写法第一条）。
+  - 622-R9（分红审批处写明生效时机、日期框最早今天）
+    - 改法：新类 dividend.DividendPlanReviewEffectiveDate 实现 governance.review.ReviewEffectiveDateSource（objectType＝DividendService.PLAN_TYPE，PLAN_TYPE 只由 private 改为包内可见），待审版本按该商户当前营业日给生效时机。审批原件 readSupervisorReviewOriginal 与待复核清单 listPendingSupervisorReviews 经 SupervisorReviewController 通用补出 effective_from、effective_timing。FinanceDividendsPage 方案弹窗的生效起始日期框 min 取 useScopeBusinessDate（营业日读口 settlementConfigScopeBusinessDate，按所选商户）。
+    - 依据：JDR-10、JDR-11、JDR-12；2026-12-15 18DR 控制席判定第 1、2、5 点（已过的各审批节点都写，今天、以后只在最高权限节点写，批准不置灰）；规矩 19、36。
+    - 测试：SameDayEffectiveConfigWebTests.dividendReviewOriginalCarriesTiming（含上级节点也显示 passed）；FinanceDividendsPage.version.test.tsx「修改弹窗的生效起始日期最早可选该商户当前营业日」。
+  - 控制席判定第 7 点（JDR2-03，分红版本表写明已过）
+    - 改法：DividendRecords.DividendPlanRecord 加 effectiveTiming（不落库）。DividendService.withVersionStates 就地给 pending_review 版本按商户营业日填生效时机（与 onPlanChangeDecided 是同一个 EffectiveTiming 判断），其余为空；listDividendPlans 元素随之带 effective_timing。FinanceDividendsPage 版本表待审批且已过的行写「生效起始日期已过，批准后不生效，须重报」。增补 not_doing 第 5 条作废。
+    - 依据：控制席判定第 7 点原文「待审批的版本，生效起始日期已早于该商户当前营业日时，写『生效起始日期已过，批准后不生效，须重报』；是否已过由后端按商户营业日判……随版本列表带出」；规矩 19。
+    - 测试：SameDayEffectiveConfigWebTests.dividendReviewOriginalCarriesTiming（版本列表 today 变 passed，批准记 expired 后为空）；FinanceDividendsPage.version.test.tsx「待审批版本生效起始日期已过时版本表写明批准后不生效、须重报」。
+  - 622-R4⑤（分红页文案）
+    - 改法：FinanceDividendsPage 方案弹窗说明改为「生效起始日期可填今天；提交后经最高权限审批，批准后自该日起生效（填今天的批准即生效）。」
+    - 测试：FinanceDividendsPage.version.test.tsx 既有用例加断言。
+  - 页面矩阵：ADM-FIN-007 行 primary_apis 加营业日读口，key_fields 加 effective_timing，validation 改为新口径。
+  - 本组增量：无新增操作、无迁移、无新错误码。
+- 18DR 落地位置补记（契约，本段新增 1 个操作、无迁移，不新增错误码与权限码）：
+  - 622-R7（2026-12-15 18DR 控制席判定第 3、4 点，PGM:528 红线④）：新增操作 settlementConfigScopeBusinessDate（GET /api/v1/settlement/config/business-date，代码 SettlementConfigController#scopeBusinessDate → ScopeBusinessDateService#read）。
+    - 标注：x-permission authenticated，x-data-scope project-merchant，x-terminal-allowed web，审计事件 not_applicable。
+    - 参数与响应：query project_id、merchant_id 都可空；data 为 business_date（年-月-日）。
+    - 口径：有商户按该商户（酒吧按该酒吧，其他商户按所属综合体），没有商户按项目，都空为平台默认营业日；与各落草案接口的 400「生效起始日期不得早于今天（按营业日）」同一判断。
+    - 范围：最高权限不受限；商户账号只核本商户，查别家 403 CROSS_MERCHANT_FORBIDDEN；所带项目，以及非商户账号所带商户的所属项目，不在 settlement.config.manage、settlement.internal_price.submit、finance.dividend.manage 任一可触及范围内的 403 CROSS_PROJECT_FORBIDDEN。
+  - 622-R1、622-R8、623-R1（看-1、看-2「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；看-3「以设置的时间作为生效时间」）：九个操作的说明与 effective_from 字段说明改为「不得早于该范围当前营业日；等于当天的批准即生效，晚于当天的批准后待生效、到日由系统转正」，400 文案改「生效起始日期不得早于今天（按营业日）」。九个操作是 settlementConfigUpsertDistributionMethod、settlementConfigUpsertComprehensiveServiceFee、settlementConfigUpsertComboDiscount、settlementConfigUpsertChannelFee、settlementConfigUpsertCommissionRate、settlementConfigUpsertPassGiftCost、settlementConfigUpsertHighValueThreshold、settlementConfigSaveDistributionNoticePeriod、saveSettlementObjectionPeriod。
+    - settlementConfigUpsertChannelFee 另写明新渠道、新通路第一版可填当天，生效前回退取值不变。
+    - settlementConfigUpsertHighValueThreshold 另写明最高权限本人提交当天即生效，已过草案下线，原因「审批通过时生效起始日期已过，未生效（审批单号）」。
+    - settlementConfigActivateDraft 的两个 409 改为「早于（已过）」才触发：SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 与 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED。message 改「生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案」。等于当天的批准后即为生效（active），自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（控制席自定；卡座提成费率除外，见 settlementConfigUpsertCommissionRate）。
+  - 622-R2（BSM:1671）：settlementConfigUpsertInternalPriceItem 说明与 effective_from 改「不得早于提供方当前营业日」，最高权限本人提交当天即生效；settlementConfigActivateDraft 写明当天的在批准事务内转正并同步四处业务快照（InternalPriceScheduledActivationService#promote）。
+  - 622-R5（规矩 19、36；控制席判定第 6 点）：
+    - settlementConfigOverview 的 pending_drafts 每条加 effective_from、effective_timing（passed/today/future）、drafted_by、drafted_by_name，代码 SettlementConfigService#overview → DraftItem。适用十组；起草人两键只在 passed 时给。
+    - settlementConfigListInternalPriceItems 每条加 effective_timing，只给待复核草案，代码 SettlementConfigService#listInternalPriceItems → CatalogEntryRow。
+  - 622-R6、622-R9（规矩 19、36；控制席判定第 1、2、5、7 点）：
+    - schema SupervisorReviewOriginal 加 effective_from、effective_timing，都进 required。readSupervisorReviewOriginal 对待审的 high_value_threshold、dividend_plan 给值，代码 SupervisorReviewController#readReview → SupervisorReviewOriginalView、ReviewEffectiveDateSource。
+    - listPendingSupervisorReviews 的 items[] 为 decision、schedule、master_node_current，代码 SupervisorReviewController#listPending → SupervisorReviewPendingView，按 getSupervisorReviewChain 同一审批链判。
+    - approveSupervisorReview 说明补两句：高价值阈值已过照常批准、草案下线；分红已过记 expired。
+  - 622-R3（控制席判定第 7 点）：
+    - createDividendPlan、updateDividendPlan 与 schema DividendPlanRequest 的 effective_from 改「不得早于该商户当前营业日（可填今天）」，审批通过时「已早于（已过）」才记 expired，代码 DividendService#submitVersion、#onPlanChangeDecided。
+    - listDividendPlans 元素加 effective_timing，只给 pending_review 版本，代码 DividendService#withVersionStates、DividendRecords.DividendPlanRecord；新建与修改的响应里恒为 null。
+  - 验证：verify:openapi、verify:openapi-examples、verify:client-routes、verify:client-openapi、verify:client-payload --strict 全部通过。
+- 18DR 汇合（J）：e2e 与门禁。
+  e2e：逐个核对了 tests/e2e 里涉及本段页面的选择器、断言与 mock。涉及的页面：结算配置中心 SettlementConfigPage（含分账方案 DistributionSchemePanel、付账日 InternalPayDaysPanel 两块面板）、内部结算价目录 InternalPriceCatalogPage、审批链 ApprovalChainPage、主管复核 SupervisorReviewPage、持股分红 FinanceDividendsPage。用例里没有断言旧文案「须晚于今天」、日期框最早可选日或新 testid 的地方，spec 的步骤和断言都没改。
+  - 只改假后端 tests/e2e/support/mock-api.ts，对齐新形状：
+    - 新操作 settlementConfigScopeBusinessDate 的读口回 business_date（mock 当天）；
+    - listPendingSupervisorReviews 每行加 master_node_current（false），decision 加 effective_from、effective_timing（为空，因为 mock 单不是高价值阈值或分红）；
+    - listDividendPlans 的版本加 effective_timing（为空，因为 mock 版本已生效、不是待审批）。
+  - 视觉基线四张都不是本段改的页面，没有重拍。
+  门禁：后端全量（--fresh）0 红，北京 22 点半跑，靠时段前提的类都实跑了；前端 typecheck 与 vitest 全量、客人三个工作区单测、安卓员工端 gradle test 与 android-app 编译、chromium 五份后台 e2e spec 全部通过。
+  契约：
+  - 四份生成物重生成后 verify:p0-contract 通过；yaml 与 json 深比较一致；git diff --check 干净。
+  - 本段新增 1 个操作（settlementConfigScopeBusinessDate），无迁移。
+  - 改了说明或响应的既有操作：approveSupervisorReview、createDividendPlan、listDividendPlans、listPendingSupervisorReviews、readSupervisorReviewOriginal、saveSettlementObjectionPeriod、settlementConfigActivateDraft、settlementConfigListInternalPriceItems、settlementConfigOverview、settlementConfigSaveDistributionNoticePeriod、settlementConfigUpsertChannelFee、settlementConfigUpsertComboDiscount、settlementConfigUpsertCommissionRate、settlementConfigUpsertComprehensiveServiceFee、settlementConfigUpsertDistributionMethod、settlementConfigUpsertHighValueThreshold、settlementConfigUpsertInternalPriceItem、settlementConfigUpsertPassGiftCost、updateDividendPlan。
+  - schema 改了 DividendPlanRequest、SupervisorReviewOriginal。
+  中文名：effective_timing、master_node_current、drafted_by_name 只是响应键，不会出现在校验报错里，只进前端字典 fieldLabels.ts，后端 FieldLabels 不补。verify-admin-result-labels 只要求两边都有的键中文名一致，结果为绿。
+- 18DR 文档组（第 622 条 622-R1～622-R9、第 623 条 623-R1 的文档落地）。
+  改法：按各组代码与契约现状，就地改写 PRD、下位文档与页面矩阵里的现状句，不新增业务规则；每份文档升一次版、修订表加一行。
+  落地位置：
+  - settlement-rebuild-prd：文首缺口①渠道费版本、§5.1 落地记录⑥通告期、§9 第 371 条实现现状、高价值判定阈值落地记录与配置页、§9.7 内部结算价当前落点。
+    - 生效起始日期由「须晚于」改为不得早于该范围当前营业日、可填当天。
+    - 填当天的，批准时在同一事务当场转正（SettlementConfigScheduledActivationService.scheduleOrActivate）；自批准那一刻起对之后发生的单生效，批准前已发生的不回算；卡座提成费率因下单锁定费率版本仍未做而例外。
+    - 已过的 409 改为新文案，高价值判定阈值下线原因改为「已过」。
+    - 新销售渠道、新支付通路第一版可填当天，生效前照旧回退。
+    - settlementConfigOverview 的 pending_drafts 带 effective_from、effective_timing，已过的另带 drafted_by、drafted_by_name。
+    - 队列写明已过、今天、以后三种生效时机；已过的复核转正置灰，并写起草人「姓名（账号）」。
+    - 日期框最早可选日由 settlementConfigScopeBusinessDate 给，范围按保存口同一判法核。
+  - finance-settlement-product-prd：§3A 渠道费版本、§3B.3 内部结算价（291、355 现状）、§4B.1 异议期。
+    - 当天批准即生效，内部结算价经 InternalPriceScheduledActivationService.promote 同步四处业务快照。
+    - settlementConfigListInternalPriceItems 的草案行带 effective_timing；草案队列三种写法，已过的复核转正置灰；日期框最早可选日。
+  - dividend-engine-prd：§3、§4A 第 4 条。
+    - 可填当天；最高权限本人提交当场生效；已过的记 expired。
+    - listDividendPlans 的待审批版本带 effective_timing；版本表已过的写「生效起始日期已过，批准后不生效，须重报」；弹窗日期框最早可选该商户营业日。
+  - platform-governance-prd §2A.5：
+    - readSupervisorReviewOriginal（schema SupervisorReviewOriginal）带 effective_from、effective_timing；listPendingSupervisorReviews 另带 master_node_current；来源为 ReviewEffectiveDateSource。
+    - 审批链页与主管复核页：已过的各节点都写，批准确认框同写；今天、以后只在当前节点是最高权限节点时写；批准、驳回不置灰。
+  - 其余文档只改现状句：bar-business-operations-prd §9 卡座提成、§10.2.1 退酒阈值；bar-operations-development-design §6.9A；supply-chain-inventory-prd §10 第 9 条。
+  - 页面矩阵 ADM-STL-001、ADM-STL-003、ADM-GOV-006、ADM-GOV-009 四行：按上述现状补接口、字段键、状态流、校验句与审计说明（ADM-FIN-007 已由分红组补）。
+  依据：
+  - 看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效。」
+  - 看-3「以设置的时间作为生效时间」。
+  - BSM:521；ENUM:187；PGM:528。
+  - 规矩 19、36。
+  - 2026-12-15 18DR 控制席判定第 1～9 点。
+  测试名：无，本组只改文档。门禁 verify-full-admin-page-matrix 通过，verify-admin-result-labels 绿，git diff --check 干净。
+  本段增量：新增 1 个操作，无迁移。
+- 18DR 复核（2026-12-15）：实现完成后另派收尾七视角复核（当天生效核心口径、草案队列与日期框、审批处写明、分红版本、测试质量、契约、依据文档范围），每条意见派反驳人核实；修复后另派独立核实人逐条核对修法与同根，通过。
+  - 收尾复核意见 6 条，反驳不倒 2 条、驳回 4 条（分配方式、通票凑整、赠送权益预估成本三类与最高权限本人两条路径没有当天批准用例：任务书点名的用例已写全，六类里渠道费、门票综合服务费、卡座提成三类已有网页用例；异议期「项目」留空时日期框取平台默认营业日、保存口按本人项目判：两边最多差日历上的昨天，今天两边都收，正常业务碰不到；已过的高价值阈值与分红单批准后结果提示仍写「全部节点已通过，单据生效」：裁决只定确认框写「已过」，结果提示不在裁决范围、基线既有；622-R7 日期框用例第一步用 findByTestId：所找按钮基线已有，红实验仍是断言失败），无待裁。
+  - 成立的 2 条已修：契约 settlementConfigUpsertCommissionRate 与 settlementConfigActivateDraft 补写卡座提成例外（提成在点「计算提成」时取当时生效的费率，下单锁定费率版本仍未做，见第 724 条；当天批准前已开单、批准后才计算的按新费率算），覆盖表 BSM-0002 同补，只改文字；营业日读口 ScopeBusinessDateService.read 对商户账号只核本商户、不再核该商户主项目可触及（与 InternalPriceScope.requireSubmitter 同口径；挂在已批准经营项目上的商户员工、挂在经营主体公司的自营商户员工查本商户可查，别家仍 403 CROSS_MERCHANT_FORBIDDEN），settlement-rebuild-prd 与覆盖表 PGM-0282 同步；新用例 SameDayEffectiveConfigWebTests.scopeBusinessDateOwnMerchantForStaffOnOperatingProject、scopeBusinessDateOwnMerchantForSelfOperatedStaffUnderCompany 改码前跑红（403 CROSS_PROJECT_FORBIDDEN）。
+  - 门禁（2026-12-15 修复后在 54b131ca 基线上全量重跑）：后端先删 target 再 --fresh 全量 8432 条 0 红 0 跳过、迁到 V862，本段 11 个测试类另跑一次 307 条全过；前端根 typecheck 0 错、apps/web vitest 2529 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 33 条全过；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；OpenAPI 1476 个操作（新增 settlementConfigScopeBusinessDate）；git diff --check 干净。
+  - 业务判断：第一版判断 JDR-01～22 与设计增补 JDR2-01～08 共 30 条列给操作员过目（b142-audit/derived-dr-20261215.md），要问的 0 条，全部按 HTML、裁决与已答原则推出；设计、判断、增补与实现旁见另登记第 724～733 条。
+- 18DR 合并前变基（2026-12-16）：本段自 54b131ca 变基到 origin/main b883b2eb；合并时 OpenAPI 共 1476 个操作（主干 1475）、info.version V1.46、决策台账 V1.79，Flyway 最新 V862（共 663 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

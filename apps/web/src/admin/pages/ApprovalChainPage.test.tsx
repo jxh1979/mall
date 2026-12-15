@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -443,5 +443,73 @@ describe("ApprovalChainPage 票种规则版本超池（第 512 条 512-R4）", (
     await waitFor(() => expect(posts.some((p) => p.url.endsWith("/settlement/config/pool-overflow-applications"))).toBe(true));
     expect(posts.find((p) => p.url.endsWith("/settlement/config/pool-overflow-applications"))?.body)
       .toMatchObject({ change_type: "ticket_rule_version", change_id: "ttrv_1", reason: "跨域组合通票首月让利" });
+  });
+});
+
+// 第十八批 DR 段第 622 条 622-R6（2026-12-15 18DR 控制席判定第 1、5 点，JDR2-01；规矩 19、36）：高价值阈值、分红待审单写明生效时机——「生效起始日期已过，
+// 批准后不生效，须重报」各审批节点都写，批准确认框同写；「今天」「以后」两句只在当前节点是最高权限节点时写；批准、驳回按钮不置灰。
+describe("ApprovalChainPage 审批处写明生效时机（622-R6）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    window.history.replaceState({}, "", "/admin/governance/approval-chain");
+  });
+
+  function renderThreshold(timing: string, effectiveFrom: string, current: "user" | "master") {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("supervisor-review/pending")) return Promise.resolve(envelope([]));
+      if (url.includes("/review_hvt/chain")) return Promise.resolve(raw([
+        { node_id: "n-sup", review_id: "review_hvt", line_code: "main", seq: 1, approver_kind: "user", approver_id: "usr_sup", status: current === "user" ? "pending" : "approved" },
+        { node_id: "n-master", review_id: "review_hvt", line_code: "main", seq: 2, approver_kind: "master", approver_id: null, status: "pending" },
+      ]));
+      if (url.includes("/review_hvt/approve")) return Promise.resolve(raw({ review_id: "review_hvt", review_status: "approved" }));
+      if (url.endsWith("/supervisor-review/review_hvt") && init?.method !== "POST") return Promise.resolve(raw({
+        review_id: "review_hvt", review_status: "pending_review", action_type: "settlement.high_value_threshold.configure",
+        object_type: "high_value_threshold", object_id: "hvt_d_1", initiated_by: "usr_d", evidence_attachment_ids: [],
+        reason: "按近一年到货价复核", effective_from: effectiveFrom, effective_timing: timing,
+      }));
+      return Promise.resolve(raw([]));
+    }));
+    render(<ApprovalChainPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} focusObjectId="review_hvt" />);
+  }
+
+  it("已过、轮到最高权限：写「生效起始日期已过，批准后不生效，须重报」，批准与驳回不置灰，批准确认框同写这句", async () => {
+    renderThreshold("passed", "2026-12-14", "master");
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-effective-timing")?.textContent ?? "").toContain("生效起始日期已过，批准后不生效，须重报"));
+    await waitFor(() => expect((screen.getByTestId("approval-chain-approve") as HTMLButtonElement).disabled).toBe(false));
+    expect((screen.getByTestId("approval-chain-reject") as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(screen.getByTestId("approval-chain-comment"), { target: { value: "已核对" } });
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByTestId("approval-chain-approve"));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("全部节点通过后单据生效。生效起始日期已过，批准后不生效，须重报"));
+  });
+
+  it("已过、当前节点是上级：同样写明已过", async () => {
+    renderThreshold("passed", "2026-12-14", "user");
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-effective-timing")?.textContent ?? "").toContain("生效起始日期已过，批准后不生效，须重报"));
+  });
+
+  it("今天、当前节点是上级：不写「批准即生效」，批准确认框不写已过", async () => {
+    renderThreshold("today", "2026-12-15", "user");
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-node-main-1")?.textContent ?? "").toContain("待审（当前）"));
+    expect(screen.queryByTestId("approval-chain-original")).not.toBeNull();
+    expect(screen.queryByTestId("approval-chain-effective-timing")).toBeNull();
+    await waitFor(() => expect((screen.getByTestId("approval-chain-approve") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(screen.getByTestId("approval-chain-comment"), { target: { value: "已核对" } });
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByTestId("approval-chain-approve"));
+    expect(window.confirm).toHaveBeenCalledWith(expect.not.stringContaining("已过"));
+  });
+
+  it("以后、轮到最高权限：写「批准后待生效，2026年12月20日起生效」", async () => {
+    renderThreshold("future", "2026-12-20", "master");
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-effective-timing")?.textContent ?? "").toContain("批准后待生效，2026年12月20日起生效"));
+  });
+
+  it("今天、轮到最高权限：写「生效日为今天，批准即生效」", async () => {
+    renderThreshold("today", "2026-12-15", "master");
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-effective-timing")?.textContent ?? "").toContain("生效日为今天，批准即生效"));
   });
 });

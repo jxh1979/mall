@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -254,7 +254,7 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-channel_fee")).not.toBeNull());
     // 第十八批 BQ 段第 360 条 360-R3（BSM:521「必须填写生效起始日期……按指定日期生效，不即改即生效」；第十八批裁决 72「旧版保留」）。
     expect(screen.getByTestId("settlement-config-block-channel_fee").textContent)
-      .toContain("改动落草案并须填生效起始日期（按营业日，须晚于今天）；复核批准后待生效，到日由系统生效，旧版本留档。");
+      .toContain("改动落草案并须填生效起始日期（按营业日，可填今天）；复核批准后，填今天的立即生效，填以后日期的到日由系统生效，旧版本留档。");
     fireEvent.click(screen.getByTestId("settlement-config-edit-channel_fee"));
     await waitFor(() => expect(screen.queryByTestId("settlement-config-field-feeLayer")).not.toBeNull());
 
@@ -390,6 +390,9 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     await waitFor(() => expect(calls.some((c) => c.url.includes("/overview"))).toBe(true));
     fireEvent.click(screen.getByTestId("settlement-config-edit-commission_rate"));
     await waitFor(() => expect(screen.queryByTestId("settlement-config-field-rateBp")).not.toBeNull());
+    // 第十八批 DR 段 622-R4：生效起始日期可填今天。
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-effectiveFrom")?.closest("label")?.textContent ?? "")
+      .toContain("生效起始日期（按营业日，可填今天；填今天的批准后立即生效，填以后日期的到该日起生效）"));
     fireEvent.change(screen.getByTestId("settlement-config-field-rateBp"), { target: { value: "2000" } });
     fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
     await waitFor(() => expect(screen.queryByTestId("settlement-config-guided-error")?.textContent ?? "").toContain("生效起始日期必填。"));
@@ -922,6 +925,76 @@ describe("SettlementConfigPage 高价值判定阈值（第十八批第 24 条）
     expect(screen.getByTestId("settlement-config-draft-hvt_d_1").textContent).toContain("高价值判定阈值(最近一次实际到货价)");
     expect(screen.queryByTestId("settlement-config-activate-hvt_d_1")).toBeNull();
     expect(screen.queryByTestId("settlement-config-archive-hvt_d_1")).toBeNull();
+  });
+});
+
+describe("SettlementConfigPage 生效时机与最早可选日（第十八批 DR 段第 622 条）", () => {
+  // 第十八批 DR 段第 622 条 622-R5（规矩 36「事先知道必被拒的先变灰」、规矩 19；2026-12-15 18DR 控制席判定第 6、8 点）：草案队列按后端给的
+  // 生效时机写明已过、今天、以后；已过的复核转正置灰并写明起草人「姓名（账号）」，高价值阈值已过写「批准后不生效，须重报」。
+  it("622-R5：草案队列按生效时机标注，已过的复核转正置灰并写明起草人", async () => {
+    const post = vi.fn().mockImplementation(() => new Promise(() => undefined));
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(url.startsWith(POOL_URL) ? [] : {
+      platformDefaults: DEFAULTS,
+      pendingDraftCount: 4,
+      pendingDrafts: [
+        { id: "bcrc_d_9", configGroup: "commission_rate", summary: "project=proj_9 商户=m1 角色=sales 提成 2000bps",
+          effectiveFrom: "2026-12-14", effectiveTiming: "passed", draftedBy: "usr_fin_1", draftedByName: "张三" },
+        { id: "cfc_d_7", configGroup: "channel_fee", summary: "支付通路费 微信 0.6%", effectiveFrom: "2026-12-15", effectiveTiming: "today",
+          draftedBy: null, draftedByName: null },
+        { id: "tddm_d_3", configGroup: "distribution_method", summary: "project=proj_9 分配方式", effectiveFrom: "2026-12-20", effectiveTiming: "future",
+          draftedBy: null, draftedByName: null },
+        { id: "hvt_d_2", configGroup: "high_value_threshold", summary: "高价值判定阈值(最近一次实际到货价) 600000 分",
+          effectiveFrom: "2026-12-14", effectiveTiming: "passed", draftedBy: "usr_fin_2", draftedByName: "李四" },
+      ],
+    }));
+    renderPage(makeApi(get, post));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-draft-timing-bcrc_d_9")?.textContent ?? "")
+      .toContain("生效起始日期已过，须起草人改期后重新提交"));
+    expect(screen.getByTestId("settlement-config-draft-timing-bcrc_d_9").textContent).toContain("（起草人 张三（usr_fin_1））");
+    const passed = screen.getByTestId("settlement-config-activate-bcrc_d_9");
+    expect(passed.hasAttribute("disabled")).toBe(true);
+    expect(passed.getAttribute("title")).toBe("生效起始日期已过，须起草人改期后重新提交");
+    expect(screen.getByTestId("settlement-config-draft-timing-cfc_d_7").textContent).toBe("生效日为今天，批准即生效");
+    expect(screen.getByTestId("settlement-config-draft-timing-tddm_d_3").textContent).toBe("批准后待生效，2026年12月20日起生效");
+    expect(screen.getByTestId("settlement-config-draft-timing-hvt_d_2").textContent).toBe("生效起始日期已过，批准后不生效，须重报");
+
+    const today = screen.getByTestId("settlement-config-activate-cfc_d_7");
+    expect(today.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(today);
+    await waitFor(() => expect(screen.getByTestId("settlement-config-activate-cfc_d_7").hasAttribute("disabled")).toBe(true));
+    expect(screen.getByTestId("settlement-config-activate-cfc_d_7").getAttribute("title") ?? "").not.toContain("生效起始日期已过");
+  });
+
+  // 第十八批 DR 段第 622 条 622-R7（JDR-11 日期框最早今天）：日期框最早可选该范围当前营业日，由后端读口按保存口同一范围给。
+  it("622-R7：涉钱配置的生效起始日期框最早可选该范围当前营业日", async () => {
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(url.startsWith("/api/v1/settlement/config/business-date")
+      ? { businessDate: "2026-12-15" } : OVERVIEW_NO_DRAFT));
+    renderPage(makeApi(get));
+    fireEvent.click(await screen.findByTestId("settlement-config-edit-commission_rate"));
+    fireEvent.change(screen.getByTestId("settlement-config-field-projectId"), { target: { value: "proj_9" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-merchantId"), { target: { value: "m1" } });
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/api/v1/settlement/config/business-date?project_id=proj_9&merchant_id=m1"));
+    await waitFor(() => expect(screen.getByTestId("settlement-config-field-effectiveFrom").getAttribute("min") ?? "").toBe("2026-12-15"));
+
+    fireEvent.click(screen.getByTestId("settlement-config-guided-cancel"));
+    get.mockClear();
+    fireEvent.click(await screen.findByTestId("settlement-config-edit-combo_discount"));
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/api/v1/settlement/config/business-date"));
+    expect(get.mock.calls.some(([u]) => String(u).includes("business-date?"))).toBe(false);
+  });
+
+  // 2026-12-15 18DR 控制席判定第 3 点：通票分账通告期（全平台一行，取平台默认营业日）与非积分商户账单异议期（按所填项目）的日期框同样设最早可选日。
+  it("622-R7：通告期与异议期的生效起始日期框最早可选该范围当前营业日", async () => {
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(
+      url === "/api/v1/settlement/config/business-date" ? { businessDate: "2026-12-15" }
+        : url === "/api/v1/settlement/config/business-date?project_id=prj_1" ? { businessDate: "2026-12-16" }
+          : url.endsWith("/distribution-scheme") ? { noticePeriod: { periodValue: 1, periodUnit: "month", minValue: null, maxValue: null }, versions: [], missingRows: [] }
+            : url.endsWith("/rules") ? [] : OVERVIEW_NO_DRAFT));
+    renderPage(makeApi(get));
+    await waitFor(() => expect(screen.queryByTestId("distribution-scheme-notice-effective-from")?.getAttribute("min") ?? "").toBe("2026-12-15"));
+    await waitFor(() => expect(screen.queryByTestId("internal-pay-day-objection-project")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("internal-pay-day-objection-project"), { target: { value: "prj_1" } });
+    await waitFor(() => expect(screen.getByTestId("internal-pay-day-objection-effective-from").getAttribute("min") ?? "").toBe("2026-12-16"));
   });
 });
 

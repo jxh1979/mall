@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -9,6 +9,8 @@ import { PermissionButton } from "../security/Can";
 import { useAdminAction } from "../hooks/useAdminAction";
 import { useAdminResource } from "../hooks/useAdminResource";
 import { useServerPagedRows } from "../hooks/useServerPagedRows";
+import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
+import { PASSED_VOID } from "./effectiveTiming";
 import { FinanceDividendCloseoutPanel } from "./FinanceDividendCloseoutPanel";
 import { FinanceDividendTaxRatePanel } from "./FinanceDividendTaxRatePanel";
 import { FinanceDividendLoansPanel, loanRepaymentText } from "./FinanceDividendLoansPanel";
@@ -311,6 +313,8 @@ export function FinanceDividendsPage({ api, user, setActionResult, setGlobalErro
   const [editingPlan, setEditingPlan] = React.useState<DividendPlanRow | null>(null);
   const [planForm, setPlanForm] = React.useState<PlanForm>(DEFAULT_PLAN_FORM);
   const [planNotice, setPlanNotice] = React.useState("");
+  // 第十八批 DR 段第 622 条 622-R9③（JDR-11）：生效起始日期框最早可选该商户当前营业日（后端营业日读口按所选商户给）。
+  const planMinDate = useScopeBusinessDate(api, null, planForm.merchantId || null, planModalOpen && Boolean(planForm.merchantId));
 
   // 驳回理由弹窗
   const [rejectTarget, setRejectTarget] = React.useState<DividendStatementRow | null>(null);
@@ -760,7 +764,14 @@ export function FinanceDividendsPage({ api, user, setActionResult, setGlobalErro
                 <td>{(plan.revenueDomains ?? []).map((d) => DOMAIN_LABELS[d] ?? d).join("、")}</td>
                 <td>{plan.effectiveFrom ?? "—"}</td>
                 <td>{plan.reason ?? "—"}</td>
-                <td>{versionStateText(plan)}</td>
+                <td>
+                  {versionStateText(plan)}
+                  {/* 第十八批 DR 段第 622 条（2026-12-15 18DR 控制席判定第 7 点，JDR2-03；规矩 19）：待审批版本的生效起始日期已早于该商户当前营业日
+                      （后端判，与批准时记已过期同一判断）时写明。 */}
+                  {plan.versionState === "pending" && plan.effectiveTiming === "passed" ? (
+                    <div className="admin-muted-action" data-testid={`dividend-plan-timing-${plan.id}`}>{PASSED_VOID}</div>
+                  ) : null}
+                </td>
                 <td>
                   {plan.versionState === "in_force" || plan.versionState === "scheduled" ? (
                     <PermissionButton
@@ -1060,9 +1071,9 @@ export function FinanceDividendsPage({ api, user, setActionResult, setGlobalErro
                   {Object.entries(PAY_SLOT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select></label>
                 <span className="admin-muted-action">全平台统一的每月三个付账日之一（出厂为 5、15、25 日，遇非银行工作日顺延）；审批通过后给主理人的应付、留存释放后的应付都落在当天或之后第一个该付账日。</span>
-                <label>生效起始日期<input data-testid="dividend-plan-effective-from" type="date" value={planForm.effectiveFrom} onChange={(event) => setPlanForm({ ...planForm, effectiveFrom: event.target.value })} /></label>
+                <label>生效起始日期<input data-testid="dividend-plan-effective-from" type="date" min={planMinDate} value={planForm.effectiveFrom} onChange={(event) => setPlanForm({ ...planForm, effectiveFrom: event.target.value })} /></label>
                 <label>调整理由<textarea data-testid="dividend-plan-reason" value={planForm.reason} onChange={(event) => setPlanForm({ ...planForm, reason: event.target.value })} placeholder="如：工商登记持股比例变更" /></label>
-                <span className="admin-muted-action">生效起始日期须晚于今天；提交后经最高权限审批，批准后自该日起生效。</span>
+                <span className="admin-muted-action">生效起始日期可填今天；提交后经最高权限审批，批准后自该日起生效（填今天的批准即生效）。</span>
                 {editingPlan ? (
                   <label>本版本自生效起始日起<select data-testid="dividend-plan-status" value={planForm.status} onChange={(event) => setPlanForm({ ...planForm, status: event.target.value })}>
                     <option value="active">继续出单</option>

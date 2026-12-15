@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -246,7 +246,7 @@ class DividendFinalSnapshotGateJdbcIntegrationTests {
         merchant(bar, "分红方案校验酒吧" + s, Instant.parse("2026-04-30T16:00:00Z"));
         RequestPostProcessor finance = new StaffRequestFixture(jdbc).staff("usr_dfg_cfg_" + s, "platform_admin", project, null,
                 "finance.dividend.manage");
-        // 234-R1：提交版本必填生效起始日期（晚于当前营业日）与理由；244-R1：新建必填周期上下限（月～年）；272-R1：新建必填平台比例上下限。校验顺序不变，cfg-5 落成待最高权限审批的版本。
+        // 234-R1：提交版本必填生效起始日期（不得早于当前营业日）与理由；244-R1：新建必填周期上下限（月～年）；272-R1：新建必填平台比例上下限。校验顺序不变，cfg-5 落成待最高权限审批的版本。
         String version = ",\"effective_from\":\"" + businessDays.merchantBusinessDate(null, bar, Instant.now()).plusDays(1)
                 + "\",\"reason\":\"按工商登记持股比例\"";
         String base = "\"merchant_id\":\"" + bar + "\",\"principal_user_id\":\"usr_dfg_principal\",\"period_type\":\"monthly\","

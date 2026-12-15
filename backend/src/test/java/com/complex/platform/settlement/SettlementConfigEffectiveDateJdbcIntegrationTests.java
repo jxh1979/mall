@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -38,8 +38,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 第十八批 BQ 段第 371 条 371-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后
  * 按指定日期生效，不即改即生效。新版本只对生效日之后发生的业务适用」；ENUM:187「全系统的钱账统一按「营业日」归集。」；第十八批裁决 72）：结算配置中心
- * 分配方式、门票综合服务费、赠送权益预估成本、通票凑整参数、渠道费用、卡座提成费率落草案必填生效起始日期（须晚于该范围当前营业日），他人复核批准后待生效、
- * 业务取值不变，到日由系统转正（同范围旧生效行软替换留库，同一生效日后批准的覆盖先批准的）；批准时生效起始日期已到 409 由起草人改期重报。
+ * 分配方式、门票综合服务费、赠送权益预估成本、通票凑整参数、渠道费用、卡座提成费率落草案必填生效起始日期（不得早于该范围当前营业日），他人复核批准后待生效、
+ * 业务取值不变，到日由系统转正（同范围旧生效行软替换留库，同一生效日后批准的覆盖先批准的）；批准时生效起始日期已过 409 由起草人改期重报。
+ * 第十八批 DR 段第 622 条 622-R1（看-1、看-2）：本类用例都填以后日期；填当天批准即生效见 SameDayEffectiveConfigWebTests，这里填昨天看 400、409。
  * 结算配置页真实请求（蛇形键）与真实授权链，夹具随测试事务回滚。
  */
 @SpringBootTest(properties = {
@@ -81,7 +82,7 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
 
     /**
      * 卡座提成费率（项目 × 酒吧 × 销售档）：该酒吧营业日起点已批准为与平台默认不同的整点，当天、次日都按该酒吧营业日算。不填生效起始日期、
-     * 填当天（按该酒吧营业日）都 400；填次日落草案，待复核队列摘要带「生效起=次日」；他人批准后该版待生效、提成率仍取原值、队列里不再有它；
+     * 填昨天（按该酒吧营业日）都 400；填次日落草案，待复核队列摘要带「生效起=次日」；他人批准后该版待生效、提成率仍取原值、队列里不再有它；
      * 未到次日作业照跑也不转正；到次日由系统转正，取值为新提成率并落一条按生效日期生效留痕。修复前请求不收日期、批准即生效，断言红。
      */
     @Test
@@ -90,8 +91,9 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
         LocalDate today = businessDays.merchantBusinessDate(project, bar, Instant.now());
         save("commission-rate", commission(2000, null)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
-        save("commission-rate", commission(2000, today)).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+        save("commission-rate", commission(2000, today.minusDays(1))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("生效起始日期不得早于今天（按营业日）"));
         save("commission-rate", commission(2000, today.plusDays(1))).andExpect(status().isOk());
         String draft = draftOf("bar_commission_rate_configs");
         assertThat(pendingSummaries(draft)).singleElement().asString().contains("生效起=" + today.plusDays(1));
@@ -116,7 +118,7 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
     }
 
     /**
-     * 项目行（渠道费用·微信通路费）按该综合体营业日：本综合体营业日起点已批准为与平台默认不同的整点。填当天（按该综合体营业日）400；
+     * 项目行（渠道费用·微信通路费）按该综合体营业日：本综合体营业日起点已批准为与平台默认不同的整点。填昨天（按该综合体营业日）400；
      * 填次日落草案、他人批准后待生效，未到次日作业照跑也不转正，到次日由系统转正。营业日取成平台默认时断言红。
      */
     @Test
@@ -125,8 +127,9 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
         LocalDate today = businessDays.businessDate(project, null, Instant.now());
         IntFunction<String> routeFee = days -> body("\"project_id\": \"%s\", \"fee_layer\": \"route\", \"channel\": \"wechat\", \"fee_bps\": 70"
                 .formatted(project), today.plusDays(days));
-        save("channel-fee", routeFee.apply(0)).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+        save("channel-fee", routeFee.apply(-1)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("生效起始日期不得早于今天（按营业日）"));
         String draft = approveDated("channel-fee", "channel_fee", "channel_fee_configs", routeFee.apply(1));
 
         activation.activateDue(Instant.now());
@@ -158,15 +161,17 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
         assertThat(commissions.findCommissionRateBp(project, bar, "sales")).isEqualTo(2200);
     }
 
-    /** 批准时生效起始日期已到（按该酒吧营业日）409，草案不动、由起草人改期重报。修复前批准即生效，断言红。 */
+    /** 批准时生效起始日期已过（早于该酒吧营业日）409，草案不动、由起草人改期重报。修复前批准即生效，断言红。 */
     @Test
     void approvalAfterTheEffectiveDateHasArrivedIsRejected() throws Exception {
         LocalDate today = businessDays.merchantBusinessDate(project, bar, Instant.now());
         String draft = "bcrc_c371_d_" + s;
         jdbc.update("INSERT INTO bar_commission_rate_configs (id, project_id, merchant_id, role_type, rate_bp, effective_from, status, is_draft,"
-                + " updated_by, updated_at) VALUES (?, ?, ?, 'sales', 2300, ?, 'active', TRUE, ?, now())", draft, project, bar, today, drafterId);
+                + " updated_by, updated_at) VALUES (?, ?, ?, 'sales', 2300, ?, 'active', TRUE, ?, now())", draft, project, bar, today.minusDays(1),
+                drafterId);
         approve("commission_rate", draft).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail_code").value("SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED"));
+                .andExpect(jsonPath("$.detail_code").value("SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED"))
+                .andExpect(jsonPath("$.message").value("生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案"));
         assertThat(jdbc.queryForObject("SELECT is_draft FROM bar_commission_rate_configs WHERE id = ?", Boolean.class, draft)).isTrue();
         assertThat(commissions.findCommissionRateBp(project, bar, "sales")).isEqualTo(1500);
     }
