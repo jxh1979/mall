@@ -1,4 +1,4 @@
-// 文件版本：V0.41
+// 文件版本：V0.42
 export type AdminUser = {
   id: string;
   username: string;
@@ -1189,6 +1189,8 @@ export type DividendPlanRow = {
   reviewId?: string | null;
   stopRequested?: boolean;
   versionState?: string;
+  // 第十八批 DR 段第 622 条（2026-12-15 18DR 控制席判定第 7 点）：待审批版本按该商户当前营业日的生效时机（passed 已过、today、future），其余版本为空。
+  effectiveTiming?: string | null;
   // 234-R2 其他股东名单（BSM:1775 按工商登记比例分配；主理人比例＝100% − 平台 − 其他股东合计）。
   otherShareholders?: DividendShareholderRow[];
 };

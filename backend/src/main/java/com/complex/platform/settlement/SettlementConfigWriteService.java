@@ -1,10 +1,11 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
 import com.complex.platform.common.BusinessDayResolver;
+import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -80,6 +81,8 @@ public class SettlementConfigWriteService {
     private final SettlementConfigScheduledActivationService scheduledActivation;
     // 第十八批 DH 段第 395 条 E1-GC-R5：预估成本、渠道费两层、门票综合服务费、内部结算价改动先试算，会让可售通票最不利一份池变负的 409。
     private final PassPoolFloorGuard poolFloor;
+    // 第十八批 DR 段第 622 条 622-R2：内部结算价生效起始日期等于提供方当天的，批准时当场转正。
+    private final InternalPriceScheduledActivationService internalPriceActivation;
 
     public SettlementConfigWriteService(JdbcSettlementConfigWriteRepository writeRepository,
                                         RevenueStreamAttributionRepository attributionRepository,
@@ -93,7 +96,8 @@ public class SettlementConfigWriteService {
                                         InternalPriceScope internalPriceScope,
                                         BusinessDayResolver businessDays,
                                         SettlementConfigScheduledActivationService scheduledActivation,
-                                        PassPoolFloorGuard poolFloor) {
+                                        PassPoolFloorGuard poolFloor,
+                                        InternalPriceScheduledActivationService internalPriceActivation) {
         this.writeRepository = writeRepository;
         this.attributionRepository = attributionRepository;
         this.operatingParamsService = operatingParamsService;
@@ -107,6 +111,7 @@ public class SettlementConfigWriteService {
         this.businessDays = businessDays;
         this.scheduledActivation = scheduledActivation;
         this.poolFloor = poolFloor;
+        this.internalPriceActivation = internalPriceActivation;
     }
 
     // ================= §2 落草案(audit business_id 用仓储 RETURNING 的真实落地 id)=================
@@ -128,8 +133,8 @@ public class SettlementConfigWriteService {
             throw ApiException.badRequest("VALIDATION_FAILED", "短期经营激励单次有效期上限须同时填写数值（special_approval_term_value）、"
                     + "单位、下限（special_approval_term_min_value）与上限（special_approval_term_max_value），下限不小于 1，数值须在上下限内");
         }
-        // 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期……按指定日期生效，不即改即生效」）：生效起始日期必填、须晚于该范围当前营业日。
-        LocalDate effectiveFrom = scheduledActivation.requireFutureEffectiveDate(req.effectiveFrom(), req.projectId(), null);
+        // 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期……按指定日期生效，不即改即生效」）：生效起始日期必填、不得早于该范围当前营业日（第十八批 DR 段第 622 条 622-R1：等于当天的批准即生效，晚于当天的批准后待生效、到日由系统转正）。
+        LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), req.projectId(), null);
         String scopeKey = defaultScope(req.projectId());
         String landedId = writeRepository.upsertDistributionMethodDraft(draftId("tdc_d_", scopeKey, idem),
                 req.projectId(), method, termValue, termUnit, termMin, termMax, effectiveFrom, actorId);
@@ -196,7 +201,7 @@ public class SettlementConfigWriteService {
         if (cap != null) {
             requireNonNegative(cap, "monthly_cap_amount_cent");
         }
-        LocalDate effectiveFrom = scheduledActivation.requireFutureEffectiveDate(req.effectiveFrom(), req.projectId(), req.merchantId());
+        LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), req.projectId(), req.merchantId());
         String scopeKey = defaultScope(req.projectId()) + "|" + anyScope(req.merchantId())
                 + "|" + anyScope(ticketTypeId);
         String landedId = writeRepository.upsertComprehensiveServiceFeeDraft(draftId("csfc_d_", scopeKey, idem),
@@ -248,7 +253,7 @@ public class SettlementConfigWriteService {
             }
             endings = digits.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining());
         }
-        LocalDate effectiveFrom = scheduledActivation.requireFutureEffectiveDate(req.effectiveFrom(), null, null);
+        LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), null, null);
         String scopeKey = defaultScope(null);
         String landedId = writeRepository.upsertComboDiscountDraft(draftId("tcdc_d_", scopeKey, idem),
                 tolerance, toleranceMin, toleranceMax, endings, effectiveFrom, actorId);
@@ -285,7 +290,7 @@ public class SettlementConfigWriteService {
                         "比例与每张票固定金额二选一:配了固定金额(fixed_amount_cent),抽成万分比(fee_bps)必须为 0");
             }
         }
-        LocalDate effectiveFrom = scheduledActivation.requireFutureEffectiveDate(req.effectiveFrom(), req.projectId(), null);
+        LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), req.projectId(), null);
         String scopeKey = defaultScope(req.projectId()) + "|" + feeLayer + "|" + channelScope(req.channel());
         String landedId = writeRepository.upsertChannelFeeDraft(draftId("cfc_d_", scopeKey, idem),
                 req.projectId(), feeLayer, req.channel(), feeBps, fixed, effectiveFrom, actorId);
@@ -309,7 +314,7 @@ public class SettlementConfigWriteService {
         rejectSentinel(req.merchantId(), "merchant_id");
         String roleType = requireOneOf(req.roleType(), "role_type", "sales", "non_sales");
         int rateBp = requireBps(req.rateBp(), "rate_bp");
-        LocalDate effectiveFrom = scheduledActivation.requireFutureEffectiveDate(req.effectiveFrom(), req.projectId(), req.merchantId());
+        LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), req.projectId(), req.merchantId());
         String scopeKey = defaultScope(req.projectId()) + "|" + anyScope(req.merchantId()) + "|" + roleType;
         String landedId = writeRepository.upsertCommissionRateDraft(draftId("bcrc_d_", scopeKey, idem),
                 req.projectId(), req.merchantId(), roleType, rateBp, effectiveFrom, actorId);
@@ -354,7 +359,7 @@ public class SettlementConfigWriteService {
         String variance = req.varianceHandling() == null || req.varianceHandling().isBlank()
                 ? "platform_absorb"
                 : requireOneOf(req.varianceHandling(), "variance_handling", "platform_absorb");
-        LocalDate effectiveFrom = scheduledActivation.requireFutureEffectiveDate(req.effectiveFrom(), req.projectId(), null);
+        LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), req.projectId(), null);
         String scopeKey = defaultScope(req.projectId()) + "|" + anyScope(ticketTypeId);
         String landedId = writeRepository.upsertPassGiftCostDraft(draftId("pgc_d_", scopeKey, idem),
                 req.projectId(), ticketTypeId, mode, amount, amountMin, amountMax, variance, effectiveFrom, actorId);
@@ -377,9 +382,9 @@ public class SettlementConfigWriteService {
      * （0 ≤ 下限 ≤ 阈值 ≤ 上限）、理由必填；照酒吧营业日（BarBusinessDayService.submit）进最高权限审批，批准后按生效起始日期生效
      * （{@link #highValueThresholdDecided}），不走差人复核转正。已有一条在审草案时再提交 409。
      * 第十八批 BQ 段第 371 条 371-R3（BSM:521「必须填写生效起始日期……按指定日期生效」「无法判断是否涉及钱的，一律按涉及钱处理。」）：
-     * 生效起始日期必填，须晚于平台默认当前营业日。
+     * 生效起始日期必填，不得早于平台默认当前营业日（第十八批 DR 段第 622 条 622-R1：等于当天的批准即生效，晚于当天的批准后待生效、到日由系统转正）。
      * 第十八批 CB 段第 394 条 394-R2（ENUM:164「调整须最高权限审批并留痕」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：
-     * 最高权限本人提交的不进最高权限复核单（发起人不能复核自己发起的单），同一事务批准为待生效、按生效起始日期生效，留痕带 master_self_initiated。
+     * 最高权限本人提交的不进最高权限复核单（发起人不能复核自己发起的单），同一事务批准（等于当天的当场生效，晚于当天的待生效、到日生效），留痕带 master_self_initiated。
      */
     @Transactional
     public void saveHighValueThreshold(HighValueThresholdRequest request, String actorId) {
@@ -393,7 +398,7 @@ public class SettlementConfigWriteService {
                     + "下限（high_value_threshold_min_cent）与上限（high_value_threshold_max_cent），满足 0 ≤ 下限 ≤ 阈值 ≤ 上限");
         }
         String reason = requireText(req.reason(), "reason");
-        LocalDate effectiveFrom = scheduledActivation.requireFutureEffectiveDate(req.effectiveFrom(), null, null);
+        LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), null, null);
         idempotency.execute("settlementHighValueThreshold", idem, req, () -> {
             String landedId = writeRepository.insertHighValueThresholdDraft(
                     draftId("hvt_d_", "__DEFAULT__|__ANY__", idem), threshold, min, max, effectiveFrom, actorId);
@@ -434,8 +439,8 @@ public class SettlementConfigWriteService {
 
     /**
      * 第十八批第 24 条 最高权限审批结果回写（照 BarBusinessDayService.decided，核对象、动作、持久化状态与草案上的审批单号）：
-     * 批准后待生效、到生效起始日期由 {@link SettlementConfigScheduledActivationService#activateDue} 转正（旧生效行含出厂 hvt_default 软替换为 inactive）；
-     * 批准时生效起始日期已到（371-R3，照 BarBusinessDayService.decided 批准时已过点记 expired）草案下线、由提交人改期重报；驳回即草案下线、判定仍读原阈值。
+     * 批准时生效起始日期等于当天的当场生效，晚于当天的待生效、到日由 {@link SettlementConfigScheduledActivationService#activateDue} 转正（旧生效行含出厂
+     * hvt_default 软替换为 inactive；第十八批 DR 段第 622 条 622-R1）；批准时生效起始日期已过（早于当天；371-R3，照 BarBusinessDayService.decided 批准时已过点记 expired）草案下线、由提交人改期重报；驳回即草案下线、判定仍读原阈值。
      */
     @EventListener
     @Transactional
@@ -453,10 +458,10 @@ public class SettlementConfigWriteService {
         String actor = auth.currentActor().id();
         Instant now = Instant.now();
         if ("approved".equals(decision.reviewStatus())) {
-            LocalDate effectiveFrom = scheduledActivation.scheduleIfAhead(SingleRowConfig.HIGH_VALUE_THRESHOLD, decision.objectId(), actor, now);
+            LocalDate effectiveFrom = scheduledActivation.scheduleOrActivate(SingleRowConfig.HIGH_VALUE_THRESHOLD, decision.objectId(), actor, now);
             if (effectiveFrom == null) {
                 writeRepository.softDeleteSingleRow(SingleRowConfig.HIGH_VALUE_THRESHOLD, decision.objectId(),
-                        "审批通过时生效起始日期已到，未生效（" + decision.reviewId() + "）", actor, now);
+                        "审批通过时生效起始日期已过，未生效（" + decision.reviewId() + "）", actor, now);
             } else {
                 audit("settlement.config.draft.activated", "high_value_thresholds", decision.objectId(), null,
                         Map.of("config_group", "high_value_thresholds", "effective_from", effectiveFrom.toString()));
@@ -583,15 +588,16 @@ public class SettlementConfigWriteService {
             throw ApiException.badRequest("VALIDATION_FAILED", "provider_entity_id 对应经营主体不存在:" + providerEntityId);
         }
         // 第十八批 BA 段第 355 条 355-R1（BSM:521「必须填写生效起始日期……按指定日期生效，不即改即生效」；BSM:1671「指定生效时间并只影响后续业务」；
-        // ENUM:187 按营业日）：生效起始日期必填，须晚于提供方当前营业日（照 234-R1 分红方案同句）。
+        // ENUM:187 按营业日）：生效起始日期必填，不得早于提供方当前营业日（照 234-R1 分红方案同句；
+        // 第十八批 DR 段第 622 条 622-R2：等于当天的批准即生效，晚于当天的批准后待生效、到日由系统转正）。
         java.time.LocalDate effectiveFrom;
         try {
             effectiveFrom = java.time.LocalDate.parse(requireText(req.effectiveFrom(), "effective_from"));
         } catch (java.time.format.DateTimeParseException error) {
             throw ApiException.badRequest("VALIDATION_FAILED", "生效起始日期须为有效日期");
         }
-        if (!effectiveFrom.isAfter(InternalPriceScheduledActivationService.providerBusinessDate(businessDays, merchantId, Instant.now()))) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "生效起始日期须晚于今天（按营业日）");
+        if (effectiveFrom.isBefore(InternalPriceScheduledActivationService.providerBusinessDate(businessDays, merchantId, Instant.now()))) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "生效起始日期不得早于今天（按营业日）");
         }
         // 第十八批 DH 段第 395 条 E1P-R3（追-172、追-145）：每份件数填了须大于 0；批过的条目件数不能改（同绑定商户不可改），草案可改，不填＝沿用（新建为 1）。
         Integer pack = req.packQuantity();
@@ -652,9 +658,10 @@ public class SettlementConfigWriteService {
     }
 
     /**
-     * 目录草案批准主体：0 价有券引用守卫 → 生效起始日期守卫 → 置待生效 → 审计（复核转正与最高权限本人提交共用）。
-     * 第十八批 BA 段第 355 条 355-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：批准时生效起始日期须仍晚于提供方当前营业日，
-     * 否则 409 由提交人改期重报（草案不动）；批准后待生效，到日由 {@link InternalPriceScheduledActivationService} 转正并同步业务快照（最高权限免审批不免生效日期）。
+     * 目录草案批准主体：0 价有券引用守卫 → 生效起始日期守卫 → 置待生效（当天的当场转正）→ 审计（复核转正与最高权限本人提交共用）。
+     * 第十八批 BA 段第 355 条 355-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：批准时生效起始日期早于提供方当前营业日的
+     * 409 由提交人改期重报（草案不动）；第十八批 DR 段第 622 条 622-R2（看-1、看-2）：等于当天的批准即生效（{@link InternalPriceScheduledActivationService#promote}
+     * 同一事务转正并同步业务快照），晚于当天的批准后待生效、到日由 {@link InternalPriceScheduledActivationService} 转正（最高权限免审批不免生效日期）。
      */
     private void activateCatalogDraft(JdbcSettlementConfigWriteRepository.CatalogEntryRow draft, String actorId,
                                       boolean masterSelfInitiated) {
@@ -663,13 +670,17 @@ public class SettlementConfigWriteService {
                     "该条目已被实物券引用,内部结算价不可转正为 0(券口径要求内部价 >0);请先解除券引用或改为正价");
         }
         Instant now = Instant.now();
-        if (draft.effectiveFrom() == null || !draft.effectiveFrom().isAfter(
-                InternalPriceScheduledActivationService.providerBusinessDate(businessDays, draft.merchantId(), now))) {
-            throw ApiException.conflict("INTERNAL_PRICE_EFFECTIVE_DATE_PASSED", "生效起始日期已到，请改期后重新提交草案");
+        EffectiveTiming timing = EffectiveTiming.of(draft.effectiveFrom(),
+                InternalPriceScheduledActivationService.providerBusinessDate(businessDays, draft.merchantId(), now));
+        if (timing.passed()) {
+            throw ApiException.conflict("INTERNAL_PRICE_EFFECTIVE_DATE_PASSED", SettlementConfigScheduledActivationService.PASSED);
         }
         // 第十八批 DP 段第 512 条 512-R1：生效档——超池且超过批准额 409 PASS_POOL_OVERFLOW，最高权限本人直接生效并自动记一份已批准申请。
         poolFloor.approveCatalogDraft(draft.id(), actorId);
         requireActivated(writeRepository.scheduleInternalPriceItemDraft(draft.id(), actorId, now));
+        if ("today".equals(timing.timing())) {
+            internalPriceActivation.promote(draft, now);
+        }
         Map<String, Object> metadata = new java.util.LinkedHashMap<>();
         metadata.put("config_group", "internal_price_catalog");
         metadata.put("effective_from", draft.effectiveFrom().toString());
@@ -688,7 +699,7 @@ public class SettlementConfigWriteService {
      * {@code FinanceService.createTurnoverRentRule}(落草案),转正走本方法 default 分支——
      * 同 contract_id + merchant_id 的旧生效规则软替换为 inactive,草案翻为生效,起草人不得自审。
      *
-     * <p>第十八批 DP 段第 512 条 512-R1：最高权限本人转正超池草案时守卫自动记的批准行与排期同一事务，生效起始日期已到 409 时一并回滚。
+     * <p>第十八批 DP 段第 512 条 512-R1：最高权限本人转正超池草案时守卫自动记的批准行与排期同一事务，生效起始日期已过 409 时一并回滚。
      */
     @Transactional
     public void activateDraft(String configType, String id, String actorId) {
@@ -713,7 +724,8 @@ public class SettlementConfigWriteService {
                 requireDifferentActor(writeRepository.singleRowDraftUpdatedBy(cfg, draftId), actorId);
                 if (SettlementConfigScheduledActivationService.DATED.contains(cfg)) {
                     // 第十八批 BQ 段第 371 条 371-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：批准后待生效，
-                    //   生效起始日期已到 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（改期重报），到日由系统转正。
+                    //   生效起始日期已过 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（改期重报）；第十八批 DR 段第 622 条 622-R1：等于当天的批准即生效，
+                    //   晚于当天的到日由系统转正。
                     // 第十八批 DH 段第 395 条 E1-GC-R5：预估成本、渠道费、服务费以批准那一刻为准再试算（别的配置直接放过）。
                     // 第十八批 DP 段第 512 条 512-R1：生效档另试超池（超过批准额 409 PASS_POOL_OVERFLOW；最高权限本人直接生效并自动记批准）。
                     poolFloor.approveDraft(cfg, draftId, actorId);

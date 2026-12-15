@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -261,7 +261,8 @@ public class DistributionSchemeService {
      * 通告期：数值、单位与上下限同时必填，1 ≤ 下限 ≤ 数值 ≤ 上限。
      * 第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批
      * 通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：改动只落全平台一个草案槽（再存覆盖），生效起始日期必填、
-     * 须晚于平台默认当前营业日；在结算配置中心他人复核转正（config_type＝distribution_notice_period）后待生效，到日由
+     * 不得早于平台默认当前营业日；在结算配置中心他人复核转正（config_type＝distribution_notice_period）时等于当天的即生效（第十八批 DR 段第 622 条
+     * 622-R1），晚于当天的待生效、到日由
      * {@link SettlementConfigScheduledActivationService#activateDue} 转正（原生效行下线留库）。返回现行通告期。
      */
     public NoticePeriod saveNoticePeriod(NoticePeriodRequest request, String actorId) {
@@ -272,7 +273,7 @@ public class DistributionSchemeService {
             throw ApiException.badRequest("VALIDATION_FAILED",
                     "通告期须同时填写数值、单位（天/月）及上下限，下限不小于 1，数值须在上下限内");
         }
-        LocalDate effectiveFrom = scheduledActivation.requireFutureEffectiveDate(request.effectiveFrom(), null, null);
+        LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(request.effectiveFrom(), null, null);
         String draftId = jdbc.queryForObject("""
                 INSERT INTO ticket_distribution_notice_period (id, period_value, period_unit, min_value, max_value, effective_from,
                     status, is_draft, updated_by, updated_at)

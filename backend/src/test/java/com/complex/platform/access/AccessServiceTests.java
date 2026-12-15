@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.32
+// 文件版本：V0.33
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -1327,7 +1327,7 @@ class AccessServiceTests {
     private com.complex.platform.governance.review.SupervisorReviewController m002ChainController() {
         return new com.complex.platform.governance.review.SupervisorReviewController(m002ReviewService, authorizationService, service,
                 new com.complex.platform.evidence.AuditedOperationExecutor(null,
-                        org.mockito.Mockito.mock(com.complex.platform.evidence.AuditEventService.class)));
+                        org.mockito.Mockito.mock(com.complex.platform.evidence.AuditEventService.class)), List.of());
     }
 
     private com.complex.platform.governance.review.SupervisorReviewApprovalRequest m002ChainDecision(String key, String decision) {

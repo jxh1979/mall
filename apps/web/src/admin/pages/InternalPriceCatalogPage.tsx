@@ -1,17 +1,19 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { PermissionButton } from "../security/Can";
 import type { AdminPageProps } from "../types";
 import { PoolOverflowApply, PoolOverflowStatus, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
+import { PASSED_RESUBMIT, effectiveTimingText, type EffectiveTiming } from "./effectiveTiming";
+import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 
 // 内部结算价目录（内部结算 SKU 目录，ADM-STL-003）—— 批10/E（V379/V380），业务 HTML「内部结算价目录」节。
 // 平台所有内部结算价集中在这里维护，是成本侧唯一真源、唯一可改价处：
 //   条目硬绑提供商家（业态随商家带出）+ 归入品类，商家/业态/品类三维筛选；
 //   新建/改价先落草案 → 对应域主管公司的他人复核转正 → 只对之后的核销/结算生效，转正同时同步四处业务快照；
 //   第十八批 BA 段第 355 条 355-R1（BSM:521「必须填写生效起始日期……按指定日期生效，不即改即生效」）：每个版本填生效起始日期，批准后待生效，
-//   到日（按营业日）由系统转正并同步业务快照；
+//   到日（按营业日）由系统转正并同步业务快照；第十八批 DR 段第 622 条 622-R2、622-R4：可填当天，填当天的批准即生效；
 //   第十八批 AW 段 291-R2（ENUM:54「实际提供商品或服务的主体提交」）：提交单列 settlement.internal_price.submit，转正、下线仍为结算配置维护码；
 //   核销/结算发生时当时价固化到流水，此后改价不影响已发生的账；条目可下线归档，不影响历史引用。
 // 敏感：内部结算价仅授权后台人员可见（读端权限闸在后端，无权限直接 403）。
@@ -36,6 +38,8 @@ type CatalogRow = {
   updatedBy?: string | null;
   updatedAt?: string | null;
   effectiveFrom?: string | null;
+  // 第十八批 DR 段第 622 条 622-R5：待复核草案按提供方当前营业日的生效时机，其余行为空。
+  effectiveTiming?: EffectiveTiming | null;
 };
 
 const FORMAT_LABELS: Record<string, string> = {
@@ -76,6 +80,8 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
   const [overflow, setOverflow] = React.useState<PoolOverflowTarget | null>(null);
   // R1 修复（意见 4）：申请块提交或撤回后，草案行的超池审批状态随这个序号重读。
   const [poolNonce, setPoolNonce] = React.useState(0);
+  // 第十八批 DR 段第 622 条 622-R7：日期框最早可选提供方当前营业日（商户按该商户，主体提供的按平台默认营业日）。
+  const minDate = useScopeBusinessDate(api, null, form.merchantId.trim() || null, true);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -214,7 +220,7 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
       <h3>新建条目 / 对既有条目改价（先落草案）</h3>
       <p style={{ color: "var(--adm-text-3)", fontSize: 13 }}>
         条目编码留空＝新建（保存后返回编码，业务页「就地新建」拿它建立引用）；填既有编码＝对该条目改价/改名/改类。
-        草案不生效：须由对应域主管公司的另一位人员在下方草案队列「复核转正」，自所填生效起始日期（按营业日，须晚于今天）起对之后的核销/结算生效，届时系统把四处业务快照同步为新价。绑定商户不可更改——要换提供方请新建条目。
+        草案不生效：须由对应域主管公司的另一位人员在下方草案队列「复核转正」，自所填生效起始日期（按营业日，可填今天；填今天的批准后立即生效）起对之后的核销/结算生效，届时系统把四处业务快照同步为新价。绑定商户不可更改——要换提供方请新建条目。
         一份几件写清楚：券一张领几件，就必须引用几件装的价目。
       </p>
       <div className="admin-inline-form" data-testid="ipc-create-form">
@@ -225,7 +231,7 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
         <label><span>条目名称</span><input data-testid="ipc-form-name" value={form.itemName} onChange={(e) => setForm({ ...form, itemName: e.target.value })} /></label>
         <label><span>内部结算价（元）</span><input data-testid="ipc-form-price" inputMode="decimal" value={form.priceYuan} onChange={(e) => setForm({ ...form, priceYuan: e.target.value })} placeholder="0=商户让利型" /></label>
         <label><span>每份件数</span><input data-testid="ipc-form-pack" inputMode="numeric" value={form.packQuantity} onChange={(e) => setForm({ ...form, packQuantity: e.target.value })} placeholder="不填＝1；已有条目不填＝沿用" /></label>
-        <label><span>生效起始日期</span><input data-testid="ipc-form-effective-from" type="date" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} /></label>
+        <label><span>生效起始日期</span><input data-testid="ipc-form-effective-from" type="date" min={minDate} value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} /></label>
         <PermissionButton permissionsState={effectivePermissions} permissions={SUBMIT} data-testid="ipc-form-submit" disabled={busy === "save"} onClick={() => void submitDraft()}>
           保存草案
         </PermissionButton>
@@ -253,10 +259,15 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
                 <td>{row.itemName}</td>
                 <td className="admin-num">{row.packQuantity ?? 1}</td>
                 <td className="admin-num">¥{yuan(row.priceCent)}</td>
-                <td>{row.effectiveFrom ?? "—"}</td>
+                <td>
+                  {row.effectiveFrom ?? "—"}
+                  {row.effectiveTiming ? <div data-testid={`ipc-draft-timing-${row.itemCode}`}>{effectiveTimingText(row.effectiveTiming, row.effectiveFrom)}</div> : null}
+                </td>
                 <td>{row.updatedBy ?? "—"}</td>
                 <td>
-                  <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`ipc-activate-${row.itemCode}`} disabled={busy === row.id} onClick={() => void activate(row)}>
+                  <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`ipc-activate-${row.itemCode}`}
+                    disabled={busy === row.id || row.effectiveTiming === "passed"} disabledHint={row.effectiveTiming === "passed" ? PASSED_RESUBMIT : undefined}
+                    onClick={() => void activate(row)}>
                     复核转正
                   </PermissionButton>
                   <PoolOverflowStatus api={api} changeType="internal_price_item" changeId={row.id} nonce={poolNonce} />

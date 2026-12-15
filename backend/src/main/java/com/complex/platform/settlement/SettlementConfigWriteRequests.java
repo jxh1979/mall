@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import java.util.List;
 
@@ -10,7 +10,8 @@ import java.util.List;
  *
  * <p>第十八批 BQ 段第 371 条 371-R1、371-R3（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：
  * 分配方式、门票综合服务费、通票凑整参数、渠道费用、卡座提成费率、赠送权益预估成本与高价值判定阈值的请求收 effectiveFrom（生效起始日期，年-月-日，
- * 必填、须晚于该配置范围当前营业日）；批准后待生效，到日由 {@link SettlementConfigScheduledActivationService} 转正，读侧 finder 仍只认生效行。
+ * 必填、不得早于该配置范围当前营业日）；批准时等于当天的即生效，晚于当天的批准后待生效、到日由 {@link SettlementConfigScheduledActivationService}
+ * 转正（第十八批 DR 段第 622 条 622-R1），读侧 finder 仍只认生效行。
  * effective_to 不启用（旧版由新版到日替换）；收入流业态归因与商户每客单价不收该字段。
  */
 public final class SettlementConfigWriteRequests {
@@ -159,7 +160,8 @@ public final class SettlementConfigWriteRequests {
 
     /**
      * 第十八批第 2 条:档位表与第一段变更共用的通告期(periodUnit ∈ {day, month}),数值与上下限同时必填。
-     * 第十八批 CB 段第 398 条 398-R1（BSM:521「必须填写生效起始日期」）：effectiveFrom 生效起始日期（年-月-日）必填、须晚于今天（按营业日）。
+     * 第十八批 CB 段第 398 条 398-R1（BSM:521「必须填写生效起始日期」）：effectiveFrom 生效起始日期（年-月-日）必填、不得早于今天
+     * （按营业日；第十八批 DR 段第 622 条 622-R1：等于当天的批准即生效）。
      */
     public record NoticePeriodRequest(String idempotencyKey, Integer periodValue, String periodUnit, Integer minValue,
                                       Integer maxValue, String effectiveFrom) {
@@ -171,7 +173,8 @@ public final class SettlementConfigWriteRequests {
      * merchantId 必填(HTML:每条必须绑定提供它的商家,业态随商家带出);category/itemName 必填;
      * priceCent 必填 ≥0(0=商户让利型合法价,S5 同一套 0/NULL 语义)。
      */
-    /** 第十八批 BA 段第 355 条 355-R1：effectiveFrom＝生效起始日期（年-月-日，须晚于提供方当前营业日）。 */
+    /** 第十八批 BA 段第 355 条 355-R1：effectiveFrom＝生效起始日期（年-月-日，不得早于提供方当前营业日；
+     * 第十八批 DR 段第 622 条 622-R2：等于当天的批准即生效）。 */
     public record InternalPriceItemRequest(String idempotencyKey, String itemCode, String merchantId,
                                            String category, String itemName, Long priceCent, String providerEntityId,
                                            String effectiveFrom, Integer packQuantity) {

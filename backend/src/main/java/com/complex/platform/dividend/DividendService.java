@@ -1,10 +1,11 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.MerchantDataReadScope;
 import com.complex.platform.common.BusinessDayResolver;
+import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.money.MoneyRounding;
@@ -86,7 +87,7 @@ public class DividendService {
 
     static final String VIEW_PERM = "finance.dividend.view";
     static final String MANAGE_PERM = "finance.dividend.manage";
-    private static final String PLAN_TYPE = "dividend_plan";
+    static final String PLAN_TYPE = "dividend_plan";
     private static final String STMT_TYPE = "dividend_statement";
 
     // 第十八批 BR 段 274-R1（ENUM:297「引进参股的游乐项目的参股方为引进该项目的域主管公司」；BSM:753）：加游乐域内结算 amusement。
@@ -255,6 +256,8 @@ public class DividendService {
     /**
      * 234-R1：按各商户当前营业日给每个版本填版本状态——pending 待审批、rejected 已驳回、expired 审批时已过生效日、scheduled 已批准待生效、
      * in_force 生效起始日不晚于今天的已批准版本里最新的一个（status 为 ended 即已停用）、superseded 已被新版本取代。
+     * 第十八批 DR 段第 622 条（2026-12-15 18DR 控制席判定第 7 点，JDR2-03；规矩 19）：待审批版本另填生效时机（按该商户当前营业日，与
+     * {@link #onPlanChangeDecided} 批准时记 expired 是同一判断），版本表据此对已过的写明「生效起始日期已过，批准后不生效，须重报」；其余版本为空。
      */
     private List<DividendPlanRecord> withVersionStates(List<DividendPlanRecord> plans) {
         Instant now = Instant.now();
@@ -271,7 +274,8 @@ public class DividendService {
             case "rejected", "expired" -> plan.status();
             default -> plan.effectiveFrom().isAfter(today.get(plan.merchantId())) ? "scheduled"
                     : plan.effectiveFrom().equals(inForce.get(plan.merchantId())) ? "in_force" : "superseded";
-        })).toList();
+        }, "pending_review".equals(plan.status())
+                ? EffectiveTiming.of(plan.effectiveFrom(), today.get(plan.merchantId())).timing() : null)).toList();
     }
 
     /** 新建分红方案：提交该商户的第一个版本（已有已批准或待审批版本的商户 409）；空缺字段按默认口径补齐。 */
@@ -313,7 +317,8 @@ public class DividendService {
      * 第十八批 AQ 段第 234 条 234-R1（BSM:521「每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，
      * 不即改即生效」；BSM:1775「必须以获批登记版本生效」；PGM:666「持股分红的方案配置……由最高权限审批，提交人不能审批自己的单据」；PGM:899「为什么……
      * 都要能查到」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批」）：新建与修改都落一个新版本行，取值＝改前版本（新建取默认口径）
-     * 各字段叠加请求里非空的字段，自定义扣除项没给就照改前版本复制。生效起始日须晚于该商户当前营业日，理由必填。最高权限本人提交直接落已批准版本；
+     * 各字段叠加请求里非空的字段，自定义扣除项没给就照改前版本复制。生效起始日不得早于该商户当前营业日（第十八批 DR 段第 622 条 622-R3，看-1、看-2「如果设置的
+     * 日期是当天啊，那么当天就可以生效」：可填当天，等于当天的批准即生效），理由必填。最高权限本人提交直接落已批准版本（填当天的当场生效）；
      * 其他人提交落待审批版本并进最高权限审批（结果见 {@link #onPlanChangeDecided}）。
      */
     private DividendPlanRecord submitVersion(String basePlanId, DividendPlanRequest request) {
@@ -380,8 +385,8 @@ public class DividendService {
         }
         LocalDate effectiveFrom = parseDate(requireText(request.effectiveFrom(), "effective_from"), "effective_from");
         Instant now = Instant.now();
-        if (!effectiveFrom.isAfter(businessDayResolver.merchantBusinessDate(null, merchantId, now))) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "生效起始日期须晚于今天（按营业日）");
+        if (effectiveFrom.isBefore(businessDayResolver.merchantBusinessDate(null, merchantId, now))) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "生效起始日期不得早于今天（按营业日）");
         }
         String reason = requireText(request.reason(), "reason");
 
@@ -445,8 +450,9 @@ public class DividendService {
 
     /**
      * 234-R1 审批结果（照 BarBusinessDayService.decided）：先核复核表持久化终态与对象一致，只改复核单号相符的待审批版本。驳回落 rejected；通过时生效起始日
-     * 已不晚于该商户当前营业日的落 expired（BSM:521「审批通过后按指定日期生效」，须重新提交）；同商户同一生效起始日已有已批准版本 409 整笔回滚；其余按是否
-     * 申请停用落 ended 或 active。提交人不能审批自己的单由统一审批的自审闸负责（PGM:666）。
+     * 已早于该商户当前营业日（已过）的落 expired（BSM:521「审批通过后按指定日期生效」，须重新提交）；同商户同一生效起始日已有已批准版本 409 整笔回滚；其余按是否
+     * 申请停用落 ended 或 active（第十八批 DR 段第 622 条 622-R3：等于当天的批准即生效，已过的判断与审批处、版本表的生效时机同为 {@link EffectiveTiming}）。
+     * 提交人不能审批自己的单由统一审批的自审闸负责（PGM:666）。
      */
     @EventListener
     @Transactional
@@ -467,7 +473,7 @@ public class DividendService {
         Instant now = Instant.now();
         String status = "rejected";
         if ("approved".equals(decision.reviewStatus())) {
-            if (!plan.effectiveFrom().isAfter(businessDayResolver.merchantBusinessDate(null, plan.merchantId(), now))) {
+            if (EffectiveTiming.of(plan.effectiveFrom(), businessDayResolver.merchantBusinessDate(null, plan.merchantId(), now)).passed()) {
                 status = "expired";
             } else if (repository.listPlans(plan.merchantId()).stream().anyMatch(other ->
                     APPROVED_PLAN_STATUSES.contains(other.status()) && plan.effectiveFrom().equals(other.effectiveFrom()))) {

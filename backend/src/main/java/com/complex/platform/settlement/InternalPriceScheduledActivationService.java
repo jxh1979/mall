@@ -1,8 +1,9 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.BusinessDayResolver;
+import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.CatalogEntryRow;
@@ -16,7 +17,8 @@ import org.springframework.stereotype.Service;
  * 按指定日期生效，不即改即生效。新版本只对生效日之后发生的业务适用」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187「全系统的钱账
  * 统一按「营业日」归集。」）：已批准待生效（scheduled）的内部结算价，生效起始日期不晚于提供方当前营业日的，按生效起始日期、批准先后逐条转正——旧生效行软替换、
  * 本行生效、同一事务同步四处业务快照（同一生效日后批准的覆盖先批准的）。某条失败落失败留痕后继续下一条，下一轮再试。
- * 由 {@link InternalPriceScheduledActivationJob} 定时调用。
+ * 由 {@link InternalPriceScheduledActivationJob} 定时调用。第十八批 DR 段第 622 条 622-R2（看-1、看-2）：生效起始日期等于提供方当天的，批准时由
+ * {@link #promote} 同一事务当场转正（自批准那一刻起对之后的核销与结算生效）；晚于当天的批准后待生效、到日由本作业转正。
  */
 @Service
 public class InternalPriceScheduledActivationService {
@@ -39,6 +41,11 @@ public class InternalPriceScheduledActivationService {
         return merchantId != null ? businessDays.merchantBusinessDate(null, merchantId, at) : businessDays.businessDate(null, null, at);
     }
 
+    /** 第十八批 DR 段第 622 条 622-R5：草案的生效时机，按提供方当前营业日判（主体提供的按平台默认营业日），与批准时的 409 同口径。 */
+    public EffectiveTiming timing(CatalogEntryRow row, Instant now) {
+        return EffectiveTiming.of(row.effectiveFrom(), providerBusinessDate(businessDays, row.merchantId(), now));
+    }
+
     /** 转正到日的待生效版本，返回本轮转正条数。 */
     public int activateDue(Instant now) {
         int promoted = 0;
@@ -47,10 +54,7 @@ public class InternalPriceScheduledActivationService {
                 continue;
             }
             try {
-                if (repository.promoteScheduledInternalPrice(row.id(), row.itemCode(), row.priceCent(), now) > 0) {
-                    auditEventService.recordSuccess("settlement.config.internal_price_catalog.effective", PERM, "internal_price_catalog",
-                            row.itemCode(), null, null, Map.of("item_code", row.itemCode(), "effective_from", String.valueOf(row.effectiveFrom()),
-                                    "price_cent", row.priceCent()));
+                if (promote(row, now)) {
                     promoted++;
                 }
             } catch (RuntimeException error) {
@@ -59,5 +63,16 @@ public class InternalPriceScheduledActivationService {
             }
         }
         return promoted;
+    }
+
+    /** 待生效版本转正：旧生效行软替换、本行生效、同一事务同步四处业务快照，并落按日生效留痕；到日作业与当天批准共用。 */
+    public boolean promote(CatalogEntryRow row, Instant now) {
+        if (repository.promoteScheduledInternalPrice(row.id(), row.itemCode(), row.priceCent(), now) == 0) {
+            return false;
+        }
+        auditEventService.recordSuccess("settlement.config.internal_price_catalog.effective", PERM, "internal_price_catalog",
+                row.itemCode(), null, null, Map.of("item_code", row.itemCode(), "effective_from", String.valueOf(row.effectiveFrom()),
+                        "price_cent", row.priceCent()));
+        return true;
     }
 }

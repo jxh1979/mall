@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.45
+# P0 OpenAPI Operation 验收矩阵 V1.46
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1475 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1476 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1178,6 +1178,7 @@
 | settlement | `POST` | `/api/v1/settlement/media-shows/{id}/settle` | `settleMediaPerformanceShow` | 按锁定合同结算三项费用 | `object` | `media.performance.settle` | `staff-token` | `project` | web | 是 | `media_settlement.settled` | `media_settlement.settle_failed` |
 | settlement | `POST` | `/api/v1/settlement/media-shows/{id}/settlements/{settlementId}/adjust` | `adjustMediaPerformanceSettlement` | 调整已出账结算 | `object` | `media.performance.settle` | `staff-token` | `project` | web | 是 | `media_settlement.adjusted` | `media_settlement.adjust_failed` |
 | settlement | `GET` | `/api/v1/settlement/config/overview` | `settlementConfigOverview` | 结算配置中心总览 | `-` | `settlement.config.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
+| settlement | `GET` | `/api/v1/settlement/config/business-date` | `settlementConfigScopeBusinessDate` | 配置范围的当前营业日（生效起始日期最早可选日） | `-` | `authenticated` | `staff-token` | `project-merchant` | web | 否 | `not_applicable` | `not_applicable` |
 | settlement | `POST` | `/api/v1/settlement/config/distribution-method` | `settlementConfigUpsertDistributionMethod` | 维护通票分配方式(草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.ticket_distribution_configs.updated` | `settlement.config.ticket_distribution_configs.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/merchant-rate` | `settlementConfigUpsertMerchantRate` | 维护每客单价/固定额(草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.ticket_distribution_merchant_rates.updated` | `settlement.config.ticket_distribution_merchant_rates.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/comprehensive-service-fee` | `settlementConfigUpsertComprehensiveServiceFee` | 维护门票综合服务费(草案) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.comprehensive_service_fee_configs.updated` | `settlement.config.comprehensive_service_fee_configs.update_failed` |

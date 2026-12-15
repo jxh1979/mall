@@ -1,4 +1,4 @@
-// 文件版本：V0.25
+// 文件版本：V0.26
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -216,7 +216,7 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/platform/business-entity-bindings": state.businessBindings,
     "/api/v1/contracts": { items: state.contracts, page: 1, pageSize: 500, total: state.contracts.length },
     "/api/v1/platform/supervisor-review-policies": state.supervisorReviewPolicies,
-    "/api/v1/platform/supervisor-review/pending": [{ decision: { reviewId: "review-pending-1", policyCode: "contract_violation_l3", actionType: "contract_violation", objectType: "contract", objectId: "contract-1", initiatedBy: "staff-initiator-2", requiredLevel: 3 }, schedule: null }],
+    "/api/v1/platform/supervisor-review/pending": [{ decision: { reviewId: "review-pending-1", policyCode: "contract_violation_l3", actionType: "contract_violation", objectType: "contract", objectId: "contract-1", initiatedBy: "staff-initiator-2", requiredLevel: 3, effectiveFrom: null, effectiveTiming: null }, schedule: null, masterNodeCurrent: false }],
     "/api/v1/platform/merchants": [{ id: "bar-main", merchantName: "主酒吧", merchantType: "bar", status: "active" }, { id: "merchant-1", merchantName: "Main Merchant", projectId: "venue-1", businessEntityId: "org-1", contactName: "Jack", admissionStep: "商户档案", organizationId: "org-1", displayName: "Main Merchant", companyName: "Main Company", mallBlockCode: "1F-A", areaSquareMeter: 128.5, leasedAreaSquareMeter: 120, secondaryContactName: "Jack", rentPerSquareMeter: 12.3, cooperationForm: "fixed_rent_plus_commission", status: "active", riskLevel: "normal", auditEvidenceRef: "audit://admission/merchant-1" }],
     "/api/v1/platform/projects": [{ id: "venue-1", merchantId: "merchant-1", name: "Main Venue", code: "VENUE", venueType: "complex", status: "active" }],
     "/api/v1/platform/spaces": [{ id: "area-1", spaceName: "Gate A", projectId: "venue-1", spaceType: "gate", floorNo: "1F", areaSquareMeter: 20, venueId: "venue-1", areaId: "area-1", name: "Gate A", code: "GATE-A", areaType: "operation", pointType: "gate", status: "active" }],
@@ -238,6 +238,8 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/ticketing/dynamic-pricing-rules": state.dynamicPricingRules,
     // 第十八批 DL 段 JDL-24：单一酒吧门票定价范围（getTicketPricingScope）；平台管理员可给全部酒吧定价，其余账号空范围。
     "/api/v1/ticketing/pricing-scope": { all_bars: (options.user?.accountType ?? "platform_admin") === "platform_admin", bar_ids: [] },
+    // 第十八批 DR 段第 622 条 622-R7：配置范围的当前营业日（settlementConfigScopeBusinessDate），生效起始日期框以它作最早可选日。
+    "/api/v1/settlement/config/business-date": { business_date: now.slice(0, 10) },
     "/api/v1/ticketing/orders": state.ticketOrders,
     "/api/v1/ticketing/entitlement-templates": [{ id: "tpl-1", name: "Entry", entitlementType: "entry", defaultTotalTimes: 1, defaultValueAmount: 9900, status: "active" }],
     "/api/v1/ticketing/issued-entitlements": state.issuedEntitlements,
@@ -250,7 +252,7 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/access/payment-confirmation-flows": [{ payment_type: "purchase_inbound", payment_type_label: "采购入库", line_codes: [] }],
     "/api/v1/finance/property-fee/rates": [{ id: "pfr-1", projectId: "venue-1", effectivePeriod: null, ratePerSquareMeterCent: 2500, status: "active", createdAt: now, updatedAt: now }],
     "/api/v1/finance/merchant-expenses": { items: [{ id: "mex_m_1", merchantId: "merchant-1", period: "2026-07", expenseType: "labor", amountCent: 500000, source: "manual", sourceRef: null, note: "七月人工", operatorUserId: "usr_admin", createdAt: now }, { id: "mex_ae_1", merchantId: "merchant-1", period: "2026-07", expenseType: "energy", amountCent: 88800, source: "auto_energy", sourceRef: "arap_energy_1", note: "能耗费自动挂接", operatorUserId: "usr_admin", createdAt: now }], page: 1, pageSize: 20, total: 2 },
-    "/api/v1/finance/dividends/plans": [{ id: "divp_1", merchantId: "merchant-1", principalUserId: "usr_principal", principalName: "主理人甲", platformShareBps: 8000, platformShareMinBps: 5000, platformShareMaxBps: 9000, periodType: "quarterly", revenueDomains: ["bar", "ticket"], includeInventoryCost: true, expenseTypes: ["rent_allocation", "energy", "property_fee", "labor", "amortization", "other"], effectiveFrom: "2026-04-01", status: "active", versionState: "in_force", reason: "首版方案", periodMinMonths: 1, periodMaxMonths: 12, otherShareholders: [], createdAt: now, updatedAt: now }],
+    "/api/v1/finance/dividends/plans": [{ id: "divp_1", merchantId: "merchant-1", principalUserId: "usr_principal", principalName: "主理人甲", platformShareBps: 8000, platformShareMinBps: 5000, platformShareMaxBps: 9000, periodType: "quarterly", revenueDomains: ["bar", "ticket"], includeInventoryCost: true, expenseTypes: ["rent_allocation", "energy", "property_fee", "labor", "amortization", "other"], effectiveFrom: "2026-04-01", status: "active", versionState: "in_force", effectiveTiming: null, reason: "首版方案", periodMinMonths: 1, periodMaxMonths: 12, otherShareholders: [], createdAt: now, updatedAt: now }],
     "/api/v1/finance/dividends/statements": { items: [{ id: "divs_q2", merchantId: "merchant-1", planId: "divp_1", kind: "official", periodLabel: "2026-Q2", periodStart: "2026-04-01", periodEnd: "2026-06-30", principalUserId: "usr_principal", platformShareBps: 8000, taxRateBps: 2000, taxRateVersionId: "dtrv_factory", loanRepaymentCent: 0, revenueCent: 1020000, costCent: 150000, expenseCent: 220000, netProfitCent: 650000, distributableCent: 650000, platformShareCent: 520000, principalGrossCent: 130000, taxCent: 26000, principalNetCent: 104000, otherShareholdersGrossCent: 0, roundingResidualCent: 0, noCostBasisCount: 0, status: "approved", createdAt: now }], page: 1, pageSize: 20, total: 1 },
     // 第十八批 AX 段 271-R1：全平台统一分红代扣税率版本（出厂 20%，BSM:1776）；273-R1：酒吧借款登记。
     "/api/v1/finance/dividends/tax-rates": [{ id: "dtrv_factory", rateBps: 2000, minBps: null, maxBps: null, effectiveFrom: null, status: "approved", reason: "出厂默认 20%（BSM:1776）" }],

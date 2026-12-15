@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -85,7 +85,8 @@ public class InternalPayDayService {
     public record ObjectionPolicy(String projectId, int workingDays, Integer minDays, Integer maxDays) {
     }
 
-    /** 第十八批 CB 段第 398 条 398-R1（BSM:521「必须填写生效起始日期」）：effectiveFrom 生效起始日期（年-月-日）必填、须晚于本项目今天（按营业日）。 */
+    /** 第十八批 CB 段第 398 条 398-R1（BSM:521「必须填写生效起始日期」）：effectiveFrom 生效起始日期（年-月-日）必填、不得早于本项目今天
+     * （按营业日；第十八批 DR 段第 622 条 622-R1：等于当天的批准即生效）。 */
     public record ObjectionPolicyRequest(String idempotencyKey, String projectId, Integer workingDays, Integer minDays,
                                          Integer maxDays, String reason, String effectiveFrom) {
     }
@@ -325,7 +326,8 @@ public class InternalPayDayService {
      * BSM L1597「按项目可配，出厂默认 10 个工作日，须同时配置上下限」：工作日数与上下限同时填写，0 ≤ 下限 ≤ 日数 ≤ 上限；保存时按上限复核顺序。
      * 第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批
      * 通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：改动只落本项目一个草案槽（再存覆盖），生效起始日期必填、
-     * 须晚于本项目当前营业日，顺序复核自生效起始日期起算；在结算配置中心他人复核转正（config_type＝objection_period）后待生效，到日由
+     * 不得早于本项目当前营业日，顺序复核自生效起始日期起算；在结算配置中心他人复核转正（config_type＝objection_period）时等于当天的即生效
+     * （第十八批 DR 段第 622 条 622-R1），晚于当天的待生效、到日由
      * {@link SettlementConfigScheduledActivationService#activateDue} 转正（本项目原生效行下线留库）。返回现行异议期。
      */
     @Transactional
@@ -341,7 +343,7 @@ public class InternalPayDayService {
             if (days == null || min == null || max == null || min < 0 || days < min || days > max) {
                 throw ApiException.badRequest("VALIDATION_FAILED", "异议期须同时填写工作日数及上下限，下限不小于 0，工作日数须在上下限内");
             }
-            LocalDate effectiveFrom = scheduledActivation.requireFutureEffectiveDate(r.effectiveFrom(), project, null);
+            LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(r.effectiveFrom(), project, null);
             return idem.execute("saveSettlementObjectionPeriod", key, r, () -> {
                 requireOrder(effective("pay_days", null, effectiveFrom).payDays(), statementDays(effectiveFrom), effectiveFrom, max);
                 jdbc.update("""

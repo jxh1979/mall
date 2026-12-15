@@ -1,4 +1,4 @@
-// 文件版本：V0.77
+// 文件版本：V0.78
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -1512,6 +1512,8 @@ export const FIELD_LABELS: Record<string, string> = {
   effective_at: "生效时间",
   effective_date: "生效日期",
   effective_from: "生效起",
+  effective_timing: "生效时机",
+  master_node_current: "当前节点是最高权限节点",
   effective_minutes: "有效时长（分钟）",
   effective_month: "生效月份",
   effective_period: "生效期",
@@ -2514,6 +2516,7 @@ export const FIELD_LABELS: Record<string, string> = {
   units: "份数",
   state: "版本状态",
   drafted_by: "起草人",
+  drafted_by_name: "起草人姓名",
   notified_at: "通告时间",
   pool_undistributed_cent: "未分配池余额",
   unverified_deduction_cent: "通票未核销减除额",

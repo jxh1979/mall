@@ -1,4 +1,4 @@
-// 文件版本：V0.15
+// 文件版本：V0.16
 import React from "react";
 import { withBase } from "../../basePath";
 import { formatReviewValue } from "../i18n/reviewLabels";
@@ -13,6 +13,7 @@ import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowD
 import { ManualBackfillPolicySection } from "./ManualBackfillPolicySection";
 import { RetroApplicationSummary } from "./retro/RetroApplicationSummary";
 import { PoolOverflowApply, poolOverflowOf, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
+import { PASSED_VOID, reviewTimingText } from "./effectiveTiming";
 
 const TEXT = {
   title: "主管复核与违规阻断",
@@ -103,9 +104,18 @@ type ApprovalDeadlineForm = { actionType: string; days: string; min: string; max
 // URL 约定：?kpi=policies[&subset=blocked|active]。
 type KpiFocus = { subset: "all" | "blocked" | "active" };
 type PendingRow = {
-  decision: { reviewId: string; policyCode?: string | null; actionType?: string | null; objectType?: string | null; objectId?: string | null; initiatedBy?: string | null; approvalLevel?: string | null; requiredLevel?: number | null };
+  decision: { reviewId: string; policyCode?: string | null; actionType?: string | null; objectType?: string | null; objectId?: string | null; initiatedBy?: string | null; approvalLevel?: string | null; requiredLevel?: number | null;
+    effectiveFrom?: string | null; effectiveTiming?: string | null };
   schedule?: { dueAt?: string | null; escalationCount?: number | null; forwardedTo?: string | null; beneficiaryId?: string | null } | null;
+  masterNodeCurrent?: boolean | null;
 };
+
+// 第十八批 DR 段第 622 条 622-R6（2026-12-15 18DR 控制席判定第 2 点）：高价值阈值、分红待审行写明生效时机，口径同审批链页（已过一律写，今天、以后只在当前节点
+// 是最高权限节点时写；后端随清单给）。
+function PendingTiming({ row }: { row: PendingRow }) {
+  const text = reviewTimingText(row.decision.effectiveTiming, row.decision.effectiveFrom, Boolean(row.masterNodeCurrent));
+  return text ? <div data-testid={`supervisor-review-timing-${row.decision.reviewId}`}>{text}</div> : null;
+}
 
 function readKpiFocusFromUrl(): KpiFocus | null {
   if (typeof window === "undefined") return null;
@@ -461,7 +471,7 @@ export function SupervisorReviewPage({ api, user, setActionResult, setGlobalErro
                     <tr key={row.decision.reviewId} data-testid={`supervisor-review-pending-${row.decision.reviewId}`}>
                       <td>{row.decision.reviewId}</td>
                       <td>{formatReviewValue(row.decision.actionType ?? "")}</td>
-                      <td>{formatReviewValue(row.decision.objectType ?? "")} / {row.decision.objectId ?? "-"}</td>
+                      <td>{formatReviewValue(row.decision.objectType ?? "")} / {row.decision.objectId ?? "-"}<PendingTiming row={row} /></td>
                       <td>{row.decision.initiatedBy ?? "-"}</td>
                       <td>{row.schedule?.beneficiaryId || "-"}</td>
                       <td>{formatReviewValue(row.decision.approvalLevel ?? "")}（主管级 {displayValue(row.decision.requiredLevel)}）</td>
@@ -501,7 +511,7 @@ export function SupervisorReviewPage({ api, user, setActionResult, setGlobalErro
               >{TEXT.evaluate}</PermissionButton>
               <HighRiskConfirm
                 label={TEXT.approve}
-                impact={`将对复核单 ${latestReviewId || "未生成"} 批准当前节点并写入主管审批留痕；全部节点通过后整单才生效。`}
+                impact={`将对复核单 ${latestReviewId || "未生成"} 批准当前节点并写入主管审批留痕；全部节点通过后整单才生效。${selectedPending(latestReviewId)?.decision.effectiveTiming === "passed" ? `${PASSED_VOID}。` : ""}`}
                 disabled={busyAction !== "" || !hasPendingReview}
                 precheck={validateDecision}
                 onConfirm={() => void approveReview()}

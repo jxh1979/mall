@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -42,7 +42,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 提交即进最高权限审批（照酒吧营业日 BarBusinessDayJdbcIntegrationTests），批准后生效、驳回不生效，结算配置的差人复核转正不再适用。
  * 请求体按前端 adminClient 蛇形键。
  * 第十八批 BQ 段第 371 条 371-R3（BSM:521「必须填写生效起始日期……按指定日期生效，不即改即生效」「无法判断是否涉及钱的，一律按涉及钱处理。」）：
- * 生效起始日期必填（晚于平台默认当前营业日），最高权限批准后待生效、到日由系统转正；批准时日期已到的草案下线、阈值不变。
+ * 生效起始日期必填（不得早于平台默认当前营业日），最高权限批准后待生效、到日由系统转正；批准时日期已过的草案下线、阈值不变。
+ * 第十八批 DR 段第 622 条 622-R1（看-1、看-2）：本类用例填以后日期或昨天；填当天批准即生效见 SameDayEffectiveConfigWebTests。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -180,19 +181,20 @@ class HighValueThresholdMasterApprovalJdbcIntegrationTests {
                 Integer.class, draft)).isEqualTo(1);
     }
 
-    /** 371-R3：不填生效起始日期、填当天（平台默认营业日）都 400，不落草案。修复前不收日期，断言红。 */
+    /** 371-R3：不填生效起始日期、填昨天（平台默认营业日）都 400，不落草案。修复前不收日期，断言红。 */
     @Test
-    void effectiveFromIsRequiredAndMustBeAfterToday() throws Exception {
+    void effectiveFromIsRequiredAndMustNotBeBeforeToday() throws Exception {
         String requester = "hvt_eff_" + suffix;
         RequestPostProcessor who = staff(requester);
         submit(who, body(600_000, 100_000, 1_000_000, "缺生效起始日期", null))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
-        submit(who, body(600_000, 100_000, 1_000_000, "生效起始日期为今天", today))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+        submit(who, body(600_000, 100_000, 1_000_000, "生效起始日期为昨天", today.minusDays(1)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("生效起始日期不得早于今天（按营业日）"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM high_value_thresholds WHERE updated_by=?", Integer.class, requester)).isZero();
     }
 
-    /** 371-R3：最高权限批准时生效起始日期已到（平台默认营业日）→ 审批照常记批准，草案下线并写明「生效起始日期已到」，阈值不变。修复前批准即生效，断言红。 */
+    /** 371-R3：最高权限批准时生效起始日期已过（早于平台默认营业日）→ 审批照常记批准，草案下线并写明「生效起始日期已过」，阈值不变。修复前批准即生效，断言红。 */
     @Test
     void approvalAfterTheEffectiveDateHasArrivedRetiresTheDraft() throws Exception {
         String requester = "hvt_late_" + suffix;
@@ -203,7 +205,7 @@ class HighValueThresholdMasterApprovalJdbcIntegrationTests {
         submit(who, body(600_000, 100_000, 1_000_000, "按近一年到货价复核")).andExpect(status().isOk());
         String draft = draftOf(requester);
         String review = reviewOf(requester);
-        jdbc.update("UPDATE high_value_thresholds SET effective_from=? WHERE id=?", today, draft);
+        jdbc.update("UPDATE high_value_thresholds SET effective_from=? WHERE id=?", today.minusDays(1), draft);
 
         AmusementBusinessDayTestFixture.authenticate(superior, project);
         reviews.approve(review, decision("superior", "approved"));
@@ -214,7 +216,7 @@ class HighValueThresholdMasterApprovalJdbcIntegrationTests {
                 .isEqualTo("approved");
         assertThat(jdbc.queryForObject("SELECT status FROM high_value_thresholds WHERE id=?", String.class, draft)).isEqualTo("inactive");
         assertThat(jdbc.queryForObject("SELECT archive_reason FROM high_value_thresholds WHERE id=?", String.class, draft))
-                .contains("生效起始日期已到");
+                .isEqualTo("审批通过时生效起始日期已过，未生效（" + review + "）");
         assertThat(thresholdNow()).isEqualTo(500_000L);
     }
 

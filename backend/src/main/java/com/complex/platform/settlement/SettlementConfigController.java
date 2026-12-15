@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
@@ -50,6 +50,8 @@ public class SettlementConfigController {
     private final RetroIncentiveService retroIncentives;
     // 第十八批 DP 段第 512 条 512-R2：超池审批申请。
     private final PassPoolOverflowService poolOverflows;
+    // 第十八批 DR 段第 622 条 622-R7：配置范围的当前营业日读口。
+    private final ScopeBusinessDateService scopeBusinessDate;
     private static final String INCENTIVE_APPROVE = "settlement.bill.special_approve";
 
     public SettlementConfigController(AuthorizationService authorizationService,
@@ -60,7 +62,8 @@ public class SettlementConfigController {
                                       InternalPriceScope internalPriceScope,
                                       SettlementConfigRetroService retroService,
                                       RetroIncentiveService retroIncentives,
-                                      PassPoolOverflowService poolOverflows) {
+                                      PassPoolOverflowService poolOverflows,
+                                      ScopeBusinessDateService scopeBusinessDate) {
         this.authorizationService = authorizationService;
         this.settlementConfigService = settlementConfigService;
         this.writeService = writeService;
@@ -70,6 +73,18 @@ public class SettlementConfigController {
         this.retroService = retroService;
         this.retroIncentives = retroIncentives;
         this.poolOverflows = poolOverflows;
+        this.scopeBusinessDate = scopeBusinessDate;
+    }
+
+    /**
+     * 第十八批 DR 段第 622 条 622-R7（JDR-11 日期框最早今天；2026-12-15 18DR 控制席判定第 4 点，PGM:528 红线④）：配置范围的当前营业日，
+     * 与各落草案接口的 400「生效起始日期不得早于今天（按营业日）」是同一判断；范围按保存口同一判法核，见 {@link ScopeBusinessDateService}。
+     */
+    @GetMapping("/business-date")
+    public ApiResponse<ScopeBusinessDateService.ScopeBusinessDate> scopeBusinessDate(
+            @RequestParam(name = "project_id", required = false) String projectId,
+            @RequestParam(name = "merchant_id", required = false) String merchantId) {
+        return ApiResponse.ok(scopeBusinessDate.read(authorizationService.currentActor(), projectId, merchantId));
     }
 
     /** 「看全局」总览:平台默认生效配置 + 待复核草案队列(须 settlement.config.view + 平台域)。 */

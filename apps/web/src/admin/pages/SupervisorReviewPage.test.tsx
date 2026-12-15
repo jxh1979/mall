@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -612,5 +612,44 @@ describe("SupervisorReviewPage 票种规则版本超池（第 512 条 512-R4）"
     await waitFor(() => expect(screen.queryByTestId("pool-overflow-pending")?.textContent).toBe("已提交超池审批申请，待平台审批（提交人 王五（u-9））"));
     expect(screen.queryByTestId("pool-overflow-apply-submit")).toBeNull();
     expect(screen.queryByTestId("pool-overflow-withdraw")).toBeNull();
+  });
+});
+
+// 第十八批 DR 段第 622 条 622-R6（2026-12-15 18DR 控制席判定第 2、5 点，JDR2-02；规矩 19、36）：待复核清单（ADM-GOV-006）高价值阈值、分红待审行与审批链页同口径——
+// 「生效起始日期已过，批准后不生效，须重报」一律写明；「今天」「以后」两句只在当前节点是最高权限节点时写（后端随清单给）；批准确认框对已过的单同写；批准不置灰。
+describe("SupervisorReviewPage 待复核清单写明生效时机（622-R6）", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); window.history.replaceState({}, "", "/admin/governance/supervisor-review"); });
+
+  const threshold = (id: string, timing: string, effectiveFrom: string, masterNodeCurrent: boolean) => ({
+    decision: { review_id: id, policy_code: "high_value_threshold_top_authority", action_type: "settlement.high_value_threshold.configure",
+      object_type: "high_value_threshold", object_id: `hvt_d_${id}`, initiated_by: "u-9", approval_level: "top_authority", required_level: 1,
+      review_status: "pending_review", effective_from: effectiveFrom, effective_timing: timing },
+    schedule: { review_id: id, beneficiary_id: null, due_at: "2026-12-16T02:00:00Z", escalation_count: 0, escalated_at: null, forwarded_to: null },
+    master_node_current: masterNodeCurrent,
+  });
+  const PENDING_THRESHOLDS = [threshold("review_hp", "passed", "2026-12-14", false), threshold("review_ht", "today", "2026-12-15", false),
+    threshold("review_hf", "future", "2026-12-20", true), threshold("review_hm", "today", "2026-12-15", true)];
+
+  it("已过的一律写明；今天、以后只在当前节点是最高权限时写", async () => {
+    renderPage(ADMIN_PERMS, { pending: PENDING_THRESHOLDS });
+    await waitFor(() => expect(screen.queryByTestId("supervisor-review-timing-review_hp")?.textContent ?? "").toContain("生效起始日期已过，批准后不生效，须重报"));
+    expect(screen.queryByTestId("supervisor-review-timing-review_ht")).toBeNull();
+    expect(screen.queryByTestId("supervisor-review-timing-review_hf")?.textContent).toBe("批准后待生效，2026年12月20日起生效");
+    expect(screen.queryByTestId("supervisor-review-timing-review_hm")?.textContent).toBe("生效日为今天，批准即生效");
+    expect(screen.queryByTestId("supervisor-review-timing-review_p1")).toBeNull();
+  });
+
+  it("选已过的单批准：按钮不置灰，确认框在「全部节点通过后整单才生效」后同写已过那句；未过的单不写", async () => {
+    renderPage(ADMIN_PERMS, { pending: PENDING_THRESHOLDS });
+    await waitFor(() => expect(screen.queryByTestId("supervisor-review-timing-review_hp")?.textContent ?? "").toContain("生效起始日期已过"));
+    fireEvent.click(screen.getByTestId("supervisor-review-pending-select-review_hp"));
+    fireEvent.change(screen.getByTestId("supervisor-review-approval-comment"), { target: { value: "已核对" } });
+    expect((screen.getByTestId("supervisor-review-approve") as HTMLButtonElement).disabled).toBe(false);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByTestId("supervisor-review-approve"));
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("全部节点通过后整单才生效。生效起始日期已过，批准后不生效，须重报"));
+    fireEvent.click(screen.getByTestId("supervisor-review-pending-select-review_hm"));
+    fireEvent.click(screen.getByTestId("supervisor-review-approve"));
+    expect(confirm).toHaveBeenLastCalledWith(expect.not.stringContaining("已过"));
   });
 });

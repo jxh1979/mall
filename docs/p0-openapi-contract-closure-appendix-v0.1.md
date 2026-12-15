@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.45
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.46
 
 ## 1. 文档定位
 
@@ -14,10 +14,10 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1475 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1476 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2950 | 人工事件矩阵正文未覆盖 2901 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1475 | 人工任务映射正文未逐项覆盖 1469 个 operation；逐 operation 映射以本文第 5 节为准 |
+| OpenAPI 成功/失败事件数 | 2952 | 人工事件矩阵正文未覆盖 2903 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1476 | 人工任务映射正文未逐项覆盖 1470 个 operation；逐 operation 映射以本文第 5 节为准 |
 | 写接口数量 | 905 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
@@ -102,7 +102,7 @@
 | `analytics.risk_alert.view` | staff-token | project | 8 | listAiQualityResults, listAiQualityTasks, listCustomerIntents, listMetricAnomalies, listMetricAnomalyTimeline, listRiskAlerts, listRiskRules, listStaffServiceScores | 已在权限矩阵正文出现 |
 | `audit.operation_log.export` | staff-token | project, project-bar-table | 2 | exportBarSuspendedOrders, exportAuditOperationEvents | OpenAPI 补充，以本附录为准 |
 | `audit.operation_log.view` | staff-token | platform, project | 2 | getAuditLabels, queryAuditOperationEvents | OpenAPI 补充，以本附录为准 |
-| `authenticated` | staff-token | current-session, merchant, platform, project, self | 15 | logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, approveDeleteSpaceType, settlementConfigListPoolOverflowApplications, settlementConfigWithdrawPoolOverflowApplication, listManualBackfills, recordPageView ... | 已在权限矩阵正文出现 |
+| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 16 | logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, approveDeleteSpaceType, settlementConfigScopeBusinessDate, settlementConfigListPoolOverflowApplications, settlementConfigWithdrawPoolOverflowApplication, listManualBackfills ... | 已在权限矩阵正文出现 |
 | `bar.bill.adjust` | staff-token | project-bar-table | 2 | raiseBarBillAnomaly, adjustBarBill | OpenAPI 补充，以本附录为准 |
 | `bar.bill.anomaly.resolve` | staff-token | project-bar-table | 1 | resolveBarBillAnomaly | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang` | staff-token | project-bar-table | 2 | suspendBarOrder, requestBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
@@ -2747,6 +2747,8 @@
 | `not_applicable` | failure | `settlementConfigListRetroServiceFeeTickets` | `GET` | `/api/v1/settlement/config/retro-applications/{id}/service-fee-months/{month_id}/tickets` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementConfigOverview` | `GET` | `/api/v1/settlement/config/overview` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `settlementConfigOverview` | `GET` | `/api/v1/settlement/config/overview` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `settlementConfigScopeBusinessDate` | `GET` | `/api/v1/settlement/config/business-date` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `settlementConfigScopeBusinessDate` | `GET` | `/api/v1/settlement/config/business-date` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementInvoiceSummary` | `GET` | `/api/v1/settlement/invoice-items/summary` | P0-待归类 | `settlement.invoice.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `settlementInvoiceSummary` | `GET` | `/api/v1/settlement/invoice-items/summary` | P0-待归类 | `settlement.invoice.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `ticketTypePriceCheck` | `GET` | `/api/v1/ticketing/ticket-types/{id}/price-check` | TIC-票务权益 | `ticket.product.view` | 接口级事件，以本附录为准 |
@@ -4663,6 +4665,7 @@
 | P0-待归类 | `settlementConfigResubmitRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/resubmit` | 退回后改交结算配置追溯适用申请 | `settlement.config.manage` | `settlement.config.retro_application.resubmitted` / `settlement.config.retro_application.resubmit_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSaveDistributionNoticePeriod` | `POST` | `/api/v1/settlement/config/distribution-scheme/notice-period` | 维护通票分账方案通告期 | `settlement.config.manage` | `settlement.config.distribution_notice_period.updated` / `settlement.config.distribution_notice_period.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSaveDistributionScheme` | `POST` | `/api/v1/settlement/config/distribution-scheme` | 通票分账方案整套落草案(参与家数档位表+第一段名单) | `settlement.config.manage` | `settlement.config.distribution_scheme.updated` / `settlement.config.distribution_scheme.update_failed` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigScopeBusinessDate` | `GET` | `/api/v1/settlement/config/business-date` | 配置范围的当前营业日（生效起始日期最早可选日） | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSubmitPassIncentive` | `POST` | `/api/v1/settlement/config/distribution-scheme/{id}/incentive-applications` | 提交短期经营激励申请(首次或到期重审) | `settlement.config.manage` | `settlement.config.pass_incentive.submitted` / `settlement.config.pass_incentive.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSubmitPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications` | 提交超池审批申请(逐票试算超出额·平台审批) | `settlement.config.manage` | `settlement.config.pool_overflow.submitted` / `settlement.config.pool_overflow.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSubmitRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications` | 提交结算配置追溯适用申请(逐笔预览·最高权限审批或本人执行) | `settlement.config.manage` | `settlement.config.retro_application.submitted` / `settlement.config.retro_application.submit_failed` | web | operation 级补充 |

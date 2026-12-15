@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -179,6 +179,9 @@ describe("InternalPriceCatalogPage 内部结算价目录(ADM-STL-003)", () => {
     renderPage(makeApi(vi.fn().mockResolvedValue([scheduled, draft]), post));
     await waitFor(() => expect(screen.queryByTestId("ipc-form-effective-from")).not.toBeNull());
     await waitFor(() => expect(screen.queryByTestId("ipc-active-sku_bp_p1")).not.toBeNull());
+    // 第十八批 DR 段 622-R4：生效起始日期可填今天。
+    await waitFor(() => expect(screen.queryByTestId("internal-price-catalog-page")?.textContent ?? "")
+      .toContain("自所填生效起始日期（按营业日，可填今天；填今天的批准后立即生效）起对之后的核销/结算生效"));
     expect(screen.getByTestId("ipc-active-sku_bp_p1").textContent).toContain("待生效（自 2026-12-01 起）");
     expect(screen.getByTestId("ipc-draft-sku_bp_p1").textContent).toContain("2026-12-05");
 
@@ -197,6 +200,30 @@ describe("InternalPriceCatalogPage 内部结算价目录(ADM-STL-003)", () => {
       "/api/v1/settlement/config/internal-price-item",
       expect.objectContaining({ itemCode: "sku_bp_p1", priceCent: 6000, effectiveFrom: "2026-12-08" }),
     ));
+  });
+
+  // 第十八批 DR 段第 622 条 622-R5（规矩 36、19）：草案按后端给的生效时机写明；已过的复核转正置灰，悬停写同一句。
+  it("622-R5：草案按生效时机标注，已过的复核转正置灰", async () => {
+    const passed = { ...ROWS[1], effectiveFrom: "2026-12-14", effectiveTiming: "passed" };
+    const today = { ...ROWS[1], id: "row_t", itemCode: "sku_bp_p2", effectiveFrom: "2026-12-15", effectiveTiming: "today" };
+    renderPage(makeApi(vi.fn().mockResolvedValue([ROWS[0], passed, today])));
+    await waitFor(() => expect(screen.queryByTestId("ipc-draft-timing-sku_bp_p1")?.textContent ?? "")
+      .toContain("生效起始日期已过，须起草人改期后重新提交"));
+    expect(screen.getByTestId("ipc-activate-sku_bp_p1").hasAttribute("disabled")).toBe(true);
+    expect(screen.getByTestId("ipc-activate-sku_bp_p1").getAttribute("title")).toBe("生效起始日期已过，须起草人改期后重新提交");
+    expect(screen.getByTestId("ipc-draft-timing-sku_bp_p2").textContent).toBe("生效日为今天，批准即生效");
+    expect(screen.getByTestId("ipc-activate-sku_bp_p2").hasAttribute("disabled")).toBe(false);
+  });
+
+  // 第十八批 DR 段第 622 条 622-R7：日期框最早可选提供方当前营业日（只带商户，主体提供的不带参数取平台默认）。
+  it("622-R7：生效起始日期框最早可选提供方当前营业日", async () => {
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(url.startsWith("/api/v1/settlement/config/business-date")
+      ? { businessDate: "2026-12-15" } : []));
+    renderPage(makeApi(get));
+    await waitFor(() => expect(screen.queryByTestId("ipc-form-merchant")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("ipc-form-merchant"), { target: { value: "m_bar_1" } });
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/api/v1/settlement/config/business-date?merchant_id=m_bar_1"));
+    await waitFor(() => expect(screen.getByTestId("ipc-form-effective-from").getAttribute("min") ?? "").toBe("2026-12-15"));
   });
 
   it("草案复核转正走泛化端点 internal_price_item/{id}/activate", async () => {

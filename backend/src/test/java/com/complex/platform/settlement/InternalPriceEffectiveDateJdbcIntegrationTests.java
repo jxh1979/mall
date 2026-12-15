@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -32,8 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 第十八批 BA 段第 355 条 355-R1（BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限
- * “转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187「全系统的钱账统一按「营业日」归集。」）：内部结算价每个版本填生效起始日期（须晚于提供方当前营业日），
- * 批准后待生效、到日由系统转正并同步业务快照；同一生效日后批准的覆盖先批准的；批准时日期已到 409。控制席并入（BSM:1671「实际提供商品或服务的主体提交价格，
+ * “转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187「全系统的钱账统一按「营业日」归集。」）：内部结算价每个版本填生效起始日期（不得早于提供方当前营业日），
+ * 批准后待生效、到日由系统转正并同步业务快照；同一生效日后批准的覆盖先批准的；批准时日期已过 409。控制席并入（BSM:1671「实际提供商品或服务的主体提交价格，
  * 对应域主管公司审批」）：域主管公司的审批人（不挂商户的非平台管理员）打开目录列表看得到本公司该批的条目。
  *
  * <p>真实接口与授权链（蛇形键）：餐厅自己的账号提交，本项目城市项目公司的员工复核（ENUM:54「餐饮与零售商户……统一由城市项目公司审批」），平台管理员按票务策略页
@@ -87,7 +87,7 @@ class InternalPriceEffectiveDateJdbcIntegrationTests {
     }
 
     /**
-     * 生效起始日期不晚于今天 400；次日的两版先后批准都待生效，目录与业务快照仍是旧价；只有待生效版本的新条目也能被权益模板引用（快照为空）；
+     * 生效起始日期早于今天 400（填当天批准即生效见 SameDayEffectiveConfigWebTests）；次日的两版先后批准都待生效，目录与业务快照仍是旧价；只有待生效版本的新条目也能被权益模板引用（快照为空）；
      * 到次日由系统转正：后批准的 13 元生效、旧价与先批准的 12 元下线，两张模板快照同步，各落生效留痕。修复前请求不收生效日期、批准即生效，断言红。
      */
     @Test
@@ -95,8 +95,9 @@ class InternalPriceEffectiveDateJdbcIntegrationTests {
         String templateA = template(codeA);
         assertThat(agreementPrice(templateA)).isEqualTo(1000L);
 
-        submit(codeA, 1200L, today).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+        submit(codeA, 1200L, today.minusDays(1)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("生效起始日期不得早于今天（按营业日）"));
         String v1200 = approve(codeA, 1200L);
         String v1300 = approve(codeA, 1300L);
 
@@ -128,16 +129,17 @@ class InternalPriceEffectiveDateJdbcIntegrationTests {
                 + " AND business_id = ?", Integer.class, codeA)).isEqualTo(2);
     }
 
-    /** 批准时生效起始日期已到（按营业日）409，草案不动、由提交人改期重报。修复前批准即生效，断言红。 */
+    /** 批准时生效起始日期已过（早于提供方营业日）409，草案不动、由提交人改期重报。修复前批准即生效，断言红。 */
     @Test
     void approvalAfterTheEffectiveDateHasArrivedIsRejected() throws Exception {
         String code = "sku_c355_c_" + s;
         String draft = "ipc_c355_c_" + s;
         jdbc.update("INSERT INTO internal_price_catalog (id, item_code, merchant_id, category, item_name, price_cent, status, is_draft,"
                 + " updated_by, created_at, updated_at, effective_from) VALUES (?, ?, ?, 'dining', '过期草案', 800, 'active', TRUE,"
-                + " 'usr_c355_price_" + s + "', now(), now(), ?)", draft, code, restaurant, today);
+                + " 'usr_c355_price_" + s + "', now(), now(), ?)", draft, code, restaurant, today.minusDays(1));
         activate(draft).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail_code").value("INTERNAL_PRICE_EFFECTIVE_DATE_PASSED"));
+                .andExpect(jsonPath("$.detail_code").value("INTERNAL_PRICE_EFFECTIVE_DATE_PASSED"))
+                .andExpect(jsonPath("$.message").value("生效起始日期已过（早于今天，按营业日），须由起草人改期后重新提交草案"));
         assertThat(jdbc.queryForObject("SELECT is_draft FROM internal_price_catalog WHERE id = ?", Boolean.class, draft)).isTrue();
     }
 

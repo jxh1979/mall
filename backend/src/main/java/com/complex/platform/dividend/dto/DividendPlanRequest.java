@@ -1,6 +1,6 @@
 package com.complex.platform.dividend.dto;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import java.util.List;
 
@@ -8,7 +8,8 @@ import java.util.List;
  * 分红方案配置（新建/修改共用）。比例/周期/基数构成开关可调（代扣税率全平台统一、不在方案上，见 DividendTaxRateRequest，第十八批 AX 段 271-R1），
  * 空缺字段按默认口径补齐（80/20、半年+月度预览、净利润全项）；periodType 取 monthly / quarterly / semiannual / annual。
  * 修改时 merchantId 不可变更；status 可置 'ended' 停用方案。
- * <p>234-R1（BSM:521）：新建与修改都是提交一个新版本，effectiveFrom（生效起始日期，须晚于该商户当前营业日）与 reason（调整理由）必填；
+ * <p>234-R1（BSM:521）：新建与修改都是提交一个新版本，effectiveFrom（生效起始日期，不得早于该商户当前营业日；等于当天的批准即生效，第十八批 DR 段
+ * 第 622 条 622-R3）与 reason（调整理由）必填；
  * status='ended' 表示本版本自生效起始日起停用。
  *
  * <p>V303 扣除项三开关（可空=修改时不改现值 / 新建时默认关）：

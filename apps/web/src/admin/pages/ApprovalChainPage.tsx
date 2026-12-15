@@ -13,15 +13,17 @@ import { cnDate } from "../components/RowDetailDrawer";
 import { withBase } from "../../basePath";
 import { RetroApplicationSummary } from "./retro/RetroApplicationSummary";
 import { PoolOverflowApply, poolOverflowOf, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
+import { PASSED_VOID, reviewTimingText } from "./effectiveTiming";
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 // M087-A-02（PGM-1.7.1「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全……逐级审批」「任一节点驳回则整单退回起草人」
 // 「主线与各条平行线全部通过……才生效」）：审批链与节点裁决页——查看某复核单的主线/平行线节点，逐节点通过、驳回或转交；
 // 组织层级补齐后可重生成未生成的链。
 
 type PendingRow = {
-  decision: { reviewId: string; reviewStatus: string; actionType?: string | null; objectType?: string | null; objectId?: string | null; initiatedBy?: string | null; approvalLevel?: string | null; reason?: string | null; evidenceAttachmentIds?: string[] };
+  decision: { reviewId: string; reviewStatus: string; actionType?: string | null; objectType?: string | null; objectId?: string | null; initiatedBy?: string | null; approvalLevel?: string | null; reason?: string | null; evidenceAttachmentIds?: string[];
+    effectiveFrom?: string | null; effectiveTiming?: string | null };
   schedule?: { dueAt?: string | null; escalationCount?: number | null; forwardedTo?: string | null } | null;
 };
 type ChainNode = {
@@ -298,6 +300,10 @@ export function ApprovalChainPage({ api, user, setActionResult, setGlobalError, 
 
   const lines = Array.from(new Set(nodes.map((node) => node.lineCode)));
   const currentNodeIds = new Set(lines.map((line) => nodes.filter((node) => node.lineCode === line && node.status === "pending").sort((a, b) => a.seq - b.seq)[0]?.nodeId).filter(Boolean));
+  // 第十八批 DR 段第 622 条 622-R6（2026-12-15 18DR 控制席判定第 1、5 点）：后端随原件给的生效时机——已过的各节点都写（批准确认框同写），今天、以后只在当前节点是
+  // 最高权限节点时写；批准、驳回不置灰。
+  const effectiveTiming = reviewTimingText(selectedReview?.effectiveTiming, selectedReview?.effectiveFrom,
+    nodes.some((node) => currentNodeIds.has(node.nodeId) && node.approverKind === "master"));
 
   return (
     <section data-testid="approval-chain-page">
@@ -326,6 +332,7 @@ export function ApprovalChainPage({ api, user, setActionResult, setGlobalError, 
         <h3>{TEXT.chain}</h3>
         <div className="admin-muted-action" data-testid="approval-chain-current">{TEXT.chosen}：{reviewId || "未选择"}</div>
         {selectedReview ? <ReviewOriginal api={api} decision={selectedReview} /> : null}
+        {selectedReview && effectiveTiming ? <p data-testid="approval-chain-effective-timing">{effectiveTiming}</p> : null}
         {selectedReview && selectedReview.reviewStatus !== "pending_review" ? <p>原单状态：{formatBusinessStatus(selectedReview.reviewStatus)}，不能再次裁决。</p> : null}
         {originalError ? <p role="alert" className="admin-inline-error">{originalError}</p> : null}
         {reviewId && chainLoaded && nodes.length === 0 ? (
@@ -361,7 +368,7 @@ export function ApprovalChainPage({ api, user, setActionResult, setGlobalError, 
         <div className="admin-form-row" data-testid="approval-chain-actions">
           <HighRiskConfirm
             label={TEXT.approve}
-            impact={`将对复核单 ${reviewId || "未选择"} 的当前节点记录通过；全部节点通过后单据生效。`}
+            impact={`将对复核单 ${reviewId || "未选择"} 的当前节点记录通过；全部节点通过后单据生效。${selectedReview?.effectiveTiming === "passed" ? `${PASSED_VOID}。` : ""}`}
             disabled={busyAction !== "" || !canDecide}
             precheck={requireReview}
             onConfirm={() => void decide("approved")}
