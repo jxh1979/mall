@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -11,6 +11,7 @@ import { VARIANT_LABELS } from "./TicketingPoliciesPage";
 import { priceModeLabel, priceModeValue } from "./ticketPriceModes";
 import { BatchArchivePanel } from "./BatchArchivePanel";
 import { pricingGate, useTicketPricingScope } from "./ticketPricingScope";
+import { PoolOverflowApply, poolOverflowOf, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 
 // 第十八批 BE 段第 343 条 343-R1（BSM:569「后台另设「已存档内容」页，进去可以看到全部被存档的对象，按分类查阅、可逐条恢复。」；
 // BSM:571「所有存档与删除的数据都按分类（票种、商品、商户、员工、设备、工单、预订等）分门别类归拢，便于按类查阅、恢复与清理。」）：
@@ -172,7 +173,7 @@ export function displayName(row: Row): string {
   return "—";
 }
 
-export function ArchivedContentPage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
+export function ArchivedContentPage({ api, user, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
   const visible = React.useMemo(
     () => ARCHIVED_CATEGORIES.filter((category) => hasPermissions(effectivePermissions, category.view)),
     [effectivePermissions],
@@ -182,6 +183,8 @@ export function ArchivedContentPage({ api, setActionResult, setGlobalError, effe
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState("");
   const [restoringId, setRestoringId] = React.useState("");
+  // 第十八批 DP 段第 512 条 512-R4（2026-12-10 18DP 控制席判定第 1、4 点）：发起处响应带超池明细、生效那一步 409 PASS_POOL_OVERFLOW 时当场给「提交超池审批申请」。
+  const [overflow, setOverflow] = React.useState<PoolOverflowTarget | null>(null);
   const category = visible.find((item) => item.key === selected) ?? visible[0];
   const categoryKey = category?.key ?? "";
   // JDL-24：只在看票价规则时读定价范围（单一酒吧门票的派生价恢复算动票价，规矩 57）。
@@ -223,11 +226,13 @@ export function ArchivedContentPage({ api, setActionResult, setGlobalError, effe
       body = { action: category.reasonAction, reason: reason.trim() };
     }
     setRestoringId(row.id);
+    setOverflow(null);
     try {
       await api.post(category.restorePath(row.id, row), body);
       setActionResult({ 结果: "已恢复（取消存档）", 分类: category.label, 编号: row.id });
       await latestLoad.current();
     } catch (cause) {
+      setOverflow(poolOverflowOf(cause, category.key === "ticket-types" ? "ticket_type_unarchive" : "ticket_price_rule_unarchive", row.id));
       setGlobalError(cause instanceof Error ? cause.message : "恢复失败");
     } finally {
       setRestoringId("");
@@ -247,6 +252,8 @@ export function ArchivedContentPage({ api, setActionResult, setGlobalError, effe
             </label>
           </div>
           {error ? <p role="alert" data-testid="archived-content-error">{error}</p> : null}
+          {overflow ? <PoolOverflowApply api={api} effectivePermissions={effectivePermissions} user={user} target={overflow}
+            permissions={category?.restore ?? []} /> : null}
           {loading ? <p data-testid="archived-content-loading">正在读取…</p> : rows.length === 0 && !error ? (
             <p data-testid="archived-content-empty">「{category?.label}」没有已存档的对象。</p>
           ) : (

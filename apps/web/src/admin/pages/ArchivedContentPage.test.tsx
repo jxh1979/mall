@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -346,5 +346,30 @@ describe("已存档内容页（第 343 条）", () => {
     const { gets } = renderPage(perms(["finance.ar_ap.view"]), {});
     await waitFor(() => expect(screen.queryByTestId("archived-content-no-category")).not.toBeNull());
     expect(gets).toHaveLength(0);
+  });
+});
+
+// 第十八批 DP 段第 512 条 512-R4（规矩 62；2026-12-10 18DP 控制席判定第 1、4 点）：恢复票种被 409 PASS_POOL_OVERFLOW 拦下时当场给「提交超池审批申请」。
+describe("已存档内容页超池审批申请（第 512 条 512-R4）", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  function poolConflict(): Response {
+    return new Response(JSON.stringify({ success: false, code: "CONFLICT", detail_code: "PASS_POOL_OVERFLOW", message: "按这个改动，以下通票第一段应分合计会超过最不利一张票的可分配池：夜场通票（一号综合体，第一段 1,600.00 元，池 1,500.00 元，每份超出 100.00 元，已批超出 0.00 元，自 2026 年 12 月 1 日起）。须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）" }),
+      { status: 409, headers: { "content-type": "application/json" } });
+  }
+
+  it("恢复票种被 PASS_POOL_OVERFLOW 拦下：当场出「提交超池审批申请」，提交体带 ticket_type_unarchive 与票种编号", async () => {
+    let calls = 0;
+    const { posts } = renderPage(perms(["ticket.product.view", "ticket.product.manage"]), {
+      "/ticketing/ticket-types": () => ({ items: [{ id: "tt-1", ticket_name: "夜场通票", archived_at: "2026-11-01T18:30:00Z", archived_by: "usr-ops-1", archive_reason: "季节票下线" }] }),
+    }, () => (++calls === 1 ? poolConflict() : { id: "ppo_new", status: "pending" }));
+    await waitFor(() => expect(screen.queryByTestId("archived-content-row-tt-1")).not.toBeNull(), { timeout: 3000 });
+    fireEvent.click(screen.getByTestId("archived-content-restore-tt-1"));
+    await waitFor(() => expect(screen.queryByTestId("pool-overflow-apply-submit")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "节日恢复在售" } });
+    fireEvent.click(screen.getByTestId("pool-overflow-apply-submit"));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]!.url).toContain("/api/v1/settlement/config/pool-overflow-applications");
+    expect(posts[1]!.body).toMatchObject({ change_type: "ticket_type_unarchive", change_id: "tt-1", reason: "节日恢复在售" });
   });
 });

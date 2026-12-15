@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.43
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.44
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1470 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1475 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2940 | 人工事件矩阵正文未覆盖 2891 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1470 | 人工任务映射正文未逐项覆盖 1464 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 901 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2950 | 人工事件矩阵正文未覆盖 2901 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1475 | 人工任务映射正文未逐项覆盖 1469 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 905 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -102,7 +102,7 @@
 | `analytics.risk_alert.view` | staff-token | project | 8 | listAiQualityResults, listAiQualityTasks, listCustomerIntents, listMetricAnomalies, listMetricAnomalyTimeline, listRiskAlerts, listRiskRules, listStaffServiceScores | 已在权限矩阵正文出现 |
 | `audit.operation_log.export` | staff-token | project, project-bar-table | 2 | exportBarSuspendedOrders, exportAuditOperationEvents | OpenAPI 补充，以本附录为准 |
 | `audit.operation_log.view` | staff-token | platform, project | 2 | getAuditLabels, queryAuditOperationEvents | OpenAPI 补充，以本附录为准 |
-| `authenticated` | staff-token | current-session, merchant, platform, project, self | 13 | logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, approveDeleteSpaceType, listManualBackfills, recordPageView, listMyExports, requestEditableExportCopy ... | 已在权限矩阵正文出现 |
+| `authenticated` | staff-token | current-session, merchant, platform, project, self | 15 | logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, approveDeleteSpaceType, settlementConfigListPoolOverflowApplications, settlementConfigWithdrawPoolOverflowApplication, listManualBackfills, recordPageView ... | 已在权限矩阵正文出现 |
 | `bar.bill.adjust` | staff-token | project-bar-table | 2 | raiseBarBillAnomaly, adjustBarBill | OpenAPI 补充，以本附录为准 |
 | `bar.bill.anomaly.resolve` | staff-token | project-bar-table | 1 | resolveBarBillAnomaly | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang` | staff-token | project-bar-table | 2 | suspendBarOrder, requestBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
@@ -406,8 +406,8 @@
 | `service.order.create` | staff-token | platform | 7 | listServiceCatalog, createServiceOrder, completeServiceOrder, cancelServiceOrder, serviceOrderPaymentCode, markServiceOrderPaid, getServicePayConfig | OpenAPI 补充，以本附录为准 |
 | `service.order.perform` | staff-token | platform | 5 | setMyServicePaymentCode, myServicePaymentCode, listMyServiceOrders, acceptServiceOrder, myServiceStats | OpenAPI 补充，以本附录为准 |
 | `settlement.bill.post` | staff-token | platform | 1 | settlementPostBill | OpenAPI 补充，以本附录为准 |
-| `settlement.bill.special_approve` | staff-token | platform | 4 | settlementConfigApproveRetroIncentive, settlementConfigRejectRetroIncentive, settlementConfigApprovePassIncentive, settlementConfigRejectPassIncentive | OpenAPI 补充，以本附录为准 |
-| `settlement.config.manage` | staff-token | platform, project | 27 | settlementConfigUpsertDistributionMethod, settlementConfigUpsertMerchantRate, settlementConfigUpsertComprehensiveServiceFee, settlementConfigUpsertComboDiscount, settlementConfigUpsertChannelFee, settlementConfigUpsertCommissionRate, settlementConfigUpsertRankTiers, settlementConfigUpsertRevenueStreamAttribution, settlementConfigSubmitRetroApplication, settlementConfigResubmitRetroApplication, settlementConfigWithdrawRetroApplication, settlementConfigExecuteRetroApplication ... | OpenAPI 补充，以本附录为准 |
+| `settlement.bill.special_approve` | staff-token | platform | 6 | settlementConfigApproveRetroIncentive, settlementConfigRejectRetroIncentive, settlementConfigApprovePoolOverflowApplication, settlementConfigRejectPoolOverflowApplication, settlementConfigApprovePassIncentive, settlementConfigRejectPassIncentive | OpenAPI 补充，以本附录为准 |
+| `settlement.config.manage` | staff-token | platform, project | 28 | settlementConfigUpsertDistributionMethod, settlementConfigUpsertMerchantRate, settlementConfigUpsertComprehensiveServiceFee, settlementConfigUpsertComboDiscount, settlementConfigUpsertChannelFee, settlementConfigUpsertCommissionRate, settlementConfigUpsertRankTiers, settlementConfigUpsertRevenueStreamAttribution, settlementConfigSubmitRetroApplication, settlementConfigResubmitRetroApplication, settlementConfigWithdrawRetroApplication, settlementConfigExecuteRetroApplication ... | OpenAPI 补充，以本附录为准 |
 | `settlement.config.view` | staff-token | platform, project, project-provider | 9 | settlementConfigOverview, settlementConfigListRetroApplications, settlementConfigGetRetroApplication, settlementConfigListRetroServiceFeeTickets, settlementConfigListRetroIncentives, settlementConfigDistributionScheme, listInternalPayDayRules, getSettlementObjectionPeriod, settlementConfigListInternalPriceItems | OpenAPI 补充，以本附录为准 |
 | `settlement.internal_price.submit` | staff-token | provider-self | 1 | settlementConfigUpsertInternalPriceItem | OpenAPI 补充，以本附录为准 |
 | `settlement.invoice.export` | staff-token | project | 1 | exportSettlementInvoiceItems | OpenAPI 补充，以本附录为准 |
@@ -2737,6 +2737,8 @@
 | `not_applicable` | failure | `settlementConfigGetRetroApplication` | `GET` | `/api/v1/settlement/config/retro-applications/{id}` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementConfigListInternalPriceItems` | `GET` | `/api/v1/settlement/config/internal-price-items` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `settlementConfigListInternalPriceItems` | `GET` | `/api/v1/settlement/config/internal-price-items` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `settlementConfigListPoolOverflowApplications` | `GET` | `/api/v1/settlement/config/pool-overflow-applications` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `settlementConfigListPoolOverflowApplications` | `GET` | `/api/v1/settlement/config/pool-overflow-applications` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementConfigListRetroApplications` | `GET` | `/api/v1/settlement/config/retro-applications` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `settlementConfigListRetroApplications` | `GET` | `/api/v1/settlement/config/retro-applications` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementConfigListRetroIncentives` | `GET` | `/api/v1/settlement/config/retro-incentive-applications` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
@@ -2921,6 +2923,14 @@
 | `settlement.config.pass_incentive.rejected` | success | `settlementConfigRejectPassIncentive` | `POST` | `/api/v1/settlement/config/incentive-applications/{id}/reject` | P0-待归类 | `settlement.bill.special_approve` | 接口级事件，以本附录为准 |
 | `settlement.config.pass_incentive.submit_failed` | failure | `settlementConfigSubmitPassIncentive` | `POST` | `/api/v1/settlement/config/distribution-scheme/{id}/incentive-applications` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.pass_incentive.submitted` | success | `settlementConfigSubmitPassIncentive` | `POST` | `/api/v1/settlement/config/distribution-scheme/{id}/incentive-applications` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.config.pool_overflow.approve_failed` | failure | `settlementConfigApprovePoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/approve` | P0-待归类 | `settlement.bill.special_approve` | 接口级事件，以本附录为准 |
+| `settlement.config.pool_overflow.approved` | success | `settlementConfigApprovePoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/approve` | P0-待归类 | `settlement.bill.special_approve` | 接口级事件，以本附录为准 |
+| `settlement.config.pool_overflow.reject_failed` | failure | `settlementConfigRejectPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/reject` | P0-待归类 | `settlement.bill.special_approve` | 接口级事件，以本附录为准 |
+| `settlement.config.pool_overflow.rejected` | success | `settlementConfigRejectPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/reject` | P0-待归类 | `settlement.bill.special_approve` | 接口级事件，以本附录为准 |
+| `settlement.config.pool_overflow.submit_failed` | failure | `settlementConfigSubmitPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.config.pool_overflow.submitted` | success | `settlementConfigSubmitPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.config.pool_overflow.withdraw_failed` | failure | `settlementConfigWithdrawPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/withdraw` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
+| `settlement.config.pool_overflow.withdrawn` | success | `settlementConfigWithdrawPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/withdraw` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
 | `settlement.config.retro_application.abandon_failed` | failure | `settlementConfigAbandonRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/abandon` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.retro_application.abandoned` | success | `settlementConfigAbandonRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/abandon` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.retro_application.counterparty_settle_failed` | failure | `settlementConfigRegisterRetroCounterpartySettlement` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/counterparty-settlements` | P0-待归类 | `finance.ar_ap.manage` | 接口级事件，以本附录为准 |
@@ -4634,23 +4644,27 @@
 | P0-待归类 | `settlementConfigActivateDraft` | `POST` | `/api/v1/settlement/config/{configType}/{id}/activate` | 复核转正:单行/归属/归因规则草案转正 | `settlement.config.manage` | `settlement.config.draft.activated` / `settlement.config.draft.activate_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigActivateRankTiers` | `POST` | `/api/v1/settlement/config/rank-tiers/activate` | 复核转正:排名档位梯子整体换梯 | `settlement.config.manage` | `settlement.config.draft.activated` / `settlement.config.draft.activate_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigApprovePassIncentive` | `POST` | `/api/v1/settlement/config/incentive-applications/{id}/approve` | 批准短期经营激励申请(项目之上的平台权限) | `settlement.bill.special_approve` | `settlement.config.pass_incentive.approved` / `settlement.config.pass_incentive.approve_failed` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigApprovePoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/approve` | 批准超池审批申请(项目之上的平台权限) | `settlement.bill.special_approve` | `settlement.config.pool_overflow.approved` / `settlement.config.pool_overflow.approve_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigApproveRetroIncentive` | `POST` | `/api/v1/settlement/config/retro-incentive-applications/{id}/approve` | 批准追溯激励申请(项目之上的平台权限) | `settlement.bill.special_approve` | `settlement.config.retro_incentive.approved` / `settlement.config.retro_incentive.approve_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigArchive` | `POST` | `/api/v1/settlement/config/{configType}/{id}/archive` | 软删结算配置(status→inactive) | `settlement.config.manage` | `settlement.config.archived` / `settlement.config.archive_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigDistributionScheme` | `GET` | `/api/v1/settlement/config/distribution-scheme` | 通票分账方案:版本、通告期与缺档位行待办 | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigExecuteRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/execute` | 执行结算配置追溯适用申请(含补分) | `settlement.config.manage` | `settlement.config.retro_application.executed` / `settlement.config.retro_application.execute_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigGetRetroApplication` | `GET` | `/api/v1/settlement/config/retro-applications/{id}` | 结算配置追溯适用申请详情(时间线·两份汇总·各家·逐笔分页) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListInternalPriceItems` | `GET` | `/api/v1/settlement/config/internal-price-items` | 内部结算SKU目录三维筛选列表 | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigListPoolOverflowApplications` | `GET` | `/api/v1/settlement/config/pool-overflow-applications` | 超池审批申请列表(按范围或本人过滤) | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListRetroApplications` | `GET` | `/api/v1/settlement/config/retro-applications` | 结算配置追溯适用申请页(可申请的已生效版本与最近的申请) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListRetroIncentives` | `GET` | `/api/v1/settlement/config/retro-incentive-applications` | 追溯激励申请列表(按范围过滤) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigListRetroServiceFeeTickets` | `GET` | `/api/v1/settlement/config/retro-applications/{id}/service-fee-months/{month_id}/tickets` | 门票综合服务费追溯申请某计费月的每张票(分页) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigOverview` | `GET` | `/api/v1/settlement/config/overview` | 结算配置中心总览 | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigRegisterRetroCounterpartySettlement` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/counterparty-settlements` | 登记追溯适用申请的对方结清 | `finance.ar_ap.manage` | `settlement.config.retro_application.counterparty_settled` / `settlement.config.retro_application.counterparty_settle_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigRejectPassIncentive` | `POST` | `/api/v1/settlement/config/incentive-applications/{id}/reject` | 驳回短期经营激励申请(项目之上的平台权限) | `settlement.bill.special_approve` | `settlement.config.pass_incentive.rejected` / `settlement.config.pass_incentive.reject_failed` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigRejectPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/reject` | 驳回超池审批申请(项目之上的平台权限) | `settlement.bill.special_approve` | `settlement.config.pool_overflow.rejected` / `settlement.config.pool_overflow.reject_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigRejectRetroIncentive` | `POST` | `/api/v1/settlement/config/retro-incentive-applications/{id}/reject` | 驳回追溯激励申请(项目之上的平台权限) | `settlement.bill.special_approve` | `settlement.config.retro_incentive.rejected` / `settlement.config.retro_incentive.reject_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigResubmitRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/resubmit` | 退回后改交结算配置追溯适用申请 | `settlement.config.manage` | `settlement.config.retro_application.resubmitted` / `settlement.config.retro_application.resubmit_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSaveDistributionNoticePeriod` | `POST` | `/api/v1/settlement/config/distribution-scheme/notice-period` | 维护通票分账方案通告期 | `settlement.config.manage` | `settlement.config.distribution_notice_period.updated` / `settlement.config.distribution_notice_period.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSaveDistributionScheme` | `POST` | `/api/v1/settlement/config/distribution-scheme` | 通票分账方案整套落草案(参与家数档位表+第一段名单) | `settlement.config.manage` | `settlement.config.distribution_scheme.updated` / `settlement.config.distribution_scheme.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSubmitPassIncentive` | `POST` | `/api/v1/settlement/config/distribution-scheme/{id}/incentive-applications` | 提交短期经营激励申请(首次或到期重审) | `settlement.config.manage` | `settlement.config.pass_incentive.submitted` / `settlement.config.pass_incentive.submit_failed` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigSubmitPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications` | 提交超池审批申请(逐票试算超出额·平台审批) | `settlement.config.manage` | `settlement.config.pool_overflow.submitted` / `settlement.config.pool_overflow.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSubmitRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications` | 提交结算配置追溯适用申请(逐笔预览·最高权限审批或本人执行) | `settlement.config.manage` | `settlement.config.retro_application.submitted` / `settlement.config.retro_application.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigSubmitRetroIncentive` | `POST` | `/api/v1/settlement/config/retro-incentive-applications` | 提交追溯激励申请(试算逐张要多贴多少·平台审批) | `settlement.config.manage` | `settlement.config.retro_incentive.submitted` / `settlement.config.retro_incentive.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigUpsertChannelFee` | `POST` | `/api/v1/settlement/config/channel-fee` | 维护渠道费用(通路费/销售渠道费,草案) | `settlement.config.manage` | `settlement.config.channel_fee_configs.updated` / `settlement.config.channel_fee_configs.update_failed` | web | operation 级补充 |
@@ -4664,6 +4678,7 @@
 | P0-待归类 | `settlementConfigUpsertPassGiftCost` | `POST` | `/api/v1/settlement/config/pass-gift-cost` | 维护赠送权益预估成本预扣规则(草案) | `settlement.config.manage` | `settlement.config.pass_gift_cost_configs.updated` / `settlement.config.pass_gift_cost_configs.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigUpsertRankTiers` | `POST` | `/api/v1/settlement/config/rank-tiers` | 维护排名档位梯子(草案·整套替换) | `settlement.config.manage` | `settlement.config.ticket_distribution_rank_tiers.updated` / `settlement.config.ticket_distribution_rank_tiers.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigUpsertRevenueStreamAttribution` | `POST` | `/api/v1/settlement/config/revenue-stream-attribution` | 维护业态收入归属(草案) | `settlement.config.manage` | `settlement.config.revenue_stream_attribution.updated` / `settlement.config.revenue_stream_attribution.update_failed` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigWithdrawPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/withdraw` | 撤回超池审批申请(提交人本人或最高权限) | `authenticated` | `settlement.config.pool_overflow.withdrawn` / `settlement.config.pool_overflow.withdraw_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigWithdrawRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/withdraw` | 撤回结算配置追溯适用申请 | `settlement.config.manage` | `settlement.config.retro_application.withdrawn` / `settlement.config.retro_application.withdraw_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementInvoiceSummary` | `GET` | `/api/v1/settlement/invoice-items/summary` | 开票清单按主体汇总 | `settlement.invoice.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementPostBill` | `POST` | `/api/v1/settlement/bills/{id}/post` | 结算单过账(挂应付台账) | `settlement.bill.post` | `settlement.bill.posted` / `settlement.bill.post_failed` | web | operation 级补充 |

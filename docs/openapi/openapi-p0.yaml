@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.43
+  version: V1.44
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -15239,7 +15239,7 @@ paths:
         - ticketing
       operationId: unarchiveTicketPriceRule
       summary: 取消存档价格规则
-      description: "第十八批 AE 段第 201 条 201-R2（BSM:569「存档（先下线）」「从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账」；BSM:576「存档及删除都需要填写理由」）：取消价格规则存档，清空存档时间、存档人与存档理由，删除申请状态回到未申请（待审批的删除申请随之撤回）。价格规则不存在 404 TICKET_PRICE_RULE_NOT_FOUND。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。派生价按所属票种判。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票只能由本店或娱乐平台公司的人员办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：通票派生价恢复在售后连同已批待生效的配置逐日试算该票，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔回滚、仍存档。 第十八批 DL 段第 615 条（看-40 操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」；第十批裁决 10「主理人取该酒吧分红方案里的主理人」；规矩 57（发布动态价与派生价的存档、取消存档、申请删除都算动票价））：所属票种为单一酒吧门票时，派生价取消存档只限本店主理人（该酒吧当日生效分红方案的主理人）与娱乐平台公司人员（没有商户号即不在派驻期、所属公司为该酒吧域主管公司）；派驻人员、本店非主理人员工、别店账号、游乐公司人员等一律 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理」；没有生效分红方案的酒吧只许娱乐平台公司人员（规矩 58）。上文 354 对单一酒吧门票由谁办理的说法以此为准；通票照上文 354；平台管理员与最高权限不受限。"
+      description: "第十八批 AE 段第 201 条 201-R2（BSM:569「存档（先下线）」「从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账」；BSM:576「存档及删除都需要填写理由」）：取消价格规则存档，清空存档时间、存档人与存档理由，删除申请状态回到未申请（待审批的删除申请随之撤回）。价格规则不存在 404 TICKET_PRICE_RULE_NOT_FOUND。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。派生价按所属票种判。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票只能由本店或娱乐平台公司的人员办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：通票派生价恢复在售后连同已批待生效的配置逐日试算该票，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔回滚、仍存档。 第十八批 DL 段第 615 条（看-40 操作员原话「派驻人员不允许动票价，票价只允许娱乐平台公司和主理人自己动」；第十批裁决 10「主理人取该酒吧分红方案里的主理人」；规矩 57（发布动态价与派生价的存档、取消存档、申请删除都算动票价））：所属票种为单一酒吧门票时，派生价取消存档只限本店主理人（该酒吧当日生效分红方案的主理人）与娱乐平台公司人员（没有商户号即不在派驻期、所属公司为该酒吧域主管公司）；派驻人员、本店非主理人员工、别店账号、游乐公司人员等一律 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票的新建和定价只能由本店主理人或娱乐平台公司的人员办理，派驻期内的人员不能办理」；没有生效分红方案的酒吧只许娱乐平台公司人员（规矩 58）。上文 354 对单一酒吧门票由谁办理的说法以此为准；通票照上文 354；平台管理员与最高权限不受限。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：通票派生价恢复在售即生效那一步，在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），整笔回滚、仍存档；点取消存档的人即改动发起人，可提交超池审批申请（change_type=ticket_price_rule_unarchive，change_id 为价格规则编号，权限与域闸同本接口），批准后再取消存档、在批准额内放行。最高权限本人取消存档而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请。"
       x-permission: ticket.price_variant.manage
       x-data-scope: project-channel
       x-terminal-allowed:
@@ -15252,6 +15252,8 @@ paths:
         - TICKET_TYPE_SCOPE_FORBIDDEN
         - REVENUE_STREAM_ATTRIBUTION_MISSING
         - CITY_PROJECT_COMPANY_MISSING
+        - PASS_POOL_NEGATIVE
+        - PASS_POOL_OVERFLOW
       parameters:
         - name: id
           in: path
@@ -16056,7 +16058,7 @@ paths:
         - ticketing
       operationId: publishTicketType
       summary: 发布票种
-      description: "第十八批 AH 段 215-R1（ENUM「通票赠酒下限」条「一张酒吧通票或跨域组合通票覆盖的每一家酒吧，赠酒杯数不得低于后台配置的最低赠酒杯数（业务参数，按票种可配，出厂默认 1 杯，须同时配置上下限），各酒吧分别赠几杯在售票时写明票面，低于该下限的票种不得发布上架」「该最低赠酒杯数属于票面强制要求提供的权益，一律记为域主管公司出资」）：bar_id 为空的通票，覆盖的每家酒吧（绑定了该吧入场类权益的酒吧）赠饮杯数（票面价 0 的 gift_drink，份数×次数）不得少于最低杯数×max(1, 该吧入场次数)，否则 409 PASS_BAR_GIFT_COVERAGE_INSUFFICIENT（点名还差的酒吧）；带票面价的兑换券不计；不含赠酒的通票不再放行；单店票（bar_id 非空）不套。最低杯数以内的赠饮须平台出资型（cost_bearer platform_funded），否则 409 PASS_BAR_GIFT_FLOOR_NOT_PLATFORM_FUNDED；超出部分可标商户让利。最低杯数见 GET /api/v1/ticketing/ticket-types/{id}/min-gift-cups（没配过为出厂 1 杯）。 第十八批 AI 段 236-R2（第十八批裁决 52 ①；ENUM:54「任何商户在没有获批内部结算价之前，不得为其开通需要该价格结算的权益或券。」；BSM:1754「每项权益都必须绑定实际提供方和审批版本，避免悬空账。」）：票内须提供方兑付、核销时按内部结算价结算的权益（赠饮、实物、专属直付；专属直付且商户让利型的除外），其提供方（模板商户，空则专属商户）在内部结算价目录里没有获批生效价（目录草案须他人复核转正）的，409 TICKET_ENTITLEMENT_PRICE_NOT_APPROVED 拒绝发布并点名权益；这道闸在赠酒下限闸之后、凑整误差闸之前。 第十八批 AJ 段 236-R3（第十八批裁决 52 ②；ENUM:32「跨域组合通票的定价与域间结算规则由项目之上的平台权限统一审批」；BSM:754「每次发布时把凑整差额金额及各域分摊数额记入票种规则版本、发布后不得再改」）：请求体为 TicketTypePublishRequest（idempotency_key、reason 必填，final_approver_id 可空）。跨域组合通票＝bar_id 为空、有价权益（component_price_cent 大于 0）的提供方按业态折成域主管公司（酒吧归娱乐平台公司，游乐归游乐公司，演出传媒归传媒公司，餐饮与零售归城市项目公司，其他业态按商户档案主管公司）后分属两家及以上，零元权益不计（BSM:749）。未上架的未挂酒吧的票（跨域组合通票；第十八批 BP 段 300-R1 起含域内票）闸全过后不直接上架：把三档价、折扣、权益组成、最低赠酒杯数、凑整差额与各域分摊记成一版票种规则（见 listTicketTypeRuleVersions），提交审批（跨域组合通票由项目之上的平台权限审批，域内票由对应域主管公司审批；复核策略 ticket.type.rule.publish，specific_role，最终审批人须经角色持有 ticket.product.publish.approve；出厂按涉钱审批时限 1 个工作日），返回 status 仍为 draft；审批通过即在同一事务里上架（status published、该版 effective）；驳回则该版退回草稿（保留 review_id）、票仍为草稿，可改后再发布或撤回。final_approver_id 为最终审批人用户 id，未挂酒吧的票必填：未填 400 VALIDATION_FAILED「须指定最终审批人：域内票填对应域主管公司的审批人，跨域组合通票填项目之上的平台审批人」；该人不存在或已停用 400 VALIDATION_FAILED；跨域组合通票的审批人须能看全部项目（平台管理员，或经勾了「可以查看全部项目」的角色持有 ticket.product.publish.approve），否则 400 VALIDATION_FAILED「跨域组合通票的定价与域间结算规则须由项目之上的平台权限审批，最终审批人须能看全部项目」；须经角色持有 ticket.product.publish.approve，否则 400 FINAL_APPROVER_LACKS_ROLE；须在提交人的直接上级链上，否则 400 FINAL_APPROVER_NOT_IN_CHAIN（系统补全从提交人到该人之间的全部直接上级节点逐级审批，PGM:528）；提交人不得自批（审批时 403 SUPERVISOR_SELF_REVIEW_FORBIDDEN）。该票规则已提交审批、尚无结论时再发布 409 TICKET_RULE_VERSION_PENDING「这张票的规则已提交审批，须先撤回提交再改」（须先经 withdrawTicketTypeRuleVersion 撤回）；复核未进入待审 409 TICKET_RULE_APPROVAL_REQUIRED「票种规则须进入审批，不得直接生效」。单一酒吧门票（bar_id 非空）照旧闸全过即上架，不填 final_approver_id、不建版本。成功留痕 ticket_price.published 在这次提交了审批时元数据另带 rule_version_id、rule_version_status（pending_review）。 第十八批 AJ 段 236-R7（第十八批裁决 61「改动另存一份草稿版审批，审批期间照旧版卖，获批后自动换成新版」）：已上架的未挂酒吧的票有草稿版时，用草稿内容（草稿价、草稿组成、草稿最低赠酒杯数）跑全部发布闸（失败码同现行发布闸：TICKET_TYPE_ENTITLEMENT_REQUIRED、TICKET_TYPE_SERVICE_FEE_REQUIRED、TICKET_COMPONENT_PRICE_REQUIRED、TICKET_COST_BEARER_REQUIRED、PASS_BAR_GIFT_COVERAGE_INSUFFICIENT、PASS_BAR_GIFT_FLOOR_NOT_PLATFORM_FUNDED、TICKET_ENTITLEMENT_PRICE_NOT_APPROVED、TICKET_PRICE_OUT_OF_TOLERANCE、TICKET_PRICE_ENDING_NOT_ALLOWED 等）后提交同一审批（须带 final_approver_id，审批人要求同上），返回票种仍为 published、现表与售卖不变；获批后在审批同一事务里自动换成新版（三档价、折扣、草稿新增权益、最低赠酒杯数套回现表，原生效版置 superseded），无需再发布。已上架且没有草稿版的票种再发布照现行。 第十八批 AS 段第 297 条 297-R1（第十八批裁决 63「跨域组合通票的派生价、动态价规则也要经项目之上的平台权限审批，并记入票种规则版本。」）：版本另记派生价与动态价两份清单——price_rules 为该票种全部派生价（含已存档，不含已删），dynamic_pricing_rules 为已发布的动态价与本版经 publishTicketDynamicPricingRule 存入的草稿动态价——随提交一并审批；获批时版本里现表没有的派生价写入现表（status active），版本里仍为草稿的动态价置 published。派生价存档与取消存档、动态价新建草稿与试算不进审批。297-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：持授权 U 盘密钥的最高权限本人提交未挂酒吧的票首次发布或规则草稿版时，不必填 final_approver_id（填了也不用）、不建复核单，本版立即生效（首次发布即上架，响应 status 为 published；已上架的即换成新版），留痕 ticket_type.rule_version.approved（业务类型 ticket_type_rule_version，对象为该版本，元数据 ticket_type_id、version_no、master_self_initiated=true），此时成功留痕 ticket_price.published 不带 rule_version_id；其余账号照旧须填，缺则 400 VALIDATION_FAILED。票种不存在 404 TICKET_TYPE_NOT_FOUND。 第十八批 AW 段第 294 条 294-R1（BSM:755「票种发布前必须先选定按比例还是按固定金额并填入数值，未选定或未填写的票种不得发布上架」）：单一酒吧门票（bar_id 非空）的每个售卖项目都须有本项目、本酒吧、票种为空或为本票种、生效且已转正的综合服务费行（结算配置中心；项目默认行与全平台默认行不算；第十八批 BQ 段第 371 条 371-R1 起，已批准待生效、未到生效起始日期的本酒吧行也不算），否则 409 TICKET_TYPE_SERVICE_FEE_REQUIRED（点名缺的项目，报错末句为「复核转正并到生效起始日期后才能上架」）；这道闸在至少一个权益（TICKET_TYPE_ENTITLEMENT_REQUIRED）之后、各业态价格（TICKET_COMPONENT_PRICE_REQUIRED）之前。第十八批 AW 段第 341 条 341-R1（BSM:754「使最终售价为整数，且尾数落在后台配置的允许尾数集合内」）：凑整误差闸另查尾数——在允许误差内、填的平日价不等于算出价，且不是整元或元位尾数不在后台配置的允许尾数集合内时 400 TICKET_PRICE_ENDING_NOT_ALLOWED，报文如「凑整后的售价须为整元且尾数为 0、8、9 之一（按后台配置），票不能开卖：填的是 175.00 元，凑整可填 178.00 元」；只卡平日价。 第十八批 BP 段第 300 条 300-R1（第十八批裁决 74「与跨域组合通票同一做法，审批人换成该域主管公司的人（酒吧通票→娱乐平台公司，游乐票→游乐公司，演出票→传媒公司），提交人不能自批；改动先存草稿版，审批期间按旧版照卖，批准后自动换新版；最高权限本人提交即生效；订单记版本」；BSM:1673「域内规则由对应域主管公司负责，跨域规则由项目之上的平台权限审批」）：上述提交审批、留版本、已上架改动存草稿版与最高权限本人提交即生效的做法适用于全部未挂酒吧的票（bar_id 为空）：域内票（酒吧通票、纯游乐票与纯游乐通票、演出票等，有价权益按业态折成的经营域只有一个或没有有价权益）由对应域主管公司审批，跨域组合通票由项目之上的平台权限审批；单一酒吧门票照现行。域内票的 final_approver_id 须是这张票域主管公司的人员（按本版有价权益的提供方折成域主管公司，没有有价权益时按全部权益的提供方；人员所属公司取在职已审员工档案公司，否则任职机构，否则账号机构），否则 400 VALIDATION_FAILED「这张票由「公司名」负责，最终审批人须是该公司的人员」，不要求能看全部项目；提供方折出的域主管公司不是恰好一家 409 TICKET_TYPE_DOMAIN_COMPANY_UNRESOLVED「定不出这张票由哪家域主管公司审批」；商户业态的域主管公司未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，餐饮零售商户所在项目的有效城市项目公司不是恰好一家 409 CITY_PROJECT_COMPANY_MISSING。最终审批人经角色持有 ticket.product.publish.approve（显示名改为「票种规则审批」）、在提交人的直接上级链上、提交人不得自批，同跨域组合通票。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票只能由本店或娱乐平台公司的人员办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：通票（未挂酒吧）首次上架与已上架改动（三档价、派生价、动态价、权益组成）提交时，按本版套回现表后连同已批待生效的配置逐日试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），票与版本不变；最高权限本人提交同样拦。 第十八批 DH 段第 395 条 EC-R7（追-127；2026-12-02 EC-Q2「凡不挂单店的票都拦：酒吧通票、组合通票，只要含某酒吧有价权益而没有它的入场都拦」；BSM:755、ENUM:57「酒吧通票和组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益，否则不得发布上架。」）：未挂酒吧的票（bar_id 为空：酒吧通票与组合通票，不论是否跨域）含某酒吧（提供方业态为酒吧）的有价权益（component_price_cent 大于 0，不分酒水、小食、套餐，入场类 entry、admission 除外）而票内没有同一家酒吧的入场类权益的，409 TICKET_BAR_ENTRY_REQUIRED「酒吧通票、组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益，否则不得发布上架；还缺入场权益的：酒吧名（「权益名」）」，逐家判、多家按酒吧名排序以顿号相连；零元权益不管；已存档的权益模板不算（入场模板存档后即视为没有该吧入场）；单一酒吧门票（bar_id 非空）不查。首次发布与已上架票草稿版提交审批同一道闸，在各业态价格（TICKET_COMPONENT_PRICE_REQUIRED）之后、赠送出资方（TICKET_COST_BEARER_REQUIRED）之前；批准时不再重查，已在架上的不下架。 第十八批 DL 段规矩 56（JDL-20，单一酒吧门票娱乐平台公司可整张代办到上架）：单一酒吧门票（bar_id 非空）对娱乐平台公司人员（没有商户号即不在派驻期、所属公司为该酒吧域主管公司）放行，可从新建一直办到上架；所属公司不是该酒吧域主管公司的人员（如游乐公司人员）与定不出所属公司的人员仍 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票只能由本店或娱乐平台公司的人员办理」，别店商户账号仍 403「商户账号只能办理本店的单一酒吧门票」；没有商户号的人员办理时定不出该酒吧的域主管公司 409 REVENUE_STREAM_ATTRIBUTION_MISSING 或 CITY_PROJECT_COMPANY_MISSING。上文 354 对单一酒吧门票由谁办理的说法以此为准。"
+      description: "第十八批 AH 段 215-R1（ENUM「通票赠酒下限」条「一张酒吧通票或跨域组合通票覆盖的每一家酒吧，赠酒杯数不得低于后台配置的最低赠酒杯数（业务参数，按票种可配，出厂默认 1 杯，须同时配置上下限），各酒吧分别赠几杯在售票时写明票面，低于该下限的票种不得发布上架」「该最低赠酒杯数属于票面强制要求提供的权益，一律记为域主管公司出资」）：bar_id 为空的通票，覆盖的每家酒吧（绑定了该吧入场类权益的酒吧）赠饮杯数（票面价 0 的 gift_drink，份数×次数）不得少于最低杯数×max(1, 该吧入场次数)，否则 409 PASS_BAR_GIFT_COVERAGE_INSUFFICIENT（点名还差的酒吧）；带票面价的兑换券不计；不含赠酒的通票不再放行；单店票（bar_id 非空）不套。最低杯数以内的赠饮须平台出资型（cost_bearer platform_funded），否则 409 PASS_BAR_GIFT_FLOOR_NOT_PLATFORM_FUNDED；超出部分可标商户让利。最低杯数见 GET /api/v1/ticketing/ticket-types/{id}/min-gift-cups（没配过为出厂 1 杯）。 第十八批 AI 段 236-R2（第十八批裁决 52 ①；ENUM:54「任何商户在没有获批内部结算价之前，不得为其开通需要该价格结算的权益或券。」；BSM:1754「每项权益都必须绑定实际提供方和审批版本，避免悬空账。」）：票内须提供方兑付、核销时按内部结算价结算的权益（赠饮、实物、专属直付；专属直付且商户让利型的除外），其提供方（模板商户，空则专属商户）在内部结算价目录里没有获批生效价（目录草案须他人复核转正）的，409 TICKET_ENTITLEMENT_PRICE_NOT_APPROVED 拒绝发布并点名权益；这道闸在赠酒下限闸之后、凑整误差闸之前。 第十八批 AJ 段 236-R3（第十八批裁决 52 ②；ENUM:32「跨域组合通票的定价与域间结算规则由项目之上的平台权限统一审批」；BSM:754「每次发布时把凑整差额金额及各域分摊数额记入票种规则版本、发布后不得再改」）：请求体为 TicketTypePublishRequest（idempotency_key、reason 必填，final_approver_id 可空）。跨域组合通票＝bar_id 为空、有价权益（component_price_cent 大于 0）的提供方按业态折成域主管公司（酒吧归娱乐平台公司，游乐归游乐公司，演出传媒归传媒公司，餐饮与零售归城市项目公司，其他业态按商户档案主管公司）后分属两家及以上，零元权益不计（BSM:749）。未上架的未挂酒吧的票（跨域组合通票；第十八批 BP 段 300-R1 起含域内票）闸全过后不直接上架：把三档价、折扣、权益组成、最低赠酒杯数、凑整差额与各域分摊记成一版票种规则（见 listTicketTypeRuleVersions），提交审批（跨域组合通票由项目之上的平台权限审批，域内票由对应域主管公司审批；复核策略 ticket.type.rule.publish，specific_role，最终审批人须经角色持有 ticket.product.publish.approve；出厂按涉钱审批时限 1 个工作日），返回 status 仍为 draft；审批通过即在同一事务里上架（status published、该版 effective）；驳回则该版退回草稿（保留 review_id）、票仍为草稿，可改后再发布或撤回。final_approver_id 为最终审批人用户 id，未挂酒吧的票必填：未填 400 VALIDATION_FAILED「须指定最终审批人：域内票填对应域主管公司的审批人，跨域组合通票填项目之上的平台审批人」；该人不存在或已停用 400 VALIDATION_FAILED；跨域组合通票的审批人须能看全部项目（平台管理员，或经勾了「可以查看全部项目」的角色持有 ticket.product.publish.approve），否则 400 VALIDATION_FAILED「跨域组合通票的定价与域间结算规则须由项目之上的平台权限审批，最终审批人须能看全部项目」；须经角色持有 ticket.product.publish.approve，否则 400 FINAL_APPROVER_LACKS_ROLE；须在提交人的直接上级链上，否则 400 FINAL_APPROVER_NOT_IN_CHAIN（系统补全从提交人到该人之间的全部直接上级节点逐级审批，PGM:528）；提交人不得自批（审批时 403 SUPERVISOR_SELF_REVIEW_FORBIDDEN）。该票规则已提交审批、尚无结论时再发布 409 TICKET_RULE_VERSION_PENDING「这张票的规则已提交审批，须先撤回提交再改」（须先经 withdrawTicketTypeRuleVersion 撤回）；复核未进入待审 409 TICKET_RULE_APPROVAL_REQUIRED「票种规则须进入审批，不得直接生效」。单一酒吧门票（bar_id 非空）照旧闸全过即上架，不填 final_approver_id、不建版本。成功留痕 ticket_price.published 在这次提交了审批时元数据另带 rule_version_id、rule_version_status（pending_review）。 第十八批 AJ 段 236-R7（第十八批裁决 61「改动另存一份草稿版审批，审批期间照旧版卖，获批后自动换成新版」）：已上架的未挂酒吧的票有草稿版时，用草稿内容（草稿价、草稿组成、草稿最低赠酒杯数）跑全部发布闸（失败码同现行发布闸：TICKET_TYPE_ENTITLEMENT_REQUIRED、TICKET_TYPE_SERVICE_FEE_REQUIRED、TICKET_COMPONENT_PRICE_REQUIRED、TICKET_COST_BEARER_REQUIRED、PASS_BAR_GIFT_COVERAGE_INSUFFICIENT、PASS_BAR_GIFT_FLOOR_NOT_PLATFORM_FUNDED、TICKET_ENTITLEMENT_PRICE_NOT_APPROVED、TICKET_PRICE_OUT_OF_TOLERANCE、TICKET_PRICE_ENDING_NOT_ALLOWED 等）后提交同一审批（须带 final_approver_id，审批人要求同上），返回票种仍为 published、现表与售卖不变；获批后在审批同一事务里自动换成新版（三档价、折扣、草稿新增权益、最低赠酒杯数套回现表，原生效版置 superseded），无需再发布。已上架且没有草稿版的票种再发布照现行。 第十八批 AS 段第 297 条 297-R1（第十八批裁决 63「跨域组合通票的派生价、动态价规则也要经项目之上的平台权限审批，并记入票种规则版本。」）：版本另记派生价与动态价两份清单——price_rules 为该票种全部派生价（含已存档，不含已删），dynamic_pricing_rules 为已发布的动态价与本版经 publishTicketDynamicPricingRule 存入的草稿动态价——随提交一并审批；获批时版本里现表没有的派生价写入现表（status active），版本里仍为草稿的动态价置 published。派生价存档与取消存档、动态价新建草稿与试算不进审批。297-R3（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：持授权 U 盘密钥的最高权限本人提交未挂酒吧的票首次发布或规则草稿版时，不必填 final_approver_id（填了也不用）、不建复核单，本版立即生效（首次发布即上架，响应 status 为 published；已上架的即换成新版），留痕 ticket_type.rule_version.approved（业务类型 ticket_type_rule_version，对象为该版本，元数据 ticket_type_id、version_no、master_self_initiated=true），此时成功留痕 ticket_price.published 不带 rule_version_id；其余账号照旧须填，缺则 400 VALIDATION_FAILED。票种不存在 404 TICKET_TYPE_NOT_FOUND。 第十八批 AW 段第 294 条 294-R1（BSM:755「票种发布前必须先选定按比例还是按固定金额并填入数值，未选定或未填写的票种不得发布上架」）：单一酒吧门票（bar_id 非空）的每个售卖项目都须有本项目、本酒吧、票种为空或为本票种、生效且已转正的综合服务费行（结算配置中心；项目默认行与全平台默认行不算；第十八批 BQ 段第 371 条 371-R1 起，已批准待生效、未到生效起始日期的本酒吧行也不算），否则 409 TICKET_TYPE_SERVICE_FEE_REQUIRED（点名缺的项目，报错末句为「复核转正并到生效起始日期后才能上架」）；这道闸在至少一个权益（TICKET_TYPE_ENTITLEMENT_REQUIRED）之后、各业态价格（TICKET_COMPONENT_PRICE_REQUIRED）之前。第十八批 AW 段第 341 条 341-R1（BSM:754「使最终售价为整数，且尾数落在后台配置的允许尾数集合内」）：凑整误差闸另查尾数——在允许误差内、填的平日价不等于算出价，且不是整元或元位尾数不在后台配置的允许尾数集合内时 400 TICKET_PRICE_ENDING_NOT_ALLOWED，报文如「凑整后的售价须为整元且尾数为 0、8、9 之一（按后台配置），票不能开卖：填的是 175.00 元，凑整可填 178.00 元」；只卡平日价。 第十八批 BP 段第 300 条 300-R1（第十八批裁决 74「与跨域组合通票同一做法，审批人换成该域主管公司的人（酒吧通票→娱乐平台公司，游乐票→游乐公司，演出票→传媒公司），提交人不能自批；改动先存草稿版，审批期间按旧版照卖，批准后自动换新版；最高权限本人提交即生效；订单记版本」；BSM:1673「域内规则由对应域主管公司负责，跨域规则由项目之上的平台权限审批」）：上述提交审批、留版本、已上架改动存草稿版与最高权限本人提交即生效的做法适用于全部未挂酒吧的票（bar_id 为空）：域内票（酒吧通票、纯游乐票与纯游乐通票、演出票等，有价权益按业态折成的经营域只有一个或没有有价权益）由对应域主管公司审批，跨域组合通票由项目之上的平台权限审批；单一酒吧门票照现行。域内票的 final_approver_id 须是这张票域主管公司的人员（按本版有价权益的提供方折成域主管公司，没有有价权益时按全部权益的提供方；人员所属公司取在职已审员工档案公司，否则任职机构，否则账号机构），否则 400 VALIDATION_FAILED「这张票由「公司名」负责，最终审批人须是该公司的人员」，不要求能看全部项目；提供方折出的域主管公司不是恰好一家 409 TICKET_TYPE_DOMAIN_COMPANY_UNRESOLVED「定不出这张票由哪家域主管公司审批」；商户业态的域主管公司未配置 409 REVENUE_STREAM_ATTRIBUTION_MISSING，餐饮零售商户所在项目的有效城市项目公司不是恰好一家 409 CITY_PROJECT_COMPANY_MISSING。最终审批人经角色持有 ticket.product.publish.approve（显示名改为「票种规则审批」）、在提交人的直接上级链上、提交人不得自批，同跨域组合通票。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票只能由本店或娱乐平台公司的人员办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：通票（未挂酒吧）首次上架与已上架改动（三档价、派生价、动态价、权益组成）提交时，按本版套回现表后连同已批待生效的配置逐日试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），票与版本不变；最高权限本人提交同样拦。 第十八批 DH 段第 395 条 EC-R7（追-127；2026-12-02 EC-Q2「凡不挂单店的票都拦：酒吧通票、组合通票，只要含某酒吧有价权益而没有它的入场都拦」；BSM:755、ENUM:57「酒吧通票和组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益，否则不得发布上架。」）：未挂酒吧的票（bar_id 为空：酒吧通票与组合通票，不论是否跨域）含某酒吧（提供方业态为酒吧）的有价权益（component_price_cent 大于 0，不分酒水、小食、套餐，入场类 entry、admission 除外）而票内没有同一家酒吧的入场类权益的，409 TICKET_BAR_ENTRY_REQUIRED「酒吧通票、组合通票包含某酒吧有价权益的，须同时包含该酒吧的入场权益，否则不得发布上架；还缺入场权益的：酒吧名（「权益名」）」，逐家判、多家按酒吧名排序以顿号相连；零元权益不管；已存档的权益模板不算（入场模板存档后即视为没有该吧入场）；单一酒吧门票（bar_id 非空）不查。首次发布与已上架票草稿版提交审批同一道闸，在各业态价格（TICKET_COMPONENT_PRICE_REQUIRED）之后、赠送出资方（TICKET_COST_BEARER_REQUIRED）之前；批准时不再重查，已在架上的不下架。 第十八批 DL 段规矩 56（JDL-20，单一酒吧门票娱乐平台公司可整张代办到上架）：单一酒吧门票（bar_id 非空）对娱乐平台公司人员（没有商户号即不在派驻期、所属公司为该酒吧域主管公司）放行，可从新建一直办到上架；所属公司不是该酒吧域主管公司的人员（如游乐公司人员）与定不出所属公司的人员仍 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票只能由本店或娱乐平台公司的人员办理」，别店商户账号仍 403「商户账号只能办理本店的单一酒吧门票」；没有商户号的人员办理时定不出该酒吧的域主管公司 409 REVENUE_STREAM_ATTRIBUTION_MISSING 或 CITY_PROJECT_COMPANY_MISSING。上文 354 对单一酒吧门票由谁办理的说法以此为准。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：通票（未挂酒吧）首次上架与已上架改动（三档价、派生价、动态价、权益组成）提交审批时，在负池之外按生效档同口径另试超池（口径同 settlementConfigActivateDraft），超池的照样提交审批；响应 data 为 PublishedTicketType——票种原有各键不变，另带 pending_rule_version_id（这次送审的待审版本编号，没有待审版本为空，单一酒吧门票同）与 pool_overflow（该待审版本此刻套回现表的逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（change_type=ticket_rule_version，change_id=pending_rule_version_id）入口；终审批准（approveSupervisorReview）时仍超过批准额的 409 PASS_POOL_OVERFLOW。持授权 U 盘密钥的最高权限本人提交即生效的版本按生效档试：变负照旧 409 PASS_POOL_NEGATIVE，超池的直接生效并在同一事务里自动记一份已批准的超池审批申请（不报 PASS_POOL_OVERFLOW），pending_rule_version_id 为空、pool_overflow 为空数组。"
       x-permission: ticket.product.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -16070,6 +16072,7 @@ paths:
         - TICKET_TYPE_DOMAIN_COMPANY_UNRESOLVED
         - REVENUE_STREAM_ATTRIBUTION_MISSING
         - CITY_PROJECT_COMPANY_MISSING
+        - PASS_POOL_NEGATIVE
       parameters:
         - $ref: "#/components/parameters/Id"
           description: undefined 参数；必须按 OpenAPI 类型、枚举和必填规则校验。
@@ -16085,7 +16088,16 @@ paths:
               final_approver_id: user_000123
       responses:
         "200":
-          $ref: "#/components/responses/Success"
+          description: 成功；data 为 PublishedTicketType（票种原有各键，另带 pending_rule_version_id、pool_overflow）。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PublishedTicketType"
         "400":
           $ref: "#/components/responses/Error"
         "403":
@@ -16509,7 +16521,7 @@ paths:
         - ticketing
       operationId: unarchiveTicketType
       summary: 取消存档票种
-      description: "第十八批 AE 段第 201 条 201-R2（BSM:569「存档（先下线）」「从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账」；BSM:576「存档及删除都需要填写理由」）：取消票种存档，清空存档时间、存档人与存档理由，删除申请状态回到未申请（待审批的删除申请随之撤回）。票种不存在 404 TICKET_TYPE_NOT_FOUND。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票只能由本店或娱乐平台公司的人员办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：通票恢复在售后连同已批待生效的配置逐日试算该票，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔回滚、仍存档。 第十八批 DL 段规矩 56（JDL-20，单一酒吧门票娱乐平台公司可整张代办到上架）：单一酒吧门票（bar_id 非空）对娱乐平台公司人员（没有商户号即不在派驻期、所属公司为该酒吧域主管公司）放行，可从新建一直办到上架；所属公司不是该酒吧域主管公司的人员（如游乐公司人员）与定不出所属公司的人员仍 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票只能由本店或娱乐平台公司的人员办理」，别店商户账号仍 403「商户账号只能办理本店的单一酒吧门票」；没有商户号的人员办理时定不出该酒吧的域主管公司 409 REVENUE_STREAM_ATTRIBUTION_MISSING 或 CITY_PROJECT_COMPANY_MISSING。上文 354 对单一酒吧门票由谁办理的说法以此为准。"
+      description: "第十八批 AE 段第 201 条 201-R2（BSM:569「存档（先下线）」「从各处的选择列表里隐藏，不再被新业务选用；但历史照样能查、能对账」；BSM:576「存档及删除都需要填写理由」）：取消票种存档，清空存档时间、存档人与存档理由，删除申请状态回到未申请（待审批的删除申请随之撤回）。票种不存在 404 TICKET_TYPE_NOT_FOUND。 第十八批 BP 段第 354 条 354-R1、354-R2（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」）：商户账号（含派驻期内人员，即有商户号的）只能办理本店的单一酒吧门票与本店提供的权益模板；没有商户号的人员不能办理挂酒吧的票种，只能办理本公司主管经营域的票（票属于哪个域按现表有价权益——业态价格大于 0——的提供方折成域主管公司定，零元权益不计；跨域组合通票、还没有有价权益的票与未上架票绑权益不按域限制）；平台管理员与最高权限不受限。不符 403 TICKET_TYPE_SCOPE_FORBIDDEN（「商户账号只能办理本店的单一酒吧门票」「单一酒吧门票只能由本店或娱乐平台公司的人员办理」「这张票由「公司名」负责，只有该公司人员可以办理」）；定不出域主管公司时 409 REVENUE_STREAM_ATTRIBUTION_MISSING（商户业态的域主管公司未配置）或 CITY_PROJECT_COMPANY_MISSING（餐饮零售商户所在项目的有效城市项目公司不是恰好一家）。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：通票恢复在售后连同已批待生效的配置逐日试算该票，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔回滚、仍存档。 第十八批 DL 段规矩 56（JDL-20，单一酒吧门票娱乐平台公司可整张代办到上架）：单一酒吧门票（bar_id 非空）对娱乐平台公司人员（没有商户号即不在派驻期、所属公司为该酒吧域主管公司）放行，可从新建一直办到上架；所属公司不是该酒吧域主管公司的人员（如游乐公司人员）与定不出所属公司的人员仍 403 TICKET_TYPE_SCOPE_FORBIDDEN「单一酒吧门票只能由本店或娱乐平台公司的人员办理」，别店商户账号仍 403「商户账号只能办理本店的单一酒吧门票」；没有商户号的人员办理时定不出该酒吧的域主管公司 409 REVENUE_STREAM_ATTRIBUTION_MISSING 或 CITY_PROJECT_COMPANY_MISSING。上文 354 对单一酒吧门票由谁办理的说法以此为准。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：通票恢复在售即生效那一步，在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），整笔回滚、仍存档；点取消存档的人即改动发起人，可提交超池审批申请（change_type=ticket_type_unarchive，change_id 为票种编号，权限与域闸同本接口），批准后再取消存档、在批准额内放行。最高权限本人取消存档而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请。"
       x-permission: ticket.product.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -16522,6 +16534,8 @@ paths:
         - TICKET_TYPE_SCOPE_FORBIDDEN
         - REVENUE_STREAM_ATTRIBUTION_MISSING
         - CITY_PROJECT_COMPANY_MISSING
+        - PASS_POOL_NEGATIVE
+        - PASS_POOL_OVERFLOW
       parameters:
         - name: id
           in: path
@@ -17215,7 +17229,7 @@ paths:
         - platform
       operationId: approveSupervisorReview
       summary: 主管审批或驳回复核记录
-      description: "平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。复核单为授权申请（object_type=access_grant_request）且待审时转入授权申请审批，与 reviewAccessGrantRequest 同一门禁：access.grant_request.review 与 governance.supervisor_review.approve 一次核验（员工显式拒绝优先，最高权限会话同样受约束；同一单次授予来源只消耗一次），缺任一即 403 PERMISSION_DENIED，不推进审批节点、不落地。 18E：通过与驳回之前的读取按 governance.supervisor_review.approve 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；发起人不在其内、又不是当前审批人、被转发人或发起人本人的，403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）；最高权限逐笔开放不变。 第十八批 AL 段 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：对账差异关闭复核（action_type=finance.reconciliation_difference.close）终审通过、差异转已关闭时，提交时勾选 ledger_entry 的向原往来方入应收应付台账（写 ar_ap_items，source_type=reconciliation_difference，source_id 为差异号）；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔审批不生效。第十八批 AL 段 245-R1（ENUM:190「日结锁定后的补录须上级审批」）：日结锁定后补录（action_type=finance.locked_backfill.review，object_type=ar_ap_adjustment）终审通过即按补录类型落账（见 requestArApAdjustment），落账各闸不过整笔审批不生效、补录与复核单保持待审；驳回不改账。第十八批 AM 段第 241 条 241-R1（BSM:1803「主线与各条平行线都通过才完成付款确认」）：付款确认（action_type=finance.payment_confirm.＜支付类型＞，object_type=payment_confirmation，object_id 为付款确认单号）全部节点通过即该确认转已通过（approved），任一节点驳回即转已驳回（rejected），驳回后可重新发起。锁账收付款补录终审落账的付款确认闸见 requestArApAdjustment：应付及付款方是平台主体的 9 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement）的应收未确认时 409 PAYMENT_CONFIRMATION_REQUIRED，补录与复核单保持待审。第十八批 AV 段第 306 条 306-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」）：整单终态（通过或驳回）的 evidence_attachment_ids 为提交时凭证在前、并上审批人本次所附凭证（去重保序），不覆盖提交时凭证。第十八批 BA 段第 353 条 353-R1（PGM:899；PGM:528）：每个节点审批人所附凭证（evidence_attachment_ids）都并入复核单凭证（提交时与前序节点所附在前，去重保序），中间节点通过后返回的复核单（review_status=pending_review）已含本节点所附；本节点所附另记入 governance.supervisor_review.node_decided 元数据 evidence_attachment_ids（未附为空数组）。第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录（action_type=amusement.inspection.point_backfill，object_type=manual_backfill）终审通过即落走点；该点位本轮已记录、点位已更换或上一个点位已不在本轮 409 MANUAL_BACKFILL_TARGET_CHANGED，整笔审批不生效。第十八批 CF 段第 407 条 407-R1：游乐设备分级（action_type=amusement.device.class.change，object_type=amusement_device_class_change）终审通过即写入设备分级；关键安全设备改为辅助设备而项目开放中 409 DEVICE_DOWNGRADE_REQUIRES_PROJECT_STOPPED，整笔审批不生效、申请仍待复核。第十八批 DA 段第 435 条：游乐项目改正所属商户（action_type=amusement.project.merchant_change，object_type=amusement_project_merchant_change_request），终审通过即把项目所属商户改为申请值、清掉原引用的内部结算价目录条目，生效时一并把指定本项目、提供方为原商户的游乐权益模板改为新商户，模板上的内部结算价目录条目清掉；驳回只结案。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：票种规则版本（object_type=ticket_type_rule_version）批准前按本版套回现表再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔审批不生效、版本仍待审。 第十八批 CT 段第 424 条（第十八批裁决 105 A4「主管批准撤销该笔」）：柜台充值撤销（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request）批准时同一事务执行撤销（见 requestStoredValueCounterTopupReversal）；该卡本金或赠送金余额已不足该笔 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」、落账营业日已锁定 409 DAY_CLOSE_LOCKED，本次审批不生效、申请仍待审；驳回只结案。 第十八批 DN 段第 696 条：开票登记改正（action_type=settlement.invoice.registration_correction，object_type=settlement_invoice_correction）批准时同一事务改正该开票行的登记、留痕 settlement.invoice.corrected（见 requestSettlementInvoiceCorrection）；驳回只结案、留痕 settlement.invoice.correction_rejected。"
+      description: "平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。复核单为授权申请（object_type=access_grant_request）且待审时转入授权申请审批，与 reviewAccessGrantRequest 同一门禁：access.grant_request.review 与 governance.supervisor_review.approve 一次核验（员工显式拒绝优先，最高权限会话同样受约束；同一单次授予来源只消耗一次），缺任一即 403 PERMISSION_DENIED，不推进审批节点、不落地。 18E：通过与驳回之前的读取按 governance.supervisor_review.approve 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；发起人不在其内、又不是当前审批人、被转发人或发起人本人的，403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）；最高权限逐笔开放不变。 第十八批 AL 段 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：对账差异关闭复核（action_type=finance.reconciliation_difference.close）终审通过、差异转已关闭时，提交时勾选 ledger_entry 的向原往来方入应收应付台账（写 ar_ap_items，source_type=reconciliation_difference，source_id 为差异号）；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔审批不生效。第十八批 AL 段 245-R1（ENUM:190「日结锁定后的补录须上级审批」）：日结锁定后补录（action_type=finance.locked_backfill.review，object_type=ar_ap_adjustment）终审通过即按补录类型落账（见 requestArApAdjustment），落账各闸不过整笔审批不生效、补录与复核单保持待审；驳回不改账。第十八批 AM 段第 241 条 241-R1（BSM:1803「主线与各条平行线都通过才完成付款确认」）：付款确认（action_type=finance.payment_confirm.＜支付类型＞，object_type=payment_confirmation，object_id 为付款确认单号）全部节点通过即该确认转已通过（approved），任一节点驳回即转已驳回（rejected），驳回后可重新发起。锁账收付款补录终审落账的付款确认闸见 requestArApAdjustment：应付及付款方是平台主体的 9 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement）的应收未确认时 409 PAYMENT_CONFIRMATION_REQUIRED，补录与复核单保持待审。第十八批 AV 段第 306 条 306-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」）：整单终态（通过或驳回）的 evidence_attachment_ids 为提交时凭证在前、并上审批人本次所附凭证（去重保序），不覆盖提交时凭证。第十八批 BA 段第 353 条 353-R1（PGM:899；PGM:528）：每个节点审批人所附凭证（evidence_attachment_ids）都并入复核单凭证（提交时与前序节点所附在前，去重保序），中间节点通过后返回的复核单（review_status=pending_review）已含本节点所附；本节点所附另记入 governance.supervisor_review.node_decided 元数据 evidence_attachment_ids（未附为空数组）。第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录（action_type=amusement.inspection.point_backfill，object_type=manual_backfill）终审通过即落走点；该点位本轮已记录、点位已更换或上一个点位已不在本轮 409 MANUAL_BACKFILL_TARGET_CHANGED，整笔审批不生效。第十八批 CF 段第 407 条 407-R1：游乐设备分级（action_type=amusement.device.class.change，object_type=amusement_device_class_change）终审通过即写入设备分级；关键安全设备改为辅助设备而项目开放中 409 DEVICE_DOWNGRADE_REQUIRES_PROJECT_STOPPED，整笔审批不生效、申请仍待复核。第十八批 DA 段第 435 条：游乐项目改正所属商户（action_type=amusement.project.merchant_change，object_type=amusement_project_merchant_change_request），终审通过即把项目所属商户改为申请值、清掉原引用的内部结算价目录条目，生效时一并把指定本项目、提供方为原商户的游乐权益模板改为新商户，模板上的内部结算价目录条目清掉；驳回只结案。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：票种规则版本（object_type=ticket_type_rule_version）批准前按本版套回现表再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔审批不生效、版本仍待审。 第十八批 CT 段第 424 条（第十八批裁决 105 A4「主管批准撤销该笔」）：柜台充值撤销（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request）批准时同一事务执行撤销（见 requestStoredValueCounterTopupReversal）；该卡本金或赠送金余额已不足该笔 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」、落账营业日已锁定 409 DAY_CLOSE_LOCKED，本次审批不生效、申请仍待审；驳回只结案。 第十八批 DN 段第 696 条：开票登记改正（action_type=settlement.invoice.registration_correction，object_type=settlement_invoice_correction）批准时同一事务改正该开票行的登记、留痕 settlement.invoice.corrected（见 requestSettlementInvoiceCorrection）；驳回只结案、留痕 settlement.invoice.correction_rejected。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：票种规则版本（object_type=ticket_type_rule_version）批准前在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），整笔审批不生效、版本仍待审；该版本的提交人或该复核单当前节点的审批人、被转发人可提交超池审批申请（change_type=ticket_rule_version，change_id 为版本编号），批准后再审批、在批准额内放行。裁决人是最高权限本人的直接生效，并在同一事务里自动记一份已批准的超池审批申请。"
       x-permission: governance.supervisor_review.approve
       x-data-scope: project-entity
       x-terminal-allowed:
@@ -17226,6 +17240,8 @@ paths:
       x-failure-codes:
         - STORED_VALUE_COUNTER_TOPUP_USED
         - DAY_CLOSE_LOCKED
+        - PASS_POOL_NEGATIVE
+        - PASS_POOL_OVERFLOW
       requestBody:
         $ref: "#/components/requestBodies/SupervisorReviewApprovalRequest"
       responses:
@@ -51390,7 +51406,7 @@ paths:
         - settlement
       operationId: settlementConfigUpsertComprehensiveServiceFee
       summary: 维护门票综合服务费(草案)
-      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；不晚于该配置范围当前营业日（填了 merchant_id 按该商户营业日，酒吧按该酒吧、其余商户按所属综合体；只填 project_id 按该综合体营业日；都空按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期须晚于今天（按营业日）」。复核批准（settlementConfigActivateDraft）后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。带商户的草案不试（通票取服务费时商户为空）。
+      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；不晚于该配置范围当前营业日（填了 merchant_id 按该商户营业日，酒吧按该酒吧、其余商户按所属综合体；只填 project_id 按该综合体营业日；都空按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期须晚于今天（按营业日）」。复核批准（settlementConfigActivateDraft）后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。带商户的草案不试（通票取服务费时商户为空）。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组；带商户的草案不试，为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=comprehensive_service_fee，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -51435,7 +51451,16 @@ paths:
                 - effective_from
       responses:
         "200":
-          $ref: "#/components/responses/Success"
+          description: 成功；data 为 PoolOverflowResult（draft_id、pool_overflow）。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PoolOverflowResult"
         "400":
           $ref: "#/components/responses/Error"
         "403":
@@ -51522,7 +51547,7 @@ paths:
         - settlement
       operationId: settlementConfigUpsertChannelFee
       summary: 维护渠道费用(通路费/销售渠道费,草案)
-      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第十八批第 3 条(V555):fee_layer 必填——route=通路费(channel 必填支付通路码,只按比例 fee_bps,所有付款都扣、官方渠道同样扣);sales=销售渠道费(channel=第三方销售渠道码,留空=第三方通用,仅第三方渠道售出的票扣)。销售渠道费可按比例(fee_bps)或每张票固定金额(fixed_amount_cent,分)二选一,配固定金额则 fee_bps 必须为 0。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；不晚于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期须晚于今天（按营业日）」。复核批准（settlementConfigActivateDraft）后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。
+      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第十八批第 3 条(V555):fee_layer 必填——route=通路费(channel 必填支付通路码,只按比例 fee_bps,所有付款都扣、官方渠道同样扣);sales=销售渠道费(channel=第三方销售渠道码,留空=第三方通用,仅第三方渠道售出的票扣)。销售渠道费可按比例(fee_bps)或每张票固定金额(fixed_amount_cent,分)二选一,配固定金额则 fee_bps 必须为 0。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；不晚于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期须晚于今天（按营业日）」。复核批准（settlementConfigActivateDraft）后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=channel_fee，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -51564,7 +51589,16 @@ paths:
                 - effective_from
       responses:
         "200":
-          $ref: "#/components/responses/Success"
+          description: 成功；data 为 PoolOverflowResult（draft_id、pool_overflow）。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PoolOverflowResult"
         "400":
           $ref: "#/components/responses/Error"
         "403":
@@ -52427,6 +52461,268 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+  /api/v1/settlement/config/pool-overflow-applications:
+    get:
+      tags:
+        - settlement
+      operationId: settlementConfigListPoolOverflowApplications
+      summary: 超池审批申请列表(按范围或本人过滤)
+      description: "第十八批 DP 段第 512 条 512-R2（规矩 62「照追溯激励开审批」；规矩 19 相关的人看得到与自己有关的）：最近 100 份超池审批申请（按提交时间新到旧），可按 change_type、change_id 过滤（页面按某笔改动取它最近一份申请的状态）。每份带改动类型与中文名 change_type_label、后端写好的改动内容 change_summary（落申请时写入，不随之后的现数据变；配置类写费种、范围、改前→改后、生效日；内部结算价写提供方、条目、改前→改后、生效日；票价类写票名与改前→改后的价格，上架写票名，权益组成写增减的权益；恢复在售写票名或价格规则名）、发起人、理由、状态、最大超出额、提交人、审批人（各带姓名，页面写「姓名（账号）」）、审批意见与逐票超出 lines。范围：持 settlement.config.view 且平台域的，能看全部项目的列全部，其余列逐票行的综合体都在自己范围内的，另加本人提交或发起的；不持的（含商户账号、只持票务权限的人）只列本人提交或发起的。带 change_type、change_id 时，能为这笔改动提交申请的人（与提交同一道闸：只核身份、域与改动仍待生效，不试算）另看得到这笔改动的全部申请（被拦的终审人据此看到版本提交人已交的待审申请）。登录即可，不另设权限闸、不报业务失败码；只读，不记审计。"
+      x-auth-context: staff-token
+      x-permission: authenticated
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-audit-event-success: not_applicable
+      x-audit-event-failure: not_applicable
+      parameters:
+        - name: change_type
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 只列这类改动的申请（取值同 PoolOverflowApplicationRequest 的 change_type；可不传）。
+        - name: change_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 只列这笔改动的申请（可不传）。
+      responses:
+        "200":
+          description: 成功；data 为 PoolOverflowApplication 数组（最近 100 份，按提交时间新到旧）。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/PoolOverflowApplication"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+    post:
+      tags:
+        - settlement
+      operationId: settlementConfigSubmitPoolOverflowApplication
+      summary: 提交超池审批申请(逐票试算超出额·平台审批)
+      description: "第十八批 DP 段第 512 条 512-R2（规矩 62「方案生效后改配置会让通票第一段超池：照追溯激励开审批——改佣金、支付通路费、门票综合服务费、预估成本、内部结算价、票价、上架票种、恢复在售、改权益组成会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；GC-Q2；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 2 点）：为一笔挂起的改动提交超池审批申请，请求为 PoolOverflowApplicationRequest（change_type、change_id、reason 必填，没有金额字段）。change_type 闭集——channel_fee 渠道费、comprehensive_service_fee 门票综合服务费、pass_gift_cost 赠送权益预估成本（change_id 为待复核草案编号）；pass_gift_cost_archive 下线赠送权益预估成本（change_id 为生效行编号）；internal_price_item 内部结算价（change_id 为目录草案编号）；ticket_rule_version 票种规则版本（票价、活动价、动态价、上架、权益组成；change_id 为待审版本编号）；ticket_type_unarchive 票种恢复在售（change_id 为票种编号）；ticket_price_rule_unarchive 价格规则恢复在售（change_id 为价格规则编号）。分账方案本身超池须在转正前提交短期经营激励申请，change_type=distribution_scheme 与闭集外的值 400 VALIDATION_FAILED。谁能提（按原改动发起那一步或生效那一步的权限，有其一即可，最高权限都能提）：三类配置及下线须 settlement.config.manage 且平台域，起草人也能提（缺权限 403 PERMISSION_DENIED，商户账号与外包供应商 403 PLATFORM_SCOPE_REQUIRED）；内部结算价须平台域，条目起草人本人可提，其余须 settlement.config.manage 且在该条目的审批范围内（同 settlementConfigActivateDraft——403 INTERNAL_PRICE_APPROVER_SCOPE，定不出域主管公司 409 CITY_PROJECT_COMPANY_MISSING 或 REVENUE_STREAM_ATTRIBUTION_MISSING；商户人员起草的由平台的转正审批人提）；票种规则版本须是该版本的提交人或该复核单当前节点的审批人、被转发人，否则 403 SUPERVISOR_NOT_CURRENT_APPROVER；票种恢复在售须 ticket.product.manage、价格规则恢复在售须 ticket.price_variant.manage，域闸同 unarchiveTicketType、unarchiveTicketPriceRule（403 TICKET_TYPE_SCOPE_FORBIDDEN，409 REVENUE_STREAM_ATTRIBUTION_MISSING、CITY_PROJECT_COMPANY_MISSING）。改动已不在待生效状态（草案已转正或不存在、版本不再待审、生效行已下线、票种或价格规则未存档）400 VALIDATION_FAILED「这项改动已不在待生效状态」。权限、范围与校验都在幂等之前。系统在保存点里重放这项改动、按生效档同口径逐日试算（口径同 settlementConfigActivateDraft）后回滚，列出超池且超过当前批准额的票（PoolOverflowApplicationLine——方案版本、票种、综合体、自哪天起、最低实付价、最不利一份池、第一段应分合计、每份超出额），头上记最大超出额 max_excess_cent；一张都不超 409 POOL_OVERFLOW_APPLICATION_NOT_NEEDED「这项改动不会让任何通票超池，不用申请」；会让池变负的 409 PASS_POOL_NEGATIVE。status=pending，持授权 U 盘密钥的最高权限本人提交的直接 approved（BSM:576）。发起人 initiated_by 记改动发起人（配置与内部结算价为草案起草人，规则版本为提交人，下线与恢复在售为申请人本人）。同一改动可再提交（已驳回、已撤回，或批准后重做仍超过批准额的）。批准额挂在「方案版本×票种×综合体」上、不设期限；批准后不自动生效，须由被拦的人重做原动作（复核转正、终审批准、下线、取消存档），在批准额内放行。成功留痕 settlement.config.pool_overflow.submitted（元数据 change_type、change_id、max_excess_cent、status）。同一幂等键重放返回原申请；同一幂等键换了请求内容 409 IDEMPOTENCY_CONFLICT。"
+      x-auth-context: staff-token
+      x-permission: settlement.config.manage
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: settlement.config.pool_overflow.submitted
+      x-audit-event-failure: settlement.config.pool_overflow.submit_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - PLATFORM_SCOPE_REQUIRED
+        - SUPERVISOR_NOT_CURRENT_APPROVER
+        - INTERNAL_PRICE_APPROVER_SCOPE
+        - TICKET_TYPE_SCOPE_FORBIDDEN
+        - CITY_PROJECT_COMPANY_MISSING
+        - REVENUE_STREAM_ATTRIBUTION_MISSING
+        - POOL_OVERFLOW_APPLICATION_NOT_NEEDED
+        - PASS_POOL_NEGATIVE
+        - IDEMPOTENCY_CONFLICT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PoolOverflowApplicationRequest"
+            example:
+              idempotency_key: pool_overflow_apply_001
+              change_type: channel_fee
+              change_id: cfc_d_meituan_002
+              reason: 美团佣金上调后豪华通票第一段每份超出 1.17 元，超出部分由娱乐平台公司承担
+      responses:
+        "200":
+          description: 成功；data 为 PoolOverflowApplication。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PoolOverflowApplication"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/settlement/config/pool-overflow-applications/{id}/approve:
+    post:
+      tags:
+        - settlement
+      operationId: settlementConfigApprovePoolOverflowApplication
+      summary: 批准超池审批申请(项目之上的平台权限)
+      description: "第十八批 DP 段第 512 条 512-R2（规矩 62「有平台审批权限的人批了才生效」；审批人取第 75 条短期经营激励审批同一取法，DEC-R3-2026-08-04-13；规矩 31、BSM:576 登记或处理过的人不能自己批，最高权限除外）：须 settlement.bill.special_approve 且平台域、能看全部项目（缺权限 403 PERMISSION_DENIED；商户账号、外包供应商与只管单个项目的 403 PLATFORM_SCOPE_REQUIRED）；只审待审申请（已审批或已撤回的 409 INCENTIVE_APPLICATION_NOT_PENDING）；申请提交人与改动发起人都不能审批（403 SELF_ACTIVATION_FORBIDDEN「不能审批自己提交或发起的改动的超池审批申请，须另一位有平台审批权限的人审批」），最高权限除外；不存在 404 INCENTIVE_APPLICATION_NOT_FOUND。同一人以同一决定重放返回原结果。批准不重放改动——批准额（逐票每份超出额）记在该方案版本该票该综合体上、不设期限，被拦的人重做原动作时在批准额内放行，之后的改动不得再超过它；超出部分由娱乐平台公司承担。成功留痕 settlement.config.pool_overflow.approved。"
+      x-auth-context: staff-token
+      x-permission: settlement.bill.special_approve
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: settlement.config.pool_overflow.approved
+      x-audit-event-failure: settlement.config.pool_overflow.approve_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - PLATFORM_SCOPE_REQUIRED
+        - INCENTIVE_APPLICATION_NOT_FOUND
+        - INCENTIVE_APPLICATION_NOT_PENDING
+        - SELF_ACTIVATION_FORBIDDEN
+      parameters:
+        - $ref: "#/components/parameters/Id"
+          description: 超池审批申请编号。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RetroIncentiveDecisionRequest"
+      responses:
+        "200":
+          description: 成功；data 为 PoolOverflowApplication。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PoolOverflowApplication"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/settlement/config/pool-overflow-applications/{id}/reject:
+    post:
+      tags:
+        - settlement
+      operationId: settlementConfigRejectPoolOverflowApplication
+      summary: 驳回超池审批申请(项目之上的平台权限)
+      description: "第十八批 DP 段第 512 条 512-R2：权限、范围、只审待审、提交人与改动发起人不能审批（最高权限除外）与批准同一套（403 PERMISSION_DENIED、PLATFORM_SCOPE_REQUIRED、SELF_ACTIVATION_FORBIDDEN，409 INCENTIVE_APPLICATION_NOT_PENDING，404 INCENTIVE_APPLICATION_NOT_FOUND）；note 为驳回意见（可空）。驳回后这笔改动照旧被拦，可改小后重做或再提交申请。同一人以同一决定重放返回原结果。成功留痕 settlement.config.pool_overflow.rejected。"
+      x-auth-context: staff-token
+      x-permission: settlement.bill.special_approve
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: settlement.config.pool_overflow.rejected
+      x-audit-event-failure: settlement.config.pool_overflow.reject_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - PLATFORM_SCOPE_REQUIRED
+        - INCENTIVE_APPLICATION_NOT_FOUND
+        - INCENTIVE_APPLICATION_NOT_PENDING
+        - SELF_ACTIVATION_FORBIDDEN
+      parameters:
+        - $ref: "#/components/parameters/Id"
+          description: 超池审批申请编号。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RetroIncentiveDecisionRequest"
+      responses:
+        "200":
+          description: 成功；data 为 PoolOverflowApplication。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PoolOverflowApplication"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/settlement/config/pool-overflow-applications/{id}/withdraw:
+    post:
+      tags:
+        - settlement
+      operationId: settlementConfigWithdrawPoolOverflowApplication
+      summary: 撤回超池审批申请(提交人本人或最高权限)
+      description: "第十八批 DP 段第 512 条 512-R2（规矩 48 送审没批的能撤回）：申请提交人本人或最高权限撤回还没批的超池审批申请，置 withdrawn（审批人、审批时间记撤回人与撤回时刻，note 记入审批意见）；不认权限码，不是提交人本人也不是最高权限 403 POOL_OVERFLOW_SUBMITTER_ONLY「只有提交人本人或最高权限可以撤回」；已审批或已撤回的 409 INCENTIVE_APPLICATION_NOT_PENDING；不存在 404 INCENTIVE_APPLICATION_NOT_FOUND。撤回后可再提交。成功留痕 settlement.config.pool_overflow.withdrawn（留痕权限记 settlement.config.manage），不发通知。同一幂等键重放返回原结果；同一幂等键换了请求内容 409 IDEMPOTENCY_CONFLICT。"
+      x-auth-context: staff-token
+      x-permission: authenticated
+      x-data-scope: self
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: settlement.config.pool_overflow.withdrawn
+      x-audit-event-failure: settlement.config.pool_overflow.withdraw_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - INCENTIVE_APPLICATION_NOT_FOUND
+        - INCENTIVE_APPLICATION_NOT_PENDING
+        - POOL_OVERFLOW_SUBMITTER_ONLY
+        - IDEMPOTENCY_CONFLICT
+      parameters:
+        - $ref: "#/components/parameters/Id"
+          description: 超池审批申请编号。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RetroIncentiveDecisionRequest"
+      responses:
+        "200":
+          description: 成功；data 为 PoolOverflowApplication。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PoolOverflowApplication"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/v1/settlement/config/rank-tiers/activate:
     post:
       tags:
@@ -52467,7 +52763,7 @@ paths:
         - settlement
       operationId: settlementConfigDistributionScheme
       summary: 通票分账方案:版本、通告期与缺档位行待办
-      description: 第十八批第 2 条(ENUM:52):通票分账方案各版本(状态 draft/pending/effective/superseded/incentive_expired、通告日、生效日、参与家数档位表 tiers、第一段名单 first_segment)、通告期 notice_period,以及按(项目,第二段参与家数)聚合的缺档位行暂挂待办 missing_rows(份数 units、暂挂金额 amount_cent)。第 75 条:另带短期经营激励申请 incentive_applications(版本、类型 initial/renewal、状态 pending/approved/rejected、理由、期限、最大超出额 max_excess_cent、逐票种试算 trial_result、提交与审批人及时间、审批意见、有效期 valid_from/valid_until)。18C 核对后操作员裁决补充第 12 条:state=incentive_expired 为凭短期经营激励转正、最后一笔已批准激励已到期(当前营业日不早于到期营业日)的版本,到期营业日起新售出的票改按此前在用的方案(本项目上一版,没有就用全平台版),已售出的票照售票时固化的结果结算,此类版本不再算现行版。 第十八批 CB 段第 398 条 398-R1：notice_period 只返回现行生效值，未转正的草案与已批准待生效的版本不读（草案在 settlementConfigOverview 的待复核队列，config_group=distribution_notice_period）。
+      description: 第十八批第 2 条(ENUM:52):通票分账方案各版本(状态 draft/pending/effective/superseded/incentive_expired、通告日、生效日、参与家数档位表 tiers、第一段名单 first_segment)、通告期 notice_period,以及按(项目,第二段参与家数)聚合的缺档位行暂挂待办 missing_rows(份数 units、暂挂金额 amount_cent)。第 75 条:另带短期经营激励申请 incentive_applications(版本、类型 initial/renewal、状态 pending/approved/rejected、理由、期限、最大超出额 max_excess_cent、逐票种试算 trial_result、提交与审批人及时间、审批意见、有效期 valid_from/valid_until)。18C 核对后操作员裁决补充第 12 条:state=incentive_expired 为凭短期经营激励转正、最后一笔已批准激励已到期(当前营业日不早于到期营业日)的版本,到期营业日起新售出的票改按此前在用的方案(本项目上一版,没有就用全平台版),已售出的票照售票时固化的结果结算,此类版本不再算现行版。 第十八批 CB 段第 398 条 398-R1：notice_period 只返回现行生效值，未转正的草案与已批准待生效的版本不读（草案在 settlementConfigOverview 的待复核队列，config_group=distribution_notice_period）。 第十八批 DP 段第 619 条 619-R2（规矩 36 系统事先知道必被拒的先变灰）：versions[] 每版另带 incentive_submittable（布尔）——当前登录人能否为该版提交短期经营激励，取法同 settlementConfigSubmitPassIncentive 的提交人闸（最高权限、平台管理员为真；有商户号的（含派驻期内人员）为假；其余所属公司须是该版项目（全平台版按平台默认）通票收入归属的管理主体，取不到为假），页面据此置灰。
       x-auth-context: staff-token
       x-permission: settlement.config.view
       x-data-scope: platform
@@ -52564,7 +52860,7 @@ paths:
         - settlement
       operationId: settlementConfigActivateDistributionScheme
       summary: 复核转正:通票分账方案草案通告
-      description: 差人复核(执行人≠起草人否则 403 SELF_ACTIVATION_FORBIDDEN)+转正前复校每行合计 10000。操作员裁决第十八批第 1 条:复核转正当日系统在受影响酒吧的商户专区逐家挂出通告即视为送达(18B 复核后裁决第 10 条;短信只是提醒,发不发、成不成功都不影响送达与生效),生效日=转正日+通告期;已售出的票按售出时生效的方案结算。第 75 条(ENUM:52「第一段的固定金额或固定单价在配置生效之前，必须先按该票种在当前各项配置下的最低可能可分配池金额试算……试算不通过的配置无效、不得生效」):转正前对本版第一段名单覆盖的每个可售通票按最不利的一张票试算(当前最低实付价、费率最高的支付通路、扣点最高的第三方销售渠道、综合服务费足额不套封顶、当前赠送权益预估成本),第一段每份应分合计超过最不利一份可分配池且本版没有已批准的首次短期经营激励申请 → 409 POOL_TRIAL_FAILED(消息逐票种写最低实付价、最不利一份池、第一段合计与超出额),状态不变、不发通告;凭已批准激励放行的,该申请有效期自本版生效营业日起算,转正当天挂进商户专区的通告一并写明激励到期日与「到期未重新获批的，自该日起新售出的票改按此前在用的方案」(18C 核对后操作员裁决补充第 12 条,不另发通告与短信)。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人起草的除外，可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。
+      description: 差人复核(执行人≠起草人否则 403 SELF_ACTIVATION_FORBIDDEN)+转正前复校每行合计 10000。操作员裁决第十八批第 1 条:复核转正当日系统在受影响酒吧的商户专区逐家挂出通告即视为送达(18B 复核后裁决第 10 条;短信只是提醒,发不发、成不成功都不影响送达与生效),生效日=转正日+通告期;已售出的票按售出时生效的方案结算。第 75 条(ENUM:52「第一段的固定金额或固定单价在配置生效之前，必须先按该票种在当前各项配置下的最低可能可分配池金额试算……试算不通过的配置无效、不得生效」):转正前对本版第一段名单覆盖的每个可售通票按最不利的一张票试算(当前最低实付价、费率最高的支付通路、扣点最高的第三方销售渠道、综合服务费足额不套封顶、当前赠送权益预估成本),第一段每份应分合计超过最不利一份可分配池且本版没有已批准的首次短期经营激励申请 → 409 POOL_TRIAL_FAILED(消息逐票种写最低实付价、最不利一份池、第一段合计与超出额),状态不变、不发通告;凭已批准激励放行的,该申请有效期自本版生效营业日起算,转正当天挂进商户专区的通告一并写明激励到期日与「到期未重新获批的，自该日起新售出的票改按此前在用的方案」(18C 核对后操作员裁决补充第 12 条,不另发通告与短信)。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人起草的除外，可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。 第十八批 DP 段第 512 条 512-R3（ENUM:52「超池的判定与审批一律在事前完成」；BSM:752「期限届满须重新提交审批，不得自动续期」）：凭已批首次短期经营激励转正时（有多笔取最近批准的一笔），今天逐票的每份超出额大于该笔激励试算的该票每份超出额的，按试算不通过 409 POOL_TRIAL_FAILED（消息逐票写「票种「票名」：每份超出 X 元，超过已批激励 Y 元」），状态不变、不发通告，可再提交激励、获批后取最近一笔转正。通过后在保存点里先置已通告、定激励有效期，连同已排期的渠道费、门票综合服务费、赠送权益预估成本、内部结算价，在今天、各排期生效日、本版生效日、已通告方案的生效日、每期激励到期日逐日再试——第一段超过最不利一份可分配池、且超过该日在用版本该票该综合体的批准额（当期已批短期经营激励与已批超池审批取大）的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「可调低第一段另起草案，或等该日的配置改动生效后再转正」），变负的 409 PASS_POOL_NEGATIVE，状态不变、不发通告；方案本身超池须带激励期限，最高权限也拦、不自动记超池审批，也不收超池审批申请（走短期经营激励）。第十八批 DP 段第 619 条 619-R2：返回的版本同 settlementConfigDistributionScheme 的 versions[]，含 incentive_submittable（按转正人取）。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -52573,6 +52869,15 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: settlement.config.draft.activated
       x-audit-event-failure: settlement.config.draft.activate_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PLATFORM_SCOPE_REQUIRED
+        - DRAFT_NOT_ACTIVATABLE
+        - SELF_ACTIVATION_FORBIDDEN
+        - VALIDATION_FAILED
+        - POOL_TRIAL_FAILED
+        - PASS_POOL_OVERFLOW
+        - PASS_POOL_NEGATIVE
       responses:
         "200":
           $ref: "#/components/responses/Success"
@@ -52596,7 +52901,7 @@ paths:
         - settlement
       operationId: settlementConfigSubmitPassIncentive
       summary: 提交短期经营激励申请(首次或到期重审)
-      description: 第 75 条(ENUM:52「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批，超出部分由娱乐平台公司承担，初始有效期不超过后台配置的上限……到期重审」;BSM:752「期限届满须重新提交审批，不得自动续期」):草案版本提交首次申请(kind=initial);已凭激励放行转正的版本提交重审(kind=renewal),否则 409 INCENTIVE_RENEWAL_NOT_APPLICABLE;最后一笔已批准激励已到期(当前营业日不早于到期营业日)的不再受理重审,409 INCENTIVE_EXPIRED——到期营业日起该版已改回此前在用的方案,要继续须起草新版走试算、申请与通告期(18C 核对后操作员裁决补充第 12、13 条)。提交时按转正同一口径重跑试算,留存逐票种结果与最大超出额;期限换成同一参照日的到期日后不得超过本版项目的短期经营激励单次有效期上限(项目特例优先、否则全局默认),超出 400 VALIDATION_FAILED。由结算配置管理人员代娱乐平台公司提交;同一幂等键重放返回原申请。
+      description: 第 75 条(ENUM:52「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批，超出部分由娱乐平台公司承担，初始有效期不超过后台配置的上限……到期重审」;BSM:752「期限届满须重新提交审批，不得自动续期」):草案版本提交首次申请(kind=initial);已凭激励放行转正的版本提交重审(kind=renewal),否则 409 INCENTIVE_RENEWAL_NOT_APPLICABLE;最后一笔已批准激励已到期(当前营业日不早于到期营业日)的不再受理重审,409 INCENTIVE_EXPIRED——到期营业日起该版已改回此前在用的方案,要继续须起草新版走试算、申请与通告期(18C 核对后操作员裁决补充第 12、13 条)。提交时按转正同一口径重跑试算,留存逐票种结果与最大超出额;期限换成同一参照日的到期日后不得超过本版项目的短期经营激励单次有效期上限(项目特例优先、否则全局默认),超出 400 VALIDATION_FAILED。第十八批 DP 段第 619 条（改-14 按建议；ENUM:52「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批」；规矩 57 派驻人员不能办）：只许本项目通票收入归属的娱乐平台公司人员提交——仍须 settlement.config.manage 且平台域，另须所属公司是本版项目（全平台版按平台默认）通票收入归属（all_pass_ticket）的管理主体，有商户号的（含派驻期内人员）一律不行；平台管理员、最高权限照旧。不符 403 INCENTIVE_SUBMITTER_SCOPE「短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交」，先于幂等重放判（换人拿同一幂等键也越不过）；版本不存在的 404 DISTRIBUTION_SCHEME_NOT_FOUND 也先于幂等重放。同一幂等键重放返回原申请。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -52605,6 +52910,14 @@ paths:
       x-idempotency-required: true
       x-audit-event-success: settlement.config.pass_incentive.submitted
       x-audit-event-failure: settlement.config.pass_incentive.submit_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - PLATFORM_SCOPE_REQUIRED
+        - DISTRIBUTION_SCHEME_NOT_FOUND
+        - INCENTIVE_RENEWAL_NOT_APPLICABLE
+        - INCENTIVE_EXPIRED
+        - INCENTIVE_SUBMITTER_SCOPE
       parameters:
         - name: id
           in: path
@@ -52801,7 +53114,7 @@ paths:
         - settlement
       operationId: settlementConfigActivateDraft
       summary: 复核转正:单行/归属/归因规则草案转正
-      description: "差人复核(执行人≠起草人否则403);Path 2 换行(旧生效行软替换 status→inactive)。营业额租金规则已有已复核版本时，变更统一从实际批准月份的次月1日生效，当月沿用旧版，草案手填起日不决定变更日期；初始规则保留填写起日。按系统业务时区判定批准月份；结束日早于实际生效起日时拒绝转正，不改变原规则。第十八批第 24 条：configType=high_value_threshold 一律 403 HIGH_VALUE_THRESHOLD_TOP_AUTHORITY_REQUIRED（高价值判定阈值只经最高权限审批生效，不在此转正）。 第十八批 AW 段第 291 条 291-R1（ENUM:54；PGM:432）：configType=internal_price_item 时审批人须属该条目的域主管公司——提供方为商户的按商户业态定：酒吧归娱乐平台公司（收入归属 all_pass_ticket 的管理主体），游乐归游乐公司（amusement_ticket），演出传媒归传媒公司（performance_ticket），餐饮、零售归本项目城市项目公司（须恰好一家，否则 409 CITY_PROJECT_COMPANY_MISSING），业态为其他的归商户档案上的主管公司；提供方是经营主体的，由该主体内部另一人审批。审批人不属该公司 403 INTERNAL_PRICE_APPROVER_SCOPE（点名应审批的公司）；定不出域主管公司（收入归属或商户档案主管公司未配置）409 REVENUE_STREAM_ATTRIBUTION_MISSING。最高权限不受此限。 第十八批 BA 段第 355 条 355-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：configType=internal_price_item 批准后为待生效（status=scheduled，旧生效价与四处业务快照不变），到生效起始日期（按提供方营业日：商户按该商户营业日，经营主体按平台默认营业日）由系统转正——旧生效行软替换 inactive、本行生效、同一事务同步四处业务快照；同一生效日后批准的覆盖先批准的。批准时生效起始日期已不晚于提供方当前营业日 409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED「生效起始日期已到，请改期后重新提交草案」（草案不动）；最高权限免他人复核但不免生效日期。成功事件 settlement.config.draft.activated 元数据记 config_group=internal_price_catalog 与 effective_from。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：configType 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost 时批准后为待生效（status=scheduled，生效值不变），到生效起始日期（按该配置范围营业日：有商户按该商户，酒吧按该酒吧；只有项目按综合体；全平台行按平台默认营业日）由系统转正——同范围旧生效行软替换 inactive 留库、本行生效，留痕 settlement.config.version.effective（系统作业留痕，无对应接口操作；业务类型为表名、业务号为行 id，元数据 config_group、effective_from）；同一范围同一生效日后批准的覆盖先批准的。批准时生效起始日期已不晚于该范围当前营业日 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED「生效起始日期已到，请改期后重新提交草案」（草案不动）。这六类成功事件 settlement.config.draft.activated 元数据记 config_group（即 configType）与 effective_from。第十八批 BQ 段第 360 条 360-R1（第十八批裁决 72「渠道费配置须按版本保存（新版本、生效日、旧版保留），每单记录所用版本号」）：configType=channel_fee 复核批准时按（项目、费用层、渠道）范围取版本号（同范围非草案行最大号加一），旧版行留库；版本号不出现在接口里。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核对最高权限本人起草的除外（各 configType 同），可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。第十八批 CB 段第 397 条 397-R1：configType=points_accrual_rate（积分累计率）已撤下，400 UNKNOWN_CONFIG_TYPE。第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：configType 新增 distribution_notice_period（通票分账通告期，全平台一行，按平台默认营业日）与 objection_period（非积分商户账单异议期，按项目，按该项目营业日），与 371-R1 六类同：批准后待生效（status=scheduled，现行值不变），到生效起始日期由系统转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective（业务类型为表名 ticket_distribution_notice_period、settlement_objection_period_policy，元数据 config_group 为 notice_period、objection_period 与 effective_from）；批准时生效起始日期已不晚于该范围当前营业日 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（草案不动）；成功事件 settlement.config.draft.activated 业务类型与元数据 config_group 为该 configType，元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准时以批准那一刻为准再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案仍待复核、不置待生效。"
+      description: "差人复核(执行人≠起草人否则403);Path 2 换行(旧生效行软替换 status→inactive)。营业额租金规则已有已复核版本时，变更统一从实际批准月份的次月1日生效，当月沿用旧版，草案手填起日不决定变更日期；初始规则保留填写起日。按系统业务时区判定批准月份；结束日早于实际生效起日时拒绝转正，不改变原规则。第十八批第 24 条：configType=high_value_threshold 一律 403 HIGH_VALUE_THRESHOLD_TOP_AUTHORITY_REQUIRED（高价值判定阈值只经最高权限审批生效，不在此转正）。 第十八批 AW 段第 291 条 291-R1（ENUM:54；PGM:432）：configType=internal_price_item 时审批人须属该条目的域主管公司——提供方为商户的按商户业态定：酒吧归娱乐平台公司（收入归属 all_pass_ticket 的管理主体），游乐归游乐公司（amusement_ticket），演出传媒归传媒公司（performance_ticket），餐饮、零售归本项目城市项目公司（须恰好一家，否则 409 CITY_PROJECT_COMPANY_MISSING），业态为其他的归商户档案上的主管公司；提供方是经营主体的，由该主体内部另一人审批。审批人不属该公司 403 INTERNAL_PRICE_APPROVER_SCOPE（点名应审批的公司）；定不出域主管公司（收入归属或商户档案主管公司未配置）409 REVENUE_STREAM_ATTRIBUTION_MISSING。最高权限不受此限。 第十八批 BA 段第 355 条 355-R1（BSM:521「经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：configType=internal_price_item 批准后为待生效（status=scheduled，旧生效价与四处业务快照不变），到生效起始日期（按提供方营业日：商户按该商户营业日，经营主体按平台默认营业日）由系统转正——旧生效行软替换 inactive、本行生效、同一事务同步四处业务快照；同一生效日后批准的覆盖先批准的。批准时生效起始日期已不晚于提供方当前营业日 409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED「生效起始日期已到，请改期后重新提交草案」（草案不动）；最高权限免他人复核但不免生效日期。成功事件 settlement.config.draft.activated 元数据记 config_group=internal_price_catalog 与 effective_from。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：configType 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost 时批准后为待生效（status=scheduled，生效值不变），到生效起始日期（按该配置范围营业日：有商户按该商户，酒吧按该酒吧；只有项目按综合体；全平台行按平台默认营业日）由系统转正——同范围旧生效行软替换 inactive 留库、本行生效，留痕 settlement.config.version.effective（系统作业留痕，无对应接口操作；业务类型为表名、业务号为行 id，元数据 config_group、effective_from）；同一范围同一生效日后批准的覆盖先批准的。批准时生效起始日期已不晚于该范围当前营业日 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED「生效起始日期已到，请改期后重新提交草案」（草案不动）。这六类成功事件 settlement.config.draft.activated 元数据记 config_group（即 configType）与 effective_from。第十八批 BQ 段第 360 条 360-R1（第十八批裁决 72「渠道费配置须按版本保存（新版本、生效日、旧版保留），每单记录所用版本号」）：configType=channel_fee 复核批准时按（项目、费用层、渠道）范围取版本号（同范围非草案行最大号加一），旧版行留库；版本号不出现在接口里。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核对最高权限本人起草的除外（各 configType 同），可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。第十八批 CB 段第 397 条 397-R1：configType=points_accrual_rate（积分累计率）已撤下，400 UNKNOWN_CONFIG_TYPE。第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：configType 新增 distribution_notice_period（通票分账通告期，全平台一行，按平台默认营业日）与 objection_period（非积分商户账单异议期，按项目，按该项目营业日），与 371-R1 六类同：批准后待生效（status=scheduled，现行值不变），到生效起始日期由系统转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective（业务类型为表名 ticket_distribution_notice_period、settlement_objection_period_policy，元数据 config_group 为 notice_period、objection_period 与 effective_from）；批准时生效起始日期已不晚于该范围当前营业日 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED（草案不动）；成功事件 settlement.config.draft.activated 业务类型与元数据 config_group 为该 configType，元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准时以批准那一刻为准再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案仍待复核、不置待生效。 第十八批 DP 段第 512 条 512-R1（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」）：pass_gift_cost、channel_fee、comprehensive_service_fee（带商户的除外）与 internal_price_item 批准那一刻在负池之外另试超池——在同一保存点里逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池，409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），草案仍待复核、不置待生效；同时变负的先报 PASS_POOL_NEGATIVE。可提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type 即 configType，change_id 为草案编号），批准后重新转正、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与排期同一事务，生效起始日期已到 409 时一并回滚）。"
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -52817,6 +53130,8 @@ paths:
         - REVENUE_STREAM_ATTRIBUTION_MISSING
         - INTERNAL_PRICE_EFFECTIVE_DATE_PASSED
         - SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED
+        - PASS_POOL_NEGATIVE
+        - PASS_POOL_OVERFLOW
       responses:
         "200":
           $ref: "#/components/responses/Success"
@@ -52845,7 +53160,7 @@ paths:
         - settlement
       operationId: settlementConfigArchive
       summary: 软删结算配置(status→inactive)
-      description: configType 白名单 merchant_rate、revenue_stream_attribution、commission_rate、turnover_rent_rule、pass_gift_cost、internal_price_item（第十八批 CB 段第 397 条 397-R1 去掉 points_accrual_rate，现 400 UNSUPPORTED_ARCHIVE）;差人复核(执行人≠起草人否则403);不物理删。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核比的是该生效行最后更新人（批准转正的人），最高权限本人起草或批准的除外，可本人下线。 第十八批 DH 段第 395 条 E1-GC-R5（追-136）：下线 pass_gift_cost 特例前先试算（回落到更粗的版本，连同已批待生效的配置逐日试），会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），特例仍生效。
+      description: configType 白名单 merchant_rate、revenue_stream_attribution、commission_rate、turnover_rent_rule、pass_gift_cost、internal_price_item（第十八批 CB 段第 397 条 397-R1 去掉 points_accrual_rate，现 400 UNSUPPORTED_ARCHIVE）;差人复核(执行人≠起草人否则403);不物理删。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：差人复核比的是该生效行最后更新人（批准转正的人），最高权限本人起草或批准的除外，可本人下线。 第十八批 DH 段第 395 条 E1-GC-R5（追-136）：下线 pass_gift_cost 特例前先试算（回落到更粗的版本，连同已批待生效的配置逐日试），会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），特例仍生效。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：下线 pass_gift_cost 特例即生效那一步，在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），特例仍生效；下线的人即改动发起人，可提交超池审批申请（change_type=pass_gift_cost_archive，change_id 为该生效行编号），批准后重新下线、在批准额内放行。最高权限本人做这一步而超池的直接生效，并在同一事务里自动记一份已批准的超池审批申请（发起人、提交人、审批人都是本人，留痕 settlement.config.pool_overflow.approved，元数据 master_self_initiated=true），之后的改动在该批准额内放行（与软删同一事务）。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -52854,6 +53169,16 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: settlement.config.archived
       x-audit-event-failure: settlement.config.archive_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - PLATFORM_SCOPE_REQUIRED
+        - UNSUPPORTED_ARCHIVE
+        - DEFAULT_SEED_NOT_ARCHIVABLE
+        - SELF_ACTIVATION_FORBIDDEN
+        - CONFIG_NOT_ARCHIVABLE
+        - PASS_POOL_NEGATIVE
+        - PASS_POOL_OVERFLOW
       parameters:
         - name: configType
           in: path
@@ -53197,7 +53522,7 @@ paths:
       summary: 维护赠送权益预估成本预扣规则(草案)
       description: 结算配置中心 S6(V373)：按 项目公司 × 票种 配置通票分账池前预扣的「赠送权益预估成本」(归娱乐平台公司)。两模式二选一：by_item 按件计＝票面各权益数量 ×
         可用次数 × 提供方内部结算价之和(金额由票面推导,不接受手填整额)；by_ticket_amount
-        按票计＝该票种赠送部分的售价整额(必填,0=预扣关闭)。差额处理规则只收 platform_absorb(差额留娱乐平台公司)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；不晚于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期须晚于今天（按营业日）」。复核批准（settlementConfigActivateDraft）后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136「补上下限」）：按票计须同时填写赠送整额、下限、上限（ticket_gift_amount_min_cent、ticket_gift_amount_max_cent，分），满足 0 ≤ 下限 ≤ 整额 ≤ 上限，否则 400 VALIDATION_FAILED「按票计须同时填写赠送整额、下限、上限，满足 0 ≤ 下限 ≤ 整额 ≤ 上限」；按件计三项都不收，400 VALIDATION_FAILED「按件计由票面推导，不填整额与上下限」。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DO 段第 520 条 520-R1（追-142「算 3 杯」；BSM:780「该窗口内票面附带的各项权益按完整一份配足」）：按件计每次入场各算一份，三次票送一杯可用 3 次的赠饮按 3 杯计；售票池快照、试算与池不变负闸同一口径。 第十八批 DO 段第 521 条 521-R1（追-143「追溯不套，格子删掉，登记」；第十八批裁决 11「相关选项与说明一起删掉」）：赠送规则不再有每月封顶，请求多带 monthly_cap_amount_cent 时忽略，不落库、不进留痕、待复核摘要不显示，不报错。
+        按票计＝该票种赠送部分的售价整额(必填,0=预扣关闭)。差额处理规则只收 platform_absorb(差额留娱乐平台公司)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；不晚于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期须晚于今天（按营业日）」。复核批准（settlementConfigActivateDraft）后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136「补上下限」）：按票计须同时填写赠送整额、下限、上限（ticket_gift_amount_min_cent、ticket_gift_amount_max_cent，分），满足 0 ≤ 下限 ≤ 整额 ≤ 上限，否则 400 VALIDATION_FAILED「按票计须同时填写赠送整额、下限、上限，满足 0 ≤ 下限 ≤ 整额 ≤ 上限」；按件计三项都不收，400 VALIDATION_FAILED「按件计由票面推导，不填整额与上下限」。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DO 段第 520 条 520-R1（追-142「算 3 杯」；BSM:780「该窗口内票面附带的各项权益按完整一份配足」）：按件计每次入场各算一份，三次票送一杯可用 3 次的赠饮按 3 杯计；售票池快照、试算与池不变负闸同一口径。 第十八批 DO 段第 521 条 521-R1（追-143「追溯不套，格子删掉，登记」；第十八批裁决 11「相关选项与说明一起删掉」）：赠送规则不再有每月封顶，请求多带 monthly_cap_amount_cent 时忽略，不落库、不进留痕、待复核摘要不显示，不报错。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=pass_gift_cost，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -53245,7 +53570,16 @@ paths:
                 - effective_from
       responses:
         "200":
-          $ref: "#/components/responses/Success"
+          description: 成功；data 为 PoolOverflowResult（draft_id、pool_overflow）。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PoolOverflowResult"
         "400":
           $ref: "#/components/responses/Error"
         "403":
@@ -54450,7 +54784,7 @@ paths:
         - settlement
       operationId: settlementConfigUpsertInternalPriceItem
       summary: 维护内部结算SKU目录条目(草案)
-      description: "批10/E(V379/V380)：内部结算价唯一可编辑处。条目硬绑提供商家(业态随商家带出)并归入品类；item_code 留空=新建(返回条目编码,业务页「就地新建」拿它建立引用)、非空=对既有条目改价/改名/改类(绑定商户不可改)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效并同步四处业务快照(酒吧商品/套餐/权益模板/券)。价格 0 为商户让利型合法价。提供商家业态为其他且档案未指定主管公司 → 409 MERCHANT_SUPERVISING_COMPANY_MISSING（ENUM 商户业态条，FS-024）。HP-P01：提供方可为经营主体（城市项目公司经营停车，品类 parking_credit「停车抵免（每小时）」），provider_entity_id 与 merchant_id 恰填其一，绑定的提供方不可改。 第十八批 AW 段第 291 条 291-R2（ENUM:54；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：权限码为 settlement.internal_price.submit（内部结算价提交，高敏、授出前审批），只能由实际提供方提交——商户账号只能报本商户（merchant_id＝本人商户，不填 provider_entity_id），非商户账号只能报本人所属公司（provider_entity_id＝本人所属公司，merchant_id 为空），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE；最高权限不受此限。最高权限本人提交免他人复核：落草案后在同一事务里批准（同 settlementConfigActivateDraft，批准后待生效、到生效起始日期由系统转正），0 价且有券引用仍 400 CATALOG_PRICE_ZERO_VOUCHER_REF 且不留草案，另记 settlement.config.draft.activated（元数据 config_group=internal_price_catalog、effective_from、master_self_initiated=true）。其余账号落的草案须由对应域主管公司的人经 settlementConfigActivateDraft 批准。第十八批 BA 段第 355 条 355-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；不晚于提供方当前营业日（商户按该商户营业日，经营主体按平台默认营业日）400 VALIDATION_FAILED「生效起始日期须晚于今天（按营业日）」。成功事件 settlement.config.internal_price_catalog.updated 元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：落草案后先试算（范围不限），本草案批准为待生效后连同已批待生效的配置按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落；最高权限本人提交只在当场批准时试一次，不过同样 409、目录不变。第十八批 DH 段第 395 条 E1P-R3（追-172）：可带 pack_quantity（每份件数）；条目批过后件数不能改，400 CATALOG_ITEM_PACK_IMMUTABLE，件数不同请新建条目。"
+      description: "批10/E(V379/V380)：内部结算价唯一可编辑处。条目硬绑提供商家(业态随商家带出)并归入品类；item_code 留空=新建(返回 data.item_code 条目编码,业务页「就地新建」拿它建立引用)、非空=对既有条目改价/改名/改类(绑定商户不可改)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效并同步四处业务快照(酒吧商品/套餐/权益模板/券)。价格 0 为商户让利型合法价。提供商家业态为其他且档案未指定主管公司 → 409 MERCHANT_SUPERVISING_COMPANY_MISSING（ENUM 商户业态条，FS-024）。HP-P01：提供方可为经营主体（城市项目公司经营停车，品类 parking_credit「停车抵免（每小时）」），provider_entity_id 与 merchant_id 恰填其一，绑定的提供方不可改。 第十八批 AW 段第 291 条 291-R2（ENUM:54；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：权限码为 settlement.internal_price.submit（内部结算价提交，高敏、授出前审批），只能由实际提供方提交——商户账号只能报本商户（merchant_id＝本人商户，不填 provider_entity_id），非商户账号只能报本人所属公司（provider_entity_id＝本人所属公司，merchant_id 为空），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE；最高权限不受此限。最高权限本人提交免他人复核：落草案后在同一事务里批准（同 settlementConfigActivateDraft，批准后待生效、到生效起始日期由系统转正），0 价且有券引用仍 400 CATALOG_PRICE_ZERO_VOUCHER_REF 且不留草案，另记 settlement.config.draft.activated（元数据 config_group=internal_price_catalog、effective_from、master_self_initiated=true）。其余账号落的草案须由对应域主管公司的人经 settlementConfigActivateDraft 批准。第十八批 BA 段第 355 条 355-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；不晚于提供方当前营业日（商户按该商户营业日，经营主体按平台默认营业日）400 VALIDATION_FAILED「生效起始日期须晚于今天（按营业日）」。成功事件 settlement.config.internal_price_catalog.updated 元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：落草案后先试算（范围不限），本草案批准为待生效后连同已批待生效的配置按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落；最高权限本人提交只在当场批准时试一次，不过同样 409、目录不变。第十八批 DH 段第 395 条 E1P-R3（追-172）：可带 pack_quantity（每份件数）；条目批过后件数不能改，400 CATALOG_ITEM_PACK_IMMUTABLE，件数不同请新建条目。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池（口径同 settlementConfigActivateDraft），超池的照样落草案、照样送审；data 由条目编码字符串改为 InternalPriceItemSaved——item_code（条目编码）、draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（change_type=internal_price_item，change_id=draft_id）入口——须由条目起草人或审批范围内的转正审批人在平台域提交，商户人员起草的由平台的转正审批人提；转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。持授权 U 盘密钥的最高权限本人提交在当场批准时按生效档试：变负照旧 409 PASS_POOL_NEGATIVE，超池的直接生效并在同一事务里自动记一份已批准的超池审批申请（不报 PASS_POOL_OVERFLOW），pool_overflow 为空数组。"
       x-auth-context: staff-token
       x-permission: settlement.internal_price.submit
       x-data-scope: provider-self
@@ -54464,6 +54798,7 @@ paths:
         - MERCHANT_SUPERVISING_COMPANY_MISSING
         - CATALOG_PRICE_ZERO_VOUCHER_REF
         - CATALOG_ITEM_PACK_IMMUTABLE
+        - PASS_POOL_NEGATIVE
       requestBody:
         content:
           application/json:
@@ -54500,7 +54835,16 @@ paths:
                 - effective_from
       responses:
         "200":
-          $ref: "#/components/responses/Success"
+          description: 成功；data 为 InternalPriceItemSaved（item_code、draft_id、pool_overflow）。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/InternalPriceItemSaved"
         "400":
           $ref: "#/components/responses/Error"
         "403":
@@ -74087,6 +74431,299 @@ components:
           description: 逐张要贴多少。
           items:
             $ref: "#/components/schemas/RetroIncentiveTicket"
+    PoolOverflowLine:
+      type: object
+      description: "第十八批 DP 段第 512 条 512-R1：一张通票在一个综合体的超池明细（分）——试算日在用方案版本第一段对这张票的应分合计超过最不利一份可分配池、且超过该版该票该综合体的批准额；同一版本同一票种同一综合体只列一行，取各试算日里最大的每份超出额、记最早那天。"
+      additionalProperties: false
+      required:
+        - ticket_type_id
+        - ticket_name
+        - project_id
+        - project_name
+        - scheme_version_id
+        - lowest_price_cent
+        - first_segment_cent
+        - pool_cent
+        - excess_cent
+        - approved_excess_cent
+        - from_date
+      properties:
+        ticket_type_id:
+          type: string
+          description: 票种编号。
+        ticket_name:
+          type: string
+          description: 票名。
+        project_id:
+          type: string
+          description: 综合体编号。
+        project_name:
+          type: string
+          description: 综合体名。
+        scheme_version_id:
+          type: string
+          description: 那天在用的通票分账方案版本编号。
+        lowest_price_cent:
+          type: integer
+          format: int64
+          description: 最低实付价（分）。
+        first_segment_cent:
+          type: integer
+          format: int64
+          description: 该版第一段对这张票覆盖酒吧的应分合计（分，每份）。
+        pool_cent:
+          type: integer
+          format: int64
+          description: 最不利一张票按份均分后最小的一份可分配池（分）。
+        excess_cent:
+          type: integer
+          format: int64
+          description: 每份超出额（分）＝第一段应分合计−池。
+        approved_excess_cent:
+          type: integer
+          format: int64
+          description: 已批超出额（分）——当期已批短期经营激励试算的该票每份超出，与已批超池审批该版该票该综合体的最大超出额取大，没有为 0。
+        from_date:
+          type: string
+          format: date
+          description: 自哪个营业日起超池。
+    PoolOverflowResult:
+      type: object
+      description: "第十八批 DP 段第 512 条 512-R1、512-R4：保存渠道费、门票综合服务费、赠送权益预估成本草案的结果（超池照存、照送审）。"
+      additionalProperties: false
+      required:
+        - draft_id
+        - pool_overflow
+      properties:
+        draft_id:
+          type: string
+          description: 落地草案编号（提交超池审批申请时作 change_id）。
+        pool_overflow:
+          type: array
+          description: 逐票超池明细，按日期排；没有为空数组。
+          items:
+            $ref: "#/components/schemas/PoolOverflowLine"
+    InternalPriceItemSaved:
+      type: object
+      description: "第十八批 DP 段第 512 条 512-R1、512-R4：保存内部结算价目录草案的结果（超池照存、照送审；最高权限本人提交即生效的，超池直接生效、pool_overflow 为空数组）。"
+      additionalProperties: false
+      required:
+        - item_code
+        - draft_id
+        - pool_overflow
+      properties:
+        item_code:
+          type: string
+          description: 条目编码（业务页「就地新建」拿它建立引用）。
+        draft_id:
+          type: string
+          description: 落地草案编号（提交超池审批申请时作 change_id）。
+        pool_overflow:
+          type: array
+          description: 逐票超池明细，按日期排；没有为空数组。
+          items:
+            $ref: "#/components/schemas/PoolOverflowLine"
+    PublishedTicketType:
+      type: object
+      description: "第十八批 DP 段第 512 条 512-R1、512-R4：发布票种的结果——票种原有各键（同此前 data，不变）另带这次送审的待审版本编号与逐票超池明细。"
+      additionalProperties: true
+      required:
+        - pending_rule_version_id
+        - pool_overflow
+      properties:
+        pending_rule_version_id:
+          type: string
+          nullable: true
+          description: 这次送审的待审版本编号（提交超池审批申请时作 change_id）；没有待审版本为空。
+        pool_overflow:
+          type: array
+          description: 该待审版本此刻套回现表的逐票超池明细，按日期排；没有为空数组。
+          items:
+            $ref: "#/components/schemas/PoolOverflowLine"
+    PoolOverflowApplicationRequest:
+      type: object
+      description: "第十八批 DP 段第 512 条 512-R2（规矩 62「会超池时可提申请，填理由、列出哪些票每份超多少」）：超池审批申请——改动类型与编号、理由；逐票超出额由系统试算，请求里没有金额。"
+      additionalProperties: false
+      required:
+        - idempotency_key
+        - change_type
+        - change_id
+        - reason
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          description: 操作幂等键。
+        change_type:
+          type: string
+          enum:
+            - channel_fee
+            - comprehensive_service_fee
+            - pass_gift_cost
+            - pass_gift_cost_archive
+            - internal_price_item
+            - ticket_rule_version
+            - ticket_type_unarchive
+            - ticket_price_rule_unarchive
+          description: 改动类型（分账方案本身超池走短期经营激励，不收 distribution_scheme）。
+        change_id:
+          type: string
+          description: 改动编号——配置与内部结算价为草案编号，下线为生效行编号，票种规则版本为待审版本编号，恢复在售为票种或价格规则编号。
+        reason:
+          type: string
+          description: 理由，必填。
+    PoolOverflowApplicationLine:
+      type: object
+      description: "第十八批 DP 段第 512 条 512-R2：超池审批申请里的一张票在一个综合体（分）。"
+      additionalProperties: false
+      required:
+        - scheme_version_id
+        - ticket_type_id
+        - ticket_name
+        - project_id
+        - project_name
+        - from_date
+        - lowest_price_cent
+        - pool_cent
+        - first_segment_cent
+        - excess_cent
+      properties:
+        scheme_version_id:
+          type: string
+          description: 那天在用的通票分账方案版本编号。
+        ticket_type_id:
+          type: string
+          description: 票种编号。
+        ticket_name:
+          type: string
+          description: 票名（票种已删为空串）。
+        project_id:
+          type: string
+          description: 综合体编号。
+        project_name:
+          type: string
+          description: 综合体名。
+        from_date:
+          type: string
+          format: date
+          description: 自哪个营业日起超池。
+        lowest_price_cent:
+          type: integer
+          format: int64
+          description: 最低实付价（分）。
+        pool_cent:
+          type: integer
+          format: int64
+          description: 最不利一张票按份均分后最小的一份可分配池（分）。
+        first_segment_cent:
+          type: integer
+          format: int64
+          description: 该版第一段对这张票的应分合计（分，每份）。
+        excess_cent:
+          type: integer
+          format: int64
+          description: 每份超出额（分）。
+    PoolOverflowApplication:
+      type: object
+      description: "第十八批 DP 段第 512 条 512-R2（规矩 62；规矩 40 写到人一律「姓名（账号）」，页面拿姓名与账号拼）：超池审批申请。"
+      additionalProperties: false
+      required:
+        - id
+        - change_type
+        - change_type_label
+        - change_id
+        - change_summary
+        - initiated_by
+        - initiated_by_name
+        - reason
+        - status
+        - max_excess_cent
+        - submitted_by
+        - submitted_by_name
+        - submitted_at
+        - decided_by
+        - decided_by_name
+        - decided_at
+        - decision_note
+        - lines
+      properties:
+        id:
+          type: string
+          description: 超池审批申请编号。
+        change_type:
+          type: string
+          enum:
+            - channel_fee
+            - comprehensive_service_fee
+            - pass_gift_cost
+            - pass_gift_cost_archive
+            - internal_price_item
+            - ticket_rule_version
+            - ticket_type_unarchive
+            - ticket_price_rule_unarchive
+          description: 改动类型。
+        change_type_label:
+          type: string
+          description: 改动类型中文名（渠道费、门票综合服务费、赠送权益预估成本、下线赠送权益预估成本、内部结算价、票种规则版本、票种恢复在售、价格规则恢复在售）。
+        change_id:
+          type: string
+          description: 改动编号。
+        change_summary:
+          type: string
+          description: 改动内容（后端在落申请时写好的中文摘要，不随之后的现数据变——配置类写费种、范围、改前→改后、生效日；内部结算价写提供方、条目、改前→改后、生效日；票价类写票名与改前→改后的价格，上架写票名，权益组成写增减的权益；恢复在售写票名或价格规则名）。
+        initiated_by:
+          type: string
+          description: 改动发起人（配置与内部结算价为草案起草人，规则版本为提交人，下线与恢复在售为申请人本人）。
+        initiated_by_name:
+          type: string
+          description: 改动发起人姓名。
+        reason:
+          type: string
+          description: 理由。
+        status:
+          type: string
+          enum:
+            - pending
+            - approved
+            - rejected
+            - withdrawn
+          description: 状态——pending 待审批、approved 已批准、rejected 已驳回、withdrawn 已撤回。
+        max_excess_cent:
+          type: integer
+          format: int64
+          description: 各行每份超出额的最大值（分）。
+        submitted_by:
+          type: string
+          description: 提交人。
+        submitted_by_name:
+          type: string
+          description: 提交人姓名。
+        submitted_at:
+          type: string
+          format: date-time
+          description: 提交时间。
+        decided_by:
+          type: string
+          nullable: true
+          description: 审批人（撤回的为撤回人；最高权限提交或最高权限本人改动直接生效的为本人）。
+        decided_by_name:
+          type: string
+          nullable: true
+          description: 审批人姓名。
+        decided_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: 审批或撤回时间。
+        decision_note:
+          type: string
+          nullable: true
+          description: 审批意见或撤回说明。
+        lines:
+          type: array
+          description: 逐票超出（按日期、票种、综合体排）。
+          items:
+            $ref: "#/components/schemas/PoolOverflowApplicationLine"
     RetroVersion:
       type: object
       description: 可申请追溯的配置版本（非草案、曾经生效过且填了生效起始日期；已被新版本替换的也列，出厂行与待生效版本不列）。

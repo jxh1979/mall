@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -15,6 +15,7 @@ import com.complex.platform.ticketing.TicketingRepository;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -80,15 +81,7 @@ public class PassPoolTrialService {
         firstSegment.forEach(f -> amounts.put(f.merchantId(), f.amountCent()));
         Map<String, String> names = new LinkedHashMap<>();
         Map<String, Long> firstSegmentCent = new LinkedHashMap<>();
-        jdbc.query("""
-                SELECT DISTINCT tt.id, tt.ticket_name, et.merchant_id
-                  FROM ticket_types tt
-                  JOIN ticket_type_entitlements tte ON tte.ticket_type_id = tt.id
-                  JOIN entitlement_templates et ON et.id = tte.entitlement_template_id
-                       AND et.archived_at IS NULL AND et.exclusive_merchant_id IS NULL
-                  JOIN merchants m ON m.id = et.merchant_id AND m.merchant_type = 'bar'
-                 WHERE tt.status = 'published' AND tt.archived_at IS NULL AND tt.delete_status = 'none' AND tt.bar_id IS NULL
-                   AND et.entitlement_type IN ('entry', 'admission')
+        jdbc.query("SELECT DISTINCT tt.id, tt.ticket_name, et.merchant_id" + COVERAGE + """
                    AND et.merchant_id IN (:bars)
                    AND (:project_id::text IS NULL OR m.project_id = :project_id)
                    AND (:project_id::text IS NOT NULL OR NOT EXISTS (
@@ -109,9 +102,42 @@ public class PassPoolTrialService {
         return out;
     }
 
-    /** 第十八批 DH 段第 395 条 E1-GC-R5：一张可售通票在一个综合体、某个试算日最不利一份可分配池为负（分；day＝试算营业日）。 */
-    public record NegativePool(String ticketTypeId, String ticketName, String projectId, long lowestPriceCent, long poolCent,
-                               LocalDate day) {
+    /** 受试票种覆盖酒吧的连接与条件（{@link #trial} 与 {@link #unitPools} 共用）。 */
+    private static final String COVERAGE = """
+
+              FROM ticket_types tt
+              JOIN ticket_type_entitlements tte ON tte.ticket_type_id = tt.id
+              JOIN entitlement_templates et ON et.id = tte.entitlement_template_id
+                   AND et.archived_at IS NULL AND et.exclusive_merchant_id IS NULL
+              JOIN merchants m ON m.id = et.merchant_id AND m.merchant_type = 'bar'
+             WHERE tt.status = 'published' AND tt.archived_at IS NULL AND tt.delete_status = 'none' AND tt.bar_id IS NULL
+               AND et.entitlement_type IN ('entry', 'admission')
+            """;
+
+    /**
+     * 第十八批 DH 段第 395 条 E1-GC-R5、DP 段第 512 条 512-R1：一张可售通票在一个综合体、某个试算营业日 day 的最不利一份可分配池（分），连同当天在用的方案版本
+     * versionId（取不到为空）第一段对它的应分合计、该版该票该综合体的批准额（只在超池时取，否则 0）。
+     */
+    public record UnitPool(String ticketTypeId, String ticketName, String projectId, String versionId, long lowestPriceCent,
+                           long poolCent, long firstSegmentCent, long approvedCapCent, LocalDate day) {
+
+        public boolean negative() {
+            return poolCent < 0;
+        }
+
+        public long excessCent() {
+            return Math.max(0L, firstSegmentCent - poolCent);
+        }
+
+        /** 池不负、第一段应分合计超过池且超过批准额。 */
+        public boolean overflow() {
+            return poolCent >= 0 && excessCent() > approvedCapCent;
+        }
+
+        public UnitPool from(LocalDate earliest) {
+            return new UnitPool(ticketTypeId, ticketName, projectId, versionId, lowestPriceCent, poolCent, firstSegmentCent, approvedCapCent,
+                    earliest);
+        }
     }
 
     /**
@@ -119,25 +145,22 @@ public class PassPoolTrialService {
      * 可售通票（受试条件同 {@link #trial}：已发布、未存档、未待删、非单店票、有模板未存档的非专属酒吧入场类权益；暂停售卖的已发布票照算）
      * 按 projectId、ticketTypeId 收窄（空＝不限），票种属几个综合体就逐个综合体各试；试算日取 day 与该综合体当前营业日较晚者（day 空＝当前营业日）。
      * 最不利一份池同 {@link #trial} 现成算法；缺配置、取不到内部结算价的票本来卖不出去（售票快照同样取不到），不在此拦。
+     *
+     * <p>第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「确认第一段应分合计不超过该最低池金额的百分之百」）：另取试算日在用的方案版本
+     * （{@link DistributionSchemeService#versionOn}）第一段对该票覆盖酒吧的应分合计；超过池时取批准额（{@link #approvedCapCent}）。
+     * 每份池仍走 {@link #lowestUnitPool}（第十八批 DO 段 520-R1 按件计「份数×人数×次数」口径）。
      */
-    public List<NegativePool> negativePools(String projectId, String ticketTypeId, LocalDate day) {
+    public List<UnitPool> unitPools(String projectId, String ticketTypeId, LocalDate day) {
         Map<String, String> names = new LinkedHashMap<>();
-        jdbc.query("""
-                SELECT DISTINCT tt.id, tt.ticket_name
-                  FROM ticket_types tt
-                  JOIN ticket_type_entitlements tte ON tte.ticket_type_id = tt.id
-                  JOIN entitlement_templates et ON et.id = tte.entitlement_template_id
-                       AND et.archived_at IS NULL AND et.exclusive_merchant_id IS NULL
-                  JOIN merchants m ON m.id = et.merchant_id AND m.merchant_type = 'bar'
-                 WHERE tt.status = 'published' AND tt.archived_at IS NULL AND tt.delete_status = 'none' AND tt.bar_id IS NULL
-                   AND et.entitlement_type IN ('entry', 'admission')
+        jdbc.query("SELECT DISTINCT tt.id, tt.ticket_name" + COVERAGE + """
                    AND (CAST(:ticket_type_id AS text) IS NULL OR tt.id = :ticket_type_id)
                  ORDER BY 1
                 """, new MapSqlParameterSource("ticket_type_id", ticketTypeId),
                 rs -> {
                     names.put(rs.getString("id"), rs.getString("ticket_name"));
                 });
-        List<NegativePool> out = new ArrayList<>();
+        Map<String, Long> firstSegments = new HashMap<>();
+        List<UnitPool> out = new ArrayList<>();
         names.forEach((type, name) -> {
             for (String p : ticketing.listTicketTypeProjectIds(type)) {
                 if (projectId != null && !projectId.equals(p)) {
@@ -148,15 +171,59 @@ public class PassPoolTrialService {
                 try {
                     long price = pricing.lowestUnitPriceCent(type, d);
                     long pool = lowestUnitPool(type, p, price);
-                    if (pool < 0) {
-                        out.add(new NegativePool(type, name, p, price, pool, d));
-                    }
+                    String v = DistributionSchemeService.versionOn(jdbc, p, d);
+                    long q = v == null ? 0L : firstSegments.computeIfAbsent(v + "|" + type, k -> firstSegmentCent(v, type));
+                    long cap = pool >= 0 && q > pool ? approvedCapCent(v, type, p, d) : 0L;
+                    out.add(new UnitPool(type, name, p, v, price, pool, q, cap, d));
                 } catch (ApiException unresolved) {
                     // 缺配置（SETTLEMENT_CONFIG_MISSING）、取不到内部结算价（ENTITLEMENT_PRICE_UNRESOLVED）：售票时同样出不了票。
                 }
             }
         });
         return out;
+    }
+
+    /** 版本 versionId 第一段对票种 ticketTypeId 覆盖酒吧的应分合计（分，每份；覆盖条件同 {@link #trial}）。 */
+    private long firstSegmentCent(String versionId, String ticketTypeId) {
+        Map<String, Long> amounts = new HashMap<>();
+        DistributionSchemeService.firstSegment(jdbc, versionId).forEach(f -> amounts.put(f.merchantId(), f.amountCent()));
+        if (amounts.isEmpty()) {
+            return 0L;
+        }
+        return jdbc.queryForList("SELECT DISTINCT et.merchant_id" + COVERAGE + " AND tt.id = :t AND et.merchant_id IN (:bars)",
+                new MapSqlParameterSource("t", ticketTypeId).addValue("bars", amounts.keySet()), String.class)
+                .stream().mapToLong(amounts::get).sum();
+    }
+
+    /** 第十八批 DP 段第 512 条 512-R1（JDP-14、JDP-19）：一笔短期经营激励试算时该票种的每份超出额（分，trial_result 里的 excess_cent），没有取 0。 */
+    public long incentiveExcessCent(String applicationId, String ticketTypeId) {
+        return jdbc.queryForObject("""
+                SELECT COALESCE(MAX((e ->> 'excess_cent')::bigint), 0)
+                  FROM pass_incentive_applications i CROSS JOIN LATERAL jsonb_array_elements(i.trial_result) e
+                 WHERE i.id = :id AND e ->> 'ticket_type_id' = :t
+                """, new MapSqlParameterSource("id", applicationId).addValue("t", ticketTypeId), Long.class);
+    }
+
+    /**
+     * 第十八批 DP 段第 512 条 512-R1（JDP-14「到期重审批准以后，按重审时的新试算封顶」；规矩 62「批准的超出额记下来，之后的改动不得再超过它」；
+     * 2026-12-10 18DP 控制席判定第 8 点「批准数不设期限」）：方案版本 versionId 在营业日 day 对票种、综合体的批准额（分）——day 所在那一期已批
+     * 短期经营激励（首次或重审，按起日取最新一笔；已到期的期次不算）试算的该票每份超出，与已批超池审批该版该票该综合体的最大超出额取大，都没有为 0。
+     */
+    long approvedCapCent(String versionId, String ticketTypeId, String projectId, LocalDate day) {
+        MapSqlParameterSource params = new MapSqlParameterSource("v", versionId).addValue("t", ticketTypeId).addValue("p", projectId)
+                .addValue("d", java.sql.Date.valueOf(day)).addValue("zone", LocalZone.ID.getId());
+        List<String> incentive = jdbc.queryForList("""
+                SELECT id FROM pass_incentive_applications
+                 WHERE scheme_version_id = :v AND status = 'approved' AND valid_from IS NOT NULL AND valid_until IS NOT NULL
+                   AND (valid_from AT TIME ZONE :zone)::date <= :d AND :d < (valid_until AT TIME ZONE :zone)::date
+                 ORDER BY valid_from DESC LIMIT 1
+                """, params, String.class);
+        long approvedOverflow = jdbc.queryForObject("""
+                SELECT COALESCE(MAX(l.excess_cent), 0) FROM pass_pool_overflow_lines l
+                  JOIN pass_pool_overflow_applications a ON a.id = l.application_id AND a.status = 'approved'
+                 WHERE l.scheme_version_id = :v AND l.ticket_type_id = :t AND l.project_id = :p
+                """, params, Long.class);
+        return Math.max(incentive.isEmpty() ? 0L : incentiveExcessCent(incentive.getFirst(), ticketTypeId), approvedOverflow);
     }
 
     private TicketTypeTrial trialOf(String ticketTypeId, String ticketName, String versionProjectId, long q) {

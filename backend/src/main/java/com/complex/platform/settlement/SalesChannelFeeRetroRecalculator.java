@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -763,8 +763,8 @@ public class SalesChannelFeeRetroRecalculator implements SettlementConfigRetroRe
         return versionNo == null ? "版本号未记" : "第 " + versionNo + " 版";
     }
 
-    /** 渠道中文名：空写「其他第三方平台」，channel 写「没写哪家的第三方」（追-66、追-12）。 */
-    private static String channelName(String code) {
+    /** 渠道中文名：空写「其他第三方平台」，channel 写「没写哪家的第三方」（追-66、追-12）；超池审批申请的改动内容同用（512-R2）。 */
+    static String channelName(String code) {
         return code == null ? "其他第三方平台" : "channel".equals(code) ? "没写哪家的第三方" : PaymentConfirmationService.channelLabel(code);
     }
 

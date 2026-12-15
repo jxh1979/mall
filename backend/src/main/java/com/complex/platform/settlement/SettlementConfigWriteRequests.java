@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import java.util.List;
 
@@ -227,5 +227,12 @@ public final class SettlementConfigWriteRequests {
 
     /** 软删 body(§2 软删铁律):archive_reason 必填。 */
     public record ArchiveRequest(String idempotencyKey, String archiveReason) {
+    }
+
+    /**
+     * 第十八批 DP 段第 512 条 512-R2（规矩 62「会超池时可提申请，填理由、列出哪些票每份超多少」）：超池审批申请——改动类型与编号、理由；逐票超出额由系统试算，
+     * 请求里没有金额。批准、驳回、撤回复用 {@link RetroIncentiveDecisionRequest}。
+     */
+    public record PoolOverflowApplicationRequest(String idempotencyKey, String changeType, String changeId, String reason) {
     }
 }

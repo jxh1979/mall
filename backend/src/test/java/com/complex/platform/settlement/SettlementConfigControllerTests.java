@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 package com.complex.platform.settlement;
 
 import static org.mockito.Mockito.doThrow;
@@ -140,6 +140,12 @@ class SettlementConfigControllerTests {
         @Bean
         RetroIncentiveService retroIncentiveService() {
             return Mockito.mock(RetroIncentiveService.class);
+        }
+
+        // 第十八批 DP 段第 512 条 512-R2：超池审批申请（控制器新注入）。
+        @Bean
+        PassPoolOverflowService passPoolOverflowService() {
+            return Mockito.mock(PassPoolOverflowService.class);
         }
 
         @Bean

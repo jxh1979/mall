@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 package com.complex.platform.ticketing;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -670,6 +670,12 @@ class TicketingControllerTests {
         @Bean
         TicketTypeWriteScope ticketTypeWriteScope() {
             return Mockito.mock(TicketTypeWriteScope.class);
+        }
+
+        // 第十八批 DP 段第 512 条 512-R1：控制器构造注入票种规则版本服务（提交上架响应带超池明细）。
+        @Bean
+        TicketTypeRuleVersionService ticketTypeRuleVersionService() {
+            return Mockito.mock(TicketTypeRuleVersionService.class);
         }
 
         @Bean

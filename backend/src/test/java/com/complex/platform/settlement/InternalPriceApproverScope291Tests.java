@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -169,7 +169,7 @@ class InternalPriceApproverScope291Tests {
         String bar = merchant("bar", null);
         String body = submit(master(), null, bar, null, 2600L).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        String item = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body).path("data").asText();
+        String item = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body).path("data").path("item_code").asText();
         priceActivation.activateDue(java.time.Instant.now().plus(java.time.Duration.ofDays(2)));
         assertThat(jdbc.queryForList("SELECT price_cent FROM internal_price_catalog WHERE item_code = ? AND is_draft = FALSE"
                 + " AND status = 'active'", Long.class, item)).as("最高权限本人提交免他人复核，到生效起始日期生效").containsExactly(2600L);

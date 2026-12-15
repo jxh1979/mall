@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
@@ -48,6 +48,8 @@ public class SettlementConfigController {
     private final InternalPriceScope internalPriceScope;
     private final SettlementConfigRetroService retroService;
     private final RetroIncentiveService retroIncentives;
+    // 第十八批 DP 段第 512 条 512-R2：超池审批申请。
+    private final PassPoolOverflowService poolOverflows;
     private static final String INCENTIVE_APPROVE = "settlement.bill.special_approve";
 
     public SettlementConfigController(AuthorizationService authorizationService,
@@ -57,7 +59,8 @@ public class SettlementConfigController {
                                       com.complex.platform.evidence.AuditEventService audit,
                                       InternalPriceScope internalPriceScope,
                                       SettlementConfigRetroService retroService,
-                                      RetroIncentiveService retroIncentives) {
+                                      RetroIncentiveService retroIncentives,
+                                      PassPoolOverflowService poolOverflows) {
         this.authorizationService = authorizationService;
         this.settlementConfigService = settlementConfigService;
         this.writeService = writeService;
@@ -66,6 +69,7 @@ public class SettlementConfigController {
         this.internalPriceScope = internalPriceScope;
         this.retroService = retroService;
         this.retroIncentives = retroIncentives;
+        this.poolOverflows = poolOverflows;
     }
 
     /** 「看全局」总览:平台默认生效配置 + 待复核草案队列(须 settlement.config.view + 平台域)。 */
@@ -100,14 +104,14 @@ public class SettlementConfigController {
         return ApiResponse.ok(null);
     }
 
+    /** 第十八批 DP 段第 512 条 512-R1：响应带逐票超池明细 pool_overflow（照存、照送审；没有为空表）；512-R4 另带草案编号 draft_id。 */
     @PostMapping("/comprehensive-service-fee")
-    public ApiResponse<Void> saveComprehensiveServiceFee(@RequestBody ComprehensiveServiceFeeRequest request) {
-        auditFailure("settlement.config.comprehensive_service_fee_configs.update_failed", "settlement.config.manage", "comprehensive_service_fee_configs",
-                null, request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.saveComprehensiveServiceFee(request, requireManageActor());
-                    return null;
-                });
-        return ApiResponse.ok(null);
+    public ApiResponse<SettlementConfigWriteService.PoolOverflowResult> saveComprehensiveServiceFee(
+            @RequestBody ComprehensiveServiceFeeRequest request) {
+        return ApiResponse.ok(auditFailure(
+                "settlement.config.comprehensive_service_fee_configs.update_failed", "settlement.config.manage", "comprehensive_service_fee_configs",
+                null, request == null ? null : request.idempotencyKey(),
+                () -> writeService.saveComprehensiveServiceFee(request, requireManageActor())));
     }
 
     @PostMapping("/combo-discount")
@@ -120,14 +124,12 @@ public class SettlementConfigController {
         return ApiResponse.ok(null);
     }
 
+    /** 第十八批 DP 段第 512 条 512-R1：响应带逐票超池明细 pool_overflow（照存、照送审；没有为空表）；512-R4 另带草案编号 draft_id。 */
     @PostMapping("/channel-fee")
-    public ApiResponse<Void> saveChannelFee(@RequestBody ChannelFeeRequest request) {
-        auditFailure("settlement.config.channel_fee_configs.update_failed", "settlement.config.manage", "channel_fee_configs",
-                null, request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.saveChannelFee(request, requireManageActor());
-                    return null;
-                });
-        return ApiResponse.ok(null);
+    public ApiResponse<SettlementConfigWriteService.PoolOverflowResult> saveChannelFee(@RequestBody ChannelFeeRequest request) {
+        return ApiResponse.ok(auditFailure(
+                "settlement.config.channel_fee_configs.update_failed", "settlement.config.manage", "channel_fee_configs",
+                null, request == null ? null : request.idempotencyKey(), () -> writeService.saveChannelFee(request, requireManageActor())));
     }
 
     /** V340(P0-D/CFG-01):卡座销售提成费率(项目 × 商户 × 角色档)落草案。 */
@@ -155,15 +157,12 @@ public class SettlementConfigController {
         return ApiResponse.ok(null);
     }
 
-    /** S6(V373)：赠送权益预估成本预扣规则（项目 × 票种，两模式二选一）落草案。 */
+    /** S6(V373)：赠送权益预估成本预扣规则（项目 × 票种，两模式二选一）落草案；第十八批 DP 段第 512 条 512-R1 响应带逐票超池明细 pool_overflow，512-R4 另带草案编号 draft_id。 */
     @PostMapping("/pass-gift-cost")
-    public ApiResponse<Void> savePassGiftCost(@RequestBody PassGiftCostRequest request) {
-        auditFailure("settlement.config.pass_gift_cost_configs.update_failed", "settlement.config.manage", "pass_gift_cost_configs",
-                null, request == null ? null : request.idempotencyKey(), () -> {
-                    writeService.savePassGiftCost(request, requireManageActor());
-                    return null;
-                });
-        return ApiResponse.ok(null);
+    public ApiResponse<SettlementConfigWriteService.PoolOverflowResult> savePassGiftCost(@RequestBody PassGiftCostRequest request) {
+        return ApiResponse.ok(auditFailure(
+                "settlement.config.pass_gift_cost_configs.update_failed", "settlement.config.manage", "pass_gift_cost_configs",
+                null, request == null ? null : request.idempotencyKey(), () -> writeService.savePassGiftCost(request, requireManageActor())));
     }
 
     /**
@@ -171,9 +170,10 @@ public class SettlementConfigController {
      * 业务页「就地新建」拿它立刻建立引用;条目须对应域主管公司的人复核转正后才有生效价(此前引用方解析 fail-closed)。
      * 第十八批 AW 段 291-R2（ENUM:54「实际提供商品或服务的主体提交」）：只能由实际提供方提交（settlement.internal_price.submit，
      * 商户账号只报本商户、经营主体人员只报本公司），最高权限本人提交即生效。
+     * 第十八批 DP 段第 512 条 512-R1：返回 item_code 与逐票超池明细 pool_overflow（照存、照送审；没有为空表）；512-R4 另带草案编号 draft_id。
      */
     @PostMapping("/internal-price-item")
-    public ApiResponse<String> saveInternalPriceItem(
+    public ApiResponse<SettlementConfigWriteService.InternalPriceItemSaved> saveInternalPriceItem(
             @RequestBody SettlementConfigWriteRequests.InternalPriceItemRequest request) {
         return ApiResponse.ok(auditFailure("settlement.config.internal_price_catalog.update_failed", InternalPriceScope.SUBMIT,
                 "internal_price_catalog", null, request == null ? null : request.idempotencyKey(),
@@ -265,7 +265,8 @@ public class SettlementConfigController {
 
     /**
      * 第 75 条短期经营激励申请（ENUM L52「须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批」）：草案版本提交首次申请，
-     * 已凭激励放行转正的版本提交到期重审；由结算配置管理人员代娱乐平台公司提交（settlement.config.manage＋平台域）。
+     * 已凭激励放行转正的版本提交到期重审。第十八批 DP 段第 619 条（改-14 按建议）：只许本项目通票收入归属的娱乐平台公司人员提交（不在派驻期，
+     * 仍须 settlement.config.manage＋平台域），平台管理员、最高权限照旧；否则 403 INCENTIVE_SUBMITTER_SCOPE，先于幂等重放判。
      */
     @PostMapping("/distribution-scheme/{id}/incentive-applications")
     public ApiResponse<DistributionSchemeService.IncentiveApplication> submitIncentiveApplication(
@@ -388,6 +389,49 @@ public class SettlementConfigController {
         return ApiResponse.ok(auditFailure("settlement.config.retro_incentive.reject_failed", INCENTIVE_APPROVE,
                 RetroIncentiveService.TABLE, id, request == null ? null : request.idempotencyKey(),
                 () -> retroIncentives.decide(id, false, request, requireIncentiveApprover())));
+    }
+
+    /**
+     * 第十八批 DP 段第 512 条 512-R2（规矩 62「照追溯激励开审批——……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效」）：
+     * 提交超池审批申请；谁能提与原改动发起或生效那一步同闸（在服务里，幂等之前），最高权限提交的直接批准。
+     */
+    @PostMapping("/pool-overflow-applications")
+    public ApiResponse<PassPoolOverflowService.PoolOverflowApplication> submitPoolOverflowApplication(
+            @RequestBody SettlementConfigWriteRequests.PoolOverflowApplicationRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.pool_overflow.submit_failed", "settlement.config.manage",
+                PassPoolFloorGuard.TABLE, null, request == null ? null : request.idempotencyKey(), () -> poolOverflows.submit(request)));
+    }
+
+    /** 512-R2：超池审批申请列表（持结算配置查看权限＋平台域的按范围列，不持的只列本人提交或发起的；可按改动过滤）。 */
+    @GetMapping("/pool-overflow-applications")
+    public ApiResponse<java.util.List<PassPoolOverflowService.PoolOverflowApplication>> listPoolOverflowApplications(
+            @RequestParam(value = "change_type", required = false) String changeType,
+            @RequestParam(value = "change_id", required = false) String changeId) {
+        return ApiResponse.ok(poolOverflows.list(changeType, changeId));
+    }
+
+    /** 512-R2：批准超池审批申请（审批人同短期经营激励，DEC-R3-2026-08-04-13；提交人与改动发起人都不能批，最高权限除外）。 */
+    @PostMapping("/pool-overflow-applications/{id}/approve")
+    public ApiResponse<PassPoolOverflowService.PoolOverflowApplication> approvePoolOverflowApplication(
+            @PathVariable("id") String id, @RequestBody SettlementConfigWriteRequests.RetroIncentiveDecisionRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.pool_overflow.approve_failed", INCENTIVE_APPROVE, PassPoolFloorGuard.TABLE, id,
+                request == null ? null : request.idempotencyKey(), () -> poolOverflows.decide(id, true, request, requireIncentiveApprover())));
+    }
+
+    /** 512-R2：驳回超池审批申请。 */
+    @PostMapping("/pool-overflow-applications/{id}/reject")
+    public ApiResponse<PassPoolOverflowService.PoolOverflowApplication> rejectPoolOverflowApplication(
+            @PathVariable("id") String id, @RequestBody SettlementConfigWriteRequests.RetroIncentiveDecisionRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.pool_overflow.reject_failed", INCENTIVE_APPROVE, PassPoolFloorGuard.TABLE, id,
+                request == null ? null : request.idempotencyKey(), () -> poolOverflows.decide(id, false, request, requireIncentiveApprover())));
+    }
+
+    /** 512-R2（规矩 48）：撤回没批的超池审批申请（提交人本人或最高权限）。 */
+    @PostMapping("/pool-overflow-applications/{id}/withdraw")
+    public ApiResponse<PassPoolOverflowService.PoolOverflowApplication> withdrawPoolOverflowApplication(
+            @PathVariable("id") String id, @RequestBody SettlementConfigWriteRequests.RetroIncentiveDecisionRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.pool_overflow.withdraw_failed", "settlement.config.manage", PassPoolFloorGuard.TABLE,
+                id, request == null ? null : request.idempotencyKey(), () -> poolOverflows.withdraw(id, request)));
     }
 
     /** E1-R1 三 4：已退回的申请改后再交（提交人本人或最高权限）。 */

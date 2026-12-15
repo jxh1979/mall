@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 
@@ -49,7 +49,7 @@ final class PoolTrialFixture {
     String merchant(String label, String type) {
         String id = "ptr_m_" + label + "_" + suffix;
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,status,created_at,updated_at)"
-                + " VALUES(?,?,?,?,'active',now(),now())", id, id, type, project);
+                + " VALUES(?,?,?,?,'active',now(),now())", id, "试算商户" + System.nanoTime(), type, project);
         return id;
     }
 
@@ -117,7 +117,7 @@ final class PoolTrialFixture {
         jdbc.update("""
                 INSERT INTO entitlement_templates (id, name, entitlement_type, default_total_times, default_value_cent, status,
                     merchant_id, created_at, updated_at) VALUES (?, ?, ?, 1, 0, 'active', ?, now(), now())""",
-                template, entitlementType, entitlementType, merchant);
+                template, "试算权益" + System.nanoTime(), entitlementType, merchant);
         jdbc.update("""
                 INSERT INTO ticket_type_entitlements (id, ticket_type_id, entitlement_template_id, quantity, total_times, num_people,
                     value_amount_cent, component_price_cent, created_at, updated_at)

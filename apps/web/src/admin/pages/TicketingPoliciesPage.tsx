@@ -1,4 +1,4 @@
-// 文件版本：V0.21
+// 文件版本：V0.22
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -20,6 +20,7 @@ import { TICKET_SALE_STATUS_LABELS, TicketTypeSaleSettings, saleTimeLabel } from
 import { ConcessionApplicationSelect } from "./TicketConcessionApplicationSelect";
 import { TicketFinalApproverField } from "./TicketFinalApproverField";
 import { pricingGate, useTicketPricingScope } from "./ticketPricingScope";
+import { PoolOverflowApply, PoolOverflowStatus, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 
 // 3.10 票务策略配置化：票种/通票、权益模板、票种↔权益组装（通票）、派生价规则全部后台可配，
 // 替代旧骨架页（名称写死、派生规则只是文案）。请求字段对齐后端真实契约（snake_case）。
@@ -331,6 +332,10 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
   const [comboError, setComboError] = React.useState("");
   // 第十八批 AJ 段 236-R5② 选中通票的票种规则版本（新版在前）与草稿版提交审批表单。
   const [ruleVersions, setRuleVersions] = React.useState<RuleVersionRow[]>([]);
+  // 第十八批 DP 段第 512 条 512-R4：提交上架或改动响应带超池明细、恢复在售被拦 409 PASS_POOL_OVERFLOW 时当场给「提交超池审批申请」。
+  const [poolOverflow, setPoolOverflow] = React.useState<PoolOverflowTarget | null>(null);
+  // R1 修复（意见 4）：申请块提交或撤回后，待审版本行的超池审批状态随这个序号重读。
+  const [poolNonce, setPoolNonce] = React.useState(0);
   const [ruleSubmitReason, setRuleSubmitReason] = React.useState("");
   const [ruleSubmitApprover, setRuleSubmitApprover] = React.useState("");
 
@@ -428,10 +433,12 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         idempotencyKey: `${kind}-${archive ? "archive" : "unarchive"}-${id}-${Date.now()}`,
         ...(reason ? { reason } : {}),
       });
+      setPoolOverflow(null);
       setActionResult({ action: `${CATALOG_KINDS[kind].result}_${archive ? "archived" : "unarchived"}`, id });
       await reload();
     } catch (e) {
       // 18BY 收尾复核意见 5（PGM:303「没有返回确认的不算完成」）：存档、取消存档被拒或请求失败报中文原因，不静默（同 requestDeleteCatalog）。
+      setPoolOverflow(poolOverflowOf(e, kind === "ticket-types" ? "ticket_type_unarchive" : "ticket_price_rule_unarchive", id));
       setGlobalError(e instanceof Error ? e.message : "存档操作失败");
     }
   }
@@ -517,12 +524,13 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
     if (approver === null) return;
     setGlobalError(null);
     try {
-      const saved = await api.post<{ status?: string }>(`/api/v1/ticketing/ticket-types/${encodeURIComponent(id)}/publish`, {
+      const saved = await api.post<{ status?: string } & PoolOverflowSaved>(`/api/v1/ticketing/ticket-types/${encodeURIComponent(id)}/publish`, {
         idempotency_key: crypto.randomUUID(),
         reason: reason.trim(),
         final_approver_id: approver.trim() || null,
       });
       const published = saved?.status === "published";
+      setPoolOverflow(poolOverflowSaved(saved, "ticket_rule_version"));
       setActionResult({
         action: published ? "ticket_type_published" : "ticket_type_publish_submitted",
         ticketTypeId: id,
@@ -598,7 +606,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         // S11 票面原价：这张票只有这一条权益，它的票面原价就是这张票的平日价（占比 100%，钱全归这条权益的业态）。
         component_price_cent: Math.round(prices.平日价 * 100),
       });
-      const published = await api.post<{ status?: string }>(`/api/v1/ticketing/ticket-types/${ticketId}/publish`, {
+      const published = await api.post<{ status?: string } & PoolOverflowSaved>(`/api/v1/ticketing/ticket-types/${ticketId}/publish`, {
         idempotency_key: `${createKey}-publish`,
         reason: publishReason.trim(),
         // 300-R2：没挂酒吧的票带最终审批人，后端提交审批、返回仍为草稿（获批即上架）。
@@ -607,6 +615,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
       setActionResult(published?.status === "published"
         ? { action: "ticket_policy_publish", status: "published", published, note: "已发布" }
         : { action: "ticket_type_publish_submitted", ticketTypeId: ticketId, note: "已提交发布审批，审批通过后自动上架" });
+      setPoolOverflow(poolOverflowSaved(published, "ticket_rule_version"));
       setCreateOpen(false);
       reload();
     } catch (publishError) {
@@ -1103,7 +1112,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
     if (!ruleSubmitReason.trim()) { setGlobalError("发布理由必填"); return; }
     setGlobalError(null);
     try {
-      await api.post(`/api/v1/ticketing/ticket-types/${encodeURIComponent(comboTicketId)}/publish`, {
+      const submitted = await api.post<PoolOverflowSaved>(`/api/v1/ticketing/ticket-types/${encodeURIComponent(comboTicketId)}/publish`, {
         idempotency_key: crypto.randomUUID(),
         reason: ruleSubmitReason.trim(),
         final_approver_id: ruleSubmitApprover.trim() || null,
@@ -1113,6 +1122,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         ? { action: "ticket_type_rule_version_applied", ticketTypeId: comboTicketId, note: "最高权限本人发起，新版已直接生效" }
         : { action: "ticket_type_rule_version_submitted", ticketTypeId: comboTicketId, note: "已提交审批，获批后自动换成新版" });
       setRuleSubmitReason("");
+      setPoolOverflow(poolOverflowSaved(submitted, "ticket_rule_version"));
       await loadRuleVersions(comboTicketId);
       // 297-R3：最高权限本人提交即生效会改现表，派生价列表、票种价格与状态、定价核算、最低赠酒杯数与票面赠酒清单一并重读。
       void loadPriceCheck(comboTicketId);
@@ -1211,6 +1221,9 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         description="票种/通票、权益、适用范围与派生价规则全部在此配置：先建票种并发布，再用「组合式配置策略」给通票配同一经营域的权益；要做跨经营域（酒吧/游乐/餐饮等）的组合通票，新建票种时勾选「先存为草稿、不立即上架」，用「组合式配置策略」配齐后在票种行点「发布」提交审批，获批即上架；最后配派生价（新人/学生/多人/渠道/会员）。"
       />
 
+      {poolOverflow ? <PoolOverflowApply api={api} effectivePermissions={effectivePermissions} user={user} target={poolOverflow}
+        permissions={poolOverflow.changeType === "ticket_price_rule_unarchive" ? CATALOG_KINDS["price-rules"].manage : MANAGE}
+        onChanged={() => setPoolNonce((n) => n + 1)} /> : null}
       {focusObjectId && (
         <div className="admin-state" data-testid="ticketing-policies-focus">已从下钻定位到票种：{focusObjectId}（下表高亮行）</div>
       )}
@@ -1439,6 +1452,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
               {[draftVersion ? "审批前不生效，旧版照常售卖" : "",
                 openVersion.status === "draft" && openVersion.reviewId ? "上次提交已被驳回，已退回草稿" : "",
                 openVersion.status === "pending_review" ? "审批中，须先撤回提交才能再改" : ""].filter(Boolean).join("；")}
+              {openVersion.status === "pending_review" ? <PoolOverflowStatus api={api} changeType="ticket_rule_version" changeId={openVersion.id} nonce={poolNonce} /> : null}
             </div>
           ) : null}
           {openVersion ? (

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -108,8 +108,11 @@ class InternalPriceEffectiveDateJdbcIntegrationTests {
         assertThat(activePrice(codeA)).isEqualTo(1000L);
         assertThat(agreementPrice(templateA)).isEqualTo(1000L);
 
-        String codeB = JsonPath.read(submit(null, 900L, today.plusDays(1)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data");
+        String savedB = submit(null, 900L, today.plusDays(1)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String codeB = JsonPath.read(savedB, "$.data.item_code");
+        // 第十八批 DP 段第 512 条 512-R4：保存响应另带草案编号 draft_id（页面凭它提交超池审批申请）。
+        assertThat(JsonPath.<Map<String, Object>>read(savedB, "$.data")).containsEntry("draft_id", draftOf(codeB));
         activate(draftOf(codeB)).andExpect(status().isOk());
         String templateB = template(codeB);
         assertThat(agreementPrice(templateB)).isNull();
@@ -146,7 +149,7 @@ class InternalPriceEffectiveDateJdbcIntegrationTests {
     @Test
     void voucherReferencingAnItemOnlyApprovedAndWaitingIsToldToWaitForTheEffectiveDate() throws Exception {
         String codeB = JsonPath.read(submit(null, 900L, today.plusDays(1)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data");
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.item_code");
         activate(draftOf(codeB)).andExpect(status().isOk());
         RequestPostProcessor marketer = new StaffRequestFixture(jdbc).staff("usr_c355_vmgr_" + s, "platform_admin", project, null,
                 "customer.voucher.manage");

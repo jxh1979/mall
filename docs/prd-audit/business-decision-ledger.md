@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.75
+文档版本：V1.76
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -18152,3 +18152,242 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 业务判断：25 个全部按 HTML、裁决与已答原则推出（ask 为 0），列给操作员过目（b139-audit/derived-do-20261210.md）；设计与判断旁见另登记第 711 条（主体利润赠送兑付跨月不冲，并入第 9 段）。
 - 18DO 合并前变基（2026-12-10）：本段自 add33f1e 变基到 origin/main add33f1e；合并时 OpenAPI 共 1470 个操作（主干 1470）、info.version V1.43、决策台账 V1.75，Flyway 最新 V861（共 662 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DO 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 d56ac34f 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8344 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2365；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-10 08:17 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DP 落地位置补记（2026-12-10）：第十八批 DP 段（batch140）按 18DP 第二版设计与控制席判定实现待开发清单第 512、619 条（短期经营激励只许娱乐平台公司的人提交、派驻期内不能提交，页面先置灰；方案生效后改佣金、支付通路费、门票综合服务费、赠送权益预估成本、内部结算价、票价、上架、恢复在售、权益组成，在负池之外判第一段超池，超池的照规矩 62 提超池审批申请，另一位有平台审批权限的人批准后重做原动作才生效，批准数之后的改动不得再超过，最高权限本人改的直接生效并自动记批准）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DP 落地位置补记·控制席判定（2026-12-10）：本段（第十八批 DP 段，batch140）实现队列第 8 段待开发清单第 512、619 条。第一版设计（b140-audit/d9-dp-v1.json）对改配置超池只拦不给出口，唯一要问的 JDP-12 由操作员 2026-12-10 弹窗选「照追溯开审批」（rules-decided 规矩 62）；第二版设计 b140-audit/d9-dp.json 按此加超池审批申请，三视角质疑后定稿，36 个判断按 HTML、裁决与已答原则推出（b140-audit/d1-dp-prep-full.json，ask 为 0，速览 b140-audit/derived-dp-20261210.md）。控制席对设计定了：①保存草案与提交改价那一步也试超池：超池的照样保存、照样送审，响应带 pool_overflow，页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交入口；到生效那一步仍超过批准数的才 409 PASS_POOL_OVERFLOW（JDP2-12 改判，推翻设计「保存点不判超池」「起草人不能提」）；②谁能提超池审批申请照追溯激励：原改动发起那一步或生效那一步的权限有其一即可，起草人也能提；申请提交人与改动发起人都不能批，最高权限除外（JDP2-14、JDP2-30）；③分账方案转正排期日超池时最高权限与他人一样被拦，方案本身超池须带激励期限（BSM:752），change_type 闭集不含 distribution_scheme（JDP2-27、JDP2-29 改判）；最高权限本人改配置、改价、上架、恢复在售超池的直接生效并自动记一份已批准申请（规矩 62、规矩 3）；④已批准但这次重做仍超过批准数的，页面写「已批超出 X 元，本次每份超出 Y 元，须再申请」并出提交框；结算配置草案行、内部结算价草案行、票种规则版本行显示这笔改动的超池审批状态与提交人「姓名（账号）」（JDP2-32、JDP2-35，规矩 19、40）；⑤审批列表每行写出改动内容（费种或条目、改前→改后、生效日），照追溯激励写法由后端拼好（JDP2-36）；⑥批准数挂方案版本×票种×综合体、不设期限，当初那笔改动作废仍算（JDP2-18）；⑦619 文案「短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交」（JDP-07）。设计与判断旁见另登记第 712～715 条。汇总文件由合并前脚本统一重写。
+- 第 619 条（18DP A 组）：
+  619-R1 改法：短期经营激励提交（settlementConfigSubmitPassIncentive）在幂等重放之前加提交人闸。最高权限、平台管理员放行；派驻期内的人员不能提交；其余人员的所属公司（员工档案公司→任职机构→账号机构）须等于本项目通票收入归属主体（项目特例优先，否则平台默认，出厂为娱乐平台公司），取不到一律不放行。不放行的 403 INCENTIVE_SUBMITTER_SCOPE，原因写「短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交」，失败按 settlement.config.pass_incentive.submit_failed 留痕；版本不存在的 404 DISTRIBUTION_SCHEME_NOT_FOUND 同样先于幂等重放判；仍须 settlement.config.manage＋平台域。
+  落地位置：DistributionSchemeService.submitIncentive；DistributionSchemeService.incentiveSubmitterAllowed（新私有方法，经 InternalPriceScope.companyOfUser 与 RevenueStreamAttributionRepository.resolveManagementEntity 取所属公司与收入归属）；SettlementConfigController.submitIncentiveApplication 与 DistributionSchemeService.submitIncentive 的说明去掉「代提交」。
+  依据：
+  - 改-14（全表 410）答「按建议」：「短期经营激励只许娱乐平台公司的人提交」；
+  - ENUM:52、BSM:752：「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批」；
+  - 规矩 57：「只许主理人和娱乐平台公司的人办（平台管理员、最高权限照旧）；派驻人员、本店非主理人员工不能办」；
+  - 规矩 3、BSM:576：「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；
+  - 文案按 JDP-07 question_fix。
+  测试：PassIncentiveSubmitterProdTests.nonPlatformCompanyStaffIsRefused、platformCompanyStaffAdminAndMasterMaySubmit、idempotencyReplayDoesNotBypassTheGate、dispatchedStaffIsRefused。
+  619-R2 改法：通票分账方案总览（settlementConfigDistributionScheme）与复核转正响应（settlementConfigActivateDistributionScheme）的各版加 incentive_submittable（当前登录人能否为该版提交短期经营激励，判法同上闸，按项目只判一次）。结算配置中心「通票分账方案」的激励按钮（提交短期经营激励申请、提交重审）按它置灰，悬停写同一句原因。
+  落地位置：DistributionSchemeService.SchemeVersion（新字段 incentiveSubmittable）、DistributionSchemeService.overview；页面组件 DistributionSchemePanel；FieldLabels 与 fieldLabels.ts 新键 incentive_submittable「可提交短期经营激励」；页面矩阵 ADM-STL-001 校验列。
+  依据：规矩 36（系统事先知道必被拒的先变灰，「不让人再点撞『无权』」）；改-14 同上。
+  测试：PassIncentiveSubmitterProdTests.overviewMarksIncentiveSubmittableForTheViewer、activationResponseMarksIncentiveSubmittableForTheActivator；DistributionSchemePanel.test.tsx「不是娱乐平台公司的人：激励按钮置灰，提示写明只能由娱乐平台公司的人员提交」「娱乐平台公司的人：激励按钮可点、不带置灰提示」。
+  本组增量：不新增操作、迁移、权限码。
+- 18DP 落地位置补记（第 512 条 512-R1，生效点与发起点超池闸）
+  改法与落地位置：
+  1. 迁移：本段新增 1 个迁移 V862__pass_pool_overflow_applications（超池审批申请头表 pass_pool_overflow_applications、逐票行表 pass_pool_overflow_lines）。change_type 闭集不含 distribution_scheme。
+  2. DistributionSchemeService 抽出静态 versionOn、firstSegment(jdbc, versionId)，effectiveVersionId 改为委托 versionOn。
+  3. PassPoolTrialService
+     - 新增 UnitPool 记录与 unitPools，取代 NegativePool 与 negativePools。
+     - 新增 incentiveExcessCent、approvedCapCent。批准额 = 当期已批短期经营激励该票每份超出，与已批超池审批该版×该票×该综合体最大超出取大；不设期限，已到期的激励期次不算。
+  4. PassPoolFloorGuard
+     - 一个保存点里同试负池与超池，试算日加上已通告方案生效营业日与已批激励到期营业日。负池优先。
+     - 新增 overflows（发起档）、requireWithinPool（生效档：409 PASS_POOL_OVERFLOW；最高权限本人直接生效，并经 record 自动记一份已批准申请，审计 settlement.config.pool_overflow.approved）。
+     - 另有 overflowText、overflowsOfConfigRow、approveDraft、archiveConfigRow、approveCatalogDraft。
+     - requireDraft、requireCatalogDraft 改为返回超池明细。
+  5. PassPoolFloorPort 增加 overflows、requireWithinPool 与 OverflowLine 记录。
+  6. 发起点（负池照拦，超池照存照送审，响应带 pool_overflow）
+     - SettlementConfigWriteService.saveChannelFee、saveComprehensiveServiceFee、savePassGiftCost 返回 PoolOverflowResult。
+     - SettlementConfigWriteService.saveInternalPriceItem 返回 InternalPriceItemSaved{item_code, pool_overflow}。
+     - TicketingController.publishTicketType 返回 PublishedTicketType（票种字段不变＋pool_overflow），明细取自 TicketTypeRuleVersionService.pendingPoolOverflow。
+     - 涉及的 operationId：settlementConfigUpsertChannelFee、settlementConfigUpsertComprehensiveServiceFee、settlementConfigUpsertPassGiftCost、settlementConfigUpsertInternalPriceItem、publishTicketType。
+  7. 生效点（共 7 处）
+     - SettlementConfigWriteService.activateDraft 走 approveDraft、archive 走 archiveConfigRow，这两个方法加了 @Transactional；activateCatalogDraft 走 approveCatalogDraft（复核转正、最高权限本人提交都经过它）。
+     - TicketTypeRuleVersionService.submit 的最高权限分支、decided 走 requireWithinPool。
+     - TicketingService 两处恢复在售走 requireWithinPool。
+     - 对应 operationId：settlementConfigActivateDraft、settlementConfigArchive、settlementConfigUpsertInternalPriceItem、publishTicketType、approveSupervisorReview、unarchiveTicketType、unarchiveTicketPriceRule。
+  8. 字典：FieldLabels 与 fieldLabels 新增 pool_overflow 等 7 键。
+  依据：
+  1. ENUM:52「确认第一段应分合计不超过该最低池金额的百分之百，试算不通过的配置无效、不得生效；超池的判定与审批一律在事前完成，结算环节不再设“超池待审批”」。
+  2. 规矩 62（2026-12-10，JDP-12）「改佣金、支付通路费、门票综合服务费、预估成本、内部结算价、票价、上架票种、恢复在售、改权益组成会超池时可提申请……有平台审批权限的人批了才生效……批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效」。
+  3. GC-Q1（2026-12-02）「这次都拦」：负池照旧拦，优先于超池报。
+  4. 2026-12-10 18DP 控制席判定：第 1 点（发起那一步就试超池，照样存草案、照样送审）、第 3 点（change_type 闭集去掉 distribution_scheme）、第 6 点（提示文字两种结尾）、第 8 点（批准数不设期限）。
+  测试名：
+  1. PassPoolOverflowGateProdTests
+     - raisedCommissionIsSavedWithPoolOverflowAndActivationIsRefused
+     - masterSelfActivationTakesEffectRecordsOneApprovalAndLaterChangesWithinItPass
+     - negativePoolIsReportedBeforeOverflow
+     - approvedAmountSticksToVersionTicketAndProjectWithoutTerm
+     - expiredIncentivePeriodNoLongerCountsTowardTheCap
+     - repricingIsSubmittedWithPoolOverflowAndFinalApprovalIsRefused
+     - masterRepricingTakesEffectAndRecordsOneApproval
+  2. PassPoolOverflowCommitJdbcTests.approvalRecordedForAMasterActivationRollsBackWhenTheEffectiveDateHasPassed
+- 512-R2 超池审批申请：提交、批准、驳回、撤回、列表。本组增量：5 个新操作，0 个迁移（V862 属 512-R1）。
+  【改动与落点】
+  - 新服务 PassPoolOverflowService：submit、decide、withdraw、list、find。
+  - 新类 PassPoolOverflowChanges：resolve、summary，管票务三类改动的提交闸、发起人、重放与改动内容。
+  - 收尾复核修复（判定第 2、4、5 点，规矩 19、48）：改动内容改由新类 PassPoolOverflowSummary.of 在落申请时拼好、写入 V862 新列 change_summary（PassPoolOverflowService.submit 与 PassPoolFloorGuard.requireWithinPool 最高权限自动记共用，PassPoolFloorGuard.record 加 summary 参数，find 只读这一列，版本生效、草案重存后不再变样）；list 带 change_type＋change_id 时，过得了提交同一道闸（pending，只核身份）的人看得到这笔改动的全部申请（canSubmit）；撤回「只能撤回待审」补用例并做过变异验证。测试 PassPoolOverflowGateProdTests.finalApproverSeesTheSubmittersPendingApplicationForTheChange、PassPoolOverflowProdTests.changeSummaryStaysAsSubmittedAfterTheDraftIsSavedAgain，并在 ruleVersionApplicationIsOpenToItsSubmitterAndCurrentApprover、drafterAppliesAtOnceAndAnotherApproverClearsTheActivation、rejectionNothingToApplyForAndMasterSubmission 补断言。
+  - SettlementConfigController 新增 5 个方法：
+    - submitPoolOverflowApplication → settlementConfigSubmitPoolOverflowApplication
+    - listPoolOverflowApplications → settlementConfigListPoolOverflowApplications
+    - approvePoolOverflowApplication → settlementConfigApprovePoolOverflowApplication
+    - rejectPoolOverflowApplication → settlementConfigRejectPoolOverflowApplication
+    - withdrawPoolOverflowApplication → settlementConfigWithdrawPoolOverflowApplication
+    - approve 与 reject 走 requireIncentiveApprover。
+  - SettlementConfigWriteRequests.PoolOverflowApplicationRequest；决定与撤回复用 RetroIncentiveDecisionRequest。
+  - 可见性调整：
+    - TicketTypeRuleVersionService：apply、find、VARIANT_NAMES、yuan 改为包内可见，新增 priceRuleText。
+    - SalesChannelFeeRetroRecalculator.channelName 改为包内可见。
+  - 字典：
+    - audit-labels.json：settlement.config.pool_overflow 的 submitted、rejected、withdrawn 与 submit_failed、approve_failed、reject_failed、withdraw_failed。
+    - FieldLabels 与 fieldLabels.ts：change_type_label、change_summary、initiated_by_name；FieldLabels 另补 initiated_by、lines。
+  【依据】
+  - 规矩 62：「方案生效后改配置会让通票第一段超池：照追溯激励开审批——……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」
+  - GC-Q2：「给追溯开一种激励审批：申请人填理由、列出多少张要贴多少，有平台审批权限的人批了……」
+  - 规矩 48：「送审的申请没批的能撤回：申请人自己撤回」。
+  - 规矩 31、BSM:576：自己不能批自己（最高权限除外）。规矩 19：相关的人看得到。规矩 40：写人「姓名（账号）」。
+  - 2026-12-10 18DP 控制席判定第 2 点：谁能提，照原改动发起或生效那一步的权限有其一即可，起草人可提，最高权限都能提，分账方案不收；撤回限提交人或最高权限；不拦重复提交（JDP2-34）；提交人与发起人都不能批。
+  - 判定第 5 点：后端写好中文改动内容；写到人的带姓名；不持 settlement.config.view 的只见本人提交或发起的。
+  【测试名】
+  - PassPoolOverflowProdTests：drafterAppliesAtOnceAndAnotherApproverClearsTheActivation、raisingBeyondTheApprovedAmountIsRefusedAndCanBeAppliedForAgain、rejectionNothingToApplyForAndMasterSubmission、internalPriceApplicationFollowsDrafterOrApproverScope。
+  - PassPoolOverflowGateProdTests：ruleVersionApplicationIsOpenToItsSubmitterAndCurrentApprover、unarchiveApplicationFollowsTheUnarchiveGate。
+- 512-R3（分账方案转正；第 512 条「平时改通路费率、佣金、预估成本时不试算会不会超池」中方案转正那一部分）
+  - 改法：
+    1. 凭已批首次短期经营激励转正时，今天逐票的每份超出额大于该笔激励试算的该票每份超出额，按试算不通过报 409 POOL_TRIAL_FAILED，消息逐票写「每份超出 X 元，超过已批激励 Y 元」（JDP-19 的出路）。页面见到试算不通过会重新出「提交短期经营激励申请」，再批一笔后取最近一笔即可转正。
+    2. 转正先在保存点里置已通告并定激励有效期，连同已排期的渠道费、门票综合服务费、赠送权益预估成本、内部结算价，在今天、各排期生效日、本版生效日、已通告方案生效日、每期激励到期日逐日再试，通过后再真正置已通告（JDP-17）。第一段超池且超过批准额的报 409 PASS_POOL_OVERFLOW，结尾「可调低第一段另起草案，或等该日的配置改动生效后再转正」；变负的报 409 PASS_POOL_NEGATIVE。
+    3. 按 2026-12-10 18DP 控制席判定第 3 点（JDP2-27、JDP2-29 改判），删掉设计里「最高权限本人转正、排期日超池直接生效并自动记 distribution_scheme 批准」那一支：最高权限与他人一样被拦，守卫对 distribution_scheme 不记批准。今天试算不通过又没有激励的，最高权限照旧报 POOL_TRIAL_FAILED，可本人提交并批准激励。
+  - 落地位置：
+    - DistributionSchemeService.activate：注入 PassPoolFloorPort，调 requireWithinPool，改动类型 distribution_scheme。
+    - DistributionSchemeService 的两个新私有方法：requireWithinIncentive（JDP-19 比较；取激励超出额经 PassPoolTrialService.incentiveExcessCent）、markNotified（两笔 UPDATE）。
+    - PassPoolFloorGuard.requireWithinPool：改动类型 SCHEME 一律 409，用结尾 SCHEME_ENDING。
+    - PassPoolFloorPort.requireWithinPool：注释同步。
+    - 契约：settlementConfigActivateDistributionScheme 说明补本条，新建完整的 x-failure-codes。
+    - 本组不新增操作和迁移（本段合计新增 5 个操作、1 个迁移，都在别的组）。
+  - 依据：
+    - ENUM:52「试算不通过的配置无效、不得生效」「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批」「超池的判定与审批一律在事前完成」。
+    - BSM:752「期限届满须重新提交审批，不得自动续期」「超池的判定与审批一律在事前完成」。
+    - 规矩 62「方案生效后改配置会让通票第一段超池：照追溯激励开审批……批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效」（分账方案本身超池不走这条，走带期限的激励）。
+    - JDP-17 question_fix「转前已有一笔已批准、还没生效的降池改动……排在之前的，等它生效后今天的试算就不通过了，再走现有激励申请；排在之后的要等到那天」。
+    - JDP2-27 question_fix「删去『最高权限本人转正的直接生效并自动记批准』，改为『最高权限也一样（同 JDP2-29：方案本身超池须有带期限的激励，直接生效会让第一段一直超池、没有期限）』」。
+    - 2026-12-10 18DP 控制席判定第 3、6 点。
+  - 测试（prod 档类 PassPoolOverflowGateProdTests）：schemeOverflowingOnAScheduledDayIsRefusedEvenForMaster、activationIsRefusedWhenTodaysExcessHasGrownBeyondTheApprovedIncentive、schemeWithinThePoolOnEveryScheduledDayIsActivated。
+  - 回归：PassIncentiveApplicationJdbcIntegrationTests、SettlementConfigMasterSelfApproval394Tests、SettlementDistributionSchemeJdbcIntegrationTests、PassIncentiveSubmitterProdTests 全绿。
+- 512-R4（第十八批 DP 段第 512 条，前端超池审批）
+  依据：2026-12-10 18DP 控制席判定。
+  - 第 1 点：保存草案或提交改价的响应带超池明细时，当场写「已照存，须先提交超池审批申请，批准后才能生效」并给入口。
+  - 第 2 点：起草人可提交；商户人员起草的内部结算价，入口置灰写「超池审批申请须由平台人员提交」；提交人和改动发起人的批准、驳回置灰写原因，最高权限除外。
+  - 第 3 点：distribution_scheme 不进改动类型。
+  - 第 4 点：申请块四种状态，以及草案行、规则版本行的状态文字。
+  - 第 5 点：审批列表每行的内容、逐票、理由、状态和三方「姓名（账号）」。
+  - 第 6 点：逐票文案格式，按日期排、最多 5 张、「等 N 张」。
+  另引规矩 62（「会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效……批准的超出额记下来，之后的改动不得再超过它」）、规矩 40「姓名（账号）」、规矩 48 送审没批的能撤回。
+  改动和位置：
+  1. 后端响应补改动编号（第 1 点「当场给入口」要用）：
+     - SettlementConfigWriteService.PoolOverflowResult 加 draftId，saveChannelFee、saveComprehensiveServiceFee、savePassGiftCost 返回它；SettlementConfigController 三个保存端点直接返回（operationId：settlementConfigUpsertChannelFee、settlementConfigUpsertComprehensiveServiceFee、settlementConfigUpsertPassGiftCost）。
+     - SettlementConfigWriteService.InternalPriceItemSaved 加 draftId（settlementConfigUpsertInternalPriceItem）。
+     - TicketingController.PublishedTicketType 加 pendingRuleVersionId；publishTicketType 按 TicketTypeRuleVersionService.findOpen 取 pending_review 的版本编号。
+     - 测试：PassPoolOverflowGateProdTests.raisedCommissionIsSavedWithPoolOverflowAndActivationIsRefused、PassPoolOverflowGateProdTests.repricingIsSubmittedWithPoolOverflowAndFinalApprovalIsRefused、InternalPriceEffectiveDateJdbcIntegrationTests.approvedVersionsWaitForTheirEffectiveDateAndTheLaterApprovalWinsOnTheSameDay。
+  2. 新组件 retro/PoolOverflowApply：PoolOverflowApply、PoolOverflowStatus、poolOverflowOf、poolOverflowSaved（第 1、4、6 点）。
+     - 收尾复核修复（第 4 点、规矩 62「批准的超出额记下来，之后的改动不得再超过它」）：「须再申请」按方案版本×票种×综合体逐票：发起处明细与 409 列出的票都是后端（PassPoolTrialService.approvedCapCent、UnitPool.overflow）比过、仍超过各自批准数的，已批准的一律逐票写后端给的已批与本次超出（发起处取明细行，被拦处由 poolOverflowOf 从 409 文案逐票取）并出提交框，只有 PoolOverflowApply 刚提交、当即批准的（最高权限提交）写「请重新操作一次」；页面不再拿已批申请按票名或编号重比（收尾复核独立核实补：会拿别的方案版本的行比，换版后成死路，JDP2-18）；PoolOverflowApply 提交或撤回成功后经 onChanged 让页面的刷新序号加一，三页原行的 PoolOverflowStatus 带 nonce 重读。测试为 SettlementConfigPage.test.tsx 新增 7 条（原「已批准」两例合为一条）、SupervisorReviewPage.test.tsx 新增 1 条。
+     - SettlementConfigPage 的 submitEdit、activate、archive 和草案队列；测试为 SettlementConfigPage.test.tsx「SettlementConfigPage 超池审批申请（第 512 条 512-R4）」6 条。
+     - InternalPriceCatalogPage 的 submitDraft、activate、草案行，商户人员入口置灰（第 2 点）；测试为「InternalPriceCatalogPage 超池审批申请（第 512 条 512-R4）」2 条。
+     - ArchivedContentPage.restore，对应 unarchiveTicketType、unarchiveTicketPriceRule；测试为「已存档内容页超池审批申请（第 512 条 512-R4）」。
+     - TicketingPoliciesPage 的 archiveCatalog、publishDraftTicket、publish、submitRuleVersion 和 rule-version-open-note；测试为「TicketingPoliciesPage 第 512 条恢复在售超池」「TicketingPoliciesPage 第 512 条规则版本超池」。
+     - SupervisorReviewPage.approveReview、ApprovalChainPage.decide（approveSupervisorReview）；测试为「SupervisorReviewPage 票种规则版本超池（第 512 条 512-R4）」「ApprovalChainPage 票种规则版本超池（第 512 条 512-R4）」。
+  3. 新组件 retro/PoolOverflowPanel，挂在 RetroApplicationsPanel（第 2、5、6 点）。测试为 SettlementConfigPage.retro.test.tsx「超池审批申请列表（第 512 条 512-R4）」2 条。
+  4. 结果区键名：fieldLabels.ts 的 FIELD_LABELS 和 FieldLabels.java 同口径补 draft_id、pending_rule_version_id、ticket_type、trial、prededuct_mode、ticket_gift_amount_cent、monthly_cap_amount_cent、variance_handling。门禁：verify-admin-result-labels。
+  5. 矩阵：full-admin-page-permission-field-matrix 六行（ADM-STL-001、ADM-STL-003、ADM-GOV-006、ADM-GOV-009、ADM-OPS-003、ADM-TKT-001）的 primary_apis、audit_events、validation_and_edge_cases 三列，按设计的 contract_docs 补齐。
+- 18DP 契约（K-contract；openapi-p0 的 yaml 与 json 同值就地改；本段新增 5 个操作、7 个 schema）：
+  1. 第 619 条 619-R1
+     - 改法：settlementConfigSubmitPassIncentive 说明里的「由结算配置管理人员代娱乐平台公司提交」改为只许本项目通票收入归属（all_pass_ticket）的娱乐平台公司人员提交；不在派驻期，仍须 settlement.config.manage＋平台域；平台管理员、最高权限照旧。不符 403 INCENTIVE_SUBMITTER_SCOPE「短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交」，先于幂等重放判；版本不存在的 404 DISTRIBUTION_SCHEME_NOT_FOUND 也先于幂等重放。
+     - 新建 x-failure-codes：VALIDATION_FAILED、PERMISSION_DENIED、PLATFORM_SCOPE_REQUIRED、DISTRIBUTION_SCHEME_NOT_FOUND、INCENTIVE_RENEWAL_NOT_APPLICABLE、INCENTIVE_EXPIRED、INCENTIVE_SUBMITTER_SCOPE。
+     - 落地位置：DistributionSchemeService.submitIncentive、incentiveSubmitterAllowed。
+     - 依据：改-14「按建议」；ENUM:52「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批」；规矩 57；规矩 3。
+  2. 619-R2
+     - 改法：settlementConfigDistributionScheme 说明补 versions[].incentive_submittable，页面据此置灰；settlementConfigActivateDistributionScheme 说明补「返回的版本含 incentive_submittable（按转正人取）」。
+     - 落地位置：DistributionSchemeService.SchemeVersion、overview。
+     - 依据：规矩 36。
+  3. 第 512 条 512-R1、512-R4（发起档）
+     - 改法：
+       - settlementConfigUpsertChannelFee、settlementConfigUpsertComprehensiveServiceFee、settlementConfigUpsertPassGiftCost：200 响应改为 data＝PoolOverflowResult（draft_id、pool_overflow）。
+       - settlementConfigUpsertInternalPriceItem：data 由条目编码字符串改为 InternalPriceItemSaved（item_code、draft_id、pool_overflow）。
+       - publishTicketType：data 改为 PublishedTicketType（票种原有各键＋pending_rule_version_id、pool_overflow）。
+       - 后两者 x-failure-codes 补 PASS_POOL_NEGATIVE。
+       - 新 schema PoolOverflowLine。
+       - 说明统一写：负池照旧 409；超池照存、照送审；页面提示「已照存，须先提交超池审批申请，批准后才能生效」；最高权限本人提交即生效的超池直接生效，自动记一份已批准申请，不报 PASS_POOL_OVERFLOW。
+     - 落地位置：SettlementConfigWriteService.PoolOverflowResult、InternalPriceItemSaved；TicketingController.PublishedTicketType；TicketTypeRuleVersionService.pendingPoolOverflow；PassPoolFloorGuard.requireDraft、requireCatalogDraft、overflows。
+     - 依据：规矩 62；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1、6 点。
+  4. 512-R1（生效档）
+     - 改法：
+       - settlementConfigActivateDraft、approveSupervisorReview、unarchiveTicketType、unarchiveTicketPriceRule 的 x-failure-codes 追加 PASS_POOL_NEGATIVE、PASS_POOL_OVERFLOW。
+       - settlementConfigArchive 新建完整清单：VALIDATION_FAILED、PERMISSION_DENIED、PLATFORM_SCOPE_REQUIRED、UNSUPPORTED_ARCHIVE、DEFAULT_SEED_NOT_ARCHIVABLE、SELF_ACTIVATION_FORBIDDEN、CONFIG_NOT_ARCHIVABLE、PASS_POOL_NEGATIVE、PASS_POOL_OVERFLOW。
+       - 五处说明补：逐日试超池；超过批准额 409 PASS_POOL_OVERFLOW，批准额为当期已批短期经营激励与已批超池审批取大、不设期限，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」；各写可提交申请的 change_type 与 change_id；最高权限本人直接生效，同一事务自动记批准（settlement.config.pool_overflow.approved）。
+     - 落地位置：PassPoolFloorGuard.requireWithinPool、approveDraft、archiveConfigRow、approveCatalogDraft；SettlementConfigWriteService.activateDraft、archive；TicketTypeRuleVersionService.decided（按现码改正：票种规则版本的生效档在复核单批准回写 decided 里，原写 approve）；TicketingService 取消存档两处。
+     - 依据：规矩 62；GC-Q1；ENUM:52。
+  5. 512-R2
+     - 改法：
+       - 新增 5 个操作：
+         - settlementConfigListPoolOverflowApplications：authenticated；持 settlement.config.view＋平台域的按范围列，其余只列本人提交或发起的；收尾复核修复：带 change_type、change_id 时能为这笔改动提交申请的人另看得到这笔改动的全部申请，change_summary 落申请时写入、不随之后的现数据变。
+         - settlementConfigSubmitPoolOverflowApplication：请求体 PoolOverflowApplicationRequest，没有金额字段；x-idempotency-required；说明写清各类型谁能提，起草人也能提。
+         - settlementConfigApprovePoolOverflowApplication、settlementConfigRejectPoolOverflowApplication：settlement.bill.special_approve；提交人与改动发起人都不能批，最高权限除外。
+         - settlementConfigWithdrawPoolOverflowApplication：提交人本人或最高权限，403 POOL_OVERFLOW_SUBMITTER_ONLY。
+       - 新 schema PoolOverflowApplicationRequest、PoolOverflowApplication、PoolOverflowApplicationLine。
+       - 审计事件 settlement.config.pool_overflow.submitted、approved、rejected、withdrawn 及对应失败事件。
+     - 落地位置：SettlementConfigController 五个端点；PassPoolOverflowService.submit、decide、withdraw、list、find；PassPoolOverflowChanges.resolve、summary。
+     - 依据：规矩 62「照追溯激励开审批……有平台审批权限的人批了才生效」；GC-Q2；规矩 19、31、40、48；控制席判定第 2、5 点。
+  6. 512-R3
+     - 改法：settlementConfigActivateDistributionScheme 说明补三点：凭已批首次激励转正时超出已批激励按 409 POOL_TRIAL_FAILED；转正连同排期配置逐日再试，超池 409 PASS_POOL_OVERFLOW（结尾「可调低第一段另起草案，或等该日的配置改动生效后再转正」）、变负 409 PASS_POOL_NEGATIVE；最高权限也拦，不自动记批准。新建 x-failure-codes：PERMISSION_DENIED、PLATFORM_SCOPE_REQUIRED、DRAFT_NOT_ACTIVATABLE、SELF_ACTIVATION_FORBIDDEN、VALIDATION_FAILED、POOL_TRIAL_FAILED、PASS_POOL_OVERFLOW、PASS_POOL_NEGATIVE。
+     - 落地位置：DistributionSchemeService.activate、requireWithinIncentive、markNotified；PassPoolFloorGuard.requireWithinPool（改动类型 distribution_scheme）。
+     - 依据：ENUM:52；BSM:752「期限届满须重新提交审批，不得自动续期」；控制席判定第 3、6 点。
+  7. 核对：yaml 与 json 全文深比较一致；verify:openapi、verify:openapi-examples、verify:client-routes、verify:client-openapi、verify:client-payload --strict、verify:audit-labels、verify-admin-result-labels 绿。
+- 18DP 汇合（J 组）：
+  - e2e 只改假后端：tests/e2e/support/mock-api.ts 里发布票种（publishTicketType）的响应对齐 PublishedTicketType 新增的两个必填键，pending_rule_version_id 为空、pool_overflow 为空数组（直接上架即此形状）。full-admin-mvp ADM-MVP-03 的步骤与断言不变。
+  - 其余不用改：结算配置中心巡检多发的 settlementConfigListPoolOverflowApplications 由假后端默认空数组接住，PoolOverflowPanel 显示空表，PoolOverflowStatus 不显示。
+  - 视觉基线四张都不是本段改动的页面，没有重拍。
+  - 门禁：
+    - 后端全量 --fresh 0 红。北京 23 点时段前提跳过的 4 个类，00:01 后定向补跑全绿。
+    - 前端 typecheck 与 vitest 全绿；客人三个工作区单测、安卓员工端 gradle test、android-app 编译全绿。
+    - 后台五份 e2e（chromium）全过。
+    - 四份生成物重生成后 verify:p0-contract 全绿，yaml 与 json 深比较一致，git diff --check 干净。
+  - 本段增量：新增 5 个操作（settlementConfigListPoolOverflowApplications、settlementConfigSubmitPoolOverflowApplication、settlementConfigApprovePoolOverflowApplication、settlementConfigRejectPoolOverflowApplication、settlementConfigWithdrawPoolOverflowApplication）、1 个迁移（V862 超池审批申请两表）。
+- 18DP 落地位置补记（D-docs，文档组）：按 A-619、B-512R1、C-512R2、D-512R3、E-512R4、K-contract 的「文档要点」与现码，把现状句就地改成实情，不新增业务规则；本段新增 5 个操作、1 个迁移（V862）。
+  ① 通票权益结算重构 PRD（docs/settlement-rebuild-prd-v1.0.md；升一版，§16 变更日志加一行）
+  - §5.0 落地记录「试算闸位置」
+    - 512-R1：「草案保存不拦；……事后变动不重新试算」改为：渠道费、门票综合服务费、赠送权益预估成本、内部结算价、票价、上架、权益组成与恢复在售的事后变动，在负池之外另判第一段超池。保存草案、提交改价那一步照存、照送审，并带回逐票明细；复核转正、终审批准、恢复在售、下线那一步超过批准额的，409 PASS_POOL_OVERFLOW；最高权限本人改动直接生效，并自动记一份已批准申请。
+    - 512-R3：分账方案转正（DistributionSchemeService.activate）。凭已批首次激励转正时，这次试出的超出大于该笔激励试算的（PassPoolTrialService.incentiveExcessCent），按试算不通过 409 POOL_TRIAL_FAILED，可再提交激励，获批后取最近批准的一笔转正。试算通过后，转正先在保存点里置已通告，连同已排期的配置，在今天、各排期生效日、本版生效营业日、已通告方案生效营业日、每期激励到期营业日逐日再试（PassPoolFloorPort.requireWithinPool，改动类型 distribution_scheme），超池 409 PASS_POOL_OVERFLOW，变负 409 PASS_POOL_NEGATIVE。最高权限也拦，不自动记批准，也不收超池审批申请。
+  - 「短期经营激励」（619-R1、619-R2）：「由结算配置管理人员代娱乐平台公司提交」改为：由本项目通票收入归属的娱乐平台公司人员提交，派驻期内的人员不能提交，平台管理员、最高权限照旧。不放行的 403 INCENTIVE_SUBMITTER_SCOPE，先于幂等重放判（DistributionSchemeService.submitIncentive）。总览各版与转正响应带 incentive_submittable（settlementConfigDistributionScheme、settlementConfigActivateDistributionScheme），DistributionSchemePanel 据此把激励与重审按钮置灰，并写「短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交」。
+  - 「结算」：补上第一段超池须在事前经短期经营激励或超池审批；结算对超出部分照旧单列 pool_overflow_cent，过账拆为 platform_incentive_subsidy 由娱乐平台公司承担，结算环节不设审批。
+  - §9「通票可分配池不得为负」一条改为「不得为负与第一段超池」，分两档：
+    - 试算与批准额：PassPoolTrialService.negativePools 改为 unitPools。试算日加了已通告方案的生效营业日与已批激励的到期营业日。批准额按 PassPoolTrialService.approvedCapCent 取：方案版本×票种×综合体，当期已批激励与已批超池审批取大，不设期限，当初那笔改动作废仍算。
+    - 发起档（PassPoolFloorPort.overflows；PassPoolFloorGuard.requireDraft、requireCatalogDraft；TicketTypeRuleVersionService.pendingPoolOverflow）：settlementConfigUpsertChannelFee、settlementConfigUpsertComprehensiveServiceFee、settlementConfigUpsertPassGiftCost、他人提交的 settlementConfigUpsertInternalPriceItem、非最高权限提交的 publishTicketType。负池 409；超池照存，响应带 pool_overflow，另带 draft_id、item_code 或 pending_rule_version_id。
+    - 生效档（PassPoolFloorPort.requireWithinPool；PassPoolFloorGuard.approveDraft、approveCatalogDraft、archiveConfigRow、record）：settlementConfigActivateDraft、settlementConfigArchive、approveSupervisorReview、unarchiveTicketType、unarchiveTicketPriceRule。超池 409 PASS_POOL_OVERFLOW；最高权限本人直接生效，并自动记一份已批准申请，留痕 settlement.config.pool_overflow.approved（master_self_initiated）。最高权限本人提交即生效的 settlementConfigUpsertInternalPriceItem 与 publishTicketType 也走这一档，只会自动记批准、不报 409。SettlementConfigWriteService.activateDraft、archive 加了事务。
+  - §9 新增「超池审批」实现现状（512-R2、512-R4）：
+    - 表：pass_pool_overflow_applications、pass_pool_overflow_lines（V862），改动类型 8 个，不含 distribution_scheme。
+    - 服务：PassPoolOverflowService（submit、decide、withdraw、list）、PassPoolOverflowChanges（resolve、summary）。
+    - 接口：settlementConfigSubmitPoolOverflowApplication、settlementConfigListPoolOverflowApplications、settlementConfigApprovePoolOverflowApplication、settlementConfigRejectPoolOverflowApplication、settlementConfigWithdrawPoolOverflowApplication。
+    - 谁能提：与原改动发起或生效那一步同闸，配置类起草人也能提，最高权限提交的直接批准。
+    - 谁能批：须 settlement.bill.special_approve 且能看全部项目；提交人与发起人不能批（403 SELF_ACTIVATION_FORBIDDEN，最高权限除外）。批准后须重做原动作。
+    - 撤回：提交人或最高权限（POOL_OVERFLOW_SUBMITTER_ONLY）。
+    - 列表：可见范围，以及后端写好的改动内容。
+    - 页面：各页状态、商户置灰、行状态、审批列表。
+    - 响应形状：schema PoolOverflowResult、InternalPriceItemSaved（item_code 改读 data.item_code）；publishTicketType 另带 pending_rule_version_id 与 pool_overflow。
+  - 依据：
+    - 规矩 62「方案生效后改配置会让通票第一段超池：照追溯激励开审批……有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」
+    - GC-Q1「这次都拦……会让通票池变负的不让改」；GC-Q2「给追溯开一种激励审批……贴的钱由娱乐平台公司出」
+    - 改-14「按建议」（短期经营激励只许娱乐平台公司的人提交）
+    - ENUM:52「试算不通过的配置无效、不得生效」「超池的判定与审批一律在事前完成」「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批」
+    - BSM:752「期限届满须重新提交审批，不得自动续期。」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」
+    - 规矩 3、19、31、36、40、48、57；2026-12-10 18DP 控制席判定第 1～8 点。
+  ② 页面矩阵 docs/full-admin-page-permission-field-matrix-v0.1.csv：不扩表，按现码补了两行的校验列。
+    - ADM-STL-003：保存草案时当场给超池提示与入口，商户人员的入口置灰并写「超池审批申请须由平台人员提交」；草案行写超池审批状态与提交人。
+    - ADM-TKT-001：提交上架或改动时当场给提示与入口；待审的票种规则版本行写超池审批状态与提交人。
+    - 其余 4 行已由 A、E 段改好。
+  ③ 不改：
+    - finance-settlement-product-prd §3A 三条超池句是 HTML 规则复述，仍然成立。
+    - 票务 PRD 没有池闸现状句。
+    - ticketing-entitlement-settlement-breakdown 是 HTML 复述。
+    - dividend-engine-prd「超池待特批 draft」是第 75 条遗留，不属本段。
+    - 本 PRD §5.1 第 75 条落地记录、§9 权限码沿革句、§14.2 S9 行仍然成立。
+    - 其余 grep 命中都是历史记录、台账、覆盖表或生成物。
+  对应测试（各实现段写的，本组不新增）：
+  - PassIncentiveSubmitterProdTests：nonPlatformCompanyStaffIsRefused、platformCompanyStaffAdminAndMasterMaySubmit、idempotencyReplayDoesNotBypassTheGate、dispatchedStaffIsRefused、overviewMarksIncentiveSubmittableForTheViewer、activationResponseMarksIncentiveSubmittableForTheActivator
+  - PassPoolOverflowGateProdTests：raisedCommissionIsSavedWithPoolOverflowAndActivationIsRefused、masterSelfActivationTakesEffectRecordsOneApprovalAndLaterChangesWithinItPass、negativePoolIsReportedBeforeOverflow、approvedAmountSticksToVersionTicketAndProjectWithoutTerm、expiredIncentivePeriodNoLongerCountsTowardTheCap、repricingIsSubmittedWithPoolOverflowAndFinalApprovalIsRefused、masterRepricingTakesEffectAndRecordsOneApproval、ruleVersionApplicationIsOpenToItsSubmitterAndCurrentApprover、unarchiveApplicationFollowsTheUnarchiveGate、schemeOverflowingOnAScheduledDayIsRefusedEvenForMaster、activationIsRefusedWhenTodaysExcessHasGrownBeyondTheApprovedIncentive、schemeWithinThePoolOnEveryScheduledDayIsActivated
+  - PassPoolOverflowProdTests：drafterAppliesAtOnceAndAnotherApproverClearsTheActivation、raisingBeyondTheApprovedAmountIsRefusedAndCanBeAppliedForAgain、rejectionNothingToApplyForAndMasterSubmission、internalPriceApplicationFollowsDrafterOrApproverScope
+  - PassPoolOverflowCommitJdbcTests：approvalRecordedForAMasterActivationRollsBackWhenTheEffectiveDateHasPassed
+  - 前端：DistributionSchemePanel.test.tsx 两条（激励按钮置灰与可点）；SettlementConfigPage.test.tsx「SettlementConfigPage 超池审批申请（第 512 条 512-R4）」；SettlementConfigPage.retro.test.tsx「超池审批申请列表（第 512 条 512-R4）」；InternalPriceCatalogPage、ArchivedContentPage、SupervisorReviewPage、ApprovalChainPage、TicketingPoliciesPage.templateArchive、TicketingPoliciesPage.ruleversions 各自的超池用例
+  校验：verify-full-admin-page-matrix 通过，git diff --check 为 0。
+- 18DP 复核（2026-12-10～12-15）：实现完成后另派收尾六视角复核（短期经营激励提交闸、改配置超池试算与生效点闸、超池审批申请、前端、测试质量、依据文档范围与安全），每条意见派反驳人核实；修复后另派独立核实人逐条核对修法与同根，第二轮无问题。
+  - 收尾复核意见 9 条，反驳不倒 6 条（其中两条同根，实为 5 处）、驳回 3 条（门票综合服务费与内部结算价两个保存入口没单写「超池照存」后端用例：与已测入口同形，属假想漏检；批准额跨期次与原改动作废仍算没单写用例：由 approvedCapCent 查询结构决定，已有异草案用例；提交回滚用例只有反向断言：夹具每次都真超池，不会空验），无待裁。
+  - 成立的 5 处已修：改动内容改为落申请时快照（V862 加 change_summary，PassPoolOverflowSummary.of 供提交与最高权限自动记共用）；能为这笔改动提交申请的人按改动过滤看得到别人提交的待审申请（canSubmit）；「须再申请」逐票照后端给的已批与本次超出写；原行超池审批状态在同页提交或撤回后刷新（onChanged）；撤回「只能撤回待审」补批准后、驳回后两条用例，并做变异验证（在工作树原文件上临时去掉判断跑出 2 红后原样恢复，sha256 前后一致）。独立核实另指出同根漏一处（逐票比时没分方案版本，换版后仍成「请重新操作一次」死路），改为页面不再自行重比、一律取后端逐票数后第二轮核实通过。
+  - 门禁（2026-12-10～12-15 修复后在 de12770d 基线上全量重跑）：后端先删 target 再 --fresh 全量 8369 条 0 红、迁到 V862，本段 14 个测试类另跑一次 139 条全过；前端根 typecheck 0 错、apps/web vitest 2511 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 33 条全过；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；OpenAPI 1470→1475 个操作；git diff --check 干净。
+  - 业务判断：第二版 36 个，唯一要问的 JDP-12 由操作员 2026-12-10 弹窗选「照追溯开审批」（规矩 62），其余按 HTML、裁决与已答原则推出，列给操作员过目（b140-audit/derived-dp-20261210.md）；设计与判断旁见另登记第 712～715 条（并入第 37、43、43、34 段）。
+- 18DP 合并前变基（2026-12-15）：本段自 de12770d 变基到 origin/main de12770d；合并时 OpenAPI 共 1475 个操作（主干 1470）、info.version V1.44、决策台账 V1.76，Flyway 最新 V862（共 663 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DP 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 d7b6caef 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8369 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2390；TicketingService.java 行数由 1456 改为 1458，其余被核文件行数无变化；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-15 06:01 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

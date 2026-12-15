@@ -12,8 +12,9 @@ import type { AdminPageProps } from "../types";
 import { cnDate } from "../components/RowDetailDrawer";
 import { withBase } from "../../basePath";
 import { RetroApplicationSummary } from "./retro/RetroApplicationSummary";
+import { PoolOverflowApply, poolOverflowOf, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 // M087-A-02（PGM-1.7.1「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全……逐级审批」「任一节点驳回则整单退回起草人」
 // 「主线与各条平行线全部通过……才生效」）：审批链与节点裁决页——查看某复核单的主线/平行线节点，逐节点通过、驳回或转交；
@@ -176,7 +177,7 @@ function makeResult(action: string, request: Record<string, unknown>, result: un
   return `复核单 ${reviewId} 审批链已重生成，共 ${count} 个节点`;
 }
 
-export function ApprovalChainPage({ api, setActionResult, setGlobalError, effectivePermissions, focusObjectId, reportViewedObjects }: AdminPageProps) {
+export function ApprovalChainPage({ api, user, setActionResult, setGlobalError, effectivePermissions, focusObjectId, reportViewedObjects }: AdminPageProps) {
   const [pendingRows, setPendingRows] = React.useState<PendingRow[]>([]);
   // 第 23 条 23-R5：敏感页这一次看到的对象（PGM:687「哪个客人、哪个商户、哪些单据」）。
   React.useEffect(() => reportViewedObjects?.("supervisor_review", pendingRows.map((row) => ({ id: row.decision.reviewId }))),
@@ -188,6 +189,8 @@ export function ApprovalChainPage({ api, setActionResult, setGlobalError, effect
   const [forwardTarget, setForwardTarget] = React.useState("");
   const [original, setOriginal] = React.useState<PendingRow["decision"] | null>(null);
   const [originalError, setOriginalError] = React.useState<string | null>(null);
+  // 第十八批 DP 段第 512 条 512-R4（2026-12-10 18DP 控制席判定第 1、4 点）：发起处响应带超池明细、生效那一步 409 PASS_POOL_OVERFLOW 时当场给「提交超池审批申请」。
+  const [overflow, setOverflow] = React.useState<PoolOverflowTarget | null>(null);
   // 第 23 条复核：显示采购价等内容的是读到的复核单原件，已终结、不在待审列表里的也报为这一次看到的对象。
   React.useEffect(() => { if (original) reportViewedObjects?.("supervisor_review", [{ id: original.reviewId }]); }, [original, reportViewedObjects]);
   const selectedReview = original?.reviewId === reviewId ? original : null;
@@ -262,10 +265,15 @@ export function ApprovalChainPage({ api, setActionResult, setGlobalError, effect
       decision,
       comment: comment.trim(),
     };
+    const object = selectedReview;
+    setOverflow(null);
     await runAction(decision === "approved" ? "chain_node_approved" : "chain_node_rejected", request, () =>
       api.post(`/api/v1/platform/supervisor-review/${encodeURIComponent(reviewId)}/approve`, {
         idempotencyKey: request.idempotencyKey, operatorNote: request.operatorNote, evidenceAttachmentIds: request.evidenceAttachmentIds,
         decision: request.decision, comment: request.comment,
+      }).catch((e: unknown) => {
+        if (object?.objectType === "ticket_type_rule_version" && object.objectId) setOverflow(poolOverflowOf(e, "ticket_rule_version", object.objectId));
+        throw e;
       }));
   }
 
@@ -374,6 +382,8 @@ export function ApprovalChainPage({ api, setActionResult, setGlobalError, effect
           <PermissionButton permissionsState={effectivePermissions} permissions={[APPROVE_PERMISSION]} disabled={busyAction !== "" || !reviewId} data-testid="approval-chain-forward" onClick={() => void forwardNode()}>{TEXT.forward}</PermissionButton>
         </div>
         {formError ? <div data-testid="approval-chain-error" className="admin-inline-error">{formError}</div> : null}
+        {overflow ? <PoolOverflowApply api={api} effectivePermissions={effectivePermissions} user={user} target={overflow}
+          permissions={[APPROVE_PERMISSION]} /> : null}
       </AdminDataState>
     </section>
   );

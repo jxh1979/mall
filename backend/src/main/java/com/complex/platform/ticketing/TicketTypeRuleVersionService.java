@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -63,7 +63,7 @@ public class TicketTypeRuleVersionService {
     private static final TypeReference<List<TicketTypeRuleVersionView.PriceRule>> PRICE_RULES = new TypeReference<>() { };
     private static final TypeReference<List<TicketTypeRuleVersionView.DynamicPricingRule>> DYNAMIC_RULES = new TypeReference<>() { };
     /** 复核单摘要用的人群中文名（PGM:287「界面全中文」；同后台票务策略页派生价人群）。 */
-    private static final Map<String, String> VARIANT_NAMES = Map.of("member", "会员价", "new_customer", "新人价", "student", "学生价",
+    static final Map<String, String> VARIANT_NAMES = Map.of("member", "会员价", "new_customer", "新人价", "student", "学生价",
             "group", "团体价", "channel", "渠道价");
     /** 复核单摘要用的销售渠道中文名（动态价渠道取值同 TicketPricingService.SALES_CHANNELS，空为全部渠道）。 */
     private static final Map<String, String> CHANNEL_NAMES = Map.of("admin", "后台", "kiosk", "触摸屏一体机", "miniapp", "小程序",
@@ -146,7 +146,14 @@ public class TicketTypeRuleVersionService {
         String id = writeOpen(ticketType.id(), snapshot, "pending_review", reason);
         TicketTypeRuleVersionView version = find(id);
         if (poolFloor != null) {
-            poolFloor.requireNonNegative(null, ticketType.id(), () -> apply(ticketType.id(), version, Instant.now()));
+            // 第十八批 DP 段第 512 条 512-R1（JDP2-21）：最高权限本人提交即生效，按生效档试（超池直接生效并自动记一份已批准申请）；他人提交只试负池，
+            //   超池明细由 pendingPoolOverflow 随提交响应带回（2026-12-10 18DP 控制席判定第 1 点：照样送审）。
+            Runnable change = () -> apply(ticketType.id(), version, Instant.now());
+            if (master) {
+                poolFloor.requireWithinPool("ticket_rule_version", id, null, ticketType.id(), change);
+            } else {
+                poolFloor.requireNonNegative(null, ticketType.id(), change);
+            }
         }
         if (master) {
             // 不建复核单：此前被驳回、退回草稿时保留的复核单号一并清空，最高权限本人提交即生效的版本 review_id 为空。
@@ -215,17 +222,32 @@ public class TicketTypeRuleVersionService {
         }
         if (poolFloor != null) {
             // 提交到批准之间配置可能已批：批准前再试一次，不过 409、复核单不批、版本仍待审。
-            poolFloor.requireNonNegative(null, ticketTypeId, () -> apply(ticketTypeId, version, now));
+            // 第十八批 DP 段第 512 条 512-R1：按生效档试——超池且超过批准额 409 PASS_POOL_OVERFLOW；裁决人是最高权限本人的直接生效并自动记一份已批准申请。
+            poolFloor.requireWithinPool("ticket_rule_version", version.id(), null, ticketTypeId, () -> apply(ticketTypeId, version, now));
         }
         apply(ticketTypeId, version, now);
         audit.recordSuccess("ticket_type.rule_version.approved", APPROVE_PERMISSION, OBJECT_TYPE, version.id(), null, null, trail);
     }
 
     /**
+     * 第十八批 DP 段第 512 条 512-R1（2026-12-10 18DP 控制席判定第 1 点「超池的照样存草案、照样送审，响应里带逐票超池明细」）：该票种待审版本若此刻
+     * 套回现表，按生效档试出的超池且超过批准额的逐票明细（负池照报 409）；没有待审版本（只存了草稿版、最高权限本人提交即生效）为空表。
+     */
+    @Transactional
+    public List<PassPoolFloorPort.OverflowLine> pendingPoolOverflow(String ticketTypeId) {
+        if (poolFloor == null) {
+            return List.of();
+        }
+        return findOpen(ticketTypeId).filter(open -> "pending_review".equals(open.status()))
+                .map(open -> poolFloor.overflows(null, ticketTypeId, () -> apply(ticketTypeId, open, Instant.now())))
+                .orElse(List.of());
+    }
+
+    /**
      * 本版生效并套回现表（同一事务、票种行已锁）：三档价、折扣、上架、补插现表没有的绑定、最低赠酒杯数；297-R1 另把版本里现表没有的派生价写入现表
      * （已删派生价为软删、行仍在，不会被补回）、把版本里仍是草稿的动态价置已发布。
      */
-    private void apply(String ticketTypeId, TicketTypeRuleVersionView version, Instant now) {
+    void apply(String ticketTypeId, TicketTypeRuleVersionView version, Instant now) {
         Timestamp at = Timestamp.from(now);
         // 部分唯一索引不可延迟：先把原生效版降为已被取代，再把本版升为生效。
         jdbc.update("UPDATE ticket_type_rule_versions SET status = 'superseded', updated_at = ? WHERE ticket_type_id = ? AND status = 'effective'",
@@ -354,12 +376,7 @@ public class TicketTypeRuleVersionService {
             }
         }
         for (TicketTypeRuleVersionView.PriceRule r : v.priceRules()) {
-            text.append("\n派生价：").append(VARIANT_NAMES.getOrDefault(r.variantType(), r.variantType())).append(" · ")
-                    .append("fixed_price".equals(r.priceMode())
-                            ? "固定价 平日 " + yuan(r.weekdayPriceCent()) + "，周末 " + yuan(r.weekendPriceCent()) + "，节假日 " + yuan(r.holidayPriceCent())
-                            : "amount_delta".equals(r.priceMode()) // 第十八批 AW 段 338-R1
-                            ? "按基础价" + (r.adjustmentAmountCent() < 0 ? "减 " : "加 ") + yuan(Math.abs(r.adjustmentAmountCent()))
-                            : "按基础价 " + r.discountRate().stripTrailingZeros().toPlainString() + "%");
+            text.append("\n派生价：").append(priceRuleText(r));
         }
         for (TicketTypeRuleVersionView.DynamicPricingRule r : v.dynamicPricingRules()) {
             text.append("\n动态价：").append(r.ruleName()).append(" · ").append(r.effectiveFrom()).append("～").append(r.effectiveTo())
@@ -382,6 +399,16 @@ public class TicketTypeRuleVersionService {
                 : v.minGiftCups() + " 杯（下限 " + v.minGiftCupsLower() + "，上限 " + v.minGiftCupsUpper() + "）").toString();
     }
 
+    /** 派生价一句「会员价 · 固定价 平日 x 元，周末 x 元，节假日 x 元」；复核单摘要与第十八批 DP 段第 512 条 512-R2 超池审批申请的改动内容共用。 */
+    static String priceRuleText(TicketTypeRuleVersionView.PriceRule r) {
+        return VARIANT_NAMES.getOrDefault(r.variantType(), r.variantType()) + " · "
+                + ("fixed_price".equals(r.priceMode())
+                ? "固定价 平日 " + yuan(r.weekdayPriceCent()) + "，周末 " + yuan(r.weekendPriceCent()) + "，节假日 " + yuan(r.holidayPriceCent())
+                : "amount_delta".equals(r.priceMode()) // 第十八批 AW 段 338-R1
+                ? "按基础价" + (r.adjustmentAmountCent() < 0 ? "减 " : "加 ") + yuan(Math.abs(r.adjustmentAmountCent()))
+                : "按基础价 " + r.discountRate().stripTrailingZeros().toPlainString() + "%");
+    }
+
     /** 动态价调整：按比例写「加价/减价 x%」，按固定额写「加价/减价 x 元」，按固定价写「固定价 x 元」（第十八批 AW 段 338-R2）。 */
     private static String adjustment(TicketTypeRuleVersionView.DynamicPricingRule r) {
         if ("fixed_price".equals(r.adjustmentType())) {
@@ -395,11 +422,11 @@ public class TicketTypeRuleVersionService {
         return (rate.signum() < 0 ? "减价 " : "加价 ") + rate.abs().stripTrailingZeros().toPlainString() + "%";
     }
 
-    private static String yuan(Long cent) {
+    static String yuan(Long cent) {
         return cent == null ? "未填" : BigDecimal.valueOf(cent).movePointLeft(2).toPlainString() + " 元";
     }
 
-    private TicketTypeRuleVersionView find(String id) {
+    TicketTypeRuleVersionView find(String id) {
         return jdbc.query("SELECT * FROM ticket_type_rule_versions WHERE id = ?", this::map, id).getFirst();
     }
 

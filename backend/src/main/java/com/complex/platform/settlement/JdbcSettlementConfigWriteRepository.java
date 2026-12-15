@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -76,6 +76,11 @@ public class JdbcSettlementConfigWriteRepository {
         /** 白名单表名(供 V340 软删/审计取表名;非用户输入)。 */
         public String table() {
             return table;
+        }
+
+        /** 转正端点用的配置类型（下划线）；第十八批 DP 段第 512 条 512-R1 另作超池审批申请的改动类型。 */
+        public String configType() {
+            return configType;
         }
 
         /** 转正泛化端点 configType(下划线)→ 白名单枚举;未知→400(不含 giveaway)。 */

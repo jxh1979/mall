@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.66
+// 文件版本：V0.67
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -395,9 +395,33 @@ public final class FieldLabels {
         p("special_approval_term_min_value", "有效期上限参数的下限");
         p("special_approval_term_max_value", "有效期上限参数的上限");
         p("incentive_applications", "短期经营激励申请");
+        p("incentive_submittable", "可提交短期经营激励"); // 第十八批 DP 段第 619 条 619-R2
         p("term_value", "激励期限");
         p("term_unit", "激励期限单位");
         p("max_excess_cent", "最大超出额");
+        // 第十八批 DP 段第 512 条 512-R1：保存草案、提交改价响应里的逐票超池明细。
+        p("pool_overflow", "超池明细");
+        p("lowest_price_cent", "最低实付价");
+        p("first_segment_cent", "第一段应分合计");
+        p("pool_cent", "可分配池");
+        p("excess_cent", "每份超出额");
+        p("approved_excess_cent", "已批超出额");
+        p("from_date", "起始日期");
+        // 第十八批 DP 段第 512 条 512-R2：超池审批申请（改动内容由后端写好、写到人的带姓名）。
+        p("change_type_label", "变更类型名称");
+        p("change_summary", "改动内容");
+        p("initiated_by", "发起人");
+        p("initiated_by_name", "发起人姓名");
+        p("lines", "明细行");
+        // 第十八批 DP 段第 512 条 512-R4：草案编号、待审版本编号，连同 512-R1、512-R2 响应里的票种、试算与赠送权益预估成本整行列。
+        p("draft_id", "草案编号");
+        p("pending_rule_version_id", "待审版本编号");
+        p("ticket_type", "票种");
+        p("trial", "试算");
+        p("prededuct_mode", "预扣方式");
+        p("ticket_gift_amount_cent", "赠送整额");
+        p("monthly_cap_amount_cent", "每月封顶金额");
+        p("variance_handling", "差额处理规则");
         p("trial_result", "逐票种试算结果");
         p("subsidy_cent", "要贴金额");
         p("ticket_count", "票数");

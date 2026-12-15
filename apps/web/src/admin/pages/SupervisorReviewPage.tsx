@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 import React from "react";
 import { withBase } from "../../basePath";
 import { formatReviewValue } from "../i18n/reviewLabels";
@@ -12,6 +12,7 @@ import type { AdminPageProps, SupervisorReviewPolicyRow } from "../types";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { ManualBackfillPolicySection } from "./ManualBackfillPolicySection";
 import { RetroApplicationSummary } from "./retro/RetroApplicationSummary";
+import { PoolOverflowApply, poolOverflowOf, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 
 const TEXT = {
   title: "主管复核与违规阻断",
@@ -141,6 +142,8 @@ export function SupervisorReviewPage({ api, user, setActionResult, setGlobalErro
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
   // 第十八批 DH 段第 395 条 E1-R17：待复核清单里点开的追溯适用申请（摘要显示在清单下方）。
   const [retroId, setRetroId] = React.useState("");
+  // 第十八批 DP 段第 512 条 512-R4（2026-12-10 18DP 控制席判定第 1、4 点）：发起处响应带超池明细、生效那一步 409 PASS_POOL_OVERFLOW 时当场给「提交超池审批申请」。
+  const [overflow, setOverflow] = React.useState<PoolOverflowTarget | null>(null);
   const [deadlines, setDeadlines] = React.useState<ApprovalDeadlineRow[]>([]);
   const [deadlineForm, setDeadlineForm] = React.useState<ApprovalDeadlineForm | null>(null);
 
@@ -324,7 +327,13 @@ export function SupervisorReviewPage({ api, user, setActionResult, setGlobalErro
       decision: "approved",
       comment: approvalComment,
     };
-    await runAction("supervisor_review_approved", request, () => api.post(`/api/v1/platform/supervisor-review/${latestReviewId}/approve`, request));
+    const decision = selectedPending(latestReviewId)?.decision;
+    setOverflow(null);
+    await runAction("supervisor_review_approved", request, () => api.post(`/api/v1/platform/supervisor-review/${latestReviewId}/approve`, request)
+      .catch((e: unknown) => {
+        if (decision?.objectType === "ticket_type_rule_version" && decision.objectId) setOverflow(poolOverflowOf(e, "ticket_rule_version", decision.objectId));
+        throw e;
+      }));
   }
   // M007-R6-03（PGM-1.7.1「任一节点驳回则整单退回起草人」）：驳回当前节点，整单退回起草人。
   async function rejectReview() {
@@ -514,6 +523,8 @@ export function SupervisorReviewPage({ api, user, setActionResult, setGlobalErro
             <div className="admin-muted-action" data-testid="supervisor-review-current-review">当前待审批复核单：{latestReviewId || "未生成"}</div>
             <div className="admin-muted-action" data-testid="supervisor-review-boundary">{TEXT.boundary}</div>
             {formError ? <div data-testid="supervisor-review-error" className="admin-inline-error">{formError}</div> : null}
+            {overflow ? <PoolOverflowApply api={api} effectivePermissions={effectivePermissions} user={user} target={overflow}
+              permissions={[SUPERVISOR_APPROVE_PERMISSION]} /> : null}
 
             {policyTable}
             <h3>审批时限（工作日）</h3>

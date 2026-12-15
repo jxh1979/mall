@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import type { AdminPageProps } from "../../types";
 import { cnDate } from "../../components/RowDetailDrawer";
@@ -7,6 +7,7 @@ import { RETRO_BASE, type RetroApplication } from "./RetroApplicationSummary";
 import { RetroApplicationForm, type RetroIncentivePrefill, type RetroVersion } from "./RetroApplicationForm";
 import { RetroApplicationDetail } from "./RetroApplicationDetail";
 import { RetroIncentivePanel } from "./RetroIncentivePanel";
+import { PoolOverflowPanel } from "./PoolOverflowPanel";
 
 // 第十八批 CR 段第 395 条 395-R1、DH 段 E1-R17（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行，
 // 追溯的范围与影响金额逐笔留痕。」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 82）：
@@ -63,6 +64,7 @@ export function RetroApplicationsPanel({ api, effectivePermissions, isMaster, us
         isMaster={isMaster} userId={userId} submitHints={openHints} onChanged={() => void reload()} onIncentive={setIncentive} /> : null}
       <RetroIncentivePanel key={incentive ? `${incentive.configId}|${incentive.retroFrom}` : "list"} api={api} effectivePermissions={effectivePermissions}
         userId={userId} isMaster={isMaster} prefill={incentive} />
+      <PoolOverflowPanel api={api} effectivePermissions={effectivePermissions} userId={userId} isMaster={isMaster} />
     </div>
   );
 }
