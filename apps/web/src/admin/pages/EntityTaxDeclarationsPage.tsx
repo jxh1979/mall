@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -22,12 +22,13 @@ import type { AdminPageProps, BusinessEntityRow } from "../types";
 // 第十八批裁决 59），系统计算金额格内可展开看逐月、逐收入类型的计算依据（BSM:1760「税费金额分三个阶段分别保存、互不覆盖」）。
 // 233-R6「主体收入成本利润」页签（点开且选齐经营主体与起止月份才加载）：按第十八批裁决 60 汇总收入分项、成本分项与利润；233-R7 企业所得税系统计算＝
 // 所属期利润×企业所得税比例，按季核对拉平的税种已生效后以申报额（财税软件结果）为准，显示拉平后金额。
+// 第十八批 DQ 段第 711 条（追-61、规矩 19；JDQ2-21～24）：收入项与成本项的说明（追溯所属月、跨月撤销冲减与追回的所属原月）写在标签后面。
 type Breakdown = { category: string; amountCent: number };
 type Profit = {
   revenueCent: number;
-  revenueItems: { incomeType: string; amountCent: number }[];
+  revenueItems: { incomeType: string; amountCent: number; note?: string | null }[];
   costCent: number;
-  costItems: { costType: string; amountCent: number }[];
+  costItems: { costType: string; amountCent: number; note?: string | null }[];
   profitCent: number;
   basis: string;
 };
@@ -382,11 +383,11 @@ export function EntityTaxDeclarationsPage({ api, setActionResult, setGlobalError
                   <thead><tr><th>项目</th><th>金额（元）</th></tr></thead>
                   <tbody>
                     {profit.revenueItems.map((item) => (
-                      <tr key={`revenue-${item.incomeType}`}><td>收入：{INCOME_LABELS[item.incomeType] ?? item.incomeType}</td><td className="admin-num" style={{ textAlign: "right" }}>{yuan(item.amountCent)}</td></tr>
+                      <tr key={`revenue-${item.incomeType}`}><td>收入：{INCOME_LABELS[item.incomeType] ?? item.incomeType}{item.note ? `（${item.note}）` : ""}</td><td className="admin-num" style={{ textAlign: "right" }}>{yuan(item.amountCent)}</td></tr>
                     ))}
                     <tr><td>收入合计</td><td className="admin-num" style={{ textAlign: "right" }}>{yuan(profit.revenueCent)}</td></tr>
                     {profit.costItems.map((item) => (
-                      <tr key={`cost-${item.costType}`}><td>成本：{COST_LABELS[item.costType] ?? item.costType}</td><td className="admin-num" style={{ textAlign: "right" }}>{yuan(item.amountCent)}</td></tr>
+                      <tr key={`cost-${item.costType}`}><td>成本：{COST_LABELS[item.costType] ?? item.costType}{item.note ? `（${item.note}）` : ""}</td><td className="admin-num" style={{ textAlign: "right" }}>{yuan(item.amountCent)}</td></tr>
                     ))}
                     <tr><td>成本合计</td><td className="admin-num" style={{ textAlign: "right" }}>{yuan(profit.costCent)}</td></tr>
                     <tr data-testid="entity-tax-profit-total"><td>利润</td><td className="admin-num" style={{ textAlign: "right" }}>{yuan(profit.profitCent)}</td></tr>

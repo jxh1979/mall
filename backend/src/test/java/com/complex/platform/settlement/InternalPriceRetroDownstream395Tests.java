@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -37,7 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 第十八批 DH 段第 395 条 E1P-R7（追-59、追-61、追-63、追-67、追-68、追-139、追-175、追-176、追-179，SP-Q2 类比追-134）：内部结算价追溯差额的下游——
- * 分红与主体收入在执行当期另起一行（送酒不进酒吧分红）、公司成本单列一行、积分兑换券核销进出钱公司成本、开票原组扣待红冲的追溯追收、
+ * 分红与主体收入在执行当期另起一行（第十八批 DQ 段第 530 条起送酒原单与差额也进酒吧分红与主体收入，追-179「原单该进，登记另改；差额跟原单」）、
+ * 公司成本单列一行、积分兑换券核销进出钱公司成本、开票原组扣待红冲的追溯追收、
  * 原单取数一分不变、结算单审阅页按提供方与原月单列追溯、送酒与零元指定店权益记进通票赠送预扣实付表执行当月的实付调整。旧码没有这些，红。
  * 第十八批 DN 段第 505 条（追-160「差额等原单一起」）：积分兑换券的追溯追收扣在核销营业月的内部价券原组（pvc），游乐域内结算与内部价券的追溯补付
  * 付清后进追溯调整组（rta）——这两条在 {@link InternalPriceRetroInvoiceJdbcTests}（prod 档真实登录，R1 意见 7）。
@@ -168,7 +169,8 @@ class InternalPriceRetroDownstream395Tests {
 
     /**
      * ① 酒吧小吃（指定本店）+400、引进参股游乐商户入场 +600、酒吧送酒 +1000 执行后，执行月正式分红单：酒吧多一行 revenue_ticket 400、收入合计 +400；
-     * 游乐商户多一行 revenue_amusement 600、原 revenue_amusement 行不变；送酒不出行（追-179）；原月（与执行月不同时）分红单没有这些行。
+     * 游乐商户多一行 revenue_amusement 600、原 revenue_amusement 行不变；第十八批 DQ 段第 530 条（追-179「原单该进，登记另改；差额跟原单」）起送酒追溯
+     * 1000 另起一行「通票送酒内部结算价追溯调整」、收入合计再 +1000，送酒原单在执行月时另起「通票送酒结算款」行；原月（与执行月不同时）分红单没有追溯行。
      */
     @Test
     void dividendLinesInExecutionMonth() throws Exception {
@@ -181,9 +183,13 @@ class InternalPriceRetroDownstream395Tests {
         String park = statement(finance, f.park, execMonth);
 
         String month = RetroText.month(origMonth);
-        assertThat(lines(bar, "revenue_ticket")).contains("400|通票指定本店套餐的内部结算价追溯调整（所属 " + month + "）")
-                .noneMatch(l -> l.contains("送酒"));
-        assertThat(revenue(bar)).isEqualTo(400L + settledTicket(bar));
+        assertThat(lines(bar, "revenue_ticket")).contains("400|通票指定本店套餐的内部结算价追溯调整（所属 " + month + "）",
+                "1000|通票送酒内部结算价追溯调整（所属 " + month + "）");
+        long drink = drinkOriginal(execMonth);
+        if (drink != 0L) {
+            assertThat(lines(bar, "revenue_ticket")).anyMatch(l -> l.startsWith(drink + "|通票送酒结算款"));
+        }
+        assertThat(revenue(bar)).isEqualTo(400L + 1000L + settledTicket(bar));
         long settled = jdbc.queryForObject("SELECT COALESCE(SUM(amount_cent), 0) FROM amusement_domain_settlement_lines WHERE provider_merchant_id = ?"
                 + " AND business_date BETWEEN ? AND ?", Long.class, f.park, execMonth.atDay(1), execMonth.atEndOfMonth());
         assertThat(lines(park, "revenue_amusement")).hasSize(2).contains("600|游乐入场内部结算价追溯调整（所属 " + month + "）")
@@ -195,7 +201,11 @@ class InternalPriceRetroDownstream395Tests {
         }
     }
 
-    /** ② 同①的数据：酒吧经营主体执行月 ticket 收入多一条 400、引进参股游乐商户主体 game 多一条 600，写所属原月；送酒不进；原月收入没有这两条。 */
+    /**
+     * ② 同①的数据：酒吧经营主体执行月 ticket 收入多一条 400、引进参股游乐商户主体 game 多一条 600，写所属原月；第十八批 DQ 段第 530 条（追-179）起送酒追溯
+     * 1000 记 spv_service 一条、写所属原月，送酒原单在执行月时另记 spv_service「通票送酒结算款」，收入成本利润的 spv_service 项带这条追溯说明（第十八批
+     * DQ 段第 711 条，JDQ2-24）；原月收入没有追溯这几条。
+     */
     @Test
     void incomeItemsInExecutionMonth() throws Exception {
         snackRideAndDrink();
@@ -208,8 +218,14 @@ class InternalPriceRetroDownstream395Tests {
         monthReady(execMonth);
 
         String month = RetroText.month(origMonth);
-        assertThat(income(barCo, execMonth)).contains("ticket|400|天台酒吧：通票指定本店套餐内部结算价追溯调整（所属 " + month + "）")
-                .noneMatch(i -> i.contains("送酒"));
+        assertThat(income(barCo, execMonth)).contains("ticket|400|天台酒吧：通票指定本店套餐内部结算价追溯调整（所属 " + month + "）",
+                "spv_service|1000|天台酒吧：通票送酒内部结算价追溯调整（所属 " + month + "）");
+        long drink = drinkOriginal(execMonth);
+        if (drink != 0L) {
+            assertThat(income(barCo, execMonth)).contains("spv_service|" + drink + "|天台酒吧：通票送酒结算款");
+        }
+        assertThat(profits.profit(barCo, execMonth, execMonth).revenueItems()).filteredOn(r -> r.incomeType().equals("spv_service"))
+                .singleElement().satisfies(r -> assertThat(r.note()).contains("天台酒吧：通票送酒内部结算价追溯调整（所属 " + month + "）"));
         assertThat(income(parkCo, execMonth)).contains("game|600|碰碰车：游乐入场内部结算价追溯调整（所属 " + month + "）");
         if (!origMonth.equals(execMonth)) {
             monthReady(origMonth);
@@ -397,10 +413,16 @@ class InternalPriceRetroDownstream395Tests {
         return jdbc.queryForObject("SELECT revenue_cent FROM dividend_statements WHERE id = ?", Long.class, statement);
     }
 
-    /** 分红单上除内部结算价追溯外的 revenue_ticket 各行合计（已核销门票结算额与门票追溯，本夹具都是 0）。 */
+    /** 分红单上除内部结算价追溯外的 revenue_ticket 各行合计（已核销门票结算额与门票追溯，本夹具都是 0；送酒原单）。 */
     private long settledTicket(String statement) {
         return jdbc.queryForObject("SELECT COALESCE(SUM(amount_cent), 0) FROM dividend_statement_lines WHERE statement_id = ? AND line_type = 'revenue_ticket'"
                 + " AND detail NOT LIKE '%内部结算价追溯%'", Long.class, statement);
+    }
+
+    /** 夹具送酒原应付（InternalPriceRetroFixture.drink，台账所属月取当天）落在该月的合计；追溯台账行不在内。 */
+    private long drinkOriginal(YearMonth month) {
+        return jdbc.queryForObject("SELECT COALESCE(SUM(amount_cent), 0) FROM ar_ap_items WHERE id LIKE 'arap_ipr_d_%' AND counterparty_id = ?"
+                + " AND accounting_period = ?", Long.class, f.bar, month.toString());
     }
 
     private String entity(String name) {

@@ -1,5 +1,5 @@
 package com.complex.platform.leasing;
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.PhoneMask;
@@ -424,7 +424,7 @@ public class LeasingService implements com.complex.platform.contract.ContractEff
         // 1.4 决策A：merchant_id 空 → 签约自动建正式商户档案（带入线索/意向信息，四类主体默认同一公司=contractSubjectId）。
         String merchantId = trimToNull(actual.merchantId());
         if (merchantId == null) {
-            merchantId = autoCreateMerchantForSign(intent);
+            merchantId = autoCreateMerchantForSign(intent, actual.cooperationForm());
             // AUD-003：签约建"四主体"权威绑定——与商户/合同/线索同一事务原子落库；缺此则权威表(business_entity_bindings)恒空、
             // 主体绑定页/结算/权限按权威表读取时会把正式商户当未绑定。经营/结算主体缺省=合同主体（默认同一公司，后续走既有变更流拆分）。
             createFourPartyBinding(intent, merchantId, contractSubjectId, operationSubjectId, settlementSubjectId,
@@ -475,7 +475,7 @@ public class LeasingService implements com.complex.platform.contract.ContractEff
      * 1.4 决策A：签约无既有商户 → 自动建正式商户档案，带入线索联系人/业态/空间/面积（四类主体默认同一公司=contractSubjectId）。
      * 稳定 idempotency key（按意向）→ 重签命中同一商户、不重复建；租金条款随合同 draft 带入，商户档案后续可完善。
      */
-    private String autoCreateMerchantForSign(LeasingIntentRecord intent) {
+    private String autoCreateMerchantForSign(LeasingIntentRecord intent, String cooperationForm) {
         LeasingLeadRecord lead = repository.findLeadById(intent.leadId()).orElse(null);
         String contactName = lead != null ? trimToNull(lead.contactName()) : null;
         String contactPhone = lead != null ? trimToNull(lead.contactPhone()) : null;
@@ -495,8 +495,9 @@ public class LeasingService implements com.complex.platform.contract.ContractEff
                 null, null, null,
                 contactName, contactPhone, contactName,
                 spaceCode, area, area,
-                // M009-003：合作方式只能是 HTML 六类之一，签约阶段未定＝空，不发明「leasing_auto」值。
-                null, null, null, null, "active", intent.projectId()));
+                // M009-003：合作方式只能是 HTML 六类之一，签约阶段未定＝空，不发明「leasing_auto」值；第十八批 DQ 段第 716 条 716-R3c：签约时选了合作方式的照登记
+                //   （规矩 63：非自营〔含未定〕商户的运营主体不能是平台自己的公司，新建四类主体绑定时拦，整笔回滚）。
+                null, null, null, cooperationForm, "active", intent.projectId()));
         return merchant.id();
     }
 

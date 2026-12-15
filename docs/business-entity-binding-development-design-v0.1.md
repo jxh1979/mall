@@ -1,6 +1,6 @@
-# 四类主体唯一绑定开发设计 V0.14
+# 四类主体唯一绑定开发设计 V0.15
 
-> 版本：V0.14 ｜ 最后更新：2026-09-23 ｜ 状态：现行开发设计
+> 版本：V0.15 ｜ 最后更新：2026-12-15 ｜ 状态：现行开发设计
 > 业务最终解释权：`business-system-map-for-operations-v0.1.html`、`platform-governance-map-for-operations-v0.1.html`、`business-enum-quick-reference-v0.1.html`。代码、迁移和接口只说明当前实现，不得覆盖三份 HTML。
 
 文档类型：Implementation  
@@ -115,8 +115,8 @@
 | `/api/v1/platform/business-entities` | POST | 创建主体档案 |
 | `/api/v1/platform/business-entities/{entity_id}/projects` | POST | 为主体追加项目关联（须平台范围且由持授权 U 盘密钥的最高权限执行） |
 | `/api/v1/platform/business-entity-bindings` | GET | 真分页查询四类主体绑定 |
-| `/api/v1/platform/business-entity-bindings` | POST | 未来 `effective_from` 写 `inactive` 且不提前同步商户三主体；已到日期写 `active` 并同步。已有 `active` 或 `inactive` 且 `effective_to` 为空的绑定返回 `ACTIVE_BINDING_EXISTS`；替换商户既有三主体返回 `BINDING_FINANCIAL_CHANGE_REQUIRES_REVIEW` |
-| `/api/v1/platform/business-entity-bindings/{id}/change` | POST | 接受 active、inactive、suspended 并必填原因；已结束期间返回 `BINDING_PERIOD_ENDED`，生效中绑定停用/暂停返回 `BINDING_FINANCIAL_CHANGE_REQUIRES_REVIEW`，未到生效日返回 `BINDING_NOT_EFFECTIVE`。启用还检查商户、三主体、未完成绑定槽位及既有财税主体不被替换 |
+| `/api/v1/platform/business-entity-bindings` | POST | 未来 `effective_from` 写 `inactive` 且不提前同步商户三主体；已到日期写 `active` 并同步。已有 `active` 或 `inactive` 且 `effective_to` 为空的绑定返回 `ACTIVE_BINDING_EXISTS`；替换商户既有三主体返回 `BINDING_FINANCIAL_CHANGE_REQUIRES_REVIEW`；商户合作方式不是自营（含未定）而运营主体是平台自己的公司（城市项目公司、娱乐平台、游乐、传媒、中央餐饮）的返回 `MERCHANT_OPERATION_ENTITY_NOT_ALLOWED`（规矩 63，第十八批 DQ 段第 716 条 716-R3a，`MerchantOperationEntityGate`） |
+| `/api/v1/platform/business-entity-bindings/{id}/change` | POST | 接受 active、inactive、suspended 并必填原因；已结束期间返回 `BINDING_PERIOD_ENDED`，生效中绑定停用/暂停返回 `BINDING_FINANCIAL_CHANGE_REQUIRES_REVIEW`，未到生效日返回 `BINDING_NOT_EFFECTIVE`。启用还检查商户、三主体、未完成绑定槽位及既有财税主体不被替换，以及非自营（含未定）商户的运营主体不是平台自己的公司（`MERCHANT_OPERATION_ENTITY_NOT_ALLOWED`，716-R3a） |
 
 当前不存在 `/active?businessObjectId=` 和 `/{id}/usages` 两条接口，也不存在主体完整 CRUD。文档不得调用不存在的端点。
 

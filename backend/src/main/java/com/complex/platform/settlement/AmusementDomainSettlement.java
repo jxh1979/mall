@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
@@ -80,15 +80,15 @@ public class AmusementDomainSettlement {
         if (event.entitlementType() == null || !event.entitlementType().startsWith("amusement") || event.compensationItemId() != null) {
             return;
         }
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT av.project_id, av.business_date, p.merchant_id, p.catalog_item_code
-                  FROM ticket_verifications tv
-                  JOIN amusement_verifications av ON av.id = tv.amusement_verification_id
-                  JOIN amusement_projects p ON p.id = av.project_id
-                 WHERE tv.id = :id AND p.catalog_item_code IS NOT NULL
-                """, Map.of("id", event.verificationId()));
+        // 第十八批 DQ 段第 552 条 552-R1（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；第十八批裁决 99①）：所属商户为自营的不做域内结算、
+        //   不记行（自己对自己不构成往来）。
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT av.project_id, av.business_date, p.merchant_id, p.catalog_item_code"
+                + " FROM ticket_verifications tv JOIN amusement_verifications av ON av.id = tv.amusement_verification_id"
+                + " JOIN amusement_projects p ON p.id = av.project_id"
+                + " JOIN merchants m ON m.id = p.merchant_id AND " + com.complex.platform.finance.EntityIncomeService.notSelfOperated("m")
+                + " WHERE tv.id = :id AND p.catalog_item_code IS NOT NULL", Map.of("id", event.verificationId()));
         if (rows.isEmpty()) {
-            return; // 不是游乐入场原件，或项目未引用目录条目（不参与域内结算）
+            return; // 不是游乐入场原件，或项目未引用目录条目（不参与域内结算），或所属商户自营
         }
         Map<String, Object> row = rows.getFirst();
         String merchant = (String) row.get("merchant_id");

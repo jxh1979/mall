@@ -1,6 +1,6 @@
 package com.complex.platform.leasing.dto;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.time.LocalDate;
 
@@ -10,6 +10,8 @@ import java.time.LocalDate;
  * merchantId 为空时由签约自动建正式商户档案（带入线索/意向信息）。
  * depositCent：第三轮裁决第 1 条「纯提成合同的押金由招商按合同约定金额直接录入」——纯提成意向签约时录入的约定押金（分），随签约喂入合同草稿，
  * 校验在合同域 createDraft；有月租的合同不填（押金按公式）。
+ * cooperationForm：第十八批 DQ 段第 716 条 716-R3c（PGM:495 六类合作方式；PGM:500「签约后自动转为正式商户档案」）不选签约商户时新商户的合作方式（空＝未定），
+ * 选了已有商户时不用。
  */
 public record LeasingSignRequest(
         String merchantId,
@@ -19,12 +21,20 @@ public record LeasingSignRequest(
         LocalDate effectiveDate,
         LocalDate expiryDate,
         String idempotencyKey,
-        Long depositCent
+        Long depositCent,
+        String cooperationForm
 ) {
+    /** 向后兼容构造（无 cooperationForm）。 */
+    public LeasingSignRequest(String merchantId, String contractSubjectId, String operationSubjectId,
+            String settlementSubjectId, LocalDate effectiveDate, LocalDate expiryDate, String idempotencyKey, Long depositCent) {
+        this(merchantId, contractSubjectId, operationSubjectId, settlementSubjectId, effectiveDate, expiryDate,
+                idempotencyKey, depositCent, null);
+    }
+
     /** 向后兼容构造（无 depositCent）。 */
     public LeasingSignRequest(String merchantId, String contractSubjectId, String operationSubjectId,
             String settlementSubjectId, LocalDate effectiveDate, LocalDate expiryDate, String idempotencyKey) {
         this(merchantId, contractSubjectId, operationSubjectId, settlementSubjectId, effectiveDate, expiryDate,
-                idempotencyKey, null);
+                idempotencyKey, null, null);
     }
 }

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -100,6 +100,9 @@ public interface FinanceRepository {
      * 查不到为空）；voucher_settlement 券结算付款（at＝付款时点）。
      * 第十八批 DH 段第 395 条 E1P-R8（追-180）：voucher_settlement 另含对不上原付款的追收收回（金额取负，在收回当月相抵）；voucher_recovery 追收收回里冲某笔原付款的那份
      * （金额取负，at＝收回时点，originId、originAt＝原付款编号与付款时点）。
+     * 第十八批 DQ 段第 621 条 621-R2：bar_bill、bar_goods_refund 为扣综合体通用卡赠送金折扣后的净额与净额之差（整单折扣全从商品款减、减到 0 为止；
+     * 退小费或服务费回卡冲回折扣、退品驳回追回时 bar_goods_refund 可为正，为 0 不出）；bar_bonus_discount_makeup 通用卡关卡当期补回此前少算的基数
+     * （id＝卡号|关卡流水号|账单号，at＝关卡流水时点，作当期普通行，不留快照、不跨期冲）。
      */
     record TurnoverSourceRow(String kind, String id, Instant at, LocalDate businessDate, long amountCent, String originId, Instant originAt) {
         TurnoverSourceRow withAt(Instant time) {
@@ -130,6 +133,7 @@ public interface FinanceRepository {
     /**
      * 第十八批 Q 段第 138 条 138-R1：酒吧商户的平台内酒吧收入＝[from, to) 内结清的整单已确认商品收入（折后实收减服务费、小费分项）
      * ＋[firstDay, dayAfterLast) 营业日的月结服务费扣留数−[from, to) 内已退成的商品分项，逐行返回（155-R1）；来源未定抛 409 BAR_REVENUE_PENDING。
+     * 第十八批 DQ 段第 621 条 621-R2：整单与退款另减综合体通用卡赠送金折扣，另出关卡当期补回行（GeneralCardBonusDiscountRows）；分红不减。
      * default 返回空兼容既有测试双子。
      */
     default List<TurnoverSourceRow> listBarPlatformTurnoverRows(String merchantId, Instant fromInclusive, Instant toExclusive,

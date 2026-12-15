@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.76
+文档版本：V1.77
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -18391,3 +18391,222 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 业务判断：第二版 36 个，唯一要问的 JDP-12 由操作员 2026-12-10 弹窗选「照追溯开审批」（规矩 62），其余按 HTML、裁决与已答原则推出，列给操作员过目（b140-audit/derived-dp-20261210.md）；设计与判断旁见另登记第 712～715 条（并入第 37、43、43、34 段）。
 - 18DP 合并前变基（2026-12-15）：本段自 de12770d 变基到 origin/main de12770d；合并时 OpenAPI 共 1475 个操作（主干 1470）、info.version V1.44、决策台账 V1.76，Flyway 最新 V862（共 663 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DP 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 d7b6caef 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8369 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2390；TicketingService.java 行数由 1456 改为 1458，其余被核文件行数无变化；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-15 06:01 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DQ 落地位置补记（2026-12-15）：第十八批 DQ 段（batch141）按 18DQ 第二版设计、增补设计与控制席判定实现待开发清单第 530、552、620、621、711、716、717 条（没收的订台定金与通票送酒结算款进分红与公司收入；自营酒吧与自营游乐商户视同公司自有，收入成本并回娱乐平台公司、游乐公司，自己付给自己的两边不计；非自营商户的运营主体不能绑平台自己的公司；已结账单的退品与驳回追回按当期计；通用卡赠送金折扣只从商品款减、减到 0 为止；主体收入成本利润页的收入项、成本项写明跨月撤销、追溯与自营店来源）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DQ 落地位置补记·控制席判定（2026-12-10～12-15）：本段（第十八批 DQ 段，batch141）实现队列第 9 段待开发清单第 530、552、620、621、711、716、717 条。第二版设计 b141-audit/d9-dq.json 三视角质疑后定稿，增补设计 b141-audit/d9-dq3.json 落规矩 63；判断 JDQ-01～37、JDQ2-01～26、JDQ3-01～09 按 HTML、裁决与已答原则推出（b141-audit/d1-dq-prep-full-v1.json、d1-dq-prep-full.json、d1-dq3-prep-full.json，速览 b141-audit/derived-dq-20261210.md），唯一要问的 JDQ2-06 由操作员 2026-12-10 弹窗选「不允许这样填」（rules-decided 规矩 63）。控制席对设计定了：①规矩 63 绑定闸：新建绑定、激活绑定、商户建档与改合作方式三处拦非自营商户（合作方式为空按非自营）把运营主体绑成平台自己的公司（城市项目公司按角色认，娱乐平台、游乐、传媒、中央餐饮四家按出厂编号认；顶层平台公司不拦；最高权限也拦），合同主体、结算主体不拦（JDQ3-01、02、04、06、07）；②招商签约不选签约商户（自动建档）时多一项「合作方式」，选「自营」的平台公司可作合同主体并成为新商户的运营主体，其余置灰写原因（716-R3c，JDQ3-09，细化 PGM:495、PGM:500、BSM:1017）；③主体收入成本利润页的收入项、成本项都带说明并显示在标签后：跨月撤销追回写所属原月（赠送兑付与渠道费同一写法），追溯调整写所属原月，并入自营店的写「含自营店：店名」（JDQ2-21～24、26，规矩 19、追-61、追-115）；④娱乐平台公司自己的门票综合服务费照旧全算，向自营酒吧自己收的单一酒吧门票综合服务费两边不计（JDQ2-01、02）；⑤自营店有未定的数时娱乐平台公司当月收入利润与税额先不出，客人没付清的单先不计、付清当月再计（JDQ2-08）；⑥折扣超过商品款的单商品记 0、这单不收抽成，之后退这件商品不冲抽成（JDQ2-17）；⑦酒吧报酬月结的退品分项与驳回冲净另登记第 719 条，本段只修分红、抽成、主体收入、看板共用的事实源（JDQ2-15）。设计与判断旁见另登记第 719～722 条（第 708 条补记），实现旁见另登记第 723 条。汇总文件由合并前脚本统一重写。
+- 【18DQ 落地位置补记·第 711 条（711-R1，并 JDQ2-22、JDQ2-23、JDQ2-24）】本段不新增操作、无迁移、无新权限码、无新错误码。
+  711-R1 赠送权益兑付并入跨月撤销追回
+  - 改法：平台主体成本里的「赠送权益兑付」在原取数（份额行赠付实付）之后，再并入本期已确认或已结清月度分账单上跨月撤销追收行的赠付实付之差，与结算单表头赠付实付同口径。追收行是赠送权益预估成本预扣实付表里原月不为空的行，计单头赠送权益收款主体。该项说明写「含跨月撤销追回（所属 2026 年 11 月）」，多个原月用「、」连接。只取追收行，追溯行仍在 internal_price_retro，不重复计。
+  - 落地位置：EntityProfitService.platformCost；新增私有方法 EntityProfitService.recoveryNote。
+  - 依据：
+    - 决策台账 FS-021 裁决 4「单独列追收、按原月重算」、裁决 6；
+    - BSM:1760「已封账历史账单不回改，跨月退款和调整在当期生成冲正」；
+    - 已-9「自动冲回」；
+    - 追-61「记执行当月，单列一行写来自哪几个月」；
+    - 规矩 19「相关的人看得到与自己有关的、写清楚」；
+    - JDQ2-21（控制席按规矩 19、追-61、追-115、FS-021 裁决 4 推出）。
+  JDQ2-23 渠道费并入跨月撤销冲减的说明
+  - 改法：撤销所在月按原月两次重算之差并入渠道费（channel_fee）时，冲减不为 0 的原月同样写「含跨月撤销追回（所属 …）」，与赠送权益兑付同一写法。
+  - 落地位置：EntityProfitService.platformCost 的跨月撤销渠道费段，与 recoveryNote 共用。
+  - 依据：同上，追-61、规矩 19；18DQ 控制席判定第 2 点（JDQ2-23 改判本段做）。
+  JDQ2-24 收入项说明带到页面
+  - 改法：EntityIncomeService.IncomeItem 加 note。以下四类追溯调整与跨月撤销冲减各写说明：门票追溯调整（费种、类别、所属原月）、内部结算价追溯调整（所属原月）、单一酒吧门票综合服务费追溯调整或冲回（所属月）、平台口径跨月撤销核销按原月重算之差在当期冲减（新加「所属 原月」，取原月结算单所属月）。EntityProfitService.profit 按收入类型合并时，把说明去重后用「；」连接，写进 EntityProfitService.RevenueItem 的 note。EntityTaxService 的税额口径不动。
+  - 落地位置：EntityIncomeService.IncomeItem（新增 noted）、EntityIncomeService.internalPriceRetro、EntityIncomeService.retroItems、EntityIncomeService.platform（a2 段与单一酒吧门票综合服务费追溯段）、EntityProfitService.profit、EntityProfitService.RevenueItem。
+  - 依据：追-61（rulings-395.md 附一，操作员 12-01 收到未提改动）原文「记执行当月，单列一行写来自哪几个月」；规矩 19；18DQ 控制席判定第 2 点「收入侧同样写明（JDQ2-24，本段做）」。
+  JDQ2-22 页面显示说明
+  - 改法：ADM-FIN-010「主体收入成本利润」页签的收入项、成本项在标签后显示「（说明）」。这样 18DH 已写好但一直没显示的池分账追溯、渠道费追溯、内部结算价追溯的所属月，也一并显示出来。
+  - 落地位置：EntityTaxDeclarationsPage（Profit 类型的 revenueItems 与 costItems 加 note，表格的收入行与成本行）。
+  - 依据：追-61（JDQ2-22 final_cls 为 ruling）；规矩 19。
+  契约：getEntityTaxProfit 响应的 revenue_items 每项加 note，cost_items[].note 说明扩写，gift_redemption 说明补「并入跨月撤销追收行实付之差」。无新操作。
+  测试：
+  - 后端：PassGiftCostChainJdbcTests.crossMonthGiftReversalShowsInEntityProfit（prod 档，WebLoginFixture 真实网页登录）。
+  - 前端：EntityTaxDeclarationsPage.test.tsx「主体收入成本利润的成本项与收入项在标签后显示说明」。
+  JDQ2-26「含自营店：店名」：页面显示已由同一行代码覆盖；后端说明随第 716、552 条（第三组）的自营店并入一起写。
+- 第十八批 DQ 段第二组（620-R1、530-R1）落地位置补记（本段不新增操作、无迁移）：
+  620-R1（第 620 条，没收的酒吧定金计入分红的经营收入）
+  - 依据：看-13 操作员原话「没收的酒吧定金是酒吧收入，应该做分红净利润。」；BSM:1062「因爽约、超时取消或到店未达最低消费而没收的定金，按爽约发生当日所属的营业日归属账期」「因客人爽约或超时取消而没收的定金，全额归该卡座所属的酒吧商户，作为空置补偿计入该商户营业额与营业额抽成基数」「已成功退还或没收的定金保留原结果」；ENUM:103「两种情形均按爽约发生当日所属营业日归属账期」；BSM:1774「分红基数按「净利润」算：一个周期里的经营收入（按含税实收口径）……」。
+  - 改法：
+    1. 取数：新加 DividendRepository.sumForfeitedBarDepositCent，实现在 JdbcDividendRepository。取订台表里定金结算为已没收、没收时点落在酒吧营业日窗内的定金合计，口径同 JdbcFinanceRepository.listForfeitedBarDepositRows。
+    2. 分红：DividendService.computeStatement 酒吧域，在已退商品分项之后另起 revenue_bar 一行「没收的订台定金（爽约、超时取消或到店未达最低消费，按没收时点所属营业日）」，计入经营收入。窗口与营业额抽成基数相同，不设冲正。
+    3. 主体收入：EntityIncomeService.bar 加 catering 一项「店名：没收的订台定金」，进主体收入成本利润（getEntityTaxProfit）与税费系统计算金额。
+  - 测试：dividend/DividendBarExtraRevenueProdHttpTests.forfeitedDepositAndPassDrinkCountInDividendAndEntityIncome（prod 档、网页登录、真实 HTTP）。断言：店员按爽约取消后，没收所在营业月的正式分红单 revenue_bar 有这一行；主体收入 catering 含该定金；抽成账单仍按定金的 10%（回归）。
+  530-R1（第 530 条，通票送酒结算款进酒吧分红与主体收入）
+  - 依据：追-179「原单该进，登记另改；差额跟原单」（第 395 条附一类比清单 rulings-395.md，控制席按看-13 类比给出，操作员 12-01 收到未提改动）；看-13 类比「是酒吧收入，应该做分红净利润」；BSM:1774 经营收入；BSM:1760「跨月退款和调整在当期生成冲正」；ENUM:257「凡已计收过门票综合服务费的部分——包括通票或券核销划归本商户的部分……一律不再计入营业额抽成基数」（送酒款不进抽成基数，抽成取数不动）。
+  - 改法：
+    1. 取数：新加 DividendRepository.sumPassDrinkSettlementCent，实现在 JdbcDividendRepository。取往来对方为本商户、来源为通票送酒结算的应付（正）与对冲应收（负），按台账所属月；不在结算配置追溯台账里的才算原单，判法同开票清单 pds 组。
+    2. 分红：DividendService.computeStatement 门票域，删除「送酒原单不进酒吧分红，差额也不进」。另起 revenue_ticket「通票送酒结算款（酒吧兑付通票赠酒，按内部结算价；期内兑付为正、期内冲正为负；月份 …）」，以及「通票送酒内部结算价追溯调整（所属 …）」（InternalPriceRetroAmounts.merchant，money_kind gift_drink；含冲回，计执行或冲回当期）。
+    3. 主体收入：EntityIncomeService.bar 加 spv_service 两项：「店名：通票送酒结算款」，以及「店名：通票送酒内部结算价追溯调整（所属 …）」。追溯那项带说明，经 EntityProfitService 的 RevenueItem.note 在 ADM-FIN-010「主体收入成本利润」页显示（第 711 条 JDQ2-24）。
+  - 测试：
+    1. dividend/DividendBarExtraRevenueProdHttpTests.forfeitedDepositAndPassDrinkCountInDividendAndEntityIncome：当月真实核销赠饮，分红门票域与主体收入 spv_service 都有送酒款；抽成基数不含送酒款。
+    2. dividend/DividendBarExtraRevenueProdHttpTests.passDrinkReversedNextMonthIsNegativeInReversalMonth：上月兑付、本月经冲正入口冲正，上月为正、冲正所在月为负。
+    3. settlement/InternalPriceRetroDownstream395Tests.dividendLinesInExecutionMonth 与 incomeItemsInExecutionMonth 改写期望：送酒追溯行与送酒原单行进分红与主体收入；收入项说明带送酒追溯的所属月。
+  - 未在本组做：自营酒吧不记送酒款这两项，由第 716 条（716-R1、716-R2）处理。
+- 本段不新增操作、无迁移。
+  552-R1：
+  - 改法：游乐入场按内部结算价逐笔固化时，所属商户合作方式为自营的不取价、不记行。
+  - 落地：AmusementDomainSettlement.onSettled 的取行查询联 merchants，并加 EntityIncomeService.notSelfOperated。
+  - 依据：BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；第十八批裁决 99①；第 708 条「自己对自己不构成往来」。
+  - 测试：AmusementDomainSettlementSelfOperatedProdHttpTests.selfOperatedMerchantAdmitsWithoutSettlementLine。
+  552-R2：
+  - 改法：自营游乐商户不再算持股分红口径的「名下商户」，游乐公司回到平台口径；该商户的费用并回游乐公司（与酒吧同一函数、同一处）。
+  - 落地：EntityIncomeService.bars 加 notSelfOperated；EntityProfitService.platformCost 经 selfOperatedMerchants、storeCost、selfLabor 并入。
+  - 依据：BSM:753「游乐票与游乐核销收入统一归游乐公司确认全额」；任务第 3 条④「游乐侧与酒吧侧同一处改，同一口径、同一个判断函数」；JDQ2-04。
+  - 测试：EntityProfitSelfOperatedProdHttpTests.selfOperatedAmusementMerchantFoldsIntoPlatform。
+  552-R3：
+  - 改法：所属商户自营的项目不能引用内部结算价，后端 400 AMUSEMENT_PRICE_ITEM_SELF_OPERATED；前端保存变灰写原因，表格列写自营。
+  - 落地：AmusementProjectPriceRefService.write（resolveVersioned 之前）；AmusementSessionsPage 的 selfOperated、priceRefSelfOperated、PRICE_REF_SELF_OPERATED。
+  - 依据：规矩 12「在配置环节拦住」、36「必被拒的先变灰」、37；357 条原设计「项目没有所属商户（游乐公司自营）同样不能引用」。
+  - 测试：EntityProfitSelfOperatedProdHttpTests.selfOperatedAmusementProjectCannotReferenceInternalPrice；前端「AmusementSessionsPage 自营项目不引用内部结算价（552-R3）」两条。
+  716-R1：
+  - 改法：自营酒吧的经营主体走平台口径，并入店内对客收入（商品减已退、没收定金、月结服务费扣留）和单一酒吧门票直付；池分账、送酒结算款、指定本店套餐与零元直付及其追溯、单一酒吧门票综合服务费不计；各项写店名。收尾复核 R1 意见 1 起，店名只写本店在该类收入净额不为 0 的（EntityProfitService.profit 按收入类型逐店累计净额，同成本侧；只有指定本店套餐按内部结算价直付、正负两条抵平的不写）。
+  - 落地：EntityIncomeService 的 notSelfOperated、OWNER、SELF_OPERATED_IDS、selfOperatedMerchants、selfPaid、bar(…, selfOperated)，platform() 第 h 项，IncomeItem.selfStore；SingleBarServiceFeeService.monthTotals/monthRetros；JdbcSettlementBillRepository.SINGLE_BAR_ROW 改为 public。
+  - 依据：BSM:1463 / PGM:580；BSM:1713「娱乐平台公司不取得已核销门票的收入」；JDQ2-01；JDQ2-02「这些收入、成本两边都不计」；JDQ2-26「含自营店：蓝调酒吧」。
+  - 测试：EntityProfitSelfOperatedProdHttpTests.selfOperatedBarFoldsIntoPlatformEntity、selfOperatedGiftReversedBeforePostingNetsInOriginalMonth、selfStoreNoteOnlyWhereTheStoreNetsNonZero、crossMonthNotesJoinAndDropWhatTheSelfStoreNetsOut。
+  716-R2：
+  - 改法：成本侧对称。并入自营店的销货成本与费用，人工只计派驻拨付（往来方不是本主体）与手工录入；池分账与追溯成本不计付给本主体自营店的；专属直付、赠送兑付、内部结算价追溯扣出付给自营店的部分；不计门票综合服务费成本；说明写「含自营店：店名」。收尾复核 R1 意见 2 起，赠送兑付的「含跨月撤销追回」只写扣出本店跨月撤销追回（EntityIncomeService.selfRecovery，按原月）之后仍不为 0 的原月，内部结算价追溯的所属原月只取扣出付给自营酒吧的送酒与指定本店套餐之后剩下的台账行。
+  - 落地：EntityProfitService 的 platformCost 第 ⑨ 项、storeCost、selfLabor、note()、retroCost 过滤、pool_distribution 过滤。
+  - 依据：JDQ2-03「人工只加两种——别的公司派驻、营销人员在这家店的提成拨付，和财务手工录入的人工」；BSM:1774；第十八批裁决 60。
+  - 测试：同 716-R1 两条，以及 selfOperatedAmusementMerchantFoldsIntoPlatform、crossMonthNotesJoinAndDropWhatTheSelfStoreNetsOut、selfStoreRetroCountsOnNeitherSide。
+  716-R3a：
+  - 改法：非自营（含未定）商户的运营主体不能是平台自己的公司（城市项目公司按角色认，四家域公司按出厂编号认）。新建绑定、激活绑定、商户建档与改档都拦，最高权限也拦；招商签约自动建档整笔回滚；开发播种脚本去掉经营主体。
+  - 落地：新类 MerchantOperationEntityGate.require；PlatformService 的 createBusinessEntityBinding、changeBusinessEntityBinding、saveMerchant 各一行调用；ops/160/seed-dev-bars.sh。
+  - 依据：规矩 63（JDQ2-06「不允许这样填」）；JDQ3-02「设计规定空着也按非自营拦」；PGM:497「四类主体可分属不同公司」。
+  - 测试：MerchantOperationEntityGateJdbcTests 的 managedOperationMerchantCannotBindPlatformCompanyAsOperation、selfOperatedMerchantCannotSwitchToJointOperationWhilePlatformCompanyOperates、jointOperationBindingWithPlatformCompanyCannotBeActivated、newMerchantWithoutCooperationFormCannotUsePlatformCompany；LeasingSignAtomicityJdbcIntegrationTests.signIntentWithPlatformOwnCompanyAsOperationRollsBack。
+  716-R3b：
+  - 改法：招商签约不选签约商户时，平台自己的公司在合同主体下拉中置灰并附原因；选了已有商户后恢复可选。
+  - 落地：LeasingWorkbenchPage 的 PLATFORM_DOMAIN_COMPANY_IDS、OWN_COMPANY_REASON、合同主体 option 的 disabled。
+  - 依据：规矩 36「必被拒的先变灰」；规矩 63。
+  - 测试：「LeasingWorkbenchPage 非自营不能选平台自己的公司（规矩 63）」。
+  716-R3c：
+  - 改法：不选签约商户时可选合作方式（六类加未定），选「自营」后平台公司可选；签约请求带 cooperation_form，新商户照登记；未选的照拦。原因文案用简报「不选签约商户时，合同主体同时作为新商户的运营主体；非自营商户的运营主体不能选平台自己的公司；公司自己经营的请把合作方式选为自营」，后端文案保持「…登记为自营」。
+  - 落地：LeasingSignRequest.cooperationForm；LeasingService.autoCreateMerchantForSign；LeasingWorkbenchPage 的 signCooperationForm 与「合作方式」下拉。
+  - 依据：18DQ 控制席判定第 1 点；PGM:495「区分自营、租赁、联营、代运营、服务商接入、其他等合作方式」；PGM:500「签约后自动转为正式商户档案」；BSM:1017「酒吧的合作方式可以是自营」。
+  - 测试：MerchantOperationEntityGateJdbcTests.leasingSignWithSelfOperatedCooperationMakesPlatformCompanyTheOperation、leasingSignWithoutCooperationFormCannotUsePlatformCompany；前端同 716-R3b 那一条。
+  JDQ2-08：
+  - 改法：自营店有待定来源时，整个主体当月照旧 409 BAR_REVENUE_PENDING；客人没付清（payment_pending）的账单只跳过、不停算。
+  - 落地：复用 EntityIncomeService.bar(…, true) 原有的待定校验。
+  - 依据：JDQ2-08 题面「娱乐平台公司那个月的收入利润和系统计算税额就先不出」「客人没付清的账单不会停算，只是先不计，付清当月再计」。
+  - 测试：改前改后行为一致（改前该店也走 bar() 停算），用例无法先红，因此没有新增。
+- 第十八批 DQ 段第 717 条 717-R1（已结账单退品与退品驳回追回按当期计）：
+  - 改法：
+    - 酒吧收入事实源 BarRevenueSourceService 改了两处：
+      1. completedCollections 的已登记退款按净额取，即 refund 减退品驳回追回 refund_reversal（与 BarBillingService.refundedNetCent 同一取法）。退品被驳回后应付已恢复原额，整单不再被当成没付清而跳过。
+      2. completedGoodsRefunds 收进两类：一是已结账单退品，即 bar_order_item_voids.bill_adjustment_id 指向的 refund 调整，退款分项就是该明细商品（BarOrderService 退品只减应付，服务费、小费不动）；二是退品驳回追回 refund_reversal，金额记负。两类都不再因为没有退款分项判待定 409 BAR_REVENUE_PENDING。追回的完成时点沿用退款原来的取法：没挂对冲应收的按驳回时点，挂了的收回之后才算；原退款应付没付、对冲应收也没收的，两行都不出。
+    - FinanceService.calculateTurnoverRent 跨期分支：金额为正的退款行（即退品驳回追回）按本期档计入本期基数，不按原月快照冲回，也不挂营业额抽成冲正应付；同期的照旧并回原单。
+    - DividendService.computeStatement 的 revenue_bar_refund 行说明改为「酒吧已实际退成的商品分项（已减退品被驳回追回的部分，记追回当期）」。
+    - 以下各处共用这个事实源，负额自然相抵，所以都不用改：分红（JdbcDividendRepository.sumBarRevenueCent、sumBarRefundCent）、营业额抽成（JdbcFinanceRepository.listBarPlatformTurnoverRows；billTurnoverRent、generateContractPeriodBills）、主体收入与系统计算金额（EntityIncomeService.bar；getEntityTaxProfit）、看板（JdbcAnalyticsRepository.sumBarRevenueCentsByMerchant、sumBarRefundCentsByMerchant）。
+    - 酒吧报酬月结（BarPayrollRefundService、BarPayrollAllocationService）按 18DQ 控制席判定第 6 点（JDQ2-15）不改，已登记第 719 条。
+  - 依据：
+    - ENUM:257「减去当期已成功的退款金额」「在退款发生的当期生成冲正，不回改历史月份」；
+    - BSM:1347「减去当期已成功的退款金额」；
+    - BSM:1760「跨月退款和调整在当期生成冲正」；
+    - 追-180「补按当月档，退按原月档」（第 395 条附一 E1P-R8，操作员 12-01 收到未改）；
+    - 18DQ 控制席判定第 6 点（JDQ2-15）。
+  - 测试：finance/BarVoidRejectRevenueProdHttpTests，prod 档，申请人、驳回人、财务、平台管理员各自走真实网页登录。用例有四条：
+    - itemVoidRefundReducesRefundMonth（退品退成当月减分红、主体收入、抽成基数和看板退款）；
+    - sameMonthRejectMergesBackIntoOriginalBill（同月驳回并回原单）；
+    - crossMonthRejectAddsBackInRejectMonth（跨月驳回在追回当月加回，抽成按本月档补收，不挂冲正应付）；
+    - unpaidRefundRejectedCountsNeither（原退款还没付给客人就被驳回的，两边都不计）。
+  - 本段增量：不新增操作，无迁移。
+- 621-R1
+  - 改法：新类 GeneralCardBonusDiscountRows#replay 逐笔重放一张综合体通用卡的储值流水。
+    - topup 时累加虚拟赠送余额；关卡后再充值从新一轮算。
+    - consume 折扣 d＝MoneyRounding.prorate(本笔额, 虚拟赠送余额, 消费前余额)。
+    - consume_reversal 按原笔折扣比例冲回 δ，按幂等键记下。
+    - adjust 键以 |bonus_void 结尾或以 svwaive_ 开头、以及 refund，都算关卡；关卡后把「已记折扣−实际用掉的赠送金」按各笔折扣分回，出补回差额。
+    - 流水仍由 StoredValueService 先扣本金，本类未改该服务。
+  - 落地位置：finance/GeneralCardBonusDiscountRows.replay（记录 Txn、Makeup、Replay）。
+  - 依据：
+    - 看-11（全表 789 号）「赠送金额，我理解应该是反算成折扣的。」
+    - 弹窗自填「这个应该是逐笔打折。退款的时候则即为本金先扣，剩余赠金。」
+    - 控制席已定细节：例「充 1000 送 200，花 300、500、400，进基数 250、416.67、333.33」；「按消费那一刻卡内本金与赠送金的占比折」；「消费退款：按那一笔当初的折扣比例冲减基数」；「没花出去的赠送金作废，此前因它少算的基数在退卡当期补回」。
+    - ENUM:86。
+    - 操作员裁决 2026-10-20 第三轮第 7 条（通用卡退卡即全退并关卡）。
+  - 测试：GeneralCardBonusDiscountRowsTests 的以下 7 条，以及 TurnoverRentGeneralCardBonusProdHttpTests.eachCardSpendIsDiscountedAtTheBonusShareOfThatMomentWhileDividendAndBoardStayFull、cardClosureMakesUpTheUnusedBonusDiscountInTheClosingMonth：
+    - eachSpendIsDiscountedAtTheBonusShareOfThatMoment
+    - ticketSpendUsesUpTheSameBonus
+    - cardRefundMakesUpTheWholeDiscountWhenNoBonusWasUsed
+    - makeupIsSplitByEachSpendsDiscountAndARefundToTheClosedCardNetsItOut
+    - waiverOnDeregistrationAlsoClosesTheCard
+    - reopenedCardStartsANewRound
+    - rejectedRefundRestoresTheDiscount
+  621-R2
+  - 改法：
+    - JdbcFinanceRepository#listBarPlatformTurnoverRows 只改现有方法体：bar_bill 金额取 GeneralCardBonusDiscountRows.Rows#saleNet；bar_goods_refund 取 Rows#refundRow，为 0 不出；另加 kind＝bar_bonus_discount_makeup 的当期补回行。BAR_REVENUE_PENDING 的 409 校验不变。
+    - GeneralCardBonusDiscountRows#load、billNet 计算：整单净额＝max(0, 商品款−本单仍有效的通用卡收款分得的折扣)；退款事件减商品款，折扣减「退回卡上那几笔 barsvrev_ 的冲回」；退品驳回追回（refund_reversal）按原退款的冲回加回；补回减折扣。逐事件出净额差。
+    - FinanceRepository.TurnoverSourceRow 注释补新 kind，并写明 bar_goods_refund 可为正。
+    - FinanceService、BarRevenueSourceService、JdbcDividendRepository、看板都没改。
+  - 依据：
+    - 看十一报告「只从商品款里减、减到 0 为止，服务费和小费不受影响」。
+    - 规矩 15「只影响酒吧抽成基数」。
+    - JDQ2-17 控制席第 5 点：折到 0 的单之后退商品不冲抽成；退卡补回叠加折到 0 的单不另设计。
+    - ENUM:257「在退款发生的当期生成冲正，不回改历史月份」。
+    - 追-180「补按当月档」。
+  - 测试：
+    - TurnoverRentGeneralCardBonusProdHttpTests：wholeBillDiscountComesOutOfGoodsOnlyWhenTipIsPaidOnTheCard、consumptionRefundTakesBackOnlyTheDiscountOfThePartReturnedToTheCard、rejectedItemVoidAddsTheDiscountBackInTheRejectMonth、discountBeyondGoodsBillsNothingAndALaterGoodsRefundIsNotReversed、reopenedCardBillCarriesNoDiscountOfTheReversedCollection、largeThenSmallSpendAreEachDiscountedAtThatMoment、deregistrationClosesTheCardAndMakesUpInTheClosingMonth、laterCardRefundReversesTheDiscountedNetOfAnEarlierMonth。
+    - GeneralCardBonusDiscountRowsTests：wholeBillDiscountComesOutOfGoods、billDiscountedToZeroStaysZeroWhenItsGoodsAreRefunded、refundTakesBackOnlyTheCardPartsDiscount、rejectedRefundAddsTheDiscountBack。
+    - BarPlatformTurnoverSumTests 回归仍得 7900。
+  - 本段不新增操作，无迁移。
+  旁见（待核实）：先登记退款、再反结、再重新结清的酒吧账单，在 BarRevenueSourceService.completedCollections 里被判为 payment_pending，抽成基数和分红都不计这单，属 717/裁决 45 范围，本段没改。
+- 18DQ 契约代理落地位置补记（只改 OpenAPI 两份同值；本段不新增操作、无迁移、不新增 x-failure-codes）：
+  - 711-R1（JDQ2-22、23、24；追-61「记执行当月，单列一行写来自哪几个月」；规矩 19；FS-021 裁决 4「单独列追收、按原月重算」）
+    - 改法：getEntityTaxProfit 说明 revenue_items 每项加 note，写追溯调整与跨月撤销冲减的说明，同类以「；」连接、去重。cost_items[].note 补：gift_redemption、channel_fee 并入跨月撤销追回的写「含跨月撤销追回（所属 2026 年 11 月）」。gift_redemption 另并入本期已确认或已结清月度分账单上跨月撤销追收行的赠付实付之差；channel_fee 写明撤销所在月冲减、note 写所属原月。
+    - 落地：EntityIncomeService.IncomeItem.noted；EntityProfitService.RevenueItem、EntityProfitService.profit、platformCost、recoveryNote。
+  - 620-R1（看-13；BSM:1062「因爽约、超时取消或到店未达最低消费而没收的定金，按爽约发生当日所属的营业日归属账期」）
+    - 改法：computeDividendStatements 说明补 revenue_bar「没收的订台定金（…）」一行（不设冲正，与营业额抽成基数同窗）。getDividendStatement 补可有此行。getEntityTaxProfit 的 basis=dividend 酒吧 catering 另含没收定金。
+    - 落地：DividendService.computeStatement、JdbcDividendRepository.sumForfeitedBarDepositCent、EntityIncomeService.bar。
+  - 530-R1（追-179「原单该进，登记另改；差额跟原单」）
+    - 改法：computeDividendStatements、getDividendStatement 补 revenue_ticket 两行：「通票送酒结算款（…）」按台账所属月取，兑付为正、冲正为负，追溯台账行不在内；「通票送酒内部结算价追溯调整（所属 …）」含冲回，计执行或冲回当期。送酒款不进营业额抽成基数。getEntityTaxProfit 的 spv_service 另含这两项。
+    - 落地：JdbcDividendRepository.sumPassDrinkSettlementCent、DividendService.computeStatement、EntityIncomeService.bar、internalPriceRetro。
+  - 552-R1（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」）
+    - 改法：createAmusementVerification、createTicketVerification 的 357-R2 段补「项目所属商户合作方式为自营的同样不记（自己对自己不构成往来）」。
+    - 落地：AmusementDomainSettlement.onSettled、EntityIncomeService.notSelfOperated。
+  - 552-R2、716-R1、716-R2（BSM:1463 / PGM:580；JDQ2-01、JDQ2-02、JDQ2-08、JDQ2-26）
+    - 改法：getEntityTaxProfit 说明补自营口径。自营酒吧与游乐商户不算名下商户，其经营主体走平台口径。并入店内商品收入减已退、没收定金、月结服务费扣留、单一酒吧门票直付及追溯与追收。池分账、送酒款、通票指定本店套餐与零元专属直付及其追溯、单一酒吧门票综合服务费，收支两边都不计。成本另加自营店的 cost_inventory 与 expense_*，人工只计派驻提成拨付与手工录入。并入项的 note 写「含自营店：店名」。409 BAR_REVENUE_PENDING 一句补「含并入的自营酒吧」。
+    - 落地：EntityIncomeService.bars、selfOperatedMerchants、selfPaid、platform；EntityProfitService.platformCost、storeCost、selfLabor；SingleBarServiceFeeService.monthTotals、monthRetros。
+  - 552-R3（规矩 12；BSM:1463）
+    - 改法：setAmusementProjectInternalPriceItem 说明补 400 AMUSEMENT_PRICE_ITEM_SELF_OPERATED「自营商户视同公司自有，不做游乐域内结算，不用引用内部结算价」，在条目校验之前判。
+    - 落地：AmusementProjectPriceRefService.write。
+  - 716-R3a（规矩 63「非自营商户的运营主体……不能选平台自己的公司……绑定时拦住并写明原因」；PGM:495）
+    - 改法：createBusinessEntityBinding、createMerchant、updateMerchant、signLeasingIntent 说明补 400 MERCHANT_OPERATION_ENTITY_NOT_ALLOWED「非自营商户的运营主体不能选平台自己的公司；公司自己经营的请把合作方式登记为自营」。合作方式未定按非自营，最高权限也拦，合同主体与结算主体不拦。changeBusinessEntityBinding 说明补启用（action=active）时同闸，并新增 "400" 响应。
+    - 落地：MerchantOperationEntityGate.require；PlatformService.createBusinessEntityBinding、changeBusinessEntityBinding、saveMerchant。
+  - 716-R3c（JDQ3-09；PGM:495；PGM:500「签约后自动转为正式商户档案」；BSM:1017「酒吧的合作方式可以是自营」）
+    - 改法：signLeasingIntent 请求体 schema LeasingSignRequest 加可选 cooperation_form（六类 enum，空＝未定）。只在不传 merchant_id、自动建档时写进新商户档案，传了既有商户时忽略；无效值 400 MERCHANT_COOPERATION_FORM_INVALID。说明补：非自营（含未定）时运营主体不能是平台自己的公司，否则整笔不落库；选自营的，新商户登记为自营。
+    - 落地：LeasingSignRequest.cooperationForm、LeasingService.doSignIntent、autoCreateMerchantForSign。
+  - 717-R1（ENUM:257「减去当期已成功的退款金额」「在退款发生的当期生成冲正，不回改历史月份」；追-180「补按当月档」）
+    - 改法：billTurnoverRent、generateContractPeriodBills 在 155-R1 句后补：已结账单退品的分项即该商品，不再 409；驳回追回记追回当期，本期结清并回原单、之前账期结清的按本期档计入，不挂冲正；对冲应收收回之后才算。computeDividendStatements 补 revenue_bar 按净退款判付清、revenue_bar_refund 含退品与追回冲减（可能为正）。getEntityTaxProfit 的 catering 同口径。
+    - 落地：BarRevenueSourceService.completedCollections、completedGoodsRefunds；FinanceService.calculateTurnoverRent；DividendService.computeStatement。
+  - 621-R1、621-R2（看十一报告「只从商品款里减、减到 0 为止，服务费和小费不受影响」；规矩 15「只影响酒吧抽成基数」；JDQ2-17）
+    - 改法：billTurnoverRent 说明补：通用卡付款按消费那一刻卡内赠送金占比逐笔折扣。整单折扣只从商品款减到 0，折到 0 的单之后再退商品不冲抽成。消费退款只冲回退回卡上那部分的折扣，退品驳回追回同口径加回。卡关闭当期按当期档补回，不回改历史月。持股分红、看板不折。generateContractPeriodBills 加一句「同 billTurnoverRent」。
+    - 落地：GeneralCardBonusDiscountRows.replay、load；JdbcFinanceRepository.listBarPlatformTurnoverRows。
+- 18DQ 汇合（J）：e2e 与门禁。
+  e2e：逐个核对了 tests/e2e 里涉及本段三个页面的选择器、断言与 mock。三个页面是项目与场次 AmusementSessionsPage、招商工作台 LeasingWorkbenchPage、主体收入成本利润页签 EntityTaxDeclarationsPage。
+  - mock 商户没有自营（cooperationForm 不是 self_operated），mock 经营主体不是城市项目公司，也不是四家域公司出厂编号。所以新加的置灰、「自营」列文字和合作方式下拉都不影响现有断言。
+  - tests/e2e 没改，full-admin-visual 截图基线没重拍（四张都不是本段改的页面）。
+  门禁：后端全量（--fresh）、前端 typecheck 与 vitest 全量、客人三个工作区单测、安卓员工端 gradle test 与 android-app 编译、chromium 五份后台 e2e spec 全部通过，0 红。
+  契约：
+  - 四份生成物重生成后与现状一致，verify:p0-contract 通过，yaml 与 json 深比较一致。
+  - 本段不新增操作、无迁移。改的是这 13 个既有操作的契约：billTurnoverRent、changeBusinessEntityBinding、computeDividendStatements、createAmusementVerification、createBusinessEntityBinding、createMerchant、createTicketVerification、generateContractPeriodBills、getDividendStatement、getEntityTaxProfit、setAmusementProjectInternalPriceItem、signLeasingIntent、updateMerchant。
+  - schema 只改了 LeasingSignRequest（加可选 cooperation_form）。
+- 18DQ 文档组（第 530、552、620、621、711、716、717 条落地位置补记，文档部分）。本段不新增操作，无迁移，只改 PRD、下位开发设计与页面矩阵的现状句。
+  1. finance-settlement-product-prd：
+     - §4B.1 游乐域内结算现状补 552-R1、552-R3：项目所属商户合作方式为自营的不参与域内结算，setAmusementProjectInternalPriceItem 在条目校验之前返回 400 AMUSEMENT_PRICE_ITEM_SELF_OPERATED（AmusementDomainSettlement、AmusementProjectPriceRefService）。
+     - §6D.8 233-R4 收入归集补：没收的订台定金（620-R1，DividendRepository.sumForfeitedBarDepositCent）；通票送酒结算款及其内部结算价追溯（530-R1，DividendRepository.sumPassDrinkSettlementCent、InternalPriceRetroAmounts.merchant 的 gift_drink）；已结账单退品与驳回追回（717-R1，BarRevenueSourceService.completedGoodsRefunds）。
+     - 同节补自营口径（552-R2、716-R1，EntityIncomeService.selfOperatedMerchants、EntityIncomeService.notSelfOperated）：自营酒吧与游乐商户的经营主体走平台口径，店内收入并入，自己付给自己的两边不计。
+     - 233-R6 补：赠送权益兑付并入跨月撤销追收行实付之差（711-R1）；自营店销货成本与费用并入、自付款扣出（716-R2，EntityProfitService.profit）；收入与成本分项 note 的写法和 ADM-FIN-010「主体收入成本利润」页签显示（EntityTaxDeclarationsPage）。
+     - §13.1 营业额抽成补 717-R1（FinanceService.calculateTurnoverRent）与 621-R1、621-R2（GeneralCardBonusDiscountRows，经 JdbcFinanceRepository.listBarPlatformTurnoverRows）。
+     依据：BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；BSM:1062；ENUM:257「减去当期已成功的退款金额」；追-61、追-179、追-180；看-13；看十一报告「只从商品款里减、减到 0 为止，服务费和小费不受影响」；规矩 15、19。
+  2. dividend-engine-prd：§5 算式补没收定金、退品与驳回追回、通票送酒结算款与送酒追溯；E1P-R7 现状「送酒不进」改为进（追-179「原单该进，登记另改；差额跟原单」）；新增 620、717 实现现状（revenue_bar 没收定金行、revenue_bar_refund 说明，口径同 computeDividendStatements、getDividendStatement）。
+  3. amusement-business-operations-product-prd §9：357-R1、357-R2 现状后补 552-R1、552-R3：自营项目入场不记域内结算行，不能引用内部结算价，「项目与场次」页保存按钮变灰并写明原因。
+  4. leasing-acquisition-prd §6：补 716-R3a～716-R3c（signLeasingIntent，请求体 schema LeasingSignRequest 的 cooperation_form；400 MERCHANT_OPERATION_ENTITY_NOT_ALLOWED 整笔回滚），依据规矩 63、PGM:495、PGM:500、BSM:1017。
+  5. platform-governance-prd §7.4：验收标准补规矩 63，附 716-R3a 实现现状（MerchantOperationEntityGate；createBusinessEntityBinding、changeBusinessEntityBinding、createMerchant、updateMerchant、signLeasingIntent）。
+  6. business-entity-binding-development-design §5：createBusinessEntityBinding 与 changeBusinessEntityBinding 启用行补 MERCHANT_OPERATION_ENTITY_NOT_ALLOWED。
+  7. full-admin-page-permission-field-matrix：ADM-GOV-003、ADM-LEASE-001、ADM-AMU-001 的校验列和 ADM-FIN-010 的实现现状列补现状，不扩表。
+  以上各 PRD 只升一版、加修订行；html-prd-coverage.csv、决策台账、待开发清单与实施台账由收尾补记。
+- 18DQ 复核（2026-12-15）：实现完成后另派收尾八视角复核（主体利润页说明、分红取数、自营店并回、规矩 63 绑定闸与招商签约、已结账单退品、通用卡赠送金折扣、测试质量、依据文档范围与安全），每条意见派反驳人核实；修复后另派独立核实人逐条核对修法与同根，通过。
+  - 收尾复核意见 11 条，反驳不倒 6 条、驳回 5 条（招商签约先选平台公司后改合作方式仍保持选中：增补设计已登记不做提交前复查，后端闸照拦并显示原因；cardReversal 遇缺号即停：前提是同一酒吧账单里有本店商户卡收款，判-7「酒吧没有商户卡」，已登记第 609 条；出抽成重放本店历史通用卡全部流水：只是取数范围宽于设计、结果相同，不算缺陷；JDQ3-06 合同主体与结算主体不拦没有放行用例：MerchantOperationEntityGate.require 只收运营主体，结构上进不了闸；不回滚类目录条目与登录账号命名：照 AmusementDomainSettlementJdbcIntegrationTests 与 WebLoginFixture.staff 先例），无待裁。
+  - 成立的 6 条已修：收入侧「含自营店：店名」改按本店在该类收入的净额判（EntityProfitService.profit，与成本侧同一判法）；赠送权益兑付「含跨月撤销追回」与内部结算价追溯「所属」月改在扣出自营店之后判（EntityIncomeService.selfRecovery、EntityProfitService.platformCost），金额不变；补 621-R2 用例「先大后小逐笔折」「注销关卡当月补回」「跨期退回卡按折后快照冲回」（TurnoverRentGeneralCardBonusProdHttpTests）；补收入说明连接与自营店追溯两边不计用例（EntityProfitSelfOperatedProdHttpTests）；本段补记追-179 出处改为附一类比清单、追-61「原话」改「原文」。新用例改码前跑红；另做变异验证（在工作树原文件上临时改坏 7 处，各打红对应用例后原样恢复，sha256 前后一致）。
+  - 门禁（2026-12-15 修复后在 51fc38e9 基线上全量重跑）：后端先删 target 再 --fresh 全量 8412 条 0 红 0 跳过、迁到 V862，本段 18 个测试类另跑一次 188 条全过；前端根 typecheck 0 错、apps/web vitest 2515 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 33 条全过；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；OpenAPI 1475 个操作不变；git diff --check 干净。
+  - 业务判断：第二版、遗漏与增补共列给操作员过目（b141-audit/derived-dq-20261210.md），唯一要问的 JDQ2-06 由操作员 2026-12-10 弹窗选「不允许这样填」（规矩 63），其余按 HTML、裁决与已答原则推出；设计、判断与实现旁见另登记第 718～723 条（第 716、717 条在设计中并入本段）。
+- 18DQ 合并前变基（2026-12-15）：本段自 51fc38e9 变基到 origin/main 51fc38e9；合并时 OpenAPI 共 1475 个操作（主干 1475）、info.version V1.45、决策台账 V1.77，Flyway 最新 V862（共 663 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

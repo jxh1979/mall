@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -1071,6 +1071,7 @@ public class PlatformService {
                     String operationEntityId = requireBusinessEntity(actual.operationEntityId(), "operation_entity_id", merchant.projectId());
                     String contractEntityId = requireBusinessEntity(actual.contractEntityId(), "contract_entity_id", merchant.projectId());
                     String settlementEntityId = requireBusinessEntity(actual.settlementEntityId(), "settlement_entity_id", merchant.projectId());
+                    MerchantOperationEntityGate.require(repository, merchant.cooperationForm(), operationEntityId);
                     requireUnfinishedBindingSlot(merchantId, null);
                     requireUnchangedFinancialSubjects(merchant, operationEntityId, contractEntityId, settlementEntityId);
                     LocalDate today = LocalDate.now(ZoneOffset.UTC);
@@ -1144,6 +1145,7 @@ public class PlatformService {
                         requireUnfinishedBindingSlot(existing.merchantId(), existing.id());
                         requireUnchangedFinancialSubjects(merchant, existing.operationEntityId(),
                                 existing.contractEntityId(), existing.settlementEntityId());
+                        MerchantOperationEntityGate.require(repository, merchant.cooperationForm(), existing.operationEntityId());
                     }
                     Instant now = Instant.now();
                     BusinessEntityBindingRecord saved = repository.saveBusinessEntityBinding(new BusinessEntityBindingRecord(
@@ -1354,6 +1356,7 @@ public class PlatformService {
                         if (trimToNull(request.contractEntityId()) != null) requireBusinessEntity(request.contractEntityId(), "contract_entity_id", projectId);
                         if (trimToNull(request.settlementEntityId()) != null) requireBusinessEntity(request.settlementEntityId(), "settlement_entity_id", projectId);
                     }
+                    MerchantOperationEntityGate.require(repository, cooperationForm, existing == null ? trimToNull(request.businessEntityId()) : existing.businessEntityId());
                     if (existing != null && "terminated".equals(existing.status()) && trimToNull(request.status()) == null) {
                         status = existing.status();
                     }

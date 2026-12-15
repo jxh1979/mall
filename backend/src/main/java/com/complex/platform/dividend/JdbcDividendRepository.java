@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -805,6 +805,34 @@ class JdbcDividendRepository implements DividendRepository {
                         .addValue("merchant_id", merchantId)
                         .addValue("from", from, Types.DATE)
                         .addValue("to", to, Types.DATE));
+    }
+
+    @Override
+    public long sumForfeitedBarDepositCent(String merchantId, Instant from, Instant to) {
+        // 第十八批 DQ 段第 620 条：同 JdbcFinanceRepository.listForfeitedBarDepositRows 口径（deposit_settlement='forfeited' 只由三条没收路径写，必为已付定金）。
+        return sumOrZero("""
+                SELECT COALESCE(SUM(deposit_amount_cent), 0) FROM bar_reservations
+                 WHERE merchant_id = :merchant_id AND deposit_settlement = 'forfeited'
+                   AND deposit_settled_at >= :from AND deposit_settled_at < :to
+                """, new MapSqlParameterSource()
+                        .addValue("merchant_id", merchantId)
+                        .addValue("from", timestampWithTimeZone(from))
+                        .addValue("to", timestampWithTimeZone(to)));
+    }
+
+    @Override
+    public long sumPassDrinkSettlementCent(String merchantId, List<String> months) {
+        // 第十八批 DQ 段第 530 条：兑付挂的应付与冲正挂的对冲应收（FinanceBarReceivableLedgerService，台账所属月即酒吧营业日所在月）；追溯台账行另取，
+        // 原单判法同开票清单 pds 组（不在 settlement_config_retro_ledger 的行）。
+        return sumOrZero("""
+                SELECT COALESCE(SUM(CASE a.direction WHEN 'payable' THEN a.amount_cent ELSE -a.amount_cent END), 0)
+                  FROM ar_ap_items a
+                 WHERE a.source_type = 'pass_drink_settlement' AND a.counterparty_id = :merchant_id
+                   AND a.accounting_period IN (:months)
+                   AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
+                """, new MapSqlParameterSource()
+                        .addValue("merchant_id", merchantId)
+                        .addValue("months", months));
     }
 
     @Override

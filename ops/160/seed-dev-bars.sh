@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 文件版本：V0.01
+# 文件版本：V0.02
 # 开发环境:用后台建商户接口播 N 家酒吧商户(酒吧A98、酒吧B98 …),供联调。
 # 本脚本不替代招商、合同、准入审批,也不把测试数据写进正式迁移。
 #
@@ -28,10 +28,8 @@ if [ -z "${ADMIN_TOK:-}" ]; then
 fi
 AH="Authorization: Bearer $ADMIN_TOK"
 
-# 开发播种给商户填一个已有经营主体 id(接口不强制该字段);不表示各酒吧生产上同一经营主体,也不表示参股等于经营主体。
-ENTITY=be_ent_platform
-
-echo "== 建 $COUNT 家酒吧商户(所属主体 $ENTITY)=="
+# 不带经营主体：合作方式未定按非自营，运营主体不能挂平台自己的公司（规矩 63）；主体走四类主体绑定。
+echo "== 建 $COUNT 家酒吧商户 =="
 for i in $(seq 0 $((COUNT - 1))); do
   if [ "$i" -lt 26 ]; then SUFFIX="${LETTERS:$i:1}"; else SUFFIX="$((i + 1))"; fi
   NAME="酒吧${SUFFIX}98"
@@ -40,7 +38,6 @@ for i in $(seq 0 $((COUNT - 1))); do
   if [ -n "$EXISTS" ]; then echo "  跳过(已存在) $NAME=$EXISTS"; continue; fi
   ID=$(curl -s -X POST "$API/api/v1/platform/merchants" -H "$J" -H "$AH" -d "{
     \"idempotency_key\":\"seed-bar-${SUFFIX}98\",
-    \"business_entity_id\":\"$ENTITY\",
     \"merchant_name\":\"$NAME\",
     \"merchant_type\":\"bar\",
     \"contact_name\":\"$NAME 负责人\",

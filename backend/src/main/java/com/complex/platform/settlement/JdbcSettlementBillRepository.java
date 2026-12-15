@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.common.api.ApiException;
 import java.sql.Timestamp;
@@ -66,7 +66,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      * 单一酒吧门票行（ENUM:32「单一酒吧门票由对应酒吧商户定价、销售并确认已核销部分的收入」）：订单挂酒吧，其核销按专属直付记到订单酒吧
      * （见 SettlementSettledConsumer 专属商户取订单酒吧）。%1$s＝结算事实行别名。第十八批 AI 段 216-R1、212-R1 共用。
      */
-    static final String SINGLE_BAR_ROW =
+    public static final String SINGLE_BAR_ROW =
             "EXISTS (SELECT 1 FROM ticket_orders sbo WHERE sbo.id = %1$s.order_id AND sbo.bar_id = %1$s.exclusive_merchant_id)";
 
     /**
