@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
  * ENUM:53「采用哪种规则由域主管公司决定，商户不能决定。」；BSM:1673「商户只能提交资料、履约事实和异议，不能自行决定域内分配方式。」；PGM:430「游乐公司负责……内部结算
  * 审批与域内分配」；ENUM:54「任何商户在没有获批内部结算价之前，不得为其开通需要该价格结算的权益或券。」）：游乐公司为游乐项目引用所属商户的内部结算价目录条目。
  * 有商户范围的账号一律拒绝；所填条目须绑定该项目所属商户且已有获批生效价（一次 {@link InternalSettlementPriceResolver#resolveVersioned} 同判三项），
- * 项目没有所属商户（游乐公司自营）同样不能引用。之后该项目的游乐入场按此条目的当时生效价逐笔与所属商户结算（settlement.AmusementDomainSettlement）。
+ * 项目没有所属商户（游乐公司自营）同样不能引用；第十八批 DQ 段第 552 条 552-R3 起所属商户合作方式为自营的（BSM:1463 视同公司自有）也不能引用。之后该项目的游乐入场按此条目的当时生效价逐笔与所属商户结算（settlement.AmusementDomainSettlement）。
  */
 @Service
 public class AmusementProjectPriceRefService {
@@ -73,6 +73,11 @@ public class AmusementProjectPriceRefService {
             AmusementProjectRecord project = repository.findProjectById(id)
                     .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "游乐项目不存在或已被删除"));
             String code = trimToNull(request.catalogItemCode());
+            // 552-R3（规矩 12「在配置环节拦住」）：所属商户自营的项目不做游乐域内结算（settlement.AmusementDomainSettlement 不记行），不用引用。
+            if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM merchants m WHERE m.id = ? AND NOT ("
+                    + com.complex.platform.finance.EntityIncomeService.notSelfOperated("m") + "))", Boolean.class, project.merchantId()))) {
+                throw ApiException.badRequest("AMUSEMENT_PRICE_ITEM_SELF_OPERATED", "自营商户视同公司自有，不做游乐域内结算，不用引用内部结算价");
+            }
             if (prices.resolveVersioned(null, project.merchantId(), code).isEmpty()) {
                 throw ApiException.badRequest("AMUSEMENT_PRICE_ITEM_UNUSABLE",
                         "所填目录条目不存在、不属于本项目所属商户，或还没有获批生效的内部结算价");

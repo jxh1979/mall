@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -614,5 +614,65 @@ describe("LeasingWorkbenchPage 不预填、原因人填（第 229 条）", () =>
     expect(body).toMatchObject({ contract_subject_id: "ent-1", effective_date: "2025-01-01", expiry_date: "2025-01-28" });
     expect(screen.queryByText("请选择签约商户。")).toBeNull();
     expect((screen.getByTestId("leasing-sign-merchant") as HTMLSelectElement).options[0]?.textContent).toBe("不选：签约后按线索自动建正式商户档案");
+  });
+});
+
+// 第十八批 DQ 段第 716 条 716-R3b、716-R3c（规矩 63：非自营商户的运营主体不能选平台自己的公司；规矩 36「必被拒的先变灰」；PGM:495「区分自营、租赁、联营、
+// 代运营、服务商接入、其他等合作方式」；PGM:500「签约后自动转为正式商户档案」；BSM:1017「酒吧的合作方式可以是自营」）：不选签约商户（自动建档）时多一项
+// 「合作方式」，合同主体同时作为新商户的运营主体——平台自己的公司（城市项目公司与娱乐平台、游乐、传媒、中央餐饮四家）变灰并写明原因，合作方式选「自营」后
+// 可选，签约请求带 cooperation_form；选了已有签约商户不显示合作方式、主体都可选。
+describe("LeasingWorkbenchPage 非自营不能选平台自己的公司（规矩 63）", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("不选签约商户时平台自己的公司变灰写原因；合作方式选自营或选了已有商户后可选，签约带 cooperation_form", async () => {
+    const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        posts.push({ url, body: JSON.parse(String(init.body ?? "{}")) as Record<string, unknown> });
+        return Promise.resolve(envelope([]));
+      }
+      if (url.includes("/leasing/leads")) return Promise.resolve(envelope(LEADS));
+      if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-1", lead_id: "l-1", stage: "pending_signing" }]));
+      if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
+      if (url.includes("/platform/business-entities")) {
+        return Promise.resolve(envelope([
+          { id: "be_ent_platform", entity_name: "娱乐平台公司", entity_role: "management_company" },
+          { id: "be_proj_x", entity_name: "城市项目公司", entity_role: "project_company" },
+          { id: "ent-cp", entity_name: "对方公司", entity_role: "management_company" },
+        ]));
+      }
+      return Promise.resolve(envelope([]));
+    }));
+    render(<LeasingWorkbenchPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+    const option = (name: RegExp) => screen.getByRole("option", { name }) as HTMLOptionElement;
+    await waitFor(() => expect(option(/娱乐平台公司/).disabled).toBe(true));
+    expect(option(/城市项目公司/).disabled).toBe(true);
+    expect(option(/对方公司/).disabled).toBe(false);
+    expect(option(/娱乐平台公司/).textContent).toContain("不选签约商户时，合同主体同时作为新商户的运营主体");
+    expect(option(/娱乐平台公司/).textContent).toContain("公司自己经营的请把合作方式选为自营");
+
+    fireEvent.change(screen.getByTestId("leasing-sign-merchant"), { target: { value: "mch-1" } });
+    await waitFor(() => expect(option(/娱乐平台公司/).disabled).toBe(false));
+    expect(screen.queryByTestId("leasing-sign-cooperation-form")).toBeNull();
+    fireEvent.change(screen.getByTestId("leasing-sign-merchant"), { target: { value: "" } });
+    await waitFor(() => expect(option(/娱乐平台公司/).disabled).toBe(true));
+
+    fireEvent.change(screen.getByTestId("leasing-sign-cooperation-form"), { target: { value: "lease" } });
+    await waitFor(() => expect(option(/娱乐平台公司/).disabled).toBe(true));
+    fireEvent.change(screen.getByTestId("leasing-sign-cooperation-form"), { target: { value: "self_operated" } });
+    await waitFor(() => expect(option(/娱乐平台公司/).disabled).toBe(false));
+    expect(option(/城市项目公司/).disabled).toBe(false);
+
+    await waitFor(() => expect((screen.getByTestId("leasing-intent-select-in-1") as HTMLInputElement).checked).toBe(true));
+    fireEvent.change(screen.getByTestId("leasing-sign-subject"), { target: { value: "be_ent_platform" } });
+    pickDay("leasing-sign-effective-date", "1");
+    pickDay("leasing-sign-expiry-date", "28");
+    fireEvent.click(screen.getByTestId("leasing-intent-sign"));
+    await waitFor(() => expect(posts.some((p) => p.url.includes("/leasing/intents/in-1/sign"))).toBe(true));
+    const signed = posts.find((p) => p.url.includes("/leasing/intents/in-1/sign"))!.body;
+    expect(signed.cooperation_form).toBe("self_operated");
+    expect(signed.contract_subject_id).toBe("be_ent_platform");
   });
 });

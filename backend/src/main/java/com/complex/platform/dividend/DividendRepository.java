@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.dividend.DividendRecords.DividendPlanRecord;
@@ -136,6 +136,23 @@ public interface DividendRepository {
 
     /** 第十八批 BR 段 274-R1：营业日落在 [from, to] 的游乐域内结算行（该商户为实际提供方）金额合计，settled 为正、reversed 为负。 */
     default long sumAmusementDomainSettledCent(String merchantId, java.time.LocalDate from, java.time.LocalDate to) {
+        return 0L;
+    }
+
+    /**
+     * 第十八批 DQ 段第 620 条 620-R1（看-13「没收的酒吧定金是酒吧收入，应该做分红净利润」；BSM:1062「因爽约、超时取消或到店未达最低消费而没收的定金，按爽约
+     * 发生当日所属的营业日归属账期」）：没收时点落在 [from, to) 的该商户订台定金合计，与营业额抽成基数同口径同窗；没收不设冲正（BSM:1062「已成功退还或没收的定金
+     * 保留原结果」）。
+     */
+    default long sumForfeitedBarDepositCent(String merchantId, Instant from, Instant to) {
+        return 0L;
+    }
+
+    /**
+     * 第十八批 DQ 段第 530 条 530-R1（追-179「原单该进，登记另改；差额跟原单」；BSM:1760「跨月退款和调整在当期生成冲正」）：台账所属月（yyyy-MM）在 months 内、
+     * 往来对方是该商户的通票送酒结算款——兑付时平台按内部结算价挂的应付为正、冲正时挂的对冲应收为负；内部结算价追溯台账行不在内（另按 gift_drink 取追溯）。
+     */
+    default long sumPassDrinkSettlementCent(String merchantId, List<String> months) {
         return 0L;
     }
 

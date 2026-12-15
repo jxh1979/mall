@@ -1,5 +1,5 @@
 package com.complex.platform.leasing;
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -151,6 +151,30 @@ class LeasingSignAtomicityJdbcIntegrationTests {
                 .containsEntry("supervising_company_reason", null);
         assertThat(countActiveBindings()).isEqualTo(1);
         assertThat(countContracts()).isEqualTo(1);
+    }
+
+    /**
+     * 第十八批 DQ 段第 716 条 716-R3a（规矩 63：非自营〔含合作方式未定〕商户的运营主体不能是平台自己的公司；城市项目公司按角色认）：不选签约商户、合同主体是
+     * 城市项目公司（运营主体缺省＝合同主体），签约自动建的商户合作方式为空——新建绑定被拒 MERCHANT_OPERATION_ENTITY_NOT_ALLOWED，商户、绑定、合同全回滚，
+     * 线索未置已签约。改前签约成功：断言红。
+     */
+    @Test
+    void signIntentWithPlatformOwnCompanyAsOperationRollsBack() {
+        String spaceId = "sp_own_" + newSuffix();
+        seedSpace(spaceId);
+        seed(spaceId);
+        jdbcTemplate.update("UPDATE business_entities SET entity_role = 'project_company' WHERE id = ?", subject);
+
+        assertThatThrownBy(() -> leasingService.signIntent(intentId, new LeasingSignRequest(
+                null, subject, null, null,
+                LocalDate.parse("2026-08-01"), LocalDate.parse("2027-07-31"), "sign_" + suffix)))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.code()).isEqualTo("MERCHANT_OPERATION_ENTITY_NOT_ALLOWED"));
+        assertThat(countMerchants()).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM business_entity_bindings WHERE contract_entity_id = ?",
+                Integer.class, subject)).isZero();
+        assertThat(countContracts()).isZero();
+        assertThat(leadStatus()).isNotEqualTo("signed");
     }
 
     // ---- helpers ----

@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -21,6 +21,8 @@ const SESSION_MANAGE = ["amusement.session.manage"];
 // V341（R-12 软删）：权益绑定停用/恢复走 manage；删除审批走 approve（只授平台最高管理员）。
 const ENTITLEMENT_MANAGE = ["amusement.project_entitlement.manage"];
 const ENTITLEMENT_APPROVE = ["amusement.project_entitlement.approve"];
+// 第十八批 DQ 段第 552 条 552-R3：所属商户自营的项目不能引用内部结算价的原因（同后端 AMUSEMENT_PRICE_ITEM_SELF_OPERATED 文案）。
+const PRICE_REF_SELF_OPERATED = "自营商户视同公司自有，不做游乐域内结算，不用引用内部结算价";
 
 const TEXT = {
   title: "项目与场次",
@@ -128,7 +130,7 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
   const [projectCapacity, setProjectCapacity] = React.useState("");
   // 第十八批 DA 段 435-R1（BSM:1932；同类先例 BSM:1017「各处填写「所属酒吧」时从已引进的酒吧商户里下拉选择」）：平台侧新建必选所属游乐商户（第十八批裁决 99①）。
   const [projectMerchantId, setProjectMerchantId] = React.useState("");
-  const [amusementMerchants, setAmusementMerchants] = React.useState<Array<{ id: string; merchantName?: string; archivedAt?: string | null; deleteStatus?: string }>>([]);
+  const [amusementMerchants, setAmusementMerchants] = React.useState<Array<{ id: string; merchantName?: string; archivedAt?: string | null; deleteStatus?: string; cooperationForm?: string | null }>>([]);
   const [formError, setFormError] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [projectSubmitting, setProjectSubmitting] = React.useState(false);
@@ -256,13 +258,17 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
     let current = true;
     void api.get<unknown>("/api/v1/platform/merchants?merchantType=amusement&includeArchived=true").catch(() => []).then((data) => {
       const rows = Array.isArray(data) ? data : (data as { items?: unknown } | null)?.items;
-      if (current) setAmusementMerchants(Array.isArray(rows) ? rows as Array<{ id: string; merchantName?: string; archivedAt?: string | null; deleteStatus?: string }> : []);
+      if (current) setAmusementMerchants(Array.isArray(rows) ? rows as Array<{ id: string; merchantName?: string; archivedAt?: string | null; deleteStatus?: string; cooperationForm?: string | null }> : []);
     });
     return () => { current = false; };
   }, [api, canListMerchants]);
   const selectableMerchants = amusementMerchants.filter((row) => !row.archivedAt && row.deleteStatus !== "approved");
   const merchantLabel = (merchantId?: string | null) =>
     merchantId ? amusementMerchants.find((row) => row.id === merchantId)?.merchantName ?? merchantId : display(merchantId);
+  // 第十八批 DQ 段第 552 条 552-R3（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；规矩 12「在配置环节拦住」、36「必被拒的先变灰」）：
+  // 所属商户自营的项目不做游乐域内结算，不能引用内部结算价（后端 400 AMUSEMENT_PRICE_ITEM_SELF_OPERATED），项目表该列写自营。
+  const selfOperated = (merchantId?: string | null) =>
+    !!merchantId && amusementMerchants.find((row) => row.id === merchantId)?.cooperationForm === "self_operated";
 
   const { loading, error, reload } = useAdminResource(
     async () => {
@@ -319,6 +325,7 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
   const [priceRefCode, setPriceRefCode] = React.useState("");
   const [priceRefError, setPriceRefError] = React.useState("");
   const priceRefProject = priceRefProjectId || String(projects[0]?.id ?? "");
+  const priceRefSelfOperated = selfOperated(projects.find((row) => row.id === priceRefProject)?.merchantId);
 
   async function saveInternalPriceItem() {
     setPriceRefError("");
@@ -446,12 +453,13 @@ export function AmusementSessionsPage({ api, user, setActionResult, setGlobalErr
           {projects.map((row) => <option key={row.id} value={row.id}>{display(row.projectName)}（{row.id}）</option>)}
         </select></label>
         <label>内部结算价目录条目编码<input data-testid="amusement-price-ref-code" value={priceRefCode} onChange={(event) => setPriceRefCode(event.target.value)} /></label>
-        <PermissionButton permissionsState={effectivePermissions} permissions={SESSION_MANAGE} data-testid="amusement-price-ref-save" onClick={() => void saveInternalPriceItem()}>保存</PermissionButton>
+        <PermissionButton permissionsState={effectivePermissions} permissions={SESSION_MANAGE} data-testid="amusement-price-ref-save" disabled={priceRefSelfOperated} disabledHint={PRICE_REF_SELF_OPERATED} onClick={() => void saveInternalPriceItem()}>保存</PermissionButton>
       </div>
+      {priceRefSelfOperated ? <div className="admin-hint" data-testid="amusement-price-ref-self-operated">{PRICE_REF_SELF_OPERATED}</div> : null}
       {priceRefError ? <div className="admin-form-error" data-testid="amusement-price-ref-error">{priceRefError}</div> : null}
       <AmusementProjectMerchantChange api={api} setActionResult={setActionResult} effectivePermissions={effectivePermissions} projects={projects} merchants={selectableMerchants} merchantNames={amusementMerchants} isMaster={isMaster} userId={user.id} onChanged={reload} />
       </>}
-      <div className="admin-table-scroll"><table className="admin-table" data-testid="amusement-projects-table"><thead><tr><th>项目</th><th>编码</th><th>容量</th>{platformSide ? <th>所属游乐商户</th> : null}<th>状态</th><th>内部结算价目录条目</th><th>详情</th></tr></thead><tbody>{projects.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`amusement-project-row-${row.id}`} onClick={() => openProjectDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openProjectDetail(row); } }}><td>{display(row.projectName)}</td><td>{display(row.projectCode)}</td><td>{display(row.capacity)}</td>{platformSide ? <td>{merchantLabel(row.merchantId)}</td> : null}<td>{formatBusinessStatus(row.status)}</td><td>{row.catalogItemCode || "不引用（不参与域内结算）"}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看项目详情" onClick={(event) => { event.stopPropagation(); openProjectDetail(row); }}>查看详情</button></td></tr>)}</tbody></table></div>
+      <div className="admin-table-scroll"><table className="admin-table" data-testid="amusement-projects-table"><thead><tr><th>项目</th><th>编码</th><th>容量</th>{platformSide ? <th>所属游乐商户</th> : null}<th>状态</th><th>内部结算价目录条目</th><th>详情</th></tr></thead><tbody>{projects.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`amusement-project-row-${row.id}`} onClick={() => openProjectDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openProjectDetail(row); } }}><td>{display(row.projectName)}</td><td>{display(row.projectCode)}</td><td>{display(row.capacity)}</td>{platformSide ? <td>{merchantLabel(row.merchantId)}</td> : null}<td>{formatBusinessStatus(row.status)}</td><td>{selfOperated(row.merchantId) ? "自营（视同公司自有，不做域内结算）" : (row.catalogItemCode || "不引用（不参与域内结算）")}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看项目详情" onClick={(event) => { event.stopPropagation(); openProjectDetail(row); }}>查看详情</button></td></tr>)}</tbody></table></div>
       <AmusementOverCapacityPolicySection api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} projects={projects} />
     </>
   );

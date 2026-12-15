@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -102,5 +102,48 @@ describe("AmusementSessionsPage 游乐项目内部结算价条目引用（357-R1
     renderPage([]);
     await waitFor(() => expect(screen.getByTestId("amusement-project-row-amuse-1").textContent).toContain("不引用（不参与域内结算）"));
     expect(screen.getByTestId("amusement-price-ref-form")).toBeTruthy();
+  });
+});
+
+// 第十八批 DQ 段第 552 条 552-R3（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；规矩 12「在配置环节拦住」、36「必被拒的先变灰」、
+// 37）：所属游乐商户合作方式为自营的项目不做游乐域内结算、不能引用内部结算价——选中该项目时保存按钮变灰并写明原因，项目表该列写「自营（视同公司自有，
+// 不做域内结算）」；所属商户不是自营时照旧可点、不显示原因。
+describe("AmusementSessionsPage 自营项目不引用内部结算价（552-R3）", () => {
+  const SELF_OPERATED = "自营商户视同公司自有，不做游乐域内结算，不用引用内部结算价";
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function stub(cooperationForm: string | null) {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/platform/merchants")) {
+        return Promise.resolve(ok({ items: [{ id: "shop-self", merchant_name: "游乐商户甲", cooperation_form: cooperationForm }], page: 1, page_size: 50, total: 1 }));
+      }
+      if (url.includes("/amusement/projects") && !url.includes("/entitlements")) {
+        return Promise.resolve(ok({ items: [{ id: "amuse-1", project_name: "旋转木马", capacity: 30, status: "open", merchant_id: "shop-self",
+          catalog_item_code: null }], page: 1, page_size: 50, total: 1 }));
+      }
+      return Promise.resolve(ok({ items: [], page: 1, page_size: 50, total: 0 }));
+    }));
+    render(<AmusementSessionsPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+  }
+
+  it("所属商户为自营：保存按钮变灰并写明原因，项目表该列写自营", async () => {
+    stub("self_operated");
+    await waitFor(() => expect(screen.getByTestId("amusement-price-ref-save")).toBeDisabled());
+    expect(screen.getByTestId("amusement-price-ref-self-operated").textContent).toContain(SELF_OPERATED);
+    await waitFor(() => expect(screen.getByTestId("amusement-project-row-amuse-1").textContent).toContain("自营（视同公司自有，不做域内结算）"));
+  });
+
+  it("所属商户是租赁：保存按钮可点、不显示原因", async () => {
+    stub("lease");
+    await waitFor(() => expect(screen.getByTestId("amusement-project-row-amuse-1").textContent).toContain("游乐商户甲"));
+    expect(screen.getByTestId("amusement-price-ref-save")).not.toBeDisabled();
+    expect(screen.queryByTestId("amusement-price-ref-self-operated")).toBeNull();
+    expect(screen.getByTestId("amusement-project-row-amuse-1").textContent).toContain("不引用（不参与域内结算）");
   });
 });

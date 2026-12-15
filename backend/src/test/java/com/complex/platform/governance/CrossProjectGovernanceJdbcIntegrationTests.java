@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -405,7 +405,7 @@ class CrossProjectGovernanceJdbcIntegrationTests {
 
     private String businessEntity(String tag, String projectId) {
         jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at) "
-                + "VALUES (?, ?, 'project_company', 'active', now(), now())", id("be", tag), id("be", tag));
+                + "VALUES (?, ?, 'management_company', 'active', now(), now())", id("be", tag), id("be", tag));
         if (projectId != null) {
             jdbc.update("INSERT INTO business_entity_projects (business_entity_id, project_id) VALUES (?, ?)", id("be", tag), projectId);
         }

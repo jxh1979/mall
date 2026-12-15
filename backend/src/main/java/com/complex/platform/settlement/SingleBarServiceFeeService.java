@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
@@ -173,11 +173,14 @@ public class SingleBarServiceFeeService {
 
     /**
      * 第十八批 AR 段第 233 条 233-R4：某计费月各项目的月应收总额，供经营主体收入按 ticket_service_fee 收入归属定主体；第十八批 DH 段第 395 条 SVC-R7：
-     * 改计到别的会计月的追溯部分不算在计费月（见 {@link #monthRetros}）。
+     * 改计到别的会计月的追溯部分不算在计费月（见 {@link #monthRetros}）。第十八批 DQ 段第 716 条 716-R1（JDQ2-02「自己付给自己的两边都不计」）：自营酒吧的
+     * 不计（成本侧同样不计）。
      */
     public List<ProjectTotal> monthTotals(LocalDate billingMonth) {
         return jdbc.query("SELECT m.project_id, (" + MONTH_TOTAL + ") - " + MONTH_CARRIED + " FROM " + MONTH_TOTAL_FROM
-                + " WHERE m.billing_month = ? ORDER BY m.id", (rs, i) -> new ProjectTotal(rs.getString(1), rs.getLong(2)), billingMonth);
+                + " WHERE m.billing_month = ?"
+                + " AND m.bar_merchant_id IN (SELECT x.id FROM merchants x WHERE " + com.complex.platform.finance.EntityIncomeService.notSelfOperated("x") + ")"
+                + " ORDER BY m.id", (rs, i) -> new ProjectTotal(rs.getString(1), rs.getLong(2)), billingMonth);
     }
 
     /** 一个计费月行的项目与月应收总额。 */
@@ -218,14 +221,13 @@ public class SingleBarServiceFeeService {
     public record ProjectRetro(String projectId, LocalDate billingMonth, boolean reversal, long amountCent) {
     }
 
-    /** SVC-R7 四：会计月 accountingMonth 的追溯改计，按（项目、所属计费月、是否退票行）汇总，≠0 才出。 */
+    /** SVC-R7 四：会计月 accountingMonth 的追溯改计，按（项目、所属计费月、是否退票行）汇总，≠0 才出；716-R1：自营酒吧的不计（同 {@link #monthTotals}）。 */
     public List<ProjectRetro> monthRetros(LocalDate accountingMonth) {
-        return jdbc.query("""
-                SELECT m.project_id, m.billing_month, (a.retro_application_id IS NULL) AS reversal, SUM(a.carried_cent) AS amount
-                  FROM single_bar_service_fee_adjustments a JOIN single_bar_service_fee_months m ON m.id = a.month_id
-                 WHERE a.accounting_period = ?
-                 GROUP BY 1, 2, 3 HAVING SUM(a.carried_cent) <> 0 ORDER BY 1, 2, 3
-                """, (rs, i) -> new ProjectRetro(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getBoolean(3), rs.getLong(4)),
+        return jdbc.query("SELECT m.project_id, m.billing_month, (a.retro_application_id IS NULL) AS reversal, SUM(a.carried_cent) AS amount"
+                + " FROM single_bar_service_fee_adjustments a JOIN single_bar_service_fee_months m ON m.id = a.month_id"
+                + " WHERE a.accounting_period = ?"
+                + " AND m.bar_merchant_id IN (SELECT x.id FROM merchants x WHERE " + com.complex.platform.finance.EntityIncomeService.notSelfOperated("x") + ")"
+                + " GROUP BY 1, 2, 3 HAVING SUM(a.carried_cent) <> 0 ORDER BY 1, 2, 3", (rs, i) -> new ProjectRetro(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getBoolean(3), rs.getLong(4)),
                 YearMonth.from(accountingMonth).toString());
     }
 

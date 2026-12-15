@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
@@ -796,8 +796,19 @@ public class DividendService {
             addLine(lines, statementId, merchantId, seq, "revenue_bar", barGross,
                     "酒吧整单已确认商品收入及原经营日月结服务费扣留" + window
                             + (preview ? "；预览：尚未月结定格的服务费扣留数暂不计" : ""), now);
+            // 第十八批 DQ 段第 717 条 717-R1（ENUM:257「在退款发生的当期生成冲正，不回改历史月份」）：含已结账单退品（分项即商品）；退品被驳回、钱追回的
+            //   在追回当期冲减退款。
             addLine(lines, statementId, merchantId, seq, "revenue_bar_refund", -barRefund,
-                    "酒吧已实际退成的商品分项" + window, now);
+                    "酒吧已实际退成的商品分项（已减退品被驳回追回的部分，记追回当期）" + window, now);
+            // 第十八批 DQ 段第 620 条 620-R1（看-13「没收的酒吧定金是酒吧收入，应该做分红净利润」；BSM:1062「因爽约、超时取消或到店未达最低消费而没收的定金，
+            //   按爽约发生当日所属的营业日归属账期」「全额归该卡座所属的酒吧商户」；BSM:1774 经营收入）：没收的订台定金另起一行，按没收时点所属营业日（与营业额
+            //   抽成基数同窗）；BSM:1062「已成功退还或没收的定金保留原结果」，不设冲正。
+            long forfeited = repository.sumForfeitedBarDepositCent(merchantId, from, to);
+            if (forfeited != 0L) {
+                revenue += forfeited;
+                addLine(lines, statementId, merchantId, seq, "revenue_bar", forfeited,
+                        "没收的订台定金（爽约、超时取消或到店未达最低消费，按没收时点所属营业日）" + window, now);
+            }
         }
         long ticketServiceFee = 0L;
         if (plan.revenueDomains().contains("ticket")) {
@@ -821,14 +832,30 @@ public class DividendService {
                 addLine(lines, statementId, merchantId, seq, "revenue_ticket", ticketRetro,
                         "门票追溯调整（" + repository.ticketRetroNote(merchantId, period.start(), period.end()) + "）", now);
             }
-            // 第十八批 DH 段第 395 条 E1P-R7（追-59、追-61、追-179）：通票指定本店套餐的内部结算价追溯差额（店家那一层，含冲回）另起一行、计执行（冲回）当期；
-            //   送酒原单不进酒吧分红，差额也不进。
+            // 第十八批 DH 段第 395 条 E1P-R7（追-59、追-61）：通票指定本店套餐的内部结算价追溯差额（店家那一层，含冲回）另起一行、计执行（冲回）当期。
             var priceRetro = internalPriceRetro == null ? null : internalPriceRetro.merchant(merchantId, "exclusive_item",
                     java.time.YearMonth.from(period.start()), java.time.YearMonth.from(period.end()));
             if (priceRetro != null && priceRetro.cent() != 0L) {
                 revenue += priceRetro.cent();
                 addLine(lines, statementId, merchantId, seq, "revenue_ticket", priceRetro.cent(),
                         "通票指定本店套餐的内部结算价追溯调整（所属 " + priceRetro.monthText() + "）", now);
+            }
+            // 第十八批 DQ 段第 530 条 530-R1（追-179「原单该进，登记另改；差额跟原单」；看-13；BSM:1774 经营收入；BSM:1760「跨月退款和调整在当期生成冲正」）：
+            //   酒吧兑付通票赠酒、平台按内部结算价付给本店的送酒结算款按台账所属月取（期内兑付为正、期内冲正为负）；送酒的内部结算价追溯差额（含冲回）
+            //   另起一行、计执行（冲回）当期。不进营业额抽成基数（ENUM:257）。
+            long passDrink = repository.sumPassDrinkSettlementCent(merchantId, period.months());
+            if (passDrink != 0L) {
+                revenue += passDrink;
+                addLine(lines, statementId, merchantId, seq, "revenue_ticket", passDrink,
+                        "通票送酒结算款（酒吧兑付通票赠酒，按内部结算价；期内兑付为正、期内冲正为负；月份 " + String.join("、", period.months())
+                                + "）", now);
+            }
+            var drinkRetro = internalPriceRetro == null ? null : internalPriceRetro.merchant(merchantId, "gift_drink",
+                    java.time.YearMonth.from(period.start()), java.time.YearMonth.from(period.end()));
+            if (drinkRetro != null && drinkRetro.cent() != 0L) {
+                revenue += drinkRetro.cent();
+                addLine(lines, statementId, merchantId, seq, "revenue_ticket", drinkRetro.cent(),
+                        "通票送酒内部结算价追溯调整（所属 " + drinkRetro.monthText() + "）", now);
             }
             // FS-013 后单一酒吧门票综合服务费按售出月单独计收、不再从直付额内扣，按 BSM L1774 作为费用扣减。
             ticketServiceFee = repository.sumSingleBarServiceFeeCent(merchantId, period.start(), period.end());

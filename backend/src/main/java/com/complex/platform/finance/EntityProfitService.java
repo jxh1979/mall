@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.dividend.DividendRepository;
@@ -10,10 +10,14 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -26,21 +30,34 @@ import org.springframework.stereotype.Service;
  * <p>收入取 233-R4 各月合计（{@link EntityIncomeService}，数据未定照样 409）；口径分流同 233-R4（名下有酒吧商户或名下有游乐项目或有过游乐域内结算行的游乐商户的按持股分红
  * 口径，后者为第十八批 CC 段 401-R1 引进参股的游乐项目经营主体）。平台主体的成本中
  * 与收入同源的项取同一批已确认或已结清的月度分账单（台账 accounting_period 是付账日所在月，会和收入错开一个月）：池内分配付方取同单酒吧份额行的归属主体、
- * 专属直付按内部结算价应直付额与渠道费（通路费与销售渠道费，BSM:749）计份额行归属主体、赠送权益兑付实付计单头赠送权益收款主体；另取游乐故障补偿履约
+ * 专属直付按内部结算价应直付额与渠道费（通路费与销售渠道费，BSM:749）计份额行归属主体、赠送权益兑付实付计单头赠送权益收款主体（含本期单上跨月撤销追收行的
+ * 实付之差，第十八批 DQ 段第 711 条）；另取游乐故障补偿履约
  * （承担主体）、提成与报酬拨付冲回（平台主体付款的应收）、传媒演出门票分成（付方）、积分发行费（合同销售方自身成本，BSM:749）与发放的工资单税前应发。
  * 代收后转付的域间份额、到期未核销归属、单店直付及其追收与外部采购不计。酒吧经营主体与名下有游乐项目或有过游乐域内结算行的游乐商户的经营主体逐店取销货成本（扣坏账订单出库成本）、
  * 费用台账六类与单一酒吧门票综合服务费（同 DividendService.computeStatement），不扣税费。</p>
+ *
+ * <p>第十八批 DQ 段第 716 条 716-R2（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；JDQ2-01、JDQ2-02、JDQ2-26）：自营酒吧与游乐商户
+ * 不按商户单列，其销货成本与费用并入经营主体的平台口径（人工只计别的主体派驻人员的提成拨付与手工录入的），付给自营店的池分账、送酒、按内部结算价的专属
+ * 直付及其追溯扣出；并入的项说明写「含自营店：店名」。</p>
  */
 @Service
 public class EntityProfitService {
 
-    /** 收入分项：incomeType 同 EntityTaxService.INCOME_LABELS。 */
-    public record RevenueItem(String incomeType, long amountCent) {
+    /**
+     * 收入分项：incomeType 同 EntityTaxService.INCOME_LABELS。note：第十八批 DQ 段第 711 条（JDQ2-24，追-61）该类收入里追溯调整与跨月撤销冲减的说明
+     * （{@link EntityIncomeService.IncomeItem#note}），同类多条以「；」连接、去重；第十八批 DQ 段第 716 条（JDQ2-26）并入了自营店的末尾写「含自营店：店名」
+     * （本店在该类收入的净额不为 0 才写，同成本侧）；其余为空。
+     */
+    public record RevenueItem(String incomeType, long amountCent, String note) {
     }
 
     /** 成本分项：costType 平台主体为下列各项，酒吧与引进参股的游乐项目经营主体同持股分红明细行类型（cost_inventory、expense_*）。 */
     public record CostItem(String costType, long amountCent, String note) {
-        /** note：第十八批 DH 段第 395 条 E1-R11 追溯成本项写「所属 2026 年 11 月」，其余为空。 */
+        /**
+         * note：第十八批 DH 段第 395 条 E1-R11 追溯成本项写「所属 2026 年 11 月」；第十八批 DQ 段第 711 条赠送权益兑付与渠道费并入了跨月撤销追回的写
+         * 「含跨月撤销追回（所属 2026 年 11 月）」；第十八批 DQ 段第 716 条并入了自营店的末尾写「含自营店：店名」；所属月与跨月撤销追回都只写扣出付给
+         * 自营店的那部分之后仍有的；其余为空。
+         */
         public CostItem(String costType, long amountCent) {
             this(costType, amountCent, null);
         }
@@ -72,16 +89,23 @@ public class EntityProfitService {
 
     public Profit profit(String entityId, YearMonth start, YearMonth end) {
         Map<String, Long> revenue = new TreeMap<>();
+        Map<String, Set<String>> revenueNotes = new LinkedHashMap<>();
+        Map<String, Map<String, Long>> revenueStores = new LinkedHashMap<>();
         List<String> months = new ArrayList<>();
         for (YearMonth m = start; !m.isAfter(end); m = m.plusMonths(1)) {
             months.add(m.toString());
-            for (var item : incomes.income(entityId, m)) revenue.merge(item.incomeType(), item.amountCent(), Math::addExact);
+            for (var item : incomes.income(entityId, m)) {
+                revenue.merge(item.incomeType(), item.amountCent(), Math::addExact);
+                if (item.note() != null) revenueNotes.computeIfAbsent(item.incomeType(), k -> new LinkedHashSet<>()).add(item.note());
+                if (item.selfStore() != null) revenueStores.computeIfAbsent(item.incomeType(), k -> new LinkedHashMap<>())
+                        .merge(item.selfStore(), item.amountCent(), Math::addExact);
+            }
         }
         Map<String, Long> cost = new LinkedHashMap<>();
         Map<String, String> notes = new LinkedHashMap<>();
         List<Map<String, Object>> bars = incomes.bars(entityId);
         if (bars.isEmpty()) {
-            platformCost(entityId, start, end, cost, notes);
+            platformCost(entityId, start, end, months, cost, notes);
         } else {
             for (Map<String, Object> bar : bars) barCost((String) bar.get("id"), start.atDay(1), end.atEndOfMonth(), months, cost);
             // 第十八批 DH 段第 395 条 EC-R10 六（EC-Q5a「只有派驻到别家、由别的公司发薪的，才只由发薪公司担」、EC-Q5a-8）：摊到从没在任何酒吧人工里减过的台账行
@@ -97,7 +121,7 @@ public class EntityProfitService {
                     entityId), Math::addExact);
         }
         List<RevenueItem> revenueItems = revenue.entrySet().stream().filter(e -> e.getValue() != 0)
-                .map(e -> new RevenueItem(e.getKey(), e.getValue())).toList();
+                .map(e -> new RevenueItem(e.getKey(), e.getValue(), note(revenueNotes.get(e.getKey()), revenueStores.get(e.getKey())))).toList();
         List<CostItem> costItems = cost.entrySet().stream().filter(e -> e.getValue() != 0)
                 .map(e -> new CostItem(e.getKey(), e.getValue(), notes.get(e.getKey()))).toList();
         long revenueCent = revenueItems.stream().mapToLong(RevenueItem::amountCent).reduce(0L, Math::addExact);
@@ -106,7 +130,7 @@ public class EntityProfitService {
     }
 
     /** 平台主体按第十八批裁决 60 原文：作为付款方的内部结算应付＋作为发放主体的工资单税前应发。 */
-    private void platformCost(String entityId, YearMonth start, YearMonth end, Map<String, Long> cost, Map<String, String> notes) {
+    private void platformCost(String entityId, YearMonth start, YearMonth end, List<String> months, Map<String, Long> cost, Map<String, String> notes) {
         LocalDate first = start.atDay(1);
         LocalDate lastBill = end.atDay(1);
         LocalDate last = end.atEndOfMonth();
@@ -129,10 +153,11 @@ public class EntityProfitService {
                 from, to, from, to, entityId));
         // ②通票分账池内分配（含超池补贴、分池追收与续算）：付方取同单酒吧份额行的归属主体（月结定格；ENUM:32「票款由娱乐平台公司统一收款」）。
         //   单店直付 exclusive_full 及其追收 exclusive_recovery 不计（BSM:1713「娱乐平台公司不取得已核销门票的收入」；组合通票专属直付在③按份额行计）。
+        //   第十八批 DQ 段第 716 条 716-R2（JDQ2-02）：分给本主体自营店的不计（自己付给自己，收入侧同样不计）。
         cost.put("pool_distribution", sum("SELECT COALESCE(SUM(i.final_amount_cent), 0) FROM settlement_items i"
                 + " JOIN settlement_bill_format_shares s ON s.bill_id = i.bill_id AND s.business_format = 'bar'" + BILLS
-                + " AND i.distribution_method NOT IN ('exclusive_full', 'exclusive_recovery') AND s.beneficiary_kind = 'entity' AND s.beneficiary_entity_id = ?",
-                first, lastBill, entityId));
+                + " AND i.distribution_method NOT IN ('exclusive_full', 'exclusive_recovery') AND s.beneficiary_kind = 'entity' AND s.beneficiary_entity_id = ?"
+                + " AND i.merchant_id NOT IN (" + EntityIncomeService.SELF_OPERATED_IDS + ")", first, lastBill, entityId, entityId));
         // 第十八批 DH 段第 395 条 E1-R11（追-28、追-61）：已确认分账单上的追溯行另成两项、写所属原月——池分账追溯（付给酒吧的，计通票归属主体）与
         //   渠道费追溯（行的受益主体＝本主体的 cost_channel）。不另加超池贴补成本：贴补本来就藏在业态份额余数与池分账之差里。
         retroCost("pool_distribution_retro", "pooled", entityId, first, lastBill, cost, notes);
@@ -147,16 +172,33 @@ public class EntityProfitService {
                 }, first, lastBill, entityId);
         //   跨月撤销核销：撤销所在月按同一原月两次重算之差冲减渠道费，计原月结算单该业态份额行的归属主体（同收入 a2 一批重算，收支同冲；决策台账 FS-021
         //   「单独列追收、按原月重算」，BSM:1760「已封账历史账单不回改，跨月退款和调整在当期生成冲正」）。
+        //   第十八批 DQ 段第 711 条（JDQ2-23；追-61、规矩 19）：并入了冲减的，说明写「含跨月撤销追回（所属原月）」，同赠送权益兑付。
+        Set<String> channelOriginals = new TreeSet<>();
         for (YearMonth m = start; !m.isAfter(end); m = m.plusMonths(1)) {
-            incomes.recoveryDiffs(m).forEach((bill, diffs) -> jdbc.query("SELECT business_format FROM settlement_bill_format_shares WHERE bill_id = ?"
-                            + " AND beneficiary_kind = 'entity' AND beneficiary_entity_id = ?",
+            incomes.recoveryDiffs(m).forEach((bill, diffs) -> jdbc.query("SELECT s.business_format, to_char(b.period_start, 'YYYY-MM') AS original"
+                            + " FROM settlement_bill_format_shares s JOIN settlement_bills b ON b.id = s.bill_id WHERE s.bill_id = ?"
+                            + " AND s.beneficiary_kind = 'entity' AND s.beneficiary_entity_id = ?",
                     rs -> {
-                        cost.merge("channel_fee", diffs.getOrDefault("channel:" + rs.getString("business_format"), 0L), Math::addExact);
+                        long diff = diffs.getOrDefault("channel:" + rs.getString("business_format"), 0L);
+                        cost.merge("channel_fee", diff, Math::addExact);
+                        if (diff != 0L) channelOriginals.add(rs.getString("original"));
                     }, bill, entityId));
         }
+        recoveryNote("channel_fee", channelOriginals, notes);
         // ⑤赠送权益兑付实付（V377，计单头赠送权益收款主体）与游乐故障补偿履约（应付减撤销追收，计承担主体）。
         cost.put("gift_redemption", sum("SELECT COALESCE(SUM(s.gift_actual_paid_cent), 0) FROM settlement_bill_format_shares s" + BILLS
                 + " AND b.gift_beneficiary_entity_id = ?", first, lastBill, entityId));
+        //   第十八批 DQ 段第 711 条 711-R1（决策台账 FS-021 裁决 4「单独列追收、按原月重算」；已-9「自动冲回」；追-61、规矩 19）：原月已结付后撤销核销或退票，
+        //   本期单上追收行的赠付实付之差（524-R1，与结算单表头赠付实付同口径）并入赠送权益兑付，说明写所属原月（扣出自营店之后仍有的，见⑨）。只取追收行，
+        //   追溯行已在 internal_price_retro。
+        Map<String, Long> giftRecovery = new TreeMap<>();
+        jdbc.query("SELECT to_char(s.recovery_original_month, 'YYYY-MM') AS original, SUM(s.actual_paid_cent) AS cent"
+                        + " FROM pass_gift_cost_variance_ledger s" + BILLS + " AND s.recovery_original_month IS NOT NULL AND b.gift_beneficiary_entity_id = ?"
+                        + " GROUP BY 1 HAVING SUM(s.actual_paid_cent) <> 0",
+                rs -> {
+                    giftRecovery.put(rs.getString("original"), rs.getLong("cent"));
+                }, first, lastBill, entityId);
+        giftRecovery.values().forEach(cent -> cost.merge("gift_redemption", cent, Math::addExact));
         cost.put("compensation_fulfillment", sum("SELECT COALESCE(SUM(CASE WHEN i.direction = 'payable' THEN i.amount_cent ELSE -i.amount_cent END), 0)"
                 + " FROM ar_ap_items i JOIN amusement_compensation_fulfillments f"
                 + " ON (i.direction = 'payable' AND i.source_type = 'compensation_fulfillment' AND i.source_id = f.id)"
@@ -181,27 +223,65 @@ public class EntityProfitService {
                 + " AND source_type = 'ticket_points_issuance' AND counterparty_id = ? AND accounting_period BETWEEN ? AND ?", entityId, from, to));
         // 第十八批 DH 段第 395 条 E1P-R7（追-61、追-175、追-176）：内部结算价追溯差额按承担公司单列一行、写所属原月（含冲回，记执行或冲回当月）；
         //   积分兑换券核销按内部结算价记出钱公司（全国积分结算中心）。原有四项原单取数不动：追溯行 source_id 是「申请编号|散列」，联不进去。
-        var retro = retroAmounts.cost(entityId, start, end);
-        cost.put("internal_price_retro", retro.cent());
-        if (retro.cent() != 0L) {
-            notes.put("internal_price_retro", "所属 " + String.join("、", retro.months().stream()
+        //   所属原月在⑨扣出自营店之后写。
+        cost.put("internal_price_retro", retroAmounts.cost(entityId, start, end).cent());
+        cost.put("points_voucher_settlement", retroAmounts.pointsVoucherCost(entityId, first, last));
+        // ⑨第十八批 DQ 段第 716 条 716-R2（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；JDQ2-01、JDQ2-02、JDQ2-26）：本主体名下自营店
+        //   （酒吧与游乐）的销货成本与费用台账并入（同持股分红逐店取数）；人工只计别的主体派驻人员的提成拨付与手工录入的（本主体发薪的工资单月结已在①）；
+        //   自营酒吧收到的送酒结算款、按内部结算价的专属直付与其内部结算价追溯是本主体付给自己的，从③⑤与追溯行扣出（收入侧同额不计）；单一酒吧门票综合服务费
+        //   自付自收不计。并入的项说明写「含自营店：店名」。
+        Map<String, Set<String>> stores = new LinkedHashMap<>();
+        List<String> types = DividendService.EXPENSE_TYPES.stream().filter(type -> !"labor".equals(type)).toList();
+        for (Map<String, Object> store : incomes.selfOperatedMerchants(entityId)) {
+            String id = (String) store.get("id");
+            String name = (String) store.get("merchant_name");
+            Map<String, Long> own = new LinkedHashMap<>();
+            storeCost(id, first, last, months, types, own);
+            own.merge("expense_labor", selfLabor(id, entityId, from, to), Math::addExact);
+            own.forEach((type, cent) -> {
+                cost.merge(type, cent, Math::addExact);
+                if (cent != 0L) stores.computeIfAbsent(type, k -> new LinkedHashSet<>()).add(name);
+            });
+            if ("bar".equals(store.get("merchant_type"))) {
+                var paid = incomes.selfPaid(id, first, last);
+                cost.merge("exclusive_direct_settlement", -paid.paidDirect(), Math::addExact);
+                cost.merge("gift_redemption", -Math.addExact(paid.giftDrink(), paid.freeDirect()), Math::addExact);
+                cost.merge("internal_price_retro", -Math.addExact(retroAmounts.merchant(id, "gift_drink", start, end).cent(),
+                        retroAmounts.merchant(id, "exclusive_item", start, end).cent()), Math::addExact);
+                // R1 意见 2（JDQ2-02、JDQ2-21；规矩 19）：本店跨月撤销的送酒与无价专属直付已随上面 selfPaid 扣出，⑤追收里属于本店的按原月同额减掉，
+                //   剩下不为 0 的原月才写「含跨月撤销追回」。
+                giftRecovery.replaceAll((month, cent) -> Math.subtractExact(cent, incomes.selfRecovery(id, first, last, YearMonth.parse(month))));
+            }
+        }
+        recoveryNote("gift_redemption", giftRecovery.entrySet().stream().filter(e -> e.getValue() != 0L).map(Map.Entry::getKey).toList(), notes);
+        //   内部结算价追溯的所属原月只取扣出付给自营酒吧的送酒与指定本店套餐之后剩下的台账行（R1 意见 2）。
+        if (cost.get("internal_price_retro") != 0L) {
+            notes.put("internal_price_retro", "所属 " + String.join("、", jdbc.queryForList("SELECT DISTINCT mo FROM internal_price_retro_costs c"
+                    + " JOIN ar_ap_items a ON a.id = c.ar_ap_item_id JOIN settlement_config_retro_ledger l ON l.ar_ap_item_id = a.id,"
+                    + " unnest(l.original_months) mo WHERE c.bearer_entity_id = ? AND a.accounting_period BETWEEN ? AND ?"
+                    + " AND NOT (l.money_kind IN ('gift_drink', 'exclusive_item') AND a.counterparty_id IN (" + EntityIncomeService.SELF_OPERATED_IDS
+                    + " AND m.merchant_type = 'bar')) ORDER BY 1", String.class, entityId, from, to, entityId).stream()
                     .map(m -> com.complex.platform.settlement.RetroText.month(YearMonth.parse(m))).toList()));
         }
-        cost.put("points_voucher_settlement", retroAmounts.pointsVoucherCost(entityId, first, last));
+        stores.forEach((type, names) -> notes.merge(type, "含自营店：" + String.join("、", names), (a, b) -> a + "；" + b));
+    }
+
+    /**
+     * 716-R2（JDQ2-01）：自营店费用台账里计入的人工——手工录入的（含其冲正，冲正行沿 source_ref 回到原行判来源）与别的主体派驻人员的提成拨付（mex_adc_，
+     * 对应应付的往来方不是本主体）；本主体发薪的工资单月结（mex_apy_ 等）与其追溯扣回不计（工资单已在①）。
+     */
+    private long selfLabor(String merchantId, String entityId, String from, String to) {
+        return sum("SELECT COALESCE(SUM(e.amount_cent), 0) FROM merchant_expense_entries e"
+                + " LEFT JOIN merchant_expense_entries o ON e.source = 'manual' AND o.id = e.source_ref"
+                + " WHERE e.merchant_id = ? AND e.period BETWEEN ? AND ? AND e.expense_type = 'labor'"
+                + " AND (COALESCE(o.source, e.source) <> 'auto_payroll' OR (starts_with(COALESCE(o.id, e.id), 'mex_adc_')"
+                + " AND EXISTS (SELECT 1 FROM ar_ap_items a WHERE a.id = COALESCE(o.source_ref, e.source_ref) AND a.counterparty_id IS DISTINCT FROM ?)))",
+                merchantId, from, to, entityId);
     }
 
     /** 酒吧经营主体逐店：同持股分红正式单的销货成本与费用（DividendService.computeStatement），营业日窗同 233-R4。 */
     private void barCost(String merchantId, LocalDate first, LocalDate last, List<String> months, Map<String, Long> cost) {
-        String bar = businessDays.barOfMerchant(merchantId);
-        String project = bar == null ? businessDays.projectOfMerchant(merchantId) : null;
-        Instant from = businessDays.start(project, bar, first);
-        Instant to = businessDays.end(project, bar, last);
-        long goods = Math.subtractExact(inventory.sumOutboundCost(merchantId, null, first.toString(), last.toString(), from, to).outboundTotalCostCent(),
-                inventory.sumBadDebtBarOrderOutboundCost(merchantId, from, to));
-        cost.merge("cost_inventory", goods, Math::addExact);
-        for (var expense : dividends.sumExpenseByType(merchantId, months, List.copyOf(DividendService.EXPENSE_TYPES))) {
-            cost.merge("expense_" + expense.expenseType(), expense.totalCent(), Math::addExact);
-        }
+        storeCost(merchantId, first, last, months, List.copyOf(DividendService.EXPENSE_TYPES), cost);
         cost.merge("expense_ticket_service_fee", dividends.sumSingleBarServiceFeeCent(merchantId, first, last), Math::addExact);
         // 第十八批 DH 段第 395 条 SVC-R7：门票综合服务费追溯改计到本期的部分单列（追-59、追-124）。
         long serviceFeeRetro = dividends.listSingleBarServiceFeeRetro(merchantId, first, last).stream()
@@ -218,18 +298,56 @@ public class EntityProfitService {
         }
     }
 
+    /** 一店的销货成本（扣坏账订单出库成本）与费用台账 types 各类（同 DividendService.computeStatement），营业日窗同 233-R4。 */
+    private void storeCost(String merchantId, LocalDate first, LocalDate last, List<String> months, List<String> types, Map<String, Long> cost) {
+        String bar = businessDays.barOfMerchant(merchantId);
+        String project = bar == null ? businessDays.projectOfMerchant(merchantId) : null;
+        Instant from = businessDays.start(project, bar, first);
+        Instant to = businessDays.end(project, bar, last);
+        long goods = Math.subtractExact(inventory.sumOutboundCost(merchantId, null, first.toString(), last.toString(), from, to).outboundTotalCostCent(),
+                inventory.sumBadDebtBarOrderOutboundCost(merchantId, from, to));
+        cost.merge("cost_inventory", goods, Math::addExact);
+        for (var expense : dividends.sumExpenseByType(merchantId, months, types)) {
+            cost.merge("expense_" + expense.expenseType(), expense.totalCent(), Math::addExact);
+        }
+    }
+
+    /**
+     * 收入说明：各条以「；」连接，第十八批 DQ 段第 716 条（JDQ2-26）并入了自营店的末尾写「含自营店：店名」——本店在该类收入的净额（stores：店名 → 净额）
+     * 不为 0 才写，同成本侧（R1 意见 1）；都没有为空。
+     */
+    private static String note(Set<String> notes, Map<String, Long> stores) {
+        List<String> parts = new ArrayList<>(notes == null ? Set.of() : notes);
+        List<String> names = stores == null ? List.of()
+                : stores.entrySet().stream().filter(e -> e.getValue() != 0L).map(Map.Entry::getKey).toList();
+        if (!names.isEmpty()) {
+            parts.add("含自营店：" + String.join("、", names));
+        }
+        return parts.isEmpty() ? null : String.join("；", parts);
+    }
+
+    /** 第十八批 DQ 段第 711 条：并入了跨月撤销追回的成本项，说明写所属原月（originals 为年-月，空则不写）。 */
+    private static void recoveryNote(String costType, Collection<String> originals, Map<String, String> notes) {
+        if (!originals.isEmpty()) {
+            notes.put(costType, "含跨月撤销追回（所属 " + String.join("、", originals.stream()
+                    .map(m -> com.complex.platform.settlement.RetroText.month(YearMonth.parse(m))).toList()) + "）");
+        }
+    }
+
     /** 已确认分账单上本主体某类追溯行合计，另成一项，note 写所属原月。 */
     private void retroCost(String costType, String kind, String entityId, LocalDate first, LocalDate lastBill, Map<String, Long> cost,
                            Map<String, String> notes) {
+        // 第十八批 DQ 段第 716 条 716-R2（JDQ2-02）：付给本主体自营店的追溯行不计（收入侧同样不计）。
         String filter = " FROM settlement_bill_retro_lines rl JOIN settlement_bills b ON b.id = rl.bill_id WHERE b.status IN ('confirmed', 'settled')"
-                + " AND b.period_start BETWEEN ? AND ? AND rl.kind = ? AND rl.entity_id = ?";
-        long amount = sum("SELECT COALESCE(SUM(rl.amount_cent), 0)" + filter, first, lastBill, kind, entityId);
+                + " AND b.period_start BETWEEN ? AND ? AND rl.kind = ? AND rl.entity_id = ?"
+                + " AND COALESCE(rl.merchant_id, '') NOT IN (" + EntityIncomeService.SELF_OPERATED_IDS + ")";
+        long amount = sum("SELECT COALESCE(SUM(rl.amount_cent), 0)" + filter, first, lastBill, kind, entityId, entityId);
         if (amount == 0L) {
             return;
         }
         cost.merge(costType, amount, Math::addExact);
         List<String> months = jdbc.queryForList("SELECT DISTINCT to_char(mo.original_month, 'YYYY-MM') FROM settlement_bill_retro_line_months mo"
-                + " WHERE mo.line_id IN (SELECT rl.id" + filter + ") ORDER BY 1", String.class, first, lastBill, kind, entityId);
+                + " WHERE mo.line_id IN (SELECT rl.id" + filter + ") ORDER BY 1", String.class, first, lastBill, kind, entityId, entityId);
         notes.put(costType, "所属 " + String.join("、", months.stream()
                 .map(m -> com.complex.platform.settlement.RetroText.month(YearMonth.parse(m))).toList()));
     }

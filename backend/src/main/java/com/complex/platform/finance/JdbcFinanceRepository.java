@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.33
+// 文件版本：V0.34
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -2049,12 +2049,14 @@ class JdbcFinanceRepository implements FinanceRepository {
         // 口径同分红酒吧收入（JdbcDividendRepository.sumBarRevenueCent/sumBarRefundCent）：goodsRevenueCent 已是折后实收，不含券抵扣、服务费与小费分项
         // （BSM:1070、BSM:1077），含补低消与储值付款；整单待付清的结清前不计（BSM:1111）；其余来源未定、服务费未月结定格一律不出账
         // （ENUM:257「账单一次出准，不使用预估数」）。
+        // 第十八批 DQ 段第 621 条 621-R2（看-11；看十一报告「只从商品款里减、减到 0 为止，服务费和小费不受影响」；规矩 15「只影响酒吧抽成基数」）：抽成基数另减
+        // 综合体通用卡赠送金折扣——整单折扣全从商品款减、减到 0 为止，消费退款只冲回退回卡上那部分的折扣，退品驳回追回同口径加回，关卡当期补回
+        // （GeneralCardBonusDiscountRows）；分红不减（分红照旧直取 BarRevenueSourceService）。
         com.complex.platform.bar.BarRevenueSourceService sources = barRevenueSources.getObject();
         List<TurnoverSourceRow> rows = new java.util.ArrayList<>();
-        for (var row : sources.completedCollections(merchantId, fromInclusive, toExclusive)) {
-            if (row.goodsRevenueCent() != null) {
-                rows.add(new TurnoverSourceRow("bar_bill", row.billId(), row.completedAt(), null, row.goodsRevenueCent(), null, null));
-            } else if (!"payment_pending".equals(row.status())) {
+        var collections = sources.completedCollections(merchantId, fromInclusive, toExclusive);
+        for (var row : collections) {
+            if (row.goodsRevenueCent() == null && !"payment_pending".equals(row.status())) {
                 throw ApiException.conflict("BAR_REVENUE_PENDING", "酒吧收入来源尚待核实（整单分项未齐），暂不能出营业额抽成账单");
             }
         }
@@ -2065,13 +2067,26 @@ class JdbcFinanceRepository implements FinanceRepository {
             rows.add(new TurnoverSourceRow("bar_withheld_fee", row.sourceBillId() + "|" + row.businessDate(), null, row.businessDate(),
                     row.amountCent(), null, null));
         }
-        for (var row : sources.completedGoodsRefunds(merchantId, fromInclusive, toExclusive)) {
+        var refunds = sources.completedGoodsRefunds(merchantId, fromInclusive, toExclusive);
+        for (var row : refunds) {
             if (row.amountCent() == null) {
                 throw ApiException.conflict("BAR_REVENUE_PENDING", "实际退款分项尚待核实，暂不能出营业额抽成账单");
             }
-            rows.add(new TurnoverSourceRow("bar_goods_refund", row.adjustmentId(), row.completedAt(), null, Math.negateExact(row.amountCent()),
-                    row.billId(), row.billCompletedAt()));
         }
+        var bonus = GeneralCardBonusDiscountRows.load(jdbcTemplate, sources, merchantId, fromInclusive, toExclusive, collections, refunds);
+        for (var row : collections) {
+            if (row.goodsRevenueCent() != null) {
+                rows.add(new TurnoverSourceRow("bar_bill", row.billId(), row.completedAt(), null, bonus.saleNet(row), null, null));
+            }
+        }
+        for (var row : refunds) {
+            long amount = bonus.refundRow(row);
+            if (amount != 0L) {
+                rows.add(new TurnoverSourceRow("bar_goods_refund", row.adjustmentId(), row.completedAt(), null, amount,
+                        row.billId(), row.billCompletedAt()));
+            }
+        }
+        rows.addAll(bonus.makeups());
         return rows;
     }
 

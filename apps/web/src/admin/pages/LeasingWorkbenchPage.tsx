@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import React from "react";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminDataState } from "../components/AdminDataState";
@@ -89,6 +89,12 @@ const TEXT = {
   phoneRevealFailed: "查看完整号码失败，请稍后重试",
 };
 
+// 第十八批 DQ 段第 716 条 716-R3b、716-R3c（规矩 63：非自营〔含未定〕商户的运营主体不能选平台自己的公司——城市项目公司按角色认，四家域公司按 V354 出厂
+// 编号认，同后端 MerchantOperationEntityGate；规矩 36「必被拒的先变灰」；PGM:495 六类合作方式，同商户档案页）。
+const PLATFORM_DOMAIN_COMPANY_IDS = new Set(["be_ent_platform", "be_amusement", "be_media", "be_central_catering"]);
+const OWN_COMPANY_REASON = "不选签约商户时，合同主体同时作为新商户的运营主体；非自营商户的运营主体不能选平台自己的公司；公司自己经营的请把合作方式选为自营";
+const COOPERATION_FORM_LABELS: Record<string, string> = { self_operated: "自营", lease: "租赁", joint_operation: "联营", managed_operation: "代运营",
+  service_provider: "服务商接入", other: "其他" };
 // 招商域内枚举中文（全局状态表未含，页内映射；表单下拉 option 已是中文，此处补表格展示列）。
 const SOURCE_LABELS: Record<string, string> = { outbound: "外拓", online_inquiry: "线上咨询", referral: "转介绍", exhibition: "展会" };
 // 线索 7 态（后端 LEAD_STATUSES，全局状态表未含，页内映射；表格+抽屉状态列共用）；中文按 ENUM:248「招商线索状态」原文。
@@ -188,6 +194,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
   const [intentNote, setIntentNote] = React.useState("");
   const [signMerchantId, setSignMerchantId] = React.useState("");
   const [signSubjectId, setSignSubjectId] = React.useState("");
+  const [signCooperationForm, setSignCooperationForm] = React.useState("");
   const [spaces, setSpaces] = React.useState<GovernanceSpaceRow[]>([]);
   // 第十八批 E 段第 19 条（治理地图第 659 行「角色能查看哪些项目，持有这类角色的员工就能在哪些项目新建记录」）：
   // 新建线索、录入品牌可选所属项目；能看到本人项目以外的项目就显示（18G 同根补扫：角色只勾了 B、只看得到 B 一个时也显示），
@@ -552,6 +559,8 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
       effectiveDate: signEffectiveDate,
       expiryDate: signExpiryDate,
       depositCent: signTurnoverOnly ? Math.round(Number(signDepositYuan) * 100) : undefined,
+      // 716-R3c：自动建档时新商户的合作方式（不选＝未定）。
+      cooperationForm: signMerchantId ? undefined : (signCooperationForm || undefined),
     };
     await runAction("leasing_intent_signed", request, () => api.post(`/api/v1/leasing/intents/${intent.selected!.id}/sign`, request));
   }
@@ -760,7 +769,11 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
               <label>推进阶段<select data-testid="leasing-intent-stage" value={targetStage} onChange={(e) => setTargetStage(e.target.value)}><option value="requirement_confirmed">需求确认</option><option value="proposal_quoted">方案报价</option><option value="negotiation">商务谈判</option><option value="pending_signing">待签约</option></select></label>
               {KEY_STAGES.includes(targetStage) ? <label>最终审批人<select data-testid="leasing-intent-final-approver" value={intentApprover} onChange={(e) => setIntentApprover(e.target.value)}><option value="">不指定（直接上级确认）</option>{salesUsers.map((x) => <option key={x.id} value={x.id}>{(x.username ?? x.id)}（{shortId(x.id)}）</option>)}</select></label> : null}
               <label>签约商户<select data-testid="leasing-sign-merchant" value={signMerchantId} onChange={(e) => setSignMerchantId(e.target.value)}><option value="">不选：签约后按线索自动建正式商户档案</option>{merchantList.map((x) => <option key={x.id} value={x.id}>{(x.displayName ?? x.companyName ?? x.merchantName ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
-              <label>合同主体<select data-testid="leasing-sign-subject" value={signSubjectId} onChange={(e) => setSignSubjectId(e.target.value)}><option value="">请选择经营主体</option>{entities.map((x) => <option key={x.id} value={x.id}>{(x.entityName ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
+              {signMerchantId ? null : <label>合作方式<select data-testid="leasing-sign-cooperation-form" value={signCooperationForm} onChange={(e) => setSignCooperationForm(e.target.value)}><option value="">未定</option>{Object.entries(COOPERATION_FORM_LABELS).map(([code, text]) => <option key={code} value={code}>{text}</option>)}</select></label>}
+              <label>合同主体<select data-testid="leasing-sign-subject" value={signSubjectId} onChange={(e) => setSignSubjectId(e.target.value)}><option value="">请选择经营主体</option>{entities.map((x) => {
+                const own = !signMerchantId && signCooperationForm !== "self_operated" && (x.entityRole === "project_company" || PLATFORM_DOMAIN_COMPANY_IDS.has(x.id));
+                return <option key={x.id} value={x.id} disabled={own}>{(x.entityName ?? x.id)}（{shortId(x.id)}）{own ? `（${OWN_COMPANY_REASON}）` : ""}</option>;
+              })}</select></label>
               <label>合同生效日<CnDatePicker data-testid="leasing-sign-effective-date" value={signEffectiveDate} onChange={setSignEffectiveDate} /></label>
               <label>合同到期日<CnDatePicker data-testid="leasing-sign-expiry-date" value={signExpiryDate} onChange={setSignExpiryDate} /></label>
               {signTurnoverOnly ? <label>押金（元）<input data-testid="leasing-sign-deposit" type="number" min="0" placeholder="纯提成合同约定押金（元）" value={signDepositYuan} onChange={(e) => setSignDepositYuan(e.target.value)} /></label> : null}

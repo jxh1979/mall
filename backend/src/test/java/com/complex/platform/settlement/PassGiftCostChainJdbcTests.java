@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.parts;
@@ -14,6 +14,7 @@ import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.governance.review.SupervisorReviewService;
 import com.complex.platform.security.BrowserDeviceRegistry;
 import com.complex.platform.support.StaffRequestFixture;
+import com.complex.platform.support.WebLoginFixture;
 import com.complex.platform.ticketing.SettlementSettledEvent;
 import com.complex.platform.ticketing.VerificationReversedEvent;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -48,6 +49,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -305,6 +307,89 @@ class PassGiftCostChainJdbcTests {
                 .path("data").get(0);
         assertThat(List.of(head.path("gift_recovery_cent").asLong(), head.path("gift_actual_paid_cent").asLong(), head.path("gift_variance_cent").asLong()))
                 .as("赠付预扣撤销追收单列；实付之差进赠付实付；赠付差额不含追收行").containsExactly(-2_000L, -3_000L, 0L);
+    }
+
+    /**
+     * 711-R1（决策台账 FS-021 裁决 4「单独列追收、按原月重算」；BSM:1760「已封账历史账单不回改，跨月退款和调整在当期生成冲正」；追-61「记执行当月，
+     * 单列一行写来自哪几个月」；规矩 19；JDQ2-21、JDQ2-23、JDQ2-24）：主体 G 是本综合体赠送权益与通票酒吧份额的收款主体（项目级收入归属直插），本票种
+     * 按票计 6000（夹具直插，不走结算配置写入口），票款付款时固化通路费 180；上月两个营业日入场、第 2 日兑付一杯赠饮 3000，上月单结付后本月撤销第 2 日
+     * 入场与那杯赠饮的兑付。财务经真实网页登录查本月「主体收入成本利润」：赠送权益兑付并入本月单追收行的实付之差 −3000、说明「含跨月撤销追回（所属上月）」；
+     * 渠道费并入的跨月撤销冲减同样写这句；收入项带「跨月撤销核销按原月重算之差在当期冲减（所属上月）」。上月照旧：赠送权益兑付 3000、不带说明。
+     * 改前本月赠送权益兑付为 0 不出项，渠道费与收入项不带说明。
+     *
+     * <p>撤销所在月同 {@link #crossMonthReversalRecoveredInCurrentMonth}：取冲正落账那一刻按综合体营业日所属的月，上月取夹具建档那一刻营业日所属月的
+     * 前一个月，每月 1 日营业日切点前与 23 点后都不变红、不跳过。</p>
+     */
+    @Test
+    void crossMonthGiftReversalShowsInEntityProfit() throws Exception {
+        RouteFeeRetroFixture f = new RouteFeeRetroFixture(jdbc, null, events, settled, shares, reviews, transactions, businessDays);
+        String bar = f.merchant("bar", "bar");
+        String entity = "be_pgcc_" + f.s;
+        jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'management_company', 'active', now(), now())", entity, "赠付追收主体" + f.s);
+        for (String stream : List.of("pass_gift_cost", "all_pass_ticket")) {
+            jdbc.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status,"
+                    + " updated_by, updated_at) VALUES (?, ?, ?, ?, 'entity', 'active', 'tester', now())", "rsa_pgcc_" + stream + "_" + f.s,
+                    f.project, stream, entity);
+        }
+        f.giftCost(6_000L);
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        String order = f.order(at(m0.atDay(3), 14), 30_000L, 180L, f.route(60, 1, "active", m0.atDay(1)));
+        String t1 = f.ticket(order, 1, 3, parts(bar, 30_000L));
+        String drinkEnt = f.entitlement("ent_gd_" + t1, "gift_drink", order, t1, bar, 1, 0L, Timestamp.from(at(m0.atDay(3), 14)));
+        f.issue(order);
+        f.verify(t1, bar, 1, at(m0.atDay(5), 21));
+        String entry = f.verify(t1, bar, 2, at(m0.atDay(6), 21));
+        String drink = giftDrink(f, order, t1, drinkEnt, bar, at(m0.atDay(6), 22));
+        payable(drink, bar, 3_000L);
+        String m0Bill = settlement.settleMonth(f.project, m0);
+        jdbc.update("UPDATE settlement_bills SET status = 'settled', settled_at = now() WHERE id = ?", m0Bill);
+
+        YearMonth m1 = YearMonth.from(businessDays.businessDate(f.project, null, reverse(entry, "ent_" + t1 + "_" + bar, order, bar)));
+        reverse(drink, drinkEnt, order, bar);
+        receivable(drink, bar, 3_000L);
+        markRangeFinal(jdbc, "project", f.project, f.today, m1.atEndOfMonth());
+        markRangeFinal(jdbc, "bar", bar, f.today, m1.atEndOfMonth());
+        String bill = settlement.settleMonth(f.project, m1);
+        assertThat(jdbc.queryForObject("SELECT SUM(actual_paid_cent) FROM pass_gift_cost_variance_ledger WHERE bill_id = ?"
+                + " AND recovery_original_month IS NOT NULL", Long.class, bill)).as("前置：本月单追收行实付之差").isEqualTo(-3_000L);
+        Map<String, Long> diffs = settlement.uncoveredRecoveryDiffs(f.project, m1).get(m0Bill);
+        long channel = diffs.getOrDefault("channel:bar", 0L);
+        long ticket = diffs.getOrDefault("bar", 0L) + diffs.getOrDefault("gift", 0L);
+        assertThat(channel).as("前置：撤销入场冲回酒吧份额的通路费").isNegative();
+        assertThat(ticket).as("前置：撤销入场冲回酒吧份额与赠送权益预估成本").isNegative();
+
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_pgcc_ep_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        JsonNode thisMonth = profit(viewer, entity, m1);
+        JsonNode lastMonth = profit(viewer, entity, m0);
+        String original = "（所属 " + RetroText.month(m0) + "）";
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(item(thisMonth, "cost_items", "cost_type", "gift_redemption")).as("赠送权益兑付并入追收行实付之差、写所属原月")
+                    .isEqualTo("-3000|含跨月撤销追回" + original);
+            soft.assertThat(item(thisMonth, "cost_items", "cost_type", "channel_fee")).as("渠道费并入的跨月撤销冲减同样写所属原月")
+                    .isEqualTo(channel + "|含跨月撤销追回" + original);
+            soft.assertThat(item(thisMonth, "revenue_items", "income_type", "ticket")).as("收入项带跨月撤销冲减说明")
+                    .isEqualTo(ticket + "|跨月撤销核销按原月重算之差在当期冲减" + original);
+            soft.assertThat(item(lastMonth, "cost_items", "cost_type", "gift_redemption")).as("上月照旧、不带说明").isEqualTo("3000|");
+        });
+    }
+
+    /** 财务查「主体收入成本利润」（真实请求形状，蛇形键），返回 data。 */
+    private JsonNode profit(RequestPostProcessor who, String entity, YearMonth month) throws Exception {
+        return json.readTree(mockMvc.perform(get("/api/v1/finance/entity-taxes/profits").param("business_entity_id", entity)
+                        .param("start_month", month.toString()).param("end_month", month.toString()).with(who))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
+    }
+
+    /** 收入或成本分项里 key＝type 那一项的「金额|说明」（说明为空写空串；没有这一项返回空串）。 */
+    private static String item(JsonNode data, String field, String key, String type) {
+        for (JsonNode n : data.path(field)) {
+            if (type.equals(n.path(key).asText())) {
+                return n.path("amount_cent").asLong() + "|" + (n.hasNonNull("note") ? n.path("note").asText() : "");
+            }
+        }
+        return "";
     }
 
     /** 结算配置员起草本综合体本票种按票计 cent（明天生效），另一人批准，到日转正；返回现行规则编号。 */

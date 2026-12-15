@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.61
+// 文件版本：V0.62
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -3712,6 +3712,11 @@ public class FinanceService implements TerminationSettlementPort {
                 continue;
             }
             if (refund.originAt() != null && refund.originAt().isBefore(from)) {
+                // 第十八批 DQ 段第 717 条 717-R1（追-180「补按当月档」）：退品被驳回、钱追回的是补（正数行），按本期档计入本期，不按原月快照冲回。
+                if (refund.amountCent() > 0) {
+                    rows.add(refund);
+                    continue;
+                }
                 crossPeriod.add(refund);
                 continue;
             }

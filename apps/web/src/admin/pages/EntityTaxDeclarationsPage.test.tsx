@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -393,6 +393,36 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
     await waitFor(() => expect(screen.queryByTestId("entity-tax-profit-basis")?.textContent ?? "").toContain("引进参股的游乐项目"));
     expect(screen.getByTestId("entity-tax-profit-table").textContent).toContain("游乐收入");
     expect(screen.getByTestId("entity-tax-profit-table").textContent).not.toContain("game");
+  });
+
+  // 第十八批 DQ 段第 711 条 711-R1（追-61「记执行当月，单列一行写来自哪几个月」；规矩 19；JDQ2-21～24）：成本项与收入项的说明（跨月撤销追回、
+  // 追溯所属月）写在标签后面，没有说明的项照旧。
+  it("主体收入成本利润的成本项与收入项在标签后显示说明", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("entity-tax-filter-entity").textContent).toContain("甲酒吧公司"));
+    const fetchMock = vi.mocked(globalThis.fetch);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => String(input).includes("/finance/entity-taxes/profits")
+      ? Promise.resolve(text({ revenue_cent: 1000000, revenue_items: [{ income_type: "ticket", amount_cent: 1000000,
+        note: "跨月撤销核销按原月重算之差在当期冲减（所属 2026 年 11 月）；门票追溯调整（支付通路费，通票分账，所属 2026 年 10 月）" }],
+        cost_cent: -206000, cost_items: [{ cost_type: "gift_redemption", amount_cent: -300000, note: "含跨月撤销追回（所属 2026 年 11 月）" },
+          { cost_type: "channel_fee", amount_cent: -6000, note: "含跨月撤销追回（所属 2026 年 11 月）" },
+          { cost_type: "payroll", amount_cent: 100000, note: null }], profit_cent: 1206000, basis: "platform" }))
+      : base(input, init));
+    fireEvent.click(screen.getByTestId("entity-tax-tab-profits"));
+    await waitFor(() => expect(screen.getByTestId("entity-tax-profit-entity").textContent).toContain("甲酒吧公司"));
+    fireEvent.change(screen.getByTestId("entity-tax-profit-entity"), { target: { value: "be_1" } });
+    fireEvent.change(screen.getByTestId("entity-tax-profit-start"), { target: { value: "2026-12" } });
+    fireEvent.change(screen.getByTestId("entity-tax-profit-end"), { target: { value: "2026-12" } });
+
+    await waitFor(() => expect(screen.getByTestId("entity-tax-profit-table").textContent)
+      .toContain("成本：赠送权益兑付（含跨月撤销追回（所属 2026 年 11 月））"));
+    const table = screen.getByTestId("entity-tax-profit-table").textContent ?? "";
+    expect(table).toContain("成本：渠道费（通路费与销售渠道费）（含跨月撤销追回（所属 2026 年 11 月））");
+    expect(table).toContain("收入：平台通票 / 门票综合服务费（跨月撤销核销按原月重算之差在当期冲减（所属 2026 年 11 月）；"
+      + "门票追溯调整（支付通路费，通票分账，所属 2026 年 10 月））");
+    expect(table).toContain("成本：工资单税前应发1,000.00");
+    expect(table).not.toContain("null");
   });
 
   it("登记弹窗按蛇形键提交（金额元转分，三条线最终审批人）", async () => {

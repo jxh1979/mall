@@ -1,5 +1,5 @@
 package com.complex.platform.bar;
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import java.sql.Timestamp;
 import java.time.*;
@@ -17,7 +17,10 @@ public class BarRevenueSourceService {
             Long goodsRevenueCent,long serviceFeeCent,long tipCent,String status,List<String> unresolvedSources) {}
     public record WithheldRevenue(String sourceBillId,String merchantId,String projectId,LocalDate businessDate,String runId,
             Long amountCent,String status,List<String> unresolvedSources) {}
-    /** billCompletedAt：所退账单收款完成时点（未冲正收款流水的最后结清时点，同 completedCollections），第十八批 U 段第 155 条 155-R1 判跨期退款用。 */
+    /**
+     * billCompletedAt：所退账单收款完成时点（未冲正收款流水的最后结清时点，同 completedCollections），第十八批 U 段第 155 条 155-R1 判跨期退款用。
+     * amountCent：退成的商品分项；退品被驳回、钱追回的那一行为负（第十八批 DQ 段第 717 条 717-R1）。
+     */
     public record GoodsRefund(String adjustmentId,String billId,String merchantId,Instant completedAt,Long amountCent,String status,Instant billCompletedAt) {
         public GoodsRefund(String adjustmentId,String billId,String merchantId,Instant completedAt,Long amountCent,String status) {
             this(adjustmentId,billId,merchantId,completedAt,amountCent,status,null);
@@ -30,9 +33,12 @@ public class BarRevenueSourceService {
         // 商品收入与退款营业日的已退商品款相抵；不按待付款挂起。
         // 第十八批 T 段第 157 条 157-R3（BSM:1111「商户核销未收售价，不确认销售收入，也不计入商户营业额或营业额抽成基数」「已核销结案后又收回的款项
         // 按收回时点单独入账」；第十八批裁决 38「收入与出库成本都不进分红净利润」）：所属订单挂起已确认坏账且未结清的账单整单不取；收回结清后按结清时点计入。
+        // 第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」）：已登记退款按净额取（refund 减退品驳回追回 refund_reversal，同
+        // BarBillingService.refundedNetCent）——驳回后应付已恢复原额，原应付＝应付＋小费＋净退款，整单不被当成未付清。
         return jdbc.query("""
             SELECT b.*,s.amount receipt_cent,s.completed_at,COALESCE(origin.project_id,space.project_id) project_id,
-              COALESCE((SELECT sum(amount_cent) FROM bar_bill_adjustments a WHERE a.bill_id=b.id AND a.adjustment_type='refund'),0) refund_cent,
+              COALESCE((SELECT sum(CASE a.adjustment_type WHEN 'refund' THEN a.amount_cent ELSE -a.amount_cent END) FROM bar_bill_adjustments a
+                  WHERE a.bill_id=b.id AND a.adjustment_type IN ('refund','refund_reversal')),0) refund_cent,
               CASE WHEN b.settlement_status='void' THEN COALESCE((SELECT sum(amount_cent) FROM bar_payroll_refund_lines r WHERE r.collection_bill_id=b.id AND r.component_type='service_fee'),0)
                 ELSE COALESCE((SELECT sum(amount_cent) FROM bar_payroll_bill_components c WHERE c.collection_bill_id=b.id AND c.component_type='service_fee'),0) END service_cent,
               CASE WHEN b.settlement_status='void' THEN COALESCE((SELECT sum(amount_cent) FROM bar_payroll_refund_lines r WHERE r.collection_bill_id=b.id AND r.component_type='tip'),0)
@@ -103,8 +109,12 @@ public class BarRevenueSourceService {
         Objects.requireNonNull(merchantId,"merchantId");
         // 已退成同 BarPayrollRefundService#refunded（第十六批 TK-04-b「退回储值卡的部分即时成功」）：未挂应付的（全额回卡）按退款时点；
         // 挂了应付的（金额只是非储值部分）按付款合计达到应付本身金额、取最后一笔付款时点，部分回卡的混合退款取两者较晚的。
+        // 第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」「在退款发生的当期生成冲正，不回改历史月份」；BSM:1347；追-180「补按当月档」）：
+        // 已结账单退品的退款只退该明细售价（BarOrderService 退品只减应付，服务费、小费不动），分项就是商品；退品被驳回、钱追回的 refund_reversal 为负，
+        // 记追回当期——没挂对冲应收的（全额从卡上扣回）按驳回时点，挂了的收回之后才算；原退款应付没付、对冲应收也没收的，两行都不出。
         return jdbc.query("""
-            SELECT * FROM (SELECT a.id,a.bill_id,a.amount_cent,bs.completed_at bill_completed_at,
+            SELECT * FROM (SELECT a.id,a.bill_id,a.amount_cent,a.adjustment_type,bs.completed_at bill_completed_at,
+                (a.adjustment_type='refund_reversal' OR EXISTS(SELECT 1 FROM bar_order_item_voids v WHERE v.bill_adjustment_id=a.id)) item_void,
                 CASE WHEN a.ar_ap_item_id IS NULL THEN a.refunded_at
                   WHEN p.amount>=i.amount_cent THEN CASE WHEN i.amount_cent<a.amount_cent THEN GREATEST(a.refunded_at,p.completed_at) ELSE p.completed_at END
                 END completed_at,
@@ -114,12 +124,16 @@ public class BarRevenueSourceService {
               LEFT JOIN LATERAL (SELECT sum(amount_cent) amount,max(payment_time) completed_at FROM ar_ap_payments
                 WHERE ar_ap_item_id=a.ar_ap_item_id) p ON true
               LEFT JOIN LATERAL (SELECT max(settled_at) completed_at FROM bar_bill_settlements WHERE bill_id=a.bill_id AND NOT reversed) bs ON true
-              WHERE a.adjustment_type='refund' AND b.merchant_id=?) x
+              WHERE a.adjustment_type IN ('refund','refund_reversal') AND b.merchant_id=?) x
             WHERE completed_at>=? AND completed_at<?
             ORDER BY completed_at,id
-            """,(rs,n)->new GoodsRefund(rs.getString("id"),rs.getString("bill_id"),merchantId,rs.getTimestamp("completed_at").toInstant(),
-                rs.getLong("line_cent")==rs.getLong("amount_cent")?rs.getLong("goods_cent"):null,
-                rs.getLong("line_cent")==rs.getLong("amount_cent")?"confirmed":"pending",
-                rs.getTimestamp("bill_completed_at")==null?null:rs.getTimestamp("bill_completed_at").toInstant()),merchantId,Timestamp.from(from),Timestamp.from(to));
+            """,(rs,n)->{
+                long amount=rs.getLong("amount_cent");
+                boolean itemVoid=rs.getBoolean("item_void"),resolved=itemVoid || rs.getLong("line_cent")==amount;
+                Long goods=!resolved?null:!itemVoid?rs.getLong("goods_cent"):"refund_reversal".equals(rs.getString("adjustment_type"))?-amount:amount;
+                return new GoodsRefund(rs.getString("id"),rs.getString("bill_id"),merchantId,rs.getTimestamp("completed_at").toInstant(),
+                    goods,resolved?"confirmed":"pending",
+                    rs.getTimestamp("bill_completed_at")==null?null:rs.getTimestamp("bill_completed_at").toInstant());
+            },merchantId,Timestamp.from(from),Timestamp.from(to));
     }
 }
