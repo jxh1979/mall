@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -153,7 +153,8 @@ class DividendWithholdingTaxRateJdbcIntegrationTests {
 
     /**
      * ③ 方案上不再有税率：先按出厂 20% 出 8 月正式单，单上固化税率版本 dtrv_factory；再经三审与最高确认生效一版 25%（1000～3000，自 2000-01-02 起）后重算，
-     * 新单按出单当日已生效的 25% 代扣：个人主理人与个人股东乙按 25% 整除截断，公司股东丙代扣 0，单上固化新版本号；作废的旧单仍记 20% 与出厂版本。
+     * 新单按出单当日已生效的 25% 代扣：个人主理人与个人股东乙按 25%、按该版本所填舍入方式（四舍五入，第十八批 DS 段第 697 条）代扣，公司股东丙代扣 0，
+     * 单上固化新版本号；作废的旧单仍记 20% 与出厂版本。
      * 修复前出单取方案税率、单上没有税率版本：方案列表仍有 tax_rate_bps，断言红。
      */
     @Test
@@ -178,7 +179,7 @@ class DividendWithholdingTaxRateJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.computed[0].tax_rate_version_id").value(version))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.computed[0].id");
         assertThat(jdbc.queryForObject("SELECT tax_cent FROM dividend_statements WHERE id = ?", Long.class, statement))
-                .isEqualTo(PRINCIPAL * 2500 / 10000);
+                .isEqualTo(62_501L);   // 250,002 × 25% ＝ 62,500.5，四舍五入
         assertThat(jdbc.queryForList("SELECT amount_cent FROM dividend_statement_lines WHERE statement_id = ? AND line_type = 'shareholder_tax_withheld'"
                 + " ORDER BY seq", Long.class, statement)).containsExactly(-(B_GROSS * 2500 / 10000), 0L);
         assertThat(jdbc.queryForMap("SELECT status, tax_rate_bps, tax_rate_version_id FROM dividend_statements WHERE id = ?", first))
@@ -199,7 +200,7 @@ class DividendWithholdingTaxRateJdbcIntegrationTests {
     /** 持股分红页「分红代扣个税税率」面板「提交新税率」的真实请求形状（蛇形键），带财务、税务、法务三条线最终审批人。 */
     private ResultActions submit(RequestPostProcessor who, String tag, String rate, LocalDate from) throws Exception {
         return mockMvc.perform(post(RATES).with(who).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"idempotency_key\":\"dwt-" + tag + "-" + s + "\"," + rate + ",\"effective_from\":\"" + from
+                .content("{\"idempotency_key\":\"dwt-" + tag + "-" + s + "\"," + rate + ",\"rounding_mode\":\"HALF_UP\",\"effective_from\":\"" + from
                         + "\",\"reason\":\"依据个人所得税法调整股息红利代扣税率\",\"parallel_lines\":["
                         + "{\"line_code\":\"finance_review\",\"final_approver_id\":\"" + financeApprover + "\"},"
                         + "{\"line_code\":\"tax_review\",\"final_approver_id\":\"" + taxApprover + "\"},"

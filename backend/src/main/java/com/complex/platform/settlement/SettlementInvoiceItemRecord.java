@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import java.time.LocalDate;
 
@@ -21,11 +21,12 @@ public record SettlementInvoiceItemRecord(
         String taxCategory,
         String evidenceRequired,
         long amountCent,
-        int vatRateBps,
-        long vatAmountCent,
+        /** 第十八批 DS 段第 698 条 698-R2：以下四项为空即该税种没有已生效税率版本（税率未配置）。 */
+        Integer vatRateBps,
+        Long vatAmountCent,
         boolean culturalFeeApplicable,
-        int culturalFeeRateBps,
-        long culturalFeeCent,
+        Integer culturalFeeRateBps,
+        Long culturalFeeCent,
         String status,
         String remark,
         String updatedBy,

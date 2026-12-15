@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.46
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.47
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1476 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1480 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2952 | 人工事件矩阵正文未覆盖 2903 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1476 | 人工任务映射正文未逐项覆盖 1470 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 905 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2960 | 人工事件矩阵正文未覆盖 2911 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1480 | 人工任务映射正文未逐项覆盖 1474 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 909 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -259,9 +259,9 @@
 | `finance.daily_close.lock` | staff-token | project-entity | 5 | createDailyClose, confirmDailyClose, lockDailyClose, markDailyCloseFinal, archiveDailyClose | 已在权限矩阵正文出现 |
 | `finance.daily_close.manage` | staff-token | project-bar-table, project-entity | 6 | listDailyCloses, listDailyCloseSummaries, listDailyCloseAdjustments, listDailyCloseRetroAdjustments, resolveBarShift, witnessBarShift | OpenAPI 补充，以本附录为准 |
 | `finance.deposit.manage` | staff-token | platform | 1 | recordDepositAction | OpenAPI 补充，以本附录为准 |
-| `finance.dividend.manage` | staff-token | platform | 17 | createDividendPlan, updateDividendPlan, computeDividendStatements, confirmDividendLegalAmount, submitDividendStatement, approveDividendStatement, rejectDividendStatement, markDividendStatementPaid, releaseDividendReserve, recordDividendPeriodHold, liftDividendPeriodHold, registerDividendCloseout ... | OpenAPI 补充，以本附录为准 |
+| `finance.dividend.manage` | staff-token | platform | 19 | createDividendPlan, updateDividendPlan, withdrawDividendPlanVersion, computeDividendStatements, confirmDividendLegalAmount, submitDividendStatement, approveDividendStatement, rejectDividendStatement, markDividendStatementPaid, releaseDividendReserve, recordDividendPeriodHold, liftDividendPeriodHold ... | OpenAPI 补充，以本附录为准 |
 | `finance.dividend.view` | staff-token | merchant, platform | 8 | listDividendPlans, listDividendStatements, getDividendStatement, listDividendReserveReleases, listDividendPeriodHolds, listDividendCloseouts, listDividendTaxRates, listDividendBarLoans | OpenAPI 补充，以本附录为准 |
-| `finance.entity_tax.manage` | staff-token | platform | 6 | declareEntityTax, submitEntityTaxRate, registerEntityTaxPayment, registerEntityTaxAdjustment, submitInvoiceSubjectRule, withdrawInvoiceSubjectRule | OpenAPI 补充，以本附录为准 |
+| `finance.entity_tax.manage` | staff-token | platform | 7 | declareEntityTax, submitEntityTaxRate, withdrawEntityTaxRate, registerEntityTaxPayment, registerEntityTaxAdjustment, submitInvoiceSubjectRule, withdrawInvoiceSubjectRule | OpenAPI 补充，以本附录为准 |
 | `finance.entity_tax.view` | staff-token | platform | 3 | listEntityTaxDeclarations, listEntityTaxRates, getEntityTaxProfit | OpenAPI 补充，以本附录为准 |
 | `finance.inventory_variance.post` | staff-token | project-merchant | 1 | postInventoryVariance | OpenAPI 补充，以本附录为准 |
 | `finance.locked_backfill.request` | staff-token | project-entity | 1 | requestArApAdjustment | OpenAPI 补充，以本附录为准 |
@@ -407,7 +407,7 @@
 | `service.order.perform` | staff-token | platform | 5 | setMyServicePaymentCode, myServicePaymentCode, listMyServiceOrders, acceptServiceOrder, myServiceStats | OpenAPI 补充，以本附录为准 |
 | `settlement.bill.post` | staff-token | platform | 1 | settlementPostBill | OpenAPI 补充，以本附录为准 |
 | `settlement.bill.special_approve` | staff-token | platform | 6 | settlementConfigApproveRetroIncentive, settlementConfigRejectRetroIncentive, settlementConfigApprovePoolOverflowApplication, settlementConfigRejectPoolOverflowApplication, settlementConfigApprovePassIncentive, settlementConfigRejectPassIncentive | OpenAPI 补充，以本附录为准 |
-| `settlement.config.manage` | staff-token | platform, project | 28 | settlementConfigUpsertDistributionMethod, settlementConfigUpsertMerchantRate, settlementConfigUpsertComprehensiveServiceFee, settlementConfigUpsertComboDiscount, settlementConfigUpsertChannelFee, settlementConfigUpsertCommissionRate, settlementConfigUpsertRankTiers, settlementConfigUpsertRevenueStreamAttribution, settlementConfigSubmitRetroApplication, settlementConfigResubmitRetroApplication, settlementConfigWithdrawRetroApplication, settlementConfigExecuteRetroApplication ... | OpenAPI 补充，以本附录为准 |
+| `settlement.config.manage` | staff-token | platform, project | 29 | settlementConfigUpsertDistributionMethod, settlementConfigUpsertMerchantRate, settlementConfigUpsertComprehensiveServiceFee, settlementConfigUpsertComboDiscount, settlementConfigUpsertChannelFee, settlementConfigUpsertCommissionRate, settlementConfigUpsertRankTiers, settlementConfigUpsertRevenueStreamAttribution, settlementConfigSubmitRetroApplication, settlementConfigResubmitRetroApplication, settlementConfigWithdrawRetroApplication, settlementConfigExecuteRetroApplication ... | OpenAPI 补充，以本附录为准 |
 | `settlement.config.view` | staff-token | platform, project, project-provider | 9 | settlementConfigOverview, settlementConfigListRetroApplications, settlementConfigGetRetroApplication, settlementConfigListRetroServiceFeeTickets, settlementConfigListRetroIncentives, settlementConfigDistributionScheme, listInternalPayDayRules, getSettlementObjectionPeriod, settlementConfigListInternalPriceItems | OpenAPI 补充，以本附录为准 |
 | `settlement.internal_price.submit` | staff-token | provider-self | 1 | settlementConfigUpsertInternalPriceItem | OpenAPI 补充，以本附录为准 |
 | `settlement.invoice.export` | staff-token | project | 1 | exportSettlementInvoiceItems | OpenAPI 补充，以本附录为准 |
@@ -1451,6 +1451,8 @@
 | `dividend.plan_created` | success | `createDividendPlan` | `POST` | `/api/v1/finance/dividends/plans` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.plan_update_failed` | failure | `updateDividendPlan` | `PUT` | `/api/v1/finance/dividends/plans/{id}` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.plan_updated` | success | `updateDividendPlan` | `PUT` | `/api/v1/finance/dividends/plans/{id}` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
+| `dividend.plan_withdraw_failed` | failure | `withdrawDividendPlanVersion` | `POST` | `/api/v1/finance/dividends/plans/{id}/withdraw` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
+| `dividend.plan_withdrawn` | success | `withdrawDividendPlanVersion` | `POST` | `/api/v1/finance/dividends/plans/{id}/withdraw` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.plans_list_failed` | failure | `listDividendPlans` | `GET` | `/api/v1/finance/dividends/plans` | FIN-财务台账 | `finance.dividend.view` | 接口级事件，以本附录为准 |
 | `dividend.plans_listed` | success | `listDividendPlans` | `GET` | `/api/v1/finance/dividends/plans` | FIN-财务台账 | `finance.dividend.view` | 接口级事件，以本附录为准 |
 | `dividend.reject_failed` | failure | `rejectDividendStatement` | `POST` | `/api/v1/finance/dividends/statements/{id}/reject` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
@@ -1467,6 +1469,8 @@
 | `dividend.submitted` | success | `submitDividendStatement` | `POST` | `/api/v1/finance/dividends/statements/{id}/submit` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.tax_rate_submit_failed` | failure | `submitDividendTaxRate` | `POST` | `/api/v1/finance/dividends/tax-rates` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.tax_rate_submitted` | success | `submitDividendTaxRate` | `POST` | `/api/v1/finance/dividends/tax-rates` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
+| `dividend.tax_rate_withdraw_failed` | failure | `withdrawDividendTaxRate` | `POST` | `/api/v1/finance/dividends/tax-rates/{id}/withdraw` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
+| `dividend.tax_rate_withdrawn` | success | `withdrawDividendTaxRate` | `POST` | `/api/v1/finance/dividends/tax-rates/{id}/withdraw` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.tax_rates_list_failed` | failure | `listDividendTaxRates` | `GET` | `/api/v1/finance/dividends/tax-rates` | FIN-财务台账 | `finance.dividend.view` | 接口级事件，以本附录为准 |
 | `dividend.tax_rates_listed` | success | `listDividendTaxRates` | `GET` | `/api/v1/finance/dividends/tax-rates` | FIN-财务台账 | `finance.dividend.view` | 接口级事件，以本附录为准 |
 | `energy.actual_charge_recorded` | success | `recordEnergyActualCharge` | `POST` | `/api/v1/energy/actual-charges` | P0-待归类 | `energy.reading.manage` | 接口级事件，以本附录为准 |
@@ -1523,6 +1527,8 @@
 | `entity_tax.profit_viewed` | success | `getEntityTaxProfit` | `GET` | `/api/v1/finance/entity-taxes/profits` | FIN-财务台账 | `finance.entity_tax.view` | 接口级事件，以本附录为准 |
 | `entity_tax.rate_submit_failed` | failure | `submitEntityTaxRate` | `POST` | `/api/v1/finance/entity-taxes/rates` | FIN-财务台账 | `finance.entity_tax.manage` | 接口级事件，以本附录为准 |
 | `entity_tax.rate_submitted` | success | `submitEntityTaxRate` | `POST` | `/api/v1/finance/entity-taxes/rates` | FIN-财务台账 | `finance.entity_tax.manage` | 接口级事件，以本附录为准 |
+| `entity_tax.rate_withdraw_failed` | failure | `withdrawEntityTaxRate` | `POST` | `/api/v1/finance/entity-taxes/rates/{id}/withdraw` | FIN-财务台账 | `finance.entity_tax.manage` | 接口级事件，以本附录为准 |
+| `entity_tax.rate_withdrawn` | success | `withdrawEntityTaxRate` | `POST` | `/api/v1/finance/entity-taxes/rates/{id}/withdraw` | FIN-财务台账 | `finance.entity_tax.manage` | 接口级事件，以本附录为准 |
 | `entity_tax.rates_list_failed` | failure | `listEntityTaxRates` | `GET` | `/api/v1/finance/entity-taxes/rates` | FIN-财务台账 | `finance.entity_tax.view` | 接口级事件，以本附录为准 |
 | `entity_tax.rates_listed` | success | `listEntityTaxRates` | `GET` | `/api/v1/finance/entity-taxes/rates` | FIN-财务台账 | `finance.entity_tax.view` | 接口级事件，以本附录为准 |
 | `evidence.attachment_bind_failed` | failure | `bindEvidenceAttachment` | `POST` | `/api/v1/evidence/attachments/{attachment_id}/bind` | EVD-事件证据 | `evidence.attachment.create` | 接口级事件，以本附录为准 |
@@ -2913,6 +2919,8 @@
 | `settlement.config.draft.activated` | success | `settlementConfigActivateDistributionScheme` | `POST` | `/api/v1/settlement/config/distribution-scheme/{id}/activate` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.draft.activated` | success | `settlementConfigActivateDraft` | `POST` | `/api/v1/settlement/config/{configType}/{id}/activate` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.draft.activated` | success | `settlementConfigActivateRankTiers` | `POST` | `/api/v1/settlement/config/rank-tiers/activate` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.config.draft.withdraw_failed` | failure | `settlementConfigWithdrawDraft` | `POST` | `/api/v1/settlement/config/{configType}/{id}/withdraw` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.config.draft.withdrawn` | success | `settlementConfigWithdrawDraft` | `POST` | `/api/v1/settlement/config/{configType}/{id}/withdraw` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.high_value_thresholds.update_failed` | failure | `settlementConfigUpsertHighValueThreshold` | `POST` | `/api/v1/settlement/config/high-value-threshold` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.high_value_thresholds.updated` | success | `settlementConfigUpsertHighValueThreshold` | `POST` | `/api/v1/settlement/config/high-value-threshold` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.internal_price_catalog.update_failed` | failure | `settlementConfigUpsertInternalPriceItem` | `POST` | `/api/v1/settlement/config/internal-price-item` | P0-待归类 | `settlement.internal_price.submit` | 接口级事件，以本附录为准 |
@@ -4045,6 +4053,9 @@
 | FIN-财务台账 | `upsertRefundAuthorityLimit` | `POST` | `/api/v1/finance/refund-authority/limits` | 新增或更新退款自助额度 | `refund.authority.manage` | `refund_authority.changed` / `refund_authority.change_failed` | web | operation 级补充 |
 | FIN-财务台账 | `upsertRefundAutoRule` | `POST` | `/api/v1/finance/refund-authority/rules` | 新增或更新退款自动放行规则 | `refund.authority.manage` | `refund_authority.changed` / `refund_authority.change_failed` | web | operation 级补充 |
 | FIN-财务台账 | `waivePointsRecovery` | `POST` | `/api/v1/finance/points-recoveries/{customerId}/waive` | 财务办理会员全部待追回积分小额豁免 | `finance.points_recovery.waive` | `points.recovery.waive_completed` / `points.recovery.waive_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
+| FIN-财务台账 | `withdrawDividendPlanVersion` | `POST` | `/api/v1/finance/dividends/plans/{id}/withdraw` | 撤回待审批的分红方案版本（提交人本人或最高权限；审批单一并撤掉） | `finance.dividend.manage` | `dividend.plan_withdrawn` / `dividend.plan_withdraw_failed` | web | operation 级补充 |
+| FIN-财务台账 | `withdrawDividendTaxRate` | `POST` | `/api/v1/finance/dividends/tax-rates/{id}/withdraw` | 撤回审批中的分红代扣个税税率版本（提交人本人或最高权限；复核单一并撤掉） | `finance.dividend.manage` | `dividend.tax_rate_withdrawn` / `dividend.tax_rate_withdraw_failed` | web | operation 级补充 |
+| FIN-财务台账 | `withdrawEntityTaxRate` | `POST` | `/api/v1/finance/entity-taxes/rates/{id}/withdraw` | 撤回审批中的税率版本（提交人本人或最高权限；复核单一并撤掉） | `finance.entity_tax.manage` | `entity_tax.rate_withdrawn` / `entity_tax.rate_withdraw_failed` | web | operation 级补充 |
 | GOV-平台治理 | `approveDeleteMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/delete-approve` | 审批商户删除申请 | `merchant.profile.approve` | `merchant.delete_approved` / `merchant.delete_approve_failed` | web | operation 级补充 |
 | GOV-平台治理 | `approveDeleteSpaceType` | `POST` | `/api/v1/platform/space-types/{id}/delete-approve` | 审批空间种类删除申请 | `authenticated` | `space_type.delete_approved` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `approveSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/approve` | 主管审批或驳回复核记录 | `governance.supervisor_review.approve` | `governance.supervisor_review.decided` / `governance.supervisor_review.decide_failed` | web | operation 级补充 |
@@ -4681,6 +4692,7 @@
 | P0-待归类 | `settlementConfigUpsertPassGiftCost` | `POST` | `/api/v1/settlement/config/pass-gift-cost` | 维护赠送权益预估成本预扣规则(草案) | `settlement.config.manage` | `settlement.config.pass_gift_cost_configs.updated` / `settlement.config.pass_gift_cost_configs.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigUpsertRankTiers` | `POST` | `/api/v1/settlement/config/rank-tiers` | 维护排名档位梯子(草案·整套替换) | `settlement.config.manage` | `settlement.config.ticket_distribution_rank_tiers.updated` / `settlement.config.ticket_distribution_rank_tiers.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigUpsertRevenueStreamAttribution` | `POST` | `/api/v1/settlement/config/revenue-stream-attribution` | 维护业态收入归属(草案) | `settlement.config.manage` | `settlement.config.revenue_stream_attribution.updated` / `settlement.config.revenue_stream_attribution.update_failed` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigWithdrawDraft` | `POST` | `/api/v1/settlement/config/{configType}/{id}/withdraw` | 撤回没批的结算配置草案或通票分账方案草案（起草人本人或最高权限；挂着的复核单与申请一并撤掉） | `settlement.config.manage` | `settlement.config.draft.withdrawn` / `settlement.config.draft.withdraw_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigWithdrawPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/withdraw` | 撤回超池审批申请(提交人本人或最高权限) | `authenticated` | `settlement.config.pool_overflow.withdrawn` / `settlement.config.pool_overflow.withdraw_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigWithdrawRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/withdraw` | 撤回结算配置追溯适用申请 | `settlement.config.manage` | `settlement.config.retro_application.withdrawn` / `settlement.config.retro_application.withdraw_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementInvoiceSummary` | `GET` | `/api/v1/settlement/invoice-items/summary` | 开票清单按主体汇总 | `settlement.invoice.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |

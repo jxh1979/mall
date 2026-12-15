@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.support.TaxRateFixture;
 import com.complex.platform.support.TestSecurityActors;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -58,6 +59,8 @@ class SettlementInvoiceListJdbcIntegrationTests {
         TestSecurityActors.asPlatformAdmin();
         cleanup();
         seed();
+        // 第十八批 DS 段第 698 条 698-R3：V863 停用出厂预填后，平台默认税率版本按真实配置造（不开测试事务，cleanup 删掉）。
+        TaxRateFixture.platformDefaults(jdbcTemplate);
     }
 
     @AfterEach
@@ -263,6 +266,7 @@ class SettlementInvoiceListJdbcIntegrationTests {
     }
 
     private void cleanup() {
+        jdbcTemplate.update("DELETE FROM settlement_tax_configs WHERE id LIKE 'stc_fx_%'");
         jdbcTemplate.update("DELETE FROM settlement_invoice_items WHERE bill_id = ?", BILL);
         jdbcTemplate.update("DELETE FROM settlement_items WHERE bill_id = ?", BILL);
         jdbcTemplate.update("DELETE FROM settlement_bills WHERE id = ?", BILL);

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -848,7 +848,7 @@ public class JdbcSettlementConfigWriteRepository {
      */
     public List<PendingConfigDraft> listPendingConfigDrafts() {
         return jdbcTemplate.query("""
-                SELECT id, config_group, summary FROM (
+                SELECT id, config_group, summary, updated_by FROM (
                     SELECT id, 'distribution_method' AS config_group,
                            'project=' || COALESCE(project_id, '__DEFAULT__') || ' 分配方式 ' || method_type
                                || ' 短期经营激励有效期上限 ' || special_approval_term_value
@@ -856,14 +856,14 @@ public class JdbcSettlementConfigWriteRepository {
                                || '（下限 ' || special_approval_term_min_value || '，上限 ' || special_approval_term_max_value || '）'
                                || ' 生效起=' || effective_from
                                AS summary,
-                           updated_at
+                           updated_at, updated_by
                       FROM ticket_distribution_configs WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL
                     SELECT id, 'merchant_rate',
                            'project=' || COALESCE(project_id, '__DEFAULT__') || ' 商户=' || merchant_id
                                || CASE rule_type WHEN 'per_guest' THEN ' 第一段固定规则=每客单价 ' || per_guest_cent || ' 分'
                                                  ELSE ' 第一段固定规则=固定额 ' || fixed_amount_cent || ' 分' END,
-                           updated_at
+                           updated_at, updated_by
                       FROM ticket_distribution_merchant_rates WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL
                     -- S2:票种维度。复核人要判断「这条费率影响哪个票」,故 join 出票种名而不是给一串 id。
@@ -873,7 +873,7 @@ public class JdbcSettlementConfigWriteRepository {
                                || ' 费=' || CASE WHEN c.fixed_amount_cent IS NULL THEN c.fee_bps || 'bps' ELSE c.fixed_amount_cent || '分' END
                                || CASE WHEN c.monthly_cap_amount_cent IS NULL THEN '' ELSE ' 封顶' || c.monthly_cap_amount_cent || '分' END
                                || ' 生效起=' || c.effective_from,
-                           c.updated_at
+                           c.updated_at, c.updated_by
                       FROM comprehensive_service_fee_configs c
                       LEFT JOIN ticket_types tt ON tt.id = c.ticket_type_id
                      WHERE c.is_draft = TRUE AND c.status = 'active'
@@ -884,7 +884,7 @@ public class JdbcSettlementConfigWriteRepository {
                                || '分～上限 ' || COALESCE(rounding_tolerance_max_cent::text, '—') || '分）'
                                || ' 允许尾数 ' || array_to_string(string_to_array(rounding_allowed_endings, NULL), '、')
                                || ' 生效起=' || effective_from,
-                           updated_at
+                           updated_at, updated_by
                       FROM ticket_combo_discount_configs WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL
                     SELECT id, 'channel_fee',
@@ -895,14 +895,14 @@ public class JdbcSettlementConfigWriteRepository {
                                        THEN ' 每张票固定 ' || fixed_amount_cent || '分'
                                        ELSE ' 费率 ' || fee_bps || 'bps' END
                                || ' 生效起=' || effective_from,
-                           updated_at
+                           updated_at, updated_by
                       FROM channel_fee_configs WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL
                     SELECT id, 'commission_rate',
                            'project=' || COALESCE(project_id, '__DEFAULT__') || ' 商户=' || COALESCE(merchant_id, '__ANY__')
                                || ' 角色=' || role_type || ' 提成 ' || rate_bp || 'bps'
                                || ' 生效起=' || effective_from,
-                           updated_at
+                           updated_at, updated_by
                       FROM bar_commission_rate_configs WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL
                     -- 第十八批 CB 段第 398 条 398-R1：通票分账通告期（全平台一行）与非积分商户账单异议期（按项目）草案。
@@ -910,13 +910,13 @@ public class JdbcSettlementConfigWriteRepository {
                            '通告期 ' || period_value || CASE period_unit WHEN 'day' THEN ' 天' ELSE ' 个月' END
                                || '（下限 ' || min_value || '，上限 ' || max_value || '）'
                                || ' 生效起=' || effective_from,
-                           updated_at
+                           updated_at, updated_by
                       FROM ticket_distribution_notice_period WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL
                     SELECT id, 'objection_period',
                            'project=' || project_id || ' 异议期 ' || working_days || ' 个工作日（下限 ' || min_days
                                || '，上限 ' || max_days || '）' || ' 生效起=' || effective_from,
-                           updated_at
+                           updated_at, updated_by
                       FROM settlement_objection_period_policy WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL
                     SELECT id, 'high_value_threshold',
@@ -924,12 +924,12 @@ public class JdbcSettlementConfigWriteRepository {
                                || COALESCE(high_value_threshold_min_cent::text, '-') || '～'
                                || COALESCE(high_value_threshold_max_cent::text, '-') || ' 分'
                                || ' 生效起=' || effective_from,
-                           updated_at
+                           updated_at, updated_by
                       FROM high_value_thresholds WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL
                     SELECT MIN(id) AS id, 'rank_tiers',
                            'project=' || COALESCE(project_id, '__DEFAULT__') || ' 排名档位草案(' || COUNT(*) || ' 档)',
-                           MAX(updated_at) AS updated_at
+                           MAX(updated_at) AS updated_at, MAX(updated_by) AS updated_by
                       FROM ticket_distribution_rank_tiers WHERE is_draft = TRUE AND status = 'active'
                       GROUP BY project_id
                     UNION ALL
@@ -938,12 +938,12 @@ public class JdbcSettlementConfigWriteRepository {
                            'project=' || COALESCE(project_id, '__DEFAULT__') || ' ' || revenue_stream || ' → '
                            || CASE WHEN beneficiary_kind = 'per_merchant' THEN '各商户自己'
                                    ELSE COALESCE(management_entity_id, '(未指定主体)') END,
-                           updated_at
+                           updated_at, updated_by
                       FROM revenue_stream_attribution WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL
                     SELECT id, 'attribution_rule',
                            rule_scope || ' / ' || revenue_source || ' · ' || attribution_mode || ' · ' || share_bps || 'bps',
-                           updated_at
+                           updated_at, updated_by
                       FROM merchant_revenue_attribution_rules WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL
                     -- S6 赠送权益预扣规则草案:项目 × 票种。复核人要看得出两模式与金额,join 出票名。
@@ -955,7 +955,7 @@ public class JdbcSettlementConfigWriteRepository {
                                || COALESCE(' 下限 ' || (g.ticket_gift_amount_min_cent / 100.0)::numeric(14, 2) || ' 元 上限 '
                                            || (g.ticket_gift_amount_max_cent / 100.0)::numeric(14, 2) || ' 元', '')
                                || ' 生效起=' || g.effective_from,
-                           g.updated_at
+                           g.updated_at, g.updated_by
                       FROM pass_gift_cost_configs g
                       LEFT JOIN ticket_types tt ON tt.id = g.ticket_type_id
                      WHERE g.is_draft = TRUE AND g.status = 'active'
@@ -966,7 +966,7 @@ public class JdbcSettlementConfigWriteRepository {
                                || ' 规则=' || rule_name
                                || ' 保底=' || COALESCE(min_amount_cent::text, '-') || '分'
                                || ' 生效起=' || effective_from,
-                           updated_at
+                           updated_at, updated_by
                       FROM turnover_rent_rules WHERE is_draft = TRUE AND status = 'active'
                     UNION ALL
                     -- 批10/E 内部结算 SKU 目录条目草案:复核人要看清「哪家商户的哪个 SKU 改成多少钱」。
@@ -975,21 +975,22 @@ public class JdbcSettlementConfigWriteRepository {
                                || ' 条目=' || c.item_name || ' 内部结算价 ' || c.price_cent || '分'
                                || CASE WHEN c.pack_quantity > 1 THEN '（每份 ' || c.pack_quantity || ' 件）' ELSE '' END
                                || ' 生效起=' || c.effective_from,
-                           c.updated_at
+                           c.updated_at, c.updated_by
                       FROM internal_price_catalog c
                       LEFT JOIN merchants m ON m.id = c.merchant_id
                      WHERE c.is_draft = TRUE AND c.status = 'active'
                 ) q
                 ORDER BY updated_at DESC NULLS LAST, config_group, id
                 """, new MapSqlParameterSource(), (rs, i) ->
-                new PendingConfigDraft(rs.getString("id"), rs.getString("config_group"), rs.getString("summary")));
+                new PendingConfigDraft(rs.getString("id"), rs.getString("config_group"), rs.getString("summary"),
+                        rs.getString("updated_by")));
     }
 
     /** 排名档位一行(落草案 / 读草案用)。 */
     public record TierRow(String id, int rankFrom, int rankTo, int shareBps) {
     }
 
-    /** 待复核草案条目(供 overview 展示)。 */
-    public record PendingConfigDraft(String id, String configGroup, String summary) {
+    /** 待复核草案条目(供 overview 展示)。updatedBy:起草人(第十八批 DS 段第 729 条 729-R3:撤回只限起草人本人或最高权限,队列据此置灰)。 */
+    public record PendingConfigDraft(String id, String configGroup, String summary, String updatedBy) {
     }
 }

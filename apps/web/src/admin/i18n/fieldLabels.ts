@@ -1,4 +1,4 @@
-// 文件版本：V0.78
+// 文件版本：V0.79
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -2942,6 +2942,7 @@ export const FIELD_LABELS: Record<string, string> = {
   version: "版本",
   version_id: "版本",
   version_state: "版本状态",   // 234-R1 分红方案版本状态
+  transition_period_label: "过渡期标签",   // 第十八批 DS 段第 624 条：分红方案改周期留下的过渡期
   stop_requested: "申请停用",   // 234-R1 分红方案版本待审期间申请停用
   versions: "版本",
   video_attachment_ids: "视频附件",
@@ -3443,6 +3444,10 @@ export const VALUE_LABELS: Record<string, string> = {
   dividend_closeout_item_handled: "关停结算款项处理已登记",
   dividend_closeout_closed: "关停结算已结案",
   dividend_tax_rate_submitted: "分红代扣税率已提交审批",
+  // 第十八批 DS 段第 710 条：审批中的分红代扣税率版本与主体税率版本撤回。
+  dividend_tax_rate_withdrawn: "分红代扣税率版本已撤回",
+  // 第十八批 DS 段第 729 条：分红方案待审批版本撤回。
+  dividend_plan_withdrawn: "分红方案版本已撤回",
   // 第十八批 DN 段第 694 条 694-R3：开票清单页「开票规则」区提交与撤回规则版本。
   invoice_rule_submitted: "开票规则已提交审批",
   invoice_rule_withdrawn: "开票规则版本已撤回",
@@ -3452,6 +3457,7 @@ export const VALUE_LABELS: Record<string, string> = {
   entity_tax_payment_registered: "税费实际缴纳已登记并提交审批",
   entity_tax_adjustment_registered: "税费差异调整单已生成并提交审批",
   entity_tax_rate_submitted: "税率版本已提交审批",
+  entity_tax_rate_withdrawn: "税率版本已撤回",
   merchant_expense_reversed: "商户费用已冲回",
   merchant_expense_auto_synced: "商户费用已自动同步",
   payroll_bank_fact: "工资银行付款已登记",

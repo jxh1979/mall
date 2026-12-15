@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import java.time.LocalDate;
 import java.util.List;
@@ -173,12 +173,6 @@ public class JdbcSettlementInvoiceRepository {
                 ? new TaxRate(rs.getString("id"), rs.getBoolean("applicable"), rs.getInt("rate_bps"), rs.getString("rounding_mode"),
                         rs.getObject("effective_from", LocalDate.class))
                 : null);
-    }
-
-    /** 同上;取到的版本「没有这笔费用」或未配置返回 null(= 不计这笔费用)。返回的 id 供计算依据固化所用版本(BSM:521「把所用配置版本固化在单上」)。 */
-    public TaxRate findTaxRate(String entityId, String incomeType, String taxType, LocalDate date) {
-        TaxRate version = findTaxRateVersion(entityId, incomeType, taxType, date);
-        return version == null || !version.applicable() ? null : version;
     }
 
     // ------------------------------------------------------------------
@@ -399,11 +393,11 @@ public class JdbcSettlementInvoiceRepository {
                 .addValue("tax_category", item.taxCategory())
                 .addValue("evidence_required", item.evidenceRequired())
                 .addValue("amount_cent", item.amountCent())
-                .addValue("vat_rate_bps", item.vatRateBps())
-                .addValue("vat_amount_cent", item.vatAmountCent())
+                .addValue("vat_rate_bps", item.vatRateBps(), java.sql.Types.INTEGER)
+                .addValue("vat_amount_cent", item.vatAmountCent(), java.sql.Types.BIGINT)
                 .addValue("cultural_fee_applicable", item.culturalFeeApplicable())
-                .addValue("cultural_fee_rate_bps", item.culturalFeeRateBps())
-                .addValue("cultural_fee_cent", item.culturalFeeCent())
+                .addValue("cultural_fee_rate_bps", item.culturalFeeRateBps(), java.sql.Types.INTEGER)
+                .addValue("cultural_fee_cent", item.culturalFeeCent(), java.sql.Types.BIGINT)
                 .addValue("status", item.status())
                 .addValue("remark", item.remark())
                 .addValue("actor", item.updatedBy())
@@ -494,9 +488,9 @@ public class JdbcSettlementInvoiceRepository {
                         rs.getString("subject_entity_id"), rs.getString("subject_name"),
                         rs.getString("invoice_item_name"), rs.getString("tax_category"),
                         rs.getString("evidence_required"), rs.getLong("amount_cent"),
-                        rs.getInt("vat_rate_bps"), rs.getLong("vat_amount_cent"),
-                        rs.getBoolean("cultural_fee_applicable"), rs.getInt("cultural_fee_rate_bps"),
-                        rs.getLong("cultural_fee_cent"), rs.getString("status"),
+                        rs.getObject("vat_rate_bps", Integer.class), rs.getObject("vat_amount_cent", Long.class),
+                        rs.getBoolean("cultural_fee_applicable"), rs.getObject("cultural_fee_rate_bps", Integer.class),
+                        rs.getObject("cultural_fee_cent", Long.class), rs.getString("status"),
                         rs.getString("invoice_no"), rs.getString("remark"), rs.getString("points_bill_id"),
                         rs.getString("buyer_entity_id"), rs.getString("buyer_name"), rs.getString("ar_ap_item_id"),
                         rs.getString("ledger_source"), rs.getString("source_key"),
@@ -674,8 +668,9 @@ public class JdbcSettlementInvoiceRepository {
     /** 清单条目只读视图。 */
     public record SettlementInvoiceItemView(String id, String billId, String settlementItemId, String projectId,
             LocalDate periodStart, LocalDate periodEnd, String incomeType, String subjectEntityId, String subjectName,
-            String invoiceItemName, String taxCategory, String evidenceRequired, long amountCent, int vatRateBps,
-            long vatAmountCent, boolean culturalFeeApplicable, int culturalFeeRateBps, long culturalFeeCent,
+            String invoiceItemName, String taxCategory, String evidenceRequired, long amountCent,
+            // 第十八批 DS 段第 698 条 698-R2：以下四项为空即该税种没有已生效税率版本（税率未配置）。
+            Integer vatRateBps, Long vatAmountCent, boolean culturalFeeApplicable, Integer culturalFeeRateBps, Long culturalFeeCent,
             String status, String invoiceNo, String remark,
             // FS-022-R1：积分发行费行的来源账单与购方（合同销售方）；结算单行为 null。
             String pointsBillId, String buyerEntityId, String buyerName,

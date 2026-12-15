@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -210,16 +211,18 @@ class DividendPlanVersionJdbcIntegrationTests {
     }
 
     /**
-     * ⑦ 第十八批 AX 段第 332 条 332-R1（BSM:1777「分红按所配周期一期一分配」；BSM:1775「修改不能追溯已经确认或发放的分红」）：改周期类型的新版本，生效起始日
-     * 须为新旧两种周期共同的期初——V1 月度改半年、生效日取季初而非半年初 400；周期不变只改平台比例、生效日取下月 15 日 200；月度改半年、生效日取半年初 200。
-     * 三次都由最高权限本人提交（直接落已批准版本，不留待审版本）。修复前生效日只要求晚于当前营业日：第一次即 200，断言红。
+     * ⑦ 第十八批 DS 段第 624 条 624-R1（看-14 操作员原话「允许任意日期改，系统需要出一张过渡期单补期。」；BSM:1778「分红周期一律取月及月的整数倍粒度」）：取代
+     * 第十八批 AX 段 332-R1 的「共同期初」限制——V1 月度改半年、生效日取季初而非半年初也 200，方案列表里该版本写明过渡期标签（该季三个月）；周期不变只改平台比例、
+     * 生效日取下月 15 日 200；月度改半年、生效日取半年初 200。三次都由最高权限本人提交（直接落已批准版本，不留待审版本）。修复前第一次 400「共同的期初」：断言红。
      */
     @Test
-    void periodTypeChangeMustStartOnCommonPeriodStart() throws Exception {
-        submit(master(), v1, periodBody("dpv-7a-" + s, "semiannual", firstDayOnOrAfter(tomorrow(), 4, 10)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.message").value(containsString("共同的期初")));
+    void periodTypeChangeOnAnyDayLeavesTransitionPeriod() throws Exception {
+        LocalDate quarterStart = firstDayOnOrAfter(tomorrow(), 4, 10);
+        String first = idOf(submit(master(), v1, periodBody("dpv-7a-" + s, "semiannual", quarterStart)).andExpect(status().isOk()));
+        List<Object> labels = JsonPath.read(mockMvc.perform(get(PLANS).param("merchant_id", bar).with(finance))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8),
+                "$.data[?(@.id == '" + first + "')].transition_period_label");
+        assertThat(labels).containsExactly(YearMonth.from(quarterStart) + "~" + YearMonth.from(quarterStart).plusMonths(2));
         submit(master(), v1, body("dpv-7b-" + s, 7000, today().plusMonths(1).withDayOfMonth(15), "主理人增资，平台比例调为七成"))
                 .andExpect(status().isOk());
         submit(master(), v1, periodBody("dpv-7c-" + s, "semiannual", firstDayOnOrAfter(tomorrow(), 1, 7)))

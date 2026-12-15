@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -23,6 +23,9 @@ import type { AdminPageProps, BusinessEntityRow } from "../types";
 // 233-R6「主体收入成本利润」页签（点开且选齐经营主体与起止月份才加载）：按第十八批裁决 60 汇总收入分项、成本分项与利润；233-R7 企业所得税系统计算＝
 // 所属期利润×企业所得税比例，按季核对拉平的税种已生效后以申报额（财税软件结果）为准，显示拉平后金额。
 // 第十八批 DQ 段第 711 条（追-61、规矩 19；JDQ2-21～24）：收入项与成本项的说明（追溯所属月、跨月撤销冲减与追回的所属原月）写在标签后面。
+// 第十八批 DS 段：第 625 条（看-15「税率不允许不填，必须填」；JDS-11）页头写明缺已生效税率版本不能登记；第 698 条（ENUM:201；JDS-12）税率列表的出厂预填停用行
+// 显示「已停用（出厂预填未经三审）」；第 710 条（规矩 48；JDS-28、JDS-29、JDS-33；规矩 36）审批中的税率版本只有提交人本人或最高权限能撤回
+// （后端 ENTITY_TAX_RATE_SUBMITTER_ONLY），别人看到的撤回钮置灰并写明原因，已批准的不能撤回。
 type Breakdown = { category: string; amountCent: number };
 type Profit = {
   revenueCent: number;
@@ -80,12 +83,16 @@ type Rate = {
   effectiveFrom?: string | null;
   status: string;
   reviewId?: string | null;
+  createdBy?: string | null;
 };
 
 const MANAGE = ["finance.entity_tax.manage"];
 const PAGE_SIZE = 20;
 const TAX_LABELS: Record<string, string> = { vat: "增值税", cultural_fee: "文化事业建设费", surcharge: "附加税", corporate_income: "企业所得税", other: "其他税费" };
 const STATUS_LABELS: Record<string, string> = { pending_review: "待财务、税务、法务审核与最高确认", approved: "已生效", rejected: "已驳回（可重新登记）" };
+// 税率版本另有两种状态（不进登记的状态筛选）：V863 停用的出厂预填（没有复核单）与撤回的版本。
+const RATE_STATUS_LABELS: Record<string, string> = { ...STATUS_LABELS, retired: "已停用（出厂预填未经三审）", withdrawn: "已撤回" };
+const WITHDRAW_HINT = "只有提交人本人或最高权限能撤回";
 const LINES = { finance_review: "财务最终审批人", tax_review: "税务最终审批人", legal_review: "法务最终审批人" } as const;
 type LineCode = keyof typeof LINES;
 const LINE_CODES = Object.keys(LINES) as LineCode[];
@@ -139,7 +146,8 @@ function correctedDeclared(row: Declaration): number {
     .reduce((sum, a) => sum + a.amountCent, 0);
 }
 
-export function EntityTaxDeclarationsPage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
+export function EntityTaxDeclarationsPage({ api, user, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
   const [entities, setEntities] = React.useState<BusinessEntityRow[]>([]);
   const [filter, setFilter] = React.useState({ businessEntityId: "", month: "", taxType: "", status: "" });
   const [open, setOpen] = React.useState(false);
@@ -347,6 +355,13 @@ export function EntityTaxDeclarationsPage({ api, setActionResult, setGlobalError
     if (await runAction("entity_tax_rate_submitted", request, () => api.post("/api/v1/finance/entity-taxes/rates", request))) setRateOpen(false);
   }
 
+  const canWithdraw = (r: Rate) => r.createdBy === user.id || isMaster;
+  function withdrawRate(r: Rate) {
+    const request = { idempotencyKey: `entity-tax-rate-withdraw-${Date.now()}` };
+    void runAction("entity_tax_rate_withdrawn", request,
+      () => api.post(`/api/v1/finance/entity-taxes/rates/${encodeURIComponent(r.id)}/withdraw`, request));
+  }
+
   const reviewerInputs = (prefix: string) => (
     <>
       {LINE_CODES.map((code) => (
@@ -359,7 +374,7 @@ export function EntityTaxDeclarationsPage({ api, setActionResult, setGlobalError
 
   return (
     <section data-testid="entity-tax-page">
-      <AdminPageHeader title="税费申报登记" description="「税率配置」页签按主体、收入类型、税种维护税率版本（填生效起始日期，经同样的审核与最终确认后按生效日起用）。按经营主体、税种、所属期登记每笔税的实际申报金额（按季申报的整季登记一条）；登记后经财务、税务、法务审核，再由顶层平台公司最终确认才生效，提交人不能审批自己的登记。持股分红扣本期已生效的申报金额。增值税、文化事业建设费、附加税登记时按该主体当月各类收入与当时生效的税率算出系统计算金额（可展开看计算依据），生效后按申报差异生成补提或冲回调整单、差异保留；企业所得税（系统计算金额＝所属期利润×企业所得税比例）与其他税费按季与财税软件核对、以财税软件为准拉平。已生效的申报可登记实际缴纳金额（缴税差异按未缴、预缴、多缴、抵扣、待退分别处理，不计入税费成本）；原期间已申报的更正不改原申报，只能生成关联原所属期的差异调整单，计入批准当月。「主体收入成本利润」页签按经营主体与起止月份汇总收入、成本与利润。" />
+      <AdminPageHeader title="税费申报登记" description="「税率配置」页签按主体、收入类型、税种维护税率版本（填生效起始日期，经同样的审核与最终确认后按生效日起用）。按经营主体、税种、所属期登记每笔税的实际申报金额（按季申报的整季登记一条；企业所得税年度汇算按实际经营期登记一条，生效后只把与年内已生效登记的差额计入批准当月所在期分红，多退少补）；登记后经财务、税务、法务审核，再由顶层平台公司最终确认才生效，提交人不能审批自己的登记。持股分红扣本期已生效的申报金额。增值税、文化事业建设费、附加税登记时按该主体当月各类收入与当时生效的税率算出系统计算金额（可展开看计算依据），生效后按申报差异生成补提或冲回调整单、差异保留；企业所得税（系统计算金额＝所属期利润×企业所得税比例）与其他税费按季与财税软件核对、以财税软件为准拉平。所属期内有收入的收入类型（企业所得税为全部收入）缺已生效税率版本的，不能登记，须先在「税率配置」页签配好。已生效的申报可登记实际缴纳金额（缴税差异按未缴、预缴、多缴、抵扣、待退分别处理，不计入税费成本）；原期间已申报的更正不改原申报，只能生成关联原所属期的差异调整单，计入批准当月。「主体收入成本利润」页签按经营主体与起止月份汇总收入、成本与利润。" />
       <div className="admin-tabs" role="tablist" data-testid="entity-tax-tabs">
         <button type="button" role="tab" aria-selected={tab === "declarations"} className={tab === "declarations" ? "is-active" : ""} data-testid="entity-tax-tab-declarations" onClick={() => setTab("declarations")}>税费申报登记</button>
         <button type="button" role="tab" aria-selected={tab === "rates"} className={tab === "rates" ? "is-active" : ""} data-testid="entity-tax-tab-rates" onClick={() => setTab("rates")}>税率配置</button>
@@ -402,12 +417,13 @@ export function EntityTaxDeclarationsPage({ api, setActionResult, setGlobalError
           <div className="admin-form-row">
             <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="entity-tax-rate-open" onClick={openRate}>＋ 提交税率版本</PermissionButton>
           </div>
+          <p className="admin-muted-action" data-testid="entity-tax-rate-note">出厂预填、未经财务、税务、法务三审与最高确认的平台默认税率已停用，须另提新版本。审批中的税率版本提交人本人或最高权限可以撤回，审批人那边的复核单一并撤掉；已批准的不能撤回，不要的话另提一版新版本，同一生效起始日会被拒，只能填晚一天的日期。</p>
           <div className="admin-table-scroll">
             <table className="admin-table" data-testid="entity-tax-rate-table">
-              <thead><tr><th>主体</th><th>收入类型</th><th>税种</th><th>有没有这笔费用</th><th>比例</th><th>舍入方式</th><th>生效起始日期</th><th>状态</th><th>审批</th></tr></thead>
+              <thead><tr><th>主体</th><th>收入类型</th><th>税种</th><th>有没有这笔费用</th><th>比例</th><th>舍入方式</th><th>生效起始日期</th><th>状态</th><th>审批</th><th>操作</th></tr></thead>
               <tbody>
                 {!rates?.length ? (
-                  <tr><td colSpan={9} className="admin-muted-action">{rates === null ? "读取中…" : "暂无税率版本。"}</td></tr>
+                  <tr><td colSpan={10} className="admin-muted-action">{rates === null ? "读取中…" : "暂无税率版本。"}</td></tr>
                 ) : rates.map((r) => (
                   <tr key={r.id} data-testid={`entity-tax-rate-row-${r.id}`}>
                     <td>{r.businessEntityId ? r.entityName ?? entityName(r.businessEntityId) : "平台默认"}</td>
@@ -417,8 +433,16 @@ export function EntityTaxDeclarationsPage({ api, setActionResult, setGlobalError
                     <td className="admin-num" style={{ textAlign: "right" }}>{r.applicable ? percent(r.rateBps) : "—"}</td>
                     <td>{ROUNDING_LABELS[r.roundingMode] ?? r.roundingMode}</td>
                     <td>{r.effectiveFrom ?? "自始有效"}</td>
-                    <td>{STATUS_LABELS[r.status] ?? r.status}</td>
+                    <td>{RATE_STATUS_LABELS[r.status] ?? r.status}</td>
                     <td>{r.reviewId ? <a href={withBase(`/admin/governance/approval-chain?review_id=${encodeURIComponent(r.reviewId)}`)}>查看审批链</a> : "—"}</td>
+                    <td>{r.status === "pending_review" ? (
+                      <>
+                        <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE}
+                          disabled={busyAction !== "" || !canWithdraw(r)} disabledHint={canWithdraw(r) ? undefined : WITHDRAW_HINT}
+                          data-testid={`entity-tax-rate-withdraw-${r.id}`} onClick={() => withdrawRate(r)}>撤回</PermissionButton>
+                        {canWithdraw(r) ? null : <span className="admin-muted-action" data-testid={`entity-tax-rate-withdraw-hint-${r.id}`}>{WITHDRAW_HINT}</span>}
+                      </>
+                    ) : "—"}</td>
                   </tr>
                 ))}
               </tbody>

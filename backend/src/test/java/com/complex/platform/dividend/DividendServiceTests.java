@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -501,7 +501,7 @@ class DividendServiceTests {
     private static DividendTaxRateService factoryTaxRate() {
         DividendTaxRateService rates = mock(DividendTaxRateService.class);
         when(rates.inForce(any())).thenReturn(new DividendTaxRateService.Version("dtrv_factory", 2000, null, null, null, "approved",
-                "出厂默认 20%", null, null, null));
+                "出厂默认 20%", null, null, null, "DOWN"));
         return rates;
     }
 

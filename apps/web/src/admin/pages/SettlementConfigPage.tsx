@@ -1,4 +1,4 @@
-// 文件版本：V0.16
+// 文件版本：V0.17
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -24,12 +24,16 @@ import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 // 第十八批第 24 条：加「高价值判定」页签——全平台统一阈值连同上下限与理由提交最高权限审批，批准后才生效（不在本页复核转正）。
 const MANAGE = ["settlement.config.manage"];
 const BASE = "/api/v1/settlement/config";
+// 第十八批 DS 段第 729 条 729-R3（JDS-28；规矩 36 事先知道必被拒的先变灰）：草案只有起草人本人或最高权限能撤回。
+const WITHDRAW_HINT = "只有起草人本人或最高权限能撤回";
 
 type ConfigItem = { group: string; key: string; label: string; value: string };
 // 第十八批 DR 段第 622 条 622-R5：带生效起始日期的九类与内部结算价另带生效起始日期与生效时机；已过的另带起草人账号与姓名。
 type DraftItem = {
   id: string; configGroup: string; summary: string;
   effectiveFrom?: string | null; effectiveTiming?: EffectiveTiming | null; draftedBy?: string | null; draftedByName?: string | null;
+  // 第十八批 DS 段第 729 条 729-R3：起草人账号（撤回钮据此置灰）。
+  updatedBy?: string | null;
 };
 type Overview = { platformDefaults: ConfigItem[]; pendingDraftCount: number; pendingDrafts: DraftItem[] };
 
@@ -402,6 +406,21 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
     }
   }
 
+  // 第十八批 DS 段第 729 条 729-R1、729-R3（规矩 48；JDS-29 不填理由）：起草人本人或最高权限撤回自己没批的草案，挂着的审批单、超池审批申请一并撤掉。
+  async function withdraw(draft: DraftItem) {
+    setBusy(`withdraw-${draft.id}`);
+    setOverflow(null);
+    try {
+      await api.post(`${BASE}/${draft.configGroup}/${draft.id}/withdraw`, { idempotencyKey: nextKey(`withdraw-${draft.configGroup}`) });
+      reload();
+    } catch (e: unknown) {
+      setGlobalError(friendlyError(e, "草案撤回失败"));
+    } finally {
+      setBusy(null);
+    }
+  }
+  const canWithdraw = (draft: DraftItem) => draft.updatedBy === user.id || isMaster;
+
   const defaults = data?.platformDefaults ?? [];
   const defaultsByKey = new Map(defaults.map((it) => [it.key, it]));
   const drafts = data?.pendingDrafts ?? [];
@@ -458,6 +477,11 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
   const draftQueue = (
     <>
       <h3>待复核草案（{data?.pendingDraftCount ?? 0}）</h3>
+      {/* 第十八批 DS 段第 729 条（2026-12-15 18DS 控制席判定第 3、4 点）：写明撤回与下线的区别，已批准待生效的另提新版本。 */}
+      <p className="admin-muted-action" data-testid="settlement-config-drafts-note">
+        撤回：起草人本人或最高权限作废自己没批的草案，挂着的复核单、超池审批申请、首次短期经营激励申请一并撤掉，撤回后可重新提交；下线：由另一位有权限的同事把配置下线，须换人（最高权限除外）。
+        已批准待生效的不能撤回，不要的话另提一版新版本，后批准的覆盖先批准的。
+      </p>
       {drafts.length === 0 ? (
         <p className="admin-muted-action" data-testid="settlement-config-drafts-empty">
           当前无待复核草案。配置改动会先落草案、在此复核转正后方生效。
@@ -510,6 +534,16 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
                         onClick={() => void archive(d)}
                       >{busy === `archive-${d.id}` ? "下线中…" : "下线"}</PermissionButton>
                     ) : null}
+                    <PermissionButton
+                      permissionsState={effectivePermissions}
+                      permissions={MANAGE}
+                      data-testid={`settlement-config-withdraw-${d.id}`}
+                      disabled={busy === `withdraw-${d.id}` || !canWithdraw(d)}
+                      disabledHint={canWithdraw(d) ? undefined : WITHDRAW_HINT}
+                      onClick={() => void withdraw(d)}
+                    >{busy === `withdraw-${d.id}` ? "撤回中…" : "撤回"}</PermissionButton>
+                    {canWithdraw(d) ? null
+                      : <span className="admin-muted-action" data-testid={`settlement-config-withdraw-hint-${d.id}`}>{WITHDRAW_HINT}</span>}
                   </td>
                 </tr>
               ))}
@@ -526,7 +560,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
         通票分账配置：改动一律先落草案，经另一位有权限的同事「复核转正」后才生效（草案不即时生效）。
       </p>
       {renderBlocks(BLOCKS)}
-      <DistributionSchemePanel api={api} effectivePermissions={effectivePermissions} onChanged={reload} />
+      <DistributionSchemePanel api={api} effectivePermissions={effectivePermissions} onChanged={reload} user={user} />
     </div>
   );
 

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.governance.review.SupervisorReviewEvaluateRequest;
 import java.time.Instant;
@@ -111,7 +111,8 @@ public record EntityTaxDeclaration(
 
     /**
      * 233-R2 税率版本（V646 settlement_tax_configs，按主体 × 收入类型 × 税种）：businessEntityId 为空＝平台默认；effectiveFrom 为空＝出厂种子、自始有效；
-     * status 由 is_draft 与 status 两列换算：pending_review 待财税法审核与最高确认、approved 已生效、rejected 已驳回。
+     * status 由 is_draft 与 status 两列换算：pending_review 待财税法审核与最高确认、approved 已生效、rejected 已驳回；第十八批 DS 段第 698 条：
+     * retired 已停用（出厂预填未经三审，V863 停用、没有复核单）、withdrawn 已撤回（第 710 条）。createdBy 为提交人（出厂种子为空），页面据此把非提交人的撤回钮置灰。
      */
     public record Rate(
             String id,
@@ -126,8 +127,13 @@ public record EntityTaxDeclaration(
             LocalDate effectiveFrom,
             String reason,
             String status,
-            String reviewId
+            String reviewId,
+            String createdBy
     ) {
+    }
+
+    /** 第十八批 DS 段第 710 条 710-R1：撤回审批中的税率版本（幂等键必填）。 */
+    public record WithdrawRequest(String idempotencyKey) {
     }
 
     /** 233-R2「提交税率版本」：rateBps 万分比 0～10000（页面按百分数输入后转换）；企业所得税 incomeType 固定 all；其他税费不配比例。 */

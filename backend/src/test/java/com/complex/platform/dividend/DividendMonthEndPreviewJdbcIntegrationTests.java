@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.complex.platform.finance.FinanceService;
 import com.complex.platform.support.StaffRequestFixture;
+import com.complex.platform.support.TaxRateFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.time.LocalDate;
 import java.util.List;
@@ -66,6 +67,8 @@ class DividendMonthEndPreviewJdbcIntegrationTests {
 
     @BeforeAll
     void units() {
+        // 第十八批 DS 段第 697 条：出厂代扣税率版本舍入方式为空时不出预览，填「直接舍去」（即原整除截断的值）。
+        TaxRateFixture.dividendRounding(jdbc, "DOWN");
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at)"
                 + " VALUES(?,'complex',?,'active',TIMESTAMPTZ '2026-05-01 00:00:00+08',now())", project, "月末预览综合体" + s);
         merchantWithPlan(quarterlyBar, "月末预览季度酒吧" + s, "bar", "quarterly");

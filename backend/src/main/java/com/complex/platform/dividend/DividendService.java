@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
@@ -62,7 +62,7 @@ import static com.complex.platform.common.Strings.requireText;
  * − 期间费用（V297 费用归集台账净额，计入类别可配）
  * = 净利润 → 本次分配 = min(经营口径可分配额, 财务登记的依法可分配金额)（FS-014，正式单未登记不得提交/审批）
  * → 先偿出单当日已到期未还的借款本息（第十八批 AX 段 273-R2，PGM:436；有逾期未还借款不得提交/审批） → 按持股比例劈分（平台、各其他股东与主理人各自四舍五入，尾差单列） → 主理人应得 → 代扣股息红利个税（全平台统一税率版本，出厂 20%，第十八批 AX 段 271-R1；
- * 平台分成/风险准备金四舍五入、代扣个税整除截断对齐税局——2026-07-28 用户拍板） → 净发放额。
+ * 平台分成/风险准备金四舍五入——2026-07-28 用户拍板；代扣个税按所用代扣税率版本所填舍入方式——第十八批 DS 段第 697 条） → 净发放额。
  *
  * <p>时窗：BusinessDayResolver 方案商户的营业日窗（名下唯一酒吧按该酒吧，否则按其所属综合体；成本汇总同窗）——三来源同窗才能恒等；
  * 费用侧为 V297 的月份桶粒度（台账本身按月归集）。
@@ -96,12 +96,6 @@ public class DividendService {
             "rent_allocation", "energy", "property_fee", "labor", "amortization", "other");
     /** BSM L1777「分红周期一律取月及月的整数倍粒度（如月、季、半年、年）」。 */
     private static final Set<String> PERIOD_TYPES = DividendPeriod.MONTHS_PER_PERIOD.keySet();
-    /** 正式单期间标签与方案周期不符时的跳过说明。 */
-    private static final java.util.Map<String, String> OFFICIAL_LABEL_HINTS = java.util.Map.of(
-            "monthly", "月度方案的正式单需按月份标签（如 2026-07）出单，跳过",
-            "quarterly", "季度方案的正式单需按季度标签（如 2026-Q3）出单，跳过",
-            "semiannual", "半年方案的正式单需按半年标签（如 2026-H1）出单，跳过",
-            "annual", "年度方案的正式单需按年度标签（如 2026）出单，跳过");
     private static final Set<String> PLAN_STATUSES = Set.of("active", "ended");
     /** 234-R1 分红方案调整的审批动作（统一审批策略表 top_authority；动作名以 finance. 开头按涉钱出厂 1 个工作日）。 */
     static final String PLAN_CHANGE_ACTION = "finance.dividend.plan.change";
@@ -254,13 +248,16 @@ public class DividendService {
     }
 
     /**
-     * 234-R1：按各商户当前营业日给每个版本填版本状态——pending 待审批、rejected 已驳回、expired 审批时已过生效日、scheduled 已批准待生效、
+     * 234-R1：按各商户当前营业日给每个版本填版本状态——pending 待审批、rejected 已驳回、withdrawn 提交人撤回（第十八批 DS 段第 729 条）、expired 审批时已过生效日、scheduled 已批准待生效、
      * in_force 生效起始日不晚于今天的已批准版本里最新的一个（status 为 ended 即已停用）、superseded 已被新版本取代。
      * 第十八批 DR 段第 622 条（2026-12-15 18DR 控制席判定第 7 点，JDR2-03；规矩 19）：待审批版本另填生效时机（按该商户当前营业日，与
      * {@link #onPlanChangeDecided} 批准时记 expired 是同一判断），版本表据此对已过的写明「生效起始日期已过，批准后不生效，须重报」；其余版本为空。
+     * 第十八批 DS 段第 624 条 624-R1（看-14「系统需要出一张过渡期单补期」）：改周期类型的已批准版本另填它留下的过渡期标签（{@link DividendTransitionPeriods}），版本表据此
+     * 写明「请按此标签出单」；其余版本为空。
      */
     private List<DividendPlanRecord> withVersionStates(List<DividendPlanRecord> plans) {
         Instant now = Instant.now();
+        java.util.Map<String, DividendTransitionPeriods.Window> transitions = DividendTransitionPeriods.windows(plans);
         java.util.Map<String, LocalDate> today = new java.util.HashMap<>();
         java.util.Map<String, LocalDate> inForce = new java.util.HashMap<>();
         for (DividendPlanRecord plan : plans) {
@@ -271,11 +268,12 @@ public class DividendService {
         }
         return plans.stream().map(plan -> plan.withVersionState(switch (plan.status()) {
             case "pending_review" -> "pending";
-            case "rejected", "expired" -> plan.status();
+            case "rejected", "expired", "withdrawn" -> plan.status();
             default -> plan.effectiveFrom().isAfter(today.get(plan.merchantId())) ? "scheduled"
                     : plan.effectiveFrom().equals(inForce.get(plan.merchantId())) ? "in_force" : "superseded";
         }, "pending_review".equals(plan.status())
-                ? EffectiveTiming.of(plan.effectiveFrom(), today.get(plan.merchantId())).timing() : null)).toList();
+                ? EffectiveTiming.of(plan.effectiveFrom(), today.get(plan.merchantId())).timing() : null,
+                transitions.containsKey(plan.id()) ? transitions.get(plan.id()).label() : null)).toList();
     }
 
     /** 新建分红方案：提交该商户的第一个版本（已有已批准或待审批版本的商户 409）；空缺字段按默认口径补齐。 */
@@ -404,18 +402,8 @@ public class DividendService {
         if (versions.stream().anyMatch(plan -> APPROVED_PLAN_STATUSES.contains(plan.status()) && effectiveFrom.equals(plan.effectiveFrom()))) {
             throw versionConflict();
         }
-        // 第十八批 AX 段第 332 条 332-R1（BSM:1777「分红按所配周期一期一分配」；BSM:1775「修改不能追溯已经确认或发放的分红」）：改周期类型时生效起始日须为
-        // 新旧两种周期共同的期初（1、3、6、12 个月逐级整除，即较长一种的期初），以免已按旧周期分过的月份被新周期再分、或新旧之间留空；被接替的是新生效日
-        // 前一日已生效的版本，周期不变不限。
-        Optional<DividendPlanRecord> prior = repository.findPlanInForce(merchantId, effectiveFrom.minusDays(1));
-        if (prior.isPresent() && !prior.get().periodType().equals(periodType)) {
-            String longer = DividendPeriod.MONTHS_PER_PERIOD.get(prior.get().periodType()) > DividendPeriod.MONTHS_PER_PERIOD.get(periodType)
-                    ? prior.get().periodType() : periodType;
-            if (!DividendPeriod.parse(DividendPeriod.labelOf(effectiveFrom, longer)).start().equals(effectiveFrom)) {
-                throw ApiException.badRequest("VALIDATION_FAILED", "改分红周期时，生效起始日须为新旧两种周期共同的期初（如季度与半年之间为 1 月 1 日或"
-                        + " 7 月 1 日，涉及年度为 1 月 1 日），以免已分配期间重复分配或留空");
-            }
-        }
+        // 第十八批 DS 段第 624 条 624-R1（看-14 操作员原话「允许任意日期改，系统需要出一张过渡期单补期。」）：改周期类型不再限生效起始日为新旧两种周期共同的期初
+        // （取代第十八批 AX 段 332-R1）；留下的过渡期由财务用过渡期标签照常出单，见 DividendTransitionPeriods。
 
         boolean master = authorizationService.isMasterAuthority(authorizationService.currentActor());
         String operator = currentOperator();
@@ -719,6 +707,13 @@ public class DividendService {
                 skipped.add(new DividendComputeSkipRecord(plan.merchantId(), notFinal));
                 continue;
             }
+            // 第十八批 DS 段第 697 条 697-R2（DEC-R8-92「不得把本场景硬编码为统一向下截断，也不得以无条件 HALF_UP 替代」；JDS-17）：出单当日已生效的代扣
+            // 税率版本没填舍入方式（出厂版本）的，预览与正式单都不出；同 computeStatement 取版本的出单日，在作废旧单之前判。
+            if (taxRates.inForce(businessDayResolver.merchantBusinessDate(null, plan.merchantId(), now)).roundingMode() == null) {
+                skipped.add(new DividendComputeSkipRecord(plan.merchantId(), "分红代扣税率版本还没有填舍入方式，请先在「分红代扣个税税率」面板提交新版本"
+                        + "（税率、上下限、舍入方式），经财务、税务、法务三审与最高确认生效后再出单"));
+                continue;
+            }
             Optional<DividendStatementRecord> existing =
                     repository.findActiveStatement(plan.merchantId(), kind, period.label());
             if (existing.isPresent()) {
@@ -742,13 +737,14 @@ public class DividendService {
     /**
      * kind=official 时期间标签必须匹配方案周期类型（BSM L1777「分红按所配周期一期一分配」）；
      * kind=preview（每月只读预览单）对周期长于一个月的方案出，月度方案的正式单即当月，不另出预览。
+     * 第十八批 DS 段第 624 条 624-R1（看-14「系统需要出一张过渡期单补期」；JDS-05）：正式单先对该商户改周期留下的过渡期——过渡期标签须正好是某段过渡期，常规标签与
+     * 过渡期重叠的直接给出过渡期标签，再比周期类型（{@link DividendTransitionPeriods#officialMismatch}）；暂不分红、暂缓分红登记同口径。
      */
-    private static String periodMismatchReason(String kind, DividendPeriod period, DividendPlanRecord plan) {
+    private String periodMismatchReason(String kind, DividendPeriod period, DividendPlanRecord plan) {
         if ("preview".equals(kind)) {
             return "monthly".equals(plan.periodType()) ? "月度正式方案无需月度预览，跳过" : null;
         }
-        return plan.periodType().equals(DividendPeriod.periodTypeOf(period.label()))
-                ? null : OFFICIAL_LABEL_HINTS.get(plan.periodType());
+        return DividendTransitionPeriods.officialMismatch(period, plan, repository.listPlans(plan.merchantId()));
     }
 
     /**
@@ -962,6 +958,8 @@ public class DividendService {
         LocalDate issueDay = businessDayResolver.merchantBusinessDate(null, merchantId, now);
         DividendTaxRateService.Version taxRate = taxRates.inForce(issueDay);
         int effectiveTaxBps = isCompany ? 0 : taxRate.rateBps();
+        // 第 697 条（JDS-18）：代扣明细写所用版本的舍入方式与版本号。
+        String roundingText = EntityTaxService.ROUNDING_LABELS.get(taxRate.roundingMode()) + "（税率版本 " + taxRate.id() + "））";
 
         // V309 自定义扣除项：取启用项（仓储已按 sort_order 排序），逐项解析原始扣除额（fixed 固定额 / ratio 比例）。
         List<DividendRecords.DividendCustomDeductionRecord> customItems = plan.customDeductions().stream()
@@ -990,7 +988,7 @@ public class DividendService {
         long loanDue = dueLoans.stream().mapToLong(DividendLoanService.Loan::outstandingCent).sum();
 
         DividendMath.Distribution dist = DividendMath.compute(
-                netProfit, plan.platformShareBps(), effectiveTaxBps,
+                netProfit, plan.platformShareBps(), effectiveTaxBps, java.math.RoundingMode.valueOf(taxRate.roundingMode()),
                 plan.lossCarryforwardEnabled(), carryIn,
                 plan.arrearsOffsetEnabled(), arrearsOutstanding,
                 customRaws,
@@ -1043,7 +1041,7 @@ public class DividendService {
             addLine(lines, statementId, merchantId, seq, "shareholder_tax_withheld", -tax,
                     otherCompany[i]
                             ? "公司股东不代扣个税，按约定全额发放（代扣 0 分）"
-                            : "代扣股息红利个税（个人股东，税率 " + taxRate.rateBps() + " 万分比，整除截断·对齐税局申报口径）", now);
+                            : "代扣股息红利个税（个人股东，税率 " + taxRate.rateBps() + " 万分比，舍入：" + roundingText, now);
             addLine(lines, statementId, merchantId, seq, "shareholder_payout", gross - tax,
                     "其他股东「" + holder.shareholderName() + "」实发 = 应得 − 代扣；审批通过后按此额挂应付", now);
         }
@@ -1058,7 +1056,7 @@ public class DividendService {
                 isCompany
                         ? "公司股东不代扣个税，按约定全额发放（代扣 0 分）"
                         : "代扣股息红利个税（个人真实股东口径，税率 " + effectiveTaxBps
-                                + " 万分比，整除截断·对齐税局申报口径）", now);
+                                + " 万分比，舍入：" + roundingText, now);
         addLine(lines, statementId, merchantId, seq, "principal_net", dist.principalNetCent(),
                 "税后应得 = 主理人应得 − 代扣税", now);
         if (plan.arrearsOffsetEnabled() && dist.arrearsOffsetCent() > 0) {

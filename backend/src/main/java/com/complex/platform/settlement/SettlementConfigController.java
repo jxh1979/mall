@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
@@ -52,6 +52,8 @@ public class SettlementConfigController {
     private final PassPoolOverflowService poolOverflows;
     // 第十八批 DR 段第 622 条 622-R7：配置范围的当前营业日读口。
     private final ScopeBusinessDateService scopeBusinessDate;
+    // 第十八批 DS 段第 729 条 729-R1、729-R3：草案撤回。
+    private final ConfigDraftWithdrawService draftWithdrawals;
     private static final String INCENTIVE_APPROVE = "settlement.bill.special_approve";
 
     public SettlementConfigController(AuthorizationService authorizationService,
@@ -63,7 +65,8 @@ public class SettlementConfigController {
                                       SettlementConfigRetroService retroService,
                                       RetroIncentiveService retroIncentives,
                                       PassPoolOverflowService poolOverflows,
-                                      ScopeBusinessDateService scopeBusinessDate) {
+                                      ScopeBusinessDateService scopeBusinessDate,
+                                      ConfigDraftWithdrawService draftWithdrawals) {
         this.authorizationService = authorizationService;
         this.settlementConfigService = settlementConfigService;
         this.writeService = writeService;
@@ -74,6 +77,7 @@ public class SettlementConfigController {
         this.retroIncentives = retroIncentives;
         this.poolOverflows = poolOverflows;
         this.scopeBusinessDate = scopeBusinessDate;
+        this.draftWithdrawals = draftWithdrawals;
     }
 
     /**
@@ -534,6 +538,23 @@ public class SettlementConfigController {
     }
 
     /**
+     * 第十八批 DS 段第 729 条 729-R1、729-R3（规矩 48；2026-12-15 18DS 控制席判定第 3、4 点）：撤回没批的草案——起草人本人或最高权限，不填理由；
+     * configType 同转正泛化，另收 distribution_scheme。内部结算价草案由提供方提交，按提交权限放行，其余按结算配置管理＋平台域；是否本人由撤回服务判。
+     */
+    @PostMapping("/{configType}/{id}/withdraw")
+    public ApiResponse<Void> withdrawDraft(@PathVariable("configType") String configType,
+                                           @PathVariable("id") String id,
+                                           @RequestBody(required = false) ConfigDraftWithdrawService.WithdrawRequest request) {
+        auditFailure("settlement.config.draft.withdraw_failed", "settlement.config.manage", configType,
+                id, request == null ? null : request.idempotencyKey(), () -> {
+                    draftWithdrawals.withdraw(configType, id, request, "internal_price_item".equals(configType)
+                            ? requireInternalPriceSubmitter() : requireManageActor());
+                    return null;
+                });
+        return ApiResponse.ok(null);
+    }
+
+    /**
      * 弃用薄别名:保留 batch0 前端在用的归因规则转正入口,内部转调转正泛化(attribution_rule)。
      * @deprecated 用 {@code POST /{configType}/{id}/activate}(configType=attribution_rule)。
      */
@@ -563,6 +584,12 @@ public class SettlementConfigController {
     }
 
     /** 编辑/转正/软删统一闸:settlement.config.manage(高敏)+ 平台 scope;返回操作者 id 供 updated_by/审计。 */
+    /** 第 729 条：内部结算价草案的起草人是提供方（商户或经营主体人员），撤回按提交权限放行。 */
+    private String requireInternalPriceSubmitter() {
+        authorizationService.requirePermission(InternalPriceScope.SUBMIT);
+        return authorizationService.currentActor().id();
+    }
+
     private String requireManageActor() {
         authorizationService.requirePermission("settlement.config.manage");
         authorizationService.requirePlatformScope();

@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.dividend.DividendRecords.DividendPlanRecord;
@@ -197,7 +197,10 @@ public interface DividendRepository {
     }
 
     // ── V616 210-R3 该期税费与第十八批裁决 42 出单闸（经营主体同 210-R1 口径：生效绑定的运营主体，否则商户档案上的经营主体）──
-    /** 方案商户经营主体已生效（approved）、所属期末月落在 months 内的税费实际申报金额，按税种汇总（按季申报的整季计入季末那个月）。 */
+    /**
+     * 方案商户经营主体已生效（approved）、所属期末月落在 months 内的税费实际申报金额，按税种汇总（按季申报的整季计入季末那个月）。第十八批 DS 段第 626 条
+     * 626-R1：企业所得税年度汇算不按末月整额计入，只把与年内已生效登记的差额计入汇算批准当月所在期（多退少补）。
+     */
     List<DividendRecords.PeriodTaxSumRecord> sumEntityTaxByType(String merchantId, List<String> months);
 
     /** months 中没有被方案商户经营主体任一已生效申报登记的所属期（首月～末月）覆盖的月份，升序。 */

@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -1246,5 +1246,71 @@ describe("SettlementConfigPage 超池审批申请（第 512 条 512-R4）", () =
     fireEvent.change(screen.getByTestId("pool-overflow-apply-reason"), { target: { value: "通路费上调后通票让利" } });
     fireEvent.click(screen.getByTestId("pool-overflow-apply-submit"));
     await waitFor(() => expect(post).toHaveBeenCalledWith(POOL_URL, { changeType: "channel_fee", changeId: "cfc_d_9", reason: "通路费上调后通票让利" }));
+  });
+});
+
+// 第十八批 DS 段第 729 条 729-R3（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可」；2026-12-15 18DS
+// 控制席判定第 3、4 点：撤回＝起草人本人或最高权限作废自己没批的草案，页面写明撤回与下线的区别、已批准待生效的另提新版本；JDS-28、JDS-29 不填理由；JDS-32）。
+describe("SettlementConfigPage 草案撤回（第 729 条）", () => {
+  const QUEUE = {
+    ...OVERVIEW_WITH_DRAFTS,
+    pendingDrafts: [
+      { ...OVERVIEW_WITH_DRAFTS.pendingDrafts[0], updatedBy: "u1" },
+      { ...OVERVIEW_WITH_DRAFTS.pendingDrafts[1], updatedBy: "u9" },
+    ],
+  };
+
+  it("待复核队列：起草人点撤回即 POST /{configType}/{id}/withdraw（只带幂等键），非起草人置灰写明原因，队列上方写明撤回与下线的区别", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    renderPage(makeApi(vi.fn().mockResolvedValue(QUEUE), post));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-withdraw-tdmr_d_1")?.textContent ?? "").toContain("撤回"));
+    expect((screen.getByTestId("settlement-config-withdraw-trt_d_1") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("settlement-config-withdraw-hint-trt_d_1").textContent).toContain("只有起草人本人或最高权限能撤回");
+    const note = screen.getByTestId("settlement-config-drafts-note").textContent ?? "";
+    expect(note).toContain("撤回：起草人本人或最高权限作废自己没批的草案");
+    expect(note).toContain("下线：由另一位有权限的同事把配置下线，须换人");
+    expect(note).toContain("已批准待生效的不能撤回，不要的话另提一版新版本，后批准的覆盖先批准的");
+
+    await waitFor(() => expect((screen.getByTestId("settlement-config-withdraw-tdmr_d_1") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("settlement-config-withdraw-tdmr_d_1"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/merchant_rate/tdmr_d_1/withdraw",
+      { idempotencyKey: expect.any(String) }));
+  });
+
+  it("待复核队列：最高权限撤别人起草的草案不置灰", async () => {
+    renderPage(makeApi(vi.fn().mockResolvedValue(QUEUE)), vi.fn(),
+      { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" });
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-withdraw-trt_d_1")?.textContent ?? "").toContain("撤回"));
+    expect((screen.getByTestId("settlement-config-withdraw-trt_d_1") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId("settlement-config-withdraw-hint-trt_d_1")).toBeNull();
+  });
+
+  it("通票分账方案：草案行起草人可撤回、非起草人置灰；已撤回的版本与激励申请写已撤回", async () => {
+    const scheme = {
+      ...SCHEME,
+      versions: [
+        ...SCHEME.versions,
+        { ...SCHEME.versions[1], id: "tdsv_d2", draftedBy: "u1" },
+        { ...SCHEME.versions[1], id: "tdsv_w1", status: "withdrawn", state: "withdrawn", draftedBy: "u1" },
+      ],
+      incentiveApplications: [{
+        id: "pia_w1", schemeVersionId: "tdsv_w1", kind: "initial", status: "withdrawn", reason: "开业季酒吧引流", termValue: 1, termUnit: "month",
+        maxExcessCent: 77, trialResult: [], submittedBy: "u1", decidedBy: "u1", decisionNote: "方案草案已撤回",
+      }],
+    };
+    const post = vi.fn().mockResolvedValue({});
+    const get = vi.fn().mockImplementation(async (url: string) => (url.endsWith("/distribution-scheme") ? scheme : OVERVIEW_NO_DRAFT));
+    renderPage(makeApi(get, post));
+    await waitFor(() => expect(screen.queryByTestId("distribution-scheme-withdraw-tdsv_d2")?.textContent ?? "").toContain("撤回"));
+    expect((screen.getByTestId("distribution-scheme-withdraw-tdsv_d1") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("distribution-scheme-withdraw-hint-tdsv_d1").textContent).toContain("只有起草人本人或最高权限能撤回");
+    expect(screen.getByTestId("distribution-scheme-version-tdsv_w1").textContent).toContain("已撤回");
+    expect(screen.queryByTestId("distribution-scheme-withdraw-tdsv_w1")).toBeNull();
+    expect(screen.getByTestId("distribution-scheme-incentive-row-pia_w1").textContent).toContain("已撤回");
+
+    await waitFor(() => expect((screen.getByTestId("distribution-scheme-withdraw-tdsv_d2") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("distribution-scheme-withdraw-tdsv_d2"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/distribution_scheme/tdsv_d2/withdraw",
+      { idempotencyKey: expect.any(String) }));
   });
 });

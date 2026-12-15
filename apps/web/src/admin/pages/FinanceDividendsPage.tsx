@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -101,8 +101,11 @@ const VERSION_STATE_LABELS: Record<string, string> = {
   in_force: "生效中",
   superseded: "已被新版本取代",
   rejected: "已驳回",
+  withdrawn: "已撤回",
   expired: "审批时已过生效日，须重新提交",
 };
+// 第十八批 DS 段第 729 条 729-R2（JDS-28；规矩 36 事先知道必被拒的先变灰）：待审批版本只有提交人本人或最高权限能撤回。
+const PLAN_WITHDRAW_HINT = "只有提交人本人或最高权限能撤回";
 
 function versionStateText(plan: DividendPlanRow): string {
   if (plan.versionState === "in_force" && plan.status === "ended") return "已停用";
@@ -189,14 +192,14 @@ const TEXT = {
   changeReasonRequired: "请填写调整理由",
   planPendingNotice: "已提交最高权限审批，批准后自生效起始日起生效",
   planRegisteredNotice: "已登记，自生效起始日起生效",
-  periodLabelRequired: "请填写期间标签（月份如 2026-07，季度如 2026-Q3，半年如 2026-H1，年度如 2026）。",
+  periodLabelRequired: "请填写期间标签（月份如 2026-07，季度如 2026-Q3，半年如 2026-H1，年度如 2026，改周期留下的过渡期如 2026-01~2026-02）。",
   reasonRequired: "驳回理由必填（存为分红单的驳回理由，不写入审计事件）。",
   floorPercentInvalid: "留存比例须在 0~100 之间。",
   floorFixedInvalid: "留存固定额须为不小于 0 的金额（元）。",
   legalAmountInvalid: "依法可分配金额须为不小于 0 的金额（元）。",
   legalTaxRefRequired: "请填写专业财税核算结果依据。",
   legalResolutionRequired: "请填写公司有效分配决议。",
-  holdPeriodRequired: "请填写期间标签（须与该商户分红方案的周期一致）。",
+  holdPeriodRequired: "请填写期间标签（须与该商户分红方案的周期一致；改周期留下过渡期的按过渡期标签，如 2026-01~2026-02）。",
   holdTypeRequired: "请选择暂不分红或暂缓分红。",
   holdReasonRequired: "请填写原因。",
   holdNegotiationRequired: "请填写协商结果。",
@@ -626,6 +629,15 @@ export function FinanceDividendsPage({ api, user, setActionResult, setGlobalErro
 
   // ── 状态机动作 ────────────────────────────────────────────
 
+  // 第十八批 DS 段第 729 条 729-R2（规矩 48；JDS-29 不填理由）：撤回待审批版本，审批人那边的复核单一并撤掉。
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
+  const canWithdrawPlan = (plan: DividendPlanRow) => plan.updatedBy === user.id || isMaster;
+  async function withdrawPlan(plan: DividendPlanRow) {
+    const request = { idempotencyKey: nextKey("dividend-plan-withdraw") };
+    await runAction("dividend_plan_withdrawn", request, () =>
+      api.post(`/api/v1/finance/dividends/plans/${encodeURIComponent(plan.id)}/withdraw`, request));
+  }
+
   async function runTransition(row: DividendStatementRow, action: string, path: string) {
     const request = { idempotencyKey: nextKey(`dividend-${action}`) };
     await runAction(action, request, () =>
@@ -745,7 +757,7 @@ export function FinanceDividendsPage({ api, user, setActionResult, setGlobalErro
           data-testid="dividend-plan-create-open"
           onClick={openCreatePlan}
         >＋ 新建分红方案</PermissionButton>
-        <span className="admin-muted-action">每次调整生成新版本，经最高权限审批后自生效起始日起生效；每期正式单按该期期末日已生效的版本出单，历史单按单内所记版本追溯。</span>
+        <span className="admin-muted-action">每次调整生成新版本，经最高权限审批后自生效起始日起生效；每期正式单按该期期末日已生效的版本出单，历史单按单内所记版本追溯。待审批的版本提交人本人或最高权限可以撤回，审批人那边的复核单一并撤掉；已批准的不能撤回，不要的话另提一版新版本，同一生效起始日会被拒，只能填晚一天的日期。</span>
         {planNotice ? <span className="admin-muted-action" data-testid="dividend-plan-notice">{planNotice}</span> : null}
       </div>
       <div className="admin-table-scroll">
@@ -759,7 +771,13 @@ export function FinanceDividendsPage({ api, user, setActionResult, setGlobalErro
                 <td>{merchants.find((m) => m.id === plan.merchantId) ? merchantLabel(merchants.find((m) => m.id === plan.merchantId)!) : plan.merchantId}</td>
                 <td>{plan.principalName ? `${plan.principalName}（${plan.principalUserId}）` : plan.principalUserId}</td>
                 <td>{shareSplitText(plan.platformShareBps, plan.otherShareholders)}{plan.platformShareMinBps == null ? "" : `（平台上下限 ${bpsToPercentText(plan.platformShareMinBps)}～${bpsToPercentText(plan.platformShareMaxBps ?? undefined)}）`}</td>
-                <td>{periodText(plan.periodType, plan.periodMinMonths, plan.periodMaxMonths)}</td>
+                <td>
+                  {periodText(plan.periodType, plan.periodMinMonths, plan.periodMaxMonths)}
+                  {/* 第十八批 DS 段第 624 条 624-R2（看-14「系统需要出一张过渡期单补期」；JDS-05；规矩 19）：改周期类型的版本留下过渡期时写明按过渡期标签出单。 */}
+                  {plan.transitionPeriodLabel ? (
+                    <div className="admin-muted-action" data-testid={`dividend-plan-transition-${plan.id}`}>改周期留下过渡期 {plan.transitionPeriodLabel}，请按此标签出单</div>
+                  ) : null}
+                </td>
                 <td>{PAY_SLOT_LABELS[String(plan.payoutPaySlot ?? "")] ?? "—"}</td>
                 <td>{(plan.revenueDomains ?? []).map((d) => DOMAIN_LABELS[d] ?? d).join("、")}</td>
                 <td>{plan.effectiveFrom ?? "—"}</td>
@@ -782,6 +800,17 @@ export function FinanceDividendsPage({ api, user, setActionResult, setGlobalErro
                       onClick={() => openEditPlan(plan)}
                     >修改</PermissionButton>
                   ) : null}
+                  {plan.versionState === "pending" ? (
+                    <>
+                      <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE_PERMS}
+                        data-testid={`dividend-plan-withdraw-${plan.id}`}
+                        disabled={busyAction !== "" || !canWithdrawPlan(plan)}
+                        disabledHint={canWithdrawPlan(plan) ? undefined : PLAN_WITHDRAW_HINT}
+                        onClick={() => void withdrawPlan(plan)}>撤回</PermissionButton>
+                      {canWithdrawPlan(plan) ? null
+                        : <span className="admin-muted-action" data-testid={`dividend-plan-withdraw-hint-${plan.id}`}>{PLAN_WITHDRAW_HINT}</span>}
+                    </>
+                  ) : null}
                   {plan.reviewId ? (
                     <button type="button" data-testid={`dividend-plan-review-${plan.id}`}
                       onClick={() => navigateTo?.("ADM-GOV-009", plan.reviewId ?? undefined)}>查看审批原件</button>
@@ -796,7 +825,7 @@ export function FinanceDividendsPage({ api, user, setActionResult, setGlobalErro
       {/* ── 期间作业 ─────────────────────────────────────────── */}
       <h3>期间作业</h3>
       <div className="admin-form-row" data-testid="dividend-compute-row">
-        <label>期间标签<input data-testid="dividend-compute-label" type="text" placeholder="月份 2026-07 / 季度 2026-Q3 / 半年 2026-H1 / 年度 2026" value={computeLabel} onChange={(event) => setComputeLabel(event.target.value)} /></label>
+        <label>期间标签<input data-testid="dividend-compute-label" type="text" placeholder="月份 2026-07 / 季度 2026-Q3 / 半年 2026-H1 / 年度 2026 / 过渡期 2026-01~2026-02" value={computeLabel} onChange={(event) => setComputeLabel(event.target.value)} /></label>
         <label>类别<select data-testid="dividend-compute-kind" value={computeKind} onChange={(event) => setComputeKind(event.target.value)}>
           <option value="official">正式单（进入审批发放）</option>
           <option value="preview">月度预览（只看不发）</option>
@@ -1205,7 +1234,7 @@ export function FinanceDividendsPage({ api, user, setActionResult, setGlobalErro
         steps={[
           {
             title: "商户、期间与协商结果",
-            description: "须主理人与娱乐平台公司协商一致后登记，原因与协商结果必填，不另走审批。期间标签须与该商户分红方案的周期一致；该期正式草稿随登记作废。",
+            description: "须主理人与娱乐平台公司协商一致后登记，原因与协商结果必填，不另走审批。期间标签须与该商户分红方案的周期一致（改周期留下过渡期的按过渡期标签，如 2026-01~2026-02）；该期正式草稿随登记作废。",
             validate: validateHold,
             content: (
               <>
@@ -1213,7 +1242,7 @@ export function FinanceDividendsPage({ api, user, setActionResult, setGlobalErro
                   {merchantOptions.length === 0 ? <option value="">（暂无商户）</option> : null}
                   {merchantOptions.map((m) => <option key={m.id} value={m.id}>{merchantLabel(m)}</option>)}
                 </select></label>
-                <label>期间标签<input data-testid="dividend-hold-period" type="text" placeholder="月份 2026-07 / 季度 2026-Q3 / 半年 2026-H1 / 年度 2026" value={holdForm.periodLabel} onChange={(event) => setHoldForm({ ...holdForm, periodLabel: event.target.value })} /></label>
+                <label>期间标签<input data-testid="dividend-hold-period" type="text" placeholder="月份 2026-07 / 季度 2026-Q3 / 半年 2026-H1 / 年度 2026 / 过渡期 2026-01~2026-02" value={holdForm.periodLabel} onChange={(event) => setHoldForm({ ...holdForm, periodLabel: event.target.value })} /></label>
                 <label>类别<select data-testid="dividend-hold-type" value={holdForm.holdType} onChange={(event) => setHoldForm({ ...holdForm, holdType: event.target.value })}>
                   <option value="">请选择</option>
                   {Object.entries(HOLD_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -1293,7 +1322,7 @@ export function FinanceDividendsPage({ api, user, setActionResult, setGlobalErro
         setGlobalError={setGlobalError} plans={plans} merchants={merchants} />
 
       {/* ── 271-R2 分红代扣个税税率（BSM:1776 全平台统一）──────── */}
-      <FinanceDividendTaxRatePanel api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} />
+      <FinanceDividendTaxRatePanel api={api} user={user} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} />
 
       {/* ── 273-R3 酒吧借款（PGM:436 分红前置）──────────────── */}
       <FinanceDividendLoansPanel api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} merchants={merchants} />

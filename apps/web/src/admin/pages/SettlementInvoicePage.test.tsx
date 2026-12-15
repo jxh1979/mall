@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -547,6 +547,21 @@ describe("开票规则 ADM-STL-002（694-R3）", () => {
     await waitFor(() => expect((screen.queryByTestId("settlement-invoice-rule-withdraw-isr_v_pending") as HTMLButtonElement | null)?.disabled)
       .toBe(false));
     expect(screen.queryByTestId("settlement-invoice-rule-withdraw-hint-isr_v_pending")).toBeNull();
+  });
+
+  // 第十八批 DS 段第 698 条 698-R2（JDS-14；第 698 条补记「与 0% 税率看不出区别」；规矩 19）：开票主体该收入类型没有已生效税率版本的行，税率、系统计算税额、
+  // 系统计算文建费写「税率未配置」，与 0% 和「不计」分开；与实际开票税额的差额也写「税率未配置」，不写「无差异」。
+  it("没有已生效税率版本的行，税率、系统计算税额、文建费写「税率未配置」，与 0% 和「不计」分开", async () => {
+    const unconfigured = { ...ITEMS.items[0], id: "sii_norate", vatRateBps: null, vatAmountCent: null, culturalFeeApplicable: false,
+      culturalFeeRateBps: null, culturalFeeCent: null, actualAmountCent: 10000, actualTaxCent: 566, amountDifferenceCent: 0, taxDifferenceCent: null };
+    renderPage(SUMMARY, { ...ITEMS, items: [unconfigured, ITEMS.items[2]], total: 2 });
+    await waitFor(() => expect(screen.queryByTestId("settlement-invoice-vat-sii_norate")?.textContent ?? "").toContain("税率未配置"));
+    expect(screen.getByTestId("settlement-invoice-vat-amount-sii_norate").textContent).toContain("税率未配置");
+    expect(screen.getByTestId("settlement-invoice-cultural-fee-sii_norate").textContent).toContain("税率未配置");
+    expect(screen.getByTestId("settlement-invoice-actual-sii_norate").textContent).toContain("税率未配置");
+    expect(screen.getByTestId("settlement-invoice-actual-sii_norate").textContent).not.toContain("无差异");
+    expect(screen.getByTestId("settlement-invoice-vat-sii_pts_1").textContent).toBe("0.00%");
+    expect(screen.getByTestId("settlement-invoice-cultural-fee-sii_pts_1").textContent).toBe("不计");
   });
 
   // 第十八批 DN 段第 696 条：登记已开票与申请改正走真实 AdminApi，实际开票金额、税额与改后三项按蛇形键提交、带幂等键。

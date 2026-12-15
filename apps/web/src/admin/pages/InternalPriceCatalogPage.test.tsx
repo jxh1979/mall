@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -290,5 +290,38 @@ describe("InternalPriceCatalogPage 超池审批申请（第 512 条 512-R4）", 
     const submit = screen.getByTestId("pool-overflow-apply-submit") as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     expect(submit.title).toBe("超池审批申请须由平台人员提交");
+  });
+});
+
+// 第十八批 DS 段第 729 条 729-R3（R1 修复意见 2、6、7；规矩 48「申请人自己撤回」；JDS-28、JDS-31；规矩 36）：内部结算价草案由提供方起草，起草人本人在草案队列
+// 撤回自己的草案，别人起草的行撤回置灰并写明原因；撤回调泛化撤回口（只带幂等键），重读后该行不在队列。
+describe("InternalPriceCatalogPage 草案撤回（第 729 条）", () => {
+  it("提供方起草人本人可撤回自己的草案，他人草案置灰写「只有起草人本人或最高权限能撤回」；撤回后该行离开队列", async () => {
+    const mine = { ...ROWS[1], updatedBy: "u_bar" };
+    const others = { ...ROWS[1], id: "row_o", itemCode: "sku_bp_p2", updatedBy: "op_b" };
+    let rows: unknown[] = [ROWS[0], mine, others];
+    const get = vi.fn().mockImplementation(() => Promise.resolve(rows));
+    const post = vi.fn().mockImplementation((url: string) => {
+      if (url.endsWith("/withdraw")) rows = [ROWS[0], others];
+      return Promise.resolve(null);
+    });
+    const perms: EffectivePermissionsState = {
+      status: "ready", value: { grants: ["settlement.internal_price.submit", "bar.internal_settlement_price.view"], denies: [], wildcard: false },
+    };
+    render(<InternalPriceCatalogPage api={makeApi(get, post)}
+      user={{ id: "u_bar", username: "bar-staff", accountType: "staff", merchantId: "m_bar_1" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={perms} />);
+    await waitFor(() => expect(screen.queryByTestId("ipc-draft-sku_bp_p2")?.textContent ?? "").toContain("只有起草人本人或最高权限能撤回"));
+    const blocked = screen.getByTestId("ipc-withdraw-sku_bp_p2") as HTMLButtonElement;
+    expect(blocked.disabled).toBe(true);
+    expect(blocked.title).toBe("只有起草人本人或最高权限能撤回");
+    expect((screen.getByTestId("ipc-withdraw-sku_bp_p1") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId("ipc-withdraw-hint-sku_bp_p1")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("ipc-withdraw-sku_bp_p1"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/internal_price_item/row_d/withdraw",
+      { idempotencyKey: expect.any(String) }));
+    await waitFor(() => expect(screen.queryByTestId("ipc-draft-sku_bp_p1")).toBeNull());
+    expect(screen.queryByTestId("ipc-draft-sku_bp_p2")).not.toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.46
+  version: V1.47
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -29914,7 +29914,7 @@ paths:
         - finance
       operationId: listEntityTaxDeclarations
       summary: 税费申报登记分页查询（按经营主体、所属月、税种、状态筛选）
-      description: 第十八批 AC 段第 210 条 210-R2（第十八批裁决 42）：经营主体税费实际申报金额登记列表，month 筛所属期覆盖该月的登记。响应 data 为分页：items（id、business_entity_id、entity_name、tax_type、period_start_month、period_end_month、declared_amount_cent、reason、evidence_attachment_ids、status、review_id、created_by、created_at、approved_at、paid_amount_cent、payment_difference_cent、payment_breakdown、payment_pending、adjustments、system_calculated_amount_cent、declaration_difference_cent、difference_mechanism、calculation_basis、aligned_amount_cent）、page、page_size、total。status：pending_review 待财务、税务、法务审核与最高确认 / approved 已生效 / rejected 已驳回。第十八批 AR 段第 233 条 233-R1、233-R3：paid_amount_cent（int64，可空）为最近一条已生效实际缴纳登记的实际缴纳金额，没有已生效实缴时为空；payment_difference_cent（int64，可空）为该登记的缴税差异（实际缴纳−登记时更正后的实际申报金额，即申报额＋已生效 period_difference 差异调整单）；payment_breakdown（可空数组，每项 category、amount_cent）为该登记的差异分类，category 为 unpaid 未缴 / prepaid 预缴 / overpaid 多缴 / offset 抵扣 / refund_pending 待退，差异为 0 时为空数组；payment_pending（布尔）为有待审批的实缴登记；adjustments 为关联本申报的全部差异调整单（含待审批与已驳回，按创建时间排序），每项 id、declaration_id、kind（period_difference 差异调整单 / supplement 补提调整单 / reversal 冲回调整单）、amount_cent（int64；period_difference 可正可负，supplement、reversal 大于 0）、origin_period_start_month、origin_period_end_month（原所属期）、accounting_month（计入月份，年-月，批准当日北京时间所在月，待审批或已驳回为空）、reason、status、review_id；supplement、reversal 由申报批准时自动生成（status 直接 approved，review_id 同申报复核单）。233-R5、233-R7：system_calculated_amount_cent（int64，可空）为登记时现算的系统计算金额，其他税费为空；declaration_difference_cent（int64，可空）＝申报−系统计算；difference_mechanism 按税种固定映射（第十八批裁决 59）：adjustment（增值税、文化事业建设费、附加税，按申报差异生成补提或冲回调整单、差异保留不拉平）/ alignment（企业所得税、其他税费，按季与财税软件核对、以财税软件为准拉平）；calculation_basis（可空数组）为计算依据，每项 month（年-月）、income_type（同税率版本闭集）、income_cent、rate_bps、rate_version_id（所用税率版本 id，没配或该版本没有这笔费用为空、比例记 0）、tax_amount_cent，附加税另带 vat_amount_cent、vat_rate_bps、vat_rate_version_id（以同期系统计算增值税为基数），企业所得税为一项（month 为所属期末月、income_type 为 all、income_cent 为所属期收入合计、税额＝max(0, 利润)×比例）另带 profit（结构同 GET /api/v1/finance/entity-taxes/profits 的 data），其余各项这四键为空；aligned_amount_cent（int64，可空）只对已生效的企业所得税、其他税费给出，＝申报额＋已生效 period_difference 差异调整单（本平台该税该期以财税软件结果为准）。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。
+      description: 第十八批 AC 段第 210 条 210-R2（第十八批裁决 42）：经营主体税费实际申报金额登记列表，month 筛所属期覆盖该月的登记。响应 data 为分页：items（id、business_entity_id、entity_name、tax_type、period_start_month、period_end_month、declared_amount_cent、reason、evidence_attachment_ids、status、review_id、created_by、created_at、approved_at、paid_amount_cent、payment_difference_cent、payment_breakdown、payment_pending、adjustments、system_calculated_amount_cent、declaration_difference_cent、difference_mechanism、calculation_basis、aligned_amount_cent）、page、page_size、total。status：pending_review 待财务、税务、法务审核与最高确认 / approved 已生效 / rejected 已驳回。第十八批 AR 段第 233 条 233-R1、233-R3：paid_amount_cent（int64，可空）为最近一条已生效实际缴纳登记的实际缴纳金额，没有已生效实缴时为空；payment_difference_cent（int64，可空）为该登记的缴税差异（实际缴纳−登记时更正后的实际申报金额，即申报额＋已生效 period_difference 差异调整单）；payment_breakdown（可空数组，每项 category、amount_cent）为该登记的差异分类，category 为 unpaid 未缴 / prepaid 预缴 / overpaid 多缴 / offset 抵扣 / refund_pending 待退，差异为 0 时为空数组；payment_pending（布尔）为有待审批的实缴登记；adjustments 为关联本申报的全部差异调整单（含待审批与已驳回，按创建时间排序），每项 id、declaration_id、kind（period_difference 差异调整单 / supplement 补提调整单 / reversal 冲回调整单）、amount_cent（int64；period_difference 可正可负，supplement、reversal 大于 0）、origin_period_start_month、origin_period_end_month（原所属期）、accounting_month（计入月份，年-月，批准当日北京时间所在月，待审批或已驳回为空）、reason、status、review_id；supplement、reversal 由申报批准时自动生成（status 直接 approved，review_id 同申报复核单）。233-R5、233-R7：system_calculated_amount_cent（int64，可空）为登记时现算的系统计算金额，其他税费为空；declaration_difference_cent（int64，可空）＝申报−系统计算；difference_mechanism 按税种固定映射（第十八批裁决 59）：adjustment（增值税、文化事业建设费、附加税，按申报差异生成补提或冲回调整单、差异保留不拉平）/ alignment（企业所得税、其他税费，按季与财税软件核对、以财税软件为准拉平）；calculation_basis（可空数组）为计算依据，每项 month（年-月）、income_type（同税率版本闭集）、income_cent、rate_bps、rate_version_id（所用税率版本 id；该版本没有这笔费用的比例记 0、税额记 0；第十八批 DS 段第 625 条起没配税率的不能登记，见 declareEntityTax）、tax_amount_cent，附加税另带 vat_amount_cent、vat_rate_bps、vat_rate_version_id（以同期系统计算增值税为基数），企业所得税为一项（month 为所属期末月、income_type 为 all、income_cent 为所属期收入合计、税额＝max(0, 利润)×比例）另带 profit（结构同 GET /api/v1/finance/entity-taxes/profits 的 data），其余各项这四键为空；aligned_amount_cent（int64，可空）只对已生效的企业所得税、其他税费给出，＝申报额＋已生效 period_difference 差异调整单（本平台该税该期以财税软件结果为准）。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。
       x-auth-context: staff-token
       x-permission: finance.entity_tax.view
       x-data-scope: platform
@@ -29991,7 +29991,7 @@ paths:
         - finance
       operationId: declareEntityTax
       summary: 登记税费实际申报金额并提交财务、税务、法务审核与最高确认
-      description: 第十八批 AC 段第 210 条 210-R2（第十八批裁决 42；BSM:1760）：财务按经营主体、税种、所属期登记实际申报金额，登记即提交审批（不设草稿）。须先配置财务、税务、法务三条线的真实部门起点（在用且具正式审批角色），否则 409 TAX_DEPARTMENT_ROUTING_REQUIRED；各线最终审批人由 parallel_lines 逐线指定；复核动作 finance.tax_rule.adjust，终点为最高权限确认，提交人不能审批自己的登记。全部通过才生效（status=approved，记 approved_at），任一节点驳回即 rejected，驳回后可重新登记。同一经营主体、税种、所属期已有待审批或已生效登记返回 409 ENTITY_TAX_DECLARATION_DUPLICATE；经营主体不存在返回 404 BUSINESS_ENTITY_NOT_FOUND。第十八批 AR 段第 233 条 233-R5、233-R7（第十八批裁决 59、60）：提交审批前现算系统计算金额并随登记落库、之后不改：增值税、文化事业建设费、附加税按所属期各月、各收入类型的含税收入与该月月末日当时生效的税率版本计算（附加税以同期系统计算增值税为基数），企业所得税＝max(0, 所属期利润)×企业所得税比例（全部收入，取所属期末月月末日生效的版本，没配记 0），其他税费没有系统计算金额；复核摘要：增值税、文化事业建设费、附加税追加系统计算金额与申报差异；企业所得税写按季核对的系统计算、财税软件结果与差异、以财税软件结果为准拉平；其他税费不追加。增值税、文化事业建设费、附加税、企业所得税在所属期内任一月没有已确认或已结清的月度分账单返回 409 TICKET_SETTLEMENT_PENDING，主体名下酒吧收入、退款或服务费扣留来源未定返回 409 BAR_REVENUE_PENDING，登记不落库。增值税、文化事业建设费、附加税的登记批准时，申报高于系统计算生成补提调整单、低于生成冲回调整单（金额＝差额绝对值，计入批准当月，status 直接 approved，review_id 同本复核单），差额为 0 或驳回不出单；企业所得税、其他税费批准后不出调整单。响应 data 为登记记录（字段同列表 items）。
+      description: 第十八批 AC 段第 210 条 210-R2（第十八批裁决 42；BSM:1760）：财务按经营主体、税种、所属期登记实际申报金额，登记即提交审批（不设草稿）。须先配置财务、税务、法务三条线的真实部门起点（在用且具正式审批角色），否则 409 TAX_DEPARTMENT_ROUTING_REQUIRED；各线最终审批人由 parallel_lines 逐线指定；复核动作 finance.tax_rule.adjust，终点为最高权限确认，提交人不能审批自己的登记。全部通过才生效（status=approved，记 approved_at），任一节点驳回即 rejected，驳回后可重新登记。同一经营主体、税种、所属期已有待审批或已生效登记返回 409 ENTITY_TAX_DECLARATION_DUPLICATE；经营主体不存在返回 404 BUSINESS_ENTITY_NOT_FOUND。第十八批 AR 段第 233 条 233-R5、233-R7（第十八批裁决 59、60）：提交审批前现算系统计算金额并随登记落库、之后不改：增值税、文化事业建设费、附加税按所属期各月、各收入类型的含税收入与该月月末日当时生效的税率版本计算（附加税以同期系统计算增值税为基数），企业所得税＝max(0, 所属期利润)×企业所得税比例（全部收入，取所属期末月月末日生效的版本；亏损按 0），其他税费没有系统计算金额；复核摘要：增值税、文化事业建设费、附加税追加系统计算金额与申报差异；企业所得税写按季核对的系统计算、财税软件结果与差异、以财税软件结果为准拉平；其他税费不追加。增值税、文化事业建设费、附加税、企业所得税在所属期内任一月没有已确认或已结清的月度分账单返回 409 TICKET_SETTLEMENT_PENDING，主体名下酒吧收入、退款或服务费扣留来源未定返回 409 BAR_REVENUE_PENDING，登记不落库。增值税、文化事业建设费、附加税的登记批准时，申报高于系统计算生成补提调整单、低于生成冲回调整单（金额＝差额绝对值，计入批准当月，status 直接 approved，review_id 同本复核单），差额为 0 或驳回不出单；企业所得税、其他税费批准后不出调整单。响应 data 为登记记录（字段同列表 items）。 第十八批 DS 段第 625 条 625-R1（看-15 操作员原话「税率不允许不填，必须填。然后，如果所得税亏损的话，应该是零。」；ENUM:201「每个主体 × 每类收入 × 每种税」）：现算系统计算金额时逐项核税率——增值税、文化事业建设费、附加税按所属期每月、每个收入不为 0 的收入类型都要有本税种已生效的税率版本（附加税另要同月同收入类型的增值税版本），企业所得税不论盈亏都要有全部收入（income_type=all）那一版；版本为「没有这笔费用」（applicable=false）的算已配、记 0。缺的一次列全，409 ENTITY_TAX_RATE_NOT_CONFIGURED（「以下税率还没有已生效的版本，不能登记：主体名 年-月 收入类型 税种；…。请先在本页「税率配置」页签提交税率版本（有没有这笔费用、比例与舍入方式），经财务、税务、法务三审与最高确认生效后再登记。」），在提交审批之前判（不建复核单、不落行）；其他税费不判。第十八批 DS 段第 699 条 699-R1（PGM:302 涉税金额「不适用本平台统一的金额舍入规则」）：系统计算金额各项按所用税率版本所填的舍入方式（rounding_mode）到分，附加税用附加税版本自己的舍入方式、基数为按增值税版本舍入后的增值税。第十八批 DS 段第 626 条 626-R1（看-16 操作员原话「需要进行处理啊，只能扣一次啊，否则交不了啊」）：企业所得税、所属期首末月在同一自然年、且包住同主体待审批或已生效的另一条企业所得税登记的，认作年度汇算，复核摘要写「（企业所得税年度汇算：生效后只把与本年度已生效登记的差额计入生效当月所在期分红应扣税费，多退少补）」，其余写「（新登记，生效后计入该期分红应扣税费）」；分红怎么扣见 computeDividendStatements。
       x-auth-context: staff-token
       x-permission: finance.entity_tax.manage
       x-data-scope: platform
@@ -30021,13 +30021,14 @@ paths:
         - BUSINESS_ENTITY_NOT_FOUND
         - TICKET_SETTLEMENT_PENDING
         - BAR_REVENUE_PENDING
+        - ENTITY_TAX_RATE_NOT_CONFIGURED
   /api/v1/finance/entity-taxes/rates:
     get:
       tags:
         - finance
       operationId: listEntityTaxRates
       summary: 税率版本列表（按经营主体 × 收入类型 × 税种，含待审批与已驳回）
-      description: 第十八批 AR 段第 233 条 233-R2（ENUM:201；BSM:521）：列 settlement_tax_configs 的全部税率版本（含待审批与已驳回），平台默认在前，再按主体名、收入类型、税种、生效起始日期倒序（出厂种子排在有生效日的版本之后）。无查询参数。响应 data 为数组，每项 id、business_entity_id（可空，空＝平台默认）、entity_name（可空）、income_type、tax_type（vat 增值税 / cultural_fee 文化事业建设费 / surcharge 附加税 / corporate_income 企业所得税）、applicable（布尔，有没有这笔费用）、rate_bps（int32，万分比 0～10000）、rounding_mode（该版本涉税金额的舍入方式，精度到分：HALF_UP 四舍五入 / DOWN 直接舍去 / UP 见分进一；第十八批 DN 段第 695 条，V859 前已有版本的初值为 HALF_UP）、effective_from（日期，可空，空＝出厂种子、自始有效）、reason（可空）、status（pending_review 待财务、税务、法务审核与最高确认 / approved 已生效 / rejected 已驳回）、review_id（可空）。income_type：ticket 平台通票 / 门票综合服务费、spv_service 通票可分配池分账、nonstd_service 非散台服务费、catering 订台低消 / 二次消费 / 额外酒水、retail 零售、game 游乐收入、show 演出票、rent 商业租赁 / 市集摊位、parking 停车费、points_issuance 积分发行费、goods 供货货款、staff_remuneration 人员报酬拨付、all 全部收入（只用于企业所得税）。取用口径（系统计算金额与开票清单）：主体特例优先，否则平台默认；取生效起始日期不晚于业务日期的最新已生效版本，该版本 applicable=false 即不计这笔费用，未配置记 0。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。 第十八批 DN 段第 695 条 695-R1（PGM:302 涉税金额「不适用本平台统一的金额舍入规则」）：开票清单的系统计算税额、文建费按所用版本的 rounding_mode 到分。
+      description: 第十八批 AR 段第 233 条 233-R2（ENUM:201；BSM:521）：列 settlement_tax_configs 的全部税率版本（含待审批与已驳回），平台默认在前，再按主体名、收入类型、税种、生效起始日期倒序（出厂种子排在有生效日的版本之后）。无查询参数。响应 data 为数组，每项 id、business_entity_id（可空，空＝平台默认）、entity_name（可空）、income_type、tax_type（vat 增值税 / cultural_fee 文化事业建设费 / surcharge 附加税 / corporate_income 企业所得税）、applicable（布尔，有没有这笔费用）、rate_bps（int32，万分比 0～10000）、rounding_mode（该版本涉税金额的舍入方式，精度到分：HALF_UP 四舍五入 / DOWN 直接舍去 / UP 见分进一；第十八批 DN 段第 695 条，V859 前已有版本的初值为 HALF_UP）、effective_from（日期，可空，空＝出厂种子、自始有效）、reason（可空）、status（pending_review 待财务、税务、法务审核与最高确认 / approved 已生效 / rejected 已驳回 / retired 已停用 / withdrawn 已撤回）、review_id（可空）、created_by（提交人账号，可空，出厂种子为空）。income_type：ticket 平台通票 / 门票综合服务费、spv_service 通票可分配池分账、nonstd_service 非散台服务费、catering 订台低消 / 二次消费 / 额外酒水、retail 零售、game 游乐收入、show 演出票、rent 商业租赁 / 市集摊位、parking 停车费、points_issuance 积分发行费、goods 供货货款、staff_remuneration 人员报酬拨付、all 全部收入（只用于企业所得税）。取用口径（系统计算金额与开票清单）：主体特例优先，否则平台默认；取生效起始日期不晚于业务日期的最新已生效版本，该版本 applicable=false 即不计这笔费用（记 0）；主体特例与平台默认都没有已生效版本的即税率未配置——税费申报登记 409 ENTITY_TAX_RATE_NOT_CONFIGURED（见 declareEntityTax），开票清单该税种税率与税额为空、页面与导出写「税率未配置」（见 listSettlementInvoiceItems）。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。 第十八批 DN 段第 695 条 695-R1（PGM:302 涉税金额「不适用本平台统一的金额舍入规则」）：开票清单的系统计算税额、文建费按所用版本的 rounding_mode 到分。 第十八批 DS 段第 698 条 698-R1（ENUM:201「所有税费规则和税费调整均须经过财务审核、税务审核、法务审核，再由顶层平台公司的老板最终确认后生效」）：未经三审的出厂预填平台默认增值税、文化事业建设费版本已停用（status=retired 已停用，review_id 为空，reason 写停用原因；演出票不计文化事业建设费的那一版保留），平台默认须由财务在本口提交版本、经三审与最高确认后才生效。第十八批 DS 段第 710 条 710-R1（规矩 48）：status=withdrawn 为提交人本人或最高权限撤回的审批中版本（见 withdrawEntityTaxRate），已撤回、已停用的版本不占同主体、同收入类型、同税种、同生效起始日期；created_by 供页面只给提交人本人与最高权限亮撤回钮。
       x-auth-context: staff-token
       x-permission: finance.entity_tax.view
       x-data-scope: platform
@@ -30077,6 +30078,48 @@ paths:
         - TAX_DEPARTMENT_ROUTING_REQUIRED
         - TAX_APPROVAL_REQUIRED
         - BUSINESS_ENTITY_NOT_FOUND
+  /api/v1/finance/entity-taxes/rates/{id}/withdraw:
+    post:
+      tags:
+        - finance
+      operationId: withdrawEntityTaxRate
+      summary: 撤回审批中的税率版本（提交人本人或最高权限；复核单一并撤掉）
+      description: 第十八批 DS 段第 710 条 710-R1（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：撤回一条审批中（status=pending_review）的主体税率版本：版本置 withdrawn（已撤回），财务、税务、法务审核与最高确认的复核单一并撤掉（复核单 review_status、decision 置 withdrawn，审批链上未审的节点置 CANCELLED，留痕 governance.supervisor_review.cancelled，不发定案事件）；不填理由、不另发通知，只留审计；之后同主体、同收入类型、同税种、同生效起始日期可重新提交。已批准的（含未到生效起始日期的）不能撤，不要的话另提一版晚一天生效的新版本（同一生效起始日期 409 TAX_RATE_VERSION_CONFLICT）。版本不存在 404 TAX_RATE_VERSION_NOT_FOUND（「税率版本不存在」）；不是提交人本人又不是最高权限 403 ENTITY_TAX_RATE_SUBMITTER_ONLY（「只有提交人本人或最高权限可以撤回」）；不是审批中（已生效、已驳回、已停用、已撤回）409 ENTITY_TAX_RATE_NOT_WITHDRAWABLE（「只有审批中的税率版本可以撤回」）。权限与平台范围闸在幂等之前；缺 idempotency_key 返回 400 VALIDATION_FAILED；同一幂等键重发返回首次结果。响应 data 为税率版本（字段同 listEntityTaxRates 的数组元素，status=withdrawn）。缺 finance.entity_tax.manage 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。成功留痕 entity_tax.rate_withdrawn，失败留痕 entity_tax.rate_withdraw_failed。
+      x-auth-context: staff-token
+      x-permission: finance.entity_tax.manage
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: entity_tax.rate_withdrawn
+      x-audit-event-failure: entity_tax.rate_withdraw_failed
+      x-failure-codes:
+        - TAX_RATE_VERSION_NOT_FOUND
+        - ENTITY_TAX_RATE_SUBMITTER_ONLY
+        - ENTITY_TAX_RATE_NOT_WITHDRAWABLE
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+          description: 税率版本 ID（listEntityTaxRates 的数组元素 id）。
+      requestBody:
+        $ref: "#/components/requestBodies/EntityTaxRateWithdrawRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/v1/finance/entity-taxes/profits:
     get:
       tags:
@@ -48949,7 +48992,7 @@ paths:
         - finance
       operationId: listDividendPlans
       summary: 分红方案列表（商户 scope 账号只见本商户）
-      description: "第十八批 AQ 段第 234 条 234-R1（BSM:521）：返回全部方案版本（含待审批、已驳回、已过期与已被新版本取代的），新建在前；元素字段同 createDividendPlan 响应，另带 version_state（只在列表里填，按各商户当前营业日计）：pending 待审批、scheduled 已批准待生效、in_force 当前生效（status=ended 即已停用）、superseded 已被新版本取代、rejected 已驳回、expired 审批时已过生效日。第十八批 BA 段第 314 条 314-R1（第十八批裁决 71）：最高权限不按商户收窄，看全部商户的方案。第十八批 DF 段第 459 条（BSM:1793、PGM:659、PGM:682）：不挂商户的员工账号（平台财务、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目），平台视图不脱敏；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule；最高权限与平台管理员看全部；商户账号只看本商户。分红方案是规则设置，外审照常显示（第十八批裁决 77）。 第十八批 DR 段第 622 条（2026-12-15 18DR 控制席判定第 7 点；规矩 19）：元素另带 effective_timing（string 或 null：passed 已过、today 今天、future 以后），只在列表里给 pending_review（待审批）版本填，按该商户当前营业日判，与审批通过时记 expired 同一判断（passed＝批准后记已过期、不生效，页面写「生效起始日期已过，批准后不生效，须重报」）；其余版本为 null。createDividendPlan、updateDividendPlan 响应里同样有这个键，恒为 null。"
+      description: "第十八批 AQ 段第 234 条 234-R1（BSM:521）：返回全部方案版本（含待审批、已驳回、已过期与已被新版本取代的），新建在前；元素字段同 createDividendPlan 响应，另带 version_state（只在列表里填，按各商户当前营业日计）：pending 待审批、scheduled 已批准待生效、in_force 当前生效（status=ended 即已停用）、superseded 已被新版本取代、rejected 已驳回、expired 审批时已过生效日、withdrawn 已撤回（status 同为 withdrawn：提交人本人或最高权限撤回的待审批版本，第十八批 DS 段第 729 条，见 withdrawDividendPlanVersion）。第十八批 BA 段第 314 条 314-R1（第十八批裁决 71）：最高权限不按商户收窄，看全部商户的方案。第十八批 DF 段第 459 条（BSM:1793、PGM:659、PGM:682）：不挂商户的员工账号（平台财务、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目），平台视图不脱敏；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule；最高权限与平台管理员看全部；商户账号只看本商户。分红方案是规则设置，外审照常显示（第十八批裁决 77）。 第十八批 DR 段第 622 条（2026-12-15 18DR 控制席判定第 7 点；规矩 19）：元素另带 effective_timing（string 或 null：passed 已过、today 今天、future 以后），只在列表里给 pending_review（待审批）版本填，按该商户当前营业日判，与审批通过时记 expired 同一判断（passed＝批准后记已过期、不生效，页面写「生效起始日期已过，批准后不生效，须重报」）；其余版本为 null。createDividendPlan、updateDividendPlan 响应里同样有这个键，恒为 null。 第十八批 DS 段第 624 条 624-R1（看-14 操作员原话「允许任意日期改，系统需要出一张过渡期单补期。」；第十八批裁决 44「期间切分与出单方式不变」）：元素另带 transition_period_label（string 或 null）：同一商户的已批准版本按生效起始日排，相邻的前一版为 active 且周期类型不同时，在后一版上填它留下的过渡期标签 yyyy-MM~yyyy-MM——从旧周期里含新生效起始日那一期的期初，到新周期里第一个期初不早于它、期末不早于新生效起始日的那一期的期初前一天，按整月切（例：季度改月度 2 月 15 日生效，过渡期 2026-01~2026-01；季度改年度 7 月 1 日生效，过渡期 2026-07~2026-12）；财务用该标签照常出过渡期单（见 computeDividendStatements）。生效起始日恰为新旧两种周期共同的期初、没有过渡期的版本，以及其余版本为 null。createDividendPlan、updateDividendPlan、withdrawDividendPlanVersion 响应里同样有这个键，恒为 null。"
       x-auth-context: staff-token
       x-permission: finance.dividend.view
       x-data-scope: merchant
@@ -49014,7 +49057,7 @@ paths:
         - finance
       operationId: updateDividendPlan
       summary: 修改分红方案：提交新版本，最高权限审批，自生效起始日起生效；最高权限本人提交直接生效（历史分红单按单内所记版本追溯，不受影响）
-      description: 第十八批 AQ 段第 234 条 234-R1（BSM:521；BSM:1775「必须以获批登记版本生效，修改不能追溯已经确认或发放的分红」；PGM:666；BSM:576）：路径 id 为改前版本，须为已批准版本（status 为 active 或 ended），否则 409 DIVIDEND_PLAN_NOT_EDITABLE；不改原版本，另落一个新版本：取值＝改前版本各字段叠加请求里非空的字段，custom_deductions、other_shareholders 不填照改前版本复制、给了按请求整份替换，period_min_months、period_max_months 与 platform_share_min_bps、platform_share_max_bps 不填沿用改前版本（改前版本未配平台比例上下限的须本次补填）。merchant_id 不可变更（400 VALIDATION_FAILED）。effective_from（不得早于该商户当前营业日，可填今天；早于的 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」）与 reason 必填，否则 400 VALIDATION_FAILED；status=ended 表示本版本自生效起始日起停用。该商户已有待审批版本返回 409 DIVIDEND_PLAN_PENDING_EXISTS（审批结束后再提交）；同一生效起始日已有已批准版本返回 409 DIVIDEND_PLAN_VERSION_CONFLICT。审批与生效、周期上下限（244-R1）、其他股东（234-R2）与平台比例上下限（272-R1）校验同 createDividendPlan。第十八批 AX 段第 332 条 332-R1（BSM:1777「分红按所配周期一期一分配」；BSM:1775「修改不能追溯已经确认或发放的分红」）：新版本的 period_type 与被接替的版本（新生效起始日前一日已生效的版本）不同时，effective_from 须为新旧两种周期共同的期初（1、3、6、12 个月逐级整除，即较长一种周期的期初），否则 400 VALIDATION_FAILED（「改分红周期时，生效起始日须为新旧两种周期共同的期初（如季度与半年之间为 1 月 1 日或 7 月 1 日，涉及年度为 1 月 1 日），以免已分配期间重复分配或留空」）；周期不变不限；在上下限校验之后判，最高权限本人提交同样判。响应 data 为方案版本记录：除请求字段外含 id、status（pending_review 待审批、active、ended、rejected 已驳回、expired 审批时已过生效日）、stop_requested（是否申请停用）、reason（调整理由）、review_id（复核单号）、decided_by、decided_at（审批人与审批时间，最高权限本人提交时即本人与提交时间）、period_min_months、period_max_months（可空）、platform_share_min_bps、platform_share_max_bps（可空，272-R1 之前提交的版本为空）、other_shareholders（数组，元素 id、plan_id、shareholder_name、shareholder_type、share_bps、sort_order）。 第十八批 DR 段第 622 条 622-R3（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按该商户营业日，与 settlementConfigScopeBusinessDate 带 merchant_id 返回的营业日同一判断）；等于当天的批准即生效（最高权限本人提交当场生效），晚于当天的批准后待生效、到日起照此出单；审批通过时已早于（已过）的记 expired。响应 data 另有 effective_timing，恒为 null（只在 listDividendPlans 给待审批版本填）。
+      description: 第十八批 AQ 段第 234 条 234-R1（BSM:521；BSM:1775「必须以获批登记版本生效，修改不能追溯已经确认或发放的分红」；PGM:666；BSM:576）：路径 id 为改前版本，须为已批准版本（status 为 active 或 ended），否则 409 DIVIDEND_PLAN_NOT_EDITABLE；不改原版本，另落一个新版本：取值＝改前版本各字段叠加请求里非空的字段，custom_deductions、other_shareholders 不填照改前版本复制、给了按请求整份替换，period_min_months、period_max_months 与 platform_share_min_bps、platform_share_max_bps 不填沿用改前版本（改前版本未配平台比例上下限的须本次补填）。merchant_id 不可变更（400 VALIDATION_FAILED）。effective_from（不得早于该商户当前营业日，可填今天；早于的 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」）与 reason 必填，否则 400 VALIDATION_FAILED；status=ended 表示本版本自生效起始日起停用。该商户已有待审批版本返回 409 DIVIDEND_PLAN_PENDING_EXISTS（审批结束或撤回后再提交，撤回见 withdrawDividendPlanVersion）；同一生效起始日已有已批准版本返回 409 DIVIDEND_PLAN_VERSION_CONFLICT。审批与生效、周期上下限（244-R1）、其他股东（234-R2）与平台比例上下限（272-R1）校验同 createDividendPlan。第十八批 DS 段第 624 条 624-R1（看-14 操作员原话「允许任意日期改，系统需要出一张过渡期单补期。」；取代第十八批 AX 段 332-R1 的共同期初限制）：改 period_type 的新版本可在任意日生效（只受不得早于该商户当前营业日限制）；留下的过渡期见 listDividendPlans 的 transition_period_label，由财务用过渡期标签照常出单（见 computeDividendStatements）。响应 data 为方案版本记录：除请求字段外含 id、status（pending_review 待审批、active、ended、rejected 已驳回、expired 审批时已过生效日）、stop_requested（是否申请停用）、reason（调整理由）、review_id（复核单号）、decided_by、decided_at（审批人与审批时间，最高权限本人提交时即本人与提交时间）、period_min_months、period_max_months（可空）、platform_share_min_bps、platform_share_max_bps（可空，272-R1 之前提交的版本为空）、other_shareholders（数组，元素 id、plan_id、shareholder_name、shareholder_type、share_bps、sort_order）。 第十八批 DR 段第 622 条 622-R3（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按该商户营业日，与 settlementConfigScopeBusinessDate 带 merchant_id 返回的营业日同一判断）；等于当天的批准即生效（最高权限本人提交当场生效），晚于当天的批准后待生效、到日起照此出单；审批通过时已早于（已过）的记 expired。响应 data 另有 effective_timing，恒为 null（只在 listDividendPlans 给待审批版本填）。
       x-auth-context: staff-token
       x-permission: finance.dividend.manage
       x-data-scope: platform
@@ -49051,13 +49094,55 @@ paths:
             type: string
             maxLength: 64
           description: 改前的分红方案版本 ID（须为已批准版本）。
+  /api/v1/finance/dividends/plans/{id}/withdraw:
+    post:
+      tags:
+        - finance
+      operationId: withdrawDividendPlanVersion
+      summary: 撤回待审批的分红方案版本（提交人本人或最高权限；审批单一并撤掉）
+      description: 第十八批 DS 段第 729 条 729-R2（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：撤回一条待审批（status=pending_review）的分红方案版本：版本置 withdrawn（已撤回），统一审批里的方案调整审批单（action_type=finance.dividend.plan.change）一并撤掉（复核单 review_status、decision 置 withdrawn，审批链上未审的节点置 CANCELLED，留痕 governance.supervisor_review.cancelled，不发定案事件）；不填理由、不另发通知，只留审计；之后该商户可再提交新版本（createDividendPlan 或 updateDividendPlan）。已批准待生效的版本不能撤，不要的话另提一版新版本（同一生效起始日 409 DIVIDEND_PLAN_VERSION_CONFLICT，只能填晚一天的日期）。方案版本不存在 404 DIVIDEND_PLAN_NOT_FOUND；不是提交人本人（该版本的 updated_by）又不是最高权限 403 DIVIDEND_PLAN_SUBMITTER_ONLY（「只有提交人本人或最高权限可以撤回」）；不在待审批（已批准、已驳回、已过期、已撤回）409 DIVIDEND_PLAN_NOT_WITHDRAWABLE（「只有待审批的方案版本可以撤回」）。权限与平台范围闸在幂等之前；缺 idempotency_key 返回 400 VALIDATION_FAILED；同一幂等键重发返回首次结果。响应 data 为方案版本记录（字段同 createDividendPlan 响应，status=withdrawn；version_state、effective_timing、transition_period_label 为 null）。缺 finance.dividend.manage 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。成功留痕 dividend.plan_withdrawn，失败留痕 dividend.plan_withdraw_failed。
+      x-auth-context: staff-token
+      x-permission: finance.dividend.manage
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: dividend.plan_withdrawn
+      x-audit-event-failure: dividend.plan_withdraw_failed
+      x-failure-codes:
+        - DIVIDEND_PLAN_NOT_FOUND
+        - DIVIDEND_PLAN_SUBMITTER_ONLY
+        - DIVIDEND_PLAN_NOT_WITHDRAWABLE
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+          description: 待审批的分红方案版本 ID（listDividendPlans 的元素 id）。
+      requestBody:
+        $ref: "#/components/requestBodies/DividendPlanWithdrawRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/v1/finance/dividends/statements/compute:
     post:
       tags:
         - finance
       operationId: computeDividendStatements
       summary: 期间分红作业：对期末日已生效的方案版本各算一张计算单（净利润=收入−成本−费用−税费；幂等可重跑，草稿/预览/驳回作废重算，进入审批流跳过）
-      description: 第十八批 V 段第 159 条（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」）：159-R5 正式单（kind=official）——方案商户检查单位（酒吧按该店，其他商户按所属综合体；建档前的营业日不计）期间内任一营业日五类数据未全部标记为最终的，该方案不出单、记入 skipped（reason「以下营业日数据尚未标记为最终，不能出正式分红单：」后列「yyyy-MM-dd 单位名：类别原词、类别原词」，最多 10 行），旧草稿不作废。159-R6 预览（kind=preview；BSM:1777、DEC-R8-45）只判该月最后一个营业日的五类，未齐的方案记入 skipped（reason「该月最后一个营业日（yyyy-MM-dd）的五类数据尚未全部标记为最终，不得生成预览：」后接同样的列表）；某单位该日五类标齐时由 markDailyCloseFinal 提交后自动出预览，不设定时作业。跳过不是错误码，照常返回 200。159-R10：预览单不计尚未月结定格的服务费扣留数（revenue_bar 明细说明注明「预览：尚未月结定格的服务费扣留数暂不计」），正式单照旧要求月结定格，未定格 409 BAR_REVENUE_PENDING。第十八批 AC 段第 210 条 210-R3（BSM:1774「以及该期间的各项税费（含增值税、所得税及其他应由该主体承担的税费）」；BSM:1801「连接税务处理，拿到这期的各项税费，算出净利润」；第十八批裁决 42）：净利润再减该期税费——取方案商户经营主体（生效绑定的运营主体，否则商户档案上的经营主体）已生效（status=approved）、所属期末月落在本期内的税费实际申报金额（按季申报的整季计入季末那个月所在的那一期），逐税种落 tax_period 负额明细行，合计回显于计算单 period_tax_cent（net_profit_cent = revenue_cent − cost_cent − expense_cent − period_tax_cent）。第十八批 AR 段第 233 条 233-R3：同一经营主体已生效、计入月份（accounting_month）落在本期内的差异调整单（kind=period_difference，可正可负）一并扣减，逐税种与申报金额各成一行 tax_period（所属期写「原所属期 更正（差异调整单，计入 yyyy-MM）」）；补提、冲回调整单与实际缴纳登记不扣。正式单另判出单闸（第十八批裁决 42「正式单出单前本期每个月都要有已生效的税费登记，缺的不出单并写跳过原因」）：本期每个月都须被该经营主体至少一条已生效申报登记的所属期（period_start_month～period_end_month）覆盖，缺的该方案不出单、旧单不作废，记入 skipped（reason「本期 yyyy-MM、yyyy-MM 尚无已生效的税费申报登记，请先登记并审批通过后再出正式单」）；登记依法可分配金额后的重算同闸（不出单时 409 DIVIDEND_STATE_INVALID，message 即该原因）；预览照扣已生效税费、不判此闸。第十八批 AC 段第 211 条 211-R1（BSM:1777；第十八批裁决 43「「暂不分红」该期不出正式单、利润不补分；「暂缓分红」等协商恢复后由财务登记恢复，再照常出单；月度预览照常」）：正式单在期间标签校验之后、出单闸之前先判暂不分红／暂缓分红登记，该商户该期有未恢复登记的不出单、记入 skipped（reason「本期经协商暂不分红（或暂缓分红），不出正式单（原因：…；协商结果：…）」）；预览不判。第十八批 AQ 段第 234 条 234-R1（BSM:521「已发生的业务一律按当时生效的版本计算」）：每个商户取期末日已生效的方案版本（已批准、生效起始日不晚于期末日的最新一个；该版本 status=ended 即停用、不出单）出单；指定 merchant_id 找不到时 404 DIVIDEND_PLAN_NOT_FOUND（「该商户在 yyyy-MM-dd 没有已生效的分红方案」）。第十八批 AQ 段第 234 条 234-R2（BSM:1775；BSM:1757「多方分配产生的非涉税尾差单独留痕，并由该笔业务实际承担结算责任的主体承担」）：平台、各其他股东与主理人（10000 − 平台 − 其他股东合计）按持股比例各自四舍五入到分，可分配额减各方合计为尾差（带符号，由该酒吧公司承担、不发给任何一方）；个人股东按全平台统一代扣税率代扣（整除截断，第十八批 AX 段 271-R1 起），公司股东不代扣；每位其他股东落 shareholder_gross（应得）、shareholder_tax_withheld（代扣，负数）、shareholder_payout（实发）三行明细，尾差不为 0 另落 rounding_residual 行；计算单（computed[]）新增 other_shareholders_gross_cent（其他股东应得合计，不小于 0）与 rounding_residual_cent（尾差，带符号）。第十八批 AQ 段第 243 条 243-R1（BSM:1787「酒吧关闭须完成关停结算，依法核清本次分红」；18AQ 控制席判定）：有关停结算登记的商户取 min（期末日，关店最后营业日）已生效的版本，指定商户找不到时 404 提示里的日期即取该日；关店所在期正式单的五类最终标记只查期初到关店最后营业日，停用、存档后照查；整期在关店最后营业日之后的记入 skipped（reason「该酒吧已于 yyyy-MM-dd 关店（已登记关停结算），关店后的期间不再分红」）。第十八批 AX 段第 330 条 330-R1（BSM:1781「主理人这期该得的钱，按有效协议先抵其对相应法律主体尚未结清的欠款」）：方案开欠款抵扣时，可抵额只取主理人本人欠该酒吧公司的未清应收（该酒吧台账里往来方为方案主理人账户的未清应收），酒吧公司自己的租金等应收、客人挂账应收不抵；arrears_offset 明细行逐项写明债务人（主理人账户）与债权人（本酒吧公司）。第十八批 AX 段第 333 条 333-R1（ENUM:190「非最终快照的数据一律不得进入结算、分红」；BSM:1777「数据未全部标记最终之前不得生成预览」）：酒吧商户的五类最终标记一律按该店查、不看在营与存档（未登记关停结算就停用或存档的同样照查；第十八批 AZ 段第 356 条 356-R1：存档时刻所在营业日之后的营业日不再查）——正式单查期初至 min（期末日，关店最后营业日），预览只查 min（期末日，关店最后营业日）这一天（未登记关停结算即期末日），跳过原因里的日期即该日；非酒吧商户照旧按所属综合体查。第十八批 AX 段第 271 条 271-R1（BSM:1776「全平台统一可配」；BSM:521「每一笔单据在生成时就把所用配置版本固化在单上」）：代扣税率取出单当日营业日（该商户当前营业日）已生效的全平台统一版本（见 listDividendTaxRates），主理人与其他个人股东同用；计算单 tax_rate_bps 为该税率（公司股东主理人为 0），tax_rate_version_id 固化所用版本 ID。第十八批 AX 段第 273 条 273-R2（PGM:436「酒吧当期可分配利润必须先偿还全部到期借款本息，剩余部分才可用于分红」；BSM:1785「存在逾期未还借款的，分红一律优先偿还借款」；BSM:1778「关着时仍须满足法定可分配额与借款清偿前置，再按比例分配」）：出单当日营业日已到期未还的借款本息（registerDividendBarLoan 登记、所挂酒吧应付的未付额；还款期限不晚于该日且未付清）按还款顺序、还款期限，在依法可分配上限之后、按比例劈分之前取小先偿（不超过可分配额），余额再按持股比例劈分；逐笔落 loan_repayment 负额明细行（出借方、还款期限、未还本息、本期先偿额与台账单号），合计回显于计算单 loan_repayment_cent（int64，不小于 0），distributable_cent＝min（经营口径可分配额，依法核定额）− loan_repayment_cent；预览同一算式；未到期的借款不扣。第十八批 BR 段第 274 条 274-R1、274-R2（ENUM:297「酒吧的参股方为娱乐平台公司，引进参股的游乐项目的参股方为引进该项目的域主管公司」）：方案收入域含 amusement 时，收入另加该商户营业日落在期间内的游乐域内结算行合计（settled 为正、reversed 为负），落 revenue_amusement 明细行；商户名下没有酒吧的方案，platform_share 行说明写「参股方（引进该项目的域主管公司）分成」，rounding_residual 与 arrears_offset 行的「本酒吧公司」写「本经营主体」，酒吧方案文字不变。第十八批 DQ 段第 620 条 620-R1（看-13；BSM:1062「因爽约、超时取消或到店未达最低消费而没收的定金，按爽约发生当日所属的营业日归属账期」）：酒吧域没收的订台定金不为 0 时另起 revenue_bar 一行「没收的订台定金（爽约、超时取消或到店未达最低消费，按没收时点所属营业日）」加经营日窗，计入经营收入——取已没收（deposit_settlement=forfeited）、没收时点落在该酒吧营业日窗内的定金，与营业额抽成基数同窗，不设冲正。第十八批 DQ 段第 530 条 530-R1（追-179「原单该进，登记另改；差额跟原单」）：门票域另起 revenue_ticket 一行「通票送酒结算款（酒吧兑付通票赠酒，按内部结算价；期内兑付为正、期内冲正为负；月份 …）」，按台账所属月取本店收到的送酒结算款，兑付挂的应付为正、冲正挂的对冲应收为负，追溯台账行不在内；另起 revenue_ticket 一行「通票送酒内部结算价追溯调整（所属 …）」，含冲回，计执行或冲回当期；送酒款不进营业额抽成基数。第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」）：revenue_bar 的整单已确认商品收入按净退款（退款减退品驳回追回）判断是否付清；revenue_bar_refund 行含已结账单退品（退款分项即该商品），退品被驳回、钱追回的在追回当期冲减退款（该行可能为正），明细说明为「酒吧已实际退成的商品分项（已减退品被驳回追回的部分，记追回当期）」加经营日窗。
+      description: 第十八批 V 段第 159 条（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」）：159-R5 正式单（kind=official）——方案商户检查单位（酒吧按该店，其他商户按所属综合体；建档前的营业日不计）期间内任一营业日五类数据未全部标记为最终的，该方案不出单、记入 skipped（reason「以下营业日数据尚未标记为最终，不能出正式分红单：」后列「yyyy-MM-dd 单位名：类别原词、类别原词」，最多 10 行），旧草稿不作废。159-R6 预览（kind=preview；BSM:1777、DEC-R8-45）只判该月最后一个营业日的五类，未齐的方案记入 skipped（reason「该月最后一个营业日（yyyy-MM-dd）的五类数据尚未全部标记为最终，不得生成预览：」后接同样的列表）；某单位该日五类标齐时由 markDailyCloseFinal 提交后自动出预览，不设定时作业。跳过不是错误码，照常返回 200。159-R10：预览单不计尚未月结定格的服务费扣留数（revenue_bar 明细说明注明「预览：尚未月结定格的服务费扣留数暂不计」），正式单照旧要求月结定格，未定格 409 BAR_REVENUE_PENDING。第十八批 AC 段第 210 条 210-R3（BSM:1774「以及该期间的各项税费（含增值税、所得税及其他应由该主体承担的税费）」；BSM:1801「连接税务处理，拿到这期的各项税费，算出净利润」；第十八批裁决 42）：净利润再减该期税费——取方案商户经营主体（生效绑定的运营主体，否则商户档案上的经营主体）已生效（status=approved）、所属期末月落在本期内的税费实际申报金额（按季申报的整季计入季末那个月所在的那一期），逐税种落 tax_period 负额明细行，合计回显于计算单 period_tax_cent（net_profit_cent = revenue_cent − cost_cent − expense_cent − period_tax_cent）。第十八批 AR 段第 233 条 233-R3：同一经营主体已生效、计入月份（accounting_month）落在本期内的差异调整单（kind=period_difference，可正可负）一并扣减，逐税种与申报金额各成一行 tax_period（所属期写「原所属期 更正（差异调整单，计入 yyyy-MM）」）；补提、冲回调整单与实际缴纳登记不扣。正式单另判出单闸（第十八批裁决 42「正式单出单前本期每个月都要有已生效的税费登记，缺的不出单并写跳过原因」）：本期每个月都须被该经营主体至少一条已生效申报登记的所属期（period_start_month～period_end_month）覆盖，缺的该方案不出单、旧单不作废，记入 skipped（reason「本期 yyyy-MM、yyyy-MM 尚无已生效的税费申报登记，请先登记并审批通过后再出正式单」）；登记依法可分配金额后的重算同闸（不出单时 409 DIVIDEND_STATE_INVALID，message 即该原因）；预览照扣已生效税费、不判此闸。第十八批 AC 段第 211 条 211-R1（BSM:1777；第十八批裁决 43「「暂不分红」该期不出正式单、利润不补分；「暂缓分红」等协商恢复后由财务登记恢复，再照常出单；月度预览照常」）：正式单在期间标签校验之后、出单闸之前先判暂不分红／暂缓分红登记，该商户该期有未恢复登记的不出单、记入 skipped（reason「本期经协商暂不分红（或暂缓分红），不出正式单（原因：…；协商结果：…）」）；预览不判。第十八批 AQ 段第 234 条 234-R1（BSM:521「已发生的业务一律按当时生效的版本计算」）：每个商户取期末日已生效的方案版本（已批准、生效起始日不晚于期末日的最新一个；该版本 status=ended 即停用、不出单）出单；指定 merchant_id 找不到时 404 DIVIDEND_PLAN_NOT_FOUND（「该商户在 yyyy-MM-dd 没有已生效的分红方案」）。第十八批 AQ 段第 234 条 234-R2（BSM:1775；BSM:1757「多方分配产生的非涉税尾差单独留痕，并由该笔业务实际承担结算责任的主体承担」）：平台、各其他股东与主理人（10000 − 平台 − 其他股东合计）按持股比例各自四舍五入到分，可分配额减各方合计为尾差（带符号，由该酒吧公司承担、不发给任何一方）；个人股东按全平台统一代扣税率代扣（按所用代扣税率版本所填的舍入方式到分，第十八批 DS 段第 697 条起），公司股东不代扣；每位其他股东落 shareholder_gross（应得）、shareholder_tax_withheld（代扣，负数）、shareholder_payout（实发）三行明细，尾差不为 0 另落 rounding_residual 行；计算单（computed[]）新增 other_shareholders_gross_cent（其他股东应得合计，不小于 0）与 rounding_residual_cent（尾差，带符号）。第十八批 AQ 段第 243 条 243-R1（BSM:1787「酒吧关闭须完成关停结算，依法核清本次分红」；18AQ 控制席判定）：有关停结算登记的商户取 min（期末日，关店最后营业日）已生效的版本，指定商户找不到时 404 提示里的日期即取该日；关店所在期正式单的五类最终标记只查期初到关店最后营业日，停用、存档后照查；整期在关店最后营业日之后的记入 skipped（reason「该酒吧已于 yyyy-MM-dd 关店（已登记关停结算），关店后的期间不再分红」）。第十八批 AX 段第 330 条 330-R1（BSM:1781「主理人这期该得的钱，按有效协议先抵其对相应法律主体尚未结清的欠款」）：方案开欠款抵扣时，可抵额只取主理人本人欠该酒吧公司的未清应收（该酒吧台账里往来方为方案主理人账户的未清应收），酒吧公司自己的租金等应收、客人挂账应收不抵；arrears_offset 明细行逐项写明债务人（主理人账户）与债权人（本酒吧公司）。第十八批 AX 段第 333 条 333-R1（ENUM:190「非最终快照的数据一律不得进入结算、分红」；BSM:1777「数据未全部标记最终之前不得生成预览」）：酒吧商户的五类最终标记一律按该店查、不看在营与存档（未登记关停结算就停用或存档的同样照查；第十八批 AZ 段第 356 条 356-R1：存档时刻所在营业日之后的营业日不再查）——正式单查期初至 min（期末日，关店最后营业日），预览只查 min（期末日，关店最后营业日）这一天（未登记关停结算即期末日），跳过原因里的日期即该日；非酒吧商户照旧按所属综合体查。第十八批 AX 段第 271 条 271-R1（BSM:1776「全平台统一可配」；BSM:521「每一笔单据在生成时就把所用配置版本固化在单上」）：代扣税率取出单当日营业日（该商户当前营业日）已生效的全平台统一版本（见 listDividendTaxRates），主理人与其他个人股东同用；计算单 tax_rate_bps 为该税率（公司股东主理人为 0），tax_rate_version_id 固化所用版本 ID。第十八批 AX 段第 273 条 273-R2（PGM:436「酒吧当期可分配利润必须先偿还全部到期借款本息，剩余部分才可用于分红」；BSM:1785「存在逾期未还借款的，分红一律优先偿还借款」；BSM:1778「关着时仍须满足法定可分配额与借款清偿前置，再按比例分配」）：出单当日营业日已到期未还的借款本息（registerDividendBarLoan 登记、所挂酒吧应付的未付额；还款期限不晚于该日且未付清）按还款顺序、还款期限，在依法可分配上限之后、按比例劈分之前取小先偿（不超过可分配额），余额再按持股比例劈分；逐笔落 loan_repayment 负额明细行（出借方、还款期限、未还本息、本期先偿额与台账单号），合计回显于计算单 loan_repayment_cent（int64，不小于 0），distributable_cent＝min（经营口径可分配额，依法核定额）− loan_repayment_cent；预览同一算式；未到期的借款不扣。第十八批 BR 段第 274 条 274-R1、274-R2（ENUM:297「酒吧的参股方为娱乐平台公司，引进参股的游乐项目的参股方为引进该项目的域主管公司」）：方案收入域含 amusement 时，收入另加该商户营业日落在期间内的游乐域内结算行合计（settled 为正、reversed 为负），落 revenue_amusement 明细行；商户名下没有酒吧的方案，platform_share 行说明写「参股方（引进该项目的域主管公司）分成」，rounding_residual 与 arrears_offset 行的「本酒吧公司」写「本经营主体」，酒吧方案文字不变。第十八批 DQ 段第 620 条 620-R1（看-13；BSM:1062「因爽约、超时取消或到店未达最低消费而没收的定金，按爽约发生当日所属的营业日归属账期」）：酒吧域没收的订台定金不为 0 时另起 revenue_bar 一行「没收的订台定金（爽约、超时取消或到店未达最低消费，按没收时点所属营业日）」加经营日窗，计入经营收入——取已没收（deposit_settlement=forfeited）、没收时点落在该酒吧营业日窗内的定金，与营业额抽成基数同窗，不设冲正。第十八批 DQ 段第 530 条 530-R1（追-179「原单该进，登记另改；差额跟原单」）：门票域另起 revenue_ticket 一行「通票送酒结算款（酒吧兑付通票赠酒，按内部结算价；期内兑付为正、期内冲正为负；月份 …）」，按台账所属月取本店收到的送酒结算款，兑付挂的应付为正、冲正挂的对冲应收为负，追溯台账行不在内；另起 revenue_ticket 一行「通票送酒内部结算价追溯调整（所属 …）」，含冲回，计执行或冲回当期；送酒款不进营业额抽成基数。第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」）：revenue_bar 的整单已确认商品收入按净退款（退款减退品驳回追回）判断是否付清；revenue_bar_refund 行含已结账单退品（退款分项即该商品），退品被驳回、钱追回的在追回当期冲减退款（该行可能为正），明细说明为「酒吧已实际退成的商品分项（已减退品被驳回追回的部分，记追回当期）」加经营日窗。 第十八批 DS 段第 697 条 697-R2（DEC-R8-92「不得把本场景硬编码为统一向下截断，也不得以无条件 HALF_UP 替代」）：主理人与其他个人股东的代扣个税按出单当日已生效的代扣税率版本所填舍入方式（rounding_mode）到分，代扣明细行说明写「舍入：舍入方式中文名（税率版本 版本 ID）」；该版本没填舍入方式（出厂版本 dtrv_factory 不代填）的，月度预览（含月末五类标齐后自动出的预览）与正式单都不出，记入 skipped（reason「分红代扣税率版本还没有填舍入方式，请先在「分红代扣个税税率」面板提交新版本（税率、上下限、舍入方式），经财务、税务、法务三审与最高确认生效后再出单」），在期间标签、暂不分红与暂缓分红、税费登记齐与五类最终标记之后、作废旧单之前判，旧单不作废。第十八批 DS 段第 626 条 626-R1（看-16 操作员原话「需要进行处理啊，只能扣一次啊，否则交不了啊」）：企业所得税年度汇算——企业所得税、所属期首末月在同一自然年、且包住同主体另一条已生效企业所得税登记的申报（年中开业或关店按实际经营期登记的也算；年内没有其他登记的整年申报不算）——不按所属期末月整额计入，只把「汇算申报额 − 年内已登记额（被包住的已生效企业所得税登记的申报额加其已生效 period_difference 差异调整单）」的差额，计入汇算批准当天（北京时间）所在月落在的那一期，多退少补：差额为负时该 tax_period 行为正（净利润加回）、period_tax_cent 可为负；行说明写「所属期首月～末月 年度汇算差额（汇算申报 X 元 − 年内已登记 Y 元，计入 yyyy-MM）」。汇算自己的差异调整单照旧按计入月份扣；其他税种（含其他税费）照旧各条按所属期末月整额计入；月度预览、月末自动预览与正式单同口径。第十八批 DS 段第 624 条 624-R1（看-14 操作员原话「允许任意日期改，系统需要出一张过渡期单补期。」；第十八批裁决 44「期间切分与出单方式不变」）：period_label 另收改分红周期留下的过渡期标签 yyyy-MM~yyyy-MM（见 listDividendPlans 的 transition_period_label；首月晚于末月 400 VALIDATION_FAILED「过渡期标签的首月不得晚于末月：…」；格式不对的 400 VALIDATION_FAILED 提示改为「分红期间必须为月份（如 2026-07）、季度（如 2026-Q3）、半年（如 2026-H1）、年度（如 2026）或改周期留下的过渡期（如 2026-01~2026-02）：…」）；kind=preview 仍只收月份标签。正式单的期间标签校验先判过渡期、再比周期类型：过渡期标签不是该商户改周期留下的某段过渡期的，记入 skipped（reason「X 不是该商户改分红周期留下的过渡期（该商户的过渡期：…），跳过」，括号里逐段列出该商户的过渡期标签、用「、」隔开，没有写「无」）；常规标签与该商户某段过渡期有交集的，记入 skipped（reason「该期与改分红周期留下的过渡期 A~B 重叠，请按标签 A~B 出单，跳过」）；都不是再比周期类型（原跳过原因不变）。过渡期单整期按期末日（登记了关停结算的取 min（期末日，关店最后营业日））当时生效的方案版本算，五类最终标记、本期每月税费登记、暂不分红与暂缓分红、代扣舍入、依法可分配金额、审批与发放都与常规期相同；出出来的计算单 period_label 即过渡期标签，各列表与详情原样显示。
       x-auth-context: staff-token
       x-permission: finance.dividend.manage
       x-data-scope: platform
@@ -49124,7 +49209,7 @@ paths:
           schema:
             type: string
             maxLength: 16
-          description: 期间标签筛选（月份 2026-07 / 季度 2026-Q3 / 半年 2026-H1 / 年度 2026）。
+          description: 期间标签筛选（月份 2026-07 / 季度 2026-Q3 / 半年 2026-H1 / 年度 2026 / 改周期留下的过渡期 2026-01~2026-02）。
         - name: status
           in: query
           required: false
@@ -49213,7 +49298,7 @@ paths:
         - finance
       operationId: confirmDividendLegalAmount
       summary: 财务登记依法可分配金额（仅正式草稿/已驳回单；本次分配取经营口径与核定额较小者并重算）
-      description: "FS-014（BSM L1785「分红前置：正式分红应付款形成前，由财务依据专业财税核算结果及公司有效分配决议，确认依法可分配金额，本次分配不得超出该金额」；操作员裁决 2026-10-19 第 1 条「不补」：每期按经营算出的金额与依法核定金额取小发放，被压下的部分留在公司，以后不单独补分）。仅正式草稿或已驳回单可登记（预览单 409 DIVIDEND_PREVIEW_NOT_APPROVABLE，其他状态 409 DIVIDEND_STATE_INVALID）；同商户同期重登记覆盖；登记后按 min(经营口径可分配额, 核定额) 重算（旧单作废 + 新草稿，红字更正范式），返回新草稿单（legal_distributable_cent 为核定额快照，算式明细含 legal_cap 行）。未登记的正式单提交审阅或审批 409 DIVIDEND_LEGAL_AMOUNT_REQUIRED；保护线留存释放时原单未登记 409 DIVIDEND_LEGAL_BASIS_MISSING。"
+      description: "FS-014（BSM L1785「分红前置：正式分红应付款形成前，由财务依据专业财税核算结果及公司有效分配决议，确认依法可分配金额，本次分配不得超出该金额」；操作员裁决 2026-10-19 第 1 条「不补」：每期按经营算出的金额与依法核定金额取小发放，被压下的部分留在公司，以后不单独补分）。仅正式草稿或已驳回单可登记（预览单 409 DIVIDEND_PREVIEW_NOT_APPROVABLE，其他状态 409 DIVIDEND_STATE_INVALID）；同商户同期重登记覆盖；登记后按 min(经营口径可分配额, 核定额) 重算（旧单作废 + 新草稿，红字更正范式），返回新草稿单（legal_distributable_cent 为核定额快照，算式明细含 legal_cap 行）。未登记的正式单提交审阅或审批 409 DIVIDEND_LEGAL_AMOUNT_REQUIRED；保护线留存释放时原单未登记 409 DIVIDEND_LEGAL_BASIS_MISSING。 第十八批 DS 段第 624 条、第 697 条：登记后的重算与 computeDividendStatements 正式单同一判断——过渡期单的过渡期标签照认；出单当日代扣税率版本没填舍入方式等不出单的，409 DIVIDEND_STATE_INVALID（message 即该跳过原因）。"
       x-auth-context: staff-token
       x-permission: finance.dividend.manage
       x-data-scope: platform
@@ -49565,7 +49650,7 @@ paths:
         - finance
       operationId: recordDividendPeriodHold
       summary: 登记整期暂不分红或暂缓分红（原因、协商结果必填，不另走审批；该期正式草稿随登记作废）
-      description: 第十八批 AC 段第 211 条 211-R1（BSM:1777「若因特殊情况需要整期暂不分红或暂缓分红的，须由主理人与娱乐平台公司协商一致后执行，并记录原因与协商结果」；第十八批裁决 43）：平台财务按商户、按期登记。该商户须有该期期末日已生效的分红方案版本（第十八批 AQ 段 234-R1；否则 404 DIVIDEND_PLAN_NOT_FOUND，「该商户在 yyyy-MM-dd 没有已生效的分红方案」），期间标签须与方案周期一致（否则 400 VALIDATION_FAILED）；该期正式单已提交审批、已审批或已发放的返回 409 DIVIDEND_STATE_INVALID；该期草稿或已驳回的正式单随登记作废；同一商户同一期间已有未恢复的登记返回 409 DIVIDEND_HOLD_EXISTS。登记后该期正式单不出（computeDividendStatements 记入 skipped）：暂不分红该期不出正式单、利润不补分；暂缓分红登记恢复后照常出单；月度预览照常。响应 data 为登记记录（字段同列表元素）。
+      description: 第十八批 AC 段第 211 条 211-R1（BSM:1777「若因特殊情况需要整期暂不分红或暂缓分红的，须由主理人与娱乐平台公司协商一致后执行，并记录原因与协商结果」；第十八批裁决 43）：平台财务按商户、按期登记。该商户须有该期期末日已生效的分红方案版本（第十八批 AQ 段 234-R1；否则 404 DIVIDEND_PLAN_NOT_FOUND，「该商户在 yyyy-MM-dd 没有已生效的分红方案」），期间标签须与方案周期一致，或正好是该商户改分红周期留下的过渡期（第十八批 DS 段第 624 条，见 listDividendPlans 的 transition_period_label），否则 400 VALIDATION_FAILED，message 为 computeDividendStatements 正式单对应跳过原因去掉末尾「，跳过」（过渡期标签不是该商户过渡期的「X 不是该商户改分红周期留下的过渡期（该商户的过渡期：…）」；常规标签与过渡期重叠的「该期与改分红周期留下的过渡期 A~B 重叠，请按标签 A~B 出单」；周期类型不符的如「季度方案的正式单需按季度标签（如 2026-Q3）出单」）；该期正式单已提交审批、已审批或已发放的返回 409 DIVIDEND_STATE_INVALID；该期草稿或已驳回的正式单随登记作废；同一商户同一期间已有未恢复的登记返回 409 DIVIDEND_HOLD_EXISTS。登记后该期正式单不出（computeDividendStatements 记入 skipped）：暂不分红该期不出正式单、利润不补分；暂缓分红登记恢复后照常出单；月度预览照常。响应 data 为登记记录（字段同列表元素）。
       x-auth-context: staff-token
       x-permission: finance.dividend.manage
       x-data-scope: platform
@@ -49841,7 +49926,7 @@ paths:
         - finance
       operationId: listDividendTaxRates
       summary: 分红代扣个税税率版本列表（全平台统一，含待审批与已驳回）
-      description: 第十八批 AX 段第 271 条 271-R1（BSM:1776「全平台统一可配，调整须经财务、税务、法务三审并由顶层平台公司最终确认，出厂默认 20%，须同时配置上下限」；BSM:521「每一笔单据在生成时就把所用配置版本固化在单上」）：列全平台统一分红代扣个税（股息红利）税率的全部版本（含待审批与已驳回），按生效起始日期倒序、出厂版本排最后，同日再按提交时间倒序、id。无查询参数。响应 data 为数组，每项 id、rate_bps（int32，万分比 0～10000）、min_bps、max_bps（int32，可空，出厂版本未配上下限为空）、effective_from（日期，可空，空＝出厂版本、自始有效）、status（pending_review 待财务、税务、法务审核与最高确认 / approved 已生效 / rejected 已驳回）、reason（理由）、review_id（复核单号，可空）、created_by（提交人，可空）、created_at。出厂版本 id 为 dtrv_factory，税率 2000（20%），上下限不预置。取用口径：分红出单取出单当日营业日已生效的版本（生效起始日期不晚于该日的最新已生效版本，没有则取出厂版本），主理人与其他个人股东同用，公司股东不代扣，计算单 tax_rate_version_id 固化所用版本（见 computeDividendStatements）。缺 finance.dividend.view 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。第十八批 DF 段第 459 条（并了结第 492 条；PGM:659、PGM:682；判-3）：个税税率全平台统一（BSM:1776），不按项目收窄、不截数据时段，各员工账号与外部人员账号照常显示；不挂商户又没有项目归属的员工账号 403 PROJECT_SCOPE_REQUIRED。
+      description: 第十八批 AX 段第 271 条 271-R1（BSM:1776「全平台统一可配，调整须经财务、税务、法务三审并由顶层平台公司最终确认，出厂默认 20%，须同时配置上下限」；BSM:521「每一笔单据在生成时就把所用配置版本固化在单上」）：列全平台统一分红代扣个税（股息红利）税率的全部版本（含待审批与已驳回），按生效起始日期倒序、出厂版本排最后，同日再按提交时间倒序、id。无查询参数。响应 data 为数组，每项 id、rate_bps（int32，万分比 0～10000）、min_bps、max_bps（int32，可空，出厂版本未配上下限为空）、effective_from（日期，可空，空＝出厂版本、自始有效）、status（pending_review 待财务、税务、法务审核与最高确认 / approved 已生效 / rejected 已驳回 / withdrawn 已撤回）、reason（理由）、review_id（复核单号，可空）、created_by（提交人，可空）、created_at、rounding_mode（代扣个税舍入方式，精度到分：HALF_UP 四舍五入 / DOWN 直接舍去 / UP 见分进一；可空，出厂版本为空）。出厂版本 id 为 dtrv_factory，税率 2000（20%），上下限与舍入方式不预置。取用口径：分红出单取出单当日营业日已生效的版本（生效起始日期不晚于该日的最新已生效版本，没有则取出厂版本），主理人与其他个人股东同用，公司股东不代扣，计算单 tax_rate_version_id 固化所用版本（见 computeDividendStatements）。缺 finance.dividend.view 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。第十八批 DF 段第 459 条（并了结第 492 条；PGM:659、PGM:682；判-3）：个税税率全平台统一（BSM:1776），不按项目收窄、不截数据时段，各员工账号与外部人员账号照常显示；不挂商户又没有项目归属的员工账号 403 PROJECT_SCOPE_REQUIRED。 第十八批 DS 段第 697 条 697-R1（DEC-R8-92「不得把本场景硬编码为统一向下截断，也不得以无条件 HALF_UP 替代」）：舍入方式随版本由财务按扣缴端口径填写；出单当日已生效的版本舍入方式为空（出厂版本）的，分红月度预览与正式单都不出（见 computeDividendStatements），须财务另报带舍入方式的新版本。第十八批 DS 段第 710 条 710-R2（规矩 48）：status=withdrawn 为提交人本人或最高权限撤回的审批中版本（见 withdrawDividendTaxRate），不占生效起始日期；created_by 供页面只给提交人本人与最高权限亮撤回钮。
       x-auth-context: staff-token
       x-permission: finance.dividend.view
       x-data-scope: platform
@@ -49862,7 +49947,7 @@ paths:
         - finance
       operationId: submitDividendTaxRate
       summary: 提交分红代扣个税税率新版本（全平台统一；存为草案并提交财务、税务、法务审核与最高确认，批准后自生效起始日期起用）
-      description: 第十八批 AX 段第 271 条 271-R1（BSM:1776；BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线」；决策台账 DEC-R8-82「调整须走最高一级审批与三审留痕」）：平台财务在持股分红页提交全平台统一分红代扣个税税率的新版本（税率、上下限、生效起始日期与理由），存为草案并提交审批（复核动作 finance.tax_rule.adjust，策略 tax_rule_adjustment_l3，复核对象类型 dividend_tax_rate、对象 ID 为新版本 ID，摘要列原生效版本 → 新版本与生效日，终点为最高权限确认，提交人不能审批自己的提交；最高权限本人提交同样进审批）；批准后 status=approved，自 effective_from 起出单按新版本（此前出的单不变），驳回落 rejected。rate_bps、min_bps、max_bps 缺任一返回 400 VALIDATION_FAILED（「代扣税率须同时填写税率与上下限」）；越出 0～10000 或不满足下限 ≤ 税率 ≤ 上限返回 400 VALIDATION_FAILED（「代扣税率须在 0%～100% 之间，且下限 ≤ 税率 ≤ 上限」）；缺 effective_from 返回 400 VALIDATION_FAILED（「须填写生效起始日期」）；缺 reason 返回 400 VALIDATION_FAILED。同一生效起始日期已有待审批或已生效版本返回 409 DIVIDEND_TAX_RATE_VERSION_CONFLICT（「这一生效起始日已有待审批或已生效的分红代扣税率版本，驳回后才能重新提交」），不另设「生效日须晚于今天」与待审互斥。财务、税务、法务三条线未配真实部门起点返回 409 TAX_DEPARTMENT_ROUTING_REQUIRED（「须先配置财务、税务、法务真实部门审批起点：＜线代码＞」或「部门起点须为在用且具有正式审批角色的人员：＜线代码＞」）；复核未进入待审批返回 409 TAX_APPROVAL_REQUIRED（「税费事项必须进入财税法和最高确认审批」）。权限与平台范围闸在幂等之前；同一幂等键重发返回首次结果，同键换载荷返回 409 IDEMPOTENCY_CONFLICT。响应 data 为税率版本（字段同 listDividendTaxRates 的数组元素，status=pending_review）。缺 finance.dividend.manage 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。
+      description: 第十八批 AX 段第 271 条 271-R1（BSM:1776；BSM:521「超出该区间的配置一律拒绝生效，未填写上下限的参数不得上线」；决策台账 DEC-R8-82「调整须走最高一级审批与三审留痕」）：平台财务在持股分红页提交全平台统一分红代扣个税税率的新版本（税率、上下限、生效起始日期与理由），存为草案并提交审批（复核动作 finance.tax_rule.adjust，策略 tax_rule_adjustment_l3，复核对象类型 dividend_tax_rate、对象 ID 为新版本 ID，摘要列原生效版本 → 新版本与生效日，终点为最高权限确认，提交人不能审批自己的提交；最高权限本人提交同样进审批）；批准后 status=approved，自 effective_from 起出单按新版本（此前出的单不变），驳回落 rejected。rate_bps、min_bps、max_bps 缺任一返回 400 VALIDATION_FAILED（「代扣税率须同时填写税率与上下限」）；越出 0～10000 或不满足下限 ≤ 税率 ≤ 上限返回 400 VALIDATION_FAILED（「代扣税率须在 0%～100% 之间，且下限 ≤ 税率 ≤ 上限」）；缺 effective_from 返回 400 VALIDATION_FAILED（「须填写生效起始日期」）；缺 reason 返回 400 VALIDATION_FAILED。同一生效起始日期已有待审批或已生效版本返回 409 DIVIDEND_TAX_RATE_VERSION_CONFLICT（「这一生效起始日已有待审批或已生效的分红代扣税率版本，驳回后才能重新提交」），不另设「生效日须晚于今天」与待审互斥。财务、税务、法务三条线未配真实部门起点返回 409 TAX_DEPARTMENT_ROUTING_REQUIRED（「须先配置财务、税务、法务真实部门审批起点：＜线代码＞」或「部门起点须为在用且具有正式审批角色的人员：＜线代码＞」）；复核未进入待审批返回 409 TAX_APPROVAL_REQUIRED（「税费事项必须进入财税法和最高确认审批」）。权限与平台范围闸在幂等之前；同一幂等键重发返回首次结果，同键换载荷返回 409 IDEMPOTENCY_CONFLICT。响应 data 为税率版本（字段同 listDividendTaxRates 的数组元素，status=pending_review）。缺 finance.dividend.manage 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。 第十八批 DS 段第 697 条 697-R1（DEC-R8-92；PGM:302 涉税金额「不适用本平台统一的金额舍入规则」）：rounding_mode（代扣个税舍入方式：HALF_UP 四舍五入、DOWN 直接舍去、UP 见分进一，精度到分）由财务按扣缴端口径填写、必填，缺或不在这三种之内返回 400 VALIDATION_FAILED（「请选择舍入方式（按扣缴端口径填写）」，在税率与上下限校验之后、生效起始日期校验之前判）；复核摘要另列新版本的舍入方式；批准后自生效起始日期起，主理人与其他个人股东的代扣个税按该舍入方式到分。审批中的版本可由提交人本人或最高权限撤回（withdrawDividendTaxRate，第十八批 DS 段第 710 条），撤回的版本不占生效起始日期。
       x-auth-context: staff-token
       x-permission: finance.dividend.manage
       x-data-scope: platform
@@ -49884,6 +49969,48 @@ paths:
         "400":
           $ref: "#/components/responses/Error"
         "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/finance/dividends/tax-rates/{id}/withdraw:
+    post:
+      tags:
+        - finance
+      operationId: withdrawDividendTaxRate
+      summary: 撤回审批中的分红代扣个税税率版本（提交人本人或最高权限；复核单一并撤掉）
+      description: 第十八批 DS 段第 710 条 710-R2（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：撤回一条审批中（status=pending_review）的分红代扣个税税率版本：版本置 withdrawn（已撤回），财务、税务、法务审核与最高确认的复核单一并撤掉（复核单 review_status、decision 置 withdrawn，审批链上未审的节点置 CANCELLED，留痕 governance.supervisor_review.cancelled，不发定案事件）；不填理由、不另发通知，只留审计；之后同一生效起始日期可重新提交。已批准的（含未到生效起始日期的）不能撤，不要的话另提一版晚一天生效的新版本（同一生效起始日期 409 DIVIDEND_TAX_RATE_VERSION_CONFLICT）。版本不存在 404 DIVIDEND_TAX_RATE_NOT_FOUND（「分红代扣税率版本不存在」）；不是提交人本人又不是最高权限 403 DIVIDEND_TAX_RATE_SUBMITTER_ONLY（「只有提交人本人或最高权限可以撤回」）；不是审批中（已生效、已驳回、已撤回）409 DIVIDEND_TAX_RATE_NOT_WITHDRAWABLE（「只有审批中的分红代扣税率版本可以撤回」）。权限与平台范围闸在幂等之前；缺 idempotency_key 返回 400 VALIDATION_FAILED；同一幂等键重发返回首次结果。响应 data 为税率版本（字段同 listDividendTaxRates 的数组元素，status=withdrawn）。缺 finance.dividend.manage 返回 403 PERMISSION_DENIED；商户账号返回 403 PLATFORM_SCOPE_REQUIRED。成功留痕 dividend.tax_rate_withdrawn，失败留痕 dividend.tax_rate_withdraw_failed。
+      x-auth-context: staff-token
+      x-permission: finance.dividend.manage
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: dividend.tax_rate_withdrawn
+      x-audit-event-failure: dividend.tax_rate_withdraw_failed
+      x-failure-codes:
+        - DIVIDEND_TAX_RATE_NOT_FOUND
+        - DIVIDEND_TAX_RATE_SUBMITTER_ONLY
+        - DIVIDEND_TAX_RATE_NOT_WITHDRAWABLE
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+          description: 分红代扣税率版本 ID（listDividendTaxRates 的数组元素 id）。
+      requestBody:
+        $ref: "#/components/requestBodies/DividendTaxRateWithdrawRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
@@ -51274,7 +51401,7 @@ paths:
         - settlement
       operationId: settlementConfigOverview
       summary: 结算配置中心总览
-      description: 平台默认生效配置 + 待复核草案队列(全部结算配置表 UNION)。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1：platform_defaults 不再有 combo_discount_bearer（套票折扣归属）；key 为 rounding_tolerance_cent 的一项 label 为「通票凑整允许误差」，value 为「x 元（下限 a 元～上限 b 元）」，上下限未配置时为「x 元（上下限未配置）」；草案队列 config_group 为 combo_discount 的 summary 为「project=__DEFAULT__ 凑整允许误差 N分（下限 a分～上限 b分） 允许尾数 …」，上下限未配置处显示 —。 第十八批 BQ 段第 371 条 371-R1、371-R3：草案队列 config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold 的 summary 末尾另带「 生效起=YYYY-MM-DD」（该草案的生效起始日期）；响应结构不变。 第十八批 CB 段第 397 条 397-R1（BSM:822「商户消费按商户所属业态的全国有效规则计算」）：platform_defaults 不再有 points_amount_cent_per_point（积分累计率），草案队列不再有 config_group=points_accrual_rate；key 为 commission_rate_sales、commission_rate_non_sales 的两项 group 由「提成与积分」改为「卡座提成」。第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：草案队列新增 config_group=distribution_notice_period（通票分账通告期，summary 为「通告期 N 天（下限 a，上限 b） 生效起=YYYY-MM-DD」，单位为月时写「N 个月」）与 objection_period（非积分商户账单异议期，summary 为「project=项目 异议期 N 个工作日（下限 a，上限 b） 生效起=YYYY-MM-DD」），pending_draft_count 同源。 第十八批 DR 段第 622 条 622-R5（规矩 19、36；2026-12-15 18DR 控制席判定第 6 点）：pending_drafts 每条另带 effective_from（生效起始日期）、effective_timing（生效时机）、drafted_by（起草人账号）与 drafted_by_name（起草人姓名）。config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold、distribution_notice_period、objection_period、internal_price_item 的，effective_timing 按该草案范围的当前营业日判（口径同 settlementConfigScopeBusinessDate；内部结算价按提供方营业日），与 settlementConfigActivateDraft 的 409 是同一判断——passed 已过（复核转正会 409，页面先置灰；高价值阈值已过的批准后下线、不生效），today 今天（批准即生效），future 以后（批准后待生效、到日由系统转正）；drafted_by、drafted_by_name 只在 passed 时给（各草案表的最后修改人，页面写「姓名（账号）」），其余为 null。其余组四键都为 null。
+      description: 平台默认生效配置 + 待复核草案队列(全部结算配置表 UNION)。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1：platform_defaults 不再有 combo_discount_bearer（套票折扣归属）；key 为 rounding_tolerance_cent 的一项 label 为「通票凑整允许误差」，value 为「x 元（下限 a 元～上限 b 元）」，上下限未配置时为「x 元（上下限未配置）」；草案队列 config_group 为 combo_discount 的 summary 为「project=__DEFAULT__ 凑整允许误差 N分（下限 a分～上限 b分） 允许尾数 …」，上下限未配置处显示 —。 第十八批 BQ 段第 371 条 371-R1、371-R3：草案队列 config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold 的 summary 末尾另带「 生效起=YYYY-MM-DD」（该草案的生效起始日期）；响应结构不变。 第十八批 CB 段第 397 条 397-R1（BSM:822「商户消费按商户所属业态的全国有效规则计算」）：platform_defaults 不再有 points_amount_cent_per_point（积分累计率），草案队列不再有 config_group=points_accrual_rate；key 为 commission_rate_sales、commission_rate_non_sales 的两项 group 由「提成与积分」改为「卡座提成」。第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：草案队列新增 config_group=distribution_notice_period（通票分账通告期，summary 为「通告期 N 天（下限 a，上限 b） 生效起=YYYY-MM-DD」，单位为月时写「N 个月」）与 objection_period（非积分商户账单异议期，summary 为「project=项目 异议期 N 个工作日（下限 a，上限 b） 生效起=YYYY-MM-DD」），pending_draft_count 同源。 第十八批 DR 段第 622 条 622-R5（规矩 19、36；2026-12-15 18DR 控制席判定第 6 点）：pending_drafts 每条另带 effective_from（生效起始日期）、effective_timing（生效时机）、drafted_by（起草人账号）与 drafted_by_name（起草人姓名）。config_group 为 distribution_method、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、pass_gift_cost、high_value_threshold、distribution_notice_period、objection_period、internal_price_item 的，effective_timing 按该草案范围的当前营业日判（口径同 settlementConfigScopeBusinessDate；内部结算价按提供方营业日），与 settlementConfigActivateDraft 的 409 是同一判断——passed 已过（复核转正会 409，页面先置灰；高价值阈值已过的批准后下线、不生效），today 今天（批准即生效），future 以后（批准后待生效、到日由系统转正）；drafted_by、drafted_by_name 只在 passed 时给（各草案表的最后修改人，页面写「姓名（账号）」），其余为 null。其余组四键都为 null。 第十八批 DS 段第 729 条 729-R3（规矩 48；规矩 36）：pending_drafts 每条另带 updated_by（起草人账号：该草案行的最后修改人，排名档位取该范围草案梯中最大的一个；各组都给），页面据此只给起草人本人与最高权限亮撤回钮（见 settlementConfigWithdrawDraft），其余置灰。
       x-auth-context: staff-token
       x-permission: settlement.config.view
       x-data-scope: platform
@@ -52828,7 +52955,7 @@ paths:
         - settlement
       operationId: settlementConfigDistributionScheme
       summary: 通票分账方案:版本、通告期与缺档位行待办
-      description: 第十八批第 2 条(ENUM:52):通票分账方案各版本(状态 draft/pending/effective/superseded/incentive_expired、通告日、生效日、参与家数档位表 tiers、第一段名单 first_segment)、通告期 notice_period,以及按(项目,第二段参与家数)聚合的缺档位行暂挂待办 missing_rows(份数 units、暂挂金额 amount_cent)。第 75 条:另带短期经营激励申请 incentive_applications(版本、类型 initial/renewal、状态 pending/approved/rejected、理由、期限、最大超出额 max_excess_cent、逐票种试算 trial_result、提交与审批人及时间、审批意见、有效期 valid_from/valid_until)。18C 核对后操作员裁决补充第 12 条:state=incentive_expired 为凭短期经营激励转正、最后一笔已批准激励已到期(当前营业日不早于到期营业日)的版本,到期营业日起新售出的票改按此前在用的方案(本项目上一版,没有就用全平台版),已售出的票照售票时固化的结果结算,此类版本不再算现行版。 第十八批 CB 段第 398 条 398-R1：notice_period 只返回现行生效值，未转正的草案与已批准待生效的版本不读（草案在 settlementConfigOverview 的待复核队列，config_group=distribution_notice_period）。 第十八批 DP 段第 619 条 619-R2（规矩 36 系统事先知道必被拒的先变灰）：versions[] 每版另带 incentive_submittable（布尔）——当前登录人能否为该版提交短期经营激励，取法同 settlementConfigSubmitPassIncentive 的提交人闸（最高权限、平台管理员为真；有商户号的（含派驻期内人员）为假；其余所属公司须是该版项目（全平台版按平台默认）通票收入归属的管理主体，取不到为假），页面据此置灰。
+      description: 第十八批第 2 条(ENUM:52):通票分账方案各版本(状态 draft/pending/effective/superseded/incentive_expired/withdrawn、通告日、生效日、参与家数档位表 tiers、第一段名单 first_segment)、通告期 notice_period,以及按(项目,第二段参与家数)聚合的缺档位行暂挂待办 missing_rows(份数 units、暂挂金额 amount_cent)。第 75 条:另带短期经营激励申请 incentive_applications(版本、类型 initial/renewal、状态 pending/approved/rejected/withdrawn、理由、期限、最大超出额 max_excess_cent、逐票种试算 trial_result、提交与审批人及时间、审批意见、有效期 valid_from/valid_until)。18C 核对后操作员裁决补充第 12 条:state=incentive_expired 为凭短期经营激励转正、最后一笔已批准激励已到期(当前营业日不早于到期营业日)的版本,到期营业日起新售出的票改按此前在用的方案(本项目上一版,没有就用全平台版),已售出的票照售票时固化的结果结算,此类版本不再算现行版。 第十八批 CB 段第 398 条 398-R1：notice_period 只返回现行生效值，未转正的草案与已批准待生效的版本不读（草案在 settlementConfigOverview 的待复核队列，config_group=distribution_notice_period）。 第十八批 DP 段第 619 条 619-R2（规矩 36 系统事先知道必被拒的先变灰）：versions[] 每版另带 incentive_submittable（布尔）——当前登录人能否为该版提交短期经营激励，取法同 settlementConfigSubmitPassIncentive 的提交人闸（最高权限、平台管理员为真；有商户号的（含派驻期内人员）为假；其余所属公司须是该版项目（全平台版按平台默认）通票收入归属的管理主体，取不到为假），页面据此置灰。 第十八批 DS 段第 729 条 729-R3（规矩 48）：起草人本人或最高权限撤回的方案草案（settlementConfigWithdrawDraft，configType=distribution_scheme）在 versions[] 里 status、state 为 withdrawn（已撤回，不再能转正），挂在该版上的待审短期经营激励申请一并为 withdrawn（审批意见「方案草案已撤回」）；versions[] 的 drafted_by（起草人账号）供页面只给起草人本人与最高权限亮撤回钮。
       x-auth-context: staff-token
       x-permission: settlement.config.view
       x-data-scope: platform
@@ -52925,7 +53052,7 @@ paths:
         - settlement
       operationId: settlementConfigActivateDistributionScheme
       summary: 复核转正:通票分账方案草案通告
-      description: 差人复核(执行人≠起草人否则 403 SELF_ACTIVATION_FORBIDDEN)+转正前复校每行合计 10000。操作员裁决第十八批第 1 条:复核转正当日系统在受影响酒吧的商户专区逐家挂出通告即视为送达(18B 复核后裁决第 10 条;短信只是提醒,发不发、成不成功都不影响送达与生效),生效日=转正日+通告期;已售出的票按售出时生效的方案结算。第 75 条(ENUM:52「第一段的固定金额或固定单价在配置生效之前，必须先按该票种在当前各项配置下的最低可能可分配池金额试算……试算不通过的配置无效、不得生效」):转正前对本版第一段名单覆盖的每个可售通票按最不利的一张票试算(当前最低实付价、费率最高的支付通路、扣点最高的第三方销售渠道、综合服务费足额不套封顶、当前赠送权益预估成本),第一段每份应分合计超过最不利一份可分配池且本版没有已批准的首次短期经营激励申请 → 409 POOL_TRIAL_FAILED(消息逐票种写最低实付价、最不利一份池、第一段合计与超出额),状态不变、不发通告;凭已批准激励放行的,该申请有效期自本版生效营业日起算,转正当天挂进商户专区的通告一并写明激励到期日与「到期未重新获批的，自该日起新售出的票改按此前在用的方案」(18C 核对后操作员裁决补充第 12 条,不另发通告与短信)。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人起草的除外，可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。 第十八批 DP 段第 512 条 512-R3（ENUM:52「超池的判定与审批一律在事前完成」；BSM:752「期限届满须重新提交审批，不得自动续期」）：凭已批首次短期经营激励转正时（有多笔取最近批准的一笔），今天逐票的每份超出额大于该笔激励试算的该票每份超出额的，按试算不通过 409 POOL_TRIAL_FAILED（消息逐票写「票种「票名」：每份超出 X 元，超过已批激励 Y 元」），状态不变、不发通告，可再提交激励、获批后取最近一笔转正。通过后在保存点里先置已通告、定激励有效期，连同已排期的渠道费、门票综合服务费、赠送权益预估成本、内部结算价，在今天、各排期生效日、本版生效日、已通告方案的生效日、每期激励到期日逐日再试——第一段超过最不利一份可分配池、且超过该日在用版本该票该综合体的批准额（当期已批短期经营激励与已批超池审批取大）的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「可调低第一段另起草案，或等该日的配置改动生效后再转正」），变负的 409 PASS_POOL_NEGATIVE，状态不变、不发通告；方案本身超池须带激励期限，最高权限也拦、不自动记超池审批，也不收超池审批申请（走短期经营激励）。第十八批 DP 段第 619 条 619-R2：返回的版本同 settlementConfigDistributionScheme 的 versions[]，含 incentive_submittable（按转正人取）。
+      description: 差人复核(执行人≠起草人否则 403 SELF_ACTIVATION_FORBIDDEN)+转正前复校每行合计 10000。操作员裁决第十八批第 1 条:复核转正当日系统在受影响酒吧的商户专区逐家挂出通告即视为送达(18B 复核后裁决第 10 条;短信只是提醒,发不发、成不成功都不影响送达与生效),生效日=转正日+通告期;已售出的票按售出时生效的方案结算。第 75 条(ENUM:52「第一段的固定金额或固定单价在配置生效之前，必须先按该票种在当前各项配置下的最低可能可分配池金额试算……试算不通过的配置无效、不得生效」):转正前对本版第一段名单覆盖的每个可售通票按最不利的一张票试算(当前最低实付价、费率最高的支付通路、扣点最高的第三方销售渠道、综合服务费足额不套封顶、当前赠送权益预估成本),第一段每份应分合计超过最不利一份可分配池且本版没有已批准的首次短期经营激励申请 → 409 POOL_TRIAL_FAILED(消息逐票种写最低实付价、最不利一份池、第一段合计与超出额),状态不变、不发通告;凭已批准激励放行的,该申请有效期自本版生效营业日起算,转正当天挂进商户专区的通告一并写明激励到期日与「到期未重新获批的，自该日起新售出的票改按此前在用的方案」(18C 核对后操作员裁决补充第 12 条,不另发通告与短信)。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人起草的除外，可本人转正，不报 SELF_ACTIVATION_FORBIDDEN。 第十八批 DP 段第 512 条 512-R3（ENUM:52「超池的判定与审批一律在事前完成」；BSM:752「期限届满须重新提交审批，不得自动续期」）：凭已批首次短期经营激励转正时（有多笔取最近批准的一笔），今天逐票的每份超出额大于该笔激励试算的该票每份超出额的，按试算不通过 409 POOL_TRIAL_FAILED（消息逐票写「票种「票名」：每份超出 X 元，超过已批激励 Y 元」），状态不变、不发通告，可再提交激励、获批后取最近一笔转正。通过后在保存点里先置已通告、定激励有效期，连同已排期的渠道费、门票综合服务费、赠送权益预估成本、内部结算价，在今天、各排期生效日、本版生效日、已通告方案的生效日、每期激励到期日逐日再试——第一段超过最不利一份可分配池、且超过该日在用版本该票该综合体的批准额（当期已批短期经营激励与已批超池审批取大）的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「可调低第一段另起草案，或等该日的配置改动生效后再转正」），变负的 409 PASS_POOL_NEGATIVE，状态不变、不发通告；方案本身超池须带激励期限，最高权限也拦、不自动记超池审批，也不收超池审批申请（走短期经营激励）。第十八批 DP 段第 619 条 619-R2：返回的版本同 settlementConfigDistributionScheme 的 versions[]，含 incentive_submittable（按转正人取）。 第十八批 DS 段第 729 条 729-R3：起草人已撤回的版本（status=withdrawn，见 settlementConfigWithdrawDraft）与不存在、不是草案的同样 400 DRAFT_NOT_ACTIVATABLE（「草案不存在或非草案态,无法转正」）。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -53275,6 +53402,52 @@ paths:
         "403":
           $ref: "#/components/responses/Error"
         "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+  /api/v1/settlement/config/{configType}/{id}/withdraw:
+    post:
+      tags:
+        - settlement
+      operationId: settlementConfigWithdrawDraft
+      summary: 撤回没批的结算配置草案或通票分账方案草案（起草人本人或最高权限；挂着的复核单与申请一并撤掉）
+      description: 第十八批 DS 段第 729 条 729-R1、729-R3（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉；已批未执行的不点执行即可、不设期限；执行完不能撤」）：起草人本人或最高权限撤回自己没批的草案，不填理由、不另发通知，只留审计。configType 为草案队列的配置组码（settlementConfigOverview 的 pending_drafts[].config_group）——distribution_method、merchant_rate、comprehensive_service_fee、combo_discount、channel_fee、commission_rate、high_value_threshold、turnover_rent_rule、pass_gift_cost、internal_price_item、distribution_notice_period、objection_period、revenue_stream_attribution、attribution_rule、rank_tiers，另收 distribution_scheme（通票分账方案草案，id 为 settlementConfigDistributionScheme 的 versions[].id）；其余 400 UNKNOWN_CONFIG_TYPE。配置草案（草案态、在用）置 inactive，腾出草案槽、可再提交，生效行不动；rank_tiers 撤该草案所在范围的整套草案梯；high_value_threshold 的最高权限审批单一并撤掉（复核单 review_status、decision 置 withdrawn，审批链上未审的节点置 CANCELLED，留痕 governance.supervisor_review.cancelled，不发定案事件）；channel_fee、comprehensive_service_fee、pass_gift_cost、internal_price_item 挂在该草案上的待审超池审批申请一并置 withdrawn（审批人、审批时间记撤回人与撤回时刻，审批意见「配置草案已撤回」）。distribution_scheme 草案置 withdrawn（已撤回，不再能转正），挂在该版上的待审短期经营激励申请一并置 withdrawn（审批意见「方案草案已撤回」）。已批准待生效、已生效、已撤掉或不存在的 400 DRAFT_NOT_WITHDRAWABLE（「草案不存在、已批准或已撤掉」）——已批准待生效的不能撤，不要的话另提一版新草案、批准后覆盖；不是起草人（配置草案为该行最后修改人，通票分账方案为起草人）又不是最高权限 403 DRAFT_DRAFTER_ONLY（「只有起草人本人或最高权限可以撤掉这份草案」）。权限：configType=internal_price_item 的起草人是提供方（商户或经营主体人员），按 settlement.internal_price.submit 放行、不要求平台域；其余须 settlement.config.manage 且平台域（缺 403 PERMISSION_DENIED、PLATFORM_SCOPE_REQUIRED）。与下线（settlementConfigArchive）不同：下线由另一位有权限的人执行（须换人，最高权限除外），对已生效行是停用、回落上层默认，对待复核队列里的草案行等于复核人不要这份草案；撤回只作废起草人自己没批的草案（起草人用撤回，复核人用下线）。请求体可省略，idempotency_key 选填、只记进留痕，不做幂等重放。成功留痕 settlement.config.draft.withdrawn（业务类型为 configType、业务号为草案编号，元数据 config_group、reason「起草人撤回」、withdrawn_applications 一并撤回的申请编号），失败留痕 settlement.config.draft.withdraw_failed。响应 data 为 null。
+      x-auth-context: staff-token
+      x-permission: settlement.config.manage
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: settlement.config.draft.withdrawn
+      x-audit-event-failure: settlement.config.draft.withdraw_failed
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - PERMISSION_DENIED
+        - PLATFORM_SCOPE_REQUIRED
+        - UNKNOWN_CONFIG_TYPE
+        - DRAFT_NOT_WITHDRAWABLE
+        - DRAFT_DRAFTER_ONLY
+      parameters:
+        - name: configType
+          in: path
+          required: true
+          schema:
+            type: string
+          description: 配置组码（同 settlementConfigOverview 的 pending_drafts[].config_group，另收 distribution_scheme）。
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: 草案编号（settlementConfigOverview 的 pending_drafts[].id；distribution_scheme 为 settlementConfigDistributionScheme 的 versions[].id）。
+      requestBody:
+        $ref: "#/components/requestBodies/SettlementConfigDraftWithdrawRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
@@ -54043,7 +54216,7 @@ paths:
         - settlement
       operationId: listSettlementInvoiceItems
       summary: 开票清单列表
-      description: 按结算单及积分发行费月账单生成的开票清单条目分页列表(开票主体/发票项目/税率/税额/凭证要件/开票状态)。积分发行费行(income_type=points_issuance)按该账单已收额生成,开票主体为账单收款方,points_bill_id 为来源积分月账单、buyer_entity_id/buyer_name 为购方(合同销售方),bill_id 为空;结算单行 points_bill_id 为空，buyer_entity_id、buyer_name 除下述业态份额行外为空。税率按开票主体、开票期间末日当时生效的税率版本取(主体特例优先,否则平台默认;未配置或该版本没有这笔费用记 0;第十八批 AR 段第 233 条 233-R2)。系统只生成清单交财务,不自建开票引擎。第十八批 AZ 段第 290 条 290-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；BSM:755「一律按总额收付」）：结算单行另含组合通票游乐、演出、餐饮、零售各业态的域间份额（含追收与到期未核销归属，即月结过账挂往来的同三列之和）行——income_type 为 game、show、catering、retail（新增 retail 零售），开票主体为该业态份额归属主体，buyer_entity_id、buyer_name 为娱乐平台公司，settlement_item_id 为空，按总额、不与代付相抵，代付不开票。290-R2（BSM:1144「酒吧门票上的演出加价部分，随酒吧门票由娱乐平台公司售票收款后分给传媒公司」；BSM:1145）：传媒演出结算（门票加价分配、固定演出费、酒水提成）出账即生成一行——income_type=show（文化服务费），开票主体为收方传媒公司，购方为付方（门票加价为娱乐平台公司；固定演出费、酒水提成为该酒吧的收款主体），期间为演出日所在月；响应新增 ar_ap_item_id（string，可空）＝该行来源的传媒演出结算台账行，其余行为空，这类行 bill_id、points_bill_id 为空；结算调整后原行应开降为 0、列入已超开（先红冲），新额另出一行。第十八批 BU 段第 374 条（BSM:1803）：另含平台内部主体其余往来的台账来源月度行——响应项另带 ledger_source（string，可空）：single_bar_service_fee 单店门票综合服务费、inventory_transfer 门店要货货款、dispatch_commission_transfer 派驻提成月结拨付、bar_payroll_transfer 酒吧报酬月结拨付、parking_credit_cost 停车抵免成本、general_card_consume 通用卡消费结算，第十八批 CD 段第 402 条（BSM:1803）另有 pass_drink_settlement 通票酒水结算、compensation_fulfillment 补偿新增履约结算、inventory_lending 商户借调货款与赔偿，其余行为空；这类行 bill_id、points_bill_id、ar_ap_item_id 为空。单店门票综合服务费：income_type=ticket，开票主体按 ticket_service_fee 收入归属，购方为该酒吧及其收款主体，期间为计费月，只取已挂应收的计费月，账面应得为未退票逐票费合计与锁定封顶取小。门店要货货款：income_type=goods，开票主体按 supply_goods 收入归属，购方为门店及其收款主体；往来对方为供货主体的应付按到期日所在月合计（签收货款为签收营业日；收货方担责的损失为财务复核通过当日营业日；货款调整的冲正与重述沿用原行到期日），货款调整的冲正与重述、收货方担责的损失一并计入，往来对方不是供货主体的（商户之间借调）另成 inventory_lending 行。派驻提成月结拨付、酒吧报酬月结拨付：income_type=staff_remuneration，两类分别成行，开票主体为人员所属主体，购方为该酒吧及其收款主体，账面应得按会计期间取应付减应收。停车抵免成本：income_type=parking，开票主体为停车收款主体城市项目公司，购方为承担主体。通用卡消费结算按收款方逐行：收款方是酒吧商户的为 catering，开票主体为该酒吧收款主体；收款方是游乐票、演出票收入归属主体的为 game、show；其余为 ticket；购方为该综合体唯一的城市项目公司，不唯一时为空；账面应得按会计期间取应付减撤销追收应收（跨月撤销的追收按所撤那笔消费的原消费月并回原组，第十八批 DN 段第 533 条），应开额小于等于 0 不出行。通票酒水结算（第 402 条；BSM:751、BSM:1691）：income_type=spv_service，开票主体为出品酒吧收款主体，购方为娱乐平台公司（通票收入归属主体），账面应得按出品酒吧与会计期间取应付减对冲应收，跨月的对冲应收按同一核销的原应付月并回原组（第十八批 DN 段第 533 条）。补偿新增履约结算（第 402 条；BSM:800）：income_type=spv_service，开票主体为提供方商户收款主体，购方为补偿批次承担主体，账面应得按原应付会计期间取应付减已付追收应收，冲正、重述与已付追收都并入原履约月。商户借调货款与赔偿（第 402 条；BSM:1201）：income_type=goods，开票主体为借出方收款主体，购方为借入方及其收款主体，取往来对方不是供货主体的门店要货台账应付（借调买断签收货款与无法归还的借用物赔偿），按到期日所在月合计，项目取台账行项目，缺时取借用单所属项目。共同口径：只出已结束月份；应开额＝账面应得与已收的较小者（第十八批 DN 段第 617 条，见下）；晚到的收付款另出差额行；由定时补开生成，红冲或作废后下一轮按新应开额重开。第十八批 CN 段第 372 条第 3 段 372-S3-R3（第十八批裁决 77）：外部审计账号划定了数据时段的，只列开票期间 period_start～period_end 整段落在时段内的条目，分页结果与 total 同一条件，periodStart 与时段同时生效。第十八批 DH 段第 395 条 E1-R13（追-62「收到多少进清单多少」、追-160、改-6）：追溯补退另成 ledger_source=retro_adjustment 行，不与原来那类的组相加减——取追溯台账里对方开给我们的一侧（差额行已付减冲回行已收回），按申请、原来那类来源（冲正来源归回原名）、往来对方、我方主体、业态、商户成组，期间为执行月；收入类型、开票主体、购方同原来那类（通票分账、通票送酒、补偿为 spv_service，域间份额与到期未核销归属按业态为 game、show、catering、retail，派驻提成拨付为 staff_remuneration；补偿购方为决定补偿的那家公司，派驻提成拨付购方为该酒吧及其收款主体，域间份额、到期未核销归属与通票送酒购方为娱乐平台公司）；remark 为票面摘要（如「通票分账追溯调整（所属 2026 年 5 月）」）。单店门票综合服务费、通票餐饮零售代付的追溯不进；游乐域内结算与内部价券的追溯进（第十八批 DN 段第 505 条 505-R2，追-160「差额等原单一起」），来源键（开票规则）同原单，购方为原单出钱的公司（追溯台账的我方主体：游乐公司、全国积分结算中心，营销赠券为空），开票方与购方同一主体的不进。结算单分账明细行与业态份额行的应开额扣本单为原月单、已过账的追溯应退（见 settlementInvoiceSummary）；分账明细行另扣以本单为原月、已过账的撤销追收（按追收明细净额认定，净额为负的才扣、以净额为限；第十八批 DN 段第 502 条）。第十八批 DH 段第 395 条 SVC-R8（追-62、改-6）：单店门票综合服务费的追溯补收另成 ledger_source=single_bar_service_fee_retro 行（不进 retro_adjustment 组），一个计费月一行，期间为执行月，应开额为该月已收先抵原账单后余下的部分、最多到追溯补收额，收入类型、开票主体与购方同单店门票综合服务费，remark 为「单店门票综合服务费追溯补收（所属 2026 年 5 月）」；单店门票综合服务费行的应开额相应不含追溯补收部分。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。 第十八批 DN 段第 694 条 694-R1（BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置并保留凭证关联」；BSM:1803「开票的具体规则一律按国家财税相关规定执行」）：响应项另带 source_key（string：往来来源键，取开票规则用，见 listInvoiceSubjectRules）。每行的 income_type、invoice_item_name、tax_category、evidence_required与是否对外开票，按 source_key 在该行所属月末（开票期间末日）已生效的开票规则版本取（上文各来源写的 income_type 是 V858 抄入的初值，以后随财务提交、三审加最高确认的新版本变）；来源没有规则的照样出行，income_type、invoice_item_name、tax_category、evidence_required 为空即「开票项目未配置」，此时税率、税额、文建费为 0；规则明示不对外开票的不出行。追溯补退组按原来那类的来源键取规则（通票分账同 pass_pool_share，域间份额与到期未核销归属按业态同 pass_format_share:业态，其余同原来源名）。开票项目未配置的行照样能登记开票中、已开票并原样存结果（见 changeSettlementInvoiceItemStatus）。 第十八批 DN 段第 695 条 695-R2（PGM:302 涉税金额「不适用本平台统一的金额舍入规则」「平台必须原样保存依法形成的涉税结果」）：vat_amount_cent、cultural_fee_cent 是系统计算税额与系统计算文建费（含税额×率÷(10000＋率)、含税额×率÷10000），按所用税率版本的舍入方式（rounding_mode，见 listEntityTaxRates）到分，不是发票税额，以开票平台结果为准。 第十八批 DN 段第 696 条 696-R1（PGM:302；BSM:1760「专业财税或开票系统依法形成的结果，作为平台对接、核对和留痕的依据」）：响应项另带 actual_amount_cent、actual_tax_cent（int64：登记已开票时原样存的开票平台实际开票金额与实际税额）、amount_difference_cent（int64：实际开票金额−清单金额 amount_cent）、tax_difference_cent（int64：实际税额−系统计算税额 vat_amount_cent）、red_invoice_no、reversed_amount_cent、reversed_tax_cent（登记已红冲时原样存的红字发票号、红冲金额与红冲税额，红字票为负数）、pending_correction_by（string：该行待审批的登记改正申请的申请人，见 requestSettlementInvoiceCorrection），都可为空（未登记、没有待审批的改正为空）；差异只显示，已开额与超开仍按清单金额算。 第十八批 DN 段第 617 条 617-R1、617-R2（BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」；改-6；ENUM:45「只有“成功”的退款才计入“已退金额”」）：单店门票综合服务费、门店要货货款、商户借调货款与赔偿、派驻提成月结拨付、酒吧报酬月结拨付、停车抵免成本、通用卡消费结算、通票酒水结算、补偿新增履约结算的应开额＝账面应得（上文各类的取法，冲回、追收、对冲应收登记即扣）与已收的较小者，付多少开多少，余款到账后下一轮另出差额行。已收只计开票方收钱的一侧：应付行的已付合计；单店门票综合服务费取该计费月应收行已付合计减应退行已付合计（先填原账单、余下的再填追溯补收行），停车抵免成本取应收行已付合计，这两类再减这些收款上已成功的退款（申请中、处理中不扣）。 第十八批 DN 段第 505 条 505-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；追-160；追-175「积分兑换券的钱由全国积分结算中心出」）：ledger_source 另有 amusement_domain_settlement 游乐域内结算、partner_voucher 内部价券结算，同样按账面应得（应付）与已收（应付已付）取小。游乐域内结算按综合体、游乐商户、付款方与入场营业月成组，开票主体为游乐商户收款主体，购方为结算行付款方（游乐公司）；跨月撤销的追收按所撤那笔入场的营业月并回原组，已执行、没冲回的内部结算价追溯追收扣原月组。内部价券结算：券核销按综合体、券归属商户、出钱公司与核销营业月成组，购方为核销记录的出钱公司（积分兑换券为全国积分结算中心，营销赠券为空），已执行、没冲回的追溯追收扣原月组；通票所含商户券按综合体、商户与出品店家营业日所在月（不按自然日）成组，购方按通票类别为娱乐平台公司（纯游乐通票以外）或游乐公司（纯游乐通票）；开票主体都为提供商户收款主体。往来对方不是入驻商户的（外部合作方）不进，开票方与购方同一主体的不出行。这两类的 source_key 即来源名，开票规则没有初值，未配置照样出行（「开票项目未配置」）。
+      description: 按结算单及积分发行费月账单生成的开票清单条目分页列表(开票主体/发票项目/税率/税额/凭证要件/开票状态)。积分发行费行(income_type=points_issuance)按该账单已收额生成,开票主体为账单收款方,points_bill_id 为来源积分月账单、buyer_entity_id/buyer_name 为购方(合同销售方),bill_id 为空;结算单行 points_bill_id 为空，buyer_entity_id、buyer_name 除下述业态份额行外为空。税率按开票主体、开票期间末日当时生效的税率版本取(主体特例优先,否则平台默认;该版本没有这笔费用记 0;第十八批 AR 段第 233 条 233-R2)。系统只生成清单交财务,不自建开票引擎。第十八批 AZ 段第 290 条 290-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；BSM:755「一律按总额收付」）：结算单行另含组合通票游乐、演出、餐饮、零售各业态的域间份额（含追收与到期未核销归属，即月结过账挂往来的同三列之和）行——income_type 为 game、show、catering、retail（新增 retail 零售），开票主体为该业态份额归属主体，buyer_entity_id、buyer_name 为娱乐平台公司，settlement_item_id 为空，按总额、不与代付相抵，代付不开票。290-R2（BSM:1144「酒吧门票上的演出加价部分，随酒吧门票由娱乐平台公司售票收款后分给传媒公司」；BSM:1145）：传媒演出结算（门票加价分配、固定演出费、酒水提成）出账即生成一行——income_type=show（文化服务费），开票主体为收方传媒公司，购方为付方（门票加价为娱乐平台公司；固定演出费、酒水提成为该酒吧的收款主体），期间为演出日所在月；响应新增 ar_ap_item_id（string，可空）＝该行来源的传媒演出结算台账行，其余行为空，这类行 bill_id、points_bill_id 为空；结算调整后原行应开降为 0、列入已超开（先红冲），新额另出一行。第十八批 BU 段第 374 条（BSM:1803）：另含平台内部主体其余往来的台账来源月度行——响应项另带 ledger_source（string，可空）：single_bar_service_fee 单店门票综合服务费、inventory_transfer 门店要货货款、dispatch_commission_transfer 派驻提成月结拨付、bar_payroll_transfer 酒吧报酬月结拨付、parking_credit_cost 停车抵免成本、general_card_consume 通用卡消费结算，第十八批 CD 段第 402 条（BSM:1803）另有 pass_drink_settlement 通票酒水结算、compensation_fulfillment 补偿新增履约结算、inventory_lending 商户借调货款与赔偿，其余行为空；这类行 bill_id、points_bill_id、ar_ap_item_id 为空。单店门票综合服务费：income_type=ticket，开票主体按 ticket_service_fee 收入归属，购方为该酒吧及其收款主体，期间为计费月，只取已挂应收的计费月，账面应得为未退票逐票费合计与锁定封顶取小。门店要货货款：income_type=goods，开票主体按 supply_goods 收入归属，购方为门店及其收款主体；往来对方为供货主体的应付按到期日所在月合计（签收货款为签收营业日；收货方担责的损失为财务复核通过当日营业日；货款调整的冲正与重述沿用原行到期日），货款调整的冲正与重述、收货方担责的损失一并计入，往来对方不是供货主体的（商户之间借调）另成 inventory_lending 行。派驻提成月结拨付、酒吧报酬月结拨付：income_type=staff_remuneration，两类分别成行，开票主体为人员所属主体，购方为该酒吧及其收款主体，账面应得按会计期间取应付减应收。停车抵免成本：income_type=parking，开票主体为停车收款主体城市项目公司，购方为承担主体。通用卡消费结算按收款方逐行：收款方是酒吧商户的为 catering，开票主体为该酒吧收款主体；收款方是游乐票、演出票收入归属主体的为 game、show；其余为 ticket；购方为该综合体唯一的城市项目公司，不唯一时为空；账面应得按会计期间取应付减撤销追收应收（跨月撤销的追收按所撤那笔消费的原消费月并回原组，第十八批 DN 段第 533 条），应开额小于等于 0 不出行。通票酒水结算（第 402 条；BSM:751、BSM:1691）：income_type=spv_service，开票主体为出品酒吧收款主体，购方为娱乐平台公司（通票收入归属主体），账面应得按出品酒吧与会计期间取应付减对冲应收，跨月的对冲应收按同一核销的原应付月并回原组（第十八批 DN 段第 533 条）。补偿新增履约结算（第 402 条；BSM:800）：income_type=spv_service，开票主体为提供方商户收款主体，购方为补偿批次承担主体，账面应得按原应付会计期间取应付减已付追收应收，冲正、重述与已付追收都并入原履约月。商户借调货款与赔偿（第 402 条；BSM:1201）：income_type=goods，开票主体为借出方收款主体，购方为借入方及其收款主体，取往来对方不是供货主体的门店要货台账应付（借调买断签收货款与无法归还的借用物赔偿），按到期日所在月合计，项目取台账行项目，缺时取借用单所属项目。共同口径：只出已结束月份；应开额＝账面应得与已收的较小者（第十八批 DN 段第 617 条，见下）；晚到的收付款另出差额行；由定时补开生成，红冲或作废后下一轮按新应开额重开。第十八批 CN 段第 372 条第 3 段 372-S3-R3（第十八批裁决 77）：外部审计账号划定了数据时段的，只列开票期间 period_start～period_end 整段落在时段内的条目，分页结果与 total 同一条件，periodStart 与时段同时生效。第十八批 DH 段第 395 条 E1-R13（追-62「收到多少进清单多少」、追-160、改-6）：追溯补退另成 ledger_source=retro_adjustment 行，不与原来那类的组相加减——取追溯台账里对方开给我们的一侧（差额行已付减冲回行已收回），按申请、原来那类来源（冲正来源归回原名）、往来对方、我方主体、业态、商户成组，期间为执行月；收入类型、开票主体、购方同原来那类（通票分账、通票送酒、补偿为 spv_service，域间份额与到期未核销归属按业态为 game、show、catering、retail，派驻提成拨付为 staff_remuneration；补偿购方为决定补偿的那家公司，派驻提成拨付购方为该酒吧及其收款主体，域间份额、到期未核销归属与通票送酒购方为娱乐平台公司）；remark 为票面摘要（如「通票分账追溯调整（所属 2026 年 5 月）」）。单店门票综合服务费、通票餐饮零售代付的追溯不进；游乐域内结算与内部价券的追溯进（第十八批 DN 段第 505 条 505-R2，追-160「差额等原单一起」），来源键（开票规则）同原单，购方为原单出钱的公司（追溯台账的我方主体：游乐公司、全国积分结算中心，营销赠券为空），开票方与购方同一主体的不进。结算单分账明细行与业态份额行的应开额扣本单为原月单、已过账的追溯应退（见 settlementInvoiceSummary）；分账明细行另扣以本单为原月、已过账的撤销追收（按追收明细净额认定，净额为负的才扣、以净额为限；第十八批 DN 段第 502 条）。第十八批 DH 段第 395 条 SVC-R8（追-62、改-6）：单店门票综合服务费的追溯补收另成 ledger_source=single_bar_service_fee_retro 行（不进 retro_adjustment 组），一个计费月一行，期间为执行月，应开额为该月已收先抵原账单后余下的部分、最多到追溯补收额，收入类型、开票主体与购方同单店门票综合服务费，remark 为「单店门票综合服务费追溯补收（所属 2026 年 5 月）」；单店门票综合服务费行的应开额相应不含追溯补收部分。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。 第十八批 DN 段第 694 条 694-R1（BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置并保留凭证关联」；BSM:1803「开票的具体规则一律按国家财税相关规定执行」）：响应项另带 source_key（string：往来来源键，取开票规则用，见 listInvoiceSubjectRules）。每行的 income_type、invoice_item_name、tax_category、evidence_required与是否对外开票，按 source_key 在该行所属月末（开票期间末日）已生效的开票规则版本取（上文各来源写的 income_type 是 V858 抄入的初值，以后随财务提交、三审加最高确认的新版本变）；来源没有规则的照样出行，income_type、invoice_item_name、tax_category、evidence_required 为空即「开票项目未配置」，此时税率、税额、文建费为 0；规则明示不对外开票的不出行。追溯补退组按原来那类的来源键取规则（通票分账同 pass_pool_share，域间份额与到期未核销归属按业态同 pass_format_share:业态，其余同原来源名）。开票项目未配置的行照样能登记开票中、已开票并原样存结果（见 changeSettlementInvoiceItemStatus）。 第十八批 DN 段第 695 条 695-R2（PGM:302 涉税金额「不适用本平台统一的金额舍入规则」「平台必须原样保存依法形成的涉税结果」）：vat_amount_cent、cultural_fee_cent 是系统计算税额与系统计算文建费（含税额×率÷(10000＋率)、含税额×率÷10000），按所用税率版本的舍入方式（rounding_mode，见 listEntityTaxRates）到分，不是发票税额，以开票平台结果为准。 第十八批 DN 段第 696 条 696-R1（PGM:302；BSM:1760「专业财税或开票系统依法形成的结果，作为平台对接、核对和留痕的依据」）：响应项另带 actual_amount_cent、actual_tax_cent（int64：登记已开票时原样存的开票平台实际开票金额与实际税额）、amount_difference_cent（int64：实际开票金额−清单金额 amount_cent）、tax_difference_cent（int64：实际税额−系统计算税额 vat_amount_cent）、red_invoice_no、reversed_amount_cent、reversed_tax_cent（登记已红冲时原样存的红字发票号、红冲金额与红冲税额，红字票为负数）、pending_correction_by（string：该行待审批的登记改正申请的申请人，见 requestSettlementInvoiceCorrection），都可为空（未登记、没有待审批的改正为空）；差异只显示，已开额与超开仍按清单金额算。 第十八批 DN 段第 617 条 617-R1、617-R2（BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」；改-6；ENUM:45「只有“成功”的退款才计入“已退金额”」）：单店门票综合服务费、门店要货货款、商户借调货款与赔偿、派驻提成月结拨付、酒吧报酬月结拨付、停车抵免成本、通用卡消费结算、通票酒水结算、补偿新增履约结算的应开额＝账面应得（上文各类的取法，冲回、追收、对冲应收登记即扣）与已收的较小者，付多少开多少，余款到账后下一轮另出差额行。已收只计开票方收钱的一侧：应付行的已付合计；单店门票综合服务费取该计费月应收行已付合计减应退行已付合计（先填原账单、余下的再填追溯补收行），停车抵免成本取应收行已付合计，这两类再减这些收款上已成功的退款（申请中、处理中不扣）。 第十八批 DN 段第 505 条 505-R1（BSM:1803「平台内部各主体之间的往来需要开具发票」；追-160；追-175「积分兑换券的钱由全国积分结算中心出」）：ledger_source 另有 amusement_domain_settlement 游乐域内结算、partner_voucher 内部价券结算，同样按账面应得（应付）与已收（应付已付）取小。游乐域内结算按综合体、游乐商户、付款方与入场营业月成组，开票主体为游乐商户收款主体，购方为结算行付款方（游乐公司）；跨月撤销的追收按所撤那笔入场的营业月并回原组，已执行、没冲回的内部结算价追溯追收扣原月组。内部价券结算：券核销按综合体、券归属商户、出钱公司与核销营业月成组，购方为核销记录的出钱公司（积分兑换券为全国积分结算中心，营销赠券为空），已执行、没冲回的追溯追收扣原月组；通票所含商户券按综合体、商户与出品店家营业日所在月（不按自然日）成组，购方按通票类别为娱乐平台公司（纯游乐通票以外）或游乐公司（纯游乐通票）；开票主体都为提供商户收款主体。往来对方不是入驻商户的（外部合作方）不进，开票方与购方同一主体的不出行。这两类的 source_key 即来源名，开票规则没有初值，未配置照样出行（「开票项目未配置」）。 第十八批 DS 段第 698 条 698-R2（BSM:1760；ENUM:201）：开票主体该收入类型在开票期间末日没有已生效增值税版本（主体特例与平台默认都没有）的，vat_rate_bps、vat_amount_cent 为 null；没有已生效文化事业建设费版本的，cultural_fee_rate_bps、cultural_fee_cent 为 null（cultural_fee_applicable=false）——为空即税率未配置，与 0% 税率、不计文建费区分，页面写「税率未配置」；照常出行、不拦清单。vat_amount_cent 为空时 tax_difference_cent 也为空；settlementInvoiceSummary 的合计不计这些空值。
       x-auth-context: staff-token
       x-permission: settlement.invoice.view
       x-data-scope: project
@@ -54143,7 +54316,7 @@ paths:
         - settlement
       operationId: exportSettlementInvoiceItems
       summary: 导出开票清单（带密码 PDF）
-      description: 参数与开票清单列表一致（projectId、periodStart、subjectEntityId、status），范围同列表，分页取全；二十一列同开票清单页面（结算月、开票主体、开票项目、税目口径、收入类型、开票金额(元)、增值税率、系统计算税额(元)、系统计算文建费(元)、凭证要件、开票状态、发票号、来源单号、购方、实际开票金额(元)、实际税额(元)、开票金额差异(元)、税额差异(元)、红字发票号、红冲金额(元)、红冲税额(元)）。来源单号列：台账来源月度行（第十八批 BU 段第 374 条）写来源中文名加空格加年月，如「派驻提成月结拨付 2026-06」；收入类型列写中文名，含 goods 供货货款、parking 停车费、staff_remuneration 人员报酬拨付。导出须单独授权（PGM:685「导出须单独授权、逐次留痕」）：settlement.invoice.export 为未归类的新功能，按高危处理、逐项单独授予，不预授任何角色（PGM:666、DEC-R3B-2026-08-04-10），经临时或单次授权取得，导一次扣一次。第 23 条 23-R3（PGM:687「所有导出的文件一律带密码，密码不可取消、不可由导出人自行设定……导出文件中的数据不可复制、不可编辑」）：只交出服务端生成的 PDF：打开密码按导出人账号、导出时刻（秒）、导出所用设备编号（浏览器设备编号，第十八批裁决 6）与接入网络统一算法生成 10 位，密码与文件都不落库、可按密码反查（POST /api/v1/security/export-files/lookup），导出人在 GET /api/v1/security/my-exports 查看；非可编辑版禁止复制与修改（打印不限），每页按页面暗纹同一规则平铺暗纹；每次导出落导出记录 export_files（导出人、时间、设备、网络、内容范围与筛选条件、行数，只增不改不删，PGM:686）。没有已登记的设备编号 409 DEVICE_NOT_REGISTERED（请重新登录）。导出记录 filters 记 project_id、period_start、subject_entity_id、status、scope（不收窄为全平台，否则为可触及综合体）、project_ids（收窄时所按的综合体编号）与 data_window（外审数据时段，起～止，无时段为空）。第十八批 CN 段第 372 条第 3 段 372-S3-R3（第十八批裁决 77）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只导出开票期间 period_start～period_end 整段落在时段内的条目（与开票清单列表同取数），可编辑版重取按领取时的时段取数。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。 第 616 条（PGM:686「系统在生成导出文件前先扫描内容并自动打码」）：生成文件前逐格扫描内容，手机号打成前 3 后 4、中间 ****，证件号（校验位对得上）和支付账号（卡号形态：16～19 位、通过 Luhn 校验）整串打成 ******，导出人不能取消；持授权 U 盘密钥的最高权限本人导出时不打码，内容里确实有会被打码的值时，另记一条 security.export.unmasked（未脱敏导出，metadata 记 unmasked_value_count）；台账与开票清单的金额照常导出，不按 PGM:686 第二类打码（规矩 59、60，2026-12-09 弹窗）。 第十八批 DN 段（第 694 条 694-R3、第 695 条 695-R2、第 696 条 696-R1；PGM:302）：开票项目未配置的行，开票项目列写「开票项目未配置」，收入类型、增值税率、系统计算税额、系统计算文建费列写「—」；系统计算税额、系统计算文建费按所用税率版本的舍入方式到分，不是发票税额，以开票平台结果为准；末七列为登记已开票、已红冲时原样存的开票平台结果与差异（实际−清单），未登记为空，金额同样照常导出（规矩 59）。
+      description: 参数与开票清单列表一致（projectId、periodStart、subjectEntityId、status），范围同列表，分页取全；二十一列同开票清单页面（结算月、开票主体、开票项目、税目口径、收入类型、开票金额(元)、增值税率、系统计算税额(元)、系统计算文建费(元)、凭证要件、开票状态、发票号、来源单号、购方、实际开票金额(元)、实际税额(元)、开票金额差异(元)、税额差异(元)、红字发票号、红冲金额(元)、红冲税额(元)）。来源单号列：台账来源月度行（第十八批 BU 段第 374 条）写来源中文名加空格加年月，如「派驻提成月结拨付 2026-06」；收入类型列写中文名，含 goods 供货货款、parking 停车费、staff_remuneration 人员报酬拨付。导出须单独授权（PGM:685「导出须单独授权、逐次留痕」）：settlement.invoice.export 为未归类的新功能，按高危处理、逐项单独授予，不预授任何角色（PGM:666、DEC-R3B-2026-08-04-10），经临时或单次授权取得，导一次扣一次。第 23 条 23-R3（PGM:687「所有导出的文件一律带密码，密码不可取消、不可由导出人自行设定……导出文件中的数据不可复制、不可编辑」）：只交出服务端生成的 PDF：打开密码按导出人账号、导出时刻（秒）、导出所用设备编号（浏览器设备编号，第十八批裁决 6）与接入网络统一算法生成 10 位，密码与文件都不落库、可按密码反查（POST /api/v1/security/export-files/lookup），导出人在 GET /api/v1/security/my-exports 查看；非可编辑版禁止复制与修改（打印不限），每页按页面暗纹同一规则平铺暗纹；每次导出落导出记录 export_files（导出人、时间、设备、网络、内容范围与筛选条件、行数，只增不改不删，PGM:686）。没有已登记的设备编号 409 DEVICE_NOT_REGISTERED（请重新登录）。导出记录 filters 记 project_id、period_start、subject_entity_id、status、scope（不收窄为全平台，否则为可触及综合体）、project_ids（收窄时所按的综合体编号）与 data_window（外审数据时段，起～止，无时段为空）。第十八批 CN 段第 372 条第 3 段 372-S3-R3（第十八批裁决 77）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只导出开票期间 period_start～period_end 整段落在时段内的条目（与开票清单列表同取数），可编辑版重取按领取时的时段取数。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。 第 616 条（PGM:686「系统在生成导出文件前先扫描内容并自动打码」）：生成文件前逐格扫描内容，手机号打成前 3 后 4、中间 ****，证件号（校验位对得上）和支付账号（卡号形态：16～19 位、通过 Luhn 校验）整串打成 ******，导出人不能取消；持授权 U 盘密钥的最高权限本人导出时不打码，内容里确实有会被打码的值时，另记一条 security.export.unmasked（未脱敏导出，metadata 记 unmasked_value_count）；台账与开票清单的金额照常导出，不按 PGM:686 第二类打码（规矩 59、60，2026-12-09 弹窗）。 第十八批 DN 段（第 694 条 694-R3、第 695 条 695-R2、第 696 条 696-R1；PGM:302）：开票项目未配置的行，开票项目列写「开票项目未配置」，收入类型、增值税率、系统计算税额、系统计算文建费列写「—」；系统计算税额、系统计算文建费按所用税率版本的舍入方式到分，不是发票税额，以开票平台结果为准；末七列为登记已开票、已红冲时原样存的开票平台结果与差异（实际−清单），未登记为空，金额同样照常导出（规矩 59）。 第十八批 DS 段第 698 条 698-R2：开票主体该收入类型没有已生效增值税版本的，增值税率、系统计算税额列写「税率未配置」；没有已生效文化事业建设费版本的，系统计算文建费列写「税率未配置」（与 0%、「不计」区分）；开票项目未配置的行仍写「—」。
       x-auth-context: staff-token
       x-permission: settlement.invoice.export
       x-data-scope: project
@@ -70419,6 +70592,38 @@ components:
             $ref: "#/components/schemas/SettlementInvoiceCorrectionWithdrawRequest"
           example:
             idempotency_key: sic-withdraw-0001
+    EntityTaxRateWithdrawRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/EntityTaxRateWithdrawRequest"
+          example:
+            idempotency_key: etr-withdraw-0001
+    DividendTaxRateWithdrawRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/DividendTaxRateWithdrawRequest"
+          example:
+            idempotency_key: dtr-withdraw-0001
+    DividendPlanWithdrawRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/DividendPlanWithdrawRequest"
+          example:
+            idempotency_key: dp-withdraw-0001
+    SettlementConfigDraftWithdrawRequest:
+      required: false
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SettlementConfigDraftWithdrawRequest"
+          example:
+            idempotency_key: scd-withdraw-0001
   responses:
     Success:
       description: 统一成功响应
@@ -74752,7 +74957,7 @@ components:
             - approved
             - rejected
             - withdrawn
-          description: 状态——pending 待审批、approved 已批准、rejected 已驳回、withdrawn 已撤回。
+          description: 状态——pending 待审批、approved 已批准、rejected 已驳回、withdrawn 已撤回（申请人撤回；或挂着的配置草案被起草人撤回时一并撤回，审批意见「配置草案已撤回」，第十八批 DS 段第 729 条，见 settlementConfigWithdrawDraft）。
         max_excess_cent:
           type: integer
           format: int64
@@ -84841,8 +85046,7 @@ components:
                 description: 持股比例（万分比，1～10000）。
     DividendComputeRequest:
       type: object
-      description: 请求载荷 `DividendComputeRequest`（期间分红作业触发）：kind=official 正式单（period_label 须匹配方案周期类型）或 preview
-        月度预览（period_label=yyyy-MM，季度、半年、年度方案出预览，月度方案不出预览）。merchant_id 为空=对全部生效中方案跑批。幂等可重跑：草稿/预览/驳回单作废重算，已进入审批流跳过。
+      description: 请求载荷 `DividendComputeRequest`（期间分红作业触发）：kind=official 正式单（period_label 须匹配方案周期类型，或为该商户改分红周期留下的过渡期标签）或 preview 月度预览（period_label=yyyy-MM，季度、半年、年度方案出预览，月度方案不出预览）。merchant_id 为空=对全部生效中方案跑批。幂等可重跑：草稿/预览/驳回单作废重算，已进入审批流跳过。
       additionalProperties: false
       required:
         - idempotency_key
@@ -84855,7 +85059,7 @@ components:
           maxLength: 128
         period_label:
           type: string
-          description: 期间标签：月份 2026-07 / 季度 2026-Q3 / 半年 2026-H1 / 年度 2026（正式单须与方案周期一致；preview 只收月份）。
+          description: 期间标签：月份 2026-07 / 季度 2026-Q3 / 半年 2026-H1 / 年度 2026 / 改周期留下的过渡期 2026-01~2026-02（首月不晚于末月；正式单须与方案周期一致，或正好是该商户的某段过渡期，见 listDividendPlans 的 transition_period_label；preview 只收月份）。
           maxLength: 16
         kind:
           type: string
@@ -84904,7 +85108,7 @@ components:
           maxLength: 64
         period_label:
           type: string
-          description: 期间标签，须与该商户方案周期一致：月度 2026-07 / 季度 2026-Q3 / 半年 2026-H1 / 年度 2026。
+          description: 期间标签，须与该商户方案周期一致：月度 2026-07 / 季度 2026-Q3 / 半年 2026-H1 / 年度 2026；或为该商户改分红周期留下的过渡期标签 2026-01~2026-02（第十八批 DS 段第 624 条，见 listDividendPlans 的 transition_period_label）。
           maxLength: 16
         hold_type:
           type: string
@@ -85079,7 +85283,7 @@ components:
           description: 处理说明（必填），留痕后不能再改。
     DividendTaxRateRequest:
       type: object
-      description: 请求载荷 `DividendTaxRateRequest`（全平台统一分红代扣个税税率新版本，第十八批 AX 段第 271 条 271-R1，BSM:1776）：税率、上下限（下限 ≤ 税率 ≤ 上限）、生效起始日期、理由与财务、税务、法务三条线的最终审批人必填；存为草案并提交财务、税务、法务审核与最高确认，批准后自生效起始日期起用。
+      description: 请求载荷 `DividendTaxRateRequest`（全平台统一分红代扣个税税率新版本，第十八批 AX 段第 271 条 271-R1，BSM:1776）：税率、上下限（下限 ≤ 税率 ≤ 上限）、舍入方式（第十八批 DS 段第 697 条）、生效起始日期、理由与财务、税务、法务三条线的最终审批人必填；存为草案并提交财务、税务、法务审核与最高确认，批准后自生效起始日期起用。
       additionalProperties: false
       required:
         - idempotency_key
@@ -85089,6 +85293,7 @@ components:
         - effective_from
         - reason
         - parallel_lines
+        - rounding_mode
       properties:
         idempotency_key:
           type: string
@@ -85137,6 +85342,13 @@ components:
               - line_code
               - final_approver_id
             additionalProperties: false
+        rounding_mode:
+          type: string
+          description: 第十八批 DS 段第 697 条 697-R1（DEC-R8-92「不得把本场景硬编码为统一向下截断，也不得以无条件 HALF_UP 替代」）：代扣个税舍入方式，精度到分——HALF_UP 四舍五入、DOWN 直接舍去、UP 见分进一；由财务按扣缴端口径填写，必填（缺或不在这三种之内 400 VALIDATION_FAILED「请选择舍入方式（按扣缴端口径填写）」）。批准后自生效起始日期起，主理人与其他个人股东的代扣个税按此到分。
+          enum:
+            - HALF_UP
+            - DOWN
+            - UP
     DividendLoanRequest:
       type: object
       description: 请求载荷 `DividendLoanRequest`（登记公司向酒吧的借款，第十八批 AX 段第 273 条 273-R1，PGM:436「出借时须写明金额、利率、还款期限与还款顺序」）：酒吧商户、出借方（主体或名称至少一项）、本金、年利率、借款协议约定的到期应付利息、出借日、还款期限与还款顺序必填；备注与凭证选填。
@@ -95631,6 +95843,48 @@ components:
           type: string
           maxLength: 128
           description: 操作幂等键；同键同载荷重放返回首次结果。
+    EntityTaxRateWithdrawRequest:
+      type: object
+      description: 请求载荷 `EntityTaxRateWithdrawRequest`（withdrawEntityTaxRate，第十八批 DS 段第 710 条：撤回审批中的主体税率版本，不填理由）。
+      additionalProperties: false
+      required:
+        - idempotency_key
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          description: 操作幂等键；同键同载荷重放返回首次结果。
+    DividendTaxRateWithdrawRequest:
+      type: object
+      description: 请求载荷 `DividendTaxRateWithdrawRequest`（withdrawDividendTaxRate，第十八批 DS 段第 710 条：撤回审批中的分红代扣个税税率版本，不填理由）。
+      additionalProperties: false
+      required:
+        - idempotency_key
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          description: 操作幂等键；同键同载荷重放返回首次结果。
+    DividendPlanWithdrawRequest:
+      type: object
+      description: 请求载荷 `DividendPlanWithdrawRequest`（withdrawDividendPlanVersion，第十八批 DS 段第 729 条：撤回待审批的分红方案版本，不填理由）。
+      additionalProperties: false
+      required:
+        - idempotency_key
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          description: 操作幂等键；同键同载荷重放返回首次结果。
+    SettlementConfigDraftWithdrawRequest:
+      type: object
+      description: 请求载荷 `SettlementConfigDraftWithdrawRequest`（settlementConfigWithdrawDraft，第十八批 DS 段第 729 条：撤回没批的结算配置草案或通票分账方案草案，不填理由；请求体可省略）。
+      additionalProperties: false
+      properties:
+        idempotency_key:
+          type: string
+          maxLength: 128
+          description: 幂等键（选填），只记进成功留痕，不做幂等重放；已撤掉的草案再撤返回 400 DRAFT_NOT_WITHDRAWABLE。
 x-contract-rules:
   permissionExtension: "`x-permission` 仅表达员工/系统权限码或 public/authenticated/not_applicable 三类通用状态"
   authContextExtension: "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文"

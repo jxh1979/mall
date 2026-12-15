@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 税费申报登记端点（第十八批 AC 段第 210 条 210-R2）。view＝列表；manage＝登记并提交财税法审核与最高确认。
  * 第十八批 AR 段第 233 条：已生效申报的实际缴纳登记（233-R1）与差异调整单（233-R3），同走 manage 与财税法审核加最高确认；
- * 233-R2 税率版本：view 列全部版本，manage 提交新版本（财税法审核加最高确认后按生效日起用）。
+ * 233-R2 税率版本：view 列全部版本，manage 提交新版本（财税法审核加最高确认后按生效日起用）；第十八批 DS 段第 710 条：manage 撤回审批中的版本（提交人本人或最高权限）。
  * 233-R6 主体收入、成本与利润：view 按经营主体与起止月汇总（第十八批裁决 60）。
  */
 @RestController
@@ -53,6 +53,12 @@ public class EntityTaxController {
     @PostMapping("/rates")
     public ApiResponse<EntityTaxDeclaration.Rate> submitRate(@RequestBody EntityTaxDeclaration.RateRequest request) {
         return ApiResponse.ok(service.submitRate(request));
+    }
+
+    @PostMapping("/rates/{id}/withdraw")
+    public ApiResponse<EntityTaxDeclaration.Rate> withdrawRate(@PathVariable("id") String id,
+            @RequestBody(required = false) EntityTaxDeclaration.WithdrawRequest request) {
+        return ApiResponse.ok(service.withdrawRate(id, request));
     }
 
     @GetMapping("/profits")

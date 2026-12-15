@@ -1,4 +1,4 @@
-// 文件版本：V0.42
+// 文件版本：V0.43
 export type AdminUser = {
   id: string;
   username: string;
@@ -1191,6 +1191,8 @@ export type DividendPlanRow = {
   versionState?: string;
   // 第十八批 DR 段第 622 条（2026-12-15 18DR 控制席判定第 7 点）：待审批版本按该商户当前营业日的生效时机（passed 已过、today、future），其余版本为空。
   effectiveTiming?: string | null;
+  // 第十八批 DS 段第 624 条 624-R1：改周期类型的已批准版本留下的过渡期标签（yyyy-MM~yyyy-MM），其余版本为空。
+  transitionPeriodLabel?: string | null;
   // 234-R2 其他股东名单（BSM:1775 按工商登记比例分配；主理人比例＝100% − 平台 − 其他股东合计）。
   otherShareholders?: DividendShareholderRow[];
 };
@@ -1255,7 +1257,8 @@ export type DividendCloseoutRow = {
 };
 
 // 第十八批 AX 段第 271 条 271-R1 全平台统一分红代扣个税税率版本（BSM:1776）：effectiveFrom 为空＝出厂版本自始有效；
-// status pending_review 审批中 / approved 已生效 / rejected 已驳回（同 V658 chk_dtrv_status）。
+// status pending_review 审批中 / approved 已生效 / rejected 已驳回 / withdrawn 已撤回（同 V863 chk_dtrv_status，第十八批 DS 段第 710 条）；
+// roundingMode 舍入方式（第 697 条，HALF_UP / DOWN / UP，出厂版本为空＝未填须另报版本）。
 export type DividendTaxRateRow = {
   id: string;
   rateBps?: number;
@@ -1267,6 +1270,7 @@ export type DividendTaxRateRow = {
   reviewId?: string | null;
   createdBy?: string | null;
   createdAt?: string | null;
+  roundingMode?: string | null;
 };
 
 // 第十八批 AX 段第 273 条 273-R1 公司向酒吧借款（PGM:436）：outstandingCent 为所挂应付的未还本息；status 按该酒吧当前营业日判
