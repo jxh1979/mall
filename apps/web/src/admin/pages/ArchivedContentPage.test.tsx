@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -346,6 +346,21 @@ describe("已存档内容页（第 343 条）", () => {
     const { gets } = renderPage(perms(["finance.ar_ap.view"]), {});
     await waitFor(() => expect(screen.queryByTestId("archived-content-no-category")).not.toBeNull());
     expect(gets).toHaveLength(0);
+  });
+
+  // 第 721 条（规矩 65「该域公司的人能只读查看本域商户的全部员工」；规矩 36；18DT 控制席判定第 2 点「对只读行不显示或变灰写操作按钮」）：
+  // 员工档案里只读的行（read_only）「恢复」变灰、标「只读（本域商户员工）」，不让人点了撞「无权」；本公司员工照常可恢复。
+  it("员工档案里只读的行恢复按钮变灰并标「只读（本域商户员工）」，可办理的照常可点", async () => {
+    renderPage(perms(["staff.profile.view", "staff.profile.submit"]), {
+      "/staff/profiles": () => ({ items: [
+        { id: "stf-ro", name: "联营酒吧员工", archived_at: "2026-11-01T18:30:00Z", archived_by: "usr-shop-1", archive_reason: "离职", read_only: true },
+        { id: "stf-own", name: "本公司员工", archived_at: "2026-11-02T18:30:00Z", archived_by: "usr-hr-1", archive_reason: "离职", read_only: false },
+      ] }),
+    });
+    await waitFor(() => expect(screen.getByTestId("archived-content-restore-stf-ro")).toBeDisabled(), { timeout: 3000 });
+    expect(screen.getByTestId("archived-content-read-only-stf-ro")).toHaveTextContent("只读（本域商户员工）");
+    expect(screen.getByTestId("archived-content-restore-stf-own")).not.toBeDisabled();
+    expect(screen.queryByTestId("archived-content-read-only-stf-own")).toBeNull();
   });
 });
 

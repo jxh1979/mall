@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -222,7 +222,10 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
 
   // E1-R11、E1P-R9：审阅明细里的追溯部分（老响应没有这几段按空）。
   const retroLines = review?.data?.retroLines ?? [];
-  const retroSum = (kind: string, format: string) => retroLines.filter((l) => l.kind === kind && l.businessFormat === format).reduce((t, l) => t + l.amountCent, 0);
+  // 第十八批 DT 段第 504 条 504-R4（BSM:1755「按项目、经营域、责任主体和实际提供方列明……域间份额」）：「其他」按主管公司各一行，追溯也按受益主体分。
+  const retroSum = (kind: string, s: DomainShareRow) => retroLines.filter((l) => l.kind === kind && l.businessFormat === s.businessFormat
+    && (s.businessFormat !== "other" || l.entityId === s.beneficiaryEntityId)).reduce((t, l) => t + l.amountCent, 0);
+  const shareKey = (s: DomainShareRow) => s.businessFormat === "other" ? `other-${s.beneficiaryEntityId ?? ""}` : s.businessFormat;
   const providerRetro = review?.data?.internalPriceRetroByProvider ?? [];
   const providerRetroCent = (merchantId: string) => providerRetro.filter((p) => p.merchantId === merchantId)
     .reduce((t, p) => t + (p.giftDrinkRetroCent ?? 0) + (p.exclusiveItemRetroCent ?? 0), 0);
@@ -342,8 +345,8 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
                         <table className="admin-table" data-testid="settlement-review-domain-shares">
                           <thead><tr><th>经营域</th><th>责任主体</th><th>毛额（元）</th><th>第三方渠道费用（元）</th><th>通路费（元）</th><th>门票综合服务费（元）</th><th>赠送权益预估成本（元）</th><th>赠付实付（元）</th><th>业态净份额（元）</th><th>域间份额（元）</th><th>撤销追收（元）</th><th>到期未核销归属（元）</th><th>内部结算价直付（元）</th><th>责任主体承担的差额（元）</th><th>追溯调整（元）</th><th>到期追溯调整（元）</th></tr></thead>
                           <tbody>{review.data.domainShares.map((s) => (
-                            <tr key={s.businessFormat}>
-                              <td data-testid={`settlement-share-format-${s.businessFormat}`}>{formatBusinessStatus(s.businessFormat)}</td>
+                            <tr key={shareKey(s)}>
+                              <td data-testid={`settlement-share-format-${shareKey(s)}`}>{formatBusinessStatus(s.businessFormat)}</td>
                               <td>{s.beneficiaryEntityName ?? (s.beneficiaryKind === "per_merchant" ? "各提供商户" : "归属未配置")}</td>
                               {yuanCell(s.grossRevenueCent)}
                               {yuanCell(s.channelFeeCent)}
@@ -352,13 +355,13 @@ export function SettlementReviewPage({ api, setGlobalError, navigateTo }: AdminP
                               {yuanCell(s.giftCostCent)}
                               {yuanCell(s.giftActualPaidCent)}
                               {yuanCell(s.netRevenueCent)}
-                              {yuanCell(s.interEntityNetCent, `settlement-share-inter-entity-${s.businessFormat}`)}
-                              {yuanCell(s.recoveryNetCent ?? 0, `settlement-share-recovery-${s.businessFormat}`)}
-                              {yuanCell(s.unverifiedNetCent, `settlement-share-unverified-${s.businessFormat}`)}
+                              {yuanCell(s.interEntityNetCent, `settlement-share-inter-entity-${shareKey(s)}`)}
+                              {yuanCell(s.recoveryNetCent ?? 0, `settlement-share-recovery-${shareKey(s)}`)}
+                              {yuanCell(s.unverifiedNetCent, `settlement-share-unverified-${shareKey(s)}`)}
                               {yuanCell(s.internalSettledCent)}
-                              {yuanCell(s.differenceCent, `settlement-share-difference-${s.businessFormat}`)}
-                              {yuanCell(retroSum("inter_entity", s.businessFormat), `settlement-share-retro-inter-entity-${s.businessFormat}`)}
-                              {yuanCell(retroSum("unverified", s.businessFormat), `settlement-share-retro-unverified-${s.businessFormat}`)}
+                              {yuanCell(s.differenceCent, `settlement-share-difference-${shareKey(s)}`)}
+                              {yuanCell(retroSum("inter_entity", s), `settlement-share-retro-inter-entity-${shareKey(s)}`)}
+                              {yuanCell(retroSum("unverified", s), `settlement-share-retro-unverified-${shareKey(s)}`)}
                             </tr>
                           ))}</tbody>
                         </table>

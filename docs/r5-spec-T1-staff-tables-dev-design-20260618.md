@@ -1,4 +1,4 @@
-# T1 员工三表 可编码开发规格 V0.20（2026-06-18）
+# T1 员工三表 可编码开发规格 V0.21（2026-06-18）
 
 > **任务**：R5 backlog **T1（员工档案/设备凭证/通知三表）**，W0 底座，**解锁 T9（Android 设备凭证）**。
 > **裁决依据**：R5 裁决⑨——员工三表 + Android 端凭证本期 P0；MDM 自有侧字段暂缓。
@@ -8,7 +8,7 @@
 
 ## M010 当前实现（2026-09-08）
 
-- 注册分两条路径：商户通过 `/staff/registrations` 代提交，审批域公司＝该商户当前生效的经营主体公司（main 主体拓扑为三角色多对多，无固定父链）；公司员工在私人手机 App 安装时由 Keystore 生成设备密钥，以私人手机通道（终端类型 `staff_private_phone`）调用公开 `/staff/self-registrations` 本人提交，请求必须携带该手机的设备公钥与指纹并随申请绑定本人（缺失、不符或指纹已绑他人即拒），公开入口按认证类频控；公司列表来自 `/staff/registration-companies`。合作方式为「自营」的商户视同公司自有，其员工使用公司员工路径。公开提交只返回申请编号与待审状态，审核前不产生账号。提交人不得自审；公司审批与商户提交分开。
+- 注册分两条路径：商户通过 `/staff/registrations` 代提交，员工所属公司（发薪主体）＝该商户当前生效的运营主体（main 主体拓扑为三角色多对多，无固定父链），审批域公司按商户业态另定（第十八批 DT 段第 721 条起：酒吧娱乐平台公司、游乐游乐公司、演出传媒公司、餐饮零售为注册单所填项目的城市项目公司、「其他」为商户档案主管公司，没填主管公司的提交即 409 `MERCHANT_SUPERVISING_COMPANY_MISSING`）；公司员工在私人手机 App 安装时由 Keystore 生成设备密钥，以私人手机通道（终端类型 `staff_private_phone`）调用公开 `/staff/self-registrations` 本人提交，请求必须携带该手机的设备公钥与指纹并随申请绑定本人（缺失、不符或指纹已绑他人即拒），公开入口按认证类频控；公司列表来自 `/staff/registration-companies`。合作方式为「自营」的商户视同公司自有，其员工使用公司员工路径。公开提交只返回申请编号与待审状态，审核前不产生账号。提交人不得自审；公司审批与商户提交分开。
 - 姓名、手机号和证件由现有 PiiCipher 加密；日常接口固定脱敏手机和证件。任职状态独立保存待入职、在职、试岗、停岗、离职，与审批、存档分开。通知和私人手机操作仅限本人；首次私人手机绑定直接生效，换机及异常后的复核保留。删除须先存档、最高权限批准且无现存引用；未结束排班和未取寄存物也属于引用。
 - 单次或整周排班先完整验证，再通过现有主管上一级审批。批准前不写入已发布排班；修改由原发起人在班次开始前填写原因，前后快照和审批编号追加留存。审批单包含人员、前后时间、点位和原因。可见天数按经营主体设置，出厂含今天共七天，配置须同时填写上下限。
 - 普通扣除合计按当月总薪资的比例封顶，默认20%；总薪资按 HTML 为基础工资、各项补贴、绩效工资与奖金之和（现行列只有固定工资与奖金两项先取全，补贴/绩效列落地后并入分母），提成不进入分母，事假单算。上限变更要求人事、财务、法务均通过，再由最高权限最终确认；已月结月份保留原上限快照。事假按已批准且覆盖实际排班的请假工时占当期总工时的比例，从当期应发薪资（个税与处罚另算）中扣减，下限为零；提成（含提成的追溯调整与冲回）和一次性奖金不因事假扣减（BSM:1481，第十八批裁决 88）。跨月班次按结束时点归属，月历只采用属于该班次的打卡。
@@ -137,7 +137,7 @@ CREATE INDEX IF NOT EXISTS idx_employee_notices_staff ON employee_notices(staff_
 ## 4. API / OpenAPI 端点（P0）
 | 方法 | 路径 | 权限点 | 说明 |
 |---|---|---|---|
-| POST | /api/v1/staff/registrations | staff.profile.submit | 商户代员工提交注册（merchant_id 必填，由商户经营主体公司审批） |
+| POST | /api/v1/staff/registrations | staff.profile.submit | 商户代员工提交注册（merchant_id 必填；由商户业态对应的域公司按所填项目审批，员工所属公司仍为商户运营主体，第 721 条） |
 | GET | /api/v1/staff/registration-companies | public | 公司员工自助注册可选公司列表 |
 | POST | /api/v1/staff/self-registrations | public（私人手机通道，须带设备公钥/指纹，频控） | 公司员工本人提交注册，只返回申请编号与待审状态 |
 | POST | /api/v1/staff/profiles/{id}/employment-status | staff.profile.review | 独立任职五态变更仅由该员工直属领导在有效权限及管理范围内发起；主线直属为第一级、共三个组织层级，HR 平行会签由系统按员工所属部门及组织/授权配置解析，不要求发起人随单指定 `hr_approver_id`；全部通过且达到 `effective_at` 后写入，返回复核单（幂等键必填）；留空生效时间取提交时点；注册审批形成初始状态、本人请假及申诉不受本项发起限制 |
@@ -149,8 +149,8 @@ CREATE INDEX IF NOT EXISTS idx_employee_notices_staff ON employee_notices(staff_
 | POST | /api/v1/staff/lockers/scan-token | staff.profile.self | 本人申请寄存柜一次性扫码凭证 |
 | POST | /api/v1/terminals/kiosks/{device_id}/locker-events | 柜机 X-Device-Token | 柜机单端上报格口存取事件 |
 | POST | /api/v1/staff/shifts/{id}/cover | staff.shift.manage | 已开始班次的临时顶班记录（不走排班审批） |
-| POST | /api/v1/staff/registrations/{id}/review | staff.profile.review | 后台审批通过/驳回 |
-| GET | /api/v1/staff/profiles | staff.profile.view | 隔离列表 |
+| POST | /api/v1/staff/registrations/{id}/review | staff.profile.review | 后台审批通过/驳回（商户代交的另可由该商户业态域公司审批，登记项目须在可触及范围内，第 721 条） |
+| GET | /api/v1/staff/profiles | staff.profile.view | 隔离列表；域公司的人另只读看本人项目里本域商户的全部员工，行带 `read_only`（第 721 条） |
 | POST | /api/v1/staff/device-credentials | staff.device.bind | 本人首次绑定直接生效；换机/异常重新绑定待复核|
 | POST | /api/v1/staff/device-credentials/{id}/approve-rebind | staff.device.review | 审批换机生效 |
 | POST | /api/v1/staff/device-credentials/{id}/report-integrity | （端侧鉴权）| Root/调试上报 |
@@ -232,3 +232,4 @@ CG-12：`staff.profile.employment_status_change_requested`（发起）→ `staff
 | 2026-10-29 | 版本升 V0.18；第十八批 G 段第 82 条（82a-R2、82a-R3）：提成月结拨付清单与月结按码 `staff.payroll.manage` 同一范围——平台管理员全部；商户账号只本商户（酒吧）；其余人员本公司人事按收款主体（company_id）为本公司、经可跨项目角色持有本码的按派驻项目（project_id）在可触及项目内；月结只结范围内的组，范围外的组留给有权的人结；`JdbcStaffRepository.listCommissionSettlements` 去掉项目参数、只按月取，由服务层过滤 | `decisions/2026-10-18-cg-pending-decisions.md` 第 20 条；M738-iter1 所选选项原文一；XM-M001-D 答复 3 第 10 条；PGM L659；BSM L1143 |
 | 2026-11-16 | 版本升 V0.19；第十八批 AN 段第 257 条（257-R1、257-R2）：新增 `GET /api/v1/staff/device-credentials`（持 `staff.device.review` 或 `staff.device.revoke` 任一，列所持码可触及范围内员工的生效中与待批准换机凭证），员工档案页据此显示「私人手机」列并提供「解绑」「批准换机」；批准换机后给员工发一条 `approval_result` 通知「换机已批准」 | PGM:585；PGM:906；BSM:938；第十八批裁决 70 |
 | 2026-12-01 | 版本升 V0.20；第十八批 DI 段：事假扣薪句改为提成（含提成的追溯调整与冲回）和一次性奖金不因事假扣减 | BSM:1481；第十八批裁决 88 |
+| 2026-12-15 | 版本升 V0.21；第十八批 DT 段第 721 条：商户代交注册的审批公司改按商户业态与所填项目定，员工所属公司（发薪主体）仍为商户运营主体，「其他」没填主管公司的提交即 409；域公司可审批本域商户代交的待审注册、只读查看本域商户员工（`read_only`） | BSM:1464；ENUM:195；规矩 65；PGM:659 |

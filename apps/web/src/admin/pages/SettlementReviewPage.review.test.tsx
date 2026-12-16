@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SettlementReviewPage } from "./SettlementReviewPage";
@@ -203,6 +203,32 @@ describe("SettlementReviewPage 追溯调整", () => {
     expect(hint.textContent).toContain("-1,450.00 元，点开看");
     expect(hint.getAttribute("href")).toContain("retro_application_id=scra_old");
     expect(lines).not.toMatch(/pooled|inter_entity|unverified|reversal|memo/);
+  });
+
+  // 第十八批 DT 段第 504 条 504-R4（BSM:1755「按项目、经营域、责任主体和实际提供方列明……域间份额」；规矩 19）：「其他」按商户档案主管公司各一行，
+  // 域间份额与追溯调整各归各家。
+  it("「其他」份额按主管公司各一行，域间份额与追溯调整各归各家", async () => {
+    const other = (id: string, name: string, interEntity: number) => ({
+      businessFormat: "other", beneficiaryKind: "entity", beneficiaryEntityId: id, beneficiaryEntityName: name,
+      grossRevenueCent: 10000, channelFeeCent: 0, routeFeeCent: 100, compServiceFeeCent: 0, giftCostCent: 0, giftActualPaidCent: 0,
+      netRevenueCent: 9900, interEntityNetCent: interEntity, unverifiedNetCent: 0, internalSettledCent: 2000, differenceCent: 7900,
+    });
+    renderPage({ ...REVIEW, domainShares: [...REVIEW.domainShares, other("be_s1", "主管公司甲", 9900), other("be_s2", "主管公司乙", 9800)],
+      retroLines: [
+        { id: "rl_s1", applicationId: "scra_rf", lineType: "adjust", kind: "inter_entity", merchantId: null, businessFormat: "other", entityId: "be_s1",
+          amountCent: -100, status: "posted", months: ["2026-03"] },
+        { id: "rl_s2", applicationId: "scra_rf", lineType: "adjust", kind: "inter_entity", merchantId: null, businessFormat: "other", entityId: "be_s2",
+          amountCent: -200, status: "posted", months: ["2026-03"] },
+      ],
+    });
+    await openReview();
+    await waitFor(() => expect(screen.queryByTestId("settlement-share-inter-entity-other-be_s1")).not.toBeNull(), { timeout: 3000 });
+    expect(screen.getByTestId("settlement-share-inter-entity-other-be_s1").textContent).toBe("99.00");
+    expect(screen.getByTestId("settlement-share-inter-entity-other-be_s2").textContent).toBe("98.00");
+    expect(screen.getByTestId("settlement-share-retro-inter-entity-other-be_s1").textContent).toBe("-1.00");
+    expect(screen.getByTestId("settlement-share-retro-inter-entity-other-be_s2").textContent).toBe("-2.00");
+    expect(screen.getByTestId("settlement-share-format-other-be_s1").closest("tr")?.textContent).toContain("主管公司甲");
+    expect(screen.getByTestId("settlement-share-format-other-be_s2").closest("tr")?.textContent).toContain("主管公司乙");
   });
 });
 

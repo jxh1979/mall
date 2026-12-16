@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.bar.BarRevenueSourceService;
 import com.complex.platform.common.BusinessDayResolver;
@@ -336,7 +336,9 @@ public class EntityIncomeService {
         //   口径冲减。份额行追收 recovery_net_cent 只记域间份额（已并入 a），其余（酒吧份额、游乐传媒自收票、已扣的销售渠道费与通路费）连同门票综合服务费、
         //   赠送权益预估成本，按月结引擎同一原月两次重算之差在撤销所在月冲减，计原月结算单该业态份额行的归属主体与单头两个收款主体快照。
         recoveryDiffs(month).forEach((bill, diffs) -> jdbc.query(
-                "SELECT s.business_format AS k, s.beneficiary_entity_id AS owner, " + FORMAT_TYPE.formatted("s.business_format") + " AS income_type,"
+                // 第十八批 DT 段 504-R1：「其他」按主管公司分行，键带主管公司，与月结引擎原月重算之差同键。
+                "SELECT s.business_format || CASE WHEN s.business_format = 'other' THEN '|' || COALESCE(s.beneficiary_entity_id, '') ELSE '' END AS k,"
+                        + " s.beneficiary_entity_id AS owner, " + FORMAT_TYPE.formatted("s.business_format") + " AS income_type,"
                         + " b.period_start FROM settlement_bill_format_shares s JOIN settlement_bills b ON b.id = s.bill_id"
                         + " WHERE s.bill_id = ? AND s.beneficiary_kind = 'entity'"
                         + " UNION ALL SELECT 'fee', b.fee_beneficiary_entity_id, 'ticket', b.period_start FROM settlement_bills b WHERE b.id = ?"

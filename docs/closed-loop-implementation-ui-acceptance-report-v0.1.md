@@ -67,6 +67,7 @@
 | 常规 UI | ADM-MVP-09 failed login surfaces business wording and stays on auth screen | tests/e2e/full-admin-mvp.spec.ts |
 | 常规 UI | ADM-MVP-10 forbidden backend access surfaces business wording without hiding the audit trail | tests/e2e/full-admin-mvp.spec.ts |
 | 常规 UI | ADM-STF-003 displays the complete tax version and real draft form | tests/e2e/full-admin-remaining.spec.ts |
+| 常规 UI | ADM-STF-004 domain company sees own-domain merchant staff read-only | tests/e2e/full-admin-remaining.spec.ts |
 | 常规 UI | ADM-AMU-008 submits future business day configuration for approval | tests/e2e/full-admin-remaining.spec.ts |
 | 常规 UI | ADM-INV-003 separates qualified receipt and rejection with actual upload bytes | tests/e2e/full-admin-remaining.spec.ts |
 | 常规 UI | ADM-FAC-002 ADM-FAC-003 review and acceptance send real material version | tests/e2e/full-admin-remaining.spec.ts |

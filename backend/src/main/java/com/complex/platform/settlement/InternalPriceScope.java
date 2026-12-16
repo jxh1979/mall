@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -107,9 +107,15 @@ public class InternalPriceScope implements TicketDomainCompanyPort {
     /** 商户按业态定域主管公司：餐饮零售取项目城市项目公司（须恰好一家），「其他」取商户档案主管公司，游乐、演出、酒吧取收入归属；定不出 409。 */
     @Override
     public String domainCompanyOfMerchant(String merchantId) {
+        return domainCompanyOfMerchant(merchantId, null);
+    }
+
+    /** 第 721 条 JDT-23：按所给项目解析（项目为空按商户主项目，即单参口径）；「其他」的档案主管公司不随项目变。 */
+    @Override
+    public String domainCompanyOfMerchant(String merchantId, String projectId) {
         Map<String, Object> m = jdbc.queryForMap("SELECT merchant_type, project_id, supervising_company_id FROM merchants WHERE id = ?",
                 merchantId);
-        String project = (String) m.get("project_id");
+        String project = projectId != null ? projectId : (String) m.get("project_id");
         String company = switch (String.valueOf(m.get("merchant_type"))) {
             case "catering", "retail" -> {
                 List<String> companies = transactions.findProjectCompanies(project);

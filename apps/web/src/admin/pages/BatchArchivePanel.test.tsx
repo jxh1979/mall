@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -131,6 +131,17 @@ describe("已存档内容页「批量存档」块（第 454 条）", () => {
     const rejected = screen.getByTestId("batch-archive-request-abr_no").textContent ?? "";
     expect(rejected).toContain("review_3");
     expect(rejected).toContain("已驳回，驳回意见：勾错了，重提");
+  });
+
+  // 第 721 条（规矩 65；规矩 36；18DT 控制席判定第 2 点）：域公司只读看得到的本域商户员工（read_only）不能存档，不进可勾选候选，「全选」也选不上。
+  it("员工档案的只读行不进批量存档候选，可办理的照常列出", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => Promise.resolve(json(String(input).includes("/api/v1/staff/profiles")
+      ? { items: [{ id: "stf-own", name: "本公司员工", archived_at: null, read_only: false }, { id: "stf-ro", name: "联营酒吧员工", archived_at: null, read_only: true }] }
+      : []))));
+    render(<BatchArchivePanel api={new AdminApi("test-token")} effectivePermissions={perms("staff.profile.submit")} setGlobalError={vi.fn()}
+      categories={ARCHIVED_CATEGORIES} nameOf={displayName} />);
+    await waitFor(() => expect(screen.getByTestId("batch-archive-row-stf-own")).toBeTruthy());
+    expect(screen.queryByTestId("batch-archive-row-stf-ro")).toBeNull();
   });
 
   it("没有综合体查看权限不显示条数上限；有查看与管理权限的选综合体后回显未配置，保存发 PUT 带上限值与上下限", async () => {

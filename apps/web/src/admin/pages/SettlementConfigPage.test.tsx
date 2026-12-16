@@ -1,4 +1,4 @@
-// 文件版本：V0.15
+// 文件版本：V0.16
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -712,7 +712,7 @@ describe("SettlementConfigPage 付账日与钱路指派", () => {
     const routeOptions = Array.from((screen.getByTestId("internal-pay-day-route") as HTMLSelectElement).options).map((o) => o.textContent);
     expect(routeOptions).toContain("补偿新增履约结算");
     // 第十八批 AI 段 214-R1、214-R2：组合通票各域份额三个钱路须财务先定付账日规则才能过账（上线前配置前提），钱路可选。
-    expect(routeOptions).toEqual(expect.arrayContaining(["通票域间份额", "通票餐饮零售代付", "通票到期未核销归属"]));
+    expect(routeOptions).toEqual(expect.arrayContaining(["通票域间份额", "通票指定店代付", "通票到期未核销归属"]));
     fireEvent.change(screen.getByTestId("internal-pay-day-route"), { target: { value: "ticket_distribution" } });
     fireEvent.change(screen.getByTestId("internal-pay-day-statement-day"), { target: { value: "3" } });
     fireEvent.change(screen.getByTestId("internal-pay-day-slot"), { target: { value: "3" } });

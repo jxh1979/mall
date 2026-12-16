@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.sql.Timestamp;
@@ -81,6 +81,8 @@ public class JdbcSettlementTransactionRepository {
                 .addValue("route_fee_cent", record.routeFeeCent())
                 .addValue("domain_share_cent", record.domainShareCent(), java.sql.Types.BIGINT);
 
+        // 第十八批 DT 段第 504 条 504-R1（18DT 控制席判定 JDT-08「「其他」份额按核销那一刻商户档案的主管公司归属」；ENUM:195）：「其他」商户的核销事实
+        //   没带受益主体时，在 beneficiary_entity_id 记此刻商户档案的主管公司（月结「其他」份额按它分行；冲正照抄原行，到期作业自己定）。
         jdbcTemplate.update("""
                 INSERT INTO settlement_transactions (
                     id, transaction_no, transaction_type, entitlement_id, order_id, ticket_type_id,
@@ -99,7 +101,11 @@ public class JdbcSettlementTransactionRepository {
                     :allocated_revenue_cent, :verified_amount_cent, :unverified_amount_cent,
                     :beneficiary_type, :merchant_id, :project_id, :settlement_status, :entitlement_valid_to,
                     :exclusive_merchant_id, :business_at, :discount_amount_cent,
-                    :comp_service_fee_cent, :comp_service_fee_config_id, :beneficiary_entity_id,
+                    :comp_service_fee_cent, :comp_service_fee_config_id,
+                    COALESCE(CAST(:beneficiary_entity_id AS varchar), CASE WHEN :transaction_type = 'verification_settled' THEN
+                        (SELECT sm.supervising_company_id FROM merchants sm
+                          WHERE sm.id = COALESCE(CAST(:exclusive_merchant_id AS varchar), CAST(:merchant_id AS varchar))
+                            AND sm.merchant_type = 'other') END),
                     :parent_ticket_id, :gift_cost_cent, :gift_cost_config_id,
                     :unverified_category, :channel_fee_cent, :channel_fee_config_id,
                     :channel_fee_residual_cent, :channel_fee_residual_entity_id, :route_fee_cent, :domain_share_cent

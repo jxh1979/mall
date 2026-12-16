@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.37
+// 文件版本：V0.38
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -133,7 +133,8 @@ public class StaffService {
         if (request == null) throw ApiException.badRequest("VALIDATION_FAILED", "须填写注册资料");
         // 第十八批 E 段 19-R1（移植 M738）：登记到的项目按 staff.profile.submit 可触及的项目判（持可跨项目角色的含该角色可查看的项目）。
         requireRegistrationScope(request.projectId(), request.merchantId(), reachOf("staff.profile.submit"));
-        String approvingCompany = registrations.merchantApprovingCompany(request.merchantId());
+        // 第 721 条：所属公司（发薪主体）照旧取商户运营主体；审批公司按业态另定（StaffRegistrationService.domainReader）。
+        String staffCompany = registrations.merchantStaffCompany(request.merchantId());
         try {
             // 18F（第 81 条 81-R1，裁决 fresh-M474「只有商户的主项目或已批准的经营项目里，才能挂这个商户的员工；否则拒绝。」）：
             // 在 try 内（失败留痕 staff.register_failed）、幂等之前；商户已由上一行判为必填且非自营。
@@ -176,7 +177,7 @@ public class StaffService {
                                 now,
                                 now
                         );
-                        StaffProfileRecord saved = repository.saveProfile(profile.withCompanyRoute(approvingCompany, "merchant_submitted"));
+                        StaffProfileRecord saved = repository.saveProfile(profile.withCompanyRoute(staffCompany, "merchant_submitted"));
                         repository.recordRegistrationInitiator(saved.id(), authorizationService.currentActor().id());
                         auditEventService.recordSuccess("staff.registered", "staff.profile.submit",
                                 "staff_profile", saved.id(), null, request.idempotencyKey(),
@@ -198,7 +199,12 @@ public class StaffService {
         try {
             // 第十八批 E 段 19-R1（移植 M738）：范围按 staff.profile.review 在幂等之前判，用原提交编号重试同样先按当前范围判。
             var reach = reachOf("staff.profile.review");
-            StaffProfileRecord profile = requireProfileInScope(id, reach);
+            // 第 721 条（BSM:1464、规矩 65、JDT-29）：商户代交的注册，本人所属公司是该商户业态域公司（登记项目在可触及范围内）的也可审批；其余照旧按范围判
+            AccessActor reviewer = authorizationService.currentActor();
+            StaffProfileRecord found = authorizationService.isMasterAuthority(reviewer) || authorizationService.isPlatformAdmin(reviewer)
+                    ? null : repository.findProfileById(id).orElse(null);
+            boolean byDomain = found != null && registrations.approvesAsDomainCompany(reviewer, reach, found);
+            StaffProfileRecord profile = byDomain ? found : requireProfileInScope(id, reach);
             return idempotencyService.execute(
                     "reviewStaffRegistration:" + id,
                     request.idempotencyKey(),
@@ -216,7 +222,7 @@ public class StaffService {
                         }
                         if (!authorizationService.isMasterAuthority(actor)
                                 && (trimToNull(actor.merchantId()) != null
-                                    || !profileReachable(reach, actor, profile))) {
+                                    || !(byDomain || profileReachable(reach, actor, profile)))) {
                             throw ApiException.forbidden("COMPANY_APPROVAL_REQUIRED", "须由该申请所属公司或商户对应域公司审批");
                         }
                         Instant now = Instant.now();
@@ -303,10 +309,13 @@ public class StaffService {
             var reach = reachOf("staff.profile.view");
             var scoped = new java.util.LinkedHashMap<String, StaffProfileRecord>();
             if (reach.ownBySource()) {
-                repository.listProfilesByProject(authorizationService.requireProjectScope(actor)).stream()
-                        .filter(p -> p.companyId().equals(registrations.actorCompany(actor)))
-                        .forEach(p -> scoped.put(p.id(),p));
-                repository.listProfilesByCompany(registrations.actorCompany(actor)).forEach(p -> scoped.put(p.id(),p));
+                List<StaffProfileRecord> ownProject = repository.listProfilesByProject(authorizationService.requireProjectScope(actor));
+                String company = registrations.actorCompany(actor);
+                ownProject.stream().filter(p -> p.companyId().equals(company)).forEach(p -> scoped.put(p.id(),p));
+                repository.listProfilesByCompany(company).forEach(p -> scoped.put(p.id(),p));
+                // 第 721 条（规矩 65、JDT-29）：本人项目里本人所属公司是其商户业态域公司的员工（全部注册与在职状态）只读带出；凭上一行已可办理的照旧，
+                // 本人项目同时是勾选项目的由下一行按可办理覆盖。
+                ownProject.stream().filter(registrations.domainReader(actor, reach)).forEach(p -> scoped.putIfAbsent(p.id(), p.asReadOnly()));
             }
             // ponytail: 每个可触及项目查一次；项目多到成为负担时改成一次 project_id IN (...) 查询
             reach.projects().forEach(project -> repository.listProfilesByProject(project).forEach(p -> scoped.put(p.id(),p)));

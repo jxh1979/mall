@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -77,6 +77,25 @@ describe("StaffProfilesPage 员工档案销售岗维护（ADM-STF-004）", () =>
     fireEvent.click(screen.getByTestId("staff-profile-delete-request-sp-1"));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/staff/profiles/sp-1/delete-request", { reason: "申请清理" }));
     expect(screen.queryByTestId("staff-profile-delete-approve-sp-1")).toBeNull();
+  });
+
+  it("第 721 条规矩 65：域公司只读看到的本域商户员工不出写操作，待审注册仍可审批", async () => {
+    const api = makeApi();
+    vi.mocked(api.get).mockImplementation(async (url: string) => (url.startsWith("/api/v1/staff/device-credentials") ? []
+      : url.startsWith("/api/v1/staff/dispatches") ? DISPATCHES : [
+        { id: "sp-ro", name: "王五", merchantId: "mch-bar", userId: "usr_ro", registrationStatus: "approved", status: "active", salesPosition: false, readOnly: true },
+        { id: "sp-ro2", name: "赵六", merchantId: "mch-bar", userId: null, registrationStatus: "submitted", status: "active", salesPosition: false, readOnly: true },
+      ]) as never);
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("staff-profile-row-sp-ro")).not.toBeNull());
+    expect(screen.queryByTestId("staff-profile-read-only-sp-ro")).not.toBeNull();
+    expect(screen.queryByTestId("staff-profile-archive-sp-ro")).toBeNull();
+    expect(screen.queryByTestId("staff-profile-toggle-sales-sp-ro")).toBeNull();
+    expect(screen.queryByTestId("staff-profile-handover-sp-ro")).toBeNull();
+    expect((screen.getByLabelText("员工状态-sp-ro") as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.queryByTestId("staff-profile-archive-sp-ro2")).toBeNull();
+    expect(screen.queryByTestId("staff-registration-approve-sp-ro2")).not.toBeNull();
+    expect(screen.queryByTestId("staff-registration-reject-sp-ro2")).not.toBeNull();
   });
 
   // 198-R5：取消存档入口不收请求体，事由框照留（存档、申请删除读取），恢复时不再带事由。

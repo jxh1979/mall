@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.62
+// 文件版本：V0.63
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -170,7 +170,7 @@ public class FinanceService implements TerminationSettlementPort {
             // 第十八批 U 段第 155 条 155-R1（PGM:287「界面全中文（所有终端零英文）」）。
             Map.entry("turnover_rent_reversal", "营业额抽成冲正"),
             // 第十八批 AI 段 214-R1、214-R2：组合通票各域份额主体间往来（与前端 FinanceArApLedgerPage、InternalPayDaysPanel 同名）。
-            Map.entry("pass_domain_share", "通票域间份额"), Map.entry("pass_domain_direct_settlement", "通票餐饮零售代付"),
+            Map.entry("pass_domain_share", "通票域间份额"), Map.entry("pass_domain_direct_settlement", "通票指定店代付"),
             Map.entry("pass_unverified_attribution", "通票到期未核销归属"),
             // 第十八批 M 段第 117 条（ENUM:256、BSM:1380）：商户承担的工单用料费应收。
             Map.entry("work_order_material", "工单用料费（商户承担）"),

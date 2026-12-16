@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 /**
  * 第十八批 BP 段第 354 条 354-R2、第 300 条 300-R1（ENUM:32「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」；
@@ -15,6 +15,14 @@ public interface TicketDomainCompanyPort {
      * @throws com.complex.platform.common.api.ApiException 定不出时 409（CITY_PROJECT_COMPANY_MISSING 或 REVENUE_STREAM_ATTRIBUTION_MISSING）
      */
     String domainCompanyOfMerchant(String merchantId);
+
+    /**
+     * 第十八批 DT 段第 721 条 JDT-23（PGM:659「一个商户要在别的项目经营的……加经营项目，要经过审批才生效」）：同上，但按所给项目解析——餐饮与零售取该项目城市项目公司，
+     * 游乐、演出、酒吧取该项目收入归属（项目特例优先），「其他」仍取商户档案主管公司（不随项目变）。供员工注册审批（注册单所填项目）与票种积分配置（票种所在综合体）用。
+     *
+     * @throws com.complex.platform.common.api.ApiException 定不出时 409（同上）
+     */
+    String domainCompanyOfMerchant(String merchantId, String projectId);
 
     /** 人员所属公司（在职已审员工档案公司，否则任职机构，否则账号机构）；定不出或已停用为空。 */
     String companyOfUser(String userId);

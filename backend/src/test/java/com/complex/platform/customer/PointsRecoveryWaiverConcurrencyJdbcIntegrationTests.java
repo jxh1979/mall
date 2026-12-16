@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -237,7 +237,8 @@ class PointsRecoveryWaiverConcurrencyJdbcIntegrationTests {
         // 配置公告/审批另有测试；这里不把未来测试配置变成当前全局生效配置。
         var configs = new TicketRewardConfigService(jdbc, json, auth,
                 context.getBean(SupervisorReviewService.class), idempotency, audit,
-                context.getBean(EvidenceEventRepository.class), context.getBean(EvidenceAttachmentValidator.class)) {
+                context.getBean(EvidenceEventRepository.class), context.getBean(EvidenceAttachmentValidator.class),
+                context.getBean(TicketDomainCompanyPort.class)) {
             @Override TicketRewardConfig effective(String kind, String type, String project, Instant ignored) {
                 beforeLookup.run();
                 return super.effective(kind, type, project, at);
