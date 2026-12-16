@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.dividend.DividendRecords.DividendPlanRecord;
@@ -167,17 +167,24 @@ public interface DividendRepository {
         return 0L;
     }
 
-    /** SVC-R7（追-59、追-114、追-115、追-124）：会计月落在期间内的门票综合服务费追溯改计，按所属计费月、是否退票冲回各一行。 */
+    /**
+     * SVC-R7（追-59、追-114、追-115、追-124）：会计月落在期间内的门票综合服务费改计，按所属计费月与种类各一行；第十八批 DU 段第 517 条起另有跨月退票的
+     * 原锁定费部分（退票调整）。
+     */
     default List<ServiceFeeRetroLine> listSingleBarServiceFeeRetro(String merchantId, java.time.LocalDate periodStart, java.time.LocalDate periodEnd) {
         return List.of();
     }
 
-    /** 追溯改计一行：amountCent 正＝补收、负＝退回；reversal＝退票里追溯冲回的部分。 */
-    record ServiceFeeRetroLine(java.time.LocalDate billingMonth, boolean reversal, long amountCent) {
-        /** 「门票综合服务费追溯补收（所属 2026 年 11 月）」「……追溯退回（……）」「……追溯冲回（……）」。 */
+    /**
+     * 改计一行：amountCent 正＝补收、负＝退回；kind 同 SingleBarServiceFeeService.RetroLine——retro 追溯差额、reversal 退票里追溯冲回的部分、refund 跨月退票的
+     * 原锁定费部分（第十八批 DU 段第 517 条）、late 渠道晚到的单落进已过账月份的部分（第 513 条）。
+     */
+    record ServiceFeeRetroLine(java.time.LocalDate billingMonth, String kind, long amountCent) {
+        /** 「门票综合服务费追溯补收（所属 2026 年 11 月）」「……追溯退回（……）」「……追溯冲回（……）」「门票综合服务费退票调整（……）」（JDU-05）。 */
         public String note() {
-            return "门票综合服务费追溯" + (reversal ? "冲回" : amountCent < 0 ? "退回" : "补收") + "（所属 " + billingMonth.getYear() + " 年 "
-                    + billingMonth.getMonthValue() + " 月）";
+            return "门票综合服务费" + ("refund".equals(kind) ? "退票调整" : "late".equals(kind) ? "渠道晚到补收"
+                    : "追溯" + ("reversal".equals(kind) ? "冲回" : amountCent < 0 ? "退回" : "补收"))
+                    + "（所属 " + billingMonth.getYear() + " 年 " + billingMonth.getMonthValue() + " 月）";
         }
     }
 

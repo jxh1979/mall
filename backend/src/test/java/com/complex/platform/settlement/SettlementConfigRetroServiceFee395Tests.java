@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -81,6 +81,7 @@ class SettlementConfigRetroServiceFee395Tests {
     @Autowired private MerchantSettlementStatementNoticeJob notice;
     @Autowired private EntityIncomeService incomes;
     @Autowired private EntityProfitService profits;
+    @Autowired private com.complex.platform.dividend.DividendRepository dividends;
 
     private RouteFeeRetroFixture f;
     private String bar;
@@ -697,22 +698,32 @@ class SettlementConfigRetroServiceFee395Tests {
 
     // ================= SVC-R7 分红、主体收入与主体利润 =================
 
-    /** 重开 8000（执行月晚于计费月）：计费月只剩原 5000、执行月单列追溯 3000；同月退一张 → 2500 与（3000、冲回 −1500）；再退一张 → 0 与（3000、−3000）。 */
+    /**
+     * 重开 8000（执行月晚于计费月）：计费月只剩原 5000、执行月单列追溯 3000；执行月退一张 → 计费月仍 5000，执行月（退票调整 −2500、追溯 3000、冲回 −1500）；
+     * 再退一张 → 计费月仍 5000，执行月（−5000、3000、−3000）；该申请已冲回依次 15.00、30.00 元，不含退票调整。第十八批 DU 段第 517 条按新口径改期望（附一类比
+     * 追-124「算退票当月；现在退票改回原月的旧毛病登记」、BSM:1761「已封账历史账单不回改，跨月退款和调整在当期生成冲正」）：原锁定费那部分不再改回计费月，
+     * 旧期望计费月 2500、0 作废。
+     */
     @Test
     void carriedMonthsAfterReopen() throws Exception {
         List<String> t = sell(2, 100_000L, sold(10, 12));
         postMonth();
-        approved(switchTo(800, null, null, EFFECTIVE), FROM, null);
+        String app = approved(switchTo(800, null, null, EFFECTIVE), FROM, null);
         YearMonth exec = fees.businessMonth(f.project, bar, Instant.now());
 
-        assertThat(carried(SOLD, exec)).containsExactly("5000", "0", "2013-09-01|false|3000");
+        assertThat(carried(SOLD, exec)).containsExactly("5000", "0", line("追溯补收", 3_000L));
         refundOk(t.get(0));
-        assertThat(carried(SOLD, exec)).containsExactly("2500", "0", "2013-09-01|false|3000", "2013-09-01|true|-1500");
+        assertThat(carried(SOLD, exec)).containsExactly("5000", "0", line("退票调整", -2_500L), line("追溯补收", 3_000L), line("追溯冲回", -1_500L));
+        assertThat(f.detail(app).path("reversed_cent").asLong()).isEqualTo(1_500L);
         refundOk(t.get(1));
-        assertThat(carried(SOLD, exec)).containsExactly("0", "0", "2013-09-01|false|3000", "2013-09-01|true|-3000");
+        assertThat(carried(SOLD, exec)).containsExactly("5000", "0", line("退票调整", -5_000L), line("追溯补收", 3_000L), line("追溯冲回", -3_000L));
+        assertThat(f.detail(app).path("reversed_cent").asLong()).isEqualTo(3_000L);
     }
 
-    /** 往下追已付（14000 → 7000）：计费月仍 14000、执行月追溯退回 −7000；退一张 → 7000 与（−7000、冲回 ＋3500），合计 3500。 */
+    /**
+     * 往下追已付（14000 → 7000）：计费月仍 14000、执行月追溯退回 −7000；执行月退一张 → 计费月仍 14000，执行月（退票调整 −7000、追溯 −7000、冲回 ＋3500），
+     * 两个月合计 3500＝剩下那张追溯后的费。第十八批 DU 段第 517 条按新口径改期望（附一类比追-124、BSM:1761），旧期望计费月 7000 作废。
+     */
     @Test
     void carriedMonthsAfterLoweredRate() throws Exception {
         jdbc.update("UPDATE comprehensive_service_fee_configs SET fee_bps = 1000 WHERE id = ?", oldCfg);
@@ -722,9 +733,9 @@ class SettlementConfigRetroServiceFee395Tests {
         approved(switchTo(500, null, null, EFFECTIVE), FROM, null);
         YearMonth exec = fees.businessMonth(f.project, bar, Instant.now());
 
-        assertThat(carried(SOLD, exec)).containsExactly("14000", "0", "2013-09-01|false|-7000");
+        assertThat(carried(SOLD, exec)).containsExactly("14000", "0", line("追溯退回", -7_000L));
         refundOk(t.get(0));
-        assertThat(carried(SOLD, exec)).containsExactly("7000", "0", "2013-09-01|false|-7000", "2013-09-01|true|3500");
+        assertThat(carried(SOLD, exec)).containsExactly("14000", "0", line("退票调整", -7_000L), line("追溯退回", -7_000L), line("追溯冲回", 3_500L));
     }
 
     /** 执行月就是计费月（当月没出账、月中执行）：不改计（carried 0），当月合计 16800、没有单列行；分红正式单主行说明「其中追溯 68.00 元」。 */
@@ -754,7 +765,8 @@ class SettlementConfigRetroServiceFee395Tests {
 
     /**
      * 重开 8000 后：门票综合服务费归属的娱乐平台公司 2013-09 收入「单一酒吧门票综合服务费」仍 5000，执行当月另一条 3000 写「所属 2013 年 9 月」；
-     * 酒吧经营主体执行当月成本 expense_ticket_service_fee_retro 3000。
+     * 酒吧经营主体执行当月成本 expense_ticket_service_fee_retro 3000。第十八批 DU 段第 517 条（附一类比追-124、追-61；JDU-06）：执行当月再跨月退一张——
+     * 计费月收入仍 5000，执行当月另一条退票调整 −2500 写所属月；酒吧经营主体执行当月成本单列退票调整 −2500，追溯项 3000＋冲回 −1500＝1500。
      */
     @Test
     void entityIncomeAndProfitRetroLines() throws Exception {
@@ -763,7 +775,7 @@ class SettlementConfigRetroServiceFee395Tests {
         jdbc.update("INSERT INTO revenue_stream_attribution (id, project_id, revenue_stream, management_entity_id, beneficiary_kind, status, updated_by,"
                 + " updated_at) VALUES (?, ?, 'ticket_service_fee', ?, 'entity', 'active', 'tester', now())", "rsa_sv395_" + f.s, f.project, platformCo);
         jdbc.update("UPDATE merchants SET business_entity_id = ? WHERE id = ?", barCo, bar);
-        sell(2, 100_000L, sold(10, 12));
+        List<String> t = sell(2, 100_000L, sold(10, 12));
         postMonth();
         approved(switchTo(800, null, null, EFFECTIVE), FROM, null);
         YearMonth exec = fees.businessMonth(f.project, bar, Instant.now());
@@ -773,6 +785,15 @@ class SettlementConfigRetroServiceFee395Tests {
         assertThat(income(platformCo, exec)).contains("ticket|3000|单一酒吧门票综合服务费追溯调整（所属 2013 年 9 月）");
         assertThat(profits.profit(barCo, exec, exec).costItems()).extracting(c -> c.costType() + "|" + c.amountCent())
                 .contains("expense_ticket_service_fee_retro|3000");
+
+        refundOk(t.get(0));
+
+        assertThat(income(platformCo, SOLD)).contains("ticket|5000|单一酒吧门票综合服务费");
+        assertThat(income(platformCo, exec)).contains("ticket|-2500|单一酒吧门票综合服务费退票调整（所属 2013 年 9 月）",
+                "ticket|-1500|单一酒吧门票综合服务费追溯冲回（所属 2013 年 9 月）");
+        assertThat(profits.profit(barCo, exec, exec).costItems()).extracting(c -> c.costType() + "|" + c.amountCent())
+                .contains("expense_ticket_service_fee_refund_adjust|-2500", "expense_ticket_service_fee_retro|1500")
+                .noneMatch(c -> c.startsWith("expense_ticket_service_fee|"));
     }
 
     // ================= SVC-R8 开票 =================
@@ -1141,13 +1162,21 @@ class SettlementConfigRetroServiceFee395Tests {
         throw new AssertionError("综合账单没有「" + namePrefix + "」开头的行：" + lines);
     }
 
-    /** 计费月、执行月各自的服务费合计（barTotal），再接执行月的追溯改计各行「所属月|是否退票冲回|金额」（barRetroLines）。 */
+    /**
+     * 计费月、执行月各自的服务费合计（barTotal），再接执行月分红单上的改计各行「说明|金额」（DividendRepository.listSingleBarServiceFeeRetro，即 barRetroLines
+     * 按（所属月、种类）各一行；第十八批 DU 段第 517 条起种类为退票调整、追溯、追溯冲回）。
+     */
     private List<String> carried(YearMonth billing, YearMonth exec) {
         List<String> out = new ArrayList<>();
         out.add(String.valueOf(fees.barTotal(bar, billing.atDay(1), billing.atEndOfMonth())));
         out.add(String.valueOf(fees.barTotal(bar, exec.atDay(1), exec.atEndOfMonth())));
-        fees.barRetroLines(bar, exec.atDay(1), exec.atEndOfMonth()).forEach(l -> out.add(l.billingMonth() + "|" + l.reversal() + "|" + l.amountCent()));
+        dividends.listSingleBarServiceFeeRetro(bar, exec.atDay(1), exec.atEndOfMonth()).forEach(l -> out.add(l.note() + "|" + l.amountCent()));
         return out;
+    }
+
+    /** 计费月 2013-09 的一行改计「说明|金额」。 */
+    private static String line(String kind, long cent) {
+        return "门票综合服务费" + kind + "（所属 2013 年 9 月）|" + cent;
     }
 
     /** 在执行当月（现在所属该酒吧营业日的月）1 日中午卖票，并把那天标最终（1 日就是建档当天时执行前要查）；返回该月。 */

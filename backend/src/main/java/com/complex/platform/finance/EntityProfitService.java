@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.dividend.DividendRepository;
@@ -285,11 +285,12 @@ public class EntityProfitService {
     private void barCost(String merchantId, LocalDate first, LocalDate last, List<String> months, Map<String, Long> cost) {
         storeCost(merchantId, first, last, months, List.copyOf(DividendService.EXPENSE_TYPES), cost);
         cost.merge("expense_ticket_service_fee", dividends.sumSingleBarServiceFeeCent(merchantId, first, last), Math::addExact);
-        // 第十八批 DH 段第 395 条 SVC-R7：门票综合服务费追溯改计到本期的部分单列（追-59、追-124）。
-        long serviceFeeRetro = dividends.listSingleBarServiceFeeRetro(merchantId, first, last).stream()
-                .mapToLong(com.complex.platform.dividend.DividendRepository.ServiceFeeRetroLine::amountCent).sum();
-        if (serviceFeeRetro != 0L) {
-            cost.merge("expense_ticket_service_fee_retro", serviceFeeRetro, Math::addExact);
+        // 第十八批 DH 段第 395 条 SVC-R7：门票综合服务费追溯改计到本期的部分单列（追-59、追-124）；第十八批 DU 段第 517 条（JDU-06，附一类比追-61「单列一行」）：
+        //   跨月退票改计到本期的原锁定费部分另单列一项（合计为 0 的分项随后不列）；第 513 条（JDU-19）：渠道晚到的单落进已过账月份、改计到本期的部分另单列一项。
+        for (var line : dividends.listSingleBarServiceFeeRetro(merchantId, first, last)) {
+            cost.merge("refund".equals(line.kind()) ? "expense_ticket_service_fee_refund_adjust"
+                    : "late".equals(line.kind()) ? "expense_ticket_service_fee_late_arrival" : "expense_ticket_service_fee_retro", line.amountCent(),
+                    Math::addExact);
         }
         // 第十八批 DH 段第 395 条 EC-R10 六（EC-Q5a-8「和酒吧那本一致」）：费用台账里转坏账加回、撤销减回的人工行从「费用·人工」挪到单列一行，同月同额。
         long badDebt = sum("SELECT COALESCE(SUM(amount_cent), 0) FROM merchant_expense_entries WHERE merchant_id = ? AND period BETWEEN ? AND ?"

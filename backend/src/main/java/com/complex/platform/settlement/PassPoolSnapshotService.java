@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.ticketing.InternalSettlementPriceResolver;
@@ -37,28 +37,36 @@ public class PassPoolSnapshotService {
     private final RouteFeeShares routeFeeShares;
     private final InternalSettlementPriceResolver priceResolver;
     private final DistributionSchemeService schemes;
+    private final ConfigVersionAt versionAt;
 
     public PassPoolSnapshotService(NamedParameterJdbcTemplate jdbc, JdbcSettlementBillRepository bills,
                                    RouteFeeShares routeFeeShares, InternalSettlementPriceResolver priceResolver,
-                                   DistributionSchemeService schemes) {
+                                   DistributionSchemeService schemes, ConfigVersionAt versionAt) {
         this.jdbc = jdbc;
         this.bills = bills;
         this.routeFeeShares = routeFeeShares;
         this.priceResolver = priceResolver;
         this.schemes = schemes;
+        this.versionAt = versionAt;
     }
 
+    /**
+     * 第十八批 DU 段第 513 条 513-R1（18DU 控制席判定第 513 条第 2、3 点；JDU-18～JDU-20）：美团、抖音回流带客人付款时刻的单，分账方案、池里的门票综合服务费、
+     * 赠送权益预估成本（按件计的取那一刻的内部结算价）都按那一刻生效的版本；没带的按收到。
+     */
     @EventListener
     public void onIssued(TicketRewardFacts.Issued fact) {
         Map<String, Object> order = jdbc.queryForList("""
-                SELECT project_id, bar_id, ticket_type_id, paid_at FROM ticket_orders WHERE id = :id
+                SELECT project_id, bar_id, ticket_type_id, paid_at, customer_paid_at FROM ticket_orders WHERE id = :id
                 """, new MapSqlParameterSource("id", fact.orderId())).stream().findFirst().orElse(null);
         if (order == null || order.get("bar_id") != null) {
             return; // 单一酒吧门票按 FS-013 售出月逐票计费，不进通票池。
         }
         String project = (String) order.get("project_id");
         String ticketType = (String) order.get("ticket_type_id");
-        Instant soldAt = order.get("paid_at") == null ? Instant.now() : ((Timestamp) order.get("paid_at")).toInstant();
+        Instant customerPaidAt = order.get("customer_paid_at") == null ? null : ((Timestamp) order.get("customer_paid_at")).toInstant();
+        Instant soldAt = customerPaidAt != null ? customerPaidAt
+                : order.get("paid_at") == null ? Instant.now() : ((Timestamp) order.get("paid_at")).toInstant();
         String version = null;
         for (Map<String, Object> ticket : jdbc.queryForList(
                 "SELECT id, num_people, total_times FROM ticket_instances WHERE order_id = :id ORDER BY seq_in_order, id",
@@ -96,11 +104,15 @@ public class PassPoolSnapshotService {
             // 销售渠道费按本单付款时固化的配置（官方渠道与无固化行＝不扣），与月结、到期同一版。
             JdbcSettlementBillRepository.ChannelFeeConfig salesFee = bills.findOrderSalesChannelFee(fact.orderId());
             long salesChannelFee = salesChannelFeeOf(salesFee, barAlloc, ticketAlloc);
-            var giftCfg = bills.findPassGiftCostConfig(project, ticketType);
-            long giftCost = "by_item".equals(giftCfg.predeductMode())
-                    ? priceResolver.byItemGiftCostCent(ticketType)
-                    : (giftCfg.ticketGiftAmountCent() == null ? 0L : giftCfg.ticketGiftAmountCent());
-            var serviceFee = bills.findComprehensiveServiceFee(project, null, ticketType);
+            var giftCfg = customerPaidAt == null ? bills.findPassGiftCostConfig(project, ticketType)
+                    : versionAt.passGiftCost(project, ticketType, customerPaidAt);
+            long giftCost = !"by_item".equals(giftCfg.predeductMode())
+                    ? (giftCfg.ticketGiftAmountCent() == null ? 0L : giftCfg.ticketGiftAmountCent())
+                    : customerPaidAt == null ? priceResolver.byItemGiftCostCent(ticketType)
+                    : priceResolver.byItemGiftCostCent(ticketType, b -> (long) b.quantity() * Math.max(1, b.numPeople()) * Math.max(1, b.totalTimes()),
+                            code -> versionAt.catalogPrice(code, customerPaidAt));
+            var serviceFee = customerPaidAt == null ? bills.findComprehensiveServiceFee(project, null, ticketType)
+                    : versionAt.serviceFee(project, null, ticketType, customerPaidAt);
             long serviceFeeCent = ComprehensiveServiceFee.perTicketCent(serviceFee, barGross, 1);
             int inserted = jdbc.update("""
                     INSERT INTO pass_pool_snapshots (ticket_instance_id, order_id, project_id, ticket_type_id, slots, visits,

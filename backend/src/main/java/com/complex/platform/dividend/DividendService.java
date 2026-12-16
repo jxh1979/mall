@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
@@ -916,15 +916,19 @@ public class DividendService {
             expense += ticketServiceFee;
             long retroIncluded = repository.sumSingleBarServiceFeeRetroIncludedCent(merchantId, period.start(), period.end());
             addLine(lines, statementId, merchantId, seq, "expense_ticket_service_fee", -ticketServiceFee,
-                    "单一酒吧门票综合服务费（计费月＝售出月，整张退款成功剔除后按月封顶；计费月 "
+                    "单一酒吧门票综合服务费（计费月＝售出月，同月整张退款剔除后按月封顶，跨月退票在退票当月单列退票调整；计费月 "
                             + String.join("、", period.months())
                             + (retroIncluded != 0L ? "；其中追溯 " + (retroIncluded < 0L ? "-" : "")
                                     + com.complex.platform.settlement.RetroText.money(retroIncluded) : "") + "）", now);
         }
         // 第十八批 DH 段第 395 条 SVC-R7（追-59、追-114、追-115、追-124）：追溯差额计执行当月、退票里的追溯部分计退票当月，各单列一行写所属月；负数照加回。
-        for (DividendRepository.ServiceFeeRetroLine retroLine : repository.listSingleBarServiceFeeRetro(merchantId, period.start(), period.end())) {
-            expense += retroLine.amountCent();
-            addLine(lines, statementId, merchantId, seq, "expense_ticket_service_fee", -retroLine.amountCent(), retroLine.note(), now);
+        //   第十八批 DU 段第 517 条（BSM:755；附一类比追-124、追-61；JDU-05、JDU-07）：跨月退票的原锁定费部分计退票当月、单列「门票综合服务费退票调整（所属…）」；
+        //   方案没选门票域的与基数同一道闸，追溯行与退票调整行都不计。
+        if (plan.revenueDomains().contains("ticket")) {
+            for (DividendRepository.ServiceFeeRetroLine retroLine : repository.listSingleBarServiceFeeRetro(merchantId, period.start(), period.end())) {
+                expense += retroLine.amountCent();
+                addLine(lines, statementId, merchantId, seq, "expense_ticket_service_fee", -retroLine.amountCent(), retroLine.note(), now);
+            }
         }
 
         // 210-R3（BSM:1774「……以及该期间的各项税费（含增值税、所得税及其他应由该主体承担的税费）」；BSM:1801「连接税务处理，拿到这期的各项税费，

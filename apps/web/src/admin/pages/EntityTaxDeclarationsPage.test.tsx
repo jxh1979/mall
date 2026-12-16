@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -430,6 +430,51 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
       + "门票追溯调整（支付通路费，通票分账，所属 2026 年 10 月））");
     expect(table).toContain("成本：工资单税前应发1,000.00");
     expect(table).not.toContain("null");
+  });
+
+  // 第十八批 DU 段第 517 条（JDU-06：附一类比追-61「单列一行写来自哪几个月」；规矩 19）：酒吧经营主体跨月退票的门票综合服务费调整在利润页单列一项，
+  // 按成本项键显示中文名，不露英文键。
+  it("酒吧经营主体的门票综合服务费退票调整单列一项显示中文名", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("entity-tax-filter-entity").textContent).toContain("甲酒吧公司"));
+    const fetchMock = vi.mocked(globalThis.fetch);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => String(input).includes("/finance/entity-taxes/profits")
+      ? Promise.resolve(text({ revenue_cent: 0, revenue_items: [], cost_cent: 500000,
+        cost_items: [{ cost_type: "expense_ticket_service_fee", amount_cent: 750000, note: null },
+          { cost_type: "expense_ticket_service_fee_refund_adjust", amount_cent: -250000, note: null }], profit_cent: -500000, basis: "dividend" }))
+      : base(input, init));
+    fireEvent.click(screen.getByTestId("entity-tax-tab-profits"));
+    await waitFor(() => expect(screen.getByTestId("entity-tax-profit-entity").textContent).toContain("甲酒吧公司"));
+    fireEvent.change(screen.getByTestId("entity-tax-profit-entity"), { target: { value: "be_1" } });
+    fireEvent.change(screen.getByTestId("entity-tax-profit-start"), { target: { value: "2026-12" } });
+    fireEvent.change(screen.getByTestId("entity-tax-profit-end"), { target: { value: "2026-12" } });
+
+    await waitFor(() => expect(screen.getByTestId("entity-tax-profit-table").textContent).toContain("成本：费用·门票综合服务费（单店门票）7,500.00"));
+    const table = screen.getByTestId("entity-tax-profit-table").textContent ?? "";
+    expect(table).toContain("成本：费用·门票综合服务费退票调整（单店门票）-2,500.00");
+    expect(table).not.toContain("expense_ticket_service_fee_refund_adjust");
+  });
+
+  // 第十八批 DU 段第 513 条 513-R1（18DU 控制席判定第 513 条第 4 点；JDU-19：附一类比追-61「单列一行写来自哪几个月」；规矩 19）：美团、抖音晚到的单落进
+  // 已过账月份，改计的门票综合服务费在利润页按收到那个月单列一项，按成本项键显示中文名，不露英文键。
+  it("酒吧经营主体的门票综合服务费渠道晚到补收单列一项显示中文名", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("entity-tax-filter-entity").textContent).toContain("甲酒吧公司"));
+    const fetchMock = vi.mocked(globalThis.fetch);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => String(input).includes("/finance/entity-taxes/profits")
+      ? Promise.resolve(text({ revenue_cent: 0, revenue_items: [], cost_cent: 250000,
+        cost_items: [{ cost_type: "expense_ticket_service_fee_late_arrival", amount_cent: 250000, note: null }], profit_cent: -250000, basis: "dividend" }))
+      : base(input, init));
+    fireEvent.click(screen.getByTestId("entity-tax-tab-profits"));
+    await waitFor(() => expect(screen.getByTestId("entity-tax-profit-entity").textContent).toContain("甲酒吧公司"));
+    fireEvent.change(screen.getByTestId("entity-tax-profit-entity"), { target: { value: "be_1" } });
+    fireEvent.change(screen.getByTestId("entity-tax-profit-start"), { target: { value: "2026-12" } });
+    fireEvent.change(screen.getByTestId("entity-tax-profit-end"), { target: { value: "2026-12" } });
+
+    await waitFor(() => expect(screen.getByTestId("entity-tax-profit-table").textContent).toContain("成本：费用·门票综合服务费渠道晚到补收（单店门票）2,500.00"));
+    expect(screen.getByTestId("entity-tax-profit-table").textContent).not.toContain("expense_ticket_service_fee_late_arrival");
   });
 
   // 第十八批 DS 段第 625 条 625-R1（看-15「税率不允许不填，必须填」；JDS-11；规矩 19）。

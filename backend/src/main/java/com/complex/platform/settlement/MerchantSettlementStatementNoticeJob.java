@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.finance.FinanceService;
 import com.complex.platform.merchantbilling.MerchantAmountChangeNotifier;
@@ -23,6 +23,10 @@ import org.springframework.stereotype.Component;
  * 该酒吧本期赠饮应付净额只写进本期一条门票分销出账短信的原因里（同一酒吧同期有几条门票分销往来时取最先出账、编号最小的那条；追收不带）。
  * 第十八批 DH 段第 395 条 E1-R14（追-44）：冲正链根行在追溯台账登记的往来不逐笔发（追溯的钱由执行当天那一条汇总通知），也不当带赠饮的那条、
  * 赠饮净额不含追溯行。
+ * 第十八批 DU 段第 518 条（JDU-12、JDU-13；附一类比追-44、追-116）：单店门票综合服务费账单写根行加冲正、重述链的净额（商户专区当时看到的待付数），净额 0 的不发；
+ * 退票应退（退票调整行的 refund_due_item_id）不逐笔发（退票当天那一条调整短信已写，见 SingleBarServiceFeeService#onRefunded）。
+ * 第十八批 DU 段第 513 条（JDU-21）：渠道晚到的单另挂的补收或作废重开那张（调整行的 supplement_item_id）同样不逐笔发（收到当天那一条调整短信已写，
+ * 见 SingleBarServiceFeeLateArrival）；追溯挂的那张本就按追溯台账不发。
  * 逻辑在可直调的 {@link #notifyVisibleStatements(Instant)}；@Scheduled 薄包装，默认关，prod 开（每日一轮）。
  */
 @Component
@@ -56,7 +60,7 @@ public class MerchantSettlementStatementNoticeJob {
         }
         var rows = jdbc.query("""
                 SELECT s.ar_ap_item_id, s.project_id, s.counterparty_id, s.route, s.objection_deadline, s.billing_period_start,
-                       i.amount_cent, i.direction,
+                       n.amount_cent, i.direction,
                        s.ar_ap_item_id = (SELECT x.ar_ap_item_id FROM internal_payable_schedules x
                                            WHERE x.route = 'ticket_distribution' AND x.counterparty_id = s.counterparty_id
                                              AND x.billing_period_start = s.billing_period_start
@@ -66,9 +70,17 @@ public class MerchantSettlementStatementNoticeJob {
                   FROM internal_payable_schedules s
                   JOIN ar_ap_items i ON i.id = s.ar_ap_item_id
                   JOIN merchants m ON m.id = s.counterparty_id
+                  CROSS JOIN LATERAL (SELECT CASE WHEN i.source_type <> 'single_bar_service_fee' THEN i.amount_cent
+                                             ELSE (WITH RECURSIVE down(id) AS (
+                                                       SELECT i.id
+                                                       UNION ALL
+                                                       SELECT c.id FROM ar_ap_items c JOIN down ON c.origin_item_id = down.id)
+                                                   SELECT SUM(x.amount_cent) FROM ar_ap_items x JOIN down USING (id)) END AS amount_cent) n
                  WHERE s.visible_at <= ?
                    AND NOT EXISTS (SELECT 1 FROM notification_send_log l WHERE l.request_id = 'mamt:settlement_statement:' || s.ar_ap_item_id)
-                   AND NOT (i.source_type = 'single_bar_service_fee' AND i.origin_item_id IS NOT NULL)
+                   AND NOT (i.source_type = 'single_bar_service_fee' AND (i.origin_item_id IS NOT NULL OR n.amount_cent = 0
+                            OR EXISTS (SELECT 1 FROM single_bar_service_fee_adjustments a
+                                        WHERE i.id IN (a.refund_due_item_id, a.supplement_item_id))))
                    AND NOT EXISTS (WITH RECURSIVE up(id, origin_id) AS (
                                        SELECT i.id, i.origin_item_id
                                        UNION ALL
