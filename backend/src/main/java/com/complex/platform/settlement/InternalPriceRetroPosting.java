@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.InternalPriceRetroRecalculator.AMUSEMENT;
 import static com.complex.platform.settlement.InternalPriceRetroRecalculator.COMPENSATION;
@@ -154,7 +154,7 @@ public class InternalPriceRetroPosting {
                 LocalDate execDay = businessDays.merchantBusinessDate(first.projectId(), first.merchantId(), exec.executedAt());
                 ledger.post(exec, new RetroLedger.Entry(exec.applicationId(), kind.moneyKind(), -sum, "entity", key.get(0), null,
                         first.projectId(), first.projectId(), DOMAIN_SOURCE, citySourceId(exec.applicationId(), key.get(0), pay),
-                        months(group, facts), YearMonth.from(execDay).toString(), null, "通票餐饮零售代付", null, null,
+                        months(group, facts), YearMonth.from(execDay).toString(), null, "通票指定店代付", null, null,
                         first.payerEntityId()));
             });
         });
@@ -210,6 +210,15 @@ public class InternalPriceRetroPosting {
                 if (EXCLUSIVE.equals(type) && rs.getObject("share") != null && TicketDistributionSettlementService.CITY_COMPANY_FORMATS.contains(format)) {
                     LocalDate day = businessDays.merchantBusinessDate(project, merchant, rs.getTimestamp("at").toInstant());
                     company = cityCompany(project, format, day, strict);
+                    bearer = company;
+                }
+                // 第十八批 DT 段第 525 条 525-R1（追-157「照原单」；规矩 18；ENUM:32；BSM:751；18DT 控制席判定 JDT-08）：「其他」有价指定店套餐的差额由原单那家
+                //   主管公司（核销那一刻记在事实上，与原月份额行受益主体同源）承担、还娱乐平台公司的垫付；主管公司就是娱乐平台公司的照旧它自己出、不挂代付层；
+                //   没有主管公司的照旧娱乐平台公司出（月结过账已由归属主体未定 409 拦下）。
+                String supervising = EXCLUSIVE.equals(type) ? rs.getString("supervising") : null;
+                if (EXCLUSIVE.equals(type) && rs.getObject("share") != null && TicketDistributionSettlementService.FORMAT_OTHER.equals(format)
+                        && supervising != null && !supervising.equals(payer)) {
+                    company = supervising;
                     bearer = company;
                 }
             }
@@ -396,7 +405,7 @@ public class InternalPriceRetroPosting {
         return out;
     }
 
-    /** 列名统一：id、merchant、project_id、payer、merchant_type、share、at、redeemed、paid_day。 */
+    /** 列名统一：id、merchant、project_id、payer、merchant_type、share、at、redeemed、paid_day（指定店套餐另有 supervising：「其他」的主管公司，525-R1）。 */
     private static final Map<String, String> FACT_SQL = Map.of(
             DRINK, """
                     SELECT v.id, a.counterparty_id AS merchant, m.project_id, NULL AS payer, m.merchant_type, NULL::bigint AS share,
@@ -409,6 +418,7 @@ public class InternalPriceRetroPosting {
                     """,
             EXCLUSIVE, """
                     SELECT v.id, st.exclusive_merchant_id AS merchant, m.project_id, NULL AS payer, m.merchant_type, st.domain_share_cent AS share,
+                           COALESCE(st.beneficiary_entity_id, m.supervising_company_id) AS supervising,
                            COALESCE(st.business_at, st.created_at) AS at, TRUE AS redeemed, NULL::date AS paid_day
                       FROM ticket_verifications v
                       JOIN settlement_transactions st ON st.transaction_no = 'ST-VS-' || v.id

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.dividend.DividendRepository;
@@ -175,11 +175,13 @@ public class EntityProfitService {
         //   第十八批 DQ 段第 711 条（JDQ2-23；追-61、规矩 19）：并入了冲减的，说明写「含跨月撤销追回（所属原月）」，同赠送权益兑付。
         Set<String> channelOriginals = new TreeSet<>();
         for (YearMonth m = start; !m.isAfter(end); m = m.plusMonths(1)) {
-            incomes.recoveryDiffs(m).forEach((bill, diffs) -> jdbc.query("SELECT s.business_format, to_char(b.period_start, 'YYYY-MM') AS original"
+            // 第十八批 DT 段 504-R1：「其他」按主管公司分行，键带主管公司（同收入 a2）。
+            incomes.recoveryDiffs(m).forEach((bill, diffs) -> jdbc.query("SELECT s.business_format || CASE WHEN s.business_format = 'other'"
+                            + " THEN '|' || COALESCE(s.beneficiary_entity_id, '') ELSE '' END AS k, to_char(b.period_start, 'YYYY-MM') AS original"
                             + " FROM settlement_bill_format_shares s JOIN settlement_bills b ON b.id = s.bill_id WHERE s.bill_id = ?"
                             + " AND s.beneficiary_kind = 'entity' AND s.beneficiary_entity_id = ?",
                     rs -> {
-                        long diff = diffs.getOrDefault("channel:" + rs.getString("business_format"), 0L);
+                        long diff = diffs.getOrDefault("channel:" + rs.getString("k"), 0L);
                         cost.merge("channel_fee", diff, Math::addExact);
                         if (diff != 0L) channelOriginals.add(rs.getString("original"));
                     }, bill, entityId));

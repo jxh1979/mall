@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -26,6 +26,8 @@ import { PoolOverflowApply, poolOverflowOf, type PoolOverflowTarget } from "./re
 // 第十八批 CY 段第 454 条 454-R3（BSM:569「一次性存档超过后台配置条数的，或整店、整类存档的，须经审批后执行」）：页尾「批量存档」块
 // （BatchArchivePanel）另走批量存档与条数上限接口；查阅与恢复仍不另设接口。
 // 收尾复核 F2（d8-cy.json 454-R3 plan②「成功后刷新该页」；BSM:569）：批量存档当场存档或执行后重读本页已存档表。
+// 第十八批 DT 段第 721 条（规矩 65「该域公司的人能只读查看本域商户的全部员工」；规矩 36；18DT 控制席判定第 2 点「对只读行不显示或变灰写操作按钮」）：
+// 员工档案里域公司只读看得到的行（read_only）「恢复」变灰、标「只读（本域商户员工）」，同员工档案页。
 
 type Row = Record<string, unknown> & { id: string };
 
@@ -269,8 +271,10 @@ export function ArchivedContentPage({ api, user, setActionResult, setGlobalError
                     <td>{text(row.archiveReason) || "—"}</td>
                     <td>
                       <PermissionButton permissionsState={effectivePermissions} permissions={category?.restore ?? []}
-                        {...pricingGate(categoryKey === "price-rules" ? pricingScope : null, text(row.barId), restoringId === row.id)}
+                        {...(row.readOnly ? { disabled: true }
+                          : pricingGate(categoryKey === "price-rules" ? pricingScope : null, text(row.barId), restoringId === row.id))}
                         onClick={() => void restore(row)} data-testid={`archived-content-restore-${row.id}`}>恢复</PermissionButton>
+                      {row.readOnly ? <span data-testid={`archived-content-read-only-${row.id}`}>只读（本域商户员工）</span> : null}
                     </td>
                   </tr>
                 ))}

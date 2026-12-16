@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -20,6 +20,8 @@ type StaffProfileRow = {
   phone?: string | null;
   archivedAt?: string | null;
   deleteStatus?: string;
+  // 第 721 条（规矩 65、规矩 36）：只因本公司是该员工所属商户业态的域公司才看得到的行，只读——除审批待审注册外不出写操作。
+  readOnly?: boolean;
 };
 
 // CG-07 派驻记录（staff_dispatch_records）：员工、所属主体（登记时取自员工档案）、派驻酒吧、派驻起止时间。
@@ -303,7 +305,7 @@ export function StaffProfilesPage({ api, user, setActionResult, setGlobalError, 
                   <td>{formatBusinessStatus(row.registrationStatus)}</td>
                   <td>
                     <select aria-label={"员工状态-" + row.id} value={row.employmentStatus ?? "pending_entry"}
-                      disabled={submittingId === row.id || !canManage}
+                      disabled={submittingId === row.id || !canManage || row.readOnly}
                       onChange={(event) => void changeEmployment(row, event.target.value)}>
                       {Object.entries(EMPLOYMENT).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
@@ -323,15 +325,16 @@ export function StaffProfilesPage({ api, user, setActionResult, setGlobalError, 
                       </div>) : "—"}
                   </td> : null}
                   <td>
-                    {row.userId ? <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE}
+                    {row.readOnly ? <span data-testid={`staff-profile-read-only-${row.id}`}>只读（本域商户员工）</span> : null}
+                    {row.userId && !row.readOnly ? <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE}
                       data-testid={`staff-profile-handover-${row.id}`} disabled={!!submittingId || handoverLoading}
                       onClick={() => void openHandover(row)}>生效与业务交接</PermissionButton> : null}
-                    <PermissionButton permissionsState={effectivePermissions} permissions={["staff.profile.submit"]}
+                    {row.readOnly ? null : <PermissionButton permissionsState={effectivePermissions} permissions={["staff.profile.submit"]}
                       data-testid={`staff-profile-${row.archivedAt ? "unarchive" : "archive"}-${row.id}`}
                       disabled={submittingId === row.id} onClick={() => void changeArchive(row, row.archivedAt ? "unarchive" : "archive")}>
                       {row.archivedAt ? "恢复档案" : "存档"}
-                    </PermissionButton>
-                    {row.archivedAt && row.deleteStatus !== "pending" ? <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE}
+                    </PermissionButton>}
+                    {row.archivedAt && row.deleteStatus !== "pending" && !row.readOnly ? <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE}
                       data-testid={`staff-profile-delete-request-${row.id}`} disabled={submittingId === row.id}
                       onClick={() => void changeArchive(row, "delete-request")}>{isMaster ? "直接删除" : "申请删除"}</PermissionButton> : null}
                     {row.deleteStatus === "pending" ? isMaster ? <PermissionButton permissionsState={effectivePermissions} permissions={["staff.profile.approve"]}
@@ -341,7 +344,7 @@ export function StaffProfilesPage({ api, user, setActionResult, setGlobalError, 
                       <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`staff-registration-approve-${row.id}`} disabled={submittingId === row.id} onClick={() => void reviewRegistration(row, "approve")}>批准注册</PermissionButton>
                       <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`staff-registration-reject-${row.id}`} disabled={submittingId === row.id} onClick={() => void reviewRegistration(row, "reject")}>驳回注册</PermissionButton>
                     </> : null}
-                    <PermissionButton
+                    {row.readOnly ? null : <PermissionButton
                       permissionsState={effectivePermissions}
                       permissions={MANAGE}
                       data-testid={`staff-profile-toggle-sales-${row.id}`}
@@ -349,7 +352,7 @@ export function StaffProfilesPage({ api, user, setActionResult, setGlobalError, 
                       onClick={() => void toggleSalesPosition(row)}
                     >
                       {row.salesPosition ? "取消销售岗" : "设为销售岗"}
-                    </PermissionButton>
+                    </PermissionButton>}
                   </td>
                 </tr>
               ))}

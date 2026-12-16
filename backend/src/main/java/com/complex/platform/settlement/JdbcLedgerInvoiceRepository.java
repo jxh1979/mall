@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -23,7 +23,7 @@ public class JdbcLedgerInvoiceRepository {
      * 第十八批 DH 段第 395 条 E1-R13 一（追-62「收到多少进清单多少」、追-160、改-6）：追溯补退另起一组 rta，不与原组相加减。按（申请、来源、往来对方、
      * 我方主体、业态、账本商户）成组——两家公司各自决定的补偿分开成组、购方定得出；只取对方开给我们的一侧（base_side='pay'），应开额＝已收：
      * 差额行已付为正、冲回行已收回为负；期间＝最早一行的会计月（执行月）。冲正来源归回原名（ticket_distribution_recovery→ticket_distribution、
-     * compensation_fulfillment_recovery→compensation_fulfillment），差额与冲回同组相抵。单店门票综合服务费（服务费组按已收口径自开）、通票餐饮零售代付
+     * compensation_fulfillment_recovery→compensation_fulfillment），差额与冲回同组相抵。单店门票综合服务费（服务费组按已收口径自开）、通票指定店代付
      * （代垫款不开票）不进；第十八批 DN 段第 505 条 505-R2（追-160「差额等原单一起」）起游乐域内结算与内部价券进，购方＝追溯台账的我方主体（原单出钱的公司）。比 {@link #GROUPS_SQL} 多 retro_source、business_format、original_months
      * 三列，供 {@link LedgerInvoiceService} 定收入类型、购方与票面摘要。
      */

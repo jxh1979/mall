@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AuthorizationService;
@@ -13,6 +13,7 @@ import com.complex.platform.evidence.EvidenceAttachmentValidator;
 import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
 import com.complex.platform.governance.review.SupervisorReviewEvaluateRequest;
 import com.complex.platform.governance.review.SupervisorReviewService;
+import com.complex.platform.ticketing.TicketDomainCompanyPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -55,12 +56,13 @@ public class TicketRewardConfigService {
     private final AuditEventService audit;
     private final EvidenceEventRepository evidence;
     private final EvidenceAttachmentValidator attachments;
+    private final TicketDomainCompanyPort merchantDomains;
 
     public TicketRewardConfigService(JdbcTemplate jdbc, ObjectMapper json, AuthorizationService auth,
             SupervisorReviewService reviews, IdempotencyService idempotency, AuditEventService audit,
-            EvidenceEventRepository evidence, EvidenceAttachmentValidator attachments) {
+            EvidenceEventRepository evidence, EvidenceAttachmentValidator attachments, TicketDomainCompanyPort merchantDomains) {
         this.jdbc=jdbc; this.json=json; this.auth=auth; this.reviews=reviews;
-        this.idempotency=idempotency; this.audit=audit; this.evidence=evidence; this.attachments=attachments;
+        this.idempotency=idempotency; this.audit=audit; this.evidence=evidence; this.attachments=attachments; this.merchantDomains=merchantDomains;
     }
 
     public List<TicketRewardConfig> list(String projectId) {
@@ -217,6 +219,9 @@ public class TicketRewardConfigService {
             if(count==null || count!=1) throw invalid("销售法律主体与酒吧已生效合同主体不一致");
         } else {
             if(!domainCompanies(r.ticketTypeId(),r.projectId()).contains(v.sellerEntityId())) throw invalid("公司票销售方须为本票权益对应的有效域主管公司，并已关联该综合体");
+            // 第 721 条（JDT-30；ENUM:32「城市项目公司不负责上述票务产品的定价、售票或收款」）：公司票销售方不能是城市项目公司；最终审批人范围不受此限。
+            if(jdbc.queryForObject("SELECT count(*) FROM business_entities WHERE id=? AND entity_role='project_company'",Integer.class,v.sellerEntityId())>0)
+                throw invalid("城市项目公司不负责售票，公司票销售方不能是城市项目公司");
         }
         if(v.attachmentIds()==null || v.attachmentIds().isEmpty()) throw invalid("须上传对应销售合同凭证");
         for(String attachmentId:v.attachmentIds()) {
@@ -241,33 +246,29 @@ public class TicketRewardConfigService {
         if(merchant==null)domainCompanies(parts[1],parts[0]);
     }
 
+    /**
+     * 第 721 条 721-R2（PGM:419 单一经营域归该域主管公司；ENUM:195「业态用于确定经营域、主管公司和域内结算规则」；JDT-26）：票种权益对应的各商户按业态取域主管公司
+     * （同 {@link TicketDomainCompanyPort#domainCompanyOfMerchant(String, String)}），不再取商户的运营主体；任一商户定不出即拦。
+     * JDT-23（PGM:659 商户可经审批在多个项目经营）：按票种所在综合体解析——城市项目公司与收入归属取该综合体的，「其他」档案主管公司不随项目变。
+     */
     private List<String> domainCompanies(String ticketType,String project) {
-        List<String> owners=jdbc.queryForList("""
-            SELECT DISTINCT COALESCE(b.operation_entity_id,m.business_entity_id)
+        List<String> merchants=jdbc.queryForList("""
+            SELECT DISTINCT COALESCE(tt.bar_id,e.merchant_id,venue.merchant_id)
             FROM ticket_type_entitlements t JOIN entitlement_templates e ON e.id=t.entitlement_template_id
             JOIN ticket_types tt ON tt.id=t.ticket_type_id
             LEFT JOIN projects venue ON venue.id=e.venue_id
-            LEFT JOIN merchants m ON m.id=COALESCE(tt.bar_id,e.merchant_id,venue.merchant_id)
-            LEFT JOIN LATERAL (SELECT operation_entity_id FROM business_entity_bindings
-              WHERE merchant_id=m.id AND status='active' AND effective_from<=CURRENT_DATE
-                AND (effective_to IS NULL OR effective_to>=CURRENT_DATE) ORDER BY created_at DESC LIMIT 1) b ON TRUE
             WHERE t.ticket_type_id=?
             """,String.class,ticketType);
-        if(owners.isEmpty() || owners.contains(null))throw invalid("票种权益尚未明确对应经营商户及域主管公司，须先补齐真实归属");
+        if(merchants.isEmpty() || merchants.contains(null))throw invalid("票种权益尚未明确对应经营商户及域主管公司，须先补齐真实归属");
+        List<String> owners=new java.util.ArrayList<>();
+        for(String merchant:merchants) {
+            String owner;
+            try {owner=merchantDomains.domainCompanyOfMerchant(merchant,project);}
+            catch(ApiException unresolved) {throw invalid("票种权益尚未明确对应经营商户及域主管公司，须先补齐真实归属："+unresolved.getMessage());}
+            if(!owners.contains(owner))owners.add(owner);
+        }
         for(String owner:owners)if(jdbc.queryForObject("SELECT count(*) FROM business_entities e JOIN business_entity_projects p ON p.business_entity_id=e.id WHERE e.id=? AND p.project_id=? AND e.status='active' AND e.entity_role IN ('management_company','project_company')",Integer.class,owner,project)!=1)throw invalid("票种域主管公司未有效关联该综合体");
         return owners;
-    }
-
-    /** 业态对应域主管公司：该业态在营商户当前有效绑定的经营主体（缺绑定取商户档案主体），且为在用的域主管公司。 */
-    private List<String> formatDomainCompanies(String format) {
-        return jdbc.queryForList("""
-            SELECT DISTINCT e.id FROM merchants m
-            LEFT JOIN LATERAL (SELECT operation_entity_id FROM business_entity_bindings
-              WHERE merchant_id=m.id AND status='active' AND effective_from<=CURRENT_DATE
-                AND (effective_to IS NULL OR effective_to>=CURRENT_DATE) ORDER BY created_at DESC LIMIT 1) b ON TRUE
-            JOIN business_entities e ON e.id=COALESCE(b.operation_entity_id,m.business_entity_id)
-            WHERE m.merchant_type=? AND m.status='active' AND e.status='active' AND e.entity_role='management_company'
-            """,String.class,format);
     }
 
     private void requireApproverScope(TicketRewardConfig.Request r) {
@@ -281,10 +282,14 @@ public class TicketRewardConfigService {
             throw invalid("商户级卡赠送比例的最终审批人须是发卡商户本商户有审批权的人");
         // 储值赠送比例：BSM L521 只要求经高敏权限审批，审批人资格由复核策略 ticket.reward.rule.approve 把关，不另限所属主体。
         if(BONUS_KINDS.contains(r.kind())) return;
-        // 成长值基础规则与等级参数由全国平台审批（会员与等级 PRD §4）；业态积分获取率由该业态对应域主管公司审批（DEC-R8-93）。
+        // 成长值基础规则与等级参数由全国平台审批（会员与等级 PRD §4）。
         boolean nationwide=Set.of("national","recovery_waiver","merchant_growth").contains(r.kind()) || LEVEL_KINDS.contains(r.kind());
+        // 第 721 条规矩 66（取代 DEC-R8-93「由对应域主管公司审批」半句，DEC-R8-93 其余各句不变）：业态积分获取率由全国积分结算中心——
+        // 当时生效的全国积分参数里的积分发行费收款主体（同 PointsSettlementCenter.entityId 的取法）——的人审批，批了全国生效。
         if("merchant_points".equals(r.kind())) {
-            if(!formatDomainCompanies(r.businessFormat()).contains(company))throw invalid("最终审批人须属于该商户业态对应的域主管公司");
+            String center=effectiveOptional("national",null,null,null,Instant.now()).map(c->c.values().receiverEntityId())
+                    .orElseThrow(()->invalid("全国积分参数尚未生效，业态积分获取率须由全国积分结算中心审批"));
+            if(!center.equals(company))throw invalid("业态积分获取率须由全国积分结算中心（当时生效的全国积分参数里的积分发行费收款主体）的人审批");
             return;
         }
         List<String> domains=nationwide?List.of():domainCompanies(r.ticketTypeId(),r.projectId());

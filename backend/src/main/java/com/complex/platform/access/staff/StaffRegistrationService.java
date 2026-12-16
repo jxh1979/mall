@@ -1,9 +1,10 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
+import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.staff.dto.StaffSelfRegistrationRequest;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyRepository;
@@ -12,9 +13,11 @@ import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.governance.BusinessEntityRecord;
 import com.complex.platform.governance.MerchantRecord;
 import com.complex.platform.governance.PlatformRepository;
+import com.complex.platform.ticketing.TicketDomainCompanyPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Predicate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -28,11 +31,13 @@ public class StaffRegistrationService {
     private final AccessRepository access;
     private final AuditEventService audit;
     private final IdempotencyService publicRequests;
+    private final TicketDomainCompanyPort domains;
     private static final Set<String> COMPANY_ROLES = Set.of("platform", "project_company", "management_company");
 
     public StaffRegistrationService(JdbcStaffRepository staff, PlatformRepository platform, AccessRepository access,
-            AuditEventService audit, IdempotencyRepository idempotency, ObjectMapper json) {
+            AuditEventService audit, IdempotencyRepository idempotency, ObjectMapper json, TicketDomainCompanyPort domains) {
         this.staff = staff;
+        this.domains = domains;
         this.platform = platform;
         this.access = access;
         this.audit = audit;
@@ -112,11 +117,49 @@ public class StaffRegistrationService {
                 .orElseGet(() -> requireText(actor.organizationId(), "所属公司"));
     }
 
-    String merchantApprovingCompany(String merchantId) {
+    /**
+     * 商户代交注册的员工所属经营主体，也是发薪主体（BSM:1501「由该员工所属经营主体依法代扣个人所得税并通过银行发放」；V445 列注释「工资单发放主体＝人员所属主体」）：
+     * 商户当前生效的运营主体，没有则取档案主体（main 无主体父链，V410 已删 parent_entity_id）。审批公司另按业态定（第 721 条，{@link #domainReader}），不改所属公司。
+     */
+    String merchantStaffCompany(String merchantId) {
         MerchantRecord merchant = requireMerchant(requireText(merchantId,"商户"));
         if ("self_operated".equals(merchant.cooperationForm())) throw ApiException.badRequest("COMPANY_SELF_REGISTRATION_REQUIRED", "自营商户员工须在私人手机自助注册");
-        // main 无主体父链（V410 已删 parent_entity_id，PGM-018/019 三角色多对多）：审批域公司＝商户当前生效的经营主体公司。
+        // 第 721 条（JDT-28，规矩 12；ENUM:195「选“其他”的商户，必须在商户档案里指定一家主管公司并说明理由」）：
+        // 档案没有主管公司就定不出由谁审批，提交即拦、不落注册单。
+        if ("other".equals(merchant.merchantType()) && trimToNull(merchant.supervisingCompanyId()) == null) {
+            throw ApiException.conflict("MERCHANT_SUPERVISING_COMPANY_MISSING",
+                    "业态为「其他」的商户未在商户档案指定主管公司，定不出由哪家公司审批员工注册：须先在商户档案指定主管公司");
+        }
         return companyChain(merchant).getFirst().id();
+    }
+
+    /**
+     * 第 721 条（BSM:1464「商户员工由商户代该员工提交注册申请，经对应域公司批准后账号生效——城市项目公司、娱乐平台公司或游乐公司，按该商户所属经营域确定」；
+     * 规矩 65〔JDT-25〕「该域公司的人能只读查看本域商户的全部员工」；JDT-29〔PGM:659 按项目隔离〕）：本人所属公司是员工所属商户业态对应的域公司
+     * （同 {@link TicketDomainCompanyPort#domainCompanyOfMerchant(String, String)}：酒吧娱乐平台公司、游乐游乐公司、演出传媒传媒公司、餐饮零售城市项目公司、「其他」档案主管公司；
+     * JDT-23：按员工登记项目〔注册单所填项目〕解析，商户在多个项目经营的，城市项目公司与收入归属取登记项目的，「其他」档案主管公司不随项目变），
+     * 且员工登记项目在入口权限码可触及的项目内（本人项目、可跨项目角色勾选的项目；最高权限不受限）。这一路只读看本域商户的全部员工（全部注册与在职状态），
+     * 另可审批其中商户代交的待审注册；不开放任何写口。商户账号不走这一路；全部项目可触及的、只凭可跨项目角色触及的，勾选项目里本就全部可办理，也不走这一路；
+     * 定不出域公司的商户不按域公司认，列表不因一家商户的配置缺失整页失败。
+     * ponytail: 逐商户查一次域公司（同一次判定内按商户与登记项目缓存），本人项目里商户上千家时改按项目批量解析。
+     */
+    Predicate<StaffProfileRecord> domainReader(AccessActor actor, AuthorizationService.ProjectReach reach) {
+        if (trimToNull(actor.merchantId()) != null || reach.platformAdmin() || !reach.ownBySource()) return profile -> false;
+        String company = actorCompany(actor);
+        Map<String, Boolean> byMerchant = new HashMap<>();
+        return profile -> profile.merchantId() != null && reach.covers(profile.projectId())
+                && byMerchant.computeIfAbsent(profile.merchantId() + "|" + profile.projectId(), key -> {
+                    try {
+                        return company.equals(domains.domainCompanyOfMerchant(profile.merchantId(), profile.projectId()));
+                    } catch (ApiException unresolved) {
+                        return false;
+                    }
+                });
+    }
+
+    /** 第 721 条（BSM:1464）：商户代交的注册，本人所属公司是该商户业态域公司的可审批（范围同 {@link #domainReader}）。 */
+    boolean approvesAsDomainCompany(AccessActor actor, AuthorizationService.ProjectReach reach, StaffProfileRecord profile) {
+        return "merchant_submitted".equals(profile.registrationSource()) && domainReader(actor, reach).test(profile);
     }
 
     private String projectOf(String companyId) {

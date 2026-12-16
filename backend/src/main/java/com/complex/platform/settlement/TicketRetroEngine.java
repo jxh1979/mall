@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
@@ -79,11 +79,14 @@ public class TicketRetroEngine {
     private final NamedParameterJdbcTemplate jdbc;
     private final BusinessDayResolver businessDays;
     private final JdbcSettlementBillRepository bills;
+    private final RevenueStreamAttributionRepository attribution;
 
-    public TicketRetroEngine(NamedParameterJdbcTemplate jdbc, BusinessDayResolver businessDays, JdbcSettlementBillRepository bills) {
+    public TicketRetroEngine(NamedParameterJdbcTemplate jdbc, BusinessDayResolver businessDays, JdbcSettlementBillRepository bills,
+                             RevenueStreamAttributionRepository attribution) {
         this.jdbc = jdbc;
         this.businessDays = businessDays;
         this.bills = bills;
+        this.attribution = attribution;
     }
 
     /** 某综合体某月的分账单：项目单、平台单任一有就算有（照 SettlementReversedConsumer 的认法；生产月结只出平台单）。 */
@@ -189,7 +192,8 @@ public class TicketRetroEngine {
     }
 
     /**
-     * 执行（或预览）事务里刚写完差额后按家写各家汇总（E1-R10 四，追-45）：各家、各公司实拿之差进 paid；三栏、超池（incentive_subsidy）与自收进 self；
+     * 执行（或预览）事务里刚写完差额后按家写各家汇总（E1-R10 四，追-45）：各家、各公司实拿之差进 paid；三栏、超池（incentive_subsidy）与自收进 self，
+     * 主管公司就是娱乐平台公司的「其他」已核销份额之差也进 self（第十八批 DT 段 504-R3，JDT-05）；
      * pending＝本轮目标增量 − paid − self（付了没入场、以后按登记比例分的那部分）：单店票挂该酒吧（pendingByBar：酒吧 → 该店单店票本轮
      * 没落到事实上的份），其余通票一笔「客人还没入场」。
      */
@@ -212,6 +216,14 @@ public class TicketRetroEngine {
                 long d = after.interEntity().getOrDefault(f, 0L) - before.interEntity().getOrDefault(f, 0L);
                 parties.add("paid", "entity", after.formatEntity().get(f), "inter_entity", d);
                 paid += d;
+                if (TicketDistributionSettlementService.selfOther(f, after.attributedEntityId())) {
+                    // 第十八批 DT 段 504-R3（18DT 控制席判定第 5 点「主管公司就是娱乐平台公司时份额照记在娱乐平台公司名下、不挂往来」，JDT-05；
+                    //   ENUM:32；追-45）：这份域间份额恒 0，客人已核销入场，净份额之差（incomeRest − costChannel）归娱乐平台公司自己，不落「客人还没入场」。
+                    long own = after.incomeRest().getOrDefault(f, 0L) - after.costChannel().getOrDefault(f, 0L)
+                            - before.incomeRest().getOrDefault(f, 0L) + before.costChannel().getOrDefault(f, 0L);
+                    parties.add("self", "entity", after.attributedEntityId(), "inter_entity", own);
+                    self += own;
+                }
             }
             long selfPooled = (after.deduction() - before.deduction()) + (after.undistributed() - before.undistributed())
                     + (after.residual() - before.residual());
@@ -273,16 +285,17 @@ public class TicketRetroEngine {
                 new MapSqlParameterSource().addValue("id", lineId).addValue("item", arApItemId));
     }
 
-    /** 冲回行所冲的：同申请、同类、同家（同业态）已过账、方向相反的差额行挂的往来。 */
+    /** 冲回行所冲的：同申请、同类、同家（同业态、同受益主体——第十八批 DT 段 504-R3，「其他」两家主管公司各冲各的）已过账、方向相反的差额行挂的往来。 */
     String reversedItem(RetroLine reversal) {
         return jdbc.queryForList("""
                 SELECT ar_ap_item_id FROM settlement_bill_retro_lines
                  WHERE application_id = :app AND kind = :kind AND line_type = 'adjust' AND status = 'posted'
                    AND COALESCE(merchant_id, '') = COALESCE(:merchant, '') AND COALESCE(business_format, '') = COALESCE(:format, '')
+                   AND COALESCE(entity_id, '') = COALESCE(:entity, '')
                    AND sign(amount_cent) = :sign
                  ORDER BY id LIMIT 1
                 """, new MapSqlParameterSource().addValue("app", reversal.applicationId()).addValue("kind", reversal.kind())
-                .addValue("merchant", reversal.merchantId()).addValue("format", reversal.businessFormat())
+                .addValue("merchant", reversal.merchantId()).addValue("format", reversal.businessFormat()).addValue("entity", reversal.entityId())
                 .addValue("sign", reversal.amountCent() > 0 ? -1 : 1), String.class).stream().findFirst().orElse(null);
     }
 
@@ -338,11 +351,13 @@ public class TicketRetroEngine {
 
     /**
      * 到期未核销事实的差额（追-84、追-85）：−Σ差额按业态归行——游乐、传媒（非自收）、餐饮、零售记 unverified 归该到期事实的受益主体；
-     * 自收的与酒吧票到期归娱乐平台公司自己的记 self_collected（只改收入、不挂往来）；「其他」只进 income_rest 留痕。
+     * 自收的与酒吧票到期归娱乐平台公司自己的记 self_collected（只改收入、不挂往来）；第十八批 DT 段 504-R3（追-83「差额跟正款走」；规矩 18）：「其他」按
+     * 到期作业固化的主管公司分行记 unverified，主管公司就是该综合体通票收款主体的记 self_collected。
      * 给窗口即取窗内执行的（结算单）；给申请即取该申请该轮的（各家汇总）。
      */
     private List<Unverified> unverified(String projectId, Instant s, Instant t, String applicationId, int round) {
         String format = "COALESCE(m.merchant_type, 'bar')";
+        Map<String, String> attributed = new java.util.HashMap<>();
         return jdbc.query("""
                 SELECT rd.application_id, %1$s AS fmt,
                        (%1$s IN ('amusement', 'media') AND %2$s) AS own,
@@ -363,9 +378,17 @@ public class TicketRetroEngine {
                 (rs, i) -> {
                     String fmt = rs.getString("fmt");
                     boolean own = rs.getBoolean("own");
+                    String entity = rs.getString("beneficiary_entity_id");
                     String kind = "bar".equals(fmt) || own ? "self_collected"
                             : Set.of("amusement", "media", "catering", "retail").contains(fmt) ? "unverified" : "income_rest";
-                    return new Unverified(rs.getString(1), kind, fmt, rs.getString("beneficiary_entity_id"),
+                    if (TicketDistributionSettlementService.FORMAT_OTHER.equals(fmt)) {
+                        String project = rs.getString("project_id");
+                        String platform = attributed.computeIfAbsent(String.valueOf(project), p -> attribution.resolveManagementEntity(project,
+                                TicketDistributionSettlementService.REVENUE_STREAM_ALL_PASS_TICKET));
+                        kind = entity != null && entity.equals(platform) ? "self_collected" : "unverified";
+                        fmt = fmt + "|" + (entity == null ? "" : entity);
+                    }
+                    return new Unverified(rs.getString(1), kind, fmt, entity,
                             monthOf(rs.getString("project_id"), rs.getTimestamp("at").toInstant()), rs.getLong("amount"));
                 });
     }
@@ -385,7 +408,7 @@ public class TicketRetroEngine {
         return keys;
     }
 
-    /** 按（申请, 行类, 类别, 商户, 业态）→ 原月累计；写时按正负各成一行（补一条、退一条，追-52）。 */
+    /** 按（申请, 行类, 类别, 商户, 业态）→ 原月累计；写时按正负各成一行（补一条、退一条，追-52）。业态为份额键（「其他」带主管公司，504-R3），落库剥回业态。 */
     private final class Lines {
         private final Map<List<String>, Map<YearMonth, Long>> amounts = new LinkedHashMap<>();
         private final Map<List<String>, String> entities = new LinkedHashMap<>();
@@ -459,7 +482,8 @@ public class TicketRetroEngine {
                             VALUES (:id, :bill, :app, :type, :kind, :merchant, :format, :entity, :amount, :status)
                             """, new MapSqlParameterSource().addValue("id", id).addValue("bill", billId).addValue("app", key.get(0))
                             .addValue("type", key.get(1)).addValue("kind", key.get(2)).addValue("merchant", key.get(3))
-                            .addValue("format", key.get(4)).addValue("entity", entities.get(key)).addValue("amount", total)
+                            .addValue("format", TicketDistributionSettlementService.formatOf(key.get(4))).addValue("entity", entities.get(key))
+                            .addValue("amount", total)
                             .addValue("status", POSTED_KINDS.contains(key.get(2)) ? "draft" : "memo"));
                     part.forEach((m, a) -> jdbc.update("""
                             INSERT INTO settlement_bill_retro_line_months (line_id, original_month, original_bill_id, amount_cent)

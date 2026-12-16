@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.80
+文档版本：V1.81
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19060,3 +19060,127 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 业务判断：判断 JDS-01～35 共 35 条列给操作员过目（b143-audit/derived-ds-20261215.md），要问的 0 条，全部按 HTML、裁决与已答原则推出；设计旁见另登记第 757～760 条。
 - 18DS 合并前变基（2026-12-16）：本段自 d045d38b 变基到 origin/main d045d38b；合并时 OpenAPI 共 1480 个操作（主干 1476）、info.version V1.47、决策台账 V1.80，Flyway 最新 V864（共 665 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DS 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 162b7e4b 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8480 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2420；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-16 01:34 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DT 落地位置补记（2026-12-16）：第十八批 DT 段（batch144）按 18DT 设计与控制席判定实现待开发清单第 504、525、721 条（「其他」业态通票份额按核销那一刻商户档案的主管公司分行、挂该主管公司的代付回收，主管公司就是娱乐平台公司的不挂，没填主管公司的过账整单拦下；「其他」指定店内部结算价追溯差额由主管公司承担；钱路「通票餐饮零售代付」改名「通票指定店代付」；商户代交的员工注册按业态与所填项目由域公司审批，域公司只读查看本域商户全部员工，「其他」商户没填主管公司提交即拦；票种积分配置按业态与所在综合体定域主管公司，公司票销售方不含城市项目公司，业态积分获取率由全国积分结算中心审批）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DT 落地位置补记·控制席判定（2026-12-16）：本段（第十八批 DT 段，batch144）实现队列第 12 段待开发清单第 504、525、721 条。设计 b144-audit/d9-dt.json 三视角质疑后定稿；判断 JDT-01～30 按 HTML、裁决与已答原则推出（b144-audit/d1-dt-prep-full.json，速览 b144-audit/derived-dt-20261215.md），问操作员的 3 条 12-15 已答，定为规矩 64～66。控制席对设计定了：①规矩 64（操作员选「照餐饮零售」）：「其他」业态通票份额照餐饮零售的钱路走，挂对主管公司的代付回收，主管公司就是娱乐平台公司的照记在它名下、不挂往来，到期款与到期差额记自收；钱路 pass_domain_direct_settlement 显示名由「通票餐饮零售代付」改为「通票指定店代付」；②JDT-08 改判（规矩 39、追-157）：推翻设计 not_doing，「其他」份额按核销那一刻商户档案的主管公司归属，核销写结算流水时记进受益主体列，指定店内部结算价追溯差额由原月份额行的受益主体承担；③JDT-09：没填主管公司的「其他」份额照出月结单，过账整单 409 SETTLEMENT_DOMAIN_ENTITY_MISSING；票种配置环节的拦截不在本段（第 762 条）；④规矩 65（操作员选「本域商户全部员工只读」）：商户代交的员工注册按业态由域公司审批（酒吧→娱乐平台公司、游乐→游乐公司、演出传媒→传媒公司、餐饮零售→所填项目的城市项目公司、其他→档案主管公司），域公司的人只读查看本域商户全部员工，只到本人可触及的项目（JDT-29）；「其他」商户没填主管公司时替员工提交注册即 409（JDT-28）；⑤JDT-23：多项目经营的商户按注册单所填项目、票种所在综合体定域公司，「其他」仍取档案主管公司；单参 domainCompanyOfMerchant 口径不变；⑥规矩 66（操作员答「会员中心负责」）：业态积分获取率（merchant_points）的最终审批人须属于当时生效的全国积分参数里的积分发行费收款主体（全国积分结算中心），没有生效的全国积分参数时 400，取代 DEC-R8-93「由对应域主管公司审批」半句；公司票销售方候选剔除城市项目公司（ENUM:32，JDT-30）；⑦说法照 JDT-01、JDT-07 写「通路费和第三方渠道佣金（销售渠道费）」，不写「平台佣金」。设计与判断旁见另登记第 761～764 条。汇总文件由合并前脚本统一重写。
+- 本段不新增操作。迁移属第二部分，本部分没有迁移。
+  721-R1
+  - 落点：
+    - StaffRegistrationService：merchantStaffCompany（由 merchantApprovingCompany 改名，仍取运营主体作员工所属公司）、domainReader、approvesAsDomainCompany（经 TicketDomainCompanyPort.domainCompanyOfMerchant 按业态取域公司；按现码改正：现调两参 domainCompanyOfMerchant(merchantId, projectId)，按员工登记项目解析，见本段第 721 条第 7 点补记）。
+    - StaffService：submitRegistration、reviewRegistration、listProfiles，只在既有方法体里加条件。
+    - StaffProfileRecord：新组件 readOnly 与 asReadOnly。
+    - 前端 StaffProfilesPage、fieldLabels.ts（read_only）。
+  - 涉及 operationId：submitStaffRegistration、reviewStaffRegistration、listStaffProfiles；员工档案记录新字段 read_only（按现码改正：OpenAPI 没有员工档案 schema，read_only 写进 listStaffProfiles 说明；后端为 StaffProfileRecord.readOnly）。
+  - 依据：
+    - BSM「商户员工由商户代该员工提交注册申请，经对应域公司批准后账号生效——城市项目公司、娱乐平台公司或游乐公司，按该商户所属经营域确定」
+    - 规矩 65「该域公司的人能只读查看本域商户的全部员工，不论是不是自己批的」；含全部注册与在职状态出自 18DT 控制席判定第 2 点
+    - JDT-29 / PGM:659 按项目隔离
+    - JDT-28 / ENUM「选“其他”的商户，必须在商户档案里指定一家主管公司并说明理由」
+    - 发薪主体依据：BSM:1501「由该员工所属经营主体依法代扣个人所得税并通过银行发放」
+  - 用例：MerchantDomainCompanyProdHttpTests 的 merchantRegistrationReviewedByFormatDomainCompanyAndVisibleReadOnly、domainCompanyReachStopsAtReachableProjects、otherFormatWithoutSupervisingCompanyRejectedAtSubmit；前端 StaffProfilesPage.test.tsx「第 721 条规矩 65：域公司只读看到的本域商户员工不出写操作，待审注册仍可审批」。
+  721-R2
+  - 落点：TicketRewardConfigService.domainCompanies（按权益商户的业态逐个映射域主管公司；按现码改正：现按请求 project_id 即票种所在综合体解析，见本段第 721 条第 7 点补记）、validate（公司票销售方剔除城市项目公司）、requireApproverScope（merchant_points 审批人须属于当时生效全国积分参数的积分发行费收款主体）；formatDomainCompanies 已删除。
+  - 涉及 operationId：submitTicketRewardConfig。
+  - 依据：
+    - ENUM「业态用于确定经营域、主管公司和域内结算规则」
+    - JDT-26
+    - JDT-30 / ENUM「城市项目公司不负责上述票务产品的定价、售票或收款」
+    - 规矩 66（取代 DEC-R8-93「由对应域主管公司审批」半句，DEC-R8-93 其余各句不变）
+  - 用例：MerchantDomainCompanyProdHttpTests 的 merchantPointsRateApprovedByNationalPointsCenter、ticketDomainCompaniesFollowMerchantFormat；MerchantRewardConfigJdbcIntegrationTests 的 merchantRuleSubmissionRequiresFormatBoundsAndPointsCenterApprover（只改审批人、期望与夹具）。
+  - 适配：PointsRecoveryWaiverConcurrencyJdbcIntegrationTests、M006SecurityRegressionTests 的构造参数随之改。
+- 第 504 条 504-R1、504-R2、504-R3、504-R4，第 525 条 525-R1：本段不新增操作，1 个迁移 V865（other_format_share_by_supervising_company）。
+  按 18DT 控制席判定落实了五点：
+  - 规矩 64：「其他」行对主管公司挂代付回收；改名「通票指定店代付」。
+  - JDT-08：份额按核销那一刻的主管公司归属，事实上记受益主体。
+  - JDT-09：没有主管公司的照出单，过账 409。
+  - 措辞：「通路费和第三方渠道佣金（销售渠道费）」。
+  - 主管公司就是娱乐平台公司的：记在它名下、不挂往来；到期与差额按自收处理。
+  与设计写法有一处不同：525 的承担方取事实上记下的主管公司，与原月份额行受益主体同源、结果一致。
+  开票（listFormatShares 只列四个业态）和历史回填照设计不做。
+- 【18DT 落地位置补记·第 721 条第 7 点（JDT-23，商户多项目经营按所填项目定域公司）】
+  - 改法：TicketDomainCompanyPort 新增带项目参数的 domainCompanyOfMerchant(merchantId, projectId)，由 InternalPriceScope 实现：
+    - 餐饮零售取所给项目的城市项目公司；
+    - 游乐、演出、酒吧取所给项目的收入归属（项目特例优先）；
+    - 「其他」取商户档案主管公司，不随项目变。
+  - 单参 domainCompanyOfMerchant(merchantId) 委托两参版本、项目取商户主项目，口径不变；内部结算价审批（InternalPriceScope.requireApprover、handledBy）与 TicketTypeWriteScope 照旧调单参版本。
+  - 721-R1（员工注册审批）：StaffRegistrationService.domainReader 及经它判定的 approvesAsDomainCompany 改按员工档案登记项目（即注册单所填项目）解析商户业态域公司。
+    - 影响 listStaffProfiles 的只读带出（StaffService.listProfiles）与 reviewStaffRegistration 的域公司审批（StaffService.reviewRegistration）。
+    - 主项目在甲、经审批在乙经营的商户，替乙的员工提交的注册由乙的城市项目公司只读查看并审批；甲的城市项目公司看不到、批不了。
+  - 721-R2（票种积分配置）：TicketRewardConfigService.domainCompanies 改按票种所在综合体（submitTicketRewardConfig 请求的 project_id）解析。最终审批人范围与公司票销售方候选都随之按该综合体定。
+  - 依据：
+    - PGM:659「一个商户要在别的项目经营的，由能管理商户档案的人在商户档案里加经营项目，要经过审批才生效。商户在多个项目经营的，各经营项目的员工和主项目的员工一样」，以及同条「所有业务数据默认按项目隔离」。
+    - BSM:1464「商户员工由商户代该员工提交注册申请，经对应域公司批准后账号生效——城市项目公司、娱乐平台公司或游乐公司，按该商户所属经营域确定」。
+    - 18DT 控制席判定第 721 条第 7 点（JDT-23 derived；verdict question_fix「除「其他」外，一律按注册单（或票种）所在综合体解析……721 宜另传项目参数，不要改动这个共用方法的现有口径」）。
+  - 测试：MerchantDomainCompanyProdHttpTests.crossProjectMerchantRegistrationReviewedByRegisteredProjectCityCompany、MerchantDomainCompanyProdHttpTests.crossProjectMerchantTicketDomainCompanyFollowsTicketProject。
+  - 本组增量：不新增操作，不新增迁移（本段唯一迁移在第二部分 B1 组）。
+- 18DT 落地位置补记（契约）：本段不新增操作，只改既有操作的说明；OpenAPI yaml 与 json 两份同值。
+  - 第 721 条 721-R1 submitStaffRegistration：
+    - 改法：员工所属公司（company_id，发薪主体）仍取商户生效运营主体；审批公司按商户业态与注册单所填项目另定——酒吧、游乐、演出传媒取所填项目收入归属；餐饮零售取所填项目城市项目公司；「其他」取商户档案主管公司，不随项目变。「其他」没填主管公司提交即 409 MERCHANT_SUPERVISING_COMPANY_MISSING，不写注册单。
+    - 依据：BSM:1464「商户员工由商户代该员工提交注册申请，经对应域公司批准后账号生效——城市项目公司、娱乐平台公司或游乐公司，按该商户所属经营域确定」；ENUM:195「选“其他”的商户，必须在商户档案里指定一家主管公司并说明理由」；BSM:1501；JDT-23、JDT-28。
+    - 代码：StaffRegistrationService.merchantStaffCompany、StaffService.submitRegistration。
+    - 测试：MerchantDomainCompanyProdHttpTests.otherFormatWithoutSupervisingCompanyRejectedAtSubmit、merchantRegistrationReviewedByFormatDomainCompanyAndVisibleReadOnly、crossProjectMerchantRegistrationReviewedByRegisteredProjectCityCompany。
+  - reviewStaffRegistration：
+    - 改法：商户代交的注册，审批人所属公司是该商户业态域公司（按员工登记项目解析），且登记项目在其 staff.profile.review 可触及范围内（本人项目加可跨项目角色勾选的项目）的，可批准或驳回；其余照旧 403 CROSS_ORG_FORBIDDEN。
+    - 依据：BSM:1464；规矩 65；PGM:659「所有业务数据默认按项目隔离」；JDT-29。
+    - 代码：StaffService.reviewRegistration、StaffRegistrationService.approvesAsDomainCompany、StaffRegistrationService.domainReader。
+    - 测试：domainCompanyReachStopsAtReachableProjects。
+  - listStaffProfiles：
+    - 改法：本人项目里本域商户的全部员工（全部注册与在职状态）只读列出，每行另带 read_only（boolean）。只读行的存档、设销售岗、改员工状态、申请删除照旧 403 CROSS_ORG_FORBIDDEN；生效与业务交接照旧按原有交接范围判（StaffHandoverService 按员工业务账号所属项目判 staff.profile.review 可触及，范围外 403 STAFF_PROFILE_SCOPE_FORBIDDEN，所交接的原业务不在可指派范围 403 HANDOVER_SCOPE_FORBIDDEN），页面对只读行不出交接按钮。返回员工档案的其他接口带同一个键，恒为 false。OpenAPI 没有员工档案 schema，照 387-R1 写进说明。
+    - 依据：规矩 65「该域公司的人能只读查看本域商户的全部员工」；PGM:659。
+    - 代码：StaffService.listProfiles、StaffProfileRecord.readOnly、StaffProfileRecord.asReadOnly。
+    - 测试：同上两条。
+  - 721-R2 submitTicketRewardConfig：
+    - 改法：域主管公司按票种权益各商户业态逐个取（按请求 project_id），不再取运营主体。公司票销售方 seller_entity_id 不能是城市项目公司（400 VALIDATION_FAILED）。merchant_points 的最终审批人须属提交时刻生效的全国积分参数的 receiver_entity_id，没有生效参数或不符都 400。
+    - 依据：PGM:419「单一经营域的定价、售票、内部结算和分配规则由对应域主管公司负责」；ENUM:195；ENUM:32「城市项目公司不负责上述票务产品的定价、售票或收款」；规矩 66（取代 DEC-R8-93「由对应域主管公司审批」半句）；JDT-23、JDT-26、JDT-27、JDT-30。
+    - 代码：TicketRewardConfigService.domainCompanies、TicketRewardConfigService.requireApproverScope、TicketDomainCompanyPort.domainCompanyOfMerchant(merchantId, projectId)。
+    - 测试：merchantPointsRateApprovedByNationalPointsCenter、ticketDomainCompaniesFollowMerchantFormat、crossProjectMerchantTicketDomainCompanyFollowsTicketProject。
+  - 第 504 条 settlementPostBill：
+    - 改法：「其他」行 source_id 为「结算单 id|other|主管公司」，同餐饮零售挂代付回收；主管公司就是本单通票收款主体（娱乐平台公司）的不挂；「其他」没主管公司 409 SETTLEMENT_DOMAIN_ENTITY_MISSING。
+    - 依据：ENUM:32「其余各域份额自收款之日起即为应付给对应域主管公司的款项」；ENUM:195「未指定的不得开通任何结算与分账」；追-83「差额跟正款走」；JDT-09。
+  - getSettlementBillReview：
+    - 改法：domain_shares「其他」按核销那一刻商户档案主管公司各一行（到期款按到期作业固化的主管公司，beneficiary_kind=entity）；retro_lines「其他」差额与冲回按主管公司分行、同主体冲回；internal_price_retro_by_provider 代付层（城市项目公司、「其他」主管公司）不含。
+    - 依据：BSM:1755「按项目、经营域、责任主体和实际提供方列明第三方渠道费用、域间份额……和责任主体承担的差额」；规矩 18；JDT-08。
+    - 代码：SettlementPostingService.sharePostings、TicketDistributionSettlementService.formatBeneficiary、TicketDistributionSettlementService.selfOther、JdbcSettlementBillRepository.FORMAT_KEY、TicketRetroEngine.reversedItem、TicketRetroEngine.unverified。
+    - 测试：OtherFormatSupervisingProdHttpTests.otherShareSplitsBySupervisingCompany、otherSharePostedToSupervisingCompany、otherShareFollowsSupervisorAtVerification、otherRetroDifferenceFollowsPrincipal、otherWithoutSupervisorBlocksPosting。
+  - 第 525 条 settlementConfigSubmitRetroApplication：
+    - 改法：「其他」有价指定店套餐的差额由原单核销时记下的主管公司承担，另挂代付层；主管公司就是娱乐平台公司或没有主管公司的，照旧娱乐平台公司出。
+    - 依据：规矩 64；追-157「照原单」。
+    - 代码：InternalPriceRetroPosting.facts。
+    - 测试：otherExclusiveInternalPriceRetroBorneBySupervisor。
+  - submitInternalPayDayRule（route 字段）与 listSettlementInvoiceItems：
+    - 改法：pass_domain_direct_settlement 显示名改为「通票指定店代付」。
+    - 依据：规矩 64。
+    - 代码：FinanceService 应收应付来源标签表、RetroLedger.LINE_LABELS。
+  - 门禁：yaml 与 json 深比较一致；verify:openapi、verify:openapi-examples、verify:client-routes、verify:client-openapi、verify:client-payload 全过。
+- 18DT 汇合（J）：
+  - e2e 只新增一条用例，没改别的：tests/e2e/full-admin-remaining.spec.ts 的「batch05 procurement and business day browser acceptance」组，用例名「ADM-STF-004 domain company sees own-domain merchant staff read-only」。
+    - 依据：第 721 条规矩 65「该域公司的人能只读查看本域商户的全部员工」、规矩 36。
+    - 写法：走 mock，listStaffProfiles 返回 read_only 行（StaffProfileRecord 的只读标记）。
+    - 断言：员工档案页 StaffProfilesPage 显示「只读（本域商户员工）」；不出存档、设为销售岗、生效与业务交接；员工状态下拉禁用；待审注册仍出批准注册与驳回注册（reviewStaffRegistration）。
+  - 其余各段改动的页面在 e2e 里没有选择器、断言或 mock 引用，所以不用改：SettlementReviewPage 份额行「其他」按受益主体分行的 key、InternalPayDaysPanel 与 reviewLabels 的钱路显示名「通票指定店代付」。
+  - 视觉基线不涉及本段页面，没有重拍。
+  - 门禁结论，全部绿：
+    - 后端从空库迁到最新的全量 0 红；
+    - 网页 typecheck 与 vitest 全过；
+    - 客人三个工作区单测全过；
+    - 安卓员工端单测与 android-app 编译通过；
+    - 后台五份 e2e 全过；
+    - 四份生成物（operation-matrix、openapi-closure、data-isolation-spec、domain-ownership-scope）重生成后与提交内容一致，verify:p0-contract 全过；
+    - 契约 yaml 与 json 深比较一致；
+    - git diff --check 无告警。
+  - 本段增量：不新增操作，1 个迁移（V865__other_format_share_by_supervising_company）。
+- 第十八批 DT 段文档同步（第 504、525、721 条）：
+  - 结算重构 PRD：§4 实现现状写清「其他」份额按核销那一刻商户档案主管公司分行，挂该主管公司的往来（settlementPostBill，SettlementPostingService.sharePostings）；到期款、撤销追收和追溯差额跟正款走（TicketDistributionSettlementService.selfOther，TicketRetroEngine.reversedItem）；主管公司就是娱乐平台公司的不挂；没填主管公司的整单 409。§5.2、§5.3（getSettlementBillReview）、§6.4、§9 第 395 条（InternalPriceRetroPosting.facts）、§10.2 同步。
+  - 钱路 pass_domain_direct_settlement 显示名改为「通票指定店代付」：结算重构 PRD、财务结算 PRD §4B.1 和 §6A、应收应付台账开发设计、页面矩阵 ADM-FIN-001 都已同步。
+  - 平台治理 PRD §6.9 和 r5-spec-T1：商户代交注册按业态和所填项目定审批域公司，发薪主体仍是运营主体；域公司可审批，并只读查看本域商户员工（submitStaffRegistration、reviewStaffRegistration、listStaffProfiles 的 read_only，StaffRegistrationService.domainReader）。页面矩阵 ADM-STF-004 同步。
+  - 积分与虚拟券 PRD：按规矩 66，业态积分获取率改由全国积分结算中心审批；§6.3 补票种域主管公司按票种所在综合体解析，公司票销售方不能是城市项目公司（submitTicketRewardConfig，TicketRewardConfigService.domainCompanies）。
+  依据：ENUM:32、ENUM:195、BSM:1464、BSM:1755、PGM:419、PGM:659，规矩 18、64、65、66。
+  各文档版本相对基线各升 0.01。本段不新增操作，1 个迁移（V865）。测试：无，文档段。
+- 18DT 复核（2026-12-17）：实现完成后另派收尾八视角复核（份额分行与代付、追溯与冲回、收入显示名、员工域公司、积分规则审批、测试质量、契约与安全、依据文档范围），每条意见派反驳人核实；修复后另派独立核实人逐条核对修法与同根，通过。
+  - 收尾复核意见 11 条，反驳不倒 9 条（其中 2 条是同一件事，合为 8 件）、驳回 2 条（追溯明细主体名在执行月单上没有该主管公司份额行时显示「—」：取名办法是基线原有，设计 504-R4 写明主体列照旧、接口字段不变；测试质量视角另提的「504-R3 用例没走真实追溯接口」被驳回，但同一件事由追溯视角提出并成立，已按成立修），无待裁。
+  - 成立的 8 件已修：TicketRetroEngine.collect 对主管公司就是娱乐平台公司的「其他」已核销份额，追溯差额记进「归娱乐平台公司自己的」，不再落进「客人还没入场、先挂着的」（四类票务追溯共用这一入口，同根一处修全）；OtherFormatSupervisingProdHttpTests 用例 3 改为经真实网页登录由财务提交通路费追溯、最高权限批准即执行，断言各家汇总三块；「已存档内容」页员工档案对只读行的「恢复」变灰并标「只读（本域商户员工）」，批量存档候选不含只读行；listStaffProfiles 说明与本段契约补记里「生效与业务交接」改照现码（按员工业务账号所属项目判，范围外 403 STAFF_PROFILE_SCOPE_FORBIDDEN，原业务不在可指派范围 403 HANDOVER_SCOPE_FORBIDDEN）；补指定店内部结算价追溯「照原单」定承担方、两家联营酒吧公司票由娱乐平台公司批与酒吧＋餐厅交顶层平台、本公司自营酒吧员工不被降成只读三条回归用例，均经变异验证；本段补记里规矩 65 引文改为逐字原话。
+  - 门禁（2026-12-17 修复后在 d3ec69cf 基线上全量重跑）：后端先删 target 再 --fresh 全量 8496 条 0 红 0 跳过、迁到 V865，本段 13 个测试类另跑一次 192 条全过；前端根 typecheck 0 错、apps/web vitest 2545 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 34 条全过（含新增 ADM-STF-004 域公司只读看本域商户员工）；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；OpenAPI 1480 个操作（不新增，只改既有操作说明）；git diff --check 干净。
+  - 业务判断：判断 JDT-01～30 共 30 条列给操作员过目，要问的三题（525 照餐饮零售、721 本域商户全部员工只读、积分比例审批由会员中心负责）已于 2026-12-15 弹窗答复，其余按 HTML、裁决与已答原则推出。
+- 18DT 合并前变基（2026-12-17）：本段自 d3ec69cf 变基到 origin/main d3ec69cf；合并时 OpenAPI 共 1480 个操作（主干 1480）、info.version V1.48、决策台账 V1.81，Flyway 最新 V865（共 666 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DT 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 09d5698d 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8496 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2424；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-16 16:30 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

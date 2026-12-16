@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { cnDate } from "../components/RowDetailDrawer";
 import { formatBusinessStatus } from "../i18n/statusLabels";
@@ -74,7 +74,8 @@ export function BatchArchivePanel({ api, effectivePermissions, setGlobalError, c
     setChecked([]);
     let list: Row[] = [];
     try {
-      list = (await category.load(api)).filter((row) => !row.archivedAt);
+      // 第十八批 DT 段第 721 条（规矩 65；规矩 36）：域公司只读看得到的本域商户员工（read_only）不能存档，不进候选。
+      list = (await category.load(api)).filter((row) => !row.archivedAt && !row.readOnly);
     } catch (cause) {
       if (seq === loadSeq.current) setGlobalError(errorText(cause, "读取可存档对象失败"));
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.finance.ArApItemRecord;
@@ -120,7 +120,7 @@ public class SettlementPostingService {
         }
 
         // 第十八批 AI 段 214-R1、214-R2：先核组合通票各域份额的归属主体，定不出即整单拒绝（明细与份额都在明细过账之前拦下，一笔不挂）。
-        List<SharePosting> sharePostings = sharePostings(billId);
+        List<SharePosting> sharePostings = sharePostings(billId, ctx.attributedEntityId());
         boolean overPool = ctx.overPool();
         // 第十八批第 2 条(ENUM L52「娱乐平台公司确需让第一段合计高于池金额的……超出部分由娱乐平台公司承担」):超池额只由某几份第一段
         //   合计高于该份池产生;补贴合计恰为超池额,按本单第一段明细金额占比累计额差分拆到各家(可分配池里的未核销减除、未分配、暂挂、
@@ -207,16 +207,22 @@ public class SettlementPostingService {
     /**
      * 第十八批 AI 段 214-R1、214-R2：本单各业态份额行要挂的组合通票往来（source_id＝结算单 id「|」业态，追收再加「|rcv」、到期未核销加「|ue」）：
      * 域间份额正挂应付、负挂应收；餐饮零售行按内部结算价应直付额（娱乐平台公司代城市项目公司直付商户，BSM:749）正挂应收、负挂应付；追收同规则另挂；
-     * 到期未核销归属挂应付。酒吧与「其他」行这几列恒 0，不挂。
+     * 到期未核销归属挂应付。酒吧行这几列恒 0，不挂。
+     * 第十八批 DT 段第 504 条 504-R2、第 525 条 525-R1（ENUM:32；ENUM:195「未指定的不得开通任何结算与分账」；BSM:755「不得轧差」；追-83「差额跟正款走」）：
+     * 「其他」行按商户档案主管公司挂，source_id 再拼「|主管公司」；娱乐平台公司按内部结算价直付商户的额由主管公司还（代付回收，同餐饮零售）；主管公司就是
+     * 娱乐平台公司（attributedEntityId）的不挂，不出现自己对自己的往来；没有主管公司的整单 409。
      */
     // ponytail: 生产月结只出平台单（SettlementMonthlyJob settleMonth(null, month)），启用综合体不止一个时餐饮零售归属主体本就为空，本闸会令整单（含酒吧应付）
     //   不能过账，上限同 176-R2、189-R1；届时须先把份额按项目拆。
-    private List<SharePosting> sharePostings(String billId) {
+    private List<SharePosting> sharePostings(String billId, String attributedEntityId) {
         List<SharePosting> out = new java.util.ArrayList<>();
         for (SettlementBillFormatShareRecord share : repository.listFormatSharesForPosting(billId)) {
-            String key = billId + "|" + share.businessFormat();
             String entity = share.beneficiaryEntityId();
-            boolean city = TicketDistributionSettlementService.CITY_COMPANY_FORMATS.contains(share.businessFormat());
+            boolean other = TicketDistributionSettlementService.FORMAT_OTHER.equals(share.businessFormat());
+            String key = billId + "|" + share.businessFormat() + (other ? "|" + (entity == null ? "" : entity) : "");
+            // 代付回收：餐饮零售对城市项目公司；「其他」对主管公司，主管公司就是娱乐平台公司的不挂（525-R1）。
+            boolean city = TicketDistributionSettlementService.CITY_COMPANY_FORMATS.contains(share.businessFormat())
+                    || other && !java.util.Objects.equals(entity, attributedEntityId);
             List<SharePosting> row = new java.util.ArrayList<>();
             signed(row, share.interEntityNetCent(), "payable", key, entity, SOURCE_PASS_DOMAIN_SHARE, "settle-pds-");
             signed(row, city ? share.internalSettledCent() : 0L, "receivable", key, entity, SOURCE_PASS_DOMAIN_DIRECT_SETTLEMENT,
@@ -230,7 +236,7 @@ public class SettlementPostingService {
             }
             if (!row.isEmpty() && entity == null) {
                 throw com.complex.platform.common.api.ApiException.conflict("SETTLEMENT_DOMAIN_ENTITY_MISSING",
-                        "结算单某业态份额的归属主体未定（餐饮零售须该综合体恰有一家有效城市项目公司），不能过账");
+                        "结算单某业态份额的归属主体未定（餐饮零售须该综合体恰有一家有效城市项目公司，「其他」须有商户档案主管公司），不能过账");
             }
             out.addAll(row);
         }
@@ -247,7 +253,7 @@ public class SettlementPostingService {
         for (TicketRetroEngine.RetroLine line : lines) {
             if (line.merchantId() == null && line.entityId() == null) {
                 throw com.complex.platform.common.api.ApiException.conflict("SETTLEMENT_DOMAIN_ENTITY_MISSING",
-                        "结算单某业态追溯行的归属主体未定（餐饮零售须该综合体恰有一家有效城市项目公司），不能过账");
+                        "结算单某业态追溯行的归属主体未定（餐饮零售须该综合体恰有一家有效城市项目公司，「其他」须有商户档案主管公司），不能过账");
             }
         }
         String accountingMonth = YearMonth.from(ctx.periodStart()).toString();

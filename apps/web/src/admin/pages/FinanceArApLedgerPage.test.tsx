@@ -1,4 +1,4 @@
-// 文件版本：V0.18
+// 文件版本：V0.19
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -215,7 +215,7 @@ describe("FinanceArApLedgerPage 营业额抽成冲正", () => {
 // 第十八批 AI 段 214-R1、214-R2（ENUM:32「其余各域份额自收款之日起即为应付给对应域主管公司的款项」；BSM:755「不得轧差」；ENUM:49「其一，到期未核销票款」）：
 // 组合通票各域份额的主体间往来在台账显中文来源，与后端 AR_AP_SOURCE_TYPE_LABELS 同名。
 describe("FinanceArApLedgerPage 通票域间往来来源", () => {
-  it("台账详情展示通票域间份额、通票餐饮零售代付、通票到期未核销归属", async () => {
+  it("台账详情展示通票域间份额、通票指定店代付、通票到期未核销归属", async () => {
     const rows: FinanceLedgerRow[] = [
       { id: "ap-pds", itemNo: "ARAP-PDS-1", direction: "payable", status: "pending_payment", amountCent: 91000, unpaidAmountCent: 91000, dueDate: "2026-12-05", sourceType: "pass_domain_share" },
       { id: "ar-pdd", itemNo: "ARAP-PDD-1", direction: "receivable", status: "pending_collection", amountCent: 200000, unpaidAmountCent: 200000, dueDate: "2026-12-05", sourceType: "pass_domain_direct_settlement" },
@@ -227,7 +227,7 @@ describe("FinanceArApLedgerPage 通票域间往来来源", () => {
       Promise.resolve(path.includes("/internal-payables/") ? { executionStatus: "pending", inTransit: false, attempts: [], postponements: [] } : []));
     renderPage(api);
     await waitFor(() => expect(screen.queryByTestId("finance-ledger-row-ap-pua")).not.toBeNull());
-    for (const [id, label] of [["ap-pds", "通票域间份额"], ["ar-pdd", "通票餐饮零售代付"], ["ap-pua", "通票到期未核销归属"]] as const) {
+    for (const [id, label] of [["ap-pds", "通票域间份额"], ["ar-pdd", "通票指定店代付"], ["ap-pua", "通票到期未核销归属"]] as const) {
       fireEvent.click(screen.getByTestId(`finance-ledger-row-${id}`));
       await waitFor(() => expect(screen.queryByText(label)).not.toBeNull());
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static com.complex.platform.settlement.InternalPriceRetroFixture.master;
@@ -121,7 +121,7 @@ class InternalPriceRetroPosting395Tests {
         assertThat(costs(itemOf(id, "pass_domain_direct_settlement"))).isEmpty();
         assertThat(schedules(item)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT display_label FROM ar_ap_items WHERE id = ?", String.class, itemOf(id, "pass_domain_direct_settlement")))
-                .isEqualTo("通票餐饮零售代付（内部结算价追溯追收）");
+                .isEqualTo("通票指定店代付（内部结算价追溯追收）");
     }
 
     /** ④ 酒吧有价小吃只有店家一层、成本记娱乐平台公司；餐饮有价的城市项目公司 0 家 → 提交 409 SETTLEMENT_DOMAIN_ENTITY_MISSING、不落申请（追-157、追-158）。 */

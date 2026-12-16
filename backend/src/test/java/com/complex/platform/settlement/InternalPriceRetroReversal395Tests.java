@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static com.complex.platform.settlement.InternalPriceRetroFixture.master;
@@ -103,7 +103,7 @@ class InternalPriceRetroReversal395Tests {
         assertThat(reversals(merged(app, "ticket_distribution"))).containsExactly(
                 "receivable|ticket_distribution_recovery|600|通票指定本店的套餐（内部结算价追溯冲回）");
         assertThat(reversals(merged(app, "pass_domain_direct_settlement"))).containsExactly(
-                "payable|pass_domain_direct_settlement|600|通票餐饮零售代付（内部结算价追溯冲回）");
+                "payable|pass_domain_direct_settlement|600|通票指定店代付（内部结算价追溯冲回）");
         assertThat(costSum(f.city, app)).isZero();
     }
 
@@ -262,7 +262,7 @@ class InternalPriceRetroReversal395Tests {
         assertThat(reversals(merged(appNoodle, "ticket_distribution"))).containsExactly(
                 "receivable|ticket_distribution_recovery|600|通票指定本店的套餐（内部结算价追溯冲回）");
         assertThat(reversals(merged(appNoodle, "pass_domain_direct_settlement"))).containsExactly(
-                "payable|pass_domain_direct_settlement|600|通票餐饮零售代付（内部结算价追溯冲回）");
+                "payable|pass_domain_direct_settlement|600|通票指定店代付（内部结算价追溯冲回）");
         assertThat(reversals(merged(appDrink, "pass_drink_settlement"))).isEmpty();
         assertThat(costSum(f.city, appNoodle)).isZero();
         assertThat(costSum(f.platform, appDrink)).isEqualTo(500L);

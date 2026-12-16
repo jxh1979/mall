@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.finance.FinanceService;
@@ -96,7 +96,7 @@ public class TicketDistributionSettlementService {
     /**
      * S11④ 业态 → 收款方。酒吧/游乐/传媒份额各归一个经营主体（娱乐平台公司 / 游乐公司 / 传媒公司），
      * 主体是谁由 {@code revenue_stream_attribution} 后台可配，这里只定「查哪条收入流」；
-     * 「其他」没有单一主体，钱归提供这份权益的商户自己（per_merchant）；餐饮、零售归城市项目公司（第十八批 X 段 176-R2，见 {@link #CITY_COMPANY_FORMATS}）。
+     * 「其他」按商户档案主管公司各出一行（第十八批 DT 段 504-R1，见 {@link #FORMAT_OTHER}）；餐饮、零售归城市项目公司（第十八批 X 段 176-R2，见 {@link #CITY_COMPANY_FORMATS}）。
      *
      * <p>V384 补传媒一行：业务 HTML §「收入归属」明写「演出票 → 传媒公司」，
      * 缺这一行时演出份额会被当成 per_merchant 归到商户自己，传媒公司在结算单上完全看不见自己的钱。
@@ -107,6 +107,12 @@ public class TicketDistributionSettlementService {
             FORMAT_MEDIA, "performance_ticket");
     /** 第十八批 X 段 176-R2（ENUM:49「餐饮域与零售域 → 城市项目公司」；DEC-R3-2026-08-04-11）：餐饮、零售份额归该项目城市项目公司。 */
     static final Set<String> CITY_COMPANY_FORMATS = Set.of("catering", "retail");
+    /**
+     * 第十八批 DT 段第 504 条 504-R1（ENUM:32「其余各域份额自收款之日起即为应付给对应域主管公司的款项」；ENUM:195；BSM:1311；规矩 18；18DT 控制席判定 JDT-08）：
+     * 「其他」业态份额按核销那一刻商户档案的主管公司分行，份额键为「other|主管公司」（{@link JdbcSettlementBillRepository#FORMAT_KEY}），落库业态仍记 other、
+     * 主管公司记受益主体；主管公司就是通票收款主体（娱乐平台公司）的只记在它名下，域间份额记 0、到期不并入（{@link #selfOther}）。
+     */
+    static final String FORMAT_OTHER = "other";
 
     private final JdbcSettlementBillRepository repository;
     private final RevenueStreamAttributionRepository attributionRepository;
@@ -193,12 +199,14 @@ public class TicketDistributionSettlementService {
         for (String format : formats) {
             FormatShare share = calc.formatShares().getOrDefault(format, new FormatShare(format, 0L, 0L));
             long[] recovery = recoveries.formatDiffs().getOrDefault(format, new long[2]);
-            boolean cityCompanyFormat = CITY_COMPANY_FORMATS.contains(share.format());
-            String kind = ENTITY_BENEFICIARY_FORMATS.containsKey(share.format()) || cityCompanyFormat
+            // 504-R1：份额键「other|主管公司」落库剥回业态 other，主管公司记受益主体。
+            String businessFormat = formatOf(share.format());
+            boolean cityCompanyFormat = CITY_COMPANY_FORMATS.contains(businessFormat);
+            String kind = ENTITY_BENEFICIARY_FORMATS.containsKey(businessFormat) || cityCompanyFormat || FORMAT_OTHER.equals(businessFormat)
                     ? BENEFICIARY_ENTITY : BENEFICIARY_PER_MERCHANT;
             String entityId = formatBeneficiary(projectId, share.format(), cityCompanies);
             repository.upsertFormatShare(new SettlementBillFormatShareRecord(
-                    actualBillId, share.format(), share.grossCent(), share.platformBorneCent(),
+                    actualBillId, businessFormat, share.grossCent(), share.platformBorneCent(),
                     share.channelFeeCent(), share.routeFeeCent(), share.compServiceFeeCent(), share.giftCostCent(),
                     share.giftPaidCent(), share.netCent(), kind, entityId, share.internalSettledCent(),
                     share.interEntityNetCent(), recovery[0], recovery[1], share.unverifiedNetCent()));
@@ -248,8 +256,15 @@ public class TicketDistributionSettlementService {
         return actualBillId;
     }
 
-    /** 业态份额行的受益主体（游乐、传媒、酒吧按经营域归属流；餐饮零售取该综合体唯一城市项目公司；「其他」归提供商户自己，为空）。 */
-    private String formatBeneficiary(String projectId, String format, List<String> cityCompanies) {
+    /**
+     * 业态份额行的受益主体（游乐、传媒、酒吧按经营域归属流；餐饮零售取该综合体唯一城市项目公司；「其他」取份额键里的商户档案主管公司，没有的为空——
+     * 第十八批 DT 段 504-R1）。
+     */
+    private String formatBeneficiary(String projectId, String key, List<String> cityCompanies) {
+        String format = formatOf(key);
+        if (FORMAT_OTHER.equals(format)) {
+            return supervisorOf(key);
+        }
         if (CITY_COMPANY_FORMATS.contains(format)) {
             return cityCompanies.size() == 1 ? cityCompanies.getFirst() : null;
         }
@@ -396,9 +411,32 @@ public class TicketDistributionSettlementService {
         return originals;
     }
 
-    /** 份额归娱乐平台公司之外的域主管公司的业态：游乐、传媒（ENUM:32）与餐饮、零售（ENUM:49「餐饮域与零售域 → 城市项目公司」）。 */
-    private static boolean interEntityFormat(String format) {
-        return CITY_COMPANY_FORMATS.contains(format) || ENTITY_BENEFICIARY_FORMATS.containsKey(format) && !FORMAT_BAR.equals(format);
+    /**
+     * 份额归娱乐平台公司之外的域主管公司的业态：游乐、传媒（ENUM:32）与餐饮、零售（ENUM:49「餐饮域与零售域 → 城市项目公司」），「其他」归商户档案主管公司
+     * （第十八批 DT 段 504-R1；主管公司就是娱乐平台公司的另由 {@link #selfOther} 记 0）。入参为份额键。
+     */
+    private static boolean interEntityFormat(String key) {
+        String format = formatOf(key);
+        return CITY_COMPANY_FORMATS.contains(format) || FORMAT_OTHER.equals(format)
+                || ENTITY_BENEFICIARY_FORMATS.containsKey(format) && !FORMAT_BAR.equals(format);
+    }
+
+    /** 504-R1：份额键的业态（「other|主管公司」取 other，其余即业态本身）。 */
+    static String formatOf(String key) {
+        int bar = key == null ? -1 : key.indexOf('|');
+        return bar < 0 ? key : key.substring(0, bar);
+    }
+
+    /** 504-R1：「其他」份额键里的主管公司（商户档案没填的为空）。 */
+    static String supervisorOf(String key) {
+        int bar = key == null ? -1 : key.indexOf('|');
+        return bar < 0 || bar == key.length() - 1 ? null : key.substring(bar + 1);
+    }
+
+    /** 504-R1（18DT 控制席判定第 5 点）：主管公司就是通票收款主体（娱乐平台公司）的「其他」份额——记在它名下、不挂往来，域间份额记 0、到期不并入。 */
+    static boolean selfOther(String key, String attributedEntityId) {
+        String supervisor = supervisorOf(key);
+        return FORMAT_OTHER.equals(formatOf(key)) && supervisor != null && supervisor.equals(attributedEntityId);
     }
 
     /**
@@ -549,8 +587,13 @@ public class TicketDistributionSettlementService {
         // 第十八批 AI 段 237-R1（ENUM:32「票款由娱乐平台公司统一收款」「收款主体不等于收入归属主体」「其余各域份额自收款之日起即为应付给对应域主管公司的
         //   款项」「纯游乐票和纯游乐通票由游乐公司负责」；BSM:1720「与娱乐平台公司无关」；BSM:1144「由传媒公司自行定价、售票、收款」）：域间份额＝净份额中
         //   娱乐平台公司代收、应归归属主体的部分——游乐、传媒行扣除归属主体自收的纯游乐票、纯游乐通票与传媒自办演出票那部分净额，餐饮零售行即净份额，
-        //   酒吧（娱乐平台公司自身收入）与「其他」（归提供商户自己）为 0。
+        //   酒吧（娱乐平台公司自身收入）为 0。第十八批 DT 段 504-R1（ENUM:32；ENUM:195；18DT 控制席判定第 4、5 点）：「其他」行即扣通路费和第三方渠道佣金
+        //   （销售渠道费）后的净份额、归商户档案主管公司；主管公司就是娱乐平台公司的记 0（只记在它名下，不挂往来）。
         // ponytail: 自收部分的销售渠道费按毛额占比从该业态行摊回，与 allocateChannelFee 按业态毛额分摊同一近似。
+        // 六业态收入归属:通票收入归属的 L3 管理公司(娱乐平台公司),按 (项目, all_pass_ticket) 可配置解析;
+        //   项目特例优先→全局默认→未配置返 null(仅记归属,不改任何金额)。504-R1：「其他」要比主管公司是不是它，提前到域间份额之前解析。
+        String attributedEntityId =
+                attributionRepository.resolveManagementEntity(projectId, REVENUE_STREAM_ALL_PASS_TICKET);
         Map<String, JdbcSettlementBillRepository.FormatRevenue> ownCollected = new HashMap<>();
         for (var oc : repository.aggregateOwnCollectedFormatRevenue(projectId, windowStart, windowEnd, recoveryCutoff, retroCutoff)) {
             ownCollected.put(oc.businessFormat(), oc);
@@ -561,12 +604,15 @@ public class TicketDistributionSettlementService {
             long ownGross = oc == null ? 0L : oc.revenueCent();
             long ownNet = oc == null ? 0L : ownGross - oc.routeFeeCent()
                     - (s.grossCent() == 0L ? 0L : MoneyRounding.prorate(s.channelFeeCent(), ownGross, s.grossCent()));
-            e.setValue(s.withInterEntity(interEntityFormat(s.format()) ? s.netCent() - ownNet : 0L));
+            e.setValue(s.withInterEntity(interEntityFormat(s.format()) && !selfOther(s.format(), attributedEntityId) ? s.netCent() - ownNet : 0L));
         }
         // 第十八批 AI 段 214-R2（ENUM:49「其一，到期未核销票款」；第十八批裁决 51「从未核销、到期的部分在到期所在月另挂一笔」）：本月到期未核销、归非酒吧域
         //   归属主体的票款另列在该业态行（不进净份额与拆份额互核）；当月无该业态行的补零份额行。原月重算口径不并。
         if (recoveryCutoff == null) {
             for (var u : repository.aggregateUnverifiedNetByFormat(projectId, windowStart, windowEnd).entrySet()) {
+                if (selfOther(u.getKey(), attributedEntityId)) {
+                    continue; // 504-R1（18DT 控制席判定第 5 点）：主管公司就是娱乐平台公司的「其他」到期款记自收，不并入（照酒吧行）。
+                }
                 FormatShare cur = formatShares.get(u.getKey());
                 formatShares.put(u.getKey(), (cur == null ? new FormatShare(u.getKey(), 0L, 0L) : cur).withUnverified(u.getValue()));
             }
@@ -676,10 +722,6 @@ public class TicketDistributionSettlementService {
         //    第 75 条(ENUM L52「超池的判定与审批一律在事前完成，结算环节不再设“超池待审批”」):结算单一律 confirmed。
         String status = STATUS_CONFIRMED;
 
-        // 六业态收入归属:通票收入归属的 L3 管理公司(娱乐平台公司),按 (项目, all_pass_ticket) 可配置解析;
-        //   项目特例优先→全局默认→未配置返 null(仅记归属,不改任何金额)。
-        String attributedEntityId =
-                attributionRepository.resolveManagementEntity(projectId, REVENUE_STREAM_ALL_PASS_TICKET);
         // S8/K18 ③④:第二段无参与者时的池余额——显式归娱乐平台公司(= all_pass_ticket 流的归属主体,
         //   V375 种全局默认 be_ent_platform)+ 告警留痕。不是静默沉淀:金额与归属主体单列落 bill。
         //   18B 复核后裁决第 11 条:此栏只放无第二段参与者的余额(ENUM L52),赠付差额留娱乐平台公司、不进此栏;

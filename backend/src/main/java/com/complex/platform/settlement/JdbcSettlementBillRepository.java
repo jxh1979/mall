@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.complex.platform.common.api.ApiException;
 import java.sql.Timestamp;
@@ -38,6 +38,14 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
 
     /** 第十八批 DH 段第 395 条 E1-R9、E1-R10：核销与冲正行的通路费追溯差额（:retro_cutoff 为空＝不取，当月结算与撤销追收照原样）。 */
     private static final String ROUTE_FEE_DELTA = TicketRetroDeltas.FACT_DELTA.formatted("route_fee", "st");
+
+    /**
+     * 第十八批 DT 段第 504 条 504-R1（ENUM:32「其余各域份额自收款之日起即为应付给对应域主管公司的款项」；ENUM:195；18DT 控制席判定 JDT-08「按核销那一刻
+     * 商户档案的主管公司归属」）：业态份额分组键＝业态，「其他」再拼「|主管公司」——取事实上记下的主管公司（核销那一刻、到期作业固化），没记的取商户档案现值，
+     * 都没有的拼成「other|」（月结照出，过账由归属主体未定 409 拦下，JDT-09）。%1$s＝商户别名，%2$s＝事实别名。
+     */
+    static final String FORMAT_KEY = "COALESCE(%1$s.merchant_type, 'bar') || CASE WHEN %1$s.merchant_type = 'other'"
+            + " THEN '|' || COALESCE(%2$s.beneficiary_entity_id, %1$s.supervising_company_id, '') ELSE '' END";
 
     /**
      * 月窗（FS-021-R2，操作员裁决 2026-10-19 第 4 条「单独列追收、按原月重算」）：按 business_at 落窗，但原月已结付后才撤销的
@@ -276,7 +284,8 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
         // S6:赠送权益预估成本(G)同一范式跟核销走——计提落在哪行核销上就扣在那行所属业态的份额里,
         //   别的业态不替它埋单;常态首笔核销=入场(酒吧业态)→G 落酒吧行,与 HTML:742 瀑布顺序一致。
         return jdbcTemplate.query("""
-                SELECT COALESCE(m.merchant_type, 'bar')            AS business_format,
+                SELECT """ + " " + FORMAT_KEY.formatted("m", "st") + """
+                                                                   AS business_format,
                        COALESCE(SUM(st.verified_amount_cent), 0)   AS revenue_cent,
                        COALESCE(SUM(st.discount_amount_cent), 0)   AS discount_cent,
                        COALESCE(SUM(st.comp_service_fee_cent), 0)  AS comp_service_fee_cent,
@@ -525,7 +534,8 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
     public List<ExclusiveDomainShare> aggregateExclusiveDomainShares(String projectId, Instant monthStart, Instant nextMonthStart,
                                                                      Instant recoveryCutoff, Instant retroCutoff) {
         return jdbcTemplate.query("""
-                SELECT COALESCE(m.merchant_type, 'bar')          AS business_format,
+                SELECT """ + " " + FORMAT_KEY.formatted("m", "st") + """
+                                                                 AS business_format,
                        COALESCE(SUM(st.domain_share_cent), 0)    AS domain_share_cent,
                        COALESCE(SUM(st.route_fee_cent + """ + ROUTE_FEE_DELTA + """
                        ), 0) AS route_fee_cent,
@@ -612,12 +622,14 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      * 第十八批 AI 段 214-R2（ENUM:49「其一，到期未核销票款」「游乐域 → 游乐公司」；ENUM:48「按本表「域归属对照」条归属」「仅扣实际发生的通路费」
      * 「各项均只扣一次」；第十八批裁决 51「从未核销、到期的部分在到期所在月另挂一笔」）：本月到期未核销事实中归游乐、传媒、餐饮、零售业态归属主体的
      * 票款，按业态汇总未核销额减到期作业已扣的通路费与销售渠道费（单一经营域尾差归该域主体时一并扣）；两类到期事实（从未检票、场次终结）都并入。
-     * 归属主体自收的纯游乐票、纯游乐通票与传媒自办演出票（{@link #OWN_COLLECTED}）、酒吧（娱乐平台公司自身）与「其他」不进。
+     * 归属主体自收的纯游乐票、纯游乐通票与传媒自办演出票（{@link #OWN_COLLECTED}）、酒吧（娱乐平台公司自身）不进；第十八批 DT 段 504-R1（规矩 18「到期归属：
+     * 「其他」业态按商户档案的主管公司」）：「其他」按到期作业固化的主管公司分键（{@link #FORMAT_KEY}）。
      */
     public java.util.Map<String, Long> aggregateUnverifiedNetByFormat(String projectId, Instant monthStart, Instant nextMonthStart) {
         java.util.Map<String, Long> out = new java.util.LinkedHashMap<>();
         jdbcTemplate.query("""
-                SELECT COALESCE(m.merchant_type, 'bar') AS business_format,
+                SELECT """ + " " + FORMAT_KEY.formatted("m", "st") + """
+                        AS business_format,
                        COALESCE(SUM(st.unverified_amount_cent - st.route_fee_cent - st.channel_fee_cent
                                     - CASE WHEN st.channel_fee_residual_entity_id = st.beneficiary_entity_id
                                            THEN st.channel_fee_residual_cent ELSE 0 END), 0) AS net_cent
@@ -626,7 +638,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                  WHERE st.transaction_type = 'unverified_expired'
                    AND COALESCE(st.business_at, st.created_at) >= :start AND COALESCE(st.business_at, st.created_at) < :end
                    AND (:project_id::text IS NULL OR st.project_id = :project_id)
-                   AND COALESCE(m.merchant_type, 'bar') IN ('amusement','media','catering','retail')
+                   AND COALESCE(m.merchant_type, 'bar') IN ('amusement','media','catering','retail','other')
                    AND NOT (COALESCE(m.merchant_type, 'bar') IN ('amusement','media') AND """
                 + " " + OWN_COLLECTED.formatted("st", "COALESCE(m.merchant_type, 'bar')") + """
                 )
@@ -709,7 +721,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
         return jdbcTemplate.query("""
                 SELECT parent_ticket_id, at, business_format, COALESCE(SUM(paid_cent), 0) AS paid_cent FROM (
                 SELECT st.parent_ticket_id, %1$s AS at,
-                       COALESCE(m.merchant_type, 'bar')       AS business_format,
+                       %2$s AS business_format,
                        CASE WHEN a.direction = 'payable' THEN a.amount_cent ELSE -a.amount_cent END AS paid_cent
                   FROM ar_ap_items a
                   JOIN settlement_transactions st
@@ -718,17 +730,17 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                                                               ELSE 'verification_reversed' END
                   LEFT JOIN merchants m ON m.id = a.counterparty_id
                  WHERE a.source_type = 'pass_drink_settlement'
-                """.formatted(PAID_AT) + WINDOW + """
+                """.formatted(PAID_AT, FORMAT_KEY.formatted("m", "st")) + WINDOW + """
                    AND (:project_id::text IS NULL OR st.project_id = :project_id)
                  UNION ALL
-                SELECT st.parent_ticket_id, %1$s, COALESCE(m.merchant_type, 'bar'), st.verified_amount_cent
+                SELECT st.parent_ticket_id, %1$s, %2$s, st.verified_amount_cent
                   FROM settlement_transactions st
                   LEFT JOIN merchants m ON m.id = st.exclusive_merchant_id
                  WHERE st.transaction_type IN ('verification_settled','verification_reversed')
                    AND st.verification_id IS NOT NULL
                    AND st.exclusive_merchant_id IS NOT NULL
                    AND st.domain_share_cent IS NULL
-                """.formatted(PAID_AT) + "   AND NOT " + SINGLE_BAR_ROW.formatted("st") + "\n" + WINDOW + """
+                """.formatted(PAID_AT, FORMAT_KEY.formatted("m", "st")) + "   AND NOT " + SINGLE_BAR_ROW.formatted("st") + "\n" + WINDOW + """
                    AND (:project_id::text IS NULL OR st.project_id = :project_id)
                 ) paid
                  GROUP BY 1, 2, 3
@@ -1094,7 +1106,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                 VALUES (:bill_id, :business_format, :gross, :discount, :channel_fee, :route_fee, :comp_service_fee,
                         :gift_cost, :gift_actual_paid, :net, :beneficiary_kind, :beneficiary_entity_id, :internal_settled,
                         :inter_entity_net, :recovery_net, :recovery_internal_settled, :unverified_net)
-                ON CONFLICT (bill_id, business_format) DO UPDATE SET
+                ON CONFLICT (bill_id, business_format, (COALESCE(beneficiary_entity_id, ''))) DO UPDATE SET
                     gross_revenue_cent           = EXCLUDED.gross_revenue_cent,
                     platform_borne_discount_cent = EXCLUDED.platform_borne_discount_cent,
                     channel_fee_cent             = EXCLUDED.channel_fee_cent,
@@ -1133,7 +1145,8 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
 
     /** 第十八批 AI 段 214-R1、214-R2：过账读本单各业态份额行（域间份额、代付、追收、到期未核销归属与归属主体）。 */
     public List<SettlementBillFormatShareRecord> listFormatSharesForPosting(String billId) {
-        return jdbcTemplate.query("SELECT * FROM settlement_bill_format_shares WHERE bill_id = :bill_id ORDER BY business_format",
+        return jdbcTemplate.query("SELECT * FROM settlement_bill_format_shares WHERE bill_id = :bill_id"
+                + " ORDER BY business_format, beneficiary_entity_id",
                 new MapSqlParameterSource("bill_id", billId), (rs, i) -> new SettlementBillFormatShareRecord(
                         rs.getString("bill_id"), rs.getString("business_format"), rs.getLong("gross_revenue_cent"),
                         rs.getLong("platform_borne_discount_cent"), rs.getLong("channel_fee_cent"), rs.getLong("route_fee_cent"),
@@ -1153,7 +1166,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                   FROM settlement_bill_format_shares s
                   LEFT JOIN business_entities be ON be.id = s.beneficiary_entity_id
                  WHERE s.bill_id = :bill_id
-                 ORDER BY s.business_format
+                 ORDER BY s.business_format, s.beneficiary_entity_id
                 """, new MapSqlParameterSource("bill_id", billId), (rs, i) -> {
                     long net = rs.getLong("net_revenue_cent");
                     long internal = rs.getLong("internal_settled_cent");
@@ -1308,7 +1321,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
      */
     public OverPoolContext findOverPoolContext(String billId) {
         return jdbcTemplate.query("""
-                SELECT b.status, b.project_id, b.period_start, b.available_pool_cent,
+                SELECT b.status, b.project_id, b.period_start, b.available_pool_cent, b.attributed_entity_id,
                        b.available_pool_cent + b.pool_overflow_cent AS pooled_distributed_cent
                   FROM settlement_bills b
                  WHERE b.id = :id
@@ -1316,13 +1329,16 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                 rs -> rs.next()
                         ? new OverPoolContext(rs.getString("status"), rs.getString("project_id"),
                                 rs.getLong("available_pool_cent"), rs.getLong("pooled_distributed_cent"),
-                                rs.getObject("period_start", java.time.LocalDate.class))
+                                rs.getObject("period_start", java.time.LocalDate.class), rs.getString("attributed_entity_id"))
                         : null);
     }
 
-    /** D7 超池上下文读投影：overPool = pooledDistributedCent &gt; availablePoolCent。 */
+    /**
+     * D7 超池上下文读投影：overPool = pooledDistributedCent &gt; availablePoolCent。第十八批 DT 段 504-R2：attributedEntityId＝本单通票收款主体
+     * （娱乐平台公司），「其他」主管公司就是它的份额行不挂往来。
+     */
     public record OverPoolContext(String status, String projectId, long availablePoolCent, long pooledDistributedCent,
-                                  java.time.LocalDate periodStart) {
+                                  java.time.LocalDate periodStart, String attributedEntityId) {
         public boolean overPool() {
             return pooledDistributedCent > availablePoolCent;
         }

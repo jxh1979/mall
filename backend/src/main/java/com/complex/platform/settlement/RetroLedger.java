@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.Hashing;
 import com.complex.platform.finance.ArApItemRecord;
@@ -31,7 +31,7 @@ public class RetroLedger {
     static final String SOURCE = "settlement_config_retro_application";
 
     /** lineLabel 只许这些（追-182、追-66）。 */
-    static final List<String> LINE_LABELS = List.of("单店门票结付", "通票分账", "组合通票域间份额", "通票餐饮零售代付", "到期未核销票款归属",
+    static final List<String> LINE_LABELS = List.of("单店门票结付", "通票分账", "组合通票域间份额", "通票指定店代付", "到期未核销票款归属",
             "单店门票综合服务费", "通票送酒", "通票指定本店的套餐", "游乐入场", "补偿给客人的", "客人拿券领的", "派驻、营销人员提成", "员工提成");
 
     private static final Map<String, String> REVERSE_SOURCE = Map.of("ticket_distribution", "ticket_distribution_recovery",

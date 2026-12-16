@@ -1,4 +1,4 @@
-// 文件版本：V0.33
+// 文件版本：V0.34
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -437,6 +437,26 @@ test.describe("batch05 procurement and business day browser acceptance", () => {
     await installMockApi(page);
     await adminLogin(page);
     await openAdminRoute(page, remainingRoutes.find(row => row.pageId === "ADM-STF-003")!);
+  });
+
+  // 第十八批 DT 段第 721 条（规矩 65、规矩 36）：域公司只读看到的本域商户员工不出写操作，待审注册仍可审批。
+  test("ADM-STF-004 domain company sees own-domain merchant staff read-only", async ({ page }) => {
+    await installMockApi(page);
+    await page.route(url => url.pathname === "/api/v1/staff/profiles", route => route.fulfill({ json: { code: "OK", data: [
+      { id: "sp-ro", user_id: "usr_ro", name: "王五", merchant_id: "mch-bar", registration_status: "approved",
+        employment_status: "employed", status: "active", sales_position: false, archived_at: null, delete_status: "none", read_only: true },
+      { id: "sp-ro2", user_id: null, name: "赵六", merchant_id: "mch-bar", registration_status: "submitted",
+        employment_status: "pending_entry", status: "active", sales_position: false, archived_at: null, delete_status: "none", read_only: true },
+    ] } }));
+    await adminLogin(page, "/admin/staff/profiles");
+    await expect(page.getByTestId("staff-profile-read-only-sp-ro")).toHaveText("只读（本域商户员工）");
+    await expect(page.getByTestId("staff-profile-archive-sp-ro")).toHaveCount(0);
+    await expect(page.getByTestId("staff-profile-toggle-sales-sp-ro")).toHaveCount(0);
+    await expect(page.getByTestId("staff-profile-handover-sp-ro")).toHaveCount(0);
+    await expect(page.getByLabel("员工状态-sp-ro", { exact: true })).toBeDisabled();
+    await expect(page.getByTestId("staff-profile-archive-sp-ro2")).toHaveCount(0);
+    await expect(page.getByTestId("staff-registration-approve-sp-ro2")).toBeVisible();
+    await expect(page.getByTestId("staff-registration-reject-sp-ro2")).toBeVisible();
   });
 
   test("ADM-AMU-008 submits future business day configuration for approval", async ({ page }) => {

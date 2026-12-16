@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.36
+// 文件版本：V0.37
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
@@ -665,7 +665,8 @@ class M006SecurityRegressionTests {
         when(platform.listBusinessEntities()).thenReturn(List.of(new com.complex.platform.governance.BusinessEntityRecord(
                 "org", "公司", "management_company", null, null, null, "active", now, now)));
         var registrations = new com.complex.platform.access.staff.StaffRegistrationService(staffRepository, platform, repository,
-                new AuditEventService(new InMemoryAuditEventRepository()), new InMemoryIdempotencyRepository(), new ObjectMapper());
+                new AuditEventService(new InMemoryAuditEventRepository()), new InMemoryIdempotencyRepository(), new ObjectMapper(),
+                mock(com.complex.platform.ticketing.TicketDomainCompanyPort.class));
         var field = com.complex.platform.access.staff.StaffService.class.getDeclaredField("registrations");
         field.setAccessible(true);
         field.set(staff, registrations);

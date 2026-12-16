@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import java.time.Instant;
 
@@ -40,8 +40,16 @@ public record StaffProfileRecord(
         String companyId,
         String registrationSource,
         // 第十八批 BY 段第 387 条 387-R1（第十八批裁决 81「每个分类都显示存档理由」）：含已存档列表带出存档理由（V271 archive_reason 列）。
-        String archiveReason
+        String archiveReason,
+        // 第十八批 DT 段第 721 条（规矩 65：域公司的人只读看本域商户的全部员工）：只因本公司是员工所属商户业态的域公司才列出的行为 true——
+        // 除审批商户代交的待审注册外不能办理任何写操作。只在员工档案列表里置位，不落库。
+        boolean readOnly
 ) {
+    /** 721：只读标记之前的签名，既有构造点零改动，readOnly 取 false。 */
+    public StaffProfileRecord(String id, String projectId, String merchantId, String userId, String name, String phone, String idDoc, String staffLevelId, String registrationStatus, String approvedBy, Instant approvedAt, String rejectReason, String status, Instant createdAt, Instant updatedAt, Instant archivedAt, String archivedBy, String deleteStatus, String deleteRequestedBy, Instant deleteRequestedAt, String deleteReason, boolean salesPosition, String employmentStatus, String companyId, String registrationSource, String archiveReason) {
+        this(id, projectId, merchantId, userId, name, phone, idDoc, staffLevelId, registrationStatus, approvedBy, approvedAt, rejectReason, status, createdAt, updatedAt, archivedAt, archivedBy, deleteStatus, deleteRequestedBy, deleteRequestedAt, deleteReason, salesPosition, employmentStatus, companyId, registrationSource, archiveReason, false);
+    }
+
     /** 387-R1：存档理由之前的签名，既有构造点零改动，archiveReason 取空。 */
     public StaffProfileRecord(String id, String projectId, String merchantId, String userId, String name, String phone, String idDoc, String staffLevelId, String registrationStatus, String approvedBy, Instant approvedAt, String rejectReason, String status, Instant createdAt, Instant updatedAt, Instant archivedAt, String archivedBy, String deleteStatus, String deleteRequestedBy, Instant deleteRequestedAt, String deleteReason, boolean salesPosition, String employmentStatus, String companyId, String registrationSource) {
         this(id, projectId, merchantId, userId, name, phone, idDoc, staffLevelId, registrationStatus, approvedBy, approvedAt, rejectReason, status, createdAt, updatedAt, archivedAt, archivedBy, deleteStatus, deleteRequestedBy, deleteRequestedAt, deleteReason, salesPosition, employmentStatus, companyId, registrationSource, null);
@@ -109,7 +117,14 @@ public record StaffProfileRecord(
                 com.complex.platform.common.PhoneMask.mask(phone), idDoc == null ? null : "******",
                 staffLevelId, registrationStatus, approvedBy, approvedAt, rejectReason, status,
                 createdAt, updatedAt, archivedAt, archivedBy, deleteStatus, deleteRequestedBy,
-                deleteRequestedAt, deleteReason, salesPosition, employmentStatus, companyId, registrationSource, archiveReason);
+                deleteRequestedAt, deleteReason, salesPosition, employmentStatus, companyId, registrationSource, archiveReason, readOnly);
+    }
+
+    /** 721（规矩 65）：列表里只读带出的同一行。 */
+    public StaffProfileRecord asReadOnly() {
+        return new StaffProfileRecord(id, projectId, merchantId, userId, name, phone, idDoc, staffLevelId, registrationStatus, approvedBy,
+                approvedAt, rejectReason, status, createdAt, updatedAt, archivedAt, archivedBy, deleteStatus, deleteRequestedBy,
+                deleteRequestedAt, deleteReason, salesPosition, employmentStatus, companyId, registrationSource, archiveReason, true);
     }
 
     public StaffProfileRecord withRegistrationReview(String userId, String registrationStatus,
