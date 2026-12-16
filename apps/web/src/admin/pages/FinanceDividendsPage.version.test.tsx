@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -54,11 +54,11 @@ function makeApi(): AdminApi {
 
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 
-function renderPage() {
+function renderPage(user: AdminPageProps["user"] = { id: "u1", username: "admin", accountType: "platform_admin" }) {
   const navigateTo = vi.fn();
   const props: AdminPageProps = {
     api: makeApi(),
-    user: { id: "u1", username: "admin", accountType: "platform_admin" },
+    user,
     setActionResult: vi.fn(),
     setGlobalError: vi.fn(),
     effectivePermissions: ADMIN_PERMS,
@@ -139,5 +139,51 @@ describe("FinanceDividendsPage 分红方案版本（234-R1）", () => {
     expect(screen.getByTestId("dividend-plan-row-divp_new").textContent).toContain("待审批");
     expect(screen.getByTestId("dividend-plan-row-divp_today").textContent).toContain("待审批");
     expect(screen.getByTestId("dividend-plan-row-divp_today").textContent).not.toContain("生效起始日期已过");
+  });
+
+  // 第十八批 DS 段第 624 条 624-R2（看-14「允许任意日期改，系统需要出一张过渡期单补期。」；JDS-05；规矩 19）：改周期类型的版本留下过渡期时（后端给
+  // transition_period_label），版本表在该版写明「改周期留下过渡期 X，请按此标签出单」；出单与暂不分红的期间标签提示补过渡期写法。
+  it("改周期留下过渡期的版本写明按过渡期标签出单，出单期间标签提示带过渡期写法", async () => {
+    plans = [{ ...IN_FORCE, period_type: "monthly", transition_period_label: "2026-01~2026-01" }, SUPERSEDED];
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("dividend-plan-transition-divp_now")?.textContent ?? "")
+      .toContain("改周期留下过渡期 2026-01~2026-01，请按此标签出单"));
+    expect(screen.queryByTestId("dividend-plan-transition-divp_old")).toBeNull();
+    expect(screen.getByTestId("dividend-compute-label").getAttribute("placeholder") ?? "").toContain("过渡期 2026-01~2026-02");
+  });
+
+  // 第十八批 DS 段第 729 条 729-R2（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」；2026-12-15 18DS 控制席判定第 3、4 点；
+  // JDS-28 只限提交人本人或最高权限；JDS-29 不填理由）：待审批版本行有「撤回」，提交人本人点击即 POST /plans/{id}/withdraw（请求体只有幂等键）；
+  // 不是提交人的置灰并写明原因；已撤回的版本写「已撤回」、没有撤回钮；方案区写明已批准的不能撤回、另提一版须晚一天。
+  it("729：待审批版本提交人可撤回，非提交人置灰写明原因，已撤回的版本写已撤回", async () => {
+    plans = [
+      { ...PENDING, updated_by: "u1" },
+      { ...PENDING, id: "divp_other", merchant_id: "merchant-2", review_id: "review_div_2", updated_by: "u9" },
+      { ...BASE, id: "divp_wd", merchant_id: "merchant-3", status: "withdrawn", version_state: "withdrawn", effective_from: "2026-12-01", updated_by: "u1" },
+      IN_FORCE,
+    ];
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("dividend-plan-withdraw-divp_new")?.textContent ?? "").toContain("撤回"));
+    expect((screen.getByTestId("dividend-plan-withdraw-divp_other") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("dividend-plan-withdraw-hint-divp_other").textContent).toContain("只有提交人本人或最高权限能撤回");
+    expect(screen.getByTestId("dividend-plan-row-divp_wd").textContent).toContain("已撤回");
+    expect(screen.queryByTestId("dividend-plan-withdraw-divp_wd")).toBeNull();
+    expect(screen.queryByTestId("dividend-plan-withdraw-divp_now")).toBeNull();
+    expect(screen.getByTestId("finance-dividends-page").textContent).toContain("已批准的不能撤回，不要的话另提一版新版本，同一生效起始日会被拒，只能填晚一天的日期");
+
+    await waitFor(() => expect((screen.getByTestId("dividend-plan-withdraw-divp_new") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("dividend-plan-withdraw-divp_new"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.method).toBe("POST");
+    expect(writes[0]?.url).toContain("/api/v1/finance/dividends/plans/divp_new/withdraw");
+    expect(Object.keys(writes[0]?.body ?? {})).toEqual(["idempotency_key"]);
+  });
+
+  it("729：最高权限撤别人提交的待审批版本不置灰", async () => {
+    plans = [{ ...PENDING, updated_by: "u9" }, IN_FORCE];
+    renderPage({ id: "usr_master_authority", username: "master-authority", accountType: "master_authority" });
+    await waitFor(() => expect(screen.queryByTestId("dividend-plan-withdraw-divp_new")?.textContent ?? "").toContain("撤回"));
+    expect((screen.getByTestId("dividend-plan-withdraw-divp_new") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId("dividend-plan-withdraw-hint-divp_new")).toBeNull();
   });
 });

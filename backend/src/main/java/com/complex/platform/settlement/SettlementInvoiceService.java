@@ -1,12 +1,12 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.evidence.AuditEventService;
-import java.math.BigDecimal;
+import com.complex.platform.common.money.MoneyRounding;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -264,7 +264,8 @@ public class SettlementInvoiceService {
     /**
      * 系统计算税额:含税额 × 率 ÷ (10000 + 率);系统计算文建费:含税额 × 率 ÷ 10000;都按所用税率版本的舍入方式到分(第十八批 DN 段第 695 条 695-R2;
      * PGM:302 涉税金额「不适用本平台统一的金额舍入规则」),不是发票税额,开票以开票平台结果为准(BSM:1760)。文化事业建设费计费依据 = 取得的全部含税价款
-     * (财税〔2016〕25 号),最终认定权留财务,费率后台可配。未配即 0。第十八批 AR 段第 233 条 233-R2:税率按开票主体、按业务日期(开票期间末日)
+     * (财税〔2016〕25 号),最终认定权留财务,费率后台可配。第十八批 DS 段第 698 条 698-R2(JDS-14;BSM:1761):该税种没有已生效版本的,税率与税额(文建费
+     * 率与文建费)为空、页面与导出写「税率未配置」,照常出行;版本为「没有这笔费用」的记 0、文建费不计。第十八批 AR 段第 233 条 233-R2:税率按开票主体、按业务日期(开票期间末日)
      * 当时生效的版本取(ENUM:201「每个主体 × 每类收入 × 每种税」;BSM:521「已发生的业务一律按当时生效的版本计算」)。
      * 第十八批 BU 段 374-R1:台账来源月度组开票行({@link LedgerInvoiceService})同用,故包内可见。
      * 694-R1:开票项目未配置的行(收入类型为空)税率、税额、文建费为 0。
@@ -273,23 +274,19 @@ public class SettlementInvoiceService {
         if (incomeType == null) {
             return NO_TAX;
         }
-        var vat = repository.findTaxRate(subjectEntityId, incomeType, "vat", date);
-        int vatRateBps = vat == null ? 0 : vat.rateBps();
-        long vatCent = vat == null ? 0L : byVersion(amountCent, vatRateBps, 10_000L + vatRateBps, vat);
-        var cultural = repository.findTaxRate(subjectEntityId, incomeType, "cultural_fee", date);
-        int culturalRate = cultural == null ? 0 : cultural.rateBps();
-        boolean culturalApplicable = culturalRate > 0;
-        return new Tax(vatRateBps, vatCent, culturalApplicable, culturalRate,
-                culturalApplicable ? byVersion(amountCent, culturalRate, 10_000L, cultural) : 0L);
+        var vat = repository.findTaxRateVersion(subjectEntityId, incomeType, "vat", date);
+        Integer vatRateBps = vat == null ? null : vat.applicable() ? vat.rateBps() : 0;
+        Long vatCent = vat == null ? null : vatRateBps == 0 ? 0L
+                : MoneyRounding.prorate(amountCent, vatRateBps, 10_000L + vatRateBps, RoundingMode.valueOf(vat.roundingMode()));
+        var cultural = repository.findTaxRateVersion(subjectEntityId, incomeType, "cultural_fee", date);
+        Integer culturalRate = cultural == null ? null : cultural.applicable() ? cultural.rateBps() : 0;
+        boolean culturalApplicable = culturalRate != null && culturalRate > 0;
+        return new Tax(vatRateBps, vatCent, culturalApplicable, culturalRate, cultural == null ? null : culturalApplicable
+                ? MoneyRounding.prorate(amountCent, culturalRate, 10_000L, RoundingMode.valueOf(cultural.roundingMode())) : 0L);
     }
 
-    /** 含税额 × 率 ÷ 分母，按该税率版本的舍入方式到分（695-R2）。 */
-    private static long byVersion(long amountCent, int rateBps, long denominator, JdbcSettlementInvoiceRepository.TaxRate version) {
-        return BigDecimal.valueOf(amountCent).multiply(BigDecimal.valueOf(rateBps))
-                .divide(BigDecimal.valueOf(denominator), 0, RoundingMode.valueOf(version.roundingMode())).longValueExact();
-    }
-
-    record Tax(int vatRateBps, long vatCent, boolean culturalApplicable, int culturalRateBps, long culturalCent) {
+    /** 698-R2：为空即该税种没有已生效税率版本（税率未配置）。 */
+    record Tax(Integer vatRateBps, Long vatCent, boolean culturalApplicable, Integer culturalRateBps, Long culturalCent) {
     }
 
     /**

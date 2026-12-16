@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.79
+文档版本：V1.80
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -18790,3 +18790,273 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 业务判断：第一版判断 JDR-01～22 与设计增补 JDR2-01～08 共 30 条列给操作员过目（b142-audit/derived-dr-20261215.md），要问的 0 条，全部按 HTML、裁决与已答原则推出；设计、判断、增补与实现旁见另登记第 724～733 条。
 - 18DR 合并前变基（2026-12-16）：本段自 54b131ca 变基到 origin/main b883b2eb；合并时 OpenAPI 共 1476 个操作（主干 1475）、info.version V1.46、决策台账 V1.79，Flyway 最新 V862（共 663 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18DR 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 7847df33 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8432 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2408；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-15 17:14 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18DS 落地位置补记（2026-12-15）：第十八批 DS 段（batch143）按 18DS 设计与控制席判定实现待开发清单第 624、625、626、697、698、699、710、729 条（主体税费与分红代扣按所用税率版本的舍入方式到分，分红代扣税率版本必填舍入方式；没配税率版本的税费申报登记拦下并列全所缺版本，亏损的企业所得税按 0 计；出厂预填未经三审的税率种子停用，开票清单没配税率的写「税率未配置」；企业所得税年度汇算与同年预缴不重复计入分红成本；改分红周期时出过渡期单补期；主体税率、分红代扣税率、分红方案版本与结算配置草案未批前起草人本人或最高权限可撤回）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DS 落地位置补记·控制席判定（2026-12-15）：本段（第十八批 DS 段，batch143）实现队列第 11 段待开发清单第 624、625、626、697、698、699、710、729 条。设计 b143-audit/d9-ds.json 三视角质疑后定稿；判断 JDS-01～35 按 HTML、裁决与已答原则推出（b143-audit/d1-ds-prep-full.json，速览 b143-audit/derived-ds-20261215.md），要问操作员的 0 条。控制席对设计定了：①年度汇算只认企业所得税：所属期首末月在同一自然年、且包住同主体另一条已生效企业所得税登记的企业所得税申报认作年度汇算（年中开业或关店按实际经营期登记的也算），其他税种（含其他税费）照旧各条按末月整额计入（JDS-35、JDS-23、JDS-24）；②分红侧不改：第 625 条只拦税费申报登记，分红正式单「税费登记齐」照全表 587 号只要求每月有任一税种的已生效登记（JDS-08）；③已批准待生效的配置、税率版本、方案版本不能撤，不要的另提一版新版本——结算配置可后批覆盖，主体税率、分红代扣税率、分红方案同一生效日会 409，只能填晚一天的日期（JDS-33）；④撤回＝起草人本人或最高权限作废自己未批的草案，挂着的复核单、超池申请、首次激励申请一并记已撤回；下线照现状（须换人、最高权限除外），本段不改下线白名单与复核人驳回口（JDS-34，另登记第 757 条）；⑤出厂分红代扣税率版本的舍入方式不代填，财务另报带舍入方式的新版本生效前，分红月度预览与正式单都跳过并提示（JDS-17）；⑥出厂预填未经三审的税率种子停用用 UPDATE 不 DELETE，不给已有数据回填；JDS-03、JDS-14、JDS-17、JDS-20、JDS-30 的依据补引照 question_fix，不改做法。设计与判断旁见另登记第 757～760 条。汇总文件由合并前脚本统一重写。
+- 【A1-tax-core】本段新增接口 0 个、迁移 1 个（V863）。
+  - 699-R1：主体税费的系统计算金额按所用税率版本所填的舍入方式到分。
+    - 落点：EntityTaxService.calculate 改用 JdbcSettlementInvoiceRepository.findTaxRateVersion，私有 taxOf 走新增的 MoneyRounding.prorate（带舍入方式的重载）；附加税用附加税版本自己的舍入方式，基数是按增值税版本舍入后的增值税。
+    - 依据：PGM:302「涉税金额……不适用本平台统一的金额舍入规则」；BSM:1761。
+    - 用例：EntityTaxRoundingJdbcTests.systemCalculatedTaxFollowsVersionRounding（10009 直接舍去得 566，断言 income_cent）。
+  - 697-R1：分红代扣税率版本必填舍入方式。
+    - 落点：DividendTaxRateRequest.roundingMode；DividendTaxRateService.submit 校验必填，取值同 EntityTaxService.ROUNDING_LABELS，否则 400 VALIDATION_FAILED「请选择舍入方式（按扣缴端口径填写）」；入库 dividend_tax_rate_versions.rounding_mode；复核摘要写「舍入方式：X」；DividendTaxRateService.Version.roundingMode 随列表带出（submitDividendTaxRate、listDividendTaxRates）。
+    - 依据：DEC-R8-92「不得把本场景硬编码为统一向下截断，也不得以无条件 HALF_UP 替代」；BSM:1777；看-15「必须填」。
+    - 用例：DividendTaxRateRoundingWebTests.submittingVersionWithoutRoundingModeIsRejected。
+  - 697-R2：分红代扣按出单日已生效版本的舍入方式到分；版本没填舍入方式的不出单。
+    - 落点：DividendMath 各重载在 taxRateBps 后加 taxRounding，走 MoneyRounding.prorate；DividendService.runCompute 跳过并写 JDS-17 原文（computeDividendStatements）；DividendService.computeStatement 传入版本舍入方式，代扣明细写「舍入：X（税率版本 编号）」。
+    - 依据：DEC-R8-92（只替代 D-20260728-1 的个税截断子句）；BSM:1758；PGM:302；JDS-17、JDS-18。
+    - 用例：DividendTaxRateRoundingWebTests.officialStatementIsSkippedWhileVersionInForceHasNoRoundingMode、withholdingFollowsRoundingModeOfVersionInForce（62501）；DividendWithholdingTaxRateJdbcIntegrationTests.officialStatementWithholdsAtUnifiedRateInForceOnIssueDayAndRecordsVersion；DividendMathTests.taxFollowsVersionRoundingMode、withholdingTaxRoundsPerVersionMode。
+  - 625-R1：没配税率不让登记；「没有这笔费用」算已配；企业所得税亏损为 0。
+    - 落点：EntityTaxService.declare 在 submitReview 之前调用 calculate，缺的一次列全，返回 409 ENTITY_TAX_RATE_NOT_CONFIGURED，提示指向「税率配置」页签，不建复核单、不落行（declareEntityTax）。企业所得税要有「全部收入」版本；附加税还要同月同收入类型的增值税版本。
+    - 依据：看-15 操作员原话「税率不允许不填，必须填。然后，如果所得税亏损的话，应该是零。」；ENUM:201「每个主体 × 每类收入 × 每种税……配“有没有这笔费用 + 收多少”」；JDS-09、JDS-10、JDS-11。
+    - 用例：EntityTaxRateRequiredWebTests.vatWithoutRateVersionIsRejectedBeforeReviewAndWritesNothing、noFeeVersionCountsAsConfigured、surchargeNeedsVatVersionOfSameMonthAndIncomeType、corporateIncomeWithoutAllVersionIsRejected、corporateIncomeOnLossIsZeroOnceRateConfigured、allMissingRateVersionsAreListedAtOnce（门票增值税、附加税都没配时登记附加税，提示同时列出两项、以「；」相隔，守「缺的一次列全」）。
+  - 698-R1：出厂预填的 10 行平台默认税率停用，stc_show_cf 保留；列表区分「已停用（出厂预填未经三审）」和「已驳回」。
+    - 落点：迁移 V863；EntityTaxService 的 RATE_SELECT 换算 retired、withdrawn（listEntityTaxRates）；EntityTaxDeclaration.Rate 注释同步。
+    - 依据：ENUM:201「所有税费规则和税费调整均须经过财务审核、税务审核、法务审核，再由顶层平台公司的老板最终确认后生效」；JDS-12、JDS-13。
+    - 用例：EntityTaxRateRequiredWebTests.factorySeedsAreRetiredExceptShowCulturalFee。
+  - 698-R2：开票清单里没有已生效税率版本的税种，税率和税额为空，照常出行；导出写「税率未配置」。
+    - 落点：迁移 V863 放开 settlement_invoice_items 四列 NOT NULL；SettlementInvoiceService.tax 改用 findTaxRateVersion；SettlementInvoiceService.Tax、SettlementInvoiceItemRecord、JdbcSettlementInvoiceRepository.SettlementInvoiceItemView 改为可空；SettlementInvoiceController.exportRow 写「税率未配置」（listSettlementInvoiceItems、exportSettlementInvoiceItems）；删除无调用方的 findTaxRate。
+    - 依据：JDS-14；第 698 条补记；BSM:1761；V858 先例（空即未配置）。
+    - 用例：EntityTaxRateRequiredWebTests.invoiceLineWithoutRateVersionShowsRateNotConfigured。
+  - 698-R3：测试按真实配置造数。
+    - 落点：新增 TaxRateFixture.platformDefaults 和 dividendRounding；EntityTaxFixture.taxDeclaredForAllMonths 接上 dividendRounding；红名单类在 @BeforeEach（或 @BeforeAll）里调用。
+    - 依据：UD-07（研发阶段无存量）。
+    - 用例：红实验名单中各类转绿。
+- 第 697 条 697-R3
+  - 改法：分红代扣税率面板加舍入方式下拉（必选，没选前端拦「请选择舍入方式。」，提交 rounding_mode）。版本表加舍入方式列，出厂版本未填显示「未填（须另报版本）」。后端补见分进一用例。
+  - 落地位置：FinanceDividendTaxRatePanel（ROUNDING_LABELS、submit、版本表），类型 DividendTaxRateRow.roundingMode；后端用例 DividendTaxRateRoundingWebTests.withholdingRoundsUpWhenVersionSaysUp。
+  - 依据：DEC-R8-92「不得把本场景硬编码为统一向下截断，也不得以无条件 HALF_UP 替代」；JDS-16～18。
+  - 测试：FinanceDividendTaxRatePanel.test「列出出厂版本 20%；…」（改）、「版本表有舍入列（出厂版本未填写「未填（须另报版本）」）、已撤回中文；…」；DividendTaxRateRoundingWebTests.withholdingRoundsUpWhenVersionSaysUp。
+  第 625 条 625-R1（前端部分）
+  - 改法：税费申报登记页头写明「所属期内有收入的收入类型（企业所得税为全部收入）缺已生效税率版本的，不能登记，须先在「税率配置」页签配好。」
+  - 落地位置：EntityTaxDeclarationsPage 页头说明。
+  - 依据：看-15「税率不允许不填，必须填」；JDS-11。
+  - 测试：EntityTaxDeclarationsPage.test「页头写明所属期内有收入的收入类型缺已生效税率版本的不能登记」。
+  第 698 条 698-R1（前端部分）
+  - 改法：税率配置列表的出厂预填停用行显示「已停用（出厂预填未经三审）」，撤回行显示「已撤回」。另立 RATE_STATUS_LABELS，不并入登记状态筛选。
+  - 落地位置：EntityTaxDeclarationsPage RATE_STATUS_LABELS 与税率表。
+  - 依据：ENUM:201「所有税费规则和税费调整均须经过财务审核、税务审核、法务审核，再由顶层平台公司的老板最终确认后生效」；JDS-12。
+  - 测试：EntityTaxDeclarationsPage.test「税率配置列表：出厂预填停用显示「已停用（出厂预填未经三审）」、撤回的显示「已撤回」；…」。
+  第 698 条 698-R2（前端部分）
+  - 改法：开票清单的税率、系统计算税额、文建费为空时写「税率未配置」，与 0%、「不计」区分；实际开票格的税额差异同样写「税率未配置」，不写「无差异」。
+  - 落地位置：SettlementInvoicePage（Item 类型可空、RATE_NOT_CONFIGURED，testid settlement-invoice-vat-/vat-amount-/cultural-fee-）。
+  - 依据：JDS-14；第 698 条补记「与 0% 税率看不出区别」。
+  - 测试：SettlementInvoicePage.test「没有已生效税率版本的行，税率、系统计算税额、文建费写「税率未配置」，与 0% 和「不计」分开」。
+  第 710 条 710-R1
+  - 改法：主体税率版本撤回。只有审批中的版本能撤，只有提交人本人或最高权限能撤；撤回时复核单记已撤回、链上待审节点作废，版本置 withdrawn。已批准的不能撤，页面写明另提晚一天生效的新版本。
+  - 落地位置：
+    - 操作 withdrawEntityTaxRate；EntityTaxService.withdrawRate；EntityTaxController.withdrawRate。
+    - EntityTaxDeclaration.Rate.createdBy、EntityTaxDeclaration.WithdrawRequest。
+    - 审计事件 entity_tax.rate_withdrawn / entity_tax.rate_withdraw_failed；错误码 ENTITY_TAX_RATE_SUBMITTER_ONLY / ENTITY_TAX_RATE_NOT_WITHDRAWABLE。
+    - 前端 EntityTaxDeclarationsPage 撤回钮与置灰提示。
+  - 依据：规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」；JDS-27～29、JDS-33；规矩 36（置灰写明原因）。
+  - 测试：EntityTaxRateRequiredWebTests.submitterWithdrawsPendingRateAndReviewIsCancelled / anotherFinanceCannotWithdrawRate / masterWithdrawsOthersPendingRate / withdrawnRateCannotBeWithdrawnAgain / approvedRateCannotBeWithdrawn（已生效的版本提交人撤 409 ENTITY_TAX_RATE_NOT_WITHDRAWABLE，版本与复核单仍已批准）；EntityTaxDeclarationsPage.test「税率配置列表：…」。
+  第 710 条 710-R2
+  - 改法：分红代扣税率版本撤回，规则同 710-R1。
+  - 落地位置：
+    - 操作 withdrawDividendTaxRate；DividendTaxRateService.withdraw（注入 SupervisorReviewService）、DividendTaxRateService.WithdrawRequest；DividendController.withdrawTaxRate。
+    - 审计事件 dividend.tax_rate_withdrawn / dividend.tax_rate_withdraw_failed；错误码 DIVIDEND_TAX_RATE_SUBMITTER_ONLY / DIVIDEND_TAX_RATE_NOT_WITHDRAWABLE。
+    - 前端 FinanceDividendTaxRatePanel 撤回钮、置灰提示与「已撤回」。
+  - 依据：同 710-R1。
+  - 测试：DividendTaxRateRoundingWebTests.submitterWithdrawsPendingVersionAndReviewIsCancelled / anotherFinanceCannotWithdrawVersion / withdrawnVersionCannotBeWithdrawnAgain / approvedVersionCannotBeWithdrawn（已生效的版本提交人撤 409 DIVIDEND_TAX_RATE_NOT_WITHDRAWABLE，版本与复核单仍已批准）；FinanceDividendTaxRatePanel.test「版本表有舍入列…」。
+  本段增量：新增操作 2 个（withdrawEntityTaxRate、withdrawDividendTaxRate），新增迁移 0 个（沿用 A1 的 V863）。
+- 18DS 落地位置补记（B 组：企业所得税年度汇算，第 626 条）
+  - 626-R1（年度汇算与季度申报所属期重叠时分红只扣一次税）
+    - 改法：
+      - JdbcDividendRepository.sumEntityTaxByType 改 SQL，新增两个常量：
+        - ANNUAL_SETTLEMENT：企业所得税、所属期首末月在同一自然年、且包住同主体另一条已生效企业所得税登记。年中开业或关店按实际经营期登记的也认。
+        - WITHIN_SETTLEMENT：被包住的已生效登记。
+      - 按所属期末月计入的已生效申报（src0）排除年度汇算。
+      - 新增一路（src2）：汇算批准当天（北京时间）所在月落在本期内的，计入「汇算申报额 − 年内已登记额」的差额，多退少补。
+        - 年内已登记额＝被包住的已生效企业所得税登记，加上它们已生效的原期间更正差异调整单。
+        - 差额为负时 tax_period 行为正、period_tax_cent 可为负、净利润加回。
+        - 行说明写「所属期 年度汇算差额（汇算申报 X 元 − 年内已登记 Y 元，计入 YYYY-MM）」。
+      - 汇算自己的差异调整单照旧按计入月份；其他税种（含其他税费）照旧各条按末月整额计入。
+      - DividendService.computeStatement 不改（每税种每来源各出一行 tax_period）；DividendRepository.sumEntityTaxByType 注释同改。
+      - EntityTaxService.declare：企业所得税、首末月同一年、且包住同主体待审批或已生效的另一条企业所得税登记时，复核摘要改写「（企业所得税年度汇算：生效后只把与本年度已生效登记的差额计入生效当月所在期分红应扣税费，多退少补）」，其余仍写「（新登记，生效后计入该期分红应扣税费）」。
+      - EntityTaxDeclarationsPage 页头「按季申报的整季登记一条」后补「；企业所得税年度汇算按实际经营期登记一条，生效后只把与年内已生效登记的差额计入批准当月所在期分红，多退少补」。
+    - 落地位置：
+      - JdbcDividendRepository.sumEntityTaxByType、常量 ANNUAL_SETTLEMENT、WITHIN_SETTLEMENT
+      - DividendRepository.sumEntityTaxByType（注释）
+      - EntityTaxService.declare
+      - EntityTaxDeclarationsPage 页头
+      - 契约：computeDividendStatements、declareEntityTax 说明（schema 不变）
+    - 依据：
+      - 看-16（全表 1386 号）操作员原话「需要进行处理啊，只能扣一次啊，否则交不了啊」。
+      - 2026-12-15 18DS 控制席判定第 1 点（JDS-35、JDS-23）：「所属期首末月在同一自然年、且包住同主体另一条已生效企业所得税登记的企业所得税申报，认作年度汇算（年中开业或关店按实际经营期登记的也算）；其他税种（含其他税费）照旧各条按末月整额计入」。
+      - JDS-21（只计差额、多退少补）、JDS-22（计入汇算批准当天所在月那期，与原期间更正差异调整单同口径）、JDS-24（复核摘要与页头，随判定第 1 点写「企业所得税年度汇算」）。
+      - BSM:1761「原期间已经关账、开票或申报的，只能在当前开放期间生成关联原期间的差异调整单」。
+      - 第十八批裁决 42「分红扣本期内已生效的申报金额合计；按季申报的税整季计入季末那个月」：季度登记照旧。
+      - 三份 HTML 去标签后没有「汇算」字样，口径只来自看-16 与控制席判定。
+    - 测试：
+      - EntityTaxAnnualSettlementWebTests（新 prod 档类，网页登录）：
+        - fullYearSettlementDeductsOnlyTheDifferenceInApprovalMonth（修复前 2025-12 一行 −1,600.50 元，红）
+        - overpaidSettlementIsRefundedAndAddedBackToNetProfit
+        - midYearOpeningSettlementByActualOperatingPeriodIsRecognised（修复前 −950.00 元，红）
+        - annualSettlementReviewSummarySaysOnlyTheDifferenceCounts
+        - otherTaxesFullYearAndMonthlyAreBothDeductedInFull（其他税费全年一条与当月一条都整额计入，守卫用例，修复前即绿）
+        - settlementDifferenceAlsoSubtractsApprovedCorrectionOfCoveredQuarter（被包住的季度登记挂已生效的原期间更正差异调整单：调整单计入月照常扣，汇算差额＝汇算额 −（季度合计＋调整额），明细「年内已登记」含调整额，守「年内已登记额含已生效的更正差异调整单」）
+      - EntityTaxDeclarationsPage.test.tsx「页头写明企业所得税年度汇算按实际经营期登记一条、只把与年内已生效登记的差额计入批准当月所在期分红」。
+  - 不做（设计 not_doing、JDS-25、JDS-26）：
+    - 所属期部分重叠但互不包含的；
+    - 月度、季度、年度汇算三层包含；
+    - 年度汇算先生效、之后补登季度；
+    - 关店后没有后续分红期时的汇算差额。
+  - 本组增量：无新增操作、无迁移、无新错误码与权限码、无新字段键。
+- 18DS 落地位置补记·第 624 条 624-R1（改分红周期可任意日生效，出过渡期单补期）
+  - 改法：
+    - 删掉第十八批 AX 段 332-R1「改周期时生效起始日须为新旧两种周期共同的期初」的闸。生效日只剩 18DR 的「不得早于该商户当前营业日」。
+    - 同一商户的已批准版本按生效起始日排好，相邻两版旧→新、旧版生效中且周期类型不同时，留下一段过渡期：从旧周期里含新版生效日那一期的期初，到新周期第一个期初不早于它、期末不早于新版生效日的那一期的前一天。按整月切，标签 yyyy-MM~yyyy-MM。生效日恰为两种周期共同的期初时没有过渡期。例：季度改月度 2 月 15 日生效，过渡期 1 月；季度改年度 7 月 1 日生效，过渡期 7～12 月。
+    - 过渡期单整期按期末日当时生效的版本算。由财务用过渡期标签照常手动出单，五类数据最终、本期每月税费登记、暂不或暂缓分红、依法可分配金额、最高权限审批、发放付账日都与常规期相同。
+    - 正式单（含暂不分红或暂缓分红登记、依法可分配金额确认后重算）先对过渡期，再比周期类型：
+      - 过渡期标签不是该商户的过渡期，跳过（登记则 400）；
+      - 常规标签与过渡期重叠，跳过（登记则 400），原因直接写「该期与改分红周期留下的过渡期 A~B 重叠，请按标签 A~B 出单」。
+    - 方案版本列表给留下过渡期的版本带出过渡期标签。
+  - 落地位置：
+    - DividendService.submitVersion（删 332-R1 闸）；
+    - DividendService.periodMismatchReason（去 static，正式单分支委托 DividendTransitionPeriods.officialMismatch）；
+    - DividendService.withVersionStates（填过渡期标签）；
+    - 新类 DividendTransitionPeriods（纯静态：windows、officialMismatch；原 DividendService 的正式单跳过说明移入）；
+    - DividendPeriod.periodTypeOf、DividendPeriod.parse（认过渡期标签 transition，首月晚于末月 400）；
+    - DividendRecords.DividendPlanRecord（不落库字段 transitionPeriodLabel，保留旧参数个数的兼容构造，withVersionState 加过渡期标签参数）。
+  - 契约：
+    - listDividendPlans 响应加 transition_period_label；
+    - updateDividendPlan 删 332-R1 说明；
+    - computeDividendStatements、recordDividendPeriodHold、confirmDividendLegalAmount 以及 schema DividendComputeRequest、DividendHoldRequest 的 period_label 加过渡期格式和两种跳过原因。
+  - 依据：
+    - 看-14（全表 692 号）操作员原话「允许任意日期改，系统需要出一张过渡期单补期。」；
+    - BSM:1778「分红周期一律取月及月的整数倍粒度（如月、季、半年、年），不使用周粒度；分红按所配周期一期一分配」；
+    - BSM:521「已发生的业务一律按当时生效的版本计算」；
+    - BSM:1776「修改不能追溯已经确认或发放的分红」；
+    - 第十八批裁决 44「只加「发放付账日」配置，期间切分与出单方式不变」（题面「正式单仍由财务手动出」）；
+    - JDS-01、JDS-02、JDS-04、JDS-05；
+    - JDS-03 依据补引全表 636、1150、1338 号（「整期按期末那天生效的版本、期中改比例不拆段」，12-01 操作员未改、维持现状）。
+  - 测试：
+    - DividendTransitionPeriodWebTests（prod 档网页登录）：periodTypeChangeOnAnyDayIsAcceptedAndListsTransitionLabel、quarterlyToMonthlyTransitionStatementCoversJanuaryOnce、quarterlyToAnnualTransitionCoversJulyToDecember；
+    - DividendTransitionPeriodsTests：transitionLabelParsesToWholeMonths、transitionLabelWithFirstMonthAfterLastIsRejected、quarterlyToMonthlyMidSecondMonthLeavesJanuary、quarterlyToMonthlyMidThirdMonthLeavesJanuaryToFebruary、monthlyToQuarterlyMidMonthLeavesRestOfQuarter、quarterlyToAnnualFromJulyLeavesJulyToDecember、changeOnCommonPeriodStartLeavesNoTransition、officialLabelsAreCheckedAgainstTransition；
+    - DividendPlanVersionJdbcIntegrationTests.periodTypeChangeOnAnyDayLeavesTransitionPeriod（原 periodTypeChangeMustStartOnCommonPeriodStart，改期望）。
+  - 不做：
+    - 过渡期单出单前同一商户又改一次周期（JDS-06）；
+    - 关店日落在过渡期内时关停结算按过渡期标签求关店所在期（JDS-07）。
+- 18DS 落地位置补记·第 624 条 624-R2（分红页显示过渡期）
+  - 改法：持股分红页方案版本表在留下过渡期的版本旁写「改周期留下过渡期 X，请按此标签出单」；出单与暂不分红登记的期间标签输入提示、必填提示、登记说明补「过渡期如 2026-01~2026-02」。
+  - 落地位置：FinanceDividendsPage（版本表「周期」列、期间作业与暂不分红登记的输入提示）；DividendPlanRow.transitionPeriodLabel；后台字典 transition_period_label「过渡期标签」；权限字段矩阵 ADM-FIN-007 行。
+  - 依据：同 624-R1；规矩 19「相关的人看得到与自己有关的、写清楚」；JDS-05。
+  - 测试：FinanceDividendsPage.version.test.tsx「改周期留下过渡期的版本写明按过渡期标签出单，出单期间标签提示带过渡期写法」。
+- 本组（C）增量：不新增操作，没有迁移。DS 段合计新增 4 个操作、2 个迁移，由 A、D 组带来。
+- 729-R1（高价值判定阈值草案撤回）
+  - 改法：走通用撤回口的 high_value_threshold 分支。ConfigDraftWithdrawService.withdraw 先调 SupervisorReviewService.cancelPendingReview 撤掉最高权限那边的复核单（节点 CANCELLED、复核单 withdrawn，不发定案事件），再把草案行置 inactive。只限起草人本人或最高权限（DRAFT_DRAFTER_ONLY）。前端由 SettlementConfigPage 待复核队列的撤回按钮触发。
+  - 依据：规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」；2026-12-15 18DS 控制席判定第 3、4 点（撤回＝起草人本人或最高权限作废自己没批的草案，挂着的复核单一并记已撤回）；JDS-28、JDS-29（不填理由、不另发通知，只留审计）。
+  - 测试：ConfigDraftWithdrawWebTests.highValueThresholdDraftWithdrawnCancelsTopAuthorityReview。
+  729-R2（分红方案版本撤回）
+  - 改法：
+    - 新类 DividendPlanWithdrawService.withdraw（operationId withdrawDividendPlanVersion），DividendController.withdrawPlan 只做注入与委托；请求体复用 DividendTaxRateService.WithdrawRequest，返回 DividendPlanRecord。
+    - 只限提交人本人或最高权限（DIVIDEND_PLAN_SUBMITTER_ONLY）；只有 pending_review 的能撤（DIVIDEND_PLAN_NOT_WITHDRAWABLE）。撤回时复核单一并撤掉；审计 dividend.plan_withdrawn、dividend.plan_withdraw_failed。
+    - DividendService.withVersionStates 就地加 withdrawn。
+    - 迁移 V864 的 chk_dp_status 加 withdrawn。
+    - FinanceDividendsPage 待审批行加撤回按钮，非提交人置灰写明原因；VERSION_STATE_LABELS 加「已撤回」；方案区说明写明已批准的不能撤回、另提一版须晚一天。
+    - fieldLabels.ts 的 VALUE_LABELS 加 dividend_plan_withdrawn。
+    - 页面矩阵 ADM-FIN-007 补接口、动作、错误码与审计事件。
+  - 依据：规矩 48 同上；18DS 控制席判定第 3、4 点（已批准待生效的不能撤，「主体税率、分红代扣税率、分红方案同一生效日会 409，只能填晚一天的日期」）；JDS-28、JDS-29。
+  - 测试：
+    - ConfigDraftWithdrawWebTests.dividendPlanPendingVersionWithdrawnBySubmitter
+    - ConfigDraftWithdrawWebTests.approvedDividendPlanVersionCannotBeWithdrawn（已批准待生效的版本提交人撤 409 DIVIDEND_PLAN_NOT_WITHDRAWABLE，版本仍已批准待生效、复核单仍已批准）
+    - FinanceDividendsPage.version.test.tsx「729：待审批版本提交人可撤回，非提交人置灰写明原因，已撤回的版本写已撤回」
+    - FinanceDividendsPage.version.test.tsx「729：最高权限撤别人提交的待审批版本不置灰」
+  729-R3（通用撤回口与通票分账方案并入）
+  - 改法：
+    - 新类 ConfigDraftWithdrawService，SettlementConfigController.withdrawDraft 只做注入与委托，口为 POST /{configType}/{id}/withdraw，请求体 WithdrawRequest。
+    - distribution_scheme 并入：版本 status 改 withdrawn，挂着的短期经营激励申请改 withdrawn，备注「方案草案已撤回」。
+    - 渠道费、综合服务费、赠送权益预估成本、内部结算价草案挂着的超池申请一并改 withdrawn。
+    - scheduled 或已撤掉的返回 DRAFT_NOT_WITHDRAWABLE。
+    - 待复核队列 PendingConfigDraft 与 SettlementConfigService.DraftItem 加 updatedBy；DistributionSchemeService 总览加 withdrawn 状态。
+    - V864 的 chk_tdsv_status、chk_tdsv_notified、chk_pia_status 放宽。
+    - audit-labels.json 加事件 settlement.config.draft.withdrawn、settlement.config.draft.withdraw_failed，加 business_types distribution_scheme、rank_tiers。
+    - SettlementConfigPage 队列加撤回按钮和撤回与下线区别说明；DistributionSchemePanel 草案行加撤回，并加「已撤回」标签。
+    - 内部结算价目录页草案队列加撤回入口，提供方起草人本人可撤。
+    - DistributionSchemeService.decideIncentive 对已撤回的申请 409 INCENTIVE_APPLICATION_NOT_PENDING 写「该申请已撤回，不能再审」（JDS-29；同 PassPoolOverflowService.notPendingConflict），其余非待审的照旧写「该申请已审批，不能再审」。
+    - 页面矩阵 ADM-STL-001 补接口、动作、字段 updated_by、错误码、审计事件。
+    - 页面矩阵 ADM-STL-003 补撤回端点、动作与留痕 settlement.config.draft.withdrawn、settlement.config.draft.withdraw_failed。
+    - 下线白名单、复核人驳回口不动（已登记第 757 条）。
+  - 依据：规矩 48；18DS 控制席判定第 3、4 点（含「结算配置可后批覆盖」、下线照现状须换人、最高权限除外、页面写明撤回与下线的区别）；JDS-28、JDS-29；JDS-32「激励申请写明方案草案已撤回」。
+  - 测试：
+    - ConfigDraftWithdrawWebTests：drafterWithdrawsChannelFeeDraftAndSavesAgain、pendingPoolOverflowApplicationIsWithdrawnWithTheDraft、scheduledConfigCannotBeWithdrawn、masterWithdrawsAnotherDraftersDraft、schemeDraftWithdrawnTogetherWithInitialIncentiveApplication（含撤回后审批人再批该激励申请 409、原因「该申请已撤回，不能再审」）、merchantDrafterWithdrawsOwnInternalPriceDraft（持内部结算价提交码与酒吧内部价查看码、无 settlement.config.manage 与平台域的商户人员撤自己的内部结算价草案，挂着的超池申请一并撤回；同店另一名提交人 403 DRAFT_DRAFTER_ONLY）
+    - SettlementConfigPage.test.tsx「SettlementConfigPage 草案撤回（第 729 条）」下三个用例
+    - InternalPriceCatalogPage.test.tsx「InternalPriceCatalogPage 草案撤回（第 729 条）」
+  本段增量：新增操作 2 个（通用撤回口、分红方案版本撤回口），迁移 1 个（V864）。
+- 18DS 落地位置补记（契约，openapi-p0.yaml 与 .json 同值）
+  本段新增 4 个操作、2 个迁移。
+  【710 撤回审批中的税率版本】
+  - 710-R1：新增操作 withdrawEntityTaxRate（POST /api/v1/finance/entity-taxes/rates/{id}/withdraw）。请求体 EntityTaxRateWithdrawRequest（同名 schema）。权限 finance.entity_tax.manage，平台范围，要幂等。留痕 entity_tax.rate_withdrawn / entity_tax.rate_withdraw_failed。错误码 TAX_RATE_VERSION_NOT_FOUND、ENTITY_TAX_RATE_SUBMITTER_ONLY、ENTITY_TAX_RATE_NOT_WITHDRAWABLE。实现落在 EntityTaxController 与 EntityTaxService.withdrawRate。listEntityTaxRates 说明的 status 补 withdrawn，并补 created_by 字段。
+  - 710-R2：新增操作 withdrawDividendTaxRate（POST /api/v1/finance/dividends/tax-rates/{id}/withdraw）。请求体 DividendTaxRateWithdrawRequest（同名 schema）。权限 finance.dividend.manage，要幂等。留痕 dividend.tax_rate_withdrawn / dividend.tax_rate_withdraw_failed。错误码 DIVIDEND_TAX_RATE_NOT_FOUND、DIVIDEND_TAX_RATE_SUBMITTER_ONLY、DIVIDEND_TAX_RATE_NOT_WITHDRAWABLE。实现落在 DividendController 与 DividendTaxRateService.withdraw。listDividendTaxRates 与 submitDividendTaxRate 的说明补「已撤回、不占生效起始日期」。
+  【729 撤回草案与待审批版本】
+  - 729-R2：新增操作 withdrawDividendPlanVersion（POST /api/v1/finance/dividends/plans/{id}/withdraw）。请求体 DividendPlanWithdrawRequest（同名 schema）。权限 finance.dividend.manage，要幂等。留痕 dividend.plan_withdrawn / dividend.plan_withdraw_failed。错误码 DIVIDEND_PLAN_NOT_FOUND、DIVIDEND_PLAN_SUBMITTER_ONLY、DIVIDEND_PLAN_NOT_WITHDRAWABLE。实现落在 DividendPlanWithdrawService.withdraw。listDividendPlans 说明的 version_state 补 withdrawn；updateDividendPlan 说明里的 DIVIDEND_PLAN_PENDING_EXISTS 改为「审批结束或撤回后再提交」。
+  - 729-R1、729-R3：新增操作 settlementConfigWithdrawDraft（POST /api/v1/settlement/config/{configType}/{id}/withdraw），通票分账方案草案并入这个口（configType=distribution_scheme）。请求体 SettlementConfigDraftWithdrawRequest（同名 schema，可省略）。权限 settlement.config.manage；internal_price_item 按 settlement.internal_price.submit 放行。不做幂等重放。留痕 settlement.config.draft.withdrawn / settlement.config.draft.withdraw_failed。错误码 UNKNOWN_CONFIG_TYPE、DRAFT_NOT_WITHDRAWABLE、DRAFT_DRAFTER_ONLY。实现落在 SettlementConfigController 与 ConfigDraftWithdrawService.withdraw。同时改了这些说明：
+    · settlementConfigOverview：pending_drafts 补 updated_by。
+    · settlementConfigDistributionScheme：versions[] 的状态补 withdrawn，激励申请状态补 withdrawn。
+    · settlementConfigActivateDistributionScheme：已撤回版本转正报 DRAFT_NOT_ACTIVATABLE。
+    · PoolOverflowApplication.status：补「配置草案已撤回」时一并撤回。
+    operationId 取 settlementConfig 前缀，与同域写法一致。
+  【697 分红代扣舍入方式】
+  - 697-R1：DividendTaxRateRequest 的 required 加 rounding_mode，新增 rounding_mode 属性（HALF_UP/DOWN/UP）。submitDividendTaxRate 说明补必填与 400 VALIDATION_FAILED 提示；listDividendTaxRates 说明补 rounding_mode 字段，出厂版本不预置舍入方式。对应 DividendTaxRateService.Version.roundingMode。
+  - 697-R2：computeDividendStatements 说明里的「整除截断」改为按版本舍入方式；补没填舍入方式时预览与正式单都不出的 skipped 原因及判断顺序。对应 DividendService.runCompute。
+  【698 出厂税率停用与未配置】
+  - 698-R1：listEntityTaxRates 说明补 retired（出厂预填平台默认版本已停用），删去「未配置记 0」。
+  - 698-R2：listSettlementInvoiceItems 说明补「税率未配置时 vat_rate_bps、vat_amount_cent、cultural_fee_rate_bps、cultural_fee_cent、tax_difference_cent 为 null」；exportSettlementInvoiceItems 说明补对应列写「税率未配置」。对应 SettlementInvoiceService.tax 与 exportRow。
+  【699 主体税费按版本舍入】
+  - 699-R1：declareEntityTax 说明补「系统计算金额按税率版本舍入方式；附加税用附加税版本自己的舍入方式，基数为舍入后的增值税」。对应 EntityTaxService.taxOf。
+  【625 税率没配不能登记】
+  - 625-R1：declareEntityTax 的 x-failure-codes 加 ENTITY_TAX_RATE_NOT_CONFIGURED，说明补逐项核税率的规则和提示原文；「没配记 0」改为「亏损按 0」。listEntityTaxDeclarations 说明的 rate_version_id 照现码改。对应 EntityTaxService.calculate。
+  【626 企业所得税年度汇算只扣差额】
+  - 626-R1：declareEntityTax 说明补年度汇算的认定和复核摘要两种写法；computeDividendStatements 说明补「汇算只把差额计入批准当月所在期」。对应 JdbcDividendRepository.sumEntityTaxByType。
+  【624 改分红周期留下的过渡期】
+  - 624-R1：listDividendPlans 说明补 transition_period_label（对应 DividendRecords.DividendPlanRecord.transitionPeriodLabel 与 DividendTransitionPeriods.windows）。updateDividendPlan 说明里 332-R1 的共同期初限制改为任意日生效。computeDividendStatements、DividendComputeRequest、DividendHoldRequest、recordDividendPeriodHold、listDividendStatements 的 period_label 说明补过渡期标签 yyyy-MM~yyyy-MM 及相关跳过原因（对应 DividendPeriod 与 DividendTransitionPeriods.officialMismatch）。confirmDividendLegalAmount 说明补重算不出单返回 DIVIDEND_STATE_INVALID。
+- 18DS J 段（汇合验证）：
+  - e2e：只改 tests/e2e/support/mock-api.ts 的 fixedRows 两处 mock，对齐本段新的响应形状。
+    - 分红代扣税率列表（listDividendTaxRates 对应路由）的出厂版本 dtrv_factory 补 roundingMode 为空、createdBy 为空。依据：697-R1 出厂版本不代填舍入方式，页面写「未填（须另报版本）」；710-R2 列表带提交人。
+    - 分红方案版本列表的方案行补 transitionPeriodLabel 为空（624-R1）。
+    - 用例的断言、步骤和意图都不改。
+    - 本段改动的页面（持股分红、税费申报登记、结算配置中心含通票分账方案面板、开票清单），e2e 只断言可见性，撤回按钮、过渡期标签、草案队列说明在 e2e 里都没有引用，所以没有改选择器。
+    - 视觉基线四张（总览、运营就绪、酒吧订单移动端、动态定价移动端）都不在本段改动范围，没有重拍，实跑比对通过。
+  - 门禁结论：
+    - 后端全量从空库迁到本段最新迁移后 0 红。
+    - 前端 typecheck 0 错、vitest 全过。
+    - 客人与商户四个工作区单测全过。
+    - 安卓员工端 gradle test 全过，android-app 编译通过。
+    - 五份后台 e2e（chromium）全过。
+    - 在镜像重新生成操作验收矩阵、收口附录、数据隔离规格、领域归属审计后，verify:p0-contract 全过。
+    - OpenAPI 两份深比较一致。本段新增 4 个操作（withdrawEntityTaxRate、withdrawDividendTaxRate、withdrawDividendPlanVersion、settlementConfigWithdrawDraft）、2 个迁移。
+    - git diff --check 通过。
+- 第十八批 DS 段文档落地（第 624、625、626、697、698、699、710、729 条）。四份 PRD 各升一版、各加一行修订记录，只写现码实情，不新增业务规则。
+  - 分红 PRD：
+    - §2#2：代扣税率版本加舍入方式 rounding_mode（必填，出厂 dtrv_factory 不代填），代扣额按版本舍入、不再整除截断（DividendService.runCompute 加舍入方式闸，预览与正式单同判）；审批中版本撤回 withdrawDividendTaxRate（DividendTaxRateService.withdraw）。
+    - §2#3：332-R1 共同期初限制改为第 624 条过渡期（DividendTransitionPeriods.windows 与 officialMismatch，方案列表带 transition_period_label）。
+    - §3：方案待审版本撤回 withdrawDividendPlanVersion（DividendPlanWithdrawService.withdraw）。
+    - §5：企业所得税年度汇算只计差额（JdbcDividendRepository.sumEntityTaxByType 的 src2）。
+    - §6：税务法定输入闸加实现注；§8 页面与验收第 2、3 条同步。
+  - 财务 PRD：
+    - §6A：开票清单「税率未配置」（SettlementInvoiceService.tax）。
+    - §6D.8：
+      - 停用出厂预填；
+      - status 加 retired、withdrawn，带 created_by；
+      - 撤回 withdrawEntityTaxRate（EntityTaxService.withdrawRate）；
+      - 系统计算金额按版本舍入（EntityTaxService.taxOf）；
+      - 没配拦登记 409 ENTITY_TAX_RATE_NOT_CONFIGURED（EntityTaxService.calculate）；
+      - 年度汇算复核摘要；
+      - 写明分红出单闸不变。
+  - 结算重构 PRD：
+    - §9 新增「撤回与下线」：settlementConfigWithdrawDraft（ConfigDraftWithdrawService.withdraw，PendingConfigDraft 带 updatedBy），下线白名单六类不变；
+    - §5 激励申请、§9 超池申请补撤回连带；
+    - 附录 B、C 补第 698 条。
+  - 平台治理 PRD §2A.5：撤回类补四类（SupervisorReviewService.cancelPendingReview 记 withdrawn）。
+  依据：看-14、看-15、看-16；BSM:521、1761、1776、1777、1778；ENUM:201；PGM:302；DEC-R8-92；规矩 48；第十八批裁决 44；18DS 控制席判定第 1～6 点。依据补引照 question_fix 写入：JDS-03（全表 636、1150、1338 号）、JDS-14（tax-4、tax-3 ②）、JDS-17（PRD 产品收口不是裁决）、JDS-20（全表 1392 号与 PGM:302 相冲）、JDS-30（全表 1348 号被规矩 48 取代）。
+  729-R3 按设计意图写在 settlement-rebuild-prd §9，因为 finance PRD 没有结算配置中心一节。
+  本段增量：新增 4 个操作（withdrawEntityTaxRate、withdrawDividendTaxRate、withdrawDividendPlanVersion、settlementConfigWithdrawDraft），2 个迁移（V863、V864）。
+- 18DS 复核（2026-12-16）：实现完成后另派收尾八视角复核（税额舍入、缺税率拦登记、年度汇算、过渡期、撤回、测试质量、契约与安全、依据文档范围），每条意见派反驳人核实；修复后另派独立核实人逐条核对修法与同根，两轮后余下两处文档措辞由控制席照核实意见改定，通过。
+  - 收尾复核意见 12 条，反驳不倒 9 条（其中 3 条是同一件事，合为 7 件）、驳回 3 条（开票清单「按开票主体汇总」把税率未配置的行按 0 合计两条：JDS-14 只定逐行留空写「税率未配置」，汇总只合计非空值；第四季度开业的主体首年汇算与第四季度预缴所属期相同、照页头登记会撞 409：同一页头紧跟的既有一句与已生效行的「生成差异调整单」按钮已指向差异调整单这条路，钱不会算错），无待裁。
+  - 成立的 7 件已修：内部结算价目录页草案复核队列加「撤回」（起草人本人或最高权限可点、其余置灰写「只有起草人本人或最高权限能撤回」，提供方商户人员持提交码即可撤自己的草案，页面矩阵 ADM-STL-003 补撤回端点与留痕；营业额抽成起草人那半句核实不成立，不做）；DistributionSchemeService.decideIncentive 对已撤回的激励申请改写「该申请已撤回，不能再审」；补「缺的一次列全」、三类「已批准的不能撤」、年度汇算差额扣已生效差异调整单的回归用例，均经变异验证；settlement-rebuild-prd §9 与 settlementConfigWithdrawDraft 说明里「下线」改为照现状（对已生效行是停用、对待复核草案行等于复核人不要这份草案；起草人用撤回，复核人用下线）；本段新引的 HTML 行号改为现行 BSM:1758、BSM:1761、BSM:1777；核实人另指出财务 PRD 与本段补记把主体税率列表状态字段写成 review_status（响应键为 status）、内部结算价撤回用例账号说法不准，已照改。
+  - 门禁（2026-12-16 修复后在 d045d38b 基线上全量重跑）：后端先删 target 再 --fresh 全量 8480 条 0 红 0 跳过、迁到 V864，本段 18 个测试类另跑一次 213 条全过；前端根 typecheck 0 错、apps/web vitest 2541 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 33 条全过；四份生成物重生成后与工作树无差异；verify:p0-contract 与 verify:predeploy 全过；OpenAPI 1480 个操作（新增 withdrawEntityTaxRate、withdrawDividendTaxRate、withdrawDividendPlanVersion、settlementConfigWithdrawDraft）；git diff --check 干净。
+  - 业务判断：判断 JDS-01～35 共 35 条列给操作员过目（b143-audit/derived-ds-20261215.md），要问的 0 条，全部按 HTML、裁决与已答原则推出；设计旁见另登记第 757～760 条。
+- 18DS 合并前变基（2026-12-16）：本段自 d045d38b 变基到 origin/main d045d38b；合并时 OpenAPI 共 1480 个操作（主干 1476）、info.version V1.47、决策台账 V1.80，Flyway 最新 V864（共 665 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DS 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 162b7e4b 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8480 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2420；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-16 01:34 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

@@ -179,15 +179,19 @@ public class SettlementInvoiceController implements ExportFileService.Source {
         };
     }
 
+    private static final String RATE_NOT_CONFIGURED = "税率未配置";
+
     static List<String> exportRow(JdbcSettlementInvoiceRepository.SettlementInvoiceItemView item) {
         // 第十八批 DN 段 694-R3：来源没有开票规则的行（收入类型为空），开票项目列写「开票项目未配置」，收入类型、增值税率、税额、文建费列写「—」。
+        // 第十八批 DS 段第 698 条 698-R2（JDS-14）：该税种没有已生效税率版本的，增值税率、税额、文建费列写「税率未配置」（与 0%、不计区分）。
         boolean unconfigured = item.incomeType() == null;
         return Arrays.asList(item.periodStart() == null ? "" : item.periodStart().toString(),
                 item.subjectName() == null ? "（归属未配置）" : item.subjectName(),
                 item.invoiceItemName() == null ? "开票项目未配置" : item.invoiceItemName(), item.taxCategory(),
-                unconfigured ? "—" : incomeLabel(item.incomeType()), yuan(item.amountCent()), unconfigured ? "—" : rate(item.vatRateBps()),
-                unconfigured ? "—" : yuan(item.vatAmountCent()),
-                unconfigured ? "—" : item.culturalFeeApplicable() ? yuan(item.culturalFeeCent()) : "不计", item.evidenceRequired(),
+                unconfigured ? "—" : incomeLabel(item.incomeType()), yuan(item.amountCent()), unconfigured ? "—" : item.vatRateBps() == null ? RATE_NOT_CONFIGURED : rate(item.vatRateBps()),
+                unconfigured ? "—" : item.vatAmountCent() == null ? RATE_NOT_CONFIGURED : yuan(item.vatAmountCent()),
+                unconfigured ? "—" : item.culturalFeeRateBps() == null ? RATE_NOT_CONFIGURED
+                        : item.culturalFeeApplicable() ? yuan(item.culturalFeeCent()) : "不计", item.evidenceRequired(),
                 statusLabel(item.status()), item.invoiceNo(),
                 // 374-R1（PGM:287「界面全中文」）：台账来源月度组行写来源中文名加年月。
                 item.ledgerSource() != null

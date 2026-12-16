@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -21,6 +21,8 @@ import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 const BASE = "/api/v1/settlement/config";
 const MANAGE = ["settlement.config.manage"];
 const SUBMIT = ["settlement.internal_price.submit"];
+// 第十八批 DS 段第 729 条 729-R3（R1 修复意见 2、6、7；规矩 36 事先知道必被拒的先变灰）：草案只有起草人本人或最高权限能撤回（同结算配置中心待复核队列）。
+const WITHDRAW_HINT = "只有起草人本人或最高权限能撤回";
 
 type CatalogRow = {
   id: string;
@@ -82,6 +84,7 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
   const [poolNonce, setPoolNonce] = React.useState(0);
   // 第十八批 DR 段第 622 条 622-R7：日期框最早可选提供方当前营业日（商户按该商户，主体提供的按平台默认营业日）。
   const minDate = useScopeBusinessDate(api, null, form.merchantId.trim() || null, true);
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -198,6 +201,23 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
     }
   }
 
+  // 第十八批 DS 段第 729 条 729-R3（R1 修复意见 2、6、7；规矩 48「申请人自己撤回」；JDS-28、JDS-31）：内部结算价草案由提供方起草，起草人本人或最高权限在本页
+  // 撤回自己没批的草案（后端按提交码放行、只带幂等键），挂着的超池审批申请一并撤掉。
+  async function withdraw(row: CatalogRow) {
+    setBusy(row.id);
+    setOverflow(null);
+    try {
+      await api.post(`${BASE}/internal_price_item/${row.id}/withdraw`, { idempotencyKey: `ipc-wd-${Date.now()}` });
+      setPoolNonce((n) => n + 1);
+      await load();
+    } catch (withdrawError) {
+      setGlobalError(withdrawError instanceof Error ? withdrawError.message : "草案撤回失败");
+    } finally {
+      setBusy(null);
+    }
+  }
+  const canWithdraw = (row: CatalogRow) => row.updatedBy === user.id || isMaster;
+
   return (
     <section className="admin-page" data-testid="internal-price-catalog-page">
       <AdminPageHeader
@@ -270,6 +290,12 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
                     onClick={() => void activate(row)}>
                     复核转正
                   </PermissionButton>
+                  <PermissionButton permissionsState={effectivePermissions} permissions={SUBMIT} data-testid={`ipc-withdraw-${row.itemCode}`}
+                    disabled={busy === row.id || !canWithdraw(row)} disabledHint={canWithdraw(row) ? undefined : WITHDRAW_HINT}
+                    onClick={() => void withdraw(row)}>
+                    撤回
+                  </PermissionButton>
+                  {canWithdraw(row) ? null : <span className="admin-muted-action" data-testid={`ipc-withdraw-hint-${row.itemCode}`}>{WITHDRAW_HINT}</span>}
                   <PoolOverflowStatus api={api} changeType="internal_price_item" changeId={row.id} nonce={poolNonce} />
                 </td>
               </tr>

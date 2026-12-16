@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -394,7 +394,10 @@ public class DistributionSchemeService {
             if (decision.equals(row.get("status")) && actorId != null && actorId.equals(row.get("decided_by"))) {
                 return findIncentive(applicationId);
             }
-            throw ApiException.conflict("INCENTIVE_APPLICATION_NOT_PENDING", "该申请已审批，不能再审");
+            // 第十八批 DS 段第 729 条 R1 修复意见 3（JDS-29 审批人那边显示「已撤回」；规矩 19；同 PassPoolOverflowService.notPendingConflict）：
+            // 方案草案撤回时连带撤掉的申请写「已撤回」，不写「已审批」。
+            throw ApiException.conflict("INCENTIVE_APPLICATION_NOT_PENDING",
+                    ("withdrawn".equals(row.get("status")) ? "该申请已撤回，" : "该申请已审批，") + "不能再审");
         }
         // 394-R1（BSM:576 同句）：最高权限本人提交的可本人审批。
         if (actorId != null && actorId.equals(row.get("submitted_by")) && !auth.isMasterAuthority(auth.currentActor())) {
@@ -458,7 +461,9 @@ public class DistributionSchemeService {
             String id = (String) r.get("id");
             String project = (String) r.get("project_id");
             Instant at = instant(r.get("effective_at"));
+            // 第十八批 DS 段第 729 条 729-R3：起草人撤回的草案没有通告与生效时刻，记已撤回。
             String state = STATUS_DRAFT.equals(r.get("status")) ? "draft"
+                    : "withdrawn".equals(r.get("status")) ? "withdrawn"
                     : at.isAfter(now) ? "pending"
                     : lapsed(r, now) ? "incentive_expired"
                     : id.equals(currentId.get(String.valueOf(r.get("project_id")))) ? "effective" : "superseded";

@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -954,10 +954,25 @@ class JdbcDividendRepository implements DividendRepository {
                 new MapSqlParameterSource("merchant_id", merchantId), String.class);
     }
 
+    /** 626-R1：q 是被申报 d 包住的同主体同税种另一条已生效登记（所属期首末月都落在 d 之内）。 */
+    private static final String WITHIN_SETTLEMENT = "q.business_entity_id = d.business_entity_id AND q.tax_type = d.tax_type AND q.status = 'approved'"
+            + " AND q.id <> d.id AND q.period_start_month >= d.period_start_month AND q.period_end_month <= d.period_end_month";
+
+    /**
+     * 626-R1（18DS 控制席判定第 1 点、JDS-23）：申报 d 是企业所得税年度汇算——企业所得税、所属期首末月在同一自然年、且包住同主体另一条已生效企业所得税登记
+     * （年中开业或关店按实际经营期登记的也算；年内没有其他登记的整年申报不算）。
+     */
+    private static final String ANNUAL_SETTLEMENT = "(d.tax_type = 'corporate_income' AND left(d.period_start_month, 4) = left(d.period_end_month, 4)"
+            + " AND EXISTS (SELECT 1 FROM entity_tax_declarations q WHERE " + WITHIN_SETTLEMENT + "))";
+
     /**
      * 第十八批 AR 段第 233 条 233-R3（BSM:1760「原期间已经关账、开票或申报的，只能在当前开放期间生成关联原期间的差异调整单」「所有税费一律计入税费成本」）：
      * 同一条 SQL 再 UNION ALL 已生效的 period_difference 差异调整单（同主体、计入月份落在本期内，按税种），每税种申报与调整单各成一行；调整单的 periods
      * 写成「原所属期 更正（差异调整单，计入 M）」。补提、冲回调整单与实缴登记不进（实缴不混入税费成本）。
+     * 第十八批 DS 段第 626 条 626-R1（看-16「需要进行处理啊，只能扣一次啊，否则交不了啊」；18DS 控制席判定第 1 点「年度汇算只认企业所得税」；JDS-21、JDS-22、
+     * JDS-23）：企业所得税年度汇算（{@link #ANNUAL_SETTLEMENT}）不按所属期末月整额计入（src0 排除），改为 src2：汇算批准当天（北京时间）所在月落在本期内的，
+     * 计入「汇算申报额 − 年内已登记额（被包住的已生效企业所得税登记及其已生效差异调整单）」的差额，可正可负（负数即多退）；periods 写「所属期 年度汇算差额
+     * （汇算申报 X 元 − 年内已登记 Y 元，计入 M）」。汇算自己的差异调整单照旧走 src1；其他税种照旧各条按末月整额计入。
      */
     @Override
     public List<DividendRecords.PeriodTaxSumRecord> sumEntityTaxByType(String merchantId, List<String> months) {
@@ -965,14 +980,24 @@ class JdbcDividendRepository implements DividendRepository {
                         + "SELECT tax_type, 0 AS src, SUM(declared_amount_cent) AS total_cent,"
                         + " string_agg(CASE WHEN period_start_month = period_end_month THEN period_start_month"
                         + " ELSE period_start_month || '～' || period_end_month END, '、' ORDER BY period_end_month, period_start_month) AS periods"
-                        + " FROM entity_tax_declarations WHERE status = 'approved' AND period_end_month IN (:months)"
-                        + " AND business_entity_id = :business_entity_id GROUP BY tax_type"
+                        + " FROM entity_tax_declarations d WHERE status = 'approved' AND period_end_month IN (:months)"
+                        + " AND business_entity_id = :business_entity_id AND NOT " + ANNUAL_SETTLEMENT + " GROUP BY tax_type"
                         + " UNION ALL SELECT tax_type, 1 AS src, SUM(amount_cent) AS total_cent,"
                         + " string_agg(CASE WHEN origin_period_start_month = origin_period_end_month THEN origin_period_start_month"
                         + " ELSE origin_period_start_month || '～' || origin_period_end_month END || ' 更正（差异调整单，计入 ' || accounting_month || '）',"
                         + " '、' ORDER BY accounting_month, origin_period_end_month, origin_period_start_month, id) AS periods"
                         + " FROM entity_tax_adjustments WHERE status = 'approved' AND kind = 'period_difference' AND accounting_month IN (:months)"
-                        + " AND business_entity_id = :business_entity_id GROUP BY tax_type) t ORDER BY tax_type, src",
+                        + " AND business_entity_id = :business_entity_id GROUP BY tax_type"
+                        + " UNION ALL SELECT d.tax_type, 2 AS src, SUM(d.declared_amount_cent - w.within_cent) AS total_cent,"
+                        + " string_agg(d.period_start_month || '～' || d.period_end_month || ' 年度汇算差额（汇算申报 '"
+                        + " || to_char(d.declared_amount_cent / 100.0, 'FM999999999990.00') || ' 元 − 年内已登记 '"
+                        + " || to_char(w.within_cent / 100.0, 'FM999999999990.00') || ' 元，计入 '"
+                        + " || to_char(d.approved_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM') || '）', '、' ORDER BY d.period_end_month, d.id) AS periods"
+                        + " FROM entity_tax_declarations d CROSS JOIN LATERAL (SELECT COALESCE(SUM(q.declared_amount_cent"
+                        + " + COALESCE((SELECT SUM(a.amount_cent) FROM entity_tax_adjustments a WHERE a.declaration_id = q.id AND a.status = 'approved'"
+                        + " AND a.kind = 'period_difference'), 0)), 0) AS within_cent FROM entity_tax_declarations q WHERE " + WITHIN_SETTLEMENT + ") w"
+                        + " WHERE d.status = 'approved' AND d.business_entity_id = :business_entity_id AND " + ANNUAL_SETTLEMENT
+                        + " AND to_char(d.approved_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM') IN (:months) GROUP BY d.tax_type) t ORDER BY tax_type, src",
                 new MapSqlParameterSource().addValue("business_entity_id", merchantEntityId(merchantId)).addValue("months", months),
                 (rs, n) -> new DividendRecords.PeriodTaxSumRecord(rs.getString("tax_type"), rs.getLong("total_cent"), rs.getString("periods")));
     }

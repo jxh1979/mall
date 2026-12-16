@@ -121,11 +121,11 @@ public class SettlementConfigService {
             }
         }
         if (timing == null) {
-            return new DraftItem(d.id(), d.configGroup(), d.summary(), null, null, null, null);
+            return new DraftItem(d.id(), d.configGroup(), d.summary(), null, null, null, null, d.updatedBy());
         }
         String draftedBy = timing.passed() ? drafter : null;
         return new DraftItem(d.id(), d.configGroup(), d.summary(), timing.effectiveFrom(), timing.timing(), draftedBy,
-                draftedBy == null ? null : names.person(draftedBy));
+                draftedBy == null ? null : names.person(draftedBy), d.updatedBy());
     }
 
     /** 结算配置总览投影(批0)。 */
@@ -154,9 +154,10 @@ public class SettlementConfigService {
     /**
      * 待复核草案条目(展示用)。第十八批 DR 段第 622 条 622-R5：effectiveFrom、effectiveTiming（passed／today／future）只有带生效起始日期的九类与内部结算价有；
      * draftedBy、draftedByName 只在已过时给（起草人改期后重新提交）。
+     * 第十八批 DS 段第 729 条 729-R3：updatedBy 起草人账号，各类都给（撤回只限起草人本人或最高权限，队列据此置灰）。
      */
     public record DraftItem(String id, String configGroup, String summary, LocalDate effectiveFrom, String effectiveTiming,
-                            String draftedBy, String draftedByName) {
+                            String draftedBy, String draftedByName, String updatedBy) {
     }
 
     /** 分 → 元（去掉多余的零，如 500 → 5、350 → 3.5）。 */

@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.46
+# P0 OpenAPI Operation 验收矩阵 V1.47
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1476 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1480 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -724,6 +724,7 @@
 | finance | `POST` | `/api/v1/finance/entity-taxes` | `declareEntityTax` | 登记税费实际申报金额并提交财务、税务、法务审核与最高确认 | `EntityTaxDeclarationRequest` | `finance.entity_tax.manage` | `staff-token` | `platform` | web | 是 | `entity_tax.declared` | `entity_tax.declare_failed` |
 | finance | `GET` | `/api/v1/finance/entity-taxes/rates` | `listEntityTaxRates` | 税率版本列表（按经营主体 × 收入类型 × 税种，含待审批与已驳回） | `-` | `finance.entity_tax.view` | `staff-token` | `platform` | web | 否 | `entity_tax.rates_listed` | `entity_tax.rates_list_failed` |
 | finance | `POST` | `/api/v1/finance/entity-taxes/rates` | `submitEntityTaxRate` | 提交税率版本（存为草案并提交财务、税务、法务审核与最高确认，批准后按生效起始日期起用） | `EntityTaxRateRequest` | `finance.entity_tax.manage` | `staff-token` | `platform` | web | 是 | `entity_tax.rate_submitted` | `entity_tax.rate_submit_failed` |
+| finance | `POST` | `/api/v1/finance/entity-taxes/rates/{id}/withdraw` | `withdrawEntityTaxRate` | 撤回审批中的税率版本（提交人本人或最高权限；复核单一并撤掉） | `EntityTaxRateWithdrawRequest` | `finance.entity_tax.manage` | `staff-token` | `platform` | web | 是 | `entity_tax.rate_withdrawn` | `entity_tax.rate_withdraw_failed` |
 | finance | `GET` | `/api/v1/finance/entity-taxes/profits` | `getEntityTaxProfit` | 经营主体所属期收入、成本与利润汇总 | `-` | `finance.entity_tax.view` | `staff-token` | `platform` | web | 否 | `entity_tax.profit_viewed` | `entity_tax.profit_view_failed` |
 | finance | `POST` | `/api/v1/finance/entity-taxes/{id}/payments` | `registerEntityTaxPayment` | 已生效申报登记实际缴纳金额并提交财务、税务、法务审核与最高确认 | `EntityTaxPaymentRequest` | `finance.entity_tax.manage` | `staff-token` | `platform` | web | 是 | `entity_tax.payment_registered` | `entity_tax.payment_register_failed` |
 | finance | `POST` | `/api/v1/finance/entity-taxes/{id}/adjustments` | `registerEntityTaxAdjustment` | 已生效申报生成关联原所属期的差异调整单并提交财务、税务、法务审核与最高确认 | `EntityTaxAdjustmentRequest` | `finance.entity_tax.manage` | `staff-token` | `platform` | web | 是 | `entity_tax.adjustment_registered` | `entity_tax.adjustment_register_failed` |
@@ -1127,6 +1128,7 @@
 | finance | `GET` | `/api/v1/finance/dividends/plans` | `listDividendPlans` | 分红方案列表（商户 scope 账号只见本商户） | `-` | `finance.dividend.view` | `staff-token` | `merchant` | web, merchant_portal, merchant_app | 否 | `dividend.plans_listed` | `dividend.plans_list_failed` |
 | finance | `POST` | `/api/v1/finance/dividends/plans` | `createDividendPlan` | 新建分红方案：提交该商户第一个方案版本，最高权限审批，自生效起始日起生效；最高权限本人提交直接生效（比例/周期/收入域可配，80/20 仅新建建议值，代扣税率全平台统一、不在方案上；销货成本、全部费用与该期税费固定扣减，发放付账日、分红周期上下限与平台比例上下限必填） | `DividendPlanRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.plan_created` | `dividend.plan_create_failed` |
 | finance | `PUT` | `/api/v1/finance/dividends/plans/{id}` | `updateDividendPlan` | 修改分红方案：提交新版本，最高权限审批，自生效起始日起生效；最高权限本人提交直接生效（历史分红单按单内所记版本追溯，不受影响） | `DividendPlanRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.plan_updated` | `dividend.plan_update_failed` |
+| finance | `POST` | `/api/v1/finance/dividends/plans/{id}/withdraw` | `withdrawDividendPlanVersion` | 撤回待审批的分红方案版本（提交人本人或最高权限；审批单一并撤掉） | `DividendPlanWithdrawRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.plan_withdrawn` | `dividend.plan_withdraw_failed` |
 | finance | `POST` | `/api/v1/finance/dividends/statements/compute` | `computeDividendStatements` | 期间分红作业：对期末日已生效的方案版本各算一张计算单（净利润=收入−成本−费用−税费；幂等可重跑，草稿/预览/驳回作废重算，进入审批流跳过） | `DividendComputeRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.computed` | `dividend.compute_failed` |
 | finance | `GET` | `/api/v1/finance/dividends/statements` | `listDividendStatements` | 分红计算单分页（商户 scope 账号只见本商户，主理人视图同入口） | `-` | `finance.dividend.view` | `staff-token` | `merchant` | web, merchant_portal, merchant_app | 否 | `dividend.statements_listed` | `dividend.statements_list_failed` |
 | finance | `GET` | `/api/v1/finance/dividends/statements/{id}` | `getDividendStatement` | 分红计算单详情（头 + 算式明细行，逐项可追溯到三个来源台账） | `-` | `finance.dividend.view` | `staff-token` | `merchant` | web, merchant_portal, merchant_app | 否 | `dividend.statement_viewed` | `dividend.statement_view_failed` |
@@ -1147,6 +1149,7 @@
 | finance | `POST` | `/api/v1/finance/dividends/closeouts/{id}/close` | `closeDividendCloseout` | 关停结算结案（核实通过且每条款项都已登记处理） | `DividendActionRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.closeout_closed` | `dividend.closeout_close_failed` |
 | finance | `GET` | `/api/v1/finance/dividends/tax-rates` | `listDividendTaxRates` | 分红代扣个税税率版本列表（全平台统一，含待审批与已驳回） | `-` | `finance.dividend.view` | `staff-token` | `platform` | web | 否 | `dividend.tax_rates_listed` | `dividend.tax_rates_list_failed` |
 | finance | `POST` | `/api/v1/finance/dividends/tax-rates` | `submitDividendTaxRate` | 提交分红代扣个税税率新版本（全平台统一；存为草案并提交财务、税务、法务审核与最高确认，批准后自生效起始日期起用） | `DividendTaxRateRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.tax_rate_submitted` | `dividend.tax_rate_submit_failed` |
+| finance | `POST` | `/api/v1/finance/dividends/tax-rates/{id}/withdraw` | `withdrawDividendTaxRate` | 撤回审批中的分红代扣个税税率版本（提交人本人或最高权限；复核单一并撤掉） | `DividendTaxRateWithdrawRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.tax_rate_withdrawn` | `dividend.tax_rate_withdraw_failed` |
 | finance | `GET` | `/api/v1/finance/dividends/loans` | `listDividendBarLoans` | 公司向酒吧借款登记列表（平台财务持股分红页用；带所挂应付的未还本息与到期状态） | `-` | `finance.dividend.view` | `staff-token` | `platform` | web | 否 | `dividend.loans_listed` | `dividend.loans_list_failed` |
 | finance | `POST` | `/api/v1/finance/dividends/loans` | `registerDividendBarLoan` | 登记公司向酒吧的借款（只适用于酒吧；同事务挂酒吧应付，还款走付款确认与登记付款） | `DividendLoanRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.loan_registered` | `dividend.loan_register_failed` |
 | customer | `GET` | `/api/v1/vouchers/definitions` | `listVoucherDefinitions` | 券定义列表（统一台账模板：类型/核销方式/结算口径；内部结算价按 voucher.internal_price.view 权限脱敏；每行带只读 merchant_type＝券定义商户业态） | `-` | `customer.voucher.view` | `staff-token` | `merchant` | web | 否 | `voucher.definitions_viewed` | `voucher.definitions_view_failed` |
@@ -1215,6 +1218,7 @@
 | settlement | `POST` | `/api/v1/settlement/config/distribution-scheme/notice-period` | `settlementConfigSaveDistributionNoticePeriod` | 维护通票分账方案通告期 | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 是 | `settlement.config.distribution_notice_period.updated` | `settlement.config.distribution_notice_period.update_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/{configType}/{id}/activate` | `settlementConfigActivateDraft` | 复核转正:单行/归属/归因规则草案转正 | `-` | `settlement.config.manage` | `staff-token` | `platform` | web | 否 | `settlement.config.draft.activated` | `settlement.config.draft.activate_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/{configType}/{id}/archive` | `settlementConfigArchive` | 软删结算配置(status→inactive) | `object` | `settlement.config.manage` | `staff-token` | `platform` | web | 否 | `settlement.config.archived` | `settlement.config.archive_failed` |
+| settlement | `POST` | `/api/v1/settlement/config/{configType}/{id}/withdraw` | `settlementConfigWithdrawDraft` | 撤回没批的结算配置草案或通票分账方案草案（起草人本人或最高权限；挂着的复核单与申请一并撤掉） | `SettlementConfigDraftWithdrawRequest` | `settlement.config.manage` | `staff-token` | `platform` | web | 否 | `settlement.config.draft.withdrawn` | `settlement.config.draft.withdraw_failed` |
 | settlement | `POST` | `/api/v1/settlement/config/attribution-rules/{id}/activate` | `settlementConfigActivateAttributionRuleAlias` | 复核转正:归因规则草案(弃用薄别名) | `-` | `settlement.config.manage` | `staff-token` | `platform` | web | 否 | `settlement.config.draft.activated` | `settlement.config.draft.activate_failed` |
 | settlement | `GET` | `/api/v1/settlement/bills` | `listSettlementBills` | 月度结算单头列表 | `-` | `finance.settlement.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
 | settlement | `POST` | `/api/v1/settlement/bills/{id}/post` | `settlementPostBill` | 结算单过账(挂应付台账) | `-` | `settlement.bill.post` | `staff-token` | `platform` | web | 否 | `settlement.bill.posted` | `settlement.bill.post_failed` |

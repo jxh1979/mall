@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -47,11 +47,18 @@ const RATES = [
   { id: "stc_1", business_entity_id: null, entity_name: null, income_type: "parking", tax_type: "vat", applicable: true, rate_bps: 600,
     effective_from: null, reason: null, status: "approved", review_id: null, rounding_mode: "HALF_UP" },
   { id: "stc_2", business_entity_id: "be_1", entity_name: "甲酒吧公司", income_type: "retail", tax_type: "surcharge", applicable: true, rate_bps: 900,
-    effective_from: "2026-03-01", reason: "零售附加税", status: "pending_review", review_id: "review_9", rounding_mode: "DOWN" },
+    effective_from: "2026-03-01", reason: "零售附加税", status: "pending_review", review_id: "review_9", rounding_mode: "DOWN", created_by: "usr_fin_b" },
   { id: "stc_3", business_entity_id: "be_1", entity_name: "甲酒吧公司", income_type: "goods", tax_type: "cultural_fee", applicable: false, rate_bps: 0,
     effective_from: "2026-04-01", reason: "供货货款不计", status: "rejected", review_id: "review_10", rounding_mode: "UP" },
   { id: "stc_4", business_entity_id: "be_1", entity_name: "甲酒吧公司", income_type: "all", tax_type: "corporate_income", applicable: true, rate_bps: 2500,
     effective_from: "2026-01-01", reason: "企业所得税比例", status: "approved", review_id: "review_11", rounding_mode: "HALF_UP" },
+  // 第十八批 DS 段第 698 条 698-R1：V863 停用的出厂预填（没有复核单）；第 710 条：本人提交审批中的版本与已撤回的版本。
+  { id: "stc_ticket_vat", business_entity_id: null, entity_name: null, income_type: "ticket", tax_type: "vat", applicable: true, rate_bps: 600,
+    effective_from: null, reason: "出厂预填未经财务、税务、法务三审与最高确认，按第 698 条停用", status: "retired", review_id: null, rounding_mode: "HALF_UP" },
+  { id: "stc_5", business_entity_id: "be_1", entity_name: "甲酒吧公司", income_type: "ticket", tax_type: "vat", applicable: true, rate_bps: 600,
+    effective_from: "2026-05-01", reason: "门票增值税", status: "withdrawn", review_id: "review_12", rounding_mode: "HALF_UP", created_by: "u1" },
+  { id: "stc_6", business_entity_id: "be_1", entity_name: "甲酒吧公司", income_type: "ticket", tax_type: "vat", applicable: true, rate_bps: 600,
+    effective_from: "2026-05-01", reason: "门票增值税", status: "pending_review", review_id: "review_13", rounding_mode: "HALF_UP", created_by: "u1" },
 ];
 
 // 第十八批 AR 段第 233 条 233-R6：娱乐平台公司一季度收入、成本分项与利润（平台主体口径，第十八批裁决 60）。
@@ -423,6 +430,42 @@ describe("EntityTaxDeclarationsPage 税费申报登记", () => {
       + "门票追溯调整（支付通路费，通票分账，所属 2026 年 10 月））");
     expect(table).toContain("成本：工资单税前应发1,000.00");
     expect(table).not.toContain("null");
+  });
+
+  // 第十八批 DS 段第 625 条 625-R1（看-15「税率不允许不填，必须填」；JDS-11；规矩 19）。
+  it("页头写明所属期内有收入的收入类型缺已生效税率版本的不能登记", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("entity-tax-page")?.textContent ?? "")
+      .toContain("所属期内有收入的收入类型（企业所得税为全部收入）缺已生效税率版本的，不能登记，须先在「税率配置」页签配好。"));
+  });
+
+  // 第十八批 DS 段第 626 条 626-R1（看-16「只能扣一次」；18DS 控制席判定第 1 点年度汇算只认企业所得税；JDS-24；规矩 19）。
+  it("页头写明企业所得税年度汇算按实际经营期登记一条、只把与年内已生效登记的差额计入批准当月所在期分红", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("entity-tax-page")?.textContent ?? "")
+      .toContain("企业所得税年度汇算按实际经营期登记一条，生效后只把与年内已生效登记的差额计入批准当月所在期分红，多退少补"));
+  });
+
+  // 第十八批 DS 段第 698 条 698-R1（ENUM:201「所有税费规则和税费调整均须经过财务审核、税务审核、法务审核，再由顶层平台公司的老板最终确认后生效」；JDS-12）与
+  // 第 710 条 710-R1（规矩 48「送审的申请没批的能撤回」；JDS-28、JDS-29、JDS-33；规矩 36）。
+  it("税率配置列表：出厂预填停用显示「已停用（出厂预填未经三审）」、撤回的显示「已撤回」；审批中的版本提交人本人可撤回，别人的撤回钮置灰并写明原因", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("entity-tax-tab-rates")).not.toBeNull());
+    await waitFor(() => expect(screen.getByTestId("entity-tax-filter-entity").textContent).toContain("甲酒吧公司"));
+    expect(screen.getByTestId("entity-tax-filter-status").textContent).not.toContain("已停用");
+    fireEvent.click(screen.getByTestId("entity-tax-tab-rates"));
+    await waitFor(() => expect(screen.queryByTestId("entity-tax-rate-row-stc_ticket_vat")?.textContent ?? "").toContain("已停用（出厂预填未经三审）"));
+    expect(screen.getByTestId("entity-tax-rate-row-stc_5").textContent).toContain("已撤回");
+    expect(screen.getByTestId("entity-tax-rate-table").textContent).not.toMatch(/retired|withdrawn/);
+    expect(screen.getByTestId("entity-tax-page").textContent).toContain("已批准的不能撤回");
+    expect(screen.queryByTestId("entity-tax-rate-withdraw-stc_5")).toBeNull();
+    expect(screen.queryByTestId("entity-tax-rate-withdraw-stc_4")).toBeNull();
+    expect((screen.getByTestId("entity-tax-rate-withdraw-stc_2") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("entity-tax-rate-withdraw-hint-stc_2").textContent).toContain("只有提交人本人或最高权限能撤回");
+    await waitFor(() => expect((screen.getByTestId("entity-tax-rate-withdraw-stc_6") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("entity-tax-rate-withdraw-stc_6"));
+    await waitFor(() => expect(lastPost?.url).toContain("/api/v1/finance/entity-taxes/rates/stc_6/withdraw"));
+    expect(typeof lastPost?.body.idempotency_key).toBe("string");
   });
 
   it("登记弹窗按蛇形键提交（金额元转分，三条线最终审批人）", async () => {

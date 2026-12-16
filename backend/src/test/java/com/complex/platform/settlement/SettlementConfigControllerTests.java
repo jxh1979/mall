@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 package com.complex.platform.settlement;
 
 import static org.mockito.Mockito.doThrow;
@@ -152,6 +152,12 @@ class SettlementConfigControllerTests {
         @Bean
         ScopeBusinessDateService scopeBusinessDateService() {
             return Mockito.mock(ScopeBusinessDateService.class);
+        }
+
+        // 第十八批 DS 段第 729 条：草案撤回（控制器新注入）。
+        @Bean
+        ConfigDraftWithdrawService configDraftWithdrawService() {
+            return Mockito.mock(ConfigDraftWithdrawService.class);
         }
 
         @Bean

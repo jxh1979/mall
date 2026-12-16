@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.support.StaffRequestFixture;
+import com.complex.platform.support.TaxRateFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -72,6 +73,8 @@ class EntityTaxJdbcIntegrationTests {
 
     @BeforeEach
     void setUp() {
+        // 第十八批 DS 段第 698 条 698-R3：V863 停用出厂预填后，平台默认税率版本按真实配置造（TaxRateFixture）。
+        TaxRateFixture.platformDefaults(jdbc);
         // 233-R5：登记增值税、文化事业建设费、附加税前该月月度分账单须已确认（否则 409 TICKET_SETTLEMENT_PENDING），给既有用例的所属月补上（单独项目）。
         for (int m = 1; m <= 4; m++) {
             LocalDate first = LocalDate.of(2026, m, 1);

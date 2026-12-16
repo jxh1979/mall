@@ -1,21 +1,23 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.money.MoneyRounding;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * 持股分红纯算法（整数分）。
  *
- * <p><b>取整口径（2026-07-28 用户拍板，R-7/D15.1 收尾）——两种口径刻意混用</b>：
+ * <p><b>取整口径——两种口径并用</b>：
  * <ul>
- *   <li><b>平台分成、风险准备金留存 → 四舍五入 HALF_UP</b>（走公共入口 {@link MoneyRounding#bpsOf}）。
+ *   <li><b>平台分成、风险准备金留存 → 四舍五入 HALF_UP</b>（2026-07-28 用户拍板，R-7/D15.1；走公共入口 {@link MoneyRounding#bpsOf}）。
  *       旧整除截断使平台恒少收、差额白送主理人且不留痕，与「金额一律四舍五入到分」的全局口径不符。</li>
- *   <li><b>代扣个税 → 保持整除截断</b>（{@code principalGross * taxRateBps / 10000}，与薪资税表
- *       V217 payroll_tax_brackets 同口径）。理由：<b>与税局申报口径对齐</b>，改成四舍五入会导致代扣申报对不上。
- *       <b>此处不得改用 MoneyRounding</b>。</li>
+ *   <li><b>代扣个税 → 按所用代扣税率版本所填的舍入方式</b>（第十八批 DS 段第 697 条；调用方传 {@code taxRounding}，走
+ *       {@link MoneyRounding#prorate(long, long, long, RoundingMode)}）。依据 BSM:1758、PGM:302 涉税金额「不适用本平台统一的金额舍入规则」；
+ *       DEC-R8-92「不得把本场景硬编码为统一向下截断，也不得以无条件 HALF_UP 替代」（替代 D-20260728-1 的个税截断子句）。舍入方式由财务随全平台统一
+ *       代扣税率版本按扣缴端口径填写、经财务、税务、法务三审加最高确认（{@link DividendTaxRateService}），本类不写死。</li>
  * </ul>
  *
  * <p><b>多方各自四舍五入、尾差单列</b>（第十八批 AQ 段第 234 条 234-R2；BSM:1775「娱乐平台公司、主理人和其他股东按每家酒吧工商登记的真实持股比例
@@ -24,7 +26,7 @@ import java.util.List;
  * {@link MoneyRounding#residual}，由该酒吧公司承担、不发给任何一方）。主理人应得之后的链每一步的另一半仍取<b>补数</b>
  * （{@code principalNet := principalGross − tax}、{@code payout := afterCustom − reserve} …），故
  * {@code 平台分成 + 其他股东应得合计 + 尾差 + 代扣个税 + 欠款抵扣 + 自定义扣除 + 风险准备金 + 主理人实得 ≡ 可分配额}，逐分严格相等。
- * 其他股东代扣：个人股东按方案税率整除截断（与主理人同口径），公司股东 0。见 {@code DividendMathTests#mixedRoundingConservesTotalAcrossAllParties}。
+ * 其他股东代扣：个人股东按代扣税率版本的税率与舍入方式（与主理人同口径），公司股东 0。见 {@code DividendMathTests#mixedRoundingConservesTotalAcrossAllParties}。
  *
  * <p>V299 恒等式（与 dividend_statements 的 DB CHECK 一一对应）：
  * <ul>
@@ -32,7 +34,7 @@ import java.util.List;
  *       V507 FS-014 财务已登记依法可分配金额时再与之取小（BSM L1785「本次分配不得超出该金额」；裁决 2026-10-19 第 1 条
  *       「取小、不补」），结转链不动——取小不叠加扣减，已在核定额中扣除的亏损不重复扣</li>
  *   <li>platformShare + principalGross + Σ其他股东应得 + 尾差 = distributable（234-R2 起各方各自四舍五入，尾差带符号单列）</li>
- *   <li>principalNet = principalGross − tax（tax = principalGross * taxRateBps / 10000，<b>整除截断·对齐税局</b>）</li>
+ *   <li>principalNet = principalGross − tax（tax = principalGross × taxRateBps ÷ 10000，按 taxRounding 到分，第 697 条）</li>
  *   <li>第十八批 AX 段 273-R2（BSM:1785「当期可分配利润必须先偿还全部到期借款本息，剩余部分才可用于分红」；BSM:1778「关着时仍须满足法定可分配额与借款清偿
  *       前置，再按比例分配」）：依法可分配上限之后、劈分之前先偿到期未还借款本息 loanRepayment = min(上式可分配额, 到期未还额)，distributable 为偿后余额
  *       （与 V660 chk_ds_distributable 对应）</li>
@@ -77,7 +79,7 @@ public final class DividendMath {
             long customDeductionCent,
             long reserveWithheldCent,
             long payoutCent,
-            // 234-R2 其他股东（与入参同序）：各自应得（四舍五入到分）、代扣（个人股东按方案税率整除截断，公司股东 0）；多方各自四舍五入的尾差（带符号）。
+            // 234-R2 其他股东（与入参同序）：各自应得（四舍五入到分）、代扣（个人股东按代扣税率版本的税率与舍入方式，公司股东 0）；多方各自四舍五入的尾差（带符号）。
             List<Long> otherGrossCents,
             List<Long> otherTaxCents,
             long roundingResidualCent,
@@ -122,9 +124,10 @@ public final class DividendMath {
      * @param netProfitCent    期间净利润（分，可为负；负值可分配额为 0）
      * @param platformShareBps 平台分成比例（万分比，0~10000；默认方案 8000=80%）
      * @param taxRateBps       主理人代扣税率（万分比，0~10000；真实股东股息红利默认 2000=20%）
+     * @param taxRounding      代扣个税舍入方式（所用代扣税率版本所填，第 697 条）
      */
-    public static Split split(long netProfitCent, int platformShareBps, int taxRateBps) {
-        return compute(netProfitCent, platformShareBps, taxRateBps,
+    public static Split split(long netProfitCent, int platformShareBps, int taxRateBps, RoundingMode taxRounding) {
+        return compute(netProfitCent, platformShareBps, taxRateBps, taxRounding,
                 false, 0L, false, 0L, false, 0, 0L).toSplit();
     }
 
@@ -140,29 +143,29 @@ public final class DividendMath {
      * @param reserveFixedCent      留存固定额（非负；关时忽略），实取 max(比例额, 固定额) 并钳到可发额上限
      */
     public static Distribution compute(
-            long netProfitCent, int platformShareBps, int taxRateBps,
+            long netProfitCent, int platformShareBps, int taxRateBps, RoundingMode taxRounding,
             boolean lossCarryforward, long carryInCent,
             boolean arrearsOffset, long arrearsOutstandingCent,
             boolean payoutFloor, int reserveBps, long reserveFixedCent) {
-        return compute(netProfitCent, platformShareBps, taxRateBps, lossCarryforward, carryInCent,
+        return compute(netProfitCent, platformShareBps, taxRateBps, taxRounding, lossCarryforward, carryInCent,
                 arrearsOffset, arrearsOutstandingCent, NO_CUSTOM_DEDUCTIONS,
                 payoutFloor, reserveBps, reserveFixedCent);
     }
 
     /**
      * V309 完整分配（V303 三扣除 + 自定义扣除项）。customDeductionRawCents 为空时逐分等于 {@link #compute(long,
-     * int, int, boolean, long, boolean, long, boolean, int, long)}。
+     * int, int, RoundingMode, boolean, long, boolean, long, boolean, int, long)}。
      *
      * @param customDeductionRawCents 各自定义扣除项原始额（分，按扣减先后顺序；在欠款抵扣后、留存前对
      *        (税后应得 − 欠款抵扣) 余额逐项封顶扣减，见 {@link #clampDeductions}）
      */
     public static Distribution compute(
-            long netProfitCent, int platformShareBps, int taxRateBps,
+            long netProfitCent, int platformShareBps, int taxRateBps, RoundingMode taxRounding,
             boolean lossCarryforward, long carryInCent,
             boolean arrearsOffset, long arrearsOutstandingCent,
             long[] customDeductionRawCents,
             boolean payoutFloor, int reserveBps, long reserveFixedCent) {
-        return compute(netProfitCent, platformShareBps, taxRateBps, lossCarryforward, carryInCent,
+        return compute(netProfitCent, platformShareBps, taxRateBps, taxRounding, lossCarryforward, carryInCent,
                 arrearsOffset, arrearsOutstandingCent, customDeductionRawCents,
                 payoutFloor, reserveBps, reserveFixedCent, null);
     }
@@ -173,12 +176,12 @@ public final class DividendMath {
      * @param legalCapCent 财务登记的依法可分配金额（分，非负；空=未核定）
      */
     public static Distribution compute(
-            long netProfitCent, int platformShareBps, int taxRateBps,
+            long netProfitCent, int platformShareBps, int taxRateBps, RoundingMode taxRounding,
             boolean lossCarryforward, long carryInCent,
             boolean arrearsOffset, long arrearsOutstandingCent,
             long[] customDeductionRawCents,
             boolean payoutFloor, int reserveBps, long reserveFixedCent, Long legalCapCent) {
-        return compute(netProfitCent, platformShareBps, taxRateBps, lossCarryforward, carryInCent,
+        return compute(netProfitCent, platformShareBps, taxRateBps, taxRounding, lossCarryforward, carryInCent,
                 arrearsOffset, arrearsOutstandingCent, customDeductionRawCents,
                 payoutFloor, reserveBps, reserveFixedCent, legalCapCent, NO_OTHER_SHARES, NO_OTHER_TYPES, 0);
     }
@@ -192,13 +195,13 @@ public final class DividendMath {
      * @param otherTaxRateBps 其他个人股东代扣税率（全平台统一税率，271-R1；不随主理人类型变）
      */
     public static Distribution compute(
-            long netProfitCent, int platformShareBps, int taxRateBps,
+            long netProfitCent, int platformShareBps, int taxRateBps, RoundingMode taxRounding,
             boolean lossCarryforward, long carryInCent,
             boolean arrearsOffset, long arrearsOutstandingCent,
             long[] customDeductionRawCents,
             boolean payoutFloor, int reserveBps, long reserveFixedCent, Long legalCapCent,
             int[] otherShareBps, boolean[] otherIsCompany, int otherTaxRateBps) {
-        return compute(netProfitCent, platformShareBps, taxRateBps, lossCarryforward, carryInCent, arrearsOffset, arrearsOutstandingCent,
+        return compute(netProfitCent, platformShareBps, taxRateBps, taxRounding, lossCarryforward, carryInCent, arrearsOffset, arrearsOutstandingCent,
                 customDeductionRawCents, payoutFloor, reserveBps, reserveFixedCent, legalCapCent, otherShareBps, otherIsCompany, otherTaxRateBps, 0L);
     }
 
@@ -208,7 +211,7 @@ public final class DividendMath {
      * @param loanDueCent 出单当日营业日已到期未还的借款本息合计（非负；在依法可分配上限之后、劈分之前取小先偿，不透支）
      */
     public static Distribution compute(
-            long netProfitCent, int platformShareBps, int taxRateBps,
+            long netProfitCent, int platformShareBps, int taxRateBps, RoundingMode taxRounding,
             boolean lossCarryforward, long carryInCent,
             boolean arrearsOffset, long arrearsOutstandingCent,
             long[] customDeductionRawCents,
@@ -242,23 +245,22 @@ public final class DividendMath {
 
         // R-7(2026-07-28 拍板):平台分成【四舍五入】——旧整除截断平台恒少收、差额白送主理人且不留痕。
         // 234-R2(BSM:1775、BSM:1757):平台、各其他股东、主理人(10000 − 平台 − 其他股东合计)按持股比例各自四舍五入到分,可分配额减各方合计即尾差
-        //   (带符号,MoneyRounding.residual,由该酒吧公司承担);其他股东代扣:个人按方案税率整除截断(与下方主理人同口径),公司 0。
+        //   (带符号,MoneyRounding.residual,由该酒吧公司承担);其他股东代扣:个人按代扣税率版本的税率与舍入方式(与下方主理人同口径),公司 0。
         long platformShare = MoneyRounding.bpsOf(distributable, platformShareBps);
         List<Long> otherGross = new ArrayList<>();
         List<Long> otherTax = new ArrayList<>();
         for (int i = 0; i < otherShareBps.length; i++) {
             long gross = MoneyRounding.bpsOf(distributable, otherShareBps[i]);
             otherGross.add(gross);
-            otherTax.add(otherIsCompany[i] ? 0L : gross * otherTaxRateBps / BPS_DENOMINATOR);
+            otherTax.add(otherIsCompany[i] ? 0L : MoneyRounding.prorate(gross, otherTaxRateBps, BPS_DENOMINATOR, taxRounding));
         }
         long principalGross = MoneyRounding.bpsOf(distributable, BPS_DENOMINATOR - platformShareBps - otherTotalBps);
         List<Long> parts = new ArrayList<>(otherGross);
         parts.add(platformShare);
         parts.add(principalGross);
         long residual = MoneyRounding.residual(java.math.BigDecimal.valueOf(distributable), parts);
-        // 🔴 代扣个税【保持整除截断】(2026-07-28 用户拍板):与税局申报口径对齐,改四舍五入会使代扣申报对不上。
-        //   此行【不得】改用 MoneyRounding;与 JdbcStaffRepository 薪资个税税表整除链同口径。
-        long tax = principalGross * taxRateBps / BPS_DENOMINATOR;
+        // 第十八批 DS 段第 697 条(DEC-R8-92;PGM:302):代扣个税按所用代扣税率版本所填的舍入方式到分,不写死截断或四舍五入。
+        long tax = MoneyRounding.prorate(principalGross, taxRateBps, BPS_DENOMINATOR, taxRounding);
         long principalNet = principalGross - tax;
 
         long arrears = arrearsOffset ? Math.min(principalNet, Math.max(arrearsOutstandingCent, 0L)) : 0L;

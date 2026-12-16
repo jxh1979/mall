@@ -1,9 +1,10 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.Strings.requireText;
 
+import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -55,7 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>233-R2（V646）：税率按主体 × 收入类型 × 税种在后台版本化维护（ENUM:201「每个主体 × 每类收入 × 每种税……后台各自配“有没有这笔费用 + 收多少”」；
  * BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效」；BSM:1760「企业所得税等税种：系统内配置税率比例」），
- * 同走本复核链；其他税费不配比例（第十八批裁决 59）。开票清单按开票主体与业务日期取版本（JdbcSettlementInvoiceRepository.findTaxRate）。</p>
+ * 同走本复核链；其他税费不配比例（第十八批裁决 59）。开票清单按开票主体与业务日期取版本（JdbcSettlementInvoiceRepository.findTaxRateVersion）。</p>
  *
  * <p>233-R5（V647）：增值税、文化事业建设费、附加税登记时按 233-R4 收入归集（{@link EntityIncomeService}）与当时生效的税率版本现算系统计算金额，
  * 依据逐月、逐收入类型落在申报行上（BSM:1760「税费金额分三个阶段分别保存、互不覆盖」；BSM:521「每一笔单据在生成时就把所用配置版本固化在单上」），
@@ -86,10 +87,14 @@ public class EntityTaxService {
             Map.entry("points_issuance", "积分发行费"), Map.entry("goods", "供货货款"),
             Map.entry("staff_remuneration", "人员报酬拨付"), Map.entry("all", "全部收入"));
     /** 第十八批 DN 段第 695 条 695-R1（PGM:302「其计算精度、舍入方式……一律按照……专业财税、开票系统要求执行」）：税率版本的舍入方式闭集（V859 CHECK 同集）。 */
-    static final Map<String, String> ROUNDING_LABELS = Map.of("HALF_UP", "四舍五入", "DOWN", "直接舍去", "UP", "见分进一");
+    public static final Map<String, String> ROUNDING_LABELS = Map.of("HALF_UP", "四舍五入", "DOWN", "直接舍去", "UP", "见分进一");
     private static final String RATE_SELECT = "SELECT c.id, c.business_entity_id, e.entity_name, c.income_type, c.tax_type, c.applicable, c.rate_bps,"
-            + " c.rounding_mode, c.effective_from, c.reason, CASE WHEN c.status = 'inactive' THEN 'rejected' WHEN c.is_draft THEN 'pending_review' ELSE 'approved' END"
-            + " AS review_status, c.review_id FROM settlement_tax_configs c LEFT JOIN business_entities e ON e.id = c.business_entity_id";
+            + " c.rounding_mode, c.effective_from, c.reason, CASE WHEN c.status = 'withdrawn' THEN 'withdrawn'"
+            // 第十八批 DS 段第 698 条 698-R1（ENUM:201「所有税费规则和税费调整均须经过财务审核、税务审核、法务审核，再由顶层平台公司的老板最终确认后生效」；
+            // JDS-12）：V863 停用的出厂预填（没有复核单）显示「已停用（出厂预填未经三审）」，与经复核驳回的区分。
+            + " WHEN c.status = 'inactive' AND c.review_id IS NULL THEN 'retired' WHEN c.status = 'inactive' THEN 'rejected'"
+            + " WHEN c.is_draft THEN 'pending_review' ELSE 'approved' END"
+            + " AS review_status, c.review_id, c.created_by FROM settlement_tax_configs c LEFT JOIN business_entities e ON e.id = c.business_entity_id";
     private static final Map<String, String> TABLES = Map.of(TYPE, "entity_tax_declarations", PAYMENT, "entity_tax_payments",
             ADJUSTMENT, "entity_tax_adjustments");
     /** BSM:1760「实缴与申报不一致的部分先按未缴、预缴、多缴、抵扣或待退分别处理」。 */
@@ -195,10 +200,17 @@ public class EntityTaxService {
                     }
                     String id = "etd_" + UUID.randomUUID().toString().replace("-", "");
                     long cent = r.declaredAmountCent();
-                    // 233-R5：提交审批前现算系统计算金额（收入或分账未定 409、不落行），随登记落库、之后不改。
-                    Calculation calc = calculate(entity, taxType, start, end);
-                    String summary = entityName + " " + TAX_LABELS.get(taxType) + " 所属期 " + start + "～" + end + " 实际申报金额 "
-                            + yuan(cent) + " 元（新登记，生效后计入该期分红应扣税费）" + (calc == null ? "" : calc.summary(cent, taxType));
+                    // 233-R5：提交审批前现算系统计算金额（收入或分账未定 409、税率没配 409〔第 625 条〕，都不建复核单、不落行），随登记落库、之后不改。
+                    Calculation calc = calculate(entity, entityName, taxType, start, end);
+                    // 第十八批 DS 段第 626 条 626-R1（看-16「只能扣一次」；18DS 控制席判定第 1 点、JDS-24）：企业所得税、首末月同一年、且包住同主体待审批或已生效的
+                    // 另一条企业所得税登记的，是年度汇算，摘要写只计差额（同所属期的已在上面 409）。
+                    boolean annual = "corporate_income".equals(taxType) && start.substring(0, 4).equals(end.substring(0, 4))
+                            && Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM entity_tax_declarations WHERE business_entity_id = ?"
+                                    + " AND tax_type = ? AND status IN ('pending_review', 'approved') AND period_start_month >= ? AND period_end_month <= ?)",
+                                    Boolean.class, entity, taxType, start, end));
+                    String summary = entityName + " " + TAX_LABELS.get(taxType) + " 所属期 " + start + "～" + end + " 实际申报金额 " + yuan(cent)
+                            + (annual ? " 元（企业所得税年度汇算：生效后只把与本年度已生效登记的差额计入生效当月所在期分红应扣税费，多退少补）"
+                                    : " 元（新登记，生效后计入该期分红应扣税费）") + (calc == null ? "" : calc.summary(cent, taxType));
                     var review = submitReview(r.idempotencyKey(), r.evidenceAttachmentIds(), r.parallelLines(), TYPE, id, reason, summary);
                     jdbc.update("INSERT INTO entity_tax_declarations(id, business_entity_id, tax_type, period_start_month, period_end_month,"
                                     + " declared_amount_cent, system_calculated_amount_cent, calculation_basis, reason, evidence_attachment_ids, status,"
@@ -367,6 +379,34 @@ public class EntityTaxService {
     }
 
     /**
+     * 第十八批 DS 段第 710 条 710-R1（规矩 48「送审的申请没批的能撤回：申请人自己撤回，审批人那边的单子一并撤掉」；JDS-27～29、JDS-33）：撤回审批中的税率版本——
+     * 提交人本人或最高权限；关掉复核单（记已撤回，链上没审的节点作废，不发定案事件），版本置已撤回，同主体、同收入类型、同税种、同生效日可再提交。已批准的不能撤，
+     * 不要的话另提一版晚一天生效的新版本（同一生效日 TAX_RATE_VERSION_CONFLICT）。照 InvoiceSubjectRuleService.withdraw。
+     */
+    @Transactional
+    public EntityTaxDeclaration.Rate withdrawRate(String id, EntityTaxDeclaration.WithdrawRequest r) {
+        auth.requirePermission(MANAGE);
+        auth.requirePlatformScope();
+        return operations.executeWrite("withdrawEntityTaxRate", r == null ? null : r.idempotencyKey(), Map.of("id", id),
+                EntityTaxDeclaration.Rate.class, AuditedOperation.of("entity_tax.rate_withdrawn", "entity_tax.rate_withdraw_failed", MANAGE, RATE), () -> {
+                    jdbc.query("SELECT id FROM settlement_tax_configs WHERE id = ? FOR UPDATE", rs -> { }, id);
+                    EntityTaxDeclaration.Rate current = jdbc.query(RATE_SELECT + " WHERE c.id = ?", this::rateRow, id).stream().findFirst()
+                            .orElseThrow(() -> ApiException.notFound("TAX_RATE_VERSION_NOT_FOUND", "税率版本不存在"));
+                    AccessActor actor = auth.currentActor();
+                    if (!actor.id().equals(current.createdBy()) && !auth.isMasterAuthority(actor)) {
+                        throw ApiException.forbidden("ENTITY_TAX_RATE_SUBMITTER_ONLY", "只有提交人本人或最高权限可以撤回");
+                    }
+                    if (!"pending_review".equals(current.status())) {
+                        throw ApiException.conflict("ENTITY_TAX_RATE_NOT_WITHDRAWABLE", "只有审批中的税率版本可以撤回");
+                    }
+                    reviews.cancelPendingReview(current.reviewId(), actor.id(), "主体税率版本已撤回", true);
+                    jdbc.update("UPDATE settlement_tax_configs SET status = 'withdrawn', updated_by = ?, updated_at = clock_timestamp()"
+                            + " WHERE id = ? AND is_draft AND status = 'active'", actor.id(), id);
+                    return jdbc.query(RATE_SELECT + " WHERE c.id = ?", this::rateRow, id).getFirst();
+                }, saved -> ((EntityTaxDeclaration.Rate) saved).id(), Map.of());
+    }
+
+    /**
      * 复核终态回写：只认对应表待审批行、复核单号一致且复核表里确有该终态（伪造或重放的回调不改行）。差异调整单批准时同一条 UPDATE 写入计入月份
      * （批准当日北京时间所在月，233-R3）。233-R5：增值税、文化事业建设费、附加税申报批准且确实改到 1 行时，同事务按申报差异（申报−系统计算）生成
      * 补提（高于）或冲回（低于）调整单，计入批准当月、直接生效（随申报同一复核单），差额为 0 或驳回不出单；补提、冲回调整单不进分红。
@@ -413,18 +453,25 @@ public class EntityTaxService {
     }
 
     /**
-     * 233-R5 系统计算金额：所属期每月、233-R4 每类收入 a，按主体在该月末日当时生效的税率版本（233-R2 findTaxRate）算——增值税 prorate(a, r, 10000+r)、
-     * 文化事业建设费 bpsOf(a, r)（同开票清单 SettlementInvoiceService.tax），附加税以同期系统计算增值税为基数 bpsOf(增值税, r)（BSM:1760「计税基数……
-     * 按照业务发生时有效的国家财税法律法规」）；没配或「没有这笔费用」记 0。233-R7 企业所得税＝max(0, 所属期利润)×主体在所属期末月月末日生效的企业所得税
-     * 比例（收入类型 all），没配记 0。其他税费没有系统计算基数（第十八批裁决 59）返回 null。
+     * 233-R5 系统计算金额：所属期每月、233-R4 每类收入 a，按主体在该月末日当时生效的税率版本（233-R2 findTaxRateVersion）算——增值税 a×r÷(10000+r)、
+     * 文化事业建设费 a×r÷10000（同开票清单 SettlementInvoiceService.tax），附加税以同期系统计算增值税为基数 增值税×r÷10000（BSM:1760「计税基数……按照业务
+     * 发生时有效的国家财税法律法规」）；「没有这笔费用」记 0。233-R7 企业所得税＝max(0, 所属期利润)×主体在所属期末月月末日生效的企业所得税比例（收入类型
+     * all），亏损记 0。其他税费没有系统计算基数（第十八批裁决 59）返回 null。
+     * 第十八批 DS 段第 699 条 699-R1（PGM:302「涉税金额……不适用本平台统一的金额舍入规则」）：各项按所用版本所填的舍入方式到分，附加税用附加税版本自己的
+     * 舍入方式、基数为按增值税版本舍入后的增值税。
+     * 第 625 条 625-R1（看-15「税率不允许不填，必须填。然后，如果所得税亏损的话，应该是零。」；ENUM:201「每个主体 × 每类收入 × 每种税」；JDS-09、JDS-11）：
+     * 企业所得税不论盈亏都要有全部收入（all）那一版；增值税、文化事业建设费、附加税按所属期每月、每个收入不为 0 的收入类型逐项要有本税种版本，附加税另要
+     * 同月同收入类型的增值税版本；「没有这笔费用」算已配。缺的一次列全、409 ENTITY_TAX_RATE_NOT_CONFIGURED，在提交审批之前抛（不建复核单、不落行）。
      */
-    private Calculation calculate(String entity, String taxType, String start, String end) {
+    private Calculation calculate(String entity, String entityName, String taxType, String start, String end) {
+        Set<String> missing = new java.util.LinkedHashSet<>();
         if ("corporate_income".equals(taxType)) {
             var profit = profits.profit(entity, YearMonth.parse(start), YearMonth.parse(end));
-            var rate = rates.findTaxRate(entity, "all", taxType, YearMonth.parse(end).atEndOfMonth());
-            long tax = rate == null ? 0L : MoneyRounding.bpsOf(Math.max(0L, profit.profitCent()), rate.rateBps());
+            var rate = rates.findTaxRateVersion(entity, "all", taxType, YearMonth.parse(end).atEndOfMonth());
+            if (rate == null) throw rateNotConfigured(List.of(entityName + " " + end + " " + INCOME_LABELS.get("all") + " " + TAX_LABELS.get(taxType)));
+            long tax = taxOf(Math.max(0L, profit.profitCent()), rate, MoneyRounding.BPS_DENOMINATOR);
             return new Calculation(tax, List.of(new EntityTaxDeclaration.CalculationBasis(end, "all", profit.revenueCent(),
-                    rate == null ? 0 : rate.rateBps(), rate == null ? null : rate.id(), tax, null, null, null, profit)));
+                    rate.applicable() ? rate.rateBps() : 0, rate.id(), tax, null, null, null, profit)));
         }
         if (!ADJUSTMENT_TAXES.contains(taxType)) return null;
         boolean surcharge = "surcharge".equals(taxType);
@@ -437,17 +484,34 @@ public class EntityTaxService {
             for (var e : byType.entrySet()) {
                 long income = e.getValue();
                 if (income == 0) continue;
-                var vat = rates.findTaxRate(entity, e.getKey(), "vat", date);
-                long vatCent = vat == null ? 0L : MoneyRounding.prorate(income, vat.rateBps(), MoneyRounding.BPS_DENOMINATOR + vat.rateBps());
-                var rate = "vat".equals(taxType) ? vat : rates.findTaxRate(entity, e.getKey(), taxType, date);
-                long tax = "vat".equals(taxType) ? vatCent : rate == null ? 0L : MoneyRounding.bpsOf(surcharge ? vatCent : income, rate.rateBps());
-                basis.add(new EntityTaxDeclaration.CalculationBasis(m.toString(), e.getKey(), income, rate == null ? 0 : rate.rateBps(),
-                        rate == null ? null : rate.id(), tax, surcharge ? vatCent : null, surcharge ? (vat == null ? 0 : vat.rateBps()) : null,
-                        surcharge && vat != null ? vat.id() : null, null));
+                String label = entityName + " " + m + " " + INCOME_LABELS.getOrDefault(e.getKey(), e.getKey()) + " ";
+                var vat = "cultural_fee".equals(taxType) ? null : rates.findTaxRateVersion(entity, e.getKey(), "vat", date);
+                var rate = "vat".equals(taxType) ? vat : rates.findTaxRateVersion(entity, e.getKey(), taxType, date);
+                if (vat == null && !"cultural_fee".equals(taxType)) missing.add(label + TAX_LABELS.get("vat"));
+                if (rate == null) missing.add(label + TAX_LABELS.get(taxType));
+                if (rate == null || vat == null && surcharge) continue;
+                long vatCent = vat == null ? 0L : taxOf(income, vat, MoneyRounding.BPS_DENOMINATOR + vat.rateBps());
+                long tax = "vat".equals(taxType) ? vatCent : taxOf(surcharge ? vatCent : income, rate, MoneyRounding.BPS_DENOMINATOR);
+                basis.add(new EntityTaxDeclaration.CalculationBasis(m.toString(), e.getKey(), income, rate.applicable() ? rate.rateBps() : 0,
+                        rate.id(), tax, surcharge ? vatCent : null, surcharge ? (vat.applicable() ? vat.rateBps() : 0) : null,
+                        surcharge ? vat.id() : null, null));
                 total = Math.addExact(total, tax);
             }
         }
+        if (!missing.isEmpty()) throw rateNotConfigured(missing);
         return new Calculation(total, basis);
+    }
+
+    /** 699-R1：base×r÷denominator，按该版本所填舍入方式到分；「没有这笔费用」为 0。 */
+    private static long taxOf(long base, JdbcSettlementInvoiceRepository.TaxRate version, long denominator) {
+        return version.applicable() ? MoneyRounding.prorate(base, version.rateBps(), denominator,
+                java.math.RoundingMode.valueOf(version.roundingMode())) : 0L;
+    }
+
+    /** 625-R1（JDS-11）提示：逐项写出缺的主体、月份、收入类型与税种，指向本页「税率配置」页签。 */
+    private static ApiException rateNotConfigured(java.util.Collection<String> missing) {
+        return ApiException.conflict("ENTITY_TAX_RATE_NOT_CONFIGURED", "以下税率还没有已生效的版本，不能登记：" + String.join("；", missing)
+                + "。请先在本页「税率配置」页签提交税率版本（有没有这笔费用、比例与舍入方式），经财务、税务、法务三审与最高确认生效后再登记。");
     }
 
     /**
@@ -563,7 +627,8 @@ public class EntityTaxService {
     private EntityTaxDeclaration.Rate rateRow(ResultSet rs, int n) throws SQLException {
         return new EntityTaxDeclaration.Rate(rs.getString("id"), rs.getString("business_entity_id"), rs.getString("entity_name"),
                 rs.getString("income_type"), rs.getString("tax_type"), rs.getBoolean("applicable"), rs.getInt("rate_bps"), rs.getString("rounding_mode"),
-                rs.getObject("effective_from", LocalDate.class), rs.getString("reason"), rs.getString("review_status"), rs.getString("review_id"));
+                rs.getObject("effective_from", LocalDate.class), rs.getString("reason"), rs.getString("review_status"), rs.getString("review_id"),
+                rs.getString("created_by"));
     }
 
     private static String rateText(boolean applicable, int bps) {

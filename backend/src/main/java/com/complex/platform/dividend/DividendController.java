@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
@@ -37,13 +37,16 @@ public class DividendController {
     private final DividendCloseoutService closeouts;
     private final DividendTaxRateService taxRates;
     private final DividendLoanService loans;
+    // 第十八批 DS 段第 729 条 729-R2：分红方案待审批版本撤回。
+    private final DividendPlanWithdrawService planWithdrawals;
 
     public DividendController(DividendService service, DividendCloseoutService closeouts, DividendTaxRateService taxRates,
-                              DividendLoanService loans) {
+                              DividendLoanService loans, DividendPlanWithdrawService planWithdrawals) {
         this.service = service;
         this.closeouts = closeouts;
         this.taxRates = taxRates;
         this.loans = loans;
+        this.planWithdrawals = planWithdrawals;
     }
 
     @GetMapping("/plans")
@@ -62,6 +65,13 @@ public class DividendController {
             @PathVariable("id") String planId,
             @RequestBody DividendPlanRequest request) {
         return ApiResponse.ok(service.updatePlan(planId, request));
+    }
+
+    /** 第十八批 DS 段第 729 条 729-R2（规矩 48）：撤回待审批的方案版本（提交人本人或最高权限，不填理由）。 */
+    @PostMapping("/plans/{id}/withdraw")
+    public ApiResponse<DividendPlanRecord> withdrawPlan(@PathVariable("id") String planId,
+                                                        @RequestBody(required = false) DividendTaxRateService.WithdrawRequest request) {
+        return ApiResponse.ok(planWithdrawals.withdraw(planId, request));
     }
 
     @PostMapping("/statements/compute")
@@ -206,6 +216,13 @@ public class DividendController {
     @PostMapping("/tax-rates")
     public ApiResponse<DividendTaxRateService.Version> submitTaxRate(@RequestBody DividendTaxRateRequest request) {
         return ApiResponse.ok(taxRates.submit(request));
+    }
+
+    /** 第十八批 DS 段第 710 条 710-R2：撤回审批中的版本（finance.dividend.manage；提交人本人或最高权限，复核单一并撤掉）。 */
+    @PostMapping("/tax-rates/{id}/withdraw")
+    public ApiResponse<DividendTaxRateService.Version> withdrawTaxRate(@PathVariable("id") String id,
+            @RequestBody(required = false) DividendTaxRateService.WithdrawRequest request) {
+        return ApiResponse.ok(taxRates.withdraw(id, request));
     }
 
     // ── 第十八批 AX 段第 273 条 273-R1 公司向酒吧借款登记（PGM:436）──────────

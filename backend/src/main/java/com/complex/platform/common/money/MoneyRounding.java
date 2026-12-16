@@ -63,10 +63,20 @@ public final class MoneyRounding {
      * @throws IllegalArgumentException denominator 为 0
      */
     public static long prorate(long baseCent, long numerator, long denominator) {
+        return prorate(baseCent, numerator, denominator, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * 按比例取额并按指定舍入方式收敛到分:{@code round_mode(baseCent × numerator ÷ denominator)}。只给涉税金额用——PGM:302「涉税金额……
+     * 不适用本平台统一的金额舍入规则」,按所用税率版本所填的舍入方式算(第十八批 DN 段第 695 条开票清单、DS 段第 697 条分红代扣个税、第 699 条主体税费)。
+     *
+     * @throws IllegalArgumentException denominator 为 0
+     */
+    public static long prorate(long baseCent, long numerator, long denominator, RoundingMode mode) {
         requireNonZeroDenominator(denominator);
         return BigDecimal.valueOf(baseCent)
                 .multiply(BigDecimal.valueOf(numerator))
-                .divide(BigDecimal.valueOf(denominator), CENT_SCALE, RoundingMode.HALF_UP)
+                .divide(BigDecimal.valueOf(denominator), CENT_SCALE, mode)
                 .longValueExact();
     }
 

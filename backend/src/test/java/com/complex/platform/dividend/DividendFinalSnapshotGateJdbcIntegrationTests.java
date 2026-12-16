@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -18,6 +18,7 @@ import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.support.EntityTaxFixture;
 import com.complex.platform.support.InternalPayDayFixtures;
 import com.complex.platform.support.StaffRequestFixture;
+import com.complex.platform.support.TaxRateFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -26,6 +27,7 @@ import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -76,6 +78,13 @@ class DividendFinalSnapshotGateJdbcIntegrationTests {
     private RequestPostProcessor financeReviewer;
     private RequestPostProcessor taxReviewer;
     private RequestPostProcessor legalReviewer;
+
+    // 第十八批 DS 段第 697、698 条 698-R3：出厂代扣税率版本填「直接舍去」（即原整除截断的值），平台默认税率版本按真实配置造（TaxRateFixture）。
+    @BeforeEach
+    void taxRates() {
+        TaxRateFixture.platformDefaults(jdbc);
+        TaxRateFixture.dividendRounding(jdbc, "DOWN");
+    }
 
     // 修复前正式单不判五类标记：第一次计算即出 1 张正式单，computed 长度断言红。
     @Test
@@ -308,7 +317,7 @@ class DividendFinalSnapshotGateJdbcIntegrationTests {
         assertThat(jdbc.queryForMap("SELECT period_type, period_min_months, period_max_months FROM dividend_plans WHERE id = ?", planId))
                 .containsEntry("period_type", "semiannual").containsEntry("period_min_months", 3).containsEntry("period_max_months", 12);
 
-        // 改方案只改周期：年在季～年之内 200（332-R1：半年改年度，生效日取 1 月 1 日），月不在 400；只改备注 200，新版本沿用季～年。
+        // 改方案只改周期：年在季～年之内 200（半年改年度，生效日取 1 月 1 日为两种周期共同的期初、不留过渡期；第十八批 DS 段第 624 条起改周期可任意日生效），月不在 400；只改备注 200，新版本沿用季～年。
         mockMvc.perform(put("/api/v1/finance/dividends/plans/" + planId).with(master()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"idempotency_key\":\"dfg-bnd-5-" + s + "\",\"period_type\":\"annual\",\"effective_from\":\""
                                 + LocalDate.of(tomorrow.plusDays(2).getYear() + 1, 1, 1) + "\",\"reason\":\"改为按年分红\"}"))

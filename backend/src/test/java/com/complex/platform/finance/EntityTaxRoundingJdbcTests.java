@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.support.TaxRateFixture;
 import com.complex.platform.support.WebLoginFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.time.LocalDate;
@@ -77,6 +78,8 @@ class EntityTaxRoundingJdbcTests {
 
     @BeforeEach
     void setUp() throws Exception {
+        // 第十八批 DS 段第 698 条 698-R3：V863 停用出厂预填后，平台默认税率版本按真实配置造（TaxRateFixture）。
+        TaxRateFixture.platformDefaults(jdbc);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','税费登记综合体','active',now(),now())", project);
         jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
                 + " VALUES (?, ?, 'management_company', 'active', now(), now())", entity, "税费登记酒吧公司" + s);
@@ -140,6 +143,27 @@ class EntityTaxRoundingJdbcTests {
         assertThat(culturalFeeCent(mar)).isEqualTo(301L);
     }
 
+    /**
+     * 第十八批 DS 段第 699 条 699-R1（PGM:302「涉税金额……不适用本平台统一的金额舍入规则……平台必须原样保存依法形成的涉税结果、计算依据和规则版本」；BSM:1761
+     * 「税费金额分三个阶段分别保存、互不覆盖：系统计算金额、实际申报金额、实际缴纳金额」）：本主体门票增值税 6%「直接舍去」版本经三审与最高确认生效后，2026-03
+     * 门票综合服务费 100.09 元（归本主体）按前端蛇形键登记增值税：计算依据收入 10009 分，系统计算金额 10009×600÷10600＝566.547 舍去得 566。修复前一律
+     * 四舍五入得 567：断言红。
+     */
+    @Test
+    void systemCalculatedTaxFollowsVersionRounding() throws Exception {
+        bill("03", 10_009);
+        approveAll(JsonPath.read(rate("etd-sc1-" + s, entity, "ticket", "vat", true, 600, "2026-03-01", "DOWN").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.data.review_id"));
+        mockMvc.perform(post("/api/v1/finance/entity-taxes").with(finance).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"etd-sc2-" + s + "\",\"business_entity_id\":\"" + entity + "\",\"tax_type\":\"vat\","
+                                + "\"period_start_month\":\"2026-03\",\"period_end_month\":\"2026-03\",\"declared_amount_cent\":566,"
+                                + "\"reason\":\"按税务申报表登记\",\"evidence_attachment_ids\":[]," + lines + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.calculation_basis[0].income_cent").value(10_009))
+                .andExpect(jsonPath("$.data.calculation_basis[0].tax_amount_cent").value(566))
+                .andExpect(jsonPath("$.data.system_calculated_amount_cent").value(566));
+    }
+
     // ---------- 夹具 ----------
 
     /** 财务、税务、法务三条线的审批人与最高确认各用自己的会话，经真实审批接口逐级批准。 */
@@ -161,12 +185,13 @@ class EntityTaxRoundingJdbcTests {
                         + ",\"effective_from\":\"" + from + "\",\"reason\":\"按税务口径调整税率\",\"evidence_attachment_ids\":[]," + lines + "}"));
     }
 
-    /** 2026 年该月已确认月度结算单：门票综合服务费 compCent。 */
+    /** 2026 年该月已确认月度结算单：门票综合服务费 compCent（699-R1：综合服务费收入归本主体）。 */
     private String bill(String month, long compCent) {
         String id = "sb_etd_" + month + "_" + s;
         LocalDate start = LocalDate.parse("2026-" + month + "-01");
-        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, comp_service_fee_exclusive_cent, distribution_method, status)"
-                + " VALUES (?, ?, ?, ?, ?, 'by_rank_tier', 'confirmed')", id, project, start, start.withDayOfMonth(start.lengthOfMonth()), compCent);
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, comp_service_fee_exclusive_cent, distribution_method, status,"
+                + " fee_beneficiary_entity_id) VALUES (?, ?, ?, ?, ?, 'by_rank_tier', 'confirmed', ?)", id, project, start,
+                start.withDayOfMonth(start.lengthOfMonth()), compCent, entity);
         return id;
     }
 

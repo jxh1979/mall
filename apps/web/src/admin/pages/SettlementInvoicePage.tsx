@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -23,8 +23,9 @@ type Item = {
   periodStart: string; periodEnd: string; incomeType: string | null; sourceKey?: string | null;
   subjectEntityId?: string | null; subjectName?: string | null;
   invoiceItemName: string | null; taxCategory?: string | null; evidenceRequired?: string | null;
-  amountCent: number; vatRateBps: number; vatAmountCent: number;
-  culturalFeeApplicable: boolean; culturalFeeRateBps: number; culturalFeeCent: number;
+  // 第十八批 DS 段第 698 条 698-R2（JDS-14）：增值税率、系统计算税额、文建费率、系统计算文建费为空即开票主体该收入类型没有已生效税率版本（税率未配置）。
+  amountCent: number; vatRateBps: number | null; vatAmountCent: number | null;
+  culturalFeeApplicable: boolean; culturalFeeRateBps: number | null; culturalFeeCent: number | null;
   status: string; invoiceNo?: string | null; remark?: string | null;
   // FS-022-R1：积分发行费月账单行的来源账单与购方（合同销售方）；结算单行为空。
   pointsBillId?: string | null; buyerName?: string | null;
@@ -78,6 +79,8 @@ const INCOME_LABELS: Record<string, string> = {
 const SOURCE_LABELS: Record<string, string> = KEY_VALUE_LABELS.source_type ?? {};
 
 const yuan = (cent?: number | null) => ((cent ?? 0) / 100).toFixed(2);
+// 698-R2：与 0% 税率、「不计」文建费区分（同导出 SettlementInvoiceController.exportRow）。
+const RATE_NOT_CONFIGURED = "税率未配置";
 const pct = (bps?: number | null) => `${((bps ?? 0) / 100).toFixed(2)}%`;
 const label = (map: Record<string, string>, key?: string | null) => (key ? map[key] ?? key : "—");
 // 696-R1：按元填的金额（最多两位小数，可带负号）转分；格式不对为 null。
@@ -366,9 +369,11 @@ export function SettlementInvoicePage({ api, user, setActionResult, setGlobalErr
                     <td>{label(INCOME_LABELS, i.incomeType)}</td>
                     <td>{i.ledgerSource ? label(SOURCE_LABELS, i.ledgerSource) : "—"}</td>
                     <td>{yuan(i.amountCent)}</td>
-                    <td>{i.incomeType ? pct(i.vatRateBps) : "—"}</td>
-                    <td>{i.incomeType ? yuan(i.vatAmountCent) : "—"}</td>
-                    <td>{!i.incomeType ? "—" : i.culturalFeeApplicable ? yuan(i.culturalFeeCent) : "不计"}</td>
+                    <td data-testid={`settlement-invoice-vat-${i.id}`}>{!i.incomeType ? "—" : i.vatRateBps == null ? RATE_NOT_CONFIGURED : pct(i.vatRateBps)}</td>
+                    <td data-testid={`settlement-invoice-vat-amount-${i.id}`}>{!i.incomeType ? "—" : i.vatAmountCent == null ? RATE_NOT_CONFIGURED : yuan(i.vatAmountCent)}</td>
+                    <td data-testid={`settlement-invoice-cultural-fee-${i.id}`}>
+                      {!i.incomeType ? "—" : i.culturalFeeRateBps == null ? RATE_NOT_CONFIGURED : i.culturalFeeApplicable ? yuan(i.culturalFeeCent) : "不计"}
+                    </td>
                     <td>{i.evidenceRequired}</td>
                     <td>{label(STATUS_LABELS, i.status)}</td>
                     <td>{i.invoiceNo ?? "—"}</td>
@@ -379,8 +384,10 @@ export function SettlementInvoicePage({ api, user, setActionResult, setGlobalErr
                         <>
                           金额 {yuan(i.actualAmountCent)}、税额 {yuan(i.actualTaxCent)}
                           <br />
-                          {i.amountDifferenceCent || i.taxDifferenceCent
-                            ? `差异：金额 ${yuan(i.amountDifferenceCent)}、税额 ${yuan(i.taxDifferenceCent)}` : "无差异"}
+                          {/* 698-R2（JDS-14）：税率未配置的行系统计算税额为空，税额差异随之为空，不写「无差异」。 */}
+                          {i.vatAmountCent == null ? `差异：金额 ${yuan(i.amountDifferenceCent)}、税额 ${RATE_NOT_CONFIGURED}`
+                            : i.amountDifferenceCent || i.taxDifferenceCent
+                              ? `差异：金额 ${yuan(i.amountDifferenceCent)}、税额 ${yuan(i.taxDifferenceCent)}` : "无差异"}
                         </>
                       )}
                     </td>

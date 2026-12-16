@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { PermissionButton, useCan } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -15,16 +15,19 @@ const BASE = "/api/v1/settlement/config/distribution-scheme";
 // 18C 核对后操作员裁决补充第 12、13 条：激励到期未重新获批，到期那天起新卖的票改按此前在用的方案；已到期的版本不再受理重审。
 const STATE_LABELS: Record<string, string> = {
   draft: "草案", pending: "已通告待生效", effective: "生效中", superseded: "已被新版取代", incentive_expired: "激励到期，已改回此前方案",
+  withdrawn: "已撤回",
 };
 // 第 75 条（ENUM 第 52 行「第一段的固定金额或固定单价在配置生效之前，必须先按该票种……最低可能可分配池金额试算……试算不通过的配置无效、
 // 不得生效……娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批……初始有效期不超过
 // 后台配置的上限……到期重审」）：复核转正报试算不通过后可提交短期经营激励申请；有审批权限的平台负责人批准或驳回；凭激励转正的版本可提交重审。
 const APPROVE = ["settlement.bill.special_approve"];
 const KIND_LABELS: Record<string, string> = { initial: "首次申请", renewal: "到期重审" };
-const APPLICATION_STATUS_LABELS: Record<string, string> = { pending: "待审批", approved: "已批准", rejected: "已驳回" };
+const APPLICATION_STATUS_LABELS: Record<string, string> = { pending: "待审批", approved: "已批准", rejected: "已驳回", withdrawn: "已撤回" };
 // 第十八批 DP 段第 619 条（改-14「按建议」；规矩 36 事先知道必被拒的先变灰）：短期经营激励只许娱乐平台公司的人提交，派驻期内的不算；
 // 后端总览按当前登录人给各版 incentive_submittable，不能提交的激励按钮置灰并写明原因。
 const INCENTIVE_SUBMITTER_HINT = "短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交";
+// 第十八批 DS 段第 729 条 729-R3（JDS-28、JDS-32）：方案草案只有起草人本人或最高权限能撤回，挂着的首次短期经营激励申请一并记已撤回。
+const WITHDRAW_HINT = "只有起草人本人或最高权限能撤回";
 
 type Tier = { participantCount: number; rankNo: number; shareBps: number; minBps?: number | null; maxBps?: number | null };
 type FirstSegment = { merchantId: string; ruleType: string; perGuestCent?: number | null; fixedAmountCent?: number | null };
@@ -71,8 +74,8 @@ const firstValid = (f: FirstRow) => f.merchantId.trim() !== "" && f.amountYuan.t
   && Number.isFinite(Number(f.amountYuan)) && Number(f.amountYuan) >= 0;
 
 // 第十八批 CB 段第 398 条 398-R2（BSM:521「必须填写生效起始日期」）：onChanged＝通告期草案存完通知所在页刷新待复核队列。
-export function DistributionSchemePanel({ api, effectivePermissions, onChanged }:
-  Pick<AdminPageProps, "api" | "effectivePermissions"> & { onChanged?: () => void }) {
+export function DistributionSchemePanel({ api, effectivePermissions, onChanged, user }:
+  Pick<AdminPageProps, "api" | "effectivePermissions"> & { onChanged?: () => void; user?: AdminPageProps["user"] }) {
   const [scheme, setScheme] = React.useState<Scheme | null>(null);
   const [projectId, setProjectId] = React.useState("");
   const [rows, setRows] = React.useState<Row[]>([]);
@@ -86,6 +89,8 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged }
   const [application, setApplication] = React.useState({ reason: "", termValue: "", termUnit: "month" });
   const [decisionNote, setDecisionNote] = React.useState("");
   const canApprove = useCan(effectivePermissions, APPROVE);
+  const isMaster = user?.id === "usr_master_authority" && user?.username === "master-authority";
+  const canWithdraw = (v: Version) => (user != null && v.draftedBy === user.id) || isMaster;
   // 第十八批 DR 段第 622 条 622-R7：通告期全平台一行，日期框最早可选平台默认的当前营业日。
   const noticeMinDate = useScopeBusinessDate(api, null, null, true);
 
@@ -132,6 +137,11 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged }
         throw e;
       }
     });
+  }
+
+  function withdraw(id: string) {
+    void run(() => api.post(`/api/v1/settlement/config/distribution_scheme/${encodeURIComponent(id)}/withdraw`,
+      { idempotencyKey: `stl-distribution-scheme-withdraw-${Date.now()}` }));
   }
 
   function submitApplication() {
@@ -225,8 +235,15 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged }
               <td>{cnDate(v.notifiedAt)}</td>
               <td>{cnDate(v.effectiveAt)}</td>
               <td>{v.state === "draft" ? (
-                <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`distribution-scheme-activate-${v.id}`}
-                  disabled={busy} onClick={() => activate(v.id)}>复核转正</PermissionButton>
+                <>
+                  <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`distribution-scheme-activate-${v.id}`}
+                    disabled={busy} onClick={() => activate(v.id)}>复核转正</PermissionButton>
+                  <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`distribution-scheme-withdraw-${v.id}`}
+                    disabled={busy || !canWithdraw(v)} disabledHint={canWithdraw(v) ? undefined : WITHDRAW_HINT}
+                    onClick={() => withdraw(v.id)}>撤回</PermissionButton>
+                  {canWithdraw(v) ? null
+                    : <span className="admin-muted-action" data-testid={`distribution-scheme-withdraw-hint-${v.id}`}>{WITHDRAW_HINT}</span>}
+                </>
               ) : "—"}</td>
               <td>{(v.state === "draft" && trialFailed.includes(v.id)) || (v.state !== "draft" && v.state !== "incentive_expired" && renewable(v.id)) ? (
                 <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`distribution-scheme-incentive-${v.id}`}
