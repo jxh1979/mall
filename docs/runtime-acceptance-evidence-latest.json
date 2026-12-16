@@ -8,14 +8,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-16T01:33:22.462Z",
+  "generated_at": "2026-12-16T16:29:37.973Z",
   "git": {
-    "head": "162b7e4b651b698d418f3c08a814eb15804ccfdd",
-    "head_short": "162b7e4b6",
-    "branch": "feature/business-code-batch143-20261106",
+    "head": "09d5698dbf3ced7aecd8145b01df1d070b73701d",
+    "head_short": "09d5698db",
+    "branch": "feature/business-code-batch144-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "9f882d91f640e7557e3e6f53d88c21adad37e8d20894d8e96b5717888efd4261",
-    "source_fingerprint_file_count": 4008,
+    "source_fingerprint": "d5f1b1fc197b85ce0de669c5da908450162d00270e9cb7075aec1a2e94fd42bb",
+    "source_fingerprint_file_count": 4011,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -50,12 +50,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 824,
-    "tests": 8480,
+    "suites": 826,
+    "tests": 8496,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-16T01:31:30.789Z",
+    "latest_mtime": "2026-12-16T16:27:44.062Z",
     "passed": true
   },
   "web_unit_source": {
@@ -465,7 +465,7 @@
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
     "file_count": 403,
-    "test_count_from_source": 2420
+    "test_count_from_source": 2424
   },
   "web_build": {
     "dist_index_exists": true,
@@ -486,15 +486,15 @@
     "asset_count": 183,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-3jLnkTGu.js",
+        "path": "apps/web/dist/assets/main-eY-VEVJ3.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-16T01:31:40.968Z"
+        "mtime": "2026-12-16T16:27:54.403Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-16T01:31:40.971Z"
+      "mtime": "2026-12-16T16:27:54.406Z"
     },
     "no_main_bundle_warning_expected": true
   },
@@ -513,7 +513,7 @@
         "tests/e2e/order-tickets-live-evidence.spec.ts",
         "tests/e2e/property-fee-evidence.spec.ts"
       ],
-      "test_count_from_source": 47
+      "test_count_from_source": 48
     },
     "real_backend": {
       "report_path": "playwright-report-real-backend/index.html",
