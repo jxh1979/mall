@@ -1,4 +1,4 @@
-// 文件版本：V0.80
+// 文件版本：V0.81
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -3917,7 +3917,11 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
     cost_inventory: "销货成本", expense_rent_allocation: "费用·房租分摊", expense_energy: "费用·能耗", expense_property_fee: "费用·物业费",
     expense_labor: "费用·人工", expense_amortization: "费用·摊销", expense_other: "费用·其他",
     // 第十八批 DH 段第 395 条 SVC-R7：门票综合服务费追溯改计到本期的部分。
-    expense_ticket_service_fee_retro: "费用·门票综合服务费追溯（单店门票）", expense_ticket_service_fee: "费用·门票综合服务费（单店门票）" },
+    expense_ticket_service_fee_retro: "费用·门票综合服务费追溯（单店门票）", expense_ticket_service_fee: "费用·门票综合服务费（单店门票）",
+    // 第十八批 DU 段第 517 条（JDU-06）：跨月退票改计到本期的门票综合服务费原锁定费部分，单列一项（同后端 FieldLabels.java）。
+    expense_ticket_service_fee_refund_adjust: "费用·门票综合服务费退票调整（单店门票）",
+    // 第十八批 DU 段第 513 条（JDU-19）：渠道晚到的单落进已过账月份、改计到本期的门票综合服务费，单列一项（同后端 FieldLabels.java）。
+    expense_ticket_service_fee_late_arrival: "费用·门票综合服务费渠道晚到补收（单店门票）" },
   basis: { platform: "平台主体口径", dividend: "持股分红税前口径" },
   // 第十八批 AC 段第 211 条 211-R1：暂不分红／暂缓分红登记类别（同后端 dividend_period_holds.chk_dph_hold_type）。
   hold_type: { skip: "暂不分红", defer: "暂缓分红" },

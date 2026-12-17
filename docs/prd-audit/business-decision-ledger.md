@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.81
+文档版本：V1.82
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19196,3 +19196,176 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 - 质量问题先隔离原件，有同款合格商品时直接更换，同款无货才按退品规则退回后由客人重新点单。普通消费退品后不足最低消费的款项留在原台位，供后续消费抵用。
 
 原文见[业务系统地图](../business-system-map-for-operations-v0.1.html)与[业务枚举速查表](../business-enum-quick-reference-v0.1.html)。
+
+18DU 落地位置补记（2026-12-16）：第十八批 DU 段（batch145）按 18DU 设计与控制席判定实现待开发清单第 513、517、518、728 条（单一酒吧门票综合服务费跨月退票的原锁定费改计到退票当月、单列退票调整，原月分红、主体收入和利润不动；退票当天给商户发一条调整短信，出账短信写净额、为 0 不发；以后日期的涉钱配置排期版本到营业日起点即转正；美团、抖音回流的票按客人付款时刻锁费率、定计费月，晚到的单落进已过账月份时账单侧作废重开或另挂补收、报表侧单列渠道晚到补收）；各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DU 落地位置补记·控制席判定（2026-12-16）：本段（第十八批 DU 段，batch145）实现队列第 13 段待开发清单第 513、517、518、728 条。设计 b145-audit/d9-du.json 三视角质疑后定稿；判断 JDU-01～22 按 HTML、裁决、逐条答复与已答原则推出（b145-audit/d1-du-prep-full.json，速览 b145-audit/derived-du-20261216.md）。控制席对设计定了：①第 517 条跨月口径（JDU-02、JDU-03 控制席自定）：退款成功时刻所属的营业月（酒吧按自己的营业日配置）不是计费月就算跨月，不论原月过没过账，原锁定费那部分（不含追溯）一律改计到退票当月、单列「门票综合服务费退票调整（所属 Y 年 M 月）」，原月的分红、主体收入和利润不动；原月没过账时账单侧照 BSM:755 直接按退后的数出；同月退票照旧从当月剔除重算；②追溯补收过的票跨月退掉，退票当月记退票调整与追溯冲回两行、不合并（JDU-04，附一类比追-113）；③利润页单列成本项 expense_ticket_service_fee_refund_adjust「费用·门票综合服务费退票调整（单店门票）」，推翻设计 517-R2「并进主项」（JDU-06）；酒吧分红方案没选门票域的，追溯行与退票调整行都不计（JDU-07）；④第 518 条推翻设计 518-R1「出账前不发、应退留到出账日」：退票当天给商户发一条调整短信，冲小、退票应退、追溯冲回全写，不管原账单到没到出账日；有冲小段的异议截止写原账单的（附一类比追-122），没有的写各笔自己的；出账作业排除单店服务费退票应退行、不再逐笔另发；出账短信写冲正与重述链后的净额，净额为 0 的不发；原月没过账的不发（JDU-11～14）；出口复用 MerchantAmountChangeNotifier.notifyAfterCommit；⑤第 728 条：InternalPriceScheduledActivationJob 改为对齐整点的 cron，到营业日起点即按新版，收掉控制席自定第 48 条（18BQ）与 18DR JDR-15 已向操作员披露的约 10 分钟偏差；⑥第 513 条（JDU-18，12-16 弹窗操作员没答、回「继续」，控制席据规矩 16、2026-10-19 第 3 条、追-71 定）：美团、抖音回流的票按客人在平台付款的时刻锁费率、定计费月，回流没带客人付款时间的仍按收到时刻（JDU-20）；晚到的单落进已过账月份的，账单侧原月没付的连这笔作废重开（追-119）、已付清的另挂补收，报表侧记在收到那个月、单列「门票综合服务费渠道晚到补收（所属 Y 年 M 月）」，当天发一条调整短信（JDU-19、JDU-21）；付款日落在已执行追溯范围里的不自动按追溯后费率（JDU-22 极端）。设计与判断旁见另登记第 765、766 条。汇总文件由合并前脚本统一重写。
+- **517-R1**
+  - 迁移 V866__single_bar_service_fee_refund_carried：single_bar_service_fee_adjustments.refund_carried_cent，可重入、不回填。
+  - SingleBarServiceFeeService.onRefunded：退款成功时刻所属该酒吧营业月（businessMonth）不是计费月的，不论原月过没过账，把原锁定费那部分（月额之变减去追溯部分）记 refund_carried_cent；同月记 0。
+  - SingleBarServiceFeeService.MONTH_REFUND_CARRIED 并入 barTotal 和 monthTotals 的扣减，原月的分红、主体收入和利润不动。
+  - 月账单、冲小、应退、追溯冲回算法不动：monthTotal、registeredTotal、cut 未改。
+  - 依据：BSM:755、BSM:1761、BSM:1788；附一类比追-124；JDU-02 HTML；JDU-03 是控制席自定（统一口径，跨月即算，不论原月过账与否）。
+  - 测试：
+    - SingleBarServiceFeeRefundProdHttpTests：crossMonthRefundIsListedInRefundMonthAndLeavesSoldMonth、sameMonthRefundStaysInBillingMonth、refundBeforePostingIsStillListedInRefundMonth。
+    - SettlementConfigRetroServiceFee395Tests：carriedMonthsAfterReopen、carriedMonthsAfterLoweredRate、entityIncomeAndProfitRetroLines，按新口径改期望。
+  - 本段不新增操作、1 个迁移。
+  **517-R2**
+  - SingleBarServiceFeeService.RetroLine 和 ProjectRetro 改按 kind（retro / reversal / refund）。barRetroLines 和 monthRetros 按（所属月、种类）各一行。（按现码补：第 513 条另加 late 一类，见下 513-R1 一条。）
+  - DividendRepository.ServiceFeeRetroLine.note 写「门票综合服务费退票调整（所属 Y 年 M 月）」。
+  - DividendService 主行说明改为「计费月＝售出月，同月整张退款剔除后按月封顶，跨月退票在退票当月单列退票调整」（JDU-05，附一类比追-61、追-115、追-64）。
+  - DividendService 的追溯行和退票调整行进门票域闸（JDU-07，附一类比追-179「差额跟原单」）。
+  - EntityIncomeService 写「单一酒吧门票综合服务费退票调整（所属…）」。
+  - EntityProfitService.barCost 新成本项 expense_ticket_service_fee_refund_adjust，单列（JDU-06，附一类比追-61）；FieldLabels 和 fieldLabels.ts 的 cost_type 加「费用·门票综合服务费退票调整（单店门票）」。
+  - 有追溯又跨月退的票，退票当月退票调整和追溯冲回两行不合并（JDU-04，依据★追-55、已-9 逐条答，追-113 附一类比）。
+  - 涉及的操作：getEntityTaxProfit、computeDividendStatements、getDividendStatement、confirmTicketRefundPayout、declareEntityTax，不改接口形状。（按现码改正：契约只改了 getEntityTaxProfit、computeDividendStatements、confirmTicketRefundPayout 的说明；getDividendStatement 的行口径见 computeDividendStatements，declareEntityTax 的系统计算金额用同一收入归集与利润，这两个操作的说明未改。）
+  - 测试：EntityTaxDeclarationsPage.test.tsx「酒吧经营主体的门票综合服务费退票调整单列一项显示中文名」。
+  - 本段不新增操作、1 个迁移（同 517-R1）。
+- 第 518 条（18DU 第二组；本组不新增操作，不加迁移，用本段唯一迁移以外的现有表）
+  518-R1 退票当天的调整短信
+  - 改法：
+    - 已过账月份整张退票成功时，当天给酒吧发一条调整短信，不管原账单到没到出账日。（按现码补：限应收因此减少的，即 SingleBarServiceFeeService.onRefunded 已过账且退后月额小于退前的分支；月封顶已满、月额没变的不发。）
+    - 正文开头「门票综合服务费调整（退票，所属 Y 年 M 月）：」，后接三段，用「；」连，没有的段不写：冲小段「待付由 A 减为 B，付款日不变」；退票应退段「退给您 x 元（退票应退）」；追溯冲回段「退给您 y 元（追溯冲回）」。
+    - 金额写各段合计，退款不写负数。
+    - 异议截止：有冲小段的取被冲账单付款时点行的；没有冲小段的取退票应退那笔自己的；只有追溯冲回段的取追溯冲回应付自己的。
+    - 原计费月还没过账时没有往来，不发。
+    - 出口复用 MerchantAmountChangeNotifier.notifyAfterCommit，事件 adjustment，收件人由现成解析器定，幂等键 sbf-refund:<退款号>。
+  - 落地位置：SingleBarServiceFeeService 构造器注入 @Lazy MerchantAmountChangeNotifier；onRefunded 在已过账冲小或列应退的分支末尾调用新私有方法 notifyRefund。
+  - 依据：
+    - BSM:1598「凡涉及商户应收应付金额发生变化的事项一律短信通知，包括结算金额出账与调整……通知中写明金额、原因与异议截止日期」；
+    - 18DU 控制席判定第 518 条 1、2、5、6 点（推翻设计 518-R1「出账前不发、应退留到出账日」）；
+    - JDU-11、JDU-12、JDU-14；
+    - 附一类比追-44「执行当天给每家店发一条汇总……出账日照旧，同一份追溯不重复逐条发」、追-122「都用原来的」、追-113。
+  - 测试：
+    - SingleBarServiceFeeRefundProdHttpTests.refundCutNotifiesMerchantSameDay
+    - SingleBarServiceFeeRefundProdHttpTests.statementSmsWritesNetAfterCutAndSkipsZero
+    - SingleBarServiceFeeRefundProdHttpTests.paidBillRefundDueNotifiedSameDayNotAtStatement
+    - SingleBarServiceFeeRefundProdHttpTests.refundAfterRetroNotifiesOnceWithBothParts
+    - 原月没过账不发：SingleBarServiceFeeRefundProdHttpTests.refundBeforePostingIsStillListedInRefundMonth
+  518-R2 与判定第 3 点：出账短信写净额，应退不逐笔发
+  - 改法：
+    - 单一酒吧门票综合服务费根账单的出账短信，金额写根行加冲正链、重述链的净额，也就是商户专区当时看到的待付数；净额为 0 的不发。
+    - 退票应退（退票调整行 refund_due_item_id 所指的 SBF-TK）照排除追溯台账行的写法排除，到它的出账日不再逐笔发。
+    - 冲正行、重述行、追溯台账行照旧不逐笔发；其他来源照旧取本行金额。
+  - 落地位置：MerchantSettlementStatementNoticeJob.notifyVisibleStatements 的取数 SQL。
+  - 依据：
+    - BSM:1598「结算金额出账与调整……通知中写明金额」；
+    - 18DU 控制席判定第 518 条 3、4 点；
+    - JDU-12、JDU-13；
+    - 附一类比追-116「冲小后的新待付数——补上，酒吧看得到」、追-44。
+  - 测试：
+    - SingleBarServiceFeeRefundProdHttpTests.statementSmsWritesNetAfterCutAndSkipsZero
+    - SingleBarServiceFeeRefundProdHttpTests.paidBillRefundDueNotifiedSameDayNotAtStatement
+    - SettlementConfigRetroServiceFee395Tests.noExtraStatementSms（既有，仍绿）
+  契约：confirmTicketRefundPayout 只改说明，补第 518 条调整短信一句；出账作业不是接口。
+- 第 728 条（728-R1）
+  - 改法：到日转正作业 InternalPriceScheduledActivationJob.scheduledActivate 由固定间隔（原默认每 10 分钟一轮）改为对齐整点的 cron，每 5 分钟的第 1 秒触发（配置键 settlement.internal-price-activation.scheduled.cron，默认 `1 0/5 * * * *`，不写 zone）。方法体不动，InternalPriceScheduledActivationService.activateDue、SettlementConfigScheduledActivationService.activateDue 不动。
+  - 为什么按 5 分钟：营业日起点只能配整点（酒吧与综合体营业日配置的 cutoffHour 为 0～23 的整数小时），各时区偏移都是 15 分钟的倍数，所以各范围的营业日起点都落在格点上。酒吧按该酒吧，其他商户与项目按所属综合体，全平台按平台默认。
+  - 效果：起点前已批准的以后日期版本，在生效日营业日起点后 1 秒内转正，另每 5 分钟一轮兜底，失败下一轮再试。收掉 18BQ 控制席判定接受的「生效日起点后至多约 10 分钟」偏差（控制席自定 48、18DR JDR-15）。
+  - 经本作业到日转正的十类：分配方式、门票综合服务费、通票凑整参数、渠道费用（销售渠道费与支付通路费）、卡座提成费率、赠送权益预估成本、高价值判定阈值、通票分账通告期、非积分商户账单异议期、内部结算价（连同四处业务快照）。
+  - 不消除的上限（极端情况不做，规矩 28）：起点后 1 秒；调度线程被别的作业占着时再晚几秒；营业日配置切换当天起点不在整点的，最多晚约 5 分钟。已在作业类上用 ponytail 注释写明，升级方向是按各范围下一起点到点预排。
+  - 落地位置：InternalPriceScheduledActivationJob（类注释与 scheduledActivate 的 @Scheduled）；application-prod.yml 中 settlement.internal-price-activation.scheduled.enabled 的注释。
+  - 契约：本段不新增操作。（按现码改正：原写「OpenAPI 不改」；契约代理在 settlementConfigActivateDraft 说明补了第 728 条一句——于该范围生效日营业日起点后 1 秒内转正，另每 5 分钟一轮兜底；其余写「到生效起始日期由系统转正」的说法仍准确，未改。）
+  - 依据：
+    - BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；
+    - ENUM:187「全系统的钱账统一按「营业日」归集」；
+    - JDR-15（业务口径是准点切换）；JDR-16（按范围营业日起点统一切换）。
+  - 测试：SameDayEffectiveConfigWebTests.scheduledActivationFiresAtBusinessDayStart（prod 档，网页登录，真实 HTTP）
+    - 核开关与 cron 在 prod 档下能解析；
+    - 项目、酒吧、平台默认三种营业日起点的下一次触发恰为起点后 1 秒；
+    - 起点前作业不转正，触发时刻转正；
+    - 之后付款的单固化新版本（销售渠道费 12%、第 2 版）。
+- 513-R1（第三方回流单锁定口径与晚到落进已过账月份）
+  依据：
+  - HTML 原句：BSM:521「已发生的业务一律按当时生效的版本计算」；BSM:805「支付时间是这笔钱支付成功的时刻」；BSM:755「已实收不足的补收差额」；BSM:1598（金额变化短信写明金额、原因与异议截止）；BSM:1761。
+  - 裁决：
+    - JDU-18：控制席判定，按客人付款时刻锁（规矩 16「票款按付款成功那一刻锁定费率」）。
+    - JDU-19：推出。账单侧照追-119「作废重开 8000 元，全部 1 月付」（按出处改正：追-119 是逐条答复，原写附一类比），报表侧附一类比追-61、追-49、追-124。
+    - JDU-20：决策台账裁决 90⑧（E1C-Q3）「照收照出票，按收到那天算」，另有追-71。
+    - JDU-21：BSM:1598，照 JDU-12、JDU-11；异议截止照附一类比追-122「都用原来的」。
+    - JDU-22：属极端情况，按 18DU 控制席判定第 513 条第 6 点不做。
+  改法与落地位置：
+  ① 先记客人付款时刻，再确认收款，晚于收到的按收到封顶：TicketingChannelTicketIssueAdapter.issue、TicketCustomerPaidAt.record(orderId, at, receivedAt)。
+  ② 新类 ConfigVersionAt，按时刻取当时生效版本，五个方法：routeFee、channelFee、serviceFee、passGiftCost、catalogPrice。
+  ③ 锁定时刻改为 TicketCustomerPaidAt.SQL 口径（COALESCE(customer_paid_at, paid_at)）：RouteFeeShares.fix、RouteFeeShares.fixSalesChannelFee、SingleBarServiceFeeService.onIssued（计费月与服务费版本）、PassPoolSnapshotService.onIssued（分账方案、池里服务费、赠送权益预估成本、按件计目录价）。
+  ④ 晚到落进已过账月份：
+    - SingleBarServiceFeeLateArrival.before 与 after：作废重开或另挂补收、写调整行、当天调整短信。
+    - 迁移 V866：单店服务费调整表新增 late_carried_cent 列。
+    - 读口：SingleBarServiceFeeService 的 MONTH_REFUND_CARRIED、CARRIED_KINDS（新增 late 类）；DividendRepository.ServiceFeeRetroLine.note；EntityIncomeService 收入分项；EntityProfitService.barCost 用新键 expense_ticket_service_fee_late_arrival；FieldLabels.java 与 fieldLabels.ts 补中文名。
+    - 出账日不再逐笔发：MerchantSettlementStatementNoticeJob.notifyVisibleStatements 排除 supplement_item_id。
+  ⑤ 契约涉及 createOrderSync（provider_payload.paid_at 说明）、getEntityTaxProfit（cost_type 闭集）、computeDividendStatements（行说明），由契约代理改。
+  测试名：
+  - ChannelPaidAtLockProdHttpTests：reflowLocksFeesAndBillingMonthAtCustomerPaidAt、lateReflowIntoPostedMonthReopensUnpaidBillAndListsInReceiveMonth、lateReflowIntoPaidMonthAddsSupplement、passReflowTakesSchemeAndPoolCostsAtCustomerPaidAt。
+  - ChannelCustomerPaidAt395JdbcTests.paidAtLaterThanReceiptIsCappedAtReceipt（断言改为封顶在收到时刻，不晚于 paid_at）。
+  - 前端 EntityTaxDeclarationsPage.test.tsx「酒吧经营主体的门票综合服务费渠道晚到补收单列一项显示中文名」。
+  本段增量：不新增操作，1 个迁移（V866，与第 517 条同一文件追加）。
+- 契约（第十八批 DU 段契约代理）：本段不新增操作、1 个迁移；请求与响应结构、权限码、x-audit-event、x-data-scope、x-auth-context、x-terminal-allowed 与错误码都不变，只改五个既有操作的说明，openapi yaml 与 json 两份同值。
+  - 第 517 条：
+    - confirmTicketRefundPayout 说明补：单一酒吧门票整张退款成功时刻所属该酒吧营业月不是计费月的（跨月退票），不论原计费月过没过账，原锁定费那部分（不含追溯）改计到退票当月；分红单、经营主体收入与利润在退票当月单列退票调整，原计费月的数不动；冲减、应退与追溯冲回的金额和账单所属月不变，原计费月没过账的照旧按退后的数过账；同月退票照旧从当月剔除重算。
+    - computeDividendStatements 说明补：门票域主行说明「单一酒吧门票综合服务费（计费月＝售出月，同月整张退款剔除后按月封顶，跨月退票在退票当月单列退票调整；计费月 …）」；改计各行「门票综合服务费追溯补收／追溯退回／追溯冲回（所属…）」与「门票综合服务费退票调整（所属…）」；方案收入域不含门票的，主行与改计行都不计。
+    - getEntityTaxProfit 说明：新增成本项键 expense_ticket_service_fee_refund_adjust（费用·门票综合服务费退票调整（单店门票））；expense_ticket_service_fee 改为不含跨月退票的原锁定费部分与渠道晚到补收部分；revenue_items 的 note 补「单一酒吧门票综合服务费退票调整（所属…）」；自营店改为「单一酒吧门票综合服务费（含追溯、退票调整与渠道晚到补收）」收入与成本两边都不计，成本不含单一酒吧门票综合服务费四项。
+    - 依据：BSM:755「跨月退款仍重算原计费月，在当前账期生成关联原计费月的调整，不改变当前计费月的封顶额度」；BSM:1761「已封账历史账单不回改，跨月退款和调整在当期生成冲正」；附一类比追-124「算退票当月；现在退票改回原月的旧毛病登记」、追-61「记执行当月，单列一行写来自哪几个月」；JDU-02～JDU-07。
+    - 代码：SingleBarServiceFeeService.onRefunded、barRetroLines、monthRetros；DividendService（门票域闸）；DividendRepository.ServiceFeeRetroLine.note；EntityIncomeService；EntityProfitService.barCost。
+  - 第 518 条：
+    - confirmTicketRefundPayout 说明补：退款成功时原计费月单一酒吧门票综合服务费已过账、且应收因此减少的，提交后给酒吧发一条不可关闭的调整短信（事件 adjustment），不管原账单到没到出账日。正文「门票综合服务费调整（退票，所属 Y 年 M 月）：」后接冲小段「待付由 A 减为 B，付款日不变」、退票应退段「退给您 x 元（退票应退）」、追溯冲回段「退给您 y 元（追溯冲回）」，没有的不写，用「；」连，金额写各段合计。异议截止：有冲小的沿用被冲账单的，否则取退票应退那笔的，只有追溯冲回的取它自己的。原计费月还没过账的不发；退票应退到它的出账日不再另发出账短信。
+    - 依据：BSM:1598「凡涉及商户应收应付金额发生变化的事项一律短信通知……写明金额、原因与异议截止日期」；附一类比追-44、追-122；JDU-11～JDU-14。
+    - 代码：SingleBarServiceFeeService.notifyRefund；MerchantSettlementStatementNoticeJob.notifyVisibleStatements。出账短信写净额的是作业不是接口，OpenAPI 不改。
+  - 第 728 条：
+    - settlementConfigActivateDraft 说明补：上文到生效起始日期由系统转正的各类（内部结算价、371-R1 六类与 398-R1 两类），于该范围生效日营业日起点后 1 秒内转正，另每 5 分钟一轮兜底，失败下一轮再试。其余写「到日由系统转正」的操作仍准确，不改。
+    - 依据：BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；ENUM:187；JDU-15。
+    - 代码：InternalPriceScheduledActivationJob.scheduledActivate。
+  - 第 513 条：
+    - createOrderSync 请求体 provider_payload 的 paid_at 说明补（该操作没有操作级说明，paid_at 口径原本就写在这个字段说明里）：
+      - 带了的，在确认收款之前先存，晚于系统收到的按收到；这一单的支付通路费与第三方平台佣金、单一酒吧门票的门票综合服务费与计费月、通票的分账方案与池里的门票综合服务费、赠送权益预估成本，都按这一刻当时生效的版本锁定；没带的仍按系统收到那一刻。
+      - 单一酒吧门票按这一刻落进已过账计费月、月额因此增加的：该月账单还有没付的连这笔一起作废重开，付清了的另挂一笔补收，记收到那个月；当天给酒吧发一条调整短信「门票综合服务费调整（渠道晚到的单，所属 Y 年 M 月）：应补交 x 元」，异议截止沿用原账单的，到出账日不再另发；报表记收到那个月、单列渠道晚到补收，原计费月的数不动。
+    - getEntityTaxProfit 新增成本项键 expense_ticket_service_fee_late_arrival（费用·门票综合服务费渠道晚到补收（单店门票））；computeDividendStatements 说明补「门票综合服务费渠道晚到补收（所属…）」行。
+    - 依据：BSM:805「支付时间是这笔钱支付成功的时刻」；BSM:521；规矩 16；2026-10-19 第 3 条「售出月，只退款剔除」；追-71「以后的单存下客人真正付款时间按它判；以前的单没存，仍按收到那天」；JDU-18～JDU-21。
+    - 代码：TicketingChannelTicketIssueAdapter.issue、TicketCustomerPaidAt.record、ConfigVersionAt、RouteFeeShares.fix 与 fixSalesChannelFee、SingleBarServiceFeeService.onIssued、PassPoolSnapshotService.onIssued、SingleBarServiceFeeLateArrival。
+  - 校验：yaml 与 json 深比较一致；verify:openapi、verify:openapi-examples、verify:client-routes、verify:client-openapi、verify:client-payload --strict 都通过。
+- J（汇合）：本段不新增操作，有 1 个迁移（V866__single_bar_service_fee_refund_carried）。
+  e2e：tests/e2e 不改。逐项 grep 过本段改动的这些位置：
+  - 分红单 DividendService.computeStatement 的「门票综合服务费退票调整（所属…）」与「渠道晚到补收（所属…）」行说明（DividendRepository.ServiceFeeRetroLine.note）；
+  - 主体收入 EntityIncomeService 的行说明；
+  - 主体利润 EntityProfitService.barCost 新增的两个成本项键 expense_ticket_service_fee_refund_adjust、expense_ticket_service_fee_late_arrival（前端 fieldLabels.ts 的 cost_type 与后端 FieldLabels 同键同名）；
+  - 回流出票 TicketingChannelTicketIssueAdapter.issue 的锁定时刻口径；
+  - InternalPriceScheduledActivationJob 的触发周期；
+  - 退票调整短信（sbf-refund）与出账短信 MerchantSettlementStatementNoticeJob 的排除和净额。
+  e2e 用例与 mock-api 都没有引用这些位置，视觉基线也没有重拍。
+  门禁结论：
+  - 后端从空库迁到最新后全量 0 红；
+  - 后台前端 typecheck 与 vitest 全绿；
+  - 客人三个工作区（customer-core、customer-app、customer-miniapp）单测全绿；
+  - 安卓员工端 gradle test 与 android-app 编译通过；
+  - 五份后台 e2e spec 在 chromium 下全部通过；
+  - 四个生成器重生成后 verify:p0-contract 通过；
+  - OpenAPI 两份深比较一致，本段操作增量为 0；
+  - git diff --check 干净。
+  数据隔离规格的自动区块已由收尾按最终主干重生成（最新迁移改为本段 V866，含 scope 字段的表数不变；按现状改正，原写待收尾），其余三份生成物重生成后没有差异。
+- 18DU 落地位置补记·文档组：按代码与契约现状同步五份下位文档，每份升一版、修订表加一行，不新增业务规则。
+  改法与落地位置：
+  - settlement-rebuild-prd-v1.0.md：
+    - §7.2 新增第 517、518 条实现现状。跨月整张退票（退款成功时刻所属该酒吧营业月不是计费月，不论原月过没过账）的原锁定费部分记 single_bar_service_fee_adjustments.refund_carried_cent，改计到退票当月（SingleBarServiceFeeService.onRefunded），由 barRetroLines、monthRetros 按种类单列「门票综合服务费退票调整（所属…）」，与追溯冲回两行不合并；原计费月的分红、主体收入、利润不动（monthTotals、barTotal）；方案不含门票域的不计（DividendService）；利润页成本项 expense_ticket_service_fee_refund_adjust（EntityProfitService）；账单侧不变。
+    - 已过账月份退票当天发一条调整短信（SingleBarServiceFeeService.notifyRefund 经 MerchantAmountChangeNotifier.notifyAfterCommit，事件 adjustment，幂等键 sbf-refund），冲小、退票应退、追溯冲回三段全写；异议截止有冲小的取被冲账单的，否则取退票应退那笔的，只有追溯冲回的取它自己的。
+    - MerchantSettlementStatementNoticeJob.notifyVisibleStatements：单店服务费出账短信写根行加冲正、重述链的净额，净额为 0 不发；退票应退和渠道晚到那张到出账日不逐笔发。
+    - FS-013 计费月、文首缺口①渠道费固化：补回流单按客人付款时刻。
+    - §9 第 371 条：「生产默认每 10 分钟一轮」改为第 728 条口径（InternalPriceScheduledActivationJob 对齐整点的 cron，每 5 分钟第 1 秒一轮，生效日营业日起点后 1 秒内转正）。
+    - §9 新增第 513 条实现现状：TicketingChannelTicketIssueAdapter.issue 在确认收款之前经 TicketCustomerPaidAt.record 存 customer_paid_at；ConfigVersionAt 按那一刻取版本，用于 RouteFeeShares.fix、RouteFeeShares.fixSalesChannelFee、SingleBarServiceFeeService.onIssued、PassPoolSnapshotService.onIssued；SingleBarServiceFeeLateArrival 处理晚到：没付的作废重开、付清的另挂补收（SBF-WD-），当天发调整短信（sbf-late），late_carried_cent 改计到收到当月，单列「门票综合服务费渠道晚到补收（所属…）」，利润页成本项 expense_ticket_service_fee_late_arrival。
+  - finance-settlement-product-prd-v0.1.md：
+    - §3A 渠道费固化补第 513 条口径。
+    - §3B 内部结算价到日转正改为第 728 条口径。
+    - §6D 主体收入成本利润：补退票调整、渠道晚到补收两项单列；自营店口径改为单一酒吧门票综合服务费含追溯、退票调整与渠道晚到补收，成本不含四项（getEntityTaxProfit 同口径）。
+  - dividend-engine-prd-v0.1.md：
+    - §5 算式主行口径改为「同月整张退款剔除后按月封顶，跨月退票在退票当月单列退票调整」。
+    - 实现现状补退票调整、渠道晚到补收各单列一行，与追溯冲回不合并，门票域闸（DividendService、DividendRepository.ServiceFeeRetroLine；computeDividendStatements 同口径）。
+  - finance-ar-ap-ledger-development-design-v0.1.md：single_bar_service_fee 来源补三处——第 513 条计费月与所用服务费版本；渠道晚到的作废重开与补收行；refund_carried_cent 与 late_carried_cent 只供报表单列，不另写台账行。
+  - ticketing-entitlement-checkin-product-prd-v0.1.md：§2 第 395 条 E1C-R1 现状改为确认收款之前写 customer_paid_at（createOrderSync），并补第 513 条锁定口径。
+  依据：BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；BSM:755「跨月退款仍重算原计费月，在当前账期生成关联原计费月的调整，不改变当前计费月的封顶额度」；BSM:805「支付时间是这笔钱支付成功的时刻」；BSM:1598「凡涉及商户应收应付金额发生变化的事项一律短信通知……通知中写明金额、原因与异议截止日期」；BSM:1761；ENUM:187；规矩 16；2026-10-19 第 3 条「售出月，只退款剔除」；追-71、追-119；附一类比追-124、追-61、追-113、追-44、追-116、追-122；18DU 控制席判定第 513、517、518、728 条。
+  测试：无（文档组）。node tools/verify-full-admin-page-matrix.mjs 通过，git diff --check 干净。本段不新增操作，1 个迁移（V866）。
+- 18DU 落地位置补记·收尾复核修复（R1）：①追-119 出处写准：SingleBarServiceFeeLateArrival 与 ChannelPaidAtLockProdHttpTests 的类注释里追-119 原标成附一类比，改为「追-119（逐条答复）」，后者同一括号里的追-49、追-124、追-122 仍挂「附一类比」；同根补标「附一类比」：SingleBarServiceFeeLateArrival 类注释的追-122、V866 中 refund_carried_cent 列注释的追-124、本补记 JDU-21 一句的追-122。只改注释与台账文字，不动逻辑。②用例 refundAfterRetroNotifiesOnceWithBothParts 由 SettlementConfigRetroServiceFee395Tests 挪进 prod 档类 SingleBarServiceFeeRefundProdHttpTests：售票、退票的人员网页登录，追溯由配置员网页登录提交、最高权限 web.master() 在统一审批里批准即执行，真实 HTTP、蛇形键；造数与断言不变；395 类去掉只给它用的短信出口 spy。变异验证：临时去掉 SingleBarServiceFeeService.notifyRefund 的追溯冲回段，该用例断言失败（Argument(s) are different!，正文只剩退票应退段），还原后转绿。本轮不新增操作、不加迁移。
+- 18DU 复核（2026-12-17）：实现完成后另派收尾八视角复核（跨月退票改计、退票当天调整短信、排期版本到点转正、回流按客人付款时刻、钱数一致性、测试质量、契约与安全、依据文档与范围），每条意见派反驳人核实；修复后另派独立核实人逐条核对修法与同根，通过。
+  - 收尾复核意见 5 条，反驳不倒 3 条（其中 2 条是同一件事，合为 2 件）、驳回 2 条（JDU-07 门票域闸包进原有追溯行没有先红用例：改前即绿属实，但设计用例照做、不构成缺陷；利润页门票综合服务费退票调整成本项没写所属原月：JDU-06 定法与同页追溯项先例都不写，补写反成扩大裁决），无待裁。
+  - 成立的 2 件已修：追-119 出处改为逐条答复，同根补标附一类比（见上「收尾复核修复（R1）」）；追溯后退票通知用例挪进 prod 档类、经真实网页登录提交追溯并由最高权限批准即执行，经变异验证。
+  - 门禁（2026-12-17 修复后在 4d378a80 基线上全量重跑）：后端先删 target 再 --fresh 全量 8508 条 0 红 0 跳过、迁到 V866，本段 33 个测试类另跑一次 340 条全过；前端根 typecheck 0 错、apps/web vitest 2547 条全过；客人三个工作区与商户端单测全过（customer-core 77、customer-app 135、customer-miniapp 91、merchant-app 4 条）；安卓员工端 156 条全过、android-app 编译通过；chromium 五份后台 spec 34 条全过；四份生成物重生成后与工作树无差异；verify:predeploy 全过；OpenAPI 1480 个操作（不新增，只改既有操作说明）；git diff --check 干净。
+  - 业务判断：判断 JDU-01～22 共 22 条列给操作员过目，要问的 JDU-18 于 2026-12-16 弹窗未答、回「继续」，控制席按规矩 16 与 2026-10-19 第 3 条定为按客人付款时刻；JDU-09 属范围外，另登第 766 条等排期再问；其余按 HTML、裁决、逐条答复与已答原则推出。
+- 18DU 合并前变基（2026-12-17）：本段自 4d378a80 变基到 origin/main 0e9604f9；合并时 OpenAPI 共 1480 个操作（主干 1480）、info.version V1.49、决策台账 V1.82，Flyway 最新 V866（共 667 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18DU 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 d8c97b9c 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8508 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 40 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2426；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-17 00:43 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

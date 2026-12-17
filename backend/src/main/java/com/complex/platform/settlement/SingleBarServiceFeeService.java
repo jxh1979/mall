@@ -1,11 +1,12 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.FinanceRepository;
+import com.complex.platform.merchantbilling.MerchantAmountChangeNotifier;
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroExecution;
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroParties;
 import com.complex.platform.ticketing.TicketRewardFacts;
@@ -14,9 +15,12 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -49,15 +53,26 @@ public class SingleBarServiceFeeService {
     private final InternalPayDayService payDays;
     private final BusinessDayResolver businessDays;
     private final RetroLedger retroLedger;
+    /** 第十八批 DU 段第 518 条：退票调整短信出口（@Lazy 防初始化环）。 */
+    private final MerchantAmountChangeNotifier notifier;
+    /** 第十八批 DU 段第 513 条：回流单按客人付款时刻取当时生效的服务费版本。 */
+    private final ConfigVersionAt versionAt;
+    /** 第十八批 DU 段第 513 条：晚到的单落进已过账月份（它反过来用本类算月额，按需取防初始化环）。 */
+    private final ObjectProvider<SingleBarServiceFeeLateArrival> lateArrival;
 
     public SingleBarServiceFeeService(JdbcTemplate jdbc, JdbcSettlementBillRepository bills, FinanceRepository finance,
-                                      InternalPayDayService payDays, BusinessDayResolver businessDays, RetroLedger retroLedger) {
+                                      InternalPayDayService payDays, BusinessDayResolver businessDays, RetroLedger retroLedger,
+                                      @Lazy MerchantAmountChangeNotifier notifier, ConfigVersionAt versionAt,
+                                      ObjectProvider<SingleBarServiceFeeLateArrival> lateArrival) {
         this.jdbc = jdbc;
         this.bills = bills;
         this.finance = finance;
         this.payDays = payDays;
         this.businessDays = businessDays;
         this.retroLedger = retroLedger;
+        this.notifier = notifier;
+        this.versionAt = versionAt;
+        this.lateArrival = lateArrival;
     }
 
     /** 时刻 at 所属该酒吧营业日的月（与 TicketOrderService.saleBusinessDate 同口径）：售出计费月与退款调整账期共用。 */
@@ -69,10 +84,15 @@ public class SingleBarServiceFeeService {
     record UnpostedMonth(String id, String projectId, String barMerchantId) {
     }
 
+    /**
+     * 第十八批 DU 段第 513 条 513-R1（18DU 控制席判定第 513 条第 3、4 点；JDU-18～JDU-20）：美团、抖音回流带客人付款时刻的单，计费月与服务费版本都按那一刻
+     * （{@link com.complex.platform.ticketing.TicketCustomerPaidAt#SQL}），没带的按收到；按那一刻落进已过账的月份的，交 {@link SingleBarServiceFeeLateArrival}
+     * 补收或作废重开、记收到那个月。
+     */
     @EventListener
     public void onIssued(TicketRewardFacts.Issued fact) {
         Map<String, Object> order = jdbc.queryForList(
-                "SELECT project_id, bar_id, ticket_type_id, amount_cent, paid_at FROM ticket_orders WHERE id=?",
+                "SELECT project_id, bar_id, ticket_type_id, amount_cent, paid_at, customer_paid_at FROM ticket_orders WHERE id=?",
                 fact.orderId()).stream().findFirst().orElse(null);
         if (order == null || order.get("bar_id") == null) {
             return; // 只有单一酒吧门票（票种挂酒吧）走本条；通票酒吧部分仍按原不封顶逐票规则。
@@ -84,26 +104,34 @@ public class SingleBarServiceFeeService {
         }
         String project = (String) order.get("project_id");
         String bar = (String) order.get("bar_id");
-        LocalDate month = businessMonth(project, bar, ((Timestamp) order.get("paid_at")).toInstant()).atDay(1);
-        var cfg = bills.findComprehensiveServiceFee(project, bar, (String) order.get("ticket_type_id"));
+        Instant customerPaidAt = order.get("customer_paid_at") == null ? null : ((Timestamp) order.get("customer_paid_at")).toInstant();
+        LocalDate month = businessMonth(project, bar, customerPaidAt != null ? customerPaidAt
+                : ((Timestamp) order.get("paid_at")).toInstant()).atDay(1);
+        var cfg = customerPaidAt == null ? bills.findComprehensiveServiceFee(project, bar, (String) order.get("ticket_type_id"))
+                : versionAt.serviceFee(project, bar, (String) order.get("ticket_type_id"), customerPaidAt);
         String monthId = "sbfm_" + UUID.nameUUIDFromBytes((project + "|" + bar + "|" + month).getBytes(StandardCharsets.UTF_8));
         jdbc.update("""
                 INSERT INTO single_bar_service_fee_months(id, project_id, bar_merchant_id, billing_month, cap_cent)
                 VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING
                 """, monthId, project, bar, month, cfg.monthlyCapAmountCent());
+        SingleBarServiceFeeLateArrival.Before late = customerPaidAt == null ? null : lateArrival.getObject().before(monthId);
+        int added = 0;
         // 与退款按票均分同一算法（整数均分，前 remainder 张各多 1 分），合计恒等于订单实付。
         long amount = ((Number) order.get("amount_cent")).longValue();
         long base = amount / tickets.size();
         long remainder = amount - base * tickets.size();
         for (int i = 0; i < tickets.size(); i++) {
             long ticketBase = base + (i < remainder ? 1 : 0);
-            jdbc.update("""
+            added += jdbc.update("""
                     INSERT INTO single_bar_service_fee_tickets(parent_ticket_id, order_id, month_id, base_cent, config_id,
                         fee_bps, fixed_amount_cent, fee_cent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (parent_ticket_id) DO NOTHING
                     """, tickets.get(i), fact.orderId(), monthId, ticketBase, cfg.id(),
                     cfg.fixedAmountCent() == null ? cfg.feeBps() : null, cfg.fixedAmountCent(),
                     ComprehensiveServiceFee.perTicketCent(cfg, ticketBase, 1));
+        }
+        if (late != null && added > 0) {
+            lateArrival.getObject().after(late, fact.orderId(), project, bar, month);
         }
     }
 
@@ -160,6 +188,19 @@ public class SingleBarServiceFeeService {
     static final String MONTH_SEPARATE = "GREATEST(" + MONTH_RETRO + ", 0)";
     /** 已改计到别的会计月的追溯部分（SVC-R7，追-59、追-124）。 */
     static final String MONTH_CARRIED = "(SELECT COALESCE(SUM(a.carried_cent), 0) FROM single_bar_service_fee_adjustments a WHERE a.month_id = m.id)";
+    /**
+     * 第十八批 DU 段第 517 条（BSM:755；附一类比追-124）：跨月整张退票改计到退票当月的原锁定费部分（不含追溯，追溯部分在 {@link #MONTH_CARRIED}）；
+     * 第十八批 DU 段第 513 条（JDU-19）：渠道晚到的单落进已过账月份、改计到收到那个月的部分（late_carried_cent）同样不算在计费月。
+     */
+    static final String MONTH_REFUND_CARRIED = "(SELECT COALESCE(SUM(a.refund_carried_cent + a.late_carried_cent), 0) FROM single_bar_service_fee_adjustments a"
+            + " WHERE a.month_id = m.id)";
+    /**
+     * 改计各行按种类拆开（第 517 条）：追溯差额 retro、退票里的追溯冲回 reversal（carried_cent），跨月退票的原锁定费 refund（refund_carried_cent）；
+     * 渠道晚到补收 late（late_carried_cent，第 513 条）。
+     */
+    private static final String CARRIED_KINDS = "single_bar_service_fee_adjustments a JOIN single_bar_service_fee_months m ON m.id = a.month_id"
+            + " CROSS JOIN LATERAL (VALUES (CASE WHEN a.retro_application_id IS NULL THEN 'reversal' ELSE 'retro' END, a.carried_cent),"
+            + " ('refund', a.refund_carried_cent), ('late', a.late_carried_cent)) k(kind, cent)";
 
     /** 追溯后的月应收总额＝min(Σ未退票现行逐票费, 现行封顶)；未设封顶按汇总额。 */
     long monthTotal(String monthId) {
@@ -174,10 +215,10 @@ public class SingleBarServiceFeeService {
     /**
      * 第十八批 AR 段第 233 条 233-R4：某计费月各项目的月应收总额，供经营主体收入按 ticket_service_fee 收入归属定主体；第十八批 DH 段第 395 条 SVC-R7：
      * 改计到别的会计月的追溯部分不算在计费月（见 {@link #monthRetros}）。第十八批 DQ 段第 716 条 716-R1（JDQ2-02「自己付给自己的两边都不计」）：自营酒吧的
-     * 不计（成本侧同样不计）。
+     * 不计（成本侧同样不计）。第十八批 DU 段第 517 条：跨月退票改计到退票当月的原锁定费部分同样不算在计费月。
      */
     public List<ProjectTotal> monthTotals(LocalDate billingMonth) {
-        return jdbc.query("SELECT m.project_id, (" + MONTH_TOTAL + ") - " + MONTH_CARRIED + " FROM " + MONTH_TOTAL_FROM
+        return jdbc.query("SELECT m.project_id, (" + MONTH_TOTAL + ") - " + MONTH_CARRIED + " - " + MONTH_REFUND_CARRIED + " FROM " + MONTH_TOTAL_FROM
                 + " WHERE m.billing_month = ?"
                 + " AND m.bar_merchant_id IN (SELECT x.id FROM merchants x WHERE " + com.complex.platform.finance.EntityIncomeService.notSelfOperated("x") + ")"
                 + " ORDER BY m.id", (rs, i) -> new ProjectTotal(rs.getString(1), rs.getLong(2)), billingMonth);
@@ -189,10 +230,12 @@ public class SingleBarServiceFeeService {
 
     /**
      * FS-015 分红费用口径（BSM L1774 分红基数扣门票综合服务费）：该酒吧计费月落在 [from, to] 的各月应收总额之和；第十八批 DH 段第 395 条 SVC-R7
-     * （追-59、追-124）：减去改计到执行月、退票当月的追溯部分（那部分由 {@link #barRetroLines} 在那个月单列）。
+     * （追-59、追-124）：减去改计到执行月、退票当月的追溯部分（那部分由 {@link #barRetroLines} 在那个月单列）；第十八批 DU 段第 517 条：再减去跨月退票改计到
+     * 退票当月的原锁定费部分（同样由 {@link #barRetroLines} 在那个月单列）。
      */
     public long barTotal(String barMerchantId, LocalDate from, LocalDate to) {
-        return jdbc.queryForObject("SELECT COALESCE(SUM((" + MONTH_TOTAL + ") - " + MONTH_CARRIED + "), 0) FROM " + MONTH_TOTAL_FROM
+        return jdbc.queryForObject("SELECT COALESCE(SUM((" + MONTH_TOTAL + ") - " + MONTH_CARRIED + " - " + MONTH_REFUND_CARRIED + "), 0) FROM "
+                + MONTH_TOTAL_FROM
                 + " WHERE m.bar_merchant_id = ? AND m.billing_month BETWEEN ? AND ?", Long.class, barMerchantId, from, to);
     }
 
@@ -202,32 +245,33 @@ public class SingleBarServiceFeeService {
                 + " WHERE m.bar_merchant_id = ? AND m.billing_month BETWEEN ? AND ?", Long.class, barMerchantId, from, to);
     }
 
-    /** 某计费月的追溯改计一行：reversal 为真＝退票里追溯冲回的部分（追-124），否则＝追溯差额（追-59）。 */
-    public record RetroLine(LocalDate billingMonth, boolean reversal, long amountCent) {
+    /**
+     * 某计费月的改计一行。kind：retro＝追溯差额（追-59），reversal＝退票里追溯冲回的部分（追-124），refund＝跨月退票的原锁定费部分（第十八批 DU 段第 517 条，
+     * 分红与主体收入写「退票调整」），late＝渠道晚到的单落进已过账月份的部分（第 513 条，写「渠道晚到补收」）；同一所属月内按字母序排。
+     */
+    public record RetroLine(LocalDate billingMonth, String kind, long amountCent) {
     }
 
-    /** SVC-R7（追-114、追-115）：会计月落在 [from, to] 的追溯改计，按（所属计费月、是否退票行）各一行，合计为 0 的不出。 */
+    /** SVC-R7（追-114、追-115）：会计月落在 [from, to] 的改计，按（所属计费月、种类）各一行，合计为 0 的不出。 */
     public List<RetroLine> barRetroLines(String barMerchantId, LocalDate from, LocalDate to) {
-        return jdbc.query("""
-                SELECT m.billing_month, (a.retro_application_id IS NULL) AS reversal, SUM(a.carried_cent) AS amount
-                  FROM single_bar_service_fee_adjustments a JOIN single_bar_service_fee_months m ON m.id = a.month_id
-                 WHERE m.bar_merchant_id = ? AND a.accounting_period BETWEEN ? AND ?
-                 GROUP BY 1, 2 HAVING SUM(a.carried_cent) <> 0 ORDER BY 1, 2
-                """, (rs, i) -> new RetroLine(rs.getObject(1, LocalDate.class), rs.getBoolean(2), rs.getLong(3)), barMerchantId,
+        return jdbc.query("SELECT m.billing_month, k.kind, SUM(k.cent) AS amount FROM " + CARRIED_KINDS
+                + " WHERE m.bar_merchant_id = ? AND a.accounting_period BETWEEN ? AND ?"
+                + " GROUP BY 1, 2 HAVING SUM(k.cent) <> 0 ORDER BY 1, 2",
+                (rs, i) -> new RetroLine(rs.getObject(1, LocalDate.class), rs.getString(2), rs.getLong(3)), barMerchantId,
                 YearMonth.from(from).toString(), YearMonth.from(to).toString());
     }
 
-    /** 某会计月各项目的追溯改计（SVC-R7 四，追-61）。 */
-    public record ProjectRetro(String projectId, LocalDate billingMonth, boolean reversal, long amountCent) {
+    /** 某会计月各项目的改计（SVC-R7 四，追-61）；kind 同 {@link RetroLine}。 */
+    public record ProjectRetro(String projectId, LocalDate billingMonth, String kind, long amountCent) {
     }
 
-    /** SVC-R7 四：会计月 accountingMonth 的追溯改计，按（项目、所属计费月、是否退票行）汇总，≠0 才出；716-R1：自营酒吧的不计（同 {@link #monthTotals}）。 */
+    /** SVC-R7 四：会计月 accountingMonth 的改计，按（项目、所属计费月、种类）汇总，≠0 才出；716-R1：自营酒吧的不计（同 {@link #monthTotals}）。 */
     public List<ProjectRetro> monthRetros(LocalDate accountingMonth) {
-        return jdbc.query("SELECT m.project_id, m.billing_month, (a.retro_application_id IS NULL) AS reversal, SUM(a.carried_cent) AS amount"
-                + " FROM single_bar_service_fee_adjustments a JOIN single_bar_service_fee_months m ON m.id = a.month_id"
+        return jdbc.query("SELECT m.project_id, m.billing_month, k.kind, SUM(k.cent) AS amount FROM " + CARRIED_KINDS
                 + " WHERE a.accounting_period = ?"
                 + " AND m.bar_merchant_id IN (SELECT x.id FROM merchants x WHERE " + com.complex.platform.finance.EntityIncomeService.notSelfOperated("x") + ")"
-                + " GROUP BY 1, 2, 3 HAVING SUM(a.carried_cent) <> 0 ORDER BY 1, 2, 3", (rs, i) -> new ProjectRetro(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getBoolean(3), rs.getLong(4)),
+                + " GROUP BY 1, 2, 3 HAVING SUM(k.cent) <> 0 ORDER BY 1, 2, 3",
+                (rs, i) -> new ProjectRetro(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getString(3), rs.getLong(4)),
                 YearMonth.from(accountingMonth).toString());
     }
 
@@ -251,7 +295,8 @@ public class SingleBarServiceFeeService {
             return; // 同一退款事实重放不重复登记。
         }
         boolean posted = month.get("ar_ap_item_id") != null;
-        long before = posted ? registeredTotal(monthId) : monthTotal(monthId);
+        long totalBefore = monthTotal(monthId);
+        long before = posted ? registeredTotal(monthId) : totalBefore;
         long retroBefore = monthRetro(monthId);
         for (Map<String, Object> t : tickets) {
             jdbc.update("UPDATE single_bar_service_fee_tickets SET refund_id=?, refunded_at=now() WHERE parent_ticket_id=? AND refund_id IS NULL",
@@ -263,6 +308,10 @@ public class SingleBarServiceFeeService {
         Instant now = Instant.now();
         YearMonth periodMonth = businessMonth((String) month.get("project_id"), (String) month.get("bar_merchant_id"), now);
         String period = periodMonth.toString();
+        // 第十八批 DU 段第 517 条（BSM:755「在当前账期生成关联原计费月的调整」、BSM:1761；附一类比追-124；JDU-02、JDU-03）：退款成功时刻所属该酒吧营业月不是
+        //   计费月的，不论原月过没过账，原锁定费那部分（不含追溯的月额之变）改计到退票当月、单列退票调整，原月数不动；同月照旧直接从当月扣。
+        long refundCarried = periodMonth.equals(YearMonth.from(((java.sql.Date) month.get("billing_month")).toLocalDate())) ? 0L
+                : after - totalBefore - carried;
         Cut cut = Cut.NONE;
         long due = 0L;
         String dueId = null;
@@ -295,14 +344,46 @@ public class SingleBarServiceFeeService {
                 finance.appendArApItem(dueItem);
                 payDays.record(dueItem, schedule, (String) month.get("project_id"));
             }
+            notifyRefund(fact.refundId(), month, cut, dueId, ticketDue, retroDueId, retroDue);
         }
         jdbc.update("""
                 INSERT INTO single_bar_service_fee_adjustments(refund_id, month_id, accounting_period, before_cent, after_cent,
                     pending_cut_cent, refund_due_cent, reversal_item_id, restated_item_id, refund_due_item_id, retro_due_item_id,
-                    retro_due_cent, carried_cent)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    retro_due_cent, carried_cent, refund_carried_cent)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, fact.refundId(), monthId, period, before, after, cut.cent(), due, cut.reversalId(), cut.restatedId(), dueId,
-                retroDueId, retroDue, carried);
+                retroDueId, retroDue, carried, refundCarried);
+    }
+
+    /**
+     * 第十八批 DU 段第 518 条（BSM:1598「凡涉及商户应收应付金额发生变化的事项一律短信通知，包括结算金额出账与调整……通知中写明金额、原因与异议截止日期」；18DU 控制席判定
+     * 第 518 条 1、2、5、6 点，附一类比追-44、追-122）：已过账月份退票当天给酒吧发一条调整短信，不管原账单到没到出账日——冲小、退票应退、追溯冲回各一段（没有的不写），
+     * 金额写各段合计、退款不写负数；异议截止有冲小的取被冲账单的，没有的取退票应退那笔的，只有追溯冲回的取它自己的。出口同追溯汇总短信（事件 adjustment，收件人由
+     * 通知器解析），幂等键 sbf-refund:退款号。原月没过账没有往来，不调本方法（JDU-14）。
+     */
+    private void notifyRefund(String refundId, Map<String, Object> month, Cut cut, String ticketDueId, long ticketDue, String retroDueId,
+                              long retroDue) {
+        Map<String, Object> row = jdbc.queryForMap("""
+                SELECT (SELECT -r.unpaid_amount_cent FROM ar_ap_items r WHERE r.id = ?) AS pending,
+                       (SELECT s.objection_deadline FROM internal_payable_schedules s
+                         WHERE s.ar_ap_item_id = COALESCE((SELECT r.origin_item_id FROM ar_ap_items r WHERE r.id = ?), ?, ?)) AS deadline
+                """, cut.reversalId(), cut.reversalId(), ticketDueId, retroDueId);
+        List<String> parts = new ArrayList<>();
+        if (cut.cent() > 0L) {
+            long pending = ((Number) row.get("pending")).longValue();
+            parts.add("待付由 " + RetroText.money(pending) + "减为 " + RetroText.money(pending - cut.cent()) + "，付款日不变");
+        }
+        if (ticketDue > 0L) {
+            parts.add("退给您 " + RetroText.money(ticketDue) + "（退票应退）");
+        }
+        if (retroDue > 0L) {
+            parts.add("退给您 " + RetroText.money(retroDue) + "（追溯冲回）");
+        }
+        YearMonth billing = YearMonth.from(((java.sql.Date) month.get("billing_month")).toLocalDate());
+        notifier.notifyAfterCommit((String) month.get("bar_merchant_id"), "adjustment", cut.cent() + ticketDue + retroDue,
+                ComprehensiveServiceFeeRetroRecalculator.FEE_LABEL + "调整（退票，所属 " + RetroText.month(billing) + "）：" + String.join("；", parts),
+                row.get("deadline") == null ? null : ((java.sql.Date) row.get("deadline")).toLocalDate(), null, (String) month.get("project_id"),
+                "sbf-refund:" + refundId);
     }
 
     /**

@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -860,7 +860,7 @@ class JdbcDividendRepository implements DividendRepository {
     @Override
     public List<ServiceFeeRetroLine> listSingleBarServiceFeeRetro(String merchantId, LocalDate periodStart, LocalDate periodEnd) {
         return singleBarServiceFees.barRetroLines(merchantId, periodStart, periodEnd).stream()
-                .map(l -> new ServiceFeeRetroLine(l.billingMonth(), l.reversal(), l.amountCent())).toList();
+                .map(l -> new ServiceFeeRetroLine(l.billingMonth(), l.kind(), l.amountCent())).toList();
     }
 
     @Override

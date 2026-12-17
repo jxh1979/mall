@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.67
+// 文件版本：V0.68
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1121,6 +1121,10 @@ public final class FieldLabels {
         // 第十八批 DL 段 JDL-24 单一酒吧门票定价范围（GET /api/v1/ticketing/pricing-scope；同前端 fieldLabels.ts）。
         p("all_bars", "可给全部酒吧定价");
         p("bar_ids", "可定价的酒吧");
+        // 第十八批 DU 段第 517 条（JDU-06）主体利润成本项：跨月退票改计到本期的门票综合服务费原锁定费部分（同前端 fieldLabels.ts cost_type）。
+        p("expense_ticket_service_fee_refund_adjust", "费用·门票综合服务费退票调整（单店门票）");
+        // 第十八批 DU 段第 513 条（JDU-19）主体利润成本项：渠道晚到的单落进已过账月份、改计到本期的门票综合服务费（同前端 fieldLabels.ts cost_type）。
+        p("expense_ticket_service_fee_late_arrival", "费用·门票综合服务费渠道晚到补收（单店门票）");
     }
 
     /** 字段键（snake 或 camel）→ 中文业务名；认不出返回 null。 */

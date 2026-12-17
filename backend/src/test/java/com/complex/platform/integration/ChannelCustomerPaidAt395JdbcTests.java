@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -145,7 +145,9 @@ class ChannelCustomerPaidAt395JdbcTests {
                 "mt-prod-" + suffix, OffsetDateTime.now().plusMinutes(10).toString()));
         Map<String, Object> row = order(sync);
         assertThat(row.get("customer_paid_at")).isNotNull();
-        assertThat(instant(row.get("customer_paid_at"))).isEqualTo(instant(row.get("paid_at")));
+        // 第十八批 DU 段第 513 条 513-R1：付款时刻在确认收款之前先记，按收到那一刻封顶（收到早于 paid_at 写入的那几毫秒）。
+        assertThat(instant(row.get("customer_paid_at"))).isBeforeOrEqualTo(instant(row.get("paid_at")))
+                .isAfter(instant(row.get("paid_at")).minusSeconds(60));
     }
 
     @Test

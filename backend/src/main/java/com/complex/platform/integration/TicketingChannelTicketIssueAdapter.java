@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.finance.dto.PaymentIntentRequest;
 import com.complex.platform.ticketing.TicketOrderRecord;
@@ -57,6 +57,7 @@ public class TicketingChannelTicketIssueAdapter implements ChannelTicketIssuePor
 
     @Override
     public IssueResult issue(IssueCommand command) {
+        java.time.Instant receivedAt = java.time.Instant.now();
         TicketOrderRecord order = ticketingService.createTicketOrder(new TicketOrderRequest(
                 command.idempotencyBase() + "_order",
                 command.reason(),
@@ -82,12 +83,13 @@ public class TicketingChannelTicketIssueAdapter implements ChannelTicketIssuePor
                         "CNY",
                         command.salesChannel()
                 ));
+        // 第十八批 DH 段第 395 条 E1C-R1（追-71）：存客人在第三方平台付款成功的时刻，只写一次、不改 paid_at。
+        // 第十八批 DU 段第 513 条 513-R1（JDU-18）：在确认收款之前记，确认时锁通路费与佣金、出票时定计费月与通票方案都按这一刻；晚于收到的按收到封顶。
+        if (command.customerPaidAt() != null) {
+            customerPaidAt.record(order.id(), command.customerPaidAt(), receivedAt);
+        }
         ticketingService.confirmTicketOrderPayment(order.id(),
                 new ConfirmTicketOrderPaymentRequest(command.idempotencyBase() + "_confirm", intent.id(), null));
-        // 第十八批 DH 段第 395 条 E1C-R1（追-71）：存客人在第三方平台付款成功的时刻，只写一次、不改 paid_at。
-        if (command.customerPaidAt() != null) {
-            customerPaidAt.record(order.id(), command.customerPaidAt());
-        }
         IssuedTicketResponse issued = ticketingService.issueTicketOrder(order.id(),
                 new StatusChangeRequest(command.idempotencyBase() + "_issue", null, command.reason(), List.of()));
         return new IssueResult(

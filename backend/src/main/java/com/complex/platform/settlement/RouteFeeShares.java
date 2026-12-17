@@ -1,9 +1,11 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.ticketing.TicketOrderService;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Map;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -24,10 +26,12 @@ public class RouteFeeShares {
 
     private final NamedParameterJdbcTemplate jdbc;
     private final JdbcSettlementBillRepository billRepository;
+    private final ConfigVersionAt versionAt;
 
-    public RouteFeeShares(NamedParameterJdbcTemplate jdbc, JdbcSettlementBillRepository billRepository) {
+    public RouteFeeShares(NamedParameterJdbcTemplate jdbc, JdbcSettlementBillRepository billRepository, ConfigVersionAt versionAt) {
         this.jdbc = jdbc;
         this.billRepository = billRepository;
+        this.versionAt = versionAt;
     }
 
     /**
@@ -35,6 +39,7 @@ public class RouteFeeShares {
      * 其它笔＝付款额 × 该支付通路在订单项目下的生效通路费率（未配置＝0），记所用配置行与其版本号（第十八批 BQ 段第 360 条 360-R2，
      * 第十八批裁决 72「每单记录所用版本号」）。同一笔重放不改已固化行。
      * 本单销售渠道费所用配置同时固化（见 {@link #fixSalesChannelFee}）。
+     * 第十八批 DU 段第 513 条 513-R1（JDU-18、JDU-20）：美团、抖音回流带客人付款时刻的单按那一刻生效的版本锁（{@link ConfigVersionAt}），没带的按收到。
      */
     public void fix(String paymentIntentId, String orderId, String projectId, String paymentChannel, long amountCent) {
         Integer feeBps = null;
@@ -45,7 +50,9 @@ public class RouteFeeShares {
                     "SELECT COALESCE(SUM(fee_cent), 0) FROM stored_value_consume_allocations WHERE consume_txn_id = :id",
                     new MapSqlParameterSource("id", paymentIntentId), Long.class);
         } else {
-            JdbcSettlementBillRepository.RouteFee fee = billRepository.findRouteFee(projectId, paymentChannel);
+            Instant customerPaidAt = customerPaidAt(orderId);
+            JdbcSettlementBillRepository.RouteFee fee = customerPaidAt == null ? billRepository.findRouteFee(projectId, paymentChannel)
+                    : versionAt.routeFee(projectId, paymentChannel, customerPaidAt);
             feeBps = fee.feeBps();
             configId = fee.configId();
             feeCent = MoneyRounding.bpsOf(amountCent, fee.feeBps());
@@ -71,17 +78,19 @@ public class RouteFeeShares {
     /**
      * 本单首笔受理付款时固化销售渠道费所用配置（之后改配置不回改，核销、到期与售票池快照都按这一版算）：官方渠道与未标渠道不扣、不记；
      * 第三方渠道按订单项目与销售渠道解析当时生效的配置（比例或每张票固定金额），记配置行 id 与其版本号（第十八批 BQ 段第 360 条 360-R2，
-     * 第十八批裁决 72「每单记录所用版本号」）。
+     * 第十八批裁决 72「每单记录所用版本号」）。第十八批 DU 段第 513 条 513-R1：带客人付款时刻的回流单按那一刻生效的版本（同 {@link #fix}）。
      */
     public void fixSalesChannelFee(String orderId) {
-        Map<String, Object> order = jdbc.queryForList("SELECT project_id, sales_channel FROM ticket_orders WHERE id = :id",
+        Map<String, Object> order = jdbc.queryForList("SELECT project_id, sales_channel, customer_paid_at FROM ticket_orders WHERE id = :id",
                 new MapSqlParameterSource("id", orderId)).stream().findFirst().orElse(null);
         String channel = order == null ? null : com.complex.platform.common.Strings.trimToNull((String) order.get("sales_channel"));
         if (channel == null || TicketOrderService.OFFICIAL_SALES_CHANNELS.contains(channel)) {
             return;
         }
         String projectId = (String) order.get("project_id");
-        JdbcSettlementBillRepository.ChannelFeeConfig cfg = billRepository.findChannelFee(projectId, channel);
+        JdbcSettlementBillRepository.ChannelFeeConfig cfg = order.get("customer_paid_at") == null
+                ? billRepository.findChannelFee(projectId, channel)
+                : versionAt.channelFee(projectId, channel, ((Timestamp) order.get("customer_paid_at")).toInstant());
         jdbc.update("""
                 INSERT INTO ticket_order_channel_fees (order_id, project_id, sales_channel, sales_fee_config_id, sales_fee_bps,
                     sales_fixed_amount_cent, sales_fee_config_version, sales_fixed_at)
@@ -99,6 +108,12 @@ public class RouteFeeShares {
                 .addValue("config_id", cfg.id())
                 .addValue("fee_bps", cfg.feeBps())
                 .addValue("fixed_amount_cent", cfg.fixedAmountCent(), java.sql.Types.BIGINT));
+    }
+
+    /** 本单存的客人在第三方平台付款成功的时刻（没有＝空）。 */
+    private Instant customerPaidAt(String orderId) {
+        return jdbc.query("SELECT customer_paid_at FROM ticket_orders WHERE id = :id", new MapSqlParameterSource("id", orderId),
+                rs -> rs.next() && rs.getTimestamp(1) != null ? rs.getTimestamp(1).toInstant() : null);
     }
 
     /**

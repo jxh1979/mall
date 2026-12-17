@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -39,9 +40,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.support.CronExpression;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -101,6 +105,7 @@ class SameDayEffectiveConfigWebTests {
     @Autowired private TicketingRepository ticketing;
     @Autowired private TicketingService ticketingService;
     @Autowired private PlatformRepository platform;
+    @Autowired private Environment environment;
 
     private final ObjectMapper json = new ObjectMapper();
     private final String s = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
@@ -177,6 +182,46 @@ class SameDayEffectiveConfigWebTests {
         assertThat(statusOf("channel_fee_configs", v2)).isEqualTo("active");
         String d = sell(pass, "meituan", null);
         assertThat(salesFee(d)).containsEntry("sales_fee_config_id", v2).containsEntry("sales_fee_bps", 1200);
+    }
+
+    /**
+     * 第十八批 DU 段第 728 条 728-R1（BSM:521「新版本只对生效日之后发生的业务适用，已发生的业务一律按当时生效的版本计算」；ENUM:187「全系统的钱账统一按
+     * 「营业日」归集」；JDR-15 准点切换、JDR-16 按范围营业日起点）：到日转正作业对齐营业日起点触发。prod 档开关为开、作业的 cron 可解析（修前只有固定间隔、
+     * cron 为空，红）；项目、酒吧与平台默认的明天营业日起点前 1 毫秒起算，下一次触发恰为起点后 1 秒（JVM 默认时区，与不写 zone 的 @Scheduled 同口径）。
+     * 起草人存美团销售渠道费 12%、生效起始日期明天，复核人批准后待生效；作业在起点前 1 毫秒跑不转正，在该触发时刻跑即转正、旧行下线，之后付款的单固化新行
+     * 12%、第 2 版。
+     */
+    @Test
+    void scheduledActivationFiresAtBusinessDayStart() throws Exception {
+        assertThat(environment.getProperty("settlement.internal-price-activation.scheduled.enabled", Boolean.class)).isTrue();
+        String cron = environment.resolvePlaceholders(InternalPriceScheduledActivationJob.class.getMethod("scheduledActivate")
+                .getAnnotation(Scheduled.class).cron());
+        assertThat(cron).as("作业按营业日起点对齐触发（cron）").isNotBlank();
+        CronExpression schedule = CronExpression.parse(cron);
+        LocalDate tomorrow = today.plusDays(1);
+        Instant start = businessDays.start(project, null, tomorrow);
+        LocalDate platformTomorrow = businessDays.businessDate(null, null, Instant.now()).plusDays(1);
+        for (Instant dayStart : List.of(start, businessDays.start(project, bar, tomorrow), businessDays.start(null, null, platformTomorrow))) {
+            assertThat(schedule.next(dayStart.minusMillis(1).atZone(ZoneId.systemDefault())).toInstant()).as("起点 %s", dayStart)
+                    .isEqualTo(dayStart.plusSeconds(1));
+        }
+        Instant fire = schedule.next(start.minusMillis(1).atZone(ZoneId.systemDefault())).toInstant();
+
+        String v1 = salesRow("meituan", 800);
+        String pass = pass();
+        data(save("channel-fee", sales("meituan", 1200), tomorrow));
+        String v2 = channelDraft("sales", "meituan");
+        data(activate(reviewer, "channel_fee", v2));
+        assertThat(statusOf("channel_fee_configs", v2)).isEqualTo("scheduled");
+
+        activation.activateDue(start.minusMillis(1));
+        assertThat(statusOf("channel_fee_configs", v2)).as("起点前不转正").isEqualTo("scheduled");
+        activation.activateDue(fire);
+        assertThat(statusOf("channel_fee_configs", v2)).isEqualTo("active");
+        assertThat(statusOf("channel_fee_configs", v1)).isEqualTo("inactive");
+        String order = sell(pass, "meituan", null);
+        assertThat(salesFee(order)).containsEntry("sales_fee_config_id", v2).containsEntry("sales_fee_bps", 1200)
+                .containsEntry("sales_fee_config_version", 2);
     }
 
     /**

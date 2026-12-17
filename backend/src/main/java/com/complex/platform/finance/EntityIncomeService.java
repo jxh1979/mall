@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.bar.BarRevenueSourceService;
 import com.complex.platform.common.BusinessDayResolver;
@@ -377,10 +377,14 @@ public class EntityIncomeService {
             }
         }
         items.add(new IncomeItem("ticket", singleBar, "单一酒吧门票综合服务费"));
-        // 第十八批 DH 段第 395 条 SVC-R7 四（追-61）：追溯差额计执行当月、退票里的追溯部分计退票当月，逐条单列写所属月。
+        // 第十八批 DH 段第 395 条 SVC-R7 四（追-61）：追溯差额计执行当月、退票里的追溯部分计退票当月，逐条单列写所属月；第十八批 DU 段第 517 条（JDU-05）：
+        //   跨月退票的原锁定费部分计退票当月，写「单一酒吧门票综合服务费退票调整（所属…）」；第 513 条（JDU-19）：渠道晚到的单落进已过账月份的部分计收到那个月，
+        //   写「单一酒吧门票综合服务费渠道晚到补收（所属…）」。
         for (var retro : singleBarFees.monthRetros(first)) {
             if (entityId.equals(attribution.resolveManagementEntity(retro.projectId(), "ticket_service_fee"))) {
-                items.add(IncomeItem.noted("ticket", retro.amountCent(), "单一酒吧门票综合服务费追溯" + (retro.reversal() ? "冲回" : "调整") + "（所属 "
+                items.add(IncomeItem.noted("ticket", retro.amountCent(), "单一酒吧门票综合服务费"
+                        + ("refund".equals(retro.kind()) ? "退票调整" : "late".equals(retro.kind()) ? "渠道晚到补收"
+                        : "reversal".equals(retro.kind()) ? "追溯冲回" : "追溯调整") + "（所属 "
                         + com.complex.platform.settlement.RetroText.month(java.time.YearMonth.from(retro.billingMonth())) + "）"));
             }
         }
