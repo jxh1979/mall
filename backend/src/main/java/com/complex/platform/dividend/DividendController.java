@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
@@ -180,6 +180,12 @@ public class DividendController {
     @PostMapping("/closeouts")
     public ApiResponse<DividendCloseoutService.Closeout> registerCloseout(@RequestBody DividendCloseoutRequest request) {
         return ApiResponse.ok(closeouts.register(request));
+    }
+
+    @PostMapping("/closeouts/{id}/exit-review")
+    public ApiResponse<DividendCloseoutService.Closeout> reviewCloseoutExit(
+            @PathVariable("id") String closeoutId, @RequestBody DividendActionRequest request) {
+        return ApiResponse.ok(closeouts.reviewExit(closeoutId, request));
     }
 
     /** 提交财务、法务核实（finance.dividend.manage；本次分红出单后，逐条填法律性质与处理方式，进统一审批）。 */

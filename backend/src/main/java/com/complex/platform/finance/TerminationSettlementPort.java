@@ -1,9 +1,10 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 退租结算落财务台账端口（finance 实现，合同域经 @Lazy 反向依赖调用，避免初始化环）。
@@ -38,10 +39,10 @@ public interface TerminationSettlementPort {
 
     /**
      * 第四轮裁决第 3 条（财务结算 PRD L957「终止结算既有多级审批全部通过后，系统按清单自动落账，使相应应收未付额与押金余额等额减少并可对账」）：
-     * 锁押金余额 → 按 arApItemIds 顺序逐笔经统一回写点 settleArApItem 以「押金抵扣」（payment_method=deposit_offset、bank_flow_ref＝结算单 id）销账，
+     * 锁押金余额 → 按 limits 的顺序和各笔上限逐笔经统一回写点 settleArApItem 以「押金抵扣」（payment_method=deposit_offset、bank_flow_ref＝结算单 id）销账，
      * 合计不超过 offsetCent 与锁定余额 → 写一条 deposit_ledger 抵扣（deduct）行减余额。返回逐笔销账（结算清单押金处置项回写对账）。
      */
-    List<DepositOffset> offsetReceivablesWithDeposit(String merchantId, String settlementId, List<String> arApItemIds,
+    List<DepositOffset> offsetReceivablesWithDeposit(String merchantId, String settlementId, Map<String, Long> limits,
             long offsetCent);
 
     /**

@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -80,6 +80,9 @@ describe("FinanceDividendsPage 酒吧关停结算（243-R1）", () => {
   it("列出三类款项，关店所在期正式单未出时提示且不能提交；登记载荷为酒吧、关店最后营业日与原因", async () => {
     renderPage();
     await waitFor(() => expect(screen.queryByTestId("dividend-closeout-row-dco_1")?.textContent).toContain("待提交核实"));
+    const guide = screen.getByTestId("dividend-closeout-panel").textContent;
+    expect(guide).toContain("应付款须付清，保护线留存须释放并付清");
+    expect(guide).toContain("关停结算未结案，不能完成退租");
     const table = screen.getByTestId("dividend-closeout-items-dco_1").textContent ?? "";
     expect(table).toContain("本次分红");
     expect(table).toContain("已算未发分红");
@@ -126,6 +129,21 @@ describe("FinanceDividendsPage 酒吧关停结算（243-R1）", () => {
       { item_type: "unpaid_dividend", statement_id: "divs_06", ar_ap_item_id: null, ...filled },
       { item_type: "reserve_pending", statement_id: "divs_07", ar_ap_item_id: "arap_r07", ...filled },
     ]);
+  });
+
+  it("已作废的单保留记录，退租驳回待复核的单交财务填写意见", async () => {
+    closeouts = [{ ...OPEN, status: "voided", id: "dco_void" }, { ...VERIFIED, exit_review_required: true }];
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("dividend-closeout-row-dco_void").textContent).toContain("已作废"));
+    expect(screen.queryByTestId("dividend-closeout-submit-dco_void")).toBeNull();
+    expect((screen.getByTestId("dividend-closeout-close-dco_1") as HTMLButtonElement).disabled).toBe(true);
+    const submit = screen.getByTestId("dividend-exit-review-dco_1");
+    fireEvent.click(submit);
+    expect(writes).toHaveLength(0);
+    fireEvent.change(screen.getByTestId("dividend-exit-note-dco_1"), { target: { value: "保留原单" } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(writes[0]?.url).toContain("/closeouts/dco_1/exit-review"));
+    expect(writes[0]?.body.note).toBe("保留原单");
   });
 
   it("核实通过后逐条登记处理（处理说明必填）并结案", async () => {

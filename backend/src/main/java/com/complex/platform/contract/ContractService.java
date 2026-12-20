@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.36
+// 文件版本：V0.37
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -143,6 +143,9 @@ public class ContractService implements com.complex.platform.finance.Termination
     // 第十八批 DV 段 583-R3（JDV-19）：草稿编辑整组替换所租铺位（本包新类）；字段注入同上，单测手工构造未注入即为 null。
     @Autowired
     private ContractDraftSpaces draftSpaces;
+    @Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.complex.platform.dividend.DividendCloseoutService dividendCloseouts;
 
     @Autowired
     public ContractService(ContractRepository repository, AuditEventService auditEventService,
@@ -611,10 +614,13 @@ public class ContractService implements com.complex.platform.finance.Termination
                 finalizeSettlementWithLedger(settlement, decision.reviewId());
             } else {
                 // 第三轮并发约定：先锁合同行再重读（与商户异议/不接受裁决同序），仍在办才作废——异议事务不会再把已作废的单写回「有争议」。
-                lockContract(settlement.contractId());
+                ContractRecord rejected = lockContract(settlement.contractId());
                 ContractSettlementRecord live = repository.findSettlementById(settlement.id()).orElseThrow();
                 if (LIVE_SETTLEMENT_STATUSES.contains(live.status())) {
                     repository.saveSettlement(live.withStatus("voided", live.settlementItems(), Instant.now()));
+                    if (dividendCloseouts != null && live.documentsCheckedAt() != null) {
+                        dividendCloseouts.exitRejected(rejected.merchantId(), live.id());
+                    }
                     auditEventService.recordSuccess("contract.settlement_voided", "governance.supervisor_review.approve",
                             "contract_settlement", live.id(), null, decision.reviewId(),
                             Map.of("trigger", live.triggerType(), "reason", "review_rejected"));
@@ -650,10 +656,18 @@ public class ContractService implements com.complex.platform.finance.Termination
                 // HP-C02：退租/提前终止驳回 → 发起时开的那张结算单作废（合同继续履行，不留悬挂单；商户异议挂起的有争议／诉讼仲裁态同样作废）。
                 // 第三轮并发约定：先锁合同行再读结算单（与商户异议/不接受裁决同序），异议事务不会再把已作废的单写回「有争议」。
                 if (TERMINATION_CHANGE_TYPES.contains(change.changeType())) {
-                    lockContract(change.contractId());
-                    repository.findSettlementById("cst_" + deterministicSuffix(change.id()))
-                            .filter(st -> LIVE_SETTLEMENT_STATUSES.contains(st.status()))
-                            .ifPresent(st -> repository.saveSettlement(st.withStatus("voided", st.settlementItems(), now)));
+                    ContractRecord rejected = lockContract(change.contractId());
+                    String raisedId = "cst_" + deterministicSuffix(change.id());
+                    ContractSettlementRecord live = repository.findSettlementById(raisedId)
+                            .orElseGet(() -> findLiveSettlement(change.contractId()));
+                    if (live != null && LIVE_SETTLEMENT_STATUSES.contains(live.status()) && live.reviewId() == null) {
+                        if (dividendCloseouts != null && live.documentsCheckedAt() != null) {
+                            dividendCloseouts.exitRejected(rejected.merchantId(), live.id());
+                        }
+                        if (raisedId.equals(live.id())) {
+                            repository.saveSettlement(live.withStatus("voided", live.settlementItems(), now));
+                        }
+                    }
                 }
                 auditEventService.recordSuccess("contract.change_rejected", "governance.supervisor_review.approve",
                         "contract_change", change.id(), null, decision.reviewId(),
@@ -1097,17 +1111,22 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (!"pending_settlement".equals(settlement.status())) {   // 第三轮控制席约定：齐单闸只作用于落账前的「待结算」
             throw ApiException.conflict("CONTRACT_SETTLEMENT_NOT_OPEN", "结算单当前状态不可核对单据");
         }
-        YearMonth through = documentsThroughMonth(contract, settlement.triggerType());
-        if (through == null) {
+        LocalDate exitDate = settlementExitDate(contract, settlement.triggerType());
+        if (exitDate == null) {
             throw ApiException.conflict("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE",
                     "尚未发起退租/提前终止变更，退租日未定，退租对应期间无法核对，保持待处理");
         }
+        YearMonth through = YearMonth.from(exitDate);
         List<String> missing = repository.listMissingTerminationDocuments(contract, through);
         if (!missing.isEmpty()) {
             throw ApiException.conflict("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE",
                     "退租对应期间相关单据未收齐，保持待处理：" + String.join("、", missing));
         }
         Instant now = Instant.now();
+        // 看-46：确认退出后再发起，避免一份尚待核对的退租申请提前截断分红。
+        if (dividendCloseouts != null && repository.isLastLease(contract)) {
+            dividendCloseouts.openForShutdown(contract.merchantId(), exitDate, "最后一份经营租约退出：" + contract.id(), settlement.id());
+        }
         ContractSettlementRecord checked = repository.saveSettlement(settlement.withDocumentsChecked(
                 authorizationService.currentActor().id(), now, trimToNull(actual.resolutionNote())));
         auditEventService.recordSuccess("contract.settlement_documents_checked", "contract.settlement.manage",
@@ -1121,17 +1140,22 @@ public class ContractService implements com.complex.platform.finance.Termination
      * 截止月」）：到期结算＝到期日所在月；退租/提前终止＝合同在审退租/提前终止变更的退租日所在月，尚未发起该变更（手动开账）＝null。
      */
     private YearMonth documentsThroughMonth(ContractRecord contract, String trigger) {
+        LocalDate date = settlementExitDate(contract, trigger);
+        return date == null ? null : YearMonth.from(date);
+    }
+
+    private LocalDate settlementExitDate(ContractRecord contract, String trigger) {
         if ("expiry".equals(trigger)) {
-            return YearMonth.from(contract.expiryDate());
+            return contract.expiryDate();
         }
         return repository.listChangesByContract(contract.id()).stream()
                 .filter(ch -> "pending".equals(ch.approvalStatus()) && TERMINATION_CHANGE_TYPES.contains(ch.changeType()))
-                .map(ContractService::moveOutMonth).findFirst().orElse(null);
+                .map(ContractService::moveOutDate).findFirst().orElse(null);
     }
 
-    /** 退租/提前终止变更载荷的退租日所在月（raiseChange 已校验必填并归一为 moveOutDate）。 */
-    private static YearMonth moveOutMonth(ContractChangeRecord change) {
-        return YearMonth.from(LocalDate.parse(String.valueOf(change.payload().get(MOVE_OUT_DATE_KEY))));
+    /** 退租/提前终止变更载荷的退租日（raiseChange 已校验必填并归一为 moveOutDate）。 */
+    private static LocalDate moveOutDate(ContractChangeRecord change) {
+        return LocalDate.parse(String.valueOf(change.payload().get(MOVE_OUT_DATE_KEY)));
     }
 
     /** 合同当前在办的退租结算单（发起时开的／手动开账的／争议挂起的那张），无则 null。 */
@@ -1146,7 +1170,7 @@ public class ContractService implements com.complex.platform.finance.Termination
      * 争议挂起 → 409 CONTRACT_SETTLEMENT_DISPUTED；无在办单、未核对或核对后仍有缺项 → 409 CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE。
      * 抛出即随 SupervisorReviewService.approve 整笔回滚：末节点裁决不写、复核单与变更保持待审、不落账；非末阶段事件不到此处。
      */
-    private void requireSettlementReadyForFinalApproval(ContractRecord contract, ContractSettlementRecord live, YearMonth through) {
+    private void requireSettlementReadyForFinalApproval(ContractRecord contract, ContractSettlementRecord live, YearMonth through, LocalDate exitDate) {
         requireNotDisputed(live);
         if (live == null || live.documentsCheckedAt() == null) {
             throw ApiException.conflict("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE",
@@ -1156,6 +1180,11 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (!missing.isEmpty()) {
             throw ApiException.conflict("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE",
                     "退租对应期间相关单据未收齐，保持待处理：" + String.join("、", missing));
+        }
+        if (dividendCloseouts != null) {
+            // 同店多份租约同时退租时，后完成的一笔要能看到前一份已经退出。
+            platformRepository.lockMerchant(contract.merchantId());
+            dividendCloseouts.requireClosedForTermination(contract.merchantId(), exitDate, repository.isLastLease(contract));
         }
     }
 
@@ -2173,14 +2202,14 @@ public class ContractService implements com.complex.platform.finance.Termination
     /**
      * 未清应收沿变更子合同链汇总：子合同退租结算把变更前挂在父/祖合同的欠租也纳入押金抵扣安全网(P2-1)。
      * HP-C02-R6：只计账期不晚于截止月 through 的应收（null＝退租日未定，不截止）。
-     * 第十八批 DH 段第 395 条 E1-R14（追-23、追-56）：该商户的追溯应收不挂合同，在合同链合计之外加一次（不进循环，免得沿链重复加）。
+     * 追-23、追-56：该商户的追溯和票务应收不挂合同，在合同链合计之外加一次。
      */
     private long sumUnpaidArOverChain(ContractRecord c, YearMonth through) {
         long sum = 0L;
         for (String id : repository.contractChainIds(c)) {
             sum += repository.sumUnpaidArForContract(id, through);
         }
-        return sum + repository.sumUnpaidRetroArForMerchant(c.merchantId(), through);
+        return sum + repository.sumUnpaidSettlementArForMerchant(c.merchantId(), through);
     }
 
     /** 账单去重跨变更子合同链：父合同已出账的月份，子合同不重开(P2-1 防双开账单)。链 id 走仓储 default（HP-C02 齐单核对共用）。 */
@@ -2244,7 +2273,7 @@ public class ContractService implements com.complex.platform.finance.Termination
             return voided;
         }
         YearMonth through = documentsThroughMonth(contract, trigger);
-        requireSettlementReadyForFinalApproval(contract, settlement, through);
+        requireSettlementReadyForFinalApproval(contract, settlement, through, contract.expiryDate());
         // I-4 口径统一：按最新 unpaid 现算（与退租自动落账同口径），不用开账快照——开账到终审间新增欠费也被押金优先抵扣。
         TerminationSettlementMath.Result result = computeTerminationResult(contract, trigger, through);
         List<Map<String, Object>> items = new ArrayList<>(result.items());
@@ -2281,13 +2310,13 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (result.offsetCent() > 0) {
             List<String> chain = new ArrayList<>(repository.contractChainIds(contract));
             java.util.Collections.reverse(chain);
-            List<String> covered = new ArrayList<>();
+            Map<String, Long> covered = new LinkedHashMap<>();
             for (String id : chain) {
-                covered.addAll(repository.listUnpaidArIdsForContract(id, through));
+                repository.listUnpaidArIdsForContract(id, through).forEach(ar -> covered.put(ar, result.offsetCent()));
             }
-            covered.addAll(repository.listUnpaidRetroArIdsForMerchant(merchantId, through));   // E1-R14：追溯应收同口径，合同链之外加一次
+            covered.putAll(repository.unpaidSettlementArForMerchant(merchantId, through));
             if (penaltyArId != null) {
-                covered.add(penaltyArId);
+                covered.put(penaltyArId, result.penaltyCent());
             }
             annotateDepositOffsets(items,
                     terminationSettlementPort.offsetReceivablesWithDeposit(merchantId, settlementId, covered, result.offsetCent()));
@@ -2341,8 +2370,9 @@ public class ContractService implements com.complex.platform.finance.Termination
         }
         // HP-C02-R2：在办单＝发起时开的那张，否则更早手动开账/争议挂起的那张；齐单核对事实随单保留，落账沿用其 id。
         ContractSettlementRecord live = raised != null ? raised : findLiveSettlement(contract.id());
-        YearMonth through = moveOutMonth(change);   // HP-C02-R6：齐单闸与欠费口径同按退租日所在月
-        requireSettlementReadyForFinalApproval(contract, live, through);
+        LocalDate exitDate = moveOutDate(change);
+        YearMonth through = YearMonth.from(exitDate);   // HP-C02-R6：齐单闸与欠费口径同按退租日所在月
+        requireSettlementReadyForFinalApproval(contract, live, through, exitDate);
         String settlementId = live.id();
         // I3/#3② 押金按台账实收余额封顶（用户裁决）：只退商户实际交纳的，不超退合同固化额。
         // 退押金落账时写 deposit_ledger refund 行扣减余额（见 FinanceService.createDepositRefundPayable），

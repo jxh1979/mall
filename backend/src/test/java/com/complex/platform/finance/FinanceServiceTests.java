@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -1959,8 +1959,11 @@ class FinanceServiceTests {
         ArApItemRecord penalty = offsetReceivable("arap_off_pen", 200000L);
         org.mockito.Mockito.doThrow(ApiException.forbidden("PERMISSION_DENIED", "无权限"))
                 .when(authorizationService).requirePermission(org.mockito.ArgumentMatchers.anyString());
+        Map<String, Long> limits = new java.util.LinkedHashMap<>();
+        limits.put(rent.id(), 300000L);
+        limits.put(penalty.id(), 200000L);
         List<TerminationSettlementPort.DepositOffset> offsets = service.offsetReceivablesWithDeposit("merchant_off", "cst_off",
-                List.of(rent.id(), penalty.id()), 400000L);
+                limits, 400000L);
         assertThat(offsets).containsExactly(new TerminationSettlementPort.DepositOffset(rent.id(), 300000L),
                 new TerminationSettlementPort.DepositOffset(penalty.id(), 100000L));
         assertThat(financeRepository.findArApItemById(rent.id()).orElseThrow())
@@ -1975,6 +1978,20 @@ class FinanceServiceTests {
                 .containsExactly(tuple(400000L, 100000L));
         assertThat(service.createDepositRefundPayable("merchant_off", 100000L, "cst_off", LocalDate.now(), null)).isEqualTo(100000L);
         assertThat(financeRepository.currentDepositBalance("merchant_off")).isZero();
+    }
+
+    @Test
+    void depositOffsetDoesNotPayTheLaterPartOfAReopenedBill() {
+        depositCollect("dep-off-mix", "merchant_off", 12_000L);
+        var combined = offsetReceivable("arap_off_mix", 9_000L);
+        var penalty = offsetReceivable("arap_off_fee", 2_000L);
+        Map<String, Long> limits = new java.util.LinkedHashMap<>();
+        limits.put(combined.id(), 7_000L);
+        limits.put(penalty.id(), 2_000L);
+        var offsets = service.offsetReceivablesWithDeposit("merchant_off", "cst_mixed", limits, 9_000L);
+        assertThat(offsets).containsExactly(new TerminationSettlementPort.DepositOffset(combined.id(), 7_000L),
+                new TerminationSettlementPort.DepositOffset(penalty.id(), 2_000L));
+        assertThat(financeRepository.findArApItemById(combined.id()).orElseThrow().unpaidAmountCent()).isEqualTo(2_000L);
     }
 
     private ArApItemRecord offsetReceivable(String id, long amountCent) {

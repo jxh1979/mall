@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.84
+文档版本：V1.85
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19561,3 +19561,19 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 - **实物处置与游乐安全（2 项）**：⑰（20，BSM）经销质量退货隔离禁售后一律退回供应商处理，删去「或按审批报损」（普通报损仍严格限过期、碰落两类）；⑱（21，BSM/ENUM）游乐故障需组织退场时独立留存故障与阻断时刻、当时场内人数、应急处置经过、全部人员实际退出时刻、检修结论与恢复审批，系统场次清零不替代人员退出记录。
 - **不修改 HTML 的 3 项（含第 05 项重要回调）**：**第 05 项（停车消费抵免含门票）操作员明确裁定「不修改 HTML，改回以 HTML 原文为准（将门票重新纳入停车抵免门槛与成本分摊）」**，由此取代台账既有 `HP-P01` 第 3 条「门票不计入门槛也不承担」旧口径，160 仓库后续代码须回调对齐 `BSM` 原文；第 18 项（坏账冻结定金回避）与第 19 项（商户工单用料争议不新增挂起状态）维持 HTML 原文不变，沿用既有规则执行。
 - 生效版本与 SHA-256：`docs/business-system-map-for-operations-v0.1.html` V0.51→V0.52（`e17cd80255e214908188d4e4d320c4faaacf93415e05a9229333a3b1538e7897`）；`docs/platform-governance-map-for-operations-v0.1.html` V0.42→V0.43（`d82811970f1f75160f162f248d578e0727200d0f6c6182fc4eff710f7240b15c`）；`docs/business-enum-quick-reference-v0.1.html` V0.41→V0.42（`f72f67bb74d0c3be529d0310d9a756df0e35a4f96bbc41e80a9325df0e9792c2`）；配套同步 `entry-registry.csv`、`authority-rule-ledger.csv` 与 `business-decision-ledger.md`（V1.83→V1.84）。
+
+18DW 落地位置补记（2026-12-20）第 500、627 条，退租与关停结算。
+
+- 业务决定。追-23 将平时的票务欠款纳入退租清单。看-20 未付清、未释放的款项不得结案。看-46 退租或停用时自动发起，未结案不得完成退租。2026-12-20 进一步确认“确认永久停业或退出才触发，临时暂停、存档不触发”“只在最后一份经营租约退出或确认整店关停时发起”。
+- 第 500 条。退租、提前终止、到期结算统一计入商户尚未结清的票务应收。票务分账追收、单店门票综合服务费、通票送酒、游乐域跨月撤销追收和补偿履约追收与追溯应收按根账去重，在父子合同链外只计一次。截止月按原账固化的计费月判断，未固化时取原账会计月。合计包含后续冲正及重述，押金只抵当前有效且尚未收清的正额。
+  - JdbcContractRepository 的 sumUnpaidSettlementArForMerchant 和 listUnpaidSettlementArIdsForMerchant 共用根账计费月及关联行范围。ContractService 对退租开账、争议解决后重算、到期及退租终审、押金抵扣和欠费结清共用这套口径。
+  - SingleBarServiceFeeService、SingleBarServiceFeeRetro 和 InternalPriceRetroPosting 在对应应收冲清后复核欠费追缴状态。晚到单作废重开中途不结清。既有回款、退款和退租计期规则不变。
+  - 依据为 BSM:1353、ENUM:252、追-23。回归覆盖 ContractTicketDebtProdHttpTests、SingleBarServiceFeeRefundProdHttpTests、InternalPriceRetroReversal395Tests。
+- 第 627 条。仅最后一份经营租约确认退出并核对齐单后，系统才按退租日或合同到期日为有生效分红方案的酒吧发起关停结算。仍有其他生效租约时，单份退租不新开整店关停单。财务确认整店永久关停可以直接登记，临时暂停、存档不触发。已有整店关停单则沿用，不重复登记或覆盖最后营业日。应办的关停结算未结案，退租终审保持待处理。结案时逐项核对处理记录，并重查当前正式分红单、分红应付和保护线留存。未核定、未付清、未释放或释放后尚未付清时不得结案，填写处理说明不能代替付款与释放。
+  - 退租申请尚未核对齐单时不提前截断分红。ContractService.checkDocumentsOnce 在退出日期确定、单据齐全后调用 DividendCloseoutService.openForShutdown。终审按商户串行复核在租合同与关停状态，无适用分红方案且没有关停单的普通退租沿用原流程。
+  - 相关契约为 raiseContractChange、settleContract、checkContractSettlementDocuments、approveSupervisorReview、registerDividendCloseout、closeDividendCloseout、reviewDividendCloseoutExit。终审被拦返回 DIVIDEND_CLOSEOUT_REQUIRED，结案款项未核清返回 DIVIDEND_CLOSEOUT_UNSETTLED。已按原审批完成处理登记仍须查实时未清款。
+  - 依据为 BSM:1788、PGM:436、ENUM:252、302。回归覆盖 ContractCloseoutProdHttpTests、DividendFinalSnapshotGateJdbcIntegrationTests、PaymentConfirmationCompensationDividendJdbcTests 与 FinanceDividendCloseoutPanel.test.tsx。
+- 2026-12-20 追加决定。跨月作废重开时按原单已转入的未收额延续旧账，收款先抵旧欠。各期可抵扣金额逐笔封顶。例，六月欠 100 元，七月重开并新增 20 元，已收 30 元后，六月退租只计 70 元，七月另计 20 元。“未提交核实的自动单一并作废，恢复正常计期。已提交核实或人工确认关停的交财务复核，不自动撤销”。
+- V867 保留退租来源、作废及复核留痕，同店仅允许一张未作废的关停单。作废单不再影响分红计期和财务日结。新增 reviewDividendCloseoutExit，持股分红页显示复核意见。未修改业务 HTML。
+- 第 500、627 条回归。修正首轮测试环境共享内存不足后的复验与缺失的中文字段名后，独立空库全量 8561 例通过，另用新库定向复验 399 例通过。后台 2567 例、客人核心 77 例、客人应用 135 例、小程序 91 例、商户端 4 例、安卓 156 例和常规模拟接口浏览器 41 例通过。未做真实后端界面验收。
+- 18DW 合并前核对（2026-12-20）。基线 38a2ae360（保留 PR #684 的业务文本与裁决）。OpenAPI V1.51，共 1481 个操作，新增 1 个财务复核操作。决策台账 V1.85，Flyway 最新 V867，共 668 个迁移。

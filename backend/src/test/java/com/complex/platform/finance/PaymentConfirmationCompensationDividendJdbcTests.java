@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -152,7 +152,7 @@ class PaymentConfirmationCompensationDividendJdbcTests {
     void dividendIsMarkedPaidOnlyAfterConfirmedPayoutIsSettled() throws Exception {
         String statement = statement("2026-07", 1_600L, 14_400L);
         submitAndApprove(statement);
-        String payable = jdbc.queryForObject("SELECT ar_ap_item_id FROM dividend_statements WHERE id = ?", String.class, statement);
+        String payable = payableOf(statement);
         assertThat(jdbc.queryForObject("SELECT source_type FROM ar_ap_items WHERE id = ?", String.class, payable)).isEqualTo("dividend_payout");
 
         pay(payable, "early", 14_400L).andExpect(status().isConflict())
@@ -198,14 +198,14 @@ class PaymentConfirmationCompensationDividendJdbcTests {
      * （如法务、财务），另行指定该条线的最终审批人」；PGM:529「申请人与直接受益人不得审批与自己相关的申请」）：7 月单审批通过挂主理人应付 120 元与留存
      * 40 元，6 月单留草稿；平台财务登记关停结算（关店最后营业日 2026-08-20），列出本次分红（8 月正式单未出）、已算未发分红（6 月草稿、7 月主理人应付）与
      * 保护线待释放（7 月留存）；8 月单未出不能提交核实，出单后逐条填法律性质与处理方式提交，进统一审批（主线＋财务、法务两线，受益人为主理人）；驳回退回可
-     * 再提交，全线通过后逐条登记处理才能结案；全程不动分红应付与计算单。按后台真实请求形状（蛇形键）走真实入口与授权链。修复前关停结算接口不存在：登记断言红。
+     * 再提交，全线通过后逐条登记处理。第 627 条：登记不代替审批、释放或付款，全部清偿才能结案。按后台真实请求形状（蛇形键）走真实入口与授权链。修复前关停结算接口不存在：登记断言红。
      */
     @Test
     void barCloseoutIsVerifiedByFinanceAndLegalAndClosedOnlyAfterEveryItemIsHandled() throws Exception {
         String july = statement("2026-07", 4_000L, 12_000L);
         submitAndApprove(july);
         String june = statement("2026-06", 0L, 16_000L);
-        String payout = jdbc.queryForObject("SELECT ar_ap_item_id FROM dividend_statements WHERE id = ?", String.class, july);
+        String payout = payableOf(july);
         String reserve = jdbc.queryForObject("SELECT id FROM ar_ap_items WHERE source_type = 'dividend_reserve_withheld' AND source_id = ?",
                 String.class, july);
         List<Map<String, Object>> ledger = dividendLedger();
@@ -262,11 +262,49 @@ class PaymentConfirmationCompensationDividendJdbcTests {
         }
         handleItem(closeout, (String) items.get(0).get("id"), "again").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("DIVIDEND_CLOSEOUT_ITEM_HANDLED"));
-        closeCloseout(closeout, "done").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("closed"));
-
+        requireUnsettled(closeout, "not-paid");
         assertThat(dividendLedger()).isEqualTo(ledger);
         assertThat(jdbc.queryForList("SELECT status FROM dividend_statements WHERE id IN (?, ?, ?) ORDER BY period_label", String.class,
                 june, july, august)).containsExactly("draft", "approved", "draft");
+
+        confirmAndPay(payout, "july", 12_000L);
+        submitAndApprove(june);
+        confirmAndPay(payableOf(june), "june", 16_000L);
+        submitAndApprove(august);
+        requireUnsettled(closeout, "new-payout");
+        confirmAndPay(payableOf(august), "august", 16_000L);
+        requireUnsettled(closeout, "withheld");
+        mockMvc.perform(post("/api/v1/finance/dividends/statements/" + july + "/release-reserve").with(approver)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("idempotency_key", "pcc-co-rel-" + s, "note", "关店释放留存"))))
+                .andExpect(status().isOk());
+        requireUnsettled(closeout, "released");
+        confirmAndPay(reserve, "first-part", 3_999L);
+        requireUnsettled(closeout, "one-cent");
+        pay(reserve, "last-cent", 1L).andExpect(status().isOk());
+        List<Map<String, Object>> paid = dividendLedger();
+        closeCloseout(closeout, "done").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("closed"));
+        assertThat(dividendLedger()).isEqualTo(paid);
+    }
+
+    private void requireUnsettled(String closeout, String tag) throws Exception {
+        closeCloseout(closeout, tag).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("DIVIDEND_CLOSEOUT_UNSETTLED"));
+    }
+
+    private String payableOf(String statement) {
+        return jdbc.queryForObject("SELECT ar_ap_item_id FROM dividend_statements WHERE id = ?", String.class, statement);
+    }
+
+    private void confirmAndPay(String payable, String tag, long amount) throws Exception {
+        String review = reviewOf(mockMvc.perform(post("/api/v1/finance/ar-ap-payment-confirmations").with(payer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("idempotency_key", "pcc-co-pay-" + tag + "-" + s,
+                                "ar_ap_item_ids", List.of(payable), "reason", "关店分红发放",
+                                "final_approver_id", mainId, "parallel_lines", lines()))))
+                .andExpect(status().isOk()));
+        approveAll(review, "co-" + tag);
+        pay(payable, "co-" + tag, amount).andExpect(status().isOk());
     }
 
     // ---------- helpers ----------

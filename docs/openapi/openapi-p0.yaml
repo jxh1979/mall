@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.50
+  version: V1.51
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -17231,7 +17231,7 @@ paths:
         - platform
       operationId: approveSupervisorReview
       summary: 主管审批或驳回复核记录
-      description: "平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。复核单为授权申请（object_type=access_grant_request）且待审时转入授权申请审批，与 reviewAccessGrantRequest 同一门禁：access.grant_request.review 与 governance.supervisor_review.approve 一次核验（员工显式拒绝优先，最高权限会话同样受约束；同一单次授予来源只消耗一次），缺任一即 403 PERMISSION_DENIED，不推进审批节点、不落地。 18E：通过与驳回之前的读取按 governance.supervisor_review.approve 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；发起人不在其内、又不是当前审批人、被转发人或发起人本人的，403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）；最高权限逐笔开放不变。 第十八批 AL 段 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：对账差异关闭复核（action_type=finance.reconciliation_difference.close）终审通过、差异转已关闭时，提交时勾选 ledger_entry 的向原往来方入应收应付台账（写 ar_ap_items，source_type=reconciliation_difference，source_id 为差异号）；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔审批不生效。第十八批 AL 段 245-R1（ENUM:190「日结锁定后的补录须上级审批」）：日结锁定后补录（action_type=finance.locked_backfill.review，object_type=ar_ap_adjustment）终审通过即按补录类型落账（见 requestArApAdjustment），落账各闸不过整笔审批不生效、补录与复核单保持待审；驳回不改账。第十八批 AM 段第 241 条 241-R1（BSM:1803「主线与各条平行线都通过才完成付款确认」）：付款确认（action_type=finance.payment_confirm.＜支付类型＞，object_type=payment_confirmation，object_id 为付款确认单号）全部节点通过即该确认转已通过（approved），任一节点驳回即转已驳回（rejected），驳回后可重新发起。锁账收付款补录终审落账的付款确认闸见 requestArApAdjustment：应付及付款方是平台主体的 9 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement）的应收未确认时 409 PAYMENT_CONFIRMATION_REQUIRED，补录与复核单保持待审。第十八批 AV 段第 306 条 306-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」）：整单终态（通过或驳回）的 evidence_attachment_ids 为提交时凭证在前、并上审批人本次所附凭证（去重保序），不覆盖提交时凭证。第十八批 BA 段第 353 条 353-R1（PGM:899；PGM:528）：每个节点审批人所附凭证（evidence_attachment_ids）都并入复核单凭证（提交时与前序节点所附在前，去重保序），中间节点通过后返回的复核单（review_status=pending_review）已含本节点所附；本节点所附另记入 governance.supervisor_review.node_decided 元数据 evidence_attachment_ids（未附为空数组）。第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录（action_type=amusement.inspection.point_backfill，object_type=manual_backfill）终审通过即落走点；该点位本轮已记录、点位已更换或上一个点位已不在本轮 409 MANUAL_BACKFILL_TARGET_CHANGED，整笔审批不生效。第十八批 CF 段第 407 条 407-R1：游乐设备分级（action_type=amusement.device.class.change，object_type=amusement_device_class_change）终审通过即写入设备分级；关键安全设备改为辅助设备而项目开放中 409 DEVICE_DOWNGRADE_REQUIRES_PROJECT_STOPPED，整笔审批不生效、申请仍待复核。第十八批 DA 段第 435 条：游乐项目改正所属商户（action_type=amusement.project.merchant_change，object_type=amusement_project_merchant_change_request），终审通过即把项目所属商户改为申请值、清掉原引用的内部结算价目录条目，生效时一并把指定本项目、提供方为原商户的游乐权益模板改为新商户，模板上的内部结算价目录条目清掉；驳回只结案。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：票种规则版本（object_type=ticket_type_rule_version）批准前按本版套回现表再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔审批不生效、版本仍待审。 第十八批 CT 段第 424 条（第十八批裁决 105 A4「主管批准撤销该笔」）：柜台充值撤销（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request）批准时同一事务执行撤销（见 requestStoredValueCounterTopupReversal）；该卡本金或赠送金余额已不足该笔 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」、落账营业日已锁定 409 DAY_CLOSE_LOCKED，本次审批不生效、申请仍待审；驳回只结案。 第十八批 DN 段第 696 条：开票登记改正（action_type=settlement.invoice.registration_correction，object_type=settlement_invoice_correction）批准时同一事务改正该开票行的登记、留痕 settlement.invoice.corrected（见 requestSettlementInvoiceCorrection）；驳回只结案、留痕 settlement.invoice.correction_rejected。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：票种规则版本（object_type=ticket_type_rule_version）批准前在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），整笔审批不生效、版本仍待审；该版本的提交人或该复核单当前节点的审批人、被转发人可提交超池审批申请（change_type=ticket_rule_version，change_id 为版本编号），批准后再审批、在批准额内放行。裁决人是最高权限本人的直接生效，并在同一事务里自动记一份已批准的超池审批申请。 第十八批 DR 段第 622 条 622-R1、622-R3（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：高价值判定阈值调整（object_type=high_value_threshold）终审批准时生效起始日期等于平台默认当前营业日的当场生效，晚于的待生效、到日由系统转正，已过（早于当天）的照常批准不拒、草案下线（原因「审批通过时生效起始日期已过，未生效（审批单号）」）；分红方案调整（object_type=dividend_plan）终审批准时生效起始日不早于该商户当前营业日的按申请落 active 或 ended（等于当天的当场生效），已过的记 expired、不生效；两类已过的都须改期重报。待审单的生效时机见 readSupervisorReviewOriginal 的 effective_timing。"
+      description: "平台治理主管复核与基础定义违规阻断接口，用于高风险业务动作的可验证拦截、审批和留痕。复核单为授权申请（object_type=access_grant_request）且待审时转入授权申请审批，与 reviewAccessGrantRequest 同一门禁：access.grant_request.review 与 governance.supervisor_review.approve 一次核验（员工显式拒绝优先，最高权限会话同样受约束；同一单次授予来源只消耗一次），缺任一即 403 PERMISSION_DENIED，不推进审批节点、不落地。 18E：通过与驳回之前的读取按 governance.supervisor_review.approve 可触及的项目判发起人账号归属（持可跨项目角色的含该角色可查看的项目）；发起人不在其内、又不是当前审批人、被转发人或发起人本人的，403（SUPERVISOR_REVIEW_SCOPE_FORBIDDEN）；最高权限逐笔开放不变。 第十八批 AL 段 223-R1（BSM:1751「高价值差异复核通过才入账、同一差异只入账一次」）：对账差异关闭复核（action_type=finance.reconciliation_difference.close）终审通过、差异转已关闭时，提交时勾选 ledger_entry 的向原往来方入应收应付台账（写 ar_ap_items，source_type=reconciliation_difference，source_id 为差异号）；落账营业日已锁定 409 DAY_CLOSE_LOCKED，整笔审批不生效。第十八批 AL 段 245-R1（ENUM:190「日结锁定后的补录须上级审批」）：日结锁定后补录（action_type=finance.locked_backfill.review，object_type=ar_ap_adjustment）终审通过即按补录类型落账（见 requestArApAdjustment），落账各闸不过整笔审批不生效、补录与复核单保持待审；驳回不改账。第十八批 AM 段第 241 条 241-R1（BSM:1803「主线与各条平行线都通过才完成付款确认」）：付款确认（action_type=finance.payment_confirm.＜支付类型＞，object_type=payment_confirmation，object_id 为付款确认单号）全部节点通过即该确认转已通过（approved），任一节点驳回即转已驳回（rejected），驳回后可重新发起。锁账收付款补录终审落账的付款确认闸见 requestArApAdjustment：应付及付款方是平台主体的 9 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement）的应收未确认时 409 PAYMENT_CONFIRMATION_REQUIRED，补录与复核单保持待审。第十八批 AV 段第 306 条 306-R1（PGM:899「谁发起、谁销售、谁服务、谁第一个处理异常、为什么、谁审批、结果是什么，都要能查到。」）：整单终态（通过或驳回）的 evidence_attachment_ids 为提交时凭证在前、并上审批人本次所附凭证（去重保序），不覆盖提交时凭证。第十八批 BA 段第 353 条 353-R1（PGM:899；PGM:528）：每个节点审批人所附凭证（evidence_attachment_ids）都并入复核单凭证（提交时与前序节点所附在前，去重保序），中间节点通过后返回的复核单（review_status=pending_review）已含本节点所附；本节点所附另记入 governance.supervisor_review.node_decided 元数据 evidence_attachment_ids（未附为空数组）。第十八批 CF 段第 404 条 404-R1：游乐巡检点位补录（action_type=amusement.inspection.point_backfill，object_type=manual_backfill）终审通过即落走点；该点位本轮已记录、点位已更换或上一个点位已不在本轮 409 MANUAL_BACKFILL_TARGET_CHANGED，整笔审批不生效。第十八批 CF 段第 407 条 407-R1：游乐设备分级（action_type=amusement.device.class.change，object_type=amusement_device_class_change）终审通过即写入设备分级；关键安全设备改为辅助设备而项目开放中 409 DEVICE_DOWNGRADE_REQUIRES_PROJECT_STOPPED，整笔审批不生效、申请仍待复核。第十八批 DA 段第 435 条：游乐项目改正所属商户（action_type=amusement.project.merchant_change，object_type=amusement_project_merchant_change_request），终审通过即把项目所属商户改为申请值、清掉原引用的内部结算价目录条目，生效时一并把指定本项目、提供方为原商户的游乐权益模板改为新商户，模板上的内部结算价目录条目清掉；驳回只结案。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：票种规则版本（object_type=ticket_type_rule_version）批准前按本版套回现表再试算，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），整笔审批不生效、版本仍待审。 第十八批 CT 段第 424 条（第十八批裁决 105 A4「主管批准撤销该笔」）：柜台充值撤销（action_type=customer.stored_value.counter_topup_reversal，object_type=stored_value_counter_topup_reversal_request）批准时同一事务执行撤销（见 requestStoredValueCounterTopupReversal）；该卡本金或赠送金余额已不足该笔 409 STORED_VALUE_COUNTER_TOPUP_USED「这笔钱已经用掉，只能走退卡」、落账营业日已锁定 409 DAY_CLOSE_LOCKED，本次审批不生效、申请仍待审；驳回只结案。 第十八批 DN 段第 696 条：开票登记改正（action_type=settlement.invoice.registration_correction，object_type=settlement_invoice_correction）批准时同一事务改正该开票行的登记、留痕 settlement.invoice.corrected（见 requestSettlementInvoiceCorrection）；驳回只结案、留痕 settlement.invoice.correction_rejected。 第十八批 DP 段第 512 条 512-R1（规矩 62；ENUM:52「超池的判定与审批一律在事前完成」）：票种规则版本（object_type=ticket_type_rule_version）批准前在负池之外另试超池（口径同 settlementConfigActivateDraft），超过批准额的 409 PASS_POOL_OVERFLOW（逐票写「票名（综合体，第一段 X 元，池 Y 元，每份超出 Z 元，已批超出 W 元，自某日起）」，按日期排、最多 5 张，多的写「等 N 张」，结尾「须先提交超池审批申请，经平台审批后才能生效（超出部分由娱乐平台公司承担）」），整笔审批不生效、版本仍待审；该版本的提交人或该复核单当前节点的审批人、被转发人可提交超池审批申请（change_type=ticket_rule_version，change_id 为版本编号），批准后再审批、在批准额内放行。裁决人是最高权限本人的直接生效，并在同一事务里自动记一份已批准的超池审批申请。 第十八批 DR 段第 622 条 622-R1、622-R3（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：高价值判定阈值调整（object_type=high_value_threshold）终审批准时生效起始日期等于平台默认当前营业日的当场生效，晚于的待生效、到日由系统转正，已过（早于当天）的照常批准不拒、草案下线（原因「审批通过时生效起始日期已过，未生效（审批单号）」）；分红方案调整（object_type=dividend_plan）终审批准时生效起始日不早于该商户当前营业日的按申请落 active 或 ended（等于当天的当场生效），已过的记 expired、不生效；两类已过的都须改期重报。待审单的生效时机见 readSupervisorReviewOriginal 的 effective_timing。第十八批 DW 段。酒吧最后一份经营租约退出或已有整店关停登记时，需办理的关停结算尚未结案则拒绝终审，返回 409 DIVIDEND_CLOSEOUT_REQUIRED。完成关停后可对原审批单重试。退租或到期终止驳回时，未送核的本次自动关停登记作废并恢复正常计期。手工登记及已送核的关停单保留，交财务复核。"
       x-permission: governance.supervisor_review.approve
       x-data-scope: project-entity
       x-terminal-allowed:
@@ -32019,7 +32019,7 @@ paths:
       x-audit-event-success: contract.change_raised
       x-audit-event-failure: contract.change_raise_failed
       x-auth-context: staff-token
-      description: 6 类：续租/退租/面积/租金/经营范围/提前终止(无转租)。须 effective 合同。按「变更」类模板开统一审批复核单(final_approver_id/parallel_lines 同 submitContract)。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 BH 段第 261 条 261-B16-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不再执行、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」）。第十八批 DV 段 583-R2：续租、面积或位置变更、租金调整按每平米重算月租时只计商铺、摊位面积，不计车位。590-R1：面积或位置变更及续租生效产生的押金补退差额按次登记，deposit_adjustment 的 source_id 为当次变更号，同一合同同方向的未结差额各自跟进。
+      description: 6 类：续租/退租/面积/租金/经营范围/提前终止(无转租)。须 effective 合同。按「变更」类模板开统一审批复核单(final_approver_id/parallel_lines 同 submitContract)。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 BH 段第 261 条 261-B16-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不再执行、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」）。第十八批 DV 段 583-R2：续租、面积或位置变更、租金调整按每平米重算月租时只计商铺、摊位面积，不计车位。590-R1：面积或位置变更及续租生效产生的押金补退差额按次登记，deposit_adjustment 的 source_id 为当次变更号，同一合同同方向的未结差额各自跟进。第十八批 DW 段。退租、提前终止申请本身不直接关店。退租欠费按合同链外的商户应收另计一次，纳入未清的票务分账追收、单店门票综合服务费、通票送酒、游乐域跨月撤销追收和补偿履约追收。先取根账固化计费月，无固化时用根账会计月，按截止月筛选，再合并关联冲正和重述，按有效未清正额抵扣。
       parameters:
         - name: contract_id
           in: path
@@ -32179,7 +32179,7 @@ paths:
       x-audit-event-success: contract.settled
       x-audit-event-failure: contract.settle_failed
       x-auth-context: staff-token
-      description: 按合同 settlement_rules 逐例算、只开单不落账；带 dispute_reason 则挂起「有争议」等主管裁决。HP-C02（BSM「退租、提前终止、合同到期等各种终止结算，都要经过多级审批」「审批全部通过后，系统按算好的结算清单自动落账，不再单设手动确认入口」）：trigger_type=expiry 开账即按「到期终止」类模板开统一审批复核单（final_approver_id/parallel_lines 同变更入参，缺项 400）并把 review_id 挂在结算单上；复核单全部通过→过齐单核对与非争议闸（未核对或缺单 409 CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE、争议挂起 409 CONTRACT_SETTLEMENT_DISPUTED，随终审整笔回滚）后自动落账、合同到期，结算单按押金够不够分流：押金抵扣全部欠费后有余额要退→押金抵扣中（押金退还应付付清后已结清），押金不足抵扣→欠费追缴中（差额收齐后已结清），正好抵完→已结清；任一节点驳回→结算单作废。退租/提前终止的审批挂在退租变更上，终审通过自动落账。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 BH 段第 261 条 261-B16-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不再执行、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」），不再多开一张结算单。
+      description: 按合同 settlement_rules 逐例算、只开单不落账；带 dispute_reason 则挂起「有争议」等主管裁决。HP-C02（BSM「退租、提前终止、合同到期等各种终止结算，都要经过多级审批」「审批全部通过后，系统按算好的结算清单自动落账，不再单设手动确认入口」）：trigger_type=expiry 开账即按「到期终止」类模板开统一审批复核单（final_approver_id/parallel_lines 同变更入参，缺项 400）并把 review_id 挂在结算单上；复核单全部通过→过齐单核对与非争议闸（未核对或缺单 409 CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE、争议挂起 409 CONTRACT_SETTLEMENT_DISPUTED，随终审整笔回滚）后自动落账、合同到期，结算单按押金够不够分流：押金抵扣全部欠费后有余额要退→押金抵扣中（押金退还应付付清后已结清），押金不足抵扣→欠费追缴中（差额收齐后已结清），正好抵完→已结清；任一节点驳回→结算单作废。退租/提前终止的审批挂在退租变更上，终审通过自动落账。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 BH 段第 261 条 261-B16-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不再执行、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」），不再多开一张结算单。第十八批 DW 段。退租欠费按合同链外的商户应收另计一次，纳入未清的票务分账追收、单店门票综合服务费、通票送酒、游乐域跨月撤销追收和补偿履约追收。先取根账固化计费月，无固化时用根账会计月，按截止月筛选，再合并关联冲正和重述，按有效未清正额抵扣。酒吧最后一份经营租约退出或已有整店关停登记时，需办理的关停结算尚未结案则拒绝终审，返回 409 DIVIDEND_CLOSEOUT_REQUIRED。完成关停后可对原审批单重试。作废重开的服务费账单中，已收金额先抵旧欠。退租抵扣不使用截止月后的新增部分。
       parameters:
         - name: contract_id
           in: path
@@ -32622,7 +32622,7 @@ paths:
       x-audit-event-success: contract.settlement_documents_checked
       x-audit-event-failure: contract.settlement_documents_check_failed
       x-auth-context: staff-token
-      description: HP-C02（BSM「退租对应期间的全部相关单据收齐并核对完成后，才允许退租结算最后审批通过；缺单时保持待处理」、裁决 Q16A）：生效月→截止月（HP-C02-R6：退租/提前终止＝在审变更退租日所在月，到期＝到期日所在月；尚未发起退租变更则 409 CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE 保持待处理）逐月核相关单据（租金、物业费按合同应收而无账单即缺；energy_fee_basis=by_contract 且商户有计量表时，该月每只表实际能源费须已登记并已出账）。缺项返回 409 CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE 并在 message 列明细（yyyy-MM:fee_type），结算单保持原态；齐全则在结算单记核对人/时间/备注（resolutionNote）。仅待结算（落账前）可核对；落账后（押金抵扣中/欠费追缴中/已结清）及其他状态 409 CONTRACT_SETTLEMENT_NOT_OPEN。先锁合同行再重读结算单状态，与商户异议、主管裁决、终审落账串行。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。
+      description: HP-C02（BSM「退租对应期间的全部相关单据收齐并核对完成后，才允许退租结算最后审批通过；缺单时保持待处理」、裁决 Q16A）：生效月→截止月（HP-C02-R6：退租/提前终止＝在审变更退租日所在月，到期＝到期日所在月；尚未发起退租变更则 409 CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE 保持待处理）逐月核相关单据（租金、物业费按合同应收而无账单即缺；energy_fee_basis=by_contract 且商户有计量表时，该月每只表实际能源费须已登记并已出账）。缺项返回 409 CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE 并在 message 列明细（yyyy-MM:fee_type），结算单保持原态；齐全则在结算单记核对人/时间/备注（resolutionNote）。仅待结算（落账前）可核对；落账后（押金抵扣中/欠费追缴中/已结清）及其他状态 409 CONTRACT_SETTLEMENT_NOT_OPEN。先锁合同行再重读结算单状态，与商户异议、主管裁决、终审落账串行。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 DW 段。有生效分红方案的酒吧在最后一份经营租约确认退出并完成齐单核对时自动发起关停结算，沿用退租日或合同到期日。仍有其他在租合同时不因本次退租新开整店关停单。已有整店关停登记的沿用原单，不覆盖最后营业日。
       parameters:
         - name: settlement_id
           in: path
@@ -49725,7 +49725,7 @@ paths:
         - finance
       operationId: listDividendCloseouts
       summary: 酒吧关停结算登记列表（平台财务持股分红页用，最近登记在前）
-      description: 第十八批 AQ 段第 243 条 243-R1（BSM:1787「酒吧关闭须完成关停结算，依法核清本次分红、已算未发分红与发放保护线待释放款项」）：响应 data 为数组，元素 id、merchant_id、closed_business_date（关店最后营业日）、reason（关店原因）、status（open 待提交核实、pending_review 财务法务核实中、verified 已核实待处理、closed 已结案）、review_id（复核单号）、created_by、created_at、submitted_by、submitted_at、closed_by、closed_at、closeout_items（款项数组：待提交核实时现查，其余取提交核实时的快照；顺序为本次分红一行在前，再列已算未发分红，最后是保护线待释放）。closeout_items 元素：id（快照编号，待提交核实时为空）、item_type（current_period 本次分红＝关店所在期正式单；unpaid_dividend 已算未发分红＝其余草稿、已驳回、待审批的正式单与未付清的分红应付；reserve_pending 保护线待释放＝未付的留存应付）、period_label、statement_id、statement_status、hold_type（本次分红该期没有正式单时的暂不分红 skip 或暂缓分红 defer 登记）、ar_ap_item_id、source_type（台账来源）、amount_cent、legal_nature、handling、handled_note、handled_by、handled_at。merchant_id 非空只看该商户。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。第十八批 DF 段第 459 条（并了结第 492 条；PGM:659、PGM:682；判-3）：最高权限与平台管理员看全部；其余员工账号按 finance.dividend.view 可触及的项目读在这些项目经营的商户的记录，没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目（不再 403 PLATFORM_SCOPE_REQUIRED），划了数据时段的见 auditDataWindowRule。外审按关店最后营业日 closed_business_date；待处理项随结算单列出。
+      description: 第十八批 AQ 段第 243 条 243-R1（BSM:1787「酒吧关闭须完成关停结算，依法核清本次分红、已算未发分红与发放保护线待释放款项」）：响应 data 为数组，元素 id、merchant_id、closed_business_date（关店最后营业日）、reason（关店原因）、status（open 待提交核实、pending_review 财务法务核实中、verified 已核实待处理、closed 已结案）、review_id（复核单号）、created_by、created_at、submitted_by、submitted_at、closed_by、closed_at、closeout_items（款项数组：待提交核实时现查，其余取提交核实时的快照；顺序为本次分红一行在前，再列已算未发分红，最后是保护线待释放）。closeout_items 元素：id（快照编号，待提交核实时为空）、item_type（current_period 本次分红＝关店所在期正式单；unpaid_dividend 已算未发分红＝其余草稿、已驳回、待审批的正式单与未付清的分红应付；reserve_pending 保护线待释放＝未付的留存应付）、period_label、statement_id、statement_status、hold_type（本次分红该期没有正式单时的暂不分红 skip 或暂缓分红 defer 登记）、ar_ap_item_id、source_type（台账来源）、amount_cent、legal_nature、handling、handled_note、handled_by、handled_at。merchant_id 非空只看该商户。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。第十八批 DF 段第 459 条（并了结第 492 条；PGM:659、PGM:682；判-3）：最高权限与平台管理员看全部；其余员工账号按 finance.dividend.view 可触及的项目读在这些项目经营的商户的记录，没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目（不再 403 PLATFORM_SCOPE_REQUIRED），划了数据时段的见 auditDataWindowRule。外审按关店最后营业日 closed_business_date；待处理项随结算单列出。第十八批 DW 段新增 voided（退租驳回后已作废，只供追溯，不再截止计期），source_settlement_id、exit_rejected_at、exit_review_required、exit_review_note、exit_reviewed_by 和 exit_reviewed_at。
       x-auth-context: staff-token
       x-permission: finance.dividend.view
       x-data-scope: platform
@@ -49754,7 +49754,7 @@ paths:
         - finance
       operationId: registerDividendCloseout
       summary: 登记酒吧关停结算（关店最后营业日、原因必填，一家酒吧一条；不改商户状态、不动应付）
-      description: 第十八批 AQ 段第 243 条 243-R1（BSM:1787「酒吧关闭须完成关停结算，依法核清本次分红、已算未发分红与发放保护线待释放款项；门店关停结算与公司依法解散清算分别办理」）：平台财务按酒吧登记。merchant_id 须为酒吧商户，否则 400 VALIDATION_FAILED；closed_business_date 须为日期（如 2026-08-20），否则 400 VALIDATION_FAILED；该商户在关店最后营业日须有已生效的分红方案版本，否则 404 DIVIDEND_PLAN_NOT_FOUND（「该商户在 yyyy-MM-dd 没有已生效的分红方案」）；该酒吧已登记过返回 409 DIVIDEND_CLOSEOUT_EXISTS。登记后 status=open（待提交核实），款项见 listDividendCloseouts；此后 computeDividendStatements 对该商户按 min（期末日，关店最后营业日）取方案版本，关店后的期间不再分红。不因关店自动核销，不改应付与计算单。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。响应 data 为登记记录（字段同 listDividendCloseouts 元素）。
+      description: 第十八批 AQ 段第 243 条 243-R1（BSM:1787「酒吧关闭须完成关停结算，依法核清本次分红、已算未发分红与发放保护线待释放款项；门店关停结算与公司依法解散清算分别办理」）：平台财务按酒吧登记。merchant_id 须为酒吧商户，否则 400 VALIDATION_FAILED；closed_business_date 须为日期（如 2026-08-20），否则 400 VALIDATION_FAILED；该商户在关店最后营业日须有已生效的分红方案版本，否则 404 DIVIDEND_PLAN_NOT_FOUND（「该商户在 yyyy-MM-dd 没有已生效的分红方案」）；该酒吧已登记过返回 409 DIVIDEND_CLOSEOUT_EXISTS。登记后 status=open（待提交核实），款项见 listDividendCloseouts；此后 computeDividendStatements 对该商户按 min（期末日，关店最后营业日）取方案版本，关店后的期间不再分红。不因关店自动核销，不改应付与计算单。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。响应 data 为登记记录（字段同 listDividendCloseouts 元素）。第十八批 DW 段。由财务确认整店永久关停后登记。临时暂停和档案存档不触发关停。
       x-auth-context: staff-token
       x-permission: finance.dividend.manage
       x-data-scope: platform
@@ -49883,8 +49883,8 @@ paths:
       tags:
         - finance
       operationId: closeDividendCloseout
-      summary: 关停结算结案（核实通过且每条款项都已登记处理）
-      description: 第十八批 AQ 段第 243 条 243-R1（BSM:1787「相关款项须按核实结果处理并留痕后才能结案」）：只在核实通过（status=verified）后，否则 409 DIVIDEND_CLOSEOUT_NOT_VERIFIED；还有款项未登记处理返回 409 DIVIDEND_CLOSEOUT_ITEMS_PENDING（提示还有几条）；登记不存在 404 DIVIDEND_CLOSEOUT_NOT_FOUND。结案后 status=closed，记 closed_by、closed_at。请求体复用 DividendActionRequest，note 不读。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。响应 data 为登记记录（字段同 listDividendCloseouts 元素）。
+      summary: 关停结算结案（逐项登记、应付已清、留存已释放并付清）
+      description: 第十八批 AQ 段第 243 条 243-R1（BSM:1787「相关款项须按核实结果处理并留痕后才能结案」）：只在核实通过（status=verified）后，否则 409 DIVIDEND_CLOSEOUT_NOT_VERIFIED；还有款项未登记处理返回 409 DIVIDEND_CLOSEOUT_ITEMS_PENDING（提示还有几条）；登记不存在 404 DIVIDEND_CLOSEOUT_NOT_FOUND。结案后 status=closed，记 closed_by、closed_at。请求体复用 DividendActionRequest，note 不读。商户账号返回 403 PLATFORM_SCOPE_REQUIRED。响应 data 为登记记录（字段同 listDividendCloseouts 元素）。第十八批 DW 段。仍有正式分红单待核定、分红应付款未付清、保护线留存未释放或已释放未付清的，返回 409 DIVIDEND_CLOSEOUT_UNSETTLED。登记处理说明不能代替实际付款或释放。退租驳回后财务尚未复核的返回 409 DIVIDEND_EXIT_REVIEW_REQUIRED。
       x-auth-context: staff-token
       x-permission: finance.dividend.manage
       x-data-scope: platform
@@ -49897,6 +49897,51 @@ paths:
         - DIVIDEND_CLOSEOUT_NOT_FOUND
         - DIVIDEND_CLOSEOUT_NOT_VERIFIED
         - DIVIDEND_CLOSEOUT_ITEMS_PENDING
+        - DIVIDEND_CLOSEOUT_UNSETTLED
+        - DIVIDEND_EXIT_REVIEW_REQUIRED
+      requestBody:
+        $ref: "#/components/requestBodies/DividendActionRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+          description: 关停结算登记 ID。
+  /api/v1/finance/dividends/closeouts/{id}/exit-review:
+    post:
+      tags:
+        - finance
+      operationId: reviewDividendCloseoutExit
+      summary: 财务复核退租驳回后保留的关停单
+      description: 第十八批 DW 段第 627 条。退租驳回时，仅自动作废关联本次退出且未提交核实的自动登记。人工登记或已送核的关停单保留并提示财务复核。限平台财务在可管理范围内处理，idempotency_key 和 note（复核意见）必填。记录复核人、时间和意见，解除待复核标记，不改关停核实状态、应付或留存。无须复核或已处理返回 409 DIVIDEND_EXIT_REVIEW_NOT_REQUIRED。响应 data 同 listDividendCloseouts 单条。
+      x-auth-context: staff-token
+      x-permission: finance.dividend.manage
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: true
+      x-audit-event-success: dividend.closeout_exit_reviewed
+      x-audit-event-failure: dividend.closeout_exit_review_failed
+      x-failure-codes:
+        - DIVIDEND_CLOSEOUT_NOT_FOUND
+        - DIVIDEND_EXIT_REVIEW_NOT_REQUIRED
+        - CROSS_PROJECT_FORBIDDEN
+        - PLATFORM_SCOPE_REQUIRED
       requestBody:
         $ref: "#/components/requestBodies/DividendActionRequest"
       responses:

@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.50
+# P0 OpenAPI Operation 验收矩阵 V1.51
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1480 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1481 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1146,7 +1146,8 @@
 | finance | `POST` | `/api/v1/finance/dividends/closeouts` | `registerDividendCloseout` | 登记酒吧关停结算（关店最后营业日、原因必填，一家酒吧一条；不改商户状态、不动应付） | `DividendCloseoutRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.closeout_registered` | `dividend.closeout_register_failed` |
 | finance | `POST` | `/api/v1/finance/dividends/closeouts/{id}/submit` | `submitDividendCloseout` | 关停结算提交财务、法务核实（本次分红出单后逐条填法律性质与处理方式，进统一审批） | `DividendCloseoutSubmitRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.closeout_submitted` | `dividend.closeout_submit_failed` |
 | finance | `POST` | `/api/v1/finance/dividends/closeouts/{id}/items/{item_id}/handle` | `handleDividendCloseoutItem` | 按核实结果登记一条关停结算款项的处理（处理说明必填，每条一次） | `DividendCloseoutHandleRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.closeout_item_handled` | `dividend.closeout_item_handle_failed` |
-| finance | `POST` | `/api/v1/finance/dividends/closeouts/{id}/close` | `closeDividendCloseout` | 关停结算结案（核实通过且每条款项都已登记处理） | `DividendActionRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.closeout_closed` | `dividend.closeout_close_failed` |
+| finance | `POST` | `/api/v1/finance/dividends/closeouts/{id}/close` | `closeDividendCloseout` | 关停结算结案（逐项登记、应付已清、留存已释放并付清） | `DividendActionRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.closeout_closed` | `dividend.closeout_close_failed` |
+| finance | `POST` | `/api/v1/finance/dividends/closeouts/{id}/exit-review` | `reviewDividendCloseoutExit` | 财务复核退租驳回后保留的关停单 | `DividendActionRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.closeout_exit_reviewed` | `dividend.closeout_exit_review_failed` |
 | finance | `GET` | `/api/v1/finance/dividends/tax-rates` | `listDividendTaxRates` | 分红代扣个税税率版本列表（全平台统一，含待审批与已驳回） | `-` | `finance.dividend.view` | `staff-token` | `platform` | web | 否 | `dividend.tax_rates_listed` | `dividend.tax_rates_list_failed` |
 | finance | `POST` | `/api/v1/finance/dividends/tax-rates` | `submitDividendTaxRate` | 提交分红代扣个税税率新版本（全平台统一；存为草案并提交财务、税务、法务审核与最高确认，批准后自生效起始日期起用） | `DividendTaxRateRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.tax_rate_submitted` | `dividend.tax_rate_submit_failed` |
 | finance | `POST` | `/api/v1/finance/dividends/tax-rates/{id}/withdraw` | `withdrawDividendTaxRate` | 撤回审批中的分红代扣个税税率版本（提交人本人或最高权限；复核单一并撤掉） | `DividendTaxRateWithdrawRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.tax_rate_withdrawn` | `dividend.tax_rate_withdraw_failed` |

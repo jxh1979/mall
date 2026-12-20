@@ -1,4 +1,4 @@
-// 文件版本：V0.82
+// 文件版本：V0.83
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -885,6 +885,12 @@ export const FIELD_LABELS: Record<string, string> = {
   // 第十八批 AQ 段第 243 条 243-R1 酒吧关停结算（BSM:1787，同后端 FieldLabels.java）。
   closeout_id: "关停结算登记",
   closeout_items: "关停结算款项",
+  source_settlement_id: "原退租结算单",
+  exit_rejected_at: "退租驳回时间",
+  exit_review_required: "退租驳回待财务复核",
+  exit_reviewed_by: "退租驳回复核人",
+  exit_reviewed_at: "退租驳回复核时间",
+  exit_review_note: "退租驳回复核意见",
   closed_business_date: "关店最后营业日",
   legal_nature: "法律性质",
   handling: "处理方式",
@@ -3447,6 +3453,7 @@ export const VALUE_LABELS: Record<string, string> = {
   dividend_closeout_submitted: "关停结算已提交财务法务核实",
   dividend_closeout_item_handled: "关停结算款项处理已登记",
   dividend_closeout_closed: "关停结算已结案",
+  dividend_closeout_exit_reviewed: "退租驳回已完成财务复核",
   dividend_tax_rate_submitted: "分红代扣税率已提交审批",
   // 第十八批 DS 段第 710 条：审批中的分红代扣税率版本与主体税率版本撤回。
   dividend_tax_rate_withdrawn: "分红代扣税率版本已撤回",
