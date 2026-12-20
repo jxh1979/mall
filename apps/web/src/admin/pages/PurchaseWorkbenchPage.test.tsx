@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { PurchaseWorkbenchPage } from "./PurchaseWorkbenchPage";
@@ -22,7 +22,7 @@ function setup(config: { permissions?: string[]; detail?: Record<string, unknown
     else if (init?.method === "POST") {
       posts.push({ path, body: JSON.parse(String(init.body)) });
       if (!failed && config.failOnce && path.endsWith(config.failOnce)) { failed = true; throw new Error("网络暂不可用"); }
-      data = path.endsWith("/purchase-requests") ? { id: "pur_1" } : { id: "result_1" };
+      data = path.endsWith("/warehouse-locations/requests") ? { status: "pending_review", review_id: "rev_1" } : path.endsWith("/purchase-requests") ? { id: "pur_1" } : { id: "result_1" };
     } else if (path.endsWith("/purchase-workbench-options")) {
       if (config.optionsFail) return new Response(JSON.stringify({ code: "FORBIDDEN", message: "目录读取范围不足" }), { status: 403 });
       data = { projects: [{ id: "p_1", name: "长沙综合体" }], suppliers: [{ id: "supplier_1", supplier_name: "真实供应商" }], inventory_items: [{ id: "item_A_01", item_name: "瓶装饮品", unit: "瓶", status: "active" }], entities: [{ id: "entity_1", entity_name: "项目采购公司", project_id: "p_1" }], merchants: config.merchants ?? [], warehouses: [{ id: "wh_1", name: "中心仓", project_id: "p_1", status: "active" }], locations: [{ id: "actual_loc", warehouse_id: "wh_1" }, { id: "loc_9", warehouse_id: "wh_9" }], contracts: [actualContract] };
@@ -61,6 +61,20 @@ it("登记验收选接收仓库后，「实际库位编号」只列该仓库下�
   const values = Array.from((screen.getByLabelText("实际库位编号") as HTMLSelectElement).options, o => o.value);
   expect(values).toContain("actual_loc");
   expect(values).not.toContain("loc_9");
+});
+it("第 573 条：采购申请新库位不代替验收；同库已登记不能重复申请，断网重试保留编号", async () => {
+  const { posts } = setup({ failOnce: "/warehouse-locations/requests" });
+  await selectPurchase(); click("登记本次验收"); fill("接收仓库", "wh_1");
+  click("申请新库位"); fill("新库位编号", "actual_loc");
+  expect(screen.getByRole("button", { name: "提交库位审批" })).toBeDisabled();
+  fill("新库位编号", " C-3 "); click("提交库位审批");
+  await screen.findByRole("alert");
+  click("提交库位审批"); await screen.findByText(/库位申请已提交/);
+  expect(posts).toHaveLength(2);
+  expect(posts[0]!.path).toBe("/api/v1/inventory/warehouse-locations/requests");
+  expect(posts[1]!.body).toEqual(posts[0]!.body);
+  expect(posts[1]!.body).toMatchObject({ source_type: "purchase", source_id: "pur_1", warehouse_id: "wh_1", location_id: "C-3", idempotency_key: expect.any(String) });
+  expect(screen.getByLabelText("实际库位编号")).toHaveValue("");
 });
 it("验收数量不平或超过剩余量时不提交业务请求", async () => {
   const { posts } = setup(); await selectPurchase(); click("登记本次验收"); fillReceive("17"); await upload(); click("确认登记本次验收");

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -45,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 @AutoConfigureMockMvc
 class PurchaseInboundPayableJdbcIntegrationTests {
  @Autowired PurchaseWorkflowService workflow;
+ @Autowired InventoryService inventoryService;
  @Autowired InventoryController inventoryController;
  @Autowired PurchasePrepaymentService prepayments;
  @Autowired PurchaseRequestService purchases;
@@ -183,6 +184,25 @@ class PurchaseInboundPayableJdbcIntegrationTests {
   assertThatThrownBy(()->receive(purchase,10,10,0,100L))
    .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("PURCHASE_WORKFLOW_INVALID"));
   assertThat(number("SELECT count(*) FROM purchase_receipts WHERE purchase_id=?",purchase)).isZero();
+ }
+
+ @Test void unregisteredShelfBecomesPermanentOnApprovalButReceiptsStillRequireConfirmation() throws Exception {
+  String purchase=ordered("credit_term","each_receipt",30,15), shelf="new_"+suffix;
+  String body="""
+   {"idempotency_key":"%s","source_type":"purchase","source_id":"%s","warehouse_id":"%s","location_id":"%s"}
+   """.formatted(key(),purchase,warehouse,shelf);
+  var result=postJson("/api/v1/inventory/warehouse-locations/requests",body).andExpect(status().isOk())
+   .andExpect(jsonPath("$.data.status").value("pending_review")).andReturn().getResponse();
+  String review=com.jayway.jsonpath.JsonPath.read(result.getContentAsString(),"$.data.review_id");
+  assertThat(number("SELECT count(*) FROM warehouse_locations WHERE id=?",shelf)).isZero();
+  approve(review,manager);act(requestor);
+  assertThat(string("SELECT warehouse_id FROM warehouse_locations WHERE id=?",shelf)).isEqualTo(warehouse);
+  assertThat(number("SELECT count(*) FROM purchase_receipts WHERE purchase_id=?",purchase)).isZero();
+  var first=new PurchaseRequestReceiveRequest(key(),shelf,warehouse,proof(purchase),"十箱到货",1500L,10,10,0,Instant.now());
+  purchases.receive(purchase,first);purchases.receive(purchase,first);
+  purchases.receive(purchase,new PurchaseRequestReceiveRequest(key(),shelf,warehouse,proof(purchase),"另五箱到货",1500L,5,5,0,Instant.now()));
+  assertThat(number("SELECT quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",item,shelf)).isEqualTo(15);
+  assertThat(number("SELECT count(*) FROM purchase_receipts WHERE purchase_id=?",purchase)).isEqualTo(2);
  }
 
  /** 第十八批 M 段第 119 条 119-R1（BSM:1936「……库房、库位……都要先在基础管理中定义清楚。」）：验收只收接收仓库下已建档的库位——未建档、或建在别的库房下的库位都拦住，不入库。 */
@@ -738,6 +758,69 @@ class PurchaseInboundPayableJdbcIntegrationTests {
   assertThat(number("SELECT amount_cent FROM ar_ap_items WHERE id=?",current)).isEqualTo(800);
   act(finance);confirmedPay(current,payment(key(),400L));
   assertThat(number("SELECT sum(p.amount_cent) FROM ar_ap_payments p JOIN ar_ap_items a ON a.id=p.ar_ap_item_id WHERE a.source_type='purchase_prepayment' AND a.source_id=?",purchase)).isEqualTo(800);
+ }
+
+ @Test void movedReceiptCanBeReturnedFromItsActualShelvesWithoutChangingThePurchaseCost(){
+  String purchase=ordered("credit_term","each_receipt",30,10); receive(purchase,10,10,0,100L);
+  String b="shelf_b_"+suffix,c="shelf_c_"+suffix;
+  jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?),(?,?)",b,warehouse,c,warehouse);
+  moveStock(location,b,8);
+  moveStock(b,c,5);
+  String ret=approvedReturn(purchase,9,120L);
+  var request=new PurchaseWorkflowRequests.Handover(key(),Instant.now(),List.of(upload("purchase_return",ret)));
+  workflow.handover(ret,request);
+  workflow.handover(ret,request);
+  assertThat(number("SELECT actual_cost_cent FROM purchase_returns WHERE id=?",ret)).isEqualTo(900);
+  assertThat(number("SELECT cost_difference_cent FROM purchase_returns WHERE id=?",ret)).isEqualTo(180);
+  assertThat(number("SELECT SUM(quantity) FROM inventory_stock_batches WHERE item_id=?",item)).isEqualTo(1);
+  assertThat(number("SELECT SUM(available_quantity) FROM inventory_stock_balances WHERE item_id=?",item)).isEqualTo(1);
+  assertThat(number("SELECT count(*) FROM inventory_stock_movements WHERE business_type='purchase_return' AND business_id=?",ret)).isEqualTo(3);
+  for(String loc:List.of(location,b,c)){
+   long left=number("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",item,loc);
+   assertThat(number("SELECT SUM(quantity) FROM inventory_stock_batches WHERE item_id=? AND location_id=?",item,loc)).isEqualTo(left);
+   long before=loc.equals(location)?2:loc.equals(b)?3:5;
+   assertThat(number("SELECT quantity FROM inventory_stock_movements WHERE business_type='purchase_return' AND business_id=? AND source_location_id=?",ret,loc)).isEqualTo(before-left);
+  }
+ }
+
+ @Test void movedAndConsumedReceiptCannotBeReplacedByAnotherBatchWithSameNumber(){
+  String purchase=ordered("credit_term","each_receipt",30,4); receive(purchase,4,4,0,100L);
+  String b="shelf_b_"+suffix;
+  jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?)",b,warehouse);
+  moveStock(location,b,4);
+  inventoryService.createStockMovement(new com.complex.platform.inventory.dto.StockMovementRequest(
+    key(),"领用",List.of(),b,null,List.of(Map.of("item_id",item,"quantity",2)),null));
+  jdbc.update("""
+    INSERT INTO inventory_stock_batches(id,item_id,location_id,batch_no,supplier_id,quantity,status,created_at,updated_at,merchant_id,project_id)
+    SELECT ?,item_id,location_id,id,supplier_id,2,'active',now(),now(),merchant_id,project_id FROM purchase_receipts WHERE purchase_id=?
+    ""","other_"+suffix,purchase);
+  jdbc.update("UPDATE inventory_stock_balances SET quantity=quantity+2,available_quantity=available_quantity+2 WHERE item_id=? AND location_id=?",item,location);
+  String ret=approvedReturn(purchase,3,100L);
+  var request=new PurchaseWorkflowRequests.Handover(key(),Instant.now(),List.of(upload("purchase_return",ret)));
+  assertThatThrownBy(()->workflow.handover(ret,request)).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getMessage()).contains("原入库批次"));
+  assertThat(number("SELECT quantity FROM inventory_stock_batches WHERE id=?","other_"+suffix)).isEqualTo(2);
+  assertThat(number("SELECT SUM(available_quantity) FROM inventory_stock_balances WHERE item_id=?",item)).isEqualTo(4);
+  assertThat(number("SELECT count(*) FROM inventory_stock_movements WHERE business_type='purchase_return' AND business_id=?",ret)).isZero();
+ }
+
+ @Test void returnFromMovedBatchHonoursItsCurrentWarehouseStocktake(){
+  String purchase=ordered("credit_term","each_receipt",30,4); receive(purchase,4,4,0,100L);
+  String wh="wh_b_"+suffix,b="shelf_b_"+suffix;
+  jdbc.update("INSERT INTO warehouses(id,project_id,warehouse_type,name,status,merchant_id) VALUES(?,?,'main','备用仓','active',?)",wh,project,merchant);
+  jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?)",b,wh);
+  moveStock(location,b,4);
+  String ret=approvedReturn(purchase,2,100L);
+  jdbc.update("INSERT INTO stocktake(id,stocktake_no,warehouse_id,merchant_id,business_date,status) VALUES(?,?,?,?,current_date,'counting')","stk_"+suffix,"no_"+suffix,wh,merchant);
+  var request=new PurchaseWorkflowRequests.Handover(key(),Instant.now(),List.of(upload("purchase_return",ret)));
+  assertThatThrownBy(()->workflow.handover(ret,request)).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED"));
+  assertThat(number("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",item,b)).isEqualTo(4);
+ }
+
+ void moveStock(String from,String to,int qty){
+  jdbc.update("INSERT INTO role_permissions(role_id,permission_code) VALUES(?,'inventory.stock.move') ON CONFLICT DO NOTHING",role);
+  act(requestor);
+  inventoryService.transferStockMovement(new com.complex.platform.inventory.dto.StockMovementRequest(
+    key(),"同店移库",List.of(),from,to,List.of(Map.of("item_id",item,"quantity",qty)),null));
  }
 
  @Test void returnHandoverWithoutCostPermissionKeepsRealCostButMasksResponse(){

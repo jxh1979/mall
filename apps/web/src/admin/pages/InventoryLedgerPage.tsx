@@ -1,12 +1,13 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import React from "react";
+import { ReceiptDestination } from "./ReceiptLocation";
 import { InventoryQuarantinePanel } from "./InventoryQuarantinePanel";
 import { InventoryWarehousePanel } from "./InventoryWarehousePanel";
 import { InventoryDamageReportModal } from "./InventoryDamageReportModal";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { formatBusinessStatus } from "../i18n/statusLabels";
-import { formatLocation, KNOWN_LOCATIONS } from "../i18n/locationLabels";
+import { formatLocation } from "../i18n/locationLabels";
 import { KEY_VALUE_LABELS } from "../i18n/fieldLabels";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
 import { FormModal } from "../components/FormModal";
@@ -156,6 +157,7 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
   const { selectedId: selectedItemId, setSelectedId: setSelectedItemId, selected: selectedItem } = useSelectedRow(items);
   const [fromLocation, setFromLocation] = React.useState("");
   const [toLocation, setToLocation] = React.useState("");
+  const [targetWarehouse, setTargetWarehouse] = React.useState("");
   const [quantity, setQuantity] = React.useState("1");
   const [traceCode, setTraceCode] = React.useState("");
   const [operatorNote, setOperatorNote] = React.useState("");
@@ -262,6 +264,10 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
       setFormError(TEXT.noItem);
       return;
     }
+    if (targetWarehouse.trim() && !toLocation.trim()) {
+      setFormError("选择调拨接收仓库后，请填写入库位置。");
+      return;
+    }
     if (!fromLocation.trim()) {
       setFormError(TEXT.fromLocationRequired);
       return;
@@ -275,7 +281,7 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
       idempotency_key: `admin-stock-movement-${selectedItem.id}-${movementQuantity}`,
       ...(operatorNote.trim() ? { operator_note: operatorNote } : {}),
       from_location_id: fromLocation,
-      ...(toLocation.trim() ? { to_location_id: toLocation } : {}),
+      ...(toLocation.trim() ? { to_location_id: toLocation.trim(), ...(targetWarehouse.trim() ? { warehouse_id: targetWarehouse.trim() } : {}) } : {}),
       items: [{ item_id: selectedItem.id, quantity: movementQuantity, unit: selectedItem.unit ?? "unit" }],
       ...(traceCode.trim() ? { trace_code: traceCode } : {}),
     };
@@ -415,12 +421,21 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
     });
   }
 
+  function balanceItem(row: StockBalanceRow) {
+    const item = items.find((it) => it.id === row.itemId);
+    return item?.itemName || item?.itemCode || row.itemId || "-";
+  }
+
+  function balanceLocation(row: StockBalanceRow) {
+    return row.locationName || formatLocation(row.locationType ?? row.locationId);
+  }
+
   function openBalanceDetail(row: StockBalanceRow) {
     setDetail({
-      title: `${TEXT.balances} · ${row.itemId ?? row.id}`,
+      title: `${TEXT.balances} · ${balanceItem(row)}`,
       fields: [
-        { label: TEXT.itemId, value: row.itemId ?? "-" },
-        { label: TEXT.location, value: formatLocation(row.locationType ?? row.locationId) },
+        { label: TEXT.itemId, value: balanceItem(row) },
+        { label: TEXT.location, value: balanceLocation(row) },
         { label: TEXT.quantity, value: row.quantity ?? "-" },
         { label: TEXT.openedVolume, value: row.openedVolumeMl ?? "-" },
         { label: TEXT.status, value: formatBusinessStatus(row.status ?? "normal") },
@@ -450,7 +465,8 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
   const merchantOnlyReason = !user.merchantId && user.accountType !== "platform_admin" ? "暂只能由商户账号办理" : "";
   // 18CX 推出项 §2-5（规矩 36；BSM:892、ENUM:111「置灰……不隐藏」）：没有物料、或选中物料各库位都没有可用库存时，
   // 登记库存移动、登记报损变灰并写明原因。
-  const blockedReason = merchantOnlyReason || (!selectedItem ? TEXT.noItem : balances.some((row) => row.itemId === selectedItem.id && asNumber(row.availableQuantity) > 0) ? "" : TEXT.noStock);
+  const selectedBalances = balances.filter((row) => row.itemId === selectedItem?.id);
+  const blockedReason = merchantOnlyReason || (!selectedItem ? TEXT.noItem : selectedBalances.some((row) => asNumber(row.availableQuantity) > 0) ? "" : TEXT.noStock);
   // 第十八批 DF 段 463-R6 J463-31（判-3②；裁决 77；全表 #231「结存照常，汇总与统计只算时段内」）：外部人员账号的出库成本与吧台消耗统计写明。
   const windowNote = user.accountType === "outsourced_vendor" ? "外部人员账号划了数据时段的，这里只统计时段内的数据" : null;
 
@@ -478,14 +494,19 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
           const q = Number(quantity);
           if (!selectedItem) return TEXT.noItem;
           if (!fromLocation.trim()) return TEXT.fromLocationRequired;
+          if (targetWarehouse.trim() && !toLocation.trim()) return "选择调拨接收仓库后，请填写入库位置。";
           return !Number.isFinite(q) || q <= 0 ? TEXT.quantityInvalid : null;
         }}
         onClose={() => setCreateOpen(false)}
         onSubmit={() => void submitMovement()}
       >
-        <label>{TEXT.fromLocation}<input list="inventory-location-options" data-testid="inventory-movement-from" value={fromLocation} onChange={(event) => setFromLocation(event.target.value)} /></label>
-        <label>{TEXT.toLocation}<input data-testid="inventory-movement-to" value={toLocation} onChange={(event) => setToLocation(event.target.value)} /></label>
-        <datalist id="inventory-location-options">{KNOWN_LOCATIONS.map((loc) => <option key={loc.code} value={loc.code}>{loc.name}</option>)}</datalist>
+        <label>{TEXT.fromLocation}<input list="inventory-location-options" data-testid="inventory-movement-from" value={fromLocation} onChange={(event) => { setFromLocation(event.target.value); setTargetWarehouse(""); setToLocation(""); }} /></label>
+        <ReceiptDestination api={api} sourceType="movement" sourceId={selectedItem?.id ?? ""} fromLocation={fromLocation.trim()}
+          warehouse={targetWarehouse} setWarehouse={setTargetWarehouse} location={toLocation} setLocation={setToLocation} testPrefix="inventory-movement" />
+        <datalist id="inventory-location-options">
+          {selectedBalances.filter((row) => row.locationId && asNumber(row.availableQuantity) > 0).map((row) =>
+            <option key={row.id} value={row.locationId}>{balanceLocation(row)}</option>)}
+        </datalist>
         <label>{TEXT.quantity}<input data-testid="inventory-movement-quantity" type="number" min="1" value={quantity} onChange={(event) => setQuantity(event.target.value)} /></label>
         <label>{TEXT.traceCode}<input data-testid="inventory-movement-trace" value={traceCode} onChange={(event) => setTraceCode(event.target.value)} /></label>
         <label>{TEXT.note}<input data-testid="inventory-movement-note" value={operatorNote} onChange={(event) => setOperatorNote(event.target.value)} /></label>
@@ -494,7 +515,7 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
         api={api}
         open={damageOpen}
         item={selectedItem ?? null}
-        balances={balances.filter((row) => row.itemId === selectedItem?.id)}
+        balances={selectedBalances}
         onClose={() => setDamageOpen(false)}
         onDone={async (requestBody, result) => {
           setActionResult({ action: "inventory_damage_reported", requestBody, result });
@@ -600,7 +621,7 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
       <AdminDataState loading={false} error={null} empty={balances.length === 0}><div className="admin-table-scroll">
         <table className="admin-table" data-testid="inventory-ledger-balances-table">
           <thead><tr><th>{TEXT.itemId}</th><th>{TEXT.location}</th><th>{TEXT.quantity}</th><th>{TEXT.status}</th><th>详情</th></tr></thead>
-          <tbody>{pagedBalances.pageRows.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`inventory-balance-row-${row.id}`} onClick={() => openBalanceDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openBalanceDetail(row); } }}><td>{row.itemId ?? "-"}</td><td title={row.locationType ?? row.locationId ?? ""}>{formatLocation(row.locationType ?? row.locationId)}</td><td>{row.quantity ?? "-"}</td><td>{formatBusinessStatus(row.status ?? "normal")}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看库存余额详情" onClick={(event) => { event.stopPropagation(); openBalanceDetail(row); }}>查看详情</button></td></tr>)}</tbody>
+          <tbody>{pagedBalances.pageRows.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`inventory-balance-row-${row.id}`} onClick={() => openBalanceDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openBalanceDetail(row); } }}><td>{balanceItem(row)}</td><td>{balanceLocation(row)}</td><td>{row.quantity ?? "-"}</td><td>{formatBusinessStatus(row.status ?? "normal")}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看库存余额详情" onClick={(event) => { event.stopPropagation(); openBalanceDetail(row); }}>查看详情</button></td></tr>)}</tbody>
         </table>
         <TablePager testid="inventory-balances-pager" page={pagedBalances.page} pageCount={pagedBalances.pageCount} total={pagedBalances.total} onPrev={pagedBalances.prev} onNext={pagedBalances.next} />
       </div></AdminDataState>

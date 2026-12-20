@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -286,6 +286,32 @@ class InventoryTransferRequisitionJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.message").value("仓库未填写"));
         assertThat(orderStatus(id)).isEqualTo("pending_receipt");
+    }
+
+    @Test
+    void bothSupplyAndPurchaseUseApprovedShelvesOnlyAtReceipt() throws Exception {
+        String supply = createSupply(2, 1000L, List.of());
+        walkToPendingReceipt(supply);
+        String buy = lentPurchase();
+        call(otherStore, buy, "ship", null).andExpect(status().isOk());
+        for (String order : List.of(supply, buy)) {
+            String shelf = (order.equals(supply) ? "supply_" : "buy_") + suffix;
+            String body = """
+                    {"idempotency_key":"%s","source_type":"transfer","source_id":"%s","warehouse_id":"%s","location_id":"%s"}
+                    """.formatted(key(), order, warehouse, shelf);
+            var response = mockMvc.perform(post("/api/v1/inventory/warehouse-locations/requests").with(store)
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("pending_review")).andReturn().getResponse();
+            decide(JsonPath.read(response.getContentAsString(), "$.data.review_id"), "approved");
+            assertThat(count("SELECT count(*) FROM warehouse_locations WHERE id=? AND warehouse_id=?", shelf, warehouse)).isOne();
+            assertThat(count("SELECT count(*) FROM inventory_stock_balances WHERE location_id=?", shelf)).isZero();
+            mockMvc.perform(get("/api/v1/inventory/warehouse-locations/receipt-options").with(store)
+                            .param("source_type", "transfer").param("source_id", order))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.locations[?(@.id == '" + shelf + "')]").isNotEmpty());
+            String receipt = order.equals(supply) ? receiptBody(line(order, 2, 2, 0, List.of())) : purchaseReceipt(order, item, warehouse);
+            call(store, order, "receive", receipt.replace(location, shelf)).andExpect(status().isOk());
+            assertThat(count("SELECT count(*) FROM inventory_stock_balances WHERE item_id=? AND location_id=?", item, shelf)).isOne();
+        }
     }
 
     /**

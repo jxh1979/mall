@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -359,15 +359,17 @@ final class InventoryStockMovementService {
         WarehouseRecord target = null;
         if (decreaseSource) {
             requireText(sourceLocationId, "from_location_id");
-            // 第十八批 CX 段推出项 §2-3（供应链 PRD §6 盘点与差异「建盘点单后该库房入库、出库、调拨等库存变动冻结」；119-R1 库位归库房）：
-            // 只有调拨（increaseTarget，仅 transferStockMovement）的出库位按所属库房判；登记出库与各类消耗照旧只认所填编号。
-            requireNoActiveStocktake(increaseTarget ? warehouseOf(sourceLocationId).map(WarehouseRecord::id).orElse(sourceLocationId) : sourceLocationId);
+            requireNoActiveStocktake(sourceLocationId);
         }
         if (increaseTarget) {
             requireText(targetLocationId, "to_location_id");
             // 第十八批 CX 段推出项 §2-1（改-11「库位没建档先卡住」；119-R1 采购验收只收已建档库位）：入库位置须为已建档库位或库房本身。
             target = warehouseOf(targetLocationId).orElseThrow(() -> ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID",
-                    "入库位置须为已建档的库位或库房，请先在库存台账「库房」区块建库位"));
+                    "入库位置须为已建档的库位或库房，未建档请先选择接收库房并申请登记库位"));
+            if (!"active".equals(target.status()) || (trimToNull(actual.warehouseId()) != null
+                    && !target.id().equals(actual.warehouseId().trim()))) {
+                throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID", "入库位置须在所选的在用接收库房内");
+            }
             requireNoActiveStocktake(target.id());
         }
         String merchantId = authorizationService.currentMerchantScope().orElse(null);
@@ -385,6 +387,22 @@ final class InventoryStockMovementService {
                 throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID",
                         "入库位置是其他商户或平台的库位；跨主体调货请在「跨主体调拨与借调」建流转单");
             }
+            if (target != null) {
+                String sourceProject = repository.findStockBalanceProjectId(itemId, sourceLocationId).orElse(null);
+                if ((sourceProject != null && !sourceProject.equals(target.projectId()))
+                        || (sourceProject == null && trimToNull(actual.warehouseId()) != null)) {
+                    throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID", "调拨出库与接收库房须属于同一项目");
+                }
+                if (!authorizationService.projectReach(authorizationService.currentActor(), "inventory.stock.move").covers(target.projectId())) {
+                    throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "不能在未授权项目内调拨");
+                }
+                var existing = repository.findStockBalance(itemId, targetLocationId);
+                if (existing.isPresent() && (!java.util.Objects.equals(existing.get().merchantId(), target.merchantId())
+                        || existing.get().warehouseId() != null && !target.id().equals(existing.get().warehouseId())
+                        || !java.util.Objects.equals(target.projectId(), repository.findStockBalanceProjectId(itemId, targetLocationId).orElse(target.projectId())))) {
+                    throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID", "库位已有库存属于其他仓库、项目或货权");
+                }
+            }
             int quantity = requirePositiveItemQuantity(item, "quantity");
             if (savedBottleDisposal) {
                 last = requestSavedBottleStockDisposal(actual, movementType, itemId, sourceLocationId, quantity, merchantId);
@@ -392,7 +410,7 @@ final class InventoryStockMovementService {
             }
             if (decreaseSource) {
                 decreaseBalance(itemId, sourceLocationId, quantity);
-                consumeBatchesFefo(itemId, sourceLocationId, quantity);
+                consumeBatchesFefo(itemId, sourceLocationId, quantity, target, targetLocationId);
             }
             if (increaseTarget) {
                 // 第十八批 CX 段第 431 条 431-R1 复核（BSM「管理库房和库位……」；第十八批 M 段 119-R1 库位归库房）：入库位余额行挂所属库房，否则采购验收、调拨入库按库房校验即拒、
@@ -511,7 +529,7 @@ final class InventoryStockMovementService {
     }
 
     // 库位所属库房：已建档库位取其所属库房；编号本身就是库房时取该库房；两者都不是返回空。
-    // ponytail: 全表扫 warehouse_locations，每次调拨扫两次；库位上千时再给仓储加按编号取库位的方法（JdbcInventoryRepository 已超 1500 行，本段不加）。
+    // ponytail: 全表扫 warehouse_locations；库位上千时再给仓储加按编号取库位的方法（JdbcInventoryRepository 已超 1500 行，本段不加）。
     private java.util.Optional<WarehouseRecord> warehouseOf(String locationId) {
         return repository.findWarehouseById(repository.listWarehouseLocations().stream().filter(l -> l.id().equals(locationId))
                 .map(WarehouseLocationRecord::warehouseId).findFirst().orElse(locationId));
@@ -581,6 +599,10 @@ final class InventoryStockMovementService {
     // 2e：出库 FEFO 逐批扣减批次 quantity（先到期先出，涵盖 FIFO）。balance 已权威原子扣减，批次为追溯层；
     // 历史库存无对应批次（过渡期）时 remaining>0 不阻断出库（balance 是权威，批次缺口仅影响追溯完整性）。
     private void consumeBatchesFefo(String itemId, String locationId, int quantity) {
+        consumeBatchesFefo(itemId, locationId, quantity, null, null);
+    }
+
+    private void consumeBatchesFefo(String itemId, String locationId, int quantity, WarehouseRecord target, String targetLocationId) {
         int remaining = quantity;
         // 有界重试：每轮按 FEFO 重取活跃批次逐批 CAS 扣减；某批 CAS 失败（并发被改）则下一轮重取最新值再扣，
         // 避免并发下"扣一遍就放弃"导致批次少扣、与 balance 漂移。本轮无任何成功扣减（无可消费批次）即停。
@@ -592,6 +614,13 @@ final class InventoryStockMovementService {
                 }
                 int take = Math.min(remaining, batch.quantity());
                 if (take > 0 && repository.atomicDecreaseBatchQuantity(batch.id(), take) > 0) {
+                    if (target != null) {
+                        // 同店移库保留最初入库批次和到货顺序，拆分后再移库也能按原验收单退供。
+                        repository.saveStockBatch(new InventoryStockBatchRecord(
+                                "moved_" + java.util.UUID.randomUUID(), itemId, targetLocationId, batch.batchNo(), batch.supplierId(),
+                                take, batch.expireAt(), "active", batch.evidenceAttachmentIds(), batch.createdAt(), Instant.now(),
+                                target.merchantId(), batch.originBatchId() == null ? batch.id() : batch.originBatchId()), target.projectId());
+                    }
                     remaining -= take;
                     progressed = true;
                 }
@@ -605,8 +634,6 @@ final class InventoryStockMovementService {
     }
 
     // 2e 盘点冻结：库房存在未关闭盘点单（counting/reviewing）时该库房出入库冻结，避免盘点期间库存变动致差异基线失真。
-    // 参数为出入库 location/warehouse 标识；调拨两侧由 createMovement 先换成所属库房再传；其余仍按所填编号——库房级库存 location 即 warehouse_id，
-    // 子库位、消费点不命中库房盘点。
     private void requireNoActiveStocktake(String warehouseOrLocationId) {
         if (warehouseOrLocationId != null && repository.hasActiveStocktakeForWarehouse(warehouseOrLocationId)) {
             throw ApiException.conflict("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED",

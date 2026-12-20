@@ -1,5 +1,6 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
+import { RegisterReceiptLocation } from "./ReceiptLocation";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { PermissionButton } from "../security/Can";
 import { hasPermissions } from "../security/PermissionGate";
@@ -258,7 +259,7 @@ export function PurchaseWorkbenchPage({ api, user, effectivePermissions, setActi
       {action === "purchase-create" && <>{select("supplyContractId", "已批准供货合同", usableContracts.map(c => ({ id: c.id, label: `${c.contractNo}／${supplierName(c.supplierId)}` })), () => set("itemId", ""))}{selectedContract && <p>供应商：{supplierName(selectedContract.supplierId)}；合同有效期 {selectedContract.validFrom} 至 {selectedContract.validTo}</p>}{select("itemId", "采购商品", options.inventoryItems.filter(i => selectedContract?.purchasableScope.includes(i.id)).map(i => ({ id: i.id, label: itemName(i.id) })))}{input("quantity", "采购数量", "number")}{input("expectedArrivalDate", "预计到货日", "date")}<p>一份采购申请只包含一个商品；其他商品分别建单。</p></>}
       {action === "approve" && <>{input("reason", "申请依据")}{approvalFields()}</>}
       {(action === "order" || action === "arrive") && input("reason", "实际进度说明")}
-      {action === "receive" && <>{input("arrivedQuantity", "本次实到数量", "number")}{input("acceptedQuantity", "本次合格接收数量", "number")}{input("rejectedQuantity", "本次拒收数量", "number")}{input("unitCostCent", "实际到货单价（分）", "number")}{select("warehouseId", "接收仓库", choices(activeWarehouses), () => set("locationId", ""))}{select("locationId", "实际库位编号", options.locations.filter(l => l.warehouseId === form.warehouseId).map(l => ({ id: l.id, label: l.id })))}{input("receivedAt", "实际验收时间（当前设备时区）", "datetime-local")}{input("reason", "验收说明")}<p>只有合格接收部分进入可用库存；拒收及未交数量继续保留为未完成余量。</p></>}
+      {action === "receive" && <>{input("arrivedQuantity", "本次实到数量", "number")}{input("acceptedQuantity", "本次合格接收数量", "number")}{input("rejectedQuantity", "本次拒收数量", "number")}{input("unitCostCent", "实际到货单价（分）", "number")}{select("warehouseId", "接收仓库", choices(activeWarehouses), () => set("locationId", ""))}{select("locationId", "实际库位编号", options.locations.filter(l => l.warehouseId === form.warehouseId).map(l => ({ id: l.id, label: l.id })))}{detail && <RegisterReceiptLocation key={form.warehouseId} api={api} sourceType="purchase" sourceId={detail.purchase.id} warehouse={form.warehouseId ?? ""} locations={options.locations} refresh={() => void load()} />}{input("receivedAt", "实际验收时间（当前设备时区）", "datetime-local")}{input("reason", "验收说明")}<p>只有合格接收部分进入可用库存；拒收及未交数量继续保留为未完成余量。</p></>}
       {action === "resolution" && <>{enumSelect("resolutionType", "余量处理方式", { replenishment: "跟进补货", terminate: "提交终止审批" })}{input("quantity", "余量处理数量", "number")}{input("reason", "处理依据")}{form.resolutionType === "replenishment" ? input("expectedArrivalDate", "补货预计到货日", "date") : approvalFields()}</>}
       {action === "sale" && <>{receiptSelect()}{input("quantity", "实际售出数量", "number")}{input("saleBasis", "合同售出确认依据")}{input("sourceReference", "实际售出原始单据编号")}{input("soldAt", "实际售出时间（当前设备时区）", "datetime-local")}<p>本次只记录事实，另由具备采购复核及财务权限的不同人员确认后形成应付。</p></>}
       {action === "sale-confirm" && <>{enumSelect("decision", "售出复核结果", { confirmed: "确认实际售出", rejected: "驳回" })}{input("reason", "复核依据")}</>}

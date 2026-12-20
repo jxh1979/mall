@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.86
+文档版本：V1.87
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19592,3 +19592,9 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 - 依据为 PGM:494、528、580、583、657、658、659、665，BSM:1464 和上述答复。涉及页面 ADM-GOV-002、ADM-ACC-003、ADM-ACC-004、ADM-GOV-006。回归入口包括 OrgHierarchyServiceTests、MerchantOwnerProdHttpTests、NoSuperiorApprovalProdHttpTests、TicketSafetyExceptionJdbcIntegrationTests、OrgHierarchyPage.test.tsx、OrganizationMerchantPage.test.tsx、AccessGovernanceGrantRequest.guidedcreate.test.tsx。本段不改业务 HTML。
 - 主干 #684 调整后的 PGM:528、BSM:833、ENUM:86。商户老板不办理一线柜台充值，系统在新入账和新的柜台撤销申请前拦截并说明原因。已发生的错充如需退款按正常退卡流程办理。保留办理记录、同一请求重放及原待审申请，线上充值、其他线下收款和正常退卡不受影响。涉及 counterTopupStoredValue、getStoredValueCounterTopupRules、listMyStoredValueCounterTopups、requestStoredValueCounterTopupReversal 及 confirmOfflinePayment 的储值分支。
 - 18DX 合并前变基（2026-12-20）：本段自 1ccb95431 变基到 origin/main cb0845ef；合并时 OpenAPI 共 1482 个操作（主干 1481）、info.version V1.52、决策台账 V1.86，Flyway 最新 V868（共 669 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+
+18DY 落地位置补记（2026-12-20）第 478、569、573、576、577、578、789 条。
+- 第 573 条。改-11、BSM:1933、1937、2020。操作员确认“今天审批时顺便把 C 架登记为正式库位。明天直接选 C 架收货”。采购、要货、借用买断和普通调拨通过 WarehouseLocationApprovalService 走更高层级复核，V870 记录业务来源与审批。批准后登记一次，原单收货仍由经办人确认。
+- 第 569、576、789 条。V869 沿调拨保留原始采购批次，退供按可用库存追溯。盘点冻结按库房与所属库位共同判断，复核时重新核实。WarehouseService 按项目和商户校验库位管理与重放。
+- 第 478、577、578 条。InventoryLedgerPage 按当前物料与可用量提示出库位置，台账主表与详情显示物料、库房名称。第 478 条真实 AdminApi 请求已按独立操作区分提交编号，保留原实现并补回归。
+- 18DY 合并前变基（2026-12-20）：本段自 1ccb95431 变基到 origin/main b426efd8；合并时 OpenAPI 共 1484 个操作（主干 1482）、info.version V1.53、决策台账 V1.87，Flyway 最新 V870（共 671 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

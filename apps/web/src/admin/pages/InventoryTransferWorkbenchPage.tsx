@@ -1,5 +1,6 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import React from "react";
+import { ReceiptDestination } from "./ReceiptLocation";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { formatBusinessStatus } from "../i18n/statusLabels";
@@ -1318,16 +1319,9 @@ export function InventoryTransferWorkbenchPage({
         >
           {isLendingPurchase(selected) ? (
             <>
-              <label>收货仓库（本商户在用仓库）
-                {storeWarehouses.length > 0 ? (
-                  <select data-testid="inventory-transfer-receive-warehouse" value={receiptWarehouse} onChange={(event) => setReceiptWarehouse(event.target.value)}>
-                    {storeWarehouses.map((row) => <option key={row.id} value={row.id}>{row.name ?? row.id}</option>)}
-                  </select>
-                ) : (
-                  <input data-testid="inventory-transfer-receive-warehouse" placeholder="本商户仓库编号" value={receiptWarehouse} onChange={(event) => setReceiptWarehouse(event.target.value)} />
-                )}
-              </label>
-              <label>收货库位<input data-testid="inventory-transfer-receive-location" value={receiptLocation} onChange={(event) => setReceiptLocation(event.target.value)} /></label>
+              <ReceiptDestination api={api} sourceType="transfer" sourceId={selected?.id ?? ""} fallback={storeWarehouses}
+                warehouse={receiptWarehouse} setWarehouse={setReceiptWarehouse} location={receiptLocation}
+                setLocation={setReceiptLocation} testPrefix="inventory-transfer-receive" />
               {(selected?.lines ?? []).map((line) => (
                 <label key={line.id}>{itemName(line.itemId)} × {line.quantity ?? 0} 入本商户物品
                   <select data-testid={`inventory-transfer-receive-item-${line.id}`} value={purchaseItems[line.id] ?? ""} onChange={(event) => setPurchaseItems((current) => ({ ...current, [line.id]: event.target.value }))}>
@@ -1356,16 +1350,9 @@ export function InventoryTransferWorkbenchPage({
           onClose={() => setReceiptOpen(false)}
           onSubmit={submitReceipt}
         >
-          <label>收货仓库
-            {storeWarehouses.length > 0 ? (
-              <select data-testid="inventory-transfer-receipt-warehouse" value={receiptWarehouse} onChange={(event) => setReceiptWarehouse(event.target.value)}>
-                {storeWarehouses.map((row) => <option key={row.id} value={row.id}>{row.name ?? row.id}</option>)}
-              </select>
-            ) : (
-              <input data-testid="inventory-transfer-receipt-warehouse" placeholder="本门店仓库编号" value={receiptWarehouse} onChange={(event) => setReceiptWarehouse(event.target.value)} />
-            )}
-          </label>
-          <label>收货库位<input data-testid="inventory-transfer-receipt-location" value={receiptLocation} onChange={(event) => setReceiptLocation(event.target.value)} /></label>
+          <ReceiptDestination api={api} sourceType="transfer" sourceId={selected?.id ?? ""} fallback={storeWarehouses}
+            warehouse={receiptWarehouse} setWarehouse={setReceiptWarehouse} location={receiptLocation}
+            setLocation={setReceiptLocation} testPrefix="inventory-transfer-receipt" />
           {(selected?.lines ?? []).map((line) => {
             const input = receiptLines[line.id] ?? EMPTY_RECEIPT_INPUT;
             return (

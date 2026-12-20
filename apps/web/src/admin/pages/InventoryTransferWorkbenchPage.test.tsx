@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -71,6 +71,10 @@ function getResolver(overrides: { arapFails?: boolean } = {}) {
       const id = path.split("/").at(-2)!;
       return FULFILLMENT[id] ? Promise.resolve(FULFILLMENT[id]) : Promise.reject(new Error("无差异处理"));
     }
+    if (path.includes("/warehouse-locations/receipt-options")) return Promise.resolve({
+      warehouses: [{ id: "wh-1", name: "一号门店仓" }],
+      locations: [{ id: "loc-1", warehouseId: "wh-1" }, { id: "other", warehouseId: "wh-2" }],
+    });
     if (path === "/api/v1/inventory/warehouses") return Promise.resolve([{ id: "wh-1", merchantId: "merchant-1", name: "一号门店仓", status: "active" }, { id: "wh-2", merchantId: "merchant-A", name: "A 商户仓", status: "active" }]);
     if (path.startsWith("/api/v1/inventory/transfer-orders/")) {
       const id = path.split("/").at(-1)!;
@@ -636,4 +640,20 @@ describe("一张流转单都没有时也能新建第一张（第 453 条）", ()
     expect(screen.getByTestId("inventory-transfer-create-open")).toBeEnabled();
     expect(screen.queryByTestId("inventory-transfer-filter-empty")).not.toBeNull();
   });
+});
+
+it.each([["trf_lend_ship", "receive"], ["trf_pending_receipt", "receipt"]])("第 573 条：流转单 %s 能直接选已审批的本店库位，申请新架不自动签收", async (source, form) => {
+  const post = vi.fn().mockResolvedValue({ reviewId: "review", status: "pending_review" });
+  renderPage(makeApi(getResolver(), post));
+  await waitDefaultSelection();
+  fireEvent.click(await screen.findByTestId("inventory-transfer-select-" + source));
+  fireEvent.click(screen.getByTestId("inventory-transfer-receive-open"));
+  const location = await screen.findByTestId("inventory-transfer-" + form + "-location") as HTMLInputElement;
+  await waitFor(() => expect(Array.from(location.list?.options ?? [], o => o.value)).toEqual(["loc-1"]));
+  fireEvent.click(screen.getByText("申请新库位"));
+  fireEvent.change(screen.getByLabelText("新库位编号"), { target: { value: "C1" } });
+  fireEvent.click(screen.getByText("提交库位审批"));
+  await screen.findByText(/库位申请已提交/);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0]![1]).toMatchObject({ source_type: "transfer", source_id: source, warehouse_id: "wh-1", location_id: "C1" });
 });

@@ -1,5 +1,7 @@
 package com.complex.platform.inventory;
 
+// 文件版本：V0.01
+
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
@@ -59,19 +61,21 @@ public class WarehouseService {
                 "inventory.warehouse.list_failed",
                 "inventory.warehouse.manage",
                 "warehouse",
-                () -> {
-                    // 第十八批 BZ 段第 391 条（控制席判定：管库房的人看得到自己管的库房，BSM:1162「管理库房和库位……」）：商户账号只看本商户；
-                    // 不挂商户的账号按 inventory.warehouse.manage 可触及的项目列（平台管理员、最高权限为全部）。余额、流水、物料等读按第十八批 DF 段 463-R5（看-39「按权限管得到的项目放开查看」）各按入口权限码可触及的项目。
-                    Optional<String> merchant = authorizationService.currentMerchantIdQuietly();
-                    if (merchant.isPresent()) {
-                        return repository.listWarehousesByMerchant(merchant.get());
-                    }
-                    AuthorizationService.ProjectReach reach =
-                            authorizationService.projectReach(authorizationService.currentActor(), "inventory.warehouse.manage");
-                    // ponytail: 库房是主数据、量小，全表取出再按可触及项目筛；多到成负担时改成按项目集合查询
-                    return repository.listWarehouses().stream().filter(warehouse -> reach.covers(warehouse.projectId())).toList();
-                }
+                this::visibleWarehouses
         );
+    }
+
+    private List<WarehouseRecord> visibleWarehouses() {
+        // 第十八批 BZ 段第 391 条（控制席判定：管库房的人看得到自己管的库房，BSM:1162「管理库房和库位……」）：商户账号只看本商户；
+        // 不挂商户的账号按 inventory.warehouse.manage 可触及的项目列（平台管理员、最高权限为全部）。余额、流水、物料等读按第十八批 DF 段 463-R5（看-39「按权限管得到的项目放开查看」）各按入口权限码可触及的项目。
+        Optional<String> merchant = authorizationService.currentMerchantIdQuietly();
+        if (merchant.isPresent()) {
+            return repository.listWarehousesByMerchant(merchant.get());
+        }
+        AuthorizationService.ProjectReach reach =
+                authorizationService.projectReach(authorizationService.currentActor(), "inventory.warehouse.manage");
+        // ponytail: 库房是主数据、量小，全表取出再按可触及项目筛；多到成负担时改成按项目集合查询
+        return repository.listWarehouses().stream().filter(warehouse -> reach.covers(warehouse.projectId())).toList();
     }
 
     @GuardedAction(capability = "inventory.warehouse.manage")
@@ -120,14 +124,17 @@ public class WarehouseService {
         );
     }
 
-    /** 第十八批 M 段第 119 条 119-R1（BSM:1936「……库房、库位……都要先在基础管理中定义清楚。」）：已建档库位全量列表。 */
+    /** 第十八批 M 段第 119 条 119-R1（BSM:1936「……库房、库位……都要先在基础管理中定义清楚。」）：只列可管理库房下的已建档库位。 */
     public PageResponse<WarehouseLocationRecord> listLocations() {
         return readPage(
                 "inventory.warehouse_location.list",
                 "inventory.warehouse_location.list_failed",
                 "inventory.warehouse.manage",
                 "warehouse_location",
-                repository::listWarehouseLocations
+                () -> {
+                    Set<String> ids = visibleWarehouses().stream().map(WarehouseRecord::id).collect(java.util.stream.Collectors.toSet());
+                    return repository.listWarehouseLocations().stream().filter(row -> ids.contains(row.warehouseId())).toList();
+                }
         );
     }
 
@@ -148,11 +155,20 @@ public class WarehouseService {
                 "inventory.warehouse.manage",
                 "warehouse_location",
                 () -> {
-                    WarehouseLocationCreateRequest actual = requireRequest(request);
-                    String locationId = requireText(actual.locationId(), "location_id");
-                    WarehouseRecord warehouse = repository.findWarehouseById(requireText(actual.warehouseId(), "warehouse_id"))
+                    // 与建库房一致，在幂等重放前核对当前归属。
+                    WarehouseRecord warehouse = repository.findWarehouseById(requireText(requireRequest(request).warehouseId(), "warehouse_id"))
                             .orElseThrow(() -> ApiException.notFound("WAREHOUSE_NOT_FOUND", "库房不存在"));
-                    WarehouseLocationRecord location = new WarehouseLocationRecord(locationId, warehouse.id(), Instant.now());
+                    Optional<String> merchant = authorizationService.currentMerchantIdQuietly();
+                    if (merchant.isEmpty()) {
+                        authorizationService.requireReachableProject(warehouse.projectId(), "inventory.warehouse.manage",
+                                AuthorizationService.PROJECT_OUT_OF_REACH);
+                    } else if (!merchant.get().equals(warehouse.merchantId())) {
+                        throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "该库房不属于当前商户");
+                    }
+                },
+                () -> {
+                    String locationId = requireText(request.locationId(), "location_id");
+                    WarehouseLocationRecord location = new WarehouseLocationRecord(locationId, request.warehouseId().trim(), Instant.now());
                     if (!repository.saveWarehouseLocation(location)) {
                         throw ApiException.conflict("WAREHOUSE_LOCATION_TAKEN", "库位编号已被占用");
                     }

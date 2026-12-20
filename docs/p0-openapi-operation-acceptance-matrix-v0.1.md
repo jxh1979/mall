@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.52
+# P0 OpenAPI Operation 验收矩阵 V1.53
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1482 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1484 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1503,6 +1503,8 @@
 | evidence | `POST` | `/api/v1/security/export-files/lookup` | `lookupExportPassword` | 导出密码反查 | `object` | `security.watermark.trace` | `staff-token` | `project` | web | 否 | `security.export_password.traced` | `security.export_password.trace_failed` |
 | evidence | `POST` | `/api/v1/security/export-files/{id}/editable-requests` | `requestEditableExportCopy` | 申请导出文件可编辑版（最高权限审批） | `object` | `authenticated` | `staff-token` | `self` | web, merchant_portal, merchant_app | 是 | `security.export.editable_requested` | `security.export.editable_request_failed` |
 | evidence | `GET` | `/api/v1/security/export-files/{id}/editable-copy` | `downloadEditableExportCopy` | 下载导出文件可编辑版（一次批准发放一次） | `-` | `authenticated` | `staff-token` | `self` | web, merchant_portal | 否 | `security.export.editable_downloaded` | `security.export.editable_download_failed` |
+| inventory | `GET` | `/api/v1/inventory/warehouse-locations/receipt-options` | `listReceiptLocationOptions` | 按收货业务列出可选仓库与正式库位 | `-` | `inventory.stock.move` | `staff-token` | `project-warehouse-bar` | staff_work_phone, web, mobile_admin | 否 | `inventory.warehouse_location.receipt_options` | `inventory.warehouse_location.receipt_options_failed` |
+| inventory | `POST` | `/api/v1/inventory/warehouse-locations/requests` | `requestWarehouseLocation` | 申请登记新收货库位 | `object` | `inventory.stock.move` | `staff-token` | `project-warehouse-bar` | staff_work_phone, web, mobile_admin | 是 | `inventory.warehouse_location.requested` | `inventory.warehouse_location.request_failed` |
 
 ## 4. 通用 Given/When/Then 验收标准
 

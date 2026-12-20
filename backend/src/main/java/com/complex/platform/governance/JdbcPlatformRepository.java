@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.33
+// 文件版本：V0.34
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -100,6 +100,7 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
                     + " JOIN inventory_quarantine_lots l ON l.id = x.lot_id WHERE x.id = :id"),
             // 第十八批 G 段 82-R18a（第十八批裁决 18）：要货单、借用单取单上的所属项目（V571）。
             Map.entry("inventory_transfer_order", "SELECT project_id FROM inventory_transfer_orders WHERE id = :id"),
+            Map.entry("warehouse_location_request", "SELECT project_id FROM warehouse_location_requests WHERE id = :id"),
             Map.entry("contract", "SELECT project_id FROM contracts WHERE id = :id"),
             Map.entry("contract_change", "SELECT project_id FROM contract_changes WHERE id = :id"),
             Map.entry("contract_settlement", "SELECT c.project_id FROM contract_settlements s JOIN contracts c ON c.id = s.contract_id WHERE s.id = :id"),

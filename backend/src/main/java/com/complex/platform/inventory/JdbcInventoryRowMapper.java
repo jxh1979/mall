@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -206,7 +206,8 @@ final class JdbcInventoryRowMapper {
                 readList(resultSet.getString("evidence_attachment_ids")),
                 instant(resultSet, "created_at"),
                 instant(resultSet, "updated_at"),
-                resultSet.getString("merchant_id")
+                resultSet.getString("merchant_id"),
+                resultSet.getString("origin_batch_id")
         );
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AuthorizationService;
@@ -288,7 +288,7 @@ public class PurchaseWorkflowService {
             requireActualTime(r.receivedAt(),p.orderedAt());checkEvidence("inventory_purchase_request",id,r.evidenceAttachmentIds());
             String wh=requireText(r.warehouseId(),"warehouse_id"),location=requireText(r.locationId(),"location_id");requireWarehouse(p,wh,location);
             // 第十八批 M 段第 119 条 119-R1（BSM:1936「……库房、库位……都要先在基础管理中定义清楚。」）：只收接收仓库下已建档的库位（退供交接只扣减，不在 requireWarehouse 里查）。
-            if(!inventory.isWarehouseLocation(wh,location))throw invalid("库位须为接收仓库下已建档的库位，请先在库存台账「库房」区块建库位");
+            if(!inventory.isWarehouseLocation(wh,location))throw invalid("库位须为接收仓库下已建档的库位，未建档请先申请登记库位");
             String receipt="prec_"+slug(id+":"+r.idempotencyKey());String batch=null,movement=null;
             if(r.acceptedQuantity()>0){
                 lockStock(p.itemId(),location,wh,(String)f.get("project_id"),p.merchantId());
@@ -485,21 +485,53 @@ public class PurchaseWorkflowService {
             var p=lockedPurchase(purchase,MANAGE);var current=returnRow(id);var source=receipt((String)current.get("receipt_id"));
             if(!"approved".equals(current.get("status"))||!reviews.findReview((String)current.get("review_id")).map(d->"approved".equals(d.reviewStatus())).orElse(false))throw invalid("退供须完整批准后才能交接，且不能重复出库");
             requireActualTime(r.handedOverAt(),instant(current.get("requested_at")));checkEvidence("purchase_return",id,r.evidenceAttachmentIds());
-            String location=(String)source.get("location_id"),warehouse=(String)source.get("warehouse_id"),project=(String)source.get("project_id");
-            requireWarehouse(p,warehouse,location);int qty=number(current,"quantity");
-            lockStock(p.itemId(),location,warehouse,project,p.merchantId());
-            var batch=jdbc.queryForMap("SELECT * FROM inventory_stock_batches WHERE id=? FOR UPDATE",source.get("batch_id"));
-            if(number(batch,"quantity")<qty)throw invalid("原入库批次现存实物不足，不得退回已经消耗的货物");
-            int changed=jdbc.update("UPDATE inventory_stock_balances SET quantity=quantity-?,available_quantity=available_quantity-?,updated_at=now() WHERE item_id=? AND location_id=? AND available_quantity>=?",qty,qty,p.itemId(),location,qty);
-            if(changed!=1)throw invalid("可用库存不足，不能完成实物退供");
-            jdbc.update("UPDATE inventory_stock_batches SET quantity=quantity-?,status=CASE WHEN quantity=? THEN 'consumed' ELSE status END,updated_at=now() WHERE id=?",qty,qty,source.get("batch_id"));
-            var movement=inventory.saveStockMovement(new StockMovementRecord("prm_"+slug(id),"return_to_supplier",p.itemId(),location,null,qty,null,null,
-                    "purchase_return",id,null,actor(),r.evidenceAttachmentIds(),"completed",r.handedOverAt(),p.merchantId()),project);
-            Long cost=movement.totalCostCent(),difference=cost==null?null:Math.subtractExact(longNumber(current,"confirmed_amount_cent"),cost);
+            String project=(String)source.get("project_id"),root=(String)source.get("batch_id");
+            int remaining=number(current,"quantity");
+            // 先锁定同一采购实收批次在各库位的余量。一个库位可能经多次移库收到同一批，预占只扣除一次。
+            var rows=jdbc.queryForList("""
+                    SELECT b.id,b.quantity,b.location_id,s.warehouse_id,s.available_quantity
+                      FROM inventory_stock_batches b JOIN inventory_stock_balances s
+                        ON s.item_id=b.item_id AND s.location_id=b.location_id
+                     WHERE (b.id=? OR b.origin_batch_id=?) AND b.quantity>0 AND b.status='active'
+                       AND b.item_id=? AND b.project_id=? AND s.project_id=b.project_id
+                       AND b.merchant_id IS NOT DISTINCT FROM ? AND s.merchant_id IS NOT DISTINCT FROM b.merchant_id
+                     ORDER BY b.location_id,b.id FOR UPDATE OF s,b
+                    """,root,root,p.itemId(),project,p.merchantId());
+            rows.sort(Comparator.comparing(b->!source.get("location_id").equals(b.get("location_id"))));
+            Map<String,Integer> perBatch=new LinkedHashMap<>(),perLocation=new LinkedHashMap<>();
+            for(var batch:rows){
+                String loc=(String)batch.get("location_id");
+                int available=number(batch,"available_quantity")-perLocation.getOrDefault(loc,0);
+                int take=Math.min(remaining,Math.min(available,number(batch,"quantity")));
+                if(take<=0)continue;
+                if(!perLocation.containsKey(loc))requireWarehouse(p,(String)batch.get("warehouse_id"),loc);
+                perBatch.put((String)batch.get("id"),take);
+                perLocation.merge(loc,take,Integer::sum);
+                remaining-=take;
+                if(remaining==0)break;
+            }
+            if(remaining>0)throw invalid("原入库批次可用库存不足，不得退回已经消耗或预占的货物");
+            for(var part:perBatch.entrySet()){
+                if(inventory.atomicDecreaseBatchQuantity(part.getKey(),part.getValue())!=1)throw invalid("原入库批次已变动，请重新核对");
+            }
+            String firstMovement=null;
+            Long cost=0L;
+            for(var part:perLocation.entrySet()){
+                String loc=part.getKey();int qty=part.getValue();
+                int changed=jdbc.update("UPDATE inventory_stock_balances SET quantity=quantity-?,available_quantity=available_quantity-?,updated_at=now() WHERE item_id=? AND location_id=? AND available_quantity>=?",qty,qty,p.itemId(),loc,qty);
+                if(changed!=1)throw invalid("可用库存不足，不能完成实物退供");
+                // 每个实际出库位留一笔流水，共用退供号。退供单沿用首笔流水编号，成本按全部流水合计。
+                String movementId="prm_"+slug(firstMovement==null?id:id+":"+loc);
+                var movement=inventory.saveStockMovement(new StockMovementRecord(movementId,"return_to_supplier",p.itemId(),loc,null,qty,null,null,
+                        "purchase_return",id,null,actor(),r.evidenceAttachmentIds(),"completed",r.handedOverAt(),p.merchantId()),project);
+                if(firstMovement==null)firstMovement=movement.id();
+                cost=cost==null||movement.totalCostCent()==null?null:Math.addExact(cost,movement.totalCostCent());
+            }
+            Long difference=cost==null?null:Math.subtractExact(longNumber(current,"confirmed_amount_cent"),cost);
             jdbc.update("""
                     UPDATE purchase_returns SET status='handed_over',handed_over_by=?,handed_over_at=?,handover_evidence_ids=?::jsonb,movement_id=?,
                      actual_cost_cent=?,cost_difference_cent=? WHERE id=?
-                    """,actor(),Timestamp.from(r.handedOverAt()),json(r.evidenceAttachmentIds()),movement.id(),cost,difference,id);
+                    """,actor(),Timestamp.from(r.handedOverAt()),json(r.evidenceAttachmentIds()),firstMovement,cost,difference,id);
             return returnRow(id);
         },Map.class),(String)receipt.get("project_id"));
     }
