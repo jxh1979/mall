@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import React from "react";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminDataState } from "../components/AdminDataState";
@@ -16,6 +16,7 @@ import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { hasPermissions } from "../security/PermissionGate";
 import { shortId } from "../format/ids";
 import { ApiError } from "../../shared/apiError";
+import { isPlatformOwnCompany } from "./platformOwnCompany";
 import type { GovernanceSpaceRow, BusinessEntityRow, AccessUserRow, GovernanceProjectRow } from "../types";
 
 // 招商前漏斗行类型（后端 leasing.* 记录的前端视图，camelCase 由 adminClient 统一转换）。
@@ -89,9 +90,8 @@ const TEXT = {
   phoneRevealFailed: "查看完整号码失败，请稍后重试",
 };
 
-// 第十八批 DQ 段第 716 条 716-R3b、716-R3c（规矩 63：非自营〔含未定〕商户的运营主体不能选平台自己的公司——城市项目公司按角色认，四家域公司按 V354 出厂
-// 编号认，同后端 MerchantOperationEntityGate；规矩 36「必被拒的先变灰」；PGM:495 六类合作方式，同商户档案页）。
-const PLATFORM_DOMAIN_COMPANY_IDS = new Set(["be_ent_platform", "be_amusement", "be_media", "be_central_catering"]);
+// 第十八批 DQ 段第 716 条 716-R3b、716-R3c（规矩 63：非自营〔含未定〕商户的运营主体不能选平台自己的公司——判定见 platformOwnCompany.ts〔第十八批 DV 段
+// 第 722 条 722-R3 抽出，与后端 MerchantOperationEntityGate.platformOwnCompany 同一词表〕；规矩 36「必被拒的先变灰」；PGM:495 六类合作方式，同商户档案页）。
 const OWN_COMPANY_REASON = "不选签约商户时，合同主体同时作为新商户的运营主体；非自营商户的运营主体不能选平台自己的公司；公司自己经营的请把合作方式选为自营";
 const COOPERATION_FORM_LABELS: Record<string, string> = { self_operated: "自营", lease: "租赁", joint_operation: "联营", managed_operation: "代运营",
   service_provider: "服务商接入", other: "其他" };
@@ -771,7 +771,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
               <label>签约商户<select data-testid="leasing-sign-merchant" value={signMerchantId} onChange={(e) => setSignMerchantId(e.target.value)}><option value="">不选：签约后按线索自动建正式商户档案</option>{merchantList.map((x) => <option key={x.id} value={x.id}>{(x.displayName ?? x.companyName ?? x.merchantName ?? x.id)}（{shortId(x.id)}）</option>)}</select></label>
               {signMerchantId ? null : <label>合作方式<select data-testid="leasing-sign-cooperation-form" value={signCooperationForm} onChange={(e) => setSignCooperationForm(e.target.value)}><option value="">未定</option>{Object.entries(COOPERATION_FORM_LABELS).map(([code, text]) => <option key={code} value={code}>{text}</option>)}</select></label>}
               <label>合同主体<select data-testid="leasing-sign-subject" value={signSubjectId} onChange={(e) => setSignSubjectId(e.target.value)}><option value="">请选择经营主体</option>{entities.map((x) => {
-                const own = !signMerchantId && signCooperationForm !== "self_operated" && (x.entityRole === "project_company" || PLATFORM_DOMAIN_COMPANY_IDS.has(x.id));
+                const own = !signMerchantId && signCooperationForm !== "self_operated" && isPlatformOwnCompany(x);
                 return <option key={x.id} value={x.id} disabled={own}>{(x.entityName ?? x.id)}（{shortId(x.id)}）{own ? `（${OWN_COMPANY_REASON}）` : ""}</option>;
               })}</select></label>
               <label>合同生效日<CnDatePicker data-testid="leasing-sign-effective-date" value={signEffectiveDate} onChange={setSignEffectiveDate} /></label>

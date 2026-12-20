@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -17,7 +17,10 @@ function envelope(data: unknown): Response {
 
 type CapturedPost = { url: string; body: Record<string, unknown> };
 
-function makeApi(posts?: CapturedPost[], contracts?: unknown[], projects?: unknown[]): AdminApi {
+// 第十八批 DV 段 583-R1：起草须选所租铺位，看板缺省给一间甲项目的空置铺。
+const SPACE_A = { spaceId: "sp_a", spaceName: "A-101", rentalStatus: "vacant", projectId: "p_a", projectName: "甲" };
+
+function makeApi(posts?: CapturedPost[], contracts?: unknown[], projects?: unknown[], spaces: unknown[] = [SPACE_A]): AdminApi {
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === "POST" && posts) {
@@ -26,7 +29,7 @@ function makeApi(posts?: CapturedPost[], contracts?: unknown[], projects?: unkno
     }
     if (url.includes("/contracts/approval-flow")) return Promise.resolve(envelope([]));
     if (url.includes("/contracts/expiry-color-rules")) return Promise.resolve(envelope([]));
-    if (url.includes("/contracts/space-rental-status")) return Promise.resolve(envelope([]));
+    if (url.includes("/contracts/space-rental-status")) return Promise.resolve(envelope(spaces));
     if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "subject-1", entityName: "测试主体1" }]));
     if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "merchant-1", displayName: "测试商户1" }]));
     if (url.includes("/platform/projects")) return Promise.resolve(envelope(projects ?? []));
@@ -38,6 +41,20 @@ function makeApi(posts?: CapturedPost[], contracts?: unknown[], projects?: unkno
 }
 
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
+
+/** 原生多选下拉按值选中（其余取消）。 */
+function pickSpaces(testId: string, ...ids: string[]) {
+  const select = screen.getByTestId(testId) as HTMLSelectElement;
+  for (const option of Array.from(select.options)) option.selected = ids.includes(option.value);
+  fireEvent.change(select);
+}
+
+function pickDates() {
+  for (const [label, day] of [["生效日期", "1"], ["到期日期", "28"]] as const) {
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: label })).getByRole("button", { name: day }));
+  }
+}
 
 function baseProps(): AdminPageProps {
   return {
@@ -66,8 +83,10 @@ describe("ContractWorkbenchPage 引导式起草合同", () => {
     fireEvent.click(screen.getByTestId("contract-draft-next"));
     expect(screen.getByTestId("contract-draft-error").textContent).toContain("合同主体");
 
-    // 补齐合同主体 → 步进到租期步。
+    // 补齐合同主体与所租铺位 → 步进到租期步。
     fireEvent.change(screen.getByLabelText("合同主体编号"), { target: { value: "subject-1" } });
+    await waitFor(() => expect(screen.queryByRole("option", { name: /A-101/ })).not.toBeNull());
+    pickSpaces("contract-draft-spaces", "sp_a");
     fireEvent.click(screen.getByTestId("contract-draft-next"));
     // 步2 租期：填生效/到期日期（CnDatePicker 受控，直接改 state 走不通，用组件内交互）。
     // 这里用最小路径：CnDatePicker 无法在此简单 fill，退回校验 → 补日期后再进。
@@ -91,10 +110,9 @@ describe("ContractWorkbenchPage 引导式起草合同", () => {
     await waitFor(() => expect(screen.getByRole("option", { name: /测试商户1/ })).toBeTruthy());
     fireEvent.change(screen.getByLabelText("商户编号"), { target: { value: "merchant-1" } });
     fireEvent.change(screen.getByLabelText("合同主体编号"), { target: { value: "subject-1" } });
-    for (const [label, day] of [["生效日期", "1"], ["到期日期", "28"]] as const) {
-      fireEvent.click(screen.getByRole("button", { name: label }));
-      fireEvent.click(within(screen.getByRole("dialog", { name: label })).getByRole("button", { name: day }));
-    }
+    await waitFor(() => expect(screen.queryByRole("option", { name: /A-101/ })).not.toBeNull());
+    pickSpaces("contract-draft-spaces", "sp_a");
+    pickDates();
     fireEvent.click(screen.getByTestId("contract-draft-next"));
     await waitFor(() => expect(screen.getByTestId("contract-draft-error").textContent).toContain("押金"));
     fireEvent.change(screen.getByLabelText("押金（元）"), { target: { value: "0" } });
@@ -116,7 +134,8 @@ describe("ContractWorkbenchPage 引导式起草合同", () => {
   it("起草所属项目：两个项目时可选 B、载荷带 project_id", async () => {
     const posts: CapturedPost[] = [];
     const props = baseProps();
-    props.api = makeApi(posts, [], [{ id: "prj-a", name: "项目A" }, { id: "prj-b", name: "项目B" }]);
+    props.api = makeApi(posts, [], [{ id: "prj-a", name: "项目A" }, { id: "prj-b", name: "项目B" }],
+      [{ spaceId: "sp_b", spaceName: "B-201", rentalStatus: "vacant", projectId: "prj-b", projectName: "项目B" }]);
     render(<ContractWorkbenchPage {...props} />);
     await waitFor(() => expect(screen.getByTestId("contract-draft-open")).toBeTruthy());
     fireEvent.click(screen.getByTestId("contract-draft-open"));
@@ -125,10 +144,9 @@ describe("ContractWorkbenchPage 引导式起草合同", () => {
     fireEvent.change(screen.getByTestId("contract-draft-project"), { target: { value: "prj-b" } });
     fireEvent.change(screen.getByLabelText("商户编号"), { target: { value: "merchant-1" } });
     fireEvent.change(screen.getByLabelText("合同主体编号"), { target: { value: "subject-1" } });
-    for (const [label, day] of [["生效日期", "1"], ["到期日期", "28"]] as const) {
-      fireEvent.click(screen.getByRole("button", { name: label }));
-      fireEvent.click(within(screen.getByRole("dialog", { name: label })).getByRole("button", { name: day }));
-    }
+    await waitFor(() => expect(screen.queryByRole("option", { name: /B-201/ })).not.toBeNull());
+    pickSpaces("contract-draft-spaces", "sp_b");
+    pickDates();
     fireEvent.click(screen.getByTestId("contract-draft-next"));
     await waitFor(() => expect(screen.queryByTestId("contract-draft-summary")).not.toBeNull());
     fireEvent.click(screen.getByTestId("contract-draft-create"));
@@ -235,5 +253,99 @@ describe("ContractWorkbenchPage 引导式起草合同", () => {
     fireEvent.click(screen.getByLabelText("查看合同详情"));
     await waitFor(() => expect(screen.getByText("啤酒、门票销售")).toBeTruthy());
     expect(screen.getByText("酒吧经营含啤酒")).toBeTruthy();
+  });
+
+  // 第十八批 DV 段 583-R1（J437-13「起草时就要知道是哪间铺」；JDV-16 必选）：不选所租铺位被拦，选了随起草提交 space_ids，确认页列出。
+  it("draftWizardRequiresAndSendsSpaces：起草须选所租铺位，提交带 space_ids", async () => {
+    const posts: CapturedPost[] = [];
+    const props = baseProps();
+    props.api = makeApi(posts);
+    render(<ContractWorkbenchPage {...props} />);
+    await waitFor(() => expect(screen.getByTestId("contract-draft-open")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("contract-draft-open"));
+    await waitFor(() => expect(screen.queryByTestId("contract-draft-spaces")).not.toBeNull());
+    await waitFor(() => expect(screen.queryByRole("option", { name: /A-101（空置）/ })).not.toBeNull());
+    await waitFor(() => expect(screen.getByRole("option", { name: /测试商户1/ })).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("商户编号"), { target: { value: "merchant-1" } });
+    fireEvent.change(screen.getByLabelText("合同主体编号"), { target: { value: "subject-1" } });
+    pickDates();
+    fireEvent.click(screen.getByTestId("contract-draft-next"));
+    expect(screen.getByTestId("contract-draft-error").textContent).toContain("请选择所租铺位");
+    pickSpaces("contract-draft-spaces", "sp_a");
+    fireEvent.click(screen.getByTestId("contract-draft-next"));
+    await waitFor(() => expect(screen.queryByTestId("contract-draft-summary")).not.toBeNull());
+    expect(screen.getByTestId("contract-draft-summary").textContent).toContain("A-101");
+    fireEvent.click(screen.getByTestId("contract-draft-create"));
+    await waitFor(() => expect(posts.some((p) => p.url.endsWith("/api/v1/contracts"))).toBe(true));
+    expect(posts.find((p) => p.url.endsWith("/api/v1/contracts"))!.body.space_ids).toEqual(["sp_a"]);
+  });
+
+  // 583-R1（JDV-16「只列合同所属综合体的商铺和摊位，换所属综合体时清空已选」）。
+  it("draftWizardFiltersSpacesByProject：所租铺位只列所属项目的，换项目清空已选", async () => {
+    const props = baseProps();
+    props.api = makeApi(undefined, [], [{ id: "p_a", name: "甲" }, { id: "p_b", name: "乙" }],
+      [SPACE_A, { spaceId: "sp_b", spaceName: "B-201", rentalStatus: "unavailable", projectId: "p_b", projectName: "乙" }]);
+    render(<ContractWorkbenchPage {...props} />);
+    await waitFor(() => expect(screen.getByTestId("contract-draft-open")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("contract-draft-open"));
+    await waitFor(() => expect(screen.queryByTestId("contract-draft-spaces")).not.toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("contract-draft-project")).not.toBeNull());
+    const options = () => Array.from((screen.getByTestId("contract-draft-spaces") as HTMLSelectElement).options).map((o) => o.value);
+    await waitFor(() => expect(options()).toEqual(["sp_a", "sp_b"]));
+    pickSpaces("contract-draft-spaces", "sp_a", "sp_b");
+    expect(props.setGlobalError).toHaveBeenCalledWith("所租铺位须属于同一项目，请重新选择。");
+    expect(options()).toEqual(["sp_a", "sp_b"]);
+    expect((screen.getByTestId("contract-draft-spaces") as HTMLSelectElement).selectedOptions.length).toBe(0);
+    fireEvent.change(screen.getByTestId("contract-draft-project"), { target: { value: "p_b" } });
+    expect(options()).toEqual(["sp_b"]);
+    expect(screen.getByRole("option", { name: "B-201（不可租）" })).toBeTruthy();
+    pickSpaces("contract-draft-spaces", "sp_b");
+    expect((screen.getByTestId("contract-draft-spaces") as HTMLSelectElement).selectedOptions.length).toBe(1);
+    fireEvent.change(screen.getByTestId("contract-draft-project"), { target: { value: "p_a" } });
+    expect(options()).toEqual(["sp_a"]);
+    expect((screen.getByTestId("contract-draft-spaces") as HTMLSelectElement).selectedOptions.length).toBe(0);
+  });
+
+  // 583-R2（JDV-18）：起草已绑铺位的合同生效时可不填编号，发空数组，不再前端拦「生效需填写所租空间编号」；输入框提示写明只需填月租车位。
+  it("activationWithoutSpaceIdSendsEmptyList：不填编号点生效发 space_ids=[]", async () => {
+    const posts: CapturedPost[] = [];
+    const props = baseProps();
+    props.api = makeApi(posts, [{ id: "ctr-pe", merchant_id: "merchant-1", lifecycle_status: "pending_effective", project_id: "p_a" }]);
+    render(<ContractWorkbenchPage {...props} />);
+    await waitFor(() => expect(screen.getByLabelText("生效绑定空间编号").getAttribute("placeholder")).toBe("起草已选铺位的只需填月租车位编号，可不填"));
+    await waitFor(() => expect(screen.queryByTestId("contract-ctr-pe")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("contract-actions-ctr-pe"));
+    await waitFor(() => expect(screen.queryByTestId("contract-activate-ctr-pe")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("contract-activate-ctr-pe"));
+    await waitFor(() => expect(posts.some((p) => p.url.includes("/api/v1/contracts/ctr-pe/activate"))).toBe(true));
+    expect(posts.find((p) => p.url.includes("/activate"))!.body.space_ids).toEqual([]);
+    expect(props.setGlobalError).not.toHaveBeenCalledWith("生效需填写所租空间编号");
+  });
+
+  // 583-R3（JDV-19「草稿（含驳回退回起草）可以改所租铺位」）：草稿编辑回填已绑铺位、只列合同所属项目的，改选后保存整组提交 space_ids。
+  it("draftEditPrefillsAndReplacesSpaces：草稿编辑回填并改所租铺位", async () => {
+    const posts: CapturedPost[] = [];
+    const props = baseProps();
+    props.api = makeApi(posts, [{ id: "ctr-dr", merchant_id: "merchant-1", lifecycle_status: "drafting", project_id: "p_a", space_ids: ["sp_a"],
+      rent_terms: { rent_mode: "monthly_fixed", rent_billing_mode: "fixed_only", base_rent_cent: 100000 } }], [],
+    [SPACE_A, { spaceId: "sp_c", spaceName: "A-102", rentalStatus: "negotiating", projectId: "p_a", projectName: "甲" },
+      { spaceId: "sp_b", spaceName: "B-201", rentalStatus: "vacant", projectId: "p_b", projectName: "乙" }]);
+    render(<ContractWorkbenchPage {...props} />);
+    await waitFor(() => expect(screen.queryByTestId("contract-ctr-dr")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("contract-actions-ctr-dr"));
+    await waitFor(() => expect(screen.queryByTestId("contract-edit-terms-ctr-dr")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("contract-edit-terms-ctr-dr"));
+    await waitFor(() => expect(screen.queryByTestId("contract-edit-terms-spaces")).not.toBeNull());
+    const select = screen.getByTestId("contract-edit-terms-spaces") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(["sp_a", "sp_c"]);
+    expect(Array.from(select.selectedOptions).map((o) => o.value)).toEqual(["sp_a"]);
+    pickSpaces("contract-edit-terms-spaces");
+    fireEvent.click(screen.getByTestId("contract-edit-terms-save"));
+    expect(props.setGlobalError).toHaveBeenCalledWith("请选择所租铺位。");
+    expect(posts.some((p) => p.url.endsWith("/rent-terms"))).toBe(false);
+    pickSpaces("contract-edit-terms-spaces", "sp_c");
+    fireEvent.click(screen.getByTestId("contract-edit-terms-save"));
+    await waitFor(() => expect(posts.some((p) => p.url.includes("/contracts/ctr-dr/rent-terms"))).toBe(true));
+    expect(posts.find((p) => p.url.includes("/rent-terms"))!.body.space_ids).toEqual(["sp_c"]);
   });
 });

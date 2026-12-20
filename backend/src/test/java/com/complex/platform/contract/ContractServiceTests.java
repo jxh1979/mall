@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -884,7 +884,7 @@ class ContractServiceTests {
             adjustments.add(new Object[]{merchantId, childContractId, changeId, deltaCent, deadline});
             long amount = Math.abs(deltaCent);
             return new com.complex.platform.finance.ArApItemRecord("arap_adj_" + changeId, "ARAP-ADJ-" + adjustments.size(),
-                    deltaCent > 0 ? "receivable" : "payable", merchantId, "deposit_adjustment", childContractId, amount, 0L,
+                    deltaCent > 0 ? "receivable" : "payable", merchantId, "deposit_adjustment", changeId, amount, 0L,
                     amount, "CNY", deadline, null, deltaCent > 0 ? "pending_collection" : "pending_payment",
                     Instant.now(), Instant.now(), merchantId, null);
         }

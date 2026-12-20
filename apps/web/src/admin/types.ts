@@ -1,4 +1,4 @@
-// 文件版本：V0.43
+// 文件版本：V0.44
 export type AdminUser = {
   id: string;
   username: string;
@@ -1409,6 +1409,9 @@ export type MerchantZoneContractRow = {
   effectiveDate?: string;
   expiryDate?: string;
   fitoutDeadline?: string | null;
+  rentFreeStart?: string | null;   // 第十八批 DV 段 485-R1：免租起止日与租金递增（未约定为 null）
+  rentFreeEnd?: string | null;
+  increase?: { mode?: string; value?: number; everyMonths?: number } | null;
   lifecycleStatus?: string;
   depositCent?: number | null;
   projectId?: string;

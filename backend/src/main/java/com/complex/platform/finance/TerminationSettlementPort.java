@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import java.time.LocalDate;
 import java.util.List;
@@ -45,9 +45,9 @@ public interface TerminationSettlementPort {
             long offsetCent);
 
     /**
-     * HP-C03（BSM L1353「批准生效后登记应收或应退，实际收款或退款成功后才更新已收押金余额，未结差额继续跟进」）：
-     * 面积/位置变更子合同押金补退差额登记进应收应付台账——deltaCent&gt;0 挂应收（商户补缴）、&lt;0 挂应付（退还），金额取绝对值，
-     * 到期日＝办理期限，source_type='deposit_adjustment'、来源＝子合同；幂等键＝变更 id（重放不双挂）。登记时不写 deposit_ledger。
+     * HP-C03（BSM:1354「批准生效后登记应收或应退，实际收款或退款成功后才更新已收押金余额，未结差额继续跟进」）：
+     * 面积、位置变更和续租的押金补退差额登记进应收应付台账——deltaCent&gt;0 挂应收（商户补缴）、&lt;0 挂应付（退还），金额取绝对值，
+     * 到期日＝办理期限，source_type='deposit_adjustment'、来源＝该次变更（contract_changes.id）；幂等键＝变更 id（重放不双挂）。登记时不写 deposit_ledger。
      * 第十八批 AZ 段 352-R1（BSM:1673）：projectId＝原合同所属项目（子合同与续租同属原合同项目），台账行挂该项目。
      */
     ArApItemRecord registerDepositAdjustment(String merchantId, String childContractId, String changeId,

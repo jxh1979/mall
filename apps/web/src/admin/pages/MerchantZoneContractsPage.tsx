@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -7,6 +7,7 @@ import { useAdminResource } from "../hooks/useAdminResource";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import type { AdminPageProps, MerchantZoneContractRow } from "../types";
 import { MerchantCardExitNoticeSection } from "./CustomerFacingSettingsSections";
+import { increaseText, rentFreeText } from "../components/RentFreeAndIncreaseFields";
 
 const TEXT = {
   title: "我的合同",
@@ -71,6 +72,9 @@ export function MerchantZoneContractsPage({ api, setGlobalError, setActionResult
         { label: "租期", value: `${cnDate(row.effectiveDate)} ~ ${cnDate(row.expiryDate)}` },
         // 第十八批 DB 段 440-R3（推出项 J440-04；BSM:1323「我的合同（关键条款、租期、到期情况）」）：只读显示，未约定「—」。
         { label: "装修截止日", value: cnDate(row.fitoutDeadline) },
+        // 第十八批 DV 段 485-R1（JDV-29，与 J440-04 同类）：免租期与租金递增只读显示，未约定写「未约定」。
+        { label: "免租期", value: rentFreeText(row) },
+        { label: "租金递增", value: increaseText(row) },
         {
           label: "空间",
           value: (row.spaceIds ?? []).length > 0 ? (row.spaceIds ?? []).join("、") : "—",

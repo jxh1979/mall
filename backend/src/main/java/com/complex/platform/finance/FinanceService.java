@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.63
+// 文件版本：V0.64
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -3976,14 +3976,14 @@ public class FinanceService implements TerminationSettlementPort {
     }
 
     /**
-     * HP-C03-2：变更押金补退差额登记（差额&gt;0 应收补缴、&lt;0 应付退还，取绝对值；到期日＝办理期限；幂等键＝变更 id）。
+     * HP-C03-2：变更押金补退差额登记（差额&gt;0 应收补缴、&lt;0 应付退还，取绝对值；到期日＝办理期限；来源和幂等键均为该次变更的编号（contract_changes.id））。
      * 只挂台账、不写 deposit_ledger——已收押金余额等实际收退（settleArApItem）才更新。第十八批 AZ 段 352-R1：台账行挂原合同所属项目（BSM:1673）。
      */
     @Override
     public ArApItemRecord registerDepositAdjustment(String merchantId, String childContractId, String changeId,
             long deltaCent, LocalDate deadline, String projectId) {
         ArApItemRecord item = persistDerivedArApItem(deltaCent > 0 ? "receivable" : "payable", merchantId, "deposit_adjustment",
-                childContractId, Math.abs(deltaCent), changeId, merchantId, null, deadline, projectId);
+                changeId, Math.abs(deltaCent), changeId, merchantId, null, deadline, projectId);
         notifyMerchantAmount(merchantId, deltaCent > 0 ? "deposit_supplement" : "deposit_refund", Math.abs(deltaCent),
                 deltaCent > 0 ? "面积/位置变更押金补缴" : "面积/位置变更押金应退", today(), null, changeId);
         return item;

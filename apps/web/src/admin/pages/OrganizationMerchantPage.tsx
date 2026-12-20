@@ -1,4 +1,4 @@
-// 文件版本：V0.17
+// 文件版本：V0.18
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -15,8 +15,13 @@ import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { MerchantLeasingFollowUps } from "../components/MerchantLeasingFollowUps";
+import { CounterpartyCompanyCreateModal } from "../components/CounterpartyCompanyCreateModal";
+import { MerchantEntityBindingCreateModal } from "../components/MerchantEntityBindingCreateModal";
+import { entityRoleLabel, isPlatformOwnCompany } from "./platformOwnCompany";
 
 type MerchantRow = MerchantAdmissionRow & { projectId?: string | null };
+// 第十八批 DV 段第 722 条 722-R3：四类主体绑定列表（GET /api/v1/platform/business-entity-bindings）只取判「已有绑定」要用的字段。
+type BindingRow = { id: string; merchantId?: string; status?: string; effectiveTo?: string | null };
 // 第十八批 E 段第 20 条（治理地图第 659 行「一个商户要在别的项目经营的，由能管理商户档案的人在商户档案里加经营项目，要经过审批才生效。」）：
 // GET /api/v1/platform/merchants/{merchant_id}/operating-projects 的返回（主项目、已生效的经营项目、申请记录、可申请的项目）。
 type ProjectOption = { projectId: string; projectName?: string | null };
@@ -58,9 +63,6 @@ const COOPERATION_FORMS: ReadonlyArray<{ code: string; label: string }> = [
   { code: "service_provider", label: "服务商接入" },
   { code: "other", label: "其他" },
 ];
-// FS-024（ENUM「商户业态」条：选“其他”的商户，必须在商户档案里指定一家主管公司并说明理由，未指定的不得开通任何结算与分账）：
-// 主管公司只能从在用的城市项目公司／域主管公司中选（与后端 PlatformService.SUPERVISING_COMPANY_ROLES 同词表）。
-const SUPERVISING_COMPANY_ROLES = ["project_company", "management_company"];
 function cooperationLabel(code: string | null | undefined) {
   return COOPERATION_FORMS.find((form) => form.code === code)?.label ?? formatBusinessStatus(code);
 }
@@ -125,6 +127,9 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
   const [operatingApprover, setOperatingApprover] = React.useState("");
   const [approverUsers, setApproverUsers] = React.useState<AccessUserRow[]>([]);
   const [operatingError, setOperatingError] = React.useState("");
+  // 第十八批 DV 段第 722 条 722-R2、722-R3：新建对方公司弹窗；建主体绑定的商户（null＝弹窗关）。
+  const [counterpartyOpen, setCounterpartyOpen] = React.useState(false);
+  const [bindingMerchant, setBindingMerchant] = React.useState<MerchantAdmissionRow | null>(null);
   // 第十八批 DJ 段第 597 条 597-R2（控制席判定改动 1，规矩 3）：最高权限也能撤别人待审批的加经营项目申请。
   const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
 
@@ -179,14 +184,21 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
       return api.getPaged<GovernanceProjectRow>("/api/v1/platform/projects?page=" + page + "&size=" + size);
     },
     500, { onError: setGlobalError, fallbackMessage: TEXT.loadFailed });
+  // 第十八批 DV 段第 722 条 722-R3（规矩 36）：读四类主体绑定，已有生效或待生效绑定的商户「建主体绑定」先置灰；读不到不挡页面，后端照样拒并显示原因。
+  // ponytail: 只读第一页 500 条绑定，超过时改按商户查。
+  const bindingRows = useServerPagedRows(
+    (page, size) => canEntityView ? api.getPaged<BindingRow>("/api/v1/platform/business-entity-bindings?page=" + page + "&size=" + size)
+      : Promise.resolve({ items: [] as BindingRow[], total: 0, page: 1, size }),
+    500);
   const entities = entityRows.rows;
   const merchants = merchantRows.rows;
   // 第 23 条 23-R5：敏感页这一次看到的对象（PGM:687「哪个客人、哪个商户、哪些单据」）。
   React.useEffect(() => reportViewedObjects?.("merchant", merchants), [merchants, reportViewedObjects]);
   const projects = projectRows.rows;
   const pickProject = projects.some((row) => row.id !== user?.organizationId);
-  // FS-024：主管公司候选＝在用的城市项目公司／域主管公司；列表与详情按 id 回显主体名称。
-  const supervisingCandidates = entities.filter((row) => row.status === "active" && SUPERVISING_COMPANY_ROLES.includes(row.entityRole ?? ""));
+  // FS-024（ENUM「商户业态」条：选“其他”的商户，必须在商户档案里指定一家主管公司并说明理由）：主管公司候选＝在用的平台自己的公司（城市项目公司按角色认、四家域公司
+  // 按出厂编号认，与后端 MerchantOperationEntityGate.platformOwnCompany 同一判定；第十八批 DV 段第 722 条 722-R2 起对方公司不列，JDV-37）；列表与详情按 id 回显主体名称。
+  const supervisingCandidates = entities.filter((row) => row.status === "active" && isPlatformOwnCompany(row));
   function supervisingCompanyName(id?: string | null) {
     if (!id) return "-";
     return entities.find((row) => row.id === id)?.entityName ?? id;
@@ -491,7 +503,7 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
       fields: [
         { label: "主体", value: display(row.entityName) },
         { label: "统一社会信用代码", value: display(row.unifiedSocialCreditCode) },
-        { label: "主体角色", value: formatBusinessStatus(row.entityRole) },
+        { label: "主体角色", value: entityRoleLabel(row) },
         { label: "法定代表人", value: display(row.legalRepresentative) },
         { label: "状态", value: formatOrganizationStatus(row.status) },
       ],
@@ -538,11 +550,11 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
 
   const entitiesSection = (
     <>
-      <div className="admin-section-title">经营主体</div>
+      <div className="admin-section-title">经营主体 <PermissionButton permissionsState={effectivePermissions} permissions={["entity.binding.manage"]} data-testid="organization-counterparty-create-open" onClick={() => setCounterpartyOpen(true)}>＋ 新建对方公司</PermissionButton></div>
       <div className="admin-table-scroll" data-testid="organization-entities-section">
         <table className="admin-table" data-testid="organization-entities-table">
           <thead><tr><th>主体</th><th>统一社会信用代码</th><th>主体角色</th><th>状态</th><th>详情</th></tr></thead>
-          <tbody>{entities.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`organization-entity-row-${row.id}`} onClick={() => openEntityDetail(row)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openEntityDetail(row); } }}><td>{display(row.entityName)}</td><td>{display(row.unifiedSocialCreditCode)}</td><td>{formatBusinessStatus(row.entityRole)}</td><td>{formatOrganizationStatus(row.status)}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看经营主体详情" onClick={(event) => { event.stopPropagation(); openEntityDetail(row); }}>查看详情</button></td></tr>)}</tbody>
+          <tbody>{entities.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`organization-entity-row-${row.id}`} onClick={() => openEntityDetail(row)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openEntityDetail(row); } }}><td>{display(row.entityName)}</td><td>{display(row.unifiedSocialCreditCode)}</td><td>{entityRoleLabel(row)}</td><td>{formatOrganizationStatus(row.status)}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看经营主体详情" onClick={(event) => { event.stopPropagation(); openEntityDetail(row); }}>查看详情</button></td></tr>)}</tbody>
         </table>
         <TablePager testid="organization-entities-pager" page={entityRows.page} pageCount={entityRows.pageCount} total={entityRows.total} onPrev={entityRows.prev} onNext={entityRows.next} />
       </div>
@@ -555,7 +567,16 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
     return "生效中";
   }
 
+  // 第十八批 DV 段第 722 条 722-R3（规矩 36、JDV-44）：已有生效中或待生效的绑定，后端必拒（ACTIVE_BINDING_EXISTS），入口置灰并写实情。
+  function bindingHint(merchantId: string): string | undefined {
+    const rows = bindingRows.rows.filter((binding) => binding.merchantId === merchantId);
+    if (rows.some((binding) => binding.status === "active")) return "已有生效中的主体绑定，换主体须经财税权责变更审核";
+    if (rows.some((binding) => binding.status === "inactive" && !binding.effectiveTo)) return "已有待生效的主体绑定，到生效日后到四类主体绑定页启用";
+    return undefined;
+  }
+
   function merchantActions(row: MerchantAdmissionRow) {
+    const bindingBlocked = bindingHint(row.id);
     const actions: RowAction[] = row.deleteStatus === "pending"
       ? [
           { key: "approve", label: "批准删除", permissions: ["merchant.profile.approve"], onClick: () => void approveDeleteMerchant(row.id, "approved"), testId: `merchant-delete-approve-${row.id}` },
@@ -575,6 +596,9 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
                 { key: "table-transfer-limit", label: "转台次数上限", permissions: ["merchant.profile.manage"], onClick: () => void configureTableTransferLimit(row.id), testId: `merchant-table-transfer-limit-${row.id}` },
               ]
             : []),
+          // 第十八批 DV 段第 722 条 722-R3（PGM:497）：已有商户建四类主体绑定；读主体下拉还要主体查看权限。
+          { key: "entity-binding", label: "建主体绑定", permissions: ["entity.binding.manage", "entity.binding.view"], onClick: () => setBindingMerchant(row), testId: `merchant-entity-binding-${row.id}`,
+            disabled: bindingBlocked !== undefined, disabledHint: bindingBlocked },
           { key: "archive", label: "存档", permissions: ["merchant.profile.manage"], onClick: () => void archiveMerchant(row.id, true), testId: `merchant-archive-${row.id}` },
         ];
     return <RowActions actions={actions} permissionsState={effectivePermissions} testId={`merchant-actions-${row.id}`} />;
@@ -762,6 +786,11 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
           { label: "合作形式", value: cooperationForm ? cooperationLabel(cooperationForm) : "未选择" },
         ]}
       />
+      <CounterpartyCompanyCreateModal api={api} open={counterpartyOpen} projects={projects} pickProject={pickProject}
+        requireProject={isMaster || user.accountType === "platform_admin"} onClose={() => setCounterpartyOpen(false)}
+        onCreated={(result) => { setActionResult({ action: "counterparty_company_created", result }); setCounterpartyOpen(false); entityRows.reload(); }} />
+      <MerchantEntityBindingCreateModal api={api} merchant={bindingMerchant} entities={entities} onClose={() => setBindingMerchant(null)}
+        onCreated={(result) => { setActionResult({ action: "merchant_entity_binding_created", result }); setBindingMerchant(null); merchantRows.reload(); bindingRows.reload(); }} />
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
     </section>
   );

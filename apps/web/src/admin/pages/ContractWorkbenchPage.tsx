@@ -1,4 +1,4 @@
-// 文件版本：V0.24
+// 文件版本：V0.25
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { CnDatePicker } from "../components/CnDatePicker";
@@ -14,6 +14,8 @@ import { TraceLink } from "../components/TraceLink";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { auditTraceField } from "../components/AuditTrailHint";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
+import { NO_RENT_FREE_INCREASE, RentFreeAndIncreaseFields, increaseText, rentFreeIncreaseForm, rentFreeIncreaseTerms, rentFreeText,
+  type RentFreeIncreaseForm, type RentFreeIncreaseTerms } from "../components/RentFreeAndIncreaseFields";
 
 // ponytail: ID 展示统一截尾 8 位 + title 全量；等宽由 admin-id-cell 类保证。
 function shortId(id: string | null | undefined): string {
@@ -25,8 +27,9 @@ function shortId(id: string | null | undefined): string {
 type ContractRow = {
   id: string; merchantId: string; lifecycleStatus: string;
   effectiveDate?: string; expiryDate?: string; commissionMode?: string | null; projectId?: string | null;
-  rentTerms?: { businessScope?: string; allowedCategories?: string[]; rentMode?: string; rentBillingMode?: string; baseRentCent?: number; perSqmRentCent?: number; parkingMonthlyCent?: number; fitoutDeadline?: string | null; depositAdjustment?: DepositAdjustment | null } | null;
+  rentTerms?: ({ businessScope?: string; allowedCategories?: string[]; rentMode?: string; rentBillingMode?: string; baseRentCent?: number; perSqmRentCent?: number; parkingMonthlyCent?: number; fitoutDeadline?: string | null; depositAdjustment?: DepositAdjustment | null } & RentFreeIncreaseTerms) | null;   // 485-R1：免租起止日与租金递增
   reviewId?: string | null;   // HP-C01：提交审批开的统一审批复核单（空=未提交）
+  spaceIds?: string[] | null;   // 第十八批 DV 段 583-R3：合同已绑空间（合同列表带出），草稿编辑回填所租铺位
   depositCent?: number | null;   // HP-C03：押金由后端按「收取月数×月租」计算，前端只读
 };
 // HP-C03-3（BSM L1353「子合同写明目标金额、补退差额及办理期限」）：后端 rent_terms.depositAdjustment（面积/位置变更子合同、续租合同）。
@@ -103,10 +106,10 @@ const RENT_BILLING_MODES = [
   { v: "fixed_only", l: "纯月租（只收月租）" }, { v: "turnover_only", l: "纯提成（只按营业额提成）" },
   { v: "higher_of", l: "取高（月租与提成谁高收谁）" }, { v: "sum", l: "叠加（月租 + 提成都收）" },
 ];
-type RentTermsForm = { rentMode: string; rentBillingMode: string; baseRentYuan: string; perSqmYuan: string; parkingMonthlyYuan?: string; fitoutDeadline?: string | null };
+type RentTermsForm = { rentMode: string; rentBillingMode: string; baseRentYuan: string; perSqmYuan: string; parkingMonthlyYuan?: string; fitoutDeadline?: string | null; rentFreeIncrease: RentFreeIncreaseForm };
 // 起草与草稿编辑共用：租金口径＋收租方式＋月租或每平米单价（元→分，空/0 不带）；
 // HP-P01（BSM L1437「商户月租车位按合同约定、按月出账，账单类型为「车位月租」」）：约定的车位月租（元/月→分，空/0 不带）。
-function rentTermsOf(f: RentTermsForm): Record<string, unknown> {
+function rentTermsOf(f: RentTermsForm, had?: RentFreeIncreaseTerms | null): Record<string, unknown> {
   const rentTerms: Record<string, unknown> = { rentMode: f.rentMode, rentBillingMode: f.rentBillingMode };
   const cent = Math.round(Number(f.rentMode === "per_sqm" ? f.perSqmYuan : f.baseRentYuan) * 100);
   if (Number.isFinite(cent) && cent > 0) rentTerms[f.rentMode === "per_sqm" ? "perSqmRentCent" : "baseRentCent"] = cent;
@@ -115,6 +118,9 @@ function rentTermsOf(f: RentTermsForm): Record<string, unknown> {
   // 第十八批 DB 段 440-R2（BSM:1347「装修截止日……均须录入系统」）：装修截止日选填，有才带；只录入留存，不参与计租。
   if (f.fitoutDeadline) rentTerms.fitoutDeadline = f.fitoutDeadline;
   else if (f.fitoutDeadline === null) rentTerms.fitoutDeadline = null;   // 440-R3（推出项 J440-02）：草稿编辑点了「清空」发 null，后端删掉该键
+  // 第十八批 DV 段 485-R1（BSM:1348；规矩 67）：免租起止日与租金递增选填，没填不带键；草稿编辑（had＝原条款）原来约定过、现在清空或改为不递增的发 null，
+  // 后端删键。
+  Object.assign(rentTerms, rentFreeIncreaseTerms(f.rentFreeIncrease, had));
   return rentTerms;
 }
 // 第三轮控制席约定：齐单核对与「终审自动落账」只作用于落账前的「待结算」；押金抵扣中/欠费追缴中已落账。
@@ -160,7 +166,9 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
     businessScope: "", allowedCategories: [] as string[],
     depositYuan: "",   // 第三轮裁决第 1 条：纯提成合同录入的合同约定押金（元）
     projectId: "",   // 第十八批 G 段 82b-R3：所属项目（不选＝后端按意向铺位所在项目或本人所在项目落）
+    spaceIds: [] as string[],   // 第十八批 DV 段 583-R1：所租铺位（必选，起草即绑定）
     fitoutDeadline: "",   // 第十八批 DB 段 440-R2：装修截止日（选填）
+    rentFreeIncrease: NO_RENT_FREE_INCREASE,   // 第十八批 DV 段 485-R1：免租期与租金递增（选填）
   });
   // 第十八批 G 段 82b-R3（治理地图第 659 行「角色能查看哪些项目，持有这类角色的员工就能在哪些项目新建记录」）：
   // 起草可选所属项目；能看到本人项目以外的项目就显示（复核：角色只勾了 B、只看得到 B 一个时也显示）。
@@ -228,7 +236,8 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   const [createOpen, setCreateOpen] = React.useState(false);
   const [draftError, setDraftError] = React.useState("");
   // 第四轮裁决第 4 条「合同草稿可编辑补录」：草稿行补录/修改租金条款（字段沿用起草表单），纯提成录约定押金。
-  const [termsEdit, setTermsEdit] = React.useState<(RentTermsForm & { id: string; depositYuan: string }) | null>(null);
+  // 第十八批 DV 段 583-R3（JDV-19）：草稿编辑另可改所租铺位（回填已绑的，只列合同所属项目的商铺摊位）。
+  const [termsEdit, setTermsEdit] = React.useState<(RentTermsForm & { id: string; depositYuan: string; spaceIds: string[]; projectId: string }) | null>(null);
 
   // 无权限副资源不请求（根因修）：审批链配置需 contract.approval.flow.manage、着色规则需 contract.space.color.manage，页面基础权限 contract.draft.manage 不含之。
   const canApprovalFlow = hasPermissions(effectivePermissions, ["contract.approval.flow.manage"]);
@@ -303,9 +312,11 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
         // 第三轮裁决第 1 条：纯提成合同押金按合同约定金额录入；其余收租方式不传，押金由后端按「收取月数×签约月租」计算。
         depositCent: draft.rentBillingMode === "turnover_only" ? Math.round(Number(draft.depositYuan) * 100) : undefined,
         ...(draft.projectId ? { projectId: draft.projectId } : {}),
+        spaceIds: draft.spaceIds,   // 583-R1（J437-13）：起草即绑定所租铺位，审批全部通过起算已签待交
       });
       setActionResult({ action: "contract_drafted", merchantId: draft.merchantId.trim() });
-      setDraft({ ...draft, merchantId: "", baseRentYuan: "", perSqmYuan: "", parkingMonthlyYuan: "", businessScope: "", allowedCategories: [], depositYuan: "", fitoutDeadline: "" });
+      setDraft({ ...draft, merchantId: "", baseRentYuan: "", perSqmYuan: "", parkingMonthlyYuan: "", businessScope: "", allowedCategories: [], depositYuan: "", fitoutDeadline: "", spaceIds: [],
+        rentFreeIncrease: NO_RENT_FREE_INCREASE });
       setCreateOpen(false);
       reload();
     } catch (createError) {
@@ -364,15 +375,23 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
       baseRentYuan: rt.baseRentCent ? String(rt.baseRentCent / 100) : "", perSqmYuan: rt.perSqmRentCent ? String(rt.perSqmRentCent / 100) : "",
       parkingMonthlyYuan: rt.parkingMonthlyCent ? String(rt.parkingMonthlyCent / 100) : "",
       fitoutDeadline: rt.fitoutDeadline ?? "",
+      rentFreeIncrease: rentFreeIncreaseForm(rt),   // 485-R1：回填已约定的免租期与租金递增
       depositYuan: rt.rentBillingMode === "turnover_only" && row.depositCent ? String(row.depositCent / 100) : "",
+      spaceIds: row.spaceIds ?? [], projectId: row.projectId ?? "",
     });
   }
   async function saveTermsEdit() {
     if (!termsEdit) return;
+    const original = contracts.find((c) => c.id === termsEdit.id);
+    if (original?.spaceIds?.length && !termsEdit.spaceIds.length) {
+      setGlobalError("请选择所租铺位。");
+      return;
+    }
     try {
       await api.post(`/api/v1/contracts/${termsEdit.id}/rent-terms`, {
-        rentTerms: rentTermsOf(termsEdit),
+        rentTerms: rentTermsOf(termsEdit, original?.rentTerms),   // 485-R1：清空的免租期、改为不递增发 null
         depositCent: termsEdit.rentBillingMode === "turnover_only" ? Math.round(Number(termsEdit.depositYuan) * 100) : undefined,
+        spaceIds: termsEdit.spaceIds,   // 583-R3：整组替换所租铺位
       });
       setActionResult({ action: "contract_draft_rent_terms_saved", contractId: termsEdit.id });
       setTermsEdit(null);
@@ -382,14 +401,15 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
     }
   }
 
+  // 第十八批 DV 段 583-R2（JDV-18）：起草已绑铺位的生效时只需填月租车位编号、可不填（发空数组）；起草没绑的照旧须填、再加商铺摊位等由后端拒绝，原样提示。
   async function activate(row: ContractRow) {
-    if (!spaceId.trim()) {
-      setGlobalError("生效需填写所租空间编号");
-      return;
+    try {
+      await api.post(`/api/v1/contracts/${row.id}/activate`, { spaceIds: spaceId.trim() ? [spaceId.trim()] : [] });
+      setActionResult({ action: "contract_activated", contractId: row.id });
+      reload();
+    } catch (e) {
+      setGlobalError(e instanceof Error ? e.message : String(e));
     }
-    await api.post(`/api/v1/contracts/${row.id}/activate`, { spaceIds: [spaceId.trim()] });
-    setActionResult({ action: "contract_activated", contractId: row.id });
-    reload();
   }
 
   // P1-B 收入闭环：手工补排某账期租金/物业/能源 AR（生效已自动排整租期，此处用于补排/重排，幂等已挂账则跳过）。
@@ -653,6 +673,8 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
         { label: "生效日期", value: cnDate(row.effectiveDate) },
         { label: "到期日期", value: cnDate(row.expiryDate) },
         { label: "装修截止日", value: cnDate(row.rentTerms?.fitoutDeadline) },
+        { label: "免租期", value: rentFreeText(row.rentTerms) },   // 485-R1
+        { label: "租金递增", value: increaseText(row.rentTerms) },
         { label: "抽成模式", value: formatBusinessStatus(row.commissionMode) },
         { label: "押金", value: row.depositCent != null ? `¥${yuan(row.depositCent)}` : "-" },
         ...depositAdjustmentFields(row.rentTerms?.depositAdjustment),
@@ -729,6 +751,21 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
   }
 
   const multiProject = new Set(spaceRental.map((sp) => sp.projectId)).size > 1;
+  // 第十八批 DV 段 583-R1（J437-13、JDV-16、JDV-21）：所租铺位只列合同所属项目的商铺与摊位（看板数据只出这两类，车位不列），不按状态过滤；
+  // 起草没定所属项目时按已选第一间铺位的项目过滤，一间没选时列全部（看得到两个以上综合体时带综合体名）。
+  const spaceOptions = (projectId: string) => spaceRental.filter((sp) => !projectId || sp.projectId === projectId).map((sp) => (
+    <option key={sp.spaceId} value={sp.spaceId} data-project={sp.projectId}>{!projectId && multiProject && sp.projectName ? `${sp.projectName} · ` : ""}{sp.spaceName}（{RENTAL_LABEL[sp.rentalStatus] ?? sp.rentalStatus}）</option>
+  ));
+  const draftSpaceProject = draft.projectId || spaceRental.find((sp) => sp.spaceId === draft.spaceIds[0])?.projectId || "";
+  function selectedSpaces(e: React.ChangeEvent<HTMLSelectElement>, previous: string[]) {
+    const selected = Array.from(e.target.selectedOptions);
+    if (new Set(selected.map((option) => option.dataset.project)).size > 1) {
+      setGlobalError("所租铺位须属于同一项目，请重新选择。");
+      return previous;
+    }
+    setGlobalError(null);
+    return selected.map((option) => option.value);
+  }
 
   return (
     <section data-testid="contract-workbench-page">
@@ -804,6 +841,8 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
         {termsEdit ? (
           <div className="admin-inline-form" data-testid="contract-edit-terms-form">
             <span style={{ fontWeight: 600 }}>编辑租金条款（草稿 {shortId(termsEdit.id)}）：</span>
+            <label>所租铺位<select multiple aria-label="编辑-所租铺位" data-testid="contract-edit-terms-spaces" value={termsEdit.spaceIds}
+              onChange={(e) => setTermsEdit({ ...termsEdit, spaceIds: selectedSpaces(e, termsEdit.spaceIds) })}>{spaceOptions(termsEdit.projectId)}</select></label>
             <label>租金口径<select aria-label="编辑-租金口径" value={termsEdit.rentMode} onChange={(e) => setTermsEdit({ ...termsEdit, rentMode: e.target.value })}>
               <option value="monthly_fixed">按月租金</option>
               <option value="per_sqm">按每平米单价</option>
@@ -819,6 +858,8 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
             <label>车位月租（元/月）<input aria-label="编辑-车位月租（元/月）" type="number" min="0" placeholder="未约定月租车位留空" value={termsEdit.parkingMonthlyYuan ?? ""} onChange={(e) => setTermsEdit({ ...termsEdit, parkingMonthlyYuan: e.target.value })} /></label>
             <label>装修截止日<CnDatePicker aria-label="编辑-装修截止日" value={termsEdit.fitoutDeadline ?? ""} onChange={(v) => setTermsEdit({ ...termsEdit, fitoutDeadline: v })} /></label>
             <button type="button" aria-label="编辑-清空装修截止日" onClick={() => setTermsEdit({ ...termsEdit, fitoutDeadline: null })}>清空</button>
+            <RentFreeAndIncreaseFields labelPrefix="编辑-" value={termsEdit.rentFreeIncrease}
+              onChange={(v) => setTermsEdit({ ...termsEdit, rentFreeIncrease: v })} />
             {termsEdit.rentBillingMode === "turnover_only" ? (
               <label>押金（元）<input aria-label="编辑-押金（元）" type="number" min="0" placeholder="合同约定押金（元）" value={termsEdit.depositYuan} onChange={(e) => setTermsEdit({ ...termsEdit, depositYuan: e.target.value })} /></label>
             ) : <small style={{ color: "var(--adm-text-3)" }}>押金＝收取月数×月租，保存后由系统按公式重算。</small>}
@@ -844,10 +885,11 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
           steps={[
             {
               title: "合同双方",
-              description: "填写商户与合同/结算主体（结算主体缺省时取合同主体）。",
+              description: "填写商户与合同/结算主体（结算主体缺省时取合同主体），选择所租铺位（可多选，起草即绑定）。",
               validate: () => {
                 if (!draft.merchantId.trim()) return "商户编号不能为空。";
                 if (!draft.contractSubjectId.trim()) return "合同主体编号不能为空。";
+                if (!draft.spaceIds.length) return "请选择所租铺位。";
                 return null;
               },
               content: (
@@ -864,7 +906,9 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
                     <option value="">缺省 = 合同主体</option>
                     {entities.map((en) => <option key={en.id} value={en.id}>{(en.entityName ?? en.id)}（{shortId(en.id)}）</option>)}
                   </select></label>
-                  {projects.some((x) => x.id !== user?.organizationId) ? <label>所属项目<select data-testid="contract-draft-project" aria-label="所属项目" value={draft.projectId} onChange={(e) => setDraft({ ...draft, projectId: e.target.value })}><option value="">本人所在项目</option>{projects.map((x) => <option key={x.id} value={x.id}>{x.name ?? x.id}</option>)}</select></label> : null}
+                  {projects.some((x) => x.id !== user?.organizationId) ? <label>所属项目<select data-testid="contract-draft-project" aria-label="所属项目" value={draft.projectId} onChange={(e) => setDraft({ ...draft, projectId: e.target.value, spaceIds: [] })}><option value="">本人所在项目</option>{projects.map((x) => <option key={x.id} value={x.id}>{x.name ?? x.id}</option>)}</select></label> : null}
+                  <label>所租铺位<select multiple aria-label="所租铺位" data-testid="contract-draft-spaces" value={draft.spaceIds}
+                    onChange={(e) => setDraft({ ...draft, spaceIds: selectedSpaces(e, draft.spaceIds) })}>{spaceOptions(draftSpaceProject)}</select></label>
                 </>
               ),
             },
@@ -894,7 +938,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
                   ) : (
                     <label>每平米单价（元/㎡）<input aria-label="每平米单价（元/㎡）" type="number" min="0" placeholder="每平米单价（元/㎡）" value={draft.perSqmYuan} onChange={(e) => setDraft({ ...draft, perSqmYuan: e.target.value })} /></label>
                   )}
-                  {draft.rentMode === "per_sqm" ? <small style={{ color: "var(--adm-text-3)" }}>月租金 = 每平米单价 × 铺位登记面积，合同生效绑定铺位时自动固化。</small> : null}
+                  {draft.rentMode === "per_sqm" ? <small style={{ color: "var(--adm-text-3)" }}>月租金 = 每平米单价 × 所租商铺、摊位登记面积（车位不计），合同生效时自动固化。</small> : null}
                   <label>收租方式
                     <select aria-label="收租方式" value={draft.rentBillingMode} onChange={(e) => setDraft({ ...draft, rentBillingMode: e.target.value })}>
                       {RENT_BILLING_MODES.map((m) => <option key={m.v} value={m.v}>{m.l}</option>)}
@@ -902,6 +946,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
                   </label>
                   {draft.rentBillingMode !== "fixed_only" ? <small style={{ color: "var(--adm-text-3)" }}>提成规则（阶梯档位）在合同生效后于「审批与配置」页按合同配置。</small> : null}
                   <label>车位月租（元/月）<input aria-label="车位月租（元/月）" type="number" min="0" placeholder="未约定月租车位留空" value={draft.parkingMonthlyYuan} onChange={(e) => setDraft({ ...draft, parkingMonthlyYuan: e.target.value })} /></label>
+                  <RentFreeAndIncreaseFields value={draft.rentFreeIncrease} onChange={(v) => setDraft({ ...draft, rentFreeIncrease: v })} />
                   {/* 第三轮裁决第 1 条：纯提成合同没有月租，押金按合同约定金额录入（不走月数公式），必填且不得为零。 */}
                   {draft.rentBillingMode === "turnover_only" ? (
                     <label>押金（元）<input aria-label="押金（元）" type="number" min="0" placeholder="合同约定押金（元）" value={draft.depositYuan} onChange={(e) => setDraft({ ...draft, depositYuan: e.target.value })} /></label>
@@ -959,16 +1004,19 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
             { label: "商户编号", value: draft.merchantId.trim() || "未填写" },
             { label: "合同主体编号", value: draft.contractSubjectId.trim() || "未填写" },
             { label: "结算主体编号", value: draft.settlementSubjectId.trim() || "缺省取合同主体" },
+            { label: "所租铺位", value: draft.spaceIds.map((id) => spaceRental.find((sp) => sp.spaceId === id)?.spaceName ?? id).join("、") || "未选择" },
             { label: "生效日期", value: draft.effectiveDate || "未选择" },
             { label: "到期日期", value: draft.expiryDate || "未选择" },
             { label: "装修截止日", value: draft.fitoutDeadline || "未约定" },
+            { label: "免租期", value: rentFreeText(rentFreeIncreaseTerms(draft.rentFreeIncrease)) },
+            { label: "租金递增", value: increaseText(rentFreeIncreaseTerms(draft.rentFreeIncrease)) },
             { label: "月租金（元）", value: draft.baseRentYuan.trim() || "未填写" },
             { label: "抽成模式", value: formatBusinessStatus(draft.commissionMode) },
             { label: "经营范围", value: draft.allowedCategories.length ? draft.allowedCategories.map(scopeLabel).join("、") : "未勾选（不拦截）" },
           ]}
         />
         <div className="admin-inline-form" data-testid="contract-activate-form">
-          <input aria-label="生效绑定空间编号" placeholder="生效绑定空间编号" value={spaceId} onChange={(e) => setSpaceId(e.target.value)} />
+          <input aria-label="生效绑定空间编号" placeholder="起草已选铺位的只需填月租车位编号，可不填" value={spaceId} onChange={(e) => setSpaceId(e.target.value)} />
           <CnDatePicker mode="month" aria-label="排租金应收账期" data-testid="contract-bill-period" value={billPeriod} onChange={setBillPeriod} />
         </div>
 

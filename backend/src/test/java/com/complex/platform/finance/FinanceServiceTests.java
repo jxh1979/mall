@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -1817,7 +1817,7 @@ class FinanceServiceTests {
                 key, "note", List.of(), merchantId, "collect", amountCent, "init"));
     }
 
-    /** 登记：差额&gt;0 挂应收、&lt;0 挂应付（取绝对值），source_type=deposit_adjustment、来源＝子合同、到期日＝办理期限；押金余额与台账行不变；同变更重放同一台账项。 */
+    /** 登记：差额&gt;0 挂应收、&lt;0 挂应付（取绝对值），source_type=deposit_adjustment、来源＝该次变更、到期日＝办理期限；押金余额与台账行不变；同变更重放同一台账项。 */
     @Test
     void depositAdjustmentRegistersArApDueOnDeadlineWithoutTouchingBalance() {
         depositCollect("dep-adj-init", "merchant_adj", 300000L);
@@ -1826,7 +1826,7 @@ class FinanceServiceTests {
                 LocalDate.parse("2026-09-30"), null);
         assertThat(item).extracting(ArApItemRecord::direction, ArApItemRecord::sourceType, ArApItemRecord::sourceId,
                 ArApItemRecord::amountCent, ArApItemRecord::unpaidAmountCent, ArApItemRecord::dueDate, ArApItemRecord::status)
-                .containsExactly("receivable", "deposit_adjustment", "ctr_child", 250000L, 250000L, LocalDate.parse("2026-09-30"),
+                .containsExactly("receivable", "deposit_adjustment", "cch_1", 250000L, 250000L, LocalDate.parse("2026-09-30"),
                         "pending_collection");
         assertThat(financeRepository.currentDepositBalance("merchant_adj")).isEqualTo(300000L);
         assertThat(financeRepository.depositLedger).hasSize(ledgerRows);
@@ -1835,8 +1835,8 @@ class FinanceServiceTests {
         assertThat(replay.id()).isEqualTo(item.id());
         ArApItemRecord refund = service.registerDepositAdjustment("merchant_adj", "ctr_child2", "cch_2", -60000L,
                 LocalDate.parse("2026-10-15"), null);
-        assertThat(refund).extracting(ArApItemRecord::direction, ArApItemRecord::amountCent, ArApItemRecord::dueDate)
-                .containsExactly("payable", 60000L, LocalDate.parse("2026-10-15"));
+        assertThat(refund).extracting(ArApItemRecord::direction, ArApItemRecord::sourceId, ArApItemRecord::amountCent, ArApItemRecord::dueDate)
+                .containsExactly("payable", "cch_2", 60000L, LocalDate.parse("2026-10-15"));
         assertThat(financeRepository.depositLedger).hasSize(ledgerRows);
     }
 

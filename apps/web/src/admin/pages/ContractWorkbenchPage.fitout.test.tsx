@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -28,12 +28,21 @@ function props(posts: CapturedPost[], contracts: unknown[]): AdminPageProps {
     }
     if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "merchant-1", displayName: "测试商户1" }]));
     if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "subject-1", entityName: "测试主体1" }]));
+    // 第十八批 DV 段 583-R1：起草须选所租铺位。
+    if (url.includes("/contracts/space-rental-status")) return Promise.resolve(envelope([{ spaceId: "sp_a", spaceName: "A-101", rentalStatus: "vacant", projectId: "proj-1" }]));
     if (url.endsWith("/api/v1/contracts")) return Promise.resolve(envelope(contracts));
     return Promise.resolve(envelope([]));
   }));
   const perms: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
   return { api: new AdminApi("t"), user: { id: "u1", username: "admin", accountType: "platform_admin" }, setActionResult: vi.fn(),
     setGlobalError: vi.fn(), effectivePermissions: perms, navigateTo: vi.fn() };
+}
+
+async function pickSpaceA() {
+  await waitFor(() => expect(screen.queryByRole("option", { name: /A-101/ })).not.toBeNull());
+  const select = screen.getByTestId("contract-draft-spaces") as HTMLSelectElement;
+  for (const option of Array.from(select.options)) option.selected = option.value === "sp_a";
+  fireEvent.change(select);
 }
 
 function pickDay(label: string, day: string) {
@@ -72,6 +81,7 @@ describe("ContractWorkbenchPage 装修截止日", () => {
     await waitFor(() => expect(screen.queryByRole("option", { name: /测试商户1/ })).not.toBeNull());
     fireEvent.change(screen.getByLabelText("商户编号"), { target: { value: "merchant-1" } });
     fireEvent.change(screen.getByLabelText("合同主体编号"), { target: { value: "subject-1" } });
+    await pickSpaceA();
     pickDay("生效日期", "1");
     pickDay("到期日期", "28");
     pickDay("装修截止日", "15");
@@ -118,6 +128,7 @@ describe("ContractWorkbenchPage 装修截止日", () => {
     await waitFor(() => expect(screen.queryByRole("option", { name: /测试商户1/ })).not.toBeNull());
     fireEvent.change(screen.getByLabelText("商户编号"), { target: { value: "merchant-1" } });
     fireEvent.change(screen.getByLabelText("合同主体编号"), { target: { value: "subject-1" } });
+    await pickSpaceA();
     pickDay("生效日期", "1");
     pickDay("到期日期", "28");
     pickDay("装修截止日", "15");

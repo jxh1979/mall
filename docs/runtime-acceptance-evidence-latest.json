@@ -1,4 +1,5 @@
 {
+  "document_version": "V0.01",
   "markers": [
     "RUNTIME_ACCEPTANCE_EVIDENCE_READY",
     "RUNTIME_EVIDENCE_FROM_SUREFIRE_REPORTS",
@@ -8,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-17T00:41:37.248Z",
+  "generated_at": "2026-12-20T10:56:04.446Z",
   "git": {
-    "head": "d8c97b9c6b15bbc37d5a10616b3631f6cc9be5c9",
-    "head_short": "d8c97b9c6",
-    "branch": "feature/business-code-batch145-20261106",
+    "head": "e2803654c8dd040d1a8410e1ac5fd900907d100b",
+    "head_short": "e2803654c",
+    "branch": "feature/business-code-batch146-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "f1df139df47b5600cbe821bc41be16930bdfd4fe4dd841a5880979719f2b4f3c",
-    "source_fingerprint_file_count": 4016,
+    "source_fingerprint": "edf2e978f8deacbe60c693cb8e726feef36e44c405c0e656247628ea5b9dcccb",
+    "source_fingerprint_file_count": 4030,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -50,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 828,
-    "tests": 8508,
+    "suites": 833,
+    "tests": 8533,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-17T00:39:24.366Z",
+    "latest_mtime": "2026-12-20T10:49:22.450Z",
     "passed": true
   },
   "web_unit_source": {
@@ -80,8 +81,10 @@
       "apps/web/src/admin/components/AdminDataState.test.tsx",
       "apps/web/src/admin/components/BarVenueSelect.test.tsx",
       "apps/web/src/admin/components/CnDatePicker.test.tsx",
+      "apps/web/src/admin/components/CounterpartyCompanyCreateModal.test.tsx",
       "apps/web/src/admin/components/FormModal.test.tsx",
       "apps/web/src/admin/components/GuidedFlowModal.test.tsx",
+      "apps/web/src/admin/components/MerchantEntityBindingCreateModal.test.tsx",
       "apps/web/src/admin/components/MetricDetailEntry.projectscope.test.tsx",
       "apps/web/src/admin/components/RowActions.test.tsx",
       "apps/web/src/admin/components/TraceLink.test.tsx",
@@ -194,6 +197,7 @@
       "apps/web/src/admin/pages/ContractWorkbenchPage.fitout.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.parking.test.tsx",
+      "apps/web/src/admin/pages/ContractWorkbenchPage.rentfree.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.robustness.test.tsx",
       "apps/web/src/admin/pages/ContractWorkbenchPage.test.tsx",
       "apps/web/src/admin/pages/CustomerAccountsPage.test.tsx",
@@ -464,8 +468,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 403,
-    "test_count_from_source": 2426
+    "file_count": 406,
+    "test_count_from_source": 2445
   },
   "web_build": {
     "dist_index_exists": true,
@@ -483,18 +487,18 @@
         "exists": true
       }
     ],
-    "asset_count": 183,
+    "asset_count": 185,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-CwJIW34v.js",
+        "path": "apps/web/dist/assets/main-lL_AkldI.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-17T00:39:35.190Z"
+        "mtime": "2026-12-20T10:54:16.819Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-17T00:39:35.194Z"
+      "mtime": "2026-12-20T10:54:16.822Z"
     },
     "no_main_bundle_warning_expected": true
   },

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -132,8 +132,11 @@ class JdbcContractRepository implements ContractRepository {
         MapSqlParameterSource params = new MapSqlParameterSource().addValue("project_ids", projectIds);
         Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM contracts" + where, params, Long.class);
         params.addValue("limit", safeSize).addValue("offset", (long) (safePage - 1) * safeSize);
+        // 第十八批 DV 段 583-R3（JDV-19）：列表带出各合同已绑空间，供草稿编辑回填所租铺位。
         List<ContractRecord> items = jdbcTemplate.query("SELECT " + CONTRACT_COLS
-                + " FROM contracts" + where + " ORDER BY created_at DESC, id LIMIT :limit OFFSET :offset", params, this::mapContract);
+                + ", ARRAY(SELECT cs.space_id FROM contract_spaces cs WHERE cs.contract_id = contracts.id ORDER BY cs.space_id) AS space_ids"
+                + " FROM contracts" + where + " ORDER BY created_at DESC, id LIMIT :limit OFFSET :offset", params,
+                (rs, n) -> mapContract(rs, n).withSpaceIds(List.of((String[]) rs.getArray("space_ids").getArray())));
         return new com.complex.platform.common.api.PageResponse<>(items, safePage, safeSize, total == null ? 0L : total);
     }
 
@@ -525,7 +528,7 @@ class JdbcContractRepository implements ContractRepository {
                        (l.expiry_date - :as_of) AS days_to_expiry,
                        COALESCE(__IS_LET__, false) AS is_let,
                        COALESCE(__IS_MOVED_OUT__, false) AS is_moved_out,
-                       EXISTS(SELECT 1 FROM leasing_intents li WHERE li.intended_space_id = s.id) AS in_negotiation,
+                       __IN_NEGOTIATION__ AS in_negotiation,
                        rc.color AS rule_color
                   FROM spaces s
                   LEFT JOIN projects p ON p.id = s.project_id
@@ -543,11 +546,12 @@ class JdbcContractRepository implements ContractRepository {
                 .replace("__IS_LET__", SpaceRentalDerivationSql.IS_LET)
                 .replace("__IS_MOVED_OUT__", SpaceRentalDerivationSql.IS_MOVED_OUT)
                 .replace("__SIGNED_PENDING__", SpaceRentalDerivationSql.SIGNED_PENDING_LATERAL)
+                .replace("__IN_NEGOTIATION__", SpaceRentalDerivationSql.IN_NEGOTIATION)
                 .replace("__PROJECT_FILTER__", projectFilter);
         return jdbcTemplate.query(sql, params.addValue("as_of", asOf), (rs, n) -> {
             // 6 态（PGM「合同运营细则」/ ENUM「铺位租赁状态」）：不可租(人工 status=unavailable) > 已退租(最近一份合同结算未完)
             //   > 已租(生效合同在租期内且无开立中结算单；即将到期按铺位所在综合体自己的着色分类（没有则平台默认）在本查询内判定)
-            //   > 洽谈中(招商意向占用) > 空置(结算 settled 或从未绑约)
+            //   > 洽谈中(还在谈的意向，SpaceRentalDerivationSql.IN_NEGOTIATION，第十八批 DV 段 582-R1) > 空置(结算 settled 或从未绑约)
             String status;
             String color = null;
             Integer days = null;

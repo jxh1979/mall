@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.35
+// 文件版本：V0.36
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -88,9 +88,11 @@ public class ContractService implements com.complex.platform.finance.Termination
     private static final Set<String> CHAIN_RESERVED_KEYS = Set.of("parentContractId", "amendmentType", "increaseFrom", "depositAdjustment",
             "scopeGrants");
     private static final String MOVE_OUT_DATE_KEY = "moveOutDate";
+    /** 第十八批 DV 段 583-R2（JDV-18、JDV-47；BSM:1830「车位出租率单独列……不混在一起」）：商铺、摊位——生效加铺口径与每平米计租面积只认这两类。 */
+    private static final Set<String> SHOP_BOOTH_TYPES = Set.of("shop", "booth");
     /** 138-R5 复核修正：保底取高、叠加合同变更或续租终审前的月租条款段（{throughPeriod, ContractRentMath 读的键}），见 withPriorRent。 */
     private static final String PRIOR_RENT_KEY = "priorRentTerms";
-    private static final List<String> RENT_MATH_KEYS = List.of("baseRentCent", "freeRentMonths", "increase", "increaseFrom");
+    private static final List<String> RENT_MATH_KEYS = List.of("baseRentCent", "rentFreeStart", "rentFreeEnd", "increase", "increaseFrom");
     /**
      * 落账前（在办）态＝待结算＋争议挂起两态：同一合同同一时刻只有一张在办退租结算单（BSM L1352「同一份合同的退租结算只算一次、不重复出账」）；
      * 只有落账前的单可被驳回作废、可终审落账。第三轮控制席约定：落账后的「押金抵扣中」「欠费追缴中」是已落账状态，不在此列。
@@ -138,6 +140,9 @@ public class ContractService implements com.complex.platform.finance.Termination
     @Autowired
     @org.springframework.context.annotation.Lazy
     private com.complex.platform.compliance.ContractFitoutKeyDates fitoutKeyDates;
+    // 第十八批 DV 段 583-R3（JDV-19）：草稿编辑整组替换所租铺位（本包新类）；字段注入同上，单测手工构造未注入即为 null。
+    @Autowired
+    private ContractDraftSpaces draftSpaces;
 
     @Autowired
     public ContractService(ContractRepository repository, AuditEventService auditEventService,
@@ -280,6 +285,7 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (!java.util.Collections.disjoint(inTerms.keySet(), Set.of("parentContractId", "amendmentType", "depositAdjustment"))) {
             throw ApiException.badRequest("VALIDATION_FAILED", "租金条款不得带变更链等系统维护项（parent_contract_id／amendment_type／deposit_adjustment）");
         }
+        ContractRentMath.requireValidRentFree(inTerms);   // 第十八批 DV 段 485-R2（规矩 67）：免租起止日成对、止日不早于起日
         Long draftDeposit = draftDeposit(inTerms, actual.depositCent());
         String projectId = draftProject(actual, reachPermission);
         // 1.5 幂等：带 idempotencyKey 时合同 id 由其确定性派生；重复提交/招商重签命中既有草稿直接返回，不重复建。
@@ -401,29 +407,47 @@ public class ContractService implements com.complex.platform.finance.Termination
             throw ApiException.badRequest("VALIDATION_FAILED", "草稿编辑只开放租金条款，经营范围与变更链等系统维护项不在此修改");
         }
         rejectFixedEnergyCharge(incoming);
+        // 第十八批 DV 段 583-R3（JDV-19「草稿（含驳回退回起草）可以改所租铺位」；台账第 18 条草稿可编辑补录；规矩 32）：给了 space_ids 就整组替换，
+        // 校验同起草（铺位存在、与生效合同租期不重叠）；不给不动。
+        List<String> spaces = actual.spaceIds() == null ? null
+                : validateDraftSpaces(c.effectiveDate(), c.expiryDate(), c.id(), actual.spaceIds());
         Map<String, Object> terms = new HashMap<>(c.rentTerms() == null ? Map.of() : c.rentTerms());
         terms.putAll(incoming);
-        // 第十八批 DB 段 440-R3（推出项 J440-02「起草向导和草稿编辑都能清空，回到「未约定」」）：装修截止日传 null 即删掉该键。
-        if (incoming.containsKey("fitoutDeadline") && incoming.get("fitoutDeadline") == null) terms.remove("fitoutDeadline");
+        // 第十八批 DB 段 440-R3（推出项 J440-02「起草向导和草稿编辑都能清空，回到「未约定」」）与 DV 段 485-R2（免租期、租金递增同样可清空）：
+        // incoming 里值为 null 的键一律从条款删除；合并后免租起止日须成对、止日不早于起日（规矩 67）。
+        incoming.forEach((key, value) -> {
+            if (value == null) terms.remove(key);
+        });
+        ContractRentMath.requireValidRentFree(terms);
         Long deposit = draftDeposit(terms, actual.depositCent());
         ContractRecord saved = repository.saveContract(new ContractRecord(c.id(), c.merchantId(), c.contractSubjectId(),
                 c.operationSubjectId(), c.settlementSubjectId(), c.effectiveDate(), c.expiryDate(), terms, c.commissionMode(),
                 c.energyFeeBasis(), deposit, c.penaltyTerms(), c.settlementRules(), c.snapshot(), c.shareholderRatioForReport(),
                 c.attachmentIds(), c.lifecycleStatus(), c.projectId(), c.terminatedAt(), c.terminationReason(),
                 c.renewedFromContractId(), c.createdAt(), Instant.now(), c.reviewId()));
+        Map<String, Object> audit = new HashMap<>(Map.of("rent_terms_keys", String.join(",", new java.util.TreeSet<>(incoming.keySet())),
+                "deposit_cent", deposit == null ? "" : deposit));
+        if (spaces != null) {
+            draftSpaces.replace(c.id(), spaces, c.projectId());
+            audit.put("space_ids", String.join(",", spaces));
+        }
         auditEventService.recordSuccess("contract.draft_rent_terms_updated", "contract.draft.manage", "contract", c.id(),
-                null, actual.idempotencyKey(), Map.of("rent_terms_keys", String.join(",", new java.util.TreeSet<>(incoming.keySet())),
-                        "deposit_cent", deposit == null ? "" : deposit));
+                null, actual.idempotencyKey(), audit);
         return saved;
     }
 
     /**
      * web 客户端（adminClient.mapKeys）把 rent_terms 嵌套键蛇形化（base_rent_cent／rent_mode／per_sqm_rent_cent／rent_billing_mode…）：顶层蛇形键一律
      * 归一回驼峰（raiseChange 同范式）——押金公式、计租口径、纯提成识别与出账读的都是驼峰键，否则月租读作 0、押金＝月数×0。起草与草稿编辑共用。
+     * 第十八批 DV 段 485-R2：值为对象的递归归一（increase.every_months → everyMonths），否则递增周期读不到、按 12 个月算。
      */
+    @SuppressWarnings("unchecked")
     private static Map<String, Object> camelKeys(Map<String, Object> rentTerms) {
         Map<String, Object> out = new HashMap<>(rentTerms == null ? Map.of() : rentTerms);
         for (String key : List.copyOf(out.keySet())) {
+            if (out.get(key) instanceof Map<?, ?> nested) {
+                out.put(key, camelKeys((Map<String, Object>) nested));
+            }
             String camel = java.util.regex.Pattern.compile("_([a-z0-9])").matcher(key).replaceAll(m -> m.group(1).toUpperCase());
             if (!camel.equals(key)) {
                 out.putIfAbsent(camel, out.remove(key));
@@ -665,15 +689,24 @@ public class ContractService implements com.complex.platform.finance.Termination
     }
 
     private ContractRecord activateOnce(String contractId, ContractActivateRequest actual) {
-        List<String> spaceIds = (actual.spaceIds() == null ? List.<String>of() : actual.spaceIds())
+        List<String> requested = (actual.spaceIds() == null ? List.<String>of() : actual.spaceIds())
                 .stream().map(s -> requireText(s, "space_id")).distinct().toList();
-        if (spaceIds.isEmpty()) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "space_ids is required");
-        }
         ContractRecord contract = requireContractInReach(contractId, "contract.lifecycle.activate");
         if (!"pending_effective".equals(contract.lifecycleStatus())) {
             throw ApiException.conflict("CONTRACT_NOT_PENDING_EFFECTIVE",
                     "合同必须通过全部审批后才能生效");
+        }
+        // 第十八批 DV 段 583-R2（JDV-18「起草已绑的商铺摊位全部计入；已绑铺位的合同生效时不能再加商铺摊位，加铺走面积变更；月租车位照旧在生效时填编号
+        // 绑定；起草时一间都没绑的，生效时再填」；规矩 2 审批以审批时的版本为准；BSM:1354 加铺走变更子合同）：生效铺位＝起草已绑＋本次所填。
+        List<String> bound = repository.listContractSpaceIds(contractId);
+        java.util.function.Predicate<String> shopOrBooth = id -> platformRepository != null && platformRepository.findSpaceById(id)
+                .map(sp -> sp.spaceType() != null && SHOP_BOOTH_TYPES.contains(sp.spaceType())).orElse(false);
+        if (bound.stream().anyMatch(shopOrBooth) && requested.stream().anyMatch(id -> !bound.contains(id) && shopOrBooth.test(id))) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "已绑铺位的合同生效时不能再加商铺或摊位，加铺请走面积变更");
+        }
+        List<String> spaceIds = java.util.stream.Stream.concat(bound.stream(), requested.stream()).distinct().toList();
+        if (spaceIds.isEmpty()) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "生效须绑定所租铺位：起草时未选铺位的请填写所租空间编号");
         }
         for (String spaceId : spaceIds) {
             if (repository.hasOverlappingEffectiveContractForSpace(
@@ -715,6 +748,8 @@ public class ContractService implements com.complex.platform.finance.Termination
         }
         // 第十八批 DB 段 440-R3（裁决 103 问 2「合同生效时自动生成一条「装修截止日」关键日期」）：约定了才建，同一生效事务。
         if (fitoutKeyDates != null) fitoutKeyDates.replace(effective.id(), effective.merchantId(), effective.rentTerms());
+        // 第十八批 DV 段 485-R3（JDV-48、规矩 45、规矩 67）：约定了免租期的同一生效事务自动生成「免租期结束」关键日期（日期＝免租止日），只提醒不阻断。
+        if (fitoutKeyDates != null) fitoutKeyDates.replaceRentFreeEnd(effective.id(), effective.merchantId(), effective.rentTerms());
         // CG-01（PGM「招商运营细则」）：「合同审批全部通过、生效后转为已签约」——来源招商线索在此置已签约
         // （签约起草 LeasingService.signIntent 不再置）。同一生效事务内，生效失败则线索不动。
         if (effectiveLeadPort != null) {
@@ -1632,7 +1667,11 @@ public class ContractService implements com.complex.platform.finance.Termination
         throw unresolved;
     }
 
-    /** 每平米生效固化:rentMode=per_sqm 时用绑定铺位登记面积×单价算 baseRentCent,写回 rentTerms 副本;否则原样返回。 */
+    /**
+     * 每平米生效固化:rentMode=per_sqm 时用绑定铺位登记面积×单价算 baseRentCent,写回 rentTerms 副本;否则原样返回。
+     * 第十八批 DV 段 583-R2（JDV-47；BSM:1438 车位按合同约定的车位月租出账；BSM:1348 押金只乘月租）：只计商铺、摊位面积，车位等其余空间面积不计；
+     * 生效、续租、面积／位置变更与租金调整同口径。
+     */
     private Map<String, Object> resolvePerSqmBaseRent(Map<String, Object> rentTerms, List<String> spaceIds) {
         if (rentTerms == null || !"per_sqm".equals(strVal(rentTerms.get("rentMode")))) {
             return rentTerms;
@@ -1643,7 +1682,9 @@ public class ContractService implements com.complex.platform.finance.Termination
         }
         java.math.BigDecimal totalArea = java.math.BigDecimal.ZERO;
         for (String sid : spaceIds) {
-            java.math.BigDecimal a = platformRepository.findSpaceById(sid).map(SpaceRecord::areaSquareMeter).orElse(null);
+            java.math.BigDecimal a = platformRepository.findSpaceById(sid)
+                    .filter(sp -> sp.spaceType() != null && SHOP_BOOTH_TYPES.contains(sp.spaceType()))
+                    .map(SpaceRecord::areaSquareMeter).orElse(null);
             if (a != null) {
                 totalArea = totalArea.add(a);
             }

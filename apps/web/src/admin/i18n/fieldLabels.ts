@@ -1,4 +1,4 @@
-// 文件版本：V0.81
+// 文件版本：V0.82
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -3126,6 +3126,9 @@ export const FIELD_LABELS: Record<string, string> = {
   frozen_at: "冻结时间",
   increase_from: "递增起算日",
   fitout_deadline: "装修截止日",
+  rent_free_start: "免租起日",
+  rent_free_end: "免租止日",
+  increase: "租金递增",
   scope_grants: "经营范围许可",
   amendment_type: "变更类型",
   deposit_adjustment: "押金调整",
@@ -3562,6 +3565,9 @@ export const VALUE_LABELS: Record<string, string> = {
   holiday_fetched: "节假日已获取",
   ops_blocker_verify: "上线阻断项已核验",
   merchant_profile_created: "商户档案已创建",
+  // 第十八批 DV 段第 722 条 722-R2、722-R3。
+  counterparty_company_created: "对方公司已创建",
+  merchant_entity_binding_created: "四类主体绑定已建立",
   merchant_write_failed: "商户保存失败",
   merchant_archived: "商户已存档",
   merchant_unarchived: "商户已取消存档",

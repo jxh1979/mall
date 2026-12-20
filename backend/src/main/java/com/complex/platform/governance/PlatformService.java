@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -60,9 +60,6 @@ public class PlatformService {
 
     /** M009-005：PGM-018/019 主体角色——顶层平台 / 城市项目公司 / 域主管公司（业态主体）。 */
     public static final Set<String> BUSINESS_ENTITY_ROLES = Set.of("platform", "project_company", "management_company");
-
-    /** FS-024（ENUM L195；控制席补充约定 2026-10-19）：「其他」业态商户的主管公司只能从在用的城市项目公司／域主管公司中选。 */
-    public static final Set<String> SUPERVISING_COMPANY_ROLES = Set.of("project_company", "management_company");
 
     /** M009-036：空间状态闭集来自已发布迁移 V203 的 chk_spaces_status（active/unavailable），服务层前置校验以中文 400 安全失败。 */
     public static final Set<String> SPACE_STATUSES = Set.of("active", "unavailable");
@@ -1175,7 +1172,9 @@ public class PlatformService {
     /** V348+V384 业态必填且必须是六值之一；招商自动建档与后台手工建档同一入口、同一校验。 */
     /**
      * FS-024（ENUM L195；操作员裁决 2026-10-19 第二轮第 7 条「本批补字段与闸」）：业态为「其他」的商户必须指定一家主管公司并说明理由，
-     * 主管公司只能是在用（status=active）的城市项目公司或域主管公司。缺失 400 MERCHANT_SUPERVISING_COMPANY_REQUIRED；
+     * 主管公司只能是在用（status=active）的城市项目公司或域主管公司。第十八批 DV 段第 722 条 722-R1（JDV-37）：按「平台自己的公司」认——城市项目公司按角色认，
+     * 娱乐平台、游乐、传媒、中央餐饮四家域主管公司按出厂编号认（{@link MerchantOperationEntityGate#platformOwnCompany}）；登记为 management_company 的对方公司
+     * 不可选。缺失 400 MERCHANT_SUPERVISING_COMPANY_REQUIRED；
      * 主体不存在／不在用／角色不符 400 MERCHANT_SUPERVISING_COMPANY_INVALID；项目范围操作者填未关联当前项目的主体 403 PROJECT_SCOPE_MISMATCH
      * （与 requireBusinessEntity 同一项目关联闸，M009-006）。
      */
@@ -1186,7 +1185,7 @@ public class PlatformService {
         }
         BusinessEntityRecord entity = repository.findBusinessEntityById(entityId).orElse(null);
         if (entity == null || !"active".equals(entity.status())
-                || !SUPERVISING_COMPANY_ROLES.contains(entity.entityRole())) {
+                || !MerchantOperationEntityGate.platformOwnCompany(entity)) {
             throw ApiException.badRequest("MERCHANT_SUPERVISING_COMPANY_INVALID",
                     "主管公司只能从在用的城市项目公司或域主管公司中选择：" + entityId);
         }
