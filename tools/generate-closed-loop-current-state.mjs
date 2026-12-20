@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import fs from "node:fs";
 import path from "node:path";
 
@@ -190,7 +190,7 @@ function currentState() {
     next_action: item.next_action,
   }));
   return {
-    document_version: "V0.05",
+    document_version: "V0.06",
     markers: [
       "CLOSED_LOOP_CURRENT_STATE_SNAPSHOT_READY",
       "SNAPSHOT_FROM_REQUIREMENTS_CODE_MATRIX",
@@ -329,7 +329,7 @@ function renderMarkdown(state) {
   ];
   const lineRows = Object.entries(state.architecture_line_counts);
   const gapRows = state.matrices.requirements.external_gaps;
-  return `# 闭环当前态快照 V0.15
+  return `# 闭环当前态快照 V0.16
 
 > 本文由 \`tools/generate-closed-loop-current-state.mjs\` 从需求矩阵、代码行数、安全扫描、生产证据提交状态和 NAS 当前漂移证据生成。它给出联调、业务验收、生产上线就绪三项判断（见第 1 节），不替代真实测试命令输出。
 
