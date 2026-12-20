@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.51
+// 文件版本：V0.52
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.access.dto.AccessGrantApplyRequest;
@@ -101,6 +101,8 @@ public class AccessService {
     // 18F（第 81 条 81-R1）：挂商户时核商户的经营项目（字段注入，同 StaffService）
     @Autowired
     private com.complex.platform.governance.PlatformRepository platformRepository;
+    @Autowired
+    private com.complex.platform.governance.MerchantOwnerAccounts merchantOwners;
     // 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：开外审权限四处入口先判须划定；
     // 可选注入，手工构造的单测不传即不判（同 AuthorizationService.setStaffRepository）。
     private AuditDataWindowService auditDataWindows;
@@ -1811,7 +1813,7 @@ public class AccessService {
                 null,
                 Map.of("count", users.size())
         );
-        return page(users);
+        return page(merchantOwners == null ? users : merchantOwners.withSources(users));
     }
 
     public AccessUser createAccessUser(AccessUserRequest request) {

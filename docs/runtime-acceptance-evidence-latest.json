@@ -1,5 +1,5 @@
 {
-  "document_version": "V0.02",
+  "document_version": "V0.03",
   "markers": [
     "RUNTIME_ACCEPTANCE_EVIDENCE_READY",
     "RUNTIME_EVIDENCE_FROM_SUREFIRE_REPORTS",
@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-20T13:01:58.732Z",
+  "generated_at": "2026-12-20T14:20:11.179Z",
   "git": {
-    "head": "7aa7e7dc956f9faf333f1c873f3cd5a65be805b5",
-    "head_short": "7aa7e7dc9",
-    "branch": "feature/business-code-batch147-20261106",
+    "head": "8b9abe7ec4e3f9fb9be8f1a2953daeb6d6eb1b5f",
+    "head_short": "8b9abe7ec",
+    "branch": "feature/business-code-batch148-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "89f558fef0bcff0ea94f462e5b6a8fb1b23f6b5c91a41ebfebdef03351cba9ae",
-    "source_fingerprint_file_count": 4034,
+    "source_fingerprint": "ba3c3a2be55b755d901924c1d3242d5545faf807d0d88c3a92bb463f3896cee3",
+    "source_fingerprint_file_count": 4043,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 835,
-    "tests": 8561,
+    "suites": 838,
+    "tests": 8585,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-20T12:50:13.575Z",
+    "latest_mtime": "2026-12-20T14:20:02.403Z",
     "passed": true
   },
   "web_unit_source": {
@@ -469,7 +469,7 @@
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
     "file_count": 406,
-    "test_count_from_source": 2446
+    "test_count_from_source": 2453
   },
   "web_build": {
     "dist_index_exists": true,
@@ -490,15 +490,15 @@
     "asset_count": 185,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-D5rj-n-x.js",
+        "path": "apps/web/dist/assets/main-CDI-f6Ry.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-20T12:56:03.595Z"
+        "mtime": "2026-12-20T14:05:08.207Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-20T12:56:03.598Z"
+      "mtime": "2026-12-20T14:05:08.210Z"
     },
     "no_main_bundle_warning_expected": true
   },

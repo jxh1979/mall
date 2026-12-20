@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { ApiError } from "../../shared/apiError";
@@ -10,7 +10,7 @@ import type { AdminPageProps } from "../types";
 // 充值前规则与发卡状态（后端 getStoredValueCounterTopupRules，unwrap 已 camel 化）与开卡充值返回的充值流水。
 type IssuanceStatus = "issuable" | "issuance_disabled" | "platform_majority" | "bar_merchant" | null;
 type CounterTopupRules = { bonusBps: number; consumeOrderText: string; bonusRuleText: string; refundRuleText: string; refundAllowed: boolean;
-  refundRatioBps: number | null; issuanceStatus?: IssuanceStatus };
+  refundRatioBps: number | null; issuanceStatus?: IssuanceStatus; counterTopupBlockedReason?: string | null };
 type CounterTopupResult = { principalCent: number; bonusCent: number; balanceAfterCent: number };
 type TopupProject = { projectId: string; projectName: string };
 
@@ -30,7 +30,7 @@ const maskPhone = (phone: string) => (phone.length >= 7 ? `${phone.slice(0, 3)}*
 
 // 第十八批裁决 105 推出项 D1（规矩 19）：手机号未注册或账户不可用时显示后端原话，不被通用 404 文案盖掉（写法同 BarOrdersPage.backendForbiddenReason）。
 function topupErrorText(error: unknown) {
-  if (error instanceof ApiError && error.detailCode === "CUSTOMER_NOT_FOUND") {
+  if (error instanceof ApiError && (error.detailCode === "CUSTOMER_NOT_FOUND" || error.detailCode === "COUNTER_TOPUP_OWNER_FORBIDDEN")) {
     try {
       const message = (JSON.parse(error.detail.raw ?? "") as { message?: unknown }).message;
       if (typeof message === "string" && message) return message;
@@ -99,7 +99,8 @@ export function StoredValueCounterTopupSection({ api, effectivePermissions, setA
   // 判-7（12-01「酒吧没有商户卡」）：酒吧商户开卡区与本人办理列表都不出。
   if (rules?.issuanceStatus === "bar_merchant") return null;
 
-  const blocked = merchantAccount && rules?.issuanceStatus ? ISSUANCE_BLOCKED[rules.issuanceStatus] : undefined;
+  const blocked = rules?.counterTopupBlockedReason
+    ?? (merchantAccount && rules?.issuanceStatus ? ISSUANCE_BLOCKED[rules.issuanceStatus] : undefined);
   const amountCent = Math.round(Number(amount) * 100);
   const bonusBps = rules?.bonusBps ?? 0;
   const bonusCent = Number.isFinite(amountCent) && amountCent > 0 ? Math.round((amountCent * bonusBps) / 10000) : 0;

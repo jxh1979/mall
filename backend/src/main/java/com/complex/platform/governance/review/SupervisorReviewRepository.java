@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.governance.chain.ApprovalChainNode;
 import java.time.Instant;
@@ -148,6 +148,11 @@ public interface SupervisorReviewRepository {
     /** M087-A-01：直接上级（org_hierarchy）；未维护为空。 */
     default Optional<String> findDirectSuperior(String userId) {
         return Optional.empty();
+    }
+
+    /** 只供维护汇报线时防环，连免设上级期间保留的原登记一起核对。 */
+    default Optional<String> findAssignedSuperior(String userId) {
+        return findDirectSuperior(userId);
     }
 
     default Optional<ApprovalLine> findApprovalLine(String lineCode) {

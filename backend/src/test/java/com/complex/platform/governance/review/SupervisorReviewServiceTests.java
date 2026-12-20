@@ -1,4 +1,4 @@
-// 文件版本：V0.31
+// 文件版本：V0.32
 package com.complex.platform.governance.review;
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
@@ -126,6 +126,7 @@ class SupervisorReviewServiceTests {
 
     @Test
     void evaluateBlocksContractViolationByDefault() {
+        chainL1();
         TestSecurityActors.asSupervisorLevel(1);
         var decision = service.evaluate(evaluate("review-evaluate-1", "contract definition mismatch", List.of("att_1"),
                 "contract_violation", "contract", "contract_1", 0L, "contract subject differs from operation subject"));
@@ -258,6 +259,7 @@ class SupervisorReviewServiceTests {
     // even when they hold a sufficient level.
     @Test
     void approveRejectsSelfReviewByInitiator() {
+        reviewRepository.superiors.put("usr_initiator_l3", "usr_reviewer_c");
         TestSecurityActors.asSupervisor("usr_initiator_l3", 3);
         var pending = service.evaluate(evaluate("review-self-review", "contract violation", List.of(),
                 "contract_violation", "contract", "contract_self", 0L, "violation"));
@@ -301,6 +303,7 @@ class SupervisorReviewServiceTests {
 
     @Test
     void evaluateRecordsEscalationApprovalLevelOnDecision() {
+        chainL1();
         TestSecurityActors.asSupervisorLevel(1);
         var contract = service.evaluate(evaluate("review-approval-level-contract", "v", List.of(),
                 "contract_violation", "contract", "c1", 0L, "violation"));
@@ -348,30 +351,20 @@ class SupervisorReviewServiceTests {
 
     // ── 双轨收口（platform-governance §24.3）：无静默降级 / specific_role 角色解析 / 同商户范围闸 ──
 
-    // §24.3-A 无职级配置不被静默降级：保守 rank 下限仍留痕；M087：无组织层级 → 链未生成，任何人（含高职级）都不能裁决（fail-closed）。
     @Test
-    void evaluateWithoutOrgHierarchyLeavesTheChainUnresolvedAndNobodyCanApprove() {
-        com.complex.platform.access.AccessRepository repo =
-                levelAwareRepository(Map.of("usr_no_level", 0, "usr_reviewer_no_level", 9), null);
-        SupervisorReviewService svc = new SupervisorReviewService(
-                new AuthorizationService(repo),
+    void missingSupervisorBlocksNewRequestsButRankFloorIsRetainedAfterSetup() {
+        var repo = levelAwareRepository(Map.of("usr_no_level", 0, "usr_reviewer_no_level", 9), null);
+        var svc = new SupervisorReviewService(new AuthorizationService(repo),
                 new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()),
-                reviewRepository,
-                new AuditEventService(auditEventRepository), publishedEvents::add);
-
+                reviewRepository, new AuditEventService(auditEventRepository), publishedEvents::add);
         TestSecurityActors.asSupervisor("usr_no_level", 3);
+        assertThatThrownBy(() -> svc.evaluate(evaluate("review-no-main", "v", List.of(),
+                "contract_violation", "contract", "c_cons", 0L, "violation")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("DIRECT_SUPERIOR_REQUIRED"));
+        reviewRepository.superiors.put("usr_no_level", "usr_reviewer_no_level");
         var pending = svc.evaluate(evaluate("review-conservative", "v", List.of(),
                 "contract_violation", "contract", "c_cons", 0L, "violation"));
-        // two_levels_up + requiredLevel 3 → conservative floor(max(3,1)*3=9)+2*3 = 15（非 null，未静默降级）。
         assertThat(pending.requiredApproverRank()).isEqualTo(15);
-        assertThat(reviewRepository.listChainNodes(pending.reviewId())).isEmpty();
-        assertThat(auditEventRepository.events).extracting(AuditEvent::eventName).contains("governance.supervisor_review.chain_unresolved");
-
-        TestSecurityActors.asSupervisor("usr_reviewer_no_level", 3);
-        assertThatThrownBy(() -> svc.approve(pending.reviewId(), new SupervisorReviewApprovalRequest(
-                "review-conservative-approve", "approve", List.of(), 3, "approved", "no rank")))
-                .isInstanceOfSatisfying(ApiException.class, e ->
-                        assertThat(e.code()).isEqualTo("APPROVAL_CHAIN_UNRESOLVED"));
     }
 
     // §24.3-B specific_role 按角色解析而非旁路：审批人未经角色持有指定审批权限 → 被拒；经角色持有 → 放行。
@@ -455,8 +448,8 @@ class SupervisorReviewServiceTests {
 
         reviewRepository.superiors.clear();
         TestSecurityActors.asSupervisor("usr_rf_orphan", 2);
-        var orphan = svc.evaluate(evaluate("review-rf-4", null, List.of("att"), "refund", "ticket", "rf_4", 100L, null, "usr_payee"));
-        assertThat(reviewRepository.listChainNodes(orphan.reviewId())).isEmpty(); // 无组织层级：链不生成（fail-closed）
+        assertThatThrownBy(() -> svc.evaluate(evaluate("review-rf-4", null, List.of("att"), "refund", "ticket", "rf_4", 100L, null, "usr_payee")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("DIRECT_SUPERIOR_REQUIRED"));
     }
 
     // M007-R6-02（PGM-1.10.1「所有业务数据默认按项目隔离……不提供关闭开关」、PGM-1.7.1「④看不到别的商户和别的项目的数据」）：
@@ -911,6 +904,7 @@ class SupervisorReviewServiceTests {
     // M007-I3-F02（PGM-1.7.1 涉钱审批出厂默认 1 个工作日，本条适用于临时权限申请与高危授权）：授权申请按涉钱标记排期。
     @Test
     void moneyGrantApplicationsGetTheShorterDeadline() {
+        chainL1();
         TestSecurityActors.asSupervisorLevel(1);
         var money = service.blockForAdmission("permission_grant_l2", "access.grant_request.money", "access_grant_request",
                 "agr_money", "two_levels_up", 2, "usr_m");
@@ -936,6 +930,7 @@ class SupervisorReviewServiceTests {
     // M007-A-02（PGM-1.7.1 涉钱审批出厂默认 1 个工作日、其余 3 个工作日）：到期按工作日计算。
     @Test
     void deadlineIsShorterForMoneyActions() {
+        chainL1();
         TestSecurityActors.asSupervisorLevel(1);
         var money = service.blockForAdmission("bar_bill_waiver_block", "bar.bill_waiver", "bar_bill", "b_money",
                 "one_level_up", 2, "usr_bar_payee");
@@ -999,6 +994,7 @@ class SupervisorReviewServiceTests {
     // P1-2 red→green: 相同幂等键的 evaluate 只持久化一次
     @Test
     void evaluateWithSameIdempotencyKeyReturnsSameReviewAndPersistsOnce() {
+        chainL1();
         TestSecurityActors.asSupervisorLevel(1);
         var request = evaluate("review-idem-1", "contract violation", List.of(), "contract_violation", "contract", "contract_idem", 0L, "violation");
         var first = service.evaluate(request);
@@ -1013,6 +1009,7 @@ class SupervisorReviewServiceTests {
     @Test
     // M007-F-07（PGM-1.16.2 常见复核：免单、退款、调账不设金额豁免）：金额 0、无违规说明的免单也必须进复核。
     void evaluateBlocksBillWaiverEvenAtZeroAmount() {
+        chainL1();
         TestSecurityActors.asSupervisorLevel(1);
         var decision = service.evaluate(evaluate("review-autopass-1", null, List.of(), "bill_waiver", "bill", "bill_autopass", 0L, null, "usr_payee"));
 
@@ -1034,6 +1031,7 @@ class SupervisorReviewServiceTests {
 
     @Test
     void evaluateReturnsReviewRequiredWhenPolicyMatches() {
+        chainL1();
         TestSecurityActors.asSupervisorLevel(1);
         var decision = service.evaluate(evaluate("review-match-1", null, List.of("att_match"), "bill_waiver", "bill", "bill_match", 500L, null, "usr_payee"));
 
@@ -1137,7 +1135,16 @@ class SupervisorReviewServiceTests {
     @Test
     void unresolvedChainCanBeRegeneratedOnceTheHierarchyIsMaintained() {
         TestSecurityActors.asSupervisorLevel(1);
-        var pending = service.evaluate(evaluate("regen", "v", List.of(), "contract_violation", "contract", "c_regen", 0L, "violation"));
+        // 用已存在的待审单验证历史恢复，不从新建入口制造无主线单据。
+        var pending = new SupervisorReviewDecisionRecord("review_regen", "contract_violation_l3", "contract_violation", "contract",
+                "c_regen", true, "pending_review", 3, null, "blocked", "violation", List.of(), java.time.Instant.now(),
+                "usr_supervisor_l1", "two_levels_up", 9);
+        reviewRepository.saveSupervisorReview(pending);
+        TestSecurityActors.asSupervisor("usr_reviewer_c", 3);
+        assertThatThrownBy(() -> service.approve(pending.reviewId(), new SupervisorReviewApprovalRequest(
+                "review-legacy-no-chain", "n", List.of(), 3, "approved", "旧单")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("APPROVAL_CHAIN_UNRESOLVED"));
+        TestSecurityActors.asSupervisorLevel(1);
         assertThat(reviewRepository.listChainNodes(pending.reviewId())).isEmpty();
         assertThatThrownBy(() -> service.regenerateChain(pending.reviewId()))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("APPROVAL_CHAIN_UNRESOLVED"));
@@ -1417,6 +1424,7 @@ class SupervisorReviewServiceTests {
     // 资金类授权申请保留事项策略的档位，只有分红类升最高权限档。
     @Test
     void moneyGrantKeepsItsPolicyLevelWhileDividendGoesToTopAuthority() {
+        chainL1();
         TestSecurityActors.asSupervisorLevel(1);
         var money = service.blockForAdmission("permission_grant_l1", "access.grant_request.money", "access_grant_request",
                 "agr_money_level", "one_level_up", 1, "usr_money_grantee");

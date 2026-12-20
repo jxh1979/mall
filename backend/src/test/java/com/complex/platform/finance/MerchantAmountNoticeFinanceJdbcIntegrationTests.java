@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -144,6 +144,7 @@ class MerchantAmountNoticeFinanceJdbcIntegrationTests {
     /** 锁账补录审批通过（结算金额调整）通知商户；驳回不发；往来对方不是商户的不发。 */
     @Test
     void adjustmentApprovalNotifiesMerchantOnly() {
+        jdbc.update("INSERT INTO org_hierarchy(user_id,superior_id) VALUES(?,?)", financeA, financeB);
         String approved = adjustment(lockedItem(merchant, merchant), "approve");
         adjustment(lockedItem(merchant, merchant), "reject");
         adjustment(lockedItem("mamt_supplier_" + suffix, null), "approve");

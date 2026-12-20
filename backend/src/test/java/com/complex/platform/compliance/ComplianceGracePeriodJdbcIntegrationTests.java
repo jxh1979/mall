@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.compliance;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -70,11 +70,19 @@ class ComplianceGracePeriodJdbcIntegrationTests {
     private RequestPostProcessor merchantUser;
     private RequestPostProcessor platform;
 
+    private com.complex.platform.support.AdmissionReviewFixture admission;
+
+    @org.springframework.test.context.transaction.AfterTransaction
+    void clearReportingLines() {
+        if (admission != null) admission.clean();
+    }
+
     @BeforeEach
     void seed() {
         project = AmusementBusinessDayTestFixture.complex(jdbc);
         merchant = merchant("a");
         staffs = new StaffRequestFixture(jdbc);
+        admission = new com.complex.platform.support.AdmissionReviewFixture(jdbc);
         merchantUser = staffs.staff("cg_m_" + suffix, "staff", project, merchant, "compliance.grace_period.request",
                 "compliance.expiry_item.view", "compliance.expiry_item.manage", "compliance.reminder.view");
         platform = staffs.staff("cg_p_" + suffix, "platform_admin", project, null,
@@ -132,6 +140,11 @@ class ComplianceGracePeriodJdbcIntegrationTests {
                 .as("商户账号无上级：链上只有最高权限节点").containsExactly("master");
         asMerchant();
         assertThat(facts.isQualificationAbnormalForMerchant(merchant)).as("待审期间照旧阻断").isTrue();
+        // 宽限申请仍是无上级账号直达终审。复业是另一个动作，由有上级的员工办理。
+        String operator = "cg_op_" + suffix;
+        admission.applicant(operator, "cg_sup_" + suffix, project, merchant, "amusement.safety_inspection.approve_reopen");
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AccessActor(operator, operator, "staff", project, merchant, "active"), null, List.of()));
         assertThatThrownBy(() -> admissionGuard.check("amusement.reopen", "inspection", inspection))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("ADMISSION_BLOCKED");
 

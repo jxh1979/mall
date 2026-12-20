@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -77,8 +77,16 @@ class TicketVerificationAnomalyJdbcIntegrationTests {
     private RequestPostProcessor otherMerchantVerifier;
     private int seq;
 
+    private com.complex.platform.support.AdmissionReviewFixture admission;
+
+    @org.springframework.test.context.transaction.AfterTransaction
+    void clearReportingLines() {
+        if (admission != null) admission.clean();
+    }
+
     @BeforeEach
     void seed() {
+        admission = new com.complex.platform.support.AdmissionReviewFixture(jdbc);
         Instant now = Instant.now();
         jdbc.update("INSERT INTO ticket_types (id, ticket_name, base_calendar_price_mode, status, created_at, updated_at)"
                 + " VALUES (?, '异常复核测试票', 'flat', 'published', now(), now())", "tt_tk14_" + suffix);
@@ -202,7 +210,7 @@ class TicketVerificationAnomalyJdbcIntegrationTests {
                 + " lifecycle_status, allowed_business_scope, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'effective',"
                 + " '[\"bar\"]'::jsonb, now(), now())", "ctr_tk14_" + suffix, merchant, "cs_tk14_" + suffix, "ss_tk14_" + suffix,
                 LocalDate.now().minusDays(1), LocalDate.now().plusDays(1));
-        RequestPostProcessor merchantSupervisor = staff("tk14_msup_" + suffix, "staff", merchant, "ticket.verify.anomaly.resolve");
+        RequestPostProcessor merchantSupervisor = admission.applicant("tk14_msup_" + suffix, "tk14_mgr_" + suffix, "org_tk14", merchant, "ticket.verify.anomaly.resolve");
         String original = verification("success", Instant.now());
         String anomalyId = raisedAnomaly(original);
         mockMvc.perform(post("/api/v1/ticketing/verification-anomalies/" + anomalyId + "/resolve").with(merchantSupervisor)

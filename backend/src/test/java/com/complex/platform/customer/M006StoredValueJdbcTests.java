@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 // M006-027：连接内临时表验证储值流水分页、支付行锁和真实事务回滚，不写共享业务表。
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -102,6 +102,7 @@ class M006StoredValueJdbcTests {
                         new com.complex.platform.support.InMemoryIdempotencyRepository(),new ObjectMapper()),audit);
         var disabled=com.complex.platform.finance.gateway.PaymentGatewayRouter.alwaysDisabled();
         var finance=new FinanceService(financeRepo,operations,audit,mock(AuthorizationService.class),null,disabled,null);
+        org.springframework.test.util.ReflectionTestUtils.setField(finance, "counterTopups", mock(StoredValueCounterTopupService.class));
         var target=new StoredValueService(customerRepo,finance,audit,disabled,mock(AuthorizationService.class),null);
         var factory=new ProxyFactory(target);
         factory.setProxyTargetClass(true);

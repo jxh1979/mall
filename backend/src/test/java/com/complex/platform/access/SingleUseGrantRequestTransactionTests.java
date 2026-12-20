@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -1142,6 +1142,8 @@ class SingleUseGrantRequestTransactionTests {
                  WHERE policy_code = 'bar_bill_waiver_block' AND enabled AND outcome = 'block' AND trigger_mode = 'always'
                 """, Integer.class)).as("V068 种子准入策略：酒吧免单恒拦截").isEqualTo(1);
         staffWithSingleUseGrant(null, BAR_BILL_ADJUST);
+        repository.createUser(new AccessUser(otherUserId, otherUserId, "staff", "org", null, "active", Instant.now()));
+        jdbcTemplate.update("INSERT INTO org_hierarchy(user_id, superior_id) VALUES (?, ?)", userId, otherUserId);
         String billId = "bill_xmj_" + suffix;
 
         String body = mockMvc.perform(post("/api/v1/bar/bills/" + billId + "/adjustments").with(session(null))

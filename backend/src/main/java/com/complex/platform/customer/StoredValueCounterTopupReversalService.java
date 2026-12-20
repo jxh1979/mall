@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -85,7 +85,9 @@ public class StoredValueCounterTopupReversalService {
     /** 本人办理的一笔柜台开卡充值（listMyStoredValueCounterTopups）。 */
     public record CounterTopupRow(String txnId, String accountId, String customerId, String cardScope, String projectId, String projectName,
             String merchantId, String maskedPhone, long principalCent, long bonusCent, String paymentMethod, String posTransactionNo,
-            Instant createdAt, boolean reversible, String reversalRequestId, String reversalRequestStatus, String rejectComment) {
+            Instant createdAt, boolean reversible, String reversalRequestId, String reversalRequestStatus, String rejectComment,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            String counterTopupBlockedReason) {
     }
 
     /** 柜台充值撤销申请一行。 */
@@ -106,10 +108,12 @@ public class StoredValueCounterTopupReversalService {
     private final SupervisorReviewService reviews;
     private final SupervisorReviewRepository reviewRepository;
     private final AuditEventService audit;
+    private final StoredValueCounterTopupService counter;
 
     public StoredValueCounterTopupReversalService(JdbcTemplate jdbc, CustomerRepository repository, StoredValueService storedValueService,
             StoredValueCounterTopupLedgerEntries ledgerEntries, AuthorizationService auth, IdempotencyService idempotency,
-            SupervisorReviewService reviews, SupervisorReviewRepository reviewRepository, AuditEventService audit) {
+            SupervisorReviewService reviews, SupervisorReviewRepository reviewRepository, AuditEventService audit,
+            StoredValueCounterTopupService counter) {
         this.jdbc = jdbc;
         this.repository = repository;
         this.storedValueService = storedValueService;
@@ -119,16 +123,18 @@ public class StoredValueCounterTopupReversalService {
         this.reviews = reviews;
         this.reviewRepository = reviewRepository;
         this.audit = audit;
+        this.counter = counter;
     }
 
     /** 当前账号作为收款人办理的柜台开卡充值，按办理时间倒序最近 50 笔；带可否撤销与该笔最新一条撤销申请。 */
     public List<CounterTopupRow> listMine() {
         auth.requirePermission(PERMISSION);
+        String blocked = counter.counterTopupBlockedReason();
         return jdbc.query(MINE, (rs, n) -> new CounterTopupRow(rs.getString("txn_id"), rs.getString("account_id"), rs.getString("customer_id"),
                 rs.getString("card_scope"), rs.getString("project_id"), rs.getString("project_name"), rs.getString("merchant_id"),
                 rs.getString("masked_phone"), rs.getLong("principal_cent"), rs.getLong("bonus_cent"), rs.getString("payment_method"),
-                rs.getString("pos_transaction_no"), nullableInstant(rs, "created_at"), rs.getBoolean("reversible"), rs.getString("reversal_request_id"),
-                rs.getString("reversal_request_status"), rs.getString("reject_comment")), auth.currentActor().id());
+                rs.getString("pos_transaction_no"), nullableInstant(rs, "created_at"), blocked == null && rs.getBoolean("reversible"), rs.getString("reversal_request_id"),
+                rs.getString("reversal_request_status"), rs.getString("reject_comment"), blocked), auth.currentActor().id());
     }
 
     /** 收款人本人申请撤销该笔；普通账号进直接上级复核，最高权限本人当场撤销。 */
@@ -152,6 +158,7 @@ public class StoredValueCounterTopupReversalService {
         if (open.contains("pending_approval")) {
             throw ApiException.conflict("STORED_VALUE_COUNTER_TOPUP_REVERSAL_PENDING", "这笔柜台充值已有待审批的撤销申请");
         }
+        counter.requireCounterOperator();
         requireUnused(jdbc.queryForMap("SELECT principal_cent, bonus_cent FROM customer_stored_value_accounts WHERE id = ?", topup.accountId()),
                 topup);
         String id = "svctr_" + UUID.randomUUID().toString().replace("-", "");

@@ -22,7 +22,7 @@ import org.mockito.Mockito;
 
 // M087（PGM-1.7.1「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点」
 // 「需要平行线审批的另行指定该条线的最终审批人……每个部门或业务线须预先设定其平行审批的最低起点层级」）：链生成规则。
-// 文件版本：V0.01
+// 文件版本：V0.02
 class ApprovalChainServiceTests {
 
     @Test
@@ -98,11 +98,20 @@ class ApprovalChainServiceTests {
     }
 
     @Test
+    void aLegacyParallelLineNamedMainCannotSupplyTheMissingSupervisorChain() {
+        repository.lines.put("main", new SupervisorReviewRepository.ApprovalLine("main", "旧线", 1, "usr_fin_entry", "active"));
+        assertThatThrownBy(() -> chain.generate("legacy", "usr_orphan", null, ApprovalLevel.ONE_LEVEL_UP, null,
+                List.of(new ApprovalChainService.ParallelLine(" main ", "usr_fin_entry"))))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("APPROVAL_LINE_CODE_RESERVED"));
+    }
+
+    @Test
     void parallelLineFillsFromItsEntryPersonUpToItsFinalApproverSkippingBelowMinimumStartRank() {
         repository.superiors.putAll(Map.of("usr_a", "usr_b", "usr_fin_entry", "usr_fin_mid", "usr_fin_mid", "usr_fin_lead"));
         repository.lines.put("finance", new SupervisorReviewRepository.ApprovalLine("finance", "财务线", 6, "usr_fin_entry", "active"));
         var nodes = chain.generate("r10", "usr_a", null, ApprovalLevel.ONE_LEVEL_UP, null,
                 List.of(new ApprovalChainService.ParallelLine("finance", "usr_fin_lead")));
+        assertThat(nodes).extracting(ApprovalChainNode::lineCode).containsExactly("main", "finance", "finance");
         assertThat(nodes.stream().filter(n -> "finance".equals(n.lineCode())).map(ApprovalChainNode::approverId))
                 .containsExactly("usr_fin_mid", "usr_fin_lead"); // usr_fin_entry rank 3 < 最低起点 6，不生成
         assertThatThrownBy(() -> chain.generate("r11", "usr_a", null, ApprovalLevel.ONE_LEVEL_UP, null,

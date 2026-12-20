@@ -1,6 +1,6 @@
 package com.complex.platform.governance.chain;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -154,8 +154,17 @@ public class ApprovalChainService {
         return path;
     }
 
+    /** 主线由上级链生成，不能用同名平行线补出主线节点。 */
+    public static String requireParallelLineCode(String lineCode, String field) {
+        String code = requireText(lineCode, field);
+        if (ApprovalChainNode.MAIN_LINE.equals(code)) {
+            throw ApiException.badRequest("APPROVAL_LINE_CODE_RESERVED", "main 是审批主线专用编码，请为平行审批线使用其他编码");
+        }
+        return code;
+    }
+
     private List<ApprovalChainNode> parallelNodes(String reviewId, ParallelLine line, String initiatedBy, String beneficiaryId) {
-        String code = requireText(line == null ? null : line.lineCode(), "line_code");
+        String code = requireParallelLineCode(line == null ? null : line.lineCode(), "line_code");
         SupervisorReviewRepository.ApprovalLine settings = repository.findApprovalLine(code)
                 .filter(l -> "active".equalsIgnoreCase(l.status()))
                 .orElseThrow(() -> ApiException.badRequest("APPROVAL_LINE_NOT_CONFIGURED", "平行审批线未配置或已停用：" + code));

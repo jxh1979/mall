@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.33
+// 文件版本：V0.34
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -6150,6 +6150,7 @@ class AccessServiceTests {
         expected.put("role_xp_critical", "permission_grant_l3");
         expected.put("role_plain_medium", "permission_grant_l1");
 
+        reviewRepository.superiors.put("usr_requester", "usr_admin");
         xpActAs("usr_requester");
         Map<String, AccessGrantRequestRecord> pending = new LinkedHashMap<>();
         expected.forEach((role, policy) -> {
@@ -6184,6 +6185,7 @@ class AccessServiceTests {
                 "xp-u7-scope-staff", null, "org_a", "merchant_x", "xp_patrol", "lvl_m1_lower", null, null, null, "调到商户", null));
         assertThat(reviewRepository.reviews.get(byStaff.reviewId()).policyCode()).isEqualTo("permission_grant_l2");
         authenticateAsPlatformAdmin("seed-org");
+        reviewRepository.superiors.put("usr_admin", "usr_boss");
         AccessGrantRequestRecord byAdmin = service.changeUserScope("usr_xp_move_admin", new UserScopeChangeRequest(
                 "xp-u7-scope-admin", null, "org_a", "merchant_x", "xp_patrol", "lvl_m1_lower", null, null, null, "调到商户", null));
         assertThat(reviewRepository.reviews.get(byAdmin.reviewId()).policyCode()).isEqualTo("permission_grant_l1");
@@ -6326,6 +6328,7 @@ class AccessServiceTests {
         xpRole("role_xp_apply_all", List.of(XP_APPLY), true);
         xpRole("role_xp_assign_local", List.of(XP_ASSIGN), false);
         xpRole("role_xp_assign_b", List.of(XP_ASSIGN), false, "org_b");
+        reviewRepository.superiors.put("usr_xp_applicant", "usr_boss");
         xpActAs("usr_xp_applicant", "role_xp_apply_all", "role_xp_assign_local");
 
         for (int round = 1; round <= 2; round++) {

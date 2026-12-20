@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.51
+# P0 OpenAPI Operation 验收矩阵 V1.52
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1481 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1482 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -337,6 +337,7 @@
 | platform | `GET` | `/api/v1/platform/merchants` | `listMerchants` | 查询商户 | `-` | `merchant.profile.view` | `staff-token` | `project-merchant` | web, merchant_portal, merchant_app | 否 | `merchant.viewed` | `not_applicable` |
 | platform | `POST` | `/api/v1/platform/merchants` | `createMerchant` | 创建商户 | `MerchantProfileRequest` | `merchant.profile.manage` | `staff-token` | `project` | web | 是 | `merchant.updated` | `merchant.update_failed` |
 | platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}` | `updateMerchant` | 修改商户 | `MerchantProfileRequest` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.updated` | `merchant.update_failed` |
+| platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}/owner` | `setMerchantOwner` | 指定商户老板账号 | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.updated` | `merchant.update_failed` |
 | platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}/project` | `assignMerchantProject` | 补商户主项目（最高权限） | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.project_assigned` | `merchant.project_assign_failed` |
 | platform | `POST` | `/api/v1/platform/merchants/{merchant_id}/archive` | `archiveMerchant` | 存档商户（先下线） | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.archived` | `merchant.archive_failed` |
 | platform | `POST` | `/api/v1/platform/merchants/{merchant_id}/unarchive` | `unarchiveMerchant` | 取消存档商户 | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.unarchived` | `merchant.unarchive_failed` |

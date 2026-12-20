@@ -1,4 +1,4 @@
-// 文件版本：V0.83
+// 文件版本：V0.84
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -56,6 +56,8 @@ export const FIELD_LABELS: Record<string, string> = {
   merchant_ids: "商户",
   merchant_name: "商户名称",
   merchant_type: "商户类型",
+  merchant_owner_source: "商户老板认定依据",
+  ticket_review_bar_id: "票务复核所属酒吧",
   management_entity_id: "管理公司",
   operation_entity_id: "运营主体",
   organization_id: "组织",
@@ -101,6 +103,7 @@ export const FIELD_LABELS: Record<string, string> = {
   approver_permission_code: "审批权限",
   principal_user_id: "负责人",
   owner_user_id: "负责人",
+  counter_topup_blocked_reason: "柜台充值受限原因",
   owner_person: "责任人",
   owner_department: "责任部门",
   operator_user_id: "操作人",

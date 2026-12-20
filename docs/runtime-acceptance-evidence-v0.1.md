@@ -1,4 +1,4 @@
-# 运行时验收证据快照 V0.12
+# 运行时验收证据快照 V0.13
 
 > 本文由 `tools/generate-runtime-acceptance-evidence.mjs` 生成，用于把后端测试、Web 构建、Playwright UI、真实后端 UI、Semgrep 和生产边界汇总成可追溯证据。它不替代 `npm run verify:closed-loop-runtime`，也不关闭任何生产 manifest。
 
@@ -16,11 +16,11 @@
 
 | 绑定项 | 当前值 |
 |---|---|
-| 生成时的 Git HEAD | `7aa7e7dc956f9faf333f1c873f3cd5a65be805b5`（feature/business-code-batch147-20261106） |
+| 生成时的 Git HEAD | `8b9abe7ec4e3f9fb9be8f1a2953daeb6d6eb1b5f`（feature/business-code-batch148-20261106） |
 | 生成时工作树 | 干净 |
-| 源码指纹 sha256 | `89f558fef0bcff0ea94f462e5b6a8fb1b23f6b5c91a41ebfebdef03351cba9ae` |
-| 指纹覆盖文件数 | 4034 |
-| 生成时间 | 2026-12-20T13:01:58.732Z |
+| 源码指纹 sha256 | `ba3c3a2be55b755d901924c1d3242d5545faf807d0d88c3a92bb463f3896cee3` |
+| 指纹覆盖文件数 | 4043 |
+| 生成时间 | 2026-12-20T14:20:11.179Z |
 | 最大有效天数 | 30 |
 
 > 校验规则（`--check`）：若当前源码指纹与本文记录不一致（源码已变更），或本证据超过最大有效天数，则立即 FAIL；陈旧证据不再自欺 PASS。
@@ -50,22 +50,22 @@
 
 | 指标 | 当前值 |
 |---|---:|
-| Surefire suites | 835 |
-| tests | 8561 |
+| Surefire suites | 838 |
+| tests | 8585 |
 | failures | 0 |
 | errors | 0 |
 | skipped | 0 |
-| latest_mtime | 2026-12-20T12:50:13.575Z |
+| latest_mtime | 2026-12-20T14:20:02.403Z |
 
 ## 4. Web 与 UI 验收证据
 
 | 证据 | 当前值 |
 |---|---|
 | Web dist index | 存在 |
-| Web main JS | `apps/web/dist/assets/main-D5rj-n-x.js` 4337 bytes |
+| Web main JS | `apps/web/dist/assets/main-CDI-f6Ry.js` 4337 bytes |
 | 最大静态资源 | `apps/web/dist/assets/vendor-antd-Bh_XtmOr.js` 251112 bytes |
 | 主包过大 warning 预期 | 无 |
-| 前端单元测试源文件 | 406 个文件，2446 条测试定义 |
+| 前端单元测试源文件 | 406 个文件，2453 条测试定义 |
 | Playwright 常规 UI | 报告存在，48 条测试定义 |
 | Playwright 真实后端 UI | 报告缺失，3 条测试定义 |
 | Playwright last-run | passed |

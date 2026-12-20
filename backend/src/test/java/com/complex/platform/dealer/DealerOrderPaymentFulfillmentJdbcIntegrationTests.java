@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -107,6 +107,8 @@ class DealerOrderPaymentFulfillmentJdbcIntegrationTests {
         }
         // 既有退款审批：finance 的直接上级为 refundApprover（指定最终审批人，持审批角色且职级可解析）
         jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id, line_code, updated_by) VALUES (?, ?, 'main', ?)", finance, refundApprover, sales);
+        // 取消审核人触发已收款退款时，该审核人是退款发起人，仍须由独立的退款上级复核。
+        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id, line_code, updated_by) VALUES (?, ?, 'main', ?)", reviewer, refundApprover, sales);
         access.saveStaffLevelAssignment(new StaffLevelAssignment(refundApprover, "lvl_m3_lower", null, "CNY", null, "project_main", null, sales, Instant.now()));
         salesEntity = "be_do_" + suffix;
         jdbc.update("INSERT INTO business_entities(id, entity_name, entity_role, status, created_at, updated_at) VALUES (?, '经销销售主体', 'project_company', 'active', now(), now())", salesEntity);

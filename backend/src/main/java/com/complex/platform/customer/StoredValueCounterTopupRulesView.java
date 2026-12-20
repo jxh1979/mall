@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
@@ -9,5 +9,7 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
  * issuanceStatus——只给商户卡：issuable 可发卡、bar_merchant 酒吧商户不发行商户级卡（判-7）、platform_majority 平台方合计持股过半、
  * issuance_disabled 本店未开通发卡；通用卡无发卡闸，为空。写法同 inventory 包 StockBalanceView 的 @JsonUnwrapped。
  */
-public record StoredValueCounterTopupRulesView(@JsonUnwrapped CustomerStoredValueTopupRulesResponse rules, String issuanceStatus) {
+public record StoredValueCounterTopupRulesView(@JsonUnwrapped CustomerStoredValueTopupRulesResponse rules, String issuanceStatus,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        String counterTopupBlockedReason) {
 }

@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -151,7 +151,8 @@ class AdmissionReleaseBoundToRequestJdbcIntegrationTests {
         jdbcTemplate.update("DELETE FROM merchants WHERE id = ?", merchantId);
         // 授权、员工、本类提交编号的幂等记录
         jdbcTemplate.update("DELETE FROM temporary_permission_grants WHERE subject_id = ?", userId);
-        jdbcTemplate.update("DELETE FROM access_users WHERE id = ?", userId);
+        jdbcTemplate.update("DELETE FROM org_hierarchy WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM access_users WHERE id IN (?, ?)", userId, "mgr_f16_" + suffix);
         jdbcTemplate.update("DELETE FROM idempotency_records WHERE idempotency_key LIKE ?", "f16-%" + suffix);
     }
 
@@ -206,6 +207,10 @@ class AdmissionReleaseBoundToRequestJdbcIntegrationTests {
     // 修复前按订单号匹配，明细二直接用掉明细一的批准执行（200）
     @Test
     void theApprovedVoidOfOneItemIsNotSpentByAnotherItemOfTheSameOrder() throws Exception {
+        // 第 629 条：普通员工退菜须先有直属上级；验证同一订单下审批仍精确绑定明细。
+        String supervisor = "mgr_f16_" + suffix;
+        accessRepository.createUser(new AccessUser(supervisor, supervisor, "staff", "org", merchantId, "active", Instant.now()));
+        jdbcTemplate.update("INSERT INTO org_hierarchy(user_id, superior_id) VALUES (?, ?)", userId, supervisor);
         orderWithTwoPendingItems();
         String reason = "放行绑定回归退菜";
         // ① 退明细一被拦下，主管批准

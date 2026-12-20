@@ -10,6 +10,7 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEvent;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.finance.PaymentConfirmationService;
 import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
 import com.complex.platform.governance.review.SupervisorReviewRepository;
 import com.complex.platform.support.InMemoryAuditEventRepository;
@@ -30,7 +31,7 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 
 // M087-A-01 / A-03（PGM-1.7.1 组织层级「直接上级」与平行审批线「最低起点层级」）：维护入口规则。
-// 文件版本：V0.01
+// 文件版本：V0.02
 class OrgHierarchyServiceTests {
 
     @Test
@@ -97,8 +98,11 @@ class OrgHierarchyServiceTests {
         assertThat(service.listHierarchy(10)).extracting(SupervisorReviewRepository.OrgSuperior::userId).containsExactly("usr_a");
         assertThat(audits.events).extracting(AuditEvent::eventName).contains("access.org_hierarchy.superior_set");
 
-        service.setDirectSuperior("usr_a", new OrgSuperiorRequest("h-2", null, null, null)); // 清除
-        assertThat(repository.superiors.get("usr_a")).isNull();
+        for (String superior : new String[]{null, "", "  "}) {
+            assertThatThrownBy(() -> service.setDirectSuperior("usr_a", new OrgSuperiorRequest("h-2-" + superior, null, superior, null)))
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("DIRECT_SUPERIOR_REQUIRED"));
+        }
+        assertThat(repository.superiors).containsEntry("usr_a", "usr_b");
     }
 
     @Test
@@ -112,6 +116,43 @@ class OrgHierarchyServiceTests {
         assertThatThrownBy(() -> service.setDirectSuperior("usr_c", new OrgSuperiorRequest("h-cycle", null, "usr_a", null)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("ORG_HIERARCHY_CYCLE"));
         assertThat(repository.superiors.get("usr_c")).isNull();
+    }
+
+    @Test
+    void mainIsReservedForTheSupervisorChainAndCannotBeAssignedAsADepartmentLine() {
+        assertThatThrownBy(() -> service.upsertApprovalLine(" main ",
+                new ApprovalLineRequest("reserved", null, "财务线", 1, "usr_entry", "active")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("APPROVAL_LINE_CODE_RESERVED"));
+        assertThat(repository.lines).isEmpty();
+        repository.lines.put("main", new SupervisorReviewRepository.ApprovalLine("main", "旧线", 1, "usr_entry", "active"));
+        assertThatThrownBy(() -> service.setDirectSuperior("usr_a", new OrgSuperiorRequest("old", null, "usr_b", "main")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("APPROVAL_LINE_CODE_RESERVED"));
+        assertThat(repository.superiors).isEmpty();
+        service.upsertApprovalLine("main_finance", new ApprovalLineRequest("finance", null, "财务线", 1, "usr_entry", "active"));
+        assertThat(service.setDirectSuperior("usr_a", new OrgSuperiorRequest("valid", null, "usr_b", "main_finance")).lineCode())
+                .isEqualTo("main_finance");
+    }
+
+    @Test
+    void paymentFlowCannotSelectALegacyLineNamedMain() {
+        var auth = Mockito.mock(AuthorizationService.class);
+        var actor = new com.complex.platform.access.AccessActor("manager", "manager", "staff", "project", null, "active");
+        Mockito.when(auth.currentActor()).thenReturn(actor);
+        Mockito.when(auth.projectReach(actor, OrgHierarchyService.MANAGE_PERMISSION))
+                .thenReturn(new AuthorizationService.ProjectReach(true, true, "project", true, Set.of()));
+        var target = new OrgHierarchyService(repository, Mockito.mock(AccessRepository.class), auth,
+                new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()), new AuditEventService(audits));
+        target.paymentConfirmations = Mockito.mock(PaymentConfirmationService.class);
+        repository.lines.put("main", new SupervisorReviewRepository.ApprovalLine("main", "旧线", 1, "usr_entry", "active"));
+        assertThatThrownBy(() -> target.savePaymentConfirmationFlow("bar_loan",
+                new PaymentConfirmationFlowRequest("old", List.of(" main "))))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("APPROVAL_LINE_CODE_RESERVED"));
+        Mockito.verifyNoInteractions(target.paymentConfirmations);
+        repository.lines.put("ops", new SupervisorReviewRepository.ApprovalLine("ops", "运营线", 1, "usr_entry", "active"));
+        Mockito.when(target.paymentConfirmations.saveFlow("bar_loan", List.of("ops"), "manager"))
+                .thenReturn(new PaymentConfirmationService.Flow("bar_loan", "酒吧借款", List.of("ops")));
+        assertThat(target.savePaymentConfirmationFlow("bar_loan", new PaymentConfirmationFlowRequest("ok", List.of("ops")))
+                .lineCodes()).containsExactly("ops");
     }
 
     @Test

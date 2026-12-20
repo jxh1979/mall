@@ -1,6 +1,6 @@
 package com.complex.platform.ops;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -219,8 +219,10 @@ public class BatchArchiveService {
         String categoryName = wholeCategory == null || wholeKindAll ? null : jdbc.queryForObject(
                 "SELECT category_name FROM bar_product_categories WHERE id = :id", Map.of("id", wholeCategory), String.class);
         String summary = summary(kind, items, limit, configured, wholeStore, wholeKindAll, categoryName, reason);
-        String reviewId = reviews.evaluate(new SupervisorReviewEvaluateRequest(request.idempotencyKey() + ":batch_archive", reason, List.of(),
-                ACTION, OBJECT, id, null, summary, trimToNull(request.finalApproverId()), List.of())).reviewId();
+        var review = new SupervisorReviewEvaluateRequest(request.idempotencyKey() + ":batch_archive", reason, List.of(),
+                ACTION, OBJECT, id, null, summary, trimToNull(request.finalApproverId()), List.of());
+        String reviewId = ("ticket_type".equals(request.kind())
+                ? reviews.evaluateTicketArchive(review, ids) : reviews.evaluate(review)).reviewId();
         insert(id, project, request.kind(), ids, limit, wholeStore, wholeKind, summary, reason, actor.id(), reviewId, "pending_approval");
         audit.recordSuccess("data.batch_archive.submitted", kind.permission(), "archive_batch_request", id, null, request.idempotencyKey(),
                 Map.of("kind", request.kind(), "item_count", ids.size(), "status", "pending_approval", "review_id", reviewId));

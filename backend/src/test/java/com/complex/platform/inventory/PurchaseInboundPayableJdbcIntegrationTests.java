@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -880,6 +880,7 @@ class PurchaseInboundPayableJdbcIntegrationTests {
  }
  /** 第十八批 AL 段第 253 条：财务（当前操作人）先上传原始凭证、责任人写本人，再申请锁账补录。 */
  ArApAdjustmentRequest lockedBackfill(String id,long change,String reason){
+  jdbc.update("INSERT INTO org_hierarchy(user_id,superior_id) VALUES(?,?) ON CONFLICT(user_id) DO NOTHING",finance,manager);
   return new ArApAdjustmentRequest(key(),"锁账后补录",List.of(com.complex.platform.support.LockedBackfillFixture.evidence(evidence)),id,change,reason,
     null,null,finance,null);
  }

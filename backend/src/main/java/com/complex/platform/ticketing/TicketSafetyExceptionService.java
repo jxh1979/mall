@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -45,16 +45,19 @@ public class TicketSafetyExceptionService {
     private final JdbcStaffRepository staffRepository;
     private final NamedParameterJdbcTemplate jdbc;
     private final AmusementFaultCompensationService compensationService;
+    private final com.complex.platform.governance.MerchantOwnerAccounts owners;
 
     public TicketSafetyExceptionService(TicketingRepository repository, TicketRefundService refundService,
             AuthorizationService authorizationService, JdbcStaffRepository staffRepository, NamedParameterJdbcTemplate jdbc,
-            @Lazy AmusementFaultCompensationService compensationService) {
+            @Lazy AmusementFaultCompensationService compensationService,
+            com.complex.platform.governance.MerchantOwnerAccounts owners) {
         this.repository = repository;
         this.refundService = refundService;
         this.authorizationService = authorizationService;
         this.staffRepository = staffRepository;
         this.jdbc = jdbc;
         this.compensationService = compensationService;
+        this.owners = owners;
     }
 
     /** 登记安全事件（待批准）：记录原因、当时情形、责任主体与发起人；按票判定退款或恢复，恢复须有本次入场核销。 */
@@ -196,9 +199,17 @@ public class TicketSafetyExceptionService {
         if (projectId != null && staffRepository.findCurrentNightDuty(actor.id(), projectId, now).isPresent()) {
             return "night_duty";
         }
-        if (projectId != null && Boolean.TRUE.equals(jdbc.queryForObject("""
-                WITH RECURSIVE up(user_id) AS (
-                    SELECT o.superior_id FROM org_hierarchy o
+        if (projectId != null && aboveNightDuty(actor.id(), projectId)) {
+            return "superior";
+        }
+        throw ApiException.forbidden("NIGHT_DUTY_MANAGER_REQUIRED", "通票安全例外须由本项目当前夜班值班经理及以上批准");
+    }
+
+    /** 保留夜班职责与顶班范围，只认未经过免设上级账号的路径，老板本人仍可作员工的上级。 */
+    private boolean aboveNightDuty(String approver, String projectId) {
+        List<List<String>> paths = jdbc.query("""
+                WITH RECURSIVE up(user_id, path) AS (
+                    SELECT o.superior_id, ARRAY[o.user_id::text] FROM org_hierarchy o
                      WHERE o.superior_id IS NOT NULL
                        AND o.user_id IN (SELECT s.user_id FROM staff_shift_schedules s WHERE s.night_duty_project_id = :project
                                          UNION
@@ -206,14 +217,16 @@ public class TicketSafetyExceptionService {
                                            JOIN staff_shift_schedules s ON s.id = c.shift_id
                                           WHERE s.night_duty_project_id = :project)
                        AND EXISTS (SELECT 1 FROM staff_profiles sp WHERE sp.user_id = o.user_id AND sp.status = 'active')
-                    UNION
-                    SELECT o.superior_id FROM org_hierarchy o JOIN up ON o.user_id = up.user_id WHERE o.superior_id IS NOT NULL
+                    UNION ALL
+                    SELECT o.superior_id, array_append(up.path, o.user_id::text)
+                      FROM org_hierarchy o JOIN up ON o.user_id = up.user_id
+                     WHERE o.superior_id IS NOT NULL AND o.user_id <> :approver AND NOT o.user_id = ANY(up.path)
                 )
-                SELECT EXISTS (SELECT 1 FROM up WHERE user_id = :approver)
-                """, new MapSqlParameterSource().addValue("project", projectId).addValue("approver", actor.id()), Boolean.class))) {
-            return "superior";
-        }
-        throw ApiException.forbidden("NIGHT_DUTY_MANAGER_REQUIRED", "通票安全例外须由本项目当前夜班值班经理及以上批准");
+                SELECT path FROM up WHERE user_id = :approver
+                """, Map.of("project", projectId, "approver", approver),
+                (rs, n) -> List.of((String[]) rs.getArray("path").getArray()));
+        var exempt = owners.withoutSuperiors(paths.stream().flatMap(List::stream).collect(java.util.stream.Collectors.toSet()));
+        return paths.stream().anyMatch(path -> java.util.Collections.disjoint(path, exempt));
     }
 
     /** 该人份最近一次成功的入场核销（入场类权益，补偿补发行除外）＝本次入场；无入场返回 null。 */

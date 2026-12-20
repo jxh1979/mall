@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -136,7 +136,10 @@ class ProjectConfigCrossProjectReachJdbcIntegrationTests {
     @Test
     void homeContentFollowsTheRole() throws Exception {
         String url = "/api/v1/home-contents/" + projectB;
-        RequestPostProcessor ticked = staffOfA("hc", role("hc", List.of(projectB), "customer.home_content.manage"));
+        String editorId = "usr_g82r4_hc_" + suffix;
+        admission = new com.complex.platform.support.AdmissionReviewFixture(jdbc);
+        RequestPostProcessor ticked = admission.applicant(editorId, "usr_g82r4_sup_" + suffix, projectA, null);
+        accessRepository.assignUserRole(editorId, role("hc", List.of(projectB), "customer.home_content.manage"));
 
         mockMvc.perform(get(url).with(ticked)).andExpect(status().isOk());
         send(ticked, post(url + "/publish"), "{\"intro\":\"G82R4 介绍\",\"announcement\":\"\",\"idempotency_key\":\"h1-" + suffix + "\"}")
@@ -192,6 +195,13 @@ class ProjectConfigCrossProjectReachJdbcIntegrationTests {
     }
 
     /** 建一名归属 A 的员工、挂上给定角色，返回以其身份登录的会话（后台 Web 终端＋生产过滤器放入的 AccessActor 主体）。 */
+    private com.complex.platform.support.AdmissionReviewFixture admission;
+
+    @org.springframework.test.context.transaction.AfterTransaction
+    void clearReportingLine() {
+        if (admission != null) admission.clean();
+    }
+
     private RequestPostProcessor staffOfA(String tag, String roleId) {
         String userId = "usr_g82r4_" + tag + "_" + suffix;
         accessRepository.createUser(new AccessUser(userId, userId, "staff", projectA, null, "active", Instant.now()));

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StoredValueRefundPage } from "./StoredValueRefundPage";
@@ -88,6 +88,17 @@ async function toConfirm() {
 
 describe("储值开卡与退卡页 · 柜台开卡充值", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("老板不能打开柜台充值，仍能读取规则与办理记录", async () => {
+    const reason = "商户老板不办理柜台充值，已发生错充请走正常退卡流程。";
+    const { calls } = setup(merchantStaff, [TOPUP_CODE, REFUND_CODE], { rules: { ...rulesBody, counter_topup_blocked_reason: reason } });
+    await waitFor(() => expect(screen.getByTestId("stored-value-counter-topup-issuance").textContent).toBe(reason));
+    const open = screen.getByTestId("stored-value-counter-topup-open") as HTMLButtonElement;
+    expect(open.disabled).toBe(true);
+    fireEvent.click(open);
+    expect(topups(calls)).toHaveLength(0);
+    expect(calls.some((c) => c.url.endsWith("/counter-topups/mine"))).toBe(true);
+  });
 
   it("商户账号：标题写本店商户卡，读规则不带综合体，写明本店当前充值赠送，正常可发卡时不出发卡提示", async () => {
     const { calls } = setup(merchantStaff);

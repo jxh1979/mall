@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -595,7 +595,10 @@ class M738CrossProjectJdbcIntegrationTests {
         RequestPostProcessor holder = staffOfA("holder",
                 tickedBRole("holder", "staff.payroll.manage", "staff.shift.manage", "staff.profile.review"),
                 plainRole("holder_p", "staff.shift.manage", view));
-        // 状态变更须由该员工直属领导发起（不挂部门线：人事会签不解析，三张单都不生成审批链）
+        RequestPostProcessor superior = staffOfA("sup", plainRole("sup", view, "governance.supervisor_review.approve"));
+        jdbcTemplate.update("INSERT INTO org_hierarchy (user_id, superior_id, updated_by) VALUES (?, ?, ?)", userId("holder"), userId("sup"),
+                userId("holder"));
+        // 状态变更由该员工直属领导发起。人事会签未配置时待处理，排班按主管的上级审批。
         jdbcTemplate.update("INSERT INTO org_hierarchy (user_id, superior_id, updated_by) VALUES (?, ?, ?)", eB, userId("holder"),
                 userId("holder"));
         String adjustment = reviewIdOf(postJson(holder, "/api/v1/staff/payroll/adjustments", """
@@ -644,9 +647,6 @@ class M738CrossProjectJdbcIntegrationTests {
 
         // 审批人照旧（含已裁决的）：holder 在 A 的直属上级 sup 经普通角色持查看码与审批码，是排班发布单（one_level_up）唯一节点的审批人。
         // 通过后已不是当前节点，按编号读原件与审批链照旧 200（审批链页通过后刷新即读这两项）；A 的普通查看人仍 403。修复前通过后读原件即 403。
-        RequestPostProcessor superior = staffOfA("sup", plainRole("sup", view, "governance.supervisor_review.approve"));
-        jdbcTemplate.update("INSERT INTO org_hierarchy (user_id, superior_id, updated_by) VALUES (?, ?, ?)", userId("holder"), userId("sup"),
-                userId("holder"));
         String decided = reviewIdOf(postJson(holder, "/api/v1/staff/shifts", """
                 {"idempotency_key": "%s", "user_id": "%s", "shift_id": null, "work_date": "2099-04-03", "start_at": "2099-04-03T01:00:00Z",
                  "end_at": "2099-04-03T09:00:00Z", "point_space_ids": [], "note": null, "night_duty_manager": false}
@@ -670,6 +670,8 @@ class M738CrossProjectJdbcIntegrationTests {
         String eB = employee("eb83", entityB);
         RequestPostProcessor holder = staffOfA("h83", tickedBRole("h83", "facility.equipment.manage", "access.grant_request.apply"),
                 plainRole("h83_p", view, "governance.supervisor_review.manage"));
+        staffOfA("sup83", plainRole("sup83", view, "governance.supervisor_review.approve"));
+        jdbcTemplate.update("INSERT INTO org_hierarchy(user_id,superior_id) VALUES (?,?)", userId("h83"), userId("sup83"));
         String equipment = "feq_m738_" + suffix;
         jdbcTemplate.update("INSERT INTO facility_equipment (id, name, equipment_type, status, project_id) VALUES (?, 'M738 冷却塔', 'hvac', 'normal', ?)",
                 equipment, entityB);
@@ -711,8 +713,8 @@ class M738CrossProjectJdbcIntegrationTests {
         assertThat(pendingIds(holder)).contains(scrap, grant, manual);
         // 审批人照旧：A 里只持查看码、是报废单当前节点审批人的人看得到（守护）
         RequestPostProcessor approverA = staffOfA("apr83", plainRole("apr83", view));
-        jdbcTemplate.update("INSERT INTO supervisor_review_nodes (node_id, review_id, line_code, seq, approver_kind, approver_id, status) "
-                + "VALUES (?, ?, 'main', 1, 'user', ?, 'pending')", "nd_" + scrap, scrap, userId("apr83"));
+        assertThat(jdbcTemplate.update("UPDATE supervisor_review_nodes SET approver_id=? WHERE review_id=? AND line_code='main' "
+                + "AND seq=1 AND approver_kind='user' AND status='pending'", userId("apr83"), scrap)).isOne();
         assertThat(pendingIds(approverA)).contains(scrap, manual).doesNotContain(grant);
         mockMvc.perform(get("/api/v1/platform/supervisor-review/" + scrap).with(approverA)).andExpect(status().isOk());
     }

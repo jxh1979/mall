@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminDataState } from "../components/AdminDataState";
@@ -223,7 +223,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
   const [overrideForm, setOverrideForm] = React.useState({ userId: "", permissionCodes: "", effect: "deny", reason: "" });
   const [grantForm, setGrantForm] = React.useState({
     requestType: "temporary_permission", targetUserId: "", roleId: "", positionCode: "ops_manager", staffLevelId: "lvl_m1_lower",
-    permissionCodes: "access.role.assign", expiresAt: "", singleUse: true, reason: "",
+    permissionCodes: "access.role.assign", expiresAt: "", singleUse: true, reason: "", finalApproverId: "",
   });
   const [reviewForm, setReviewForm] = React.useState({ comment: "", evidenceAttachmentIds: "" });
   // 行明细抽屉：四张业务表（岗位模板/授权申请/智能总结/角色）整行可点 → 该行完整字段（枚举中文·时间中文）。
@@ -520,6 +520,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
       const result = await api.post<AccessGrantRequestRow>("/api/v1/access/grant-requests", {
         requestType: grantForm.requestType,
         targetUserId: grantForm.targetUserId.trim(),
+        finalApproverId: grantForm.finalApproverId.trim() || undefined,
         roleId: grantForm.requestType === "user_role" ? grantForm.roleId.trim() || undefined : undefined,
         positionCode: grantForm.requestType === "user_position" ? grantForm.positionCode.trim() : undefined,
         staffLevelId: grantForm.requestType === "user_position" ? grantForm.staffLevelId.trim() : undefined,
@@ -856,7 +857,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
         </div> : null}
         <div className="admin-form-row" data-testid="access-grant-request-form">
           <PermissionButton permissionsState={effectivePermissions} permissions={GRANT_APPLY} data-testid="access-grant-request-create-open"
-            onClick={() => { setGrantError(""); setGrantOpen(true); }}>＋ 发起授权申请</PermissionButton>
+            onClick={() => { setGrantError(""); setGrantForm({ ...grantForm, finalApproverId: "" }); setGrantOpen(true); }}>＋ 发起授权申请</PermissionButton>
           <span className="admin-muted-action">下方表格「通过/驳回」为审批动作，不受本弹窗影响。</span>
         </div>
         <div className="admin-inline-form" data-testid="access-grant-review-form">
@@ -1046,6 +1047,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
                 <label>{grantForm.requestType === "temporary_permission" ? "临时权限码" : "权限码"}<input aria-label={grantForm.requestType === "temporary_permission" ? "临时权限码" : "权限码"} placeholder="权限码，逗号分隔" value={grantForm.permissionCodes} onChange={(event) => setGrantForm({ ...grantForm, permissionCodes: event.target.value })} /></label>
                 <label>过期时间<input aria-label="过期时间" type="datetime-local" value={grantForm.expiresAt} onChange={(event) => setGrantForm({ ...grantForm, expiresAt: event.target.value })} /></label>
                 <label><input type="checkbox" checked={grantForm.singleUse} onChange={(event) => setGrantForm({ ...grantForm, singleUse: event.target.checked })} />单次有效</label>
+                <label>最终审批人<input aria-label="最终审批人" maxLength={64} placeholder="上级账号，留空按授权政策审批" value={grantForm.finalApproverId} onChange={(event) => setGrantForm({ ...grantForm, finalApproverId: event.target.value })} /></label>
                 <label>申请原因<input aria-label="申请原因" placeholder="申请原因" value={grantForm.reason} onChange={(event) => setGrantForm({ ...grantForm, reason: event.target.value })} /></label>
               </>
             ),
@@ -1059,6 +1061,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
           { label: "权限码", value: grantNeedsCodes(grantForm.requestType) ? (splitTokens(grantForm.permissionCodes).join("、") || "未填写") : "—" },
           { label: "过期时间", value: grantForm.requestType === "temporary_permission" ? (grantForm.expiresAt ? cnDate(grantForm.expiresAt) : "未填写") : "—" },
           { label: "单次有效", value: grantForm.requestType === "temporary_permission" ? (grantForm.singleUse ? "是" : "否") : "—" },
+          { label: "最终审批人", value: grantForm.finalApproverId.trim() || "按授权政策审批" },
           { label: "申请原因", value: grantForm.reason.trim() || "后台高危授权申请" },
         ]}
       />

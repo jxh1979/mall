@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -91,6 +91,9 @@ class AmusementIncidentCloseReplayJdbcIntegrationTests {
         Instant now = Instant.now();
         accessRepository.createUser(new AccessUser(userId, userId, "staff", "org", merchantId, "active", now));
         accessRepository.createUser(new AccessUser(reporterId, reporterId, "staff", "org", merchantId, "active", now));
+        String manager = "mgr_f11_" + suffix;
+        accessRepository.createUser(new AccessUser(manager, manager, "staff", "org", merchantId, "active", now));
+        jdbcTemplate.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", userId, manager);
         // 第十八批 CV 段第 444 条 444-R1：经接口登记的事故须挂本商户已登记的游乐项目；项目不配空间，准入闸照旧解析不到空间。
         jdbcTemplate.update("INSERT INTO amusement_projects(id,project_name,capacity,open_status,eligibility_rule_json,merchant_id,created_at,updated_at)"
                 + " VALUES(?,'事故关闭回归项目',10,'open','{}'::jsonb,?,now(),now())", "prj_f11_" + suffix, merchantId);
@@ -135,7 +138,8 @@ class AmusementIncidentCloseReplayJdbcIntegrationTests {
         }
         jdbcTemplate.update("DELETE FROM amusement_projects WHERE id = ?", "prj_f11_" + suffix);
         jdbcTemplate.update("DELETE FROM temporary_permission_grants WHERE subject_id IN (?, ?)", userId, reporterId);
-        jdbcTemplate.update("DELETE FROM access_users WHERE id IN (?, ?)", userId, reporterId);
+        jdbcTemplate.update("DELETE FROM org_hierarchy WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM access_users WHERE id IN (?, ?, ?)", userId, reporterId, "mgr_f11_" + suffix);
         jdbcTemplate.update("DELETE FROM idempotency_records WHERE idempotency_key LIKE ?", "f11-%" + suffix);
     }
 

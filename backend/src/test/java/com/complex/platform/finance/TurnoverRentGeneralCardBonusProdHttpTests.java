@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -115,6 +115,13 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
     private RequestPostProcessor platformAdmin;
     private int otp;
 
+    private com.complex.platform.support.AdmissionReviewFixture admission;
+
+    @org.springframework.test.context.transaction.AfterTransaction
+    void clearReportingLines() {
+        if (admission != null) admission.clean();
+    }
+
     @BeforeEach
     void seed() throws Exception {
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','赠送金折扣综合体','active',now(),now())", project);
@@ -155,7 +162,9 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
                 + " remaining_principal_cent, paid_at) VALUES (?, ?, ?, ?, 'wechat', 100, ?, ?, ?)", topup, account, customer, project, PRINCIPAL, PRINCIPAL,
                 topupAt);
         WebLoginFixture web = new WebLoginFixture(mockMvc, jdbc);
-        applicant = web.staff(applicantId, "staff", project, bar, "bar.order.create", "finance.payment.register",
+        admission = new com.complex.platform.support.AdmissionReviewFixture(jdbc);
+        applicant = admission.webApplicant(web, applicantId, "usr_gcb_mgr_" + s, project, bar,
+                "bar.order.create", "finance.payment.register",
                 "bar.order_item.void", "bar.bill.refund", "bar.bill.reopen");
         // 第十八批第 24 条 24-R3（PGM:529）：退品审批由同店另一账号办理，申请人不得审批自己的申请。
         reviewer = web.staff("usr_gcb_rev_" + s, "staff", project, bar, "bar.order_item.void_decide");

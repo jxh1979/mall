@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -129,6 +129,46 @@ class AdmissionReleaseOneShotJdbcIntegrationTests {
                 userId, otherUserId, outsiderId, strangerId);
         jdbcTemplate.update("DELETE FROM access_users WHERE id IN (?, ?, ?, ?)", userId, otherUserId, outsiderId, strangerId);
         jdbcTemplate.update("DELETE FROM merchants WHERE id = ?", merchantId);
+    }
+
+    @Test
+    void principalReleaseRequiresTheBarsOwnCompanyAndAnAuthorizedReviewer() throws Exception {
+        draftRule();
+        String reason = "超范围发布由本店所属公司复核";
+        String review = blocked("bar629-" + suffix, reason);
+        String uri = "/api/v1/platform/supervisor-review/" + review + "/approve";
+        var fixture = new com.complex.platform.support.StaffRequestFixture(jdbcTemplate);
+        String[] reviewers = {"wrong629_" + suffix, "right629_" + suffix, "view629_" + suffix};
+        String view = "governance.supervisor_review.view";
+        String approve = "governance.supervisor_review.approve";
+        try {
+            for (int i = 0; i < reviewers.length; i++) {
+                String company = i == 0 ? "be_amusement" : "be_ent_platform";
+                String id = reviewers[i];
+                var who = fixture.staff(id, "staff", company, null, i == 2 ? new String[]{view} : new String[]{view, approve});
+                jdbcTemplate.update("INSERT INTO staff_level_assignments(user_id,staff_level_id,organization_id) VALUES(?,'lvl_m3_upper',?)", id, company);
+                if (i == 1) continue;
+                mockMvc.perform(post(uri).with(who).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"idempotency_key":"deny-%s","decision":"approved","comment":"复核票价"}
+                                """.formatted(id))).andExpect(status().isForbidden());
+                assertThat(pendingReviews(userId)).isOne();
+            }
+            mockMvc.perform(post(uri).with(fixture.staff(reviewers[1], "staff", "be_ent_platform", null, view, approve))
+                    .contentType(MediaType.APPLICATION_JSON).content("""
+                            {"idempotency_key":"ok-%s","decision":"approved","comment":"复核通过"}
+                            """.formatted(suffix))).andExpect(status().isOk()).andExpect(jsonPath("$.data.decision").value("approved"));
+            publish(userId, publishJson("bar629-ok-" + suffix, reason)).andExpect(status().isOk());
+            assertReleasedOnce(review);
+        } finally {
+            for (String id : reviewers) {
+                jdbcTemplate.update("DELETE FROM staff_level_assignments WHERE user_id=?", id);
+                jdbcTemplate.update("DELETE FROM user_roles WHERE user_id=?", id);
+                jdbcTemplate.update("DELETE FROM role_permissions WHERE role_id=?", "role_" + id);
+                jdbcTemplate.update("DELETE FROM roles WHERE id=?", "role_" + id);
+                jdbcTemplate.update("DELETE FROM access_users WHERE id=?", id);
+            }
+        }
     }
 
     // 【返回前已判已用／先扣后败】放行后业务失败：放行单随业务回滚，仍未用掉；同一请求再发按首次处理，恰好用掉一次；用掉后换请求编号须重新审批

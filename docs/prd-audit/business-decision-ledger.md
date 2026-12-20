@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.85
+文档版本：V1.86
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19577,3 +19577,18 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 - V867 保留退租来源、作废及复核留痕，同店仅允许一张未作废的关停单。作废单不再影响分红计期和财务日结。新增 reviewDividendCloseoutExit，持股分红页显示复核意见。未修改业务 HTML。
 - 第 500、627 条回归。修正首轮测试环境共享内存不足后的复验与缺失的中文字段名后，独立空库全量 8561 例通过，另用新库定向复验 399 例通过。后台 2567 例、客人核心 77 例、客人应用 135 例、小程序 91 例、商户端 4 例、安卓 156 例和常规模拟接口浏览器 41 例通过。未做真实后端界面验收。
 - 18DW 合并前核对（2026-12-20）。基线 38a2ae360（保留 PR #684 的业务文本与裁决）。OpenAPI V1.51，共 1481 个操作，新增 1 个财务复核操作。决策台账 V1.85，Flyway 最新 V867，共 668 个迁移。
+
+18DX 落地位置补记（2026-12-20）第 628、629、630 条，组织层级与授权申请。
+
+- 第 628 条。判-1 已定“员工必填，老板和外部不填”，最高权限不设上级。2026-12-20 确认“商户档案明确指定老板账号，酒吧已有主理人按生效方案认定”。
+  - V868 在 merchants 增加 owner_user_id。MerchantOwnerController、MerchantOwnerService 通过 setMerchantOwner 指定本商户有效账号。限平台范围，同时核验 merchant.profile.manage 和 access.role.assign，按商户经营项目和目标账号分别判范围，重放前也要核对。只修改老板账号关联，不改 owner_person 或授权记录。沿用 merchant.updated 与 merchant.update_failed 留痕。
+  - MerchantOwnerAccounts 以酒吧营业日及当日有效分红方案识别主理人，未由生效方案指定的才按档案认定。listAccessUsers 对可见账号带出 merchant_owner_source，profile 为档案指定，dividend_plan 为生效方案主理人。商户号和角色不单独作为判据。OrganizationMerchantPage 在商户行提供指定入口。
+  - OrgHierarchyPage 与 setOrgDirectSuperior 同步。员工缺少上级或清空上级返回 400 DIRECT_SUPERIOR_REQUIRED，为免设账号指定上级返回 400 DIRECT_SUPERIOR_NOT_ALLOWED。保存关系沿原始登记防环，读取按当前身份屏蔽不适用的上级，既有部门和审批线设置保留。listOrgHierarchy、主管复核、库存上级和票务安全例外同步使用有效汇报关系。
+- 第 629 条。2026-12-20 确认“仅拦这一类并说明原因，保留指定终审、域公司审批及人事待处理等专门流程”。取代按老板、外部身份统一拦截的早期推导。
+  - SupervisorReviewService.generateChain 在普通审批生成后检查主线。发起确需本人上级审批的事项时，没有合法主线返回 409 DIRECT_SUPERIOR_REQUIRED，提示改由有权限且有上级的员工发起。有平行节点也不能替代主线。普通员工同样适用，平行线不得使用主线专用编码 main。具备合法终审节点的申请仍可办理，商户代交员工注册和人事三级复核仍按专条。普通员工缺配置的既有待审单按原流程补齐后重生成。
+  - 2026-12-20 确认“允许主理人发起这两项，交对应娱乐平台公司有权审批人复核”。当日生效分红方案的酒吧主理人超合同范围发布动态票价，或批量存档本店票种触发审批时，交对应娱乐平台公司有权限、级别达标且负责本项目的人员复核。审批、指定审批人和转交都要核对身份。V868 记录 ticket_review_bar_id。动态定价沿用原提交内容、真实对象和一次放行限制，批量存档执行时再次核对全部票种范围。
+  - 涉及 evaluateSupervisorReview、regenerateSupervisorReviewChain、createAccessGrantRequest。既有授权条件和回避要求不变。人工指定者仍必须满足上级链及层级下限。
+- 第 630 条。按判附-3，AccessGovernancePage 发起授权申请向导可填最终审批人。确认页展示，留空按授权政策，提交时去除首尾空白，以 AccessGrantApplyRequest.final_approver_id 交给原审批服务。提交失败可修改，重新打开不沿用上次输入。
+- 依据为 PGM:494、528、580、583、657、658、659、665，BSM:1464 和上述答复。涉及页面 ADM-GOV-002、ADM-ACC-003、ADM-ACC-004、ADM-GOV-006。回归入口包括 OrgHierarchyServiceTests、MerchantOwnerProdHttpTests、NoSuperiorApprovalProdHttpTests、TicketSafetyExceptionJdbcIntegrationTests、OrgHierarchyPage.test.tsx、OrganizationMerchantPage.test.tsx、AccessGovernanceGrantRequest.guidedcreate.test.tsx。本段不改业务 HTML。
+- 主干 #684 调整后的 PGM:528、BSM:833、ENUM:86。商户老板不办理一线柜台充值，系统在新入账和新的柜台撤销申请前拦截并说明原因。已发生的错充如需退款按正常退卡流程办理。保留办理记录、同一请求重放及原待审申请，线上充值、其他线下收款和正常退卡不受影响。涉及 counterTopupStoredValue、getStoredValueCounterTopupRules、listMyStoredValueCounterTopups、requestStoredValueCounterTopupReversal 及 confirmOfflinePayment 的储值分支。
+- 18DX 合并前变基（2026-12-20）：本段自 1ccb95431 变基到 origin/main cb0845ef；合并时 OpenAPI 共 1482 个操作（主干 1481）、info.version V1.52、决策台账 V1.86，Flyway 最新 V868（共 669 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

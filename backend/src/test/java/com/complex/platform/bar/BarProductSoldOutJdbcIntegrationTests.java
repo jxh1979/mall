@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -61,22 +61,27 @@ class BarProductSoldOutJdbcIntegrationTests {
     private RequestPostProcessor clerk;
     private RequestPostProcessor supervisor;
 
+    private com.complex.platform.support.AdmissionReviewFixture admission;
+
+    @org.springframework.test.context.transaction.AfterTransaction
+    void clearReportingLines() {
+        if (admission != null) admission.clean();
+    }
+
     @BeforeEach
     void seed() {
+        admission = new com.complex.platform.support.AdmissionReviewFixture(jdbc);
         String project = "bso_prj_" + s;
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','沽清综合体','active',now(),now())", project);
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at)"
                 + " VALUES(?,'沽清酒吧','bar','active',?,now(),now())", bar, project);
         Instant now = Instant.now();
         bars.saveTable(new BarTableRecord(table, bar, bar, "B-" + s, "吧台位", "bar_counter", 2, 0, 0L, "CNY", "active", now, now));
-        StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
         String clerkId = "bso_clerk_" + s;
         String supervisorId = "bso_sup_" + s;
         // 吧台员工：下单、发起沽清与解除；本酒吧主管为其直接上级，办主管复核。
-        clerk = staffs.staff(clerkId, "staff", project, bar, "bar.order.create", "bar.product.sold_out");
-        supervisor = staffs.staff(supervisorId, "staff", project, bar,
-                "governance.supervisor_review.view", "governance.supervisor_review.approve", "governance.supervisor_review.manage");
-        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", clerkId, supervisorId);
+        clerk = admission.applicant(clerkId, supervisorId, project, bar, "bar.order.create", "bar.product.sold_out");
+        supervisor = admission.reviewer(supervisorId, project, bar);
     }
 
     /**

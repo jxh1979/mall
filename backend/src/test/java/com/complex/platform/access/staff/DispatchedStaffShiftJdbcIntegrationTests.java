@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -91,6 +91,8 @@ class DispatchedStaffShiftJdbcIntegrationTests {
         profile(own, project, merchant, barCompany);
         manager = account("usr_dss_m_" + suffix, "staff", project, merchant,
                 role("排班", "'staff.shift.manage','staff.attendance.view','staff.payroll.manage'"));
+        account("usr_dss_sup_" + suffix, "staff", project, merchant, role("排班复核", "'governance.supervisor_review.approve'"));
+        jdbc.update("INSERT INTO org_hierarchy(user_id, superior_id) VALUES (?, ?)", "usr_dss_m_" + suffix, "usr_dss_sup_" + suffix);
         operator = account("usr_dss_p_" + suffix, "platform_admin", "org_1", null, role("派驻登记", "'staff.profile.review'"));
     }
 

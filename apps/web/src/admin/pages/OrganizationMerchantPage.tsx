@@ -1,4 +1,4 @@
-// 文件版本：V0.18
+// 文件版本：V0.19
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -127,6 +127,9 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
   const [operatingApprover, setOperatingApprover] = React.useState("");
   const [approverUsers, setApproverUsers] = React.useState<AccessUserRow[]>([]);
   const [operatingError, setOperatingError] = React.useState("");
+  const [ownerForm, setOwnerForm] = React.useState<{ merchant: MerchantRow; users: AccessUserRow[]; selected: string } | null>(null);
+  const [ownerBusy, setOwnerBusy] = React.useState(false);
+  const planOwner = ownerForm?.users.find((u) => u.merchantOwnerSource === "dividend_plan");
   // 第十八批 DV 段第 722 条 722-R2、722-R3：新建对方公司弹窗；建主体绑定的商户（null＝弹窗关）。
   const [counterpartyOpen, setCounterpartyOpen] = React.useState(false);
   const [bindingMerchant, setBindingMerchant] = React.useState<MerchantAdmissionRow | null>(null);
@@ -575,6 +578,35 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
     return undefined;
   }
 
+  async function openOwner(merchant: MerchantRow) {
+    setOwnerBusy(true);
+    setGlobalError(null);
+    try {
+      const users = (await api.get<AccessUserRow[]>("/api/v1/access/users")).filter((u) => u.merchantId === merchant.id
+        && u.status === "active" && ["staff", "merchant", "merchant_admin", "supervisor", "sales"].includes(u.accountType));
+      setOwnerForm({ merchant, users, selected: users.find((u) => u.merchantOwnerSource)?.id ?? "" });
+    } catch (e) {
+      setGlobalError(e instanceof Error ? e.message : "商户账号读取失败");
+    } finally {
+      setOwnerBusy(false);
+    }
+  }
+
+  async function saveOwner() {
+    if (!ownerForm?.selected || ownerBusy) return;
+    setOwnerBusy(true);
+    setGlobalError(null);
+    try {
+      await api.put(`/api/v1/platform/merchants/${encodeURIComponent(ownerForm.merchant.id)}/owner`, { ownerUserId: ownerForm.selected });
+      setActionResult("已更新商户老板账号");
+      setOwnerForm(null);
+    } catch (e) {
+      setGlobalError(e instanceof Error ? e.message : "指定商户老板账号失败");
+    } finally {
+      setOwnerBusy(false);
+    }
+  }
+
   function merchantActions(row: MerchantAdmissionRow) {
     const bindingBlocked = bindingHint(row.id);
     const actions: RowAction[] = row.deleteStatus === "pending"
@@ -599,6 +631,8 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
           // 第十八批 DV 段第 722 条 722-R3（PGM:497）：已有商户建四类主体绑定；读主体下拉还要主体查看权限。
           { key: "entity-binding", label: "建主体绑定", permissions: ["entity.binding.manage", "entity.binding.view"], onClick: () => setBindingMerchant(row), testId: `merchant-entity-binding-${row.id}`,
             disabled: bindingBlocked !== undefined, disabledHint: bindingBlocked },
+          { key: "owner", label: "老板账号", permissions: ["merchant.profile.manage", "access.role.assign", "access.user.view"],
+            onClick: () => void openOwner(row), testId: `merchant-owner-${row.id}`, disabled: ownerBusy },
           { key: "archive", label: "存档", permissions: ["merchant.profile.manage"], onClick: () => void archiveMerchant(row.id, true), testId: `merchant-archive-${row.id}` },
         ];
     return <RowActions actions={actions} permissionsState={effectivePermissions} testId={`merchant-actions-${row.id}`} />;
@@ -626,6 +660,29 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
         </table>
         <TablePager testid="organization-merchants-pager" page={merchantRows.page} pageCount={merchantRows.pageCount} total={merchantRows.total} onPrev={merchantRows.prev} onNext={merchantRows.next} />
       </div>
+      {ownerForm ? (
+        <div className="admin-form-grid" data-testid="merchant-owner-panel">
+          <strong>{display(ownerForm.merchant.merchantName)} · 老板账号</strong>
+          {ownerForm.merchant.merchantType === "bar" && !planOwner ? (
+            <span>酒吧按生效分红方案的主理人认定，有生效主理人时不能在此覆盖。</span>
+          ) : null}
+          {planOwner ? (
+            <span>本店老板按生效分红方案的主理人认定，不能在商户档案中覆盖。当前主理人：{planOwner.username}</span>
+          ) : ownerForm.users.length === 0 ? <span>暂无可选的本商户有效账号。</span> : (
+            <>
+              <label>本商户账号<select aria-label="老板账号" data-testid="merchant-owner-user" value={ownerForm.selected}
+                disabled={ownerBusy} onChange={(e) => setOwnerForm({ ...ownerForm, selected: e.target.value })}>
+                <option value="">请选择本商户的老板账号</option>
+                {ownerForm.users.map((u) => <option key={u.id} value={u.id}>{u.username}（{u.id}）</option>)}
+              </select></label>
+              <span>老板不设直接上级，换人后请核对原老板的汇报关系。</span>
+              <PermissionButton permissionsState={effectivePermissions} permissions={["merchant.profile.manage", "access.role.assign", "access.user.view"]}
+                data-testid="merchant-owner-save" disabled={!ownerForm.selected || ownerBusy} onClick={() => void saveOwner()}>保存老板账号</PermissionButton>
+            </>
+          )}
+          <button type="button" disabled={ownerBusy} onClick={() => setOwnerForm(null)}>关闭</button>
+        </div>
+      ) : null}
       {operating ? (
         <div className="admin-form-grid" data-testid="merchant-operating-projects-panel">
           <span className="admin-muted-action">经营项目：{display(operating.merchant.merchantName)}。加经营项目须经审批才生效（按组织层级逐级审批，申请人不能审批自己的申请）；批准后各经营项目的员工与主项目的员工一样维护这份商户档案。</span>

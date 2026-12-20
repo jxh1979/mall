@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -193,6 +193,7 @@ class FinanceProjectScopeRefundJdbcIntegrationTests {
 
     @Test
     void sameUserCannotApproveOwnBackfill() {
+        jdbc.update("INSERT INTO org_hierarchy(user_id,superior_id) VALUES(?,?)", financeA, financeB);
         String item = lockedReceivable(project, merchant);
         act(financeA, project);
         var adjustment = finance.requestAdjustment(backfill(item));

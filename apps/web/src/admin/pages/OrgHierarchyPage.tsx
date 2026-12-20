@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -14,7 +14,7 @@ import { cnDate } from "../components/RowDetailDrawer";
 
 type OrgSuperiorRow = { userId: string; superiorId?: string | null; lineCode?: string | null; updatedBy?: string | null; updatedAt?: string | null };
 type ApprovalLineRow = { lineCode: string; lineName: string; minStartRank: number; entryUserId?: string | null; hrFinalApproverId?: string | null; status: string };
-type UserRow = { id: string; username: string };
+type UserRow = { id: string; username: string; accountType?: string; merchantOwnerSource?: string | null };
 type PaymentFlowRow = { paymentType: string; paymentTypeLabel: string; lineCodes: string[] };
 
 const MANAGE = ["access.role.assign"];
@@ -23,13 +23,13 @@ const FIXED_PAYMENT_LINES = ["finance_review", "legal_review"];
 
 const TEXT = {
   title: "组织层级与审批线",
-  description: "维护每名员工的直接上级（审批链按此逐级补全）与各部门/业务线的平行审批最低起点层级。直接上级不得是本人、不得成环；层级未维护的发起人，其单据审批链无法生成、无人可裁决。",
+  description: "维护每名员工的直接上级（审批链按此逐级补全）与各部门/业务线的平行审批最低起点层级。员工必须设置直接上级，不得是本人、不得成环。商户老板、外部账号和最高权限不设上级。",
   loadFailed: "组织层级读取失败",
   actionFailed: "组织层级操作失败",
   hierarchy: "直接上级",
   lines: "平行审批线",
   user: "员工账号",
-  superior: "直接上级账号（留空 = 清除）",
+  superior: "直接上级账号（必填）",
   lineCode: "所属审批线（可空）",
   setSuperior: "保存直接上级",
   lineCodeInput: "审批线编码",
@@ -65,7 +65,7 @@ function makeResult(action: string, request: Record<string, unknown>, result: un
   }
   if (action === "org_superior_set") {
     const superior = String(request.superiorId ?? "").trim();
-    return superior ? `已把 ${String(request.userId ?? "")} 的直接上级设为 ${superior}` : `已清除 ${String(request.userId ?? "")} 的直接上级`;
+    return `已把 ${String(request.userId ?? "")} 的直接上级设为 ${superior}`;
   }
   const line = result && typeof result === "object" && "lineCode" in result ? String((result as { lineCode?: unknown }).lineCode ?? "") : String(request.lineCode ?? "");
   return `已保存平行审批线 ${line}（最低起点层级 ${String(request.minStartRank ?? "")}）`;
@@ -91,9 +91,11 @@ export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effecti
       setRows(hierarchy ?? []);
       setLines(approvalLines ?? []);
       setFlows(flowRows ?? []);
-      setUsers(userRows ?? []);
-      const firstUser = (userRows ?? [])[0]?.id ?? "";
-      setSuperiorForm((current) => (current.userId || !firstUser ? current : { ...current, userId: firstUser }));
+      const employees = (userRows ?? []).filter((user) => !user.merchantOwnerSource && user.accountType !== "outsourced_vendor" && user.accountType !== "dealer"
+        && !(user.accountType === "master_authority" && user.id === "usr_master_authority" && user.username === "master-authority"));
+      setUsers(employees);
+      setSuperiorForm((current) => employees.some((user) => user.id === current.userId) ? current
+        : { userId: employees[0]?.id ?? "", superiorId: "", lineCode: "", operatorNote: "" });
     },
     { onError: setGlobalError, fallbackMessage: TEXT.loadFailed, onStart: () => setGlobalError(null) },
   );
@@ -112,6 +114,10 @@ export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effecti
       setFormError("请选择员工账号");
       return;
     }
+    if (!superiorForm.superiorId.trim()) {
+      setFormError("请填写直接上级");
+      return;
+    }
     if (superiorForm.superiorId.trim() === userId) {
       setFormError("直接上级不能是本人");
       return;
@@ -119,7 +125,7 @@ export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effecti
     const request = {
       idempotencyKey: nextKey("org-superior"),
       userId,
-      superiorId: superiorForm.superiorId.trim() || null,
+      superiorId: superiorForm.superiorId.trim(),
       lineCode: superiorForm.lineCode.trim() || null,
       operatorNote: superiorForm.operatorNote.trim() || "后台维护直接上级",
     };
@@ -194,10 +200,10 @@ export function OrgHierarchyPage({ api, setActionResult, setGlobalError, effecti
           </div>
         )}
         <div className="admin-inline-form" data-testid="org-hierarchy-form">
-          <select aria-label={TEXT.user} data-testid="org-hierarchy-user" value={superiorForm.userId} onChange={(event) => setSuperiorForm({ ...superiorForm, userId: event.target.value })}>
+          <select aria-label={TEXT.user} data-testid="org-hierarchy-user" value={superiorForm.userId} onChange={(event) => setSuperiorForm({ userId: event.target.value, superiorId: "", lineCode: "", operatorNote: "" })}>
             {users.map((user) => <option key={user.id} value={user.id}>{user.username} ({user.id})</option>)}
           </select>
-          <input aria-label={TEXT.superior} data-testid="org-hierarchy-superior" placeholder={TEXT.superior} value={superiorForm.superiorId} onChange={(event) => setSuperiorForm({ ...superiorForm, superiorId: event.target.value })} />
+          <input required aria-label={TEXT.superior} data-testid="org-hierarchy-superior" placeholder={TEXT.superior} value={superiorForm.superiorId} onChange={(event) => setSuperiorForm({ ...superiorForm, superiorId: event.target.value })} />
           <input aria-label={TEXT.lineCode} data-testid="org-hierarchy-line" placeholder={TEXT.lineCode} value={superiorForm.lineCode} onChange={(event) => setSuperiorForm({ ...superiorForm, lineCode: event.target.value })} />
           <input aria-label="操作备注" placeholder="操作备注" value={superiorForm.operatorNote} onChange={(event) => setSuperiorForm({ ...superiorForm, operatorNote: event.target.value })} />
           <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} disabled={busyAction !== ""} data-testid="org-hierarchy-save" onClick={() => void saveSuperior()}>{TEXT.setSuperior}</PermissionButton>
