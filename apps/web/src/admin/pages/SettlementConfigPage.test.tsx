@@ -1,4 +1,4 @@
-// 文件版本：V0.16
+// 文件版本：V0.17
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -352,6 +352,44 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     await waitFor(() => expect(screen.queryByTestId("settlement-config-field-monthlyCapAmountCent")).not.toBeNull());
   });
 
+  it("提成通告期按酒吧提交，天数和上下限须有效，审批与费率变更分开", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    renderPage(makeApi(vi.fn().mockResolvedValue({
+      ...OVERVIEW_NO_DRAFT,
+      commissionNoticePeriods: [{ merchantId: "m_bar_1", merchantName: "甲店", noticeDays: 3, minDays: 1, maxDays: 7 }],
+    }), post));
+    fireEvent.click(await screen.findByTestId("settlement-config-edit-commission_notice_period"));
+    const change = (k: string, value: string) => fireEvent.change(screen.getByTestId("settlement-config-field-" + k), { target: { value } });
+    change("merchantId", "m_bar_1");
+    change("noticeDays", "0");
+    change("minDays", "1");
+    change("maxDays", "7");
+    fillEffectiveFrom();
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    expect(screen.queryByTestId("settlement-config-submit")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    change("noticeDays", "8");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    expect(screen.queryByTestId("settlement-config-submit")).toBeNull();
+    change("noticeDays", "5");
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    fireEvent.click(screen.getByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(
+      "/api/v1/settlement/config/commission-notice-period",
+      expect.objectContaining({ merchantId: "m_bar_1", noticeDays: 5, minDays: 1, maxDays: 7, effectiveFrom: "2026-12-01" }),
+    ));
+  });
+
+  it("待复核提成不能提示批准即生效", async () => {
+    renderPage(makeApi(vi.fn().mockResolvedValue({
+      ...OVERVIEW_WITH_COMMISSION_DRAFT,
+      pendingDrafts: [{ id: "rate", configGroup: "commission_rate", summary: "销售岗费率", effectiveFrom: "2026-12-01", effectiveTiming: "today" }],
+    }), vi.fn()));
+    const text = (await screen.findByTestId("settlement-config-draft-timing-rate")).textContent;
+    expect(text).toContain("通告期");
+    expect(text).not.toContain("批准即生效");
+  });
+
   it("「改」卡座提成费率 → 按项目×商户×角色档 POST 落草案端点", async () => {
     const post = vi.fn().mockResolvedValue({});
     renderPage(makeApi(vi.fn().mockResolvedValue(OVERVIEW_NO_DRAFT), post));
@@ -392,7 +430,7 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     await waitFor(() => expect(screen.queryByTestId("settlement-config-field-rateBp")).not.toBeNull());
     // 第十八批 DR 段 622-R4：生效起始日期可填今天。
     await waitFor(() => expect(screen.queryByTestId("settlement-config-field-effectiveFrom")?.closest("label")?.textContent ?? "")
-      .toContain("生效起始日期（按营业日，可填今天；填今天的批准后立即生效，填以后日期的到该日起生效）"));
+      .toContain("生效起始日期（按营业日，可填今天，批准后还须等各店通告期满）"));
     fireEvent.change(screen.getByTestId("settlement-config-field-rateBp"), { target: { value: "2000" } });
     fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
     await waitFor(() => expect(screen.queryByTestId("settlement-config-guided-error")?.textContent ?? "").toContain("生效起始日期必填。"));

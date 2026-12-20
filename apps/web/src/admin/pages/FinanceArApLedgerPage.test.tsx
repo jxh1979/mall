@@ -1,4 +1,4 @@
-// 文件版本：V0.19
+// 文件版本：V0.20
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -85,6 +85,21 @@ describe("FinanceArApLedgerPage 来源类型（退租相关可辨识）", () => 
     fireEvent.click(screen.getByTestId("finance-ledger-row-ar-dr"));
     await waitFor(() => expect(screen.getByText("来源类型")).toBeTruthy());
     expect(screen.getByText("退租押金退还")).toBeTruthy();
+  });
+
+  it("按接口带出的往来单位和来源单据显示，缺少名称的行仍保留原编号", async () => {
+    const rows: FinanceLedgerRow[] = [
+      { id: "a", itemNo: "台账一", counterparty: "甲店", sourceDoc: "订购单一" },
+      { id: "b", itemNo: "台账二", counterpartyId: "档案二", sourceId: "订购单二" },
+    ];
+    renderPage(makeApi(vi.fn().mockResolvedValue({ items: rows, total: 2, page: 1, size: 10 })));
+    await waitFor(() => expect(screen.queryByTestId("finance-ledger-row-a")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("finance-ledger-row-a"));
+    await waitFor(() => expect(screen.queryByText("甲店")).not.toBeNull());
+    expect(screen.getByText("订购单一")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("finance-ledger-row-b"));
+    await waitFor(() => expect(screen.queryByText("档案二")).not.toBeNull());
+    expect(screen.getByText("订购单二")).toBeTruthy();
   });
 
   // HP-C03-3：面积/位置变更与续租的押金补退差额（source_type=deposit_adjustment）在台账显中文来源。

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -75,6 +75,8 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
                 + " VALUES (?, 'complex', '生效起始日期综合体', 'active', now(), now())", project);
         jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, project_id, created_at, updated_at)"
                 + " VALUES (?, ?, 'bar', 'active', ?, now(), now())", bar, "生效起始日期酒吧" + s, project);
+        jdbc.update("INSERT INTO bar_commission_notice_periods(id,merchant_id,project_id,notice_days,min_days,max_days,effective_from,updated_by)"
+                + " VALUES(?,?,?,1,1,5,DATE '2020-01-01','fixture')", "notice_" + bar, bar, project);
         StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
         drafter = staffs.staff(drafterId, "staff", project, null, "settlement.config.manage", "settlement.config.view");
         reviewer = staffs.staff("usr_c371_b_" + s, "staff", project, null, "settlement.config.manage", "settlement.config.view");

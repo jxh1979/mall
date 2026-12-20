@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
@@ -83,6 +83,7 @@ public class SettlementConfigWriteService {
     private final PassPoolFloorGuard poolFloor;
     // 第十八批 DR 段第 622 条 622-R2：内部结算价生效起始日期等于提供方当天的，批准时当场转正。
     private final InternalPriceScheduledActivationService internalPriceActivation;
+    private final CommissionRateNotices commissionNotices;
 
     public SettlementConfigWriteService(JdbcSettlementConfigWriteRepository writeRepository,
                                         RevenueStreamAttributionRepository attributionRepository,
@@ -97,7 +98,8 @@ public class SettlementConfigWriteService {
                                         BusinessDayResolver businessDays,
                                         SettlementConfigScheduledActivationService scheduledActivation,
                                         PassPoolFloorGuard poolFloor,
-                                        InternalPriceScheduledActivationService internalPriceActivation) {
+                                        InternalPriceScheduledActivationService internalPriceActivation,
+                                        CommissionRateNotices commissionNotices) {
         this.writeRepository = writeRepository;
         this.attributionRepository = attributionRepository;
         this.operatingParamsService = operatingParamsService;
@@ -112,6 +114,7 @@ public class SettlementConfigWriteService {
         this.scheduledActivation = scheduledActivation;
         this.poolFloor = poolFloor;
         this.internalPriceActivation = internalPriceActivation;
+        this.commissionNotices = commissionNotices;
     }
 
     // ================= §2 落草案(audit business_id 用仓储 RETURNING 的真实落地 id)=================
@@ -303,10 +306,23 @@ public class SettlementConfigWriteService {
         return new PoolOverflowResult(landedId, poolOverflow);
     }
 
+    @Transactional
+    public void saveCommissionNoticePeriod(SettlementConfigWriteRequests.CommissionNoticePeriodRequest request, String actorId) {
+        var req = requireRequest(request);
+        String idem = requireText(req.idempotencyKey(), "idempotency_key");
+        String bar = requireText(req.merchantId(), "merchant_id");
+        LocalDate date = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), null, bar);
+        String id = commissionNotices.savePeriod(draftId("bcnp_d_", bar, idem), bar, req, date, actorId);
+        audit("settlement.config.bar_commission_notice_periods.updated", "bar_commission_notice_periods", id, idem,
+                Map.of("merchant_id", bar, "notice_days", req.noticeDays().toString(), "min_days", req.minDays().toString(),
+                        "max_days", req.maxDays().toString(), "effective_from", date.toString()));
+    }
+
     /**
      * V340(P0-D/CFG-01)卡座提成费率落草案:项目 × 商户 × 角色档,万分比。
      * 出厂种子 sales=1500 / non_sales=1000(= 改造前写死值);此处只写草案,复核批准后到生效起始日期引擎才读到(371-R1)。
      */
+    @Transactional
     public void saveCommissionRate(CommissionRateRequest request, String actorId) {
         CommissionRateRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
@@ -316,6 +332,7 @@ public class SettlementConfigWriteService {
         int rateBp = requireBps(req.rateBp(), "rate_bp");
         LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), req.projectId(), req.merchantId());
         String scopeKey = defaultScope(req.projectId()) + "|" + anyScope(req.merchantId()) + "|" + roleType;
+        commissionNotices.validateDraft(req.projectId(), req.merchantId(), roleType, rateBp, effectiveFrom);
         String landedId = writeRepository.upsertCommissionRateDraft(draftId("bcrc_d_", scopeKey, idem),
                 req.projectId(), req.merchantId(), roleType, rateBp, effectiveFrom, actorId);
         audit("settlement.config.bar_commission_rate_configs.updated",
@@ -806,7 +823,8 @@ public class SettlementConfigWriteService {
                 // 第十八批 DH 段第 395 条 E1-GC-R5（追-136「配置时就拦」）：下线预估成本特例会回落到更粗的版本，先试算（别的配置直接放过）。
                 // 第十八批 DP 段第 512 条 512-R1：下线即生效点，另试超池（改动类型 pass_gift_cost_archive）。
                 poolFloor.archiveConfigRow(cfg, targetId, () -> writeRepository.softDeleteSingleRow(cfg, targetId, reason, actorId, now));
-                rows = writeRepository.softDeleteSingleRow(cfg, targetId, reason, actorId, now);
+                boolean deferred = cfg == SingleRowConfig.COMMISSION_RATE && commissionNotices.announce(targetId, actorId, now, reason);
+                rows = deferred ? 1 : writeRepository.softDeleteSingleRow(cfg, targetId, reason, actorId, now);
             }
             default -> throw ApiException.badRequest("UNSUPPORTED_ARCHIVE",
                     "该配置类型不支持软删:" + type);

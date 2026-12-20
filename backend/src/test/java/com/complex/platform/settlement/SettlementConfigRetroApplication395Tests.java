@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -110,6 +110,8 @@ class SettlementConfigRetroApplication395Tests {
                 + " VALUES (?, 'complex', '追溯适用综合体', 'active', now(), now())", project);
         jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, project_id, created_at, updated_at)"
                 + " VALUES (?, '追溯适用酒吧甲', 'bar', 'active', ?, now() - interval '60 days', now())", bar, project);
+        jdbc.update("INSERT INTO bar_commission_notice_periods(id,merchant_id,project_id,notice_days,min_days,max_days,effective_from,updated_by)"
+                + " VALUES(?,?,?,1,1,5,DATE '2020-01-01','fixture')", "notice_" + bar, bar, project);
         jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, project_id, created_at, updated_at)"
                 + " VALUES (?, '追溯适用酒吧乙', 'bar', 'active', ?, now() - interval '60 days', now())", bar2, project);
         for (String id : List.of(sellerA, sellerB)) {

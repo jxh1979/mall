@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.35
+// 文件版本：V0.36
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -32,6 +32,8 @@ class JdbcFinanceRepository implements FinanceRepository {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.common.crypto.PiiCipher piiCipher;
     // 第十八批 Q 段第 138 条 138-R1：BarRevenueSourceService→BarPayrollAllocationService 依赖 FinanceRepository，直接注入会成环，按需取。
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.beans.factory.ObjectProvider<com.complex.platform.bar.BarRevenueSourceService> barRevenueSources;
@@ -200,10 +202,15 @@ class JdbcFinanceRepository implements FinanceRepository {
         Long total = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM ar_ap_items" + where, params, Long.class);
         params.addValue("limit", safeSize).addValue("offset", (long) (safePage - 1) * safeSize);
-        List<ArApItemRecord> items = jdbcTemplate.query(AR_AP_ITEM_SELECT + where + """
-                 ORDER BY created_at DESC, id
-                 LIMIT :limit OFFSET :offset
-                """, params, this::mapArApItem);
+        String pageSql = AR_AP_ITEM_SELECT + where + " ORDER BY created_at DESC, id LIMIT :limit OFFSET :offset";
+        List<ArApItemRecord> items = jdbcTemplate.query(ArApListLabels.SELECT.formatted(pageSql), params,
+                (rs, n) -> {
+                    ArApItemRecord item = mapArApItem(rs, n);
+                    String name = rs.getString("staff_name");
+                    // 只解密本页已按项目、商户筛出的员工姓名，拼接账号后再展示。
+                    String party = name == null ? rs.getString("counterparty") : piiCipher.decrypt(name) + "（" + item.counterpartyId() + "）";
+                    return item.withLabels(party, rs.getString("source_doc"));
+                });
         return new com.complex.platform.common.api.PageResponse<>(
                 items, safePage, safeSize, total == null ? 0L : total);
     }

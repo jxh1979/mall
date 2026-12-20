@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.common.Strings.requireText;
@@ -172,17 +172,11 @@ public class StaffPayrollService {
         for(String source:jdbc.queryForList("SELECT c.id FROM bar_commission_calculations c JOIN bar_bills b ON b.id=c.bill_id WHERE c.id IN ("+inMonth+") AND c.status NOT IN ('void','cancelled') AND b.settlement_status<>'settled' ORDER BY c.id",
                 String.class,barCommissions.toArray()))pending.add(new PendingItem("BAR_COMMISSION_PENDING",source,"酒吧账单尚未确认结算，提成保留预计数"));
         // 159-R7：已结算账单的提成按账单所属营业日（ENUM:187，同 barCommissionIdsInMonth 口径）判该酒吧订单与核销、退款与冲正已最终，未最终的记待结保留预计数。
-        for(var row:jdbc.queryForList("SELECT c.id,c.bill_id,c.commission_base_cent,c.commission_rate_bp,c.commission_amount_cent,c.status,b.bar_id bill_bar_id FROM bar_commission_calculations c JOIN bar_bills b ON b.id=c.bill_id WHERE c.id IN ("+inMonth+") AND c.status NOT IN ('void','cancelled') AND b.settlement_status='settled' ORDER BY c.id",
+        for(var row:jdbc.queryForList("SELECT c.id,c.bill_id,c.commission_base_cent,c.commission_rate_bp,c.commission_amount_cent,c.status,b.bar_id bill_bar_id FROM bar_commission_current c JOIN bar_bills b ON b.id=c.bill_id WHERE c.id IN ("+inMonth+") AND c.status NOT IN ('void','cancelled') AND b.settlement_status='settled' ORDER BY c.id",
                 barCommissions.toArray())) {
             String waiting=nonFinal(finalDays,(String)row.remove("bill_bar_id"),null,businessDays.barBillBusinessDate((String)row.get("bill_id")),BAR_COMMISSION_FINAL);
             if(!waiting.isEmpty()){pending.add(new PendingItem("BAR_COMMISSION_PENDING",(String)row.get("id"),waiting));continue;}
             addIfUnpaid(lines,external("已确认酒吧提成","commission",((Number)row.get("commission_amount_cent")).longValue(),"bar_commission",(String)row.get("id"),row));
-        }
-        // 第十七批（操作员裁决补充第 1 条）：账单作废并冲正、提成已计入定格工资的，按原期以负额冲回实发提成（同酒吧收入冲正，超出本期可付的转待核实）。
-        for(var row:jdbc.queryForList("SELECT c.id,c.bill_id,l.statement_id,l.amount_cent FROM bar_commission_calculations c JOIN staff_payroll_statement_lines l ON l.source_type='bar_commission' AND l.source_id=c.id WHERE c.id IN ("+inMonth+") AND c.status='void' ORDER BY c.id",
-                barCommissions.toArray())) {
-            long back=-((Number)row.get("amount_cent")).longValue();
-            addIfUnpaid(lines,new Line(null,"commission","commission","酒吧提成冲回（账单作废并冲正）",back,0,0,back,"bar_commission_reversal",(String)row.get("id"),row));
         }
         for(var allocation:bar.confirmedAllocations(request.userId(),request.month())) {
             if(!"confirmed".equals(allocation.status())||!Objects.equals(request.userId(),allocation.userId()))
@@ -192,6 +186,7 @@ public class StaffPayrollService {
                     pending.add(new PendingItem("BAR_ALLOCATION_PAYER_PENDING",allocation.id(),"该笔酒吧收入须由原分配发薪主体 "+allocation.payerCompanyId()+" 办理，不计入本主体工资"));
                 continue;
             }
+            if(allocation.amountCent()<0)continue; // 第 507 条按剩余可发额分段冲回。
             addIfUnpaid(lines,new Line(null,allocation.componentType(),allocation.componentType(),
                 "tip".equals(allocation.componentType())?"小费":"服务费",allocation.amountCent(),0,0,allocation.amountCent(),
                 "bar_payroll_allocation",allocation.id(),map(allocation)));
@@ -216,14 +211,12 @@ public class StaffPayrollService {
         }
         appendHistoricalPending(pending,request,facts);
         long sum=0;for(var line:lines)sum=Math.addExact(sum,line.amountCent());
-        if(sum<0) {
-            var negative=lines.stream().filter(l->Set.of("bar_payroll_allocation","bar_commission_reversal").contains(l.sourceType())&&l.amountCent()<0).toList();
-            for(var line:negative){pending.add(new PendingItem("BAR_INCOME_REVERSAL_PENDING",line.sourceId(),"收入冲正超出本期可付金额，须专业核实另行处理"));sum=Math.subtractExact(sum,line.amountCent());}
-            lines.removeAll(negative);
-        }
         // EC-R1（已-6；2026-12-02 EC-Q1 小费、服务费一起算进可发；EC-Q3 追溯扣回不套 20% 上限）：可发＝本单各项之和减处罚，追溯扣回按台账先后有多少扣多少，
         // 没扣完的记待处理、下个月接着扣（已离职的离职结算扣不完转应收，EC-R2）。
         long payable=Math.max(0,Math.subtractExact(sum,extra?0:earnings.penaltyCent()));
+        long collected=BarIncomeRecovery.deduct(jdbc,request.userId(),request.month(),facts.payerCompanyId(),
+                recovery!=null&&recovery.departed(request.userId()),payable,lines,pending);
+        sum-=collected;payable-=collected;
         for(var o:retroRows) {
             if(o.amountCent()>=0)continue;
             long take=Math.min(o.remainingCent(),payable);
@@ -335,7 +328,7 @@ public class StaffPayrollService {
         }
     }
     private void appendHistoricalPending(List<PendingItem> pending,SettleRequest request,PeriodFacts facts) {
-        for(var row:jdbc.queryForList("SELECT p.id,p.message,s.month,s.id statement_id FROM staff_payroll_pending_sources p JOIN staff_payroll_statements s ON s.id=p.original_statement_id WHERE p.user_id=? AND p.status='pending' AND p.source_type NOT IN ('HISTORICAL_PAYROLL_PENDING','RETRO_RECOVERY_PENDING') AND s.month<? AND s.project_id=? AND s.merchant_id IS NOT DISTINCT FROM ? AND s.payer_company_id=? ORDER BY s.month,p.id",
+        for(var row:jdbc.queryForList("SELECT p.id,p.message,s.month,s.id statement_id FROM staff_payroll_pending_sources p JOIN staff_payroll_statements s ON s.id=p.original_statement_id WHERE p.user_id=? AND p.status='pending' AND p.source_type NOT IN ('HISTORICAL_PAYROLL_PENDING','RETRO_RECOVERY_PENDING','BAR_INCOME_REVERSAL_PENDING') AND s.month<? AND s.project_id=? AND s.merchant_id IS NOT DISTINCT FROM ? AND s.payer_company_id=? ORDER BY s.month,p.id",
                 request.userId(),request.month(),facts.projectId(),facts.merchantId(),facts.payerCompanyId())) {
             pending.add(new PendingItem("HISTORICAL_PAYROLL_PENDING",(String)row.get("id"),"原工资 "+row.get("month")+" / "+row.get("statement_id")+"："+row.get("message")+"；按原月份已批准依据补发，补发支付日按下一次实际应发日期核定"));
         }
@@ -357,7 +350,7 @@ public class StaffPayrollService {
                 case "PERFORMANCE_BASIS_PENDING" -> sameMonth&&snapshot.grade()!=null&&snapshot.earnings().lines().stream().anyMatch(l->salaryKey(snapshot.scheme().userId(),snapshot.facts().month(),l.componentCode()).equals(source));
                 case "BAR_COMMISSION_PENDING" -> snapshot.lines().stream().anyMatch(l->"bar_commission".equals(l.sourceType())&&source.equals(l.sourceId()));
                 case "SERVICE_COMMISSION_PENDING" -> snapshot.lines().stream().anyMatch(l->"staff_commission_ledger".equals(l.sourceType())&&source.equals(l.sourceId()));
-                case "BAR_INCOME_REVERSAL_PENDING" -> snapshot.lines().stream().anyMatch(l->Set.of("bar_payroll_allocation","bar_commission_reversal").contains(l.sourceType())&&source.equals(l.sourceId()));
+                case "BAR_INCOME_REVERSAL_PENDING" -> snapshot.lines().stream().anyMatch(l->Set.of("bar_payroll_allocation","bar_commission_reversal","bar_commission_adjustment").contains(l.sourceType())&&(source.equals(l.sourceId())||l.sourceId().startsWith(source+"#")));
                 case "BAR_ALLOCATION_PAYER_PENDING" -> jdbc.queryForObject("SELECT count(*) FROM staff_payroll_statement_lines WHERE source_type='bar_payroll_allocation' AND source_id=?",Integer.class,source)>0;
                 case "BAR_ALLOCATION_PENDING" -> snapshot.lines().stream().anyMatch(l->"bar_payroll_allocation".equals(l.sourceType())&&sourceBill(l,source));
                 case "CORRECTION_BASIS_PENDING","CORRECTION_SCOPE_PENDING" -> snapshot.lines().stream().anyMatch(l->"payroll_correction".equals(l.sourceType())&&source.equals(l.sourceId()));
@@ -384,6 +377,7 @@ public class StaffPayrollService {
     }
     private StatementDetail detailInternal(String id) {
         var row=statement(id,false);
+        var labels=new PayrollStatementLabels(jdbc,id);
         var original=new StaffPayrollStatementRecord(id,(String)row.get("user_id"),(String)row.get("month"),num(row,"base_cent"),num(row,"commission_cent"),
             num(row,"bonus_cent"),num(row,"penalty_cent"),num(row,"leave_deduction_cent"),num(row,"tax_cent"),num(row,"total_cent"),(String)row.get("closed_by"),
             ((Timestamp)row.get("closed_at")).toInstant(),(String)row.get("payer_company_id"),(String)row.get("tax_assessment_id"),(String)row.get("tax_version_id"));
@@ -395,9 +389,10 @@ public class StaffPayrollService {
         WorkResult result=null;if(raw.get("worktime") instanceof Map<?,?> data&&data.get("result")!=null)result=c.decode(c.encode(data.get("result")),WorkResult.class);
         return new StatementDetail(original,(String)row.get("status"),(String)row.get("statement_kind"),(String)row.get("scheme_version_id"),(String)row.get("facts_id"),
             row.get("payment_due_date")==null?null:((java.sql.Date)row.get("payment_due_date")).toLocalDate(),c.decode(row.get("payment_due_basis").toString(),new TypeReference<Map<String,Object>>(){}),
-            (String)row.get("ar_ap_item_id"),num(row,"paid_amount_cent"),lines,result,corrections,payments,
+            (String)row.get("ar_ap_item_id"),num(row,"paid_amount_cent"),lines.stream().map(labels::line).toList(),labels.worktime(result),corrections,payments,
             jdbc.query("SELECT source_type,source_id,message FROM staff_payroll_pending_sources WHERE original_statement_id=? AND status='pending' ORDER BY created_at,id",
-                (p,n)->new PendingItem(p.getString(1),p.getString(2),p.getString(3)),id));
+                (p,n)->labels.pending(new PendingItem(p.getString(1),p.getString(2),p.getString(3))),id),
+            labels.employeeLabel,labels.payerCompanyName);
     }
     @EventListener @Transactional public void paymentConfirmed(FinancePayrollService.PayrollPaymentConfirmed e){synchronizeConfirmedPayment(e.paymentId());}
     @Transactional public void synchronizeConfirmedPayment(String paymentId) {

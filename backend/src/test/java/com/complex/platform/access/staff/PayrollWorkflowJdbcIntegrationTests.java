@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.*;
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
@@ -31,6 +31,8 @@ class PayrollWorkflowJdbcIntegrationTests {
     @Autowired ObjectMapper json;
     @Autowired AccessRepository access;
     @Autowired StaffPayrollService payroll;
+    @Autowired StaffApprovalService approvals;
+    @Autowired com.complex.platform.settlement.CommissionRetroRecovery recoveries;
     @Autowired StaffPayrollConfigurationService config;
     @Autowired PayrollTaxService taxes;
     @Autowired EvidenceEventService evidence;
@@ -149,6 +151,8 @@ class PayrollWorkflowJdbcIntegrationTests {
         var extra=request("supplemental");var extraCalc=payroll.calculate(extra);assertThat(extraCalc.beforeTaxCent()).isEqualTo(100000);
         var additional=settle(extra,extraCalc,tax(extraCalc,0));
         assertThat(additional.lines()).anyMatch(l->"payroll_correction".equals(l.sourceType())&&l.amountCent()==100000);
+        assertThat(additional.lines().stream().filter(l -> "payroll_correction".equals(l.sourceType())).findFirst().orElseThrow())
+                .extracting("sourceLabel").isEqualTo("2025年07月工资补差");
         assertThat(jdbc.queryForObject("SELECT total_cent FROM staff_payroll_statements WHERE id=?",Long.class,original.statement().id())).isEqualTo(400000);
         assertThat(payroll.calculate(request("supplemental")).beforeTaxCent()).isZero();
     }
@@ -295,6 +299,102 @@ class PayrollWorkflowJdbcIntegrationTests {
         assertThat(snap.worktime().result().pendingItems()).isEmpty();
         assertThat(snap.worktime().intervals()).extracting(WorkInterval::shiftId).containsExactly(shift);
     }
+    @Test void resettlementAfterPayrollOnlyAppliesDifferencesAndVoidDoesNotDoubleCount() {
+        prepare(500000,0);
+        String bill=barBill("paid","settled");
+        String paid=barCommission(bill,4500);
+        var monthly=request("monthly");var first=payroll.calculate(monthly);
+        var original=settle(monthly,first,tax(first,0));
+        assertThat(original.lines()).anyMatch(l->paid.equals(l.sourceId())&&l.amountCent()==4500);
+        jdbc.update("UPDATE bar_bills SET reopen_count=1 WHERE id=?",bill);
+        jdbc.update("UPDATE bar_commission_calculations SET commission_amount_cent=3000 WHERE id=?",paid);
+        jdbc.update("INSERT INTO staff_payroll_adjustments(id,user_id,month,adj_type,amount_cent,reason,created_by,project_id) VALUES(?,?,?,'bonus',2000,'补充奖金',?,?)",key(),user,month,actor,project);
+        var down=request("supplemental");var below=payroll.calculate(down);
+        assertThat(below.beforeTaxCent()).isEqualTo(500L);
+        settle(down,below,tax(below,0));
+        assertThat(payroll.calculate(request("supplemental")).beforeTaxCent()).isZero();
+        jdbc.update("UPDATE bar_bills SET reopen_count=2 WHERE id=?",bill);
+        jdbc.update("UPDATE bar_commission_calculations SET commission_amount_cent=3600 WHERE id=?",paid);
+        var up=request("supplemental");var higher=payroll.calculate(up);
+        assertThat(higher.beforeTaxCent()).isEqualTo(600L);
+        settle(up,higher,tax(higher,0));
+        jdbc.update("UPDATE bar_commission_calculations SET status='void' WHERE id=?",paid);
+        jdbc.update("INSERT INTO staff_payroll_adjustments(id,user_id,month,adj_type,amount_cent,reason,created_by,project_id) VALUES(?,?,?,'bonus',5000,'补发原件',?,?)",key(),user,month,actor,project);
+        assertThat(payroll.calculate(request("supplemental")).beforeTaxCent()).isEqualTo(1400L);
+    }
+
+    @Test void voidedCommissionConsumesAvailablePayAndCarriesOnlyItsRemainder() {
+        prepare(500000,0);
+        String paid=barCommission(barBill("paid","settled"),4500);
+        var r=request("monthly");var original=payroll.calculate(r);
+        settle(r,original,tax(original,0));
+        jdbc.update("UPDATE bar_commission_calculations SET status='void' WHERE id=?",paid);
+        jdbc.update("INSERT INTO staff_payroll_adjustments(id,user_id,month,adj_type,amount_cent,reason,created_by,project_id) VALUES(?,?,?,'bonus',1500,'迟到奖金',?,?)",key(),user,month,actor,project);
+        var extra=request("supplemental");var first=payroll.calculate(extra);
+        assertThat(first.beforeTaxCent()).isZero();
+        var firstDetail=settle(extra,first,tax(first,0));
+        assertThat(firstDetail.lines()).anyMatch(l->paid.equals(l.sourceId())&&l.amountCent()==-1500);
+        assertThat(firstDetail.pendingItems()).anyMatch(l->paid.equals(l.sourceId())&&l.message().contains("30.00"));
+        String august=PayrollApprovedFactsFixture.create(jdbc,json,user,project,actor,"2025-08",100000,0).facts();
+        var next=payroll.calculate(new SettleRequest(key(),user,"2025-08","monthly",august,null));
+        assertThat(next.beforeTaxCent()).isEqualTo(97000L);
+        String approved=PayrollApprovedCloseFixture.approvedZeroTax(jdbc,json,next);
+        var detail=payroll.settle(new SettleRequest(key(),user,"2025-08","monthly",august,null,next.id(),approved));
+        assertThat(detail.lines()).anyMatch(l->(paid+"#1500").equals(l.sourceId())&&l.amountCent()==-3000&&l.sourceLabel()!=null);
+        assertThat(detail.pendingItems()).noneMatch(l->l.message().contains("冲回"));
+        assertThat(payroll.detail(firstDetail.statement().id(),false).pendingItems()).noneMatch(l->paid.equals(l.sourceId()));
+        assertThat(payroll.calculate(new SettleRequest(key(),user,"2025-08","supplemental",august,null)).beforeTaxCent()).isZero();
+    }
+
+    private void departAfterMonthly() {
+        String review="dep_"+key();
+        jdbc.update("INSERT INTO supervisor_review_decisions(review_id,policy_code,action_type,object_type,object_id,blocked,review_status,required_level,evaluated_at,initiated_by) VALUES(?,'fixture','fixture','fixture',?,false,'approved',1,now(),?)",review,review,actor);
+        jdbc.update("INSERT INTO staff_employment_status_revisions(review_id,profile_id,user_id,before_status,after_status,reason,initiated_by,effective_at,applied_at) SELECT ?,id,user_id,'employed','departed','批准离职',?,TIMESTAMPTZ '2025-07-28 13:00:00+08',NULL FROM staff_profiles WHERE user_id=?",review,actor,user);
+        approvals.applyEmploymentStatus(review,Instant.parse("2025-07-28T07:00:00Z"));
+    }
+
+    @Test void anotherReductionForTheSameSettledLeaverKeepsTheEarlierDebt() {
+        prepare(100000,0);
+        String bill=barBill("paid","settled"),paid=barCommission(bill,4500);
+        var monthly=request("monthly");var original=payroll.calculate(monthly);
+        settle(monthly,original,tax(original,0));
+        departAfterMonthly();
+        for(int round=1;round<=2;round++) {
+            jdbc.update("UPDATE bar_bills SET reopen_count=? WHERE id=?",round,bill);
+            jdbc.update("INSERT INTO bar_bill_commission_adjustments(commission_id,bill_id,reopen_count,before_base_cent,after_base_cent,"
+                    +"commission_rate_bp,before_amount_cent,after_amount_cent,adjusted_by,adjusted_at) VALUES(?,?,?,?,?,1500,?,?,?,now())",
+                    paid,bill,round,round==1?30000:20000,round==1?20000:16000,round==1?4500:3000,round==1?3000:2400,actor);
+            recoveries.bookReceivables(user,false);
+            recoveries.bookReceivables(user,false);
+        }
+        assertThat(jdbc.queryForList("SELECT unpaid_amount_cent FROM ar_ap_items WHERE counterparty_id=? AND source_type='staff_bar_recovery' ORDER BY amount_cent",
+                Long.class,user)).containsExactly(600L,1500L);
+        assertThat(jdbc.queryForList("SELECT amount_cent FROM ar_ap_item_sources WHERE source_type='bar_commission_reversal' AND source_id=? ORDER BY amount_cent",
+                Long.class,paid)).containsExactly(600L,1500L);
+    }
+
+    @Test void negativeAllocationAfterPayrollBecomesOneReceivableForSettledLeaver() {
+        prepare(100000,0);
+        String merchant="pa_bar_"+key(),run=key(),allocation=key();
+        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,created_at,updated_at,project_id) VALUES(?,'服务酒吧','bar','active',now(),now(),?)",merchant,project);
+        jdbc.update("INSERT INTO bar_payroll_runs(id,project_id,merchant_id,month,source_fingerprint,source_snapshot,collected_tip_cent,collected_service_fee_cent,payable_tip_cent,payable_service_fee_cent,withheld_service_fee_cent,rounding_residual_cent,settlement_entity_id,status,created_by) VALUES(?,?,?,?,?,'{}'::jsonb,0,0,0,0,0,0,?,'confirmed',?)",run,project,merchant,month,key(),project,actor);
+        jdbc.update("INSERT INTO bar_payroll_allocations(id,run_id,user_id,month,component_type,amount_cent,merchant_id,project_id,payer_company_id,source_bill_ids,rule_version_id,status) VALUES(?,?,?,?,'service_fee',-125000,?,?,?,'[]'::jsonb,?,'confirmed')",
+            allocation,run,user,month,merchant,project,project,key());
+        var r=request("monthly");var calc=payroll.calculate(r);
+        assertThat(calc.beforeTaxCent()).isZero();
+        var detail=settle(r,calc,tax(calc,0));
+        assertThat(detail.lines()).anyMatch(l->allocation.equals(l.sourceId())&&l.amountCent()==-100000);
+        departAfterMonthly();
+        assertThat(jdbc.queryForList("SELECT unpaid_amount_cent FROM ar_ap_items WHERE counterparty_id=? AND direction='receivable' AND source_type='staff_bar_recovery' AND merchant_id IS NULL AND project_id=?",Long.class,user,project)).containsExactly(25000L);
+        assertThat(jdbc.queryForObject("SELECT display_label FROM ar_ap_items WHERE counterparty_id=? AND source_type='staff_bar_recovery'",
+                String.class,user)).isEqualTo("离职员工的服务费冲回");
+        assertThat(payroll.detail(detail.statement().id(),false).pendingItems()).noneMatch(l->allocation.equals(l.sourceId()));
+        var back=request("supplemental");var second=payroll.calculate(back);
+        assertThat(json.convertValue(second.calculationSnapshot(),StaffPayrollService.Snapshot.class).lines()).noneMatch(l->"bar_payroll_allocation".equals(l.sourceType()));
+        settle(back,second,tax(second,0));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_item_sources WHERE source_type='bar_payroll_allocation' AND source_id=?",Integer.class,allocation)).isEqualTo(1);
+    }
+
     @Test void dispatchedCrossProjectBarIncomeUsesOriginalPayerAndOtherPayerRemainsPending() {
         prepare(500000,0);String merchant="pa_merchant_"+key(),other="pa_company_"+key(),serviceProject="pa_service_"+key(),run=key(),matched=key(),unmatched=key();
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','派驻实际服务项目','active',now(),now())",serviceProject);
@@ -309,10 +409,14 @@ class PayrollWorkflowJdbcIntegrationTests {
         assertThat(calc.beforeTaxCent()).isEqualTo(502000);
         var detail=settle(r,calc,tax(calc,0));
         assertThat(detail.lines()).anyMatch(l->"bar_payroll_allocation".equals(l.sourceType())&&matched.equals(l.sourceId())&&l.amountCent()==2000);
+        assertThat(detail).extracting("employeeLabel","payerCompanyName").containsExactly("实算员工（"+user+"）","工资实算回归");
+        assertThat(detail.lines().stream().filter(l -> matched.equals(l.sourceId())).findFirst().orElseThrow())
+                .extracting("sourceLabel").asString().contains("原服务酒吧","小费","2025年07月");
         assertThat(detail.lines()).noneMatch(l->unmatched.equals(l.sourceId()));
         assertThat(detail.statement().payerCompanyId()).isEqualTo(project);
         assertThat(jdbc.queryForObject("SELECT project_id FROM staff_payroll_statements WHERE id=?",String.class,detail.statement().id())).isEqualTo(project);
-        assertThat(detail.pendingItems()).anyMatch(p->"BAR_ALLOCATION_PAYER_PENDING".equals(p.code())&&unmatched.equals(p.sourceId())&&p.message().contains(other));
+        assertThat(detail.pendingItems()).anyMatch(p->"BAR_ALLOCATION_PAYER_PENDING".equals(p.code())&&unmatched.equals(p.sourceId())&&p.message().contains("原发薪主体")
+                &&p.sourceLabel().contains("原收入发薪主体")&&!p.message().contains(other));
         assertThat(jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE id=?",Long.class,detail.arApItemId())).isEqualTo(502000);
     }
 
@@ -325,9 +429,15 @@ class PayrollWorkflowJdbcIntegrationTests {
         prepare(500000,0);
         String settled=barBill("paid","settled"),open=barBill("unpaid","unsettled");
         String paid=barCommission(settled,4500),pending=barCommission(open,1200);
+        jdbc.update("UPDATE bar_bills SET bill_no=? WHERE id=?", "账单甲"+settled, settled);
+        jdbc.update("UPDATE bar_bills SET bill_no=? WHERE id=?", "账单乙"+open, open);
         var r=request("monthly");var calc=payroll.calculate(r);var original=settle(r,calc,tax(calc,0));
         assertThat(original.lines()).anyMatch(l->"bar_commission".equals(l.sourceType())&&paid.equals(l.sourceId())&&l.amountCent()==4500);
         assertThat(original.pendingItems()).anyMatch(p->"BAR_COMMISSION_PENDING".equals(p.code())&&pending.equals(p.sourceId()));
+        assertThat(original.lines().stream().filter(l -> paid.equals(l.sourceId())).findFirst().orElseThrow())
+                .extracting("sourceLabel").asString().contains("账单甲"+settled, "15%").doesNotContain(paid);
+        assertThat(original.pendingItems().stream().filter(p -> pending.equals(p.sourceId())).findFirst().orElseThrow())
+                .extracting("sourceLabel").asString().contains("账单乙"+open).doesNotContain(pending);
 
         // 主管在本综合体内处置：作废把已收 30000 原路待退挂退款应付，按操作者所在综合体落账。
         StaffTestActors.actor("pw_bar_supervisor","merchant_staff",project,"pw_merchant");

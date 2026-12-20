@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -177,7 +177,7 @@ class BarSessionSalesBackfillTarget implements ManualBackfillTarget {
                     UPDATE staff_payroll_pending_sources SET status = 'resolved', resolved_at = clock_timestamp()
                      WHERE source_type = 'BAR_COMMISSION_PENDING' AND status = 'pending'
                        AND source_id IN (SELECT id FROM bar_commission_calculations WHERE bill_id = ?)""", bill.id());
-            Integer rate = sales == null ? null : billing.requireCommissionRateBp(bill.merchantId(), roleType);
+            Integer rate = sales == null ? null : billing.requireCommissionRateBp(bill, roleType);
             for (Map<String, Object> commission : commissions) {
                 if (rate == null) {
                     p.jdbc.update("UPDATE bar_commission_calculations SET status='void' WHERE id=?", commission.get("id"));

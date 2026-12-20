@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
@@ -171,6 +171,16 @@ public class SettlementConfigController {
         auditFailure("settlement.config.high_value_thresholds.update_failed", "settlement.config.manage", "high_value_thresholds", null,
                 request == null ? null : request.idempotencyKey(), () -> {
                     writeService.saveHighValueThreshold(request, requireManageActor());
+                    return null;
+                });
+        return ApiResponse.ok(null);
+    }
+
+    @PostMapping("/commission-notice-period")
+    public ApiResponse<Void> saveCommissionNoticePeriod(@RequestBody SettlementConfigWriteRequests.CommissionNoticePeriodRequest request) {
+        auditFailure("settlement.config.bar_commission_notice_periods.update_failed", "settlement.config.manage",
+                "bar_commission_notice_periods", null, request == null ? null : request.idempotencyKey(), () -> {
+                    writeService.saveCommissionNoticePeriod(request, requireManageActor());
                     return null;
                 });
         return ApiResponse.ok(null);

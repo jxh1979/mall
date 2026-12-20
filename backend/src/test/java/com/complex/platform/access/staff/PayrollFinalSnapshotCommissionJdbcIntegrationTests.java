@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
@@ -125,7 +125,11 @@ class PayrollFinalSnapshotCommissionJdbcIntegrationTests {
         CalculationDraft supplement = calculate("supplemental");
         assertThat(snapshot(supplement).lines()).anyMatch(l -> "bar_commission".equals(l.sourceType()) && commission.equals(l.sourceId())
                 && l.amountCent() == 4500);
-        String paid = settle(supplement);
+        var completed = json.readTree(settling(supplement).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsByteArray()).path("data");
+        String paid = completed.path("statement").path("id").asText();
+        assertThat(completed.path("lines").findValuesAsText("source_label")).anyMatch(label -> label.contains(barName)
+                && label.contains("15%") && !label.contains(commission));
         assertThat(jdbc.queryForObject("SELECT amount_cent FROM staff_payroll_statement_lines WHERE statement_id = ? AND source_type = 'bar_commission'"
                 + " AND source_id = ?", Long.class, paid, commission)).isEqualTo(4500L);
         assertThat(pendingStatus("BAR_COMMISSION_PENDING", commission)).isEqualTo("resolved");
@@ -159,7 +163,12 @@ class PayrollFinalSnapshotCommissionJdbcIntegrationTests {
         assertThat(snapshot.lines()).noneMatch(l -> waiting.equals(l.sourceId()));
         assertThat(snapshot.lines()).anyMatch(l -> "staff_commission_ledger".equals(l.sourceType()) && ready.equals(l.sourceId())
                 && l.amountCent() == 30000);
-        settle(monthly);
+        var settled = settling(monthly).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        var result = json.readTree(settled).path("data");
+        assertThat(result.path("employee_label").asText()).isEqualTo("提成快照员工（" + user + "）");
+        assertThat(result.path("payer_company_name").asText()).isEqualTo(projectName);
+        assertThat(result.path("lines").findValuesAsText("source_label")).anyMatch(label -> label.contains("提成快照服务") && label.contains(projectName));
+        assertThat(result.path("pending_items").findValuesAsText("source_label")).anyMatch(label -> label.contains("提成快照服务"));
         assertThat(pendingStatus("SERVICE_COMMISSION_PENDING", waiting)).isEqualTo("pending");
 
         closeWithMarks(jdbc, "project", project, D15, List.of("orders_verifications"));

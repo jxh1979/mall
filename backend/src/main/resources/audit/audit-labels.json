@@ -1,7 +1,8 @@
 {
   "_versions": {
     "V0.01": "补充退租驳回与关停结算财务复核事件",
-    "V0.02": "补充收货库位申请、查询和批准登记留痕"
+    "V0.02": "补充收货库位申请、查询和批准登记留痕",
+    "V0.03": "补充提成通告与按店生效留痕"
   },
   "business_types": {
     "access_grant_request": "权限申请",
@@ -72,6 +73,7 @@
     "bar_catalog_image": "酒吧商品图片",
     "bar_combo": "酒吧套餐",
     "bar_commission_calculation": "酒吧提成计算",
+    "bar_commission_notice_periods": "酒吧提成通告期",
     "bar_commission_rate_configs": "酒吧提成比例设置",
     "bar_commission_settlement": "酒吧提成结算",
     "bar_deposit_rule": "酒吧定金规则",
@@ -2390,6 +2392,10 @@
     "settlement.bill.posted": "结算单过账",
     "settlement.config.archive_failed": "软删结算配置失败",
     "settlement.config.archived": "软删结算配置",
+    "settlement.config.bar_commission_notice_periods.update_failed": "维护酒吧提成通告期失败",
+    "settlement.config.bar_commission_notice_periods.updated": "维护酒吧提成通告期",
+    "settlement.config.commission_rate.notice_sent": "发出提成费率变更通告",
+    "settlement.config.commission_rate.effective": "酒吧提成费率生效",
     "settlement.config.bar_commission_rate_configs.update_failed": "维护卡座销售提成费率失败",
     "settlement.config.bar_commission_rate_configs.updated": "维护卡座销售提成费率",
     "settlement.config.channel_fee_configs.update_failed": "维护渠道费用失败",

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { StaffPayrollLeavePage } from "./StaffPayrollLeavePage";
@@ -52,6 +52,22 @@ describe("工资详情来自已定格原件", () => {
     expect(within(service).getAllByRole("cell")[5]?.textContent).toBe("cml_svc_1");
     expect(drawer.textContent).toContain("下个月工资接着扣");
     expect(drawer.textContent).not.toContain("scr_");
+  });
+
+  it("优先显示工资单上的员工、主体、计薪来源和待处理说明，保留无名称的原单号", async () => {
+    const selected = {
+      ...detail, employeeLabel: "王某（staff-1）", payerCompanyName: "甲公司",
+      lines: [{ ...detail.lines[0]!, sourceLabel: "甲店 · 账单甲 · 15%", sourceId: "calc_id" }],
+      pendingItems: [{ code: "BAR_COMMISSION_PENDING", sourceId: "pending_id", message: "等待确认", sourceLabel: "甲店 · 账单乙" }, ...detail.pendingItems],
+    };
+    mount(false, selected);
+    fireEvent.click(await screen.findByTestId("payroll-row-pay-1"));
+    const drawer = await screen.findByTestId("row-detail-drawer");
+    for (const text of ["王某（staff-1）", "甲公司", "甲店 · 账单甲 · 15%", "甲店 · 账单乙", "source-1"]) {
+      expect(drawer.textContent).toContain(text);
+    }
+    expect(drawer.textContent).toContain("薪资单明细 · 王某（staff-1）");
+    expect(drawer.textContent).not.toMatch(/calc_id|pending_id/);
   });
 
   it("读取所选单详情，分开显示事假去重、补差与真实已付，不提供凭空已发按钮", async () => {

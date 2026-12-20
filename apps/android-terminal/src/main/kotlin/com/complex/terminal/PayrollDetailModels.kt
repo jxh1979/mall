@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import kotlinx.serialization.Serializable
 
@@ -33,10 +33,11 @@ data class PayrollLine(
   val amountCent: Long,
   val sourceType: String,
   val sourceId: String?,
+  val sourceLabel: String? = null,
 )
 
 @Serializable
-data class PayrollPendingItem(val code: String, val sourceId: String?, val message: String)
+data class PayrollPendingItem(val code: String, val sourceId: String?, val message: String, val sourceLabel: String? = null)
 
 @Serializable
 data class PayrollWorkSegment(val shiftId: String, val date: String, val kind: String, val seconds: Long, val payrollMonth: String)

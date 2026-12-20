@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -60,6 +60,7 @@ public class JdbcSettlementConfigWriteRepository {
                 List.of("item_code")),
         // 第十八批 CB 段第 398 条 398-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效」；
         //   「无法判断是否涉及钱的，一律按涉及钱处理。」）：通票分账通告期全平台一行（无范围列）、非积分商户账单异议期按项目。
+        COMMISSION_NOTICE_PERIOD("bar_commission_notice_periods", "commission_notice_period", List.of("merchant_id")),
         NOTICE_PERIOD("ticket_distribution_notice_period", "distribution_notice_period", List.of()),
         OBJECTION_PERIOD("settlement_objection_period_policy", "objection_period", List.of("project_id"));
 
@@ -897,6 +898,12 @@ public class JdbcSettlementConfigWriteRepository {
                                || ' 生效起=' || effective_from,
                            updated_at, updated_by
                       FROM channel_fee_configs WHERE is_draft = TRUE AND status = 'active'
+                    UNION ALL
+                    SELECT p.id, 'commission_notice_period',
+                           m.merchant_name || ' 提成通告期 ' || p.notice_days || ' 天（下限 ' || p.min_days
+                             || '，上限 ' || p.max_days || '） 生效起=' || p.effective_from, p.updated_at, p.updated_by
+                      FROM bar_commission_notice_periods p JOIN merchants m ON m.id=p.merchant_id
+                     WHERE p.is_draft AND p.status='active'
                     UNION ALL
                     SELECT id, 'commission_rate',
                            'project=' || COALESCE(project_id, '__DEFAULT__') || ' 商户=' || COALESCE(merchant_id, '__ANY__')

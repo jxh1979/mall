@@ -1,4 +1,4 @@
-// 文件版本：V0.84
+// 文件版本：V0.85
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -2520,6 +2520,11 @@ export const FIELD_LABELS: Record<string, string> = {
   period_value: "通告期",
   period_unit: "通告期单位",
   notice_period: "通告期设置",
+  commission_notice_periods: "各酒吧提成通告期",
+  notice_days: "提前通知天数",
+  source_doc: "来源单据",
+  employee_label: "员工姓名",
+  payer_company_name: "付款公司名称",
   tiers: "参与家数档位表",
   first_segment: "第一段名单",
   missing_rows: "缺档位行待办",
@@ -4045,6 +4050,7 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
     turnover_rent: "营业额抽成租金", dividend_payout: "持股分红发放", bar_bill: "酒吧账单",
     dispatch_commission_transfer: "派驻提成月结拨付", bar_payroll_transfer: "酒吧报酬月结拨付", staff_payroll: "员工工资",
     staff_retro_recovery: "离职员工提成追收",
+    staff_bar_recovery: "离职员工酒吧收入追收",
     // 第十八批 DH 段第 395 条 E1-R13：开票清单追溯补退组的来源键（同后端 AR_AP_SOURCE_TYPE_LABELS）。
     retro_adjustment: "追溯调整",
     purchase_inbound: "采购入库", purchase_prepayment: "采购预付款", purchase_consignment: "寄售结算",

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.66
+// 文件版本：V0.67
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -148,6 +148,7 @@ public class FinanceService implements TerminationSettlementPort {
             Map.entry("staff_payroll", "员工工资"),
             // 第十八批 DH 段第 395 条 EC-R2 七：卡座提成追溯扣回转成的离职员工应收。
             Map.entry("staff_retro_recovery", "离职员工提成追收"),
+            Map.entry("staff_bar_recovery", "离职员工酒吧收入追收"),
             // 第十八批 DH 段第 395 条 E1-R13：开票清单追溯补退组的来源键（导出来源单号列取名）。
             Map.entry("retro_adjustment", "追溯调整"),
             Map.entry("dispatch_commission_transfer", "派驻提成月结拨付"),

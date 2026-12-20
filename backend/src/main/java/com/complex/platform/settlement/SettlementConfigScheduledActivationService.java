@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -45,17 +45,19 @@ public class SettlementConfigScheduledActivationService implements ReviewEffecti
     public static final Set<SingleRowConfig> DATED = EnumSet.of(SingleRowConfig.DISTRIBUTION_METHOD,
             SingleRowConfig.COMPREHENSIVE_SERVICE_FEE, SingleRowConfig.COMBO_DISCOUNT, SingleRowConfig.CHANNEL_FEE,
             SingleRowConfig.COMMISSION_RATE, SingleRowConfig.PASS_GIFT_COST, SingleRowConfig.HIGH_VALUE_THRESHOLD,
-            SingleRowConfig.NOTICE_PERIOD, SingleRowConfig.OBJECTION_PERIOD);
+            SingleRowConfig.NOTICE_PERIOD, SingleRowConfig.OBJECTION_PERIOD, SingleRowConfig.COMMISSION_NOTICE_PERIOD);
 
     private final JdbcSettlementConfigWriteRepository repository;
     private final BusinessDayResolver businessDays;
     private final AuditEventService auditEventService;
+    private final CommissionRateNotices commissionNotices;
 
     public SettlementConfigScheduledActivationService(JdbcSettlementConfigWriteRepository repository, BusinessDayResolver businessDays,
-                                                      AuditEventService auditEventService) {
+                                                      AuditEventService auditEventService, CommissionRateNotices commissionNotices) {
         this.repository = repository;
         this.businessDays = businessDays;
         this.auditEventService = auditEventService;
+        this.commissionNotices = commissionNotices;
     }
 
     /** 配置范围的当前营业日：有商户按该商户（酒吧按该酒吧，否则按所属综合体）；没有商户按项目（项目也为空即平台默认营业日）。 */
@@ -123,6 +125,10 @@ public class SettlementConfigScheduledActivationService implements ReviewEffecti
         if (repository.scheduleSingleRowDraft(cfg, id, actorId, now) == 0) {
             throw ApiException.badRequest("DRAFT_NOT_ACTIVATABLE", "草案不存在或非草案态,无法转正");
         }
+        // 提成审批与逐店通知同一事务。即使指定今天，仍须给每家受影响酒吧留足通告期。
+        if (cfg == SingleRowConfig.COMMISSION_RATE && commissionNotices.announce(id, actorId, now, null)) {
+            return draft.effectiveFrom();
+        }
         if ("today".equals(timing.timing())) {
             activate(cfg, draft, now);
         }
@@ -131,9 +137,10 @@ public class SettlementConfigScheduledActivationService implements ReviewEffecti
 
     /** 转正到日的待生效版本（按生效起始日期、批准先后），返回本轮转正条数。 */
     public int activateDue(Instant now) {
-        int promoted = 0;
+        int promoted = commissionNotices.releaseDue(now);
         for (SingleRowConfig cfg : DATED) {
             for (DatedRow row : repository.listScheduledSingleRows(cfg)) {
+                if (cfg == SingleRowConfig.COMMISSION_RATE && commissionNotices.waiting(row.id())) continue;
                 if (due(row, now) && activate(cfg, row, now)) {
                     promoted++;
                 }

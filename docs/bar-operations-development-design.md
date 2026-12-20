@@ -1,6 +1,6 @@
 # 酒吧经营：桌台、点单、库存、存酒开发设计
 
-> 版本：V0.19 ｜ 最后更新：2026-12-15 ｜ 当前迁移最高：V385 ｜ 状态：现行
+> 版本：V0.20 ｜ 最后更新：2026-12-20 ｜ 当前迁移最高：V385 ｜ 状态：现行
 >
 > 权限边界：三份业务 HTML 定义业务目标；本设计只承接实现与差距，代码不能反向覆盖 HTML。下文表结构、API、事件和状态若未在“当前实现”中明确为已落地，均按目标设计理解。
 
@@ -765,7 +765,7 @@ id, created_at, updated_at, deleted_at, created_by, updated_by, status, remark
 | `sales_staff_position_type_snapshot` | varchar | 岗位快照：`sales_person` 或其他岗位 |
 | `commission_base_amount` | bigint | 可计提消费额，单位分 |
 | `commission_rate` | numeric | 下单时锁定的费率快照；按订单实际发生酒吧配置，销售岗/非销售岗出厂默认 15%/10%，须同时配置上下限 |
-| `commission_rate_config_version`（目标） | varchar | 下单时锁定的费率配置版本；重新月结只重算金额，不改该版本 |
+| `bar_orders.commission_rate_snapshot` | jsonb | 订单写入时保存销售岗与非销售岗各自的版本编号和万分比，重新月结只重算金额 |
 | `commission_amount` | bigint | 提成金额，单位分；= 四舍五入到分(提成基数 × 档位费率)，走公共入口 `MoneyRounding.bpsOf`（R-7/D15.1；原整除截断使员工恒少拿已修） |
 | `excluded_amount_snapshot` | jsonb | 固定排除金额快照：通票及票务权益、卡座预约入场名额、赠送成本、退款、免单、券抵扣金额和现场打折让利金额 |
 | `status` | varchar | `pending_review/confirmed/adjusted/reversed/cancelled` |
@@ -786,18 +786,8 @@ id, created_at, updated_at, deleted_at, created_by, updated_by, status, remark
 >
 > 当前实现事实（finding F-TXN-05，2026-06-23）：**赠品（gift）按内部价从提成扣除**。新增 `bar_order_items.is_gift`（V153，§6.8 已登记的逻辑列之物理落地）承载随单赠送标记：下单/加菜时 `is_gift=true` 的明细对客 `amount_cent=0`（不计入账单 `subtotal`）、单价保留售价；出品/退菜撤单/撤单回滚等明细重建均透传该标记。`calculateCommission` 在 `subtotal − discount − 免退净额` 基础上**再按赠送项商品内部结算价（V152 `internal_settlement_price_cent`）× 数量扣除 `giftDeduction`**。商品未录内部结算价时当前代码以 `orElse 0` 不扣，该分支与“赠送成本不计提成”的目标仍有实现差距，不得作为目标规则。
 >
-> **当前实现事实（P0-D/CFG-01，2026-07-28）**：`calculateCommission` 不再写死 `rateBp = "sales".equals(roleType) ? 1500 : 1000`，
-> 改经 `BarCommissionRateConfigPort`（实现 `JdbcCommissionPointsConfigRepository`，结算配置中心侧）按
-> **项目公司 × 商户 × 角色档（sales/non_sales）** 读 **V340 `bar_commission_rate_configs`** 的正式生效行（`status='active' AND is_draft=FALSE`）。
-> - **作用域优先级**：项目 × 商户特例 > 项目通用 > 全平台默认；出厂种子 `bcrc_default_sales=1500` / `bcrc_default_non_sales=1000`
->   **逐值等于改造前写死值**，故默认部署上改造前后逐笔提成金额严格相等（零行为改变）。
-> - **`projectId` 取数**：操作者的综合体 scope（`currentProjectScopeQuietly()`，平台管理员为空 = 全平台默认口径），
->   与本域退款分级授权 AUD-008「由调用方从原账单/操作者 scope 推导」同源；`merchantId` 取**账单归属商户**（权威，不信任请求体）。
-> - **fail-closed**：配置端口不可用或配置行缺失一律响亮报错（`COMMISSION_RATE_CONFIG_UNAVAILABLE` / `SETTLEMENT_CONFIG_MISSING`），
->   **绝不回落硬编码常量**——回落常量正是本批要根除的东西（母铁律「业务策略一律可配」+ `DEC-CFG-ALL-NUMERIC-001`）。
-> - **维护入口**：后台「结算配置中心 → 卡座提成 → 卡座销售提成费率」，改动落草案（第十八批 BQ 段第 371 条 371-R1 起必填生效起始日期，第十八批 DR 段第 622 条起不得早于该范围当前营业日、可填当天）、差人复核批准时填当天的即生效，填以后日期的批准后待生效、到生效起始日期按营业日由系统转正（V725）；
->   商户级特例可「下线」回落默认，全平台默认种子禁下线。
-> - **待核验差距**：验收必须证明取到的是订单实际发生酒吧的配置、上下限已生效且单据在下单时锁定费率版本；任一不满足时不得以 V340 存在宣称目标已完成。
+> **当前实现（第十八批 DZ 段第 724、727 条，V871、V872）**。按订单实际发生酒吧的所属项目、商户和岗位档取已生效费率，店级特例优先于项目通用和平台默认。订单写入前，触发器 `snapshot_bar_order_commission_rates` 同时固化两档版本编号及费率。`calculateCommission` 按实际归属岗位读取原订单快照，费率为零可用，缺少快照返回 `SETTLEMENT_CONFIG_MISSING`。历史订单不回填。
+> 费率变更由结算配置中心保存草案并复核，实际费率改变时须先向受影响的酒吧与员工通告，按各店期限生效。反结后按原费率追加重结差额。合单保留各来源订单版本，跨台代付的分人计算仍待核实。见酒吧运营 PRD §9、§10.2.2。
 >
 > 口径澄清：
 > - **低消补差**：低消是开台前提而非提成排除项，不从提成基数中扣除。
@@ -1636,6 +1626,7 @@ P0 完成时必须能演示：
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-20 | 改 | §6.9A 卡座提成 | V0.20。按订单发生店取两档快照、通告后逐店生效、反结时追加差额。 | 第 631、724、727 条 |
 | 2026-12-15 | 改 | §6.9A 卡座提成「维护入口」 | 版本升 V0.19；第十八批 DR 段第 622 条 622-R1：卡座销售提成费率生效起始日期不得早于该范围当前营业日、可填当天，填当天的复核批准即生效，填以后日期的批准后待生效、到日由系统转正 | 看-1、看-2；BSM:521；待开发清单第 622 条 |
 | 2026-11-24 | 改 | §6.9A 卡座提成「维护入口」 | 版本升 V0.18；第十八批 CB 段第 397 条 397-R2：结算配置中心页签「提成与积分」撤下积分累计率块后改名「卡座提成」，维护入口路径同步 | BSM:822；待开发清单第 397 条 |
 | 2026-11-20 | 改 | §6.9A 卡座提成「维护入口」 | 版本升 V0.17；第十八批 BQ 段第 371 条 371-R1：卡座销售提成费率改动落草案须填生效起始日期（晚于该范围当前营业日），差人复核批准后待生效、到生效起始日期按营业日由系统转正（V725） | BSM:521；待开发清单第 371 条 |

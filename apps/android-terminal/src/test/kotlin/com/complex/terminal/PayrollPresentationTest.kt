@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -37,5 +37,14 @@ class PayrollPresentationTest {
     assertContains(text, "待处理：卡座提成追溯扣回还剩 2,000.00 元，下个月工资接着扣\n")
     assertFalse(text.contains("scr_x1"))
     assertContains(text, "待处理：排班未确认（src_y1）")
+    val parser = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    val tagged = detail.copy(
+      lines = listOf(parser.decodeFromString<PayrollLine>("""{"id":"l","componentCode":"commission","componentType":"commission","description":"酒吧提成","grossCent":100,"embeddedLeaveCent":0,"additionalLeaveCent":0,"amountCent":100,"sourceType":"bar_commission","sourceId":"calc_1","sourceLabel":"甲店 · 账单甲 · 15%"}""")),
+      pendingItems = listOf(parser.decodeFromString<PayrollPendingItem>("""{"code":"BAR_COMMISSION_PENDING","sourceId":"pending_1","message":"待核实","sourceLabel":"甲店 · 账单乙"}""")),
+    )
+    val labels = payrollDetailText(tagged)
+    assertContains(labels, "来源：甲店 · 账单甲 · 15%")
+    assertContains(labels, "待核实（甲店 · 账单乙）")
+    assertFalse(labels.contains("calc_1") || labels.contains("pending_1"))
   }
 }

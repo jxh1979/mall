@@ -1,5 +1,7 @@
 package com.complex.platform.merchantexpense;
 
+// 文件版本：V0.01
+
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -321,10 +323,10 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                 SELECT l.id, c.sales_staff_id, COALESCE(b.merchant_id, b.bar_id) AS bar_merchant_id, c.created_at
                   FROM staff_payroll_statements s
                   JOIN staff_payroll_statement_lines l ON l.statement_id = s.id
-                  JOIN bar_commission_calculations c ON c.id = l.source_id
+                  JOIN bar_commission_calculations c ON c.id = split_part(l.source_id, '#', 1)
                   JOIN bar_bills b ON b.id = c.bill_id
                  WHERE s.month = :period
-                   AND l.source_type IN ('bar_commission', 'bar_commission_reversal')
+                   AND l.source_type IN ('bar_commission', 'bar_commission_reversal', 'bar_commission_adjustment')
                    AND c.sales_staff_id IS NOT NULL
                    AND COALESCE(b.merchant_id, b.bar_id) <> s.merchant_id
                 """, params, rs -> {
@@ -370,6 +372,7 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                        CASE WHEN i.direction = 'payable' THEN i.amount_cent ELSE -i.amount_cent END, 'auto_payroll', i.id,
                        COALESCE((SELECT '派驻、营销人员' || l.note FROM staff_commission_ledger l
                                   WHERE l.id = i.source_id AND l.source_type = 'settlement_retro'),
+                                i.display_label,
                                 CASE WHEN i.direction = 'payable' THEN '派驻、营销人员提成拨付' ELSE '派驻、营销人员提成作废冲回' END)
                            || CASE WHEN i.direction = 'payable' THEN '（应付单 ' ELSE '（应收单 ' END
                            || i.item_no || '）', :operator, :created_at

@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import React from "react";
 import { payrollDetailFields } from "./StaffPayrollDetail";
 import type { PayrollStatementDetail } from "./staffPayrollTypes";
@@ -189,7 +189,7 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
     setDetail(null); setGlobalError(null);
     try {
       const result = await api.get<PayrollStatementDetail>(`/api/v1/staff/payroll/statements/${encodeURIComponent(row.id)}`);
-      if (request === detailRequest.current) setDetail({ title: `薪资单明细 · ${result.statement.userId ?? "—"}`, fields: payrollDetailFields(result) });
+      if (request === detailRequest.current) setDetail({ title: `薪资单明细 · ${result.employeeLabel ?? result.statement.userId ?? "—"}`, fields: payrollDetailFields(result) });
     } catch (error) {
       if (request === detailRequest.current) setGlobalError(error instanceof Error ? error.message : "工资单详情读取失败");
     }
@@ -266,7 +266,7 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
         <div className="admin-kpi-card"><span>薪资单数</span><strong className="admin-kpi-value--text" data-testid="staff-payroll-kpi-count">{payrollCountKpi.status === "ready" && payrollCountKpi.value !== null ? payrollCountKpi.value : "—"}</strong><small>平台口径·{cnMonth(month)}{payrollCountKpi.status === "ready" ? <MetricDetailLink navigateTo={navigateTo} metric="staff.payroll_statement_count" from={monthDay} to={monthDay} testid="staff-payroll-metric-detail-count" /> : null}</small></div>
         <div className="admin-kpi-card"><span>待审请假数</span><strong className="admin-kpi-value--text" data-testid="staff-leave-kpi-pending">{pendingLeaveKpi.status === "ready" && pendingLeaveKpi.value !== null ? pendingLeaveKpi.value : "—"}</strong><small>平台口径·当前{pendingLeaveKpi.status === "ready" ? <MetricDetailLink navigateTo={navigateTo} metric="staff.pending_leave_count" testid="staff-leave-metric-detail-pending" /> : null}</small></div>
       </div>
-      <div id="payroll-approved-basis"><StaffPayrollBasisPanel api={api} user={user} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} month={month} onSettled={result => { detailRequest.current++; setDetail({ title: `薪资单明细 · ${result.statement.userId ?? "—"}`, fields: payrollDetailFields(result) }); void reload(); }} /></div>
+      <div id="payroll-approved-basis"><StaffPayrollBasisPanel api={api} user={user} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} month={month} onSettled={result => { detailRequest.current++; setDetail({ title: `薪资单明细 · ${result.employeeLabel ?? result.statement.userId ?? "—"}`, fields: payrollDetailFields(result) }); void reload(); }} /></div>
       <h3>奖金 / 处罚手录(必须带事由；人力会签＋直属起共三个组织层级复核通过后入账)</h3>
       <div className="admin-form-grid" data-testid="payroll-adj-editor">
         <label>员工编号<input data-testid="adj-user-input" value={adjUser} onChange={(event) => setAdjUser(event.target.value)} /></label>

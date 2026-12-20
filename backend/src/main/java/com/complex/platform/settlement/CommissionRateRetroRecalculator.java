@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.access.staff.StaffService;
@@ -334,8 +334,9 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
         jdbc.query("""
                 SELECT c.id, c.sales_staff_id, c.commission_base_cent, c.commission_amount_cent, c.commission_rate_bp, b.settlement_status,
                        b.bill_no, src.business_date AS session_business_date, ts.opened_at, b.bar_id,
+                       o.commission_rate_snapshot -> c.sales_role_type ->> 'id' AS locked_rate_id,
                        COALESCE(b.merchant_id, b.bar_id) AS merchant_id, m.project_id, o.created_at AS ordered_at
-                  FROM bar_commission_calculations c
+                  FROM bar_commission_current c
                   JOIN bar_bills b ON b.id = c.bill_id
                   JOIN bar_orders o ON o.id = b.order_id
                   LEFT JOIN bar_order_service_sources src ON src.order_id = b.order_id
@@ -372,7 +373,7 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
                             : RetroText.bps(rs.getInt("commission_rate_bp"));
                     candidates.add(new CommissionCandidate(id, rs.getString("sales_staff_id"), rs.getLong("commission_base_cent"),
                             rs.getLong("commission_amount_cent"), rs.getString("bill_no"), day, bar, merchant, project,
-                            retroed == null ? null : retroed.id(), originalLabel, "settled".equals(rs.getString("settlement_status"))));
+                            retroed == null ? rs.getString("locked_rate_id") : retroed.id(), originalLabel, "settled".equals(rs.getString("settlement_status"))));
                 });
         return candidates;
     }

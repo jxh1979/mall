@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -475,6 +475,8 @@ class SameDayEffectiveConfigWebTests {
     @Test
     void draftQueueMarksEffectiveTiming() throws Exception {
         InternalPayDayFixtures.seed(jdbc);
+        jdbc.update("INSERT INTO bar_commission_notice_periods(id,merchant_id,project_id,notice_days,min_days,max_days,effective_from,updated_by)"
+                + " VALUES(?,?,?,1,1,5,DATE '2020-01-01','fixture')", "notice_" + bar, bar, project);
         data(save("commission-rate", commissionRate(), today));
         String commission = jdbc.queryForObject("SELECT id FROM bar_commission_rate_configs WHERE project_id = ? AND merchant_id = ? AND is_draft"
                 + " AND status = 'active'", String.class, project, bar);
@@ -507,7 +509,7 @@ class SameDayEffectiveConfigWebTests {
         assertRefused(refused, 409, "SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED");
         assertThat(body(refused).path("message").asText()).isEqualTo(PASSED_409);
         data(activate(reviewer, "commission_rate", commission));
-        assertThat(statusOf("bar_commission_rate_configs", commission)).isEqualTo("active");
+        assertThat(statusOf("bar_commission_rate_configs", commission)).as("提成费率须等通告期满").isEqualTo("scheduled");
     }
 
     /**
@@ -553,6 +555,8 @@ class SameDayEffectiveConfigWebTests {
         MvcResult early = isolated(() -> save("commission-rate", commissionRate(), d.minusDays(1)));
         assertRefused(early, 400, "VALIDATION_FAILED");
         assertThat(body(early).path("message").asText()).isEqualTo("生效起始日期不得早于今天（按营业日）");
+        jdbc.update("INSERT INTO bar_commission_notice_periods(id,merchant_id,project_id,notice_days,min_days,max_days,effective_from,updated_by)"
+                + " VALUES(?,?,?,1,1,5,DATE '2020-01-01','fixture')", "notice_" + bar, bar, project);
         data(save("commission-rate", commissionRate(), d));
 
         assertThat(LocalDate.parse(businessDate(drafter, "?merchant_id=" + bar))).isEqualTo(businessDays.merchantBusinessDate(null, bar, Instant.now()));

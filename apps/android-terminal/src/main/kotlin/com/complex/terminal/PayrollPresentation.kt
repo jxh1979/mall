@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import java.math.BigDecimal
 
@@ -60,7 +60,7 @@ fun payrollDetailText(detail: PayrollStatementDetail) = buildString {
     append("  原应计 ").append(payrollMoney(line.grossCent))
     append("；公式内已扣事假 ").append(payrollMoney(line.embeddedLeaveCent))
     append("；另扣事假 ").append(payrollMoney(line.additionalLeaveCent)).append('\n')
-    append("  来源：").append(line.sourceId ?: "—").append('\n')
+    append("  来源：").append(line.sourceLabel ?: line.sourceId ?: "—").append('\n')
   }
   detail.worktime?.let { work ->
     append("加班：普通日 ").append(payrollMoney(work.ordinaryOvertimeCent))
@@ -80,7 +80,7 @@ fun payrollDetailText(detail: PayrollStatementDetail) = buildString {
   (detail.pendingItems + (detail.worktime?.pendingItems ?: emptyList())).distinct().forEach {
     // EC-R6：追溯扣回待处理只打文字，不打台账编号。
     append("待处理：").append(it.message)
-    if (it.code != "RETRO_RECOVERY_PENDING") append("（").append(it.sourceId ?: "—").append("）")
+    if (it.code != "RETRO_RECOVERY_PENDING") append("（").append(it.sourceLabel ?: it.sourceId ?: "—").append("）")
     append('\n')
   }
 }
