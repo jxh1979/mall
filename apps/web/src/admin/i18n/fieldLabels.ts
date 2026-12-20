@@ -57,6 +57,7 @@ export const FIELD_LABELS: Record<string, string> = {
   merchant_name: "商户名称",
   merchant_type: "商户类型",
   merchant_owner_source: "商户老板认定依据",
+  ticket_review_bar_id: "票务复核所属酒吧",
   management_entity_id: "管理公司",
   operation_entity_id: "运营主体",
   organization_id: "组织",
