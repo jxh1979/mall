@@ -1,5 +1,8 @@
 {
-  "_versions": { "V0.01": "补充退租驳回与关停结算财务复核事件" },
+  "_versions": {
+    "V0.01": "补充退租驳回与关停结算财务复核事件",
+    "V0.02": "补充收货库位申请、查询和批准登记留痕"
+  },
   "business_types": {
     "access_grant_request": "权限申请",
     "access_user": "员工账号",
@@ -2052,6 +2055,11 @@
     "inventory.warehouse_location.created": "在库房下建库位",
     "inventory.warehouse_location.list": "查询库位列表",
     "inventory.warehouse_location.list_failed": "查询库位列表失败",
+    "inventory.warehouse_location.receipt_options": "查询收货库房和库位选项",
+    "inventory.warehouse_location.receipt_options_failed": "查询收货库房和库位选项失败",
+    "inventory.warehouse_location.registration_approved": "审批通过并登记正式收货库位",
+    "inventory.warehouse_location.request_failed": "申请登记收货库位失败",
+    "inventory.warehouse_location.requested": "申请登记收货库位",
     "leasing.blacklist_exception.approved": "招商黑名单例外放行审批通过",
     "leasing.blacklist_exception.rejected": "招商黑名单例外放行审批驳回",
     "leasing.blacklist_exception.request_failed": "申请招商黑名单例外放行失败",

@@ -1,10 +1,10 @@
-# Findings Register V1.08
+# Findings Register V1.09
 
 > 本清单由 `tools/generate-formal-security-baseline.mjs` 生成。P0 未修复或未正式豁免前，不允许进入公开生产安全准入。
 
 - Generated from deterministic workspace inputs; execution time is captured by the verification logs.
-- OpenAPI operation count: 1482
-- OpenAPI SHA-256: `eca7510f8abe9e70c47c8034b4cec840ebdab04e18f9d6fc0d00dafefd9543c5`
+- OpenAPI operation count: 1484
+- OpenAPI SHA-256: `2dcb94bacdf275f55bd3ab7c13b0ffefe7c3ebf7f41533a3b50f5f3c8aa4891f`
 
 ## status-policy
 

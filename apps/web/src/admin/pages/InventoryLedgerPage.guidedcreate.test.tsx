@@ -1,6 +1,8 @@
+// 文件版本：V0.01
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { AdminApi } from "../client/adminClient";
 import { InventoryLedgerPage } from "./InventoryLedgerPage";
 import { formatActionResult } from "../components/ActionResultView";
 import type { AdminApiClient, AdminPageProps, EffectivePermissionsState } from "../types";
@@ -77,6 +79,38 @@ describe("InventoryLedgerPage 单页表单登记库存移动", () => {
     await waitFor(() => expect(screen.queryByTestId("inventory-movement-guided")).toBeNull());
   });
 
+  it.each([["出库", ""], ["调拨", "bar-back"]])("%s 结果未明时沿用请求编号，成功后同量再登记换号", async (_, to) => {
+    const keys: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+      keys.push(JSON.parse(String(init?.body)).idempotency_key);
+      if (keys.length === 1) throw new Error("未收到登记结果");
+      return new Response(JSON.stringify({ code: "OK", data: { id: "movement" } }));
+    });
+    const client = new AdminApi("test-token");
+    renderPage({ ...makeApi(), post: client.post.bind(client) });
+    const open = async () => {
+      await waitFor(() => expect((screen.getByTestId("inventory-movement-open") as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(screen.getByTestId("inventory-movement-open"));
+      await waitFor(() => expect(screen.queryByTestId("inventory-movement-from")).not.toBeNull());
+      fireEvent.change(screen.getByTestId("inventory-movement-from"), { target: { value: "bar-main" } });
+      if (to) fireEvent.change(screen.getByTestId("inventory-movement-to"), { target: { value: to } });
+    };
+    await open();
+    fireEvent.click(screen.getByTestId("inventory-movement-submit"));
+    await waitFor(() => expect(screen.getByTestId("inventory-movement-guided-error").textContent).toContain("未收到登记结果"));
+    await waitFor(() => expect((screen.getByTestId("inventory-movement-submit") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("inventory-movement-submit"));
+    await waitFor(() => expect(screen.queryByTestId("inventory-movement-guided")).toBeNull());
+    await open();
+    fireEvent.click(screen.getByTestId("inventory-movement-submit"));
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).toBeTruthy();
+    expect(keys[2]).not.toBe(keys[0]);
+    await waitFor(() => expect(screen.queryByTestId("inventory-movement-guided")).toBeNull());
+  });
+
   it("校验拦截：数量为 0 提交被拦、不发请求", async () => {
     const post = vi.fn().mockResolvedValue({});
     renderPage(makeApi(post));
@@ -129,12 +163,46 @@ describe("InventoryLedgerPage 单页表单登记库存移动", () => {
     expect(shown).toContain("业务类型：手工录入");
   });
 
-  // 18CX 推出项 §2-1（改-11；119-R1）：入库位置不再挂写死的库位提示，照旧手填，由服务端核对并给中文原因；出库位置照旧。
-  it("入库位置不再提示写死的库位编号，出库位置照旧", async () => {
-    renderPage(makeApi());
+  it("第 573 条：调拨向目标仓库申请新库位，审批申请本身不出库", async () => {
+    const post = vi.fn().mockResolvedValue({ reviewId: "r1", status: "pending_review" });
+    const api = makeApi(post);
+    const get = api.get;
+    api.get = vi.fn().mockImplementation((path: string) => path.includes("receipt-options")
+      ? Promise.resolve({ warehouses: [{ id: "w1", name: "后仓" }], locations: [{ id: "A1", warehouseId: "w1" }] }) : get(path));
+    renderPage(api);
+    await waitFor(() => expect((screen.getByTestId("inventory-movement-open") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("inventory-movement-open"));
+    fireEvent.change(await screen.findByTestId("inventory-movement-from"), { target: { value: "from-A" } });
+    await screen.findByText("后仓");
+    fireEvent.change(screen.getByTestId("inventory-movement-warehouse"), { target: { value: "w1" } });
+    expect((screen.getByTestId("inventory-movement-to") as HTMLInputElement).list?.options[0]?.value).toBe("A1");
+    fireEvent.click(screen.getByText("申请新库位"));
+    fireEvent.change(screen.getByLabelText("新库位编号"), { target: { value: "C1" } });
+    fireEvent.click(screen.getByText("提交库位审批"));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]![0]).toBe("/api/v1/inventory/warehouse-locations/requests");
+    expect(post.mock.calls[0]![1]).toMatchObject({ source_type: "movement", source_id: "i-1", from_location_id: "from-A", warehouse_id: "w1", location_id: "C1" });
+  });
+
+  it("出库提示只列所选物料有可用库存的实际位置，入库位置仍由经办人填写", async () => {
+    const api = makeApi();
+    const get = api.get;
+    api.get = vi.fn().mockImplementation((path: string) => path.includes("/inventory/stock-balances")
+      ? Promise.resolve([
+          { id: "sb-1", itemId: "i-1", locationId: "warehouse_1", locationName: "存酒库", availableQuantity: 2 },
+          { id: "sb-2", itemId: "i-1", locationId: "A-03", availableQuantity: 1 },
+          { id: "sb-3", itemId: "i-1", locationId: "全被预占", availableQuantity: 0 },
+          { id: "sb-4", itemId: "i-2", locationId: "另一种物料", availableQuantity: 8 },
+        ]) : get(path));
+    renderPage(api);
     await waitFor(() => expect((screen.getByTestId("inventory-movement-open") as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByTestId("inventory-movement-open"));
     await waitFor(() => expect(screen.getByTestId("inventory-movement-to").getAttribute("list")).toBeNull());
-    expect(screen.getByTestId("inventory-movement-from").getAttribute("list")).toBe("inventory-location-options");
+    const from = screen.getByTestId("inventory-movement-from") as HTMLInputElement;
+    expect(Array.from(from.list!.options, (option) => [option.value, option.label])).toEqual([
+      ["warehouse_1", "存酒库"], ["A-03", "A-03"],
+    ]);
+    fireEvent.change(from, { target: { value: "新录入位置" } });
+    expect(from.value).toBe("新录入位置");
   });
 });

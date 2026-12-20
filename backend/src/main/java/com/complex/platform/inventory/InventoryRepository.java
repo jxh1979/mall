@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import java.time.Instant;
 import java.util.List;
@@ -535,8 +535,8 @@ public interface InventoryRepository {
 
     List<StocktakeRecord> listStocktakesByMerchant(String merchantId);
 
-    // 2e 盘点冻结：该库房是否存在未关闭（counting/reviewing）盘点单——出入库据此冻结。
-    boolean hasActiveStocktakeForWarehouse(String warehouseId);
+    // 库存既能按整库记，也能按其下的库位记。两种编号都须命中所属库房未结束的盘点。
+    boolean hasActiveStocktakeForWarehouse(String warehouseOrLocationId);
 
     InventoryVarianceRecord saveInventoryVariance(InventoryVarianceRecord variance);
 

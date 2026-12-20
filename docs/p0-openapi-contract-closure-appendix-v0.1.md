@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.52
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.53
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1482 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1484 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2964 | 人工事件矩阵正文未覆盖 2915 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1482 | 人工任务映射正文未逐项覆盖 1476 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 911 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2968 | 人工事件矩阵正文未覆盖 2919 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1484 | 人工任务映射正文未逐项覆盖 1478 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 912 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -319,7 +319,7 @@
 | `inventory.risk.scan` | staff-token | warehouse | 1 | scanInventoryRiskAlerts | OpenAPI 补充，以本附录为准 |
 | `inventory.stock.adjust` | staff-token | project-merchant, project-warehouse | 3 | createStockAdjustment, requestQuarantineDisposition, completeQuarantineDisposition | 已在权限矩阵正文出现 |
 | `inventory.stock.batch.manage` | staff-token | warehouse | 1 | createInventoryStockBatch | OpenAPI 补充，以本附录为准 |
-| `inventory.stock.move` | staff-token | project, project-warehouse | 9 | createInventoryItem, updateInventoryItemSafetyStock, createStockIn, createStockMovement, transferStockMovement, createTypedStockMovement, createDamageStockAdjustment, createLossStockAdjustment, createWasteStockAdjustment | 已在权限矩阵正文出现 |
+| `inventory.stock.move` | staff-token | project, project-warehouse, project-warehouse-bar | 11 | createInventoryItem, updateInventoryItemSafetyStock, createStockIn, createStockMovement, transferStockMovement, createTypedStockMovement, createDamageStockAdjustment, createLossStockAdjustment, createWasteStockAdjustment, listReceiptLocationOptions, requestWarehouseLocation | 已在权限矩阵正文出现 |
 | `inventory.stock.view` | staff-token | project, project-merchant, project-warehouse, warehouse | 8 | listInventoryItems, listStockBalances, listStockMovements, listInventoryStockBatches, listBarConsumptionStats, listQuarantineWarehouses, listInventoryQuarantine, listQuarantineDispositions | 已在权限矩阵正文出现 |
 | `inventory.stocktake.create` | staff-token | project | 2 | createInventoryStocktake, closeInventoryStocktake | OpenAPI 补充，以本附录为准 |
 | `inventory.stocktake.variance_record` | staff-token | project | 1 | recordInventoryStocktakeVariance | OpenAPI 补充，以本附录为准 |
@@ -2053,6 +2053,10 @@
 | `inventory.warehouse_location.created` | success | `createWarehouseLocation` | `POST` | `/api/v1/inventory/warehouse-locations` | INV-库存存酒 | `inventory.warehouse.manage` | 接口级事件，以本附录为准 |
 | `inventory.warehouse_location.list` | success | `listWarehouseLocations` | `GET` | `/api/v1/inventory/warehouse-locations` | INV-库存存酒 | `inventory.warehouse.manage` | 接口级事件，以本附录为准 |
 | `inventory.warehouse_location.list_failed` | failure | `listWarehouseLocations` | `GET` | `/api/v1/inventory/warehouse-locations` | INV-库存存酒 | `inventory.warehouse.manage` | 接口级事件，以本附录为准 |
+| `inventory.warehouse_location.receipt_options` | success | `listReceiptLocationOptions` | `GET` | `/api/v1/inventory/warehouse-locations/receipt-options` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
+| `inventory.warehouse_location.receipt_options_failed` | failure | `listReceiptLocationOptions` | `GET` | `/api/v1/inventory/warehouse-locations/receipt-options` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
+| `inventory.warehouse_location.request_failed` | failure | `requestWarehouseLocation` | `POST` | `/api/v1/inventory/warehouse-locations/requests` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
+| `inventory.warehouse_location.requested` | success | `requestWarehouseLocation` | `POST` | `/api/v1/inventory/warehouse-locations/requests` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
 | `inventory.warehouse.create_failed` | failure | `createWarehouse` | `POST` | `/api/v1/inventory/warehouses` | INV-库存存酒 | `inventory.warehouse.manage` | 接口级事件，以本附录为准 |
 | `inventory.warehouse.created` | success | `createWarehouse` | `POST` | `/api/v1/inventory/warehouses` | INV-库存存酒 | `inventory.warehouse.manage` | 接口级事件，以本附录为准 |
 | `inventory.warehouse.list` | success | `listWarehouses` | `GET` | `/api/v1/inventory/warehouses` | INV-库存存酒 | `inventory.warehouse.manage` | 接口级事件，以本附录为准 |
@@ -4229,6 +4233,7 @@
 | INV-库存存酒 | `listPurchaseRequests` | `GET` | `/api/v1/inventory/purchase-requests` | 查询采购申请 | `inventory.purchase_request.view` | `inventory.purchase_request_viewed` / `inventory.purchase_request_view_failed` | web | operation 级补充 |
 | INV-库存存酒 | `listQuarantineDispositions` | `GET` | `/api/v1/inventory/quarantine/{id}/dispositions` | 查看隔离后续处置记录 | `inventory.stock.view` | `inventory.quarantine.dispositions_viewed` / `inventory.quarantine.dispositions_view_failed` | web | operation 级补充 |
 | INV-库存存酒 | `listQuarantineWarehouses` | `GET` | `/api/v1/inventory/quarantine/warehouses` | 选择可查看的隔离库存仓库 | `inventory.stock.view` | `inventory.quarantine.warehouses_viewed` / `inventory.quarantine.warehouses_view_failed` | web | operation 级补充 |
+| INV-库存存酒 | `listReceiptLocationOptions` | `GET` | `/api/v1/inventory/warehouse-locations/receipt-options` | 按收货业务列出可选仓库与正式库位 | `inventory.stock.move` | `inventory.warehouse_location.receipt_options` / `inventory.warehouse_location.receipt_options_failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
 | INV-库存存酒 | `listSavedBottleHandovers` | `GET` | `/api/v1/inventory/saved-bottles/handovers` | 存酒交接单列表（商户 scope 只看本店） | `bar.saved_bottle.manage` | `bar.saved_bottle.handover_viewed` / `bar.saved_bottle.handover_view_failed` | web | operation 级补充 |
 | INV-库存存酒 | `listSavedBottleManualPickupPolicies` | `GET` | `/api/v1/inventory/saved-bottles/manual-pickup-policy` | 读人工例外取酒消费历史条件（出厂行与各项目行） | `bar.saved_bottle.manual_pickup_policy.manage` | `bar.saved_bottle.manual_pickup_policy_viewed` / `bar.saved_bottle.manual_pickup_policy_view_failed` | web | operation 级补充 |
 | INV-库存存酒 | `listSavedBottleManualPickups` | `GET` | `/api/v1/inventory/saved-bottles/{id}/manual-pickups` | 该瓶存酒的人工例外取酒申请（按创建时间倒序；存酒页据此按状态办理四步） | `bar.saved_bottle.manage` | `bar.saved_bottle.manual_pickup_viewed` / `bar.saved_bottle.manual_pickup_view_failed` | web | operation 级补充 |
@@ -4271,6 +4276,7 @@
 | INV-库存存酒 | `requestQuarantineDisposition` | `POST` | `/api/v1/inventory/quarantine/{id}/dispositions` | 申请隔离品复售或报损 | `inventory.stock.adjust` | `inventory.quarantine.disposition_requested` / `inventory.quarantine.disposition_request_failed` | web | operation 级补充 |
 | INV-库存存酒 | `requestSavedBottleDepositConsentCode` | `POST` | `/api/v1/inventory/saved-bottles/deposit-consent-code` | 存酒登记前向客人手机发送隐私同意短信验证码（scene=deposit；客人报出的验证码随登记提交核验） | `bar.saved_bottle.manage` | `bar.saved_bottle.verification_code_requested` / `bar.saved_bottle.verification_code_request_failed` | web | operation 级补充 |
 | INV-库存存酒 | `requestSavedBottleVerificationCode` | `POST` | `/api/v1/inventory/saved-bottles/{id}/verification-code` | 向当前持有人手机发送存酒短信验证码（scene=transfer\|claim\|renew） | `bar.saved_bottle.manage` | `bar.saved_bottle.verification_code_requested` / `bar.saved_bottle.verification_code_request_failed` | web, staff_work_phone | operation 级补充 |
+| INV-库存存酒 | `requestWarehouseLocation` | `POST` | `/api/v1/inventory/warehouse-locations/requests` | 申请登记新收货库位 | `inventory.stock.move` | `inventory.warehouse_location.requested` / `inventory.warehouse_location.request_failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
 | INV-库存存酒 | `resolvePurchaseQuantity` | `POST` | `/api/v1/inventory/purchase-requests/{id}/resolutions` | 登记补货安排或发起余量终止审批 | `inventory.purchase_request.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
 | INV-库存存酒 | `returnTransferOrder` | `POST` | `/api/v1/inventory/transfer-orders/{order_id}/return` | 借用归还（借出方收货扫码） | `inventory.transfer_order.manage` | `inventory.transfer_order_returned` / `inventory.transfer_order_return_failed` | web | operation 级补充 |
 | INV-库存存酒 | `reviewHighValue` | `POST` | `/api/v1/inventory/high-value-reviews/{id}/review` | 复核高价值动作(approve生效/reject回滚)；存酒库房存货处置须门店主管与财务两道审批 | `inventory.high_value.review` | `inventory.high_value_review_decided` / `inventory.high_value_review_decide_failed` | web, mobile_admin | operation 级补充 |

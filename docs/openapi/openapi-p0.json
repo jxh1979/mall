@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.52",
+    "version": "V1.53",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -10603,7 +10603,7 @@
         ],
         "operationId": "receivePurchaseRequest",
         "summary": "逐次登记实到、合格接收及拒收",
-        "description": "ordered/expected/arrived可分次验收；只合格量入库，未交及拒收余量继续跟进或批准终止。每次receipt_id关联原批次与应付；付款按采购锁定合同执行，预付和寄售各走专用结算，不猜默认账期。",
+        "description": "ordered/expected/arrived可分次验收；只合格量入库，未交及拒收余量继续跟进或批准终止。每次receipt_id关联原批次与应付；付款按采购锁定合同执行，预付和寄售各走专用结算，不猜默认账期。第十八批 DY 段。正式收货仍须使用接收库房下已登记的库位。未建档可先提交库位申请，批准登记后可重复选择，无需再次申请。",
         "x-permission": "inventory.purchase_request.manage",
         "x-data-scope": "project-merchant",
         "x-terminal-allowed": [
@@ -11644,7 +11644,7 @@
         ],
         "operationId": "listStockBalances",
         "summary": "查询库存余额",
-        "description": "用于查询库存余额。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：每行带 opened_volume_ml 已开瓶余量（毫升）——按杯出品先用已开瓶余量、不够再开新瓶，开新瓶才减瓶数 quantity。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 CX 段第 452 条：每行带 location_name——库位编号本身是库房编号（按整库记的货）时为该库房名称，其余（如已建档子库位）为空。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。按行上项目；外审照常显示当前结存。",
+        "description": "用于查询库存余额。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：每行带 opened_volume_ml 已开瓶余量（毫升）——按杯出品先用已开瓶余量、不够再开新瓶，开新瓶才减瓶数 quantity。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 CX 段第 452 条：每行带 location_name——库位编号本身是库房编号（按整库记的货）时为该库房名称，其余（如已建档子库位）为空。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。按行上项目；外审照常显示当前结存。第十八批 DY 段。后台按物料名称和真实库房名称显示余额，出库提示只给当前物料尚可用的实际位置。",
         "x-permission": "inventory.stock.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -11713,7 +11713,7 @@
         ],
         "operationId": "createStockMovement",
         "summary": "库存移动或扣减",
-        "description": "OBS-13-02：from_location_id 为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）时，出库（赠送、内部使用等）不直接扣减——operator_note 必填作原因，落 pending_review 调整单（adjustment_type 取本次出库类型）并建 saved_bottle_stock_disposal 复核单，返回 status=pending_review 的流水回显（尚未入账）；门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减并写同类型流水，驳回不扣（BSM L1072；第十四批第 4 条）。调拨不受影响：从存酒库房调拨出去后即按对应酒吧的正常库存处理，后续销售、报废、赠送、内部使用按普通库存规则（第十四批第 6 条）。",
+        "description": "OBS-13-02：from_location_id 为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）时，出库（赠送、内部使用等）不直接扣减——operator_note 必填作原因，落 pending_review 调整单（adjustment_type 取本次出库类型）并建 saved_bottle_stock_disposal 复核单，返回 status=pending_review 的流水回显（尚未入账）；门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减并写同类型流水，驳回不扣（BSM L1072；第十四批第 4 条）。调拨不受影响：从存酒库房调拨出去后即按对应酒吧的正常库存处理，后续销售、报废、赠送、内部使用按普通库存规则（第十四批第 6 条）。第十八批 DY 段。库房盘点期间同时冻结库房下登记的库位。不同操作各用新提交编号。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project-warehouse",
         "x-terminal-allowed": [
@@ -11782,7 +11782,7 @@
         ],
         "operationId": "transferStockMovement",
         "summary": "调拨库存流水",
-        "description": "用于调拨库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 CX 段第 431 条：to_location_id 须为物料所属商户已建档的库位（warehouse_locations）或该商户库房本身；未建档的（也不是库房编号）400 TRANSFER_RECEIVE_WAREHOUSE_INVALID「入库位置须为已建档的库位或库房，请先在库存台账「库房」区块建库位」，目标库房属其他商户或平台（与物料所属商户不同）的同码「入库位置是其他商户或平台的库位；跨主体调货请在「跨主体调拨与借调」建流转单」；入库位新建余额行与本笔调拨流水的商户、项目取目标库房，余额行挂该库房；出库位、入库位为已建档库位时按其所属库房判盘点冻结（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED）。",
+        "description": "用于调拨库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 CX 段第 431 条：to_location_id 须为物料所属商户已建档的库位（warehouse_locations）或该商户库房本身；未建档的（也不是库房编号）400 TRANSFER_RECEIVE_WAREHOUSE_INVALID「入库位置须为已建档的库位或库房，请先在库存台账「库房」区块建库位」，目标库房属其他商户或平台（与物料所属商户不同）的同码「入库位置是其他商户或平台的库位；跨主体调货请在「跨主体调拨与借调」建流转单」；入库位新建余额行与本笔调拨流水的商户、项目取目标库房，余额行挂该库房；出库位、入库位为已建档库位时按其所属库房判盘点冻结（409 INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED）。第十八批 DY 段。warehouse_id 可指定接收仓库，须与目标库位一致。未登记的库位先申请审批。批准后选择正式库位重新确认调拨。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -12914,7 +12914,7 @@
         ],
         "operationId": "receiveTransferOrder",
         "summary": "调拨收货／门店要货签收",
-        "description": "FS-011（BSM L1212「签收分别记录实收、合格接收、拒收和短少数量；合格接收部分转移货权、计入门店库存，并按已锁定内部结算价形成货款」；台账 §25）：门店要货（supply）仅在待签收（pending_receipt）签收，lines 须逐行覆盖本单每一行：实收 arrived_quantity＝合格 accepted_quantity＋拒收 rejected_quantity 且不超过发货数，短少＝发货数－实收由服务算出并留存；有随货溯源码的行 accepted_trace_codes 逐件扫码（个数＝合格数、只能是本行的码，否则 400 TRACE_CODE_MISMATCH），合格码归属转到门店（合格码未登记的，按本行物品登记到门店；已登记的，归属商户与登记物料随转为门店和本行物品；第十八批 N 段第 121 条，BSM 第 1166、1197、1201 行），拒收与短少码仍归供货主体；合格数量计入 warehouse_id/location_id（须为本门店在用仓库，400 TRANSFER_RECEIVE_WAREHOUSE_INVALID）并写调拨流水（movement_type=transfer，business_type=inventory_transfer；第十八批第 18 条 BSM:1201「平台级供货主体（如中央餐饮）向商户送货（调拨）」）；按合格数量×明细锁定单价形成一笔门店应付供货主体的应付（source_type=inventory_transfer，来源记录回指要货单），出库时不挂账；各行合格数都等于发货数→已完成（completed），否则→差异处理中（discrepancy）。签收只由门店本商户（to_owner_id）账号办理（平台管理员除外），他商户 403 CROSS_MERCHANT_FORBIDDEN、供货侧非商户账号 403 STORE_RECEIPT_ONLY；非待签收 409 TRANSFER_ORDER_NOT_PENDING_RECEIPT。借调单仍为已发货→已收货、须扫齐随货溯源码；借调买断在收货时按货款形成应付（不再于发货时挂账）；第十八批第 18 条（BSM:1201「「调」是买断，成交时所有权转移给接收方」）：买断收货须由接收方（to_owner_id）本商户账号办理（平台管理员除外，否则 403 STORE_RECEIPT_ONLY），带 warehouse_id（接收方在用仓库，否则 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID，盘点冻结 409）、location_id 与逐行 lines[].item_id（接收方本商户物品；缺行、不存在或不属接收方 400 VALIDATION_FAILED），全部数量入该库位并写调拨流水（transfer，单价＝明细锁定内部结算价）。第十八批 M 段第 112 条（BSM 第 1201 行「买断时溯源码归属从原主体变更到接收主体」）：买断收货时随货溯源码的归属商户与登记物料随转为接收方及其逐行所选物品。FS-019（BSM L1201「借用期间保管人变更为借入方并在溯源码上登记」「借出方始终是这批货的所有权人」）：借用型（lending/borrow）收货只改溯源码当前保管主体（custodian）与在借单（lending_order_id）并记保管台账，所有权不动；买断型才翻转所有权。第十八批 M 段第 119 条（BSM:1936「……库房、库位……都要先在基础管理中定义清楚。」）：门店要货签收与借调买断收货的 location_id 须为该仓库下已建档的库位，否则 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID。第十八批 BB 段第 276 条 276-R1（BSM:1201「借用期间保管人变更为借入方并在溯源码上登记」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：借用型收货与买断型相同，只由借入方（to_owner_id）本商户账号办理（平台管理员除外），借出方、他商户或非商户账号 403 STORE_RECEIPT_ONLY；借调单的这一校验在幂等之前，同号重放也先判。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现。",
+        "description": "FS-011（BSM L1212「签收分别记录实收、合格接收、拒收和短少数量；合格接收部分转移货权、计入门店库存，并按已锁定内部结算价形成货款」；台账 §25）：门店要货（supply）仅在待签收（pending_receipt）签收，lines 须逐行覆盖本单每一行：实收 arrived_quantity＝合格 accepted_quantity＋拒收 rejected_quantity 且不超过发货数，短少＝发货数－实收由服务算出并留存；有随货溯源码的行 accepted_trace_codes 逐件扫码（个数＝合格数、只能是本行的码，否则 400 TRACE_CODE_MISMATCH），合格码归属转到门店（合格码未登记的，按本行物品登记到门店；已登记的，归属商户与登记物料随转为门店和本行物品；第十八批 N 段第 121 条，BSM 第 1166、1197、1201 行），拒收与短少码仍归供货主体；合格数量计入 warehouse_id/location_id（须为本门店在用仓库，400 TRANSFER_RECEIVE_WAREHOUSE_INVALID）并写调拨流水（movement_type=transfer，business_type=inventory_transfer；第十八批第 18 条 BSM:1201「平台级供货主体（如中央餐饮）向商户送货（调拨）」）；按合格数量×明细锁定单价形成一笔门店应付供货主体的应付（source_type=inventory_transfer，来源记录回指要货单），出库时不挂账；各行合格数都等于发货数→已完成（completed），否则→差异处理中（discrepancy）。签收只由门店本商户（to_owner_id）账号办理（平台管理员除外），他商户 403 CROSS_MERCHANT_FORBIDDEN、供货侧非商户账号 403 STORE_RECEIPT_ONLY；非待签收 409 TRANSFER_ORDER_NOT_PENDING_RECEIPT。借调单仍为已发货→已收货、须扫齐随货溯源码；借调买断在收货时按货款形成应付（不再于发货时挂账）；第十八批第 18 条（BSM:1201「「调」是买断，成交时所有权转移给接收方」）：买断收货须由接收方（to_owner_id）本商户账号办理（平台管理员除外，否则 403 STORE_RECEIPT_ONLY），带 warehouse_id（接收方在用仓库，否则 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID，盘点冻结 409）、location_id 与逐行 lines[].item_id（接收方本商户物品；缺行、不存在或不属接收方 400 VALIDATION_FAILED），全部数量入该库位并写调拨流水（transfer，单价＝明细锁定内部结算价）。第十八批 M 段第 112 条（BSM 第 1201 行「买断时溯源码归属从原主体变更到接收主体」）：买断收货时随货溯源码的归属商户与登记物料随转为接收方及其逐行所选物品。FS-019（BSM L1201「借用期间保管人变更为借入方并在溯源码上登记」「借出方始终是这批货的所有权人」）：借用型（lending/borrow）收货只改溯源码当前保管主体（custodian）与在借单（lending_order_id）并记保管台账，所有权不动；买断型才翻转所有权。第十八批 M 段第 119 条（BSM:1936「……库房、库位……都要先在基础管理中定义清楚。」）：门店要货签收与借调买断收货的 location_id 须为该仓库下已建档的库位，否则 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID。第十八批 BB 段第 276 条 276-R1（BSM:1201「借用期间保管人变更为借入方并在溯源码上登记」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：借用型收货与买断型相同，只由借入方（to_owner_id）本商户账号办理（平台管理员除外），借出方、他商户或非商户账号 403 STORE_RECEIPT_ONLY；借调单的这一校验在幂等之前，同号重放也先判。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现。第十八批 DY 段。正式收货仍须使用接收库房下已登记的库位。未建档可先提交库位申请，批准登记后可重复选择，无需再次申请。",
         "x-permission": "inventory.transfer_order.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -24921,7 +24921,7 @@
         ],
         "operationId": "listWarehouseLocations",
         "summary": "查询库位列表",
-        "description": "第十八批 M 段第 119 条（BSM:1936「供应链连基础管理｜因为供应商、供应合同、库房、库位、采购人员、库管和审批权限都要先在基础管理中定义清楚。」）：列出全部已建档库位（id 即库位编号、warehouse_id 所属库房、created_at）。",
+        "description": "第十八批 M 段第 119 条（BSM:1936「供应链连基础管理｜因为供应商、供应合同、库房、库位、采购人员、库管和审批权限都要先在基础管理中定义清楚。」）：列出可管理的已建档库位（id 即库位编号、warehouse_id 所属库房、created_at）。按所属库房限制在本商户或可管理项目。",
         "x-auth-context": "staff-token",
         "x-permission": "inventory.warehouse.manage",
         "x-data-scope": "warehouse",
@@ -24949,7 +24949,7 @@
         ],
         "operationId": "createWarehouseLocation",
         "summary": "在库房下建库位",
-        "description": "第十八批 M 段第 119 条（BSM:1936；BSM:1162「管理库房和库位……」）：库位须先在库房下建档，采购验收、门店要货签收、借调买断收货只收所选仓库下已建档的库位。库位编号全平台唯一，已被占用 409 WAREHOUSE_LOCATION_TAKEN；库房不存在 404 WAREHOUSE_NOT_FOUND。返回库位记录（id、warehouse_id、created_at）。",
+        "description": "第十八批 M 段第 119 条（BSM:1936；BSM:1162「管理库房和库位……」）：库位须先在库房下建档，采购验收、门店要货签收、借调买断收货只收所选仓库下已建档的库位。库位编号全平台唯一，已被占用 409 WAREHOUSE_LOCATION_TAKEN；库房不存在 404 WAREHOUSE_NOT_FOUND。返回库位记录（id、warehouse_id、created_at）。第十八批 DY 段。新建和重放都核验所属库房的项目与商户范围。收货人没有库房管理权限时，申请新库位走独立复核。",
         "x-permission": "inventory.warehouse.manage",
         "x-data-scope": "project-warehouse-bar",
         "x-terminal-allowed": [
@@ -86878,7 +86878,8 @@
         ],
         "x-idempotency-required": true,
         "x-audit-event-success": "inventory.purchase.completed",
-        "x-audit-event-failure": "inventory.purchase.failed"
+        "x-audit-event-failure": "inventory.purchase.failed",
+        "description": "第十八批 DY 段。退供沿调拨批次追溯至原采购入库批次，按实存可退量核验，不能仅凭相同批号扣减其他采购单的货。"
       }
     },
     "/api/v1/inventory/purchase-returns/{id}/handover": {
@@ -95459,6 +95460,184 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      }
+    },
+    "/api/v1/inventory/warehouse-locations/receipt-options": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "listReceiptLocationOptions",
+        "summary": "按收货业务列出可选仓库与正式库位",
+        "description": "服务端按业务来源分别核验调拨、采购或流转单操作权限和项目、货权。普通调拨另须出库位置。返回 warehouses（id、name）及 locations（id、warehouse_id），只含在用且属于该业务范围的仓库。",
+        "x-permission": "inventory.stock.move",
+        "x-data-scope": "project-warehouse-bar",
+        "x-terminal-allowed": [
+          "staff_work_phone",
+          "web",
+          "mobile_admin"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "inventory.warehouse_location.receipt_options",
+        "x-audit-event-failure": "inventory.warehouse_location.receipt_options_failed",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token",
+        "x-permissions-any-of": [
+          "inventory.stock.move",
+          "inventory.purchase_request.manage",
+          "inventory.transfer_order.manage"
+        ],
+        "parameters": [
+          {
+            "name": "source_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "movement",
+                "purchase",
+                "transfer"
+              ],
+              "description": "库存调拨、采购验收、门店要货或借用买断"
+            }
+          },
+          {
+            "name": "source_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "物料编号、采购单号或流转单号"
+            }
+          },
+          {
+            "name": "from_location_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "普通调拨必填实际出库位置"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/inventory/warehouse-locations/requests": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "requestWarehouseLocation",
+        "summary": "申请登记新收货库位",
+        "description": "服务端按业务来源分别核验调拨、采购或流转单操作权限和项目、货权。普通调拨另须出库位置。审批通过时复查原单、权限和盘点状态，在所选仓库登记正式库位。申请不变动库存，按原单确认收货后才能入库。返回 review_id、status、warehouse_id、location_id。",
+        "x-permission": "inventory.stock.move",
+        "x-data-scope": "project-warehouse-bar",
+        "x-terminal-allowed": [
+          "staff_work_phone",
+          "web",
+          "mobile_admin"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "inventory.warehouse_location.requested",
+        "x-audit-event-failure": "inventory.warehouse_location.request_failed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "source_type",
+                  "source_id",
+                  "warehouse_id",
+                  "location_id"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "同一次提交的重试沿用原编号"
+                  },
+                  "source_type": {
+                    "type": "string",
+                    "enum": [
+                      "movement",
+                      "purchase",
+                      "transfer"
+                    ],
+                    "description": "库存调拨、采购验收、门店要货或借用买断"
+                  },
+                  "source_id": {
+                    "type": "string",
+                    "description": "物料编号、采购单号或流转单号"
+                  },
+                  "warehouse_id": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "在用接收仓库编号"
+                  },
+                  "location_id": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "新库位编号"
+                  },
+                  "from_location_id": {
+                    "type": "string",
+                    "description": "普通调拨必填实际出库位置"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token",
+        "x-permissions-any-of": [
+          "inventory.stock.move",
+          "inventory.purchase_request.manage",
+          "inventory.transfer_order.manage"
+        ]
       }
     }
   },
@@ -104917,6 +105096,11 @@
               "maxLength": 64
             },
             "maxItems": 50
+          },
+          "warehouse_id": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "调拨接收仓库，填写时必须与目标库位所属仓库一致"
           }
         }
       },

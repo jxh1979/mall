@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -157,6 +157,29 @@ describe("InventoryLedgerPage 行明细抽屉（整行可点·时间中文）", 
     expect(drawer).toContain("SKU-1");
     expect(drawer).toContain("有效");
     expect(drawer).not.toContain("active");
+  });
+
+  it("库存余额与明细优先显示物料名称、整库名称，子库位保留实际库位码", async () => {
+    renderPage(makeApi(vi.fn().mockImplementation((path: string) => {
+      if (path.includes("/inventory/items")) return Promise.resolve(ITEMS);
+      if (path.includes("/inventory/stock-balances")) return Promise.resolve([
+        { id: "sb-1", itemId: "i-1", locationId: "warehouse_1", locationName: "存酒库", quantity: 6 },
+        { id: "sb-2", itemId: "i-1", locationId: "A-03", quantity: 2 },
+      ]);
+      return Promise.resolve([]);
+    })));
+    await waitFor(() => expect(screen.queryByTestId("inventory-balance-row-sb-1")).not.toBeNull());
+    const row = screen.getByTestId("inventory-balance-row-sb-1");
+    expect(row.textContent).toContain("威士忌");
+    expect(row.textContent).toContain("存酒库");
+    expect(row.textContent).not.toMatch(/warehouse_1|i-1/);
+    expect(screen.getByTestId("inventory-balance-row-sb-2").textContent).toContain("A-03");
+    fireEvent.click(row);
+    const detail = screen.getByTestId("row-detail-drawer").textContent ?? "";
+    expect(detail).toContain("余额 · 威士忌");
+    expect(detail).toContain("物料威士忌");
+    expect(detail).toContain("位置存酒库");
+    expect(detail).not.toMatch(/warehouse_1|i-1/);
   });
 
   it("点流水行 -> 抽屉时间为中文（非 ISO），状态中文；Esc 关闭", async () => {

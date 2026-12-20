@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -331,11 +331,15 @@ public class InventoryTransferFlowService {
     private String requireReceiveWarehouse(InventoryTransferOrderRecord o, String warehouseId, String locationId) {
         Map<String, Object> warehouse = jdbc.queryForList("SELECT project_id,merchant_id,status FROM warehouses WHERE id=?", warehouseId)
                 .stream().findFirst().orElse(Map.of());
-        if (!"active".equals(warehouse.get("status")) || !o.toOwnerId().equals(warehouse.get("merchant_id"))) {
-            throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID", "收货仓库须为本门店在用仓库");
+        if (!"active".equals(warehouse.get("status")) || !o.toOwnerId().equals(warehouse.get("merchant_id"))
+                || o.projectId() == null || !o.projectId().equals(warehouse.get("project_id"))) {
+            throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID", "收货仓库须为本门店同项目在用仓库");
+        }
+        if (!auth.canReachProject(auth.currentActor(), o.projectId(), MANAGE)) {
+            throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "不能在未授权项目内签收");
         }
         if (!repository.isWarehouseLocation(warehouseId, locationId)) {
-            throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID", "收货库位须为该仓库下已建档的库位");
+            throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID", "收货库位须为该仓库下已建档的库位，未建档请先申请登记库位");
         }
         if (repository.hasActiveStocktakeForWarehouse(warehouseId) || repository.hasActiveStocktakeForWarehouse(locationId)) {
             throw ApiException.conflict("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED", "仓库正在盘点中，盘点结束前库存变动已冻结");

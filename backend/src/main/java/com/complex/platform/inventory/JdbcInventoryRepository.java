@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -260,11 +260,11 @@ class JdbcInventoryRepository implements InventoryRepository {
         jdbcTemplate.update("""
                 INSERT INTO inventory_stock_batches (
                     id, item_id, location_id, batch_no, supplier_id, quantity,
-                    expire_at, status, evidence_attachment_ids, created_at, updated_at, merchant_id, project_id
+                    expire_at, status, evidence_attachment_ids, created_at, updated_at, merchant_id, project_id, origin_batch_id
                 )
                 VALUES (
                     :id, :item_id, :location_id, :batch_no, :supplier_id, :quantity,
-                    :expire_at, :status, CAST(:evidence_attachment_ids AS jsonb), :created_at, :updated_at, :merchant_id, :project_id
+                    :expire_at, :status, CAST(:evidence_attachment_ids AS jsonb), :created_at, :updated_at, :merchant_id, :project_id, :origin_batch_id
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     item_id = EXCLUDED.item_id,
@@ -286,7 +286,7 @@ class JdbcInventoryRepository implements InventoryRepository {
         // 2e FEFO（先到期先出，涵盖 FIFO）：item+location 的 active 批次按 expire_at 升序（NULL 最后）、created_at 升序。
         return jdbcTemplate.query("""
                 SELECT id, item_id, location_id, batch_no, supplier_id, quantity,
-                       expire_at, status, evidence_attachment_ids, created_at, updated_at, merchant_id
+                       expire_at, status, evidence_attachment_ids, created_at, updated_at, merchant_id, origin_batch_id
                   FROM inventory_stock_batches
                  WHERE item_id = :item_id
                    AND location_id = :location_id
@@ -314,7 +314,7 @@ class JdbcInventoryRepository implements InventoryRepository {
     public List<InventoryStockBatchRecord> listStockBatches() {
         return jdbcTemplate.query("""
                 SELECT id, item_id, location_id, batch_no, supplier_id, quantity,
-                       expire_at, status, evidence_attachment_ids, created_at, updated_at, merchant_id
+                       expire_at, status, evidence_attachment_ids, created_at, updated_at, merchant_id, origin_batch_id
                   FROM inventory_stock_batches
                  ORDER BY expire_at ASC NULLS LAST, created_at DESC, id
                 """, rowMapper::mapStockBatch);
@@ -1304,7 +1304,7 @@ class JdbcInventoryRepository implements InventoryRepository {
     public List<InventoryStockBatchRecord> listStockBatchesByMerchant(String merchantId) {
         return jdbcTemplate.query("""
                 SELECT id, item_id, location_id, batch_no, supplier_id, quantity,
-                       expire_at, status, evidence_attachment_ids, created_at, updated_at, merchant_id
+                       expire_at, status, evidence_attachment_ids, created_at, updated_at, merchant_id, origin_batch_id
                   FROM inventory_stock_batches
                  WHERE merchant_id = :merchant_id
                  ORDER BY expire_at ASC NULLS LAST, created_at DESC, id
@@ -1316,7 +1316,7 @@ class JdbcInventoryRepository implements InventoryRepository {
     public List<InventoryStockBatchRecord> listStockBatchesByProject(String projectId) {
         return jdbcTemplate.query("""
                 SELECT id, item_id, location_id, batch_no, supplier_id, quantity,
-                       expire_at, status, evidence_attachment_ids, created_at, updated_at, merchant_id
+                       expire_at, status, evidence_attachment_ids, created_at, updated_at, merchant_id, origin_batch_id
                   FROM inventory_stock_batches
                  WHERE project_id = :project_id
                  ORDER BY expire_at ASC NULLS LAST, created_at DESC, id
@@ -1835,7 +1835,8 @@ class JdbcInventoryRepository implements InventoryRepository {
                 .addValue("evidence_attachment_ids", writeList(batch.evidenceAttachmentIds()))
                 .addValue("created_at", offset(batch.createdAt()))
                 .addValue("updated_at", offset(batch.updatedAt()))
-                .addValue("merchant_id", batch.merchantId());
+                .addValue("merchant_id", batch.merchantId())
+                .addValue("origin_batch_id", batch.originBatchId());
     }
 
     private MapSqlParameterSource riskAlertParameters(InventoryRiskAlertRecord alert) {
@@ -2728,7 +2729,7 @@ class JdbcInventoryRepository implements InventoryRepository {
         Integer count = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
                   FROM stocktake
-                 WHERE warehouse_id = :warehouse_id
+                 WHERE warehouse_id IN (:warehouse_id, (SELECT warehouse_id FROM warehouse_locations WHERE id = :warehouse_id))
                    AND status IN ('counting', 'reviewing')
                 """, Map.of("warehouse_id", warehouseId), Integer.class);
         return count != null && count > 0;

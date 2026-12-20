@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -274,7 +274,7 @@ function buildCsv() {
     return {
       table_name: table,
       ...classification,
-      file_version: "V0.07",
+      file_version: "V0.08",
       status: "covered",
     };
   });
