@@ -1,4 +1,4 @@
-// 文件版本：V0.85
+// 文件版本：V0.86
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -1454,6 +1454,8 @@ export const FIELD_LABELS: Record<string, string> = {
   deposit_settled_at: "定金结清时间",
   deposit_settlement: "定金结算",
   deposit_status: "定金状态",
+  configured_pay_days: "本笔可选付账日",
+  previous_designated_pay_day: "原指定付账日",
   designated_pay_day: "指定发薪日",
   detail: "详情",
   detected_at: "发现时间",
@@ -2756,6 +2758,12 @@ export const FIELD_LABELS: Record<string, string> = {
   started_at: "开始时间",
   statement: "对账单",
   statement_day: "对账日",
+  min_statement_day: "出账日下限",
+  max_statement_day: "出账日上限",
+  entries: "记账明细",
+  contract_plans: "合同费用计划",
+  billed: "是否已挂账",
+  statement_date: "汇总出账日",
   statement_kind: "对账单类别",
   statement_status: "对账单状态",
   status_before_cancel: "取消前状态",
@@ -3858,6 +3866,7 @@ export const VALUE_LABELS: Record<string, string> = {
   dividend_paid_marked: "分红已标记付款",
   internal_payment_initiated: "内部付款已发起",
   internal_payment_failed: "内部付款失败已登记",
+  internal_payment_pay_day_changed: "本笔付账日已修改",
   internal_payment_postponed: "内部付款已延期",
   channel_ticket_type_map_archived: "渠道票种对照已存档",
   channel_store_map_archived: "渠道门店对照已存档",

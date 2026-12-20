@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -472,9 +472,9 @@ describe("MerchantZoneSettlementsPage 门票分账", () => {
     expect(row).toContain("2026年12月25日");
   });
 
-  // 第十八批 DH 段第 395 条 E1P-R9（追-181、追-182 给店家看的叫法「游乐入场」）：指定店权益、游乐、补偿三种内部结算价追溯行照款项名显示，
-  // 游乐入场原单不再显示「其他内部结算」。
-  it("内部结算价追溯行显示款项名，游乐入场原单显示「游乐入场」", async () => {
+  // 第十八批 DH 段第 395 条 E1P-R9（追-181、追-182 给店家看的叫法「游乐入场」）：五种内部结算价追溯行照款项名显示，
+  // 送酒、券和游乐入场的原单按实际业务显示。
+  it("内部结算价追溯行显示款项名，送酒、券和游乐入场原单显示业务名称", async () => {
     const base = { direction: "payable", counterparty_id: "bar-1", project_id: "p1", unpaid_amount_cent: 1000, visible_at: "2026-12-01T00:00:00Z",
       objection_deadline: "2026-12-15", designated_pay_day: "2026-12-25", due_date: "2026-12-25", execution_status: "pending", in_transit: false,
       failure_reason: null, expected_repay_date: null, attempts: [], postponements: [] };
@@ -483,6 +483,10 @@ describe("MerchantZoneSettlementsPage 门票分账", () => {
       { ...base, ar_ap_item_id: "ap-am", source_type: "amusement_domain_settlement", display_label: "游乐入场（内部结算价追溯补付）", amount_cent: 1000 },
       { ...base, ar_ap_item_id: "ap-cp", source_type: "compensation_fulfillment", display_label: "补偿给客人的（内部结算价追溯补付）", amount_cent: 1000 },
       { ...base, ar_ap_item_id: "ap-am0", source_type: "amusement_domain_settlement", display_label: null, amount_cent: 8000 },
+      { ...base, ar_ap_item_id: "ap-gd", source_type: "pass_drink_settlement", display_label: "通票送酒（内部结算价追溯补付）", amount_cent: 1000 },
+      { ...base, ar_ap_item_id: "ap-vc", source_type: "partner_voucher", display_label: "客人拿券领的（内部结算价追溯补付）", amount_cent: 1000 },
+      { ...base, ar_ap_item_id: "ap-gd0", source_type: "pass_drink_settlement", display_label: null, amount_cent: 8000 },
+      { ...base, ar_ap_item_id: "ap-vc0", source_type: "partner_voucher", display_label: null, amount_cent: 8000 },
     ];
     vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) =>
       Promise.resolve(String(input).includes("/ticket-settlements") ? single(rows) : envelope([]))));
@@ -492,6 +496,10 @@ describe("MerchantZoneSettlementsPage 门票分账", () => {
     expect(screen.getByTestId("merchant-zone-ticket-row-ap-ex").textContent).toContain("通票指定本店的套餐（内部结算价追溯补付）");
     expect(screen.getByTestId("merchant-zone-ticket-row-ap-am").textContent).toContain("游乐入场（内部结算价追溯补付）");
     expect(screen.getByTestId("merchant-zone-ticket-row-ap-cp").textContent).toContain("补偿给客人的（内部结算价追溯补付）");
+    expect(screen.getByTestId("merchant-zone-ticket-row-ap-gd").textContent).toContain("通票送酒（内部结算价追溯补付）");
+    expect(screen.getByTestId("merchant-zone-ticket-row-ap-vc").textContent).toContain("客人拿券领的（内部结算价追溯补付）");
+    expect(screen.getByTestId("merchant-zone-ticket-row-ap-gd0").textContent).toContain("通票送酒");
+    expect(screen.getByTestId("merchant-zone-ticket-row-ap-vc0").textContent).toContain("内部价券结算");
     expect(screen.getByTestId("merchant-zone-ticket-row-ap-am0").textContent).toContain("游乐入场");
     expect(screen.getByTestId("merchant-zone-ticket-row-ap-am0").textContent).not.toContain("其他内部结算");
   });

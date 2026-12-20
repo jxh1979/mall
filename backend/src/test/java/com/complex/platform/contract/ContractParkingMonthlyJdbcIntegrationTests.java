@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -47,8 +47,17 @@ class ContractParkingMonthlyJdbcIntegrationTests {
     private final String project = "pkm_prj_" + suffix;
     private RequestPostProcessor staff;
 
+    @Autowired private ContractFeePlans plans;
+
+    private void issueDecember() {
+        var issue = java.time.LocalDate.of(2027, 1, 3);
+        com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbc, issue, issue.plusDays(80));
+        plans.issueDue(issue.atTime(18, 0).atZone(com.complex.platform.common.LocalZone.ID).toInstant());
+    }
+
     @BeforeEach
     void seed() {
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, project);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','车位月租回归','active',now(),now())",
                 project);
         String role = "pkm_role_" + suffix;
@@ -74,6 +83,7 @@ class ContractParkingMonthlyJdbcIntegrationTests {
         String id = contract("eff", "effective", "{\"baseRentCent\":100000,\"parkingMonthlyCent\":30000}");
         periodBills(id, "2026-11").andExpect(status().isOk());
         periodBills(id, "2026-12").andExpect(status().isOk());
+        issueDecember();
         List<Map<String, Object>> bills = jdbc.queryForList("""
                 SELECT b.period, b.amount_cent, a.source_type, a.direction FROM contract_rent_bills b JOIN ar_ap_items a ON a.id=b.ar_ap_item_id
                  WHERE b.contract_id=? AND b.fee_type='parking_monthly' ORDER BY b.period""", id);
@@ -142,13 +152,14 @@ class ContractParkingMonthlyJdbcIntegrationTests {
                 .content("{\"period\":\"2026-11\",\"idempotency_key\":\"rb_" + UUID.randomUUID() + "\"}"))
                 .andExpect(status().isOk());
         periodBills(id, "2026-12").andExpect(status().isOk());
+        issueDecember();
         assertThat(billEvents(id, "2026-11")).containsExactly("contract.rent_billed");
         assertThat(billEvents(id, "2026-12")).hasSize(2).containsOnly("contract.fee_billed");
     }
 
     private List<String> billEvents(String id, String period) {
         return jdbc.queryForList("SELECT e.event_name FROM audit_events e JOIN contract_rent_bills b ON b.id = e.business_id "
-                + "WHERE b.contract_id = ? AND b.period = ?", String.class, id, period);
+                + "WHERE b.contract_id = ? AND b.period = ? AND e.event_name<>'contract.fee_planned'", String.class, id, period);
     }
 
     private ResultActions periodBills(String id, String period) throws Exception {

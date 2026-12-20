@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -64,6 +64,7 @@ class CommissionSettlementFinalSnapshotJdbcIntegrationTests {
 
     @BeforeEach
     void seed() {
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbc);
         jdbc.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at)"
                 + " VALUES (?, 'complex', ?, 'active', now(), now())", project, "提成拨付闸综合体" + s);
         for (String[] bar : List.of(new String[] {barX, barXName}, new String[] {barY, barYName})) {

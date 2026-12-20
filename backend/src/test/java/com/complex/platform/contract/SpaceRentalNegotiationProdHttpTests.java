@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -63,6 +63,7 @@ class SpaceRentalNegotiationProdHttpTests {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ContractFeePlans feePlans;
     @Autowired private AnalyticsRepository analytics;
 
     private ContractProdFlowFixture flow;
@@ -142,6 +143,9 @@ class SpaceRentalNegotiationProdHttpTests {
         assertThat(boardRows().get(space).path("rental_status").asText()).as("生效在租").isEqualTo("let");
         assertThat(vacantRows()).doesNotContainKey(space);
 
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, flow.project);
+        feePlans.issueDue(nextMonth.withDayOfMonth(3).atTime(18, 0)
+                .atZone(com.complex.platform.common.LocalZone.ID).toInstant());
         flow.moveOut(contract, ContractProdFlowFixture.businessDate());
         assertThat(lifecycle(contract)).isEqualTo("terminated");
         assertThat(statuses(space)).as("退租结算落账").containsExactly("vacant", "vacant");

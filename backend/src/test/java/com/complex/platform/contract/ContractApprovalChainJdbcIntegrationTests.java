@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -514,10 +514,18 @@ class ContractApprovalChainJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT (locked_day_close_id IS NULL) || ':' || due_date || ':' || amount_cent FROM ar_ap_items"
                 + " WHERE origin_item_id = ?", String.class, items.get(now.plusMonths(1))))
                 .isEqualTo("true:" + now.plusMonths(1).atDay(1) + ":-100000");
-        // 「金额归入当期」：锁定原行的冲正行与替代它的重排应收同记作废当日（同日相抵）、重排应收不带锁；未锁期的重排应收与其冲正行同记期首；
-        // 已锁定的期首营业日不新增台账行（终审当日恰为 1 日时三行同日，不适用）。
-        assertThat(liveRentItemFacts(contract.id(), now)).isEqualTo("true:" + today + ":150000");
-        assertThat(liveRentItemFacts(contract.id(), now.plusMonths(1))).isEqualTo("true:" + now.plusMonths(1).atDay(1) + ":150000");
+        // 旧账冲正留在原应归期，新租金重新列计划。到各月项目出账日才挂应收，不能取冲正日作到期日。
+        assertThat(rentItemId(contract.id(), now.toString())).isNull();
+        assertThat(rentItemId(contract.id(), now.plusMonths(1).toString())).isNull();
+        issuePlans(now.plusMonths(1).atDay(3));
+        LocalDate firstDue = scheduledDate(rentItemId(contract.id(), now.toString()));
+        assertThat(firstDue).isAfter(now.plusMonths(1).atDay(3));
+        assertThat(liveRentItemFacts(contract.id(), now)).isEqualTo("true:" + firstDue + ":150000");
+        assertThat(rentItemId(contract.id(), now.plusMonths(1).toString())).isNull();
+        issuePlans(now.plusMonths(2).atDay(3));
+        LocalDate nextDue = scheduledDate(rentItemId(contract.id(), now.plusMonths(1).toString()));
+        assertThat(nextDue).isAfter(now.plusMonths(2).atDay(3));
+        assertThat(liveRentItemFacts(contract.id(), now.plusMonths(1))).isEqualTo("true:" + nextDue + ":150000");
         if (!today.equals(now.atDay(1))) {
             assertThat(jdbc.queryForList("SELECT id FROM ar_ap_items WHERE merchant_id = ? AND due_date = ?", String.class,
                     contract.merchantId(), now.atDay(1))).containsExactly(items.get(now));
@@ -1048,6 +1056,18 @@ class ContractApprovalChainJdbcIntegrationTests {
     }
 
     /** 待生效合同（2026-08-01 起、月租 1000 元）绑本项目一个铺位经 activate 生效：押金按收取月数×月租固化，整租期逐期预排租金。 */
+    @Autowired private ContractFeePlans feePlans;
+
+    private void issuePlans(LocalDate day) {
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, projectId);
+        com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbc, day, day.plusDays(80));
+        feePlans.issueDue(day.atTime(18, 0).atZone(com.complex.platform.common.LocalZone.ID).toInstant());
+    }
+
+    private LocalDate scheduledDate(String item) {
+        return jdbc.queryForObject("SELECT scheduled_due_date FROM internal_payable_schedules WHERE ar_ap_item_id=?", LocalDate.class, item);
+    }
+
     private ContractRecord activated(String tag) {
         jdbc.update("INSERT INTO role_permissions (role_id, permission_code) VALUES (?, 'contract.lifecycle.activate')", "role_hpc01_" + suffix);
         ContractRecord contract = draft(tag);
@@ -1055,7 +1075,9 @@ class ContractApprovalChainJdbcIntegrationTests {
         jdbc.update("INSERT INTO spaces (id, space_name, space_type, floor_no, area_square_meter, polygon_points, status, project_id, created_at,"
                 + " updated_at) VALUES (?, '押金应收测试铺位', 'shop', '1F', 80, '[]'::jsonb, 'active', ?, now(), now())", space, projectId);
         jdbc.update("UPDATE contracts SET lifecycle_status = 'pending_effective' WHERE id = ?", contract.id());
-        return contractService.activate(contract.id(), new ContractActivateRequest(key("act_" + tag), List.of(space)));
+        ContractRecord result = contractService.activate(contract.id(), new ContractActivateRequest(key("act_" + tag), List.of(space)));
+        issuePlans(LocalDate.of(2026, 9, 3));
+        return result;
     }
 
     /** 该合同生效挂的押金应收（恰一条）。 */

@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.38
+// 文件版本：V0.39
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -1353,6 +1353,8 @@ public class StaffService {
     /** 第十八批 V 段 159-R8：提成月结拨付前判派驻酒吧当月营业日的最终标记（必填注入；FinanceService 不依赖 staff 包，无环）。 */
     @org.springframework.beans.factory.annotation.Autowired
     private com.complex.platform.finance.FinanceService financeService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.settlement.InternalPayDayService internalPayDays;
 
     /** 登记派驻：所属主体取自员工档案 company_id；同一员工在同一酒吧只能有一条进行中的派驻。需 staff.profile.review。 */
     public StaffDispatchRecord createDispatch(com.complex.platform.access.staff.dto.StaffDispatchCreateRequest request) {
@@ -1517,7 +1519,7 @@ public class StaffService {
     /**
      * 每组（酒吧, 所属主体）：先写月结记录（同键已存在则跳过，重复月结不重复挂账），再向台账追加一条
      * direction=payable、source_type=dispatch_commission_transfer 的应付：counterparty=人员所属主体，merchant=酒吧，
-     * 金额=该月派驻人员提成合计（总额收付、不轧差），到期=月末后的下一个付账日，会计期间=该月。
+     * 金额=该月派驻人员提成合计（总额收付、不轧差），按派驻提成拨付配置固化付款时点，会计期间=该月。
      * 第十八批 G 段 82a-R3（cg-pending-decisions 第 20 条「由持有有效工资管理权限且在授权范围内的人员人工触发月结」）：
      * 只结本人范围内的组（{@link #settlementInScope}，与清单同口径）；范围外的组留给有权的人结。
      * 第十八批 V 段第 159 条 159-R8（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；BSM:1142「由该酒吧按月拨付给
@@ -1531,7 +1533,6 @@ public class StaffService {
             throw ApiException.conflict("FINANCE_LEDGER_UNAVAILABLE", "应收应付台账未接入，不得月结");
         }
         java.time.YearMonth yearMonth = java.time.YearMonth.parse(month);
-        java.time.LocalDate dueDate = nextInternalPayDayAfter(repository.internalSettlementPayDays(), yearMonth.atEndOfMonth());
         String actor = actorIdOrSystem(authorizationService.currentActor());
         java.time.Instant now = java.time.Instant.now();
         int created = 0;
@@ -1548,6 +1549,8 @@ public class StaffService {
             throw ApiException.conflict("COMMISSION_DATA_NOT_FINAL", "以下营业日数据尚未标记为最终，不能办理提成月结拨付："
                     + com.complex.platform.finance.FinanceService.describeNonFinalDays(notFinal));
         }
+        Set<String> settled = repository.listCommissionSettlements(month).stream()
+                .map(BarCommissionSettlementRecord::id).collect(java.util.stream.Collectors.toSet());
         for (Map<String, Object> row : groups) {
             String merchantId = (String) row.get("merchant_id");
             String companyId = (String) row.get("company_id");
@@ -1558,17 +1561,23 @@ public class StaffService {
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-", "");
             String settlementId = "bcs_" + month + "_" + key;
             String itemId = "arap_dct_" + month + "_" + key;
+            if (settled.contains(settlementId)) {
+                continue;
+            }
+            var schedule = internalPayDays.schedule("dispatch_commission_transfer", projectId, yearMonth.atDay(1), now);
             boolean inserted = repository.insertCommissionSettlementIfAbsent(new BarCommissionSettlementRecord(
                     settlementId, month, merchantId, companyId, projectId, amountCent,
                     ((Number) row.get("calculation_count")).intValue(), ((Number) row.get("staff_count")).intValue(),
-                    itemId, dueDate, actor, now));
+                    itemId, schedule.dueDate(), actor, now));
             if (!inserted) {
                 continue;
             }
-            financeRepository.appendArApItem(new com.complex.platform.finance.ArApItemRecord(
+            var item = new com.complex.platform.finance.ArApItemRecord(
                     itemId, "ARAP-DCT-" + month + "-" + key, "payable", companyId,
                     "dispatch_commission_transfer", settlementId, amountCent, 0L, amountCent, "CNY",
-                    dueDate, month, "pending_payment", now, now, merchantId, projectId));
+                    schedule.dueDate(), month, "pending_payment", now, now, merchantId, projectId);
+            financeRepository.appendArApItem(item);
+            internalPayDays.record(item, schedule, projectId);
             financeRepository.saveArApItemSource(new com.complex.platform.finance.ArApItemSourceRecord(
                     "arap_src_" + itemId, itemId, "dispatch_commission_transfer", settlementId, amountCent, now));
             created++;
@@ -1576,7 +1585,7 @@ public class StaffService {
         return created;
     }
 
-    /** 指定日期之后的第一个付账日（days 为三个付账日配置；某付账日大于当月天数时以该月月末为准）。酒吧报酬月结拨付同用。 */
+    /** 指定日期之后的第一个付账日（days 为三个付账日配置；某付账日大于当月天数时以该月月末为准）。卡座提成费率追溯和离职员工追收使用。 */
     public static java.time.LocalDate nextInternalPayDayAfter(int[] days, java.time.LocalDate date) {
         java.time.LocalDate cursor = date.plusDays(1);
         for (int i = 0; i < 70; i++, cursor = cursor.plusDays(1)) {

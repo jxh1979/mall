@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.settlement.InternalPriceRetroRecalculator.AMUSEMENT;
 import static com.complex.platform.settlement.InternalPriceRetroRecalculator.COMPENSATION;
@@ -40,7 +40,7 @@ import org.springframework.stereotype.Component;
  * 第十八批 DH 段第 395 条 E1P-R5、E1P-R6：内部结算价追溯的挂账、成本归属与自动冲回。
  *
  * <p>每份申请每店每种单、每家出钱公司，补一条、退一条，绝不相抵（追-52、追-176）；钱由原来谁出就谁出（追-157、追-175、追-144）；
- * 送酒与券的到期日照原单写死（★追-161），指定店套餐、游乐、补偿走「追溯补退」规则并写付账日固化行（追-54、追-181）。
+ * 五类追溯补付、追收及其冲回均走「追溯补退」规则，固化付款时点和异议期（追-54、追-161、追-181）。
  * 原单冲正、退票打款成功时同一事务里逐笔从合并行冲回（追-55、追-166、追-167、追-177）；补偿没付的取消、已付的另挂（2026-10-19 第 5 条原做法）。
  */
 @Component
@@ -132,16 +132,11 @@ public class InternalPriceRetroPosting {
                 boolean pay = "pay".equals(key.get(2));
                 long sum = group.stream().mapToLong(RetroDocument::impactCent).sum();
                 LocalDate execDay = businessDays.merchantBusinessDate(first.projectId(), first.merchantId(), exec.executedAt());
-                LocalDate due = switch (type) {
-                    case DRINK -> execDay.plusDays(30);
-                    case POINTS_VOUCHER, GIFT_VOUCHER -> execDay;
-                    default -> null;
-                };
                 String id = ledger.post(exec, new RetroLedger.Entry(exec.applicationId(), kind.moneyKind(), sum, "merchant", first.merchantId(),
                         DRINK.equals(type) ? first.merchantId() : null, first.projectId(), first.projectId(),
                         pay ? kind.paySource() : kind.collectSource(),
                         sourceId(exec.applicationId(), type, first.merchantId(), first.payerEntityId(), pay, ""),
-                        months(group, facts), YearMonth.from(execDay).toString(), due, kind.lineLabel(), null,
+                        months(group, facts), YearMonth.from(execDay).toString(), null, kind.lineLabel(), null,
                         group.stream().mapToLong(RetroDocument::retroAmountCent).sum(), first.payerEntityId()));
                 Map<String, Long> costs = new LinkedHashMap<>();
                 group.forEach(d -> {
@@ -293,8 +288,7 @@ public class InternalPriceRetroPosting {
             if (COMPENSATION.equals(type)) {
                 item = cancelCompensation(x, key, amount, reason, month, f.bearerEntityId());
             } else {
-                item = ledger.reverse(new RetroLedger.ReverseEntry(x.adjustmentRef(), amount, reason, key, null, month,
-                        DRINK.equals(type) ? today.plusDays(30) : null));
+                item = ledger.reverse(new RetroLedger.ReverseEntry(x.adjustmentRef(), amount, reason, key, null, month, null));
                 cost(item, f.bearerEntityId(), -x.impactCent());
             }
             if (f.companyEntityId() != null) {

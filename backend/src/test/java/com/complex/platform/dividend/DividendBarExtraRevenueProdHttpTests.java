@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -96,6 +96,7 @@ class DividendBarExtraRevenueProdHttpTests {
 
     @BeforeEach
     void seed() throws Exception {
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, project);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','分红收入综合体','active',now(),now())", project);
         jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
                 + " VALUES (?, ?, 'management_company', 'active', now(), now())", entity, "分红收入酒吧公司" + s);

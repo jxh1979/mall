@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.88
+文档版本：V1.89
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19607,3 +19607,14 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 第 727 条，费率变更前通告。V872 按店保存通告期及各店实际生效进度。settlementConfigSaveCommissionNoticePeriod 接收酒吧、天数、上下限和生效起日，settlementConfigOverview 给出现行值与待复核草案。commission_notice_period 沿用 settlementConfigActivateDraft 和 settlementConfigWithdrawDraft。实际变化的费率在保存和审批时均核查通告期，缺失报 COMMISSION_NOTICE_PERIOD_REQUIRED。CommissionRateNotices 在批准或特例下线引起回落时，按店通知商户专区、主理人和相关岗位员工。同费率和未批准草案不通告。销售岗跨店排除本店已停代订人员，非销售岗限本店或当天有效派驻。按申请生效日与本店批准通告营业日加天数的较晚者启用，改天数不重算已有通告。核对 CommissionRateNoticeProdHttpTests。
   - 本段边界。bar_payroll_collection_links 可追到合单前的原订单及其版本。BarBillSettleRequest 仍没有实际付款人所属台位，mergeBills 将收款合到主账。跨台代付按人计算提成的归属问题保留待核，不列为已完成。
 - 18DZ 合并前变基（2026-12-21）：本段自 1ccb95431 变基到 origin/main c225c8a6；合并时 OpenAPI 共 1485 个操作（主干 1484）、info.version V1.54、决策台账 V1.88，Flyway 最新 V872（共 673 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+
+- 18EA 落地位置补记（2026-12-20，第十八批 EA 段）。以下为第 61、632、635、636、726、730 条的实现及复核范围，合并和发布情况另记。
+  - 第 61 条，判-8、裁决 87。StaffService.doCloseCommissionSettlement 对同月、同酒吧、同人员主体的派驻提成按 dispatch_commission_transfer 固化付款时点。BarPayrollAllocationService 对跨主体小费和服务费按 bar_payroll_transfer 逐项排期，负额应收单列，同主体不新增往来。工资本人收款、卡座提成费率追溯的专门到期规则保持。核对 DispatchCommissionSettlementJdbcIntegrationTests、BarPayrollAllocationJdbcIntegrationTests 与 M738CrossProjectJdbcIntegrationTests。
+  - 第 632、730 条，判-8、裁决 87。submitInternalPayDayRule、decideInternalPayDayRule 允许随时提交新版指派规则，由另一名财务审批，最高权限本人发起沿用已有特例。生效日按营业日判断，页面限制最早日期，已过期不能批准。InternalPayDayService 按实际出账日和异议届满日推算到期日。即使异议期为零，到期也须晚于出账，非银行工作日顺延。新规则不批量改已挂账。
+  - 本段为逐笔调整增加 changeInternalPayablePayDay。审批规则与逐笔改期分开，平台侧财务只能在本笔可选日期内调整未结清的普通内部应付，保留付款尝试、异议截止和新旧日期。资金不足顺延另走原操作。在途、已冲正、已结清、押金退还与工资单不适用。核对 InternalPayDayJdbcIntegrationTests、InternalPayablePayDayProdHttpTests、SettlementConfigPage 和 FinanceArApLedgerPage 的测试。
+  - 第 635 条，看-19。InternalPayableExecutionService.initiate 登记付款时核对换账户审批编号及使用记录。审批只供一次付款使用，重新换账户须重新审批，原请求幂等重放不重复使用。核对 InternalPayableExecutionJdbcIntegrationTests、FinanceInternalPayablePanel。
+  - 第 636 条，裁决 92⑨、追-54、追-161、追-181。FinanceBarReceivableLedgerService、SettlementPostingService 和 FinanceVoucherService 分别对赠饮、通票分账和内部价券原单排期。商户内部价券按实际核销营业月归账，外部合作方券沿用对外应付。InternalPriceRetroPosting 与 RetroLedger 对内部价追溯补退和冲回按 retro_adjustment 固化付款时点，商户可核对原单和差额。核对 InternalPriceRetroPosting395Tests、RetroCrossCategory395Tests、AmusementVoucherInvoiceItemsJdbcTests 与 PartnerVoucherRedemptionImportJdbcIntegrationTests。
+  - 第 636 条后续确认。通票分账、赠饮及扣回共用通票分账的出账日，各项付账顺位可分别指定。同店同账期保留首笔已固化的出账时点，迟到过账不倒签可见时刻，旧账不回写。MerchantSettlementStatementNoticeJob 按店和账期合并通知，合计应付与扣回分别列明，只有扣回也通知，已发不重发。追溯执行通知仍单独处理。核对 MerchantSettlementStatementNoticeJobTests。
+  - 第 726 条仅复核。createTurnoverRentRule 要求填写起日。JdbcSettlementConfigWriteRepository.activateSingleRowDraft 保留首次填写起日，已有正式版本的同合同同商户变更按实际批准月份的次月首日生效。ContractWorkbenchPage 已有提示，未更改生效算法。
+- 第 633、634 条。操作员确认“记了账就能看到”，汇总出的是结算单。签约只登记整期合同计划、逐月生成费用明细，商户可查整期计划与入账记录。汇总出账时按规则确定付款日。V873 配置按项目生效的商户费用、营业额抽成规则和出账日上下限，V874 保留合同计划和实际挂账的明确区分。MerchantFeeStatementService 分开计划、明细、已出综合账单及未读提醒。原应收与跨期冲正按同一套日期规则排期，未到出账日不得算作逾期。
+- 18EA 合并前变基（2026-12-21）：本段自 1ccb95431 变基到 origin/main 34b41308；合并时 OpenAPI 共 1486 个操作（主干 1485）、info.version V1.55、决策台账 V1.89，Flyway 最新 V874（共 675 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

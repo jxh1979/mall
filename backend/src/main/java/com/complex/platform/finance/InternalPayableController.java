@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -40,6 +40,13 @@ public class InternalPayableController {
             @PathVariable("attempt_id") String attemptId, @RequestBody InternalPayableExecutionService.FailureRequest request) {
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.fail(id, attemptId, request));
+    }
+
+    @PostMapping("/api/v1/finance/internal-payables/{ar_ap_item_id}/pay-day")
+    public ApiResponse<InternalPayableExecutionService.Execution> changePayDay(@PathVariable("ar_ap_item_id") String id,
+            @RequestBody InternalPayableExecutionService.PayDayRequest request) {
+        requireIdempotencyKey(request == null ? null : request.idempotencyKey());
+        return ApiResponse.ok(service.changePayDay(id, request));
     }
 
     @PostMapping("/api/v1/finance/internal-payables/{ar_ap_item_id}/funds-insufficient")

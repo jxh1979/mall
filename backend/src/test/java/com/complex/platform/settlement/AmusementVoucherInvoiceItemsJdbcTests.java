@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -255,6 +255,15 @@ class AmusementVoucherInvoiceItemsJdbcTests {
         importRedemption(operator, external, at(2026, 6, 20, 15));
         for (String code : List.of(combo, amusementOnly, external)) {
             String item = jdbc.queryForObject("SELECT ar_ap_item_id FROM partner_voucher_redemptions WHERE entitlement_code = ?", String.class, code);
+            List<LocalDate> periods = jdbc.queryForList("""
+                    SELECT billing_period_start FROM internal_payable_schedules
+                     WHERE ar_ap_item_id=? AND route='partner_voucher' AND scheduled_due_date>=objection_deadline
+                    """, LocalDate.class, item);
+            if (external.equals(code)) {
+                assertThat(periods).isEmpty();
+            } else {
+                assertThat(periods).containsExactly(JUNE);
+            }
             pay(fin, item, jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE id = ?", Long.class, item));
         }
 

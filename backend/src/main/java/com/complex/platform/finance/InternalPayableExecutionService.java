@@ -1,15 +1,17 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.settlement.InternalPayDayService;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,7 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>已有冲正/重述行回指的原行（V344 红冲范式）不再是有效款项：执行状态 reversed，不得再发起付款、登记失败或顺延
  *       （409 AR_AP_ITEM_REVERSED，与登记收付款 {@link FinanceService#settleArApItem} 同码）。</li>
  * </ul>
- * 只作用于有付款时点固化（internal_payable_schedules）的普通内部结算往来；工资与暂缓的拨付（CG 第 18 条）不在此列。
+ * 只作用于有付款时点固化（internal_payable_schedules）的普通内部结算往来；包括派驻提成及酒吧报酬跨主体拨付，不包括员工个人工资。
  * 第十八批 AV 段 310-R1、310-R2（ENUM:252「押金退还支付不受三个付账日与账单异议期约束」「押金退还付款状态按「内部应付执行状态」条执行」）：
  * 退租押金退还应付（source_type=deposit_refund，没有付款时点固化行）同样查看执行状态、登记已发起与明确失败、在商户专区可见并可审批更换
  * 收款账户；不判异议期而判到期日（不早于等待期届满或算账完成之日，同 DEPOSIT_REFUND_NOT_DUE），预计重付日只须不早于今天，不适用资金不足顺延。
@@ -49,6 +51,9 @@ public class InternalPayableExecutionService {
     }
 
     public record FailureRequest(String idempotencyKey, String failureReason, LocalDate expectedRepayDate) {
+    }
+
+    public record PayDayRequest(String idempotencyKey, LocalDate designatedPayDay) {
     }
 
     public record FundsInsufficientRequest(String idempotencyKey, String note) {
@@ -77,7 +82,7 @@ public class InternalPayableExecutionService {
     public record Execution(String arApItemId, String direction, String sourceType, String displayLabel, String counterpartyId,
                             String projectId,
                             long amountCent, long unpaidAmountCent, Instant visibleAt, LocalDate objectionDeadline,
-                            LocalDate designatedPayDay, LocalDate dueDate, String executionStatus, boolean inTransit,
+                            LocalDate designatedPayDay, LocalDate dueDate, int[] configuredPayDays, String executionStatus, boolean inTransit,
                             String failureReason, LocalDate expectedRepayDate, List<Attempt> attempts,
                             List<Map<String, Object>> postponements, List<AccountChange> accountChanges) {
     }
@@ -90,18 +95,20 @@ public class InternalPayableExecutionService {
     private final FinanceRepository repository;
     private final FinanceService finance;
     private final WorkingDayCalendar calendar;
+    private final BusinessDayResolver businessDays;
     private final IdempotencyService idem;
     private final AuditEventService audit;
     private final PaymentConfirmationService paymentConfirmations;
 
     public InternalPayableExecutionService(JdbcTemplate jdbc, AuthorizationService auth, FinanceRepository repository,
                                            FinanceService finance, WorkingDayCalendar calendar, IdempotencyService idem,
-                                           AuditEventService audit, PaymentConfirmationService paymentConfirmations) {
+                                           AuditEventService audit, PaymentConfirmationService paymentConfirmations, BusinessDayResolver businessDays) {
         this.jdbc = jdbc;
         this.auth = auth;
         this.repository = repository;
         this.finance = finance;
         this.calendar = calendar;
+        this.businessDays = businessDays;
         this.idem = idem;
         this.audit = audit;
         this.paymentConfirmations = paymentConfirmations;
@@ -111,7 +118,7 @@ public class InternalPayableExecutionService {
         ArApItemRecord item = item(arApItemId, false);
         finance.requireArApScope(item, VIEW);
         com.complex.platform.access.AuditDataWindow.requireCovers(item.createdAt()); // 第十八批 BX 段 372-R4：外审数据时段按台账挂账时间
-        return view(item, schedule(item));
+        return view(item, schedule(item), auth.currentActor().merchantId() == null);
     }
 
     @Transactional
@@ -145,6 +152,12 @@ public class InternalPayableExecutionService {
                         "SELECT count(*) FROM internal_payable_account_changes WHERE id=? AND ar_ap_item_id=?",
                         Integer.class, change, item.id()) == 0) {
                     throw ApiException.conflict("ACCOUNT_CHANGE_NOT_APPROVED", "更换收款账户须经收款方所属公司财务负责人审批");
+                }
+                // 看-19：在应付行锁内按已登记的付款次数判断，退汇也不恢复换账户审批。相同请求由幂等入口重放。
+                if (change != null && Boolean.TRUE.equals(jdbc.queryForObject(
+                        "SELECT EXISTS (SELECT 1 FROM internal_payable_payment_attempts WHERE ar_ap_item_id=? AND account_change_id=?)",
+                        Boolean.class, item.id(), change))) {
+                    throw ApiException.conflict("ACCOUNT_CHANGE_ALREADY_USED", "该换账户审批已用于付款，请原路重付或重新申请换账户");
                 }
                 String id = "ippa_" + UUID.randomUUID().toString().replace("-", "");
                 int no = jdbc.queryForObject("SELECT count(*)+1 FROM internal_payable_payment_attempts WHERE ar_ap_item_id=?",
@@ -205,6 +218,55 @@ public class InternalPayableExecutionService {
         }
     }
 
+    /** 判-8②：逐笔改期只处理已挂未付的普通应付，不改规则版本、异议期、实际收付和资金不足顺延记录。 */
+    @Transactional
+    public Execution changePayDay(String arApItemId, PayDayRequest request) {
+        String key = request == null ? null : request.idempotencyKey();
+        try {
+            auth.requirePermission(PAY);
+            auth.requirePlatformScope();
+            finance.requireArApScope(item(arApItemId, false), PAY);
+            PayDayRequest r = requireRequest(request);
+            return idem.execute("changeInternalPayablePayDay:" + arApItemId, key, r, () -> {
+                ArApItemRecord item = payable(arApItemId);
+                Schedule s = schedule(item);
+                if (s.payDays() == null) {
+                    throw ApiException.conflict("INTERNAL_PAYABLE_NOT_SCHEDULED", "押金退还不适用普通内部应付改期");
+                }
+                Attempt last = latest(item.id()).orElse(null);
+                if (last != null && "initiated".equals(last.status())) {
+                    throw ApiException.conflict("PAYMENT_IN_TRANSIT", "该笔付款已在途，不能改期");
+                }
+                LocalDate chosen = r.designatedPayDay();
+                if (chosen == null || chosen.isBefore(businessDays.businessDate(null, null, Instant.now()))
+                        || java.util.Arrays.stream(s.payDays()).noneMatch(d -> d == chosen.getDayOfMonth())) {
+                    throw ApiException.badRequest("VALIDATION_FAILED", "请选择本笔配置的付账日，且不能早于当前营业日");
+                }
+                LocalDate visible = s.visibleAt().atZone(LocalZone.ID).toLocalDate();
+                if (!chosen.isAfter(visible)) {
+                    throw ApiException.badRequest("VALIDATION_FAILED", "指定付账日须晚于实际出账日 " + visible);
+                }
+                LocalDate earliest = InternalPayDayService.earliestPaymentDate(visible, s.objectionDeadline());
+                LocalDate eligible = chosen.isBefore(earliest)
+                        ? InternalPayDayService.firstPayDayOnOrAfter(s.payDays(), earliest) : chosen;
+                LocalDate due = calendar.bankDayOnOrAfter(eligible);
+                if (last != null && "failed".equals(last.status()) && due.isAfter(last.expectedRepayDate())) {
+                    throw ApiException.conflict("REPAY_AFTER_NEXT_PAY_DAY", "改期不能晚于已登记的预计重付日");
+                }
+                jdbc.update("UPDATE internal_payable_schedules SET designated_pay_day=?,scheduled_due_date=? WHERE ar_ap_item_id=?",
+                        chosen, due, item.id());
+                jdbc.update("UPDATE ar_ap_items SET due_date=?,updated_at=now() WHERE id=?", due, item.id());
+                audit.recordSuccess("finance.internal_payment.pay_day_changed", PAY, "ar_ap_item", item.id(), null, key,
+                        Map.of("previous_designated_pay_day", s.designatedPayDay().toString(), "designated_pay_day", chosen.toString(),
+                                "previous_due_date", item.dueDate().toString(), "due_date", due.toString()));
+                return view(repository.findArApItemById(item.id()).orElseThrow(), schedule(item), true);
+            }, Execution.class);
+        } catch (RuntimeException exception) {
+            audit.recordFailure("finance.internal_payment.pay_day_change_failed", PAY, "ar_ap_item", arApItemId, null, key, code(exception));
+            throw exception;
+        }
+    }
+
     /** 顺延三：账上资金不足的，该笔付款顺延至下一个付账日；不另行通知收款方。 */
     @Transactional
     public Execution fundsInsufficient(String arApItemId, FundsInsufficientRequest request) {
@@ -232,7 +294,7 @@ public class InternalPayableExecutionService {
                 jdbc.update("UPDATE ar_ap_items SET due_date=?,updated_at=now() WHERE id=?", next, item.id());
                 audit.recordSuccess("finance.internal_payment.postponed", PAY, "ar_ap_item", item.id(), null, key,
                         Map.of("previous_due_date", item.dueDate().toString(), "due_date", next.toString()));
-                return view(repository.findArApItemById(item.id()).orElseThrow(), s);
+                return view(repository.findArApItemById(item.id()).orElseThrow(), s, auth.currentActor().merchantId() == null);
             }, Execution.class);
         } catch (RuntimeException exception) {
             audit.recordFailure("finance.internal_payment.postpone_failed", PAY, "ar_ap_item", arApItemId, null, key, code(exception));
@@ -287,7 +349,7 @@ public class InternalPayableExecutionService {
                          ORDER BY visible_at DESC, ar_ap_item_id
                         """, merchant, merchant).stream()
                 .map(row -> repository.findArApItemById((String) row.get("ar_ap_item_id")).orElseThrow())
-                .map(item -> view(item, schedule(item)))
+                .map(item -> view(item, schedule(item), false))
                 .toList();
         // 第 92 条（BSM:1597 首页未读账单提醒）：列出的就是商户看过的，按商户记已读，首次已读时间不改。
         jdbc.batchUpdate("INSERT INTO merchant_bill_reads (merchant_id, bill_kind, bill_id) VALUES (?, 'ar_ap_item', ?) ON CONFLICT DO NOTHING",
@@ -347,7 +409,7 @@ public class InternalPayableExecutionService {
                 .orElseThrow(() -> ApiException.conflict("INTERNAL_PAYABLE_NOT_SCHEDULED", "该款项不是按付账日执行的普通内部结算往来"));
     }
 
-    private Execution view(ArApItemRecord item, Schedule s) {
+    private Execution view(ArApItemRecord item, Schedule s, boolean includePayDays) {
         List<Attempt> attempts = attempts(item.id());
         Attempt last = attempts.isEmpty() ? null : attempts.getLast();
         boolean failed = last != null && "failed".equals(last.status());
@@ -355,7 +417,8 @@ public class InternalPayableExecutionService {
                 : item.unpaidAmountCent() == 0 ? "settled" : failed ? "failed_pending" : "pending";
         return new Execution(item.id(), item.direction(), item.sourceType(), item.displayLabel(), item.counterpartyId(), item.projectId(),
                 item.amountCent(), item.unpaidAmountCent(), s.visibleAt(), s.objectionDeadline(), s.designatedPayDay(),
-                item.dueDate(), status, last != null && "initiated".equals(last.status()),
+                item.dueDate(), includePayDays && "payable".equals(item.direction()) ? s.payDays() : null, status,
+                last != null && "initiated".equals(last.status()),
                 failed ? last.failureReason() : null, failed ? last.expectedRepayDate() : null, attempts,
                 jdbc.queryForList("""
                         SELECT reason_code, previous_due_date, due_date, recorded_at FROM internal_payable_postponements

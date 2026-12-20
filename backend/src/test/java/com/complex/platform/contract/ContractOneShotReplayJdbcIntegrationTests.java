@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -168,6 +168,7 @@ class ContractOneShotReplayJdbcIntegrationTests {
     /** 一期全费目挂账：修复前第二次返回空列表、不带已完成标记。 */
     @Test
     void periodBillsResentReturnTheFirstResult() throws Exception {
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, projectId);
         String contract = effective("pb");
         String url = "/api/v1/contracts/" + contract + "/period-bills";
         String body = "{\"idempotency_key\":\"" + key("pb") + "\",\"period\":\"2026-08\"}";

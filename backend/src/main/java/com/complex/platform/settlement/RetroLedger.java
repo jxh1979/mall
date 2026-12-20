@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.Hashing;
 import com.complex.platform.finance.ArApItemRecord;
@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>沿用原来那类来源（正额取补的那类、负额取退的那类，由调用方给）；补一条、退一条，绝不净额（追-52）；会计月一律执行月（追-47、追-46、已-5）；
  * 到期日走一条可配规则「追溯补退」retro_adjustment（追-54 所选 A「付账日另给一条可配的规则」，补付、追收、冲回共用），给了到期日的照用、不固化
- * （卡座提成下一个付账日，已-10；送酒、券照原单，追-161）；款项中文名 display_label（追-64）；商户要退的另挂应收（追-53），不判准入与商户状态（追-56）。
+ * （卡座提成下一个付账日，已-10）；款项中文名 display_label（追-64）；商户要退的另挂应收（追-53），不判准入与商户状态（追-56）。
  * 预览不推付账日、不写付款时点固化行、到期日写空（预览本来就回滚）。冲回另记一行、方向取反、记冲回当月（追-55）。
  */
 @Component

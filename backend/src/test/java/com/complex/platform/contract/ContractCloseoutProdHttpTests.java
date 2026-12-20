@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,6 +55,7 @@ class ContractCloseoutProdHttpTests {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ContractFeePlans feePlans;
     @Autowired private DividendRepository dividends;
     @Autowired private FinanceRepository financeRepository;
     private ContractProdFlowFixture flow;
@@ -68,6 +69,17 @@ class ContractCloseoutProdHttpTests {
         contract = flow.draft(day.withDayOfMonth(1), day.plusMonths(2), flow.shop("a", 65));
         flow.approveAll(flow.submit(contract));
         flow.activate(contract);
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, flow.project);
+        issueMonthlyRent(day);
+    }
+
+    // 激活只排计划。退租要求截至退租月齐单，合同到期则还须按月出完剩余两期。
+    private void issueMonthlyRent(LocalDate month) {
+        LocalDate statement = month.withDayOfMonth(3).plusMonths(1);
+        feePlans.issueDue(statement.atTime(18, 0).atZone(com.complex.platform.common.LocalZone.ID).toInstant());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM contract_rent_bills WHERE contract_id=? AND period=?"
+                + " AND fee_type='rent' AND voided_at IS NULL AND ar_ap_item_id IS NOT NULL",
+                Integer.class, contract, java.time.YearMonth.from(month).toString())).isOne();
     }
 
     private void withPlan() {
@@ -141,6 +153,15 @@ class ContractCloseoutProdHttpTests {
         assertThat(countCloseouts()).isZero();
         contract = other;
         request("move_out");
+        String pending = jdbc.queryForObject("SELECT id FROM contract_settlements WHERE contract_id=? AND status='pending_settlement'",
+                String.class, contract);
+        var beforeIssue = mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/contracts/settlements/" + pending + "/documents-check")
+                .with(flow.drafter).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("idempotency_key", flow.key("plan-only"))))).andReturn().getResponse();
+        assertThat(beforeIssue.getStatus()).isEqualTo(409);
+        assertThat(beforeIssue.getContentAsString(StandardCharsets.UTF_8)).contains("CONTRACT_SETTLEMENT_DOCUMENTS_INCOMPLETE");
+        assertThat(countCloseouts()).isZero();
+        issueMonthlyRent(day);
         checkDocuments();
         assertThat(countCloseouts()).isOne();
     }
@@ -160,6 +181,8 @@ class ContractCloseoutProdHttpTests {
 
     @Test
     void expiryOpensOnceAtEndOfLeaseAndChecksClosureBeforePosting() throws Exception {
+        issueMonthlyRent(day.plusMonths(1));
+        issueMonthlyRent(day.plusMonths(2));
         withPlan();
         var settlement = flow.post(flow.drafter, "/api/v1/contracts/" + contract + "/settle", Map.of(
                 "trigger_type", "expiry", "idempotency_key", flow.key("expiry"), "final_approver_id", flow.gm,
@@ -191,6 +214,8 @@ class ContractCloseoutProdHttpTests {
 
     @Test
     void rejectedExpiryVoidsOnlyItsUnsubmittedAutomaticCloseout() throws Exception {
+        issueMonthlyRent(day.plusMonths(1));
+        issueMonthlyRent(day.plusMonths(2));
         withPlan();
         var settlement = flow.post(flow.drafter, "/api/v1/contracts/" + contract + "/settle", Map.of(
                 "trigger_type", "expiry", "idempotency_key", flow.key("expiry"), "final_approver_id", flow.gm,

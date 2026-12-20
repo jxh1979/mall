@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -91,6 +91,7 @@ class BarPlatformTurnoverRentJdbcTests {
     void seed() throws Exception {
         admission = new com.complex.platform.support.AdmissionReviewFixture(jdbc);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','抽成酒吧综合体','active',now(),now())", project);
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, project);
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at) VALUES(?,'抽成酒吧','bar','active',?,now(),now())",
                 bar, project);
         jdbc.update("INSERT INTO spaces (id, project_id, space_name, space_type, status, created_at, updated_at)"

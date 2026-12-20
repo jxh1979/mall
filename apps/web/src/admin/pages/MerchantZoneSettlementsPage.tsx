@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -139,6 +139,8 @@ function focusTitle(subset: KpiFocus["subset"]): string {
 const PAYEE_PERMS = ["merchant.portal.payee_account.approve"];
 const TICKET_ROUTE_LABELS: Record<string, string> = {
   ticket_distribution: "通票分账应付",
+  pass_drink_settlement: "通票送酒",
+  partner_voucher: "内部价券结算",
   ticket_distribution_recovery: "通票分账追收",
   platform_incentive_subsidy: "平台激励补贴",
   single_bar_service_fee: "单店门票综合服务费",

@@ -1,4 +1,4 @@
-// 文件版本：V0.46
+// 文件版本：V0.47
 export type AdminUser = {
   id: string;
   username: string;
@@ -1035,6 +1035,8 @@ export type MerchantZoneBillLineRow = {
 
 // 18E 第 21 条（BSM:1323）：商户专区费用总表与当期（计费自然月）综合账单；amountCent 为空＝该名目没有出账路径（本期未出账）。
 export type MerchantFeeStatement = {
+  contractPlans?: { contractId: string; period: string; feeName: string; amountCent: number; billed: boolean }[];
+  entries?: { id: string; feeName: string; amountCent: number; issued: boolean; statementDate?: string | null; objectionDeadline?: string | null; dueDate?: string | null }[];
   month?: string;
   merchantId?: string;
   merchantName?: string;

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,6 +48,7 @@ class ContractJdbcIntegrationTests {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired private ContractFeePlans feePlans;
 
     @Autowired
     private ContractExpiryJob expiryJob;
@@ -715,6 +716,11 @@ class ContractJdbcIntegrationTests {
                 .containsExactly(projectB);
         assertThat(jdbcTemplate.queryForList("SELECT project_id FROM contract_rent_bills WHERE contract_id = ?", String.class, contractId))
                 .hasSize(3).containsOnly(projectB);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM contract_fee_plans WHERE contract_id=? AND ar_ap_item_id IS NULL",
+                Integer.class, contractId)).isEqualTo(3);
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbcTemplate, projectB);
+        com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbcTemplate, LocalDate.of(2098, 4, 1), LocalDate.of(2098, 7, 31));
+        feePlans.issueDue(Instant.parse("2098-04-03T10:00:00Z"));
         assertThat(jdbcTemplate.queryForList("""
                 SELECT a.project_id FROM contract_rent_bills b JOIN ar_ap_items a ON a.id = b.ar_ap_item_id
                  WHERE b.contract_id = ? AND a.source_type = 'contract_rent'""", String.class, contractId))
@@ -726,6 +732,8 @@ class ContractJdbcIntegrationTests {
     void turnoverRentReceivableCarriesContractProject() throws Exception {
         String s = UUID.randomUUID().toString().substring(0, 8);
         String projectB = "f80_prj_t_" + s;
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbcTemplate, projectB);
+        com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbcTemplate, LocalDate.of(2098, 2, 1), LocalDate.of(2098, 7, 31));
         String contractId = "f80_ctr_t_" + s;
         String merchantId = "f80_mch_t_" + s;
         String ruleId = "f80_rule_" + s;
@@ -789,6 +797,8 @@ class ContractJdbcIntegrationTests {
     void higherOfContractRentIsNotPrebilledAndPeriodBillTakesTheHigherOfTurnover() throws Exception {
         String s = UUID.randomUUID().toString().substring(0, 8);
         String project = "r5_prj_" + s;
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbcTemplate, project);
+        com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbcTemplate, LocalDate.of(2098, 2, 1), LocalDate.of(2098, 7, 31));
         String space = "r5_sp_" + s;
         String merchant = "r5_mch_" + s;
         String contractId = "r5_ctr_" + s;
@@ -848,6 +858,8 @@ class ContractJdbcIntegrationTests {
     void expiredHigherOfContractStillBillsItsExpiryMonthSoExpirySettlementDocumentsComplete() throws Exception {
         String s = UUID.randomUUID().toString().substring(0, 8);
         String project = "r5x_prj_" + s;
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbcTemplate, project);
+        com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbcTemplate, LocalDate.of(2098, 2, 1), LocalDate.of(2098, 7, 31));
         String space = "r5x_sp_" + s;
         String merchant = "r5x_mch_" + s;
         String contractId = "r5x_ctr_" + s;

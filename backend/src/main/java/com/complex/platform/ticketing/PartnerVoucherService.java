@@ -1,10 +1,12 @@
 package com.complex.platform.ticketing;
 
+// 文件版本：V0.01
+
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotentReplayContext;
 import com.complex.platform.evidence.AuditEventService;
-import com.complex.platform.finance.FinanceService;
+import com.complex.platform.finance.FinanceVoucherService;
 import com.complex.platform.ticketing.dto.PartnerVoucherConfigRequest;
 import com.complex.platform.ticketing.dto.PartnerVoucherRedemptionImportRequest;
 import java.time.Instant;
@@ -32,7 +34,7 @@ public class PartnerVoucherService {
 
     private final TicketingRepository repository;
     // finance 结算端口(构造注入·@Lazy 防环;为 null=兼容测试不结算)。
-    private final FinanceService settlementPort;
+    private final FinanceVoucherService settlementPort;
     private final AuthorizationService authorization;
     private final AuditEventService audit;
     private final JdbcTemplate jdbc;
@@ -40,7 +42,7 @@ public class PartnerVoucherService {
     private final TicketTypeWriteScope writeScope;
 
     @Autowired
-    public PartnerVoucherService(TicketingRepository repository, @Lazy FinanceService settlementPort,
+    public PartnerVoucherService(TicketingRepository repository, @Lazy FinanceVoucherService settlementPort,
             AuthorizationService authorization, AuditEventService audit, JdbcTemplate jdbc,
             TicketTypeWriteScope writeScope) {
         this.repository = repository;
@@ -133,7 +135,9 @@ public class PartnerVoucherService {
         // 内部价采购券:核销即按内部结算价给第三方挂应付。免费营销券不结算。
         if ("internal_purchased".equals(config.settlementMode()) && settlementPort != null && config.internalPriceCent() != null) {
             settlementAmount = config.internalPriceCent();
-            arApItemId = settlementPort.createPartnerVoucherPayable(config.partnerId(), settlementAmount, redemptionId);
+            arApItemId = "merchant".equals(config.partnerKind())
+                    ? settlementPort.createPartnerVoucherPayable(config.partnerId(), settlementAmount, redemptionId, redeemedAt)
+                    : settlementPort.createExternalPartnerVoucherPayable(config.partnerId(), settlementAmount, redemptionId);
         }
         String source = trimToNull(actual.source());
         return imported(repository.savePartnerVoucherRedemption(new PartnerVoucherRedemptionRecord(

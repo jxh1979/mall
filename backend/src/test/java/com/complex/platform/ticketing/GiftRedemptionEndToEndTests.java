@@ -1,5 +1,7 @@
 package com.complex.platform.ticketing;
 
+// 文件版本：V0.01
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.complex.platform.bar.BarGiftRedemptionRecord;
@@ -59,6 +61,7 @@ class GiftRedemptionEndToEndTests {
 
     @BeforeEach
     void authenticate() {
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbcTemplate);
         // 生产中核销/冲正必有已认证主体；P0-2 后在线核销主链会按调用者商户范围校验归属。
         // E2E 默认以平台管理员上下文驱动（scope 为空=放行），契合真实调用形态；跨商户用例内部另行覆盖。
         com.complex.platform.support.TestSecurityActors.asPlatformAdmin();

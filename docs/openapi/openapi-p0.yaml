@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.54
+  version: V1.55
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -5714,8 +5714,7 @@ paths:
         - finance
       operationId: getInternalPayableExecution
       summary: 查普通内部结算往来的付款时点与执行状态
-      description: ENUM L253 内部应付执行状态：pending=待付(含银行在途 in_transit=true)、failed_pending=付款失败待处理(注明 failure_reason 与
-        expected_repay_date)、settled=已结清、reversed=已冲正(原行已有冲正/重述行回指，不再是有效款项)；同时返回可查看时刻、异议截止、财务指定付账日、当前到期日、逐次付款与顺延记录。按项目范围与商户交集。 18E（20-R3）：商户账号只按商户过滤，看得到各经营项目里本商户的数据（写入口仍只到本人项目）。第十八批 AV 段 310-R1（ENUM:252「押金退还支付不受三个付账日与账单异议期约束」）：退租押金退还应付（source_type=deposit_refund）同样可查；它没有付款时点固化，可查看时刻 visible_at＝挂账时刻，异议截止 objection_deadline 与财务指定付账日 designated_pay_day 为空。第十八批 AZ 段第 358 条 358-R1（BSM:1683「处理路径为原路重付，或更换收款账户后重付」「每笔应付的实际到账结果回写该笔应付并可逐笔追溯」）：data 另返回 account_changes——该款项已审批的换账户单，按 approved_at 升序，每项 id（换账户单编号）、failed_attempt_id（对应失败的付款尝试）、new_account_ref（新收款账户引用）、reason、approved_at（审批时刻，date-time）；没有为空数组。换新账户重付时 initiateInternalPayment 的 account_change_id 取其 id。第十八批 DH 段第 395 条 E1-R14（追-64）：data 另返回 display_label（string，可空）＝款项中文名（追溯补付、追收、冲回行有，如「通票分账（支付通路费追溯补付）」），其余为空。第十八批 BX 段第 372 条 372-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只能看时段内发生的台账，发生时间取台账挂账时间 created_at；时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在台账项目与商户范围判定之后判（跨项目、跨商户的仍先报 CROSS_PROJECT_FORBIDDEN、CROSS_MERCHANT_FORBIDDEN）。
+      description: "ENUM L253 内部应付执行状态：pending=待付(含银行在途 in_transit=true)、failed_pending=付款失败待处理(注明 failure_reason 与 expected_repay_date)、settled=已结清、reversed=已冲正(原行已有冲正/重述行回指，不再是有效款项)；同时返回可查看时刻、异议截止、财务指定付账日、当前到期日、逐次付款与顺延记录。按项目范围与商户交集。 18E（20-R3）：商户账号只按商户过滤，看得到各经营项目里本商户的数据（写入口仍只到本人项目）。第十八批 AV 段 310-R1（ENUM:252「押金退还支付不受三个付账日与账单异议期约束」）：退租押金退还应付（source_type=deposit_refund）同样可查；它没有付款时点固化，可查看时刻 visible_at＝挂账时刻，异议截止 objection_deadline 与财务指定付账日 designated_pay_day 为空。第十八批 AZ 段第 358 条 358-R1（BSM:1683「处理路径为原路重付，或更换收款账户后重付」「每笔应付的实际到账结果回写该笔应付并可逐笔追溯」）：data 另返回 account_changes——该款项已审批的换账户单，按 approved_at 升序，每项 id（换账户单编号）、failed_attempt_id（对应失败的付款尝试）、new_account_ref（新收款账户引用）、reason、approved_at（审批时刻，date-time）；没有为空数组。换新账户重付时 initiateInternalPayment 的 account_change_id 取其 id。第十八批 DH 段第 395 条 E1-R14（追-64）：data 另返回 display_label（string，可空）＝款项中文名（追溯补付、追收、冲回行有，如「通票分账（支付通路费追溯补付）」），其余为空。第十八批 BX 段第 372 条 372-R4（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：外部审计账号划定了数据时段的（见 setAuditDataWindow），只能看时段内发生的台账，发生时间取台账挂账时间 created_at；时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在台账项目与商户范围判定之后判（跨项目、跨商户的仍先报 CROSS_PROJECT_FORBIDDEN、CROSS_MERCHANT_FORBIDDEN）。 平台侧财务查看有排期的应付时，configured_pay_days 返回本笔原规则中的三个付账日，按日号升序列示。退租押金退还、应收和商户侧不提供该选择列表。"
       x-failure-codes:
         - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: finance.ar_ap.view
@@ -5749,7 +5748,7 @@ paths:
         - finance
       operationId: initiateInternalPayment
       summary: 登记内部应付已发起付款(银行在途)
-      description: BSM L1683：异议期未届满不进入付款 409 OBJECTION_PERIOD_NOT_EXPIRED；已发起未确认到账且未收到失败结果属在途，再发起 409 PAYMENT_IN_TRANSIT；换账户重付须引用收款方财务负责人已审批的 account_change_id(否则 409 ACCOUNT_CHANGE_NOT_APPROVED)；原行已有冲正/重述行回指 409 AR_AP_ITEM_REVERSED(与登记收付款同码)。到账仍走登记收付款，成功才结清。第十八批 AM 段第 241 条 241-R1（BSM:1803；第十八批裁决 55「所有应付都先走付款确认」）：发起付款前该应付须已有通过的付款确认（发起见 createArApPaymentConfirmation），否则 409 PAYMENT_CONFIRMATION_REQUIRED（在途判断之后判）；登记明确失败、资金不足顺延不是出款，不判；失败后原路重付仍用同一张已通过的确认，不必重新审批。第十八批 AV 段 310-R1（ENUM:252「押金退还支付不受三个付账日与账单异议期约束」）：退租押金退还应付（source_type=deposit_refund）不判异议期，所在地今天早于其到期日（等待期届满或退租结算算账完成之日）409 DEPOSIT_REFUND_NOT_DUE（与 createArApPayment 同码）；在途、付款确认、换账户照旧。第十八批 AZ 段第 358 条 358-R1（BSM:1683「处理路径为原路重付，或更换收款账户后重付」「每笔应付的实际到账结果回写该笔应付并可逐笔追溯」）：account_change_id 取自 getInternalPayableExecution（或商户专区 listMerchantPortalTicketSettlements）返回的 account_changes[].id；不带即原路重付。
+      description: "BSM L1683：异议期未届满不进入付款 409 OBJECTION_PERIOD_NOT_EXPIRED；已发起未确认到账且未收到失败结果属在途，再发起 409 PAYMENT_IN_TRANSIT；换账户重付须引用收款方财务负责人已审批的 account_change_id(否则 409 ACCOUNT_CHANGE_NOT_APPROVED)；原行已有冲正/重述行回指 409 AR_AP_ITEM_REVERSED(与登记收付款同码)。到账仍走登记收付款，成功才结清。第十八批 AM 段第 241 条 241-R1（BSM:1803；第十八批裁决 55「所有应付都先走付款确认」）：发起付款前该应付须已有通过的付款确认（发起见 createArApPaymentConfirmation），否则 409 PAYMENT_CONFIRMATION_REQUIRED（在途判断之后判）；登记明确失败、资金不足顺延不是出款，不判；失败后原路重付仍用同一张已通过的确认，不必重新审批。第十八批 AV 段 310-R1（ENUM:252「押金退还支付不受三个付账日与账单异议期约束」）：退租押金退还应付（source_type=deposit_refund）不判异议期，所在地今天早于其到期日（等待期届满或退租结算算账完成之日）409 DEPOSIT_REFUND_NOT_DUE（与 createArApPayment 同码）；在途、付款确认、换账户照旧。第十八批 AZ 段第 358 条 358-R1（BSM:1683「处理路径为原路重付，或更换收款账户后重付」「每笔应付的实际到账结果回写该笔应付并可逐笔追溯」）：account_change_id 取自 getInternalPayableExecution（或商户专区 listMerchantPortalTicketSettlements）返回的 account_changes[].id；不带即原路重付。 同一换账户审批只允许发起一次付款。再次付款要改账户需重新审批，重复使用已用审批编号返回 409 ACCOUNT_CHANGE_ALREADY_USED。原请求幂等重放不新建付款尝试。"
       x-permission: finance.payment.register
       x-data-scope: project-merchant
       x-terminal-allowed:
@@ -5865,6 +5864,70 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+  /api/v1/finance/internal-payables/{ar_ap_item_id}/pay-day:
+    post:
+      tags:
+      - finance
+      operationId: changeInternalPayablePayDay
+      summary: 调整单笔尚未付清的普通内部应付的指定付账日
+      description: 第十八批 EA 段第 632 条。持 finance.payment.register 的平台侧财务在本笔所属范围内调整一笔未付清的内部应付，重放前也校验范围。只能选本笔原配置的三个付账日之一，不能早于当前营业日，并须晚于实际出账日。早于异议届满则顺延至不早于届满的付账日，遇非银行工作日再顺延。失败待处理的款项不得晚于已登记的预计重付日。更新本笔指定付账日和当前到期日，保留原配置、异议截止及付款尝试，记录修改前后两个日期。响应 data 同 getInternalPayableExecution。退租押金退还和未排期项目不适用。已结清、已冲正、银行在途、非应付均拒绝。
+      x-permission: finance.payment.register
+      x-data-scope: platform
+      x-terminal-allowed:
+      - web
+      x-idempotency-required: true
+      x-audit-event-success: finance.internal_payment.pay_day_changed
+      x-audit-event-failure: finance.internal_payment.pay_day_change_failed
+      x-auth-context: staff-token
+      parameters:
+      - name: ar_ap_item_id
+        in: path
+        required: true
+        description: 应收应付款项编号
+        schema:
+          type: string
+          maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - idempotency_key
+              - designated_pay_day
+              properties:
+                idempotency_key:
+                  type: string
+                  maxLength: 128
+                  description: 操作幂等键。
+                designated_pay_day:
+                  type: string
+                  format: date
+                  description: 本次选定的付账日期，须在本笔原付账日配置中，晚于出账日且不早于当前营业日。
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+      x-failure-codes:
+      - VALIDATION_FAILED
+      - INTERNAL_PAYABLE_REQUIRED
+      - INTERNAL_PAYABLE_NOT_SCHEDULED
+      - PAYMENT_IN_TRANSIT
+      - AR_AP_ITEM_SETTLED
+      - AR_AP_ITEM_REVERSED
+      - REPAY_AFTER_NEXT_PAY_DAY
+      - WORKING_CALENDAR_MISSING
   /api/v1/finance/internal-payables/{ar_ap_item_id}/funds-insufficient:
     post:
       tags:
@@ -15131,7 +15194,7 @@ paths:
         - ticketing
       operationId: importPartnerVoucherRedemption
       summary: 导入合作方券核销回流
-      description: 第十八批 AE 段第 201 条 201-R2（契约与代码一致，照决策台账 171-R1 先例补登）：接收合作方（餐厅自己的系统）核销后经对账文件回流的一条核销：按券码找到已发权益并扣一次，内部价采购券同时按内部结算价给合作方挂应付（source_type=partner_voucher），免费营销券不结算。同一合作方同一 external_redemption_ref 再次导入直接返回原记录，不重复扣次、不重复挂账。entitlement_code 必填，缺失 400 VALIDATION_FAILED；redeemed_at 不填取当前时间；source 不填记 reconciliation_file。券码没有对应权益 404 ENTITLEMENT_NOT_FOUND；该权益不是合作方券 400 NOT_PARTNER_VOUCHER；剩余次数已用完、权益不在生效中或所属父票不在生效中 409 ENTITLEMENT_USED_UP；挂应付时落账营业日已封账 409 DAY_CLOSE_LOCKED。第十八批 BB 段第 279 条 279-R1（PGM:966「已拍板：所有有过程的业务动作都必须留痕」）：导入人与时间记入操作留痕，成功与按同一外部单号重复导入都记 ticket.partner_voucher_redemption.imported（重复导入 metadata.duplicate=true），失败（含权限、范围、校验与状态冲突）记 ticket.partner_voucher_redemption.import_failed；留痕的幂等键栏记 external_redemption_ref（本接口按合作方加外部核销单号去重，不按 idempotency_key）。第 280 条 280-R1（PGM:528「④看不到别的商户和别的项目的数据」；PGM:659「数据的项目与商户隔离不提供关闭开关，与导出脱敏同例。」）：券码所属订单的项目须在操作人按 verification.execute 可触及的范围内，否则 403 CROSS_PROJECT_FORBIDDEN；订单没有所属项目的只有平台管理员能导入；同一外部单号重放也先判。第十八批 BN 段第 261 条 261-B08-R1（PGM:303、PGM:528⑤）：同一张券同一外部核销单号重复导入或同时提交只认先到的一笔，后到者返回首次记录并带 replayed=true、提示已完成，不重复扣次、不重复挂应付；该单号已登记在同一合作方另一张券上时 409 PARTNER_VOUCHER_REDEMPTION_CONFLICT，不扣次、不挂应付。
+      description: "第十八批 AE 段第 201 条 201-R2（契约与代码一致，照决策台账 171-R1 先例补登）：接收合作方（餐厅自己的系统）核销后经对账文件回流的一条核销：按券码找到已发权益并扣一次，内部价采购券同时按内部结算价给合作方挂应付（source_type=partner_voucher），免费营销券不结算。同一合作方同一 external_redemption_ref 再次导入直接返回原记录，不重复扣次、不重复挂账。entitlement_code 必填，缺失 400 VALIDATION_FAILED；redeemed_at 不填取当前时间；source 不填记 reconciliation_file。券码没有对应权益 404 ENTITLEMENT_NOT_FOUND；该权益不是合作方券 400 NOT_PARTNER_VOUCHER；剩余次数已用完、权益不在生效中或所属父票不在生效中 409 ENTITLEMENT_USED_UP；挂应付时落账营业日已封账 409 DAY_CLOSE_LOCKED。第十八批 BB 段第 279 条 279-R1（PGM:966「已拍板：所有有过程的业务动作都必须留痕」）：导入人与时间记入操作留痕，成功与按同一外部单号重复导入都记 ticket.partner_voucher_redemption.imported（重复导入 metadata.duplicate=true），失败（含权限、范围、校验与状态冲突）记 ticket.partner_voucher_redemption.import_failed；留痕的幂等键栏记 external_redemption_ref（本接口按合作方加外部核销单号去重，不按 idempotency_key）。第 280 条 280-R1（PGM:528「④看不到别的商户和别的项目的数据」；PGM:659「数据的项目与商户隔离不提供关闭开关，与导出脱敏同例。」）：券码所属订单的项目须在操作人按 verification.execute 可触及的范围内，否则 403 CROSS_PROJECT_FORBIDDEN；订单没有所属项目的只有平台管理员能导入；同一外部单号重放也先判。第十八批 BN 段第 261 条 261-B08-R1（PGM:303、PGM:528⑤）：同一张券同一外部核销单号重复导入或同时提交只认先到的一笔，后到者返回首次记录并带 replayed=true、提示已完成，不重复扣次、不重复挂应付；该单号已登记在同一合作方另一张券上时 409 PARTNER_VOUCHER_REDEMPTION_CONFLICT，不扣次、不挂应付。 内部采购券的收款方为商户时，按实际核销时刻所属的本店营业月排期，迟到导入从实际可查看时起算异议。外部合作方券保留原对外应付，免费营销模式不挂内部结算。"
       x-permission: verification.execute
       x-data-scope: project
       x-terminal-allowed:
@@ -17046,6 +17109,7 @@ paths:
       tags:
         - merchant-billing
       operationId: createMerchantBill
+      description: "第十八批 EA 段。关联已有正式排期的应收时，归期和到期日均以原排期为准，不能通过手填绕过。未到出账日或尚未汇总的受管费用返回 409 MERCHANT_FEE_NOT_ISSUED。"
       summary: 创建商户账单
       x-auth-context: staff-token
       x-permission: merchant.billing.manage
@@ -17062,14 +17126,11 @@ paths:
               type: object
               additionalProperties: true
               required:
-                - idempotency_key
-                - merchant_id
-                - ar_ap_item_id
-                - bill_period_start
-                - bill_period_end
-                - due_date
-                - total_amount_cent
-                - lines
+              - idempotency_key
+              - merchant_id
+              - ar_ap_item_id
+              - total_amount_cent
+              - lines
               properties:
                 idempotency_key:
                   type: string
@@ -17086,15 +17147,15 @@ paths:
                 bill_period_start:
                   type: string
                   format: date
-                  description: 账期起。
+                  description: 有正式排期的应收沿用已固化的日期，无排期的历史普通应收仍须填写。
                 bill_period_end:
                   type: string
                   format: date
-                  description: 账期止。
+                  description: 有正式排期的应收沿用已固化的日期，无排期的历史普通应收仍须填写。
                 due_date:
                   type: string
                   format: date
-                  description: 应收到期日。
+                  description: 有正式排期的应收沿用已固化的日期，无排期的历史普通应收仍须填写。
                 total_amount_cent:
                   type: integer
                   description: 账单总额。（单位：分，禁止浮点）
@@ -23864,7 +23925,7 @@ paths:
         - finance
       operationId: billTurnoverRent
       summary: 营业额抽成计费生成应收
-      description: 第十八批 Q 段第 138 条：抽成基数＝该商户本账期回流营业额（只计餐饮、零售的第三方回流，同期退款相抵，跨期退款另挂冲正）；非酒吧商户另计已付讫的券与通票合作方券内部结算价结算金额（partner_voucher 应付的实际付款，按付款时点归期）；另计通票分账专属直付与补偿履约结算（ticket_distribution、compensation_fulfillment 应付的实际付款，按付款时点归期；对应追收应收 ticket_distribution_recovery、compensation_fulfillment_recovery 的实际收回在收回当期相抵；第十八批 X 段第 175 条 175-R1）；另计游乐域内结算（amusement_domain_settlement 应付的实际付款，按付款时点归期；其跨月撤销追收应收的实际收回在收回当期相抵；第十八批 BR 段第 357 条 357-R5，ENUM:257「其通票或券核销划归本商户并已完成结算的部分计入」）；酒吧商户另计平台内成交——整单已确认的商品实收（折后实收，不含券抵扣、服务费与小费分项，按结清时点）＋月结定格的服务费扣留数−已退成的商品分项＋没收的订台定金＋已完成的服务点单全额，各来源按该酒吧营业日窗取数（第 140 条），合计为负按 0 计。服务费尚未月结定格或酒吧收入来源分项未齐时 409 BAR_REVENUE_PENDING，不出账（ENUM:257 账单一次出准、不使用预估数）。 第十八批 U 段第 155 条 155-R1：出账同一事务按酒吧整单逐笔记下该笔在当月累计中所适用的档位费率与本期是否按保底收租（规则保底生效）；所退账单在之前账期结清的商品退款为跨期退款，不进本期抽成基数，原月按保底收租的不冲回，原月按抽成额收租的按原档位费率原额逐笔挂营业额抽成冲正应付（source_type=turnover_rent_reversal，归本期，重出不重挂）；所退原账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED，不出账。 第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」；追-180「补按当月档」）：已结账单退品的退款分项就是该明细商品（只退该明细售价，服务费、小费不动），不再因为没有退款分项而 409 BAR_REVENUE_PENDING；退品被驳回、钱追回的，在追回当期计入——所退账单在本期结清的，并回原单；在之前账期结清的，按本期档位计入本期基数，不按原月快照冲回，也不挂营业额抽成冲正应付；没挂对冲应收的按驳回时点算，挂了的收回之后才算；原退款应付没付、对冲应收也没收的，两边都不计。 第十八批 DQ 段第 621 条 621-R1、621-R2（规矩 15「只影响酒吧抽成基数」；ENUM:257「在退款发生的当期生成冲正，不回改历史月份」）：酒吧商户抽成基数里，综合体通用卡付的款按赠送金逐笔折扣（按消费那一刻卡内赠送金占比）；整单折扣全从商品款减、减到 0 为止，服务费、小费照付员工，折到 0 的单之后再退商品不冲抽成（当初没收）；消费退款只冲回退回卡上那部分的折扣；退品驳回追回按同口径加回；卡关闭（退卡、拉黑或注销、放弃余额）当期按当期档补回此前少算的基数，不回改历史月；持股分红、看板不折。 第十八批 U 段第 155 条 155-R3 起，餐饮、零售第三方回流订单同口径——净额大于 0 的回流订单逐笔记快照；同期回流退款从原订单里减；跨期回流退款按原订单快照逐笔冲正（原月按保底收租的不冲回），原账期未出账同样 409 TURNOVER_RENT_ORIGIN_UNBILLED；查不到本系统原订单的回流退款不计。 第十八批 V 段第 159 条 159-R4（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」）：取数之前判账期内该商户检查单位（酒吧按该店，其他商户按所属综合体；建档前的营业日不计）各营业日的「当日订单与核销记录」「当日退款与冲正记录」是否已标记为最终，有未标齐的 409 TURNOVER_DATA_NOT_FINAL（message「以下营业日数据尚未标记为最终，不能出营业额抽成账单：」后列「yyyy-MM-dd 单位名：类别」，最多 10 行），不出账、不写逐笔快照与冲正应付。 第十八批 DH 段第 395 条 E1P-R8（追-180「补按当月档，退按原月档」；ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回」）：非酒吧商户的券与通票结算付款逐笔记快照；各类追收（通票分账追收、补偿应付已付追收、游乐跨月追收、内部结算价追溯的追收与冲回）的实际收回对得上当初那笔付款的，与退款同口径——原付款在本期的从那笔里减，在之前账期的不进本期基数、按原付款当月快照的档位费率原额逐笔挂营业额抽成冲正应付（原月按保底收租的不冲回），原付款所属账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED（message「退款或追收所属原账期 …」）；对不上原付款的（原单还没付）照旧在收回当期相抵。
+      description: 第十八批 Q 段第 138 条：抽成基数＝该商户本账期回流营业额（只计餐饮、零售的第三方回流，同期退款相抵，跨期退款另挂冲正）；非酒吧商户另计已付讫的券与通票合作方券内部结算价结算金额（partner_voucher 应付的实际付款，按付款时点归期）；另计通票分账专属直付与补偿履约结算（ticket_distribution、compensation_fulfillment 应付的实际付款，按付款时点归期；对应追收应收 ticket_distribution_recovery、compensation_fulfillment_recovery 的实际收回在收回当期相抵；第十八批 X 段第 175 条 175-R1）；另计游乐域内结算（amusement_domain_settlement 应付的实际付款，按付款时点归期；其跨月撤销追收应收的实际收回在收回当期相抵；第十八批 BR 段第 357 条 357-R5，ENUM:257「其通票或券核销划归本商户并已完成结算的部分计入」）；酒吧商户另计平台内成交——整单已确认的商品实收（折后实收，不含券抵扣、服务费与小费分项，按结清时点）＋月结定格的服务费扣留数−已退成的商品分项＋没收的订台定金＋已完成的服务点单全额，各来源按该酒吧营业日窗取数（第 140 条），合计为负按 0 计。服务费尚未月结定格或酒吧收入来源分项未齐时 409 BAR_REVENUE_PENDING，不出账（ENUM:257 账单一次出准、不使用预估数）。 第十八批 U 段第 155 条 155-R1：出账同一事务按酒吧整单逐笔记下该笔在当月累计中所适用的档位费率与本期是否按保底收租（规则保底生效）；所退账单在之前账期结清的商品退款为跨期退款，不进本期抽成基数，原月按保底收租的不冲回，原月按抽成额收租的按原档位费率原额逐笔挂营业额抽成冲正应付（source_type=turnover_rent_reversal，归本期，重出不重挂）；所退原账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED，不出账。 第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」；追-180「补按当月档」）：已结账单退品的退款分项就是该明细商品（只退该明细售价，服务费、小费不动），不再因为没有退款分项而 409 BAR_REVENUE_PENDING；退品被驳回、钱追回的，在追回当期计入——所退账单在本期结清的，并回原单；在之前账期结清的，按本期档位计入本期基数，不按原月快照冲回，也不挂营业额抽成冲正应付；没挂对冲应收的按驳回时点算，挂了的收回之后才算；原退款应付没付、对冲应收也没收的，两边都不计。 第十八批 DQ 段第 621 条 621-R1、621-R2（规矩 15「只影响酒吧抽成基数」；ENUM:257「在退款发生的当期生成冲正，不回改历史月份」）：酒吧商户抽成基数里，综合体通用卡付的款按赠送金逐笔折扣（按消费那一刻卡内赠送金占比）；整单折扣全从商品款减、减到 0 为止，服务费、小费照付员工，折到 0 的单之后再退商品不冲抽成（当初没收）；消费退款只冲回退回卡上那部分的折扣；退品驳回追回按同口径加回；卡关闭（退卡、拉黑或注销、放弃余额）当期按当期档补回此前少算的基数，不回改历史月；持股分红、看板不折。 第十八批 U 段第 155 条 155-R3 起，餐饮、零售第三方回流订单同口径——净额大于 0 的回流订单逐笔记快照；同期回流退款从原订单里减；跨期回流退款按原订单快照逐笔冲正（原月按保底收租的不冲回），原账期未出账同样 409 TURNOVER_RENT_ORIGIN_UNBILLED；查不到本系统原订单的回流退款不计。 第十八批 V 段第 159 条 159-R4（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」）：取数之前判账期内该商户检查单位（酒吧按该店，其他商户按所属综合体；建档前的营业日不计）各营业日的「当日订单与核销记录」「当日退款与冲正记录」是否已标记为最终，有未标齐的 409 TURNOVER_DATA_NOT_FINAL（message「以下营业日数据尚未标记为最终，不能出营业额抽成账单：」后列「yyyy-MM-dd 单位名：类别」，最多 10 行），不出账、不写逐笔快照与冲正应付。 第十八批 DH 段第 395 条 E1P-R8（追-180「补按当月档，退按原月档」；ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回」）：非酒吧商户的券与通票结算付款逐笔记快照；各类追收（通票分账追收、补偿应付已付追收、游乐跨月追收、内部结算价追溯的追收与冲回）的实际收回对得上当初那笔付款的，与退款同口径——原付款在本期的从那笔里减，在之前账期的不进本期基数、按原付款当月快照的档位费率原额逐笔挂营业额抽成冲正应付（原月按保底收租的不冲回），原付款所属账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED（message「退款或追收所属原账期 …」）；对不上原付款的（原单还没付）照旧在收回当期相抵。第十八批 EA 段。实际按归属项目的已批规则排定，跨期退款冲正与正向账单使用相同的日期规则，保留原所属账期。缺少有效项目配置返回 409 PAY_DAY_NOT_CONFIGURED。
       x-auth-context: staff-token
       x-permission: finance.turnover_rent.bill
       x-data-scope: platform
@@ -23881,11 +23942,10 @@ paths:
               type: object
               additionalProperties: true
               required:
-                - idempotency_key
-                - rule_id
-                - period_start
-                - period_end
-                - due_date
+              - idempotency_key
+              - rule_id
+              - period_start
+              - period_end
               properties:
                 idempotency_key:
                   type: string
@@ -23906,7 +23966,8 @@ paths:
                 due_date:
                   type: string
                   format: date
-                  description: 应收到期日。
+                  description: 兼容原调用方，可不填。到期日由项目排期确定，传入值不参与计算。
+                  deprecated: true
       responses:
         "200":
           $ref: "#/components/responses/Success"
@@ -23924,7 +23985,7 @@ paths:
         - finance
       operationId: createTurnoverRentRule
       summary: "新建营业额抽成规则草案"
-      description: "第十八批 AE 段第 201 条 201-R6（照现码补契约）：填合同条款时为商户建营业额提成规则（阶梯超额累进，可设保底，不设封顶）。只落草案、对结算无影响，须由另一位持 settlement.config.manage 的同事经 POST /api/v1/settlement/config/{configType}/{id}/activate（configType=turnover_rent_rule）复核转正后才生效。商户账号只能给本商户建，他商户 403 CROSS_MERCHANT_FORBIDDEN；merchant_id、rule_name、effective_from 缺填，tiers 为空，effective_to 早于 effective_from，阶梯费率不在 0～10000 基点，非末档上限不为正或不逐级递增，或末档设了上限，均 400 VALIDATION_FAILED。第十八批 AZ 段第 349 条 349-R1（PGM:420 城市项目公司「只负责资产、场地、物业、租赁、直接管理的第三方商户」；PGM:664「商户费用账单出账……由该酒吧对应的财务 BP 负责」）：不挂商户的账号须按 finance.turnover_rent.bill 可触及的项目覆盖合同所属项目（contract_id 为空或合同没有项目按不可触及；平台管理员不限），否则 403 CROSS_PROJECT_FORBIDDEN「无权为其他项目的合同建抽成规则」，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；商户账号照旧只能给本商户建。第十八批 BH 段第 261 条 261-B14-R4：规则号按「商户号＋请求编号」取定长摘要，同一商户可建多条规则（各合同、各生效期各一条），同一请求编号重放仍落同一条。"
+      description: "第十八批 AE 段第 201 条 201-R6（照现码补契约）：填合同条款时为商户建营业额提成规则（阶梯超额累进，可设保底，不设封顶）。只落草案、对结算无影响，须由另一位持 settlement.config.manage 的同事经 POST /api/v1/settlement/config/{configType}/{id}/activate（configType=turnover_rent_rule）复核转正后才生效。商户账号只能给本商户建，他商户 403 CROSS_MERCHANT_FORBIDDEN；merchant_id、rule_name、effective_from 缺填，tiers 为空，effective_to 早于 effective_from，阶梯费率不在 0～10000 基点，非末档上限不为正或不逐级递增，或末档设了上限，均 400 VALIDATION_FAILED。第十八批 AZ 段第 349 条 349-R1（PGM:420 城市项目公司「只负责资产、场地、物业、租赁、直接管理的第三方商户」；PGM:664「商户费用账单出账……由该酒吧对应的财务 BP 负责」）：不挂商户的账号须按 finance.turnover_rent.bill 可触及的项目覆盖合同所属项目（contract_id 为空或合同没有项目按不可触及；平台管理员不限），否则 403 CROSS_PROJECT_FORBIDDEN「无权为其他项目的合同建抽成规则」，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；商户账号照旧只能给本商户建。第十八批 BH 段第 261 条 261-B14-R4：规则号按「商户号＋请求编号」取定长摘要，同一商户可建多条规则（各合同、各生效期各一条），同一请求编号重放仍落同一条。 第 726 条复核维持现行规则。首份规则使用填写的生效起日，同合同同商户已有正式版本时，变更从实际批准月份的次月 1 日起生效，批准当月仍使用原规则。"
       x-auth-context: staff-token
       x-permission: finance.turnover_rent.bill
       x-data-scope: project-merchant
@@ -32011,7 +32072,7 @@ paths:
       x-audit-event-success: contract.activated
       x-audit-event-failure: contract.activate_failed
       x-auth-context: staff-token
-      description: 须待生效态。固化 4 项收益快照 + 绑定空间(防重复出租，重叠生效合同占用即拒)。合同由招商签约起草的，生效后在同一事务内把来源线索置已签约并留痕 leasing.lead.signed（PGM「招商运营细则」）。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 AZ 段第 285 条 285-R1（BSM:1361「租金、物业费、能源费、押金、违约金按合同口径形成应收」；BSM:1353「实际收款或退款成功后才更新已收押金余额」）：生效即挂押金应收——source_type=contract_deposit（合同押金），金额为生效固化的押金（为空或 0 不挂），往来方与归属商户为该商户，来源单号与幂等键为合同号（重复生效不重挂），账期为生效月，到期日为生效日，挂合同所属项目；实收经 createArApPayment 登记后才计入已收押金余额。续租、面积位置变更不经本接口，仍只登记差额（deposit_adjustment）。第十八批 BH 段第 261 条 261-B16-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不再执行、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」）。第十八批 DB 段第 440 条（第十八批裁决 103 推出项 J440-08）：合同租金条款约定了装修截止日（rent_terms.fitoutDeadline）时，生效即自动生成一条 date_type=fitout_deadline、source_type=contract 的合同关键日期（只提醒不阻断）；未约定不生成。第十八批 DV 段 583-R2：将起草已绑空间与本次 space_ids 合并去重，按合并结果检查租期重叠、绑定空间并记录审计 space_count。已绑商铺或摊位时可补绑月租车位，新增商铺或摊位返回 400 VALIDATION_FAILED「已绑铺位的合同生效时不能再加商铺或摊位，加铺请走面积变更」。两者合并后仍为空返回 400 VALIDATION_FAILED「生效须绑定所租铺位：起草时未选铺位的请填写所租空间编号」。每平米计租按所租商铺、摊位的总面积乘单价固化月租，车位面积不计，押金＝收取月数×该月租。485-R3：约定免租期时同一事务生成「免租期结束」关键日期（date_type=rent_free_end，source_type=contract，due_date 为免租止日），只提醒不阻断，另记审计 compliance.contract_key_date.create。未约定不生成。
+      description: 须待生效态。固化 4 项收益快照 + 绑定空间(防重复出租，重叠生效合同占用即拒)。合同由招商签约起草的，生效后在同一事务内把来源线索置已签约并留痕 leasing.lead.signed（PGM「招商运营细则」）。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 AZ 段第 285 条 285-R1（BSM:1361「租金、物业费、能源费、押金、违约金按合同口径形成应收」；BSM:1353「实际收款或退款成功后才更新已收押金余额」）：生效即挂押金应收——source_type=contract_deposit（合同押金），金额为生效固化的押金（为空或 0 不挂），往来方与归属商户为该商户，来源单号与幂等键为合同号（重复生效不重挂），账期为生效月，到期日为生效日，挂合同所属项目；实收经 createArApPayment 登记后才计入已收押金余额。续租、面积位置变更不经本接口，仍只登记差额（deposit_adjustment）。第十八批 BH 段第 261 条 261-B16-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不再执行、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」）。第十八批 DB 段第 440 条（第十八批裁决 103 推出项 J440-08）：合同租金条款约定了装修截止日（rent_terms.fitoutDeadline）时，生效即自动生成一条 date_type=fitout_deadline、source_type=contract 的合同关键日期（只提醒不阻断）；未约定不生成。第十八批 DV 段 583-R2：将起草已绑空间与本次 space_ids 合并去重，按合并结果检查租期重叠、绑定空间并记录审计 space_count。已绑商铺或摊位时可补绑月租车位，新增商铺或摊位返回 400 VALIDATION_FAILED「已绑铺位的合同生效时不能再加商铺或摊位，加铺请走面积变更」。两者合并后仍为空返回 400 VALIDATION_FAILED「生效须绑定所租铺位：起草时未选铺位的请填写所租空间编号」。每平米计租按所租商铺、摊位的总面积乘单价固化月租，车位面积不计，押金＝收取月数×该月租。485-R3：约定免租期时同一事务生成「免租期结束」关键日期（date_type=rent_free_end，source_type=contract，due_date 为免租止日），只提醒不阻断，另记审计 compliance.contract_key_date.create。未约定不生成。第十八批 EA 段。整期固定租金、物业费、车位月租先登记合同计划，逐月生成费用明细。未来计划不形成应收。押金按合同专条，营业额抽成待月结定格。
       parameters:
         - name: contract_id
           in: path
@@ -32641,9 +32702,7 @@ paths:
       x-audit-event-success: contract.rent_billed
       x-audit-event-failure: contract.rent_bill_failed
       x-auth-context: staff-token
-      description: 生效合同按 ContractRentMath 算该期租金应收 → 联动
-        ar_ap_items(receivable/pending_collection)+contract_rent_bills,幂等(合同,期,租金)。生效前无应收。第十八批 DV 段 485-R2：先算递增后月租，再按月租×（当月实际天数－当月免租天数）÷当月实际天数折算，最后舍入到分。免租覆盖整月时月租为 0，未覆盖的月份（含生效首月）按整月收取。只免租金，物业费、车位月租照收。 涉及抽成时锁定该账期实际采用的
-        turnover_rule_id；规则缺失、重叠或月内切换不能唯一覆盖完整账期时待处理，不按当前最新规则替算。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 Q 段第 138 条：涉及抽成的账期，酒吧商户服务费尚未月结定格或酒吧收入来源分项未齐时 409 BAR_REVENUE_PENDING，本次不出账。第十八批 Q 段第 138 条复核修正：已到期合同可对到期日所在月及以前的账期出账（营业额抽成类合同的最后一期在到期、该期月结定格后出），到期日所在月之后的账期与其他非生效状态 409 CONTRACT_NOT_EFFECTIVE；保底与抽成取高、保底加抽成叠加合同变更或续租终审前的账期按当时月租（rent_terms.priorRentTerms）出账。 第十八批 U 段第 155 条 155-R1：涉及抽成的账期，出账同一事务按酒吧整单逐笔记下该笔在当月累计中所适用的档位费率与本期是否按保底收租（规则保底生效，或取高合同抽成额低于月租）；所退账单在之前账期结清的商品退款为跨期退款，不进本期抽成基数，原月按保底收租的不冲回，原月按抽成额收租的按原档位费率原额逐笔挂营业额抽成冲正应付（source_type=turnover_rent_reversal，归本期；本期没有销售、只有冲正时也挂，重出不重挂）；所退原账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED，本次不出账。 第十八批 U 段第 155 条 155-R3 起，餐饮、零售第三方回流订单同口径——净额大于 0 的回流订单逐笔记快照；同期回流退款从原订单里减；跨期回流退款按原订单快照逐笔冲正（原月按保底收租的不冲回），原账期未出账同样 409 TURNOVER_RENT_ORIGIN_UNBILLED；查不到本系统原订单的回流退款不计。 第十八批 V 段第 159 条 159-R4（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」）：涉及抽成的账期，取数之前判账期内该商户检查单位（酒吧按该店，其他商户按所属综合体；建档前的营业日不计）各营业日的「当日订单与核销记录」「当日退款与冲正记录」是否已标记为最终，有未标齐的 409 TURNOVER_DATA_NOT_FINAL（message「以下营业日数据尚未标记为最终，不能出营业额抽成账单：」后列「yyyy-MM-dd 单位名：类别」，最多 10 行），本次不出账、不写逐笔快照与冲正应付；固定租金合同不判。 第十八批 DH 段第 395 条 E1P-R8（追-180「补按当月档，退按原月档」；ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回」）：非酒吧商户的券与通票结算付款逐笔记快照；各类追收（通票分账追收、补偿应付已付追收、游乐跨月追收、内部结算价追溯的追收与冲回）的实际收回对得上当初那笔付款的，与退款同口径——原付款在本期的从那笔里减，在之前账期的不进本期基数、按原付款当月快照的档位费率原额逐笔挂营业额抽成冲正应付（原月按保底收租的不冲回），原付款所属账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED（message「退款或追收所属原账期 …」）；对不上原付款的（原单还没付）照旧在收回当期相抵。
+      description: "生效合同按 ContractRentMath 算该期租金应收 → 联动 ar_ap_items(receivable/pending_collection)+contract_rent_bills,幂等(合同,期,租金)。生效前无应收。第十八批 DV 段 485-R2：先算递增后月租，再按月租×（当月实际天数－当月免租天数）÷当月实际天数折算，最后舍入到分。免租覆盖整月时月租为 0，未覆盖的月份（含生效首月）按整月收取。只免租金，物业费、车位月租照收。 涉及抽成时锁定该账期实际采用的 turnover_rule_id；规则缺失、重叠或月内切换不能唯一覆盖完整账期时待处理，不按当前最新规则替算。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 Q 段第 138 条：涉及抽成的账期，酒吧商户服务费尚未月结定格或酒吧收入来源分项未齐时 409 BAR_REVENUE_PENDING，本次不出账。第十八批 Q 段第 138 条复核修正：已到期合同可对到期日所在月及以前的账期出账（营业额抽成类合同的最后一期在到期、该期月结定格后出），到期日所在月之后的账期与其他非生效状态 409 CONTRACT_NOT_EFFECTIVE；保底与抽成取高、保底加抽成叠加合同变更或续租终审前的账期按当时月租（rent_terms.priorRentTerms）出账。 第十八批 U 段第 155 条 155-R1：涉及抽成的账期，出账同一事务按酒吧整单逐笔记下该笔在当月累计中所适用的档位费率与本期是否按保底收租（规则保底生效，或取高合同抽成额低于月租）；所退账单在之前账期结清的商品退款为跨期退款，不进本期抽成基数，原月按保底收租的不冲回，原月按抽成额收租的按原档位费率原额逐笔挂营业额抽成冲正应付（source_type=turnover_rent_reversal，归本期；本期没有销售、只有冲正时也挂，重出不重挂）；所退原账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED，本次不出账。 第十八批 U 段第 155 条 155-R3 起，餐饮、零售第三方回流订单同口径——净额大于 0 的回流订单逐笔记快照；同期回流退款从原订单里减；跨期回流退款按原订单快照逐笔冲正（原月按保底收租的不冲回），原账期未出账同样 409 TURNOVER_RENT_ORIGIN_UNBILLED；查不到本系统原订单的回流退款不计。 第十八批 V 段第 159 条 159-R4（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」）：涉及抽成的账期，取数之前判账期内该商户检查单位（酒吧按该店，其他商户按所属综合体；建档前的营业日不计）各营业日的「当日订单与核销记录」「当日退款与冲正记录」是否已标记为最终，有未标齐的 409 TURNOVER_DATA_NOT_FINAL（message「以下营业日数据尚未标记为最终，不能出营业额抽成账单：」后列「yyyy-MM-dd 单位名：类别」，最多 10 行），本次不出账、不写逐笔快照与冲正应付；固定租金合同不判。 第十八批 DH 段第 395 条 E1P-R8（追-180「补按当月档，退按原月档」；ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回」）：非酒吧商户的券与通票结算付款逐笔记快照；各类追收（通票分账追收、补偿应付已付追收、游乐跨月追收、内部结算价追溯的追收与冲回）的实际收回对得上当初那笔付款的，与退款同口径——原付款在本期的从那笔里减，在之前账期的不进本期基数、按原付款当月快照的档位费率原额逐笔挂营业额抽成冲正应付（原月按保底收租的不冲回），原付款所属账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED（message「退款或追收所属原账期 …」）；对不上原付款的（原单还没付）照旧在收回当期相抵。第十八批 EA 段。固定费用按计划逐期结算。营业额抽成、保底取高、叠加和跨期退款按项目实际出账日、异议期与付款日确定到期日，不允许出账时已逾期。"
       parameters:
         - name: contract_id
           in: path
@@ -32795,9 +32854,7 @@ paths:
       x-audit-event-success: contract.fee_billed
       x-audit-event-failure: contract.period_bill_failed
       x-auth-context: staff-token
-      description: 一期生成 租金(ContractRentMath)+物业费(rent_terms.propertyFeeCent)+能源费(基非none取 rent_terms.energyFeeCent)
-        应收;各费目幂等;金额为 0 的费目跳过。第十八批 DV 段 485-R2：先算递增后月租，再按月租×（当月实际天数－当月免租天数）÷当月实际天数折算，最后舍入到分。免租覆盖整月时月租为 0，未覆盖的月份（含生效首月）按整月收取。只免租金，物业费、车位月租照收。 涉及抽成时锁定该账期实际采用的 turnover_rule_id；规则缺失、重叠或月内切换不能唯一覆盖完整账期时待处理，不按当前最新规则替算。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 Q 段第 138 条：涉及抽成的账期，酒吧商户服务费尚未月结定格或酒吧收入来源分项未齐时 409 BAR_REVENUE_PENDING，本次不出账。第十八批 Q 段第 138 条复核修正：已到期合同可对到期日所在月及以前的账期出账（营业额抽成类合同的最后一期在到期、该期月结定格后出），到期日所在月之后的账期与其他非生效状态 409 CONTRACT_NOT_EFFECTIVE；保底与抽成取高、保底加抽成叠加合同变更或续租终审前的账期按当时月租（rent_terms.priorRentTerms）出账。 第十八批 U 段第 155 条 155-R1：涉及抽成的账期，出账同一事务按酒吧整单逐笔记下该笔在当月累计中所适用的档位费率与本期是否按保底收租（规则保底生效，或取高合同抽成额低于月租）；所退账单在之前账期结清的商品退款为跨期退款，不进本期抽成基数，原月按保底收租的不冲回，原月按抽成额收租的按原档位费率原额逐笔挂营业额抽成冲正应付（source_type=turnover_rent_reversal，归本期；本期没有销售、只有冲正时也挂，重出不重挂）；所退原账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED，本次不出账。 第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」；追-180「补按当月档」）：已结账单退品的退款分项就是该明细商品（只退该明细售价，服务费、小费不动），不再因为没有退款分项而 409 BAR_REVENUE_PENDING；退品被驳回、钱追回的，在追回当期计入——所退账单在本期结清的，并回原单；在之前账期结清的，按本期档位计入本期基数，不按原月快照冲回，也不挂营业额抽成冲正应付；没挂对冲应收的按驳回时点算，挂了的收回之后才算；原退款应付没付、对冲应收也没收的，两边都不计。 第十八批 DQ 段第 621 条 621-R2：酒吧商户抽成基数的综合体通用卡赠送金折扣同 billTurnoverRent。 第十八批 U 段第 155 条 155-R3 起，餐饮、零售第三方回流订单同口径——净额大于 0 的回流订单逐笔记快照；同期回流退款从原订单里减；跨期回流退款按原订单快照逐笔冲正（原月按保底收租的不冲回），原账期未出账同样 409 TURNOVER_RENT_ORIGIN_UNBILLED；查不到本系统原订单的回流退款不计。 第十八批 V 段第 159 条 159-R4（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」）：涉及抽成的账期，取数之前判账期内该商户检查单位（酒吧按该店，其他商户按所属综合体；建档前的营业日不计）各营业日的「当日订单与核销记录」「当日退款与冲正记录」是否已标记为最终，有未标齐的 409 TURNOVER_DATA_NOT_FINAL（message「以下营业日数据尚未标记为最终，不能出营业额抽成账单：」后列「yyyy-MM-dd 单位名：类别」，最多 10 行），本次不出账、不写逐笔快照与冲正应付；固定租金合同不判。 第十八批 DH 段第 395 条 E1P-R8（追-180「补按当月档，退按原月档」；ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回」）：非酒吧商户的券与通票结算付款逐笔记快照；各类追收（通票分账追收、补偿应付已付追收、游乐跨月追收、内部结算价追溯的追收与冲回）的实际收回对得上当初那笔付款的，与退款同口径——原付款在本期的从那笔里减，在之前账期的不进本期基数、按原付款当月快照的档位费率原额逐笔挂营业额抽成冲正应付（原月按保底收租的不冲回），原付款所属账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED（message「退款或追收所属原账期 …」）；对不上原付款的（原单还没付）照旧在收回当期相抵。
-        第十八批 BH 段第 261 条 261-B16-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不再执行、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」）（返回第一次挂出的各费目账单，而不是空列表）。
+      description: "一期生成 租金(ContractRentMath)+物业费(rent_terms.propertyFeeCent)+能源费(基非none取 rent_terms.energyFeeCent) 应收;各费目幂等;金额为 0 的费目跳过。第十八批 DV 段 485-R2：先算递增后月租，再按月租×（当月实际天数－当月免租天数）÷当月实际天数折算，最后舍入到分。免租覆盖整月时月租为 0，未覆盖的月份（含生效首月）按整月收取。只免租金，物业费、车位月租照收。 涉及抽成时锁定该账期实际采用的 turnover_rule_id；规则缺失、重叠或月内切换不能唯一覆盖完整账期时待处理，不按当前最新规则替算。第十八批 G 段 82b-R3：合同所属项目须在本入口权限码可触及范围内（含可跨项目角色勾选的项目；平台管理员不限），合同未带项目或不在范围内 403 CROSS_PROJECT_FORBIDDEN（在幂等执行与行锁之前判）。第十八批 Q 段第 138 条：涉及抽成的账期，酒吧商户服务费尚未月结定格或酒吧收入来源分项未齐时 409 BAR_REVENUE_PENDING，本次不出账。第十八批 Q 段第 138 条复核修正：已到期合同可对到期日所在月及以前的账期出账（营业额抽成类合同的最后一期在到期、该期月结定格后出），到期日所在月之后的账期与其他非生效状态 409 CONTRACT_NOT_EFFECTIVE；保底与抽成取高、保底加抽成叠加合同变更或续租终审前的账期按当时月租（rent_terms.priorRentTerms）出账。 第十八批 U 段第 155 条 155-R1：涉及抽成的账期，出账同一事务按酒吧整单逐笔记下该笔在当月累计中所适用的档位费率与本期是否按保底收租（规则保底生效，或取高合同抽成额低于月租）；所退账单在之前账期结清的商品退款为跨期退款，不进本期抽成基数，原月按保底收租的不冲回，原月按抽成额收租的按原档位费率原额逐笔挂营业额抽成冲正应付（source_type=turnover_rent_reversal，归本期；本期没有销售、只有冲正时也挂，重出不重挂）；所退原账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED，本次不出账。 第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」；追-180「补按当月档」）：已结账单退品的退款分项就是该明细商品（只退该明细售价，服务费、小费不动），不再因为没有退款分项而 409 BAR_REVENUE_PENDING；退品被驳回、钱追回的，在追回当期计入——所退账单在本期结清的，并回原单；在之前账期结清的，按本期档位计入本期基数，不按原月快照冲回，也不挂营业额抽成冲正应付；没挂对冲应收的按驳回时点算，挂了的收回之后才算；原退款应付没付、对冲应收也没收的，两边都不计。 第十八批 DQ 段第 621 条 621-R2：酒吧商户抽成基数的综合体通用卡赠送金折扣同 billTurnoverRent。 第十八批 U 段第 155 条 155-R3 起，餐饮、零售第三方回流订单同口径——净额大于 0 的回流订单逐笔记快照；同期回流退款从原订单里减；跨期回流退款按原订单快照逐笔冲正（原月按保底收租的不冲回），原账期未出账同样 409 TURNOVER_RENT_ORIGIN_UNBILLED；查不到本系统原订单的回流退款不计。 第十八批 V 段第 159 条 159-R4（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」）：涉及抽成的账期，取数之前判账期内该商户检查单位（酒吧按该店，其他商户按所属综合体；建档前的营业日不计）各营业日的「当日订单与核销记录」「当日退款与冲正记录」是否已标记为最终，有未标齐的 409 TURNOVER_DATA_NOT_FINAL（message「以下营业日数据尚未标记为最终，不能出营业额抽成账单：」后列「yyyy-MM-dd 单位名：类别」，最多 10 行），本次不出账、不写逐笔快照与冲正应付；固定租金合同不判。 第十八批 DH 段第 395 条 E1P-R8（追-180「补按当月档，退按原月档」；ENUM:257「冲正金额一律按该笔款项在其原账期实际计费时所适用的档位与费率原额冲回」）：非酒吧商户的券与通票结算付款逐笔记快照；各类追收（通票分账追收、补偿应付已付追收、游乐跨月追收、内部结算价追溯的追收与冲回）的实际收回对得上当初那笔付款的，与退款同口径——原付款在本期的从那笔里减，在之前账期的不进本期基数、按原付款当月快照的档位费率原额逐笔挂营业额抽成冲正应付（原月按保底收租的不冲回），原付款所属账期的抽成尚未出账时 409 TURNOVER_RENT_ORIGIN_UNBILLED（message「退款或追收所属原账期 …」）；对不上原付款的（原单还没付）照旧在收回当期相抵。 第十八批 BH 段第 261 条 261-B16-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不再执行、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」）（返回第一次挂出的各费目账单，而不是空列表）。第十八批 EA 段。固定费用按计划逐期结算。营业额抽成、保底取高、叠加和跨期退款按项目实际出账日、异议期与付款日确定到期日，不允许出账时已逾期。"
       parameters:
         - name: contract_id
           in: path
@@ -38727,9 +38784,7 @@ paths:
         - merchant-portal
       operationId: listMerchantPortalTicketSettlements
       summary: 商户专区·门票分账(本商户内部结算往来与待付状态)
-      description: BSM
-        L1597/L1683：本商户作为对方、已在商户专区可查看的通票分账应付、追收、单店服务费与补偿新增履约结算往来(项目范围按付款时点固化的项目判定)，含金额、异议截止日、财务指定付账日、当前付款日与执行状态(待付/付款失败待处理及原因与预计重付时间/已结清)；顺延不逐笔通知，以状态可见代替。无商户归属
-        403 MERCHANT_SCOPE_REQUIRED。 18E（20-R3）：商户账号只按商户过滤，看得到各经营项目里本商户的数据（写入口仍只到本人项目）。商户账号读到即记所列往来已读(首页未读账单提醒，第 92 条)。第十八批 AV 段 310-R2（BSM:1683「对收款方可见并注明失败原因与预计重付时间」）：并入本商户为往来方的退租押金退还应付（source_type=deposit_refund，不含冲正、重述行），以挂账时刻作可查看时刻、与其他往来一起按可查看时刻倒序，没有异议截止与指定付账日；同样记已读。第十八批 AZ 段第 358 条 358-R1：每行同 getInternalPayableExecution 带 account_changes（本款项已审批的换账户单，按 approved_at 升序；每项 id（换账户单编号）、failed_attempt_id（对应失败的付款尝试）、new_account_ref（新收款账户引用）、reason、approved_at（审批时刻，date-time））。第十八批 BR 段第 357 条 357-R3（BSM:1683「该笔款项的待付状态须在系统中对收款方可见」）：游乐公司对本商户的游乐域内结算应付（source_type=amusement_domain_settlement，按营业月合并、次月出账）与跨月撤销另挂的追收应收同样列出。第十八批 DH 段第 395 条 E1-R14（追-64）：每行另带 display_label（string，可空）＝款项中文名（追溯补付、追收、冲回行有，如「通票分账（支付通路费追溯补付）」），页面有就照它显示；其余为空。 第十八批 DH 段第 395 条 SVC-R6（追-119）：单店门票综合服务费追溯后冲减的重述行带原账单的付款时点（异议截止日、付账日同原账单），与原账单一起列出，冲正行不列。
+      description: "BSM L1597/L1683：本商户作为对方、已在商户专区可查看的通票分账应付、追收、单店服务费与补偿新增履约结算往来(项目范围按付款时点固化的项目判定)，含金额、异议截止日、财务指定付账日、当前付款日与执行状态(待付/付款失败待处理及原因与预计重付时间/已结清)；顺延不逐笔通知，以状态可见代替。无商户归属 403 MERCHANT_SCOPE_REQUIRED。 18E（20-R3）：商户账号只按商户过滤，看得到各经营项目里本商户的数据（写入口仍只到本人项目）。商户账号读到即记所列往来已读(首页未读账单提醒，第 92 条)。第十八批 AV 段 310-R2（BSM:1683「对收款方可见并注明失败原因与预计重付时间」）：并入本商户为往来方的退租押金退还应付（source_type=deposit_refund，不含冲正、重述行），以挂账时刻作可查看时刻、与其他往来一起按可查看时刻倒序，没有异议截止与指定付账日；同样记已读。第十八批 AZ 段第 358 条 358-R1：每行同 getInternalPayableExecution 带 account_changes（本款项已审批的换账户单，按 approved_at 升序；每项 id（换账户单编号）、failed_attempt_id（对应失败的付款尝试）、new_account_ref（新收款账户引用）、reason、approved_at（审批时刻，date-time））。第十八批 BR 段第 357 条 357-R3（BSM:1683「该笔款项的待付状态须在系统中对收款方可见」）：游乐公司对本商户的游乐域内结算应付（source_type=amusement_domain_settlement，按营业月合并、次月出账）与跨月撤销另挂的追收应收同样列出。第十八批 DH 段第 395 条 E1-R14（追-64）：每行另带 display_label（string，可空）＝款项中文名（追溯补付、追收、冲回行有，如「通票分账（支付通路费追溯补付）」），页面有就照它显示；其余为空。 第十八批 DH 段第 395 条 SVC-R6（追-119）：单店门票综合服务费追溯后冲减的重述行带原账单的付款时点（异议截止日、付账日同原账单），与原账单一起列出，冲正行不列。 第 636 条。通票赠饮、商户内部价券及相应的追溯补退到出账日列示，保留异议截止、指定付账日与当前到期日。通票分账、通票赠饮及扣回按店和账期合发一条出账短信，应付与扣回分别列示。仅有赠饮或仅有扣回也发，未到可见时刻不发，已通知的账期不重复发。外部合作方券不进商户内部结算。"
       x-permission: merchant.portal.settlement.view
       x-data-scope: merchant
       x-terminal-allowed:
@@ -38755,8 +38810,7 @@ paths:
         - merchant-portal
       operationId: approveMerchantPortalPayeeAccountChange
       summary: 收款方财务负责人审批更换收款账户
-      description: BSM L1683「更换收款账户须经收款方所属公司财务负责人审批」：由收款方持该权限的人登记新收款账户即为审批；非本商户 403 CROSS_MERCHANT_FORBIDDEN，付款时点固化的项目不在本人范围 403 CROSS_PROJECT_FORBIDDEN；只有付款失败待处理的款项可换账户
-        409 ACCOUNT_CHANGE_NOT_ALLOWED。第十八批 AV 段 310-R2：退租押金退还应付（source_type=deposit_refund）付款失败待处理同样可审批；它没有付款时点固化，项目范围按台账行项目（出租合同所属项目）判定。
+      description: "BSM L1683「更换收款账户须经收款方所属公司财务负责人审批」：由收款方持该权限的人登记新收款账户即为审批；非本商户 403 CROSS_MERCHANT_FORBIDDEN，付款时点固化的项目不在本人范围 403 CROSS_PROJECT_FORBIDDEN；只有付款失败待处理的款项可换账户 409 ACCOUNT_CHANGE_NOT_ALLOWED。第十八批 AV 段 310-R2：退租押金退还应付（source_type=deposit_refund）付款失败待处理同样可审批；它没有付款时点固化，项目范围按台账行项目（出租合同所属项目）判定。 同一换账户审批只允许发起一次付款。再次付款要改账户需重新审批，重复使用已用审批编号返回 409 ACCOUNT_CHANGE_ALREADY_USED。原请求幂等重放不新建付款尝试。"
       x-permission: merchant.portal.payee_account.approve
       x-data-scope: merchant
       x-terminal-allowed:
@@ -38959,7 +39013,7 @@ paths:
         - merchant-portal
       operationId: getMerchantPortalFeeStatement
       summary: 商户专区·费用总表与当期综合账单(本商户)
-      description: 18E 第 21 条(BSM「商户专区须设一张费用总表，列明平台向本商户收取的全部费用名目、计费基数、承担方与本期金额……系统须向商户出具一张综合账单，把当期各名目的费用汇总列示，使其一次看清全部应付」)。只读、不新建收费。fee_items 列 ENUM 账单类型十二项加门票综合服务费、停车抵免成本共十四个名目(fee_name、billing_basis 抄 HTML 原句、bearer＝本商户名称、本期金额 amount_cent;会员系统服务费、违规罚款没有出账路径,amount_cent 为 null,其余名目当期无出账为 0);bill.lines 把当期各名目汇总(金额/已付/未付,另列名目目录外的本商户应收,名目用台账来源中文名),bill.total_amount_cent/paid_amount_cent/unpaid_amount_cent 为合计,金额一律用分。本期＝计费自然月 month(YYYY-MM,缺省取北京时间当月)——按内部应付计划计费月、物业费计费单期、台账账期、到期日所在月依次取,一律取冲正链最早那张原行的(冲正行、重述行沿 origin_item_id 追到原行),冲正与重述随原行同月计入净额。取数＝应收应付台账中往来对方为本商户的应收(积分发行费按 merchant_id),以及门票综合服务费计费月付清后退票所挂的应退(按所属计费月从该名目扣除,金额、已付、未付都按净额,未付可为负)，以及营业额抽成冲正应付(source_type=turnover_rent_reversal，按其账期即退款当期从营业额抽成租金名目净额扣除),contract_rent 按所属合同收租方式归固定租金/每平米租金/营业额抽成租金。有付款时点固化的普通内部结算往来(通票分账追收、单店门票综合服务费及其应退、补偿履约追收、停车抵免成本)到出账日、在商户专区可查看后才列入，与门票分账列表、异议截止日同一时刻(BSM L1597/L1673)。无商户归属 403 MERCHANT_SCOPE_REQUIRED;month 非法 400 VALIDATION_FAILED。商户账号读到即记该月所列台账行已读(首页未读账单提醒，第 92 条)。第十八批 DH 段第 395 条 E1-R14（追-116）：冲正链根行在追溯台账登记的往来（追溯追收、冲回及其冲正、重述行）不进名目目录，按根行款项中文名加所属原月单成一行（如「通票分账（支付通路费追溯追收）（所属 2026 年 5 月）」），bill.lines 与 fee_items 各列一行（fee_items 该行 billing_basis 为空）；服务费作废重开后的冲正行、重述行随根行，不回原名目。 第十八批 DH 段第 395 条 SVC-R6（追-111、追-119）：门票综合服务费名目带注——原账单已作废重开的写「（原账单已作废，重开在 2026 年 12 月账单）」，否则月账单里合了追溯的写「（其中追溯补收 x 元）」或「（其中追溯减收 x 元）」；追溯产生的应退不按退票应退从该名目扣。
+      description: 18E 第 21 条(BSM「商户专区须设一张费用总表，列明平台向本商户收取的全部费用名目、计费基数、承担方与本期金额……系统须向商户出具一张综合账单，把当期各名目的费用汇总列示，使其一次看清全部应付」)。只读、不新建收费。fee_items 列 ENUM 账单类型十二项加门票综合服务费、停车抵免成本共十四个名目(fee_name、billing_basis 抄 HTML 原句、bearer＝本商户名称、本期金额 amount_cent;会员系统服务费、违规罚款没有出账路径,amount_cent 为 null,其余名目当期无出账为 0);bill.lines 把当期各名目汇总(金额/已付/未付,另列名目目录外的本商户应收,名目用台账来源中文名),bill.total_amount_cent/paid_amount_cent/unpaid_amount_cent 为合计,金额一律用分。本期＝计费自然月 month(YYYY-MM,缺省取北京时间当月)——按内部应付计划计费月、物业费计费单期、台账账期、到期日所在月依次取,一律取冲正链最早那张原行的(冲正行、重述行沿 origin_item_id 追到原行),冲正与重述随原行同月计入净额。取数＝应收应付台账中往来对方为本商户的应收(积分发行费按 merchant_id),以及门票综合服务费计费月付清后退票所挂的应退(按所属计费月从该名目扣除,金额、已付、未付都按净额,未付可为负)，以及营业额抽成冲正应付(source_type=turnover_rent_reversal，按其账期即退款当期从营业额抽成租金名目净额扣除),contract_rent 按所属合同收租方式归固定租金/每平米租金/营业额抽成租金。有付款时点固化的普通内部结算往来(通票分账追收、单店门票综合服务费及其应退、补偿履约追收、停车抵免成本)到出账日、在商户专区可查看后才列入，与门票分账列表、异议截止日同一时刻(BSM L1597/L1673)。无商户归属 403 MERCHANT_SCOPE_REQUIRED;month 非法 400 VALIDATION_FAILED。商户账号读到即记该月所列台账行已读(首页未读账单提醒，第 92 条)。第十八批 DH 段第 395 条 E1-R14（追-116）：冲正链根行在追溯台账登记的往来（追溯追收、冲回及其冲正、重述行）不进名目目录，按根行款项中文名加所属原月单成一行（如「通票分账（支付通路费追溯追收）（所属 2026 年 5 月）」），bill.lines 与 fee_items 各列一行（fee_items 该行 billing_basis 为空）；服务费作废重开后的冲正行、重述行随根行，不回原名目。 第十八批 DH 段第 395 条 SVC-R6（追-111、追-119）：门票综合服务费名目带注——原账单已作废重开的写「（原账单已作废，重开在 2026 年 12 月账单）」，否则月账单里合了追溯的写「（其中追溯补收 x 元）」或「（其中追溯减收 x 元）」；追溯产生的应退不按退票应退从该名目扣。第十八批 EA 段。contract_plans 返回本商户整期合同计划，entries 返回所选月份的逐笔费用明细。记账立即可见。待汇总时 issued 为 false，不计入综合账单或已读记录，不显示未定的异议截止日与付款日。汇总出账后返回出账日、异议截止日和到期日，已经挂账的合同计划不重复计入明细。
       x-permission: merchant.billing.view
       x-data-scope: merchant
       x-terminal-allowed:
@@ -40926,7 +40980,7 @@ paths:
         - staff
       operationId: closeStaffCommissionSettlement
       summary: 提成月结拨付（酒吧 → 人员所属主体）
-      description: CG-07（BSM「营销人员的归属与报酬」「派驻人员的成本与报酬」「平台内部各主体之间的应收应付，每月有三个付账日」）：按（酒吧商户 → 人员所属主体 → 月）汇总派驻记录覆盖计提日（派驻起止按计提时点所属该酒吧营业日判，第十八批裁决 46）的员工在该酒吧的提成（作废/取消的计提不计），每组生成一条内部结算应付（ar_ap_items：direction=payable、source_type=dispatch_commission_transfer、counterparty=所属主体、merchant=酒吧、会计期间=该月），金额为总额、收支两条线不轧差；到期日＝该月月末之后的第一个付账日（三个付账日取结算配置出厂行）。同（月, 酒吧, 主体）已月结的组不重复挂账（重复执行返回 settlements=0）。提成计提本身不再按单对员工本人挂应付。第十八批 G 段（第 82 条）：只结本人授权范围内的组——平台管理员全部；商户账号只本商户；其余人员本公司人事结收款主体为本公司的组，经可跨项目角色持有本码的另结派驻项目在其可触及项目内的组；范围外的组留给有权的人结，同组不重复挂账不变。 第十八批 V 段第 159 条 159-R8（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；第十八批裁决 35「酒吧逐店逐日查」）：写入之前，本次要结的各组（本人范围内、金额大于 0）所在商户检查单位（酒吧按该店，其他商户按所属综合体；建档前的营业日不计）当月每个营业日的「当日订单与核销记录」「当日退款与冲正记录」须已标记为最终（当天没生成日结的也算未标），否则整次 409 COMMISSION_DATA_NOT_FINAL（message「以下营业日数据尚未标记为最终，不能办理提成月结拨付：」后列营业日、单位与类别），一组都不写；范围外的组与金额为 0 的组不判。
+      description: "CG-07（BSM「营销人员的归属与报酬」「派驻人员的成本与报酬」「平台内部各主体之间的应收应付，每月有三个付账日」）：按（酒吧商户 → 人员所属主体 → 月）汇总派驻记录覆盖计提日（派驻起止按计提时点所属该酒吧营业日判，第十八批裁决 46）的员工在该酒吧的提成（作废/取消的计提不计），每组生成一条内部结算应付（ar_ap_items：direction=payable、source_type=dispatch_commission_transfer、counterparty=所属主体、merchant=酒吧、会计期间=该月），金额为总额、收支两条线不轧差；按 dispatch_commission_transfer 的已批规则和派驻项目异议期固化该月拨付的付款时点，缺规则或日历时不生成本次拨付。个人工资沿用原发薪流程。同（月, 酒吧, 主体）已月结的组不重复挂账（重复执行返回 settlements=0）。提成计提本身不再按单对员工本人挂应付。第十八批 G 段（第 82 条）：只结本人授权范围内的组——平台管理员全部；商户账号只本商户；其余人员本公司人事结收款主体为本公司的组，经可跨项目角色持有本码的另结派驻项目在其可触及项目内的组；范围外的组留给有权的人结，同组不重复挂账不变。 第十八批 V 段第 159 条 159-R8（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；第十八批裁决 35「酒吧逐店逐日查」）：写入之前，本次要结的各组（本人范围内、金额大于 0）所在商户检查单位（酒吧按该店，其他商户按所属综合体；建档前的营业日不计）当月每个营业日的「当日订单与核销记录」「当日退款与冲正记录」须已标记为最终（当天没生成日结的也算未标），否则整次 409 COMMISSION_DATA_NOT_FINAL（message「以下营业日数据尚未标记为最终，不能办理提成月结拨付：」后列营业日、单位与类别），一组都不写；范围外的组与金额为 0 的组不判。"
       x-permission: staff.payroll.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -50539,7 +50593,7 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
-      description: " ROOT-03-R32＝clients-R41（BSM 第 585 行「客人出示的门票核销码、权益核销码……都不是一张固定的图，而是每隔一段时间自动更新的动态码……截图、转发出去的旧码过了有效期就作废，验不过……权益转赠一经完成，原持有人手里的码立即全部作废」）：code 只认客人出示的未过期动态码（vrc_ 前缀，签发对象须仍是当前持有人；过期、已换新码或转赠后 409 VOUCHER_REDEEM_CODE_EXPIRED），固定券码一律 409 VOUCHER_DYNAMIC_CODE_REQUIRED；按 voucher_instance_id 定位的员工台账路径不变。核销成功同事务把该动态码置已用。有在途转赠照常核销，核销成功即作废在途转赠（void_reason=holder_redeemed；操作员裁决第十三批第 9 条「和门票一致不冻结（推荐）：发起转赠后原持有人仍可自用或改转他人，先成功的动作为准，其余自动作废」）。第十八批 L 段 103-R1（BSM 第 1197 行「酒水/礼品/高价值物料贴平台唯一二维码，出库须同时核验订单和物品码」）：店内实物券须带 trace_codes 逐件核验物品码——去空白去重后个数须等于每张券件数（400 TRACE_CODE_INCOMPLETE），每个码须已登记（404 TRACE_CODE_NOT_FOUND）、属本商户（403 CROSS_MERCHANT_FORBIDDEN）、登记的是本券货品（400 TRACE_CODE_MISMATCH），核验不过券与库存都不动；物品码随 voucher.redeemed 审计事件留存。第十八批 M 段 112-R1（BSM 第 947 行「工作手机扫描权益二维码，核销赠饮、礼物或其他领取资格。」；BSM 第 1004 行「……领取……都要记录设备、点位和时间。」）：工作手机与一体机（112-R2）也调本端点，核销成功留痕 voucher.redeemed 的 metadata 另记可信终端 terminal_type、设备号 device_id 与该设备在设备台账上的绑定点位 point_id（有才记）。第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 DH 段第 395 条 E1P-R2（改-3、追-175）：积分兑换券按发券时锁定的内部结算价结（被已执行的内部结算价追溯列过的按追溯后的价），营销赠券照旧按核销时的价；核销记录记核销营业日与出钱公司（积分兑换券＝全国积分结算中心）。"
+      description: " ROOT-03-R32＝clients-R41（BSM 第 585 行「客人出示的门票核销码、权益核销码……都不是一张固定的图，而是每隔一段时间自动更新的动态码……截图、转发出去的旧码过了有效期就作废，验不过……权益转赠一经完成，原持有人手里的码立即全部作废」）：code 只认客人出示的未过期动态码（vrc_ 前缀，签发对象须仍是当前持有人；过期、已换新码或转赠后 409 VOUCHER_REDEEM_CODE_EXPIRED），固定券码一律 409 VOUCHER_DYNAMIC_CODE_REQUIRED；按 voucher_instance_id 定位的员工台账路径不变。核销成功同事务把该动态码置已用。有在途转赠照常核销，核销成功即作废在途转赠（void_reason=holder_redeemed；操作员裁决第十三批第 9 条「和门票一致不冻结（推荐）：发起转赠后原持有人仍可自用或改转他人，先成功的动作为准，其余自动作废」）。第十八批 L 段 103-R1（BSM 第 1197 行「酒水/礼品/高价值物料贴平台唯一二维码，出库须同时核验订单和物品码」）：店内实物券须带 trace_codes 逐件核验物品码——去空白去重后个数须等于每张券件数（400 TRACE_CODE_INCOMPLETE），每个码须已登记（404 TRACE_CODE_NOT_FOUND）、属本商户（403 CROSS_MERCHANT_FORBIDDEN）、登记的是本券货品（400 TRACE_CODE_MISMATCH），核验不过券与库存都不动；物品码随 voucher.redeemed 审计事件留存。第十八批 M 段 112-R1（BSM 第 947 行「工作手机扫描权益二维码，核销赠饮、礼物或其他领取资格。」；BSM 第 1004 行「……领取……都要记录设备、点位和时间。」）：工作手机与一体机（112-R2）也调本端点，核销成功留痕 voucher.redeemed 的 metadata 另记可信终端 terminal_type、设备号 device_id 与该设备在设备台账上的绑定点位 point_id（有才记）。第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 DH 段第 395 条 E1P-R2（改-3、追-175）：积分兑换券按发券时锁定的内部结算价结（被已执行的内部结算价追溯列过的按追溯后的价），营销赠券照旧按核销时的价；核销记录记核销营业日与出钱公司（积分兑换券＝全国积分结算中心）。 商户内部价券按核销营业月和 partner_voucher 规则排期并固化到期日。积分兑换券与营销赠券原有取价口径不变。"
   /api/v1/vouchers/redemptions/preview:
     post:
       tags:
@@ -52163,7 +52217,7 @@ paths:
         - settlement
       operationId: settlementConfigSubmitRetroApplication
       summary: 提交结算配置追溯适用申请(逐笔预览·最高权限审批或本人执行)
-      description: 第十八批 CR 段第 395 条 395-R1、395-R2，DH 段共用框架 E1-R1～E1-R5（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行，追溯的范围与影响金额逐笔留痕。」BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 82：申请时系统按新版本逐笔重算、列出逐笔影响金额；最高权限批准后自动补记调整、多退少补；原单锁定版本不改，另记追溯记录）：对一个配置版本提交追溯适用申请。config_type 为还没接入追溯的类型 400 VALIDATION_FAILED；config_id 须为该类型非草案、曾经生效过且填了生效起始日期的版本（出厂行不收），否则 400 VALIDATION_FAILED；retro_from 须早于该版本生效起始日期，retro_to 不填为生效起始日期前一日、最晚为生效起始日期当天（当天只收启用那一刻之前的单据，追-34），否则 400 VALIDATION_FAILED；全平台默认版本可用 project_ids 勾选综合体（不传＝全部启用中的综合体，追-35）；reason_category 三选一（合同晚签、录错、漏配，追-10），reason 必填，evidence_attachment_ids 至少一个合同或凭证（已-14③，business_type=settlement_config_retro_application 上传所得，不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND）。范围：全平台默认版本只有管全部项目的人能办，其余须可触及所涉全部综合体，不在范围的按不存在 404 RETRO_APPLICATION_NOT_FOUND（已-11、追-40）。缺 settlement.config.manage 403 PERMISSION_DENIED；商户账号与外包供应商 403 PLATFORM_SCOPE_REQUIRED；权限、范围与校验都在幂等之前。提交时在全局执行锁之后逐笔预览（与执行同一段代码、保存点里回滚，不落任何台账，已-12、已-13）：明细、各家汇总与影响合计存为「提交时」一份，执行时另存一份，两份并存；范围内营业日数据还没标最终的只在 hints 里提示，不拦提交；同一版本此前已执行的追溯调整计入原金额，不重复补记。最高权限本人提交的不进审批，状态 pending_execute，待其本人调 settlementConfigExecuteRetroApplication 执行；其余账号提交的进统一审批的最高权限策略 settlement.config.retroactive_apply（top_authority），状态 pending_review 并回写 review_id（审批没有进入最高权限档 409 RETRO_APPLICATION_APPROVAL_REQUIRED）。最高权限经 approveSupervisorReview 批准时：要等对方结清的类（支付通路费、第三方平台佣金）停在 approved 等财务登记对方结清，其余立即执行；驳回置 returned（退回申请人，可改后再交，追-7）。执行前在全局执行锁之后核：范围内各营业日相关数据类已标最终（否则 409 SETTLEMENT_DATA_NOT_FINAL「以下营业日数据尚未标记为最终……」逐行列营业日、商户与缺的类别）、涉及的每个综合体按执行月能推出「追溯补退」retro_adjustment 付账日（否则 409 PAY_DAY_NOT_CONFIGURED「财务还没配好，先配再批：……」）、该类重算器的执行闸（否则 409 RETRO_NOT_ALLOWED）；不过则不执行、不入账。执行按执行时单据现状逐笔重算（与预览同一段代码），差额补一条、退一条、绝不净额，会计月一律执行月，到期日走可配规则「追溯补退」retro_adjustment 并固化（卡座提成派驻拨付取下一个付账日），款项中文名 display_label（追-46、追-47、追-52、追-54、追-64）；原营业日日结挂差额行（listDailyCloseRetroAdjustments）；执行后给各商户、员工、主理人与公司财务负责人发通知（追-49、追-50）。成功留痕 settlement.config.retro_application.submitted。同一幂等键重放返回该申请现状；同一幂等键换了请求内容 409 IDEMPOTENCY_CONFLICT。支付通路费（第十八批 DH 段 E1-RF3、E1-RF4、E1-RF5）：一笔票款一行；影响＝扣通路费后的净额之差，正＝少补；只算没退的（追-16、追-90）；拿卡付的与充值批次不追（追-91）；时刻取客人付款时间、没存的取系统收到（追-70、追-71）；差额随执行当月分账单走（追-65）；等财务登记对方结清后执行，录错、漏配可登记 0 元「对方已按此费率结过」（追-94、2026-12-02 RF-Q1）；登记少于系统数按登记数等比例分、差的补来再分，多于系统数最多按系统数分（2026-12-02 E1-Q1、E1-Q3）；会让已卖通票第一段超过可分配池的，须先有费种、版本、起止日、勾选综合体五项全同的已批追溯激励（settlementConfigSubmitRetroIncentive），没有或批的不够 409 RETRO_NOT_ALLOWED；会让池变负的一律 409 RETRO_NOT_ALLOWED 并逐张列出票号（追-79、追-136）。第三方平台佣金（第十八批 DH 段 E1C-R2～E1C-R4；config_type=channel_fee、fee_layer=sales 的版本）：单据＝已付清的第三方平台订单（document_type=ticket_order），一单一行；影响＝整单扣佣金后的净额之差，正＝少补；只算没退的票（追-16、追-90）；范围按客人在第三方平台付款成功的时刻判、没存的按系统收到那一刻（追-71、2026-12-02 E1C-Q3）；更细的版本管着的单不动（本综合体优先于全平台、指定平台优先于其他第三方平台，追-37、追-38、追-99）；比例与每张固定额可互换，固定额按有未退部分的票数整张算（追-100、2026-12-02 E1C-Q5）；执行时已入场、已到期的差额落各自的事实，还没入场的记成该票一行、以后入场按比例摊进（追-73、2026-12-02 E1C-Q4）；须等财务登记对方结清后执行，录错、漏配可登记 0 元「对方已按此费率结过」（追-94、2026-12-02 E1C-Q1）；登记数与系统数不一样的同支付通路费按比例分、差的补来再分；会让已卖通票第一段超过可分配池或池变负的同支付通路费 409 RETRO_NOT_ALLOWED（追-79、追-80、追-136）。赠送权益预估成本（第十八批 DH 段 E1-GC-R1～E1-GC-R4；config_type=pass_gift_cost）：单据＝一张通票（document_type=pass_pool_snapshot），一票一行；影响＝该票剩余可分配池之差（扣后净额），预估成本调高为负；只列已入场与没入场还能再来的份，没用就到期、作废的份不列（追-133、追-16）；范围按客人付款时刻判、没存的按系统收到那一刻（追-70、追-71）；更细的版本管着的票不动（追-37、追-38）；按件计按当时发出的件数×可用次数×卖票那一刻的内部结算价，只算平台出资的赠送（追-137、追-138、追-141、追-142）；新旧预估成本相同的票影响 0、不写差额（追-11）；差额列入执行当月通票分账单、没入场的以后入场按新数分，执行当月在预扣实付表补记一笔（追-134、追-135）；会让已卖通票第一段超过可分配池的，须先有五项全同的已批追溯激励，没有或批的不够 409 RETRO_NOT_ALLOWED；会让池变负的一律 409 RETRO_NOT_ALLOWED 并逐张列出票号（追-79、追-136、2026-12-02 GC-Q2）。门票综合服务费（第十八批 DH 段第 395 条 SVC-R2～SVC-R10；config_type=comprehensive_service_fee）：版本写了酒吧的归单店门票，单据＝该酒吧一个计费月（document_type=single_bar_service_fee_month），一月一行，原金额与重算金额就是该月应收（未退票逐票费合计与月封顶取小），影响正＝酒吧补交、负＝少收；逐票按新版本重算，范围按客人付款时刻所在的该酒吧营业日判（追-70～追-72），更细的版本管着的票不动（追-37、追-38）；该月第一张票在范围内的，月封顶随新版本一起换（第一张已退也照换），不在范围内的封顶不动（追-117）；差 0 的月也换版、照列（追-109）。执行时：已出账的月，原账单没付的作废重开，已付的另挂补收，部分付的只把没付部分搬进重开的账单；调低的冲减没付部分、已付的列应退；没出账的月并进当月账单，过账时注明其中追溯多少（追-111、追-119～追-122）；之后整张退票的按追溯后的数回算，其中追溯那部分另列「追溯冲回」（追-113、追-123、追-124）；每张票的明细见 settlementConfigListRetroServiceFeeTickets（追-125）。版本没写酒吧的归酒吧通票与组合通票，单据＝一张通票（document_type=pass_pool_service_fee），一票一行，原金额与重算金额为该票剩余可分配池（只算没退的人份，追-16），新费按新版本逐票算、不套月封顶；执行只另记整张票的服务费差额（快照一分不动），差额随执行当月通票分账单补退各酒吧（追-65、追-76）；会让已卖通票第一段超过可分配池的（原来就超池、要多贴的增加部分同样算，2026-12-02 E1-Q4 类比），须先有五项全同的已批追溯激励，没有或批的不够 409 RETRO_NOT_ALLOWED；会让池变负的一律 409 RETRO_NOT_ALLOWED（追-79、追-136）。通票池类（支付通路费、第三方平台佣金、赠送权益预估成本、门票综合服务费）的这道池闸在提交、批准、执行、补分时都跑，批准以后在全局执行锁之后。第十八批 DH 段第 395 条 E1P-R4～R6（内部结算价 internal_price_item）：可申请曾经生效过的非草案价目行（商户名下、价大于 0、填了生效日；最高权限与平台管理员看全部，不挂商户的员工只看本公司可办的条目）；只认同一条目，六类单据按出品店家营业日取范围（积分券按发券营业日，没核销的也列，以后核销直接按新价付）；每份申请每店每种单每家出钱公司补一条、退一条，送酒与券到期照原单写死、不写付账日固化行，指定店套餐、游乐、补偿走追溯补退规则；餐饮零售有价的指定店套餐另挂城市项目公司代付一层，该综合体城市项目公司没有或不止一家 409 SETTLEMENT_DOMAIN_ENTITY_MISSING；第十八批 DT 段第 525 条 525-R1（规矩 64；追-157「照原单」；JDT-08）：「其他」有价的指定店套餐由原单核销那一刻记下的商户档案主管公司（没记的取档案现值）承担差额、另挂该主管公司代付一层，主管公司就是娱乐平台公司或没有主管公司的照旧由娱乐平台公司出、不挂代付层；代付层款项名为「通票指定店代付」；原单核销冲正、退票打款成功（只冲指定店套餐）时已执行的差额逐笔同步冲回。
+      description: "第十八批 CR 段第 395 条 395-R1、395-R2，DH 段共用框架 E1-R1～E1-R5（BSM:521「确需追溯适用到生效日之前的，属于例外，必须单独申请、说明追溯范围与理由，经最高权限审批后才可执行，追溯的范围与影响金额逐笔留痕。」BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 82：申请时系统按新版本逐笔重算、列出逐笔影响金额；最高权限批准后自动补记调整、多退少补；原单锁定版本不改，另记追溯记录）：对一个配置版本提交追溯适用申请。config_type 为还没接入追溯的类型 400 VALIDATION_FAILED；config_id 须为该类型非草案、曾经生效过且填了生效起始日期的版本（出厂行不收），否则 400 VALIDATION_FAILED；retro_from 须早于该版本生效起始日期，retro_to 不填为生效起始日期前一日、最晚为生效起始日期当天（当天只收启用那一刻之前的单据，追-34），否则 400 VALIDATION_FAILED；全平台默认版本可用 project_ids 勾选综合体（不传＝全部启用中的综合体，追-35）；reason_category 三选一（合同晚签、录错、漏配，追-10），reason 必填，evidence_attachment_ids 至少一个合同或凭证（已-14③，business_type=settlement_config_retro_application 上传所得，不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND）。范围：全平台默认版本只有管全部项目的人能办，其余须可触及所涉全部综合体，不在范围的按不存在 404 RETRO_APPLICATION_NOT_FOUND（已-11、追-40）。缺 settlement.config.manage 403 PERMISSION_DENIED；商户账号与外包供应商 403 PLATFORM_SCOPE_REQUIRED；权限、范围与校验都在幂等之前。提交时在全局执行锁之后逐笔预览（与执行同一段代码、保存点里回滚，不落任何台账，已-12、已-13）：明细、各家汇总与影响合计存为「提交时」一份，执行时另存一份，两份并存；范围内营业日数据还没标最终的只在 hints 里提示，不拦提交；同一版本此前已执行的追溯调整计入原金额，不重复补记。最高权限本人提交的不进审批，状态 pending_execute，待其本人调 settlementConfigExecuteRetroApplication 执行；其余账号提交的进统一审批的最高权限策略 settlement.config.retroactive_apply（top_authority），状态 pending_review 并回写 review_id（审批没有进入最高权限档 409 RETRO_APPLICATION_APPROVAL_REQUIRED）。最高权限经 approveSupervisorReview 批准时：要等对方结清的类（支付通路费、第三方平台佣金）停在 approved 等财务登记对方结清，其余立即执行；驳回置 returned（退回申请人，可改后再交，追-7）。执行前在全局执行锁之后核：范围内各营业日相关数据类已标最终（否则 409 SETTLEMENT_DATA_NOT_FINAL「以下营业日数据尚未标记为最终……」逐行列营业日、商户与缺的类别）、涉及的每个综合体按执行月能推出「追溯补退」retro_adjustment 付账日（否则 409 PAY_DAY_NOT_CONFIGURED「财务还没配好，先配再批：……」）、该类重算器的执行闸（否则 409 RETRO_NOT_ALLOWED）；不过则不执行、不入账。执行按执行时单据现状逐笔重算（与预览同一段代码），差额补一条、退一条、绝不净额，会计月一律执行月，到期日走可配规则「追溯补退」retro_adjustment 并固化（卡座提成派驻拨付取下一个付账日），款项中文名 display_label（追-46、追-47、追-52、追-54、追-64）；原营业日日结挂差额行（listDailyCloseRetroAdjustments）；执行后给各商户、员工、主理人与公司财务负责人发通知（追-49、追-50）。成功留痕 settlement.config.retro_application.submitted。同一幂等键重放返回该申请现状；同一幂等键换了请求内容 409 IDEMPOTENCY_CONFLICT。支付通路费（第十八批 DH 段 E1-RF3、E1-RF4、E1-RF5）：一笔票款一行；影响＝扣通路费后的净额之差，正＝少补；只算没退的（追-16、追-90）；拿卡付的与充值批次不追（追-91）；时刻取客人付款时间、没存的取系统收到（追-70、追-71）；差额随执行当月分账单走（追-65）；等财务登记对方结清后执行，录错、漏配可登记 0 元「对方已按此费率结过」（追-94、2026-12-02 RF-Q1）；登记少于系统数按登记数等比例分、差的补来再分，多于系统数最多按系统数分（2026-12-02 E1-Q1、E1-Q3）；会让已卖通票第一段超过可分配池的，须先有费种、版本、起止日、勾选综合体五项全同的已批追溯激励（settlementConfigSubmitRetroIncentive），没有或批的不够 409 RETRO_NOT_ALLOWED；会让池变负的一律 409 RETRO_NOT_ALLOWED 并逐张列出票号（追-79、追-136）。第三方平台佣金（第十八批 DH 段 E1C-R2～E1C-R4；config_type=channel_fee、fee_layer=sales 的版本）：单据＝已付清的第三方平台订单（document_type=ticket_order），一单一行；影响＝整单扣佣金后的净额之差，正＝少补；只算没退的票（追-16、追-90）；范围按客人在第三方平台付款成功的时刻判、没存的按系统收到那一刻（追-71、2026-12-02 E1C-Q3）；更细的版本管着的单不动（本综合体优先于全平台、指定平台优先于其他第三方平台，追-37、追-38、追-99）；比例与每张固定额可互换，固定额按有未退部分的票数整张算（追-100、2026-12-02 E1C-Q5）；执行时已入场、已到期的差额落各自的事实，还没入场的记成该票一行、以后入场按比例摊进（追-73、2026-12-02 E1C-Q4）；须等财务登记对方结清后执行，录错、漏配可登记 0 元「对方已按此费率结过」（追-94、2026-12-02 E1C-Q1）；登记数与系统数不一样的同支付通路费按比例分、差的补来再分；会让已卖通票第一段超过可分配池或池变负的同支付通路费 409 RETRO_NOT_ALLOWED（追-79、追-80、追-136）。赠送权益预估成本（第十八批 DH 段 E1-GC-R1～E1-GC-R4；config_type=pass_gift_cost）：单据＝一张通票（document_type=pass_pool_snapshot），一票一行；影响＝该票剩余可分配池之差（扣后净额），预估成本调高为负；只列已入场与没入场还能再来的份，没用就到期、作废的份不列（追-133、追-16）；范围按客人付款时刻判、没存的按系统收到那一刻（追-70、追-71）；更细的版本管着的票不动（追-37、追-38）；按件计按当时发出的件数×可用次数×卖票那一刻的内部结算价，只算平台出资的赠送（追-137、追-138、追-141、追-142）；新旧预估成本相同的票影响 0、不写差额（追-11）；差额列入执行当月通票分账单、没入场的以后入场按新数分，执行当月在预扣实付表补记一笔（追-134、追-135）；会让已卖通票第一段超过可分配池的，须先有五项全同的已批追溯激励，没有或批的不够 409 RETRO_NOT_ALLOWED；会让池变负的一律 409 RETRO_NOT_ALLOWED 并逐张列出票号（追-79、追-136、2026-12-02 GC-Q2）。门票综合服务费（第十八批 DH 段第 395 条 SVC-R2～SVC-R10；config_type=comprehensive_service_fee）：版本写了酒吧的归单店门票，单据＝该酒吧一个计费月（document_type=single_bar_service_fee_month），一月一行，原金额与重算金额就是该月应收（未退票逐票费合计与月封顶取小），影响正＝酒吧补交、负＝少收；逐票按新版本重算，范围按客人付款时刻所在的该酒吧营业日判（追-70～追-72），更细的版本管着的票不动（追-37、追-38）；该月第一张票在范围内的，月封顶随新版本一起换（第一张已退也照换），不在范围内的封顶不动（追-117）；差 0 的月也换版、照列（追-109）。执行时：已出账的月，原账单没付的作废重开，已付的另挂补收，部分付的只把没付部分搬进重开的账单；调低的冲减没付部分、已付的列应退；没出账的月并进当月账单，过账时注明其中追溯多少（追-111、追-119～追-122）；之后整张退票的按追溯后的数回算，其中追溯那部分另列「追溯冲回」（追-113、追-123、追-124）；每张票的明细见 settlementConfigListRetroServiceFeeTickets（追-125）。版本没写酒吧的归酒吧通票与组合通票，单据＝一张通票（document_type=pass_pool_service_fee），一票一行，原金额与重算金额为该票剩余可分配池（只算没退的人份，追-16），新费按新版本逐票算、不套月封顶；执行只另记整张票的服务费差额（快照一分不动），差额随执行当月通票分账单补退各酒吧（追-65、追-76）；会让已卖通票第一段超过可分配池的（原来就超池、要多贴的增加部分同样算，2026-12-02 E1-Q4 类比），须先有五项全同的已批追溯激励，没有或批的不够 409 RETRO_NOT_ALLOWED；会让池变负的一律 409 RETRO_NOT_ALLOWED（追-79、追-136）。通票池类（支付通路费、第三方平台佣金、赠送权益预估成本、门票综合服务费）的这道池闸在提交、批准、执行、补分时都跑，批准以后在全局执行锁之后。第十八批 DH 段第 395 条 E1P-R4～R6（内部结算价 internal_price_item）：可申请曾经生效过的非草案价目行（商户名下、价大于 0、填了生效日；最高权限与平台管理员看全部，不挂商户的员工只看本公司可办的条目）；只认同一条目，六类单据按出品店家营业日取范围（积分券按发券营业日，没核销的也列，以后核销直接按新价付）；每份申请每店每种单每家出钱公司补一条、退一条，通票送酒、内部价券、指定店套餐、游乐和补偿的调整与冲回均依 retro_adjustment 固化付款时点和异议截止日期；餐饮零售有价的指定店套餐另挂城市项目公司代付一层，该综合体城市项目公司没有或不止一家 409 SETTLEMENT_DOMAIN_ENTITY_MISSING；第十八批 DT 段第 525 条 525-R1（规矩 64；追-157「照原单」；JDT-08）：「其他」有价的指定店套餐由原单核销那一刻记下的商户档案主管公司（没记的取档案现值）承担差额、另挂该主管公司代付一层，主管公司就是娱乐平台公司或没有主管公司的照旧由娱乐平台公司出、不挂代付层；代付层款项名为「通票指定店代付」；原单核销冲正、退票打款成功（只冲指定店套餐）时已执行的差额逐笔同步冲回。"
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -54922,7 +54976,7 @@ paths:
         - settlement
       operationId: listInternalPayDayRules
       summary: 查三个付账日与钱路指派规则(含待审与历史版本)
-      description: BSM L1673/L1683：三个付账日(全平台统一可配，初始 5/15/25 日)与各钱路(应收应付来源)的次月出账日及财务指定付账日规则，按生效起始日版本化，含待审、已批、驳回。平台范围。
+      description: "BSM L1673/L1683：三个付账日(全平台统一可配，初始 5/15/25 日)与各钱路(应收应付来源)的次月出账日及财务指定付账日规则，按生效起始日版本化，含待审、已批、驳回。平台范围。 财务可随时提交新版规则，另一名财务审批，最高权限本人提交的沿用本人可批特例。新版本只管生效后新挂的账。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。待审的指派规则生效起日已过时，页面标明原因，并停用批准按钮。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。"
       x-permission: settlement.config.view
       x-data-scope: platform
       x-terminal-allowed:
@@ -54945,11 +54999,7 @@ paths:
         - settlement
       operationId: submitInternalPayDayRule
       summary: 提交三个付账日或钱路指派规则(待另一人审批)
-      description: BSM L1673「系统在保存配置时校验：三个付账日中至少须有一个能满足该顺序，一个都不能满足的配置一律拒绝保存」：按生效后首个完整账期的出账日与异议期上限推算，三个付账日均早于异议届满即 400
-        PAY_DAY_ORDER_UNSATISFIABLE(缺已审批日历 400 WORKING_CALENDAR_MISSING)；BSM
-        L1683「规则一经确定至少一年内不得变更」：改变该钱路指定付账日的新规则，生效日早于上一已批规则生效日一年后 409
-        PAY_DAY_RULE_LOCKED(只调整出账日、指定付账日不变的不受此限)；钱路规则生效日不得早于今天；三个付账日自审批之日生效。kind=pay_days 填
-        first/second/third_pay_day；kind=route 填 route、statement_day、pay_slot、effective_from。
+      description: "第十八批 EA 段第 632、730 条。财务可随时提交新版规则，另一名财务审批，最高权限本人提交的沿用本人可批特例。新版本只管生效后新挂的账。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。kind=pay_days 填 first_pay_day、second_pay_day、third_pay_day，按升序填写每月 1 至 28 日，批准当日生效。kind=route 填 route、statement_day、pay_slot 和 effective_from，起始日期不得早于所属范围当前营业日。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。提交和批准时校验生效后首个完整账期，按异议期上限推算，三个付账日均无法满足先后顺序则返回 400 PAY_DAY_ORDER_UNSATISFIABLE，缺已审批日历返回 400 WORKING_CALENDAR_MISSING。到期日必须晚于实际可见日且不早于异议届满日，异议期为零也不在出账当天到期。指定日不满足顺序时，取下一满足条件的付账日，再顺延到银行工作日。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。"
       x-permission: settlement.config.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -54966,9 +55016,9 @@ paths:
               type: object
               additionalProperties: false
               required:
-                - idempotency_key
-                - kind
-                - reason
+              - idempotency_key
+              - kind
+              - reason
               properties:
                 idempotency_key:
                   type: string
@@ -54977,26 +55027,32 @@ paths:
                 kind:
                   type: string
                   enum:
-                    - pay_days
-                    - route
+                  - pay_days
+                  - route
                   description: pay_days=三个付账日；route=钱路指派规则。
                 route:
                   type: string
                   enum:
-                    - ticket_distribution
-                    - ticket_distribution_recovery
-                    - platform_incentive_subsidy
-                    - single_bar_service_fee
-                    - compensation_fulfillment
-                    - compensation_fulfillment_recovery
-                    - parking_credit_cost
-                    - pass_domain_share
-                    - pass_domain_direct_settlement
-                    - pass_unverified_attribution
-                    - general_card_consume
-                    - amusement_domain_settlement
-                    - retro_adjustment
-                  description: 钱路(应收应付来源)，kind=route 必填。第十八批 AI 段 214-R1、214-R2 加 pass_domain_share（通票域间份额）、pass_domain_direct_settlement（通票指定店代付；第十八批 DT 段 525-R1 起改为此名，餐饮零售与「其他」指定店套餐的代付回收共用）、pass_unverified_attribution（通票到期未核销归属），上线前须先定规则，否则结算单过账 409 PAY_DAY_NOT_CONFIGURED。第十八批 AZ 段第 350 条 350-R1（BSM:1704「长沙项目公司就通用卡余额的实际消费向各业态的经营主体直接付款结算，按三个付账日结清」）：加 general_card_consume（通用卡消费结算），上线前须先定规则，否则通用卡消费月度入账跳过、下一轮重试。第十八批 BR 段第 357 条 357-R3（BSM:1673「通票分账、单店门票结付、游乐域内结算、餐饮与零售的券结算，一律沿用与积分结算相同的账期：自然月计费、次月出账；付款落在三个付账日上。」）：加 amusement_domain_settlement（游乐域内结算），上线前须先定规则，否则游乐域内结算月度入账跳过、下一轮重试。
+                  - ticket_distribution
+                  - ticket_distribution_recovery
+                  - platform_incentive_subsidy
+                  - single_bar_service_fee
+                  - compensation_fulfillment
+                  - compensation_fulfillment_recovery
+                  - parking_credit_cost
+                  - pass_domain_share
+                  - pass_domain_direct_settlement
+                  - pass_unverified_attribution
+                  - general_card_consume
+                  - amusement_domain_settlement
+                  - retro_adjustment
+                  - dispatch_commission_transfer
+                  - bar_payroll_transfer
+                  - pass_drink_settlement
+                  - partner_voucher
+                  - merchant_fee
+                  - turnover_rent
+                  description: 钱路(应收应付来源)，kind=route 必填。第十八批 AI 段 214-R1、214-R2 加 pass_domain_share（通票域间份额）、pass_domain_direct_settlement（通票指定店代付；第十八批 DT 段 525-R1 起改为此名，餐饮零售与「其他」指定店套餐的代付回收共用）、pass_unverified_attribution（通票到期未核销归属），上线前须先定规则，否则结算单过账 409 PAY_DAY_NOT_CONFIGURED。第十八批 AZ 段第 350 条 350-R1（BSM:1704「长沙项目公司就通用卡余额的实际消费向各业态的经营主体直接付款结算，按三个付账日结清」）：加 general_card_consume（通用卡消费结算），上线前须先定规则，否则通用卡消费月度入账跳过、下一轮重试。第十八批 BR 段第 357 条 357-R3（BSM:1673「通票分账、单店门票结付、游乐域内结算、餐饮与零售的券结算，一律沿用与积分结算相同的账期：自然月计费、次月出账；付款落在三个付账日上。」）：加 amusement_domain_settlement（游乐域内结算），上线前须先定规则，否则游乐域内结算月度入账跳过、下一轮重试。 第十八批 EA 段新增派驻提成月结拨付、酒吧报酬跨主体拨付、通票送酒与商户内部价券。
                 first_pay_day:
                   type: integer
                   minimum: 1
@@ -55013,7 +55069,7 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 28
-                  description: 该钱路次月出账日。
+                  description: 该钱路次月出账日。通票赠饮、分账追收沿用通票分账的出账日，不单独设置。
                 pay_slot:
                   type: integer
                   minimum: 1
@@ -55022,10 +55078,23 @@ paths:
                 effective_from:
                   type: string
                   format: date
-                  description: 钱路规则生效起始日(不早于今天)。
+                  description: 指派规则生效起始日，不得早于当前营业日。到审批时已经过期的草案应驳回后重新提交。
                 reason:
                   type: string
                   maxLength: 500
+                project_id:
+                  type: string
+                  description: 商户费用汇总和营业额抽成专用。填写有权维护的项目编号。
+                min_statement_day:
+                  type: integer
+                  minimum: 1
+                  maximum: 28
+                  description: 项目出账日下限，不得高于出账日。
+                max_statement_day:
+                  type: integer
+                  minimum: 1
+                  maximum: 28
+                  description: 项目出账日上限，不得低于出账日。
       responses:
         "200":
           $ref: "#/components/responses/Success"
@@ -55045,7 +55114,7 @@ paths:
         - settlement
       operationId: decideInternalPayDayRule
       summary: 审批付账日配置(提交人不得自审)
-      description: 提交人审批自己的配置 403 SELF_APPROVAL_FORBIDDEN；已审批 409 PAY_DAY_RULE_ALREADY_DECIDED；通过时复核一年锁定与顺序校验；三个付账日自审批之日生效并同步全平台统一值。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人提交的除外，可本人审批，不报 SELF_APPROVAL_FORBIDDEN。
+      description: "提交人审批自己的配置 403 SELF_APPROVAL_FORBIDDEN；已审批 409 PAY_DAY_RULE_ALREADY_DECIDED；通过时复核付账顺序、通票共用出账日和生效日期，已经早于当前营业日的规则不可批准；三个付账日自审批之日生效并同步全平台统一值。 第十八批 CB 段第 394 条 394-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 71）：最高权限本人提交的除外，可本人审批，不报 SELF_APPROVAL_FORBIDDEN。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。"
       x-permission: settlement.config.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -66604,7 +66673,7 @@ paths:
         - bar
       operationId: closeBarPayrollMonth
       summary: 按实际来源生成不可变月结及差额
-      description: 跨主体分配按 allocation 逐条写 ar_ap_items（source_type=bar_payroll_transfer，正额应付/负额应收，到期=月末后第一个付账日） 第十八批 V 段第 159 条 159-R9（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；决策台账 §25 Q32「不要求无关五类数据全最终」）：逐账单按其分项营业日判该酒吧「当日订单与核销记录」「当日退款与冲正记录」是否已标记为最终（建档前的营业日不计）；未标齐的账单记待处理行（status=pending，unresolved_sources 写明「所属营业日数据尚未标记为最终，不能月结定格：」及营业日、单位与类别），不定格、不写分配与跨主体应付，不是错误码；同月已标齐的账单照常定格，补标后换幂等键重办月结即补定格。
+      description: "跨主体分配按 allocation 逐条写 ar_ap_items（source_type=bar_payroll_transfer，正额应付/负额应收，按 bar_payroll_transfer 的已批规则及本项目异议期固化付款时点，同主体不挂往来，员工个人工资不走这项规则） 第十八批 V 段第 159 条 159-R9（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；决策台账 §25 Q32「不要求无关五类数据全最终」）：逐账单按其分项营业日判该酒吧「当日订单与核销记录」「当日退款与冲正记录」是否已标记为最终（建档前的营业日不计）；未标齐的账单记待处理行（status=pending，unresolved_sources 写明「所属营业日数据尚未标记为最终，不能月结定格：」及营业日、单位与类别），不定格、不写分配与跨主体应付，不是错误码；同月已标齐的账单照常定格，补标后换幂等键重办月结即补定格。"
       x-auth-context: staff-token
       x-permission: bar.payroll.manage
       x-data-scope: project-merchant

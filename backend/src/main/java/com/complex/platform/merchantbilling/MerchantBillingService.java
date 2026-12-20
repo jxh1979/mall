@@ -1,6 +1,6 @@
 package com.complex.platform.merchantbilling;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -59,6 +59,8 @@ public class MerchantBillingService {
 
     private final MerchantBillingRepository repository;
     private final FinanceRepository financeRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.finance.MerchantFeePostings feePostings;
     private final IdempotencyService idempotencyService;
     private final AuditEventService auditEventService;
     private final AuthorizationService authorizationService;
@@ -195,6 +197,15 @@ public class MerchantBillingService {
         validateArApReference(request, item);
         List<MerchantBillLineRecord> lines = buildLines(request);
         Instant now = Instant.now();
+        var terms = feePostings == null ? null : feePostings.requireIssued(item, now);
+        LocalDate start = terms == null ? requireDate(request.billPeriodStart(), "bill_period_start") : terms.periodStart();
+        LocalDate end = terms == null ? requireDate(request.billPeriodEnd(), "bill_period_end") : start.plusMonths(1).minusDays(1);
+        if (end.isBefore(start)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "账单周期的结束日期不能早于开始日期");
+        }
+        boolean special = Set.of("contract_deposit", "deposit_adjustment", "energy_fee", "ticket_points_issuance").contains(item.sourceType());
+        LocalDate due = terms != null ? terms.dueDate() : special && item.dueDate() != null
+                ? item.dueDate() : requireDate(request.dueDate(), "due_date");
         // P0 串户修复：主键此前为 mbill_+slug(idempotencyKey) 不含 scope，两商户同幂等键 → 主键碰撞，
         // ON CONFLICT(id) DO UPDATE 静默覆盖前者整行。主键纳入 merchant_id 隔离。
         String slug = slug(merchantId + "_" + request.idempotencyKey());
@@ -203,13 +214,13 @@ public class MerchantBillingService {
                 merchantId,
                 trimToNull(request.arApItemId()),
                 "MBILL" + now.toEpochMilli() + "-" + slug.substring(0, Math.min(12, slug.length())),
-                requireDate(request.billPeriodStart(), "bill_period_start"),
-                requireDate(request.billPeriodEnd(), "bill_period_end"),
-                requireDate(request.dueDate(), "due_date"),
+                start,
+                end,
+                due,
                 requirePositive(request.totalAmountCent(), "total_amount_cent"),
                 CURRENCY_CNY,
                 "issued",
-                agingDays(request.dueDate()),
+                agingDays(due),
                 optionalEnum(request.sourceType(), SOURCE_TYPES, "source_type"),
                 trimToNull(request.sourceId()),
                 lines,
@@ -255,6 +266,11 @@ public class MerchantBillingService {
             throw ApiException.conflict("BILL_NOT_DISPUTABLE", "商户账单当前状态不可发起异议");
         }
         Instant now = Instant.now();
+        var terms = feePostings == null ? null : feePostings.terms(existing.arApItemId());
+        if (terms != null && (now.isBefore(terms.visibleAt())
+                || now.atZone(com.complex.platform.common.LocalZone.ID).toLocalDate().isAfter(terms.objectionDeadline()))) {
+            throw ApiException.conflict("BILL_NOT_DISPUTABLE", "该账单不在已确认的异议期内");
+        }
         MerchantBillDisputeRecord dispute = repository.saveDispute(new MerchantBillDisputeRecord(
                 "mbill_dispute_" + slug(request.idempotencyKey()),
                 existing.id(),
@@ -523,12 +539,6 @@ public class MerchantBillingService {
         requireText(request.idempotencyKey(), "idempotency_key");
         requireText(request.merchantId(), "merchant_id");
         requireText(request.arApItemId(), "ar_ap_item_id");
-        LocalDate start = requireDate(request.billPeriodStart(), "bill_period_start");
-        LocalDate end = requireDate(request.billPeriodEnd(), "bill_period_end");
-        if (end.isBefore(start)) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "账单周期的结束日期不能早于开始日期");
-        }
-        requireDate(request.dueDate(), "due_date");
         requirePositive(request.totalAmountCent(), "total_amount_cent");
         optionalEnum(request.sourceType(), SOURCE_TYPES, "source_type");
         validateLines(request.lines(), request.totalAmountCent());

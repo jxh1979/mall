@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.37
+// 文件版本：V0.38
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -146,6 +146,8 @@ public class ContractService implements com.complex.platform.finance.Termination
     @Autowired
     @org.springframework.context.annotation.Lazy
     private com.complex.platform.dividend.DividendCloseoutService dividendCloseouts;
+    @Autowired
+    private ContractFeePlans feePlans;
 
     @Autowired
     public ContractService(ContractRepository repository, AuditEventService auditEventService,
@@ -749,10 +751,7 @@ public class ContractService implements com.complex.platform.finance.Termination
                 contract.attachmentIds(), "effective", projectId, null, null,
                 contract.renewedFromContractId(), contract.createdAt(), Instant.now(), contract.reviewId());
         ContractRecord effective = repository.saveContract(withSnapshot(frozen, buildSnapshot(frozen, depositMonths)));
-        // P1-A 收入闭环：生效即按整租期逐期幂等排租金/物业/能源 AR（base+递增−免租，免租/0 跳过）；营业额抽成类收租方式不预排租金（138-R5，见 scheduleTermBills）。
-        // ponytail: 整租期一次性预排 vs @Scheduled 逐期挂账——选预排：确定可测 + 幂等（genFeeBill 查重，重复生效不重挂），
-        //   且每期账单各带自身 due_date（期首），看板按 due_date 逐期确认收入，不在生效日堆叠整租期。
-        //   若改 @Scheduled 累积巨量空跑作业，反更重；catch-up 仍可手工调 period-bills 端点（P1-B 按钮）。
+        // 第 634 条：固定金额先登记合同计划，出账日再挂应收。抽成租金仍须等薪资月结定格。
         int billed = scheduleTermBills(effective, YearMonth.from(effective.effectiveDate()), "activate:" + effective.id(), true);
         // 第十八批 AZ 段 285-R1（BSM:1361「租金、物业费、能源费、押金、违约金按合同口径形成应收」；BSM:1353「实际收款或退款成功后才更新已收押金余额」）：
         // 生效即挂押金应收（到期日＝生效日），实收经登记收付款写押金台账；续租、面积位置变更不经此处，仍只登记差额。
@@ -787,7 +786,7 @@ public class ContractService implements com.complex.platform.finance.Termination
         boolean rent = withRent && isFixedRent(c.rentTerms());
         int count = 0;
         for (YearMonth ym = from; !ym.isAfter(end); ym = ym.plusMonths(1)) {
-            count += billPeriodFees(c, ym.toString(), idemPrefix + ":" + ym, rent).size();
+            count += billPeriodFees(c, ym.toString(), idemPrefix + ":" + ym, rent, true).size();
         }
         return count;
     }
@@ -1557,6 +1556,10 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (!billableForPeriod(c, period)) {
             throw ApiException.conflict("CONTRACT_NOT_EFFECTIVE", "只有生效中的合同才能生成租金账单（已到期合同可出到期日所在月及以前的账期）");
         }
+        if (feePlans != null) {
+            var issued = feePlans.issuePeriod(c.id(), period, true);
+            if (!issued.isEmpty()) return issued.getFirst();
+        }
         if (rentBillExistsInChain(c, period, "rent")) {
             throw ApiException.conflict("CONTRACT_RENT_ALREADY_BILLED", "该账期的租金已生成账单：" + period);
         }
@@ -1567,7 +1570,7 @@ public class ContractService implements com.complex.platform.finance.Termination
             return null;   // 免租期 / 生效前 / 收租方式组合后仍为 0：无应收
         }
         return genFeeBill(c, period, "rent", rent.amountCent(), rent.ruleId(),
-                dueDateOf(period), actual.idempotencyKey(), "contract.rent_billed");
+                false, actual.idempotencyKey(), "contract.rent_billed");
     }
 
     /**
@@ -1593,34 +1596,36 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (!billableForPeriod(c, period)) {
             throw ApiException.conflict("CONTRACT_NOT_EFFECTIVE", "只有生效中的合同才能生成账单（已到期合同可出到期日所在月及以前的账期）");
         }
-        return billPeriodFees(c, period, actual.idempotencyKey(), true);
+        List<ContractRentBillRecord> bills = new ArrayList<>();
+        if (feePlans != null) bills.addAll(feePlans.issuePeriod(c.id(), period, false));
+        bills.addAll(billPeriodFees(c, period, actual.idempotencyKey(), true, false));
+        return bills;
     }
 
     /**
      * 单期各费目幂等挂账核心（无权限校验，由调用方门控：generatePeriodBills 查 finance.ar_ap.manage，
      * activate 已查 contract.lifecycle.activate）。租金（withRent=false 时不排）+ 物业费 + 车位月租 + 能源费(基非 none)；免租/0/已挂账跳过。
      */
-    private List<ContractRentBillRecord> billPeriodFees(ContractRecord c, String period, String idemKey, boolean withRent) {
+    private List<ContractRentBillRecord> billPeriodFees(ContractRecord c, String period, String idemKey, boolean withRent, boolean onlyPlan) {
         Map<String, Object> rt = c.rentTerms() == null ? Map.of() : c.rentTerms();
-        LocalDate dueDate = dueDateOf(period);
         List<ContractRentBillRecord> out = new ArrayList<>();
         if (withRent && !rentBillExistsInChain(c, period, "rent")) {
             long baseRent = ContractRentMath.periodAmountCent(rentTermsFor(rt, period), c.effectiveDate(), period);
             com.complex.platform.finance.FinanceService.PeriodTurnoverRent rent =
                     resolveBillingRent(c, rt, period, baseRent);
-            ContractRentBillRecord rb = genFeeBill(c, period, "rent", rent.amountCent(), rent.ruleId(), dueDate, idemKey, "contract.fee_billed");
+            ContractRentBillRecord rb = genFeeBill(c, period, "rent", rent.amountCent(), rent.ruleId(), onlyPlan, idemKey, "contract.fee_billed");
             if (rb != null) {
                 out.add(rb);
             }
         }
         long property = numLong(rt.get("propertyFeeCent"));
-        ContractRentBillRecord pb = genFeeBill(c, period, "property_fee", property, null, dueDate, idemKey, "contract.fee_billed");
+        ContractRentBillRecord pb = genFeeBill(c, period, "property_fee", property, null, onlyPlan, idemKey, "contract.fee_billed");
         if (pb != null) {
             out.add(pb);
         }
         // HP-P01（BSM L1437「商户月租车位按合同约定、按月出账，账单类型为「车位月租」」）：合同约定车位月租（分/月）逐期出账，0 不出。
         ContractRentBillRecord parking = genFeeBill(c, period, "parking_monthly", numLong(rt.get("parkingMonthlyCent")), null,
-                dueDate, idemKey, "contract.fee_billed");
+                onlyPlan, idemKey, "contract.fee_billed");
         if (parking != null) {
             out.add(parking);
         }
@@ -1631,21 +1636,20 @@ public class ContractService implements com.complex.platform.finance.Termination
 
     /** 单费目挂账：金额≤0 或已挂账则跳过返 null；否则建 ar_ap_items 应收 + contract_rent_bills。 */
     private ContractRentBillRecord genFeeBill(ContractRecord c, String period, String feeType, long amountCent,
-            String turnoverRuleId, LocalDate dueDate, String idemKey, String event) {
+            String turnoverRuleId, boolean onlyPlan, String idemKey, String event) {
         if (amountCent <= 0 || rentBillExistsInChain(c, period, feeType)) {
             return null;
         }
-        ContractRentBillRecord bill = repository.insertRentBill(new ContractRentBillRecord(
+        ContractRentBillRecord candidate = new ContractRentBillRecord(
                 "crb_" + UUID.randomUUID(), c.id(), c.merchantId(), c.projectId(), period, feeType, amountCent,
-                "arap_" + feeType + "_" + UUID.randomUUID(), Instant.now(), turnoverRuleId), dueDate);
+                "arap_" + feeType + "_" + UUID.randomUUID(), Instant.now(), turnoverRuleId);
+        ContractRentBillRecord bill = feePlans == null
+                ? repository.insertRentBill(candidate, YearMonth.parse(period).atDay(1))
+                : feePlans.create(candidate, onlyPlan);
+        if (bill.arApItemId() == null) event = "contract.fee_planned";
         auditEventService.recordSuccess(event, "finance.ar_ap.manage", "contract_rent_bill",
                 bill.id(), null, idemKey, Map.of("period", period, "fee_type", feeType, "amount_cent", amountCent));
         return bill;
-    }
-
-    private LocalDate dueDateOf(String period) {
-        String[] ym = period.split("-");
-        return LocalDate.of(Integer.parseInt(ym[0]), Integer.parseInt(ym[1]), 1);
     }
 
     /** 按合同收租方式组合月租和提成；使用提成的账单同时锁定本期规则。 */
@@ -1672,7 +1676,7 @@ public class ContractService implements com.complex.platform.finance.Termination
             boolean billedByMinimum = turnover.calc().ruleMinApplied()
                     || ("higher_of".equals(mode) && turnover.amountCent() < baseRent);
             turnoverRentPort.postTurnoverRentLedger(c.merchantId(), c.projectId(), period, turnover.calc(), billedByMinimum,
-                    dueDateOf(period));
+                    null);
         }
         return new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(turnover.ruleId(), amount);
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.finance.ArApItemRecord;
@@ -133,11 +133,16 @@ public class SettlementPostingService {
         long firstSegmentSoFar = 0L;
 
         // FS-021-R4（BSM L1673/L1683；DEC-R8-56/57/58）：每条钱路按财务指定付账日、异议期与银行工作日推算到期日并固化；
-        //   规则或日历缺失即拒绝过账（账单保持 confirmed），不再填「今天+30 天」。同一账单同一钱路只推算一次。
+        //   规则或日历缺失即拒绝过账（账单保持 confirmed），不再填「今天+30 天」。分账按商户沿用同月赠饮的出账日，其他钱路按项目复用。
         java.time.Instant now = java.time.Instant.now();
         java.util.Map<String, InternalPayDayService.Schedule> schedules = new java.util.HashMap<>();
-        java.util.function.BiFunction<String, String, InternalPayDayService.Schedule> schedule = (route, project) ->
-                schedules.computeIfAbsent(route + "|" + project, k -> payDays.schedule(route, project, ctx.periodStart(), now));
+        ScheduleLookup schedule = (route, project, counterparty) -> {
+            boolean perMerchant = SOURCE_TICKET_DISTRIBUTION.equals(route) || SOURCE_TICKET_DISTRIBUTION_RECOVERY.equals(route);
+            String key = route + "|" + project + (perMerchant ? "|" + counterparty : "");
+            return schedules.computeIfAbsent(key, k -> perMerchant
+                    ? payDays.schedule(route, project, ctx.periodStart(), now, counterparty)
+                    : payDays.schedule(route, project, ctx.periodStart(), now));
+        };
 
         int posted = 0;
         for (var item : items) {
@@ -298,6 +303,11 @@ public class SettlementPostingService {
         }
     }
 
+    @FunctionalInterface
+    private interface ScheduleLookup {
+        InternalPayDayService.Schedule apply(String route, String project, String counterparty);
+    }
+
     /** 一笔组合通票域间往来。 */
     private record SharePosting(String direction, String sourceId, String entityId, long amountCent, String sourceType,
                                 String prefix) {
@@ -314,7 +324,7 @@ public class SettlementPostingService {
      */
     private String createPayable(String settlementItemId, String merchantId, long amountCent, String sourceType,
                                  String idempotencyPrefix, String billProjectId, String payeeProjectId,
-                                 java.util.function.BiFunction<String, String, InternalPayDayService.Schedule> schedule) {
+                                 ScheduleLookup schedule) {
         // 🔴 P2:显式项目归属——platform_incentive_subsidy 恒平台域 NULL(不进项目公司聚合)、ticket_distribution 取 bill.projectId;
         //   不继承过账人 token 项目域(防项目域管理员经网关过账错打项目)。
         String explicitProjectId = SOURCE_PLATFORM_INCENTIVE_SUBSIDY.equals(sourceType) ? null : billProjectId;
@@ -325,8 +335,8 @@ public class SettlementPostingService {
     /** 挂一笔普通内部结算往来并按往来对方所属项目固化其付款时点（到期日＝该钱路推算出的有效付账日）。 */
     private String post(String direction, String sourceId, String counterpartyId, long amountCent, String sourceType,
                         String idempotencyPrefix, String projectId, String payeeProjectId,
-                        java.util.function.BiFunction<String, String, InternalPayDayService.Schedule> schedule) {
-        InternalPayDayService.Schedule s = schedule.apply(sourceType, payeeProjectId);
+                        ScheduleLookup schedule) {
+        InternalPayDayService.Schedule s = schedule.apply(sourceType, payeeProjectId, counterpartyId);
         ArApItemRecord item = financeService.createArApItem(new ArApItemRequest(
                 idempotencyKey(idempotencyPrefix, sourceId),
                 sourceType + " " + direction + ": " + sourceId,

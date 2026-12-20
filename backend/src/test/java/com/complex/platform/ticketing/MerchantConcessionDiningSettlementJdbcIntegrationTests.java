@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -210,6 +210,7 @@ class MerchantConcessionDiningSettlementJdbcIntegrationTests {
 
     @Test
     void paidDiningExclusiveSettlementCountsInRestaurantTurnoverRentBase() throws Exception {
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, project);
         // 第十八批 X 段第 175 条 175-R1（ENUM:257「未计收服务费的商户（餐饮、零售等），其通票或券核销划归本商户并已完成结算的部分计入」；
         // BSM:1347「未计收服务费的商户其已完成结算的部分计入」）：平台出资餐饮行核销 → 月结专属直付 → 人工过账挂通票分账应付 → 财务付讫 →
         // 出该餐厅营业额抽成账单，基数含这笔付款：3000 × 10% = 300。过账、付款、出账走真实入口与授权链、蛇形键。

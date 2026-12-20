@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -138,7 +138,8 @@ class MerchantAmountNoticeFinanceJdbcIntegrationTests {
                 .containsExactly("penalty:8000", "deposit_deduct:8000", "deposit_refund:12000", "deposit_supplement:5000", "deposit_refund:3000");
         assertThat((String) rows.get(0).get("reason")).contains("提前退租违约金");
         assertThat((String) rows.get(1).get("reason")).contains("押金抵扣");
-        assertThat(rows).extracting(r -> r.get("deadline")).containsOnly(expectedDeadline());
+        assertThat(rows.get(0).get("deadline")).as("违约金先通知明细，月结出账才起算异议期").isNull();
+        assertThat(rows.subList(1, rows.size())).extracting(r -> r.get("deadline")).containsOnly(expectedDeadline());
     }
 
     /** 锁账补录审批通过（结算金额调整）通知商户；驳回不发；往来对方不是商户的不发。 */

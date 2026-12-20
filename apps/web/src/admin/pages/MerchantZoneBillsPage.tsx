@@ -1,3 +1,4 @@
+// 文件版本：V0.01
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -79,6 +80,25 @@ function FeeStatementSection({ api, focusObjectId }: Pick<AdminPageProps, "api" 
           ))}</tbody>
         </table>
       </div>
+      {data?.contractPlans?.length ? <>
+        <h3>合同费用计划</h3>
+        <p>计划列示合同约定的各月费用。未出账的计划不计入本期应付和逾期金额。</p>
+        <table className="admin-table" data-testid="merchant-zone-contract-plans">
+          <thead><tr><th>合同</th><th>所属月份</th><th>费用</th><th>计划金额</th><th>状态</th></tr></thead>
+          <tbody>{data.contractPlans.map(p => <tr key={[p.contractId, p.period, p.feeName].join("/")}>
+            <td>{p.contractId}</td><td>{p.period}</td><td>{p.feeName}</td><td>{money(p.amountCent)}</td><td>{p.billed ? "已挂账" : "计划中"}</td>
+          </tr>)}</tbody>
+        </table>
+      </> : null}
+      <h3>当月记账明细</h3>
+      <p>记账后可查。待汇总的费用尚未进入结算单，异议期从汇总出账后起算。</p>
+      <table className="admin-table" data-testid="merchant-zone-fee-entries">
+        <thead><tr><th>费用</th><th>金额</th><th>状态</th><th>汇总出账日</th><th>异议截止日</th><th>到期日</th></tr></thead>
+        <tbody>{(Array.isArray(data?.entries) ? data.entries : []).map(e => <tr key={e.id}>
+          <td>{e.feeName}</td><td>{money(e.amountCent)}</td><td>{e.issued ? "已出账" : "待汇总"}</td>
+          <td>{e.statementDate ?? "—"}</td><td>{e.issued && e.objectionDeadline || "—"}</td><td>{e.issued && e.dueDate || "—"}</td>
+        </tr>)}</tbody>
+      </table>
       <h3>当期综合账单</h3>
       <div className="admin-table-scroll">
         <table className="admin-table" data-testid="merchant-zone-fee-bill">

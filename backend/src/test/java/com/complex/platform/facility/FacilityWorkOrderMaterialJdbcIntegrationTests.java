@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -164,7 +164,7 @@ class FacilityWorkOrderMaterialJdbcIntegrationTests {
         complete(wo).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("closed"));
 
         List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT id, direction, counterparty_id, amount_cent, project_id, to_char(due_date,'YYYY-MM') AS month FROM ar_ap_items
+                SELECT id, direction, counterparty_id, amount_cent, project_id, accounting_period AS month, due_date FROM ar_ap_items
                  WHERE source_type='work_order_material' AND source_id=?""", wo);
         assertThat(rows).hasSize(1);
         Map<String, Object> receivable = rows.get(0);
@@ -175,11 +175,15 @@ class FacilityWorkOrderMaterialJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT ar_ap_item_id FROM work_order_cost_bearers WHERE business_type='facility_work_order' AND work_order_id=?",
                 String.class, wo)).isEqualTo(receivable.get("id"));
         assertThat(jdbc.queryForObject("SELECT params->>'objection_deadline' FROM notification_send_log WHERE request_id=?",
-                String.class, "mamt:work_order_material:" + receivable.get("id"))).isNotBlank();
+                String.class, "mamt:work_order_material:" + receivable.get("id"))).isNull();
+        assertThat(receivable.get("due_date")).isNull();
+        assertThat(receivable.get("month")).isEqualTo(java.time.YearMonth.now(com.complex.platform.common.LocalZone.ID).toString());
 
         mockMvc.perform(get("/api/v1/merchant-portal/fee-statement").param("month", (String) receivable.get("month")).with(shop))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.fee_items[?(@.fee_name == '工单用料费（商户承担）')].amount_cent").value(150));
+                .andExpect(jsonPath("$.data.entries[?(@.fee_name == '工单用料费（商户承担）')].amount_cent").value(150))
+                .andExpect(jsonPath("$.data.entries[?(@.fee_name == '工单用料费（商户承担）')].issued").value(false))
+                .andExpect(jsonPath("$.data.bill.lines[?(@.fee_name == '工单用料费（商户承担）')]").isEmpty());
     }
 
     /** R1：物业承担的结案不生成任何台账行；商户承担不带商户 400；没登记用料的工单不标承担方照常完工结案。 */

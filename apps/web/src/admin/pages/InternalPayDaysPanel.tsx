@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import React from "react";
 import { PermissionButton } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -6,13 +6,18 @@ import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 import type { AdminPageProps } from "../types";
 
 // FS-021-R3（BSM L1673「三个付账日为业务参数（全平台统一可配，初始为每月 5 日、15 日、25 日），各笔普通内部结算应付只在配置的付账日
-// 中选定……系统在保存配置时校验：三个付账日中至少须有一个能满足该顺序」；BSM L1683「每一笔应付具体落在哪一个付账日，由财务人员按其
-// 工作负荷统一制定规则，规则一经确定至少一年内不得变更」；BSM L1597 非积分类商户账单异议期按项目可配、须同时配置上下限）。
+// 中选定……系统在保存配置时校验：三个付账日中至少须有一个能满足该顺序」；第十八批裁决 87，财务可随时调整规则、已挂未付逐笔改；BSM L1597 非积分类商户账单异议期按项目可配、须同时配置上下限）。
 // 提交后须另一位有权限的同事审批（提交人不得自审）。
 const MANAGE = ["settlement.config.manage"];
 const BASE = "/api/v1/settlement/internal-pay-days";
 const ROUTE_LABELS: Record<string, string> = {
   ticket_distribution: "通票分账应付",
+  merchant_fee: "商户费用汇总结算",
+  turnover_rent: "营业额抽成租金",
+  pass_drink_settlement: "通票送酒",
+  partner_voucher: "内部价券结算",
+  dispatch_commission_transfer: "派驻提成月结拨付",
+  bar_payroll_transfer: "酒吧报酬月结拨付",
   ticket_distribution_recovery: "通票分账追收",
   // 第十八批 DH 段第 395 条 E1-R17（追-54）：追溯补退的钱路一条规则（后端 InternalPayDayService.ROUTE_RETRO_ADJUSTMENT）。
   retro_adjustment: "追溯补退",
@@ -34,12 +39,19 @@ const STATUS_LABELS: Record<string, string> = { pending: "待审批", approved: 
 
 type Rule = {
   id: string; kind: string; route?: string | null; firstPayDay?: number | null; secondPayDay?: number | null; thirdPayDay?: number | null;
+  projectId?: string; minStatementDay?: number; maxStatementDay?: number;
   statementDay?: number | null; paySlot?: number | null; effectiveFrom?: string; status: string; reason?: string; submittedBy?: string;
 };
 
+function sharesPassStatement(route?: string | null) {
+  return route === "pass_drink_settlement" || route === "ticket_distribution_recovery";
+}
+
 function ruleText(rule: Rule): string {
   if (rule.kind === "pay_days") return `三个付账日：每月 ${rule.firstPayDay}/${rule.secondPayDay}/${rule.thirdPayDay} 日`;
-  return `${ROUTE_LABELS[rule.route ?? ""] ?? rule.route}：次月 ${rule.statementDay} 日出账，指定第 ${rule.paySlot} 个付账日`;
+  const statement = sharesPassStatement(rule.route) ? "与通票分账共用出账日" : `次月 ${rule.statementDay} 日出账`;
+  const scope = rule.projectId ? `（项目 ${rule.projectId}，出账日范围 ${rule.minStatementDay} 至 ${rule.maxStatementDay} 日）` : "";
+  return `${ROUTE_LABELS[rule.route ?? ""] ?? rule.route}${scope}，${statement}，指定第 ${rule.paySlot} 个付账日`;
 }
 
 // 第十八批 CB 段第 398 条 398-R2（BSM:521「必须填写生效起始日期」）：onChanged＝异议期草案存完通知所在页刷新待复核队列。
@@ -49,13 +61,22 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
   const [kind, setKind] = React.useState("route");
   const [route, setRoute] = React.useState("ticket_distribution");
   const [statementDay, setStatementDay] = React.useState("");
+  const [project, setProject] = React.useState("");
+  const [minimum, setMinimum] = React.useState("");
+  const [maximum, setMaximum] = React.useState("");
+  const scoped = kind === "route" && (route === "merchant_fee" || route === "turnover_rent");
+  const routeDate = useScopeBusinessDate(api, scoped ? project.trim() || null : null, null, scoped && !!project.trim());
   const [slot, setSlot] = React.useState("1");
   const [effectiveFrom, setEffectiveFrom] = React.useState("");
   const [days, setDays] = React.useState(["", "", ""]);
   const [reason, setReason] = React.useState("");
   const [policy, setPolicy] = React.useState({ projectId: "", workingDays: "", minDays: "", maxDays: "", effectiveFrom: "" });
   // 第十八批 DR 段第 622 条 622-R7：异议期日期框最早可选所填项目的当前营业日（项目留空取平台默认）。
-  const objectionMinDate = useScopeBusinessDate(api, policy.projectId.trim() || null, null, true);
+  const businessDate = useScopeBusinessDate(api, null, null, true);
+  const projectDate = useScopeBusinessDate(api, policy.projectId.trim() || null, null, !!policy.projectId.trim());
+  const objectionMinDate = policy.projectId.trim() ? projectDate : businessDate;
+  const expired = (rule: Rule) => rule.kind === "route" && rule.status === "pending"
+    && !!businessDate && !!rule.effectiveFrom && rule.effectiveFrom < businessDate;
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
 
@@ -80,8 +101,15 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
 
   function submitRule() {
     if (!reason.trim()) { setError("原因必填。"); return; }
+    if (scoped && !project.trim()) { setError("请填写计费项目编号。"); return; }
+    if (scoped && (![statementDay, minimum, maximum].every(x => x && Number.isInteger(Number(x))) ||
+        Number(minimum) < 1 || Number(maximum) > 28 || Number(statementDay) < Number(minimum) || Number(statementDay) > Number(maximum))) {
+      setError("请同时填写出账日和上下限，范围为每月 1 至 28 日。"); return;
+    }
     const body = kind === "route"
-      ? { kind, route, statementDay: Number(statementDay), paySlot: Number(slot), effectiveFrom, reason: reason.trim() }
+      ? { kind, route, ...(scoped ? { projectId: project.trim(), minStatementDay: Number(minimum), maxStatementDay: Number(maximum) } : {}),
+          ...(sharesPassStatement(route) ? {} : { statementDay: Number(statementDay) }),
+          paySlot: Number(slot), effectiveFrom, reason: reason.trim() }
       : { kind, firstPayDay: Number(days[0]), secondPayDay: Number(days[1]), thirdPayDay: Number(days[2]), reason: reason.trim() };
     void run(() => api.post(`${BASE}/rules`, body));
   }
@@ -100,8 +128,9 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
   return (
     <div data-testid="internal-pay-days-panel">
       <p className="admin-muted-action">
-        普通内部结算应付按「月结定格 → 账单出账 → 异议期届满 → 付账日」顺序付款：财务按工作负荷为各钱路指定落在第几个付账日，规则一年内不得变更；
-        指定日不满足顺序的顺延至本账期下一个满足的付账日，本账期均不满足的顺延至下一账期第一个满足的付账日。提交后须另一位同事审批。
+        普通内部结算应付按「月结定格 → 账单出账 → 异议期届满 → 付账日」顺序付款：财务可随时调整各钱路指定的付账日。新规则只用于生效后新挂的账，已挂账的未付款项逐笔调整。
+        付款到期日须晚于实际出账日。通票分账、赠饮与扣回同日出账，每店每月合发一条通知，各自的付账日可分别指定。
+        指定日不满足顺序的顺延至本账期下一个满足的付账日，本账期均不满足的顺延至下一账期第一个满足的付账日。规则提交后须由另一名财务审批。
       </p>
       <div className="admin-table-scroll">
         <table className="admin-table" data-testid="internal-pay-day-rules">
@@ -110,11 +139,11 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
             <tr key={rule.id} data-testid={`internal-pay-day-rule-${rule.id}`}>
               <td>{ruleText(rule)}</td>
               <td>{rule.kind === "pay_days" && rule.status === "pending" ? "审批之日" : cnDate(rule.effectiveFrom)}</td>
-              <td>{STATUS_LABELS[rule.status] ?? rule.status}</td>
+              <td>{STATUS_LABELS[rule.status] ?? rule.status}{expired(rule) ? "（生效起始日已过，请驳回后重新提交）" : ""}</td>
               <td>{rule.reason ?? "—"}</td>
               <td>{rule.status === "pending" ? (<>
                 <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`internal-pay-day-approve-${rule.id}`}
-                  disabled={busy} onClick={() => void run(() => api.post(`${BASE}/rules/${encodeURIComponent(rule.id)}/decision`, { decision: "approve" }))}>批准</PermissionButton>
+                  disabled={busy || expired(rule)} onClick={() => void run(() => api.post(`${BASE}/rules/${encodeURIComponent(rule.id)}/decision`, { decision: "approve" }))}>批准</PermissionButton>
                 <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`internal-pay-day-reject-${rule.id}`}
                   disabled={busy} onClick={() => void run(() => api.post(`${BASE}/rules/${encodeURIComponent(rule.id)}/decision`, { decision: "reject" }))}>驳回</PermissionButton>
               </>) : "—"}</td>
@@ -131,11 +160,20 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
           <label>钱路<select data-testid="internal-pay-day-route" value={route} onChange={(e) => setRoute(e.target.value)}>
             {Object.entries(ROUTE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
-          <label>次月出账日<input data-testid="internal-pay-day-statement-day" type="number" min={1} max={28} value={statementDay} onChange={(e) => setStatementDay(e.target.value)} /></label>
+          {scoped && <>
+            <label>项目编号<input data-testid="internal-pay-day-project" value={project} onChange={e => setProject(e.target.value)} /></label>
+            <label>出账日下限<input data-testid="internal-pay-day-statement-min" type="number" min={1} max={28} value={minimum} onChange={e => setMinimum(e.target.value)} /></label>
+            <label>出账日上限<input data-testid="internal-pay-day-statement-max" type="number" min={1} max={28} value={maximum} onChange={e => setMaximum(e.target.value)} /></label>
+            <p>记账后商户即可查看明细。月结后按配置日汇总，付款日须在出账日之后且不早于异议期届满日。</p>
+          </>}
+          {sharesPassStatement(route) ? <span>与通票分账共用出账日，请在通票分账应付规则中调整。</span> : (
+            <label>次月出账日<input data-testid="internal-pay-day-statement-day" type="number" min={1} max={28}
+              value={statementDay} onChange={(e) => setStatementDay(e.target.value)} /></label>
+          )}
           <label>指定付账日<select data-testid="internal-pay-day-slot" value={slot} onChange={(e) => setSlot(e.target.value)}>
             <option value="1">第 1 个</option><option value="2">第 2 个</option><option value="3">第 3 个</option>
           </select></label>
-          <label>生效起始日<input data-testid="internal-pay-day-effective-from" type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} /></label>
+          <label>生效起始日<input data-testid="internal-pay-day-effective-from" type="date" min={scoped ? routeDate : businessDate} value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} /></label>
         </>) : days.map((day, index) => (
           <label key={index}>第 {index + 1} 个付账日<input data-testid={`internal-pay-day-day-${index + 1}`} type="number" min={1} max={28} value={day}
             onChange={(e) => setDays((prev) => prev.map((v, i) => (i === index ? e.target.value : v)))} /></label>

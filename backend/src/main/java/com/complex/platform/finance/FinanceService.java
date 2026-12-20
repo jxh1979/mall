@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.67
+// 文件版本：V0.68
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -255,6 +255,8 @@ public class FinanceService implements TerminationSettlementPort {
     }
 
     private final FinanceRepository repository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.settlement.InternalPayDayService merchantPayDays;
     private final AuditedOperationExecutor operations;
     private final AuditEventService auditEventService;
     private final AuthorizationService authorizationService;
@@ -3399,15 +3401,15 @@ public class FinanceService implements TerminationSettlementPort {
 
     /**
      * 第十八批 M 段第 117 条（BSM:1380「商户自有设施、以及因商户责任导致损坏的用料由该商户承担，并自动生成一笔应收进入其费用账单」；ENUM:256
-     * 「工单用料费（商户承担）」；BSM:1597、1598）：工单结案按最终承担方给商户挂一笔应收（来源关联工单、归工单项目、到期日＝落账当日营业日），
-     * 业务提交后短信通知商户（金额、原因与异议截止日期，不可关闭）。
+     * 「工单用料费（商户承担）」；BSM:1597、1598）：工单结案按最终承担方挂应收，来源关联工单，归工单项目。
+     * 记账即通知金额和原因，异议期与到期日待项目月结出账时确定。
      */
     public ArApItemRecord postWorkOrderMaterial(String workOrderId, String reason, String merchantId, String projectId,
             long amountCent) {
         // 幂等键取工单号：派生台账 id 只取「来源_键」规整后的前 40 位，键再带业务类型前缀会把工单号截掉。
         ArApItemRecord saved = persistDerivedArApItem("receivable", merchantId, "work_order_material", workOrderId, amountCent,
                 workOrderId, merchantId, null, null, projectId);
-        notifyMerchantAmount(merchantId, "work_order_material", amountCent, reason, today(), projectId, saved.id());
+        notifyMerchantAmount(merchantId, "work_order_material", amountCent, reason, null, projectId, saved.id());
         return saved;
     }
 
@@ -3978,7 +3980,7 @@ public class FinanceService implements TerminationSettlementPort {
         ArApItemRecord item = persistDerivedArApItem(
                 "receivable", merchantId, "termination_penalty", settlementId, penaltyCent, settlementId, merchantId, null, null,
                 projectId);
-        notifyMerchantAmount(merchantId, "penalty", penaltyCent, "提前退租违约金（结算单 " + settlementId + "）", today(), null,
+        notifyMerchantAmount(merchantId, "penalty", penaltyCent, "提前退租违约金（结算单 " + settlementId + "）", null, projectId,
                 settlementId);
         return item.id();
     }
@@ -4044,7 +4046,6 @@ public class FinanceService implements TerminationSettlementPort {
         String ruleId = requireText(actual.ruleId(), "rule_id");
         LocalDate periodStart = requireDate(actual.periodStart(), "period_start");
         LocalDate periodEnd = requireDate(actual.periodEnd(), "period_end");
-        LocalDate dueDate = requireDate(actual.dueDate(), "due_date");
         if (periodEnd.isBefore(periodStart)) {
             throw ApiException.badRequest("VALIDATION_FAILED", "期间结束日期不能早于开始日期");
         }
@@ -4070,7 +4071,7 @@ public class FinanceService implements TerminationSettlementPort {
         String period = java.time.YearMonth.from(periodStart).toString();
         String projectId = repository.findContractProjectId(rule.contractId());
         // 第十八批 U 段第 155 条 155-R1：同一事务写本期逐笔快照、挂跨期退款冲正；本入口只出抽成应收、不读合同收租方式，原月是否按保底只看规则保底。
-        postTurnoverRentLedger(rule.merchantId(), projectId, period, calc, calc.ruleMinApplied(), dueDate);
+        postTurnoverRentLedger(rule.merchantId(), projectId, period, calc, calc.ruleMinApplied(), null);
         // 营业额抽成应收：counterparty=商户。V299 起落 accounting_period=期间起始月——
         // 租金自动挂接（费用台账→分红基数）按 accounting_period 归期；历史行无期间标记不挂接（如实边界）。
         // 18F 第 80 条（PGM:413；裁决 M737-iter4 说明（三）「跨项目经营商户的金额按项目拆分」）：应收带合同所属项目。
@@ -4222,8 +4223,20 @@ public class FinanceService implements TerminationSettlementPort {
             LocalDate dueDate,
             String projectId) {
         // 第十八批第 1 条：落账当日按营业日（ENUM:187）——商户是酒吧按该酒吧，否则取本条项目，未给项目取商户所属项目，都没有按出厂营业日。
-        LocalDate today = businessDayResolver.merchantBusinessDate(projectId, merchantId, Instant.now());
-        if (dueDate == null) {
+        Instant now = Instant.now();
+        boolean turnover = "turnover_rent".equals(sourceType) || "turnover_rent_reversal".equals(sourceType);
+        boolean accrual = "receivable".equals(direction) && MerchantFeePostings.accrual(sourceType);
+        if ((turnover || accrual) && projectId == null) projectId = businessDayResolver.projectOfMerchant(merchantId);
+        LocalDate today = businessDayResolver.merchantBusinessDate(projectId, merchantId, now);
+        var schedule = turnover && merchantPayDays != null
+                ? merchantPayDays.merchantFeeSchedule(true, projectId, java.time.YearMonth.parse(accountingPeriod).atDay(1), now)
+                : null;
+        if (schedule != null) {
+            dueDate = schedule.dueDate();
+        } else if (accrual) {
+            if (accountingPeriod == null) accountingPeriod = java.time.YearMonth.from(now.atZone(com.complex.platform.common.LocalZone.ID)).toString();
+            dueDate = null;
+        } else if (dueDate == null) {
             dueDate = today;
         }
         // F-OPS-09：派生台账按本条目归属 merchantId 判锁（与下方 ArApItemRecord.merchantId 同口径）；
@@ -4232,7 +4245,6 @@ public class FinanceService implements TerminationSettlementPort {
             throw ApiException.conflict("DAY_CLOSE_LOCKED",
                     "营业日 " + today + " 已锁定，请走补录调整流程");
         }
-        Instant now = Instant.now();
         // 第十八批 BH 段第 261 条 261-B14-R5（BSM:1408「残值或损失由财务记录并关联原设备」；BSM:1072「可经审批先垫付并向原门店追收」；
         // PGM:303「不会因为重试就重复扣款、重复入账」）：slug() 把「来源类型＋请求编号」截到 40 位，来源类型长的（设备报废损失、存酒垫付追收）
         // 截完只剩来源类型，不同单据撞同一号、后落的覆盖先落的。达到 40 位（可能已被截断）的改取定长摘要；短于 40 位的号不变，同键重放仍落同一行。
@@ -4276,6 +4288,7 @@ public class FinanceService implements TerminationSettlementPort {
                 sourceId,
                 amountCent,
                 now));
+        if (schedule != null) merchantPayDays.record(saved, schedule, projectId);
         return saved;
     }
 
@@ -4357,7 +4370,7 @@ public class FinanceService implements TerminationSettlementPort {
                     amountCent,
                     stableToken("property_fee", naturalKey),
                     merchantId,
-                    null,
+                    period,
                     null,
                     projectId);
             PropertyFeeBillRecord bill = repository.savePropertyFeeBill(new PropertyFeeBillRecord(

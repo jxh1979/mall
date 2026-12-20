@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -782,6 +782,8 @@ class M738CrossProjectJdbcIntegrationTests {
     // 请求体按前端（{month}，客户端补 idempotency_key、转蛇形）。修复前 A 公司人事一次结了两组（第一处断言即红）。
     @Test
     void commissionCloseSettlesOnlyGroupsInOwnScope() throws Exception {
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbcTemplate);
+        com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbcTemplate, LocalDate.of(2099, 5, 1), LocalDate.of(2099, 6, 30));
         // 第十八批 V 段 159-R8：mb、mb2 是 retail 商户，按所属综合体 entityB 判最终标记；2099-04 在夹具建档之后，先把该月五类标齐。
         markRangeFinal(jdbcTemplate, "project", entityB, LocalDate.of(2099, 4, 1), LocalDate.of(2099, 4, 30));
         String ea = employee("ea", entityA);

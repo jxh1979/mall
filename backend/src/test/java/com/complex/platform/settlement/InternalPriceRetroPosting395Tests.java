@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static com.complex.platform.settlement.InternalPriceRetroFixture.master;
@@ -33,8 +33,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 第十八批 DH 段第 395 条 E1P-R5（追-52、追-53、追-54、追-144、追-157、追-158、追-161、追-175、追-176、追-181、追-182）：内部结算价追溯入账——
- * 每份申请每店每种单每家出钱公司补一条、退一条；钱由原来谁出就谁出；城市项目公司代付层；送酒与券到期照原单写死、不写付账日固化行（★追-161），
- * 指定店套餐、游乐、补偿走追溯补退规则并写固化行；成本按承担公司记。旧码提交 400，红。
+ * 每份申请每店每种单每家出钱公司补一条、退一条；钱由原来谁出就谁出；城市项目公司代付层；送酒、券、指定店套餐、游乐、补偿
+ * 均走追溯补退规则并写固化行（第 636 条）；成本按承担公司记。旧码提交 400，红。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -68,7 +68,7 @@ class InternalPriceRetroPosting395Tests {
         SecurityContextHolder.clearContext();
     }
 
-    /** ① 酒吧两杯 3000→3500：一条应付 1000（酒吧、款项名、到期＝执行营业日＋30、无固化行、会计月＝执行月、原月）；两笔同指这一行；成本记娱乐平台公司（★追-161）。 */
+    /** ① 酒吧两杯 3000→3500：一条应付 1000（酒吧、款项名、按追溯补退固化到期日、会计月＝执行月、原月）；两笔同指这一行；成本记娱乐平台公司（★追-161）。 */
     @Test
     void giftDrinkMerged() throws Exception {
         String entry = f.item(f.bar, "k1_" + s, "莫吉托", 3000);
@@ -79,10 +79,11 @@ class InternalPriceRetroPosting395Tests {
         assertThat(f.ledger(id)).containsExactly("payable|pass_drink_settlement|1000|" + f.bar);
         String item = itemOf(id, "pass_drink_settlement");
         LocalDate execDay = businessDays.merchantBusinessDate(f.project, f.bar, Instant.now());
+        LocalDate due = jdbc.queryForObject("SELECT scheduled_due_date FROM internal_payable_schedules WHERE ar_ap_item_id=?",
+                LocalDate.class, item);
         assertThat(jdbc.queryForObject("SELECT merchant_id || '|' || display_label || '|' || due_date || '|' || accounting_period FROM ar_ap_items"
-                + " WHERE id = ?", String.class, item)).isEqualTo(f.bar + "|通票送酒（内部结算价追溯补付）|" + execDay.plusDays(30) + "|"
-                + YearMonth.from(execDay));
-        assertThat(schedules(item)).isZero();
+                + " WHERE id = ?", String.class, item)).isEqualTo(f.bar + "|通票送酒（内部结算价追溯补付）|" + due + "|" + YearMonth.from(execDay));
+        assertThat(schedules(item)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT array_to_string(original_months, ',') FROM settlement_config_retro_ledger WHERE ar_ap_item_id = ?",
                 String.class, item)).isEqualTo(YearMonth.from(f.today.minusDays(3)).toString());
         assertThat(jdbc.queryForList("SELECT DISTINCT adjustment_ref FROM settlement_config_retro_items WHERE application_id = ? AND phase = 'executed'"
@@ -171,7 +172,7 @@ class InternalPriceRetroPosting395Tests {
                 .containsExactlyInAnyOrder(f.amusementCo + "|300", f.platform + "|300");
     }
 
-    /** ⑦ 同条目积分券 8000→9000 已核销 1 张、营销券 8000 已核销 1 张：两条 partner_voucher 各 1000（出钱公司不同），成本只有结算中心；到期＝执行营业日、无固化行。 */
+    /** ⑦ 同条目积分券 8000→9000 已核销 1 张、营销券 8000 已核销 1 张：两条 partner_voucher 各 1000（出钱公司不同），成本只有结算中心；分别固化追溯补退到期日。 */
     @Test
     void vouchersByPayer() throws Exception {
         String entry = f.item(f.noodle, "k5_" + s, "套餐券", 8000);
@@ -181,11 +182,11 @@ class InternalPriceRetroPosting395Tests {
         assertThat(f.ledger(id)).containsExactlyInAnyOrder("payable|partner_voucher|1000|" + f.noodle, "payable|partner_voucher|1000|" + f.noodle);
         assertThat(jdbc.queryForList("SELECT c.bearer_entity_id || '|' || c.cost_cent FROM internal_price_retro_costs c JOIN settlement_config_retro_ledger l"
                 + " ON l.ar_ap_item_id = c.ar_ap_item_id WHERE l.application_id = ?", String.class, id)).containsExactly(f.center + "|1000");
-        LocalDate execDay = businessDays.merchantBusinessDate(f.project, f.noodle, Instant.now());
-        assertThat(jdbc.queryForList("SELECT i.due_date::text FROM ar_ap_items i JOIN settlement_config_retro_ledger l ON l.ar_ap_item_id = i.id"
-                + " WHERE l.application_id = ?", String.class, id)).containsOnly(execDay.toString());
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM internal_payable_schedules s JOIN settlement_config_retro_ledger l"
-                + " ON l.ar_ap_item_id = s.ar_ap_item_id WHERE l.application_id = ?", Integer.class, id)).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM internal_payable_schedules s JOIN settlement_config_retro_ledger l ON l.ar_ap_item_id=s.ar_ap_item_id
+                  JOIN ar_ap_items a ON a.id=l.ar_ap_item_id WHERE l.application_id=? AND s.route='retro_adjustment'
+                    AND a.due_date=s.scheduled_due_date AND s.objection_deadline<=a.due_date
+                """, Integer.class, id)).isEqualTo(2);
     }
 
     /**
@@ -229,8 +230,8 @@ class InternalPriceRetroPosting395Tests {
     }
 
     /**
-     * ⑧ 五种各一条：指定店套餐、游乐、补偿三行写追溯补退的付款时点固化行、到期＝它推算的付款日，到出账日后在该店商户专区「门票分账」列出、带异议截止；
-     * 送酒、券两行不写固化行、不列（追-181、★追-161）。
+     * ⑧ 五种各一条：指定店套餐、游乐、补偿、送酒和券均写追溯补退的付款时点固化行、到期＝它推算的付款日，到出账日后在该店商户专区「门票分账」列出、带异议截止；
+     * 没到出账日不列，其他商户看不到（追-181、追-161）。
      */
     @Test
     void scheduleAndPortal() throws Exception {
@@ -252,9 +253,10 @@ class InternalPriceRetroPosting395Tests {
 
         assertThat(jdbc.queryForList("SELECT ar_ap_item_id || '|' || route FROM internal_payable_schedules WHERE ar_ap_item_id IN (?, ?, ?, ?, ?)",
                 String.class, exclusive, voucher, amusement, compensation, drink)).containsExactlyInAnyOrder(exclusive + "|retro_adjustment",
-                amusement + "|retro_adjustment", compensation + "|retro_adjustment");
+                amusement + "|retro_adjustment", compensation + "|retro_adjustment",
+                drink + "|retro_adjustment", voucher + "|retro_adjustment");
         assertThat(jdbc.queryForList("SELECT (i.due_date = s.scheduled_due_date)::text FROM ar_ap_items i JOIN internal_payable_schedules s"
-                + " ON s.ar_ap_item_id = i.id WHERE i.id IN (?, ?, ?)", String.class, exclusive, amusement, compensation)).containsOnly("true");
+                + " ON s.ar_ap_item_id = i.id WHERE i.id IN (?, ?, ?, ?, ?)", String.class, exclusive, amusement, compensation, drink, voucher)).containsOnly("true");
 
         jdbc.update("UPDATE internal_payable_schedules SET visible_at = now() - interval '1 minute' WHERE ar_ap_item_id IN (?, ?, ?)", exclusive,
                 amusement, compensation);
@@ -262,6 +264,9 @@ class InternalPriceRetroPosting395Tests {
         portalLists(staffs, f.noodle, exclusive, voucher);
         portalLists(staffs, f.park, amusement, null);
         portalLists(staffs, f.bar, compensation, drink);
+        jdbc.update("UPDATE internal_payable_schedules SET visible_at=now()-interval '1 minute' WHERE ar_ap_item_id IN (?,?)", drink, voucher);
+        portalLists(staffs, f.noodle, voucher, drink);
+        portalLists(staffs, f.bar, drink, voucher);
     }
 
     /** ⑨ 最高权限提交只预览：台账与成本 0 行；点执行后才有。 */
@@ -288,7 +293,7 @@ class InternalPriceRetroPosting395Tests {
         String deadline = jdbc.queryForObject("SELECT objection_deadline::text FROM internal_payable_schedules WHERE ar_ap_item_id = ?", String.class,
                 listed);
         JsonNode rows = f.read(mockMvc.perform(get("/api/v1/merchant-portal/ticket-settlements")
-                .with(staffs.staff("usr_ipr_p_" + merchant, "staff", null, merchant, "merchant.portal.settlement.view"))).andExpect(status().isOk()))
+                .with(staffs.staff("usr_ipr_p_" + merchant + System.nanoTime(), "staff", null, merchant, "merchant.portal.settlement.view"))).andExpect(status().isOk()))
                 .path("data");
         assertThat(rows.findValuesAsText("ar_ap_item_id")).contains(listed).doesNotContain(notListed == null ? "-" : notListed);
         for (JsonNode row : rows) {

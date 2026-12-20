@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -81,6 +81,7 @@ class MerchantExpensePayrollAttachJdbcIntegrationTests {
 
     @BeforeEach
     void seed() {
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbc);
         jdbc.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at)"
                 + " VALUES (?, 'complex', ?, 'active', TIMESTAMPTZ '2024-01-01 00:00:00+08', now())", project, "人工挂接综合体" + s);
         jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"

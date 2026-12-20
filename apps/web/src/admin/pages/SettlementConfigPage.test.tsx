@@ -1,4 +1,4 @@
-// 文件版本：V0.17
+// 文件版本：V0.18
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -749,8 +749,25 @@ describe("SettlementConfigPage 付账日与钱路指派", () => {
     await waitFor(() => expect(screen.queryByTestId("internal-pay-day-rule-ipdr-1")).not.toBeNull());
     const routeOptions = Array.from((screen.getByTestId("internal-pay-day-route") as HTMLSelectElement).options).map((o) => o.textContent);
     expect(routeOptions).toContain("补偿新增履约结算");
+    for (const code of ["merchant_fee", "turnover_rent"]) {
+      fireEvent.change(screen.getByTestId("internal-pay-day-route"), { target: { value: code } });
+      fireEvent.change(screen.getByTestId("internal-pay-day-reason"), { target: { value: "商户按月结算" } });
+      fireEvent.click(screen.getByTestId("internal-pay-day-submit"));
+      expect(screen.getByTestId("internal-pay-day-error").textContent).toContain("项目");
+      expect(screen.getByTestId("internal-pay-day-project")).toBeTruthy();
+      expect(screen.getByTestId("internal-pay-day-statement-min")).toBeTruthy();
+      expect(screen.getByTestId("internal-pay-day-statement-max")).toBeTruthy();
+    }
+    expect(calls.filter(c => c.method === "POST")).toHaveLength(0);
+    expect(routeOptions).toEqual(expect.arrayContaining(["通票送酒", "内部价券结算", "派驻提成月结拨付", "酒吧报酬月结拨付"]));
     // 第十八批 AI 段 214-R1、214-R2：组合通票各域份额三个钱路须财务先定付账日规则才能过账（上线前配置前提），钱路可选。
     expect(routeOptions).toEqual(expect.arrayContaining(["通票域间份额", "通票指定店代付", "通票到期未核销归属"]));
+    for (const route of ["pass_drink_settlement", "ticket_distribution_recovery"]) {
+      fireEvent.change(screen.getByTestId("internal-pay-day-route"), { target: { value: route } });
+      expect(screen.queryByTestId("internal-pay-day-statement-day")).toBeNull();
+      expect(screen.getByTestId("internal-pay-day-form").textContent).toContain("与通票分账共用出账日");
+      expect(screen.getByTestId("internal-pay-day-slot")).toBeTruthy();
+    }
     fireEvent.change(screen.getByTestId("internal-pay-day-route"), { target: { value: "ticket_distribution" } });
     fireEvent.change(screen.getByTestId("internal-pay-day-statement-day"), { target: { value: "3" } });
     fireEvent.change(screen.getByTestId("internal-pay-day-slot"), { target: { value: "3" } });
@@ -766,6 +783,13 @@ describe("SettlementConfigPage 付账日与钱路指派", () => {
     fireEvent.click(screen.getByTestId("internal-pay-day-approve-ipdr-1"));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/rules/ipdr-1/decision"))).toBe(true));
     expect(calls.find((c) => c.url.endsWith("/rules/ipdr-1/decision"))!.body).toMatchObject({ decision: "approve" });
+    fireEvent.change(screen.getByTestId("internal-pay-day-route"), { target: { value: "pass_drink_settlement" } });
+    await waitFor(() => expect(screen.getByTestId("internal-pay-day-submit")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("internal-pay-day-submit"));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.url.endsWith("/internal-pay-days/rules"))).toHaveLength(2));
+    const gift = calls.filter((c) => c.method === "POST" && c.url.endsWith("/internal-pay-days/rules"))[1]?.body;
+    expect(gift).toMatchObject({ route: "pass_drink_settlement", pay_slot: 3 });
+    expect(gift).not.toHaveProperty("statement_day");
   });
 
   // 第十八批 BR 段 357-R3（BSM:1673「游乐域内结算……付款落在三个付账日上」）：游乐域内结算钱路须财务先定付账日规则才能月度入账，钱路下拉可选。
@@ -1019,6 +1043,24 @@ describe("SettlementConfigPage 生效时机与最早可选日（第十八批 DR 
     fireEvent.click(await screen.findByTestId("settlement-config-edit-combo_discount"));
     await waitFor(() => expect(get).toHaveBeenCalledWith("/api/v1/settlement/config/business-date"));
     expect(get.mock.calls.some(([u]) => String(u).includes("business-date?"))).toBe(false);
+  });
+
+  it("钱路指派以平台营业日为最早日期，过期只能驳回，当日允许批准", async () => {
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(
+      url === "/api/v1/settlement/config/business-date" ? { businessDate: "2026-12-15" }
+        : url.endsWith("/internal-pay-days/rules") ? [
+          { id: "past", kind: "route", route: "ticket_distribution", effectiveFrom: "2026-12-14", status: "pending" },
+          { id: "today", kind: "route", route: "ticket_distribution", effectiveFrom: "2026-12-15", status: "pending" },
+          { id: "generic", kind: "pay_days", effectiveFrom: "2026-12-14", status: "pending" },
+        ] : url.endsWith("/rules") ? [] : OVERVIEW_NO_DRAFT));
+    renderPage(makeApi(get));
+    await waitFor(() => expect(screen.getByTestId("internal-pay-day-effective-from").getAttribute("min")).toBe("2026-12-15"));
+    expect(screen.getByTestId("internal-pay-day-rule-past").textContent).toContain("生效起始日已过");
+    expect(screen.queryByText(/规则一年内不得变更/)).toBeNull();
+    expect((screen.getByTestId("internal-pay-day-approve-past") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("internal-pay-day-reject-past") as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByTestId("internal-pay-day-approve-today") as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByTestId("internal-pay-day-approve-generic") as HTMLButtonElement).disabled).toBe(false);
   });
 
   // 2026-12-15 18DR 控制席判定第 3 点：通票分账通告期（全平台一行，取平台默认营业日）与非积分商户账单异议期（按所填项目）的日期框同样设最早可选日。

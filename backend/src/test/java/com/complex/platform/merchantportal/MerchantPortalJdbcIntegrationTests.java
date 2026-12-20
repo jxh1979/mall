@@ -1,5 +1,5 @@
 package com.complex.platform.merchantportal;
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -241,6 +241,60 @@ class MerchantPortalJdbcIntegrationTests {
                 + " pending_cut_cent, refund_due_cent, refund_due_item_id) VALUES (?, ?, '2026-11', 800, 700, 0, 100, ?)",
                 "rf_" + tag + "_" + sfx, monthId, due);
         return due;
+    }
+
+    @Test
+    void merchantSeesPostedAmountsBeforeTheSummaryAndKeepsTheUnreadReminderUntilIssue() throws Exception {
+        String m = merchant("shop_a_" + sfx, "当月费用店");
+        String other = merchant("shop_b_" + sfx, "另一家店");
+        String fee = item("fee_a_" + sfx, m, m, "contract_property_fee", 1800, 0, "2026-10-20", "2026-09", null);
+        item("fee_b_" + sfx, other, other, "contract_property_fee", 8700, 0, "2026-10-20", "2026-09", null);
+        schedule(fee, m, "2026-09-01", "now() + interval '1 day'");
+        jdbc.update("UPDATE internal_payable_schedules SET route='merchant_fee' WHERE ar_ap_item_id=?", fee);
+        RequestPostProcessor shop = new StaffRequestFixture(jdbc).staff("usr_634_" + sfx, "staff", null, m, "merchant.billing.view");
+        JsonNode before = feeStatement(shop, "2026-09");
+        assertThat(before.path("entries").size()).isOne();
+        assertThat(before.at("/entries/0/amount_cent").asLong()).isEqualTo(1800);
+        assertThat(before.at("/entries/0/issued").asBoolean(true)).isFalse();
+        assertThat(before.at("/bill/total_amount_cent").asLong()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM merchant_bill_reads WHERE bill_id=?", Integer.class, fee)).isZero();
+        jdbc.update("UPDATE internal_payable_schedules SET visible_at=now()-interval '1 minute' WHERE ar_ap_item_id=?", fee);
+        JsonNode after = feeStatement(shop, "2026-09");
+        assertThat(after.at("/entries/0/issued").asBoolean()).isTrue();
+        assertThat(after.at("/entries/0/objection_deadline").asText()).isEqualTo("2026-10-10");
+        assertThat(after.at("/bill/total_amount_cent").asLong()).isEqualTo(1800);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM merchant_bill_reads WHERE bill_id=?", Integer.class, fee)).isOne();
+    }
+
+    @Test
+    void fullContractPlanAndPostedDetailsStaySeparateFromTheMonthlyStatement() throws Exception {
+        String m = merchant("shop_plan_" + sfx, "合同计划店");
+        String other = merchant("shop_else_" + sfx, "其他商户");
+        var month = java.time.YearMonth.now(com.complex.platform.common.LocalZone.ID).minusMonths(1);
+        String period = month.toString(), future = month.plusYears(2).toString();
+        for (String store : java.util.List.of(m, other)) {
+            String contract = "c_" + store;
+            jdbc.update("INSERT INTO contracts (id,merchant_id,contract_subject_id,settlement_subject_id,effective_date,expiry_date,"
+                    + "lifecycle_status,created_at,updated_at) VALUES(?,?,'cs','ss',current_date-90,current_date+1100,'effective',now(),now())",
+                    contract, store);
+            for (String ym : java.util.List.of(period, future)) {
+                jdbc.update("INSERT INTO contract_rent_bills(id,contract_id,merchant_id,period,fee_type,amount_cent,planned_at)"
+                        + " VALUES(?,?,?,?,'property_fee',15000,now())", "p_" + store + ym, contract, store, ym);
+            }
+        }
+        item("mat_" + sfx, m, m, "work_order_material", 2200, 0, null, period, null);
+        var shop = new StaffRequestFixture(jdbc).staff("usr_plan_" + sfx, "staff", null, m, "merchant.billing.view");
+        JsonNode first = feeStatement(shop, period);
+        assertThat(first.path("contract_plans").size()).isEqualTo(2);
+        assertThat(first.path("entries").size()).isEqualTo(2);
+        assertThat(first.at("/bill/total_amount_cent").asLong()).isZero();
+        assertThat(feeStatement(shop, future).path("entries").size()).isZero();
+        String fee = item("fee_plan_" + sfx, m, m, "contract_property_fee", 15000, 0, month.plusMonths(1).atDay(25).toString(), period, null);
+        jdbc.update("UPDATE contract_rent_bills SET ar_ap_item_id=?,billed_at=now() WHERE id=?", fee, "p_" + m + period);
+        JsonNode billed = feeStatement(shop, period);
+        assertThat(billed.path("entries").size()).isEqualTo(2);
+        assertThat(billed.at("/bill/total_amount_cent").asLong()).isEqualTo(15000);
+        assertThat(billed.at("/contract_plans/0/billed").asBoolean()).isTrue();
     }
 
     private JsonNode feeStatement(RequestPostProcessor shop, String month) throws Exception {

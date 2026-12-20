@@ -1,5 +1,7 @@
 package com.complex.platform.contract;
 
+// 文件版本：V0.01
+
 import com.complex.platform.common.LocalZone;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -22,6 +24,10 @@ import org.springframework.stereotype.Component;
 public class ContractExpiryJob {
 
     private final ContractService service;
+    @Autowired
+    private ContractFeePlans feePlans;
+    @Autowired
+    private com.complex.platform.finance.MerchantFeePostings feePostings;
     private final Clock clock;
     private final boolean scheduledEnabled;
 
@@ -48,6 +54,13 @@ public class ContractExpiryJob {
     }
 
     public int runOnce(LocalDate asOf) {
-        return service.generateExpiredTransitions(asOf);
+        int expired = service.generateExpiredTransitions(asOf);
+        if (feePlans != null) {
+            var at = asOf.equals(LocalDate.now(clock.withZone(LocalZone.ID)))
+                    ? clock.instant() : asOf.atStartOfDay(LocalZone.ID).toInstant();
+            feePlans.issueDue(at);
+            feePostings.issueDue(at);
+        }
+        return expired;
     }
 }

@@ -1,6 +1,6 @@
 package com.complex.platform.merchantservice;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -53,6 +53,7 @@ class MerchantServiceWorkOrderMaterialJdbcIntegrationTests {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PiiCipher cipher;
+    @Autowired private com.complex.platform.finance.MerchantFeePostings postings;
 
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
     private final String project = "m117m_prj_" + suffix;
@@ -121,6 +122,7 @@ class MerchantServiceWorkOrderMaterialJdbcIntegrationTests {
 
     /** 用了库房物料须先标明承担方才能转已处理待关闭；商户承担（就是提单商户）关闭时生成恰一笔应收，进商户综合账单。 */
     @Test
+    @org.springframework.transaction.annotation.Transactional
     void merchantBearerPostsOneReceivableOnClose() throws Exception {
         String wo = processingOrder("repair");
         issue(wo, "i2").andExpect(status().isOk());
@@ -132,13 +134,28 @@ class MerchantServiceWorkOrderMaterialJdbcIntegrationTests {
         close(wo).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("closed"));
 
         List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT id, counterparty_id, amount_cent, project_id, to_char(due_date,'YYYY-MM') AS month FROM ar_ap_items
+                SELECT id, counterparty_id, amount_cent, project_id, accounting_period AS month, due_date FROM ar_ap_items
                  WHERE source_type='work_order_material' AND source_id=?""", wo);
         assertThat(rows).hasSize(1);
         Map<String, Object> receivable = rows.get(0);
         assertThat(receivable.get("counterparty_id")).isEqualTo(merchant);
         assertThat(((Number) receivable.get("amount_cent")).longValue()).isEqualTo(150L);
         assertThat(receivable.get("project_id")).isEqualTo(project);
+        assertThat(receivable.get("due_date")).isNull();
+        String period = (String) receivable.get("month");
+        mockMvc.perform(get("/api/v1/merchant-portal/fee-statement").param("month", period).with(shop))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.entries[0].amount_cent").value(150))
+                .andExpect(jsonPath("$.data.entries[0].issued").value(false))
+                .andExpect(jsonPath("$.data.bill.total_amount_cent").value(0));
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, project);
+        var on = java.time.YearMonth.parse(period).plusMonths(1).atDay(3);
+        postings.issueDue(on.atTime(18, 0).atZone(com.complex.platform.common.LocalZone.ID).toInstant());
+        String itemId = (String) receivable.get("id");
+        assertThat(jdbc.queryForObject("SELECT due_date FROM ar_ap_items WHERE id=?", java.time.LocalDate.class, itemId)).isAfter(on);
+        // 模拟到达出账时点，复核原合计及只挂一次的要求。
+        assertThat(jdbc.update("UPDATE internal_payable_schedules SET visible_at=now() WHERE ar_ap_item_id=?", itemId)).isOne();
+        assertThat(receivables(wo)).isOne();
         mockMvc.perform(get("/api/v1/merchant-portal/fee-statement").param("month", (String) receivable.get("month")).with(shop))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.fee_items[?(@.fee_name == '工单用料费（商户承担）')].amount_cent").value(150));

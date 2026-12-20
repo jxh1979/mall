@@ -1,17 +1,17 @@
 {
   "status": "passed",
   "evidence_type": "formal_security_baseline_v1",
-  "verified_at": "2026-12-20T16:21:50.670060+00:00",
+  "verified_at": "2026-12-20T16:45:08.357851+00:00",
   "verified_on_host": "192.168.88.160",
   "verification_command": "npm run verify:security-baseline",
   "baseline_path": "security-scans/formal-security-baseline-v1.md",
   "findings_register_path": "security-scans/findings-register-v1.md",
-  "openapi_operation_count": 1485,
-  "security_baseline_version": "V1.10",
+  "openapi_operation_count": 1486,
+  "security_baseline_version": "V1.11",
   "plaintext_secret_present": false,
-  "notes": "18DZ 在隔离工作树通过 verify:security-baseline，覆盖 1485 个已登记操作的静态基线。未接入生产环境。",
-  "version": "V0.13",
-  "source_base_commit": "c225c8a63b4d37bf7b1ad55561b8535e6260059b",
+  "notes": "18EA 在隔离工作树通过 verify:security-baseline，覆盖 1486 个已登记操作的静态基线。未接入生产环境。",
+  "version": "V0.14",
+  "source_base_commit": "34b41308ecfea352d4a72d4c3f5bc20642c04d5b",
   "source_worktree_modified": true,
-  "openapi_sha256": "809e2a0828c47a1ea62e59a369657074515b6cb098afb5dc0f28cfa2f96cb9b4"
+  "openapi_sha256": "964df49ad294339b00321694d6271e9ff7a66e56c22cfe06f6e2576f13122e7c"
 }

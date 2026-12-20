@@ -1,10 +1,11 @@
-// 文件版本：V0.20
+// 文件版本：V0.21
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FinanceArApLedgerPage } from "./FinanceArApLedgerPage";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminApi } from "../client/adminClient";
+import { ApiError } from "../../shared/apiError";
 import type { AdminApiClient, AdminPageProps, EffectivePermissionsState, FinanceLedgerRow } from "../types";
 
 const ROWS: FinanceLedgerRow[] = [
@@ -150,18 +151,42 @@ describe("FinanceArApLedgerPage 来源类型（退租相关可辨识）", () => 
     await waitFor(() => expect(screen.queryByText("离职员工提成追收")).not.toBeNull());
   });
 
-  // 第十八批 DH 段第 395 条 E1P-R9（★追-161：送酒、券的追溯应付随原单、照原单写死到期日，不进付款执行面板）。
-  it("通票送酒的内部结算价追溯应付：显示款项名，不出付款执行面板", async () => {
-    const rows: FinanceLedgerRow[] = [
-      { id: "ap-gd", itemNo: "追溯调整-10", direction: "payable", status: "pending_payment", amountCent: 500, unpaidAmountCent: 500, dueDate: "2026-12-10",
-        sourceType: "pass_drink_settlement", displayLabel: "通票送酒（内部结算价追溯补付）" },
-    ];
-    renderPage(makeApi(vi.fn().mockResolvedValue({ items: rows, total: 1, page: 1, size: 10 })));
-    await waitFor(() => expect(screen.queryByTestId("finance-ledger-row-ap-gd")?.textContent).toContain("通票送酒（内部结算价追溯补付）"));
-    fireEvent.click(screen.getByTestId("finance-ledger-select-ap-gd"));
-    await waitFor(() => expect(screen.getByTestId("finance-ledger-select-ap-gd")).toBeChecked());
-    expect(screen.queryByTestId("internal-payable-panel")).toBeNull();
+  it("未按普通内部结算排期的外部伙伴券保留原付款入口", async () => {
+    const row: FinanceLedgerRow = {
+      id: "ap-ext", itemNo: "外部伙伴-10", direction: "payable", status: "pending_payment", amountCent: 500,
+      unpaidAmountCent: 500, dueDate: "2026-12-10", sourceType: "partner_voucher",
+    };
+    const api = makeApi(vi.fn().mockResolvedValue({ items: [row], total: 1, page: 1, size: 10 }));
+    const path = "/api/v1/finance/internal-payables/ap-ext";
+    const get = vi.fn().mockImplementation((url: string) => url === path
+      ? Promise.reject(new ApiError("该款项不是按付账日执行的普通内部结算往来", {
+        detail: { path, status: 409, requestId: null, raw: "" }, detailCode: "INTERNAL_PAYABLE_NOT_SCHEDULED",
+      })) : Promise.resolve([]));
+    api.get = get;
+    renderPage(api);
+    fireEvent.click(await screen.findByTestId("finance-ledger-select-ap-ext"));
+    await waitFor(() => expect(get).toHaveBeenCalledWith(path));
+    await waitFor(() => expect(screen.queryByTestId("internal-payable-panel")).toBeNull());
   });
+
+  it.each(["pass_drink_settlement", "partner_voucher", "dispatch_commission_transfer", "bar_payroll_transfer"])(
+    "%s 选中内部应付时能查看固化的付款执行状态", async (sourceType) => {
+      const row: FinanceLedgerRow = {
+        id: "ap-gd", itemNo: "内部结算-10", direction: "payable", status: "pending_payment", amountCent: 500,
+        unpaidAmountCent: 500, dueDate: "2026-12-10", sourceType, displayLabel: "内部结算补付",
+      };
+      const api = makeApi(vi.fn().mockResolvedValue({ items: [row], total: 1, page: 1, size: 10 }));
+      (api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) =>
+        Promise.resolve(path.includes("/internal-payables/ap-gd") ? {
+          executionStatus: "pending", inTransit: false, configuredPayDays: [7, 16, 24], attempts: [],
+        } : []));
+      renderPage(api);
+      await waitFor(() => expect(screen.getByTestId("finance-ledger-row-ap-gd").textContent).toContain("内部结算补付"));
+      fireEvent.click(screen.getByTestId("finance-ledger-select-ap-gd"));
+      await waitFor(() => expect(screen.getByTestId("internal-payable-status").textContent).toContain("待付"));
+      expect(screen.getByTestId("internal-payable-choose-day")).not.toBeNull();
+    },
+  );
 });
 
 
@@ -347,6 +372,61 @@ describe("FinanceArApLedgerPage 内部应付执行状态", () => {
     attempts: [{ id: "ippa-1", attemptNo: 1, amountCent: 5000, status: "failed" }], postponements: [],
   };
 
+  it("只从本笔配置的三个付账日中选择，单独提交改期而不触发资金不足顺延", async () => {
+    const api = makeApi(vi.fn().mockResolvedValue({ items: [PAYABLE], total: 1, page: 1, size: 10 }));
+    (api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) =>
+      Promise.resolve(path.includes("/internal-payables/") ? { ...EXECUTION, executionStatus: "pending",
+        configuredPayDays: [7, 16, 24], attempts: [] } : []));
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("finance-ledger-select-ap-td")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("finance-ledger-select-ap-td"));
+    await waitFor(() => expect(screen.queryByTestId("internal-payable-choose-day")).not.toBeNull());
+    const select = screen.getByTestId("internal-payable-choose-day") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(["", "7", "16", "24"]);
+    const save = screen.getByTestId("internal-payable-change-day") as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId("internal-payable-choose-month"), { target: { value: "2040-01" } });
+    fireEvent.change(select, { target: { value: "7" } });
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/finance/internal-payables/ap-td/pay-day",
+      { designatedPayDay: "2040-01-07" }));
+    expect(api.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("按北京时间的实际出账日禁选当天和更早的付账日，改月份清空已选日", async () => {
+    const api = makeApi(vi.fn().mockResolvedValue({ items: [PAYABLE], total: 1, page: 1, size: 10 }));
+    (api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) =>
+      Promise.resolve(path.includes("/internal-payables/") ? {
+        ...EXECUTION, visibleAt: "2040-01-06T16:00:00Z", objectionDeadline: "2040-01-07", executionStatus: "pending",
+        configuredPayDays: [7, 16, 24], attempts: [],
+      } : []));
+    renderPage(api);
+    fireEvent.click(await screen.findByTestId("finance-ledger-select-ap-td"));
+    const month = await screen.findByTestId("internal-payable-choose-month");
+    expect(month).toHaveAttribute("min", "2040-01");
+    fireEvent.change(month, { target: { value: "2040-01" } });
+    const select = screen.getByTestId("internal-payable-choose-day") as HTMLSelectElement;
+    expect(select.options[1]?.disabled).toBe(true);
+    expect(select.options[2]?.disabled).toBe(false);
+    fireEvent.change(select, { target: { value: "16" } });
+    fireEvent.change(month, { target: { value: "2040-02" } });
+    expect(select.value).toBe("");
+    expect(select.options[1]?.disabled).toBe(false);
+  });
+
+  it("付款在途时不能选填付款日", async () => {
+    const api = makeApi(vi.fn().mockResolvedValue({ items: [PAYABLE], total: 1, page: 1, size: 10 }));
+    (api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) =>
+      Promise.resolve(path.includes("/internal-payables/") ? { ...EXECUTION, executionStatus: "pending", inTransit: true,
+        configuredPayDays: [7, 16, 24] } : []));
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("finance-ledger-select-ap-td")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("finance-ledger-select-ap-td"));
+    await waitFor(() => expect(screen.getByTestId("internal-payable-status").textContent).toContain("银行在途"));
+    expect(screen.queryByTestId("internal-payable-change-day")).toBeNull();
+  });
+
   it("显示付款失败待处理、原因与预计重付日，发起付款请求带银行流水号", async () => {
     const api = makeApi(vi.fn().mockResolvedValue({ items: [PAYABLE], total: 1, page: 1, size: 10 }));
     (api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) =>
@@ -417,6 +497,7 @@ describe("FinanceArApLedgerPage 退租押金退还付款执行", () => {
     expect(screen.queryByTestId("internal-payable-initiate")).not.toBeNull();
     expect(screen.getByTestId("internal-payable-panel").textContent).toContain("2026年11月18日");
     expect(screen.queryByTestId("internal-payable-funds-insufficient")).toBeNull();
+    expect(screen.queryByTestId("internal-payable-change-day")).toBeNull();
   });
 });
 
@@ -432,7 +513,7 @@ describe("FinanceArApLedgerPage 更换收款账户后重付", () => {
     { id: "ipac-2", failed_attempt_id: "ippa-1", new_account_ref: "工商银行 6222****0002", reason: "原账户被冻结", approved_at: "2026-11-17T02:00:00Z" },
   ];
 
-  function stubLedger() {
+  function stubLedger(used: string[] = []) {
     const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -447,12 +528,31 @@ describe("FinanceArApLedgerPage 更换收款账户后重付", () => {
         data = { ar_ap_item_id: "ap-td", direction: "payable", source_type: "ticket_distribution", amount_cent: 5000, unpaid_amount_cent: 5000,
           visible_at: "2026-11-01T00:00:00Z", objection_deadline: "2026-11-13", designated_pay_day: "2026-11-25", due_date: "2026-11-25",
           execution_status: "failed_pending", in_transit: false, failure_reason: "收款账户被冻结", expected_repay_date: "2026-12-05",
-          attempts: [{ id: "ippa-1", attempt_no: 1, amount_cent: 5000, status: "failed" }], postponements: [], account_changes: CHANGES };
+          attempts: [...used.map((id, i) => ({ id: "prior-" + i, status: "failed", account_change_id: id })), { id: "ippa-1", attempt_no: 1, amount_cent: 5000, status: "failed" }], postponements: [], account_changes: CHANGES };
       }
       return new Response(JSON.stringify({ success: true, code: "OK", data }));
     }));
     return posts;
   }
+
+  it("付款失败也不能复用已用过的换账户审批，默认选中仍可用的一笔", async () => {
+    stubLedger(["ipac-2"]);
+    renderPage(new AdminApi("test"));
+    await waitFor(() => expect(screen.queryByTestId("internal-payable-account")).not.toBeNull());
+    const accounts = screen.getByTestId("internal-payable-account") as HTMLSelectElement;
+    expect(accounts.value).toBe("ipac-1");
+    expect(accounts.textContent).not.toContain("6222****0002");
+  });
+
+  it("审批全部用过后只走原路重付", async () => {
+    const posts = stubLedger(["ipac-1", "ipac-2"]);
+    renderPage(new AdminApi("test"));
+    await waitFor(() => expect((screen.getByTestId("internal-payable-initiate") as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByTestId("internal-payable-account")).toBeNull();
+    fireEvent.click(screen.getByTestId("internal-payable-initiate"));
+    await waitFor(() => expect(posts.some((p) => p.url.endsWith("/payment-attempts"))).toBe(true));
+    expect(posts.find((p) => p.url.endsWith("/payment-attempts"))!.body).not.toHaveProperty("account_change_id");
+  });
 
   it("默认选中最近审批的新账户，登记已发起付款请求带该换账户单", async () => {
     const posts = stubLedger();

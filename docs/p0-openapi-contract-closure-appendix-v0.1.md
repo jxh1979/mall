@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.54
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.55
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1485 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1486 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2970 | 人工事件矩阵正文未覆盖 2921 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1485 | 人工任务映射正文未逐项覆盖 1479 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 913 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2972 | 人工事件矩阵正文未覆盖 2923 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1486 | 人工任务映射正文未逐项覆盖 1480 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 914 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -268,7 +268,7 @@
 | `finance.merchant_expense.manage` | staff-token | merchant, platform | 3 | createMerchantExpenseEntry, reverseMerchantExpenseEntry, syncMerchantExpenseAuto | OpenAPI 补充，以本附录为准 |
 | `finance.merchant_expense.view` | staff-token | merchant | 3 | listMerchantExpenses, summarizeMerchantExpenses, listMerchantExpensePeriodLocks | OpenAPI 补充，以本附录为准 |
 | `finance.payment_intent.create` | staff-token | project-bar-table, project-order | 3 | createBarBillPayIntent, createPaymentIntent, createTicketOrderPayIntent | 已在权限矩阵正文出现 |
-| `finance.payment.register` | staff-token | platform, project-bar-table, project-entity, project-merchant, project-order | 9 | settleBarBill, requestBarBillStoredValueSmsCode, createArApPayment, createArApPaymentConfirmation, confirmOfflinePayment, initiateInternalPayment, recordInternalPaymentFailure, postponeInternalPaymentForFunds, confirmTicketOrderPayment | 已在权限矩阵正文出现 |
+| `finance.payment.register` | staff-token | platform, project-bar-table, project-entity, project-merchant, project-order | 10 | settleBarBill, requestBarBillStoredValueSmsCode, createArApPayment, createArApPaymentConfirmation, confirmOfflinePayment, initiateInternalPayment, recordInternalPaymentFailure, changeInternalPayablePayDay, postponeInternalPaymentForFunds, confirmTicketOrderPayment | 已在权限矩阵正文出现 |
 | `finance.payroll.payment.register` | staff-token | project-entity | 4 | preparePayrollBankPayment, createPayrollPaymentConfirmation, submitPayrollBankPaymentFact, confirmPayrollBankPaymentResult | OpenAPI 补充，以本附录为准 |
 | `finance.payroll.view` | staff-token | project-entity | 1 | getPayrollBankPaymentContext | OpenAPI 补充，以本附录为准 |
 | `finance.period_close.execute` | staff-token | project | 2 | listFinancePeriodCloses, closeFinancePeriod | OpenAPI 补充，以本附录为准 |
@@ -1736,6 +1736,8 @@
 | `finance.internal_payment.failed` | success | `recordInternalPaymentFailure` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/payment-attempts/{attempt_id}/failure` | FIN-财务台账 | `finance.payment.register` | 接口级事件，以本附录为准 |
 | `finance.internal_payment.initiate_failed` | failure | `initiateInternalPayment` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/payment-attempts` | FIN-财务台账 | `finance.payment.register` | 接口级事件，以本附录为准 |
 | `finance.internal_payment.initiated` | success | `initiateInternalPayment` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/payment-attempts` | FIN-财务台账 | `finance.payment.register` | 接口级事件，以本附录为准 |
+| `finance.internal_payment.pay_day_change_failed` | failure | `changeInternalPayablePayDay` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/pay-day` | FIN-财务台账 | `finance.payment.register` | 接口级事件，以本附录为准 |
+| `finance.internal_payment.pay_day_changed` | success | `changeInternalPayablePayDay` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/pay-day` | FIN-财务台账 | `finance.payment.register` | 接口级事件，以本附录为准 |
 | `finance.internal_payment.postpone_failed` | failure | `postponeInternalPaymentForFunds` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/funds-insufficient` | FIN-财务台账 | `finance.payment.register` | 接口级事件，以本附录为准 |
 | `finance.internal_payment.postponed` | success | `postponeInternalPaymentForFunds` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/funds-insufficient` | FIN-财务台账 | `finance.payment.register` | 接口级事件，以本附录为准 |
 | `finance.inventory_variance.post_failed` | failure | `postInventoryVariance` | `POST` | `/api/v1/finance/inventory-variances/post` | FIN-财务台账 | `finance.inventory_variance.post` | 接口级事件，以本附录为准 |
@@ -3968,6 +3970,7 @@
 | FIN-财务台账 | `archiveDailyClose` | `POST` | `/api/v1/finance/daily-closes/{id}/archive` | 归档日结 | `finance.daily_close.lock` | `finance_daily_close.archived` / `finance_daily_close.archive_failed` | web | operation 级补充 |
 | FIN-财务台账 | `billPropertyFee` | `POST` | `/api/v1/finance/property-fee/bills` | 物业费按期计费（每平米固定单价 × 面积，不退不补） | `finance.property_fee.manage` | `finance_property_fee.billed` / `finance_property_fee.bill_failed` | web | operation 级补充 |
 | FIN-财务台账 | `billTurnoverRent` | `POST` | `/api/v1/finance/turnover-rent/bills` | 营业额抽成计费生成应收 | `finance.turnover_rent.bill` | `finance.turnover_rent.billed` / `finance.turnover_rent.bill_failed` | web | operation 级补充 |
+| FIN-财务台账 | `changeInternalPayablePayDay` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/pay-day` | 调整单笔尚未付清的普通内部应付的指定付账日 | `finance.payment.register` | `finance.internal_payment.pay_day_changed` / `finance.internal_payment.pay_day_change_failed` | web | operation 级补充 |
 | FIN-财务台账 | `closeDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/close` | 关停结算结案（逐项登记、应付已清、留存已释放并付清） | `finance.dividend.manage` | `dividend.closeout_closed` / `dividend.closeout_close_failed` | web | operation 级补充 |
 | FIN-财务台账 | `closeFinancePeriod` | `POST` | `/api/v1/finance/period-closes` | 封账（按综合体＋月份） | `finance.period_close.execute` | `finance_period.closed` / `finance_period.close_failed` | web | operation 级补充 |
 | FIN-财务台账 | `closeFinanceReconciliationDifference` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/close` | 提交差异关闭复核 | `finance.reconciliation.resolve` | `finance.reconciliation.difference_review_submitted` / `finance.reconciliation.difference_review_submit_failed` | web | operation 级补充 |

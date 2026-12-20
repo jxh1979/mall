@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -70,6 +70,7 @@ class MerchantSettlementStatementNoticeJobTests {
         LocalDate deadline = LocalDate.now(LocalZone.ID).plusDays(12);
         String statement = schedule("ticket_distribution", merchant, "payable", 5_000L, past, deadline);
         String future = schedule("ticket_distribution", merchant, "payable", 6_000L, Instant.now().plusSeconds(86_400), deadline);
+        jdbc.update("UPDATE internal_payable_schedules SET billing_period_start=? WHERE ar_ap_item_id=?", period.plusMonths(1), future);
         String entity = schedule("ticket_distribution", "mss_entity_" + suffix, "payable", 800L, past, deadline);
         String drink1 = drink("payable", "v1");
         String drink2 = drink("payable", "v2");
@@ -88,9 +89,9 @@ class MerchantSettlementStatementNoticeJobTests {
             assertThat(r.get("event_key")).isEqualTo("settlement_statement");
             assertThat(r.get("template_code")).isEqualTo("sms.merchant_amount.settlement_statement");
             assertThat(cipher.decrypt((String) r.get("recipient"))).isEqualTo(phone);
-            assertThat(r.get("amount")).isEqualTo("5000");
+            assertThat(r.get("amount")).isEqualTo("11000");
             assertThat(r.get("deadline")).isEqualTo(deadline.toString());
-            assertThat((String) r.get("reason")).contains("通票分账出账：应付商户").contains("另含本期通票赠饮应付 30.00 元");
+            assertThat((String) r.get("reason")).contains("通票分账 50.00 元", "赠饮 60.00 元", "扣回 30.00 元");
         });
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_send_log WHERE request_id LIKE 'mamt:%' AND (request_id LIKE ? "
                         + "OR request_id LIKE ? OR request_id LIKE ? OR request_id LIKE ? OR request_id LIKE ?)",
@@ -98,8 +99,7 @@ class MerchantSettlementStatementNoticeJobTests {
     }
 
     /**
-     * 操作员裁决第十八批第 2 条「不逐笔发：只在结算账单出账时发一条，里面已含这些赠饮应付」：同一酒吧同期两条门票分销往来（如专属直付与
-     * 第二段池分账）另加一条追收——赠饮应付净额只写进其中一条门票分销出账短信，另一条与追收短信都不带。
+     * 同一酒吧同一期的分账、赠饮和扣回只发一条汇总，付款与扣回分别列明。
      */
     @Test
     void passDrinkTotalWrittenIntoOnlyOneStatementPerMerchantAndPeriod() {
@@ -115,8 +115,8 @@ class MerchantSettlementStatementNoticeJobTests {
         List<String> reasons = jdbc.queryForList("""
                 SELECT params->>'reason' FROM notification_send_log WHERE domain='merchant_amount' AND params->>'merchant_id'=?
                 """, String.class, merchant);
-        assertThat(reasons).hasSize(3);
-        assertThat(reasons).filteredOn(r -> r.contains("另含本期通票赠饮应付 30.00 元")).hasSize(1);
+        assertThat(reasons).singleElement().satisfies(reason ->
+                assertThat(reason).contains("通票分账 70.00 元", "赠饮 30.00 元", "合计应付 100.00 元", "扣回 3.00 元"));
     }
 
     /**
@@ -153,8 +153,8 @@ class MerchantSettlementStatementNoticeJobTests {
                 """, merchant);
         assertThat(rows).singleElement().satisfies(r -> {
             assertThat(r.get("request_id")).isEqualTo("mamt:settlement_statement:" + statement);
-            assertThat(r.get("amount")).isEqualTo("5000");
-            assertThat((String) r.get("reason")).contains("另含本期通票赠饮应付 30.00 元");
+            assertThat(r.get("amount")).isEqualTo("8000");
+            assertThat((String) r.get("reason")).contains("赠饮 30.00 元");
         });
     }
 
@@ -165,13 +165,87 @@ class MerchantSettlementStatementNoticeJobTests {
         return item;
     }
 
+    @Test
+    void scheduledDrinksAndTheirReversalAreIncludedOnceWithoutPerCupMessages() {
+        Instant now = Instant.now();
+        LocalDate deadline = LocalDate.now(LocalZone.ID).plusDays(12);
+        String statement = schedule("ticket_distribution", merchant, "payable", 5_000L, now, deadline);
+        schedule("pass_drink_settlement", merchant, "payable", 3_000L, now, deadline);
+        schedule("pass_drink_settlement", merchant, "payable", 4_000L, now, deadline);
+        schedule("pass_drink_settlement", merchant, "receivable", 3_000L, now, deadline);
+
+        job.notifyVisibleStatements(now);
+        job.notifyVisibleStatements(now);
+
+        assertThat(jdbc.queryForList("""
+                SELECT request_id, params->>'reason' AS reason FROM notification_send_log
+                 WHERE domain='merchant_amount' AND params->>'merchant_id'=?
+                """, merchant)).singleElement().satisfies(row -> {
+            assertThat(row.get("request_id")).isEqualTo("mamt:settlement_statement:" + statement);
+            assertThat((String) row.get("reason")).contains("赠饮 70.00 元", "扣回 30.00 元");
+        });
+    }
+
+    @Test
+    void distributionMessageCannotDiscloseDrinksBeforeTheirStatementDate() {
+        Instant now = Instant.now();
+        LocalDate deadline = LocalDate.now(LocalZone.ID).plusDays(12);
+        schedule("ticket_distribution", merchant, "payable", 5_000L, now, deadline);
+        schedule("pass_drink_settlement", merchant, "payable", 3_000L, now.plusSeconds(86_400), deadline.plusDays(1));
+
+        job.notifyVisibleStatements(now);
+
+        assertThat(jdbc.queryForList("""
+                SELECT params->>'reason' FROM notification_send_log
+                 WHERE domain='merchant_amount' AND params->>'merchant_id'=?
+                """, String.class, merchant)).isEmpty();
+        job.notifyVisibleStatements(now.plusSeconds(86_401));
+        assertThat(jdbc.queryForList("""
+                SELECT params->>'reason' FROM notification_send_log
+                 WHERE domain='merchant_amount' AND params->>'merchant_id'=?
+                """, String.class, merchant)).singleElement().satisfies(reason ->
+                assertThat(reason).contains("通票分账 50.00 元", "赠饮 30.00 元"));
+    }
+
+    @Test
+    void recoveryOnlyMonthNotifiesOnceEvenWithoutADistributionPayable() {
+        Instant now = Instant.now();
+        LocalDate deadline = LocalDate.now(LocalZone.ID).plusDays(12);
+        schedule("ticket_distribution_recovery", merchant, "receivable", 500L, now, deadline);
+        schedule("pass_drink_settlement", merchant, "receivable", 3_000L, now, deadline);
+        job.notifyVisibleStatements(now);
+        job.notifyVisibleStatements(now);
+        assertThat(jdbc.queryForList("""
+                SELECT params->>'reason' AS reason, params->>'amount_cent' AS amount FROM notification_send_log
+                 WHERE domain='merchant_amount' AND params->>'merchant_id'=?
+                """, merchant)).singleElement().satisfies(row -> {
+            assertThat(row.get("amount")).isEqualTo("3500");
+            assertThat((String) row.get("reason")).contains("扣回 35.00 元");
+        });
+    }
+
+    @Test
+    void drinkOnlyMonthNotifiesOnceAndDoesNotResendAfterAnAdditionalLine() {
+        Instant now = Instant.now();
+        LocalDate deadline = LocalDate.now(LocalZone.ID).plusDays(12);
+        schedule("pass_drink_settlement", merchant, "payable", 3_000L, now, deadline);
+        schedule("pass_drink_settlement", merchant, "payable", 2_000L, now, deadline);
+        job.notifyVisibleStatements(now);
+        schedule("ticket_distribution", merchant, "payable", 3_000L, now.plusSeconds(1), deadline);
+        job.notifyVisibleStatements(now.plusSeconds(2));
+        assertThat(jdbc.queryForList("""
+                SELECT params->>'reason' FROM notification_send_log
+                 WHERE domain='merchant_amount' AND params->>'merchant_id'=?
+                """, String.class, merchant)).singleElement().satisfies(reason -> assertThat(reason).contains("赠饮 50.00 元"));
+    }
+
     private String schedule(String route, String counterparty, String direction, long amount, Instant visibleAt, LocalDate deadline) {
         String item = "mss_i_" + UUID.randomUUID().toString().substring(0, 12);
         jdbc.update("""
                 INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,paid_amount_cent,
                     unpaid_amount_cent,currency,due_date,accounting_period,status,created_at,updated_at,merchant_id,project_id)
                 VALUES(?,?,?,?,?,?,?,0,?,'CNY',?,?,?,now(),now(),NULL,?)
-                """, item, "MSS-" + item, direction, counterparty, route, item, amount, amount, deadline, deadline.toString().substring(0, 7),
+                """, item, "MSS-" + item, direction, counterparty, route, item, amount, amount, deadline, period.toString().substring(0, 7),
                 "payable".equals(direction) ? "pending_payment" : "pending_collection", project);
         jdbc.update("""
                 INSERT INTO internal_payable_schedules(ar_ap_item_id,route,project_id,counterparty_id,billing_period_start,visible_at,

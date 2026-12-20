@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -49,6 +49,7 @@ class BarPayrollAllocationJdbcIntegrationTests {
     final Instant end=start.plusSeconds(8*3600);
     static String id(){return UUID.randomUUID().toString().replace("-","");}
     @BeforeEach void fixtures() {
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbc);
         String suffix=id();
         project="bpp_"+suffix;merchant="bpm_"+suffix;company="bpe_"+suffix;
         table="bpt_"+suffix;session="bps_"+suffix;bill="bpb_"+suffix;first="bpu1_"+suffix;second="bpu2_"+suffix;actor="bpa_"+suffix;
@@ -94,6 +95,7 @@ class BarPayrollAllocationJdbcIntegrationTests {
     }
     List<BarPayrollRequests.MonthRun> close(){return allocations.close(new BarPayrollRequests.CloseMonth(id(),project,merchant,"2026-09"));}
     @Test void realCollectionAndActualResponsibilitiesGenerateImmutableFiftyAndOneHundredFifty() {
+        jdbc.update("UPDATE internal_pay_day_rules SET status='rejected' WHERE route='bar_payroll_transfer'");
         assertThat(close()).singleElement().satisfies(run->{
             assertThat(run.status()).isEqualTo("confirmed");
             assertThat(run.collectedTipCent()).isEqualTo(20000);assertThat(run.payableTipCent()).isEqualTo(20000);
@@ -190,6 +192,21 @@ class BarPayrollAllocationJdbcIntegrationTests {
         return jdbc.queryForList("SELECT * FROM ar_ap_items WHERE source_type='bar_payroll_transfer' AND merchant_id=? ORDER BY created_at,id",merchant);
     }
     static long number(Map<String,Object> row,String key){return ((Number)row.get(key)).longValue();}
+    @Test void crossEntityAllocationRequiresAnApprovedTransferRule() {
+        crossEntityPayerForFirst();
+        jdbc.update("UPDATE internal_pay_day_rules SET status='rejected' WHERE route='bar_payroll_transfer'");
+        assertThatThrownBy(this::close).isInstanceOfSatisfying(ApiException.class,
+            error->assertThat(error.code()).isEqualTo("PAY_DAY_NOT_CONFIGURED"));
+        assertThat(transferItems()).isEmpty();
+    }
+    private void assertTransferSchedule(Map<String,Object> item) {
+        LocalDate due=jdbc.queryForObject("""
+            SELECT scheduled_due_date FROM internal_payable_schedules
+             WHERE ar_ap_item_id=? AND route='bar_payroll_transfer' AND project_id=? AND counterparty_id=?
+               AND billing_period_start='2026-09-01' AND scheduled_due_date>=objection_deadline
+            """,LocalDate.class,item.get("id"),project,item.get("counterparty_id"));
+        assertThat(((java.sql.Date)item.get("due_date")).toLocalDate()).isEqualTo(due);
+    }
     @Test void crossEntityAllocationCreatesOnePayablePerAllocationAndSameEntityCreatesNoDebt() {
         String payerB=crossEntityPayerForFirst();
         close();
@@ -199,7 +216,7 @@ class BarPayrollAllocationJdbcIntegrationTests {
             assertThat(i.get("direction")).isEqualTo("payable");assertThat(i.get("counterparty_id")).isEqualTo(payerB);
             assertThat(number(i,"amount_cent")).isEqualTo(5000);assertThat(number(i,"unpaid_amount_cent")).isEqualTo(5000);
             assertThat(i.get("project_id")).isEqualTo(project);assertThat(i.get("accounting_period")).isEqualTo("2026-09");
-            assertThat(((java.sql.Date)i.get("due_date")).toLocalDate()).isEqualTo(LocalDate.of(2026,10,5));
+            assertTransferSchedule(i);
             assertThat(i.get("status")).isEqualTo("pending_payment");assertThat(i.get("source_id")).isEqualTo(allocation);
         });
         assertThat(jdbc.queryForObject("SELECT amount_cent FROM ar_ap_item_sources WHERE ar_ap_item_id=?",Long.class,items.getFirst().get("id"))).isEqualTo(5000);
@@ -224,6 +241,7 @@ class BarPayrollAllocationJdbcIntegrationTests {
         var items=transferItems();
         assertThat(items).filteredOn(i->"receivable".equals(i.get("direction"))).singleElement().satisfies(i->{
             assertThat(i.get("counterparty_id")).isEqualTo(payerB);assertThat(number(i,"amount_cent")).isEqualTo(500);
+            assertTransferSchedule(i);
             assertThat(i.get("status")).isEqualTo("pending_collection");assertThat(i.get("source_id")).isEqualTo(refundAllocation);
         });
         assertThat(items).filteredOn(i->"payable".equals(i.get("direction"))).singleElement().satisfies(i->{

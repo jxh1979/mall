@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -8,7 +8,7 @@ import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.customer.CustomerRedemptionCatalogItemRecord;
 import com.complex.platform.evidence.AuditedOperation;
 import com.complex.platform.evidence.AuditedOperationExecutor;
-import com.complex.platform.finance.FinanceService;
+import com.complex.platform.finance.FinanceVoucherService;
 import com.complex.platform.inventory.InventoryService;
 import com.complex.platform.inventory.dto.StockMovementRequest;
 import com.complex.platform.terminal.TerminalDeviceService;
@@ -44,7 +44,7 @@ import static com.complex.platform.common.Strings.requireText;
  * {@link #overview} 读层聚合并入"全部券"。
  *
  * <p>三类核销×结算在核销路径真正建成：商户折扣券＝结账抵扣（不结算）；店内实物券＝核销时扣库存＋
- * 按内部结算价挂应付（复用 {@link FinanceService} 内部价范式）；外部伙伴券仍走 V282
+ * 按内部结算价挂应付（由 {@link FinanceVoucherService} 固化付款时点）；外部伙伴券仍走 V282
  * 对账回流，本服务不发其实例。核销幂等＝executeWrite 载荷指纹＋实例 CAS＋核销记录实例级唯一索引三道闸；
  * 越权防＝定义绑定商户的券，商户 scope 账号只能核自家（checkMerchantOwnership 同款）。
  */
@@ -73,7 +73,7 @@ public class VoucherService implements VoucherIssuePort {
     private final AuditedOperationExecutor operations;
     private final InventoryService inventoryService;
     // finance 结算端口（PartnerVoucherService 同款：@Lazy 防环；null＝兼容单测不结算）。
-    private final FinanceService settlementPort;
+    private final FinanceVoucherService settlementPort;
     // V313 券转赠：作废/过期时作废在途转赠；操作员裁决第十三批第 9 条「和门票一致不冻结」：核销不再被在途转赠挡住，核销成功即作废在途转赠。
     private final JdbcVoucherTransferRepository transferRepository;
     // ROOT-03-R32：动态码窗口＝全场统一刷新间隔（BSM 第 585 行「这个刷新间隔全场用同一套统一设置」）；未注入（单测）时不签发。
@@ -106,7 +106,7 @@ public class VoucherService implements VoucherIssuePort {
             AuthorizationService authorizationService,
             AuditedOperationExecutor operations,
             InventoryService inventoryService,
-            @Lazy FinanceService settlementPort,
+            @Lazy FinanceVoucherService settlementPort,
             JdbcVoucherTransferRepository transferRepository) {
         this.repository = repository;
         this.authorizationService = authorizationService;
@@ -732,7 +732,7 @@ public class VoucherService implements VoucherIssuePort {
         java.time.LocalDate businessDate = null;
         String payerEntityId = null;
         if ("internal_price".equals(definition.settlementMode()) && definition.internalPriceCent() != null) {
-            // 内部结算：按内部结算价给券归属商户挂应付（FinanceService 内部价范式复用）。
+            // 内部结算：按内部结算价给券归属商户挂应付（按核销营业月排期）。
             // 第十八批 DH 段第 395 条 E1P-R2（改-3、追-154、追-175）：积分兑换券按发券时锁定的价（被已执行追溯列过的按追溯后的价）；营销赠券照旧按核销时的价。
             Long locked = voucherPrices != null && "points_redemption".equals(instance.sourceType()) ? voucherPrices.price(instance.id()) : null;
             settlementAmount = locked != null ? locked : definition.internalPriceCent();
@@ -742,7 +742,7 @@ public class VoucherService implements VoucherIssuePort {
             }
             if (settlementPort != null) {
                 arApItemId = settlementPort.createPartnerVoucherPayable(
-                        definition.merchantId(), settlementAmount, redemptionId);
+                        definition.merchantId(), settlementAmount, redemptionId, now);
             }
         }
         VoucherRedemptionEntryRecord entry = new VoucherRedemptionEntryRecord(

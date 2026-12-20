@@ -1,4 +1,4 @@
-﻿// 文件版本：V0.05
+﻿// 文件版本：V0.06
 import fs from "node:fs";
 import path from "node:path";
 
@@ -132,7 +132,7 @@ function render(state) {
   const snapshotRows = state.visual_snapshots.map((file) => ({ file }));
   const lineRows = Object.entries(state.architecture_line_counts).map(([file, lines]) => ({ file, lines }));
   const scriptRows = Object.entries(state.package_scripts).map(([name, command]) => ({ name, command }));
-  return `# 闭环实现与前端体验验收报告 V0.15
+  return `# 闭环实现与前端体验验收报告 V0.16
 
 > 本文由 \`tools/generate-ui-experience-acceptance-report.mjs\` 从运行态验收证据、闭环当前态快照、Semgrep 摘要、Playwright spec 和截图基线生成。它用于证明前端体验验收报告没有漂移，不替代真实生产证据回填。
 

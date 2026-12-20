@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -61,6 +61,8 @@ class VoucherSettlementTurnoverRentJdbcTests {
 
     @BeforeEach
     void seed() {
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbc);
+        MerchantFeeScheduleFixture.seed(jdbc, project);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','券结算抽成综合体','active',now(),now())", project);
         merchant(catering, "券结算餐厅", "catering");
         merchant(bar, "券结算酒吧", "bar");

@@ -1,4 +1,4 @@
-// 文件版本：V0.16
+// 文件版本：V0.17
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -118,6 +118,8 @@ function collectDefinitions(migrations) {
     if (currentCommissionView) definitions.set("bar_commission_current", currentCommissionView[1]);
     const commissionRates = /CREATE FUNCTION effective_bar_commission_rates\([^)]+\)\s+RETURNS TABLE\(([^)]+)\)/i.exec(migration.text);
     if (commissionRates) definitions.set("effective_bar_commission_rates", commissionRates[1]);
+    const contractPlans = /CREATE VIEW contract_fee_plans AS\s+([\s\S]*?);/i.exec(migration.text);
+    if (contractPlans) definitions.set("contract_fee_plans", contractPlans[1]);
     const alterPattern = /ALTER TABLE(?: IF EXISTS)?\s+([a-zA-Z0-9_]+)\s+ADD COLUMN[\s\S]*?;/gi;
     while ((match = alterPattern.exec(migration.text)) !== null) {
       const table = match[1];
@@ -279,7 +281,7 @@ function buildCsv() {
     return {
       table_name: table,
       ...classification,
-      file_version: "V0.09",
+      file_version: "V0.10",
       status: "covered",
     };
   });

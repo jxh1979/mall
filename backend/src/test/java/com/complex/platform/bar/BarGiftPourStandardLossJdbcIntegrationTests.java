@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -69,6 +69,7 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
 
     @BeforeEach
     void seed() throws Exception {
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbc);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','赠饮出酒综合体','active',now(),now())", project);
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at) VALUES(?,'赠饮出酒酒吧','bar','active',?,now(),now())",
                 bar, project);
@@ -130,6 +131,11 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM bar_bills WHERE order_id = ?", Integer.class, order)).isZero();
         assertThat(jdbc.queryForList("SELECT amount_cent FROM ar_ap_items WHERE source_type = 'pass_drink_settlement' AND source_id = ? AND direction = 'payable'",
                 Long.class, verificationId)).containsExactly(INTERNAL_PRICE_CENT);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM ar_ap_items a JOIN internal_payable_schedules s ON s.ar_ap_item_id=a.id
+                 WHERE a.source_id=? AND s.route='pass_drink_settlement' AND a.due_date=s.scheduled_due_date
+                   AND s.objection_deadline <= a.due_date AND s.counterparty_id=a.counterparty_id
+                """, Integer.class, verificationId)).isEqualTo(1);
         assertThat(stock()).isEqualTo(4);
     }
 
@@ -165,6 +171,10 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
 
         assertThat(jdbc.queryForObject("SELECT status FROM bar_gift_redemptions WHERE verification_id = ?", String.class, verificationId))
                 .isEqualTo("reversed");
+        assertThat(jdbc.queryForList("""
+                SELECT a.direction FROM ar_ap_items a JOIN internal_payable_schedules s ON s.ar_ap_item_id=a.id
+                 WHERE a.source_id=? AND s.route='pass_drink_settlement' AND a.due_date=s.scheduled_due_date
+                """, String.class, verificationId)).containsExactlyInAnyOrder("payable", "receivable");
         assertThat(jdbc.queryForList("""
                 SELECT delivery_status, voided, void_reason, voided_at IS NOT NULL AS voided_at_set, return_to_stock,
                        actual_pour_volume::int AS actual_pour_volume, loss_volume::int AS loss_volume
