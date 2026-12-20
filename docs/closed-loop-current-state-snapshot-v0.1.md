@@ -1,4 +1,4 @@
-# 闭环当前态快照 V0.1
+# 闭环当前态快照 V0.11
 
 > 本文由 `tools/generate-closed-loop-current-state.mjs` 从需求矩阵、代码行数、安全扫描、生产证据提交状态和 NAS 当前漂移证据生成。它给出联调、业务验收、生产上线就绪三项判断（见第 1 节），不替代真实测试命令输出。
 
@@ -48,7 +48,7 @@
 | 闸口 | 当前态 |
 |---|---|
 | Semgrep | results=0，errors=0，paths_scanned=1984，scan_dir=`security-scans/semgrep-20260703-delivery-gates-clean` |
-| 运行时验收证据 | backend=8508 tests / failures=0 / errors=0，web_unit=2426，ui=48，real_backend_ui=3，ready=false |
+| 运行时验收证据 | backend=8533 tests / failures=0 / errors=0，web_unit=2445，ui=48，real_backend_ui=3，ready=false |
 | 生产证据提交 | expected=15，awaiting=15，valid=0，invalid=0 |
 | Production blocker register | readiness=6, credential=4, findings=2, blocking_total=12, complete=false |
 | P0 生产证据 | expected=13，awaiting=13，valid=0，invalid=0 |

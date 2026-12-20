@@ -1,3 +1,4 @@
+// 文件版本：V0.01
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -277,6 +278,7 @@ function buildState() {
   const productionEvidenceGate = currentState?.gates?.production_evidence ?? null;
   const nasCurrentState = currentState?.gates?.nas_current_state ?? null;
   return {
+    document_version: "V0.01",
     markers: [
       "RUNTIME_ACCEPTANCE_EVIDENCE_READY",
       "RUNTIME_EVIDENCE_FROM_SUREFIRE_REPORTS",
@@ -317,7 +319,7 @@ function buildState() {
 }
 
 function renderMarkdown(state) {
-  return `# 运行时验收证据快照 V0.1
+  return `# 运行时验收证据快照 V0.11
 
 > 本文由 \`tools/generate-runtime-acceptance-evidence.mjs\` 生成，用于把后端测试、Web 构建、Playwright UI、真实后端 UI、Semgrep 和生产边界汇总成可追溯证据。它不替代 \`npm run verify:closed-loop-runtime\`，也不关闭任何生产 manifest。
 

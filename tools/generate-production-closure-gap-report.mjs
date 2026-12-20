@@ -1,3 +1,4 @@
+// 文件版本：V0.01
 import fs from "node:fs";
 import path from "node:path";
 
@@ -151,7 +152,7 @@ function render() {
   const partialRequirements = (externalTrace?.requirement_traceability ?? []).filter((row) => row.production_blocking);
   const allOwnerGroups = uniqueSorted(submissions.map((row) => row.owner_group));
 
-  return normalize(`# 生产闭环缺口总报告 V0.1
+  return normalize(`# 生产闭环缺口总报告 V0.11
 
 ## 1. 机器标记
 
