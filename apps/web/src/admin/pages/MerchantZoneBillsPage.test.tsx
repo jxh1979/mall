@@ -1,3 +1,4 @@
+// 文件版本：V0.01
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -139,6 +140,9 @@ describe("MerchantZoneBillsPage 费用总表与当期综合账单", () => {
     month: "2026-09",
     merchant_id: "m-1",
     merchant_name: "测试店",
+    contract_plans: [{ contract_id: "合同甲", period: "2027-01", fee_name: "固定租金", amount_cent: 50000, billed: false }],
+    entries: [{ id: "a1", fee_name: "物业费", amount_cent: 3688, issued: false, statement_date: "2026-10-03" },
+      { id: "a2", fee_name: "固定租金", amount_cent: 1000000, issued: true, statement_date: "2026-10-02", objection_deadline: "2026-10-19", due_date: "2026-10-26" }],
     fee_items: [
       { fee_name: "固定租金", billing_basis: "按合同约定", bearer: "测试店", amount_cent: 1000000 },
       { fee_name: "会员系统服务费", billing_basis: "每份商户合同在“按有效会员消费金额比例”或“固定月费”中二选一", bearer: "测试店", amount_cent: null },
@@ -172,6 +176,15 @@ describe("MerchantZoneBillsPage 费用总表与当期综合账单", () => {
     render(<MerchantZoneBillsPage {...props} />);
     await waitFor(() => expect(screen.queryByTestId("merchant-zone-fee-statement")?.textContent ?? "").toContain("费用总表"));
     expect(screen.getByTestId("merchant-zone-fee-statement").textContent).toContain("当期综合账单");
+    const entries = screen.getByTestId("merchant-zone-fee-entries").textContent ?? "";
+    expect(screen.getByTestId("merchant-zone-contract-plans").textContent).toContain("2027-01");
+    expect(screen.getByTestId("merchant-zone-contract-plans").textContent).toContain("计划中");
+    expect(entries).not.toContain("500.00");
+    expect(entries).toContain("36.88");
+    expect(entries).toContain("待汇总");
+    expect(entries).toContain("2026-10-19");
+    expect(entries).toContain("2026-10-26");
+    expect(screen.getByTestId("merchant-zone-fee-bill").textContent).not.toContain("36.88");
     const items = screen.getByTestId("merchant-zone-fee-items").textContent ?? "";
     expect(items).toContain("按合同约定");
     expect(items).toContain("本期未出账");

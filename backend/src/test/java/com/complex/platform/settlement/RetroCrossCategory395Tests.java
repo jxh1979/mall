@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -413,7 +413,7 @@ class RetroCrossCategory395Tests {
 
     /**
      * 按件计预估成本的通票（平台出资赠饮 2 杯，上月卖票时目录价 12.00）其中一杯已在 A 酒吧兑出（原应付 12.00）：内部结算价追溯 12.00→15.00 与预估成本追溯
-     * （按张 0 → 按件）两份。送酒差额 +3.00 到期日照原单写死（执行营业日＋30 天）、不写付账日固化行、不写差额行；预估成本按卖票那一刻的价 24.00、不随内部结算价
+     * （按张 0 → 按件）两份。送酒差额 +3.00 按追溯补退规则固化付款时点、不写差额行；预估成本按卖票那一刻的价 24.00、不随内部结算价
      * （追-139）；本月平台单预扣实付表内部结算价一行预扣 0、实付 3.00（SP-Q2），预估成本另一组预扣 24.00。另一个一模一样的综合体两份先后互换，影响与表上各数相同。
      */
     @Test
@@ -512,10 +512,12 @@ class RetroCrossCategory395Tests {
         List<String> refs = jdbc.queryForList("SELECT adjustment_ref FROM settlement_config_retro_items WHERE application_id = ? AND phase = 'executed'"
                 + " AND adjustment_ref IS NOT NULL", String.class, internal);
         assertThat(refs).isNotEmpty();
-        LocalDate execDay = businessDays.merchantBusinessDate(f.project, a, Instant.now());
         for (String ref : refs) {
-            assertThat(jdbc.queryForObject("SELECT due_date FROM ar_ap_items WHERE id = ?", LocalDate.class, ref)).isEqualTo(execDay.plusDays(30));
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM internal_payable_schedules WHERE ar_ap_item_id = ?", Integer.class, ref)).isZero();
+            assertThat(jdbc.queryForObject("""
+                    SELECT count(*) FROM ar_ap_items i JOIN internal_payable_schedules s ON s.ar_ap_item_id=i.id
+                     WHERE i.id=? AND s.route='retro_adjustment' AND s.project_id=? AND s.counterparty_id=?
+                       AND i.due_date=s.scheduled_due_date AND i.due_date>=s.objection_deadline
+                    """, Integer.class, ref, f.project, a)).isEqualTo(1);
         }
 
         YearMonth cur = YearMonth.from(f.today);

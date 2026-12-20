@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -69,6 +69,7 @@ class ContractRentFreeAndIncreaseProdHttpTests {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ContractFeePlans plans;
 
     private ContractProdFlowFixture flow;
 
@@ -95,6 +96,25 @@ class ContractRentFreeAndIncreaseProdHttpTests {
         flow.approveAll(flow.submit(contract));
         flow.activate(contract);
 
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM contract_rent_bills WHERE contract_id=? AND ar_ap_item_id IS NOT NULL",
+                Integer.class, contract)).as("激活合同先登记整期计划，不能一次挂出所有月份应收").isZero();
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, flow.project);
+        com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbc, LocalDate.of(2027, 4, 1), LocalDate.of(2027, 6, 1));
+        java.time.Instant issue = LocalDate.of(2027, 4, 3).atTime(18, 0).atZone(com.complex.platform.common.LocalZone.ID).toInstant();
+        plans.issueDue(issue.minus(1, java.time.temporal.ChronoUnit.DAYS));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM contract_fee_plans WHERE contract_id=? AND ar_ap_item_id IS NOT NULL",
+                Integer.class, contract)).isZero();
+        plans.issueDue(issue);
+        plans.issueDue(issue);
+        assertThat(jdbc.queryForList("""
+                SELECT p.period || ':' || p.fee_type FROM contract_fee_plans p JOIN ar_ap_items a ON a.id=p.ar_ap_item_id
+                  JOIN internal_payable_schedules s ON s.ar_ap_item_id=a.id
+                 WHERE p.contract_id=? AND p.billed_at IS NOT NULL AND a.amount_cent=p.amount_cent
+                   AND a.accounting_period=p.period AND s.route='merchant_fee' AND s.scheduled_due_date=a.due_date
+                   AND a.due_date>DATE '2027-04-03'
+                """, String.class, contract)).containsExactlyInAnyOrder("2027-03:rent", "2027-03:property_fee");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE merchant_id=? AND source_type IN ('contract_rent','contract_property_fee')",
+                Integer.class, flow.merchant)).isEqualTo(2);
         Map<String, Long> rent = bills(contract, "rent");
         assertThat(rent.get("2027-03")).as("3 月 20 日起免租：收 19/31").isEqualTo(61290L);
         assertThat(rent).as("4 月整月免租：为 0 不出账").doesNotContainKey("2027-04");

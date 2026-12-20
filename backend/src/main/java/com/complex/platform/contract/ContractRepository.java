@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -161,6 +161,11 @@ public interface ContractRepository {
      * 重排替代变更链上同期同费目已作废的账单时，到期日取该作废账单冲正行的到期日（锁定原行＝作废当日、未锁＝原到期日），与冲正行同日相抵；否则用 dueDate。
      */
     ContractRentBillRecord insertRentBill(ContractRentBillRecord bill, LocalDate dueDate);
+
+    /** 当次正式出账使用本次已审批排期，不能让以前的冲正日盖过新到期日。 */
+    default ContractRentBillRecord insertScheduledRentBill(ContractRentBillRecord bill, LocalDate dueDate) {
+        return insertRentBill(bill, dueDate);
+    }
 
     /**
      * 该合同未付应收合计（退租欠费追缴依据）：ar_ap_items 中 source_id 以 contractId 起头的 receivable 未付额。

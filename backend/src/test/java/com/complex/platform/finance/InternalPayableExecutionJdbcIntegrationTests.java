@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -178,6 +178,32 @@ class InternalPayableExecutionJdbcIntegrationTests {
             assertThat(v.executionStatus()).isEqualTo("pending");
             assertThat(v.dueDate()).isEqualTo(expected);
         });
+    }
+
+    @Test
+    void changedAccountApprovalCoversOneAttemptEvenIfThatAttemptFails() {
+        var first = execution.initiate(item, new InternalPayableExecutionService.InitiateRequest(key(), "BANK-1", null));
+        LocalDate due = nextPayDayOnOrAfter(today.plusDays(1));
+        execution.fail(item, first.id(), new InternalPayableExecutionService.FailureRequest(key(), "原账户停用", due));
+        actAsMerchant(payeeHead, payee);
+        String change = (String) execution.approveAccountChange(item,
+                new InternalPayableExecutionService.AccountChangeRequest(key(), "测试收款账户甲", "更换收款账户")).get("id");
+        actAsFinance();
+        var request = new InternalPayableExecutionService.InitiateRequest(key(), "BANK-2", change);
+        var second = execution.initiate(item, request);
+        assertThat(execution.initiate(item, request).id()).isEqualTo(second.id());
+        execution.fail(item, second.id(), new InternalPayableExecutionService.FailureRequest(key(), "退汇", due));
+
+        assertThat(catchThrowable(() -> execution.initiate(item,
+                new InternalPayableExecutionService.InitiateRequest(key(), "BANK-3", change))))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("ACCOUNT_CHANGE_ALREADY_USED"));
+        actAsMerchant(payeeHead, payee);
+        String next = (String) execution.approveAccountChange(item,
+                new InternalPayableExecutionService.AccountChangeRequest(key(), "测试收款账户乙", "重新审批")).get("id");
+        actAsFinance();
+        var third = execution.initiate(item, new InternalPayableExecutionService.InitiateRequest(key(), "BANK-4", next));
+        assertThat(third.attemptNo()).isEqualTo(3);
+        assertThat(third.accountChangeId()).isEqualTo(next);
     }
 
     /** 更换收款账户后重付须经收款方所属公司财务负责人审批；他家或无此权限的人不能代批，未批的账户变更不能用于重付。 */

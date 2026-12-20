@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -65,6 +65,7 @@ class PartnerVoucherRedemptionConcurrencyJdbcIntegrationTests {
 
     @BeforeEach
     void seed() throws Exception {
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbc);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex',?,'active',now(),now())",
                 project, "券回流并发综合体" + s);
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at) VALUES(?,?,'catering','active',?,now(),now())",
@@ -123,6 +124,8 @@ class PartnerVoucherRedemptionConcurrencyJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM partner_voucher_redemptions WHERE partner_id=? AND external_redemption_ref=?",
                 Long.class, partner, ref)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_type='partner_voucher' AND counterparty_id=?",
+                Long.class, partner)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM internal_payable_schedules WHERE route='partner_voucher' AND counterparty_id=?",
                 Long.class, partner)).isEqualTo(1);
     }
 

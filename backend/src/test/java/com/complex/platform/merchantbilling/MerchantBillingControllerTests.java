@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 package com.complex.platform.merchantbilling;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -292,6 +292,11 @@ class MerchantBillingControllerTests {
 
     @TestConfiguration
     static class TestBeans {
+        @Bean
+        com.complex.platform.finance.MerchantFeePostings merchantFeePostings() {
+            return Mockito.mock(com.complex.platform.finance.MerchantFeePostings.class);
+        }
+
         @Bean
         MerchantBillingService merchantBillingService() {
             return Mockito.mock(MerchantBillingService.class);

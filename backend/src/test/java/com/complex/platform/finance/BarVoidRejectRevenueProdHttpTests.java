@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -120,6 +120,7 @@ class BarVoidRejectRevenueProdHttpTests {
 
     @BeforeEach
     void seed() throws Exception {
+        MerchantFeeScheduleFixture.seed(jdbc, project);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','退品驳回综合体','active',now(),now())", project);
         jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
                 + " VALUES (?, ?, 'management_company', 'active', now(), now())", entity, "退品驳回酒吧公司" + s);

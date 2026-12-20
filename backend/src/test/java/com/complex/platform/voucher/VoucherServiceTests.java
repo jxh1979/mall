@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,7 +26,7 @@ import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.customer.CustomerRedemptionCatalogItemRecord;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.evidence.AuditedOperationExecutor;
-import com.complex.platform.finance.FinanceService;
+import com.complex.platform.finance.FinanceVoucherService;
 import com.complex.platform.inventory.InventoryService;
 import com.complex.platform.inventory.dto.StockMovementRequest;
 import com.complex.platform.voucher.dto.VoucherDefinitionRequest;
@@ -208,7 +208,7 @@ class VoucherServiceTests {
     private InMemoryVoucherRepository repository;
     private AuthorizationService authorizationService;
     private InventoryService inventoryService;
-    private FinanceService settlementPort;
+    private FinanceVoucherService settlementPort;
     private JdbcVoucherTransferRepository transferRepository;
     private VoucherService service;
 
@@ -223,7 +223,7 @@ class VoucherServiceTests {
         // V312 发券预占：默认库存充足（reserveStock 成功）；释放预占返回 1。个别缺货用例在测内改写。
         when(inventoryService.reserveStock(anyString(), anyString(), anyInt())).thenReturn(true);
         when(inventoryService.releaseStockReservation(anyString(), anyString(), anyInt())).thenReturn(1);
-        settlementPort = mock(FinanceService.class);
+        settlementPort = mock(FinanceVoucherService.class);
         // V313 转赠冻结：默认无在途转赠（existsPendingForInstance=false，mock 布尔默认即 false）。
         transferRepository = mock(JdbcVoucherTransferRepository.class);
         AuditedOperationExecutor operations = new AuditedOperationExecutor(
@@ -451,7 +451,7 @@ class VoucherServiceTests {
         VoucherInstanceRecord instance = issueTo("customer-1", definition, "issue-g1");
         assertThat(instance.stockReserved()).isTrue();
         verify(inventoryService).reserveStock("item_1", "loc_1", 2);
-        when(settlementPort.createPartnerVoucherPayable(eq("merchant-1"), eq(1500L), anyString()))
+        when(settlementPort.createPartnerVoucherPayable(eq("merchant-1"), eq(1500L), anyString(), any()))
                 .thenReturn("arap_voucher_1");
 
         VoucherRedemptionEntryRecord entry = service.redeem(
@@ -747,7 +747,7 @@ class VoucherServiceTests {
         // 核销记录脱敏：settlement_amount_cent（=内部结算价）置 null，结算模式/应付 id 保留（非成本数值本身）。
         VoucherInstanceRecord instance = issueTo("customer-1", definition, "issue-mask");
         when(inventoryService.availableStock("item_1", "loc_1")).thenReturn(10);
-        when(settlementPort.createPartnerVoucherPayable(eq("merchant-1"), eq(1500L), anyString()))
+        when(settlementPort.createPartnerVoucherPayable(eq("merchant-1"), eq(1500L), anyString(), any()))
                 .thenReturn("arap_mask_1");
         VoucherRedemptionEntryRecord entry = service.redeem(
                 new VoucherRedeemRequest("redeem-mask", null, instance.id(), null));

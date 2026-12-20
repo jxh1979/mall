@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +53,11 @@ class TurnoverRentFinalSnapshotGateJdbcTests {
     private final String s = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
     private final String project = "trg_prj_" + s;
     private final String space = "trg_space_" + s;
+
+    @org.junit.jupiter.api.BeforeEach
+    void seedPayDays() {
+        MerchantFeeScheduleFixture.seed(jdbc, project);
+    }
 
     // 修复前出账不判五类标记：第一条 409 断言即红（返回 200）。
     @Test

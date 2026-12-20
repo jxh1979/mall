@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -52,6 +52,7 @@ class ContractTicketDebtProdHttpTests {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ContractFeePlans feePlans;
 
     @Autowired private ContractRepository contracts;
     @Autowired private FinanceRepository finance;
@@ -64,6 +65,10 @@ class ContractTicketDebtProdHttpTests {
         flow.approveAll(flow.submit(contract));
         flow.activate(contract);
         YearMonth through = YearMonth.from(today);
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, flow.project);
+        feePlans.issueDue(through.plusMonths(1).atDay(3).atTime(18, 0)
+                .atZone(com.complex.platform.common.LocalZone.ID).toInstant());
+        assertThat(contracts.listUnpaidArIdsForContract(contract, through)).as("退租月租金已正式出账").hasSize(1);
         RequestPostProcessor cashier = flow.staff("ar", "finance.payment.register");
         String invoice = jdbc.queryForObject("SELECT id FROM ar_ap_items WHERE source_type = 'contract_deposit' AND source_id = ?",
                 String.class, contract);

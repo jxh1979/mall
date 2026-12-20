@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -70,6 +70,7 @@ class BarForfeitedDepositTurnoverRentJdbcTests {
     void seed() throws Exception {
         f = new CustomerTicketPaymentFixture(mockMvc, jdbc, json, customers, 0L);
         s = f.suffix;
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, f.projectId);
         bar = bar("main", null);
         device = "ffd-kiosk-" + s;
         contract = "ffd_contract_" + s;

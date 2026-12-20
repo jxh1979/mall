@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -64,6 +64,7 @@ class PartnerVoucherRedemptionImportJdbcIntegrationTests {
 
     @BeforeEach
     void seed() throws Exception {
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbc);
         for (String project : List.of(projectA, projectB)) {
             jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','券回流综合体','active',now(),now())", project);
         }
@@ -100,6 +101,11 @@ class PartnerVoucherRedemptionImportJdbcIntegrationTests {
         assertThat(usedTimes(code)).isEqualTo(1);
         assertThat(redemptions(ref)).isEqualTo(1);
         assertThat(payables()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM ar_ap_items a JOIN internal_payable_schedules s ON s.ar_ap_item_id=a.id
+                 WHERE a.source_id=? AND s.route='partner_voucher' AND s.project_id=? AND s.counterparty_id=?
+                   AND a.due_date=s.scheduled_due_date AND s.objection_deadline<=a.due_date
+                """, Integer.class, id, projectA, partner)).isEqualTo(1);
         assertThat(audits(IMPORTED, user("a"))).extracting(row -> row.get("duplicate")).containsExactly("false", "true");
     }
 
@@ -177,6 +183,18 @@ class PartnerVoucherRedemptionImportJdbcIntegrationTests {
         config(staffA).andExpect(status().isOk());
         assertThat(audits("ticket.partner_voucher_config.saved", user("a"))).singleElement().satisfies(row -> assertThat(row)
                 .containsEntry("event_result", "success").containsEntry("business_id", template));
+    }
+
+    @Test
+    void externalPartnerVoucherKeepsExternalPayableWithoutMerchantSchedule() throws Exception {
+        String external = "ext_pvi_" + s;
+        jdbc.update("UPDATE partner_voucher_configs SET partner_kind='external_partner', partner_id=? WHERE entitlement_template_id=?",
+                external, template);
+        String id = id(importRedemption(staffA, issue("ext", projectA), "external-" + s).andExpect(status().isOk()));
+        assertThat(jdbc.queryForList("""
+                SELECT a.counterparty_id FROM ar_ap_items a LEFT JOIN internal_payable_schedules s ON s.ar_ap_item_id=a.id
+                 WHERE a.source_id=? AND a.source_type='partner_voucher' AND a.direction='payable' AND s.ar_ap_item_id IS NULL
+                """, String.class, id)).containsExactly(external);
     }
 
     // ── 夹具 ──

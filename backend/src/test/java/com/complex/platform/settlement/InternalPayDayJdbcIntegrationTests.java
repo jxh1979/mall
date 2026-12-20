@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -139,6 +139,12 @@ class InternalPayDayJdbcIntegrationTests {
         var s = payDays.schedule("ticket_distribution", project, JULY_2041, POSTED);
 
         assertThat(s.designatedPayDay()).as("取过账时已生效的规则（第 3 个付账日）").isEqualTo(LocalDate.of(2041, 8, 25));
+        Instant early = LocalDate.of(2041, 7, 20).atTime(2, 0).atZone(LocalZone.ID).toInstant();
+        Instant open = LocalDate.of(2041, 7, 20).atTime(14, 0).atZone(LocalZone.ID).toInstant();
+        assertThat(payDays.schedule("ticket_distribution", project, JULY_2041, early).designatedPayDay())
+                .isEqualTo(payDays.schedule("ticket_distribution", project, JULY_2041, early.minusSeconds(6 * 3600)).designatedPayDay());
+        assertThat(payDays.schedule("ticket_distribution", project, JULY_2041, open).designatedPayDay())
+                .isEqualTo(LocalDate.of(2041, 8, 25));
     }
 
     /** 商户专区整日不可用的自然日不计入异议期；部分时段不可用不顺延。 */
@@ -210,19 +216,126 @@ class InternalPayDayJdbcIntegrationTests {
         assertThat(((Date) row.get("designated_pay_day")).toLocalDate()).isEqualTo(LocalDate.of(2041, 8, 25));
     }
 
+    @Test
+    void zeroObjectionDaysStillRequiresPaymentAfterActualVisibilityAndBankDay() {
+        routeRule("ticket_distribution", 5, 1);
+        objectionDays(0);
+        var normal = payDays.schedule("ticket_distribution", project, JULY_2041, POSTED);
+        assertThat(normal.objectionDeadline()).isEqualTo(LocalDate.of(2041, 8, 5));
+        assertThat(normal.dueDate()).isEqualTo(LocalDate.of(2041, 8, 15));
+        var late = payDays.schedule("ticket_distribution", project, JULY_2041, Instant.parse("2041-08-15T01:00:00Z"));
+        assertThat(late.objectionDeadline()).isEqualTo(LocalDate.of(2041, 8, 15));
+        assertThat(late.dueDate()).isEqualTo(LocalDate.of(2041, 8, 26));
+    }
+
+    @Test
+    void evenZeroObjectionCannotApproveAStatementOnTheLastAvailablePayDay() {
+        jdbc.update("UPDATE settlement_objection_period_policy SET working_days=0, min_days=0, max_days=0");
+        act(financeA);
+        assertThatThrownBy(() -> payDays.submit(routeRequest("ticket_distribution", 25, 1, LocalDate.of(2041, 1, 1))))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PAY_DAY_ORDER_UNSATISFIABLE"));
+    }
+
+    @Test
+    void passSettlementSharesStatementDateAndPreservesIndividualPaySlots() {
+        routeRule("ticket_distribution", 3, 1);
+        routeRule("ticket_distribution_recovery", 8, 2);
+        routeRule("pass_drink_settlement", 17, 3);
+        var tickets = payDays.schedule("ticket_distribution", project, JULY_2041, POSTED);
+        var recovery = payDays.schedule("ticket_distribution_recovery", project, JULY_2041, POSTED);
+        var drinks = payDays.schedule("pass_drink_settlement", project, JULY_2041, POSTED);
+        assertThat(tickets.visibleAt()).isEqualTo(LocalDate.of(2041, 8, 3).atStartOfDay(com.complex.platform.common.LocalZone.ID).toInstant());
+        assertThat(drinks.visibleAt()).isEqualTo(tickets.visibleAt()).isEqualTo(recovery.visibleAt());
+        assertThat(drinks.objectionDeadline()).isEqualTo(tickets.objectionDeadline()).isEqualTo(recovery.objectionDeadline());
+        assertThat(tickets.designatedPayDay().getDayOfMonth()).isEqualTo(5);
+        assertThat(recovery.designatedPayDay().getDayOfMonth()).isEqualTo(15);
+        assertThat(drinks.designatedPayDay().getDayOfMonth()).isEqualTo(25);
+    }
+
+    @Test
+    void drinkPaySlotIsApprovedSeparatelyWithoutTakingASeparateStatementDay() {
+        act(financeA);
+        var draft = payDays.submit(new InternalPayDayService.RuleRequest(key(), "route", "pass_drink_settlement",
+                null, null, null, null, 3, LocalDate.of(2041, 1, 1), "赠饮选第三个付账日"));
+        assertThat(draft.statementDay()).isEqualTo(1);
+        act(financeB);
+        payDays.decide(draft.id(), new InternalPayDayService.DecisionRequest(key(), "approve"));
+        var before = payDays.schedule("pass_drink_settlement", project, JULY_2041, POSTED);
+        act(financeA);
+        var next = payDays.submit(routeRequest("ticket_distribution", 3, 1, LocalDate.of(2041, 6, 1)));
+        act(financeB);
+        payDays.decide(next.id(), new InternalPayDayService.DecisionRequest(key(), "approve"));
+        var after = payDays.schedule("pass_drink_settlement", project, JULY_2041, POSTED);
+        assertThat(after.visibleAt()).isEqualTo(payDays.schedule("ticket_distribution", project, JULY_2041, POSTED).visibleAt())
+                .isAfter(before.visibleAt());
+        assertThat(after.designatedPayDay()).isEqualTo(before.designatedPayDay());
+    }
+
+    @Test
+    void conflictingDrinkStatementDayCannotBeSubmitted() {
+        act(financeA);
+        assertThatThrownBy(() -> payDays.submit(routeRequest("pass_drink_settlement", 2, 1, LocalDate.of(2041, 1, 1))))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PAY_DAY_CONFIG_INVALID"));
+    }
+
+    @Test
+    void firstPostingFreezesTheShopsStatementWithoutChangingOtherShops() {
+        routeRule("ticket_distribution", 3, 1);
+        String bar = "ipd_shop_" + System.nanoTime();
+        String item = "ipd_old_" + System.nanoTime();
+        Instant visible = LocalDate.of(2041, 8, 1).atStartOfDay(com.complex.platform.common.LocalZone.ID).toInstant();
+        jdbc.update("""
+                INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,paid_amount_cent,
+                                        unpaid_amount_cent,currency,due_date,accounting_period,status,created_at,updated_at,project_id)
+                VALUES(?,?,'payable',?,'pass_drink_settlement',?,3000,0,3000,'CNY','2041-08-15','2041-07','pending_payment',now(),now(),?)
+                """, item, item, bar, item, project);
+        jdbc.update("""
+                INSERT INTO internal_payable_schedules(ar_ap_item_id,route,project_id,counterparty_id,billing_period_start,
+                    visible_at,objection_deadline,designated_pay_day,scheduled_due_date,pay_days_rule_id,route_rule_id,objection_working_days)
+                VALUES(?,'pass_drink_settlement',?,?,'2041-07-01',?,'2041-08-15','2041-08-05','2041-08-15',
+                      'ipdr_initial_pay_days','ipdr_fixture_pass_drink_settlement',10)
+                """, item, project, bar, java.sql.Timestamp.from(visible));
+        assertThat(payDays.schedule("ticket_distribution", project, JULY_2041, POSTED, bar).visibleAt()).isEqualTo(visible);
+        assertThat(payDays.schedule("ticket_distribution", project, JULY_2041, POSTED, bar + "_other").visibleAt()).isAfter(visible);
+        assertThat(payDays.schedule("ticket_distribution", project, JULY_2041, visible.plusSeconds(100), bar).visibleAt())
+                .isEqualTo(visible.plusSeconds(100));
+        assertThat(jdbc.queryForObject("SELECT visible_at FROM internal_payable_schedules WHERE ar_ap_item_id=?",
+                java.sql.Timestamp.class, item).toInstant()).isEqualTo(visible);
+    }
+
+    @Test
+    void approvalRechecksSharedStatementDateAfterDistributionChanged() {
+        act(financeA);
+        LocalDate from = LocalDate.of(2041, 1, 1);
+        var recovery = payDays.submit(routeRequest("ticket_distribution_recovery", 1, 2, from));
+        var tickets = payDays.submit(routeRequest("ticket_distribution", 3, 1, from));
+        act(financeB);
+        payDays.decide(tickets.id(), new InternalPayDayService.DecisionRequest(key(), "approve"));
+        assertThatThrownBy(() -> payDays.decide(recovery.id(), new InternalPayDayService.DecisionRequest(key(), "approve")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PAY_DAY_CONFIG_INVALID"));
+    }
+
     // ─── R3 配置 ───────────────────────────────────────────────
 
-    /** 钱路指派规则一经确定一年内不得变更；满一年后的新规则可提交。 */
+    /** 判-8：新规则可随时调整，审批分人，已固化的单据不自动跟着变化。 */
     @Test
-    void routeRuleChangeWithinOneYearRejected() {
+    void routeRuleCanChangeWithinOneYearOnlyAfterSeparateApproval() {
         act(financeA);
         var first = payDays.submit(routeRequest("ticket_distribution", 1, 2, LocalDate.of(2041, 1, 1)));
         act(financeB);
         payDays.decide(first.id(), new InternalPayDayService.DecisionRequest(key(), "approve"));
+        var original = payDays.schedule("ticket_distribution", project, JULY_2041, POSTED);
         act(financeA);
-
-        Throwable early = catchThrowable(() -> payDays.submit(routeRequest("ticket_distribution", 1, 3, LocalDate.of(2041, 6, 1))));
-        assertThat(early).isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PAY_DAY_RULE_LOCKED"));
+        var early = payDays.submit(routeRequest("ticket_distribution", 1, 3, LocalDate.of(2041, 6, 1)));
+        assertThat(early.status()).isEqualTo("pending");
+        assertThat(payDays.schedule("ticket_distribution", project, JULY_2041, POSTED).routeRuleId()).isEqualTo(first.id());
+        assertThatThrownBy(() -> payDays.decide(early.id(), new InternalPayDayService.DecisionRequest(key(), "approve")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("SELF_APPROVAL_FORBIDDEN"));
+        act(financeB);
+        payDays.decide(early.id(), new InternalPayDayService.DecisionRequest(key(), "approve"));
+        assertThat(payDays.schedule("ticket_distribution", project, JULY_2041, POSTED).routeRuleId()).isEqualTo(early.id());
+        assertThat(original.routeRuleId()).isEqualTo(first.id());
+        act(financeA);
         assertThat(payDays.submit(routeRequest("ticket_distribution", 1, 3, LocalDate.of(2042, 1, 1))).status()).isEqualTo("pending");
     }
 
@@ -295,6 +408,44 @@ class InternalPayDayJdbcIntegrationTests {
     }
 
     // ---- helpers ----
+
+    @Test
+    void merchantSchedulesAreBoundToTheApprovedProjectAndRequireBounds() {
+        act(financeA);
+        for (String route : java.util.List.of("merchant_fee", "turnover_rent")) {
+            assertThatThrownBy(() -> payDays.submit(routeRequest(route, 3, 2, JULY_2041))).isInstanceOf(ApiException.class);
+            assertThatThrownBy(() -> payDays.submit(projectRule(route, 3, 4, 5))).isInstanceOf(ApiException.class);
+            assertThatThrownBy(() -> payDays.submit(projectRule(route, 28, 1, 28))).isInstanceOf(ApiException.class);
+            var proposed = payDays.submit(projectRule(route, 3, 2, 5));
+            assertThatThrownBy(() -> payDays.decide(proposed.id(), new InternalPayDayService.DecisionRequest(key(), "approve")))
+                    .isInstanceOf(ApiException.class);
+            assertThatThrownBy(() -> payDays.schedule(route, project, JULY_2041, POSTED)).isInstanceOf(ApiException.class);
+            act(financeB);
+            payDays.decide(proposed.id(), new InternalPayDayService.DecisionRequest(key(), "approve"));
+            var bill = payDays.schedule(route, project, JULY_2041, POSTED);
+            assertThat(bill.visibleAt().atZone(com.complex.platform.common.LocalZone.ID).toLocalDate()).isEqualTo(LocalDate.of(2041, 8, 3));
+            assertThat(bill.dueDate()).isAfter(LocalDate.of(2041, 8, 3)).isAfterOrEqualTo(bill.objectionDeadline());
+            assertThatThrownBy(() -> payDays.schedule(route, "other_" + project, JULY_2041, POSTED)).isInstanceOf(ApiException.class);
+            act(financeA);
+        }
+    }
+
+    private InternalPayDayService.RuleRequest projectRule(String route, int day, int min, int max) {
+        var values = new java.util.HashMap<String, Object>();
+        values.put("idempotencyKey", key());
+        values.put("kind", "route");
+        values.put("route", route);
+        values.put("statementDay", day);
+        values.put("minStatementDay", min);
+        values.put("maxStatementDay", max);
+        values.put("projectId", project);
+        values.put("paySlot", 2);
+        values.put("effectiveFrom", JULY_2041.toString());
+        values.put("reason", "商户按项目出账");
+        return new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()
+                .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                .convertValue(values, InternalPayDayService.RuleRequest.class);
+    }
 
     private InternalPayDayService.RuleRequest routeRequest(String route, int statementDay, int slot, LocalDate from) {
         return new InternalPayDayService.RuleRequest(key(), "route", route, null, null, null, statementDay, slot, from,

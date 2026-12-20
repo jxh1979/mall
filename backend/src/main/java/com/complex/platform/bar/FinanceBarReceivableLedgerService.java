@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.FinanceService;
@@ -14,6 +14,9 @@ import org.springframework.stereotype.Service;
 class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
 
     private final FinanceService financeService;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.complex.platform.settlement.InternalPayDayService payDays;
     // TK-20-R2：退款按收款相反顺序逐笔原路退回——储值收款部分回原卡（StoredValueService.refundConsumption），其余渠道仍挂应付。
     private final BarRepository barRepository;
     private final com.complex.platform.customer.CustomerRepository customerRepository;
@@ -278,21 +281,7 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
 
     @Override
     public String createPayableForGiftSettlement(String verificationId, String merchantId, long internalPriceCent) {
-        LocalDate today = today(businessDays.barOfMerchant(merchantId));
-        // 通票免费酒水：核销发放 → 平台按内部结算价向酒吧(merchant)挂应付。源/幂等键 = verificationId（一次核销至多一笔）。
-        ArApItemRecord item = financeService.createArApItem(new ArApItemRequest(
-                "bar-gift-settle-" + verificationId,
-                "platform-to-bar pass drink settlement: verification " + verificationId,
-                List.of(),
-                "payable",
-                merchantId,
-                "pass_drink_settlement",
-                verificationId,
-                internalPriceCent,
-                today.plusDays(30),
-                YearMonth.from(today).toString()
-        ));
-        return item.id();
+        return postGift(verificationId, merchantId, internalPriceCent, false);
     }
 
     @Override
@@ -303,20 +292,20 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
         if (!financeService.arApItemExistsBySource("payable", "pass_drink_settlement", verificationId)) {
             return null;
         }
-        LocalDate today = today(businessDays.barOfMerchant(merchantId));
-        // 赠饮冲正 → 对冲应收（同 source_id=verificationId、direction 不同 → 与原应付 V008 唯一索引不冲突且净额归零）。
+        return postGift(verificationId, merchantId, internalPriceCent, true);
+    }
+
+    private String postGift(String verificationId, String merchantId, long internalPriceCent, boolean reverse) {
+        var now = java.time.Instant.now();
+        String project = businessDays.projectOfMerchant(merchantId);
+        var month = YearMonth.from(businessDays.merchantBusinessDate(project, merchantId, now));
+        var schedule = payDays.schedule("pass_drink_settlement", project, month.atDay(1), now, merchantId);
         ArApItemRecord item = financeService.createArApItem(new ArApItemRequest(
-                "bar-gift-settle-reverse-" + verificationId,
-                "reverse platform-to-bar pass drink settlement: verification " + verificationId,
-                List.of(),
-                "receivable",
-                merchantId,
-                "pass_drink_settlement",
-                verificationId,
-                internalPriceCent,
-                today.plusDays(30),
-                YearMonth.from(today).toString()
-        ));
+                (reverse ? "bar-gift-settle-reverse-" : "bar-gift-settle-") + verificationId,
+                (reverse ? "reverse platform-to-bar pass drink settlement: verification " : "platform-to-bar pass drink settlement: verification ") + verificationId,
+                List.of(), reverse ? "receivable" : "payable", merchantId, "pass_drink_settlement",
+                verificationId, internalPriceCent, schedule.dueDate(), month.toString()));
+        payDays.record(item, schedule, project);
         return item.id();
     }
 

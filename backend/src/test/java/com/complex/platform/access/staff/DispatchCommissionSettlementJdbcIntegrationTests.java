@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -64,6 +64,7 @@ class DispatchCommissionSettlementJdbcIntegrationTests {
 
     @BeforeEach
     void seed() {
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbcTemplate);
         suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         projectId = "prj_cg07_" + suffix;
         barMerchantId = "mch_cg07_bar_" + suffix;
@@ -112,8 +113,12 @@ class DispatchCommissionSettlementJdbcIntegrationTests {
         assertThat(settlement.get("amount_cent")).isEqualTo(5_000L);
         assertThat(settlement.get("calculation_count")).isEqualTo(2);
         assertThat(settlement.get("staff_count")).isEqualTo(1);
-        // 到期＝月末后的下一个付账日（出厂 5 / 15 / 25 → 10 月 5 日）。
-        assertThat(((java.sql.Date) settlement.get("due_date")).toLocalDate()).isEqualTo(LocalDate.of(2026, 10, 5));
+        LocalDate due = jdbcTemplate.queryForObject("""
+                SELECT scheduled_due_date FROM internal_payable_schedules
+                 WHERE ar_ap_item_id=? AND route='dispatch_commission_transfer' AND counterparty_id=?
+                   AND billing_period_start='2026-09-01' AND scheduled_due_date>=objection_deadline
+                """, LocalDate.class, settlement.get("ar_ap_item_id"), platformCompanyId);
+        assertThat(((java.sql.Date) settlement.get("due_date")).toLocalDate()).isEqualTo(due);
 
         List<Map<String, Object>> payables = jdbcTemplate.queryForList(
                 "SELECT id, direction, counterparty_id, amount_cent, due_date, status, merchant_id, source_id, accounting_period"
@@ -131,7 +136,7 @@ class DispatchCommissionSettlementJdbcIntegrationTests {
         assertThat(payable.get("amount_cent")).isEqualTo(5_000L);
         assertThat(payable.get("merchant_id")).isEqualTo(barMerchantId);
         assertThat(payable.get("status")).isEqualTo("pending_payment");
-        assertThat(((java.sql.Date) payable.get("due_date")).toLocalDate()).isEqualTo(LocalDate.of(2026, 10, 5));
+        assertThat(((java.sql.Date) payable.get("due_date")).toLocalDate()).isEqualTo(due);
         // 计提不再按单对员工本人挂应付。
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ar_ap_items WHERE source_type = 'employee_commission'"
                 + " AND counterparty_id IN (?, ?)", Integer.class, dispatchedUserId, ownStaffUserId)).isZero();
@@ -146,6 +151,18 @@ class DispatchCommissionSettlementJdbcIntegrationTests {
                 Integer.class, MONTH, barMerchantId)).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ar_ap_items WHERE source_type = 'dispatch_commission_transfer'"
                 + " AND merchant_id = ?", Integer.class, barMerchantId)).isEqualTo(1);
+    }
+
+    @Test
+    void missingTransferRulePreventsCommissionSettlement() {
+        staffService.createDispatch(new StaffDispatchCreateRequest("no-rule-dsp-" + suffix, dispatchedUserId, barMerchantId,
+                "2026-09-01", "派驻到酒吧"));
+        jdbcTemplate.update("UPDATE internal_pay_day_rules SET status='rejected' WHERE route='dispatch_commission_transfer'");
+        assertThatThrownBy(() -> staffService.closeCommissionSettlement(
+                new StaffCommissionSettlementCloseRequest("no-rule-close-" + suffix, MONTH)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PAY_DAY_NOT_CONFIGURED"));
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM bar_commission_settlements WHERE merchant_id=?",
+                Integer.class, barMerchantId)).isZero();
     }
 
     @Test

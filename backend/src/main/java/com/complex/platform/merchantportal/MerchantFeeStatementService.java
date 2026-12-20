@@ -1,6 +1,6 @@
 package com.complex.platform.merchantportal;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -8,6 +8,8 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.FinanceService;
 import com.complex.platform.settlement.RetroText;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -45,7 +47,15 @@ public class MerchantFeeStatementService {
     public record Bill(List<BillLine> lines, long totalAmountCent, long paidAmountCent, long unpaidAmountCent) {
     }
 
-    public record FeeStatement(String month, String merchantId, String merchantName, List<FeeItem> feeItems, Bill bill) {
+    public record MerchantFeeEntry(String id, String feeName, long amountCent, boolean issued, LocalDate statementDate,
+                        LocalDate objectionDeadline, LocalDate dueDate) {
+    }
+
+    public record MerchantFeePlan(String contractId, String period, String feeName, long amountCent, boolean billed) {
+    }
+
+    public record FeeStatement(String month, String merchantId, String merchantName, List<FeeItem> feeItems, Bill bill,
+                               List<MerchantFeeEntry> entries, List<MerchantFeePlan> contractPlans) {
     }
 
     /** 第 92 条（BSM:1597 首页未读账单提醒）：某计费自然月综合账单里商户还没看过的台账行笔数。 */
@@ -103,7 +113,8 @@ public class MerchantFeeStatementService {
      * 第 92 条：综合账单汇总与账单已读、未读都按这同一组行取（BSM:1597 首页未读账单提醒）。
      * 第 101 条：有付款时点固化的普通内部结算往来到出账日（visible_at，与门票分账、异议截止日同一时刻）才列入；冲正、重述行随原行。
      */
-    private static final String BILL_ROWS = """
+    // 同一事务内刚完成的挂账也应可见，按读取时刻判断。
+    private static final String ENTRY_ROWS = """
             WITH RECURSIVE chain(item_id, root_id, next_id) AS (
                 SELECT a.id, a.id, a.origin_item_id FROM ar_ap_items a
                  WHERE a.counterparty_id = ? OR (a.source_type = 'ticket_points_issuance' AND a.merchant_id = ?)
@@ -115,7 +126,12 @@ public class MerchantFeeStatementService {
                    COALESCE(to_char(sbm.billing_month, 'YYYY-MM'), to_char(ips.billing_period_start, 'YYYY-MM'), pfb.period,
                             o.accounting_period, to_char(o.due_date, 'YYYY-MM')) AS bill_month,
                    CASE WHEN rl.ar_ap_item_id IS NOT NULL THEN COALESCE(o.display_label, '') END AS retro_label,
-                   array_to_string(rl.original_months, ',') AS retro_months
+                   array_to_string(rl.original_months, ',') AS retro_months,
+                   a.created_at, a.due_date, ips.visible_at, ips.objection_deadline,
+                   CASE WHEN ips.ar_ap_item_id IS NOT NULL THEN ips.visible_at <= statement_timestamp()
+                        WHEN o.due_date IS NULL AND o.source_type IN ('property_fee','work_order_material','termination_penalty')
+                            THEN FALSE
+                        ELSE TRUE END AS issued
               FROM ar_ap_items a
               JOIN chain ON chain.item_id = a.id AND chain.next_id IS NULL
               JOIN ar_ap_items o ON o.id = chain.root_id
@@ -128,17 +144,23 @@ public class MerchantFeeStatementService {
               LEFT JOIN contract_rent_bills crb ON a.source_type = 'contract_rent' AND crb.ar_ap_item_id = o.id
               LEFT JOIN contracts c ON c.id = crb.contract_id
              WHERE (a.direction = 'receivable' OR sba.refund_due_item_id IS NOT NULL OR a.source_type = 'turnover_rent_reversal')
-               AND (ips.ar_ap_item_id IS NULL OR ips.visible_at <= now())
+               AND (ips.ar_ap_item_id IS NULL OR ips.visible_at <= statement_timestamp() OR ips.route IN ('merchant_fee', 'turnover_rent'))
             """;
 
+    // 查阅尚未汇总的明细不提前销掉结算单的未读提醒。
+    private static final String BILL_ROWS = "SELECT * FROM (" + ENTRY_ROWS + ") entries WHERE issued";
+
     private final JdbcTemplate jdbc;
+    private final com.complex.platform.common.BusinessDayResolver businessDays;
     private final AuthorizationService auth;
     private final AuditEventService audit;
     private final com.complex.platform.settlement.SingleBarServiceFeeRetro serviceFeeRetro;
 
     public MerchantFeeStatementService(JdbcTemplate jdbc, AuthorizationService auth, AuditEventService audit,
-                                       com.complex.platform.settlement.SingleBarServiceFeeRetro serviceFeeRetro) {
+                                       com.complex.platform.settlement.SingleBarServiceFeeRetro serviceFeeRetro,
+                                       com.complex.platform.common.BusinessDayResolver businessDays) {
         this.jdbc = jdbc;
+        this.businessDays = businessDays;
         this.auth = auth;
         this.audit = audit;
         this.serviceFeeRetro = serviceFeeRetro;
@@ -220,7 +242,45 @@ public class MerchantFeeStatementService {
         long total = lines.stream().mapToLong(BillLine::amountCent).sum();
         long paid = lines.stream().mapToLong(BillLine::paidAmountCent).sum();
         long unpaid = lines.stream().mapToLong(BillLine::unpaidAmountCent).sum();
-        return new FeeStatement(period, merchantId, merchantName, feeItems, new Bill(lines, total, paid, unpaid));
+        List<MerchantFeeEntry> entries = jdbc.query("SELECT * FROM (" + ENTRY_ROWS + ") r WHERE bill_month = ? ORDER BY created_at, id",
+                (rs, i) -> {
+                    String source = rs.getString("source_type");
+                    String label = rs.getString("retro_label");
+                    String name = label != null ? retroName(label, source, rs.getString("retro_months"))
+                            : "contract_rent".equals(source) ? rentFeeName(rs.getString("billing_mode"), rs.getString("rent_mode"))
+                            : SOURCE_FEE_NAMES.getOrDefault(source, FinanceService.sourceTypeLabel(source));
+                    boolean issued = rs.getBoolean("issued");
+                    var visible = rs.getTimestamp("visible_at");
+                    return new MerchantFeeEntry(rs.getString("id"), name, rs.getLong("amount"), issued,
+                            visible == null ? null : visible.toInstant().atZone(LocalZone.ID).toLocalDate(),
+                            issued ? rs.getObject("objection_deadline", LocalDate.class) : null,
+                            issued ? rs.getObject("due_date", LocalDate.class) : null);
+                }, merchantId, merchantId, period);
+        // 合同计划保留整期。只有进入该项目营业月的未出账计划进入明细，已挂账后以应收行为准。
+        Instant now = Instant.now();
+        Map<String, YearMonth> current = new java.util.HashMap<>();
+        List<MerchantFeePlan> plans = jdbc.query("""
+                SELECT p.id, p.project_id, p.contract_id, p.period, p.fee_type, p.amount_cent, p.ar_ap_item_id,
+                       c.rent_terms ->> 'rentMode' AS rent_mode
+                  FROM contract_fee_plans p JOIN contracts c ON c.id=p.contract_id AND c.merchant_id=p.merchant_id
+                 WHERE p.merchant_id=? AND p.voided_at IS NULL
+                 ORDER BY p.period, p.contract_id, p.fee_type
+                """, (rs, i) -> {
+                    String month = rs.getString("period");
+                    String name = switch (rs.getString("fee_type")) {
+                        case "property_fee" -> "物业费";
+                        case "parking_monthly" -> "车位月租";
+                        default -> rentFeeName("fixed_only", rs.getString("rent_mode"));
+                    };
+                    long amount = rs.getLong("amount_cent");
+                    boolean billed = rs.getString("ar_ap_item_id") != null;
+                    if (!billed && period.equals(month) && !YearMonth.parse(month).isAfter(current.computeIfAbsent(
+                            rs.getString("project_id"), project -> YearMonth.from(businessDays.businessDate(project, null, now))))) {
+                        entries.add(new MerchantFeeEntry(rs.getString("id"), name, amount, false, null, null, null));
+                    }
+                    return new MerchantFeePlan(rs.getString("contract_id"), month, name, amount, billed);
+                }, merchantId);
+        return new FeeStatement(period, merchantId, merchantName, feeItems, new Bill(lines, total, paid, unpaid), entries, plans);
     }
 
     /** 第 92 条（BSM:1597「首页保留未读账单提醒，该提醒不因异议期届满而消失」）：综合账单里本商户还没看过的台账行，按计费自然月计笔数，新月在前。 */

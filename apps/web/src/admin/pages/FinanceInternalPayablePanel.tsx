@@ -1,5 +1,7 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
+import { ApiError } from "../../shared/apiError";
+import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 import type { AdminPageProps, FinanceLedgerRow } from "../types";
 import { PermissionButton } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -10,7 +12,8 @@ import { cnDate } from "../components/RowDetailDrawer";
 // 第十八批 AI 段 214-R1、214-R2：组合通票域间份额、餐饮零售代付（负额时为应付）、到期未核销归属三个钱路的应付同样登记执行状态。
 // 第十八批 AV 段 310-R1（ENUM:252「押金退还付款状态按「内部应付执行状态」条执行」）：退租押金退还应付同样登记执行状态；它不受三个付账日约束，
 // 没有异议截止与指定付账日，也不出资金不足顺延。
-export const INTERNAL_PAYABLE_ROUTES = new Set(["ticket_distribution", "platform_incentive_subsidy", "single_bar_service_fee", "compensation_fulfillment",
+const ROUTES_WITH_UNSCHEDULED_ITEMS = new Set(["pass_drink_settlement", "partner_voucher", "dispatch_commission_transfer", "bar_payroll_transfer"]);
+export const INTERNAL_PAYABLE_ROUTES = new Set([...ROUTES_WITH_UNSCHEDULED_ITEMS, "ticket_distribution", "platform_incentive_subsidy", "single_bar_service_fee", "compensation_fulfillment",
   "pass_domain_share", "pass_domain_direct_settlement", "pass_unverified_attribution", "deposit_refund",
   // 第十八批 AZ 段 350-R1（BSM:1704）：通用卡消费结算应付同为普通内部结算应付。
   "general_card_consume",
@@ -18,12 +21,12 @@ export const INTERNAL_PAYABLE_ROUTES = new Set(["ticket_distribution", "platform
   "amusement_domain_settlement"]);
 const PAY = ["finance.payment.register"];
 
-type Attempt = { id: string; status: string };
+type Attempt = { id: string; status: string; accountChangeId?: string | null };
 // 第十八批 AZ 段 358-R1（BSM:1683「处理路径为原路重付，或更换收款账户后重付」）：收款方财务负责人已审批的换账户单。
 type AccountChange = { id: string; newAccountRef: string; reason: string; approvedAt: string };
 type Execution = {
-  executionStatus: string; inTransit: boolean; objectionDeadline?: string; designatedPayDay?: string; dueDate?: string;
-  failureReason?: string | null; expectedRepayDate?: string | null; attempts: Attempt[]; accountChanges?: AccountChange[];
+  executionStatus: string; inTransit: boolean; visibleAt?: string; objectionDeadline?: string; designatedPayDay?: string; dueDate?: string;
+  configuredPayDays?: number[] | null; failureReason?: string | null; expectedRepayDate?: string | null; attempts: Attempt[]; accountChanges?: AccountChange[];
 };
 const approvedDay = (at: string) =>
   new Date(at).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "long", day: "numeric" });
@@ -37,8 +40,10 @@ export function executionLabel(status: string, inTransit: boolean): string {
 }
 
 export function FinanceInternalPayablePanel({ api, effectivePermissions, setActionResult, row, onChanged }: Props) {
-  const [state, setState] = React.useState<Execution | null>(null);
+  const [state, setState] = React.useState<Execution | null>();
   const [bankRef, setBankRef] = React.useState("");
+  const [month, setMonth] = React.useState("");
+  const [day, setDay] = React.useState("");
   const [account, setAccount] = React.useState<string | null>(null);
   const [failure, setFailure] = React.useState("");
   const [repayDate, setRepayDate] = React.useState("");
@@ -50,7 +55,25 @@ export function FinanceInternalPayablePanel({ api, effectivePermissions, setActi
   const reload = React.useCallback(async () => {
     setState(await api.get<Execution>(base));
   }, [api, base]);
-  React.useEffect(() => { void reload().catch((e) => setError(e instanceof Error ? e.message : "付款执行状态读取失败")); }, [reload]);
+  React.useEffect(() => {
+    void reload().catch((e) => {
+      // 外部伙伴券和历史未排期的单据与内部应付共用来源，仍保留它们原来的付款入口。
+      if (e instanceof ApiError && e.detailCode === "INTERNAL_PAYABLE_NOT_SCHEDULED" && ROUTES_WITH_UNSCHEDULED_ITEMS.has(row.sourceType ?? "")) {
+        setState(null);
+      } else {
+        setError(e instanceof Error ? e.message : "付款执行状态读取失败");
+      }
+    });
+  }, [reload, row.sourceType]);
+  const today = useScopeBusinessDate(api, null, null, !!state?.configuredPayDays?.length);
+  if (state === null) return null;
+  const visible = state?.visibleAt
+    ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date(state.visibleAt)) : "";
+  const minMonth = (visible > (today ?? "") ? visible : today)?.slice(0, 7);
+  const unavailable = (value: string) => {
+    const date = month + "-" + value.padStart(2, "0");
+    return !!month && (date <= visible || date < (today ?? ""));
+  };
 
   async function run(action: string, path: string, body: Record<string, unknown>) {
     setBusy(true);
@@ -58,6 +81,9 @@ export function FinanceInternalPayablePanel({ api, effectivePermissions, setActi
     try {
       const result = await api.post(path, body);
       setActionResult({ action, status: "recorded", ledgerItemId: row.id, result });
+      setAccount(null);
+      setMonth("");
+      setDay("");
       await reload();
       onChanged();
     } catch (e) {
@@ -69,8 +95,9 @@ export function FinanceInternalPayablePanel({ api, effectivePermissions, setActi
 
   const inTransitAttempt = state?.attempts.find((a) => a.status === "initiated");
   // 358-R1：换账户只在付款失败待处理时审批，有审批即收款方要求改付新账户——默认选最近审批的一条；选空＝原收款账户（原路重付）。
-  const changes = state?.accountChanges ?? [];
-  const payAccount = account ?? changes[changes.length - 1]?.id ?? "";
+  const usedChanges = new Set(state?.attempts.map((attempt) => attempt.accountChangeId));
+  const changes = (state?.accountChanges ?? []).filter((change) => !usedChanges.has(change.id));
+  const payAccount = account === "" ? "" : changes.find((change) => change.id === account)?.id ?? changes.at(-1)?.id ?? "";
   return (
     <div className="admin-panel" data-testid="internal-payable-panel">
       <h4>付款执行</h4>
@@ -104,6 +131,21 @@ export function FinanceInternalPayablePanel({ api, effectivePermissions, setActi
               { failureReason: failure.trim(), expectedRepayDate: repayDate })}>
             登记明确失败
           </PermissionButton>
+        </div>
+      ) : null}
+      {state?.configuredPayDays?.length && !state.inTransit && state.executionStatus !== "settled" && state.executionStatus !== "reversed" ? (
+        <div className="admin-form-row">
+          <label>付账月份<input type="month" data-testid="internal-payable-choose-month" value={month} min={minMonth}
+            onChange={(e) => { setMonth(e.target.value); setDay(""); }} /></label>
+          <label>指定付账日<select data-testid="internal-payable-choose-day" value={day} onChange={(e) => setDay(e.target.value)}>
+            <option value="">请选择</option>
+            {state.configuredPayDays.map((d) => <option key={d} value={d} disabled={unavailable(String(d))}>{d} 日</option>)}
+          </select></label>
+          <PermissionButton permissionsState={effectivePermissions} permissions={PAY} data-testid="internal-payable-change-day"
+            disabled={busy || !month || !day || unavailable(day)}
+            onClick={() => void run("internal_payment_pay_day_changed", `${base}/pay-day`,
+              { designatedPayDay: `${month}-${day.padStart(2, "0")}` })}>仅修改本笔付账日</PermissionButton>
+          <span>指定日须晚于实际出账日，未过异议期或遇非银行工作日会自动顺延，以当前付款日为准。</span>
         </div>
       ) : null}
       {row.sourceType === "deposit_refund" ? null : (

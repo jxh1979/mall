@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -618,6 +618,13 @@ class JdbcContractRepository implements ContractRepository {
      */
     @Override
     public List<String> voidUnpaidRentBills(List<String> contractIds, String fromPeriod, List<String> feeTypes, String reason) {
+        // 计划未形成债权，只作废原计划。先锁未出账行，与逐月出账互斥，已出账的继续走原冲正流程。
+        List<String> voided = new java.util.ArrayList<>(jdbcTemplate.queryForList("""
+                UPDATE contract_rent_bills SET voided_at=now(), void_reason=:reason
+                 WHERE contract_id IN (:ids) AND period>=:from AND fee_type IN (:fee_types)
+                   AND planned_at IS NOT NULL AND ar_ap_item_id IS NULL AND voided_at IS NULL RETURNING id
+                """, new MapSqlParameterSource().addValue("ids", contractIds).addValue("from", fromPeriod)
+                .addValue("fee_types", feeTypes).addValue("reason", reason), String.class));
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                 SELECT b.id AS bill_id, a.id AS item_id
                   FROM contract_rent_bills b JOIN ar_ap_items a ON a.id = b.ar_ap_item_id
@@ -628,7 +635,6 @@ class JdbcContractRepository implements ContractRepository {
                    FOR UPDATE OF b, a
                 """, new MapSqlParameterSource().addValue("ids", contractIds).addValue("from", fromPeriod)
                 .addValue("fee_types", feeTypes));
-        List<String> voided = new java.util.ArrayList<>();
         for (Map<String, Object> row : rows) {
             String billId = (String) row.get("bill_id");
             MapSqlParameterSource params = new MapSqlParameterSource().addValue("bill", billId)
@@ -653,6 +659,15 @@ class JdbcContractRepository implements ContractRepository {
 
     @Override
     public ContractRentBillRecord insertRentBill(ContractRentBillRecord b, LocalDate dueDate) {
+        return persistRentBill(b, dueDate, false);
+    }
+
+    @Override
+    public ContractRentBillRecord insertScheduledRentBill(ContractRentBillRecord b, LocalDate dueDate) {
+        return persistRentBill(b, dueDate, true);
+    }
+
+    private ContractRentBillRecord persistRentBill(ContractRentBillRecord b, LocalDate dueDate, boolean scheduled) {
         Instant now = Instant.now();
         String sourceType = "contract_" + b.feeType();          // contract_rent / contract_property_fee / contract_energy_fee / contract_parking_monthly
         // 第五轮裁决第 2 条：租金调整在同一合同上重排——该 (合同,期,费目) 已有作废账单时，新应收的来源单号/单据号带重排序号，避开被作废原行仍占着的
@@ -664,7 +679,7 @@ class JdbcContractRepository implements ContractRepository {
         // 第五轮裁决第 1 条「金额归入当期、不改原日结金额」（ENUM L190「补录金额归入当期」）：重排替代变更链上同期同费目刚作废的账单时，新应收的业务日期（到期日）
         // 与其冲正行同日——锁定原行的冲正行记作废当日，重排应收同记作废当日，不落到已日结锁定的原营业日；未锁原行的冲正行沿用原到期日，重排应收同记该日。
         List<String> chain = findContractById(b.contractId()).map(this::contractChainIds).orElse(List.of(b.contractId()));
-        LocalDate replacedDue = jdbcTemplate.query("""
+        LocalDate replacedDue = scheduled ? null : jdbcTemplate.query("""
                 SELECT r.due_date FROM contract_rent_bills v JOIN ar_ap_items r ON r.id = 'arap_void_' || v.id
                  WHERE v.contract_id IN (:chain) AND v.period = :p AND v.fee_type = :ft AND v.voided_at IS NOT NULL
                  ORDER BY v.voided_at DESC, r.due_date DESC LIMIT 1
@@ -702,6 +717,11 @@ class JdbcContractRepository implements ContractRepository {
                 .addValue("source_id", sourceId)
                 .addValue("amount", b.amountCent())
                 .addValue("now", timestampWithTimeZone(now)));
+        if (scheduled && jdbcTemplate.update("""
+                UPDATE contract_rent_bills SET ar_ap_item_id=:item, billed_at=:posted_at
+                 WHERE id=:bill AND planned_at IS NOT NULL AND voided_at IS NULL AND ar_ap_item_id IS NULL
+                """, new MapSqlParameterSource("item", b.arApItemId()).addValue("bill", b.id())
+                .addValue("posted_at", timestampWithTimeZone(b.createdAt()))) == 1) return b;
         jdbcTemplate.update("""
                 INSERT INTO contract_rent_bills (id, contract_id, merchant_id, project_id, period, fee_type,
                         amount_cent, ar_ap_item_id, created_at, turnover_rule_id)
@@ -750,12 +770,12 @@ class JdbcContractRepository implements ContractRepository {
     }
 
     private boolean billExistsInChain(List<String> chainIds, String period, String feeType) {
-        for (String id : chainIds) {
-            if (rentBillExists(id, period, feeType)) {
-                return true;
-            }
-        }
-        return false;
+        // 齐单要求已经正式出账，只有金额计划时仍是缺单。
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM contract_rent_bills WHERE contract_id IN (:ids) AND period=:period
+                               AND fee_type=:fee_type AND voided_at IS NULL AND ar_ap_item_id IS NOT NULL)
+                """, new MapSqlParameterSource("ids", chainIds).addValue("period", period).addValue("fee_type", feeType),
+                Boolean.class));
     }
 
     /** 该商户在该综合体的活跃计量表中，任一表该月实际能源费未登记或未出账（ar_ap_item_id 空）即缺（无计量表=不缺）。 */

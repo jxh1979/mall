@@ -2,7 +2,8 @@
   "_versions": {
     "V0.01": "补充退租驳回与关停结算财务复核事件",
     "V0.02": "补充收货库位申请、查询和批准登记留痕",
-    "V0.03": "补充提成通告与按店生效留痕"
+    "V0.03": "补充提成通告与按店生效留痕",
+    "V0.04": "补充单笔调整付款日的操作留痕"
   },
   "business_types": {
     "access_grant_request": "权限申请",
@@ -1716,6 +1717,8 @@
     "finance.internal_payment.failed": "登记内部应付付款明确失败",
     "finance.internal_payment.initiate_failed": "登记内部应付已发起付款失败",
     "finance.internal_payment.initiated": "登记内部应付已发起付款",
+    "finance.internal_payment.pay_day_change_failed": "修改单笔付账日失败",
+    "finance.internal_payment.pay_day_changed": "修改单笔付账日",
     "finance.internal_payment.postpone_failed": "资金不足顺延至下一个付账日失败",
     "finance.internal_payment.postponed": "资金不足顺延至下一个付账日",
     "finance.inventory_variance.post_failed": "库存差异复核入账为应收应付失败",

@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -66,6 +66,7 @@ class VoucherIssuePriceLock395Tests {
 
     @BeforeEach
     void seed() {
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbc);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','锁价综合体','active',now(),now())", project);
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,status,created_at,updated_at) VALUES(?,'锁价餐厅','catering',?,'active',now(),now())",
                 catering, project);
@@ -110,6 +111,12 @@ class VoucherIssuePriceLock395Tests {
         redeem(grant, traceCode(item, "b"));
         assertThat(settled(points)).as("积分券按锁定价").containsExactly(8000L, 8000L);
         assertThat(settled(grant)).as("营销券按核销时的价").containsExactly(9000L, 9000L);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM voucher_redemption_records v JOIN ar_ap_items a ON a.id=v.ar_ap_item_id
+                  JOIN internal_payable_schedules s ON s.ar_ap_item_id=a.id
+                 WHERE v.voucher_instance_id IN (?,?) AND s.route='partner_voucher'
+                   AND s.counterparty_id=? AND s.project_id=? AND a.due_date=s.scheduled_due_date AND a.due_date>=s.objection_deadline
+                """, Integer.class, points, grant, catering, project)).isEqualTo(2);
     }
 
     /** ② 改价后用同一兑换编号重放发券：仍是 8000 与原发券日（锁写在「已存在直接返回」之后）。 */

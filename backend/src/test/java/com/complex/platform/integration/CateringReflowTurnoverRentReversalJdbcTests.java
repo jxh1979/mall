@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -64,6 +64,7 @@ class CateringReflowTurnoverRentReversalJdbcTests {
 
     @BeforeEach
     void seed() {
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, project);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','回流冲正综合体','active',now(),now())", project);
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at) VALUES(?,'回流冲正餐饮商户','catering','active',?,now(),now())",
                 merchant, project);
