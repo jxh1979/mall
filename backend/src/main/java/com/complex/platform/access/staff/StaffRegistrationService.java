@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -11,6 +11,7 @@ import com.complex.platform.common.idempotency.IdempotencyRepository;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.governance.BusinessEntityRecord;
+import com.complex.platform.governance.MerchantOperationEntityGate;
 import com.complex.platform.governance.MerchantRecord;
 import com.complex.platform.governance.PlatformRepository;
 import com.complex.platform.ticketing.TicketDomainCompanyPort;
@@ -48,8 +49,13 @@ public class StaffRegistrationService {
     public record CompanyOption(String id, String name) {}
     public record Receipt(String id, String registrationStatus) {}
 
+    /**
+     * 私人手机自助注册可选的公司：在用的顶层平台公司与平台自己的公司（第十八批 DV 段第 722 条 722-R1，JDV-38；BSM:1464 公司员工本人注册、商户员工由商户代交）。
+     * 登记为 management_company 的对方公司不列；商户代交注册的所属公司另按 {@link #companyChain} 取运营主体，照旧放行对方公司（规矩 65）。
+     */
     public List<CompanyOption> companies() {
-        List<CompanyOption> options = platform.listBusinessEntities().stream().filter(e -> "active".equals(e.status()) && COMPANY_ROLES.contains(e.entityRole()))
+        List<CompanyOption> options = platform.listBusinessEntities().stream().filter(e -> "active".equals(e.status())
+                        && ("platform".equals(e.entityRole()) || MerchantOperationEntityGate.platformOwnCompany(e)))
                 .map(e -> new CompanyOption(e.id(),e.entityName())).toList();
         audit.recordSuccess("staff.registration_companies_viewed", null, "business_entity", "all", null, null, Map.of("count", options.size()));
         return options;

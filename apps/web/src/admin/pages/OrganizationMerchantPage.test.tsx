@@ -1,4 +1,4 @@
-// 文件版本：V0.17
+// 文件版本：V0.18
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,8 @@ import type { AdminPageProps, EffectivePermissionsState } from "../types";
 const ENTITIES = [
   { id: "org-1", entity_name: "平台经营主体", entity_role: "management_company", unified_social_credit_code: "91330100MA27XW8H", legal_representative: "张三", bank_account_ref: "vault://demo", status: "active", created_at: "2026-07-01T00:00:00Z" },
 ];
+// 第 722 条 722-R2：按出厂编号认的域主管公司（平台自己的公司）；org-1 是随机编号的 management_company，按对方公司算。
+const AMUSEMENT = { id: "be_amusement", entity_name: "游乐公司", entity_role: "management_company", status: "active", created_at: "2026-07-01T00:00:00Z" };
 const MERCHANTS = [
   { id: "m-1", project_id: "p-1", merchant_name: "正常商户甲", merchant_type: "catering", business_entity_id: "org-1", contact_name: "联系人甲", contact_phone: "13800000001", mall_block_code: "1F-A", area_square_meter: 128.5, leased_area_square_meter: 120, cooperation_form: "lease", status: "active" },
   { id: "m-2", project_id: "p-1", merchant_name: "停用商户乙", contact_name: "联系人乙", status: "suspended" },
@@ -48,6 +50,14 @@ function makeApi(respond?: (url: string, init?: RequestInit) => Response | undef
 }
 
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
+
+// 第 722 条 722-R3：商户行多了「建主体绑定」，原本只有「存档」一个动作的行改为「操作▾」下拉，先展开再点。
+async function clickRowAction(merchantId: string, testId: string) {
+  await waitFor(() => expect(screen.getByTestId(`merchant-actions-${merchantId}`)).toBeInTheDocument());
+  fireEvent.click(screen.getByTestId(`merchant-actions-${merchantId}`));
+  await waitFor(() => expect(screen.getByTestId(testId)).toBeInTheDocument());
+  fireEvent.click(screen.getByTestId(testId));
+}
 
 function renderPage(respond?: (url: string, init?: RequestInit) => Response | undefined, overrides: Partial<AdminPageProps> = {}) {
   const fullProps: AdminPageProps = {
@@ -130,7 +140,7 @@ describe("OrganizationMerchantPage KPI 聚焦视图（带参重进本页）", ()
     const entitiesText = screen.getByTestId("organization-entities-table").textContent ?? "";
     expect(entitiesText).toContain("平台经营主体");
     expect(entitiesText).toContain("91330100MA27XW8H");
-    expect(entitiesText).toContain("业态主体（管理公司）"); // M012-005：V410 三角色，不再用已删的 operation
+    expect(entitiesText).toContain("对方公司"); // M012-005：V410 三角色，不再用已删的 operation；第 722 条 722-R2：随机编号的 management_company 写「对方公司」
     // 商户表：商户名/联系人/电话/区块/面积（租赁面积优先）/合作形式中文。
     const m1 = screen.getByTestId("organization-merchant-row-m-1").textContent ?? "";
     expect(m1).toContain("正常商户甲");
@@ -298,7 +308,7 @@ describe("OrganizationMerchantPage 行明细抽屉（三业务表整行可点）
     const drawer = screen.getByTestId("row-detail-drawer");
     expect(drawer.textContent).toContain("平台经营主体");
     expect(drawer.textContent).toContain("91330100MA27XW8H");
-    expect(drawer.textContent).toContain("业态主体（管理公司）");
+    expect(drawer.textContent).toContain("对方公司");
   });
 
   it("点商户行 → 抽屉含商户名/联系人/合作形式中文", async () => {
@@ -381,13 +391,12 @@ describe("OrganizationMerchantPage 存档/删除写路径（M012-008）", () => 
   it("存档：空理由被拦截不发请求（BSM-004 存档须填理由）；填写理由后 POST /merchants/{id}/archive 且请求体含理由", async () => {
     const prompt = vi.spyOn(window, "prompt").mockReturnValue("   ");
     const props = renderPage();
-    await waitFor(() => expect(screen.getByTestId("merchant-archive-m-1")).toBeTruthy());
-    fireEvent.click(screen.getByTestId("merchant-archive-m-1"));
+    await clickRowAction("m-1", "merchant-archive-m-1");
     expect(props.setGlobalError).toHaveBeenCalledWith("存档理由必填");
     expect(postCalls()).toHaveLength(0);
 
     prompt.mockReturnValue("退场清理");
-    fireEvent.click(screen.getByTestId("merchant-archive-m-1"));
+    await clickRowAction("m-1", "merchant-archive-m-1");
     await waitFor(() => expect(postCalls()).toHaveLength(1));
     const [url, init] = postCalls()[0]!;
     expect(String(url)).toContain("/api/v1/platform/merchants/m-1/archive");
@@ -492,13 +501,13 @@ describe("OrganizationMerchantPage 存档/删除写路径（M012-008）", () => 
   it("写路径失败可见：存档接口报错 → setGlobalError 收到错误信息，不成未处理拒绝", async () => {
     vi.spyOn(window, "prompt").mockReturnValue("退场清理");
     const props = renderPage();
-    await waitFor(() => expect(screen.getByTestId("merchant-archive-m-1")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("merchant-actions-m-1")).toBeInTheDocument());
     const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>;
     fetchMock.mockImplementationOnce(() => Promise.resolve(new Response(
       JSON.stringify({ success: false, code: "MERCHANT_NOT_FOUND", message: "商户不存在" }),
       { status: 404, headers: { "content-type": "application/json" } },
     )));
-    fireEvent.click(screen.getByTestId("merchant-archive-m-1"));
+    await clickRowAction("m-1", "merchant-archive-m-1");
     // ApiError.message 经 shared/apiError 翻译层改写为中文业务话术（不一定含后端原文），此处只锁「失败被 catch 并以字符串报给 setGlobalError」。
     await waitFor(() => expect(props.setGlobalError).toHaveBeenCalledWith(expect.any(String)));
   });
@@ -562,7 +571,8 @@ describe("M012 本次组织档案回归", () => {
 
   it("商户存档按钮用Enter触发原操作而不打开行抽屉", async () => {
     const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
-    renderPage();
+    // 第 722 条 722-R3：不带主体绑定权限时商户行只有「存档」一个动作，仍是直接按钮。
+    renderPage(undefined, { effectivePermissions: { status: "ready", value: { grants: ["merchant.profile.view", "merchant.profile.manage", "governance.project.view"], denies: [], wildcard: false } } });
     const button = await screen.findByTestId("merchant-archive-m-1");
     button.focus();
     await userEvent.setup().keyboard("{Enter}");
@@ -583,7 +593,7 @@ describe("M012 本次组织档案回归", () => {
     fireEvent.click(screen.getByTestId("organization-merchants-pager-next"));
     await screen.findByTestId("organization-merchant-row-m-last-500");
     vi.spyOn(window, "prompt").mockReturnValue("结束经营");
-    fireEvent.click(screen.getByTestId("merchant-archive-m-last-500"));
+    await clickRowAction("m-last-500", "merchant-archive-m-last-500");
     await waitFor(() => expect(screen.getByTestId("organization-merchants-pager-status").textContent).toContain("第 1 / 1 页"));
     expect(await screen.findByTestId("organization-merchant-row-m-last-0")).toBeTruthy();
   });
@@ -653,8 +663,9 @@ describe("OrganizationMerchantPage 业态为其他的主管公司（FS-024）", 
     window.history.replaceState({}, "", "/admin/governance/organizations");
   });
 
-  it("选「其他」才出现主管公司下拉（只列在用的城市项目公司/域主管公司）与理由，两者必填并按蛇形键提交", async () => {
-    renderPage();
+  it("选「其他」才出现主管公司下拉（只列在用的平台自己的公司，对方公司不列）与理由，两者必填并按蛇形键提交", async () => {
+    // 第 722 条 722-R2（JDV-37）：org-1 是对方公司，不进候选；改选游乐公司。
+    renderPage((url, init) => (init?.method !== "POST" && url.includes("business-entities") ? envelope([...ENTITIES, AMUSEMENT]) : undefined));
     await waitFor(() => expect(screen.getByTestId("organization-merchant-create-open")).toBeTruthy());
     fireEvent.click(screen.getByTestId("organization-merchant-create-open"));
     fireEvent.change(screen.getByTestId("organization-merchant-type"), { target: { value: "bar" } });
@@ -662,25 +673,26 @@ describe("OrganizationMerchantPage 业态为其他的主管公司（FS-024）", 
     fireEvent.change(screen.getByTestId("organization-merchant-type"), { target: { value: "other" } });
     await waitFor(() => expect(screen.queryByTestId("organization-merchant-supervising-company")).not.toBeNull());
     const options = screen.getByTestId("organization-merchant-supervising-company").textContent ?? "";
-    expect(options).toContain("平台经营主体");
+    expect(options).toContain("游乐公司");
+    expect(options).not.toContain("平台经营主体");
     expect(options).not.toContain("management_company");
     // 未指定主管公司 → 「下一步」被拦；只选公司不写理由同样拦。
     fireEvent.change(screen.getByTestId("organization-merchant-name"), { target: { value: "其他业态商户" } });
     fireEvent.change(screen.getByTestId("organization-merchant-contact-phone"), { target: { value: "13912345678" } });
     fireEvent.click(screen.getByTestId("organization-merchant-flow-next"));
     expect(screen.getByTestId("organization-merchant-flow-error").textContent).toContain("主管公司");
-    fireEvent.change(screen.getByTestId("organization-merchant-supervising-company"), { target: { value: "org-1" } });
+    fireEvent.change(screen.getByTestId("organization-merchant-supervising-company"), { target: { value: "be_amusement" } });
     fireEvent.click(screen.getByTestId("organization-merchant-flow-next"));
     expect(screen.getByTestId("organization-merchant-flow-error").textContent).toContain("主管公司");
     fireEvent.change(screen.getByTestId("organization-merchant-supervising-reason"), { target: { value: "无对应经营域，由该公司主管" } });
     fireEvent.click(screen.getByTestId("organization-merchant-flow-next"));
-    expect(screen.getByTestId("organization-merchant-flow-summary").textContent).toContain("平台经营主体");
+    expect(screen.getByTestId("organization-merchant-flow-summary").textContent).toContain("游乐公司");
     fireEvent.click(screen.getByTestId("organization-merchant-create"));
     await waitFor(() => expect(screen.queryByTestId("organization-merchant-flow")).toBeNull());
     const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>;
     const postCall = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "POST");
     const body = String((postCall![1] as RequestInit).body);
-    expect(body).toContain('"supervising_company_id":"org-1"');
+    expect(body).toContain('"supervising_company_id":"be_amusement"');
     expect(body).toContain('"supervising_company_reason":"无对应经营域，由该公司主管"');
   });
 
@@ -784,5 +796,76 @@ describe("OrganizationMerchantPage 商户加经营项目（第十八批 E 段第
     await waitFor(() => expect(screen.queryByTestId("merchant-operating-projects-m-1")).not.toBeNull());
     fireEvent.click(screen.getByTestId("merchant-operating-projects-m-1"));
     await waitFor(() => expect(screen.queryByTestId("merchant-operating-project-request-withdraw-req2")?.textContent).toBe("撤回"));
+  });
+});
+
+// 第十八批 DV 段第 722 条 722-R2、722-R3（PGM:494「建立商户档案、运营主体……」；PGM:497 四类主体「绑成一组唯一关系」；规矩 19「写清楚」；规矩 36 必被拒的先置灰；
+// JDV-40 对方公司显示名只改本页主体表与主体详情；JDV-44 已有绑定的入口置灰、提示写实情）。
+describe("OrganizationMerchantPage 对方公司与建主体绑定（第 722 条）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    window.history.replaceState({}, "", "/admin/governance/organizations");
+  });
+
+  it("主体表与详情：随机编号的 management_company 写「对方公司」，游乐公司照旧写「业态主体（管理公司）」", async () => {
+    renderPage((url, init) => (init?.method !== "POST" && url.includes("business-entities") ? envelope([...ENTITIES, AMUSEMENT]) : undefined));
+    await waitFor(() => expect(screen.getByTestId("organization-entity-row-be_amusement")).toBeInTheDocument());
+    expect(screen.getByTestId("organization-entity-row-org-1").textContent).toContain("对方公司");
+    expect(screen.getByTestId("organization-entity-row-be_amusement").textContent).toContain("业态主体（管理公司）");
+    expect(screen.getByTestId("organization-entity-row-be_amusement").textContent).not.toContain("对方公司");
+    fireEvent.click(screen.getByTestId("organization-entity-row-org-1"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("对方公司");
+  });
+
+  it("「＋ 新建对方公司」：没有主体管理权限时不可用；有权限点开出现新建对方公司弹窗", async () => {
+    renderPage(undefined, { effectivePermissions: { status: "ready", value: { grants: ["merchant.profile.view", "merchant.profile.manage", "entity.binding.view", "governance.project.view"], denies: [], wildcard: false } } });
+    await waitFor(() => expect(screen.getByTestId("organization-counterparty-create-open")).toBeInTheDocument());
+    expect(screen.getByTestId("organization-counterparty-create-open")).toBeDisabled();
+    cleanup();
+    vi.unstubAllGlobals();
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("organization-entity-row-org-1")).toBeInTheDocument());
+    expect(screen.getByTestId("organization-counterparty-create-open")).toBeEnabled();
+    fireEvent.click(screen.getByTestId("organization-counterparty-create-open"));
+    await waitFor(() => expect(screen.getByTestId("counterparty-company-create")).toBeInTheDocument());
+    expect(screen.getByTestId("counterparty-company-project")).toHaveDisplayValue("请选择所属项目");
+  });
+
+  it("商户行「建主体绑定」：有生效中绑定的置灰并写明须经财税权责变更审核，有待生效绑定的置灰并写明到生效日后去启用；绑定已结束的可点，建好后重取绑定", async () => {
+    const merchants = [MERCHANTS[0], { ...MERCHANTS[0], id: "m-4", merchant_name: "待生效商户丁" }, { ...MERCHANTS[0], id: "m-5", merchant_name: "无绑定商户戊" }];
+    const subjects = { operation_entity_id: "org-1", contract_entity_id: "org-1", settlement_entity_id: "org-1" };
+    renderPage((url, init) => {
+      if (init?.method === "POST") return undefined;
+      if (url.includes("business-entity-bindings")) return envelope([
+        { id: "bd-1", merchant_id: "m-1", ...subjects, status: "active", effective_from: "2026-07-01" },
+        { id: "bd-2", merchant_id: "m-4", ...subjects, status: "inactive", effective_from: "2099-01-01" },
+        { id: "bd-3", merchant_id: "m-5", ...subjects, status: "inactive", effective_from: "2026-01-01", effective_to: "2026-06-30" },
+      ]);
+      if (url.includes("/merchants")) return envelope(merchants);
+      return undefined;
+    });
+    const bindingReads = () => vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).includes("business-entity-bindings") && (init as RequestInit | undefined)?.method !== "POST").length;
+    await waitFor(() => expect(screen.getByTestId("merchant-actions-m-1")).toBeInTheDocument());
+    await waitFor(() => expect(bindingReads()).toBe(1));
+    for (const [id, hint] of [["m-1", "已有生效中的主体绑定，换主体须经财税权责变更审核"], ["m-4", "已有待生效的主体绑定，到生效日后到四类主体绑定页启用"]] as const) {
+      fireEvent.click(screen.getByTestId(`merchant-actions-${id}`));
+      await waitFor(() => expect(screen.getByTestId(`merchant-entity-binding-${id}`).getAttribute("title")).toBe(hint));
+      expect(screen.getByTestId(`merchant-entity-binding-${id}`).closest("li")?.className).toContain("disabled");
+      fireEvent.click(screen.getByTestId(`merchant-entity-binding-${id}`));
+      expect(screen.queryByTestId("merchant-entity-binding")).toBeNull();
+    }
+    fireEvent.click(screen.getByTestId("merchant-actions-m-5"));
+    await waitFor(() => expect(screen.getByTestId("merchant-entity-binding-m-5")).toBeInTheDocument());
+    expect(screen.getByTestId("merchant-entity-binding-m-5").getAttribute("title")).toBeNull();
+    fireEvent.click(screen.getByTestId("merchant-entity-binding-m-5"));
+    await waitFor(() => expect(screen.getByTestId("merchant-entity-binding")).toBeInTheDocument());
+    expect(screen.getByText("建主体绑定 · 无绑定商户戊")).toBeInTheDocument();
+    for (const select of ["merchant-entity-binding-operation", "merchant-entity-binding-contract", "merchant-entity-binding-settlement"]) {
+      fireEvent.change(screen.getByTestId(select), { target: { value: "org-1" } });
+    }
+    fireEvent.click(screen.getByTestId("merchant-entity-binding-submit"));
+    await waitFor(() => expect(screen.queryByTestId("merchant-entity-binding")).toBeNull());
+    await waitFor(() => expect(bindingReads()).toBe(2));
   });
 });

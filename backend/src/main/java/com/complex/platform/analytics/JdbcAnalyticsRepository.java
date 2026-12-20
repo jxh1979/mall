@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.17
+// 文件版本：V0.18
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.contract.SpaceRentalDerivationSql;
@@ -1296,11 +1296,12 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 .addValue("limit", Math.min(Math.max(limit, 1), 200))
                 .addValue("offset", Math.max(offset, 0)), projectIds);
         // CG-09：与铺位看板同口径（SpaceRentalDerivationSql）：已退租 > 洽谈中 > 空置；结算完成即转空置。
+        // 第十八批 DV 段 582-R1：洽谈中只算还在谈的意向（SpaceRentalDerivationSql.IN_NEGOTIATION，与铺位看板同一常量）。
         // 第十八批 DB 段 437-R1（ENUM:259「不混作空置」）：已签待交铺位不列（在租赁状态看板看标注）。
         String sql = """
                 SELECT s.id, s.space_name, s.space_type, s.floor_no, s.area_square_meter,
                        CASE WHEN COALESCE(__IS_MOVED_OUT__, false) THEN 'moved_out'
-                            WHEN EXISTS (SELECT 1 FROM leasing_intents li WHERE li.intended_space_id = s.id) THEN 'negotiating'
+                            WHEN __IN_NEGOTIATION__ THEN 'negotiating'
                             ELSE 'vacant' END AS rental_status
                   FROM spaces s
                   LEFT JOIN LATERAL (__LATEST__) l ON true
@@ -1314,6 +1315,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 """.replace("__LATEST__", SpaceRentalDerivationSql.LATEST_CONTRACT_LATERAL)
                 .replace("__IS_LET__", SpaceRentalDerivationSql.IS_LET)
                 .replace("__IS_MOVED_OUT__", SpaceRentalDerivationSql.IS_MOVED_OUT)
+                .replace("__IN_NEGOTIATION__", SpaceRentalDerivationSql.IN_NEGOTIATION)
                 .replace("__SIGNED_PENDING__", SpaceRentalDerivationSql.SIGNED_PENDING_LATERAL);
         return jdbcTemplate.query(sql, params, (rs, n) -> new AnalyticsRecords.VacantSpaceRow(
                 rs.getString("id"), rs.getString("space_name"), rs.getString("space_type"),

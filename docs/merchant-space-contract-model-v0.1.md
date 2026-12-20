@@ -1,6 +1,6 @@
-# 商户、铺位与合同数据模型 V0.25
+# 商户、铺位与合同数据模型 V0.26
 
-> 版本：V0.25 ｜ 最后更新：2026-11-20 ｜ 状态：现行开发模型
+> 版本：V0.26 ｜ 最后更新：2026-12-20 ｜ 状态：现行开发模型
 > 业务最终解释权：三份业务 HTML。本文只把 HTML 业务关系映射到当前迁移和代码；HTML 与代码不一致时，业务按 HTML，代码列为实现差距。
 
 采集范围：V002、V005、V010、V080、V110、V162、V163、V164、V171、V184、V203、V281、V307、V314、V318、V346、V348、V354、V384，以及当前治理、合同、合规、财务和商户专区实现。
@@ -70,7 +70,7 @@ V318/V354 的 `parent_entity_id` 和角色白名单反映当前代码结构，�
 
 - 主档：`id`、`merchant_name`、`merchant_type`、`status`、负责人和两组联系人。
 - `merchant_type` 经 V348/V384 限为 `bar/catering/retail/amusement/media/other`，对应 HTML 六业态，一个商户一个业态。
-- V511（FS-024）起 `merchants.supervising_company_id` / `supervising_company_reason` 承载“其他”业态的主管公司与理由：业态为其他时创建/修改档案必填，只能选在用的城市项目公司或域主管公司；其他业态不得填写（CHECK 封口）。商户分账固定规则与内部结算价目录写入口对未指定主管公司的“其他”业态商户拒绝（409 `MERCHANT_SUPERVISING_COMPANY_MISSING`）；到期未核销款归该主管公司，未指定的由到期作业单行记错、不卡整批。
+- V511（FS-024）起 `merchants.supervising_company_id` / `supervising_company_reason` 承载“其他”业态的主管公司与理由：业态为其他时创建/修改档案必填，只能选在用的城市项目公司或平台的四家域主管公司（城市项目公司按角色认，娱乐平台公司、游乐公司、传媒公司、中央餐饮公司按出厂编号认，对方公司不可选，18DV 第 722 条）；其他业态不得填写（CHECK 封口）。商户分账固定规则与内部结算价目录写入口对未指定主管公司的“其他”业态商户拒绝（409 `MERCHANT_SUPERVISING_COMPANY_MISSING`）；到期未核销款归该主管公司，未指定的由到期作业单行记错、不卡整批。
 - `business_entity_id/contract_entity_id/settlement_entity_id` 是当前商户档案快照，不能代替 `business_entity_bindings` 的唯一生效关系。
 - `allowed_business_scope` 是合同允许经营品类范围，不等于商户主档同时属于多个业态。
 
@@ -78,7 +78,7 @@ V318/V354 的 `parent_entity_id` 和角色白名单反映当前代码结构，�
 
 当前四方扩展字段：`merchant_id`、`operation_entity_id`、`contract_entity_id`、`settlement_entity_id`、`effective_from/effective_to`、`change_reason`、`status`、`created_at/updated_at`；唯一索引 `uq_business_entity_bindings_active_merchant` 保证每商户至多一条 active。
 
-当前服务创建即 active，状态只支持 active/inactive/suspended；尚未实现 HTML 要求的主体权责配置审批、新旧绑定切换和下游统一引用闭环。
+第十八批 DV 段第 722 条起，「组织与商户档案」可新建对方公司（沿用 `management_company`），也可给已有商户新建四类主体绑定。该入口不传生效日，服务按当天启用并同步商户档案。已有生效或待生效绑定的商户不能重复新建。主体权责配置审批、新旧绑定切换和下游统一引用仍未全部实现。
 
 ### 3.4 `spaces` 与 `contract_spaces`
 
@@ -86,7 +86,7 @@ V318/V354 的 `parent_entity_id` 和角色白名单反映当前代码结构，�
 - `space_type` 由字典校验；铺位代码值为 `shop`。
 - `spaces.status` 经 V203 仅允许 `active/unavailable`。
 - HTML 铺位租赁状态为：空置、洽谈中、已租、即将到期、已退租、不可租。该六态须随意向与合同联动并在平面图着色，其中不可租由人工标注；分类、颜色和提前天数按综合体后台可配，但六个状态分类属于业务定义，不允许后台增删。当前 DB 两态不能冒充六态已完成。
-  - **推导现状（2026-10-17 CG-09，PGM「合同运营细则（已确认）」「退租结算完成即转空置」）**：六态由 `SpaceRentalDerivationSql` 按铺位最近一份已进入租期的合同（`contract_spaces` 绑定，排除起草/待确认/待生效及生效日在当日之后的合同）推导，铺位看板 `listSpaceRentalRaw` 与经营看板出租率 `occupancyAreas`、空置明细 `listVacantSpaces` 共用：不可租（人工 `spaces.status=unavailable`）> 已退租（该合同存在 `contract_settlements.status ∉ settled/voided` 的退租结算单——结算单开立起、不论合同是否仍 `effective`、含 move_out/expiry/early_termination；或合同已 expired/terminated/过期而无已结清结算单）> 已租/即将到期（`effective` 且在租期内且无开立中结算单）> 洽谈中（`leasing_intents` 占用）> 空置（结算单 settled 或从未绑约）。已退租铺位不计入已租面积。
+  - **推导现状（2026-10-17 CG-09，PGM「合同运营细则（已确认）」「退租结算完成即转空置」）**：六态由 `SpaceRentalDerivationSql` 按铺位最近一份已进入租期的合同（`contract_spaces` 绑定，排除起草/待确认/待生效及生效日在当日之后的合同）推导，铺位看板 `listSpaceRentalRaw` 与经营看板出租率 `occupancyAreas`、空置明细 `listVacantSpaces` 共用：不可租（人工 `spaces.status=unavailable`）> 已退租（该合同存在 `contract_settlements.status ∉ settled/voided` 的退租结算单——结算单开立起、不论合同是否仍 `effective`、含 move_out/expiry/early_termination；或合同已 expired/terminated/过期而无已结清结算单）> 已租/即将到期（`effective` 且在租期内且无开立中结算单）> 洽谈中（`SpaceRentalDerivationSql.IN_NEGOTIATION`）> 空置（结算单 settled 或从未绑约）。已退租铺位不计入已租面积。 第十八批 DV 段第 582 条起，「洽谈中」只计仍在洽谈的意向。线索须未签约、未流失、未搁置，且意向尚未起草合同，或合同仍在起草、审批中（含驳回退回起草）。审批全部通过后，该意向不再计入。
 - `contract_spaces` 以 `(contract_id, space_id)` 表达合同与铺位多对多。
 
 ### 3.5 `contracts`
@@ -133,7 +133,7 @@ HTML 与 V314 当前代码一致的八类为：
 
 每次变更须留审批与原因，只对未来生效；不支持转租。
 
-同一商户只变更经营位置或经营面积时，须基于原合同建立有继承关系的变更子合同，押金随该次变更同步调整。当前 V314 以 `rent_terms.parentContractId/amendmentType/depositAdjustment` 细化该关系，并把被接替原合同置为内部代码态 `amended`；`amended` 不得扩成 HTML 第九个合同业务状态。HP-C03 起，面积/位置变更的目标押金＝原合同 `snapshot.depositMonths`×变更后月租（每平米按子合同铺位面积重算，否则取变更载荷 `baseRentCent`），子合同 `deposit_cent`＝目标；发起时须填押金补退办理期限 `depositDeadline`，拒收手工 `newDepositCent`，原合同快照缺押金月数的旧合同拒绝并提示、不推算；差额≠0 时批准生效即登记 `source_type=deposit_adjustment` 应收（补缴）或应付（退还），到期日＝办理期限，`depositAdjustment` 写明 `targetDepositCent/deltaCent/direction/deadline/arApItemId/itemNo`；登记不动 `deposit_ledger`，实际收款或付款登记时才按每笔写 `collect/refund` 行并更新已收押金余额（退还超余额拒绝），未结差额经应收应付台账未收/未付跟进。
+同一商户只变更经营位置或经营面积时，须基于原合同建立有继承关系的变更子合同，押金随该次变更同步调整。当前 V314 以 `rent_terms.parentContractId/amendmentType/depositAdjustment` 细化该关系，并把被接替原合同置为内部代码态 `amended`；`amended` 不得扩成 HTML 第九个合同业务状态。HP-C03 起，面积/位置变更的目标押金＝原合同 `snapshot.depositMonths`×变更后月租（每平米只按子合同的商铺、摊位面积重算，不计车位面积，否则取变更载荷 `baseRentCent`），子合同 `deposit_cent`＝目标；发起时须填押金补退办理期限 `depositDeadline`，拒收手工 `newDepositCent`，原合同快照缺押金月数的旧合同拒绝并提示、不推算；差额≠0 时批准生效即登记 `source_type=deposit_adjustment` 应收（补缴）或应付（退还），到期日＝办理期限，`depositAdjustment` 写明 `targetDepositCent/deltaCent/direction/deadline/arApItemId/itemNo`；登记不动 `deposit_ledger`，实际收款或付款登记时才按每笔写 `collect/refund` 行并更新已收押金余额（退还超余额拒绝），未结差额经应收应付台账未收/未付跟进。 面积变更、位置变更及续租的差额以该次变更号 `contract_changes.id` 为来源，连续发生的同向差额各自登记（第十八批 DV 段第 590 条）。
 
 ### 4.3 退租结算
 

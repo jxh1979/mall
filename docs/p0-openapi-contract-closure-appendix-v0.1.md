@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.49
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.50
 
 ## 1. 文档定位
 
@@ -4415,7 +4415,7 @@
 | P0-待归类 | `disputeMediaPerformanceFulfillment` | `POST` | `/api/v1/settlement/media-shows/{id}/fulfillment/dispute` | 对实际履约提出争议 | `media.performance.fulfillment.confirm` | `media_fulfillment.disputed` / `media_fulfillment.dispute_failed` | web | operation 级补充 |
 | P0-待归类 | `disputeMerchantServiceWorkOrderCostBearer` | `POST` | `/api/v1/merchant-service/work-orders/{id}/bearer-dispute` | 商户服务工单费用承担方争议转上级判定 | `merchant.service_work_order.process` | `merchant_service.work_order.bearer_disputed` / `merchant_service.work_order.bearer_dispute_failed` | web | operation 级补充 |
 | P0-待归类 | `draftServiceCatalogFeeChange` | `POST` | `/api/v1/services/catalog/{id}/fee-draft` | 提交服务目录项管理费变更草案(指定生效日) | `service.catalog.manage` | `service.catalog.fee_drafted` / `service.catalog.fee_draft_failed` | web | operation 级补充 |
-| P0-待归类 | `editContractDraftRentTerms` | `POST` | `/api/v1/contracts/{contract_id}/rent-terms` | 草稿编辑补录租金条款(仅草拟中) | `contract.draft.manage` | `contract.draft_rent_terms_updated` / `contract.draft_rent_terms_update_failed` | web | operation 级补充 |
+| P0-待归类 | `editContractDraftRentTerms` | `POST` | `/api/v1/contracts/{contract_id}/rent-terms` | 编辑草稿租金条款及所租铺位(仅草拟中) | `contract.draft.manage` | `contract.draft_rent_terms_updated` / `contract.draft_rent_terms_update_failed` | web | operation 级补充 |
 | P0-待归类 | `energyMeterHistory` | `GET` | `/api/v1/energy/meters/{meter_id}/history` | 读取原始计量与核实处置事实 | `energy.meter.manage` | `energy.history_viewed` / `energy.history_viewed_failed` | web | operation 级补充 |
 | P0-待归类 | `executeDealerOrderRefund` | `POST` | `/api/v1/dealers/refunds/{id}/execute` | 将已批准经销退款交统一财务办理 | `dealer.order.refund.execute` | `dealer.order.refund_executed` / `dealer.order.refund_execute_failed` | web | operation 级补充 |
 | P0-待归类 | `executeDealerReturnRefunds` | `POST` | `/api/v1/dealers/returns/{id}/refunds/execute` | 登记经销退货统一财务待办 | `dealer.return.refund.execute` | `dealer.return.refund_requested` / `dealer.return.refund_execute_failed` | web | operation 级补充 |
@@ -4423,8 +4423,8 @@
 | P0-待归类 | `expireDealerInquiry` | `POST` | `/api/v1/dealers/inquiries/{id}/expire` | 报价置为已失效 | `dealer.inquiry.quote` | `dealer.inquiry.expired` / `dealer.inquiry.expire_failed` | web | operation 级补充 |
 | P0-待归类 | `exportAuditOperationEvents` | `GET` | `/api/v1/audit/operation-events/export` | 导出操作留痕（敏感） | `audit.operation_log.export` | `audit.operation_log.exported` / `audit.operation_log.export_failed` | web | operation 级补充 |
 | P0-待归类 | `exportSettlementInvoiceItems` | `GET` | `/api/v1/settlement/invoice-items/export` | 导出开票清单（带密码 PDF） | `settlement.invoice.export` | `settlement.invoice.exported` / `settlement.invoice.export_failed` | web | operation 级补充 |
-| P0-待归类 | `generateContractPeriodBills` | `POST` | `/api/v1/contracts/{contract_id}/period-bills` | 某期全费目挂账(租金+物业费+能源费) | `finance.ar_ap.manage` | `contract.fee_billed` / `contract.period_bill_failed` | web | operation 级补充 |
-| P0-待归类 | `generateContractRentBill` | `POST` | `/api/v1/contracts/{contract_id}/rent-bills` | 生成某期合同租金应收(base+递增−免租) | `finance.ar_ap.manage` | `contract.rent_billed` / `contract.rent_bill_failed` | web | operation 级补充 |
+| P0-待归类 | `generateContractPeriodBills` | `POST` | `/api/v1/contracts/{contract_id}/period-bills` | 某期全费目挂账（租金按天折算免租，另计物业费、能源费） | `finance.ar_ap.manage` | `contract.fee_billed` / `contract.period_bill_failed` | web | operation 级补充 |
+| P0-待归类 | `generateContractRentBill` | `POST` | `/api/v1/contracts/{contract_id}/rent-bills` | 生成某期合同租金应收（递增后按天折算免租） | `finance.ar_ap.manage` | `contract.rent_billed` / `contract.rent_bill_failed` | web | operation 级补充 |
 | P0-待归类 | `generateSettlementInvoiceItems` | `POST` | `/api/v1/settlement/invoice-items/generate` | 按结算单生成开票清单 | `settlement.invoice.manage` | `settlement.invoice.generated` / `settlement.invoice.generate_failed` | web | operation 级补充 |
 | P0-待归类 | `getAuditLabels` | `GET` | `/api/v1/audit/labels` | 读取操作留痕标签中文名 | `audit.operation_log.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `getComplaintFollowup` | `GET` | `/api/v1/complaint-followups/{chain}/{work_order_id}` | 读取客诉跟进 | `facility.work_order.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |

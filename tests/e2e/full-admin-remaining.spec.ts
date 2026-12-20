@@ -1,4 +1,4 @@
-// 文件版本：V0.34
+// 文件版本：V0.35
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -1091,13 +1091,14 @@ test.describe("full admin remaining pages acceptance", () => {
     await expect(page.getByTestId("admin-action-result")).toContainText("操作：主体绑定变更已提交");
     await expect(page.getByTestId("admin-action-result")).toContainText("总控验收主体绑定变更");
 
-    // 合同生命周期工作台（V162 重建）：起草合同为可审计写动作（商户/主体/起止日期必填，POST /api/v1/contracts）。
+    // 合同生命周期工作台（V162 重建）：起草合同为可审计写动作（商户/主体/所租铺位/起止日期必填，POST /api/v1/contracts）。
     await openAdminRoute(page, remainingRoutes.find((item) => item.pageId === "ADM-CONT-001")!);
     // 引导式流程（单屏范式 singlePage=true）：合同双方 + 租期租金 + 结算方式 + 经营范围 同屏，一次「下一步」到确认页 → 起草。
     await page.getByTestId("contract-draft-open").click();
     await page.getByLabel("商户编号", { exact: true }).selectOption("merchant-1");
     // 合同主体下拉选项来自 /platform/business-entities（mock 仅 org-1）；结果断言只看商户。
     await page.getByLabel("合同主体编号", { exact: true }).selectOption("org-1");
+    await page.getByTestId("contract-draft-spaces").selectOption("shop-3");
     await fillCnDate(page, page.getByLabel("生效日期"), "2026-07-01");
     await fillCnDate(page, page.getByLabel("到期日期"), "2027-06-30");
     await page.getByTestId("contract-draft-next").click(); // 填写信息 → 确认信息

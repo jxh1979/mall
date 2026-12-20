@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.auth.SessionIssuer;
@@ -165,6 +165,13 @@ class PlatformServiceTests {
     private void seedEntity(String id) {
         platformRepository.saveBusinessEntity(new BusinessEntityRecord(
                 id, id, "management_company", null, null, null, "active", Instant.EPOCH, Instant.EPOCH));
+        platformRepository.associateBusinessEntityProject(id, "org_1");
+    }
+
+    /** 第十八批 DV 段第 722 条 722-R1：主管公司须是平台自己的公司——落一家按角色认的城市项目公司（seedEntity 的随机编号 management_company 按对方公司算）。 */
+    private void seedCityCompany(String id) {
+        platformRepository.saveBusinessEntity(new BusinessEntityRecord(
+                id, id, "project_company", null, null, null, "active", Instant.EPOCH, Instant.EPOCH));
         platformRepository.associateBusinessEntityProject(id, "org_1");
     }
 
@@ -529,7 +536,7 @@ class PlatformServiceTests {
 
     @Test
     void createMerchantOtherFormatRequiresSupervisingCompanyAndReason() {
-        seedEntity("be_sup");
+        seedCityCompany("be_sup");
         assertThatThrownBy(() -> service.createMerchant(otherMerchant("fs024-none", null, null)))
                 .isInstanceOfSatisfying(ApiException.class, e ->
                         assertThat(e.code()).isEqualTo("MERCHANT_SUPERVISING_COMPANY_REQUIRED"));
@@ -568,6 +575,10 @@ class PlatformServiceTests {
     @Test
     void projectScopedOperatorCannotPickSupervisingCompanyOutsideCurrentProject() {
         twoProjectFixtures();
+        for (String company : List.of("scoped-company-a", "scoped-company-b")) {  // 722-R1：主管公司须是平台自己的公司，两家改存为城市项目公司
+            platformRepository.saveBusinessEntity(new BusinessEntityRecord(
+                    company, company, "project_company", null, null, null, "active", Instant.EPOCH, Instant.EPOCH));
+        }
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new AccessActor("employee-a", "employee-a", "employee", "org_1", null, "active"), "token", List.of()));
         assertThatThrownBy(() -> service.createMerchant(otherMerchant("fs024-scope-b", "scoped-company-b", "他项目主体")))
@@ -608,7 +619,7 @@ class PlatformServiceTests {
     /** 按前端真实请求形状（adminClient.mapKeys 把键转蛇形）反序列化后创建，主管公司两项落到档案。 */
     @Test
     void createMerchantFromSnakeCasePayloadKeepsSupervisingCompany() throws Exception {
-        seedEntity("be_city");
+        seedCityCompany("be_city");
         ObjectMapper mapper = new ObjectMapper()
                 .setPropertyNamingStrategy(com.fasterxml.jackson.databind.PropertyNamingStrategies.SNAKE_CASE);
         MerchantProfileRequest request = mapper.readValue("""

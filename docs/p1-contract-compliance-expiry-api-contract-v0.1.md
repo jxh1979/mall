@@ -1,4 +1,4 @@
-# P1 合同关键日期与证照到期 API 合同 V0.15
+# P1 合同关键日期与证照到期 API 合同 V0.16
 
 ## 1. 定位与边界
 
@@ -62,7 +62,7 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 
 商户由 `contract_id` 对应的合同带出，请求体不传 `merchant_id`；合同不存在返回 400「关联合同不存在」，商户账号用别家商户的合同返回 403 `CROSS_MERCHANT_FORBIDDEN`。`due_date`、`owner_user_id` 必填，后台页面的责任人取登录人（第十八批 AN 段 258-R2）。
 
-`source_type`：`manual`、`ai_suggestion`、`imported`、`contract`。合同派生的装修截止日 `source_type` 为 `contract`，只由合同生效、面积／位置变更与续租终审自动生成，补录不能选；补录 `fitout_deadline` 会把该合同（含变更链前序合同）原有效的装修截止日存档、其提醒关闭（第十八批 DB 段第 440 条）。
+`source_type`：`manual`、`ai_suggestion`、`imported`、`contract`。合同派生的装修截止日 `source_type` 为 `contract`，只由合同生效、面积／位置变更与续租终审自动生成，补录不能选；补录 `fitout_deadline` 会把该合同（含变更链前序合同）原有效的装修截止日存档、其提醒关闭（第十八批 DB 段第 440 条）。 合同生效时若已约定免租期，系统另建一条「免租期结束」关键日期（`date_type=rent_free_end`、`source_type=contract`），日期为免租止日。未约定免租期时不生成。扫描按条目提前天数提醒，未填时用扫描默认提前天数，只提醒，不阻断（第十八批 DV 段第 485 条）。
 
 ### 3.3 查询证照/资质/保险到期台账
 

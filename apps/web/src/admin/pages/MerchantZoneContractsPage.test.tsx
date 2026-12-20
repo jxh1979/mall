@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -165,6 +165,29 @@ describe("MerchantZoneContractsPage 行明细抽屉（整行可点·日期中文
     await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")).toBeNull());
     fireEvent.click(screen.getByTestId("merchant-zone-contract-row-contract-fit22222"));
     await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")?.textContent ?? "").toContain("装修截止日—"));
+  });
+
+  // 第十八批 DV 段 485-R1（JDV-29，与 J440-04 同类；BSM:1324「我的合同（关键条款、租期、到期情况）」）：明细只读显示免租期与租金递增，未约定写「未约定」。
+  it("我的合同明细显示免租期与租金递增", async () => {
+    const rows = [
+      { id: "contract-rf111111", lifecycle_status: "effective", effective_date: "2027-03-01", expiry_date: "2029-02-28", deposit_cent: 0,
+        space_ids: [], rent_free_start: "2027-03-20", rent_free_end: "2027-05-04", increase: { mode: "amount", value: 10000, every_months: 6 } },
+      { id: "contract-rf222222", lifecycle_status: "effective", effective_date: "2027-03-01", expiry_date: "2029-02-28", deposit_cent: 0,
+        space_ids: [], rent_free_start: null, rent_free_end: null, increase: null },
+    ];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(envelope(rows))));
+    render(<MerchantZoneContractsPage api={new AdminApi("test-token")} user={{ id: "u1", username: "merchant", accountType: "merchant_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} navigateTo={vi.fn()} />);
+    await waitFor(() => expect(screen.queryByTestId("merchant-zone-contract-row-contract-rf111111")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("merchant-zone-contract-row-contract-rf111111"));
+    await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")?.textContent ?? "").toContain("免租期"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("免租期2027年3月20日 至 2027年5月4日");
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("租金递增每 6 个月 +100.00 元");
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")).toBeNull());
+    fireEvent.click(screen.getByTestId("merchant-zone-contract-row-contract-rf222222"));
+    await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")?.textContent ?? "").toContain("免租期未约定"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("租金递增未约定");
   });
 
   it("点合同行 -> Esc 关闭抽屉", async () => {

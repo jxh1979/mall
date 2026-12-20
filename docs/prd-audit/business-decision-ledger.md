@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.82
+文档版本：V1.83
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19379,3 +19379,177 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 - 这句细化原句「发现问题同样上报故障，要求修理或更换，修理与更换走对应的系统流程」，补的是修理或更换完成之前那段时间怎么办。操作员 2026-12-16 弹窗选「要加」，并逐字确认了补句原文。
 
 原文见[业务系统地图](../business-system-map-for-operations-v0.1.html)。
+
+18DV 落地位置补记（2026-12-20）：第十八批 DV 段（batch146）按 18DV 设计与控制席判定实现待开发清单第 582、583、485、722、590 条（铺位洽谈状态、起草与生效时的铺位绑定、免租期与租金递增、对方公司与四类主体绑定、按变更逐笔登记押金差额）。各条落地位置见下。本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+
+- 18DV 控制席判定。第 583 条以审批时的商铺与摊位为准，生效时不能加铺，月租车位仍可补录。第 485 条按操作员 2026-12-16 对 JDV-22 的答复「按起止日期录，当月按天折算」处理，按当月实际天数作分母由控制席确定（规矩 67）。第 722 条沿用现有角色，已有主体的档案继续由后端校验。第 590 条同一合同多次变更的未结押金差额各自跟进。
+- 第 582 条 582-R1（G1，空置明细与租赁状态看板的「洽谈中」只算还在谈的意向）：
+  改法：SpaceRentalDerivationSql 新增常量 IN_NEGOTIATION，口径如下：
+  - 铺位有一条意向，所属线索不是已签约、已流失、已搁置，并且意向还没起草合同，或起草的合同还在起草或审批中（drafting、pending_confirmation，含驳回退回起草），就算洽谈中。
+  - 审批全部通过（pending_effective）起不算。
+  - 线索上只填意向空间、没建意向的不算。
+  - 合同工作台直接起草、没有意向的合同不算。
+  - 同一线索签下一间（合同生效即线索已签约）后，名下其余意向不算。
+  - 搁置后恢复跟进的重新算。
+  JdbcAnalyticsRepository.listVacantSpaces 与 JdbcContractRepository.spaceRentalRaw（listSpaceRentalRaw）原来都写「有意向即洽谈中」，两处都换用这一个常量。只改既有 SQL 文本，不加方法。推导顺序（不可租 > 已退租 > 已租/即将到期 > 洽谈中 > 空置）不变。审批通过待生效、当前无在租的照旧写空置，并由 SIGNED_PENDING_LATERAL 带「已签待交」标注；空置面积与空置明细不计已签待交（规矩 44 原样）。
+  落地位置：
+  - SpaceRentalDerivationSql.IN_NEGOTIATION
+  - JdbcAnalyticsRepository.listVacantSpaces（operationId listVacantSpaces，响应 VacantSpaceRow）
+  - JdbcContractRepository.spaceRentalRaw（operationId listSpaceRentalStatus，响应 SpaceRentalStatusRecord）
+  依据：
+  - PGM:540「铺位租赁状态随意向与合同自动联动并在平面图着色（洽谈中、已租、即将到期等），退租结算完成即转空置」
+  - PGM:502「招商线索在已签约前，可从待跟进、跟进中、已转意向或洽谈中转为已流失或已搁置；转换时必须填写原因，合同审批全部通过、生效后转为已签约」
+  - ENUM:259「看板对已签合同但尚未交付的铺位另加「已签待交」标注并关联合同与交付依据，不新增第七种铺位租赁状态，不混作空置或已交付」
+  - 台账 D-14「退租结算完成即转空置」；J437-02「审批全部通过即已签」；J437-12；规矩 33、44；JDV-06、07、08、09、10、12、13、14
+  测试：SpaceRentalNegotiationProdHttpTests（lostOrOnHoldLeadStopsNegotiatingAndResumedLeadNegotiatesAgain、signedIntentNegotiatesUntilFullApprovalThenSignedPending、signedSpaceIsVacantAfterMoveOutSettlement、leadSigningOneSpaceStopsNegotiatingTheOther、workbenchDraftWithoutIntentStaysVacant）。共用测试支撑类 ContractProdFlowFixture 本组新建，后续各组复用。
+  增量：本段不新增操作、不新增迁移。
+- 第 583 条（本段不新增操作、不新增迁移）
+  583-R1（J437-13；JDV-15、JDV-16、JDV-21）
+  - 改法：
+    - 合同工作台起草向导「合同双方」一步加「所租铺位」必选多选。只列合同所属项目的商铺与摊位，取自铺位租赁状态看板数据；不按状态过滤；车位不列。
+    - 未选所属项目时按首间铺位所属项目过滤。一次混选不同项目时提示重新选择，换项目后清空已选。工作台起草或编辑已绑铺位的草稿时不能保存空选择。
+    - 起草请求带 space_ids，起草即绑定（后端 createContractDraft 原已支持，不改）；确认页加「所租铺位」一行。
+    - 审批全部通过起，该铺位在无其他在租等优先状态时在租赁状态看板写空置并带已签待交标注，不列入空置明细、不计空置面积（后端口径不改）。
+  - 落地位置：ContractWorkbenchPage 的 createDraft、起草向导「合同双方」一步、spaceOptions；页面矩阵 ADM-CONT-001 行补 GET /api/v1/contracts/space-rental-status 与起草选铺位口径。
+  - 依据：
+    - BSM:1348「意向成交后起草合同，登记租赁面积、合作期限、经营范围、结算口径和核心条款」
+    - ENUM:259「看板对已签合同但尚未交付的铺位另加「已签待交」标注并关联合同与交付依据，不新增第七种铺位租赁状态，不混作空置或已交付」
+    - BSM:1830「看板单列「已签待交」标注，展示合同已签约但尚未交付的铺位」
+    - PGM:524「维护合同状态、期限、面积、空间、经营范围、合作方式和结算口径摘要」
+    - J437-02「审批全部通过即已签」；控制席判定第 583 条第 1 点
+  - 测试：
+    - ContractDraftSpacesProdHttpTests.workbenchDraftCountsAsSignedPendingOnceApproved
+    - ContractWorkbenchPage.guidedcreate.test.tsx 的 draftWizardRequiresAndSendsSpaces、draftWizardFiltersSpacesByProject
+    - 既有向导用例补选铺位步骤：guidedcreate 三条、fitout 两条
+  583-R2（JDV-18、JDV-47，按控制席判定第 583 条第 2 点，推翻设计「并集」）
+  - 改法：
+    - ContractService.activateOnce：生效铺位＝起草已绑铺位（ContractRepository.listContractSpaceIds）＋本次 space_ids。
+    - 已绑商铺或摊位的合同，本次再填未绑的商铺或摊位：400 VALIDATION_FAILED「已绑铺位的合同生效时不能再加商铺或摊位，加铺请走面积变更」。
+    - 月租车位等其余空间照旧可在生效时填编号绑上。
+    - 起草一间没绑、本次也没填：400「生效须绑定所租铺位：起草时未选铺位的请填写所租空间编号」。
+    - 重叠校验、绑定、每平米固化、押金与审计 space_count 都按合并后的铺位。
+    - ContractService.resolvePerSqmBaseRent 只计商铺、摊位面积（常量 SHOP_BOOTH_TYPES），车位面积不计；生效、续租（applyRenewal）、面积和位置变更（applyAmendment）、租金调整同口径。
+    - 页面生效（ContractWorkbenchPage.activate）不再前端拦空，没填发空数组，后端拒绝原样提示；输入框提示「起草已选铺位的只需填月租车位编号，可不填」。
+  - 落地位置：ContractService.activateOnce、ContractService.resolvePerSqmBaseRent、ContractWorkbenchPage.activate；契约 activateContract、ContractActivateRequest。
+  - 依据：
+    - BSM:1354「如果同一商户只是变更经营位置或调整经营面积（包括扩大面积、新增位置），不重开一份全新合同，而是基于原合同开一份有继承关系的「变更子合同」」
+    - BSM:1348「押金金额 ＝ 收取月数 × 该商户签约时的月租金（只乘月租，不含物业费、水电能源费等其他费用）」
+    - BSM:1438「商户月租车位按合同约定、按月出账，账单类型为「车位月租」」
+    - BSM:1830「车位出租率单独列（月租和员工车位占用计入），不混在一起」
+    - 规矩 2（审批以审批时的版本为准）
+  - 测试：
+    - ContractDraftSpacesProdHttpTests：activationFixesPerSqmRentOnBoundShopsAndAddsParking、activationWithoutSpaceIdsKeepsBoundSpaces、activationRejectsAddingUnboundShop、unboundDraftActivatesWithFilledSpace、unboundDraftWithoutSpaceIdsIsRejectedAtActivation
+    - ContractWorkbenchPage.guidedcreate.test.tsx 的 activationWithoutSpaceIdSendsEmptyList
+  583-R3（JDV-19，按控制席判定第 583 条第 3 点）
+  - 改法：
+    - 草稿编辑 editContractDraftRentTerms 的请求 ContractDraftRentTermsRequest 加可选 space_ids。
+    - 给了就按起草同口径校验：ContractService.validateDraftSpaces，核铺位存在、与生效合同租期不重叠。
+    - 校验后由 contract 包新类 ContractDraftSpaces.replace 整组替换该合同的铺位绑定；ContractService.editDraftRentTermsOnce 只委托。
+    - 只许草拟中（含驳回退回起草）的合同，否则 409 CONTRACT_NOT_DRAFTING；成功审计 contract.draft_rent_terms_updated 另记 space_ids。
+    - 合同列表 listContracts 每条带出 space_ids（ContractRecord.spaceIds，由 JdbcContractRepository.listContractsPaged 填，其余读写不输出）。
+    - 页面草稿编辑弹窗加「所租铺位」多选，回填已绑的，只列合同所属项目的商铺摊位，保存时整组提交。
+  - 落地位置：ContractDraftSpaces.replace、ContractService.editDraftRentTermsOnce、ContractDraftRentTermsRequest、ContractRecord、JdbcContractRepository.listContractsPaged、ContractWorkbenchPage.saveTermsEdit 与草稿编辑弹窗；契约 editContractDraftRentTerms、listContracts。
+  - 依据：
+    - PGM:540「主线与各条平行线都通过才生效，任一节点驳回则整单退回起草」
+    - PGM:524「维护合同状态、期限、面积、空间、经营范围、合作方式和结算口径摘要」
+    - 决策台账第 18 条「合同草稿可编辑补录」
+    - 规矩 32（登记错了可以修改）
+  - 测试：
+    - ContractDraftSpacesProdHttpTests 的 draftSpacesReplacedWhileDraftingAndAfterRejection、effectiveContractCannotReplaceSpaces
+    - ContractWorkbenchPage.guidedcreate.test.tsx 的 draftEditPrefillsAndReplacesSpaces
+- 第十八批 DV 段第 485 条（本段不新增操作、不新增迁移）：
+  ① 485-R2，免租期按起止日期录、当月按天折算，租金递增可清空
+  - 改法：
+    - 合同租金条款的免租期由起止日 rentFreeStart、rentFreeEnd 表示（接口键 rent_free_start、rent_free_end），取代原整月免租月数 freeRentMonths。研发期无存量，不兼容旧键（UD-07）。
+    - 账期租金＝该期应收月租（含递增）×（当月实际天数－当月落在免租期内的天数）÷当月实际天数，只在最后一步舍入一次；免租覆盖整月的为 0、不出账；其余月份（含生效首月）照旧整月；只免租金，物业费、车位月租照收（JDV-23）。
+    - 递增照原口径：按比例在上一期基础上滚算，按定额每期加月租总额定额；周期自生效月（续租、变更为 increaseFrom）起算，免租月计入，缺省 12 个月（JDV-24、JDV-25）。
+    - 免租起止须成对、止日不早于起日，否则 400 VALIDATION_FAILED；不核是否落在租期内（JDV-28）。
+    - 起草与草稿编辑的租金条款嵌套键递归归一（increase.every_months 存为 everyMonths）。
+    - 草稿编辑传 null 的键一律删除，免租期、租金递增与装修截止日同样可清空回到「未约定」。
+    - 生效押金照旧按「收取月数×签约月租」。
+  - 落地位置：ContractRentMath.periodAmountCent、rentFreeDays、requireValidRentFree；ContractService.createDraft、editDraftRentTermsOnce、camelKeys、RENT_MATH_KEYS（变更、续租终审前的月租段随之带免租起止）。出账经 generateRentBill、billPeriodFees，齐单缺单判定经 JdbcContractRepository.listMissingTerminationDocuments，三处同口径。契约见 createContractDraft、editContractDraftRentTerms（ContractDraftRequest、ContractDraftRentTermsRequest 的 rent_terms）、generateContractRentBill、generateContractPeriodBills 的说明。
+  - 依据：
+    - BSM:1348「合同约定的租金递增幅度、免租期、交付日（即起租日）、装修截止日，均须录入系统供系统自动计算账目之用，系统只据以计算、不对约定本身作判断」；
+    - PGM:540「租金支持递增与免租期」；
+    - 规矩 67「合同免租期按起止日期录，免租期覆盖的那几天当月租金按天折算；其余月份（含生效首月）照旧按整月收，不另折算」，按天折算以当月实际天数为分母（控制席定）；
+    - JDV-23、JDV-24、JDV-25、JDV-28；台账第四轮裁决第 4 条「合同草稿可编辑补录」。
+  - 测试：ContractRentFreeAndIncreaseProdHttpTests 的 rentFreeProratedByDayAndIncreaseBilledAfterActivation、noRentFreeBillsWholeMonthsAndAmountIncreaseWithoutReminder、draftEditClearsRentFreeAndIncrease、draftRejectsUnpairedRentFreeDates、draftRejectsRentFreeEndBeforeStart。
+  ② 485-R3，合同生效自动生成「免租期结束」提醒
+  - 改法：合同生效时约定了免租期的，同一生效事务按免租止日建一条合同派生（source_type=contract）的合同关键日期「免租期结束」（date_type=rent_free_end）。只提醒不阻断，提前量按该类型现成口径（条目提前天数，缺省按扫描提前量）。没约定免租的不生成。
+  - 落地位置：ContractFitoutKeyDates.replaceRentFreeEnd（与装修截止日共用同类的 replace 写法），由 ContractService.activateOnce 委托；契约见 activateContract、listContractKeyDates 的说明。
+  - 依据：
+    - 规矩 45「合同上已录的日期，提醒不让人再录一遍」；
+    - JDV-48；
+    - 规矩 67「「免租期结束」提醒取所录免租止日」；
+    - BSM:1348 同上句。
+  - 测试：ContractRentFreeAndIncreaseProdHttpTests 的 rentFreeProratedByDayAndIncreaseBilledAfterActivation（提醒日期 2027-05-04）、noRentFreeBillsWholeMonthsAndAmountIncreaseWithoutReminder（没约定不生成）。
+  ③ 485-R1，页面录入与显示
+  - 改法：
+    - 合同工作台起草向导「租期与租金」步与草稿编辑共用新组件。免租期为起止两个日期，可清空。租金递增分不递增、按比例、按定额三种：按比例填百分数，写明「在上一期基础上滚算；以首期为基数的请折成按定额填」；按定额填元/次，写明「填月租总额每次增加的元数；每平米计租的按单价增加额×计租面积折算后填」。周期缺省 12 个月。
+    - 起草时空值不带键；草稿编辑回填已约定的值，原来约定过、现在清空或改为不递增的发 null。
+    - 向导确认页与合同明细各加「免租期」「租金递增」两行，例「2027年3月20日 至 2027年5月4日」「每 12 个月 +5%」「未约定」。
+    - 商户专区「我的合同」明细同样显示免租期与租金递增；listMerchantPortalContracts 返回 rent_free_start、rent_free_end、increase。
+  - 落地位置：RentFreeAndIncreaseFields（rentFreeIncreaseTerms、rentFreeIncreaseForm、rentFreeText、increaseText）；ContractWorkbenchPage（rentTermsOf、openTermsEdit、saveTermsEdit、openContractDetail、起草向导）；MerchantZoneContractsPage.openContractDetail；MerchantContractView.of；前端字典 fieldLabels 补 rent_free_start、rent_free_end、increase；页面矩阵 ADM-CONT-001、ADM-MER-006。
+  - 依据：
+    - BSM:1348 同上句；
+    - BSM:1324「我的合同（关键条款、租期、到期情况）」；
+    - JDV-29（与 J440-04 同类）；
+    - JDV-24、JDV-49（页面写清按比例与按定额的填法）；
+    - 规矩 19「相关的人看得到与自己有关的、写清楚」。
+  - 测试：
+    - ContractWorkbenchPage.rentfree.test.tsx：起草向导录免租起止日与按比例递增；按定额填月租总额每次增加的元数，每 6 个月；合同明细显示免租期与租金递增；草稿编辑回填已有免租与递增，原样保存；草稿编辑清空免租期、改为不递增，发 null。
+    - MerchantZoneContractsPage.test.tsx：我的合同明细显示免租期与租金递增。
+    - ContractRentFreeAndIncreaseProdHttpTests：merchantSeesRentFreeAndIncreaseInMyContracts。
+- 第十八批 DV 段第 722 条（本段不新增操作、不新增迁移）：
+  722-R1（后端）
+  - 改法：「平台自己的公司」以 MerchantOperationEntityGate.platformOwnCompany 为后端唯一判定。城市项目公司按 project_company 角色认；娱乐平台公司、游乐公司、传媒公司、中央餐饮公司按出厂编号 be_ent_platform、be_amusement、be_media、be_central_catering 认；顶层平台公司不算（JDQ3-01）。
+  - 落地位置：
+    - PlatformService.requireSupervisingCompany（既有方法体）改用该判定，删去只一处用的常量 SUPERVISING_COMPANY_ROLES；「其他」业态主管公司选对方公司 400 MERCHANT_SUPERVISING_COMPANY_INVALID，报错文案不变；
+    - StaffRegistrationService.companies（员工自助注册公司列表，submitStaffSelfRegistration 用同一个列表校验）只列在用的顶层平台公司与平台自己的公司，对方公司不列；
+    - StaffRegistrationService.companyChain 不改，商户代交注册（submitStaffRegistration）的员工所属公司照旧取商户运营主体，可以是对方公司；
+    - MerchantOperationEntityGate.require 改为调用 platformOwnCompany，行为不变。
+  - 对方公司按 18DQ、18DT 现行口径登记为 management_company，与 V410 注释「M010-002/003 添加项按 2.2 答『删除』」一致，不加角色、不写迁移。TicketRewardConfigService.domainCompanies、JdbcAccessRepository.listRoleProjectOptions 不改（第 771 条另立）。
+  - 依据：
+    - ENUM:195「选“其他”的商户，必须在商户档案里指定一家主管公司并说明理由」；FS-024 落地口径「主体须在用的城市项目公司或域主管公司」；
+    - BSM:1464「公司自有员工由本人在私人手机 App 自助注册提交资料，经所属公司后台审批」「商户员工由商户代该员工提交注册申请」；
+    - BSM:1501「由该员工所属经营主体依法代扣个人所得税并通过银行发放」；
+    - 规矩 63；规矩 65「员工所属公司（发薪主体）仍是商户运营主体」；
+    - JDV-31、JDV-32、JDV-37、JDV-38、JDV-39。
+  - 测试：
+    - CounterpartyCompanyProdHttpTests.counterpartyCreatedInBackOfficeBindsAsOperationOfLeasedMerchant、registrationCompaniesListOnlyPlatformOwnCompanies、otherFormatMerchantCannotPickCounterpartyAsSupervisingCompany、merchantSubmittedRegistrationBelongsToCounterpartyOperation；
+    - PlatformServiceTests 中三条 FS-024 用例的主管公司改为 project_company 主体。
+  722-R2（前端：新建对方公司与显示名）
+  - 改法与落地位置：
+    - 新建 platformOwnCompany.ts（isPlatformOwnCompany、entityRoleLabel），与后端同一词表；
+    - OrganizationMerchantPage：「其他」业态主管公司候选改用 isPlatformOwnCompany，对方公司不列；主体表角色列与主体详情把对方公司写成「对方公司」（只改这两处，结算配置收入归属下拉、建角色可查看项目另登记第 772、771 条）；「经营主体」小节加「＋ 新建对方公司」（权限码 entity.binding.manage）；
+    - 新组件 CounterpartyCompanyCreateModal 调 createBusinessEntity（BusinessEntityRequest）：entity_role 固定 management_company，名称必填，统一社会信用代码与法定代表人选填，平台管理员和最高权限须明确选所属项目，普通项目账号可沿用本人项目，不填状态（缺省正常），后端报错原样显示，建成后重新读取主体列表；
+    - 页面矩阵 ADM-GOV-002 行补 entity.binding.view、entity.binding.manage、createBusinessEntity 与「新建对方公司」。
+  - 依据：PGM:494「建立商户档案、运营主体、负责人、第一联系人和第二联系人」；规矩 19「写清楚」；JDV-33、JDV-34、JDV-37、JDV-40。
+  - 测试：
+    - CounterpartyCompanyCreateModal.test.tsx「名称为空时提交被拦、不发请求；填写后按蛇形键 POST，角色固定 management_company、不带状态、带所选项目」；
+    - OrganizationMerchantPage.test.tsx「主体表与详情：随机编号的 management_company 写『对方公司』，游乐公司照旧写『业态主体（管理公司）』」「『＋ 新建对方公司』：没有主体管理权限时不可用；有权限点开出现新建对方公司弹窗」「选『其他』才出现主管公司下拉（只列在用的平台自己的公司，对方公司不列）与理由，两者必填并按蛇形键提交」。
+  722-R3（前端：已有商户建四类主体绑定）
+  - 改法与落地位置：
+    - OrganizationMerchantPage 商户行（未存档）「操作」加「建主体绑定」（权限码 entity.binding.manage 与 entity.binding.view）；
+    - 页面经 listBusinessEntityBindings 读绑定：有生效中绑定的置灰，提示「已有生效中的主体绑定，换主体须经财税权责变更审核」；有待生效绑定（未生效且无结束日）的置灰，提示「已有待生效的主体绑定，到生效日后到四类主体绑定页启用」；
+    - 新组件 MerchantEntityBindingCreateModal 调 createBusinessEntityBinding（BusinessEntityBindingRequest）：只送 merchant_id、operation_entity_id、contract_entity_id、settlement_entity_id、idempotency_key，不带生效日与原因（后端缺省当天生效并同步档案）；非自营（含合作方式未定）商户的运营主体下拉置灰平台自己的公司，后缀写后端同一句原因；合同主体、结算主体不置灰；不做「档案已有主体就锁定」，后端报错原样显示；
+    - LeasingWorkbenchPage 改引 platformOwnCompany.ts，行为不变；
+    - 页面矩阵 ADM-GOV-002 行补 listBusinessEntityBindings、createBusinessEntityBinding 与「建主体绑定」。
+  - 依据：PGM:497「把一个商户的“经营对象、运营主体、合同主体、结算主体”绑成一组唯一关系（四类主体可分属不同公司）」；规矩 63；规矩 36；JDQ3-01、JDQ3-02、JDQ3-06；JDV-42、JDV-43、JDV-44、JDV-46。
+  - 测试：
+    - MerchantEntityBindingCreateModal.test.tsx「租赁商户：运营主体里平台自己的公司置灰并写明原因，对方公司与顶层平台可选；合同、结算主体不置灰；提交不带生效日与原因」「自营商户：平台自己的公司不置灰」「合作方式未定：按非自营置灰平台自己的公司」「三个主体未选全时提交被拦；后端拒绝的原因原样显示在弹窗里」；
+    - OrganizationMerchantPage.test.tsx「商户行『建主体绑定』：有生效中绑定的置灰并写明须经财税权责变更审核，有待生效绑定的置灰并写明到生效日后去启用；绑定已结束的可点，建好后重取绑定」；
+    - 后端绑定闸与落库由 CounterpartyCompanyProdHttpTests.counterpartyCreatedInBackOfficeBindsAsOperationOfLeasedMerchant 守护。
+- 第 590 条 590-R1（G5，面积变更、位置变更与续租逐笔登记押金差额）。
+  - 依据 BSM:1354「批准生效后登记应收或应退，实际收款或退款成功后才更新已收押金余额，未结差额继续跟进」和 JDV-01、JDV-02、JDV-04。
+  - ContractService.registerDepositDelta 将合同号和本次变更号分别传给 TerminationSettlementPort.registerDepositAdjustment。FinanceService.registerDepositAdjustment 调用 persistDerivedArApItem 时，来源类型沿用 deposit_adjustment，来源编号改用这次变更号（contract_changes.id），幂等键仍是这次变更号。端口签名不变，已登记的行不回填。
+  - 同一合同连续续租，或面积变更后再续租子合同，非零差额逐次登记，同向未结的各自跟进，方向相反的各收各退。重复登记同一次变更不重复挂账。纯提成合同沿用不重算、不登记的做法。通知原因文案另见第 767 条。
+  - 测试覆盖 FinanceServiceTests.depositAdjustmentRegistersArApDueOnDeadlineWithoutTouchingBalance、ContractServiceTests 的财务端口替身、ContractDepositAdjustmentProdHttpTests.twoRenewalsEachRegisterOwnDepositSupplement 和 areaChangeThenRenewalOnChildRegistersBoth。
+- 第十八批 DV 段文档同步。本段不新增操作、不新增迁移。
+  - 商户、铺位与合同数据模型和经营看板指标产品 PRD 同步洽谈中口径。地产全链业务域 PRD 记录起草选铺、草稿改铺、生效绑定、每平米计租范围、免租和递增算法。财务经营、日结与结算产品 PRD 与商户、铺位与合同数据模型补充押金差额来源。
+  - 平台治理层产品需求 PRD 记录对方公司和主体绑定入口、主管公司和员工自助注册的公司范围。商户侧与商户专区产品口径 PRD 记录「我的合同」新增明细。合同关键日期与证照到期 API 合同补免租止日派生关键日期。
+  - html-prd-coverage.csv 同步本段代码现状。PGM-0035 仍需覆盖负责人、第二联系人，PGM-0038 未将各下游统一引用认作已全面完成。
+- 18DV 复核与验证（2026-12-20）
+  - 复核涵盖洽谈状态、铺位与计租、免租和递增、主体与绑定、押金差额、业务一致性、测试、契约及依据。修正工作台一次混选不同项目、编辑时全部清空已绑铺位、新建对方公司时平台管理员及最高权限缺少明确项目三个问题，同步契约和说明。未改业务 HTML。
+  - 押金差额在改动前复现连续续租、面积变更后续租终审重复及来源错误，定向 239 例修后通过。后端独立空库全量 8533 例通过，另起空库复验本段 8 类 339 例通过，均无跳过。前端商户存档分页在高负载时一次超时，该文件原限时连续两次 41 例通过，限制并发后全量 406 文件 2566 例通过。其他工作区 77、135、91、4 例通过。安卓 156 例及调试编译通过。后台五份浏览器脚本 34 例通过，含客人工作区的常规模拟接口浏览器验收共 41 例通过。
+- 18DV 合并前变基（2026-12-20）：本段自 4d378a80 变基到 origin/main cf8459df；合并时 OpenAPI 共 1480 个操作（主干 1480）、info.version V1.50、决策台账 V1.83，Flyway 最新 V866（共 667 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
