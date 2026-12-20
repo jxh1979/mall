@@ -1,5 +1,5 @@
 {
-  "document_version": "V0.01",
+  "document_version": "V0.02",
   "markers": [
     "CLOSED_LOOP_CURRENT_STATE_SNAPSHOT_READY",
     "SNAPSHOT_FROM_REQUIREMENTS_CODE_MATRIX",
@@ -129,10 +129,10 @@
       "reason": "current live mount check failed, and historical passed evidence cannot prove current automount or production recovery readiness"
     },
     "runtime_acceptance": {
-      "backend_tests": 8533,
+      "backend_tests": 8561,
       "backend_failures": 0,
       "backend_errors": 0,
-      "web_unit_tests": 2445,
+      "web_unit_tests": 2446,
       "ui_tests": 48,
       "real_backend_ui_tests": 3,
       "last_run_passed": true,

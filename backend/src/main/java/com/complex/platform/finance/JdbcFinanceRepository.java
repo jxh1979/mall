@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.34
+// 文件版本：V0.35
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -1238,7 +1238,7 @@ class JdbcFinanceRepository implements FinanceRepository {
 
     /**
      * 第十八批 V 段第 159 条 159-R1：检查单位（两条 SQL 由 FinanceFinalMarkOverdueService 原样搬来，排序不变）。
-     * 第十八批 AZ 段 356-R1：酒吧不再限在营未存档，带上存档时刻与关停结算的关店最后营业日（dividend_closeouts 每店至多一条）。
+     * 第十八批 AZ 段 356-R1：酒吧不再限在营未存档，带上存档时刻与关停结算的关店最后营业日（dividend_closeouts 每店至多一条未作废记录）。
      */
     @Override
     public List<FinalMarkUnit> listFinalMarkUnits() {
@@ -1262,7 +1262,7 @@ class JdbcFinanceRepository implements FinanceRepository {
     }
 
     private static final String BAR_FINAL_MARK_UNIT_SQL = "SELECT m.id, m.merchant_name, m.project_id, m.created_at, m.archived_at,"
-            + " dc.closed_business_date FROM merchants m LEFT JOIN dividend_closeouts dc ON dc.merchant_id = m.id WHERE m.merchant_type = 'bar'";
+            + " dc.closed_business_date FROM merchants m LEFT JOIN dividend_closeouts dc ON dc.merchant_id = m.id AND dc.status <> 'voided' WHERE m.merchant_type = 'bar'";
 
     /** 159-R1：酒吧取 bar、merchant 范围日结，否则取 project 范围日结；同日多张取并集，没有标记的营业日没有键。 */
     @Override

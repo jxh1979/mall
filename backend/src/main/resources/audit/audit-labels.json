@@ -1,4 +1,5 @@
 {
+  "_versions": { "V0.01": "补充退租驳回与关停结算财务复核事件" },
   "business_types": {
     "access_grant_request": "权限申请",
     "access_user": "员工账号",
@@ -1441,6 +1442,9 @@
     "dividend.approved": "审批通过分红计算单",
     "dividend.closeout_close_failed": "关停结算结案失败",
     "dividend.closeout_closed": "关停结算结案",
+    "dividend.closeout_exit_rejected": "退租驳回后的关停处理",
+    "dividend.closeout_exit_reviewed": "退租驳回财务复核完成",
+    "dividend.closeout_exit_review_failed": "退租驳回财务复核失败",
     "dividend.closeout_item_handle_failed": "登记关停结算款项处理失败",
     "dividend.closeout_item_handled": "登记关停结算款项处理",
     "dividend.closeout_register_failed": "登记酒吧关停结算失败",

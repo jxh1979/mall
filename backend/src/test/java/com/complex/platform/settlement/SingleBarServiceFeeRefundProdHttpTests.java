@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -109,6 +109,7 @@ class SingleBarServiceFeeRefundProdHttpTests {
     @Autowired private TicketDistributionSettlementService settlement;
     @Autowired private SettlementPostingService posting;
     @Autowired private SingleBarServiceFeeService fees;
+    @Autowired private com.complex.platform.contract.ContractRepository contracts;
     @Autowired private MerchantSettlementStatementNoticeJob notice;
     @Autowired private ApplicationEventPublisher events;
     @MockitoSpyBean private MerchantAmountChangeNotifier notifier;
@@ -514,5 +515,54 @@ class SingleBarServiceFeeRefundProdHttpTests {
         String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
         assertThat(result.getResponse().getStatus()).as(body).isEqualTo(200);
         return json.readTree(body).path("data");
+    }
+
+    @Test
+    void onlyLastRefundClearsTicketArrears() throws Exception {
+        List<String> tickets = sell(at(SOLD.atDay(10), 12));
+        markFinal(SOLD);
+        postMonth();
+        var settlement = TicketArrearsFixture.pending(jdbc, bar, barCo);
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(bar, SOLD.minusMonths(1))).isZero();
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(bar, SOLD)).isEqualTo(5_000L);
+        assertThat(contracts.unpaidSettlementArForMerchant(bar, SOLD).keySet()).containsExactly(bill());
+
+        refundOk(tickets.get(0));
+        assertThat(receivables()).containsExactlyInAnyOrder(5_000L, -5_000L, 2_500L);
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(bar, SOLD)).isEqualTo(2_500L);
+        assertThat(settlement.status()).isEqualTo("arrears_collecting");
+        String refund = refundOk(tickets.get(1));
+        assertThat(settlement.status()).isEqualTo("settled");
+        events.publishEvent(new TicketRewardFacts.Refunded(refund));
+        assertThat(settlement.status()).isEqualTo("settled");
+    }
+
+    @Test
+    void lowerRateClearsOnlyUnpaidTailOfPartiallyPaidFee() throws Exception {
+        jdbc.update("UPDATE comprehensive_service_fee_configs SET fee_bps = 1000 WHERE merchant_id = ?", bar);
+        sell(at(SOLD.atDay(10), 12));
+        markFinal(SOLD);
+        postMonth();
+        String id = bill();
+        jdbc.update("UPDATE ar_ap_items SET paid_amount_cent = 8000, unpaid_amount_cent = 2000, status = 'partial_paid' WHERE id = ?", id);
+        var settlement = TicketArrearsFixture.pending(jdbc, bar, barCo);
+
+        retroTo8Percent();
+
+        assertThat(receivables()).containsExactlyInAnyOrder(10_000L, -10_000L, 8_000L);
+        assertThat(settlement.status()).isEqualTo("settled");
+    }
+
+    @Test
+    void voidingAnInvoiceBeforeReissueDoesNotClearArrears() throws Exception {
+        sell(at(SOLD.atDay(10), 12));
+        markFinal(SOLD);
+        postMonth();
+        var settlement = TicketArrearsFixture.pending(jdbc, bar, barCo);
+
+        retroTo8Percent();
+
+        assertThat(receivables()).containsExactlyInAnyOrder(5_000L, -5_000L, 8_000L);
+        assertThat(settlement.status()).isEqualTo("arrears_collecting");
     }
 }

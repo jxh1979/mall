@@ -1,4 +1,4 @@
-// 文件版本：V0.25
+// 文件版本：V0.26
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { CnDatePicker } from "../components/CnDatePicker";
@@ -1304,6 +1304,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
         </div>
 
         <h3>退租/到期结算（退租/提前终止：齐单核对 → 变更终审通过自动落账；到期：开账即发起到期终止审批 → 齐单核对 → 终审通过自动落账 / 有争议挂起）</h3>
+        <p className="admin-muted-action">退租欠费包含未结清的票务应收。最后一份经营租约确认退出并核对齐单时，系统会为有分红方案的酒吧发起关停结算。已有整店关停登记的，须先结案才能完成退租。</p>
         <div className="admin-inline-form" data-testid="contract-dispute-form">
           <label>结算类型<select aria-label="结算类型" data-testid="contract-settle-trigger" value={settleTrigger} onChange={(e) => setSettleTrigger(e.target.value)}>
             <option value="move_out">退租</option>

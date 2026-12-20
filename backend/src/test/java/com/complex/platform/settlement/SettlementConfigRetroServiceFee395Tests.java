@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -76,6 +76,7 @@ class SettlementConfigRetroServiceFee395Tests {
     @Autowired private TicketDistributionSettlementService settlement;
     @Autowired private SettlementPostingService posting;
     @Autowired private SingleBarServiceFeeService fees;
+    @Autowired private com.complex.platform.contract.ContractRepository contracts;
     @Autowired private InternalPayDayService payDays;
     @Autowired private List<SettlementConfigRetroRecalculator> recalculators;
     @Autowired private MerchantSettlementStatementNoticeJob notice;
@@ -146,12 +147,38 @@ class SettlementConfigRetroServiceFee395Tests {
         YearMonth exec = fees.businessMonth(f.project, bar, Instant.now());
         assertThat(reopened.get("accounting_period")).isEqualTo(exec.toString());
         assertThat((String) reopened.get("display_label")).contains(REOPEN + "30.00 元");
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(bar, SOLD.minusMonths(1))).isZero();
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(bar, SOLD)).as("作废重开不移走退租截止月的旧欠款").isEqualTo(5_000L);
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(bar, exec)).isEqualTo(8_000L);
+        assertThat(contracts.unpaidSettlementArForMerchant(bar, SOLD).keySet()).containsExactly(reopened.get("id").toString());
         InternalPayDayService.Schedule schedule = payDays.schedule(InternalPayDayService.ROUTE_RETRO_ADJUSTMENT, f.project, exec.atDay(1), Instant.now());
         assertThat(reopened.get("due_date").toString()).isEqualTo(schedule.dueDate().toString());
         assertThat(jdbc.queryForObject("SELECT objection_deadline::text FROM internal_payable_schedules WHERE ar_ap_item_id = ?", String.class,
                 reopened.get("id"))).isEqualTo(schedule.objectionDeadline().toString());
         assertThat(ledger(reopened.get("id"))).containsExactly("collect", 3_000L, "2013-09");
         assertThat(net("receivable")).isEqualTo(8_000L);
+        String id = reopened.get("id").toString();
+        pay(id, 3_000L);
+        assertThat(contracts.unpaidSettlementArForMerchant(bar, SOLD)).containsExactly(Map.entry(id, 2_000L));
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(bar, exec)).isEqualTo(5_000L);
+        pay(id, 5_000L);
+        assertThat(contracts.unpaidSettlementArForMerchant(bar, SOLD)).isEmpty();
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(bar, exec)).isEqualTo(3_000L);
+    }
+
+    @Test
+    void reopenedPaymentFirstClearsOldDebtAndLeavesTheNewPeriodAlone() throws Exception {
+        sell(2, 200_000L, sold(10, 12));
+        postMonth();
+        var app = submitted(f.staff, switchTo(600, null, null, EFFECTIVE), FROM, null);
+        f.approve(review(app.path("id").asText()));
+        String reopened = reopened(12_000L).get("id").toString();
+        pay(reopened, 3_000L);
+        assertThat(contracts.unpaidSettlementArForMerchant(bar, SOLD)).containsExactly(Map.entry(reopened, 7_000L));
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(bar, null)).isEqualTo(9_000L);
+        pay(reopened, 10_000L);
+        assertThat(contracts.unpaidSettlementArForMerchant(bar, SOLD)).isEmpty();
+        assertThat(contracts.unpaidSettlementArForMerchant(bar, null)).containsExactly(Map.entry(reopened, 2_000L));
     }
 
     /** 付清的另挂补收 3000：原行不动、没有冲正行；款项名「单店门票综合服务费（门票综合服务费追溯追收）」、台账 retro_cent 空。 */

@@ -1,9 +1,10 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -15,10 +16,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.BusinessDayResolver;
+import com.complex.platform.common.api.ApiException;
 import com.complex.platform.support.EntityTaxFixture;
 import com.complex.platform.support.InternalPayDayFixtures;
 import com.complex.platform.support.StaffRequestFixture;
 import com.complex.platform.support.TaxRateFixture;
+import com.complex.platform.support.TestSecurityActors;
 import com.jayway.jsonpath.JsonPath;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -65,6 +68,7 @@ class DividendFinalSnapshotGateJdbcIntegrationTests {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BusinessDayResolver businessDays;
+    @Autowired private DividendCloseoutService closeouts;
 
     private final String s = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
     private final String project = "dfg_prj_" + s;
@@ -802,6 +806,61 @@ class DividendFinalSnapshotGateJdbcIntegrationTests {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"idempotency_key\":\"" + key + "\",\"period_label\":\"" + label + "\",\"kind\":\"" + kind + "\","
                         + "\"merchant_id\":\"" + bar + "\"}"));
+    }
+
+    @Test
+    void shutdownRegistersOnceAndBlocksTerminationUntilClosed() {
+        project();
+        String bar = "dfg_co_" + s;
+        barWithMonthlyPlan(bar, "关停登记酒吧", Instant.parse("2026-04-30T16:00:00Z"));
+        jdbc.update("UPDATE merchants SET status = 'inactive' WHERE id = ?", bar);
+        TestSecurityActors.asPlatformAdmin();
+        try {
+            closeouts.openForShutdown(bar, AUG_20, "酒吧停用", "settlement_" + s);
+            closeouts.openForShutdown(bar, AUG_20, "酒吧退租", "settlement_" + s);
+            assertThat(jdbc.queryForMap("SELECT closed_business_date, status, reason FROM dividend_closeouts WHERE merchant_id = ?", bar))
+                    .containsEntry("closed_business_date", java.sql.Date.valueOf(AUG_20))
+                    .containsEntry("status", "open").containsEntry("reason", "酒吧停用");
+            assertThatThrownBy(() -> closeouts.requireClosedForTermination(bar, AUG_20, true))
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("DIVIDEND_CLOSEOUT_REQUIRED"));
+        } finally {
+            TestSecurityActors.clear();
+        }
+    }
+
+    @Test
+    void terminationKeepsExistingClosedRecordAndItsOriginalBusinessDate() {
+        project();
+        String bar = "dfg_old_" + s;
+        barWithMonthlyPlan(bar, "已结案酒吧", Instant.parse("2026-04-30T16:00:00Z"));
+        jdbc.update("INSERT INTO dividend_closeouts(id, merchant_id, closed_business_date, reason, status, created_by)"
+                + " VALUES(?, ?, ?, '人工登记', 'closed', 'usr_dfg_finance')", "dco_" + s, bar, AUG_20);
+        TestSecurityActors.asPlatformAdmin();
+        try {
+            closeouts.openForShutdown(bar, AUG_31, "后续停用", "settlement_" + s);
+            closeouts.requireClosedForTermination(bar, AUG_20, true);
+            assertThat(jdbc.queryForMap("SELECT closed_business_date, status, reason FROM dividend_closeouts WHERE merchant_id = ?", bar))
+                    .containsEntry("closed_business_date", java.sql.Date.valueOf(AUG_20))
+                    .containsEntry("status", "closed").containsEntry("reason", "人工登记");
+        } finally {
+            TestSecurityActors.clear();
+        }
+    }
+
+    @Test
+    void shutdownDoesNotCreateDividendObligationsForOtherBusinessesOrBarWithoutPlan() {
+        project();
+        String shop = "dfg_shop_" + s;
+        String bar = "dfg_noplan_" + s;
+        Instant registered = Instant.parse("2026-04-30T16:00:00Z");
+        merchant(bar, "无分红方案酒吧", registered);
+        barWithMonthlyPlan(shop, "餐饮店", registered);
+        jdbc.update("UPDATE merchants SET merchant_type = 'catering' WHERE id = ?", shop);
+        for (String id : List.of(shop, bar)) {
+            closeouts.openForShutdown(id, AUG_20, "商户停用", "settlement_" + s);
+            closeouts.requireClosedForTermination(id, AUG_20, true);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM dividend_closeouts WHERE merchant_id = ?", Integer.class, id)).isZero();
+        }
     }
 
     private void project() {

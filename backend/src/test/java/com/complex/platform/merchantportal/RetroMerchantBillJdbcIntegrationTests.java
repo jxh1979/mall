@@ -1,6 +1,6 @@
 package com.complex.platform.merchantportal;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -127,9 +127,9 @@ class RetroMerchantBillJdbcIntegrationTests {
         feeStatement("2026-06").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.bill.lines[?(@.fee_name == '" + label + "（所属 2026 年 5 月）')].amount_cent", contains(800)))
                 .andExpect(jsonPath("$.data.bill.lines[?(@.fee_name == '门票综合服务费')]").isEmpty());
-        assertThat(contracts.sumUnpaidRetroArForMerchant(merchant, YearMonth.of(2026, 6))).isEqualTo(800L);
-        assertThat(contracts.listUnpaidRetroArIdsForMerchant(merchant, YearMonth.of(2026, 6))).containsExactly(restated);
-        assertThat(contracts.sumUnpaidRetroArForMerchant(merchant, YearMonth.of(2026, 5))).isZero();
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(merchant, YearMonth.of(2026, 6))).isEqualTo(800L);
+        assertThat(contracts.unpaidSettlementArForMerchant(merchant, YearMonth.of(2026, 6)).keySet()).containsExactly(restated);
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(merchant, YearMonth.of(2026, 5))).isZero();
     }
 
     // ── 请求与造数 ─────────────────────────────────────────────────────────────────────────

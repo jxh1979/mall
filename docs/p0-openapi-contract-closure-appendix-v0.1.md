@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.50
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.51
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1480 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1481 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2960 | 人工事件矩阵正文未覆盖 2911 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1480 | 人工任务映射正文未逐项覆盖 1474 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 909 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2962 | 人工事件矩阵正文未覆盖 2913 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1481 | 人工任务映射正文未逐项覆盖 1475 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 910 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -259,7 +259,7 @@
 | `finance.daily_close.lock` | staff-token | project-entity | 5 | createDailyClose, confirmDailyClose, lockDailyClose, markDailyCloseFinal, archiveDailyClose | 已在权限矩阵正文出现 |
 | `finance.daily_close.manage` | staff-token | project-bar-table, project-entity | 6 | listDailyCloses, listDailyCloseSummaries, listDailyCloseAdjustments, listDailyCloseRetroAdjustments, resolveBarShift, witnessBarShift | OpenAPI 补充，以本附录为准 |
 | `finance.deposit.manage` | staff-token | platform | 1 | recordDepositAction | OpenAPI 补充，以本附录为准 |
-| `finance.dividend.manage` | staff-token | platform | 19 | createDividendPlan, updateDividendPlan, withdrawDividendPlanVersion, computeDividendStatements, confirmDividendLegalAmount, submitDividendStatement, approveDividendStatement, rejectDividendStatement, markDividendStatementPaid, releaseDividendReserve, recordDividendPeriodHold, liftDividendPeriodHold ... | OpenAPI 补充，以本附录为准 |
+| `finance.dividend.manage` | staff-token | platform | 20 | createDividendPlan, updateDividendPlan, withdrawDividendPlanVersion, computeDividendStatements, confirmDividendLegalAmount, submitDividendStatement, approveDividendStatement, rejectDividendStatement, markDividendStatementPaid, releaseDividendReserve, recordDividendPeriodHold, liftDividendPeriodHold ... | OpenAPI 补充，以本附录为准 |
 | `finance.dividend.view` | staff-token | merchant, platform | 8 | listDividendPlans, listDividendStatements, getDividendStatement, listDividendReserveReleases, listDividendPeriodHolds, listDividendCloseouts, listDividendTaxRates, listDividendBarLoans | OpenAPI 补充，以本附录为准 |
 | `finance.entity_tax.manage` | staff-token | platform | 7 | declareEntityTax, submitEntityTaxRate, withdrawEntityTaxRate, registerEntityTaxPayment, registerEntityTaxAdjustment, submitInvoiceSubjectRule, withdrawInvoiceSubjectRule | OpenAPI 补充，以本附录为准 |
 | `finance.entity_tax.view` | staff-token | platform | 3 | listEntityTaxDeclarations, listEntityTaxRates, getEntityTaxProfit | OpenAPI 补充，以本附录为准 |
@@ -1423,6 +1423,8 @@
 | `dividend.approved` | success | `approveDividendStatement` | `POST` | `/api/v1/finance/dividends/statements/{id}/approve` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.closeout_close_failed` | failure | `closeDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/close` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.closeout_closed` | success | `closeDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/close` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
+| `dividend.closeout_exit_review_failed` | failure | `reviewDividendCloseoutExit` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/exit-review` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
+| `dividend.closeout_exit_reviewed` | success | `reviewDividendCloseoutExit` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/exit-review` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.closeout_item_handle_failed` | failure | `handleDividendCloseoutItem` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/items/{item_id}/handle` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.closeout_item_handled` | success | `handleDividendCloseoutItem` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/items/{item_id}/handle` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.closeout_register_failed` | failure | `registerDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
@@ -3958,7 +3960,7 @@
 | FIN-财务台账 | `archiveDailyClose` | `POST` | `/api/v1/finance/daily-closes/{id}/archive` | 归档日结 | `finance.daily_close.lock` | `finance_daily_close.archived` / `finance_daily_close.archive_failed` | web | operation 级补充 |
 | FIN-财务台账 | `billPropertyFee` | `POST` | `/api/v1/finance/property-fee/bills` | 物业费按期计费（每平米固定单价 × 面积，不退不补） | `finance.property_fee.manage` | `finance_property_fee.billed` / `finance_property_fee.bill_failed` | web | operation 级补充 |
 | FIN-财务台账 | `billTurnoverRent` | `POST` | `/api/v1/finance/turnover-rent/bills` | 营业额抽成计费生成应收 | `finance.turnover_rent.bill` | `finance.turnover_rent.billed` / `finance.turnover_rent.bill_failed` | web | operation 级补充 |
-| FIN-财务台账 | `closeDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/close` | 关停结算结案（核实通过且每条款项都已登记处理） | `finance.dividend.manage` | `dividend.closeout_closed` / `dividend.closeout_close_failed` | web | operation 级补充 |
+| FIN-财务台账 | `closeDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/close` | 关停结算结案（逐项登记、应付已清、留存已释放并付清） | `finance.dividend.manage` | `dividend.closeout_closed` / `dividend.closeout_close_failed` | web | operation 级补充 |
 | FIN-财务台账 | `closeFinancePeriod` | `POST` | `/api/v1/finance/period-closes` | 封账（按综合体＋月份） | `finance.period_close.execute` | `finance_period.closed` / `finance_period.close_failed` | web | operation 级补充 |
 | FIN-财务台账 | `closeFinanceReconciliationDifference` | `POST` | `/api/v1/finance/reconciliation/differences/{difference_id}/close` | 提交差异关闭复核 | `finance.reconciliation.resolve` | `finance.reconciliation.difference_review_submitted` / `finance.reconciliation.difference_review_submit_failed` | web | operation 级补充 |
 | FIN-财务台账 | `computeDividendStatements` | `POST` | `/api/v1/finance/dividends/statements/compute` | 期间分红作业：对期末日已生效的方案版本各算一张计算单（净利润=收入−成本−费用−税费；幂等可重跑，草稿/预览/驳回作废重算，进入审批流跳过） | `finance.dividend.manage` | `dividend.computed` / `dividend.compute_failed` | web | operation 级补充 |
@@ -4040,6 +4042,7 @@
 | FIN-财务台账 | `requestArApAdjustment` | `POST` | `/api/v1/finance/ar-ap-adjustments` | 锁定后补录审批申请 | `finance.locked_backfill.request` | `finance.locked_backfill_requested` / `finance.locked_backfill_request_failed` | web, mobile_admin | operation 级补充 |
 | FIN-财务台账 | `retryFinanceRefund` | `POST` | `/api/v1/finance/refunds/{refund_id}/retry` | 明确失败或尚未发起的退款在原单重试 | `finance.refund.create` | `finance_refund.retried` / `finance_refund.retry_failed` | web | operation 级补充 |
 | FIN-财务台账 | `reverseMerchantExpenseEntry` | `POST` | `/api/v1/finance/merchant-expenses/{id}/reverse` | 红字冲销费用台账行（负金额新行，不改历史行，理由必填） | `finance.merchant_expense.manage` | `merchant_expense.reversed` / `merchant_expense.reverse_failed` | web | operation 级补充 |
+| FIN-财务台账 | `reviewDividendCloseoutExit` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/exit-review` | 财务复核退租驳回后保留的关停单 | `finance.dividend.manage` | `dividend.closeout_exit_reviewed` / `dividend.closeout_exit_review_failed` | web | operation 级补充 |
 | FIN-财务台账 | `revokeStaffRetroBadDebt` | `POST` | `/api/v1/finance/ar-ap-items/{id}/bad-debts/{bad_debt_id}/revoke` | 最高权限撤销转坏账 | `finance.ar_ap.manage` | `staff.commission_retro.receivable_bad_debt_revoked` / `staff.commission_retro.receivable_bad_debt_revoke_failed` | web | operation 级补充 |
 | FIN-财务台账 | `saveFinanceReconciliationStageLimit` | `PUT` | `/api/v1/finance/reconciliation/stage-limits/{project_id}` | 配置对账差异停留时限（按项目、按阶段，时限与上下限同配） | `finance.reconciliation.policy.manage` | `finance.reconciliation_stage_limit.saved` / `finance.reconciliation_stage_limit.save_failed` | web | operation 级补充 |
 | FIN-财务台账 | `submitDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/submit` | 关停结算提交财务、法务核实（本次分红出单后逐条填法律性质与处理方式，进统一审批） | `finance.dividend.manage` | `dividend.closeout_submitted` / `dividend.closeout_submit_failed` | web | operation 级补充 |

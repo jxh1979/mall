@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.settlement.InternalPriceRetroRecalculator.AMUSEMENT;
 import static com.complex.platform.settlement.InternalPriceRetroRecalculator.COMPENSATION;
@@ -14,6 +14,7 @@ import com.complex.platform.common.Hashing;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.FinanceRepository;
+import com.complex.platform.finance.TerminationSettlementProgressPort;
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroDocument;
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroExecution;
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroReversed;
@@ -29,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -66,6 +68,7 @@ public class InternalPriceRetroPosting {
     private final NamedParameterJdbcTemplate jdbc;
     private final RetroLedger ledger;
     private final FinanceRepository finance;
+    private final TerminationSettlementProgressPort settlementProgress;
     private final BusinessDayResolver businessDays;
     private final RevenueStreamAttributionRepository attribution;
     private final JdbcSettlementTransactionRepository transactions;
@@ -73,10 +76,12 @@ public class InternalPriceRetroPosting {
 
     public InternalPriceRetroPosting(NamedParameterJdbcTemplate jdbc, RetroLedger ledger, FinanceRepository finance,
                                      BusinessDayResolver businessDays, RevenueStreamAttributionRepository attribution,
-                                     JdbcSettlementTransactionRepository transactions, JdbcSettlementConfigRetroRepository repository) {
+                                     JdbcSettlementTransactionRepository transactions, JdbcSettlementConfigRetroRepository repository,
+                                     @Lazy TerminationSettlementProgressPort settlementProgress) {
         this.jdbc = jdbc;
         this.ledger = ledger;
         this.finance = finance;
+        this.settlementProgress = settlementProgress;
         this.businessDays = businessDays;
         this.attribution = attribution;
         this.transactions = transactions;
@@ -371,6 +376,10 @@ public class InternalPriceRetroPosting {
             String reversed = ledger.reverse(new RetroLedger.ReverseEntry(x.adjustmentRef(), remainder, reason, key, null, month, null));
             cost(reversed, bearer, -sign * remainder);
             item = item == null ? reversed : item;
+        }
+        // 补偿追收全额冲回后没有下一笔实收，须在这里复核退租欠费。
+        if (cancel > 0L && cancel == current.unpaidAmountCent() && "receivable".equals(current.direction())) {
+            settlementProgress.onArApItemPaid(finance.findArApItemById(item).orElseThrow());
         }
         return item;
     }

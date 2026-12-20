@@ -1,4 +1,4 @@
-// 文件版本：V0.18
+// 文件版本：V0.19
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -581,21 +581,26 @@ describe("M012 本次组织档案回归", () => {
   });
   it("存档最后一页的唯一商户后回到仍有记录的第一页", async () => {
     let archived = false;
-    const rows = Array.from({ length: 501 }, (_, i) => ({ ...MERCHANTS[0], id: "m-last-" + i }));
+    // 保留 501 → 500 的分页边界，和上面的分页用例一样只渲染首页代表行。
+    const first = [0, 499].map(i => ({ ...MERCHANTS[0], id: "m-last-" + i }));
+    const last = [{ ...MERCHANTS[0], id: "m-last-500" }];
     renderPage((url, init) => {
-      if (init?.method === "POST" && url.includes("/archive")) { archived = true; return envelope([]); }
+      if (init?.method === "POST" && url.includes("/merchants/m-last-500/archive")) { archived = true; return envelope([]); }
       if (!url.includes("/merchants")) return undefined;
       const page = Number(new URL(url, "http://localhost").searchParams.get("page") || 1);
-      const current = archived ? rows.slice(0, 500) : rows;
-      return envelope(current.slice((page - 1) * 500, page * 500), current.length, page);
+      const rows = page === 1 ? first : page === 2 && !archived ? last : [];
+      return envelope(rows, archived ? 500 : 501, page);
     });
     await screen.findByTestId("organization-merchant-row-m-last-0");
+    expect(screen.getByTestId("organization-merchants-pager-status").textContent).toContain("共 501 条");
     fireEvent.click(screen.getByTestId("organization-merchants-pager-next"));
     await screen.findByTestId("organization-merchant-row-m-last-500");
     vi.spyOn(window, "prompt").mockReturnValue("结束经营");
     await clickRowAction("m-last-500", "merchant-archive-m-last-500");
     await waitFor(() => expect(screen.getByTestId("organization-merchants-pager-status").textContent).toContain("第 1 / 1 页"));
     expect(await screen.findByTestId("organization-merchant-row-m-last-0")).toBeTruthy();
+    expect(screen.getByTestId("organization-merchants-pager-status").textContent).toContain("共 500 条");
+    expect(screen.queryByTestId("organization-merchant-row-m-last-500")).toBeNull();
   });
 
 });

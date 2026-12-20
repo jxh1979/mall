@@ -1,11 +1,12 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.FinanceRepository;
+import com.complex.platform.finance.TerminationSettlementProgressPort;
 import com.complex.platform.merchantbilling.MerchantAmountChangeNotifier;
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroExecution;
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroParties;
@@ -50,6 +51,7 @@ public class SingleBarServiceFeeService {
     private final JdbcTemplate jdbc;
     private final JdbcSettlementBillRepository bills;
     private final FinanceRepository finance;
+    private final TerminationSettlementProgressPort settlementProgress;
     private final InternalPayDayService payDays;
     private final BusinessDayResolver businessDays;
     private final RetroLedger retroLedger;
@@ -63,10 +65,12 @@ public class SingleBarServiceFeeService {
     public SingleBarServiceFeeService(JdbcTemplate jdbc, JdbcSettlementBillRepository bills, FinanceRepository finance,
                                       InternalPayDayService payDays, BusinessDayResolver businessDays, RetroLedger retroLedger,
                                       @Lazy MerchantAmountChangeNotifier notifier, ConfigVersionAt versionAt,
-                                      ObjectProvider<SingleBarServiceFeeLateArrival> lateArrival) {
+                                      ObjectProvider<SingleBarServiceFeeLateArrival> lateArrival,
+                                      @Lazy TerminationSettlementProgressPort settlementProgress) {
         this.jdbc = jdbc;
         this.bills = bills;
         this.finance = finance;
+        this.settlementProgress = settlementProgress;
         this.payDays = payDays;
         this.businessDays = businessDays;
         this.retroLedger = retroLedger;
@@ -353,6 +357,14 @@ public class SingleBarServiceFeeService {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, fact.refundId(), monthId, period, before, after, cut.cent(), due, cut.reversalId(), cut.restatedId(), dueId,
                 retroDueId, retroDue, carried, refundCarried);
+        checkArrearsAfterReduction(cut);
+    }
+
+    // 退票或降费可能抵完最后一笔欠款。作废重开只换单，不在冲销与补收之间结清退租单。
+    void checkArrearsAfterReduction(Cut cut) {
+        if (cut.reversalId() != null) {
+            settlementProgress.onArApItemPaid(finance.findArApItemById(cut.reversalId()).orElseThrow());
+        }
     }
 
     /**

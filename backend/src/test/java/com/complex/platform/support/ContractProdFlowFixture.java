@@ -1,6 +1,6 @@
 package com.complex.platform.support;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -132,6 +132,10 @@ public final class ContractProdFlowFixture {
     public String submit(String contractId) throws Exception {
         return post(drafter, "/api/v1/contracts/" + contractId + "/submit", Map.of("idempotency_key", key("submit"),
                 "final_approver_id", gm, "parallel_lines", parallelLines(), "reason", "提交审批")).path("review_id").asText();
+    }
+
+    public RequestPostProcessor approver(String id) {
+        return sessions.get(id);
     }
 
     /** 复核单各节点按线、按序由各自审批人逐个通过。 */

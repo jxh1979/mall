@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
@@ -289,6 +289,9 @@ public class SingleBarServiceFeeRetro {
                 .addValue("rev", cut.reversalId()).addValue("restated", cut.restatedId()).addValue("due_item", dueId)
                 .addValue("app", exec.applicationId()).addValue("supplement", supplement)
                 .addValue("supplement_cent", supplement == null ? 0L : diff).addValue("reopened", reopened).addValue("carried", carried));
+        if (diff < 0L) {
+            fees.checkArrearsAfterReduction(cut);
+        }
         exec.parties().add("paid", "merchant", bar, "service_fee", -diff);
         return adjustment;
     }

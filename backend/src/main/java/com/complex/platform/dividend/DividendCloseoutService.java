@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -44,12 +44,12 @@ import org.springframework.transaction.annotation.Transactional;
  * 公司依法解散清算分别办理。」「已确认应付及待释款项的法律性质和处理由财务、法务核实，不因关店自动核销或一概改为剩余财产分配；相关款项须按核实结果处理并
  * 留痕后才能结案。」；PGM:528「需要平行线审批的（如法务、财务），另行指定该条线的最终审批人」；PGM:529「申请人与直接受益人不得审批与自己相关的申请」）。
  * <ul>
- *   <li>平台财务在持股分红页按酒吧登记（关店最后营业日、原因必填，一家酒吧一条），不改商户状态、不动任何应付与计算单。</li>
+ *   <li>财务确认永久关停或最后一份经营租约退出并核对齐单后登记（关店最后营业日、原因必填，一家酒吧一条未作废记录），不改商户状态、不动任何应付与计算单。</li>
  *   <li>款项三类现查：本次分红＝按关店最后营业日已生效的方案周期求关店所在期，取该期正式单（该期登记了暂不分红的列一行金额 0）；已算未发分红＝其余草稿、
  *       已驳回、待审批的正式单与未付清的分红应付（主理人、其他股东、已释放留存）；保护线待释放＝未付的留存应付。</li>
  *   <li>本次分红出单（或该期登记了暂不分红）后才能提交核实（「依法核清本次分红」）；逐条填法律性质与处理方式，进统一审批：发起人沿直接上级到指定的
  *       主线最终审批人，必带财务、法务两线，受益人为方案主理人。驳回退回待提交核实（PGM:528「任一节点驳回则整单退回起草人」），可改后再提交。</li>
- *   <li>核实通过后逐条登记处理说明，全部登记后才能结案；须付或须释放的仍走既有付款确认、登记付款与留存释放。</li>
+ *   <li>核实通过后逐条登记处理说明，全部登记且分红款项已结清后才能结案；须付或须释放的仍走既有付款确认、登记付款与留存释放。</li>
  * </ul>
  * 写路径走 {@link AuditedOperationExecutor#executeWrite}，范围闸放在幂等之前；直接用 JdbcTemplate（照 PaymentConfirmationService）。
  */
@@ -63,7 +63,7 @@ public class DividendCloseoutService {
     private static final String RESERVE = "reserve_pending";
     private static final Map<String, String> ITEM_LABELS = Map.of(CURRENT, "本次分红", UNPAID, "已算未发分红", RESERVE, "保护线待释放");
     private static final Map<String, String> STATUS_LABELS = Map.of(
-            "open", "待提交核实", "pending_review", "财务法务核实中", "verified", "已核实待处理", "closed", "已结案");
+            "open", "待提交核实", "pending_review", "财务法务核实中", "verified", "已核实待处理", "closed", "已结案", "voided", "已作废");
 
     /**
      * 一条款项。id 为提交核实时的快照编号（待提交核实时现查，为空）；periodLabel、statementStatus 为所属计算单的期间与状态；holdType 为本次分红
@@ -77,10 +77,12 @@ public class DividendCloseoutService {
     /** 一条关停结算登记。款项键不叫 items：后台客户端会把 data.items 当分页信封拍平。 */
     public record Closeout(String id, String merchantId, LocalDate closedBusinessDate, String reason, String status, String reviewId,
                            String createdBy, Instant createdAt, String submittedBy, Instant submittedAt, String closedBy, Instant closedAt,
-                           List<Item> closeoutItems) {
+                           String sourceSettlementId, Instant exitRejectedAt, boolean exitReviewRequired, String exitReviewNote,
+                           String exitReviewedBy, Instant exitReviewedAt, List<Item> closeoutItems) {
         Closeout withItems(List<Item> items) {
             return new Closeout(id, merchantId, closedBusinessDate, reason, status, reviewId, createdBy, createdAt, submittedBy, submittedAt,
-                    closedBy, closedAt, items);
+                    closedBy, closedAt, sourceSettlementId, exitRejectedAt, exitReviewRequired, exitReviewNote,
+                    exitReviewedBy, exitReviewedAt, items);
         }
     }
 
@@ -125,7 +127,7 @@ public class DividendCloseoutService {
                 result -> "all");
     }
 
-    /** 登记关停结算：只适用于酒吧，须有关店最后营业日已生效的分红方案，一家酒吧一条。 */
+    /** 登记关停结算：只适用于酒吧，须有关店最后营业日已生效的分红方案，一家酒吧一条未作废记录。 */
     @Transactional
     public Closeout register(DividendCloseoutRequest request) {
         auth.requirePermission(DividendService.MANAGE_PERM);
@@ -141,15 +143,91 @@ public class DividendCloseoutService {
                         throw ApiException.badRequest("VALIDATION_FAILED", "关停结算只适用于酒吧");
                     }
                     planAt(merchantId, closed);
-                    String id = "dco_" + UUID.randomUUID().toString().replace("-", "");
-                    if (jdbc.update("INSERT INTO dividend_closeouts (id, merchant_id, closed_business_date, reason, status, created_by)"
-                            + " VALUES (?, ?, ?, ?, 'open', ?) ON CONFLICT (merchant_id) DO NOTHING", id, merchantId, closed, reason,
-                            auth.currentActor().id()) == 0) {
+                    String id = insertOpen(merchantId, closed, reason, null);
+                    if (id == null) {
                         throw ApiException.conflict("DIVIDEND_CLOSEOUT_EXISTS", "该酒吧已登记关停结算");
                     }
                     return view(id);
                 },
                 DividendCloseoutService::businessId, Map.of());
+    }
+
+    private String insertOpen(String merchantId, LocalDate date, String reason, String settlementId) {
+        String id = "dco_" + UUID.randomUUID().toString().replace("-", "");
+        int inserted = jdbc.update("""
+                INSERT INTO dividend_closeouts (id, merchant_id, closed_business_date, reason, status, created_by, source_settlement_id)
+                VALUES (?, ?, ?, ?, 'open', ?, ?) ON CONFLICT (merchant_id) WHERE status <> 'voided' DO NOTHING
+                """, id, merchantId, date, reason, auth.currentActor().id(), settlementId);
+        return inserted == 1 ? id : null;
+    }
+
+    /** 第 627 条：关停沿用原单，只启动核实流程，不代替财务、法务核实。 */
+    @Transactional
+    public void openForShutdown(String merchantId, LocalDate closedBusinessDate, String reason, String settlementId) {
+        if (businessDays.barOfMerchant(merchantId) == null || repository.findPlanInForce(merchantId, closedBusinessDate).isEmpty()) {
+            return;
+        }
+        String id = insertOpen(merchantId, closedBusinessDate, requireText(reason, "reason"), requireText(settlementId, "source_settlement_id"));
+        if (id != null) {
+            operations.recordDetail("dividend.closeout_registered", DividendService.MANAGE_PERM, OBJECT, id,
+                    Map.of("merchant_id", merchantId, "closed_business_date", closedBusinessDate.toString(), "reason", reason));
+        }
+    }
+
+    /** 已有关停单即须结案，无分红方案且从未登记关停的酒吧不涉及分红清算。 */
+    @Transactional
+    public void requireClosedForTermination(String merchantId, LocalDate closedBusinessDate, boolean lastLease) {
+        if (businessDays.barOfMerchant(merchantId) == null) {
+            return;
+        }
+        Optional<Boolean> blocked = jdbc.queryForList("""
+                SELECT status <> 'closed' OR exit_review_required FROM dividend_closeouts
+                 WHERE merchant_id = ? AND status <> 'voided' FOR UPDATE
+                """, Boolean.class, merchantId).stream().findFirst();
+        if (blocked.orElseGet(() -> lastLease && repository.findPlanInForce(merchantId, closedBusinessDate).isPresent())) {
+            throw ApiException.conflict("DIVIDEND_CLOSEOUT_REQUIRED", "请核对最后一份经营租约的退租单据并完成酒吧关停结算后再终审");
+        }
+    }
+
+    /** 退租驳回只作废本次自动登记且从未送核的单。曾被财务法务驳回的单也会回到 open，须看提交时间。 */
+    @Transactional
+    public void exitRejected(String merchantId, String settlementId) {
+        jdbc.query("""
+                SELECT * FROM dividend_closeouts WHERE merchant_id = ? AND status <> 'voided'
+                   AND (source_settlement_id = ? OR source_settlement_id IS NULL OR submitted_at IS NOT NULL) FOR UPDATE
+                """, this::mapHead, merchantId, settlementId).stream().findFirst().ifPresent(head -> {
+            boolean cancel = head.sourceSettlementId() != null && "open".equals(head.status()) && head.submittedAt() == null;
+            jdbc.update("""
+                    UPDATE dividend_closeouts SET status = ?, exit_rejected_at = clock_timestamp(), exit_review_required = ?,
+                        exit_review_note = NULL, exit_reviewed_by = NULL, exit_reviewed_at = NULL WHERE id = ?
+                    """, cancel ? "voided" : head.status(), !cancel, head.id());
+            operations.recordDetail("dividend.closeout_exit_rejected", DividendService.MANAGE_PERM, OBJECT, head.id(),
+                    Map.of("settlement_id", settlementId, "exit_review_required", !cancel));
+        });
+    }
+
+    /** 财务登记退租驳回的复核结果，不代替原财务法务核实，不改变关停状态、计期或款项。 */
+    @Transactional
+    public Closeout reviewExit(String closeoutId, DividendActionRequest request) {
+        auth.requirePermission(DividendService.MANAGE_PERM);
+        auth.requirePlatformScope();
+        requireRequest(request);
+        String id = requireText(closeoutId, "closeout_id");
+        String note = requireText(request.note(), "note");
+        Closeout head = lock(id);
+        readScope.requireReadable(readScope.forWrite(DividendService.MANAGE_PERM), head.merchantId());
+        return operations.executeWrite("reviewDividendCloseoutExit:" + id, request.idempotencyKey(), request, Closeout.class,
+                AuditedOperation.of("dividend.closeout_exit_reviewed", "dividend.closeout_exit_review_failed", DividendService.MANAGE_PERM, OBJECT),
+                () -> {
+                    if (!head.exitReviewRequired() || "voided".equals(head.status())) {
+                        throw ApiException.conflict("DIVIDEND_EXIT_REVIEW_NOT_REQUIRED", "该关停单没有待复核的退租驳回记录");
+                    }
+                    jdbc.update("""
+                            UPDATE dividend_closeouts SET exit_review_required = false, exit_review_note = ?,
+                                   exit_reviewed_by = ?, exit_reviewed_at = clock_timestamp() WHERE id = ?
+                            """, note, auth.currentActor().id(), id);
+                    return view(id);
+                }, DividendCloseoutService::businessId, Map.of("exit_review_note", note));
     }
 
     /** 提交财务、法务核实：只认待提交核实；本次分红未出单（且该期没有暂不分红登记）409；逐条法律性质、处理方式必填，写快照后进统一审批。 */
@@ -253,7 +331,7 @@ public class DividendCloseoutService {
                 DividendCloseoutService::businessId, Map.of());
     }
 
-    /** 结案：只在已核实待处理时，且每条款项都已登记处理。 */
+    /** 结案：核实、逐条处理和实际结清三者缺一不可。 */
     @Transactional
     public Closeout close(String closeoutId, DividendActionRequest request) {
         auth.requirePermission(DividendService.MANAGE_PERM);
@@ -263,18 +341,42 @@ public class DividendCloseoutService {
         return operations.executeWrite("closeDividendCloseout:" + id, request.idempotencyKey(), request, Closeout.class,
                 AuditedOperation.of("dividend.closeout_closed", "dividend.closeout_close_failed", DividendService.MANAGE_PERM, OBJECT),
                 () -> {
-                    requireVerified(lock(id));
+                    Closeout head = lock(id);
+                    requireVerified(head);
+                    if (head.exitReviewRequired()) {
+                        throw ApiException.conflict("DIVIDEND_EXIT_REVIEW_REQUIRED", "退租审批已驳回，请先由财务复核关停登记");
+                    }
                     int pending = jdbc.queryForObject("SELECT count(*) FROM dividend_closeout_items WHERE closeout_id = ? AND handled_at IS NULL",
                             Integer.class, id);
                     if (pending > 0) {
                         throw ApiException.conflict("DIVIDEND_CLOSEOUT_ITEMS_PENDING",
                                 "还有 " + pending + " 条款项未按核实结果登记处理，逐条处理留痕后才能结案");
                     }
+                    requireSettled(head);
                     jdbc.update("UPDATE dividend_closeouts SET status = 'closed', closed_by = ?, closed_at = clock_timestamp()"
                             + " WHERE id = ? AND status = 'verified'", auth.currentActor().id(), id);
                     return view(id);
                 },
                 DividendCloseoutService::businessId, Map.of());
+    }
+
+    /** 第 627 条：提交快照不包含审批后新挂的应付。待释放留存释放后仍是应付，必须实际付清。 */
+    private void requireSettled(Closeout head) {
+        String merchantId = head.merchantId();
+        String label = DividendPeriod.labelOf(head.closedBusinessDate(), planAt(merchantId, head.closedBusinessDate()).periodType());
+        boolean currentReady = repository.findActiveStatement(merchantId, "official", label)
+                .map(s -> "approved".equals(s.status()) || "paid".equals(s.status()))
+                .orElseGet(() -> repository.findOpenHold(merchantId, label).map(h -> "skip".equals(h.holdType())).orElse(false));
+        if (!currentReady || Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM dividend_statements
+                                WHERE merchant_id = ? AND kind = 'official' AND status IN ('draft', 'pending_review', 'rejected'))
+                    OR EXISTS (SELECT 1 FROM ar_ap_items
+                                WHERE merchant_id = ? AND direction = 'payable' AND origin_item_id IS NULL
+                                  AND source_type IN ('dividend_payout', 'dividend_reserve_withheld', 'dividend_reserve_released')
+                                  AND unpaid_amount_cent > 0)
+                """, Boolean.class, merchantId, merchantId))) {
+            throw ApiException.conflict("DIVIDEND_CLOSEOUT_UNSETTLED", "仍有分红单未核定、分红款未付清或保护线留存未释放，请先办结");
+        }
     }
 
     // ── 款项 ──────────────────────────────────────────────────
@@ -373,7 +475,9 @@ public class DividendCloseoutService {
         return new Closeout(rs.getString("id"), rs.getString("merchant_id"), rs.getObject("closed_business_date", LocalDate.class),
                 rs.getString("reason"), rs.getString("status"), rs.getString("review_id"), rs.getString("created_by"),
                 nullableInstant(rs, "created_at"), rs.getString("submitted_by"), nullableInstant(rs, "submitted_at"), rs.getString("closed_by"),
-                nullableInstant(rs, "closed_at"), List.of());
+                nullableInstant(rs, "closed_at"), rs.getString("source_settlement_id"), nullableInstant(rs, "exit_rejected_at"),
+                rs.getBoolean("exit_review_required"), rs.getString("exit_review_note"), rs.getString("exit_reviewed_by"),
+                nullableInstant(rs, "exit_reviewed_at"), List.of());
     }
 
     private static LocalDate parseDate(String value) {

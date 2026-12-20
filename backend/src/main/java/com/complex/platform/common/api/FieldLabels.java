@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.68
+// 文件版本：V0.69
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1059,6 +1059,7 @@ public final class FieldLabels {
         p("lift_result", "恢复协商结果");
         // 第十八批 AQ 段第 243 条 243-R1 酒吧关停结算（BSM:1787，同前端 fieldLabels.ts）。
         p("closeout_id", "关停结算登记");
+        p("source_settlement_id", "原退租结算单");
         p("closed_business_date", "关店最后营业日");
         p("legal_nature", "法律性质");
         p("handling", "处理方式");

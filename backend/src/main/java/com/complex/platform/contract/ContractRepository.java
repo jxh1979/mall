@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -60,6 +61,11 @@ public interface ContractRepository {
         return listContracts().stream()
                 .filter(contract -> merchantId != null && merchantId.equals(contract.merchantId()))
                 .toList();
+    }
+
+    default boolean isLastLease(ContractRecord contract) {
+        return listContractsByMerchant(contract.merchantId()).stream().noneMatch(other ->
+                !other.id().equals(contract.id()) && "effective".equals(other.lifecycleStatus()));
     }
 
     default List<ContractSettlementRecord> listSettlementsByMerchant(String merchantId) {
@@ -176,16 +182,15 @@ public interface ContractRepository {
     List<String> listUnpaidArIdsForContract(String contractId, YearMonth through);
 
     /**
-     * 第十八批 DH 段第 395 条 E1-R14（追-23、追-56）：该商户的追溯应收未付合计——往来对方是该商户、应收、冲正链根行在追溯台账
-     * （settlement_config_retro_ledger）登记、账期不晚于截止月；未付额按冲正链整链相加（E1-R7）。不挂合同，退租清退在合同链合计之外加一次。默认 0。
+     * 追-23、追-56：退租时商户名下的追溯及票务应收在合同链之外只计一次。按原账单账期截止，未付额含其后冲正与重述。
      */
-    default long sumUnpaidRetroArForMerchant(String merchantId, YearMonth through) {
-        return 0L;
+    default long sumUnpaidSettlementArForMerchant(String merchantId, YearMonth through) {
+        return unpaidSettlementArForMerchant(merchantId, through).values().stream().mapToLong(Long::longValue).sum();
     }
 
-    /** E1-R14：同口径的逐笔 id（未收额&gt;0；已被冲正的原行不列，其未清额由冲正行抵消、重述行承接，同 {@link #listUnpaidArIdsForContract}），先到期先抵。默认空。 */
-    default List<String> listUnpaidRetroArIdsForMerchant(String merchantId, YearMonth through) {
-        return List.of();
+    /** 按到期日和台账项排序的可抵扣额。同一未收账项可能包含退租截止月之后的补收。 */
+    default Map<String, Long> unpaidSettlementArForMerchant(String merchantId, YearMonth through) {
+        return Map.of();
     }
 
     /**

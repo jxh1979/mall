@@ -1,4 +1,4 @@
-// 文件版本：V0.44
+// 文件版本：V0.45
 export type AdminUser = {
   id: string;
   username: string;
@@ -1253,6 +1253,12 @@ export type DividendCloseoutRow = {
   submittedAt?: string | null;
   closedBy?: string | null;
   closedAt?: string | null;
+  sourceSettlementId?: string | null;
+  exitRejectedAt?: string | null;
+  exitReviewRequired?: boolean;
+  exitReviewedBy?: string | null;
+  exitReviewedAt?: string | null;
+  exitReviewNote?: string | null;
   closeoutItems?: DividendCloseoutItem[] | null;
 };
 

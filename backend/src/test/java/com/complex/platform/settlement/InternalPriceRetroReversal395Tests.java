@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static com.complex.platform.settlement.InternalPriceRetroFixture.master;
@@ -351,5 +351,21 @@ class InternalPriceRetroReversal395Tests {
     private long costSum(String entity, String app) {
         return jdbc.queryForObject("SELECT COALESCE(SUM(c.cost_cent), 0) FROM internal_price_retro_costs c JOIN settlement_config_retro_ledger l"
                 + " ON l.ar_ap_item_id = c.ar_ap_item_id WHERE l.application_id = ? AND c.bearer_entity_id = ?", Long.class, app, entity);
+    }
+
+    @Test
+    void cancellationOfLastUnpaidRecoveryClearsArrears() throws Exception {
+        String entry = f.item(f.bar, "k4_" + s, "补偿特饮", 1500);
+        String a = f.compensation(f.bar, entry, 1500, f.amusementCo, day3);
+        String b = f.compensation(f.bar, entry, 1500, f.amusementCo, day3.plusSeconds(600));
+        String app = f.run(f.reprice("k4_" + s, 1200));
+        String id = merged(app, "compensation_fulfillment_recovery");
+        assertThat(jdbc.queryForObject("SELECT unpaid_amount_cent FROM ar_ap_items WHERE id = ?", Long.class, id)).isEqualTo(600L);
+        var settlement = TicketArrearsFixture.pending(jdbc, f.bar, f.platform);
+
+        reverseCompensation(a);
+        assertThat(settlement.status()).isEqualTo("arrears_collecting");
+        reverseCompensation(b);
+        assertThat(settlement.status()).isEqualTo("settled");
     }
 }

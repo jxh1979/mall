@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -805,40 +805,44 @@ class JdbcContractRepository implements ContractRepository {
                 .addValue("through", through == null ? null : through.toString()), String.class);
     }
 
-    /** E1-R14：往来对方是该商户、应收、账期不晚于截止月的各行沿 origin_item_id 上溯到根行（chain.next_id 为空那一行的 root_id）。 */
-    private static final String RETRO_AR_CHAIN = """
-            WITH RECURSIVE chain(item_id, root_id, next_id) AS (
-                SELECT a.id, a.id, a.origin_item_id FROM ar_ap_items a
-                 WHERE a.counterparty_id = :mid AND a.direction = 'receivable'
-                   AND (CAST(:through AS VARCHAR) IS NULL OR a.accounting_period <= CAST(:through AS VARCHAR))
-                UNION ALL
-                SELECT chain.item_id, p.id, p.origin_item_id FROM chain JOIN ar_ap_items p ON p.id = chain.next_id
-            )
-            """;
-
+    // 追-23：原账单定退租截止月，跨月冲正与重述仍随根行。追溯和票务来源可重叠，一条根行只能进一次。
+    // 分账追收和服务费的 accounting_period 可能是次月付账日所在月，按商户综合账单优先取固化的计费月。
+    // 跨截止月作废重开使新行不再有 origin_item_id，通过调整单接回旧欠款。已收先抵旧欠款，新增部分留在发生月。
     @Override
-    public long sumUnpaidRetroArForMerchant(String merchantId, java.time.YearMonth through) {
-        Long sum = jdbcTemplate.queryForObject(RETRO_AR_CHAIN + """
-                SELECT COALESCE(SUM(i.unpaid_amount_cent), 0) FROM chain
-                  JOIN ar_ap_items i ON i.id = chain.item_id
-                  JOIN settlement_config_retro_ledger rl ON rl.ar_ap_item_id = chain.root_id
-                 WHERE chain.next_id IS NULL
+    public Map<String, Long> unpaidSettlementArForMerchant(String merchantId, java.time.YearMonth through) {
+        Map<String, Long> amounts = new java.util.LinkedHashMap<>();
+        jdbcTemplate.query("""
+                WITH RECURSIVE chain(id, paid, eligible, due_date, carried) AS (
+                    SELECT a.id, a.paid_amount_cent, a.unpaid_amount_cent, a.due_date, false
+                      FROM ar_ap_items a LEFT JOIN internal_payable_schedules s ON s.ar_ap_item_id = a.id
+                     WHERE a.origin_item_id IS NULL AND a.counterparty_id = :mid AND a.direction = 'receivable'
+                       AND (CAST(:through AS VARCHAR) IS NULL OR
+                            COALESCE(to_char(s.billing_period_start, 'YYYY-MM'), a.accounting_period) <= CAST(:through AS VARCHAR))
+                       AND (a.source_type IN ('ticket_distribution_recovery', 'single_bar_service_fee', 'pass_drink_settlement',
+                                              'amusement_domain_settlement', 'compensation_fulfillment_recovery')
+                            OR EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id))
+                    UNION ALL
+                    SELECT n.id, n.paid_amount_cent,
+                           CASE WHEN adj.supplement_item_id IS NOT NULL
+                                    THEN LEAST(n.unpaid_amount_cent, LEAST(c.eligible, adj.reopened_cent) - n.paid_amount_cent)
+                                WHEN c.carried
+                                    THEN LEAST(n.unpaid_amount_cent, c.eligible - GREATEST(0, n.paid_amount_cent - c.paid))
+                                ELSE n.unpaid_amount_cent END,
+                           n.due_date, c.carried OR adj.supplement_item_id IS NOT NULL
+                      FROM chain c
+                      JOIN ar_ap_items edge ON edge.origin_item_id = c.id
+                      LEFT JOIN single_bar_service_fee_adjustments adj ON adj.reversal_item_id = edge.id
+                           AND adj.reopened_cent > 0 AND adj.accounting_period > CAST(:through AS VARCHAR)
+                      JOIN ar_ap_items n ON n.id = COALESCE(adj.supplement_item_id, edge.id)
+                     WHERE n.counterparty_id = :mid AND n.direction = 'receivable' AND n.amount_cent > 0
+                )
+                SELECT c.id, c.eligible FROM chain c
+                 WHERE c.eligible > 0 AND NOT EXISTS (SELECT 1 FROM ar_ap_items child WHERE child.origin_item_id = c.id)
+                 ORDER BY c.due_date, c.id
                 """, new MapSqlParameterSource().addValue("mid", merchantId)
-                .addValue("through", through == null ? null : through.toString()), Long.class);
-        return sum == null ? 0L : sum;
-    }
-
-    @Override
-    public List<String> listUnpaidRetroArIdsForMerchant(String merchantId, java.time.YearMonth through) {
-        return jdbcTemplate.queryForList(RETRO_AR_CHAIN + """
-                SELECT i.id FROM chain
-                  JOIN ar_ap_items i ON i.id = chain.item_id
-                  JOIN settlement_config_retro_ledger rl ON rl.ar_ap_item_id = chain.root_id
-                 WHERE chain.next_id IS NULL AND i.unpaid_amount_cent > 0
-                   AND NOT EXISTS (SELECT 1 FROM ar_ap_items c WHERE c.origin_item_id = i.id)
-                 ORDER BY i.due_date, i.id
-                """, new MapSqlParameterSource().addValue("mid", merchantId)
-                .addValue("through", through == null ? null : through.toString()), String.class);
+                .addValue("through", through == null ? null : through.toString()),
+                rs -> { amounts.put(rs.getString("id"), rs.getLong("eligible")); });
+        return amounts;
     }
 
     @Override

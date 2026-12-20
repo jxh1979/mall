@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { cnDate } from "../components/RowDetailDrawer";
 import { useAdminAction } from "../hooks/useAdminAction";
@@ -18,7 +18,7 @@ type Props = Pick<AdminPageProps, "api" | "effectivePermissions" | "setActionRes
 
 const MANAGE_PERMS = ["finance.dividend.manage"];
 // 同 V644 chk_dco_status。
-const STATUS_LABELS: Record<string, string> = { open: "待提交核实", pending_review: "财务法务核实中", verified: "已核实待处理", closed: "已结案" };
+const STATUS_LABELS: Record<string, string> = { open: "待提交核实", pending_review: "财务法务核实中", verified: "已核实待处理", closed: "已结案", voided: "已作废" };
 // 同 V644 chk_dcoi_item_type。
 const ITEM_LABELS: Record<string, string> = { current_period: "本次分红", unpaid_dividend: "已算未发分红", reserve_pending: "保护线待释放" };
 const STATEMENT_STATUS_LABELS: Record<string, string> = { draft: "草稿", pending_review: "待审批", approved: "已审批", paid: "已发放", rejected: "已驳回" };
@@ -113,6 +113,14 @@ export function FinanceDividendCloseoutPanel({ api, effectivePermissions, setAct
       api.post(`/api/v1/finance/dividends/closeouts/${encodeURIComponent(row.id)}/items/${encodeURIComponent(item.id ?? "")}/handle`, request));
   }
 
+  async function reviewExit(row: DividendCloseoutRow) {
+    const note = draft(row.id + ":exit");
+    if (!note) return setFormError("请填写退租驳回后的财务复核意见。");
+    const request = { idempotencyKey: nextKey("dividend-exit-review"), note };
+    await runAction("dividend_closeout_exit_reviewed", request, () =>
+      api.post(`/api/v1/finance/dividends/closeouts/${encodeURIComponent(row.id)}/exit-review`, request));
+  }
+
   async function close(row: DividendCloseoutRow) {
     const request = { idempotencyKey: nextKey("dividend-closeout-close") };
     await runAction("dividend_closeout_closed", request, () =>
@@ -122,14 +130,14 @@ export function FinanceDividendCloseoutPanel({ api, effectivePermissions, setAct
   return (
     <section data-testid="dividend-closeout-panel" aria-label="酒吧关停结算">
       <h3>酒吧关停结算</h3>
-      <p className="admin-muted-action">酒吧关闭须完成关停结算：列出本次分红、已算未发分红与发放保护线待释放款项，关店所在期正式单出单后逐条填写法律性质与处理方式，提交财务、法务核实；核实通过后逐条按核实结果登记处理，全部留痕后结案。不因关店自动核销任何款项；须付或须释放的仍走付款确认、登记付款与留存释放。</p>
+      <p className="admin-muted-action">确认整店永久停业可在此登记，临时暂停或存档不触发。关停结算列出本次分红、已算未发分红与发放保护线待释放款项，关店所在期正式单出单后逐条填写法律性质与处理方式，提交财务、法务核实；核实通过后逐条登记处理。应付款须付清，保护线留存须释放并付清，完成处理登记后才能结案。关店不自动核销款项。关停结算未结案，不能完成退租。</p>
       <div className="admin-form-row" data-testid="dividend-closeout-form">
         <label>酒吧<select data-testid="dividend-closeout-merchant" value={form.merchantId || merchantIds[0] || ""} onChange={(event) => setForm({ ...form, merchantId: event.target.value })}>
           {merchantIds.map((id) => <option key={id} value={id}>{merchantName(id)}</option>)}
         </select></label>
         <label>关店最后营业日<input type="date" data-testid="dividend-closeout-date" value={form.closedBusinessDate} onChange={(event) => setForm({ ...form, closedBusinessDate: event.target.value })} /></label>
         <label>关店原因<input data-testid="dividend-closeout-reason" value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} /></label>
-        <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE_PERMS} disabled={busyAction !== ""} data-testid="dividend-closeout-register" onClick={() => void register()}>登记关停结算</PermissionButton>
+        <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE_PERMS} disabled={busyAction !== ""} data-testid="dividend-closeout-register" onClick={() => void register()}>确认永久关停并登记结算</PermissionButton>
       </div>
       {formError ? <p role="alert" className="admin-inline-error" data-testid="dividend-closeout-error">{formError}</p> : null}
       {closeouts.length === 0 ? <p className="admin-muted-action" data-testid="dividend-closeout-empty">暂无关停结算登记。</p> : closeouts.map((row) => {
@@ -140,6 +148,15 @@ export function FinanceDividendCloseoutPanel({ api, effectivePermissions, setAct
           <div key={row.id} data-testid={`dividend-closeout-row-${row.id}`}>
             <h4>{merchantName(row.merchantId)} · 关店最后营业日 {row.closedBusinessDate} · {STATUS_LABELS[row.status] ?? "状态待核实"}</h4>
             <p>关店原因：{row.reason}{row.submittedAt ? `；提交核实：${row.submittedBy ?? "—"} / ${cnDate(row.submittedAt)}` : ""}{row.closedAt ? `；结案：${row.closedBy ?? "—"} / ${cnDate(row.closedAt)}` : ""}</p>
+            {row.exitReviewRequired ? (
+              <div className="admin-form-row">
+                <span>退租已驳回，原关停登记保留。请财务复核后再办理结案。</span>
+                <label>财务复核意见{input(row.id + ":exit", "财务复核意见", `dividend-exit-note-${row.id}`)}</label>
+                <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE_PERMS} disabled={busyAction !== ""}
+                  data-testid={`dividend-exit-review-${row.id}`} onClick={() => void reviewExit(row)}>登记复核意见</PermissionButton>
+              </div>
+            ) : row.exitReviewNote ? <p>退租驳回复核意见：{row.exitReviewNote}（{cnDate(row.exitReviewedAt)}）</p> : null}
+            {row.status === "voided" ? <p>本次退租已驳回，未送核的自动关停单已作废，正常计期已恢复。</p> : null}
             <div className="admin-table-scroll">
               <table className="admin-table" data-testid={`dividend-closeout-items-${row.id}`}>
                 <thead><tr><th>款项类别</th><th>期间</th><th>说明</th><th>金额（元）</th><th>法律性质</th><th>处理方式</th><th>处理留痕</th></tr></thead>
@@ -174,7 +191,7 @@ export function FinanceDividendCloseoutPanel({ api, effectivePermissions, setAct
               </div>
             ) : null}
             {row.status === "verified" ? (
-              <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE_PERMS} disabled={busyAction !== ""}
+              <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE_PERMS} disabled={busyAction !== "" || !!row.exitReviewRequired}
                 data-testid={`dividend-closeout-close-${row.id}`} onClick={() => void close(row)}>结案</PermissionButton>
             ) : null}
           </div>

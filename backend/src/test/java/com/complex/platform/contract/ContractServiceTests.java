@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.30
+// 文件版本：V0.31
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -851,13 +851,13 @@ class ContractServiceTests {
         InMemoryContractRepository ledger;
 
         @Override
-        public List<DepositOffset> offsetReceivablesWithDeposit(String merchantId, String settlementId, List<String> arApItemIds,
+        public List<DepositOffset> offsetReceivablesWithDeposit(String merchantId, String settlementId, Map<String, Long> limits,
                 long offsetCent) {
-            offsetCalls.add(new Object[]{settlementId, List.copyOf(arApItemIds), offsetCent});
+            offsetCalls.add(new Object[]{settlementId, List.copyOf(limits.keySet()), offsetCent});
             long remaining = depositBalance == null ? offsetCent : Math.min(offsetCent, depositBalance);
             List<DepositOffset> offsets = new ArrayList<>();
-            for (String id : arApItemIds) {
-                long apply = Math.min(remaining, ledger.unpaidOf(id));
+            for (String id : limits.keySet()) {
+                long apply = Math.min(Math.min(remaining, limits.get(id)), ledger.unpaidOf(id));
                 if (apply > 0) {
                     ledger.setUnpaid(id, ledger.unpaidOf(id) - apply);
                     offsets.add(new DepositOffset(id, apply));
@@ -3403,13 +3403,15 @@ class ContractServiceTests {
         final Map<String, Long> retroUnpaid = new java.util.TreeMap<>();
 
         @Override
-        public long sumUnpaidRetroArForMerchant(String merchantId, YearMonth through) {
+        public long sumUnpaidSettlementArForMerchant(String merchantId, YearMonth through) {
             return retroUnpaid.values().stream().mapToLong(Long::longValue).sum();
         }
 
         @Override
-        public List<String> listUnpaidRetroArIdsForMerchant(String merchantId, YearMonth through) {
-            return retroUnpaid.entrySet().stream().filter(e -> e.getValue() > 0).map(Map.Entry::getKey).toList();
+        public Map<String, Long> unpaidSettlementArForMerchant(String merchantId, YearMonth through) {
+            Map<String, Long> limits = new java.util.TreeMap<>(retroUnpaid);
+            limits.values().removeIf(amount -> amount <= 0);
+            return limits;
         }
 
         long unpaidOf(String arApItemId) {

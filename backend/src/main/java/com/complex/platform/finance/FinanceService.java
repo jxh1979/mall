@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.64
+// 文件版本：V0.65
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -3995,17 +3995,19 @@ public class FinanceService implements TerminationSettlementPort {
      * 销账同样回调合同域（此刻结算单仍在「待结算」，状态由终审落账按押金够不够分流，回调不推进）。
      */
     @Override
-    public List<DepositOffset> offsetReceivablesWithDeposit(String merchantId, String settlementId, List<String> arApItemIds,
+    public List<DepositOffset> offsetReceivablesWithDeposit(String merchantId, String settlementId, Map<String, Long> limits,
             long offsetCent) {
         long balance = repository.currentDepositBalanceForUpdate(merchantId);
         long remaining = Math.min(offsetCent, balance);
         Instant now = Instant.now();
         List<DepositOffset> offsets = new java.util.ArrayList<>();
-        for (String id : arApItemIds) {
+        for (var entry : limits.entrySet()) {
+            String id = entry.getKey();
             if (remaining <= 0) {
                 break;
             }
-            long apply = Math.min(remaining, repository.findArApItemByIdForUpdate(id).orElseThrow().unpaidAmountCent());
+            long apply = Math.min(Math.min(remaining, entry.getValue()),
+                    repository.findArApItemByIdForUpdate(id).orElseThrow().unpaidAmountCent());
             if (apply > 0) {
                 settleArApItem(id, apply, DEPOSIT_OFFSET_METHOD, now, settlementId, settlementId, null);
                 offsets.add(new DepositOffset(id, apply));

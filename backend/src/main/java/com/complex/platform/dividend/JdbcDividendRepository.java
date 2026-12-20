@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -1061,7 +1061,7 @@ class JdbcDividendRepository implements DividendRepository {
 
     @Override
     public java.util.Map<String, LocalDate> closeoutClosedDates() {
-        return jdbcTemplate.query("SELECT merchant_id, closed_business_date FROM dividend_closeouts", new MapSqlParameterSource(),
+        return jdbcTemplate.query("SELECT merchant_id, closed_business_date FROM dividend_closeouts WHERE status <> 'voided'", new MapSqlParameterSource(),
                         (rs, i) -> java.util.Map.entry(rs.getString(1), rs.getObject(2, LocalDate.class)))
                 .stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey, java.util.Map.Entry::getValue));
     }
