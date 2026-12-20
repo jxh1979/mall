@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -22,7 +22,14 @@ const FLOWS = [
   { payment_type: "purchase_inbound", payment_type_label: "采购入库", line_codes: ["business_review"] },
   { payment_type: "staff_payroll", payment_type_label: "员工工资", line_codes: [] },
 ];
-const USERS = [{ id: "usr_a", username: "a" }, { id: "usr_b", username: "b" }];
+const USERS = [
+  { id: "owner", username: "商户老板", account_type: "staff", merchant_owner_source: "profile" },
+  { id: "principal", username: "主理人", account_type: "staff", merchant_owner_source: "dividend_plan" },
+  { id: "usr_master_authority", username: "master-authority", account_type: "master_authority" },
+  { id: "vendor", username: "外包", account_type: "outsourced_vendor" },
+  { id: "dealer", username: "经销商", account_type: "dealer" },
+  { id: "usr_a", username: "a", account_type: "staff" }, { id: "usr_b", username: "b", account_type: "merchant_admin" },
+];
 
 function makeApi(): AdminApi {
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
@@ -76,6 +83,17 @@ describe("OrgHierarchyPage 组织层级与审批线维护", () => {
     expect(body.superior_id).toBe("usr_c");
     expect(body.idempotency_key).toBeTruthy();
     await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith("已把 usr_a 的直接上级设为 usr_c"));
+  });
+
+  it("直接上级不可留空，老板、外包、经销商和最高权限不列为待维护员工", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("org-hierarchy-user")).not.toBeNull());
+    const list = screen.getByTestId("org-hierarchy-user") as HTMLSelectElement;
+    expect(Array.from(list.options).map((x) => x.value)).toEqual(["usr_a", "usr_b"]);
+    fireEvent.change(screen.getByTestId("org-hierarchy-superior"), { target: { value: "  " } });
+    fireEvent.click(screen.getByTestId("org-hierarchy-save"));
+    await waitFor(() => expect(screen.getByTestId("org-hierarchy-error").textContent).toContain("请填写直接上级"));
+    expect(vi.mocked(globalThis.fetch).mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
   });
 
   it("直接上级不能是本人；最低起点层级越界在页面即拒绝", async () => {

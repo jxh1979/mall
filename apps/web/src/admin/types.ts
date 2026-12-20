@@ -1,4 +1,4 @@
-// 文件版本：V0.45
+// 文件版本：V0.46
 export type AdminUser = {
   id: string;
   username: string;
@@ -137,6 +137,7 @@ export type GroupOverviewPayload = {
 };
 
 export type AccessUserRow = {
+  merchantOwnerSource?: "profile" | "dividend_plan" | null;
   id: string;
   username: string;
   accountType: string;

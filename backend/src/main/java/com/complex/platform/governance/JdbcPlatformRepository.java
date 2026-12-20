@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.32
+// 文件版本：V0.33
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -30,6 +30,8 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
     };
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.governance.MerchantOwnerAccounts merchantOwners;
     private final ObjectMapper objectMapper;
     // 商户主次联系人姓名及手机号 PII 落库加密。范式同 customers.phone(V188)/ticket_orders.buyer_phone(V247)：
     // 仓库层写时 encrypt、读时 decrypt，业务层始终拿明文；展示脱敏在 controller 按权限做。
@@ -959,13 +961,13 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
                     review_id, policy_code, action_type, object_type, object_id,
                     blocked, review_status, required_level, reviewer_level, decision,
                     reason, evidence_attachment_ids, evaluated_at, initiated_by,
-                    approval_level, required_approver_rank, initiated_at
+                    approval_level, required_approver_rank, ticket_review_bar_id, initiated_at
                 )
                 VALUES (
                     :review_id, :policy_code, :action_type, :object_type, :object_id,
                     :blocked, :review_status, :required_level, :reviewer_level, :decision,
                     :reason, CAST(:evidence_attachment_ids AS jsonb), :evaluated_at, :initiated_by,
-                    :approval_level, :required_approver_rank, :evaluated_at
+                    :approval_level, :required_approver_rank, :ticket_review_bar_id, :evaluated_at
                 )
                 ON CONFLICT (review_id) DO UPDATE SET -- 发起时刻 initiated_at 只在建单写入（V857），办结不改
                     review_status = EXCLUDED.review_status,
@@ -986,7 +988,7 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
                 SELECT review_id, policy_code, action_type, object_type, object_id,
                        blocked, review_status, required_level, reviewer_level, decision,
                        reason, evidence_attachment_ids::text AS evidence_attachment_ids, evaluated_at,
-                       initiated_by, approval_level, required_approver_rank
+                       initiated_by, approval_level, required_approver_rank, ticket_review_bar_id
                   FROM supervisor_review_decisions
                  WHERE review_id = :review_id
                    AND review_status = 'pending_review'
@@ -999,7 +1001,7 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
                 SELECT review_id, policy_code, action_type, object_type, object_id,
                        blocked, review_status, required_level, reviewer_level, decision,
                        reason, evidence_attachment_ids::text AS evidence_attachment_ids, evaluated_at,
-                       initiated_by, approval_level, required_approver_rank
+                       initiated_by, approval_level, required_approver_rank, ticket_review_bar_id
                   FROM supervisor_review_decisions
                  WHERE review_id = :review_id
                 """, Map.of("review_id", reviewId), this::mapSupervisorReview).stream().findFirst();
@@ -1022,7 +1024,7 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
                 SELECT review_id, policy_code, action_type, object_type, object_id,
                        blocked, review_status, required_level, reviewer_level, decision,
                        reason, evidence_attachment_ids::text AS evidence_attachment_ids, evaluated_at,
-                       initiated_by, approval_level, required_approver_rank
+                       initiated_by, approval_level, required_approver_rank, ticket_review_bar_id
                   FROM supervisor_review_decisions
                  WHERE action_type = :action_type
                    AND object_type = :object_type
@@ -1107,7 +1109,7 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
             SELECT review_id, policy_code, action_type, object_type, object_id,
                    blocked, review_status, required_level, reviewer_level, decision,
                    reason, evidence_attachment_ids::text AS evidence_attachment_ids, evaluated_at,
-                   initiated_by, approval_level, required_approver_rank,
+                   initiated_by, approval_level, required_approver_rank, ticket_review_bar_id,
                    beneficiary_id, due_at, escalation_count, escalated_at, forwarded_to
               FROM supervisor_review_decisions
             """;
@@ -1196,6 +1198,12 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
 
     @Override
     public Optional<String> findDirectSuperior(String userId) {
+        return findAssignedSuperior(userId)
+                .filter(ignored -> merchantOwners.withoutSuperiors(java.util.List.of(userId)).isEmpty());
+    }
+
+    @Override
+    public Optional<String> findAssignedSuperior(String userId) {
         return jdbcTemplate.query("SELECT superior_id FROM org_hierarchy WHERE user_id = :user_id AND superior_id IS NOT NULL",
                 new MapSqlParameterSource().addValue("user_id", userId), (rs, rowNumber) -> rs.getString("superior_id")).stream().findFirst();
     }
@@ -1414,7 +1422,8 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
                 .addValue("evaluated_at", timestampWithTimeZone(record.evaluatedAt()))
                 .addValue("initiated_by", record.initiatedBy())
                 .addValue("approval_level", record.approvalLevel())
-                .addValue("required_approver_rank", record.requiredApproverRank());
+                .addValue("required_approver_rank", record.requiredApproverRank())
+                .addValue("ticket_review_bar_id", record.ticketReviewBarId());
     }
 
     private SupervisorReviewDecisionRecord mapSupervisorReview(ResultSet resultSet, int rowNumber) throws SQLException {
@@ -1434,7 +1443,8 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
                 nullableInstant(resultSet, "evaluated_at"),
                 resultSet.getString("initiated_by"),
                 resultSet.getString("approval_level"),
-                integerValue(resultSet, "required_approver_rank")
+                integerValue(resultSet, "required_approver_rank"),
+                resultSet.getString("ticket_review_bar_id")
         );
     }
 

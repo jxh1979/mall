@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StoredValueCounterTopupReversalList } from "./StoredValueCounterTopupReversalList";
@@ -13,6 +13,7 @@ const base = { account_id: "svacc_g", customer_id: "cus_1", card_scope: "general
   created_at: "2026-12-08T02:00:00Z", reversible: true, reversal_request_id: null, reversal_request_status: null, reject_comment: null };
 const rows = [
   { ...base, txn_id: "t1" },
+  { ...base, txn_id: "t6", reversible: false, counter_topup_blocked_reason: "商户老板错充请走正常退卡流程。" },
   { ...base, txn_id: "t2", account_id: "svacc_m", card_scope: "merchant", project_id: null, project_name: null, merchant_id: "mch_1",
     payment_method: "pos", pos_transaction_no: "POS-9", reversible: false },
   { ...base, txn_id: "t3", reversal_request_id: "svctr_3", reversal_request_status: "pending_approval" },
@@ -86,6 +87,12 @@ describe("储值开卡与退卡页 · 我最近办理的柜台充值", () => {
     fireEvent.change(screen.getByLabelText("撤销理由"), { target: { value: "金额录错" } });
     fireEvent.click(screen.getByTestId("stored-value-counter-topup-reversal-submit"));
     await waitFor(() => expect(screen.queryByTestId("stored-value-counter-topup-reversal-outcome")?.textContent).toBe("已撤销"));
+  });
+
+  it("老板可以核对原交易，不能撤销，显示真实退卡提示", async () => {
+    setup();
+    await waitFor(() => expect(rowText("t6")).toContain("商户老板错充请走正常退卡流程。"));
+    expect(reverseButton("t6")?.disabled).toBe(true);
   });
 
   it("这笔钱已经用掉的不能申请撤销：按钮变灰并写明只能走退卡", async () => {

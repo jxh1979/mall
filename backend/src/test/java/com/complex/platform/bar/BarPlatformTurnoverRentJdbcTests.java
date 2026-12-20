@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -80,8 +80,16 @@ class BarPlatformTurnoverRentJdbcTests {
     private RequestPostProcessor contractBiller;
     private String product;
 
+    private com.complex.platform.support.AdmissionReviewFixture admission;
+
+    @org.springframework.test.context.transaction.AfterTransaction
+    void clearReportingLines() {
+        if (admission != null) admission.clean();
+    }
+
     @BeforeEach
     void seed() throws Exception {
+        admission = new com.complex.platform.support.AdmissionReviewFixture(jdbc);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','抽成酒吧综合体','active',now(),now())", project);
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at) VALUES(?,'抽成酒吧','bar','active',?,now(),now())",
                 bar, project);
@@ -332,7 +340,7 @@ class BarPlatformTurnoverRentJdbcTests {
     void webCashierRefundOfAJulySaleIsReversedInAugust() throws Exception {
         contract("turnover_only", 0);
         String refunderId = "usr_bpt_refunder_" + s;
-        RequestPostProcessor refunder = new StaffRequestFixture(jdbc).staff(refunderId, "staff", project, bar,
+        RequestPostProcessor refunder = admission.applicant(refunderId, "usr_bpt_mgr_" + s, project, bar,
                 "bar.bill.adjust", "bar.bill.refund", "finance.payment.register");
         jdbc.update("INSERT INTO refund_authority_limits (id, subject_type, subject_id, refund_domain, limit_amount_cent)"
                 + " VALUES (?, 'staff', ?, 'bar', 100000000)", "ral_bpt_" + s, refunderId);
@@ -388,7 +396,7 @@ class BarPlatformTurnoverRentJdbcTests {
     void twoCrossPeriodRefundsOfOneBarArePostedAsTwoReversals() throws Exception {
         contract("turnover_only", 0);
         String refunderId = "usr_bpt_refunder_" + s;
-        RequestPostProcessor refunder = new StaffRequestFixture(jdbc).staff(refunderId, "staff", project, bar,
+        RequestPostProcessor refunder = admission.applicant(refunderId, "usr_bpt_mgr_" + s, project, bar,
                 "bar.bill.adjust", "bar.bill.refund", "finance.payment.register");
         jdbc.update("INSERT INTO refund_authority_limits (id, subject_type, subject_id, refund_domain, limit_amount_cent)"
                 + " VALUES (?, 'staff', ?, 'bar', 100000000)", "ral_bpt_" + s, refunderId);
@@ -423,7 +431,7 @@ class BarPlatformTurnoverRentJdbcTests {
     void sameMonthRefundIsDeductedFromItsBillAndSnapshotsTheNetAmount() throws Exception {
         contract("turnover_only", 0);
         String refunderId = "usr_bpt_refunder_" + s;
-        RequestPostProcessor refunder = new StaffRequestFixture(jdbc).staff(refunderId, "staff", project, bar,
+        RequestPostProcessor refunder = admission.applicant(refunderId, "usr_bpt_mgr_" + s, project, bar,
                 "bar.bill.adjust", "bar.bill.refund", "finance.payment.register");
         jdbc.update("INSERT INTO refund_authority_limits (id, subject_type, subject_id, refund_domain, limit_amount_cent)"
                 + " VALUES (?, 'staff', ?, 'bar', 100000000)", "ral_bpt_" + s, refunderId);

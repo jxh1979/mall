@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.51
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.52
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1481 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1482 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2962 | 人工事件矩阵正文未覆盖 2913 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1481 | 人工任务映射正文未逐项覆盖 1475 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 910 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2964 | 人工事件矩阵正文未覆盖 2915 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1482 | 人工任务映射正文未逐项覆盖 1476 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 911 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -368,7 +368,7 @@
 | `merchant.portal.settlement.dispute` | staff-token | merchant | 2 | submitMerchantPortalSettlementDispute, rejectMerchantPortalSettlementResolution | OpenAPI 补充，以本附录为准 |
 | `merchant.portal.settlement.view` | staff-token | merchant | 3 | listMerchantPortalTicketSettlements, listMerchantPortalNotices, listMerchantPortalSettlements | OpenAPI 补充，以本附录为准 |
 | `merchant.profile.approve` | staff-token | project-merchant | 1 | approveDeleteMerchant | OpenAPI 补充，以本附录为准 |
-| `merchant.profile.manage` | staff-token | project, project-merchant | 12 | createMerchant, updateMerchant, assignMerchantProject, archiveMerchant, unarchiveMerchant, requestDeleteMerchant, configureMerchantPendingClearAlert, configureMerchantTableTransferLimit, configureMerchantStaffBookingNoShowLimit, configureMerchantPourLossRate, requestMerchantOperatingProject, withdrawMerchantOperatingProjectRequest | 已在权限矩阵正文出现 |
+| `merchant.profile.manage` | staff-token | project, project-merchant | 13 | createMerchant, updateMerchant, setMerchantOwner, assignMerchantProject, archiveMerchant, unarchiveMerchant, requestDeleteMerchant, configureMerchantPendingClearAlert, configureMerchantTableTransferLimit, configureMerchantStaffBookingNoShowLimit, configureMerchantPourLossRate, requestMerchantOperatingProject ... | 已在权限矩阵正文出现 |
 | `merchant.profile.view` | staff-token | platform, project-merchant | 7 | listMerchants, getMerchantPendingClearAlert, getMerchantTableTransferLimit, getMerchantStaffBookingNoShowLimit, getMerchantPourLossRate, getMerchantOperatingProjects, listLeasingFollowUpsForMerchant | 已在权限矩阵正文出现 |
 | `merchant.service_work_order.approve` | staff-token | project-merchant | 1 | approveDeleteMerchantServiceWorkOrder | OpenAPI 补充，以本附录为准 |
 | `merchant.service_work_order.assign` | staff-token | platform, project-merchant | 5 | listMerchantServiceWorkOrderPolicies, saveMerchantServiceWorkOrderPolicy, saveMerchantServiceWorkOrderCloseMethod, assignMerchantServiceWorkOrder, listMerchantServiceWorkOrderOwnerCandidates | OpenAPI 补充，以本附录为准 |
@@ -2221,8 +2221,10 @@
 | `merchant.unarchive_failed` | failure | `unarchiveMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/unarchive` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.unarchived` | success | `unarchiveMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/unarchive` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.update_failed` | failure | `createMerchant` | `POST` | `/api/v1/platform/merchants` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
+| `merchant.update_failed` | failure | `setMerchantOwner` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/owner` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.update_failed` | failure | `updateMerchant` | `PUT` | `/api/v1/platform/merchants/{merchant_id}` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.updated` | success | `createMerchant` | `POST` | `/api/v1/platform/merchants` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
+| `merchant.updated` | success | `setMerchantOwner` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/owner` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.updated` | success | `updateMerchant` | `PUT` | `/api/v1/platform/merchants/{merchant_id}` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.view_failed` | failure | `getMerchantOperatingProjects` | `GET` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.view_failed` | failure | `getMerchantPourLossRate` | `GET` | `/api/v1/platform/merchants/{merchant_id}/pour-loss-rate` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
@@ -4104,6 +4106,7 @@
 | GOV-平台治理 | `requestMerchantOperatingProject` | `POST` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | 申请商户加经营项目(须审批生效) | `merchant.profile.manage` | `merchant.operating_project.requested` / `merchant.operating_project.request_failed` | web | operation 级补充 |
 | GOV-平台治理 | `saveProjectSensitiveOperationRange` | `PUT` | `/api/v1/platform/projects/{project_id}/sensitive-operation-range` | 配置项目敏感操作授权范围(圆心、半径与上下限同配) | `platform.sensitive_operation_range.manage` | `platform.sensitive_operation_range.saved` / `platform.sensitive_operation_range.save_failed` | web | operation 级补充 |
 | GOV-平台治理 | `saveVenueBusinessHours` | `POST` | `/api/v1/platform/venue-business-hours` | 配置场地营业时间 | `governance.space.manage` | `venue_business_hours.updated` / `venue_business_hours.update_failed` | web | operation 级补充 |
+| GOV-平台治理 | `setMerchantOwner` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/owner` | 指定商户老板账号 | `merchant.profile.manage` | `merchant.updated` / `merchant.update_failed` | web | operation 级补充 |
 | GOV-平台治理 | `unarchiveMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/unarchive` | 取消存档商户 | `merchant.profile.manage` | `merchant.unarchived` / `merchant.unarchive_failed` | web | operation 级补充 |
 | GOV-平台治理 | `unarchiveSpaceType` | `POST` | `/api/v1/platform/space-types/{id}/unarchive` | 取消存档空间种类 | `governance.space.manage` | `space_type.unarchived` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `updateApprovalDeadline` | `PUT` | `/api/v1/platform/approval-deadlines/{action_type}` | 配置一种审批类型的审批时限（时限与上下限同配） | `admission.policy.manage` | `governance.approval_deadline.changed` / `governance.approval_deadline.change_failed` | web | operation 级补充 |

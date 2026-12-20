@@ -1,4 +1,4 @@
-// 文件版本：V0.19
+// 文件版本：V0.20
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -872,5 +872,61 @@ describe("OrganizationMerchantPage 对方公司与建主体绑定（第 722 条�
     fireEvent.click(screen.getByTestId("merchant-entity-binding-submit"));
     await waitFor(() => expect(screen.queryByTestId("merchant-entity-binding")).toBeNull());
     await waitFor(() => expect(bindingReads()).toBe(2));
+  });
+});
+
+describe("商户档案指定老板账号", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("只列本商户有效账号，确认后只提交账号字段和幂等键", async () => {
+    const writes: Record<string, unknown>[] = [];
+    renderPage((url, init) => {
+      if (url.includes("/access/users")) return envelope([
+        { id: "u1", username: "店长甲", merchant_id: "m-1", account_type: "staff", status: "active" },
+        { id: "u2", username: "店长乙", merchant_id: "m-2", account_type: "staff", status: "active" },
+        { id: "u3", username: "停用员工", merchant_id: "m-1", account_type: "staff", status: "disabled" },
+        { id: "u4", username: "外包人员", merchant_id: "m-1", account_type: "outsourced_vendor", status: "active" },
+      ]);
+      if (init?.method === "PUT" && url.endsWith("/merchants/m-1/owner")) {
+        writes.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ success: true, data: { merchant_id: "m-1", owner_user_id: "u1" } }));
+      }
+    });
+    await clickRowAction("m-1", "merchant-owner-m-1");
+    await waitFor(() => expect(screen.queryByTestId("merchant-owner-user")).not.toBeNull());
+    const box = screen.getByTestId("merchant-owner-user") as HTMLSelectElement;
+    expect(Array.from(box.options).map((opt) => opt.value)).toEqual(["", "u1"]);
+    expect((screen.getByTestId("merchant-owner-save") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(box, { target: { value: "u1" } });
+    fireEvent.click(screen.getByTestId("merchant-owner-save"));
+    await waitFor(() => expect(writes).toEqual([{ owner_user_id: "u1", idempotency_key: expect.any(String) }]));
+  });
+
+  it("未直接挂店的主理人不进入候选，不展示姓名，酒吧仍提示生效方案优先", async () => {
+    renderPage((url) => {
+      if (url.includes("/platform/merchants")) return envelope([{ ...MERCHANTS[0], id: "m-bar", merchant_type: "bar" }]);
+      if (url.includes("/access/users")) return envelope([
+        { id: "u1", username: "未挂店主理人", merchant_id: null, account_type: "staff", status: "active", merchant_owner_source: "dividend_plan" },
+        { id: "u2", username: "本店员工", merchant_id: "m-bar", account_type: "staff", status: "active" },
+      ]);
+    });
+    await clickRowAction("m-bar", "merchant-owner-m-bar");
+    await waitFor(() => expect(screen.queryByTestId("merchant-owner-panel")).not.toBeNull());
+    const panel = screen.getByTestId("merchant-owner-panel");
+    expect(panel.textContent).toContain("有生效主理人时不能在此覆盖");
+    expect(panel.textContent).not.toContain("未挂店主理人");
+    expect(panel.textContent).toContain("本店员工");
+  });
+
+  it("当前主理人从已生效分红方案读取，不能在档案中覆盖", async () => {
+    renderPage((url) => {
+      if (url.includes("/platform/merchants")) return envelope([{ ...MERCHANTS[0], id: "m-bar", merchant_type: "bar" }]);
+      if (url.includes("/access/users")) return envelope([
+        { id: "u1", username: "甲", merchant_id: "m-bar", account_type: "staff", status: "active", merchant_owner_source: "dividend_plan" },
+      ]);
+    });
+    await clickRowAction("m-bar", "merchant-owner-m-bar");
+    await waitFor(() => expect(screen.queryByText(/生效分红方案的主理人/)).not.toBeNull());
+    expect(screen.queryByTestId("merchant-owner-save")).toBeNull();
   });
 });

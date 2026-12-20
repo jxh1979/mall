@@ -1,6 +1,6 @@
 package com.complex.platform.access.org;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -19,6 +19,7 @@ import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import static com.complex.platform.common.Strings.requireText;
+import static com.complex.platform.governance.chain.ApprovalChainService.requireParallelLineCode;
 
 /**
  * M087-A-01 / A-03（PGM-1.7.1「系统按组织层级自动补全……直接上级节点」「每个部门或业务线须预先设定其平行审批的最低起点层级」；
@@ -35,6 +36,8 @@ public class OrgHierarchyService {
 
     private final SupervisorReviewRepository reviewRepository;
     private final AccessRepository accessRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.governance.MerchantOwnerAccounts owners;
     private final AuthorizationService authorizationService;
     private final IdempotencyService idempotencyService;
     private final AuditEventService auditEventService;
@@ -61,14 +64,15 @@ public class OrgHierarchyService {
         AccessActor actor = authorizationService.currentActor();
         ProjectReach reach = authorizationService.projectReach(actor, MANAGE_PERMISSION);
         accessRepository.lockGrantAuthorizationFacts();
-        requireUserScope(actor, reach, accessRepository.findUserById(id)
-                .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "账号不存在：" + id)));
+        AccessUser employee = accessRepository.findUserById(id)
+                .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "账号不存在：" + id));
+        requireUserScope(actor, reach, employee);
         String superior = blank(request.superiorId()) ? null : request.superiorId().trim();
         if (superior != null) {
             requireUserScope(actor, reach, accessRepository.findUserById(superior)
                     .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "直接上级账号不存在：" + superior)));
         }
-        String line = blank(request.lineCode()) ? null : request.lineCode().trim();
+        String line = blank(request.lineCode()) ? null : requireParallelLineCode(request.lineCode(), "line_code");
         if (line != null) {
             requireLineScope(actor, reach, reviewRepository.findApprovalLine(line)
                     .orElseThrow(() -> ApiException.badRequest("APPROVAL_LINE_NOT_CONFIGURED", "平行审批线未配置：" + line)));
@@ -78,13 +82,20 @@ public class OrgHierarchyService {
                 request.idempotencyKey(),
                 request,
                 () -> {
+                    boolean required = owners == null || owners.requiresDirectSuperior(employee);
+                    if (superior == null && required) {
+                        throw ApiException.badRequest("DIRECT_SUPERIOR_REQUIRED", "员工必须填写直接上级，不能清空");
+                    }
+                    if (superior != null && !required) {
+                        throw ApiException.badRequest("DIRECT_SUPERIOR_NOT_ALLOWED", "商户老板、外部账号和最高权限不设直接上级");
+                    }
                     if (superior != null) {
                         if (superior.equals(id)) {
                             throw ApiException.badRequest("ORG_HIERARCHY_SELF", "直接上级不能是本人");
                         }
                         String cursor = superior;
                         for (int depth = 0; depth < MAX_DEPTH; depth++) {
-                            Optional<String> up = reviewRepository.findDirectSuperior(cursor);
+                            Optional<String> up = reviewRepository.findAssignedSuperior(cursor);
                             if (up.isEmpty()) {
                                 break;
                             }
@@ -116,8 +127,13 @@ public class OrgHierarchyService {
         authorizationService.requirePermission(MANAGE_PERMISSION);
         AccessActor actor = authorizationService.currentActor();
         ProjectReach reach = authorizationService.projectReach(actor, MANAGE_PERMISSION);
-        return reviewRepository.listOrgHierarchy(Integer.MAX_VALUE).stream()
-                .filter(row -> canManageUser(actor, reach, row.userId()))
+        var rows = reviewRepository.listOrgHierarchy(Integer.MAX_VALUE).stream()
+                .filter(row -> canManageUser(actor, reach, row.userId())).toList();
+        var exempt = owners == null ? java.util.Set.<String>of() : owners.withoutSuperiors(
+                rows.stream().map(SupervisorReviewRepository.OrgSuperior::userId).toList());
+        return rows.stream()
+                .map(row -> exempt.contains(row.userId())
+                        ? new SupervisorReviewRepository.OrgSuperior(row.userId(), null, row.lineCode(), row.updatedBy(), row.updatedAt()) : row)
                 .filter(row -> blank(row.superiorId()) || canManageUser(actor, reach, row.superiorId()))
                 .filter(row -> blank(row.lineCode()) || reviewRepository.findApprovalLine(row.lineCode())
                         .map(line -> canManageLine(actor, reach, line)).orElse(false))
@@ -138,7 +154,7 @@ public class OrgHierarchyService {
 
     private SupervisorReviewRepository.ApprovalLine doUpsertApprovalLine(String lineCode, ApprovalLineRequest request) {
         authorizationService.requirePermission(MANAGE_PERMISSION);
-        String code = requireText(lineCode, "line_code");
+        String code = requireParallelLineCode(lineCode, "line_code");
         requireText(request == null ? null : request.idempotencyKey(), "idempotency_key");
         AccessActor actor = authorizationService.currentActor();
         ProjectReach reach = authorizationService.projectReach(actor, MANAGE_PERMISSION);
@@ -247,7 +263,7 @@ public class OrgHierarchyService {
                 request,
                 () -> {
                     List<String> codes = request.lineCodes() == null ? List.of()
-                            : request.lineCodes().stream().map(code -> requireText(code, "line_codes")).distinct().toList();
+                            : request.lineCodes().stream().map(code -> requireParallelLineCode(code, "line_codes")).distinct().toList();
                     for (String code : codes) {
                         if (reviewRepository.findApprovalLine(code).filter(line -> "active".equals(line.status())).isEmpty()) {
                             throw ApiException.badRequest("APPROVAL_LINE_NOT_CONFIGURED", "平行审批线未配置或已停用：" + code);

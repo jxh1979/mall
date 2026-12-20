@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -149,6 +149,9 @@ class AmusementStatusBoardJdbcTests {
         // safety_check_interval_hours；status=inactive 照存，旧契约的 disabled 不在代码取值里，拒绝。第十八批 CF 段 407-R1：建档必带分级与理由。
         RequestPostProcessor manager = new StaffRequestFixture(jdbc).staff("usr_asb_dev_" + s, "staff", complex, merchant,
                 "amusement.device.manage");
+        new StaffRequestFixture(jdbc).staff("usr_asb_sup_" + s, "staff", complex, merchant,
+                "governance.supervisor_review.view", "governance.supervisor_review.approve");
+        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", "usr_asb_dev_" + s, "usr_asb_sup_" + s);
         mockMvc.perform(post("/api/v1/amusement/projects/" + p + "/devices").with(manager).contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("idempotency_key", "asb-dev-" + s, "device_code", "carousel-1",
                                 "name", "木马一号", "status", "inactive", "safety_check_interval_hours", 12,

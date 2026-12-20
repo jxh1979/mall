@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Strings;
@@ -13,6 +13,7 @@ import com.complex.platform.finance.FinanceRepository;
 import com.complex.platform.finance.StoredValueCounterTopupLedgerEntries;
 import com.complex.platform.gate.GuardedAction;
 import com.complex.platform.gate.SensitiveLocationGuard;
+import com.complex.platform.governance.MerchantOwnerAccounts;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,11 +50,12 @@ public class StoredValueCounterTopupService {
     private final AuditEventService auditEventService;
     private final FinanceRepository financeRepository;
     private final StoredValueCounterTopupLedgerEntries ledgerEntries;
+    private final MerchantOwnerAccounts owners;
 
     public StoredValueCounterTopupService(CustomerRepository repository, StoredValueService storedValueService,
             JdbcStoredValueCounterTopupRepository counterTopups, AuthorizationService authorizationService,
             SensitiveLocationGuard locationGuard, IdempotencyService idempotencyService, AuditEventService auditEventService,
-            FinanceRepository financeRepository, StoredValueCounterTopupLedgerEntries ledgerEntries) {
+            FinanceRepository financeRepository, StoredValueCounterTopupLedgerEntries ledgerEntries, MerchantOwnerAccounts owners) {
         this.repository = repository;
         this.storedValueService = storedValueService;
         this.counterTopups = counterTopups;
@@ -63,6 +65,21 @@ public class StoredValueCounterTopupService {
         this.auditEventService = auditEventService;
         this.financeRepository = financeRepository;
         this.ledgerEntries = ledgerEntries;
+        this.owners = owners;
+    }
+
+    // PGM:528：商户老板不办一线柜台充值，原办理人错充需退款的走退卡。主理人账号可以不挂商户号。
+    String counterTopupBlockedReason() {
+        var actor = authorizationService.currentActor();
+        return !authorizationService.isMasterAuthority(actor) && owners.isMerchantOwner(actor.id())
+                ? "商户老板不办理柜台充值，请由有权限的员工办理。已发生错充需退款的，请走正常退卡流程。" : null;
+    }
+
+    public void requireCounterOperator() {
+        String blocked = counterTopupBlockedReason();
+        if (blocked != null) {
+            throw ApiException.forbidden("COUNTER_TOPUP_OWNER_FORBIDDEN", blocked);
+        }
     }
 
     /**
@@ -73,9 +90,9 @@ public class StoredValueCounterTopupService {
         authorizationService.requirePermission(PERMISSION);
         String merchantId = authorizationService.currentMerchantIdQuietly().orElse(null);
         if (merchantId == null) {
-            return new StoredValueCounterTopupRulesView(storedValueService.topupRules(generalCardProject(projectId), null), null);
+            return new StoredValueCounterTopupRulesView(storedValueService.topupRules(generalCardProject(projectId), null), null, counterTopupBlockedReason());
         }
-        return new StoredValueCounterTopupRulesView(storedValueService.topupRules(null, merchantId), issuanceStatus(merchantId));
+        return new StoredValueCounterTopupRulesView(storedValueService.topupRules(null, merchantId), issuanceStatus(merchantId), counterTopupBlockedReason());
     }
 
     /** 第十八批裁决 105 A3：不挂商户的账号可办通用卡的已启用综合体（项目侧按本码可触及的项目，平台管理员与最高权限全部）；挂商户的账号为空。 */
@@ -102,6 +119,7 @@ public class StoredValueCounterTopupService {
 
     /** merchantId 与 projectId 恰有一个：商户卡办本商户卡，通用卡办所选综合体的卡。 */
     private CustomerStoredValueTransactionRecord credit(String merchantId, String projectId, StoredValueCounterTopupRequest request) {
+        requireCounterOperator();
         String method = request.paymentMethod().trim();
         if (!"cash".equals(method) && !"pos".equals(method)) {
             throw ApiException.badRequest("VALIDATION_FAILED", "收款方式只能是现金或 POS 刷卡");

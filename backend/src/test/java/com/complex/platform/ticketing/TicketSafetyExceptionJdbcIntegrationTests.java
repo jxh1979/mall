@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -263,6 +263,30 @@ class TicketSafetyExceptionJdbcIntegrationTests {
         assertThatCode(() -> approved.set(safety.approve(event.get().id(), approve("s1")))).doesNotThrowAnyException();
         assertThat(approved.get().approverBasis()).isEqualTo("night_duty");
         assertThat(safety.list()).extracting(TicketSafetyEventRecord::id).contains(event.get().id());
+    }
+
+    @Test
+    void formerSuperiorOfNewOwnerCannotApproveForNightDuty() {
+        Pass f = pass(1, 1, 10_000L, null);
+        enter(f, 1);
+        String boss = "usr_tk05_boss_" + key;
+        for (String user : List.of(nightUser, boss)) {
+            jdbc.update("""
+                    INSERT INTO access_users (id, username, account_type, organization_id, merchant_id, status, created_at)
+                    VALUES (?, ?, 'staff', ?, NULL, 'active', now())""", user, user, project);
+        }
+        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", nightUser, boss);
+        String merchant = "m_night_" + key;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at, project_id, owner_user_id)"
+                + " VALUES (?, '票务审批商户', 'bar', 'active', now(), now(), ?, ?)", merchant, project, nightUser);
+        jdbc.update("UPDATE access_users SET merchant_id = ? WHERE id = ?", merchant, nightUser);
+        TestSecurityActors.asPlatformAdmin(requester);
+        TicketSafetyEventRecord event = safety.request(request(f, 1));
+        asProjectStaff(boss);
+        assertThatThrownBy(() -> safety.approve(event.id(), approve("stale")))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).code()).isEqualTo("NIGHT_DUTY_MANAGER_REQUIRED");
+        assertThat(status("ticket_safety_events", event.id())).isEqualTo("pending");
     }
 
     /** BSM:804「夜班值班经理及以上」：组织层级中位于本项目夜班职责排班人之上的人员可批准（依据记 superior）。 */

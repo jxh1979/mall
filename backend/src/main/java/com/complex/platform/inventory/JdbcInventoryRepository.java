@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -34,6 +34,8 @@ class JdbcInventoryRepository implements InventoryRepository {
     }
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.governance.MerchantOwnerAccounts merchantOwners;
     private final ObjectMapper objectMapper;
     private final JdbcInventoryRowMapper rowMapper;
     private final PiiCipher piiCipher;
@@ -1704,7 +1706,8 @@ class JdbcInventoryRepository implements InventoryRepository {
     @Override
     public Optional<String> findDirectSuperior(String userId) {
         return jdbcTemplate.query("SELECT superior_id FROM org_hierarchy WHERE user_id = :user_id AND superior_id IS NOT NULL",
-                Map.of("user_id", userId), (rs, n) -> rs.getString("superior_id")).stream().findFirst();
+                Map.of("user_id", userId), (rs, n) -> rs.getString("superior_id")).stream().findFirst()
+                .filter(ignored -> merchantOwners.withoutSuperiors(java.util.List.of(userId)).isEmpty());
     }
 
     /**

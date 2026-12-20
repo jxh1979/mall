@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.65
+// 文件版本：V0.66
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -305,6 +305,9 @@ public class FinanceService implements TerminationSettlementPort {
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
     com.complex.platform.governance.review.SupervisorReviewService reviews;
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.complex.platform.customer.StoredValueCounterTopupService counterTopups;
 
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
@@ -2722,6 +2725,10 @@ public class FinanceService implements TerminationSettlementPort {
         // 归属为平台财务口径（payment_intents 无 merchant 列），靠 finance.payment.register 权限治理不授商户角色。
         PaymentIntentRecord intent = repository.findPaymentIntentById(bodyPaymentId)
                 .orElseThrow(() -> ApiException.notFound("PAYMENT_INTENT_NOT_FOUND", "支付意向不存在或已被删除"));
+        // PGM:528，储值支付意图的线下确认也会立即入账。只限制新确认，不影响其他收款及幂等重放。
+        if (intent.businessOrderType() != null && intent.businessOrderType().startsWith("stored_value_topup")) {
+            counterTopups.requireCounterOperator();
+        }
         long confirmedAmount = requirePositive(actual.amountCent(), "amount_cent");
         if (confirmedAmount != intent.amountCent()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "确认金额必须等于支付意向金额");

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -123,6 +123,9 @@ class FinancePeriodCloseJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.items[0].period_month").value("2026-02"))
                 .andExpect(jsonPath("$.data.items[0].closed_by").value(financeUser));
 
+        String supervisor = "usr_fpc_mgr_" + s;
+        staffs.staff(supervisor, "staff", project, null, "governance.supervisor_review.view", "governance.supervisor_review.approve");
+        jdbc.update("INSERT INTO org_hierarchy(user_id,superior_id) VALUES(?,?)", financeUser, supervisor);
         // ⑧ 封账不另加拦截：该月锁定台账的锁定后补录照常可申请（第十八批 AL 段第 253 条：先上传原始凭证、写责任人）。
         String evidence = com.jayway.jsonpath.JsonPath.read(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                         .multipart("/api/v1/evidence/attachments/upload")

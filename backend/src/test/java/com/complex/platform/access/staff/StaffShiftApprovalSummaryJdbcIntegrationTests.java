@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -66,6 +66,9 @@ class StaffShiftApprovalSummaryJdbcIntegrationTests {
                 + "is_sales_position,created_at,updated_at) VALUES(?,?,?,?,?,?,'approved','active','employed',false,now(),now())",
                 "stf_b108sa_" + s, project, merchant, employee, "赵六" + s, company);
         manager = new StaffRequestFixture(jdbc).staff(managerId, "staff", project, merchant, "staff.shift.manage");
+        String supervisor = "usr_b108sa_sup_" + s;
+        new StaffRequestFixture(jdbc).staff(supervisor, "staff", project, merchant, "governance.supervisor_review.approve");
+        jdbc.update("INSERT INTO org_hierarchy(user_id, superior_id) VALUES (?, ?)", managerId, supervisor);
         jdbc.update("INSERT INTO staff_level_assignments(user_id,staff_level_id,organization_id) VALUES(?,'lvl_m3_upper',?)", managerId, project);
         admin = new StaffRequestFixture(jdbc).staff("usr_b108sa_admin_" + s, "platform_admin", null, null,
                 "governance.space.manage", "governance.supervisor_review.view");

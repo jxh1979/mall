@@ -1,6 +1,6 @@
 package com.complex.platform.ops;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -434,7 +434,20 @@ class BatchArchiveJdbcIntegrationTests {
         String body = body(submit(kt, "ticket_type", types, null, key("te")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("pending_approval")));
         String id = JsonPath.read(body, "$.data.id");
-        decide(boss, JsonPath.read(body, "$.data.review_id"), "approved").andExpect(status().isOk());
+        String review = JsonPath.read(body, "$.data.review_id");
+        var company = companyReviewer("ent", "be_ent_platform", projectA);
+        var wrongCompany = companyReviewer("other", "be_amusement", projectA);
+        var wrongProject = companyReviewer("otherp", "be_ent_platform", projectB);
+        decide(boss, review, "approved").andExpect(status().isForbidden());
+        decide(wrongCompany, review, "approved").andExpect(status().isForbidden());
+        decide(wrongProject, review, "approved").andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/platform/supervisor-review/" + review + "/chain").with(company))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].approver_kind").value("role"));
+        mockMvc.perform(post("/api/v1/platform/supervisor-review/" + review + "/forward").with(company)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("idempotency_key", key("fwd"), "forwarded_to", user("other"), "comment", "核实"))))
+                .andExpect(status().isForbidden());
+        decide(company, review, "approved").andExpect(status().isOk());
         jdbc.update("UPDATE ticket_types SET bar_id = ? WHERE id = ?", barB, types.get(2));
         execute(kt, id).andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("TICKET_TYPE_SCOPE_FORBIDDEN"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_types WHERE id IN (?,?,?) AND archived_at IS NOT NULL", Integer.class,
@@ -531,6 +544,13 @@ class BatchArchiveJdbcIntegrationTests {
     }
 
     /** 酒吧甲的票务店员 kt（持票种、票价规则维护码），组织层级 kt→boss。 */
+    private RequestPostProcessor companyReviewer(String name, String company, String project) {
+        var actor = staffs.staff(user(name), "staff", company, null, APPROVER);
+        jdbc.update("INSERT INTO role_viewable_projects(role_id,viewable_id) VALUES(?,?)", "role_" + user(name), project);
+        jdbc.update("INSERT INTO staff_level_assignments(user_id,staff_level_id,organization_id) VALUES(?,'lvl_m3_upper',?)", user(name), company);
+        return actor;
+    }
+
     private RequestPostProcessor ticketStaff() {
         RequestPostProcessor kt = staffs.staff(user("kt"), "staff", projectA, barA, "ticket.product.manage", "ticket.price_variant.manage");
         hierarchy("kt", "boss");

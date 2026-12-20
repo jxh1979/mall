@@ -1,3 +1,4 @@
+// 文件版本：V0.01
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -100,6 +101,40 @@ describe("AccessGovernancePage 引导式新建授权申请(phase-11)", () => {
     expect(setActionResult).toHaveBeenCalledWith(expect.stringMatching(/^授权申请已提交/)); // PGM-1.18：结果提示全中文
   });
 
+  it("指定最终审批人后可核对和改正，成功再开不沿用上一笔，空白按原策略送审", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("access-grant-review-form")).toBeTruthy());
+    const open = () => fireEvent.click(screen.getByTestId("access-grant-request-create-open"));
+    const confirm = () => fireEvent.click(screen.getByTestId("access-grant-request-guided-next"));
+    const approver = () => screen.getByLabelText("最终审批人") as HTMLInputElement;
+    open();
+    fireEvent.change(screen.getByLabelText("申请类型"), { target: { value: "user_role" } });
+    fireEvent.change(approver(), { target: { value: "u-2" } });
+    confirm();
+    await waitFor(() => expect(screen.getByTestId("access-grant-request-guided-summary").textContent).toContain("u-2"));
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
+      success: false, code: "FINAL_APPROVER_NOT_IN_CHAIN", message: "指定的最终审批人不在发起人的直接上级链上",
+    }), { status: 400, headers: { "content-type": "application/json" } }));
+    fireEvent.click(screen.getByTestId("access-grant-request-create"));
+    await waitFor(() => expect(screen.getByTestId("access-grant-request-guided-error").textContent).toContain("最终审批人"));
+    fireEvent.click(screen.getByTestId("access-grant-request-guided-prev"));
+    expect(approver().value).toBe("u-2");
+    fireEvent.change(approver(), { target: { value: "  u-3  " } });
+    confirm();
+    await waitFor(() => expect(screen.getByTestId("access-grant-request-guided-summary").textContent).toContain("u-3"));
+    fireEvent.click(screen.getByTestId("access-grant-request-create"));
+    await waitFor(() => expect(screen.queryByTestId("access-grant-request-guided")).toBeNull());
+    expect(lastPostBody).toMatchObject({ request_type: "user_role", final_approver_id: "u-3" });
+    open();
+    await waitFor(() => expect(approver().value).toBe(""));
+    fireEvent.change(approver(), { target: { value: "   " } });
+    confirm();
+    await waitFor(() => expect(screen.getByTestId("access-grant-request-guided-summary").textContent).toContain("按授权政策审批"));
+    fireEvent.click(screen.getByTestId("access-grant-request-create"));
+    await waitFor(() => expect(screen.queryByTestId("access-grant-request-guided")).toBeNull());
+    expect(lastPostBody).not.toHaveProperty("final_approver_id");
+  });
+
   it("步内校验拦截：临时权限缺权限码/过期时间则不进确认、不提交", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("access-grant-request-create-open")).toBeTruthy());
@@ -133,6 +168,7 @@ describe("AccessGovernancePage 引导式新建授权申请(phase-11)", () => {
     await waitFor(() => expect(lastPostBody).toBeTruthy());
     const body = lastPostBody as Record<string, unknown>;
     expect(body.request_type).toBe("user_permission_grant");
+    expect(body).not.toHaveProperty("final_approver_id");
     expect(body.target_user_id).toBe("u-1");
     expect(body.permission_codes).toEqual(["finance.refund.create"]);
     expect(body).not.toHaveProperty("expires_at");

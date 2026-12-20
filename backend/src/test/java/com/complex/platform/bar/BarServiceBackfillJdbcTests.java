@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -239,6 +239,8 @@ class BarServiceBackfillJdbcTests {
                 + "'governance.supervisor_review.view','governance.supervisor_review.approve'");
         String readerRole = role("rd", "'bar.table_session.transfer','bar.payroll.view','evidence.attachment.create','evidence.timeline.view'");
         RequestPostProcessor area = account("area", superiorRole, project, null);
+        account("director", superiorRole, project, null);
+        jdbc.update("INSERT INTO org_hierarchy(user_id,superior_id) VALUES(?,?)", user("area"), user("director"));
         RequestPostProcessor lead = account("lead", readerRole, project, merchant);
         RequestPostProcessor stranger = account("stranger", readerRole, otherProject, null);
         RequestPostProcessor rival = account("rival", readerRole, project, otherBar);

@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
@@ -96,6 +96,11 @@ class ManualBackfillMetricJdbcIntegrationTests {
                 null, false, List.of()));
         requester = user(role);
         approver = user(role);
+        String supervisorRole = "mbf_mgr_" + suffix;
+        access.createRole(new RoleRecord(supervisorRole, "项目财务主管", null, "project", "active", Instant.now(),
+                List.of("governance.supervisor_review.view", "governance.supervisor_review.approve"), null, false, List.of()));
+        access.assignUserRole(approver, supervisorRole);
+        jdbc.update("INSERT INTO org_hierarchy(user_id,superior_id) VALUES(?,?)", requester, approver);
         close = "mbf_close_" + suffix;
         jdbc.update("""
                 INSERT INTO finance_daily_closes(id,business_date,scope_type,scope_id,status,locked_at,created_at)

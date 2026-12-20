@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.49
+// 文件版本：V0.50
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -47,6 +47,9 @@ public class SupervisorReviewService {
     // 第十八批 DK 段第 612 条 612-R4：外审按复核单发起时刻（initiated_at，建单写入、审批办结后不变）判原件与审批链。
     @Autowired
     private SupervisorReviewInitiatedAt initiatedAt;
+    @Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.complex.platform.governance.TicketPrincipalReview ticketReview;
     // U09-005：事件发布器必填注入——批准后的员工落地（U05 StaffApprovalService.afterDecision）依赖该事件，不得静默不发。
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
@@ -326,6 +329,16 @@ public class SupervisorReviewService {
 
     @Transactional
     public SupervisorReviewDecisionRecord evaluate(SupervisorReviewEvaluateRequest request) {
+        return evaluate(request, null);
+    }
+
+    /** 只有批量存档业务入口可以传入已核过范围的票种。通用复核请求不能自行指定公司。 */
+    @Transactional
+    public SupervisorReviewDecisionRecord evaluateTicketArchive(SupervisorReviewEvaluateRequest request, List<String> ids) {
+        return evaluate(request, ticketReview.archiveBar(ids));
+    }
+
+    private SupervisorReviewDecisionRecord evaluate(SupervisorReviewEvaluateRequest request, String reviewBar) {
         requireText(request == null ? null : request.idempotencyKey(), "idempotency_key");
         return idempotencyService.execute(
                 "supervisorReviewEvaluate",
@@ -346,7 +359,7 @@ public class SupervisorReviewService {
                     String initiatedBy = authorizationService.currentActor().id();
                     // REQ-69 逐级上提 + 双轨收口（§24.3）：按发起人 level_rank 与策略升级类型计算所需审批人 rank（留痕；M087 起
                     // 审批人身份由组织层级节点决定，rank 只作为档位下限记录）。
-                    ApprovalLevel approvalLevel = ApprovalLevel.fromCode(policy.approvalLevel());
+                    ApprovalLevel approvalLevel = reviewBar == null ? ApprovalLevel.fromCode(policy.approvalLevel()) : ApprovalLevel.SPECIFIC_ROLE;
                     int initiatorRank = authorizationService.currentActorLevelRank();
                     Integer requiredApproverRank = resolveRequiredApproverRank(
                             approvalLevel, initiatorRank, policy.requiredLevel());
@@ -365,8 +378,8 @@ public class SupervisorReviewService {
                             request.evidenceAttachmentIds() == null ? List.of() : List.copyOf(request.evidenceAttachmentIds()),
                             Instant.now(),
                             initiatedBy,
-                            policy.approvalLevel(),
-                            requiredApproverRank
+                            approvalLevel.code(),
+                            requiredApproverRank, reviewBar
                     );
                     if (blocked) {
                         String beneficiaryId = textPresent(request.beneficiaryId()) ? request.beneficiaryId().trim() : null;
@@ -375,7 +388,7 @@ public class SupervisorReviewService {
                         supervisorReviewRepository.saveSupervisorReview(decision);
                         scheduleDeadline(decision.reviewId(), beneficiaryId, actionType);
                         generateChain(decision.reviewId(), initiatedBy, beneficiaryId, approvalLevel, request.finalApproverId(), lines, policy.requiredLevel(),
-                                actionType);
+                                actionType, true, reviewBar);
                     }
                     auditEventService.recordSuccess(
                             "governance.supervisor_review.evaluated",
@@ -445,10 +458,12 @@ public class SupervisorReviewService {
                                 "SUPERVISOR_SELF_REVIEW_FORBIDDEN", "操作发起人不能复核自己发起的操作");
                     }
                     List<ApprovalChainNode> nodes = supervisorReviewRepository.listChainNodes(id);
-                    if (nodes.isEmpty()) {
+                    if (nodes.isEmpty() || ("approved".equals(decision)
+                            && nodes.stream().noneMatch(n -> ApprovalChainNode.MAIN_LINE.equals(n.lineCode())))) {
                         throw ApiException.forbidden("APPROVAL_CHAIN_UNRESOLVED",
                                 "审批链未生成；请补齐组织层级、人事会签配置及有效授权后重新生成审批链");
                     }
+                    requireTicketReviewer(pending.ticketReviewBarId(), reviewerId, pending.requiredLevel());
                     ApprovalChainNode node = resolveDecidableNode(pending, nodes, reviewerId, reviewerLevel);
                     if (ApprovalLevel.HR_THREE_LEVELS_UP.code().equals(pending.approvalLevel())
                             && (staffHrRouting == null || !staffHrRouting.canReviewEmployee(reviewerId,
@@ -525,7 +540,7 @@ public class SupervisorReviewService {
                             now,
                             pending.initiatedBy(),
                             pending.approvalLevel(),
-                            pending.requiredApproverRank()
+                            pending.requiredApproverRank(), pending.ticketReviewBarId()
                     );
                     supervisorReviewRepository.saveSupervisorReview(result);
                     auditEventService.recordSuccess(
@@ -621,11 +636,18 @@ public class SupervisorReviewService {
         }
     }
 
+    private void requireTicketReviewer(String barId, String userId, int level) {
+        if (barId != null && !ticketReview.eligible(barId, userId, APPROVE_PERMISSION, roleNodeLevelGate(level))) {
+            throw ApiException.forbidden("TICKET_DOMAIN_APPROVER_REQUIRED", "该票务申请须由本店所属娱乐平台公司有审批权限且负责该项目的人员复核");
+        }
+    }
+
     /** specific_role 节点：沿用 M007 的主管级别闸、角色闸与同商户范围闸（不满足即抛原错误码）。 */
     private void requireRoleNodeGates(SupervisorReviewDecisionRecord pending, String reviewerId, int reviewerLevel) {
         if (reviewerLevel < roleNodeLevelGate(pending.requiredLevel())) {
             throw ApiException.forbidden("SUPERVISOR_LEVEL_TOO_LOW", "复核人级别低于要求的复核级别");
         }
+        if (pending.ticketReviewBarId() != null) return; // 第 629 条：裁决前已检查公司、角色和项目，不能再要求与主理人同商户。
         // 双轨收口的角色闸/范围闸仅在可解析角色与隔离键时强制；不可解析时回退既有 level 闸（向后兼容）。
         if (authorizationService.canResolveRoles()) {
             SupervisorReviewPolicyRecord policy = findPolicyByCode(pending.policyCode());
@@ -724,7 +746,10 @@ public class SupervisorReviewService {
         if (blockPolicy != null) {
             requireDefaultLines(blockPolicy, List.of()); // M007-R6-01：策略固定要求平行线（税费三审）的事项不能经无平行线的准入阻断路径发起（fail-closed）
         }
-        ApprovalLevel approvalLevel = ApprovalLevel.fromCode(approvalLevelCode);
+        String reviewBar = "ticketing_dyn_pricing_over_scope".equals(policyCode)
+                && "ticketing.dynamic_pricing_publish".equals(actionType) && "ticket_dynamic_pricing_rule".equals(objectType)
+                && ApprovalLevel.ONE_LEVEL_UP.code().equals(approvalLevelCode) ? ticketReview.dynamicBar(objectId) : null;
+        ApprovalLevel approvalLevel = reviewBar == null ? ApprovalLevel.fromCode(approvalLevelCode) : ApprovalLevel.SPECIFIC_ROLE;
         int initiatorRank = authorizationService.currentActorLevelRank();
         Integer requiredApproverRank = resolveRequiredApproverRank(approvalLevel, initiatorRank, requiredLevel);
         SupervisorReviewDecisionRecord decision = new SupervisorReviewDecisionRecord(
@@ -742,8 +767,8 @@ public class SupervisorReviewService {
                 List.of(),
                 Instant.now(),
                 initiatedBy,
-                approvalLevelCode,
-                requiredApproverRank
+                approvalLevel.code(),
+                requiredApproverRank, reviewBar
         );
         supervisorReviewRepository.saveSupervisorReview(decision);
         String blockedContent = GATED_REQUEST_CONTENT.get();
@@ -751,7 +776,7 @@ public class SupervisorReviewService {
             supervisorReviewRepository.bindSupervisorReviewToBlockedContent(decision.reviewId(), blockedContent);
         }
         scheduleDeadline(decision.reviewId(), beneficiaryId, actionType);
-        generateChain(decision.reviewId(), initiatedBy, beneficiaryId, approvalLevel, finalApproverId, List.of(), requiredLevel, actionType);
+        generateChain(decision.reviewId(), initiatedBy, beneficiaryId, approvalLevel, finalApproverId, List.of(), requiredLevel, actionType, true, reviewBar);
         auditEventService.recordSuccess(
                 "admission.blocked",
                 MANAGE_PERMISSION,
@@ -792,7 +817,7 @@ public class SupervisorReviewService {
         supervisorReviewRepository.saveSupervisorReview(new SupervisorReviewDecisionRecord(
                 reviewId, pending.policyCode(), pending.actionType(), pending.objectType(), pending.objectId(), false,
                 closed, pending.requiredLevel(), pending.reviewerLevel(), closed, pending.reason(),
-                pending.evidenceAttachmentIds(), now, pending.initiatedBy(), pending.approvalLevel(), pending.requiredApproverRank()));
+                pending.evidenceAttachmentIds(), now, pending.initiatedBy(), pending.approvalLevel(), pending.requiredApproverRank(), pending.ticketReviewBarId()));
         auditEventService.recordSuccess("governance.supervisor_review.cancelled", APPROVE_PERMISSION, "supervisor_review", reviewId,
                 null, null, Map.of("reason", reason == null ? "" : reason, "action_type", pending.actionType(),
                         "object_type", pending.objectType() == null ? "" : pending.objectType(),
@@ -835,7 +860,7 @@ public class SupervisorReviewService {
         String beneficiaryId = supervisorReviewRepository.findSupervisorReviewSchedule(id)
                 .map(SupervisorReviewRepository.ReviewSchedule::beneficiaryId).orElse(null);
         List<ApprovalChainNode> nodes = generateChain(id, pending.initiatedBy(), beneficiaryId,
-                ApprovalLevel.fromCode(pending.approvalLevel()), null, List.of(), pending.requiredLevel(), pending.actionType());
+                ApprovalLevel.fromCode(pending.approvalLevel()), null, List.of(), pending.requiredLevel(), pending.actionType(), false, pending.ticketReviewBarId());
         if (nodes.isEmpty()) {
             throw ApiException.conflict("APPROVAL_CHAIN_UNRESOLVED", "组织层级、人事会签配置或有效授权尚未补齐，审批链无法生成");
         }
@@ -853,9 +878,19 @@ public class SupervisorReviewService {
 
     private List<ApprovalChainNode> generateChain(String reviewId, String initiatedBy, String beneficiaryId, ApprovalLevel level,
                                                   String finalApproverId, List<ApprovalChainService.ParallelLine> lines, int requiredLevel,
-                                                  String actionType) {
+                                                  String actionType, boolean submitting, String reviewBar) {
         List<ApprovalChainNode> nodes;
-        if (level == ApprovalLevel.HR_THREE_LEVELS_UP) {
+        if (reviewBar != null) {
+            if (textPresent(finalApproverId)) {
+                requireTicketReviewer(reviewBar, finalApproverId, requiredLevel);
+                if (finalApproverId.equals(initiatedBy)) {
+                    throw ApiException.forbidden("SUPERVISOR_SELF_REVIEW_FORBIDDEN", "主理人不得复核本人发起的票务申请");
+                }
+            }
+            nodes = List.of(new ApprovalChainNode("node_" + UUID.randomUUID(), reviewId, ApprovalChainNode.MAIN_LINE, 1,
+                    textPresent(finalApproverId) ? ApprovalChainNode.KIND_USER : ApprovalChainNode.KIND_ROLE,
+                    textPresent(finalApproverId) ? finalApproverId : null, ApprovalChainNode.PENDING, null, null, null, null, 0, null));
+        } else if (level == ApprovalLevel.HR_THREE_LEVELS_UP) {
             var hr = staffHrRouting == null ? Optional.<String>empty() : staffHrRouting.resolve(beneficiaryId, initiatedBy);
             nodes = List.of();
             if (hr.isPresent()) {
@@ -878,6 +913,11 @@ public class SupervisorReviewService {
             }
         } else {
             nodes = chainService.generate(reviewId, initiatedBy, beneficiaryId, level, finalApproverId, lines, requiredLevel);
+            // PGM:528，主线缺失时不能只靠平行会签通过。最高权限终审本身就是合法的主线。
+            if (submitting && nodes.stream().noneMatch(n -> ApprovalChainNode.MAIN_LINE.equals(n.lineCode()))
+                    && !authorizationService.isMasterAuthority(authorizationService.currentActor())) {
+                throw ApiException.conflict("DIRECT_SUPERIOR_REQUIRED", "该事项须由发起人的上级审批，当前没有可审批的上级。请维护组织层级或由具备权限且有上级的员工发起");
+            }
         }
         if (nodes.isEmpty()) {
             // fail-closed：组织层级未维护，链无法生成；单据留痕待审，无人可裁决，层级补齐后重生成。
@@ -1250,8 +1290,10 @@ public class SupervisorReviewService {
                     if (nodes.isEmpty()) {
                         throw ApiException.forbidden("APPROVAL_CHAIN_UNRESOLVED", "组织层级未维护，审批链未生成，无法转发");
                     }
+                    requireTicketReviewer(pending.ticketReviewBarId(), actorId, pending.requiredLevel());
                     ApprovalChainNode node = resolveForwardableNode(pending, nodes, actorId);
                     String target = requireText(request.forwardedTo(), "forwarded_to");
+                    requireTicketReviewer(pending.ticketReviewBarId(), target, pending.requiredLevel());
                     if (target.equals(pending.initiatedBy()) || isOriginalApplicant(pending, target)
                             || schedule.map(s -> target.equals(s.beneficiaryId())).orElse(false)) {
                         throw ApiException.forbidden("SUPERVISOR_FORWARD_TARGET_FORBIDDEN", "不得转发给申请人本人或直接受益人");
@@ -1401,6 +1443,13 @@ public class SupervisorReviewService {
                               boolean bySubject) {
         String reviewId = item.decision().reviewId();
         List<ApprovalChainNode> nodes = supervisorReviewRepository.listChainNodes(reviewId);
+        String bar = item.decision().ticketReviewBarId();
+        if (bar != null && !actor.id().equals(item.decision().initiatedBy())) {
+            if (!ticketReview.eligible(bar, actor.id(), APPROVE_PERMISSION, roleNodeLevelGate(item.decision().requiredLevel()))) {
+                return false;
+            }
+            if (nodes.stream().anyMatch(n -> ApprovalChainNode.KIND_ROLE.equals(n.approverKind()))) return true;
+        }
         boolean currentApprover = ApprovalChainService.currentNodes(nodes).stream()
                 .anyMatch(node -> actor.id().equals(node.approverId()) || actor.id().equals(node.forwardedTo()));
         if (currentApprover || (item.schedule() != null && actor.id().equals(item.schedule().forwardedTo()))) {
@@ -1503,6 +1552,8 @@ public class SupervisorReviewService {
         boolean recordRequest = request != null && request.identified();
         Optional<SupervisorReviewDecisionRecord> released = supervisorReviewRepository
                 .findApprovedUnreleasedSupervisorReview(actionType, type, id, actorId, content)
+                .filter(record -> record.ticketReviewBarId() == null
+                        || record.ticketReviewBarId().equals(ticketReview.dynamicBar(id)))
                 .filter(record -> supervisorReviewRepository.markSupervisorReviewReleased(record.reviewId(), actorId, Instant.now(),
                         recordRequest ? request.idempotencyKey() : null, recordRequest ? request.requestDigest() : null));
         released.ifPresent(record -> auditEventService.recordSuccess(

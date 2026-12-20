@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
@@ -71,8 +71,16 @@ class BarBillReopenJdbcIntegrationTests {
     private RequestPostProcessor refunder;
     private RequestPostProcessor resolver;
 
+    private com.complex.platform.support.AdmissionReviewFixture admission;
+
+    @org.springframework.test.context.transaction.AfterTransaction
+    void clearReportingLines() {
+        if (admission != null) admission.clean();
+    }
+
     @BeforeEach
     void seed() throws Exception {
+        admission = new com.complex.platform.support.AdmissionReviewFixture(jdbc);
         String project = "prj_rb_" + s;
         String company = "ent_rb_" + s;
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','反结综合体','active',now(),now())", project);
@@ -102,17 +110,14 @@ class BarBillReopenJdbcIntegrationTests {
                 "active", now, now, "merchant_prepaid", 8_000L, 0L));
         // 收银：下单、生成账单、登记收款、反结；也持主管复核审批码，用来验证不能批自己发起的反结。本酒吧主管为收银的直接上级。
         StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
-        cashier = staffs.staff(cashierId, "staff", project, bar, "bar.order.create", "finance.payment.register", "bar.bill.reopen",
-                "governance.supervisor_review.approve");
         String supervisorId = "usr_rb_sup_" + s;
-        supervisor = staffs.staff(supervisorId, "staff", project, bar,
-                "governance.supervisor_review.view", "governance.supervisor_review.approve", "governance.supervisor_review.manage");
+        cashier = admission.applicant(cashierId, supervisorId, project, bar, "bar.order.create", "finance.payment.register", "bar.bill.reopen",
+                "governance.supervisor_review.approve");
+        supervisor = admission.reviewer(supervisorId, project, bar);
         viewer = staffs.staff("usr_rb_view_" + s, "staff", project, bar, "bar.bill.split_merge");
-        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", cashierId, supervisorId);
         // 第十八批裁决 45 用例：持 bar.bill.refund 的员工登记退款（直接上级同为本酒吧主管，本域自助退款额度 AUD-007），主管处置异常账单。
         String refunderId = "usr_rb_ref_" + s;
-        refunder = staffs.staff(refunderId, "staff", project, bar, "bar.bill.adjust", "bar.bill.refund");
-        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", refunderId, supervisorId);
+        refunder = admission.applicant(refunderId, supervisorId, project, bar, "bar.bill.adjust", "bar.bill.refund");
         jdbc.update("INSERT INTO refund_authority_limits (id, subject_type, subject_id, refund_domain, limit_amount_cent)"
                 + " VALUES (?, 'staff', ?, 'bar', 100000000)", "ral_rb_" + s, refunderId);
         resolver = staffs.staff("usr_rb_res_" + s, "staff", project, bar, "bar.bill.anomaly.resolve");

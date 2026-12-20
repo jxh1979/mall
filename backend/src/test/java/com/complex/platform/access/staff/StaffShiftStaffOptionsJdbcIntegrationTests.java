@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -149,6 +149,9 @@ class StaffShiftStaffOptionsJdbcIntegrationTests {
         employee("fp", entityA, null, entityA, "pending_entry", "可排员工乙" + s);
         String other = employee("fb", entityB, null, entityB, "employed", "他公司员工" + s);
         RequestPostProcessor supervisor = supervisorOf(entityA);
+        String approver = "usr_b108so_approver_" + s;
+        new StaffRequestFixture(jdbc).staff(approver, "staff", entityA, null, "governance.supervisor_review.approve");
+        jdbc.update("INSERT INTO org_hierarchy(user_id, superior_id) VALUES (?, ?)", "usr_b108so_sup_" + seq + "_" + s, approver);
 
         List<String> listed = JsonPath.read(options(supervisor), "$.data.items[*].user_id");
         assertThat(listed).hasSize(2).doesNotContain(other);

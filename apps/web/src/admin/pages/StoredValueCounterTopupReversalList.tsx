@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { FormModal } from "../components/FormModal";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
@@ -22,6 +22,7 @@ type MineRow = {
   posTransactionNo: string | null;
   createdAt: string;
   reversible: boolean;
+  counterTopupBlockedReason?: string | null;
   reversalRequestId: string | null;
   reversalRequestStatus: string | null;
   rejectComment: string | null;
@@ -112,9 +113,9 @@ export function StoredValueCounterTopupReversalList({ api, effectivePermissions,
     }
     return (
       <>
-        <PermissionButton permissionsState={effectivePermissions} permissions={TOPUP} disabled={!row.reversible} disabledHint={USED}
+        <PermissionButton permissionsState={effectivePermissions} permissions={TOPUP} disabled={!row.reversible} disabledHint={row.counterTopupBlockedReason ?? USED}
           data-testid={`stored-value-counter-topup-reverse-${row.txnId}`} onClick={() => { setReason(""); setTarget(row); }}>申请撤销</PermissionButton>
-        {!row.reversible && <span>{USED}</span>}
+        {!row.reversible && <span>{row.counterTopupBlockedReason ?? USED}</span>}
       </>
     );
   }

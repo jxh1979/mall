@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -66,10 +66,18 @@ class CustomerShowcaseJdbcIntegrationTests {
     private CustomerTicketPaymentFixture f;
     private StaffRequestFixture staffs;
 
+    private com.complex.platform.support.AdmissionReviewFixture admission;
+
+    @org.springframework.test.context.transaction.AfterTransaction
+    void clearReportingLines() {
+        if (admission != null) admission.clean();
+    }
+
     @BeforeEach
     void seed() {
         f = new CustomerTicketPaymentFixture(mockMvc, jdbc, json, customers, 0L);
         staffs = new StaffRequestFixture(jdbc);
+        admission = new com.complex.platform.support.AdmissionReviewFixture(jdbc);
     }
 
     @Test
@@ -95,11 +103,8 @@ class CustomerShowcaseJdbcIntegrationTests {
         anonymous("/api/v1/customer/projects").andExpect(status().isOk()).andExpect(jsonPath(project + ".intro").value(contains(nullValue())));
         String editorId = "usr_show_ed_" + f.suffix;
         String supervisorId = "usr_show_sup_" + f.suffix;
-        RequestPostProcessor editor = staffs.staff(editorId, "staff", f.projectId, null, "customer.home_content.manage");
-        RequestPostProcessor supervisor = staffs.staff(supervisorId, "staff", f.projectId, null,
-                "governance.supervisor_review.view", "governance.supervisor_review.approve", "governance.supervisor_review.manage");
-        // 一级上级＝编辑人的直接上级（组织层级）。
-        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", editorId, supervisorId);
+        RequestPostProcessor editor = admission.applicant(editorId, supervisorId, f.projectId, null, "customer.home_content.manage");
+        RequestPostProcessor supervisor = admission.reviewer(supervisorId, f.projectId, null);
         Map<String, Object> body = Map.of("intro", "城市娱乐综合体，含酒吧与游乐。", "announcement", "本周六晚有乐队演出。");
         String blocked = publish(editor, body).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("ADMISSION_BLOCKED")).andReturn().getResponse().getContentAsString();
@@ -166,10 +171,8 @@ class CustomerShowcaseJdbcIntegrationTests {
     void homeContentRejectionShownToEditorWithComment() throws Exception {
         String editorId = "usr_show_ed_" + f.suffix;
         String supervisorId = "usr_show_sup_" + f.suffix;
-        RequestPostProcessor editor = staffs.staff(editorId, "staff", f.projectId, null, "customer.home_content.manage");
-        RequestPostProcessor supervisor = staffs.staff(supervisorId, "staff", f.projectId, null,
-                "governance.supervisor_review.view", "governance.supervisor_review.approve", "governance.supervisor_review.manage");
-        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", editorId, supervisorId);
+        RequestPostProcessor editor = admission.applicant(editorId, supervisorId, f.projectId, null, "customer.home_content.manage");
+        RequestPostProcessor supervisor = admission.reviewer(supervisorId, f.projectId, null);
         Map<String, Object> body = Map.of("intro", "城市娱乐综合体，含酒吧与游乐。", "announcement", "本周六晚有乐队演出。");
         String first = blockedReview(editor, body);
         decide(supervisor, first, "rejected", "公告措辞要改，请重写");
@@ -223,11 +226,9 @@ class CustomerShowcaseJdbcIntegrationTests {
     void eachReviewShowsItsOwnBlockedVersion() throws Exception {
         String editorId = "usr_show_ed_" + f.suffix;
         String supervisorId = "usr_show_sup_" + f.suffix;
-        RequestPostProcessor editor = staffs.staff(editorId, "staff", f.projectId, null, "customer.home_content.manage");
-        RequestPostProcessor colleague = staffs.staff("usr_show_co_" + f.suffix, "staff", f.projectId, null, "customer.home_content.manage");
-        RequestPostProcessor supervisor = staffs.staff(supervisorId, "staff", f.projectId, null,
-                "governance.supervisor_review.view", "governance.supervisor_review.approve", "governance.supervisor_review.manage");
-        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", editorId, supervisorId);
+        RequestPostProcessor editor = admission.applicant(editorId, supervisorId, f.projectId, null, "customer.home_content.manage");
+        RequestPostProcessor colleague = admission.applicant("usr_show_co_" + f.suffix, supervisorId, f.projectId, null, "customer.home_content.manage");
+        RequestPostProcessor supervisor = admission.reviewer(supervisorId, f.projectId, null);
         // 第二版不传公告：版本行与闸口按同一份原始请求算摘要
         Map<String, Object> second = Map.of("intro", "首页第二版介绍。");
         String r1 = blockedReview(editor, Map.of("intro", "首页第一版介绍。", "announcement", "第一版公告。"));
@@ -275,11 +276,9 @@ class CustomerShowcaseJdbcIntegrationTests {
         String project = "$.data[?(@.project_id == '" + f.projectId + "')]";
         String editorId = "usr_show_ed_" + f.suffix;
         String supervisorId = "usr_show_sup_" + f.suffix;
-        RequestPostProcessor editor = staffs.staff(editorId, "staff", f.projectId, null, "customer.home_content.manage");
-        RequestPostProcessor colleague = staffs.staff("usr_show_co_" + f.suffix, "staff", f.projectId, null, "customer.home_content.manage");
-        RequestPostProcessor supervisor = staffs.staff(supervisorId, "staff", f.projectId, null,
-                "governance.supervisor_review.view", "governance.supervisor_review.approve", "governance.supervisor_review.manage");
-        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", editorId, supervisorId);
+        RequestPostProcessor editor = admission.applicant(editorId, supervisorId, f.projectId, null, "customer.home_content.manage");
+        RequestPostProcessor colleague = admission.applicant("usr_show_co_" + f.suffix, supervisorId, f.projectId, null, "customer.home_content.manage");
+        RequestPostProcessor supervisor = admission.reviewer(supervisorId, f.projectId, null);
         String otherProject = "project_show2_" + f.suffix;
         jdbc.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at)"
                 + " VALUES (?, 'complex', '另一测试综合体', 'active', now(), now())", otherProject);
@@ -335,10 +334,8 @@ class CustomerShowcaseJdbcIntegrationTests {
     void draftSubmitterAbandonsRejectedOrApprovedDraft() throws Exception {
         String editorId = "usr_show_ed_" + f.suffix;
         String supervisorId = "usr_show_sup_" + f.suffix;
-        RequestPostProcessor editor = staffs.staff(editorId, "staff", f.projectId, null, "customer.home_content.manage");
-        RequestPostProcessor supervisor = staffs.staff(supervisorId, "staff", f.projectId, null,
-                "governance.supervisor_review.view", "governance.supervisor_review.approve", "governance.supervisor_review.manage");
-        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", editorId, supervisorId);
+        RequestPostProcessor editor = admission.applicant(editorId, supervisorId, f.projectId, null, "customer.home_content.manage");
+        RequestPostProcessor supervisor = admission.reviewer(supervisorId, f.projectId, null);
         String rejected = blockedReview(editor, Map.of("intro", "被驳回的介绍。", "announcement", ""));
         decide(supervisor, rejected, "rejected", "介绍要重写");
         withdraw(editor).andExpect(status().isOk());
@@ -365,8 +362,9 @@ class CustomerShowcaseJdbcIntegrationTests {
      */
     @Test
     void masterWithdrawsDraftSubmittersPendingReview() throws Exception {
+        String supervisorId = "usr_show_sup_" + f.suffix;
         String editorId = "usr_show_ed_" + f.suffix;
-        RequestPostProcessor editor = staffs.staff(editorId, "staff", f.projectId, null, "customer.home_content.manage");
+        RequestPostProcessor editor = admission.applicant(editorId, supervisorId, f.projectId, null, "customer.home_content.manage");
         String r1 = blockedReview(editor, Map.of("intro", "等最高权限撤回的介绍。", "announcement", ""));
         String r2 = blockedReview(editor, Map.of("intro", "等最高权限撤回的第二版介绍。", "announcement", ""));
         withdraw(master()).andExpect(status().isOk());
@@ -470,7 +468,7 @@ class CustomerShowcaseJdbcIntegrationTests {
         return ids.get(0);
     }
 
-    /** 复核单在独立事务里建立，看不到本例事务里补的组织层级：先按真实接口重生成审批链，再由一级上级经真实审批接口裁决。 */
+    /** 独立事务已生成主线，重生成应返回原有链，再由真实上级裁决。 */
     private void decide(RequestPostProcessor supervisor, String reviewId, String decision, String comment) throws Exception {
         mockMvc.perform(post("/api/v1/platform/supervisor-review/" + reviewId + "/chain/regenerate").with(supervisor))
                 .andExpect(status().isOk());
