@@ -1,5 +1,7 @@
 package com.complex.platform.settlement;
 
+// 文件版本：V0.01
+
 import com.complex.platform.bar.BarCommissionRateConfigPort;
 import com.complex.platform.common.api.ApiException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -44,20 +46,25 @@ public class JdbcCommissionPointsConfigRepository
     @Override
     public int findCommissionRateBp(String projectId, String merchantId, String roleType) {
         Integer bp = jdbcTemplate.query("""
-                SELECT rate_bp FROM bar_commission_rate_configs
-                 WHERE status = 'active' AND is_draft = FALSE
-                   AND role_type = :role_type
-                   AND (project_id IS NULL OR project_id = :project_id)
-                   AND (merchant_id IS NULL OR merchant_id = :merchant_id)
-                 ORDER BY (project_id IS NOT NULL) DESC,
-                          (merchant_id IS NOT NULL) DESC
-                 LIMIT 1
+                SELECT rate_bp FROM effective_bar_commission_rates(CAST(:project_id AS varchar),CAST(:merchant_id AS varchar))
+                 WHERE role_type = :role_type
                 """, new MapSqlParameterSource()
                 .addValue("project_id", projectId)
                 .addValue("merchant_id", merchantId)
                 .addValue("role_type", roleType),
                 rs -> rs.next() ? rs.getInt("rate_bp") : null);
         return requireConfigured(bp, "bar_commission_rate_configs.rate_bp / role_type=" + roleType, projectId);
+    }
+
+    @Override
+    public int lockedCommissionRateBp(String orderId, String merchantId, String roleType) {
+        Integer bp = jdbcTemplate.query("""
+                SELECT (commission_rate_snapshot -> CAST(:role_type AS text) ->> 'rate_bp')::int
+                  FROM bar_orders WHERE id = :order_id AND merchant_id IS NOT DISTINCT FROM :merchant_id
+                """, new MapSqlParameterSource().addValue("order_id", orderId)
+                .addValue("merchant_id", merchantId, java.sql.Types.VARCHAR).addValue("role_type", roleType),
+                rs -> rs.next() ? rs.getObject(1, Integer.class) : null);
+        return requireConfigured(bp, "订单提成费率快照 / role_type=" + roleType, null);
     }
 
     /**

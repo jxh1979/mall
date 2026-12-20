@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import java.util.List;
 
@@ -88,6 +88,10 @@ public final class SettlementConfigWriteRequests {
      */
     public record RevenueStreamAttributionRequest(String idempotencyKey, String projectId, String revenueStream,
                                                   String managementEntityId, String beneficiaryKind) {
+    }
+
+    public record CommissionNoticePeriodRequest(String idempotencyKey, String merchantId, Integer noticeDays,
+                                                Integer minDays, Integer maxDays, String effectiveFrom) {
     }
 
     /**

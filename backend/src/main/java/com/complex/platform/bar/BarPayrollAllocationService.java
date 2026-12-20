@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import static com.complex.platform.bar.BarPayrollRequests.*;
@@ -45,6 +45,8 @@ public class BarPayrollAllocationService {
     // 分配读账单分项、收款与结清、退款、作废与坏账冲减（BSM:1070「一律按订单最终保留收入重新计算并冲回差额」），只依赖订单与核销、退款与冲正两类；
     // 服务责任与排班读交接记录和排班（BSM:1077「以真实交接记录为依据，不直接以整班考勤时长替代」），不是五类里的考勤记录。
     private static final List<String> ALLOCATION_FINAL=List.of("orders_verifications","refunds_reversals");
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.complex.platform.settlement.CommissionRetroRecovery> payrollRecovery;
     public BarPayrollAllocationService(BarPayrollSupport p,BarPayrollRuleService rules,
             BarServiceResponsibilityService responsibilities,IdempotencyService idem,AuditEventService audit,BarPayrollRefundService refunds,FinanceRepository finance,
             com.complex.platform.common.RevenueRefreshMarks revenueRefreshMarks) {
@@ -343,11 +345,13 @@ public class BarPayrollAllocationService {
         revenueRefreshMarks.mark(p.jdbc.queryForList("SELECT DISTINCT business_date FROM bar_payroll_bill_components WHERE source_bill_id=? AND component_type='service_fee'",LocalDate.class,c.bill()));
         Set<Key> keys=new HashSet<>(before.keySet());keys.addAll(c.amounts().keySet());
         Instant now=Instant.now();
+        var recoveries=new java.util.TreeSet<String>();
         for(var k:keys) {
             long delta=Math.subtractExact(c.amounts().getOrDefault(k,0L),before.getOrDefault(k,0L));if(delta==0)continue;
             String allocation=id("bpa");
             p.jdbc.update("INSERT INTO bar_payroll_allocations(id,run_id,user_id,month,component_type,amount_cent,merchant_id,project_id,payer_company_id,source_bill_ids,rule_version_id,status) VALUES(?,?,?,?,?,?,?,?,?,?::jsonb,?,'confirmed')",
                 allocation,id,k.user(),c.month(),k.type(),delta,c.merchant(),c.project(),k.payer(),p.encode(List.of(c.bill())),k.rule());
+            if(delta<0)recoveries.add(k.user());
             // BSM L1143：应付本人的报酬由该酒吧按月拨付给人员所属主体，作为平台内部普通内部结算应收应付；发薪主体即酒吧结算主体时不造债务。
             // 每条分配单独一行：正额为酒吧对所属主体的应付，负额（退款差额）单列应收，不轧差；幂等由 run 指纹 + ON CONFLICT(id) DO NOTHING 保证。
             if(k.payer().equals(c.settlementCompany()))continue;
@@ -356,6 +360,7 @@ public class BarPayrollAllocationService {
                 "bar_payroll_transfer",allocation,amount,0,amount,"CNY",due,c.month(),delta>0?"pending_payment":"pending_collection",now,now,c.merchant(),c.project()));
             finance.saveArApItemSource(new ArApItemSourceRecord("arap_src_"+item,item,"bar_payroll_transfer",allocation,amount,now));
         }
+        if(payrollRecovery!=null)for(String user:recoveries)payrollRecovery.getObject().bookReceivables(user,false);
         return p.jdbc.queryForObject("SELECT * FROM bar_payroll_runs WHERE id=?",this::runRow,id);
     }
     private String fingerprint(Calculation c) {

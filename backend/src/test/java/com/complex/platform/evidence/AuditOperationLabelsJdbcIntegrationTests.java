@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -184,6 +184,16 @@ class AuditOperationLabelsJdbcIntegrationTests {
         RequestPostProcessor financeA = staffWith(drafter, suffix + "1", List.of("settlement.config.manage"));
         RequestPostProcessor financeB = staffWith(reviewer, suffix + "2", List.of("settlement.config.manage"));
         String admin = "Bearer " + adminToken();
+        // 全局费率变更须覆盖所有受影响门店的提前通告期，此处仍走真实的起草、批准及中文留痕查询。
+        jdbcTemplate.update("""
+                INSERT INTO bar_commission_notice_periods
+                       (id,merchant_id,project_id,notice_days,min_days,max_days,effective_from,updated_by)
+                SELECT 'notice_' || row_number() OVER (ORDER BY m.id) || '_' || ?,m.id,m.project_id,1,1,5,DATE '2020-01-01','fixture'
+                  FROM merchants m
+                 WHERE m.merchant_type='bar' AND m.status='active'
+                   AND NOT EXISTS (SELECT 1 FROM bar_commission_notice_periods p
+                                    WHERE p.merchant_id=m.id AND NOT p.is_draft AND p.status='active')
+                """, suffix);
         mockMvc.perform(post("/api/v1/settlement/config/commission-rate").with(financeA).contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "idempotency_key", "audit-labels-cfg-" + suffix, "role_type", "sales", "rate_bp", 1200,

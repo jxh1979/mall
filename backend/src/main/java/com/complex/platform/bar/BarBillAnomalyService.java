@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.bar.BarValidation.requireRequest;
 import static com.complex.platform.bar.BarValidation.requireText;
@@ -58,6 +58,9 @@ public class BarBillAnomalyService {
     // 第十八批 CR 段第 395 条：作废并冲正时冲回该单已执行的卡座提成追溯调整（字段注入免改构造点；单测未注入即不冲）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.complex.platform.settlement.CommissionRateRetroRecalculator retroCommissions;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.complex.platform.settlement.CommissionRetroRecovery> payrollRecovery;
 
     public BarBillAnomalyService(JdbcTemplate jdbc, BarRepository repository, AuthorizationService authorizationService,
             BarBillRefundStatusService refundStatus, BarBillingService billing, FinanceRepository finance) {
@@ -161,6 +164,9 @@ public class BarBillAnomalyService {
         if (retroCommissions != null) {
             retroCommissions.reverseVoided(bill.id());
         }
+        if (bill.salesStaffId() != null && payrollRecovery != null) {
+            payrollRecovery.getObject().bookReceivables(bill.salesStaffId(), false);
+        }
         // 工资单不再挂待定：此前工资单记下的该单提成待定当即结清（原单不再显示，之后的工资单也不再按历史待定展开）。
         jdbc.update("""
                 UPDATE staff_payroll_pending_sources SET status = 'resolved', resolved_at = clock_timestamp()
@@ -182,13 +188,13 @@ public class BarBillAnomalyService {
         String month = java.time.YearMonth.from(businessDays.barBillBusinessDate(billId)).toString();
         for (Object[] accrual : jdbc.query("""
                 SELECT c.id, c.created_at, COALESCE(b.merchant_id, b.bar_id) AS merchant_id
-                  FROM bar_commission_calculations c JOIN bar_bills b ON b.id = c.bill_id
+                  FROM bar_commission_current c JOIN bar_bills b ON b.id = c.bill_id
                  WHERE c.bill_id = ? AND c.status NOT IN ('void', 'cancelled') AND c.commission_amount_cent > 0
                    AND b.settlement_status = 'settled'""", (rs, n) -> new Object[] {rs.getString("id"), java.sql.Date.valueOf(
                 businessDays.merchantBusinessDate(null, rs.getString("merchant_id"), rs.getTimestamp("created_at").toInstant()))}, billId)) {
             for (Map<String, Object> row : jdbc.queryForList("""
                     SELECT c.id, c.commission_amount_cent, s.month, s.merchant_id, s.company_id, s.project_id, s.due_date
-                      FROM bar_commission_calculations c
+                      FROM bar_commission_current c
                       JOIN bar_bills b ON b.id = c.bill_id
                       JOIN staff_dispatch_records d ON d.user_id = c.sales_staff_id AND d.merchant_id = COALESCE(b.merchant_id, b.bar_id)
                        AND d.start_date <= CAST(? AS date) AND (d.end_date IS NULL OR d.end_date >= CAST(? AS date))

@@ -1,5 +1,7 @@
 package com.complex.platform.settlement;
 
+// 文件版本：V0.01
+
 import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.CatalogEntryRow;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.PendingConfigDraft;
@@ -96,7 +98,13 @@ public class SettlementConfigService {
         for (PendingConfigDraft d : writeRepository.listPendingConfigDrafts()) {
             drafts.add(draftItem(d, now, names));
         }
-        return new SettlementConfigOverview(defaults, drafts.size(), drafts);
+        List<CommissionNoticePeriod> periods = jdbcTemplate.query("""
+                SELECT m.id,m.merchant_name,p.notice_days,p.min_days,p.max_days FROM merchants m
+                  LEFT JOIN bar_commission_notice_periods p ON p.merchant_id=m.id AND p.status='active' AND NOT p.is_draft
+                 WHERE m.merchant_type='bar' AND m.status='active' ORDER BY m.merchant_name,m.id
+                """, (r,n) -> new CommissionNoticePeriod(r.getString(1), r.getString(2), r.getObject(3, Integer.class),
+                        r.getObject(4, Integer.class), r.getObject(5, Integer.class)));
+        return new SettlementConfigOverview(defaults, drafts.size(), drafts, periods);
     }
 
     /**
@@ -128,9 +136,11 @@ public class SettlementConfigService {
                 draftedBy == null ? null : names.person(draftedBy), d.updatedBy());
     }
 
+    public record CommissionNoticePeriod(String merchantId, String merchantName, Integer noticeDays, Integer minDays, Integer maxDays) {}
+
     /** 结算配置总览投影(批0)。 */
     public record SettlementConfigOverview(List<ConfigItem> platformDefaults, int pendingDraftCount,
-                                           List<DraftItem> pendingDrafts) {
+                                           List<DraftItem> pendingDrafts, List<CommissionNoticePeriod> commissionNoticePeriods) {
     }
 
     /** 单个配置项当前生效值(展示用)。 */

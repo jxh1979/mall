@@ -1,4 +1,4 @@
-// 文件版本：V0.22
+// 文件版本：V0.23
 import React from "react";
 import { FinancePayrollPaymentPanel } from "./FinancePayrollPaymentPanel";
 import { FinanceRefundPanel } from "./FinanceRefundPanel";
@@ -205,8 +205,8 @@ export function FinanceArApLedgerPage({ api, setActionResult, setGlobalError, ef
       fields: [
         { label: "凭证", value: voucherNo(row) },
         { label: "方向", value: formatBusinessStatus(row.direction ?? "receivable") },
-        { label: "往来单位", value: row.counterparty ?? "—" },
-        { label: "来源单据", value: row.sourceDoc ?? "—" },
+        { label: "往来单位", value: row.counterparty ?? row.counterpartyId ?? "—" },
+        { label: "来源单据", value: row.sourceDoc ?? row.sourceId ?? "—" },
         // 第十八批 DH 段第 395 条 E1-R17、EC-R6（追-64）：追溯补付、追收、冲回行另列款项名；来源类型仍写类别中文名。
         ...(row.displayLabel ? [{ label: "款项名称", value: row.displayLabel }] : []),
         { label: "来源类型", value: sourceTypeLabel(row.sourceType) },

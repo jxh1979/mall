@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -95,6 +95,8 @@ class SettlementConfigMasterSelfApproval394Tests {
     /** ③ 最高权限本人起草、本人批准、到日生效的卡座提成商户特例，本人下线得 200（下线闸比的是该生效行最后更新人＝批准人）。 */
     @Test
     void masterArchivesOwnCommissionRate() throws Exception {
+        jdbc.update("INSERT INTO bar_commission_notice_periods(id,merchant_id,project_id,notice_days,min_days,max_days,effective_from,updated_by)"
+                + " VALUES(?,?,?,1,1,5,DATE '2020-01-01','fixture')", "notice_" + bar, bar, project);
         LocalDate barTomorrow = businessDays.merchantBusinessDate(project, bar, Instant.now()).plusDays(1);
         postJson(BASE + "/commission-rate", master(), """
                 {"idempotency_key": "%s", "project_id": "%s", "merchant_id": "%s", "role_type": "sales", "rate_bp": 2000,
@@ -108,6 +110,9 @@ class SettlementConfigMasterSelfApproval394Tests {
 
         postJson(BASE + "/commission_rate/" + draft + "/archive", master(), """
                 {"idempotency_key": "%s", "archive_reason": "商户合同改签，特例作废"}""".formatted(key())).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT status FROM bar_commission_rate_configs WHERE id = ?", String.class, draft))
+                .isEqualTo("active");
+        activation.activateDue(Instant.now().plus(Duration.ofDays(2)));
         assertThat(jdbc.queryForObject("SELECT status FROM bar_commission_rate_configs WHERE id = ?", String.class, draft))
                 .isEqualTo("inactive");
     }

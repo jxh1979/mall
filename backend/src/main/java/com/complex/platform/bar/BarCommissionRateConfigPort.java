@@ -1,5 +1,7 @@
 package com.complex.platform.bar;
 
+// 文件版本：V0.01
+
 /**
  * 卡座销售提成费率配置端口(P0-D/CFG-01,V340)。
  *
@@ -26,4 +28,7 @@ public interface BarCommissionRateConfigPort {
      * @throws com.complex.platform.common.api.ApiException 配置缺失(SETTLEMENT_CONFIG_MISSING)
      */
     int findCommissionRateBp(String projectId, String merchantId, String roleType);
+
+    /** 只取订单创建时的岗位费率，计提与改派不重选当前生效版本。 */
+    int lockedCommissionRateBp(String orderId, String merchantId, String roleType);
 }

@@ -2,7 +2,7 @@ package com.complex.platform.access.staff;
 
 import com.complex.platform.common.api.ApiException;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -433,7 +433,7 @@ public class JdbcStaffRepository {
                        COALESCE(SUM(c.commission_amount_cent), 0) AS amount_cent,
                        COUNT(c.id) AS calculation_count,
                        COUNT(DISTINCT c.sales_staff_id) AS staff_count
-                  FROM bar_commission_calculations c
+                  FROM bar_commission_current c
                   JOIN bar_bills b ON b.id = c.bill_id
                   JOIN (VALUES :accrual_days) AS k(id, accrual_day) ON k.id = c.id
                   JOIN staff_dispatch_records d
@@ -1660,7 +1660,7 @@ public class JdbcStaffRepository {
                 UNION ALL
                 SELECT 'bar_table' AS source_type, bill_id AS source_id,
                        commission_amount_cent AS amount_cent, CAST(NULL AS VARCHAR) AS note, created_at
-                  FROM bar_commission_calculations
+                  FROM bar_commission_current
                  WHERE id IN (:commission_ids)
                    AND status NOT IN ('void', 'cancelled')
                  ORDER BY created_at DESC

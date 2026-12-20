@@ -1,6 +1,6 @@
-# 商户侧与商户专区产品口径 PRD V0.30
+# 商户侧与商户专区产品口径 PRD V0.31
 
-> 版本：V0.30 ｜ 最后更新：2026-12-20 ｜ 状态：现行 PRD
+> 版本：V0.31 ｜ 最后更新：2026-12-20 ｜ 状态：现行 PRD
 > 业务最终解释权：三份业务 HTML。本文同时记录当前实现；当前页面、接口或终端不足时，标为实现差距，不能据此缩小 HTML 的商户侧能力。
 
 ## 1. 定位与终端
@@ -139,6 +139,8 @@ HTML 明列两类商户终端：
 | ADM-MER-011 | `/admin/merchant-zone/concession-applications` | `merchant.portal.concession.apply` | 让利申请：选票、写明让利的是哪项权益（不超过 200 字），勾选确认后提交即在线确认（`POST /api/v1/merchant-portal/concession-applications`）；查看本商户已确认的申请（`GET /api/v1/merchant-portal/concession-applications`），运营是否已选用不向商户展示；可选的票为未存档、没有申请删除的票种，单店票只列本店的（`GET /api/v1/merchant-portal/concession-ticket-types`）；无商户归属 403 `MERCHANT_SCOPE_REQUIRED`（第十八批 BV 段第 264 条，第十八批裁决 78） |
 
 首页未读账单提醒（第十八批 K 段第 92 条，BSM 第 1597 行「商户专区首页保留未读账单提醒，该提醒不因异议期届满而消失。」）：商户形态账号的落地页 ADM-OV-001（商户打开 `/admin`、商户手机应用打开根路径都落到这里）顶部显示「未读账单提醒」（`GET /api/v1/merchant-portal/unread-bills`，没有驾驶舱权限也显示）：每个计费月一行「YYYY 年 M 月账单 N 笔未读」、门票分账一行「门票分账 N 笔未读」、每张未读分红单一行，各带「查看」分别进 ADM-MER-003（带该月）、ADM-MER-005、ADM-MER-008；没持对应查看码的那组不返回，三组都空、商户专区模块被终端开关关闭时不显示；平台与外包账号、商户的其他页不显示。
+
+**酒吧销售提成费率通告（第十八批 DZ 段第 727 条）**。费率变更获批后、生效前，本店商户专区会收到标明岗位、原费率、新费率及生效营业日的通告。相关员工可在本人的公司公告查看。店级特例下线引起实际费率变化时也要先发通告。已经下单的提成保留原费率。
 
 `docs/full-admin-ui-acceptance-matrix-v0.1.md` 已存在 UI-ADM-MER-003..011 九行；不得再写成矩阵缺失。
 

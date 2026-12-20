@@ -1,7 +1,8 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -67,7 +68,10 @@ public final class StaffPayrollModels {
             long beforeTaxCent,String sourceFingerprint,Map<String,Object> calculationSnapshot,String status,Instant createdAt) {}
     public record WorkInterval(String sourceId,String shiftId,Instant from,Instant to,String payrollMonth) {}
     public record WorkSegment(String shiftId,LocalDate date,String kind,long seconds,String payrollMonth) {}
-    public record PendingItem(String code,String sourceId,String message) {}
+    public record PendingItem(String code,String sourceId,String message,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String sourceLabel) {
+        public PendingItem(String code,String sourceId,String message) { this(code,sourceId,message,null); }
+    }
     public record WorkResult(List<WorkSegment> segments,long ordinarySeconds,long restDaySeconds,
             long holidaySeconds,long ordinaryOvertimeCent,long restDayOvertimeCent,long holidayOvertimeCent,
             List<PendingItem> pendingItems) {
@@ -75,12 +79,20 @@ public final class StaffPayrollModels {
     }
     public record Line(String id,String componentCode,String componentType,String description,
             long grossCent,long embeddedLeaveCent,long additionalLeaveCent,long amountCent,
-            String sourceType,String sourceId,Map<String,Object> calculationSnapshot) {}
+            String sourceType,String sourceId,Map<String,Object> calculationSnapshot,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String sourceLabel) {
+        public Line(String id,String componentCode,String componentType,String description,
+                long grossCent,long embeddedLeaveCent,long additionalLeaveCent,long amountCent,
+                String sourceType,String sourceId,Map<String,Object> calculationSnapshot) {
+            this(id,componentCode,componentType,description,grossCent,embeddedLeaveCent,additionalLeaveCent,
+                    amountCent,sourceType,sourceId,calculationSnapshot,null);
+        }
+    }
     public record Correction(String id,String originalStatementId,String originalMonth,String sourceReviewId,
             String sourceAdjustmentId,Long amountCent,String status,String targetStatementId,Map<String,Object> calculationSnapshot) {}
     public record Payment(String id,String financePaymentId,long amountCent,String payMethod,String payRef,Instant paidAt) {}
     public record StatementDetail(StaffPayrollStatementRecord statement,String status,String statementKind,
             String schemeVersionId,String factsId,LocalDate paymentDueDate,Map<String,Object> paymentDueBasis,
             String arApItemId,long paidAmountCent,List<Line> lines,WorkResult worktime,List<Correction> corrections,
-            List<Payment> payments,List<PendingItem> pendingItems) {}
+            List<Payment> payments,List<PendingItem> pendingItems,String employeeLabel,String payerCompanyName) {}
 }

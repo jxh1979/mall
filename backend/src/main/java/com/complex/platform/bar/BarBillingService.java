@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import static com.complex.platform.bar.BarBillRecords.*;
 import static com.complex.platform.bar.BarValidation.*;
@@ -36,6 +36,8 @@ public class BarBillingService {
     // 第十八批 DE 段第 461 条 461-R2：账单奖励对不挂商户的项目侧账号按账单所属酒吧的项目核（字段注入免改构造点；单测未注入即照旧核商户）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     BarProjectReadScope projectReads;
+    @org.springframework.beans.factory.annotation.Autowired
+    BarCommissionResettlement commissionResettlement;
     private final BarRepository repository;
     private final BarReceivableLedgerService receivableLedgerService;
     private final AuthorizationService authorizationService;
@@ -344,6 +346,7 @@ public class BarBillingService {
                                 o.deviceId(), o.salesStaffId(), o.createdAt(), o.updatedAt(), o.orderType(), closeNow)));
             }
             if (merchantRewards != null) merchantRewards.tryCreateForBarBill(bill.id());
+            resettleCommission(closedBill);
             if (suspensions != null) suspensions.onBillSettled(closedBill);
             return closedBill;
         }
@@ -437,6 +440,7 @@ public class BarBillingService {
                             o.deviceId(), o.salesStaffId(), o.createdAt(), o.updatedAt(), o.orderType(), now)));
         }
         // 第十八批 T 段第 157 条 157-R2：本单账单全部结清即挂起置已结清（同一事务）。
+        resettleCommission(settledBill);
         if (suspensions != null) suspensions.onBillSettled(settledBill);
         // 第十一批 TK-04-R3（BSM L823「仅完成支付都不视为……履约完成」）：结清时若出品已全部送达才生成，否则待最后一项送达。
         if ("settled".equals(settledBill.settlementStatus()) && merchantRewards != null) {
@@ -856,6 +860,49 @@ public class BarBillingService {
         ));
     }
 
+    private long commissionBase(BarBillRecord bill) {
+        // 裁决#4 / 开发文档 §6.9A.2：提成基数 = 可计提消费额 − 排除项合计。
+        // 排除项中"免单(waiver)/退款(refund)"已落 bar_bill_adjustments（V079），按净额扣除：
+        // waiver+refund 为减项，其 V124 反向冲销 waiver_reversal/refund_reversal（退菜退酒被拒时撤销原减免）回加，
+        // 避免免单/退款被撤销后仍少发提成。仅统计 applied 态记录（applyBillAdjustment/void 流程均落 applied）。
+        // 注意：抹零(round_off)经业主确认无此业务；通票免费酒水/票务权益赠饮在核销环节即为 0 元平台赠饮单、
+        // 不进 subtotal，故无需在此扣除（见 §7.2 赠饮核销闭环）。赠菜成本(gift)见下方 giftDeduction（F-TXN-05）。
+        long commissionExcluded = repository.listBillAdjustments(bill.id()).stream()
+                .filter(a -> "applied".equals(a.status()))
+                .mapToLong(a -> switch (a.adjustmentType()) {
+                    // 第十批 TK-25-R2（Q28「不重复收款、收入或奖励」）：留款抵用部分原账单已计提，不再计入本单基数。
+                    case "waiver", "refund", "min_spend_retained_applied" -> a.amountCent();
+                    case "waiver_reversal", "refund_reversal" -> -a.amountCent();
+                    // 第十八批 AU 段收尾复核（BSM:1064「结账补足的差额按普通消费计入该商户营业额、营业额抽成基数与销售提成基数」；ENUM:117；
+                    // 决策台账 B-08「补足差额按普通消费计入营业额、抽成和提成基数」）：补足额不在 subtotal 里，在此加回提成基数。
+                    case "min_spend_top_up" -> -a.amountCent();
+                    default -> 0L;
+                })
+                .sum();
+        // F-TXN-05 赠菜扣提成：吧台随单赠送项(is_gift)对客 amount_cent=0 已不计入 subtotal，其成本再按
+        // 商品内部结算价(V152 internal_settlement_price_cent)× 数量从提成基数扣除——即赠送项成本不计提成。
+        // 商品未录内部价时该项不扣（orElse 0，向后兼容既有商品）。
+        long giftDeduction = repository.listOrderItems(bill.orderId()).stream()
+                .filter(BarOrderItemRecord::isGift)
+                .mapToLong(it -> repository.findProductById(it.productId())
+                        .map(BarProductRecord::internalSettlementPriceCent)
+                        .map(price -> price * it.quantity())
+                        .orElse(0L))
+                .sum();
+        return Math.max(0L, bill.subtotalAmountCent() - bill.discountAmountCent() - commissionExcluded - giftDeduction);
+    }
+
+    private void resettleCommission(BarBillRecord bill) {
+        if (bill.reopenCount() == 0 || !"settled".equals(bill.settlementStatus())) return;
+        repository.findCommissionByBillId(bill.id()).filter(c -> !List.of("void", "cancelled").contains(c.status())).ifPresent(c -> {
+            long base = commissionBase(bill);
+            if (base != c.commissionBaseCent()) {
+                commissionResettlement.record(bill, c, base, MoneyRounding.bpsOf(base, c.commissionRateBp()),
+                        authorizationService.currentActor().id());
+            }
+        });
+    }
+
     BarCommissionCalculationRecord calculateCommission(String billId, CommissionCalculateRequest request) {
         CommissionCalculateRequest actual = requireRequest(request);
         String bodyBillId = trimToNull(actual.billId());
@@ -894,36 +941,8 @@ public class BarBillingService {
         // P0-D/CFG-01（V340）：提成率由「结算配置中心 → 卡座提成费率」按 项目公司 × 商户 × 角色档 下发，
         // 不再写死 sales?1500:1000。出厂种子 = 原写死值（销售 1500bp / 非销售 1000bp）→ 本次改造零行为改变。
         // 依据：bar PRD §4/§8/§11「卡座提成率后台可配（默认销售 15%/非销售 10%）」+ DEC-CFG-ALL-NUMERIC-001。
-        int rateBp = requireCommissionRateBp(bill.merchantId(), roleType);
-        // 裁决#4 / 开发文档 §6.9A.2：提成基数 = 可计提消费额 − 排除项合计。
-        // 排除项中"免单(waiver)/退款(refund)"已落 bar_bill_adjustments（V079），按净额扣除：
-        // waiver+refund 为减项，其 V124 反向冲销 waiver_reversal/refund_reversal（退菜退酒被拒时撤销原减免）回加，
-        // 避免免单/退款被撤销后仍少发提成。仅统计 applied 态记录（applyBillAdjustment/void 流程均落 applied）。
-        // 注意：抹零(round_off)经业主确认无此业务；通票免费酒水/票务权益赠饮在核销环节即为 0 元平台赠饮单、
-        // 不进 subtotal，故无需在此扣除（见 §7.2 赠饮核销闭环）。赠菜成本(gift)见下方 giftDeduction（F-TXN-05）。
-        long commissionExcluded = repository.listBillAdjustments(bill.id()).stream()
-                .filter(a -> "applied".equals(a.status()))
-                .mapToLong(a -> switch (a.adjustmentType()) {
-                    // 第十批 TK-25-R2（Q28「不重复收款、收入或奖励」）：留款抵用部分原账单已计提，不再计入本单基数。
-                    case "waiver", "refund", "min_spend_retained_applied" -> a.amountCent();
-                    case "waiver_reversal", "refund_reversal" -> -a.amountCent();
-                    // 第十八批 AU 段收尾复核（BSM:1064「结账补足的差额按普通消费计入该商户营业额、营业额抽成基数与销售提成基数」；ENUM:117；
-                    // 决策台账 B-08「补足差额按普通消费计入营业额、抽成和提成基数」）：补足额不在 subtotal 里，在此加回提成基数。
-                    case "min_spend_top_up" -> -a.amountCent();
-                    default -> 0L;
-                })
-                .sum();
-        // F-TXN-05 赠菜扣提成：吧台随单赠送项(is_gift)对客 amount_cent=0 已不计入 subtotal，其成本再按
-        // 商品内部结算价(V152 internal_settlement_price_cent)× 数量从提成基数扣除——即赠送项成本不计提成。
-        // 商品未录内部价时该项不扣（orElse 0，向后兼容既有商品）。
-        long giftDeduction = repository.listOrderItems(bill.orderId()).stream()
-                .filter(BarOrderItemRecord::isGift)
-                .mapToLong(it -> repository.findProductById(it.productId())
-                        .map(BarProductRecord::internalSettlementPriceCent)
-                        .map(price -> price * it.quantity())
-                        .orElse(0L))
-                .sum();
-        long base = Math.max(0L, bill.subtotalAmountCent() - bill.discountAmountCent() - commissionExcluded - giftDeduction);
+        int rateBp = requireCommissionRateBp(bill, roleType);
+        long base = commissionBase(bill);
         // R-7(D15.1「提成」明列):提成额四舍五入到分,旧 `base * rateBp / 10_000` 整除截断使员工恒少拿。
         long amount = MoneyRounding.bpsOf(base, rateBp);
         BarCommissionCalculationRecord saved = repository.saveCommissionCalculation(new BarCommissionCalculationRecord(
@@ -946,8 +965,7 @@ public class BarBillingService {
      * P0-D/CFG-01（V340）取提成率（万分比）。资金级 fail-closed：配置端口缺失（仅旧构造/未注入的单测，生产恒注入）
      * 时<b>拒绝计提</b>而非回落硬编码——「零硬编码全后台可改」母铁律 + DEC-CFG-ALL-NUMERIC-001 的落地方式。
      *
-     * <p>projectId 取操作者的综合体 scope（平台管理员为空 = 全局默认口径），与本类退款分级授权
-     * （AUD-008「由调用方从原账单/操作者 scope 推导」）取值方式一致；merchantId 取账单归属商户（权威、不来自请求体）。
+     * <p>第 724 条：读取下单时按实际酒吧和项目锁定的版本，不再按计提操作人的项目重选费率。
      */
     /**
      * G/V349 提成角色档 = 销售归属人的员工岗位。
@@ -988,14 +1006,13 @@ public class BarBillingService {
         return roleType;
     }
 
-    /** 第十八批 K 段 95-R2：销售归属改派时未结清账单上的提成行按新档重取费率，复用本方法（包级可见）。 */
-    int requireCommissionRateBp(String merchantId, String roleType) {
+    /** 第十八批 K 段 95-R2：销售归属改派时未结清账单上的提成行取下单时锁定的新岗位档费率，复用本方法（包级可见）。 */
+    int requireCommissionRateBp(BarBillRecord bill, String roleType) {
         if (commissionRateConfigPort == null) {
             throw ApiException.badRequest("COMMISSION_RATE_CONFIG_UNAVAILABLE",
                     "提成费率配置不可用，无法计提；请先在结算配置中心配置卡座提成费率并复核转正");
         }
-        return commissionRateConfigPort.findCommissionRateBp(
-                authorizationService.currentProjectScopeQuietly().orElse(null), merchantId, roleType);
+        return commissionRateConfigPort.lockedCommissionRateBp(bill.orderId(), bill.merchantId(), roleType);
     }
 
     // ========================================================================

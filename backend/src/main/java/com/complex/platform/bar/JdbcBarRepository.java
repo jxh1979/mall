@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.common.crypto.PiiCipher;
@@ -1271,7 +1271,7 @@ class JdbcBarRepository implements BarRepository {
         return jdbcTemplate.query("""
                 SELECT id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,
                        commission_rate_bp, commission_amount_cent, status, created_at
-                  FROM bar_commission_calculations
+                  FROM bar_commission_current
                  WHERE bill_id = :bill_id
                  ORDER BY created_at ASC, id
                  LIMIT 1
@@ -1287,7 +1287,7 @@ class JdbcBarRepository implements BarRepository {
         return jdbcTemplate.query("""
                 SELECT id, bill_id, sales_staff_id, sales_role_type, commission_base_cent,
                        commission_rate_bp, commission_amount_cent, status, created_at
-                  FROM bar_commission_calculations
+                  FROM bar_commission_current
                  WHERE bill_id IN (:bill_ids)
                  ORDER BY created_at ASC, id
                 """, Map.of("bill_ids", billIds), rowMapper::mapCommission);

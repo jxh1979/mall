@@ -1,11 +1,12 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 export type PayrollStatement = { id: string; userId?: string; month?: string; baseCent?: number; commissionCent?: number; bonusCent?: number; penaltyCent?: number; leaveDeductionCent?: number; taxCent?: number; totalCent?: number; payerCompanyId?: string | null; taxAssessmentId?: string | null; taxVersionId?: string | null };
 export type PayrollCalculation = { id: string; userId: string; month: string; statementKind: string; originEventId: string | null; schemeVersionId: string; factsId: string; projectId: string; merchantId: string | null; payerCompanyId: string; beforeTaxCent: number; sourceFingerprint: string; calculationSnapshot: Record<string, unknown>; status: string; createdAt: string };
 export type PayrollTaxAssessment = { id: string; userId: string; month: string; payrollCalculationId: string | null; incomeCent: number; taxCent: number; status: string; professionalCalculationReference: string | null };
-export type PayrollPendingItem = { code: string; sourceId: string; message: string };
-export type PayrollLine = { id: string; componentCode: string; componentType: string; description: string; grossCent: number; embeddedLeaveCent: number; additionalLeaveCent: number; amountCent: number; sourceType: string; sourceId: string; calculationSnapshot: Record<string, unknown> };
+export type PayrollPendingItem = { code: string; sourceId: string; message: string; sourceLabel?: string | null };
+export type PayrollLine = { id: string; componentCode: string; componentType: string; description: string; grossCent: number; embeddedLeaveCent: number; additionalLeaveCent: number; amountCent: number; sourceType: string; sourceId: string; sourceLabel?: string | null; calculationSnapshot: Record<string, unknown> };
 export type PayrollWorkResult = { segments: { shiftId: string; date: string; kind: string; seconds: number; payrollMonth: string }[]; ordinarySeconds: number; restDaySeconds: number; holidaySeconds: number; ordinaryOvertimeCent: number; restDayOvertimeCent: number; holidayOvertimeCent: number; pendingItems: PayrollPendingItem[] };
 export type PayrollStatementDetail = {
+  employeeLabel?: string | null; payerCompanyName?: string | null;
   statement: PayrollStatement; status: string; statementKind: string; schemeVersionId: string | null; factsId: string | null;
   paymentDueDate: string | null; paymentDueBasis: Record<string, unknown>; arApItemId: string | null; paidAmountCent: number;
   lines: PayrollLine[]; worktime: PayrollWorkResult | null;

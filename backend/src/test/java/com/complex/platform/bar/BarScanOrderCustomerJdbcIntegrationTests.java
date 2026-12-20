@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -141,6 +141,8 @@ class BarScanOrderCustomerJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.status").value("paid")), "$.data.bar_order_id");
         confirm(scanOrderId).andExpect(status().isOk()).andExpect(jsonPath("$.data.bar_order_id").value(orderId));
         assertThat(barOrders(looseTable)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT commission_rate_snapshot->'sales'->>'id' FROM bar_orders WHERE id=?",
+                String.class, orderId)).isNotBlank();
         // 不挂账：该笔账单随付款结清；进出品流转。
         assertThat(jdbc.queryForObject("SELECT settlement_status FROM bar_bills WHERE order_id = ?", String.class, orderId)).isEqualTo("settled");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM bar_production_tickets WHERE order_id = ?", Integer.class, orderId)).isEqualTo(1);

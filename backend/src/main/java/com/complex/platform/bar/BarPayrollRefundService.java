@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import com.complex.platform.bar.BarBillAdjustmentRequest.RefundLine;
@@ -71,7 +71,7 @@ public class BarPayrollRefundService {
                 if(Math.addExact(reserved,line.amountCent())>original)throw conflict("BAR_REFUND_COMPONENT_EXCEEDED","该原账单分项退款累计超过原收费；处理中退款同样占用原额度");
                 if(p.jdbc.queryForObject("""
                     SELECT count(*) FROM bar_payroll_allocations b JOIN staff_payroll_statement_lines l
-                    ON l.source_type='bar_payroll_allocation' AND l.source_id=b.id
+                    ON l.source_type='bar_payroll_allocation' AND split_part(l.source_id,'#',1)=b.id
                     JOIN ar_ap_items a ON a.source_type='staff_payroll' AND a.source_id=l.statement_id
                     WHERE b.source_bill_ids @> ?::jsonb AND a.paid_amount_cent>0
                     """,Integer.class,p.encode(List.of(line.sourceBillId())))>0)

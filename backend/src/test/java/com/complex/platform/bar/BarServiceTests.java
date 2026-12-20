@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -125,6 +125,11 @@ class BarServiceTests {
         }
 
         @Override
+        public int lockedCommissionRateBp(String orderId, String merchantId, String roleType) {
+            return findCommissionRateBp(null, merchantId, roleType);
+        }
+
+        @Override
         public int findCommissionRateBp(String projectId, String merchantId, String roleType) {
             lastMerchantId = merchantId;
             lastRoleType = roleType;
@@ -208,6 +213,14 @@ class BarServiceTests {
         // 既有提成用例的期望数字一字未改仍全绿 = 本次改造【零行为改变】的单测侧证据。
         commissionRateStub = new StubCommissionRateConfigPort(1500, 1000);
         billingService.commissionRateConfigPort = commissionRateStub;
+        billingService.commissionResettlement = mock(BarCommissionResettlement.class);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            BarCommissionCalculationRecord old = invocation.getArgument(1);
+            barRepository.saveCommissionCalculation(new BarCommissionCalculationRecord(old.id(),old.billId(),old.salesStaffId(),
+                    old.salesRoleType(),invocation.getArgument(2),old.commissionRateBp(),invocation.getArgument(3),old.status(),old.createdAt()));
+            return null;
+        }).when(billingService.commissionResettlement).record(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyLong(),org.mockito.ArgumentMatchers.anyString());
         // G/V349：提成角色档改按【员工岗位】判。员工档案桩：
         //   staff_sales     = 员工档案里标了「销售岗」    → 按销售人员费率；
         //   staff_non_sales = 员工档案里没标销售岗        → 按非销售人员费率（改前这人挂上归属就拿 15%，方向是反的）；
@@ -4126,6 +4139,34 @@ class BarServiceTests {
     }
 
     @Test
+    void resettlementUsesTheOriginalCommissionRateAndOnlyUpdatesOnceWhenFullyPaid() {
+        BarBillRecord bill = billForOrder("dz-reopen", "staff_sales");
+        service.settleBill(bill.id(), new BarBillSettleRequest("dz-set", "结账", List.of(), "dz-set", null, "cash"));
+        var original = service.calculateCommission(bill.id(), new CommissionCalculateRequest("dz-commission",bill.id(),true,false));
+        assertThat(original.commissionAmountCent()).isEqualTo(19_320L);
+        service.reopenBill(bill.id(),new BarBillReopenRequest("dz-open","反结",List.of(),"更正减免"));
+        commissionRateStub.salesBp = 2500;
+        service.applyBillAdjustment(bill.id(),new BarBillAdjustmentRequest("dz-waiver","减免",List.of("att_waiver"),
+                "waiver",28_800L,"重结减免","supervisor_1"));
+        service.settleBill(bill.id(),new BarBillSettleRequest("dz-part","分次支付",List.of(),"dz-p1",20_000L,"cash"));
+        assertThat(barRepository.findCommissionByBillId(bill.id())).contains(original);
+        service.settleBill(bill.id(),new BarBillSettleRequest("dz-final","付清",List.of(),"dz-p2",null,"cash"));
+        var now = barRepository.findCommissionByBillId(bill.id()).orElseThrow();
+        assertThat(now.id()).isEqualTo(original.id());
+        assertThat(now.commissionRateBp()).isEqualTo(1500);
+        assertThat(now.commissionBaseCent()).isEqualTo(100_000L);
+        assertThat(now.commissionAmountCent()).isEqualTo(15_000L);
+        assertThat(service.calculateCommission(bill.id(),new CommissionCalculateRequest("dz-replay",bill.id(),true,false))).isEqualTo(now);
+        assertThat(barRepository.commissions).hasSize(1);
+        service.reopenBill(bill.id(),new BarBillReopenRequest("dz-open2","反结",List.of(),"整单减免"));
+        service.applyBillAdjustment(bill.id(),new BarBillAdjustmentRequest("dz-waiver2","减免",List.of("att_waiver"),
+                "waiver",100_000L,"重结免单","supervisor_1"));
+        service.settleBill(bill.id(),new BarBillSettleRequest("dz-zero","零元结清",List.of(),"dz-p3",0L,"cash"));
+        assertThat(barRepository.findCommissionByBillId(bill.id()).orElseThrow().commissionAmountCent()).isZero();
+        assertThat(barRepository.commissions).hasSize(1);
+    }
+
+    @Test
     void reopenSettledBillTransitionsToReopenedAndAllowsResettle() {
         BarBillRecord bill = billForOrder("reopen-flow", null);
         service.settleBill(bill.id(), new BarBillSettleRequest(
@@ -5072,6 +5113,7 @@ class BarServiceTests {
 
         @Override
         public BarCommissionCalculationRecord saveCommissionCalculation(BarCommissionCalculationRecord calculation) {
+            commissions.removeIf(existing -> existing.id().equals(calculation.id()));
             commissions.add(calculation);
             return calculation;
         }

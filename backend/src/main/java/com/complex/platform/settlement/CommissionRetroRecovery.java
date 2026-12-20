@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.staff.JdbcStaffRepository;
@@ -168,6 +168,10 @@ public class CommissionRetroRecovery {
         SettledOff so = settledOff(userId).orElse(null);
         if (so == null) {
             return;
+        }
+        if (!preview) {
+            com.complex.platform.access.staff.BarIncomeRecovery.book(jdbc.getJdbcTemplate(), finance, userId, so,
+                    businessDays, staff);
         }
         Map<String, List<Open>> byApplication = new TreeMap<>();
         for (Open o : rows(userId, "0000-00", true)) {

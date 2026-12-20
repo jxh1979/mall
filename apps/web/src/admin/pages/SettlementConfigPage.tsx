@@ -1,4 +1,4 @@
-// 文件版本：V0.17
+// 文件版本：V0.18
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -35,7 +35,12 @@ type DraftItem = {
   // 第十八批 DS 段第 729 条 729-R3：起草人账号（撤回钮据此置灰）。
   updatedBy?: string | null;
 };
-type Overview = { platformDefaults: ConfigItem[]; pendingDraftCount: number; pendingDrafts: DraftItem[] };
+type CommissionNoticePeriod = {
+  merchantId: string; merchantName: string; noticeDays?: number | null; minDays?: number | null; maxDays?: number | null;
+};
+type Overview = {
+  platformDefaults: ConfigItem[]; pendingDraftCount: number; pendingDrafts: DraftItem[]; commissionNoticePeriods?: CommissionNoticePeriod[];
+};
 
 // 通票分账配置块 + V340 卡座提成（configGroup 即转正泛化 configType，rank_tiers 例外走 /rank-tiers/activate）。
 // 第十八批第 2 条：原「排名档位分账梯子」「商户每客单价 / 固定额」两块已合并为通票分账方案（DistributionSchemePanel），引擎不再读旧表。
@@ -47,6 +52,7 @@ type EditKey =
   | "channel_fee"
   | "revenue_stream_attribution"
   | "commission_rate"
+  | "commission_notice_period"
   | "high_value_threshold";
 
 type BlockDef = { key: EditKey; title: string; defaultKey?: string; note?: string; endpoint: string };
@@ -66,6 +72,12 @@ const BLOCKS: BlockDef[] = [
 // V340（P0-D）：卡座提成费率原本写死在代码里，收进本页统一维护（「业务策略一律可配、零硬编码全后台可改」）。
 // 第十八批 CB 段第 397 条 397-R2（BSM:822「商户消费按商户所属业态的全国有效规则计算」）：积分累计率业务不读，已撤下。
 const COMMISSION_POINTS_BLOCKS: BlockDef[] = [
+  {
+    key: "commission_notice_period",
+    title: "提成费率变更通告期",
+    endpoint: "commission-notice-period",
+    note: "逐店配置提前天数及上下限，批准后按指定营业日生效。已发出的通告仍按原期限执行。",
+  },
   {
     key: "commission_rate",
     title: "卡座销售提成费率",
@@ -90,7 +102,7 @@ const ALL_BLOCKS: BlockDef[] = [...BLOCKS, ...COMMISSION_POINTS_BLOCKS, ...HIGH_
 // 第十八批 BQ 段第 371 条 371-R2、371-R3（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、
 // 经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」）：这些配置的草案须带生效起始日期（不早于今天由后端按营业日判）。
 const DATED_KEYS = new Set<EditKey>([
-  "distribution_method", "comprehensive_service_fee", "pass_gift_cost", "combo_discount", "channel_fee", "commission_rate",
+  "distribution_method", "comprehensive_service_fee", "pass_gift_cost", "combo_discount", "channel_fee", "commission_rate", "commission_notice_period",
   "high_value_threshold",
 ]);
 
@@ -167,6 +179,7 @@ const GROUP_LABELS: Record<string, string> = {
   revenue_stream_attribution: "收入流归因",
   attribution_rule: "收入归因规则",
   commission_rate: "卡座提成费率",
+  commission_notice_period: "提成费率变更通告期",
   // 第十八批第 24 条：全平台「高价值物品」判定阈值（退酒/报损/盘点差异/存酒作废共用一个值，比的是最近一次实际到货价）。
   high_value_threshold: "高价值判定阈值(最近一次实际到货价)",
   // V346（P0-E）：营业额抽成规则在「合同工作台」填写并落草案，在此复核转正后才对结算生效。
@@ -202,6 +215,9 @@ type Form = {
   specialApprovalTermMinValue: string;
   specialApprovalTermMaxValue: string;
   merchantId: string;
+  noticeDays: string;
+  minDays: string;
+  maxDays: string;
   perGuestCent: string;
   fixedAmountCent: string;
   monthlyCapAmountCent: string;
@@ -238,7 +254,7 @@ type Form = {
 const EMPTY_FORM: Form = {
   projectId: "", methodType: "by_rank_tier",
   specialApprovalTermValue: "3", specialApprovalTermUnit: "month", specialApprovalTermMinValue: "", specialApprovalTermMaxValue: "",
-  merchantId: "",
+  merchantId: "", noticeDays: "", minDays: "", maxDays: "",
   perGuestCent: "", fixedAmountCent: "", monthlyCapAmountCent: "", ticketTypeId: "", feeLayer: "route", channel: "", feeBps: "",
   roundingToleranceYuan: "5", roundingToleranceMinYuan: "", roundingToleranceMaxYuan: "", roundingAllowedEndings: "089", revenueStream: "all_pass_ticket", managementEntityId: "",
   beneficiaryKind: "entity",
@@ -291,7 +307,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
   // 第十八批 DR 段第 622 条 622-R7：日期框最早可选该配置范围的当前营业日（项目、商户与各类保存口所用范围一一对应）。
   const minDate = useScopeBusinessDate(api,
     editing === "combo_discount" || editing === "high_value_threshold" ? null : form.projectId.trim() || null,
-    editing === "comprehensive_service_fee" || editing === "commission_rate" ? form.merchantId.trim() || null : null,
+    editing === "comprehensive_service_fee" || editing === "commission_rate" || editing === "commission_notice_period" ? form.merchantId.trim() || null : null,
     editing !== null && DATED_KEYS.has(editing));
 
   // 归因主体下拉数据源。该端点要 entity.binding.view（与本页 settlement.config.manage 是两个权限），
@@ -499,7 +515,9 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
                     {/* 第十八批 DR 段第 622 条 622-R5：按后端给的生效时机写明；已过的写明起草人（2026-12-15 18DR 控制席判定第 6 点）。 */}
                     {d.effectiveTiming ? (
                       <div data-testid={`settlement-config-draft-timing-${d.id}`}>
-                        {effectiveTimingText(d.effectiveTiming, d.effectiveFrom, d.configGroup === "high_value_threshold")}
+                        {d.configGroup === "commission_rate" && d.effectiveTiming !== "passed"
+                          ? "批准后逐店通告，各店通告期满后生效，不早于 " + d.effectiveFrom
+                          : effectiveTimingText(d.effectiveTiming, d.effectiveFrom, d.configGroup === "high_value_threshold")}
                         {d.effectiveTiming === "passed" && d.configGroup !== "high_value_threshold" && d.draftedBy
                           ? `（起草人 ${person(d.draftedByName, d.draftedBy)}）` : null}
                       </div>
@@ -568,10 +586,17 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
   const commissionPointsTab = (
     <div data-testid="settlement-config-commission-points">
       <p className="admin-muted-action">
-        卡座销售提成的口径，改动一律先落草案，经另一位有权限的同事「复核转正」后才生效。
-        商户级特例可「下线」，下线后该商户回落到项目 / 全平台默认口径；全平台默认口径不可下线，只能改数值。
+        先为受影响酒吧设置通告期，再提交费率草案。批准时通知主理人和相关员工，各店在通告期满且到达指定生效日后执行新费率。
+        店级特例下线恢复默认费率也须提前通告，已下单的提成仍按原费率计算。
       </p>
       {renderBlocks(COMMISSION_POINTS_BLOCKS)}
+      {(data?.commissionNoticePeriods ?? []).map((period) => (
+        <div key={period.merchantId}>
+          {period.merchantName}（{period.merchantId}）
+          {period.noticeDays == null ? " 尚未设置通告期，暂不能变更费率" :
+            " 提前 " + period.noticeDays + " 天通告（下限 " + period.minDays + " 天，上限 " + period.maxDays + " 天）"}
+        </div>
+      ))}
     </div>
   );
 
@@ -627,7 +652,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
           error={formError || undefined}
           onClose={() => setEditing(null)}
           onSubmit={() => void submitEdit()}
-          steps={editSteps(editing, form, setField, entities, canEntityView, ticketTypes, canTicketTypeView, minDate)}
+          steps={editSteps(editing, form, setField, entities, canEntityView, ticketTypes, canTicketTypeView, minDate, data?.commissionNoticePeriods ?? [])}
           summary={editSummary(editing, form, ticketTypes, isMaster)}
         />
       ) : null}
@@ -645,6 +670,7 @@ function editSteps(
   ticketTypes: TicketTypeOption[],
   canTicketTypeView: boolean,
   minDate: string | undefined,
+  periods: CommissionNoticePeriod[],
 ): GuidedStep[] {
   const projectField = (
     <label>项目（留空 = 全平台默认）
@@ -811,6 +837,17 @@ function editSteps(
           </label>
         )}</>);
       break;
+    case "commission_notice_period":
+      content = (<>
+        <label>酒吧<select data-testid="settlement-config-field-merchantId" value={form.merchantId} onChange={setField("merchantId")}>
+          <option value="">请选择酒吧</option>
+          {periods.map((p) => <option key={p.merchantId} value={p.merchantId}>{p.merchantName}（{p.merchantId}）</option>)}
+        </select></label>
+        <label>提前通告天数<input data-testid="settlement-config-field-noticeDays" type="number" min={1} value={form.noticeDays} onChange={setField("noticeDays")} /></label>
+        <label>天数下限<input data-testid="settlement-config-field-minDays" type="number" min={1} value={form.minDays} onChange={setField("minDays")} /></label>
+        <label>天数上限<input data-testid="settlement-config-field-maxDays" type="number" min={1} value={form.maxDays} onChange={setField("maxDays")} /></label>
+      </>);
+      break;
     case "commission_rate":
       content = (<>{projectField}
         <label>商户编号（留空 = 该项目通用）<input data-testid="settlement-config-field-merchantId" value={form.merchantId} onChange={setField("merchantId")} /></label>
@@ -831,7 +868,9 @@ function editSteps(
   }
   if (DATED_KEYS.has(key)) {
     content = (<>{content}
-      <label>生效起始日期（按营业日，可填今天；填今天的批准后立即生效，填以后日期的到该日起生效）
+      <label>{key === "commission_rate"
+        ? "生效起始日期（按营业日，可填今天，批准后还须等各店通告期满）"
+        : "生效起始日期（按营业日，可填今天；填今天的批准后立即生效，填以后日期的到该日起生效）"}
         <input data-testid="settlement-config-field-effectiveFrom" type="date" min={minDate} value={form.effectiveFrom} onChange={setField("effectiveFrom")} />
       </label></>);
   }
@@ -868,6 +907,8 @@ function summaryFields(key: EditKey, form: Form, ticketTypes: TicketTypeOption[]
       { label: "费率万分比", value: form.feeBps || "—" },
       ...(form.feeLayer === "sales" ? [{ label: "每张票固定金额（分）", value: form.fixedAmountCent.trim() || "—" }] : [])];
     case "revenue_stream_attribution": return [scope, { label: "收入流业态", value: REVENUE_STREAM_OPTIONS.find(([v]) => v === form.revenueStream)?.[1] ?? form.revenueStream }, { label: "收款方类型", value: BENEFICIARY_KIND_OPTIONS.find(([v]) => v === form.beneficiaryKind)?.[1] ?? form.beneficiaryKind }, { label: "收款主体", value: form.beneficiaryKind === "per_merchant" ? "各商户自己" : (form.managementEntityId || "—") }];
+    case "commission_notice_period": return [{ label: "酒吧", value: form.merchantId },
+      { label: "提前通告天数", value: form.noticeDays + " 天（下限 " + form.minDays + "，上限 " + form.maxDays + "）" }];
     case "commission_rate": return [scope, { label: "商户", value: form.merchantId.trim() || "该项目通用" }, { label: "角色档", value: ROLE_TYPE_OPTIONS.find(([v]) => v === form.roleType)?.[1] ?? form.roleType }, { label: "提成率万分比", value: form.rateBp || "—" }];
     case "high_value_threshold": return [{ label: "作用范围", value: "全平台统一" },
       { label: "高价值判定阈值", value: `${form.highValueThresholdYuan} 元（下限 ${form.highValueThresholdMinYuan} 元，上限 ${form.highValueThresholdMaxYuan} 元）` },
@@ -939,6 +980,12 @@ function validateFields(key: EditKey, form: Form): string | null {
     case "revenue_stream_attribution":
       if (form.beneficiaryKind === "per_merchant") return null;  // 归各商户自己，无单一主体
       return orUndef(form.managementEntityId) === undefined ? "收款主体必选。" : null;
+    case "commission_notice_period": {
+      if (!form.merchantId.trim()) return "请选择酒吧。";
+      const min = Number(form.minDays), days = Number(form.noticeDays), max = Number(form.maxDays);
+      if ([min, days, max].some(n => !Number.isSafeInteger(n) || n < 1)) return "提前通告天数及上下限都须填写正整数。";
+      return min <= days && days <= max ? null : "提前通告天数须在上下限之间。";
+    }
     case "commission_rate":
       return isIntInRange(form.rateBp, 0, 10000) ? null : "提成率万分比需为 0~10000 的整数（1500 = 15%）。";
     case "high_value_threshold": {
@@ -1013,6 +1060,9 @@ function buildFields(key: EditKey, form: Form, idempotencyKey: string): Record<s
         // 归各商户自己时不得带主体 id（后端 CHECK 强制主体列为空）。
         managementEntityId: form.beneficiaryKind === "per_merchant" ? undefined : form.managementEntityId.trim(),
       };
+    case "commission_notice_period":
+      return { idempotencyKey, merchantId: form.merchantId, noticeDays: Number(form.noticeDays),
+        minDays: Number(form.minDays), maxDays: Number(form.maxDays) };
     case "commission_rate":
       return { idempotencyKey, projectId: project, merchantId: orUndef(form.merchantId), roleType: form.roleType, rateBp: Number(form.rateBp) };
     case "high_value_threshold":

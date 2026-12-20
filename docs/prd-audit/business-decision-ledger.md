@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.87
+文档版本：V1.88
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19598,3 +19598,12 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 - 第 569、576、789 条。V869 沿调拨保留原始采购批次，退供按可用库存追溯。盘点冻结按库房与所属库位共同判断，复核时重新核实。WarehouseService 按项目和商户校验库位管理与重放。
 - 第 478、577、578 条。InventoryLedgerPage 按当前物料与可用量提示出库位置，台账主表与详情显示物料、库房名称。第 478 条真实 AdminApi 请求已按独立操作区分提交编号，保留原实现并补回归。
 - 18DY 合并前变基（2026-12-20）：本段自 1ccb95431 变基到 origin/main b426efd8；合并时 OpenAPI 共 1484 个操作（主干 1482）、info.version V1.53、决策台账 V1.87，Flyway 最新 V870（共 671 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+
+- 18DZ 落地位置补记（2026-12-20，第十八批 DZ 段，batch150）。本段新增一个配置操作和两份迁移。以下记录代码范围和核对入口。
+  - 第 507 条，已-6、已-7。StaffPayrollService 调用 BarIncomeRecovery，账单作废提成、重结扣回以及小费和服务费负分配按原发薪主体、已定格金额和已扣部分计算未收余额。有多少先扣多少，剩余进入 BAR_INCOME_REVERSAL_PENDING。已办完离职结算的余额由财务按 staff_bar_recovery 追收，另一次减少只追加未记部分。它与第 395 条的 staff_retro_recovery 分开。核对 PayrollFinalSnapshotCommissionJdbcIntegrationTests、PayrollWorkflowJdbcIntegrationTests。
+  - 第 508、509 条，已-15。listArApItems 只对授权分页结果解析往来方名称、业务单号及本页员工姓名。ArApListLabelsProdHttpTests 同时检查明文和加密姓名。staffPayrollDetail、staffPayrollDetailMine 返回员工及原发薪主体，StaffPayrollLine 和 StaffPayrollPendingItem 增加可选 source_label。PayrollStatementLabels 保留原编号和快照。后台与安卓均优先呈现可读来源，无法解析时保留原编号。
+  - 第 631 条，改-19。reopenBarBill 后再次 settleBarBill 结清，BarBillingService 按最终可计提基数与原费率重算。BarCommissionResettlement 按反结次数追加 bar_bill_commission_adjustments，bar_commission_current 读取当前计提。已月结派驻提成按差额另挂 dispatch_commission_transfer。原计提、已定格工资、月结拨付不改。核对 BarCommissionSnapshotProdHttpTests 的反结重结用例。
+  - 第 724 条，销售提成规则。V871 在 bar_orders 写入时按实际发生酒吧保存销售岗与非销售岗的费率版本和万分比。calculateBarTableCommission 读取原单对应岗位版本，拆单沿用原订单，改派取原单另一档，零费率有效。历史无快照的订单不按当前费率回填。扫码、拆单、改派和同店合单关联见 BarScanOrderCustomerJdbcIntegrationTests、BarCommissionSnapshotProdHttpTests。
+  - 第 727 条，费率变更前通告。V872 按店保存通告期及各店实际生效进度。settlementConfigSaveCommissionNoticePeriod 接收酒吧、天数、上下限和生效起日，settlementConfigOverview 给出现行值与待复核草案。commission_notice_period 沿用 settlementConfigActivateDraft 和 settlementConfigWithdrawDraft。实际变化的费率在保存和审批时均核查通告期，缺失报 COMMISSION_NOTICE_PERIOD_REQUIRED。CommissionRateNotices 在批准或特例下线引起回落时，按店通知商户专区、主理人和相关岗位员工。同费率和未批准草案不通告。销售岗跨店排除本店已停代订人员，非销售岗限本店或当天有效派驻。按申请生效日与本店批准通告营业日加天数的较晚者启用，改天数不重算已有通告。核对 CommissionRateNoticeProdHttpTests。
+  - 本段边界。bar_payroll_collection_links 可追到合单前的原订单及其版本。BarBillSettleRequest 仍没有实际付款人所属台位，mergeBills 将收款合到主账。跨台代付按人计算提成的归属问题保留待核，不列为已完成。
+- 18DZ 合并前变基（2026-12-21）：本段自 1ccb95431 变基到 origin/main c225c8a6；合并时 OpenAPI 共 1485 个操作（主干 1484）、info.version V1.54、决策台账 V1.88，Flyway 最新 V872（共 673 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

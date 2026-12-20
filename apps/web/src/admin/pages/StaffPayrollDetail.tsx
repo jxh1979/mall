@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import type { PayrollStatementDetail } from "./staffPayrollTypes";
@@ -12,8 +12,9 @@ export const payrollStatus = (value: string) => ({
 export const payrollKind = (value: string) => ({ monthly: "普通月结", termination: "离职结清", supplemental: "补发" })[value] ?? "待核实";
 export const payrollDayKind = (value: string) => ({ workday: "普通工作日", rest_day: "休息日", statutory_holiday: "法定节假日", adjusted_workday: "补班工作日" })[value] ?? "待核实";
 
-// 第十八批 DH 段第 395 条 EC-R6（已-15「全中文」）：卡座提成追溯行（快照 source_type=settlement_retro）来源列显示提成台账说明，别的照旧显示编号。
+// 第十八批 DH 段第 395 条 EC-R6（已-15「全中文」）：卡座提成追溯行（快照 source_type=settlement_retro）来源列保留提成台账说明。其余来源优先使用工资单返回的说明。
 function lineSource(line: PayrollStatementDetail["lines"][number]): string {
+  if (line.sourceLabel) return line.sourceLabel;
   const snapshot = (line.calculationSnapshot ?? {}) as Record<string, unknown>;
   const type = snapshot.sourceType ?? snapshot.source_type;
   return type === "settlement_retro" && typeof snapshot.note === "string" ? snapshot.note : line.sourceId || "—";
@@ -22,9 +23,9 @@ function lineSource(line: PayrollStatementDetail["lines"][number]): string {
 export function payrollDetailFields(detail: PayrollStatementDetail): RowDetailField[] {
   const row = detail.statement;
   return [
-    { label: "薪资单号", value: row.id }, { label: "员工", value: row.userId ?? "—" },
+    { label: "薪资单号", value: row.id }, { label: "员工", value: detail.employeeLabel ?? row.userId ?? "—" },
     { label: "月份与类型", value: `${row.month?.replace(/^(\d{4})-(\d{2})$/, "$1年$2月") ?? "—"} · ${payrollKind(detail.statementKind)}` },
-    { label: "发放主体", value: row.payerCompanyId ?? "—" },
+    { label: "发放主体", value: detail.payerCompanyName ?? row.payerCompanyId ?? "—" },
     { label: "发放状态", value: payrollStatus(detail.status) },
     { label: "应发净额", value: money(row.totalCent) }, { label: "实际已付", value: money(detail.paidAmountCent) },
     { label: "工资支付期限", value: cnDate(detail.paymentDueDate) }, { label: "工资应付台账", value: detail.arApItemId ?? "尚未生成" },
@@ -41,7 +42,7 @@ export function payrollDetailFields(detail: PayrollStatementDetail): RowDetailFi
       <p>普通日加班 {money(detail.worktime.ordinaryOvertimeCent)}；休息日加班 {money(detail.worktime.restDayOvertimeCent)}；法定节假日加班 {money(detail.worktime.holidayOvertimeCent)}</p>
       <table className="admin-table"><thead><tr><th>班次</th><th>实际日期</th><th>日期性质</th><th>实际小时</th><th>工资月份</th></tr></thead><tbody>
         {detail.worktime.segments.map((segment, index) => <tr key={index}><td>{segment.shiftId}</td><td>{cnDate(segment.date)}</td><td>{payrollDayKind(segment.kind)}</td><td>{(segment.seconds / 3600).toLocaleString("zh-CN", { maximumFractionDigits: 4 })}</td><td>{segment.payrollMonth.replace("-", "年")}月</td></tr>)}
-      </tbody></table>{detail.worktime.pendingItems.map((item, i) => <p key={i}>{item.message}（{item.sourceId}）</p>)}
+      </tbody></table>{detail.worktime.pendingItems.map((item, i) => <p key={i}>{item.message}（{item.sourceLabel || item.sourceId}）</p>)}
     </> : "本单无已核定工时明细" },
     { label: "工资补差", value: detail.corrections.length ? <table className="admin-table"><thead><tr><th>补差单</th><th>原工资单</th><th>原月份</th><th>实际补差</th><th>状态</th><th>并入工资单</th><th>审批单</th></tr></thead><tbody>
       {detail.corrections.map(item => <tr key={item.id}><td>{item.id}</td><td>{item.originalStatementId}</td><td>{item.originalMonth.replace("-", "年")}月</td><td>{money(item.amountCent)}</td><td>{payrollStatus(item.status)}</td><td>{item.targetStatementId ?? "待并入"}</td><td>{item.sourceReviewId}</td></tr>)}
@@ -49,6 +50,6 @@ export function payrollDetailFields(detail: PayrollStatementDetail): RowDetailFi
     { label: "实际付款记录", value: detail.payments.length ? <table className="admin-table"><thead><tr><th>财务付款单</th><th>实际金额</th><th>银行参考号</th><th>成功时间</th></tr></thead><tbody>
       {detail.payments.map(payment => <tr key={payment.id}><td>{payment.financePaymentId}</td><td>{money(payment.amountCent)}</td><td>{payment.payRef}</td><td>{cnDate(payment.paidAt)}</td></tr>)}
     </tbody></table> : "暂无实际成功付款" },
-    { label: "待处理事项", value: detail.pendingItems.length ? detail.pendingItems.map((item, i) => <p key={i}>{item.code === "RETRO_RECOVERY_PENDING" ? item.message : `${item.message}（${item.sourceId}）`}</p>) : "无" },
+    { label: "待处理事项", value: detail.pendingItems.length ? detail.pendingItems.map((item, i) => <p key={i}>{item.code === "RETRO_RECOVERY_PENDING" ? item.message : `${item.message}（${item.sourceLabel || item.sourceId}）`}</p>) : "无" },
   ];
 }
