@@ -227,7 +227,7 @@ describe("AuditEventsPage 操作日志反查（audit_events）", () => {
     await waitFor(() => expect(api.getPaged).toHaveBeenCalled());
     expect(terminalCell(0)).toBe("Web 前端");
     expect(terminalCell(1)).toBe("员工工作手机");
-    expect(terminalCell(2)).toBe("商户门户");
+    expect(terminalCell(2)).toBe("商户网页门户");
     fireEvent.click(screen.getByTestId("audit-events-op-row-1"));
     await waitFor(() => expect(screen.getByTestId("row-detail-drawer")).toBeTruthy());
     expect(within(screen.getByTestId("row-detail-drawer")).getByText("终端").nextElementSibling?.textContent).toBe("员工工作手机");

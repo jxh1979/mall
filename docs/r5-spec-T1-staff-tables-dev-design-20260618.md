@@ -1,4 +1,4 @@
-# T1 员工三表 可编码开发规格 V0.22（2026-06-18）
+# T1 员工三表 可编码开发规格 V0.23（2026-06-18）
 
 > **任务**：R5 backlog **T1（员工档案/设备凭证/通知三表）**，W0 底座，**解锁 T9（Android 设备凭证）**。
 > **裁决依据**：R5 裁决⑨——员工三表 + Android 端凭证本期 P0；MDM 自有侧字段暂缓。
@@ -144,6 +144,7 @@ CREATE INDEX IF NOT EXISTS idx_employee_notices_staff ON employee_notices(staff_
 | POST | /api/v1/staff/payroll/adjustments | staff.payroll.manage | 奖惩（bonus/penalty）——CG-12 起只发起同档复核，通过后入账；返回复核单（object_id＝入账记录 id） |
 | POST | /api/v1/staff/payroll/adjustments/{id}/appeals | staff.payroll.view_mine | 员工本人对已生效扣罚提出申诉，同链裁定，HR 会签人由系统按部门及合法组织/授权配置解析，不由员工指定；通过＝撤销冲回、驳回＝维持；已发工资的真实补差按本节专条进入下一次应发工资 |
 | GET | /api/v1/staff/payroll/adjustments/appeals | staff.payroll.view_mine（按员工查看须 staff.payroll.manage） | 申诉清单（pending / upheld / revoked） |
+| GET | /api/v1/staff/payroll/staff-options | staff.payroll.manage | 薪酬页按姓名选人与取名用的员工清单（`listStaffPayrollStaffOptions`，第 563 条）：范围与录奖惩同一判定，含停岗、离职、已存档的员工，不含派驻来的；商户账号另列本商户其他经营项目的员工，`adjustable` 为 false，只供取名与看申诉；每项 `user_id`、`name`、`employment_status`、`adjustable` |
 | GET | /api/v1/staff/settings/shift-visible-days | staff.shift.manage | 读经营主体可见天数（缺行回落全局出厂行 7/1..31） |
 | POST | /api/v1/staff/settings/shift-visible-days | staff.shift.manage | 设可见天数（值与上下限同填，幂等键必填） |
 | POST | /api/v1/staff/lockers/scan-token | staff.profile.self | 本人申请寄存柜一次性扫码凭证 |
@@ -234,3 +235,4 @@ CG-12：`staff.profile.employment_status_change_requested`（发起）→ `staff
 | 2026-12-01 | 版本升 V0.20；第十八批 DI 段：事假扣薪句改为提成（含提成的追溯调整与冲回）和一次性奖金不因事假扣减 | BSM:1481；第十八批裁决 88 |
 | 2026-12-15 | 版本升 V0.21；第十八批 DT 段第 721 条：商户代交注册的审批公司改按商户业态与所填项目定，员工所属公司（发薪主体）仍为商户运营主体，「其他」没填主管公司的提交即 409；域公司可审批本域商户代交的待审注册、只读查看本域商户员工（`read_only`） | BSM:1464；ENUM:195；规矩 65；PGM:659 |
 | 2026-12-22 | 版本升 V0.22；第十八批 FG 段第 830 条：员工状态变更补不足三级、商户老板与最高权限本人发起时的审批，待批节点交接补域公司审批节点的接手人 | 规矩 74、3；待开发清单第 830 条 |
+| 2026-12-22 | 版本升 V0.23；第十八批 FT 段第 563 条：新增 `GET /api/v1/staff/payroll/staff-options`，录奖惩与看申诉按姓名选人 | PGM:272；待开发清单第 563 条 |

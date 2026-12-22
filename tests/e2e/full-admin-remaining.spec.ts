@@ -1,4 +1,4 @@
-// 文件版本：V0.37
+// 文件版本：V0.38
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -766,6 +766,18 @@ test.describe("full admin remaining pages acceptance", () => {
       }
       if (spec.pageId === "ADM-DLR-002") {
         await expect(page.getByTestId("dealer-orders-page")).toBeVisible();
+        // 第 693 条：交付凭证在页内用 blob: 地址显示。jsdom 不执行页面的内容安全策略，在这里核没被挡住（假文件必报加载失败，只看有没有违规）。
+        expect(await page.evaluate(async () => {
+          const blocked: string[] = [];
+          document.addEventListener("securitypolicyviolation", event => blocked.push(event.effectiveDirective));
+          for (const tag of ["img", "video"] as const) {
+            const media = document.createElement(tag);
+            const failed = new Promise(resolve => { media.onerror = resolve; });
+            media.src = URL.createObjectURL(new Blob(["x"]));
+            await failed;
+          }
+          return blocked;
+        })).toEqual([]);
         continue;
       }
       if (spec.pageId === "ADM-DLR-001") {
@@ -1169,6 +1181,7 @@ test.describe("full admin remaining pages acceptance", () => {
 
     await openAdminRoute(page, remainingRoutes.find((item) => item.pageId === "ADM-BAR-003")!);
     await page.getByTestId("stored-wine-claim-code").fill("123456");
+    await page.getByTestId("stored-wine-claim-label").fill("LBL-1");
     await page.getByTestId("stored-wine-claim").click();
     await expect(page.getByTestId("admin-action-result")).toContainText("已领取");
     await expect(page.getByTestId("admin-action-result")).toContainText("领取明细");

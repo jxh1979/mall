@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
 import { withBase } from "../basePath";
 import { CounterpartyConfirmationPick } from "./CounterpartyConfirmation";
@@ -7,6 +7,7 @@ export type DeliveryApi = {
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body?: Record<string, unknown>): Promise<T>;
   readFile?(path: string): Promise<Blob>;
+  getFile?(path: string): Promise<{ blob: Blob }>;
   postForm?<T>(path: string, form: FormData): Promise<T>;
 };
 type Resolution = { id: string; quantity: number; resolutionType: string; physicalRoute: string; adjustmentCent: number; responsibilityParty: string; agreementBasis: string; status: string; reviewId?: string; evidenceAttachmentIds?: string[]; physicalEvidenceAttachmentIds?: string[]; physicalCompletedAt?: string | null; completedAt?: string | null };
@@ -19,6 +20,29 @@ const names: Record<string, string> = { rejected: "拒收", damaged: "收到破�
 const money = (cent: number) => `¥${(cent / 100).toFixed(2)}`;
 const stamp = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 23);
 const newKey = () => `delivery-${crypto.randomUUID()}`;
+
+/** 第十八批第 693 条（PGM:687「也不提供页面另存与打印」）：后台交付凭证点开后在本页内显示（页面带暗纹），不给新标签打开的文件链接；写法同学生证件照片。 */
+function DeliveryProof({ api, id, index, onError }: { api: DeliveryApi; id: string; index: number; onError: (message: string) => void }) {
+  const [blob, setBlob] = React.useState<Blob | null>(null);
+  const [url, setUrl] = React.useState("");
+  // 地址只在挂着时建、卸载就释放：凭证没读完就切订单，读回来不再占内存。
+  React.useEffect(() => {
+    if (!blob) return;
+    const next = URL.createObjectURL(blob);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [blob]);
+  async function show() {
+    if (!api.getFile) { onError("当前客户端无法读取凭证，请刷新后重试"); return; }
+    try {
+      setBlob((await api.getFile(`/api/v1/evidence/attachments/${encodeURIComponent(id)}/file`)).blob);
+    } catch (e) { onError(e instanceof Error ? e.message : "凭证读取失败"); }
+  }
+  if (!blob || !url) return <button type="button" onClick={() => void show()}>查看凭证 {index}</button>;
+  const media = { src: url, style: { display: "block", maxWidth: 480, maxHeight: 360 }, onError: () => onError(`凭证 ${index} 的格式当前浏览器显示不了`) };
+  // 全屏与画中画只显示视频本身，盖不上页面暗纹（PGM:687），两个入口都不给。
+  return blob.type.startsWith("video/") ? <video {...media} controls controlsList="nodownload nofullscreen" disablePictureInPicture aria-label={`交付凭证 ${index}`} /> : <img {...media} alt={`交付凭证 ${index}`} />;
+}
 
 export function DealerDeliveryPanel({ api, orderId, status, portal = false, canManage, canShip = false, onChanged, deactivated = false, confirmationVersion = 0 }: Props) {
   const [confirmationId, setConfirmationId] = React.useState("");
@@ -76,7 +100,7 @@ export function DealerDeliveryPanel({ api, orderId, status, portal = false, canM
   }
   const proofLinks = (ids?: string[]) => (ids ?? []).map((id, i) => portal
     ? <button key={id} type="button" onClick={() => void downloadProof(id)}>下载凭证 {i + 1}</button>
-    : <a key={id} href={`/api/v1/evidence/attachments/${encodeURIComponent(id)}/file`} target="_blank" rel="noreferrer">查看凭证 {i + 1}</a>);
+    : <DeliveryProof key={id} api={api} id={id} index={i + 1} onError={setError} />);
   async function save() {
     if (busy) return;
     setError(""); setNotice("");

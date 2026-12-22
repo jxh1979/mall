@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import { saveDownloadedFile } from "../client/adminClient";
 import { AdminDataState } from "../components/AdminDataState";
@@ -6,8 +6,9 @@ import { AdminPageHeader } from "../components/AdminPageHeader";
 import { FormModal } from "../components/FormModal";
 import { TablePager } from "../components/TablePager";
 import { useServerPagedRows } from "../hooks/useServerPagedRows";
-import { FIELD_LABELS } from "../i18n/fieldLabels";
+import { FIELD_LABELS, KEY_VALUE_LABELS } from "../i18n/fieldLabels";
 import type { AdminPageProps } from "../types";
+import { STATUS_LABELS as INVOICE_STATUS_LABELS } from "./SettlementInvoicePage";
 
 // 后端 GET /api/v1/security/my-exports 的一行（客户端已 snake→camel）。
 type MyExport = {
@@ -48,11 +49,18 @@ export const EXPORT_TYPE_LABELS: Record<string, string> = {
   bar_suspended_orders: "挂起订单风险看板",
 };
 
+// 同名的 status 在不同导出里是不同的状态，按导出内容各取各的中文名。
+const FILTER_STATUS_LABELS: Record<string, Record<string, string> | undefined> = {
+  settlement_invoice_items: INVOICE_STATUS_LABELS,
+  bar_suspended_orders: KEY_VALUE_LABELS.suspension_status,
+};
+
 /** 筛选条件与取数范围：键按字段中文名，空值为「不限」。 */
-export function filterText(filters?: Record<string, unknown> | null): string {
+export function filterText(filters?: Record<string, unknown> | null, exportType = ""): string {
   const parts = Object.entries(filters ?? {}).map(([key, value]) => {
     const name = FIELD_LABELS[key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase()] ?? key;
-    const shown = value === null || value === undefined || value === "" ? "不限" : Array.isArray(value) ? value.join("、") : String(value);
+    const shown = value === null || value === undefined || value === "" ? "不限" : Array.isArray(value) ? value.join("、")
+      : (key === "status" ? FILTER_STATUS_LABELS[exportType]?.[String(value)] : undefined) ?? String(value);
     return `${name}：${shown}`;
   });
   return parts.length ? parts.join("；") : "—";
@@ -122,7 +130,7 @@ export function MySecurityExportsPage({ api, user, setGlobalError }: AdminPagePr
                 <tr key={row.id} data-testid={`my-export-${row.id}`}>
                   <td>{beijingTime(row.exportedAt)}</td>
                   <td>{EXPORT_TYPE_LABELS[row.exportType] ?? row.exportType}</td>
-                  <td>{filterText(row.filters)}</td>
+                  <td>{filterText(row.filters, row.exportType)}</td>
                   <td>{row.rowCount}</td>
                   <td>{row.deviceNo}</td>
                   <td>{row.editable ? "是" : "否"}</td>

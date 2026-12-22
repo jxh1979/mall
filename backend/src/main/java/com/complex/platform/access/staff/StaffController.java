@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.staff.dto.EmployeeNoticeAcknowledgeRequest;
@@ -257,6 +257,13 @@ public class StaffController {
     public ApiResponse<PageResponse<StaffShiftStaffOptionService.Option>> listShiftStaffOptions(
             @org.springframework.web.bind.annotation.RequestParam(value = "include_inactive", defaultValue = "false") boolean includeInactive) {
         java.util.List<StaffShiftStaffOptionService.Option> options = shiftStaffOptions.options(includeInactive);
+        return ApiResponse.ok(PageResponse.of(options, 1, options.size()));
+    }
+
+    // 第十八批第 563 条（PGM:272；规矩 40）：薪酬页录奖惩、看申诉选员工与各表取名用的员工清单，范围同录奖惩。
+    @GetMapping("/payroll/staff-options")
+    public ApiResponse<PageResponse<StaffShiftStaffOptionService.PayrollOption>> listPayrollStaffOptions() {
+        java.util.List<StaffShiftStaffOptionService.PayrollOption> options = shiftStaffOptions.payrollOptions();
         return ApiResponse.ok(PageResponse.of(options, 1, options.size()));
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory.dto;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.util.List;
 import java.util.Map;
@@ -11,6 +11,7 @@ public record SavedBottleManualPickupDispenseRequest(
         String operatorNote,
         List<String> evidenceAttachmentIds,
         List<Map<String, Object>> claimItems,
-        Boolean presentInPerson
+        Boolean presentInPerson,
+        String bottleLabelValue
 ) {
 }

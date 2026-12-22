@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 package com.complex.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -323,6 +323,30 @@ class ExportFileJdbcIntegrationTests {
             assertThat(text).contains("导出操作留痕", "成功", "普通员工", "商户网页门户", "导出跨对象操作审计日志(敏感)", "导出文件")
                     .doesNotContain("success", "export_file", "audit.operation_log", "merchant_portal", "权限码", "其他");
         }
+    }
+
+    /**
+     * 第十八批第 471 条（PGM:287「……展示给用户的一切文字……必须全部为中文」）：「我的导出」与导出密码反查的筛选条件里，业务类型、事件名写操作留痕字典的中文名，
+     * 字典没有的写「其他」「其他操作」；库里仍存原码，可编辑版按原码重取。修复前红：显示 watermark_mark。
+     */
+    @Test
+    void exportFiltersShowBusinessTypeAndEventInChinese() throws Exception {
+        Session account = webLogin("merchant");
+        export(account, "/api/v1/audit/operation-events/export?business_type=watermark_mark&event_name=audit.operation_log.exported");
+        export(account, "/api/v1/audit/operation-events/export?business_type=b471_unknown&event_name=b471.unknown");
+
+        JsonNode items = data(mockMvc.perform(get("/api/v1/security/my-exports?page=1&size=20").cookie(account.cookies())
+                .header("X-Terminal-Type", "web")).andExpect(status().isOk())).at("/items");
+        assertThat(List.of(shownFilters(items.get(0)), shownFilters(items.get(1)))).containsExactlyInAnyOrder("页面暗纹|导出操作留痕", "其他|其他操作");
+        // 库里仍存原码；导出时间只记到秒、同一秒的两份先后不定，按原码认出这一份。
+        String fileId = jdbc.queryForObject("SELECT id FROM export_files WHERE exporter_id = ? AND filters->>'business_type' = 'watermark_mark'",
+                String.class, user("merchant"));
+        assertThat(shownFilters(data(lookup(webLogin("tracer"), myExportPassword(account, fileId)).andExpect(status().isOk()))))
+                .isEqualTo("页面暗纹|导出操作留痕");
+    }
+
+    private static String shownFilters(JsonNode export) {
+        return export.at("/filters/business_type").asText() + "|" + export.at("/filters/event_name").asText();
     }
 
     /**

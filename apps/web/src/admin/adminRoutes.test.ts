@@ -1,7 +1,7 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { describe, expect, it } from "vitest";
 
-import { accountFormOf, adminRoutes } from "./adminRoutes";
+import { accountFormOf, adminRoutes, routeAllowsAccountForm } from "./adminRoutes";
 
 const permissionsByPage = Object.fromEntries(
   adminRoutes.map((route) => [route.pageId, route.requiredPermissions]),
@@ -63,6 +63,18 @@ describe("adminRoutes 菜单名不夹英文（第 267 条收尾复核）", () =>
   it("只读经营分析菜单名为「只读经营分析」且不与其他菜单重名", () => {
     expect(adminRoutes.find((route) => route.pageId === "ADM-ANA-009")?.label).toBe("只读经营分析");
     expect(adminRoutes.filter((route) => route.label === "只读经营分析")).toHaveLength(1);
+  });
+});
+
+// 第十八批第 672 条（规矩 36）：平台的「持股分红」页要平台账号，商户看「我的分红」；商户费用台账按本商户收窄、商户自己录（BSM:1796），不限。
+describe("持股分红只对平台账号展示", () => {
+  it("商户账号看不到平台持股分红页，仍看得到我的分红与商户费用台账", () => {
+    const allows = (pageId: string, form: "platform" | "merchant") =>
+      routeAllowsAccountForm(adminRoutes.find((route) => route.pageId === pageId)!, form);
+    expect(allows("ADM-FIN-007", "merchant")).toBe(false);
+    expect(allows("ADM-FIN-007", "platform")).toBe(true);
+    expect(allows("ADM-MER-008", "merchant")).toBe(true);
+    expect(allows("ADM-FIN-006", "merchant")).toBe(true);
   });
 });
 

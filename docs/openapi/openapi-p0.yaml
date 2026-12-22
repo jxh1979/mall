@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.74
+  version: V1.75
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -8279,6 +8279,7 @@ paths:
         - bar
       operationId: claimSavedBottle
       summary: 存酒领取
+      description: 核验当前持有人的短信验证码或动态取酒码后出酒。员工须录入瓶底标签（bottle_label_value），与存酒记录的瓶底标签核对（只去首尾空格，其余逐字一致）；没录 400 VALIDATION_FAILED，不一致 409 SAVED_BOTTLE_LABEL_MISMATCH，不放酒，存酒状态与剩余量不变，没有强行放行；姓名昵称不比对。标签核对在核验证码之前，拿错瓶不耗掉客人的验证码。第十八批 FT 段第 652 条；BSM:1074「取酒核验、对应标签、取用前后剩余量、操作员工和时间必须留痕」；操作员 2026-12-01 看-22「保留取酒时核对瓶身标签」。
       x-permission: bar.saved_bottle.manage
       x-data-scope: project-bar-customer
       x-terminal-allowed:
@@ -8557,6 +8558,7 @@ paths:
         - "bar"
       operationId: "dispenseSavedBottleManualPickup"
       summary: "人工例外取酒④本人到场放酒（取酒流水 verification_method=manual_exception）"
+      description: "员工须录入瓶底标签（bottle_label_value），与存酒记录的瓶底标签核对（只去首尾空格，其余逐字一致）；没录 400 VALIDATION_FAILED，不一致 409 SAVED_BOTTLE_LABEL_MISMATCH，不放酒，存酒状态与剩余量不变，没有强行放行；姓名昵称不比对。第十八批 FT 段第 652 条；BSM:1074「取酒核验、对应标签、取用前后剩余量、操作员工和时间必须留痕」；操作员 2026-12-01 看-22「保留取酒时核对瓶身标签」。"
       x-permission: "bar.saved_bottle.manage"
       x-data-scope: "project-bar-customer"
       x-terminal-allowed:
@@ -41432,6 +41434,29 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: staff-token
+  /api/v1/staff/payroll/staff-options:
+    get:
+      tags:
+        - staff
+      operationId: listStaffPayrollStaffOptions
+      summary: 薪酬页员工清单
+      description: 第十八批第 563 条（PGM:272；规矩 40「姓名（账号）」）：薪酬与请假页录奖惩选员工、按员工查看申诉与各表取名用的员工清单，每项含 user_id（员工账号编号）、name（档案姓名，为空时为编号）、employment_status（员工状态码，ENUM:240）、adjustable（能否对其录奖惩），按姓名、再按编号排序。范围与录奖惩（addStaffPayrollAdjustment）同一判定，含停岗、离职、已存档的，不含派驻来的员工，也不列未通过登记、没有账号的档案；商户账号另列本商户其他经营项目的员工，adjustable 为 false，只供取名与看申诉。缺 staff.payroll.manage 403 PERMISSION_DENIED。
+      x-permission: staff.payroll.manage
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+        - merchant_portal
+      x-idempotency-required: false
+      x-audit-event-success: not_applicable
+      x-audit-event-failure: not_applicable
+      responses:
+        "200":
+          $ref: "#/components/responses/Page"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
   /api/v1/staff/shifts/batch:
     post:
       tags:
@@ -56711,7 +56736,7 @@ paths:
         - settlement
       operationId: settlementConfigListInternalPriceItems
       summary: 内部结算SKU目录三维筛选列表
-      description: "批10/E：按 商家/业态(随商家带出)/品类 三维筛选目录条目；include_drafts 含草案(目录页草案队列)、include_archived 含归档档。内部结算价属敏感信息,仅授权后台可见(settlement.config.view 或 V279/V301 内部价读脱敏点任一);商户 scope 操作者强制只看本商户条目。 第十八批 BA 段第 355 条 355-R1：每条另带 effective_from（生效起始日期，可空＝自始有效）；status 另有 scheduled（已批准待生效，到生效起始日期由系统转正）；不含归档时列 active 与 scheduled。可见范围（BSM:1671「实际提供商品或服务的主体提交价格，对应域主管公司审批」；第十八批裁决 71）：最高权限与平台管理员看全部；商户账号只看本商户；其余不挂商户的账号只看本人所属公司为该条目审批公司的条目（提供主体为本公司的条目由本公司内部审批，也在其内），定不出审批公司的条目不列。第十八批 DH 段第 395 条 E1P-R3：每条另带 pack_quantity（每份件数，至少 1）。 第十八批 DR 段第 622 条 622-R5（规矩 19、36）：每条另带 effective_timing（生效时机）——待复核草案行（is_draft=true、status=active）按提供方当前营业日判（商户按该商户营业日，经营主体按平台默认营业日）：passed 已过（转正会 409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED，页面先置灰）、today 今天（批准即生效）、future 以后（批准后待生效），与 settlementConfigActivateDraft 同一判断；其余行为 null。"
+      description: "批10/E：按 商家/业态(随商家带出)/品类 三维筛选目录条目；include_drafts 含草案(目录页草案队列)、include_archived 含归档档。内部结算价属敏感信息,仅授权后台可见(settlement.config.view 或 V279/V301 内部价读脱敏点任一);商户 scope 操作者强制只看本商户条目。 第十八批 BA 段第 355 条 355-R1：每条另带 effective_from（生效起始日期，可空＝自始有效）；status 另有 scheduled（已批准待生效，到生效起始日期由系统转正）；不含归档时列 active 与 scheduled。可见范围（BSM:1671「实际提供商品或服务的主体提交价格，对应域主管公司审批」；第十八批裁决 71）：最高权限与平台管理员看全部；商户账号只看本商户；其余不挂商户的账号只看本人所属公司为该条目审批公司的条目（提供主体为本公司的条目由本公司内部审批，也在其内），定不出审批公司的条目不列。第十八批 DH 段第 395 条 E1P-R3：每条另带 pack_quantity（每份件数，至少 1）。 第十八批 DR 段第 622 条 622-R5（规矩 19、36）：每条另带 effective_timing（生效时机）——待复核草案行（is_draft=true、status=active）按提供方当前营业日判（商户按该商户营业日，经营主体按平台默认营业日）：passed 已过（转正会 409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED，页面先置灰）、today 今天（批准即生效）、future 以后（批准后待生效），与 settlementConfigActivateDraft 同一判断；其余行为 null。 第十八批第 733 条（规矩 40）：待复核草案行另带 updated_by_name（起草人档案姓名），没有员工档案的与其余行为 null。"
       x-auth-context: staff-token
       x-permission: settlement.config.view
       x-data-scope: project-provider
@@ -69771,7 +69796,7 @@ paths:
         - evidence
       operationId: listMyExports
       summary: 我的导出（本人导出文件与打开密码）
-      description: 第 23 条 23-R3（PGM:687「导出人可以在专门的地方查到自己导出文件的密码」）：登录即可，只列本人导出（导出人＝当前账号），按导出时间倒序分页。每行返回 id、export_type（analytics_monthly_report 月度经营对比／finance_ar_ap_ledger 应收应付台账／audit_operation_events 操作留痕／settlement_invoice_items 开票清单）、filters（请求筛选参数与取数范围）、row_count、exported_at、device_no、network、editable，以及按行内要素重算的打开密码 password（密码不落库）。系统不代发密码给接收方。23-R4：每行另带本人对这份导出最近一次可编辑版申请 editable_request（review_id、review_status、issued＝这次批准是否已发放；没有申请为 null）。
+      description: 第 23 条 23-R3（PGM:687「导出人可以在专门的地方查到自己导出文件的密码」）：登录即可，只列本人导出（导出人＝当前账号），按导出时间倒序分页。每行返回 id、export_type（analytics_monthly_report 月度经营对比／finance_ar_ap_ledger 应收应付台账／audit_operation_events 操作留痕／settlement_invoice_items 开票清单）、filters（请求筛选参数与取数范围）、row_count、exported_at、device_no、network、editable，以及按行内要素重算的打开密码 password（密码不落库）。系统不代发密码给接收方。23-R4：每行另带本人对这份导出最近一次可编辑版申请 editable_request（review_id、review_status、issued＝这次批准是否已发放；没有申请为 null）。第十八批第 471 条（PGM:287）：filters 的 business_type、event_name 返回操作留痕字典的中文名（未登记的为「其他」「其他操作」），库里仍存原码。
       x-auth-context: staff-token
       x-permission: authenticated
       x-data-scope: self
@@ -69811,7 +69836,7 @@ paths:
         - evidence
       operationId: lookupExportPassword
       summary: 导出密码反查
-      description: 第 23 条 23-R3（PGM:687「可由系统反向推算出对应的导出人、导出时间与导出设备」）：请求体 password（放请求体、不放网址；不区分大小写）。按密码摘要查导出记录，返回 export_file_id、exporter_id、username、exported_at、device_no、network、export_type、filters、row_count。权限 security.watermark.trace（与暗纹反查同一权限：未归类的新功能按高危处理、逐项单独授予，不预授平台管理员，最高权限可用；PGM:666）；查不到、或导出人不在反查人按该权限可触及的范围内，一律 404 EXPORT_PASSWORD_NOT_FOUND；每次反查都写审计：查到 security.export_password.traced，查不到或范围外 security.export_password.trace_failed（不记输入的密码）。不加 @GuardedAction。
+      description: 第 23 条 23-R3（PGM:687「可由系统反向推算出对应的导出人、导出时间与导出设备」）：请求体 password（放请求体、不放网址；不区分大小写）。按密码摘要查导出记录，返回 export_file_id、exporter_id、username、exported_at、device_no、network、export_type、filters、row_count。权限 security.watermark.trace（与暗纹反查同一权限：未归类的新功能按高危处理、逐项单独授予，不预授平台管理员，最高权限可用；PGM:666）；查不到、或导出人不在反查人按该权限可触及的范围内，一律 404 EXPORT_PASSWORD_NOT_FOUND；每次反查都写审计：查到 security.export_password.traced，查不到或范围外 security.export_password.trace_failed（不记输入的密码）。不加 @GuardedAction。第十八批第 471 条（PGM:287）：filters 的 business_type、event_name 返回操作留痕字典的中文名（未登记的为「其他」「其他操作」），库里仍存原码。
       x-auth-context: staff-token
       x-permission: security.watermark.trace
       x-data-scope: project
@@ -69852,7 +69877,7 @@ paths:
         - evidence
       operationId: requestEditableExportCopy
       summary: 申请导出文件可编辑版（最高权限审批）
-      description: "第 23 条 23-R4（PGM:687「确需可编辑版本用于二次加工的，须另行申请、说明用途与接收方，经最高权限审批后发放，可编辑版同样带密码与暗纹并逐次留痕」）：登录即可，只能为本人导出的、非可编辑版的文件申请——不是本人导出的或不存在 403 EXPORT_NOT_OWNED，已是可编辑版 409 EXPORT_ALREADY_EDITABLE，此闸在幂等之前；请求体 purpose（用途）、recipient（接收方）必填，缺 400 VALIDATION_FAILED。申请记录即主管复核单（不另建申请表）：动作 security.export.editable_copy、对象 export_file＝导出编号、恒阻断、最高权限审批（top_authority），复核单说明写用途、接收方、导出类型与筛选条件，审批页原样显示；返回复核单（review_id、review_status＝pending_review、approval_level＝top_authority 等）。最高权限经 POST /api/v1/platform/supervisor-review/{review_id}/approve 批准后，申请人到 GET /api/v1/security/export-files/{id}/editable-copy 下载；「我的导出」每行带本人最近一次申请 editable_request（review_id、review_status、issued）。同一幂等键重放只生成一张复核单。成功写审计 security.export.editable_requested。不加 @GuardedAction。"
+      description: "第 23 条 23-R4（PGM:687「确需可编辑版本用于二次加工的，须另行申请、说明用途与接收方，经最高权限审批后发放，可编辑版同样带密码与暗纹并逐次留痕」）：登录即可，只能为本人导出的、非可编辑版的文件申请——不是本人导出的或不存在 403 EXPORT_NOT_OWNED，已是可编辑版 409 EXPORT_ALREADY_EDITABLE，此闸在幂等之前；请求体 purpose（用途）、recipient（接收方）必填，缺 400 VALIDATION_FAILED。申请记录即主管复核单（不另建申请表）：动作 security.export.editable_copy、对象 export_file＝导出编号、恒阻断、最高权限审批（top_authority），复核单说明写用途、接收方、导出类型与筛选条件，审批页原样显示（第十八批第 471 条：业务类型、事件名、状态写中文名）；返回复核单（review_id、review_status＝pending_review、approval_level＝top_authority 等）。最高权限经 POST /api/v1/platform/supervisor-review/{review_id}/approve 批准后，申请人到 GET /api/v1/security/export-files/{id}/editable-copy 下载；「我的导出」每行带本人最近一次申请 editable_request（review_id、review_status、issued）。同一幂等键重放只生成一张复核单。成功写审计 security.export.editable_requested。不加 @GuardedAction。"
       x-auth-context: staff-token
       x-permission: authenticated
       x-data-scope: self
@@ -77233,7 +77258,7 @@ components:
           maxLength: 128
         bottle_label_value:
           type: string
-          description: 瓶底标签数值；登记必填，取酒流水经存酒关联留痕（BSM:1073 对应标签）。修正(2026-06-19 R5业务HTML缺口审计 F4/F7)。
+          description: 瓶底标签数值；登记必填，取酒时员工录入核对、对不上不放酒，取酒流水经存酒关联留痕（BSM:1073 对应标签）。修正(2026-06-19 R5业务HTML缺口审计 F4/F7)。
           maxLength: 128
         registration_photo_refs:
           type: array
@@ -77262,6 +77287,7 @@ components:
       required:
         - claim_items
         - verification_code
+        - bottle_label_value
       properties:
         idempotency_key:
           type: string
@@ -77283,6 +77309,10 @@ components:
         verification_code:
           type: string
           description: 当前持有人手机短信验证码（由 /verification-code scene=claim 发送），或客人端出示的 swp_ 开头官方动态取酒码；手机号与姓名不得单独作为放酒凭证（BSM L1073）。
+          maxLength: 128
+        bottle_label_value:
+          type: string
+          description: 员工取酒时照瓶身录入的瓶底标签数值；须与存酒记录一致，不一致 409 SAVED_BOTTLE_LABEL_MISMATCH、不放酒。
           maxLength: 128
     SavedBottleLookupRequest:
       type: "object"
@@ -77395,6 +77425,7 @@ components:
       required:
         - "claim_items"
         - "present_in_person"
+        - "bottle_label_value"
       properties:
         idempotency_key:
           type: "string"
@@ -77416,6 +77447,10 @@ components:
         present_in_person:
           type: "boolean"
           description: "存酒客户本人到场；false 即拒绝放酒。"
+        bottle_label_value:
+          type: "string"
+          description: "员工取酒时照瓶身录入的瓶底标签数值；须与存酒记录一致，不一致 409 SAVED_BOTTLE_LABEL_MISMATCH、不放酒。"
+          maxLength: 128
     SavedBottleRenewalRequest:
       type: "object"
       description: "存酒转存（延期）请求（ENUM L120 / BSM L1072）：员工代办时 verification_code 为客人本人短信验证码（与转让同款）；营销主管复核时忽略 verification_code，decision 必填（approve|reject），reject 时 reason 必填。"

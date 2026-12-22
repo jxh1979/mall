@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
@@ -65,6 +65,17 @@ describe("MySecurityExportsPage 我的导出", () => {
       setGlobalError={vi.fn()} effectivePermissions={{ status: "ready", value: { grants: [], denies: [], wildcard: false } }} />);
     return api;
   }
+
+  // 第十八批第 471 条（PGM:287「状态、枚举取值……必须全部为中文」）：同名的状态按导出内容各取各的中文名。
+  it("开票清单与挂起订单导出的状态筛选写中文", async () => {
+    renderPage([
+      row({ exportType: "settlement_invoice_items", filters: { status: "issued" } }),
+      row({ id: "exp_2", exportType: "bar_suspended_orders", filters: { status: "hanging_unpaid" } }),
+    ]);
+
+    await waitFor(() => expect(screen.queryByTestId("my-export-exp_1")?.textContent ?? "").toContain("状态：已开票"));
+    expect(screen.getByTestId("my-export-exp_2").textContent).toContain("状态：已挂起待付款");
+  });
 
   it("申请可编辑版：弹窗填用途与接收方，按蛇形键提交", async () => {
     const api = renderPage([row()]);

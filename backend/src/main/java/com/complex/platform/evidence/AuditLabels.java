@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -37,6 +37,11 @@ public class AuditLabels {
                 .sorted(Map.Entry.comparingByKey())
                 .map(entry -> new AuditLabel(entry.getKey(), entry.getValue()))
                 .toList();
+    }
+
+    /** 某一节里该码的中文名：空码照旧，没登记的写 other。 */
+    public String name(String section, String code, String other) {
+        return code == null || code.isBlank() ? code : sections.getOrDefault(section, Map.of()).getOrDefault(code, other);
     }
 
     public record AuditLabel(String code, String name) {

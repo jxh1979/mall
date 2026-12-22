@@ -112,6 +112,11 @@ public class SettlementInvoiceController implements ExportFileService.Source {
                 (String) filters.get("subject_entity_id"), (String) filters.get("status"), projectScope.readProjects(PERM_VIEW));
     }
 
+    @Override
+    public String statusName(String status) {
+        return statusLabel(status);
+    }
+
     /**
      * 按筛选分页取全开票清单；导出记录 filters 记筛选参数、范围 scope（不收窄为全平台，否则为可触及综合体）与所按综合体 project_ids
      * （458-R2，PGM:686「导出内容范围与筛选条件」；不收窄为空）、外审数据时段 data_window（372-S3-R3）。

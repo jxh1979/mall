@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.ConsumesSingleUseGrant;
@@ -58,6 +58,11 @@ public class BarSuspendedOrderController implements ExportFileService.Source {
     public ExportFileService.Table viewTable(Map<String, Object> filters) {
         authorizationService.requirePermission(BarSuspendedOrderBoard.VIEW);
         return board.table(text(filters, "status"), text(filters, "bar_id"));
+    }
+
+    @Override
+    public String statusName(String status) {
+        return BarSuspendedOrderBoard.STATUS_LABELS.getOrDefault(status, status);
     }
 
     private static String text(Map<String, Object> filters, String key) {

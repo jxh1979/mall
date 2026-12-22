@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -106,10 +106,10 @@ class SavedBottleTransferWebShape198R5Tests {
                 .containsEntry("transfer_quantity", 2);
     }
 
-    // 第十八批 AY 段 268-R1：按存酒页领取的真实形状（claim_items 只带 saved_bottle_id 与 quantity，不带瓶底标签与姓名）领取，
-    // 核验短信验证码通过即出酒（BSM:1073 只要求核验验证码或动态取酒码，标签只留痕）；同一瓶分次取用两次都出酒，不转待核身复核。
+    // 按存酒页领取的真实形状（claim_items 只带 saved_bottle_id 与 quantity，不带姓名；第 652 条起带员工录入的瓶底标签）领取：
+    // 标签与存酒记录一致、短信验证码核验通过即出酒；同一瓶分次取用两次都出酒，不转待核身复核。
     @Test
-    void claimSavedBottle_webShapeWithoutLabelAndName_dispensesTwice() throws Exception {
+    void claimSavedBottle_webShape_dispensesTwice() throws Exception {
         String digits = s.substring(s.length() - 8);
         Map<String, Object> create = new LinkedHashMap<>();
         create.put("idempotency_key", "b71-268-create-" + s);
@@ -128,6 +128,7 @@ class SavedBottleTransferWebShape198R5Tests {
         first.put("idempotency_key", "admin-saved-bottle-claim-" + bottleId + "-" + System.nanoTime());
         first.put("claim_items", List.of(Map.of("saved_bottle_id", bottleId, "quantity", 1)));
         first.put("verification_code", "000000");
+        first.put("bottle_label_value", "LBL-268");
         call("/api/v1/inventory/saved-bottles/" + bottleId + "/claim", first)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("picked_up"))
@@ -143,6 +144,7 @@ class SavedBottleTransferWebShape198R5Tests {
         second.put("idempotency_key", "admin-saved-bottle-claim-" + bottleId + "-" + System.nanoTime());
         second.put("claim_items", List.of(Map.of("saved_bottle_id", bottleId, "quantity", 1)));
         second.put("verification_code", "000000");
+        second.put("bottle_label_value", "LBL-268");
         call("/api/v1/inventory/saved-bottles/" + bottleId + "/claim", second)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.remaining_after").value(0));

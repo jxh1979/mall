@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.security;
 
 import com.complex.platform.access.AccessActor;
@@ -119,11 +119,19 @@ public class ExportFileService {
         String exportType();
 
         Table viewTable(Map<String, Object> filters);
+
+        /** 筛选条件 status 的中文名：同名的状态在不同导出里含义不同，有这项筛选的各自给。 */
+        default String statusName(String status) {
+            return status;
+        }
     }
 
     /** 「我的导出」一行：导出要素与按要素重算的打开密码；editableRequest 为本人对这份导出最近一次可编辑版申请（23-R4，没有为 null）。 */
     public record MyExport(String id, String exportType, Map<String, Object> filters, int rowCount, Instant exportedAt,
                            String deviceNo, String network, boolean editable, String password, EditableRequest editableRequest) {
+        MyExport withFilters(Map<String, Object> shown) {
+            return new MyExport(id, exportType, shown, rowCount, exportedAt, deviceNo, network, editable, password, editableRequest);
+        }
     }
 
     /** 可编辑版申请（主管复核单）：复核单号、审批状态、这次批准是否已发放。 */
@@ -133,6 +141,9 @@ public class ExportFileService {
     /** 导出密码反查：导出人、导出时间、导出设备与接入网络，以及导出了什么。 */
     public record PasswordTrace(String exportFileId, String exporterId, String username, Instant exportedAt, String deviceNo,
                                 String network, String exportType, Map<String, Object> filters, int rowCount) {
+        PasswordTrace withFilters(Map<String, Object> shown) {
+            return new PasswordTrace(exportFileId, exporterId, username, exportedAt, deviceNo, network, exportType, shown, rowCount);
+        }
     }
 
     private final JdbcTemplate jdbc;

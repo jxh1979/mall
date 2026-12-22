@@ -1,7 +1,8 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
+import com.complex.platform.common.api.ApiException;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 import java.util.List;
@@ -42,6 +43,13 @@ public record SavedBottleRecord(
         Instant handedOverAt,
         String handoverId
 ) {
+    /** 取酒时员工录入的瓶底标签须与存酒记录一致，对不上不放酒（操作员 2026-12-01「保留取酒时核对瓶身标签」）。 */
+    void requireLabel(String entered) {
+        if (!entered.equals(bottleLabelValue)) {
+            throw ApiException.conflict("SAVED_BOTTLE_LABEL_MISMATCH", "录入的瓶底标签与存酒记录不一致，不能放酒，请核对是否拿错酒瓶");
+        }
+    }
+
     /** 向后兼容构造器（P0#4 签名，不含 FS-017 补存/交接字段）。 */
     public SavedBottleRecord(
             String id, String customerId, String barProjectId, String itemId, String bottleName,

@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import React from "react";
 import { payrollDetailFields } from "./StaffPayrollDetail";
 import type { PayrollStatementDetail } from "./staffPayrollTypes";
@@ -7,7 +7,7 @@ import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { StaffPayrollBasisPanel } from "./StaffPayrollBasisPanel";
-import { loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
+import { loadSecondary, loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
 import { hasPermissions } from "../security/PermissionGate";
 import type { AdminPageProps } from "../types";
 import { RowActions, type RowAction } from "../components/RowActions";
@@ -21,6 +21,10 @@ const cnDay = (value?: string | null) => (value ? value.replace(/^(\d{4})-(\d{2}
 type LeaveRow = { id: string; userId?: string; leaveType?: string; startDate?: string; endDate?: string; reason?: string; status?: string; reviewNote?: string; revokeRequestReason?: string };
 // CG-12：员工对已生效扣罚的申诉（同链裁定：撤销＝冲回原调整、维持）。
 type AppealRow = { id: string; adjustmentId?: string; userId?: string; month?: string; amountCent?: number; reason?: string; reviewId?: string; status?: string; reversalAdjustmentId?: string | null; createdAt?: string; decidedAt?: string | null };
+// 第十八批第 563 条（规矩 40「姓名（账号）」）：薪酬员工清单一项；adjustable 为 false 的只供取名与看申诉，不能录奖惩。
+type StaffOption = { userId: string; name?: string; employmentStatus?: string | null; adjustable?: boolean };
+const LEFT_LABELS: Record<string, string> = { suspended: "，已停岗", departed: "，已离职" };
+const staffLabel = (option: StaffOption) => (option.name && option.name !== option.userId ? `${option.name}（${option.userId}）` : option.userId);
 const APPEAL_STATUS: Record<string, string> = { pending: "裁定中", upheld: "维持", revoked: "已撤销" };
 
 const TEXT = {
@@ -58,6 +62,11 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
   const [leaves, setLeaves] = React.useState<LeaveRow[]>([]);
   const [settlements, setSettlements] = React.useState<CommissionSettlementRow[]>([]);
   const [leaveNotice, setLeaveNotice] = React.useState<string | null>(null);
+  const [staff, setStaff] = React.useState<StaffOption[]>([]);
+  const [shiftStaff, setShiftStaff] = React.useState<StaffOption[]>([]);
+  const staffName = (id?: string) => (id ? staffLabel([...staff, ...shiftStaff].find((option) => option.userId === id) ?? { userId: id }) : "—");
+  const staffChoices = (options: StaffOption[]) => options.map((option) =>
+    <option key={option.userId} value={option.userId}>{staffLabel(option) + (LEFT_LABELS[option.employmentStatus ?? ""] ?? "")}</option>);
   const [adjUser, setAdjUser] = React.useState("");
   const [adjType, setAdjType] = React.useState("bonus");
   const [adjAmount, setAdjAmount] = React.useState("");
@@ -76,7 +85,7 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
     async () => {
       // 副资源容错（外包页范式）：待审请假归排班主管审批，薪资账号可能无权（403）——降级为区块提示，
       // 不拖垮当月薪资明细主内容。
-      const [payRows, leaveRes, settlementRows] = await Promise.all([
+      const [payRows, leaveRes, settlementRows, staffRes, shiftStaffRes] = await Promise.all([
         api.get<PayrollRow[]>(`/api/v1/staff/payroll?month=${month}`),
         // 待审请假 + 待销假审批（员工本人已申请销假、等主管批准/驳回）一并列出。
         loadSecondaryIfPermitted(canShiftManage, async () => [
@@ -84,7 +93,13 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
           ...(await api.get<LeaveRow[]>("/api/v1/staff/leaves?status=revoke_requested")),
         ], [] as LeaveRow[]),
         api.get<CommissionSettlementRow[]>(`/api/v1/staff/commission-settlements?month=${month}`),
+        loadSecondary(() => api.get<StaffOption[]>("/api/v1/staff/payroll/staff-options"), [] as StaffOption[]),
+        // 派驻到本店的员工不在薪酬清单里，请假表的姓名从排班清单取。
+        loadSecondaryIfPermitted(canShiftManage, () => api.get<StaffOption[]>("/api/v1/staff/shift-staff-options?include_inactive=true"), [] as StaffOption[]),
       ]);
+      setStaff(staffRes.data ?? []);
+      if (staffRes.notice) setGlobalError(`员工清单：${staffRes.notice}`);
+      setShiftStaff(shiftStaffRes.data ?? []);
       setPayroll(payRows ?? []);
       setSettlements(Array.isArray(settlementRows) ? settlementRows : []);
       setLeaves(leaveRes.data);
@@ -105,7 +120,7 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
   const saveAdjustment = async () => {
     const cent = Math.round(Number(adjAmount) * 100);
     if (!adjUser.trim() || !Number.isFinite(cent) || cent <= 0 || !adjReason.trim()) {
-      setGlobalError("奖惩必须填 员工编号/正金额(元)/事由(留痕硬要求)");
+      setGlobalError("奖惩必须填 员工/正金额(元)/事由(留痕硬要求)");
       return;
     }
     // 第十八批 W 段 209-R1（PGM:291「含……提示、报错」）：本页四个写操作被后端拒绝时经全局报错显示中文，不记成功、不清空已填内容。
@@ -199,9 +214,9 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
   function openLeaveDetail(row: LeaveRow) {
     detailRequest.current += 1;
     setDetail({
-      title: `请假申请明细 · ${row.userId ?? "—"}`,
+      title: `请假申请明细 · ${staffName(row.userId)}`,
       fields: [
-        { label: "员工", value: row.userId ?? "—" },
+        { label: "员工", value: staffName(row.userId) },
         { label: "请假类型", value: LEAVE_LABELS[row.leaveType ?? ""] ?? row.leaveType ?? "—" },
         { label: "开始日期", value: cnDate(row.startDate) },
         { label: "结束日期", value: cnDate(row.endDate) },
@@ -269,7 +284,7 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
       <div id="payroll-approved-basis"><StaffPayrollBasisPanel api={api} user={user} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} month={month} onSettled={result => { detailRequest.current++; setDetail({ title: `薪资单明细 · ${result.employeeLabel ?? result.statement.userId ?? "—"}`, fields: payrollDetailFields(result) }); void reload(); }} /></div>
       <h3>奖金 / 处罚手录(必须带事由；人力会签＋直属起共三个组织层级复核通过后入账)</h3>
       <div className="admin-form-grid" data-testid="payroll-adj-editor">
-        <label>员工编号<input data-testid="adj-user-input" value={adjUser} onChange={(event) => setAdjUser(event.target.value)} /></label>
+        <label>员工<select data-testid="adj-user-input" value={adjUser} onChange={(event) => setAdjUser(event.target.value)}><option value="">请选择员工</option>{staffChoices(staff.filter((option) => option.adjustable !== false))}</select></label>
         <label>类型<select data-testid="adj-type-select" value={adjType} onChange={(event) => setAdjType(event.target.value)}><option value="bonus">激励奖金</option><option value="penalty">处罚扣款</option></select></label>
         <label>金额(元)<input data-testid="adj-amount-input" value={adjAmount} onChange={(event) => setAdjAmount(event.target.value)} /></label>
         <label>事由<input data-testid="adj-reason-input" value={adjReason} onChange={(event) => setAdjReason(event.target.value)} /></label>
@@ -282,7 +297,7 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
         <label>申诉事由<input data-testid="appeal-reason-input" value={appealReason} onChange={(event) => setAppealReason(event.target.value)} /></label>
         <p>申诉沿员工所属部门自动确定人力会签人，不由申诉人指定。</p>
         <button type="button" data-testid="appeal-submit" onClick={() => void submitAppeal()}>提出申诉</button>
-        <label>按员工查看申诉<input data-testid="appeal-user-input" placeholder="留空＝本人" value={appealUser} onChange={(event) => setAppealUser(event.target.value)} /></label>
+        <label>按员工查看申诉<select data-testid="appeal-user-input" value={appealUser} onChange={(event) => setAppealUser(event.target.value)}><option value="">本人</option>{staffChoices(staff)}</select></label>
         <button type="button" data-testid="appeal-load" onClick={() => void loadAppeals()}>查看申诉清单</button>
       </div>
       {appealNotice ? <div className="admin-state" data-testid="appeal-notice">{appealNotice}</div> : null}
@@ -293,7 +308,7 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
             <tbody>
               {appeals.map((row) => (
                 <tr key={row.id} data-testid={`appeal-row-${row.id}`}>
-                  <td>{row.id}</td><td>{row.adjustmentId ?? "—"}</td><td>{row.userId ?? "—"}</td><td>{cnMonth(row.month)}</td><td>{money(row.amountCent)}</td>
+                  <td>{row.id}</td><td>{row.adjustmentId ?? "—"}</td><td>{staffName(row.userId)}</td><td>{cnMonth(row.month)}</td><td>{money(row.amountCent)}</td>
                   <td>{row.reason ?? "—"}</td><td data-testid={`appeal-status-${row.id}`}>{APPEAL_STATUS[row.status ?? ""] ?? row.status ?? "—"}</td>
                   <td>{row.reversalAdjustmentId ?? "—"}</td><td>{row.reviewId ?? "—"}</td><td>{cnDate(row.createdAt)}</td><td>{row.decidedAt ? cnDate(row.decidedAt) : "—"}</td>
                 </tr>
@@ -312,7 +327,7 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
                 <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`payroll-row-${row.id}`}
                   onClick={() => openPayrollDetail(row)}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openPayrollDetail(row); } }}>
-                  <td>{row.userId ?? "—"}</td>
+                  <td>{staffName(row.userId)}</td>
                   <td data-testid={`payroll-payer-${row.id}`}>{row.payerCompanyId ?? "—"}</td>
                   <td>{money(row.baseCent)}</td>
                   <td>{money(row.commissionCent)}</td>
@@ -358,7 +373,7 @@ export function StaffPayrollLeavePage({ api, user, setGlobalError, setActionResu
                 <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`leave-row-${row.id}`}
                   onClick={() => openLeaveDetail(row)}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openLeaveDetail(row); } }}>
-                  <td>{row.userId ?? "—"}</td>
+                  <td>{staffName(row.userId)}</td>
                   <td>{LEAVE_LABELS[row.leaveType ?? ""] ?? row.leaveType ?? "—"}</td>
                   <td>{cnDate(row.startDate)} ~ {cnDate(row.endDate)}</td>
                   <td>{row.reason ?? "—"}{row.revokeRequestReason ? `；销假理由：${row.revokeRequestReason}` : ""}</td>
