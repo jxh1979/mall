@@ -273,7 +273,7 @@ const findings = [
       : "PRD-NAS-002 与 PRD-CRED-001 仍需实施证据",
     nextAction: sourceFindings.productionCredentialLedgerVerifiable
       ? (sourceFindings.nasRestoreDrillEvidenceFromNas
-        ? "P0-A no-system-write boundary：Codex 不安装系统级配置；后续由 IT 固化 160 开机自动挂载、定时备份、容量告警、失败告警和周期性恢复演练；生产凭证实际发放前按明细台账补责任人、到期日、credential_ref、提醒和轮换证据"
+        ? "P0-A no-system-write boundary：Codex 不安装系统级配置；160 开机自动挂载、每日定时备份和周期性恢复演练已在运行（2026-12-22 核实），仍待 IT 补容量告警与失败告警的投递端并回填运行证据；生产凭证实际发放前按明细台账补责任人、到期日、credential_ref、提醒和轮换证据"
         : (sourceFindings.nasServerKnown
           ? "将 `//192.168.88.113/bn` 通过 SMB 挂载到 160 的 `/mnt/complex-nas-backup`，配置 `NAS_BACKUP_TARGET_DIR`、`REQUIRE_NAS_BACKUP_SYNC=true`、`ALLOW_UNENCRYPTED_BACKUPS=true` 并执行端到端同步和恢复演练；生产凭证实际发放前按明细台账补责任人、到期日、credential_ref、提醒和轮换证据"
           : "继续执行真实 NAS 端到端同步和恢复演练；生产凭证实际发放前按明细台账补责任人、到期日、credential_ref、提醒和轮换证据"))
@@ -401,7 +401,7 @@ if (sourceFindings.nasRestoreDrillEvidenceReady) {
       : "`complex-backup.sh` 已生成备份归档与 `.sha256`；`complex-restore-drill.sh` 已完成 `restore.drill_completed`，恢复到临时库并校验 Flyway 018 与核心表；PRD-CRED-001 与真实 NAS 同步目标仍需实施证据");
   opsRecoveryFinding.nextAction = sourceFindings.productionCredentialLedgerVerifiable
     ? (sourceFindings.nasRestoreDrillEvidenceFromNas
-      ? "P0-A no-system-write boundary：Codex 不安装系统级配置；后续由 IT 固化 160 开机自动挂载、定时备份、容量告警、失败告警和周期性恢复演练；生产凭证实际发放前补齐 credential_ref、到期提醒和轮换证据"
+      ? "P0-A no-system-write boundary：Codex 不安装系统级配置；160 开机自动挂载、每日定时备份和周期性恢复演练已在运行（2026-12-22 核实），仍待 IT 补容量告警与失败告警的投递端并回填运行证据；生产凭证实际发放前补齐 credential_ref、到期提醒和轮换证据"
       : "将 `//192.168.88.113/bn` 挂载到 160 的 `/mnt/complex-nas-backup`，配置 `NAS_BACKUP_TARGET_DIR` 并执行 NAS 端到端同步验证；生产凭证实际发放前补齐 credential_ref、到期提醒和轮换证据")
     : "将 `//192.168.88.113/bn` 挂载到 160 的 `/mnt/complex-nas-backup`，配置 `NAS_BACKUP_TARGET_DIR` 并执行 NAS 端到端同步验证；继续建立密钥引用、到期提醒、轮换记录和回滚 runbook";
 }

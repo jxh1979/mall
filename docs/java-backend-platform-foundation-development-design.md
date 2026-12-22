@@ -2,9 +2,11 @@
 
 > 2026-07-04 逻辑一致性修订：§4.2 tenant / §6.1 V001 建表 / §8.2 API / §21.5 口径中 organizations 表已作废（四层主体落 business_entities.entity_role）、空间四级模型（venues/areas/location_points）已作废（真实扁平单表 spaces），均加内联标注；organizations API 标 P1+ 预留；补名词四层脚注（projects 表=业态场馆非项目公司）。
 
-> 版本：V0.x ｜ 最后更新：2026-06-20 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.x ｜ 最后更新：2026-12-22 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
+>
+> **2026-12-22 更正（待开发清单第 796 条）**：①开放平台不发令牌，第三方每次请求逐次签名，以 `open-platform-security-auth-development-design.md` 文首「现行鉴权口径」和 §6.4 为准；本文其他地方出现的开放平台 Token、动态地址签发与过期是早期设计，现行代码没有。②数据访问用 Spring JDBC 手写 SQL，没有使用 Spring Data JPA。
 
 本文档用于指导正式 Java 后端第一阶段编码。范围聚焦“平台地基”：多商户组织、账号权限、开放应用、安全鉴权、统一事件中心，以及这些能力和票务通票系统的基础衔接。
 
@@ -26,7 +28,7 @@
 
 - 所有商户、门店、区域、点位、设备、开放应用都能归属到清晰的组织结构。
 - 平台员工、商户员工、第三方运营人员使用统一账号、角色、权限和数据范围模型。
-- 第三方系统必须通过开放平台接入，具备动态鉴权、短时效 Token、防重放、连续三次失败锁定、人工解锁和调用审计能力。
+- 第三方系统必须通过开放平台接入，具备逐次签名鉴权、防重放、连续三次失败锁定、人工解锁和调用审计能力。
 - 所有关键动作统一写入事件中心，后续票务、酒吧、游乐、第三方、安卓端都复用同一套事件模型。
 - 数据库迁移由 Flyway 版本化管理，禁止依赖 Hibernate 自动建表。
 - 后端可以部署到 160 服务器的 `complex-api.service`。
@@ -40,7 +42,7 @@
 | 安全 | Spring Security | 后台登录、接口鉴权、开放 API 网关校验 |
 | 数据库 | PostgreSQL | 主业务库 |
 | 迁移 | Flyway | 所有 DDL、种子权限、API 资源统一迁移 |
-| ORM | Spring Data JPA | 第一阶段优先，复杂查询后续引入 QueryDSL 或 jOOQ |
+| 数据访问 | Spring JDBC | 各域 `Jdbc*Repository` 用 `NamedParameterJdbcTemplate` 手写参数化 SQL |
 | 缓存/锁 | Redis | Token、nonce、防重放、失败计数、限流、幂等 |
 | 消息 | NATS | 第一阶段可先预留事件发布接口，P1 接入异步发布 |
 | 对象存储 | MinIO | 证据附件、导出文件、视频证据索引引用 |
@@ -397,7 +399,6 @@ tenant
 强约束：
 
 - Controller 不直接调用 Repository。
-- Service 不返回 JPA Entity 给前端。
 - 所有写操作必须经过 Service。
 - 所有跨商户查询必须显式携带数据范围条件。
 - 所有关键写操作必须写 `AuditEvent`。
@@ -744,47 +745,23 @@ metadata jsonb null
 
 ### 8.6 开放平台动态鉴权
 
-> 修订说明（2026-06-07）：依据《统一口径基准》D3（devtech-1），本节对外路径 `/api/open/auth/token`、`/api/open/auth/refresh-endpoint` 及 §13.3 动态网关 `/api/open/d/{endpoint_key}/...` 已与 D3 规范一致，予以保留；`open-platform-security-auth` 文档的对外路径已据此对齐到同一前缀。
+开放平台没有取令牌、刷新、吊销的端点，第三方每次请求逐次签名；下表是后台管理侧接口。
 
 | 方法 | 路径 | 说明 | 权限 |
 |---|---|---|---|
-| POST | `/api/open/auth/token` | 第三方获取短时效 Token 和动态调用地址 | 开放应用凭证 |
-| POST | `/api/open/auth/refresh-endpoint` | 刷新动态调用地址 | 开放应用 Token |
-| POST | `/api/open/auth/revoke` | 主动吊销当前 Token | 开放应用 Token |
 | GET | `/api/admin/open-auth/sessions` | 查询鉴权会话 | `openplatform.auth.view` |
 | GET | `/api/admin/open-auth/failures` | 查询失败记录 | `openplatform.auth.view` |
 | GET | `/api/admin/open-auth/locks` | 查询锁定记录 | `openplatform.auth.view` |
 | POST | `/api/admin/open-apps/{id}/unlock` | 人工解锁开放应用 | `openplatform.auth.unlock` |
 | GET | `/api/admin/open-api/call-logs` | 查询 API 调用日志 | `openplatform.calllog.view` |
 
-开放鉴权请求必须包含：
+开放接口每次请求必须带以下请求头，签名规则见 `open-platform-security-auth-development-design.md` §6.4：
 
 ```text
-app_code
-login_account
-timestamp
-nonce
-signature
-password 或 password_digest
-```
-
-> D8 字段名收口（鉴权请求标识字段）：本文原用 `credential_id`，`open-platform-security-auth` 用 `loginAccount`/`login_account`（且 `open_app_credentials.login_account` 已是数据库列名）。两文件统一为 **`login_account`**（请求体 JSON 字段名 `loginAccount`，DB 列名 `login_account`），以与 open 文档 §6.2/§12.4 和数据库列名对齐；`credential_id` 不再作为鉴权请求标识字段。
-
-签名建议：
-
-```text
-HMAC-SHA256(secret, method + path + timestamp + nonce + body_sha256)
-```
-
-返回：
-
-```text
-access_token
-expires_at
-dynamic_endpoint
-endpoint_expires_at
-allowed_api_codes
-server_time
+X-Open-App-Key
+X-Open-Timestamp
+X-Open-Nonce
+X-Open-Signature
 ```
 
 ### 8.7 事件中心
@@ -792,7 +769,7 @@ server_time
 | 方法 | 路径 | 说明 | 权限 |
 |---|---|---|---|
 | POST | `/api/admin/events` | 管理端写入事件 | `event.audit.write` |
-| POST | `/api/open/events` | 第三方写入标准事件 | 开放应用 Token + `open.event.write` |
+| POST | `/api/open/events` | 第三方写入标准事件 | 开放应用签名 + `open.event.write` |
 | GET | `/api/admin/events` | 查询事件列表 | `event.audit.view` |
 | GET | `/api/admin/events/{id}` | 查询事件详情 | `event.audit.view` |
 | GET | `/api/admin/events/timeline` | 查询对象时间线 | `event.audit.view` |
@@ -1014,7 +991,7 @@ publishAfterCommit
 
 ## 11. Repository 建议
 
-第一阶段使用 Spring Data JPA Repository。命名规则：
+使用 Spring JDBC 手写 Repository：接口为 `XxxRepository`，实现为 `JdbcXxxRepository`。命名规则：
 
 - `MerchantRepository`
 - `UserAccountRepository`
@@ -1025,14 +1002,11 @@ publishAfterCommit
 
 复杂查询处理建议：
 
-- 简单列表：Spring Data JPA 方法或 `Specification`。
-- 多条件审计查询：优先 `Specification`。
-- 大型统计、报表、结算：后续引入 jOOQ 或 QueryDSL。
+- 列表、多条件查询、统计、报表、结算：都在 Repository 里手写参数化 SQL，现行没有引入 jOOQ 或 QueryDSL。
 
 禁止：
 
 - Controller 拼 SQL。
-- 使用 EntityManager 在 Controller 内直接查询。
 - 为了省事把所有查询写成一个“大 Repository”。
 
 ## 12. 领域对象与状态建议
@@ -1120,21 +1094,18 @@ FALSE_POSITIVE
 
 流程：
 
-1. 第三方使用 `app_code + login_account + password/password_digest + timestamp + nonce + signature` 请求 `/api/open/auth/token`。
-2. 系统校验应用状态、凭证状态、密码 Hash、签名、timestamp、nonce。
-3. 校验失败写入 `auth_failure_records` 和 `audit_events`。
-4. 同一 `open_app_id + credential_id`（应用+凭证维度）连续三次失败，写入 `app_lock_records`，锁定凭证和开放应用，应用状态变为 `locked`。
+1. 第三方每次请求带 `X-Open-App-Key`、`X-Open-Timestamp`、`X-Open-Nonce`、`X-Open-Signature`。
+2. 系统校验应用状态、应用可访问的 `endpoint_key`、timestamp、签名、nonce。
+3. 校验失败写入 `audit_events`（`api_call.rejected`）。
+4. 同一 `open_app_id + credential_id`（应用+凭证维度）连续三次失败，写入 `app_lock_records`，锁定凭证和开放应用，应用状态变为 `locked`（已废止，见 `foundation-systems-breakdown.md` §3.3.6；现行代码没有）。
 
-> D8 锁定维度收口：登录失败锁定维度以 **应用+凭证（`open_app_id + credential_id`）** 为准，与 `open-platform-security-auth §6.5` 一致（取更严口径，避免同一应用下任一凭证失败被其它凭证稀释计数）。注意此处 `credential_id` 仅作为**失败计数与锁定的内部凭证维度键**，与上文鉴权请求标识字段统一为 `login_account` 不冲突：请求方提交 `login_account`，系统据此解析出对应 `credential_id` 后再按应用+凭证维度计数。
-5. 校验成功后清理连续失败计数，签发短时效 `access_token` 和 `dynamic_endpoint`。
-6. Token 明文只返回一次，数据库只保存 Hash。
-7. 后续第三方通过动态地址调用业务 API。
-8. API 网关校验 Token、动态地址、签名、nonce、权限、限流。
-9. 每次调用写入 `api_call_logs` 和 `audit_events`。
+> D8 锁定维度收口：登录失败锁定维度以 **应用+凭证（`open_app_id + credential_id`）** 为准，与 `open-platform-security-auth §6.5` 一致（取更严口径，避免同一应用下任一凭证失败被其它凭证稀释计数）。注意此处 `credential_id` 仅作为**失败计数与锁定的内部凭证维度键**，由请求头里的应用标识解析得到。
+5. 校验通过后直接处理本次请求，不签发令牌。
+6. 每次调用写入 `audit_events`（`api_call.logged`）。
 
 ### 13.3 动态调用地址建议
 
-第一阶段建议采用“动态路由前缀 + 短时效 Token”的组合：
+采用“动态路由前缀 + 逐次签名”的组合：
 
 ```text
 /api/open/d/{endpoint_key}/tickets/verify
@@ -1143,10 +1114,8 @@ FALSE_POSITIVE
 
 规则：
 
-- `endpoint_key` 随鉴权生成。
-- 有效期建议 5 到 30 分钟。
-- endpoint 和 token 双重校验。
-- endpoint 过期后必须刷新。
+- `endpoint_key` 由平台分配，应用只能访问凭证上登记的 `endpoint_key`。
+- `endpoint_key` 和签名双重校验。
 - endpoint 不承载业务权限，只作为动态入口因子。
 
 不建议第一阶段做真实动态域名或动态 IP，因为部署、Nginx、证书和第三方联调复杂度较高。
@@ -1433,7 +1402,7 @@ JWT_SECRET=<fill-at-least-32-random-characters>
 要求：
 
 - 每个接口有请求 DTO、响应 DTO、错误码。
-- 开放 API 必须说明签名方式、timestamp、nonce、动态地址、Token 有效期。
+- 开放 API 必须说明签名方式、timestamp、nonce、`endpoint_key`。
 - SDK 调用示例第一阶段（P0）只提供 **Java 与 JavaScript(Node.js)** 两类签名调用示例；**Python/PHP 示例为 P1**；完整多语言 SDK 包进入 P2。此口径与 `open-platform-security-auth-development-design §9.1/§21` 一字一致（D8 收口：原"JavaScript、Java、Python 三类"与 open 文档不一致，统一为 P0=Java+JavaScript(Node.js)、P1=Python/PHP、P2=完整 SDK）。
 - 文档只展示可授权给第三方的接口，不暴露内部管理接口。
 - 运行时 springdoc 输出必须能与 `docs/openapi/openapi-p0.yaml/json`、`p0-openapi-operation-acceptance-matrix-v0.1.md` 和 `p0-openapi-contract-closure-appendix-v0.1.md` 对齐；`verify:openapi-closure` 未通过时不得生成 SDK/mock、接口自动化或供应商联调包。
@@ -1450,7 +1419,7 @@ JWT_SECRET=<fill-at-least-32-random-characters>
 6. 商户、门店、区域、点位基础 API。
 7. 用户、角色、权限、数据范围基础 API。
 8. 开放应用、凭证、API 授权 API。
-9. 动态鉴权：Token、动态地址、nonce、三次失败锁定、人工解锁。
+9. 开放平台鉴权：逐次签名、`endpoint_key`、nonce、三次失败锁定、人工解锁。
 10. 事件中心写入和查询。
 11. 部署到 160 的 `complex-api.service`。
 
@@ -1481,7 +1450,7 @@ JWT_SECRET=<fill-at-least-32-random-characters>
 - 可创建平台组织、商户、门店、区域、点位。
 - 可创建用户、角色、权限绑定和数据范围。
 - 可创建开放应用并生成凭证。
-- 第三方能成功获取短时效 Token 和动态调用地址。
+- 第三方能用应用凭证逐次签名调用已授权接口。
 - 连续三次鉴权失败后开放应用被锁定。
 - 人工解锁后可重新鉴权。
 - nonce 重放请求被拒绝。
@@ -1493,7 +1462,7 @@ JWT_SECRET=<fill-at-least-32-random-characters>
 
 1. 构建工具最终使用 Maven，方便团队上手和 160 构建；Gradle 不作为 P0 主线。
 2. 后台登录采用 JWT + Refresh Token，Redis 存刷新令牌和黑名单。
-3. ORM 第一阶段采用 Spring Data JPA 起步，复杂查询后续补 QueryDSL 或 jOOQ。
+3. 数据访问采用 Spring JDBC 手写 SQL；原定的 Spring Data JPA 起步没有采用。
 4. 动态调用地址 P0 采用动态路由前缀，不要求动态域名/动态网关地址。
 5. 平台主体作为特殊 `organization` 建模，平台自营业务建特殊 `merchant` 主体，以统一页面、权限、结算和看板。（⚠️ 名词四层修订：`organizations` 表已作废，平台主体实为 `business_entities` 中一个 `entity_role`；名词四层=业务：平台 → 项目公司 → 管理公司·SPV → 商户，DB 层一表多角色，见 merchant-space-contract-model-v0.1 §5。`projects` 表是业态场馆非项目公司。）
 6. 事件中心 P0 同步写事件表，P1 增加 NATS 发布。
@@ -1526,3 +1495,4 @@ JWT_SECRET=<fill-at-least-32-random-characters>
 | 2026-06-18 D8 定稿 | 改 | §14 `event_category` 由【待技术确认/是否落列】定稿为"`audit_events` 落独立数据库列"，值域对齐 operation-traceability §4.1 事件域 | 技术已拍板，去除两可表述，与 open-platform §16.2 同一裁定 |
 | 2026-06-18 D11 补登 | 增 | §4.8.1 / §6.6 | 补员工设备凭证 `staff_device_credentials` 后端承接设计（现状→目标P0→候选验收）：新增 `StaffDeviceCredential` 实体、注册审批/换机/失效状态机、Service/Controller 与事件落点；明确与 kiosk `terminal_device_credentials`(V011) 互不串用 | DB 有字段、Java 设计无承接；R5 审计与 android §3.1/§13.1 |
 | 2026-07-19 项26 限速 | 增 | 敏感端点应用层限速落地：登录/刷新/手机验证码登录、支付、退款超阈值返 429 `RATE_LIMITED` + `Retry-After`；维度=按来源 IP（`RateLimitInterceptor`，经 nginx `X-Real-IP` 取真实客户端）+ 按手机号（`CustomerService` OTP 撞码，OTP 无账号锁定故此维度补位）；进程内固定窗口，阈值可配（`complex.rate-limit.*`，默认开启，测试关闭）；与既有账号锁定（连续失败封号，401 `ACCOUNT_LOCKED`）错误码/机制均不同，互补不冲突；`RATE_LIMITED`(429) 早已在契约失败码枚举内，无需新增 | 36 项审计项 26：敏感端点仅靠账号锁定，缺通用请求频率限速 |
+| 2026-12-22 | 改 | 文首、§1、§2、§5、§8.6、§8.7、§11、§13.2、§13.3、§18～§21 | 开放平台「先换令牌」改为现行逐次签名，删去已不存在的 `/api/open/auth/*`；Spring Data JPA 改为现行的 Spring JDBC 手写 SQL | 端点已于 2026-06-22 从代码删除；`backend/pom.xml` 只有 `spring-boot-starter-jdbc`，没有 data-jpa；待开发清单第 796 条 |

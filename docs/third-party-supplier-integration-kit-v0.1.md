@@ -19,13 +19,13 @@
 
 | 能力 | 统一路径 | 说明 |
 |---|---|---|
-| 获取令牌 | `POST /api/open/auth/token` | 统一鉴权入口 |
+| 鉴权 | 没有取令牌接口 | 每次请求带 `X-Open-App-Key`、`X-Open-Timestamp`、`X-Open-Nonce`、`X-Open-Signature` 逐次签名，规则见 `open-platform-security-auth-development-design.md` §6.4 |
 | 动态业务 API | `/api/open/d/{endpoint_key}/{domain}/...` | endpoint_key 由平台分配 |
 | 第三方回调入口 | `POST /api/open/d/{endpoint_key}/webhooks/{provider}/{event}` | 统一签名、幂等、重试 |
 | 回调结果查询 | `GET /api/open/d/{endpoint_key}/events/{event_id}` | 供第三方排查 |
 | 业务状态查询 | `GET /api/open/d/{endpoint_key}/{domain}/{object_id}` | 按授权范围开放 |
 
-执行口径：P0 已进入 OpenAPI 的对外接口为 `openAuthToken`、`receiveOpenWebhook`、`getOpenEventResult`。其他动态业务 API 和业务状态查询属于供应商资料到位后的开放能力扩展，必须先补 OpenAPI、字段映射和验收矩阵后开发。
+执行口径：已进入 OpenAPI 的对外接口为 `receiveOpenWebhook`、`getOpenEventResult`，以及停车系统读取用的 `getOpenParkingConfig`、`listOpenParkingPayments`。其他动态业务 API 和业务状态查询属于供应商资料到位后的开放能力扩展，必须先补 OpenAPI、字段映射和验收矩阵后开发。
 
 ## 3. 平台接入供应商适配器
 

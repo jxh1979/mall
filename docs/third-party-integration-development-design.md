@@ -2,7 +2,7 @@
 
 > **口径修订（2026-08-06 R10）：「人工放行」已废止**——ENUM「核销记录状态」条 明确「**系统不提供人工放行：核销要么成功、要么拒绝或失败，任何岗位、任何权限都不能以人工方式让一笔不满足规则的核销通过**」（DEC-CFG-2026-08-03-12 / DEC-R6-08）。本文原有的「人工放行」取值、端点、按钮、指标、权限点与复核类型**一律废止**，废止处就地标注「原含『人工放行』，已废止·见文首口径」；已实现的端点、权限点与状态取值待代码轮下线，期间不得新增调用、不得新写入。**注意**：合同或基础定义违规被卡住后「由更高级审核放行」的准入场景仍然存在，那是准入阻断的升级放行，与核销域无关，不得回读为「可以人工放行一笔核销」。
 
-> 版本：V0.x ｜ 最后更新：2026-06-20 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.x ｜ 最后更新：2026-12-22 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -44,7 +44,7 @@
 | 原则 | 说明 |
 |---|---|
 | 多商户隔离 | 所有第三方应用必须绑定商户、服务商、门店、项目或点位，不允许无归属调用 |
-| 开放平台统一鉴权 | 第三方调用平台接口必须经过开放平台动态鉴权，使用短时效 Token、动态地址、签名、时间戳和 nonce |
+| 开放平台统一鉴权 | 第三方调用平台接口必须经过开放平台鉴权：每次请求带应用标识、时间戳、nonce 和签名，平台不发令牌 |
 | 事件优先 | 第三方订单、核销、退款、机器人状态、视频证据、企业微信会话、设备事件都必须进入事件中心 |
 | 原始数据保留 | 第三方回调原始 payload 必须保存，标准化失败也要可追溯 |
 | 幂等优先 | 所有 Webhook、同步、补偿、对账导入都必须支持幂等 |
@@ -59,7 +59,7 @@
 | 范围 | 内容 |
 |---|---|
 | 接入主体 | 服务商、第三方应用、接口权限、数据权限、回调地址、IP白名单 |
-| 鉴权安全 | 动态 Token、动态调用地址、签名、防重放、失败锁定、人工解锁 |
+| 鉴权安全 | 应用凭证、逐次签名、时间窗、防重放、失败锁定、人工解锁 |
 | 数据接收 | 订单、核销、退款、机器人状态、视频证据、企微会话、设备事件 |
 | 数据下发 | 券信息、核销校验、机器人任务、设备配置、Webhook通知 |
 | 标准化 | 第三方字段映射为平台标准对象和事件 |
@@ -174,32 +174,25 @@ flowchart LR
 
 | Header | 必填 | 说明 |
 |---|---|---|
-| `Authorization` | 是 | `Bearer {access_token}` |
-| `X-Open-App-Code` | 是 | 第三方开放应用编码 |
-| `X-Timestamp` | 是 | 毫秒时间戳 |
-| `X-Nonce` | 是 | 随机字符串，短时间内不可重复 |
-| `X-Signature` | 是 | 请求签名 |
+| `X-Open-App-Key` | 是 | 第三方开放应用标识 |
+| `X-Open-Timestamp` | 是 | 毫秒时间戳 |
+| `X-Open-Nonce` | 是 | 随机字符串，不可重复 |
+| `X-Open-Signature` | 是 | 请求签名 |
 | `X-Request-Id` | 是 | 第三方请求唯一 ID，用于幂等和追踪 |
 | `X-Trace-Id` | 否 | 链路追踪 ID，没有则平台生成 |
 | `Content-Type` | 是 | `application/json` |
 
 ### 6.2 签名字符串
 
-第一版建议签名串：
+签名串（完整规则与回调签名见 `open-platform-security-auth-development-design.md` §6.4）：
 
 ```text
-METHOD + "\n" +
-PATH + "\n" +
-TIMESTAMP + "\n" +
-NONCE + "\n" +
-SHA256(BODY)
+app_key=<X-Open-App-Key>
+nonce=<X-Open-Nonce>
+timestamp=<X-Open-Timestamp>
 ```
 
-签名算法：
-
-```text
-HMAC-SHA256(sign_string, app_secret)
-```
+签名算法为 HMAC-SHA256，输出十六进制。
 
 ### 6.3 时间窗口和防重放
 
@@ -208,7 +201,6 @@ HMAC-SHA256(sign_string, app_secret)
 | 时间窗口 | 请求时间戳与平台当前时间差不得超过 5 分钟 |
 | nonce | 同一开放应用同一 nonce 在 10 分钟内不可重复 |
 | request_id | 同一开放应用同一业务接口同一 request_id 必须幂等 |
-| 动态地址 | 第三方必须先获取短时效动态地址，再调用业务接口 |
 
 ### 6.4 通用响应格式
 
@@ -244,10 +236,9 @@ HMAC-SHA256(sign_string, app_secret)
 |---|---:|---|
 | `AUTH_FAILED` | 401 | 鉴权失败 |
 | `APP_LOCKED` | 423 | 开放应用被锁定 |
-| `TOKEN_EXPIRED` | 401 | Token 过期 |
-| `DYNAMIC_ENDPOINT_EXPIRED` | 401 | 动态地址过期 |
-| `SIGNATURE_INVALID` | 401 | 签名错误 |
-| `NONCE_REUSED` | 409 | nonce 重复 |
+| `OPEN_TIMESTAMP_STALE` | 401 | 时间戳超窗 |
+| `OPEN_SIGNATURE_INVALID` | 401 | 签名错误 |
+| `OPEN_NONCE_REPLAYED` | 401 | nonce 重复 |
 | `REQUEST_REPLAYED` | 409 | request_id 重复且请求体不一致 |
 | `PERMISSION_DENIED` | 403 | 接口或数据权限不足 |
 | `MERCHANT_SCOPE_DENIED` | 403 | 商户/门店/项目不在授权范围 |
@@ -347,21 +338,18 @@ POST /api/open/d/dyn_abc123/webhooks/video/evidence_ready
 | 对象 | 说明 |
 |---|---|
 | `open_app` | 第三方应用，例如某餐饮POS应用、某机器人平台应用 |
-| `open_app_credential` | 应用账号、密码哈希、签名密钥 |
-| `access_token` | 短时效访问令牌 |
-| `dynamic_endpoint` | 短时效动态调用地址 |
+| `open_app_credential` | 应用标识、签名密钥引用、可访问的 `endpoint_key` 名单 |
 | `api_permission` | 接口权限 |
 | `data_scope` | 商户、门店、项目、区域数据范围 |
 
 ### 8.2 调用流程
 
-1. 第三方使用应用账号密码请求鉴权。
-2. 平台校验账号、密码、IP白名单、应用状态。
-3. 连续 3 次失败锁定应用。
-4. 成功后返回短时效 Token 和动态地址。
-5. 第三方使用动态地址调用 API 或 Webhook。
-6. 每次请求校验 Token、动态地址、签名、时间戳、nonce、权限和数据范围。
-7. 鉴权、调用、失败、锁定、解锁全部写入事件中心。
+1. 第三方用平台分配的应用标识和签名密钥，对每次请求逐次签名。
+2. 平台校验应用状态、可访问的 `endpoint_key`、时间窗、签名和 nonce。
+3. 不设连续失败锁定（已废止，见 `foundation-systems-breakdown.md` §3.3.6）。
+4. 校验通过后直接处理本次请求，不发令牌。
+5. 第三方回调走 Webhook 入口，按该端点的签名密钥验签。
+6. 鉴权、调用、失败、锁定、解锁全部写入事件中心。
 
 ### 8.3 第三方集成额外规则
 
@@ -1156,7 +1144,6 @@ unique (device_id, event_seq)
 
 | 方法 | 路径 | operationId | 说明 | 认证/权限 |
 |---|---|---|---|---|
-| `POST` | `/api/open/auth/token` | `openAuthToken` | 开放应用获取短时效动态 Token | `x-auth-context=open-app-credential` |
 | `POST` | `/api/open/d/{endpoint_key}/webhooks/{provider}/{event}` | `receiveOpenWebhook` | 第三方统一 Webhook 接收入口 | `x-auth-context=webhook-signature` |
 | `GET` | `/api/open/d/{endpoint_key}/events/{event_id}` | `getOpenEventResult` | 第三方查询事件处理结果 | `x-auth-context=open-app-credential` |
 | `GET` | `/api/v1/integration/provider-adapters` | `listProviderAdapters` | 查询供应商适配器配置、能力、环境和生产就绪状态 | `integration.provider_adapter.view` |
@@ -1341,7 +1328,7 @@ unique (device_id, event_seq)
    - `integration_idempotency_records`
 2. 接入开放平台动态鉴权：
    - 绑定 `open_app_id`
-   - 复用 Token、动态地址、签名、nonce、失败锁定
+   - 复用应用凭证、逐次签名、nonce、失败锁定
 3. 实现通用 Webhook 接收网关。
 4. 实现原始 payload 保存。
 5. 实现幂等检查。
@@ -1463,3 +1450,4 @@ unique (device_id, event_seq)
 | 2026-06-19 R5业务HTML缺口审计 F12 | 增 | §14.11a/§15.4 | 新增"视频点位时间锚点 + 机器人被动留痕回调(P0/P1)"小节：视频关键动作记点位+时间锚点(integration_video_anchors)、调阅写审计(integration_video_access_audits)按权限+留痕；机器人补 `POST /integration/robot/report` 写回调(任务创建/取货/配送/送达/失败，到达=被动留痕)；回流缺口/重复/差异进异常复核(与 F2 衔接)；补验收与"真实视频/机器人接口未定"待业务确认 | 业务HTML #thirdparty 视频点位+时间锚点列 P0。只读复核真实迁移/代码后上修顶部横幅"零落地"：V071 已落 integration_video_anchors/integration_video_access_audits/integration_robot_task_events，IntegrationController 已有 `POST /robot/report` 写回调（Grep 佐证），文档需补记口径 |
 | 2026-06-20 文档goalP2 | 增 | §14.11b④ | 新增"mapPayload 映射失败边界 + 测试锚点(占位+待落地)"小节：明确失败时不丢数据/不伪造标准模型/进异常复核(F2)；规格化 A.解析失败(缺必填/格式不符 → 保留信封+parse_status=failed+不入对账)、B.签名失败/渠道未知/重复回流(幂等命中)各自处置、C.6 条待落地测试用例锚点(测试名+断言要点)；明确占位+待落地口径，不声称已完成，未改既有链路 | deliver-edge-cases 口径；审计称"webhook 仅落信封无 mapPayload，映射失败边界为待落地占位无测试锚点"，需补失败边界与测试锚点规格供后续编码补测试 |
 | 2026-11-24 | 改 | §6.4/§7.3 | 通用响应与 Webhook 回执改为实际统一包络（success、code OK、message、request_id、server_time、data；回执 data.event_id、data.deduplicated），删去 requestId、traceId、code ACCEPTED、eventId、dedupStatus 旧写法 | 第 450 条 450-R3，依第 232 条「OpenAPI 与代码一致」先例 |
+| 2026-12-22 | 改 | §2/§3.1/§6.1～§6.3/§6.5/§8.1/§8.2/§15.0/§18 | 「先换令牌再调用」改为现行逐次签名：请求头、签名串、失败码按现行代码写，删去已不存在的 `openAuthToken` 一行 | 端点已于 2026-06-22 从代码删除（提交 27ab6273a）；待开发清单第 796 条 |

@@ -33,7 +33,7 @@ T3B_MOCK_SIGNING_KEY=mock-key-for-local-only node tools/t3b-open-platform-signat
 
 | 文件 | 用途 |
 |---|---|
-| `docs/supplier-mock/t3b-open-auth-request.example.json` | 开放平台 token 请求样例 |
+| `docs/supplier-mock/t3b-open-auth-request.example.json` | 开放平台逐次签名请求样例（查询事件处理结果） |
 | `docs/supplier-mock/t3b-webhook-envelope.example.json` | Webhook 请求信封样例 |
 | `docs/supplier-mock/t3b-provider-adapter-test.example.json` | provider adapter mock 测试请求样例 |
 
@@ -50,3 +50,4 @@ T3B_MOCK_SIGNING_KEY=mock-key-for-local-only node tools/t3b-open-platform-signat
 | 日期 | 版本 | 说明 |
 |---|---|---|
 | 2026-06-15 | V0.1 | 新增 T3-B SDK/mock 套件、签名工具和机器样例。 |
+| 2026-12-22 | V0.1 | 开放平台请求样例由已删除的取令牌接口改为现行逐次签名请求（待开发清单第 796 条）。 |
