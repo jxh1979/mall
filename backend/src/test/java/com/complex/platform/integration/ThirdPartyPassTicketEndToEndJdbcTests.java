@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.settlement.JdbcSettlementBillRepository;
 import com.complex.platform.ticketing.IssuedEntitlementRecord;
+import com.complex.platform.ticketing.TicketCodeFixture;
 import com.complex.platform.ticketing.TicketTypeEntitlementRecord;
 import com.complex.platform.ticketing.TicketTypeRecord;
 import com.complex.platform.ticketing.TicketingRepository;
@@ -170,7 +171,7 @@ class ThirdPartyPassTicketEndToEndJdbcTests {
 
         // ② 核销成功。
         var verification = ticketingService.createVerification(new VerificationRequest(
-                "tp-verify-" + suffix, "qr", entitlements.get(0).entitlementCode(), deviceId,
+                "tp-verify-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, entitlements.get(0).entitlementCode()), deviceId,
                 "point_tp_" + suffix, Map.of("source", "e2e")));
         assertThat(verification.status()).isEqualTo("success");
 

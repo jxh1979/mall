@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 /** 第 508 条。先按原商户、项目、工资权限和时段取本页，再取相关档案。来源号可能由手工录入，不能单凭它关联其他商户。 */
 final class ArApListLabels {
@@ -12,7 +12,9 @@ final class ArApListLabels {
                             sup.supplier_name, dealer.dealer_name, loan.lender_name,
                             m.merchant_name, entity.entity_name, project.name, a.counterparty_id) AS counterparty,
                    staff.name AS staff_name,
-                   COALESCE(bill.bill_no, ord.order_no, purchase.request_no, a.source_id) AS source_doc
+                   COALESCE(bill.bill_no, ord.order_no, purchase.request_no,
+                            (SELECT src.source_id FROM ar_ap_item_sources src
+                              WHERE a.direction = 'internal_accounting' AND src.ar_ap_item_id = a.id LIMIT 1), a.source_id) AS source_doc
               FROM (%s) a
               LEFT JOIN merchants m ON m.id = a.counterparty_id
                  AND (m.id = a.merchant_id OR (a.merchant_id IS NULL AND (a.project_id IS NULL OR m.project_id = a.project_id)))

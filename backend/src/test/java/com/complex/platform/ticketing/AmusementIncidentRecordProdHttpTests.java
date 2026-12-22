@@ -148,11 +148,11 @@ class AmusementIncidentRecordProdHttpTests {
         second = AmusementTicketJdbcFixture.anotherTicket(jdbc, f, 3, "per_use");
         RequestPostProcessor gate = http.staff("gate", "amusement.verification.execute", "verification.execute");
         for (AmusementTicketJdbcFixture.Data ticket : List.of(f, second)) {
-            http.send(gate, "/api/v1/ticketing/verifications", Map.of("credential_type", "qr", "credential_payload", ticket.code(), "device_id", f.device(),
+            http.send(gate, "/api/v1/ticketing/verifications", Map.of("credential_type", "qr", "credential_payload", TicketCodeFixture.dynamic(jdbc, ticket.code(), TicketCodeFixture.PROD_SECRET), "device_id", f.device(),
                             "point_id", f.point(), "business_context", Map.of("scenario", "ticket_checkin", "staff_id", "gate")))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("success"));
         }
-        http.send(gate, "/api/v1/amusement/verifications/exit", Map.of("credential_payload", second.code(), "point_id", f.point(), "device_id", f.device()))
+        http.send(gate, "/api/v1/amusement/verifications/exit", Map.of("credential_payload", TicketCodeFixture.dynamic(jdbc, second.code(), TicketCodeFixture.PROD_SECRET), "point_id", f.point(), "device_id", f.device()))
                 .andExpect(status().isOk());
         jdbc.update("UPDATE amusement_verifications SET created_at=now()-interval '40 minutes' WHERE project_id=? AND direction='entry'", f.project());
         jdbc.update("UPDATE amusement_verifications SET released_at=now()-interval '20 minutes' WHERE entitlement_id=? AND direction='entry'", second.entitlement());
@@ -215,7 +215,7 @@ class AmusementIncidentRecordProdHttpTests {
     @Test
     void businessDayResetDoesNotFillTheExitTime() throws Exception {
         http.send(http.staff("gate", "amusement.verification.execute", "verification.execute"), "/api/v1/ticketing/verifications", Map.of("credential_type", "qr",
-                        "credential_payload", f.code(), "device_id", f.device(), "point_id", f.point(),
+                        "credential_payload", TicketCodeFixture.dynamic(jdbc, f.code(), TicketCodeFixture.PROD_SECRET), "device_id", f.device(), "point_id", f.point(),
                         "business_context", Map.of("scenario", "ticket_checkin", "staff_id", "gate")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("success"));
         String id = evacuation();

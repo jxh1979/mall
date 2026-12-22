@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.73
+// 文件版本：V0.74
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Hashing;
@@ -530,10 +530,12 @@ public class FinanceService implements TerminationSettlementPort {
                 data.items().stream().map(FinanceService::arApExportRow).toList());
     }
 
-    /** 导出一行（列同 AR_AP_EXPORT_COLUMNS；枚举翻中文）。 */
+    /** 导出一行（列同 AR_AP_EXPORT_COLUMNS；枚举翻中文；内部核算行 source_id 记付款单号，来源编号同台账页取业务单号）。 */
     private static List<String> arApExportRow(ArApItemRecord item) {
         return java.util.Arrays.asList(item.itemNo(), arApLabel(AR_AP_DIRECTION_LABELS, item.direction()), item.counterpartyId(),
-                arApLabel(AR_AP_SOURCE_TYPE_LABELS, item.sourceType()), item.sourceId(), String.valueOf(item.amountCent()),
+                arApLabel(AR_AP_SOURCE_TYPE_LABELS, item.sourceType()),
+                "internal_accounting".equals(item.direction()) && item.sourceDoc() != null ? item.sourceDoc() : item.sourceId(),
+                String.valueOf(item.amountCent()),
                 String.valueOf(item.paidAmountCent()), String.valueOf(item.unpaidAmountCent()), item.currency(),
                 item.dueDate() == null ? null : item.dueDate().toString(), item.accountingPeriod(),
                 arApLabel(AR_AP_STATUS_LABELS, item.status()));
@@ -903,8 +905,8 @@ public class FinanceService implements TerminationSettlementPort {
     }
 
     /**
-     * ROOT-03-R18 客人重新发起付款前查旧单（只读，不改任何记录）：待付单已有渠道单号且渠道查单报已收款＝true（调用方按到账处理、不作废）；
-     * 渠道未启用、付款单不存在或不在待付、尚无渠道单号（不可能付成）、渠道报未付＝false（可作废）。渠道查不了（未配置）照常抛出，调用方不作废、不重新拉起。
+     * ROOT-03-R18 客人重新发起付款前查旧单（只读，不改任何记录）：待付单已有渠道单号且渠道查单报已收款＝true（调用方按到账处理）；
+     * 渠道未启用、付款单不存在或不在待付、尚无渠道单号（不可能付成）、渠道报未付＝false（可重新拉起）。渠道查不了（未配置）照常抛出，调用方不重新拉起。
      */
     public boolean gatewayReportsPaid(String paymentIntentId) {
         if (paymentGateway == null || !paymentGateway.isGatewayEnabled()) {
@@ -1010,7 +1012,8 @@ public class FinanceService implements TerminationSettlementPort {
      * F2 内部核算归集：每笔成功支付意图生成一条 direction=internal_accounting 的内部核算台账（平台自营经营收入归集）。
      * 幂等键 = paymentIntentId（每笔支付意图唯一，markPaymentIntentSucceeded 早返回保证单次触发）——
      * 修正此前用 businessOrderType+businessOrderId 派生 id 的缺陷：储值/会员的 businessOrderId=customerId，
-     * 同客户多次充值/开通会命中同一 id 被 ON CONFLICT DO UPDATE 覆盖、少计收入。source_type/source_id 仍记业务单维度供追溯。
+     * 同客户多次充值/开通会命中同一 id 被 ON CONFLICT DO UPDATE 覆盖、少计收入。台账行按来源唯一（uq_ar_ap_items_direction_source），source_id 同样记支付意图号，
+     * 否则同一订单第二笔到账（旧付款单迟到、要原路待退的）或同一客人第二次充值入账就撞键回滚；业务单号记在来源明细供追溯。
      * 内部核算=已确认收入，paid=amount、unpaid=0、settled；不并入 revenue.net（C1）；无 merchant scope（平台口径）。
      */
     private void recordInternalAccountingRevenue(String paymentIntentId, String sourceType, String sourceId, long amountCent) {
@@ -1047,7 +1050,7 @@ public class FinanceService implements TerminationSettlementPort {
                 "internal_accounting",
                 "platform_self",
                 type,
-                id,
+                intentId,
                 amountCent,
                 amountCent,
                 0L,
@@ -2707,7 +2710,9 @@ public class FinanceService implements TerminationSettlementPort {
                 new com.complex.platform.finance.gateway.PaymentGatewayRequest(
                         businessOrderType, businessOrderId, amountCent, currency, channel, null,
                         trimToNull(actual.payeeMerchantId()), trimToNull(actual.fundMode()),
-                        "app".equals(terminal) || "miniapp".equals(terminal) ? terminal : null));
+                        "app".equals(terminal) || "miniapp".equals(terminal) ? terminal : null,
+                        // 比 CustomerOnlinePaymentSettlementJob 的 24 小时查单范围早 1 小时失效，最后一刻付成的也查得到。
+                        now.plus(java.time.Duration.ofHours(23))));
 
         return repository.savePaymentIntent(new PaymentIntentRecord(
                 "pay_intent_" + slug(actual.idempotencyKey()),
@@ -2725,17 +2730,6 @@ public class FinanceService implements TerminationSettlementPort {
                 gw.requiresInternalFallback() ? null : gw.paymentUrl(),
                 gw.requiresInternalFallback() ? null : gw.clientLaunch()
         ));
-    }
-
-    /** ROOT-03-R18：客人换渠道重新发起时作废同一业务单尚未付款的旧意向（已成功或已作废的不动）；之后结算作业不再查它。 */
-    @Transactional
-    public boolean voidPendingPaymentIntent(String paymentIntentId) {
-        Optional<PaymentIntentRecord> pending = repository.findPaymentIntentByIdForUpdate(paymentIntentId)
-                .filter(intent -> "created".equals(intent.status()));
-        pending.ifPresent(intent -> repository.savePaymentIntent(new PaymentIntentRecord(intent.id(), intent.businessOrderType(),
-                intent.businessOrderId(), intent.amountCent(), intent.currency(), intent.channel(), "voided",
-                intent.gatewayProvider(), intent.gatewayRef(), intent.gatewayStatus(), intent.createdAt(), Instant.now())));
-        return pending.isPresent();
     }
 
     private OfflinePaymentConfirmationRecord confirmOffline(

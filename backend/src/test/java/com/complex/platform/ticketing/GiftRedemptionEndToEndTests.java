@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -97,9 +97,10 @@ class GiftRedemptionEndToEndTests {
         seedGiftEntitlement(code, barId); // 无 bar_item_ref
 
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        String liveCode = TicketCodeFixture.dynamic(jdbcTemplate, code);
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
                 tx.executeWithoutResult(status -> verificationService.createVerification(new VerificationRequest(
-                        "req-" + suffix, "qr", code, deviceId, barId, Map.of("source", "test")))))
+                        "req-" + suffix, "qr", liveCode, deviceId, barId, Map.of("source", "test")))))
                 .isInstanceOfSatisfying(com.complex.platform.common.api.ApiException.class,
                         e -> assertThat(e.code()).isEqualTo("ENTITLEMENT_PRICE_UNRESOLVED"));
 
@@ -125,7 +126,7 @@ class GiftRedemptionEndToEndTests {
         seedGiftEntitlement(code, barId, 1, productId);
 
         var response = verificationService.createVerification(new VerificationRequest(
-                "req-" + suffix, "qr", code, deviceId, barId, Map.of("source", "test")));
+                "req-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceId, barId, Map.of("source", "test")));
         assertThat(response.status()).isEqualTo("success");
 
         // S5「本刀不产生金额」：内部结算价只固化在核销记录上，逐分等于该商品的内部结算价。
@@ -167,9 +168,9 @@ class GiftRedemptionEndToEndTests {
         seedGiftEntitlement(code, barId, 2, productId);
 
         var first = verificationService.createVerification(new VerificationRequest(
-                "req-a-" + suffix, "qr", code, deviceId, barId, Map.of()));
+                "req-a-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceId, barId, Map.of()));
         var second = verificationService.createVerification(new VerificationRequest(
-                "req-b-" + suffix, "qr", code, deviceId, barId, Map.of()));
+                "req-b-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceId, barId, Map.of()));
 
         // 两次核销 → 两条不同 verification_id → 各自一单（每次核销幂等到一单）。
         assertThat(barRepository.findGiftRedemptionByVerification(first.id())).isPresent();
@@ -191,7 +192,7 @@ class GiftRedemptionEndToEndTests {
         seedGiftEntitlement(code, barId, 1, productId);
 
         var response = verificationService.createVerification(new VerificationRequest(
-                "req-" + suffix, "qr", code, deviceId, barId, Map.of()));
+                "req-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceId, barId, Map.of()));
         assertThat(barRepository.findGiftRedemptionByVerification(response.id()).orElseThrow().status())
                 .isEqualTo("delivered");
 
@@ -218,7 +219,7 @@ class GiftRedemptionEndToEndTests {
         try {
             org.assertj.core.api.Assertions.assertThatThrownBy(() ->
                     verificationService.createVerification(new VerificationRequest(
-                            "req-xm-" + suffix, "qr", code, "device_t15", "bar_xm_" + suffix, Map.of())))
+                            "req-xm-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), "device_t15", "bar_xm_" + suffix, Map.of())))
                     .isInstanceOfSatisfying(com.complex.platform.common.api.ApiException.class,
                             e -> assertThat(e.code()).isEqualTo("CROSS_MERCHANT_FORBIDDEN"));
         } finally {
@@ -246,9 +247,10 @@ class GiftRedemptionEndToEndTests {
         seedGiftEntitlement(code, providerBar, 1, productId); // 权益是 A 吧请的
 
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        String liveCode = TicketCodeFixture.dynamic(jdbcTemplate, code);
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
                 tx.executeWithoutResult(status -> verificationService.createVerification(new VerificationRequest(
-                        "req-k16-" + suffix, "qr", code, otherBarDevice, otherBar, Map.of()))))
+                        "req-k16-" + suffix, "qr", liveCode, otherBarDevice, otherBar, Map.of()))))
                 .isInstanceOfSatisfying(com.complex.platform.common.api.ApiException.class,
                         e -> assertThat(e.code()).isEqualTo("ENTITLEMENT_PROVIDER_MISMATCH"));
 
@@ -289,7 +291,7 @@ class GiftRedemptionEndToEndTests {
 
         // 改绑前：设备归属 = 提供方 → K16 放行，核销成功。
         var response = verificationService.createVerification(new VerificationRequest(
-                "req-k16re-1-" + suffix, "qr", code1, deviceId, providerBar, Map.of()));
+                "req-k16re-1-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code1), deviceId, providerBar, Map.of()));
         assertThat(response.status()).isEqualTo("success");
 
         // 改绑：设备挪到 B 吧（目标商户须存在于 merchants 且未归档）。
@@ -309,7 +311,7 @@ class GiftRedemptionEndToEndTests {
         // 改绑后：同一设备核 A 吧赠饮 → K16 判定跟着新归属走，拒绝。
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
                 verificationService.createVerification(new VerificationRequest(
-                        "req-k16re-2-" + suffix, "qr", code2, deviceId, providerBar, Map.of())))
+                        "req-k16re-2-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code2), deviceId, providerBar, Map.of())))
                 .isInstanceOfSatisfying(com.complex.platform.common.api.ApiException.class,
                         e -> assertThat(e.code()).isEqualTo("ENTITLEMENT_PROVIDER_MISMATCH"));
 
@@ -353,7 +355,7 @@ class GiftRedemptionEndToEndTests {
         String giftB1 = seedSlotEntitlement("q148-gb1-" + suffix, typeId, "order_" + code, parent, 1, barB, "gift_drink", "barprod_" + barB);
 
         String entry = verificationService.createVerification(new VerificationRequest(
-                "req-q148-ea1-" + suffix, "qr", entryA1, deviceA, barA, Map.of())).id();
+                "req-q148-ea1-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, entryA1), deviceA, barA, Map.of())).id();
         assertBarEntryNotVerified(giftB1, deviceB, barB);
         assertBarEntryNotVerified(giftA2, deviceA, barA);
         Instant start = businessDays.start(null, barA, businessDays.businessDate(null, barA, Instant.now()));
@@ -368,7 +370,7 @@ class GiftRedemptionEndToEndTests {
 
     private void assertBarEntryNotVerified(String giftCode, String deviceId, String barId) {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> verificationService.createVerification(new VerificationRequest(
-                        "req-" + giftCode + "-" + System.nanoTime(), "qr", giftCode, deviceId, barId, Map.of())))
+                        "req-" + giftCode + "-" + System.nanoTime(), "qr", TicketCodeFixture.dynamic(jdbcTemplate, giftCode), deviceId, barId, Map.of())))
                 .isInstanceOfSatisfying(com.complex.platform.common.api.ApiException.class,
                         e -> assertThat(e.code()).isEqualTo("BAR_ENTRY_NOT_VERIFIED"));
     }
@@ -423,7 +425,7 @@ class GiftRedemptionEndToEndTests {
         jdbcTemplate.update("""
                 INSERT INTO entitlement_templates (id, name, entitlement_type, default_total_times,
                     default_value_cent, status, bar_item_ref, created_at, updated_at)
-                VALUES (?, 'Gift Drink', 'gift_drink', 1, 0, 'active', NULL, ?, ?)
+                VALUES (?, '赠饮', 'gift_drink', 1, 0, 'active', NULL, ?, ?)
                 """, templateId, ts, ts);
         // V159 起 issued_entitlements.order_id 外键引用 ticket_orders，先建父订单避免 FK 违反。
         ticketingRepository.saveTicketOrder(new TicketOrderRecord(
@@ -471,7 +473,7 @@ class GiftRedemptionEndToEndTests {
             jdbcTemplate.update("""
                     INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at)
                     VALUES (?, ?, 'bar', 'active', now(), now()) ON CONFLICT (id) DO NOTHING
-                    """, barId, "赠饮测试商户-" + barId);
+                    """, barId, "赠饮测试商户" + barId.replaceAll("\\D", ""));
             jdbcTemplate.update("""
                     INSERT INTO internal_price_catalog (id, item_code, merchant_id, category, item_name,
                         price_cent, status, is_draft, updated_by, created_at, updated_at)
@@ -527,7 +529,7 @@ class GiftRedemptionEndToEndTests {
         jdbcTemplate.update("""
                 INSERT INTO entitlement_templates (id, name, entitlement_type, default_total_times,
                     default_value_cent, status, bar_item_ref, created_at, updated_at)
-                VALUES (?, 'Gift Drink', 'gift_drink', ?, 0, 'active', ?, ?, ?)
+                VALUES (?, '赠饮', 'gift_drink', ?, 0, 'active', ?, ?, ?)
                 """, templateId, totalTimes, barItemRef, ts, ts);
         // V159 起 issued_entitlements.order_id 外键引用 ticket_orders，先建父订单避免 FK 违反。
         ticketingRepository.saveTicketOrder(new TicketOrderRecord(

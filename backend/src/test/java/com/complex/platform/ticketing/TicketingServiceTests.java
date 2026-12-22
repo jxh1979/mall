@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 // 文件版本：V0.04
 
@@ -542,9 +542,13 @@ class TicketingServiceTests {
         ));
 
         assertThat(issued.issuedEntitlements()).hasSize(1);
-        assertThat(issued.issuedEntitlements().getFirst().entitlementCode()).startsWith("P0-");
         assertThat(ticketingRepository.issuedEntitlements).hasSize(1);
         // AUD-019：direct 端点退役后本用例走出票内核（无 executeWrite 审计包装），审计事件由订单出票链专项覆盖。
+    }
+
+    /** 核销口只认动态码：按票号取一枚。 */
+    private String liveCode(String entitlementCode) {
+        return service.getTicketCredential(ticketingRepository.findIssuedEntitlementByCode(entitlementCode).orElseThrow().id()).credentialToken();
     }
 
     @Test
@@ -582,7 +586,7 @@ class TicketingServiceTests {
         null, null, null, null, null, 0, null, null));
 
         service.createVerification(new VerificationRequest(
-                "verified-people-1", "qr", entitlement.entitlementCode(), "dev_1", "gate_1", Map.of()));
+                "verified-people-1", "qr", liveCode(entitlement.entitlementCode()), "dev_1", "gate_1", Map.of()));
 
         assertThat(ticketingRepository.verifications.values())
                 .filteredOn(v -> "success".equals(v.status()))
@@ -621,7 +625,7 @@ class TicketingServiceTests {
         // 核销其中一张 → verified_people=1（独立单人核销，占 1 容量/扣 1 次）。
         String code = issued.issuedEntitlements().getFirst().entitlementCode();
         service.createVerification(new VerificationRequest(
-                "np4-verify", "qr", code, "dev_1", "gate_1", Map.of()));
+                "np4-verify", "qr", liveCode(code), "dev_1", "gate_1", Map.of()));
         assertThat(ticketingRepository.verifications.values())
                 .filteredOn(v -> "success".equals(v.status()))
                 .singleElement()
@@ -646,6 +650,9 @@ class TicketingServiceTests {
 
         // 2 张 × 4 人 = 8 权益（修此前"收 2 张钱只发 1 套 4 权益"的 bug）。
         assertThat(issued.issuedEntitlements()).hasSize(8);
+        // 第 867 条：固定票号 24 位（门票 P＋两位年份＋21 位随机），只用数字和大写字母，同批不重。
+        assertThat(issued.issuedEntitlements()).extracting(IssuedEntitlementResponse::entitlementCode).doesNotHaveDuplicates()
+                .allMatch(code -> code.matches("P\\d{2}[0-9A-Z]{21}"));
         List<IssuedEntitlementRecord> ents = ticketingRepository.listIssuedEntitlementsByOrderId(order.id());
         assertThat(ents).hasSize(8);
         // 2 个父票实例，各 num_people=4。
@@ -673,11 +680,11 @@ class TicketingServiceTests {
         List<String> codes = issueTwoPersonTicketCodes("mp-same");
         ticketingRepository.openSessionId = "S1";
         VerificationResponse first = service.createVerification(new VerificationRequest(
-                "mp-same-1", "qr", codes.get(0), "dev_1", "gate_1", Map.of()));
+                "mp-same-1", "qr", liveCode(codes.get(0)), "dev_1", "gate_1", Map.of()));
         assertThat(first.status()).isEqualTo("success");
         // 同一场次 S1，第二人稍后入场：放行成功。
         VerificationResponse second = service.createVerification(new VerificationRequest(
-                "mp-same-2", "qr", codes.get(1), "dev_1", "gate_1", Map.of()));
+                "mp-same-2", "qr", liveCode(codes.get(1)), "dev_1", "gate_1", Map.of()));
         assertThat(second.status()).isEqualTo("success");
     }
 
@@ -687,11 +694,11 @@ class TicketingServiceTests {
         List<String> codes = issueTwoPersonTicketCodes("mp-cross");
         ticketingRepository.openSessionId = "S1";
         service.createVerification(new VerificationRequest(
-                "mp-cross-1", "qr", codes.get(0), "dev_1", "gate_1", Map.of()));
+                "mp-cross-1", "qr", liveCode(codes.get(0)), "dev_1", "gate_1", Map.of()));
         // 切到别的场次 S2：另一人份额被拒（不能跨场次/日期）。
         ticketingRepository.openSessionId = "S2";
         assertThatThrownBy(() -> service.createVerification(new VerificationRequest(
-                "mp-cross-2", "qr", codes.get(1), "dev_1", "gate_1", Map.of())))
+                "mp-cross-2", "qr", liveCode(codes.get(1)), "dev_1", "gate_1", Map.of())))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).code()).isEqualTo("MULTI_PERSON_CROSS_SESSION_FORBIDDEN"));
     }
@@ -997,7 +1004,7 @@ class TicketingServiceTests {
     void reverseVerificationRollsBackUsedTimesAndMarksOriginalReversed() {
         IssuedEntitlementRecord entitlement = issueSingleEntitlement("reverse-rollback");
         VerificationResponse success = service.createVerification(new VerificationRequest(
-                "reverse-rollback-1", "qr", entitlement.entitlementCode(), "dev_1", "gate_1", Map.of()));
+                "reverse-rollback-1", "qr", liveCode(entitlement.entitlementCode()), "dev_1", "gate_1", Map.of()));
         assertThat(ticketingRepository.findIssuedEntitlementByCode(entitlement.entitlementCode()))
                 .get().extracting(IssuedEntitlementRecord::usedTimes).isEqualTo(1);
 
@@ -1036,7 +1043,7 @@ class TicketingServiceTests {
     void reverseVerificationRejectsRepeatedReverse() {
         IssuedEntitlementRecord entitlement = issueSingleEntitlement("reverse-dup");
         VerificationResponse success = service.createVerification(new VerificationRequest(
-                "reverse-dup-1", "qr", entitlement.entitlementCode(), "dev_1", "gate_1", Map.of()));
+                "reverse-dup-1", "qr", liveCode(entitlement.entitlementCode()), "dev_1", "gate_1", Map.of()));
         service.reverseVerification(success.id(),
                 new com.complex.platform.ticketing.dto.VerificationReverseRequest("reverse-dup-rev-1", "误核销"),
                 "supervisor_1");
@@ -1058,7 +1065,7 @@ class TicketingServiceTests {
     void markVerificationReversedIsCasAndSecondCallReturnsZero() {
         IssuedEntitlementRecord entitlement = issueSingleEntitlement("reverse-cas");
         VerificationResponse success = service.createVerification(new VerificationRequest(
-                "reverse-cas-1", "qr", entitlement.entitlementCode(), "dev_1", "gate_1", Map.of()));
+                "reverse-cas-1", "qr", liveCode(entitlement.entitlementCode()), "dev_1", "gate_1", Map.of()));
 
         java.time.Instant now = java.time.Instant.now();
         // 首次 CAS：success 且 reversed_at IS NULL → 翻转，返回 1。
@@ -1078,10 +1085,10 @@ class TicketingServiceTests {
         IssuedEntitlementRecord entitlement = issueSingleEntitlement("reverse-concurrent");
         // 多次票：核销两次，used_times=2。
         service.createVerification(new VerificationRequest(
-                "reverse-concurrent-a", "qr", entitlement.entitlementCode(), "dev_1", "gate_1", Map.of()));
+                "reverse-concurrent-a", "qr", liveCode(entitlement.entitlementCode()), "dev_1", "gate_1", Map.of()));
         nextSession(entitlement.id());
         VerificationResponse second = service.createVerification(new VerificationRequest(
-                "reverse-concurrent-b", "qr", entitlement.entitlementCode(), "dev_1", "gate_1", Map.of()));
+                "reverse-concurrent-b", "qr", liveCode(entitlement.entitlementCode()), "dev_1", "gate_1", Map.of()));
         assertThat(ticketingRepository.findIssuedEntitlementByCode(entitlement.entitlementCode()))
                 .get().extracting(IssuedEntitlementRecord::usedTimes).isEqualTo(2);
 
@@ -1109,7 +1116,7 @@ class TicketingServiceTests {
         VerificationRequest request = new VerificationRequest(
                 "verify-once",
                 "qr",
-                entitlement.entitlementCode(),
+                liveCode(entitlement.entitlementCode()),
                 "dev_1",
                 "gate_1",
                 Map.of("scenario", "ticket_checkin")
@@ -1510,7 +1517,7 @@ class TicketingServiceTests {
         assertThat(service.listIssuedEntitlements().items())
                 .extracting(IssuedEntitlementRecord::id)
                 .contains(entitlement.id());
-        assertThat(credential.credentialToken()).startsWith("cred_");
+        assertThat(credential.credentialToken()).matches("\\d{17}[0-9A-Z]{47}");
         assertThat(credential.expiresAt()).isAfter(credential.issuedAt());
         assertThat(auditEventRepository.events)
                 .extracting(AuditEvent::eventName)
@@ -1535,7 +1542,7 @@ class TicketingServiceTests {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.previewVerification(new VerificationRequest(
                         "credential-preview-missing",
                         "dynamic_qr",
-                        "cred_missing",
+                        TicketCodeFixture.unregistered(),
                         "dev_1",
                         "gate_1",
                         Map.of()
@@ -1647,7 +1654,7 @@ class TicketingServiceTests {
     void reverseVerificationPublishesVerificationReversedEvent() {
         IssuedEntitlementRecord entitlement = issueOrderEntitlement("reverse-event");
         VerificationResponse success = service.createVerification(new VerificationRequest(
-                "reverse-event-1", "qr", entitlement.entitlementCode(), "dev_1", "gate_1", Map.of()));
+                "reverse-event-1", "qr", liveCode(entitlement.entitlementCode()), "dev_1", "gate_1", Map.of()));
         publishedEvents.clear();
 
         service.reverseVerification(
@@ -2895,7 +2902,7 @@ class TicketingServiceTests {
         null, null, null, null, null, 0, null, null));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.createVerification(new VerificationRequest(
-                        "expired-verify", "qr", code, "dev_1", "gate_1", Map.of()
+                        "expired-verify", "qr", liveCode(code), "dev_1", "gate_1", Map.of()
                 )))
                 .isInstanceOf(com.complex.platform.common.api.ApiException.class)
                 .hasMessageContaining("该权益已过期");
@@ -2919,13 +2926,13 @@ class TicketingServiceTests {
         String code = issued.issuedEntitlements().getFirst().entitlementCode();
 
         service.createVerification(new VerificationRequest(
-                "atomic-first", "qr", code, "dev_1", "gate_1", Map.of()
+                "atomic-first", "qr", liveCode(code), "dev_1", "gate_1", Map.of()
         ));
         nextSession(ticketingRepository.findIssuedEntitlementByCode(code).orElseThrow().id());
 
         // Second call with different idempotency key should fail – entitlement is now exhausted
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.createVerification(new VerificationRequest(
-                        "atomic-second-key", "qr", code, "dev_1", "gate_1", Map.of()
+                        "atomic-second-key", "qr", liveCode(code), "dev_1", "gate_1", Map.of()
                 )))
                 .isInstanceOf(com.complex.platform.common.api.ApiException.class)
                 .hasMessageContaining("该权益剩余次数已用完");

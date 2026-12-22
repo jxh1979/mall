@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.*;
 import com.complex.platform.amusement.*;
@@ -145,8 +145,8 @@ class UnlimitedInDayJdbcIntegrationTests {
     private void seedAllocated(int uses,String window){seed(uses,window);
         jdbc.update("UPDATE issued_entitlements SET allocated_revenue_cent=1000 WHERE id=?",f.entitlement());}
     private void seed(int uses,String window){f=AmusementTicketJdbcFixture.seed(jdbc,repository,lifecycle,days,reviews,uses,window,20);}
-    private VerificationResponse verify(String key){return tickets.createVerification(new VerificationRequest("unlimited_"+key+"_"+f.key(),"entitlement_code",f.code(),f.device(),f.point(),Map.of("staff_id","gate")));}
-    private void exit(){amusement.exitVerification(new AmusementExitRequest("exit_"+f.key(),f.code(),f.point(),f.device(),"gate",List.of()));}
+    private VerificationResponse verify(String key){return tickets.createVerification(new VerificationRequest("unlimited_"+key+"_"+f.key(),"entitlement_code",TicketCodeFixture.dynamic(jdbc, f.code()),f.device(),f.point(),Map.of("staff_id","gate")));}
+    private void exit(){amusement.exitVerification(new AmusementExitRequest("exit_"+f.key(),TicketCodeFixture.dynamic(jdbc, f.code()),f.point(),f.device(),"gate",List.of()));}
     private void consume(Instant at,AmusementEntitlementGateway.Consumption expected){assertThat(admissions.consume(f.entitlement(),days.requireWindow(f.project(),at),at)).isEqualTo(expected);}
     private List<String> settledRows(){return jdbc.queryForList("SELECT verification_id||'/'||verified_amount_cent FROM settlement_transactions WHERE entitlement_id=? AND transaction_type='verification_settled'",String.class,f.entitlement());}
     private int used(){return jdbc.queryForObject("SELECT used_times FROM issued_entitlements WHERE id=?",Integer.class,f.entitlement());}

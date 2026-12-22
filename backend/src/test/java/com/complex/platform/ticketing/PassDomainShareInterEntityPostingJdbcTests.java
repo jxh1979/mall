@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -154,6 +154,7 @@ class PassDomainShareInterEntityPostingJdbcTests {
         for (String order : orders) {
             AppendOnlyTestBypass.update(jdbc, "DELETE FROM settlement_transactions WHERE order_id = ?", order);
             jdbc.update("DELETE FROM ticket_verifications WHERE entitlement_id IN (SELECT id FROM issued_entitlements WHERE order_id = ?)", order);
+            jdbc.update("DELETE FROM ticket_credentials WHERE order_id = ?", order);
             jdbc.update("DELETE FROM issued_entitlements WHERE order_id = ?", order);
             jdbc.update("DELETE FROM ticket_instances WHERE order_id = ?", order);
             jdbc.update("DELETE FROM ticket_payment_route_fees WHERE order_id = ?", order);
@@ -477,7 +478,7 @@ class PassDomainShareInterEntityPostingJdbcTests {
                         .contentType(MediaType.APPLICATION_JSON).content("""
                                 {"idempotency_key": "c214-verify-%s", "credential_type": "qr", "credential_payload": "%s",
                                  "device_id": "%s", "point_id": "point_%s", "business_context": {}}
-                                """.formatted(UUID.randomUUID(), code, dev, suffix)))
+                                """.formatted(UUID.randomUUID(), TicketCodeFixture.dynamic(jdbc, code), dev, suffix)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("success"))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);

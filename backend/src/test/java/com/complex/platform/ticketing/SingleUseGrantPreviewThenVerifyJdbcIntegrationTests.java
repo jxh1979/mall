@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -153,8 +153,8 @@ class SingleUseGrantPreviewThenVerifyJdbcIntegrationTests {
         seedDevice();
         seedEntitlement();
         staffWithSingleUseGrant(VERIFY);
-        String expiredToken = "cred_m723f08_expired_" + suffix;
-        String tamperedToken = "cred_m723f08_tampered_" + suffix;
+        String expiredToken = TicketCodeFixture.unregistered();
+        String tamperedToken = TicketCodeFixture.unregistered();
         Instant now = Instant.now();
         // 过刷新窗口：窗口 60 秒、窗口起点 10 分钟前（窗口判定在签名核对之前，签名值不被读）；签名失配：窗口有效、签名值不是按规范串算出的
         seedCredential("tcred_expired_" + code, expiredToken, now.minusSeconds(600), "not-checked-window-expired");
@@ -299,7 +299,7 @@ class SingleUseGrantPreviewThenVerifyJdbcIntegrationTests {
     void anAlreadyUsedDynamicCodeLeavesAFailedRecordAndDoesNotUseUpTheGrant() throws Exception {
         seedDevice();
         seedEntitlement();
-        String usedToken = "cred_q145_used_" + suffix;
+        String usedToken = TicketCodeFixture.unregistered();
         seedCredential("tcred_used_" + code, usedToken, Instant.now(), "not-checked-consumed");
         jdbcTemplate.update("UPDATE ticket_credentials SET status = 'consumed' WHERE id = ?", "tcred_used_" + code);
         staffWithSingleUseGrant(VERIFY);
@@ -320,7 +320,7 @@ class SingleUseGrantPreviewThenVerifyJdbcIntegrationTests {
         seedDevice();
         seedEntitlement();
         jdbcTemplate.update("UPDATE issued_entitlements SET merchant_id = 'merchant_b' WHERE id = ?", "ent_" + code);
-        String usedToken = "cred_q145_xm_" + suffix;
+        String usedToken = TicketCodeFixture.unregistered();
         seedCredential("tcred_xm_" + code, usedToken, Instant.now(), "not-checked-consumed");
         jdbcTemplate.update("UPDATE ticket_credentials SET status = 'consumed' WHERE id = ?", "tcred_xm_" + code);
         staffWithSingleUseGrant(VERIFY);
@@ -394,7 +394,7 @@ class SingleUseGrantPreviewThenVerifyJdbcIntegrationTests {
         return new ObjectMapper().readTree(body).get("data");
     }
 
-    // 动态票码（cred_ 前缀）：核销按 window_started_at + refresh_interval_seconds（60 秒）判窗口，再按签名值核对；
+    // 动态票码：核销按 window_started_at + refresh_interval_seconds（60 秒）判窗口，再按签名值核对；
     // 票码以哈希存库（saveTicketCredential 自行计算）。
     private void seedCredential(String id, String token, Instant windowStartedAt, String signatureValue) {
         Instant now = Instant.now();
@@ -414,7 +414,7 @@ class SingleUseGrantPreviewThenVerifyJdbcIntegrationTests {
         jdbcTemplate.update("""
                 INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at)
                 VALUES (?, ?, 'bar', 'active', now(), now()) ON CONFLICT (id) DO NOTHING
-                """, MERCHANT, "单次授权回归商户-" + MERCHANT);
+                """, MERCHANT, "单次授权回归商户");
         jdbcTemplate.update("""
                 INSERT INTO ticket_types (id, ticket_name, base_calendar_price_mode, weekday_price_cent, stock_required, status,
                     bar_id, created_at, updated_at)
@@ -442,8 +442,11 @@ class SingleUseGrantPreviewThenVerifyJdbcIntegrationTests {
         assertUnconsumed();
     }
 
+    /** 同一请求编号重放须带同一枚动态码。 */
+    private final java.util.Map<String, String> liveCodes = new java.util.HashMap<>();
+
     private String verifyJson(String key) {
-        return verifyJson(key, code);
+        return verifyJson(key, liveCodes.computeIfAbsent(key, k -> TicketCodeFixture.dynamic(jdbcTemplate, code)));
     }
 
     private String verifyJson(String key, String credentialPayload) {

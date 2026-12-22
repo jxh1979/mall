@@ -30,6 +30,7 @@ import org.springframework.context.ApplicationEventPublisher;
 class TicketVerificationMdmGateTests {
 
     private static final String ENTITLEMENT_CODE = "P0-GATE-1";
+    private static final String TOKEN = TicketCodeFixture.unregistered();
     private static final String DEVICE_ID = "dev_work_phone_1";
 
     private IssuedEntitlementRecord activeEntitlement() {
@@ -43,7 +44,7 @@ class TicketVerificationMdmGateTests {
 
     private VerificationRequest verifyRequest() {
         return new VerificationRequest(
-                "verify-gate-1", "qr", ENTITLEMENT_CODE, DEVICE_ID, "gate_1",
+                "verify-gate-1", "qr", TOKEN, DEVICE_ID, "gate_1",
                 Map.of("scenario", "ticket_checkin"));
     }
 
@@ -52,8 +53,7 @@ class TicketVerificationMdmGateTests {
         TicketingRepository repository = mock(TicketingRepository.class);
         when(repository.terminalDeviceExists(any())).thenReturn(true);
         MdmService mdmService = mock(MdmService.class);
-        when(repository.findIssuedEntitlementByCode(ENTITLEMENT_CODE))
-                .thenReturn(Optional.of(activeEntitlement()));
+        TicketCodeFixture.stub(repository, TOKEN, activeEntitlement());
         // 门控硬拒绝：未纳管设备执行高风险核销动作（开关开）。
         doThrow(ApiException.forbidden("DEVICE_NOT_MANAGED", "device is not managed by MDM: " + DEVICE_ID))
                 .when(mdmService).requireManagedForHighRiskAction(eq(DEVICE_ID), eq("ticket.verify"));
@@ -81,8 +81,7 @@ class TicketVerificationMdmGateTests {
         when(repository.terminalDeviceExists(any())).thenReturn(true);
         MdmService mdmService = mock(MdmService.class);
         IssuedEntitlementRecord entitlement = activeEntitlement();
-        when(repository.findIssuedEntitlementByCode(ENTITLEMENT_CODE))
-                .thenReturn(Optional.of(entitlement));
+        TicketCodeFixture.stub(repository, TOKEN, entitlement);
         // 门控放行（已纳管/开关关代偿）：requireManagedForHighRiskAction 不抛异常。
         when(repository.atomicUseEntitlement(eq("issued_1"), any()))
                 .thenReturn(Optional.of(entitlement.useOnce(Instant.now())));
@@ -106,8 +105,7 @@ class TicketVerificationMdmGateTests {
         TicketingRepository repository = mock(TicketingRepository.class);
         when(repository.terminalDeviceExists(any())).thenReturn(true);
         IssuedEntitlementRecord entitlement = activeEntitlement();
-        when(repository.findIssuedEntitlementByCode(ENTITLEMENT_CODE))
-                .thenReturn(Optional.of(entitlement));
+        TicketCodeFixture.stub(repository, TOKEN, entitlement);
         when(repository.atomicUseEntitlement(eq("issued_1"), any()))
                 .thenReturn(Optional.of(entitlement.useOnce(Instant.now())));
         when(repository.findEntitlementTemplateById(any())).thenReturn(Optional.empty());
@@ -128,8 +126,7 @@ class TicketVerificationMdmGateTests {
         // 而非等到 saveVerification 违反 FK 使事务中止后返回脏 500。不消费权益、不落核销记录。
         TicketingRepository repository = mock(TicketingRepository.class);
         MdmService mdmService = mock(MdmService.class);
-        when(repository.findIssuedEntitlementByCode(ENTITLEMENT_CODE))
-                .thenReturn(Optional.of(activeEntitlement()));
+        TicketCodeFixture.stub(repository, TOKEN, activeEntitlement());
         when(repository.terminalDeviceExists(any())).thenReturn(false);
 
         TicketVerificationService service = new TicketVerificationService(

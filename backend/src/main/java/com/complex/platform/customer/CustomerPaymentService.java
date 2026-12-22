@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -34,7 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * ROOT-03-R4 客人本人订单在线付款（BSM 第 859 行「通过官方 App/小程序购票、预定、确认订单、查看支付结果。客人付款成功后必须出票……」；
  * 第 860 行「官方 App 和小程序都可以订台，订台需要支付定金」；BSM 第 1552～1554 行聚合支付、不自研支付通道）。
  *
- * <p>发起：只许本人订单或订台，金额由服务端定（购票＝待付金额，ROOT-03-R20；定金＝该订台定金），同一单尚未付款的旧付款单作废；响应带渠道签发的
+ * <p>发起：只许本人订单或订台，金额由服务端定（购票＝待付金额，ROOT-03-R20；定金＝该订台定金），旧付款单迟到付成的原路待退；响应带渠道签发的
  * 拉起参数（ROOT-03-R18 launch），渠道未启用时照常返回渠道状态、不带拉起参数。确认：只认渠道查单成功（渠道未启用 409 PAYMENT_GATEWAY_UNAVAILABLE、
  * 未成功 409 PAYMENT_NOT_SUCCEEDED，订单不变）；购票付足即同事务出票（ROOT-03-R17），出票失败已收各笔原路待退、订单取消，返回 409
  * TICKET_ISSUE_FAILED_REFUNDING。重复确认返回订单现状。服务端结算作业复用同一确认内核（{@link #settleDeposit}、{@link TicketingService}）。
@@ -123,17 +123,14 @@ public class CustomerPaymentService {
                             throw ApiException.conflict("BAR_DEPOSIT_NOT_PAYABLE", "只有待支付状态的订金才能支付");
                         }
                         if (reservation.depositIntentId() != null && finance.gatewayReportsPaid(reservation.depositIntentId())) {
-                            // ROOT-03-R18：作废旧单前先向渠道查——客人已在渠道付款只是没回前台的，按同一确认内核到账（置已支付并占台，抢不到的原路待退）、
-                            // 不再拉起新的一笔，返回那笔已成功的付款。渠道确认未付或渠道未启用（不可能付成）的才作废。
+                            // ROOT-03-R18：先向渠道查上一笔——客人已在渠道付款只是没回前台的，按同一确认内核到账（置已支付并占台，抢不到的原路待退）、
+                            // 不再拉起新的一笔，返回那笔已成功的付款。
                             settleDeposit(reservation.id(), reservation.depositIntentId(), customer.id());
                             return launchView(finance.findPaymentIntent(reservation.depositIntentId()).orElseThrow());
                         }
                         // ROOT-03-R19（ENUM 第 100 行「冲突时先支付定金者得」）：台位已被别人占着的不再拉起付款，免得付了钱才被原路退回。
                         if (!bars.isTableReservable(reservation.tableId())) {
                             throw BarEntryService.tableAlreadyReserved();
-                        }
-                        if (reservation.depositIntentId() != null) {
-                            finance.voidPendingPaymentIntent(reservation.depositIntentId());
                         }
                         // BSM 第 1062 行「定金直接进该卡座所属的酒吧商户」：收款主体＝订台所属商户（商户直收），与储值商户卡同一资金归属契约。
                         PaymentIntentRecord intent = finance.createPaymentIntent(new PaymentIntentRequest(
@@ -177,36 +174,40 @@ public class CustomerPaymentService {
     }
 
     /**
-     * 定金到账确认内核（客人确认与服务端结算作业共用，调用方提供事务；customerId 为空＝作业）：只认本订台当前付款意向，渠道查单成功才按
-     * 员工登记定金同口径置已支付并落付款渠道（第十批 TK-24：达标退回按此原路）；已置已支付的重复确认返回原结果。
+     * 定金到账确认内核（客人确认与服务端结算作业共用，调用方提供事务；customerId 为空＝作业）：只认本订台的付款意向，渠道查单成功才按
+     * 员工登记定金同口径置已支付并落付款渠道（第十批 TK-24：达标退回按此原路）；重复确认返回原结果。重新发起过付款的，先付成的那笔算定金，
+     * 之后又付成的原路待退。
      */
     public BarReservationRecord settleDeposit(String reservationId, String paymentIntentId, String customerId) {
         BarReservationRecord reservation = customerId == null
                 ? bars.findReservationByIdForUpdate(requireText(reservationId, "reservation_id"))
                         .orElseThrow(() -> ApiException.notFound("BAR_RESERVATION_NOT_FOUND", "订台不存在或已被删除"))
                 : ownReservation(reservationId, customerId);
-        if (!requireText(paymentIntentId, "payment_intent_id").equals(reservation.depositIntentId())) {
-            throw ApiException.notFound("PAYMENT_INTENT_NOT_FOUND", "支付意向不存在或不属于此订台");
-        }
+        PaymentIntentRecord intent = finance.findPaymentIntent(requireText(paymentIntentId, "payment_intent_id"))
+                .filter(found -> DEPOSIT_ORDER_TYPE.equals(found.businessOrderType()) && reservation.id().equals(found.businessOrderId()))
+                .orElseThrow(() -> ApiException.notFound("PAYMENT_INTENT_NOT_FOUND", "支付意向不存在或不属于此订台"));
         PaymentIntentRecord confirmed = finance.confirmOnlinePaymentIntent(paymentIntentId, reservation.merchantId(),
                 depositFundMode(reservation));
-        if ("paid".equals(reservation.depositStatus())) {
+        boolean depositTaken = reservation.depositPaidAt() != null;
+        if (depositTaken && "succeeded".equals(intent.status())) {
             return reservation;
         }
         if ("cancelled".equals(reservation.status()) || !"pending".equals(reservation.depositStatus())) {
             // BSM 第 1062 行「每笔定金保留原订台单、原付款人、付款渠道和金额……退款处理中的记录继续关联原付款」：订台已取消（员工取消或超时作废）后
             // 才到账的定金，与抢台败者同一写法登记原路待退并正常提交（付款单已入账，结算作业不再重试），向客人报 409。
-            String refundId = finance.recordRejectedTicketPaymentRefund("bar_deposit_rejection", reservation.id(), confirmed.amountCent(),
+            // 退款按订台号登记的，退成后会把订台定金记为已退还并发短信；另有定金在账、或已换过付款单的旧单，只能按付款单号登记。
+            String refundTarget = !depositTaken && intent.id().equals(reservation.depositIntentId()) ? reservation.id() : intent.id();
+            String refundId = finance.recordRejectedTicketPaymentRefund("bar_deposit_rejection", refundTarget, confirmed.amountCent(),
                     confirmed.channel(), confirmed.gatewayRef(), reservation.merchantId(), reservation.barId(),
-                    "订台已取消后定金才到账，原路退回");
+                    depositTaken ? "订台定金已付过，这笔重复到账，原路退回" : "订台已取消后定金才到账，原路退回");
             audit.recordSuccess("bar.reservation_deposit_refund_on_conflict", "not_applicable", "bar_reservation", reservation.id(),
                     null, "deposit-late:" + paymentIntentId, Map.of("deposit_amount_cent", confirmed.amountCent(),
                             "deposit_channel", String.valueOf(confirmed.channel()), "refund_status", "requested", "refund_id", refundId));
             return reservation;
         }
         Instant now = Instant.now();
-        BarReservationRecord saved = bars.saveReservation(reservation.withDepositState("paid", reservation.depositSettlement(),
-                confirmed.channel(), now, null, now));
+        BarReservationRecord saved = bars.saveReservation(reservation.withDepositIntent(intent.id(), now).withDepositState("paid",
+                reservation.depositSettlement(), confirmed.channel(), now, null, now));
         audit.recordSuccess("bar.reservation_deposit_paid", "not_applicable", "bar_reservation", saved.id(), null, paymentIntentId,
                 Map.of("deposit_amount_cent", saved.depositAmountCent(), "channel", confirmed.channel()));
         // ROOT-03-R19（ENUM 第 100 行「客人自助订台支付定金成功……该台位即进入已预留……冲突时先支付定金者得」）：到账即占台，抢不到的取消并原路退回。

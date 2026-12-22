@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import java.time.Instant;
 import java.util.List;
@@ -229,7 +229,7 @@ public record BarReservationRecord(
                 depositChannel, depositSettledAt, latestArrivalAt, holdStatus, remark, archiveReason);
     }
 
-    /** ROOT-03-R4：客人在线付定金发起的当前付款意向（换渠道重新发起时替换，旧的作废）。 */
+    /** ROOT-03-R4：客人在线付定金发起的当前付款意向（重新发起时替换；到账后＝实际付成的那笔）。 */
     public BarReservationRecord withDepositIntent(String intentId, Instant updatedAt) {
         return new BarReservationRecord(id, barId, merchantId, tableId, customerId, reservedAt, guestCount,
                 allowedPassFreeGuestCount, depositAmountCent, depositStatus, orderSource, salesStaffId, status,

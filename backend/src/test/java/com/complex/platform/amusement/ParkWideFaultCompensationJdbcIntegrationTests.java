@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -38,6 +38,7 @@ import com.complex.platform.ticketing.dto.VerificationReverseRequest;
 import com.complex.platform.ticketing.SettlementSettledEvent;
 import com.complex.platform.ticketing.VerificationResponse;
 import com.complex.platform.settlement.SettlementSettledConsumer;
+import com.complex.platform.ticketing.TicketCodeFixture;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -253,10 +254,13 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
         assertThat(((Timestamp) a.get("valid_to")).toInstant()).isBefore(validUntil);
         String itemId = (String) jdbcTemplate.queryForMap("SELECT id FROM amusement_fault_compensation_items WHERE batch_id = ? AND kind = 'full_reissue'",
                 batch.id()).get("id");
-        List<Map<String, Object>> reissued = jdbcTemplate.queryForList("SELECT entitlement_type, total_times, used_times, valid_to,"
+        List<Map<String, Object>> reissued = jdbcTemplate.queryForList("SELECT entitlement_type, entitlement_code, total_times, used_times, valid_to,"
                 + " order_id, parent_ticket_id, slot_index, status FROM issued_entitlements WHERE compensation_item_id = ? ORDER BY entitlement_type", itemId);
         assertThat(reissued).hasSize(2);
         assertThat(reissued).extracting(r -> (String) r.get("entitlement_type")).containsExactly("amusement_pass", "bar_drink");
+        // 第 867 条：补偿票号 24 位（C＋两位年份＋21 位随机），只用数字和大写字母，同批不重。
+        assertThat(reissued).extracting(r -> (String) r.get("entitlement_code")).doesNotHaveDuplicates()
+                .allMatch(code -> code.matches("C\\d{2}[0-9A-Z]{21}"));
         for (Map<String, Object> r : reissued) {
             assertThat(r.get("total_times")).isEqualTo(1);
             assertThat(r.get("used_times")).isEqualTo(0);
@@ -325,7 +329,7 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
         TestSecurityActors.asPlatformAdmin();
         seedDevice();
         VerificationResponse response = ticketingService.createVerification(new VerificationRequest(
-                "cg08b-ver-" + suffix, "qr", drinkCode, deviceCode, "point_cg08b_" + suffix, Map.of()));
+                "cg08b-ver-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, drinkCode), deviceCode, "point_cg08b_" + suffix, Map.of()));
         assertThat(response.status()).isEqualTo("success");
         Map<String, Object> item = jdbcTemplate.queryForMap("SELECT status, fulfilled_verification_id, fulfilled_at,"
                 + " fulfilled_settlement_price_cent FROM amusement_fault_compensation_items WHERE id = ?", itemId);
@@ -338,7 +342,7 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
                 .containsEntry("used_times", 1);
         // 补偿机会用一次后即用尽。
         assertThatThrownBy(() -> ticketingService.createVerification(new VerificationRequest(
-                "cg08b-ver2-" + suffix, "qr", drinkCode, deviceCode, "point_cg08b_" + suffix, Map.of())))
+                "cg08b-ver2-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, drinkCode), deviceCode, "point_cg08b_" + suffix, Map.of())))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).code()).isEqualTo("ENTITLEMENT_USED_UP");
     }
@@ -350,14 +354,14 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
         seedDevice();
         String amusementCode = ticketingRepository.findIssuedEntitlementById(unverifiedEntitlementId).orElseThrow().entitlementCode();
         assertThatThrownBy(() -> ticketingService.createVerification(new VerificationRequest(
-                "blocked-entry-" + suffix, "qr", amusementCode, deviceCode, "point_cg08b_" + suffix, Map.of())))
+                "blocked-entry-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, amusementCode), deviceCode, "point_cg08b_" + suffix, Map.of())))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).code()).isEqualTo("PARK_WIDE_FAULT_VERIFICATION_SUSPENDED");
         assertThat(ticketingRepository.findIssuedEntitlementById(unverifiedEntitlementId).orElseThrow().usedTimes()).isZero();
         TestSecurityActors.asPlatformAdmin();
         String drinkCode = ticketingRepository.findIssuedEntitlementById(drinkEntitlementId).orElseThrow().entitlementCode();
         assertThat(ticketingService.createVerification(new VerificationRequest(
-                "normal-drink-" + suffix, "qr", drinkCode, deviceCode, "point_cg08b_" + suffix, Map.of())).status())
+                "normal-drink-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, drinkCode), deviceCode, "point_cg08b_" + suffix, Map.of())).status())
                 .isEqualTo("success");
     }
 
@@ -367,7 +371,7 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
         actAsVerifier();
         String code = ticketingRepository.findIssuedEntitlementById(unverifiedEntitlementId).orElseThrow().entitlementCode();
         assertThatThrownBy(() -> amusementService.createVerification(new VerificationRequest(
-                "direct-blocked-" + suffix, "qr", code, "dev", "point", Map.of("project_id", amusementProjectId, "session_id", sessionId))))
+                "direct-blocked-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), "dev", "point", Map.of("project_id", amusementProjectId, "session_id", sessionId))))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).code()).isEqualTo("PARK_WIDE_FAULT_VERIFICATION_SUSPENDED");
         assertThat(ticketingRepository.findIssuedEntitlementById(unverifiedEntitlementId).orElseThrow().usedTimes()).isZero();
@@ -1060,9 +1064,13 @@ class ParkWideFaultCompensationJdbcIntegrationTests {
                 deviceCode, "point_cg08b_" + suffix, entitlementId);
     }
 
+    /** 同键重放须带同一枚动态码。 */
+    private final Map<String, String> liveCodes = new java.util.HashMap<>();
+
     private VerificationResponse verify(String key, String entitlementId) {
         String code = jdbcTemplate.queryForObject("SELECT entitlement_code FROM issued_entitlements WHERE id = ?", String.class, entitlementId);
-        return ticketingService.createVerification(new VerificationRequest(key, "qr", code, deviceCode, "point_cg08b_" + suffix, Map.of()));
+        return ticketingService.createVerification(new VerificationRequest(key, "qr",
+                liveCodes.computeIfAbsent(key, k -> TicketCodeFixture.dynamic(jdbcTemplate, code)), deviceCode, "point_cg08b_" + suffix, Map.of()));
     }
 
     /** 内部结算价目录生效条目（item_code 稳定，行 id＝价格版本）。 */

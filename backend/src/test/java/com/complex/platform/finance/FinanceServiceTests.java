@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.31
+// 文件版本：V0.32
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -496,7 +496,7 @@ class FinanceServiceTests {
         service.markPaymentIntentSucceeded(intent.id());
 
         ArApItemRecord internal = financeRepository.listArApItems().stream()
-                .filter(i -> "internal_accounting".equals(i.direction()) && "order_f2_1".equals(i.sourceId()))
+                .filter(i -> "internal_accounting".equals(i.direction()) && intent.id().equals(i.sourceId()))
                 .findFirst().orElseThrow();
         assertThat(internal.paidAmountCent()).isEqualTo(80000L);
         assertThat(internal.unpaidAmountCent()).isEqualTo(0L);
@@ -522,14 +522,11 @@ class FinanceServiceTests {
         service.markPaymentIntentSucceeded(first.id());
         service.markPaymentIntentSucceeded(second.id());
 
-        long count = financeRepository.listArApItems().stream()
-                .filter(i -> "internal_accounting".equals(i.direction()) && "customer_dup".equals(i.sourceId()))
-                .count();
-        assertThat(count).isEqualTo(2L); // 两笔独立归集，未被覆盖
-        long total = financeRepository.listArApItems().stream()
-                .filter(i -> "internal_accounting".equals(i.direction()) && "customer_dup".equals(i.sourceId()))
-                .mapToLong(ArApItemRecord::amountCent).sum();
-        assertThat(total).isEqualTo(30000L);
+        // 两笔独立归集，未被覆盖；来源编号各记各的支付意图，库里按来源唯一才放得下。
+        assertThat(financeRepository.listArApItems()).filteredOn(i -> "internal_accounting".equals(i.direction()))
+                .extracting(ArApItemRecord::sourceId, ArApItemRecord::amountCent)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple(first.id(), 10000L),
+                        org.assertj.core.groups.Tuple.tuple(second.id(), 20000L));
     }
 
     @Test

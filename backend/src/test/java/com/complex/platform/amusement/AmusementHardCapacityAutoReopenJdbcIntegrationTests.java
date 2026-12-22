@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -10,6 +10,7 @@ import com.complex.platform.amusement.dto.AmusementIncidentCreateRequest;
 import com.complex.platform.amusement.dto.CompensationBatchConfirmRequest;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.support.TestSecurityActors;
+import com.complex.platform.ticketing.TicketCodeFixture;
 import com.complex.platform.ticketing.dto.StatusChangeRequest;
 import com.complex.platform.ticketing.dto.VerificationRequest;
 import java.time.Instant;
@@ -72,6 +73,7 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
 
     @AfterEach
     void tearDown() {
+        liveCodes.clear();
         TestSecurityActors.clear();
         if (suffix == null) {
             return;
@@ -85,6 +87,7 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
         jdbcTemplate.update("DELETE FROM amusement_projects WHERE id = ?", projectId);
         jdbcTemplate.update("DELETE FROM amusement_safety_templates WHERE id = ?", templateId);
         jdbcTemplate.update("DELETE FROM ticket_verifications WHERE entitlement_id IN (SELECT id FROM issued_entitlements WHERE order_id = ?)", "order_cg02_" + suffix);
+        jdbcTemplate.update("DELETE FROM ticket_credentials WHERE order_id = ?", "order_cg02_" + suffix);
         jdbcTemplate.update("DELETE FROM issued_entitlements WHERE order_id = ?", "order_cg02_" + suffix);
         jdbcTemplate.update("DELETE FROM ticket_instances WHERE order_id = ?", "order_cg02_" + suffix);
         jdbcTemplate.update("DELETE FROM ticket_orders WHERE id = ?", "order_cg02_" + suffix);
@@ -221,7 +224,7 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
                 """, "cap_" + suffix, projectId, "point_" + suffix);
         for (int n : List.of(1, 2)) {
             amusementService.createVerification(new VerificationRequest(
-                    "point_in_" + n + "_" + suffix, "entitlement_code", code(n), null, null,
+                    "point_in_" + n + "_" + suffix, "entitlement_code", liveCode("point_in_", n), null, null,
                     Map.of("project_id", projectId, "session_id", sessionId,
                             "location_point_id", "point_" + suffix, "staff_id", "usr_gate")));
         }
@@ -241,7 +244,7 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
                 """, "asset_" + suffix, projectId, deviceCode);
 
         AmusementVerificationRecord admission = amusementService.createVerification(new VerificationRequest(
-                "asset_entry_" + suffix, "entitlement_code", code(1), deviceCode, null,
+                "asset_entry_" + suffix, "entitlement_code", liveCode("asset_entry_", 1), deviceCode, null,
                 Map.of("project_id", projectId, "session_id", sessionId, "staff_id", "usr_gate")));
 
         assertThat(admission.deviceId()).isEqualTo(deviceCode);
@@ -261,7 +264,7 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
         seed(5, 1);
 
         assertThatThrownBy(() -> amusementService.createVerification(new VerificationRequest(
-                "unknown_device_" + suffix, "entitlement_code", code(1), "unknown_asset_" + suffix, null,
+                "unknown_device_" + suffix, "entitlement_code", liveCode("unknown_device_", 1), "unknown_asset_" + suffix, null,
                 Map.of("project_id", projectId, "session_id", sessionId, "staff_id", "usr_gate"))))
                 .isInstanceOfSatisfying(ApiException.class,
                         error -> assertThat(error.code()).isEqualTo("DEVICE_NOT_REGISTERED"));
@@ -543,7 +546,8 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
                 next, projectId);
         lifecycle.lockSessionWindow(repository.findSessionById(next).orElseThrow());
         authenticate(userId);
-        amusementService.createVerification(new VerificationRequest("in_comp_" + suffix, "entitlement_code", compensationCode, null, null,
+        amusementService.createVerification(new VerificationRequest("in_comp_" + suffix, "entitlement_code",
+                TicketCodeFixture.dynamic(jdbcTemplate, compensationCode), null, null,
                 Map.of("project_id", projectId, "session_id", next, "staff_id", "usr_gate")));
 
         Map<String, Object> item = jdbcTemplate.queryForMap("SELECT id, fulfilled_verification_id, fulfilled_settlement_price_cent"
@@ -710,7 +714,7 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
         lifecycle.lockSessionWindow(repository.findSessionById(otherSession).orElseThrow());
 
         assertThatThrownBy(() -> amusementService.createVerification(new VerificationRequest(
-                "session_replay_" + suffix, "entitlement_code", code(1), null, null,
+                "session_replay_" + suffix, "entitlement_code", liveCode("session_replay_" + suffix, 1), null, null,
                 Map.of("project_id", projectId, "session_id", otherSession,
                         "location_point_id", "shared_gate_" + suffix, "staff_id", "usr_gate"))))
                 .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.code()).isEqualTo("IDEMPOTENCY_CONFLICT"));
@@ -746,14 +750,14 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
     }
 
     private AmusementVerificationRecord replayEntry(boolean direct,int n,String key) {
-        String point="shared_gate_"+suffix;
+        String point="shared_gate_"+suffix,payload=liveCode(key,n);
         if(direct) {
-            return amusementService.createVerification(new VerificationRequest(key,"entitlement_code",code(n),null,null,
+            return amusementService.createVerification(new VerificationRequest(key,"entitlement_code",payload,null,null,
                 Map.of("project_id",projectId,"session_id",sessionId,"location_point_id",point,"staff_id","usr_gate")));
         }
         return new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status->
                 amusementService.verifyAmusementEntry(new AmusementEntryRequest(
-                    code(n),point,null,"usr_gate",key,Instant.now())).orElseThrow());
+                    payload,point,null,"usr_gate",key,Instant.now())).orElseThrow());
     }
 
     @Test
@@ -812,11 +816,11 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
     }
 
     private void ticketEnter(int n) {
-        String point="gate_"+suffix;
+        String point="gate_"+suffix,payload=liveCode("ticket_in_",n);
         jdbcTemplate.update("UPDATE amusement_projects SET location_point_id=? WHERE id=?",point,projectId);
         new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status->
             assertThat(amusementService.verifyAmusementEntry(new AmusementEntryRequest(
-                code(n),point,null,"usr_gate","ticket_in_"+n+"_"+suffix,Instant.now()))).isPresent());
+                payload,point,null,"usr_gate","ticket_in_"+n+"_"+suffix,Instant.now()))).isPresent());
     }
 
     @Test
@@ -986,13 +990,20 @@ class AmusementHardCapacityAutoReopenJdbcIntegrationTests {
 
     private void enter(int n) {
         amusementService.createVerification(new VerificationRequest(
-                "in_" + n + "_" + suffix, "entitlement_code", code(n), null, null,
+                "in_" + n + "_" + suffix, "entitlement_code", liveCode("in_", n), null, null,
                 Map.of("project_id", projectId, "session_id", sessionId, "staff_id", "usr_gate")));
     }
 
     private void exit(int n) {
         amusementService.exitVerification(new AmusementExitRequest(
-                "out_" + n + "_" + suffix, code(n), null, null, "usr_gate", List.of()));
+                "out_" + n + "_" + suffix, liveCode("out_", n), null, null, "usr_gate", List.of()));
+    }
+
+    /** 同一次请求（同键）重放须带同一枚动态码。 */
+    private final Map<String, String> liveCodes = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private String liveCode(String request, int n) {
+        return liveCodes.computeIfAbsent(request + "#" + n, k -> TicketCodeFixture.dynamic(jdbcTemplate, code(n)));
     }
 
     private String code(int n) {

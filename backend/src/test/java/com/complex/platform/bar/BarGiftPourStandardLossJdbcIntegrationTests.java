@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.ticketing.IssuedEntitlementRecord;
+import com.complex.platform.ticketing.TicketCodeFixture;
 import com.complex.platform.ticketing.TicketOrderRecord;
 import com.complex.platform.ticketing.TicketingRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -220,7 +221,7 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content("""
                                 {"idempotency_key":"gpour-verify-%s","credential_type":"qr","credential_payload":"%s",
                                  "device_id":"%s","point_id":"%s","business_context":{}}
-                                """.formatted(s, code, device, bar)))
+                                """.formatted(s, TicketCodeFixture.dynamic(jdbc, code), device, bar)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("success"))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);

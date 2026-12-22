@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
@@ -87,9 +88,15 @@ public class TicketRewardService {
         if(!existing.isEmpty()){
             jdbc.update("INSERT INTO ticket_reward_uses(verification_id,reward_id) VALUES(?,?)",event.verificationId(),existing.getFirst());return;
         }
-        TicketRewardConfig points=configs.effective("points",u.type(),u.project(),u.at());
-        TicketRewardConfig growth=configs.effective("growth",u.type(),u.project(),u.at());
-        TicketRewardConfig policy=configs.effective("national",null,null,u.at());
+        // 第 853 条（积分 PRD「缺少对应有效规则时该项不计算」）：漏配规则只是不发这份奖励并留痕，不能让客人进不了门。
+        Optional<TicketRewardConfig> pointsRule=configs.effectiveOptional("points",u.type(),u.project(),null,u.at());
+        Optional<TicketRewardConfig> growthRule=configs.effectiveOptional("growth",u.type(),u.project(),null,u.at());
+        Optional<TicketRewardConfig> nationalRule=configs.effectiveOptional("national",null,null,null,u.at());
+        if(pointsRule.isEmpty() || growthRule.isEmpty() || nationalRule.isEmpty()){
+            audit.recordFailure("ticket.reward.blocked","not_applicable","ticket_verification",event.verificationId(),null,null,"TICKET_REWARD_CONFIG_REQUIRED");
+            return;
+        }
+        TicketRewardConfig points=pointsRule.get(),growth=growthRule.get(),policy=nationalRule.get();
         String id="tur_"+UUID.randomUUID().toString().replace("-","");
         int hours=policy.values().waitingHours();
         jdbc.update("""

@@ -1,6 +1,6 @@
 package com.complex.platform.finance.gateway;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 /**
  * 支付渠道端口（端口/适配器模式，用户口径：第三方/支付一律"预留接口 + 能力开关默认关"）。
@@ -15,6 +15,13 @@ package com.complex.platform.finance.gateway;
  *       不调外部，业务回退现有内部/占位结算（人工/内部确认，不阻塞）。</li>
  *   <li>开关开 → {@link ReservedPaymentGateway}：当前无真实厂商=占位实现，返回 {@code NOT_CONFIGURED}
  *       （留接缝，接入真实 SDK 后替换此实现）。</li>
+ * </ul>
+ *
+ * <p>接入真实渠道时必须一并做到（第十八批第 868 条）：
+ * <ul>
+ *   <li>下单、查单、退款的网络调用移到数据库事务之外，每次 3 秒内超时。现在 FinanceService 的 createIntent、gatewayReportsPaid、
+ *       confirmOnlinePaymentIntent 都在事务里调用，渠道一慢就占满数据库连接，核销和收银跟着排队。</li>
+ *   <li>渠道单按 {@link PaymentGatewayRequest#expiresAt()} 设失效时间：结算作业只查 24 小时内创建的付款单，失效更晚的付成了没人查。</li>
  * </ul>
  */
 public interface PaymentGatewayPort {

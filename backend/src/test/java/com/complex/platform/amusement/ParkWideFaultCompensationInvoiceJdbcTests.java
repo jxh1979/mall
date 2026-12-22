@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -26,6 +26,7 @@ import com.complex.platform.ticketing.CompensationFulfillmentPort;
 import com.complex.platform.ticketing.EntitlementTemplateRecord;
 import com.complex.platform.ticketing.InternalSettlementPriceResolver;
 import com.complex.platform.ticketing.IssuedEntitlementRecord;
+import com.complex.platform.ticketing.TicketCodeFixture;
 import com.complex.platform.ticketing.TicketInstanceRecord;
 import com.complex.platform.ticketing.TicketOrderRecord;
 import com.complex.platform.ticketing.TicketTypeEntitlementRecord;
@@ -351,7 +352,8 @@ class ParkWideFaultCompensationInvoiceJdbcTests {
 
     private VerificationResponse verify(String key, String entitlementId) {
         String code = jdbcTemplate.queryForObject("SELECT entitlement_code FROM issued_entitlements WHERE id = ?", String.class, entitlementId);
-        return ticketingService.createVerification(new VerificationRequest(key, "qr", code, deviceCode, "point_cg08b_" + suffix, Map.of()));
+        return ticketingService.createVerification(new VerificationRequest(key, "qr",
+                TicketCodeFixture.dynamic(jdbcTemplate, code, TicketCodeFixture.PROD_SECRET), deviceCode, "point_cg08b_" + suffix, Map.of()));
     }
 
     /** 内部结算价目录生效条目（item_code 稳定，行 id＝价格版本）。 */

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -311,7 +311,7 @@ class BarScanOrderCustomerJdbcIntegrationTests {
         assertThat(f.initiatedFor(intentId).payeeMerchantId()).isEqualTo(merchant);
         assertThat(f.initiatedFor(intentId).fundMode()).isEqualTo("merchant_prepaid");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE direction = 'internal_accounting'"
-                + " AND source_type = 'bar_scan_order' AND source_id = ?", Integer.class, scanOrderId)).isZero();
+                + " AND source_type = 'bar_scan_order' AND source_id = ?", Integer.class, intentId)).isZero();
     }
 
     private String table(String tag, String type, String tableStatus) {

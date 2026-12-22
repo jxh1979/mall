@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -306,6 +306,46 @@ class BarReservationHoldJdbcIntegrationTests {
                 .containsEntry("status", "requested");
         assertThat(jdbc.queryForObject("SELECT status FROM finance_payment_intents WHERE id = ?", String.class, intentId))
                 .isEqualTo("succeeded");
+    }
+
+    /** 第十八批第 868 条：重新发起付定金后旧付款单迟到付成，按付款单号登记原路待退，订台和已付定金不动；重复确认不重复登记。 */
+    @Test
+    void oldDepositIntentPaidAfterDepositPaidIsRefundedByIntent() throws Exception {
+        String reservation = reserve(f.token, "switch-late");
+        String first = CustomerTicketPaymentFixture.read(startDeposit(f.token, reservation).andExpect(status().isOk()),
+                "$.data.payment_intent_id");
+        String second = CustomerTicketPaymentFixture.read(startDeposit(f.token, reservation).andExpect(status().isOk()),
+                "$.data.payment_intent_id");
+        f.markPaid(second);
+        confirmDeposit(f.token, reservation, second).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deposit_status").value("paid"));
+        f.markPaid(first);
+        for (String intent : List.of(first, first, second)) {
+            confirmDeposit(f.token, reservation, intent).andExpect(status().isOk());
+        }
+        assertThat(jdbc.queryForList("SELECT target_id, refund_amount_cent, original_payment_ref FROM finance_refunds"
+                + " WHERE source_type = 'bar_deposit_rejection' AND target_id IN (?, ?, ?)", reservation, first, second))
+                .containsExactly(Map.of("target_id", first, "refund_amount_cent", 20_000L, "original_payment_ref", f.gatewayRef(first)));
+        assertThat(row(reservation)).containsEntry("status", "reserved").containsEntry("deposit_status", "paid")
+                .containsEntry("hold_status", "held");
+    }
+
+    /** 第十八批第 868 条（ENUM:100「客人自助订台支付定金成功……该台位即进入已预留」）：定金还没付时先付成的是旧付款单，就认这笔、占台，不退。 */
+    @Test
+    void oldDepositIntentPaidFirstCountsAsDeposit() throws Exception {
+        String reservation = reserve(f.token, "switch-first");
+        String first = CustomerTicketPaymentFixture.read(startDeposit(f.token, reservation).andExpect(status().isOk()),
+                "$.data.payment_intent_id");
+        startDeposit(f.token, reservation).andExpect(status().isOk());
+        f.markPaid(first);
+        confirmDeposit(f.token, reservation, first).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deposit_status").value("paid"));
+        assertThat(row(reservation)).containsEntry("hold_status", "held");
+        // 之后取消退款按这笔的渠道单号退。
+        assertThat(jdbc.queryForObject("SELECT deposit_intent_id FROM bar_reservations WHERE id = ?", String.class, reservation))
+                .isEqualTo(first);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM finance_refunds WHERE source_type = 'bar_deposit_rejection'"
+                + " AND target_id IN (?, ?)", Integer.class, reservation, first)).isZero();
     }
 
     @Test

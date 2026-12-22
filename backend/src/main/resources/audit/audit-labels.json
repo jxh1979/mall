@@ -2855,6 +2855,7 @@
     "ticket.qr_refresh_config.updated": "改全场统一动态码刷新间隔",
     "ticket.refund_line.list": "查询退票明细行",
     "ticket.refund_line.list_failed": "查询退票明细行失败",
+    "ticket.reward.blocked": "门票奖励规则缺失未发奖励",
     "ticket.reward.config.listed": "查看门票奖励版本",
     "ticket.reward.config.listed.failed": "查看门票奖励版本失败",
     "ticket.reward.config.publish.completed": "公布已批准的门票奖励规则",

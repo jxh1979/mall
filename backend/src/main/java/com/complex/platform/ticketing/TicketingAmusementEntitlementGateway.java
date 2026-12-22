@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.amusement.AmusementEntitlementGateway;
 import com.complex.platform.amusement.AmusementEntitlementView;
@@ -30,21 +30,11 @@ public class TicketingAmusementEntitlementGateway implements AmusementEntitlemen
         if (credentialPayload == null || credentialPayload.isBlank()) {
             return Optional.empty();
         }
-        String payload = credentialPayload.trim();
-        // 动态二维码 token（cred_ 前缀）：先查凭证、校验有效再取权益；其余按权益码直查。
-        if (payload.startsWith("cred_")) {
-            Optional<TicketCredentialRecord> credential = repository.findTicketCredentialByToken(payload);
-            if (credential.isEmpty()) {
-                return Optional.empty();
-            }
-            TicketCredentialRecord cred = credential.get();
-            if (!"active".equals(cred.status()) || cred.expiresAt().isBefore(Instant.now())) {
-                // 凭证过期/失效：等同凭证不可用，交由调用方落 ticket_not_found（不抛出，避免 500）。
-                return Optional.empty();
-            }
-            return repository.findIssuedEntitlementById(cred.entitlementId()).map(this::toView);
-        }
-        return repository.findIssuedEntitlementByCode(payload).map(this::toView);
+        // 凭证过期/失效：等同凭证不可用，交由调用方落 ticket_not_found（不抛出，避免 500）。
+        return repository.findTicketCredentialByToken(TicketCodes.requireDynamic(credentialPayload.trim()))
+                .filter(cred -> "active".equals(cred.status()) && !cred.expiresAt().isBefore(Instant.now()))
+                .flatMap(cred -> repository.findIssuedEntitlementById(cred.entitlementId()))
+                .map(this::toView);
     }
 
     @Override

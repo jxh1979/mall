@@ -3,6 +3,8 @@ package com.complex.platform.ticketing;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -20,6 +22,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class TicketOrderExpiryJob {
+
+    private static final Logger log = LoggerFactory.getLogger(TicketOrderExpiryJob.class);
 
     private final TicketingService service;
     private final Clock clock;
@@ -55,7 +59,15 @@ public class TicketOrderExpiryJob {
         if (!scheduledEnabled) {
             return;
         }
-        service.cancelExpiredUnpaidTicketOrders(Instant.now(clock).minus(Duration.ofMinutes(timeoutMinutes)));
-        service.processExpiredPaidEntitlements(Instant.now(clock));
+        try {
+            service.cancelExpiredUnpaidTicketOrders(Instant.now(clock).minus(Duration.ofMinutes(timeoutMinutes)));
+        } catch (RuntimeException failure) {
+            log.warn("expired unpaid ticket orders not processed this round", failure);
+        }
+        try {
+            service.processExpiredPaidEntitlements(Instant.now(clock));
+        } catch (RuntimeException failure) {
+            log.warn("expired ticket entitlements not processed this round", failure);
+        }
     }
 }

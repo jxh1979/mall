@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -134,7 +134,7 @@ class AmusementEntitlementProjectBindingJdbcIntegrationTests {
     /** 员工端门票核销屏实发形状（蛇形键、credential_type=qr）走真实入口与授权链。 */
     private ResultActions http(String code, String request, String device, String point) throws Exception {
         String body = JSON.writeValueAsString(Map.of("idempotency_key", "c399_" + request + "_" + code, "credential_type", "qr",
-                "credential_payload", code, "device_id", device, "point_id", point,
+                "credential_payload", TicketCodeFixture.dynamic(jdbc, code), "device_id", device, "point_id", point,
                 "business_context", Map.of("scenario", "ticket_checkin", "staff_id", "gate")));
         return mockMvc.perform(post("/api/v1/ticketing/verifications").with(r -> {
                     r.addHeader("X-Terminal-Type", "web");
