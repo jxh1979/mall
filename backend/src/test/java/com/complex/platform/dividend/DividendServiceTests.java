@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -343,6 +343,11 @@ class DividendServiceTests {
 
         @Override
         public List<String> listMonthsWithoutApprovedTax(String merchantId, List<String> months) {
+            return List.of();
+        }
+
+        @Override
+        public List<String> listMonthsWithUnattachedContractFees(String merchantId, List<String> months) {
             return List.of();
         }
 

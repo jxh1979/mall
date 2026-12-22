@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -91,10 +91,6 @@ public class InternalPayDayService {
     public record RuleRequest(String idempotencyKey, String kind, String route, Integer firstPayDay, Integer secondPayDay,
                               Integer thirdPayDay, Integer statementDay, Integer paySlot, LocalDate effectiveFrom, String reason,
                               String projectId, Integer minStatementDay, Integer maxStatementDay) {
-        public RuleRequest(String key, String kind, String route, Integer day1, Integer day2, Integer day3,
-                           Integer statementDay, Integer paySlot, LocalDate from, String reason) {
-            this(key, kind, route, day1, day2, day3, statementDay, paySlot, from, reason, null, null, null);
-        }
     }
 
     public record DecisionRequest(String idempotencyKey, String decision) {

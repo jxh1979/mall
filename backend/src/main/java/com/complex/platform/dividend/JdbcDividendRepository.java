@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -1009,6 +1009,19 @@ class JdbcDividendRepository implements DividendRepository {
                         + " AND d.period_start_month <= mon.ym AND d.period_end_month >= mon.ym AND d.business_entity_id = :business_entity_id)"
                         + " ORDER BY mon.ym",
                 new MapSqlParameterSource().addValue("business_entity_id", merchantEntityId(merchantId)).addValue("months", months), String.class);
+    }
+
+    @Override
+    public List<String> listMonthsWithUnattachedContractFees(String merchantId, List<String> months) {
+        return jdbcTemplate.queryForList("""
+                SELECT DISTINCT p.period FROM contract_fee_plans p
+                  LEFT JOIN merchant_expense_entries e ON e.merchant_id = p.merchant_id AND e.period = p.period AND e.source_ref = p.ar_ap_item_id
+                 WHERE p.merchant_id = :merchant_id AND p.period IN (:months) AND p.fee_type IN ('rent', 'property_fee')
+                   AND CASE WHEN p.voided_at IS NULL THEN e.id IS NULL
+                            ELSE e.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM merchant_expense_entries r
+                                                                   WHERE r.source_ref IN ('arap_void_' || p.id, e.id)) END
+                 ORDER BY p.period
+                """, new MapSqlParameterSource().addValue("merchant_id", merchantId).addValue("months", months), String.class);
     }
 
     // ── V616 211-R1 整期暂不分红／暂缓分红登记 ──────────────────────

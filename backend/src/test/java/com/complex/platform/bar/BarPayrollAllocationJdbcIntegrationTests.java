@@ -1,16 +1,20 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import com.complex.platform.access.*;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
+import com.complex.platform.settlement.InternalPayDayService;
 import com.complex.platform.support.StaffRequestFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.time.*;
@@ -25,6 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -223,6 +228,35 @@ class BarPayrollAllocationJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_type='bar_payroll_transfer' AND counterparty_id=?",Integer.class,company)).isZero();
         close();
         assertThat(transferItems()).hasSize(1);
+    }
+    /** 同一场次再结一张同样的账单。 */
+    private void anotherBill() {
+        String s=id(),bill2="bpb2_"+s,order2="bpo2_"+s;
+        jdbc.update("INSERT INTO bar_orders(id,bar_id,merchant_id,table_id,order_source,status,total_amount_cent,currency,created_at,updated_at)"
+            +" SELECT ?,o.bar_id,o.merchant_id,o.table_id,o.order_source,o.status,o.total_amount_cent,o.currency,o.created_at,o.updated_at"
+            +" FROM bar_orders o JOIN bar_bills b ON b.order_id=o.id WHERE b.id=?",order2,bill);
+        jdbc.update("INSERT INTO bar_bills(id,bill_no,order_id,bar_id,merchant_id,table_id,subtotal_amount_cent,discount_amount_cent,deposit_deduct_amount_cent,payable_amount_cent,paid_amount_cent,currency,payment_status,settlement_status,tip_amount_cent,created_at,updated_at)"
+            +" SELECT ?,?,?,bar_id,merchant_id,table_id,subtotal_amount_cent,discount_amount_cent,deposit_deduct_amount_cent,payable_amount_cent,paid_amount_cent,currency,payment_status,settlement_status,tip_amount_cent,created_at,updated_at FROM bar_bills WHERE id=?",
+            bill2,"B2"+s,order2,bill);
+        jdbc.update("INSERT INTO bar_bill_settlements(id,bill_id,settle_channel,settlement_amount_cent,merchant_id,settled_at) SELECT ?,?,settle_channel,settlement_amount_cent,merchant_id,settled_at FROM bar_bill_settlements WHERE bill_id=?",
+            "pay2_"+s,bill2,bill);
+        jdbc.update("INSERT INTO bar_payroll_bill_components(id,source_bill_id,session_id,source_table_id,project_id,merchant_id,business_date,component_type,amount_cent,original_base_cent,source_event_id,source_snapshot,collection_bill_id)"
+            +" SELECT ?,?,session_id,source_table_id,project_id,merchant_id,business_date,component_type,amount_cent,original_base_cent,?,source_snapshot,? FROM bar_payroll_bill_components WHERE source_bill_id=?",
+            "c2_"+s,bill2,"event2_"+s,bill2,bill);
+        jdbc.update("INSERT INTO bar_payroll_collection_links(source_bill_id,collection_bill_id) VALUES(?,?)",bill2,bill2);
+    }
+    /** 第 804 条。同一次月结的账期、综合体和时刻都相同，付款时点只算一次，不随人数和账单张数增长。 */
+    @Test void oneCloseResolvesThePayDayOnceForAllStaff() {
+        String payerB=crossEntityPayerForFirst();
+        jdbc.update("UPDATE staff_profiles SET company_id=? WHERE user_id=?",payerB,second);
+        jdbc.update("UPDATE bar_service_responsibilities SET payer_company_id=? WHERE session_id=? AND user_id=?",payerB,session,second);
+        anotherBill();
+        var real=(InternalPayDayService)ReflectionTestUtils.getField(allocations,"internalPayDays");
+        var counted=mock(InternalPayDayService.class,org.mockito.AdditionalAnswers.delegatesTo(real));
+        ReflectionTestUtils.setField(allocations,"internalPayDays",counted);
+        try {close();} finally {ReflectionTestUtils.setField(allocations,"internalPayDays",real);}
+        assertThat(transferItems()).hasSize(4).allSatisfy(this::assertTransferSchedule);
+        verify(counted,times(1)).schedule(eq("bar_payroll_transfer"),eq(project),any(),any());
     }
     @Test void crossEntityRefundDeltaCreatesSeparateReceivableWithoutNetting() {
         String payerB=crossEntityPayerForFirst();

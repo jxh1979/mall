@@ -1,9 +1,12 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
 import com.complex.platform.support.WebLoginFixture;
@@ -96,6 +99,7 @@ class BarCommissionSnapshotProdHttpTests {
                     + "is_sales_position,created_at,updated_at) VALUES(?,?,?,?,'在岗员工',?,'approved','active','employed',?,now(),now())",
                     "prof_" + id,project,merchant,id,project,id.equals(sales));
         }
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbc);
         Instant now = Instant.now();
         bars.saveProduct(new BarProductRecord(product,merchant,merchant,"测试饮料","beer",3800L,"CNY",null,null,false,"active",
                 now,now,null,null,null,false,null,null,null));
@@ -171,6 +175,58 @@ class BarCommissionSnapshotProdHttpTests {
         assertThat(send("bills/" + bill + "/commissions/calculate",Map.of()).path("commission_amount_cent").asLong()).isEqualTo(1142L);
         assertThat(jdbc.queryForList("SELECT amount_cent FROM ar_ap_items WHERE source_type='dispatch_commission_transfer' "
                 + "AND direction='receivable' AND merchant_id=? AND counterparty_id=?", Long.class,merchant,"company_"+seq)).containsExactly(173L);
+        // 第 803 条。追收同样按本次挂账重新排期，财务能查执行状态，但不能当应付改期。
+        String item = scheduledDifference("receivable", month);
+        var finance = new WebLoginFixture(mockMvc, jdbc).staff("fin_lock_"+seq,"staff",project,null,"finance.ar_ap.view","finance.payment.register");
+        mockMvc.perform(get("/api/v1/finance/internal-payables/"+item).with(finance)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.execution_status").value("pending"))
+                .andExpect(jsonPath("$.data.configured_pay_days").doesNotExist());
+        changePayDay(finance, item, java.time.LocalDate.now(com.complex.platform.common.LocalZone.ID).plusMonths(2).withDayOfMonth(15))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("INTERNAL_PAYABLE_REQUIRED"));
+    }
+
+    /** 第 803 条。月结拨付后反结并入漏结的账单，多出的提成按本次挂账排付款日，不沿用原月结已过的日期，财务可改期。 */
+    @Test
+    void reopenedBillWithMoreCommissionSchedulesThePayableDifferenceFromItsOwnPosting() throws Exception {
+        open();
+        String bill = send("orders/" + order() + "/bill",Map.of()).path("id").asText();
+        send("bills/" + bill + "/settle", Map.of("payment_id", "first_" + seq, "payment_channel", "cash", "settlement_amount_cent", 7600));
+        send("bills/" + bill + "/commissions/calculate", Map.of());
+        jdbc.update("INSERT INTO staff_dispatch_records(id,user_id,company_id,merchant_id,project_id,start_date) "
+                + "VALUES(?,?,?,?,?,DATE '2020-01-01')","dispatch_"+seq,sales,"company_"+seq,merchant,project);
+        String month = java.time.YearMonth.from(days.barBillBusinessDate(bill)).toString();
+        jdbc.update("INSERT INTO bar_commission_settlements(id,month,merchant_id,company_id,project_id,amount_cent,calculation_count,"
+                + "staff_count,due_date,created_at) VALUES(?,?,?,?,?,1315,1,1,DATE '2020-01-05',clock_timestamp())",
+                "paid_"+seq,month,merchant,"company_"+seq,project);
+        approved(bill,"reopen","bar.bill_reopen",Map.of("reason","漏结一张账单"));
+        String missed = send("orders/" + order() + "/bill",Map.of()).path("id").asText();
+        send("bills/" + bill + "/merge", Map.of("merged_bill_id", missed, "reason", "一并付款"));
+        send("bills/" + bill + "/settle",Map.of("payment_id","second_"+seq,"payment_channel","cash","settlement_amount_cent",15200));
+
+        String item = scheduledDifference("payable", month);
+        assertThat(jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE id=?", Long.class, item)).isEqualTo(2630 - 1315);
+        var finance = new WebLoginFixture(mockMvc, jdbc).staff("fin_lock_"+seq,"staff",project,null,"finance.ar_ap.view","finance.payment.register");
+        java.time.LocalDate chosen = java.time.LocalDate.now(com.complex.platform.common.LocalZone.ID).plusMonths(2).withDayOfMonth(15);
+        changePayDay(finance, item, chosen).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.designated_pay_day").value(chosen.toString()));
+    }
+
+    /** 差额行按原账期、本综合体、人员所属主体排了付款日，且到期日就是排期算出的日期。 */
+    private String scheduledDifference(String direction, String month) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT i.id, i.due_date = s.scheduled_due_date AND i.due_date > CURRENT_DATE AS rescheduled
+                  FROM ar_ap_items i JOIN internal_payable_schedules s ON s.ar_ap_item_id=i.id
+                 WHERE i.source_type='dispatch_commission_transfer' AND i.direction=? AND i.merchant_id=? AND s.route=i.source_type
+                   AND s.project_id=? AND s.counterparty_id=? AND s.billing_period_start=?
+                """, direction, merchant, project, "company_"+seq, java.sql.Date.valueOf(month + "-01"));
+        assertThat(rows).extracting(row -> row.get("rescheduled")).containsExactly(true);
+        return (String) rows.getFirst().get("id");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions changePayDay(RequestPostProcessor finance, String item,
+            java.time.LocalDate day) throws Exception {
+        return mockMvc.perform(post("/api/v1/finance/internal-payables/"+item+"/pay-day").with(finance).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("idempotency_key","pay_day_"+seq,"designated_pay_day",day.toString()))));
     }
 
     @Autowired private com.complex.platform.common.BusinessDayResolver days;

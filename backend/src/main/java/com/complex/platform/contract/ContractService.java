@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.38
+// 文件版本：V0.39
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -1556,10 +1556,8 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (!billableForPeriod(c, period)) {
             throw ApiException.conflict("CONTRACT_NOT_EFFECTIVE", "只有生效中的合同才能生成租金账单（已到期合同可出到期日所在月及以前的账期）");
         }
-        if (feePlans != null) {
-            var issued = feePlans.issuePeriod(c.id(), period, true);
-            if (!issued.isEmpty()) return issued.getFirst();
-        }
+        var issued = feePlans.issuePeriod(c.id(), period, true);
+        if (!issued.isEmpty()) return issued.getFirst();
         if (rentBillExistsInChain(c, period, "rent")) {
             throw ApiException.conflict("CONTRACT_RENT_ALREADY_BILLED", "该账期的租金已生成账单：" + period);
         }
@@ -1596,8 +1594,7 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (!billableForPeriod(c, period)) {
             throw ApiException.conflict("CONTRACT_NOT_EFFECTIVE", "只有生效中的合同才能生成账单（已到期合同可出到期日所在月及以前的账期）");
         }
-        List<ContractRentBillRecord> bills = new ArrayList<>();
-        if (feePlans != null) bills.addAll(feePlans.issuePeriod(c.id(), period, false));
+        List<ContractRentBillRecord> bills = new ArrayList<>(feePlans.issuePeriod(c.id(), period, false));
         bills.addAll(billPeriodFees(c, period, actual.idempotencyKey(), true, false));
         return bills;
     }
@@ -1643,9 +1640,7 @@ public class ContractService implements com.complex.platform.finance.Termination
         ContractRentBillRecord candidate = new ContractRentBillRecord(
                 "crb_" + UUID.randomUUID(), c.id(), c.merchantId(), c.projectId(), period, feeType, amountCent,
                 "arap_" + feeType + "_" + UUID.randomUUID(), Instant.now(), turnoverRuleId);
-        ContractRentBillRecord bill = feePlans == null
-                ? repository.insertRentBill(candidate, YearMonth.parse(period).atDay(1))
-                : feePlans.create(candidate, onlyPlan);
+        ContractRentBillRecord bill = feePlans.create(candidate, onlyPlan);
         if (bill.arApItemId() == null) event = "contract.fee_planned";
         auditEventService.recordSuccess(event, "finance.ar_ap.manage", "contract_rent_bill",
                 bill.id(), null, idemKey, Map.of("period", period, "fee_type", feeType, "amount_cent", amountCent));
@@ -1675,8 +1670,7 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (turnover.calc() != null) {
             boolean billedByMinimum = turnover.calc().ruleMinApplied()
                     || ("higher_of".equals(mode) && turnover.amountCent() < baseRent);
-            turnoverRentPort.postTurnoverRentLedger(c.merchantId(), c.projectId(), period, turnover.calc(), billedByMinimum,
-                    null);
+            turnoverRentPort.postTurnoverRentLedger(c.merchantId(), c.projectId(), period, turnover.calc(), billedByMinimum);
         }
         return new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(turnover.ruleId(), amount);
     }
@@ -2284,7 +2278,7 @@ public class ContractService implements com.complex.platform.finance.Termination
         long[] posted = postTerminationLedger(contract, settlement.id(), items, result, through, depositRefundDue(contract, now, now));
         annotateThroughMonth(items, through);
         ContractSettlementRecord settled = repository.saveSettlement(settlement.withStatus(postedStatus(posted[0], result), items, now));
-        finalizeContractAfterSettlement(contract, trigger, now);
+        finalizeContractAfterSettlement(contract, trigger, through, now);
         auditEventService.recordSuccess("contract.settlement_completed", "governance.supervisor_review.approve",
                 "contract_settlement", settlement.id(), null, reviewId,
                 Map.of("trigger", trigger, "deposit_refund_cent", posted[0], "penalty_cent", posted[1],
@@ -2408,7 +2402,7 @@ public class ContractService implements com.complex.platform.finance.Termination
         long[] posted = postTerminationLedger(contract, settlementId, items, result, through, depositRefundDue(contract, approvedAt, now));
         annotateThroughMonth(items, through);
         repository.saveSettlement(live.withStatus(postedStatus(posted[0], result), items, now));
-        finalizeContractAfterSettlement(contract, trigger, now);
+        finalizeContractAfterSettlement(contract, trigger, through, now);
         // I1c 审计只记实际落账金额（端口未落账则为 0）+ 落账标志，杜绝"已结算 X 元"而台账无痕的误导。
         auditEventService.recordSuccess("contract.termination_settled", "contract.change.manage",
                 "contract_settlement", settlementId, null, change.id(),
@@ -2548,7 +2542,10 @@ public class ContractService implements com.complex.platform.finance.Termination
         }
     }
 
-    private void finalizeContractAfterSettlement(ContractRecord contract, String trigger, Instant now) {
+    private void finalizeContractAfterSettlement(ContractRecord contract, String trigger, YearMonth through, Instant now) {
+        // 换约时车位月租的计划仍留在原合同上，须按整条变更链作废；押金只抵到截止月，故放在落账之后。
+        feePlans.notifyReversed(contract, repository.voidUnpaidRentBills(repository.contractChainIds(contract), through.plusMonths(1).toString(),
+                List.of("rent", "property_fee", "parking_monthly"), "退租或到期结算办结，" + through + " 之后不再计费"), now);
         String status = "expiry".equals(trigger) ? "expired" : "terminated";
         repository.saveContract(new ContractRecord(contract.id(), contract.merchantId(), contract.contractSubjectId(),
                 contract.operationSubjectId(), contract.settlementSubjectId(), contract.effectiveDate(),

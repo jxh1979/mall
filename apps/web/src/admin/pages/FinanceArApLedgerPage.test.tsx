@@ -1,4 +1,4 @@
-// 文件版本：V0.21
+// 文件版本：V0.22
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -513,13 +513,19 @@ describe("FinanceArApLedgerPage 更换收款账户后重付", () => {
     { id: "ipac-2", failed_attempt_id: "ippa-1", new_account_ref: "工商银行 6222****0002", reason: "原账户被冻结", approved_at: "2026-11-17T02:00:00Z" },
   ];
 
-  function stubLedger(used: string[] = []) {
+  // superseded：页面开着时收款方又批了 ipac-2，按旧的 ipac-1 登记会被拒。
+  function stubLedger(used: string[] = [], superseded = false) {
     const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       let data: unknown = {};
       if (init?.method === "POST") {
         posts.push({ url, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+        if (superseded) {
+          superseded = false;
+          return new Response(JSON.stringify({ success: false, code: "STATE_CONFLICT", detail_code: "ACCOUNT_CHANGE_SUPERSEDED",
+            message: "已有更新的换账户审批，请用最近一张或原收款账户" }), { status: 409, headers: { "content-type": "application/json" } });
+        }
         data = { id: "ippa-2", status: "initiated" };
       } else if (url.includes("/api/v1/finance/ar-ap-items?")) {
         data = { items: [{ id: "ap-td", item_no: "ARAP-TD-1", direction: "payable", source_type: "ticket_distribution", status: "pending_payment",
@@ -528,20 +534,22 @@ describe("FinanceArApLedgerPage 更换收款账户后重付", () => {
         data = { ar_ap_item_id: "ap-td", direction: "payable", source_type: "ticket_distribution", amount_cent: 5000, unpaid_amount_cent: 5000,
           visible_at: "2026-11-01T00:00:00Z", objection_deadline: "2026-11-13", designated_pay_day: "2026-11-25", due_date: "2026-11-25",
           execution_status: "failed_pending", in_transit: false, failure_reason: "收款账户被冻结", expected_repay_date: "2026-12-05",
-          attempts: [...used.map((id, i) => ({ id: "prior-" + i, status: "failed", account_change_id: id })), { id: "ippa-1", attempt_no: 1, amount_cent: 5000, status: "failed" }], postponements: [], account_changes: CHANGES };
+          attempts: [...used.map((id, i) => ({ id: "prior-" + i, status: "failed", account_change_id: id })), { id: "ippa-1", attempt_no: 1, amount_cent: 5000, status: "failed" }], postponements: [], account_changes: superseded ? CHANGES.slice(0, 1) : CHANGES };
       }
       return new Response(JSON.stringify({ success: true, code: "OK", data }));
     }));
     return posts;
   }
 
-  it("付款失败也不能复用已用过的换账户审批，默认选中仍可用的一笔", async () => {
-    stubLedger(["ipac-2"]);
+  // 第 802 条。先批 ipac-1、后批 ipac-2，后批的付过又失败，先批的也不再提供。
+  it("最近一张换账户审批用过后回到原收款账户，不再提供更早的审批", async () => {
+    const posts = stubLedger(["ipac-2"]);
     renderPage(new AdminApi("test"));
-    await waitFor(() => expect(screen.queryByTestId("internal-payable-account")).not.toBeNull());
-    const accounts = screen.getByTestId("internal-payable-account") as HTMLSelectElement;
-    expect(accounts.value).toBe("ipac-1");
-    expect(accounts.textContent).not.toContain("6222****0002");
+    await waitFor(() => expect((screen.queryByTestId("internal-payable-initiate") as HTMLButtonElement | null)?.disabled).toBe(false));
+    expect(screen.getByTestId("internal-payable-panel").textContent).not.toContain("6222****0001");
+    fireEvent.click(screen.getByTestId("internal-payable-initiate"));
+    await waitFor(() => expect(posts.some((p) => p.url.endsWith("/payment-attempts"))).toBe(true));
+    expect(posts.find((p) => p.url.endsWith("/payment-attempts"))!.body).not.toHaveProperty("account_change_id");
   });
 
   it("审批全部用过后只走原路重付", async () => {
@@ -560,10 +568,23 @@ describe("FinanceArApLedgerPage 更换收款账户后重付", () => {
     await waitFor(() => expect(screen.queryByTestId("internal-payable-account")).not.toBeNull());
     expect((screen.getByTestId("internal-payable-account") as HTMLSelectElement).value).toBe("ipac-2");
     expect(screen.getByTestId("internal-payable-account").textContent).toContain("新账户 工商银行 6222****0002（2026年11月17日 审批，原账户被冻结）");
+    expect(screen.getByTestId("internal-payable-account").textContent).not.toContain("6222****0001");
     expect(screen.getByTestId("internal-payable-account").textContent).toContain("原收款账户（原路重付）");
     await waitFor(() => expect((screen.getByTestId("internal-payable-initiate") as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByTestId("internal-payable-initiate"));
     await waitFor(() => expect(posts.find((p) => p.url.endsWith("/internal-payables/ap-td/payment-attempts"))?.body.account_change_id).toBe("ipac-2"));
+  });
+
+  it("引用旧审批被拒后提示仍在，下拉换成最近批准的一张，流水号不丢", async () => {
+    stubLedger([], true);
+    renderPage(new AdminApi("test"));
+    await waitFor(() => expect((screen.queryByTestId("internal-payable-account") as HTMLSelectElement | null)?.value).toBe("ipac-1"));
+    fireEvent.change(screen.getByTestId("internal-payable-bank-ref"), { target: { value: "88001" } });
+    fireEvent.click(screen.getByTestId("internal-payable-initiate"));
+    await waitFor(() => expect(screen.queryByTestId("internal-payable-error")?.textContent ?? "").toContain("请用最近一张或原收款账户"));
+    await waitFor(() => expect((screen.getByTestId("internal-payable-account") as HTMLSelectElement).value).toBe("ipac-2"));
+    expect(screen.getByTestId("internal-payable-error").textContent).toContain("请用最近一张或原收款账户");
+    expect((screen.getByTestId("internal-payable-bank-ref") as HTMLInputElement).value).toBe("88001");
   });
 
   it("改选原收款账户（原路重付），请求不带换账户单", async () => {

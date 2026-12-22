@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.LocalZone;
 import java.time.Clock;
@@ -55,12 +55,10 @@ public class ContractExpiryJob {
 
     public int runOnce(LocalDate asOf) {
         int expired = service.generateExpiredTransitions(asOf);
-        if (feePlans != null) {
-            var at = asOf.equals(LocalDate.now(clock.withZone(LocalZone.ID)))
-                    ? clock.instant() : asOf.atStartOfDay(LocalZone.ID).toInstant();
-            feePlans.issueDue(at);
-            feePostings.issueDue(at);
-        }
+        var at = asOf.equals(LocalDate.now(clock.withZone(LocalZone.ID)))
+                ? clock.instant() : asOf.atStartOfDay(LocalZone.ID).toInstant();
+        feePlans.issueDue(at);
+        feePostings.issueDue(at);
         return expired;
     }
 }

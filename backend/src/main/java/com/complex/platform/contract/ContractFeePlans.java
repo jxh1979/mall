@@ -1,12 +1,14 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.FinanceRepository;
+import com.complex.platform.finance.FinanceService;
+import com.complex.platform.merchantbilling.MerchantAmountChangeNotifier;
 import com.complex.platform.settlement.InternalPayDayService;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -14,6 +16,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -30,15 +33,18 @@ public class ContractFeePlans {
     private final FinanceRepository finance;
     private final InternalPayDayService payDays;
     private final AuditEventService audit;
+    private final MerchantAmountChangeNotifier notifier;
     private final TransactionTemplate tx;
 
     public ContractFeePlans(JdbcTemplate jdbc, ContractRepository contracts, FinanceRepository finance,
-                            InternalPayDayService payDays, AuditEventService audit, PlatformTransactionManager manager) {
+                            InternalPayDayService payDays, AuditEventService audit, MerchantAmountChangeNotifier notifier,
+                            PlatformTransactionManager manager) {
         this.jdbc = jdbc;
         this.contracts = contracts;
         this.finance = finance;
         this.payDays = payDays;
         this.audit = audit;
+        this.notifier = notifier;
         this.tx = new TransactionTemplate(manager);
     }
 
@@ -115,9 +121,23 @@ public class ContractFeePlans {
         return posted;
     }
 
+    /** 已出账的费用被退租终审红冲，合成一条调整短信告诉商户不用付了（BSM:1598）。只作废计划的没有冲正行，不发。 */
+    void notifyReversed(ContractRecord contract, List<String> voidedBills, Instant now) {
+        record Reversed(String month, String fee, long cent) {}
+        var reversed = jdbc.query("SELECT accounting_period,source_type,-amount_cent FROM ar_ap_items WHERE id=ANY(?)"
+                        + " ORDER BY accounting_period,source_type DESC",
+                (r,n) -> new Reversed(r.getString(1), FinanceService.sourceTypeLabel(r.getString(2)), r.getLong(3)),
+                (Object) voidedBills.stream().map("arap_void_"::concat).toArray(String[]::new));
+        if (reversed.isEmpty()) return;
+        notifier.notifyAfterCommit(contract.merchantId(), "adjustment", reversed.stream().mapToLong(Reversed::cent).sum(),
+                "退租结算办结，冲回 " + reversed.stream().map(Reversed::month).distinct().collect(Collectors.joining("、")) + " "
+                        + reversed.stream().map(Reversed::fee).distinct().collect(Collectors.joining("、")) + "，不用再付",
+                null, now.atZone(LocalZone.ID).toLocalDate(), contract.projectId(), "contract-exit:" + contract.id());
+    }
+
     private ContractRentBillRecord post(ContractRentBillRecord bill, boolean turnover) {
         var schedule = payDays.merchantFeeSchedule(turnover, bill.projectId(), YearMonth.parse(bill.period()).atDay(1), bill.createdAt());
-        ContractRentBillRecord posted = contracts.insertScheduledRentBill(bill, schedule.dueDate());
+        ContractRentBillRecord posted = contracts.insertRentBill(bill, schedule.dueDate());
         payDays.record(finance.findArApItemById(posted.arApItemId()).orElseThrow(), schedule, bill.projectId());
         return posted;
     }

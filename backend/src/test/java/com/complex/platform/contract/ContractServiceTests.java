@@ -1,12 +1,13 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.31
+// 文件版本：V0.32
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -51,6 +52,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * 合同域 unit 测试（V162 重建；HP-C01 起审批走统一审批模型）：提交/变更按三类模板开复核单（指定主线最终审批人＋平行部门线），
@@ -94,10 +96,18 @@ class ContractServiceTests {
         });
         terminationPort = new RecordingTerminationPort();
         terminationPort.ledger = repo;
-        service = new ContractService(repo, audit, authz, null, null, null, null, terminationPort, null, reviews,
+        service = withPlans(new ContractService(repo, audit, authz, null, null, null, null, terminationPort, null, reviews,
                 new com.complex.platform.common.idempotency.IdempotencyService(
                         new com.complex.platform.support.InMemoryIdempotencyRepository(),
-                        new com.fasterxml.jackson.databind.ObjectMapper()));
+                        new com.fasterxml.jackson.databind.ObjectMapper())));
+    }
+
+    /** 本类只看排了哪些月份、费目与金额：计划直接落进内存仓。真实排期与逐月出账见 ContractFeePlans 的真库用例。 */
+    private ContractService withPlans(ContractService target) {
+        ContractFeePlans plans = mock(ContractFeePlans.class);
+        when(plans.create(any(), anyBoolean())).thenAnswer(call -> repo.insertRentBill(call.getArgument(0), null));
+        ReflectionTestUtils.setField(target, "feePlans", plans);
+        return target;
     }
 
     /**
@@ -421,8 +431,8 @@ class ContractServiceTests {
     @Test
     void activateNotifiesEffectiveLeadPortWhileDraftSubmitAndRejectDoNot() {
         List<String> notified = new ArrayList<>();
-        ContractService wired = new ContractService(repo, mock(AuditEventService.class), authz,
-                (contractId, idempotencyKey) -> notified.add(contractId + "|" + idempotencyKey), reviews);
+        ContractService wired = withPlans(new ContractService(repo, mock(AuditEventService.class), authz,
+                (contractId, idempotencyKey) -> notified.add(contractId + "|" + idempotencyKey), reviews));
         ContractRecord c = wired.createDraft(new ContractDraftRequest("k_cg01", "mch_1", "subj_1", null, "subj_1",
                 LocalDate.parse("2026-07-01"), LocalDate.parse("2027-06-30"), Map.of("baseRentCent", 100000),
                 "fixed_ratio", "none", null, Map.of("breach", "2x"),
@@ -1746,7 +1756,7 @@ class ContractServiceTests {
     }
 
     private ContractService perSqmService(PlatformRepository platform) {
-        return new ContractService(repo, audit, authz, null, platform, null, null, terminationPort, null, reviews);
+        return withPlans(new ContractService(repo, audit, authz, null, platform, null, null, terminationPort, null, reviews));
     }
 
     /**
@@ -2186,7 +2196,7 @@ class ContractServiceTests {
         com.complex.platform.finance.FinanceService turnover = mock(com.complex.platform.finance.FinanceService.class);
         when(turnover.computePeriodTurnoverRentSnapshot(any(), any(), any()))
                 .thenReturn(new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(null, 0L));
-        ContractService svc = new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews);
+        ContractService svc = withPlans(new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews));
         YearMonth now = YearMonth.now(LocalZone.ID);
         ContractRecord parent = activatedSixMonthsAgo(svc, "k_rbt", Map.of("rentBillingMode", "turnover_only", "propertyFeeCent", 20000),
                 500000L, "sp_tov");
@@ -2224,7 +2234,7 @@ class ContractServiceTests {
             }
             return new com.complex.platform.finance.FinanceService.PeriodTurnoverRent("trr_parent", 0L);
         });
-        ContractService svc = new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews);
+        ContractService svc = withPlans(new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews));
         YearMonth now = YearMonth.now(LocalZone.ID);
         ContractRecord parent = activatedSixMonthsAgo(svc, "k_rbh",
                 Map.of("rentBillingMode", "higher_of", "baseRentCent", 100000, "propertyFeeCent", 20000), null, "sp_hof");
@@ -2259,7 +2269,7 @@ class ContractServiceTests {
         com.complex.platform.finance.FinanceService turnover = mock(com.complex.platform.finance.FinanceService.class);
         when(turnover.computePeriodTurnoverRentSnapshot(any(), any(), any()))
                 .thenReturn(new com.complex.platform.finance.FinanceService.PeriodTurnoverRent("trr_hof", 0L));
-        ContractService svc = new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews);
+        ContractService svc = withPlans(new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews));
         YearMonth now = YearMonth.now(LocalZone.ID);
         Map<String, Object> terms = Map.of("rentBillingMode", "higher_of", "baseRentCent", 100000);
 
@@ -2367,7 +2377,7 @@ class ContractServiceTests {
         com.complex.platform.finance.FinanceService turnover = mock(com.complex.platform.finance.FinanceService.class);
         when(turnover.computePeriodTurnoverRentSnapshot(any(), any(), any()))
                 .thenReturn(new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(null, 0L));
-        ContractService svc = new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews);
+        ContractService svc = withPlans(new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews));
         YearMonth now = YearMonth.now(LocalZone.ID);
         ContractRecord c = activatedSixMonthsAgo(svc, "k_rct", Map.of("rentBillingMode", "turnover_only", "propertyFeeCent", 20000),
                 500000L, "sp_rct");
@@ -2416,7 +2426,7 @@ class ContractServiceTests {
         com.complex.platform.finance.FinanceService turnover = mock(com.complex.platform.finance.FinanceService.class);
         when(turnover.computePeriodTurnoverRentSnapshot(any(), any(), any()))
                 .thenReturn(new com.complex.platform.finance.FinanceService.PeriodTurnoverRent(null, 0L));
-        ContractService svc = new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews);
+        ContractService svc = withPlans(new ContractService(repo, audit, authz, null, null, null, turnover, terminationPort, null, reviews));
         Map<String, Object> terms = Map.of("rentBillingMode", "turnover_only");
         for (Long bad : new Long[]{0L, -100L, null}) {
             assertThatThrownBy(() -> svc.createDraft(new ContractDraftRequest("k_tov_bad_" + bad, "mch_tov", "subj_1", null, "subj_1",

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -12,14 +12,17 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.contract.dto.ContractRentBillRequest;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.FinanceService;
+import com.complex.platform.finance.MerchantFeeScheduleFixture;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = {
@@ -33,6 +36,12 @@ class ContractHistoricalRentIntegrationTests {
     @Autowired private JdbcContractRepository repository;
     @Autowired private FinanceService financeService;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ContractFeePlans feePlans;
+
+    @BeforeEach
+    void paySchedule() {
+        MerchantFeeScheduleFixture.seed(jdbc, "proj_1");
+    }
 
     @Test
     void rentBillLocksHistoricalRuleAndRepeatingPeriodDoesNotRecalculateOriginalBill() {
@@ -105,13 +114,18 @@ class ContractHistoricalRentIntegrationTests {
                 new ContractRentBillRequest("fixed_rule_bill", "2026-08"));
 
         assertThat(bill.amountCent()).isEqualTo(5000);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items a JOIN internal_payable_schedules s ON s.ar_ap_item_id = a.id"
+                + " WHERE a.id = ? AND a.due_date = s.scheduled_due_date AND s.route = 'merchant_fee'", Integer.class, bill.arApItemId()))
+                .as("到期日按项目已批排期").isEqualTo(1);
     }
 
     private ContractService service() {
         AuthorizationService authz = mock(AuthorizationService.class);
         org.mockito.Mockito.when(authz.isPlatformAdmin(org.mockito.ArgumentMatchers.any())).thenReturn(true);   // 82b-R3：按平台管理员出账
-        return new ContractService(repository, mock(AuditEventService.class), authz,
+        ContractService service = new ContractService(repository, mock(AuditEventService.class), authz,
                 null, null, null, financeService, null, null);
+        ReflectionTestUtils.setField(service, "feePlans", feePlans);
+        return service;
     }
 
     private void contract(String mode) {

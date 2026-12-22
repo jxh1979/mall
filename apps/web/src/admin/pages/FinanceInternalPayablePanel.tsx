@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { ApiError } from "../../shared/apiError";
 import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
@@ -44,7 +44,7 @@ export function FinanceInternalPayablePanel({ api, effectivePermissions, setActi
   const [bankRef, setBankRef] = React.useState("");
   const [month, setMonth] = React.useState("");
   const [day, setDay] = React.useState("");
-  const [account, setAccount] = React.useState<string | null>(null);
+  const [original, setOriginal] = React.useState(false);
   const [failure, setFailure] = React.useState("");
   const [repayDate, setRepayDate] = React.useState("");
   const [note, setNote] = React.useState("");
@@ -81,23 +81,26 @@ export function FinanceInternalPayablePanel({ api, effectivePermissions, setActi
     try {
       const result = await api.post(path, body);
       setActionResult({ action, status: "recorded", ledgerItemId: row.id, result });
-      setAccount(null);
+      setOriginal(false);
       setMonth("");
       setDay("");
       await reload();
       onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : "登记失败");
+      // 被拒多半是页面开着时别人已改动（如收款方又批了新账户），重新读取后才选得到提示里说的那一张。
+      void reload().catch(() => {});
     } finally {
       setBusy(false);
     }
   }
 
   const inTransitAttempt = state?.attempts.find((a) => a.status === "initiated");
-  // 358-R1：换账户只在付款失败待处理时审批，有审批即收款方要求改付新账户——默认选最近审批的一条；选空＝原收款账户（原路重付）。
-  const usedChanges = new Set(state?.attempts.map((attempt) => attempt.accountChangeId));
-  const changes = (state?.accountChanges ?? []).filter((change) => !usedChanges.has(change.id));
-  const payAccount = account === "" ? "" : changes.find((change) => change.id === account)?.id ?? changes.at(-1)?.id ?? "";
+  // 358-R1：换账户只在付款失败待处理时审批，有审批即收款方要求改付新账户；选空＝原收款账户（原路重付）。
+  // 第 802 条：只认最近批准的一张，它付过一次后更早的也不再提供。
+  const latestChange = state?.accountChanges?.at(-1);
+  const change = state?.attempts.some((attempt) => attempt.accountChangeId === latestChange?.id) ? undefined : latestChange;
+  const payAccount = original ? "" : change?.id ?? "";
   return (
     <div className="admin-panel" data-testid="internal-payable-panel">
       <h4>付款执行</h4>
@@ -108,9 +111,9 @@ export function FinanceInternalPayablePanel({ api, effectivePermissions, setActi
       ) : null}
       <div className="admin-form-row">
         <label>银行流水号<input data-testid="internal-payable-bank-ref" value={bankRef} onChange={(e) => setBankRef(e.target.value)} /></label>
-        {changes.length > 0 ? (
-          <label>付款账户<select data-testid="internal-payable-account" value={payAccount} onChange={(e) => setAccount(e.target.value)}>
-            {changes.map((c) => <option key={c.id} value={c.id}>新账户 {c.newAccountRef}（{approvedDay(c.approvedAt)} 审批，{c.reason}）</option>)}
+        {change ? (
+          <label>付款账户<select data-testid="internal-payable-account" value={payAccount} onChange={(e) => setOriginal(!e.target.value)}>
+            <option value={change.id}>新账户 {change.newAccountRef}（{approvedDay(change.approvedAt)} 审批，{change.reason}）</option>
             <option value="">原收款账户（原路重付）</option>
           </select></label>
         ) : null}

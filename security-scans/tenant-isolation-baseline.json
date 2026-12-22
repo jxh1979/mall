@@ -9,6 +9,10 @@
     {
       "key": "F1:UNSCOPED_DIRECT_READ:amusement_domain_settlement_lines",
       "text": "[F1 UNSCOPED_DIRECT_READ] 扫描器报：表 amusement_domain_settlement_lines 存在无项目范围的读（分红按商户跨综合体汇总本主体的游乐域内结算是设计，不经接口按读者范围返回）。尚未收紧。证据：generated_at_source。"
+    },
+    {
+      "key": "F1:UNSCOPED_DIRECT_READ:contract_fee_plans",
+      "text": "[F1 UNSCOPED_DIRECT_READ] 扫描器报：表 contract_fee_plans 存在无项目范围的读（JdbcDividendRepository.listMonthsWithUnattachedContractFees：出正式分红单前按商户跨综合体查本期租金、物业费是否已出账并挂接是设计，只返回月份，计算接口限平台范围）。尚未收紧。证据：generated_at_source。"
     }
   ]
 }
