@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -222,5 +222,93 @@ describe("VendorWorkOrdersPage 不预填处理备注与完成说明（第 229 �
     expect(posts[0]!.url).toContain("/api/v1/facility/work-orders/wo-1/complete");
     expect(posts[0]!.body).toMatchObject({ resolution: "更换压缩机电容" });
     expect(posts[0]!.body).not.toHaveProperty("note");
+  });
+});
+
+// 第十八批 EP 段第 664 条 664-R3（操作员看-45「允许外包账户看、处理派给自己的商户工单」；PGM:681）：外包工单页里看、处理派给自己的商户工单。
+describe("VendorWorkOrdersPage 派给我的商户工单（第 664 条）", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const FACILITY = "facility.work_order.view_assigned";
+  const MERCHANT = "merchant.service_work_order.process_assigned";
+  const MINE = "/api/v1/merchant-service/work-orders/assigned-to-me";
+  const MERCHANT_ORDERS = [
+    { id: "mo-1", work_order_type: "repair", priority: "high", status: "assigned", title: "店内水龙头漏水", description: "洗手池下方漏水" },
+    { id: "mo-2", work_order_type: "cleaning", priority: "low", status: "closed", title: "门口保洁" },
+    { id: "mo-3", work_order_type: "complaint", priority: "low", status: "resolved", title: "隔壁噪声投诉" },
+  ];
+
+  function open(grants: string[], facilityOrders: unknown[] = WORK_ORDERS) {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") return Promise.resolve(new Response(JSON.stringify({ success: true, code: "OK", data: { id: "mo-1", status: "resolved" } }), { headers: { "content-type": "application/json" } }));
+      if (url.endsWith(MINE)) return Promise.resolve(envelope(MERCHANT_ORDERS));
+      if (url.includes("/facility/work-orders")) return Promise.resolve(envelope(facilityOrders));
+      return Promise.resolve(envelope([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const setGlobalError = vi.fn();
+    render(<VendorWorkOrdersPage api={new AdminApi("test-token")} user={{ id: "u1", username: "vendor", accountType: "outsourced_vendor" }}
+      setActionResult={vi.fn()} setGlobalError={setGlobalError} effectivePermissions={{ status: "ready", value: { grants, denies: [], wildcard: false } }} />);
+    const requested = (part: string) => fetchMock.mock.calls.some(([url]) => String(url).includes(part));
+    return { fetchMock, setGlobalError, requested };
+  }
+
+  it("两个码都有时，物业工单与商户工单两个区块都出现，类型与状态为中文", async () => {
+    open([FACILITY, MERCHANT]);
+    await waitFor(() => expect(screen.queryByTestId("vendor-merchant-work-order-row-mo-1")).not.toBeNull());
+    expect(screen.getByTestId("vendor-work-order-row-wo-1")).toBeTruthy();
+    const row = screen.getByTestId("vendor-merchant-work-order-row-mo-1").textContent ?? "";
+    expect(row).toContain("报修");
+    expect(row).toContain("已派单");
+    expect(screen.queryByTestId("vendor-merchant-work-order-handle-mo-2")).toBeNull();
+    // 已处理待关闭的单等平台员工关单，外包没有可做的处理：不出「处理」，仍可看明细。
+    expect(screen.getByTestId("vendor-merchant-work-order-detail-mo-3")).toBeTruthy();
+    expect(screen.queryByTestId("vendor-merchant-work-order-handle-mo-3")).toBeNull();
+    fireEvent.click(screen.getByTestId("vendor-merchant-work-order-detail-mo-1"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("洗手池下方漏水");
+    expect(screen.getByTestId("row-detail-drawer").textContent).not.toContain("mo-1");
+  });
+
+  it("只有商户工单处理码：不请求物业接口、不出物业区块、页面不报错", async () => {
+    const page = open([MERCHANT]);
+    await waitFor(() => expect(screen.queryByTestId("vendor-merchant-work-order-row-mo-1")).not.toBeNull());
+    expect(page.requested("/facility/")).toBe(false);
+    expect(screen.queryByTestId("vendor-work-orders-table")).toBeNull();
+    expect(screen.queryByTestId("admin-empty")).toBeNull();
+    expect(screen.queryByTestId("admin-error")).toBeNull();
+    expect(page.setGlobalError).not.toHaveBeenCalledWith(expect.any(String));
+  });
+
+  it("只有物业工单码：不请求商户工单接口、不出商户工单区块", async () => {
+    const page = open([FACILITY]);
+    await waitFor(() => expect(screen.queryByTestId("vendor-work-order-row-wo-1")).not.toBeNull());
+    expect(page.requested("/merchant-service/")).toBe(false);
+    expect(screen.queryByTestId("vendor-merchant-work-orders")).toBeNull();
+  });
+
+  it("没有物业工单时，商户工单区块照样显示", async () => {
+    open([FACILITY, MERCHANT], []);
+    await waitFor(() => expect(screen.queryByTestId("vendor-merchant-work-order-row-mo-1")).not.toBeNull());
+    expect(screen.getByTestId("admin-empty")).toBeTruthy();
+  });
+
+  it("处理说明为空不提交；填写后提交的目标状态为已处理", async () => {
+    const page = open([MERCHANT]);
+    const posts = () => page.fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST");
+    await waitFor(() => expect(screen.queryByTestId("vendor-merchant-work-order-handle-mo-1")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("vendor-merchant-work-order-handle-mo-1"));
+    fireEvent.change(screen.getByTestId("vendor-merchant-work-order-target"), { target: { value: "resolved" } });
+    fireEvent.click(screen.getByTestId("vendor-merchant-work-order-submit"));
+    expect(screen.getByTestId("vendor-merchant-work-order-modal-error").textContent).toContain("处理说明不能为空");
+    expect(posts()).toHaveLength(0);
+
+    fireEvent.change(screen.getByTestId("vendor-merchant-work-order-note"), { target: { value: "已更换水龙头" } });
+    fireEvent.click(screen.getByTestId("vendor-merchant-work-order-submit"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const [url, init] = posts()[0]!;
+    expect(String(url).endsWith("/api/v1/merchant-service/work-orders/mo-1/actions")).toBe(true);
+    expect(JSON.parse(String((init as RequestInit).body))).toMatchObject({ operator_note: "已更换水龙头", target_status: "resolved" });
+    await waitFor(() => expect(screen.queryByTestId("vendor-merchant-work-order-modal")).toBeNull());
   });
 });

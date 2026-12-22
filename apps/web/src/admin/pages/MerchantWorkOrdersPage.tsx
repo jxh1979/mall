@@ -35,7 +35,7 @@ const CLOSE_METHOD_LABELS: Record<string, string> = { handler: "处理人完成�
 const CLOSE_METHOD_TYPE_OPTIONS = TYPE_OPTIONS.filter(([value]) => value === "repair" || value === "service");
 type MerchantWorkOrderCloseMethodRow = { workOrderType: string; closeMethod: string };
 // 第 102 条 102-R1：派单负责人候选（在岗、持处理权限、能管到该商户经营项目的平台员工）。
-type OwnerCandidate = { userId: string; username?: string; staffName?: string };
+type OwnerCandidate = { userId: string; username?: string; staffName?: string; outsourced?: boolean };
 
 // 第 77 条 77-R3：处理时限按「工单类型×优先级」后台配置（BSM:1385），商户单只有处理时限、没有响应时限。
 type MerchantWorkOrderPolicyRow = { workOrderType: string; priority: string; handleMinutes: number };
@@ -377,7 +377,7 @@ export function MerchantWorkOrdersPage({ api, user, setActionResult, setGlobalEr
           <label>{TEXT.ownerDepartment}<input data-testid="merchant-work-order-owner-department" value={ownerDepartment} onChange={(event) => setOwnerDepartment(event.target.value)} /></label>
           <label>{TEXT.ownerUser}<select data-testid="merchant-work-order-owner-user" value={ownerUserId} onChange={(event) => setOwnerUserId(event.target.value)}>
             <option value="">{TEXT.ownerPlaceholder}</option>
-            {ownerCandidates.map((candidate) => <option key={candidate.userId} value={candidate.userId}>{candidate.staffName || candidate.username || candidate.userId}（{shortId(candidate.userId)}）</option>)}
+            {ownerCandidates.map((candidate) => <option key={candidate.userId} value={candidate.userId}>{candidate.staffName || candidate.username || candidate.userId}{candidate.outsourced ? "·外包" : ""}（{shortId(candidate.userId)}）</option>)}
           </select></label>
           <label>{TEXT.processNote}<input data-testid="merchant-work-order-process-note" value={processNote} onChange={(event) => setProcessNote(event.target.value)} /></label>
           <label>{TEXT.targetStatus}<select data-testid="merchant-work-order-target-status" value={targetStatus} onChange={(event) => setTargetStatus(event.target.value)}><option value="assigned">已派单</option><option value="processing">处理中</option><option value="pending_merchant">待商户确认</option><option value="resolved">已处理待关闭</option></select></label>

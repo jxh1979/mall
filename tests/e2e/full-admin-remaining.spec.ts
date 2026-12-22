@@ -1,4 +1,4 @@
-// 文件版本：V0.38
+// 文件版本：V0.39
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -1251,6 +1251,7 @@ test.describe("full admin remaining pages acceptance", () => {
     await expect(page.getByTestId("admin-action-result")).toContainText("证据附件");
 
     await openAdminRoute(page, remainingRoutes.find((item) => item.pageId === "ADM-MER-001")!);
+    await expect(page.getByTestId("merchant-work-order-owner-user")).toContainText("vendor-user·外包");
     await page.getByTestId("merchant-work-order-owner-user").selectOption("staff_owner");
     await page.getByTestId("merchant-work-order-assign").click();
     await expect(page.getByTestId("admin-action-result")).toContainText("商户工单已分派");
@@ -1379,6 +1380,14 @@ test.describe("full admin remaining pages acceptance", () => {
         await expect(page.getByTestId("vendor-work-orders-table")).toContainText("vendor-user");
         await expect(page.getByTestId("vendor-work-order-accept")).toHaveCount(0);
         await expect(page.getByTestId("vendor-work-order-equipment-table")).toContainText("空调主机");
+        // 第 664 条（操作员看-45「允许外包账户看、处理派给自己的商户工单」）。
+        await expect(page.getByTestId("vendor-merchant-work-orders-table")).toContainText("空调漏水");
+        await page.getByTestId("vendor-merchant-work-order-handle-mswo-1").click();
+        await page.getByTestId("vendor-merchant-work-order-target").selectOption("resolved");
+        await page.getByTestId("vendor-merchant-work-order-note").fill("已更换排水管");
+        await page.getByTestId("vendor-merchant-work-order-submit").click();
+        await expect(page.getByTestId("admin-action-result")).toContainText("商户工单已处理");
+        await expect(page.getByTestId("vendor-merchant-work-order-row-mswo-1")).toContainText("已处理待关闭");
       }
       if (spec.pageId === "ADM-VND-002") {
         await expect(page.getByTestId("vendor-inspections-table")).toContainText("夜间安保巡检");

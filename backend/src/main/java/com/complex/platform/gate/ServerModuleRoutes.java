@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -155,6 +155,9 @@ final class ServerModuleRoutes {
                     Map.entry("/api/v1/merchant-penalties", "governance"),
                     Map.entry("/api/v1/merchant-penalty-bounds", "governance"),
                     Map.entry("/api/v1/merchant-service", "governance"),
+                    // 第十八批 EP 段第 664 条 664-R3：「派给我的」只有外包工单页调；追加处理由治理组工单页与外包工单页共用，不判。
+                    Map.entry("/api/v1/merchant-service/work-orders/assigned-to-me", "vendor"),
+                    Map.entry("/api/v1/merchant-service/work-orders/{id}/actions", NONE),
                     Map.entry("/api/v1/vouchers", "governance"),
                     Map.entry("/api/v1/evidence/manual-backfill-policies", "governance"),
                     // 第十八批 AD 段第 204 条：主管复核页审批时限（GET 清单、PUT 带 {action_type}）。

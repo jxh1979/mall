@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -146,7 +146,7 @@ public class FacilityWorkOrderService {
         authorizationService.requirePermission("facility.work_order.view_assigned");
         AccessActor actor = authorizationService.currentActor();
         List<FacilityWorkOrderRecord> items = repository.listAssignedToMe(actor.id());
-        return new PageResponse<>(items, 1, 200, items.size());
+        return new PageResponse<>(items, 1, items.size(), items.size());
     }
 
     public PageResponse<FacilityWorkOrderRecord> listOverdue() {

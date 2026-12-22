@@ -10,6 +10,7 @@ import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.facility.FacilityInspectionRepository;
 import com.complex.platform.facility.FacilityWorkOrderRepository;
+import com.complex.platform.merchantservice.MerchantServiceRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -22,8 +23,9 @@ class PartnerSubordinateCompletionServiceTests {
     private final AuthorizationService authz = mock(AuthorizationService.class);
     private final FacilityWorkOrderRepository workOrders = mock(FacilityWorkOrderRepository.class);
     private final FacilityInspectionRepository inspections = mock(FacilityInspectionRepository.class);
+    private final MerchantServiceRepository merchantOrders = mock(MerchantServiceRepository.class);
     private final PartnerSubordinateCompletionService service =
-            new PartnerSubordinateCompletionService(repository, authz, workOrders, inspections);
+            new PartnerSubordinateCompletionService(repository, authz, workOrders, inspections, merchantOrders);
 
     private static final String ADMIN = "vendor-admin-1";
     private static final String ORG = "epo1";
@@ -46,13 +48,15 @@ class PartnerSubordinateCompletionServiceTests {
         when(inspections.countCompletionByAssignees(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(PROJ)))
                 .thenReturn(java.util.Map.of("sub-1", new int[] {1, 0}));
+        // 第十八批 EP 段第 664 条：另派 3 张商户服务工单（2 张办完），与楼宇工单合计。
+        when(merchantOrders.countCompletionByOwners(List.of("sub-1"), PROJ)).thenReturn(java.util.Map.of("sub-1", new int[] {3, 2}));
 
         var page = service.listMySubordinateCompletion();
         assertThat(page.items()).hasSize(1);
         PartnerSubordinateCompletionRecord row = page.items().get(0);
         assertThat(row.subordinateId()).isEqualTo("sub-1");
-        assertThat(row.workOrderTotal()).isEqualTo(2);
-        assertThat(row.workOrderCompleted()).isEqualTo(1);
+        assertThat(row.workOrderTotal()).isEqualTo(5);
+        assertThat(row.workOrderCompleted()).isEqualTo(3);
         assertThat(row.inspectionTotal()).isEqualTo(1);
         assertThat(row.inspectionCompleted()).isEqualTo(0);
     }

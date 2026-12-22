@@ -75,6 +75,8 @@ public class MerchantServiceService {
     // 77-R2 超时通知用的中文名：类型与优先级同后台页选项，状态同 ENUM:264（升级只扫未处理完的四种状态）。
     private static final String ASSIGN_PERMISSION = "merchant.service_work_order.assign";
     private static final String PROCESS_PERMISSION = "merchant.service_work_order.process";
+    // 第 664 条 664-R1：外包账号处理派给自己的商户工单（V970，只进外包维保模板）。
+    private static final String PROCESS_ASSIGNED_PERMISSION = "merchant.service_work_order.process_assigned";
     // 第 102 条 102-R3（裁决 26）：可配关单方式的类型与三种关单方式（V585 CHECK 同）；保洁、投诉照 BSM:1385 写死。
     private static final Set<String> CLOSE_METHOD_TYPES = Set.of("repair", "service");
     private static final Set<String> CLOSE_METHODS = Set.of("handler", "staff_acceptance", "merchant_confirm");
@@ -158,19 +160,27 @@ public class MerchantServiceService {
         return new PageResponse<>(records, safePage, safeSize, records.size());
     }
 
-    /** 第十八批 M 段第 111 条 111-R1（BSM:1466「我的工单：只看派给自己的工单和处理进度。」）：员工手机「我的工单」只读列出派给本人的商户服务工单。 */
+    /** 第十八批 M 段第 111 条 111-R1（BSM:1466「我的工单：只看派给自己的工单和处理进度。」）：员工手机「我的工单」只读列出派给本人的商户服务工单。
+     * 664-R2（PGM:681「也不能跨出本综合体」）：外包账号换过综合体的，原综合体的单不再列出。 */
     public PageResponse<MerchantWorkOrderRecord> listAssignedToMe() {
-        List<MerchantWorkOrderRecord> records = repository.findWorkOrdersByOwner(authorizationService.currentActor().id(), 200);
+        AccessActor actor = authorizationService.currentActor();
+        String permission = processPermission(authorizationService);
+        List<MerchantWorkOrderRecord> records = repository.findWorkOrdersByOwner(actor.id());
+        if (PROCESS_ASSIGNED_PERMISSION.equals(permission)) {
+            Set<String> merchants = new LinkedHashSet<>(records.stream().map(MerchantWorkOrderRecord::merchantId).toList());
+            merchants.removeIf(merchant -> !operatesIn(merchant, actor.organizationId()));
+            records = records.stream().filter(record -> merchants.contains(record.merchantId())).toList();
+        }
         auditEventService.recordSuccess(
                 "merchant_service.work_order.viewed",
-                PROCESS_PERMISSION,
+                permission,
                 BUSINESS_TYPE,
                 "all",
                 requestId(),
                 null,
                 Map.of("scope", "assigned_to_me", "count", records.size())
         );
-        return new PageResponse<>(records, 1, 200, records.size());
+        return new PageResponse<>(records, 1, records.size(), records.size());
     }
 
     @Transactional
@@ -209,18 +219,19 @@ public class MerchantServiceService {
     @Transactional
     public MerchantWorkOrderRecord addAction(String id, MerchantWorkOrderActionRequest request) {
         String workOrderId = requireText(id, "id");
+        String permission = processPermission(authorizationService);
         return executeWrite(
                 "addMerchantWorkOrderAction:" + workOrderId,
                 request == null ? null : request.idempotencyKey(),
                 request,
                 "merchant_service.addMerchantServiceWorkOrderAction.failed",
-                "merchant.service_work_order.process",
+                permission,
                 workOrderId,
                 () -> {
                     validateActionRequest(request);
-                    ensureWorkOrderCanChange(workOrderId, "merchant.service_work_order.process");
+                    ensureWorkOrderCanChange(workOrderId, permission);
                 },
-                () -> addActionOnce(workOrderId, request)
+                () -> addActionOnce(workOrderId, request, permission)
         );
     }
 
@@ -390,14 +401,15 @@ public class MerchantServiceService {
         return escalated;
     }
 
-    /** 77-R2 超时收件人、102-R1 派单负责人：账号、员工档案与其该权限码可触及的项目范围。 */
+    /** 77-R2 超时收件人、102-R1 派单负责人：账号、员工档案（外包账号为空，664-R1）与其该权限码可触及的项目范围。 */
     private record Staff(AccessUser user, StaffProfileRecord profile, AuthorizationService.ProjectReach reach) {
     }
 
     /**
      * 77-R2：主管＝在用、平台口径（无商户归属、非外包账号，与入口 requirePlatformScope 同口径，PGM:528④）、
      * 有效持派单权限（派单是客户关怀部主管动作，BSM:1385）、有员工档案的账号；各算一次派单码可触及的项目（没有项目归属的跳过）。
-     * 102-R1：派单负责人同一口径，按处理权限码取（BSM:1380「派单到具体人员或班组」）。
+     * 102-R1：派单负责人同一口径，按处理权限码取（BSM:1380「派单到具体人员或班组」）；664-R1（看-45、PGM:681）：外包账号只在取处理人时算，
+     * 凭外包专用处理码、只到本人综合体、不要求员工档案。
      */
     private List<Staff> staff(String permissionCode) {
         if (accessRepository == null || staffRepository == null || platformRepository == null) {
@@ -413,24 +425,26 @@ public class MerchantServiceService {
     private Optional<Staff> staff(AccessUser user, String permissionCode) {
         AccessActor actor = new AccessActor(user.id(), user.username(), user.accountType(), user.organizationId(),
                 user.merchantId(), user.status());
+        boolean vendor = authorizationService.isOutsourcedVendor(actor);
+        String code = vendor ? PROCESS_ASSIGNED_PERMISSION : permissionCode;
         if (!"active".equals(user.status()) || trimToNull(user.merchantId()) != null
-                || authorizationService.isOutsourcedVendor(actor)
-                || !authorizationService.hasEffectivePermission(actor, permissionCode)) {
+                || (vendor && !PROCESS_PERMISSION.equals(permissionCode))
+                || !authorizationService.hasEffectivePermission(actor, code)) {
             return Optional.empty();
         }
-        Optional<StaffProfileRecord> profile = staffRepository.findProfileByUserId(user.id());
-        if (profile.isEmpty()) {
+        StaffProfileRecord profile = vendor ? null : staffRepository.findProfileByUserId(user.id()).orElse(null);
+        if (!vendor && profile == null) {
             return Optional.empty();
         }
         try {
-            return Optional.of(new Staff(user, profile.get(), authorizationService.projectReach(actor, permissionCode)));
+            return Optional.of(new Staff(user, profile, authorizationService.projectReach(actor, code)));
         } catch (ApiException noProjectScope) {
             return Optional.empty(); // 没有项目归属，够不到任何项目
         }
     }
 
     /**
-     * 第十八批 L 段第 102 条 102-R1：可派的负责人＝{@link #staff} 按处理码取、处理码可触及该单商户任一经营项目的平台员工（照 listPolicies 不记审计）。
+     * 第十八批 L 段第 102 条 102-R1：可派的负责人＝{@link #staff} 按处理码取、处理码可触及该单商户任一经营项目的平台员工与外包账号（664-R1；照 listPolicies 不记审计）。
      * 读闸同派单：平台管理员不限、商户账号只本商户、其余平台员工按派单码可触及该商户经营项目。
      */
     public List<MerchantWorkOrderOwnerCandidate> listOwnerCandidates(String id) {
@@ -443,11 +457,12 @@ public class MerchantServiceService {
         List<String> projects = platformRepository.listMerchantOperatingProjectIds(order.merchantId());
         return candidates.stream()
                 .filter(candidate -> projects.stream().anyMatch(candidate.reach()::covers))
-                .map(candidate -> new MerchantWorkOrderOwnerCandidate(candidate.user().id(), candidate.user().username(), candidate.profile().name()))
+                .map(candidate -> new MerchantWorkOrderOwnerCandidate(candidate.user().id(), candidate.user().username(),
+                        candidate.profile() == null ? null : candidate.profile().name(), candidate.profile() == null))
                 .toList();
     }
 
-    /** 102-R1：负责人须为在岗、持商户工单处理权限、处理码可触及该单商户任一经营项目的平台员工；查不到即不行。 */
+    /** 102-R1：负责人须为在岗、持商户工单处理权限、处理码可触及该单商户任一经营项目的平台员工或外包账号（664-R1）；查不到即不行。 */
     private boolean canOwn(String userId, MerchantWorkOrderRecord order) {
         if (accessRepository == null || staffRepository == null || platformRepository == null) {
             return false;
@@ -562,7 +577,7 @@ public class MerchantServiceService {
         }
         String ownerUserId = requireText(request.ownerUserId(), "owner_user_id");
         if (!canOwn(ownerUserId, existing)) {
-            throw ApiException.badRequest("WORK_ORDER_OWNER_INVALID", "负责人须为在岗、持商户工单处理权限且能管到该商户经营项目的员工");
+            throw ApiException.badRequest("WORK_ORDER_OWNER_INVALID", "负责人须为在用、持商户工单处理权限且能管到该商户经营项目的员工或外包账号");
         }
         MerchantWorkOrderRecord assigned = repository.saveWorkOrder(existing.assign(
                 requireText(request.ownerDepartment(), "owner_department"),
@@ -590,7 +605,7 @@ public class MerchantServiceService {
         return assigned;
     }
 
-    private MerchantWorkOrderRecord addActionOnce(String id, MerchantWorkOrderActionRequest request) {
+    private MerchantWorkOrderRecord addActionOnce(String id, MerchantWorkOrderActionRequest request, String permission) {
         MerchantWorkOrderRecord existing = lockWorkOrder(id);
         rejectTerminal(existing);
         String operatorUserId = authorizationService.currentActor().id();
@@ -626,7 +641,7 @@ public class MerchantServiceService {
         postMaterialReceivable(saved); // 117-R5：处理人完成即结束的关单
         auditEventService.recordSuccess(
                 "merchant_service.addMerchantServiceWorkOrderAction.succeeded",
-                "merchant.service_work_order.process",
+                permission,
                 BUSINESS_TYPE,
                 saved.id(),
                 requestId(),
@@ -1016,7 +1031,23 @@ public class MerchantServiceService {
      */
     private void ensureWorkOrderCanChange(String id, String permissionCode) {
         MerchantWorkOrderRecord existing = findWorkOrder(id);
+        if (PROCESS_ASSIGNED_PERMISSION.equals(permissionCode)) {
+            // 664-R2：外包账号只能处理派给自己、且提单商户在本人综合体经营的单，其余 403 FORBIDDEN
+            AccessActor actor = authorizationService.currentActor();
+            authorizationService.enforceOutsourcedAssigneeScope(actor, existing.ownerUserId(),
+                    operatesIn(existing.merchantId(), actor.organizationId()) ? actor.organizationId() : null);
+            return;
+        }
         checkMerchantOwnership(existing.merchantId(), permissionCode);
+    }
+
+    /** 664-R2：查看与处理「派给自己的」用哪个码——外包账号认外包专用码，其余认员工处理码。 */
+    static String processPermission(AuthorizationService authorization) {
+        return authorization.isOutsourcedVendor(authorization.currentActor()) ? PROCESS_ASSIGNED_PERMISSION : PROCESS_PERMISSION;
+    }
+
+    private boolean operatesIn(String merchantId, String projectId) {
+        return platformRepository.listMerchantOperatingProjectIds(merchantId).contains(projectId);
     }
 
     /** 261-B17-R1：写入口在执行体里先锁工单行再判状态，两端同时办时后到的一笔读到先到者提交后的状态、按原状态规则被拒，不互相覆盖。 */

@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -211,6 +211,15 @@ class ServerModuleRoutesTests {
         assertThat(web("GET", "/api/v1/inventory/stocktakes")).isEqualTo("inventory");
         assertThat(web("GET", "/api/v1/home-contents/p1")).as("场地营业时间页、主管复核页").isEqualTo("governance");
         assertThat(web("POST", "/api/v1/home-contents/p1/publish")).isEqualTo("governance");
+    }
+
+    /** 第十八批 EP 段第 664 条 664-R3（PGM:719；247-R1 共用接口不判）：「派给我的」商户工单在网页端只有外包工单页调；
+     *  追加处理由治理组工单页与外包工单页共用，不判；其余商户工单接口仍归治理。 */
+    @Test
+    void merchantWorkOrderApisUsedByVendorPageAreNotGatedByGovernance() {
+        assertThat(web("GET", "/api/v1/merchant-service/work-orders/assigned-to-me")).as("只有外包工单页调").isEqualTo("vendor");
+        assertThat(web("POST", "/api/v1/merchant-service/work-orders/w1/actions")).as("治理组工单页与外包工单页共用").isNull();
+        assertThat(web("POST", "/api/v1/merchant-service/work-orders/w1/assign")).isEqualTo("governance");
     }
 
     private static String web(String method, String uri) {

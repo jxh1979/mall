@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.75
+# P0 OpenAPI Operation 验收矩阵 V1.76
 
 ## 1. 文档定位
 
@@ -304,7 +304,7 @@
 | inventory | `POST` | `/api/v1/inventory/trace-handovers/exceptions/{id}/review` | `reviewTraceHandoverException` | 交接异常复核(缺口/重复/差异) | `object` | `inventory.handover.review` | `staff-token` | `project-warehouse-bar` | web, mobile_admin | 是 | `inventory.handover_exception_resolved` | `inventory.handover_exception_review_failed` |
 | merchant-service | `GET` | `/api/v1/merchant-service/work-orders` | `listMerchantServiceWorkOrders` | List merchant service work orders | `-` | `merchant.service_work_order.view` | `staff-token` | `project-merchant` | web, mobile_admin, merchant_portal, merchant_app | 否 | `merchant_service.listMerchantServiceWorkOrders.succeeded` | `not_applicable` |
 | merchant-service | `POST` | `/api/v1/merchant-service/work-orders` | `createMerchantServiceWorkOrder` | Create merchant service work order | `MerchantWorkOrderCreateRequest` | `merchant.service_work_order.create` | `staff-token` | `project-merchant` | web, mobile_admin, merchant_portal, merchant_app | 是 | `merchant_service.createMerchantServiceWorkOrder.succeeded` | `merchant_service.createMerchantServiceWorkOrder.failed` |
-| merchant-service | `GET` | `/api/v1/merchant-service/work-orders/assigned-to-me` | `listMyMerchantServiceWorkOrders` | 我的商户服务工单（员工手机「我的工单」） | `-` | `merchant.service_work_order.process` | `staff-token` | `platform` | staff_private_phone, staff_work_phone | 否 | `merchant_service.work_order.viewed` | `not_applicable` |
+| merchant-service | `GET` | `/api/v1/merchant-service/work-orders/assigned-to-me` | `listMyMerchantServiceWorkOrders` | 我的商户服务工单（员工手机「我的工单」） | `-` | `merchant.service_work_order.process` | `staff-token` | `platform` | staff_private_phone, staff_work_phone, web | 否 | `merchant_service.work_order.viewed` | `not_applicable` |
 | merchant-service | `GET` | `/api/v1/merchant-service/work-order-policies` | `listMerchantServiceWorkOrderPolicies` | 商户服务工单处理时限列表（工单类型×优先级） | `-` | `merchant.service_work_order.assign` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | merchant-service | `PUT` | `/api/v1/merchant-service/work-order-policies` | `saveMerchantServiceWorkOrderPolicy` | 保存商户服务工单处理时限（工单类型×优先级一格） | `MerchantWorkOrderPolicyRequest` | `merchant.service_work_order.assign` | `staff-token` | `platform` | web | 是 | `merchant_service.work_order_policy_saved` | `merchant_service.work_order_policy_save_failed` |
 | merchant-service | `GET` | `/api/v1/merchant-service/work-order-close-methods` | `listMerchantServiceWorkOrderCloseMethods` | 商户服务工单关单方式（报修、其他服务请求） | `-` | `merchant.service_work_order.view` | `staff-token` | `platform` | web, merchant_portal, merchant_app | 否 | `not_applicable` | `not_applicable` |

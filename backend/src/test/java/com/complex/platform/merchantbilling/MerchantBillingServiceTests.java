@@ -248,6 +248,7 @@ class MerchantBillingServiceTests {
 
         assertThat(page.items()).hasSize(1);
         assertThat(page.total()).isEqualTo(1);
+        assertThat(page.pageSize()).isEqualTo(1); // 第 595 条 595-R1：一次给全部账单，页大小为实际条数
         assertThat(auditEventRepository.events)
                 .extracting(AuditEvent::eventName)
                 .contains("merchant_billing.bill.viewed");

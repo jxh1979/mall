@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.75
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.76
 
 ## 1. 文档定位
 
@@ -4624,7 +4624,7 @@
 | P0-待归类 | `listMerchantServiceWorkOrders` | `GET` | `/api/v1/merchant-service/work-orders` | List merchant service work orders | `merchant.service_work_order.view` | `merchant_service.listMerchantServiceWorkOrders.succeeded` / `not_applicable` | web, mobile_admin, merchant_portal, merchant_app | operation 级补充 |
 | P0-待归类 | `listMyFacilityAlarms` | `GET` | `/api/v1/facility/alarms/mine` | 我的接警 | `facility.alarm.take_over` | `not_applicable` / `not_applicable` | web, staff_work_phone | operation 级补充 |
 | P0-待归类 | `listMyMerchantCardExitNotices` | `GET` | `/api/v1/merchant-portal/card-exit-notices` | 商户专区·本商户储值卡退出公告 | `merchant.portal.card_exit_notice.publish` | `not_applicable` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |
-| P0-待归类 | `listMyMerchantServiceWorkOrders` | `GET` | `/api/v1/merchant-service/work-orders/assigned-to-me` | 我的商户服务工单（员工手机「我的工单」） | `merchant.service_work_order.process` | `merchant_service.work_order.viewed` / `not_applicable` | staff_private_phone, staff_work_phone | operation 级补充 |
+| P0-待归类 | `listMyMerchantServiceWorkOrders` | `GET` | `/api/v1/merchant-service/work-orders/assigned-to-me` | 我的商户服务工单（员工手机「我的工单」） | `merchant.service_work_order.process` | `merchant_service.work_order.viewed` / `not_applicable` | staff_private_phone, staff_work_phone, web | operation 级补充 |
 | P0-待归类 | `listMyServiceOrders` | `GET` | `/api/v1/services/orders/assigned-to-me` | 我的服务任务(履约人手机) | `service.order.perform` | `not_applicable` / `not_applicable` | staff_private_phone, web, staff_work_phone | operation 级补充 |
 | P0-待归类 | `listParkingCredits` | `GET` | `/api/v1/parking/credits` | 停车消费抵免台账 | `parking.ops.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listParkingManualReleases` | `GET` | `/api/v1/parking/manual-releases` | 人工放行记录 | `parking.release.record` | `not_applicable` / `not_applicable` | web | operation 级补充 |

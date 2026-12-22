@@ -7,10 +7,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -106,7 +108,7 @@ class JdbcMerchantServiceRepository implements MerchantServiceRepository {
 
     /** 111-R1：派给本人的（owner_user_id），不含已存档与已审批删除的。 */
     @Override
-    public List<MerchantWorkOrderRecord> findWorkOrdersByOwner(String userId, int limit) {
+    public List<MerchantWorkOrderRecord> findWorkOrdersByOwner(String userId) {
         return jdbcTemplate.query("""
                 SELECT id, merchant_id, space_id, contract_id, work_order_type, priority, status,
                        title, description, reported_by_user_id, reported_channel, owner_department,
@@ -119,8 +121,24 @@ class JdbcMerchantServiceRepository implements MerchantServiceRepository {
                    AND delete_status <> 'approved'
                    AND archived_at IS NULL
                  ORDER BY created_at DESC, id
-                 LIMIT :limit
-                """, Map.of("user_id", userId, "limit", limit), this::mapWorkOrder);
+                """, Map.of("user_id", userId), this::mapWorkOrder);
+    }
+
+    @Override
+    public Map<String, int[]> countCompletionByOwners(List<String> ownerIds, String projectId) {
+        Map<String, int[]> result = new HashMap<>();
+        jdbcTemplate.query("""
+                SELECT owner_user_id, COUNT(*) AS total, COUNT(*) FILTER (WHERE status IN ('resolved', 'closed')) AS done
+                  FROM merchant_service_work_orders
+                 WHERE owner_user_id = ANY (CAST(:owner_ids AS TEXT[]))
+                   AND delete_status <> 'approved'
+                   AND merchant_id IN (SELECT m.id FROM merchants m
+                                        WHERE m.project_id = :project_id
+                                           OR m.id IN (SELECT mp.merchant_id FROM merchant_projects mp WHERE mp.project_id = :project_id))
+                 GROUP BY owner_user_id
+                """, new MapSqlParameterSource().addValue("owner_ids", ownerIds.toArray(String[]::new)).addValue("project_id", projectId),
+                (RowCallbackHandler) rs -> result.put(rs.getString("owner_user_id"), new int[] {rs.getInt("total"), rs.getInt("done")}));
+        return result;
     }
 
     @Override

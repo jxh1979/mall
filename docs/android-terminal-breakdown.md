@@ -1,6 +1,6 @@
 # 安卓端专项拆分：员工工作手机、酒吧点酒平板、触摸屏一体机
 
-文件版本：V0.06
+文件版本：V0.07
 
 > 2026-07-04 逻辑一致性修订：现场核销统一二维码扫码——作废"读取外部客人腕带/卡片/标签的 NFC 核销"。改动处：§1 定位（适合扫码/可接设备）、§设备领用（领用确认）、§3.1 二维码核销表 NFC核销行、§设备领用流程、§能力矩阵 NFC读取、§任务清单 NFC预留接口、§技术栈 NFC。硬件"NFC 读卡器"标不再采购。（注：私人手机身份绑定 §2.1.1 早已改 Keystore 设备公钥/指纹凭证，属另一类 NFC，与本次无关，保持不动）
 
@@ -162,7 +162,7 @@ PIPL 合规要求（私人手机 App 个人信息处理，回填合规文档 C4�
 | 我的资料（个人信息） | 只读：账号/工号、姓名、档案状态；手机号脱敏、证件号不显示；不提供自助编辑（BSM:1458 员工自助对基础资料只写「可查看」） | N `GET /api/v1/staff/profiles/mine`（权限 `staff.profile.self`，V321） |
 | 考勤/排班自查 | 本人考勤月视图（六态逐日）、最近打卡、未来 7 天排班 | R `GET /api/v1/staff/attendance/month-view`、`/attendance/mine`、`/shifts/mine` |
 | 请假/调休申请 | 事假/病假/调休/年假，走既有主管审批链 | R `POST /api/v1/staff/leaves`、`GET /api/v1/staff/leaves/mine` |
-| 待办与消息中心 | 端侧聚合本人相关消息：请假审批结果 + 派给本人的工单 + 近期排班 + 公司公告；Wave1 只读，处理仍在各自入口。四路来源逐路容错，任一失败不拖垮整屏 | R 端侧聚合 `/staff/leaves/mine`、`/facility/work-orders/assigned-to-me`、`/staff/shifts/mine`、`/staff/notices`（不新增聚合端点：读类端侧合并，避免为读做后端扇出） |
+| 待办与消息中心 | 端侧聚合本人相关消息：请假审批结果 + 派给本人、未关闭的工单 + 近期排班 + 公司公告；Wave1 只读，处理仍在各自入口。四路来源逐路容错，任一失败不拖垮整屏 | R 端侧聚合 `/staff/leaves/mine`、`/facility/work-orders/assigned-to-me`、`/staff/shifts/mine`、`/staff/notices`（不新增聚合端点：读类端侧合并，避免为读做后端扇出） |
 
 > 迁移：V321 仅新增 `staff.profile.self` 权限（授 role_platform_admin，沿用 V211/V217 员工自助权限约定）；提成明细复用 `staff.payroll.view_mine`，无新增表/迁移。防越权：`getMyProfile`/`listMyCommissions`/既有 `*/mine` 均以 `authorizationService.currentActor().id()` 限定本人，绝不读请求体身份。
 
@@ -533,6 +533,7 @@ PIPL 合规要求（私人手机 App 个人信息处理，回填合规文档 C4�
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-22 | 改 | §4.2.1 | V0.07：第十八批 EP 段第 480 条——「待办与消息中心」只列未关闭的工单（`MainActivity.showInbox`）；工单接口改为给出全部之后，已关闭的不再当待办列出。「我的工单」页照旧列全部 | BSM:1459「待办通知」；待开发清单第 480 条 |
 | 2026-07-19 | 增 | §4.2.1 | 新增「员工自助与消息中心 Wave1」：工资条自查(补提成明细/无薪假扣款/代扣个税逐行对账)、我的资料(有限字段姓名自助)、待办与消息中心(端侧聚合请假结果/工单/排班/公告)；新增端点 `payroll/mine/commissions`、`profiles/mine`(GET/POST)；迁移 V321(`staff.profile.self`) | 用户 2026-07-19 拍板 BYOD 二期 Wave1 |
 | 2026-06-10 | 改 | §1/§2.1.1/§4.3/§11 | 私人手机身份从"读手机本机 NFC 唯一标识"改为"安装期生成存 Keystore 的设备公钥/不可逆设备指纹"；换机=先解绑旧设备凭证再绑新；仅存哈希/公钥指纹；工作手机通过摄像头扫码读取外部二维码，NFC 仅读取外部 NFC 腕带/标签/卡 | phone-3 / 统一口径基准 D8；二维码不能通过 NFC 读取 |
 | 2026-06-10 | 改 | §8.3/§11/§12 | 工作手机/平板正式方案收口为 Android Enterprise / Android Management API + 商业 MDM；自研 DPC 或未接入商业 MDM 仅可试点，不得作为 P0 强管控验收兜底；暂缓项改为商业 MDM 增强集成 | 总控拍板；phone-6 / 决策 A8 |
