@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -59,7 +59,7 @@ class ContractCloseoutProdHttpTests {
     @Autowired private DividendRepository dividends;
     @Autowired private FinanceRepository financeRepository;
     private ContractProdFlowFixture flow;
-    private final LocalDate day = ContractProdFlowFixture.businessDate();
+    private final LocalDate day = LocalDate.of(2026, 11, 30);
     private String contract;
 
     @BeforeEach
@@ -70,6 +70,7 @@ class ContractCloseoutProdHttpTests {
         flow.approveAll(flow.submit(contract));
         flow.activate(contract);
         com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, flow.project);
+        com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbc, day, day.plusMonths(7));
         issueMonthlyRent(day);
     }
 
@@ -164,6 +165,54 @@ class ContractCloseoutProdHttpTests {
         issueMonthlyRent(day);
         checkDocuments();
         assertThat(countCloseouts()).isOne();
+    }
+
+    /**
+     * 第 812 条（第 627 条「只在最后一份经营租约退出或确认整店关停时发起」）：A 11-30 退、B 12-31 退，B 先办完；轮到 A 成最后一份时，
+     * 关店日取两份里较晚的 12-31。改前写成 A 的 11-30：关店日断言红。
+     */
+    @Test
+    void theLeaseFinishedLastClosesTheBarOnItsLatestExitDate() throws Exception {
+        withPlan();
+        String later = flow.draft(day.withDayOfMonth(1), day.plusMonths(2), flow.shop("c", 35));
+        flow.approveAll(flow.submit(later));
+        flow.activate(later);
+        issueMonthlyRent(day.plusMonths(1));
+        request("move_out");
+        flow.moveOut(later, LocalDate.of(2026, 12, 31));
+        assertThat(countCloseouts()).as("B 办完时 A 还在租").isZero();
+
+        checkDocuments();
+        assertThat(jdbc.queryForList("SELECT closed_business_date FROM dividend_closeouts WHERE merchant_id=?",
+                LocalDate.class, flow.merchant)).containsExactly(LocalDate.of(2026, 12, 31));
+    }
+
+    /** 第 812 条：先退出的那份是到期的，按它的到期日比，关停单关店日取较晚的 12-31。 */
+    @Test
+    void anExpiredLeaseCountsItsExpiryDateAsTheExitDate() throws Exception {
+        withPlan();
+        String expired = flow.draft(day.withDayOfMonth(1), LocalDate.of(2026, 12, 31), flow.shop("e", 35));
+        flow.approveAll(flow.submit(expired));
+        flow.activate(expired);
+        jdbc.update("UPDATE contracts SET lifecycle_status = 'expired' WHERE id = ?", expired);
+        request("move_out");
+
+        checkDocuments();
+        assertThat(jdbc.queryForList("SELECT closed_business_date FROM dividend_closeouts WHERE merchant_id=?",
+                LocalDate.class, flow.merchant)).containsExactly(LocalDate.of(2026, 12, 31));
+    }
+
+    /** 第 815 条：旧铺退租、同一家店的新铺合同已批待生效，不是最后一份租约，不建关停单、旧约照常终审。改前照建关停单：计数断言红。 */
+    @Test
+    void anApprovedLeaseWaitingToTakeEffectKeepsTheBarOpen() throws Exception {
+        withPlan();
+        LocalDate start = LocalDate.of(2027, 2, 1);
+        flow.approveAll(flow.submit(flow.draft(start, start.plusYears(1).minusDays(1), flow.shop("d", 45))));
+        String review = request("move_out");
+        checkDocuments();
+        assertThat(countCloseouts()).isZero();
+        flow.approveAll(review);
+        assertThat(status()).isEqualTo("terminated");
     }
 
     @Test
@@ -273,7 +322,7 @@ class ContractCloseoutProdHttpTests {
             var row = flow.get(finance, path + "?merchant_id=" + flow.merchant).get(0);
             assertThat(row.path("exit_review_required").asBoolean()).isTrue();
             flow.post(finance, path + "/" + row.path("id").asText() + "/exit-review",
-                    Map.of("idempotency_key", flow.key("review"), "note", "第" + round + "次复核保留登记"));
+                    Map.of("idempotency_key", flow.key("review"), "decision", "keep", "note", "第" + round + "次复核保留登记"));
         }
         assertThat(countCloseouts()).isOne();
     }
@@ -293,7 +342,7 @@ class ContractCloseoutProdHttpTests {
             var row = flow.get(finance, path + "?merchant_id=" + flow.merchant).get(0);
             assertThat(row.path("exit_review_required").asBoolean()).isTrue();
             flow.post(finance, path + "/" + row.path("id").asText() + "/exit-review",
-                    Map.of("idempotency_key", flow.key("review"), "note", "第" + round + "次复核保留登记"));
+                    Map.of("idempotency_key", flow.key("review"), "decision", "keep", "note", "第" + round + "次复核保留登记"));
         }
         assertThat(countCloseouts()).isOne();
     }
@@ -310,7 +359,7 @@ class ContractCloseoutProdHttpTests {
         var finance = flow.staff("scope", "finance.dividend.manage");
         var blank = mockMvc.perform(MockMvcRequestBuilders.post(path).with(finance)
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
-                        "idempotency_key", flow.key("empty"), "note", "  ")))).andReturn().getResponse();
+                        "idempotency_key", flow.key("empty"), "decision", "keep", "note", "  ")))).andReturn().getResponse();
         assertThat(blank.getStatus()).isEqualTo(400);
         String otherProject = "prj_other_" + System.nanoTime();
         jdbc.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at) VALUES (?, 'complex', ?, 'active', now(), now())",
@@ -319,7 +368,7 @@ class ContractCloseoutProdHttpTests {
                 "finance.dividend.manage");
         var denied = mockMvc.perform(MockMvcRequestBuilders.post(path).with(outsider)
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
-                        "idempotency_key", flow.key("unreachable"), "note", "其他项目复核")))).andReturn().getResponse();
+                        "idempotency_key", flow.key("unreachable"), "decision", "keep", "note", "其他项目复核")))).andReturn().getResponse();
         assertThat(denied.getStatus()).isEqualTo(403);
         assertThat(denied.getContentAsString(StandardCharsets.UTF_8)).contains("CROSS_PROJECT_FORBIDDEN");
         assertThat(jdbc.queryForObject("SELECT exit_review_required FROM dividend_closeouts WHERE id=?", Boolean.class, id)).isTrue();
@@ -333,7 +382,7 @@ class ContractCloseoutProdHttpTests {
         assertThat(row.path("status").asText()).isEqualTo(expectedStatus);
         assertThat(row.path("exit_review_required").asBoolean()).isTrue();
         String endpoint = path + "/" + row.path("id").asText() + "/exit-review";
-        Map<String, Object> request = Map.of("idempotency_key", flow.key("recheck"), "note", "已核对，保留原登记继续处理");
+        Map<String, Object> request = Map.of("idempotency_key", flow.key("recheck"), "decision", "keep", "note", "已核对，保留原登记继续处理");
         var checked = flow.post(finance, endpoint, request);
         assertThat(flow.post(finance, endpoint, request)).isEqualTo(checked);
         assertThat(checked.path("exit_review_required").asBoolean(true)).isFalse();
@@ -343,7 +392,7 @@ class ContractCloseoutProdHttpTests {
         assertThat(checked.path("exit_reviewed_at").asText()).isNotBlank();
         var retry = mockMvc.perform(MockMvcRequestBuilders.post(endpoint).with(finance)
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
-                        "idempotency_key", flow.key("again"), "note", "重复复核")))).andReturn().getResponse();
+                        "idempotency_key", flow.key("again"), "decision", "keep", "note", "重复复核")))).andReturn().getResponse();
         assertThat(retry.getStatus()).isEqualTo(409);
         assertThat(retry.getContentAsString(StandardCharsets.UTF_8)).contains("DIVIDEND_EXIT_REVIEW_NOT_REQUIRED");
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 /**
  * CG-09 铺位租赁状态推导共用 SQL 片段（PGM「合同运营细则」：「铺位租赁状态随意向与合同自动联动并在平面图着色（洽谈中、已租、即将到期等），
@@ -16,7 +16,7 @@ package com.complex.platform.contract;
  *       early_termination 三种触发，不论合同是否仍 effective），或该合同已不在生效租期内（expired / terminated / 过期未扫）而没有已落账的结算单；</li>
  *   <li>已租：该合同 effective 且 as_of 未过 expiry_date 且无未结清结算单（即将到期按铺位所在综合体自己的着色分类（没有则平台默认）在铺位看板查询内判定）；</li>
  *   <li>洽谈中：铺位有还在谈的招商意向（{@link #IN_NEGOTIATION}，第十八批 DV 段 582-R1）——线索未签约、未流失、未搁置，且意向还没起草合同，
- *       或起草的合同还在起草或审批中（含驳回退回起草）；审批全部通过起不算；</li>
+ *       或起草的合同还在起草或审批中（含驳回退回起草）；起草了合同的以合同绑的铺位为准；审批全部通过起不算；</li>
  *   <li>空置：结算单已落账（押金抵扣中/欠费追缴中/已结清——第三轮控制席约定「铺位转空置……保持在终审落账时，不随新状态推迟」）或从未绑约；
  *       只有已签约未生效合同的铺位不算已退租。</li>
  * </ul>
@@ -61,15 +61,19 @@ public final class SpaceRentalDerivationSql {
      * 「合同审批全部通过、生效后转为已签约」；J437-02「审批全部通过即已签」；JDV-06、08、09、10、12）：铺位有一条还在谈的意向——所属线索没有签约、
      * 流失、搁置，且意向还没起草合同，或起草的合同还在起草或审批中（含驳回退回起草）。审批全部通过起不算（已签待交另由 {@link #SIGNED_PENDING_LATERAL}
      * 标注）；线索上只填意向空间、没建意向的不算；工作台直接起草、没有意向的合同不算；同一线索签下一间（合同生效即线索已签约）后名下其余意向不算；
-     * 搁置后恢复跟进的重新算。布尔表达式，铺位别名 s。
+     * 搁置后恢复跟进的重新算。第 809 条：草稿可以换铺，起草了合同的意向以合同绑的铺位为准，意向上的铺位不回写。布尔表达式，铺位别名 s。
      */
     public static final String IN_NEGOTIATION = """
-            EXISTS (SELECT 1 FROM leasing_intents li
-                      JOIN leasing_leads ld ON ld.id = li.lead_id
-                      LEFT JOIN contracts ic ON ic.id = li.contract_id
-                     WHERE li.intended_space_id = s.id
-                       AND ld.status NOT IN ('signed', 'lost', 'on_hold')
-                       AND (ic.id IS NULL OR ic.lifecycle_status IN ('drafting', 'pending_confirmation')))""";
+            (EXISTS (SELECT 1 FROM leasing_intents li
+                       JOIN leasing_leads ld ON ld.id = li.lead_id
+                      WHERE li.intended_space_id = s.id AND li.contract_id IS NULL
+                        AND ld.status NOT IN ('signed', 'lost', 'on_hold'))
+             OR EXISTS (SELECT 1 FROM contract_spaces ics
+                          JOIN contracts ic ON ic.id = ics.contract_id
+                          JOIN leasing_intents li ON li.contract_id = ic.id
+                          JOIN leasing_leads ld ON ld.id = li.lead_id
+                         WHERE ics.space_id = s.id AND ic.lifecycle_status IN ('drafting', 'pending_confirmation')
+                           AND ld.status NOT IN ('signed', 'lost', 'on_hold')))""";
 
     /**
      * 第十八批 CE 段 403-R1「已签待交」标注（ENUM:259「看板对已签合同但尚未交付的铺位另加「已签待交」标注并关联合同与交付依据，

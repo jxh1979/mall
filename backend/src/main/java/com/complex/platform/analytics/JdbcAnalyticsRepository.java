@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.19
+// 文件版本：V0.20
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.contract.SpaceRentalDerivationSql;
@@ -701,27 +701,36 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 """, dayRange(windowDomain, businessDate));
     }
 
+    /**
+     * 合同收入某日的来源行，并入商户行级 revenue.net 租金分量（车位月租照旧是合同账单，第十二批裁决补充第 7 条）。
+     * 第 817 条：固定租金、物业费、车位月租按计划的账期首日计，不随次月付账日推迟；当天应收还没挂，所以读计划，它挂出的应收与作废冲正行不再重复计。
+     * 已作废的按 0 出行，重算时才能把该商户已写过的快照改回来。
+     * 不排计划的（抽成租金）仍按到期日。
+     * 第十八批 S 段第 160 条 160-R1（ENUM:190「且不改动已锁定的日结金额：补录金额归入当期」；第七批裁决 19「金额归入当期、不改原日结金额」）：
+     * 锁定后补录批准追加的冲正行与重述行（只有它们带 adjustment_id）沿用原行到期日（缴费期限不变），收入按批准当日（所在地日期）计补录差额。
+     */
+    private static final String CONTRACT_REVENUE_SOURCE = """
+            (SELECT merchant_id, project_id, CASE WHEN voided_at IS NULL THEN amount_cent ELSE 0 END AS amount_cent
+               FROM contract_fee_plans WHERE period || '-01' = :day_text
+             UNION ALL
+             SELECT i.merchant_id, i.project_id, i.amount_cent FROM ar_ap_items i
+              WHERE i.direction = 'receivable'
+                AND i.source_type IN ('contract_rent', 'contract_property_fee', 'contract_energy_fee', 'contract_parking_monthly')
+                AND ((i.adjustment_id IS NULL AND i.due_date = :business_date
+                      AND NOT EXISTS (SELECT 1 FROM contract_fee_plans p WHERE p.ar_ap_item_id = COALESCE(i.origin_item_id, i.id)))
+                     OR (i.adjustment_id IS NOT NULL AND i.created_at >= :day_start AND i.created_at < :day_end))) r
+            """;
+
     @Override
     public Map<String, BigDecimal> sumContractRentReceivableByMerchant(LocalDate businessDate, String windowDomain) {
-        // P1-C：合同租金/物业/能源/车位月租应收按 due_date 当日（期首）逐期确认收入，并入商户行级 revenue.net 租金分量（车位月租照旧是合同账单，第十二批裁决补充第 7 条）。
-        // 用 amount_cent（已挂账应收，权责发生制确认），与酒吧/售票的现金口径合并入 net（任务要求接 ar_ap receivable）。
-        // 第十八批 S 段第 160 条 160-R1（ENUM:190「且不改动已锁定的日结金额：补录金额归入当期」；第七批裁决 19「金额归入当期、不改原日结金额」）：
-        // 锁定后补录批准追加的冲正行与重述行（只有它们带 adjustment_id）沿用原行到期日（缴费期限不变），收入按批准当日（所在地日期）计补录差额，
-        // 不改写原到期日；合同变更作废的冲正行不带 adjustment_id，仍按到期日。
-        return keyTotals("""
-                SELECT merchant_id, COALESCE(SUM(amount_cent), 0) AS total
-                  FROM ar_ap_items
-                 WHERE direction = 'receivable'
-                   AND source_type IN ('contract_rent', 'contract_property_fee', 'contract_energy_fee', 'contract_parking_monthly')
-                   AND ((adjustment_id IS NULL AND due_date = :business_date)
-                        OR (adjustment_id IS NOT NULL AND created_at >= :day_start AND created_at < :day_end))
-                 GROUP BY merchant_id
-                """, contractRevenueDay(businessDate));
+        return keyTotals("SELECT merchant_id, SUM(amount_cent)\n  FROM " + CONTRACT_REVENUE_SOURCE + " GROUP BY 1",
+                contractRevenueDay(businessDate));
     }
 
-    /** 160-R1：合同应收归日参数——到期日，及锁定后补录派生行按批准时刻所落的所在地日历日窗（同 FinanceService.today()）。 */
+    /** 合同收入归日参数——账期首日、到期日，及锁定后补录派生行按批准时刻所落的所在地日历日窗（同 FinanceService.today()）。 */
     private static MapSqlParameterSource contractRevenueDay(LocalDate businessDate) {
         return new MapSqlParameterSource("business_date", businessDate)
+                .addValue("day_text", businessDate.toString())
                 .addValue("day_start", timestampWithTimeZone(businessDate.atStartOfDay(com.complex.platform.common.LocalZone.ID).toInstant()))
                 .addValue("day_end", timestampWithTimeZone(businessDate.plusDays(1).atStartOfDay(com.complex.platform.common.LocalZone.ID).toInstant()));
     }
@@ -917,15 +926,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
 
     @Override
     public Map<String, BigDecimal> sumContractRentReceivableByMerchantProject(LocalDate businessDate, String windowDomain) {
-        return keyTotals("""
-                SELECT merchant_id || '|' || project_id, COALESCE(SUM(amount_cent), 0) AS total
-                  FROM ar_ap_items
-                 WHERE direction = 'receivable'
-                   AND source_type IN ('contract_rent', 'contract_property_fee', 'contract_energy_fee', 'contract_parking_monthly')
-                   AND ((adjustment_id IS NULL AND due_date = :business_date)
-                        OR (adjustment_id IS NOT NULL AND created_at >= :day_start AND created_at < :day_end))
-                 GROUP BY 1
-                """, contractRevenueDay(businessDate));
+        return keyTotals("SELECT merchant_id || '|' || project_id, SUM(amount_cent)\n  FROM " + CONTRACT_REVENUE_SOURCE + " GROUP BY 1",
+                contractRevenueDay(businessDate));
     }
 
     @Override
@@ -1227,11 +1229,11 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     /**
      * HP-P01 停车看板事实（BSM「停车场」章「连接经营看板」）：车位占用取停车系统当日回传；入场、离场按营业日窗口；
      * 临停用了消费抵免＝离场的临停车次在该次停车上用掉了抵免（第十二批操作员裁决补充第 6 条）；停车收入＝临停停车费实收（平台收的停车费＋停车系统自收，
-     * 回报里平台已收的不重复计；只计停车记录车辆类型为临停的，员工车辆折扣缴费不计入；停车系统自收而回报没带停车记录号的按临停计）＋当日到期的车位月租账单（第 7 条，只是看板口径，合同收入归集不变）。
+     * 回报里平台已收的不重复计；只计停车记录车辆类型为临停的，员工车辆折扣缴费不计入；停车系统自收而回报没带停车记录号的按临停计）＋账期首日为当日的车位月租（第 7 条「当期车位月租账单金额」，第 817 条读计划；只是看板口径，合同收入归集不变）。
      */
     @Override
     public Map<String, AnalyticsRecords.ParkingDayFacts> parkingDayFacts(LocalDate businessDate) {
-        MapSqlParameterSource params = dayRange(businessDate).addValue("day", businessDate);
+        MapSqlParameterSource params = dayRange(businessDate).addValue("day_text", businessDate.toString());
         Map<String, AnalyticsRecords.ParkingDayFacts> out = new java.util.LinkedHashMap<>();
         jdbcTemplate.query("""
                 WITH snap AS (
@@ -1257,8 +1259,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                          WHERE v.platform_payment_id IS NULL AND v.paid_at >= :start AND v.paid_at < :end
                            AND COALESCE(s.vehicle_kind, 'temporary') = 'temporary'
                         UNION ALL
-                        SELECT b.project_id, b.amount_cent FROM contract_rent_bills b JOIN ar_ap_items i ON i.id = b.ar_ap_item_id
-                         WHERE b.fee_type = 'parking_monthly' AND b.voided_at IS NULL AND i.due_date = :day) r
+                        SELECT project_id, CASE WHEN voided_at IS NULL THEN amount_cent ELSE 0 END FROM contract_fee_plans
+                         WHERE fee_type = 'parking_monthly' AND period || '-01' = :day_text) r
                      WHERE project_id IS NOT NULL GROUP BY project_id),
                 p AS (SELECT project_id FROM snap UNION SELECT project_id FROM entered UNION SELECT project_id FROM exited
                       UNION SELECT project_id FROM revenue)

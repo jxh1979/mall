@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -152,6 +152,7 @@ public class DividendLoanService {
         if (request == null) {
             throw invalid("请求内容不能为空");
         }
+        readScope.requireReadable(readScope.forWrite(DividendService.MANAGE_PERM), requireText(request.merchantId(), "merchant_id"));
         return operations.executeWrite("registerDividendBarLoan", request.idempotencyKey(), request, Loan.class,
                 AuditedOperation.of("dividend.loan_registered", "dividend.loan_register_failed", DividendService.MANAGE_PERM, OBJECT),
                 () -> {

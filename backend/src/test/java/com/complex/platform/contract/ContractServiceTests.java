@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.32
+// 文件版本：V0.33
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -2062,6 +2062,19 @@ class ContractServiceTests {
         assertThat(after.rentTerms()).containsEntry("baseRentCent", 100000);
         assertThat(terminationPort.adjustments).isEmpty();
         assertThat(repo.findChangeById(ch.id()).orElseThrow().approvalStatus()).isEqualTo("pending");
+    }
+
+    /** 第 808 条：隔壁租约到期前先谈扩租，变更照样能发起；变更终审当日才生效，那时隔壁还占着才 409。 */
+    @Test
+    void locationChangeOntoOccupiedSpaceIsRaisedAndRefusedOnlyAtFinalApproval() {
+        ContractRecord c = effectiveContract();   // 绑 sp_1
+        repo.occupiedSpaces.add("sp_2");
+        assertThatCode(() -> service.raiseChange(c.id(), change("k_lc_occ", "location_change",
+                Map.of("spaceIds", List.of("sp_1", "sp_2"), "baseRentCent", 150000, "depositDeadline", "2026-09-30")))).doesNotThrowAnyException();
+        ContractChangeRecord ch = repo.listChangesByContract(c.id()).getFirst();
+        assertThat(ch.approvalStatus()).isEqualTo("pending");
+        assertThatThrownBy(() -> decideChange(ch.id(), "approved"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("CONTRACT_SPACE_CONFLICT"));
     }
 
     /** 驳回不改条款（原租期内发起的续租，第三轮裁决第 5 条）：到期日/月租/押金/状态（生效中）不动、不登记不排账。 */

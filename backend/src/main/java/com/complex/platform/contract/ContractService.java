@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.39
+// 文件版本：V0.40
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -80,7 +80,7 @@ public class ContractService implements com.complex.platform.finance.Termination
     private static final Set<String> AMENDMENT_CONTROL_KEYS = Set.of("spaceIds", "depositDeadline", "reason");
     private static final Set<String> SETTLE_TRIGGERS = Set.of("move_out", "expiry", "early_termination");
     /** HP-C02-R6：须填退租日的变更类型与载荷键（2026-10-18 裁决第 2 条「发起退租/提前终止变更时必填「退租日」」）。 */
-    private static final Set<String> TERMINATION_CHANGE_TYPES = Set.of("move_out", "early_termination");
+    static final Set<String> TERMINATION_CHANGE_TYPES = Set.of("move_out", "early_termination");
     /**
      * 变更链等系统维护的 rent_terms 键：由面积/位置变更、续租终审与超范围经营许可写入，页面从不发送。草稿编辑、租金调整与经营范围变更载荷一律拒收，
      * 否则 putAll 进 rent_terms 后变更作废重排与退租押金抵扣沿链会触及链上别的合同台账（contractChainIds 沿 parentContractId 上溯）。
@@ -327,8 +327,8 @@ public class ContractService implements com.complex.platform.finance.Termination
             rentTerms.put(ContractScopeGuard.RENT_TERMS_KEY, allowedCategories);
         }
         // AUD-002②：空间存在性 + 与生效合同租期重叠 —— 落库前校验（早检不写库，校验失败零脏写）。
-        List<String> draftSpaces = validateDraftSpaces(
-                actual.effectiveDate(), actual.expiryDate(), contractId, actual.spaceIds());
+        List<String> draftSpaces = validateSpaces(
+                actual.effectiveDate(), actual.expiryDate(), contractId, projectId, actual.spaceIds());
         ContractRecord saved = repository.saveContract(new ContractRecord(
                 contractId,
                 requireText(actual.merchantId(), "merchant_id"),
@@ -346,7 +346,7 @@ public class ContractService implements com.complex.platform.finance.Termination
                 "drafting", projectId, null, null, null, now, now));
         auditEventService.recordSuccess("contract.drafted", "contract.draft.manage", "contract", saved.id(),
                 null, actual.idempotencyKey(), Map.of("merchant_id", saved.merchantId()));
-        // 3.13 预绑定意向空间（存在性/冲突已在 validateDraftSpaces 落库前校验）。
+        // 3.13 预绑定意向空间（存在性/项目/冲突已在 validateSpaces 落库前校验）。
         if (!draftSpaces.isEmpty()) {
             repository.bindContractSpaces(saved.id(), draftSpaces, saved.projectId());
         }
@@ -413,9 +413,9 @@ public class ContractService implements com.complex.platform.finance.Termination
         }
         rejectFixedEnergyCharge(incoming);
         // 第十八批 DV 段 583-R3（JDV-19「草稿（含驳回退回起草）可以改所租铺位」；台账第 18 条草稿可编辑补录；规矩 32）：给了 space_ids 就整组替换，
-        // 校验同起草（铺位存在、与生效合同租期不重叠）；不给不动。
+        // 校验同起草（铺位存在、属合同所属项目、与生效合同租期不重叠）；不给不动。
         List<String> spaces = actual.spaceIds() == null ? null
-                : validateDraftSpaces(c.effectiveDate(), c.expiryDate(), c.id(), actual.spaceIds());
+                : validateSpaces(c.effectiveDate(), c.expiryDate(), c.id(), c.projectId(), actual.spaceIds());
         Map<String, Object> terms = new HashMap<>(c.rentTerms() == null ? Map.of() : c.rentTerms());
         terms.putAll(incoming);
         // 第十八批 DB 段 440-R3（推出项 J440-02「起草向导和草稿编辑都能清空，回到「未约定」」）与 DV 段 485-R2（免租期、租金递增同样可清空）：
@@ -517,18 +517,26 @@ public class ContractService implements com.complex.platform.finance.Termination
     }
 
     /**
-     * 3.13 / AUD-002②：草稿意向空间存在性 + 与生效合同租期重叠早检——纯校验、不写库，供 createDraft 落库前调用。
+     * 3.13 / AUD-002②：所租空间核验——空间存在、都属合同所属项目（第 808 条，PGM:413、PGM:659；车位同样核）、与生效合同租期不重叠。
+     * 起草、草稿编辑、生效、面积／位置变更（发起与终审）共用；纯校验、不写库，合同没带项目时以第一间所在项目为准。
+     * 变更发起不传租期：终审当日才生效，隔壁租约到期前要能先谈扩租，重叠留给终审核。
      * 返回去重后的 spaceId 列表（供落库后 bindContractSpaces）。空/缺省=不校验不绑定。
      */
-    private List<String> validateDraftSpaces(
-            LocalDate effectiveDate, LocalDate expiryDate, String contractId, List<String> spaceIds) {
+    private List<String> validateSpaces(
+            LocalDate effectiveDate, LocalDate expiryDate, String contractId, String projectId, List<String> spaceIds) {
         if (spaceIds == null || spaceIds.isEmpty()) {
             return List.of();
         }
         List<String> resolved = spaceIds.stream().map(id -> requireText(id, "space_id")).distinct().toList();
+        String owner = projectId;
         for (String spaceId : resolved) {
-            if (platformRepository != null && platformRepository.findSpaceById(spaceId).isEmpty()) {
-                throw ApiException.badRequest("CONTRACT_SPACE_NOT_FOUND", "铺位不存在：" + spaceId);
+            if (platformRepository != null) {
+                SpaceRecord space = platformRepository.findSpaceById(spaceId)
+                        .orElseThrow(() -> ApiException.badRequest("CONTRACT_SPACE_NOT_FOUND", "铺位不存在：" + spaceId));
+                owner = owner == null ? space.projectId() : owner;
+                if (!java.util.Objects.equals(owner, space.projectId())) {
+                    throw ApiException.badRequest("CONTRACT_SPACE_PROJECT_MISMATCH", "铺位或车位不属于合同所属项目：" + spaceId);
+                }
             }
             if (effectiveDate != null && expiryDate != null
                     && repository.hasOverlappingEffectiveContractForSpace(spaceId, effectiveDate, expiryDate, contractId)) {
@@ -724,13 +732,7 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (spaceIds.isEmpty()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "生效须绑定所租铺位：起草时未选铺位的请填写所租空间编号");
         }
-        for (String spaceId : spaceIds) {
-            if (repository.hasOverlappingEffectiveContractForSpace(
-                    spaceId, contract.effectiveDate(), contract.expiryDate(), contractId)) {
-                throw ApiException.conflict("CONTRACT_SPACE_CONFLICT",
-                        "该铺位已被生效期重叠的合同占用：" + spaceId);
-            }
-        }
+        validateSpaces(contract.effectiveDate(), contract.expiryDate(), contractId, contract.projectId(), spaceIds);
         // 18F 第 80 条（PGM:413「所有基础对象都要带“综合体项目归属”」；裁决 M737-iter4 说明（三）「跨项目经营商户的金额按项目拆分」）：
         // 合同未带项目（工作台起草不提交所属综合体）时取所绑第一个铺位的项目，铺位绑定、生效合同与预排的租金应收随之带项目。
         String projectId = contract.projectId() != null ? contract.projectId() : repository.findSpaceProjectId(spaceIds.get(0));
@@ -887,6 +889,8 @@ public class ContractService implements com.complex.platform.finance.Termination
                     throw ApiException.badRequest("VALIDATION_FAILED", "续租后到期日须晚于现到期日");
                 }
                 payload.put("newExpiryDate", newExpiry.toString());
+            } else {
+                validateSpaces(null, null, contract.id(), contract.projectId(), amendmentSpaces(contract, payload));
             }
             // 第三轮裁决第 1 条「这类合同变更/续租时押金不按公式重算」：纯提成合同（没有月租）不要求变更/续租后月租、押金补退办理期限与快照押金月数。
             if (!isTurnoverOnly(contract.rentTerms())) {
@@ -1124,7 +1128,8 @@ public class ContractService implements com.complex.platform.finance.Termination
         Instant now = Instant.now();
         // 看-46：确认退出后再发起，避免一份尚待核对的退租申请提前截断分红。
         if (dividendCloseouts != null && repository.isLastLease(contract)) {
-            dividendCloseouts.openForShutdown(contract.merchantId(), exitDate, "最后一份经营租约退出：" + contract.id(), settlement.id());
+            dividendCloseouts.openForShutdown(contract.merchantId(), repository.latestLeaseExit(contract, exitDate),
+                    "最后一份经营租约退出：" + contract.id(), settlement.id());
         }
         ContractSettlementRecord checked = repository.saveSettlement(settlement.withDocumentsChecked(
                 authorizationService.currentActor().id(), now, trimToNull(actual.resolutionNote())));
@@ -1153,7 +1158,7 @@ public class ContractService implements com.complex.platform.finance.Termination
     }
 
     /** 退租/提前终止变更载荷的退租日（raiseChange 已校验必填并归一为 moveOutDate）。 */
-    private static LocalDate moveOutDate(ContractChangeRecord change) {
+    static LocalDate moveOutDate(ContractChangeRecord change) {
         return LocalDate.parse(String.valueOf(change.payload().get(MOVE_OUT_DATE_KEY)));
     }
 
@@ -1183,7 +1188,8 @@ public class ContractService implements com.complex.platform.finance.Termination
         if (dividendCloseouts != null) {
             // 同店多份租约同时退租时，后完成的一笔要能看到前一份已经退出。
             platformRepository.lockMerchant(contract.merchantId());
-            dividendCloseouts.requireClosedForTermination(contract.merchantId(), exitDate, repository.isLastLease(contract));
+            dividendCloseouts.requireClosedForTermination(contract.merchantId(), repository.latestLeaseExit(contract, exitDate),
+                    repository.isLastLease(contract));
         }
     }
 
@@ -1697,7 +1703,7 @@ public class ContractService implements com.complex.platform.finance.Termination
     /**
      * 每平米生效固化:rentMode=per_sqm 时用绑定铺位登记面积×单价算 baseRentCent,写回 rentTerms 副本;否则原样返回。
      * 第十八批 DV 段 583-R2（JDV-47；BSM:1438 车位按合同约定的车位月租出账；BSM:1348 押金只乘月租）：只计商铺、摊位面积，车位等其余空间面积不计；
-     * 生效、续租、面积／位置变更与租金调整同口径。
+     * 生效、续租、面积／位置变更与租金调整同口径。第 807 条（BSM:1348「不允许零押金或负押金」；第四轮裁决第 4 条）：算出的月租为 0 即拒绝，纯提成没有月租不核。
      */
     private Map<String, Object> resolvePerSqmBaseRent(Map<String, Object> rentTerms, List<String> spaceIds) {
         if (rentTerms == null || !"per_sqm".equals(strVal(rentTerms.get("rentMode")))) {
@@ -1718,6 +1724,10 @@ public class ContractService implements com.complex.platform.finance.Termination
         }
         long baseRent = totalArea.multiply(java.math.BigDecimal.valueOf(perSqm))
                 .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact();
+        if (baseRent <= 0 && !isTurnoverOnly(rentTerms)) {
+            throw ApiException.badRequest("CONTRACT_RENT_REQUIRED",
+                    "每平米计租合同按商铺、摊位登记面积算出的月租为 0，请填写所租商铺或摊位编号，并确认已登记面积");
+        }
         Map<String, Object> out = new HashMap<>(rentTerms);
         out.put("baseRentCent", baseRent);
         out.put("resolvedAreaSqm", totalArea.toPlainString());
@@ -1983,13 +1993,7 @@ public class ContractService implements com.complex.platform.finance.Termination
                 parent.renewedFromContractId(), now, now);
         ContractRecord child = repository.saveContract(withSnapshot(draft, buildSnapshot(draft, months)));
         repository.saveContract(withStatus(parent, "amended"));   // 先于绑铺位，使铺位占用早检排除原合同
-        for (String spaceId : childSpaces) {
-            if (repository.hasOverlappingEffectiveContractForSpace(spaceId, child.effectiveDate(),
-                    child.expiryDate(), child.id())) {
-                throw ApiException.conflict("CONTRACT_SPACE_CONFLICT",
-                        "该铺位已被生效期重叠的合同占用：" + spaceId);
-            }
-        }
+        validateSpaces(child.effectiveDate(), child.expiryDate(), child.id(), child.projectId(), childSpaces);
         repository.bindContractSpaces(child.id(), childSpaces, child.projectId());
         // 第四轮裁决第 2 条：变更生效月起作废父链整笔未收的预排账单，再为子合同重排剩余租期（纯提成合同 agreedDeposit 只作废/重排物业费）。
         YearMonth rebillFrom = YearMonth.from(changeEffective);

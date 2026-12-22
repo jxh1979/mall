@@ -1,10 +1,12 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
+import com.complex.platform.common.RevenueRefreshMarks;
+import com.complex.platform.settlement.SingleBarServiceFeeService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -43,9 +45,11 @@ class JdbcContractRepository implements ContractRepository {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final RevenueRefreshMarks refreshMarks;
 
-    JdbcContractRepository(NamedParameterJdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    JdbcContractRepository(NamedParameterJdbcTemplate jdbcTemplate, ObjectMapper objectMapper, RevenueRefreshMarks refreshMarks) {
         this.jdbcTemplate = jdbcTemplate;
+        this.refreshMarks = refreshMarks;
         this.objectMapper = objectMapper.copy().findAndRegisterModules();
     }
 
@@ -654,6 +658,10 @@ class JdbcContractRepository implements ContractRepository {
             jdbcTemplate.update("UPDATE contract_rent_bills SET voided_at = now(), void_reason = :reason WHERE id = :bill", params);
             voided.add(billId);
         }
+        if (!voided.isEmpty()) {
+            refreshMarks.markPeriods(jdbcTemplate.queryForList("SELECT DISTINCT period FROM contract_rent_bills WHERE id IN (:ids)",
+                    new MapSqlParameterSource("ids", voided), String.class));
+        }
         return voided;
     }
 
@@ -748,6 +756,12 @@ class JdbcContractRepository implements ContractRepository {
                 missing.add(period + ":energy_fee");
             }
         }
+        // 第 814 条：月应收为 0（全退款、封顶 0）的月结过账本来就不挂应收，不算缺单。
+        missing.addAll(jdbcTemplate.queryForList("SELECT DISTINCT to_char(m.billing_month, 'YYYY-MM') || ' 门票服务费' AS doc FROM "
+                + SingleBarServiceFeeService.MONTH_TOTAL_FROM
+                + " WHERE m.bar_merchant_id = :mid AND m.ar_ap_item_id IS NULL AND m.billing_month <= :through AND "
+                + SingleBarServiceFeeService.MONTH_TOTAL + " > 0 ORDER BY doc",
+                new MapSqlParameterSource("mid", c.merchantId()).addValue("through", through.atEndOfMonth()), String.class));
         return missing;
     }
 

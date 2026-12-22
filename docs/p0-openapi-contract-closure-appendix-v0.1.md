@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.61
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.62
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1497 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1498 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 448 | 人工权限矩阵正文未覆盖 347 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2994 | 人工事件矩阵正文未覆盖 2945 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1497 | 人工任务映射正文未逐项覆盖 1491 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 919 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 2996 | 人工事件矩阵正文未覆盖 2947 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1498 | 人工任务映射正文未逐项覆盖 1492 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 920 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -259,7 +259,7 @@
 | `finance.daily_close.lock` | staff-token | project-entity | 5 | createDailyClose, confirmDailyClose, lockDailyClose, markDailyCloseFinal, archiveDailyClose | 已在权限矩阵正文出现 |
 | `finance.daily_close.manage` | staff-token | project-bar-table, project-entity | 6 | listDailyCloses, listDailyCloseSummaries, listDailyCloseAdjustments, listDailyCloseRetroAdjustments, resolveBarShift, witnessBarShift | OpenAPI 补充，以本附录为准 |
 | `finance.deposit.manage` | staff-token | platform | 1 | recordDepositAction | OpenAPI 补充，以本附录为准 |
-| `finance.dividend.manage` | staff-token | platform | 20 | createDividendPlan, updateDividendPlan, withdrawDividendPlanVersion, computeDividendStatements, confirmDividendLegalAmount, submitDividendStatement, approveDividendStatement, rejectDividendStatement, markDividendStatementPaid, releaseDividendReserve, recordDividendPeriodHold, liftDividendPeriodHold ... | OpenAPI 补充，以本附录为准 |
+| `finance.dividend.manage` | staff-token | platform | 21 | createDividendPlan, updateDividendPlan, withdrawDividendPlanVersion, computeDividendStatements, confirmDividendLegalAmount, submitDividendStatement, approveDividendStatement, rejectDividendStatement, markDividendStatementPaid, releaseDividendReserve, recordDividendPeriodHold, liftDividendPeriodHold ... | OpenAPI 补充，以本附录为准 |
 | `finance.dividend.view` | staff-token | merchant, platform | 8 | listDividendPlans, listDividendStatements, getDividendStatement, listDividendReserveReleases, listDividendPeriodHolds, listDividendCloseouts, listDividendTaxRates, listDividendBarLoans | OpenAPI 补充，以本附录为准 |
 | `finance.entity_tax.manage` | staff-token | platform | 7 | declareEntityTax, submitEntityTaxRate, withdrawEntityTaxRate, registerEntityTaxPayment, registerEntityTaxAdjustment, submitInvoiceSubjectRule, withdrawInvoiceSubjectRule | OpenAPI 补充，以本附录为准 |
 | `finance.entity_tax.view` | staff-token | platform | 3 | listEntityTaxDeclarations, listEntityTaxRates, getEntityTaxProfit | OpenAPI 补充，以本附录为准 |
@@ -1428,6 +1428,8 @@
 | `dividend.closeout_exit_reviewed` | success | `reviewDividendCloseoutExit` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/exit-review` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.closeout_item_handle_failed` | failure | `handleDividendCloseoutItem` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/items/{item_id}/handle` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.closeout_item_handled` | success | `handleDividendCloseoutItem` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/items/{item_id}/handle` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
+| `dividend.closeout_liquidation_register_failed` | failure | `registerDividendCloseoutLiquidation` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/liquidation` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
+| `dividend.closeout_liquidation_registered` | success | `registerDividendCloseoutLiquidation` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/liquidation` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.closeout_register_failed` | failure | `registerDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.closeout_registered` | success | `registerDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
 | `dividend.closeout_submit_failed` | failure | `submitDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/submit` | FIN-财务台账 | `finance.dividend.manage` | 接口级事件，以本附录为准 |
@@ -4073,6 +4075,7 @@
 | FIN-财务台账 | `recordInternalPaymentFailure` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/payment-attempts/{attempt_id}/failure` | 登记内部应付付款明确失败(付款失败待处理) | `finance.payment.register` | `finance.internal_payment.failed` / `finance.internal_payment.fail_record_failed` | web | operation 级补充 |
 | FIN-财务台账 | `registerDividendBarLoan` | `POST` | `/api/v1/finance/dividends/loans` | 登记公司向酒吧的借款（只适用于酒吧；同事务挂酒吧应付，还款走付款确认与登记付款） | `finance.dividend.manage` | `dividend.loan_registered` / `dividend.loan_register_failed` | web | operation 级补充 |
 | FIN-财务台账 | `registerDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts` | 登记酒吧关停结算（关店最后营业日、原因必填，一家酒吧一条；不改商户状态、不动应付） | `finance.dividend.manage` | `dividend.closeout_registered` / `dividend.closeout_register_failed` | web | operation 级补充 |
+| FIN-财务台账 | `registerDividendCloseoutLiquidation` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/liquidation` | 登记公司已转入法定清算（说明与凭证必填；不核销、不改账） | `finance.dividend.manage` | `dividend.closeout_liquidation_registered` / `dividend.closeout_liquidation_register_failed` | web | operation 级补充 |
 | FIN-财务台账 | `registerEntityTaxAdjustment` | `POST` | `/api/v1/finance/entity-taxes/{id}/adjustments` | 已生效申报生成关联原所属期的差异调整单并提交财务、税务、法务审核与最高确认 | `finance.entity_tax.manage` | `entity_tax.adjustment_registered` / `entity_tax.adjustment_register_failed` | web | operation 级补充 |
 | FIN-财务台账 | `registerEntityTaxPayment` | `POST` | `/api/v1/finance/entity-taxes/{id}/payments` | 已生效申报登记实际缴纳金额并提交财务、税务、法务审核与最高确认 | `finance.entity_tax.manage` | `entity_tax.payment_registered` / `entity_tax.payment_register_failed` | web | operation 级补充 |
 | FIN-财务台账 | `rejectDividendStatement` | `POST` | `/api/v1/finance/dividends/statements/{id}/reject` | 驳回：pending_review → rejected（理由必填；驳回后可重算） | `finance.dividend.manage` | `dividend.rejected` / `dividend.reject_failed` | web | operation 级补充 |

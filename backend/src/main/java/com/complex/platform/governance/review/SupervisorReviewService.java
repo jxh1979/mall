@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.51
+// 文件版本：V0.52
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -105,6 +105,8 @@ public class SupervisorReviewService {
             // 法务两线（带固定线即不按动作名含 dividend 升最高权限档）；动作名以 finance. 开头按涉钱出厂 1 个工作日。
             new SupervisorReviewPolicyRecord("dividend_closeout_verify", "finance.dividend.closeout.verify", 0, 1, true,
                     List.of("reason"), "active", "one_level_up", null, List.of("finance_review", "legal_review")),
+            // 第 810 条：退租驳回后酒吧继续经营，作废关停单、恢复分红计期，由申请人直接上级批。
+            new SupervisorReviewPolicyRecord("bar_closeout_resume", "finance.bar_closeout.resume", 0, 1, true, List.of("reason"), "active", "one_level_up"),
             // 第十八批第 24 条（ENUM:164 高价值判定阈值「全平台统一可配，调整须最高权限审批并留痕」）。
             new SupervisorReviewPolicyRecord("settlement_high_value_threshold", "settlement.high_value_threshold.configure", 0, 3, true,
                     List.of("reason", "before_after"), "active", "top_authority"),

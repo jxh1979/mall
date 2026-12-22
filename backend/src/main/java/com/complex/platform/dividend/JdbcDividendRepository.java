@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -1077,6 +1077,12 @@ class JdbcDividendRepository implements DividendRepository {
         return jdbcTemplate.query("SELECT merchant_id, closed_business_date FROM dividend_closeouts WHERE status <> 'voided'", new MapSqlParameterSource(),
                         (rs, i) -> java.util.Map.entry(rs.getString(1), rs.getObject(2, LocalDate.class)))
                 .stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey, java.util.Map.Entry::getValue));
+    }
+
+    @Override
+    public boolean hasUnverifiedCloseout(String merchantId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("SELECT EXISTS (SELECT 1 FROM dividend_closeouts WHERE merchant_id = :merchant"
+                + " AND (status IN ('open', 'pending_review') OR exit_review_required))", new MapSqlParameterSource("merchant", merchantId), Boolean.class));
     }
 
     private DividendRecords.DividendPeriodHoldRecord mapHold(ResultSet rs, int rowNum) throws SQLException {

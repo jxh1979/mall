@@ -1,12 +1,13 @@
 package com.complex.platform.common;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
 import java.util.Collection;
 import java.util.List;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -44,6 +45,12 @@ public class RevenueRefreshMarks {
                     ON CONFLICT (business_date) DO UPDATE SET requested_at = clock_timestamp()
                     """, new MapSqlParameterSource("business_date", date));
         }
+    }
+
+    /** 第 817 条：合同固定费用记在账期首日，计划新排或作废后登记已过去的账期首日。 */
+    public void markPeriods(Collection<String> periods) {
+        LocalDate today = LocalDate.now(LocalZone.ID);
+        mark(periods.stream().map(period -> YearMonth.parse(period).atDay(1)).filter(first -> first.isBefore(today)).sorted().toList());
     }
 
     /** 某对象（综合体或酒吧）某时刻的收入改动：换成其营业日，早于其当前营业日才登记（当日由当日刷新覆盖）。 */

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -10,6 +10,7 @@ import com.complex.platform.support.ContractProdFlowFixture;
 import com.complex.platform.support.PaymentConfirmationFixture;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -18,11 +19,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +59,55 @@ class ContractTicketDebtProdHttpTests {
 
     @Autowired private ContractRepository contracts;
     @Autowired private FinanceRepository finance;
+    @Autowired private com.complex.platform.settlement.SettlementPostingService posting;
+
+    /**
+     * 第 814 条（BSM:1353「全部相关单据收齐并核对完成后，才允许退租结算最后审批通过」；追-23）：11-30 退租，11 月单店门票服务费月结还没过账就是缺单；
+     * 过账后重新核对即齐。全退款的 10 月不会挂应收、12 月在截止月之后，都不算缺。改前不核服务费、直接齐单：状态断言红。
+     */
+    @Test
+    void unpostedTicketServiceFeeMonthIsAMissingDocumentUntilPosted() throws Exception {
+        ContractProdFlowFixture flow = new ContractProdFlowFixture(mockMvc, jdbc, json);
+        LocalDate exit = LocalDate.of(2026, 11, 30);
+        String contract = flow.draft(LocalDate.of(2026, 11, 1), LocalDate.of(2027, 6, 30), flow.shop("sf", 40));
+        flow.approveAll(flow.submit(contract));
+        flow.activate(contract);
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbc);
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbc, flow.project);
+        com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbc, exit, exit.plusMonths(4));
+        feePlans.issueDue(LocalDate.of(2026, 12, 3).atTime(18, 0).atZone(com.complex.platform.common.LocalZone.ID).toInstant());
+        serviceFee(flow, YearMonth.of(2026, 10), true);
+        serviceFee(flow, YearMonth.of(2026, 11), false);
+        serviceFee(flow, YearMonth.of(2026, 12), false);
+        flow.post(flow.drafter, "/api/v1/contracts/" + contract + "/changes", Map.of("idempotency_key", flow.key("exit"),
+                "change_type", "move_out", "payload", Map.of("move_out_date", exit.toString()), "final_approver_id", flow.gm,
+                "parallel_lines", flow.parallelLines(), "reason", "到期前退租"));
+        String check = "/api/v1/contracts/settlements/" + contracts.listSettlementsByContract(contract).getFirst().id() + "/documents-check";
+
+        var early = mockMvc.perform(MockMvcRequestBuilders.post(check).with(flow.drafter).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("idempotency_key", flow.key("early"))))).andReturn().getResponse();
+        String body = early.getContentAsString(StandardCharsets.UTF_8);
+        assertThat(early.getStatus()).as(body).isEqualTo(409);
+        assertThat(json.readTree(body).path("message").asText())
+                .isEqualTo("退租对应期间相关单据未收齐，保持待处理：2026-11 门票服务费");
+
+        String bill = flow.key("bill");
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, ?, DATE '2026-11-01', ?, 'confirmed')",
+                bill, flow.project, exit);
+        com.complex.platform.support.TestSecurityActors.asPlatformAdmin();
+        posting.postBill(bill);
+        assertThat(contracts.sumUnpaidSettlementArForMerchant(flow.merchant, YearMonth.from(exit))).as("过账后进退租清单").isEqualTo(5000L);
+        flow.post(flow.drafter, check, Map.of("idempotency_key", flow.key("again")));
+    }
+
+    /** 某计费月卖过一张单店门票，应计服务费 50 元；refunded＝这张已整张退款。 */
+    private void serviceFee(ContractProdFlowFixture flow, YearMonth month, boolean refunded) {
+        String id = flow.key("sbf");
+        jdbc.update("INSERT INTO single_bar_service_fee_months (id, project_id, bar_merchant_id, billing_month) VALUES (?, ?, ?, ?)",
+                id, flow.project, flow.merchant, month.atDay(1));
+        jdbc.update("INSERT INTO single_bar_service_fee_tickets (parent_ticket_id, order_id, month_id, base_cent, config_id, fee_bps, fee_cent,"
+                + " refund_id) VALUES (?, ?, ?, 50000, 'cfg', 1000, 5000, ?)", id, id, id, refunded ? id : null);
+    }
 
     @Test
     void depositOffsetsTicketRecoveryAndOnlyFinalCollectionClearsSettlement() throws Exception {

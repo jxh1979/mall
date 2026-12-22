@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -167,6 +168,26 @@ class SpaceRentalNegotiationProdHttpTests {
         assertThat(jdbc.queryForObject("SELECT status FROM leasing_leads WHERE id = ?", String.class, lead)).isEqualTo("signed");
         assertThat(boardRows().get(signed).path("rental_status").asText()).isEqualTo("let");
         assertThat(statuses(other)).as("同一线索签下一间后另一间").containsExactly("vacant", "vacant");
+    }
+
+    /**
+     * 第 809 条（PGM:540「铺位租赁状态随意向与合同自动联动」）：意向签约起草后，草稿把铺换成另外两间，「洽谈中」跟着合同走，旧铺回空置。
+     * 改前仍停在意向上的旧铺：旧铺断言红。
+     */
+    @Test
+    void negotiatingFollowsTheDraftedContractAfterItsSpacesChange() throws Exception {
+        String old = flow.shop("k1", 30);
+        String first = flow.shop("k2", 40);
+        String second = flow.shop("k3", 50);
+        String contract = sign(intent(lead(null), old), nextMonth);
+        assertThat(statuses(old)).as("换铺前").containsExactly("negotiating", "negotiating");
+
+        flow.post(flow.drafter, "/api/v1/contracts/" + contract + "/rent-terms", Map.of("idempotency_key", flow.key("edit"),
+                "rent_terms", Map.of("base_rent_cent", ContractProdFlowFixture.BASE_RENT_CENT), "space_ids", List.of(first, second)));
+
+        assertThat(statuses(old)).as("换掉的旧铺").containsExactly("vacant", "vacant");
+        assertThat(statuses(first)).as("换上的第一间").containsExactly("negotiating", "negotiating");
+        assertThat(statuses(second)).as("换上的第二间").containsExactly("negotiating", "negotiating");
     }
 
     /** JDV-10：合同工作台直接起草、没有意向的合同，起草和审批期间铺位空置，审批全部通过起空置另带「已签待交」标注、不列进空置明细。 */

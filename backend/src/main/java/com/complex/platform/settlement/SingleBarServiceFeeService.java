@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
@@ -172,7 +172,7 @@ public class SingleBarServiceFeeService {
      * SVC-R2（追-2、追-117、追-125；裁决 82 原票行不改）：s.total 按每张票最新一条逐票追溯记录的费（没有取售出时锁定的费），s.base 不含任何追溯；
      * c 为该月第一张票被追溯换过封顶的最新一次（第二、三段都是不带 GROUP BY 的聚合，恒一行，没有追溯的月不会丢）。
      */
-    static final String MONTH_TOTAL_FROM = """
+    public static final String MONTH_TOTAL_FROM = """
             single_bar_service_fee_months m,
                    LATERAL (SELECT COALESCE(SUM(t.fee_cent), 0) AS base, COALESCE(SUM(COALESCE(r.fee_cent, t.fee_cent)), 0) AS total
                               FROM single_bar_service_fee_tickets t
@@ -183,7 +183,7 @@ public class SingleBarServiceFeeService {
                               FROM single_bar_service_fee_ticket_retros x WHERE x.month_id = m.id AND x.locks_month_cap) c
             """;
     /** 追溯后的月应收总额＝min(Σ未退票现行逐票费, 现行封顶)；LEAST 忽略空值＝不封顶（配 {@link #MONTH_TOTAL_FROM}）。 */
-    static final String MONTH_TOTAL = "LEAST(s.total, CASE WHEN c.switched THEN c.cap ELSE m.cap_cent END)";
+    public static final String MONTH_TOTAL = "LEAST(s.total, CASE WHEN c.switched THEN c.cap ELSE m.cap_cent END)";
     /** 不含任何追溯的月应收总额。 */
     static final String MONTH_BASE = "LEAST(s.base, m.cap_cent)";
     /** 月应收里属于追溯的部分（正＝补收，负＝减收）。 */
