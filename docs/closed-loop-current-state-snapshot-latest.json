@@ -132,7 +132,7 @@
       "backend_tests": 8699,
       "backend_failures": 0,
       "backend_errors": 0,
-      "web_unit_tests": 2469,
+      "web_unit_tests": 2470,
       "ui_tests": 48,
       "real_backend_ui_tests": 3,
       "last_run_passed": true,

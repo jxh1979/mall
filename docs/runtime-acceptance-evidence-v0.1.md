@@ -16,11 +16,11 @@
 
 | 绑定项 | 当前值 |
 |---|---|
-| 生成时的 Git HEAD | `fd8b699540bd7c2934d91883f64ee60df7e09524`（feature/business-code-batch188-20261106） |
+| 生成时的 Git HEAD | `59314236f89e791a397bc7508dc8bd6bd5692834`（feature/business-code-batch189-20261106） |
 | 生成时工作树 | 干净 |
-| 源码指纹 sha256 | `2606a2861693592b2751dd8b82dc694e3630e0cc999f15d4c9f9471a0a76545b` |
-| 指纹覆盖文件数 | 4072 |
-| 生成时间 | 2026-12-22T19:53:02.558Z |
+| 源码指纹 sha256 | `5ab3e828e8f577f93952669ac6a62293d6cbb1f3f749bfc5a60dbed7f1ae0155` |
+| 指纹覆盖文件数 | 4073 |
+| 生成时间 | 2026-12-22T20:14:55.908Z |
 | 最大有效天数 | 30 |
 
 > 校验规则（`--check`）：若当前源码指纹与本文记录不一致（源码已变更），或本证据超过最大有效天数，则立即 FAIL；陈旧证据不再自欺 PASS。
@@ -55,17 +55,17 @@
 | failures | 0 |
 | errors | 0 |
 | skipped | 0 |
-| latest_mtime | 2026-12-22T19:49:55.547Z |
+| latest_mtime | 2026-12-22T20:12:45.056Z |
 
 ## 4. Web 与 UI 验收证据
 
 | 证据 | 当前值 |
 |---|---|
 | Web dist index | 存在 |
-| Web main JS | `apps/web/dist/assets/main-DQo1YpwY.js` 4337 bytes |
+| Web main JS | `apps/web/dist/assets/main-CETtkstK.js` 4337 bytes |
 | 最大静态资源 | `apps/web/dist/assets/vendor-antd-Bh_XtmOr.js` 251112 bytes |
 | 主包过大 warning 预期 | 无 |
-| 前端单元测试源文件 | 406 个文件，2469 条测试定义 |
+| 前端单元测试源文件 | 407 个文件，2470 条测试定义 |
 | Playwright 常规 UI | 报告存在，48 条测试定义 |
 | Playwright 真实后端 UI | 报告缺失，3 条测试定义 |
 | Playwright last-run | passed |
