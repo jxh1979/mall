@@ -1,6 +1,6 @@
 # 开发规则唯一载体归口
 
-规则版本：V0.07
+规则版本：V0.08
 
 本文是范围收口后的开发阅读入口。以下内容均从指定 authority SHA 逐字迁入；原文中的“修改前”“修改后”“作废”“待裁”等状态标签继续有效，迁入不改变其状态。
 
@@ -1922,7 +1922,7 @@ authority L49-L74：
 authority L14-L18：
 
     ## 密钥分类（重要）
-    - **app 自有（随机生成，见 `ops/keyvault/keys.list`）**：`COMPLEX_KEYVAULT_PII_KEY`、`COMPLEX_TICKET_SIGNING_SECRET`、`COMPLEX_BAR_INVITATION_SIGNING_SECRET`、`JWT_SECRET`。
+    - **app 自有（随机生成，见 `ops/keyvault/keys.list`）**：`COMPLEX_KEYVAULT_PII_KEY`、`COMPLEX_TICKET_SIGNING_SECRET`、`COMPLEX_BAR_INVITATION_SIGNING_SECRET`。
     - **外部既定（勿随机生成，DBA/IT 按实际值追加到 `secrets.env`）**：`COMPLEX_DATABASE_PASSWORD`、`COMPLEX_DATABASE_APP_PASSWORD`（须与 Postgres role 实际密码一致）、`P0_ADMIN_PASSWORD`（如启用）。
     - 新增 app 自有密钥：在 `keys.list` 加一行即被 generate/provision/verify 覆盖。
 

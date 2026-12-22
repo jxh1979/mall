@@ -20,11 +20,11 @@
 
 | 指标 | 数量 |
 |---|---:|
-| 预期提交项 | 15 |
-| 等待提交 | 15 |
+| 预期提交项 | 13 |
+| 等待提交 | 13 |
 | 有效提交 | 0 |
 | 无效提交 | 0 |
-| P0 等待提交 | 13 |
+| P0 等待提交 | 11 |
 | P0 有效提交 | 0 |
 | P0 无效提交 | 0 |
 
@@ -32,8 +32,8 @@
 
 | owner_group | expected_submissions | awaiting_submission | valid_submission | invalid_submission |
 | --- | --- | --- | --- | --- |
-| IT/运维/安全 | 12 | 12 | 0 | 0 |
-| 技术实现负责人 | 2 | 2 | 0 | 0 |
+| IT/运维/安全 | 11 | 11 | 0 | 0 |
+| 技术实现负责人 | 1 | 1 | 0 | 0 |
 | 财务 | 1 | 1 | 0 | 0 |
 
 ## 5. 提交项状态
@@ -43,7 +43,6 @@
 | SUB-it-ops-security-PRD-160-001 | IT/运维/安全 | PRD-160-001 | P0 | ops160 | awaiting_submission | docs/production-readiness-evidence/submissions/it-ops-security/PRD-160-001/manifest-PRD-160-001.json |  |  |
 | SUB-it-ops-security-PRD-CRED-001 | IT/运维/安全 | PRD-CRED-001 | P0 | credential | awaiting_submission | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-001/manifest-PRD-CRED-001.json |  |  |
 | SUB-it-ops-security-PRD-CRED-DB-001 | IT/运维/安全 | PRD-CRED-DB-001 | P0 | credential | awaiting_submission | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-DB-001/manifest-PRD-CRED-DB-001.json |  |  |
-| SUB-it-ops-security-PRD-CRED-JWT-001 | IT/运维/安全 | PRD-CRED-JWT-001 | P0 | credential | awaiting_submission | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json |  |  |
 | SUB-it-ops-security-PRD-CRED-NAS-001 | IT/运维/安全 | PRD-CRED-NAS-001 | P0 | credential | awaiting_submission | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-NAS-001/manifest-PRD-CRED-NAS-001.json |  |  |
 | SUB-it-ops-security-PRD-CRED-OPS-001 | IT/运维/安全 | PRD-CRED-OPS-001 | P0 | credential | awaiting_submission | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-OPS-001/manifest-PRD-CRED-OPS-001.json |  |  |
 | SUB-it-ops-security-PRD-NAS-ALERT-001 | IT/运维/安全 | PRD-NAS-ALERT-001 | P0 | nas | awaiting_submission | docs/production-readiness-evidence/submissions/it-ops-security/PRD-NAS-ALERT-001/manifest-PRD-NAS-ALERT-001.json |  |  |
@@ -52,7 +51,6 @@
 | SUB-it-ops-security-PRD-NAS-SCHEDULE-001 | IT/运维/安全 | PRD-NAS-SCHEDULE-001 | P0 | nas | awaiting_submission | docs/production-readiness-evidence/submissions/it-ops-security/PRD-NAS-SCHEDULE-001/manifest-PRD-NAS-SCHEDULE-001.json |  |  |
 | SUB-it-ops-security-SEC-P0-OPS-RECOVERY-001 | IT/运维/安全 | SEC-P0-OPS-RECOVERY-001 | P0 | ops160 | awaiting_submission | docs/production-readiness-evidence/submissions/it-ops-security/SEC-P0-OPS-RECOVERY-001/manifest-SEC-P0-OPS-RECOVERY-001.json |  |  |
 | SUB-it-ops-security-SEC-P2-CSRF-API-001 | IT/运维/安全 | SEC-P2-CSRF-API-001 | P2 | security | awaiting_submission | docs/production-readiness-evidence/submissions/it-ops-security/SEC-P2-CSRF-API-001/manifest-SEC-P2-CSRF-API-001.json |  |  |
-| SUB-technical-owner-PRD-CRED-JWT-001 | 技术实现负责人 | PRD-CRED-JWT-001 | P0 | credential | awaiting_submission | docs/production-readiness-evidence/submissions/technical-owner/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json |  |  |
 | SUB-technical-owner-SEC-P2-CSRF-API-001 | 技术实现负责人 | SEC-P2-CSRF-API-001 | P2 | security | awaiting_submission | docs/production-readiness-evidence/submissions/technical-owner/SEC-P2-CSRF-API-001/manifest-SEC-P2-CSRF-API-001.json |  |  |
 | SUB-finance-PRD-CRED-001 | 财务 | PRD-CRED-001 | P0 | credential | awaiting_submission | docs/production-readiness-evidence/submissions/finance/PRD-CRED-001/manifest-PRD-CRED-001.json |  |  |
 

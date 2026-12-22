@@ -1360,12 +1360,6 @@ COMPLEX_DATABASE_URL=jdbc:postgresql://127.0.0.1:5432/complex
 COMPLEX_DATABASE_NAME=complex
 COMPLEX_DATABASE_USERNAME=<fill-from-credential-ledger>
 COMPLEX_DATABASE_PASSWORD=<fill-from-credential-ledger>
-COMPLEX_REDIS_URL=redis://localhost:6379
-COMPLEX_NATS_URL=nats://localhost:4222
-COMPLEX_MINIO_ENDPOINT=http://localhost:9000
-COMPLEX_MINIO_ACCESS_KEY=<fill-from-credential-ledger>
-COMPLEX_MINIO_SECRET_KEY=<fill-from-credential-ledger>
-JWT_SECRET=<fill-at-least-32-random-characters>
 ```
 
 > 运行配置收口（2026-06-13）：Spring Boot 正式数据源只接受 `jdbc:postgresql://host:port/database` 形态的 `COMPLEX_DATABASE_URL`；数据库账号和密码必须拆到 `COMPLEX_DATABASE_USERNAME`/`COMPLEX_DATABASE_PASSWORD`，不得继续使用 `postgresql://user:password@host:port/database` 旧配置形态。160 发布和回滚均由 `ops/160/complex-runtime-config-check.sh` 阻断错误配置。
@@ -1497,3 +1491,4 @@ JWT_SECRET=<fill-at-least-32-random-characters>
 | 2026-07-19 项26 限速 | 增 | 敏感端点应用层限速落地：登录/刷新/手机验证码登录、支付、退款超阈值返 429 `RATE_LIMITED` + `Retry-After`；维度=按来源 IP（`RateLimitInterceptor`，经 nginx `X-Real-IP` 取真实客户端）+ 按手机号（`CustomerService` OTP 撞码，OTP 无账号锁定故此维度补位）；进程内固定窗口，阈值可配（`complex.rate-limit.*`，默认开启，测试关闭）；与既有账号锁定（连续失败封号，401 `ACCOUNT_LOCKED`）错误码/机制均不同，互补不冲突；`RATE_LIMITED`(429) 早已在契约失败码枚举内，无需新增 | 36 项审计项 26：敏感端点仅靠账号锁定，缺通用请求频率限速 |
 | 2026-12-22 | 改 | 文首、§1、§2、§5、§8.6、§8.7、§11、§13.2、§13.3、§18～§21 | 开放平台「先换令牌」改为现行逐次签名，删去已不存在的 `/api/open/auth/*`；Spring Data JPA 改为现行的 Spring JDBC 手写 SQL | 端点已于 2026-06-22 从代码删除；`backend/pom.xml` 只有 `spring-boot-starter-jdbc`，没有 data-jpa；待开发清单第 796 条 |
 | 2026-12-22 | 改 | 终端能力开关：终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |
+| 2026-12-22 | 改 | 配置示例删去后端不读的 Redis、NATS、MinIO 与 `JWT_SECRET` 六行 | 待开发清单第 877 条 |

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.57",
+    "version": "V1.58",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -16968,7 +16968,7 @@
         ],
         "operationId": "createBusinessEntityBinding",
         "summary": "创建四类主体唯一绑定",
-        "description": "第十八批 E 段（第 19 条）：商户须在 entity.binding.manage 可触及的项目里，三个主体须关联该商户所在项目。第十八批 DQ 段第 716 条 716-R3a（规矩 63；PGM:495「区分自营、租赁、联营、代运营、服务商接入、其他等合作方式」）：商户合作方式不是自营（租赁、联营、代运营、服务商接入、其他，或未定）时，运营主体 operation_entity_id 不能是平台自己的公司（城市项目公司、娱乐平台公司、游乐公司、传媒公司、中央餐饮公司），400 MERCHANT_OPERATION_ENTITY_NOT_ALLOWED（「非自营商户的运营主体不能选平台自己的公司；公司自己经营的请把合作方式登记为自营」），最高权限同样拦；合同主体、结算主体不拦。招商签约自动建档（signLeasingIntent）经本闸同样拦、整笔回滚。第十八批 DV 段 722-R3：组织与商户档案页的「建主体绑定」入口不传 effective_from 和 change_reason，默认当天生效，同步商户档案的运营、合同及结算主体。",
+        "description": "第十八批 E 段（第 19 条）：商户须在 entity.binding.manage 可触及的项目里，三个主体须关联该商户所在项目。第十八批 DQ 段第 716 条 716-R3a（规矩 63；PGM:495「区分自营、租赁、联营、代运营、服务商接入、其他等合作方式」）：商户合作方式不是自营（租赁、联营、代运营、服务商接入、其他，或未定）时，运营主体 operation_entity_id 不能是平台自己的公司（城市项目公司、娱乐平台公司、游乐公司、传媒公司、中央餐饮公司），400 MERCHANT_OPERATION_ENTITY_NOT_ALLOWED（「非自营商户的运营主体不能选平台自己的公司；公司自己经营的请把合作方式登记为自营」），最高权限同样拦；合同主体、结算主体不拦。招商签约自动建档（signLeasingIntent）经本闸同样拦、整笔回滚。第十八批 DV 段 722-R3：组织与商户档案页的「建主体绑定」入口不传 effective_from 和 change_reason，默认当天生效，同步商户档案的运营、合同及结算主体。生效日、结束日与「当天」一律按北京日判（第十八批 FI 段第 870 条）。",
         "x-permission": "entity.binding.manage",
         "x-data-scope": "project-merchant",
         "x-terminal-allowed": [
@@ -17004,7 +17004,7 @@
         ],
         "operationId": "changeBusinessEntityBinding",
         "summary": "变更四类主体绑定",
-        "description": "第十八批 E 段（第 19 条）：对象须在本入口权限码可触及的项目里（可跨项目角色勾中的项目也算），范围闸在幂等之前，同一幂等键在失去该项目后重放 403、不返回第一次结果。第十八批 DQ 段第 716 条 716-R3a（规矩 63）：启用（action=active）时同 createBusinessEntityBinding 再判运营主体——商户合作方式不是自营（含未定）而运营主体是平台自己的公司的，400 MERCHANT_OPERATION_ENTITY_NOT_ALLOWED（「非自营商户的运营主体不能选平台自己的公司；公司自己经营的请把合作方式登记为自营」）。",
+        "description": "第十八批 E 段（第 19 条）：对象须在本入口权限码可触及的项目里（可跨项目角色勾中的项目也算），范围闸在幂等之前，同一幂等键在失去该项目后重放 403、不返回第一次结果。第十八批 DQ 段第 716 条 716-R3a（规矩 63）：启用（action=active）时同 createBusinessEntityBinding 再判运营主体——商户合作方式不是自营（含未定）而运营主体是平台自己的公司的，400 MERCHANT_OPERATION_ENTITY_NOT_ALLOWED（「非自营商户的运营主体不能选平台自己的公司；公司自己经营的请把合作方式登记为自营」）。生效日、结束日与「当天」一律按北京日判（第十八批 FI 段第 870 条）。",
         "x-permission": "entity.binding.manage",
         "x-data-scope": "project-merchant",
         "x-terminal-allowed": [

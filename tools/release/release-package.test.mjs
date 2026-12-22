@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 // ROOT-06 R6：统一发布包构建器与安装向导的沙箱演练（BSM「能自动识别环境的安装包 + 内附教程」条，BSM:1973、1974、1966、1967）。
 // ROOT-03 R16：包里登记客人安卓 App（有则带上、教程写包内位置），客人 iPhone App 与微信小程序未登记入口即写「尚未发布」。
 // 只在临时目录里跑：COMPLEX_INSTALL_ROOT 指向沙箱根，systemctl/nginx/psql 等系统命令全部换成 PATH 前置的假命令；
@@ -66,7 +66,10 @@ const shim = (name, body = "") => put(path.join(shims, name), `#!/bin/sh\necho "
 shim("id", "echo 0");
 for (const name of ["systemctl", "nginx", "useradd", "chown", "journalctl", "mount", "umount", "sleep", "apt-get"]) shim(name);
 shim("lsblk", '[ -n "$SHIM_LSBLK" ] && printf "%s\\n" "$SHIM_LSBLK"');
-shim("runuser", "cat >/dev/null");
+// 建库的 SQL 从标准输入来；备份经它跑 pg_dump，SHIM_DUMP=fail 时导不出来。
+shim("runuser", `case "$*" in *pg_dump*) [ "$SHIM_DUMP" != fail ] || exit 1; echo fake-dump ;; *) cat >/dev/null ;; esac`);
+// 沙箱目录都在同一块盘上：路径含 /mnt/nas 当作另挂的盘，其余当作本机根盘。
+shim("findmnt", 'case "$*" in */mnt/nas*) echo /mnt/nas ;; *) echo / ;; esac');
 shim("psql", "cat >/dev/null");
 shim("java", "echo 'openjdk version \"21.0.4\" 2024-07-16' >&2");
 shim("curl", '[ "$SHIM_HEALTH" = fail ] && exit 7');
@@ -112,7 +115,7 @@ test("构建器：包内容、哈希、迁移清单、登记表白名单与教�
   const pkg = full.pkg;
   for (const f of ["manifest.json", "SHA256SUMS", "安装.sh", "U盘首次制钥.sh", "keyvault/lib.sh", "keyvault/generate-keystore.sh",
     "keyvault/provision-from-usb.sh", "keyvault/verify-provisioned.sh", "keyvault/keys.list", "config/install.env",
-    "config/nginx-complex.conf.tmpl", "config/complex-api.service.tmpl", "server/complex-api.jar", "server/web/index.html",
+    "config/nginx-complex.conf.tmpl", "config/complex-api.service.tmpl", "config/complex-backup.sh", "server/complex-api.jar", "server/web/index.html",
     "clients/staff-android/complex-terminal-test.apk", "clients/staff-android/complex-terminal-prod.apk", "教程/使用教程.html"]) {
     assert.ok(exists(path.join(pkg, f)), `包内缺 ${f}`);
   }
@@ -322,6 +325,83 @@ test("安装：生产升级插着 U 盘即沿用现有密钥；不插 U 盘被�
   assert.notEqual(unplugged.status, 0, unplugged.out);
   assert.match(unplugged.out, /不能直接改装/);
   assert.equal(sha(`${prodRoot}/etc/complex/secrets.env`), before);
+});
+
+const dumps = (root) => (exists(`${root}/var/backups/complex`) ? fs.readdirSync(`${root}/var/backups/complex`).filter((f) => f.endsWith(".dump")) : []);
+
+test("备份：没给第二份位置，装完提示还没有第二份、不写安装完成；每天定时备份已打开", () => {
+  const root = newRoot();
+  const r = run(inPkg(full.pkg, "安装.sh"), root);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /还没有第二份/);
+  assert.doesNotMatch(r.out, /安装完成/);
+  assert.match(read(path.join(tmp, `shim-${path.basename(root)}.log`)), /^systemctl enable --now complex-backup\.timer$/m);
+  assert.match(read(`${root}/etc/systemd/system/complex-backup.timer`), /^OnCalendar=.* 03:30:00 Asia\/Shanghai$/m);
+  const unit = read(`${root}/etc/systemd/system/complex-backup.service`);
+  assert.match(unit, /^ExecStart=\/opt\/complex\/backup\/complex-backup\.sh$/m);
+  assert.match(unit, /^After=.*postgresql\.service/m, "开机补跑的备份要等数据库起来");
+  assert.ok(exists(`${root}/opt/complex/backup/complex-backup.sh`));
+});
+
+test("备份：给了 NAS 目录，数据库与附件都拷到第二份；目录没挂载就提示没有第二份", () => {
+  const root = newRoot();
+  const nas = `${root}/mnt/nas/complex`;
+  fs.mkdirSync(nas, { recursive: true });
+  put(`${root}/var/lib/complex/evidence-files/a.jpg`, "报损照片");
+  const r = run(inPkg(full.pkg, "安装.sh"), root, { NAS_BACKUP_TARGET_DIR: nas });
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /安装完成/);
+  assert.ok(exists(`${nas}/db`), "数据库没有拷到第二份");
+  assert.equal(fs.readdirSync(`${nas}/db`).length, 1);
+  assert.equal(read(`${nas}/files/evidence-files/a.jpg`), "报损照片");
+  assert.match(read(`${root}/etc/complex/backup.env`), /^NAS_BACKUP_TARGET_DIR=/m);
+
+  const unmounted = newRoot();
+  fs.mkdirSync(`${unmounted}/mnt/empty`, { recursive: true });
+  const bad = run(inPkg(full.pkg, "安装.sh"), unmounted, { NAS_BACKUP_TARGET_DIR: `${unmounted}/mnt/empty` });
+  assert.match(bad.out, /还没有第二份/);
+  assert.match(bad.out, /不存在或没有挂载/);
+  assert.doesNotMatch(bad.out, /安装完成/);
+  assert.deepEqual(fs.readdirSync(`${unmounted}/mnt/empty`), [], "没挂载的目录在本机硬盘上，不该往里拷");
+});
+
+test("备份：本机已删的附件不留在第二份，移到按日期的目录，30 天后清掉", () => {
+  const root = newRoot();
+  const nas = `${root}/mnt/nas/complex`;
+  const cert = `${root}/var/lib/complex/evidence-files/cert.jpg`;
+  fs.mkdirSync(nas, { recursive: true });
+  put(cert, "学生证");
+  const r = run(inPkg(full.pkg, "安装.sh"), root, { NAS_BACKUP_TARGET_DIR: nas });
+  assert.equal(r.status, 0, r.out);
+  fs.rmSync(cert);
+  put(`${nas}/deleted/20200101/evidence-files/old.jpg`, "早已删掉的");
+  fs.utimesSync(`${nas}/deleted/20200101`, 1577836800, 1577836800);
+  const daily = run(`${root}/opt/complex/backup/complex-backup.sh`, root);
+  assert.equal(daily.status, 0, daily.out);
+  assert.ok(!exists(`${nas}/files/evidence-files/cert.jpg`), "本机已删的附件还留在第二份");
+  assert.deepEqual(fs.readdirSync(`${nas}/deleted`).map((day) => read(`${nas}/deleted/${day}/evidence-files/cert.jpg`)), ["学生证"]);
+});
+
+test("备份：升级先备份数据库，备份不成就停、不放新版本；新版本起不来时写明升级前副本在哪", () => {
+  const root = newRoot();
+  assert.equal(run(inPkg(full.pkg, "安装.sh"), root).status, 0);
+  for (const part of ["api", "web", "clients"]) {
+    const base = `${root}/opt/complex/${part}`;
+    fs.renameSync(path.join(base, currentOf(root, part)), `${base}/releases/old-1`);
+    fs.rmSync(`${base}/current`);
+    fs.symlinkSync("releases/old-1", `${base}/current`);
+  }
+  const before = dumps(root).length;
+  const stopped = run(inPkg(full.pkg, "安装.sh"), root, { SHIM_DUMP: "fail" });
+  assert.notEqual(stopped.status, 0, stopped.out);
+  assert.match(stopped.out, /升级前备份失败，没有升级/);
+  assert.equal(currentOf(root, "api"), "releases/old-1");
+  assert.equal(dumps(root).length, before, "没导出来的半截文件不能留作备份");
+
+  const failed = run(inPkg(full.pkg, "安装.sh"), root, { SHIM_HEALTH: "fail" });
+  assert.match(failed.out, /已自动恢复到上一版本/);
+  assert.equal(dumps(root).length, before + 1);
+  assert.ok(failed.out.includes(dumps(root).at(-1)), failed.out);
 });
 
 test("U盘首次制钥：口令过短即停止；已有钥匙的 U 盘不能重做；空 U 盘做成钥匙", () => {

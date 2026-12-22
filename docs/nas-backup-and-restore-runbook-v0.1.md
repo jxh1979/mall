@@ -2,7 +2,7 @@
 
 ## 1. 文档定位
 
-本文用于收口生产环境 NAS 备份和恢复演练的最低可执行方案。P0 默认使用 NAS 作为备份目标，覆盖 PostgreSQL、对象存储、配置文件和关键运行脚本。未完成恢复演练前，不得判定真实生产可恢复。
+本文用于收口生产环境 NAS 备份和恢复演练的最低可执行方案。P0 默认使用 NAS 作为备份目标，覆盖 PostgreSQL、附件、配置文件和关键运行脚本。未完成恢复演练前，不得判定真实生产可恢复。
 
 已确认 NAS 服务器地址为 `192.168.88.113`，挂载协议采用 SMB，共享路径为 `//192.168.88.113/bn`。160 机器执行备份脚本时，不得把该 IP 直接当成本地目录使用；IT/运维需先把 `//192.168.88.113/<share>` 挂载到 160 的本地目录，再把 `NAS_BACKUP_TARGET_DIR` 指向该挂载目录。当前正式挂载目录为 `/mnt/complex-nas-backup`。SMB 账号、共享凭证和可选加密口令只进入生产凭证台账或安全保管位置，不得写入本文档；本文只记录账号名、凭证引用和验收证据。
 
@@ -11,7 +11,7 @@
 | 资产 | P0 备份要求 |
 |---|---|
 | PostgreSQL | 每日全量备份，保留可恢复校验记录 |
-| 对象存储 | 上传附件、证据文件、合同附件、图片等按日同步 |
+| 附件 | 上传附件、证据文件、合同附件存在后端本机 `COMPLEX_EVIDENCE_ATTACHMENT_DIR`，点单商品图片存在 `COMPLEX_BAR_POS_IMAGE_DIR`（160 没设时为 `/opt/complex/api/data/evidence-files`、`/opt/complex/api/data/bar-images`）；`complex-backup.sh` 每次备份时增量同步到 NAS 的 `attachments/evidence-files`、`attachments/bar-images`，不进每日整包；本机已删的移到 `attachments-deleted/<日期>/`，30 天后清掉 |
 | 配置文件 | `.env` 模板、Nginx 配置、systemd 配置、部署配置脱敏归档 |
 | 运行脚本 | `ops/160/*.sh`、发布脚本、回滚脚本、健康检查脚本 |
 | 文档包 | 当前活跃交付包按版本归档 |
@@ -23,7 +23,7 @@
 | 目标 | NAS，服务器地址 `192.168.88.113`，共享 `bn`，UNC `//192.168.88.113/bn` |
 | 160 挂载口径 | 先将 `//192.168.88.113/<share>` 通过 SMB 挂载为 160 本地目录；当前生产路径为 `/mnt/complex-nas-backup`，再配置 `NAS_BACKUP_TARGET_DIR=/mnt/complex-nas-backup` |
 | 强制同步开关 | 生产恢复验收时设置 `REQUIRE_NAS_BACKUP_SYNC=true`，缺少 `NAS_BACKUP_TARGET_DIR` 必须失败 |
-| 频率 | 数据库每日一次；对象存储和配置每日同步；发布前手动备份 |
+| 频率 | 数据库每日一次；附件和配置每日同步；`complex-deploy-api.sh` 切换版本前自动跑一次 `complex-backup.sh pre-deploy`，备份不成不切换 |
 | 保留 | `RETENTION_DAYS=30`；容量上限 `CAPACITY_LIMIT=1TB`，由 NAS 侧或运维任务执行容量告警 |
 | 权限 | 当前 SMB 用户名为 `jxh1`，凭证引用 `cred://prod/nas/smb/complex-backup-rw`；密码不得进入文档、聊天、脚本仓库或日志 |
 | 加密 | 当前总控口径为备份归档不加密；160 必须显式设置 `ALLOW_UNENCRYPTED_BACKUPS=true`，并依赖 SMB 最小权限、NAS ACL、`.sha256` 校验和恢复演练补偿风险 |
@@ -35,9 +35,9 @@
 
 ## 4. 恢复验收标准
 
-Given 已存在最近一次数据库和对象存储备份，  
+Given 已存在最近一次数据库和附件备份，
 When IT 在临时环境执行恢复演练，  
-Then 数据库能启动、核心表可查询、对象文件可读取、配置可加载，并记录 `restore.drill_completed`。
+Then 数据库能启动、核心表可查询、附件可打开、配置可加载，并记录 `restore.drill_completed`。
 
 Given NAS 备份任务失败，  
 When 到达检查时间，  
@@ -66,10 +66,10 @@ Then 必须先完成发布前备份或确认最近备份可用。
 
 1. IT 在 `192.168.88.113` 创建或确认 SMB 共享 `bn`、账号 `jxh1`、最小权限、容量告警和访问审计。
 2. 运维把 `//192.168.88.113/bn` 挂载到 160 本地目录 `/mnt/complex-nas-backup`，并在 160 运行配置中填写 `NAS_BACKUP_TARGET_DIR=/mnt/complex-nas-backup`。
-3. 160 环境配置数据库备份、对象存储同步和配置归档任务。
+3. 160 环境配置数据库备份、附件同步和配置归档任务。
 4. 当前不启用备份文件加密，运行配置必须显式写入 `ALLOW_UNENCRYPTED_BACKUPS=true`；如后续改启用加密，则删除该开关并配置 `BACKUP_ENCRYPTION_PASSPHRASE_FILE`。
 5. 每次备份生成快照编号、`.tar.gz` 归档、`.sha256` 校验文件、日志和 NAS 同步结果。
-6. 上线前恢复到临时环境，验证数据库、对象文件和配置。
+6. 上线前恢复到临时环境，验证数据库、附件和配置。附件恢复：把 NAS 上 `attachments/` 下两个目录的内容拷回第 2 节所列的后端目录，属主为运行后端的账号。附件拷回之前不要让备份先跑，否则 NAS 上的附件会被当成本机已删的移走。
 7. 失败时记录原因、补救动作和复测时间。
 
 ## 6.1 160 配置模板
@@ -151,6 +151,28 @@ P0-A 最小验收：
 3. IT 按 `complex-backup-alert.example` 配置真实告警 secret。
 4. 执行一次 scheduled 备份和一次恢复演练。
 5. 回填生产前置台账和证据链接。
+
+## 6.5 用安装包装的机器
+
+安装包用系统自带的 PostgreSQL，不用 `ops/160` 的脚本，备份由包内 `complex-backup.sh`（装到 `/opt/complex/backup/`）完成。
+
+| 项目 | 口径 |
+|---|---|
+| 时间 | `complex-backup.timer` 北京时间每日 03:30；`安装.sh` 升级前先跑一次，备份不成就停、不升级 |
+| 本机一份 | `/var/backups/complex/complex-<时间>.dump`，留 30 天 |
+| 第二份 | 安装时给 `sudo NAS_BACKUP_TARGET_DIR=<已挂载的 NAS 或外接盘目录> ./安装.sh`，记在 `/etc/complex/backup.env`；数据库在该目录 `db/`（留 30 天），附件与商品图片在 `files/`，本机已删的移到 `deleted/<日期>/`、30 天后清掉。每台机器用自己的目录 |
+| 没有第二份 | 没给目录、目录没挂载或拷贝失败时，安装结束只提示「数据还没有第二份」，不写「安装完成」；每日任务以失败结束，用 `systemctl status complex-backup` 看 |
+| 加密 | 与第 3 节一致，不加密，依赖 NAS 最小权限；PII 字段在库内已是密文，解开要用授权 U 盘里的密钥 |
+
+换机恢复：新机器插同一把授权 U 盘装好同一版本，这一次不要带 `NAS_BACKUP_TARGET_DIR`。带了会先跑一次备份，新机的附件目录是空的，第二份 `files/` 里的附件会全部移进 `deleted/<当天日期>/`；万一已经带了，30 天内改从那里拷回。装好后依次执行，最后一步才带上备份目录：
+
+```bash
+sudo systemctl stop complex-api
+sudo cat <备份目录>/db/complex-<时间>.dump | sudo runuser -u postgres -- pg_restore --clean --if-exists --create -d postgres
+sudo rsync -rt <备份目录>/files/ /var/lib/complex/ && sudo chown -R complex:complex /var/lib/complex
+sudo systemctl start complex-api
+sudo NAS_BACKUP_TARGET_DIR=<备份目录> ./安装.sh
+```
 
 ## 7. 关联文档
 

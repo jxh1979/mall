@@ -1,5 +1,5 @@
 {
-  "document_version": "V0.06",
+  "document_version": "V0.08",
   "markers": [
     "CLOSED_LOOP_CURRENT_STATE_SNAPSHOT_READY",
     "SNAPSHOT_FROM_REQUIREMENTS_CODE_MATRIX",
@@ -106,21 +106,21 @@
       "clean": true
     },
     "production_evidence": {
-      "expected_submissions": 15,
-      "awaiting_submission": 15,
+      "expected_submissions": 13,
+      "awaiting_submission": 13,
       "valid_submission": 0,
       "invalid_submission": 0,
-      "p0_expected": 13,
-      "p0_awaiting_submission": 13,
+      "p0_expected": 11,
+      "p0_awaiting_submission": 11,
       "p0_valid_submission": 0,
       "p0_invalid_submission": 0,
       "complete": false
     },
     "production_blockers": {
       "readiness_blockers": 6,
-      "credential_blockers": 4,
+      "credential_blockers": 3,
       "finding_blockers": 2,
-      "blocking_total": 12,
+      "blocking_total": 11,
       "complete": false
     },
     "nas_current_state": {
@@ -159,17 +159,17 @@
       "status": "mock_or_sandbox_acceptance_ready_but_production_evidence_pending"
     },
     "owner_action_manifest_links": {
-      "unique_unresolved_items": 12,
+      "unique_unresolved_items": 11,
       "owner_action_packs": 3,
-      "duplicated_owner_action_rows": 15,
-      "related_submission_rows": 15,
+      "duplicated_owner_action_rows": 13,
+      "related_submission_rows": 13,
       "items_without_manifest": 0,
       "complete": true,
       "status": "open_actions_present"
     }
   },
   "production_ready_next_actions": {
-    "p0_awaiting_submission_total": 13,
+    "p0_awaiting_submission_total": 11,
     "p0_awaiting_submission_sample": [
       {
         "item_id": "PRD-160-001",
@@ -188,12 +188,6 @@
         "owner_group": "IT/运维/安全",
         "category": "credential",
         "manifest_path": "docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-DB-001/manifest-PRD-CRED-DB-001.json"
-      },
-      {
-        "item_id": "PRD-CRED-JWT-001",
-        "owner_group": "IT/运维/安全",
-        "category": "credential",
-        "manifest_path": "docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json"
       },
       {
         "item_id": "PRD-CRED-NAS-001",
@@ -238,10 +232,10 @@
         "manifest_path": "docs/production-readiness-evidence/submissions/it-ops-security/SEC-P0-OPS-RECOVERY-001/manifest-SEC-P0-OPS-RECOVERY-001.json"
       },
       {
-        "item_id": "PRD-CRED-JWT-001",
-        "owner_group": "技术实现负责人",
+        "item_id": "PRD-CRED-001",
+        "owner_group": "财务",
         "category": "credential",
-        "manifest_path": "docs/production-readiness-evidence/submissions/technical-owner/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json"
+        "manifest_path": "docs/production-readiness-evidence/submissions/finance/PRD-CRED-001/manifest-PRD-CRED-001.json"
       }
     ],
     "readiness_blockers": [
@@ -302,13 +296,6 @@
         "status": "pending_info",
         "blocking_scope": "阻塞生产数据库接入",
         "next_action": "2026-12-22 核实：生产后端以 COMPLEX_DATABASE_CREDENTIAL_SEPARATION_ENFORCED=true 运行，启动守卫拒绝开发默认账号或口令，也拒绝应用与 owner 共用账号或口令，本次启动已通过守卫；口令强度、轮换日期和 credential_ref 还没有留证据。待 IT 补录 credential_ref 与轮换证据；补到期日和维护窗口"
-      },
-      {
-        "id": "PRD-CRED-JWT-001",
-        "owner": "IT/安全/技术负责人",
-        "status": "pending_info",
-        "blocking_scope": "阻塞生产登录和开放接口签发",
-        "next_action": "设计签名版本、双验窗口、旧 token 失效计划"
       },
       {
         "id": "PRD-CRED-NAS-001",
@@ -408,9 +395,9 @@
     "can_enter_business_acceptance": false,
     "can_claim_production_ready": false,
     "production_ready_blockers": [
-      "15 production evidence submissions awaiting, including 13 P0",
+      "13 production evidence submissions awaiting, including 11 P0",
       "NAS current state is passed; SEC-P0-OPS-RECOVERY-001 cannot close",
-      "12 production blocker register items remain open (6 readiness, 4 credential, 2 security findings)",
+      "11 production blocker register items remain open (6 readiness, 3 credential, 2 security findings)",
       "9 external evidence or supplier-backed requirements remain partial"
     ]
   }

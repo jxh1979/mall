@@ -46,6 +46,27 @@ write_checksum() {
   echo "$checksum_file"
 }
 
+# 后端配置里的目录，没设取默认。只在子壳里读：complex.env 还有加密开关等，整份载入会改变备份方式。
+api_dir() {
+  (
+    for file in /etc/complex/complex.env "$HOME/.complex/complex.env"; do
+      # shellcheck disable=SC1090
+      [[ ! -f "$file" ]] || source "$file"
+    done
+    printf '%s' "${!1:-/opt/complex/api/data/$2}"
+  )
+}
+
+# 附件增量同步，本机已删的（如客人注销时删掉的证件照片）移到按日期的目录、30 天后清掉；视频单个可到 50MB，不进每天的整包。
+sync_attachments() {
+  local source_dir
+  source_dir="$(api_dir "$1" "$3")"
+  if [[ -d "$source_dir" ]]; then
+    mkdir -p "$2/attachments"
+    rsync -a --delete --backup --backup-dir="$2/attachments-deleted/$(date +%Y%m%d)/$3" "$source_dir/" "$2/attachments/$3/"
+  fi
+}
+
 sync_to_nas() {
   local artifact="$1"
   local checksum_file="$2"
@@ -67,6 +88,11 @@ sync_to_nas() {
   mkdir -p "$nas_kind_root"
   chmod 700 "$nas_kind_root"
   cp -p "$artifact" "$checksum_file" "$nas_kind_root/"
+  sync_attachments COMPLEX_EVIDENCE_ATTACHMENT_DIR "$nas_root" evidence-files
+  sync_attachments COMPLEX_BAR_POS_IMAGE_DIR "$nas_root" bar-images
+  if [[ -d "$nas_root/attachments-deleted" ]]; then
+    find "$nas_root/attachments-deleted" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +
+  fi
   echo "NAS sync completed: $nas_kind_root/$(basename "$artifact")"
 }
 
@@ -110,9 +136,7 @@ chmod 700 "$BACKUP_ROOT"
 
 echo "Creating backup at $BACKUP_ROOT"
 
-if docker ps --format '{{.Names}}' | grep -qx 'complex-postgres'; then
-  docker exec complex-postgres pg_dump -U complex -d complex --format=custom > "$BACKUP_ROOT/postgres-complex.dump"
-fi
+docker exec complex-postgres pg_dump -U complex -d complex --format=custom > "$BACKUP_ROOT/postgres-complex.dump"
 
 if [[ -d "$HOME/complex-env/infra" ]]; then
   mkdir -p "$BACKUP_ROOT/config"
@@ -127,28 +151,6 @@ fi
 if [[ -d "/etc/complex" ]]; then
   mkdir -p "$BACKUP_ROOT/etc"
   cp -a /etc/complex "$BACKUP_ROOT/etc/complex" 2>/dev/null || true
-fi
-
-if docker ps --format '{{.Names}}' | grep -qx 'complex-redis'; then
-  docker exec complex-redis redis-cli SAVE >/dev/null
-  mkdir -p "$BACKUP_ROOT/redis-data"
-  docker cp complex-redis:/data/. "$BACKUP_ROOT/redis-data/"
-  tar -czf "$BACKUP_ROOT/redis-data.tar.gz" -C "$BACKUP_ROOT/redis-data" .
-  rm -rf "$BACKUP_ROOT/redis-data"
-fi
-
-if docker ps --format '{{.Names}}' | grep -qx 'complex-nats'; then
-  mkdir -p "$BACKUP_ROOT/nats-data"
-  docker cp complex-nats:/data/. "$BACKUP_ROOT/nats-data/" 2>/dev/null || true
-  tar -czf "$BACKUP_ROOT/nats-data.tar.gz" -C "$BACKUP_ROOT/nats-data" .
-  rm -rf "$BACKUP_ROOT/nats-data"
-fi
-
-if docker ps --format '{{.Names}}' | grep -qx 'complex-minio'; then
-  mkdir -p "$BACKUP_ROOT/minio-data"
-  docker cp complex-minio:/data/. "$BACKUP_ROOT/minio-data/"
-  tar -czf "$BACKUP_ROOT/minio-data.tar.gz" -C "$BACKUP_ROOT/minio-data" .
-  rm -rf "$BACKUP_ROOT/minio-data"
 fi
 
 find "$BACKUP_ROOT" -type d -exec chmod 700 {} +
@@ -187,4 +189,4 @@ else
   echo "Backup completed without encryption: $UNENCRYPTED_BACKUP"
 fi
 
-find "$BACKUP_BASE/daily" -mindepth 1 -maxdepth 1 \( -type d -o -name '*.tar.gz.enc' -o -name '*.tar.gz' \) -mtime +14 -print -exec rm -rf {} + 2>/dev/null || true
+find "$BACKUP_BASE/daily" "$BACKUP_BASE/pre-deploy" -mindepth 1 -maxdepth 1 \( -type d -o -name '*.tar.gz.enc' -o -name '*.tar.gz' \) -mtime +14 -print -exec rm -rf {} + 2>/dev/null || true

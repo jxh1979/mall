@@ -1,12 +1,14 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.complex.platform.support.TestSecurityActors;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.Map;
@@ -15,7 +17,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.support.CronExpression;
 
 /**
  * 结算配置中心批1(通票分账):月度作业 ① 自动过账触发缺口验收(补 postBill 生产零调用)。
@@ -146,6 +151,36 @@ class SettlementMonthlyJobPostingTests {
         job.mediaSettlement = media;
         job.scheduledSettle();
         org.mockito.Mockito.verify(media, org.mockito.Mockito.never()).settleConfirmedForMonth(org.mockito.ArgumentMatchers.any());
+    }
+
+    /** 第 863 条：财务 4 日才补标最终的，5 日凌晨就重算，不等下个月。 */
+    @Test
+    void runsEveryDayFromTheThirdOfTheMonth() throws Exception {
+        CronExpression cron = CronExpression.parse(new StandardEnvironment().resolvePlaceholders(
+                SettlementMonthlyJob.class.getMethod("scheduledSettle").getAnnotation(Scheduled.class).cron()));
+        assertThat(cron.next(LocalDateTime.of(2026, 11, 1, 0, 0))).isEqualTo(LocalDateTime.of(2026, 11, 3, 3, 0));
+        assertThat(cron.next(LocalDateTime.of(2026, 11, 4, 12, 0))).isEqualTo(LocalDateTime.of(2026, 11, 5, 3, 0));
+    }
+
+    /** 第 863 条：老月份结不了或过不了账，后面的月份照常结算过账。 */
+    @Test
+    void oneMonthFailingDoesNotBlockLaterMonths() {
+        TicketDistributionSettlementService service = org.mockito.Mockito.mock(TicketDistributionSettlementService.class);
+        JdbcSettlementBillRepository bills = org.mockito.Mockito.mock(JdbcSettlementBillRepository.class);
+        SettlementPostingService posting = org.mockito.Mockito.mock(SettlementPostingService.class);
+        YearMonth june = YearMonth.of(2009, 6);
+        for (YearMonth month : new YearMonth[] {june, DRAFT_MONTH, CONFIRMED_MONTH}) {
+            org.mockito.Mockito.when(service.settleMonth(null, month)).thenReturn("sb_" + month);
+            org.mockito.Mockito.when(bills.findBillStatus("sb_" + month)).thenReturn("confirmed");
+        }
+        org.mockito.Mockito.when(service.settleMonth(null, june)).thenThrow(new IllegalStateException("六月核销数据异常"));
+        org.mockito.Mockito.when(posting.postBill("sb_" + DRAFT_MONTH)).thenThrow(new IllegalStateException("七月付账日规则缺失"));
+        SettlementMonthlyJob job = new SettlementMonthlyJob(service, bills, posting,
+                Clock.fixed(Instant.parse("2009-09-02T19:00:00Z"), ZoneOffset.UTC));
+
+        assertThatCode(job::scheduledSettle).doesNotThrowAnyException();
+
+        org.mockito.Mockito.verify(posting).postBill("sb_" + CONFIRMED_MONTH);
     }
 
     @Test

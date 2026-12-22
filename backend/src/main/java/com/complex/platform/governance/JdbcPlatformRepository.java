@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.34
+// 文件版本：V0.35
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -341,7 +341,7 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
             // table 名来自 information_schema（系统元数据，非用户输入），无注入风险；merchant_id 走参数绑定。
             String activeReference = "business_entity_bindings".equals(table)
                     ? " AND NOT (status = 'inactive' AND effective_from IS NOT NULL AND effective_to IS NOT NULL"
-                            + " AND effective_to >= effective_from AND effective_to <= (now() AT TIME ZONE 'UTC')::date)"
+                            + " AND effective_to >= effective_from AND effective_to <= (now() AT TIME ZONE 'Asia/Shanghai')::date)"
                     : "";
             Long c = jdbcTemplate.queryForObject(
                     "SELECT COUNT(1) FROM " + table + " WHERE merchant_id = :id" + activeReference,

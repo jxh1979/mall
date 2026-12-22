@@ -114,7 +114,7 @@
 | `ops/160/complex-rollback-api.sh` | 先执行运行配置预检，再回滚到指定 Java API release | release 必须包含 `complex-api.jar`；回滚不得绕过数据库账号/密码、PostgreSQL 可达性和基础容器状态检查 |
 | `ops/160/complex-health-check.sh` | 检查 `/actuator/health`、`/api/v1/system/health`、`/docs/openapi`、Web 和基础容器 | 不得使用旧 `/api/health` 作为默认入口 |
 | `ops/160/complex-verify-p0.sh` | 执行 OpenAPI、OpenAPI 示例、operation 矩阵同步、OpenAPI 权限/事件/任务追溯附录同步、客户端旧路径、客户端 OpenAPI 覆盖、客户端请求字段、BE-000、Web 构建、Android 环境校验、Android 核心构建、smoke、APK 和整体健康检查；脚本读取 `/etc/complex/complex.env` 与 `~/.complex/complex.env`，并在 Android smoke 前检查 `P0_ADMIN_USERNAME`、`P0_ADMIN_PASSWORD` | 不得触发旧 Node API smoke；不得跳过 Android；不得绕过 `verify:openapi-examples`、`verify:operation-matrix`、`verify:openapi-closure`、`verify:client-routes`、`verify:client-openapi`、`verify:client-payload`、`verify:android-env` 或 Android smoke 专用种子账号；不得使用真实生产管理员密码 |
-| `ops/160/complex-backup.sh` | 备份 PostgreSQL、MinIO、NATS、Redis、配置和文档 | 不得把旧 SQLite 原型库作为正式备份资产 |
+| `ops/160/complex-backup.sh` | 备份 PostgreSQL、附件与商品图片、配置和文档 | 不得把旧 SQLite 原型库作为正式备份资产 |
 
 ## 9. 本机契约闸口
 
@@ -168,3 +168,4 @@
 | 2026-06-13 | V0.1 完整 P0 smoke 通过 | 160 完整 `complex-verify-p0.sh` 已通过；新增 smoke 切片边界，明确其只保活自动化验收，不替代生产级业务实现 |
 | 2026-06-15 | V0.1 160 编码保护基线 | 新增 `coding-host-protection-baseline-v0.1.md`、`verify:coding-host-protection` 和实施证据，完整 `verify:p0` 默认必须在 160 仓库执行；本机只负责进度检查、任务拆解和质量检查 |
 | 2026-12-22 | 同版 | 终端声明：终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`）（PGM「受控的十一类终端」；待开发清单第 787 条） |
+| 2026-12-22 | 同版 | 第十八批 FI 段第 855、877 条：`complex-backup.sh` 一行改为备份 PostgreSQL、附件与商品图片、配置和文档，不再写 MinIO、NATS、Redis |

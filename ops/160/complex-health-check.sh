@@ -17,11 +17,9 @@ if [[ "$web_status" != "200" ]]; then
   exit 1
 fi
 
-for container in complex-postgres complex-redis complex-nats complex-minio; do
-  if docker ps --format '{{.Names}}' | grep -qx "$container"; then
-    echo "$container=running"
-  else
-    echo "$container=missing"
-    exit 1
-  fi
-done
+if docker ps --format '{{.Names}}' | grep -qx complex-postgres; then
+  echo "complex-postgres=running"
+else
+  echo "complex-postgres=missing"
+  exit 1
+fi

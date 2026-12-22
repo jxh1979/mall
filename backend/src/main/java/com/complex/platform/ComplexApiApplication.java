@@ -1,16 +1,18 @@
 package com.complex.platform;
 
+import com.complex.platform.common.LocalZone;
+import java.util.TimeZone;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
-// @EnableScheduling 仅为 T12 看板 ETL（DashboardAggregationJob）提供定时基础设施；
-// 该 @Scheduled 任务默认通过 @ConditionalOnProperty 关闭，需显式开启配置才注册，故默认不会有调度运行。
 @EnableScheduling
 @SpringBootApplication
 public class ComplexApiApplication {
 
     public static void main(String[] args) {
+        // 第 870 条：服务器不一定在北京时区。不写时区的取「今天」、定时作业钟点与库里的 CURRENT_DATE 都跟 JVM 默认时区走。
+        TimeZone.setDefault(TimeZone.getTimeZone(LocalZone.ID));
         SpringApplication.run(ComplexApiApplication.class, args);
     }
 }

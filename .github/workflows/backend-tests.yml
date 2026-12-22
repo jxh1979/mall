@@ -1,4 +1,4 @@
-# 文件版本：V0.03
+# 文件版本：V0.04
 name: backend-tests
 # 后端全量单测（第 73 条，EV-07c-15）：PR 到 main 时在 GitHub ubuntu runner 上起 PostgreSQL 服务容器（与 160 complex-postgres 同一镜像摘要），
 # 用现有入口 node tools/run-backend-maven.mjs 跑 backend 全部测试（Flyway 全迁 + 真库集成测试）。
@@ -19,8 +19,6 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-env:
-  TZ: America/Los_Angeles # 对齐 160 跑绿时的 JVM 时区
 jobs:
   backend:
     runs-on: ubuntu-latest

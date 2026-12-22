@@ -75,7 +75,7 @@
 
 最低材料：
 
-- 生产服务器、PostgreSQL、对象存储、JWT/Token、第三方/支付/企业微信/开放平台、NAS SMB 的 `credential_ref`。
+- 生产服务器、PostgreSQL、对象存储、第三方/支付/企业微信/开放平台、NAS SMB 的 `credential_ref`。
 - owner_person、授权范围、到期日、提醒策略、轮换步骤、回滚步骤、应急停用步骤。
 - 轮换或发放证据链接。
 - 验证步骤：登录、数据库连接、Flyway 状态、对象上传下载、Webhook 验签、旧 token 双验窗口等。

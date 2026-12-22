@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 文件版本：V0.03
+# 文件版本：V0.04
 set -euo pipefail
 
 PROJECT_DIR="${COMPLEX_PROJECT_DIR:-$HOME/complex-management}"
@@ -228,6 +228,9 @@ cat > "$release_dir/build-info.json" <<EOF
   "artifact": "complex-api.jar"
 }
 EOF
+
+# 新版本一启动就改库：切换前先留一份，备份不成不切换。
+"$PROJECT_DIR/ops/160/complex-backup.sh" pre-deploy
 
 ln -sfn "$release_dir" "$BASE_DIR/current"
 ln -sfn "$BASE_DIR/current/complex-api.jar" "$BASE_DIR/complex-api.jar"

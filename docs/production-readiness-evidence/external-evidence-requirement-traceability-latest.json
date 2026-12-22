@@ -17,11 +17,11 @@
     "this_report_does_not_close_blockers": true
   },
   "submission_status_counts": {
-    "expected_submissions": 15,
-    "awaiting_submission": 15,
+    "expected_submissions": 13,
+    "awaiting_submission": 13,
     "valid_submission": 0,
     "invalid_submission": 0,
-    "p0_awaiting_submission": 13,
+    "p0_awaiting_submission": 11,
     "p0_valid_submission": 0,
     "p0_invalid_submission": 0
   },

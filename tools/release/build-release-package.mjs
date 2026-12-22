@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 统一发布包构建器（ROOT-06；BSM:1973「最终要提供一个能自动检测运行环境的安装包」、BSM:1974「安装包里附带一份简单的使用教程」）。
 // 产出 <out>/complex-<版本>-<提交>/ 及同名 .tar.gz：安装向导、U 盘首次制钥、keyvault 脚本、服务端与网页产物、按环境的员工 App
 // 与客人安卓 App（ROOT-03，不在服务器上安装，教程写包内位置）、教程、manifest.json 与 SHA256SUMS。环境识别在安装时做（插了授权 U 盘即生产，第十三批操作员裁决第 6 条），出包只决定包支持哪些环境。
@@ -133,7 +133,7 @@ function main() {
     fs.chmodSync(path.join(pkg, f), 0o755);
   }
   copy(path.join(root, "ops/keyvault"), path.join(pkg, "keyvault"));
-  for (const f of ["nginx-complex.conf.tmpl", "complex-api.service.tmpl"]) copy(path.join(root, "ops/release", f), path.join(pkg, "config", f));
+  for (const f of ["nginx-complex.conf.tmpl", "complex-api.service.tmpl", "complex-backup.sh"]) copy(path.join(root, "ops/release", f), path.join(pkg, "config", f));
   copy(path.join(art, "server/complex-api.jar"), path.join(pkg, "server/complex-api.jar"));
   copy(path.join(art, "server/web"), path.join(pkg, "server/web"));
   const guestApks = Object.fromEntries(supported

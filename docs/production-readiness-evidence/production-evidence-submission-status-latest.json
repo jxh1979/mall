@@ -14,26 +14,26 @@
     "raw_evidence_stays_external_not_in_repo": true
   },
   "counts": {
-    "expected_submissions": 15,
-    "awaiting_submission": 15,
+    "expected_submissions": 13,
+    "awaiting_submission": 13,
     "valid_submission": 0,
     "invalid_submission": 0,
-    "p0_awaiting_submission": 13,
+    "p0_awaiting_submission": 11,
     "p0_valid_submission": 0,
     "p0_invalid_submission": 0
   },
   "owner_summaries": [
     {
       "owner_group": "IT/运维/安全",
-      "expected_submissions": 12,
-      "awaiting_submission": 12,
+      "expected_submissions": 11,
+      "awaiting_submission": 11,
       "valid_submission": 0,
       "invalid_submission": 0
     },
     {
       "owner_group": "技术实现负责人",
-      "expected_submissions": 2,
-      "awaiting_submission": 2,
+      "expected_submissions": 1,
+      "awaiting_submission": 1,
       "valid_submission": 0,
       "invalid_submission": 0
     },
@@ -79,19 +79,6 @@
       "priority": "P0",
       "category": "credential",
       "manifest_path": "docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-DB-001/manifest-PRD-CRED-DB-001.json",
-      "status": "awaiting_submission",
-      "failures": [],
-      "warnings": [],
-      "required_fields_count": 16,
-      "accepted_evidence_types_count": 5
-    },
-    {
-      "submission_id": "SUB-it-ops-security-PRD-CRED-JWT-001",
-      "owner_group": "IT/运维/安全",
-      "item_id": "PRD-CRED-JWT-001",
-      "priority": "P0",
-      "category": "credential",
-      "manifest_path": "docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json",
       "status": "awaiting_submission",
       "failures": [],
       "warnings": [],
@@ -201,19 +188,6 @@
       "warnings": [],
       "required_fields_count": 11,
       "accepted_evidence_types_count": 4
-    },
-    {
-      "submission_id": "SUB-technical-owner-PRD-CRED-JWT-001",
-      "owner_group": "技术实现负责人",
-      "item_id": "PRD-CRED-JWT-001",
-      "priority": "P0",
-      "category": "credential",
-      "manifest_path": "docs/production-readiness-evidence/submissions/technical-owner/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json",
-      "status": "awaiting_submission",
-      "failures": [],
-      "warnings": [],
-      "required_fields_count": 16,
-      "accepted_evidence_types_count": 5
     },
     {
       "submission_id": "SUB-technical-owner-SEC-P2-CSRF-API-001",

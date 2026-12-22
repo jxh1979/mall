@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import java.time.Instant;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,7 +24,7 @@ import org.springframework.stereotype.Component;
  * ⑧ 通票分账通告期 ticket_distribution_notice_period；⑨ 非积分商户账单异议期 settlement_objection_period_policy；
  * ⑩ 内部结算价 internal_price_catalog（连同四处业务快照）。
  */
-// ponytail: 上限＝营业日起点后 1 秒；Boot 默认单线程调度被别的作业占着时再晚几秒；营业日配置切换当天起点不在整点的（生效时刻落在新起点之后）
+// ponytail: 上限＝营业日起点后 1 秒；定时线程都被别的作业占着时再晚几秒；营业日配置切换当天起点不在整点的（生效时刻落在新起点之后）
 // 最多晚约 5 分钟。要更准再改成按各范围下一起点到点预排。
 @Component
 public class InternalPriceScheduledActivationJob {

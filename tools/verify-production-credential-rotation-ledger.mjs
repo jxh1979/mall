@@ -32,7 +32,6 @@ const requiredCredentialKinds = [
   '生产服务器/运维账号',
   'PostgreSQL 生产库',
   '对象存储',
-  'JWT/Token 签名密钥',
   '聚合支付凭证',
   '企业微信凭证',
   '第三方供应商 API 密钥',
@@ -66,7 +65,6 @@ for (const marker of [
   'PRD-CRED-OPS-001',
   'PRD-CRED-DB-001',
   'PRD-CRED-OBJ-001',
-  'PRD-CRED-JWT-001',
   'PRD-CRED-3P-001',
   'PRD-CRED-OPEN-001',
   '阻塞长期预生产和生产',
@@ -79,7 +77,6 @@ for (const heading of [
   '### 7.1 生产服务器/运维账号轮换',
   '### 7.2 PostgreSQL 生产库密码轮换',
   '### 7.3 对象存储 Access Key/Secret Key 轮换',
-  '### 7.4 JWT/Token 签名密钥轮换',
   '### 7.5 第三方、支付、企业微信和开放平台密钥轮换',
 ]) {
   requireIncludes(runbook, heading, 'production credential rotation runbook');

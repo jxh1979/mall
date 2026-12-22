@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -186,13 +186,11 @@ const sourceFindings = {
     /PRD-CRED-OPS-001/.test(ledgerText),
     /PRD-CRED-DB-001/.test(ledgerText),
     /PRD-CRED-OBJ-001/.test(ledgerText),
-    /PRD-CRED-JWT-001/.test(ledgerText),
     /PRD-CRED-3P-001/.test(ledgerText),
     /PRD-CRED-OPEN-001/.test(ledgerText),
     /生产服务器\/运维账号/.test(credentialRunbookText),
     /PostgreSQL 生产库/.test(credentialRunbookText),
     /对象存储/.test(credentialRunbookText),
-    /JWT\/Token 签名密钥/.test(credentialRunbookText),
     /第三方供应商 API 密钥/.test(credentialRunbookText),
     /reminder_days/.test(credentialRunbookText) || /reminder_days/.test(canonicalRulesText),
     /rollback_step/.test(credentialRunbookText),
@@ -266,10 +264,10 @@ const findings = [
     owner: "IT/安全/运维",
     evidence: sourceFindings.productionCredentialLedgerVerifiable
       ? (sourceFindings.nasRestoreDrillEvidenceFromNas
-        ? "`verify:ops160-execution-policy` 已固化 NAS 服务器 `192.168.88.113` 和 160 后端测试口径；`verify:production-credentials` 已覆盖生产账号、PostgreSQL、对象存储、JWT/Token、第三方/支付/企微/开放平台密钥、NAS SMB 凭证和备份加密预留台账；NAS 服务器 `192.168.88.113` 的真实挂载、备份同步和从 NAS 恢复演练 `restore.drill_completed` 已通过"
+        ? "`verify:ops160-execution-policy` 已固化 NAS 服务器 `192.168.88.113` 和 160 后端测试口径；`verify:production-credentials` 已覆盖生产账号、PostgreSQL、对象存储、第三方/支付/企微/开放平台密钥、NAS SMB 凭证和备份加密预留台账；NAS 服务器 `192.168.88.113` 的真实挂载、备份同步和从 NAS 恢复演练 `restore.drill_completed` 已通过"
         : (sourceFindings.nasServerKnown
-          ? "`verify:ops160-execution-policy` 已固化 NAS 服务器 `192.168.88.113` 和 160 后端测试口径；`verify:production-credentials` 已覆盖生产账号、PostgreSQL、对象存储、JWT/Token、第三方/支付/企微/开放平台密钥、NAS SMB 凭证和备份加密预留台账；PRD-NAS-002 仍需 160 挂载、真实同步和恢复证据"
-          : "`verify:production-credentials` 已覆盖生产账号、PostgreSQL、对象存储、JWT/Token、第三方/支付/企微/开放平台密钥、NAS SMB 凭证和备份加密预留台账；PRD-NAS-002 仍需真实恢复/同步证据"))
+          ? "`verify:ops160-execution-policy` 已固化 NAS 服务器 `192.168.88.113` 和 160 后端测试口径；`verify:production-credentials` 已覆盖生产账号、PostgreSQL、对象存储、第三方/支付/企微/开放平台密钥、NAS SMB 凭证和备份加密预留台账；PRD-NAS-002 仍需 160 挂载、真实同步和恢复证据"
+          : "`verify:production-credentials` 已覆盖生产账号、PostgreSQL、对象存储、第三方/支付/企微/开放平台密钥、NAS SMB 凭证和备份加密预留台账；PRD-NAS-002 仍需真实恢复/同步证据"))
       : "PRD-NAS-002 与 PRD-CRED-001 仍需实施证据",
     nextAction: sourceFindings.productionCredentialLedgerVerifiable
       ? (sourceFindings.nasRestoreDrillEvidenceFromNas
@@ -419,7 +417,7 @@ const nasRestoreDrillBlocking = sourceFindings.nasRestoreDrillEvidenceReady
     : "不再阻塞本地备份可恢复性；仍阻塞真实 NAS 可恢复结论")
   : "阻塞生产可恢复结论";
 const credentialRotationStatus = sourceFindings.productionCredentialLedgerVerifiable
-  ? "`verify:production-credentials` 已通过；明细台账覆盖生产账号、PostgreSQL、对象存储、JWT/Token、第三方/支付/企微/开放平台密钥、NAS SMB 凭证和备份加密预留"
+  ? "`verify:production-credentials` 已通过；明细台账覆盖生产账号、PostgreSQL、对象存储、第三方/支付/企微/开放平台密钥、NAS SMB 凭证和备份加密预留"
   : "PRD-CRED-001 仍需明细台账、到期提醒和分类型 Runbook";
 const credentialRotationBlocking = sourceFindings.productionCredentialLedgerVerifiable
   ? "台账结构和 Runbook 不再阻塞；真实生产凭证发放仍需责任人、credential_ref、到期日和轮换证据"
@@ -437,7 +435,7 @@ function findingsTable() {
 
 const openapiHash = sha256(openapiText);
 
-const baseline = `# 正式安全基线 V1.05
+const baseline = `# 正式安全基线 V1.12
 
 > 本报告由 \`tools/generate-formal-security-baseline.mjs\` 生成，覆盖当前 Java 21 + Spring Boot 4.x + PostgreSQL + Flyway 首批 P0 编码状态。
 
@@ -563,13 +561,13 @@ ${findingsTable()}
 
 | Gate | 目的 | 命令 |
 |---|---|---|
-| 安全基线生成 | 生成 V1.05 报告和 findings register | \`npm run docs:security-baseline\` |
+| 安全基线生成 | 生成 V1.12 报告和 findings register | \`npm run docs:security-baseline\` |
 | 安全基线验证 | 检查章节、计数、发现状态、密钥泄漏 | \`npm run verify:security-baseline\` |
 | P0 契约验证 | 检查 OpenAPI、追溯附录、客户端契约 | \`npm run verify:p0-contract\` |
 | P0 全量验证 | 检查后端、Web、Android、APK | \`/opt/complex/scripts/complex-verify-p0.sh\` |
 `;
 
-const findingsRegister = `# Findings Register V1.05
+const findingsRegister = `# Findings Register V1.12
 
 > 本清单由 \`tools/generate-formal-security-baseline.mjs\` 生成。P0 未修复或未正式豁免前，不允许进入公开生产安全准入。
 

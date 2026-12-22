@@ -1,9 +1,15 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEvent;
@@ -18,6 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationContext;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /** 会员忠诚度 第1部分逻辑单测：积分过期、冻结/解冻、连续签到阶梯、生日加倍（等级判定见 LoyaltyLevelProtectionJdbcIntegrationTests）。 */
 class LoyaltyServiceTests {
@@ -158,6 +166,28 @@ class LoyaltyServiceTests {
         long expired = serviceAt(repo, audit, T0.plusSeconds(days(11))).expirePoints(T0.plusSeconds(days(11)));
         assertThat(expired).isZero();
         assertThat(repo.points.get("c1").balance()).isEqualTo(100);
+    }
+
+    /** 第 873 条：一个会员出错只跳过他本人，后面的人当天照常到期清零、评定等级。 */
+    @Test
+    void oneMemberFailingDoesNotStopTheRest() {
+        InMemoryLoyaltyRepository repo = seededRepo();
+        repo.saveCustomer(new CustomerRecord("c0", "13800000001", "138****0001", "active", null, T0, T0, T0));
+        LoyaltyService service = serviceAt(repo, new AuditEventService(new RecordingAudit()), T0);
+        service.earnPoints("c0", 100, "consume_amount", "o0", "buy", 10);
+        service.earnPoints("c1", 100, "consume_amount", "o1", "buy", 10);
+        LoyaltyService perMember = mock(LoyaltyService.class);
+        when(perMember.expirePointsForCustomer("c0", T0)).thenThrow(new IllegalStateException("账户数据异常"));
+        when(perMember.evaluateLevelForCustomer(eq("c0"), any(), eq(T0))).thenThrow(new IllegalStateException("账户数据异常"));
+        ApplicationContext context = mock(ApplicationContext.class);
+        when(context.getBean(LoyaltyService.class)).thenReturn(perMember);
+        ReflectionTestUtils.setField(service, "applicationContext", context);
+
+        assertThatCode(() -> service.expirePoints(T0)).doesNotThrowAnyException();
+        assertThatCode(() -> service.evaluateLevels(T0)).doesNotThrowAnyException();
+
+        verify(perMember).expirePointsForCustomer("c1", T0);
+        verify(perMember).evaluateLevelForCustomer(eq("c1"), any(), eq(T0));
     }
 
     // ---- 冻结 / 解冻 ----

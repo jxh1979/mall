@@ -47,7 +47,7 @@
 | `p0-action-event-evidence-matrix-v0.1.md` | 事件、证据、复核和敏感访问留痕 |
 | `third-party-supplier-integration-kit-v0.1.md` | 双向开放、签名、Webhook、轮询校验和补偿 |
 | `mdm-android-enterprise-implementation-plan-v0.1.md` | 设备管控和终端生产前置 |
-| `production-credential-rotation-runbook-v0.1.md` | 账号、密钥、数据库、对象存储、JWT/Token、聚合支付、企业微信、第三方和开放平台凭证轮换 |
+| `production-credential-rotation-runbook-v0.1.md` | 账号、密钥、数据库、对象存储、聚合支付、企业微信、第三方和开放平台凭证轮换 |
 | `nas-backup-and-restore-runbook-v0.1.md` | NAS 备份恢复和演练 |
 | `production-readiness-implementation-ledger-template-v0.1.md` | 生产前置实施状态和证据链接 |
 

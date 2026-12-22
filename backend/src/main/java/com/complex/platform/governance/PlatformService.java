@@ -1,7 +1,8 @@
 package com.complex.platform.governance;
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.evidence.AuditEventService;
@@ -19,7 +20,6 @@ import com.complex.platform.governance.dto.SpaceRequest;
 import com.complex.platform.governance.dto.StatusChangeRequest;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1071,7 +1071,7 @@ public class PlatformService {
                     MerchantOperationEntityGate.require(repository, merchant.cooperationForm(), operationEntityId);
                     requireUnfinishedBindingSlot(merchantId, null);
                     requireUnchangedFinancialSubjects(merchant, operationEntityId, contractEntityId, settlementEntityId);
-                    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+                    LocalDate today = LocalDate.now(LocalZone.ID);
                     LocalDate effectiveFrom = actual.effectiveFrom() == null ? today : actual.effectiveFrom();
                     boolean effective = !effectiveFrom.isAfter(today);
                     Instant now = Instant.now();
@@ -1123,7 +1123,7 @@ public class PlatformService {
                     repository.lockMerchant(located.merchantId());
                     BusinessEntityBindingRecord existing = repository.findBusinessEntityBindingById(bindingId).orElseThrow();
                     MerchantRecord merchant = findMerchant(existing.merchantId());
-                    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+                    LocalDate today = LocalDate.now(LocalZone.ID);
                     if (existing.effectiveTo() != null) {
                         throw ApiException.conflict("BINDING_PERIOD_ENDED", "已结束的主体绑定不能重新打开或改写历史期间");
                     }
@@ -1153,7 +1153,7 @@ public class PlatformService {
                             existing.settlementEntityId(),
                             status,
                             existing.effectiveFrom(),
-                            "active".equals(status) ? null : LocalDate.now(ZoneOffset.UTC),
+                            "active".equals(status) ? null : LocalDate.now(LocalZone.ID),
                             reason,
                             existing.createdAt(),
                             now

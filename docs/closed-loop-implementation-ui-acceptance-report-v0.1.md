@@ -1,4 +1,4 @@
-# 闭环实现与前端体验验收报告 V0.16
+# 闭环实现与前端体验验收报告 V0.17
 
 > 本文由 `tools/generate-ui-experience-acceptance-report.mjs` 从运行态验收证据、闭环当前态快照、Semgrep 摘要、Playwright spec 和截图基线生成。它用于证明前端体验验收报告没有漂移，不替代真实生产证据回填。
 
@@ -131,9 +131,9 @@
 
 ## 7. 仍不能宣称生产就绪的原因
 
-- 15 production evidence submissions awaiting, including 13 P0
+- 13 production evidence submissions awaiting, including 11 P0
 - NAS current state is passed; SEC-P0-OPS-RECOVERY-001 cannot close
-- 12 production blocker register items remain open (6 readiness, 4 credential, 2 security findings)
+- 11 production blocker register items remain open (6 readiness, 3 credential, 2 security findings)
 - 9 external evidence or supplier-backed requirements remain partial
 
 ## 8. 验收判断
