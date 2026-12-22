@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import java.time.Instant;
 import java.util.List;
@@ -171,7 +171,7 @@ public interface AccessRepository {
         return Set.of();
     }
 
-    /** M736 第二步：把复核单号记到被减的条目上（已带标记的不改）；viewAllProjects 为真则记到「可以查看全部项目」上。角色的勾选不变。 */
+    /** M736 第二步：把复核单号记到被减的条目上（已带标记的改记新单号）；viewAllProjects 为真则记到「可以查看全部项目」上。角色的勾选不变。 */
     default void markRoleViewableProjectRemoval(String roleId, boolean viewAllProjects, List<String> viewableIds, String reviewId) {
         throw new UnsupportedOperationException("markRoleViewableProjectRemoval");
     }

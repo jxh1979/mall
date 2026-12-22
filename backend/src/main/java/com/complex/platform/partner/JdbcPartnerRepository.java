@@ -131,8 +131,10 @@ class JdbcPartnerRepository {
                 .addValue("account_type", s.accountType()).addValue("status", s.status())
                 .addValue("created_at", timestampWithTimeZone(s.createdAt()))
                 .addValue("partner_org_id", s.partnerOrgId()));
-        jdbcTemplate.update("INSERT INTO user_roles (user_id, role_id) VALUES (:u, :r) ON CONFLICT (user_id, role_id) DO NOTHING",
-                Map.of("u", s.id(), "r", roleId));
+        if (roleId != null) {
+            jdbcTemplate.update("INSERT INTO user_roles (user_id, role_id) VALUES (:u, :r) ON CONFLICT (user_id, role_id) DO NOTHING",
+                    Map.of("u", s.id(), "r", roleId));
+        }
         return s;
     }
 

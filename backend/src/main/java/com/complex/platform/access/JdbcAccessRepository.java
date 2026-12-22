@@ -1,5 +1,5 @@
 package com.complex.platform.access;
-// 文件版本：V0.25
+// 文件版本：V0.26
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -703,7 +703,7 @@ class JdbcAccessRepository implements AccessRepository {
     }
 
     // M736 第二步（操作员 2026-10-03 所选选项原文「减少也要审批通过后才生效；审批期间持有人仍能看 C。」）：提交减少时只记复核单号，
-    // 勾选行与 view_all_projects 都不动。以下为技术推导：已带标记的不改（同一条目的减少不重复送审，由服务层在锁内先核）。
+    // 勾选行与 view_all_projects 都不动。同一条目的减少不重复送审由服务层在锁内先核；481-R6：最高权限本人直接减时盖掉别人留下的待审标记。
     @Override
     @Transactional
     public void markRoleViewableProjectRemoval(String roleId, boolean viewAllProjects, List<String> viewableIds, String reviewId) {
@@ -712,13 +712,13 @@ class JdbcAccessRepository implements AccessRepository {
         if (!viewableIds.isEmpty()) { // 空 IN () 是语法错误
             jdbcTemplate.update("""
                     UPDATE role_viewable_projects SET removal_review_id = :review_id
-                     WHERE role_id = :role_id AND viewable_id IN (:viewable_ids) AND removal_review_id IS NULL
+                     WHERE role_id = :role_id AND viewable_id IN (:viewable_ids)
                     """, parameters);
         }
         if (viewAllProjects) {
             jdbcTemplate.update("""
                     UPDATE roles SET view_all_removal_review_id = :review_id
-                     WHERE id = :role_id AND view_all_removal_review_id IS NULL
+                     WHERE id = :role_id
                     """, parameters);
         }
     }

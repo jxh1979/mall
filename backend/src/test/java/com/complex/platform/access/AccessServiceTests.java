@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.34
+// 文件版本：V0.35
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -5330,14 +5330,14 @@ class AccessServiceTests {
             return Set.copyOf(viewableRemovals.getOrDefault(roleId, Map.of()).keySet());
         }
 
-        // 只给还没有标记的条目记单号；清单里不在角色上的条目跳过。角色的勾选不变。
+        // 给条目记单号，已有标记的改记新单号（同 JdbcAccessRepository，481-R6）；清单里不在角色上的条目跳过。角色的勾选不变。
         @Override
         public void markRoleViewableProjectRemoval(String roleId, boolean viewAllProjects, List<String> viewableIds, String reviewId) {
             Map<String, String> marks = viewableRemovals.computeIfAbsent(roleId, ignored -> new LinkedHashMap<>());
             List<String> ticked = roles.get(roleId).viewableProjectIds();
-            viewableIds.stream().filter(ticked::contains).forEach(id -> marks.putIfAbsent(id, reviewId));
+            viewableIds.stream().filter(ticked::contains).forEach(id -> marks.put(id, reviewId));
             if (viewAllProjects) {
-                marks.putIfAbsent("*", reviewId);
+                marks.put("*", reviewId);
             }
         }
 
@@ -6775,33 +6775,32 @@ class AccessServiceTests {
         assertThat(List.of(reach.covers("org_c"), reach.covers("org_d"))).containsExactly(true, false);
     }
 
-    // M736-S9（同一追加句与两条选项原文都没有按操作人区分）：平台管理员改平台角色、最高权限会话改本人项目的角色，各做一遍——
-    // 加丙：原持有人照写待批；减乙：照样建一张待审的复核单、角色不变（没有「本人发起即生效」）。加一个平台管理员或最高权限直接删行的
-    // 分支即红。
+    // M736-S9：平台管理员没有例外——加丙：原持有人照写待批；减乙：照样建一张待审的复核单、角色不变。最高权限那一半已由操作员 2026-12-01 判-2、
+    // J447-M01、J447-M02 取代（第十八批 EK 段 481-R6）：加丙不写待批，减乙当场减掉、不建复核单。
     @Test
-    void platformAdminAndMasterSessionAreTreatedLikeAnyoneElse() {
+    void platformAdminGoesThroughReviewWhileMasterTicksTakeEffectAtOnce() {
         xp2Fixture();
         xpRole("role_xp2_platform", List.of(M002_VIEW), false, "org_a", "org_b");
         xp2Holder("usr_xp2_direct", "org_a", "role_xp2_platform");
         xp2Role("role_xp2_hq", "platform-company", List.of(M002_VIEW), false, "org_a", "org_b");
         xp2Holder("usr_xp2_hq", "platform-company", "role_xp2_hq");
-        Map<String, String> holderOf = Map.of("role_xp2_platform", "usr_xp2_direct", "role_xp2_hq", "usr_xp2_hq");
-        Map<String, Runnable> sessions = new LinkedHashMap<>();
-        sessions.put("role_xp2_platform", () -> authenticateAsPlatformAdmin("seed-org"));
-        sessions.put("role_xp2_hq", this::authenticateAsMasterAuthority);
 
-        sessions.forEach((role, login) -> {
-            login.run();
-            service.updateRoleViewableProjects(role, xp2Add("xp2-s9-add-" + role, "org_c"));
-            assertThat(xp2Holds(holderOf.get(role), role)).as(role).containsExactly("org_c");
+        authenticateAsPlatformAdmin("seed-org");
+        service.updateRoleViewableProjects("role_xp2_platform", xp2Add("xp2-s9-add-platform", "org_c"));
+        assertThat(xp2Holds("usr_xp2_direct", "role_xp2_platform")).containsExactly("org_c");
+        RoleViewableProjectsView pending = service.updateRoleViewableProjects("role_xp2_platform", xp2Remove("xp2-s9-remove-platform", "org_b"));
+        assertThat(accessRepository.roles.get("role_xp2_platform").viewableProjectIds()).containsExactly("org_a", "org_b", "org_c");
+        assertThat(pending.pendingRemovalIds()).containsExactly("org_b");
+        assertThat(xp2Reviews.reviews).hasSize(1);
+        assertThat(xp2Reviews.reviews.get(xp2RemovalReview("role_xp2_platform", "org_b")).reviewStatus()).isEqualTo("pending_review");
 
-            int reviews = xp2Reviews.reviews.size();
-            RoleViewableProjectsView view = service.updateRoleViewableProjects(role, xp2Remove("xp2-s9-remove-" + role, "org_b"));
-            assertThat(accessRepository.roles.get(role).viewableProjectIds()).as(role).containsExactly("org_a", "org_b", "org_c");
-            assertThat(view.pendingRemovalIds()).as(role).containsExactly("org_b");
-            assertThat(xp2Reviews.reviews).as(role).hasSize(reviews + 1);
-            assertThat(xp2Reviews.reviews.get(xp2RemovalReview(role, "org_b")).reviewStatus()).as(role).isEqualTo("pending_review");
-        });
+        authenticateAsMasterAuthority();
+        service.updateRoleViewableProjects("role_xp2_hq", xp2Add("xp2-s9-add-hq", "org_c"));
+        assertThat(xp2Holds("usr_xp2_hq", "role_xp2_hq")).isEmpty();
+        RoleViewableProjectsView applied = service.updateRoleViewableProjects("role_xp2_hq", xp2Remove("xp2-s9-remove-hq", "org_b"));
+        assertThat(applied.viewableProjectIds()).containsExactly("org_a", "org_c");
+        assertThat(applied.pendingRemovalIds()).isEmpty();
+        assertThat(xp2Reviews.reviews).hasSize(1);
     }
 
     // M736-S10（技术推导，依据操作员 2026-10-01 确认的治理地图第 653 行追加句末句「能配置角色的人都可以设置这一项。」，与权限模板

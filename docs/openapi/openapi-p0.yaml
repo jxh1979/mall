@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.58
+  version: V1.59
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -166,7 +166,10 @@ paths:
         - access
       operationId: updatePermissionTemplate
       summary: 修改权限模板
-      description: 第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：本次新增的授予权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人修改的除外，不经审批、直接生效。
+      description: 第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：本次新增的授予权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人修改的除外，不经审批、直接生效。第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人改了岗位映射所引模板的权限时，在岗员工新增的须审批权限当场生效，不挂起、不建复核单，同岗原来待审、被驳回的须审批权限随之生效；只改名称不影响待审与驳回；员工显式拒绝仍优先。第 683 条 683-R2（PGM:682）：在用员工里有外审账号，而新增的权限码含他还没有的非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），点出该账号，整笔不保存；最高权限同判，不判数据时段。
+      x-failure-codes:
+        - GRANT_REQUIRES_APPROVAL
+        - AUDIT_ACCOUNT_VIEW_ONLY
       x-permission: access.permission_template.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -201,7 +204,7 @@ paths:
         - access
       operationId: applyPermissionTemplate
       summary: 应用权限模板
-      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：所套模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，各目标账号须已划定外审数据时段（见 setAuditDataWindow），缺的逐个列出用户名，409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不套用；在模板可套给目标的判定之后、写套用行之前判。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：模板含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人套用的（含外部审计模板 tpl_auditor_external）不经审批、直接生效，外审数据时段、授出不超本人权限等其余闸照旧。
+      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：所套模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，各目标账号须已划定外审数据时段（见 setAuditDataWindow），缺的逐个列出用户名，409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不套用；在模板可套给目标的判定之后、写套用行之前判。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：模板含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人套用的（含外部审计模板 tpl_auditor_external）不经审批、直接生效，外审数据时段、授出不超本人权限等其余闸照旧。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记，或所套模板是外部审计模板（含直接复制件）时，目标新得的权限含非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），整笔不套用；外包账号套外部审计模板的，已有的修改类权限须先收回，同样 409 AUDIT_ACCOUNT_VIEW_ONLY。先于时段判，最高权限同判。
       x-permission: access.permission_template.apply
       x-data-scope: project
       x-terminal-allowed:
@@ -232,6 +235,7 @@ paths:
         - GRANT_EXCEEDS_OWN_PERMISSIONS
         - GRANT_REQUIRES_APPROVAL
         - AUDIT_DATA_WINDOW_REQUIRED
+        - AUDIT_ACCOUNT_VIEW_ONLY
   /api/v1/access/permission-templates/{id}/copy:
     post:
       tags:
@@ -404,8 +408,8 @@ paths:
       x-auth-context: staff-token
       description: M736。角色分配出去以后增减可查看项目，请求体是这次的增减、不是改后的整份清单。增加的当场写进角色，改之前已持有该角色的人各自重新审批（授权申请类型
         role_project_reapproval）通过前看不到新增的；减少的只建一张主管复核单（动作名
-        access.role_viewable_projects.reduce），角色不变，复核单整单通过后才去掉，被驳回的不减。提交的增减与角色当前状态对不上、或条目的减少已在待审：409（INVALID_STATE）。项目角色须在操作人可触及的项目内，平台角色只有平台管理员可改，否则
-        403（CROSS_ORG_FORBIDDEN）。
+        access.role_viewable_projects.reduce），角色不变，复核单整单通过后才去掉，被驳回的不减。提交的增减与角色当前状态对不上、或条目的减少已在待审（最高权限本人提交的不看这一项）：409（INVALID_STATE）。项目角色须在操作人可触及的项目内，平台角色只有平台管理员可改，否则
+        403（CROSS_ORG_FORBIDDEN）。第十八批 EK 段第 481 条 481-R6（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人的增减当场生效，加的项目持有人不用重新审批，减的不建复核单、final_approver_id 不起作用；别人已提交待审的同一项目也直接减掉，那张旧单批准后只减单里其余项目。平台管理员照旧，没有例外。
       parameters:
         - name: id
           in: path
@@ -435,7 +439,7 @@ paths:
         - access
       operationId: createTemporaryGrant
       summary: 临时授权
-      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不发授权；在目标账号范围判定之后判。临时权限申请审批通过后的落地不再判（建单时已判，见 createAccessGrantRequest）。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所授权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人发起的除外，不经审批、直接生效。
+      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不发授权；在目标账号范围判定之后判。临时权限申请审批通过后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所授权限码含须审批码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人发起的除外，不经审批、直接生效。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记时，所授权限含他还没有的非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不发授权；先于时段判，最高权限同判。
       x-permission: access.temporary_grant.create
       x-data-scope: project
       x-terminal-allowed:
@@ -458,6 +462,7 @@ paths:
       x-failure-codes:
         - GRANT_EXCEEDS_OWN_PERMISSIONS
         - AUDIT_DATA_WINDOW_REQUIRED
+        - AUDIT_ACCOUNT_VIEW_ONLY
   /api/v1/access/temporary-grants/{id}/revoke:
     post:
       tags:
@@ -546,7 +551,7 @@ paths:
         - access
       operationId: listAuditDataWindows
       summary: 查看外审数据时段
-      description: 第十八批 BX 段第 372 条 372-R1（PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期」）：列出已划定的外审数据时段，供后台员工账号页按账号对上显示。每项 user_id、data_from、data_to（北京时间自然日，起止两端都含），按 user_id 排序、不分页（page 为 1，page_size 与 total 为返回条数），不返回账号名（前端按员工账号列表对上）。范围同 listAccessUsers：平台管理员与最高权限看全部；带商户的账号只看本商户账号的；其余账号只看按 access.user.view 可触及的账号的。门禁 access.user.view（缺 403 PERMISSION_DENIED）。成功留痕 access.audit_data_window.viewed（metadata 的 count 为返回条数）。
+      description: 第十八批 BX 段第 372 条 372-R1（PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期」）：列出已划定的外审数据时段，供后台员工账号页按账号对上显示。每项 user_id、data_from、data_to（北京时间自然日，起止两端都含）、external_audit（该账号当前是否带外审标记，员工摘掉外审后时段行仍在、此值为 false，供后台预先变灰，第十八批 EK 段第 684 条 684-R1），按 user_id 排序、不分页（page 为 1，page_size 与 total 为返回条数），不返回账号名（前端按员工账号列表对上）。范围同 listAccessUsers：平台管理员与最高权限看全部；带商户的账号只看本商户账号的；其余账号只看按 access.user.view 可触及的账号的。门禁 access.user.view（缺 403 PERMISSION_DENIED）。成功留痕 access.audit_data_window.viewed（metadata 的 count 为返回条数）。
       x-permission: access.user.view
       x-data-scope: project
       x-terminal-allowed:
@@ -586,7 +591,7 @@ paths:
         - access
       operationId: setAuditDataWindow
       summary: 划定外审数据时段
-      description: 第十八批 BX 段第 372 条 372-R1（PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：给外部人员账号（account_type 为 outsourced_vendor）或员工账号（account_type 为 staff，挂外审角色、模板或岗位期间生效；第十八批 DK 段第 613 条 613-R1）划定或改划外审数据时段 data_from～data_to（北京时间自然日，起止两端都含）。划定后该账号在已承载的清单、明细与导出里只看得到时段内发生的记录（口径见 x-contract-rules 的 auditDataWindowRule）；给外部审计账号开查看权限前须先划定（见 applyPermissionTemplate、assignUserPosition、assignStaffLevel、createTemporaryGrant、createAccessGrantRequest、createPositionRoleTemplate、updatePositionRoleTemplate、setUserPermissionOverrides、assignUserRole、bindUserToPartnerOrg 的 AUDIT_DATA_WINDOW_REQUIRED）。可改划，改前改后值留痕；不提供删除或清空。门禁 access.user.manage（缺 403 PERMISSION_DENIED）；缺幂等键 400 VALIDATION_FAILED；data_from、data_to 缺任一 400 VALIDATION_FAILED（必须划定数据起止日期），起始日期晚于截止日期 400 VALIDATION_FAILED（数据起始日期不能晚于截止日期）；账号不存在 404 USER_NOT_FOUND；目标既不是外部人员账号也不是员工账号 409 AUDIT_DATA_WINDOW_TARGET_INVALID（只能给外部人员账号或员工账号划定数据时段）；目标账号不在操作人按 access.user.manage 可触及的范围内 403 CROSS_ORG_FORBIDDEN（不能操作其他组织的用户）；账号存在与范围两闸在幂等重放与日期校验之前判，同一幂等键重发也先过这两闸。响应 data 为 user_id、data_from、data_to。同一幂等键重发返回首次结果。成功留痕 access.audit_data_window.set（metadata 带 data_from、data_to 与改前的 data_from_before、data_to_before，首次划定改前值为空串）；任一步失败留痕 access.audit_data_window.set_failed。第十八批 DK 段第 606 条 606-R1（规矩 55）：员工账号页「新建外部协作账号」弹窗选外部审计模板（含直接复制件）时一并填数据起止日期，提交时依次建号、调本操作划定时段、套模板（applyPermissionTemplate），三步分别提示成败，前一步失败后一步不做。
+      description: 第十八批 BX 段第 372 条 372-R1（PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：给外部人员账号（account_type 为 outsourced_vendor）或员工账号（account_type 为 staff，挂外审角色、模板或岗位期间生效；第十八批 DK 段第 613 条 613-R1）划定或改划外审数据时段 data_from～data_to（北京时间自然日，起止两端都含）。划定后该账号在已承载的清单、明细与导出里只看得到时段内发生的记录（口径见 x-contract-rules 的 auditDataWindowRule）；给外部审计账号开查看权限前须先划定（见 applyPermissionTemplate、assignUserPosition、assignStaffLevel、createTemporaryGrant、createAccessGrantRequest、createPositionRoleTemplate、updatePositionRoleTemplate、setUserPermissionOverrides、assignUserRole、changeUserScope、bindUserToPartnerOrg 的 AUDIT_DATA_WINDOW_REQUIRED）。可改划，改前改后值留痕；不提供删除或清空。门禁 access.user.manage（缺 403 PERMISSION_DENIED）；缺幂等键 400 VALIDATION_FAILED；data_from、data_to 缺任一 400 VALIDATION_FAILED（必须划定数据起止日期），起始日期晚于截止日期 400 VALIDATION_FAILED（数据起始日期不能晚于截止日期）；账号不存在 404 USER_NOT_FOUND；目标既不是外部人员账号也不是员工账号 409 AUDIT_DATA_WINDOW_TARGET_INVALID（只能给外部人员账号或员工账号划定数据时段）；目标账号不在操作人按 access.user.manage 可触及的范围内 403 CROSS_ORG_FORBIDDEN（不能操作其他组织的用户）；账号存在与范围两闸在幂等重放与日期校验之前判，同一幂等键重发也先过这两闸。响应 data 为 user_id、data_from、data_to、external_audit（该账号当前是否带外审标记，第十八批 EK 段第 684 条 684-R1）。同一幂等键重发返回首次结果。成功留痕 access.audit_data_window.set（metadata 带 data_from、data_to 与改前的 data_from_before、data_to_before，首次划定改前值为空串）；任一步失败留痕 access.audit_data_window.set_failed。第十八批 DK 段第 606 条 606-R1（规矩 55）：员工账号页「新建外部协作账号」弹窗选外部审计模板（含直接复制件）时一并填数据起止日期，提交时依次建号、调本操作划定时段、套模板（applyPermissionTemplate），三步分别提示成败，前一步失败后一步不做。
       x-permission: access.user.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -17619,9 +17624,10 @@ paths:
         - access
       operationId: assignStaffLevel
       summary: 分配员工职级与薪资
-      description: 用于为员工分配职级与具体薪资（职级只给薪资大范围，具体薪资单独填写；币种 P0 仅 CNY，金额整数分）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：已定岗员工改职级按新职级的岗位映射重算，与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），职级不变；未定岗或职级未变的只记职级与薪资，不判。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。
+      description: 用于为员工分配职级与具体薪资（职级只给薪资大范围，具体薪资单独填写；币种 P0 仅 CNY，金额整数分）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：已定岗员工改职级按新职级的岗位映射重算，与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），职级不变；未定岗或职级未变的只记职级与薪资，不判。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人给已定岗员工改职级时，新岗位映射模板内须审批的权限（含原来待审、被驳回的）当场生效，不挂起、不建复核单；员工显式拒绝仍优先。其他人改职级照旧挂起送审。第 683 条 683-R1（PGM:682）：与定岗同判外审账号只能查看，新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），职级不变；先于时段判。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
+        - AUDIT_ACCOUNT_VIEW_ONLY
       x-permission: access.staff_level.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -35321,7 +35327,11 @@ paths:
         - access
       operationId: assignUserRole
       summary: 为用户分配角色
-      description: 第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所装配角色含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人装配的除外，不经审批、直接生效。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：装配的是外部审计角色 role_auditor_external，或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不装配；在目标账号与角色判定之后、跨项目审批与须审批闸之前判，最高权限同判；角色申请（createAccessGrantRequest 的 user_role）获批后的落地不判。
+      description: 第十八批 CZ 段第 447 条 447-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：所装配角色含须审批权限码时 403 GRANT_REQUIRES_APPROVAL，须改走授权申请；持授权 U 盘密钥的最高权限本人装配的除外，不经审批、直接生效。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：装配的是外部审计角色 role_auditor_external，或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不装配；在目标账号与角色判定之后、跨项目审批与须审批闸之前判，最高权限同判；角色申请（createAccessGrantRequest 的 user_role）获批后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记，或装配的是外部审计角色时，他新得的权限含非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不装配；外包账号装外部审计角色的，已有的修改类权限须先收回，同样 409 AUDIT_ACCOUNT_VIEW_ONLY。先于时段判，最高权限同判。
+      x-failure-codes:
+        - GRANT_REQUIRES_APPROVAL
+        - AUDIT_DATA_WINDOW_REQUIRED
+        - AUDIT_ACCOUNT_VIEW_ONLY
       x-permission: access.role.assign
       x-data-scope: project
       x-terminal-allowed:
@@ -35415,9 +35425,11 @@ paths:
         - access
       operationId: createPositionRoleTemplate
       summary: 创建岗位角色模板
-      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：保存启用的映射后按新映射重算在岗员工的派生权限，逐人与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或在岗员工带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不保存。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。
+      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：保存启用的映射后按新映射重算在岗员工的派生权限，逐人与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或在岗员工带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不保存。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。第十八批 EK 段第 481 条 481-R2（操作员 2026-12-01 裁决，最高权限可以做所有操作）：平台管理员与持授权 U 盘密钥的最高权限本人可保存，其他人 403 PLATFORM_ADMIN_REQUIRED。481-R1（BSM:576；判-2）：最高权限本人保存启用的映射时，在岗员工按新映射派生的须审批权限当场生效，不挂起、不建复核单；改了映射里的权限时，同岗原来待审、被驳回的须审批权限随之生效；员工显式拒绝仍优先。平台管理员保存照旧挂起送审。第 683 条 683-R1（PGM:682）：逐人判外审账号只能查看，在岗员工带外审标记或映射的角色、模板是外部审计的，他新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），整笔不保存；先于时段判，本来就有的权限不重判，最高权限同判。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
+        - PLATFORM_ADMIN_REQUIRED
+        - AUDIT_ACCOUNT_VIEW_ONLY
       x-permission: access.role.assign
       x-data-scope: project
       x-terminal-allowed:
@@ -35449,9 +35461,11 @@ paths:
         - access
       operationId: updatePositionRoleTemplate
       summary: 更新岗位角色模板
-      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：保存启用的映射后按新映射重算在岗员工的派生权限，逐人与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或在岗员工带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不保存。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。
+      description: 第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：保存启用的映射后按新映射重算在岗员工的派生权限，逐人与定岗（assignUserPosition）同判——映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external），或在岗员工带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），整笔不保存。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。第十八批 EK 段第 481 条 481-R2（操作员 2026-12-01 裁决，最高权限可以做所有操作）：平台管理员与持授权 U 盘密钥的最高权限本人可保存，其他人 403 PLATFORM_ADMIN_REQUIRED。481-R1（BSM:576；判-2）：最高权限本人保存启用的映射时，在岗员工按新映射派生的须审批权限当场生效，不挂起、不建复核单；改了映射里的权限时，同岗原来待审、被驳回的须审批权限随之生效；员工显式拒绝仍优先。平台管理员保存照旧挂起送审。第 683 条 683-R1（PGM:682）：逐人判外审账号只能查看，在岗员工带外审标记或映射的角色、模板是外部审计的，他新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），整笔不保存；先于时段判，本来就有的权限不重判，最高权限同判。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
+        - PLATFORM_ADMIN_REQUIRED
+        - AUDIT_ACCOUNT_VIEW_ONLY
       x-permission: access.role.assign
       x-data-scope: project
       x-terminal-allowed:
@@ -35629,9 +35643,10 @@ paths:
       x-audit-event-success: access.user_position.assigned
       x-audit-event-failure: access.user_position.assign_failed
       x-auth-context: staff-token
-      description: 目标 user_id 由路径参数提供；后端按岗位+职级匹配岗位角色模板并分配角色/权限模板。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）（如种子映射 prt_auditor_external 把外部审计岗位 auditor_external 映射到外部审计角色与该模板），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不定岗；在目标账号范围与模板可套给目标的判定之后判。已定岗改职级（assignStaffLevel）、岗位申请建单（createAccessGrantRequest 的 user_position）与保存岗位映射后的在岗重算（createPositionRoleTemplate、updatePositionRoleTemplate）同判；审批通过后的落地不判。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。
+      description: 目标 user_id 由路径参数提供；后端按岗位+职级匹配岗位角色模板并分配角色/权限模板。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）（如种子映射 prt_auditor_external 把外部审计岗位 auditor_external 映射到外部审计角色与该模板），或目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不定岗；在目标账号范围与模板可套给目标的判定之后判。已定岗改职级（assignStaffLevel）、岗位申请建单（createAccessGrantRequest 的 user_position）与保存岗位映射后的在岗重算（createPositionRoleTemplate、updatePositionRoleTemplate）同判；审批通过后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：岗位映射的角色是外部审计角色 role_auditor_external 时同样须先划定时段（409 AUDIT_DATA_WINDOW_REQUIRED）。第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人定岗时，岗位模板内须审批的权限当场生效，不挂起、不建复核单，原来待审、被驳回的随之生效（旧待审单作废，另记 access.user_position.high_risk_granted）；员工显式拒绝仍优先。其他人定岗照旧挂起送审。第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标账号带外审标记，或岗位映射的角色、模板是外部审计的，他新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不定岗；先于时段判，判标记时不看当前岗位派生的外审身份，最高权限同判。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
+        - AUDIT_ACCOUNT_VIEW_ONLY
       parameters:
         - name: id
           in: path
@@ -35671,7 +35686,7 @@ paths:
         MASTER_AUTHORITY_NO_POSITION；目标或新范围不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403
         CROSS_MERCHANT_FORBIDDEN；新商户不在新项目经营 403 MERCHANT_NOT_IN_PROJECT；账号不存在 404 USER_NOT_FOUND；新范围找不到岗位角色模板 404
         POSITION_ROLE_TEMPLATE_NOT_FOUND；职级未知 400 UNKNOWN_STAFF_LEVEL；币种不是 CNY 400 UNSUPPORTED_CURRENCY。成功记
-        access.user_scope.changed（新旧归属、撤销与冻结的增权、授权申请与复核单编号），任一步失败记 access.user_scope.change_failed。
+        access.user_scope.changed（新旧归属、撤销与冻结的增权、授权申请与复核单编号），任一步失败记 access.user_scope.change_failed。第十八批 EK 段第 481 条 481-R4（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人提交的不建复核单，新范围岗位权限在同一事务内落地，返回的授权申请 status 为 applied、review_id 为空，final_approver_id 不起作用；其他人照旧送审。第 683 条 683-R2（PGM:682）：新范围岗位按定岗同判外审账号，新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），未划定数据时段 409 AUDIT_DATA_WINDOW_REQUIRED，都不变更归属。
       x-failure-codes:
         - VALIDATION_FAILED
         - SCOPE_UNCHANGED
@@ -35683,6 +35698,8 @@ paths:
         - POSITION_ROLE_TEMPLATE_NOT_FOUND
         - UNKNOWN_STAFF_LEVEL
         - UNSUPPORTED_CURRENCY
+        - AUDIT_ACCOUNT_VIEW_ONLY
+        - AUDIT_DATA_WINDOW_REQUIRED
       x-permission: access.role.assign
       x-data-scope: project
       x-terminal-allowed:
@@ -35752,7 +35769,7 @@ paths:
                   maxLength: 1000
                 final_approver_id:
                   type: string
-                  description: 主线最终审批人；留空按档位下限沿直接上级链生成。
+                  description: 主线最终审批人；留空按档位下限沿直接上级链生成。持授权 U 盘密钥的最高权限本人提交时不起作用。
                   maxLength: 64
       responses:
         "200":
@@ -35776,7 +35793,7 @@ paths:
         - access
       operationId: setUserPermissionOverrides
       summary: 设置员工单独授予或显式拒绝
-      description: 第十八批 AE 段第 201 条 201-R5（PGM:661「最终权限 = 角色权限 + 基础模板 + 有效临时模板 + 员工单独授予 − 显式拒绝；显式拒绝优先级最高。」）：写员工级覆盖。effect=deny 写显式拒绝，立即生效、不设审批，但其他人不能给最高权限账号设显式拒绝（403 MASTER_AUTHORITY_DENY_FORBIDDEN，最高权限本人可以给自己设）；effect=grant 写单独授予，与直接装配同口径：须审批的高危码 403 GRANT_REQUIRES_APPROVAL（改走授权申请 user_permission_grant；持授权 U 盘密钥的最高权限本人发起的除外，不经审批，第十八批 CZ 段第 447 条 447-R1），操作人只临时或单次持有、或不持有的码 403 GRANT_EXCEEDS_OWN_PERMISSIONS。effect 只能是 grant 或 deny、permission_codes 不能为空或含空码，否则 400 VALIDATION_FAILED；未登记的权限码 400 UNKNOWN_PERMISSION；路径用户编号超过 64 字 400 VALIDATION_FAILED；目标账号不存在 404 USER_NOT_FOUND；目标不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN。reason 为空时以 operator_note 作覆盖理由。成功记 access.user_permission_override.set（效果、权限码、理由与 operator_note 原文），返回目标员工的有效权限；任一步失败记 access.user_permission_override.set_failed。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：effect=grant 时，目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不写授予；在未登记权限码判定之后、只临时持有与须审批闸之前判，最高权限同判。
+      description: 第十八批 AE 段第 201 条 201-R5（PGM:661「最终权限 = 角色权限 + 基础模板 + 有效临时模板 + 员工单独授予 − 显式拒绝；显式拒绝优先级最高。」）：写员工级覆盖。effect=deny 写显式拒绝，立即生效、不设审批，但其他人不能给最高权限账号设显式拒绝（403 MASTER_AUTHORITY_DENY_FORBIDDEN，最高权限本人可以给自己设）；effect=grant 写单独授予，与直接装配同口径：须审批的高危码 403 GRANT_REQUIRES_APPROVAL（改走授权申请 user_permission_grant；持授权 U 盘密钥的最高权限本人发起的除外，不经审批，第十八批 CZ 段第 447 条 447-R1），操作人只临时或单次持有、或不持有的码 403 GRANT_EXCEEDS_OWN_PERMISSIONS。effect 只能是 grant 或 deny、permission_codes 不能为空或含空码，否则 400 VALIDATION_FAILED；未登记的权限码 400 UNKNOWN_PERMISSION；路径用户编号超过 64 字 400 VALIDATION_FAILED；目标账号不存在 404 USER_NOT_FOUND；目标不在操作人按 access.role.assign 可触及的项目内 403 CROSS_ORG_FORBIDDEN，带商户的操作人跨商户 403 CROSS_MERCHANT_FORBIDDEN。reason 为空时以 operator_note 作覆盖理由。成功记 access.user_permission_override.set（效果、权限码、理由与 operator_note 原文），返回目标员工的有效权限；任一步失败记 access.user_permission_override.set_failed。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：effect=grant 时，目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件））而未划定外审数据时段（见 setAuditDataWindow）时 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不写授予；在未登记权限码判定之后、只临时持有与须审批闸之前判，最高权限同判。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：effect=grant 且目标账号带外审标记时，所授权限含他还没有的非查看类 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不写授予；先于时段判，最高权限同判。
       x-failure-codes:
         - VALIDATION_FAILED
         - UNKNOWN_PERMISSION
@@ -35787,6 +35804,7 @@ paths:
         - GRANT_REQUIRES_APPROVAL
         - GRANT_EXCEEDS_OWN_PERMISSIONS
         - AUDIT_DATA_WINDOW_REQUIRED
+        - AUDIT_ACCOUNT_VIEW_ONLY
       x-permission: access.role.assign
       x-data-scope: project
       x-terminal-allowed:
@@ -35864,8 +35882,7 @@ paths:
       summary: 解除员工单独授予或显式拒绝
       description: 第十八批 AE 段第 201 条 201-R5（PGM:661「最终权限 = 角色权限 + 基础模板 + 有效临时模板 + 员工单独授予 −
         显式拒绝；显式拒绝优先级最高。」）：解除员工级覆盖。effect=grant 删除单独授予；effect=deny 只删员工显式拒绝，岗位高危挂起行不在此解除（只有挂起、没有显式拒绝的码 400
-        VALIDATION_FAILED，挂起经「岗位高危权限释放」授权申请审批解除）。解除显式拒绝若使须审批的权限从既有授予来源生效，等同一次授出，403 GRANT_REQUIRES_APPROVAL（改走授权申请
-        user_permission_deny_removal）；其余解除后生效的码不得超出操作人自身长期持有，否则 403
+        VALIDATION_FAILED，挂起经「岗位高危权限释放」授权申请审批解除）。解除显式拒绝若使须审批的权限从既有授予来源生效，等同一次授出，403 GRANT_REQUIRES_APPROVAL（改走授权申请 user_permission_deny_removal；持授权 U 盘密钥的最高权限本人解除的除外，当场解除、当场生效，留一条已生效且没有复核单的 user_permission_deny_removal 记录，第十八批 EK 段第 481 条 481-R3，BSM:576、判-2）；其余解除后生效的码不得超出操作人自身长期持有，否则 403
         GRANT_EXCEEDS_OWN_PERMISSIONS。最高权限本人会话解除自己账号上的显式拒绝时，不过 access.role.assign 门禁，也不过上述两道闸（M002-F08
         操作员裁决「本人免审批，他人须审批」，本人不要求事先持有该码）；其他人解除最高权限账号的拒绝照常过闸。effect 只能是 grant 或 deny、permission_codes 不能为空或含空码，否则 400
         VALIDATION_FAILED；未登记的权限码 400 UNKNOWN_PERMISSION；路径用户编号超过 64 字 400 VALIDATION_FAILED；目标账号不存在 404
@@ -35995,12 +36012,13 @@ paths:
       x-audit-event-success: access.grant_request.applied
       x-audit-event-failure: access.grant_request.apply_failed
       x-auth-context: staff-token
-      description: request_type 为 user_permission_grant、user_permission_deny_removal、position_high_risk_release 时，发起人还必须具备 access.role.assign，否则 403（入口对 access.grant_request.apply 与 access.role.assign 一次核验，同一单次授予来源只消耗一次；不具备的拒绝不消耗任何来源）。目标员工不在发起人可触及的项目内、或发起人带商户而目标属其他商户的（平台管理员除外），403（CROSS_ORG_FORBIDDEN / CROSS_MERCHANT_FORBIDDEN），不建单。可触及的项目按入口核验的权限判（M736）：发起人经可跨项目角色持有该权限的，按该角色可查看的项目判，上述三类申请取 access.grant_request.apply 与 access.role.assign 各自可触及项目的交集；其余发起人仍是本人所属项目（细则见平台治理 PRD §12 M736 补记）。request_type 为 role_project_reapproval（M736）时须带 role_id，只收对该角色有待重新审批的可查看项目的员工，否则 400（VALIDATION_FAILED）；不论发起人是谁、角色是否含须审批的权限都受理。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：request_type 为 temporary_permission 且目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件）），或 request_type 为 user_position 且岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）、或目标账号带外审标记时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不建单；在目标账号范围判定之后判，审批通过后的落地不再判。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：request_type 为 user_permission_grant 且目标账号带外审标记，或 request_type 为 user_role 且所申请角色是外部审计角色 role_auditor_external、或目标账号带外审标记时，同样须已划定时段，否则 409 AUDIT_DATA_WINDOW_REQUIRED，不建单；user_position 的岗位映射角色是外部审计角色时同判。审批通过后的落地仍不判。第十八批 DX 段第 630 条。授权申请向导可填主线最终审批人 final_approver_id，去除首尾空白后传入，留空则省略。指定者须在合法主线上且满足政策层级下限。第十八批 DX 段第 629 条。必须沿发起人上级审批的事项，商户老板或外部机构账号没有合法审批主线时返回 409 DIRECT_SUPERIOR_REQUIRED，仅有平行线不能替代主线。具备合法终审节点的主线照常办理。人事会签、域公司审批仍按专门流程。
+      description: request_type 为 user_permission_grant、user_permission_deny_removal、position_high_risk_release 时，发起人还必须具备 access.role.assign，否则 403（入口对 access.grant_request.apply 与 access.role.assign 一次核验，同一单次授予来源只消耗一次；不具备的拒绝不消耗任何来源）。目标员工不在发起人可触及的项目内、或发起人带商户而目标属其他商户的（平台管理员除外），403（CROSS_ORG_FORBIDDEN / CROSS_MERCHANT_FORBIDDEN），不建单。可触及的项目按入口核验的权限判（M736）：发起人经可跨项目角色持有该权限的，按该角色可查看的项目判，上述三类申请取 access.grant_request.apply 与 access.role.assign 各自可触及项目的交集；其余发起人仍是本人所属项目（细则见平台治理 PRD §12 M736 补记）。request_type 为 role_project_reapproval（M736）时须带 role_id，只收对该角色有待重新审批的可查看项目的员工，否则 400（VALIDATION_FAILED）；不论发起人是谁、角色是否含须审批的权限都受理。第十八批 BX 段第 372 条 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：request_type 为 temporary_permission 且目标账号带外审标记（归属外部审计类外部机构，或装配了外部审计角色 role_auditor_external（含岗位派生），或套用了外部审计模板 tpl_auditor_external（含直接复制件）），或 request_type 为 user_position 且岗位映射到的权限模板是外部审计模板 tpl_auditor_external 或其直接复制件（复制来源 source_template_id 为 tpl_auditor_external）、或目标账号带外审标记时，目标账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名，顿号分隔＞），不建单；在目标账号范围判定之后判，审批通过后的落地再判一次（见 reviewAccessGrantRequest）。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；判-3「全部加时段」）：request_type 为 user_permission_grant 且目标账号带外审标记，或 request_type 为 user_role 且所申请角色是外部审计角色 role_auditor_external、或目标账号带外审标记时，同样须已划定时段，否则 409 AUDIT_DATA_WINDOW_REQUIRED，不建单；user_position 的岗位映射角色是外部审计角色时同判。第十八批 DX 段第 630 条。授权申请向导可填主线最终审批人 final_approver_id，去除首尾空白后传入，留空则省略。指定者须在合法主线上且满足政策层级下限。第十八批 DX 段第 629 条。必须沿发起人上级审批的事项，商户老板或外部机构账号没有合法审批主线时返回 409 DIRECT_SUPERIOR_REQUIRED，仅有平行线不能替代主线。具备合法终审节点的主线照常办理。人事会签、域公司审批仍按专门流程。第十八批 EK 段第 481 条 481-R5（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：最高权限本人发起的各类申请提交即生效，不建复核单，返回 status 为 applied、review_id 为空，final_approver_id 不起作用；position_high_risk_release 所填权限已有待审释放单的，最高权限本人也可以直接提，旧单留着，其他人仍 400 VALIDATION_FAILED；其他人照旧待审。第 683 条 683-R1（PGM:682）：temporary_permission、user_permission_grant、user_role、user_position 四类建单时判外审账号只能查看，目标新得的权限含非查看类时 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不建单；先于时段判，获批落地时再判一次（见 reviewAccessGrantRequest），最高权限同判。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
         - DIRECT_SUPERIOR_REQUIRED
         - FINAL_APPROVER_NOT_IN_CHAIN
         - FINAL_APPROVER_BELOW_POLICY_MINIMUM
+        - AUDIT_ACCOUNT_VIEW_ONLY
       requestBody:
         $ref: "#/components/requestBodies/AccessGrantApplyRequest"
       responses:
@@ -36032,7 +36050,7 @@ paths:
       x-audit-event-success: access.grant_request.reviewed
       x-audit-event-failure: access.grant_request.review_failed
       x-auth-context: staff-token
-      description: 除 access.grant_request.review 外，还必须具备 governance.supervisor_review.approve。
+      description: 除 access.grant_request.review 外，还必须具备 governance.supervisor_review.approve。第十八批 EK 段第 683 条 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：批准后落地时按目标账号当时的外审身份再判一次，待审期间账号才变成外审、所授又含他还没有的非查看类权限的 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），未划定数据时段的 409 AUDIT_DATA_WINDOW_REQUIRED，整笔不生效、申请仍待审，可以驳回；解除员工显式拒绝、岗位高危权限释放、可查看项目重新审批三类不判。
       parameters:
         - name: id
           in: path
@@ -37021,7 +37039,7 @@ paths:
       x-auth-context: staff-token
       operationId: createPartnerSubordinate
       summary: 自助开通下属账号
-      description: 机构管理员在下属上限内自助开通下属账号；超上限/机构停用或过期则拒。
+      description: 机构管理员在下属上限内自助开通下属账号；超上限/机构停用或过期则拒。第十八批 EK 段第 683 条 683-R2（PGM:682「两类都只能查看、不能修改任何业务数据」）：外部审计类机构（org_category 为 external_audit）的下属账号不自动挂角色，由平台划定数据时段后再套外部审计模板；其他类别的机构照旧按类别自动挂外包角色。
       requestBody:
         $ref: "#/components/requestBodies/PartnerSubordinateRequest"
       responses:
@@ -44415,9 +44433,10 @@ paths:
       x-auth-context: staff-token
       operationId: bindUserToPartnerOrg
       summary: 账号绑定外部协作机构
-      description: 平台管理员把既有后台账号绑到外部协作机构（机构须 active）；外包工作台按机构过滤的前置。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；与给外部审计角色加闸同理）：目标机构是外部审计类（org_category 为 external_audit）时，被绑账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不绑定；在机构启用与账号类型判定之后判，最高权限同判；其他类别机构照旧。
+      description: 平台管理员把既有后台账号绑到外部协作机构（机构须 active）；外包工作台按机构过滤的前置。第十八批 DK 段第 604 条 604-R1（第十八批裁决 77「开外审权限必须划定数据起止日期」；与给外部审计角色加闸同理）：目标机构是外部审计类（org_category 为 external_audit）时，被绑账号须已划定外审数据时段（见 setAuditDataWindow），否则 409 AUDIT_DATA_WINDOW_REQUIRED（给外部审计账号开查看权限前，须先划定其可查看数据的起止日期：＜用户名＞），不绑定；在机构启用与账号类型判定之后判，最高权限同判；其他类别机构照旧。第十八批 EK 段第 683 条 683-R2（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标机构是外部审计类时，被绑账号已有的非查看类权限须先收回，否则 409 AUDIT_ACCOUNT_VIEW_ONLY（口径见 x-contract-rules 的 auditDataWindowRule），不绑定；先于时段判，最高权限同判。
       x-failure-codes:
         - AUDIT_DATA_WINDOW_REQUIRED
+        - AUDIT_ACCOUNT_VIEW_ONLY
       parameters:
         - name: org_id
           in: path
@@ -72251,7 +72270,7 @@ components:
           maxItems: 500
         final_approver_id:
           type: string
-          description: 主线最终审批人；只在本次含减少时使用，可空。
+          description: 主线最终审批人；只在本次含减少时使用，可空。持授权 U 盘密钥的最高权限本人提交时不起作用。
           maxLength: 64
     PermissionTemplateRequest:
       type: object
@@ -77656,6 +77675,7 @@ components:
         - user_id
         - data_from
         - data_to
+        - external_audit
       properties:
         user_id:
           type: string
@@ -77669,10 +77689,14 @@ components:
           type: string
           format: date
           description: 数据截止日期（北京时间自然日，含当日）。
+        external_audit:
+          type: boolean
+          description: 该账号当前是否带外审标记（归属外部审计类外部机构，或装配外部审计角色、套用外部审计模板）；员工摘掉外审后时段行仍在，此值为 false。
       example:
         user_id: u-outsourced-0001
         data_from: "2026-01-01"
         data_to: "2026-12-31"
+        external_audit: true
     AmusementProjectRuleRequest:
       type: object
       description: 游乐项目规则请求体。字段必须与 OpenAPI、后端 DTO、前端请求、Android 请求和供应商 mock 保持一致。
@@ -84407,7 +84431,7 @@ components:
           maxLength: 1000
         final_approver_id:
           type: string
-          description: 主线最终审批人账号编号，可选。填写后沿组织层级补齐至该人，仍须满足授权政策的层级下限。留空按原授权政策生成审批链。
+          description: 主线最终审批人账号编号，可选。填写后沿组织层级补齐至该人，仍须满足授权政策的层级下限。留空按原授权政策生成审批链。持授权 U 盘密钥的最高权限本人提交时不起作用。
           maxLength: 64
     AccessGrantReviewRequest:
       type: object
@@ -96301,7 +96325,7 @@ x-contract-rules:
   authContextExtension: "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文"
   requestBodyRule: 所有 P0 写接口必须使用字段级 requestBody schema，不得使用 GenericWrite 作为正式编码输入
   idempotencyRule: x-idempotency-required=true 的接口必须校验 X-Idempotency-Key，并保证重试返回一致结果+全链路留痕
-  auditDataWindowRule: 外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。
+  auditDataWindowRule: 外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。外审账号只能查看（第十八批 EK 段第 683 条 683-R1、683-R2；PGM:682「两类都只能查看、不能修改任何业务数据」）：外审账号新得的权限只能是查看、读取、导出类（权限编码最后一段是 view、read、export，或在其后带一个下划线后缀，如 view_raw），另放行管理本机构下属账号的 partner.subordinate.manage；命中其他权限 409 AUDIT_ACCOUNT_VIEW_ONLY（外审账号只能查看，不能授以下权限：＜用户名（权限中文名，顿号分隔）＞）。各授权入口先判这一条、再判时段，最高权限同判；他本来就有的权限不重判；授权申请获批落地时再判一次（见 reviewAccessGrantRequest）。外包账号由装外部审计角色、套外部审计模板或绑外部审计机构变成外审的，已有的修改类权限须先收回，否则同样 409（外审账号只能查看，请先收回以下权限：＜用户名（权限中文名，顿号分隔）＞）。
   terminalAllowedRule: x-terminal-allowed 只能使用 unified-standards-baseline D5 的 11 个终端码；设备能力写入
     x-device-capability，服务端/监控调用写入 x-invocation-channel。
   authContextRule: 每个 operation 必须显式声明 x-auth-context，允许值为
