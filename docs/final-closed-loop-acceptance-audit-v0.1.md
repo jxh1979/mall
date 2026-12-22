@@ -1,4 +1,4 @@
-# 最终闭环实现验收审计 V0.16
+# 最终闭环实现验收审计 V0.17
 
 > 审计日期：2026-06-16
 > 执行位置：192.168.88.160 `/home/james/complex-management`
@@ -43,7 +43,7 @@
 | 财务/应收应付/对账 | `finance-ar-ap-ledger-development-design-v0.1.md` | `/admin/finance/*` | `FinanceService`、AR/AP 与 reconciliation API | `Finance*Tests`、UI 验收 | 已闭环 |
 | 第三方/供应商/mock | `third-party-supplier-integration-kit-v0.1.md`、T3B mock kit | `/admin/integrations/*` | Open Platform、Provider Adapter、Webhook/轮询/补偿 | `verify:t3b-supplier-mock-kit`、UI mock 覆盖 | mock/沙箱闭环，真实供应商待回填 |
 | Android/终端/一体机 | Android 设计文档、终端能力文档 | Android 端与终端配置 | terminal API、Android app | Android build/apk/smoke 历史验证与交付闸口 | 当前编码闭环，生产 MDM 待 IT 证据 |
-| 生产前置/运维证据 | production evidence 系列文档、`production-evidence-closure-gap-report-v0.1.md`、`production-existing-evidence-to-manifest-gap-audit-v0.1.md`、`nas-current-state-drift-report-v0.1.md` | `/admin/ops/readiness` | production readiness tools | `verify:delivery-gates` 下生产证据校验 | 台账/模板/缺口审计闭环，真实生产证据持续回填 |
+| 生产前置/运维证据 | production evidence 系列文档、`production-existing-evidence-to-manifest-gap-audit-v0.1.md`、`nas-current-state-drift-report-v0.1.md` | `/admin/ops/readiness` | production readiness tools | `verify:delivery-gates` 下生产证据校验 | 台账/模板/缺口审计闭环，真实生产证据持续回填 |
 | Owner action manifest links | pass: `production-owner-action-packs-v0.1.md` / `production-owner-action-packs-latest.json` links production blocker actions to evidence manifests; unique_unresolved_items=12, owner_action_packs=3, duplicated_owner_action_rows=15, related_submission_rows=15, items_without_manifest=0; marker=OWNER_ACTIONS_LINKED_TO_EVIDENCE_MANIFESTS; verify command `npm run verify:production-owner-actions`. |
 
 ## 4. 仍为部分实现的需求
@@ -89,13 +89,13 @@
 | 验证项 | 结果 |
 |---|---|
 | Web typecheck | 通过：`npm run typecheck --workspace apps/web`，2026-06-17 03:52 UTC 复跑通过 |
-| Web 单元测试 | 通过：2469 个前端单元测试(源码定义计数)；2026-12-22 19:56 UTC 在工作树实跑 `npm run verify:unit`，五个工作区全过（apps/web 406 个文件 2598 例，customer-core 77 例，customer-app 137 例，customer-miniapp 91 例，merchant-app 4 例） |
+| Web 单元测试 | 通过：2470 个前端单元测试(源码定义计数)；2026-12-22 20:19 UTC 在工作树实跑 `npm run verify:unit`，五个工作区全过（apps/web 407 个文件 2599 例，customer-core 77 例，customer-app 137 例，customer-miniapp 91 例，merchant-app 4 例） |
 | Web build | 通过，主包约 108.02 kB，无主包过大 warning，2026-06-17 03:52 UTC 复跑通过 |
-| UI 自动化 | 通过：48 条 Playwright 用例（源码定义计数），常规界面验收（接口全部 mock）实跑 41 条全过（2026-12-22 19:53 UTC，`VITE_API_PROXY_TARGET=http://127.0.0.1:9 npm run verify:ui`）；ADM-TKT-002 专用页规则草稿/仿真/发布路径、ADM-TKT-003 专用页订单/出票/核销预览路径、ADM-BAR-002 专用页账单/出品/结算路径与 ADM-BAR-003 专用页存酒领取核销路径与 ADM-BAR-004 专用页销售提成计算路径与 ADM-INV-001 专用页库存移动登记路径与 ADM-FIN-002 专用页对账人工复核路径、ADM-MER-001 专用页商户工单创建/派单/处理/关闭路径与 ADM-AMU-003 专用页安全巡检创建/提交/整改/复检/重开审批路径与 ADM-GOV-006 专用页主管复核评估/审批放行路径与 ADM-GOV-004 专用页合同草稿归档/审批通过路径与 ADM-RISK-001 专用页风控预警创建/处理路径与 ADM-INT-002 专用页四类事件展示、立即重试、补偿处理和轮询校验路径、ADM-EVD-001 专用页搜索筛选、详情、错误态和导出自身留痕路径、ADM-ANA-001 专用页三接口聚合、业务域筛选、空/错状态和复盘锁定路径、ADM-MER-002 专用页授权工单/账单、商户范围过滤、确认留痕和越权拦截路径、ADM-GOV-003 专用页主体绑定查看、原因校验和变更提交路径已纳入 `tests/e2e/full-admin-remaining.spec.ts`；完整后台桌面/移动端视觉回归已纳入 `tests/e2e/full-admin-visual.spec.ts`，覆盖 4 张截图基线 |
+| UI 自动化 | 通过：48 条 Playwright 用例（源码定义计数），常规界面验收（接口全部 mock）实跑 41 条全过（2026-12-22 20:14 UTC，`VITE_API_PROXY_TARGET=http://127.0.0.1:9 npm run verify:ui`）；ADM-TKT-002 专用页规则草稿/仿真/发布路径、ADM-TKT-003 专用页订单/出票/核销预览路径、ADM-BAR-002 专用页账单/出品/结算路径与 ADM-BAR-003 专用页存酒领取核销路径与 ADM-BAR-004 专用页销售提成计算路径与 ADM-INV-001 专用页库存移动登记路径与 ADM-FIN-002 专用页对账人工复核路径、ADM-MER-001 专用页商户工单创建/派单/处理/关闭路径与 ADM-AMU-003 专用页安全巡检创建/提交/整改/复检/重开审批路径与 ADM-GOV-006 专用页主管复核评估/审批放行路径与 ADM-GOV-004 专用页合同草稿归档/审批通过路径与 ADM-RISK-001 专用页风控预警创建/处理路径与 ADM-INT-002 专用页四类事件展示、立即重试、补偿处理和轮询校验路径、ADM-EVD-001 专用页搜索筛选、详情、错误态和导出自身留痕路径、ADM-ANA-001 专用页三接口聚合、业务域筛选、空/错状态和复盘锁定路径、ADM-MER-002 专用页授权工单/账单、商户范围过滤、确认留痕和越权拦截路径、ADM-GOV-003 专用页主体绑定查看、原因校验和变更提交路径已纳入 `tests/e2e/full-admin-remaining.spec.ts`；完整后台桌面/移动端视觉回归已纳入 `tests/e2e/full-admin-visual.spec.ts`，覆盖 4 张截图基线 |
 | 商户服务后端专项 | 通过：`mvn -q -Dtest=MerchantServiceControllerTests,MerchantServiceServiceTests,MerchantServiceJdbcIntegrationTests test` |
 | 酒吧后端专项 | 通过：`mvn -q -Dtest=BarServiceTests test` 与 `mvn -q -Dtest=BarJdbcIntegrationTests test`；覆盖重复出品拒绝、跨订单订单项拒绝、部分数量出品拒绝、出品照片证据保留和库存不二次扣减 |
-| 后端完整测试 | 通过：8699 个测试，0 失败，0 错误（2026-12-22 19:49 UTC，把工作树镜像到 160 上的一次性目录、连一次性测试库跑后端全量 `~/audit-tmp/b188_test.sh --fresh`，将实际报告拷回工作树 `backend/target/surefire-reports`）；最新运行态证据由 `docs/runtime-acceptance-evidence-latest.json` 记录 |
-| 交付总闸口 | 未通过：`npm run verify:delivery-gates`；2026-12-22 19:56 UTC 在工作树逐项跑子项（总链遇红即停），仍红：`verify:coding-host-protection`（写死主仓路径；用 `COMPLEX_EXPECTED_CODING_REPO_ROOT` 指向工作树复跑仍红在基线文档与证据里的 canonical_repo_root）、`verify:final-closed-loop-audit`（只剩 integration-ready、business-acceptance-ready 两条就绪结论校验，运行验收未就绪）；`verify:nas-current-state-drift`、`verify:nas-diagnostics` 的现场探测未跑；其余子项通过 |
+| 后端完整测试 | 通过：8699 个测试，0 失败，0 错误（2026-12-22 20:12 UTC，把工作树镜像到 160 上的一次性目录、连一次性测试库跑后端全量 `~/audit-tmp/b189_test.sh --fresh`，将实际报告拷回工作树 `backend/target/surefire-reports`）；最新运行态证据由 `docs/runtime-acceptance-evidence-latest.json` 记录 |
+| 交付总闸口 | 未通过：`npm run verify:delivery-gates`；2026-12-22 20:20 UTC 在工作树逐项跑子项（总链遇红即停），仍红：`verify:coding-host-protection`（写死主仓路径；用 `COMPLEX_EXPECTED_CODING_REPO_ROOT` 指向工作树复跑仍红在基线文档与证据里的 canonical_repo_root）、`verify:final-closed-loop-audit`（只剩 integration-ready、business-acceptance-ready 两条就绪结论校验，运行验收未就绪）；`verify:nas-current-state-drift`、`verify:nas-diagnostics` 的现场探测未跑；其余子项通过 |
 | OpenAPI/客户端契约 | 通过：`verify:p0-contract`、client routes、client OpenAPI、payload policy 均在交付闸口内通过 |
 | Semgrep | 通过：results=0，errors=0，paths_scanned=1984，scan_ref=security-scans/semgrep-20260703-delivery-gates-clean；3 条 detect-non-literal-regexp(隔离工具+e2e导航助手,硬编码正则输入)已 nosemgrep 抑制，openapi 大契约/keyvault heredoc 脚本/_archive 经 .semgrepignore 排除,清扫后无发现。 |
 | Git 交接洁净度 | 通过：本轮新增 Semgrep 证据和最终审计文档已纳入交接；`git diff --cached --check` 已复跑通过，当前无未跟踪文件残留 |
@@ -103,7 +103,7 @@
 | 真实后端 UI 验收 | `npm run verify:ui:real-backend:seeded`，3 条；REAL-UI-01 覆盖健康检查、真实登录、admin 壳总控台与退出，REAL-UI-02 覆盖 admin 票务/酒吧/财务/第三方接口页面真实后端数据加载；legacy 控制台退役后 REAL-UI-01/02 已改在 admin 壳，自动打包 Java 后端、启动 18080 临时 Spring Boot、使用 5174 独立 Vite 前端端口；按第十八批裁决 25 未跑，报告缺失 |
 | 闭环运行态总验收 | 未完整跑：未跑 `npm run verify:closed-loop-runtime` 整条，按第十八批裁决 25 只跑了后端全量、前端构建和常规界面验收，运行验收未就绪 |
 | 闭环当前态快照 | 通过：`docs/closed-loop-current-state-snapshot-v0.1.md` / `docs/closed-loop-current-state-snapshot-latest.json` 与 `npm run verify:closed-loop-current-state`；快照结论为不可联调、不可业务验收（运行验收未就绪）、不可宣称生产上线就绪 |
-| 生产证据缺口审计 | 通过：新增 `production-evidence-closure-gap-report-v0.1.md`、`production-existing-evidence-to-manifest-gap-audit-v0.1.md`、`nas-current-state-drift-report-v0.1.md` 和 `external-evidence-requirement-traceability-v0.1.md`，并接入 `verify:production-closure-gap-reports` 与 `verify:external-evidence-requirement-traceability`；明确 15 份 manifest / 13 份 P0 仍待真实外部证据，8 条 partial 需求均已追踪到责任组和目标 manifest，未伪关闭任何 blocker |
+| 生产证据缺口审计 | 通过：新增 `production-existing-evidence-to-manifest-gap-audit-v0.1.md`、`nas-current-state-drift-report-v0.1.md` 和 `external-evidence-requirement-traceability-v0.1.md`，并接入 `verify:external-evidence-requirement-traceability`；明确 15 份 manifest / 13 份 P0 仍待真实外部证据，8 条 partial 需求均已追踪到责任组和目标 manifest，未伪关闭任何 blocker |
 
 Semgrep latest summary: results=0, errors=0, paths_scanned=1984, scan_ref=`security-scans/semgrep-20260703-delivery-gates-clean`; excluded_from_semgrep_due_to_bash_parser_warnings=[docs/openapi/openapi-p0.yaml, ops/keyvault/**, docs/_archive/**].
 
@@ -112,7 +112,7 @@ Semgrep latest summary: results=0, errors=0, paths_scanned=1984, scan_ref=`secur
 - 可以进入联调：否（运行验收未就绪：真实后端界面验收按第十八批裁决 25 未跑）。
 - 可以进入业务验收：否（运行验收未就绪：真实后端界面验收按第十八批裁决 25 未跑）。
 - 可以直接生产上线：否。
-- 不可直接上线原因：真实外部供应商资料、真实支付/POS/人脸/视频/机器人或人工交接生产证据、生产账号与凭证轮换证据仍需按 production evidence 台账回填；当前 `production-evidence-closure-gap-report-v0.1.md` 明确 15 份 manifest 仍待提交，其中 13 份为 P0；`nas-current-state-drift-report-v0.1.md` 显示 NAS current live status failed，`SEC-P0-OPS-RECOVERY-001` 仍不可关闭。
+- 不可直接上线原因：真实外部供应商资料、真实支付/POS/人脸/视频/机器人或人工交接生产证据、生产账号与凭证轮换证据仍需按 production evidence 台账回填；当前 `production-evidence-submission-status-v0.1.md` 明确 15 份 manifest 仍待提交，其中 13 份为 P0；`nas-current-state-drift-report-v0.1.md` 显示 NAS current live status failed，`SEC-P0-OPS-RECOVERY-001` 仍不可关闭。
 
 ## 9. 下一步修复顺序
 

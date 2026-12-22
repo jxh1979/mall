@@ -9,7 +9,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -243,10 +242,5 @@ public class JdbcDataCleanupRepository {
         } catch (Exception e) {
             return List.of();
         }
-    }
-
-    // 供 Service 换算 cutoff（保留在此仅为集中依赖，Service 亦可自算；此处不用）。
-    static Instant cutoffFor(Instant now, int olderThanDays) {
-        return now.minus(olderThanDays, ChronoUnit.DAYS);
     }
 }

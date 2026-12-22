@@ -2,7 +2,7 @@
 import path from "node:path";
 
 const repoRoot = process.cwd();
-const ownerPacketsPath = "docs/production-readiness-evidence/production-evidence-owner-execution-packets-latest.json";
+const templateIndexPath = "docs/production-readiness-evidence/production-evidence-manifest-template-index-latest.json";
 const submissionsRoot = "docs/production-readiness-evidence/submissions/";
 const templatesRoot = "docs/production-readiness-evidence/submission-manifest-templates/";
 
@@ -76,23 +76,15 @@ function forbiddenSecretHits(label, text) {
 }
 
 function loadRows() {
-  const packets = readJson(ownerPacketsPath);
-  const rows = [];
-  for (const packet of packets.owner_packets ?? []) {
-    for (const row of packet.rows ?? []) {
-      rows.push({
-        owner_group: packet.owner_group,
-        owner_slug: packet.owner_slug,
-        item_id: row.item_id,
-        priority: row.priority,
-        category: row.category,
-        template_path: assertSafeTemplatePath(row.template_path),
-        target_manifest_path: assertSafeTargetPath(row.target_manifest_path, row.item_id),
-        blocking_scope: row.blocking_scope,
-      });
-    }
-  }
-  return { packets, rows };
+  return (readJson(templateIndexPath).templates ?? []).map((row) => ({
+    owner_group: row.owner_group,
+    owner_slug: path.posix.basename(path.posix.dirname(row.template_path)),
+    item_id: row.item_id,
+    priority: row.priority,
+    category: row.category,
+    template_path: assertSafeTemplatePath(row.template_path),
+    target_manifest_path: assertSafeTargetPath(row.target_manifest_path, row.item_id),
+  }));
 }
 
 function selectedRows(rows) {
@@ -128,21 +120,12 @@ function buildPlan(rows) {
       action: targetExists ? "skip_existing" : "copy_template",
       template_exists: templateExists,
       target_exists: targetExists,
-      blocking_scope: row.blocking_scope,
     };
   });
 }
 
-function validatePlan(plan, packets) {
+function validatePlan(plan) {
   const failures = [];
-  const allRows = packets.owner_packets?.flatMap((packet) => packet.rows ?? []) ?? [];
-  const p0Rows = allRows.filter((row) => row.priority === "P0");
-  if (allRows.length !== packets.source_counts?.expected_submissions) {
-    failures.push(`Expected ${packets.source_counts?.expected_submissions} rows, got ${allRows.length}`);
-  }
-  if (p0Rows.length !== packets.source_counts?.p0_expected) {
-    failures.push(`Expected ${packets.source_counts?.p0_expected} P0 rows, got ${p0Rows.length}`);
-  }
   for (const item of plan) {
     if (!item.template_exists) failures.push(`Template missing for ${item.item_id}: ${item.template_path}`);
     if (!item.target_manifest_path.startsWith(submissionsRoot)) failures.push(`Target outside submissions for ${item.item_id}`);
@@ -185,10 +168,9 @@ function printHuman(result) {
   if (result.plan.length > 20) console.log(`... ${result.plan.length - 20} more row(s)`);
 }
 
-let packets;
 let rows;
 try {
-  ({ packets, rows } = loadRows());
+  rows = loadRows();
 } catch (error) {
   console.error(`PRODUCTION_EVIDENCE_DRAFT_PREP_FAIL\n- ${error.message}`);
   process.exit(1);
@@ -199,7 +181,7 @@ const failures = assertKnownFilters(rows);
 if (execute && !selectorProvided) failures.push("--execute requires --owner, --item, --p0, or --all to avoid accidental broad copy");
 
 const plan = buildPlan(selectedRows(rows));
-failures.push(...validatePlan(buildPlan(rows), packets));
+failures.push(...validatePlan(buildPlan(rows)));
 if (plan.length === 0) failures.push("selected plan is empty");
 
 if (failures.length > 0) {
@@ -213,7 +195,7 @@ if (execute && !checkMode) copyResult = copyDrafts(plan);
 
 const result = {
   mode: checkMode ? "check" : execute ? "execute" : "dry-run",
-  source: ownerPacketsPath,
+  source: templateIndexPath,
   selected_count: plan.length,
   p0_selected_count: plan.filter((item) => item.priority === "P0").length,
   copy_template_count: plan.filter((item) => item.action === "copy_template").length,

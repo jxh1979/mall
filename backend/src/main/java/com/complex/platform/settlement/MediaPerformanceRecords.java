@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
@@ -45,11 +45,6 @@ public final class MediaPerformanceRecords {
                                     Instant recordedAt, String status, String confirmedBy, Instant confirmedAt,
                                     String disputeReason, String disputedBy, Instant disputedAt, String resolutionNote,
                                     String resolvedBy, Instant resolvedAt) {
-
-        /** 只有已确认或已裁决的事实才能被结算引用。 */
-        public boolean settleable() {
-            return "confirmed".equals(status) || "resolved".equals(status);
-        }
     }
 
     /** 某场某费项的结算行：pending（未确认 / 争议 / 合同未约定）或 posted（已出账）；调整时新行回指原行、原行置 adjusted。 */

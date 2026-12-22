@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -1030,23 +1030,6 @@ class JdbcCustomerRepository implements CustomerRepository {
                 """, this::mapBirthdayRule);
     }
 
-    public List<CustomerRedemptionCatalogItemRecord> listRedemptionCatalogItemsByProject(String projectId) {
-        return jdbcTemplate.query("""
-                SELECT id, item_name, item_type, points_cost, inventory_item_id,
-                       stock_location_id, stock_quantity, status, available_from,
-                       available_until, created_at, updated_at
-                  FROM customer_redemption_catalog_items
-                 WHERE project_id = :project_id
-                 ORDER BY points_cost ASC, item_name ASC, id ASC
-                """, Map.of("project_id", projectId), this::mapRedemptionCatalogItem);
-    }
-
-    public List<CustomerStoredValueAccountRecord> listStoredValueAccountsByProject(String projectId) {
-        return jdbcTemplate.query(STORED_VALUE_ACCOUNT_SELECT
-                        + " WHERE project_id = :project_id ORDER BY created_at DESC, id",
-                Map.of("project_id", projectId), this::mapStoredValueAccount);
-    }
-
     private CustomerMemberLevelRecord mapMemberLevel(ResultSet rs, int rowNumber) throws SQLException {
         return new CustomerMemberLevelRecord(
                 rs.getString("id"),
@@ -1611,15 +1594,6 @@ class JdbcCustomerRepository implements CustomerRepository {
                          WHERE r.reversal_txn_id = :id GROUP BY a.batch_id) x
                  WHERE b.id = x.batch_id
                 """, Map.of("id", reversalTxnId));
-    }
-
-    @Override
-    public long sumStoredValueTransactionsByIdempotencyPrefix(String prefix) {
-        Long sum = jdbcTemplate.queryForObject("""
-                SELECT COALESCE(SUM(amount_cent), 0) FROM customer_stored_value_transactions
-                 WHERE idempotency_key LIKE :prefix
-                """, Map.of("prefix", prefix.replace("%", "") + "%"), Long.class);
-        return sum == null ? 0L : sum;
     }
 
     private StoredValueTopupBatchRecord mapTopupBatch(ResultSet rs, int rowNumber) throws SQLException {

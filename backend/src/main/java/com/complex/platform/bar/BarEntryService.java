@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -629,22 +629,6 @@ public class BarEntryService {
             BarReservationRecord reservation, String token, String signature, Integer capacity,
             String status, Instant issuedAt) {
         return reservation.withInvitation(token, signature, capacity, status, issuedAt, Instant.now());
-    }
-
-    private List<String> listFromMap(Map<String, Object> map, String... names) {
-        if (map == null) {
-            return List.of();
-        }
-        for (String name : names) {
-            Object value = map.get(name);
-            if (value instanceof List<?> list) {
-                return list.stream()
-                        .filter(String.class::isInstance)
-                        .map(String.class::cast)
-                        .toList();
-            }
-        }
-        return List.of();
     }
 
     private String textFromMap(Map<String, Object> map, String... names) {

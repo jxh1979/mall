@@ -228,7 +228,7 @@ class HighValueUnificationJdbcIntegrationTests {
         return itemId;
     }
 
-    /** 采购入库流水：与 PurchaseRequestService.receive → createPurchaseInbound 写入的行同形。 */
+    /** 采购入库流水（business_type=purchase_request）。 */
     private StockMovementRecord purchaseInbound(String itemId, String seed, int qty, Long unitCostCent, Instant at) {
         return inbound(itemId, "pr_" + seed, qty, unitCostCent, "purchase_request", at);
     }

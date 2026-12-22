@@ -3,7 +3,8 @@
   "status": "all_mapped_external_evidence_valid",
   "generated_from": [
     "docs/requirements-code-implementation-matrix-v0.1.csv",
-    "docs/production-readiness-evidence/production-evidence-backfill-execution-ledger-latest.json",
+    "docs/production-readiness-evidence/production-evidence-submission-kit-latest.json",
+    "docs/production-readiness-evidence/production-evidence-manifest-template-index-latest.json",
     "docs/production-readiness-evidence/production-evidence-submission-status-latest.json"
   ],
   "policy": {

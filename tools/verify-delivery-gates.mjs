@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import fs from "node:fs";
 import path from "node:path";
 import { parse } from "yaml";
@@ -49,29 +49,11 @@ if (packageJson) {
   if (docsScript !== "node tools/verify-delivery-gates.mjs") {
     failures.push("package.json must expose verify:delivery-gates-docs");
   }
-  if (scripts["docs:production-closure-gap-reports"] !== "node tools/generate-production-closure-gap-report.mjs") {
-    failures.push("package.json must expose docs:production-closure-gap-reports");
-  }
   if (scripts["docs:ui-experience-acceptance"] !== "node tools/generate-ui-experience-acceptance-report.mjs") {
     failures.push("package.json must expose docs:ui-experience-acceptance");
   }
   if (scripts["verify:ui-experience-acceptance"] !== "node tools/generate-ui-experience-acceptance-report.mjs --check") {
     failures.push("package.json must expose verify:ui-experience-acceptance");
-  }
-  if (scripts["docs:production-evidence-owner-execution-packets"] !== "node tools/generate-production-evidence-owner-execution-packets.mjs") {
-    failures.push("package.json must expose docs:production-evidence-owner-execution-packets");
-  }
-  if (scripts["verify:production-evidence-owner-execution-packets"] !== "node tools/generate-production-evidence-owner-execution-packets.mjs --check") {
-    failures.push("package.json must expose verify:production-evidence-owner-execution-packets");
-  }
-  if (scripts["docs:production-no-go-command-center"] !== "node tools/generate-production-no-go-resolution-command-center.mjs") {
-    failures.push("package.json must expose docs:production-no-go-command-center");
-  }
-  if (scripts["verify:production-no-go-command-center"] !== "node tools/generate-production-no-go-resolution-command-center.mjs --check") {
-    failures.push("package.json must expose verify:production-no-go-command-center");
-  }
-  if (scripts["verify:production-evidence-crosslinks"] !== "node tools/verify-production-evidence-crosslinks.mjs") {
-    failures.push("package.json must expose verify:production-evidence-crosslinks");
   }
   if (scripts["docs:partial-requirement-mock-coverage"] !== "node tools/generate-partial-requirement-mock-coverage.mjs") {
     failures.push("package.json must expose docs:partial-requirement-mock-coverage");
@@ -90,9 +72,6 @@ if (packageJson) {
   }
   if (scripts["verify:production-evidence-positive-fixtures"] !== "node tools/verify-production-evidence-positive-fixtures.mjs") {
     failures.push("package.json must expose verify:production-evidence-positive-fixtures");
-  }
-  if (scripts["verify:production-evidence-positive-propagation-fixtures"] !== "node tools/verify-production-evidence-positive-propagation-fixtures.mjs") {
-    failures.push("package.json must expose verify:production-evidence-positive-propagation-fixtures");
   }
   if (scripts["verify:production-ready-no-go-fixtures"] !== "node tools/verify-production-ready-no-go-fixtures.mjs") {
     failures.push("package.json must expose verify:production-ready-no-go-fixtures");
@@ -122,29 +101,18 @@ if (packageJson) {
     "verify:production-owner-actions",
     "verify:production-evidence-submission-kit",
     "verify:production-evidence-manifest-templates",
-    "verify:production-evidence-owner-guides",
     "verify:production-evidence-submission-status",
     "verify:production-evidence-submissions-guard",
     "verify:production-evidence-negative-fixtures",
     "verify:production-evidence-positive-fixtures",
-  "verify:production-evidence-positive-propagation-fixtures",
   "verify:production-ready-no-go-fixtures",
   "verify:production-blocker-register-no-go-fixtures",
   "verify:production-ready-positive-fixtures",
-  "verify:production-evidence-positive-propagation-fixtures",
-    "verify:production-evidence-positive-propagation-fixtures",
     "verify:production-ready-no-go-fixtures",
     "verify:production-blocker-register-no-go-fixtures",
     "verify:production-ready-positive-fixtures",
-    "verify:production-evidence-backfill-priority",
-    "verify:production-evidence-backfill-execution-ledger",
-    "verify:production-evidence-p0-quickstart",
-    "verify:production-evidence-owner-execution-packets",
-    "verify:production-no-go-command-center",
-  "verify:production-evidence-crosslinks",
     "verify:production-evidence-draft-prep",
     "verify:production-evidence-draft-prep-fixtures",
-    "verify:production-closure-gap-reports",
     "verify:nas-it-handoff",
     "verify:nas-diagnostics",
     "verify:nas-current-state-drift",
@@ -152,7 +120,6 @@ if (packageJson) {
     "verify:closed-loop-current-state",
     "verify:runtime-acceptance-evidence",
     "verify:ui-experience-acceptance",
-  "verify:production-no-go-command-center",
   "verify:production-evidence-intake",
   ];
   if (!deliveryScript) {
@@ -178,25 +145,15 @@ requireIncludes("docs/delivery-readiness-gates-v0.1.md", [
   "OWNER_ACTIONS_LINKED_TO_EVIDENCE_MANIFESTS",
   "PRODUCTION_EVIDENCE_SUBMISSION_KIT_READY",
   "PRODUCTION_EVIDENCE_MANIFEST_TEMPLATES_READY",
-  "PRODUCTION_EVIDENCE_OWNER_GUIDES_READY",
   "PRODUCTION_EVIDENCE_SUBMISSION_STATUS_READY",
   "PRODUCTION_EVIDENCE_SUBMISSIONS_GUARD_READY",
   "PRODUCTION_EVIDENCE_NEGATIVE_FIXTURES_READY",
   "PRODUCTION_EVIDENCE_POSITIVE_FIXTURES_READY",
-  "PRODUCTION_EVIDENCE_POSITIVE_PROPAGATION_FIXTURES_READY",
   "PRODUCTION_READY_NO_GO_FIXTURES_READY",
   "PRODUCTION_BLOCKER_REGISTER_NO_GO_FIXTURES_READY",
   "PRODUCTION_READY_POSITIVE_FIXTURES_READY",
-  "PRODUCTION_EVIDENCE_BACKFILL_PRIORITY_READY",
-  "PRODUCTION_EVIDENCE_BACKFILL_EXECUTION_LEDGER_READY",
-  "PRODUCTION_EVIDENCE_P0_QUICKSTART_READY",
-  "PRODUCTION_EVIDENCE_OWNER_EXECUTION_PACKETS_READY",
-  "PRODUCTION_NO_GO_RESOLUTION_COMMAND_CENTER_READY",
-  "PRODUCTION_EVIDENCE_CROSSLINKS_READY",
-  "OWNER_PACKET_ONE_STOP_BACKFILL_READY",
   "PRODUCTION_EVIDENCE_DRAFT_PREP_READY",
   "PRODUCTION_EVIDENCE_DRAFT_PREP_FIXTURES_READY",
-  "PRODUCTION_CLOSURE_GAP_REPORTS_READY",
   "EXTERNAL_EVIDENCE_REQUIREMENT_TRACEABILITY_READY",
   "PARTIAL_REQUIREMENTS_HAVE_OWNER_MANIFESTS",
   "PARTIAL_REQUIREMENT_MOCK_COVERAGE_READY",
@@ -211,8 +168,6 @@ requireIncludes("docs/delivery-readiness-gates-v0.1.md", [
   "RUNTIME_ACCEPTANCE_EVIDENCE_READY",
   "UI_EXPERIENCE_ACCEPTANCE_REPORT_READY",
   "VERIFY_UI_EXPERIENCE_ACCEPTANCE_READY",
-  "docs:production-closure-gap-reports",
-  "verify:production-closure-gap-reports",
   "verify:external-evidence-requirement-traceability",
   "verify:partial-requirement-mock-coverage",
   "npm run verify:delivery-gates",
@@ -224,10 +179,7 @@ requireIncludes("docs/delivery-readiness-gates-v0.1.md", [
   "verify:production-owner-actions",
   "verify:production-evidence-submission-kit",
   "verify:production-evidence-manifest-templates",
-  "verify:production-evidence-owner-guides",
   "verify:production-evidence-submission-status",
-  "verify:production-evidence-backfill-priority",
-  "verify:production-evidence-backfill-execution-ledger",
   "verify:production-evidence-intake",
   "verify:production-evidence-positive-fixtures",
   "prepare:production-evidence-drafts",
@@ -250,10 +202,6 @@ requireIncludes("docs/00-current-effective-document-entry-v0.1.md", [
   "docs/nas-diagnostic-report-v0.1.md",
   "docs/nas-current-state-drift-report-v0.1.md",
   "npm run verify:nas-current-state-drift",
-  "docs/production-evidence-p0-quickstart-v0.1.md",
-  "docs/production-evidence-owner-execution-packets-v0.1.md",
-  "npm run verify:production-evidence-owner-execution-packets",
-  "npm run verify:production-evidence-crosslinks",
   "npm run prepare:production-evidence-drafts",
   "npm run verify:production-evidence-draft-prep",
   "npm run verify:production-evidence-draft-prep-fixtures",
@@ -273,10 +221,6 @@ requireIncludes("docs/delivery-package-manifest-v0.1.md", [
   "docs/nas-diagnostic-report-v0.1.md",
   "docs/nas-current-state-drift-report-v0.1.md",
   "npm run verify:nas-current-state-drift",
-  "docs/production-evidence-p0-quickstart-v0.1.md",
-  "docs/production-evidence-owner-execution-packets-v0.1.md",
-  "npm run verify:production-evidence-owner-execution-packets",
-  "npm run verify:production-evidence-crosslinks",
   "npm run prepare:production-evidence-drafts",
   "npm run verify:production-evidence-draft-prep",
   "npm run verify:production-evidence-draft-prep-fixtures",

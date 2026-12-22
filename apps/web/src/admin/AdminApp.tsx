@@ -1,4 +1,4 @@
-// 文件版本：V0.26
+// 文件版本：V0.27
 import React from "react";
 import { ConfigProvider, theme } from "antd";
 import zhCN from "antd/es/locale/zh_CN";
@@ -12,6 +12,7 @@ import { forgetWriteOperations } from "../shared/operationKey";
 import { ReplayedNotice } from "../shared/ReplayedNotice";
 import { ActionResultView } from "./components/ActionResultView";
 import { MerchantUnreadBillsReminder } from "./components/MerchantUnreadBillsReminder";
+import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { PageWatermark } from "./components/PageWatermark";
 import { PermissionGate, hasPermissions } from "./security/PermissionGate";
 import { hiddenGroupKeys, type DisabledSwitchRow } from "./security/terminalGate";
@@ -995,10 +996,12 @@ export default function AdminApp() {
             {/* lazy 页面用 Suspense 包裹；fallback 故意为 null（轻量占位，
                 不带 .loading-state class），避免触发 e2e 的常驻 loading-state 断言。
                 chunk 加载完成后页面 testid 会正常出现，Playwright 自动等待。 */}
+            <PageErrorBoundary key={route.pageId}>
             <React.Suspense fallback={<div className="admin-page-loading" role="status" aria-live="polite">页面加载中…</div>}>
               {sensitivePage && openedPageId !== route.pageId ? null
                 : renderPage(route, { api, user, setActionResult, setGlobalError, effectivePermissions, refreshEffectivePermissions, navigateTo, focusObjectId, reportViewedObjects })}
             </React.Suspense>
+            </PageErrorBoundary>
           </PermissionGate>
           )}
           {/* OBS-14-02：结果对象按中文键名逐行展示（不再整段 JSON 上屏）。 */}

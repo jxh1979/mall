@@ -57,8 +57,6 @@
 npm run verify:production-evidence-submissions-guard
 npm run docs:production-evidence-submission-status
 npm run verify:production-evidence-submission-status
-npm run docs:production-evidence-backfill-priority
-npm run verify:production-evidence-backfill-priority
 npm run verify:delivery-gates
 ```
 

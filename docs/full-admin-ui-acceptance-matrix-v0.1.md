@@ -109,6 +109,7 @@
 
 - Given 业务接口返回 500，When 页面请求失败，Then 页面显示可读错误、保留筛选条件，并提供重试动作。
 - Given 第三方接口超时，When 用户触发同步或补偿，Then 页面显示处理中/失败状态，不允许重复产生业务结果。
+- Given 页面代码加载失败（如换版后旧标签页点开没打开过的菜单）或页面渲染报错，When 用户点开该菜单，Then 只有内容区换成「页面出错，点此刷新」，菜单保留、点别的菜单照常打开，不自动刷新（第十八批 FM 段第 874 条，`PageErrorBoundary`；断言见 `apps/web/src/admin/AdminApp.pageError.test.tsx`。安装包的 nginx 模板同时给 `index.html` 加 `Cache-Control: no-cache`，换版后浏览器不再用旧首页）。
 
 ### 3.4 并发与幂等
 

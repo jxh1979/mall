@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroDocument;
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroParties;
@@ -282,16 +282,6 @@ public class JdbcSettlementConfigRetroRepository {
     List<DayRow> days(String applicationId) {
         return jdbc.query("SELECT * FROM settlement_config_retro_days WHERE application_id = :app ORDER BY business_date, scope_type, scope_id",
                 Map.of("app", applicationId), (rs, i) -> day(rs));
-    }
-
-    /** 某日结范围某营业日挂的已执行追溯（E1-R16）。 */
-    List<DayRow> daysOf(Collection<String> scopeTypes, String scopeId, LocalDate businessDate) {
-        return jdbc.query("""
-                SELECT d.* FROM settlement_config_retro_days d JOIN settlement_config_retro_applications a ON a.id = d.application_id
-                 WHERE a.status = 'executed' AND d.scope_type IN (:types) AND d.scope_id = :scope AND d.business_date = :day
-                 ORDER BY a.executed_at, a.id
-                """, new MapSqlParameterSource().addValue("types", scopeTypes).addValue("scope", scopeId)
-                .addValue("day", Date.valueOf(businessDate)), (rs, i) -> day(rs));
     }
 
     private static DayRow day(ResultSet rs) throws SQLException {

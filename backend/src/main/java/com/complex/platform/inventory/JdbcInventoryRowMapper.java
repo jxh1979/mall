@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -95,18 +95,6 @@ final class JdbcInventoryRowMapper {
                 resultSet.getObject("actual_arrival_date", java.time.LocalDate.class),
                 instantOrNull(resultSet, "received_at"),
                 resultSet.getString("received_by")
-        );
-    }
-
-    PurchaseRequestEventRecord mapPurchaseRequestEvent(ResultSet resultSet, int rowNumber) throws SQLException {
-        return new PurchaseRequestEventRecord(
-                resultSet.getString("id"),
-                resultSet.getString("request_id"),
-                resultSet.getString("from_status"),
-                resultSet.getString("to_status"),
-                resultSet.getString("operator_user_id"),
-                resultSet.getString("note"),
-                instant(resultSet, "created_at")
         );
     }
 

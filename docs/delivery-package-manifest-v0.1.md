@@ -109,6 +109,7 @@
 > 修订说明（2026-06-17 生产 ready no-go 防误判验收）：新增 `tools/verify-production-ready-no-go-fixtures.mjs` 与 `verify:production-ready-no-go-fixtures`；该验证在 40 份生产 manifest 全有效且 NAS 模拟 ready 时，确认 8 条外部证据 partial 需求仍会阻断生产上线 ready 声明。
 > 修订说明（2026-06-17 生产 blocker register no-go 防误判验收）：新增 `tools/verify-production-blocker-register-no-go-fixtures.mjs` 与 `verify:production-blocker-register-no-go-fixtures`；该验证在 manifest、NAS 和外部证据都模拟满足时，确认生产 blocker register 未清零仍会阻断生产上线 ready 声明。
 > 修订说明（2026-06-17 生产 ready 正向验收）：新增 `tools/verify-production-ready-positive-fixtures.mjs` 与 `verify:production-ready-positive-fixtures`；临时目录模拟全部硬门满足时，校验 production ready=true。
+> 修订说明（2026-12-22 删除只换排版的生产证据报表）：回填优先级、执行台账、责任组执行包、责任组说明、P0 快速回填、No-Go 指挥板、闭环缺口总报告及其对账脚本与命令已删除；待交证据以 `production-evidence-submission-status-v0.1.md` 为准，草稿准备器改读 manifest 模板索引。
 
 ## 2. 给外部机器智能体的引导（如何在不了解历史会话的情况下理解本项目）
 
@@ -149,7 +150,6 @@
    - `mdm-android-enterprise-implementation-plan-v0.1.md` —— MDM / Android Enterprise 设备纳管和生产前置验收 Runbook。
    - `production-credential-rotation-runbook-v0.1.md` —— 生产账号、密钥和密码轮换 Runbook。
    - `nas-backup-and-restore-runbook-v0.1.md` —— NAS 备份、恢复演练和可恢复验收 Runbook。
-   - `production-evidence-closure-gap-report-v0.1.md` —— 生产闭环缺口总报告，由 `npm run docs:production-closure-gap-reports` 从当前运行态、Semgrep、NAS 当前状态和生产证据 JSON 生成，汇总待补 manifest、P0 优先级、责任组、阻断项和复测命令。
    - `production-existing-evidence-to-manifest-gap-audit-v0.1.md` —— 已有 NAS/160 机器证据到生产 manifest 的差距审计，防止误把部分证据伪关闭为 passed。
    - `current-staged-handoff-manifest-v0.1.md`、`current-staged-handoff-manifest-latest.json` —— 当前暂存交接清单，由 `npm run docs:staged-handoff-manifest` 从 160 Git 索引生成，防止提交或补丁包漏掉新增核心文件。
    - `docs/nas-current-state-drift-report-v0.1.md`、`npm run verify:nas-current-state-drift` —— NAS 历史通过证据与当前 live check 漂移报告，防止把旧 passed evidence 当作当前生产闭环。
@@ -218,17 +218,12 @@
 | `production-credential-rotation-runbook-v0.1.md` | 生产账号、密钥、数据库密码、对象存储密码和第三方凭证轮换 Runbook |
 | `nas-backup-and-restore-runbook-v0.1.md` | NAS 备份范围、策略、恢复演练和可恢复验收 Runbook |
 | `nas-it-controlled-mount-handoff-v0.1.md` | NAS IT 受控挂载交接包，绑定 dry-run 脚本、维护窗口命令、manifest 回填和验收闸口 |
-| `production-evidence-p0-quickstart-v0.1.md` | P0 生产证据快速回填快照，只列 31 个 P0 manifest、责任组、第一动作和目标路径 |
-| `production-evidence-owner-execution-packets-v0.1.md` / `production-readiness-evidence/production-evidence-owner-execution-packets-latest.json` / `production-readiness-evidence/owner-execution-packets/*.md` | 按责任组生成的一站式生产证据执行包，绑定模板复制命令、第一动作和 P0 优先级；校验命令 `npm run verify:production-evidence-owner-execution-packets
-npm run verify:production-evidence-crosslinks` |
 | `tools/prepare-production-evidence-manifest-drafts.mjs` / `tools/verify-production-evidence-draft-prep-fixtures.mjs` | 生产证据 manifest 草稿准备器；`npm run prepare:production-evidence-drafts` 默认只预览，显式 `--execute` 才复制模板；校验命令 `npm run verify:production-evidence-draft-prep` 和 `npm run verify:production-evidence-draft-prep-fixtures` |
 | `tools/verify-production-evidence-positive-fixtures.mjs` | 生产证据正向验收样例，在临时目录验证一个合规 manifest 会被识别为 `valid_submission`；校验命令 `npm run verify:production-evidence-positive-fixtures` |
-| `tools/verify-production-evidence-positive-propagation-fixtures.mjs` | 生产证据正向传播验收样例，在临时目录验证 valid_submission 会同步反映到生产闭环缺口报告和闭环当前态，且不误判生产 ready；校验命令 `npm run verify:production-evidence-positive-propagation-fixtures` |
 | `tools/verify-production-ready-no-go-fixtures.mjs` | 生产 ready no-go 防误判验收样例，在临时目录验证当生产 manifest 全有效且 NAS ready 时，外部证据 partial 需求仍阻断生产上线 ready；校验命令 `npm run verify:production-ready-no-go-fixtures` |
 | `tools/verify-production-blocker-register-no-go-fixtures.mjs` | 生产 blocker register no-go 防误判验收样例，在临时目录验证当 manifest、NAS 和外部证据都 ready 时，生产 blocker register 未清零仍阻断生产上线 ready；校验命令 `npm run verify:production-blocker-register-no-go-fixtures` |
 | `tools/verify-production-ready-positive-fixtures.mjs` | 生产 ready 正向验收样例，校验全部硬门满足时 production ready=true；命令 `npm run verify:production-ready-positive-fixtures` |
 | `nas-diagnostic-report-v0.1.md` | NAS 只读诊断报告，汇总网络、SMB 端口、CIFS 挂载和 preflight 根因；不读取密钥、不尝试挂载、不关闭生产 manifest |
-| `production-evidence-closure-gap-report-v0.1.md` | 自动生成的生产闭环缺口总报告，汇总当前运行态、Semgrep、NAS 状态、待补 manifest、P0 优先级、责任组、阻断项和复测命令 |
 | `current-staged-handoff-manifest-v0.1.md` / `current-staged-handoff-manifest-latest.json` | 当前暂存交接清单，汇总 staged 文件数、状态、关键服务/迁移/测试是否进入索引和 name-status 指纹 |
 | `production-existing-evidence-to-manifest-gap-audit-v0.1.md` | 已有 NAS/160 机器证据到生产 manifest 的差距审计，防止误把部分证据伪关闭为 passed |
 | `system-development-spec.md` | 开发规格总入口（编码总入口） |

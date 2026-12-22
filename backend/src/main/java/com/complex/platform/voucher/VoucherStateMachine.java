@@ -5,7 +5,7 @@ import java.time.temporal.ChronoUnit;
 
 /**
  * 一次性券状态机（纯函数，零依赖）：issued → redeemed / expired / revoked；终态不可再迁。
- * 过期采用惰性口径：不跑定时任务，读/核销时按 expires_at 折算有效状态（核销路径顺手落库）。
+ * 过期采用惰性口径：读/核销时按 expires_at 折算有效状态，核销只拒绝不落库；已预占库存的券由 VoucherReservationExpiryJob 落 expired 并释放预占。
  */
 public final class VoucherStateMachine {
 

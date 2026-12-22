@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -663,15 +663,6 @@ public class VoucherService implements VoucherIssuePort {
         checkMerchantOwnership(definition.merchantId());
         String block = VoucherStateMachine.redeemBlockReason(instance.status(), instance.expiresAt(), now);
         if (block != null) {
-            if ("VOUCHER_EXPIRED".equals(block) && VoucherStateMachine.ISSUED.equals(instance.status())) {
-                // 惰性过期落库（核销路径顺手转正），失败不影响拒绝结论。V312：转正成功且该券持预占则一并释放预占。
-                if (repository.updateInstanceStatus(instance.id(), VoucherStateMachine.ISSUED,
-                        VoucherStateMachine.EXPIRED, now, null) > 0
-                        && instance.stockReserved() && "in_store_goods".equals(definition.voucherKind())) {
-                    inventoryService.releaseStockReservation(
-                            definition.inventoryItemId(), definition.stockLocationId(), goodsQuantity(definition));
-                }
-            }
             throw ApiException.conflict(block, "该券当前不可核销：" + block);
         }
         // 店内实物券：先做库存前置校验（R3 P0-7 同款顺序纪律——所有前置校验完成前不动任何状态），

@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -504,7 +504,7 @@ class VoucherServiceTests {
     void redeemRejectsExpiredRevokedAndAlreadyRedeemed() {
         // 第十批 TK-28：商户折扣券改为只在结账时抵扣核销（VOUCHER_REQUIRES_BILL），通用核销闸用例改用店内实物券承载。
         VoucherDefinitionRecord definition = goodsDefinition("vdef_d2", "merchant-1", null);
-        // 过期券：拒绝且惰性落 expired。
+        // 过期券：只拒绝，不改状态（抛错会整笔回滚；预占由定时释放作业收）。
         Instant past = Instant.parse("2026-01-01T00:00:00Z");
         repository.insertInstance(new VoucherInstanceRecord(
                 "vi_expired", definition.id(), "customer-1", "VCEXPIRED", "marketing_grant", "g1",
@@ -512,7 +512,7 @@ class VoucherServiceTests {
         assertThatThrownBy(() -> service.redeem(new VoucherRedeemRequest("k-exp", null, "vi_expired", null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).code()).isEqualTo("VOUCHER_EXPIRED"));
-        assertThat(repository.instances.get("vi_expired").status()).isEqualTo("expired");
+        assertThat(repository.instances.get("vi_expired").status()).isEqualTo("issued");
         // 已作废券拒绝。
         VoucherInstanceRecord revoked = issueTo("customer-1", definition, "issue-rv");
         service.revoke(revoked.id(), new VoucherRevokeRequest("rv-key", "活动取消"));

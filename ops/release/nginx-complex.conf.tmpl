@@ -1,4 +1,4 @@
-# 文件版本：V0.01
+# 文件版本：V0.02
 # 安装向导（安装.sh 第 6 步）生成 /etc/nginx/sites-enabled/complex 的模板；@PUBLIC_HOST@、@TLS_CERT@、@TLS_KEY@ 取安装包登记的本环境值。
 # /api/ 与员工 App 下载段照 160 现行 complex-tls.conf；网页改为直接提供静态文件；上传上限与后端 multipart max-request-size 60MB 一致。
 server {
@@ -31,6 +31,12 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
+    }
+
+    # 换版后浏览器不拿旧首页：旧首页引用的页面文件已不在新目录里
+    location = /index.html {
+        root /opt/complex/web/current/dist;
+        add_header Cache-Control "no-cache";
     }
 
     location / {

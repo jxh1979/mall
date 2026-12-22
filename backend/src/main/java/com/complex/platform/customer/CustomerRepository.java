@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarReservationRecord;
@@ -359,11 +359,6 @@ public interface CustomerRepository {
     /** 原消费已回冲合计 {本金, 赠送金}（正数）。 */
     default long[] sumStoredValueReversals(String originalTxnId) {
         return new long[] {0L, 0L};
-    }
-
-    /** 幂等键前缀匹配的流水金额合计（酒吧退品驳回扣回已回冲储值用）。 */
-    default long sumStoredValueTransactionsByIdempotencyPrefix(String prefix) {
-        return 0L;
     }
 
     // 积分会员间转赠已下线（HTML：积分不支持会员间转赠；2026-06-24 裁决）。相关 repo 方法/记录类/表已随 V172 清理移除。

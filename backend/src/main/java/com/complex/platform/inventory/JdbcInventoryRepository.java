@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -2415,16 +2415,6 @@ class JdbcInventoryRepository implements InventoryRepository {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM warehouses WHERE id = :id AND warehouse_type = 'saved_bottle')",
                 new MapSqlParameterSource().addValue("id", locationId), Boolean.class));
-    }
-
-    // P2 多综合体 project_id scoped 读通道：按真实 project_id 列做行级隔离（AC-ISO-1，§4）。既有查询不变。
-    public List<WarehouseRecord> listWarehousesByProject(String projectId) {
-        return jdbcTemplate.query("""
-                SELECT id, project_id, merchant_id, warehouse_type, name, status, pour_device_equipped, created_at, updated_at
-                  FROM warehouses
-                 WHERE project_id = :project_id
-                 ORDER BY created_at DESC, id
-                """, Map.of("project_id", projectId), rowMapper::mapWarehouse);
     }
 
     private MapSqlParameterSource warehouseParameters(WarehouseRecord warehouse) {

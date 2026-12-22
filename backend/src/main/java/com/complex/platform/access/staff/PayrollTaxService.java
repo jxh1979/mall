@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AccessRepository;
@@ -235,28 +235,6 @@ public class PayrollTaxService {
             }
             success("decided",d.objectType(),d.objectId(),null,Map.of("review_id",d.reviewId(),"status",d.reviewStatus()));
         }catch(RuntimeException e){failure("apply_failed",d.objectType(),d.objectId(),e);throw e;}
-    }
-
-    /** 与源台账 trigger 共用员工/月锁；调用方月结事务须一直持有到工资写入完成。 */
-    public void prepareMonth(String month,String project,String merchant,String company) {
-        var users=jdbc.queryForList("""
-                SELECT DISTINCT l.user_id FROM staff_commission_ledger l
-                LEFT JOIN LATERAL (SELECT project_id,merchant_id,company_id FROM staff_profiles WHERE user_id=l.user_id ORDER BY created_at DESC LIMIT 1) p ON true
-                WHERE l.month=? AND l.source_type='service_order'
-                  AND (?::text IS NULL OR p.project_id=?) AND (?::text IS NULL OR p.merchant_id=?) AND (?::text IS NULL OR p.company_id=?)
-                  AND NOT EXISTS(SELECT 1 FROM staff_payroll_statements s WHERE s.user_id=l.user_id AND s.month=l.month AND s.status='paid')
-                ORDER BY l.user_id
-                """,String.class,month,project,project,merchant,merchant,company,company);
-        for(String user:users) {
-            lockEmployee(user,month);var lines=sources(user,month);
-            String lockedAssessment=lockedAssessment(user,month);
-            var approved=jdbc.query("SELECT * FROM payroll_tax_assessments WHERE user_id=? AND month=? AND status='approved' AND (?::text IS NULL OR id=?) ORDER BY created_at DESC,id DESC LIMIT 1",this::assessmentRow,user,month,lockedAssessment,lockedAssessment);
-            if(approved.isEmpty())throw ApiException.conflict("PAYROLL_TAX_ASSESSMENT_REQUIRED","服务收入尚无通过财税法及最高确认的税务认定："+user);
-            var a=approved.getFirst();if(!a.sourceFingerprint().equals(fingerprint(lines)))throw ApiException.conflict("PAYROLL_TAX_SOURCE_CHANGED","服务收入明细已变更，须重新核定后再月结："+user);
-            var profile=staff.findProfileByUserId(user).orElseThrow(()->invalid("缺少员工所属主体"));
-            requireSamePayer(a,profile);
-            String locked=lockedVersion(user,month);if(locked!=null && !locked.equals(a.taxVersionId()))throw ApiException.conflict("PAYROLL_TAX_VERSION_LOCKED","工资单已锁定另一税表版本");
-        }
     }
 
     /** 附件必须挂到真实草案，审批读取须同时具有有效审批权及本单当前节点身份。 */
