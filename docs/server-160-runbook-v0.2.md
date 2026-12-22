@@ -94,6 +94,8 @@
 6. 发布、验证、回滚结果写入 `/var/log/complex/deploy.log`。
 7. 发布脚本不保存明文密码，不把敏感配置写入 release 目录。
 
+后端启动时把默认时区固定为北京时间，定时作业的钟点（cron）一律按北京时间，与 160 的系统时区无关。本机的 systemd 定时器仍按系统时区。
+
 ## 5A. AI-ready 四件套执行入口
 
 本文是 160 服务器运维 Runbook，只定义发布、备份、恢复、监控和安全操作口径，不替代正式工程、接口契约或数据库迁移。进入实施前必须满足下表。
@@ -146,9 +148,9 @@ P0 验收：
 /opt/complex/scripts/complex-deploy-web.sh
 ```
 
-`complex-runtime-config-check.sh` 只输出非敏感状态，不打印数据库密码或对象存储密钥。它会强制检查 `COMPLEX_DATABASE_URL`、`COMPLEX_DATABASE_USERNAME`、`COMPLEX_DATABASE_PASSWORD`、PostgreSQL 可连接性和基础容器状态；`COMPLEX_DATABASE_URL` 必须使用 `jdbc:postgresql://host:port/database` 格式，不得使用旧 `postgresql://user:password@host:port/database` 形态，也不得把数据库账号密码塞进 URL；`COMPLEX_DATABASE_PASSWORD` 不得依赖后端默认值隐式兜底。若该脚本失败，不得执行 API 发布或 API 回滚。
+`complex-runtime-config-check.sh` 只输出非敏感状态，不打印数据库密码。它会强制检查 `COMPLEX_DATABASE_URL`、`COMPLEX_DATABASE_USERNAME`、`COMPLEX_DATABASE_PASSWORD`、PostgreSQL 可连接性和 `complex-postgres` 容器状态；`COMPLEX_DATABASE_URL` 必须使用 `jdbc:postgresql://host:port/database` 格式，不得使用旧 `postgresql://user:password@host:port/database` 形态，也不得把数据库账号密码塞进 URL；`COMPLEX_DATABASE_PASSWORD` 不得依赖后端默认值隐式兜底。若该脚本失败，不得执行 API 发布或 API 回滚。
 
-160 运行配置模板见 `ops/160/complex.env.example`。复制到 `/etc/complex/complex.env` 时，`COMPLEX_DATABASE_USERNAME`、`COMPLEX_DATABASE_PASSWORD`、MinIO 密钥、`JWT_SECRET` 和 Android smoke 专用账号密码必须来自账号密钥台账或 IT/运维配置，不得写入真实密钥到仓库文档。若无 sudo 写入权限，160 开发/预生产可临时使用 `~/.complex/complex.env` 覆盖，但正式运维仍应统一落入 `/etc/complex/complex.env`。
+160 运行配置模板见 `ops/160/complex.env.example`。复制到 `/etc/complex/complex.env` 时，`COMPLEX_DATABASE_USERNAME`、`COMPLEX_DATABASE_PASSWORD` 和 Android smoke 专用账号密码必须来自账号密钥台账或 IT/运维配置，不得写入真实密钥到仓库文档。若无 sudo 写入权限，160 开发/预生产可临时使用 `~/.complex/complex.env` 覆盖，但正式运维仍应统一落入 `/etc/complex/complex.env`。
 
 ### 5.1 P0-A no-system-write boundary
 
@@ -176,6 +178,8 @@ P0 验收：
 /opt/complex/scripts/complex-rollback-web.sh <release-id>
 ```
 
+`complex-rollback-api.sh` 与发布脚本同样先看用户级服务、用 `systemctl --user restart` 重启，健康通过后再核对监听进程加载的 jar 是不是目标版本；不是就报 `RUNNING RELEASE MISMATCH` 并失败退出，不会显示回滚成功。回滚只换程序不换库；要退回发布前的数据，用 `complex-deploy-api.sh` 切换前自动留下的 `/opt/complex/backups/pre-deploy/`（NAS 同名目录也有一份）。
+
 备份：
 
 ```bash
@@ -195,22 +199,20 @@ npm run android:p0:apk
 | 对象 | 方式 | 建议频率 |
 |---|---|---|
 | PostgreSQL | `pg_dump` | 每日 |
-| MinIO 数据 | 文件归档或 NAS 同步 | 每日 |
-| NATS 数据 | 文件归档 | 每日 |
-| Redis 数据 | RDB/AOF 文件归档 | 每日 |
+| 附件与商品图片 | `rsync` 增量同步到 NAS `attachments/` | 每日 |
 | `/etc/complex` | 文件归档 | 每次部署前 |
 | Docker Compose 配置 | 文件归档 | 每次部署前 |
 | Nginx 配置 | 文件归档 | 每次变更前 |
 
 备份执行默认采用 NAS 方案，NAS 服务器为 `192.168.88.113`，挂载协议已确认为 SMB，共享为 `bn`，UNC 为 `//192.168.88.113/bn`，160 本地挂载目录为 `/mnt/complex-nas-backup`。当前 SMB 用户名为 `jxh1`，凭证引用为 `cred://prod/nas/smb/complex-backup-rw`，保留 30 天，容量上限 1TB；密码不得写入文档、聊天、脚本仓库或日志。当前总控口径为备份归档不加密，因此 160 运行配置必须显式设置 `ALLOW_UNENCRYPTED_BACKUPS=true`；备份脚本通过 `NAS_BACKUP_TARGET_DIR` 写入已挂载目录，生产恢复验收时设置 `REQUIRE_NAS_BACKUP_SYNC=true`。
 
-备份脚本只备份正式 PostgreSQL、MinIO、NATS、Redis、配置和文档资产；旧 `apps/api` SQLite 原型库不得进入正式生产备份。
+备份脚本只备份正式 PostgreSQL、附件与商品图片、配置和文档资产（后端不用 Redis、NATS、MinIO，不备份也不检查这三个容器）；导不出库时脚本失败退出，不算备份完成；旧 `apps/api` SQLite 原型库不得进入正式生产备份。
 
 ## 8. 安全与账号
 
 1. 生产环境账号、密钥、数据库和对象存储密码采用人工台账 + 到期提醒 + Runbook 轮换。
 2. 开发环境密码不得直接进入生产。
-3. 生产前必须轮换数据库、MinIO、Redis、NATS、第三方接口和管理员账号密码。
+3. 生产前必须轮换数据库、第三方接口和管理员账号密码。
 4. 密钥轮换必须记录责任人、时间、影响范围、回滚方式和验证结果。
 
 ## 9. 告警与监控
@@ -284,7 +286,7 @@ P0 采用低成本可落地方案：健康检查脚本 + 定时任务 + 日志�
 3. 第三方真实接入仍需供应商 SDK/API 到位后实施。
 4. 本 Runbook 不直接修改服务器，只定义执行口径。
 5. `complex-deploy-api.sh`、`complex-rollback-api.sh`、`complex-health-check.sh`、`complex-verify-be000.sh` 和 `complex-verify-p0.sh` 已切换为正式 Java 后端口径；其中 API 发布和 BE-000 验收统一复用 `verify:backend-env` 与统一 Maven 运行器，不再硬编码只认系统 `mvn`，也不再启动旧 `apps/api`。
-6. `complex-rollback-api.sh` 必须先执行 `complex-runtime-config-check.sh` 或等价运行配置预检；回滚不是绕过数据库账号、密码、PostgreSQL 可达性和基础容器状态检查的后门。若预检失败，不得把回滚标记为成功。
+6. `complex-rollback-api.sh` 必须先执行 `complex-runtime-config-check.sh` 或等价运行配置预检；回滚不是绕过数据库账号、密码、PostgreSQL 可达性和 `complex-postgres` 容器状态检查的后门。若预检失败，不得把回滚标记为成功。
 7. `complex-verify-p0.sh` 已纳入 OpenAPI 示例闸口；若高风险写接口或外部接入接口缺机器样例，不得进入供应商 mock、接口自动化或现场联调。
 8. `complex-verify-p0.sh` 已纳入 OpenAPI 权限/事件/任务追溯附录闸口；若 `p0-openapi-contract-closure-appendix-v0.1.md` 未随 OpenAPI 更新，不得进入 P0 联调和验收。
 9. `complex-verify-p0.sh` 已纳入 Android 环境、核心构建、smoke 和 APK 闸口；若 Java 21、Gradle/Wrapper、Android SDK、P0 种子测试管理员账号或 Android smoke 依赖的 P0 业务接口不可用，不得把完整 P0 验收标记为通过。
@@ -318,3 +320,4 @@ P0 采用低成本可落地方案：健康检查脚本 + 定时任务 + 日志�
 | 2026-06-14 | 改 | NAS 挂载协议收口为 SMB；真实共享名、账号和挂载目录由总控/IT 提供 | 防止后续实施继续在 NFS/SMB 之间摇摆，也避免把缺少外部 NAS 账号误判为 P0 编码未完成 |
 | 2026-06-14 | 改 | NAS 参数收口为 `//192.168.88.113/bn`、账号 `jxh1`、160 挂载 `/mnt/complex-nas-backup`、30 天保留、1TB 容量上限；当前不启用备份归档加密 | 防止脚本默认加密口径与总控选择冲突，并把真实密码继续留在凭证保管流程而非文档 |
 | 2026-06-20 | 改 | §9 告警与监控由“建议”细化为可操作配置步骤：监控对象与阈值、企微/邮件渠道接通（占位凭证引用）、接通验证、P0/P1 告警分级；指向既有 `ops/160/*.sh` 与 `complex-backup-alert.example`，不改脚本（`文档goalP2(2026-06-20)`） | 防止告警停留在口号、缺少可执行落地步骤，同时避免把真实 webhook/SMTP 密钥写入文档或仓库 |
+| 2026-12-22 | 改 | 第十八批 FI 段：发布切换前自动备份、备份不成不切换；回滚按用户级服务重启并核对实际加载的版本；运行配置检查与备份只认 `complex-postgres`，备份去掉 MinIO、NATS、Redis，补附件与商品图片增量同步；写明后端固定北京时区 | 待开发清单第 855、869、870、877 条 |

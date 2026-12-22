@@ -14,17 +14,17 @@
     "mock_is_not_production_evidence": true
   },
   "counts": {
-    "unique_unresolved_items": 12,
+    "unique_unresolved_items": 11,
     "owner_action_packs": 3,
-    "duplicated_owner_action_rows": 15,
-    "related_submission_rows": 15,
+    "duplicated_owner_action_rows": 13,
+    "related_submission_rows": 13,
     "items_without_manifest": 0
   },
   "owner_action_packs": [
     {
       "owner_group": "IT/运维/安全",
       "status": "open_actions_present",
-      "blocker_count": 12,
+      "blocker_count": 11,
       "priority_summary": [
         "P0",
         "P2"
@@ -703,90 +703,6 @@
           ]
         },
         {
-          "id": "PRD-CRED-JWT-001",
-          "priority": "P0",
-          "category": "credential",
-          "status": "pending_info",
-          "blocking_scope": "阻塞生产登录和开放接口签发",
-          "source": "docs/production-readiness-implementation-ledger-template-v0.1.md",
-          "source_table": "credential_rotation",
-          "next_action": "设计签名版本、双验窗口、旧 token 失效计划",
-          "required_evidence": [
-            "credential_ref、owner_person、owner_department",
-            "到期日、提醒策略和轮换窗口",
-            "轮换步骤、回滚步骤和验证步骤",
-            "最近一次轮换或首次发放证据",
-            "不得出现明文密钥、token 或密码"
-          ],
-          "owner_actions": [
-            "建立人工台账",
-            "设置到期提醒",
-            "执行首次发放或轮换演练",
-            "记录 credential_ref 和回滚步骤"
-          ],
-          "related_submissions": [
-            {
-              "submission_id": "SUB-it-ops-security-PRD-CRED-JWT-001",
-              "owner_group": "IT/运维/安全",
-              "item_id": "PRD-CRED-JWT-001",
-              "priority": "P0",
-              "category": "credential",
-              "submission_status": "awaiting_real_evidence",
-              "manifest_path": "docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json",
-              "accepted_evidence_types": [
-                "credential_ref_record",
-                "rotation_runbook",
-                "expiry_reminder_record",
-                "rotation_or_issuance_evidence",
-                "rollback_test_record"
-              ],
-              "required_evidence_summary": [
-                "credential_ref、owner_person、owner_department",
-                "到期日、提醒策略和轮换窗口",
-                "轮换步骤、回滚步骤和验证步骤",
-                "最近一次轮换或首次发放证据",
-                "不得出现明文密钥、token 或密码"
-              ],
-              "not_accepted_evidence": [
-                "oral_confirmation",
-                "mock_screenshot",
-                "placeholder_file",
-                "plaintext_secret",
-                "unowned_screenshot",
-                "screenshot_only_without_export_or_test_report"
-              ],
-              "verification_commands_after_backfill": [
-                "npm run docs:production-blockers",
-                "npm run docs:production-owner-actions",
-                "npm run docs:production-evidence-submission-kit",
-                "npm run verify:production-evidence-submission-kit",
-                "npm run verify:production-evidence-submissions-guard",
-                "npm run verify:production-readiness-evidence",
-                "npm run verify:delivery-gates"
-              ]
-            }
-          ],
-          "manifest_paths": [
-            "docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json"
-          ],
-          "accepted_evidence_types": [
-            "credential_ref_record",
-            "rotation_runbook",
-            "expiry_reminder_record",
-            "rotation_or_issuance_evidence",
-            "rollback_test_record"
-          ],
-          "verification_commands": [
-            "npm run docs:production-blockers",
-            "npm run docs:production-owner-actions",
-            "npm run docs:production-evidence-submission-kit",
-            "npm run verify:production-evidence-submission-kit",
-            "npm run verify:production-evidence-submissions-guard",
-            "npm run verify:production-readiness-evidence",
-            "npm run verify:delivery-gates"
-          ]
-        },
-        {
           "id": "PRD-CRED-NAS-001",
           "priority": "P0",
           "category": "credential",
@@ -1160,96 +1076,11 @@
     {
       "owner_group": "技术实现负责人",
       "status": "open_actions_present",
-      "blocker_count": 2,
+      "blocker_count": 1,
       "priority_summary": [
-        "P0",
         "P2"
       ],
       "items": [
-        {
-          "id": "PRD-CRED-JWT-001",
-          "priority": "P0",
-          "category": "credential",
-          "status": "pending_info",
-          "blocking_scope": "阻塞生产登录和开放接口签发",
-          "source": "docs/production-readiness-implementation-ledger-template-v0.1.md",
-          "source_table": "credential_rotation",
-          "next_action": "设计签名版本、双验窗口、旧 token 失效计划",
-          "required_evidence": [
-            "credential_ref、owner_person、owner_department",
-            "到期日、提醒策略和轮换窗口",
-            "轮换步骤、回滚步骤和验证步骤",
-            "最近一次轮换或首次发放证据",
-            "不得出现明文密钥、token 或密码"
-          ],
-          "owner_actions": [
-            "建立人工台账",
-            "设置到期提醒",
-            "执行首次发放或轮换演练",
-            "记录 credential_ref 和回滚步骤"
-          ],
-          "related_submissions": [
-            {
-              "submission_id": "SUB-technical-owner-PRD-CRED-JWT-001",
-              "owner_group": "技术实现负责人",
-              "item_id": "PRD-CRED-JWT-001",
-              "priority": "P0",
-              "category": "credential",
-              "submission_status": "awaiting_real_evidence",
-              "manifest_path": "docs/production-readiness-evidence/submissions/technical-owner/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json",
-              "accepted_evidence_types": [
-                "credential_ref_record",
-                "rotation_runbook",
-                "expiry_reminder_record",
-                "rotation_or_issuance_evidence",
-                "rollback_test_record"
-              ],
-              "required_evidence_summary": [
-                "credential_ref、owner_person、owner_department",
-                "到期日、提醒策略和轮换窗口",
-                "轮换步骤、回滚步骤和验证步骤",
-                "最近一次轮换或首次发放证据",
-                "不得出现明文密钥、token 或密码"
-              ],
-              "not_accepted_evidence": [
-                "oral_confirmation",
-                "mock_screenshot",
-                "placeholder_file",
-                "plaintext_secret",
-                "unowned_screenshot",
-                "screenshot_only_without_export_or_test_report"
-              ],
-              "verification_commands_after_backfill": [
-                "npm run docs:production-blockers",
-                "npm run docs:production-owner-actions",
-                "npm run docs:production-evidence-submission-kit",
-                "npm run verify:production-evidence-submission-kit",
-                "npm run verify:production-evidence-submissions-guard",
-                "npm run verify:production-readiness-evidence",
-                "npm run verify:delivery-gates"
-              ]
-            }
-          ],
-          "manifest_paths": [
-            "docs/production-readiness-evidence/submissions/technical-owner/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json"
-          ],
-          "accepted_evidence_types": [
-            "credential_ref_record",
-            "rotation_runbook",
-            "expiry_reminder_record",
-            "rotation_or_issuance_evidence",
-            "rollback_test_record"
-          ],
-          "verification_commands": [
-            "npm run docs:production-blockers",
-            "npm run docs:production-owner-actions",
-            "npm run docs:production-evidence-submission-kit",
-            "npm run verify:production-evidence-submission-kit",
-            "npm run verify:production-evidence-submissions-guard",
-            "npm run verify:production-readiness-evidence",
-            "npm run verify:delivery-gates"
-          ]
-        },
         {
           "id": "SEC-P2-CSRF-API-001",
           "priority": "P2",

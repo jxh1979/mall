@@ -116,7 +116,7 @@
 | 企业微信 | P0 接口/任务框架验收通过，生产资料待配置 | 最低管理成本方案进入实现边界；真实企业微信应用、通讯录、会话存档、回调和同步任务资料按台账补齐 |
 | MDM/Android Enterprise | 待采购/IT 配置 | Android Enterprise / Android Management API + 商业 MDM，平台公司 IT 选型和运维；执行入口为 `docs/mdm-android-enterprise-implementation-plan-v0.1.md` |
 | Android P0 构建、smoke 与 APK 验收 | 160 已通过 | 160 已具备 Java 21、Gradle/Android SDK 前置能力，并已通过 `verify:android-env`、`android:p0:build`、`android:p0:smoke` 和 `android:p0:apk`。Android smoke 使用专用种子测试账号，不使用真实生产管理员密码；后续真实业务域落地后仍需复跑同一脚本 |
-| 备份与密钥轮换 | 真实 NAS 演练已通过；密钥轮换生产证据待实施 | NAS 服务器为 `192.168.88.113`，SMB 共享 `bn`，UNC `//192.168.88.113/bn`，160 挂载 `/mnt/complex-nas-backup`，账号 `jxh1`，保留 30 天，容量上限 1TB；当前不启用备份归档加密，已完成读写删除测试、`.tar.gz` + `.sha256` 同步和从 NAS 恢复演练；生产账号、PostgreSQL、对象存储、JWT/Token、聚合支付、企业微信、第三方供应商、开放平台和 NAS SMB 凭证采用人工台账 + 到期提醒 + Runbook，执行入口为 `docs/production-credential-rotation-runbook-v0.1.md`；合并闸口为 `npm run verify:ops160-recovery` |
+| 备份与密钥轮换 | 真实 NAS 演练已通过；密钥轮换生产证据待实施 | NAS 服务器为 `192.168.88.113`，SMB 共享 `bn`，UNC `//192.168.88.113/bn`，160 挂载 `/mnt/complex-nas-backup`，账号 `jxh1`，保留 30 天，容量上限 1TB；当前不启用备份归档加密，已完成读写删除测试、`.tar.gz` + `.sha256` 同步和从 NAS 恢复演练；生产账号、PostgreSQL、对象存储、聚合支付、企业微信、第三方供应商、开放平台和 NAS SMB 凭证采用人工台账 + 到期提醒 + Runbook，执行入口为 `docs/production-credential-rotation-runbook-v0.1.md`；合并闸口为 `npm run verify:ops160-recovery` |
 
 > 本段规则已归口至 `docs/scope-wide-coding-rule-canonical-V0.01.md` §B-04，本文不再重复记载。
 ## 5. 下一阶段建议
@@ -169,3 +169,4 @@
 | 2026-06-14 | 改 | NAS 参数补齐为 `//192.168.88.113/bn`、账号 `jxh1`、160 挂载 `/mnt/complex-nas-backup`、30 天保留、1TB 容量上限；当前不启用备份归档加密，脚本和恢复演练改为支持 `.tar.gz` + `.sha256`。 |
 | 2026-06-14 | 验证 | 160 已完成真实 NAS 挂载、读写删除测试、备份同步、NAS 归档校验和从 NAS 恢复演练；恢复报告已回填 `docs/production-readiness-evidence/nas-restore-drill-latest.json`。 |
 | 2026-06-18 | 改 | 按当前实测态重写看板：后端测试 360→729、OpenAPI 181→209、Flyway 升至最新 V060、完成范围由“仅 P0”更新为“全部 P0 缺口已实现 + P1 在进行”；新增动态版本断言与 `verify:matrix-vs-migration` 两护栏说明、修订说明（2026-06-18）与当前态总览（1.0）。历史阶段性计数作为快照保留。 |
+| 2026-12-22 | 改 | 「备份与密钥轮换」一行去掉 JWT/Token（待开发清单第 877 条，对应证据项已删）。 |

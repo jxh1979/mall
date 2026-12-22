@@ -14,7 +14,7 @@
   },
   "counts": {
     "readiness_blockers": 6,
-    "credential_blockers": 4,
+    "credential_blockers": 3,
     "finding_blockers": 2,
     "deferred_items": 10,
     "accepted_dev_smoke_findings": 0,
@@ -124,19 +124,6 @@
       "blocking_scope": "阻塞生产数据库接入",
       "runbook_ref": "production-credential-rotation-runbook-v0.1.md#72-postgresql-生产库密码轮换",
       "next_action": "2026-12-22 核实：生产后端以 COMPLEX_DATABASE_CREDENTIAL_SEPARATION_ENFORCED=true 运行，启动守卫拒绝开发默认账号或口令，也拒绝应用与 owner 共用账号或口令，本次启动已通过守卫；口令强度、轮换日期和 credential_ref 还没有留证据。待 IT 补录 credential_ref 与轮换证据；补到期日和维护窗口",
-      "source": "docs/production-readiness-implementation-ledger-template-v0.1.md",
-      "source_table": "credential_rotation"
-    },
-    {
-      "id": "PRD-CRED-JWT-001",
-      "category": "credential",
-      "name": "JWT/Token 签名密钥",
-      "status": "pending_info",
-      "owner_department": "IT/安全/技术负责人",
-      "supplier_name": "自管",
-      "blocking_scope": "阻塞生产登录和开放接口签发",
-      "runbook_ref": "production-credential-rotation-runbook-v0.1.md#74-jwttoken-签名密钥轮换",
-      "next_action": "设计签名版本、双验窗口、旧 token 失效计划",
       "source": "docs/production-readiness-implementation-ledger-template-v0.1.md",
       "source_table": "credential_rotation"
     },

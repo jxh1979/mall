@@ -12,8 +12,8 @@
     "default_result_is_blocked": true
   },
   "counts": {
-    "templates": 15,
-    "p0_templates": 13,
+    "templates": 13,
+    "p0_templates": 11,
     "owner_groups": 3
   },
   "templates": [
@@ -114,18 +114,6 @@
       "template_notice": "TEMPLATE_ONLY_NOT_PRODUCTION_EVIDENCE"
     },
     {
-      "template_id": "TPL-SUB-it-ops-security-PRD-CRED-JWT-001",
-      "submission_id": "SUB-it-ops-security-PRD-CRED-JWT-001",
-      "owner_group": "IT/运维/安全",
-      "item_id": "PRD-CRED-JWT-001",
-      "priority": "P0",
-      "category": "credential",
-      "template_path": "docs/production-readiness-evidence/submission-manifest-templates/it-ops-security/template-PRD-CRED-JWT-001.json",
-      "target_manifest_path": "docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json",
-      "result": "blocked",
-      "template_notice": "TEMPLATE_ONLY_NOT_PRODUCTION_EVIDENCE"
-    },
-    {
       "template_id": "TPL-SUB-it-ops-security-PRD-CRED-NAS-001",
       "submission_id": "SUB-it-ops-security-PRD-CRED-NAS-001",
       "owner_group": "IT/运维/安全",
@@ -170,18 +158,6 @@
       "category": "credential",
       "template_path": "docs/production-readiness-evidence/submission-manifest-templates/finance/template-PRD-CRED-001.json",
       "target_manifest_path": "docs/production-readiness-evidence/submissions/finance/PRD-CRED-001/manifest-PRD-CRED-001.json",
-      "result": "blocked",
-      "template_notice": "TEMPLATE_ONLY_NOT_PRODUCTION_EVIDENCE"
-    },
-    {
-      "template_id": "TPL-SUB-technical-owner-PRD-CRED-JWT-001",
-      "submission_id": "SUB-technical-owner-PRD-CRED-JWT-001",
-      "owner_group": "技术实现负责人",
-      "item_id": "PRD-CRED-JWT-001",
-      "priority": "P0",
-      "category": "credential",
-      "template_path": "docs/production-readiness-evidence/submission-manifest-templates/technical-owner/template-PRD-CRED-JWT-001.json",
-      "target_manifest_path": "docs/production-readiness-evidence/submissions/technical-owner/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json",
       "result": "blocked",
       "template_notice": "TEMPLATE_ONLY_NOT_PRODUCTION_EVIDENCE"
     },

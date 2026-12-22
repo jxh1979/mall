@@ -48,21 +48,21 @@
 | 闸口 | 当前态 |
 |---|---|
 | Semgrep | results=0，errors=0，paths_scanned=1984，scan_dir=`security-scans/semgrep-20260703-delivery-gates-clean` |
-| 运行时验收证据 | backend=8699 tests / failures=0 / errors=0，web_unit=2470，ui=48，real_backend_ui=3，ready=false |
-| 生产证据提交 | expected=15，awaiting=15，valid=0，invalid=0 |
-| Production blocker register | readiness=6, credential=4, findings=2, blocking_total=12, complete=false |
-| P0 生产证据 | expected=13，awaiting=13，valid=0，invalid=0 |
+| 运行时验收证据 | backend=8708 tests / failures=0 / errors=0，web_unit=2470，ui=48，real_backend_ui=3，ready=false |
+| 生产证据提交 | expected=13，awaiting=13，valid=0，invalid=0 |
+| Production blocker register | readiness=6, credential=3, findings=2, blocking_total=11, complete=false |
+| P0 生产证据 | expected=11，awaiting=11，valid=0，invalid=0 |
 | NAS 当前状态 | live_status=passed，can_close_sec_p0_ops_recovery=false |
 | NAS 只读诊断 | ping=reachable，tcp445=reachable，cifs_mount=active，preflight=passed |
 | NAS 诊断根因 | expected CIFS mount is active and preflight passed; production manifest still needs owner/reviewer evidence |
 | 外部证据 | partial=9，complete=false |
-| Owner action manifest links | blockers=12, actions=15, related_submissions=15, items_without_manifest=0, complete=true |
+| Owner action manifest links | blockers=11, actions=13, related_submissions=13, items_without_manifest=0, complete=true |
 
 ## 5. 不可宣称生产上线就绪的原因
 
-- 15 production evidence submissions awaiting, including 13 P0
+- 13 production evidence submissions awaiting, including 11 P0
 - NAS current state is passed; SEC-P0-OPS-RECOVERY-001 cannot close
-- 12 production blocker register items remain open (6 readiness, 4 credential, 2 security findings)
+- 11 production blocker register items remain open (6 readiness, 3 credential, 2 security findings)
 - 9 external evidence or supplier-backed requirements remain partial
 
 
@@ -72,14 +72,13 @@
 
 ### 6.1 P0 生产证据待回填（前 12 项）
 
-待回填总数：13。
+待回填总数：11。
 
 | item_id | owner | category | manifest_path |
 | --- | --- | --- | --- |
 | PRD-160-001 | IT/运维/安全 | ops160 | docs/production-readiness-evidence/submissions/it-ops-security/PRD-160-001/manifest-PRD-160-001.json |
 | PRD-CRED-001 | IT/运维/安全 | credential | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-001/manifest-PRD-CRED-001.json |
 | PRD-CRED-DB-001 | IT/运维/安全 | credential | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-DB-001/manifest-PRD-CRED-DB-001.json |
-| PRD-CRED-JWT-001 | IT/运维/安全 | credential | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json |
 | PRD-CRED-NAS-001 | IT/运维/安全 | credential | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-NAS-001/manifest-PRD-CRED-NAS-001.json |
 | PRD-CRED-OPS-001 | IT/运维/安全 | credential | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-OPS-001/manifest-PRD-CRED-OPS-001.json |
 | PRD-NAS-ALERT-001 | IT/运维/安全 | nas | docs/production-readiness-evidence/submissions/it-ops-security/PRD-NAS-ALERT-001/manifest-PRD-NAS-ALERT-001.json |
@@ -87,7 +86,7 @@
 | PRD-NAS-DRILL-CADENCE-001 | IT/运维/安全 | nas | docs/production-readiness-evidence/submissions/it-ops-security/PRD-NAS-DRILL-CADENCE-001/manifest-PRD-NAS-DRILL-CADENCE-001.json |
 | PRD-NAS-SCHEDULE-001 | IT/运维/安全 | nas | docs/production-readiness-evidence/submissions/it-ops-security/PRD-NAS-SCHEDULE-001/manifest-PRD-NAS-SCHEDULE-001.json |
 | SEC-P0-OPS-RECOVERY-001 | IT/运维/安全 | ops160 | docs/production-readiness-evidence/submissions/it-ops-security/SEC-P0-OPS-RECOVERY-001/manifest-SEC-P0-OPS-RECOVERY-001.json |
-| PRD-CRED-JWT-001 | 技术实现负责人 | credential | docs/production-readiness-evidence/submissions/technical-owner/PRD-CRED-JWT-001/manifest-PRD-CRED-JWT-001.json |
+| PRD-CRED-001 | 财务 | credential | docs/production-readiness-evidence/submissions/finance/PRD-CRED-001/manifest-PRD-CRED-001.json |
 
 ### 6.2 生产前置台账阻断项
 
@@ -106,7 +105,6 @@
 | --- | --- | --- | --- | --- |
 | PRD-CRED-OPS-001 | IT/运维/安全 | pending_info | 阻塞长期预生产和生产 | 建立账号负责人、授权范围、到期日和停用步骤 |
 | PRD-CRED-DB-001 | IT/运维/安全 | pending_info | 阻塞生产数据库接入 | 2026-12-22 核实：生产后端以 COMPLEX_DATABASE_CREDENTIAL_SEPARATION_ENFORCED=true 运行，启动守卫拒绝开发默认账号或口令，也拒绝应用与 owner 共用账号或口令，本次启动已通过守卫；口令强度、轮换日期和 credential_ref 还没有留证据。待 IT 补录 credential_ref 与轮换证据；补到期日和维护窗口 |
-| PRD-CRED-JWT-001 | IT/安全/技术负责人 | pending_info | 阻塞生产登录和开放接口签发 | 设计签名版本、双验窗口、旧 token 失效计划 |
 | PRD-CRED-NAS-001 | IT/运维/安全 | pending_info | 阻塞生产可恢复结论 | IT 将真实密码写入安全保管位置或 160 受控凭证文件，不得写入文档、聊天或仓库 |
 
 ### 6.4 安全 findings 阻断项

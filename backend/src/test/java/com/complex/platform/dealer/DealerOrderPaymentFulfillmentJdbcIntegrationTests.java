@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -1729,6 +1729,23 @@ class DealerOrderPaymentFulfillmentJdbcIntegrationTests {
         orders.submitOrder(draft.id(), key());
         actAs(reviewer);
         return orders.reviewOrder(draft.id(), new DealerOrderDecisionRequest(key(), "approve", "核对合同"));
+    }
+
+    /** 第 870 条：北京 12 月 22 日上午 10 点（美国西部还是 21 日），21 日到期的经销合同不能再审过订单。 */
+    @Test
+    void contractExpiredYesterdayInBeijingCannotBeApproved() {
+        actAs(sales);
+        DealerOrderRecord draft = orders.createOrderDraft(dealerId, new DealerOrderDraftRequest(key(), creditContract,
+                List.of(new DealerOrderLineRequest(itemA, "箱", 10, null)), "到期次日审单"));
+        orders.submitOrder(draft.id(), key());
+        jdbc.update("UPDATE dealer_contracts SET valid_from = DATE '2026-01-01', valid_to = DATE '2026-12-21' WHERE id = ?", creditContract);
+        actAs(reviewer);
+        try (var clock = org.mockito.Mockito.mockStatic(java.time.Clock.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
+            clock.when(java.time.Clock::systemDefaultZone).thenAnswer(call ->
+                    java.time.Clock.fixed(Instant.parse("2026-12-22T02:00:00Z"), java.time.ZoneId.systemDefault()));
+            assertThatThrownBy(() -> orders.reviewOrder(draft.id(), new DealerOrderDecisionRequest(key(), "approve", "通过")))
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("DEALER_CONTRACT_INVALID"));
+        }
     }
 
     // ── helpers ──

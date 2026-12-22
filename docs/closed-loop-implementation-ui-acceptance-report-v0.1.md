@@ -1,4 +1,4 @@
-# 闭环实现与前端体验验收报告 V0.16
+# 闭环实现与前端体验验收报告 V0.17
 
 > 本文由 `tools/generate-ui-experience-acceptance-report.mjs` 从运行态验收证据、闭环当前态快照、Semgrep 摘要、Playwright spec 和截图基线生成。它用于证明前端体验验收报告没有漂移，不替代真实生产证据回填。
 
@@ -11,7 +11,7 @@
 - VISUAL_REGRESSION_BASELINES_TRACKED
 - NO_STALE_UI_ACCEPTANCE_COUNTS
 
-更新时间：2026-12-22T20:14:55.908Z
+更新时间：2026-12-22T20:54:59.398Z
 执行位置：192.168.88.160，`/home/james/complex-management`
 
 ## 1. 本轮闭环结论
@@ -23,7 +23,7 @@
 | 需求矩阵完整实现 | 88/97 | `docs/closed-loop-current-state-snapshot-latest.json` |
 | 完整后台 MVP | 9/9 | `docs/full-admin-mvp-requirements-code-matrix-v0.1.csv` |
 | 完整后台非首批 | 22/22 | `docs/full-admin-remaining-requirements-code-matrix-v0.1.csv` |
-| 后端测试 | 8699 | `backend/target/surefire-reports` |
+| 后端测试 | 8708 | `backend/target/surefire-reports` |
 | Web 单元测试定义 | 2470 | `apps/web/src/**/*.test.*` |
 | Playwright 常规 UI | 48 | `playwright-report/index.html` |
 | Playwright 真实后端 UI | 3（报告缺失，未跑） | `playwright-report-real-backend/index.html` |
@@ -131,9 +131,9 @@
 
 ## 7. 仍不能宣称生产就绪的原因
 
-- 15 production evidence submissions awaiting, including 13 P0
+- 13 production evidence submissions awaiting, including 11 P0
 - NAS current state is passed; SEC-P0-OPS-RECOVERY-001 cannot close
-- 12 production blocker register items remain open (6 readiness, 4 credential, 2 security findings)
+- 11 production blocker register items remain open (6 readiness, 3 credential, 2 security findings)
 - 9 external evidence or supplier-backed requirements remain partial
 
 ## 8. 验收判断

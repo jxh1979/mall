@@ -1,4 +1,4 @@
-# 文件版本：V0.17
+# 文件版本：V0.18
 server:
   address: ${COMPLEX_API_HOST:127.0.0.1}
 
@@ -29,6 +29,7 @@ ticket.order.expiry.scheduled.enabled: true
 settlement.expiry.scheduled.enabled: true
 settlement.reconciliation.scheduled.enabled: true
 settlement.monthly.scheduled.enabled: true
+settlement.monthly.posting.enabled: true                     # 第 854 条(操作员 2026-12-22,规矩 82):月结单算出后自动挂应付
 customer.loyalty.scheduled.enabled: true
 governance.supervisor-review.escalation.scheduled.enabled: true
 ticket.face-photo.purge.scheduled.enabled: true
@@ -43,9 +44,15 @@ inventory.saved-bottle.notification.scheduled.enabled: true  # 存酒到期状�
 
 # 2026-08-02 合同到期批转接线(旧 governance ContractExpiryJob 删除后调用方缺位→过期合同停留 effective,变更/结算入口照常放行):
 contract.expiry.scheduled.enabled: true                      # 合同过 expiry_date 日度批转 effective→expired(审计事件 contract.expired_batch)
+contract.renewal.notification.scheduled.enabled: true        # 第 854 条 BSM:1598「合同即将到期的续约提醒」:到期前(默认 30 天,可配)短信提醒商户(同一合同同一到期日只发一次,每日一轮)
+partner.account.expiry.scheduled.enabled: true               # 第 854 条 外部机构有效期已过,停用机构及其下属账号(每日 01:30)
+dividend.reserve-release.scheduled.enabled: true             # 第 854 条 分红留存选了自动释放的,到期由系统释放给主理人(手动释放的不动,每日 03:00)
 
 # 2026-09-24 M001-F03(PGM 权限规则「到期自动失效」「到期……全部留痕」):无人读取权限时模板套用也按时置 expired 并留痕
 access.permission-expiry.scheduled.enabled: true
+
+# 第 854 条：RefundTieredAuthorizationProductionGuard 要求正式环境打开；安装脚本写的 complex.env 不含它，每次升级也会重写该文件。
+refund.tiered_authorization.enabled: true
 
 # AUD-010: web 通道翻 enforce——拒「Authorization: Bearer 自报 web」走资金端点旁路
 # (合法后台走 Cookie 会话·无客户端依赖·可独立翻;设备绑定型/app 仍 grace 待 BYOD二期客户端签名)

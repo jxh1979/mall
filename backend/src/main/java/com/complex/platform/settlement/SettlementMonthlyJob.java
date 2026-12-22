@@ -1,11 +1,10 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 import org.springframework.beans.factory.annotation.Value;
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.common.LocalZone;
-import com.complex.platform.common.api.ApiException;
 import java.time.Clock;
 import java.time.YearMonth;
 import java.util.List;
@@ -30,8 +29,7 @@ import org.springframework.stereotype.Component;
  * 晚到核销也会在下次回看窗口内并入仍未过账的月。
  *
  * <p>@Scheduled @ConditionalOnProperty 默认关闭——需显式开 settlement.monthly.scheduled.enabled=true 才注册。
- * <p>🔴 <b>过账独立闸</b>:作业内的 postBill 过账受<b>独立开关</b> settlement.monthly.posting.enabled(默认 false·不进
- * application-prod.yml)门控,与作业运行开关解耦。prod 月度作业本就开着(算账单),但过账保持关,直到用户拍板才激活账本首落。
+ * <p><b>过账独立闸</b>:作业内的 postBill 受独立开关 settlement.monthly.posting.enabled 控制,正式环境已打开(第 854 条,操作员 2026-12-22)。
  */
 @Component
 public class SettlementMonthlyJob {
@@ -49,7 +47,7 @@ public class SettlementMonthlyJob {
     private final SettlementPostingService postingService;
     private final Clock clock;
     private final boolean scheduledEnabled;
-    /** 过账独立闸(与作业运行开关解耦):默认 false·不进 application-prod.yml,过账需用户拍板后单独翻 true 才激活账本首落。 */
+    /** 过账独立闸(与作业运行开关解耦):代码默认 false,正式环境在 application-prod.yml 打开。 */
     private final boolean postingEnabled;
 
     /** TK-29（BSM L1673 月结定格即出结果）：月结回看窗内已锁定且事实已确认的演出场次补跑三项结算；可选装配，测试构造器不带。 */
@@ -87,11 +85,12 @@ public class SettlementMonthlyJob {
     }
 
     /**
-     * @Scheduled 薄包装:默认关闭,每月 3 日 03:00(服务器时区)跑;回看窗口逐月幂等补算(AUD-035)。第十八批 V 段 159-R2：月末营业日在次月 1 日闭店
+     * @Scheduled 薄包装:默认关闭,每月 3 日起每天 03:00 跑;回看窗口逐月幂等补算(AUD-035)。第十八批 V 段 159-R2：月末营业日在次月 1 日闭店
      * (BSM:1682 出厂闭店为次日 07:00)，五类标记最迟到闭店所在自然日的次日 24:00(ENUM:190)即次月 2 日 24:00，3 日跑已过期限。
+     * 第 863 条：晚标最终或上一轮没结成的月份，次日再算，不等下个月。
      */
     @ConditionalOnProperty(name = "settlement.monthly.scheduled.enabled", havingValue = "true")
-    @Scheduled(cron = "${settlement.monthly.scheduled.cron:0 0 3 3 * *}")
+    @Scheduled(cron = "${settlement.monthly.scheduled.cron:0 0 3 3-31 * *}")
     public void scheduledSettle() {
         if (!scheduledEnabled) {
             return;
@@ -108,36 +107,28 @@ public class SettlementMonthlyJob {
             SecurityContextHolder.setContext(systemContext);
 
             // 归属月按所在地(北京)日历月:财务口径的"上月"是北京的上月。锚 UTC 时,作业若落在北京 1 号凌晨
-            //(=UTC 上月末)会把"上月"算成上上月、整月漏结(现 cron 恰在服务器凌晨跑才侥幸不错月)。
+            //(=UTC 上月末)会把"上月"算成上上月、整月漏结。
             // 仅改归属月的时区锚——分账瀑布/守恒校验/金额精度/配置中心规则一概不动。
             YearMonth lastMonth = YearMonth.now(clock.withZone(LocalZone.ID)).minusMonths(1);
             int window = Math.max(1, backfillMonths);
             for (int i = window - 1; i >= 0; i--) {
                 YearMonth month = lastMonth.minusMonths(i);
-                // 平台口径 projectId=null;按期预判状态,只对缺月/未过账月补算,已过账(settled/reversed)跳过。
-                String status = repository.findBillStatusByPeriod(null, month.atDay(1), month.atEndOfMonth());
-                if (status == null || "draft".equals(status) || "confirmed".equals(status)) {
-                    String billId;
-                    try {
-                        billId = service.settleMonth(null, month);
-                    } catch (ApiException e) {
-                        // 第十八批 V 段 159-R2（ENUM:190）：本月仍有营业日两类数据未标记为最终——本轮跳过本月(不结、不过账)，下一轮回看窗口补算；
-                        //   其他异常照旧抛出。settleMonth 自带事务，只回滚本月。
-                        if (!"SETTLEMENT_DATA_NOT_FINAL".equals(e.code())) {
-                            throw e;
+                // 第 863 条：一个月没结成(数据未标最终、付账日规则缺失等)只留日志,不挡后面的月份,下一轮再算;settleMonth、postBill 各自带事务。
+                try {
+                    // 平台口径 projectId=null;按期预判状态,只对缺月/未过账月补算,已过账(settled/reversed)跳过。
+                    String status = repository.findBillStatusByPeriod(null, month.atDay(1), month.atEndOfMonth());
+                    if (status == null || "draft".equals(status) || "confirmed".equals(status)) {
+                        String billId = service.settleMonth(null, month);
+                        // ① 过账(补 postBill 生产触发缺口):结算单一律 confirmed(第 75 条:结算环节不设超池待审批,超池额过账时由
+                        //   娱乐平台公司承担),开过账闸即自动挂应付台账;网关端点 ②(POST /bills/{id}/post)供人工过账。
+                        //   postBill @Transactional 全或无 + 幂等,confirmed 单重跑不重复挂账。
+                        //   过账独立开关 settlement.monthly.posting.enabled,正式环境为 true;网关 POST /bills/{id}/post 人工过账不受它控制。
+                        if (postingEnabled && "confirmed".equals(repository.findBillStatus(billId))) {
+                            postingService.postBill(billId);
                         }
-                        log.warn("通票月度分账跳过 {}：{}", month, e.getMessage());
-                        billId = null;
                     }
-                    // ① 过账(补 postBill 生产触发缺口):结算单一律 confirmed(第 75 条:结算环节不设超池待审批,超池额过账时由
-                    //   娱乐平台公司承担),开过账闸即自动挂应付台账;网关端点 ②(POST /bills/{id}/post)供人工过账。
-                    //   postBill @Transactional 全或无 + 幂等,confirmed 单重跑不重复挂账。
-                    //   🔴 过账独立闸(与作业运行解耦):过账仅在 settlement.monthly.posting.enabled=true(默认 false·不进 application-prod.yml)时执行。
-                    //   月度作业开关 settlement.monthly.scheduled.enabled 在 prod 本就 =true(算账单),但过账保持关——settleMonth 照常算
-                    //   confirmed 单(内部计算不落账本),直到用户拍板翻 posting.enabled 才首次真过账。网关 POST /bills/{id}/post 人工过账不受此闸。
-                    if (billId != null && postingEnabled && "confirmed".equals(repository.findBillStatus(billId))) {
-                        postingService.postBill(billId);
-                    }
+                } catch (RuntimeException e) {
+                    log.warn("通票月度分账 {} 本轮未完成，下一轮再算", month, e);
                 }
                 // 复核 money I7：演出结算出账即挂应付（真过账），同受过账独立闸 settlement.monthly.posting.enabled 约束。
                 if (postingEnabled && mediaSettlement != null) {

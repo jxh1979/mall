@@ -19,16 +19,16 @@
 | 指标 | 数量 |
 |---|---:|
 | 责任组 | 3 |
-| 证据提交模板 | 15 |
-| P0 证据提交模板 | 13 |
+| 证据提交模板 | 13 |
+| P0 证据提交模板 | 11 |
 
 ## 4. 责任组提交根目录
 
 | owner_group | status | submission_count | p0_count | packet_root |
 | --- | --- | --- | --- | --- |
-| IT/运维/安全 | awaiting_real_evidence | 12 | 11 | docs/production-readiness-evidence/submissions/it-ops-security/ |
+| IT/运维/安全 | awaiting_real_evidence | 11 | 10 | docs/production-readiness-evidence/submissions/it-ops-security/ |
 | 财务 | awaiting_real_evidence | 1 | 1 | docs/production-readiness-evidence/submissions/finance/ |
-| 技术实现负责人 | awaiting_real_evidence | 2 | 1 | docs/production-readiness-evidence/submissions/technical-owner/ |
+| 技术实现负责人 | awaiting_real_evidence | 1 | 0 | docs/production-readiness-evidence/submissions/technical-owner/ |
 
 ## 5. 提交模板清单
 
@@ -42,12 +42,10 @@
 | SUB-it-ops-security-PRD-160-001 | IT/运维/安全 | PRD-160-001 | P0 | ops160 | awaiting_real_evidence | docs/production-readiness-evidence/submissions/it-ops-security/PRD-160-001/ | manifest-PRD-160-001.json |
 | SUB-it-ops-security-PRD-CRED-OPS-001 | IT/运维/安全 | PRD-CRED-OPS-001 | P0 | credential | awaiting_real_evidence | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-OPS-001/ | manifest-PRD-CRED-OPS-001.json |
 | SUB-it-ops-security-PRD-CRED-DB-001 | IT/运维/安全 | PRD-CRED-DB-001 | P0 | credential | awaiting_real_evidence | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-DB-001/ | manifest-PRD-CRED-DB-001.json |
-| SUB-it-ops-security-PRD-CRED-JWT-001 | IT/运维/安全 | PRD-CRED-JWT-001 | P0 | credential | awaiting_real_evidence | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-JWT-001/ | manifest-PRD-CRED-JWT-001.json |
 | SUB-it-ops-security-PRD-CRED-NAS-001 | IT/运维/安全 | PRD-CRED-NAS-001 | P0 | credential | awaiting_real_evidence | docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-NAS-001/ | manifest-PRD-CRED-NAS-001.json |
 | SUB-it-ops-security-SEC-P0-OPS-RECOVERY-001 | IT/运维/安全 | SEC-P0-OPS-RECOVERY-001 | P0 | ops160 | awaiting_real_evidence | docs/production-readiness-evidence/submissions/it-ops-security/SEC-P0-OPS-RECOVERY-001/ | manifest-SEC-P0-OPS-RECOVERY-001.json |
 | SUB-it-ops-security-SEC-P2-CSRF-API-001 | IT/运维/安全 | SEC-P2-CSRF-API-001 | P2 | security | awaiting_real_evidence | docs/production-readiness-evidence/submissions/it-ops-security/SEC-P2-CSRF-API-001/ | manifest-SEC-P2-CSRF-API-001.json |
 | SUB-finance-PRD-CRED-001 | 财务 | PRD-CRED-001 | P0 | credential | awaiting_real_evidence | docs/production-readiness-evidence/submissions/finance/PRD-CRED-001/ | manifest-PRD-CRED-001.json |
-| SUB-technical-owner-PRD-CRED-JWT-001 | 技术实现负责人 | PRD-CRED-JWT-001 | P0 | credential | awaiting_real_evidence | docs/production-readiness-evidence/submissions/technical-owner/PRD-CRED-JWT-001/ | manifest-PRD-CRED-JWT-001.json |
 | SUB-technical-owner-SEC-P2-CSRF-API-001 | 技术实现负责人 | SEC-P2-CSRF-API-001 | P2 | security | awaiting_real_evidence | docs/production-readiness-evidence/submissions/technical-owner/SEC-P2-CSRF-API-001/ | manifest-SEC-P2-CSRF-API-001.json |
 
 ## 6. 单项 manifest 最低字段
@@ -65,7 +63,7 @@
 - result：只允许 passed、failed、partial、blocked
 - redaction_confirmed
 - reviewer
-- credential_refs：涉及账号、支付、企微、供应商、NAS、JWT、对象存储、数据库时必填；只写引用，不写密钥正文
+- credential_refs：涉及账号、支付、企微、供应商、NAS、对象存储、数据库时必填；只写引用，不写密钥正文
 - rollback_step：涉及支付、凭证、供应商、160 配置、NAS 时必填
 - next_retest_due：涉及周期演练、凭证轮换、MDM、NAS、160 运行配置时必填
 

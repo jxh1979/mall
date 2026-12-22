@@ -16,8 +16,8 @@
   },
   "counts": {
     "owner_groups": 3,
-    "submission_templates": 15,
-    "p0_submission_templates": 13
+    "submission_templates": 13,
+    "p0_submission_templates": 11
   },
   "required_manifest_schema": {
     "required": [
@@ -44,8 +44,8 @@
   "owner_summaries": [
     {
       "owner_group": "IT/运维/安全",
-      "submission_count": 12,
-      "p0_count": 11,
+      "submission_count": 11,
+      "p0_count": 10,
       "packet_root": "docs/production-readiness-evidence/submissions/it-ops-security/",
       "status": "awaiting_real_evidence"
     },
@@ -58,8 +58,8 @@
     },
     {
       "owner_group": "技术实现负责人",
-      "submission_count": 2,
-      "p0_count": 1,
+      "submission_count": 1,
+      "p0_count": 0,
       "packet_root": "docs/production-readiness-evidence/submissions/technical-owner/",
       "status": "awaiting_real_evidence"
     }
@@ -554,67 +554,6 @@
       ]
     },
     {
-      "submission_id": "SUB-it-ops-security-PRD-CRED-JWT-001",
-      "owner_group": "IT/运维/安全",
-      "item_id": "PRD-CRED-JWT-001",
-      "priority": "P0",
-      "category": "credential",
-      "source_status": "pending_info",
-      "blocking_scope": "阻塞生产登录和开放接口签发",
-      "submission_status": "awaiting_real_evidence",
-      "packet_folder": "docs/production-readiness-evidence/submissions/it-ops-security/PRD-CRED-JWT-001/",
-      "manifest_file_name": "manifest-PRD-CRED-JWT-001.json",
-      "required_fields": [
-        "submission_id",
-        "owner_group",
-        "item_id",
-        "owner_person",
-        "submitted_at",
-        "evidence_ids",
-        "evidence_links",
-        "last_test_time",
-        "result",
-        "reviewer",
-        "redaction_confirmed",
-        "credential_refs",
-        "rollback_step",
-        "next_retest_due",
-        "failure_case_evidence",
-        "approval_record"
-      ],
-      "accepted_evidence_types": [
-        "credential_ref_record",
-        "rotation_runbook",
-        "expiry_reminder_record",
-        "rotation_or_issuance_evidence",
-        "rollback_test_record"
-      ],
-      "not_accepted_evidence": [
-        "oral_confirmation",
-        "mock_screenshot",
-        "placeholder_file",
-        "plaintext_secret",
-        "unowned_screenshot",
-        "screenshot_only_without_export_or_test_report"
-      ],
-      "required_evidence_summary": [
-        "credential_ref、owner_person、owner_department",
-        "到期日、提醒策略和轮换窗口",
-        "轮换步骤、回滚步骤和验证步骤",
-        "最近一次轮换或首次发放证据",
-        "不得出现明文密钥、token 或密码"
-      ],
-      "verification_commands_after_backfill": [
-        "npm run docs:production-blockers",
-        "npm run docs:production-owner-actions",
-        "npm run docs:production-evidence-submission-kit",
-        "npm run verify:production-evidence-submission-kit",
-        "npm run verify:production-evidence-submissions-guard",
-        "npm run verify:production-readiness-evidence",
-        "npm run verify:delivery-gates"
-      ]
-    },
-    {
       "submission_id": "SUB-it-ops-security-PRD-CRED-NAS-001",
       "owner_group": "IT/运维/安全",
       "item_id": "PRD-CRED-NAS-001",
@@ -800,67 +739,6 @@
       "submission_status": "awaiting_real_evidence",
       "packet_folder": "docs/production-readiness-evidence/submissions/finance/PRD-CRED-001/",
       "manifest_file_name": "manifest-PRD-CRED-001.json",
-      "required_fields": [
-        "submission_id",
-        "owner_group",
-        "item_id",
-        "owner_person",
-        "submitted_at",
-        "evidence_ids",
-        "evidence_links",
-        "last_test_time",
-        "result",
-        "reviewer",
-        "redaction_confirmed",
-        "credential_refs",
-        "rollback_step",
-        "next_retest_due",
-        "failure_case_evidence",
-        "approval_record"
-      ],
-      "accepted_evidence_types": [
-        "credential_ref_record",
-        "rotation_runbook",
-        "expiry_reminder_record",
-        "rotation_or_issuance_evidence",
-        "rollback_test_record"
-      ],
-      "not_accepted_evidence": [
-        "oral_confirmation",
-        "mock_screenshot",
-        "placeholder_file",
-        "plaintext_secret",
-        "unowned_screenshot",
-        "screenshot_only_without_export_or_test_report"
-      ],
-      "required_evidence_summary": [
-        "credential_ref、owner_person、owner_department",
-        "到期日、提醒策略和轮换窗口",
-        "轮换步骤、回滚步骤和验证步骤",
-        "最近一次轮换或首次发放证据",
-        "不得出现明文密钥、token 或密码"
-      ],
-      "verification_commands_after_backfill": [
-        "npm run docs:production-blockers",
-        "npm run docs:production-owner-actions",
-        "npm run docs:production-evidence-submission-kit",
-        "npm run verify:production-evidence-submission-kit",
-        "npm run verify:production-evidence-submissions-guard",
-        "npm run verify:production-readiness-evidence",
-        "npm run verify:delivery-gates"
-      ]
-    },
-    {
-      "submission_id": "SUB-technical-owner-PRD-CRED-JWT-001",
-      "owner_group": "技术实现负责人",
-      "item_id": "PRD-CRED-JWT-001",
-      "priority": "P0",
-      "category": "credential",
-      "source_status": "pending_info",
-      "blocking_scope": "阻塞生产登录和开放接口签发",
-      "submission_status": "awaiting_real_evidence",
-      "packet_folder": "docs/production-readiness-evidence/submissions/technical-owner/PRD-CRED-JWT-001/",
-      "manifest_file_name": "manifest-PRD-CRED-JWT-001.json",
       "required_fields": [
         "submission_id",
         "owner_group",

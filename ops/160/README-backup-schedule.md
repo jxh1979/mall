@@ -47,8 +47,9 @@ systemctl --user daemon-reload
   恢复演练脚本会自动解密校验。未设置 `ALLOW_UNENCRYPTED_BACKUPS`。
   （`complex.env.example` 记录的"生产不加密"决策与此相反 —— **待用户/IT 拍板**：若确定不加密，
   安装前 export `ALLOW_UNENCRYPTED_BACKUPS=true` 并去掉 passphrase 文件。当前取更安全的加密默认。）
-- **NAS 同步**：`NAS_BACKUP_TARGET_DIR=/mnt/complex-nas-backup`、`REQUIRE_NAS_BACKUP_SYNC=true`。
-- **保留**：`complex-backup.sh` 对 `daily` 硬编码删除 14 天前归档（非模板里的 30 天）。
+- **NAS 同步**：`NAS_BACKUP_TARGET_DIR=/mnt/complex-nas-backup`、`REQUIRE_NAS_BACKUP_SYNC=true`。附件与商品图片增量同步到 NAS 的 `attachments/`，不进整包。
+- **没导出库即失败**：`complex-postgres` 容器没在跑时 `complex-backup.sh` 非 0 退出，走 `backup_failed` 告警。
+- **保留**：`complex-backup.sh` 对 `daily`、`pre-deploy` 硬编码删除 14 天前归档（非模板里的 30 天）。
   # ponytail: 保留 = 脚本内 14 天硬编码。若要 30 天，改脚本里的 `-mtime +14`，非本调度层职责。
 
 ## 告警框架（未接真实投递）

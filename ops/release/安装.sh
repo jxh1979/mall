@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 文件版本：V0.01
+# 文件版本：V0.02
 # 综合体管理系统安装向导（ROOT-06；BSM:1973「安装时自己识别当前是测试环境还是生产环境，并自动完成相应的配置」）。
 # 环境识别（第十三批操作员裁决第 6 条「插了授权 U 盘即生产」）：检测到授权 U 盘就装生产，否则装测试；已装环境与本次识别不一致即停止。
 # 生产首装从授权 U 盘换上强密钥（BSM:1965、1966，运行时不依赖 U 盘）；测试首装在本机生成测试密钥。升级沿用本机现有密钥。
@@ -50,13 +50,13 @@ PUBLIC_HOST="${!host_var}"; TLS_CERT="${!cert_var}"; TLS_KEY="${!key_var}"
 step 3 检查必需软件
 missing() {
     local c m=""
-    for c in java nginx psql openssl systemctl sha256sum curl; do command -v "$c" >/dev/null 2>&1 || m="$m $c"; done
+    for c in java nginx psql openssl systemctl sha256sum curl rsync; do command -v "$c" >/dev/null 2>&1 || m="$m $c"; done
     java -version 2>&1 | grep -qE 'version "(2[1-9]|[3-9][0-9])' || m="$m java21"
     printf '%s' "$m"
 }
 if [ -n "$(missing)" ] && command -v apt-get >/dev/null 2>&1; then
     apt-get update -q >/dev/null 2>&1 || true
-    apt-get install -y openjdk-21-jre-headless nginx postgresql openssl curl >/dev/null 2>&1 || true
+    apt-get install -y openjdk-21-jre-headless nginx postgresql openssl curl rsync >/dev/null 2>&1 || true
 fi
 if [ -n "$(missing)" ]; then
     echo "缺少：$(missing)"
@@ -83,6 +83,9 @@ bash "$PKG/keyvault/verify-provisioned.sh" "$ETC/secrets.env" >/dev/null || stop
 [ -n "$INSTALLED_ENV" ] || printf 'INSTALLED_ENV=%s\nINSTALLED_SECRETS_SOURCE=%s\n' "$ENV" "$SECRETS_SOURCE" > "$ETC/install-state.env"
 
 step 5 准备数据库
+# 第二份备份放哪由运行时给的 NAS_BACKUP_TARGET_DIR 定，记下来供以后升级和每天的备份用。
+[ -z "${NAS_BACKUP_TARGET_DIR:-}" ] || printf 'NAS_BACKUP_TARGET_DIR=%q\n' "$(realpath -m "$NAS_BACKUP_TARGET_DIR")" > "$ETC/backup.env"
+BACKUP=""
 if [ ! -f "$ETC/db.env" ]; then
     owner_pw="$(openssl rand -hex 16)"; app_pw="$(openssl rand -hex 16)"
     # 表权限由迁移 V140 授予 complex_app；不用开发默认 complex/complex_dev_pwd（ProductionDatabaseCredentialGuard）。
@@ -99,6 +102,8 @@ COMPLEX_DATABASE_APP_USERNAME=complex_app
 COMPLEX_DATABASE_APP_PASSWORD=$app_pw
 EOF
     )
+else
+    BACKUP="$(bash "$PKG/config/complex-backup.sh")" || stop "升级前备份失败，没有升级，请联系 IT"
 fi
 
 step 6 写入系统配置
@@ -120,6 +125,27 @@ id complex >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbi
 mkdir -p "$ROOT/var/lib/complex/evidence-files" "$ROOT/var/lib/complex/bar-images" "$ROOT/var/log/complex" "$ROOT/etc/systemd/system" "$ROOT/etc/nginx/sites-enabled"
 chown -R complex:complex "$ROOT/var/lib/complex"
 sed "s|@JAVA@|$(command -v java)|" "$PKG/config/complex-api.service.tmpl" > "$ROOT/etc/systemd/system/complex-api.service"
+install -D -m 755 "$PKG/config/complex-backup.sh" "$OPT/backup/complex-backup.sh"
+cat > "$ROOT/etc/systemd/system/complex-backup.service" <<EOF
+[Unit]
+Description=综合体管理系统每日备份
+After=postgresql.service remote-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/complex/backup/complex-backup.sh
+EOF
+cat > "$ROOT/etc/systemd/system/complex-backup.timer" <<EOF
+[Unit]
+Description=综合体管理系统每日备份
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Shanghai
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
 SITE="$ROOT/etc/nginx/sites-enabled/complex"
 OLD_SITE="$(cat "$SITE" 2>/dev/null || true)"
 rm -f "$ROOT/etc/nginx/sites-enabled/default"
@@ -152,6 +178,7 @@ healthy() {
 }
 systemctl daemon-reload
 systemctl enable complex-api >/dev/null 2>&1
+systemctl enable --now complex-backup.timer >/dev/null 2>&1
 systemctl restart complex-api
 systemctl restart nginx
 if ! healthy; then
@@ -159,6 +186,7 @@ if ! healthy; then
         for part in api web clients; do [ -n "${PREV[$part]}" ] && ln -sfn "${PREV[$part]}" "$OPT/$part/current"; done
         systemctl restart complex-api
         echo "上一版本：${PREV[api]#releases/}"
+        echo "数据库可能已被新版本改过，升级前的数据库副本：$BACKUP"
         stop "新版本启动失败，已自动恢复到上一版本"
     fi
     journalctl -u complex-api -n 80 --no-pager || true
@@ -184,7 +212,10 @@ printf '%s 执行人=%s 环境=%s 版本=%s 动作=%s 密钥来源=%s 破窗公�
     "$REL" "$( [ -z "$INSTALLED_VERSION" ] && echo 首装 || echo 升级 )" "$SECRETS_SOURCE" "$FINGERPRINT" >> "$ROOT/var/log/complex/install.log"
 mkdir -p "$OPT/docs" && cp "$PKG/教程/使用教程.html" "$OPT/docs/使用教程.html"
 
-echo "安装完成：$(label "$ENV")，版本 $REL"
+# 第二份真的拷成了才写安装完成：升级前那次已经拷过，首装在这里补一次。
+COPIED=""
+if [ -f "$ETC/backup.env" ] && { [ -n "$BACKUP" ] || bash "$PKG/config/complex-backup.sh" >/dev/null; }; then COPIED=1; fi
+echo "$( [ -n "$COPIED" ] && echo 安装完成 || echo 系统已启动，但备份没有配好 )：$(label "$ENV")，版本 $REL"
 echo "后台网址：https://$PUBLIC_HOST/"
 if [ -n "$ADMIN_PW" ]; then
     echo "初始管理员账号：admin"
@@ -192,4 +223,7 @@ if [ -n "$ADMIN_PW" ]; then
 fi
 if [ "$ENV" = prod ]; then
     echo "请拔出 U 盘交保管人；本次插盘托管系统已自动留痕，另按教程第四章记入安全基线台账。"
+fi
+if [ -z "$COPIED" ]; then
+    echo "注意：数据还没有第二份，这台机器的硬盘一坏就全没了。请让 IT 把 NAS 或外接硬盘挂到本机，再运行：sudo NAS_BACKUP_TARGET_DIR=挂载目录 ./安装.sh"
 fi

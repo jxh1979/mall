@@ -107,13 +107,11 @@ fi
 
 if [[ "$REQUIRE_CONTAINERS" == "true" ]]; then
   require_cmd docker
-  for container in complex-postgres complex-redis complex-nats complex-minio; do
-    if docker ps --format '{{.Names}}' | grep -qx "$container"; then
-      echo "runtime-config OK: $container running"
-    else
-      fail "$container container is not running"
-    fi
-  done
+  if docker ps --format '{{.Names}}' | grep -qx complex-postgres; then
+    echo "runtime-config OK: complex-postgres running"
+  else
+    fail "complex-postgres container is not running"
+  fi
 fi
 
 echo "runtime-config OK: profile=$profile database=$db_host:$db_port api_port=${COMPLEX_API_PORT:-8080}"

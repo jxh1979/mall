@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -463,10 +463,10 @@ class PlatformJdbcIntegrationTests {
         String id = "00000000-0000-0000-0000-000000009045";
         String merchant = "m009_reference_period";
         Instant now = Instant.now();
-        LocalDate today = LocalDate.now(java.time.ZoneOffset.UTC);
+        LocalDate today = LocalDate.now(com.complex.platform.common.LocalZone.ID);
         repository.saveBusinessEntityBinding(new BusinessEntityBindingRecord(id, merchant,
-                "operation", "contract", "settlement", "inactive", today.minusDays(3), today.minusDays(1),
-                "历史期间结束", now, now));
+                "operation", "contract", "settlement", "inactive", today.minusDays(3), today,
+                "历史期间今天结束", now, now));
         assertThat(repository.countMerchantReferences(merchant)).isZero();
         for (String status : List.of("inactive", "suspended", "active")) {
             repository.saveBusinessEntityBinding(new BusinessEntityBindingRecord(id, merchant,

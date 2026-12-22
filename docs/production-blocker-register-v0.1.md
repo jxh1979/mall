@@ -16,7 +16,7 @@
 | 指标 | 数量 |
 |---|---:|
 | 生产前置台账阻断项 | 6 |
-| 生产凭证轮换阻断项 | 4 |
+| 生产凭证轮换阻断项 | 3 |
 | 安全 findings open / open_for_prod_review | 2 |
 | 已暂缓或后续 review 项 | 10 |
 
@@ -37,7 +37,6 @@
 | --- | --- | --- | --- | --- | --- |
 | PRD-CRED-OPS-001 | credential | pending_info | 阻塞长期预生产和生产 | IT/运维/安全 | 建立账号负责人、授权范围、到期日和停用步骤 |
 | PRD-CRED-DB-001 | credential | pending_info | 阻塞生产数据库接入 | IT/运维/安全 | 2026-12-22 核实：生产后端以 COMPLEX_DATABASE_CREDENTIAL_SEPARATION_ENFORCED=true 运行，启动守卫拒绝开发默认账号或口令，也拒绝应用与 owner 共用账号或口令，本次启动已通过守卫；口令强度、轮换日期和 credential_ref 还没有留证据。待 IT 补录 credential_ref 与轮换证据；补到期日和维护窗口 |
-| PRD-CRED-JWT-001 | credential | pending_info | 阻塞生产登录和开放接口签发 | IT/安全/技术负责人 | 设计签名版本、双验窗口、旧 token 失效计划 |
 | PRD-CRED-NAS-001 | credential | pending_info | 阻塞生产可恢复结论 | IT/运维/安全 | IT 将真实密码写入安全保管位置或 160 受控凭证文件，不得写入文档、聊天或仓库 |
 
 ## 5. 安全 findings 阻断项

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
@@ -37,6 +37,8 @@ public class LoyaltyService {
     private static final long BASIS_POINTS_DENOMINATOR = 10_000L;
 
     private static final int EXPIRE_BATCH_SIZE = 200;
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(LoyaltyService.class);
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.context.ApplicationContext applicationContext;
@@ -396,10 +398,14 @@ public class LoyaltyService {
         do {
             page = repository.listPointsAccountCustomerIdsAfter(cursor, EXPIRE_BATCH_SIZE);
             for (String customerId : page) {
-                if (self.evaluateLevelForCustomer(customerId, levels, now)) {
-                    changed++;
-                }
                 cursor = customerId;
+                try {
+                    if (self.evaluateLevelForCustomer(customerId, levels, now)) {
+                        changed++;
+                    }
+                } catch (RuntimeException e) {
+                    log.error("会员 {} 等级评定失败，下一轮再试", customerId, e);
+                }
             }
         } while (page.size() == EXPIRE_BATCH_SIZE);
         return changed;
@@ -572,8 +578,12 @@ public class LoyaltyService {
         do {
             page = repository.listPointsAccountCustomerIdsAfter(cursor, EXPIRE_BATCH_SIZE);
             for (String customerId : page) {
-                total += self.expirePointsForCustomer(customerId, now);
                 cursor = customerId;
+                try {
+                    total += self.expirePointsForCustomer(customerId, now);
+                } catch (RuntimeException e) {
+                    log.error("会员 {} 积分到期清零失败，下一轮再试", customerId, e);
+                }
             }
         } while (page.size() == EXPIRE_BATCH_SIZE);
         return total;

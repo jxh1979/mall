@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import fs from "node:fs";
 import path from "node:path";
 
@@ -190,7 +190,7 @@ function currentState() {
     next_action: item.next_action,
   }));
   return {
-    document_version: "V0.06",
+    document_version: "V0.08",
     markers: [
       "CLOSED_LOOP_CURRENT_STATE_SNAPSHOT_READY",
       "SNAPSHOT_FROM_REQUIREMENTS_CODE_MATRIX",

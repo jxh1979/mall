@@ -47,6 +47,13 @@ run_root() {
 }
 
 restart_api() {
+  # 160 常态是用户级服务，与 complex-deploy-api.sh 同一判断。
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user cat "$SERVICE_NAME" >/dev/null 2>&1; then
+    systemctl --user daemon-reload 2>/dev/null || true
+    systemctl --user restart "$SERVICE_NAME"
+    return 0
+  fi
+
   if command -v systemctl >/dev/null 2>&1 && run_root systemctl status "$SERVICE_NAME" >/dev/null 2>&1; then
     run_root systemctl restart "$SERVICE_NAME"
     return 0
@@ -89,6 +96,26 @@ wait_for_health() {
   return 1
 }
 
+# 与 complex-deploy-api.sh 同一核对：坏版本没停掉时健康检查照样通过，必须看监听进程加载的是哪个 jar。
+verify_running_release() {
+  local pid="" jar expected
+  for _ in {1..10}; do
+    pid="$(ss -ltnp 2>/dev/null | grep -E "[:.]$COMPLEX_API_PORT[[:space:]]" | grep -o 'pid=[0-9]*' | head -n1 | cut -d= -f2)"
+    [[ -n "$pid" ]] && break
+    sleep 1
+  done
+  if [[ -z "$pid" ]]; then
+    echo "verify_running_release: no process listening on :$COMPLEX_API_PORT" >&2
+    return 1
+  fi
+  jar="$(ls -l "/proc/$pid/fd" 2>/dev/null | grep -o '/opt/complex/api/releases/[^ ]*complex-api.jar' | head -n1)"
+  expected="$(readlink -f "$BASE_DIR/current")/complex-api.jar"
+  if [[ "$jar" != "$expected" ]]; then
+    echo "RUNNING RELEASE MISMATCH: pid=$pid loaded [$jar] but current -> [$expected]" >&2
+    return 1
+  fi
+}
+
 if [[ ! "$RELEASE_ID" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
   echo "Invalid API release id: $RELEASE_ID" >&2
   exit 1
@@ -126,7 +153,7 @@ ln -sfn "$BASE_DIR/current/complex-api.jar" "$BASE_DIR/complex-api.jar"
 
 restart_api
 
-if wait_for_health; then
+if wait_for_health && verify_running_release; then
   echo "API rolled back to: $RELEASE_ID"
   exit 0
 fi
