@@ -52,5 +52,11 @@ jobs:
           distribution: temurin
           java-version: ${{ matrix.java }}
           cache: maven
+      # 整套测试同时留着的库连接已到 80 多条，镜像默认上限 100 会报 too many clients；调到与 160 测试库同一上限
+      - name: 放宽测试库连接上限
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U complex -d complex_test -c "ALTER SYSTEM SET max_connections = 500"
+          docker restart ${{ job.services.postgres.id }}
+          timeout 60 bash -c 'until docker exec ${{ job.services.postgres.id }} pg_isready -q -h 127.0.0.1 -U complex; do sleep 1; done'
       - name: 后端全量测试
         run: node tools/run-backend-maven.mjs -B -ntp test
