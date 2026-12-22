@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -142,7 +142,7 @@ class PassPoolOverflowGateProdTests {
     }
 
     /**
-     * ② 最高权限本人存美团 15.00 元（E 后第 1 天；池 28.23 元，每份超出 1.77 元）并本人转正 200、直接排期；自动记一份已批准申请（发起人、提交人、审批人
+     * ② 最高权限本人存美团 15.00 元（E 后第 1 天；池 28.23 元，每份超出 1.77 元）即转正（第 600 条）、直接排期；自动记一份已批准申请（发起人、提交人、审批人
      * 都是最高权限本人，理由「最高权限本人改动，直接生效」）连同逐票行，留痕 settlement.config.pool_overflow.approved。之后起草人存 14.50 元
      * （E 后第 2 天；每份超出 1.47 元，在已批的 1.77 元以内）：保存响应 pool_overflow 为空，复核人转正 200、不另记。修前没有申请行：计数断言即红。
      */
@@ -151,9 +151,8 @@ class PassPoolOverflowGateProdTests {
         LocalDate e = scheme(3000L);
         RequestPostProcessor master = web.master();
         data(save(master, "channel-fee", meituan(1500L), e.plusDays(1)));
-        String draft = channelDraft();
-
-        data(activate(master, "channel_fee", draft));
+        String draft = jdbc.queryForObject("SELECT id FROM channel_fee_configs WHERE project_id = ? AND channel = 'meituan' AND updated_by = ?",
+                String.class, fx.project, MASTER);
 
         assertThat(statusOf("channel_fee_configs", draft)).as("直接排期").isEqualTo("scheduled");
         assertThat(applications()).as("自动记一份").isEqualTo(1);
@@ -204,7 +203,7 @@ class PassPoolOverflowGateProdTests {
 
     /**
      * ④ 批准额挂「方案版本×票种×综合体」、不设期限（规矩 62；2026-12-10 18DP 控制席判定第 8 点）：最高权限本人把本通票预估成本按票调到 6.00 元
-     * （E 后第 1 天；池 28.23 元，每份超出 1.77 元）并转正，自动批准额只记本版本通票本综合体一行。起草人再把本通票调到 5.50 元（E 后第 20 天；每份超出 1.27 元）：
+     * （E 后第 1 天；池 28.23 元，每份超出 1.77 元），提交即转正，自动批准额只记本版本通票本综合体一行。起草人再把本通票调到 5.50 元（E 后第 20 天；每份超出 1.27 元）：
      * 保存不带超池、转正 200。同项目另一张同样覆盖本酒吧的通票调到 5.00 元（每份超出 0.77 元，那张票已批 0）：保存带超池、转正 409。修前没有批准行：断言即红。
      */
     @Test
@@ -213,7 +212,6 @@ class PassPoolOverflowGateProdTests {
         String sibling = fx.singlePass(bar);
         RequestPostProcessor master = web.master();
         data(save(master, "pass-gift-cost", gift(pass, 600L), e.plusDays(1)));
-        data(activate(master, "pass_gift_cost", giftDraft(pass)));
 
         assertThat(jdbc.queryForList("""
                 SELECT l.scheme_version_id || '|' || l.ticket_type_id || '|' || l.project_id || '|' || l.excess_cent
@@ -476,7 +474,7 @@ class PassPoolOverflowGateProdTests {
      * ⑩ 第十八批 DP 段第 512 条 512-R3（ENUM:52「超池的判定与审批一律在事前完成」；BSM:752「期限届满须重新提交审批，不得自动续期」；2026-12-10 18DP
      * 控制席判定第 3、6 点）：复核人先把美团每张固定额 13.00 元排在今天后第 40 天；起草人起草第一段 30.00 元——今天池 31.23 元不超，第 40 天起池 29.43 元、
      * 每份超出 0.57 元。复核人与最高权限转正都 409 PASS_POOL_OVERFLOW，文案自第 40 天起，结尾「可调低第一段另起草案……」；最高权限不自动记批准。
-     * 修前转正 200：状态断言即红。
+     * 修前转正 200：状态断言即红。第 600 条：最高权限本人提交同样的方案（今天就超池的亦然）照存为草案、不当场转正，留着改低或提短期经营激励。
      */
     @Test
     void schemeOverflowingOnAScheduledDayIsRefusedEvenForMaster() throws Exception {
@@ -495,6 +493,10 @@ class PassPoolOverflowGateProdTests {
             assertThat(body(refused).path("message").asText()).startsWith(OVERFLOW).endsWith(SCHEME_ENDING).contains(ticketName(pass) + "（",
                     "第一段 30.00 元", "池 29.43 元", "每份超出 0.57 元", "已批超出 0.00 元", "自 " + RetroText.date(later) + "起");
         }
+        for (long firstSegmentCent : new long[]{3000L, 3300L}) {
+            assertThat(statusOf("ticket_distribution_scheme_versions", draftScheme(master, firstSegmentCent))).isEqualTo("draft");
+        }
+        assertThat(applications()).isZero();
     }
 
     /**
@@ -567,7 +569,11 @@ class PassPoolOverflowGateProdTests {
 
     /** 起草人起草本项目方案草案（第一段本酒吧固定金额），返回版本号。 */
     private String draftScheme(long firstSegmentCent) throws Exception {
-        return data(mockMvc.perform(post(BASE + "/distribution-scheme").with(drafter).contentType(MediaType.APPLICATION_JSON).content("""
+        return draftScheme(drafter, firstSegmentCent);
+    }
+
+    private String draftScheme(RequestPostProcessor who, long firstSegmentCent) throws Exception {
+        return data(mockMvc.perform(post(BASE + "/distribution-scheme").with(who).contentType(MediaType.APPLICATION_JSON).content("""
                 {"idempotency_key":"c512_%s_%d","project_id":"%s",
                  "tiers":[{"participant_count":1,"rank_no":1,"share_bps":10000,"min_bps":9000,"max_bps":10000}],
                  "first_segment":[{"merchant_id":"%s","fixed_amount_cent":%d}]}

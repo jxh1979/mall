@@ -62,5 +62,5 @@ public interface MdmRepository {
             java.time.Instant blockedAt
     );
 
-    List<MdmPolicyViolationRecord> listViolations(String deviceId);
+    List<MdmPolicyViolationRecord> listViolations(String deviceId, com.complex.platform.evidence.AuditEventService.ReadScope scope);
 }

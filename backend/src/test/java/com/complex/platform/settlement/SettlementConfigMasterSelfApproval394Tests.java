@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -40,6 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 下线与审批闸对最高权限本人起草或提交的放行——单行配置草案转正、生效配置下线、通票分账方案转正、短期经营激励审批、付账日规则审批、收入归因规则转正；
  * 普通结算配置管理人员仍不能自审。394-R2（ENUM:164「调整须最高权限审批并留痕」；BSM:576 同句）：最高权限本人提交的高价值判定阈值提交即批准、
  * 不进最高权限复核单，按生效起始日期生效。结算配置页真实请求（蛇形键）与真实授权链，夹具随测试事务回滚。
+ * 第十八批 FS 段第 600 条（BSM:576 同句；第十八批裁决 74「最高权限本人提交即生效」）：各类草案、激励申请与付账日规则由最高权限本人提交即转正（批准），
+ * 不用再点一次。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -57,6 +59,7 @@ class SettlementConfigMasterSelfApproval394Tests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BusinessDayResolver businessDays;
     @Autowired private SettlementConfigScheduledActivationService activation;
+    @Autowired private JdbcSettlementConfigWriteRepository configs;
 
     private final ObjectMapper json = new ObjectMapper();
     private final String s = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
@@ -75,13 +78,14 @@ class SettlementConfigMasterSelfApproval394Tests {
                 "settlement.config.manage", "settlement.config.view");
     }
 
-    /** ① 最高权限本人起草的渠道费用（通路费）草案，本人复核转正得 200、批准后待生效。修复前 403 SELF_ACTIVATION_FORBIDDEN，断言红。 */
+    /** ① 最高权限本人提交渠道费用（通路费）草案即批准、待生效，各留一条转正痕迹。第 600 条修复前仍是待复核草案，断言红。 */
     @Test
-    void masterActivatesOwnChannelFeeDraft() throws Exception {
-        String draft = routeFeeDraft(master());
-        activate("channel_fee", draft, master()).andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT status || '|' || is_draft FROM channel_fee_configs WHERE id = ?", String.class, draft))
+    void masterChannelFeeDraftIsApprovedOnSave() throws Exception {
+        saveRouteFee(master());
+        assertThat(jdbc.queryForObject("SELECT status || '|' || is_draft FROM channel_fee_configs WHERE project_id = ?", String.class, project))
                 .isEqualTo("scheduled|false");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events e JOIN channel_fee_configs c ON c.id = e.business_id"
+                + " WHERE c.project_id = ? AND e.event_name = 'settlement.config.draft.activated'", Integer.class, project)).isEqualTo(1);
     }
 
     /** ② 普通结算配置管理人员本人起草的草案仍不能本人转正（403 SELF_ACTIVATION_FORBIDDEN）。 */
@@ -92,7 +96,7 @@ class SettlementConfigMasterSelfApproval394Tests {
                 .andExpect(jsonPath("$.detail_code").value("SELF_ACTIVATION_FORBIDDEN"));
     }
 
-    /** ③ 最高权限本人起草、本人批准、到日生效的卡座提成商户特例，本人下线得 200（下线闸比的是该生效行最后更新人＝批准人）。 */
+    /** ③ 最高权限本人提交即批准、到日生效的卡座提成商户特例，本人下线得 200（下线闸比的是该生效行最后更新人＝批准人）。 */
     @Test
     void masterArchivesOwnCommissionRate() throws Exception {
         jdbc.update("INSERT INTO bar_commission_notice_periods(id,merchant_id,project_id,notice_days,min_days,max_days,effective_from,updated_by)"
@@ -101,9 +105,10 @@ class SettlementConfigMasterSelfApproval394Tests {
         postJson(BASE + "/commission-rate", master(), """
                 {"idempotency_key": "%s", "project_id": "%s", "merchant_id": "%s", "role_type": "sales", "rate_bp": 2000,
                  "effective_from": "%s"}""".formatted(key(), project, bar, barTomorrow)).andExpect(status().isOk());
-        String draft = jdbc.queryForObject("SELECT id FROM bar_commission_rate_configs WHERE project_id = ? AND merchant_id = ?"
-                + " AND is_draft = TRUE AND status = 'active'", String.class, project, bar);
-        activate("commission_rate", draft, master()).andExpect(status().isOk());
+        String draft = jdbc.queryForObject("SELECT id FROM bar_commission_rate_configs WHERE project_id = ? AND merchant_id = ?",
+                String.class, project, bar);
+        assertThat(jdbc.queryForObject("SELECT status || '|' || is_draft FROM bar_commission_rate_configs WHERE id = ?", String.class, draft))
+                .isEqualTo("scheduled|false");
         activation.activateDue(Instant.now().plus(Duration.ofDays(1)));
         assertThat(jdbc.queryForObject("SELECT status || '|' || updated_by FROM bar_commission_rate_configs WHERE id = ?", String.class, draft))
                 .isEqualTo("active|" + SessionIssuer.MASTER_USER_ID);
@@ -117,37 +122,30 @@ class SettlementConfigMasterSelfApproval394Tests {
                 .isEqualTo("inactive");
     }
 
-    /** ④ 最高权限本人起草的通票分账方案，本人转正得 200、发出通告。 */
+    /** ④ 最高权限本人提交的通票分账方案草案试算通过即转正、发出通告（试算不过的留草案见 PassPoolOverflowGateProdTests ⑩）。 */
     @Test
-    void masterActivatesOwnDistributionScheme() throws Exception {
-        String version = schemeDraft();
-        mockMvc.perform(post(BASE + "/distribution-scheme/" + version + "/activate").with(master()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("notified"));
+    void masterDistributionSchemeIsActivatedOnSave() throws Exception {
+        String version = schemeDraft(master());
+        assertThat(jdbc.queryForObject("SELECT status || '|' || approved_by FROM ticket_distribution_scheme_versions WHERE id = ?", String.class,
+                version)).isEqualTo("notified|" + SessionIssuer.MASTER_USER_ID);
     }
 
-    /** ⑤ 最高权限本人提交的短期经营激励申请，本人批准得 200。 */
+    /** ⑤ 最高权限本人提交短期经营激励申请即批准。 */
     @Test
-    void masterDecidesOwnIncentiveApplication() throws Exception {
-        String version = schemeDraft();
-        String application = read(postJson(BASE + "/distribution-scheme/" + version + "/incentive-applications", master(), """
+    void masterIncentiveApplicationIsApprovedOnSubmit() throws Exception {
+        postJson(BASE + "/distribution-scheme/" + schemeDraft(staff) + "/incentive-applications", master(), """
                 {"idempotency_key": "%s", "reason": "第一段合计高于池金额的短期激励", "term_value": 1, "term_unit": "month"}"""
-                .formatted(key())).andExpect(status().isOk())).path("data").path("id").asText();
-        postJson(BASE + "/incentive-applications/" + application + "/approve", master(), """
-                {"idempotency_key": "%s", "note": "本人批准"}""".formatted(key()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("approved"));
+                .formatted(key())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("approved"))
+                .andExpect(jsonPath("$.data.decided_by").value(SessionIssuer.MASTER_USER_ID));
     }
 
-    /** ⑥ 最高权限本人提交的钱路指派规则，本人审批得 200；普通人提交、本人审批仍 403 SELF_APPROVAL_FORBIDDEN。 */
+    /** ⑥ 最高权限本人提交钱路指派规则即批准；普通人提交、本人审批仍 403 SELF_APPROVAL_FORBIDDEN。 */
     @Test
-    void masterApprovesOwnPayDayRule() throws Exception {
+    void masterPayDayRuleIsApprovedOnSubmit() throws Exception {
         InternalPayDayFixtures.seed(jdbc);
         InternalPayDayFixtures.allWorking(jdbc, LocalDate.of(2041, 1, 1), LocalDate.of(2041, 4, 30));
-        String rule = read(postJson(PAY_DAYS + "/rules", master(), routeRule()).andExpect(status().isOk())).path("data").path("id").asText();
-        postJson(PAY_DAYS + "/rules/" + rule + "/decision", master(), """
-                {"idempotency_key": "%s", "decision": "approve"}""".formatted(key()))
-                .andExpect(status().isOk())
+        postJson(PAY_DAYS + "/rules", master(), routeRule()).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("approved"));
 
         String own = read(postJson(PAY_DAYS + "/rules", staff, routeRule()).andExpect(status().isOk())).path("data").path("id").asText();
@@ -157,16 +155,58 @@ class SettlementConfigMasterSelfApproval394Tests {
                 .andExpect(jsonPath("$.detail_code").value("SELF_APPROVAL_FORBIDDEN"));
     }
 
-    /** ⑦ 最高权限本人在经营参数页落的收入归因规则草案，本人在结算配置中心转正得 200。 */
+    /** ⑦ 最高权限本人在经营参数页提交收入归因规则即转正；只登记不启用（inactive）的照旧只存不转正。 */
     @Test
-    void masterActivatesOwnAttributionRule() throws Exception {
-        String draft = read(postJson("/api/v1/analytics/revenue-attribution-rules", master(), """
-                {"idempotency_key": "%s", "id": "mrar_c394_%s", "rule_scope": "default", "revenue_source": "ticket",
-                 "attribution_mode": "gross", "refund_attribution": "net_deduct"}""".formatted(key(), s))
-                .andExpect(status().isOk())).path("data").path("id").asText();
-        assertThat(jdbc.queryForObject("SELECT is_draft FROM merchant_revenue_attribution_rules WHERE id = ?", Boolean.class, draft)).isTrue();
-        activate("attribution_rule", draft, master()).andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT is_draft FROM merchant_revenue_attribution_rules WHERE id = ?", Boolean.class, draft)).isFalse();
+    void masterAttributionRuleIsActivatedOnSave() throws Exception {
+        JsonNode saved = read(postJson("/api/v1/analytics/revenue-attribution-rules", master(), attributionRule("active"))
+                .andExpect(status().isOk())).path("data");
+        assertThat(saved.path("is_draft").asBoolean(true)).isFalse();
+        assertThat(attributionIsDraft(saved)).isFalse();
+        JsonNode inactive = read(postJson("/api/v1/analytics/revenue-attribution-rules", master(), attributionRule("inactive"))
+                .andExpect(status().isOk())).path("data");
+        assertThat(attributionIsDraft(inactive)).isTrue();
+    }
+
+    /** ⑧ 其余各类草案由最高权限本人提交同样即批准：待复核草案队列里不多出他本人的草案，每类各留一条转正痕迹。 */
+    @Test
+    void masterOtherConfigDraftsAreApprovedOnSave() throws Exception {
+        InternalPayDayFixtures.seed(jdbc);
+        String from = "\"effective_from\": \"" + businessDays.businessDate(null, null, Instant.now()).plusDays(2) + "\"";
+        String[][] saves = {
+                {BASE + "/distribution-method", "\"project_id\": \"" + project + "\", \"method_type\": \"by_rank_tier\","
+                        + " \"special_approval_term_value\": 3, \"special_approval_term_unit\": \"month\", \"special_approval_term_min_value\": 1,"
+                        + " \"special_approval_term_max_value\": 6, " + from},
+                {BASE + "/merchant-rate", "\"project_id\": \"" + project + "\", \"merchant_id\": \"" + bar + "\", \"per_guest_cent\": 1000"},
+                {BASE + "/comprehensive-service-fee", "\"project_id\": \"" + project + "\", \"fee_bps\": 500, " + from},
+                {BASE + "/combo-discount", "\"rounding_tolerance_cent\": 500, \"rounding_tolerance_min_cent\": 0,"
+                        + " \"rounding_tolerance_max_cent\": 1000, " + from},
+                {BASE + "/commission-notice-period", "\"merchant_id\": \"" + bar + "\", \"notice_days\": 3, \"min_days\": 1, \"max_days\": 5, " + from},
+                {BASE + "/pass-gift-cost", "\"project_id\": \"" + project + "\", \"prededuct_mode\": \"by_ticket_amount\","
+                        + " \"ticket_gift_amount_cent\": 300, \"ticket_gift_amount_min_cent\": 0, \"ticket_gift_amount_max_cent\": 5000, " + from},
+                {BASE + "/rank-tiers", "\"project_id\": \"" + project + "\", \"tiers\": [{\"rank_from\": 1, \"rank_to\": 1, \"share_bps\": 10000}]"},
+                {BASE + "/revenue-stream-attribution", "\"project_id\": \"" + project + "\", \"revenue_stream\": \"table_dining\","
+                        + " \"beneficiary_kind\": \"per_merchant\""},
+                {BASE + "/distribution-scheme/notice-period", "\"period_value\": 2, \"period_unit\": \"month\", \"min_value\": 1, \"max_value\": 3, " + from},
+                {PAY_DAYS + "/objection-period", "\"project_id\": \"" + project + "\", \"working_days\": 12, \"min_days\": 5, \"max_days\": 15, " + from}};
+        List<String> pendingBefore = masterPending();
+        int activatedBefore = masterActivated();
+        for (String[] save : saves) {
+            postJson(save[0], master(), "{\"idempotency_key\": \"" + key() + "\", " + save[1] + "}").andExpect(status().isOk());
+        }
+        assertThat(masterPending()).as("待复核草案队列里最高权限本人的草案").isSubsetOf(pendingBefore);
+        assertThat(masterActivated() - activatedBefore).isEqualTo(saves.length);
+    }
+
+    /** ⑨ 最高权限本人提交营业额抽成规则即转正，成为该合同的生效规则；同一请求重放照旧返回同一条。 */
+    @Test
+    void masterTurnoverRentRuleIsActivatedOnSave() throws Exception {
+        String body = """
+                {"idempotency_key": "%s", "contract_id": "ct_c394_%s", "merchant_id": "%s", "rule_name": "最高权限本人定的抽成",
+                 "min_amount_cent": 0, "effective_from": "2041-01-01", "tiers": [{"rate_bps": 1000}]}""".formatted(key(), s, bar);
+        String rule = read(postJson("/api/v1/finance/turnover-rent/rules", master(), body).andExpect(status().isOk())).path("data").path("id").asText();
+        assertThat(jdbc.queryForObject("SELECT status || '|' || is_draft FROM turnover_rent_rules WHERE id = ?", String.class, rule))
+                .isEqualTo("active|false");
+        postJson("/api/v1/finance/turnover-rent/rules", master(), body).andExpect(status().isOk()).andExpect(jsonPath("$.data.id").value(rule));
     }
 
     /**
@@ -192,17 +232,41 @@ class SettlementConfigMasterSelfApproval394Tests {
 
     // ---------- helpers ----------
 
+    private List<String> masterPending() {
+        return configs.listPendingConfigDrafts().stream().filter(d -> SessionIssuer.MASTER_USER_ID.equals(d.updatedBy()))
+                .map(d -> d.configGroup() + ":" + d.id()).toList();
+    }
+
+    private int masterActivated() {
+        return jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = 'settlement.config.draft.activated' AND actor_id = ?",
+                Integer.class, SessionIssuer.MASTER_USER_ID);
+    }
+
+    private String attributionRule(String ruleStatus) {
+        return """
+                {"idempotency_key": "%s", "id": "mrar_c394_%s", "rule_scope": "merchant", "merchant_id": "%s", "revenue_source": "ticket",
+                 "attribution_mode": "gross", "refund_attribution": "net_deduct", "status": "%s"}""".formatted(key(), s, bar, ruleStatus);
+    }
+
+    private boolean attributionIsDraft(JsonNode rule) {
+        return jdbc.queryForObject("SELECT is_draft FROM merchant_revenue_attribution_rules WHERE id = ?", Boolean.class, rule.path("id").asText());
+    }
+
     private String routeFeeDraft(RequestPostProcessor who) throws Exception {
-        LocalDate tomorrow = businessDays.businessDate(project, null, Instant.now()).plusDays(1);
-        postJson(BASE + "/channel-fee", who, """
-                {"idempotency_key": "%s", "project_id": "%s", "fee_layer": "route", "channel": "wechat", "fee_bps": 60,
-                 "effective_from": "%s"}""".formatted(key(), project, tomorrow)).andExpect(status().isOk());
+        saveRouteFee(who);
         return jdbc.queryForObject("SELECT id FROM channel_fee_configs WHERE project_id = ? AND fee_layer = 'route' AND channel = 'wechat'"
                 + " AND is_draft = TRUE AND status = 'active'", String.class, project);
     }
 
-    private String schemeDraft() throws Exception {
-        return read(postJson(BASE + "/distribution-scheme", master(), """
+    private void saveRouteFee(RequestPostProcessor who) throws Exception {
+        LocalDate tomorrow = businessDays.businessDate(project, null, Instant.now()).plusDays(1);
+        postJson(BASE + "/channel-fee", who, """
+                {"idempotency_key": "%s", "project_id": "%s", "fee_layer": "route", "channel": "wechat", "fee_bps": 60,
+                 "effective_from": "%s"}""".formatted(key(), project, tomorrow)).andExpect(status().isOk());
+    }
+
+    private String schemeDraft(RequestPostProcessor who) throws Exception {
+        return read(postJson(BASE + "/distribution-scheme", who, """
                 {"idempotency_key": "%s", "project_id": "%s",
                  "tiers": [{"participant_count": 1, "rank_no": 1, "share_bps": 10000, "min_bps": 9000, "max_bps": 10000}],
                  "first_segment": []}""".formatted(key(), project)).andExpect(status().isOk())).path("data").asText();

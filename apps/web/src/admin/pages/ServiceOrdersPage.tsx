@@ -1,10 +1,11 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { auditTraceField } from "../components/AuditTrailHint";
 import { loadSecondary, useAdminResource } from "../hooks/useAdminResource";
+import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 import { TraceLink } from "../components/TraceLink";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
@@ -26,6 +27,10 @@ const TEXT = {
   completedHelp: "已完成分账",
   focusClear: "清除筛选，返回全部",
 };
+
+// 第十八批 FS 段第 601、668 条（规矩 36）：必被拒的复核转正、删除审批先灰显，悬停写明原因（与后端 403 同句）。
+const SELF_ACTIVATE_HINT = "管理费草案须由起草人以外的人复核转正";
+const DELETE_APPROVE_HINT = "服务目录删除须由最高权限本人批准";
 
 const STATUS_LABELS: Record<string, string> = { created: "待收款", paid: "已收款", pending_accept: "待接单(旧)", accepted: "已接单(旧)", completed: "已完成", cancelled: "已取消" };
 const FEE_MODE_LABELS: Record<string, string> = { none: "免收", percent: "比例", fixed: "固定" };
@@ -83,6 +88,9 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
   const [draftMode, setDraftMode] = React.useState("percent");
   const [draftValue, setDraftValue] = React.useState("");
   const [draftFrom, setDraftFrom] = React.useState("");
+  // 第 731 条：最早可选日与提交草案口取同一营业日——平台管理员与最高权限为平台默认，其余为本人项目。
+  const draftMinDate = useScopeBusinessDate(api, isMaster || user.accountType === "platform_admin" ? null : user.organizationId ?? null,
+    null, feeDraftFor !== null);
   const [kpiFocus, setKpiFocus] = React.useState<KpiTarget | null>(readKpiFocusFromUrl);
   // 行明细抽屉：整行可点 → 该服务单完整字段（枚举中文·金额¥·时间中文）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
@@ -371,8 +379,8 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
                   <td onClick={(event) => event.stopPropagation()}>{(() => {
                     const acts: RowAction[] = [];
                     if (row.deleteStatus === "pending") {
-                      acts.push({ key: "approve", label: "批准删除", permissions: ["service.catalog.approve"], onClick: () => void catalogApproveDelete(row.id, "approved"), testId: `svc-catalog-delete-approve-${row.id}` });
-                      acts.push({ key: "reject", label: "驳回", permissions: ["service.catalog.approve"], danger: true, onClick: () => void catalogApproveDelete(row.id, "rejected"), testId: `svc-catalog-delete-reject-${row.id}` });
+                      acts.push({ key: "approve", label: "批准删除", permissions: ["service.catalog.approve"], disabled: !isMaster, disabledHint: DELETE_APPROVE_HINT, onClick: () => void catalogApproveDelete(row.id, "approved"), testId: `svc-catalog-delete-approve-${row.id}` });
+                      acts.push({ key: "reject", label: "驳回", permissions: ["service.catalog.approve"], danger: true, disabled: !isMaster, disabledHint: DELETE_APPROVE_HINT, onClick: () => void catalogApproveDelete(row.id, "rejected"), testId: `svc-catalog-delete-reject-${row.id}` });
                     } else if (row.archivedAt) {
                       acts.push({ key: "unarchive", label: "取消存档", permissions: ["service.catalog.manage"], onClick: () => void catalogArchive(row.id, false), testId: `svc-catalog-unarchive-${row.id}` });
                       acts.push({ key: "delete-request", label: isMaster ? "直接删除" : "申请删除", permissions: ["service.catalog.manage"], danger: true, onClick: () => void catalogRequestDelete(row.id), testId: `svc-catalog-delete-request-${row.id}` });
@@ -380,7 +388,7 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
                       // TK-23-R3：已有目录项的管理费只能走「提交草案 → 他人复核转正 → 指定生效日版本」，没有直接保存入口。
                       acts.push({ key: "fee-draft", label: "提交管理费草案", permissions: ["service.catalog.manage"], onClick: () => { setFeeDraftFor(row.id); setDraftMode(row.mgmtFeeMode ?? "percent"); }, testId: `svc-fee-draft-${row.id}` });
                       if (row.nextRequestedBy && !row.nextApprovedBy) {
-                        acts.push({ key: "fee-activate", label: "复核转正", permissions: ["service.catalog.approve"], onClick: () => void activateFeeDraft(row.id), testId: `svc-fee-activate-${row.id}` });
+                        acts.push({ key: "fee-activate", label: "复核转正", permissions: ["service.catalog.approve"], disabled: row.nextRequestedBy === user.id, disabledHint: SELF_ACTIVATE_HINT, onClick: () => void activateFeeDraft(row.id), testId: `svc-fee-activate-${row.id}` });
                       }
                       acts.push({ key: "archive", label: "存档", permissions: ["service.catalog.manage"], onClick: () => void catalogArchive(row.id, true), testId: `svc-catalog-archive-${row.id}` });
                     }
@@ -395,7 +403,7 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
               <span>管理费草案（{feeDraftFor}）：</span>
               <label>模式<select data-testid="svc-fee-draft-mode" value={draftMode} onChange={(event) => setDraftMode(event.target.value)}><option value="none">免收</option><option value="percent">比例(%)</option><option value="fixed">固定(元)</option></select></label>
               <label>数值<input data-testid="svc-fee-draft-value" value={draftValue} onChange={(event) => setDraftValue(event.target.value)} placeholder="10 或 30" /></label>
-              <label>生效日<CnDatePicker data-testid="svc-fee-draft-from" value={draftFrom} onChange={(v) => setDraftFrom(v)} /></label>
+              <label>生效日<CnDatePicker data-testid="svc-fee-draft-from" value={draftFrom} today={draftMinDate} min={draftMinDate} onChange={(v) => setDraftFrom(v)} /></label>
               <button type="button" data-testid="svc-fee-draft-submit" onClick={() => void submitFeeDraft(feeDraftFor)}>{isMaster ? "提交（最高权限本人提交即转正）" : "提交草案"}</button>
               <button type="button" data-testid="svc-fee-draft-cancel" onClick={() => setFeeDraftFor(null)}>取消</button>
             </div>

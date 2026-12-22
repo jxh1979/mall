@@ -239,16 +239,23 @@ class JdbcMdmRepository implements MdmRepository {
     }
 
     @Override
-    public List<MdmPolicyViolationRecord> listViolations(String deviceId) {
+    public List<MdmPolicyViolationRecord> listViolations(String deviceId, com.complex.platform.evidence.AuditEventService.ReadScope scope) {
+        if (scope.projectIds() != null && scope.projectIds().isEmpty()) {
+            return List.of();
+        }
         String sql = """
                 SELECT id, device_id, violation_type, detail, occurred_at, handled, handled_note,
                        disposition, blocked_at, created_at
                   FROM mdm_policy_violations
                 """
                 + " WHERE TRUE" + (deviceId == null ? "" : " AND device_id = :device_id")
+                // 第 686 条（PGM:659；2026-10-06 裁决）：按设备归属收范围，没登记、认不出综合体的设备只有不收窄的账号（平台管理员、最高权限）看得到。
+                + (scope.merchantId() != null ? " AND device_id IN (SELECT device_id FROM terminal_devices WHERE merchant_id = :merchant)"
+                        : scope.projectIds() == null ? "" : " AND device_id IN (SELECT d.device_id FROM terminal_devices d "
+                                + JdbcTerminalDeviceRepository.IN_PROJECTS + ")")
                 + com.complex.platform.access.AuditDataWindow.andInstant("occurred_at") // 612-R3：外审按发生时刻截
                 + " ORDER BY occurred_at DESC, id LIMIT 1000";
-        MapSqlParameterSource params = new MapSqlParameterSource();
+        MapSqlParameterSource params = new MapSqlParameterSource("merchant", scope.merchantId()).addValue("projects", scope.projectIds());
         if (deviceId != null) {
             params.addValue("device_id", deviceId);
         }

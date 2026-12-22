@@ -4,6 +4,7 @@ import static com.complex.platform.integration.IntegrationValidation.*;
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
+import com.complex.platform.evidence.AuditEventService.ReadScope;
 import com.complex.platform.evidence.AuditedOperation;
 import com.complex.platform.evidence.AuditedOperationExecutor;
 import java.time.Clock;
@@ -30,9 +31,9 @@ final class IntegrationReconciliationService {
         this.executor = executor;
     }
 
-    PageResponse<ReconciliationBatchRecord> listReconciliationBatches() {
+    PageResponse<ReconciliationBatchRecord> listReconciliationBatches(ReadScope scope) {
         return executor.readPage(AuditedOperation.of("integration.reconciliation_batch.viewed", "integration.reconciliation_batch.view_failed",
-                "integration.reconciliation.view", "integration_reconciliation_batch"), repository::listReconciliationBatches);
+                "integration.reconciliation.view", "integration_reconciliation_batch"), () -> repository.listReconciliationBatches(scope));
     }
 
     ReconciliationBatchRecord createReconciliationBatch(ReconciliationBatchRequest request) {
@@ -52,9 +53,9 @@ final class IntegrationReconciliationService {
         );
     }
 
-    PageResponse<ReconciliationDifferenceRecord> listReconciliationDifferences() {
+    PageResponse<ReconciliationDifferenceRecord> listReconciliationDifferences(ReadScope scope) {
         return executor.readPage(AuditedOperation.of("integration.reconciliation_difference.viewed", "integration.reconciliation_difference.view_failed",
-                "integration.reconciliation.view", "integration_reconciliation_difference"), repository::listReconciliationDifferences);
+                "integration.reconciliation.view", "integration_reconciliation_difference"), () -> repository.listReconciliationDifferences(scope));
     }
 
     ReconciliationDifferenceRecord createReconciliationDifference(ReconciliationDifferenceRequest request, String actorUserId) {

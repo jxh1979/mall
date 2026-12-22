@@ -1,4 +1,4 @@
-# 平台治理产品规格 V0.16
+# 平台治理产品规格 V0.17
 
 > 2026-12-22 第十八批 FG 段第 830 条（V0.15）：审批档位表「HR 会签＋直属领导向上三级」一行改为现行写法。
 > 2026-07-04 逻辑一致性修订：§9.6 准入落库口径收口为 supervisor_review + supervisor_review_decisions（admission_audits/contract_admission_rules 从未建）；§14A 终端开关职责边界脚注；补名词四层脚注
@@ -25,7 +25,7 @@
 > 以业务说明地图为基准核验真实迁移(V001–V065)+代码，本规格涉及的两条治理链与文档声称不符：
 > - **合同准入卡控+分级放行（HTML #contract/#flow 核心链）**：`SupervisorReviewService.evaluate` 是孤立 HTTP 评估接口，票务/酒吧/游乐/结算等业务域**在动作前零调用**它，"超范围→卡住→升级→放行"闸口**不触发**；`AdmissionAuditsPage` 仅聚合 merchants/bindings/contracts 三列表做伪闭环。`contract_admission_rules`/`admission_audits` 两表**从未建**，审批层级实际落 `supervisor_review_decisions`(V057)——本规格 §9.6"合同准入规则页"与"admission_audits.approval_level"表述需收口。
 > - **终端开关后端拒绝**：见 `operation-traceability-and-terminal-switch-prd-v0.1.md` R5 标注，后端业务接口未独立校验开关。
-> - **2026-09-11 现状（160 全量审计 M014-005）**：上两条「evaluate 零调用 / 闸口不触发」「后端业务接口未独立校验开关」为 2026-06-18 历史记录，已过期、不得当现行——准入闸与终端开关拒绝已由 `gate` 包落地：`ActionGateAspect` 依 `@GuardedAction` 串 terminalSwitchGuard.check → AdmissionGuard.check → requirePermission（票务/酒吧/游乐/结算/库存等域已标注），阻断写入 `supervisor_review_decisions`；员工域 `StaffApprovalService` 已调用 `evaluate`。
+> - **2026-09-11 现状（160 全量审计 M014-005）**：上两条「evaluate 零调用 / 闸口不触发」「后端业务接口未独立校验开关」为 2026-06-18 历史记录，已过期、不得当现行——准入闸与终端开关拒绝已由 `gate` 包落地：`ActionGateAspect` 依 `@GuardedAction` 串 terminalSwitchGuard.check → requirePermission → AdmissionGuard.check（票务/酒吧/游乐/结算/库存等域已标注），阻断写入 `supervisor_review_decisions`；员工域 `StaffApprovalService` 已调用 `evaluate`。
 > - **业务裁决（2026-06-18）**：①准入统一走 supervisor_review，作废 admission_audits/contract_admission_rules 相关表述；票务/酒吧/游乐/结算业务动作前内嵌准入校验调用，本期 P0。②权限点首批=**全业务域最小颗粒度预置、实施阶段边配边补**（二轮裁决，与治理 HTML 拍板一致）。
 > - **候选验收口径**：超合同/超空间动作在票务/酒吧/游乐/结算任一业务接口被阻断，并可经配置层级审批放行、留原因+责任人。
 
@@ -794,6 +794,7 @@ P0 页面清单完成后，后续原型和开发应至少满足以下产品验�
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-22 | 改 | 版本、卷首 2026-09-11 现状 | V0.17：第十八批 FS 段第 677 条——受控动作的闸顺序改为终端开关、权限、准入，没有权限的不送审 | PGM:659；待开发清单第 677 条 |
 | 2026-09-23 | 改 | §9.6.3 / §9.6.4 | 去掉未定义的规则状态列，启用/暂停准入规则标废止，与§9.6.5一致 | M014-037；现锁B2双PASS、操作员仅037追加一次 |
 | 2026-09-19 | 改 | §11.3 班次列表 / §11.4 关键操作 | 版本升 V0.09（合并文件）；班次列表去掉本规格不定义的「状态」列；「记录异常班次」标已废止/不得回灌（三 HTML 无班次状态机） | 160 全量审计 M014-025；ENUM 无班次状态闭集；同文 §11.5「班次状态本规格不定义」、补录已废止「异常班次原因规则」 |
 | 2026-09-19 | 改 | §7.3 / §18 后续细化 11 | 版本升 V0.07（合并文件）；业态列表去掉已废止的「编号」列；删去与主体档案、四类主体绑定表实况不符的「所有对象继续携带 project_id 并按项目归属聚合」 | 160 全量审计 M014-022/023；ENUM 商户业态六值名称；四类主体绑定开发设计 V0.13 §3 |

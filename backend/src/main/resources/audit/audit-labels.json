@@ -541,6 +541,7 @@
     "admission.eval_failed_closed": "准入触发条件求值异常进入复核",
     "admission.release_executed": "按准入放行单执行放行",
     "admission.released": "准入复核通过并放行",
+    "admission.scope_rejected": "对象归其他商户、拒绝办理且不送审",
     "admission.space_unresolved_closed": "无法确定目标空间进入准入复核",
     "admission.warned": "准入策略命中警示并记录提醒",
     "amusement.business_day.decided": "游乐营业日配置审批完成",

@@ -1,5 +1,5 @@
 package com.complex.platform.bar;
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import java.sql.Timestamp;
 import java.time.*;
@@ -35,6 +35,7 @@ public class BarRevenueSourceService {
         // 按收回时点单独入账」；第十八批裁决 38「收入与出库成本都不进分红净利润」）：所属订单挂起已确认坏账且未结清的账单整单不取；收回结清后按结清时点计入。
         // 第十八批 DQ 段第 717 条 717-R1（ENUM:257「减去当期已成功的退款金额」）：已登记退款按净额取（refund 减退品驳回追回 refund_reversal，同
         // BarBillingService.refundedNetCent）——驳回后应付已恢复原额，原应付＝应付＋小费＋净退款，整单不被当成未付清。
+        // 第十八批 FS 段第 723 条：付清只看未冲正收款流水合计——反结时已退那部分留存的收款（settle_kept_）在流水里、不在 paid_amount_cent 里。
         return jdbc.query("""
             SELECT b.*,s.amount receipt_cent,s.completed_at,COALESCE(origin.project_id,space.project_id) project_id,
               COALESCE((SELECT sum(CASE a.adjustment_type WHEN 'refund' THEN a.amount_cent ELSE -a.amount_cent END) FROM bar_bill_adjustments a
@@ -58,7 +59,7 @@ public class BarRevenueSourceService {
                 long originalDue=Math.addExact(Math.addExact(rs.getLong("payable_amount_cent"),rs.getLong("tip_amount_cent")),rs.getLong("refund_cent"));
                 List<String> unresolved=new ArrayList<>();
                 boolean voided="void".equals(rs.getString("settlement_status"));
-                boolean paymentPending=!voided && (!"settled".equals(rs.getString("settlement_status")) || paid<originalDue || rs.getLong("paid_amount_cent")<originalDue);
+                boolean paymentPending=!voided && (!"settled".equals(rs.getString("settlement_status")) || paid<originalDue);
                 if(paymentPending)unresolved.add("订单尚未全渠道足额完成付款");
                 if(rs.getBoolean("missing_fee") || !voided && tip<rs.getLong("tip_amount_cent"))unresolved.add("服务费或小费缺少真实来源分项");
                 if(rs.getString("project_id")==null)unresolved.add("收款账单缺少实际综合体");

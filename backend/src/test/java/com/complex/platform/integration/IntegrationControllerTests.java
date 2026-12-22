@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.integration;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -61,7 +61,7 @@ class IntegrationControllerTests {
         // P0-E：对账差异登记/复核端点要从会话取操作者（落 registered_by_user_id + 差人守卫），先给默认操作者。
         when(authorizationService.currentActor()).thenReturn(new com.complex.platform.access.AccessActor(
                 "staff-1", "staff", "staff", null, null, "active"));
-        when(service.listLedger(anyString(), anyString(), anyString())).thenReturn(new PageResponse<>(
+        when(service.listLedger(anyString(), anyString(), anyString(), any())).thenReturn(new PageResponse<>(
                 List.of(ledger("device", "device-1")),
                 1,
                 50,
@@ -82,17 +82,17 @@ class IntegrationControllerTests {
                         Map.of("ok", true),
                         Instant.parse("2026-06-14T00:00:00Z")
                 ));
-        when(service.listOrderSyncs()).thenReturn(new PageResponse<>(List.of(orderSync()), 1, 50, 1));
+        when(service.listOrderSyncs(any())).thenReturn(new PageResponse<>(List.of(orderSync()), 1, 50, 1));
         when(service.createOrderSync(any(IntegrationOrderSyncRequest.class))).thenReturn(orderSync());
-        when(service.listRetryTasks()).thenReturn(new PageResponse<>(List.of(task("retry_task", "open")), 1, 50, 1));
+        when(service.listRetryTasks(any())).thenReturn(new PageResponse<>(List.of(task("retry_task", "open")), 1, 50, 1));
         when(service.createRetryTask(any(IntegrationTaskRequest.class))).thenReturn(task("retry_task", "open"));
         when(service.runRetryTaskNow(eq("retry_1"), any(StatusChangeRequest.class))).thenReturn(task("retry_task", "ready"));
-        when(service.listCompensationTasks()).thenReturn(new PageResponse<>(List.of(task("compensation_task", "open")), 1, 50, 1));
+        when(service.listCompensationTasks(any())).thenReturn(new PageResponse<>(List.of(task("compensation_task", "open")), 1, 50, 1));
         when(service.createCompensationTask(any(IntegrationTaskRequest.class))).thenReturn(task("compensation_task", "open"));
         when(service.resolveCompensationTask(eq("compensation_1"), any(IntegrationTaskResolveRequest.class), anyString())).thenReturn(task("compensation_task", "resolved"));
-        when(service.listReconciliationBatches()).thenReturn(new PageResponse<>(List.of(batch()), 1, 50, 1));
+        when(service.listReconciliationBatches(any())).thenReturn(new PageResponse<>(List.of(batch()), 1, 50, 1));
         when(service.createReconciliationBatch(any(ReconciliationBatchRequest.class))).thenReturn(batch());
-        when(service.listReconciliationDifferences()).thenReturn(new PageResponse<>(List.of(difference("open")), 1, 50, 1));
+        when(service.listReconciliationDifferences(any())).thenReturn(new PageResponse<>(List.of(difference("open")), 1, 50, 1));
         when(service.createReconciliationDifference(any(ReconciliationDifferenceRequest.class), anyString()))
                 .thenReturn(difference("needs_review"));
         when(service.recordPollingCheck(any(IntegrationPollingCheckRequest.class))).thenReturn(new IntegrationPollingCheckRecord(
@@ -114,7 +114,7 @@ class IntegrationControllerTests {
     void t14VideoAnchorsRequiresVideoViewPermissionAndPassesViewer() throws Exception {
         when(authorizationService.currentActor()).thenReturn(new com.complex.platform.access.AccessActor(
                 "viewer-1", "viewer", "staff", null, null, "active"));
-        when(service.listVideoAnchors(eq("viewer-1"), eq("approval-9"))).thenReturn(new PageResponse<>(
+        when(service.listVideoAnchors(eq("viewer-1"), eq("approval-9"), any())).thenReturn(new PageResponse<>(
                 List.of(new VideoAnchorRecord("anchor-1", "point-1",
                         Instant.parse("2026-06-18T10:00:00Z"), "verification-1", null,
                         Instant.parse("2026-06-18T10:00:00Z"))),
@@ -124,7 +124,7 @@ class IntegrationControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("OK"));
         verify(authorizationService).requirePermission("integration.video.view");
-        verify(service).listVideoAnchors(eq("viewer-1"), eq("approval-9"));
+        verify(service).listVideoAnchors(eq("viewer-1"), eq("approval-9"), any());
     }
 
     @Test

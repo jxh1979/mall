@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.integration.IntegrationValidation.*;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -9,6 +9,7 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.evidence.AuditEventService.ReadScope;
 import com.complex.platform.evidence.AuditedOperation;
 import com.complex.platform.evidence.AuditedOperationExecutor;
 import java.time.Clock;
@@ -49,9 +50,9 @@ final class IntegrationOrderSyncService {
         this.ticketIssuePort = ticketIssuePort;
     }
 
-    PageResponse<IntegrationOrderSyncRecord> listOrderSyncs() {
+    PageResponse<IntegrationOrderSyncRecord> listOrderSyncs(ReadScope scope) {
         return executor.readPage(AuditedOperation.of("integration.order_sync.viewed", "integration.order_sync.viewed_failed",
-                "integration.order_sync.view", "integration_order_sync"), repository::listOrderSyncs);
+                "integration.order_sync.view", "integration_order_sync"), () -> repository.listOrderSyncs(scope));
     }
 
     IntegrationOrderSyncRecord createOrderSync(IntegrationOrderSyncRequest request) {
@@ -72,10 +73,10 @@ final class IntegrationOrderSyncService {
     }
 
     // 未归属回流运营视图：列 merchant_id IS NULL 的 order 行，供人工补渠道门店映射后重跑落商户。
-    PageResponse<IntegrationOrderSyncRecord> listUnattributedOrderSyncs() {
+    PageResponse<IntegrationOrderSyncRecord> listUnattributedOrderSyncs(ReadScope scope) {
         return executor.readPage(AuditedOperation.of("integration.order_sync.unattributed_viewed",
                 "integration.order_sync.unattributed_view_failed",
-                "integration.order_sync.view", "integration_order_sync"), repository::listUnattributedOrderSyncs);
+                "integration.order_sync.view", "integration_order_sync"), () -> repository.listUnattributedOrderSyncs(scope));
     }
 
     PageResponse<IntegrationChannelStoreMapRecord> listChannelStoreMaps(boolean unrestricted, java.util.Set<String> projectIds,
@@ -289,9 +290,9 @@ final class IntegrationOrderSyncService {
     private record ChannelTicketTypeMapArchiveFingerprint(String id, StatusChangeRequest request) {
     }
 
-    PageResponse<IntegrationTaskRecord> listRetryTasks() {
+    PageResponse<IntegrationTaskRecord> listRetryTasks(ReadScope scope) {
         return executor.readPage(AuditedOperation.of("integration.retry_task.viewed", "integration.retry_task.viewed_failed",
-                "integration.retry.view", "integration_retry_task"), repository::listRetryTasks);
+                "integration.retry.view", "integration_retry_task"), () -> repository.listRetryTasks(scope));
     }
 
     IntegrationTaskRecord createRetryTask(IntegrationTaskRequest request) {
@@ -330,9 +331,9 @@ final class IntegrationOrderSyncService {
         );
     }
 
-    PageResponse<IntegrationTaskRecord> listCompensationTasks() {
+    PageResponse<IntegrationTaskRecord> listCompensationTasks(ReadScope scope) {
         return executor.readPage(AuditedOperation.of("integration.compensation_task.viewed", "integration.compensation_task.viewed_failed",
-                "integration.compensation.view", "integration_compensation_task"), repository::listCompensationTasks);
+                "integration.compensation.view", "integration_compensation_task"), () -> repository.listCompensationTasks(scope));
     }
 
     IntegrationTaskRecord createCompensationTask(IntegrationTaskRequest request) {

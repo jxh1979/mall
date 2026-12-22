@@ -2436,7 +2436,8 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .cn-date-months .cn-date-cell { height: 34px; }
-.cn-date-cell:hover { background: var(--adm-surface-3); }
+.cn-date-cell:hover:not(:disabled) { background: var(--adm-surface-3); }
+.cn-date-cell:disabled { opacity: 0.35; cursor: not-allowed; }
 .cn-date-cell:focus-visible { outline: 2px solid var(--adm-accent); outline-offset: 1px; }
 .cn-date-cell.is-today { border-color: var(--adm-border-strong); }
 .cn-date-cell.is-selected {

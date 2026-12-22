@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.73
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.74
 
 ## 1. 文档定位
 
@@ -15,7 +15,7 @@
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
 | OpenAPI operation 数 | 1509 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
-| OpenAPI 权限/通用权限状态数 | 448 | 人工权限矩阵正文未覆盖 347 项；缺口以本文第 3 节补齐 |
+| OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
 | OpenAPI 成功/失败事件数 | 3018 | 人工事件矩阵正文未覆盖 2969 项；完整事件字典以本文第 4 节为准 |
 | operation 级任务追溯 | 1509 | 人工任务映射正文未逐项覆盖 1503 个 operation；逐 operation 映射以本文第 5 节为准 |
 | 写接口数量 | 928 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
@@ -297,17 +297,19 @@
 | `integration.channel_store_map.manage` | staff-token | platform | 4 | saveIntegrationChannelStoreMap, saveIntegrationChannelTicketTypeMap, archiveIntegrationChannelTicketTypeMap, archiveIntegrationChannelStoreMap | OpenAPI 补充，以本附录为准 |
 | `integration.channel_store_map.view` | staff-token | platform, project-merchant | 2 | listIntegrationChannelStoreMaps, listIntegrationChannelTicketTypeMaps | OpenAPI 补充，以本附录为准 |
 | `integration.compensation.manage` | staff-token | platform | 2 | createCompensationTask, resolveCompensationTask | OpenAPI 补充，以本附录为准 |
+| `integration.compensation.view` | staff-token | project | 1 | listIntegrationCompensationTasks | OpenAPI 补充，以本附录为准 |
 | `integration.order_sync.manage` | staff-token | platform | 1 | createOrderSync | OpenAPI 补充，以本附录为准 |
-| `integration.order_sync.view` | staff-token | platform | 1 | listIntegrationUnattributedOrderSyncs | OpenAPI 补充，以本附录为准 |
+| `integration.order_sync.view` | staff-token | project | 2 | listIntegrationOrderSyncs, listIntegrationUnattributedOrderSyncs | OpenAPI 补充，以本附录为准 |
 | `integration.provider_adapter.create` | staff-token | project-provider | 1 | createProviderAdapter | 已在权限矩阵正文出现 |
 | `integration.provider_adapter.production_ready` | staff-token | project-provider | 1 | markProviderAdapterProductionReady | 已在权限矩阵正文出现 |
 | `integration.provider_adapter.test` | staff-token | project-provider | 1 | testProviderAdapterMock | 已在权限矩阵正文出现 |
 | `integration.provider_adapter.update` | staff-token | project-provider | 1 | updateProviderAdapter | 已在权限矩阵正文出现 |
-| `integration.provider_adapter.view` | staff-token | project, project-provider | 16 | listIntegrationCompensationTasks, listIntegrationDevices, listIntegrationDeviceEvents, listIntegrationOfflineSyncBatches, listIntegrationOrderSyncs, listProviderAdapters, listIntegrationRetailSkus, listIntegrationRetryTasks, listRobotTaskEvents, listRobotTasks, listVideoCameras, listVoucherVerifications ... | 已在权限矩阵正文出现 |
+| `integration.provider_adapter.view` | staff-token | project, project-provider | 13 | listIntegrationDevices, listIntegrationDeviceEvents, listIntegrationOfflineSyncBatches, listProviderAdapters, listIntegrationRetailSkus, listRobotTaskEvents, listRobotTasks, listVideoCameras, listVoucherVerifications, listWecomBindings, listWecomConversations, listWecomMessages ... | 已在权限矩阵正文出现 |
 | `integration.reconciliation.manage` | staff-token | platform | 3 | createIntegrationReconciliationBatch, createIntegrationReconciliationDifference, runChannelAutoReconciliation | OpenAPI 补充，以本附录为准 |
 | `integration.reconciliation.resolve` | staff-token | platform | 1 | resolveIntegrationReconciliationDifference | OpenAPI 补充，以本附录为准 |
-| `integration.reconciliation.view` | staff-token | platform | 2 | listIntegrationReconciliationBatches, listIntegrationReconciliationDifferences | OpenAPI 补充，以本附录为准 |
+| `integration.reconciliation.view` | staff-token | project | 2 | listIntegrationReconciliationBatches, listIntegrationReconciliationDifferences | OpenAPI 补充，以本附录为准 |
 | `integration.retry.manage` | staff-token | platform | 3 | createRetryTask, runRetryTaskNow, recordIntegrationPollingCheck | OpenAPI 补充，以本附录为准 |
+| `integration.retry.view` | staff-token | project | 1 | listIntegrationRetryTasks | OpenAPI 补充，以本附录为准 |
 | `integration.video.view` | staff-token | project | 1 | listIntegrationVideoAnchors | OpenAPI 补充，以本附录为准 |
 | `inventory.cost.view` | staff-token | project-warehouse | 2 | listInventoryCostLedger, getInventoryCostSummary | OpenAPI 补充，以本附录为准 |
 | `inventory.handover.review` | staff-token | project-warehouse-bar | 1 | reviewTraceHandoverException | OpenAPI 补充，以本附录为准 |
@@ -1838,8 +1840,8 @@
 | `integration.compensation_task.created` | success | `createCompensationTask` | `POST` | `/api/v1/integration/compensation-tasks` | INT-第三方集成 | `integration.compensation.manage` | 接口级事件，以本附录为准 |
 | `integration.compensation_task.resolve_failed` | failure | `resolveCompensationTask` | `POST` | `/api/v1/integration/compensation-tasks/{id}/resolve` | INT-第三方集成 | `integration.compensation.manage` | 接口级事件，以本附录为准 |
 | `integration.compensation_task.resolved` | success | `resolveCompensationTask` | `POST` | `/api/v1/integration/compensation-tasks/{id}/resolve` | INT-第三方集成 | `integration.compensation.manage` | 接口级事件，以本附录为准 |
-| `integration.compensation_task.viewed` | success | `listIntegrationCompensationTasks` | `GET` | `/api/v1/integration/compensation-tasks` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
-| `integration.compensation_task.viewed_failed` | failure | `listIntegrationCompensationTasks` | `GET` | `/api/v1/integration/compensation-tasks` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
+| `integration.compensation_task.viewed` | success | `listIntegrationCompensationTasks` | `GET` | `/api/v1/integration/compensation-tasks` | INT-第三方集成 | `integration.compensation.view` | 接口级事件，以本附录为准 |
+| `integration.compensation_task.viewed_failed` | failure | `listIntegrationCompensationTasks` | `GET` | `/api/v1/integration/compensation-tasks` | INT-第三方集成 | `integration.compensation.view` | 接口级事件，以本附录为准 |
 | `integration.device_event.viewed` | success | `listIntegrationDeviceEvents` | `GET` | `/api/v1/integration/devices/events` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
 | `integration.device_event.viewed_failed` | failure | `listIntegrationDeviceEvents` | `GET` | `/api/v1/integration/devices/events` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
 | `integration.device.viewed` | success | `listIntegrationDevices` | `GET` | `/api/v1/integration/devices` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
@@ -1850,8 +1852,8 @@
 | `integration.order_sync.created` | success | `createOrderSync` | `POST` | `/api/v1/integration/order-syncs` | INT-第三方集成 | `integration.order_sync.manage` | 接口级事件，以本附录为准 |
 | `integration.order_sync.unattributed_view_failed` | failure | `listIntegrationUnattributedOrderSyncs` | `GET` | `/api/v1/integration/order-syncs/unattributed` | INT-第三方集成 | `integration.order_sync.view` | 接口级事件，以本附录为准 |
 | `integration.order_sync.unattributed_viewed` | success | `listIntegrationUnattributedOrderSyncs` | `GET` | `/api/v1/integration/order-syncs/unattributed` | INT-第三方集成 | `integration.order_sync.view` | 接口级事件，以本附录为准 |
-| `integration.order_sync.viewed` | success | `listIntegrationOrderSyncs` | `GET` | `/api/v1/integration/order-syncs` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
-| `integration.order_sync.viewed_failed` | failure | `listIntegrationOrderSyncs` | `GET` | `/api/v1/integration/order-syncs` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
+| `integration.order_sync.viewed` | success | `listIntegrationOrderSyncs` | `GET` | `/api/v1/integration/order-syncs` | INT-第三方集成 | `integration.order_sync.view` | 接口级事件，以本附录为准 |
+| `integration.order_sync.viewed_failed` | failure | `listIntegrationOrderSyncs` | `GET` | `/api/v1/integration/order-syncs` | INT-第三方集成 | `integration.order_sync.view` | 接口级事件，以本附录为准 |
 | `integration.polling_check.record_failed` | failure | `recordIntegrationPollingCheck` | `POST` | `/api/v1/integration/polling-checks` | INT-第三方集成 | `integration.retry.manage` | 接口级事件，以本附录为准 |
 | `integration.polling_check.recorded` | success | `recordIntegrationPollingCheck` | `POST` | `/api/v1/integration/polling-checks` | INT-第三方集成 | `integration.retry.manage` | 接口级事件，以本附录为准 |
 | `integration.reconciliation_batch.create_failed` | failure | `createIntegrationReconciliationBatch` | `POST` | `/api/v1/integration/reconciliation/batches` | INT-第三方集成 | `integration.reconciliation.manage` | 接口级事件，以本附录为准 |
@@ -1870,8 +1872,8 @@
 | `integration.retry_task.created` | success | `createRetryTask` | `POST` | `/api/v1/integration/retry-tasks` | INT-第三方集成 | `integration.retry.manage` | 接口级事件，以本附录为准 |
 | `integration.retry_task.run_now` | success | `runRetryTaskNow` | `POST` | `/api/v1/integration/retry-tasks/{id}/run-now` | INT-第三方集成 | `integration.retry.manage` | 接口级事件，以本附录为准 |
 | `integration.retry_task.run_now_failed` | failure | `runRetryTaskNow` | `POST` | `/api/v1/integration/retry-tasks/{id}/run-now` | INT-第三方集成 | `integration.retry.manage` | 接口级事件，以本附录为准 |
-| `integration.retry_task.viewed` | success | `listIntegrationRetryTasks` | `GET` | `/api/v1/integration/retry-tasks` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
-| `integration.retry_task.viewed_failed` | failure | `listIntegrationRetryTasks` | `GET` | `/api/v1/integration/retry-tasks` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
+| `integration.retry_task.viewed` | success | `listIntegrationRetryTasks` | `GET` | `/api/v1/integration/retry-tasks` | INT-第三方集成 | `integration.retry.view` | 接口级事件，以本附录为准 |
+| `integration.retry_task.viewed_failed` | failure | `listIntegrationRetryTasks` | `GET` | `/api/v1/integration/retry-tasks` | INT-第三方集成 | `integration.retry.view` | 接口级事件，以本附录为准 |
 | `integration.robot_report_failed` | failure | `reportIntegrationRobotTaskEvent` | `POST` | `/api/v1/integration/robot/report` | INT-第三方集成 | `not_applicable` | 接口级事件，以本附录为准 |
 | `integration.robot_reported` | success | `reportIntegrationRobotTaskEvent` | `POST` | `/api/v1/integration/robot/report` | INT-第三方集成 | `not_applicable` | 接口级事件，以本附录为准 |
 | `integration.robot_task_event.viewed` | success | `listRobotTaskEvents` | `GET` | `/api/v1/integration/robot/task-events` | INT-第三方集成 | `integration.provider_adapter.view` | 接口级事件，以本附录为准 |
@@ -4196,15 +4198,15 @@
 | INT-第三方集成 | `createRetryTask` | `POST` | `/api/v1/integration/retry-tasks` | 创建重试任务 | `integration.retry.manage` | `integration.retry_task.created` / `integration.retry_task.create_failed` | web | operation 级补充 |
 | INT-第三方集成 | `listIntegrationChannelStoreMaps` | `GET` | `/api/v1/integration/channel-store-maps` | 查询渠道门店映射 | `integration.channel_store_map.view` | `integration.channel_store_map.viewed` / `integration.channel_store_map.view_failed` | web | operation 级补充 |
 | INT-第三方集成 | `listIntegrationChannelTicketTypeMaps` | `GET` | `/api/v1/integration/channel-ticket-type-maps` | 查询渠道票种映射 | `integration.channel_store_map.view` | `integration.channel_ticket_type_map.viewed` / `integration.channel_ticket_type_map.view_failed` | web | operation 级补充 |
-| INT-第三方集成 | `listIntegrationCompensationTasks` | `GET` | `/api/v1/integration/compensation-tasks` | 查询第三方集成补偿任务 | `integration.provider_adapter.view` | `integration.compensation_task.viewed` / `integration.compensation_task.viewed_failed` | web | operation 级补充 |
+| INT-第三方集成 | `listIntegrationCompensationTasks` | `GET` | `/api/v1/integration/compensation-tasks` | 查询第三方集成补偿任务 | `integration.compensation.view` | `integration.compensation_task.viewed` / `integration.compensation_task.viewed_failed` | web | operation 级补充 |
 | INT-第三方集成 | `listIntegrationDeviceEvents` | `GET` | `/api/v1/integration/devices/events` | 查询第三方集成设备事件 | `integration.provider_adapter.view` | `integration.device_event.viewed` / `integration.device_event.viewed_failed` | web | operation 级补充 |
 | INT-第三方集成 | `listIntegrationDevices` | `GET` | `/api/v1/integration/devices` | 查询第三方集成设备 | `integration.provider_adapter.view` | `integration.device.viewed` / `integration.device.viewed_failed` | web | operation 级补充 |
 | INT-第三方集成 | `listIntegrationOfflineSyncBatches` | `GET` | `/api/v1/integration/devices/offline-sync-batches` | 查询第三方集成离线批次 | `integration.provider_adapter.view` | `integration.offline_sync_batch.viewed` / `integration.offline_sync_batch.viewed_failed` | web | operation 级补充 |
-| INT-第三方集成 | `listIntegrationOrderSyncs` | `GET` | `/api/v1/integration/order-syncs` | 查询第三方集成订单syncs | `integration.provider_adapter.view` | `integration.order_sync.viewed` / `integration.order_sync.viewed_failed` | web | operation 级补充 |
+| INT-第三方集成 | `listIntegrationOrderSyncs` | `GET` | `/api/v1/integration/order-syncs` | 查询第三方集成订单syncs | `integration.order_sync.view` | `integration.order_sync.viewed` / `integration.order_sync.viewed_failed` | web | operation 级补充 |
 | INT-第三方集成 | `listIntegrationReconciliationBatches` | `GET` | `/api/v1/integration/reconciliation/batches` | 查询对账批次列表 | `integration.reconciliation.view` | `integration.reconciliation_batch.viewed` / `integration.reconciliation_batch.view_failed` | web | operation 级补充 |
 | INT-第三方集成 | `listIntegrationReconciliationDifferences` | `GET` | `/api/v1/integration/reconciliation/differences` | 查询对账差异列表 | `integration.reconciliation.view` | `integration.reconciliation_difference.viewed` / `integration.reconciliation_difference.view_failed` | web | operation 级补充 |
 | INT-第三方集成 | `listIntegrationRetailSkus` | `GET` | `/api/v1/integration/retail/skus` | 查询第三方集成零售SKU | `integration.provider_adapter.view` | `integration.retail_sku.viewed` / `integration.retail_sku.viewed_failed` | web | operation 级补充 |
-| INT-第三方集成 | `listIntegrationRetryTasks` | `GET` | `/api/v1/integration/retry-tasks` | 查询第三方集成retry任务 | `integration.provider_adapter.view` | `integration.retry_task.viewed` / `integration.retry_task.viewed_failed` | web | operation 级补充 |
+| INT-第三方集成 | `listIntegrationRetryTasks` | `GET` | `/api/v1/integration/retry-tasks` | 查询第三方集成retry任务 | `integration.retry.view` | `integration.retry_task.viewed` / `integration.retry_task.viewed_failed` | web | operation 级补充 |
 | INT-第三方集成 | `listIntegrationUnattributedOrderSyncs` | `GET` | `/api/v1/integration/order-syncs/unattributed` | 未归属商户的第三方回流订单 | `integration.order_sync.view` | `integration.order_sync.unattributed_viewed` / `integration.order_sync.unattributed_view_failed` | web | operation 级补充 |
 | INT-第三方集成 | `listIntegrationVideoAnchors` | `GET` | `/api/v1/integration/video-anchors` | 调阅视频点位时间锚点（敏感，写调阅审计） | `integration.video.view` | `integration.video_clip_viewed` / `integration.video_clip_view_failed` | web, mobile_admin | operation 级补充 |
 | INT-第三方集成 | `listIntegrationWecomRiskHits` | `GET` | `/api/v1/integration/wecom/risk-hits` | 查询企业微信风险命中 | `integration.provider_adapter.view` | `integration.wecom_risk_hit.viewed` / `integration.wecom_risk_hit.viewed_failed` | web | operation 级补充 |

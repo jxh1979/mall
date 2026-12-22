@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { PermissionButton, useCan } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -176,16 +176,22 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged, 
     && new Set(first.map((f) => f.merchantId.trim())).size === first.length;
 
   function saveDraft() {
-    void run(() => api.post(BASE, {
-      idempotencyKey: `stl-distribution-scheme-${Date.now()}`,
-      projectId: projectId.trim() || undefined,
-      tiers: rows.flatMap((r) => r.cells.map((c, i) => ({
-        participantCount: r.n, rankNo: i + 1, shareBps: bps(c.share), minBps: bps(c.min), maxBps: bps(c.max),
-      }))),
-      firstSegment: first.map((f) => (f.ruleType === "fixed"
-        ? { merchantId: f.merchantId.trim(), fixedAmountCent: Math.round(Number(f.amountYuan) * 100) }
-        : { merchantId: f.merchantId.trim(), perGuestCent: Math.round(Number(f.amountYuan) * 100) })),
-    }));
+    void run(async () => {
+      const id = await api.post<string>(BASE, {
+        idempotencyKey: `stl-distribution-scheme-${Date.now()}`,
+        projectId: projectId.trim() || undefined,
+        tiers: rows.flatMap((r) => r.cells.map((c, i) => ({
+          participantCount: r.n, rankNo: i + 1, shareBps: bps(c.share), minBps: bps(c.min), maxBps: bps(c.max),
+        }))),
+        firstSegment: first.map((f) => (f.ruleType === "fixed"
+          ? { merchantId: f.merchantId.trim(), fixedAmountCent: Math.round(Number(f.amountYuan) * 100) }
+          : { merchantId: f.merchantId.trim(), perGuestCent: Math.round(Number(f.amountYuan) * 100) })),
+      });
+      // 第十八批 FS 段第 600 条：最高权限本人提交、试算不过的照存为草案，接口仍返回成功，须当场说明没转正。
+      if (isMaster && (await api.get<Scheme>(BASE)).versions.some((v) => v.id === id && v.state === "draft")) {
+        setError("试算没通过，已存为草案；点「复核转正」可看原因。");
+      }
+    });
   }
 
   function saveNotice() {
@@ -210,7 +216,7 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged, 
       <div style={{ fontWeight: 600 }}>通票分账方案（参与家数档位表＋第一段名单）</div>
       <p className="admin-muted-action" style={{ fontSize: 12 }}>
         第一段：名单内的酒吧每份票按固定金额或固定单价先拿，不参与第二段；第二段：其余覆盖酒吧按本张票的第二段参与家数查对应一行，
-        按当期核销入场人数在本张票的参与者内部排名分配。未核销的酒吧对应金额从池中减除、单独列示。改动落草案，复核转正当日在受影响酒吧的商户专区逐家挂出通告（即送达，短信只是提醒），
+        按当期核销入场人数在本张票的参与者内部排名分配。未核销的酒吧对应金额从池中减除、单独列示。改动落草案（最高权限本人提交且试算通过的即转正），复核转正当日在受影响酒吧的商户专区逐家挂出通告（即送达，短信只是提醒），
         通告期满后生效；已售出的票按售出时生效的方案结算。
       </p>
       {missing.length > 0 ? (
@@ -309,7 +315,7 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged, 
         </div>
       ) : null}
 
-      <h4>编辑新版本（保存为草案）</h4>
+      <h4>编辑新版本</h4>
       <label>项目（留空 = 全平台）
         <input data-testid="distribution-scheme-project" value={projectId} onChange={(e) => setProjectId(e.target.value)} />
       </label>
@@ -360,12 +366,12 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged, 
         onClick={() => setFirst((prev) => [...prev, { merchantId: "", ruleType: "fixed", amountYuan: "" }])}>＋ 加一家</button>
       <div>
         <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="distribution-scheme-save"
-          disabled={busy || !canSave} onClick={saveDraft}>保存草案</PermissionButton>
+          disabled={busy || !canSave} onClick={saveDraft}>{isMaster ? "提交（试算通过即转正并通告）" : "保存草案"}</PermissionButton>
         {canSave ? null : <span className="admin-muted-action">每一家数行的比例合计须等于 100%，各名次须填下限与上限且下限 ≤ 比例 ≤ 上限；第一段每家填一次金额。</span>}
       </div>
 
       <h4>通告期（全平台）</h4>
-      <p className="admin-muted-action">改动落草案，在待复核草案里复核转正后按生效起始日期生效。</p>
+      <p className="admin-muted-action">改动落草案，在待复核草案里复核转正后按生效起始日期生效（最高权限本人提交的即转正）。</p>
       <div className="admin-form-row">
         <label>通告期<input data-testid="distribution-scheme-notice-value" type="number" min={1} value={notice.value}
           onChange={(e) => setNotice({ ...notice, value: e.target.value })} /></label>
@@ -380,7 +386,7 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged, 
         <label>生效起始日期<input data-testid="distribution-scheme-notice-effective-from" type="date" min={noticeMinDate} value={notice.effectiveFrom}
           onChange={(e) => setNotice({ ...notice, effectiveFrom: e.target.value })} /></label>
         <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="distribution-scheme-notice-save"
-          disabled={busy} onClick={saveNotice}>保存通告期草案</PermissionButton>
+          disabled={busy} onClick={saveNotice}>{isMaster ? "提交（最高权限本人提交即转正）" : "保存通告期草案"}</PermissionButton>
       </div>
       {error ? <div className="admin-inline-error" data-testid="distribution-scheme-error">{error}</div> : null}
     </div>

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -103,16 +103,17 @@ class PassIncentiveSubmitterProdTests {
         assertRefused(isolated(() -> submit(version, cityStaff, "k1")), version);
     }
 
-    /** ②③④ 娱乐平台公司的人、平台管理员（所属公司是城市项目公司也照旧）、最高权限本人提交，均 200 待审。 */
+    /** ②③④ 娱乐平台公司的人、平台管理员（所属公司是城市项目公司也照旧）提交均 200 待审；最高权限本人提交即批准（第 600 条）。 */
     @Test
     void platformCompanyStaffAdminAndMasterMaySubmit() throws Exception {
         String version = draft(platformStaff, 5000);
         RequestPostProcessor admin = web.staff("usr_a619_" + s, "platform_admin", cityCompany, null,
                 "settlement.config.view", "settlement.config.manage");
 
-        for (RequestPostProcessor who : List.of(platformStaff, admin, web.master())) {
+        for (RequestPostProcessor who : List.of(platformStaff, admin)) {
             assertThat(data(submit(version, who, "k" + (++seq))).path("status").asText()).isEqualTo("pending");
         }
+        assertThat(data(submit(version, web.master(), "k" + (++seq))).path("status").asText()).isEqualTo("approved");
         assertThat(applications(version)).isEqualTo(3);
     }
 

@@ -1,15 +1,17 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
+import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.finance.TurnoverRentRuleDrafted;
 import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
 import com.complex.platform.governance.review.SupervisorReviewEvaluateRequest;
 import com.complex.platform.governance.review.SupervisorReviewRepository;
@@ -53,6 +55,7 @@ import static com.complex.platform.common.Strings.requireText;
  * (BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」;第十八批裁决 71):最高权限本人起草或批准的可本人转正、下线。
  * <p>第十八批第 24 条:高价值判定阈值例外——ENUM:164「调整须最高权限审批并留痕」,提交即进统一审批的最高权限策略,批准才转正;
  * 394-R2:最高权限本人提交的提交即批准,不进最高权限复核单。
+ * <p>第十八批 FS 段第 600 条(BSM:576 同句;第十八批裁决 74「最高权限本人提交即生效」):最高权限本人提交的草案落库后同一事务即转正({@link #activateOwn})。
  */
 @Service
 public class SettlementConfigWriteService {
@@ -117,8 +120,28 @@ public class SettlementConfigWriteService {
         this.commissionNotices = commissionNotices;
     }
 
+    /** 第 600 条：提交人就是已登录的最高权限本人。先比编号——直调服务时没有登录人。 */
+    static boolean masterSelf(AuthorizationService auth, String actorId) {
+        return SessionIssuer.MASTER_USER_ID.equals(actorId) && auth.isMasterAuthority(auth.currentActor());
+    }
+
+    /** 第 600 条：最高权限本人提交的草案走同一条转正路径即转正；其余人照旧留草案等他人复核。 */
+    private void activateOwn(String configType, String landedId, String actorId) {
+        if (masterSelf(auth, actorId)) {
+            activateDraft(configType, landedId, actorId);
+        }
+    }
+
+    /** 第 600 条：最高权限本人提交的营业额抽成规则草案，在财务落草案的同一事务里转正。 */
+    @EventListener
+    @Transactional
+    public void turnoverRentRuleDrafted(TurnoverRentRuleDrafted event) {
+        activateOwn("turnover_rent_rule", event.ruleId(), auth.currentActor().id());
+    }
+
     // ================= §2 落草案(audit business_id 用仓储 RETURNING 的真实落地 id)=================
 
+    @Transactional
     public void saveDistributionMethod(DistributionMethodRequest request, String actorId) {
         DistributionMethodRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
@@ -146,8 +169,10 @@ public class SettlementConfigWriteService {
                 Map.of("project_scope", scopeKey, "method_type", method,
                         "special_approval_term", termValue + unitLabel + "（下限 " + termMin + unitLabel + "，上限 " + termMax + unitLabel + "）",
                         "effective_from", effectiveFrom.toString()));
+        activateOwn("distribution_method", landedId, actorId);
     }
 
+    @Transactional
     public void saveMerchantRate(MerchantRateRequest request, String actorId) {
         MerchantRateRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
@@ -174,6 +199,7 @@ public class SettlementConfigWriteService {
                         "rule_type", ruleType,
                         "per_guest_cent", perGuest == null ? "-" : String.valueOf(perGuest),
                         "fixed_amount_cent", fixed == null ? "-" : String.valueOf(fixed)));
+        activateOwn("merchant_rate", landedId, actorId);
     }
 
     @Transactional
@@ -210,7 +236,8 @@ public class SettlementConfigWriteService {
         String landedId = writeRepository.upsertComprehensiveServiceFeeDraft(draftId("csfc_d_", scopeKey, idem),
                 req.projectId(), req.merchantId(), ticketTypeId, feeBps, fixed, cap, effectiveFrom, actorId);
         // 第十八批 DP 段第 512 条 512-R1（2026-12-10 18DP 控制席判定第 1 点）：负池照拦；超池照存、照送审，明细随响应带回。
-        List<OverflowLine> poolOverflow = poolFloor.requireDraft(SingleRowConfig.COMPREHENSIVE_SERVICE_FEE, landedId, actorId);
+        // 第 600 条：最高权限本人提交即转正，在转正时试（负池照拦，超池直接生效并自动记批准）。
+        List<OverflowLine> poolOverflow = masterSelf(auth, actorId) ? List.of() : poolFloor.requireDraft(SingleRowConfig.COMPREHENSIVE_SERVICE_FEE, landedId, actorId);
         audit("settlement.config.comprehensive_service_fee_configs.updated",
                 "comprehensive_service_fee_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()),
@@ -220,9 +247,11 @@ public class SettlementConfigWriteService {
                         "fixed_amount_cent", fixed == null ? "-" : String.valueOf(fixed),
                         "monthly_cap_amount_cent", cap == null ? "-" : String.valueOf(cap),
                         "effective_from", effectiveFrom.toString()));
+        activateOwn("comprehensive_service_fee", landedId, actorId);
         return new PoolOverflowResult(landedId, poolOverflow);
     }
 
+    @Transactional
     public void saveComboDiscount(ComboDiscountRequest request, String actorId) {
         ComboDiscountRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
@@ -266,6 +295,7 @@ public class SettlementConfigWriteService {
                         "rounding_tolerance_min_cent", String.valueOf(toleranceMin),
                         "rounding_tolerance_max_cent", String.valueOf(toleranceMax), "rounding_allowed_endings", endings,
                         "effective_from", effectiveFrom.toString()));
+        activateOwn("combo_discount", landedId, actorId);
     }
 
     @Transactional
@@ -298,11 +328,13 @@ public class SettlementConfigWriteService {
         String landedId = writeRepository.upsertChannelFeeDraft(draftId("cfc_d_", scopeKey, idem),
                 req.projectId(), feeLayer, req.channel(), feeBps, fixed, effectiveFrom, actorId);
         // 第十八批 DP 段第 512 条 512-R1（2026-12-10 18DP 控制席判定第 1 点）：负池照拦；超池照存、照送审，明细随响应带回。
-        List<OverflowLine> poolOverflow = poolFloor.requireDraft(SingleRowConfig.CHANNEL_FEE, landedId, actorId);
+        // 第 600 条：最高权限本人提交即转正，在转正时试（负池照拦，超池直接生效并自动记批准）。
+        List<OverflowLine> poolOverflow = masterSelf(auth, actorId) ? List.of() : poolFloor.requireDraft(SingleRowConfig.CHANNEL_FEE, landedId, actorId);
         audit("settlement.config.channel_fee_configs.updated", "channel_fee_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()), "fee_layer", feeLayer,
                         "channel", channelScope(req.channel()), "fee_bps", String.valueOf(feeBps),
                         "fixed_amount_cent", fixed == null ? "-" : String.valueOf(fixed), "effective_from", effectiveFrom.toString()));
+        activateOwn("channel_fee", landedId, actorId);
         return new PoolOverflowResult(landedId, poolOverflow);
     }
 
@@ -316,6 +348,7 @@ public class SettlementConfigWriteService {
         audit("settlement.config.bar_commission_notice_periods.updated", "bar_commission_notice_periods", id, idem,
                 Map.of("merchant_id", bar, "notice_days", req.noticeDays().toString(), "min_days", req.minDays().toString(),
                         "max_days", req.maxDays().toString(), "effective_from", date.toString()));
+        activateOwn("commission_notice_period", id, actorId);
     }
 
     /**
@@ -339,6 +372,7 @@ public class SettlementConfigWriteService {
                 "bar_commission_rate_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()), "merchant_id", anyScope(req.merchantId()),
                         "role_type", roleType, "rate_bp", String.valueOf(rateBp), "effective_from", effectiveFrom.toString()));
+        activateOwn("commission_rate", landedId, actorId);
     }
 
     /**
@@ -381,7 +415,8 @@ public class SettlementConfigWriteService {
         String landedId = writeRepository.upsertPassGiftCostDraft(draftId("pgc_d_", scopeKey, idem),
                 req.projectId(), ticketTypeId, mode, amount, amountMin, amountMax, variance, effectiveFrom, actorId);
         // 第十八批 DP 段第 512 条 512-R1（2026-12-10 18DP 控制席判定第 1 点）：负池照拦；超池照存、照送审，明细随响应带回。
-        List<OverflowLine> poolOverflow = poolFloor.requireDraft(SingleRowConfig.PASS_GIFT_COST, landedId, actorId);
+        // 第 600 条：最高权限本人提交即转正，在转正时试（负池照拦，超池直接生效并自动记批准）。
+        List<OverflowLine> poolOverflow = masterSelf(auth, actorId) ? List.of() : poolFloor.requireDraft(SingleRowConfig.PASS_GIFT_COST, landedId, actorId);
         audit("settlement.config.pass_gift_cost_configs.updated", "pass_gift_cost_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()),
                         "ticket_type_scope", anyScope(ticketTypeId),
@@ -390,6 +425,7 @@ public class SettlementConfigWriteService {
                         "ticket_gift_amount_min_cent", amountMin == null ? "-" : String.valueOf(amountMin),
                         "ticket_gift_amount_max_cent", amountMax == null ? "-" : String.valueOf(amountMax),
                         "variance_handling", variance, "effective_from", effectiveFrom.toString()));
+        activateOwn("pass_gift_cost", landedId, actorId);
         return new PoolOverflowResult(landedId, poolOverflow);
     }
 
@@ -497,6 +533,7 @@ public class SettlementConfigWriteService {
         }
     }
 
+    @Transactional
     public void saveRankTiers(RankTiersRequest request, String actorId) {
         RankTiersRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
@@ -519,8 +556,12 @@ public class SettlementConfigWriteService {
         audit("settlement.config.ticket_distribution_rank_tiers.updated",
                 "ticket_distribution_rank_tiers", scopeKey, idem,
                 Map.of("project_scope", scopeKey, "tier_count", String.valueOf(rows.size())));
+        if (masterSelf(auth, actorId)) {
+            activateRankTiers(req.projectId(), actorId);
+        }
     }
 
+    @Transactional
     public void saveRevenueStreamAttribution(RevenueStreamAttributionRequest request, String actorId) {
         RevenueStreamAttributionRequest req = requireRequest(request);
         String idem = requireText(req.idempotencyKey(), "idempotency_key");
@@ -546,6 +587,7 @@ public class SettlementConfigWriteService {
                 Map.of("project_scope", defaultScope(req.projectId()), "revenue_stream", stream,
                         "beneficiary_kind", kind,
                         "management_entity_id", entityId == null ? "(归各商户自己)" : entityId));
+        activateOwn("revenue_stream_attribution", landedId, actorId);
     }
 
     // ================= 批10/E 内部结算 SKU 目录(V379/V380)=================

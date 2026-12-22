@@ -1,5 +1,5 @@
-// 文件版本：V0.01
-import { render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.02
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DistributionSchemePanel } from "./DistributionSchemePanel";
@@ -54,5 +54,49 @@ describe("DistributionSchemePanel 短期经营激励提交人（第 619 条）",
     await waitFor(() => expect(screen.queryByTestId("distribution-scheme-incentive-tdsv_e1")).not.toBeNull());
     expect(screen.getByTestId("distribution-scheme-incentive-tdsv_e1").hasAttribute("disabled")).toBe(false);
     expect(screen.getByTestId("distribution-scheme-incentive-tdsv_e1").getAttribute("title")).toBeNull();
+  });
+});
+
+// 第十八批 FS 段第 600 条（BSM:576 最高权限本人发起的不需要任何审批；规矩 37 名实一致）：本人提交试算通过即转正并逐家通告、收不回，按钮不能还写「草案」；
+// 试算不过的照存为草案、接口仍返回成功，须说明没转正。
+describe("DistributionSchemePanel 最高权限本人提交即转正（第 600 条）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const MASTER = { id: "usr_master_authority", username: "master-authority", accountType: "platform_admin" };
+  const texts = () => ["distribution-scheme-save", "distribution-scheme-notice-save"].map((id) => screen.getByTestId(id).textContent);
+
+  it("两个提交按钮：最高权限写明提交即转正，其他人仍是保存草案", async () => {
+    stubScheme(scheme(true));
+    const view = render(<DistributionSchemePanel api={new AdminApi("test-token")} effectivePermissions={MANAGE_PERMS} user={MASTER} />);
+    await waitFor(() => expect(texts()).toEqual(["提交（试算通过即转正并通告）", "提交（最高权限本人提交即转正）"]));
+
+    view.rerender(<DistributionSchemePanel api={new AdminApi("test-token")} effectivePermissions={MANAGE_PERMS}
+      user={{ id: "u2", username: "finance", accountType: "staff" }} />);
+    expect(texts()).toEqual(["保存草案", "保存通告期草案"]);
+  });
+
+  it.each([
+    ["draft", "试算没通过，已存为草案；点「复核转正」可看原因。"],
+    ["pending", null],
+  ])("最高权限提交后新版本是 %s：提示为 %s", async (state, message) => {
+    const ok = (data: unknown) => new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }),
+      { status: 200, headers: { "content-type": "application/json" } });
+    const base = scheme(true);
+    const before = { ...base, versions: [{ ...base.versions[0], project_id: null }] };
+    const after = { ...before, versions: [...before.versions, { ...before.versions[0], id: "tdsv_new", status: state, state }] };
+    let posted = false;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((_input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() !== "POST") return Promise.resolve(ok(posted ? after : before));
+      posted = true;
+      return Promise.resolve(ok("tdsv_new"));
+    }));
+    render(<DistributionSchemePanel api={new AdminApi("test-token")} effectivePermissions={MANAGE_PERMS} user={MASTER} />);
+    await waitFor(() => expect((screen.getByTestId("distribution-scheme-save") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("distribution-scheme-save"));
+
+    await waitFor(() => expect(screen.queryByTestId("distribution-scheme-version-tdsv_new")).not.toBeNull());
+    await waitFor(() => expect((screen.getByTestId("distribution-scheme-save") as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByTestId("distribution-scheme-error")?.textContent ?? null).toBe(message);
   });
 });

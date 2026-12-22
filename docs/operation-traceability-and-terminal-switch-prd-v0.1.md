@@ -1,4 +1,4 @@
-# 全链路操作留痕与终端开关 PRD V0.25
+# 全链路操作留痕与终端开关 PRD V0.26
 
 > **口径修订（2026-08-06 R10）：票务「核销预检」两步流已废止**——ENUM「核销记录状态」条 明确核销记录状态**共六态**（成功／拒绝（规则不允许）／失败（设备或网络原因）／已冲正／待复核／异常）、「**不设「预检通过」态**」，且「**检票环节内部为一次动作：扫码即核销，不设先预检、后确认的两次操作**」（DEC-R6-08 / 第三轮用户裁决 UD-11）。本文原有的 `preview_passed` 状态、`verification.previewed` 事件、`/verifications/preview` 预检端点与「预检 → 确认」两步核销流程**一律废止**，废止处就地标注；已实现的端点、事件与取值待代码轮下线，期间不得新增调用、不得新写入。**限定**：本条只针对票务核销域的预检；酒吧年龄/人脸核验预检、运行配置预检、分红预检等其他域的「预检」不受影响。
 
@@ -31,7 +31,7 @@
 >   - **（2026-07-20 补 · enforce 前置全套已做完）**：①web enforce 拒 Bearer 自报 web（合法后台 Cookie 会话，无客户端依赖可先翻）+ app enforce 拒 app 写（app 资金要客人侧证明属业务口径，待用户定）；②kiosk/tablet 设备级签名公钥 `terminal_device_signing_keys`（V325）+ 登记端点 `POST /devices/{id}/signing-key`，kiosk 自助端点豁免；③nonce 落库 `terminal_device_nonces`（V325）防重放；④body SHA-256 纳入签名量（`DeviceCredentialBodyCachingFilter` 仅包裹设备绑定型+写+带签名请求）；⑤deviceId↔密钥归属交叉校验。**服务端 ready-to-enforce；真正翻 enforce 仍依赖客户端实现签名+登记密钥（客户端侧，本 PR 不含）**，默认保持 grace。
 > - **✅ opt-in 已落地（2026-10-26 第十八批第 6 条，V554；业务口径 2026-08-04 第三轮用户裁决 UD-02 / DEC-R6-07，见 §5.7）**：`TerminalSwitchGuard` 七层查不到任何显式行即拒绝（403 `TERMINAL_DISABLED`，`terminal.access_rejected` 留痕 `reason=not_configured`，与读取异常的兜底关闭 `switch_fetch_failed` 分开）；短信总开关、域开关、事件开关缺行一律不发（不可关闭的 `MANDATORY_EVENTS` 发送不看开关，不变）；MDM 自有侧 `managed_work_devices`、一体机售票设备开关、渠道售票状态 `integration.ticket_channel.sync` 缺行一律按关。同批 V554 给全部 `@GuardedAction` 在用能力（113 个，含常量引用）与已接触发点的 13 个短信域/事件补跨端（`'*'`）全局 `enabled=TRUE` 显式行，另补一条跨端 `'*'` 的 `terminal.enabled` 全局开启行，供没有终端上下文、按 `'*'` 求值的后台调用（如线上支付结果定时补结确认停车缴费时按所属综合体判总开关）——十一端各有专端行，同层专端行优先于通配行，不改变任何一端的开关；给前端菜单闸的已关闭开关行（`GET /api/v1/terminals/capability-switches/effective` 与客人端 `GET /api/v1/customer/terminal-switches/effective`）按同一口径，本端在同一（能力, 层, 范围）上有专端行时不回 `'*'` 关闭行，前端隐藏与后端拒绝一致；已有显式行的（受控/预留能力的 FALSE 行、十一端专端 `terminal.enabled` 总开关、V198/V199 模块行、已有 `sms.notify.*` 行）不动；种子完整性由 `CapabilitySwitchOptInJdbcIntegrationTests` 逐个核对。**纪律改为**：新增能力有意默认开的，必须同批 seed `enabled=TRUE`；不 seed 即关。以下为改造前的现状留档，不构成业务规则。
 >   - **✅ 2026-07-04 据实核对现状（ssh 核对迁移 seed）**：终端总开关 `terminal.enabled`（V197，10 端）与 Web 后台/商户专区模块开关（V198/V199）**按设计 seed=TRUE**——它们是**已发布、有意默认开**的可控能力（关闭=停用某端/模块，属运营动作，非「未受控放行」）。**全部受控/预留能力均已配套显式 `enabled=FALSE` 兜底行**：`payment.gateway.enabled`(V093)、`face.verification.enabled`(V146)、`terminal.camera_scan.enabled`/`customer.native_client.enabled`(V097)、`staff.device_keystore.enabled`/`terminal.tablet.enabled`(V098)、`wecom.ai_qc.enabled`(V096)、`integration.*.sync`(V071)、`managed_work_devices`(V088)、`sms_notification` 总开关(V177，域级子开关按 AND 语义)。**结论：不存在「受控能力无 seed 行→默认放行」的存量定时炸弹**；opt-out 仅对上述有意默认开的总/模块开关成立。**强制纪律照旧**：新增任一受控能力必须同批 seed FALSE + 对存量做一次回溯核对，评审/门禁核对「新增受控能力是否配套 FALSE seed」。
-> - **已收口——现行事件名统一（2026-08-11 / OPS-016）**：本 finding 只收口准入与异常责任链，不宣称穷举全仓全域事件。准入现行事件名为 `admission.blocked`、`admission.released`、`admission.warned`、`admission.escalated`、`admission.eval_failed_closed`、`admission.space_unresolved_closed`；异常责任链现行事件名为 `exception.reported`、`exception.claimed`、`exception.transferred`、`exception.escalated`、`exception.resolved`、`exception.dismissed`。§4.1、§4.1.6 与 §8 不再保留活动字典双轨；此前四个冲突旧名只允许存在于明确标注的历史说明和变更日志。`admission.review` 是权限码，不是事件名；已废止的 `admission.eval_skipped` 不得恢复。**已收口（2026-07-04）**：销售归属/服务责任事件名 `order.acquired`/`order.sales_attributed` 代码零命中、无替代发布，本轮已裁定改为**记录型留痕**（`service_responsibility_records.sales_staff_id`，`TraceabilityService.recordResponsibility`），§4.1 两事件已作废、不再作为待接线占位。三层过程留痕(business_process_instances/step_records，V059 建表但未全面接线)见 `evidence-risk-layer-spec-v0.2.md`。
+> - **已收口——现行事件名统一（2026-08-11 / OPS-016）**：本 finding 只收口准入与异常责任链，不宣称穷举全仓全域事件。准入现行事件名为 `admission.blocked`、`admission.released`、`admission.warned`、`admission.escalated`、`admission.eval_failed_closed`、`admission.space_unresolved_closed`、`admission.scope_rejected`（第十八批 FS 段第 677 条新增）；异常责任链现行事件名为 `exception.reported`、`exception.claimed`、`exception.transferred`、`exception.escalated`、`exception.resolved`、`exception.dismissed`。§4.1、§4.1.6 与 §8 不再保留活动字典双轨；此前四个冲突旧名只允许存在于明确标注的历史说明和变更日志。`admission.review` 是权限码，不是事件名；已废止的 `admission.eval_skipped` 不得恢复。**已收口（2026-07-04）**：销售归属/服务责任事件名 `order.acquired`/`order.sales_attributed` 代码零命中、无替代发布，本轮已裁定改为**记录型留痕**（`service_responsibility_records.sales_staff_id`，`TraceabilityService.recordResponsibility`），§4.1 两事件已作废、不再作为待接线占位。三层过程留痕(business_process_instances/step_records，V059 建表但未全面接线)见 `evidence-risk-layer-spec-v0.2.md`。
 > - **候选验收口径（已正式）**：关闭某端/模块后调用其业务接口被后端拒绝并写 `terminal.access_rejected`，前端隐藏仅作辅助。
 
 > 2026-07-04 逻辑一致性修订：①销售归属留痕由「事件型」改为「记录型」口径——经核对代码 `order.acquired`/`order.sales_attributed` 两事件零命中且无替代发布，销售归属实际以 `service_responsibility_records.sales_staff_id`（`TraceabilityService.recordResponsibility`）记录型留痕承载，PRD 同步作废这两个事件名（§4.1）。②R7 opt-out 据实写现状：终端总开关（V197）与 Web/商户模块（V198/V199）按设计 seed=TRUE（已发布可控能力有意默认开），全部受控/预留能力（支付网关/人脸/摄像头扫码/原生客户端/平板/设备Keystore/企微AI质检/第三方同步/受管设备/短信总开关）均已显式 seed=FALSE，不存在「受控能力无 seed 行默认放行」的定时炸弹；新增受控能力强制同批 seed FALSE + 存量回溯。③补 §1A「业务系×留痕动作」矩阵。
@@ -81,7 +81,7 @@
 | 会员 | 积分获取/扣减/兑换/到期 | `points.earned`/`deducted`/`redeemed`/`expired` | ✅ |
 | 合规 | 同意采集/撤回、个人信息销毁/匿名化 | `consent.recorded`/`withdrawn`、`personal_data.purged`/`anonymized` | ✅ |
 | 合规 | 场所超容 | `venue.over_capacity` | ✅ |
-| 治理/准入 | 准入卡住/放行/升级 | `admission.blocked`/`admission.released`/`admission.escalated` | ✅ |
+| 治理/准入 | 准入卡住/放行/升级/别家商户对象拒绝 | `admission.blocked`/`admission.released`/`admission.escalated`/`admission.scope_rejected` | ✅ |
 | 异常责任链 | 上报/接单/转交/升级/关闭/驳回 | `exception.reported`/`claimed`/`transferred`/`escalated`/`resolved`/`dismissed` (V103) | ✅ |
 | 企微 | 会话入库/违规命中/复核/同步批次 | `wecom.message_received`/`wecom.risk.hit_detected`/`hit_reviewed`/`wecom.conversation_synced` | ✅ |
 | 第三方 | 订单同步/券核销/对账差异/渠道对账 | `catering.order_synced`/`retail.order_synced`/`voucher.verified_synced`/`reconciliation.diff_found`/`integration.channel_reconciliation.*` | ✅ |
@@ -294,6 +294,7 @@ flowchart TD
 | `admission.escalated` | 准入复核驳回后升级；由 `SupervisorReviewService` 发布。 |
 | `admission.eval_failed_closed` | 准入触发条件求值异常时按 fail-closed 进入复核；由 `AdmissionGuard` 发布。 |
 | `admission.space_unresolved_closed` | `over_space` 策略无法解析目标空间时按 fail-closed 进入复核；由 `AdmissionGuard` 发布。 |
+| `admission.scope_rejected` | 受控动作的对象归其他商户，准入前直接拒绝、不送审；失败事件，错误码 `CROSS_MERCHANT_FORBIDDEN`，由 `AdmissionGuard` 发布。 |
 | `exception.reported` | 异常被发现或上报（代码命中：`RiskAlertService.report`，V103 统一异常责任链） |
 | `exception.claimed` | 异常第一处理人认领接单（`RiskAlertService.claim`，V103）。 |
 | `exception.transferred` | 异常转交（`文档goalP1(2026-06-20)` 新增；代码真实事件名 `exception.transferred`，`RiskAlertService.transfer`，V103） |
@@ -439,6 +440,7 @@ flowchart TD
 | `admission.escalated` | governance | 准入复核驳回后升级。来源 `SupervisorReviewService` |
 | `admission.eval_failed_closed` | governance | 准入触发条件求值异常时按 fail-closed 进入复核。来源 `AdmissionGuard` |
 | `admission.space_unresolved_closed` | governance | `over_space` 策略无法解析目标空间时按 fail-closed 进入复核。来源 `AdmissionGuard` |
+| `admission.scope_rejected` | governance | 受控动作的对象归其他商户，准入前直接拒绝、不送审（失败事件，`CROSS_MERCHANT_FORBIDDEN`）。来源 `AdmissionGuard` |
 | `exception.reported` | risk | 统一异常上报（V103 责任链：risk_alerts/risk_alert_actions）。`RiskAlertService.report` |
 | `exception.claimed` | risk | 异常认领接单。`RiskAlertService.claim` |
 | `exception.transferred` | risk | 异常转交。`RiskAlertService.transfer` |
@@ -876,6 +878,7 @@ flowchart TD
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-22 | 增 | 版本、顶部收口、§1A、§4.1、§4.1.6 | V0.26：第十八批 FS 段第 677 条——准入事件补 `admission.scope_rejected`（对象归其他商户，准入前拒绝、不送审），现行 `admission.*` 由六个变七个 | PGM:528；待开发清单第 677 条 |
 | 2026-12-22 | 改 | 版本、§2.2、§4.2 | V0.25：第十八批 EQ 段——第 541 条：操作留痕查询按页取并带总条数，后台操作日志视图每页 50 条、写明共几条，翻页沿用上次查询的条件；第 542 条：操作人写「姓名（账号）」；第 544 条：业务对象写名字、原编号括在后面，页面与导出（含可编辑版重取）同一写法，客人类对象、券码与内部结算价除外；第 547 条：商户准入审批流水页的按钮叫「登记导出留痕」，事件名改「准入审计导出已登记」；迁移 V952 只给留痕表加发生时间索引，操作数不变 | PGM:272；PGM:682；PGM:686；已-15；第十八批裁决 98④、100；待开发清单第 541、542、544、547 条 |
 | 2026-12-22 | 改 | 版本、§2、§6.3 | V0.24：终端由十类改为十一类，补独立经销商 Web 门户 | PGM「受控的十一类终端」；待开发清单第 787 条 |
 | 2026-12-09 | 改 | 版本、§4.2 | V0.23：第十八批 DM 段第 616 条——操作留痕导出（含可编辑版重取）的发生时间、业务编号、请求编号照原样一句补：其中的手机号、证件号与卡号形态支付账号同其余各格一样在生成前经 `ExportFileService.mask` 自动打码，最高权限本人导出除外（详见平台治理 PRD §15A.1）；无迁移、操作数不变 | PGM:686；改-10；待开发清单第 616 条 |

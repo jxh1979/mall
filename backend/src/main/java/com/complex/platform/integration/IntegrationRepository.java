@@ -1,7 +1,8 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
+import com.complex.platform.evidence.AuditEventService.ReadScope;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,11 +42,17 @@ public interface IntegrationRepository {
 
     AdapterTestRecord saveAdapterTest(AdapterTestRecord test);
 
-    List<IntegrationLedgerRecord> listLedger(String ledgerType);
+    List<IntegrationLedgerRecord> listLedger(String ledgerType, ReadScope scope);
 
     IntegrationOrderSyncRecord saveOrderSync(IntegrationOrderSyncRecord record);
 
-    List<IntegrationOrderSyncRecord> listOrderSyncs();
+    /** 不收范围，自动对账取数用（reconcileChannel）。 */
+    default List<IntegrationOrderSyncRecord> listOrderSyncs() {
+        return listOrderSyncs(new ReadScope(null, null));
+    }
+
+    /** 第 685 条：带 ReadScope 的各清单只取读取人可触及的（{@link IntegrationReadScopeSql}）。 */
+    List<IntegrationOrderSyncRecord> listOrderSyncs(ReadScope scope);
 
     Optional<IntegrationOrderSyncRecord> findOrderSyncByProviderAndExternalId(
             String providerCode,
@@ -89,31 +96,31 @@ public interface IntegrationRepository {
     /** 批6 核销回传：按本地票订单 id 反查回流行（payload.local_ticket_order_id，仅渠道单命中）。 */
     Optional<IntegrationOrderSyncRecord> findTicketOrderSyncByLocalOrderId(String localTicketOrderId);
 
-    List<IntegrationOrderSyncRecord> listUnattributedOrderSyncs();
+    List<IntegrationOrderSyncRecord> listUnattributedOrderSyncs(ReadScope scope);
 
     IntegrationTaskRecord saveRetryTask(IntegrationTaskRecord record);
 
     Optional<IntegrationTaskRecord> findRetryTaskById(String id);
 
-    List<IntegrationTaskRecord> listRetryTasks();
+    List<IntegrationTaskRecord> listRetryTasks(ReadScope scope);
 
     IntegrationTaskRecord saveCompensationTask(IntegrationTaskRecord record);
 
     Optional<IntegrationTaskRecord> findCompensationTaskById(String id);
 
-    List<IntegrationTaskRecord> listCompensationTasks();
+    List<IntegrationTaskRecord> listCompensationTasks(ReadScope scope);
 
     ReconciliationBatchRecord saveReconciliationBatch(ReconciliationBatchRecord record);
 
     Optional<ReconciliationBatchRecord> findReconciliationBatchById(String id);
 
-    List<ReconciliationBatchRecord> listReconciliationBatches();
+    List<ReconciliationBatchRecord> listReconciliationBatches(ReadScope scope);
 
     ReconciliationDifferenceRecord saveReconciliationDifference(ReconciliationDifferenceRecord record);
 
     Optional<ReconciliationDifferenceRecord> findReconciliationDifferenceById(String id);
 
-    List<ReconciliationDifferenceRecord> listReconciliationDifferences();
+    List<ReconciliationDifferenceRecord> listReconciliationDifferences(ReadScope scope);
 
     /**
      * P0-E 第三方侧系统取数：按 (provider_code, business_type, external_business_id) 聚合回流实收金额（分）。
@@ -135,7 +142,7 @@ public interface IntegrationRepository {
 
     VideoAnchorRecord saveVideoAnchor(VideoAnchorRecord record);
 
-    List<VideoAnchorRecord> listVideoAnchors();
+    List<VideoAnchorRecord> listVideoAnchors(ReadScope scope);
 
     void saveVideoAccessAudit(String id, String anchorId, String viewerUserId, String approvalRef, java.time.Instant viewedAt);
 

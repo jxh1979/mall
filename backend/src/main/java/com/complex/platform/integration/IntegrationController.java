@@ -1,11 +1,12 @@
 package com.complex.platform.integration;
-// 文件版本：V0.02
+// 文件版本：V0.03
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
+import com.complex.platform.evidence.AuditEventService.ReadScope;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -48,7 +49,7 @@ public class IntegrationController {
     @GetMapping("/compensation-tasks")
     public ApiResponse<PageResponse<IntegrationTaskRecord>> listCompensationTasks() {
         authorizationService.requirePermission(COMPENSATION_VIEW_PERMISSION);
-        return ApiResponse.ok(service.listCompensationTasks());
+        return ApiResponse.ok(service.listCompensationTasks(ReadScope.of(authorizationService, COMPENSATION_VIEW_PERMISSION)));
     }
 
     @PostMapping("/compensation-tasks")
@@ -87,7 +88,7 @@ public class IntegrationController {
     @GetMapping("/order-syncs")
     public ApiResponse<PageResponse<IntegrationOrderSyncRecord>> listOrderSyncs() {
         authorizationService.requirePermission(ORDER_SYNC_VIEW_PERMISSION);
-        return ApiResponse.ok(service.listOrderSyncs());
+        return ApiResponse.ok(service.listOrderSyncs(ReadScope.of(authorizationService, ORDER_SYNC_VIEW_PERMISSION)));
     }
 
     @PostMapping("/order-syncs")
@@ -100,7 +101,7 @@ public class IntegrationController {
     @GetMapping("/order-syncs/unattributed")
     public ApiResponse<PageResponse<IntegrationOrderSyncRecord>> listUnattributedOrderSyncs() {
         authorizationService.requirePermission(ORDER_SYNC_VIEW_PERMISSION);
-        return ApiResponse.ok(service.listUnattributedOrderSyncs());
+        return ApiResponse.ok(service.listUnattributedOrderSyncs(ReadScope.of(authorizationService, ORDER_SYNC_VIEW_PERMISSION)));
     }
 
     @GetMapping("/channel-store-maps")
@@ -217,7 +218,7 @@ public class IntegrationController {
     @GetMapping("/retry-tasks")
     public ApiResponse<PageResponse<IntegrationTaskRecord>> listRetryTasks() {
         authorizationService.requirePermission(RETRY_VIEW_PERMISSION);
-        return ApiResponse.ok(service.listRetryTasks());
+        return ApiResponse.ok(service.listRetryTasks(ReadScope.of(authorizationService, RETRY_VIEW_PERMISSION)));
     }
 
     @PostMapping("/retry-tasks")
@@ -240,7 +241,7 @@ public class IntegrationController {
     @GetMapping("/reconciliation/batches")
     public ApiResponse<PageResponse<ReconciliationBatchRecord>> listReconciliationBatches() {
         authorizationService.requirePermission(RECONCILIATION_VIEW_PERMISSION);
-        return ApiResponse.ok(service.listReconciliationBatches());
+        return ApiResponse.ok(service.listReconciliationBatches(ReadScope.of(authorizationService, RECONCILIATION_VIEW_PERMISSION)));
     }
 
     @PostMapping("/reconciliation/batches")
@@ -253,7 +254,7 @@ public class IntegrationController {
     @GetMapping("/reconciliation/differences")
     public ApiResponse<PageResponse<ReconciliationDifferenceRecord>> listReconciliationDifferences() {
         authorizationService.requirePermission(RECONCILIATION_VIEW_PERMISSION);
-        return ApiResponse.ok(service.listReconciliationDifferences());
+        return ApiResponse.ok(service.listReconciliationDifferences(ReadScope.of(authorizationService, RECONCILIATION_VIEW_PERMISSION)));
     }
 
     /**
@@ -317,7 +318,7 @@ public class IntegrationController {
     ) {
         authorizationService.requirePermission(VIDEO_VIEW_PERMISSION);
         String viewerUserId = authorizationService.currentActor().id();
-        return ApiResponse.ok(service.listVideoAnchors(viewerUserId, approvalRef));
+        return ApiResponse.ok(service.listVideoAnchors(viewerUserId, approvalRef, ReadScope.of(authorizationService, VIDEO_VIEW_PERMISSION)));
     }
 
     @GetMapping("/robot/task-events")
@@ -362,6 +363,6 @@ public class IntegrationController {
 
     private ApiResponse<PageResponse<IntegrationLedgerRecord>> listLedger(String ledgerType, String successEvent, String failureEvent) {
         authorizationService.requirePermission(VIEW_PERMISSION);
-        return ApiResponse.ok(service.listLedger(ledgerType, successEvent, failureEvent));
+        return ApiResponse.ok(service.listLedger(ledgerType, successEvent, failureEvent, ReadScope.of(authorizationService, VIEW_PERMISSION)));
     }
 }

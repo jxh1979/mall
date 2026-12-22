@@ -4,6 +4,7 @@ import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
+import com.complex.platform.evidence.AuditEventService.ReadScope;
 import com.complex.platform.terminal.dto.MdmAppWhitelistRequest;
 import com.complex.platform.terminal.dto.MdmDeviceEnrollRequest;
 import com.complex.platform.terminal.dto.MdmPolicyViolationRequest;
@@ -120,6 +121,6 @@ public class MdmController {
             @RequestParam(value = "device_id", required = false) String deviceId
     ) {
         authorizationService.requirePermission("mdm.violation.view");
-        return ApiResponse.ok(service.listViolations(deviceId));
+        return ApiResponse.ok(service.listViolations(deviceId, ReadScope.of(authorizationService, "mdm.violation.view")));
     }
 }

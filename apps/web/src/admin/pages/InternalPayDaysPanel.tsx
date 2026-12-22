@@ -1,4 +1,4 @@
-// 文件版本：V0.10
+// 文件版本：V0.11
 import React from "react";
 import { PermissionButton } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -130,7 +130,7 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
       <p className="admin-muted-action">
         普通内部结算应付按「月结定格 → 账单出账 → 异议期届满 → 付账日」顺序付款：财务可随时调整各钱路指定的付账日。新规则只用于生效后新挂的账，已挂账的未付款项逐笔调整。
         付款到期日须晚于实际出账日。通票分账、赠饮与扣回同日出账，每店每月合发一条通知，各自的付账日可分别指定。
-        指定日不满足顺序的顺延至本账期下一个满足的付账日，本账期均不满足的顺延至下一账期第一个满足的付账日。规则提交后须由另一名财务审批。
+        指定日不满足顺序的顺延至本账期下一个满足的付账日，本账期均不满足的顺延至下一账期第一个满足的付账日。规则提交后须由另一名财务审批（最高权限本人提交的即批准）。
       </p>
       <div className="admin-table-scroll">
         <table className="admin-table" data-testid="internal-pay-day-rules">
@@ -182,7 +182,7 @@ export function InternalPayDaysPanel({ api, effectivePermissions, onChanged }:
         <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid="internal-pay-day-submit" disabled={busy} onClick={submitRule}>提交审批</PermissionButton>
       </div>
       <h4>非积分商户账单异议期（按项目）</h4>
-      <p className="admin-muted-action">改动落草案，在待复核草案里复核转正后按生效起始日期生效。</p>
+      <p className="admin-muted-action">改动落草案，在待复核草案里复核转正后按生效起始日期生效（最高权限本人提交的即转正）。</p>
       <div className="admin-form-row" data-testid="internal-pay-day-objection-form">
         <label>项目<input data-testid="internal-pay-day-objection-project" value={policy.projectId} onChange={(e) => setPolicy({ ...policy, projectId: e.target.value })} placeholder="项目账号可留空＝本项目" /></label>
         <label>工作日数<input data-testid="internal-pay-day-objection-days" type="number" min={0} value={policy.workingDays} onChange={(e) => setPolicy({ ...policy, workingDays: e.target.value })} /></label>

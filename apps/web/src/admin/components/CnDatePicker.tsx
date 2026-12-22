@@ -26,6 +26,8 @@ type Props = {
    * 刻意不在组件内读环境时钟（禁用 Date.now()/无参 new Date()，保证可测/确定）。
    */
   today?: string;
+  /** 日模式最早可选日（YYYY-MM-DD），更早的日子灰显不可点。 */
+  min?: string;
 };
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
@@ -69,6 +71,7 @@ export function CnDatePicker({
   disabled,
   placeholder,
   today,
+  min,
   ...rest
 }: Props) {
   const testId = rest["data-testid"];
@@ -252,6 +255,7 @@ export function CnDatePicker({
                       type="button"
                       className={`cn-date-cell${isSel ? " is-selected" : ""}${isToday ? " is-today" : ""}`}
                       aria-pressed={isSel}
+                      disabled={min !== undefined && `${view.year}-${pad(view.month)}-${pad(day)}` < min}
                       onClick={() => pickDay(day)}
                     >
                       {day}

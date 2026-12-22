@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -513,7 +513,7 @@ class SettlementConfigWriteJdbcIntegrationTests {
         var saved = operatingParamsService.upsertRevenueAttributionRule(
                 new RevenueAttributionRuleRequest("k1", "ignored", "default", null, "ticket",
                         "gross", 10000, "net_deduct", "active", true),
-                DRAFTER);
+                DRAFTER, false);
         String rowId = saved.id();
         // 草案态:读侧(is_draft=FALSE)仍取种子生效口径(不被草案影响,保值)。
         assertThat(analyticsRepository.findDefaultAttributionRule("ticket").isDraft()).isFalse();

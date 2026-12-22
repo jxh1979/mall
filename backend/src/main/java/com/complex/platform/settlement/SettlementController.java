@@ -1,5 +1,6 @@
 package com.complex.platform.settlement;
 
+import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
@@ -65,11 +66,14 @@ public class SettlementController {
     /**
      * 第十八批 AI 段 237-R2（BSM:1754「通票结算审阅财务侧设置独立审阅台账，按项目、经营域、责任主体和实际提供方列明……」）：某张月度结算单的审阅明细。
      * 只读；权限同结算流水审阅，另限平台范围（列各家分得金额，ENUM:52「仅其他酒吧分得的具体金额不对其开放」）。单不存在 404 SETTLEMENT_BILL_NOT_FOUND。
+     * 第十八批 FS 段第 579 条（PGM:682；2026-12-01 判-3「划了哪些就给哪些」）：划了时段的外审放行，时段由 requireBill 按账期核；没划时段的外包与商户账号照旧 403。
      */
     @GetMapping("/bills/{id}/review")
     public ApiResponse<SettlementQueryService.BillReview> billReview(@PathVariable("id") String billId) {
         authorizationService.requirePermission("finance.settlement.view");
-        authorizationService.requirePlatformScope();
+        if (AuditDataWindow.current().isEmpty() || authorizationService.currentMerchantIdQuietly().isPresent()) {
+            authorizationService.requirePlatformScope();
+        }
         // 458-R1（PGM:744「后端接口必须独立校验」）：结算单所属综合体不在可触及范围（平台单则其出单那刻已启用的综合体不全在范围内，458-R3）的 403 CROSS_PROJECT_FORBIDDEN。
         projectScope.requireBill(billId, projectScope.readProjects("finance.settlement.view"));
         return ApiResponse.ok(service.billReview(billId));

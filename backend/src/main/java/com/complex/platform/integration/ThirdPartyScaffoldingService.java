@@ -7,6 +7,7 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotentReplayContext;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.evidence.AuditEventService.ReadScope;
 import com.complex.platform.gate.TerminalSwitchGuard;
 import java.time.Clock;
 import java.time.Instant;
@@ -243,7 +244,7 @@ final class ThirdPartyScaffoldingService {
         return record;
     }
 
-    PageResponse<VideoAnchorRecord> listVideoAnchors(String viewerUserId, String approvalRef) {
+    PageResponse<VideoAnchorRecord> listVideoAnchors(String viewerUserId, String approvalRef, ReadScope scope) {
         try {
             // 2.2：视频调阅强制复核——approval_ref 必填，且须对应 approved 主管审批、查看人/对象匹配、未过期，否则 403+失败审计。
             if (approvalRef == null || approvalRef.isBlank()) {
@@ -262,7 +263,7 @@ final class ThirdPartyScaffoldingService {
             if (approval.validUntil() != null && clock.instant().isAfter(approval.validUntil())) {
                 throw ApiException.forbidden("VIDEO_ACCESS_APPROVAL_EXPIRED", "视频查看审批已过期");
             }
-            List<VideoAnchorRecord> all = repository.listVideoAnchors();
+            List<VideoAnchorRecord> all = repository.listVideoAnchors(scope);
             // 对象匹配：审批限定点位则只返回该点位锚点（NULL=全部点位）。
             List<VideoAnchorRecord> items = approval.pointId() == null ? all
                     : all.stream().filter(a -> approval.pointId().equals(a.pointId())).toList();

@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -20,7 +20,6 @@ function deadline(actionType: string, money: boolean) {
 
 const DEADLINES = [
   deadline("access.role_viewable_projects.reduce", false),
-  deadline("amusement.manual_override", false),
   deadline("bar.bill.unpaid_close", true),
   deadline("bar.bill_waiver", true),
   deadline("bill_waiver", true),
@@ -100,7 +99,6 @@ describe("SupervisorReviewPage 第十八批 AD 段 204-R2：审批时限区块",
     expect(cells("contract.new")).toEqual(["新建合同", "否", "3", "3", "1", "30", "修改"]);
     expect(cells("bar.bill.unpaid_close").slice(0, 3)).toEqual(["包厢关台未付清确认", "是", "1"]);
     expect(cells("finance.locked_backfill.review").slice(0, 3)).toEqual(["日结锁定后补录", "是", "1"]);
-    expect(cells("amusement.manual_override")[0]).toBe("游乐人工干预");
     expect(cells("access.role_viewable_projects.reduce")[0]).toBe("减少角色可查看项目");
     const table = screen.getByTestId("approval-deadline-table").textContent ?? "";
     expect(table).not.toContain("未识别类型");

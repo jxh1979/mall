@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -195,7 +195,7 @@ class SettlementConfigRetroApplication395Tests {
         String scheduled = scheduledVersion(barToday.plusDays(1));
         submit(staff, scheduled, from, "待生效版本的追溯范围还没过完")
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
-        String draft = draft(barToday.plusDays(2), 1800, master());
+        String draft = draft(barToday.plusDays(2), 1800);
         submit(staff, draft, from, "草案不能追溯")
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_config_retro_applications WHERE config_id IN (?, ?, ?)",
@@ -686,7 +686,7 @@ class SettlementConfigRetroApplication395Tests {
         String id = read(submit(staff, version, from, "提成比例自当月 1 日起执行").andExpect(status().isOk())).path("data").path("id").asText();
         String review = jdbc.queryForObject("SELECT review_id FROM settlement_config_retro_applications WHERE id = ?", String.class, id);
 
-        String next = draft(barToday.plusDays(1), 1800, master());
+        String next = draft(barToday.plusDays(1), 1800);
         mockMvc.perform(post(BASE + "/commission_rate/" + next + "/activate").with(master())).andExpect(status().isOk());
         activation.activateDue(Instant.now().plus(2, ChronoUnit.DAYS));
         assertThat(jdbc.queryForList("SELECT id || '|' || status FROM bar_commission_rate_configs WHERE id IN (?, ?)", String.class, version, next))
@@ -1222,17 +1222,17 @@ class SettlementConfigRetroApplication395Tests {
                 "bcrc_c395_" + tag + "_" + s, project, bar, rateBp, effectiveFrom, status, inactivatedAt);
     }
 
-    /** 最高权限本人起草、本人复核批准的该酒吧销售人员档版本（待生效）。 */
+    /** 财务起草、最高权限复核批准的该酒吧销售人员档版本（待生效）。 */
     private String scheduledVersion(LocalDate effectiveFrom) throws Exception {
-        String draft = draft(effectiveFrom, 2000, master());
+        String draft = draft(effectiveFrom, 2000);
         mockMvc.perform(post(BASE + "/commission_rate/" + draft + "/activate").with(master())).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT status || '|' || is_draft FROM bar_commission_rate_configs WHERE id = ?", String.class, draft))
                 .isEqualTo("scheduled|false");
         return draft;
     }
 
-    private String draft(LocalDate effectiveFrom, int rateBp, RequestPostProcessor who) throws Exception {
-        mockMvc.perform(post(BASE + "/commission-rate").with(who).contentType(MediaType.APPLICATION_JSON).content("""
+    private String draft(LocalDate effectiveFrom, int rateBp) throws Exception {
+        mockMvc.perform(post(BASE + "/commission-rate").with(staff).contentType(MediaType.APPLICATION_JSON).content("""
                 {"idempotency_key": "%s", "project_id": "%s", "merchant_id": "%s", "role_type": "sales", "rate_bp": %d,
                  "effective_from": "%s"}""".formatted(key(), project, bar, rateBp, effectiveFrom))).andExpect(status().isOk());
         return jdbc.queryForObject("SELECT id FROM bar_commission_rate_configs WHERE project_id = ? AND merchant_id = ?"

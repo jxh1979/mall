@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.integration.IntegrationValidation.*;
 
@@ -8,6 +8,7 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.evidence.AuditEventService.ReadScope;
 import com.complex.platform.evidence.AuditedOperation;
 import com.complex.platform.evidence.AuditedOperationExecutor;
 import java.time.Clock;
@@ -313,9 +314,10 @@ public class IntegrationService {
         }
     }
 
-    public PageResponse<IntegrationLedgerRecord> listLedger(String ledgerType, String successEvent, String failureEvent) {
+    public PageResponse<IntegrationLedgerRecord> listLedger(String ledgerType, String successEvent, String failureEvent,
+            ReadScope scope) {
         try {
-            List<IntegrationLedgerRecord> items = repository.listLedger(ledgerType);
+            List<IntegrationLedgerRecord> items = repository.listLedger(ledgerType, scope);
             auditEventService.recordSuccess(
                     successEvent,
                     "integration.provider_adapter.view",
@@ -386,8 +388,8 @@ public class IntegrationService {
         );
     }
 
-    public PageResponse<IntegrationOrderSyncRecord> listOrderSyncs() {
-        return orderSyncService.listOrderSyncs();
+    public PageResponse<IntegrationOrderSyncRecord> listOrderSyncs(ReadScope scope) {
+        return orderSyncService.listOrderSyncs(scope);
     }
 
     // 批6 事务边界：ticket 回流分支内含本地下单/支付/出票多写路径，与回流台账落库同一事务——
@@ -409,8 +411,8 @@ public class IntegrationService {
         return orderSyncService.archiveChannelTicketTypeMap(id, request);
     }
 
-    public PageResponse<IntegrationOrderSyncRecord> listUnattributedOrderSyncs() {
-        return orderSyncService.listUnattributedOrderSyncs();
+    public PageResponse<IntegrationOrderSyncRecord> listUnattributedOrderSyncs(ReadScope scope) {
+        return orderSyncService.listUnattributedOrderSyncs(scope);
     }
 
     public PageResponse<IntegrationChannelStoreMapRecord> listChannelStoreMaps(boolean unrestricted, java.util.Set<String> projectIds,
@@ -431,8 +433,8 @@ public class IntegrationService {
         return orderSyncService.reconcileChannel(request);
     }
 
-    public PageResponse<IntegrationTaskRecord> listRetryTasks() {
-        return orderSyncService.listRetryTasks();
+    public PageResponse<IntegrationTaskRecord> listRetryTasks(ReadScope scope) {
+        return orderSyncService.listRetryTasks(scope);
     }
 
     public IntegrationTaskRecord createRetryTask(IntegrationTaskRequest request) {
@@ -443,8 +445,8 @@ public class IntegrationService {
         return orderSyncService.runRetryTaskNow(id, request);
     }
 
-    public PageResponse<IntegrationTaskRecord> listCompensationTasks() {
-        return orderSyncService.listCompensationTasks();
+    public PageResponse<IntegrationTaskRecord> listCompensationTasks(ReadScope scope) {
+        return orderSyncService.listCompensationTasks(scope);
     }
 
     public IntegrationTaskRecord createCompensationTask(IntegrationTaskRequest request) {
@@ -455,16 +457,16 @@ public class IntegrationService {
         return orderSyncService.resolveCompensationTask(id, request, actorUserId);
     }
 
-    public PageResponse<ReconciliationBatchRecord> listReconciliationBatches() {
-        return reconciliationService.listReconciliationBatches();
+    public PageResponse<ReconciliationBatchRecord> listReconciliationBatches(ReadScope scope) {
+        return reconciliationService.listReconciliationBatches(scope);
     }
 
     public ReconciliationBatchRecord createReconciliationBatch(ReconciliationBatchRequest request) {
         return reconciliationService.createReconciliationBatch(request);
     }
 
-    public PageResponse<ReconciliationDifferenceRecord> listReconciliationDifferences() {
-        return reconciliationService.listReconciliationDifferences();
+    public PageResponse<ReconciliationDifferenceRecord> listReconciliationDifferences(ReadScope scope) {
+        return reconciliationService.listReconciliationDifferences(scope);
     }
 
     /**
@@ -533,8 +535,8 @@ public class IntegrationService {
     }
 
     /** 视频锚点调阅：敏感操作，需 integration.video.view 权限 + 写 integration_video_access_audits。 */
-    public PageResponse<VideoAnchorRecord> listVideoAnchors(String viewerUserId, String approvalRef) {
-        return thirdPartyService.listVideoAnchors(viewerUserId, approvalRef);
+    public PageResponse<VideoAnchorRecord> listVideoAnchors(String viewerUserId, String approvalRef, ReadScope scope) {
+        return thirdPartyService.listVideoAnchors(viewerUserId, approvalRef, scope);
     }
 
     /**

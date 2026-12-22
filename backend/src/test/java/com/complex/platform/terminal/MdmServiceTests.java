@@ -423,7 +423,7 @@ class MdmServiceTests {
         }
 
         @Override
-        public List<MdmPolicyViolationRecord> listViolations(String deviceId) {
+        public List<MdmPolicyViolationRecord> listViolations(String deviceId, AuditEventService.ReadScope scope) {
             return violations.stream()
                     .filter(v -> deviceId == null || deviceId.equals(v.deviceId()))
                     .toList();

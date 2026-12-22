@@ -133,6 +133,7 @@ public class AdmissionGuard {
             // → 按「只能重放」放行（幂等层返回第一次的结果），不再消费别的放行单、不建复核单；消费落空后再认一次——同键并发的后一笔
             // 在放行单行锁上等前一笔提交，提交后才看得到那次放行。
             var actor = authorizationService.currentActor();
+            requireObjectInScope(actor, objectType, objectId);
             String actorId = actor == null ? null : actor.id();
             if (supervisorReviewService.admitReplayOfReleasingRequest(actionType, objectType, objectId, actorId)
                     || supervisorReviewService.consumeApprovedRelease(actionType, objectType, objectId, actorId).isPresent()
@@ -161,6 +162,20 @@ public class AdmissionGuard {
                 // 未知 outcome 不应出现（DB CHECK 约束），保守放行。
             }
         }
+    }
+
+    /**
+     * 第 677 条（PGM:528「下列七类是红线，任何层级的审批都不得绕过：……④看不到别的商户和别的项目的数据」）：对象归别家商户的直接拒绝，
+     * 不送审、不用放行单。平台管理员不受商户约束（D-032）；最高权限在 {@link #check} 开头已放行。
+     */
+    private void requireObjectInScope(AccessActor actor, String objectType, String objectId) {
+        if (authorizationService.isPlatformAdmin(actor) || !factRepository.belongsToOtherMerchant(
+                objectType, objectId, authorizationService.currentMerchantIdQuietly().orElse(""))) {
+            return;
+        }
+        auditEventService.recordFailure("admission.scope_rejected", "admission.review", objectType, objectId, null, null,
+                "CROSS_MERCHANT_FORBIDDEN");
+        throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "无权操作其他商户的数据");
     }
 
     /**

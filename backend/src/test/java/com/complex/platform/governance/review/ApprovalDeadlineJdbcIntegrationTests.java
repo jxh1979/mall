@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -116,7 +116,9 @@ class ApprovalDeadlineJdbcIntegrationTests {
                 .containsEntry("money", days == 1).containsEntry("factory_working_days", days)
                 .containsEntry("deadline_working_days", days).containsEntry("min_working_days", 1)
                 .containsEntry("max_working_days", 30).containsEntry("customized", false));
-        assertThat(rows).doesNotContainKeys("permission_grant_l1", "permission_grant_l2", "permission_grant_l3", "finance.locked_backfill_approve");
+        // 第 679 条：游乐人工干预没有受闸入口，准入策略停用（V969），清单不再有。
+        assertThat(rows).doesNotContainKeys("permission_grant_l1", "permission_grant_l2", "permission_grant_l3", "finance.locked_backfill_approve",
+                "amusement.manual_override");
     }
 
     // ② 奖惩复核改为 5 个工作日（下限 2、上限 10）后，经真实接口发起的奖惩复核到期＝发起时刻加 5 个工作日；到期升级后仍按 5 个工作日顺延。

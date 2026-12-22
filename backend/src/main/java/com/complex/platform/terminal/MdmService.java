@@ -4,6 +4,7 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.evidence.AuditEventService.ReadScope;
 import com.complex.platform.terminal.dto.MdmAppWhitelistRequest;
 import com.complex.platform.terminal.dto.MdmDeviceEnrollRequest;
 import com.complex.platform.terminal.dto.MdmPolicyViolationRequest;
@@ -442,10 +443,10 @@ public class MdmService {
                         now)));
     }
 
-    public PageResponse<MdmPolicyViolationRecord> listViolations(String deviceId) {
+    public PageResponse<MdmPolicyViolationRecord> listViolations(String deviceId, ReadScope scope) {
         String id = trimToNull(deviceId);
         try {
-            List<MdmPolicyViolationRecord> records = mdmRepository.listViolations(id);
+            List<MdmPolicyViolationRecord> records = mdmRepository.listViolations(id, scope);
             auditEventService.recordSuccess(
                     "mdm.violation.viewed", VIOLATION_VIEW, "mdm_policy_violation",
                     id == null ? "all" : id, null, null, Map.of("count", records.size()));

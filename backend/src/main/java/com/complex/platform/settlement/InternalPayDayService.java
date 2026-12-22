@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -306,7 +306,8 @@ public class InternalPayDayService {
                         project, r.minStatementDay(), r.maxStatementDay());
                 audit.recordSuccess("settlement.internal_pay_day_rule.submitted", MANAGE, "internal_pay_day_rule", id, null, key,
                         Map.of("kind", r.kind(), "route", route ? r.route() : "", "effective_from", from.toString()));
-                return find(id);
+                // 第十八批 FS 段第 600 条（BSM:576；第十八批裁决 74）：最高权限本人提交的同一事务即批准。
+                return auth.isMasterAuthority(auth.currentActor()) ? decide(id, new DecisionRequest(key, "approve")) : find(id);
             }, Rule.class);
         } catch (RuntimeException exception) {
             audit.recordFailure("settlement.internal_pay_day_rule.submit_failed", MANAGE, "internal_pay_day_rule", null, null, key,
@@ -396,6 +397,7 @@ public class InternalPayDayService {
      * 不得早于本项目当前营业日，顺序复核自生效起始日期起算；在结算配置中心他人复核转正（config_type＝objection_period）时等于当天的即生效
      * （第十八批 DR 段第 622 条 622-R1），晚于当天的待生效、到日由
      * {@link SettlementConfigScheduledActivationService#activateDue} 转正（本项目原生效行下线留库）。返回现行异议期。
+     * 第 600 条：最高权限本人提交的同一事务即批准，不用再点转正。
      */
     @Transactional
     public ObjectionPolicy saveObjectionPolicy(ObjectionPolicyRequest request) {
@@ -413,17 +415,21 @@ public class InternalPayDayService {
             LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(r.effectiveFrom(), project, null);
             return idem.execute("saveSettlementObjectionPeriod", key, r, () -> {
                 requireOrder(effective("pay_days", null, effectiveFrom).payDays(), statementDays(effectiveFrom), effectiveFrom, max);
-                jdbc.update("""
+                String actor = auth.currentActor().id();
+                String draftId = jdbc.queryForObject("""
                         INSERT INTO settlement_objection_period_policy(id,project_id,working_days,min_days,max_days,effective_from,status,
                             is_draft,updated_by)
                         VALUES(?,?,?,?,?,?,'active',TRUE,?) ON CONFLICT (project_id, is_draft) WHERE status = 'active' DO UPDATE SET
                             working_days=EXCLUDED.working_days, min_days=EXCLUDED.min_days, max_days=EXCLUDED.max_days,
                             effective_from=EXCLUDED.effective_from, updated_by=EXCLUDED.updated_by, updated_at=now()
-                        """, "sopp_d_" + Hashing.idempotencyCode(project + "|" + key), project, days, min, max, effectiveFrom,
-                        auth.currentActor().id());
+                        RETURNING id
+                        """, String.class, "sopp_d_" + Hashing.idempotencyCode(project + "|" + key), project, days, min, max, effectiveFrom, actor);
                 audit.recordSuccess("settlement.objection_period.configured", MANAGE, "settlement_objection_period_policy", project,
                         null, key, Map.of("working_days", days, "min_days", min, "max_days", max,
                                 "reason", r.reason() == null ? "" : r.reason(), "effective_from", effectiveFrom.toString()));
+                if (SettlementConfigWriteService.masterSelf(auth, actor)) {
+                    scheduledActivation.approveOwn(JdbcSettlementConfigWriteRepository.SingleRowConfig.OBJECTION_PERIOD, draftId, actor);
+                }
                 return objectionPolicy(project);
             }, ObjectionPolicy.class);
         } catch (RuntimeException exception) {

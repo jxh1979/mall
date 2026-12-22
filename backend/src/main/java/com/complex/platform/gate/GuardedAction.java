@@ -10,8 +10,8 @@ import java.lang.annotation.Target;
  * 由 {@link ActionGateAspect} 在方法执行前依次过三道闸：
  * <ol>
  *   <li>{@link #capability()}：终端能力开关闸（T2），空=不校验。</li>
- *   <li>{@link #admissionAction()}：合同/基础定义准入闸（T3），空=不校验。</li>
  *   <li>{@link #permission()}：权限/职级闸（既有 AuthorizationService），空=不校验。</li>
+ *   <li>{@link #admissionAction()}：合同/基础定义准入闸（T3），空=不校验。</li>
  * </ol>
  */
 @Retention(RetentionPolicy.RUNTIME)

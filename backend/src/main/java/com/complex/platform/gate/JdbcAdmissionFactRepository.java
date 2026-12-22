@@ -119,6 +119,33 @@ public class JdbcAdmissionFactRepository {
         return leasedCount == null || leasedCount == 0;
     }
 
+    /**
+     * 第 677 条：受闸对象在库且不归该商户（不挂商户的员工传空串）。只列方法内范围闸按商户判的酒吧、游乐对象，其余类型返回 false。
+     */
+    public boolean belongsToOtherMerchant(String objectType, String objectId, String merchantId) {
+        String sql = switch (objectType) {
+            case "bar_bill" -> "SELECT merchant_id FROM bar_bills WHERE id = :object_id";
+            case "bar_product" -> "SELECT merchant_id FROM bar_products WHERE id = :object_id";
+            case "bar_order_item" -> "SELECT merchant_id FROM bar_orders WHERE id = :object_id"; // 退菜入口的对象编号是订单号
+            case "bar_shift" -> "SELECT merchant_id FROM bar_shifts WHERE id = :object_id";
+            case "inspection" -> "SELECT merchant_id FROM amusement_projects"
+                    + " WHERE id = (SELECT project_id FROM amusement_safety_inspections WHERE id = :object_id)";
+            case "amusement_maintenance_record" -> "SELECT merchant_id FROM amusement_projects"
+                    + " WHERE id = (SELECT project_id FROM amusement_maintenance_record WHERE id = :object_id)";
+            case "amusement_group_booking" -> "SELECT merchant_id FROM amusement_projects"
+                    + " WHERE id = (SELECT project_id FROM amusement_group_bookings WHERE id = :object_id)";
+            // 关闭按事故登记时的商户判、恢复营业按项目现在的商户判，两者之一即不算别家
+            case "amusement_incident" -> "SELECT unnest(ARRAY[i.merchant_id, p.merchant_id]) FROM amusement_incidents i"
+                    + " JOIN amusement_projects p ON p.id = i.project_id WHERE i.id = :object_id";
+            default -> null;
+        };
+        if (sql == null || objectId == null) {
+            return false;
+        }
+        List<String> owners = jdbcTemplate.queryForList(sql, Map.of("object_id", objectId), String.class);
+        return !owners.isEmpty() && !owners.contains(merchantId);
+    }
+
     public Optional<String> resolveSpaceId(String objectType, String objectId) {
         if (objectType == null || objectType.isBlank() || objectId == null || objectId.isBlank()) {
             return Optional.empty();
@@ -136,7 +163,6 @@ public class JdbcAdmissionFactRepository {
         //   按 V099 设计这些域改走 over_contract_scope（基于业务域，不需 space），故不在此补 over_space 解析。
         //   若后续给某域配置了 over_space 策略，default→empty 将令其在 AdmissionGuard 走 fail-closed 进复核
         //   （明确"不可解析"信号 → 保守而非放行），不会再 silent pass。
-        //   amusement_manual_override（写接口首参非 String，objectId=null）同理走经营范围。
         String sql = switch (objectType) {
             case "merchant_service_work_order" ->
                     "SELECT space_id FROM merchant_service_work_orders WHERE id = :object_id";

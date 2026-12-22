@@ -169,6 +169,16 @@ class JdbcTerminalDeviceRepository implements TerminalDeviceRepository {
         return listDevicesInScope(null, null);
     }
 
+    /** 设备 d 认定的综合体在 :projects 内，与 TerminalDeviceService.deviceProjectId 同口径；工作手机违规清单（JdbcMdmRepository）共用。 */
+    static final String IN_PROJECTS = """
+              LEFT JOIN merchants m ON m.id = NULLIF(btrim(d.merchant_id), '')
+              LEFT JOIN spaces s ON s.id = NULLIF(btrim(d.bound_space_id), '')
+              LEFT JOIN staff_profiles p ON p.id = NULLIF(btrim(d.staff_id), '')
+             WHERE CASE WHEN NULLIF(btrim(d.bound_space_id), '') IS NOT NULL THEN s.project_id
+                        WHEN NULLIF(btrim(d.merchant_id), '') IS NOT NULL THEN m.project_id
+                        ELSE p.project_id END IN (:projects)
+            """;
+
     // M723-F24（治理地图第 653 行项目与商户隔离；操作员 2026-10-06 裁决）：范围过滤在库里做、不截断——先取全平台最近更新的 200 台
     // 再过滤时，范围外的设备占满名额，范围内的设备会列不全。项目的认定与 TerminalDeviceService.deviceProjectId 同口径。
     @Override
@@ -182,14 +192,7 @@ class JdbcTerminalDeviceRepository implements TerminalDeviceRepository {
             if (projectIds.isEmpty()) {
                 return List.of();
             }
-            scope = """
-                      LEFT JOIN merchants m ON m.id = NULLIF(btrim(d.merchant_id), '')
-                      LEFT JOIN spaces s ON s.id = NULLIF(btrim(d.bound_space_id), '')
-                      LEFT JOIN staff_profiles p ON p.id = NULLIF(btrim(d.staff_id), '')
-                     WHERE CASE WHEN NULLIF(btrim(d.bound_space_id), '') IS NOT NULL THEN s.project_id
-                                WHEN NULLIF(btrim(d.merchant_id), '') IS NOT NULL THEN m.project_id
-                                ELSE p.project_id END IN (:projects)
-                    """;
+            scope = IN_PROJECTS;
             parameters = Map.of("projects", projectIds);
         }
         return jdbcTemplate.query("""

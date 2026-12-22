@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -10,6 +10,7 @@ import static org.assertj.core.groups.Tuple.tuple;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import com.complex.platform.common.BusinessDayResolver;
+import com.complex.platform.evidence.AuditEventService.ReadScope;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -386,14 +387,14 @@ class IntegrationJdbcIntegrationTests {
                 .get()
                 .extracting(IntegrationOrderSyncRecord::providerPayload)
                 .isEqualTo(Map.of("provider_private_status", "PAID"));
-        assertThat(repository.listRetryTasks())
+        assertThat(repository.listRetryTasks(new ReadScope(null, null)))
                 .extracting(IntegrationTaskRecord::id, IntegrationTaskRecord::status)
                 .contains(tuple("retry_jdbc", "open"));
         assertThat(repository.findCompensationTaskById("compensation_jdbc"))
                 .get()
                 .extracting(IntegrationTaskRecord::status, IntegrationTaskRecord::resolutionNote)
                 .containsExactly("resolved", "manual ledger adjusted");
-        assertThat(repository.listReconciliationBatches())
+        assertThat(repository.listReconciliationBatches(new ReadScope(null, null)))
                 .extracting(ReconciliationBatchRecord::id, ReconciliationBatchRecord::differenceCount)
                 .contains(tuple("batch_jdbc", 1));
         assertThat(repository.findReconciliationDifferenceById("difference_jdbc"))
@@ -433,7 +434,7 @@ class IntegrationJdbcIntegrationTests {
                 .extracting(FinanceRepository.TurnoverSourceRow::originId).containsExactly("os_a_o1");
         assertThat(financeRepository.listMerchantReflowTurnoverRows("mch_turn_a",
                 Instant.parse("2026-06-01T00:00:00Z"), Instant.parse("2026-07-01T00:00:00Z"))).isEmpty();
-        assertThat(repository.listUnattributedOrderSyncs())
+        assertThat(repository.listUnattributedOrderSyncs(new ReadScope(null, null)))
                 .extracting(IntegrationOrderSyncRecord::id).contains("os_null_o1")
                 .doesNotContain("os_a_o1");
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -112,7 +111,7 @@ class PassPoolOverflowCommitJdbcTests {
     }
 
     /**
-     * 最高权限本人存美团每张固定 13.00 元的渠道费草案（次日生效；池 29.43 元，每份超出 0.57 元，照存），草案生效起始日期再改到昨天（营业日），本人转正：
+     * 别人起草的美团每张固定 13.00 元渠道费草案（池 29.43 元，每份超出 0.57 元）生效起始日期已是昨天（营业日），最高权限转正：
      * 守卫先自动记批准行，随后排期报 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED，批准行随之回滚、不留下。
      * 变异验证：去掉 activateDraft 上的 @Transactional，批准行留库、计数断言即红。
      */
@@ -120,13 +119,10 @@ class PassPoolOverflowCommitJdbcTests {
     void approvalRecordedForAMasterActivationRollsBackWhenTheEffectiveDateHasPassed() throws Exception {
         RequestPostProcessor master = new WebLoginFixture(mockMvc, jdbc).master();
         LocalDate today = businessDays.businessDate(fx.project, null, Instant.now());
-        MvcResult saved = mockMvc.perform(post(BASE + "/channel-fee").with(master).contentType(MediaType.APPLICATION_JSON).content("""
-                {"idempotency_key": "c512c-%s", "project_id": "%s", "fee_layer": "sales", "channel": "meituan", "fee_bps": 0,
-                 "fixed_amount_cent": 1300, "effective_from": "%s"}""".formatted(s, fx.project, today.plusDays(1)))).andReturn();
-        assertThat(saved.getResponse().getStatus()).as(saved.getResponse().getContentAsString(StandardCharsets.UTF_8)).isEqualTo(200);
-        String draft = jdbc.queryForObject("SELECT id FROM channel_fee_configs WHERE project_id = ? AND channel = 'meituan' AND is_draft AND status = 'active'",
-                String.class, fx.project);
-        jdbc.update("UPDATE channel_fee_configs SET effective_from = ? WHERE id = ?", Date.valueOf(today.minusDays(1)), draft);
+        String draft = "cfc_c512c_" + s;
+        jdbc.update("INSERT INTO channel_fee_configs (id, project_id, fee_layer, channel, fee_bps, fixed_amount_cent, effective_from, status, is_draft,"
+                + " updated_by) VALUES (?, ?, 'sales', 'meituan', 0, 1300, ?, 'active', TRUE, 'usr_c512_seed')", draft, fx.project,
+                Date.valueOf(today.minusDays(1)));
 
         MvcResult refused = mockMvc.perform(post(BASE + "/channel_fee/" + draft + "/activate").with(master)).andReturn();
 

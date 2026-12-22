@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -153,7 +153,11 @@ public class DistributionSchemeService {
 
     // ================= 写入 =================
 
-    /** 整套草案（档位表＋第一段名单）落库；校验不过 400；同一幂等键重放返回原草案。 */
+    /**
+     * 整套草案（档位表＋第一段名单）落库；校验不过 400；同一幂等键重放返回原草案。第十八批 FS 段第 600 条（BSM:576；第十八批裁决 74）：最高权限本人提交的
+     * 同一事务即转正；第一段试算不过或某天超池、变负的照存为草案（512-R3 最高权限也拦），改低或提短期经营激励后再转正。
+     */
+    @Transactional
     public String saveDraft(DistributionSchemeRequest request, String actorId) {
         if (request == null) {
             throw ApiException.badRequest("VALIDATION_FAILED", "请求内容不能为空");
@@ -190,6 +194,15 @@ public class DistributionSchemeService {
         }
         audit.recordSuccess("settlement.config.distribution_scheme.updated", PERM, TABLE, id, null, idem,
                 Map.of("project_scope", scope, "tier_cells", tiers.size(), "first_segment_rows", firstSegment.size()));
+        if (SettlementConfigWriteService.masterSelf(auth, actorId)) {
+            try {
+                activate(id, actorId);
+            } catch (ApiException error) {
+                if (!Set.of("POOL_TRIAL_FAILED", "PASS_POOL_OVERFLOW", "PASS_POOL_NEGATIVE").contains(error.code())) {
+                    throw error;
+                }
+            }
+        }
         return id;
     }
 
@@ -264,7 +277,9 @@ public class DistributionSchemeService {
      * 不得早于平台默认当前营业日；在结算配置中心他人复核转正（config_type＝distribution_notice_period）时等于当天的即生效（第十八批 DR 段第 622 条
      * 622-R1），晚于当天的待生效、到日由
      * {@link SettlementConfigScheduledActivationService#activateDue} 转正（原生效行下线留库）。返回现行通告期。
+     * 第 600 条：最高权限本人提交的同一事务即批准，不用再点转正。
      */
+    @Transactional
     public NoticePeriod saveNoticePeriod(NoticePeriodRequest request, String actorId) {
         String idem = requireText(request == null ? null : request.idempotencyKey(), "idempotency_key");
         if (request.periodValue() == null || request.minValue() == null || request.maxValue() == null
@@ -290,6 +305,9 @@ public class DistributionSchemeService {
         audit.recordSuccess("settlement.config.distribution_notice_period.updated", PERM, "ticket_distribution_notice_period",
                 draftId, null, idem, Map.of("period_value", request.periodValue(), "period_unit", request.periodUnit(),
                         "min_value", request.minValue(), "max_value", request.maxValue(), "effective_from", effectiveFrom.toString()));
+        if (SettlementConfigWriteService.masterSelf(auth, actorId)) {
+            scheduledActivation.approveOwn(JdbcSettlementConfigWriteRepository.SingleRowConfig.NOTICE_PERIOD, draftId, actorId);
+        }
         return noticePeriod();
     }
 
@@ -301,7 +319,7 @@ public class DistributionSchemeService {
      * 第十八批 DP 段第 619 条（改-14 按建议）：只许娱乐平台公司的人提交（{@link #incentiveSubmitterAllowed}），不放行 403 INCENTIVE_SUBMITTER_SCOPE，
      * 先于幂等重放判——换人拿同一幂等键也越不过。
      * 激励已到期的版本不再受理重审（裁决第 12、13 条：到期营业日起已改回此前在用的方案）。
-     * 同一幂等键重放返回原申请。
+     * 同一幂等键重放返回原申请。第 600 条：最高权限本人提交的同一事务即批准。
      */
     @Transactional
     public IncentiveApplication submitIncentive(String versionId, IncentiveApplicationRequest request, String actorId) {
@@ -369,7 +387,8 @@ public class DistributionSchemeService {
                 .addValue("trial", writeJson(trialRows)).addValue("excess", maxExcess).addValue("actor", actorId));
         audit.recordSuccess("settlement.config.pass_incentive.submitted", PERM, INCENTIVE_TABLE, id, null, idem,
                 Map.of("scheme_version_id", versionId, "kind", kind, "max_excess_cent", maxExcess, "term", term.label()));
-        return findIncentive(id);
+        return SettlementConfigWriteService.masterSelf(auth, actorId)
+                ? decideIncentive(id, true, new IncentiveDecisionRequest(idem, null), actorId) : findIncentive(id);
     }
 
     /**
