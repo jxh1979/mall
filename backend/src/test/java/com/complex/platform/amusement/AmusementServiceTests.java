@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -848,10 +848,10 @@ class AmusementServiceTests {
                         "v-oc-hard-2", project.id(), session.id(), "credential-oc-hard-2")))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SESSION_CAPACITY_EXHAUSTED");
 
-        // 硬超容被阻断仍落 over_capacity incident。
+        // 硬超容被阻断仍落 over_capacity incident；标题是用户看的，一律中文（PGM:287，用词取 BSM:1268）。
         assertThat(safetyRepository.incidents())
-                .extracting(AmusementIncidentRecord::incidentType)
-                .containsExactly("over_capacity");
+                .extracting(AmusementIncidentRecord::incidentType, AmusementIncidentRecord::title)
+                .containsExactly(tuple("over_capacity", "游乐超容（硬安全容量）"));
         // 发 amusement.incident.over_capacity 事件。
         assertThat(auditEventRepository.events)
                 .extracting(AuditEvent::eventName)
@@ -875,8 +875,8 @@ class AmusementServiceTests {
         assertThat(entitlementGateway.usedTimes("credential-oc-soft-1")).isEqualTo(1);
 
         assertThat(safetyRepository.incidents())
-                .extracting(AmusementIncidentRecord::incidentType)
-                .containsExactly("over_capacity");
+                .extracting(AmusementIncidentRecord::incidentType, AmusementIncidentRecord::title)
+                .containsExactly(tuple("over_capacity", "游乐超容（运营容量）"));
         assertThat(auditEventRepository.events)
                 .extracting(AuditEvent::eventName)
                 .contains("amusement.incident.over_capacity");

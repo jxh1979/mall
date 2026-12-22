@@ -1,4 +1,4 @@
-// 文件版本：V0.35
+// 文件版本：V0.36
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -1009,7 +1009,7 @@ test.describe("full admin remaining pages acceptance", () => {
         await expect(page.getByTestId("audit-events-table")).toContainText("event-trace-1");
         // 第 227 条 227-R1（PGM:287）：事件类型显示中文，按页面上看到的中文筛选。
         await page.getByTestId("audit-events-search").fill("准入");
-        await expect(page.getByTestId("audit-events-table")).toContainText("准入审计已导出");
+        await expect(page.getByTestId("audit-events-table")).toContainText("准入审计导出已登记");
         await page.getByTestId("audit-events-search").fill("no-match");
         await expect(page.getByTestId("audit-events-filter-empty")).toContainText("无匹配审计事件");
         await page.getByTestId("audit-events-search").fill("event-trace-1");
@@ -1107,12 +1107,12 @@ test.describe("full admin remaining pages acceptance", () => {
     await expect(page.getByTestId("admin-action-result")).toContainText("merchant-1");
 
     await openAdminRoute(page, remainingRoutes.find((item) => item.pageId === "ADM-GOV-005")!);
-    // 引导式 phase-9：登记证据事件改分步弹窗（入口→填原因→确认→提交）。
+    // 引导式 phase-9：登记导出留痕走分步弹窗（入口→填原因→确认→提交）。
     await page.getByTestId("admission-audits-create-open").click();
     await page.getByTestId("admission-audits-export-reason").fill("总控导出准入审计片段");
     await page.getByTestId("admission-audits-guided-next").click();
     await page.getByTestId("admission-audits-export").click();
-    await expect(page.getByTestId("admin-action-result")).toContainText("准入审计已导出");
+    await expect(page.getByTestId("admin-action-result")).toContainText("准入审计导出已登记");
     await expect(page.getByTestId("admin-action-result")).toContainText("审计记录：商户准入追溯已就绪");
     // 第 32 条：导出登记带当前登录账号（mock 登录人 user-1），不再带写死的假附件。
     await expect(page.getByTestId("admin-action-result")).toContainText("user-1");

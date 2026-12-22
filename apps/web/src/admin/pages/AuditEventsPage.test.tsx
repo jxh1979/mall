@@ -172,7 +172,16 @@ describe("AuditEventsPage 操作日志反查（audit_events）", () => {
     ],
     permissions: [],
   };
-  const byPath = (path: string) => Promise.resolve(path.includes("/api/v1/audit/labels") ? OP_LABELS : OP_ROWS);
+  const byPath = (path: string) => Promise.resolve(path.includes("/api/v1/audit/labels") ? OP_LABELS : []);
+  // 第十八批 EQ 段第 541 条 541-R1：操作日志按页取，与证据事件列表同走 getPaged，按路径分派。
+  const pagedByPath = vi.fn().mockImplementation((path: string) => Promise.resolve(path.includes("/api/v1/audit/operation-events")
+    ? { items: OP_ROWS, total: OP_ROWS.length, page: 1, size: 50 } : { items: ROWS, total: 42, page: 1, size: 10 }));
+  const operationsApi = () => {
+    pagedByPath.mockClear();
+    const api = makeApi(pagedByPath);
+    (api.get as ReturnType<typeof vi.fn>).mockImplementation(byPath);
+    return api;
+  };
 
   function renderWithFocus(api: AdminApiClient, focusObjectId?: string) {
     const fullProps: AdminPageProps = {
@@ -188,16 +197,15 @@ describe("AuditEventsPage 操作日志反查（audit_events）", () => {
   }
 
   it("对象反查（focus=contract:c1）→ 切操作日志视图并按 business_type/business_id 服务端过滤", async () => {
-    const api = makeApi();
-    (api.get as ReturnType<typeof vi.fn>).mockImplementation(byPath);
+    const api = operationsApi();
     renderWithFocus(api, "contract:c1");
     // 关键逻辑：对象引用 → 操作日志服务端过滤参数传递。
     await waitFor(() =>
-      expect(api.get).toHaveBeenCalledWith(
+      expect(api.getPaged).toHaveBeenCalledWith(
         expect.stringContaining("/api/v1/audit/operation-events"),
       ),
     );
-    const calls = (api.get as ReturnType<typeof vi.fn>).mock.calls;
+    const calls = pagedByPath.mock.calls;
     const calledWith = String(calls.find((call) => String(call[0]).includes("/api/v1/audit/operation-events"))?.[0] ?? "");
     expect(calledWith).toContain("business_type=contract");
     expect(calledWith).toContain("business_id=c1");
@@ -211,8 +219,7 @@ describe("AuditEventsPage 操作日志反查（audit_events）", () => {
 
   // 第十八批 N 段第 122 条 122-R2（PGM:745「受控的十一类终端：……」）：终端列与明细按终端中文名显示，没有终端信息的显示「—」。
   it("终端列与明细按终端中文名显示", async () => {
-    const api = makeApi();
-    (api.get as ReturnType<typeof vi.fn>).mockImplementation(byPath);
+    const api = operationsApi();
     renderWithFocus(api, "contract:c1");
     const terminalCell = (index: number) => screen.getByTestId(`audit-events-op-row-${index}`).children[5]?.textContent;
     // 等两路被动加载（证据分页、操作日志）都落定再看、再点。
@@ -232,11 +239,102 @@ describe("AuditEventsPage 操作日志反查（audit_events）", () => {
     renderWithFocus(api);
     await waitFor(() => expect(screen.getByTestId("audit-events-summary")).toBeTruthy());
     // 证据视图不调用 operation-events。
-    expect(api.get).not.toHaveBeenCalled();
+    expect(api.getPaged).not.toHaveBeenCalledWith(expect.stringContaining("/api/v1/audit/operation-events"));
     fireEvent.click(screen.getByTestId("audit-events-view-operations"));
     await waitFor(() =>
-      expect(api.get).toHaveBeenCalledWith(expect.stringContaining("/api/v1/audit/operation-events")),
+      expect(api.getPaged).toHaveBeenCalledWith(expect.stringContaining("/api/v1/audit/operation-events")),
     );
+  });
+});
+
+// 第十八批 EQ 段第 541、542、544 条（PGM:682「内部稽核可查看本综合体全部数据」；规矩 40「一律写『姓名（账号）』」；已-15「改成店名、人名、单号、百分比」）：
+// 操作日志按页取、写明共几条，翻页沿用上次点「查询」的条件；操作人写「姓名（账号）」，业务对象写名字。真实页面经真实客户端，只桩网络层，假响应按后端蛇形键。
+describe("AuditEventsPage 操作日志分页、操作人姓名与业务对象名字（541-R1、542-R1、544-R1）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState({}, "", "/admin/audit/events");
+  });
+
+  const OPERATIONS = "/api/v1/audit/operation-events";
+  const STATUS = "audit-events-op-pager-status";
+  const operation = (id: string, fields: object) => ({ id, occurred_at: "2026-11-16T02:00:00Z", event_name: "merchant.updated", event_result: "success", actor_type: "staff", terminal: "web", business_type: "merchant", request_id: "rq-1", ...fields });
+  const ITEMS = [
+    operation("op-1", { actor_id: "usr_x", actor_name: "赵六", business_id: "mch_9", business_name: "留痕酒吧（mch_9）" }),
+    operation("op-2", { actor_id: "cus_9", actor_name: null, business_id: "cp_1", business_name: null }),
+    operation("op-3", { actor_id: null, actor_name: null, business_id: null, business_name: null }),
+  ];
+  const reply = (status: number, data: unknown) => new Response(
+    JSON.stringify(status === 200 ? { success: true, code: "OK", message: "success", data } : { success: false, code: "INTERNAL_ERROR", message: "internal error" }),
+    { status, headers: { "content-type": "application/json" } });
+
+  // 返回操作日志列表的请求地址清单；intercept 给出某一次请求的自定应答，不给的照 120 条、每页 3 行应答。
+  function openOperations(intercept: (params: URLSearchParams) => Promise<Response> | undefined = () => undefined) {
+    const lists: URLSearchParams[] = [];
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/audit/labels")) return Promise.resolve(reply(200, { business_types: [], actor_types: [{ code: "staff", name: "普通员工" }], event_names: [], permissions: [] }));
+      if (!url.includes(OPERATIONS)) return Promise.resolve(reply(200, { items: [], page: 1, page_size: 10, total: 0 }));
+      const params = new URLSearchParams(url.split("?")[1]);
+      lists.push(params);
+      return intercept(params) ?? Promise.resolve(reply(200, { items: ITEMS, page: Number(params.get("page")), page_size: 50, total: 120 }));
+    }));
+    render(<AuditEventsPage api={new AdminApi("test-token")} user={{ id: "u1", username: "auditor", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+    fireEvent.click(screen.getByTestId("audit-events-view-operations"));
+    return lists;
+  }
+
+  it("每页 50 条并写明共几条；翻页沿用上次点「查询」的条件，点「查询」回第 1 页", async () => {
+    const lists = openOperations();
+    await waitFor(() => expect(screen.queryByTestId(STATUS)?.textContent).toBe("第 1 / 3 页 · 共 120 条"));
+    expect(lists[0]?.get("size")).toBe("50");
+    expect(lists[0]?.get("page")).toBe("1");
+
+    fireEvent.change(screen.getByTestId("audit-events-op-actor-id"), { target: { value: "usr_x" } });
+    fireEvent.click(screen.getByTestId("audit-events-op-query"));
+    await waitFor(() => expect(lists).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId(STATUS)?.textContent).toBe("第 1 / 3 页 · 共 120 条"));
+    // 输入框改了还没点「查询」就翻页：照旧按上次查询的条件翻。
+    fireEvent.change(screen.getByTestId("audit-events-op-actor-id"), { target: { value: "usr_y" } });
+    fireEvent.click(screen.getByTestId("audit-events-op-pager-next"));
+    await waitFor(() => expect(screen.queryByTestId(STATUS)?.textContent).toBe("第 2 / 3 页 · 共 120 条"));
+    expect(lists[2]?.get("page")).toBe("2");
+    expect(lists[2]?.get("actor_id")).toBe("usr_x");
+
+    fireEvent.click(screen.getByTestId("audit-events-op-query"));
+    await waitFor(() => expect(screen.queryByTestId(STATUS)?.textContent).toBe("第 1 / 3 页 · 共 120 条"));
+    expect(lists[3]?.get("page")).toBe("1");
+    expect(lists[3]?.get("actor_id")).toBe("usr_y");
+  });
+
+  it("第 2 页还没返回时没有翻页按钮；取失败点「重试」取的还是第 2 页", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    let asked = 0;
+    const lists = openOperations((params) => (params.get("page") === "2" && asked++ === 0 ? new Promise((resolve) => { answer = resolve; }) : undefined));
+    await waitFor(() => expect(screen.queryByTestId(STATUS)?.textContent).toBe("第 1 / 3 页 · 共 120 条"));
+    fireEvent.click(screen.getByTestId("audit-events-op-pager-next"));
+    await waitFor(() => expect(lists).toHaveLength(2));
+    expect(screen.queryByTestId("audit-events-op-pager")).toBeNull();
+
+    answer(reply(500, null));
+    await waitFor(() => expect(screen.queryByTestId("admin-retry")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("admin-retry"));
+    await waitFor(() => expect(screen.queryByTestId(STATUS)?.textContent).toBe("第 2 / 3 页 · 共 120 条"));
+    expect(lists[2]?.get("page")).toBe("2");
+  });
+
+  it("操作人写「姓名（账号）」、业务对象写名字，没有姓名、没有名字的照写编号，都没有的写「-」", async () => {
+    openOperations();
+    const cells = (index: number) => [...(screen.queryByTestId(`audit-events-op-row-${index}`)?.children ?? [])].map((cell) => cell.textContent);
+    await waitFor(() => expect(cells(0)[2]).toBe("赵六（usr_x）"));
+    expect(cells(0)[4]).toBe("留痕酒吧（mch_9）");
+    expect([cells(1)[2], cells(1)[4]]).toEqual(["cus_9", "cp_1"]);
+    expect([cells(2)[2], cells(2)[4]]).toEqual(["-", "-"]);
+
+    fireEvent.click(screen.getByTestId("audit-events-op-row-0"));
+    const drawer = screen.getByTestId("row-detail-drawer");
+    expect(within(drawer).getByText("操作人").nextElementSibling?.textContent).toBe("普通员工 / 赵六（usr_x）");
+    expect(within(drawer).getByText("业务对象").nextElementSibling?.textContent).toBe("留痕酒吧（mch_9）");
   });
 });
 
@@ -332,7 +430,7 @@ describe("AuditEventsPage 操作日志导出失败与单次授权用完（CU-2�
       }
       if (url.includes("/api/v1/audit/operation-events")) {
         if (listStatus !== 200) return Promise.resolve(jsonResponse(listStatus, { success: false, code: "INTERNAL_ERROR", message: "internal error" }));
-        return Promise.resolve(jsonResponse(200, { success: true, code: "OK", message: "success", data: OPERATION_ITEMS }));
+        return Promise.resolve(jsonResponse(200, { success: true, code: "OK", message: "success", data: { items: OPERATION_ITEMS, page: 1, page_size: 50, total: OPERATION_ITEMS.length } }));
       }
       if (url.includes("/api/v1/audit/labels")) return Promise.resolve(jsonResponse(200, { success: true, code: "OK", message: "success", data: LABELS }));
       return Promise.resolve(jsonResponse(200, { success: true, code: "OK", message: "success", data: { items: [], page: 1, page_size: 10, total: 0 } }));
@@ -611,7 +709,7 @@ describe("AuditEventsPage 证据事件类型与分类中文名", () => {
         posts.push(String(init?.body));
         data = { accepted: 1, received_at: AT };
       } else if (String(input).includes("/api/v1/audit/operation-events")) {
-        data = OPERATION_ITEMS;
+        data = { items: OPERATION_ITEMS, page: 1, page_size: 50, total: OPERATION_ITEMS.length };
       }
       return Promise.resolve(new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }),
         { status: 200, headers: { "content-type": "application/json" } }));
@@ -629,7 +727,7 @@ describe("AuditEventsPage 证据事件类型与分类中文名", () => {
     renderReal();
     await waitFor(() => {
       const text = screen.getByTestId("audit-events-table").textContent ?? "";
-      expect(text).toContain("准入审计已导出");
+      expect(text).toContain("准入审计导出已登记");
       expect(text).toContain("治理");
       expect(text).toContain("审计事件导出已登记");
       expect(text).toContain("审计");
@@ -640,7 +738,7 @@ describe("AuditEventsPage 证据事件类型与分类中文名", () => {
 
     fireEvent.click(screen.getByTestId("audit-events-row-0"));
     const drawer = screen.getByTestId("row-detail-drawer");
-    expect(drawer.textContent).toContain("准入审计已导出");
+    expect(drawer.textContent).toContain("准入审计导出已登记");
     expect(drawer.textContent).toContain("治理");
     expect(drawer.textContent).not.toMatch(/[A-Za-z]/);
     fireEvent.keyDown(window, { key: "Escape" });
@@ -648,7 +746,7 @@ describe("AuditEventsPage 证据事件类型与分类中文名", () => {
 
     fireEvent.click(screen.getByTestId("audit-events-show-detail"));
     const detail = screen.getByTestId("audit-events-detail").textContent ?? "";
-    expect(detail).toContain("准入审计已导出");
+    expect(detail).toContain("准入审计导出已登记");
     expect(detail).not.toContain("merchant.admission.audit_exported");
 
     fireEvent.change(screen.getByTestId("audit-events-search"), { target: { value: "准入" } });
@@ -710,7 +808,7 @@ describe("AuditEventsPage 操作日志业务类型、操作人类型、权限中
       const url = String(input);
       gets.push(url);
       let data: unknown = { items: [{ id: "ev-1", device_code: "web-admin", staff_id: "u1", event_type: "audit_events_exported", event_category: "audit", result: "success", summary: "季度审计抽查导出", payload: {}, occurred_at: AT, received_at: AT }], page: 1, page_size: 10, total: 1 };
-      if (url.includes("/api/v1/audit/operation-events")) data = OPERATION_ITEMS;
+      if (url.includes("/api/v1/audit/operation-events")) data = { items: OPERATION_ITEMS, page: 1, page_size: 50, total: OPERATION_ITEMS.length };
       else if (url.includes("/api/v1/audit/labels")) data = LABELS;
       return Promise.resolve(new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }),
         { status: 200, headers: { "content-type": "application/json" } }));
@@ -776,7 +874,7 @@ describe("AuditEventsPage 操作日志事件名中文名", () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
       const url = String(input);
       let data: unknown = { items: [{ id: "ev-1", device_code: "web-admin", staff_id: "u1", event_type: "audit_events_exported", event_category: "audit", result: "success", summary: "季度审计抽查导出", payload: {}, occurred_at: AT, received_at: AT }], page: 1, page_size: 10, total: 1 };
-      if (url.includes("/api/v1/audit/operation-events")) data = OPERATION_ITEMS;
+      if (url.includes("/api/v1/audit/operation-events")) data = { items: OPERATION_ITEMS, page: 1, page_size: 50, total: OPERATION_ITEMS.length };
       else if (url.includes("/api/v1/audit/labels")) data = LABELS;
       return Promise.resolve(new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }),
         { status: 200, headers: { "content-type": "application/json" } }));

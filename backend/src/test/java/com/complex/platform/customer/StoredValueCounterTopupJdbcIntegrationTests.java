@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -377,9 +377,9 @@ class StoredValueCounterTopupJdbcIntegrationTests {
     }
 
     private List<String> auditActors(RequestPostProcessor who, String eventName) throws Exception {
-        String body = mockMvc.perform(get("/api/v1/audit/operation-events").param("event_name", eventName).param("limit", "1000").with(who))
+        String body = mockMvc.perform(get("/api/v1/audit/operation-events").param("event_name", eventName).param("size", "200").with(who))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        return JsonPath.read(body, "$.data[*].actor_id");
+        return JsonPath.read(body, "$.data.items[*].actor_id");
     }
 
     /** 本商户持 customer.stored_value.view 的账号按本商户、当日查储值台账（queryStoredValueLedger），断言该笔流水的支付通路。 */

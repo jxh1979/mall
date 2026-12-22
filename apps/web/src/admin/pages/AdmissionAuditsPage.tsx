@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -71,7 +71,7 @@ export function AdmissionAuditsPage({ api, user, setActionResult, setGlobalError
   const [kpiFocus, setKpiFocus] = React.useState<KpiFocus | null>(readKpiFocusFromUrl);
   // 行明细抽屉：整行可点 → 该行完整字段（枚举中文·日期中文·引用 TraceLink）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
-  // 引导式流程 phase-9：登记证据事件收起为主按钮 + 分步引导弹窗（KPI 聚焦/导出原因分步核对后提交）。
+  // 引导式流程 phase-9：登记导出留痕收起为主按钮 + 分步引导弹窗（KPI 聚焦/导出原因分步核对后提交）。
   const [exportOpen, setExportOpen] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
 
@@ -166,7 +166,7 @@ export function AdmissionAuditsPage({ api, user, setActionResult, setGlobalError
       });
       setExportOpen(false);
     } catch (actionError) {
-      const message = actionError instanceof Error ? actionError.message : "登记证据事件失败";
+      const message = actionError instanceof Error ? actionError.message : "登记导出留痕失败";
       setFormError(message);
       setGlobalError(message);
       setActionResult({ action: "admission_audit_exported", status: "failed", message });
@@ -294,7 +294,7 @@ export function AdmissionAuditsPage({ api, user, setActionResult, setGlobalError
             </div>
 
             <div className="admin-form-row">
-              <PermissionButton permissionsState={effectivePermissions} permissions={EVIDENCE_CREATE} data-testid="admission-audits-create-open" onClick={() => { setFormError(""); setExportOpen(true); }}>＋ 登记证据事件</PermissionButton>
+              <PermissionButton permissionsState={effectivePermissions} permissions={EVIDENCE_CREATE} data-testid="admission-audits-create-open" onClick={() => { setFormError(""); setExportOpen(true); }}>＋ 登记导出留痕</PermissionButton>
               <span className="admin-muted-action" data-testid="admission-audits-boundary">{TEXT.boundary}</span>
             </div>
 
@@ -311,10 +311,10 @@ export function AdmissionAuditsPage({ api, user, setActionResult, setGlobalError
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
       <GuidedFlowModal
         open={exportOpen}
-        title="登记证据事件"
+        title="登记导出留痕"
         testId="admission-audits-guided"
         submitTestId="admission-audits-export"
-        submitLabel="登记并导出"
+        submitLabel="登记导出留痕"
         submitting={exporting}
         error={formError || undefined}
         onClose={() => setExportOpen(false)}
@@ -322,7 +322,7 @@ export function AdmissionAuditsPage({ api, user, setActionResult, setGlobalError
         steps={[
           {
             title: "导出原因",
-            description: `将当前商户档案（${totals.merchants}）、主体绑定（${totals.bindings}）、合同审批（${totals.contracts}）与三类资料关联（本页 ${linkedMaterialsCount}）打包登记为一条证据事件。请填写导出原因，作为审计留痕。`,
+            description: `将当前商户档案（${totals.merchants}）、主体绑定（${totals.bindings}）、合同审批（${totals.contracts}）与三类资料关联（本页 ${linkedMaterialsCount}）打包登记为一条导出留痕；本按钮只登记、不生成文件。请填写导出原因，作为审计留痕。`,
             validate: () => (exportReason.trim() ? null : TEXT.exportReasonRequired),
             content: (
               <label>导出原因<input data-testid="admission-audits-export-reason" value={exportReason} onChange={(event) => setExportReason(event.target.value)} /></label>

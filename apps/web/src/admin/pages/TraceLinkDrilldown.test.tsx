@@ -95,14 +95,15 @@ describe("全链下钻 P1-A：目标页按 ?focus= 定位", () => {
     ];
     const labels = { businessTypes: [{ code: "merchant", name: "商户" }], actorTypes: [], eventNames: [{ code: "merchant.updated", name: "创建或修改商户" }], permissions: [] };
     const api = {
-      get: vi.fn().mockImplementation((path: string) => Promise.resolve(path.includes("/api/v1/audit/labels") ? labels : rows)),
-      getPaged: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, size: 10 }),
+      get: vi.fn().mockImplementation((path: string) => Promise.resolve(path.includes("/api/v1/audit/labels") ? labels : [])),
+      getPaged: vi.fn().mockImplementation((path: string) => Promise.resolve(path.includes("/api/v1/audit/operation-events")
+        ? { items: rows, total: 1, page: 1, size: 50 } : { items: [], total: 0, page: 1, size: 10 })),
       post: vi.fn().mockResolvedValue({}),
       put: vi.fn(), patch: vi.fn(), delete: vi.fn(),
     } as unknown as AdminApiClient;
     render(<AuditEventsPage {...baseProps(api, { focusObjectId: "merchant:m-42" })} />);
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringContaining("/api/v1/audit/operation-events")));
-    const calledWith = String((api.get as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] ?? "");
+    await waitFor(() => expect(api.getPaged).toHaveBeenCalledWith(expect.stringContaining("/api/v1/audit/operation-events")));
+    const calledWith = String((api.getPaged as ReturnType<typeof vi.fn>).mock.calls.find((call) => String(call[0]).includes("/api/v1/audit/operation-events"))?.[0] ?? "");
     expect(calledWith).toContain("business_type=merchant");
     expect(calledWith).toContain("business_id=m-42");
     // 227-R3（PGM:287）：「操作」列显示事件名中文名，不显示原码。

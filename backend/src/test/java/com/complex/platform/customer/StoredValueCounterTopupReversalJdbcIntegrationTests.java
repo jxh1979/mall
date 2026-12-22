@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
@@ -385,8 +385,8 @@ class StoredValueCounterTopupReversalJdbcIntegrationTests {
     }
 
     private List<String> auditEvents(RequestPostProcessor who, String businessId) throws Exception {
-        return JsonPath.read(mockMvc.perform(get("/api/v1/audit/operation-events").param("business_id", businessId).param("limit", "1000")
-                .with(who)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data[*].event_name");
+        return JsonPath.read(mockMvc.perform(get("/api/v1/audit/operation-events").param("business_id", businessId).param("size", "200")
+                .with(who)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.items[*].event_name");
     }
 
     private String pendingSummary(RequestPostProcessor who) throws Exception {

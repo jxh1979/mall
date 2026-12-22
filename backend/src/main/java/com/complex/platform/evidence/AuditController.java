@@ -4,7 +4,9 @@ import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.ApiResponse;
+import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.security.ExportFileService;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -16,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.http.ResponseEntity;
@@ -37,14 +40,16 @@ public class AuditController implements ExportFileService.Source {
     private final ExportFileService exportFiles;
     private final AuditLabels labels;
     private final AuditDisplayNames displayNames;
+    private final AuditBusinessNames businessNames;
 
     public AuditController(AuditEventService service, AuthorizationService authorizationService, ExportFileService exportFiles,
-            AuditLabels labels, AuditDisplayNames displayNames) {
+            AuditLabels labels, AuditDisplayNames displayNames, AuditBusinessNames businessNames) {
         this.service = service;
         this.authorizationService = authorizationService;
         this.exportFiles = exportFiles;
         this.labels = labels;
         this.displayNames = displayNames;
+        this.businessNames = businessNames;
     }
 
     /** 第十八批 AN 段第 227 条 227-R2：操作日志视图显示用的业务类型、操作人类型、事件名与权限中文名，每节「码、中文名」列表。 */
@@ -75,21 +80,34 @@ public class AuditController implements ExportFileService.Source {
         return permissions;
     }
 
+    /**
+     * 第十八批 EQ 段第 542、544 条：操作留痕查询的行＝留痕各字段平铺，另带操作人的员工档案姓名（规矩 40「姓名（账号）」由页面拼，没有档案的为空）与
+     * 业务对象整段显示文字（见 AuditBusinessNames，取不到的为空）。
+     */
+    public record OperationEventRow(@JsonUnwrapped AuditEvent event, String actorName, String businessName) {
+    }
+
+    /** 第十八批 EQ 段第 541 条 541-R1（PGM:682「内部稽核可查看本综合体全部数据」）：按页取、带总数，page 从 1 起，size 夹在 1～200。 */
     @GetMapping("/operation-events")
-    public ApiResponse<List<AuditEvent>> queryOperationEvents(
+    public ApiResponse<PageResponse<OperationEventRow>> queryOperationEvents(
             @RequestParam(name = "business_type", required = false) String businessType,
             @RequestParam(name = "business_id", required = false) String businessId,
             @RequestParam(name = "actor_id", required = false) String actorId,
             @RequestParam(name = "event_name", required = false) String eventName,
             @RequestParam(name = "from", required = false) String from,
             @RequestParam(name = "to", required = false) String to,
-            @RequestParam(name = "limit", defaultValue = "100") int limit) {
+            @RequestParam(name = "page", defaultValue = "1") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size) {
         authorizationService.requirePermission("audit.operation_log.view");
         // 第十八批 BA 段第 324 条 324-R1：读范围见 AuditEventService.ReadScope。
         AuditEventService.ReadScope scope = AuditEventService.ReadScope.of(authorizationService, "audit.operation_log.view");
-        return ApiResponse.ok(service.searchOperationEvents(
-                businessType, businessId, actorId, eventName, parseInstant(from), parseInstant(to), limit,
-                scope.merchantId(), scope.projectIds()));
+        PageResponse<AuditEvent> events = service.searchOperationEventsPage(businessType, businessId, actorId, eventName,
+                parseInstant(from), parseInstant(to), page, size, scope.merchantId(), scope.projectIds());
+        Map<String, String> staffNames = displayNames.staffNames(ids(events.items(), AuditEvent::actorId));
+        Map<UUID, String> objects = businessNames.names(events.items());
+        return ApiResponse.ok(new PageResponse<>(events.items().stream()
+                .map(event -> new OperationEventRow(event, staffNames.get(event.actorId()), objects.get(event.id()))).toList(),
+                events.page(), events.pageSize(), events.total()));
     }
 
     @GetMapping("/operation-events/export")
@@ -169,7 +187,8 @@ public class AuditController implements ExportFileService.Source {
                     parseInstant(to), last, EXPORT_BATCH, scope.merchantId(), scope.projectIds());
             Map<String, String> staffNames = displayNames.staffNames(ids(batch, AuditEvent::actorId));
             Map<String, String> merchantNames = displayNames.merchantNames(ids(batch, AuditEvent::merchantId));
-            batch.forEach(event -> rows.add(exportRow(event, eventNames, actorTypes, permissions, businessTypes, staffNames, merchantNames)));
+            Map<UUID, String> objects = businessNames.names(batch);
+            batch.forEach(event -> rows.add(exportRow(event, eventNames, actorTypes, permissions, businessTypes, staffNames, merchantNames, objects)));
             last = batch.size() < EXPORT_BATCH ? null : batch.get(batch.size() - 1);
         } while (last != null);
         return new ExportFileService.Table("操作留痕", filters, EXPORT_COLUMNS, rows);
@@ -194,19 +213,21 @@ public class AuditController implements ExportFileService.Source {
     /**
      * 第十八批 CU 段第 428 条 428-R1（PGM:287「……导出文件表头与内容……必须全部为中文……可以不用中文的只有四样，没有第五样：单据号、设备编号、二维码内容、
      * 系统内部标识符。」）：事件名称、结果、操作人类型、终端、权限、业务类型写中文名，未登记的事件名写「其他操作」、其余写「其他」；
-     * 业务编号、请求编号照原样，原值为空的照旧留空。第十八批裁决 98 推出项 4、5（已-15「改成店名、人名」）：操作人有员工档案的写「姓名（账号）」，
+     * 请求编号照原样，原值为空的照旧留空。第十八批 EQ 段第 544 条 544-R1：业务编号写业务对象的名字、原编号括在后面，取不到名字的照写编号
+     * （见 AuditBusinessNames）。第十八批裁决 98 推出项 4、5（已-15「改成店名、人名」）：操作人有员工档案的写「姓名（账号）」，
      * 没有的（含客人等外部人员）照写编号；商户写商户名称，查不到照写编号。
      */
     private static List<String> exportRow(AuditEvent event, Map<String, String> eventNames, Map<String, String> actorTypes,
             Map<String, String> permissions, Map<String, String> businessTypes, Map<String, String> staffNames,
-            Map<String, String> merchantNames) {
+            Map<String, String> merchantNames, Map<UUID, String> objects) {
         String staff = event.actorId() == null ? null : staffNames.get(event.actorId());
         String store = event.merchantId() == null ? null : merchantNames.get(event.merchantId());
         return Arrays.asList(event.occurredAt() == null ? null : EXPORT_TIME.format(event.occurredAt()),
                 name(eventNames, event.eventName(), "其他操作"), resultName(event.eventResult()),
                 name(actorTypes, event.actorType(), "其他"), staff == null ? event.actorId() : staff + "（" + event.actorId() + "）",
                 terminalName(event.terminal()), name(permissions, event.permissionCode(), "其他"),
-                name(businessTypes, event.businessType(), "其他"), event.businessId(), event.requestId(), store == null ? event.merchantId() : store);
+                name(businessTypes, event.businessType(), "其他"), objects.getOrDefault(event.id(), event.businessId()), event.requestId(),
+                store == null ? event.merchantId() : store);
     }
 
     private static String name(Map<String, String> names, String code, String other) {

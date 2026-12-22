@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.ticketing.PassPoolOverflowChanges;
 import java.time.LocalDate;
@@ -88,12 +88,12 @@ public class PassPoolOverflowSummary {
                 new MapSqlParameterSource("id", r.get("ticket_type_id")), String.class).stream().findFirst().orElse("已删除的票种");
     }
 
-    private static String channelValue(Map<String, Object> r) {
+    public static String channelValue(Map<String, Object> r) {
         return r.get("fixed_amount_cent") != null ? "每张 " + RetroText.money(((Number) r.get("fixed_amount_cent")).longValue())
                 : RetroText.bps(((Number) r.get("fee_bps")).longValue());
     }
 
-    private static String serviceFeeValue(Map<String, Object> r) {
+    public static String serviceFeeValue(Map<String, Object> r) {
         return new SingleBarServiceFeeRetro.FeeVersion(null, null, (String) r.get("merchant_id"), null, ((Number) r.get("fee_bps")).intValue(),
                 r.get("fixed_amount_cent") == null ? null : ((Number) r.get("fixed_amount_cent")).longValue(),
                 r.get("merchant_id") == null || r.get("monthly_cap_amount_cent") == null ? null
