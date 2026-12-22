@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
@@ -8,6 +8,7 @@ import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.ArApItemSourceRecord;
 import com.complex.platform.finance.FinanceRepository;
 import com.complex.platform.settlement.CommissionRetroRecovery;
+import com.complex.platform.settlement.InternalPayDayService;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.util.Map;
@@ -22,13 +23,15 @@ class BarCommissionResettlement {
     private final BusinessDayResolver days;
     private final FinanceRepository finance;
     private final ObjectProvider<CommissionRetroRecovery> recovery;
+    private final InternalPayDayService payDays;
 
     BarCommissionResettlement(JdbcTemplate jdbc, BusinessDayResolver days, FinanceRepository finance,
-                              ObjectProvider<CommissionRetroRecovery> recovery) {
+                              ObjectProvider<CommissionRetroRecovery> recovery, InternalPayDayService payDays) {
         this.jdbc = jdbc;
         this.days = days;
         this.finance = finance;
         this.recovery = recovery;
+        this.payDays = payDays;
     }
 
     void record(BarBillRecord bill, BarCommissionCalculationRecord previous, long base, long amount, String actor) {
@@ -49,21 +52,26 @@ class BarCommissionResettlement {
 
         String bar = bill.merchantId() == null ? bill.barId() : bill.merchantId();
         var accrual = days.merchantBusinessDate(null, bar, previous.createdAt());
-        String month = YearMonth.from(days.barBillBusinessDate(bill.id())).toString();
+        YearMonth month = YearMonth.from(days.barBillBusinessDate(bill.id()));
         for (Map<String,Object> row : jdbc.queryForList("""
-                SELECT s.company_id, s.project_id, s.due_date FROM bar_commission_settlements s
+                SELECT s.company_id, s.project_id FROM bar_commission_settlements s
                   JOIN staff_dispatch_records d ON s.merchant_id=d.merchant_id AND s.company_id=d.company_id
                  WHERE s.month=? AND s.merchant_id=? AND s.created_at>=?
                    AND d.user_id=? AND d.start_date<=? AND (d.end_date IS NULL OR d.end_date>=?)
-                """, month, bar, java.sql.Timestamp.from(previous.createdAt()), previous.salesStaffId(), accrual, accrual)) {
+                """, month.toString(), bar, java.sql.Timestamp.from(previous.createdAt()), previous.salesStaffId(), accrual, accrual)) {
             String source = previous.id() + "#" + bill.reopenCount();
             String key = Hashing.idempotencyCode(source);
             String item = "arap_dcs_" + key;
             long cents = Math.abs(delta);
-            finance.appendArApItem(new ArApItemRecord(item, "ARAP-DCS-" + key, delta > 0 ? "payable" : "receivable",
+            String project = (String) row.get("project_id");
+            // 第 803 条。本次新挂的账按现在的时刻排付款日，原月结的付款日可能已过。
+            var schedule = payDays.schedule("dispatch_commission_transfer", project, month.atDay(1), now);
+            var entry = new ArApItemRecord(item, "ARAP-DCS-" + key, delta > 0 ? "payable" : "receivable",
                     (String) row.get("company_id"), "dispatch_commission_transfer", source, cents, 0L, cents, "CNY",
-                    ((java.sql.Date) row.get("due_date")).toLocalDate(), month, delta > 0 ? "pending_payment" : "pending_collection",
-                    now, now, bar, (String) row.get("project_id"), null, null, "派驻提成重结差额（" + bill.billNo() + "）"));
+                    schedule.dueDate(), month.toString(), delta > 0 ? "pending_payment" : "pending_collection",
+                    now, now, bar, project, null, null, "派驻提成重结差额（" + bill.billNo() + "）");
+            finance.appendArApItem(entry);
+            payDays.record(entry, schedule, project);
             finance.saveArApItemSource(new ArApItemSourceRecord("arap_src_" + item, item, "dispatch_commission_transfer", source, cents, now));
         }
     }

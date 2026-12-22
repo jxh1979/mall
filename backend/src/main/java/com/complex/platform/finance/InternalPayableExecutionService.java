@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -148,10 +148,17 @@ public class InternalPayableExecutionService {
                 // 资金不足顺延不是出款不判，原路重付仍用同一张确认。
                 paymentConfirmations.requireApproved("ar_ap_item", item.id());
                 String change = trimToNull(r.accountChangeId());
-                if (change != null && jdbc.queryForObject(
-                        "SELECT count(*) FROM internal_payable_account_changes WHERE id=? AND ar_ap_item_id=?",
-                        Integer.class, change, item.id()) == 0) {
-                    throw ApiException.conflict("ACCOUNT_CHANGE_NOT_APPROVED", "更换收款账户须经收款方所属公司财务负责人审批");
+                if (change != null) {
+                    // 第 802 条。收款方后批的账户取代先批的，只认最近一张。
+                    List<String> approved = jdbc.queryForList(
+                            "SELECT id FROM internal_payable_account_changes WHERE ar_ap_item_id=? ORDER BY approved_at DESC, id DESC",
+                            String.class, item.id());
+                    if (!approved.contains(change)) {
+                        throw ApiException.conflict("ACCOUNT_CHANGE_NOT_APPROVED", "更换收款账户须经收款方所属公司财务负责人审批");
+                    }
+                    if (!change.equals(approved.getFirst())) {
+                        throw ApiException.conflict("ACCOUNT_CHANGE_SUPERSEDED", "已有更新的换账户审批，请用最近一张或原收款账户");
+                    }
                 }
                 // 看-19：在应付行锁内按已登记的付款次数判断，退汇也不恢复换账户审批。相同请求由幂等入口重放。
                 if (change != null && Boolean.TRUE.equals(jdbc.queryForObject(
@@ -318,9 +325,10 @@ public class InternalPayableExecutionService {
                 Attempt failed = latest(item.id()).filter(a -> "failed".equals(a.status()))
                         .orElseThrow(() -> ApiException.conflict("ACCOUNT_CHANGE_NOT_ALLOWED", "只有付款失败待处理的款项可更换收款账户"));
                 String id = "ipac_" + UUID.randomUUID().toString().replace("-", "");
+                // 批准时刻取锁住应付行之后的时钟。事务开始时刻可能与批准先后相反，付款只认最近一张。
                 jdbc.update("""
                         INSERT INTO internal_payable_account_changes(id,ar_ap_item_id,failed_attempt_id,new_account_ref,reason,approved_by,approved_at)
-                        VALUES(?,?,?,?,?,?,now())
+                        VALUES(?,?,?,?,?,?,clock_timestamp())
                         """, id, item.id(), failed.id(), r.newAccountRef().trim(), r.reason().trim(), auth.currentActor().id());
                 audit.recordSuccess("merchant_portal.payee_account.approved", PAYEE_APPROVE, "ar_ap_item", item.id(), null, key,
                         Map.of("account_change_id", id, "failed_attempt_id", failed.id()));

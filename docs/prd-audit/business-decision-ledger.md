@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.92
+文档版本：V1.93
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19643,3 +19643,23 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
 - 弹窗题面一并写明、操作员看过的口径：有人点“认领”就算有人处理，停止上报；“低”级照旧只进列表、不上报。
 - 实现状态：改句先于代码，随待开发清单第 539 条（18FC）做；现码只有人工升级，没有定时上报。
 - 生效版本与 SHA-256：`docs/business-system-map-for-operations-v0.1.html` V0.54→V0.55（`5f99e31cbaa3286dd19638f58537d233eec3f1dbe73e1e0bba212734f9194434`）；`docs/business-enum-quick-reference-v0.1.html` V0.43→V0.44（`05d6b7d6cb1e166bdc75fe2654cc08077b114ba8ea89a4d09cf44b522f699ac5`）；配套同步 `entry-registry.csv`、`authority-rule-ledger.csv` 与本台账（V1.91→V1.92）。
+
+- 18FD 落地位置补记（2026-12-22）：第十八批 FD 段（batch180）。来源是 18DV～18EA 的合并后复核，操作员 2026-12-22 看过 18EA 复查报告后回复「开修复段」，本段修待开发清单第 797～806 条。迁移 V875 给 internal_payable_schedules 加 notice_item_id，没有新增操作。
+  - 第 797 条，退租后不再出账。退租、提前终止、到期结算终审落账时，ContractService.finalizeContractAfterSettlement 按截止月（退租日或到期日所在月）对 ContractRepository.contractChainIds 整条变更链调用 voidUnpaidRentBills，作废次月起的租金、物业费、车位月租。没出账的计划直接作废，已挂未收的应收红冲，已收过款的不动。动作在 postTerminationLedger 押金抵扣之后、同一事务内。根因是 applyAmendment 换约时车位月租的计划留在「已变更」的原合同上，而 ContractFeePlans 出账放行该状态。核对 ContractExitVoidsLaterFeesProdHttpTests（换约后退租、终审拖过出账日、同商户续租合同不受影响）。其中 feesIssuedWhileTheFinalApprovalWasPendingAreReversed 同时断言终审通过后商户专区费用总表的「计划中」只剩退租当月。
+  - 第 798 条，汇总出账短信不漏不重。MerchantSettlementStatementNoticeJob.notifySummaries 取代原来按整月封口的写法，notice_item_id 记这一行并进了哪条短信的代表单据。已可见且代表单据没有出账发送记录的行，按店、项目、账期汇总成一条，先标代表单据再发。每行恰好进一条，发过之后才可见的只发新增部分，没发出去、没留下发送记录的下一轮连同晚到的一起补发。只有扣回也通知。不带付款时点的旧版赠饮已没有来源（FinanceBarReceivableLedgerService.postGift 挂账时一并固化付款时点），相应并计删去。18EA 第 636 条后续确认里「已发不重发」的整月口径由本条取代。核对 MerchantSettlementStatementNoticeJobTests 的 lateLineIsNotifiedOnceWithOnlyTheAddedAmount、unsentBatchIsSentTogetherWithTheLateLine、distributionMessageCannotDiscloseDrinksBeforeTheirStatementDate、recoveryOnlyMonthNotifiesOnceEvenWithoutADistributionPayable。
+  - 第 799 条，内部价券合发。partner_voucher 不再每核销一张发一条，与通票共用 notifySummaries 取行和标记，单独成一条，写张数与合计应付，异议截止日取这批里最早的。核对 vouchersOfOneMonthAreSentAsOneNoticeApartFromThePass。
+  - 第 800 条，正式分红单等合同费用出账并挂接。DividendService.runCompute 对正式单在税费登记闸之后加判 DividendRepository.listMonthsWithUnattachedContractFees。本期内没作废的合同租金、物业费计划，还没出账，或出了账还没自动挂接进商户费用台账的，不出单并列出月份，月度预览不判。已挂接后被红冲、冲正行没挂接也没在台账手工冲销的，同样不出单。车位月租不进费用台账，不判。不按合同状态过滤：已终止合同的截止月以前费用在终审前必须全部出账，以后月份的计划在办结时作废，不会互相等，而已退那份租约的租金没挂接时照样要拦。已登记关店的只看到关店日所在月，因为以后月份的计划要等退租终审才作废，而终审先等关停结算、关停结算先等这张单。核对 DividendUnbilledContractFeeProdHttpTests（没出账不出单、出了账没挂接不出单、挂接后扣到租金，预览不等，半年方案 10 月 10 日关店不互相等）。
+  - 第 801 条，短信写中文费用名。MerchantSettlementStatementNoticeJob.notifyVisibleStatements 逐笔短信的费用名，商户费用钱路（merchant_fee）取单据来源的中文名（合同租金、物业费、车位月租、工单用料费、退租违约金），别的钱路不变。核对 noticeNamesTheFeeInChineseForEveryRoute，它覆盖全部钱路，断言短信原因里没有英文代码。
+  - 第 802 条，重付只认最近一张换账户审批。InternalPayableExecutionService.initiate 引用更早的审批报 409 ACCOUNT_CHANGE_SUPERSEDED，判断在应付行锁内。approveAccountChange 的批准时刻改取锁后时钟。后台 FinanceInternalPayablePanel 只提供最近批准且没用过的一张，用过后回到原收款账户。核对 InternalPayableExecutionJdbcIntegrationTests.onlyTheLatestAccountChangeApprovalCanBeUsed 与 FinanceArApLedgerPage 换账户用例。
+  - 第 803 条，派驻提成差额另排付款日。BarCommissionResettlement.record 与 BarBillAnomalyService.reverseDispatchedCommissionTransfers 挂派驻提成差额与冲回时，按 InternalPayDayService.schedule 以本次挂账时刻另排付款日，并写付款时点固化行，不沿用原月结的付款日。应付可改期，应收只能查执行状态。提成已月结拨付而付账日规则或工作日日历缺失的，反结重结与异常作废整笔拒绝（PAY_DAY_NOT_CONFIGURED、WORKING_CALENDAR_MISSING）。核对 BarCommissionSnapshotProdHttpTests 的 reopenedBillWithMoreCommissionSchedulesThePayableDifferenceFromItsOwnPosting、approvedReopenAppendsOneAdjustmentAndRecoversThePaidDispatchDifference，以及 BarBillAnomalyJdbcIntegrationTests 的作废冲回用例。
+  - 第 804 条，月结只算一次付款时点。BarPayrollAllocationService.commit 同一次月结只在第一笔跨主体拨付时算一次。发薪主体就是酒吧结算主体的仍不要求付账日规则。核对 BarPayrollAllocationJdbcIntegrationTests.oneCloseResolvesThePayDayOnceForAllStaff。
+  - 第 805 条，删除生产走不到的旧路。ContractService.generateRentBill、generatePeriodBillsOnce、genFeeBill，ContractExpiryJob.runOnce，MerchantBillingService 出单与异议，FinanceService.persistDerivedArApItem 不再有「依赖为空走旧写法」的分支。ContractRepository 只留一个写入口 insertRentBill（按已批排期定到期日，有计划的回填计划行，抽成账单直接建行），删 insertScheduledRentBill 与「沿用冲正行到期日」的查询。第五轮裁决第 1 条的落地说明相应更新：日结锁定原行的冲正行仍取作废当日，重排应收改按出账时的项目排期定到期日，仍不回改原日结金额。手工拼装的测试改为注入真实或最小的计划对象，断言到期日按项目已批排期。
+  - 第 806 条，删没用的代码。① FinanceService.postTurnoverRentLedger 去掉到期日参数，TurnoverRentBillRequest 去掉 dueDate，billTurnoverRent 契约同步去掉 due_date，到期日一律由项目排期确定。② 删 InternalPayDayService.RuleRequest 只有测试在用的 10 参构造。③ FinanceService.createPartnerVoucherPayable 删除，外部合作方券应付只在 FinanceVoucherService.createExternalPartnerVoucherPayable 一处实现，仍不排内部付账日、走对外付款流程。
+  - 复核后补改（2026-12-22）。
+    - 退租终审红冲已出账的合同费用后，由 ContractFeePlans.notifyReversed 合成一条调整短信，写明月份、费目与冲回合计，只作废计划的不发。还没发出账短信就红冲的，MerchantSettlementStatementNoticeJob 不再通知应付。核对 ContractExitVoidsLaterFeesProdHttpTests 与 MerchantSettlementStatementNoticeJobTests.rentReversedBeforeTheNextRoundIsNotNotifiedAsDue。
+    - 分红闸补认挂接后又被红冲的租金、物业费。自动挂接冲正行，或财务红字冲销原行后，才能出正式单。核对 DividendUnbilledContractFeeProdHttpTests.rentReversedAfterAttachingIsClearedFromTheLedgerBeforeTheOfficialStatement。物业费改由关店用例单独触发，租金、物业费各有一条用例守住。
+    - 月结的付款时点由整次月结的全部账单共用，原先每张账单各算一次。
+    - FinanceInternalPayablePanel 登记被拒后重新读取，下拉随即换成最近批准的一张。
+    - 三份 PRD 写明出账短信补发只限没留下发送记录的，已记发送失败的不自动重发。
+  - 本段边界。以下另行登记，本段没改：合同车位月租未挂入商户费用台账，营业额抽成租金没有计划行、未出账时第 800 条的闸拦不到，酒吧关店后终审拖过出账日时关店月之后的租金可能扣进关店所在期的分红，终审前已收款的退租月之后账单不自动冲回。
+- 18FD 合并前变基（2026-12-23）：本段自 128ad3e2 变基到 origin/main 155afcb3；合并时 OpenAPI 共 1486 个操作（主干 1486）、info.version V1.56、决策台账 V1.93，Flyway 最新 V875（共 676 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -256,7 +256,7 @@ class InternalPayDayJdbcIntegrationTests {
     void drinkPaySlotIsApprovedSeparatelyWithoutTakingASeparateStatementDay() {
         act(financeA);
         var draft = payDays.submit(new InternalPayDayService.RuleRequest(key(), "route", "pass_drink_settlement",
-                null, null, null, null, 3, LocalDate.of(2041, 1, 1), "赠饮选第三个付账日"));
+                null, null, null, null, 3, LocalDate.of(2041, 1, 1), "赠饮选第三个付账日", null, null, null));
         assertThat(draft.statementDay()).isEqualTo(1);
         act(financeB);
         payDays.decide(draft.id(), new InternalPayDayService.DecisionRequest(key(), "approve"));
@@ -449,11 +449,12 @@ class InternalPayDayJdbcIntegrationTests {
 
     private InternalPayDayService.RuleRequest routeRequest(String route, int statementDay, int slot, LocalDate from) {
         return new InternalPayDayService.RuleRequest(key(), "route", route, null, null, null, statementDay, slot, from,
-                "按财务工作负荷统一制定");
+                "按财务工作负荷统一制定", null, null, null);
     }
 
     private InternalPayDayService.RuleRequest payDaysRequest(int d1, int d2, int d3) {
-        return new InternalPayDayService.RuleRequest(key(), "pay_days", null, d1, d2, d3, null, null, null, "调整三个付账日");
+        return new InternalPayDayService.RuleRequest(key(), "pay_days", null, d1, d2, d3, null, null, null, "调整三个付账日",
+                null, null, null);
     }
 
     private void routeRule(String route, int statementDay, int slot) {

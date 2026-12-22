@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.68
+// 文件版本：V0.69
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -3624,13 +3624,13 @@ public class FinanceService implements TerminationSettlementPort {
      * source_type=turnover_rent_reversal，source_id＝退款单，归本期），一笔退款只一行、重出不重挂。调用方先授权（同 computePeriodTurnoverRentSnapshot）。
      */
     public void postTurnoverRentLedger(String merchantId, String projectId, String period, TurnoverCalc calc,
-            boolean billedByMinimum, LocalDate dueDate) {
+            boolean billedByMinimum) {
         repository.insertTurnoverSaleSnapshots(merchantId, period, calc.snapshots(), billedByMinimum);
         for (TurnoverReversal reversal : calc.reversals()) {
             if (reversal.amountCent() > 0
                     && !repository.existsArApItemBySource("payable", "turnover_rent_reversal", reversal.refundId())) {
                 persistDerivedArApItem("payable", merchantId, "turnover_rent_reversal", reversal.refundId(), reversal.amountCent(),
-                        derivedKeyDigest(reversal.refundId()), merchantId, period, dueDate, projectId);
+                        derivedKeyDigest(reversal.refundId()), merchantId, period, null, projectId);
             }
         }
     }
@@ -3943,13 +3943,6 @@ public class FinanceService implements TerminationSettlementPort {
     public record DividendArrearsItem(String arApItemId, String itemNo, long unpaidCent, String counterpartyId) {
     }
 
-    /** 批3:内部价采购券核销回流 -> 按内部结算价给第三方挂应付(payable, counterparty=partnerId)。 */
-    public String createPartnerVoucherPayable(String partnerId, long internalPriceCent, String idempotencyKey) {
-        ArApItemRecord item = persistDerivedArApItem(
-                "payable", partnerId, "partner_voucher", idempotencyKey, internalPriceCent, idempotencyKey, null);
-        return item.id();
-    }
-
     /**
      * 退租应退押金落台账（#3② 多合同超退根治）：FOR UPDATE 锁定权威余额（并发退租串行化）→ 按锁定余额封顶（race-safe）→
      * 挂 ar_ap 应付（source_type='deposit_refund'）+ 写 deposit_ledger refund 行扣减余额，使同一商户后续合同读到已减余额、不叠加超退。
@@ -4071,7 +4064,7 @@ public class FinanceService implements TerminationSettlementPort {
         String period = java.time.YearMonth.from(periodStart).toString();
         String projectId = repository.findContractProjectId(rule.contractId());
         // 第十八批 U 段第 155 条 155-R1：同一事务写本期逐笔快照、挂跨期退款冲正；本入口只出抽成应收、不读合同收租方式，原月是否按保底只看规则保底。
-        postTurnoverRentLedger(rule.merchantId(), projectId, period, calc, calc.ruleMinApplied(), null);
+        postTurnoverRentLedger(rule.merchantId(), projectId, period, calc, calc.ruleMinApplied());
         // 营业额抽成应收：counterparty=商户。V299 起落 accounting_period=期间起始月——
         // 租金自动挂接（费用台账→分红基数）按 accounting_period 归期；历史行无期间标记不挂接（如实边界）。
         // 18F 第 80 条（PGM:413；裁决 M737-iter4 说明（三）「跨项目经营商户的金额按项目拆分」）：应收带合同所属项目。
@@ -4228,7 +4221,7 @@ public class FinanceService implements TerminationSettlementPort {
         boolean accrual = "receivable".equals(direction) && MerchantFeePostings.accrual(sourceType);
         if ((turnover || accrual) && projectId == null) projectId = businessDayResolver.projectOfMerchant(merchantId);
         LocalDate today = businessDayResolver.merchantBusinessDate(projectId, merchantId, now);
-        var schedule = turnover && merchantPayDays != null
+        var schedule = turnover
                 ? merchantPayDays.merchantFeeSchedule(true, projectId, java.time.YearMonth.parse(accountingPeriod).atDay(1), now)
                 : null;
         if (schedule != null) {

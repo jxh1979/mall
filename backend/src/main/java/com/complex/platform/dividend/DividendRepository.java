@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.dividend.DividendRecords.DividendPlanRecord;
@@ -212,6 +212,12 @@ public interface DividendRepository {
 
     /** months 中没有被方案商户经营主体任一已生效申报登记的所属期（首月～末月）覆盖的月份，升序。 */
     List<String> listMonthsWithoutApprovedTax(String merchantId, List<String> months);
+
+    /**
+     * months 中该商户没作废的合同租金、物业费计划还没出账，或出了账还没自动挂接进费用台账的月份，升序。挂接后被红冲、费用台账里还没冲掉
+     * （冲正行没挂接，财务也没手工冲销）的也算。车位月租不进费用台账，不算。
+     */
+    List<String> listMonthsWithUnattachedContractFees(String merchantId, List<String> months);
 
     // ── V616 211-R1 整期暂不分红／暂缓分红登记（第十八批裁决 43）──
     /** 该商户该期间未恢复的登记（同一商户同一期间至多一条）。 */

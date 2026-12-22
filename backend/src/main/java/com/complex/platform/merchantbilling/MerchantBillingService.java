@@ -1,6 +1,6 @@
 package com.complex.platform.merchantbilling;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -197,7 +197,7 @@ public class MerchantBillingService {
         validateArApReference(request, item);
         List<MerchantBillLineRecord> lines = buildLines(request);
         Instant now = Instant.now();
-        var terms = feePostings == null ? null : feePostings.requireIssued(item, now);
+        var terms = feePostings.requireIssued(item, now);
         LocalDate start = terms == null ? requireDate(request.billPeriodStart(), "bill_period_start") : terms.periodStart();
         LocalDate end = terms == null ? requireDate(request.billPeriodEnd(), "bill_period_end") : start.plusMonths(1).minusDays(1);
         if (end.isBefore(start)) {
@@ -266,7 +266,7 @@ public class MerchantBillingService {
             throw ApiException.conflict("BILL_NOT_DISPUTABLE", "商户账单当前状态不可发起异议");
         }
         Instant now = Instant.now();
-        var terms = feePostings == null ? null : feePostings.terms(existing.arApItemId());
+        var terms = feePostings.terms(existing.arApItemId());
         if (terms != null && (now.isBefore(terms.visibleAt())
                 || now.atZone(com.complex.platform.common.LocalZone.ID).toLocalDate().isAfter(terms.objectionDeadline()))) {
             throw ApiException.conflict("BILL_NOT_DISPUTABLE", "该账单不在已确认的异议期内");

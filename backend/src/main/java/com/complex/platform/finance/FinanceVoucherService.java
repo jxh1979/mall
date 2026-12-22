@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.settlement.InternalPayDayService;
@@ -35,6 +35,7 @@ public class FinanceVoucherService {
 
     /** 外部合作方沿用对外付款流程。 */
     public String createExternalPartnerVoucherPayable(String partnerId, long priceCent, String redemptionId) {
-        return finance.createPartnerVoucherPayable(partnerId, priceCent, redemptionId);
+        return finance.persistDerivedArApItem("payable", partnerId, "partner_voucher", redemptionId, priceCent, redemptionId,
+                null, null, null, null).id();
     }
 }

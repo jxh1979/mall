@@ -24,7 +24,6 @@ public record TurnoverRentBillRequest(
         List<String> evidenceAttachmentIds,
         String ruleId,
         LocalDate periodStart,
-        LocalDate periodEnd,
-        LocalDate dueDate
+        LocalDate periodEnd
 ) {
 }

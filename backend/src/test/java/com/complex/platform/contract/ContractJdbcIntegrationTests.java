@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,6 +49,7 @@ class ContractJdbcIntegrationTests {
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired private ContractFeePlans feePlans;
+    @Autowired private com.complex.platform.finance.MerchantFeePostings feePostings;
 
     @Autowired
     private ContractExpiryJob expiryJob;
@@ -575,9 +576,18 @@ class ContractJdbcIntegrationTests {
                 LocalDate.parse("2026-01-01"), LocalDate.parse("2026-08-03"), Map.of("propertyFeeCent", 88800),
                 "fixed_ratio", "by_contract", 0L, Map.of(), List.of(), null, null, List.of(), "effective", "proj_1",
                 null, null, null, now, now));
-        new ContractExpiryJob(contractService,
-                Clock.fixed(Instant.parse("2026-08-02T18:00:00Z"), ZoneOffset.UTC), true)
-                .scheduledExpireContracts();
+        // 7 月费用 8 月 3 日出账：同一次作业按北京日历日出账，按 UTC 日则还差一天。
+        com.complex.platform.finance.MerchantFeeScheduleFixture.seed(jdbcTemplate, "proj_1");
+        com.complex.platform.support.InternalPayDayFixtures.allWorking(jdbcTemplate, LocalDate.of(2026, 8, 1), LocalDate.of(2026, 10, 31));
+        jdbcTemplate.update("INSERT INTO contract_rent_bills(id,contract_id,merchant_id,project_id,period,fee_type,amount_cent,created_at,planned_at)"
+                + " VALUES('crb_tz_0803','ctr_tz_0803','mch_1','proj_1','2026-07','property_fee',88800,now(),now())");
+        ContractExpiryJob job = new ContractExpiryJob(contractService,
+                Clock.fixed(Instant.parse("2026-08-02T18:00:00Z"), ZoneOffset.UTC), true);
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "feePlans", feePlans);
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "feePostings", feePostings);
+        job.scheduledExpireContracts();
+        assertThat(jdbcTemplate.queryForObject("SELECT ar_ap_item_id IS NOT NULL FROM contract_rent_bills WHERE id='crb_tz_0803'", Boolean.class))
+                .as("到出账日的计划已出账").isTrue();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT lifecycle_status FROM contracts WHERE id='ctr_tz_0802'", String.class))
                 .isEqualTo("expired");

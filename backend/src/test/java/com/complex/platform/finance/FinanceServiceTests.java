@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.28
+// 文件版本：V0.29
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -55,6 +55,7 @@ class FinanceServiceTests {
     private InMemoryAuditEventRepository auditEventRepository;
     private AuthorizationService authorizationService;
     private FinanceService service;
+    private static final LocalDate TURNOVER_DUE = LocalDate.parse("2026-10-20");
     // 第三轮裁决第 4 条：合同域回调端口记录（每登记一笔收付款回调一次）。
     private final List<ArApItemRecord> settlementProgress = new java.util.ArrayList<>();
 
@@ -81,6 +82,11 @@ class FinanceServiceTests {
                 settlementProgress::add
         );
         service.setRefundTransactionManager(mock(org.springframework.transaction.PlatformTransactionManager.class));
+        com.complex.platform.settlement.InternalPayDayService payDays = mock(com.complex.platform.settlement.InternalPayDayService.class);
+        when(payDays.merchantFeeSchedule(org.mockito.ArgumentMatchers.eq(true), any(), any(), any())).thenAnswer(call ->
+                new com.complex.platform.settlement.InternalPayDayService.Schedule("turnover_rent", call.getArgument(2), call.getArgument(3),
+                        TURNOVER_DUE.minusDays(10), TURNOVER_DUE, TURNOVER_DUE, "pay_days_1", "route_1", 5));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "merchantPayDays", payDays);
         // AUD-007 退款额度闸已 fail-closed 常在：默认给宽松引擎 + 操作者，令既有「额度内退款成功」用例仍过；
         // 具体拒绝/额度场景各用例自行覆盖 refundAuthorizationService/currentActor。
         service.refundAuthorizationService = new RefundAuthorizationService(permissiveRefundRepo());
@@ -1652,11 +1658,12 @@ class FinanceServiceTests {
 
         ArApItemRecord item = service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
                 "bill-1", "note", List.of(), "rule_1",
-                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30"), LocalDate.parse("2026-07-10")));
+                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30")));
 
         assertThat(item.sourceType()).isEqualTo("turnover_rent");
         assertThat(item.direction()).isEqualTo("receivable");
         assertThat(item.amountCent()).isEqualTo(50000L);
+        assertThat(item.dueDate()).as("到期日按项目已批排期").isEqualTo(TURNOVER_DUE);
     }
 
     @Test
@@ -1668,7 +1675,7 @@ class FinanceServiceTests {
 
         ArApItemRecord item = service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
                 "bill-period", "note", List.of(), "rule_period",
-                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30"), LocalDate.parse("2026-07-10")));
+                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30")));
 
         assertThat(item.accountingPeriod()).isEqualTo("2026-06");
     }
@@ -1681,7 +1688,7 @@ class FinanceServiceTests {
 
         ArApItemRecord item = service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
                 "bill-floor", "note", List.of(), "rule_floor",
-                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30"), LocalDate.parse("2026-07-10")));
+                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30")));
 
         assertThat(item.amountCent()).isEqualTo(10000L);
     }
@@ -1694,7 +1701,7 @@ class FinanceServiceTests {
 
         ArApItemRecord item = service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
                 "bill-cap", "note", List.of(), "rule_cap",
-                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30"), LocalDate.parse("2026-07-10")));
+                LocalDate.parse("2026-06-01"), LocalDate.parse("2026-06-30")));
 
         assertThat(item.amountCent()).isEqualTo(80000L);
     }
@@ -1719,7 +1726,7 @@ class FinanceServiceTests {
         // 草案规则不得计费 —— 单人改动不经转正绝不生效。
         assertThatThrownBy(() -> service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
                 "bill-p0e-draft", "note", List.of(), rule.id(),
-                LocalDate.parse("2026-08-01"), LocalDate.parse("2026-08-31"), LocalDate.parse("2026-09-10"))))
+                LocalDate.parse("2026-08-01"), LocalDate.parse("2026-08-31"))))
                 .isInstanceOf(ApiException.class)
                 .extracting("code")
                 .isEqualTo("TURNOVER_RENT_RULE_NOT_ACTIVATED");
@@ -1734,7 +1741,7 @@ class FinanceServiceTests {
         financeRepository.activateTurnoverRule(rule.id());
         ArApItemRecord item = service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
                 "bill-p0e-activated", "note", List.of(), rule.id(),
-                LocalDate.parse("2026-08-01"), LocalDate.parse("2026-08-31"), LocalDate.parse("2026-09-10")));
+                LocalDate.parse("2026-08-01"), LocalDate.parse("2026-08-31")));
 
         assertThat(item.sourceType()).isEqualTo("turnover_rent");
         assertThat(item.amountCent()).isEqualTo(50000L);
@@ -1750,7 +1757,7 @@ class FinanceServiceTests {
 
         assertThatThrownBy(() -> service.billTurnoverRent(new com.complex.platform.finance.dto.TurnoverRentBillRequest(
                 "bill-p0e-archived", "note", List.of(), "rule_archived",
-                LocalDate.parse("2026-08-01"), LocalDate.parse("2026-08-31"), LocalDate.parse("2026-09-10"))))
+                LocalDate.parse("2026-08-01"), LocalDate.parse("2026-08-31"))))
                 .isInstanceOf(ApiException.class)
                 .extracting("code")
                 .isEqualTo("TURNOVER_RENT_RULE_PERIOD_UNRESOLVED");
@@ -2234,10 +2241,11 @@ class FinanceServiceTests {
                 new FinanceService.TurnoverCalc(0L, false, List.of(), List.of(
                         new FinanceService.TurnoverReversal("refund_trv_1", 400L),
                         new FinanceService.TurnoverReversal("refund_trv_2", 200L))),
-                false, LocalDate.parse("2026-09-10"));
+                false);
 
         assertThat(financeRepository.listArApItems())
                 .filteredOn(item -> "turnover_rent_reversal".equals(item.sourceType()))
+                .allSatisfy(item -> assertThat(item.dueDate()).as("冲正与正向账单同一套排期").isEqualTo(TURNOVER_DUE))
                 .extracting(item -> item.itemNo().substring(item.itemNo().indexOf('-') + 1))
                 .hasSize(2)
                 .doesNotHaveDuplicates();

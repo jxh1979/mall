@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.28
+// 文件版本：V0.29
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -614,7 +614,7 @@ class JdbcContractRepository implements ContractRepository {
      * origin_item_id 回指原行，原行不动；id 由账单 id 确定性派生，重放 DO NOTHING）并记作废时刻与原因。已有派生行回指的台账行（已走补录红冲）不再冲正。
      * 第五轮裁决第 1 条「变更的审批全部通过即视同上级审批，系统对已锁定应收照常……作废，金额归入当期、不改原日结金额」（ENUM L190「补录金额归入当期」）：
      * 日结锁定的原行照常作废；冲正行不继承原行锁（locked_day_close_id 不复制），其业务日期（到期日，日结按到期日锁台账）取作废当日（所在地日期）而非已锁定的
-     * 原营业日，原营业日经 origin_item_id 回指原行可查；原行与日结记录、汇总一律不动。未锁原行的冲正行沿用原到期日；重排账单与冲正行同日相抵（insertRentBill）。
+     * 原营业日，原营业日经 origin_item_id 回指原行可查；原行与日结记录、汇总一律不动。未锁原行的冲正行沿用原到期日。
      */
     @Override
     public List<String> voidUnpaidRentBills(List<String> contractIds, String fromPeriod, List<String> feeTypes, String reason) {
@@ -659,15 +659,6 @@ class JdbcContractRepository implements ContractRepository {
 
     @Override
     public ContractRentBillRecord insertRentBill(ContractRentBillRecord b, LocalDate dueDate) {
-        return persistRentBill(b, dueDate, false);
-    }
-
-    @Override
-    public ContractRentBillRecord insertScheduledRentBill(ContractRentBillRecord b, LocalDate dueDate) {
-        return persistRentBill(b, dueDate, true);
-    }
-
-    private ContractRentBillRecord persistRentBill(ContractRentBillRecord b, LocalDate dueDate, boolean scheduled) {
         Instant now = Instant.now();
         String sourceType = "contract_" + b.feeType();          // contract_rent / contract_property_fee / contract_energy_fee / contract_parking_monthly
         // 第五轮裁决第 2 条：租金调整在同一合同上重排——该 (合同,期,费目) 已有作废账单时，新应收的来源单号/单据号带重排序号，避开被作废原行仍占着的
@@ -676,15 +667,6 @@ class JdbcContractRepository implements ContractRepository {
                 + " AND fee_type = :ft AND voided_at IS NOT NULL", new MapSqlParameterSource().addValue("cid", b.contractId())
                 .addValue("p", b.period()).addValue("ft", b.feeType()), Integer.class);
         String rebillTag = rebill == null || rebill == 0 ? "" : "|r" + rebill;
-        // 第五轮裁决第 1 条「金额归入当期、不改原日结金额」（ENUM L190「补录金额归入当期」）：重排替代变更链上同期同费目刚作废的账单时，新应收的业务日期（到期日）
-        // 与其冲正行同日——锁定原行的冲正行记作废当日，重排应收同记作废当日，不落到已日结锁定的原营业日；未锁原行的冲正行沿用原到期日，重排应收同记该日。
-        List<String> chain = findContractById(b.contractId()).map(this::contractChainIds).orElse(List.of(b.contractId()));
-        LocalDate replacedDue = scheduled ? null : jdbcTemplate.query("""
-                SELECT r.due_date FROM contract_rent_bills v JOIN ar_ap_items r ON r.id = 'arap_void_' || v.id
-                 WHERE v.contract_id IN (:chain) AND v.period = :p AND v.fee_type = :ft AND v.voided_at IS NOT NULL
-                 ORDER BY v.voided_at DESC, r.due_date DESC LIMIT 1
-                """, new MapSqlParameterSource().addValue("chain", chain).addValue("p", b.period()).addValue("ft", b.feeType()),
-                rs -> rs.next() ? rs.getObject(1, LocalDate.class) : null);
         String sourceId = b.contractId() + "|" + b.period() + rebillTag;    // 同 sourceType 内按期唯一
         // 第 7 条（PGM:413「所有基础对象都要带“综合体项目归属”」；PGM:659）：应收带合同所属项目，按项目统计的欠费与逾期不漏。
         jdbcTemplate.update("""
@@ -703,7 +685,7 @@ class JdbcContractRepository implements ContractRepository {
                 .addValue("source_type", sourceType)
                 .addValue("source_id", sourceId)
                 .addValue("amount", b.amountCent())
-                .addValue("due_date", replacedDue == null ? dueDate : replacedDue)
+                .addValue("due_date", dueDate)
                 .addValue("period", b.period())
                 .addValue("now", timestampWithTimeZone(now)));
         jdbcTemplate.update("""
@@ -717,7 +699,7 @@ class JdbcContractRepository implements ContractRepository {
                 .addValue("source_id", sourceId)
                 .addValue("amount", b.amountCent())
                 .addValue("now", timestampWithTimeZone(now)));
-        if (scheduled && jdbcTemplate.update("""
+        if (jdbcTemplate.update("""
                 UPDATE contract_rent_bills SET ar_ap_item_id=:item, billed_at=:posted_at
                  WHERE id=:bill AND planned_at IS NOT NULL AND voided_at IS NULL AND ar_ap_item_id IS NULL
                 """, new MapSqlParameterSource("item", b.arApItemId()).addValue("bill", b.id())

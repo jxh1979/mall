@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -150,22 +150,17 @@ public interface ContractRepository {
     /**
      * 第四轮裁决第 2 条「变更生效时重排」：作废 contractIds 上账期不早于 fromPeriod、费目在 feeTypes 内、整笔未收（台账行已收额为 0）的预排账单——
      * 应收台账沿用 V344 红冲追加严格取反的冲正行（原行不动），账单记作废时刻与原因；已部分收款的不动。返回被作废的账单 id。
-     * 第五轮：租金调整终审同样调用（只作废租金）；日结锁定的原行照常作废，冲正行不继承锁、业务日期取作废当日（金额归入当期、不改原日结金额），
-     * 替代它的重排应收同记作废当日（见 {@link #insertRentBill}）。
+     * 第五轮：租金调整终审同样调用（只作废租金）；日结锁定的原行照常作废，冲正行不继承锁、业务日期取作废当日（金额归入当期、不改原日结金额）。
+     * 退租或到期结算办结时对整条变更链调用，作废截止月之后的租金、物业费与车位月租。
      */
     List<String> voidUnpaidRentBills(List<String> contractIds, String fromPeriod, List<String> feeTypes, String reason);
 
     /**
      * 逐期挂账：联动建 ar_ap_items 应收(direction=receivable/status=pending_collection/source=contract_rent)
-     * + ar_ap_item_sources + contract_rent_bills。原子。
-     * 重排替代变更链上同期同费目已作废的账单时，到期日取该作废账单冲正行的到期日（锁定原行＝作废当日、未锁＝原到期日），与冲正行同日相抵；否则用 dueDate。
+     * + ar_ap_item_sources + contract_rent_bills。原子。已有出账计划的回填该计划行，抽成账单没有计划、直接建行。
+     * dueDate＝本次已审批排期的到期日，不沿用以前冲正行的日期。
      */
     ContractRentBillRecord insertRentBill(ContractRentBillRecord bill, LocalDate dueDate);
-
-    /** 当次正式出账使用本次已审批排期，不能让以前的冲正日盖过新到期日。 */
-    default ContractRentBillRecord insertScheduledRentBill(ContractRentBillRecord bill, LocalDate dueDate) {
-        return insertRentBill(bill, dueDate);
-    }
 
     /**
      * 该合同未付应收合计（退租欠费追缴依据）：ar_ap_items 中 source_id 以 contractId 起头的 receivable 未付额。

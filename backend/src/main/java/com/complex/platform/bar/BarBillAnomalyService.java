@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.bar.BarValidation.requireRequest;
 import static com.complex.platform.bar.BarValidation.requireText;
@@ -10,6 +10,7 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.ArApItemSourceRecord;
 import com.complex.platform.finance.FinanceRepository;
+import com.complex.platform.settlement.InternalPayDayService;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -48,6 +49,7 @@ public class BarBillAnomalyService {
     private final BarBillRefundStatusService refundStatus;
     private final BarBillingService billing;
     private final FinanceRepository finance;
+    private final InternalPayDayService payDays;
 
     // 第十八批第 1 条（ENUM:187）：已锁原行的冲正行记该酒吧当前营业日。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -63,13 +65,14 @@ public class BarBillAnomalyService {
     private org.springframework.beans.factory.ObjectProvider<com.complex.platform.settlement.CommissionRetroRecovery> payrollRecovery;
 
     public BarBillAnomalyService(JdbcTemplate jdbc, BarRepository repository, AuthorizationService authorizationService,
-            BarBillRefundStatusService refundStatus, BarBillingService billing, FinanceRepository finance) {
+            BarBillRefundStatusService refundStatus, BarBillingService billing, FinanceRepository finance, InternalPayDayService payDays) {
         this.jdbc = jdbc;
         this.repository = repository;
         this.authorizationService = authorizationService;
         this.refundStatus = refundStatus;
         this.billing = billing;
         this.finance = finance;
+        this.payDays = payDays;
     }
 
     BarBillRecord raise(String billId, BarBillAnomalyRequest request) {
@@ -185,7 +188,7 @@ public class BarBillAnomalyService {
      */
     private void reverseDispatchedCommissionTransfers(String billId) {
         Instant now = Instant.now();
-        String month = java.time.YearMonth.from(businessDays.barBillBusinessDate(billId)).toString();
+        java.time.YearMonth month = java.time.YearMonth.from(businessDays.barBillBusinessDate(billId));
         for (Object[] accrual : jdbc.query("""
                 SELECT c.id, c.created_at, COALESCE(b.merchant_id, b.bar_id) AS merchant_id
                   FROM bar_commission_current c JOIN bar_bills b ON b.id = c.bill_id
@@ -193,22 +196,26 @@ public class BarBillAnomalyService {
                    AND b.settlement_status = 'settled'""", (rs, n) -> new Object[] {rs.getString("id"), java.sql.Date.valueOf(
                 businessDays.merchantBusinessDate(null, rs.getString("merchant_id"), rs.getTimestamp("created_at").toInstant()))}, billId)) {
             for (Map<String, Object> row : jdbc.queryForList("""
-                    SELECT c.id, c.commission_amount_cent, s.month, s.merchant_id, s.company_id, s.project_id, s.due_date
+                    SELECT c.id, c.commission_amount_cent, s.merchant_id, s.company_id, s.project_id
                       FROM bar_commission_current c
                       JOIN bar_bills b ON b.id = c.bill_id
                       JOIN staff_dispatch_records d ON d.user_id = c.sales_staff_id AND d.merchant_id = COALESCE(b.merchant_id, b.bar_id)
                        AND d.start_date <= CAST(? AS date) AND (d.end_date IS NULL OR d.end_date >= CAST(? AS date))
                       JOIN bar_commission_settlements s ON s.month = ?
                        AND s.merchant_id = COALESCE(b.merchant_id, b.bar_id) AND s.company_id = d.company_id AND s.created_at >= c.created_at
-                     WHERE c.id = ?""", accrual[1], accrual[1], month, accrual[0])) {
+                     WHERE c.id = ?""", accrual[1], accrual[1], month.toString(), accrual[0])) {
                 String commission = (String) row.get("id");
                 long amount = ((Number) row.get("commission_amount_cent")).longValue();
                 String key = UUID.nameUUIDFromBytes(commission.getBytes(StandardCharsets.UTF_8)).toString().replace("-", "");
                 String item = "arap_dcr_" + key;
-                finance.appendArApItem(new ArApItemRecord(item, "ARAP-DCR-" + key, "receivable", (String) row.get("company_id"),
+                String project = (String) row.get("project_id");
+                // 第 803 条。本次新挂的账按现在的时刻排付款日，原月结的付款日可能已过。
+                var schedule = payDays.schedule("dispatch_commission_transfer", project, month.atDay(1), now);
+                var entry = new ArApItemRecord(item, "ARAP-DCR-" + key, "receivable", (String) row.get("company_id"),
                         "dispatch_commission_transfer", commission, amount, 0L, amount, "CNY",
-                        ((java.sql.Date) row.get("due_date")).toLocalDate(), (String) row.get("month"), "pending_collection", now, now,
-                        (String) row.get("merchant_id"), (String) row.get("project_id")));
+                        schedule.dueDate(), month.toString(), "pending_collection", now, now, (String) row.get("merchant_id"), project);
+                finance.appendArApItem(entry);
+                payDays.record(entry, schedule, project);
                 finance.saveArApItemSource(new ArApItemSourceRecord("arap_src_" + item, item, "dispatch_commission_transfer", commission,
                         amount, now));
             }

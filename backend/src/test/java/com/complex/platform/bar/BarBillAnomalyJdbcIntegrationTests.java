@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -88,6 +88,7 @@ class BarBillAnomalyJdbcIntegrationTests {
         // 员工账号归属综合体（第十七批作废并冲正登记退款应付按操作者所在综合体落账）。
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','账单异常综合体','active',now(),now())",
                 project);
+        com.complex.platform.support.InternalPayDayFixtures.seed(jdbc);
         cashier = staff("cashier", "bar.bill.adjust", "finance.payment.register", "bar.bill.refund", "bar.table_commission.calculate");
         supervisor = staff("sup", "bar.bill.anomaly.resolve");
         // 酒吧退款分级授权闸（AUD-007）：收银员本域自助额度。
@@ -356,6 +357,11 @@ class BarBillAnomalyJdbcIntegrationTests {
                         "status", "pending_collection"));
         assertThat(jdbc.queryForObject("SELECT amount_cent FROM bar_commission_settlements WHERE id=?", Long.class, "bcs_bba_" + suffix))
                 .isEqualTo(4_500L);
+        // 第 803 条。冲回行按本次挂账重新排期，到期日不沿用原月结的付款日。
+        assertThat(jdbc.queryForList("SELECT i.due_date = s.scheduled_due_date FROM ar_ap_items i JOIN internal_payable_schedules s"
+                + " ON s.ar_ap_item_id=i.id WHERE i.source_type='dispatch_commission_transfer' AND i.source_id=?"
+                + " AND s.route=i.source_type AND s.project_id=? AND s.counterparty_id=?", Boolean.class, commission, project, company))
+                .containsExactly(true);
     }
 
     /**

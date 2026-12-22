@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -204,6 +204,36 @@ class InternalPayableExecutionJdbcIntegrationTests {
         var third = execution.initiate(item, new InternalPayableExecutionService.InitiateRequest(key(), "BANK-4", next));
         assertThat(third.attemptNo()).isEqualTo(3);
         assertThat(third.accountChangeId()).isEqualTo(next);
+    }
+
+    /** 第 802 条。收款方后批的账户取代先批的，先批的那张没用过也不能再付。最近一张付过又失败的，只能原路重付或重新审批。 */
+    @Test
+    void onlyTheLatestAccountChangeApprovalCanBeUsed() {
+        LocalDate due = nextPayDayOnOrAfter(today.plusDays(1));
+        var first = execution.initiate(item, new InternalPayableExecutionService.InitiateRequest(key(), "BANK-1", null));
+        execution.fail(item, first.id(), new InternalPayableExecutionService.FailureRequest(key(), "原账户停用", due));
+        actAsMerchant(payeeHead, payee);
+        String older = (String) execution.approveAccountChange(item,
+                new InternalPayableExecutionService.AccountChangeRequest(key(), "测试收款账户甲", "更换收款账户")).get("id");
+        String latest = (String) execution.approveAccountChange(item,
+                new InternalPayableExecutionService.AccountChangeRequest(key(), "测试收款账户乙", "账户甲写错")).get("id");
+        actAsFinance();
+
+        assertSuperseded(older);
+        var second = execution.initiate(item, new InternalPayableExecutionService.InitiateRequest(key(), "BANK-2", latest));
+        execution.fail(item, second.id(), new InternalPayableExecutionService.FailureRequest(key(), "退汇", due));
+        assertSuperseded(older);
+        assertThat(execution.initiate(item, new InternalPayableExecutionService.InitiateRequest(key(), "BANK-3", null)).accountChangeId())
+                .isNull();
+    }
+
+    private void assertSuperseded(String change) {
+        assertThat(catchThrowable(() -> execution.initiate(item,
+                new InternalPayableExecutionService.InitiateRequest(key(), "BANK-X", change))))
+                .isInstanceOfSatisfying(ApiException.class, e -> {
+                    assertThat(e.code()).isEqualTo("ACCOUNT_CHANGE_SUPERSEDED");
+                    assertThat(e.getMessage()).isEqualTo("已有更新的换账户审批，请用最近一张或原收款账户");
+                });
     }
 
     /** 更换收款账户后重付须经收款方所属公司财务负责人审批；他家或无此权限的人不能代批，未批的账户变更不能用于重付。 */

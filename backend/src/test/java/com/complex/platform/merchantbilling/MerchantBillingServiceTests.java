@@ -4,6 +4,7 @@ import com.complex.platform.support.InMemoryAuditEventRepository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
+import static org.mockito.Mockito.mock;
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.support.TestSecurityActors;
@@ -23,6 +24,7 @@ import com.complex.platform.finance.ArApPaymentRecord;
 import com.complex.platform.finance.DailyCloseRecord;
 import com.complex.platform.finance.FinanceRefundRecord;
 import com.complex.platform.finance.FinanceRepository;
+import com.complex.platform.finance.MerchantFeePostings;
 import com.complex.platform.finance.OfflinePaymentConfirmationRecord;
 import com.complex.platform.finance.PaymentIntentRecord;
 import com.complex.platform.finance.ReconciliationBatchRecord;
@@ -43,6 +45,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class MerchantBillingServiceTests {
 
@@ -57,15 +60,7 @@ class MerchantBillingServiceTests {
         merchantBillingRepository = new InMemoryMerchantBillingRepository();
         financeRepository = new InMemoryFinanceRepository();
         auditEventRepository = new InMemoryAuditEventRepository();
-        service = new MerchantBillingService(
-                merchantBillingRepository,
-                financeRepository,
-                new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()),
-                new AuditEventService(auditEventRepository),
-                noScopeAuth(),
-                null,
-                null
-        );
+        service = serviceWithAuth(noScopeAuth());
     }
 
     @AfterEach
@@ -659,20 +654,12 @@ class MerchantBillingServiceTests {
     }
 
     private MerchantBillingService serviceWithAuth(AuthorizationService auth) {
-        return new MerchantBillingService(
-                merchantBillingRepository,
-                financeRepository,
-                new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()),
-                new AuditEventService(auditEventRepository),
-                auth,
-                null,
-                null
-        );
+        return serviceWithSharedIdempotency(new InMemoryIdempotencyRepository(), auth);
     }
 
     private MerchantBillingService serviceWithSharedIdempotency(
             InMemoryIdempotencyRepository sharedRepo, AuthorizationService auth) {
-        return new MerchantBillingService(
+        MerchantBillingService target = new MerchantBillingService(
                 merchantBillingRepository,
                 financeRepository,
                 new IdempotencyService(sharedRepo, new ObjectMapper()),
@@ -681,5 +668,8 @@ class MerchantBillingServiceTests {
                 null,
                 null
         );
+        // 本类的应收都不走项目排期（返回空）；有排期的账单见 MerchantFeeScheduleProdHttpTests。
+        ReflectionTestUtils.setField(target, "feePostings", mock(MerchantFeePostings.class));
+        return target;
     }
 }

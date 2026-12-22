@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import static com.complex.platform.bar.BarPayrollRequests.*;
@@ -119,6 +119,8 @@ public class BarPayrollAllocationService {
             // 159-R9（BSM:1076「归属按服务费收取所属账期认定，以该账期月结定格时确定的应发数与扣留数为准」；第十八批裁决 35「酒吧逐店逐日查」）：
             // 逐账单按其分项营业日判该酒吧两类已最终，缺则该账单记待处理、不定格不写原件；同月已标齐的账单照常定格，补标后重办月结即补定格。
             Map<LocalDate,List<String>> notFinal=new HashMap<>();
+            // 整次月结共用。发薪主体就是酒吧结算主体的不挂往来，没配付账日规则也能月结，所以到第一笔跨主体拨付时才算。
+            var payDay=new com.complex.platform.settlement.InternalPayDayService.Schedule[1];
             for(String bill:sources(r.projectId(),r.merchantId(),period)) {
                 p.lock("refund-source:"+bill);
                 List<String> waiting=p.jdbc.queryForList("SELECT DISTINCT business_date FROM bar_payroll_bill_components WHERE source_bill_id=? ORDER BY business_date",LocalDate.class,bill).stream()
@@ -128,7 +130,7 @@ public class BarPayrollAllocationService {
                 Calculation c;
                 try {c=calculate(bill,r.month());}
                 catch(ApiException e){result.add(pending(r.projectId(),r.merchantId(),r.month(),bill,e.getMessage()));continue;}
-                result.add(commit(c));
+                result.add(commit(c,payDay));
             }
             for(String source:legacySources(r.merchantId(),period))result.add(pending(r.projectId(),r.merchantId(),r.month(),source,"来源缺失，不能自动倒推分配"));
             audit.recordSuccess("bar.payroll.month_processed",MANAGE,"bar_payroll_run",null,null,r.idempotencyKey(),
@@ -328,7 +330,7 @@ public class BarPayrollAllocationService {
         return p.jdbc.queryForObject("SELECT count(*) FROM bar_payroll_runs WHERE project_id=? AND merchant_id=? AND month=? AND source_fingerprint=?",
             Integer.class,c.project(),c.merchant(),c.month(),fingerprint(c))>0;
     }
-    private MonthRun commit(Calculation c) {
+    private MonthRun commit(Calculation c,com.complex.platform.settlement.InternalPayDayService.Schedule[] payDay) {
         String fingerprint=fingerprint(c);
         var existing=p.jdbc.query("SELECT * FROM bar_payroll_runs WHERE project_id=? AND merchant_id=? AND month=? AND source_fingerprint=?",
             this::runRow,c.project(),c.merchant(),c.month(),fingerprint);
@@ -355,7 +357,8 @@ public class BarPayrollAllocationService {
             // 每条分配单独一行：正额为酒吧对所属主体的应付，负额（退款差额）单列应收，不轧差；幂等由 run 指纹 + ON CONFLICT(id) DO NOTHING 保证。
             if(k.payer().equals(c.settlementCompany()))continue;
             String item="arap_bpt_"+allocation;long amount=Math.abs(delta);
-            var schedule=internalPayDays.schedule("bar_payroll_transfer",c.project(),YearMonth.parse(c.month()).atDay(1),now);
+            if(payDay[0]==null)payDay[0]=internalPayDays.schedule("bar_payroll_transfer",c.project(),YearMonth.parse(c.month()).atDay(1),now);
+            var schedule=payDay[0];
             var entry=new ArApItemRecord(item,"ARAP-BPT-"+allocation.substring(4),delta>0?"payable":"receivable",k.payer(),
                 "bar_payroll_transfer",allocation,amount,0,amount,"CNY",schedule.dueDate(),c.month(),
                 delta>0?"pending_payment":"pending_collection",now,now,c.merchant(),c.project());
