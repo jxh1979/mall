@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.32
+// 文件版本：V0.33
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -571,7 +571,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
     /**
      * OBS-13-02（BSM L1072「存酒到期后，系统自动结束客户存酒权益，该瓶酒先转为所在酒吧的自有库存资产；转为库存时不确认收入」；L1194 库存流水
      * 「回库（……客人存酒到期转为酒吧自有库存）」；L863「放弃的存酒按存酒到期规则转为所在酒吧的自有库存资产」）：已结束权益（到期或注销放弃，
-     * status=expired）且尚未入库的瓶逐瓶小事务转入库存；失败（没有或不止一个在用存酒库房、盘点冻结）只留失败审计，下一次作业再试。
+     * status=expired）且尚未入库的瓶逐瓶小事务转入库存；失败（没有或不止一个在用存酒库房）只留失败审计，下一次作业再试。
      */
     private void postExpiredSavedBottlesToStock(Instant now) {
         InventoryService self = applicationContext != null ? applicationContext.getBean(InventoryService.class) : this;
@@ -611,9 +611,6 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                     "须有且只有一个在用的存酒库房接收到期存酒");
         }
         String warehouseId = warehouses.getFirst().id();
-        if (repository.hasActiveStocktakeForWarehouse(warehouseId)) {
-            throw ApiException.conflict("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED", "仓库正在盘点中，盘点结束前库存变动已冻结");
-        }
         int quantity = bottle.remainingQuantity();
         repository.atomicIncreaseStockBalance(bottle.itemId(), warehouseId, quantity,
                 "balance_" + slug(bottle.itemId() + ":" + warehouseId), owner, warehouseId, projectId);
@@ -2648,11 +2645,24 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                                 "盘点已关闭，不能再登记差异");
                     }
                     String itemId = requireText(actual.itemId(), "item_id");
+                    // 账面数是整个库房的合计，同一物料分批各登一次会把别的批次当成少货；两人同时登记由唯一约束拦。
+                    if (repository.listInventoryVariancesByStocktake(id).stream()
+                            .anyMatch(v -> itemId.equals(v.itemId()) && !"rejected".equals(v.reviewStatus()))) {
+                        throw ApiException.conflict("INVENTORY_VARIANCE_ALREADY_RECORDED",
+                                "这张盘点单已登记过该物料；填错了且还没复核的，先由复核人驳回再重新登记");
+                    }
                     String reason = normalizeAllowed(actual.reason(), INVENTORY_VARIANCE_REASONS, "reason");
-                    // 2e 盘点冻结：book_qty 取系统账面值（item 在该 warehouse 全部 location 的 quantity 合计），
-                    // 不信客户端传入——此前 bookQty 由前端决定，盘点差异基线可被任意操纵，盘点公信力为零。
+                    // 盘点期间业务照常办，账面数由系统退回到清点那一刻，不信客户端传入。
+                    Instant now = Instant.now();
+                    Instant countedAt = actual.countedAt() == null ? now : actual.countedAt();
+                    if (countedAt.isAfter(now)) {
+                        throw ApiException.badRequest("VALIDATION_FAILED", "清点时刻不能晚于现在");
+                    }
+                    if (countedAt.isBefore(stocktake.createdAt())) {
+                        throw ApiException.badRequest("VALIDATION_FAILED", "清点时刻不能早于建盘点单时刻");
+                    }
                     java.math.BigDecimal bookQty = java.math.BigDecimal.valueOf(
-                            repository.sumStockBalanceByItemAndWarehouse(itemId, stocktake.warehouseId()));
+                            repository.bookQuantityAt(itemId, stocktake.warehouseId(), countedAt));
                     java.math.BigDecimal countedQty = actual.countedQty() == null
                             ? java.math.BigDecimal.ZERO : actual.countedQty();
                     // variance_qty = counted − book（带符号）。
@@ -2677,12 +2687,10 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                             && highValueDecisionService.decide(itemId, stocktake.merchantId()).highValue()) {
                         highValueReviewService.requireEvidence(photos, videos);
                     }
-                    Instant now = Instant.now();
                     return repository.saveInventoryVariance(new InventoryVarianceRecord(
                             "variance_" + slug(actual.idempotencyKey()),
                             stocktake.id(),
                             itemId,
-                            trimToNull(actual.batchNo()),
                             bookQty,
                             countedQty,
                             varianceQty,
@@ -2698,7 +2706,8 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                             now,
                             authorizationService.currentActor().id(),
                             photos,
-                            videos));
+                            videos,
+                            countedAt));
                 }
         );
     }
@@ -2833,20 +2842,26 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                                             "仓库余量不足以核销已批准的短缺，需人工调整");
                                 }
                             }
+                            // 写完再核：余额行已由本事务锁住，两人先后批两张盘点单时，后一个看得到前一个的纠账。
+                            if (repository.bookQuantityAt(variance.itemId(), stocktake.warehouseId(), variance.countedAt())
+                                    != variance.bookQty().intValue() + delta) {
+                                throw ApiException.conflict("INVENTORY_VARIANCE_BOOK_CHANGED",
+                                        "登记之后这件物料的账面数已变（另一张盘点单已纠账，或补登了清点前的进出），请先驳回；实物仍对不上的再重新登记");
+                            }
                         }
                     }
                     return new InventoryVarianceRecord(
-                            variance.id(), variance.stocktakeId(), variance.itemId(), variance.batchNo(),
+                            variance.id(), variance.stocktakeId(), variance.itemId(),
                             variance.bookQty(), variance.countedQty(), variance.varianceQty(),
                             variance.varianceAmountCent(), variance.reason(), variance.supplierId(),
                             decision, reviewer, now, variance.postedArApItemId(),
                             variance.merchantId(), variance.createdAt(), now, variance.recordedBy(),
-                            variance.photoAttachmentIds(), variance.videoAttachmentIds());
+                            variance.photoAttachmentIds(), variance.videoAttachmentIds(), variance.countedAt());
                 }
         );
     }
 
-    /** 第十八批 BK 段修复项 F01：结束盘点（置已关闭，该库房恢复出入库），实现在 StocktakeCloseService。 */
+    /** 第十八批 BK 段修复项 F01：结束盘点（置已关闭），实现在 StocktakeCloseService。 */
     @com.complex.platform.gate.GuardedAction(capability = "inventory.stocktake.create")
     @Transactional
     public StocktakeRecord closeStocktake(
@@ -3547,9 +3562,6 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
             return;
         }
         String locationId = o.fromLocationId();
-        if (locationId != null && repository.hasActiveStocktakeForWarehouse(locationId)) {
-            throw ApiException.conflict("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED", "仓库正在盘点中，盘点结束前库存变动已冻结");
-        }
         String projectId = repository.findBarProjectId(o.fromOwnerId()).orElse(null);
         String actor = currentActorId();
         for (InventoryTransferLineRecord line : lines) {
@@ -3684,9 +3696,6 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                     String returnNo = "trt_" + com.complex.platform.common.Hashing.idempotencyCode(
                             o.id() + ":" + requireText(actual.idempotencyKey(), "idempotency_key"));
                     String backTo = o.fromLocationId();
-                    if (backTo != null && repository.hasActiveStocktakeForWarehouse(backTo)) {
-                        throw ApiException.conflict("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED", "仓库正在盘点中，盘点结束前库存变动已冻结");
-                    }
                     String lenderProject = repository.findBarProjectId(o.fromOwnerId()).orElse(null);
                     Map<String, Integer> returnedNow = new java.util.HashMap<>();
                     int seq = 0;

@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -33,6 +33,8 @@ function makeApi(extraPending: unknown[] = []): AdminApi {
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("supervisor-review/pending")) return Promise.resolve(envelope([...PENDING, ...extraPending]));
+    if (url.includes("/review_hr/chain") || url.includes("/review_role/chain")) return Promise.resolve(raw([{ ...NODES[1], seq: 1, approver_kind: "role", approver_id: null }]));
+    if (url.includes("/review_hr_empty/chain")) return Promise.resolve(raw([]));
     if (url.includes("/review_c1/chain/regenerate")) return Promise.resolve(raw(NODES));
     if (url.includes("/review_orphan/chain/regenerate")) return Promise.resolve(raw([NODES[1]]));
     if (url.includes("/review_c1/chain")) return Promise.resolve(raw(NODES));
@@ -74,7 +76,7 @@ function makeApi(extraPending: unknown[] = []): AdminApi {
     if (url.endsWith("/review_voided") && init?.method !== "POST") return Promise.resolve(raw({ ...PENDING.find(row => row.decision.review_id === "review_tax")?.decision, review_id: "review_voided", review_status: "rejected" }));
     if (url.endsWith("/review_missing") && init?.method !== "POST") return Promise.resolve(new Response(JSON.stringify({ success: false, code: "SUPERVISOR_REVIEW_SCOPE_FORBIDDEN", message: "无权查看该原件" }), { status: 403, headers: { "content-type": "application/json" } }));
     if (init?.method !== "POST") {
-      const original = PENDING.find(row => url.endsWith(`/supervisor-review/${row.decision.review_id}`));
+      const original = [...PENDING, ...(extraPending as typeof PENDING)].find(row => url.endsWith(`/supervisor-review/${row.decision.review_id}`));
       if (original) return Promise.resolve(raw(original.decision));
     }
     if (url.includes("/approve")) return Promise.resolve(raw({ review_id: "review_c1", review_status: "pending_review", decision: "blocked" }));
@@ -152,6 +154,23 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     const fetchMock = vi.mocked(globalThis.fetch);
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/review_orphan/chain/regenerate"))).toBe(true));
     await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith("复核单 review_orphan 审批链已重生成，共 1 个节点"));
+  });
+
+  // 第 830 条（规矩 74「再加域公司审批」）：老板发起的人事单，主线是域公司节点。
+  it("人事单主线的角色节点写明由该店所属经营域的公司审批，其他单的角色节点照旧", async () => {
+    const review = (id: string, level: string) => ({ decision: { review_id: id, action_type: "staff.employment_status", object_type: "staff_profile", object_id: "stf_1",
+      initiated_by: "usr_boss", approval_level: level, review_status: "pending_review" }, schedule: null });
+    renderPage(ADMIN_PERMS, "review_hr", [review("review_hr", "hr_three_levels_up"), review("review_role", "specific_role")]);
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-node-main-1")?.textContent).toContain("域公司审批"));
+    expect(screen.getByTestId("approval-chain-node-main-1").textContent).toContain("该店所属经营域公司的审批人");
+    fireEvent.click(screen.getByTestId("approval-chain-select-review_role"));
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-node-main-1")?.textContent).toContain("指定角色"));
+  });
+
+  it("人事单没有审批链时写明缺的可能是哪几样", async () => {
+    renderPage(ADMIN_PERMS, "review_hr_empty", [{ decision: { review_id: "review_hr_empty", action_type: "staff.employment_status", object_type: "staff_profile",
+      object_id: "stf_1", initiated_by: "usr_boss", approval_level: "hr_three_levels_up", review_status: "pending_review" }, schedule: null }]);
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-unresolved")?.textContent).toContain("直接上级、人力会签人或该店所属经营域公司的审批人没有配齐，补齐后重新生成（薪资方案、计薪依据须重新起草提交）"));
   });
 
   it("转交当前节点提交 forwarded_to，不发写死备注（198-R5）", async () => {
@@ -297,7 +316,8 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       "inventory.stock_adjust", "inventory.purchase_receive", "inventory.saved_bottle_claim", "finance.refund", "finance.offline_payment_confirm",
       "customer.home_content.publish",
       // 第十八批 AK 段第 221 条 221-R1⑥（V625 三条恒阻断策略）：临时沽清、长期下架、解除沽清。
-      "bar.product_sold_out", "bar.product_delist", "bar.product_sold_out_release"];
+      "bar.product_sold_out", "bar.product_delist", "bar.product_sold_out_release",
+      "inventory.warehouse_location.register"];   // 第 837 条：V870 恒阻断策略，由收货库位申请直接建单
     const accessActions = ["access.role_viewable_projects.reduce", "access.position_role_template.delete", "access.scope_change", "access.scope_change.money",
       "access.grant_request", "access.grant_request.money"];
     const objectTypes = ["staff_profile", "staff_payroll_adjustment", "staff_payroll_adjustment_appeal", "contract", "bar_bill", "access_grant_request",
@@ -315,7 +335,7 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       "ticket_dynamic_pricing_rule", "verification", "inventory_stock_adjustment", "saved_bottle", "finance_refund", "finance_offline_payment_confirmation",
       "customer_home_content", "position_role_template", "bar_table_transfer_limit_approval", "archive_batch_request", "ticket_type_rule_version", "bar_product",
       "settlement_config_retro_application",
-      "finance_four_flow_config"];   // 第十八批 ET 段第 753 条 753-R1
+      "finance_four_flow_config", "warehouse_location_request"];   // 第十八批 ET 段第 753 条 753-R1
     const levels = ["one_level_up", "two_levels_up", "top_authority", "specific_role", "hr_three_levels_up"];
     const actions = [...evaluateActions, ...admissionActions, ...accessActions];
     const rows = actions.map((action, i) => ({ decision: { review_id: `rv87_${i}`, action_type: action, object_type: objectTypes[i % objectTypes.length],
@@ -347,6 +367,9 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     expect(cells(`rv87_${barProduct}`)[2]).toBe(`酒吧商品 / obj_${barProduct}`);
     const licence = objectTypes.indexOf("compliance_expiry_item");
     expect(cells(`rv87_${licence}`)[2]).toBe(`证照 / obj_${licence}`);
+    expect(cells(`rv87_${actions.indexOf("inventory.warehouse_location.register")}`)[1]).toBe("新库位登记");
+    const newLocation = objectTypes.indexOf("warehouse_location_request");
+    expect(cells(`rv87_${newLocation}`)[2]).toBe(`新库位申请单 / obj_${newLocation}`);
     expect(cells("review_c1")[2]).toBe("合同 / c1");
     expect(cells("review_c1")[4]).toBe("两级上级审批");
     expect(cells(`rv87_${levels.indexOf("hr_three_levels_up")}`)[4]).toBe("人力会签＋直属领导向上三级复核");

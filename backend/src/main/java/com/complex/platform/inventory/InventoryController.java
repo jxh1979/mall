@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -568,7 +568,7 @@ public class InventoryController {
         return ApiResponse.ok(maskVarianceCostForUnauthorized(service.reviewVariance(id, vid, request)));
     }
 
-    /** 第十八批 BK 段修复项 F01：结束盘点（核建单权限；还有待复核的差异时 409）。结束后该库房恢复出入库。 */
+    /** 第十八批 BK 段修复项 F01：结束盘点（核建单权限；还有待复核的差异时 409）。 */
     @PostMapping("/stocktakes/{id}/close")
     public ApiResponse<StocktakeRecord> closeStocktake(
             @PathVariable String id,

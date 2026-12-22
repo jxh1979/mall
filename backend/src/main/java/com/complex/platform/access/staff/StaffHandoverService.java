@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.access.staff.StaffHandoverRepository.text;
 import static com.complex.platform.common.Strings.requireText;
@@ -156,8 +156,7 @@ public class StaffHandoverService {
         if("master".equals(kind)&&!authorization.isMasterAuthority(actor))
             throw ApiException.forbidden("MASTER_AUTHORITY_REQUIRED","最高权限审批节点须由最高权限本人逐单交接");
         if("hr_three_levels_up".equals(text(review,"approval_level"))) {
-            String permission="hr_review".equals(text(source.data(),"line_code"))?"staff.hr.review":"governance.supervisor_review.approve";
-            if(!hrRouting.canReviewEmployee(targetId,text(review,"beneficiary_id"),permission))
+            if(!hrRouting.canReviewNode(text(source.data(),"line_code"),kind,targetId,text(review,"beneficiary_id")))
                 throw ApiException.forbidden("HR_APPROVER_SCOPE_INVALID","接手人须具备对应人事审批角色及员工范围");
         }
         if("role".equals(kind)&&!authorization.holdsPermissionViaRole(targetId,text(source.data(),"approver_id"))

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -149,7 +149,7 @@ class StocktakeProjectScopeJdbcIntegrationTests {
                 .hasSize(2).containsOnlyNulls();
 
         String body = "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + platformItem
-                + "\",\"counted_qty\":8,\"reason\":\"shortage\",\"photo_attachment_ids\":[\"" + photo + "\"],\"video_attachment_ids\":[\"" + video + "\"]}";
+                + "\",\"counted_qty\":8,\"counted_at\":\"" + java.time.Instant.now() + "\",\"reason\":\"shortage\",\"photo_attachment_ids\":[\"" + photo + "\"],\"video_attachment_ids\":[\"" + video + "\"]}";
         String variance = id(call(keeper, "/api/v1/inventory/stocktakes/" + stocktake + "/variances", body).andExpect(status().isOk()));
         // 范围闸在幂等之前：别的综合体的账号拿已成功的请求编号重放，照样 403。
         call(outsider, "/api/v1/inventory/stocktakes/" + stocktake + "/variances", body).andExpect(status().isForbidden())
@@ -240,8 +240,8 @@ class StocktakeProjectScopeJdbcIntegrationTests {
                 .containsEntry("merchant_id", null).containsEntry("project_id", projectA);
 
         // 商户账号照旧：甲过本店差异，乙过甲的 403。
-        String ownVariance = variance(bar, barItem, "approved", -1000L);
-        String foreignVariance = variance(bar, barItem, "approved", -500L);
+        String ownVariance = variance(stocktake(barWarehouse, merchantA), barItem, "approved", -1000L);
+        String foreignVariance = variance(stocktake(barWarehouse, merchantA), barItem, "approved", -500L);
         postVariance(account("mf", projectA, merchantA, POST), ownVariance, merchantA, UUID.randomUUID().toString())
                 .andExpect(status().isOk());
         postVariance(account("of", projectA, merchantB, POST), foreignVariance, merchantB, UUID.randomUUID().toString())

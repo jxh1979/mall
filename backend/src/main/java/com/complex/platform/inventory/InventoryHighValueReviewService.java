@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -356,10 +356,6 @@ public class InventoryHighValueReviewService {
                     b.remedyOfSavedBottleId(), b.custodianEntityId(), b.pickupLocation(), b.handedOverAt(), b.handoverId()));
         } else if (ADJUSTMENT_SUBJECTS.contains(resolved.subjectType())) {
             StockAdjustmentRecord adjustment = loadAdjustmentPending(resolved.subjectId());
-            // 送审后可能开始盘点，实际扣库前须复核所属库房。
-            if (repository.hasActiveStocktakeForWarehouse(adjustment.locationId())) {
-                throw ApiException.conflict("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED", "仓库正在盘点中，盘点结束前库存变动已冻结");
-            }
             // approve → 真正扣减（报损/盘点差异/存酒库房处置均为减少库存）+ 置 completed；存酒库房处置的流水类型取原出库或报损类型。
             int affected = repository.atomicDecreaseStockBalance(
                     adjustment.itemId(), adjustment.locationId(), adjustment.quantity(),

@@ -1,6 +1,6 @@
 package com.complex.platform.governance.chain;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import static com.complex.platform.common.Strings.requireText;
 
 /**
@@ -58,6 +59,12 @@ public class ApprovalChainService {
     /** @param roleChainFloor specific_role 策略主线的直接上级节点数下限（策略 requiredLevel；I7-01，与档位链「档位只作下限」同一规则）。 */
     public List<ApprovalChainNode> generate(String reviewId, String initiatedBy, String beneficiaryId, ApprovalLevel level,
                                             String finalApproverId, List<ParallelLine> parallelLines, int roleChainFloor) {
+        return generate(reviewId, initiatedBy, beneficiaryId, level, finalApproverId, parallelLines, roleChainFloor, id -> false);
+    }
+
+    /** @param withoutSuperior 该账号是否不设上级（商户老板、最高权限）：人事主线不足三级时，据此分清是到顶了还是上级没维护。 */
+    public List<ApprovalChainNode> generate(String reviewId, String initiatedBy, String beneficiaryId, ApprovalLevel level, String finalApproverId,
+                                            List<ParallelLine> parallelLines, int roleChainFloor, Predicate<String> withoutSuperior) {
         List<ApprovalChainNode> nodes = new ArrayList<>();
         if (level == ApprovalLevel.SPECIFIC_ROLE) {
             // R-003（PGM-1.7.1「只需指定该事项的最终审批人，系统按组织层级自动补全全部直接上级节点」）：角色审批事项也走组织链。
@@ -90,13 +97,17 @@ public class ApprovalChainService {
             // CG-12（BSM:1478 / BSM:1487「须经 HR 与该员工直属领导、向上三级复核后生效」；PGM-1.7.1「申请人与直接受益人不得审批与自己相关的申请」）：
             // 先固定直属起三个组织层级，再在该边界内排除申请人与受益人，不能借第四级补人数。
             // 三级配置不完整时整条链保持待处理；HR 会签由服务层按员工部门自动解析。
+            // 第 830 条（规矩 74）：链顶是不设上级的人时按实有几级生成。
             String start = beneficiaryId == null || beneficiaryId.isBlank() ? initiatedBy : beneficiaryId;
             List<String> path = superiorPath(start, null, null);
-            if (path.size() < HR_CHAIN_LEVELS) return nodes;
-            List<String> main = path.subList(0, HR_CHAIN_LEVELS).stream()
+            String top = path.isEmpty() ? start : path.getLast();
+            if (path.size() < HR_CHAIN_LEVELS && !withoutSuperior.test(top)) return nodes;
+            List<String> main = path.subList(0, Math.min(HR_CHAIN_LEVELS, path.size())).stream()
                     .filter(id -> !Objects.equals(id, initiatedBy) && !Objects.equals(id, beneficiaryId)).toList();
             if (main.isEmpty()) {
-                return nodes;
+                if (!Objects.equals(top, initiatedBy)) return nodes;
+                // 规矩 74「再加域公司审批」：老板本人发起、主线没有别人，由该店所属经营域的公司审批（判人见 StaffHrRoutingService.canReviewNode）。
+                nodes.add(node(reviewId, ApprovalChainNode.MAIN_LINE, 1, ApprovalChainNode.KIND_ROLE, null));
             }
             if (finalApproverId != null && !finalApproverId.isBlank() && !main.contains(finalApproverId)) {
                 throw ApiException.badRequest("FINAL_APPROVER_NOT_IN_CHAIN", "指定的最终审批人不在该员工直属领导向上三级之内");

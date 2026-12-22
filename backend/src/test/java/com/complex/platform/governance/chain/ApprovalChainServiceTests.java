@@ -22,7 +22,7 @@ import org.mockito.Mockito;
 
 // M087（PGM-1.7.1「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全从发起人到该最终审批人之间的全部直接上级节点」
 // 「需要平行线审批的另行指定该条线的最终审批人……每个部门或业务线须预先设定其平行审批的最低起点层级」）：链生成规则。
-// 文件版本：V0.02
+// 文件版本：V0.03
 class ApprovalChainServiceTests {
 
     @Test
@@ -40,6 +40,22 @@ class ApprovalChainServiceTests {
         assertThat(chain.generate("hr3", "s1", "employee", ApprovalLevel.HR_THREE_LEVELS_UP, null, List.of())).isEmpty();
     }
 
+    // 第 830 条（规矩 74「再加域公司审批」）：链顶不设上级时按实有几级；老板本人发起、主线没人的放一个角色节点。
+    @Test
+    void hrLineEndsAtSomeoneWithoutASuperiorAndFallsBackToTheDomainCompany() {
+        repository.superiors.putAll(Map.of("leader", "manager", "manager", "owner"));
+        assertThat(hr("manager", "leader")).extracting(ApprovalChainNode::approverId).containsExactly("owner");
+        assertThat(hr("hr_office", "manager")).extracting(ApprovalChainNode::approverId).containsExactly("owner");
+        assertThat(hr("owner", "manager")).singleElement().satisfies(node -> {
+            assertThat(node.approverKind()).isEqualTo(ApprovalChainNode.KIND_ROLE);
+            assertThat(node.approverId()).isNull();
+            assertThat(node.lineCode()).isEqualTo(ApprovalChainNode.MAIN_LINE);
+        });
+    }
+
+    private List<ApprovalChainNode> hr(String initiator, String employee) {
+        return chain.generate("hr4", initiator, employee, ApprovalLevel.HR_THREE_LEVELS_UP, null, List.of(), 3, "owner"::equals);
+    }
 
     private final HierarchyRepository repository = new HierarchyRepository();
     private final ApprovalChainService chain = new ApprovalChainService(repository,

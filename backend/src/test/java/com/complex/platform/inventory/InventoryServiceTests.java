@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -125,12 +125,15 @@ class InventoryServiceTests {
             inventoryRepository.seedCost(varianceItem, 1_000L);
         }
         // 384-R1：建盘点单先核库房存在与范围，盘点单商户取库房商户。各盘点用例所用库房：平台库房不挂商户，wh_a 属商户 m_a。
-        for (String warehouseId : List.of("wh_main", "wh_frozen", "wh_recon", "wh_ambi", "wh_insf")) {
+        for (String warehouseId : List.of("wh_main", "wh_counting", "wh_recon", "wh_ambi", "wh_insf",
+                "warehouse_1", "wh_cin")) {
             inventoryRepository.saveWarehouse(new WarehouseRecord(warehouseId, null, null, "main", warehouseId, "active", false,
                     Instant.now(), Instant.now()));
         }
-        inventoryRepository.saveWarehouse(new WarehouseRecord("wh_a", null, "m_a", "bar", "wh_a", "active", false,
-                Instant.now(), Instant.now()));
+        for (String warehouseId : List.of("wh_a", "store_1")) {
+            inventoryRepository.saveWarehouse(new WarehouseRecord(warehouseId, null, "m_a", "bar", warehouseId, "active", false,
+                    Instant.now(), Instant.now()));
+        }
         service = new InventoryService(
                 inventoryRepository,
                 new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()),
@@ -894,14 +897,13 @@ class InventoryServiceTests {
     }
 
     @Test
-    void stockInFrozenWhileWarehouseHasActiveStocktake() {
-        // 2e 盘点冻结：库房有未关闭盘点单（counting）时该库房入库被冻结。
-        service.createStocktake(new CreateStocktakeRequest("st-freeze", "wh_frozen", null, null));
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.createStockIn(new StockInRequest(
-                        "freeze-in", "x", List.of(), "manual_inbound", "s1", "wh_frozen",
-                        List.of(Map.of("item_id", "item_f", "quantity", 5)))))
-                .isInstanceOf(com.complex.platform.common.api.ApiException.class)
-                .extracting("code").isEqualTo("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED");
+    void stockInContinuesWhileWarehouseHasActiveStocktake() {
+        // 第 835 条：盘点期间入库照常办；入库之后再清点，差异为 0。
+        InventoryItemRecord item = createItem("counting-item");
+        StocktakeRecord stocktake = service.createStocktake(new CreateStocktakeRequest("st-counting", "wh_counting", null, null));
+        seedStock(item.id(), "wh_counting", 5);
+        assertThat(service.recordVariance(stocktake.id(), new RecordVarianceRequest("var-counting", item.id(), null,
+                new java.math.BigDecimal("5"), "shortage", null, null, null, Instant.now())).varianceQty()).isEqualByComparingTo("0");
     }
 
     @Test
@@ -2364,9 +2366,9 @@ class InventoryServiceTests {
                 "bal-var-x", "item_x", "loc_var_x", 10, 0, 10, java.time.Instant.now(), null, "wh_main"));
         // book=10, counted=7 → variance_qty=-3（盘亏）；unit_cost=500 分 → amount=-1500。
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
-                "var-1", "item_x", null,
+                "var-1", "item_x",
                 new java.math.BigDecimal("10"), new java.math.BigDecimal("7"),
-                "shortage", null, null, 500L));
+                "shortage", null, null, 500L, Instant.now()));
 
         assertThat(variance.varianceQty()).isEqualByComparingTo("-3");
         assertThat(variance.varianceAmountCent()).isEqualTo(-1500L);
@@ -2385,14 +2387,13 @@ class InventoryServiceTests {
         inventoryRepository.saveStockBalance(new StockBalanceRecord(
                 "bal-var-y", "item_y", "loc_var_y", 5, 0, 5, java.time.Instant.now(), null, "wh_main"));
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
-                "var-2", "item_y", "BATCH-1",
+                "var-2", "item_y",
                 new java.math.BigDecimal("5"), new java.math.BigDecimal("8"),
-                "overage", null, 9999L, 100L));
+                "overage", null, 9999L, 100L, Instant.now()));
 
         assertThat(variance.varianceQty()).isEqualByComparingTo("3");
         // 显式 9999 优先于 cost 估算 300。
         assertThat(variance.varianceAmountCent()).isEqualTo(9999L);
-        assertThat(variance.batchNo()).isEqualTo("BATCH-1");
     }
 
     @Test
@@ -2400,9 +2401,9 @@ class InventoryServiceTests {
         StocktakeRecord stocktake = service.createStocktake(
                 new CreateStocktakeRequest("st-appr", "wh_main", null, null));
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
-                "var-appr", "item_a", null,
+                "var-appr", "item_a",
                 new java.math.BigDecimal("3"), new java.math.BigDecimal("0"),
-                "damage", null, -3000L, null));
+                "damage", null, -3000L, null, Instant.now()));
 
         InventoryVarianceRecord reviewed = reviewVarianceAsOther(stocktake.id(), variance.id(),
                 new ReviewVarianceRequest("rev-appr", "approved", "confirmed damage"));
@@ -2425,9 +2426,9 @@ class InventoryServiceTests {
                 "bal-recon", "item_recon", "loc_recon", 10, 0, 10, java.time.Instant.now(), null, "wh_recon"));
         // 系统 book=10，counted=7 → variance_qty=-3。
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
-                "var-recon", "item_recon", null,
+                "var-recon", "item_recon",
                 new java.math.BigDecimal("10"), new java.math.BigDecimal("7"),
-                "shortage", null, -1500L, null));
+                "shortage", null, -1500L, null, Instant.now()));
 
         reviewVarianceAsOther(stocktake.id(), variance.id(),
                 new ReviewVarianceRequest("rev-recon", "approved", "confirmed shortage"));
@@ -2447,9 +2448,9 @@ class InventoryServiceTests {
                 "bal-ambi-2", "item_ambi", "loc_ambi_2", 4, 0, 4, java.time.Instant.now(), null, "wh_ambi"));
         // 系统 book=10，counted=8 → -2 盘亏。
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
-                "var-ambi", "item_ambi", null,
+                "var-ambi", "item_ambi",
                 new java.math.BigDecimal("10"), new java.math.BigDecimal("8"),
-                "shortage", null, -1000L, null));
+                "shortage", null, -1000L, null, Instant.now()));
 
         reviewVarianceAsOther(stocktake.id(), variance.id(),
                 new ReviewVarianceRequest("rev-ambi", "approved", "shortage"));
@@ -2470,9 +2471,9 @@ class InventoryServiceTests {
         // 系统 book=3，counted=0 → -3；但若并发已被扣空... 这里直接构造 book>可用：counted=0 book=3 可吸收。
         // 用 counted=-? 不合法；改为 book=3 counted=0 可吸收（3）。为触发不足，另建一笔超额：
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
-                "var-insf", "item_insf", null,
+                "var-insf", "item_insf",
                 new java.math.BigDecimal("3"), new java.math.BigDecimal("0"),
-                "shortage", null, -1500L, null));
+                "shortage", null, -1500L, null, Instant.now()));
         // 先把余额扣到不足（模拟并发出库后再批准盘亏）。
         inventoryRepository.saveStockBalance(new StockBalanceRecord(
                 "bal-insf", "item_insf", "loc_insf", 1, 0, 1, java.time.Instant.now(), null, "wh_insf"));
@@ -2489,9 +2490,9 @@ class InventoryServiceTests {
         StocktakeRecord stocktake = service.createStocktake(
                 new CreateStocktakeRequest("st-rej", "wh_main", null, null));
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
-                "var-rej", "item_b", null,
+                "var-rej", "item_b",
                 new java.math.BigDecimal("4"), new java.math.BigDecimal("4"),
-                "supplier_fault", "sup_1", 1L, null));
+                "supplier_fault", "sup_1", 1L, null, Instant.now()));
 
         InventoryVarianceRecord reviewed = reviewVarianceAsOther(stocktake.id(), variance.id(),
                 new ReviewVarianceRequest("rev-rej", "rejected", "not justified"));
@@ -2504,9 +2505,9 @@ class InventoryServiceTests {
         StocktakeRecord stocktake = service.createStocktake(
                 new CreateStocktakeRequest("st-dup", "wh_main", null, null));
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
-                "var-dup", "item_c", null,
+                "var-dup", "item_c",
                 new java.math.BigDecimal("2"), new java.math.BigDecimal("1"),
-                "shortage", null, -500L, null));
+                "shortage", null, -500L, null, Instant.now()));
         reviewVarianceAsOther(stocktake.id(), variance.id(),
                 new ReviewVarianceRequest("rev-dup-1", "approved", null));
 
@@ -2526,9 +2527,9 @@ class InventoryServiceTests {
         StocktakeRecord ownStocktake = service.createStocktake(
                 new CreateStocktakeRequest("st-a", "wh_a", null, null));
         service.recordVariance(ownStocktake.id(), new RecordVarianceRequest(
-                "va-a", "item_a", null,
+                "va-a", "item_a",
                 new java.math.BigDecimal("1"), new java.math.BigDecimal("0"),
-                "shortage", null, -100L, null));
+                "shortage", null, -100L, null, Instant.now()));
 
         // 详情含差异明细，归属一致。
         StocktakeDetailRecord detail = service.getStocktake(ownStocktake.id());
@@ -2553,9 +2554,9 @@ class InventoryServiceTests {
         StocktakeRecord stocktake = service.createStocktake(
                 new CreateStocktakeRequest("st-bind", "wh_main", null, null));
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
-                "var-bind", "item_d", null,
+                "var-bind", "item_d",
                 new java.math.BigDecimal("2"), new java.math.BigDecimal("0"),
-                "damage", null, -200L, null));
+                "damage", null, -200L, null, Instant.now()));
 
         // 用错误的 stocktakeId 复核该差异行 → 404（不属于该盘点单）。
         StocktakeRecord wrong = service.createStocktake(
@@ -3485,7 +3486,8 @@ class InventoryServiceTests {
         }
 
         @Override
-        public int sumStockBalanceByItemAndWarehouse(String itemId, String warehouseId) {
+        public int bookQuantityAt(String itemId, String warehouseId, Instant countedAt) {
+            // 清点后的净进出由 InventoryStockProdHttpTests 在真库核对，本替身的用例都是清点后没有变动。
             return balances.values().stream()
                     .filter(b -> itemId.equals(b.itemId()) && warehouseId.equals(b.warehouseId()))
                     .mapToInt(StockBalanceRecord::quantity)
@@ -4134,12 +4136,6 @@ class InventoryServiceTests {
             return new ArrayList<>(stocktakes.values());
         }
 
-        @Override public boolean hasActiveStocktakeForWarehouse(String warehouseId) {
-            return stocktakes.values().stream()
-                    .anyMatch(s -> warehouseId.equals(s.warehouseId())
-                            && java.util.Set.of("counting", "reviewing").contains(s.status()));
-        }
-
         @Override public List<StocktakeRecord> listStocktakesByMerchant(String merchantId) {
             return stocktakes.values().stream()
                     .filter(s -> merchantId.equals(s.merchantId()))
@@ -4168,7 +4164,7 @@ class InventoryServiceTests {
                 return 0;
             }
             variances.put(varianceId, new InventoryVarianceRecord(
-                    current.id(), current.stocktakeId(), current.itemId(), current.batchNo(),
+                    current.id(), current.stocktakeId(), current.itemId(),
                     current.bookQty(), current.countedQty(), current.varianceQty(),
                     current.varianceAmountCent(), current.reason(), current.supplierId(),
                     decision, reviewedBy, reviewedAt, current.postedArApItemId(),

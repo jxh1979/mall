@@ -2098,6 +2098,8 @@
     "inventory.warehouse_location.receipt_options_failed": "查询收货库房和库位选项失败",
     "inventory.warehouse_location.registration_approved": "审批通过并登记正式收货库位",
     "inventory.warehouse_location.request_failed": "申请登记收货库位失败",
+    "inventory.warehouse_location.request_withdraw_failed": "撤回收货库位登记申请失败",
+    "inventory.warehouse_location.request_withdrawn": "撤回收货库位登记申请",
     "inventory.warehouse_location.requested": "申请登记收货库位",
     "leasing.blacklist_exception.approved": "招商黑名单例外放行审批通过",
     "leasing.blacklist_exception.rejected": "招商黑名单例外放行审批驳回",

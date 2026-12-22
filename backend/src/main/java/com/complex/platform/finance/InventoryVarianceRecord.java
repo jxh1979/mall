@@ -13,7 +13,6 @@ public record InventoryVarianceRecord(
         String id,
         String stocktakeId,
         String itemId,
-        String batchNo,
         BigDecimal bookQty,
         BigDecimal countedQty,
         BigDecimal varianceQty,

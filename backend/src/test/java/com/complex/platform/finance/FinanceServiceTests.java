@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.30
+// 文件版本：V0.31
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -2634,7 +2634,7 @@ class FinanceServiceTests {
                 return false;
             }
             inventoryVariances.put(inventoryVarianceId, new InventoryVarianceRecord(
-                    v.id(), v.stocktakeId(), v.itemId(), v.batchNo(), v.bookQty(), v.countedQty(),
+                    v.id(), v.stocktakeId(), v.itemId(), v.bookQty(), v.countedQty(),
                     v.varianceQty(), v.varianceAmountCent(), v.reason(), v.supplierId(),
                     v.reviewStatus(), arApItemId, v.merchantId(), v.createdAt()));
             return true;
@@ -2802,7 +2802,7 @@ class FinanceServiceTests {
         // 测试种子辅助。
         void seedVariance(String id, String reason, long varianceAmountCent, String reviewStatus, String supplierId) {
             inventoryVariances.put(id, new InventoryVarianceRecord(
-                    id, "st_" + id, "item_" + id, null,
+                    id, "st_" + id, "item_" + id,
                     java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
                     java.math.BigDecimal.valueOf(varianceAmountCent),
                     varianceAmountCent, reason, supplierId, reviewStatus, null, null, Instant.now()));

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AuthorizationService;
@@ -487,7 +487,14 @@ public class PurchaseWorkflowService {
             requireActualTime(r.handedOverAt(),instant(current.get("requested_at")));checkEvidence("purchase_return",id,r.evidenceAttachmentIds());
             String project=(String)source.get("project_id"),root=(String)source.get("batch_id");
             int remaining=number(current,"quantity");
-            // 先锁定同一采购实收批次在各库位的余量。一个库位可能经多次移库收到同一批，预占只扣除一次。
+            // 先锁这批货所在各库位的余额并对齐批次，已卖光的批次不能拿后来的货退。
+            for(var s:jdbc.queryForList("""
+                    SELECT location_id,quantity FROM inventory_stock_balances s
+                     WHERE item_id=? AND EXISTS(SELECT 1 FROM inventory_stock_batches b WHERE (b.id=? OR b.origin_batch_id=?)
+                       AND b.item_id=s.item_id AND b.location_id=s.location_id AND b.quantity>0 AND b.status='active')
+                     ORDER BY location_id FOR UPDATE
+                    """,p.itemId(),root,root))InventoryStockMovementService.alignBatches(inventory,p.itemId(),(String)s.get("location_id"),number(s,"quantity"));
+            // 再锁定同一采购实收批次在各库位的余量。一个库位可能经多次移库收到同一批，预占只扣除一次。
             var rows=jdbc.queryForList("""
                     SELECT b.id,b.quantity,b.location_id,s.warehouse_id,s.available_quantity
                       FROM inventory_stock_batches b JOIN inventory_stock_balances s
@@ -723,7 +730,6 @@ public class PurchaseWorkflowService {
     private void requireWarehouse(PurchaseRequestRecord p,String warehouse,String location) {
         var f=purchaseFacts(p.id());var w=row("SELECT * FROM warehouses WHERE id=?",warehouse);
         if(!"active".equals(w.get("status"))||!Objects.equals(f.get("project_id"),w.get("project_id"))||!Objects.equals(p.merchantId(),w.get("merchant_id")))throw invalid("仓库与采购项目或货权不一致");
-        if(inventory.hasActiveStocktakeForWarehouse(warehouse)||inventory.hasActiveStocktakeForWarehouse(location))throw ApiException.conflict("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED","库房盘点中不能变动库存");
         var balances=jdbc.queryForList("SELECT warehouse_id,project_id,merchant_id FROM inventory_stock_balances WHERE location_id=?",location);
         if(balances.stream().anyMatch(b->!warehouse.equals(b.get("warehouse_id"))||!Objects.equals(f.get("project_id"),b.get("project_id"))||!Objects.equals(p.merchantId(),b.get("merchant_id"))))throw invalid("库位已有库存属于其他仓库、项目或货权");
     }

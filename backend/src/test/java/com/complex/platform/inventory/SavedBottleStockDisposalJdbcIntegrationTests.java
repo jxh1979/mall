@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -313,10 +313,9 @@ class SavedBottleStockDisposalJdbcIntegrationTests {
                 .singleElement().satisfies(m -> assertThat(m).containsEntry("merchant_id", merchant).containsEntry("project_id", project));
     }
 
-    // 第十八批 CX 段推出项 §2-3（供应链 PRD §6 盘点与差异行「建盘点单后该库房入库、出库、调拨等库存变动冻结」；第十八批 M 段 119-R1 库位归库房）：
-    // 库房盘点期间，往它下面已建档库位调入、从这些库位调出一并 409，两边库存不动。
+    // 第 835 条：库房盘点期间，往它下面已建档库位调入、从这些库位调出照常办，清点那一刻的账面数不变。
     @Test
-    void transferIntoOrOutOfFiledLocationOfStocktakeWarehouseIsFrozen() throws Exception {
+    void transferIntoOrOutOfFiledLocationContinuesDuringTheStocktake() throws Exception {
         String loc = "o1302_lst_" + suffix;
         String w2 = "o1302_wst_" + suffix;
         jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id,created_at) VALUES(?,?,now())", loc, barWarehouse);
@@ -328,17 +327,19 @@ class SavedBottleStockDisposalJdbcIntegrationTests {
         jdbc.update("INSERT INTO stocktake(id,stocktake_no,warehouse_id,merchant_id,business_date,status,created_at,updated_at) VALUES(?,?,?,?,current_date,'counting',now(),now())",
                 "o1302_stk_" + suffix, "ST-o1302_" + suffix, barWarehouse, merchant);
 
+        Instant counted = Instant.now();
         mockMvc.perform(post("/api/v1/inventory/stock-movements/transfer").with(staff).contentType(MediaType.APPLICATION_JSON)
-                        .content(transferBody(w2, loc, 1)))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail_code").value("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED"));
+                        .content(transferBody(w2, loc, 2)))
+                .andExpect(status().isOk());
+        assertThat(balance(loc)).isEqualTo(5);
+        assertThat(balance(w2)).isEqualTo(1);
+        assertThat(inventoryRepository.bookQuantityAt(item, barWarehouse, counted)).isEqualTo(3);
         mockMvc.perform(post("/api/v1/inventory/stock-movements/transfer").with(staff).contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(loc, w2, 1)))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail_code").value("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED"));
-
-        assertThat(balance(loc)).isEqualTo(3);
-        assertThat(balance(w2)).isEqualTo(3);
+                .andExpect(status().isOk());
+        assertThat(balance(loc)).isEqualTo(4);
+        assertThat(balance(w2)).isEqualTo(2);
+        assertThat(inventoryRepository.bookQuantityAt(item, barWarehouse, counted)).isEqualTo(3);
     }
 
     // 第十八批 CX 段第 431 条 431-R1 复核（BSM「管理库房和库位……」；第十八批 M 段 119-R1 库位归库房）：调拨到已建档库位，
@@ -357,7 +358,7 @@ class SavedBottleStockDisposalJdbcIntegrationTests {
                 .andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT warehouse_id FROM inventory_stock_balances WHERE item_id=? AND location_id=?",
                 String.class, item, l2)).isEqualTo(w2);
-        assertThat(inventoryRepository.sumStockBalanceByItemAndWarehouse(item, w2)).isEqualTo(2);
+        assertThat(inventoryRepository.bookQuantityAt(item, w2, Instant.now())).isEqualTo(2);
     }
 
     // R2：任一方驳回 → 不扣库存，调整单置驳回。

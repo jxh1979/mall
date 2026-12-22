@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 package com.complex.platform.inventory;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -550,7 +550,7 @@ class InventoryControllerTests {
 
     private InventoryVarianceRecord variance() {
         Instant now = Instant.parse("2026-06-19T00:00:00Z");
-        return new InventoryVarianceRecord("variance_1", "stocktake_1", "item_1", null,
+        return new InventoryVarianceRecord("variance_1", "stocktake_1", "item_1",
                 new java.math.BigDecimal("10"), new java.math.BigDecimal("7"), new java.math.BigDecimal("-3"),
                 -1500L, "shortage", null, "pending", null, null, null, null, now, now);
     }

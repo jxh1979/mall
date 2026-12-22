@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -47,6 +47,8 @@ class PurchaseInboundPayableJdbcIntegrationTests {
  @Autowired PurchaseWorkflowService workflow;
  @Autowired InventoryService inventoryService;
  @Autowired InventoryController inventoryController;
+ @Autowired InventoryRepository inventoryRepository;
+ @Autowired com.complex.platform.dealer.JdbcDealerOrderRepository dealerOrders;
  @Autowired PurchasePrepaymentService prepayments;
  @Autowired PurchaseRequestService purchases;
  @Autowired SupplyContractService contracts;
@@ -803,7 +805,27 @@ class PurchaseInboundPayableJdbcIntegrationTests {
   assertThat(number("SELECT count(*) FROM inventory_stock_movements WHERE business_type='purchase_return' AND business_id=?",ret)).isZero();
  }
 
- @Test void returnFromMovedBatchHonoursItsCurrentWarehouseStocktake(){
+ // 第 833 条：卖货只扣余额不扣批次。第一批卖光后再收第二批，移库与退供都不能把货认成第一批的。
+ @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(booleans={true,false})
+ void soldOutReceiptIsNotMistakenForTheLaterOne(boolean moved){
+  String sold=ordered("credit_term","each_receipt",30,4); receive(sold,4,4,0,100L);
+  assertThat(dealerOrders.reserveInWarehouse(item,warehouse,4)).isTrue();
+  assertThat(dealerOrders.shipFromWarehouse(item,warehouse,4,"dealer_"+suffix,requestor)).isTrue();
+  String fresh=ordered("credit_term","each_receipt",30,4); receive(fresh,4,4,0,100L);
+  String shelf=moved?"shelf_b_"+suffix:location;
+  if(moved){jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?)",shelf,warehouse);moveStock(location,shelf,4);}
+  String gone=approvedReturn(sold,2,100L);
+  assertThatThrownBy(()->workflow.handover(gone,new PurchaseWorkflowRequests.Handover(key(),Instant.now(),List.of(upload("purchase_return",gone)))))
+   .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getMessage()).contains("原入库批次"));
+  String ret=approvedReturn(fresh,2,100L);
+  assertThatCode(()->workflow.handover(ret,new PurchaseWorkflowRequests.Handover(key(),Instant.now(),List.of(upload("purchase_return",ret))))).doesNotThrowAnyException();
+  assertThat(number("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",item,shelf)).isEqualTo(2);
+  assertThat(number("SELECT SUM(quantity) FROM inventory_stock_batches WHERE item_id=?",item)).isEqualTo(2);
+ }
+
+ // 第 835 条：盘点期间退供照常办，清点那一刻的账面数不受之后退供影响。
+ @Test void returnFromMovedBatchContinuesDuringItsWarehouseStocktake(){
   String purchase=ordered("credit_term","each_receipt",30,4); receive(purchase,4,4,0,100L);
   String wh="wh_b_"+suffix,b="shelf_b_"+suffix;
   jdbc.update("INSERT INTO warehouses(id,project_id,warehouse_type,name,status,merchant_id) VALUES(?,?,'main','备用仓','active',?)",wh,project,merchant);
@@ -811,9 +833,10 @@ class PurchaseInboundPayableJdbcIntegrationTests {
   moveStock(location,b,4);
   String ret=approvedReturn(purchase,2,100L);
   jdbc.update("INSERT INTO stocktake(id,stocktake_no,warehouse_id,merchant_id,business_date,status) VALUES(?,?,?,?,current_date,'counting')","stk_"+suffix,"no_"+suffix,wh,merchant);
-  var request=new PurchaseWorkflowRequests.Handover(key(),Instant.now(),List.of(upload("purchase_return",ret)));
-  assertThatThrownBy(()->workflow.handover(ret,request)).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED"));
-  assertThat(number("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",item,b)).isEqualTo(4);
+  Instant counted=Instant.now();
+  workflow.handover(ret,new PurchaseWorkflowRequests.Handover(key(),Instant.now(),List.of(upload("purchase_return",ret))));
+  assertThat(number("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",item,b)).isEqualTo(2);
+  assertThat(inventoryRepository.bookQuantityAt(item,wh,counted)).isEqualTo(4);
  }
 
  void moveStock(String from,String to,int qty){

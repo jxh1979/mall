@@ -9,8 +9,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.dealer.JdbcDealerOrderRepository;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,6 +21,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,9 +35,12 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** 第 576 条：库房盘点冻结其已建档库位，其他库房和已结束的盘点不受影响。 */
+/** 库存写入的真实网页登录回归：盘点期间业务照常办、差异按清点时刻算（第 835 条），直接入库与报溢核库位（第 834 条），收货库位申请。 */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
 @SpringBootTest(properties = {
@@ -50,7 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
         "keyvault.keys.pii-index=prod-test-pii-index-blind-secret-32-bytes-minimum"
 })
 @Transactional
-class StocktakeLocationFreezeProdHttpTests {
+class InventoryStockProdHttpTests {
 
     @DynamicPropertySource
     static void masterPublicKey(DynamicPropertyRegistry registry) {
@@ -61,6 +67,11 @@ class StocktakeLocationFreezeProdHttpTests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper json;
     @Autowired private InventoryRepository repository;
+    @Autowired private JdbcDealerOrderRepository dealerOrders;
+    @Autowired private PlatformTransactionManager transactions;
+
+    /** 盘点单建于 10 点、11 点清点；种子流水在此之前，用例里经接口办的业务都在此之后。 */
+    private static final Instant OPENED = Instant.parse("2026-10-01T02:00:00Z"), COUNTED = Instant.parse("2026-10-01T03:00:00Z");
 
     private final String suffix = String.valueOf(System.nanoTime());
     private final String project = "project_" + suffix, merchant = "merchant_" + suffix, borrower = "borrower_" + suffix;
@@ -72,7 +83,7 @@ class StocktakeLocationFreezeProdHttpTests {
     @BeforeEach
     void seed() throws Exception {
         String entity = "be_" + suffix;
-        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'mall','盘点冻结综合体','active',now(),now())", project);
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'mall','库存回归综合体','active',now(),now())", project);
         jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) VALUES(?,'盘点主体','project_company','active',now(),now())", entity);
         jdbc.update("INSERT INTO business_entity_projects(business_entity_id,project_id) VALUES(?,?)", entity, project);
         for (String m : List.of(merchant, borrower)) {
@@ -93,10 +104,11 @@ class StocktakeLocationFreezeProdHttpTests {
         }
         repository.saveStockMovement(new StockMovementRecord("movement_" + suffix, "inbound", item, null, shelf, 1,
                 1_000L, null, "purchase_request", "pr_" + suffix, null, null, List.of(), "completed",
-                Instant.now().minusSeconds(60), merchant), project);
+                OPENED.minusSeconds(60), merchant), project);
         login = new WebLoginFixture(mvc, jdbc);
         keeper = login.staff("warehouse_" + suffix, "staff", project, merchant, "inventory.stock.move", "inventory.stock.adjust",
-                "inventory.transfer_order.manage", "inventory.stocktake.create", "evidence.attachment.create");
+                "inventory.transfer_order.manage", "inventory.stocktake.create", "inventory.stocktake.variance_record",
+                "inventory.stocktake.view", "evidence.attachment.create");
     }
 
     private ResultActions call(RequestPostProcessor actor, String path, Map<String, ?> body) throws Exception {
@@ -292,14 +304,13 @@ class StocktakeLocationFreezeProdHttpTests {
     }
 
     @Test
-    void stocktakeStartedAfterSubmissionStillBlocksShelfApproval() throws Exception {
+    void shelfCanBeRegisteredWhileItsWarehouseIsBeingCounted() throws Exception {
         var boss = supervisor();
-        String location = "locked_" + suffix;
+        String location = "counting_" + suffix;
         String review = pending(location);
-        start();
-        locked(decideShelf(boss, review, "approved"));
-        assertThat(registered(location)).isZero();
-        assertThat(available()).isEqualTo(5);
+        start(warehouse + "_2");
+        decideShelf(boss, review, "approved").andExpect(status().isOk());
+        assertThat(registered(location)).isOne();
     }
 
     @Test
@@ -311,13 +322,29 @@ class StocktakeLocationFreezeProdHttpTests {
     }
 
     private String start() throws Exception {
-        var response = call(keeper, "stocktakes", Map.of("warehouse_id", warehouse, "business_date", "2026-12-01"))
-                .andExpect(status().isOk()).andReturn().getResponse();
-        return json.readTree(response.getContentAsByteArray()).path("data").path("id").asText();
+        return start(warehouse);
     }
 
-    private void locked(ResultActions request) throws Exception {
-        request.andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED"));
+    private String start(String where) throws Exception {
+        var response = call(keeper, "stocktakes", Map.of("warehouse_id", where, "business_date", "2026-10-01"))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        String id = json.readTree(response.getContentAsByteArray()).path("data").path("id").asText();
+        jdbc.update("UPDATE stocktake SET created_at=? WHERE id=?", java.sql.Timestamp.from(OPENED), id);
+        return id;
+    }
+
+    private ResultActions recordVariance(RequestPostProcessor who, String stocktake, String what, int counted, Object countedAt) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>(Map.of("item_id", what, "counted_qty", counted, "reason", "shortage"));
+        if (countedAt != null) body.put("counted_at", countedAt.toString());
+        return call(who, "stocktakes/" + stocktake + "/variances", body);
+    }
+
+    /** 按 COUNTED 清点到 counted 件登记差异，核对系统算出的账面数与差异数。 */
+    private void varianceIs(RequestPostProcessor who, String stocktake, String what, int counted, int book) throws Exception {
+        var response = recordVariance(who, stocktake, what, counted, COUNTED).andExpect(status().isOk()).andReturn().getResponse();
+        var data = json.readTree(response.getContentAsByteArray()).path("data");
+        assertThat(new BigDecimal(data.path("book_qty").asText())).isEqualByComparingTo(String.valueOf(book));
+        assertThat(new BigDecimal(data.path("variance_qty").asText())).isEqualByComparingTo(String.valueOf(counted - book));
     }
 
     private int available() {
@@ -325,29 +352,200 @@ class StocktakeLocationFreezeProdHttpTests {
     }
 
     private ResultActions movement(String path, String location) throws Exception {
-        return call(keeper, path, Map.of("from_location_id", location, "operator_note", "核对盘点冻结",
+        return call(keeper, path, Map.of("from_location_id", location, "operator_note", "日常领用",
                 "items", List.of(Map.of("item_id", item, "quantity", 1, "unit", "台"))));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"stock-movements", "stock-movements/outbound", "stock-movements/damage"})
-    void countingBlocksOutboundAndDamageAtRegisteredShelf(String path) throws Exception {
-        start();
-        locked(movement(path, shelf));
-        assertThat(available()).isEqualTo(5);
+    void outboundAndDamageContinueWhileCountingAndTheVarianceStaysZero(String path) throws Exception {
+        String id = start();
+        movement(path, shelf).andExpect(status().isOk());
+        assertThat(available()).isEqualTo(4);
+        varianceIs(keeper, id, item, 5, 5);
     }
 
     @Test
-    void reviewingFreezesOnlyItsOwnWarehouseAndClosingUnfreezes() throws Exception {
+    void reviewingStocktakeDoesNotStopTheWarehouseEither() throws Exception {
         String id = start();
         jdbc.update("UPDATE stocktake SET status='reviewing' WHERE id=?", id);
-        assertThat(repository.hasActiveStocktakeForWarehouse(warehouse)).isTrue();
-        assertThat(repository.hasActiveStocktakeForWarehouse(shelf)).isTrue();
-        assertThat(repository.hasActiveStocktakeForWarehouse(shelf + "_2")).isFalse();
-        movement("stock-movements", shelf + "_2").andExpect(status().isOk());
-        call(keeper, "stocktakes/" + id + "/close", Map.of()).andExpect(status().isOk());
         movement("stock-movements", shelf).andExpect(status().isOk());
+        varianceIs(keeper, id, item, 5, 5);
         assertThat(available()).isEqualTo(4);
+    }
+
+    // 规矩 75：清点 5 件之后经销出库 2 件，登记实盘 5，差异为 0；清点时刻改到出库之后则按出库后的 3 件算。
+    @Test
+    void dealerShipmentAfterTheCountIsDeductedFromTheBookQuantity() throws Exception {
+        String id = start();
+        assertThat(dealerOrders.reserveInWarehouse(item, warehouse, 2)).isTrue();
+        assertThat(dealerOrders.shipFromWarehouse(item, warehouse, 2, "dealer_order", "do_" + suffix, "warehouse_" + suffix,
+                COUNTED.plusSeconds(600), List.of())).isTrue();
+        assertThat(available()).isEqualTo(3);
+        varianceIs(keeper, id, item, 5, 5);
+        recordVariance(keeper, start(), item, 3, COUNTED.plusSeconds(601)).andExpect(status().isOk()).andExpect(jsonPath("$.data.variance_qty").value(0));
+    }
+
+    // 清点后又收 5 件、卖出 3 件；同一库房内移库不影响，移到另一个库房算出库。
+    @Test
+    void receiptsSalesAndMovesAfterTheCountAreNettedPerWarehouse() throws Exception {
+        String id = start(), inner = "inner_" + suffix;
+        jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?)", inner, warehouse);
+        call(keeper, "stock-in", Map.of("source_type", "initial", "warehouse_id", shelf, "items", List.of(Map.of("item_id", item, "quantity", 5))))
+                .andExpect(status().isOk());
+        call(keeper, "stock-movements", Map.of("from_location_id", shelf, "operator_note", "销售出库",
+                "items", List.of(Map.of("item_id", item, "quantity", 3)))).andExpect(status().isOk());
+        call(keeper, "stock-movements/transfer", Map.of("from_location_id", shelf, "to_location_id", inner,
+                "items", List.of(Map.of("item_id", item, "quantity", 2)))).andExpect(status().isOk());
+        varianceIs(keeper, id, item, 5, 5);
+        call(keeper, "stock-movements/transfer", Map.of("from_location_id", shelf, "to_location_id", shelf + "_2",
+                "items", List.of(Map.of("item_id", item, "quantity", 1)))).andExpect(status().isOk());
+        varianceIs(keeper, start(), item, 4, 5);
+        varianceIs(keeper, start(warehouse + "_2"), item, 5, 5);
+    }
+
+    // 出库时顺手填了入库位置：余额只减不加，流水也不能记成入库，否则账面数把这一件算两遍。
+    @Test
+    void plainOutboundNeverCountsAsAnInboundAtTheLocationItNames() throws Exception {
+        String id = start(warehouse + "_2");
+        call(keeper, "stock-movements", Map.of("from_location_id", shelf, "to_location_id", shelf + "_2", "operator_note", "领用",
+                "items", List.of(Map.of("item_id", item, "quantity", 1)))).andExpect(status().isOk());
+        varianceIs(keeper, id, item, 5, 5);
+    }
+
+    // 盘点纠账是补记早已发生的差额，不算清点后的进出：另一张盘点单再登记同一处短缺，不会再扣第二次。
+    @Test
+    void approvedCorrectionIsNotDeductedAgainByAnotherStocktakeOfTheSameCount() throws Exception {
+        String id = start();
+        var response = recordVariance(keeper, id, item, 4, COUNTED).andExpect(status().isOk()).andReturn().getResponse();
+        String variance = json.readTree(response.getContentAsByteArray()).path("data").path("id").asText();
+        call(login.staff("reviewer_" + suffix, "staff", project, merchant, "inventory.stocktake.variance_review"),
+                "stocktakes/" + id + "/variances/" + variance + "/review", Map.of("decision", "approved")).andExpect(status().isOk());
+        assertThat(available()).isEqualTo(4);
+        varianceIs(keeper, start(), item, 4, 4);
+        recordVariance(keeper, start(), item, 4, COUNTED.plusSeconds(60)).andExpect(status().isOk()).andExpect(jsonPath("$.data.variance_qty").value(0));
+    }
+
+    private String pendingVariance(int counted, Instant countedAt) throws Exception {
+        String id = start();
+        var response = recordVariance(keeper, id, item, counted, countedAt).andExpect(status().isOk()).andReturn().getResponse();
+        return "stocktakes/" + id + "/variances/" + json.readTree(response.getContentAsByteArray()).path("data").path("id").asText() + "/review";
+    }
+
+    /** 账面数在登记之后变了，批准被拒、库存不动；差异仍待复核，可以驳回。被拒的请求放在保存点里发，同生产整笔回滚。 */
+    private void approvalIsRefusedBecauseTheBookChanged(RequestPostProcessor reviewer, String variance, int balance) throws Exception {
+        TransactionTemplate nested = new TransactionTemplate(transactions);
+        nested.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
+        ResultActions refused = nested.execute(tx -> {
+            try {
+                ResultActions result = call(reviewer, variance, Map.of("decision", "approved"));
+                tx.setRollbackOnly();
+                return result;
+            } catch (Exception failure) {
+                throw new IllegalStateException(failure);
+            }
+        });
+        refused.andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("INVENTORY_VARIANCE_BOOK_CHANGED"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("请先驳回")));
+        assertThat(available()).isEqualTo(balance);
+        call(reviewer, variance, Map.of("decision", "rejected")).andExpect(status().isOk());
+        assertThat(available()).isEqualTo(balance);
+    }
+
+    // 两张盘点单都登记了同一处短缺、都待复核：先批哪一张都只扣一次。
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void theSameShortagePendingOnTwoStocktakesIsDeductedOnce(boolean earlierCountFirst) throws Exception {
+        String earlier = pendingVariance(4, COUNTED), later = pendingVariance(4, COUNTED.plusSeconds(60));
+        var reviewer = login.staff("reviewer_" + suffix, "staff", project, merchant, "inventory.stocktake.variance_review");
+        call(reviewer, earlierCountFirst ? earlier : later, Map.of("decision", "approved")).andExpect(status().isOk());
+        assertThat(available()).isEqualTo(4);
+        approvalIsRefusedBecauseTheBookChanged(reviewer, earlierCountFirst ? later : earlier, 4);
+    }
+
+    // 清点时已在库里的 2 件，登记盘盈之后才补登到货、实际时间填在清点之前：批准不能再加一遍。
+    @Test
+    void aReceiptBackfilledBeforeTheCountIsNotAddedAgainByTheOverage() throws Exception {
+        String overage = pendingVariance(7, COUNTED);
+        repository.atomicIncreaseStockBalance(item, shelf, 2, "balance_" + suffix, merchant, warehouse, project);
+        repository.saveStockMovement(new StockMovementRecord("movement_late_" + suffix, "inbound", item, null, shelf, 2,
+                1_000L, null, "purchase_request", "pr_late_" + suffix, null, null, List.of(), "completed",
+                COUNTED.minusSeconds(600), merchant), project);
+        approvalIsRefusedBecauseTheBookChanged(
+                login.staff("reviewer_" + suffix, "staff", project, merchant, "inventory.stocktake.variance_review"), overage, 7);
+    }
+
+    // 第 859 条：账面数是整个库房的合计，同一张盘点单里同一物料分批各登一次会把库存扣光，只许登记一次；驳回后可重新登记。
+    @Test
+    void anItemIsRecordedOncePerStocktakeUnlessTheEarlierVarianceWasRejected() throws Exception {
+        String id = start();
+        var response = recordVariance(keeper, id, item, 3, COUNTED).andExpect(status().isOk()).andReturn().getResponse();
+        String variance = json.readTree(response.getContentAsByteArray()).path("data").path("id").asText();
+        recordVariance(keeper, id, item, 2, COUNTED).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("INVENTORY_VARIANCE_ALREADY_RECORDED"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("已登记过")));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_variance WHERE stocktake_id=?", Integer.class, id)).isOne();
+
+        call(login.staff("rejecter_" + suffix, "staff", project, merchant, "inventory.stocktake.variance_review"),
+                "stocktakes/" + id + "/variances/" + variance + "/review", Map.of("decision", "rejected")).andExpect(status().isOk());
+        varianceIs(keeper, id, item, 5, 5);
+        // 两人同时登记越过服务端检查时由数据库唯一约束拦住。
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO inventory_variance(id,stocktake_id,item_id,variance_qty,variance_amount_cent,reason) VALUES(?,?,?,-1,0,'shortage')",
+                "variance_race_" + suffix, id, item)).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+    }
+
+    @Test
+    void blankCountTimeMeansNow() throws Exception {
+        String id = start();
+        movement("stock-movements", shelf).andExpect(status().isOk());
+        Instant before = Instant.now();
+        var response = recordVariance(keeper, id, item, 4, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.variance_qty").value(0)).andReturn().getResponse();
+        assertThat(Instant.parse(json.readTree(response.getContentAsByteArray()).path("data").path("counted_at").asText()))
+                .isBetween(before, Instant.now());
+    }
+
+    @Test
+    void countTimeStaysWithinTheStocktakeAndIsShownOnTheVariance() throws Exception {
+        String id = start();
+        for (Object wrong : List.of(Instant.now().plusSeconds(600), OPENED.minusSeconds(1))) {
+            recordVariance(keeper, id, item, 5, wrong).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("清点时刻")));
+        }
+        recordVariance(keeper, id, item, 5, COUNTED).andExpect(status().isOk()).andExpect(jsonPath("$.data.counted_at").value(COUNTED.toString()));
+        mvc.perform(get("/api/v1/inventory/stocktakes/" + id).with(keeper)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.variances.length()").value(1))
+                .andExpect(jsonPath("$.data.variances[0].counted_at").value(COUNTED.toString()));
+    }
+
+    // 第 834 条：直接入库、报溢只进已建档且与物料同一商户的库位，余额挂该库位的商户、库房、项目。
+    private ResultActions intake(String path, String location) throws Exception {
+        return call(keeper, path, "stock-in".equals(path)
+                ? Map.of("source_type", "initial", "warehouse_id", location, "items", List.of(Map.of("item_id", item, "quantity", 2)))
+                : Map.of("adjustment_type", "gain", "reason", "清点多出", "items", List.of(Map.of("item_id", item, "location_id", location, "quantity", 2))));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"stock-in,没建档的库位", "stock-in,别家的库位", "stock-in,别家的库房",
+            "stock-adjustments,没建档的库位", "stock-adjustments,别家的库位", "stock-adjustments,别家的库房"})
+    void intakeRejectsAnUnregisteredOrForeignLocation(String path, String wrong) throws Exception {
+        String location = wrong + suffix;
+        jdbc.update("INSERT INTO warehouses(id,project_id,warehouse_type,name,status,merchant_id) VALUES(?,?,'bar','其他店库房','active',?)",
+                "别家的库房" + suffix, project, borrower);
+        jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?)", "别家的库位" + suffix, "别家的库房" + suffix);
+        intake(path, location).andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("TRANSFER_RECEIVE_WAREHOUSE_INVALID"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_stock_balances WHERE location_id=?", Integer.class, location)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"stock-in", "stock-adjustments"})
+    void intakeBalanceBelongsToTheWarehouseOfItsLocation(String path) throws Exception {
+        String fresh = "fresh_" + suffix;
+        jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?)", fresh, warehouse);
+        intake(path, fresh).andExpect(status().isOk());
+        assertThat(jdbc.queryForMap("SELECT quantity,merchant_id,warehouse_id,project_id FROM inventory_stock_balances WHERE item_id=? AND location_id=?", item, fresh))
+                .containsEntry("quantity", 2).containsEntry("merchant_id", merchant).containsEntry("warehouse_id", warehouse).containsEntry("project_id", project);
     }
 
     private String upload(String name, String mime, String role) throws Exception {
@@ -373,16 +571,6 @@ class StocktakeLocationFreezeProdHttpTests {
                 String.class, merchant) + "/review";
     }
 
-    private void assertPendingWithoutDeduction(String location, int expected) {
-        assertThat(jdbc.queryForObject("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",
-                Integer.class, item, location)).isEqualTo(expected);
-        assertThat(jdbc.queryForObject("SELECT review_status FROM inventory_high_value_reviews WHERE merchant_id=?",
-                String.class, merchant)).isEqualTo("pending");
-        assertThat(jdbc.queryForObject("SELECT status FROM inventory_stock_adjustments WHERE item_id=?",
-                String.class, item)).isEqualTo("pending_review");
-        assertThat(adjustmentMovements()).isZero();
-    }
-
     private int adjustmentMovements() {
         return jdbc.queryForObject("SELECT count(*) FROM inventory_stock_movements WHERE item_id=? AND business_type='inventory_stock_adjustment'",
                 Integer.class, item);
@@ -390,19 +578,16 @@ class StocktakeLocationFreezeProdHttpTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"counting", "reviewing"})
-    void pendingDamageCannotDeductUntilTheWarehouseStocktakeCloses(String phase) throws Exception {
+    void pendingDamageCanBeApprovedAndDeductedDuringTheStocktake(String phase) throws Exception {
         String review = submitHighValueDamage();
         var supervisor = login.staff("supervisor_" + suffix, "staff", project, merchant, "inventory.high_value.review");
         String id = start();
         jdbc.update("UPDATE stocktake SET status=? WHERE id=?", phase, id);
-        var approve = Map.of("decision", "approved", "reason", "核对报损");
-        locked(call(supervisor, review, approve));
-        assertPendingWithoutDeduction(shelf, 5);
-
-        call(keeper, "stocktakes/" + id + "/close", Map.of()).andExpect(status().isOk());
-        call(supervisor, review, approve).andExpect(status().isOk()).andExpect(jsonPath("$.data.review_status").value("approved"));
+        call(supervisor, review, Map.of("decision", "approved", "reason", "核对报损"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.review_status").value("approved"));
         assertThat(available()).isEqualTo(4);
         assertThat(adjustmentMovements()).isOne();
+        varianceIs(keeper, id, item, 5, 5);
     }
 
     @Test
@@ -417,34 +602,30 @@ class StocktakeLocationFreezeProdHttpTests {
     }
 
     @Test
-    void savedBottleDisposalPreservesFirstSignatureAndFreezesFinalDeduction() throws Exception {
+    void savedBottleDisposalFinishesItsSecondSignatureDuringTheStocktake() throws Exception {
         jdbc.update("UPDATE warehouses SET warehouse_type='saved_bottle' WHERE id=?", warehouse);
         repository.atomicIncreaseStockBalance(item, warehouse, 2, "saved_" + suffix, merchant, warehouse, project);
         movement("stock-movements", warehouse).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("pending_review"));
         String review = reviewPath();
-        String supervisorId = "supervisor_" + suffix;
-        var supervisor = login.staff(supervisorId, "staff", project, merchant, "inventory.high_value.review");
+        var supervisor = login.staff("supervisor_" + suffix, "staff", project, merchant, "inventory.high_value.review");
         var finance = login.staff("finance_" + suffix, "staff", project, merchant, "finance.ar_ap.manage");
         call(supervisor, review, Map.of("decision", "approved", "role", "supervisor", "reason", "同意处置"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.review_status").value("pending"));
         String id = start();
-        var approve = Map.of("decision", "approved", "role", "finance", "reason", "已核对");
-        locked(call(finance, review, approve));
-        assertPendingWithoutDeduction(warehouse, 2);
-        assertThat(jdbc.queryForMap("SELECT supervisor_approved_by,finance_approved_by FROM inventory_high_value_reviews WHERE merchant_id=?", merchant))
-                .containsEntry("supervisor_approved_by", supervisorId).containsEntry("finance_approved_by", null);
-        call(keeper, "stocktakes/" + id + "/close", Map.of()).andExpect(status().isOk());
-        call(finance, review, approve).andExpect(status().isOk()).andExpect(jsonPath("$.data.review_status").value("approved"));
+        call(finance, review, Map.of("decision", "approved", "role", "finance", "reason", "已核对"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.review_status").value("approved"));
         assertThat(jdbc.queryForObject("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",
                 Integer.class, item, warehouse)).isEqualTo(1);
         assertThat(adjustmentMovements()).isOne();
+        varianceIs(keeper, id, item, 7, 7);
     }
 
     @Test
-    void workOrderIssueChecksTheShelfWarehouseBeforeDeducting() throws Exception {
+    void workOrderIssueContinuesDuringTheStocktake() throws Exception {
         String actor = "engineer_" + suffix, wo = "repair_" + suffix, parts = "parts_" + suffix;
         String wh = "main_" + suffix, loc = "bin_" + suffix;
-        var manager = login.staff(actor, "staff", project, null, "facility.work_order.manage", "inventory.stocktake.create");
+        var manager = login.staff(actor, "staff", project, null, "facility.work_order.manage",
+                "inventory.stocktake.create", "inventory.stocktake.variance_record");
         jdbc.update("INSERT INTO warehouses(id,project_id,warehouse_type,name,status) VALUES(?,?,'main','工程配件库','active')", wh, project);
         jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?)", loc, wh);
         jdbc.update("INSERT INTO inventory_items (id,item_name,item_type,unit,status,created_at,updated_at)"
@@ -455,12 +636,15 @@ class StocktakeLocationFreezeProdHttpTests {
                     assignee_id, response_due_at, handle_due_at, assigned_at, responded_at, project_id, merchant_id)
                 VALUES (?, ?, 'other', 'normal', 'processing', '更换商户门锁', 'platform', ?, 'staff', ?, now() + interval '4 hours',
                     now() + interval '2 days', now(), now(), ?, ?)""", wo, "FWO-" + suffix, actor, actor, project, merchant);
-        call(manager, "stocktakes", Map.of("warehouse_id", wh)).andExpect(status().isOk());
-        locked(mvc.perform(post("/api/v1/facility/work-orders/" + wo + "/materials").with(manager)
+        String stocktake = json.readTree(call(manager, "stocktakes", Map.of("warehouse_id", wh)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray()).path("data").path("id").asText();
+        jdbc.update("UPDATE stocktake SET created_at=? WHERE id=?", java.sql.Timestamp.from(OPENED), stocktake);
+        mvc.perform(post("/api/v1/facility/work-orders/" + wo + "/materials").with(manager)
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("location_id", loc, "item_id", parts,
-                        "quantity", 1, "idempotency_key", "issue_" + suffix)))));
+                        "quantity", 1, "idempotency_key", "issue_" + suffix)))).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",
-                Integer.class, parts, loc)).isEqualTo(2);
+                Integer.class, parts, loc)).isEqualTo(1);
+        varianceIs(manager, stocktake, parts, 2, 2);
     }
 
     private String borrow() throws Exception {
@@ -473,23 +657,24 @@ class StocktakeLocationFreezeProdHttpTests {
     }
 
     @Test
-    void borrowShipmentCannotDeductDuringStocktake() throws Exception {
-        String id = borrow();
-        start();
-        locked(call(keeper, "transfer-orders/" + id + "/ship", Map.of("scanned_trace_codes", List.of(code))));
-        assertThat(available()).isEqualTo(5);
+    void lendingOutDuringTheStocktakeIsDeductedFromTheBookQuantity() throws Exception {
+        String id = borrow(), stocktake = start();
+        call(keeper, "transfer-orders/" + id + "/ship", Map.of("scanned_trace_codes", List.of(code))).andExpect(status().isOk());
+        assertThat(available()).isEqualTo(4);
+        varianceIs(keeper, stocktake, item, 5, 5);
     }
 
     @Test
-    void borrowReturnCannotReplenishDuringStocktake() throws Exception {
+    void lendingReturnDuringTheStocktakeNetsOutTheEarlierShipment() throws Exception {
         String id = borrow();
         var other = login.staff("borrow_" + suffix, "staff", project, borrower, "inventory.transfer_order.manage");
         var scan = Map.of("scanned_trace_codes", List.of(code));
         call(keeper, "transfer-orders/" + id + "/ship", scan).andExpect(status().isOk());
         call(other, "transfer-orders/" + id + "/receive", scan).andExpect(status().isOk());
-        start();
-        locked(call(keeper, "transfer-orders/" + id + "/return", Map.of("lines", List.of(
-                Map.of("line_id", id + "_l0", "returned_quantity", 1, "trace_codes", List.of(code))))));
-        assertThat(available()).isEqualTo(4);
+        String stocktake = start();
+        call(keeper, "transfer-orders/" + id + "/return", Map.of("lines", List.of(
+                Map.of("line_id", id + "_l0", "returned_quantity", 1, "trace_codes", List.of(code))))).andExpect(status().isOk());
+        assertThat(available()).isEqualTo(5);
+        varianceIs(keeper, stocktake, item, 5, 5);
     }
 }

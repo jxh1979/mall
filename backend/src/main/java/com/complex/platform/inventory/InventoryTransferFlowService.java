@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -325,7 +325,7 @@ public class InventoryTransferFlowService {
     }
 
     /**
-     * 收货仓库须为接收方本商户在用仓库（否则 400），仓库或库位盘点冻结 409；返回仓库所属项目。
+     * 收货仓库须为接收方本商户在用仓库（否则 400）；返回仓库所属项目。
      * 第十八批 M 段第 119 条 119-R1（BSM:1936「……库房、库位……都要先在基础管理中定义清楚。」）：收货库位须为该仓库下已建档的库位（否则 400）。
      */
     private String requireReceiveWarehouse(InventoryTransferOrderRecord o, String warehouseId, String locationId) {
@@ -340,9 +340,6 @@ public class InventoryTransferFlowService {
         }
         if (!repository.isWarehouseLocation(warehouseId, locationId)) {
             throw ApiException.badRequest("TRANSFER_RECEIVE_WAREHOUSE_INVALID", "收货库位须为该仓库下已建档的库位，未建档请先申请登记库位");
-        }
-        if (repository.hasActiveStocktakeForWarehouse(warehouseId) || repository.hasActiveStocktakeForWarehouse(locationId)) {
-            throw ApiException.conflict("INVENTORY_WAREHOUSE_STOCKTAKE_LOCKED", "仓库正在盘点中，盘点结束前库存变动已冻结");
         }
         return (String) warehouse.get("project_id");
     }

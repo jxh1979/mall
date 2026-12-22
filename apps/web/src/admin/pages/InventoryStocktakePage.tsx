@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -14,14 +14,13 @@ import type { AdminPageProps } from "../types";
 //   GET/POST /api/v1/inventory/stocktakes、GET /api/v1/inventory/stocktakes/{id}、
 //   POST /api/v1/inventory/stocktakes/{id}/variances、POST /api/v1/inventory/stocktakes/{id}/variances/{vid}/review、
 //   POST /api/v1/finance/inventory-variances/post。
-// 第十八批 BK 段修复项 F01：建盘点单后该库房的入库等库存变动被冻结（接口报「仓库正在盘点中，盘点结束前库存变动已冻结」），
-// 盘点中的单加「结束盘点」（POST /api/v1/inventory/stocktakes/{id}/close，建单权限，高危确认）；还有待复核的差异时接口不许结束。
+// 第十八批 BK 段修复项 F01：盘点中的单有「结束盘点」（POST /api/v1/inventory/stocktakes/{id}/close，建单权限，高危确认）；还有待复核的差异时接口不许结束。
 // 第十八批 BK 段修复项 F02（BSM:1165「商品成本按「当前平均进货价」算」）：单位成本可不填，接口按该物料当前平均进货价估算差异金额；
 // F03：复核、过账请求只带接口会读的字段（复核结论；差异编号与往来单位），不设「复核意见」「过账说明」输入框；
 // F04：库存按整瓶记、复核纠账按整数，实盘数量只收不小于 0 的整数。
 // 复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」）：不持 inventory.cost.view 的读者接口隐去差异金额
 // （显示「—」），「过账」按接口给的 has_variance_amount（差异金额不为 0，不含价格）出现。
-// 账面数量由系统按该库房现有库存取，不由页面填。复核与过账首次提交可能被准入闸拦下送主管复核（ADMISSION_BLOCKED），
+// 第 835 条：盘点期间业务照常办，登记差异带清点时刻，账面数量由系统退回到那一刻算，不由页面填。复核与过账首次提交可能被准入闸拦下送主管复核（ADMISSION_BLOCKED），
 // 主管批准后按原内容再提交才生效，所以被拦下时不清空已填内容。
 const CREATE = "inventory.stocktake.create";
 const RECORD = "inventory.stocktake.variance_record";
@@ -31,10 +30,10 @@ const BASE = "/api/v1/inventory/stocktakes";
 
 type Stocktake = { id: string; stocktakeNo: string; warehouseId: string; merchantId?: string | null; businessDate?: string | null; status: string; remark?: string | null; createdAt?: string | null };
 type Variance = {
-  id: string; itemId: string; batchNo?: string | null; bookQty?: number | null; countedQty?: number | null; varianceQty?: number | null;
+  id: string; itemId: string; bookQty?: number | null; countedQty?: number | null; varianceQty?: number | null;
   varianceAmountCent?: number | null; hasVarianceAmount?: boolean | null; reason: string; supplierId?: string | null; reviewStatus: string; reviewedBy?: string | null;
   reviewedAt?: string | null; postedArApItemId?: string | null; recordedBy?: string | null;
-  photoAttachmentIds?: string[] | null; videoAttachmentIds?: string[] | null;
+  photoAttachmentIds?: string[] | null; videoAttachmentIds?: string[] | null; countedAt?: string | null;
 };
 type Warehouse = { id: string; name?: string | null };
 type Item = { id: string; itemName?: string | null; unit?: string | null; merchantId?: string | null };
@@ -44,7 +43,7 @@ const STATUS_LABELS: Record<string, string> = { counting: "盘点中", reviewing
 const REVIEW_LABELS: Record<string, string> = { pending: "待复核", approved: "已通过", rejected: "已驳回" };
 export const VARIANCE_REASON_LABELS: Record<string, string> = { damage: "报损", shortage: "盘亏", overage: "盘盈", supplier_fault: "供应商责任" };
 const BLOCKED_NOTE = "已提交主管审批：主管在「主管复核」页批准后，请保持所填内容不变，原样再点一次。";
-const CLOSE_IMPACT = "结束后该库房恢复入库、出库、调拨等库存变动；已关闭的盘点单不能再登记差异。";
+const CLOSE_IMPACT = "已关闭的盘点单不能再登记差异。";
 const isOpen = (status: string) => status === "counting" || status === "reviewing";
 
 const yuan = (cent: number | null | undefined) => (cent == null ? "—" : (cent / 100).toFixed(2));
@@ -70,7 +69,7 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
   const [createForm, setCreateForm] = React.useState({ warehouseId: "", remark: "" });
   const [selectedId, setSelectedId] = React.useState("");
   const [variances, setVariances] = React.useState<Variance[]>([]);
-  const [varianceForm, setVarianceForm] = React.useState({ itemId: "", batchNo: "", countedQty: "", reason: "", supplierId: "", unitCostYuan: "" });
+  const [varianceForm, setVarianceForm] = React.useState({ itemId: "", countedQty: "", countedAt: "", reason: "", supplierId: "", unitCostYuan: "" });
   const [evidence, setEvidence] = React.useState<EvidenceFile[]>([]);
   const [uploading, setUploading] = React.useState(false);
   const [postCounterpartyId, setPostCounterpartyId] = React.useState("");
@@ -197,8 +196,8 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
     const videos = evidence.filter((file) => file.video).map((file) => file.id);
     const ok = await submit("盘点差异已登记", `${BASE}/${encodeURIComponent(selected.id)}/variances`, {
       itemId,
-      batchNo: varianceForm.batchNo.trim() || undefined,
       countedQty: counted,
+      countedAt: varianceForm.countedAt ? new Date(varianceForm.countedAt).toISOString() : undefined,
       reason: varianceForm.reason,
       supplierId: varianceForm.reason === "supplier_fault" ? varianceForm.supplierId.trim() || undefined : undefined,
       unitCostCents: unitCost,
@@ -206,7 +205,7 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
       videoAttachmentIds: videos.length ? videos : undefined,
     }, { 盘点单号: selected.stocktakeNo, 物料: itemName(itemId) });
     if (ok) {
-      setVarianceForm({ itemId: "", batchNo: "", countedQty: "", reason: "", supplierId: "", unitCostYuan: "" });
+      setVarianceForm({ itemId: "", countedQty: "", countedAt: "", reason: "", supplierId: "", unitCostYuan: "" });
       setEvidence([]);
       await loadDetail(selected.id);
     }
@@ -259,7 +258,7 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
     <section data-testid="inventory-stocktake-page">
       <AdminPageHeader
         title="库存盘点"
-        description="建盘点单、登记盘点差异、差异复核与过账。账面数量由系统按该库房现有库存取；高价值物品的差异须上传照片和视频；登记差异的人不能复核自己登记的差异；复核通过后库存按实盘数量纠正。"
+        description="建盘点单、登记盘点差异、差异复核与过账。盘点期间业务照常办，账面数量由系统按清点那一刻算，之后的进出自动扣除；高价值物品的差异须上传照片和视频；登记差异的人不能复核自己登记的差异；复核通过后库存按实盘数量纠正。"
       />
       {formError ? <div className="admin-inline-error" role="alert" data-testid="stocktake-error">{formError}</div> : null}
       {note ? <p data-testid="stocktake-note">{note}</p> : null}
@@ -327,11 +326,11 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
                   <input data-testid="stocktake-variance-item" value={varianceForm.itemId} placeholder="物料编号" onChange={(event) => setVarianceForm({ ...varianceForm, itemId: event.target.value })} />
                 )}
               </label>
-              <label>批次号（可选）
-                <input data-testid="stocktake-variance-batch" value={varianceForm.batchNo} onChange={(event) => setVarianceForm({ ...varianceForm, batchNo: event.target.value })} />
-              </label>
-              <label>实盘数量
+              <label>实盘数量（按整仓合计填）
                 <input data-testid="stocktake-variance-counted" inputMode="numeric" value={varianceForm.countedQty} onChange={(event) => setVarianceForm({ ...varianceForm, countedQty: event.target.value })} />
+              </label>
+              <label>清点时刻（不填就是现在）
+                <input type="datetime-local" step="1" data-testid="stocktake-variance-counted-at" value={varianceForm.countedAt} onChange={(event) => setVarianceForm({ ...varianceForm, countedAt: event.target.value })} />
               </label>
               <label>差异原因
                 <select data-testid="stocktake-variance-reason" value={varianceForm.reason} onChange={(event) => setVarianceForm({ ...varianceForm, reason: event.target.value })}>
@@ -364,14 +363,14 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
           {variances.length === 0 ? <p data-testid="stocktake-variance-empty">该盘点单还没有登记差异。</p> : (
             <div className="admin-table-scroll">
               <table className="admin-table" data-testid="stocktake-variance-table">
-                <thead><tr><th>物料</th><th>批次号</th><th>账面数量</th><th>实盘数量</th><th>差异数量</th><th>差异金额（元）</th><th>原因</th><th>责任供应商</th><th>照片／视频</th><th>登记人</th><th>复核状态</th><th>复核人与时间</th><th>操作</th></tr></thead>
+                <thead><tr><th>物料</th><th>账面数量</th><th>实盘数量</th><th>清点时刻</th><th>差异数量</th><th>差异金额（元）</th><th>原因</th><th>责任供应商</th><th>照片／视频</th><th>登记人</th><th>复核状态</th><th>复核人与时间</th><th>操作</th></tr></thead>
                 <tbody>
                   {variances.map((row) => (
                     <tr key={row.id} data-testid={`stocktake-variance-row-${row.id}`}>
                       <td>{itemName(row.itemId)}</td>
-                      <td>{row.batchNo ?? "—"}</td>
                       <td>{qty(row.bookQty)}</td>
                       <td>{qty(row.countedQty)}</td>
+                      <td>{cnDate(row.countedAt ?? null)}</td>
                       <td>{qty(row.varianceQty)}</td>
                       <td>{yuan(row.varianceAmountCent)}</td>
                       <td>{VARIANCE_REASON_LABELS[row.reason] ?? row.reason}</td>

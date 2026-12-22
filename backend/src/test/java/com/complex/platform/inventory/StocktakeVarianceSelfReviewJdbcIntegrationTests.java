@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
@@ -89,7 +89,7 @@ class StocktakeVarianceSelfReviewJdbcIntegrationTests {
                 "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"warehouse_id\":\"" + warehouse + "\",\"remark\":\"月末盘点\"}")
                 .andExpect(status().isOk())).path("id").asText();
         String variance = data(call(counter, "/api/v1/inventory/stocktakes/" + stocktake + "/variances",
-                "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + item + "\",\"counted_qty\":8,\"reason\":\"shortage\"}")
+                "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + item + "\",\"counted_qty\":8,\"counted_at\":\"" + Instant.now() + "\",\"reason\":\"shortage\"}")
                 .andExpect(status().isOk())).path("id").asText();
 
         review(counter, stocktake, variance)
@@ -199,7 +199,7 @@ class StocktakeVarianceSelfReviewJdbcIntegrationTests {
 
         call(counter, "/api/v1/inventory/stocktakes/" + stocktake + "/variances",
                 "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + item
-                        + "\",\"counted_qty\":8,\"reason\":\"shortage\",\"unit_cost_cents\":1500}")
+                        + "\",\"counted_qty\":8,\"counted_at\":\"" + Instant.now() + "\",\"reason\":\"shortage\",\"unit_cost_cents\":1500}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.variance_amount_cent").value(-3000));
     }
@@ -213,7 +213,7 @@ class StocktakeVarianceSelfReviewJdbcIntegrationTests {
     /** 录差异的真实请求形状（蛇形键）：账面 10、实盘 8。 */
     private ResultActions recordVariance(RequestPostProcessor who, String stocktake, List<String> photos, List<String> videos) throws Exception {
         return call(who, "/api/v1/inventory/stocktakes/" + stocktake + "/variances",
-                "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + item + "\",\"counted_qty\":8,\"reason\":\"shortage\","
+                "{\"idempotency_key\":\"" + UUID.randomUUID() + "\",\"item_id\":\"" + item + "\",\"counted_qty\":8,\"counted_at\":\"" + Instant.now() + "\",\"reason\":\"shortage\","
                         + "\"photo_attachment_ids\":" + json.writeValueAsString(photos) + ",\"video_attachment_ids\":" + json.writeValueAsString(videos) + "}");
     }
 

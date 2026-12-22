@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.36
+// 文件版本：V0.37
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -1792,7 +1792,7 @@ class JdbcFinanceRepository implements FinanceRepository {
     @Override
     public Optional<InventoryVarianceRecord> findInventoryVarianceById(String id) {
         return jdbcTemplate.query("""
-                SELECT v.id, v.stocktake_id, v.item_id, v.batch_no, v.book_qty, v.counted_qty,
+                SELECT v.id, v.stocktake_id, v.item_id, v.book_qty, v.counted_qty,
                        v.variance_qty, v.variance_amount_cent, v.reason, v.supplier_id,
                        v.review_status, v.posted_ar_ap_item_id, s.merchant_id, v.created_at
                   FROM inventory_variance v
@@ -1823,7 +1823,6 @@ class JdbcFinanceRepository implements FinanceRepository {
                 rs.getString("id"),
                 rs.getString("stocktake_id"),
                 rs.getString("item_id"),
-                rs.getString("batch_no"),
                 rs.getBigDecimal("book_qty"),
                 rs.getBigDecimal("counted_qty"),
                 rs.getBigDecimal("variance_qty"),

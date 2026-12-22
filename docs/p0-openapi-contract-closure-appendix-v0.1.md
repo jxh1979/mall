@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.67
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.68
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1501 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1502 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 448 | 人工权限矩阵正文未覆盖 347 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3002 | 人工事件矩阵正文未覆盖 2953 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1501 | 人工任务映射正文未逐项覆盖 1495 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 922 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3004 | 人工事件矩阵正文未覆盖 2955 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1502 | 人工任务映射正文未逐项覆盖 1496 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 923 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -320,7 +320,7 @@
 | `inventory.risk.scan` | staff-token | warehouse | 1 | scanInventoryRiskAlerts | OpenAPI 补充，以本附录为准 |
 | `inventory.stock.adjust` | staff-token | project-merchant, project-warehouse | 3 | createStockAdjustment, requestQuarantineDisposition, completeQuarantineDisposition | 已在权限矩阵正文出现 |
 | `inventory.stock.batch.manage` | staff-token | warehouse | 1 | createInventoryStockBatch | OpenAPI 补充，以本附录为准 |
-| `inventory.stock.move` | staff-token | merchant, project, project-warehouse, project-warehouse-bar | 15 | createInventoryItem, updateInventoryItemSafetyStock, createStockIn, createStockMovement, transferStockMovement, listDispatchIssues, assignDispatchIssue, listDispatchIssueStaffOptions, voidDispatchIssue, createTypedStockMovement, createDamageStockAdjustment, createLossStockAdjustment ... | 已在权限矩阵正文出现 |
+| `inventory.stock.move` | staff-token | merchant, project, project-warehouse, project-warehouse-bar | 16 | createInventoryItem, updateInventoryItemSafetyStock, createStockIn, createStockMovement, transferStockMovement, listDispatchIssues, assignDispatchIssue, listDispatchIssueStaffOptions, voidDispatchIssue, createTypedStockMovement, createDamageStockAdjustment, createLossStockAdjustment ... | 已在权限矩阵正文出现 |
 | `inventory.stock.view` | staff-token | project, project-merchant, project-warehouse, warehouse | 8 | listInventoryItems, listStockBalances, listStockMovements, listInventoryStockBatches, listBarConsumptionStats, listQuarantineWarehouses, listInventoryQuarantine, listQuarantineDispositions | 已在权限矩阵正文出现 |
 | `inventory.stocktake.create` | staff-token | project | 2 | createInventoryStocktake, closeInventoryStocktake | OpenAPI 补充，以本附录为准 |
 | `inventory.stocktake.variance_record` | staff-token | project | 1 | recordInventoryStocktakeVariance | OpenAPI 补充，以本附录为准 |
@@ -2085,6 +2085,8 @@
 | `inventory.warehouse_location.receipt_options` | success | `listReceiptLocationOptions` | `GET` | `/api/v1/inventory/warehouse-locations/receipt-options` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
 | `inventory.warehouse_location.receipt_options_failed` | failure | `listReceiptLocationOptions` | `GET` | `/api/v1/inventory/warehouse-locations/receipt-options` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
 | `inventory.warehouse_location.request_failed` | failure | `requestWarehouseLocation` | `POST` | `/api/v1/inventory/warehouse-locations/requests` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
+| `inventory.warehouse_location.request_withdraw_failed` | failure | `withdrawWarehouseLocationRequest` | `POST` | `/api/v1/inventory/warehouse-locations/requests/{review_id}/withdraw` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
+| `inventory.warehouse_location.request_withdrawn` | success | `withdrawWarehouseLocationRequest` | `POST` | `/api/v1/inventory/warehouse-locations/requests/{review_id}/withdraw` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
 | `inventory.warehouse_location.requested` | success | `requestWarehouseLocation` | `POST` | `/api/v1/inventory/warehouse-locations/requests` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
 | `inventory.warehouse.create_failed` | failure | `createWarehouse` | `POST` | `/api/v1/inventory/warehouses` | INV-库存存酒 | `inventory.warehouse.manage` | 接口级事件，以本附录为准 |
 | `inventory.warehouse.created` | success | `createWarehouse` | `POST` | `/api/v1/inventory/warehouses` | INV-库存存酒 | `inventory.warehouse.manage` | 接口级事件，以本附录为准 |
@@ -4350,6 +4352,7 @@
 | INV-库存存酒 | `transferStockMovement` | `POST` | `/api/v1/inventory/stock-movements/transfer` | 调拨库存流水 | `inventory.stock.move` | `inventory.stock_transfer.created` / `inventory.stock_transfer.created_failed` | web | operation 级补充 |
 | INV-库存存酒 | `updateInventoryItemSafetyStock` | `POST` | `/api/v1/inventory/items/{id}/safety-stock` | 修改已有物料的安全库存 | `inventory.stock.move` | `inventory.item.safety_stock_updated` / `inventory.item.safety_stock_update_failed` | web | operation 级补充 |
 | INV-库存存酒 | `voidDispatchIssue` | `POST` | `/api/v1/inventory/dispatch-issues/{id}/void` | 作废一笔派驻人员领用登记（理由必填） | `inventory.stock.move` | `inventory.dispatch_issue.voided` / `inventory.dispatch_issue.void_failed` | web | operation 级补充 |
+| INV-库存存酒 | `withdrawWarehouseLocationRequest` | `POST` | `/api/v1/inventory/warehouse-locations/requests/{review_id}/withdraw` | 撤回待审批的新收货库位申请 | `inventory.stock.move` | `inventory.warehouse_location.request_withdrawn` / `inventory.warehouse_location.request_withdraw_failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
 | OPEN-开放平台 | `getOpenEventResult` | `GET` | `/api/open/d/{endpoint_key}/events/{event_id}` | 回调处理结果查询 | `not_applicable` | `api_call.logged` / `api_call.rejected` | <br>channel: server-to-server | operation 级补充 |
 | OPEN-开放平台 | `getOpenParkingConfig` | `GET` | `/api/open/d/{endpoint_key}/parking/config` | 停车系统拉取平台下发配置 | `not_applicable` | `api_call.logged` / `api_call.rejected` | <br>channel: server-to-server | operation 级补充 |
 | OPEN-开放平台 | `listOpenParkingPayments` | `GET` | `/api/open/d/{endpoint_key}/parking/payments` | 停车系统拉取平台已收停车费 | `not_applicable` | `api_call.logged` / `api_call.rejected` | <br>channel: server-to-server | operation 级补充 |

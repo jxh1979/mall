@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import java.time.Instant;
 import java.util.List;
@@ -51,8 +51,8 @@ public interface InventoryRepository {
 
     Optional<StockBalanceRecord> findStockBalance(String itemId, String locationId);
 
-    // 2e 盘点冻结：系统账面合计（item+warehouse），盘点 book_qty 取此而非客户端传入，防伪造。
-    int sumStockBalanceByItemAndWarehouse(String itemId, String warehouseId);
+    // 盘点账面数：该物料在该库房清点那一刻的数量，由系统算而非客户端传入，防伪造。
+    int bookQuantityAt(String itemId, String warehouseId, Instant countedAt);
 
     StockBalanceRecord saveStockBalance(StockBalanceRecord balance);
 
@@ -534,9 +534,6 @@ public interface InventoryRepository {
     List<StocktakeRecord> listStocktakes();
 
     List<StocktakeRecord> listStocktakesByMerchant(String merchantId);
-
-    // 库存既能按整库记，也能按其下的库位记。两种编号都须命中所属库房未结束的盘点。
-    boolean hasActiveStocktakeForWarehouse(String warehouseOrLocationId);
 
     InventoryVarianceRecord saveInventoryVariance(InventoryVarianceRecord variance);
 

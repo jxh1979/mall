@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import type { AdminPageProps } from "../types";
 
@@ -21,21 +21,24 @@ export function RegisterReceiptLocation({ api, sourceType, sourceId, fromLocatio
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState("");
   const [error, setError] = React.useState("");
+  const [pending, setPending] = React.useState<{ location: string; reviewId: string }>();
   const attempt = React.useRef<{ id: string; key: string } | undefined>(undefined);
   const id = code.trim();
   const known = locations.some(l => l.id === id && l.warehouseId === warehouse);
   if (!warehouse || !sourceId || (sourceType === "movement" && !fromLocation)) return null;
 
   async function submit() {
-    if (busy || !id || known || message) return;
+    if (busy || !id || known) return;
     if (attempt.current?.id !== id) attempt.current = { id, key: crypto.randomUUID() };
     setBusy(true);
     setError("");
+    setMessage("");
     try {
       const result = await api.post<{ status: string; reviewId: string }>("/api/v1/inventory/warehouse-locations/requests", {
         source_type: sourceType, source_id: sourceId, warehouse_id: warehouse, location_id: id,
         ...(fromLocation ? { from_location_id: fromLocation } : {}), idempotency_key: attempt.current.key,
       });
+      setPending(result.status === "pending_review" ? { location: id, reviewId: result.reviewId } : undefined);
       if (result.status === "rejected") {
         attempt.current = undefined;
         setError("库位申请未通过，请核对仓库和编号。");
@@ -54,6 +57,23 @@ export function RegisterReceiptLocation({ api, sourceType, sourceId, fromLocatio
     }
   }
 
+  async function withdraw() {
+    if (busy || !pending) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await api.post(`/api/v1/inventory/warehouse-locations/requests/${encodeURIComponent(pending.reviewId)}/withdraw`, {});
+      attempt.current = undefined;
+      setPending(undefined);
+      setMessage("申请已撤回，可重新申请。");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "撤回未成功，请核对后重试。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <div>
     <button type="button" onClick={refresh}>刷新库位</button>
     <button type="button" disabled={busy} onClick={() => setOpen(v => !v)}>{open ? "收起申请" : "申请新库位"}</button>
@@ -64,8 +84,10 @@ export function RegisterReceiptLocation({ api, sourceType, sourceId, fromLocatio
       }} /></label>
       <p>批准后在所选仓库登记为正式库位。提交申请不会变动库存。</p>
       {known && <p role="status">这个库位已登记，可直接选择。</p>}
-      <button type="button" disabled={!id || known || busy || !!message} onClick={() => void submit()}>提交库位审批</button>
+      <button type="button" disabled={!id || known || busy} onClick={() => void submit()}>提交库位审批</button>
       {!known && message && <p role="status">{message}</p>}
+      {pending && !locations.some(l => l.id === pending.location) && <button type="button" disabled={busy}
+        onClick={() => void withdraw()}>撤回申请（{pending.location}）</button>}
       {error && <p role="alert">{error}</p>}
     </fieldset>}
   </div>;
