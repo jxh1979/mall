@@ -1,6 +1,6 @@
 package com.complex.platform.energy;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 import com.complex.platform.common.api.ApiException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -87,9 +87,10 @@ public class EnergyWorkflowRepository {
     }
     public List<Charge> charges(String period) { return jdbc.query("SELECT * FROM energy_actual_charges WHERE period=? ORDER BY id",this::charge,period); }
     public void markBilled(List<Charge> charges,String arId) { for(Charge c:charges) jdbc.update("UPDATE energy_actual_charges SET ar_ap_item_id=?,settled_at=now() WHERE id=? AND settled_at IS NULL",arId,c.id()); }
+    /** 合同覆盖该月即可：末月账单常在合同到期、变更或终止之后才来，仍要登记出账（第 861 条；ENUM:252「全部相关单据收齐」）。终止不改到期日，已终止的只到退租日所在月。 */
     public boolean validContract(String contract,String merchant,String project,String period) {
         var month=java.time.YearMonth.parse(period);
-        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM contracts WHERE id=? AND merchant_id=? AND project_id=? AND lifecycle_status='effective' AND energy_fee_basis='by_contract' AND (effective_date IS NULL OR effective_date<=?) AND (expiry_date IS NULL OR expiry_date>=?))",Boolean.class,contract,merchant,project,month.atEndOfMonth(),month.atDay(1)));
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM contracts WHERE id=? AND merchant_id=? AND project_id=? AND lifecycle_status IN ('effective','expired','amended','terminated') AND energy_fee_basis='by_contract' AND (effective_date IS NULL OR effective_date<=?) AND (expiry_date IS NULL OR expiry_date>=?) AND (lifecycle_status<>'terminated' OR EXISTS(SELECT 1 FROM contract_changes ch WHERE ch.contract_id=contracts.id AND ch.change_type IN ('move_out','early_termination') AND ch.approval_status='approved' AND ch.payload->>'moveOutDate'>=?)))",Boolean.class,contract,merchant,project,month.atEndOfMonth(),month.atDay(1),month.atDay(1).toString()));
     }
     public boolean hasUnreviewed(String merchant,String project,String period) {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM energy_meter_readings r JOIN energy_meters m ON m.id=r.meter_id WHERE m.merchant_id=? AND m.project_id=? AND r.period=? AND r.status<>'reviewed')",Boolean.class,merchant,project,period));

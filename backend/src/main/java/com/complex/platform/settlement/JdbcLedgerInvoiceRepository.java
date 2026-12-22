@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -68,6 +68,11 @@ public class JdbcLedgerInvoiceRepository {
     static final String SBF_RECEIVABLES = "i.direction = 'receivable' AND i.source_type = 'single_bar_service_fee' AND (i.source_id = m.id"
             + " OR i.source_id IN (SELECT a.refund_id FROM single_bar_service_fee_adjustments a WHERE a.month_id = m.id AND a.supplement_item_id IS NOT NULL))";
 
+    /** 第 862 条：台账行 a 所属的原行——冲正、重述行会逐级回指（连补两次的第二次回指第一次的重述行），上溯到头。 */
+    private static final String ROOT_ITEM = " CASE WHEN a.origin_item_id IS NULL THEN a.id ELSE (WITH RECURSIVE up(id, origin) AS ("
+            + "SELECT a.id, a.origin_item_id UNION ALL SELECT p.id, p.origin_item_id FROM ar_ap_items p JOIN up ON p.id = up.origin)"
+            + " SELECT id FROM up WHERE origin IS NULL) END";
+
     /** 停车抵免成本月表的月度应收（ParkingCreditService 写法：source_id＝月表编号）；别名 i，外层 pm＝月表。 */
     static final String PCC_RECEIVABLES = "i.source_type = 'parking_credit_cost' AND i.source_id = pm.id";
 
@@ -103,7 +108,8 @@ public class JdbcLedgerInvoiceRepository {
                    x.payer, NULL, SUM(x.book), SUM(x.paid), SUM(x.retro), string_agg(DISTINCT x.retro_month, ','), SUM(x.recovery),
                    string_agg(DISTINCT x.recovery_month, ','), 0, NULL, NULL
               FROM (SELECT a.project_id, a.counterparty_id, (SELECT MIN(l.payer_entity_id) FROM amusement_domain_settlement_lines l
-                                                              WHERE l.ar_ap_item_id = COALESCE(a.origin_item_id, a.id)) AS payer,
+                                                              WHERE l.ar_ap_item_id =""" + ROOT_ITEM + """
+            ) AS payer,
                            a.accounting_period AS period, a.amount_cent AS book, a.paid_amount_cent AS paid, 0::bigint AS retro,
                            NULL::varchar AS retro_month, 0::bigint AS recovery, NULL::varchar AS recovery_month
                       FROM ar_ap_items a
@@ -139,7 +145,8 @@ public class JdbcLedgerInvoiceRepository {
               FROM (SELECT m.project_id, a.counterparty_id, r.payer_entity_id AS payer, to_char(r.business_date, 'YYYY-MM') AS period,
                            a.amount_cent AS book, a.paid_amount_cent AS paid, 0::bigint AS retro, NULL::varchar AS retro_month
                       FROM ar_ap_items a
-                      JOIN voucher_redemption_records r ON r.ar_ap_item_id = COALESCE(a.origin_item_id, a.id)
+                      JOIN voucher_redemption_records r ON r.ar_ap_item_id =""" + ROOT_ITEM + """
+
                       JOIN merchants m ON m.id = a.counterparty_id
                      WHERE a.source_type = 'partner_voucher' AND a.direction = 'payable'
                        AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
@@ -186,7 +193,8 @@ public class JdbcLedgerInvoiceRepository {
                            m.project_id, a.counterparty_id, """ + " " + PASS_VOUCHER_MONTH + """
              AS period, a.amount_cent AS book, a.paid_amount_cent AS paid
                       FROM ar_ap_items a
-                      JOIN partner_voucher_redemptions pr ON pr.ar_ap_item_id = COALESCE(a.origin_item_id, a.id) AND pr.partner_kind = 'merchant'
+                      JOIN partner_voucher_redemptions pr ON pr.ar_ap_item_id =""" + ROOT_ITEM + """
+             AND pr.partner_kind = 'merchant'
                       JOIN issued_entitlements ie ON ie.id = pr.issued_entitlement_id
                       JOIN merchants m ON m.id = a.counterparty_id
                      WHERE a.source_type = 'partner_voucher' AND a.direction = 'payable'

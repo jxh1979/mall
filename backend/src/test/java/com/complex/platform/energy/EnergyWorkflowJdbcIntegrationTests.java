@@ -1,6 +1,6 @@
 package com.complex.platform.energy;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 import static org.assertj.core.api.Assertions.*;
 import com.complex.platform.access.*;
 import com.complex.platform.analytics.AnalyticsRepository;
@@ -114,6 +114,42 @@ class EnergyWorkflowJdbcIntegrationTests {
         assertThat(service.settleEnergyFee(PERIOD,key())).isEmpty();
         service.recordCharge(charge(abnormal,600,proof));
         assertThat(service.settleEnergyFee(PERIOD,key())).singleElement().satisfies(x->assertThat(x.amountCent()).isEqualTo(1100));
+    }
+
+    /** 第 861 条（ENUM:252 退租对应期间的全部相关单据收齐）：合同到期或变更之后才来的末月账单照常登记并出账。 */
+    @Test void lastMonthActualChargeIsRecordedAndBilledAfterTheContractIsNoLongerEffective(){
+        for(String status:List.of("expired","amended")){
+            act(reader);String meter=meter("末月电表","merchant",null);initialize(meter,"100");var raw=read(meter,"150",END);
+            act(verifier);service.reviewReading(raw.id(),new EnergyReadingReviewRequest(key(),null));
+            jdbc.update("UPDATE contracts SET lifecycle_status=?,expiry_date='2026-06-30' WHERE id=?",status,contract);
+            assertThatCode(()->service.recordCharge(charge(meter,700,photo(meter)))).as(status).doesNotThrowAnyException();
+        }
+        assertThat(service.settleEnergyFee(PERIOD,key())).singleElement().satisfies(x->assertThat(x.amountCent()).isEqualTo(1400));
+    }
+
+    /** 第 861 条：终止只改合同状态、不动到期日；退租日所在月的账单照常登记，之后的月份不再记到已退场商户名下。 */
+    @Test void terminatedContractTakesActualChargesOnlyThroughTheMoveOutMonth(){
+        String meter=meter("退租商户电表","merchant",null);initialize(meter,"100");var raw=read(meter,"150",END);
+        act(verifier);service.reviewReading(raw.id(),new EnergyReadingReviewRequest(key(),null));
+        jdbc.update("UPDATE contracts SET lifecycle_status='terminated' WHERE id=?",contract);
+        jdbc.update("INSERT INTO contract_changes(id,contract_id,change_type,payload,approval_status) VALUES(?,?,'early_termination','{\"moveOutDate\":\"2026-06-20\"}'::jsonb,'approved')","energy_ch_"+suffix,contract);
+        String proof=photo(meter);
+        assertThatCode(()->service.recordCharge(charge(meter,700,proof))).doesNotThrowAnyException();
+        assertThatThrownBy(()->service.recordCharge(new EnergyWorkflowRequests.ActualCharge(key(),contract,meter,"2026-07",700L,LocalDate.parse("2026-08-08"),"供能单位空铺单据",List.of(proof)))).hasMessageContaining("当期有效");
+        assertThat(service.settleEnergyFee(PERIOD,key())).singleElement().satisfies(x->assertThat(x.amountCent()).isEqualTo(700));
+    }
+
+    /** 第 861 条：登记之后合同才到期的一笔，不挡同批其他商户出账，自己也照出。 */
+    @Test void contractExpiredAfterRecordingDoesNotStopTheWholeSettlementBatch(){
+        String expired=contract;recordReviewedCharge(500);
+        merchant="energy_m2_"+suffix;contract="energy_c2_"+suffix;
+        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,created_at,updated_at) VALUES(?,'同批能源商户','bar','active',now(),now())",merchant);
+        jdbc.update("INSERT INTO contracts(id,merchant_id,contract_subject_id,settlement_subject_id,effective_date,expiry_date,lifecycle_status,project_id,energy_fee_basis,rent_terms,created_at,updated_at) VALUES(?,?,'subj_1','subj_1','2026-01-01','2026-12-31','effective',?,'by_contract','{}',now(),now())",contract,merchant,project);
+        recordReviewedCharge(600);
+        jdbc.update("UPDATE contracts SET lifecycle_status='expired',expiry_date='2026-07-10' WHERE id=?",expired);
+        List<String> billed=new ArrayList<>();
+        assertThatCode(()->service.settleEnergyFee(PERIOD,key()).forEach(x->billed.add(x.contractId()+":"+x.amountCent()))).doesNotThrowAnyException();
+        assertThat(billed).containsExactlyInAnyOrder(expired+":500",contract+":600");
     }
 
     @Test void missingActiveMeterReadingAlsoBlocksWholePeriod(){
@@ -360,6 +396,10 @@ class EnergyWorkflowJdbcIntegrationTests {
         }finally{release.countDown();pool.shutdownNow();}
     }
 
+    private void recordReviewedCharge(long amount){
+        act(reader);String meter=meter("批量出账电表","merchant",null);initialize(meter,"100");var raw=read(meter,"150",END);
+        act(verifier);service.reviewReading(raw.id(),new EnergyReadingReviewRequest(key(),null));service.recordCharge(charge(meter,amount,photo(meter)));
+    }
     private String user(String name){String id="energy_u_"+UUID.randomUUID();access.createUser(new AccessUser(id,name,"staff",project,null,"active",Instant.now()));return id;}
     private void act(String id){act(id,project);}
     private void act(String id,String p){SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(new AccessActor(id,id,"staff",p,null,"active"),"test",List.of()));}

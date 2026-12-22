@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 // 官方客人 App 外壳（移动布局）：底部四标签（首页／票与订单／酒吧／我的）＋二级页，页面栈在内存里（不靠地址栏），
 // Android 返回键回上一页、首页再按退出；深链经 platform.onDeepLink 进入（只认 customer-core 白名单路由）。
 // 终端开关（PGM「关闭后菜单不可见或不可点，接口也要拒绝业务动作」）：本端被关、本版本被关或拉取失败显示「本端暂停服务」；模块被关隐藏该模块入口。
@@ -12,7 +12,7 @@ import { Button, ConfigProvider, List, Result, Space } from "antd";
 import zhCN from "antd/es/locale/zh_CN";
 import dayjs from "dayjs";
 import "dayjs/locale/zh-cn";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   customerSwitchState,
@@ -56,8 +56,8 @@ dayjs.locale("zh-cn");
 type TabKey = "home" | "tickets" | "bar" | "me";
 type PageKey = TabKey | "buy" | "parking" | "orders" | "transfer" | "reserve" | "reservations" | "invitation" | "scan" | "points" | "wallet"
   | "vouchers" | "bottles" | "complaints" | "student" | "account" | "deregister";
-/** projectId＝该页报上来的所选综合体（停车、投诉；购票、订台为所选票种／台位所属的综合体）。 */
-type Route = { page: PageKey; params?: Record<string, string>; projectId?: string };
+/** projectId＝该页报上来的所选综合体（停车、投诉；购票、订台为所选票种／台位所属的综合体）；link＝第几次收到的深链。 */
+type Route = { page: PageKey; params?: Record<string, string>; projectId?: string; link?: number };
 
 // 页面标题单一来源（标签、入口与每页 h1 共用）；module＝该页所属客人模块（请求头 X-Module-Code、开关行 scope_id）。
 const PAGES: Record<PageKey, { title: string; module?: CustomerModule }> = {
@@ -118,6 +118,7 @@ export default function CustomerApp(): React.ReactElement {
   const [restoring, setRestoring] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [stack, setStack] = useState<Route[]>([HOME]);
+  const linkSeq = useRef(0);
   // 本端已关闭的开关行：undefined＝尚未拉到，null＝拉取失败（按本端暂停服务）。
   const [switchRows, setSwitchRows] = useState<TerminalSwitchRow[] | null | undefined>(undefined);
   // 只有一个综合体时的那个综合体（多个时为空，以页面所属综合体为准）。
@@ -137,6 +138,8 @@ export default function CustomerApp(): React.ReactElement {
   const current = visibleStack[visibleStack.length - 1] ?? HOME;
   // 子页的请求在本组件的 effect 之前发出，故在渲染时同步当前模块与当前综合体。
   moduleRef.current = PAGES[current.page].module ?? null;
+  // 各页只在打开时取一次桌号、领取码等参数，页内还能再扫别的码：每收到一次链接就换 key 整页重建，链接与上次相同也一样。
+  const pageKey = `${current.page}${current.link ?? ""}`;
   const linkProject = current.params?.project_id ?? null;
   projectRef.current = current.projectId ?? linkProject ?? onlyProject;
   const linkPaused = linkProject !== null && !projectOpen(linkProject);
@@ -168,7 +171,7 @@ export default function CustomerApp(): React.ReactElement {
     () =>
       platform.onDeepLink((url) => {
         const link = parseCustomerLink(url, CUSTOMER_LINK_HOST);
-        if (link) setStack([HOME, { page: LINK_PAGES[link.route], params: link.params }]);
+        if (link) setStack([HOME, { page: LINK_PAGES[link.route], params: link.params, link: ++linkSeq.current }]);
       }),
     [],
   );
@@ -344,7 +347,7 @@ export default function CustomerApp(): React.ReactElement {
       </header>
       <main id="main-content" className="customer-content" tabIndex={-1}>
         {current.page === "scan" ? (
-          <BarScanOrderPage service={service} initialTableId={current.params?.table_id} />
+          <BarScanOrderPage key={pageKey} service={service} initialTableId={current.params?.table_id} />
         ) : (
           <>
             <HomePage service={service} />
@@ -380,7 +383,7 @@ export default function CustomerApp(): React.ReactElement {
           <div data-testid="customer-project-paused">
             <Result status="warning" title="该综合体本端暂停服务" subTitle="请稍后再试，或到现场服务台咨询。" />
           </div>
-        ) : renderPage(current)}
+        ) : <Fragment key={pageKey}>{renderPage(current)}</Fragment>}
         <TicketExpiryReminder service={service} />
         <LevelNoticeReminder service={service} />
       </main>

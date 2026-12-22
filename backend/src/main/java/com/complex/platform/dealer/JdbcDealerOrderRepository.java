@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -9,6 +9,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -369,44 +370,55 @@ public class JdbcDealerOrderRepository {
                 rs.getLong("amount_cent") - assigned, prepayment, applied, allocations);
     }
 
-    // ── 中心仓预留 / 释放 / 出库（ENUM:177「审核通过时按中心仓、商品和规格预留」；守卫式 UPDATE 防超卖，与 V312 预占同款） ──
+    // ── 中心仓预留 / 释放 / 出库（ENUM:177「审核通过时按中心仓、商品和规格预留」；须在事务内调用） ──
 
     public boolean reserveInWarehouse(String itemId, String warehouseId, int qty) {
-        return jdbc.update("""
-                UPDATE inventory_stock_balances SET reserved_quantity = reserved_quantity + :qty, available_quantity = available_quantity - :qty, updated_at = now()
-                 WHERE id = (SELECT id FROM inventory_stock_balances WHERE item_id = :item AND warehouse_id = :wh AND available_quantity >= :qty
-                             ORDER BY available_quantity DESC LIMIT 1)
-                """, new MapSqlParameterSource().addValue("qty", qty).addValue("item", itemId).addValue("wh", warehouseId)) > 0;
+        return !takeRows(itemId, warehouseId, qty, "available_quantity",
+                "reserved_quantity = reserved_quantity + :n, available_quantity = available_quantity - :n").isEmpty();
     }
 
     public boolean releaseInWarehouse(String itemId, String warehouseId, int qty) {
-        return jdbc.update("""
-                UPDATE inventory_stock_balances SET reserved_quantity = reserved_quantity - :qty, available_quantity = available_quantity + :qty, updated_at = now()
-                 WHERE id = (SELECT id FROM inventory_stock_balances WHERE item_id = :item AND warehouse_id = :wh AND reserved_quantity >= :qty
-                             ORDER BY reserved_quantity DESC LIMIT 1)
-                """, new MapSqlParameterSource().addValue("qty", qty).addValue("item", itemId).addValue("wh", warehouseId)) > 0;
+        return !takeRows(itemId, warehouseId, qty, "reserved_quantity",
+                "reserved_quantity = reserved_quantity - :n, available_quantity = available_quantity + :n").isEmpty();
     }
 
-    /** 出库：预留转实扣（quantity 与 reserved 同减），并落库存流水。 */
+    private record StockRow(String id, int quantity, String locationId, String merchantId, String projectId) {}
+
+    /** 同一商品可分放多个库位：按 id 顺序锁住该仓该商品的全部库存行，从 column 逐行凑够 qty 并按 set 改；合计不够返回空、不动库存。 */
+    private List<StockRow> takeRows(String itemId, String warehouseId, int qty, String column, String set) {
+        List<StockRow> taken = new ArrayList<>();
+        int left = qty;
+        for (StockRow row : jdbc.query("SELECT id, " + column + """
+                , location_id, merchant_id, COALESCE(project_id, (SELECT project_id FROM warehouses WHERE id = :wh))
+                  FROM inventory_stock_balances WHERE item_id = :item AND warehouse_id = :wh ORDER BY id FOR UPDATE
+                """, Map.of("item", itemId, "wh", warehouseId),
+                (rs, i) -> new StockRow(rs.getString(1), rs.getInt(2), rs.getString(3), rs.getString(4), rs.getString(5)))) {
+            int n = Math.min(left, row.quantity());
+            if (n > 0) {
+                taken.add(new StockRow(row.id(), n, row.locationId(), row.merchantId(), row.projectId()));
+                left -= n;
+            }
+        }
+        if (left > 0) return List.of();
+        taken.forEach(row -> jdbc.update("UPDATE inventory_stock_balances SET " + set + ", updated_at = now() WHERE id = :id",
+                Map.of("id", row.id(), "n", row.quantity())));
+        return taken;
+    }
+
+    /** 出库：预留转实扣（quantity 与 reserved 同减），每个库位各落一条库存流水。 */
     public boolean shipFromWarehouse(String itemId, String warehouseId, int qty, String orderId, String operatorId) {
         return shipFromWarehouse(itemId, warehouseId, qty, "dealer_order", orderId, operatorId, Instant.now(), List.of());
     }
 
     public boolean shipFromWarehouse(String itemId, String warehouseId, int qty, String businessType, String businessId,
             String operatorId, Instant shippedAt, List<String> evidenceIds) {
-        var sources = jdbc.query("""
-                UPDATE inventory_stock_balances SET quantity = quantity - :qty, reserved_quantity = reserved_quantity - :qty, updated_at = now()
-                 WHERE id = (SELECT id FROM inventory_stock_balances WHERE item_id = :item AND warehouse_id = :wh AND reserved_quantity >= :qty AND quantity >= :qty
-                             ORDER BY reserved_quantity DESC, id LIMIT 1)
-                   AND reserved_quantity >= :qty AND quantity >= :qty
-                RETURNING location_id,merchant_id,COALESCE(project_id,(SELECT project_id FROM warehouses WHERE id=:wh)) project_id
-                """, new MapSqlParameterSource().addValue("qty", qty).addValue("item", itemId).addValue("wh", warehouseId),
-                (r,n)->new String[]{r.getString("location_id"),r.getString("merchant_id"),r.getString("project_id")});
-        if (sources.isEmpty()) return false;
-        String[] source=sources.getFirst();
-        inventory.saveStockMovement(new com.complex.platform.inventory.StockMovementRecord("mov_"+java.util.UUID.randomUUID(),
-                "dealer_outbound",itemId,source[0],null,qty,null,null,businessType,businessId,null,operatorId,evidenceIds,"completed",shippedAt,source[1]),source[2]);
-        return true;
+        List<StockRow> rows = takeRows(itemId, warehouseId, qty, "reserved_quantity",
+                "quantity = quantity - :n, reserved_quantity = reserved_quantity - :n");
+        for (StockRow row : rows) {
+            inventory.saveStockMovement(new com.complex.platform.inventory.StockMovementRecord("mov_"+java.util.UUID.randomUUID(),
+                    "dealer_outbound",itemId,row.locationId(),null,row.quantity(),null,null,businessType,businessId,null,operatorId,evidenceIds,"completed",shippedAt,row.merchantId()),row.projectId());
+        }
+        return !rows.isEmpty();
     }
 
     public int availableInWarehouse(String itemId, String warehouseId) {

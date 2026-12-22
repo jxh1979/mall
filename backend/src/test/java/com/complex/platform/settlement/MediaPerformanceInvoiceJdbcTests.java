@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.MediaPerformanceTestFixtures.BASE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.complex.platform.customer.TicketPointsBillingJob;
 import com.complex.platform.customer.TicketPointsBillingService;
+import com.complex.platform.support.LockedBackfillFixture;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -130,6 +131,29 @@ class MediaPerformanceInvoiceJdbcTests {
         invoiceItems(invoiceFinance)
                 .andExpect(jsonPath("$.data.items[?(@.ar_ap_item_id == '" + newItem + "')].amount_cent", contains(30000)))
                 .andExpect(jsonPath("$.data.items[?(@.ar_ap_item_id == '" + newItem + "')].invoice_item_name", contains(nullValue())));
+    }
+
+    /**
+     * 第 862 条（BSM:1750「开票金额≤已收−已退−已开……退款后先红冲再重开」）：演出结算应付出票 50000 后锁账连补两次（49500、49000，第二次回指第一次的
+     * 重述行），已超开汇总的应开额为 49000，红冲后作业重开 49000。只加直接回指原行的两行时停在 49500，断言即红。
+     */
+    @Test
+    void repeatedlyRestatedPayableIsInvoicedAtItsCurrentAmount() throws Exception {
+        String showId = lockedShow(fixedFeeOnly());
+        recordAndConfirm(showId);
+        settle(showId);
+        String item = (String) settlements(showId).get(0).get("ar_ap_item_id");
+        LockedBackfillFixture.restate(jdbc, LockedBackfillFixture.restate(jdbc, item, 49_500), 49_000);
+
+        mockMvc.perform(get("/api/v1/settlement/invoice-items/summary").param("projectId", project).param("periodStart", "2014-03-01")
+                        .with(web.staff("mps_unc_" + suffix, "staff", project, null, "settlement.invoice.view")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.over_issued[?(@.open_amount_cent == 50000)].due_amount_cent", contains(49000)));
+
+        jdbc.update("UPDATE settlement_invoice_items SET status = 'reversed' WHERE ar_ap_item_id = ?", item);
+        new TicketPointsBillingJob(Mockito.mock(TicketPointsBillingService.class), invoices, Mockito.mock(LedgerInvoiceService.class)).run();
+        assertThat(jdbc.queryForObject("SELECT amount_cent FROM settlement_invoice_items WHERE ar_ap_item_id = ? AND status = 'pending'",
+                Long.class, item)).isEqualTo(49_000L);
     }
 
     // ---------------------------------------------------------------- 夹具

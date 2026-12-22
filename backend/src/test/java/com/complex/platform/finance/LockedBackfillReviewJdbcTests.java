@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -138,6 +138,41 @@ class LockedBackfillReviewJdbcTests {
         assertThat(decided(adjustment)).isEqualTo("approved:" + s1);
         assertThat(jdbc.queryForList("SELECT id || ':' || amount_cent FROM ar_ap_items WHERE origin_item_id = ? ORDER BY id", String.class, item))
                 .containsExactly("arap_res_" + adjustment + ":10500", "arap_rev_" + adjustment + ":-10000");
+    }
+
+    /** 第 862 条：同一张锁账台账先后补录两次（都已提交、依次批准），第二次接着第一次的重述行改：只剩一条可收的，已收照带，全部行合计等于它。 */
+    @Test
+    void secondAmountBackfillContinuesFromTheCurrentRestatedRow() throws Exception {
+        String item = lockedItem("twice");
+        String more = review(request(item, "more", "amount", 1_000L, null));
+        String less = review(request(item, "less", "amount", -500L, null));
+
+        approve(approver1, more, "more", "approved").andExpect(status().isOk());
+        approve(approver1, less, "less", "approved").andExpect(status().isOk());
+
+        assertThat(jdbc.queryForList("SELECT amount_cent || ':' || paid_amount_cent || ':' || unpaid_amount_cent FROM ar_ap_items i WHERE source_id = ?"
+                + " AND unpaid_amount_cent > 0 AND NOT EXISTS (SELECT 1 FROM ar_ap_items c WHERE c.origin_item_id = i.id)", String.class, item))
+                .containsExactly("10500:1000:9500");
+        assertThat(jdbc.queryForObject("SELECT sum(amount_cent) FROM ar_ap_items WHERE source_id = ?", Long.class, item)).isEqualTo(10_500L);
+    }
+
+    /** 第 862 条：原行已作废、只剩冲正行（没有当前有效的一条）时，申请报 409；作废前已提交的，批准报 409、不再追加台账行。 */
+    @Test
+    void amountBackfillOfVoidedItemIsRejectedAtRequestAndApproval() throws Exception {
+        String item = lockedItem("void");
+        String submitted = review(request(item, "before", "amount", 500L, null));
+        jdbc.update("""
+                INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,paid_amount_cent,
+                    unpaid_amount_cent,currency,due_date,accounting_period,status,created_at,updated_at,merchant_id,project_id,origin_item_id)
+                SELECT 'cz_'||id,'CZ-'||item_no,direction,counterparty_id,source_type,source_id,-unpaid_amount_cent,0,-unpaid_amount_cent,
+                       currency,current_date,accounting_period,'reversed',now(),now(),merchant_id,project_id,id FROM ar_ap_items WHERE id = ?
+                """, item);
+
+        request(item, "after", "amount", 500L, null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("AR_AP_ITEM_REVERSED"));
+        approve(approver1, submitted, "void", "approved").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("AR_AP_ITEM_REVERSED"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_id = ?", Integer.class, item)).isEqualTo(2);
     }
 
     /** ⑤ 退款补录：终审人在退款额度内，通过后按该台账原收款建原路退款待办，由终审人发起；台账不动。 */
@@ -296,6 +331,11 @@ class LockedBackfillReviewJdbcTests {
                                 "%PDF-1.4 locked backfill receipt".getBytes(StandardCharsets.UTF_8)))
                         .param("business_type", "finance_locked_backfill").with(finance))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.id");
+    }
+
+    /** 提交成功的补录所开的复核单号。 */
+    private static String review(ResultActions requested) throws Exception {
+        return JsonPath.read(requested.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.review_id");
     }
 
     /** 主管复核页（或审批链页）审批的真实请求。 */

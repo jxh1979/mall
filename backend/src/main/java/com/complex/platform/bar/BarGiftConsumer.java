@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.ticketing.GiftReversedEvent;
@@ -38,7 +38,6 @@ import static com.complex.platform.common.Strings.trimToNull;
 public class BarGiftConsumer {
 
     private static final String ORDER_TYPE_GIFT = "gift";
-    private static final String STOCK_LOCATION_DEFAULT = "default";
 
     private final BarRepository repository;
     // F-TXN-03 piece③b 通票免费酒水平台↔酒吧结算：可为 null=兼容既有测试构造（不结算）。生产由 Spring 注入。
@@ -142,10 +141,11 @@ public class BarGiftConsumer {
         //    AUD-015：库存不足（含并发抢到最后一件的失败方）→ 抛错回滚，绝不标记 delivered。
         String inventoryItemId = trimToNull(giftProduct.inventoryItemId());
         boolean deductStock = giftProduct.stockDeductionRequired() && inventoryItemId != null;
+        String stockLocationId = giftProduct.stockLocationId();
         // 第十八批 I 段第 76 条（BSM:1065「按杯按标准出酒量扣库存、超出记损耗」；BSM:1049「扣减吧台售卖消耗、赠饮消耗和报损」）：按杯赠饮按容量扣——
         //     标准出酒量＋损耗（未配设备＝标准损耗；配设备吧台的赠饮没有设备实采来源，不记损耗），先用已开瓶余量、不够再开新瓶。
         Integer standardPour = giftProduct.standardPourVolume();
-        boolean pourDevice = standardPour != null && deductStock && repository.pourDeviceEquipped(inventoryItemId, STOCK_LOCATION_DEFAULT);
+        boolean pourDevice = standardPour != null && deductStock && repository.pourDeviceEquipped(inventoryItemId, stockLocationId);
         Integer giftLoss = standardPour == null || pourDevice ? null
                 : Math.toIntExact(BarPourLoss.standardLoss(standardPour, repository.pourLossRatePct(barId)));
         int giftVolume = standardPour == null ? 0 : standardPour + (giftLoss == null ? 0 : giftLoss);
@@ -154,8 +154,8 @@ public class BarGiftConsumer {
         if (deductStock) {
             inventoryMovementId = "movement_" + slug(seed + ":" + inventoryItemId);
             Optional<Integer> bottles = standardPour == null
-                    ? (repository.atomicDecreaseStock(inventoryItemId, STOCK_LOCATION_DEFAULT, 1) ? Optional.of(1) : Optional.empty())
-                    : repository.decreaseStockByVolume(inventoryItemId, STOCK_LOCATION_DEFAULT, giftVolume);
+                    ? (repository.atomicDecreaseStock(inventoryItemId, stockLocationId, 1) ? Optional.of(1) : Optional.empty())
+                    : repository.decreaseStockByVolume(inventoryItemId, stockLocationId, giftVolume);
             if (bottles.isEmpty()) {
                 throw ApiException.conflict("GIFT_STOCK_INSUFFICIENT",
                         "赠饮对应吧台库存不足，无法履约");
@@ -164,7 +164,7 @@ public class BarGiftConsumer {
                     inventoryMovementId,
                     "gift_claim_consume",
                     inventoryItemId,
-                    STOCK_LOCATION_DEFAULT,
+                    stockLocationId,
                     null,
                     bottles.get(),
                     "bar_gift_redemption",
@@ -221,7 +221,7 @@ public class BarGiftConsumer {
 
         // 4b) 第十八批 C 段第 17 条同根（BSM 第 1065 行 / ENUM 第 106 行「未配备采集设备的吧台，必须按标准出酒量配酒，也按该标准计算扣减与
         //     标准损耗，不得按零损耗记账」；第十八批裁决 4）：按杯赠饮商品在未配设备的吧台出酒，与点单出品同一算法记一行 0 元赠送明细——
-        //     实际出酒量＝标准出酒量，标准损耗＝标准出酒量×本酒吧损耗率阈值。吧台＝本次实际扣库库存行（物料＋default 库位）所挂库房，不扣库按未配处理。
+        //     实际出酒量＝标准出酒量，标准损耗＝标准出酒量×本酒吧损耗率阈值。吧台＝本次实际扣库库存行（物料＋商品库位）所挂库房，不扣库按未配处理。
         //     配有设备的吧台：赠饮核销没有设备采集的实际出酒量来源（设备对接不在第 17 条），维持原样不记。明细 id 由核销号派生，重复事件同行覆盖。
         if (giftLoss != null) {
             repository.saveOrderItem(new BarOrderItemRecord(
@@ -250,9 +250,9 @@ public class BarGiftConsumer {
             if (inventoryMovementId != null) {
                 // 第十八批 I 段第 76 条：按杯的把本次扣的全部容量加回已开瓶余量。
                 if (standardPour == null) {
-                    repository.atomicDecreaseStock(inventoryItemId, STOCK_LOCATION_DEFAULT, -1);
+                    repository.atomicDecreaseStock(inventoryItemId, stockLocationId, -1);
                 } else {
-                    repository.increaseOpenedVolume(inventoryItemId, STOCK_LOCATION_DEFAULT, giftVolume);
+                    repository.increaseOpenedVolume(inventoryItemId, stockLocationId, giftVolume);
                 }
             }
             return;
@@ -281,7 +281,7 @@ public class BarGiftConsumer {
         }
         Instant now = Instant.now();
         // 若此前已实际扣减库存，则回补（反向 movement，gift_claim_consume 反向；DEC-R7-04 冲正不新增类型）。
-        // S5：itemRef 是提供方商品 id，库存走它绑定的库存物料（与正向扣减同一把钥匙）。
+        // S5：itemRef 是提供方商品 id，库存走它绑定的库存物料与库位（与正向扣减同一把钥匙；商品建好后库位不可改，即原出库流水的库位）。
         BarProductRecord reverseProduct = redemption.itemRef() == null ? null
                 : repository.findProductById(redemption.itemRef()).orElse(null);
         String reverseInventoryItemId = reverseProduct == null ? null : reverseProduct.inventoryItemId();
@@ -292,10 +292,10 @@ public class BarGiftConsumer {
                     "movement_" + slug("gift_reverse:" + verificationId),
                     "gift_claim_consume",
                     reverseInventoryItemId,
-                    // P1-5 修复：赠饮冲正是「返库」(余额 +1)，流水方向须为入库(source=null→target=default)，与余额恢复同向；
-                    // 此前误写出库形态(source=default,target=null)，致按流水重建库存重复扣减、账实偏差累积。
+                    // P1-5 修复：赠饮冲正是「返库」(余额 +1)，流水方向须为入库(source=null→target=库位)，与余额恢复同向；
+                    // 此前误写出库形态(source=库位,target=null)，致按流水重建库存重复扣减、账实偏差累积。
                     null,
-                    STOCK_LOCATION_DEFAULT,
+                    reverseProduct.stockLocationId(),
                     reverseVolume == null ? 1 : 0,
                     "bar_gift_redemption_reverse",
                     redemption.barOrderId(),
@@ -309,9 +309,9 @@ public class BarGiftConsumer {
             ));
             if (reverseVolume == null) {
                 // 反向回补余额：负数量增量恢复原扣减（atomicDecreaseStock 以负数实现回补）。
-                repository.atomicDecreaseStock(reverseInventoryItemId, STOCK_LOCATION_DEFAULT, -1);
+                repository.atomicDecreaseStock(reverseInventoryItemId, reverseProduct.stockLocationId(), -1);
             } else {
-                repository.increaseOpenedVolume(reverseInventoryItemId, STOCK_LOCATION_DEFAULT, reverseVolume);
+                repository.increaseOpenedVolume(reverseInventoryItemId, reverseProduct.stockLocationId(), reverseVolume);
             }
         }
         // 第十八批 C 段第 17 条同根：核销时 4b 段记下的赠送明细照点单退酒写法置撤单，出酒量与损耗原值保留——

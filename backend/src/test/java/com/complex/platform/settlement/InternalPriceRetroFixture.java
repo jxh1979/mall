@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -293,7 +293,7 @@ final class InternalPriceRetroFixture {
         return id;
     }
 
-    private void payable(String id, String counterparty, String sourceType, String sourceId, long amount, String merchant) {
+    void payable(String id, String counterparty, String sourceType, String sourceId, long amount, String merchant) {
         jdbc.update("""
                 INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent, unpaid_amount_cent,
                     currency, due_date, accounting_period, status, created_at, updated_at, merchant_id, project_id)

@@ -1,6 +1,6 @@
-# 应收应付台账开发设计 V0.18
+# 应收应付台账开发设计 V0.19
 
-> 版本：V0.18 ｜ 最后更新：2026-12-20（第十八批 EA 段更新两类跨主体拨付、赠饮及内部价券追溯付款时点。第十八批 DZ 段更新离职员工应收来源。第十八批 DU 段：`single_bar_service_fee` 计费月与所用服务费版本对美团、抖音回流带客人付款时刻的单按那一刻，补渠道晚到的作废重开与补收行，`single_bar_service_fee_adjustments` 补 `refund_carried_cent`、`late_carried_cent` 说明；第十八批 DT 段：`pass_domain_direct_settlement` 显示名改「通票指定店代付」、含「其他」商户档案主管公司代付回收，组合通票往来的「其他」行按主管公司分；第十八批 BK 段：§6D.3 补库存差异过账范围与台账项目归属；第十八批 AV 段：`compensation_fulfillment`、`compensation_fulfillment_recovery` 会计期间改按提供方营业日定月；第十八批 AL 段：§4.3 F-OPS-07 补更正，锁定后补录审批改走统一审批；第十八批 AI 段补 `pass_domain_share`、`pass_domain_direct_settlement`、`pass_unverified_attribution` 来源，`single_bar_service_fee` 计费月改按该酒吧营业日；第九批补 `saved_bottle_remedy`、`saved_bottle_remedy_recovery` 来源；第八批补 `compensation_fulfillment`、`compensation_fulfillment_recovery`、`single_bar_service_fee`、`ticket_distribution_recovery` 来源）｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.19 ｜ 最后更新：2026-12-22（第十八批 FL 段第 862 条：P0-B 红冲补连续补录的底数行。第十八批 EA 段更新两类跨主体拨付、赠饮及内部价券追溯付款时点。第十八批 DZ 段更新离职员工应收来源。第十八批 DU 段：`single_bar_service_fee` 计费月与所用服务费版本对美团、抖音回流带客人付款时刻的单按那一刻，补渠道晚到的作废重开与补收行，`single_bar_service_fee_adjustments` 补 `refund_carried_cent`、`late_carried_cent` 说明；第十八批 DT 段：`pass_domain_direct_settlement` 显示名改「通票指定店代付」、含「其他」商户档案主管公司代付回收，组合通票往来的「其他」行按主管公司分；第十八批 BK 段：§6D.3 补库存差异过账范围与台账项目归属；第十八批 AV 段：`compensation_fulfillment`、`compensation_fulfillment_recovery` 会计期间改按提供方营业日定月；第十八批 AL 段：§4.3 F-OPS-07 补更正，锁定后补录审批改走统一审批；第十八批 AI 段补 `pass_domain_share`、`pass_domain_direct_settlement`、`pass_unverified_attribution` 来源，`single_bar_service_fee` 计费月改按该酒吧营业日；第九批补 `saved_bottle_remedy`、`saved_bottle_remedy_recovery` 来源；第八批补 `compensation_fulfillment`、`compensation_fulfillment_recovery`、`single_bar_service_fee`、`ticket_distribution_recovery` 来源）｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -140,6 +140,7 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 > ① 原行**永久不动**（金额与其所属封账经营日都留在原样，事后可逐笔复核）；
 > ② 追加一条**冲正行**：原行 `amount_cent` / `paid_amount_cent` / `unpaid_amount_cent` 三列的**严格取反**，状态 `reversed`（已红冲）；
 > ③ 追加一条**重述行**：金额 = 原额 + 补录额，已收付部分原样承接，未收付部分随之重算。
+> 同一台账再补录的（第十八批 FL 段第 862 条），①～③ 里的「原行」取当前有效的那条重述行（`LockedBackfillCurrentItem` 从补录单所指的原行沿 `origin_item_id` 逐级加锁找到），派生行因此逐级回指；补录单仍记原行。只剩冲正行、没有当前有效款项的，申请与终审都拒 409 `AR_AP_ITEM_REVERSED`。
 > 两条派生行经新增列 `origin_item_id`（回指原行）+ `adjustment_id`（回指补录工单）溯源，并刻意沿用原行的收付方向 / 往来对象 /
 > 来源单据 / 到期日 / 会计期间 / 商户与项目归属——**按任一维度聚合时三行天然净成补录后的金额**，下游报表零改动即正确；
 > 单据号 = 原单据号 + `-CZ-`（冲正）/ `-BL-`（重述）+ 工单 id，工单 id 全局唯一故单据号天然不撞。

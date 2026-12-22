@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,7 +30,7 @@ class BarGiftConsumerTests {
     private static final String PRODUCT_ID = "prod_beer";
     /** 该商品绑定的库存物料——只有商品标了「需扣库存」时才用得上。 */
     private static final String INVENTORY_ITEM_ID = "sku_beer";
-    private static final String LOCATION = "default";
+    private static final String LOCATION = "BAR-A-01";
     /** 票务侧统一解析器算出并随事件下发的内部结算价。 */
     private static final long PRICE_CENT = 4200L;
 

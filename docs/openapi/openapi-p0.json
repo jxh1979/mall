@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.56",
+    "version": "V1.57",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -24148,7 +24148,7 @@
         ],
         "operationId": "requestArApAdjustment",
         "summary": "锁定后补录审批申请",
-        "description": "对已锁定日结的应收应付台账发起补录申请（pending），审批全部通过后才真正写入金额变动。第十八批 AL 段第 245 条 245-R1（ENUM:190「日结锁定后的补录须上级审批」；PGM:528「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全……逐级审批」；PGM:529 涉钱审批出厂 1 个工作日、超时提醒并升级）：提交即进统一审批（action_type finance.locked_backfill.review、object_type ar_ap_adjustment）——沿申请人直接上级链到所指定的最终审批人 final_approver_id（不填为直接上级，不在链上 400 FINAL_APPROVER_NOT_IN_CHAIN）逐级审批，全部通过才落账，任一节点驳回不改账；涉钱出厂 1 个工作日，超时提醒并升级；返回的补录记录带复核单号 review_id，审批经 approveSupervisorReview。第十八批 AL 段第 253 条 253-R1、253-R2（BSM:1642「记录缺失时允许人工补录，但必须写原因和责任人……补录必须附原始记录凭证（微信截图、通话录音等）并经审核」；第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）并写责任人；「业务发生后 3 天内」不套。」）：三种补录一律须附原始凭证 evidence_attachment_ids（business_type=finance_locked_backfill 上传所得，去空去重后至少一个，否则 400 MANUAL_BACKFILL_EVIDENCE_REQUIRED；须真实存在，否则 400 EVIDENCE_ATTACHMENT_NOT_FOUND；须已完成上传，否则 400 EVIDENCE_NOT_UPLOADED）并写责任人 responsible_staff_id（缺 400 VALIDATION_FAILED，账号不存在 400 VALIDATION_FAILED「责任人账号不存在」）；责任人登记为复核单直接受益人，不得审批该单；不套补录时限。返回的补录记录另带 evidence_attachment_ids 与 responsible_staff_id。第十八批 R 段 143-R4：返回的补录记录带 item_no（台账单号）与 original_business_date（原营业日，即锁定该台账的日结的营业日，ENUM:190「在补录记录上标明其所属的原营业日」）；按日结号可查（listDailyCloseAdjustments）。第十八批 Z 段第 186 条 186-R1（ENUM:190「日结锁定后的补录须上级审批，且不改动已锁定的日结金额：补录金额归入当期……」；BSM:2023「已拍板：日结锁定后不能直接补录影响金额，必须上级审批通过后补录。」；第七批裁决 19「人工登记收款仍受锁定拦截。」）：kind 缺省 amount（金额调整，调整额不得为 0）；kind=payment 为收付款补录：adjustment_amount_cent 须为正且不超过台账未收付额（否则 400 VALIDATION_FAILED「支付金额超过未付金额」），payment_method 取 cash、bank_transfer、pos、other（否则 400 VALIDATION_FAILED）；台账未锁定照旧 400 AR_AP_ITEM_NOT_LOCKED。返回的补录记录带 kind 与 payment_method。第十八批 Z 段 186-R2（控制席并入，同根；BSM:1323「提出异议期间商户的付款义务不暂停，先按原值付款，异议成立后多退少补」；ENUM:190「日结锁定后的补录须上级审批……」）：kind=refund 为退款补录：只退应收（否则 400 REFUND_REQUIRES_RECEIVABLE）；所退原收款为该台账最后一笔尚未退完（按退款成功计）的收款，没有可退的收款 400 VALIDATION_FAILED；adjustment_amount_cent 须为正且不超过该笔收款的可退余额（已退及待退都占额，否则 400 VALIDATION_FAILED）；不填 payment_method，记录上的 payment_method 为该笔原收款的收付方式。第十八批 AL 段 245-R1 起原审批接口 approveArApAdjustment 删除，终审通过时按类型落账（原该接口所列各项照旧）：金额调整追加冲正行与重述行入账，沿用原行到期日（第十八批 S 段 160-R1），经营看板的合同应收与净收入按批准当日计补录差额、不改写原营业日（ENUM:190「补录金额归入当期」）；收付款补录按申请的金额与收付方式给该台账登记一笔收付款（付款时间取批准时刻），不追加冲正行与重述行，台账锁与日结七源汇总不动，押金退还、积分发行费的到期闸与已冲正闸照判（409）；退款补录按所退原收款走现有原路退款路径建一笔退款待办（requested，沿原收款渠道），台账、台账锁与日结七源汇总不动，可退余额（400 VALIDATION_FAILED）、分级授权（按终审节点审批人本人的退款额度，超额 403 REFUND_REVIEW_REQUIRED）、只退应收、沿原收款渠道（409 REFUND_CHANNEL_MISMATCH）、后收先退（409 REFUND_LATEST_PAYMENT_FIRST）各闸照判，原收款为现金、刷卡的批准时不判现场设备、只建待办，待办在退款办理处登记执行与核实时仍须带设备（否则 403 DEVICE_CONTEXT_REQUIRED）。落账任一闸不过整笔审批不生效，补录与复核单保持待审。补录记录的 approved_by 记终审或驳回节点审批人、decided_at 记决定时刻；留痕仍记 finance.locked_backfill_approved、finance.locked_backfill_rejected。第十八批 AM 段第 241 条 241-R1、241-R9（BSM:1803；第十八批裁决 55「所有应付都先走付款确认」、69「付款方是平台主体的应收，登记收款前也须付款确认」）：收付款补录（kind=payment）批准落账时照 createArApPayment 同一付款确认闸判——应付，以及付款方是平台主体的 9 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement）的应收，须已有通过的付款确认，否则终审 409 PAYMENT_CONFIRMATION_REQUIRED、补录与复核单保持待审，付款确认通过后再批即可；申请时不预判。",
+        "description": "对已锁定日结的应收应付台账发起补录申请（pending），审批全部通过后才真正写入金额变动。第十八批 AL 段第 245 条 245-R1（ENUM:190「日结锁定后的补录须上级审批」；PGM:528「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全……逐级审批」；PGM:529 涉钱审批出厂 1 个工作日、超时提醒并升级）：提交即进统一审批（action_type finance.locked_backfill.review、object_type ar_ap_adjustment）——沿申请人直接上级链到所指定的最终审批人 final_approver_id（不填为直接上级，不在链上 400 FINAL_APPROVER_NOT_IN_CHAIN）逐级审批，全部通过才落账，任一节点驳回不改账；涉钱出厂 1 个工作日，超时提醒并升级；返回的补录记录带复核单号 review_id，审批经 approveSupervisorReview。第十八批 AL 段第 253 条 253-R1、253-R2（BSM:1642「记录缺失时允许人工补录，但必须写原因和责任人……补录必须附原始记录凭证（微信截图、通话录音等）并经审核」；第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）并写责任人；「业务发生后 3 天内」不套。」）：三种补录一律须附原始凭证 evidence_attachment_ids（business_type=finance_locked_backfill 上传所得，去空去重后至少一个，否则 400 MANUAL_BACKFILL_EVIDENCE_REQUIRED；须真实存在，否则 400 EVIDENCE_ATTACHMENT_NOT_FOUND；须已完成上传，否则 400 EVIDENCE_NOT_UPLOADED）并写责任人 responsible_staff_id（缺 400 VALIDATION_FAILED，账号不存在 400 VALIDATION_FAILED「责任人账号不存在」）；责任人登记为复核单直接受益人，不得审批该单；不套补录时限。返回的补录记录另带 evidence_attachment_ids 与 responsible_staff_id。第十八批 R 段 143-R4：返回的补录记录带 item_no（台账单号）与 original_business_date（原营业日，即锁定该台账的日结的营业日，ENUM:190「在补录记录上标明其所属的原营业日」）；按日结号可查（listDailyCloseAdjustments）。第十八批 Z 段第 186 条 186-R1（ENUM:190「日结锁定后的补录须上级审批，且不改动已锁定的日结金额：补录金额归入当期……」；BSM:2023「已拍板：日结锁定后不能直接补录影响金额，必须上级审批通过后补录。」；第七批裁决 19「人工登记收款仍受锁定拦截。」）：kind 缺省 amount（金额调整，调整额不得为 0）；kind=payment 为收付款补录：adjustment_amount_cent 须为正且不超过台账未收付额（否则 400 VALIDATION_FAILED「支付金额超过未付金额」），payment_method 取 cash、bank_transfer、pos、other（否则 400 VALIDATION_FAILED）；台账未锁定照旧 400 AR_AP_ITEM_NOT_LOCKED。返回的补录记录带 kind 与 payment_method。第十八批 Z 段 186-R2（控制席并入，同根；BSM:1323「提出异议期间商户的付款义务不暂停，先按原值付款，异议成立后多退少补」；ENUM:190「日结锁定后的补录须上级审批……」）：kind=refund 为退款补录：只退应收（否则 400 REFUND_REQUIRES_RECEIVABLE）；所退原收款为该台账最后一笔尚未退完（按退款成功计）的收款，没有可退的收款 400 VALIDATION_FAILED；adjustment_amount_cent 须为正且不超过该笔收款的可退余额（已退及待退都占额，否则 400 VALIDATION_FAILED）；不填 payment_method，记录上的 payment_method 为该笔原收款的收付方式。第十八批 AL 段 245-R1 起原审批接口 approveArApAdjustment 删除，终审通过时按类型落账（原该接口所列各项照旧）：金额调整追加冲正行与重述行入账，沿用原行到期日（第十八批 S 段 160-R1），经营看板的合同应收与净收入按批准当日计补录差额、不改写原营业日（ENUM:190「补录金额归入当期」）；收付款补录按申请的金额与收付方式给该台账登记一笔收付款（付款时间取批准时刻），不追加冲正行与重述行，台账锁与日结七源汇总不动，押金退还、积分发行费的到期闸与已冲正闸照判（409）；退款补录按所退原收款走现有原路退款路径建一笔退款待办（requested，沿原收款渠道），台账、台账锁与日结七源汇总不动，可退余额（400 VALIDATION_FAILED）、分级授权（按终审节点审批人本人的退款额度，超额 403 REFUND_REVIEW_REQUIRED）、只退应收、沿原收款渠道（409 REFUND_CHANNEL_MISMATCH）、后收先退（409 REFUND_LATEST_PAYMENT_FIRST）各闸照判，原收款为现金、刷卡的批准时不判现场设备、只建待办，待办在退款办理处登记执行与核实时仍须带设备（否则 403 DEVICE_CONTEXT_REQUIRED）。落账任一闸不过整笔审批不生效，补录与复核单保持待审。补录记录的 approved_by 记终审或驳回节点审批人、decided_at 记决定时刻；留痕仍记 finance.locked_backfill_approved、finance.locked_backfill_rejected。第十八批 AM 段第 241 条 241-R1、241-R9（BSM:1803；第十八批裁决 55「所有应付都先走付款确认」、69「付款方是平台主体的应收，登记收款前也须付款确认」）：收付款补录（kind=payment）批准落账时照 createArApPayment 同一付款确认闸判——应付，以及付款方是平台主体的 9 个来源（含第十八批 AZ 段第 350 条 350-R1通用卡消费结算 general_card_consume、第十八批 BR 段第 357 条 357-R3 游乐域内结算 amusement_domain_settlement）的应收，须已有通过的付款确认，否则终审 409 PAYMENT_CONFIRMATION_REQUIRED、补录与复核单保持待审，付款确认通过后再批即可；申请时不预判。第十八批 FL 段第 862 条（ENUM:190「日结锁定后的补录须上级审批，且不改动已锁定的日结金额」）：同一台账的金额调整批准过后再补录的，ar_ap_item_id 仍填原行，落账时接着当前有效的重述行冲正、重述，始终只剩一条可收付的款项；台账已冲正作废、没有当前有效款项的，申请与终审都返回 409 AR_AP_ITEM_REVERSED，终审未过的补录与复核单保持待审。收付款补录与退款补录不变。",
         "x-permission": "finance.locked_backfill.request",
         "x-data-scope": "project-entity",
         "x-terminal-allowed": [
@@ -47833,7 +47833,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "只汇总已核独表实际费用；任何未核异常、缺表或缺单阻止同项目同商户整期出账；公区无应收。"
+        "description": "只汇总已核独表实际费用；任何未核异常、缺表或缺单阻止同项目同商户整期出账；公区无应收。第十八批 FL 段第 861 条：登记后合同到期、变更或终止的照常出账，结算不再复核合同状态。"
       }
     },
     "/api/v1/energy/settle-energy-fee": {
@@ -47893,7 +47893,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "只汇总已核独表实际费用；任何未核异常、缺表或缺单阻止同项目同商户整期出账；公区无应收。"
+        "description": "只汇总已核独表实际费用；任何未核异常、缺表或缺单阻止同项目同商户整期出账；公区无应收。第十八批 FL 段第 861 条：登记后合同到期、变更或终止的照常出账，结算不再复核合同状态。"
       }
     },
     "/api/v1/access/role-assignments": {
@@ -61813,7 +61813,7 @@
         ],
         "operationId": "reviewDealerOrder",
         "summary": "经销订单审核（通过即预留库存并通知付款）",
-        "description": "BSM:1227「订单先审核合同、价格、库存和交期，通过后才通知付款」：通过 → 按中心仓、商品和规格预留（ENUM:177）、固化价格目录版本与询价单（ENUM:180）、建订单应收、按合同算首付款门槛与截止 → 待付款；驳回 → 已驳回。失败码：DEALER_STOCK_INSUFFICIENT、DEALER_LINE_UNPRICED、DEALER_CATALOG_NOT_EFFECTIVE、DEALER_CONTRACT_TERMS_INCOMPLETE。",
+        "description": "BSM:1227「订单先审核合同、价格、库存和交期，通过后才通知付款」：通过 → 按中心仓、商品和规格预留（ENUM:177）、固化价格目录版本与询价单（ENUM:180）、建订单应收、按合同算首付款门槛与截止 → 待付款；驳回 → 已驳回。失败码：DEALER_STOCK_INSUFFICIENT、DEALER_LINE_UNPRICED、DEALER_CATALOG_NOT_EFFECTIVE、DEALER_CONTRACT_TERMS_INCOMPLETE。第十八批 FL 段第 860 条：同一商品在中心仓分放多个库位的合并算可用库存、逐库位预留，合计不够才返回 DEALER_STOCK_INSUFFICIENT。",
         "x-permission": "dealer.order.review",
         "x-data-scope": "project",
         "x-auth-context": "staff-token",
@@ -62137,7 +62137,7 @@
         ],
         "operationId": "shipDealerOrder",
         "summary": "仓库出库",
-        "description": "首付款经财务核验达门槛后才能出库（DEALER_FIRST_PAYMENT_NOT_MET）；出库人≠审核人且≠到账核验人（ENUM:178）；取消中 / 取消后不得出库（ENUM:179）；预留转实扣并落库存流水；账期单起算尾款到期。",
+        "description": "首付款经财务核验达门槛后才能出库（DEALER_FIRST_PAYMENT_NOT_MET）；出库人≠审核人且≠到账核验人（ENUM:178）；取消中 / 取消后不得出库（ENUM:179）；预留转实扣并落库存流水；账期单起算尾款到期。第十八批 FL 段第 860 条：同一商品分放多个库位的逐库位凑足整单数量，每个库位各记一条库存流水。",
         "x-permission": "dealer.order.ship",
         "x-data-scope": "project",
         "x-auth-context": "staff-token",
@@ -62576,7 +62576,7 @@
         ],
         "operationId": "decideDealerOrderCancel",
         "summary": "取消审批",
-        "description": "审批人≠申请人；通过 → 释放未出库预留，已到账走既有退款审批（待退款），无到账直接已取消，取消生效后不得出库；驳回 → 回到取消前状态。",
+        "description": "审批人≠申请人；通过 → 释放未出库预留，已到账走既有退款审批（待退款），无到账直接已取消，取消生效后不得出库；驳回 → 回到取消前状态。第十八批 FL 段第 860 条：通过时整单释放预留，分放多个库位的逐库位释放；预留不足以整单释放的返回 409 DEALER_STOCK_INSUFFICIENT，取消不生效。",
         "x-permission": "dealer.order.review",
         "x-data-scope": "project",
         "x-auth-context": "staff-token",
@@ -73722,7 +73722,7 @@
         ],
         "operationId": "settlementInvoiceSummary",
         "summary": "开票清单按主体汇总",
-        "description": "按开票主体分组的金额/系统计算税额/系统计算文建费汇总 + 已超开告警(已开>应开)；响应 data 为 subjects 与 over_issued 两项（第十八批 DN 段第 694 条 694-R2 起不再带开票映射规则 rules，开票规则见 listInvoiceSubjectRules（GET /api/v1/settlement/invoice-rules））。第十八批 AZ 段第 290 条 290-R1、290-R2：已超开按来源判——单头级 ticket 行应开额取门票综合服务费两支合计，game、show、catering、retail 业态份额行取该业态份额三列之和；传媒演出结算行应开额为该台账行加回指它的冲正行（调整后原行为 0），这类行在 over_issued 里 bill_id、settlement_item_id 为空。第十八批 BU 段第 374 条：over_issued 另含台账来源月度行（bill_id、settlement_item_id 为空），应开额为该组账面应得与已收的较小者（第十八批 DN 段第 617 条，同 listSettlementInvoiceItems），为负按 0。第十八批 DH 段第 395 条 E1-R13（追-63「已开票又要退的列待红冲」）：分账明细行与业态份额行的应开额再扣本单为原月单、已过账的追溯应退（追溯追收的差额行与冲回以前追收的冲回行；同一商户多条明细按金额从大到小扣，不扣成负），已开超出即列 over_issued；over_issued 每项另带 retro_note（string）＝超开原因说明（如「2026 年 6 月追溯应退 1,450.00 元，对应 2026 年 5 月单」：执行月、本行扣掉的追溯应退额、原月单；第十八批 DN 段第 533 条起各类原因都写，见下）；追溯补退 retro_adjustment 行同台账来源月度行。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。第十八批 DK 段第 580 条 580-R1（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）按主体汇总与 over_issued 只计开票期间（period_start～period_end）整段落在时段内的条目，与开票清单同口径。 第十八批 DN 段第 694 条 694-R1：over_issued 的结算单行按来源键成组（门票综合服务费、各业态份额同组前后收入类型不同也不拆组），income_type 取组内收入类型，开票项目未配置的为空。 第十八批 DN 段第 533 条 533-R1（追-63「待红冲 1,450 元，对应 11 月单」；追-64 款项用原来的名字；BSM:1750「退款后先红冲再重开」；ENUM:187 钱账按营业日归集）：retro_note 各类行都写，几种原因都有时用「；」分开写各多少——「{执行营业月}追溯应退 X 元；{执行营业月}撤销追收 Y 元；{退款营业月}退款 Z 元，对应 {原月}」，结算单行原月后加「单」；撤销追收按来源写原来的叫法（派驻提成月结拨付写派驻提成追回、酒吧报酬月结拨付写报酬退款差额、补偿新增履约结算写补偿冲正，其余写撤销追收）；执行月、退款月都按营业月。三项都没有时，台账来源月度行写「{来源中文名}金额下调，对应 {原月}」，其余行写「结算单退款后金额下调所致」。over_issued 每项另带 red_reversal_required（boolean）：其中已开票的部分超过应开额为 true，须先红冲再重开；为 false 时作废其中待开票、开票中的行后按新应开额重出。台账来源月度行的应开额与开票清单同口径（通用卡消费结算的跨月撤销追收、通票酒水结算的跨月对冲应收按原消费月、原应付月并回原组）。 第十八批 DN 段第 502 条 502-R1（追-63「撤销追收同样的毛病登记」）：分账明细行的应开额另扣以本单为原月、已过账、净额为负的撤销追收（exclusive_recovery 扣专属直付明细，pooled_recovery 扣其余方式），按追收明细逐原月单拆分的金额摊，负额原月最大的先扣，合计以净额为限；净额为正的在追收月单上按净额开票，不回扣原月。同一商户同组多条明细仍按金额从大到小扣，先扣追溯应退、后扣撤销追收。两种都有时 retro_note 分开写各多少，例「2008 年 12 月追溯应退 500.00 元；2008 年 12 月撤销追收 1,000.00 元，对应 2008 年 11 月单」，撤销追收的执行月为追收明细所在结算单的月。 第十八批 DN 段第 505 条 505-R1：over_issued 的台账来源月度行含游乐域内结算与内部价券结算两类；游乐域内结算的跨月撤销追收写「撤销追收」，内部结算价追溯追收写「追溯应退」。 subjects 的 vat_amount_cent、cultural_fee_cent 为各行系统计算税额、系统计算文建费合计（按所用税率版本的舍入方式到分），不是发票税额，以开票平台结果为准。",
+        "description": "按开票主体分组的金额/系统计算税额/系统计算文建费汇总 + 已超开告警(已开>应开)；响应 data 为 subjects 与 over_issued 两项（第十八批 DN 段第 694 条 694-R2 起不再带开票映射规则 rules，开票规则见 listInvoiceSubjectRules（GET /api/v1/settlement/invoice-rules））。第十八批 AZ 段第 290 条 290-R1、290-R2：已超开按来源判——单头级 ticket 行应开额取门票综合服务费两支合计，game、show、catering、retail 业态份额行取该业态份额三列之和；传媒演出结算行应开额为该台账行加逐级回指它的冲正、重述行（结算调整后原行为 0；第十八批 FL 段第 862 条起，锁账连续补录过的取最后一次补录后的金额），这类行在 over_issued 里 bill_id、settlement_item_id 为空。第十八批 BU 段第 374 条：over_issued 另含台账来源月度行（bill_id、settlement_item_id 为空），应开额为该组账面应得与已收的较小者（第十八批 DN 段第 617 条，同 listSettlementInvoiceItems），为负按 0。第十八批 DH 段第 395 条 E1-R13（追-63「已开票又要退的列待红冲」）：分账明细行与业态份额行的应开额再扣本单为原月单、已过账的追溯应退（追溯追收的差额行与冲回以前追收的冲回行；同一商户多条明细按金额从大到小扣，不扣成负），已开超出即列 over_issued；over_issued 每项另带 retro_note（string）＝超开原因说明（如「2026 年 6 月追溯应退 1,450.00 元，对应 2026 年 5 月单」：执行月、本行扣掉的追溯应退额、原月单；第十八批 DN 段第 533 条起各类原因都写，见下）；追溯补退 retro_adjustment 行同台账来源月度行。 第十八批 DD 段第 458 条（PGM:659；PGM:682）：平台管理员与最高权限看全部；其余账号只列（汇总、导出）按 settlement.invoice.view 可触及综合体的开票条目，综合体为空的条目中，平台单生成的行按所属结算单建立时刻（出单那刻）启用的综合体判，那一刻已启用的综合体都在可触及范围内时列出（第十八批裁决 102；PGM:448），其余来源的只在启用中的综合体都在可触及范围内时列出；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。第十八批 DK 段第 580 条 580-R1（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）按主体汇总与 over_issued 只计开票期间（period_start～period_end）整段落在时段内的条目，与开票清单同口径。 第十八批 DN 段第 694 条 694-R1：over_issued 的结算单行按来源键成组（门票综合服务费、各业态份额同组前后收入类型不同也不拆组），income_type 取组内收入类型，开票项目未配置的为空。 第十八批 DN 段第 533 条 533-R1（追-63「待红冲 1,450 元，对应 11 月单」；追-64 款项用原来的名字；BSM:1750「退款后先红冲再重开」；ENUM:187 钱账按营业日归集）：retro_note 各类行都写，几种原因都有时用「；」分开写各多少——「{执行营业月}追溯应退 X 元；{执行营业月}撤销追收 Y 元；{退款营业月}退款 Z 元，对应 {原月}」，结算单行原月后加「单」；撤销追收按来源写原来的叫法（派驻提成月结拨付写派驻提成追回、酒吧报酬月结拨付写报酬退款差额、补偿新增履约结算写补偿冲正，其余写撤销追收）；执行月、退款月都按营业月。三项都没有时，台账来源月度行写「{来源中文名}金额下调，对应 {原月}」，其余行写「结算单退款后金额下调所致」。over_issued 每项另带 red_reversal_required（boolean）：其中已开票的部分超过应开额为 true，须先红冲再重开；为 false 时作废其中待开票、开票中的行后按新应开额重出。台账来源月度行的应开额与开票清单同口径（通用卡消费结算的跨月撤销追收、通票酒水结算的跨月对冲应收按原消费月、原应付月并回原组）。 第十八批 DN 段第 502 条 502-R1（追-63「撤销追收同样的毛病登记」）：分账明细行的应开额另扣以本单为原月、已过账、净额为负的撤销追收（exclusive_recovery 扣专属直付明细，pooled_recovery 扣其余方式），按追收明细逐原月单拆分的金额摊，负额原月最大的先扣，合计以净额为限；净额为正的在追收月单上按净额开票，不回扣原月。同一商户同组多条明细仍按金额从大到小扣，先扣追溯应退、后扣撤销追收。两种都有时 retro_note 分开写各多少，例「2008 年 12 月追溯应退 500.00 元；2008 年 12 月撤销追收 1,000.00 元，对应 2008 年 11 月单」，撤销追收的执行月为追收明细所在结算单的月。 第十八批 DN 段第 505 条 505-R1：over_issued 的台账来源月度行含游乐域内结算与内部价券结算两类；游乐域内结算的跨月撤销追收写「撤销追收」，内部结算价追溯追收写「追溯应退」。 subjects 的 vat_amount_cent、cultural_fee_cent 为各行系统计算税额、系统计算文建费合计（按所用税率版本的舍入方式到分），不是发票税额，以开票平台结果为准。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.invoice.view",
         "x-data-scope": "project",
@@ -79098,7 +79098,7 @@
         ],
         "operationId": "shipDealerReplacement",
         "summary": "按批准差异补交出库",
-        "description": "须先完成批准的原实物处置，补交重新出库并重新签收；同幂等请求不重复扣库存或成本，审核/到账核验人与出库仍分离。",
+        "description": "须先完成批准的原实物处置，补交重新出库并重新签收；同幂等请求不重复扣库存或成本，审核/到账核验人与出库仍分离。第十八批 FL 段第 860 条：同一商品分放多个库位的逐库位凑数，每个库位各记一条库存流水。",
         "x-permission": "dealer.order.ship",
         "x-data-scope": "project-merchant",
         "x-auth-context": "staff-token",
@@ -84724,6 +84724,7 @@
         ],
         "operationId": "recordEnergyActualCharge",
         "summary": "核对供能单据登记实际费用",
+        "description": "第十八批 FL 段第 861 条（ENUM:252「退租对应期间的全部相关单据收齐并核对完成后，才允许退租结算最后审批通过」）：contract_id 须为本商户本项目、有效期覆盖该月、约定独表实费代收（energy_fee_basis=by_contract）的合同，状态为生效中、已到期、已变更或已终止的都可登记，末月账单在合同失效后才到的照常登记，已终止的只到退租日所在月；不符的返回 409 ENERGY_CONFIRMATION_REQUIRED。",
         "x-permission": "energy.reading.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -216,6 +216,38 @@ describe("CustomerApp（客人 App 外壳）", () => {
     expect(menu.headers.get("x-module-code")).toBe("bar");
     fireEvent.click(screen.getByTestId("customer-back"));
     await waitFor(() => expect(screen.queryByTestId("customer-login-view")).not.toBeNull());
+  });
+
+  // 第 866 条：App 在后台时用手机相机扫了另一桌的码，回到前台必须是新桌的点单页，酒水下到新桌。
+  it.each(["已登录", "未登录"])("secondTableDeepLinkOrdersForNewTable：%s，点单页开着时再来第二个桌码，下单带新桌号", async (who) => {
+    let deliver: (url: string) => void = () => undefined;
+    vi.spyOn(platform, "onDeepLink").mockImplementation((listener) => {
+      deliver = listener;
+      return () => undefined;
+    });
+    const menu = (name: string) => () => envelope({ items: [{ product_id: "p1", product_name: name, product_type: "drink", price_cent: 3800,
+      currency: "CNY", sold_out: false }] });
+    stubBackend({ "/api/v1/customer/bar-tables/tbl-1/menu": menu("莫吉托"), "/api/v1/customer/bar-tables/tbl-2/menu": menu("长岛冰茶") });
+    if (who === "已登录") await login();
+    else {
+      render(<CustomerApp />);
+      await waitFor(() => expect(screen.queryByTestId("customer-login-view")).not.toBeNull());
+    }
+    act(() => deliver("https://c.complex.test/c/table?table_id=tbl-1"));
+    await waitFor(() => expect(screen.queryByTestId("scan-item-p1")?.textContent ?? "").toContain("莫吉托"));
+    act(() => deliver("https://c.complex.test/c/table?table_id=tbl-2"));
+    await waitFor(() => expect(screen.queryByTestId("scan-item-p1")?.textContent ?? "").toContain("长岛冰茶"));
+    // 在页内扫过另一桌后，再用手机相机扫回这桌：链接与上一次相同，也要回到这桌。
+    vi.spyOn(platform, "scanCode").mockResolvedValue("https://c.complex.test/c/table?table_id=tbl-1");
+    fireEvent.click(screen.getByTestId("scan-start"));
+    await waitFor(() => expect(screen.queryByTestId("scan-item-p1")?.textContent ?? "").toContain("莫吉托"));
+    act(() => deliver("https://c.complex.test/c/table?table_id=tbl-2"));
+    await waitFor(() => expect(screen.queryByTestId("scan-item-p1")?.textContent ?? "").toContain("长岛冰茶"));
+    fireEvent.click(screen.getByTestId("scan-add-p1"));
+    await waitFor(() => expect(screen.queryByTestId("scan-pay")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("scan-pay"));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.path.endsWith("/scan-orders")).map((c) => c.path))
+      .toEqual(["/api/v1/customer/bar-tables/tbl-2/scan-orders"]));
   });
 
   it("anonymousCanStartScanOrderFromLoginView：登录页可不登录直接扫桌台码点单", async () => {
