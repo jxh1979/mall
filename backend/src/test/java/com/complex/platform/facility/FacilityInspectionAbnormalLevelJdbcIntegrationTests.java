@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -162,6 +162,8 @@ class FacilityInspectionAbnormalLevelJdbcIntegrationTests {
 
         supervisorPost(task, "recheck", "{\"idempotency_key\":\"cv427-recheck-" + s + "\"}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("rechecked"));
+        // 第十八批 EM 段 473-R1：复检人不能再做主管确认，换一名主管。
+        supervisor = new StaffRequestFixture(jdbc).staff("usr_em473l_" + s, "staff", project, null, "facility.inspection.manage");
         supervisorPost(task, "supervisor-confirm", "{\"idempotency_key\":\"cv427-close-" + s + "\"}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("closed"));
     }

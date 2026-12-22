@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -111,5 +111,15 @@ describe("FacilityWorkbenchPage 巡检异常分级（第 410 条）", () => {
     expect(screen.queryByTestId("facility-inspection-convert-task-rechecked")).toBeNull();
     fireEvent.click(screen.getByTestId("facility-inspection-convert-task-light"));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/facility/inspections/tasks/task-light/convert-to-work-order", expect.anything()));
+  });
+
+  // 第十八批 EM 段 473-R3：主管确认被后端拒绝时，页面显示后端给的中文原因。
+  it("确认被拒显示中文原因", async () => {
+    const reason = "本任务的巡检人、整改人、复检人不能自己主管确认，须由其他主管或最高权限确认";
+    const setGlobalError = vi.fn();
+    renderPage(makeApi(vi.fn(async () => { throw new Error(reason); })), setGlobalError);
+    await waitFor(() => expect(screen.queryByTestId("facility-inspection-confirm-task-light")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("facility-inspection-confirm-task-light"));
+    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith(reason));
   });
 });

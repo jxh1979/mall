@@ -1,4 +1,4 @@
-// 文件版本：V0.96
+// 文件版本：V0.97
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -122,6 +122,11 @@ export const FIELD_LABELS: Record<string, string> = {
   supervisor_confirmed_by: "主管确认人",
   acceptance_by: "验收人",
   inspector_id: "巡检人",
+  inspector_name: "巡检人",
+  rechecked_by_name: "复检人",
+  confirm_due_at: "确认期限",
+  escalated_to_me: "已升级给我",
+  self_handled: "本人经手",
   signer_name: "签署人",
   public_key: "公钥",
   app_key: "应用标识",
@@ -3437,6 +3442,7 @@ export const VALUE_LABELS: Record<string, string> = {
   compliance_item_type_config_saved: "证照类型宽限与预警配置已保存",
   compliance_expiry_item_renewed: "证照续期已登记",
   compliance_grace_requested: "宽限期申请已提交最高权限审批",
+  compliance_grace_granted: "宽限期已生效",
   turnover_rule_draft_saved: "营业额规则草稿已保存",
   contract_drafted: "合同已起草",
   contract_submitted: "合同已提交审批",

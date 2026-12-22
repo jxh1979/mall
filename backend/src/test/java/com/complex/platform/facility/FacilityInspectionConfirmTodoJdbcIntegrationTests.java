@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -73,11 +73,7 @@ class FacilityInspectionConfirmTodoJdbcIntegrationTests {
         superior = staffs.staff(superiorId, "staff", project, null);
         inspector = staffs.staff(inspectorId, "staff", project, null, "facility.inspection.manage", "facility.inspection.record_assigned");
         admin = staffs.staff("usr_cv427t_adm_" + s, "staff", project, null, "admission.policy.manage");
-        for (String user : List.of(supervisorId, superiorId, inspectorId)) {
-            jdbc.update("""
-                    INSERT INTO staff_profiles (id, project_id, merchant_id, user_id, name, registration_status, status, created_at, updated_at)
-                    VALUES (?, ?, NULL, ?, ?, 'approved', 'active', now(), now())""", "stf_" + user, project, user, "员工" + s);
-        }
+        List.of(supervisorId, superiorId, inspectorId).forEach(this::profile);
         jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", supervisorId, superiorId);
     }
 
@@ -176,12 +172,103 @@ class FacilityInspectionConfirmTodoJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT status FROM facility_inspection_tasks WHERE id=?", String.class, task)).isEqualTo("abnormal");
     }
 
-    /** 内部巡检人对派给自己、巡检中的任务提交轻记录，返回任务号。 */
+    /** 第十八批 EM 段 473-R2：巡检人本人就是物业主管、本项目另有一位主管——列入与提醒只发给另一位，巡检人一条没有。 */
+    @Test
+    void inspectorWhoIsSupervisorIsNotNotified() throws Exception {
+        String second = "usr_em473t_sup2_" + s;
+        new StaffRequestFixture(jdbc).staff(second, "staff", project, null, "facility.work_order.manage");
+        profile(second);
+        String task = submitLight("s1", supervisor);
+
+        job.run(Instant.now());
+        assertThat(titles(supervisorId)).isEmpty();
+        assertThat(titles(second)).containsExactly("楼宇巡检轻记录待主管确认：消防栓巡检 s1");
+
+        job.run(at("remind_due_at", task).plusSeconds(1));
+        assertThat(titles(supervisorId)).isEmpty();
+        assertThat(titles(second)).hasSize(2);
+    }
+
+    /** 473-R2：本项目只有巡检人这一位物业主管——列入与提醒不发给任何人，到升级期限照旧升级给他的直接上级。 */
+    @Test
+    void onlySupervisorWhoInspectedIsEscalatedToSuperior() throws Exception {
+        String task = submitLight("s2", supervisor);
+
+        job.run(Instant.now());
+        job.run(at("remind_due_at", task).plusSeconds(1));
+        assertThat(titles(supervisorId)).isEmpty();
+        assertThat(titles(superiorId)).isEmpty();
+
+        job.run(at("escalate_due_at", task).plusSeconds(1));
+        assertThat(titles(supervisorId)).isEmpty();
+        assertThat(titles(superiorId)).containsExactly("楼宇巡检轻记录待确认已超期，升级由您处理：消防栓巡检 s2");
+    }
+
+    /**
+     * 473-R2（第十八批裁决 97②；PGM:846「整改后复检、主管确认闭环」）：整改后已复检的同样列待办、提醒、升级，期限从复检时刻起算，与发现异常各一行；
+     * 确认关闭后不再提醒；升级后直接上级不持任何设施权限也能确认。
+     */
+    @Test
+    void recheckedTaskIsListedRemindedAndEscalatedFromRecheckTime() throws Exception {
+        String task = submitLight("r1");
+        String closed = submitLight("r2");
+        job.run(Instant.now());
+        RequestPostProcessor rechecker = new StaffRequestFixture(jdbc).staff("usr_em473t_pa_" + s, "platform_admin", project, null,
+                "facility.inspection.manage");
+        for (String id : List.of(task, closed)) {
+            act(supervisor, id, "convert-to-work-order", "cv" + id).andExpect(status().isOk());
+            act(rechecker, id, "recheck", "re" + id).andExpect(status().isOk());
+        }
+
+        job.run(Instant.now());
+        assertThat(titles(supervisorId)).contains("楼宇巡检整改已复检，待主管确认：消防栓巡检 r1", "楼宇巡检整改已复检，待主管确认：消防栓巡检 r2");
+        assertThat(todos(task)).isEqualTo(2);
+        Instant recheckedAt = jdbc.queryForObject("SELECT updated_at FROM facility_inspection_tasks WHERE id=?", Timestamp.class, task).toInstant();
+        Instant remindDue = at("remind_due_at", task);
+        Instant escalateDue = at("escalate_due_at", task);
+        assertThat(remindDue).isEqualTo(reviews.deadlineFrom(ACTION, recheckedAt));
+        assertThat(escalateDue).isEqualTo(reviews.deadlineFrom(ACTION, remindDue));
+
+        act(supervisor, closed, "supervisor-confirm", "ok" + closed).andExpect(status().isOk());
+        job.run(remindDue.plusSeconds(1));
+        assertThat(titles(supervisorId)).contains("楼宇巡检整改已复检，超过确认期限仍未确认：消防栓巡检 r1")
+                .doesNotContain("楼宇巡检整改已复检，超过确认期限仍未确认：消防栓巡检 r2");
+
+        job.run(escalateDue.plusSeconds(1));
+        assertThat(titles(superiorId)).containsExactly("楼宇巡检整改已复检待确认已超期，升级由您处理：消防栓巡检 r1");
+        act(superior, task, "supervisor-confirm", "ok" + task).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("closed"));
+    }
+
+    /** 473-R2：直接上级本人是经手人（这里是复检人）时他确认不了，升级再往上一级——他收不到通知，他的上级收到且能确认。 */
+    @Test
+    void escalationSkipsSuperiorWhoHandledTheTask() throws Exception {
+        String upperId = "usr_em473t_upper_" + s;
+        RequestPostProcessor upper = new StaffRequestFixture(jdbc).staff(upperId, "staff", project, null);
+        profile(upperId);
+        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", superiorId, upperId);
+        jdbc.update("INSERT INTO role_permissions (role_id, permission_code) VALUES (?, 'facility.inspection.manage')", "role_" + superiorId);
+        String task = submitLight("h1");
+        act(supervisor, task, "convert-to-work-order", "h1w").andExpect(status().isOk());
+        act(superior, task, "recheck", "h1r").andExpect(status().isOk());
+
+        job.run(Instant.now());
+        job.run(at("escalate_due_at", task).plusSeconds(1));
+
+        assertThat(titles(superiorId)).isEmpty();
+        assertThat(titles(upperId)).containsExactly("楼宇巡检整改已复检待确认已超期，升级由您处理：消防栓巡检 h1");
+        act(upper, task, "supervisor-confirm", "h1c").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("closed"));
+    }
+
     private String submitLight(String tag) throws Exception {
+        return submitLight(tag, inspector);
+    }
+
+    /** 某人对巡检中的任务提交轻记录，返回任务号。 */
+    private String submitLight(String tag, RequestPostProcessor who) throws Exception {
         String id = "fitask_cv427t_" + tag + "_" + s;
         jdbc.update("INSERT INTO facility_inspection_tasks(id,template_id,inspection_type,status,title,assignee_id,project_id)"
                 + " VALUES(?,?,'fire','in_progress',?,?,?)", id, template, "消防栓巡检 " + tag, inspectorId, project);
-        mockMvc.perform(post(BASE + id + "/records").with(inspector).contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post(BASE + id + "/records").with(who).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"idempotency_key\":\"cv427t-rec-" + tag + "-" + s + "\",\"result\":\"abnormal\","
                                 + "\"abnormal_note\":\"消防栓箱门松动\",\"abnormal_level\":\"light\"}"))
                 .andExpect(status().isOk());
@@ -193,12 +280,20 @@ class FacilityInspectionConfirmTodoJdbcIntegrationTests {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"idempotency_key\":\"cv427t-" + tag + "-" + s + "\",\"note\":\"已核\"}"));
     }
 
+    private void profile(String user) {
+        jdbc.update("""
+                INSERT INTO staff_profiles (id, project_id, merchant_id, user_id, name, registration_status, status, created_at, updated_at)
+                VALUES (?, ?, NULL, ?, ?, 'approved', 'active', now(), now())""", "stf_" + user, project, user, "员工" + s);
+    }
+
     private int todos(String task) {
         return jdbc.queryForObject("SELECT count(*) FROM facility_inspection_confirm_todos WHERE task_id=?", Integer.class, task);
     }
 
+    /** 该任务最近列入的那一行待办（发现异常、已复检各一行）。 */
     private Instant at(String column, String task) {
-        return jdbc.queryForObject("SELECT " + column + " FROM facility_inspection_confirm_todos WHERE task_id=?", Timestamp.class, task).toInstant();
+        return jdbc.queryForObject("SELECT " + column + " FROM facility_inspection_confirm_todos WHERE task_id=? ORDER BY listed_at DESC LIMIT 1",
+                Timestamp.class, task).toInstant();
     }
 
     private List<String> titles(String userId) {

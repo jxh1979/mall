@@ -394,7 +394,7 @@ class ComplianceServiceTests {
         }
 
         @Override
-        public void markGraceRequested(String id, LocalDate graceUntil, String reviewId) {
+        public void markGrace(String id, String graceStatus, LocalDate graceUntil, String reviewId) {
             throw new UnsupportedOperationException();
         }
 

@@ -158,8 +158,9 @@ export function RiskAlertsPage({ api, setActionResult, setGlobalError, effective
     { onError: setGlobalError, fallbackMessage: TEXT.loadFailed, onStart: () => setGlobalError(null) },
   );
 
-  const highRiskRows = rows.filter((row) => HIGH_LEVELS.includes(row.riskLevel ?? ""));
   const openRows = rows.filter((row) => !CLOSED_STATUSES.includes(row.status ?? ""));
+  // 第十八批裁决 104①（598-R1）：「高风险」与「待处理」一样只数没办完的。
+  const highRiskRows = openRows.filter((row) => HIGH_LEVELS.includes(row.riskLevel ?? ""));
   const highRiskCount = highRiskRows.length;
   const openCount = openRows.length;
 

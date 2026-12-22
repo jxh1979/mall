@@ -1,7 +1,8 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 package com.complex.platform.compliance;
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.PiiTextRedactor;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
@@ -22,7 +23,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -222,7 +222,7 @@ public class WecomConversationService {
             WecomQcResult aiQc = wecomQcPort.analyzeMessage(
                     new WecomQcRequest(conversation.id(), content, riskFlags));
             Instant sentAt = message.sentAt() == null ? now : message.sentAt();
-            LocalDate businessDate = LocalDate.ofInstant(sentAt, ZoneOffset.UTC);
+            LocalDate businessDate = LocalDate.ofInstant(sentAt, LocalZone.ID);
             String messageId = "wmsg_" + UUID.randomUUID();
             repository.saveMessage(new WecomMessageRecord(
                     messageId,

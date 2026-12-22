@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminDataState } from "../components/AdminDataState";
@@ -685,7 +685,12 @@ export function FacilityWorkbenchPage({ api, user, setActionResult, setGlobalErr
   }
 
   async function inspectionAction(id: string, action: "recheck" | "supervisor-confirm" | "convert-to-work-order") {
-    await api.post(`/api/v1/facility/inspections/tasks/${encodeURIComponent(id)}/${action}`, { note: recordForm.note.trim() || undefined });
+    try {
+      await api.post(`/api/v1/facility/inspections/tasks/${encodeURIComponent(id)}/${action}`, { note: recordForm.note.trim() || undefined });
+    } catch (actionError) {
+      setGlobalError((actionError as Error).message);
+      return;
+    }
     setActionResult({ action: `facility_inspection_${action}`, taskId: id });
     await reload();
   }

@@ -52,6 +52,7 @@ public class FacilityInspectionService {
     private final PlatformService platformService;
     // 第十八批 BJ 段第 261 条 261-B18-R2：写入口经幂等层（不带幂等服务的测试装配直接执行）。
     private final IdempotencyService idempotencyService;
+    private final FacilityInspectionConfirmGate confirmGate;
 
     @Autowired
     public FacilityInspectionService(FacilityInspectionRepository repository, AuditEventService auditEventService,
@@ -63,6 +64,7 @@ public class FacilityInspectionService {
         this.eventPublisher = eventPublisher;
         this.platformService = platformService;
         this.idempotencyService = idempotencyService;
+        this.confirmGate = new FacilityInspectionConfirmGate(repository, authorizationService);
     }
 
     /** 测试与内部装配用：不带平台服务（新建模板与任务照旧取请求里的项目，见 {@link #landingProject}）。 */
@@ -250,6 +252,7 @@ public class FacilityInspectionService {
         Instant now = Instant.now();
         FacilityInspectionTaskRecord rechecked = withTaskState(cur, "rechecked", cur.startedAt(), cur.completedAt(), now);
         repository.updateTask(rechecked);
+        repository.markRechecked(id, authorizationService.currentActor().id());
         audit("facility.inspection_task_rechecked", TASK_BUSINESS_TYPE, rechecked.id(), r.idempotencyKey(),
                 metadata(rechecked.status(), r.note()));
         return rechecked;
@@ -257,30 +260,20 @@ public class FacilityInspectionService {
 
     @Transactional
     public FacilityInspectionTaskRecord supervisorConfirm(String id, FacilityInspectionRecheckConfirmRequest request) {
-        authorizationService.requirePlatformScope();
+        confirmGate.requireCanHandle(id); // 261-B18-R2：范围闸在幂等之前
         FacilityInspectionRecheckConfirmRequest r = requireAction(request);
-        boolean escalated = escalatedToCurrentActor(id);
-        if (!escalated) {
-            requireReach(loadTask(id).projectId()); // 261-B18-R2：范围闸在幂等之前
-        }
-        return once("facilityInspectionConfirm:" + id, r.idempotencyKey(), r, () -> supervisorConfirmOnce(id, r, escalated),
-                FacilityInspectionTaskRecord.class);
+        confirmGate.requireNotHandler(id);
+        return once("facilityInspectionConfirm:" + id, r.idempotencyKey(), r, () -> supervisorConfirmOnce(id, r), FacilityInspectionTaskRecord.class);
     }
 
-    /**
-     * 第十八批 CV 段第 427 条 A-08②（第十八批裁决 97②「再超期升级给他的直接上级」；PGM:529「……系统自动提醒并升级到该节点的上一级」；同第十八批裁决 37
-     * 包厢关台未付清待办升级后店长能办，BarUnpaidCloseTodoService.requireBadDebtAuthority）：本任务轻记录待确认的待办已升级、当前账号是升级对象（直接上级）——
-     * 主管确认与转整改工单两个入口在幂等之前据此放行权限闸与项目范围闸，操作人与留痕照记。
-     */
-    public boolean escalatedToCurrentActor(String taskId) {
-        return repository.confirmTodoEscalatedTo(taskId, authorizationService.currentActor().id());
+    /** 第十八批 EM 段 473-R2：主管确认与转整改工单两个入口的放行，控制器在验请求编号之前调；三种能办的人见 {@link FacilityInspectionConfirmGate}。 */
+    public void requireCanConfirm(String taskId) {
+        confirmGate.requireCanHandle(taskId);
     }
 
-    private FacilityInspectionTaskRecord supervisorConfirmOnce(String id, FacilityInspectionRecheckConfirmRequest r, boolean escalated) {
+    private FacilityInspectionTaskRecord supervisorConfirmOnce(String id, FacilityInspectionRecheckConfirmRequest r) {
+        confirmGate.requireCanHandle(id);
         FacilityInspectionTaskRecord cur = loadTask(id);
-        if (!escalated) {
-            requireReach(cur.projectId());
-        }
         // 第十八批 CV 段第 427 条 427-R1（第十八批裁决 86「只有异常要确认」）：已复检的与停在发现异常的轻记录（转工单的同一事务里已转整改中）都由主管确认关闭。
         if (!"rechecked".equals(cur.status()) && !"abnormal".equals(cur.status())) {
             throw ApiException.badRequest("INVALID_STATE", "只有已复检或发现异常（轻记录）待确认的巡检任务才能确认");

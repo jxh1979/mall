@@ -274,6 +274,7 @@ public class ComplianceService {
      * 第十八批 E 段第 22 条：商户对本商户已到期的证照或资质申请宽限期（PGM:531「证照或资质到期后，可申请一个后台可配时长的宽限期……
      * 须经最高权限审批后生效……超过宽限期仍未更新的一律阻断，不得再次延长」）。范围闸在幂等之前、fail-closed；宽限截止日申请时固化
      * ＝有效期止＋该类型宽限天数；提交即进最高权限审批，批准才生效（{@link #graceDecided}）。
+     * 第十八批 EM 段 676-R1（操作员 2026-12-01「他不需要任何人批准，可以直接操作。」；BSM:576）：最高权限本人可对任一商户的证照直接给，提交即生效。
      */
     public ComplianceExpiryItemRecord requestGrace(String itemId, GraceRequest request) {
         return executeWrite(
@@ -284,9 +285,10 @@ public class ComplianceService {
                 "compliance.grace_period.request",
                 itemId == null ? "unknown" : itemId,
                 () -> {
-                    String merchantId = authorizationService.currentMerchantScope()
-                            .orElseThrow(() -> ApiException.forbidden("MERCHANT_SCOPE_REQUIRED", "此操作必须在商户范围内进行"));
-                    requireScopedItem(itemId, Optional.of(merchantId));
+                    requireScopedItem(itemId, authorizationService.isMasterAuthority(authorizationService.currentActor())
+                            ? Optional.empty()
+                            : Optional.of(authorizationService.currentMerchantScope().orElseThrow(
+                                    () -> ApiException.forbidden("MERCHANT_SCOPE_REQUIRED", "此操作必须在商户范围内进行"))));
                     if (request == null) {
                         throw ApiException.badRequest("VALIDATION_FAILED", "请求内容不能为空");
                     }
@@ -381,6 +383,13 @@ public class ComplianceService {
         if (today.isAfter(graceUntil)) {
             throw ApiException.conflict("GRACE_WINDOW_PASSED", "已超过宽限期，不得再次延长");
         }
+        if (authorizationService.isMasterAuthority(authorizationService.currentActor())) {
+            repository.markGrace(itemId, "approved", graceUntil, null);
+            auditEventService.recordSuccess("compliance.grace.submitted", "compliance.grace_period.request", EXPIRY_ITEM_TYPE, itemId,
+                    requestId(), request.idempotencyKey(), Map.of("master_self_initiated", true, "grace_status", "approved",
+                            "reason", request.reason().trim(), "valid_to", item.validTo().toString(), "grace_until", graceUntil.toString()));
+            return requireScopedItem(itemId, Optional.empty());
+        }
         Map<String, Object> facts = new LinkedHashMap<>();
         facts.put("item_name", item.itemName());
         facts.put("item_type", item.itemType());
@@ -396,7 +405,7 @@ public class ComplianceService {
         if (!"pending_review".equals(decision.reviewStatus()) || !"top_authority".equals(decision.approvalLevel())) {
             throw ApiException.conflict("GRACE_APPROVAL_REQUIRED", "证照宽限期必须进入最高权限审批");
         }
-        repository.markGraceRequested(itemId, graceUntil, decision.reviewId());
+        repository.markGrace(itemId, "pending_review", graceUntil, decision.reviewId());
         auditEventService.recordSuccess("compliance.grace.submitted", "compliance.grace_period.request", EXPIRY_ITEM_TYPE, itemId,
                 requestId(), request.idempotencyKey(), Map.of("review_id", decision.reviewId(), "valid_to", item.validTo().toString(),
                         "grace_until", graceUntil.toString()));

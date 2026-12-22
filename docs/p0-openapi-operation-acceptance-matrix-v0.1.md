@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.72
+# P0 OpenAPI Operation 验收矩阵 V1.73
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1508 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1509 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -685,7 +685,7 @@
 | compliance | `POST` | `/api/v1/compliance/reminders/scan` | `scanComplianceReminders` | 触发合规提醒扫描 | `object` | `compliance.reminder.scan` | `staff-token` | `-` | web | 是 | `compliance.reminder.scan` | `compliance.reminder.scan_failed` |
 | compliance | `GET` | `/api/v1/compliance/item-type-configs` | `listComplianceItemTypeConfigs` | 查询按证照类型的宽限期与预警提前量配置 | `-` | `compliance.expiry_item.view` | `staff-token` | `-` | web | 否 | `not_applicable` | `not_applicable` |
 | compliance | `PUT` | `/api/v1/compliance/item-type-configs/{item_type}` | `saveComplianceItemTypeConfig` | 配置某证照类型的宽限期与预警提前量 | `object` | `compliance.expiry_item.manage` | `staff-token` | `platform` | web | 是 | `compliance.item_type_config.saved` | `compliance.item_type_config.save_failed` |
-| compliance | `POST` | `/api/v1/compliance/expiry-items/{id}/grace-requests` | `requestComplianceGracePeriod` | 商户申请证照宽限期（最高权限审批） | `object` | `compliance.grace_period.request` | `staff-token` | `merchant` | web | 是 | `compliance.grace.submitted` | `compliance.grace.submit_failed` |
+| compliance | `POST` | `/api/v1/compliance/expiry-items/{id}/grace-requests` | `requestComplianceGracePeriod` | 申请证照宽限期（商户申请须最高权限审批，最高权限本人直接给） | `object` | `compliance.grace_period.request` | `staff-token` | `merchant` | web | 是 | `compliance.grace.submitted` | `compliance.grace.submit_failed` |
 | compliance | `POST` | `/api/v1/compliance/expiry-items/{id}/renewal` | `renewComplianceExpiryItem` | 证照续期登记（更新有效期） | `object` | `compliance.expiry_item.manage` | `staff-token` | `-` | web | 是 | `compliance.expiry_item.renewed` | `compliance.expiry_item.renew_failed` |
 | compliance | `GET` | `/api/v1/compliance/wecom/risk-hits` | `listWecomRiskHits` | 查询企微会话违规命中列表 | `-` | `wecom.risk_hit.view` | `staff-token` | `-` | web | 否 | `not_applicable` | `not_applicable` |
 | compliance | `POST` | `/api/v1/compliance/wecom/risk-hits/{id}/review` | `reviewWecomRiskHit` | 复核处置企微违规命中 | `object` | `wecom.risk_hit.review` | `staff-token` | `-` | web | 是 | `wecom.risk.hit_reviewed` | `wecom.risk_hit.review_failed` |
@@ -868,6 +868,7 @@
 | facility | `POST` | `/api/v1/facility/fault-rules/{rule_id}/retire` | `retireFacilityFaultRule` | 停用设备故障处置规则 | `FacilityFaultRuleActionRequest` | `facility.alarm.manage` | `staff-token` | `platform` | web | 是 | `facility.fault_rule_retired` | `facility.fault_rule_retire_failed` |
 | facility | `GET` | `/api/v1/facility/inspections/templates` | `listFacilityInspectionTemplates` | 巡检模板列表 | `-` | `facility.inspection.manage` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | facility | `POST` | `/api/v1/facility/inspections/templates` | `createFacilityInspectionTemplate` | 创建巡检模板 | `FacilityInspectionTemplateRequest` | `facility.inspection.manage` | `staff-token` | `platform` | web | 是 | `facility.inspection_template_created` | `facility.inspection_template_create_failed` |
+| facility | `GET` | `/api/v1/facility/inspections/confirm-todos` | `listFacilityInspectionConfirmTodos` | 查询等我确认的楼宇巡检任务 | `-` | `authenticated` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | facility | `GET` | `/api/v1/facility/inspections/tasks` | `listFacilityInspectionTasks` | 巡检任务列表 | `-` | `facility.inspection.manage` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | facility | `POST` | `/api/v1/facility/inspections/tasks` | `createFacilityInspectionTask` | 创建巡检任务 | `FacilityInspectionTaskRequest` | `facility.inspection.manage` | `staff-token` | `platform` | web | 是 | `facility.inspection_task_created` | `facility.inspection_task_create_failed` |
 | facility | `GET` | `/api/v1/facility/inspections/tasks/{task_id}` | `getFacilityInspectionTask` | 巡检任务详情 | `-` | `facility.inspection.manage` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |

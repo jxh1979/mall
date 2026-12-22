@@ -1,4 +1,4 @@
-// 文件版本：V0.36
+// 文件版本：V0.37
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -15,6 +15,7 @@ const remainingRoutes: RouteSpec[] = [
   { pageId: "ADM-GOV-003", label: "四类主体绑定", route: "/admin/governance/subject-bindings" },
   { pageId: "ADM-CONT-001", label: "合同生命周期工作台", route: "/admin/contracts" },
   { pageId: "ADM-FAC-001", label: "楼宇运营工作台", route: "/admin/facility/workbench" },
+  { pageId: "ADM-FAC-004", label: "楼宇巡检待确认", route: "/admin/facility/inspection-confirm" },
   { pageId: "ADM-ENE-001", label: "能源工作台", route: "/admin/energy/workbench" },
   { pageId: "ADM-PARK-001", label: "停车场工作台", route: "/admin/parking/workbench" },
   { pageId: "ADM-FLR-001", label: "商场平面图导入", route: "/admin/space/floor-plans" },
@@ -301,6 +302,11 @@ async function openAdminRoute(page: import("@playwright/test").Page, spec: Route
     await expect(page.getByTestId("supervisor-review-page")).toBeVisible();
   } else if (spec.pageId === "ADM-CONT-001") {
     await expect(page.getByTestId("contract-workbench-page")).toBeVisible();
+  } else if (spec.pageId === "ADM-FAC-004") {
+    // 第十八批 EM 段 473-R3：待确认巡检任务，发现异常的行出主管确认与转整改工单。
+    await expect(page.getByTestId("facility-inspection-confirm-page")).toBeVisible();
+    await expect(page.getByTestId("facility-inspection-todo-confirm-inspection-todo-1")).toBeEnabled();
+    await expect(page.getByTestId("facility-inspection-todo-convert-inspection-todo-1")).toBeEnabled();
   } else if (spec.pageId === "ADM-FAC-001") {
     await expect(page.getByTestId("facility-workbench-page")).toBeVisible();
   } else if (spec.pageId === "ADM-ENE-001") {

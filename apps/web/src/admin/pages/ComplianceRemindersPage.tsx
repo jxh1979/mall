@@ -24,13 +24,16 @@ const ITEM_TYPES = Object.keys(COMPLIANCE_ITEM_TYPE_LABELS);
 // 第十八批 DB 段 440-R3（裁决 103 问 2「提前量按类型单独配」）：类型配置表另含装修截止日；宽限只对证照或资质（PGM:531），保险与装修截止日不适用。
 const NO_GRACE = ["insurance", "fitout_deadline"];
 const SEVERITY_LABELS: Record<string, string> = { high: "高", medium: "中", low: "低" };
-const SOURCE_LABELS: Record<string, string> = { contract: "合同派生", license: "证照派生", manual: "人工录入", system: "系统生成" };
+// 第十八批 EM 段 592-R1：关键日期与证照的来源（ComplianceService.SOURCE_TYPES 三种，另有 ContractFitoutKeyDates 写的合同派生）；提醒来源闭集见 V028。
+const SOURCE_LABELS: Record<string, string> = { manual: "人工录入", contract: "合同派生", ai_suggestion: "智能识别建议", imported: "批量导入" };
+const REMINDER_SOURCE_LABELS: Record<string, string> = { contract_key_date: "合同关键日期", compliance_expiry_item: "合规证照" };
+const GRACE_LABELS: Record<string, string> = { pending_review: "审批中", rejected: "已驳回" };
 const cLabel = (map: Record<string, string>, code: string | null | undefined) => (code ? map[code] ?? code : "-");
 const yn = (v: boolean | undefined) => (v ? "是" : "否");
 
 // 后端 compliance 域记录映射（接现有 /api/v1/compliance/* 契约，客户端已 snake→camel）。
 type ContractKeyDate = { id: string; contractId?: string; merchantId?: string; dateType?: string; title?: string; dueDate?: string; status?: string; ownerUserId?: string; sourceType?: string; humanConfirmed?: boolean };
-type ExpiryItem = { id: string; subjectType?: string; subjectId?: string; merchantId?: string; itemType?: string; itemName?: string; documentNo?: string; issuingAuthority?: string; validFrom?: string; validTo?: string; expiryAction?: string; status?: string; sourceType?: string; humanConfirmed?: boolean };
+type ExpiryItem = { id: string; subjectType?: string; subjectId?: string; merchantId?: string; itemType?: string; itemName?: string; documentNo?: string; issuingAuthority?: string; validFrom?: string; validTo?: string; expiryAction?: string; status?: string; sourceType?: string; humanConfirmed?: boolean; graceStatus?: string | null; graceUntil?: string | null };
 // 第十八批 E 段第 22 条（PGM:531）按证照类型的宽限天数与预警提前月数（值与上下限同配；预警未配置时后端返回出厂 3 个月、上下限为空）。
 type TypeConfig = { itemType: string; graceDays?: number | null; graceMinDays?: number | null; graceMaxDays?: number | null;
   warningMonths?: number | null; warningMinMonths?: number | null; warningMaxMonths?: number | null };
@@ -83,6 +86,10 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
   const [renewing, setRenewing] = React.useState<ExpiryItem | null>(null);
   const [renewForm, setRenewForm] = React.useState({ validTo: "", documentNo: "" });
   const [renewError, setRenewError] = React.useState<string | undefined>();
+  const [granting, setGranting] = React.useState<ExpiryItem | null>(null);
+  const [grantReason, setGrantReason] = React.useState("");
+  const [grantError, setGrantError] = React.useState<string | undefined>();
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
 
   const { loading, error, reload } = useAdminResource(
     async () => {
@@ -197,12 +204,36 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
     } catch (e) { setRenewError((e as Error).message); }
   };
 
+  const grantGrace = async () => {
+    if (!granting) return;
+    try {
+      await api.post(`/api/v1/compliance/expiry-items/${encodeURIComponent(granting.id)}/grace-requests`, {
+        idempotency_key: `cgr-${granting.id}-${Date.now()}`, reason: grantReason.trim(),
+      });
+      setActionResult({ action: "compliance_grace_granted", itemName: granting.itemName });
+      setGranting(null);
+      reload();
+    } catch (e) { setGrantError((e as Error).message); }
+  };
+
+  // 第十八批 EM 段 676-R2：最高权限现在就能给宽限期的证照返回宽限截止日，其余返回空、不出按钮（与后端 requestGrace 的各道拒绝同口径；今天按北京日期）。
+  function grantableUntil(row: ExpiryItem): string | null {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+    const days = typeConfigs.find((config) => config.itemType === row.itemType)?.graceDays;
+    if (!isMaster || row.status !== "active" || !row.validTo || row.validTo >= today || days == null
+      || ["pending_review", "approved"].includes(row.graceStatus ?? "")) return null;
+    const until = new Date(Date.parse(row.validTo) + days * 86_400_000).toISOString().slice(0, 10);
+    return until >= today ? until : null;
+  }
+
   function openReminderDetail(row: Reminder) {
+    // 592-R1（PGM:287 全中文；已-15）：写来源的名称，不写编号；没有那张清单的查看权限时查不到名称，只写来源类型。
+    const sourceName = keyDates.find((item) => item.id === row.sourceId)?.title ?? expiryItems.find((item) => item.id === row.sourceId)?.itemName;
     setDetail({
       title: `到期提醒 · ${cLabel(COMPLIANCE_REMINDER_TYPE_LABELS, row.reminderType)}`,
       fields: [
         { label: "提醒类型", value: cLabel(COMPLIANCE_REMINDER_TYPE_LABELS, row.reminderType) },
-        { label: "来源", value: `${cLabel(SOURCE_LABELS, row.sourceType)}：${row.sourceId ?? "—"}` },
+        { label: "来源", value: `${cLabel(REMINDER_SOURCE_LABELS, row.sourceType)}${sourceName ? `：${sourceName}` : ""}` },
         { label: "到期日", value: cnDate(row.dueDate) },
         { label: "提醒日", value: cnDate(row.reminderAt) },
         { label: "严重度", value: cLabel(SEVERITY_LABELS, row.severity) },
@@ -241,6 +272,7 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
         { label: "关联商户", value: row.merchantId ?? "—" },
         { label: "有效期起", value: cnDate(row.validFrom) },
         { label: "有效期止", value: cnDate(row.validTo) },
+        { label: "宽限期", value: row.graceStatus === "approved" ? `已批准（至 ${cnDate(row.graceUntil)}）` : GRACE_LABELS[row.graceStatus ?? ""] ?? "未申请" },
         { label: "到期动作", value: formatBusinessStatus(row.expiryAction) },
         { label: "状态", value: formatBusinessStatus(row.status) },
         { label: "已人工确认", value: yn(row.humanConfirmed) },
@@ -253,6 +285,8 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
   const expiryItems = data?.expiryItems ?? [];
   const typeConfigs = data?.typeConfigs ?? [];
   const merchants = data?.merchants ?? [];
+  // 676-R2：证照表与给宽限期弹窗写明是哪家店，免得给错；查不到名称不写编号。
+  const merchantName = (id?: string) => merchants.find((merchant) => merchant.id === id)?.merchantName ?? "未知商户";
   const blockingCount = reminders.filter((r) => r.blockingSuggested).length;
 
   return (
@@ -374,18 +408,22 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
         </div>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="compliance-expiry-items-table">
-            <thead><tr><th>证照名称</th><th>类型</th><th>编号</th><th>有效期止</th><th>到期动作</th><th>状态</th><th>详情</th><th>续期</th></tr></thead>
+            <thead><tr><th>商户</th><th>证照名称</th><th>类型</th><th>编号</th><th>有效期止</th><th>到期动作</th><th>状态</th><th>详情</th><th>操作</th></tr></thead>
             <tbody>
               {expiryItems.slice(0, 100).map((row) => (
                 <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`compliance-expiry-row-${row.id}`}
                   onClick={() => openExpiryDetail(row)}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openExpiryDetail(row); } }}>
-                  <td>{row.itemName ?? "-"}</td><td>{cLabel(ITEM_TYPE_LABELS, row.itemType)}</td><td>{row.documentNo ?? "-"}</td>
+                  <td>{merchantName(row.merchantId)}</td><td>{row.itemName ?? "-"}</td><td>{cLabel(ITEM_TYPE_LABELS, row.itemType)}</td><td>{row.documentNo ?? "-"}</td>
                   <td>{cnDate(row.validTo)}</td><td>{formatBusinessStatus(row.expiryAction)}</td><td>{formatBusinessStatus(row.status)}</td>
                 <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看证照到期详情" onClick={(event) => { event.stopPropagation(); openExpiryDetail(row); }}>查看详情</button></td>
                 <td onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
                   <PermissionButton permissionsState={effectivePermissions} permissions={EXPIRY_MANAGE} data-testid={`compliance-expiry-renew-${row.id}`}
                     onClick={() => { setRenewForm({ validTo: "", documentNo: row.documentNo ?? "" }); setRenewError(undefined); setRenewing(row); }}>登记续期</PermissionButton>
+                  {grantableUntil(row) ? (
+                    <button type="button" data-testid={`compliance-expiry-grant-${row.id}`}
+                      onClick={() => { setGrantReason(""); setGrantError(undefined); setGranting(row); }}>给宽限期</button>
+                  ) : null}
                 </td></tr>
               ))}
             </tbody>
@@ -405,6 +443,20 @@ export function ComplianceRemindersPage({ api, user, setActionResult, setGlobalE
         >
           <label>新的有效期止<input type="date" data-testid="compliance-renew-valid-to" value={renewForm.validTo} onChange={(e) => setRenewForm({ ...renewForm, validTo: e.target.value })} /></label>
           <label>证照编号<input data-testid="compliance-renew-doc" value={renewForm.documentNo} onChange={(e) => setRenewForm({ ...renewForm, documentNo: e.target.value })} /></label>
+        </FormModal>
+        <FormModal
+          open={granting !== null}
+          title={`给宽限期 · ${merchantName(granting?.merchantId)} · ${granting?.itemName ?? ""}`}
+          description={`提交即生效，宽限至 ${granting ? cnDate(grantableUntil(granting)) : ""}；宽限期内可继续经营，超过仍未更新的一律阻断，不得再次延长。`}
+          testId="compliance-grant"
+          submitTestId="compliance-grant-submit"
+          submitLabel="给宽限期"
+          error={grantError}
+          validate={() => (grantReason.trim() ? null : "请填写理由")}
+          onClose={() => setGranting(null)}
+          onSubmit={() => void grantGrace()}
+        >
+          <label>理由<textarea data-testid="compliance-grant-reason" value={grantReason} onChange={(e) => setGrantReason(e.target.value)} /></label>
         </FormModal>
 
         <h3>按类型配置宽限期与预警提前量</h3>

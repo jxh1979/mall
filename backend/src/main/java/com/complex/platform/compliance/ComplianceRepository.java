@@ -42,7 +42,8 @@ public interface ComplianceRepository {
     /** 按编号读证照条目；在事务内即锁住该行。 */
     Optional<ComplianceExpiryItemRecord> findExpiryItemForUpdate(String id);
 
-    void markGraceRequested(String id, LocalDate graceUntil, String reviewId);
+    /** 商户申请记 pending_review 与审批单号；最高权限直接给记 approved，审批单号为空。 */
+    void markGrace(String id, String graceStatus, LocalDate graceUntil, String reviewId);
 
     /** 只在条目仍挂着这张审批单、且宽限在审时回写；返回改动行数。 */
     int decideGrace(String id, String reviewId, String decision);

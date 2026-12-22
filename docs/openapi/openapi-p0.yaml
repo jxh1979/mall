@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.72
+  version: V1.73
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -17848,7 +17848,7 @@ paths:
         - platform
       operationId: updateApprovalDeadline
       summary: 配置一种审批类型的审批时限（时限与上下限同配）
-      description: 第十八批 AD 段第 204 条 204-R1（PGM:529「后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）」）：配置该审批类型的时限与上下限（工作日），与授权政策写口同一权限 admission.policy.manage；action_type 不在审批时限清单里的 404 APPROVAL_TYPE_NOT_FOUND「没有这种审批类型」；三值须同时填写且 1 ≤ min_working_days ≤ deadline_working_days ≤ max_working_days，否则 400 VALIDATION_FAILED「审批时限须在上下限之间，下限不小于 1 个工作日」；同一类型再保存即覆盖。成功记 governance.approval_deadline.changed（前后值），任一步失败（权限、提交编号、类型、校验）记 governance.approval_deadline.change_failed。此后该类型复核单各审批节点接手时按新时限计到期，超时升级或催办后的重新计时同样按新时限（第十八批 AO 段第 246 条 246-R1）；包厢关台未付清待办登记时按 bar.bill.unpaid_close 的时限定期限；楼宇巡检轻记录待主管确认的待办列入时按 facility.inspection.supervisor_confirm 的时限定提醒期限与升级期限（第十八批裁决 97②）。
+      description: 第十八批 AD 段第 204 条 204-R1（PGM:529「后台配置的时限（业务参数，按审批类型可配，出厂默认 3 个工作日，涉钱审批出厂默认 1 个工作日，须同时配置上下限）」）：配置该审批类型的时限与上下限（工作日），与授权政策写口同一权限 admission.policy.manage；action_type 不在审批时限清单里的 404 APPROVAL_TYPE_NOT_FOUND「没有这种审批类型」；三值须同时填写且 1 ≤ min_working_days ≤ deadline_working_days ≤ max_working_days，否则 400 VALIDATION_FAILED「审批时限须在上下限之间，下限不小于 1 个工作日」；同一类型再保存即覆盖。成功记 governance.approval_deadline.changed（前后值），任一步失败（权限、提交编号、类型、校验）记 governance.approval_deadline.change_failed。此后该类型复核单各审批节点接手时按新时限计到期，超时升级或催办后的重新计时同样按新时限（第十八批 AO 段第 246 条 246-R1）；包厢关台未付清待办登记时按 bar.bill.unpaid_close 的时限定期限；楼宇巡检待主管确认的待办（轻记录、整改后已复检）列入时按 facility.inspection.supervisor_confirm 的时限定提醒期限与升级期限（第十八批裁决 97②）。
       x-auth-context: staff-token
       x-permission: admission.policy.manage
       x-data-scope: platform
@@ -28870,8 +28870,8 @@ paths:
       tags:
         - compliance
       operationId: requestComplianceGracePeriod
-      summary: 商户申请证照宽限期（最高权限审批）
-      description: "第十八批 E 段第 22 条（PGM:531「证照或资质到期后，可申请一个后台可配时长的宽限期……宽限期须经最高权限审批后生效；宽限期内可继续经营但每日提醒，超过宽限期仍未更新的一律阻断，不得再次延长」）：范围闸在幂等之前、fail-closed——无商户归属 403 MERCHANT_SCOPE_REQUIRED，条目不存在 404 COMPLIANCE_EXPIRY_ITEM_NOT_FOUND，别家商户的条目 403 CROSS_MERCHANT_FORBIDDEN。须在有效期止之后（北京日历日）申请，否则 409 GRACE_NOT_EXPIRED；该类型未配置宽限（含保险）409 GRACE_PERIOD_NOT_CONFIGURED；本次到期已获批 409 GRACE_ALREADY_USED；在审 409 GRACE_REQUEST_PENDING；已超过有效期止＋宽限天数 409 GRACE_WINDOW_PASSED；被驳回的可再申请。宽限截止日申请时固化＝有效期止＋宽限天数；提交即进统一审批的最高权限策略（compliance.expiry_item.grace，top_authority），批准后宽限内不再命中到期阻断，驳回则照旧阻断。返回证照条目（含 grace_status、grace_until）。"
+      summary: 申请证照宽限期（商户申请须最高权限审批，最高权限本人直接给）
+      description: "第十八批 E 段第 22 条（PGM:531「证照或资质到期后，可申请一个后台可配时长的宽限期……宽限期须经最高权限审批后生效；宽限期内可继续经营但每日提醒，超过宽限期仍未更新的一律阻断，不得再次延长」）：范围闸在幂等之前、fail-closed——无商户归属 403 MERCHANT_SCOPE_REQUIRED（最高权限本人除外），条目不存在 404 COMPLIANCE_EXPIRY_ITEM_NOT_FOUND，别家商户的条目 403 CROSS_MERCHANT_FORBIDDEN。须在有效期止之后（北京日历日）申请，否则 409 GRACE_NOT_EXPIRED；该类型未配置宽限（含保险）409 GRACE_PERIOD_NOT_CONFIGURED；本次到期已获批 409 GRACE_ALREADY_USED；在审 409 GRACE_REQUEST_PENDING；已超过有效期止＋宽限天数 409 GRACE_WINDOW_PASSED；被驳回的可再申请。宽限截止日申请时固化＝有效期止＋宽限天数；商户提交即进统一审批的最高权限策略（compliance.expiry_item.grace，top_authority），批准后宽限内不再命中到期阻断，驳回则照旧阻断。返回证照条目（含 grace_status、grace_until）。第十八批 EM 段第 676 条 676-R1（操作员 2026-12-01「他不需要任何人批准，可以直接操作。」；BSM:576）：持授权 U 盘密钥的最高权限本人可对任一商户的证照直接给宽限期，提交即生效、不进审批，返回 grace_status=approved，留痕 compliance.grace.submitted 带 master_self_initiated；上列各 409 照旧（商户已申请在审的也拒绝，去批那张审批单）；平台管理员与不挂商户的平台员工仍 403 MERCHANT_SCOPE_REQUIRED。"
       x-auth-context: staff-token
       x-permission: compliance.grace_period.request
       x-data-scope: merchant
@@ -28906,7 +28906,7 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 1000
-                  description: 申请理由（进最高权限审批原件）。
+                  description: 申请理由（商户申请的进最高权限审批原件，最高权限直接给的进留痕）。
       responses:
         "200":
           $ref: "#/components/responses/Success"
@@ -34040,7 +34040,7 @@ paths:
         - facility
       operationId: listFacilityMaintenanceDueEquipment
       summary: 查询维保到期设备
-      description: 非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。
+      description: 非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。第十八批 EM 段第 596 条 596-R1（BSM:571；第十八批裁决 104 第 4 题）：已批准删除的设备不列出，已存档的、申请删除待批的照列。
       x-permission: facility.equipment.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -35761,6 +35761,89 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+  /api/v1/facility/inspections/confirm-todos:
+    get:
+      tags:
+        - facility
+      operationId: listFacilityInspectionConfirmTodos
+      summary: 查询等我确认的楼宇巡检任务
+      description: 第十八批 EM 段第 473 条 473-R3（第十八批裁决 97②「待办＋可配期限升级」，列进楼宇主管的待办、再超期升级给直接上级）：列出当前账号能主管确认或转整改工单的巡检任务（发现异常 abnormal、整改后已复检 rechecked），供「楼宇巡检待确认」页办理；能办的条件同 confirmFacilityInspectionSupervisor（持 facility.inspection.manage 或持 facility.work_order.manage、且该码的项目范围覆盖该任务，或待办已升级给本人）。登录即可，没有可办任务的返回空表；查看不扣单次授权。外包、商户账号 403 PLATFORM_SCOPE_REQUIRED。按巡检人提交时刻从早到晚排列，一次返回全部。只读，无审计事件写点。
+      x-permission: authenticated
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: not_applicable
+      x-audit-event-failure: not_applicable
+      x-auth-context: staff-token
+      responses:
+        "200":
+          description: 统一分页响应；items 为等当前账号确认的巡检任务。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              type: object
+                              description: 待主管确认的巡检任务。
+                              properties:
+                                task_id:
+                                  type: string
+                                  description: 巡检任务 id。
+                                title:
+                                  type: string
+                                  description: 任务标题。
+                                inspection_type:
+                                  type: string
+                                  description: 巡检类型。
+                                status:
+                                  type: string
+                                  enum:
+                                    - abnormal
+                                    - rechecked
+                                  description: abnormal 发现异常（轻记录），可主管确认或转整改工单；rechecked 整改后已复检，只能主管确认。
+                                abnormal_note:
+                                  type: string
+                                  nullable: true
+                                  description: 巡检人填的异常说明。
+                                inspector_name:
+                                  type: string
+                                  nullable: true
+                                  description: 巡检人，写「姓名（账号）」；没有员工档案姓名的只写账号。
+                                rechecked_by_name:
+                                  type: string
+                                  nullable: true
+                                  description: 复检人，写法同巡检人；还没复检的为空。
+                                submitted_at:
+                                  type: string
+                                  format: date-time
+                                  nullable: true
+                                  description: 巡检人提交异常记录的时刻。
+                                confirm_due_at:
+                                  type: string
+                                  format: date-time
+                                  nullable: true
+                                  description: 当前状态的确认期限；待办还没列入时为空。
+                                escalated_to_me:
+                                  type: boolean
+                                  description: 待办是否已升级给当前账号。
+                                self_handled:
+                                  type: boolean
+                                  description: 当前账号是不是本任务的巡检人、整改人或复检人；是则不能主管确认（409 SINGLE_HAND_CLOSE_FORBIDDEN），仍可转整改工单。最高权限本人恒为 false。
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
   /api/v1/facility/inspections/tasks:
     get:
       tags:
@@ -35967,7 +36050,7 @@ paths:
         - facility
       operationId: recheckFacilityInspectionTask
       summary: 复查整改后的巡检任务
-      description: 非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。
+      description: 非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。第十八批 EM 段第 473 条：复检人账号记入任务，他不能再做本任务的主管确认（见 confirmFacilityInspectionSupervisor）；任务转已复检后另列待办、提醒、升级，期限从复检时刻起算。
       x-permission: facility.inspection.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -36007,7 +36090,7 @@ paths:
         - facility
       operationId: confirmFacilityInspectionSupervisor
       summary: 主管确认巡检任务关闭
-      description: 非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。第十八批 CV 段第 427 条（第十八批裁决 86；PGM:844、PGM:846）：已复检（rechecked）的任务与分级模式下记轻记录后停在发现异常（abnormal）的任务都由主管确认关闭，其他状态 400 INVALID_STATE（只有已复检或发现异常（轻记录）待确认的巡检任务才能确认）。第十八批裁决 97②：轻记录停在发现异常时列进本项目物业主管（持 facility.work_order.manage、范围覆盖该项目）的待办并发员工系统通知；超审批时限 facility.inspection.supervisor_confirm 仍未确认的先提醒物业主管，再超同样时限通知其直接上级，只升级一次，之后保持待办、不自动关闭（作业 FacilityInspectionConfirmTodoJob）。该任务的待主管确认待办已升级给当前账号（物业主管的直接上级）的，不持 facility.inspection.manage、不核项目范围也能办理（第十八批裁决 97②；PGM:529「升级到该节点的上一级」；同第十八批裁决 37 包厢关台未付清待办升级后店长能办），操作人与留痕照记。
+      description: 非平台管理员只列出、只能处理入口权限码可触及项目内的记录（含可跨项目角色勾选的项目），项目为空的只给平台管理员；越范围 403 CROSS_PROJECT_FORBIDDEN（第 82 条 82b-R1）。第十八批 CV 段第 427 条（第十八批裁决 86；PGM:844、PGM:846）：已复检（rechecked）的任务与分级模式下记轻记录后停在发现异常（abnormal）的任务都由主管确认关闭，其他状态 400 INVALID_STATE（只有已复检或发现异常（轻记录）待确认的巡检任务才能确认）。第十八批裁决 97②：轻记录停在发现异常时列进本项目物业主管（持 facility.work_order.manage、范围覆盖该项目）的待办并发员工系统通知；超审批时限 facility.inspection.supervisor_confirm 仍未确认的先提醒物业主管，再超同样时限通知其直接上级，只升级一次，之后保持待办、不自动关闭（作业 FacilityInspectionConfirmTodoJob）；整改后已复检（rechecked）的同样列待办、提醒、升级，期限从复检时刻起算；列入与提醒不发给本任务经手人，升级仍按全部物业主管找直接上级，直接上级本人是经手人的再往上一级（比照审批链跳过申请人推出）（第十八批 EM 段第 473 条 473-R2；PGM:529、PGM:846）。该任务的待主管确认待办已升级给当前账号（物业主管的直接上级）的，不核权限码与项目范围也能办理（第十八批裁决 97②；PGM:529「升级到该节点的上一级」；同第十八批裁决 37 包厢关台未付清待办升级后店长能办），操作人与留痕照记。第十八批 EM 段第 473 条 473-R2（第十八批裁决 97②「列进楼宇主管的待办」）：三种人能办——持 facility.inspection.manage 或持 facility.work_order.manage、且该码的项目范围覆盖本任务（两码逐个判，不取交集），或待办已升级给本人；两码都没有的 403 PERMISSION_DENIED，外包、商户账号 403 PLATFORM_SCOPE_REQUIRED。473-R1（2026-12-01 操作员答复判-5「三处都拦：不能自己确认自己」（最高权限除外））：确认人是本任务巡检人的，409 SINGLE_HAND_CLOSE_FORBIDDEN（本任务的巡检人、整改人、复检人不能自己主管确认，须由其他主管或最高权限确认），任务状态不变；整改人（所挂整改工单的处理人）、复检人同样 409，是比照游乐安全巡检推出。待办升级给的直接上级本人是经手人的同样拦；持授权 U 盘密钥的最高权限本人除外，平台管理员没有例外；在幂等之前判。
       x-permission: facility.inspection.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -36047,7 +36130,7 @@ paths:
         - facility
       operationId: convertFacilityInspectionToWorkOrder
       summary: 主管将巡检轻记录转整改工单
-      description: 第十八批 CV 段第 427 条（第十八批裁决 97①「主管可转整改工单」：主管在等确认的轻记录上点「转整改工单」，任务转「整改中」并自动建整改工单，之后照旧复检、主管确认关闭；PGM:846）：只收分级模式下记轻记录后停在发现异常（abnormal）待确认的任务，其他状态 400 INVALID_STATE（只有发现异常（轻记录）待确认的巡检任务才能转整改工单）；做法同巡检人当场选重——任务转整改中（rectifying），同一事务自动建来源巡检的整改工单（说明取该轻记录的异常说明，提单方记原巡检人）并回写工单编号，之后照旧复检（recheckFacilityInspectionTask）、主管确认关闭（confirmFacilityInspectionSupervisor）；任务的完成时刻保留巡检人提交时刻。意见 note 选填，写了进留痕。闸同主管确认：越范围 403 CROSS_PROJECT_FORBIDDEN；该任务的待主管确认待办已升级给当前账号（物业主管的直接上级）的，不持 facility.inspection.manage、不核项目范围也能办理（第十八批裁决 97②；PGM:529「升级到该节点的上一级」；同第十八批裁决 37 包厢关台未付清待办升级后店长能办），操作人与留痕照记。同一提交编号重发返回第一次的结果、不重复建单。
+      description: 第十八批 CV 段第 427 条（第十八批裁决 97①「主管可转整改工单」：主管在等确认的轻记录上点「转整改工单」，任务转「整改中」并自动建整改工单，之后照旧复检、主管确认关闭；PGM:846）：只收分级模式下记轻记录后停在发现异常（abnormal）待确认的任务，其他状态 400 INVALID_STATE（只有发现异常（轻记录）待确认的巡检任务才能转整改工单）；做法同巡检人当场选重——任务转整改中（rectifying），同一事务自动建来源巡检的整改工单（说明取该轻记录的异常说明，提单方记原巡检人）并回写工单编号，之后照旧复检（recheckFacilityInspectionTask）、主管确认关闭（confirmFacilityInspectionSupervisor）；任务的完成时刻保留巡检人提交时刻。意见 note 选填，写了进留痕。闸同主管确认：越范围 403 CROSS_PROJECT_FORBIDDEN；该任务的待主管确认待办已升级给当前账号（物业主管的直接上级）的，不核权限码与项目范围也能办理（第十八批裁决 97②；PGM:529「升级到该节点的上一级」；同第十八批裁决 37 包厢关台未付清待办升级后店长能办），操作人与留痕照记。同一提交编号重发返回第一次的结果、不重复建单。第十八批 EM 段第 473 条 473-R2：放行条件同主管确认——持 facility.inspection.manage 或持 facility.work_order.manage、且该码的项目范围覆盖本任务，或待办已升级给本人；巡检人可以把自己的轻记录转整改工单（转单不是最后确认，不拦经手人）。
       x-permission: facility.inspection.manage
       x-data-scope: platform
       x-terminal-allowed:

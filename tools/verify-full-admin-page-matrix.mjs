@@ -1,4 +1,4 @@
-// 文件版本：V0.19
+// 文件版本：V0.20
 import { readFileSync } from "node:fs";
 
 const matrixPath = "docs/full-admin-page-permission-field-matrix-v0.1.csv";
@@ -11,6 +11,7 @@ const bespokePages = new Set([
   "ADM-FIN-008",
   "ADM-TKT-004",
   "ADM-FAC-003",
+  "ADM-FAC-004",
   "ADM-FAC-002",
   "ADM-OV-001",
   "ADM-ACC-001",
