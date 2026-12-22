@@ -38,6 +38,7 @@ function makeApi(): AdminApi {
         return Promise.resolve(envelope({ id: "mex_m_new" }));
       }
       if (url.includes("/merchant-expenses/summary")) return Promise.resolve(envelope(SUMMARY));
+      if (url.includes("/merchant-expenses/dispatch-costs")) return Promise.resolve(envelope([]));
       if (url.includes("/merchant-expenses")) {
         return Promise.resolve(envelope({ items: ENTRIES, page: 1, page_size: 20, total: ENTRIES.length }));
       }
@@ -76,6 +77,7 @@ describe("FinanceMerchantExpensePage 商户费用台账", () => {
     expect(screen.getByTestId("merchant-expense-row-mex_ae_1")).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("merchant-expense-summary-total").textContent).toContain("5,888.00"));
     expect(screen.queryByTestId("merchant-expense-create-guided")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("merchant-expense-dispatch-empty")?.textContent).toBe("没有派驻人员的非报酬费用"));
     // 自动挂接行不提供冲销以外的限制——手工行与自动行都可冲销，冲销行（manual+source_ref）没有冲销按钮。
     expect(screen.getByTestId("merchant-expense-reverse-open-mex_ae_1")).toBeTruthy();
   });

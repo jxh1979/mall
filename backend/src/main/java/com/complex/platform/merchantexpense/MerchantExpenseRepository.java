@@ -21,6 +21,11 @@ public interface MerchantExpenseRepository {
     /** 插入一行（ON CONFLICT (id) DO NOTHING 幂等）；返回是否真的新插入。 */
     boolean insertEntry(MerchantExpenseEntryRecord entry);
 
+    /** 785-R1：派驻登记所在的酒吧；登记不存在返回空。 */
+    default Optional<String> dispatchMerchantId(String dispatchRecordId) {
+        return Optional.empty();
+    }
+
     /**
      * 分红期间关账锁判定：该商户该月份（yyyy-MM）是否被某张非 preview 且 status∈(approved,paid) 的
      * 分红计算单按 [period_start,period_end] 覆盖（季度单覆盖 3 个月）。已关账月禁止再录入/冲销费用。

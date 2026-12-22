@@ -1,4 +1,4 @@
-// 文件版本：V0.48
+// 文件版本：V0.49
 export type AdminUser = {
   id: string;
   username: string;
@@ -1120,6 +1120,34 @@ export type MerchantExpenseEntryRow = {
   note?: string | null;
   operatorUserId?: string | null;
   createdAt?: string;
+  // 785-R1：为哪名派驻人员花的（派驻登记）、哪一种费用；与派驻人员无关的行为空。
+  dispatchRecordId?: string | null;
+  dispatchCostKind?: string | null;
+};
+
+// 785-R2：派驻登记选项（一家店的全部派驻，含已结束的）；staffLabel 为「姓名（账号）」。
+export type StaffDispatchOption = {
+  dispatchRecordId: string;
+  userId?: string;
+  staffLabel?: string;
+  companyId?: string;
+  companyName?: string | null;
+  merchantId?: string;
+  startDate?: string;
+  endDate?: string | null;
+  status?: string;
+};
+
+// 785-R2：派驻人员非报酬费用逐人统计，一条派驻登记在一个来源（费用台账、库存领用）下一行；库存领用行金额可空。
+export type MerchantExpenseDispatchCostRow = Omit<StaffDispatchOption, "status"> & {
+  merchantName?: string | null;
+  costSource?: string;
+  uniformCent?: number | null;
+  trainingCent?: number | null;
+  suppliesCent?: number | null;
+  otherCent?: number | null;
+  totalCent?: number | null;
+  unpricedCount?: number;
 };
 
 export type MerchantExpenseSummaryRow = {

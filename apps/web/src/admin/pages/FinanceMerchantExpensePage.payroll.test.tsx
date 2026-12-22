@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -25,6 +25,7 @@ function renderPage(setActionResult: AdminPageProps["setActionResult"]) {
         rent_inserted: 0, payroll_inserted: 3, drift: [], locked_merchants: [] }));
     }
     if (url.includes("/merchant-expenses/period-locks") || url.includes("/merchant-expenses/summary")) return Promise.resolve(text([]));
+    if (url.includes("/merchant-expenses/dispatch-costs")) return Promise.resolve(text([]));
     if (url.includes("/merchant-expenses")) return Promise.resolve(text({ items: ENTRIES, page: 1, page_size: 20, total: ENTRIES.length }));
     if (url.includes("/platform/merchants")) return Promise.resolve(text([{ id: "merchant-1", merchant_name: "商户甲", status: "active" }]));
     return Promise.resolve(text([]));
@@ -42,6 +43,7 @@ describe("FinanceMerchantExpensePage 工资单月结人工成本挂接", () => {
     renderPage(setActionResult);
     await waitFor(() => expect(screen.getByTestId("merchant-expense-row-mex_apy_pay_1").textContent).toContain("自动·工资单月结"));
     await waitFor(() => expect(screen.getByTestId("merchant-expense-row-mex_apy_pay_1").textContent).toContain("商户甲"));
+    await waitFor(() => expect(screen.queryByTestId("merchant-expense-dispatch-empty")?.textContent).toBe("没有派驻人员的非报酬费用"));
 
     fireEvent.click(screen.getByTestId("merchant-expense-sync-run"));
     await waitFor(() => expect(setActionResult).toHaveBeenCalled());

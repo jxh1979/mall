@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.59",
+    "version": "V1.60",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -11909,6 +11909,304 @@
         "x-failure-codes": [
           "STOCK_MOVEMENT_REPLAY_MISMATCH",
           "TRANSFER_RECEIVE_WAREHOUSE_INVALID"
+        ]
+      }
+    },
+    "/api/v1/inventory/dispatch-issues": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "listDispatchIssues",
+        "summary": "可登记给派驻人员的普通出库清单",
+        "description": "第十八批 EY 段第 785 条 785-R3（BSM「派驻人员的成本与报酬」专用服装、专用物料逐人分别记录；PGM:659、PGM:660、PGM:682）：列本店从自己库位领出、没有目标库位的手工出库（createStockMovement），调拨、酒吧出品等别的来源和没有归属商户的流水不在内；按出库时刻倒序分页，total 为筛选后的真实总数。返回 items、page、page_size、total；行字段 movement_id、merchant_id、merchant_name、item_name、unit、location_id、location_name（按整库记的货才有，其余为 null）、quantity 出库数量、assigned_quantity 已登记、remaining_quantity 剩余、created_at 出库时刻、assignments 未作废的登记，每条含 id、movement_id、dispatch_record_id、staff_label（姓名（账号））、cost_kind、quantity、created_at。返回不带任何金额。按 inventory.stock.move 定范围——最高权限与平台管理员不限；商户账号只到本商户（403 CROSS_MERCHANT_FORBIDDEN）；其余不挂商户的员工账号只到该码可触及的项目里经营的商户（主项目或已批准经营项目），不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED；已划定外审数据时段的只列出库时刻落在时段内的（见 auditDataWindowRule）。",
+        "x-auth-context": "staff-token",
+        "x-permission": "inventory.stock.move",
+        "x-data-scope": "merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "inventory.dispatch_issue.listed",
+        "x-audit-event-failure": "inventory.dispatch_issue.list_failed",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "description": "出库月份（YYYY-MM），按出库时刻的北京自然月筛；不填为全部，格式不对 400 VALIDATION_FAILED。"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "description": "页码（1 起）。"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "description": "每页行数（上限 200）。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Page"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-failure-codes": [
+          "PROJECT_SCOPE_REQUIRED",
+          "MERCHANT_SCOPE_REQUIRED"
+        ]
+      },
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "assignDispatchIssue",
+        "summary": "登记一笔普通出库领给了哪名派驻人员",
+        "description": "第十八批 EY 段第 785 条 785-R3（BSM「派驻人员的成本与报酬」；BSM「商户领用或出库时就按这个平均单价计成本」）：把一笔普通出库的多少件登记给一条派驻登记，可拆给多人、可分次登记。金额由服务端按该笔出库成本按件数分摊，登满的一笔取剩余金额，出库没有进价的留空；月份取出库时刻所属该店营业日的月份。成本已随出库计入该店净利润，这里不改出库流水、不进费用台账，所以分红单已批准的月份也能登记。范围闸在幂等之前。按 inventory.stock.move 定范围——最高权限与平台管理员不限；商户账号只到本商户（403 CROSS_MERCHANT_FORBIDDEN）；其余不挂商户的员工账号只到该码可触及的项目里经营的商户（主项目或已批准经营项目），不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。出库记录不存在 404 STOCK_MOVEMENT_NOT_FOUND；不是本店普通出库 409 STOCK_MOVEMENT_NOT_ASSIGNABLE；派驻登记不存在 404 STAFF_DISPATCH_NOT_FOUND；派驻酒吧不是出库的店、种类或数量不对 400 VALIDATION_FAILED；超过剩余数量 409 DISPATCH_STOCK_QUANTITY_EXCEEDED。返回登记行 id、movement_id、dispatch_record_id、staff_label（姓名（账号））、cost_kind、quantity、created_at，不带金额。",
+        "x-auth-context": "staff-token",
+        "x-permission": "inventory.stock.move",
+        "x-data-scope": "merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "inventory.dispatch_issue.assigned",
+        "x-audit-event-failure": "inventory.dispatch_issue.assign_failed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "movement_id",
+                  "dispatch_record_id",
+                  "cost_kind",
+                  "quantity"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "description": "操作幂等键；同键同载荷重放返回首次结果。",
+                    "maxLength": 128
+                  },
+                  "movement_id": {
+                    "type": "string",
+                    "description": "出库流水编号（listDispatchIssues 的 movement_id）。",
+                    "maxLength": 64
+                  },
+                  "dispatch_record_id": {
+                    "type": "string",
+                    "description": "派驻登记编号（listDispatchIssueStaffOptions 的 dispatch_record_id）。",
+                    "maxLength": 64
+                  },
+                  "cost_kind": {
+                    "type": "string",
+                    "description": "费用种类：uniform 专用服装、supplies 专用物料、other 其他。",
+                    "enum": [
+                      "uniform",
+                      "supplies",
+                      "other"
+                    ]
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "登记件数，不超过这笔出库还没登记的数量。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-failure-codes": [
+          "STOCK_MOVEMENT_NOT_FOUND",
+          "STAFF_DISPATCH_NOT_FOUND",
+          "STOCK_MOVEMENT_NOT_ASSIGNABLE",
+          "DISPATCH_STOCK_QUANTITY_EXCEEDED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "PROJECT_SCOPE_REQUIRED",
+          "MERCHANT_SCOPE_REQUIRED"
+        ]
+      }
+    },
+    "/api/v1/inventory/dispatch-issues/staff-options": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "listDispatchIssueStaffOptions",
+        "summary": "领用登记时可选的派驻人员",
+        "description": "第十八批 EY 段第 785 条 785-R3（BSM「派驻人员的成本与报酬」）：该店的全部派驻登记，含已结束的，开始日新的在前。返回数组，字段 dispatch_record_id、user_id、staff_label（姓名（账号））、company_id、company_name（所属主体）、merchant_id、start_date、end_date（未结束为 null）、status（active 派驻中、ended 已结束）。按 inventory.stock.move 定范围——最高权限与平台管理员不限；商户账号只到本商户（403 CROSS_MERCHANT_FORBIDDEN）；其余不挂商户的员工账号只到该码可触及的项目里经营的商户（主项目或已批准经营项目），不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。",
+        "x-auth-context": "staff-token",
+        "x-permission": "inventory.stock.move",
+        "x-data-scope": "merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "inventory.dispatch_issue.staff_options_viewed",
+        "x-audit-event-failure": "inventory.dispatch_issue.staff_options_view_failed",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "出库所属商户 ID，必填。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-failure-codes": [
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "PROJECT_SCOPE_REQUIRED",
+          "MERCHANT_SCOPE_REQUIRED"
+        ]
+      }
+    },
+    "/api/v1/inventory/dispatch-issues/{id}/void": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "voidDispatchIssue",
+        "summary": "作废一笔派驻人员领用登记（理由必填）",
+        "description": "第十八批 EY 段第 785 条 785-R3：登记错了作废重登，数量放回这笔出库、可重新登记给正确的人；登记行保留、记作废人与理由，不再计入逐人统计。范围闸在幂等之前，按登记所属商户判。按 inventory.stock.move 定范围——最高权限与平台管理员不限；商户账号只到本商户（403 CROSS_MERCHANT_FORBIDDEN）；其余不挂商户的员工账号只到该码可触及的项目里经营的商户（主项目或已批准经营项目），不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。登记不存在 404 DISPATCH_STOCK_COST_NOT_FOUND；已作废 409 DISPATCH_STOCK_COST_ALREADY_VOIDED；没填理由或超过 500 字 400 VALIDATION_FAILED。返回被作废的登记行 id、movement_id、dispatch_record_id、staff_label（姓名（账号））、cost_kind、quantity、created_at，不带金额。",
+        "x-auth-context": "staff-token",
+        "x-permission": "inventory.stock.move",
+        "x-data-scope": "merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "inventory.dispatch_issue.voided",
+        "x-audit-event-failure": "inventory.dispatch_issue.void_failed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "reason"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "description": "操作幂等键；同键同载荷重放返回首次结果。",
+                    "maxLength": 128
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "作废理由（必填）。",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-failure-codes": [
+          "DISPATCH_STOCK_COST_NOT_FOUND",
+          "DISPATCH_STOCK_COST_ALREADY_VOIDED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "PROJECT_SCOPE_REQUIRED",
+          "MERCHANT_SCOPE_REQUIRED"
         ]
       }
     },
@@ -41026,7 +41324,7 @@
         ],
         "operationId": "listMerchantExpenses",
         "summary": "商户费用归集台账分页查询（分红净利润费用侧）",
-        "description": "第十八批 DF 段第 459 条（BSM:1793、PGM:659、PGM:682）：不挂商户的员工账号（平台财务、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目），平台视图不脱敏；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule；最高权限与平台管理员看全部；商户账号只看本商户。外审只列费用月份 period 整月落在时段内的行，items 与 total 同一条件（判-3；第十八批裁决 77）。",
+        "description": "第十八批 DF 段第 459 条（BSM:1793、PGM:659、PGM:682）：不挂商户的员工账号（平台财务、内部稽核等）按入口权限码可触及的项目读在该项目经营的商户（主项目或已批准经营项目），平台视图不脱敏；没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule；最高权限与平台管理员看全部；商户账号只看本商户。外审只列费用月份 period 整月落在时段内的行，items 与 total 同一条件（判-3；第十八批裁决 77）。第十八批 EY 段第 785 条 785-R1：费用行带 dispatch_record_id（为哪名派驻人员花的，派驻登记编号）与 dispatch_cost_kind（uniform 专用服装、training 专属培训、supplies 专用物料、other 其他），与派驻人员无关的行两项为 null。",
         "x-auth-context": "staff-token",
         "x-permission": "finance.merchant_expense.view",
         "x-data-scope": "merchant",
@@ -41135,7 +41433,7 @@
         ],
         "operationId": "createMerchantExpenseEntry",
         "summary": "手工录入商户费用（人工/摊销/其他，理由必填）",
-        "description": "第十八批 DF 段第 491 条（BSM:1692、BSM:1793、PGM:659、PGM:682；第十八批裁决 71）：按 finance.merchant_expense.manage 定写范围，范围闸在幂等之前（同一 idempotency_key 重发也先按当前范围判，不回放第一次的结果）——最高权限与平台管理员可为任一商户录入；不挂商户的员工账号只到该码可触及的项目里经营的商户（主项目或已批准经营项目），不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED；商户账号只到本商户（403 CROSS_MERCHANT_FORBIDDEN）；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。被拒落 merchant_expense.manual_create_failed。",
+        "description": "第十八批 DF 段第 491 条（BSM:1692、BSM:1793、PGM:659、PGM:682；第十八批裁决 71）：按 finance.merchant_expense.manage 定写范围，范围闸在幂等之前（同一 idempotency_key 重发也先按当前范围判，不回放第一次的结果）——最高权限与平台管理员可为任一商户录入；不挂商户的员工账号只到该码可触及的项目里经营的商户（主项目或已批准经营项目），不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED；商户账号只到本商户（403 CROSS_MERCHANT_FORBIDDEN）；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。被拒落 merchant_expense.manual_create_failed。第十八批 EY 段第 785 条 785-R1（BSM「派驻人员的成本与报酬」）：「其他」类费用可记到派驻人员——dispatch_record_id 与 dispatch_cost_kind 同给或同不给；只给一个、种类不在四种之内、expense_type 不是 other、派驻酒吧不是本笔归属商户都 400 VALIDATION_FAILED，派驻登记不存在 404 STAFF_DISPATCH_NOT_FOUND；不卡派驻起止与是否已结束。返回的费用行带同名两个字段。从本店库存领出的服装、物料走 assignDispatchIssue 登记，不在这里再录。",
         "x-auth-context": "staff-token",
         "x-permission": "finance.merchant_expense.manage",
         "x-data-scope": "merchant",
@@ -41158,6 +41456,9 @@
           "403": {
             "$ref": "#/components/responses/Error"
           },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
           "409": {
             "$ref": "#/components/responses/Error"
           },
@@ -41167,6 +41468,7 @@
         },
         "x-failure-codes": [
           "DIVIDEND_PERIOD_LOCKED",
+          "STAFF_DISPATCH_NOT_FOUND",
           "CROSS_MERCHANT_FORBIDDEN",
           "CROSS_PROJECT_FORBIDDEN",
           "PROJECT_SCOPE_REQUIRED",
@@ -41274,6 +41576,115 @@
         }
       }
     },
+    "/api/v1/finance/merchant-expenses/dispatch-costs": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "listMerchantExpenseDispatchCosts",
+        "summary": "派驻人员非报酬费用逐人统计（酒吧承担）",
+        "description": "第十八批 EY 段第 785 条 785-R2（BSM「派驻人员的成本与报酬」由酒吧承担的各项金额「均须分别记录、可分别统计，不得只保存合并后的净额」；PGM:659、PGM:682）：按派驻登记与来源 cost_source 分组合计，同一人先后派驻两家酒吧按派驻登记各成一行，两种来源不合并。返回数组，字段 dispatch_record_id、user_id、staff_label（姓名（账号））、company_id、company_name（所属主体）、merchant_id、merchant_name（派驻酒吧）、start_date、end_date（未结束为 null）、cost_source、uniform_cent 专用服装、training_cent 专属培训、supplies_cent 专用物料、other_cent 其他、total_cent 合计（整数分）、unpriced_count。cost_source＝merchant_expense 的行取费用台账，已减去红字冲销，净额为 0 的行照样返回，五个金额必有值、unpriced_count 为 0。cost_source＝stock_issue 的行取未作废的库存领用登记（assignDispatchIssue），这部分已计入该店出库成本、不在费用台账里；五个金额是成本价，须另有 inventory.cost.view 且该店在其可触及范围内才给，否则为 null（PGM:660）；某种费用或合计全部没有进价的也为 null、不当 0，没有进价的登记笔数写在 unpriced_count。读范围同 listMerchantExpenses：最高权限与平台管理员看全部；商户账号只看本商户；其余不挂商户的员工账号按 finance.merchant_expense.view 可触及的项目读在该项目经营的商户（主项目或已批准经营项目），没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的只计费用月份整月落在时段内的金额（见 auditDataWindowRule）。",
+        "x-auth-context": "staff-token",
+        "x-permission": "finance.merchant_expense.view",
+        "x-data-scope": "merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "merchant_expense.dispatch_costs_viewed",
+        "x-audit-event-failure": "merchant_expense.dispatch_costs_view_failed",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "description": "费用月份（YYYY-MM，如 2026-07）；不填为全部月份，格式不对 400 VALIDATION_FAILED。"
+          },
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "商户 ID；不填为范围内全部商户，商户账号固定为本商户。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-failure-codes": [
+          "PROJECT_SCOPE_REQUIRED"
+        ]
+      }
+    },
+    "/api/v1/finance/merchant-expenses/dispatch-options": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "listMerchantExpenseDispatchOptions",
+        "summary": "录入「其他」费用时可选的派驻人员",
+        "description": "第十八批 EY 段第 785 条 785-R2（BSM「派驻人员的成本与报酬」）：所选商户的全部派驻登记，含已结束的，开始日新的在前。返回数组，字段 dispatch_record_id、user_id、staff_label（姓名（账号））、company_id、company_name（所属主体）、merchant_id、start_date、end_date（未结束为 null）、status（active 派驻中、ended 已结束）。按 finance.merchant_expense.manage 定范围——最高权限与平台管理员不限；商户账号只到本商户（403 CROSS_MERCHANT_FORBIDDEN）；其余不挂商户的员工账号只到该码可触及的项目里经营的商户（主项目或已批准经营项目），不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。",
+        "x-auth-context": "staff-token",
+        "x-permission": "finance.merchant_expense.manage",
+        "x-data-scope": "merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "merchant_expense.dispatch_options_viewed",
+        "x-audit-event-failure": "merchant_expense.dispatch_options_view_failed",
+        "parameters": [
+          {
+            "name": "merchant_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "费用归属商户 ID，必填。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-failure-codes": [
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "PROJECT_SCOPE_REQUIRED",
+          "MERCHANT_SCOPE_REQUIRED"
+        ]
+      }
+    },
     "/api/v1/finance/merchant-expenses/{id}/reverse": {
       "post": {
         "tags": [
@@ -41281,7 +41692,7 @@
         ],
         "operationId": "reverseMerchantExpenseEntry",
         "summary": "红字冲销费用台账行（负金额新行，不改历史行，理由必填）",
-        "description": "第十八批 DF 段第 491 条（BSM:1692、BSM:1793、PGM:659、PGM:682；第十八批裁决 71）：按 finance.merchant_expense.manage 定写范围，按原行商户判，范围闸在幂等之前（同一 idempotency_key 重发也先按当前范围判，不回放第一次的结果）——最高权限与平台管理员可冲销任一商户的行；不挂商户的员工账号只到该码可触及的项目里经营的商户（主项目或已批准经营项目），不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED；商户账号只到本商户（403 CROSS_MERCHANT_FORBIDDEN）；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。范围 403 先于理由必填（400 VALIDATION_FAILED）与关账锁（409 DIVIDEND_PERIOD_LOCKED）；原行不存在仍 404 EXPENSE_ENTRY_NOT_FOUND。被拒落 merchant_expense.reverse_failed。",
+        "description": "第十八批 DF 段第 491 条（BSM:1692、BSM:1793、PGM:659、PGM:682；第十八批裁决 71）：按 finance.merchant_expense.manage 定写范围，按原行商户判，范围闸在幂等之前（同一 idempotency_key 重发也先按当前范围判，不回放第一次的结果）——最高权限与平台管理员可冲销任一商户的行；不挂商户的员工账号只到该码可触及的项目里经营的商户（主项目或已批准经营项目），不在范围 403 CROSS_PROJECT_FORBIDDEN，没有项目归属 403 PROJECT_SCOPE_REQUIRED；商户账号只到本商户（403 CROSS_MERCHANT_FORBIDDEN）；外部人员账号一律 403 MERCHANT_SCOPE_REQUIRED。范围 403 先于理由必填（400 VALIDATION_FAILED）与关账锁（409 DIVIDEND_PERIOD_LOCKED）；原行不存在仍 404 EXPENSE_ENTRY_NOT_FOUND。被拒落 merchant_expense.reverse_failed。第十八批 EY 段第 785 条 785-R1：冲销行带上原行的 dispatch_record_id 与 dispatch_cost_kind，逐人合计（listMerchantExpenseDispatchCosts）随之抵减。",
         "x-auth-context": "staff-token",
         "x-permission": "finance.merchant_expense.manage",
         "x-data-scope": "merchant",
@@ -113688,6 +114099,21 @@
             "type": "string",
             "description": "录入理由（必填），存进费用台账行，不写入审计事件。",
             "maxLength": 1000
+          },
+          "dispatch_record_id": {
+            "type": "string",
+            "description": "派驻登记编号：为哪名派驻人员花的（第十八批 EY 段第 785 条）；与派驻人员无关的费用不填。与 dispatch_cost_kind 同给或同不给，只用于 expense_type＝other。",
+            "maxLength": 64
+          },
+          "dispatch_cost_kind": {
+            "type": "string",
+            "description": "派驻人员费用种类：uniform 专用服装、training 专属培训、supplies 专用物料、other 其他。",
+            "enum": [
+              "uniform",
+              "training",
+              "supplies",
+              "other"
+            ]
           }
         }
       },
@@ -132217,7 +132643,7 @@
     "authContextExtension": "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文",
     "requestBodyRule": "所有 P0 写接口必须使用字段级 requestBody schema，不得使用 GenericWrite 作为正式编码输入",
     "idempotencyRule": "x-idempotency-required=true 的接口必须校验 X-Idempotency-Key，并保证重试返回一致结果+全链路留痕",
-    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。外审账号只能查看（第十八批 EK 段第 683 条 683-R1、683-R2；PGM:682「两类都只能查看、不能修改任何业务数据」）：外审账号新得的权限只能是查看、读取、导出类（权限编码最后一段是 view、read、export，或在其后带一个下划线后缀，如 view_raw），另放行管理本机构下属账号的 partner.subordinate.manage；命中其他权限 409 AUDIT_ACCOUNT_VIEW_ONLY（外审账号只能查看，不能授以下权限：＜用户名（权限中文名，顿号分隔）＞）。各授权入口先判这一条、再判时段，最高权限同判；他本来就有的权限不重判；授权申请获批落地时再判一次（见 reviewAccessGrantRequest）。外包账号由装外部审计角色、套外部审计模板或绑外部审计机构变成外审的，已有的修改类权限须先收回，否则同样 409（外审账号只能查看，请先收回以下权限：＜用户名（权限中文名，顿号分隔）＞）。",
+    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、派驻人员非报酬费用逐人统计（按月整月）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、可登记给派驻人员的普通出库清单（按出库时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。外审账号只能查看（第十八批 EK 段第 683 条 683-R1、683-R2；PGM:682「两类都只能查看、不能修改任何业务数据」）：外审账号新得的权限只能是查看、读取、导出类（权限编码最后一段是 view、read、export，或在其后带一个下划线后缀，如 view_raw），另放行管理本机构下属账号的 partner.subordinate.manage；命中其他权限 409 AUDIT_ACCOUNT_VIEW_ONLY（外审账号只能查看，不能授以下权限：＜用户名（权限中文名，顿号分隔）＞）。各授权入口先判这一条、再判时段，最高权限同判；他本来就有的权限不重判；授权申请获批落地时再判一次（见 reviewAccessGrantRequest）。外包账号由装外部审计角色、套外部审计模板或绑外部审计机构变成外审的，已有的修改类权限须先收回，否则同样 409（外审账号只能查看，请先收回以下权限：＜用户名（权限中文名，顿号分隔）＞）。",
     "terminalAllowedRule": "x-terminal-allowed 只能使用 unified-standards-baseline D5 的 11 个终端码；设备能力写入 x-device-capability，服务端/监控调用写入 x-invocation-channel。",
     "authContextRule": "每个 operation 必须显式声明 x-auth-context，允许值为 public、staff-token、customer-token、device-credential、open-app-credential、webhook-signature；不得用 x-permission 或 x-data-scope 代替认证上下文。"
   },

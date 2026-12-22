@@ -9,6 +9,7 @@ import { useAdminAction } from "../hooks/useAdminAction";
 import { useAdminResource } from "../hooks/useAdminResource";
 import { useServerPagedRows } from "../hooks/useServerPagedRows";
 import type { PagedResult } from "../client/adminClient";
+import { DispatchPersonFields, MerchantExpenseDispatchCosts, NO_DISPATCH, centToYuan, dispatchKindLabel, useDispatchCosts } from "./MerchantExpenseDispatchCosts";
 import type {
   AdminPageProps,
   MerchantAdmissionRow,
@@ -56,11 +57,6 @@ const TEXT = {
   noteRequired: "理由必填（存进费用台账行，不写入审计事件）。",
 };
 
-function centToYuan(cent: number | undefined | null): string {
-  if (cent === undefined || cent === null || Number.isNaN(Number(cent))) return "—";
-  return new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(cent) / 100);
-}
-
 function nextKey(prefix: string) {
   return `${prefix}-${Date.now()}`;
 }
@@ -100,6 +96,8 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
   const [formMerchant, setFormMerchant] = React.useState("");
   const [formPeriod, setFormPeriod] = React.useState("");
   const [formType, setFormType] = React.useState("labor");
+  // 785-R2：为哪名派驻人员花的、哪一种费用；只有「其他」类能选，换类型或换商户即清空。
+  const [formDispatch, setFormDispatch] = React.useState(NO_DISPATCH);
   const [formAmountYuan, setFormAmountYuan] = React.useState("");
   const [formNote, setFormNote] = React.useState("");
   // 冲销理由
@@ -131,6 +129,11 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
     onError: setGlobalError,
     fallbackMessage: TEXT.loadFailed,
   });
+
+  // 785-R2：派驻人员非报酬费用逐人统计（随商户、月份筛选），台账行也用它把派驻登记对成「姓名（账号）」。
+  const dispatchCosts = useDispatchCosts(api, merchantFilter, periodFilter);
+  const dispatchPerson = (row: MerchantExpenseEntryRow) =>
+    dispatchCosts.rows?.find((cost) => cost.dispatchRecordId === row.dispatchRecordId)?.staffLabel ?? row.dispatchRecordId;
 
   // 期间汇总卡：随月份 + 商户筛选刷新（类型/来源筛选不影响汇总口径——汇总始终是该期全类型合计）。
   const loadSummary = React.useCallback(async () => {
@@ -184,7 +187,7 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
   const { busyAction, formError, setFormError, runAction } = useAdminAction({
     reload: async () => {
       rows.reload();
-      await loadSummary();
+      await Promise.all([loadSummary(), dispatchCosts.reload()]);
     },
     setGlobalError,
     setActionResult,
@@ -197,6 +200,7 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
     setFormMerchant(merchantFilter || merchants[0]?.id || "");
     setFormPeriod(periodFilter);
     setFormType("labor");
+    setFormDispatch(NO_DISPATCH);
     setFormAmountYuan("");
     setFormNote("");
     setCreateOpen(true);
@@ -233,6 +237,7 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
       expenseType: formType,
       amountCent: Math.round(Number(formAmountYuan) * 100),
       note: formNote.trim(),
+      ...(formDispatch.recordId ? { dispatchRecordId: formDispatch.recordId, dispatchCostKind: formDispatch.costKind } : {}),
     };
     const ok = await runAction("merchant_expense_created", request,
       () => api.post("/api/v1/finance/merchant-expenses", request));
@@ -285,6 +290,10 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
         { label: "商户", value: merchant ? merchantLabel(merchant) : row.merchantId ?? "—" },
         { label: "费用月份", value: row.period ?? "—" },
         { label: "费用类型", value: EXPENSE_TYPE_LABELS[row.expenseType ?? ""] ?? row.expenseType ?? "—" },
+        ...(row.dispatchRecordId ? [
+          { label: "派驻人员", value: dispatchPerson(row) },
+          { label: "费用种类", value: dispatchKindLabel(row.dispatchCostKind) },
+        ] : []),
         { label: "金额（元）", value: `¥${centToYuan(row.amountCent)}` },
         { label: "来源", value: SOURCE_LABELS[row.source ?? ""] ?? row.source ?? "—" },
         { label: "来源单据/原行", value: row.sourceRef ?? "—" },
@@ -413,7 +422,10 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDetail(row); } }}>
                   <td>{row.period ?? "—"}</td>
                   <td>{merchants.find((m) => m.id === row.merchantId) ? merchantLabel(merchants.find((m) => m.id === row.merchantId)!) : row.merchantId ?? "—"}</td>
-                  <td>{EXPENSE_TYPE_LABELS[row.expenseType ?? ""] ?? row.expenseType ?? "—"}</td>
+                  <td>
+                    {EXPENSE_TYPE_LABELS[row.expenseType ?? ""] ?? row.expenseType ?? "—"}
+                    {row.dispatchRecordId ? <div className="admin-muted-action">{dispatchPerson(row)} · {dispatchKindLabel(row.dispatchCostKind)}</div> : null}
+                  </td>
                   <td className="admin-num" style={{ textAlign: "right" }}>{centToYuan(row.amountCent)}</td>
                   <td>{SOURCE_LABELS[row.source ?? ""] ?? row.source ?? "—"}</td>
                   <td>{row.note ?? "—"}</td>
@@ -436,6 +448,9 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
           <TablePager testid="merchant-expense-pager" page={rows.page} pageCount={rows.pageCount} total={rows.total} onPrev={rows.prev} onNext={rows.next} />
         </div>
       </AdminDataState>
+
+      {/* ── 派驻人员非报酬费用逐人统计（785-R2）──────────────── */}
+      <MerchantExpenseDispatchCosts rows={dispatchCosts.rows} error={dispatchCosts.error} />
 
       {formError && !createOpen && !reverseTarget ? (
         <div className="admin-form-error" data-testid="merchant-expense-form-error">{formError}</div>
@@ -462,18 +477,20 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
               if (!formPeriod.trim()) return TEXT.periodRequired;
               const amount = Number(formAmountYuan);
               if (!Number.isFinite(amount) || amount === 0) return TEXT.amountRequired;
+              if (formDispatch.recordId && !formDispatch.costKind) return "请选择费用种类";
               return null;
             },
             content: (
               <>
-                <label>归属商户<select data-testid="merchant-expense-create-merchant" value={formMerchant} onChange={(event) => setFormMerchant(event.target.value)}>
+                <label>归属商户<select data-testid="merchant-expense-create-merchant" value={formMerchant} onChange={(event) => { setFormMerchant(event.target.value); setFormDispatch(NO_DISPATCH); }}>
                   {merchantOptions.length === 0 ? <option value="">（暂无商户）</option> : null}
                   {merchantOptions.map((m) => <option key={m.id} value={m.id}>{merchantLabel(m)}</option>)}
                 </select></label>
                 <label>费用月份<input data-testid="merchant-expense-create-period" type="month" value={formPeriod} onChange={(event) => setFormPeriod(event.target.value)} /></label>
-                <label>费用类型<select data-testid="merchant-expense-create-type" value={formType} onChange={(event) => setFormType(event.target.value)}>
+                <label>费用类型<select data-testid="merchant-expense-create-type" value={formType} onChange={(event) => { setFormType(event.target.value); setFormDispatch(NO_DISPATCH); }}>
                   {Object.entries(EXPENSE_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select></label>
+                {formType === "other" ? <DispatchPersonFields api={api} merchantId={formMerchant} value={formDispatch} onChange={setFormDispatch} /> : null}
                 <label>金额（元）<input data-testid="merchant-expense-create-amount" type="number" step="0.01" value={formAmountYuan} onChange={(event) => setFormAmountYuan(event.target.value)} placeholder="如 12000.00" /></label>
               </>
             ),
@@ -491,6 +508,10 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
           { label: "归属商户", value: merchantOptions.find((m) => m.id === formMerchant) ? merchantLabel(merchantOptions.find((m) => m.id === formMerchant)!) : (formMerchant || "未选择") },
           { label: "费用月份", value: formPeriod || "未填写" },
           { label: "费用类型", value: EXPENSE_TYPE_LABELS[formType] ?? formType },
+          ...(formDispatch.recordId ? [
+            { label: "派驻人员", value: formDispatch.staffLabel },
+            { label: "费用种类", value: dispatchKindLabel(formDispatch.costKind) },
+          ] : []),
           { label: "金额", value: formAmountYuan ? `¥${formAmountYuan}` : "未填写" },
           { label: "理由", value: formNote.trim() || "未填写" },
         ]}

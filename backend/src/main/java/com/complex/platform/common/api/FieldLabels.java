@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.69
+// 文件版本：V0.70
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -442,6 +442,12 @@ public final class FieldLabels {
         p("object_ids", "对象标识列表");
         p("confirmations", "付款确认记录");
         p("expense_type", "费用类型");
+        // 第十八批 EY 段第 785 条：派驻人员非报酬费用（费用台账录入与逐人统计）。
+        p("dispatch_record_id", "派驻登记");
+        p("dispatch_cost_kind", "费用种类");
+        p("cost_source", "费用来源");
+        p("cost_kind", "费用种类");
+        p("movement_id", "库存流水");
         p("fee_event", "费用事件");
         p("fee_items", "费用总表");
         p("fee_name", "费用名目");
