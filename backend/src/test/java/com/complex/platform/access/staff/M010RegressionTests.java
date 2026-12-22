@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.35
+// 文件版本：V0.36
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -409,7 +409,7 @@ class M010RegressionTests {
         String company="company_"+key();
         jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) VALUES(?,'回归娱乐平台','management_company','active',now(),now())",company);
         jdbc.update("UPDATE merchants SET merchant_type='bar',business_entity_id=? WHERE id=?",company,registrationMerchant);
-        var pending = service.submitRegistration(new StaffRegistrationRequest(key(),null,"m010_p",registrationMerchant,"商户员工",null,null,null));
+        var pending = service.submitRegistration(new StaffRegistrationRequest(key(),null,"m010_p",registrationMerchant,"商户员工",StaffTestActors.phone(),null,null));
         assertThat(pending.companyId()).isEqualTo(company);
         otherReviewer();
         assertThatThrownBy(() -> service.reviewRegistration(pending.id(),new StaffRegistrationReviewRequest(key(),null,"approve",null,"M010-Password-1")))
@@ -423,7 +423,7 @@ class M010RegressionTests {
 
     @Test void registrationInitiatorCannotApproveOwnApplication() {
         var profile = service.submitRegistration(new StaffRegistrationRequest(key(), null, "m010_p", registrationMerchant,
-                "申请人", null, null, null));
+                "申请人", StaffTestActors.phone(), null, null));
         assertThatThrownBy(() -> service.reviewRegistration(profile.id(),
                 new StaffRegistrationReviewRequest(key(), null, "approve", null, "M010-Password-1")))
                 .isInstanceOf(ApiException.class);
@@ -432,7 +432,7 @@ class M010RegressionTests {
 
     @Test void approvalPreservesProfileMetadataAndAssignsApprovedLevel() {
         var profile = service.submitRegistration(new StaffRegistrationRequest(key(), null, "m010_p", registrationMerchant,
-                "申请人", null, null, "lvl_m3_lower"));
+                "申请人", StaffTestActors.phone(), null, "lvl_m3_lower"));
         service.setSalesPosition(profile.id(), new StaffSalesPositionRequest(true, "销售岗"));
         otherReviewer();
         var approved = service.reviewRegistration(profile.id(),

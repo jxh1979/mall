@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -10,6 +10,7 @@ import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AccessUser;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.auth.SessionIssuer;
+import com.complex.platform.common.PhoneMask;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
@@ -74,7 +75,7 @@ public class DealerPortalAccountService {
             if (DealerService.DEACTIVATED.equals(dealer.status())) {
                 throw ApiException.conflict("DEALER_DEACTIVATED", "经销商已停用，不恢复旧账号也不开新门户账号");
             }
-            String username = requireText(request == null ? null : request.username(), "username").trim();
+            String username = PhoneMask.requireNotPhone(requireText(request == null ? null : request.username(), "username").trim());
             String password = requireText(request.password(), "password");
             if (portalAccounts.usernameExists(username)) {
                 throw ApiException.conflict("USERNAME_EXISTS", "登录名已被使用");

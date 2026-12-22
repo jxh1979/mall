@@ -1,5 +1,7 @@
 package com.complex.platform.common;
 
+import com.complex.platform.common.api.ApiException;
+
 /**
  * 手机号展示脱敏（前 3 后 4，中间固定四星）。
  *
@@ -18,7 +20,23 @@ public final class PhoneMask {
      */
     public static final String VIEW_PLAINTEXT_PERMISSION = "pii.contact_phone.view";
 
+    private static final java.util.regex.Pattern MOBILE = java.util.regex.Pattern.compile("(?:(?:\\+|00)?86)?(1[3-9]\\d{9})");
+
     private PhoneMask() {
+    }
+
+    /** 去掉空格、横线和 86 国别码后的 11 位手机号；不是手机号返回 null。 */
+    public static String mobile(String value) {
+        var matcher = MOBILE.matcher(value == null ? "" : value.replaceAll("[\\s-]", ""));
+        return matcher.matches() ? matcher.group(1) : null;
+    }
+
+    /** 第十八批 FJ 段第 852 条：手机号是员工的登录号，手工开的账号不能拿它当登录名。 */
+    public static String requireNotPhone(String loginName) {
+        if (mobile(loginName) != null) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "登录名不能填手机号");
+        }
+        return loginName;
     }
 
     /** 脱敏；null/空白原样返回（无值可脱敏）。 */

@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -87,6 +87,7 @@ export function StaffProfilesPage({ api, user, setActionResult, setGlobalError, 
   const [handoverReason, setHandoverReason] = React.useState("");
   const [handoverLoading, setHandoverLoading] = React.useState(false);
   const [initialPassword, setInitialPassword] = React.useState("");
+  const [newPhone, setNewPhone] = React.useState("");
   const [formError, setFormError] = React.useState("");
   const [submittingId, setSubmittingId] = React.useState("");
   // CG-07 派驻记录登记/结束（BSM「派驻人员的成本与报酬」：所属主体、派驻酒吧、派驻起止时间须分别记录）。
@@ -163,7 +164,8 @@ export function StaffProfilesPage({ api, user, setActionResult, setGlobalError, 
         rejectReason: decision === "reject" ? reason.trim() : undefined,
         operatorNote: reason.trim() || "公司复核员工注册",
       });
-      setActionResult({ 结果: decision === "approve" ? "员工注册审批通过" : "员工注册已驳回", 员工档案: row.id });
+      setActionResult({ 结果: decision === "approve" ? "员工注册审批通过" : "员工注册已驳回", 员工档案: row.id,
+        ...(decision === "approve" ? { 登录手机号: row.phone ?? "" } : {}) });
       setInitialPassword("");
       reload();
     } catch (error) {
@@ -204,6 +206,24 @@ export function StaffProfilesPage({ api, user, setActionResult, setGlobalError, 
       await openHandover(handoverProfile);
     } catch (error) { setFormError(error instanceof Error ? error.message : "业务交接失败"); }
     finally { setSubmittingId(""); }
+  }
+
+  // 第十八批 FJ 段第 852 条：员工用手机号登录，换号在档案里改。
+  async function changePhone(row: StaffProfileRow) {
+    const phone = newPhone.replace(/[\s-]/g, "");
+    if (!reason.trim()) { setFormError("请先填写改动事由。"); return; }
+    if (!/^1[3-9]\d{9}$/.test(phone)) { setFormError("请填写新的 11 位手机号。"); return; }
+    setFormError("");
+    setSubmittingId(row.id);
+    try {
+      await api.post(`/api/v1/staff/profiles/${encodeURIComponent(row.id)}/phone`, { phone, reason: reason.trim() });
+      setActionResult({ 结果: row.userId ? "员工手机号已更换，之后用新手机号登录" : "员工手机号已登记", 员工档案: row.id });
+      setReason("");
+      setNewPhone("");
+      await reload();
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "更换手机号失败");
+    } finally { setSubmittingId(""); }
   }
 
   async function toggleSalesPosition(row: StaffProfileRow) {
@@ -271,7 +291,7 @@ export function StaffProfilesPage({ api, user, setActionResult, setGlobalError, 
       />
       <label><input type="checkbox" data-testid="staff-profiles-include-archived" checked={includeArchived} onChange={(event) => { includeArchivedRef.current = event.target.checked; setIncludeArchived(event.target.checked); void reload(); }} />显示已存档</label>
       <AdminDataState loading={loading} error={error} empty={visibleRows.length === 0} onRetry={reload}>
-        {rows.some((row) => row.registrationStatus === "submitted") ? <label>注册审批初始密码
+        {rows.some((row) => row.registrationStatus === "submitted") ? <label>注册审批初始密码（不少于 8 位）
           <input type="password" data-testid="staff-registration-password" value={initialPassword} onChange={(event) => setInitialPassword(event.target.value)} />
         </label> : null}
         <div className="admin-form-row" data-testid="staff-profiles-reason-row">
@@ -283,6 +303,9 @@ export function StaffProfilesPage({ api, user, setActionResult, setGlobalError, 
               value={reason}
               onChange={(event) => setReason(event.target.value)}
             />
+          </label>
+          <label>新手机号（改手机号时填，员工之后用它登录）
+            <input inputMode="tel" data-testid="staff-profiles-new-phone" value={newPhone} onChange={(event) => setNewPhone(event.target.value)} />
           </label>
           <label>员工状态生效时间（本地时间，留空为批准后生效）
             <input type="datetime-local" aria-label="员工状态生效时间" value={effectiveAt} onChange={(event) => setEffectiveAt(event.target.value)} />
@@ -344,6 +367,9 @@ export function StaffProfilesPage({ api, user, setActionResult, setGlobalError, 
                       <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`staff-registration-approve-${row.id}`} disabled={submittingId === row.id} onClick={() => void reviewRegistration(row, "approve")}>批准注册</PermissionButton>
                       <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`staff-registration-reject-${row.id}`} disabled={submittingId === row.id} onClick={() => void reviewRegistration(row, "reject")}>驳回注册</PermissionButton>
                     </> : null}
+                    {row.readOnly ? null : <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE}
+                      data-testid={`staff-profile-change-phone-${row.id}`} disabled={submittingId === row.id}
+                      onClick={() => void changePhone(row)}>改手机号</PermissionButton>}
                     {row.readOnly ? null : <PermissionButton
                       permissionsState={effectivePermissions}
                       permissions={MANAGE}

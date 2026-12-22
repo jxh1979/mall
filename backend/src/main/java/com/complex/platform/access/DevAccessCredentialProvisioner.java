@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.auth.AuthService;
 import com.complex.platform.common.api.ApiException;
@@ -31,10 +31,16 @@ class DevAccessCredentialProvisioner implements AccessCredentialProvisioner {
     }
 
     @Override
+    public boolean matches(String userId, String password) {
+        return authService.passwordMatches(userId, password);
+    }
+
+    @Override
     public void provisionCredential(String userId, String password, String status, Instant now) {
         if (userId == null || userId.isBlank() || password == null || password.isBlank()) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "账号和初始密码不能为空");
+            throw ApiException.badRequest("VALIDATION_FAILED", "账号和密码不能为空");
         }
+        AccessCredentialProvisioner.requirePasswordLength(password);
         if (!java.util.Set.of("active", "invited", "disabled").contains(status == null ? "" : status)) {
             throw ApiException.badRequest("INVALID_ACCOUNT_STATUS", "无法识别的账号状态");
         }

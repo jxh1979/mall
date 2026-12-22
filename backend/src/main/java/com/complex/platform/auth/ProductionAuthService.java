@@ -1,6 +1,6 @@
 package com.complex.platform.auth;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -43,6 +43,8 @@ public class ProductionAuthService implements SessionIssuer {
     private final int maxFailedAttempts;
     private final Duration lockDuration;
     private com.complex.platform.access.AccessRepository accessRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.access.staff.StaffLoginNames loginNames;
 
     @org.springframework.beans.factory.annotation.Autowired
     public void setAccessRepository(com.complex.platform.access.AccessRepository repository) {
@@ -141,13 +143,14 @@ public class ProductionAuthService implements SessionIssuer {
         }
     }
 
-    @Transactional
+    // 密码错的次数要随报错一起提交，回滚了就永远锁不住（第 851 条）。
+    @Transactional(noRollbackFor = ApiException.class)
     public AuthService.LoginResponse login(AuthService.LoginRequest request) {
         try {
             requireText(request == null ? null : request.loginName(), "login_name");
             requireText(request.password(), "password");
 
-            CredentialRecord credential = findCredentialByUsername(request.loginName())
+            CredentialRecord credential = findCredentialByUsername(loginNames.resolve(request.loginName()))
                     .orElseThrow(() -> ApiException.unauthorized("INVALID_CREDENTIALS", "账号或密码不正确"));
             Instant now = Instant.now();
             if (!"active".equals(credential.userStatus()) || employmentBlocked(credential.userId())) {
@@ -226,12 +229,8 @@ public class ProductionAuthService implements SessionIssuer {
             if (SessionIssuer.MASTER_USER_ID.equals(session.userId())) {
                 throw ApiException.unauthorized("MASTER_SESSION_REFRESH_FORBIDDEN", "最高权限须重新插授权 U 盘破窗，不能续期");
             }
-            if (!"active".equals(session.userStatus()) || employmentBlocked(session.userId())) {
+            if (!"active".equals(session.userStatus()) || employmentBlocked(session.userId()) || !credentialUsable(session)) {
                 throw ApiException.unauthorized("USER_NOT_ACTIVE", "该账号已停用");
-            }
-            // A locked/disabled credential must not be able to extend session life via refresh either.
-            if (!credentialUsable(session, now)) {
-                throw ApiException.unauthorized("ACCOUNT_LOCKED", "账号已被临时锁定，请稍后再试");
             }
 
             SessionRecord refreshed = rotateSessionTokens(session, now);
@@ -327,8 +326,8 @@ public class ProductionAuthService implements SessionIssuer {
         return findActiveSessionByAccessToken(token)
                 .filter(session -> now.isBefore(session.accessExpiresAt()))
                 .filter(session -> "active".equals(session.userStatus()) && !employmentBlocked(session.userId()))
-                // A locked or disabled credential immediately invalidates already-issued access tokens.
-                .filter(session -> credentialUsable(session, now))
+                // A disabled credential immediately invalidates already-issued access tokens.
+                .filter(this::credentialUsable)
                 .map(SessionWithUser::toActor);
     }
 
@@ -456,12 +455,9 @@ public class ProductionAuthService implements SessionIssuer {
                 SessionIssuer.MASTER_ACCOUNT_TYPE, "platform-company", null));
     }
 
-    private boolean credentialUsable(SessionWithUser session, Instant now) {
-        boolean statusUsable = "active".equals(session.credentialStatus())
-                || "locked".equals(session.credentialStatus());
-        boolean notCurrentlyLocked = session.credentialLockedUntil() == null
-                || !now.isBefore(session.credentialLockedUntil());
-        return statusUsable && notCurrentlyLocked;
+    // 锁定只挡新登录：已登录的若也失效，知道登录名的人连错几次就能把当班的人踢下线（第 851 条）。
+    private boolean credentialUsable(SessionWithUser session) {
+        return "active".equals(session.credentialStatus()) || "locked".equals(session.credentialStatus());
     }
 
     private SessionRecord createSession(AccessActor actor, String deviceId, String terminalType, Instant now) {
@@ -531,6 +527,14 @@ public class ProductionAuthService implements SessionIssuer {
     }
 
     private void registerFailedLogin(CredentialRecord credential, Instant now) {
+        // 上一轮锁定已满时长，次数从头数，否则再输错一次就又锁一轮（第 851 条）。
+        jdbcTemplate.update("""
+                UPDATE auth_credentials
+                   SET failed_attempt_count = 0, locked_until = NULL, status = 'active', updated_at = :now
+                 WHERE user_id = :user_id AND status = 'locked' AND locked_until <= :now
+                """, new MapSqlParameterSource()
+                .addValue("user_id", credential.userId())
+                .addValue("now", timestampWithTimeZone(now)));
         // Atomic increment-and-lock in a single statement: the SET expressions read the pre-update
         // failed_attempt_count under the row lock, so concurrent failed logins cannot read the same
         // baseline and undercount the way a read-modify-write would. Locking triggers exactly when the
@@ -608,7 +612,7 @@ public class ProductionAuthService implements SessionIssuer {
                 SELECT s.id, s.user_id, s.access_token_hash, s.refresh_token_hash, s.device_id, s.terminal_type,
                        s.access_expires_at, s.refresh_expires_at,
                        u.username, u.account_type, u.organization_id, u.merchant_id, u.status AS user_status,
-                       c.status AS credential_status, c.locked_until AS credential_locked_until
+                       c.status AS credential_status
                   FROM auth_sessions s
                   JOIN access_users u ON u.id = s.user_id
                   JOIN auth_credentials c ON c.user_id = s.user_id
@@ -622,7 +626,7 @@ public class ProductionAuthService implements SessionIssuer {
                 SELECT s.id, s.user_id, s.access_token_hash, s.refresh_token_hash, s.device_id, s.terminal_type,
                        s.access_expires_at, s.refresh_expires_at,
                        u.username, u.account_type, u.organization_id, u.merchant_id, u.status AS user_status,
-                       c.status AS credential_status, c.locked_until AS credential_locked_until
+                       c.status AS credential_status
                   FROM auth_sessions s
                   JOIN access_users u ON u.id = s.user_id
                   JOIN auth_credentials c ON c.user_id = s.user_id
@@ -647,8 +651,7 @@ public class ProductionAuthService implements SessionIssuer {
                     rs.getString("organization_id"),
                     rs.getString("merchant_id"),
                     rs.getString("user_status"),
-                    rs.getString("credential_status"),
-                    instant(rs.getObject("credential_locked_until", OffsetDateTime.class))
+                    rs.getString("credential_status")
             )));
         } catch (EmptyResultDataAccessException exception) {
             return Optional.empty();
@@ -755,8 +758,7 @@ public class ProductionAuthService implements SessionIssuer {
             String organizationId,
             String merchantId,
             String userStatus,
-            String credentialStatus,
-            Instant credentialLockedUntil
+            String credentialStatus
     ) {
         AccessActor toActor() {
             return new AccessActor(userId, username, accountType, organizationId, merchantId, userStatus);

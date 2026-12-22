@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.staff.dto.EmployeeNoticeAcknowledgeRequest;
@@ -43,6 +43,9 @@ public class StaffController {
     private StaffShiftStaffOptionService shiftStaffOptions;
 
     private final AuditedOperationExecutor operations;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private StaffPhoneService phones;
 
     // 第十八批 N 段第 124 条 124-R5（PGM L738「访问被拒绝也要留痕，便于排查是权限问题还是开关问题。」）：写口任一步失败（权限、范围、校验、
     // 状态冲突）经 AuditedOperationExecutor.recordingFailure 落 OpenAPI 声明的 x-audit-event-failure 再原样抛出。
@@ -121,6 +124,14 @@ public class StaffController {
             @RequestBody(required = false) com.complex.platform.access.staff.dto.StaffSalesPositionRequest request) {
         return ApiResponse.ok(operations.recordingFailure("staff.profile.sales_position_change_failed", "staff.profile.review",
                 "staff_profile", id, null, () -> service.setSalesPosition(id, request).maskedPersonalInfo()));
+    }
+
+    /** 第十八批 FJ 段第 852 条（规矩 81）：在档案里换手机号，登录用的号跟着换。 */
+    @PostMapping("/profiles/{id}/phone")
+    public ApiResponse<StaffProfileRecord> changePhone(@PathVariable String id,
+            @RequestBody com.complex.platform.access.staff.dto.StaffPhoneChangeRequest request) {
+        return ApiResponse.ok(operations.recordingFailure("staff.profile.phone_change_failed", "staff.profile.review",
+                "staff_profile", id, null, () -> phones.change(id, request).maskedPersonalInfo()));
     }
 
     @PostMapping("/profiles/{id}/delete-request")

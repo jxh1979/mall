@@ -2,6 +2,7 @@ package com.complex.platform.partner;
 
 import com.complex.platform.access.AuditDataWindowService;
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.PhoneMask;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.evidence.AuditEventService;
@@ -166,7 +167,7 @@ public class PartnerService {
             throw ApiException.conflict("PARTNER_SUBORDINATE_LIMIT_REACHED",
                     "该合作方组织的下属账号数量已达上限");
         }
-        String username = requireText(request == null ? null : request.username(), "username");
+        String username = PhoneMask.requireNotPhone(requireText(request == null ? null : request.username(), "username"));
         Instant now = Instant.now();
         PartnerSubordinateRecord sub = new PartnerSubordinateRecord(
                 "epu_" + UUID.randomUUID(), username, orgId, "outsourced_vendor", "active", now);

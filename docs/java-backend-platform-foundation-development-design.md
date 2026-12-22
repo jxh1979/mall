@@ -167,7 +167,7 @@ backend
 - 员工档案。
 - 平台员工、商户员工、第三方运营员工身份区分。
 - 密码 Hash、登录失败、账号锁定。
-- 敏感端点应用层限速（登录/刷新/验证码登录、支付、退款超阈值返 429 + Retry-After），与账号锁定互补。
+- 敏感端点应用层限速（登录/验证码登录、支付、退款超阈值返 429 + Retry-After；续登录不限次），与账号锁定互补：同一账号连续输错 5 次锁 15 分钟，只挡新登录。
 - 企业微信身份绑定的基础映射。
 - 登录会话。
 
@@ -695,6 +695,8 @@ metadata jsonb null
 | GET | `/api/admin/staff` | 查询员工档案 | `identity.staff.view` |
 | POST | `/api/admin/wecom-bindings` | 绑定企业微信身份 | `identity.wecom.manage` |
 | DELETE | `/api/admin/wecom-bindings/{id}` | 解除企业微信绑定 | `identity.wecom.manage` |
+
+> 现行密码接口（2026-12-22，第十八批 FJ 段第 852 条）：本人改密 `POST /api/v1/access/me/password`（登录即可，须验原密码）；重置密码 `POST /api/v1/access/users/{user_id}/password-reset`（`access.user.manage`，且管得到该账号）。新密码不少于 8 位，改完撤销该账号全部会话。
 
 ### 8.4 角色、权限与数据范围
 
@@ -1492,3 +1494,4 @@ COMPLEX_DATABASE_PASSWORD=<fill-from-credential-ledger>
 | 2026-12-22 | 改 | 文首、§1、§2、§5、§8.6、§8.7、§11、§13.2、§13.3、§18～§21 | 开放平台「先换令牌」改为现行逐次签名，删去已不存在的 `/api/open/auth/*`；Spring Data JPA 改为现行的 Spring JDBC 手写 SQL | 端点已于 2026-06-22 从代码删除；`backend/pom.xml` 只有 `spring-boot-starter-jdbc`，没有 data-jpa；待开发清单第 796 条 |
 | 2026-12-22 | 改 | 终端能力开关：终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |
 | 2026-12-22 | 改 | 配置示例删去后端不读的 Redis、NATS、MinIO 与 `JWT_SECRET` 六行 | 待开发清单第 877 条 |
+| 2026-12-22 | 改 | §4.3、§8.3：续登录移出限速；登录类入口同一外网地址默认每分钟 30000 次；密码连续输错真正锁定，只挡新登录，锁满时长后失败次数从头数；员工用档案手机号登录，手机号只以不可逆摘要存在账号上，登录名仍是账号编号；新增本人改密与重置密码 | 待开发清单第 851、852、864 条；操作员 2026-12-22 裁决（规矩 81、86） |

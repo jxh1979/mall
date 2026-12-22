@@ -1,6 +1,6 @@
 package com.complex.platform.auth;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -40,6 +40,8 @@ public class AuthService implements SessionIssuer {
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(10);
     private final Duration accessTokenTtl;
     private com.complex.platform.access.AccessRepository accessRepository;
+    @Autowired(required = false)
+    private com.complex.platform.access.staff.StaffLoginNames loginNames;
 
     @Autowired
     public void setAccessRepository(com.complex.platform.access.AccessRepository repository) {
@@ -131,6 +133,12 @@ public class AuthService implements SessionIssuer {
         usersByUsername.put(username, user);
     }
 
+    /** 本人改密前核对原密码。 */
+    public boolean passwordMatches(String id, String password) {
+        UserRecord user = usersById.get(id);
+        return user != null && !isBlank(password) && passwordEncoder.matches(password, user.passwordHash());
+    }
+
     /** 准入启停只改变凭证状态，原密码散列和账号归属保持。 */
     public void changeUserStatus(String id, String status) {
         if (!java.util.Set.of("active", "disabled").contains(status == null ? "" : status)) {
@@ -160,7 +168,7 @@ public class AuthService implements SessionIssuer {
             requireText(request == null ? null : request.loginName(), "login_name");
             requireText(request.password(), "password");
 
-            UserRecord user = Optional.ofNullable(usersByUsername.get(request.loginName()))
+            UserRecord user = Optional.ofNullable(usersByUsername.get(loginNames == null ? request.loginName() : loginNames.resolve(request.loginName())))
                     .orElseThrow(() -> ApiException.unauthorized("INVALID_CREDENTIALS", "账号或密码不正确"));
 
             if (!passwordEncoder.matches(request.password(), user.passwordHash())) {

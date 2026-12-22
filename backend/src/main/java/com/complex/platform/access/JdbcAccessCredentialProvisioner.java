@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -31,8 +31,9 @@ class JdbcAccessCredentialProvisioner implements AccessCredentialProvisioner {
     @Transactional
     public void provisionCredential(String userId, String password, String status, Instant now) {
         if (isBlank(userId) || isBlank(password)) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "账号和初始密码不能为空");
+            throw ApiException.badRequest("VALIDATION_FAILED", "账号和密码不能为空");
         }
+        AccessCredentialProvisioner.requirePasswordLength(password);
         if (!java.util.Set.of("active", "invited", "disabled").contains(status == null ? "" : status)) {
             throw ApiException.badRequest("INVALID_ACCOUNT_STATUS", "无法识别的账号状态");
         }
@@ -74,6 +75,12 @@ class JdbcAccessCredentialProvisioner implements AccessCredentialProvisioner {
         if (affected != 1) {
             throw ApiException.conflict("CREDENTIAL_STATUS_CHANGE_FAILED", "登录凭证状态未能同步");
         }
+    }
+
+    @Override
+    public boolean matches(String userId, String password) {
+        return !isBlank(password) && jdbcTemplate.queryForList("SELECT password_hash FROM auth_credentials WHERE user_id = :id",
+                java.util.Map.of("id", userId), String.class).stream().anyMatch(hash -> passwordEncoder.matches(password, hash));
     }
 
     private boolean isBlank(String value) {

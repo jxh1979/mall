@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import java.time.Instant;
 
@@ -106,6 +106,13 @@ public record StaffProfileRecord(
     }
 
     public StaffProfileRecord withEmploymentStatus(String employmentStatus, Instant updatedAt) {
+        return new StaffProfileRecord(id, projectId, merchantId, userId, name, phone, idDoc, staffLevelId,
+                registrationStatus, approvedBy, approvedAt, rejectReason, status, createdAt, updatedAt,
+                archivedAt, archivedBy, deleteStatus, deleteRequestedBy, deleteRequestedAt, deleteReason,
+                salesPosition, employmentStatus, companyId, registrationSource, archiveReason);
+    }
+
+    public StaffProfileRecord withPhone(String phone, Instant updatedAt) {
         return new StaffProfileRecord(id, projectId, merchantId, userId, name, phone, idDoc, staffLevelId,
                 registrationStatus, approvedBy, approvedAt, rejectReason, status, createdAt, updatedAt,
                 archivedAt, archivedBy, deleteStatus, deleteRequestedBy, deleteRequestedAt, deleteReason,

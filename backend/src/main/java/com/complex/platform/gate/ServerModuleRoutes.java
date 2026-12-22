@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -42,6 +42,8 @@ final class ServerModuleRoutes {
                     Map.entry("/api/v1/access", "access"),
                     // 外壳取当前账号权限；关「权限与账号」模块不能锁死整台后台。
                     Map.entry("/api/v1/access/effective-permissions", NONE),
+                    // 第十八批 FJ 段第 852 条：外壳右上角本人改密。
+                    Map.entry("/api/v1/access/me/password", NONE),
                     Map.entry("/api/v1/access/users", NONE),
                     // 第十八批 BA 段第 323 条 323-R1：建号（同路径 POST）只有员工账号页调。
                     Map.entry("POST /api/v1/access/users", "access"),
@@ -51,6 +53,7 @@ final class ServerModuleRoutes {
                     Map.entry("/api/v1/access/users/{id}/permission-overrides", "access"),
                     // 第十八批 BX 段第 372 条 372-R5：划定外审数据时段只有员工账号页调。
                     Map.entry("/api/v1/access/users/{id}/audit-data-window", "access"),
+                    Map.entry("/api/v1/access/users/{id}/password-reset", "access"),
                     Map.entry("/api/v1/partner/orgs", "access"),
                     Map.entry("/api/v1/partner/subordinates", "vendor"),
                     Map.entry("/api/v1/amusement", "amusement"),

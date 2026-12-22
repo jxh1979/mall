@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -132,6 +132,15 @@ class DealerPortalJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT status FROM access_users WHERE id = ?", String.class, account.userId())).isEqualTo("active");
         actAsDealer(account.userId(), dealer.projectId());
         assertThat(portal.me().id()).isEqualTo(dealer.id());
+    }
+
+    // 第十八批 FJ 段第 852 条：手机号是员工的登录号，手工开的账号不能拿它当登录名。
+    @Test
+    void portalAccountCannotUseAPhoneAsLoginName() {
+        actAs(staff);
+        DealerRecord dealer = dealerService.createDealer(new DealerCreateRequest(key(), "手机号登录名", "USCC-" + suffix, "法人", "联系人", "13900000000"));
+        assertThatThrownBy(() -> portalAccounts.createPortalAccount(dealer.id(), new DealerPortalAccountRequest(key(), "139 0000-0852", "Portal#2026", "联系人")))
+                .isInstanceOf(ApiException.class).hasMessage("登录名不能填手机号");
     }
 
     @Test

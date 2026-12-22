@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.70
+# P0 OpenAPI Operation 验收矩阵 V1.71
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1502 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1505 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -38,6 +38,8 @@
 | access | `POST` | `/api/v1/access/temporary-grants/{id}/revoke` | `revokeTemporaryGrant` | 撤销临时授权 | `StatusChangeRequest` | `access.temporary_grant.revoke` | `staff-token` | `project` | web | 是 | `permission_template.revoked` | `temporary_grant.revoke_failed` |
 | access | `GET` | `/api/v1/access/users` | `listAccessUsers` | 查询权限用户 | `-` | `access.user.view` | `staff-token` | `project` | web | 否 | `access.user.viewed` | `not_applicable` |
 | access | `POST` | `/api/v1/access/users` | `createAccessUser` | 创建权限用户 | `AccessUserRequest` | `access.user.manage` | `staff-token` | `project` | web | 是 | `access.user.changed` | `access.user.changed_failed` |
+| access | `POST` | `/api/v1/access/me/password` | `changeOwnPassword` | 本人修改密码 | `AccountPasswordChangeRequest` | `authenticated` | `staff-token` | `self` | web, merchant_portal, merchant_app | 否 | `access.user.password_changed` | `access.user.password_change_failed` |
+| access | `POST` | `/api/v1/access/users/{user_id}/password-reset` | `resetAccessUserPassword` | 重置账号密码 | `AccountPasswordResetRequest` | `access.user.manage` | `staff-token` | `project` | web | 否 | `access.user.password_reset` | `access.user.password_reset_failed` |
 | access | `GET` | `/api/v1/access/audit-data-windows` | `listAuditDataWindows` | 查看外审数据时段 | `-` | `access.user.view` | `staff-token` | `project` | web | 否 | `access.audit_data_window.viewed` | `not_applicable` |
 | access | `PUT` | `/api/v1/access/users/{user_id}/audit-data-window` | `setAuditDataWindow` | 划定外审数据时段 | `AuditDataWindowRequest` | `access.user.manage` | `staff-token` | `project` | web | 是 | `access.audit_data_window.set` | `access.audit_data_window.set_failed` |
 | amusement | `GET` | `/api/v1/amusement/device-statuses` | `listAmusementDeviceStatuses` | 查询游乐设备状态 | `-` | `amusement.device_status.view` | `staff-token` | `project` | web | 否 | `amusement.device_status.viewed` | `amusement.device_status.viewed_failed` |
@@ -495,6 +497,7 @@
 | access | `GET` | `/api/v1/staff/profiles` | `listStaffProfiles` | 查询员工档案 | `-` | `staff.profile.view` | `staff-token` | `project` | web, mobile_admin | 否 | `staff.profile.viewed` | `not_applicable` |
 | staff | `GET` | `/api/v1/staff/profiles/mine` | `getMyStaffProfile` | 查看本人员工档案(员工手机) | `-` | `staff.profile.self` | `staff-token` | `self` | staff_private_phone, staff_work_phone | 否 | `not_applicable` | `not_applicable` |
 | access | `POST` | `/api/v1/staff/profiles/{id}/sales-position` | `setStaffSalesPosition` | 设置员工销售岗标识 | `StaffSalesPositionRequest` | `staff.profile.review` | `staff-token` | `project` | web, mobile_admin | 否 | `staff.profile.sales_position_changed` | `staff.profile.sales_position_change_failed` |
+| access | `POST` | `/api/v1/staff/profiles/{id}/phone` | `changeStaffPhone` | 更换员工手机号 | `StaffPhoneChangeRequest` | `staff.profile.review` | `staff-token` | `project` | web | 否 | `staff.profile.phone_changed` | `staff.profile.phone_change_failed` |
 | access | `POST` | `/api/v1/staff/profiles/{id}/archive` | `archiveStaffProfile` | 存档员工档案 | `object` | `staff.profile.submit` | `staff-token` | `project` | web | 否 | `staff.profile.archived` | `not_applicable` |
 | access | `POST` | `/api/v1/staff/profiles/{id}/unarchive` | `unarchiveStaffProfile` | 取消存档员工档案 | `-` | `staff.profile.submit` | `staff-token` | `project` | web | 否 | `staff.profile.unarchived` | `not_applicable` |
 | access | `POST` | `/api/v1/staff/profiles/{id}/delete-request` | `requestDeleteStaffProfile` | 申请删除员工档案 | `object` | `staff.profile.review` | `staff-token` | `project` | web | 否 | `staff.profile.delete_requested` | `not_applicable` |

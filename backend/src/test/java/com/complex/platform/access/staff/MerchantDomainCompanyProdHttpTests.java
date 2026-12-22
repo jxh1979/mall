@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -436,7 +436,7 @@ class MerchantDomainCompanyProdHttpTests {
     private ResultActions submit(String merchant, String project) throws Exception {
         RequestPostProcessor shop = web.staff("usr_" + merchant, "staff", project, merchant, "staff.profile.submit");
         return send(shop, post("/api/v1/staff/registrations"),
-                Map.of("idempotency_key", key("reg"), "project_id", project, "merchant_id", merchant, "name", "域公司口径新员工"));
+                Map.of("idempotency_key", key("reg"), "project_id", project, "merchant_id", merchant, "name", "域公司口径新员工", "phone", StaffTestActors.phone()));
     }
 
     private ResultActions review(RequestPostProcessor who, String registration) throws Exception {

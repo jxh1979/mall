@@ -1,4 +1,4 @@
-// 文件版本：V0.27
+// 文件版本：V0.28
 import React from "react";
 import { ConfigProvider, theme } from "antd";
 import zhCN from "antd/es/locale/zh_CN";
@@ -11,6 +11,7 @@ import { stripBase, withBase } from "../basePath";
 import { forgetWriteOperations } from "../shared/operationKey";
 import { ReplayedNotice } from "../shared/ReplayedNotice";
 import { ActionResultView } from "./components/ActionResultView";
+import { ChangePasswordButton } from "./components/ChangePasswordButton";
 import { MerchantUnreadBillsReminder } from "./components/MerchantUnreadBillsReminder";
 import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { PageWatermark } from "./components/PageWatermark";
@@ -978,6 +979,9 @@ export default function AdminApp() {
             >
               {themeMode === "dark" ? "☀" : "🌙"}
             </button>
+            {/* 第十八批 FJ 段第 852 条：最高权限凭 U 盘登录、没有密码，不出改密入口。 */}
+            {user.id === "usr_master_authority" ? null
+              : <ChangePasswordButton api={api} onChanged={() => { api.onSessionExpired?.(); setGlobalError("密码已修改，请用新密码重新登录"); }} />}
             <button type="button" data-testid="admin-logout" onClick={logout}>退出</button>
           </div>
         </header>

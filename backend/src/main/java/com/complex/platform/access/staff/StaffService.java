@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.39
+// 文件版本：V0.40
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -77,6 +77,8 @@ public class StaffService {
     private StaffHrRoutingService staffHrRouting;
     @org.springframework.beans.factory.annotation.Autowired
     private StaffRegistrationService registrations;
+    @org.springframework.beans.factory.annotation.Autowired
+    private StaffLoginNames loginNames;
     @org.springframework.beans.factory.annotation.Autowired
     private com.complex.platform.governance.PlatformRepository platformRepository;
     @org.springframework.beans.factory.annotation.Autowired
@@ -242,7 +244,8 @@ public class StaffService {
                                     profile.projectId(),
                                     profile.merchantId(),
                                     "active",
-                                    now
+                                    now,
+                                    loginNames.claim("usr_" + profile.id(), profile.phone()), "legacy", null, List.of(), null
                             ));
                             credentialProvisioner.provisionCredential(created.id(), initialPassword, "active", now);
                             // 既有缺口修复(2026-07-19):审批通过即为新员工分配"员工自助"角色 role_staff_self,
@@ -260,7 +263,7 @@ public class StaffService {
                                     created.id(), "approved", actor.id(), now, null);
                             StaffProfileRecord saved = repository.saveProfile(approved);
                             createNotice(saved.id(), "approval_result", "注册审批通过",
-                                    "您的员工注册已通过审批，已生成账号。", false, actorIdOrSystem(actor));
+                                    "您的员工注册已通过审批，已生成账号，请用您登记的手机号登录。", false, actorIdOrSystem(actor));
                             auditEventService.recordSuccess("staff.approved", "staff.profile.review",
                                     "staff_profile", saved.id(), null, request.idempotencyKey(),
                                     Map.of("user_id", created.id()));
@@ -1045,7 +1048,7 @@ public class StaffService {
         }
     }
 
-    private static String requireReason(String reason) {
+    static String requireReason(String reason) {
         String value = trimToNull(reason);
         if (value == null) throw ApiException.badRequest("VALIDATION_FAILED", "请填写改动缘由");
         return value;
@@ -1269,7 +1272,7 @@ public class StaffService {
     }
 
     /** 读取并校验 profile 在当前 scope 内（跨商户不可见即拒绝）。reach 由调用方按入口权限码在取锁、进入幂等之前算好（第十八批 E 段 19-R1，移植 M738）。 */
-    private StaffProfileRecord requireProfileInScope(String id, AuthorizationService.ProjectReach reach) {
+    StaffProfileRecord requireProfileInScope(String id, AuthorizationService.ProjectReach reach) {
         StaffProfileRecord profile = repository.findProfileById(id)
                 .orElseThrow(() -> ApiException.notFound("STAFF_NOT_FOUND", "员工档案不存在：" + id));
         ApiException violation = profileScopeViolation(profile, reach);

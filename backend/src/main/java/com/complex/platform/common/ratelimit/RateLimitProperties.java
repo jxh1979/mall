@@ -15,8 +15,8 @@ public class RateLimitProperties {
     /** 总开关：关闭后应用层限速全部放行（既有账号锁定等机制不受影响）。 */
     private boolean enabled = true;
 
-    /** 登录 / 刷新 / 手机登录——按来源 IP。 */
-    private Rule authIp = new Rule(30, Duration.ofMinutes(1));
+    /** 登录 / 手机登录——按来源 IP；员工与客人常走同一外网出口，防试密码靠账号锁定。 */
+    private Rule authIp = new Rule(30_000, Duration.ofMinutes(1));
 
     /** 支付类写端点——按来源 IP。 */
     private Rule paymentIp = new Rule(120, Duration.ofMinutes(1));

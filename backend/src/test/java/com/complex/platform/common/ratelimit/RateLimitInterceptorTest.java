@@ -1,6 +1,7 @@
 package com.complex.platform.common.ratelimit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.complex.platform.common.api.ApiException;
@@ -70,6 +71,29 @@ class RateLimitInterceptorTest {
         assertThat(tooMany.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
         assertThat(tooMany.code()).isEqualTo("RATE_LIMITED");
         assertThat(tooMany.retryAfterSeconds()).isNotNull();
+    }
+
+    // 第 864 条：员工与客人常走同一个外网出口，登录默认每分钟放行 30000 次（规矩 86）。
+    @Test
+    void defaultLoginLimitFitsSharedExit() {
+        RateLimitInterceptor interceptor = interceptor(new RateLimitProperties());
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        for (int i = 0; i < 30_000; i++) {
+            assertDoesNotThrow(() -> interceptor.preHandle(post(LOGIN, "1.1.1.1"), response, new Object()));
+        }
+        assertThrows(ApiException.class,
+                () -> interceptor.preHandle(post(LOGIN, "1.1.1.1"), response, new Object()));
+    }
+
+    // 第 864 条：续登录不限次，否则同一出口下当班的员工会被踢回登录页。
+    @Test
+    void refreshIsNeverLimited() {
+        RateLimitInterceptor interceptor = interceptor(propsWithAuthLimit(1));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        for (int i = 0; i < 10; i++) {
+            assertDoesNotThrow(() -> interceptor.preHandle(post("/api/v1/auth/refresh", "1.1.1.1"), response, new Object()));
+        }
     }
 
     @Test
