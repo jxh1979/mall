@@ -11,7 +11,7 @@ P2-E 覆盖机器人平台、视频平台、设备厂商、人脸/年龄核验�
 | 供应商适配器登记 | `GET/POST/PUT /api/v1/integration/provider-adapters` |
 | 适配器生产就绪标记 | `POST /api/v1/integration/provider-adapters/{id}/mark-production-ready` |
 | 模拟测试 | `POST /api/v1/integration/provider-adapters/{id}/test-mock` |
-| 开放平台发 token | `POST /api/open/auth/token` |
+| 开放平台鉴权 | 不发 token；每次请求带 `X-Open-App-Key`、`X-Open-Timestamp`、`X-Open-Nonce`、`X-Open-Signature` 逐次签名 |
 | 接收第三方 Webhook | `POST /api/open/d/{endpoint_key}/webhooks/{provider_code}/{event_type}` |
 | 第三方查询事件结果 | `GET /api/open/d/{endpoint_key}/events/{event_id}` |
 | 重试任务 | `/api/v1/integration/retry-tasks` |

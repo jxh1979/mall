@@ -1,8 +1,13 @@
 # 开放平台与安全鉴权开发设计文档
 
-> 版本：V0.x ｜ 最后更新：2026-06-20 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.x ｜ 最后更新：2026-12-22 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
+>
+> **现行鉴权口径（2026-12-22 更正，待开发清单第 796 条）**：开放平台不发令牌。`POST /api/open/auth/token` 已于 2026-06-22 从代码删除（提交 27ab6273a），OpenAPI 也没有这个端点，不得再补回。
+> - 第三方每次请求都逐次签名，带四个请求头：`X-Open-App-Key`（应用标识）、`X-Open-Timestamp`（毫秒时间戳）、`X-Open-Nonce`（随机数）、`X-Open-Signature`（签名）。签名规则见 §6.4。
+> - 正式路径只有四个：`GET /api/open/d/{endpoint_key}/events/{event_id}`、`GET /api/open/d/{endpoint_key}/parking/config`、`GET /api/open/d/{endpoint_key}/parking/payments`，以及第三方回调 `POST /api/open/d/{endpoint_key}/webhooks/{provider}/{event}`。
+> - 本文其余章节里的账号密码登录、短时效 Token、动态地址签发与过期都是早期设计，现行代码没有；与本段或 §6.4 不一致的，以本段、§6.4 和 OpenAPI 为准。连续失败锁定与人工解锁已废止（见 `foundation-systems-breakdown.md` §3.3.6），现行代码也没有。
 
 ## 1. 模块定位
 
@@ -22,12 +27,12 @@
 
 - 第三方系统可以通过标准 API、Webhook 和签名调用示例调用平台能力；完整多语言 SDK 包进入 P2。
 - 平台调用外部供应商 SDK/API 时，业务适配由第三方集成模块负责；本模块提供统一鉴权、动态路由、签名、nonce、防重放、Webhook 入口和调用审计能力。
-- 所有第三方调用必须经过账号、密码、Token、动态地址、签名、nonce、防重放校验。
+- 所有第三方调用必须经过应用凭证、可访问端点、时间窗、签名和 nonce 防重放校验。
 - 连续三次鉴权失败自动锁定开放应用，必须人工解锁。
 - 每一次鉴权、调用、失败、锁定、解锁、回调都必须写入事件中心。
 - 所有开放能力必须受多商户、门店、项目、接口权限和数据权限控制。
 
-> 双向开放口径（2026-06-10 收口）：开放平台是“安全门”和“统一入口”，不是每个供应商业务适配器。对外调用平台能力走本文 `/api/open/auth/...`、`/api/open/d/{endpoint_key}/{domain}/...` 与 Webhook 订阅；平台对内调用聚合支付、企业微信、人脸/年龄核验、机器人、视频、设备、票务渠道等供应商 SDK/API 时，适配器、字段映射、状态标准化、轮询和补偿以 `third-party-supplier-integration-kit-v0.1.md` 与 `third-party-integration-development-design.md` 为准。
+> 双向开放口径（2026-06-10 收口）：开放平台是“安全门”和“统一入口”，不是每个供应商业务适配器。对外调用平台能力走本文 `/api/open/d/{endpoint_key}/{domain}/...` 与 Webhook 订阅；平台对内调用聚合支付、企业微信、人脸/年龄核验、机器人、视频、设备、票务渠道等供应商 SDK/API 时，适配器、字段映射、状态标准化、轮询和补偿以 `third-party-supplier-integration-kit-v0.1.md` 与 `third-party-integration-development-design.md` 为准。
 
 ## 2. 业务边界
 
@@ -39,7 +44,7 @@
 | API 目录 | 维护可开放接口、版本、权限点、敏感级别 |
 | API 文档 | 生成第三方可阅读的接口说明、错误码、示例 |
 | 调用示例与 SDK | P0 输出 OpenAPI、curl、Java/JavaScript(Node.js) 签名调用示例；完整多语言 SDK 生成和发布进入 P2 |
-| 动态鉴权 | 账号密码、短期 Token、动态调用地址、签名、防重放 |
+| 动态鉴权 | 应用凭证、逐次签名、时间窗、防重放 |
 | Webhook | 事件订阅、回调签名、失败重试、幂等处理 |
 | 供应商回调统一入口 | 提供 `/api/open/d/{endpoint_key}/webhooks/{provider}/{event}`，供第三方集成模块承接供应商回推 |
 | 调用审计 | 记录调用方、接口、IP、耗时、结果、错误码 |
@@ -164,6 +169,8 @@
 | `dead` | 超过重试次数，进入死信 |
 
 ## 6. 动态鉴权流程
+
+> §6.1～§6.3 是早期「先换令牌、再调接口」的设计，未采用，保留作历史；现行做法见文首「现行鉴权口径」与 §6.4。
 
 ### 6.1 鉴权总流程
 
@@ -290,27 +297,29 @@ sequenceDiagram
 
 ### 6.4 签名规则
 
-建议签名原文：
+第三方调用平台接口（`X-Open-Signature`）的签名原文，字段之间用换行分隔、末尾不带换行：
 
 ```text
-METHOD
-PATH
-TIMESTAMP
-NONCE
-BODY_SHA256
+app_key=<X-Open-App-Key>
+nonce=<X-Open-Nonce>
+timestamp=<X-Open-Timestamp>
 ```
 
-签名算法：
+第三方回调平台（`X-Webhook-Signature`，同时带 `X-Open-Timestamp`、`X-Open-Nonce`）的签名原文：
 
 ```text
-HMAC-SHA256(signingText, appSecret)
+endpoint_key=<endpoint_key>
+event=<event>
+idempotency_key=<X-Idempotency-Key，没带时取请求体 idempotency_key>
+nonce=<X-Open-Nonce>
+payload_hash=<请求体按键名排序后的 JSON 的 SHA-256，十六进制>
+provider=<provider>
+timestamp=<X-Open-Timestamp>
 ```
 
-签名输出：
+签名算法为 HMAC-SHA256，输出十六进制；密钥是平台为该应用（回调为该端点）登记的签名密钥。
 
-```text
-hex 或 base64
-```
+校验不过时返回的 `detail_code`：时间戳超窗 `OPEN_TIMESTAMP_STALE`、签名不符 `OPEN_SIGNATURE_INVALID`、随机数重复 `OPEN_NONCE_REPLAYED`、应用停用 `OPEN_APP_DISABLED`，均为 401；应用无权访问该 `endpoint_key` 为 `OPEN_ENDPOINT_FORBIDDEN`，403。
 
 校验规则：
 
@@ -319,10 +328,9 @@ hex 或 base64
 | 规则 | 说明 |
 |---|---|
 | 时间窗口 | 请求时间与服务器时间差不得超过 300 秒 |
-| nonce 唯一 | 同一开放应用 nonce 不可重复；nonce 记录在服务端保留 **600 秒（TTL）** 后过期，为时间窗口 300 秒的 2 倍以容时钟偏移 |
-| body 摘要 | 请求体 SHA-256 必须和签名一致 |
-| 路径一致 | 签名路径必须和实际请求路径一致 |
-| 方法一致 | 签名方法必须和实际 HTTP Method 一致 |
+| nonce 唯一 | 同一开放应用 nonce 不可重复；nonce 记录在服务端保留 **600 秒（TTL）** 后过期，为时间窗口 300 秒的 2 倍以容时钟偏移（现行代码登记后不清理，用过的 nonce 不能再用，比 600 秒更严） |
+| body 摘要 | 只用于第三方回调：请求体摘要参与签名，请求体被改即拒绝 |
+| 路径 | 回调的 `endpoint_key`、`provider`、`event` 参与签名；查询类接口的路径不参与签名，由应用可访问的 `endpoint_key` 名单限定 |
 
 ### 6.5 连续三次失败锁定规则
 
@@ -714,7 +722,7 @@ com.complex
 
 ## 14. REST API 设计
 
-> 2026-06-11 执行口径：本章 `/api/admin/open-apps`、`/api/admin/api-resources`、`/api/admin/webhooks` 等接口为开放平台后台管理能力草案，不等同于 P0 正式后端路径。P0 可编码接口以 `docs/openapi/openapi-p0.yaml`、`docs/openapi/openapi-p0.json`、`p0-openapi-operation-acceptance-matrix-v0.1.md` 为准；第三方正式入口为 `/api/open/auth/token`、`/api/open/d/{endpoint_key}/webhooks/{provider}/{event}`、`/api/open/d/{endpoint_key}/events/{event_id}` 以及 `/api/v1/integration/provider-adapters/**`。开放应用凭证、Webhook 签名等必须写入 `x-auth-context`，不得写成员工权限码。
+> 2026-06-11 执行口径：本章 `/api/admin/open-apps`、`/api/admin/api-resources`、`/api/admin/webhooks` 等接口为开放平台后台管理能力草案，不等同于 P0 正式后端路径。P0 可编码接口以 `docs/openapi/openapi-p0.yaml`、`docs/openapi/openapi-p0.json`、`p0-openapi-operation-acceptance-matrix-v0.1.md` 为准；第三方正式入口为 `/api/open/d/{endpoint_key}/webhooks/{provider}/{event}`、`/api/open/d/{endpoint_key}/events/{event_id}`、`/api/open/d/{endpoint_key}/parking/config`、`/api/open/d/{endpoint_key}/parking/payments` 以及 `/api/v1/integration/provider-adapters/**`。开放应用凭证、Webhook 签名等必须写入 `x-auth-context`，不得写成员工权限码。
 
 ### 14.1 后台管理 API
 
@@ -825,12 +833,7 @@ GET /api/admin/open-apps/{id}/auth-failures
 
 > 修订说明（2026-06-07）：依据《统一口径基准》D3（devtech-1），对外鉴权路径前缀由 `/open-api/v1/...` 统一为 `/api/open/auth/...`，与 `java-backend §8.6` 一致；票务/酒吧不得另起鉴权端点，必须复用本端点。
 
-| Method | Path | 说明 |
-|---|---|---|
-| `POST` | `/api/open/auth/token` | 获取 Token 和动态地址 |
-| `POST` | `/api/open/auth/refresh` | 刷新 Token，P1 |
-| `POST` | `/api/open/auth/revoke` | 主动吊销 Token，P1 |
-| `GET` | `/api/open/auth/server-time` | 获取服务器时间 |
+> 2026-12-22 更正：现行没有取令牌、刷新、吊销、取服务器时间的端点，鉴权随每次请求的签名头完成，见文首「现行鉴权口径」与 §6.4。上一段修订说明只记当时的路径统一，不再生效。
 
 ### 14.4 动态网关 API
 
@@ -850,9 +853,8 @@ POST /api/open/d/7f9c.../verification/verify
 
 网关职责：
 
-- 校验动态地址。
-- 校验 Token。
-- 校验签名。
+- 校验 `endpoint_key` 是否在该应用可访问名单内。
+- 校验时间窗与签名。
 - 校验 nonce。
 - 校验限流。
 - 校验 API 权限。
@@ -1092,14 +1094,14 @@ P0 验收必须满足：
 
 1. 平台能创建开放应用。
 2. 平台能给开放应用分配 API 权限和数据范围。
-3. 第三方能通过账号密码获取短期 Token 和动态地址。
-4. 第三方能使用动态地址调用一个测试 API。
-5. 签名错误、nonce 重复、Token 过期、动态地址过期都能正确拒绝。
+3. 第三方能用应用凭证对每次请求逐次签名。
+4. 第三方能通过 `/api/open/d/{endpoint_key}/...` 调用一个测试 API。
+5. 签名错误、nonce 重复、时间戳超窗、无权访问的 `endpoint_key` 都能正确拒绝。
 6. 连续三次鉴权失败后开放应用自动锁定。
 7. 平台管理员能人工解锁。
 8. 所有鉴权、失败、锁定、解锁、调用都写入 `api_call_logs` 或相关审计表。
 9. 所有关键动作都写入 `audit_events`。
-10. OpenAPI 文档能展示鉴权接口和至少一个业务测试接口。
+10. OpenAPI 文档能展示开放接口及其签名头。
 11. Java/JavaScript(Node.js) 签名调用示例能完成鉴权和一次测试调用；完整 SDK 包不作为 P0 验收项。
 
 ## 21. 已确认执行口径
@@ -1137,3 +1139,4 @@ P0 验收必须满足：
 | 2026-06-18 D8 定稿 | 改 | §16.2 | `event_category` 由【待技术确认/是否落列】定稿为"`audit_events` 落独立数据库列"，值域对齐 operation-traceability §4.1 事件域，与 java-backend §14 同一裁定 | 技术已拍板，去除两可表述 |
 | 2026-06-18 D8 收口 | 注 | §9.1/§21 | SDK 首批语言口径（P0=Java+JavaScript(Node.js)、P1=Python/PHP、P2=完整 SDK）保持不变，确认为权威，java-backend §18 已对齐 | 两文件 SDK 语言一致 |
 | `文档goalP1(2026-06-20)` | 增 | §15/§15.1/§6.5/§17.1 | 补缺必填头（X-Signature/X-Nonce/X-Timestamp/X-App-Code）失败场景错误码 `MISSING_AUTH_HEADER`(400) 与缺字段沿用 `VALIDATION_FAILED`(400)；裁定两类均**不计入连续失败锁定计数**（格式不完整非可判定鉴权尝试，仅写失败记录+事件，高频由限流/熔断兜底）；§6.5 失败计数表、§17.1 测试用例同步补行 | 原错误码表只覆盖"头存在但校验失败"，缺头/缺字段无专门码且锁定计数口径未定。Grep 实证：现有码为大写下划线风格、后端通用校验码为 `VALIDATION_FAILED`，故缺字段复用、缺头新增 `MISSING_AUTH_HEADER` 不分裂命名空间 |
+| 2026-12-22 | 改 | 文首、§1、§2.1、§6、§6.4、§14、§14.3、§14.4、§20 | 「先换令牌再调用」改为现行逐次签名：删去 `/api/open/auth/token` 等端点，签名原文、算法、失败码按现行代码重写，早期设计段落标明未采用 | 端点已于 2026-06-22 从代码删除（提交 27ab6273a）；`OpenPlatformCrypto`、`IntegrationService.verifyOpenSignature`；待开发清单第 796 条 |

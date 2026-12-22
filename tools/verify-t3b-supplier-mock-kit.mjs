@@ -65,10 +65,10 @@ const helper = checkIncludes("tools/t3b-open-platform-signature-helper.mjs", [
 
 const authExample = readJson("docs/supplier-mock/t3b-open-auth-request.example.json");
 if (authExample) {
-  if (authExample.method !== "POST") failures.push("auth example method must be POST");
-  if (authExample.path !== "/api/open/auth/token") failures.push("auth example path must be /api/open/auth/token");
-  if (authExample.body?.app_key !== "p0-open-app") failures.push("auth example must use p0-open-app mock app key");
-  if (authExample.body?.signature !== "{{generated_hmac_sha256}}") failures.push("auth example must use generated signature placeholder");
+  if (authExample.method !== "GET") failures.push("auth example method must be GET");
+  if (authExample.path !== "/api/open/d/p0-default/events/evt-t3b-payment-paid") failures.push("auth example path mismatch");
+  if (authExample.headers?.["X-Open-App-Key"] !== "p0-open-app") failures.push("auth example must use p0-open-app mock app key");
+  if (authExample.headers?.["X-Open-Signature"] !== "{{generated_hmac_sha256}}") failures.push("auth example must use generated signature placeholder");
 }
 const webhookExample = readJson("docs/supplier-mock/t3b-webhook-envelope.example.json");
 if (webhookExample) {

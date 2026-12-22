@@ -1,6 +1,6 @@
 # 开发规则唯一载体归口
 
-规则版本：V0.05
+规则版本：V0.06
 
 本文是范围收口后的开发阅读入口。以下内容均从指定 authority SHA 逐字迁入；原文中的“修改前”“修改后”“作废”“待裁”等状态标签继续有效，迁入不改变其状态。
 
@@ -1073,7 +1073,7 @@ authority L39-L261：
     当前状态：
 
     - 已补齐 Java 包结构、PostgreSQL/Flyway 迁移分层、REST API、DTO/Service/Repository、事件留痕和部署要求。
-    - 已确认：后端构建默认 Maven，登录默认 JWT + Refresh Token，ORM 先用 Spring Data JPA 起步，事件中心 P0 同步写事件表、P1 再接 NATS。
+    - 已确认：后端构建默认 Maven，登录默认 JWT + Refresh Token，数据访问用 Spring JDBC 手写 SQL（原定 Spring Data JPA 起步，没有采用；2026-12-22 按现行代码更正），事件中心 P0 同步写事件表、P1 再接 NATS。
 
     ### 3.2 票务通票与权益域
 
@@ -1740,7 +1740,7 @@ authority L15-L45：
 
     | 范围 | 本套件允许 | 本套件禁止 |
     |---|---|---|
-    | 开放鉴权 | 生成 `/api/open/auth/token` 的 HMAC-SHA256 签名样例 | 在文档或代码中写入真实密钥 |
+    | 开放鉴权 | 生成开放接口逐次签名（`X-Open-*` 请求头）的 HMAC-SHA256 签名样例 | 在文档或代码中写入真实密钥 |
     | Webhook | 生成 `/api/open/d/{endpoint}/webhooks/{provider}/{event}` 的签名样例 | 伪造真实供应商生产回调成功 |
     | provider adapter | 使用 `/api/v1/integration/provider-adapters/{id}/test-mock` 做 mock 契约测试 | 标记真实供应商 production_ready |
     | SDK 示例 | 给 JavaScript/Node.js 签名辅助工具 | 生成真实厂商 SDK 或真实控制命令 |

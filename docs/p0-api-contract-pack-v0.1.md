@@ -1,4 +1,4 @@
-# P0 API Contract Pack V0.12
+# P0 API Contract Pack V0.13
 
 > **口径修订（2026-08-06 R10）：「人工放行」已废止**——ENUM「核销记录状态」条 明确「**系统不提供人工放行：核销要么成功、要么拒绝或失败，任何岗位、任何权限都不能以人工方式让一笔不满足规则的核销通过**」（DEC-CFG-2026-08-03-12 / DEC-R6-08）。本文原有的「人工放行」取值、端点、按钮、指标、权限点与复核类型**一律废止**，废止处就地标注「原含『人工放行』，已废止·见文首口径」；已实现的端点、权限点与状态取值待代码轮下线，期间不得新增调用、不得新写入。**注意**：合同或基础定义违规被卡住后「由更高级审核放行」的准入场景仍然存在，那是准入阻断的升级放行，与核销域无关，不得回读为「可以人工放行一笔核销」。
 
@@ -28,7 +28,7 @@
 | 项 | 规则 |
 |---|---|
 | 内部业务 API 版本 | `/api/v1/...` |
-| 开放平台鉴权 | `/api/open/auth/token` |
+| 开放平台鉴权 | 没有取令牌端点；每次请求带 `X-Open-App-Key`、`X-Open-Timestamp`、`X-Open-Nonce`、`X-Open-Signature` 逐次签名 |
 | 开放平台动态业务 API | `/api/open/d/{endpoint_key}/{domain}/...` |
 | 开放平台 Webhook | `/api/open/d/{endpoint_key}/webhooks/{provider}/{event}` |
 | OpenAPI 文档 | `/docs/openapi` 或 Springdoc 默认文档页，实际部署路径以 160 Runbook 为准 |
@@ -77,7 +77,7 @@
 | 后台 Web、员工端、商户端 | 员工/商户员工 JWT | 是 | 登录后按权限矩阵和数据范围校验 |
 | 客人端小程序/App/Web | 客人 token | 是 | 手机号/开放身份登录后访问购票、会员、订台和二维码 |
 | 工作手机、平板、一体机设备启动和配置 | 设备凭证 + 设备绑定 + 端能力开关 | 否 | 设备取短期凭证后，业务接口再叠加员工或设备上下文 |
-| 开放平台取 token | open app 凭证 + 签名 | 否 | `POST /api/open/auth/token` 不要求员工 JWT |
+| 开放平台调用 | open app 凭证 + 逐次签名 | 否 | 每次请求带 `X-Open-*` 四个签名头，不取 token，也不要求员工 JWT |
 | 入站 Webhook | 供应商签名 + nonce + 时间戳 | 否 | 按 9.1 Header 验签和防重放 |
 | 健康检查和版本 | 内网或运维白名单 | 否 | 不返回敏感配置和密钥 |
 
@@ -382,7 +382,6 @@
 
 | 方法 | 路径 | 用途 | 权限/事件 |
 |---|---|---|---|
-| `POST` | `/api/open/auth/token` | 开放平台获取令牌 | 开放应用凭证 |
 | `POST` | `/api/open/d/{endpoint_key}/webhooks/{provider}/{event}` | 第三方/供应商回调 | 签名 + nonce |
 | `GET` | `/api/open/d/{endpoint_key}/events/{event_id}` | 回调处理结果查询 | 开放应用权限 |
 | `GET/POST` | `/api/v1/integration/provider-adapters` | 供应商适配器查询/创建 | `GET=integration.provider_adapter.view`；`POST=integration.provider_adapter.create` |
@@ -521,7 +520,6 @@ P0 不要求在尚未进入编码的 operation 上一次性补满全部业务样
 
 | 示例类别 | 已覆盖 requestBody / response | 覆盖目的 |
 |---|---|---|
-| 开放平台鉴权 | `OpenAuthTokenRequest` | 第三方能按 app_key、timestamp、nonce、signature 生成最小取 token 请求 |
 | 第三方 Webhook | `Webhook`、`WebhookAccepted` | 供应商回调具备事件号、幂等键、原始摘要、平台接收回执样例 |
 | 客人购票 | `CustomerTicketOrderRequest` | App/小程序/Web 用于客人自助购票；售票型一体机通过票务侧 staff-token 路径由授权服务人员辅助到店购票 |
 | 核销类动作 | `Verification` | 票务核销、卡座入场、年龄核验、库存追踪扫码复用统一核销请求信封 |
@@ -552,3 +550,4 @@ P0 不要求在尚未进入编码的 operation 上一次性补满全部业务样
 | 2026-10-07 | V0.1 重复提交已完成标记 | 5.1 成功响应补记可选布尔字段 `replayed`：重复提交返回第一次处理结果时为 `true`，第一次执行、失败和查看类请求的响应不带；OpenAPI `SuccessResponse` 同步登记（M725-F03） |
 | 2026-11-11 | V0.11 请求示例对齐 | §13.1「客人订台」「酒吧点单」两行按现行 OpenAPI 示例改写：`CustomerBarReservationRequest` 已删 `contact_phone`，`BarOrderRequest` 已删 `service_user_ids`、`payment_mode`（第十八批 AF 段第 198 条 198-R5，服务端不读，契约只删、后端 DTO 分量保留） |
 | 2026-11-24 | V0.12 响应包络对齐 | 5.1～5.3 成功、分页、错误响应示例改为实际统一包络：顶层 success、code（成功为 OK）、message、request_id、server_time、data，错误另带 detail_code；删去旧写法 trace_id、meta 与嵌套 error 对象（第 450 条 450-R2，依第 232 条「OpenAPI 与代码一致」先例） |
+| 2026-12-22 | V0.13 开放平台鉴权对齐 | §3.1、§4.1A、§8.12、§13.1 删去已不存在的 `POST /api/open/auth/token` 与 `OpenAuthTokenRequest`，改写为每次请求带 `X-Open-*` 四个签名头逐次签名（端点已于 2026-06-22 从代码删除；待开发清单第 796 条） |
