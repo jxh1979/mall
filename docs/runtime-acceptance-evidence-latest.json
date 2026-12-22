@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-22T20:14:55.908Z",
+  "generated_at": "2026-12-22T20:54:59.398Z",
   "git": {
-    "head": "59314236f89e791a397bc7508dc8bd6bd5692834",
-    "head_short": "59314236f",
-    "branch": "feature/business-code-batch189-20261106",
+    "head": "8d0038594e4a2f79984b24c39b0df4e15d5513dc",
+    "head_short": "8d0038594",
+    "branch": "feature/business-code-batch185-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "5ab3e828e8f577f93952669ac6a62293d6cbb1f3f749bfc5a60dbed7f1ae0155",
-    "source_fingerprint_file_count": 4073,
+    "source_fingerprint": "ae634a3cb30bc165cff3ab52bd434ad4a5965a888277e0ec350b7b8c805c3cd5",
+    "source_fingerprint_file_count": 4075,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 847,
-    "tests": 8699,
+    "suites": 849,
+    "tests": 8708,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-22T20:12:45.056Z",
+    "latest_mtime": "2026-12-22T20:52:12.493Z",
     "passed": true
   },
   "web_unit_source": {
@@ -493,13 +493,13 @@
       {
         "path": "apps/web/dist/assets/main-CETtkstK.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-22T20:12:59.988Z"
+        "mtime": "2026-12-22T20:52:40.460Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-22T20:12:59.992Z"
+      "mtime": "2026-12-22T20:52:40.467Z"
     },
     "no_main_bundle_warning_expected": true
   },
@@ -544,8 +544,8 @@
   },
   "production_boundaries": {
     "production_evidence_complete": false,
-    "production_evidence_awaiting": 15,
-    "p0_production_evidence_awaiting": 13,
+    "production_evidence_awaiting": 13,
+    "p0_production_evidence_awaiting": 11,
     "nas_live_status": "passed",
     "can_claim_production_ready": false
   },
