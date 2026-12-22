@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -460,11 +460,15 @@ class MetricDetailConsistencyJdbcIntegrationTests {
     @Test
     void apBalanceSummaryEqualsPagedDetailSumOfPayableUnpaid() {
         BigDecimal baseline = repository.apOpenPayableDetail(DAY, 1, 0).summaryValue();
-        insertApItem("ap_mdc_1", 40000, DAY.minusDays(10));   // 逾期未清应付 → 进口径
-        insertApItem("ap_mdc_future", 9999, DAY.plusDays(5)); // 未到期 → 不进口径
+        insertApItem("ap_mdc_1", 40000, DAY.minusDays(10), null);   // 逾期未清应付 → 进口径
+        insertApItem("ap_mdc_future", 9999, DAY.plusDays(5), null); // 未到期 → 不进口径
+        // 第 862 条：采购退货改应付（原行＋冲正行＋重述行）只计重述行
+        insertApItem("ap_mdc_orig", 10000, DAY.minusDays(10), null);
+        insertApItem("ap_mdc_rev", -10000, DAY.minusDays(10), "ap_mdc_orig");
+        insertApItem("ap_mdc_res", 8000, DAY.minusDays(10), "ap_mdc_orig");
 
         MetricDetailRows after = repository.apOpenPayableDetail(DAY, 200, 0);
-        assertThat(after.summaryValue().subtract(baseline)).isEqualByComparingTo("40000");
+        assertThat(after.summaryValue().subtract(baseline)).isEqualByComparingTo("48000");
         assertThat(sumLong(collectAllPages((limit, offset) -> repository.apOpenPayableDetail(DAY, limit, offset)), "unpaidAmountCent"))
                 .isEqualByComparingTo(after.summaryValue());
     }
@@ -505,13 +509,14 @@ class MetricDetailConsistencyJdbcIntegrationTests {
         assertThat(tableCount).isEqualByComparingTo(count.summaryValue());
     }
 
-    private void insertApItem(String id, long unpaidCent, LocalDate dueDate) {
+    private void insertApItem(String id, long unpaidCent, LocalDate dueDate, String originId) {
         id = sid(id);
         jdbcTemplate.update("""
                 INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, amount_cent, paid_amount_cent,
-                        unpaid_amount_cent, currency, due_date, status, created_at, updated_at, merchant_id)
-                VALUES (:id, :id, 'payable', 'sup_mdc', :amount, 0, :amount, 'CNY', :due, 'open', now(), now(), NULL)
-                """, new MapSqlParameterSource().addValue("id", id).addValue("amount", unpaidCent).addValue("due", dueDate));
+                        unpaid_amount_cent, currency, due_date, status, created_at, updated_at, merchant_id, origin_item_id)
+                VALUES (:id, :id, 'payable', 'sup_mdc', :amount, 0, :amount, 'CNY', :due, 'open', now(), now(), NULL, :origin)
+                """, new MapSqlParameterSource().addValue("id", id).addValue("amount", unpaidCent).addValue("due", dueDate)
+                .addValue("origin", originId == null ? null : sid(originId)));
     }
 
     private void insertSettlementTxn(String id, long verifiedAmountCent, int verifiedCount) {

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -13,6 +13,7 @@ import com.complex.platform.customer.CustomerRedemptionCatalogItemRecord;
 import com.complex.platform.security.BrowserDeviceRegistry;
 import com.complex.platform.support.AppendOnlyTestBypass;
 import com.complex.platform.support.InternalPayDayFixtures;
+import com.complex.platform.support.LockedBackfillFixture;
 import com.complex.platform.support.PaymentConfirmationFixture;
 import com.complex.platform.voucher.VoucherService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -215,7 +216,7 @@ class AmusementVoucherInvoiceItemsJdbcTests {
      * 505-R1 ③（追-175；JDN-18～22；控制席判定第 8、12 点）：餐厅的积分兑换券与营销赠券各一张经核销接口核销（营业日 6 月 15 日）并付清，通票所含餐厅套餐券两张经
      * 回流导入（组合通票那张 7 月 1 日凌晨 1:30 核销，按出品店家营业日归 6 月 30 日；纯游乐通票那张 6 月 30 日下午核销）并付清，外部合作方的券也导入付清——
      * 6 月出四行内部价券结算：开票方都是餐厅收款公司、来源键 partner_voucher、开票项目未配置；购方分别是全国积分结算中心、空、娱乐平台公司、游乐公司；
-     * 外部合作方那张不出。修前 GROUPS_SQL 没有内部价券几支：生成条数断言即红。
+     * 外部合作方那张不出。修前 GROUPS_SQL 没有内部价券几支：生成条数断言即红。组合通票那张锁账补录过两次（2300、再 2100），仍归原组、按 2100 开（第 862 条）。
      */
     @Test
     void voucherSettlementsEnterInvoiceListByPayerAndBusinessDay() throws Exception {
@@ -264,6 +265,11 @@ class AmusementVoucherInvoiceItemsJdbcTests {
             } else {
                 assertThat(periods).containsExactly(JUNE);
             }
+            if (combo.equals(code)) {
+                jdbc.update("UPDATE ar_ap_items SET paid_amount_cent = amount_cent, unpaid_amount_cent = 0, status = 'settled' WHERE id = ?",
+                        LockedBackfillFixture.restate(jdbc, LockedBackfillFixture.restate(jdbc, item, 2_300), 2_100));
+                continue;
+            }
             pay(fin, item, jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE id = ?", Long.class, item));
         }
 
@@ -271,7 +277,7 @@ class AmusementVoucherInvoiceItemsJdbcTests {
         List<JsonNode> rows = where(items(fin, JUNE), "ledger_source", VOUCHER);
         assertThat(rows).extracting(r -> r.path("buyer_entity_id").asText(null) + "|" + r.path("amount_cent").asLong() + "|"
                 + r.path("period_start").asText()).containsExactlyInAnyOrder(center + "|2500|2026-06-01", "null|2500|2026-06-01",
-                platform + "|2000|2026-06-01", amusementCo + "|2000|2026-06-01");
+                platform + "|2100|2026-06-01", amusementCo + "|2000|2026-06-01");
         assertThat(rows).extracting(r -> r.path("subject_entity_id").asText() + "|" + r.path("source_key").asText() + "|"
                 + r.path("invoice_item_name").asText(null)).containsOnly(restaurantCo + "|" + VOUCHER + "|null");
     }

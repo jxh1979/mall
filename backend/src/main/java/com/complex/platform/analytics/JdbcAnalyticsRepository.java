@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.18
+// 文件版本：V0.19
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.contract.SpaceRentalDerivationSql;
@@ -3034,6 +3034,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                  WHERE direction = 'payable'
                    AND status <> 'closed'
                    AND unpaid_amount_cent > 0
+                   AND NOT EXISTS (SELECT 1 FROM ar_ap_items c WHERE c.origin_item_id = ar_ap_items.id)
                    AND due_date < :as_of
                    AND (:all_projects OR project_id IN (:project_ids))
                    AND (source_type <> 'staff_payroll' OR :all_payroll OR id IN (:payroll_ids))
@@ -3046,6 +3047,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                  WHERE direction = 'payable'
                    AND status <> 'closed'
                    AND unpaid_amount_cent > 0
+                   AND NOT EXISTS (SELECT 1 FROM ar_ap_items c WHERE c.origin_item_id = ar_ap_items.id)
                    AND due_date < :as_of
                    AND (:all_projects OR project_id IN (:project_ids))
                    AND (source_type <> 'staff_payroll' OR :all_payroll OR id IN (:payroll_ids))

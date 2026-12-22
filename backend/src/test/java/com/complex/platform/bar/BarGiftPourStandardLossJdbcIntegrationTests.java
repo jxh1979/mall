@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -40,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 第十八批 C 段第 17 条同根补修（真库）：BSM 第 1065 行 / ENUM 第 106 行「未配备采集设备的吧台，必须按标准出酒量配酒，也按该标准计算扣减
  * 与标准损耗，不得按零损耗记账」覆盖通票赠饮出品；第十八批裁决 4「标准损耗＝标准出酒量×本酒吧损耗率阈值」。
- * 酒吧员工在本吧核销终端按终端真实请求形状（蛇形键）核销通票赠饮；吧台＝赠饮实际扣库库存行（物料＋default 库位）所挂库房。
+ * 酒吧员工在本吧核销终端按终端真实请求形状（蛇形键）核销通票赠饮；吧台＝赠饮实际扣库库存行（物料＋商品库位）所挂库房。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -78,11 +78,11 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"idempotency_key\":\"gpour-loss-" + s + "\",\"value_pct\":10,\"min_pct\":5,\"max_pct\":20}"))
                 .andExpect(status().isOk());
-        // 赠饮扣 default 库位；该库存行挂在本酒吧的一号吧台（吧台库存）。第十八批 I 段第 76 条：按杯按容量扣，物料为 700 毫升瓶装、库存 5 瓶。
+        // 赠饮扣商品所挂库位（第 860 条）；该库存行挂在本酒吧的一号吧台（吧台库存）。第十八批 I 段第 76 条：按杯按容量扣，物料为 700 毫升瓶装、库存 5 瓶。
         jdbc.update("INSERT INTO warehouses (id, project_id, merchant_id, warehouse_type, name) VALUES (?, ?, ?, 'bar_counter', '一号吧台')", counter, project, bar);
         jdbc.update("INSERT INTO inventory_items (id, item_name, item_type, unit, status, spec_volume_ml, created_at, updated_at) VALUES (?, '威士忌', 'liquor', '瓶', 'active', 700, now(), now())", item);
         jdbc.update("INSERT INTO inventory_stock_balances (id, item_id, location_id, quantity, reserved_quantity, available_quantity, updated_at, merchant_id, warehouse_id)"
-                + " VALUES (?, ?, 'default', 5, 0, 5, now(), ?, ?)", "gpour_bal_" + s, item, bar, counter);
+                + " VALUES (?, ?, 'BAR-A-01', 5, 0, 5, now(), ?, ?)", "gpour_bal_" + s, item, bar, counter);
         Instant now = Instant.now();
         barRepository.saveTable(new BarTableRecord("gpour_table_" + s, bar, bar, "T-GPOUR-" + s, "吧台位", "bar_counter", 4, 0, 0L, "CNY", "active", now, now));
         // 按杯赠饮商品：标准出酒量 25ml、需扣库，内部结算价 42 元（目录生效条目＋商品挂引用）。
@@ -91,7 +91,7 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
                 INSERT INTO bar_products (id, bar_id, merchant_id, product_name, product_type, price_cent, currency,
                     inventory_item_id, stock_location_id, stock_deduction_required, status,
                     internal_settlement_price_cent, catalog_item_code, standard_pour_volume, pour_volume_unit, created_at, updated_at)
-                VALUES (?, ?, ?, '杯卖威士忌', 'spirit', 5000, 'CNY', ?, 'default', TRUE, 'active', ?, ?, 25, 'ml', now(), now())
+                VALUES (?, ?, ?, '杯卖威士忌', 'spirit', 5000, 'CNY', ?, 'BAR-A-01', TRUE, 'active', ?, ?, 25, 'ml', now(), now())
                 """, product, bar, bar, item, INTERNAL_PRICE_CENT, itemCode);
         jdbc.update("""
                 INSERT INTO internal_price_catalog (id, item_code, merchant_id, category, item_name,
@@ -197,7 +197,7 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
         String verificationId = verifyGift();
         String order = giftOrder(verificationId);
         assertThat(balance()).containsEntry("quantity", 4).containsEntry("available_quantity", 4).containsEntry("opened_volume_ml", 672);
-        assertThat(giftMovement(order)).containsEntry("movement_type", "gift_claim_consume").containsEntry("quantity", 1)
+        assertThat(giftMovement(order)).containsEntry("movement_type", "gift_claim_consume").containsEntry("source_location_id", "BAR-A-01").containsEntry("quantity", 1)
                 .containsEntry("volume_ml", 25).containsEntry("loss_volume_ml", 3);
 
         mockMvc.perform(post("/api/v1/ticketing/verifications/" + verificationId + "/reverse").with(platformStaff())
@@ -208,7 +208,7 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
         assertThat(jdbc.queryForMap("SELECT movement_type, source_location_id, target_location_id, quantity, volume_ml, loss_volume_ml"
                         + " FROM inventory_stock_movements WHERE business_type = 'bar_gift_redemption_reverse' AND business_id = ?", order))
                 .containsEntry("movement_type", "gift_claim_consume").containsEntry("source_location_id", null)
-                .containsEntry("target_location_id", "default").containsEntry("quantity", 0)
+                .containsEntry("target_location_id", "BAR-A-01").containsEntry("quantity", 0)
                 .containsEntry("volume_ml", 25).containsEntry("loss_volume_ml", null);
     }
 
@@ -232,17 +232,17 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
     }
 
     private Integer stock() {
-        return jdbc.queryForObject("SELECT available_quantity FROM inventory_stock_balances WHERE item_id = ? AND location_id = 'default'",
+        return jdbc.queryForObject("SELECT available_quantity FROM inventory_stock_balances WHERE item_id = ? AND location_id = 'BAR-A-01'",
                 Integer.class, item);
     }
 
     private Map<String, Object> balance() {
-        return jdbc.queryForMap("SELECT quantity, available_quantity, opened_volume_ml FROM inventory_stock_balances WHERE item_id = ? AND location_id = 'default'",
+        return jdbc.queryForMap("SELECT quantity, available_quantity, opened_volume_ml FROM inventory_stock_balances WHERE item_id = ? AND location_id = 'BAR-A-01'",
                 item);
     }
 
     private Map<String, Object> giftMovement(String order) {
-        return jdbc.queryForMap("SELECT movement_type, quantity, volume_ml, loss_volume_ml FROM inventory_stock_movements"
+        return jdbc.queryForMap("SELECT movement_type, source_location_id, quantity, volume_ml, loss_volume_ml FROM inventory_stock_movements"
                 + " WHERE business_type = 'bar_gift_redemption' AND business_id = ?", order);
     }
 

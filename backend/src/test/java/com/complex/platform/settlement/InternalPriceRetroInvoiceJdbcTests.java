@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.support.InternalPayDayFixtures;
+import com.complex.platform.support.LockedBackfillFixture;
 import com.complex.platform.support.PaymentConfirmationFixture;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -164,7 +165,30 @@ class InternalPriceRetroInvoiceJdbcTests {
                 "retro_adjustment|partner_voucher|1000|" + f.center + "|内部价券结算追溯调整（所属 " + month + "）");
     }
 
+    /**
+     * 第 862 条（BSM:1750「开票金额≤已收−已退−已开」）：锁账台账连补两次后，第二次的冲正行、重述行回指第一次的重述行，仍归原付款方、原营业月那一组——
+     * 积分兑换券 8000→9000→8500、碰碰车 3000→4000→3500，付清末条，两组应开 8500、3500。只上溯一级时第二次的两行归不到原组，断言即红。
+     */
+    @Test
+    void twiceRestatedPayablesStayInTheirOriginalGroup() throws Exception {
+        String entry = f.version(f.shop, "k8_" + s, "纪念品", 8000, JUNE.minusMonths(1).atDay(1), "active");
+        restateTwiceAndPay("arap_ipr_v_" + f.pointsVoucher(f.shop, "k8_" + s, entry, 8000, JUNE_10, true), 9000, 8500);
+        String line = f.amusement(f.park, f.version(f.park, "k9_" + s, "碰碰车", 3000, JUNE.minusMonths(1).atDay(1), "active"), 3000, JUNE_10);
+        String ride = "arap_ipr_ads_" + s;
+        f.payable(ride, f.park, "amusement_domain_settlement", ride, 3000, null);
+        jdbc.update("UPDATE amusement_domain_settlement_lines SET ar_ap_item_id = ? WHERE id = ?", ride, line);
+        restateTwiceAndPay(ride, 4000, 3500);
+
+        assertThat(groups("partner_voucher")).containsExactly(pvc(f.shop, f.center, JUNE.toString()) + "|8500");
+        assertThat(groups("amusement_domain_settlement")).singleElement().asString().endsWith("|3500");
+    }
+
     // ---------- 夹具 ----------
+
+    private void restateTwiceAndPay(String item, long first, long second) {
+        String current = LockedBackfillFixture.restate(jdbc, LockedBackfillFixture.restate(jdbc, item, first), second);
+        jdbc.update("UPDATE ar_ap_items SET paid_amount_cent = amount_cent, unpaid_amount_cent = 0, status = 'settled' WHERE id = ?", current);
+    }
 
     /**
      * 第十八批 DN 段第 617 条 617-R1 ④（BSM:1750「开票金额≤已收−已退−已开」；改-6）：先经真实登记付款付清该应付（POST /api/v1/finance/ar-ap-items/{id}/payments；

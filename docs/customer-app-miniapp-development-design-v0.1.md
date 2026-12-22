@@ -1,6 +1,6 @@
-# 客人购票 App/小程序开发设计 V0.13
+# 客人购票 App/小程序开发设计 V0.14
 
-> 版本：V0.13 ｜ 最后更新：2026-10-25 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.14 ｜ 最后更新：2026-12-22 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -145,7 +145,7 @@ flowchart TB
 | 积分兑换 | 可兑换礼物、兑换条件、兑换记录；兑换礼物必须扣减库存（第十三批，原「P1」废止） | app/miniapp |
 | 信息查询 | 营业时间、游乐项目、酒吧规则、场地说明、常见问题 | app/miniapp |
 
-> 实现现状（第十三批 C 段 C3-app-bar-account）：App 底部「酒吧」标签含 订台、我的订台、接受邀请、扫码点单；「我的」标签含 积分／签到、储值／会员、我的券包、我的存酒、投诉与反馈、学生认证、账户与条款、注销账号。页面在 `apps/customer-app/src/pages/`：BarReservationPage、MyReservationsPage、InvitationAcceptPage、BarScanOrderPage、PointsPage、VoucherWalletPage、WalletPage、SavedBottlesPage、ComplaintsPage、StudentCertificationPage、AccountPage、DeregisterPage；原「订卡邀请函」页（手填订台编号与邀请函码）撤销，由「我的订台」与「接受邀请」取代。深链 `table`→扫码点单（带桌台）、`invitation`→接受邀请（带码载荷）、`voucher-claim`→券包（带领取码，只预览）。未登录时桌台码深链与登录页「不登录，扫桌台码点单」直接进扫码点单（只有标题栏，返回回登录页）。
+> 实现现状（第十三批 C 段 C3-app-bar-account）：App 底部「酒吧」标签含 订台、我的订台、接受邀请、扫码点单；「我的」标签含 积分／签到、储值／会员、我的券包、我的存酒、投诉与反馈、学生认证、账户与条款、注销账号。页面在 `apps/customer-app/src/pages/`：BarReservationPage、MyReservationsPage、InvitationAcceptPage、BarScanOrderPage、PointsPage、VoucherWalletPage、WalletPage、SavedBottlesPage、ComplaintsPage、StudentCertificationPage、AccountPage、DeregisterPage；原「订卡邀请函」页（手填订台编号与邀请函码）撤销，由「我的订台」与「接受邀请」取代。深链 `table`→扫码点单（带桌台）、`invitation`→接受邀请（带码载荷）、`voucher-claim`→券包（带领取码，只预览）。页面开着时每收到一次深链就整页重建，链接与上次相同也一样，桌台、领取码等以收到的链接为准（`CustomerApp`，第十八批 FL 段第 866 条）。未登录时桌台码深链与登录页「不登录，扫桌台码点单」直接进扫码点单（只有标题栏，返回回登录页）。
 
 ---
 
@@ -427,3 +427,4 @@ flowchart TB
 | 2026-10-25 | 改 | §1.3 | V0.12 同版续记：第十三批 C 段复核修复四——停车缴费、投诉提交的按综合体终端开关改在服务端按停车记录所属项目、客人所选综合体判，不取客户端自报的 `X-Project-Id`；复核修复：满意度评分、缴费确认、按车牌查费同样按工单、缴费单、所查项目判 | PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」 |
 | 2026-10-25 | 改 | 版本、§1.3 | V0.13：第十三批 D 段——其余指向某一综合体的客人接口（票与订单、转赠、在线付款与储值付票、邀请函与定金、扫码点单、积分兑换、存酒、储值、券、奖励规则、游乐项目、停车消费抵免）一律在客人入口按业务对象在服务端所属综合体判按综合体终端开关，写操作先于幂等，不属单一综合体的不判 | PGM 第 736 行「可以按全局、综合体、商户、业务系统、模块、版本/设备、灰度开关」、第 744 行「前端隐藏只是辅助，后端接口必须独立校验」 |
 | 2026-12-22 | 改 | 文首 | 终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |
+| 2026-12-22 | 改 | 版本、§3 | V0.14：第十八批 FL 段第 866 条——官方 App 页面开着时每收到一次深链就整页重建，不沿用旧桌台或旧领取码 | 整仓审计；待开发清单第 866 条 |

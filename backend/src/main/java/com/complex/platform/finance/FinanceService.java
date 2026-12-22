@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.69
+// 文件版本：V0.70
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -1850,6 +1850,9 @@ public class FinanceService implements TerminationSettlementPort {
         if (payment && amountCent > item.unpaidAmountCent()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "支付金额超过未付金额");
         }
+        if (!payment && !refund) {
+            LockedBackfillCurrentItem.lock(ticketPointsJdbc, repository, item);   // 第 862 条：没有当前有效的一条即 409
+        }
         if (refund) {
             // 186-R2：只退应收（同退款路径 REFUND_REQUIRES_RECEIVABLE）；可退余额按所退的那笔原收款算，已退及待退都占额（同退款路径）。
             if (!"receivable".equals(item.direction())) {
@@ -1938,6 +1941,7 @@ public class FinanceService implements TerminationSettlementPort {
                     adjustment.adjustmentAmountCent(), adjustment.reason(), adjustment.paymentMethod(), DEFAULT_REFUND_DIRECTION), null);
         } else if (approve) {
             requireCurrentPurchasePayable(item);
+            item = LockedBackfillCurrentItem.lock(ticketPointsJdbc, repository, item);   // 第 862 条：以下「原行」＝当前有效的那条
             // P0-B（V344）红冲：审批通过不再改写原行，改为「原行不动 + 追加一条严格取反的冲正行
             // + 追加一条重述行（原额 + 补录额）」。三行相加恒等于补录后的应有金额（守恒），
             // 且原行的金额与其所属封账经营日永久留痕、事后可逐笔复核。

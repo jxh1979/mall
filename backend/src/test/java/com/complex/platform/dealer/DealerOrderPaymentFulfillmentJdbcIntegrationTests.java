@@ -1,8 +1,9 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.complex.platform.access.AccessActor;
@@ -976,6 +977,51 @@ class DealerOrderPaymentFulfillmentJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE event_name = 'dealer.order.deadline_cancelled' AND business_id = ?", Integer.class, draft.id())).isEqualTo(1);
     }
 
+    /** 第 860 条：同一商品分放两个库位，甲单预留 90、乙单预留 80，乙先出库后甲仍能凑两个库位发货，每个库位各记一条流水。 */
+    @Test
+    void reservationSplitAcrossTwoLocationsStillShipsWithOneMovementPerLocation() {
+        seedSecondLocation();
+        assertThat(orderRepository.reserveInWarehouse(itemA, centralWarehouse, 90)).isTrue();
+        assertThat(orderRepository.reserveInWarehouse(itemA, centralWarehouse, 80)).isTrue();
+        assertThat(orderRepository.reserveInWarehouse(itemA, centralWarehouse, 21)).as("两个库位合计只剩 20").isFalse();
+        assertThat(orderRepository.shipFromWarehouse(itemA, centralWarehouse, 80, "do_b_" + suffix, warehouse)).isTrue();
+        assertThat(orderRepository.shipFromWarehouse(itemA, centralWarehouse, 90, "do_a_" + suffix, warehouse)).as("甲单已付款，合计够就能发").isTrue();
+        assertThat(warehouseTotals()).containsEntry("quantity", 20L).containsEntry("reserved_quantity", 0L).containsEntry("available_quantity", 20L);
+        assertThat(jdbc.queryForList("SELECT source_location_id || ':' || quantity FROM inventory_stock_movements WHERE business_id = ?", String.class, "do_a_" + suffix))
+                .containsExactlyInAnyOrder(centralWarehouse + ":20", "loc_do_b_" + suffix + ":70");
+    }
+
+    /** 第 860 条：预留散在两个库位的订单取消后整单释放，不再有占着不放的预留。 */
+    @Test
+    void cancellingOrderReleasesReservationSplitAcrossTwoLocations() {
+        seedSecondLocation();
+        actAs(sales);
+        DealerOrderRecord draft = orders.createOrderDraft(dealerId, new DealerOrderDraftRequest(key(), creditContract,
+                List.of(new DealerOrderLineRequest(itemA, "箱", 90, null)), "甲单"));
+        orders.submitOrder(draft.id(), key());
+        actAs(reviewer);
+        orders.reviewOrder(draft.id(), new DealerOrderDecisionRequest(key(), "approve", "通过"));
+        assertThat(orderRepository.reserveInWarehouse(itemA, centralWarehouse, 80)).isTrue();
+        assertThat(orderRepository.shipFromWarehouse(itemA, centralWarehouse, 80, "do_b_" + suffix, warehouse)).isTrue();
+        actAs(sales);
+        orders.requestCancel(draft.id(), new DealerCancelRequest(key(), "客户取消"));
+        actAs(reviewer);
+        assertThat(orders.decideCancel(draft.id(), new DealerOrderDecisionRequest(key(), "approve", "同意取消")).status()).isEqualTo("cancelled");
+        assertThat(warehouseTotals()).containsEntry("quantity", 110L).containsEntry("reserved_quantity", 0L).containsEntry("available_quantity", 110L);
+    }
+
+    /** 第 860 条：预留释放不足时取消报错回滚，不能订单取消了预留还占着。 */
+    @Test
+    void cancelIsRejectedWhenReservationCannotBeFullyReleased() {
+        DealerOrderRecord order = approvedOrderForClosure();
+        jdbc.update("UPDATE inventory_stock_balances SET reserved_quantity = 2, available_quantity = 98 WHERE id = ?", "bal_do_" + suffix);
+        actAs(sales);
+        orders.requestCancel(order.id(), new DealerCancelRequest(key(), "客户取消"));
+        actAs(reviewer);
+        assertThatThrownBy(() -> orders.decideCancel(order.id(), new DealerOrderDecisionRequest(key(), "approve", "同意取消")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("DEALER_STOCK_INSUFFICIENT"));
+    }
+
     /** ENUM:179 取消审批与到账核验只能有一项先完成；取消审批生效后不得出库；取消审批人≠申请人。 */
     @Test
     void cancelApprovalAndPaymentVerificationAreMutuallyExclusiveAndNoShipmentAfterCancel() {
@@ -1064,6 +1110,19 @@ class DealerOrderPaymentFulfillmentJdbcIntegrationTests {
                     .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PAYMENT_METHOD_FORBIDDEN"));
         }
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM dealer_order_payments WHERE order_id = ?", Integer.class, draft.id())).isZero();
+    }
+
+    /** 第 876 条（PGM「同一次操作重复提交时，直接返回第一次的结果并提示已完成」）：提交已办成、只是回包断了，经销商按原编号重点得到待审核，不报状态错误。 */
+    @Test
+    void resubmittingOrderWithTheSameKeyReturnsTheFirstResult() {
+        actAs(sales);
+        DealerOrderRecord draft = orders.createOrderDraft(dealerId, new DealerOrderDraftRequest(key(), creditContract,
+                List.of(new DealerOrderLineRequest(itemA, "箱", 1, null)), "回包断了"));
+        String submitKey = key();
+        orders.submitOrder(draft.id(), submitKey);
+        assertThatCode(() -> assertThat(orders.submitOrder(draft.id(), submitKey).status()).isEqualTo("pending_review")).doesNotThrowAnyException();
+        assertThatThrownBy(() -> orders.submitOrder(draft.id(), key())).as("换了编号就是另一次提交")
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("DEALER_ORDER_STATUS_INVALID"));
     }
 
     /** BSM:1231 尾声：已出库订单尾款逾期 → 应收转逾期、暂停该经销商新增账期订单，仍允许全款订单；结清后解除；已发货订单不自动取消、不释放库存。 */
@@ -1689,6 +1748,17 @@ class DealerOrderPaymentFulfillmentJdbcIntegrationTests {
 
     private String effectiveCatalogId(String contractId) {
         return jdbc.queryForObject("SELECT id FROM dealer_price_catalogs WHERE dealer_contract_id = ? AND status = 'effective'", String.class, contractId);
+    }
+
+    /** 中心仓第二个库位，同一商品再放 90。 */
+    private void seedSecondLocation() {
+        jdbc.update("INSERT INTO inventory_stock_balances(id, item_id, location_id, quantity, reserved_quantity, available_quantity, updated_at, warehouse_id, project_id) VALUES (?, ?, ?, 90, 0, 90, now(), ?, 'project_main')",
+                "bal_do_" + suffix + "_b", itemA, "loc_do_b_" + suffix, centralWarehouse);
+    }
+
+    private Map<String, Object> warehouseTotals() {
+        return jdbc.queryForMap("SELECT SUM(quantity) AS quantity, SUM(reserved_quantity) AS reserved_quantity, SUM(available_quantity) AS available_quantity FROM inventory_stock_balances WHERE item_id = ? AND warehouse_id = ?",
+                itemA, centralWarehouse);
     }
 
     private int balance(String column) {

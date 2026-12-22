@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { DealerDeliveryPanel } from "./DealerDeliveryPanel";
 import { DealerPortalApi, DealerPortalApiError } from "./dealerPortalClient";
@@ -83,6 +83,10 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
   const [retReason, setRetReason] = React.useState("unopened_resalable");
   const [retLines, setRetLines] = React.useState("");
   const [cancelReason, setCancelReason] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  // 填的内容没变就是同一次操作：断网后重点沿用原编号，由后端去重；改了内容或办成后清空，才换编号。
+  const [opKey, setOpKey] = React.useState(key);
+  React.useEffect(() => setOpKey(key()), [contractId, inqItem, inqSpec, inqQty, orderLines, order?.id, payMethod, payAmount, payRef, retReason, retLines, cancelReason]);
 
   const signOut = React.useCallback((message?: string) => {
     setUser(null); setMe(null); setContracts([]); setOrders([]); setOrder(null);
@@ -117,6 +121,13 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
       }
       setError(e instanceof Error ? e.message : "操作失败");
     }
+  }
+
+  async function submit(fn: () => Promise<string>) {
+    if (busy) return;
+    setBusy(true);
+    await run(fn);
+    setBusy(false);
   }
 
   async function loadDealer() {
@@ -159,51 +170,51 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
   });
   const onLogout = () => run(async () => { await api.logout(); signOut(); });
 
-  const createInquiry = () => run(async () => {
+  const createInquiry = () => submit(async () => {
     if (!contractId) throw new Error("请先选择合同");
-    await api.post("/api/v1/dealer-portal/inquiries", { idempotencyKey: key(), dealerContractId: contractId, itemId: inqItem.trim(), spec: inqSpec.trim(), quantity: Number(inqQty) });
+    await api.post("/api/v1/dealer-portal/inquiries", { idempotencyKey: opKey, dealerContractId: contractId, itemId: inqItem.trim(), spec: inqSpec.trim(), quantity: Number(inqQty) });
     setInqItem(""); setInqSpec(""); setInqQty("");
     await loadDealer();
     return "询价已提交，报价审批通过后可订购";
   });
-  const createOrder = () => run(async () => {
+  const createOrder = () => submit(async () => {
     if (!contractId) throw new Error("请先选择合同");
     const lines = orderLines.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
       const [itemId, spec, qty, inquiryId] = l.split(",").map((s) => s.trim());
       return { itemId, spec: spec || "", quantity: Number(qty), inquiryId: inquiryId || undefined };
     });
     if (lines.length === 0) throw new Error("请填写订单明细");
-    const created = await api.post<Order>("/api/v1/dealer-portal/orders", { idempotencyKey: key(), dealerContractId: contractId, lines });
-    await api.post(`/api/v1/dealer-portal/orders/${encodeURIComponent(created.id)}/submit`, { idempotencyKey: key() });
+    const created = await api.post<Order>("/api/v1/dealer-portal/orders", { idempotencyKey: opKey, dealerContractId: contractId, lines });
+    await api.post(`/api/v1/dealer-portal/orders/${encodeURIComponent(created.id)}/submit`, { idempotencyKey: opKey });
     setOrderLines("");
     await loadDealer();
     return `订单 ${created.orderNo ?? ""} 已提交，平台审核通过后通知付款`;
   });
-  const registerPayment = () => run(async () => {
+  const registerPayment = () => submit(async () => {
     if (!order) throw new Error("请先选择订单");
     const cent = Math.round(Number(payAmount) * 100);
     if (!Number.isFinite(cent) || cent <= 0) throw new Error("付款金额须大于 0");
-    await api.post(`/api/v1/dealer-portal/orders/${encodeURIComponent(order.id)}/payments`, { idempotencyKey: key(), method: payMethod, amountCent: cent, referenceNo: payRef.trim() || undefined });
+    await api.post(`/api/v1/dealer-portal/orders/${encodeURIComponent(order.id)}/payments`, { idempotencyKey: opKey, method: payMethod, amountCent: cent, referenceNo: payRef.trim() || undefined });
     setPayAmount(""); setPayRef("");
     await selectOrder(order);
     return "付款已登记，等待财务核验到账";
   });
-  const requestReturn = () => run(async () => {
+  const requestReturn = () => submit(async () => {
     if (!order) throw new Error("请先选择订单");
     const lines = retLines.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
       const [itemId, spec, qty, sourceReceiptLineId] = l.split(",").map((s) => s.trim());
       return { itemId, spec: spec || "", quantity: Number(qty), ...(sourceReceiptLineId ? {sourceReceiptLineId} : {}) };
     });
     if (lines.length === 0) throw new Error("请填写退货明细");
-    await api.post(`/api/v1/dealer-portal/orders/${encodeURIComponent(order.id)}/returns`, { idempotencyKey: key(), reasonType: retReason, lines });
+    await api.post(`/api/v1/dealer-portal/orders/${encodeURIComponent(order.id)}/returns`, { idempotencyKey: opKey, reasonType: retReason, lines });
     setRetLines("");
     await selectOrder(order);
     return "退货申请已提交，等待平台审批";
   });
-  const requestCancel = () => run(async () => {
+  const requestCancel = () => submit(async () => {
     if (!order) throw new Error("请先选择订单");
     if (!cancelReason.trim()) throw new Error("请填写取消原因");
-    await api.post(`/api/v1/dealer-portal/orders/${encodeURIComponent(order.id)}/cancel-request`, { idempotencyKey: key(), reason: cancelReason.trim() });
+    await api.post(`/api/v1/dealer-portal/orders/${encodeURIComponent(order.id)}/cancel-request`, { idempotencyKey: opKey, reason: cancelReason.trim() });
     setCancelReason("");
     await selectOrder(order);
     await loadDealer();
@@ -274,7 +285,7 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
               <label>商品编号<input data-testid="inquiry-item" value={inqItem} onChange={(e) => setInqItem(e.target.value)} /></label>
               <label>规格<input data-testid="inquiry-spec" value={inqSpec} onChange={(e) => setInqSpec(e.target.value)} /></label>
               <label>数量<input data-testid="inquiry-qty" value={inqQty} onChange={(e) => setInqQty(e.target.value)} /></label>
-              <button type="button" data-testid="inquiry-submit" onClick={() => void createInquiry()}>提交询价</button>
+              <button type="button" data-testid="inquiry-submit" disabled={busy} onClick={() => void createInquiry()}>提交询价</button>
             </div>
             <table className="admin-table" data-testid="inquiry-table">
               <thead><tr><th>商品</th><th>规格</th><th>数量</th><th>状态</th><th>报价</th></tr></thead>
@@ -286,7 +297,7 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
             <h2>下单（已定合同价商品，或报价审批通过的询价单）</h2>
             <div className="admin-form-grid">
               <label>明细（每行：商品编号,规格,数量,询价单编号）<textarea data-testid="order-lines" rows={3} value={orderLines} onChange={(e) => setOrderLines(e.target.value)} /></label>
-              <button type="button" data-testid="order-submit" onClick={() => void createOrder()}>提交订单</button>
+              <button type="button" data-testid="order-submit" disabled={busy} onClick={() => void createOrder()}>提交订单</button>
             </div>
             <table className="admin-table" data-testid="order-table">
               <thead><tr><th>订单号</th><th>状态</th><th>原合计</th><th>退货后未付</th><th>已付</th><th>首付款门槛</th><th>首付款截止</th><th>尾款到期</th><th>操作</th></tr></thead>
@@ -306,7 +317,7 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
                 {CANCELLABLE.includes(order.status ?? "") ? (
                   <div className="admin-form-grid" data-testid="cancel-form">
                     <label>取消原因<input data-testid="cancel-reason" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} /></label>
-                    <button type="button" data-testid="cancel-submit" onClick={() => void requestCancel()}>申请取消</button>
+                    <button type="button" data-testid="cancel-submit" disabled={busy} onClick={() => void requestCancel()}>申请取消</button>
                     <span className="admin-muted-action">取消只是申请，由平台内部按既有审批办理后生效；取消审批与到账核验互斥。</span>
                   </div>
                 ) : null}
@@ -315,7 +326,7 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
                     <label>付款方式<select data-testid="pay-method" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}><option value="bank_transfer">对公转账</option><option value="platform_online">平台线上支付</option></select></label>
                     <label>金额（元）<input data-testid="pay-amount" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} /></label>
                     <label>流水号<input data-testid="pay-ref" value={payRef} onChange={(e) => setPayRef(e.target.value)} /></label>
-                    <button type="button" data-testid="pay-submit" onClick={() => void registerPayment()}>登记付款</button>
+                    <button type="button" data-testid="pay-submit" disabled={busy} onClick={() => void registerPayment()}>登记付款</button>
                     <span className="admin-muted-action">禁止现金和个人账户收款；到账以财务核验为准。</span>
                   </div>
                 ) : null}
@@ -336,7 +347,7 @@ export default function DealerPortalApp({ api: injected }: { api?: DealerPortalA
                       return line ? <button type="button" key={source.receiptLineId} onClick={() => setRetLines(previous => `${previous}${previous ? "\n" : ""}${line.itemId},${line.spec},${source.availableQuantity},${source.receiptLineId}`)}>{line.itemId} {line.spec}，批次 {source.batchId}，可退 {source.availableQuantity}</button> : null;
                     })}</div>
                     <label>退货明细（每行：商品编号,规格,数量,签收来源）<textarea data-testid="return-lines" rows={2} value={retLines} onChange={(e) => setRetLines(e.target.value)} /></label>
-                    <button type="button" data-testid="return-submit" onClick={() => void requestReturn()}>申请退货</button>
+                    <button type="button" data-testid="return-submit" disabled={busy} onClick={() => void requestReturn()}>申请退货</button>
                   </div>
                 ) : null}
                 <table className="admin-table" data-testid="return-table">

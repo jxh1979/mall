@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -166,12 +166,15 @@ final class VoucherRecoveryRows {
              ORDER BY item, origin
             """;
 
-    /** 原应付（含回指它的重述行）上的各笔付款。 */
+    /** 原应付（含逐级回指它的重述行）上的各笔付款。 */
     private static final String PAYMENTS = """
-            SELECT CASE WHEN a.id IN (:origins) THEN a.id ELSE a.origin_item_id END AS origin, p.id, p.amount_cent, p.payment_time
-              FROM ar_ap_items a
-              JOIN ar_ap_payments p ON p.ar_ap_item_id = a.id
-             WHERE a.id IN (:origins) OR a.origin_item_id IN (:origins)
+            WITH RECURSIVE line(id, origin) AS (
+                SELECT id, id FROM ar_ap_items WHERE id IN (:origins)
+                UNION ALL
+                SELECT a.id, line.origin FROM ar_ap_items a JOIN line ON a.origin_item_id = line.id WHERE a.id NOT IN (:origins))
+            SELECT line.origin, p.id, p.amount_cent, p.payment_time
+              FROM line
+              JOIN ar_ap_payments p ON p.ar_ap_item_id = line.id
              ORDER BY p.payment_time, p.id
             """;
 }

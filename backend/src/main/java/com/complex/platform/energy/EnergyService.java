@@ -1,6 +1,6 @@
 package com.complex.platform.energy;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
 import com.complex.platform.access.AuthorizationService;
@@ -227,7 +227,6 @@ public class EnergyService {
             for(var c:workflow.charges(p))if(c.merchantId().equals(first.merchantId())&&c.projectId().equals(first.projectId())&&c.settledAt()==null)byContract.computeIfAbsent(c.contractId(),x->new ArrayList<>()).add(c);
             for(var entries:byContract.values()) {
                 var c=entries.getFirst();
-                if(!workflow.validContract(c.contractId(),c.merchantId(),c.projectId(),p))throw invalid("合同已不满足当期实际代收条件");
                 long amount=0;for(var fee:entries){proof(fee.meterId(),fee.attachmentIds());amount=Math.addExact(amount,fee.amountCent());}
                 if(repository.energyFeeArExists(c.merchantId(),c.contractId(),p))throw invalid("同合同当期已出账，不能追加重复费用");
                 if(amount==0){workflow.markBilled(entries,null);continue;}

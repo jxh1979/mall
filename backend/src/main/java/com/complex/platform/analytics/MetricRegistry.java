@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.api.ApiException;
 import java.util.Collection;
@@ -516,7 +516,7 @@ public final class MetricRegistry {
                 "应付欠款余额",
                 TYPE_BALANCE,
                 "分",
-                "逾期未清应付余额=Σ未付金额（分）（应付方向、未关闭、未付金额>0、到期日早于截至日）。"
+                "逾期未清应付余额=Σ未付金额（分）（应付方向、未关闭、未付金额>0、到期日早于截至日；已有冲正或重述行的原行不计）。"
                         + "余额口径=区间末值：取结束日期（缺省=当前财务经营日）为截至日，起始日期不参与；"
                         + "与应收欠费余额(finance.ar_balance)同结构、方向取 payable。工资还须有工资查看权限，明细与合计均按相同可见范围计算。"
                         + "注意：明细按台账当前未付金额计，历史截至日仅影响到期日截止。",

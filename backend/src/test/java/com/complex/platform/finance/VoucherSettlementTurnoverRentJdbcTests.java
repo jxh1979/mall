@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.support.LockedBackfillFixture;
 import com.complex.platform.support.StaffRequestFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
@@ -320,7 +321,8 @@ class VoucherSettlementTurnoverRentJdbcTests {
         rule("vst_park_rule_" + s, "vst_park_contract_" + s, park);
         contract("vst_park_contract_" + s, park);
         String amusement = item("ads", "payable", park, "amusement_domain_settlement", 1_000);
-        String payAmusement = paid(amusement, "ads", 1_000, AUG);
+        // 第 862 条：原应付锁账后连补两次，付在第二次的重述行上（它回指第一次的重述行），照样找得到这笔付款
+        String payAmusement = paid(LockedBackfillFixture.restate(jdbc, LockedBackfillFixture.restate(jdbc, amusement, 1_200), 1_000), "ads", 1_000, AUG);
         String amusementRecovery = item("adr", "receivable", park, "amusement_domain_settlement", 1_000);
         jdbc.update("INSERT INTO amusement_domain_settlement_lines (id, verification_id, kind, amusement_project_id, project_id, provider_merchant_id,"
                 + " payer_entity_id, amount_cent, price_catalog_entry_id, business_at, business_date, ar_ap_item_id, posted_at)"

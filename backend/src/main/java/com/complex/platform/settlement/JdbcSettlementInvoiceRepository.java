@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import java.time.LocalDate;
 import java.util.List;
@@ -19,6 +19,10 @@ public class JdbcSettlementInvoiceRepository {
 
     /** 单头级条目(无分账行来源)在唯一键里的占位,与迁移 uq_sii_source_open 一致。 */
     static final String BILL_LEVEL_KEY = "__BILL__";
+
+    /** 290-R2、第 862 条：台账行 a 的应开额＝本行加逐级回指它的冲正、重述行金额（连补两次的第二次回指第一次的重述行）；演出结算调整后的原行为 0。 */
+    private static final String AR_AP_DUE = "(WITH RECURSIVE line(id, cent) AS (SELECT a.id, a.amount_cent UNION ALL"
+            + " SELECT r.id, r.amount_cent FROM ar_ap_items r JOIN line ON r.origin_item_id = line.id) SELECT SUM(cent) FROM line)";
 
     /** 占用「已开票额度」的状态:待开票/开票中/已开票。红冲/作废/失败不占额。 */
     private static final String OPEN_STATUSES = "('pending','issuing','issued')";
@@ -234,12 +238,10 @@ public class JdbcSettlementInvoiceRepository {
                 rs.getString("business_format"), rs.getString("beneficiary_entity_id"), rs.getLong("due_cent")));
     }
 
-    /** 290-R2：台账行应开额＝本行金额加回指它的冲正行（origin_item_id）金额；调整后的原行为 0。 */
+    /** 290-R2：台账行应开额（{@link #AR_AP_DUE}）。 */
     public long arApDueAmountCent(String arApItemId) {
-        Long v = jdbcTemplate.queryForObject("""
-                SELECT a.amount_cent + COALESCE((SELECT SUM(r.amount_cent) FROM ar_ap_items r WHERE r.origin_item_id = a.id), 0)
-                  FROM ar_ap_items a WHERE a.id = :id
-                """, new MapSqlParameterSource().addValue("id", arApItemId), Long.class);
+        Long v = jdbcTemplate.queryForObject("SELECT " + AR_AP_DUE + " FROM ar_ap_items a WHERE a.id = :id",
+                new MapSqlParameterSource().addValue("id", arApItemId), Long.class);
         return v == null ? 0L : v;
     }
 
@@ -268,7 +270,8 @@ public class JdbcSettlementInvoiceRepository {
                   JOIN media_performance_settlements st ON st.ar_ap_item_id = a.id
                   JOIN media_performance_shows s ON s.id = st.show_id
                  WHERE a.source_type = 'media_performance_settlement'
-                   AND a.amount_cent + COALESCE((SELECT SUM(r.amount_cent) FROM ar_ap_items r WHERE r.origin_item_id = a.id), 0)
+                   AND """ + " " + AR_AP_DUE + """
+
                        > (SELECT COALESCE(SUM(i.amount_cent), 0) FROM settlement_invoice_items i
                            WHERE i.ar_ap_item_id = a.id AND i.status IN """ + OPEN_STATUSES + """
                          )
@@ -584,8 +587,8 @@ public class JdbcSettlementInvoiceRepository {
                               r.exec_months, b.period_start, d.retro_deduct_cent, d.recovery_months
                     UNION ALL
                     SELECT NULL, MIN(s.income_type), NULL, MIN(s.subject_name),
-                           a.amount_cent + COALESCE((SELECT SUM(r.amount_cent) FROM ar_ap_items r WHERE r.origin_item_id = a.id), 0),
-                           SUM(s.amount_cent), 0, NULL, MIN(s.period_start), SUM(CASE WHEN s.status = 'issued' THEN s.amount_cent ELSE 0 END),
+                    """ + AR_AP_DUE + """
+                         , SUM(s.amount_cent), 0, NULL, MIN(s.period_start), SUM(CASE WHEN s.status = 'issued' THEN s.amount_cent ELSE 0 END),
                            0, NULL, 0, NULL, 'media_performance_settlement', NULL, NULL
                       FROM settlement_invoice_items s
                       JOIN ar_ap_items a ON a.id = s.ar_ap_item_id

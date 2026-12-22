@@ -1,5 +1,5 @@
-// 文件版本：V0.05
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.06
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import DealerPortalApp from "./DealerPortalApp";
@@ -115,6 +115,64 @@ describe("DealerPortalApp 独立经销商 Web 门户", () => {
     expect(api.postForm).toHaveBeenCalledWith("/api/v1/dealer-portal/orders/dord_1/delivery-evidence", expect.any(FormData));
     fireEvent.click(screen.getByRole("button", { name: "保存本次收货事实" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/dealer-portal/orders/dord_1/sign", expect.objectContaining({ buyerContact: "企业收货人", evidenceAttachmentIds: ["portal_actual_proof"], lines: [{ orderLineId: "line_1", acceptedQuantity: 3, rejectedQuantity: 0, damagedQuantity: 0, shortQuantity: 0 }] })));
+  });
+
+  // 第 876 条：网络慢时连点、断网后重点，都只能登记一笔付款、一张订单。
+  it("连点两下登记付款或提交订单只发一次，办理中提交按钮变灰", async () => {
+    const api = makeApi({ order: { id: "dord_1", orderNo: "DO-1", status: "pending_payment", totalAmountCent: 5000, paidAmountCent: 0 } });
+    await loginAs(api);
+    fireEvent.click(screen.getByTestId("order-select-dord_1"));
+    await waitFor(() => expect(screen.queryByTestId("payment-form")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("contract-select"), { target: { value: "dct_1" } });
+    fireEvent.change(screen.getByTestId("order-lines"), { target: { value: "item_a,箱,4," } });
+    fireEvent.change(screen.getByTestId("pay-amount"), { target: { value: "10000" } });
+    let answer: (value: unknown) => void = () => undefined;
+    for (const [button, path] of [["pay-submit", "/api/v1/dealer-portal/orders/dord_1/payments"], ["order-submit", "/api/v1/dealer-portal/orders"]] as const) {
+      await waitFor(() => expect(screen.getByTestId(button)).toBeEnabled());
+      api.post.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+      fireEvent.click(screen.getByTestId(button));
+      fireEvent.click(screen.getByTestId(button));
+      expect(api.post.mock.calls.filter(([url]) => url === path)).toHaveLength(1);
+      for (const id of ["inquiry-submit", "order-submit", "cancel-submit", "pay-submit"]) expect(screen.getByTestId(id)).toBeDisabled();
+      await act(async () => answer({ id: "dord_new", orderNo: "DO-NEW" }));
+    }
+  });
+
+  it("失败后原样重点沿用同一编号，成功后再登记或改了订单内容才换编号", async () => {
+    const api = makeApi({ order: { id: "dord_1", orderNo: "DO-1", status: "pending_payment", totalAmountCent: 5000, paidAmountCent: 0 } });
+    const keys = (suffix: string) => api.post.mock.calls.filter(([url]) => String(url).endsWith(suffix)).map(([, body]) => body.idempotencyKey);
+    const press = async (button: string) => {
+      await waitFor(() => expect(screen.getByTestId(button)).toBeEnabled());
+      fireEvent.click(screen.getByTestId(button));
+    };
+    await loginAs(api);
+    fireEvent.click(screen.getByTestId("order-select-dord_1"));
+    await waitFor(() => expect(screen.queryByTestId("payment-form")).not.toBeNull());
+
+    api.post.mockRejectedValueOnce(new Error("网络断开"));
+    for (const times of [1, 2, 3]) {
+      if (times !== 2) fireEvent.change(screen.getByTestId("pay-amount"), { target: { value: "20" } });
+      await press("pay-submit");
+      await waitFor(() => expect(keys("/payments")).toHaveLength(times));
+      await screen.findByText(times === 1 ? "网络断开" : "付款已登记，等待财务核验到账");
+    }
+    const [first, retry, another] = keys("/payments");
+    expect(retry).toBe(first);
+    expect(another).not.toBe(first);
+
+    // 建单成功、提交失败后原样重点：建单仍是原编号，不会多出一张订单；改了明细就是另一张订单。
+    fireEvent.change(screen.getByTestId("contract-select"), { target: { value: "dct_1" } });
+    fireEvent.change(screen.getByTestId("order-lines"), { target: { value: "item_a,箱,4," } });
+    for (const times of [1, 2, 3]) {
+      api.post.mockResolvedValueOnce({ id: "dord_new", orderNo: "DO-NEW" }).mockRejectedValueOnce(new Error("网络断开"));
+      if (times === 3) fireEvent.change(screen.getByTestId("order-lines"), { target: { value: "item_a,箱,5," } });
+      await press("order-submit");
+      await waitFor(() => expect(keys("/orders/dord_new/submit")).toHaveLength(times));
+      await screen.findByText("网络断开");
+    }
+    const [created, resubmitted, changed] = keys("/dealer-portal/orders");
+    expect(resubmitted).toBe(created);
+    expect(changed).not.toBe(created);
   });
 
   it("四类资料审核前不能进入门户，也不开放自助提交入口", async () => {

@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -296,12 +296,12 @@ public class DealerOrderService {
     DealerOrderRecord submitOrder(String orderId, String idempotencyKey, String permission) {
         try {
             DealerOrderRecord order = requireOrder(orderId, permission);
-            requireStatus(order, "draft", "rejected");
             DealerRecord dealer = requireActiveDealer(order.dealerId(), permission);
-            if (order.creditTerm() && dealer.creditSuspended()) {
-                throw ApiException.conflict("DEALER_CREDIT_SUSPENDED", "该经销商有逾期货款未结清，暂停新增账期订单（全款到账后发货的订单仍可提交）");
-            }
             return idempotency.execute("dealerOrderSubmit:" + orderId, idempotencyKey, Map.of("id", orderId), () -> {
+                requireStatus(order, "draft", "rejected");
+                if (order.creditTerm() && dealer.creditSuspended()) {
+                    throw ApiException.conflict("DEALER_CREDIT_SUSPENDED", "该经销商有逾期货款未结清，暂停新增账期订单（全款到账后发货的订单仍可提交）");
+                }
                 DealerOrderRecord saved = withStatus(order, "pending_review");
                 orders.saveOrder(saved);
                 audit.recordSuccess("dealer.order.submitted", permission, "dealer_order", orderId, null, idempotencyKey, meta("from", order.status()));
@@ -720,7 +720,9 @@ public class DealerOrderService {
         paymentIds.forEach(orders::lockPayment);
         Instant now = Instant.now();
         for (DealerOrderLineRecord line : orders.listLines(order.id())) {
-            orders.releaseInWarehouse(line.itemId(), order.centralWarehouseId(), line.quantity());
+            if (!orders.releaseInWarehouse(line.itemId(), order.centralWarehouseId(), line.quantity())) {
+                throw ApiException.conflict("DEALER_STOCK_INSUFFICIENT", "中心仓预留不足，无法释放：" + line.itemId());
+            }
         }
         boolean refunds = false;
         for (DealerOrderPaymentRecord payment : payments) {
