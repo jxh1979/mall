@@ -1,8 +1,9 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import React from "react";
 import { ReceiptDestination } from "./ReceiptLocation";
 import { InventoryQuarantinePanel } from "./InventoryQuarantinePanel";
 import { InventoryWarehousePanel } from "./InventoryWarehousePanel";
+import { InventoryDispatchIssuePanel } from "./InventoryDispatchIssuePanel";
 import { InventoryDamageReportModal } from "./InventoryDamageReportModal";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -669,6 +670,7 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
       <InventoryQuarantinePanel api={api} canRead={canReadQuarantine} canManage={canManageQuarantine} onChanged={error ? undefined : reload} />
       {canManageWarehouse ? <InventoryWarehousePanel api={api} setActionResult={setActionResult} /> : null}
+      <InventoryDispatchIssuePanel api={api} user={user} effectivePermissions={effectivePermissions} reportViewedObjects={reportViewedObjects} />
       <AdminDataState loading={loading} error={error} onRetry={reload}>
         {kpiFocus ? (
           <>

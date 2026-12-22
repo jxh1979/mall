@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.59
+# P0 OpenAPI Operation 验收矩阵 V1.60
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1486 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1492 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -260,6 +260,10 @@
 | inventory | `GET` | `/api/v1/inventory/stock-movements` | `listStockMovements` | 查询库存流水 | `-` | `inventory.stock.view` | `staff-token` | `project-warehouse` | web, staff_work_phone | 否 | `inventory.stock_movement.viewed` | `inventory.stock_movement.view_failed` |
 | inventory | `POST` | `/api/v1/inventory/stock-movements` | `createStockMovement` | 库存移动或扣减 | `StockMovementRequest` | `inventory.stock.move` | `staff-token` | `project-warehouse` | web, staff_work_phone | 是 | `inventory.outbound_verified` | `inventory.stock_movement_failed` |
 | inventory | `POST` | `/api/v1/inventory/stock-movements/transfer` | `transferStockMovement` | 调拨库存流水 | `StockMovementRequest` | `inventory.stock.move` | `staff-token` | `project` | web | 是 | `inventory.stock_transfer.created` | `inventory.stock_transfer.created_failed` |
+| inventory | `GET` | `/api/v1/inventory/dispatch-issues` | `listDispatchIssues` | 可登记给派驻人员的普通出库清单 | `-` | `inventory.stock.move` | `staff-token` | `merchant` | web | 否 | `inventory.dispatch_issue.listed` | `inventory.dispatch_issue.list_failed` |
+| inventory | `POST` | `/api/v1/inventory/dispatch-issues` | `assignDispatchIssue` | 登记一笔普通出库领给了哪名派驻人员 | `object` | `inventory.stock.move` | `staff-token` | `merchant` | web | 是 | `inventory.dispatch_issue.assigned` | `inventory.dispatch_issue.assign_failed` |
+| inventory | `GET` | `/api/v1/inventory/dispatch-issues/staff-options` | `listDispatchIssueStaffOptions` | 领用登记时可选的派驻人员 | `-` | `inventory.stock.move` | `staff-token` | `merchant` | web | 否 | `inventory.dispatch_issue.staff_options_viewed` | `inventory.dispatch_issue.staff_options_view_failed` |
+| inventory | `POST` | `/api/v1/inventory/dispatch-issues/{id}/void` | `voidDispatchIssue` | 作废一笔派驻人员领用登记（理由必填） | `object` | `inventory.stock.move` | `staff-token` | `merchant` | web | 是 | `inventory.dispatch_issue.voided` | `inventory.dispatch_issue.void_failed` |
 | inventory | `GET` | `/api/v1/inventory/supply-entities` | `listSupplyEntities` | 供货主体列表 | `-` | `inventory.supply_entity.view` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
 | inventory | `POST` | `/api/v1/inventory/supply-entities` | `createSupplyEntity` | 新建供货主体 | `object` | `inventory.supply_entity.manage` | `staff-token` | `platform` | web | 是 | `inventory.supply_entity_changed` | `inventory.supply_entity_change_failed` |
 | inventory | `GET` | `/api/v1/inventory/transfer-orders` | `listTransferOrders` | 跨主体调拨与借调单列表 | `-` | `inventory.transfer_order.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
@@ -734,6 +738,8 @@
 | finance | `POST` | `/api/v1/finance/merchant-expenses` | `createMerchantExpenseEntry` | 手工录入商户费用（人工/摊销/其他，理由必填） | `MerchantExpenseEntryRequest` | `finance.merchant_expense.manage` | `staff-token` | `merchant` | web | 是 | `merchant_expense.manual_created` | `merchant_expense.manual_create_failed` |
 | finance | `GET` | `/api/v1/finance/merchant-expenses/summary` | `summarizeMerchantExpenses` | 商户费用期间汇总（按商户+月份分类型合计，分红引擎费用侧取数点） | `-` | `finance.merchant_expense.view` | `staff-token` | `merchant` | web | 否 | `merchant_expense.summary_viewed` | `merchant_expense.summary_view_failed` |
 | finance | `GET` | `/api/v1/finance/merchant-expenses/period-locks` | `listMerchantExpensePeriodLocks` | 查询某月已关账（分红核算完成、费用台账冻结）的商户清单（前端据此禁用费用录入/冲销） | `-` | `finance.merchant_expense.view` | `staff-token` | `merchant` | web | 否 | `merchant_expense.period_locks_viewed` | `merchant_expense.period_locks_view_failed` |
+| finance | `GET` | `/api/v1/finance/merchant-expenses/dispatch-costs` | `listMerchantExpenseDispatchCosts` | 派驻人员非报酬费用逐人统计（酒吧承担） | `-` | `finance.merchant_expense.view` | `staff-token` | `merchant` | web | 否 | `merchant_expense.dispatch_costs_viewed` | `merchant_expense.dispatch_costs_view_failed` |
+| finance | `GET` | `/api/v1/finance/merchant-expenses/dispatch-options` | `listMerchantExpenseDispatchOptions` | 录入「其他」费用时可选的派驻人员 | `-` | `finance.merchant_expense.manage` | `staff-token` | `merchant` | web | 否 | `merchant_expense.dispatch_options_viewed` | `merchant_expense.dispatch_options_view_failed` |
 | finance | `POST` | `/api/v1/finance/merchant-expenses/{id}/reverse` | `reverseMerchantExpenseEntry` | 红字冲销费用台账行（负金额新行，不改历史行，理由必填） | `MerchantExpenseReversalRequest` | `finance.merchant_expense.manage` | `staff-token` | `merchant` | web | 是 | `merchant_expense.reversed` | `merchant_expense.reverse_failed` |
 | finance | `POST` | `/api/v1/finance/merchant-expenses/sync-auto` | `syncMerchantExpenseAuto` | 自动挂接能耗费/物业费/租金账单到费用台账（按期幂等可重跑） | `MerchantExpenseSyncRequest` | `finance.merchant_expense.manage` | `staff-token` | `platform` | web | 是 | `merchant_expense.auto_synced` | `merchant_expense.auto_sync_failed` |
 | finance | `GET` | `/api/v1/finance/refund-authority/limits` | `listRefundAuthorityLimits` | 查询退款自助额度配置 | `-` | `refund.authority.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |

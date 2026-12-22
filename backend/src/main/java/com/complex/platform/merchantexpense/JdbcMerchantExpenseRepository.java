@@ -1,6 +1,6 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -25,7 +25,8 @@ import org.springframework.stereotype.Repository;
 class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
 
     private static final String COLS =
-            "id, merchant_id, period, expense_type, amount_cent, source, source_ref, note, operator_user_id, created_at";
+            "id, merchant_id, period, expense_type, amount_cent, source, source_ref, note, operator_user_id, created_at,"
+                    + " dispatch_record_id, dispatch_cost_kind";
 
     // 分红期间关账锁：某商户某月被非 preview 且 approved/paid 正式单按 [period_start,period_end] 覆盖即关账。
     // 自动挂接对已关账 (商户,月份) 跳过 → 相关子查询 NOT EXISTS（商户列表达式随上游别名注入 :lock_merchant_expr）。
@@ -130,11 +131,11 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
         int inserted = jdbcTemplate.update("""
                 INSERT INTO merchant_expense_entries (
                     id, merchant_id, period, expense_type, amount_cent, source, source_ref,
-                    note, operator_user_id, created_at
+                    note, operator_user_id, created_at, dispatch_record_id, dispatch_cost_kind
                 )
                 VALUES (
                     :id, :merchant_id, :period, :expense_type, :amount_cent, :source, :source_ref,
-                    :note, :operator_user_id, :created_at
+                    :note, :operator_user_id, :created_at, :dispatch_record_id, :dispatch_cost_kind
                 )
                 ON CONFLICT (id) DO NOTHING
                 """, new MapSqlParameterSource()
@@ -147,8 +148,16 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                 .addValue("source_ref", entry.sourceRef(), Types.VARCHAR)
                 .addValue("note", entry.note(), Types.VARCHAR)
                 .addValue("operator_user_id", entry.operatorUserId(), Types.VARCHAR)
-                .addValue("created_at", timestampWithTimeZone(entry.createdAt())));
+                .addValue("created_at", timestampWithTimeZone(entry.createdAt()))
+                .addValue("dispatch_record_id", entry.dispatchRecordId(), Types.VARCHAR)
+                .addValue("dispatch_cost_kind", entry.dispatchCostKind(), Types.VARCHAR));
         return inserted > 0;
+    }
+
+    @Override
+    public Optional<String> dispatchMerchantId(String dispatchRecordId) {
+        return jdbcTemplate.queryForList("SELECT merchant_id FROM staff_dispatch_records WHERE id = :id",
+                new MapSqlParameterSource("id", dispatchRecordId), String.class).stream().findFirst();
     }
 
     @Override
@@ -520,6 +529,8 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                 rs.getString("source_ref"),
                 rs.getString("note"),
                 rs.getString("operator_user_id"),
-                nullableInstant(rs, "created_at"));
+                nullableInstant(rs, "created_at"),
+                rs.getString("dispatch_record_id"),
+                rs.getString("dispatch_cost_kind"));
     }
 }

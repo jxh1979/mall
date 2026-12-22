@@ -56,7 +56,7 @@ scope 类型（与盘点 CSV 的 `scope_type` 对齐）：
 
 <!-- DATA_ISOLATION_SPEC_AUTO_START -->
 ### 3A. 自动迁移隔离基线（由 `npm run docs:data-isolation-spec` 生成）
-> 事实源：`backend/src/main/resources/db/migration`。当前解析到最新迁移 **V875**，发现 **301** 张含 scope 字段的表。不要手工修改本区块；新增迁移后运行 `npm run docs:data-isolation-spec`，提交前运行 `npm run verify:data-isolation-spec`。
+> 事实源：`backend/src/main/resources/db/migration`。当前解析到最新迁移 **V922**，发现 **302** 张含 scope 字段的表。不要手工修改本区块；新增迁移后运行 `npm run docs:data-isolation-spec`，提交前运行 `npm run verify:data-isolation-spec`。
 | 表 | scope 字段 | scope 类型 | 首次出现迁移 | 证据文件 |
 |---|---|---|---|---|
 | `access_grant_requests` | `merchant_id` + `project_id` | direct | V170 | `V170__access_grant_requests.sql` |
@@ -306,6 +306,7 @@ scope 类型（与盘点 CSV 的 `scope_type` 对齐）：
 | `staff_business_handovers` | `merchant_id` + `project_id` | direct | V465 | `V465__staff_effective_status_and_business_handover.sql` |
 | `staff_commission_ledger` | `project_id` | direct | V214 | `V214__tenant_scope_staff_service_tables.sql` |
 | `staff_dispatch_records` | `merchant_id` + `project_id` | direct | V445 | `V445__staff_dispatch_commission_settlement.sql` |
+| `staff_dispatch_stock_costs` | `merchant_id` | direct | V922 | `V922__staff_dispatch_stock_costs.sql` |
 | `staff_leave_requests` | `project_id` | direct | V214 | `V214__tenant_scope_staff_service_tables.sql` |
 | `staff_level_assignments` | `merchant_id` + `organization_id` | direct | V055 | `V055__access_staff_levels_and_salary.sql` |
 | `staff_payroll_adjustments` | `project_id` | direct | V214 | `V214__tenant_scope_staff_service_tables.sql` |

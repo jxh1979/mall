@@ -33,6 +33,7 @@ function makeApi(): AdminApi {
       // 关账锁清单：该月 merchant-1 已关账。必须在 /merchant-expenses 通配之前判定（子路径）。
       if (url.includes("/merchant-expenses/period-locks")) return Promise.resolve(envelope(["merchant-1"]));
       if (url.includes("/merchant-expenses/summary")) return Promise.resolve(envelope([]));
+      if (url.includes("/merchant-expenses/dispatch-costs")) return Promise.resolve(envelope([]));
       if (url.includes("/merchant-expenses")) {
         return Promise.resolve(envelope({ items: ENTRIES, page: 1, page_size: 20, total: ENTRIES.length }));
       }
@@ -79,6 +80,7 @@ describe("FinanceMerchantExpensePage 分红期间关账锁", () => {
     // 关账行的冲销按钮被撤下（后端 requirePeriodOpen 是硬闸，前端同步禁用）。
     await waitFor(() => expect(screen.getByTestId("merchant-expense-row-mex_m_1")).toBeTruthy());
     expect(screen.queryByTestId("merchant-expense-reverse-open-mex_m_1")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("merchant-expense-dispatch-empty")?.textContent).toBe("没有派驻人员的非报酬费用"));
   });
 
   it("对已关账商户+月份的手工录入被前置拦截，不发起创建请求", async () => {

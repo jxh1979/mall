@@ -40,6 +40,8 @@ public class MerchantExpenseService {
             "rent_allocation", "energy", "property_fee", "labor", "amortization", "other");
     private static final Set<String> SOURCES = Set.of(
             "auto_energy", "auto_property", "auto_rent", "auto_payroll", "manual");
+    /** 785-R1（BSM「派驻人员的成本与报酬」逐一点名）：专用服装、专属培训、专用物料、其他。 */
+    private static final Set<String> DISPATCH_COST_KINDS = Set.of("uniform", "training", "supplies", "other");
     private static final Pattern PERIOD_PATTERN = Pattern.compile("^\\d{4}-(0[1-9]|1[0-2])$");
 
     private final MerchantExpenseRepository repository;
@@ -166,6 +168,9 @@ public class MerchantExpenseService {
         if (!EXPENSE_TYPES.contains(expenseType)) {
             throw ApiException.badRequest("VALIDATION_FAILED", "无法识别的费用类型：" + expenseType);
         }
+        String dispatchRecordId = blankToNull(request.dispatchRecordId());
+        String dispatchCostKind = blankToNull(request.dispatchCostKind());
+        requireDispatchCost(dispatchRecordId, dispatchCostKind, expenseType, merchantId);
         if (request.amountCent() == null || request.amountCent() == 0L) {
             throw ApiException.badRequest("VALIDATION_FAILED", "金额必须为非零整数（单位：分）");
         }
@@ -174,14 +179,41 @@ public class MerchantExpenseService {
         String id = "mex_m_" + stableToken(request.idempotencyKey());
         MerchantExpenseEntryRecord entry = new MerchantExpenseEntryRecord(
                 id, merchantId, period, expenseType, request.amountCent(), "manual", null,
-                note, currentOperator(), Instant.now());
+                note, currentOperator(), Instant.now(), dispatchRecordId, dispatchCostKind);
         repository.insertEntry(entry);
         return repository.findById(id)
                 .orElseThrow(() -> ApiException.conflict("EXPENSE_ENTRY_CONFLICT", "费用登记发生并发冲突，请重试"));
     }
 
     /**
-     * 红字冲销：生成原行金额取负的新行（source=manual、source_ref=原行 id），不改历史行。
+     * 785-R1（BSM「派驻人员的成本与报酬」「由酒吧承担并拨付的各项金额，均须分别记录、可分别统计」；BSM:1775 归「其他已在费用台账登记的对内对外费用」）：
+     * 派驻登记与费用种类同给或同不给，只记在「其他」类，派驻酒吧就是本笔归属商户。不卡派驻起止与是否结束：服装常在到岗前买，培训账单常在结束后才到。
+     */
+    private void requireDispatchCost(String dispatchRecordId, String costKind, String expenseType, String merchantId) {
+        if (dispatchRecordId == null && costKind == null) {
+            return;
+        }
+        if (costKind == null) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "选了派驻人员就要选费用种类");
+        }
+        if (dispatchRecordId == null) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "选了费用种类就要选派驻人员");
+        }
+        if (!DISPATCH_COST_KINDS.contains(costKind)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "无法识别的费用种类：" + costKind);
+        }
+        if (!"other".equals(expenseType)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "派驻人员的非报酬费用记在其他类");
+        }
+        String dispatchMerchantId = repository.dispatchMerchantId(dispatchRecordId)
+                .orElseThrow(() -> ApiException.notFound("STAFF_DISPATCH_NOT_FOUND", "派驻记录不存在"));
+        if (!dispatchMerchantId.equals(merchantId)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "该派驻人员不在这家店");
+        }
+    }
+
+    /**
+     * 红字冲销：生成原行金额取负的新行（source=manual、source_ref=原行 id），不改历史行；785-R1：带上原行的派驻登记与费用种类，逐人合计随之抵减。
      * 每行仅允许一次全额冲销（冲销行 id 由原行 id 派生，天然幂等）；冲销行本身不可再被冲销。
      * 幂等以「操作 × 原行」为界（operationId 含 entryId）：同 key 重放同一原行返回首次响应，
      * 同 key 不同载荷（note 不同等）抛 IDEMPOTENCY_CONFLICT。491-R1：原行商户的范围闸放在幂等之前，口径同 {@link #createManual}
@@ -225,7 +257,8 @@ public class MerchantExpenseService {
         String reversalId = "mex_r_" + original.id();
         MerchantExpenseEntryRecord reversal = new MerchantExpenseEntryRecord(
                 reversalId, original.merchantId(), original.period(), original.expenseType(),
-                -original.amountCent(), "manual", original.id(), note, currentOperator(), Instant.now());
+                -original.amountCent(), "manual", original.id(), note, currentOperator(), Instant.now(),
+                original.dispatchRecordId(), original.dispatchCostKind());
         repository.insertEntry(reversal);
         return repository.findById(reversalId)
                 .orElseThrow(() -> ApiException.conflict("EXPENSE_ENTRY_CONFLICT", "费用冲正发生并发冲突，请重试"));
@@ -313,7 +346,7 @@ public class MerchantExpenseService {
         return "all";
     }
 
-    private static String requirePeriod(String period) {
+    static String requirePeriod(String period) {
         String p = requireText(period, "period");
         if (!PERIOD_PATTERN.matcher(p).matches()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "账期格式不正确，应为 yyyy-MM（如 2026-07）");

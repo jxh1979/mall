@@ -1,4 +1,4 @@
-// 文件版本：V0.87
+// 文件版本：V0.88
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -309,6 +309,19 @@ export const FIELD_LABELS: Record<string, string> = {
   object_ids: "对象标识列表",
   confirmations: "付款确认记录",
   expense_type: "费用类型",
+  // 第十八批 EY 段第 785 条：与后端 FieldLabels 同键同名。
+  dispatch_record_id: "派驻登记",
+  dispatch_cost_kind: "费用种类",
+  cost_source: "费用来源",
+  cost_kind: "费用种类",
+  staff_label: "员工",
+  company_name: "主体名称",
+  uniform_cent: "专用服装金额",
+  training_cent: "专属培训金额",
+  supplies_cent: "专用物料金额",
+  other_cent: "其他金额",
+  unpriced_count: "未录进价笔数",
+  assigned_quantity: "已登记数量",
   fee_event: "费用事件",
   fee_items: "费用总表",
   fee_name: "费用名目",
@@ -3996,6 +4009,9 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
     staff_profile: "员工档案", facility_equipment: "设施设备", merchant_work_order: "商户服务工单", bar_reservation: "卡座预订" },
   matter_type: { delivery_receipt: "签收", return_request: "退货申请", freight_confirmation: "运费确认", delivery_resolution: "交付差异", overpayment_use: "超收用途", result_delivery: "结果交付" },
   expense_type: { labor: "人工", rent_allocation: "房租分摊", energy: "能耗费", property_fee: "物业费", amortization: "摊销" },
+  // 第十八批 EY 段第 785 条：派驻人员非报酬费用的种类（BSM:1144 逐一点名）与逐人统计的来源。
+  dispatch_cost_kind: { uniform: "专用服装", training: "专属培训", supplies: "专用物料", other: "其他" },
+  cost_source: { merchant_expense: "费用台账", stock_issue: "库存领用" },
   unit: { unit: "未填单位" },
   source: { outbound: "外拓", online_inquiry: "线上咨询", referral: "转介绍", exhibition: "展会" },
   stage: { initial_contact: "初步接触", requirement_confirmed: "需求确认", proposal_quoted: "方案报价", negotiation: "商务谈判", pending_signing: "待签约" },
