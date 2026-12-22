@@ -285,6 +285,20 @@ class MerchantBillingServiceTests {
         assertThat(merchantBillingRepository.billSaveCount).isEqualTo(2);
     }
 
+    /** 第十八批 ED 段第 893 条（PGM:303）：商户号按平台真实格式（mch_＋UUID），同一商户先后两张账单各落各行，后一张不盖掉前一张。 */
+    @Test
+    void billsOfOneMerchantKeepTheirOwnIds() {
+        String merchantId = "mch_" + java.util.UUID.randomUUID();
+        financeRepository.saveArApItem(arApItem("arap_june", merchantId, "receivable", 168800L));
+        financeRepository.saveArApItem(arApItem("arap_july", merchantId, "receivable", 168800L));
+
+        service.createBill(createRequestForMerchant("admin-web-1794000000123-k3f9x2ab", merchantId, "arap_june"));
+        service.createBill(createRequestForMerchant("admin-web-1794000050456-p7q1z8cd", merchantId, "arap_july"));
+
+        assertThat(merchantBillingRepository.findBillsByMerchantId(merchantId)).extracting(MerchantBillRecord::arApItemId)
+                .containsExactlyInAnyOrder("arap_june", "arap_july");
+    }
+
     // ── P1 Bug 3: 明细 ID 碰撞（同 feeType 两行静默覆盖） ──────────────────
     @Test
     void createBillWithDuplicateFeeTypeLinesIsRejected() {

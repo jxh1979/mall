@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.complex.platform.finance.PaymentIntentRecord;
 import java.util.List;
@@ -401,6 +401,11 @@ public interface BarRepository {
         return Optional.empty();
     }
 
+    /** 班结与现金定金确认先锁班次行再读，同时发生时不漏计（第十八批 ED 段第 641 条）。 */
+    default Optional<BarShiftRecord> findShiftByIdForUpdate(String id) {
+        return findShiftById(id);
+    }
+
     /** 同一吧台同一收银员当前未关闭的班次（防重复开班）；第十八批 R 段第 142 条 142-R4：该收银员是开班中班次成员的也算。 */
     default Optional<BarShiftRecord> findOpenShift(String barId, String cashierUserId) {
         return Optional.empty();
@@ -431,9 +436,10 @@ public interface BarRepository {
         return BarShiftReconciliationSnapshot.empty();
     }
 
-    /** 第十八批 R 段第 142 条 142-R1：财务复核平账（已班结且待复核 → needs_review=FALSE，记复核人、时点与长款原因），返回改到的行数。 */
+    /** 第十八批 R 段第 142 条 142-R1：财务复核平账（已班结且待复核 → needs_review=FALSE，记复核人、时点与长款原因），返回改到的行数。
+     *  第十八批 ED 段第 640 条：短款另记补足金额、方式与凭证，长款三项都为空。 */
     default int resolveShift(String shiftId, String resolvedByUserId, java.time.Instant resolvedAt, String overageCause,
-            String responsibleUserId) {
+            String responsibleUserId, Long shortageRepaidCent, String shortageRepayMethod, List<String> shortageEvidenceAttachmentIds) {
         return 0;
     }
 

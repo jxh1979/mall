@@ -1,8 +1,9 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.71
+// 文件版本：V0.72
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.common.Hashing;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.money.MoneyRounding;
@@ -2166,12 +2167,14 @@ public class FinanceService implements TerminationSettlementPort {
      * permission 为 null 仅限系统按结算清单自动落账（退租押金抵扣销账），不按操作人权限范围复核，也不受日结锁定拦截（见下）；
      * 第十八批 Z 段 186-R1 锁定后收付款补录经上级批准后也传 null（第十八批 AL 段 245-R1 起审批人由统一审批按组织层级定，见 lockedBackfillDecided）。
      */
-    private ArApPaymentResponse settleArApItem(
+    ArApPaymentResponse settleArApItem(
             String arApItemId, long amountCent, String paymentMethod,
             Instant paymentTime, String bankFlowRef, String idempotencyKey, String permission) {
         ArApItemRecord current = repository.findArApItemByIdForUpdate(arApItemId)
                 .orElseThrow(() -> ApiException.notFound("AR_AP_ITEM_NOT_FOUND", "应收应付款项不存在或已被删除"));
-        if (permission != null) {
+        // 第十八批 ED 段第 641 条（看-21「允许当班收银当场退现金」）：只此一处用收银权限码，范围与第二人确认已由 BarDepositCashRefundService 判，不等付款确认。
+        boolean counterDepositRefund = "bar_deposit_refund".equals(current.sourceType()) && "bar.shift.manage".equals(permission);
+        if (permission != null && !counterDepositRefund) {
             requireArApScope(current, permission);
         }
         requireCurrentPurchasePayable(current);
@@ -2219,7 +2222,7 @@ public class FinanceService implements TerminationSettlementPort {
         // 须有已通过的付款确认。登记付款、线下确认关联应付、锁账收付款补录批准都经此一处，不看 permission（补录未确认时终审 409、补录与复核单保持待审）。
         // 241-R9（第十八批裁决 69「付款方是平台主体的应收，登记收款前也须付款确认」）：付款方是平台主体的 8 个来源的应收同样过闸；分红抵欠款、退租押金
         // 抵扣不是出款，不判。
-        if ("payable".equals(current.direction()) || ("receivable".equals(current.direction())
+        if (!counterDepositRefund && "payable".equals(current.direction()) || ("receivable".equals(current.direction())
                 && PaymentConfirmationService.PLATFORM_PAYER_RECEIVABLE_SOURCES.contains(current.sourceType())
                 && !"dividend_offset".equals(paymentMethod) && !DEPOSIT_OFFSET_METHOD.equals(paymentMethod))) {
             requirePaymentConfirmed("ar_ap_item", current.id());
@@ -3355,7 +3358,7 @@ public class FinanceService implements TerminationSettlementPort {
         return saveRefundState(refundState(refund, status, provider, reference));
     }
 
-    private FinanceRefundRecord saveRefundState(FinanceRefundRecord value) {
+    FinanceRefundRecord saveRefundState(FinanceRefundRecord value) {
         FinanceRefundRecord saved = repository.saveRefund(value);
         if ("dealer_order_refund".equals(saved.sourceType())) {
             if (refundEvents == null) throw ApiException.conflict("DEALER_REFUND_SYNC_UNAVAILABLE", "经销退款结果同步不可用");
@@ -3368,7 +3371,7 @@ public class FinanceService implements TerminationSettlementPort {
         return saved;
     }
 
-    private FinanceRefundRecord refundState(FinanceRefundRecord refund, String status, String provider, String reference) {
+    FinanceRefundRecord refundState(FinanceRefundRecord refund, String status, String provider, String reference) {
         Instant now = Instant.now();
         return new FinanceRefundRecord(refund.id(), refund.targetId(), refund.refundAmountCent(),
                 refund.reason(), refund.refundChannel(), refund.refundDirection(), status, refund.createdAt(),
@@ -3645,8 +3648,8 @@ public class FinanceService implements TerminationSettlementPort {
     }
 
     /**
-     * 派生台账幂等键＝来源单号的定长摘要（SHA-256 十六进制前 17 位）：台账 id 由 slug 截到 40 字符，整单号拼进去时同前缀的单号只剩首位，多笔会撞同一 id
-     * 互相覆盖。冲正应付的退款单号（bill_adjustment_…；ENUM:257「多笔退款逐笔分别冲正」）与对账差异入账的差异号（recon_diff_…；第十八批 AL 段 223-R1）同用。
+     * 派生台账幂等键＝来源单号的定长摘要（SHA-256 十六进制前 17 位）。冲正应付的退款单号（bill_adjustment_…；ENUM:257「多笔退款逐笔分别冲正」）
+     * 与对账差异入账的差异号（recon_diff_…；第十八批 AL 段 223-R1）同用。
      */
     private static String derivedKeyDigest(String sourceId) {
         try {
@@ -3842,8 +3845,7 @@ public class FinanceService implements TerminationSettlementPort {
 
     /**
      * 第十八批 AQ 段第 234 条 234-R2：其他股东分红应付（payable，应付对方与来源都是计算单股东实发行 id，source_type='dividend_payout'，部分唯一索引
-     * 按行防重挂）。派生 id 的 slug 只取前 40 字符，而股东实发行 id＝计算单 id 加序号、与主理人那笔（键＝计算单 id）前 40 字符相同会撞成同一行，
-     * 故幂等键取行 id 的稳定散列：各行各挂一笔、不与主理人那笔撞号。
+     * 按行防重挂）。幂等键取行 id 的稳定散列：各行各挂一笔、不与主理人那笔撞号。
      */
     public String createShareholderDividendPayable(String lineId, String merchantId, long amountCent, LocalDate dueDate) {
         String key = UUID.nameUUIDFromBytes(lineId.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-", "");
@@ -4247,13 +4249,7 @@ public class FinanceService implements TerminationSettlementPort {
             throw ApiException.conflict("DAY_CLOSE_LOCKED",
                     "营业日 " + today + " 已锁定，请走补录调整流程");
         }
-        // 第十八批 BH 段第 261 条 261-B14-R5（BSM:1408「残值或损失由财务记录并关联原设备」；BSM:1072「可经审批先垫付并向原门店追收」；
-        // PGM:303「不会因为重试就重复扣款、重复入账」）：slug() 把「来源类型＋请求编号」截到 40 位，来源类型长的（设备报废损失、存酒垫付追收）
-        // 截完只剩来源类型，不同单据撞同一号、后落的覆盖先落的。达到 40 位（可能已被截断）的改取定长摘要；短于 40 位的号不变，同键重放仍落同一行。
         String slug = slug(sourceType + "_" + idempotencyKey);
-        if (slug.length() >= 40) {
-            slug = stableToken("ar_ap_derived_item", sourceType + ":" + idempotencyKey);
-        }
         String id = "arap_" + slug;
         // internal_accounting（内部核算损耗/归集）非对外债权债务：登记即已确认，paid=amount、unpaid=0、settled；
         // receivable/payable 维持待收/待付（unpaid=amount）。
@@ -4581,7 +4577,8 @@ public class FinanceService implements TerminationSettlementPort {
                 .replaceAll("^_+|_+$", "");
         String fallback = UUID.randomUUID().toString().replace("-", "");
         String resolved = slug.isEmpty() ? fallback : slug;
-        return resolved.length() > 40 ? resolved.substring(0, 40) : resolved;
+        // 第十八批 ED 段第 893 条：截断会让前缀相同的两笔撞同一号、后一笔盖掉前一笔，超长改取定长摘要。
+        return resolved.length() > 40 ? Hashing.idempotencyCode(resolved) : resolved;
     }
 
     private String businessId(Object value) {

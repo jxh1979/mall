@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -1789,6 +1789,17 @@ class FinanceServiceTests {
                 "dep-refund", "note", List.of(), "merchant_1", "refund", 50000L, "lease end"));
         assertThat(refund.balanceAfterCent()).isZero();
         assertThat(refund.arApItemId()).isNull();
+    }
+
+    /** 第十八批 ED 段第 893 条（PGM:303）：商户号按平台真实格式（mch_＋UUID，自身已满 40 位），同一商户两次收押金各记各的台账行。 */
+    @Test
+    void depositLedgerRowsOfOneMerchantKeepTheirOwnIds() {
+        String merchantId = "mch_" + java.util.UUID.randomUUID();
+        DepositLedgerRecord first = service.recordDepositAction(new com.complex.platform.finance.dto.DepositActionRequest(
+                "admin-web-1794000000123-k3f9x2ab", "note", List.of(), merchantId, "collect", 100000L, "首次收取"));
+        DepositLedgerRecord second = service.recordDepositAction(new com.complex.platform.finance.dto.DepositActionRequest(
+                "admin-web-1794000050456-p7q1z8cd", "note", List.of(), merchantId, "collect", 50000L, "补足押金"));
+        assertThat(second.id()).isNotEqualTo(first.id());
     }
 
     @Test

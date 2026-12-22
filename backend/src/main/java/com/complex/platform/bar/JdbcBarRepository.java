@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.common.crypto.PiiCipher;
@@ -1433,6 +1433,12 @@ class JdbcBarRepository implements BarRepository {
     }
 
     @Override
+    public Optional<BarShiftRecord> findShiftByIdForUpdate(String id) {
+        jdbcTemplate.queryForList("SELECT id FROM bar_shifts WHERE id = :id FOR UPDATE", Map.of("id", id), String.class);
+        return findShiftById(id);
+    }
+
+    @Override
     public Optional<BarShiftRecord> findOpenShift(String barId, String cashierUserId) {
         return jdbcTemplate.query("""
                 SELECT * FROM bar_shifts
@@ -1469,18 +1475,25 @@ class JdbcBarRepository implements BarRepository {
 
     @Override
     public int resolveShift(String shiftId, String resolvedByUserId, Instant resolvedAt, String overageCause,
-            String responsibleUserId) {
+            String responsibleUserId, Long shortageRepaidCent, String shortageRepayMethod, List<String> shortageEvidenceAttachmentIds) {
         return jdbcTemplate.update("""
                 UPDATE bar_shifts
                    SET needs_review = FALSE, resolved_by_user_id = :resolved_by_user_id, resolved_at = :resolved_at,
-                       overage_cause = :overage_cause, responsible_user_id = :responsible_user_id, updated_at = :resolved_at
+                       overage_cause = :overage_cause, responsible_user_id = :responsible_user_id, updated_at = :resolved_at,
+                       shortage_repaid_cent = :shortage_repaid_cent, shortage_repay_method = :shortage_repay_method,
+                       shortage_evidence_attachment_ids = CAST(:shortage_evidence_attachment_ids AS jsonb)
                  WHERE id = :id AND status = 'closed' AND needs_review = TRUE
                 """, new MapSqlParameterSource()
                 .addValue("id", shiftId)
                 .addValue("resolved_by_user_id", resolvedByUserId)
                 .addValue("resolved_at", timestampWithTimeZone(resolvedAt))
                 .addValue("overage_cause", overageCause, java.sql.Types.VARCHAR)
-                .addValue("responsible_user_id", responsibleUserId, java.sql.Types.VARCHAR));
+                .addValue("responsible_user_id", responsibleUserId, java.sql.Types.VARCHAR)
+                .addValue("shortage_repaid_cent", shortageRepaidCent, java.sql.Types.BIGINT)
+                .addValue("shortage_repay_method", shortageRepayMethod, java.sql.Types.VARCHAR)
+                .addValue("shortage_evidence_attachment_ids",
+                        shortageEvidenceAttachmentIds == null ? null : parameterSource.writeJson(shortageEvidenceAttachmentIds),
+                        java.sql.Types.VARCHAR));
     }
 
     @Override
@@ -1630,8 +1643,11 @@ class JdbcBarRepository implements BarRepository {
                           AND s.settled_at >= :from_ts AND s.settled_at < :to_ts
                    )""" + merchantFilter,
                 new HashMap<>(params.getValues()), Long.class);
-        return new BarShiftReconciliationSnapshot(cash, pos, online,
-                refund == null ? 0L : refund, tip == null ? 0L : tip);
+        // 第十八批 ED 段第 641 条：本班登记、已确认当场退出的现金定金，减现金应收、加退款。
+        long cashOut = jdbcTemplate.queryForObject("SELECT COALESCE(SUM(amount_cent), 0) FROM bar_deposit_cash_refunds"
+                + " WHERE shift_id = :shift_id AND confirmed_at IS NOT NULL", params, Long.class);
+        return new BarShiftReconciliationSnapshot(cash - cashOut, pos, online,
+                (refund == null ? 0L : refund) + cashOut, tip == null ? 0L : tip);
     }
 
     @Override

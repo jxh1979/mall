@@ -1,5 +1,6 @@
 package com.complex.platform.finance;
 
+import com.complex.platform.common.Hashing;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.evidence.AuditEventService;
@@ -115,6 +116,7 @@ public class RefundAuthorizationConfigService {
 
     private String slug(String value) {
         String s = value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
-        return s.length() > 80 ? s.substring(0, 80) : s;
+        // 第十八批 ED 段第 893 条：主键列 64 位、前缀最长 13 位，超过 51 位改取定长摘要。
+        return s.length() > 51 ? Hashing.idempotencyCode(s) : s;
     }
 }

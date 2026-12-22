@@ -3,6 +3,7 @@ package com.complex.platform.bar;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 酒吧收银班次 + 班结对账（V095，对照 PRD §10.1 交班/班结对账）。
@@ -20,6 +21,8 @@ import java.util.List;
  *
  * <p>第十八批 R 段第 142 条 142-R4（V597）：同一钱箱的其他当班收银员 members（加入人、加入时点、交班单签字时点）；
  * 有成员的班次短款能定位到具体收银员时记 responsibleUserId，为空即当班组共同补足。
+ *
+ * <p>第十八批 ED 段第 640 条（V948）：短款复核录入的实际补足金额、补款方式与凭证；开班收银员与成员的姓名只在班次列表里带。
  */
 public record BarShiftRecord(
         String id,
@@ -53,18 +56,51 @@ public record BarShiftRecord(
         String witnessedByUserId,
         Instant witnessedAt,
         String responsibleUserId,
-        List<Member> members
+        List<Member> members,
+        Long shortageRepaidCent,
+        String shortageRepayMethod,
+        List<String> shortageEvidenceAttachmentIds,
+        String cashierName
 ) {
 
+    /** 第 640 条补款与姓名字段之前的签名，既有构造点零改动。 */
+    public BarShiftRecord(String id, String projectId, String merchantId, String barId, String cashierUserId, String status,
+            Instant openedAt, Instant closedAt, long openingCashCent, Long declaredCashCent, long systemCashCent, long systemPosCent,
+            long systemOnlineCent, long systemRefundCent, long systemTipCent, Long cashDiffCent, boolean needsReview,
+            String handoverToUserId, String note, String openedByUserId, String closedByUserId, Instant createdAt, Instant updatedAt,
+            String resolvedByUserId, Instant resolvedAt, String overageCause, Instant cashierSignedAt, Instant successorSignedAt,
+            String witnessedByUserId, Instant witnessedAt, String responsibleUserId, List<Member> members) {
+        this(id, projectId, merchantId, barId, cashierUserId, status, openedAt, closedAt, openingCashCent, declaredCashCent,
+                systemCashCent, systemPosCent, systemOnlineCent, systemRefundCent, systemTipCent, cashDiffCent, needsReview,
+                handoverToUserId, note, openedByUserId, closedByUserId, createdAt, updatedAt, resolvedByUserId, resolvedAt, overageCause,
+                cashierSignedAt, successorSignedAt, witnessedByUserId, witnessedAt, responsibleUserId, members,
+                null, null, List.of(), null);
+    }
+
     /** 第十八批 R 段第 142 条 142-R4：加入本钱箱的当班收银员。 */
-    public record Member(String userId, Instant joinedAt, Instant signedAt) {
+    public record Member(String userId, Instant joinedAt, Instant signedAt, String name) {
+
+        public Member(String userId, Instant joinedAt, Instant signedAt) {
+            this(userId, joinedAt, signedAt, null);
+        }
     }
 
     BarShiftRecord withMembers(List<Member> list) {
+        return with(list, cashierName);
+    }
+
+    /** 班次列表填开班收银员与各成员的员工档案姓名，查不到的为空。 */
+    BarShiftRecord withNames(Map<String, String> names) {
+        return with(members.stream().map(m -> new Member(m.userId(), m.joinedAt(), m.signedAt(), names.get(m.userId()))).toList(),
+                names.get(cashierUserId));
+    }
+
+    private BarShiftRecord with(List<Member> list, String name) {
         return new BarShiftRecord(id, projectId, merchantId, barId, cashierUserId, status, openedAt, closedAt, openingCashCent,
                 declaredCashCent, systemCashCent, systemPosCent, systemOnlineCent, systemRefundCent, systemTipCent, cashDiffCent,
                 needsReview, handoverToUserId, note, openedByUserId, closedByUserId, createdAt, updatedAt, resolvedByUserId, resolvedAt,
-                overageCause, cashierSignedAt, successorSignedAt, witnessedByUserId, witnessedAt, responsibleUserId, list);
+                overageCause, cashierSignedAt, successorSignedAt, witnessedByUserId, witnessedAt, responsibleUserId, list,
+                shortageRepaidCent, shortageRepayMethod, shortageEvidenceAttachmentIds, name);
     }
 
     /** 是否本班次的当班收银员（开班人或已加入本钱箱的成员）。 */

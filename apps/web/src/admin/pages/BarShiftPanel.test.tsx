@@ -1,5 +1,5 @@
-// 文件版本：V0.02
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.03
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BarShiftPanel } from "./BarShiftPanel";
 import type { AdminApiClient, AdminUser } from "../types";
@@ -25,14 +25,23 @@ const BARS = [
   { id: "bar_b", merchantName: "二号酒吧", merchantType: "bar" },
 ];
 
+const REFUNDS = "/api/v1/bar/deposit-cash-refunds";
+
 function setup({ grants = ["bar.shift.manage", "bar.shift.close"], user = { id: "u1", username: "收银员甲", accountType: "staff" } as AdminUser,
-  post = vi.fn().mockResolvedValue({ id: "s-new", status: "open" }), shifts = SHIFTS as Record<string, unknown>[], reviewOnly = false } = {}) {
-  const get = vi.fn(async (url: string) => (url === "/api/v1/bar/shifts" ? shifts : url === "/api/v1/platform/merchants" ? BARS : []));
-  const api = { get, getPaged: vi.fn(), post, put: vi.fn(), patch: vi.fn(), delete: vi.fn() } as unknown as AdminApiClient;
+  post = vi.fn().mockResolvedValue({ id: "s-new", status: "open" }), shifts = SHIFTS as Record<string, unknown>[], refunds = [] as Record<string, unknown>[], reviewOnly = false } = {}) {
+  const postForm = vi.fn(async (_url: string, form: FormData) => ({ id: "att-1", fileName: (form.get("file") as File).name }));
+  const get = vi.fn(async (url: string) => (url === "/api/v1/bar/shifts" ? shifts : url === REFUNDS ? refunds : url === "/api/v1/platform/merchants" ? BARS : []));
+  const api = { get, getPaged: vi.fn(), post, postForm, put: vi.fn(), patch: vi.fn(), delete: vi.fn() } as unknown as AdminApiClient;
   const setActionResult = vi.fn();
   render(<BarShiftPanel api={api} user={user} setActionResult={setActionResult} setGlobalError={vi.fn()} reviewOnly={reviewOnly}
     effectivePermissions={{ status: "ready", value: { grants, denies: [], wildcard: false } }} />);
-  return { get, post, setActionResult };
+  return { get, post, postForm, setActionResult };
+}
+const button = (testId: string) => screen.queryByTestId(testId) as HTMLButtonElement | null;
+const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+async function uploadReceipt(id: string) {
+  fireEvent.change(screen.getByLabelText(`补款凭证 ${id}`), { target: { files: [new File(["x"], "补款回单.jpg", { type: "image/jpeg" })] } });
+  await waitFor(() => expect(screen.getByTestId(`bar-shift-row-${id}`).textContent).toContain("补款回单.jpg"));
 }
 
 describe("收银交班对账区块", () => {
@@ -102,6 +111,7 @@ describe("收银交班对账区块", () => {
 // 第十八批 R 段第 142 条 142-R3（BSM:1081「出现任何金额的差额一律进复核、定位责任」「当班收银员与接班人双方确认签字（电子确认同效；
 // 营业日最后一班没有接班人的，由财务跟班代替接班人确认签字），财务跟班见证后归档」；BSM:1848「财务看退款、差异、日结和结算依据。」）。
 const FINANCE = { id: "f1", username: "财务甲", accountType: "staff" } as AdminUser;
+const REVIEW_GRANTS = ["finance.daily_close.manage", "evidence.attachment.create"];
 const shiftGets = (get: { mock: { calls: unknown[][] } }) => get.mock.calls.filter((call) => call[0] === "/api/v1/bar/shifts").length;
 
 describe("交班单签字与财务复核见证", () => {
@@ -134,23 +144,34 @@ describe("交班单签字与财务复核见证", () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it("对账页复核区块不出开班、班结与签字；短款行确认后复核平账，不带长款原因", async () => {
-    const { post } = setup({ reviewOnly: true, user: { ...FINANCE, id: "u1" }, grants: ["finance.daily_close.manage", "bar.shift.manage", "bar.shift.close"],
-      shifts: REVIEW_SHIFTS, post: vi.fn().mockResolvedValue({ id: "s3" }) });
-    await waitFor(() => expect(screen.queryByTestId("bar-shift-resolve-s3")).not.toBeNull());
+  it("对账页复核区块不出开班、班结与签字；单人短款由开班收银员补足不可选，登记金额、方式、凭证后复核平账", async () => {
+    const { post, postForm } = setup({ reviewOnly: true, user: FINANCE, grants: [...REVIEW_GRANTS, "bar.shift.manage", "bar.shift.close"],
+      shifts: REVIEW_SHIFTS.map((row) => ({ ...row, cashierName: row.cashierUserId === "u1" ? "张三" : null })), post: vi.fn().mockResolvedValue({ id: "s3" }) });
+    await waitFor(() => expect(screen.queryByLabelText("实际补足金额 s3")).not.toBeNull());
     expect(screen.queryByTestId("bar-shift-open-form")).toBeNull();
     expect(screen.queryByTestId("bar-shift-close-s1")).toBeNull();
     expect(screen.queryByTestId("bar-shift-sign-s4")).toBeNull();
+    expect(screen.queryByLabelText("补款人 s3")).toBeNull();
+    expect(screen.getByTestId("bar-shift-row-s3").textContent).toContain("补款人：张三（u1）");
+    expect((screen.getByLabelText("实际补足金额 s3") as HTMLInputElement).value).toBe("");
+    change("实际补足金额 s3", "1");
+    change("补款方式 s3", "aggregate_pay");
+    await uploadReceipt("s3");
+    const form = postForm.mock.calls[0]![1];
+    expect([form.get("business_type"), form.get("business_id"), form.get("attachment_role")]).toEqual(["bar_shift", "s3", "payment_receipt"]);
     vi.spyOn(window, "confirm").mockReturnValue(true);
     fireEvent.click(screen.getByTestId("bar-shift-resolve-s3"));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/bar/shifts/s3/resolve", expect.objectContaining({ idempotencyKey: expect.any(String) })));
-    expect(post.mock.calls[0]?.[1]).not.toHaveProperty("overageCause");
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]).toEqual(["/api/v1/bar/shifts/s3/resolve",
+      { shortageRepaidCent: 100, shortageRepayMethod: "aggregate_pay", evidenceAttachmentIds: ["att-1"], idempotencyKey: expect.any(String) }]);
   });
 
   it("长款行未填录像查明的原因不发请求，填了带原因复核平账", async () => {
     const { post } = setup({ reviewOnly: true, user: FINANCE, grants: ["finance.daily_close.manage"], shifts: REVIEW_SHIFTS,
       post: vi.fn().mockResolvedValue({ id: "s5" }) });
     await waitFor(() => expect(screen.queryByTestId("bar-shift-resolve-s5")).not.toBeNull());
+    expect(screen.queryByLabelText("实际补足金额 s5")).toBeNull();
+    expect(screen.queryByLabelText("补款凭证 s5")).toBeNull();
     vi.spyOn(window, "confirm").mockReturnValue(true);
     fireEvent.click(screen.getByTestId("bar-shift-resolve-s5"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("录像查明的原因"));
@@ -187,6 +208,9 @@ const MEMBER_SHIFTS = [
   { id: "m3", barId: "bar_a", cashierUserId: "u1", status: "closed", cashDiffCent: -100, needsReview: true, members: [{ userId: "u2", joinedAt: "2026-11-05T10:00:00Z" }] },
 ];
 
+// 班次列表后端逐行带姓名（第十八批 ED 段第 640 条）。
+const NAMED_MEMBER_SHIFTS = MEMBER_SHIFTS.map((shift) => ({ ...shift, cashierName: "张三", members: shift.members.map((m) => ({ ...m, name: "李四" })) }));
+
 describe("同一钱箱多人当班", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -211,18 +235,145 @@ describe("同一钱箱多人当班", () => {
     expect(screen.getByTestId("bar-shift-row-m2").textContent).toContain("待收银员签字");
   });
 
-  it("对账页：有成员的短款行出责任人选择、默认当班组共同补足，选成员后复核带责任人；成员未签齐不出见证", async () => {
-    const { post } = setup({ reviewOnly: true, user: FINANCE, grants: ["finance.daily_close.manage"], shifts: MEMBER_SHIFTS,
-      post: vi.fn().mockResolvedValue({ id: "m3" }) });
-    await waitFor(() => expect(screen.queryByLabelText("责任人 m3")).not.toBeNull());
-    const select = screen.getByLabelText("责任人 m3") as HTMLSelectElement;
+  it("对账页：有成员的短款必须明确选补款人，选成员带该人、选共同补足带标记；成员未签齐不出见证", async () => {
+    const { post } = setup({ reviewOnly: true, user: FINANCE, grants: REVIEW_GRANTS, shifts: NAMED_MEMBER_SHIFTS, post: vi.fn().mockResolvedValue({ id: "m3" }) });
+    await waitFor(() => expect(screen.queryByLabelText("补款人 m3")).not.toBeNull());
+    const select = screen.getByLabelText("补款人 m3") as HTMLSelectElement;
     expect(select.value).toBe("");
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["当班组共同补足", "u1", "u2"]);
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["请选择补款人", "当班组共同补足", "张三（u1）", "李四（u2）"]);
     expect(screen.queryByTestId("bar-shift-witness-m2")).toBeNull();
-    fireEvent.change(select, { target: { value: "u2" } });
-    await waitFor(() => expect((screen.getByLabelText("责任人 m3") as HTMLSelectElement).value).toBe("u2"));
+    change("补款人 m3", "u2");
+    change("实际补足金额 m3", "1.00");
+    change("补款方式 m3", "cash");
+    await uploadReceipt("m3");
+    const repaid = { shortageRepaidCent: 100, shortageRepayMethod: "cash", evidenceAttachmentIds: ["att-1"], idempotencyKey: expect.any(String) };
     vi.spyOn(window, "confirm").mockReturnValue(true);
     fireEvent.click(screen.getByTestId("bar-shift-resolve-m3"));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/bar/shifts/m3/resolve", expect.objectContaining({ responsibleUserId: "u2" })));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]).toEqual(["/api/v1/bar/shifts/m3/resolve", { ...repaid, responsibleUserId: "u2" }]);
+    await waitFor(() => expect(button("bar-shift-resolve-m3")?.disabled).toBe(false));
+    change("补款人 m3", "group");
+    fireEvent.click(screen.getByTestId("bar-shift-resolve-m3"));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1]).toEqual(["/api/v1/bar/shifts/m3/resolve", { ...repaid, shortageRepaidByGroup: true }]);
+  });
+
+  // 第十八批 ED 段第 640 条（2026-12-01 看-17「要求录入补足实际金额，补款人、补款方式和凭证……金额不足不允许平账」）。
+  it("短款补款缺项逐项点名，少补提示差额、多补不收，都不弹确认、不发请求", async () => {
+    const { post } = setup({ reviewOnly: true, user: FINANCE, grants: REVIEW_GRANTS, shifts: NAMED_MEMBER_SHIFTS });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await waitFor(() => expect(screen.queryByLabelText("实际补足金额 m3")).not.toBeNull());
+    const rejected = async (message: string) => {
+      fireEvent.click(screen.getByTestId("bar-shift-resolve-m3"));
+      await waitFor(() => expect(screen.queryByRole("alert")?.textContent ?? "").toContain(message));
+    };
+    await rejected("请选择补款人");
+    change("补款人 m3", "group");
+    await rejected("请填写实际补足金额");
+    change("实际补足金额 m3", "0.99");
+    await rejected("请选择补款方式");
+    change("补款方式 m3", "bank_transfer");
+    await rejected("请上传补款凭证");
+    await uploadReceipt("m3");
+    await rejected("补足金额不足，差 0.01 元，不能平账");
+    change("实际补足金额 m3", "1.01");
+    await rejected("补足金额不能超过短款额 1.00 元");
+    expect(confirm).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("没有上传凭证权限时上传框变灰并写明原因", async () => {
+    setup({ reviewOnly: true, user: FINANCE, grants: ["finance.daily_close.manage"], shifts: NAMED_MEMBER_SHIFTS });
+    await waitFor(() => expect((screen.queryByLabelText("补款凭证 m3") as HTMLInputElement | null)?.disabled).toBe(true));
+    expect(screen.getByTestId("bar-shift-row-m3").textContent).toContain("无上传凭证权限");
+  });
+
+  it("已平账的短款显示补款人、金额、方式与凭证：有查看权限出链接，没有的只写份数", async () => {
+    const repaid = { ...NAMED_MEMBER_SHIFTS[2], needsReview: false, shortageRepaidCent: 100, shortageRepayMethod: "pos" };
+    const shifts = [{ ...repaid, id: "r1", responsibleUserId: "u2", shortageEvidenceAttachmentIds: ["att-1", "att-2"] },
+      { ...repaid, id: "r2", responsibleUserId: null, shortageEvidenceAttachmentIds: ["att-3"] }];
+    setup({ reviewOnly: true, user: FINANCE, grants: ["finance.daily_close.manage", "evidence.timeline.view"], shifts });
+    await waitFor(() => expect(screen.queryByTestId("bar-shift-row-r1")?.textContent ?? "").toContain("补款人：李四（u2）；1.00 元；POS"));
+    expect(screen.getByTestId("bar-shift-row-r2").textContent).toContain("补款人：当班组共同补足；1.00 元；POS");
+    expect(screen.getAllByRole("link").map((a) => [a.textContent?.trim(), a.getAttribute("href")])).toEqual([
+      ["凭证 1", "/api/v1/evidence/attachments/att-1/file"], ["凭证 2", "/api/v1/evidence/attachments/att-2/file"], ["凭证 1", "/api/v1/evidence/attachments/att-3/file"]]);
+    cleanup();
+    setup({ shifts });
+    await waitFor(() => expect(screen.queryByTestId("bar-shift-row-r1")?.textContent ?? "").toContain("已上传 2 份凭证（无查看权限）"));
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+});
+
+// 第十八批 ED 段第 641 条（2026-12-01 看-21「允许当班收银当场退现金，并进班结」）。
+describe("收银交班区块里的待退现金定金", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const refund = (reservationId: string, barId: string) => ({ reservationId, barId, tableName: "A01", amountCent: 20000, refundReason: "达到最低消费，定金退回" });
+
+  it("只有本人（含钱箱成员）开班中的酒吧能登记退现金，登记后重读班次", async () => {
+    const { get, post } = setup({ shifts: [...MEMBER_SHIFTS, { id: "b1", barId: "bar_b", cashierUserId: "u2", status: "closed", needsReview: false }],
+      refunds: [refund("r1", "bar_a"), refund("r2", "bar_b")], user: { id: "u2", username: "收银员乙", accountType: "staff" } as AdminUser });
+    await waitFor(() => expect(button("bar-deposit-refund-action-r1")?.disabled).toBe(false));
+    expect(button("bar-deposit-refund-action-r2")?.disabled).toBe(true);
+    const before = shiftGets(get);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(button("bar-deposit-refund-action-r1")!);
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/bar/reservations/r1/deposit-cash-refund", { idempotencyKey: expect.any(String) }));
+    await waitFor(() => expect(shiftGets(get)).toBe(before + 1));
+  });
+
+  it("财务对账页不出、不读待退现金定金", async () => {
+    const { get } = setup({ reviewOnly: true, user: FINANCE, grants: [...REVIEW_GRANTS, "bar.shift.manage"], refunds: [refund("r1", "bar_a")] });
+    await waitFor(() => expect(screen.queryByTestId("bar-shift-row-s1")).not.toBeNull());
+    expect(screen.queryByTestId("bar-deposit-refund-panel")).toBeNull();
+    expect(get).not.toHaveBeenCalledWith(REFUNDS);
+  });
+});
+
+// 第十八批 ED 段第 639 条（2026-12-01 判-5 操作员选「三处都拦，不能自己确认自己」，最高权限除外、平台管理员不例外）。
+describe("本人不能复核、见证自己的班次", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const NO_SELF_REVIEW = "本班次的当班收银员不能复核自己班次的差额，须由其他财务或最高权限办理";
+  const NO_SELF_WITNESS = "交班双方不能见证自己的交班，须由其他财务或最高权限办理";
+  const row = (id: string) => REVIEW_SHIFTS.find((shift) => shift.id === id)!;
+
+  it("开班收银员本人（平台管理员同样）的复核与见证变灰写明原因、点了不发请求，别人的班次照旧可办", async () => {
+    const { post } = setup({ reviewOnly: true, user: { id: "u2", username: "收银兼财务", accountType: "platform_admin" }, grants: REVIEW_GRANTS, shifts: REVIEW_SHIFTS });
+    await waitFor(() => expect(button("bar-shift-resolve-s5")?.disabled).toBe(true));
+    expect(button("bar-shift-resolve-s5")?.title).toBe(NO_SELF_REVIEW);
+    for (const id of ["s6", "s7"]) {
+      expect(button(`bar-shift-witness-${id}`)?.disabled).toBe(true);
+      expect(button(`bar-shift-witness-${id}`)?.title).toBe(NO_SELF_WITNESS);
+    }
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(screen.getByTestId("bar-shift-resolve-s5"));
+    fireEvent.click(screen.getByTestId("bar-shift-witness-s6"));
+    expect(post).not.toHaveBeenCalled();
+    expect(button("bar-shift-resolve-s3")?.disabled).toBe(false);
+    expect(button("bar-shift-resolve-s3")?.title).toBe("");
+  });
+
+  it("钱箱成员同样不能复核短款、不能见证", async () => {
+    setup({ reviewOnly: true, user: { id: "u2", username: "收银员乙", accountType: "staff" } as AdminUser, grants: REVIEW_GRANTS,
+      shifts: [MEMBER_SHIFTS[2]!, { ...MEMBER_SHIFTS[1], members: [{ userId: "u2", signedAt: "2026-11-05T12:01:00Z" }] }] });
+    await waitFor(() => expect(button("bar-shift-resolve-m3")?.disabled).toBe(true));
+    expect(button("bar-shift-resolve-m3")?.title).toBe(NO_SELF_REVIEW);
+    expect(button("bar-shift-witness-m2")?.title).toBe(NO_SELF_WITNESS);
+  });
+
+  it("接班人只不能见证，复核上一班的差额照旧可办", async () => {
+    setup({ reviewOnly: true, user: { id: "u3", username: "接班兼财务", accountType: "staff" } as AdminUser, grants: REVIEW_GRANTS,
+      shifts: [row("s6"), row("s7"), { ...row("s5"), handoverToUserId: "u3" }] });
+    await waitFor(() => expect(button("bar-shift-witness-s7")?.disabled).toBe(true));
+    expect(button("bar-shift-witness-s7")?.title).toBe(NO_SELF_WITNESS);
+    expect(button("bar-shift-witness-s6")?.disabled).toBe(false);
+    expect(button("bar-shift-resolve-s5")?.disabled).toBe(false);
+  });
+
+  it("最高权限本人在班上也照旧可办", async () => {
+    const id = "usr_master_authority";
+    setup({ reviewOnly: true, user: { id, username: "master-authority", accountType: "master_authority" } as AdminUser, grants: REVIEW_GRANTS,
+      shifts: [{ ...row("s5"), cashierUserId: id }, { ...row("s7"), handoverToUserId: id }] });
+    await waitFor(() => expect(button("bar-shift-resolve-s5")?.disabled).toBe(false));
+    expect(button("bar-shift-witness-s7")?.disabled).toBe(false);
   });
 });

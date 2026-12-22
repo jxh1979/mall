@@ -1,6 +1,6 @@
 package com.complex.platform.merchantbilling;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -39,6 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import static com.complex.platform.common.Strings.trimToNull;
+import com.complex.platform.common.Hashing;
 import com.complex.platform.common.Strings;
 import static com.complex.platform.common.Strings.requireText;
 
@@ -720,7 +721,8 @@ public class MerchantBillingService {
     private String slug(String value) {
         String text = requireText(value, "idempotency_key").toLowerCase(Locale.ROOT)
                 .replaceAll("[^a-z0-9_-]", "_");
-        return text.length() <= 48 ? text : text.substring(0, 48);
+        // 第十八批 ED 段第 893 条：截断会让同一商户的几张账单撞同一号、后一张盖掉前一张，超长改取定长摘要。
+        return text.length() <= 48 ? text : Hashing.idempotencyCode(text);
     }
 
     private String requestId() {

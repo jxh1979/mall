@@ -3,7 +3,8 @@
     "V0.01": "补充退租驳回与关停结算财务复核事件",
     "V0.02": "补充收货库位申请、查询和批准登记留痕",
     "V0.03": "补充提成通告与按店生效留痕",
-    "V0.04": "补充单笔调整付款日的操作留痕"
+    "V0.04": "补充单笔调整付款日的操作留痕",
+    "V0.05": "补充现金定金当场退的操作留痕"
   },
   "business_types": {
     "access_grant_request": "权限申请",
@@ -855,6 +856,12 @@
     "bar.combo.saved_failed": "新增或修改酒吧套餐失败",
     "bar.combo.unarchive_failed": "取消存档酒吧套餐失败",
     "bar.combo.unarchived": "取消存档酒吧套餐",
+    "bar.deposit_cash_refund.view_failed": "查询待退现金定金失败",
+    "bar.deposit_cash_refund.viewed": "查询待退现金定金",
+    "bar.deposit_cash_refund_confirm_failed": "确认现金定金已退失败",
+    "bar.deposit_cash_refund_confirmed": "确认现金定金已退",
+    "bar.deposit_cash_refund_register_failed": "登记现金定金当场退失败",
+    "bar.deposit_cash_refund_registered": "登记现金定金当场退",
     "bar.deposit_rule.create_failed": "创建订台定金规则失败",
     "bar.deposit_rule.created": "创建订台定金规则",
     "bar.entitlement_redeem_failed": "酒水权益兑换承接失败",

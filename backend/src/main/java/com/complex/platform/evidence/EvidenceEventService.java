@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -75,6 +75,8 @@ public class EvidenceEventService {
     org.springframework.beans.factory.ObjectProvider<com.complex.platform.amusement.AmusementBusinessDayService> amusementBusinessDays;
     @org.springframework.beans.factory.annotation.Autowired
     org.springframework.beans.factory.ObjectProvider<com.complex.platform.bar.BarBusinessDayService> barBusinessDays;
+    @org.springframework.beans.factory.annotation.Autowired
+    org.springframework.beans.factory.ObjectProvider<com.complex.platform.bar.BarShiftService> barShifts;
     @org.springframework.beans.factory.annotation.Autowired
     org.springframework.beans.factory.ObjectProvider<com.complex.platform.inventory.PurchaseWorkflowService> purchaseWorkflows;
     @org.springframework.beans.factory.annotation.Autowired
@@ -498,6 +500,11 @@ public class EvidenceEventService {
         }
         if ("bar_business_day_config".equals(type)) {
             barBusinessDays.getObject().requireEvidenceScope(businessId, evidencePermission);
+            return Optional.empty();
+        }
+        if ("bar_shift".equals(type)) {
+            // 第十八批 ED 段第 640 条：返回空＝附件不记商户，否则综合体财务传的、本酒吧账号读不回。
+            barShifts.getObject().requireEvidenceScope(businessId, evidencePermission);
             return Optional.empty();
         }
         if (java.util.Set.of("staff_payroll_scheme", "staff_payroll_calendar", "staff_payroll_period", "staff_performance_rule").contains(type == null ? "" : type)) {

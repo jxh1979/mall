@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -185,7 +185,11 @@ final class JdbcBarRowMapper {
                 resultSet.getString("witnessed_by_user_id"),
                 nullableInstant(resultSet, "witnessed_at"),
                 resultSet.getString("responsible_user_id"),
-                java.util.List.of());
+                java.util.List.of(),
+                nullableLong(resultSet, "shortage_repaid_cent"),
+                resultSet.getString("shortage_repay_method"),
+                readStringList(resultSet.getString("shortage_evidence_attachment_ids")),
+                null);
     }
 
     BarProductRecord mapProduct(ResultSet resultSet, int rowNumber) throws SQLException {

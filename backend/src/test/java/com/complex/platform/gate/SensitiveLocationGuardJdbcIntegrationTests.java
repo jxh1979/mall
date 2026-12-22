@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -177,6 +177,28 @@ class SensitiveLocationGuardJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM parking_manual_releases WHERE project_id = ?", Integer.class, f.projectId))
                 .isZero();
         assertThat(rejections("recordParkingManualRelease", "out_of_range")).isEqualTo(1);
+    }
+
+    // 第十八批 ED 段第 641 条：收银台当场退现金定金，确认付钱范围外 403，定金状态不变。
+    @Test
+    void depositCashRefundConfirmationOutOfRangeRejected() throws Exception {
+        String bar = "bar_r123g_" + s;
+        String table = "table_r123g_" + s;
+        String booking = "reservation_r123g_" + s;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at, project_id)"
+                + " VALUES (?, '定位闸酒吧', 'bar', 'active', now(), now(), ?)", bar, f.projectId);
+        jdbc.update("INSERT INTO bar_tables (id, bar_id, merchant_id, table_code, table_name, table_type, capacity, allowed_pass_free_guest_count,"
+                + " min_consumption_cent, currency, status, created_at, updated_at)"
+                + " VALUES (?, ?, ?, 'A1', '卡座', 'card_seat', 6, 2, 0, 'CNY', 'active', now(), now())", table, bar, bar);
+        jdbc.update("INSERT INTO bar_reservations (id, bar_id, merchant_id, table_id, reserved_at, guest_count, status, deposit_amount_cent,"
+                + " deposit_status, deposit_channel, deposit_paid_at, order_source, created_at, updated_at)"
+                + " VALUES (?, ?, ?, ?, now(), 2, 'cancelled', 20000, 'paid', 'cash', now(), 'kiosk', now(), now())", booking, bar, bar, table);
+        RequestPostProcessor teller = staffs.staff("usr_r123g_dcr_" + s, "staff", f.projectId, bar, "bar.shift.manage");
+        perform(post("/api/v1/bar/reservations/" + booking + "/deposit-cash-refund/confirm").with(teller),
+                Map.of("idempotency_key", "r123g-dcr-" + s), FAR)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("SENSITIVE_OPERATION_OUT_OF_RANGE"));
+        assertThat(jdbc.queryForObject("SELECT deposit_status FROM bar_reservations WHERE id = ?", String.class, booking)).isEqualTo("paid");
+        assertThat(rejections("confirmBarReservationDepositCashRefund", "out_of_range")).isEqualTo(1);
     }
 
     // ---------- helpers ----------
