@@ -1,6 +1,6 @@
 # AGENTS.md
 
-版本：V0.02
+版本：V0.03
 
 ## Agent skills
 
@@ -31,7 +31,7 @@ single-context 布局，词表在仓库根的 `CONTEXT.md`。详见 `docs/agents
 
 2. **禁直推 main。** 一律 feature 分支 + `ops/160/propose-change.sh`(推分支开 PR) +
    `ops/160/merge-pr.sh`(等 predeploy-gates 对本 commit 变绿再合)。**不要手敲 `gh pr merge`**——
-   私有库免费版设不了 required check,红着也能合。CI 本身故障时可 `SKIP_CI_WAIT=1` 强合,须在 PR 说明原因。
+   main 没有设分支保护,红着也能合。CI 本身故障时可 `SKIP_CI_WAIT=1` 强合,须在 PR 说明原因。
    仓库装了 pre-push 钩子，直推会被拦，但提交已经落在 main 上了。
 
 3. **动手前先 `git fetch origin`**，核对 `HEAD == origin/main`。
