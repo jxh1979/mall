@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.50
+// 文件版本：V0.51
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -205,6 +205,9 @@ public class SupervisorReviewService {
                     List.of("reason"), "active", "one_level_up"),
             // 第十八批 DA 段第 435 条（第十八批裁决 99②「经提交人的直接上级批准后生效」）：游乐项目改正所属商户由提交人的直接上级复核。
             new SupervisorReviewPolicyRecord("amusement_project_merchant_change", "amusement.project.merchant_change", 0, 1, true,
+                    List.of("reason"), "active", "one_level_up"),
+            // 第十八批 ET 段第 753 条 753-R1（BSM:1804「经审批后生效」；规矩 14、39）：封账四流核对配置由提交人的直接上级批准。
+            new SupervisorReviewPolicyRecord("finance_four_flow_config", "finance.four_flow_config.adjust", 0, 1, true,
                     List.of("reason"), "active", "one_level_up"),
             // 第十八批 CT 段第 424 条（第十八批裁决 105 A4「办理人填理由、本店主管（直接上级）批准后撤销该笔」）：柜台充值撤销由申请人的直接上级复核。
             new SupervisorReviewPolicyRecord("stored_value_counter_topup_reversal", "customer.stored_value.counter_topup_reversal", 0, 1, true,

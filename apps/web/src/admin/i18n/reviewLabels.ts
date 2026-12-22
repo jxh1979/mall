@@ -1,4 +1,4 @@
-// 文件版本：V0.23
+// 文件版本：V0.24
 // 第十八批 I 段第 87 条（PGM:287「界面全中文（所有终端零英文）」）：主管复核的动作码、对象码、档位码与证据类型中文名，
 // 主管复核页与审批链页（ADM-GOV-009）共用（展示层翻译，提交仍原码）。原表与 formatReviewValue 自 SupervisorReviewPage.tsx 搬入。
 import { formatBusinessStatus } from "./statusLabels";
@@ -129,6 +129,8 @@ export const REVIEW_LABELS: Record<string, string> = {
   invoice_subject_rule: "开票规则版本",
   // 第十八批 DN 段第 696 条（控制席判定第 4 点，JDN2-36；规矩 53、14）：开票登记录错的改正，申请人的直接上级复核。
   "settlement.invoice.registration_correction": "改正开票登记", settlement_invoice_correction: "开票登记改正申请",
+  // 第十八批 ET 段第 753 条 753-R1（BSM:1804「由财务按业务类型逐类配置，经审批后生效」）：封账四流核对配置版本，提交人的直接上级批准。
+  "finance.four_flow_config.adjust": "调整封账四流核对配置", finance_four_flow_config: "封账四流核对配置",
 };
 
 export function formatReviewValue(value?: string | null) {

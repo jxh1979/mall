@@ -1,4 +1,4 @@
-// 文件版本：V0.88
+// 文件版本：V0.89
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -331,7 +331,11 @@ export const FIELD_LABELS: Record<string, string> = {
   period_label: "期间名称",
   period_type: "期间类型",
   period_month: "月份",
-  four_flows_confirmed: "四流一致确认",
+  // 第十八批 ET 段第 753 条（BSM:1804）：封账四流核对配置与核对单。
+  types: "业务类型",
+  type_label: "业务类型名称",
+  missing_config: "缺四流核对配置的业务类型",
+  checked_by_name: "记录人姓名",
   contract_id: "合同",
   dealer_id: "经销商",
   dealer_contract_id: "经销合同",
@@ -3973,7 +3977,8 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   item_type: { current_period: "本次分红", unpaid_dividend: "已算未发分红", reserve_pending: "保护线待释放" },
   duty_role: { primary: "主接", backup: "备用", supervisor: "物业主管", project_lead: "项目负责人", specialist: "专业处置人员" },
   alarm_type: { elevator: "电梯扶梯", hvac: "暖通空调", power: "配电供电", water_fire: "给排水消防" },
-  result: { pass: "通过", fail: "不通过" },
+  // 第十八批 ET 段第 753 条（BSM:2036「未配置或核对未通过不得封账」；BSM:1804「差异未清」）：passed、difference 为封账四流核对结果。
+  result: { pass: "通过", fail: "不通过", passed: "核对通过", difference: "差异未清" },
   overall_result: { pass: "通过", fail: "不通过", pending_rectification: "待整改" },
   // 第十八批 CG 段第 410 条 410-R2（PGM:846「「轻记录/重转整改工单」分级」）：巡检异常分级（同楼宇运营页、外包巡检页分级下拉）。
   abnormal_level: { light: "轻记录", heavy: "重转整改工单" },

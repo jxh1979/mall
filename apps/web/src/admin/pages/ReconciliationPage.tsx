@@ -11,6 +11,7 @@ import { KEY_VALUE_LABELS } from "../i18n/fieldLabels";
 import { hasPermissions } from "../security/PermissionGate";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { FinanceDailyClosePanel } from "./FinanceDailyClosePanel";
+import { FinanceFourFlowConfigPanel } from "./FinanceFourFlowConfigPanel";
 import { FinancePeriodClosePanel } from "./FinancePeriodClosePanel";
 import { BarShiftPanel } from "./BarShiftPanel";
 
@@ -537,6 +538,8 @@ export function ReconciliationPage({ api, user, setActionResult, setGlobalError,
       {kpiFocus ? null : <FinanceDailyClosePanel api={api} user={user} effectivePermissions={effectivePermissions} setGlobalError={setGlobalError} onGenerated={reload} />}
       {/* 第十八批 Z 段第 188 条 188-R2（BSM:1803；第十八批裁决 41「财务中心按综合体＋月份在平台办理」）：封账区块与日结区块并列，持 finance.period_close.execute 才显示，KPI 聚焦视图不放。 */}
       {kpiFocus ? null : <FinancePeriodClosePanel api={api} effectivePermissions={effectivePermissions} />}
+      {/* 第十八批 ET 段第 753 条 753-R4（BSM:1804「由财务按业务类型逐类配置，经审批后生效」）：封账四流核对配置，持 finance.four_flow_config.manage 才显示，KPI 聚焦视图不放。 */}
+      {kpiFocus ? null : <FinanceFourFlowConfigPanel api={api} user={user} effectivePermissions={effectivePermissions} />}
       {/* 第十八批 R 段第 142 条 142-R3（BSM:1848「财务看退款、差异、日结和结算依据。」；PGM:664「差异认定……由该酒吧对应的财务 BP 负责」）：收银交班复核平账与见证归档区块，同在 AdminDataState 之外、KPI 聚焦视图不放。 */}
       {kpiFocus ? null : <BarShiftPanel reviewOnly api={api} user={user} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} />}
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />

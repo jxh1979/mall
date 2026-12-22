@@ -1,4 +1,4 @@
-// 文件版本：V0.17
+// 文件版本：V0.18
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -93,6 +93,7 @@ const globalTables = new Set([
   "data_cleanup_jobs",
   "staff_penalty_cap_revisions",
   "payroll_tax_versions",
+  "finance_four_flow_config_versions",
 ]);
 
 function readMigrations() {

@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.60
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.61
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1492 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
-| OpenAPI 权限/通用权限状态数 | 447 | 人工权限矩阵正文未覆盖 346 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2984 | 人工事件矩阵正文未覆盖 2935 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1492 | 人工任务映射正文未逐项覆盖 1486 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 916 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI operation 数 | 1497 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI 权限/通用权限状态数 | 448 | 人工权限矩阵正文未覆盖 347 项；缺口以本文第 3 节补齐 |
+| OpenAPI 成功/失败事件数 | 2994 | 人工事件矩阵正文未覆盖 2945 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1497 | 人工任务映射正文未逐项覆盖 1491 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 919 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -263,6 +263,7 @@
 | `finance.dividend.view` | staff-token | merchant, platform | 8 | listDividendPlans, listDividendStatements, getDividendStatement, listDividendReserveReleases, listDividendPeriodHolds, listDividendCloseouts, listDividendTaxRates, listDividendBarLoans | OpenAPI 补充，以本附录为准 |
 | `finance.entity_tax.manage` | staff-token | platform | 7 | declareEntityTax, submitEntityTaxRate, withdrawEntityTaxRate, registerEntityTaxPayment, registerEntityTaxAdjustment, submitInvoiceSubjectRule, withdrawInvoiceSubjectRule | OpenAPI 补充，以本附录为准 |
 | `finance.entity_tax.view` | staff-token | platform | 3 | listEntityTaxDeclarations, listEntityTaxRates, getEntityTaxProfit | OpenAPI 补充，以本附录为准 |
+| `finance.four_flow_config.manage` | staff-token | platform | 3 | listFourFlowConfigs, submitFourFlowConfig, withdrawFourFlowConfig | OpenAPI 补充，以本附录为准 |
 | `finance.inventory_variance.post` | staff-token | project-merchant | 1 | postInventoryVariance | OpenAPI 补充，以本附录为准 |
 | `finance.locked_backfill.request` | staff-token | project-entity | 1 | requestArApAdjustment | OpenAPI 补充，以本附录为准 |
 | `finance.merchant_expense.manage` | staff-token | merchant, platform | 4 | createMerchantExpenseEntry, listMerchantExpenseDispatchOptions, reverseMerchantExpenseEntry, syncMerchantExpenseAuto | OpenAPI 补充，以本附录为准 |
@@ -271,7 +272,7 @@
 | `finance.payment.register` | staff-token | platform, project-bar-table, project-entity, project-merchant, project-order | 10 | settleBarBill, requestBarBillStoredValueSmsCode, createArApPayment, createArApPaymentConfirmation, confirmOfflinePayment, initiateInternalPayment, recordInternalPaymentFailure, changeInternalPayablePayDay, postponeInternalPaymentForFunds, confirmTicketOrderPayment | 已在权限矩阵正文出现 |
 | `finance.payroll.payment.register` | staff-token | project-entity | 4 | preparePayrollBankPayment, createPayrollPaymentConfirmation, submitPayrollBankPaymentFact, confirmPayrollBankPaymentResult | OpenAPI 补充，以本附录为准 |
 | `finance.payroll.view` | staff-token | project-entity | 1 | getPayrollBankPaymentContext | OpenAPI 补充，以本附录为准 |
-| `finance.period_close.execute` | staff-token | project | 2 | listFinancePeriodCloses, closeFinancePeriod | OpenAPI 补充，以本附录为准 |
+| `finance.period_close.execute` | staff-token | project | 4 | listFinancePeriodCloses, closeFinancePeriod, getFourFlowChecks, saveFourFlowChecks | OpenAPI 补充，以本附录为准 |
 | `finance.points_recovery.view` | staff-token | project-merchant | 1 | getPointsRecoveryDetail | OpenAPI 补充，以本附录为准 |
 | `finance.points_recovery.waive` | staff-token | project-merchant | 1 | waivePointsRecovery | OpenAPI 补充，以本附录为准 |
 | `finance.property_fee.manage` | staff-token | project, project-merchant | 3 | listPropertyFeeRates, createPropertyFeeRate, billPropertyFee | OpenAPI 补充，以本附录为准 |
@@ -1732,6 +1733,16 @@
 | `finance.daily_close.viewed` | success | `listDailyCloses` | `GET` | `/api/v1/finance/daily-closes` | FIN-财务台账 | `finance.daily_close.manage` | 接口级事件，以本附录为准 |
 | `finance.deposit.action_failed` | failure | `recordDepositAction` | `POST` | `/api/v1/finance/deposits/actions` | FIN-财务台账 | `finance.deposit.manage` | 接口级事件，以本附录为准 |
 | `finance.deposit.action_recorded` | success | `recordDepositAction` | `POST` | `/api/v1/finance/deposits/actions` | FIN-财务台账 | `finance.deposit.manage` | 接口级事件，以本附录为准 |
+| `finance.four_flow_check.save_failed` | failure | `saveFourFlowChecks` | `POST` | `/api/v1/finance/period-closes/four-flow-checks` | FIN-财务台账 | `finance.period_close.execute` | 接口级事件，以本附录为准 |
+| `finance.four_flow_check.saved` | success | `saveFourFlowChecks` | `POST` | `/api/v1/finance/period-closes/four-flow-checks` | FIN-财务台账 | `finance.period_close.execute` | 接口级事件，以本附录为准 |
+| `finance.four_flow_check.view_failed` | failure | `getFourFlowChecks` | `GET` | `/api/v1/finance/period-closes/four-flow-checks` | FIN-财务台账 | `finance.period_close.execute` | 接口级事件，以本附录为准 |
+| `finance.four_flow_check.viewed` | success | `getFourFlowChecks` | `GET` | `/api/v1/finance/period-closes/four-flow-checks` | FIN-财务台账 | `finance.period_close.execute` | 接口级事件，以本附录为准 |
+| `finance.four_flow_config.submit_failed` | failure | `submitFourFlowConfig` | `POST` | `/api/v1/finance/four-flow-configs` | FIN-财务台账 | `finance.four_flow_config.manage` | 接口级事件，以本附录为准 |
+| `finance.four_flow_config.submitted` | success | `submitFourFlowConfig` | `POST` | `/api/v1/finance/four-flow-configs` | FIN-财务台账 | `finance.four_flow_config.manage` | 接口级事件，以本附录为准 |
+| `finance.four_flow_config.view_failed` | failure | `listFourFlowConfigs` | `GET` | `/api/v1/finance/four-flow-configs` | FIN-财务台账 | `finance.four_flow_config.manage` | 接口级事件，以本附录为准 |
+| `finance.four_flow_config.viewed` | success | `listFourFlowConfigs` | `GET` | `/api/v1/finance/four-flow-configs` | FIN-财务台账 | `finance.four_flow_config.manage` | 接口级事件，以本附录为准 |
+| `finance.four_flow_config.withdraw_failed` | failure | `withdrawFourFlowConfig` | `POST` | `/api/v1/finance/four-flow-configs/{id}/withdraw` | FIN-财务台账 | `finance.four_flow_config.manage` | 接口级事件，以本附录为准 |
+| `finance.four_flow_config.withdrawn` | success | `withdrawFourFlowConfig` | `POST` | `/api/v1/finance/four-flow-configs/{id}/withdraw` | FIN-财务台账 | `finance.four_flow_config.manage` | 接口级事件，以本附录为准 |
 | `finance.internal_payment.fail_record_failed` | failure | `recordInternalPaymentFailure` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/payment-attempts/{attempt_id}/failure` | FIN-财务台账 | `finance.payment.register` | 接口级事件，以本附录为准 |
 | `finance.internal_payment.failed` | success | `recordInternalPaymentFailure` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/payment-attempts/{attempt_id}/failure` | FIN-财务台账 | `finance.payment.register` | 接口级事件，以本附录为准 |
 | `finance.internal_payment.initiate_failed` | failure | `initiateInternalPayment` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/payment-attempts` | FIN-财务台账 | `finance.payment.register` | 接口级事件，以本附录为准 |
@@ -4011,6 +4022,7 @@
 | FIN-财务台账 | `getDividendStatement` | `GET` | `/api/v1/finance/dividends/statements/{id}` | 分红计算单详情（头 + 算式明细行，逐项可追溯到三个来源台账） | `finance.dividend.view` | `dividend.statement_viewed` / `dividend.statement_view_failed` | web, merchant_portal, merchant_app | operation 级补充 |
 | FIN-财务台账 | `getEntityTaxProfit` | `GET` | `/api/v1/finance/entity-taxes/profits` | 经营主体所属期收入、成本与利润汇总 | `finance.entity_tax.view` | `entity_tax.profit_viewed` / `entity_tax.profit_view_failed` | web | operation 级补充 |
 | FIN-财务台账 | `getFinanceRefund` | `GET` | `/api/v1/finance/refunds/{refund_id}` | 读取退款详情和全部办理记录 | `finance.ar_ap.view` | `finance_refund.viewed` / `finance_refund.view_failed` | web | operation 级补充 |
+| FIN-财务台账 | `getFourFlowChecks` | `GET` | `/api/v1/finance/period-closes/four-flow-checks` | 查询封账四流核对单（按综合体＋月份） | `finance.period_close.execute` | `finance.four_flow_check.viewed` / `finance.four_flow_check.view_failed` | web | operation 级补充 |
 | FIN-财务台账 | `getInternalPayableExecution` | `GET` | `/api/v1/finance/internal-payables/{ar_ap_item_id}` | 查普通内部结算往来的付款时点与执行状态 | `finance.ar_ap.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | FIN-财务台账 | `getPayrollBankPaymentContext` | `GET` | `/api/v1/finance/payroll/{statementId}/payment-attempts` | 读取工资银行记录与同日补差事项 | `finance.payroll.view` | `finance.payroll.attempts_viewed` / `finance.payroll.attempts_view_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
 | FIN-财务台账 | `getPointsRecoveryDetail` | `GET` | `/api/v1/finance/points-recoveries/{customerId}` | 查看会员全部积分追回及豁免记录 | `finance.points_recovery.view` | `points.recovery.viewed` / `points.recovery.view_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
@@ -4036,6 +4048,7 @@
 | FIN-财务台账 | `listFinancePeriodCloses` | `GET` | `/api/v1/finance/period-closes` | 查询已封账月份 | `finance.period_close.execute` | `finance_period.viewed` / `finance_period.view_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listFinanceReconciliationStageLimits` | `GET` | `/api/v1/finance/reconciliation/stage-limits` | 查询对账差异停留时限（按项目） | `finance.reconciliation.policy.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | FIN-财务台账 | `listFinanceRefunds` | `GET` | `/api/v1/finance/refunds` | 读取退款台账及未结状态 | `finance.ar_ap.view` | `finance_refund.listed` / `finance_refund.list_failed` | web | operation 级补充 |
+| FIN-财务台账 | `listFourFlowConfigs` | `GET` | `/api/v1/finance/four-flow-configs` | 查询封账四流核对配置（今天生效的版本、全部版本与业务类型目录） | `finance.four_flow_config.manage` | `finance.four_flow_config.viewed` / `finance.four_flow_config.view_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listMerchantExpenseDispatchCosts` | `GET` | `/api/v1/finance/merchant-expenses/dispatch-costs` | 派驻人员非报酬费用逐人统计（酒吧承担） | `finance.merchant_expense.view` | `merchant_expense.dispatch_costs_viewed` / `merchant_expense.dispatch_costs_view_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listMerchantExpenseDispatchOptions` | `GET` | `/api/v1/finance/merchant-expenses/dispatch-options` | 录入「其他」费用时可选的派驻人员 | `finance.merchant_expense.manage` | `merchant_expense.dispatch_options_viewed` / `merchant_expense.dispatch_options_view_failed` | web | operation 级补充 |
 | FIN-财务台账 | `listMerchantExpensePeriodLocks` | `GET` | `/api/v1/finance/merchant-expenses/period-locks` | 查询某月已关账（分红核算完成、费用台账冻结）的商户清单（前端据此禁用费用录入/冲销） | `finance.merchant_expense.view` | `merchant_expense.period_locks_viewed` / `merchant_expense.period_locks_view_failed` | web | operation 级补充 |
@@ -4070,10 +4083,12 @@
 | FIN-财务台账 | `reviewDividendCloseoutExit` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/exit-review` | 财务复核退租驳回后保留的关停单 | `finance.dividend.manage` | `dividend.closeout_exit_reviewed` / `dividend.closeout_exit_review_failed` | web | operation 级补充 |
 | FIN-财务台账 | `revokeStaffRetroBadDebt` | `POST` | `/api/v1/finance/ar-ap-items/{id}/bad-debts/{bad_debt_id}/revoke` | 最高权限撤销转坏账 | `finance.ar_ap.manage` | `staff.commission_retro.receivable_bad_debt_revoked` / `staff.commission_retro.receivable_bad_debt_revoke_failed` | web | operation 级补充 |
 | FIN-财务台账 | `saveFinanceReconciliationStageLimit` | `PUT` | `/api/v1/finance/reconciliation/stage-limits/{project_id}` | 配置对账差异停留时限（按项目、按阶段，时限与上下限同配） | `finance.reconciliation.policy.manage` | `finance.reconciliation_stage_limit.saved` / `finance.reconciliation_stage_limit.save_failed` | web | operation 级补充 |
+| FIN-财务台账 | `saveFourFlowChecks` | `POST` | `/api/v1/finance/period-closes/four-flow-checks` | 保存一类业务的封账四流核对结果 | `finance.period_close.execute` | `finance.four_flow_check.saved` / `finance.four_flow_check.save_failed` | web | operation 级补充 |
 | FIN-财务台账 | `submitDividendCloseout` | `POST` | `/api/v1/finance/dividends/closeouts/{id}/submit` | 关停结算提交财务、法务核实（本次分红出单后逐条填法律性质与处理方式，进统一审批） | `finance.dividend.manage` | `dividend.closeout_submitted` / `dividend.closeout_submit_failed` | web | operation 级补充 |
 | FIN-财务台账 | `submitDividendStatement` | `POST` | `/api/v1/finance/dividends/statements/{id}/submit` | 提交审阅：draft → pending_review（预览单不可提交） | `finance.dividend.manage` | `dividend.submitted` / `dividend.submit_failed` | web | operation 级补充 |
 | FIN-财务台账 | `submitDividendTaxRate` | `POST` | `/api/v1/finance/dividends/tax-rates` | 提交分红代扣个税税率新版本（全平台统一；存为草案并提交财务、税务、法务审核与最高确认，批准后自生效起始日期起用） | `finance.dividend.manage` | `dividend.tax_rate_submitted` / `dividend.tax_rate_submit_failed` | web | operation 级补充 |
 | FIN-财务台账 | `submitEntityTaxRate` | `POST` | `/api/v1/finance/entity-taxes/rates` | 提交税率版本（存为草案并提交财务、税务、法务审核与最高确认，批准后按生效起始日期起用） | `finance.entity_tax.manage` | `entity_tax.rate_submitted` / `entity_tax.rate_submit_failed` | web | operation 级补充 |
+| FIN-财务台账 | `submitFourFlowConfig` | `POST` | `/api/v1/finance/four-flow-configs` | 提交封账四流核对配置新版本（整份提交，提交人的直接上级批准后自生效起始日期起用） | `finance.four_flow_config.manage` | `finance.four_flow_config.submitted` / `finance.four_flow_config.submit_failed` | web | operation 级补充 |
 | FIN-财务台账 | `submitPayrollBankPaymentFact` | `POST` | `/api/v1/finance/payroll/payment-attempts/{id}/submit` | 登记工资银行已发起事实 | `finance.payroll.payment.register` | `finance.payroll.submit` / `finance.payroll.payment_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
 | FIN-财务台账 | `summarizeMerchantExpenses` | `GET` | `/api/v1/finance/merchant-expenses/summary` | 商户费用期间汇总（按商户+月份分类型合计，分红引擎费用侧取数点） | `finance.merchant_expense.view` | `merchant_expense.summary_viewed` / `merchant_expense.summary_view_failed` | web | operation 级补充 |
 | FIN-财务台账 | `syncMerchantExpenseAuto` | `POST` | `/api/v1/finance/merchant-expenses/sync-auto` | 自动挂接能耗费/物业费/租金账单到费用台账（按期幂等可重跑） | `finance.merchant_expense.manage` | `merchant_expense.auto_synced` / `merchant_expense.auto_sync_failed` | web | operation 级补充 |
@@ -4084,6 +4099,7 @@
 | FIN-财务台账 | `withdrawDividendPlanVersion` | `POST` | `/api/v1/finance/dividends/plans/{id}/withdraw` | 撤回待审批的分红方案版本（提交人本人或最高权限；审批单一并撤掉） | `finance.dividend.manage` | `dividend.plan_withdrawn` / `dividend.plan_withdraw_failed` | web | operation 级补充 |
 | FIN-财务台账 | `withdrawDividendTaxRate` | `POST` | `/api/v1/finance/dividends/tax-rates/{id}/withdraw` | 撤回审批中的分红代扣个税税率版本（提交人本人或最高权限；复核单一并撤掉） | `finance.dividend.manage` | `dividend.tax_rate_withdrawn` / `dividend.tax_rate_withdraw_failed` | web | operation 级补充 |
 | FIN-财务台账 | `withdrawEntityTaxRate` | `POST` | `/api/v1/finance/entity-taxes/rates/{id}/withdraw` | 撤回审批中的税率版本（提交人本人或最高权限；复核单一并撤掉） | `finance.entity_tax.manage` | `entity_tax.rate_withdrawn` / `entity_tax.rate_withdraw_failed` | web | operation 级补充 |
+| FIN-财务台账 | `withdrawFourFlowConfig` | `POST` | `/api/v1/finance/four-flow-configs/{id}/withdraw` | 撤回待审的封账四流核对配置版本（提交人本人或最高权限，复核单一并撤掉） | `finance.four_flow_config.manage` | `finance.four_flow_config.withdrawn` / `finance.four_flow_config.withdraw_failed` | web | operation 级补充 |
 | GOV-平台治理 | `approveDeleteMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/delete-approve` | 审批商户删除申请 | `merchant.profile.approve` | `merchant.delete_approved` / `merchant.delete_approve_failed` | web | operation 级补充 |
 | GOV-平台治理 | `approveDeleteSpaceType` | `POST` | `/api/v1/platform/space-types/{id}/delete-approve` | 审批空间种类删除申请 | `authenticated` | `space_type.delete_approved` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `approveSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/approve` | 主管审批或驳回复核记录 | `governance.supervisor_review.approve` | `governance.supervisor_review.decided` / `governance.supervisor_review.decide_failed` | web | operation 级补充 |

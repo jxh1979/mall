@@ -11,7 +11,7 @@
 - VISUAL_REGRESSION_BASELINES_TRACKED
 - NO_STALE_UI_ACCEPTANCE_COUNTS
 
-更新时间：2026-12-22T22:30:33.147Z
+更新时间：2026-12-22T23:07:34.643Z
 执行位置：192.168.88.160，`/home/james/complex-management`
 
 ## 1. 本轮闭环结论
@@ -23,8 +23,8 @@
 | 需求矩阵完整实现 | 88/97 | `docs/closed-loop-current-state-snapshot-latest.json` |
 | 完整后台 MVP | 9/9 | `docs/full-admin-mvp-requirements-code-matrix-v0.1.csv` |
 | 完整后台非首批 | 22/22 | `docs/full-admin-remaining-requirements-code-matrix-v0.1.csv` |
-| 后端测试 | 8767 | `backend/target/surefire-reports` |
-| Web 单元测试定义 | 2499 | `apps/web/src/**/*.test.*` |
+| 后端测试 | 8788 | `backend/target/surefire-reports` |
+| Web 单元测试定义 | 2507 | `apps/web/src/**/*.test.*` |
 | Playwright 常规 UI | 48 | `playwright-report/index.html` |
 | Playwright 真实后端 UI | 3（报告缺失，未跑） | `playwright-report-real-backend/index.html` |
 | 视觉回归截图基线 | 4 | `tests/e2e/**/*-snapshots/*.png` |
@@ -37,7 +37,7 @@
 
 | 项目 | 当前值 |
 |---|---:|
-| main JS | apps/web/dist/assets/main-BKQUXe5C.js，4337 bytes |
+| main JS | apps/web/dist/assets/main-OIhE0cwc.js，4337 bytes |
 | largest asset | apps/web/dist/assets/vendor-antd-Bh_XtmOr.js，251112 bytes |
 | main bundle warning | 不预期出现 |
 | dist index | 存在 |
