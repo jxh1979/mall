@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PermissionTemplatesPage } from "./PermissionTemplatesPage";
@@ -405,5 +405,66 @@ describe("PermissionTemplatesPage 含须审批权限的模板预先变灰（605-
     });
     expect(hint()).toBe("");
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("access/permissions"))).toBe(false);
+  });
+});
+
+// 第十八批 EK 段第 684 条 684-R2（rules-decided 第 36 条；PGM:682 外审「只能查看、不能修改任何业务数据」）与第 481 条 481-R7（最高权限改模板，同岗待审的随之生效）。
+describe("PermissionTemplatesPage 外审目标预先变灰、最高权限改模板先说明（684-R2、481-R7）", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const AUDIT_TEMPLATES = [
+    { id: "tpl-draft", template_name: "合同起草", template_type: "base", status: "active", permission_codes: ["contract.draft.manage", "finance.view"] },
+    { id: "tpl-view", template_name: "财务查看", template_type: "base", status: "active", permission_codes: ["finance.view"] },
+  ];
+  const AUDIT_PERMISSIONS = [...PERMISSIONS, { permission_code: "contract.draft.manage", permission_name: "起草合同条款", domain: "contract" }];
+  const AUDIT_USERS = [...USERS, { id: "u-audit", username: "外审甲", account_type: "outsourced_vendor", status: "active" }];
+  const PLATFORM_ADMIN = { id: "u1", username: "admin", accountType: "platform_admin" };
+  const MASTER = { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" };
+  const FOLLOW_UP = "改动权限后，同岗原来待审批、被驳回的须审批权限会随之生效；只改名称不影响。";
+
+  async function openPage(user: AdminPageProps["user"]) {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("audit-data-windows")) {
+        return Promise.resolve(envelope([{ user_id: "u-audit", data_from: "2026-01-01", data_to: "2026-12-31", external_audit: true }]));
+      }
+      if (url.includes("permission-templates")) return Promise.resolve(envelope(AUDIT_TEMPLATES));
+      if (url.includes("access/permissions")) return Promise.resolve(envelope(AUDIT_PERMISSIONS));
+      if (url.includes("access/users")) return Promise.resolve(envelope(AUDIT_USERS));
+      return Promise.resolve(envelope([]));
+    }));
+    const props: AdminPageProps = { api: new AdminApi("test-token"), user, setActionResult: vi.fn(), setGlobalError: vi.fn(), effectivePermissions: ADMIN_PERMS };
+    render(<PermissionTemplatesPage {...props} />);
+    await waitFor(() => expect((screen.getByTestId("permission-template-edit-name") as HTMLInputElement).value).toBe("合同起草"));
+  }
+  const applyButton = () => screen.getByTestId("permission-template-apply") as HTMLButtonElement;
+  const auditHint = () => screen.queryByTestId("permission-template-apply-audit-hint")?.textContent ?? "";
+  const targets = (value: string) => fireEvent.change(screen.getByTestId("permission-template-target-users"), { target: { value } });
+
+  it.each([PLATFORM_ADMIN, MASTER])("$username：目标里有外审账号、模板含修改类权限，「应用模板」变灰并写出账号与权限中文名；换成纯查看模板可点", async (user: AdminPageProps["user"]) => {
+    await openPage(user);
+    targets("u-1，u-audit");
+    await waitFor(() => expect(applyButton().disabled).toBe(true));
+    expect(auditHint()).toContain("外审账号只能查看");
+    expect(auditHint()).toContain("外审甲（起草合同条款）");
+    expect(auditHint()).not.toContain("张三");
+    fireEvent.click(screen.getByTestId("permission-template-select-tpl-view"));
+    await waitFor(() => expect(applyButton().disabled).toBe(false));
+    expect(auditHint()).toBe("");
+  });
+
+  it("目标不含外审账号：含修改类权限的模板照常可点", async () => {
+    await openPage(PLATFORM_ADMIN);
+    targets("u-1");
+    expect(applyButton().disabled).toBe(false);
+    expect(auditHint()).toBe("");
+  });
+
+  it("最高权限「保存修改」旁先写明同岗待审、被驳回的会随之生效；平台管理员没有这句", async () => {
+    await openPage(MASTER);
+    await waitFor(() => expect(screen.queryByText(FOLLOW_UP)).not.toBeNull());
+    cleanup();
+    await openPage(PLATFORM_ADMIN);
+    expect(screen.queryByText(FOLLOW_UP)).toBeNull();
   });
 });

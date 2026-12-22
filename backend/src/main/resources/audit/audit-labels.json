@@ -522,6 +522,7 @@
     "access.user_position.derivation_revoked": "收回岗位派生角色与套用",
     "access.user_position.high_risk_already_approved": "岗位高危权限已批准保持生效",
     "access.user_position.high_risk_already_denied": "岗位高危权限已拒绝",
+    "access.user_position.high_risk_granted": "岗位高危权限当场生效",
     "access.user_position.high_risk_held": "挂起岗位高危权限待审批",
     "access.user_position.high_risk_released": "释放岗位高危权限",
     "access.user_position.high_risk_voided": "作废岗位高危权限释放单",

@@ -1,4 +1,4 @@
-// 文件版本：V0.47
+// 文件版本：V0.48
 export type AdminUser = {
   id: string;
   username: string;
@@ -152,8 +152,8 @@ export type AccessUserRow = {
   operatorNote?: string | null;
 };
 
-/** 第十八批 BX 段第 372 条：外审数据时段一行（起止两端都含）。 */
-export type AuditDataWindowRow = { userId: string; dataFrom: string; dataTo: string };
+/** 第十八批 BX 段第 372 条：外审数据时段一行（起止两端都含）；externalAudit＝该账号当前带外审标记（684-R1）。 */
+export type AuditDataWindowRow = { userId: string; dataFrom: string; dataTo: string; externalAudit: boolean };
 
 export type PermissionDefinitionRow = {
   permissionCode?: string;

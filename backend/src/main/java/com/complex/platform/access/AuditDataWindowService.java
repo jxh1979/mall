@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.access.dto.AuditDataWindowRequest;
@@ -8,10 +8,16 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -25,6 +31,11 @@ import org.springframework.stereotype.Service;
 public class AuditDataWindowService {
 
     static final String EXTERNAL_AUDIT_TEMPLATE = "tpl_auditor_external";
+    /**
+     * 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」；PGM:683 审计人员经审批可导出）：查看类权限码——以查看、读取、导出结尾，含「看指派给我的」等带后缀的。
+     * 另放行「管理本机构下属账号」：PGM:681 外部机构可自行开通或停用下属，V183 注明它不碰业务数据。
+     */
+    private static final Pattern VIEW_ONLY = Pattern.compile("^.+\\.(view|read|export)(_[a-z]+)?$|^partner\\.subordinate\\.manage$");
 
     private final NamedParameterJdbcTemplate jdbc;
     private final AuthorizationService authorization;
@@ -47,7 +58,7 @@ public class AuditDataWindowService {
             return find(actor.id());
         }
         // ponytail: 员工每次请求多一次主键查询，有时段行才再查外审标记；员工请求量成负担时改成登录时算好放会话。
-        return "staff".equals(actor.accountType()) ? find(actor.id()).filter(window -> marks(actor.id())) : Optional.empty();
+        return "staff".equals(actor.accountType()) ? find(actor.id()).filter(window -> marks(actor.id(), false)) : Optional.empty();
     }
 
     /** 本请求登录人的时段；未登录、匿名、认不出的主体即空。 */
@@ -94,7 +105,7 @@ public class AuditDataWindowService {
                             "data_to", to.toString(),
                             "data_from_before", before.map(window -> window.from().toString()).orElse(""),
                             "data_to_before", before.map(window -> window.to().toString()).orElse("")));
-            return new AuditDataWindowRecord(userId, from, to);
+            return new AuditDataWindowRecord(userId, from, to, marks(userId, false));
         }, AuditDataWindowRecord.class);
     }
 
@@ -104,7 +115,7 @@ public class AuditDataWindowService {
         List<AuditDataWindowRecord> rows = jdbc.query(
                 "SELECT user_id, data_from, data_to FROM audit_data_windows ORDER BY user_id", Map.of(),
                 (rs, n) -> new AuditDataWindowRecord(rs.getString("user_id"), rs.getObject("data_from", LocalDate.class),
-                        rs.getObject("data_to", LocalDate.class)));
+                        rs.getObject("data_to", LocalDate.class), false));
         if (!authorization.isPlatformAdmin(actor)) {
             String merchant = actor.merchantId() == null || actor.merchantId().isBlank() ? null : actor.merchantId();
             ProjectReach reach = merchant != null ? null : authorization.projectReach(actor, "access.user.view");
@@ -114,6 +125,7 @@ public class AuditDataWindowService {
                             .orElse(false))
                     .toList();
         }
+        rows = rows.stream().map(row -> new AuditDataWindowRecord(row.userId(), row.dataFrom(), row.dataTo(), marks(row.userId(), false))).toList();
         audit.recordSuccess("access.audit_data_window.viewed", "access.user.view", "access_user", "all", null, null,
                 Map.of("count", rows.size()));
         return new PageResponse<>(rows, 1, rows.size(), rows.size());
@@ -123,22 +135,55 @@ public class AuditDataWindowService {
      * 372-R2（第十八批裁决 77「开外审权限必须划定数据起止日期」）：套外部审计模板（含其直接复制件）、定外部审计岗位，或给带外审标记的账号
      * 直接发临时授权、提临时权限申请之前，目标账号须已划定时段；缺的逐个列用户名后 409 AUDIT_DATA_WINDOW_REQUIRED。
      * 第十八批 DK 段第 604 条 604-R1：员工单独授予（直接授出与授权申请建单）同判。
+     * 第十八批 EK 段第 683 条 683-R1（PGM:682）：本类各入口都先判「外审只能查看」（{@link #requireViewOnly}）、再判时段；这是范围要求不是审批，最高权限同判。
      */
     public void requireBeforeGrant(PermissionTemplate template, List<AccessUser> targets) {
-        require(auditTemplate(template), targets);
+        requireViewOnly(auditTemplate(template), targets, grantCodes(template), false);
+        requireWindow(auditTemplate(template), targets);
+    }
+
+    /** 单独授予、临时授权与它们的申请建单：codes 是本次授出的权限码。 */
+    public void requireBeforeGrant(Collection<String> codes, AccessUser target) {
+        requireViewOnly(false, List.of(target), codes, false);
+        requireWindow(false, List.of(target));
+    }
+
+    /** 604-R1（第十八批裁决 77；判-3「全部加时段」）：直接装配角色、角色申请建单——授出的是外部审计角色，或目标已带外审标记时，目标须已划定时段。 */
+    public void requireBeforeRoleGrant(RoleRecord role, AccessUser target) {
+        requireViewOnly(auditRole(role), List.of(target), role.permissionCodes(), false);
+        requireWindow(auditRole(role), List.of(target));
     }
 
     /**
-     * 604-R1（第十八批裁决 77；判-3「全部加时段」）：直接装配角色、角色申请建单、定岗一族——授出的是外部审计角色，或映射模板是外部审计模板
-     * （含直接复制件），或目标已带外审标记时，目标须已划定时段。
+     * 604-R1 定岗一族（定岗、岗位申请建单、改职级、存岗位映射重算、改所属范围）：映射角色或映射模板（含直接复制件）是外部审计的，或目标已带外审标记时判。
+     * 683-R1（J683-08）：判只读时不看当前岗位派生的外审标记——换岗会把它们换掉，否则从外部审计岗调回普通岗会被误拦。
      */
-    public void requireBeforeRoleGrant(RoleRecord role, PermissionTemplate template, AccessUser target) {
-        require("role_auditor_external".equals(role.id()) || auditTemplate(template), List.of(target));
+    public void requireBeforePositionGrant(RoleRecord role, PermissionTemplate template, AccessUser target) {
+        boolean auditGrant = auditRole(role) || auditTemplate(template);
+        List<String> codes = new ArrayList<>(role.permissionCodes());
+        codes.addAll(grantCodes(template));
+        requireViewOnly(auditGrant, List.of(target), codes, true);
+        requireWindow(auditGrant, List.of(target));
     }
 
-    /** 18DK 控制席判定改动 3（第十八批裁决 77）：把账号绑进外部审计类机构即带上外审标记，绑之前该账号须已划定时段。 */
+    /** 683-R2：给在用模板加权限码等于当场授给在用员工，其中的外审账号只能新得查看类；不加时段闸（18DK 推出项第 27 条）。 */
+    void requireBeforeTemplateEdit(List<AccessUser> holders, Collection<String> added) {
+        requireViewOnly(false, holders, added, false);
+    }
+
+    /**
+     * 18DK 控制席判定改动 3（第十八批裁决 77）：把账号绑进外部审计类机构即带上外审标记，绑之前该账号须已划定时段；683-R2（J683-06）：
+     * 他已有的修改类权限也须先收回。
+     */
     public void requireBeforeAuditOrgBind(String userId) {
-        access.findUserById(userId).ifPresent(user -> require(true, List.of(user)));
+        access.findUserById(userId).ifPresent(user -> {
+            requireViewOnly(true, List.of(user), List.of(), false);
+            requireWindow(true, List.of(user));
+        });
+    }
+
+    private static boolean auditRole(RoleRecord role) {
+        return "role_auditor_external".equals(role.id());
     }
 
     private static boolean auditTemplate(PermissionTemplate template) {
@@ -146,9 +191,51 @@ public class AuditDataWindowService {
                 && (EXTERNAL_AUDIT_TEMPLATE.equals(template.id()) || EXTERNAL_AUDIT_TEMPLATE.equals(template.sourceTemplateId()));
     }
 
-    private void require(boolean auditGrant, List<AccessUser> targets) {
+    private List<String> grantCodes(PermissionTemplate template) {
+        return access.findTemplateItems(template.id()).stream().filter(item -> item.effect() == AccessRepository.Effect.GRANT)
+                .map(PermissionTemplateItem::permissionCode).toList();
+    }
+
+    /**
+     * 683-R1（PGM:682「两类都只能查看、不能修改任何业务数据」）：目标带外审标记，或授出的就是外审身份（auditGrant）时，本次授出而他现在还没有的码里不得有
+     * 修改类；他本来就有的不重判（J683-07，否则另装外审角色的在岗员工会让全岗映射都存不了）。外包账号由此变成外审的，他已有的修改类权限也须先收回（J683-06）。
+     */
+    private void requireViewOnly(boolean auditGrant, List<AccessUser> targets, Collection<String> codes, boolean exceptPosition) {
+        List<String> added = new ArrayList<>();
+        List<String> held = new ArrayList<>();
+        for (AccessUser target : targets) {
+            if (!auditGrant && !marks(target.id(), exceptPosition)) {
+                continue;
+            }
+            Set<String> owned = access.findPermissionEffects(target.id(), Instant.now()).stream()
+                    .filter(effect -> effect.effect() == AccessRepository.Effect.GRANT && !effect.consumed())
+                    .map(AccessRepository.PermissionEffect::permissionCode).collect(Collectors.toSet());
+            listEditing(added, target, codes.stream().filter(code -> !owned.contains(code)).toList());
+            if (auditGrant && "outsourced_vendor".equals(target.accountType())) {
+                listEditing(held, target, owned);
+            }
+        }
+        if (!added.isEmpty()) {
+            throw ApiException.conflict("AUDIT_ACCOUNT_VIEW_ONLY", "外审账号只能查看，不能授以下权限：" + String.join("；", added));
+        }
+        if (!held.isEmpty()) {
+            throw ApiException.conflict("AUDIT_ACCOUNT_VIEW_ONLY", "外审账号只能查看，请先收回以下权限：" + String.join("；", held));
+        }
+    }
+
+    /** 有修改类权限的，记一条「账号（权限中文名、……）」。 */
+    private void listEditing(List<String> lines, AccessUser target, Collection<String> codes) {
+        Set<String> editing = codes.stream().filter(code -> !VIEW_ONLY.matcher(code).matches()).collect(Collectors.toSet());
+        if (!editing.isEmpty()) {
+            Map<String, String> names = access.listPermissions().stream()
+                    .collect(Collectors.toMap(PermissionDefinition::permissionCode, PermissionDefinition::permissionName));
+            lines.add(target.username() + "（" + editing.stream().map(code -> names.getOrDefault(code, code)).sorted().collect(Collectors.joining("、")) + "）");
+        }
+    }
+
+    private void requireWindow(boolean auditGrant, List<AccessUser> targets) {
         List<String> missing = targets.stream()
-                .filter(target -> (auditGrant || marks(target.id())) && find(target.id()).isEmpty())
+                .filter(target -> (auditGrant || marks(target.id(), false)) && find(target.id()).isEmpty())
                 .map(AccessUser::username)
                 .toList();
         if (!missing.isEmpty()) {
@@ -159,19 +246,22 @@ public class AuditDataWindowService {
 
     /**
      * 外审标记：归属外部审计类外部机构，或装配了外部审计角色（含岗位派生，岗位行的派生角色），或套用了外部审计模板（含直接复制件；岗位派生的
-     * 模板套用也记在套用表）。613-R1：模板一支与有效权限同口径，套用与模板都启用中才算。
+     * 模板套用也记在套用表）。613-R1：模板一支与有效权限同口径，套用与模板都启用中才算。683-R1：exceptPosition 时不看当前岗位派生的角色与套用。
      */
-    private boolean marks(String userId) {
+    private boolean marks(String userId, boolean exceptPosition) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM access_users u JOIN external_partner_orgs o ON o.id = u.partner_org_id
                                 WHERE u.id = :id AND o.org_category = 'external_audit')
                     OR EXISTS (SELECT 1 FROM user_roles WHERE user_id = :id AND role_id = 'role_auditor_external')
-                    OR EXISTS (SELECT 1 FROM user_position_assignments WHERE user_id = :id AND assigned_role_id = 'role_auditor_external')
+                    OR EXISTS (SELECT 1 FROM user_position_assignments WHERE user_id = :id AND assigned_role_id = 'role_auditor_external'
+                                  AND NOT :except_position)
                     OR EXISTS (SELECT 1 FROM permission_template_applications p
                                  JOIN permission_templates t ON t.id = p.template_id AND t.status = 'active'
                                 WHERE p.target_type = 'user' AND p.target_id = :id AND p.status = 'active'
-                                  AND 'tpl_auditor_external' IN (t.id, t.source_template_id))
-                """, Map.of("id", userId), Boolean.class));
+                                  AND 'tpl_auditor_external' IN (t.id, t.source_template_id)
+                                  AND NOT (:except_position AND EXISTS (SELECT 1 FROM user_position_assignments u
+                                                                         WHERE u.user_id = :id AND p.id = ANY (u.position_application_ids))))
+                """, Map.of("id", userId, "except_position", exceptPosition), Boolean.class));
     }
 
     private Optional<AuditDataWindow> find(String userId) {

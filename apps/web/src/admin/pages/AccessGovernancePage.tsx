@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminDataState } from "../components/AdminDataState";
@@ -12,7 +12,8 @@ import { RowActions, type RowAction } from "../components/RowActions";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { groupPermissionsByMenuModule, permissionCode } from "../adminRoutes";
-import type { AccessUserRow, AdminPageProps, PermissionDefinitionRow } from "../types";
+import type { AccessUserRow, AdminPageProps, AuditDataWindowRow, PermissionDefinitionRow } from "../types";
+import { directGrantBlock, EXTERNAL_AUDIT_ROLE, MASTER_TEMPLATE_EDIT_NOTE } from "./permissionTemplateApproval";
 
 type BoundedInt = { value: number; min: number; max: number };
 type GrantPolicy = { windowDays: BoundedInt; positionThreshold: BoundedInt; userThreshold: BoundedInt;
@@ -243,6 +244,8 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
   const [newRole, setNewRole] = React.useState(NEW_ROLE);
   const [newRoleProjectsOpen, setNewRoleProjectsOpen] = React.useState(false);
   const [rolePermissions, setRolePermissions] = React.useState<PermissionDefinitionRow[]>([]);
+  // 684-R1：外审数据时段，null＝没读到（无权或失败），此时不预判外审。
+  const [auditWindows, setAuditWindows] = React.useState<AuditDataWindowRow[] | null>(null);
   // 可查看项目的候选条目：null＝还没读过。
   const [roleProjectOptions, setRoleProjectOptions] = React.useState<RoleProjectOption[] | null>(null);
   const [expandedRoleId, setExpandedRoleId] = React.useState("");
@@ -259,10 +262,11 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
   const canGrantView = hasPermissions(effectivePermissions, ["access.grant_request.view"]);
   const canUserView = hasPermissions(effectivePermissions, ["access.user.view"]);
   const canRoleView = hasPermissions(effectivePermissions, ["access.role.view"]);
-  // M736：权限字典与可查看项目候选不随页面加载请求——打开「＋ 新建角色」时各读一次；角色表展开「＋」要显示条目名称而候选还没读过时也读。
+  // M736：可查看项目候选不随页面加载请求——打开「＋ 新建角色」时读一次；角色表展开「＋」要显示条目名称而候选还没读过时也读。
   // 候选清单接口按 access.role.manage 门控，没有这个码的人不发请求（会 403），角色表只显示个数。
   const canRoleManage = hasPermissions(effectivePermissions, ["access.role.manage"]);
   const canRoleCreate = hasPermissions(effectivePermissions, ROLE_CREATE);
+  const canPermissionView = hasPermissions(effectivePermissions, ["access.permission.view"]);
   // M736 第二步：「改可查看项目」弹窗里「发起重新审批」按钮按申请权限显隐。
   const canGrantApply = hasPermissions(effectivePermissions, GRANT_APPLY);
   // M002-F37（治理地图第 651 行）：员工单独授予、解除员工显式拒绝、岗位模板高危权限释放三类申请只能由具备分配/取消分配角色权限的人发起。
@@ -272,13 +276,16 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
   const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
   const { loading, error, reload } = useAdminResource(
     async () => {
-      const [userRows, roleRows, templateRows, requestRows, grantSummary] = await Promise.all([
+      const [userRows, roleRows, templateRows, requestRows, grantSummary, dictionary, windows] = await Promise.all([
         canUserView ? api.get<AccessUserRow[]>("/api/v1/access/users") : Promise.resolve([] as AccessUserRow[]),
         canRoleView ? api.get<RoleRow[]>("/api/v1/access/roles") : Promise.resolve([] as RoleRow[]),
         canRoleAssign ? api.get<PositionRoleTemplateRow[]>(`/api/v1/access/position-role-templates?include_archived=${includeArchivedTemplates}`) : Promise.resolve([] as PositionRoleTemplateRow[]),
         canGrantView ? api.getPaged<AccessGrantRequestRow>(`/api/v1/access/grant-requests?page=${grantPage}`) : Promise.resolve({ items: [] as AccessGrantRequestRow[], total: 0, page: 1, size: 50 }),
         // 智能总结=纯统计副资源（GRANT_VIEW 权限，无权账号可能 403）：单独降级，不拖垮角色装配/审批主流程。
         loadSecondaryIfPermitted(canGrantView, () => api.get<AccessGrantSummary>("/api/v1/access/grant-requests/summary"), null as AccessGrantSummary | null),
+        // 684-R1（rules-decided 第 36 条）：权限字典与外审时段给装配角色、员工单独授予预先变灰用，读不到就保持点了才提示。
+        loadSecondaryIfPermitted(canPermissionView, () => api.get<PermissionDefinitionRow[]>("/api/v1/access/permissions"), [] as PermissionDefinitionRow[]),
+        loadSecondaryIfPermitted(canUserView, () => api.get<AuditDataWindowRow[]>("/api/v1/access/audit-data-windows"), null as AuditDataWindowRow[] | null),
       ]);
       setUsers(userRows ?? []);
       setRoles(roleRows ?? []);
@@ -288,6 +295,8 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
       setGrantTotal(requestRows.total);
       setSummary(grantSummary.data);
       setSummaryNotice(grantSummary.notice);
+      setRolePermissions(dictionary.data.filter((item) => permissionCode(item)));
+      setAuditWindows(windows.data);
     },
     { onError: setGlobalError, fallbackMessage: "访问治理数据读取失败", onStart: () => setGlobalError(null) },
   );
@@ -299,6 +308,18 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
     setReloadAfterOwnChange(false);
     void reload();
   }, [reloadAfterOwnChange, reload]);
+
+  // 684-R1：装配角色、员工单独授予（只看效果＝单独授予的「设置」）事先知道必被拒的原因，空串＝不变灰。
+  const assignRole = roles.find((row) => row.id === roleForm.roleId);
+  const roleAssignBlock = canRoleAssign && assignRole ? directGrantBlock({
+    content: assignRole, permissions: rolePermissions, windows: auditWindows, userId: roleForm.userId, isMaster, requestType: "用户角色",
+    auditRole: assignRole.id === EXTERNAL_AUDIT_ROLE,
+    crossProject: user.accountType !== "platform_admin" && Boolean(assignRole.viewAllProjects || assignRole.viewableProjectIds?.length),
+  }) : "";
+  const overrideBlock = canRoleAssign && overrideForm.effect === "grant" ? directGrantBlock({
+    content: { permissionCodes: splitTokens(overrideForm.permissionCodes) }, permissions: rolePermissions, windows: auditWindows,
+    userId: overrideForm.userId, isMaster, requestType: "员工单独授予",
+  }) : "";
 
   React.useEffect(() => {
     const firstUser = users[0]?.id ?? "";
@@ -440,7 +461,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
       setGlobalError("范围变更需填写变更理由");
       return;
     }
-    const result = await api.put<{ id?: string; reviewId?: string | null }>(`/api/v1/access/users/${encodeURIComponent(userId)}/scope`, {
+    const result = await api.put<{ id?: string; status?: string; reviewId?: string | null }>(`/api/v1/access/users/${encodeURIComponent(userId)}/scope`, {
       organizationId: scopeForm.organizationId.trim() || undefined,
       merchantId: scopeForm.merchantId.trim() || undefined,
       positionCode: scopeForm.positionCode.trim() || undefined,
@@ -449,7 +470,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
       finalApproverId: scopeForm.finalApproverId.trim() || undefined,
       operatorNote: "后台人员范围变更",
     });
-    setActionResult(`已提交用户 ${userId} 的范围变更：旧派生权限已失效，新范围待审批（复核单 ${result?.reviewId ?? "未生成"}）`);
+    setActionResult(`已提交用户 ${userId} 的范围变更：旧派生权限已失效，${result?.status === "applied" ? "新范围已生效" : `新范围待审批（复核单 ${result?.reviewId ?? "未生成"}）`}`);
     await reload();
   }
 
@@ -565,7 +586,8 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
     setRoleCreateOpen(true);
     try {
       const [permissionRows, optionRows] = await Promise.all([
-        api.get<PermissionDefinitionRow[]>("/api/v1/access/permissions"),
+        // 684-R1：页面加载时已读过字典，没读到（失败）才在这里再读一次。
+        rolePermissions.length ? Promise.resolve(rolePermissions) : api.get<PermissionDefinitionRow[]>("/api/v1/access/permissions"),
         api.get<RoleProjectOption[]>("/api/v1/access/role-project-options"),
       ]);
       setRolePermissions((permissionRows ?? []).filter((item) => permissionCode(item)));
@@ -640,11 +662,14 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
         finalApproverId: reduces ? roleEdit.finalApproverId.trim() || undefined : undefined,
         operatorNote: "后台改可查看项目",
       });
+      // 481-R7（BSM:576；481-R6）：最高权限本人增减当场生效。
+      const added = isMaster ? "当场生效。" : "所有持有人要各自重新审批通过，才能查看新增的项目。";
+      const removed = isMaster ? "当场生效。" : "审批通过后才生效，审批期间持有人仍能查看。";
       setActionResult([
-        delta.add.length ? `已增加 ${delta.add.length} 个可查看项目：所有持有人要各自重新审批通过，才能查看新增的项目。` : "",
-        delta.addAll ? "已勾选“可以查看全部项目”：所有持有人要各自重新审批通过，才能查看新增的项目。" : "",
-        delta.remove.length ? `减少的 ${delta.remove.length} 个可查看项目已提交审批：审批通过后才生效，审批期间持有人仍能查看。` : "",
-        delta.removeAll ? "去掉“可以查看全部项目”已提交审批：审批通过后才生效，审批期间持有人仍能查看。" : "",
+        delta.add.length ? `已增加 ${delta.add.length} 个可查看项目：${added}` : "",
+        delta.addAll ? `已勾选“可以查看全部项目”：${added}` : "",
+        delta.remove.length ? `${isMaster ? `已减少 ${delta.remove.length} 个可查看项目` : `减少的 ${delta.remove.length} 个可查看项目已提交审批`}：${removed}` : "",
+        delta.removeAll ? `${isMaster ? "已去掉“可以查看全部项目”" : "去掉“可以查看全部项目”已提交审批"}：${removed}` : "",
       ].join(""));
       setRoleEdit(null);
       await reload();
@@ -818,19 +843,21 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
           <input aria-label="新范围岗位编码" data-testid="access-user-scope-position" placeholder="新范围岗位编码（沿用可空）" value={scopeForm.positionCode} onChange={(event) => setScopeForm({ ...scopeForm, positionCode: event.target.value })} />
           <select aria-label="新范围职级" data-testid="access-user-scope-level" value={scopeForm.staffLevelId} onChange={(event) => setScopeForm({ ...scopeForm, staffLevelId: event.target.value })}><option value="">沿用原职级</option>{staffLevelOptions()}</select>
           <input aria-label="变更理由" data-testid="access-user-scope-reason" placeholder="变更理由" value={scopeForm.reason} onChange={(event) => setScopeForm({ ...scopeForm, reason: event.target.value })} />
-          <input aria-label="主线最终审批人" data-testid="access-user-scope-final-approver" placeholder="主线最终审批人账号（可空）" value={scopeForm.finalApproverId} onChange={(event) => setScopeForm({ ...scopeForm, finalApproverId: event.target.value })} />
-          <PermissionButton permissionsState={effectivePermissions} permissions={ASSIGN} data-testid="access-user-scope-change" disabled={writeBusy} onClick={() => void runWrite(changeUserScope, "范围变更提交失败")}>提交范围变更（先审批后生效）</PermissionButton>
+          {/* 481-R7（BSM:576）：最高权限本人提交即生效，不填最终审批人。 */}
+          {isMaster ? null : <input aria-label="主线最终审批人" data-testid="access-user-scope-final-approver" placeholder="主线最终审批人账号（可空）" value={scopeForm.finalApproverId} onChange={(event) => setScopeForm({ ...scopeForm, finalApproverId: event.target.value })} />}
+          <PermissionButton permissionsState={effectivePermissions} permissions={ASSIGN} data-testid="access-user-scope-change" disabled={writeBusy} onClick={() => void runWrite(changeUserScope, "范围变更提交失败")}>{isMaster ? "提交范围变更（最高权限本人提交即生效）" : "提交范围变更（先审批后生效）"}</PermissionButton>
         </div>
-        <div className="admin-muted-action" data-testid="access-user-scope-boundary">保存所属商户或跨项目变更时，旧岗位或旧范围派生权限立即失效；新范围权限每次均须先审批，审批通过后方可生效；模板内既有高危权限不因在模板内而免审。</div>
+        <div className="admin-muted-action" data-testid="access-user-scope-boundary">保存所属商户或跨项目变更时，旧岗位或旧范围派生权限立即失效；新范围权限每次均须先审批，审批通过后方可生效；模板内既有高危权限不因在模板内而免审（最高权限本人提交的即时生效）。</div>
 
         <h3>直接装配角色</h3>
         <div className="admin-inline-form" data-testid="access-role-assignment-form">
           <select aria-label="装配用户" value={roleForm.userId} onChange={(event) => setRoleForm({ ...roleForm, userId: event.target.value })}>{users.map((user) => <option key={user.id} value={user.id}>{user.username} ({user.id})</option>)}</select>
           <select aria-label="装配角色" value={roleForm.roleId} onChange={(event) => setRoleForm({ ...roleForm, roleId: event.target.value })}>{roles.map((role) => <option key={role.id} value={role.id}>{roleLabel(role)}</option>)}</select>
           <input aria-label="装配备注" placeholder="操作备注" value={roleForm.operatorNote} onChange={(event) => setRoleForm({ ...roleForm, operatorNote: event.target.value })} />
-          <PermissionButton permissionsState={effectivePermissions} permissions={ASSIGN} data-testid="access-role-assign" disabled={writeBusy} onClick={() => void runWrite(() => roleAssignment("assign"), "装配角色失败")}>装配角色</PermissionButton>
+          <PermissionButton permissionsState={effectivePermissions} permissions={ASSIGN} data-testid="access-role-assign" disabled={writeBusy || Boolean(roleAssignBlock)} onClick={() => void runWrite(() => roleAssignment("assign"), "装配角色失败")}>装配角色</PermissionButton>
           <PermissionButton permissionsState={effectivePermissions} permissions={ASSIGN} data-testid="access-role-unassign" disabled={writeBusy} onClick={() => void runWrite(() => roleAssignment("unassign"), "卸载角色失败")}>卸载角色</PermissionButton>
         </div>
+        {roleAssignBlock ? <div className="admin-state" data-testid="access-role-assign-hint">{roleAssignBlock}</div> : null}
 
         <h3>员工单独授予 / 显式拒绝</h3>
         <div className="admin-inline-form" data-testid="access-user-override-form">
@@ -842,10 +869,12 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
             <option value="grant">单独授予</option>
           </select>
           <input aria-label="覆盖理由" placeholder="理由" value={overrideForm.reason} onChange={(event) => setOverrideForm({ ...overrideForm, reason: event.target.value })} />
-          <PermissionButton permissionsState={effectivePermissions} permissions={ASSIGN} data-testid="access-user-override-set" disabled={writeBusy} onClick={() => void runWrite(() => userPermissionOverride("set"), "员工级覆盖设置失败")}>设置</PermissionButton>
+          <PermissionButton permissionsState={effectivePermissions} permissions={ASSIGN} data-testid="access-user-override-set" disabled={writeBusy || Boolean(overrideBlock)} onClick={() => void runWrite(() => userPermissionOverride("set"), "员工级覆盖设置失败")}>设置</PermissionButton>
           {/* M002-F34：最高权限本人解除自己的显式拒绝不看 access.role.assign（与后端 M002-F09 门禁同口径）；选他人或单独授予仍按 ASSIGN。 */}
           <PermissionButton permissionsState={effectivePermissions} permissions={isMaster && overrideForm.userId === user.id && overrideForm.effect === "deny" ? [] : ASSIGN} data-testid="access-user-override-remove" disabled={writeBusy} onClick={() => void runWrite(() => userPermissionOverride("remove"), "员工级覆盖移除失败")}>移除</PermissionButton>
+          <span className="admin-muted-action">解除须审批权限的拒绝，非最高权限须走『解除员工显式拒绝』申请。</span>
         </div>
+        {overrideBlock ? <div className="admin-state" data-testid="access-user-override-hint">{overrideBlock}</div> : null}
 
           </>) },
           { key: "grant", label: "② 高危授权审批", forceRender: true, children: (<>
@@ -989,7 +1018,10 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
           {
             title: "状态",
             content: (
-              <label>模板状态<select data-testid="access-position-role-template-status" aria-label="模板状态" value={templateForm.status} onChange={(event) => setTemplateForm({ ...templateForm, status: event.target.value })}><option value="active">{formatBusinessStatus("active")}</option><option value="inactive">{formatBusinessStatus("inactive")}</option></select></label>
+              <>
+                <label>模板状态<select data-testid="access-position-role-template-status" aria-label="模板状态" value={templateForm.status} onChange={(event) => setTemplateForm({ ...templateForm, status: event.target.value })}><option value="active">{formatBusinessStatus("active")}</option><option value="inactive">{formatBusinessStatus("inactive")}</option></select></label>
+                {isMaster && templateForm.id ? <p className="admin-muted-action">{MASTER_TEMPLATE_EDIT_NOTE}</p> : null}
+              </>
             ),
           },
         ]}
@@ -1007,7 +1039,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
         title="发起授权申请"
         testId="access-grant-request-guided"
         submitTestId="access-grant-request-create"
-        submitLabel="发起申请"
+        submitLabel={isMaster ? "发起申请（最高权限本人提交即生效）" : "发起申请"}
         submitting={grantSaving}
         error={grantError || undefined}
         onClose={() => setGrantOpen(false)}
@@ -1015,7 +1047,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
         steps={[
           {
             title: "类型与对象",
-            description: "选择申请类型与目标用户；临时权限、员工单独授予、解除员工显式拒绝、岗位高危权限释放都走审批流。",
+            description: "选择申请类型与目标用户；临时权限、员工单独授予、解除员工显式拒绝、岗位高危权限释放都走审批流（最高权限本人提交的即时生效）。",
             validate: () => (grantForm.targetUserId.trim() ? null : GRANT_USER_REQUIRED),
             content: (
               <>
@@ -1037,7 +1069,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
           },
           {
             title: "授权明细",
-            description: "按申请类型填写：用户角色填角色；用户职位填岗位/职级；临时权限填权限码与过期时间（必填）；员工单独授予、解除员工显式拒绝填权限码（必填，只收须审批的权限）；岗位高危权限释放填该员工仍挂起、没有待审释放申请的权限码（释放申请被驳回后再次发起）。",
+            description: "按申请类型填写：用户角色填角色；用户职位填岗位/职级；临时权限填权限码与过期时间（必填）；员工单独授予、解除员工显式拒绝填权限码（必填，只收须审批的权限）；岗位高危权限释放填该员工仍挂起、没有待审释放申请的权限码（释放申请被驳回后再次发起；最高权限本人可直接填待审中的）。",
             validate: grantDetailError,
             content: (
               <>
@@ -1047,7 +1079,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
                 <label>{grantForm.requestType === "temporary_permission" ? "临时权限码" : "权限码"}<input aria-label={grantForm.requestType === "temporary_permission" ? "临时权限码" : "权限码"} placeholder="权限码，逗号分隔" value={grantForm.permissionCodes} onChange={(event) => setGrantForm({ ...grantForm, permissionCodes: event.target.value })} /></label>
                 <label>过期时间<input aria-label="过期时间" type="datetime-local" value={grantForm.expiresAt} onChange={(event) => setGrantForm({ ...grantForm, expiresAt: event.target.value })} /></label>
                 <label><input type="checkbox" checked={grantForm.singleUse} onChange={(event) => setGrantForm({ ...grantForm, singleUse: event.target.checked })} />单次有效</label>
-                <label>最终审批人<input aria-label="最终审批人" maxLength={64} placeholder="上级账号，留空按授权政策审批" value={grantForm.finalApproverId} onChange={(event) => setGrantForm({ ...grantForm, finalApproverId: event.target.value })} /></label>
+                {isMaster ? null : <label>最终审批人<input aria-label="最终审批人" maxLength={64} placeholder="上级账号，留空按授权政策审批" value={grantForm.finalApproverId} onChange={(event) => setGrantForm({ ...grantForm, finalApproverId: event.target.value })} /></label>}
                 <label>申请原因<input aria-label="申请原因" placeholder="申请原因" value={grantForm.reason} onChange={(event) => setGrantForm({ ...grantForm, reason: event.target.value })} /></label>
               </>
             ),
@@ -1061,7 +1093,7 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
           { label: "权限码", value: grantNeedsCodes(grantForm.requestType) ? (splitTokens(grantForm.permissionCodes).join("、") || "未填写") : "—" },
           { label: "过期时间", value: grantForm.requestType === "temporary_permission" ? (grantForm.expiresAt ? cnDate(grantForm.expiresAt) : "未填写") : "—" },
           { label: "单次有效", value: grantForm.requestType === "temporary_permission" ? (grantForm.singleUse ? "是" : "否") : "—" },
-          { label: "最终审批人", value: grantForm.finalApproverId.trim() || "按授权政策审批" },
+          ...(isMaster ? [] : [{ label: "最终审批人", value: grantForm.finalApproverId.trim() || "按授权政策审批" }]),
           { label: "申请原因", value: grantForm.reason.trim() || "后台高危授权申请" },
         ]}
       />
@@ -1132,7 +1164,10 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
       {roleEdit && roleEditDelta ? (() => {
         const delta = roleEditDelta;
         const reduces = delta.removeAll || delta.remove.length > 0;
-        const pendingRemovalIds = roleEdit.base.pendingRemovalIds ?? [];
+        // 481-R7（481-R6）：最高权限本人减少当场生效，别人提交的减少还在待审也能直接去掉，不锁。
+        const pendingRemovalIds = isMaster ? [] : roleEdit.base.pendingRemovalIds ?? [];
+        // PGM:659「逐个勾选的只能查看被选中的项目」：原来一条没勾的角色第一次勾上项目，持有人从此不再自动看本人所在项目。
+        const firstPick = delta.add.length > 0 && !roleEdit.base.viewAllProjects && !roleEdit.base.viewableProjectIds?.length;
         const holders = roleEdit.base.pendingReapprovals ?? [];
         return (
           <GuidedFlowModal
@@ -1161,7 +1196,8 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
                           onOpen={(open) => setRoleEdit({ ...roleEdit, open })} />
                       </tbody>
                     </table>
-                    {reduces ? <input aria-label="主线最终审批人" data-testid="access-role-edit-final-approver" placeholder="主线最终审批人账号（可空）" value={roleEdit.finalApproverId} onChange={(event) => setRoleEdit({ ...roleEdit, finalApproverId: event.target.value })} /> : null}
+                    {firstPick ? <p className="admin-muted-action">逐个勾选后，持有人只能查看被选中的项目；要继续看本人所在项目，请一并勾上。</p> : null}
+                    {reduces && !isMaster ? <input aria-label="主线最终审批人" data-testid="access-role-edit-final-approver" placeholder="主线最终审批人账号（可空）" value={roleEdit.finalApproverId} onChange={(event) => setRoleEdit({ ...roleEdit, finalApproverId: event.target.value })} /> : null}
                   </>
                 ),
               },
@@ -1182,8 +1218,8 @@ export function AccessGovernancePage({ api, user, setActionResult, setGlobalErro
             ]}
             summary={[
               { label: "增加", value: projectNames([...(delta.addAll ? [ALL_PROJECTS] : []), ...delta.add]) || "—" },
-              { label: "减少（须审批）", value: projectNames([...(delta.removeAll ? [ALL_PROJECTS] : []), ...delta.remove]) || "—" },
-              { label: "主线最终审批人", value: (reduces && roleEdit.finalApproverId.trim()) || "—" },
+              { label: isMaster ? "减少（当场生效）" : "减少（须审批）", value: projectNames([...(delta.removeAll ? [ALL_PROJECTS] : []), ...delta.remove]) || "—" },
+              ...(isMaster ? [] : [{ label: "主线最终审批人", value: (reduces && roleEdit.finalApproverId.trim()) || "—" }]),
             ]}
           />
         );

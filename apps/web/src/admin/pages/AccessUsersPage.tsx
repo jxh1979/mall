@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -41,7 +41,7 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
   const [merchantId, setMerchantId] = React.useState("");
   const [merchants, setMerchants] = React.useState<Array<{ id: string; displayName?: string; companyName?: string }>>([]);
   // AUD-033: 账号绑外部协作机构(此前 partner_org_id 无任何后台入口,顶层外包账号绑不到机构)。
-  const [partnerOrgs, setPartnerOrgs] = React.useState<Array<{ id: string; orgName?: string; status?: string }>>([]);
+  const [partnerOrgs, setPartnerOrgs] = React.useState<Array<{ id: string; orgName?: string; orgCategory?: string; status?: string }>>([]);
   const [bindUserId, setBindUserId] = React.useState("");
   const [bindOrgId, setBindOrgId] = React.useState("");
   const [bindBusy, setBindBusy] = React.useState(false);
@@ -96,7 +96,7 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
         const [entities, merchants] = await Promise.all([
           api.get<Array<{ id: string; name?: string; code?: string }>>("/api/v1/platform/business-entities"),
           api.get<Array<{ id: string; displayName?: string; companyName?: string }>>("/api/v1/platform/merchants"),
-          api.get<Array<{ id: string; orgName?: string; status?: string }>>("/api/v1/partner/orgs").then(setPartnerOrgs).catch(() => setPartnerOrgs([])),
+          api.get<Array<{ id: string; orgName?: string; orgCategory?: string; status?: string }>>("/api/v1/partner/orgs").then(setPartnerOrgs).catch(() => setPartnerOrgs([])),
         ]);
         setOrgNames(Object.fromEntries((entities ?? []).filter((e) => e.name || e.code).map((e) => [e.id, (e.name ?? e.code) as string])));
         setMerchantNames(Object.fromEntries((merchants ?? []).filter((m) => m.displayName || m.companyName).map((m) => [m.id, (m.displayName ?? m.companyName) as string])));
@@ -350,6 +350,8 @@ export function AccessUsersPage({ api, user, setActionResult, setGlobalError, ef
           <PermissionButton permissionsState={effectivePermissions} permissions={["partner.org.manage"]} data-testid="partner-unbind-submit" onClick={() => void unbindPartnerOrg()} disabled={bindBusy}>
             解绑
           </PermissionButton>
+          {/* 第十八批 EK 段第 684 条 684-R2：本页读不到该账号现有权限，只提示、不变灰。 */}
+          {partnerOrgs.find((o) => o.id === bindOrgId)?.orgCategory === "external_audit" ? <p className="admin-preview">绑定外部审计机构前，须先划定外审数据时段；该账号若有录入、修改类权限，须先收回。</p> : null}
         </div>
         <div className="admin-inline-form" data-testid="access-audit-window">
           <h3>划定外审数据时段</h3>

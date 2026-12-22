@@ -110,4 +110,28 @@ describe("AccessUsersPage 账号绑定外部协作机构", () => {
     expect(unbindCall.url).toContain("/api/v1/partner/orgs/epo-1/unbind-user");
     expect((unbindCall.body as Record<string, unknown>).user_id).toBe("u-1");
   });
+
+  // 第十八批 EK 段第 684 条 684-R2（rules-decided 第 36 条；第十八批裁决 77；PGM:682）：选外部审计类机构时先写明绑定前要办的两件事。
+  it("选外部审计类机构：先写明须先划定数据时段、收回修改类权限；选设施类机构不写", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("partner/orgs")) {
+        return Promise.resolve(envelope([
+          { id: "epo-1", org_name: "维保甲公司", org_category: "facility_maintenance", status: "active" },
+          { id: "epo-3", org_name: "乙会计师事务所", org_category: "external_audit", status: "active" },
+        ]));
+      }
+      if (url.includes("access/users")) return Promise.resolve(envelope(USERS));
+      return Promise.resolve(envelope([]));
+    }));
+    const props: AdminPageProps = { api: new AdminApi("test-token"), user: { id: "u1", username: "admin", accountType: "platform_admin" },
+      setActionResult: vi.fn(), setGlobalError: vi.fn(), effectivePermissions: ADMIN_PERMS };
+    render(<AccessUsersPage {...props} />);
+    const hint = "绑定外部审计机构前，须先划定外审数据时段；该账号若有录入、修改类权限，须先收回。";
+    await waitFor(() => expect((screen.getByTestId("partner-bind-org") as HTMLSelectElement).options.length).toBe(3));
+    fireEvent.change(screen.getByTestId("partner-bind-org"), { target: { value: "epo-3" } });
+    await waitFor(() => expect(screen.getByTestId("access-partner-org-bind").textContent).toContain(hint));
+    fireEvent.change(screen.getByTestId("partner-bind-org"), { target: { value: "epo-1" } });
+    expect(screen.getByTestId("access-partner-org-bind").textContent).not.toContain(hint);
+  });
 });

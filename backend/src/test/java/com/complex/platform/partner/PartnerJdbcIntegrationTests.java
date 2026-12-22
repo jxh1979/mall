@@ -57,6 +57,18 @@ class PartnerJdbcIntegrationTests {
                 .extracting(ExternalPartnerOrgRecord::status).isEqualTo("expired");
     }
 
+    // 第十八批 EK 段 683-R2：外部审计类机构的下属不挂角色——账号建成、没有角色行。改前空角色编号直接抛错：断言红。
+    @Test
+    void createSubordinateWithoutRoleLeavesNoRoleRow() {
+        Instant now = Instant.parse("2026-06-30T00:00:00Z");
+        repository.saveOrg(new ExternalPartnerOrgRecord(
+                "epo-audit-it", "prj1", "会计师事务所甲", "external_audit", null, 2, null, "active", now, now));
+        org.assertj.core.api.Assertions.assertThatCode(() -> repository.createSubordinate(new PartnerSubordinateRecord(
+                "epu-audit-it-1", "sub-audit-it-1", "epo-audit-it", "outsourced_vendor", "active", now), null)).doesNotThrowAnyException();
+        assertThat(repository.countActiveSubordinates("epo-audit-it")).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM user_roles WHERE user_id = 'epu-audit-it-1'", Integer.class)).isZero();
+    }
+
     @Test
     void v186SeedsPartnerOrgPermissions() {
         assertThat(jdbcTemplate.queryForList(

@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.52
+// 文件版本：V0.53
 
 import com.complex.platform.access.AuthorizationService.ProjectReach;
 import com.complex.platform.access.dto.AccessGrantApplyRequest;
@@ -293,6 +293,10 @@ public class AccessService {
                             .map(PermissionTemplateItem::permissionCode).collect(java.util.stream.Collectors.toSet());
                     List<String> added = safeList(request.permissionCodes()).stream()
                             .filter(code -> !previousGrants.contains(code)).toList();
+                    if (auditDataWindows != null && !added.isEmpty()) { // 683-R2
+                        auditDataWindows.requireBeforeTemplateEdit(holders.stream().map(PermissionTemplateApplication::targetId).distinct()
+                                .map(this::requireTargetUser).toList(), added);
+                    }
                     // XM-M002-I：新增码即时作用于各仍生效套用，临时、单次模板同样只认授权人的长期来源。
                     requireActorCanGrant(added);
                     requireGrantApprovalIfNeeded(added);
@@ -652,7 +656,8 @@ public class AccessService {
      * M736 第二步（操作员 2026-10-08 确认的治理地图第 703 行追加句：「可跨项目角色分配出去以后，可以直接在原角色上增加或减少可查看的项目：
      * 增加的，所有持有人要各自重新审批通过，才能查看新增的项目；减少的，也要审批通过后才生效，审批期间持有人仍能查看。」）。
      * 增加当场写进角色，并给当时的每个持有人写待批条目；减少只建一张主管复核单、把单号记在被减的条目上，角色不变，
-     * 整单通过时由 onSupervisorReviewDecided 落地。谁来改都一样，没有按平台管理员、最高权限的分支。
+     * 整单通过时由 onSupervisorReviewDecided 落地。481-R6（BSM:576；判-2；J447-M01、J447-M02）：最高权限本人的增减当场生效——加的不写待批，
+     * 减的不建复核单，别人已提交待审的同一条也直接减掉（那张旧单按单号匹配，批下来只对单里其他项目起作用）；其余人（含平台管理员）没有例外。
      * 以下为技术推导：请求体是差量，锁内与角色当前状态核对；谁能改按可触及项目判；减少的档位取授权政策「高」一档；
      * 改之前角色一条勾选都没有的，给当时的持有人另记一条保留标记（AuthorizationService.HELD_SINCE_UNTICKED）——重新审批通过之前
      * 这个角色对他仍只到本人项目；改之前已有勾选的不记，对他有效的勾选一条不剩时这个角色什么都不给（见 projectReach）。
@@ -692,7 +697,8 @@ public class AccessService {
                 }
                 List<String> holders = repository.listRoleHolderIds(id);
                 repository.lockAccessUsers(holders.stream().filter(holder -> !locked.contains(holder)).toList());
-                Set<String> pendingRemoval = repository.findRoleViewableProjectRemovals(id);
+                boolean direct = authorizationService.isMasterAuthority(actor); // 481-R6：不看别人待审的减少
+                Set<String> pendingRemoval = direct ? Set.of() : repository.findRoleViewableProjectRemovals(id);
                 String all = AuthorizationService.ALL_PROJECTS;
                 boolean stale = (addAll && role.viewAllProjects())
                         || add.stream().anyMatch(role.viewableProjectIds()::contains)
@@ -709,7 +715,7 @@ public class AccessService {
                     Map<String, Set<String>> heldByUser = repository.listRoleViewableProjectHolds(id);
                     boolean unticked = !role.viewAllProjects() && role.viewableProjectIds().isEmpty(); // 改之前一条勾选都没有
                     repository.addRoleViewableProjects(id, addAll, add);
-                    for (String holder : holders) {
+                    for (String holder : direct ? List.<String>of() : holders) { // 481-R6：最高权限加的项目，持有人当场能看
                         List<String> toHold = new ArrayList<>();
                         if (addAll) {
                             toHold.add(all);
@@ -728,7 +734,12 @@ public class AccessService {
                     }
                 }
                 String reviewId = "";
-                if (removeAll || !remove.isEmpty()) {
+                List<String> reduced = List.of();
+                if (direct && (removeAll || !remove.isEmpty())) {
+                    String mark = "direct_" + UUID.randomUUID(); // 只在打标记与落地两步之间用，不进留痕
+                    repository.markRoleViewableProjectRemoval(id, removeAll, remove, mark);
+                    reduced = repository.applyRoleViewableProjectRemoval(id, mark);
+                } else if (removeAll || !remove.isEmpty()) {
                     // 建不建单写死在这里：不查准入策略表、不看 grantApprovalEnabled；授权政策缺失是 409、不是放行
                     GrantReviewPolicy policy = grantReviewPolicy(List.of(), true);
                     reviewId = requireSupervisorReviewService().blockForAdmission(policy.policyCode(), ACTION_ROLE_VIEWABLE_REDUCE,
@@ -741,6 +752,10 @@ public class AccessService {
                                 "added_view_all_projects", addAll, "added_viewable_ids", add,
                                 "removal_view_all_projects", removeAll, "removal_viewable_ids", remove, "removal_review_id", reviewId,
                                 "held_user_ids", String.join(",", heldUsers)));
+                if (!reduced.isEmpty()) {
+                    auditEventService.recordSuccess("role.viewable_projects.reduced", "access.role.manage", "role", id, null, r.idempotencyKey(),
+                            Map.of("review_id", "", "removed_viewable_ids", reduced));
+                }
                 return roleViewableProjectsView(requireRole(id), actor, reach);
             }, RoleViewableProjectsView.class);
         } catch (RuntimeException exception) {
@@ -984,9 +999,7 @@ public class AccessService {
     private PositionRoleTemplate changePositionTemplateLifecycleAudited(String id, StatusChangeRequest request) {
         requireRequest(request);
         AccessActor actor = authorizationService.currentActor();
-        if (!authorizationService.isMasterAuthority(actor)) {
-            requirePlatformAdmin(actor);
-        }
+        requirePlatformAdmin(actor);
         String action = requireText(request.action(), "action");
         String reason = requireText(request.reason(), "reason");
         return idempotencyService.execute("positionTemplateLifecycle:" + id, request.idempotencyKey(), request, () -> {
@@ -1093,6 +1106,7 @@ public class AccessService {
      * 审批通过后方可生效；属于既有高危权限的，不得因处于岗位模板内而免除授出前审批；超出新模板范围的增权保持未生效」）：
      * 人员范围变更写路径——同一事务内：旧岗位派生（角色 + 模板应用）立即撤销 → 账号归属改为新范围 → 新范围岗位权限整单进主管链，
      * 审批通过后由 {@link #applyApprovedGrant} 落地（只落地新岗位模板内的权限）。
+     * 481-R4（BSM:576；判-2；J447-03）：最高权限本人提交的不建复核单，新范围岗位权限在本事务内当场落地。
      */
     @Transactional
     public AccessGrantRequestRecord changeUserScope(String userId, UserScopeChangeRequest request) {
@@ -1178,19 +1192,27 @@ public class AccessService {
                         PositionGrantContext context = resolvePositionGrant(new UserPositionAssignmentRequest(
                                 r.idempotencyKey(), r.operatorNote(), id, positionCode, staffLevelId,
                                 r.baseSalaryAmountCent(), r.salaryCurrency(), r.salaryDetail()), null, false); // 操作人已按旧、新范围校验
-                        GrantReviewPolicy policy = scopeChangeReviewPolicy(context.permissionCodes(),
-                                crossProjectByNonAdmin(reach, context.role()));
-                        boolean moneyRelated = permissionDefinitions(context.permissionCodes()).stream().anyMatch(AccessService::isMoneyPermission);
+                        boolean direct = authorizationService.isMasterAuthority(actor);
                         String draftId = "agr_" + UUID.randomUUID();
-                        SupervisorReviewDecisionRecord review = blockGrantRequest(policy,
-                                moneyRelated ? "access.scope_change.money" : "access.scope_change", draftId, id, r.finalApproverId());
+                        String reviewId = null;
+                        if (!direct) {
+                            GrantReviewPolicy policy = scopeChangeReviewPolicy(context.permissionCodes(),
+                                    crossProjectByNonAdmin(reach, context.role()));
+                            boolean moneyRelated = permissionDefinitions(context.permissionCodes()).stream().anyMatch(AccessService::isMoneyPermission);
+                            reviewId = blockGrantRequest(policy,
+                                    moneyRelated ? "access.scope_change.money" : "access.scope_change", draftId, id, r.finalApproverId()).reviewId();
+                        }
                         AccessGrantRequestRecord draft = new AccessGrantRequestRecord(
                                 draftId, REQUEST_USER_SCOPE_CHANGE, id, context.role().id(), context.template().id(),
                                 context.positionCode(), context.staffLevelId(), r.baseSalaryAmountCent(), context.salaryCurrency(),
-                                r.salaryDetail(), context.permissionCodes(), null, null, false, "pending", review.reviewId(),
+                                r.salaryDetail(), context.permissionCodes(), null, null, false, "pending", reviewId,
                                 trimToDefault(r.reason(), r.operatorNote()), actor.id(), null, null, newOrganization, newMerchant, now, now);
                         AccessGrantRequestRecord saved = repository.saveGrantRequest(draft);
                         repository.saveGrantFingerprint(saved.id(), authorizationFingerprint(saved));
+                        if (direct) {
+                            applyApprovedGrant(saved, r.idempotencyKey());
+                            saved = repository.saveGrantRequest(withDecision(saved, "applied", actor.id(), now));
+                        }
                         auditEventService.recordSuccess(
                                 "access.user_scope.changed",
                                 "access.role.assign",
@@ -1258,9 +1280,12 @@ public class AccessService {
      * ③ 其余在本次高危集合中、未被员工显式拒绝的码写挂起行并开一张新单；不再需要的挂起行删除。
      * context 为空或 highRisk 为空（派生失效、整单已审批落地）即全部作废。员工显式拒绝任何路径都不删（M002-F02）；
      * 预先存在显式拒绝的码不挂起、不开单（M006-R6-02）。返回作废的释放单 id。
+     * 第十八批 EK 段第 481 条 481-R1（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；判-2）：操作人是最高权限本人时，
+     * ③ 改为当场生效——不挂起、不开复核单，只留一条已生效的释放单，供 settledPositionCodes 以后认作已批准。
      */
     private List<String> reconcilePositionHolds(String userId, PositionGrantContext context, List<PermissionDefinition> highRisk,
                                                 Set<String> keepable, String idempotencyKey, String releaseReason, String actorId, Instant now) {
+        boolean direct = context != null && authorizationService.isMasterAuthority(context.actor()); // 人事定时落地也走到这里，没有登录人
         Set<String> wanted = highRisk.stream().map(PermissionDefinition::permissionCode).collect(java.util.stream.Collectors.toSet());
         List<String> voided = new ArrayList<>();
         Set<String> covered = new HashSet<>();
@@ -1290,7 +1315,7 @@ public class AccessService {
         List<String> codes = wanted.stream()
                 .filter(code -> !explicitDenied.contains(code) && !covered.contains(code) && !settled.contains(code)).sorted().toList();
         List<String> dropped = held.stream()
-                .filter(code -> !covered.contains(code) && !codes.contains(code) && !settled.contains(code)).sorted().toList();
+                .filter(code -> !covered.contains(code) && (direct || !codes.contains(code)) && !settled.contains(code)).sorted().toList();
         if (!dropped.isEmpty()) {
             repository.deleteHighRiskHolds(userId, dropped);
         }
@@ -1313,18 +1338,27 @@ public class AccessService {
             }
             return voided;
         }
-        repository.saveHighRiskHolds(userId, codes, "岗位模板内高危权限待审批（PGM-1.10.1）", actorId); // M002-F02：挂起行与员工显式拒绝分行
-        GrantReviewPolicy policy = grantReviewPolicy(codes, false);
-        boolean moneyRelated = highRisk.stream().anyMatch(AccessService::isMoneyPermission);
         String draftId = "agr_" + UUID.randomUUID();
-        SupervisorReviewDecisionRecord review = blockGrantRequest(policy,
-                moneyRelated ? "access.grant_request.money" : "access.grant_request", draftId, userId, null);
+        String reviewId = null;
+        if (!direct) {
+            repository.saveHighRiskHolds(userId, codes, "岗位模板内高危权限待审批（PGM-1.10.1）", actorId); // M002-F02：挂起行与员工显式拒绝分行
+            GrantReviewPolicy policy = grantReviewPolicy(codes, false);
+            boolean moneyRelated = highRisk.stream().anyMatch(AccessService::isMoneyPermission);
+            reviewId = blockGrantRequest(policy,
+                    moneyRelated ? "access.grant_request.money" : "access.grant_request", draftId, userId, null).reviewId();
+        }
         AccessGrantRequestRecord release = new AccessGrantRequestRecord(
                 draftId, REQUEST_POSITION_HIGH_RISK_RELEASE, userId, context.role().id(), context.template().id(),
                 context.positionCode(), context.staffLevelId(), null, null, null, codes, null, null, false, "pending",
-                review.reviewId(), trimToDefault(releaseReason, "岗位模板内高危权限授出审批"), actorId,
+                reviewId, trimToDefault(releaseReason, "岗位模板内高危权限授出审批"), actorId,
                 null, null, context.targetUser().organizationId(), context.targetUser().merchantId(), now, now);
         repository.saveGrantRequest(release);
+        if (direct) {
+            repository.saveGrantRequest(withDecision(release, "applied", actorId, now)); // 仓储只收 pending 新行，再改成已生效
+            auditEventService.recordSuccess("access.user_position.high_risk_granted", "access.role.assign", "user_position_assignment",
+                    userId, null, idempotencyKey, Map.of("permission_codes", String.join(",", codes), "grant_request_id", release.id()));
+            return voided;
+        }
         repository.saveGrantFingerprint(release.id(), authorizationFingerprint(release));
         auditEventService.recordSuccess(
                 "access.user_position.high_risk_held",
@@ -1333,7 +1367,7 @@ public class AccessService {
                 userId,
                 null,
                 idempotencyKey,
-                Map.of("permission_codes", String.join(",", codes), "grant_request_id", release.id(), "review_id", nz(review.reviewId()))
+                Map.of("permission_codes", String.join(",", codes), "grant_request_id", release.id(), "review_id", nz(reviewId))
         );
         return voided;
     }
@@ -1550,19 +1584,28 @@ public class AccessService {
                             throw ApiException.badRequest("GRANT_APPROVAL_NOT_REQUIRED",
                                     "该授权不含需审批的权限，请直接分配");
                         }
-                        GrantReviewPolicy policy = dailyTemporary
-                                ? new GrantReviewPolicy("permission_grant_l1", "one_level_up", 1)
-                                : grantReviewPolicy(approvalRequired.stream()
-                                        .map(PermissionDefinition::permissionCode)
-                                        .toList(), crossProjectRole || reapproval);
-                        // M007-A-02：被授权对象是直接受益人，不得审批也不得被转发。
-                        // M007-I3-F02（PGM-1.7.1 涉钱审批 1 个工作日）：含资金/分红/退款/调账类权限的申请以涉钱动作名进链。
-                        boolean moneyRelated = permissionDefinitions(draft.permissionCodes()).stream().anyMatch(AccessService::isMoneyPermission);
-                        SupervisorReviewDecisionRecord review = blockGrantRequest(policy,
-                                moneyRelated ? "access.grant_request.money" : "access.grant_request",
-                                draft.id(), draft.targetUserId(), r.finalApproverId());
-                        AccessGrantRequestRecord saved = repository.saveGrantRequest(withReview(draft, review.reviewId()));
+                        // 481-R5（BSM:576；判-2；J447-02；裁决 74）：最高权限本人发起的提交即生效，不建复核单，本事务内当场落地
+                        boolean direct = authorizationService.isMasterAuthority(actor);
+                        String reviewId = null;
+                        if (!direct) {
+                            GrantReviewPolicy policy = dailyTemporary
+                                    ? new GrantReviewPolicy("permission_grant_l1", "one_level_up", 1)
+                                    : grantReviewPolicy(approvalRequired.stream()
+                                            .map(PermissionDefinition::permissionCode)
+                                            .toList(), crossProjectRole || reapproval);
+                            // M007-A-02：被授权对象是直接受益人，不得审批也不得被转发。
+                            // M007-I3-F02（PGM-1.7.1 涉钱审批 1 个工作日）：含资金/分红/退款/调账类权限的申请以涉钱动作名进链。
+                            boolean moneyRelated = permissionDefinitions(draft.permissionCodes()).stream().anyMatch(AccessService::isMoneyPermission);
+                            reviewId = blockGrantRequest(policy,
+                                    moneyRelated ? "access.grant_request.money" : "access.grant_request",
+                                    draft.id(), draft.targetUserId(), r.finalApproverId()).reviewId();
+                        }
+                        AccessGrantRequestRecord saved = repository.saveGrantRequest(withReview(draft, reviewId));
                         repository.saveGrantFingerprint(saved.id(), authorizationFingerprint(saved));
+                        if (direct) {
+                            applyApprovedGrant(saved, r.idempotencyKey());
+                            saved = repository.saveGrantRequest(withDecision(saved, "applied", actor.id(), Instant.now()));
+                        }
                         auditEventService.recordSuccess(
                                 "access.grant_request.applied",
                                 "access.grant_request.apply",
@@ -1570,7 +1613,7 @@ public class AccessService {
                                 saved.id(),
                                 null,
                                 r.idempotencyKey(),
-                                Map.of("request_type", saved.requestType(), "review_id", saved.reviewId())
+                                Map.of("request_type", saved.requestType(), "review_id", nz(saved.reviewId()))
                         );
                         return saved;
                     },
@@ -2043,8 +2086,9 @@ public class AccessService {
     private RoleAssignmentRecord assignUserRoleDirect(RoleAssignmentRequest request, ProjectReach reach) {
         boolean enforceApproval = reach != null;
         RoleGrantContext context = resolveRoleGrant(request, reach, enforceApproval); // M087/M002-F04：审批落地不按落地人自身权限与组织限制
+        // 604-R1：先于跨项目闸与须审批闸；683-R1：审批落地也判——待审期间账号可能变成外审
+        if (auditDataWindows != null) auditDataWindows.requireBeforeRoleGrant(context.role(), context.targetUser());
         if (enforceApproval) {
-            if (auditDataWindows != null) auditDataWindows.requireBeforeRoleGrant(context.role(), null, context.targetUser()); // 604-R1：先于跨项目闸与须审批闸
             // M736（治理地图第 703 行「跨商户、跨项目权限每次均须先审批，审批通过后方可生效」；操作员 2026-10-01 所选选项原文「项目管理员
             // 给本项目建的角色也能勾其他项目；分配这类角色仍按之前的答复先审批。」；2026-09-25「平台管理员可直接分配」，2026-10-01 确认句的
             // 选项原文「只免「跨项目」这一项审批，角色里的高危码照旧先审批。」）：非平台管理员直接分配可跨项目角色一律先走授权申请，不落行；
@@ -2116,8 +2160,9 @@ public class AccessService {
                             throw ApiException.badRequest("VALIDATION_FAILED", "必须填写权限编码列表");
                         }
                         requireKnownPermissions(permissionCodes);
+                        List<String> releasedByMaster = List.of(); // 481-R3
                         if (set && effect == AccessRepository.Effect.GRANT) {
-                            if (auditDataWindows != null) auditDataWindows.requireBeforeGrant(null, List.of(targetUser)); // 604-R1
+                            if (auditDataWindows != null) auditDataWindows.requireBeforeGrant(permissionCodes, targetUser); // 604-R1
                             requireNotHeldOnlyTemporarily(permissionCodes); // M723-F12：先于「须审批」
                             requireGrantApprovalIfNeeded(permissionCodes);
                             requireActorCanGrant(permissionCodes);
@@ -2159,7 +2204,10 @@ public class AccessService {
                                     // M002-F08：最高权限账号的有效集是全部字典码，其须审批码的拒绝一经解除即生效。
                                     List<String> exposed = approvalRequiredPermissions(permissionCodes).stream()
                                             .map(PermissionDefinition::permissionCode).filter(code -> masterTarget || granted.contains(code)).sorted().toList();
-                                    if (!exposed.isEmpty()) {
+                                    // 481-R3（BSM:576；判-2；J447-04）：最高权限本人解除当场生效，其他人照旧拦
+                                    if (authorizationService.isMasterAuthority(actor)) {
+                                        releasedByMaster = exposed.stream().filter(explicitDenied::contains).toList();
+                                    } else if (!exposed.isEmpty()) {
                                         throw ApiException.forbidden("GRANT_REQUIRES_APPROVAL",
                                                 "移除显式拒绝将使以下须审批的权限生效，须经授出审批（员工显式拒绝请提交『解除员工显式拒绝』授权申请；"
                                                         + "岗位高危挂起须经释放单审批解除）：" + exposed);
@@ -2177,6 +2225,16 @@ public class AccessService {
                         } else if (effect == AccessRepository.Effect.DENY) {
                             // M002-F05：直接解除只删员工显式拒绝；岗位高危挂起行不在此删除（经释放单审批解除，或随换岗、模板停用/修改、范围变更作废，M002-F20）。
                             repository.deleteExplicitDenies(targetUser.id(), permissionCodes);
+                            if (!releasedByMaster.isEmpty()) {
+                                // 481-R3：留一条已生效的解除记录，否则平台管理员以后重存岗位映射时 settledPositionCodes 不认、会把码重新挂起
+                                Instant now = Instant.now();
+                                AccessGrantRequestRecord removal = new AccessGrantRequestRecord("agr_" + UUID.randomUUID(),
+                                        REQUEST_USER_PERMISSION_DENY_REMOVAL, targetUser.id(), null, null, null, null, null, null, null,
+                                        releasedByMaster, null, null, false, "pending", null, trimToDefault(r.reason(), r.operatorNote()), actor.id(),
+                                        null, null, targetUser.organizationId(), targetUser.merchantId(), now, now);
+                                repository.saveGrantRequest(removal);
+                                repository.saveGrantRequest(withDecision(removal, "applied", actor.id(), now));
+                            }
                         } else {
                             repository.deleteUserPermissionOverrides(targetUser.id(), permissionCodes, effect);
                         }
@@ -2329,6 +2387,11 @@ public class AccessService {
         );
         // M002-F20/F22：每次派生都对账挂起——换岗、改映射作废原先未生效的挂起与待审单并按新岗位重判；同一映射下待审单不重复开单，
         // 已批准的码不重新挂起、已驳回的码不自动重开单；审批落地（highRisk 为空）整单已审批，旧挂起与待审单一并作废。
+        // 481-R1（判-2）：最高权限本人给单个员工定岗、改职级（存映射触发的重算 previousApprovalCodes 不为空），快照没变的待审单、驳回单也先作废，
+        // 其中的码随本次定岗当场生效。
+        if (enforceApproval && previousApprovalCodes.isEmpty() && authorizationService.isMasterAuthority(context.actor())) {
+            reconcilePositionHolds(context.targetUser().id(), null, List.of(), Set.of(), request.idempotencyKey(), null, context.actor().id(), now);
+        }
         reconcilePositionHolds(context.targetUser().id(), context, highRisk, keepable, request.idempotencyKey(), request.operatorNote(),
                 context.actor().id(), now);
         return new UserPositionAssignmentResult(
@@ -2351,8 +2414,8 @@ public class AccessService {
         AccessUser target = lockTargetUser(requireText(request.targetUserId(), "target_user_id"));
         if (enforceApproval) { // M002-F04：审批落地不按终审人组织判定（与角色、员工单独授予落地同口径）
             requireSameOrganization(actor, target, reach);
-            if (auditDataWindows != null) auditDataWindows.requireBeforeGrant(null, List.of(target)); // 372-R2
         }
+        if (auditDataWindows != null) auditDataWindows.requireBeforeGrant(safeList(request.permissionCodes()), target); // 372-R2；683-R1：审批落地也判
         if (safeList(request.permissionCodes()).isEmpty()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "必须填写权限编码列表");
         }
@@ -2421,7 +2484,7 @@ public class AccessService {
     /**
      * M002-F20（操作员 2026-09-25 裁决原句「驳回后该码仍不生效，但可以对同一挂起重新发起释放申请」，治理地图第 703 行「授出审批被驳回后仍不生效，
      * 可以再次发起申请」；以下为技术细化）：对员工现有的岗位高危挂起再次发起释放申请。只收该员工现有挂起行里、且没有待审释放单覆盖、仍在当前岗位模板高危集合内的码；
-     * 申请快照钉当前岗位映射（岗位、职级、角色、模板）与授权事实指纹，获批后只删这些挂起行（与首次释放单同一落地）。
+     * 最高权限本人提交即生效，待审释放单覆盖的码也收，旧单留着（481-R3、481-R5）；申请快照钉当前岗位映射（岗位、职级、角色、模板）与授权事实指纹，获批后只删这些挂起行（与首次释放单同一落地）。
      */
     private AccessGrantRequestRecord buildPositionHighRiskReleaseRequest(AccessGrantApplyRequest request, ProjectReach reach) {
         AccessActor actor = authorizationService.currentActor();
@@ -2436,7 +2499,8 @@ public class AccessService {
         Set<String> held = repository.findPermissionEffects(target.id(), Instant.now()).stream()
                 .filter(effect -> effect.effect() == AccessRepository.Effect.DENY && effect.source() == AccessRepository.Source.POSITION_HOLD)
                 .map(AccessRepository.PermissionEffect::permissionCode).collect(java.util.stream.Collectors.toSet());
-        Set<String> covered = repository.listPendingGrantRequests(target.id(), REQUEST_POSITION_HIGH_RISK_RELEASE).stream()
+        Set<String> covered = authorizationService.isMasterAuthority(actor) ? Set.of()
+                : repository.listPendingGrantRequests(target.id(), REQUEST_POSITION_HIGH_RISK_RELEASE).stream()
                 .flatMap(pending -> pending.permissionCodes().stream()).collect(java.util.stream.Collectors.toSet());
         List<String> invalid = codes.stream().filter(code -> !held.contains(code) || covered.contains(code)).toList();
         if (!invalid.isEmpty()) {
@@ -2498,12 +2562,12 @@ public class AccessService {
         AccessActor actor = authorizationService.currentActor();
         AccessUser target = requireTargetUser(requireText(request.targetUserId(), "target_user_id"));
         requireSameOrganization(actor, target, reach);
-        if (REQUEST_USER_PERMISSION_GRANT.equals(type) && auditDataWindows != null) auditDataWindows.requireBeforeGrant(null, List.of(target)); // 604-R1
         List<String> requested = safeList(request.permissionCodes());
         if (requested.isEmpty()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "必须填写权限编码列表");
         }
         requireKnownPermissions(requested); // M002-F21：先逐个校验（空值、空白 400）再去重排序，混有 null 的列表不再在排序时 NPE 落成 500
+        if (REQUEST_USER_PERMISSION_GRANT.equals(type) && auditDataWindows != null) auditDataWindows.requireBeforeGrant(requested, target); // 604-R1
         List<String> codes = requested.stream().distinct().sorted().toList();
         Set<String> needApproval = approvalRequiredPermissions(codes).stream()
                 .map(PermissionDefinition::permissionCode).collect(java.util.stream.Collectors.toSet());
@@ -2535,7 +2599,7 @@ public class AccessService {
                 request.targetUserId(),
                 request.roleId()
         ), reach, false);
-        if (auditDataWindows != null) auditDataWindows.requireBeforeRoleGrant(context.role(), null, context.targetUser()); // 604-R1
+        if (auditDataWindows != null) auditDataWindows.requireBeforeRoleGrant(context.role(), context.targetUser()); // 604-R1
         Instant now = Instant.now();
         return new AccessGrantRequestRecord(
                 "agr_" + UUID.randomUUID(),
@@ -2609,12 +2673,12 @@ public class AccessService {
         AccessActor actor = authorizationService.currentActor();
         AccessUser targetUser = requireTargetUser(requireText(request.targetUserId(), "target_user_id"));
         requireSameOrganization(actor, targetUser, reach);
-        if (auditDataWindows != null) auditDataWindows.requireBeforeGrant(null, List.of(targetUser)); // 372-R2
         List<String> permissionCodes = safeList(request.permissionCodes());
         if (permissionCodes.isEmpty()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "必须填写权限编码列表");
         }
         requireKnownPermissions(permissionCodes);
+        if (auditDataWindows != null) auditDataWindows.requireBeforeGrant(permissionCodes, targetUser); // 372-R2
         Instant expiresAt = request.expiresAt();
         if (expiresAt == null) {
             throw ApiException.badRequest("VALIDATION_FAILED", "必须填写临时权限到期时间");
@@ -2813,6 +2877,7 @@ public class AccessService {
         boolean grant = REQUEST_USER_PERMISSION_GRANT.equals(request.requestType());
         int affected = request.permissionCodes().size();
         if (grant) {
+            if (auditDataWindows != null) auditDataWindows.requireBeforeGrant(request.permissionCodes(), target); // 683-R1：待审期间账号可能变成外审
             repository.saveUserPermissionOverrides(target.id(), request.permissionCodes(), AccessRepository.Effect.GRANT,
                     trimToDefault(request.reason(), "授权申请获批"), approver.id());
         } else {
@@ -2887,11 +2952,11 @@ public class AccessService {
                         "权限模板不存在：" + mapping.templateId()));
         requireRoleAssignableToTarget(role, targetUser);
         requireTemplateAssignableToTarget(template, targetUser);
-        // 372-R2：定岗、岗位申请建单判；审批落地（reach 为空）不判——建单时已判、时段不能删；有岗位时改职级、保存岗位映射后的在岗重算同判
-        if (reach != null && auditDataWindows != null) auditDataWindows.requireBeforeRoleGrant(role, template, targetUser); // 372-R2、604-R1：映射角色同判
         // M002-F20（[10]）：员工行之后、读条目之前取模板共享锁，与模板编辑的排他锁互斥——编辑进行中的定岗等编辑提交后按新条目派生，
         // 编辑前已取得共享锁的定岗先提交、再由编辑在锁下对账，不会按编辑前条目在编辑之后落库。
         repository.lockTemplateForApply(template.id());
+        // 372-R2、604-R1、683-R2：定岗、岗位申请建单、改所属范围、有岗位时改职级、保存岗位映射后的在岗重算都判；审批落地也判（683-R1）——待审期间账号可能变成外审
+        if (auditDataWindows != null) auditDataWindows.requireBeforePositionGrant(role, template, targetUser);
         List<String> templatePermissionCodes = repository.findTemplateItems(template.id()).stream()
                 .map(PermissionTemplateItem::permissionCode)
                 .toList();
@@ -3293,7 +3358,7 @@ public class AccessService {
     private void rederivePosition(String userId, String positionCode, String staffLevelId, String idempotencyKey, String operatorNote,
                                   Map<String, Set<String>> previousApprovalCodes) {
         StaffLevelAssignment salary = repository.findStaffLevelAssignment(userId).orElse(null);
-        // M736：重派生只从保存岗位映射进来，操作人是平台管理员（savePositionRoleTemplate 开头已要求）——对平台管理员不读能力事实，
+        // M736：重派生只从保存岗位映射进来，操作人是平台管理员或最高权限本人（savePositionRoleTemplate 开头已要求）——对这两种人不读能力事实，
         // 可以在已持员工行锁的这里取。
         assignUserPositionDirect(new UserPositionAssignmentRequest(
                 idempotencyKey,
@@ -3465,8 +3530,9 @@ public class AccessService {
                 .filter(row -> owner.apply(row) == null ? platformOwned : reach.covers(owner.apply(row))).toList();
     }
 
+    // 481-R2（操作员 2026-12-01「它是可以做所有操作的」）：最高权限本人同样放行
     private void requirePlatformAdmin(AccessActor actor) {
-        if (!authorizationService.isPlatformAdmin(actor)) {
+        if (!authorizationService.isPlatformAdmin(actor) && !authorizationService.isMasterAuthority(actor)) {
             throw ApiException.forbidden("PLATFORM_ADMIN_REQUIRED",
                     "此操作需要平台管理员权限");
         }

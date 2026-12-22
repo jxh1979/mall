@@ -149,6 +149,17 @@ class PartnerServiceTests {
         verify(repository).createSubordinate(any(), eq("role_outsourced_facility"));
     }
 
+    // 第十八批 EK 段 683-R2（PGM:682 外审不能修改业务数据；18DK 第 28 条外审机构不派设施工单）：外部审计类机构的下属不自动挂角色。改前挂设施角色：verify 红。
+    @Test
+    void createSubordinateOfAuditOrgAssignsNoRole() {
+        Instant now = Instant.parse("2026-06-30T00:00:00Z");
+        when(repository.findOrgById(ORG)).thenReturn(Optional.of(
+                new ExternalPartnerOrgRecord(ORG, null, "会计师事务所甲", "external_audit", null, 3, null, "active", now, now)));
+        when(repository.createSubordinate(any(), any())).thenAnswer(i -> i.getArgument(0));
+        service.createSubordinate(new PartnerSubordinateRequest("k", "u1"));
+        verify(repository).createSubordinate(any(), org.mockito.ArgumentMatchers.isNull());
+    }
+
     @Test
     void createSubordinateRejectsExpiredOrg() {
         when(repository.findOrgById(ORG)).thenReturn(Optional.of(org(5, "active", Instant.parse("2020-01-01T00:00:00Z"))));

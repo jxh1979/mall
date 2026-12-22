@@ -205,6 +205,7 @@ public class PartnerService {
         return switch (category == null ? "" : category) {
             case "security_cleaning" -> "role_outsourced_security_cleaning";
             case "construction" -> "role_outsourced_construction";
+            case "external_audit" -> null; // 683-R2（PGM:682；18DK 第 28 条外审机构不派设施工单）：不自动挂角色，由平台划好时段再套外部审计模板
             default -> "role_outsourced_facility";
         };
     }

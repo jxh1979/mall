@@ -4,13 +4,13 @@ import { groupPermissionsByMenuModule, permissionCode } from "../adminRoutes";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
 import { PermissionButton } from "../security/Can";
-import { useAdminResource } from "../hooks/useAdminResource";
+import { loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
 import { hasPermissions } from "../security/PermissionGate";
-import type { AccessUserRow, AdminPageProps, PermissionDefinitionRow, PermissionTemplateRow } from "../types";
+import type { AccessUserRow, AdminPageProps, AuditDataWindowRow, PermissionDefinitionRow, PermissionTemplateRow } from "../types";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
-import { APPROVAL_ROUTES, approvalNamesIn, isAuditTemplate } from "./permissionTemplateApproval";
+import { APPROVAL_ROUTES, approvalNamesIn, editingNamesIn, isAuditTemplate, MASTER_TEMPLATE_EDIT_NOTE } from "./permissionTemplateApproval";
 
 const TEMPLATE_MANAGE_PERMISSION = "access.permission_template.manage";
 const TEMPLATE_APPLY_PERMISSION = "access.permission_template.apply";
@@ -69,6 +69,7 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
   const [rows, setRows] = React.useState<PermissionTemplateRow[]>([]);
   const [permissions, setPermissions] = React.useState<PermissionDefinitionRow[]>([]);
   const [users, setUsers] = React.useState<AccessUserRow[]>([]);
+  const [auditWindows, setAuditWindows] = React.useState<AuditDataWindowRow[]>([]);
   const [selectedId, setSelectedId] = React.useState("");
   const [mode, setMode] = React.useState<Mode>("existing");
   const [templateName, setTemplateName] = React.useState("");
@@ -113,6 +114,11 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
   // 最高权限照旧直接套（rules-decided 第 3 条）。读不到权限字典（没有 access.permission.view）时保持点了才提示。
   const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
   const approvalNames = isMaster ? [] : approvalNamesIn(selected, permissions);
+  // 第十八批 EK 段第 684 条 684-R2（rules-decided 第 36 条；PGM:682 外审只能查看）：所填目标里有外审账号而模板含修改类权限的必被拒，最高权限同样变灰。
+  const targetIds = parseTargetUsers(targetUsersText);
+  const auditTargets = auditWindows.filter((row) => row.externalAudit && targetIds.includes(row.userId))
+    .map((row) => users.find((item) => item.id === row.userId)?.username ?? row.userId);
+  const auditBlocked = auditTargets.length ? editingNamesIn(selected, permissions) : [];
 
   const { loading, error, reload } = useAdminResource(
     async () => {
@@ -120,14 +126,16 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
       // 缺权限角色 403 会 reject 整个 Promise.all 致整页白屏；缺权限则不请求、对应下拉降级为空（模板主表照常）。
       const canPermissionView = hasPermissions(effectivePermissions, ["access.permission.view"]);
       const canUserView = hasPermissions(effectivePermissions, ["access.user.view"]);
-      const [templateRows, permissionRows, userRows] = await Promise.all([
+      const [templateRows, permissionRows, userRows, windows] = await Promise.all([
         api.get<PermissionTemplateRow[]>("/api/v1/access/permission-templates"),
         canPermissionView ? api.get<PermissionDefinitionRow[]>("/api/v1/access/permissions") : Promise.resolve([] as PermissionDefinitionRow[]),
         canUserView ? api.get<AccessUserRow[]>("/api/v1/access/users") : Promise.resolve([] as AccessUserRow[]),
+        loadSecondaryIfPermitted(canUserView, () => api.get<AuditDataWindowRow[]>("/api/v1/access/audit-data-windows"), [] as AuditDataWindowRow[]),
       ]);
       setRows(templateRows);
       setPermissions(permissionRows.filter((item) => permissionCode(item)));
       setUsers(userRows);
+      setAuditWindows(windows.data);
       setSelectedId((current) => current || templateRows[0]?.id || "");
     },
     { onError: setGlobalError, fallbackMessage: "权限模板读取失败", onStart: () => setGlobalError(null) },
@@ -389,6 +397,7 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
             保存修改
           </PermissionButton>
           <span data-testid="permission-template-selected-count" className="admin-muted-action">已选 {selectedPermissionCodes.length} 个权限</span>
+          {isMaster ? <span className="admin-muted-action">{MASTER_TEMPLATE_EDIT_NOTE}</span> : null}
         </div>
 
         <div className="admin-form-row admin-permission-apply-row">
@@ -410,7 +419,7 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
           <HighRiskConfirm
             label="应用模板"
             impact="将把选中模板的权限项应用到目标账号并落库；单次有效模式会影响目标账号实际可操作范围。"
-            disabled={submitting || !selected?.id || approvalNames.length > 0}
+            disabled={submitting || !selected?.id || approvalNames.length > 0 || auditBlocked.length > 0}
             precheck={validateApply}
             onConfirm={() => void runExclusive(applyTemplate)}
             permissionsState={effectivePermissions}
@@ -423,6 +432,9 @@ export function PermissionTemplatesPage({ api, user, setActionResult, setGlobalE
           <div className="admin-state" data-testid="permission-template-apply-approval-hint">
             {isAuditTemplate(selected) ? "外审账号须先在员工账号页『划定外审数据时段』；" : ""}该模板含须审批的权限（{approvalNames.join("、")}），不能直接套用：{APPROVAL_ROUTES}
           </div>
+        ) : null}
+        {auditBlocked.length ? (
+          <div className="admin-state" data-testid="permission-template-apply-audit-hint">外审账号只能查看，不能授以下权限：{auditTargets.join("、")}（{auditBlocked.join("、")}）。</div>
         ) : null}
         {formError ? <div className="admin-inline-error" data-testid="permission-templates-error">{formError}</div> : null}
 
