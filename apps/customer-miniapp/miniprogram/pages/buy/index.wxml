@@ -1,4 +1,4 @@
-<!-- 文件版本：V0.01 -->
+<!-- 文件版本：V0.02 -->
 <view class="page">
   <view wx:if="{{!loggedIn}}" id="login-required" class="card">
     <view>购票需要先登录</view>
@@ -20,6 +20,9 @@
           <view>年龄限制：{{rules.age}}</view>
           <view>可使用范围：{{rules.scope}}</view>
           <view wx:if="{{rules.entitlements}}">所含权益：{{rules.entitlements}}</view>
+        </view>
+        <view wx:if="{{rules.faultNotices.length}}" id="fault-notices" class="alert warn">
+          <view wx:for="{{rules.faultNotices}}" wx:key="*this">{{item}}</view>
         </view>
       </block>
       <view class="field row">数量<input id="quantity" type="number" value="{{quantity}}" bindinput="onQuantity" /></view>

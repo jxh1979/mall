@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 本人待付订单的组合支付（操作员原话「一个订单可分多个渠道支付，但最终必须完成一次支付才算完成」；BSM「通过官方 App/小程序购票、预定、
 // 确认订单、查看支付结果」）：储值卡先扣（卡内余额不足待付时只扣卡内余额，不让客人填扣款金额），余下在线补足；在线付款金额由服务端定，
 // 只拉起后端签发的小程序微信支付参数（lib/pay.js），未启用或未配置显示「支付暂不可用，未扣款」；拉起后一律向服务端查单，
@@ -24,7 +24,7 @@ Component({
     order: { type: Object, value: null, observer() { this.refresh() } },
   },
   data: {
-    summary: '', onlineLabel: '在线支付', busy: false, unavailable: false, unavailableText: pay.PAYMENT_UNAVAILABLE_TEXT,
+    summary: '', faultNotices: [], onlineLabel: '在线支付', busy: false, unavailable: false, unavailableText: pay.PAYMENT_UNAVAILABLE_TEXT,
     awaitingIntentId: '', error: '',
     svOpen: false, cards: [], cardLabels: [], cardIndex: -1, svAmountText: '', phone: '', smsCode: '', svBusy: false, svError: '',
   },
@@ -40,6 +40,8 @@ Component({
       const remaining = remainingOf(order)
       this.setData({
         summary: `应付 ${yuan(order.amountCent)} · 已付 ${yuan(order.amountCent - remaining)} · 还需支付 ${yuan(remaining)}（全部付清才算完成）`,
+        // 第 476 条：继续付款前提示所含游乐项目当前的故障。
+        faultNotices: order.faultNotices || [],
         onlineLabel: order.amountCent > remaining ? '在线支付补足' : '在线支付',
       })
       this.updateAmount()

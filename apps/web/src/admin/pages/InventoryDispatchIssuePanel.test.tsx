@@ -51,7 +51,7 @@ describe("库存台账「领给派驻人员的服装、物料」", () => {
     expect(text("inventory-dispatch-issue-row-mv_2")).toContain("乙酒吧库房");
     expect(text("inventory-dispatch-issue-row-mv_2")).toContain("已登记完");
     expect(screen.queryByTestId("inventory-dispatch-issue-assign-mv_2")).toBeNull();
-    expect(reportViewedObjects).toHaveBeenCalledWith("stock_movement", [{ id: "mv_1", merchantId: "bar-1" }, { id: "mv_2", merchantId: "bar-2" }]);
+    await waitFor(() => expect(reportViewedObjects).toHaveBeenCalledWith("stock_movement", [{ id: "mv_1", merchantId: "bar-1" }, { id: "mv_2", merchantId: "bar-2" }]));
   });
 
   it("没有出库权限的、外部人员账号都不出现", async () => {

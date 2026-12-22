@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -96,7 +96,8 @@ public class AmusementIncidentDeviceChangeService {
         repository.saveIncident(new AmusementIncidentRecord(incident.id(), incident.projectId(), incident.amusementProjectId(), incident.sessionId(),
                 target, incident.customerId(), incident.severity(), incident.incidentType(), incident.status(), incident.title(), incident.description(),
                 incident.reportedByUserId(), incident.reportedChannel(), incident.occurredAt(), incident.resolution(), incident.closedAt(),
-                incident.evidenceAttachmentIds(), incident.createdAt(), now, incident.merchantId()));
+                incident.evidenceAttachmentIds(), incident.createdAt(), now, incident.merchantId(), incident.evacuationRequired(),
+                incident.onsitePeopleCount(), incident.evacuatedAt(), incident.evacuationNote()));
         repository.saveIncidentAction(new AmusementIncidentActionRecord(UUID.randomUUID().toString(), id, "device_changed", incident.status(),
                 incident.status(), operator.id(), request.reason().trim(), List.of(), now, incident.deviceId(), target));
         // 详情只放前后设备码（空串＝整个项目），理由不进审计

@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -32,12 +32,7 @@ class AmusementInspectionDayGate {
 
     List<String> reasons(String projectId, Instant now) {
         List<String> reasons = new ArrayList<>();
-        if (Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM amusement_safety_inspections i
-                 WHERE i.project_id=? AND i.reopen_status IN ('pending','pending_approval')
-                   AND NOT EXISTS(SELECT 1 FROM amusement_devices d WHERE d.project_id=i.project_id AND d.device_code=i.device_id
-                                   AND d.status='active' AND d.safety_class IS NOT NULL))
-                """, Boolean.class, projectId))) {
+        if (reopenPending(projectId)) {
             reasons.add("SAFETY_REOPEN_PENDING");
         }
         Timestamp dayStart = Timestamp.from(points.roundStart(projectId, now));
@@ -57,5 +52,15 @@ class AmusementInspectionDayGate {
         reasons.add(!latest.isEmpty() && latest.getFirst().startsWith("pass/") && !latest.getFirst().equals("pass/submitted")
                 ? "SAFETY_INSPECTION_NOT_SUBMITTED" : "MISSING_SAFETY_INSPECTION");
         return reasons;
+    }
+
+    /** ①有巡检还没复检或待主管批准。状态看板单独用它：{@link #reasons} 对没有唯一综合体的项目抛 409，一个项目会弄垮整张看板（第 536 条）。 */
+    boolean reopenPending(String projectId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM amusement_safety_inspections i
+                 WHERE i.project_id=? AND i.reopen_status IN ('pending','pending_approval')
+                   AND NOT EXISTS(SELECT 1 FROM amusement_devices d WHERE d.project_id=i.project_id AND d.device_code=i.device_id
+                                   AND d.status='active' AND d.safety_class IS NOT NULL))
+                """, Boolean.class, projectId));
     }
 }

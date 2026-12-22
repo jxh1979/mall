@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,6 +16,7 @@ import com.complex.platform.amusement.AmusementBusinessDayService;
 import com.complex.platform.amusement.AmusementDeviceStopEventRecorder;
 import com.complex.platform.amusement.AmusementRepository;
 import com.complex.platform.amusement.AmusementSessionLifecycleService;
+import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.governance.review.SupervisorReviewService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
@@ -59,6 +60,7 @@ class AmusementDeviceStopScopeJdbcTests {
     @Autowired SupervisorReviewService reviews;
     @Autowired AmusementDeviceStopEventRecorder recorder;
     @Autowired JdbcTemplate jdbc;
+    @Autowired PiiCipher piiCipher;
     @Autowired MockMvc mockMvc;
     private AmusementTicketJdbcFixture.Data f;
     private AccessActor gate;
@@ -77,7 +79,10 @@ class AmusementDeviceStopScopeJdbcTests {
 
     @AfterEach void cleanup() {
         try {
-            if (f != null) AmusementTicketJdbcFixture.cleanupTicket(jdbc, f);
+            if (f != null) {
+                jdbc.update("DELETE FROM staff_profiles WHERE project_id=?", f.complex());
+                AmusementTicketJdbcFixture.cleanupTicket(jdbc, f);
+            }
         } finally { SecurityContextHolder.clearContext(); }
     }
 
@@ -116,20 +121,57 @@ class AmusementDeviceStopScopeJdbcTests {
         judge(crit1, "continue").andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("DEVICE_NOT_AUXILIARY"));
     }
 
-    /** 关键设备：一台不依赖的超期、另一台正常，项目照常放行；两台都超期报 CRITICAL_DEVICE_STOPPED；改为依赖后一台超期即报。 */
+    /**
+     * 关键设备：一台不依赖的超期、另一台正常，项目照常放行；两台不依赖的都只是超期，各停各台、项目照开（第 642 条、改-13「均无故障」只按有未放行的
+     * 故障判，巡检超期、不合格不算）；改为依赖后一台超期即报 CRITICAL_DEVICE_STOPPED。
+     */
     @Test void criticalStopScopeFollowsDependency() throws Exception {
         seed();
         expire(crit1, 25);
         eligibility().andExpect(status().isOk()).andExpect(jsonPath("$.data.allowed").value(true));
         expire(crit2, 25);
-        eligibility().andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.allowed").value(false))
-                .andExpect(jsonPath("$.data.blocked_reasons[?(@ == 'CRITICAL_DEVICE_STOPPED')]").exists());
+        eligibility().andExpect(status().isOk()).andExpect(jsonPath("$.data.allowed").value(true));
         refresh(crit2);
         jdbc.update("UPDATE amusement_devices SET dependency='dependent' WHERE id=?", crit1);
         eligibility().andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.allowed").value(false))
                 .andExpect(jsonPath("$.data.blocked_reasons[?(@ == 'CRITICAL_DEVICE_STOPPED')]").exists());
+    }
+
+    /**
+     * 第 642 条 642-R1（BSM:1272「不存在依赖关系、且其余关键安全设备均无故障的，只停该台故障设备，项目可继续运行」；改-13；第十八批裁决 97⑧「以设备放行为准」）：
+     * 两台不依赖的关键设备，一台超期、另一台有未放行的故障——整项目停；故障单改为已处理照旧停；另一台检修确认加合格巡检放行后项目放开，超期那台仍停用。
+     */
+    @Test void anotherCriticalFaultStopsProjectUntilReleased() throws Exception {
+        seed();
+        expire(crit1, 25);
+        String incident = fault(code(crit2));
+        eligibility().andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.allowed").value(false))
+                .andExpect(jsonPath("$.data.blocked_reasons[?(@ == 'CRITICAL_DEVICE_STOPPED')]").exists());
+        mockMvc.perform(post("/api/v1/amusement/incidents/" + incident + "/actions").with(web(staff("handler", "amusement.incident.process")))
+                        .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(Map.of(
+                                "idempotency_key", "b642-resolve-" + UUID.randomUUID(), "operator_note", "现场已处置", "target_status", "resolved"))))
+                .andExpect(status().isOk());
+        eligibility().andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.blocked_reasons[?(@ == 'CRITICAL_DEVICE_STOPPED')]").exists());
+
+        confirm(maintenance(code(crit2))).andExpect(status().isOk());
+        passInspection(code(crit2));
+        eligibility().andExpect(status().isOk()).andExpect(jsonPath("$.data.allowed").value(true));
+        stops().andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].device_id").value(crit1))
+                .andExpect(jsonPath("$.data[0]", org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasKey("fault_since"))));
+    }
+
+    /** 642-R1：两台不依赖的关键设备，一台设备级巡检不合格、另一台超期，都没有故障——各停各台，项目照开。 */
+    @Test void failedAndExpiredCriticalDevicesStopOnlyThemselves() throws Exception {
+        seed();
+        failedInspection(code(crit1));
+        expire(crit2, 25);
+        stops().andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(2));
+        eligibility().andExpect(status().isOk()).andExpect(jsonPath("$.data.allowed").value(true));
     }
 
     /** 辅助设备的设备级巡检不合格只停该台（项目不报 SAFETY_REOPEN_PENDING，判可继续运行后放行）；分级未生效设备的设备级不合格照旧整项目拦。 */
@@ -248,19 +290,7 @@ class AmusementDeviceStopScopeJdbcTests {
         eligibility().andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.blocked_reasons[?(@ == 'CRITICAL_DEVICE_STOPPED')]").exists());
 
-        // 后台安检模板管理配点位、工作手机按序逐点扫码走点（AmusementInspectionPointJdbcIntegrationTests 的 replace、check 实发形状）。
-        AccessActor planner = staff("points", "amusement.safety_template.manage", "amusement.safety_inspection.view");
-        String points = mockMvc.perform(put("/api/v1/amusement/projects/" + f.project() + "/inspection-points").with(web(planner))
-                        .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(Map.of(
-                                "idempotency_key", "cv444-points-" + UUID.randomUUID(), "points", List.of("入口闸机", "安全压杠")))))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        List<String> codes = JsonPath.read(points, "$.data.points[*].point_code");
-        for (int i = 0; i < codes.size(); i++) {
-            mockMvc.perform(post("/api/v1/amusement/projects/" + f.project() + "/inspection-points/" + (i + 1) + "/check").with(web(inspector))
-                            .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(Map.of(
-                                    "idempotency_key", "cv444-check-" + UUID.randomUUID(), "point_code", codes.get(i), "result", "pass"))))
-                    .andExpect(status().isOk());
-        }
+        walkPoints(configurePoints());
         passInspection(null);
         eligibility().andExpect(status().isOk()).andExpect(jsonPath("$.data.allowed").value(true));
     }
@@ -331,8 +361,15 @@ class AmusementDeviceStopScopeJdbcTests {
         assertThat(events(aux)).singleElement().satisfies(row -> assertThat(row).containsEntry("stop_kind", "auxiliary")
                 .containsEntry("reasons", "[\"inspection_failed\"]").containsEntry("project_stopped", true).containsEntry("judgement_id", null));
 
+        // 第 537 条 537-R1（规矩 40「姓名（账号）」）：判定人姓名取该账号的员工档案（档案姓名加密落库，出参须是解密后的）。
+        String judgeName = "工程岗" + System.nanoTime();
+        jdbc.update("INSERT INTO staff_profiles(id,project_id,user_id,name,registration_status,status,created_at,updated_at)"
+                + " VALUES(?,?,?,?,'approved','active',now(),now())", "a537_staff_" + judge.id(), f.complex(), judge.id(), piiCipher.encrypt(judgeName));
         String judged = JsonPath.read(judge(aux, "continue").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.judged_by_name").value(judgeName))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.id");
+        stops().andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.device_id=='" + aux + "')].latest_judgement.judged_by_name").value(judgeName));
         recorder.sync(Instant.now());
         assertThat(events(aux)).singleElement().satisfies(row -> assertThat(row)
                 .containsEntry("project_stopped", false).containsEntry("judgement_id", judged));
@@ -347,13 +384,27 @@ class AmusementDeviceStopScopeJdbcTests {
                         java.sql.Timestamp.class, failed)));
 
         // J443-26（PGM:272「……涉及的人员与角色，都必须可点击、可追溯」；操作员已-15 选「改成店名、人名、单号、百分比」）：列表另给恢复批准人姓名，
-        // 取该账号的员工档案姓名。
+        // 取该账号的员工档案姓名（加密落库，出参须是解密后的）。
         String name = "恢复批准人" + System.nanoTime();
         jdbc.update("INSERT INTO staff_profiles(id,project_id,user_id,name,registration_status,status,created_at,updated_at)"
-                + " VALUES(?,?,?,?,'approved','active',now(),now())", "a443_staff_" + supervisor.id(), f.complex(), supervisor.id(), name);
+                + " VALUES(?,?,?,?,'approved','active',now(),now())", "a443_staff_" + supervisor.id(), f.complex(), supervisor.id(), piiCipher.encrypt(name));
         stopEvents(viewer).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[?(@.device_id=='" + aux + "')].recovery_approved_by").value(supervisor.id()))
                 .andExpect(jsonPath("$.data[?(@.device_id=='" + aux + "')].recovery_approved_by_name").value(name));
+
+        // 537-R1（BSM:1272「判断结论必须留痕，记下是谁判的、什么时间判的、依据了哪几项条件」；PGM:272 可点击、可追溯）：停运记录带出判定内容。
+        String row = "$.data[?(@.device_id=='" + aux + "')].judgement";
+        String judgedAt = JsonPath.<List<String>>read(stopEvents(viewer).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.device_id=='" + aux + "')].judgement_id").value(judged))
+                .andExpect(jsonPath(row + ".id").value(judged))
+                .andExpect(jsonPath(row + ".device_id").value(aux))
+                .andExpect(jsonPath(row + ".conclusion").value("continue"))
+                .andExpect(jsonPath(row + ".conditions[*]").value("其余关键安全设备运行正常"))
+                .andExpect(jsonPath(row + ".judged_by").value(judge.id()))
+                .andExpect(jsonPath(row + ".judged_by_name").value(judgeName))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), row + ".judged_at").get(0);
+        assertThat(Instant.parse(judgedAt)).isEqualTo(jdbc.queryForObject("SELECT judged_at FROM amusement_device_continue_judgements WHERE id=?",
+                java.sql.Timestamp.class, judged).toInstant());
     }
 
     /**
@@ -535,8 +586,8 @@ class AmusementDeviceStopScopeJdbcTests {
     }
 
     /**
-     * 第十八批裁决 97⑥（B443-D5、B443-D6）：不依赖的关键设备超期期间另一台关键设备登记故障——这台整项目停止起点＝另一台也停用的时刻（故障登记时刻）；另一台的检修
-     * 经另一主管确认、其后做设备级合格巡检放行后，这台改为只停该台、仍未恢复，整项目停止解除＝另一台的恢复时刻。
+     * 第十八批裁决 97⑥（B443-D5、B443-D6）、第 642 条：不依赖的关键设备超期期间另一台关键设备登记故障——这台整项目停止起点＝那起故障的登记时刻；另一台的检修
+     * 经另一主管确认、其后做设备级合格巡检放行后，这台改为只停该台、仍未恢复，整项目停止解除＝那起故障的放行时刻（另一台只因故障停，即它的恢复时刻）。
      */
     @Test void independentCriticalProjectStopRunsWhileAnotherCriticalDeviceIsStopped() throws Exception {
         seed();
@@ -555,6 +606,116 @@ class AmusementDeviceStopScopeJdbcTests {
         assertThat(events(crit1)).singleElement().satisfies(row -> assertThat(row).containsEntry("project_stopped", false)
                 .containsEntry("recovered_at", null).containsEntry("project_stop_started_at", registered)
                 .containsEntry("project_stop_ended_at", released));
+    }
+
+    /** 第 642 条 642-R2：两台不依赖的关键设备都只是超期——各记一条停运，都只停该台，没有整项目停止起点。 */
+    @Test void expiredCriticalDevicesRecordNoProjectStop() throws Exception {
+        seed();
+        expire(crit1, 30);
+        expire(crit2, 25);
+        recorder.sync(Instant.now());
+        for (String device : List.of(crit1, crit2)) {
+            assertThat(events(device)).singleElement().satisfies(row -> assertThat(row).containsEntry("project_stopped", false)
+                    .containsEntry("project_stop_started_at", null).containsEntry("project_stop_ended_at", null));
+        }
+    }
+
+    /**
+     * 642-R2（改-13 补记「解除时刻取那台故障的放行时刻」）：两台不依赖的关键设备都巡检不合格、一直停用，另一台又登记故障——这台整项目停止起点＝故障登记时刻；
+     * 另一台检修确认、逐点走完做项目级合格巡检后，两台都仍因不合格停用，这台改为只停该台，解除＝那台故障的放行时刻（检修确认与该巡检提交两者较晚）。
+     */
+    @Test void projectStopEndsWhenTheOtherDevicesFaultIsReleasedEvenIfItStaysStopped() throws Exception {
+        seed();
+        List<String> points = configurePoints();
+        failedInspection(code(crit1));
+        failedInspection(code(crit2));
+        String incident = fault(code(crit2));
+        recorder.sync(Instant.now());
+        java.sql.Timestamp registered = jdbc.queryForObject("SELECT created_at FROM amusement_incidents WHERE id=?", java.sql.Timestamp.class, incident);
+        assertThat(events(crit1)).singleElement().satisfies(row -> assertThat(row).containsEntry("project_stopped", true)
+                .containsEntry("project_stop_started_at", registered).containsEntry("project_stop_ended_at", null));
+
+        String record = maintenance(code(crit2));
+        confirm(record).andExpect(status().isOk());
+        walkPoints(points);
+        String pass = passInspection(null);
+        recorder.sync(Instant.now());
+        assertThat(events(crit2)).singleElement().satisfies(row -> assertThat(row).containsEntry("recovered_at", null));
+        assertThat(events(crit1)).singleElement().satisfies(row -> assertThat(row).containsEntry("project_stopped", false)
+                .containsEntry("recovered_at", null).containsEntry("project_stop_started_at", registered)
+                .containsEntry("project_stop_ended_at", released(record, pass)));
+    }
+
+    /**
+     * 642-R2（改-13 补记点名 recover 一并改）：不依赖的关键设备巡检不合格、另一台故障，整项目停；另一台先放行，这台后经主管批准恢复，两件事落在同一次作业里——
+     * 这台的整项目停止解除＝另一台的放行时刻（早于本台恢复时刻）。
+     */
+    @Test void projectStopEndsAtTheEarlierFaultReleaseWhenBothHappenBeforeOneSync() throws Exception {
+        seed();
+        String failed = failedInspection(code(crit1));
+        fault(code(crit2));
+        recorder.sync(Instant.now());
+        String record = maintenance(code(crit2));
+        confirm(record).andExpect(status().isOk());
+        String pass = passInspection(code(crit2));
+        approveRecheck(failed);
+        recorder.sync(Instant.now());
+        java.sql.Timestamp release = released(record, pass);
+        assertThat(events(crit1)).singleElement().satisfies(row -> {
+            assertThat(row).containsEntry("project_stop_ended_at", release);
+            assertThat((java.sql.Timestamp) row.get("recovered_at")).isAfter(release);
+        });
+    }
+
+    /** 642-R2：存在依赖关系的关键设备整项目停的是它自己，另一台故障先放行不截短——解除＝本台恢复时刻。 */
+    @Test void dependentDeviceKeepsProjectStopUntilItsOwnRecovery() throws Exception {
+        seed();
+        jdbc.update("UPDATE amusement_devices SET dependency='dependent' WHERE id=?", crit1);
+        String failed = failedInspection(code(crit1));
+        fault(code(crit2));
+        recorder.sync(Instant.now());
+        confirm(maintenance(code(crit2))).andExpect(status().isOk());
+        passInspection(code(crit2));
+        approveRecheck(failed);
+        recorder.sync(Instant.now());
+        Map<String, Object> event = events(crit1).get(0);
+        assertThat(event.get("recovered_at")).isNotNull();
+        assertThat(event.get("project_stop_ended_at")).isEqualTo(event.get("recovered_at"));
+    }
+
+    /** 642-R2：另一台放行后又登记了一起还没放行的故障，这台先恢复——整项目停止没有提前解除，解除＝本台恢复时刻。 */
+    @Test void projectStopIsNotReleasedEarlyWhileTheOtherDeviceHasAnotherOpenFault() throws Exception {
+        seed();
+        String failed = failedInspection(code(crit1));
+        fault(code(crit2));
+        recorder.sync(Instant.now());
+        confirm(maintenance(code(crit2))).andExpect(status().isOk());
+        passInspection(code(crit2));
+        fault(code(crit2));
+        approveRecheck(failed);
+        recorder.sync(Instant.now());
+        Map<String, Object> event = events(crit1).get(0);
+        assertThat(event.get("recovered_at")).isNotNull();
+        assertThat(event.get("project_stop_ended_at")).isEqualTo(event.get("recovered_at"));
+    }
+
+    /** 642-R2（第十八批裁决 97⑮）：另一台关键设备的故障被主管改登记到辅助设备——这台整项目停止解除＝改登记设备的时刻。 */
+    @Test void projectStopEndsWhenTheOtherDevicesFaultIsMovedAway() throws Exception {
+        seed();
+        failedInspection(code(crit1));
+        String incident = fault(code(crit2));
+        recorder.sync(Instant.now());
+        assertThat(events(crit1)).singleElement().satisfies(row -> assertThat(row).containsEntry("project_stopped", true));
+        mockMvc.perform(post("/api/v1/amusement/incidents/" + incident + "/device-change").with(web(staff("changer", "amusement.maintenance.confirm")))
+                        .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(Map.of("idempotency_key", "b642-change-" + UUID.randomUUID(),
+                                "device_id", code(aux), "reason", "现场核实是辅助设备故障"))))
+                .andExpect(status().isOk());
+        // 改登记之后隔一段时间作业才跑：解除时刻取改的时刻，不取作业时刻。
+        recorder.sync(Instant.now().plusSeconds(120));
+        assertThat(events(crit1)).singleElement().satisfies(row -> assertThat(row).containsEntry("project_stopped", false)
+                .containsEntry("project_stop_ended_at", jdbc.queryForObject(
+                        "SELECT created_at FROM amusement_incident_actions WHERE incident_id=? AND action_type='device_changed'",
+                        java.sql.Timestamp.class, incident)));
     }
 
     /** 只记分级已生效的设备：分级未生效的设备超期不记停运停用事件（照旧整项目拦），同时超期的已分级关键设备照记。 */
@@ -585,7 +746,8 @@ class AmusementDeviceStopScopeJdbcTests {
                 .andExpect(jsonPath("$.data[0].project_stopped").value(true))
                 .andExpect(jsonPath("$.data[0].stopped_at").isNotEmpty())
                 .andExpect(jsonPath("$.data[0]", org.hamcrest.Matchers.hasKey("recovered_at")))
-                .andExpect(jsonPath("$.data[0]", org.hamcrest.Matchers.hasKey("recovery_approved_by")));
+                .andExpect(jsonPath("$.data[0]", org.hamcrest.Matchers.hasKey("recovery_approved_by")))
+                .andExpect(jsonPath("$.data[0].judgement").value(org.hamcrest.Matchers.nullValue()));
 
         AccessActor auditor = auditor("amusement.device.view");
         jdbc.update("INSERT INTO audit_data_windows(user_id,data_from,data_to) VALUES(?,DATE '2020-01-01',DATE '2020-12-31')", auditor.id());
@@ -765,10 +927,7 @@ class AmusementDeviceStopScopeJdbcTests {
 
     /** 后台安全巡检页：合格巡检（附证据）建单并提交，返回巡检编号；deviceCode 为设备码即设备级、为空即项目级（不传 device_id）。 */
     private String passInspection(String deviceCode) throws Exception {
-        if (inspector == null) {
-            inspector = staff("inspector", "amusement.safety_inspection.create", "amusement.safety_inspection.submit",
-                    "amusement.safety_inspection.view", "evidence.attachment.create");
-        }
+        inspector();
         String evidence = JsonPath.read(mockMvc.perform(multipart("/api/v1/evidence/attachments/upload")
                         .file(new MockMultipartFile("file", "pass.jpg", "image/jpeg", new byte[]{1, 2, 3}))
                         .param("business_type", "amusement_safety_inspection").param("attachment_role", "photo").with(web(inspector)))
@@ -787,6 +946,34 @@ class AmusementDeviceStopScopeJdbcTests {
         return id;
     }
 
+    /** 后台安检模板管理配点位（AmusementInspectionPointJdbcIntegrationTests 的 replace 实发形状），返回各点位码。 */
+    private List<String> configurePoints() throws Exception {
+        AccessActor planner = staff("points", "amusement.safety_template.manage", "amusement.safety_inspection.view");
+        String points = mockMvc.perform(put("/api/v1/amusement/projects/" + f.project() + "/inspection-points").with(web(planner))
+                        .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(Map.of(
+                                "idempotency_key", "cv444-points-" + UUID.randomUUID(), "points", List.of("入口闸机", "安全压杠")))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return JsonPath.read(points, "$.data.points[*].point_code");
+    }
+
+    /** 工作手机按序逐点扫码走点（同上测试类的 check 实发形状）。 */
+    private void walkPoints(List<String> codes) throws Exception {
+        for (int i = 0; i < codes.size(); i++) {
+            mockMvc.perform(post("/api/v1/amusement/projects/" + f.project() + "/inspection-points/" + (i + 1) + "/check").with(web(inspector()))
+                            .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(Map.of(
+                                    "idempotency_key", "cv444-check-" + UUID.randomUUID(), "point_code", codes.get(i), "result", "pass"))))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    private AccessActor inspector() {
+        if (inspector == null) {
+            inspector = staff("inspector", "amusement.safety_inspection.create", "amusement.safety_inspection.submit",
+                    "amusement.safety_inspection.view", "evidence.attachment.create");
+        }
+        return inspector;
+    }
+
     /** 夹具项目级合格巡检挪到 hours 小时前（早于本用例的超期到期时刻），免得被当作停用之后的合格巡检。 */
     private void fixtureInspectionHoursAgo(int hours) {
         jdbc.update("UPDATE amusement_safety_inspections SET inspected_at=now()-make_interval(hours => ?), submitted_at=now()-make_interval(hours => ?),"
@@ -797,6 +984,20 @@ class AmusementDeviceStopScopeJdbcTests {
         return jdbc.queryForList("SELECT stop_kind, reasons::text AS reasons, stopped_at, project_stopped, project_stop_started_at, project_stop_ended_at,"
                 + " judgement_id, recovered_at,"
                 + " recovery_inspection_id, recovery_approved_by FROM amusement_device_stop_events WHERE device_id=? ORDER BY stopped_at", device);
+    }
+
+    /** 故障的放行时刻：检修确认与合格巡检提交两者较晚。 */
+    private java.sql.Timestamp released(String record, String inspection) {
+        return jdbc.queryForObject("SELECT greatest(m.confirmed_at, s.submitted_at) FROM amusement_maintenance_record m, amusement_safety_inspections s"
+                + " WHERE m.id=? AND s.id=?", java.sql.Timestamp.class, record, inspection);
+    }
+
+    /** 不合格单复检通过、另一主管批准恢复营业。 */
+    private void approveRecheck(String inspection) throws Exception {
+        jdbc.update("UPDATE amusement_safety_inspections SET overall_result='pass', rectification_status='rechecked', reopen_status='pending_approval',"
+                + " rechecked_at=now() WHERE id=?", inspection);
+        approveReopen(staff("reopen", "amusement.safety_inspection.approve_reopen", "amusement.safety_inspection.view"), inspection)
+                .andExpect(status().isOk());
     }
 
     /** 判定接口成功返回的那条判定的判定时刻（服务端时刻）。 */

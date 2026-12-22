@@ -1,4 +1,4 @@
-# 地基系统数据库设计第一版 V0.02
+# 地基系统数据库设计第一版 V0.03
 
 > 2026-07-04 逻辑一致性修订：§2.1 organizations 表头加"已作废"内联标注（四层主体统一落 business_entities.entity_role，见 merchant-space-contract-model-v0.1 §5）；§2.0/2.5/2.7/2.8 空间四级模型表头加"已作废"内联标注（真实为扁平单表 spaces，status 仅 active/unavailable，消防容量落 spaces/venues 非 areas）；admission 两表已有作废标注不再重复。
 
@@ -1865,7 +1865,7 @@ V103 建立跨域异常汇聚层，统一上报→认领→转交→升级→关
 
 ### 11.6 游乐超容（V104 → `amusement_over_capacity_policy` 新表 + `amusement_incidents.incident_type`）
 
-**`amusement_incidents` 改列**：增 `incident_type` VARCHAR(32) NOT NULL DEFAULT `accident`，CHECK `chk_amusement_incidents_type` IN (accident/fault/complaint/risk/over_capacity)；存量回填 accident。
+**`amusement_incidents` 改列**：增 `incident_type` VARCHAR(32) NOT NULL DEFAULT `accident`，CHECK `chk_amusement_incidents_type` IN (accident/fault/complaint/risk/over_capacity)；存量回填 accident。V951（第十八批 EF 段第 475 条，BSM:1264）再增两列：是否需要组织退场（布尔、必填、默认否，只有设备故障能为是）、当时场内人数（整数、可空、不为负，登记设备故障时系统算出）；处置记录表 `amusement_incident_actions` 增一列全部人员实际退出时刻（时间、可空）。登记收事故、设备故障与游客争议三类。
 
 **新表 `amusement_over_capacity_policy`（项目维一行）**：`project_id` VARCHAR(64) PK FK → `amusement_projects(id)` ON DELETE CASCADE、`operating_capacity` INTEGER NOT NULL DEFAULT 0（运营软上限）、`disposal_mode` VARCHAR(16) NOT NULL DEFAULT `block_hard`、`enabled` BOOLEAN、`created_at`/`updated_at`。
 - CHECK：`operating_capacity >= 0`；`disposal_mode` IN (block_hard/warn_only)。未配置项目退化为"仅 V083 硬上限阻断、无软上限告警"（向后兼容）。
@@ -2300,6 +2300,7 @@ V144 不新建表，仅为 §11.23 设备主数据管理 seed 两个权限码到
 | approved_by | 审批人 nullable |
 | checked_at | 检查时间 |
 | 2026-12-22 | 改 | §6.9 | 终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |
+| 2026-12-22 | 实现现状 | §11.6 | V0.03：第十八批 EF 段第 475 条——游乐事件表与处置记录表补退场留存三列（V951） | BSM:1264；待开发清单第 475 条 |
 
 > 修订说明（2026-06-07 收口）：补 `approval_level` 字段。依据 finding annotation-5——§3.2.1.1 审批层级模型已声明「admission_audits 建议补 approval_level 字段记录本次实际上提到的相对档位」，但本表此前无该列，导致声称的落点未在表结构落地；现正式建列承载相对审批层级。
 

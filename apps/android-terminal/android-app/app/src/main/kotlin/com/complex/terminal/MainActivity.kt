@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.33
+// 文件版本：V0.34
 
 import android.app.Activity
 import android.content.Intent
@@ -395,8 +395,8 @@ class MainActivity : Activity() {
       entry("amusement_maintenance", "游乐检修提交 / 主管确认") { showMaintenance() },
       // 第十八批 BS 段第 373 条 373-R5：游乐巡检按序扫码走点（屏在 AmusementInspectionWalkScreen.kt）。
       entry("amusement_inspection", "游乐巡检走点") { showAmusementInspectionWalk() },
-      // 第十八批 CV 段第 444 条 444-R3：游乐事故与设备故障登记、处理（屏在 AmusementIncidentScreen.kt）。
-      entry("amusement_incident", "游乐事故 / 故障登记") { showAmusementIncidents() },
+      // 第十八批 CV 段第 444 条 444-R3、EF 段第 474 条：游乐事故、设备故障与游客争议登记、处理（屏在 AmusementIncidentScreen.kt）。
+      entry("amusement_incident", "游乐事故 / 故障 / 游客争议登记") { showAmusementIncidents() },
       entry("staff_device", "员工设备凭证") { showStaffDevice() },
       entry("ticket_reverse", "票务核销冲正") { showReverse() },
       declared?.let { statusText("—— 员工自有手机 ——") },
@@ -811,16 +811,10 @@ class MainActivity : Activity() {
 
   /** 120-R5：一张项目卡的文字。 */
   private fun amusementStatusCard(row: AmusementProjectStatus): String = buildString {
-    append("${row.projectName ?: row.projectId}　${amusementOpenStatusZh(row.openStatus)}")
+    append("${row.projectName ?: row.projectId}　${amusementOpenStatusZh(row.openStatus, row.stopped)}")
     append("\n在玩 ${row.occupiedCount} / 容量 ${row.capacity}　排队 ${row.waitingCount} 人")
     append("\n维护设备 ${row.maintenanceDeviceCount} 台　故障 ${row.faultCount} 起")
     if (row.safetyNotices.isNotEmpty()) append("\n安全提醒：${row.safetyNotices.joinToString("；")}")
-  }
-
-  /** 游乐项目开放状态->中文（amusement_projects.open_status）。 */
-  private fun amusementOpenStatusZh(raw: String?): String = when (raw) {
-    "open" -> "开放"; "paused" -> "暂停"; "closed" -> "关闭"; "maintenance" -> "维护"
-    else -> raw ?: "-"
   }
 
   /**
@@ -1092,11 +1086,12 @@ class MainActivity : Activity() {
     )
   }
 
-  /** 120-R2：票种一行——票名、平日/周末/节假日价、能否退、有效天数、使用范围。 */
+  /** 120-R2：票种一行——票名、平日/周末/节假日价、能否退、有效天数、使用范围；第 476 条：有故障的逐行提示。 */
   private fun kioskTicketProductText(row: KioskTicketProduct): String = buildString {
     append(row.ticketName ?: row.ticketTypeId)
     append("\n平日 ¥${yuan(row.weekdayPriceCent)}　周末 ¥${yuan(row.weekendPriceCent)}　节假日 ¥${yuan(row.holidayPriceCent)}")
     append("\n${if (row.refundable) "可退" else "不可退"}　有效 ${row.validityDays ?: "-"} 天　使用范围：${row.usageScope ?: "-"}")
+    row.faultNotices.forEach { append("\n$it") }
   }
 
   /** 120-R2：下单后收款（[kioskPayStep]，服务人员已登录、不再二次登录），收款后出票。 */
@@ -1133,10 +1128,11 @@ class MainActivity : Activity() {
       if (p.isEmpty()) { status.text = "请输入客人手机号"; return }
       picked = null
       runBackground(
-        action = { api.asStaff(staff.accessToken) { api.listTicketOrdersByPhone(p) } },
-        onSuccess = { rows ->
+        // 第 476 条：继续收款前也要看到故障提示，同一次查询把票种清单一起读出来。
+        action = { api.asStaff(staff.accessToken) { api.listTicketOrdersByPhone(p) to api.listKioskTicketProducts(null) } },
+        onSuccess = { (rows, products) ->
           status.text = if (rows.isEmpty()) "该手机号没有订单" else "共 ${rows.size} 张订单，待支付的可选中后继续收款或取消"
-          fillSelectableRows(orders, rows.map { row -> kioskOrderText(row) to { picked = row } }, "该手机号没有订单")
+          fillSelectableRows(orders, rows.map { row -> kioskOrderText(row, products) to { picked = row } }, "该手机号没有订单")
         },
         onError = { status.text = "查询失败：${friendly(it)}" },
       )
@@ -1158,12 +1154,13 @@ class MainActivity : Activity() {
       button("返回售票") { showKioskTicketSale(staff) }, button("结束售票") { endKioskTicketing(staff) })))
   }
 
-  /** 120-R2：订单一行——订单号、张数、金额、掩码手机号、支付状态、出票状态（中文）。 */
-  private fun kioskOrderText(row: TicketOrderRow): String {
+  /** 120-R2：订单一行——订单号、张数、金额、掩码手机号、支付状态、出票状态（中文）；第 476 条：待付的逐行带故障提示。 */
+  private fun kioskOrderText(row: TicketOrderRow, products: List<KioskTicketProduct>): String {
     val pay = when (row.payStatus) { "unpaid" -> "待支付"; "paid" -> "已支付"; else -> row.payStatus ?: "-" }
     val issue = when (row.issueStatus) { "issued" -> "已出票"; "not_issued" -> "未出票"; "issuing" -> "出票中"; else -> row.issueStatus ?: "-" }
     return "订单 ${row.orderNo ?: row.id}　${row.quantity} 张　¥${yuan(row.amountCent)}　${row.buyerPhone ?: ""}\n" +
-      "支付：$pay　出票：$issue${if (row.status == "cancelled") "（已取消）" else ""}"
+      "支付：$pay　出票：$issue${if (row.status == "cancelled") "（已取消）" else ""}" +
+      kioskOrderFaultNotices(row, products).joinToString("") { "\n$it" }
   }
 
   // ---------------------------------------------------------------------------

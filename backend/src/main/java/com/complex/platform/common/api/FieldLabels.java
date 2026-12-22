@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.71
+// 文件版本：V0.72
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -635,6 +635,12 @@ public final class FieldLabels {
         p("parent_ticket_id", "父工单");
         p("incident_id", "事件单号");
         p("incident_type", "事件类型");
+        p("evacuation_required", "需要组织退场");
+        p("evacuation_required_from", "需要组织退场（改前）");
+        p("evacuation_required_to", "需要组织退场（改后）");
+        p("onsite_people_count", "当时场内人数");
+        p("evacuated_at", "全部人员实际退出时刻");
+        p("evacuation_note", "应急处置经过");
         p("exception_id", "异常单号");
         p("abnormal_note", "异常说明");
         p("abnormal_level", "异常分级");

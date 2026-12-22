@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -83,7 +83,8 @@ public class AmusementDeviceContinueJudgementService {
                         """, id, project, device, request.conclusion(), encode(conditions), actor, Timestamp.from(now));
                 audit.recordSuccess("amusement.device.continue_judged", JUDGE, OBJECT, device, null, key,
                         Map.of("project_id", project, "conclusion", request.conclusion(), "conditions", conditions));
-                return new AmusementDeviceStopScope.Judgement(id, device, request.conclusion(), conditions, actor, now);
+                return jdbc.queryForObject("SELECT " + AmusementDeviceStopScope.JUDGEMENT + " FROM amusement_device_continue_judgements j WHERE j.id=?",
+                        (rs, n) -> stopScope.judgement(rs), id);
             }, AmusementDeviceStopScope.Judgement.class);
         } catch (RuntimeException error) {
             audit.recordFailure("amusement.device.continue_judge_failed", JUDGE, OBJECT, String.valueOf(deviceId), null, key,

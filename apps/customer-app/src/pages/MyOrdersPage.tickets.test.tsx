@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -50,6 +50,15 @@ describe("MyOrdersPage 我的票、使用记录与渠道置灰", () => {
     expect(screen.getByTestId("ticket-qr-open")).not.toBeDisabled();
     fireEvent.click(screen.getByTestId("ticket-qr-open"));
     await waitFor(() => expect(service.getTicketQr).toHaveBeenCalledWith("e-1"));
+  });
+
+  // 第 476 条（BSM:858「凡与客人有关的规则一律在其消费之前告知」）：待付订单继续付款前也提示。
+  it("pendingOrderShowsFaultNoticesBeforePaying：待付订单的付款区显示当前故障提示", async () => {
+    const service = makeService({ listOrders: vi.fn().mockResolvedValue([{ ...ORDERS[0], payStatus: "unpaid", issueStatus: "not_issued",
+      status: "created", remainingCent: 8800, faultNotices: ["「碰碰车」的「3 号车」当前因故障停用，恢复前不能玩"] }]) });
+    renderPage(service);
+    await waitFor(() => expect(screen.queryByTestId("order-pay-online")).not.toBeNull());
+    expect(screen.queryByTestId("order-fault-notices")?.textContent ?? "").toBe("「碰碰车」的「3 号车」当前因故障停用，恢复前不能玩");
   });
 
   it("channelOrdersEntryGreyedWhenNotConnected：第三方渠道未接入时入口置灰、不展示样例", async () => {

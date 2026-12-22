@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 票与订单：第三方渠道未接入置灰、不展示样例（BSM「渠道未接入前相关入口置灰、不展示伪造数据」）；我的票按父票聚合、补偿标注与使用记录
 // （BSM「查看我的订单、我的票、我的权益和使用记录；「我的票」显示补偿标注及对应人份或次份的实际补偿有效期」）；
 import { beforeEach, expect, test } from "vitest";
@@ -48,6 +48,17 @@ test("myTicketsHaveNoRefundEntry", async () => {
   expect(requests.some((r) => r.key === "GET /api/v1/customer/ticket-refunds")).toBe(false);
   expect(q(page, "#group-P1")).not.toBeNull();
   expect(text(q(page, "#tickets"))).not.toContain("申请退票");
+});
+
+// 第 476 条（BSM:858「凡与客人有关的规则一律在其消费之前告知」）：待付订单继续付款前也提示当前故障。
+test("pendingOrderShowsFaultNoticesBeforePaying", async () => {
+  const notice = "「碰碰车」的「3 号车」当前因故障停用，恢复前不能玩";
+  installWx({ ...ROUTES, "GET /api/v1/customer/orders": ok([{ id: "o1", order_no: "T1", ticket_type_id: "t1", quantity: 1, sales_channel: "miniapp",
+    amount_cent: 5000, remaining_cent: 5000, pay_status: "unpaid", issue_status: "not_issued", status: "created", fault_notices: [notice] }]) }, TOKEN);
+  const page = mount("pages/orders/index");
+  await flush();
+  expect(q(page, "#payment-o1", "#pay-online")).not.toBeNull();
+  expect(text(q(page, "#payment-o1", "#pay-fault-notices"))).toBe(notice);
 });
 
 test("compensationTagAndUsageRecordsShown", async () => {

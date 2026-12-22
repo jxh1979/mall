@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { Alert, Button, Card, DatePicker, Descriptions, Form, Input, InputNumber, Result, Select, Typography } from "antd";
 import { useEffect, useMemo, useState } from "react";
 
@@ -133,6 +133,10 @@ export function BuyTicketPage({ service, lockedBarId = null, onProject }: { serv
                   <Descriptions.Item label="所含权益">{selected.entitlements.join("、")}</Descriptions.Item>
                 ) : null}
               </Descriptions>
+              {selected.faultNotices?.length ? (
+                <Alert type="warning" showIcon style={{ marginBottom: 16 }} data-testid="buy-ticket-fault-notices"
+                  message={selected.faultNotices.map((notice) => <div key={notice}>{notice}</div>)} />
+              ) : null}
             </>
           ) : null}
           <Form.Item name="quantity" label="数量" rules={[{ required: true }]}>

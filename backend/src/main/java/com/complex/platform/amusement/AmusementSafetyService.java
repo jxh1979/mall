@@ -37,8 +37,9 @@ public class AmusementSafetyService {
     private static final Set<String> SEVERITIES = Set.of("low", "medium", "high", "critical");
     private static final Set<String> ACTION_TARGET_STATUSES = Set.of("processing", "pending_external", "resolved");
     private static final Set<String> TERMINAL_STATUSES = Set.of("closed", "cancelled");
-    // 第十八批 CV 段第 444 条 444-R1：登记入口只收事故（accident）与设备故障（fault）；超容（over_capacity）只由系统写。
-    private static final Set<String> INCIDENT_TYPES = Set.of("accident", "fault");
+    // 第十八批 CV 段第 444 条 444-R1、EF 段第 474 条 474-R1（BSM:1273「记录巡检、暂停、关闭、故障、超容和游客争议。」）：登记入口收事故（accident）、设备故障
+    // （fault）与游客争议（complaint）；超容（over_capacity）只由系统写。
+    private static final Set<String> INCIDENT_TYPES = Set.of("accident", "fault", "complaint");
     /** 经手本单的处置类型（{@link #handledIncident}）：确认类（closed 等）不算。 */
     private static final Set<String> HANDLING_ACTIONS = Set.of("created", "commented", "status_changed", "device_changed");
 
@@ -58,6 +59,10 @@ public class AmusementSafetyService {
     /** 第十八批 DE 段第 462 条 462-R7、462-R8：解析游乐项目所属综合体（字段注入免改构造点；单测未注入即写入只核商户）。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     AmusementBusinessDayService businessDays;
+
+    /** 第十八批 EF 段第 475 条 475-R1：按发生时刻算场内人数（字段注入免改构造点；单测未注入即不算）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    AmusementIncidentEvacuation evacuation;
     /** 462-R7、462-R8：不挂商户账号按可触及综合体的范围（同 AmusementService 的 projectReadScope）。 */
     private final AmusementProjectReadScope readScope;
 
@@ -184,6 +189,7 @@ public class AmusementSafetyService {
                     // 第十八批 DE 段第 462 条 462-R8（PRD §12 M724-F10 重复提交先核范围）：范围闸在幂等之前。
                     checkIncidentOwnership(incident.projectId(), incident.merchantId(), "amusement.incident.process", "该事件不属于当前商户");
                     rejectClosed(incident);
+                    AmusementIncidentEvacuation.validate(incident, request);
                 },
                 () -> addIncidentActionOnce(id, request)
         );
@@ -284,6 +290,8 @@ public class AmusementSafetyService {
     private AmusementIncidentRecord createIncidentOnce(AmusementIncidentCreateRequest request) {
         Instant now = Instant.now();
         String projectId = requireText(request.projectId(), "project_id");
+        String type = incidentType(request);
+        Instant occurredAt = request.occurredAt() == null ? now : request.occurredAt();
         AmusementIncidentRecord record = repository.saveIncident(new AmusementIncidentRecord(
                 "ami_" + slug(request.idempotencyKey()),
                 projectId,
@@ -292,20 +300,25 @@ public class AmusementSafetyService {
                 trimToNull(request.deviceId()),
                 trimToNull(request.customerId()),
                 // 第十八批裁决 97⑬（答复 13「……设备故障不再选级别」）：设备故障不分级，服务端统一记 high 只供统一异常表风险级与审计，客户端所带不采信。
-                "fault".equals(incidentType(request)) ? "high" : normalizeAllowed(request.severity(), "severity", SEVERITIES),
-                incidentType(request),
+                // 474-R1：游客争议不分级，记 low 只为满足非空约束、不显示。
+                "accident".equals(type) ? normalizeAllowed(request.severity(), "severity", SEVERITIES) : "fault".equals(type) ? "high" : "low",
+                type,
                 "created",
                 requireText(request.title(), "title"),
                 requireText(request.description(), "description"),
                 authorizationService.currentActor().id(), // 第十八批 AG 段 255-R3（PGM:899）：取登录人，请求体所填不采信
                 requireText(request.reportedChannel(), "reported_channel"),
-                request.occurredAt() == null ? now : request.occurredAt(),
+                occurredAt,
                 null,
                 null,
                 evidenceIds(request.evidenceAttachmentIds()),
                 now,
                 now,
-                incidentMerchant(projectId)
+                incidentMerchant(projectId),
+                Boolean.TRUE.equals(request.evacuationRequired()),
+                "fault".equals(type) && evacuation != null ? evacuation.onsitePeople(projectId, occurredAt) : null,
+                null,
+                null
         ));
         repository.saveIncidentAction(action(
                 record.id(),
@@ -314,10 +327,13 @@ public class AmusementSafetyService {
                 "created",
                 record.reportedByUserId(),
                 defaultNote(request.operatorNote(), "created"),
-                record.evidenceAttachmentIds()
+                record.evidenceAttachmentIds(),
+                null
         ));
-        // 双写统一责任链（fail-safe，不阻塞事件创建主链；孤岛 amusement_incidents 仍权威）。
-        reportToUnifiedRiskAlerts(record);
+        // 双写统一责任链（fail-safe，不阻塞事件创建主链；孤岛 amusement_incidents 仍权威）。474-R1：游客争议只记录，不进统一异常表（BSM:1618、1284 没列争议）。
+        if (!"complaint".equals(type)) {
+            reportToUnifiedRiskAlerts(record);
+        }
         // 事故停运联动：high/critical 安全事故自动停运停售（项目 open→paused，CAS 幂等：仅当前为 open 才流转，
         // 已 paused/maintenance/closed 不重复动作、不报错）。消除"出事故仍照常售票/核销"的安全敞口；
         // 恢复营业经 approveAmusementIncidentReopen 主管批准恢复（第十八批裁决 97⑭，AmusementIncidentReopenService），不在此自动恢复。
@@ -398,7 +414,8 @@ public class AmusementSafetyService {
         AmusementIncidentRecord existing = findIncident(incidentId);
         rejectClosed(existing);
         String targetStatus = normalizeAllowed(request.targetStatus(), "target_status", ACTION_TARGET_STATUSES);
-        AmusementIncidentRecord saved = repository.saveIncident(existing.transitionTo(targetStatus, Instant.now()));
+        boolean evacuationRequired = AmusementIncidentEvacuation.requiredAfter(existing, request);
+        AmusementIncidentRecord saved = repository.saveIncident(existing.transitionTo(targetStatus, evacuationRequired, Instant.now()));
         repository.saveIncidentAction(action(
                 incidentId,
                 existing.status().equals(targetStatus) ? "commented" : "status_changed",
@@ -406,7 +423,8 @@ public class AmusementSafetyService {
                 saved.status(),
                 authorizationService.currentActor().id(), // 第十八批 AG 段 255-R3（PGM:899）：取登录人，请求体所填不采信
                 requireText(request.operatorNote(), "operator_note"),
-                evidenceIds(request.evidenceAttachmentIds())
+                evidenceIds(request.evidenceAttachmentIds()),
+                request.evacuatedAt()
         ));
         auditEventService.recordSuccess(
                 "amusement.incident.action",
@@ -415,9 +433,11 @@ public class AmusementSafetyService {
                 saved.id(),
                 requestId(),
                 request.idempotencyKey(),
-                Map.of("status", saved.status())
+                evacuationRequired == existing.evacuationRequired() ? Map.of("status", saved.status())
+                        : Map.of("status", saved.status(), "evacuation_required_from", existing.evacuationRequired(),
+                                "evacuation_required_to", evacuationRequired)
         );
-        return saved;
+        return findIncident(incidentId); // 退出时刻、处置经过取自刚写的处置记录，重读才有
     }
 
     private AmusementIncidentRecord closeIncidentOnce(String incidentId, AmusementIncidentCloseRequest request) {
@@ -430,6 +450,7 @@ public class AmusementSafetyService {
         if (!master && handledIncident(closer.id(), existing, repository.findIncidentActionsByIncidentId(incidentId))) {
             throw ApiException.conflict("SINGLE_HAND_CLOSE_FORBIDDEN", "登记或处理过本单的人不能自己结案，须由其他人或最高权限关闭");
         }
+        AmusementIncidentEvacuation.requireRecorded(existing);
         AmusementIncidentRecord closed = repository.saveIncident(existing.close(
                 requireText(request.resolution(), "resolution"),
                 Instant.now()
@@ -441,7 +462,8 @@ public class AmusementSafetyService {
                 "closed",
                 authorizationService.currentActor().id(), // 第十八批 AG 段 255-R3（PGM:899）：取登录人，请求体所填不采信
                 defaultNote(request.operatorNote(), "closed"),
-                evidenceIds(request.evidenceAttachmentIds())
+                evidenceIds(request.evidenceAttachmentIds()),
+                null
         ));
         auditEventService.recordSuccess(
                 "amusement.incident.close",
@@ -513,10 +535,14 @@ public class AmusementSafetyService {
         }
         requireText(request.idempotencyKey(), "idempotency_key");
         requireText(request.projectId(), "project_id");
-        // 第十八批裁决 97⑬（答复 13「……设备故障不再选级别」）：严重度只有事故必填。
-        boolean fault = "fault".equals(incidentType(request));
-        if (!fault) {
+        // 第十八批裁决 97⑬（答复 13「……设备故障不再选级别」）、474-R1：严重度只有事故必填。
+        String type = incidentType(request);
+        boolean fault = "fault".equals(type);
+        if ("accident".equals(type)) {
             normalizeAllowed(request.severity(), "severity", SEVERITIES);
+        }
+        if (Boolean.TRUE.equals(request.evacuationRequired()) && !fault) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "只有设备故障登记是否需要组织退场");
         }
         requireText(request.title(), "title");
         requireText(request.description(), "description");
@@ -525,7 +551,7 @@ public class AmusementSafetyService {
         if (request.occurredAt() != null && request.occurredAt().isAfter(Instant.now())) {
             throw ApiException.badRequest("VALIDATION_FAILED", "发生时刻不能晚于登记时刻");
         }
-        // 第十八批 CV 段第 444 条 444-R1（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」）：只收事故与设备故障；项目须是已登记的
+        // 第十八批 CV 段第 444 条 444-R1（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」）：项目须是已登记的
         // 游乐项目且属本商户、设备故障带了设备码的须是该项目已登记的设备码（在幂等之前，同巡检 checkProjectOwnership 口径）。
         // 第十八批裁决 97⑩（答复 10「保留按设备登记，另可选「整个项目」」）：设备故障不带设备码即整个项目（库里 device_id 为空）。
         String projectId = requireText(request.projectId(), "project_id");
@@ -540,7 +566,7 @@ public class AmusementSafetyService {
         }
     }
 
-    /** 444-R1：事件类型——不传即事故（accident，现行默认），只收事故与设备故障（fault）。 */
+    /** 444-R1：事件类型——不传即事故（accident，现行默认），只收 INCIDENT_TYPES。 */
     private String incidentType(AmusementIncidentCreateRequest request) {
         return trimToNull(request.incidentType()) == null ? "accident" : normalizeAllowed(request.incidentType(), "incident_type", INCIDENT_TYPES);
     }
@@ -575,7 +601,8 @@ public class AmusementSafetyService {
             String toStatus,
             String operatorUserId,
             String operatorNote,
-            List<String> evidenceAttachmentIds
+            List<String> evidenceAttachmentIds,
+            Instant evacuatedAt
     ) {
         return new AmusementIncidentActionRecord(
                 UUID.randomUUID().toString(),
@@ -586,7 +613,10 @@ public class AmusementSafetyService {
                 operatorUserId,
                 operatorNote,
                 evidenceAttachmentIds,
-                Instant.now()
+                Instant.now(),
+                null,
+                null,
+                evacuatedAt
         );
     }
 

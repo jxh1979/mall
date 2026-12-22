@@ -1,15 +1,20 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
+import com.complex.platform.common.crypto.PiiCipher;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -24,15 +29,21 @@ import org.springframework.stereotype.Component;
  * 故障单状态不影响放行（裁决 97⑧），停用起点一并取最早的未放行故障的登记时刻（阻断时间，裁决 97⑫；放行的「故障之后」仍按发生时刻）。分级未生效的设备超期照旧整项目拦（SAFETY_INSPECTION_EXPIRED），其设备级不合格仍由 {@link AmusementInspectionDayGate} 整项目拦。
  * 第十八批裁决 97⑩：登记为「整个项目」（不写设备）的设备故障未放行即整项目拦（PROJECT_FAULT_STOPPED，不进停用设备、不改营业态）；裁决 97⑮：主管改过登记设备的故障，
  * 在现登记设备上从改的那一刻起拦（{@link #BLOCK_START}），旧设备不再因本单停用。
+ * 第 642 条（改-13）：「其余关键安全设备均无故障」只按有没有未放行的故障判（{@link #otherFaultSince}），其余关键设备只是巡检超期、不合格的不算，各停各台。
  */
 @Component
 class AmusementDeviceStopScope {
 
-    /** 停用设备。reasons 为 expired（巡检超期）、inspection_failed（巡检不合格）、fault（设备故障，第 444 条）；latestJudgement 为停用起点之后最新一条判定（没有为空）。 */
+    /** 停用设备。reasons 为 expired（巡检超期）、inspection_failed（巡检不合格）、fault（设备故障，第 444 条）；latestJudgement 为停用起点之后最新一条判定（没有为空）；faultSince 为未放行故障的最早阻断起点（没有为空，不进出参）。 */
     public record Stop(String deviceId, String deviceCode, String name, String safetyClass, String dependency, List<String> reasons,
-                Instant stoppedAt, Judgement latestJudgement) {}
+                Instant stoppedAt, Judgement latestJudgement, @JsonIgnore Instant faultSince) {}
 
-    public record Judgement(String id, String deviceId, String conclusion, List<String> conditions, String judgedBy, Instant judgedAt) {}
+    /** judgedByName＝判定人的员工档案姓名（第 537 条、规矩 40「姓名（账号）」；没有员工档案为空）。 */
+    public record Judgement(String id, String deviceId, String conclusion, List<String> conditions, String judgedBy, String judgedByName, Instant judgedAt) {}
+
+    /** 判定内容各列（SQL 片段，别名 j＝amusement_device_continue_judgements），由 {@link #judgement} 读出；{@link AmusementDeviceStopEventRecorder} 共用。 */
+    static final String JUDGEMENT = "j.id AS j_id,j.device_id AS j_device_id,j.conclusion AS j_conclusion,j.conditions::text AS j_conditions,j.judged_by AS j_judged_by,"
+            + "(SELECT p.name FROM staff_profiles p WHERE p.user_id=j.judged_by ORDER BY p.created_at DESC LIMIT 1) AS j_judged_by_name,j.judged_at AS j_judged_at";
 
     /**
      * 这起设备故障已放行的唯一定义（SQL 条件片段；别名 i＝amusement_incidents、m＝amusement_maintenance_record、s＝amusement_safety_inspections），
@@ -59,11 +70,13 @@ class AmusementDeviceStopScope {
     private final JdbcTemplate jdbc;
     private final AmusementRepository repository;
     private final ObjectMapper json;
+    private final PiiCipher piiCipher;
 
-    AmusementDeviceStopScope(JdbcTemplate jdbc, AmusementRepository repository, ObjectMapper json) {
+    AmusementDeviceStopScope(JdbcTemplate jdbc, AmusementRepository repository, ObjectMapper json, PiiCipher piiCipher) {
         this.jdbc = jdbc;
         this.repository = repository;
         this.json = json;
+        this.piiCipher = piiCipher;
     }
 
     List<Stop> stops(String projectId, Instant now) {
@@ -92,7 +105,7 @@ class AmusementDeviceStopScope {
             }
             if (stoppedAt != null) {
                 stops.add(new Stop(device.id(), device.deviceCode(), device.name(), device.safetyClass(), device.dependency(),
-                        List.copyOf(reasons), stoppedAt, latestJudgement(device.id(), stoppedAt)));
+                        List.copyOf(reasons), stoppedAt, latestJudgement(device.id(), stoppedAt), faultAt));
             }
         }
         return stops;
@@ -104,7 +117,6 @@ class AmusementDeviceStopScope {
      */
     List<String> projectReasons(String projectId, Instant now) {
         List<Stop> stops = stops(projectId, now);
-        long criticalStopped = stops.stream().filter(stop -> "critical".equals(stop.safetyClass())).count();
         Set<String> reasons = new LinkedHashSet<>();
         if (openProjectFault(projectId)) {
             reasons.add("PROJECT_FAULT_STOPPED");
@@ -112,7 +124,7 @@ class AmusementDeviceStopScope {
         for (Stop stop : stops) {
             if (stop.safetyClass() == null) {
                 if (stop.reasons().contains("expired")) reasons.add("SAFETY_INSPECTION_EXPIRED");
-            } else if (stopsProject(stop, criticalStopped)) {
+            } else if (stopsProject(stop, stops)) {
                 reasons.add("critical".equals(stop.safetyClass()) ? "CRITICAL_DEVICE_STOPPED" : "AUXILIARY_DEVICE_STOPPED");
             }
         }
@@ -120,19 +132,24 @@ class AmusementDeviceStopScope {
     }
 
     /**
-     * 分级已生效的这台停用是否整项目停止新增核销：关键设备为依赖或另有关键设备停用；辅助设备停用起点之后最新一条判定不是「可继续运行」（含没有判定）。
-     * 开放判定与停运停用事件的处置（第十八批 CV 段第 443 条）共用。
+     * 分级已生效的这台停用是否整项目停止新增核销：关键设备为依赖或另一台关键设备有未放行故障（第 642 条）；辅助设备停用起点之后最新一条判定不是
+     * 「可继续运行」（含没有判定）。stops 为本项目当前全部停用设备。开放判定与停运停用事件的处置（第十八批 CV 段第 443 条）共用。
      */
-    static boolean stopsProject(Stop stop, long criticalStopped) {
+    static boolean stopsProject(Stop stop, List<Stop> stops) {
         return "critical".equals(stop.safetyClass())
-                ? "dependent".equals(stop.dependency()) || criticalStopped > 1
+                ? "dependent".equals(stop.dependency()) || otherFaultSince(stop.deviceId(), stops) != null
                 : stop.latestJudgement() == null || !"continue".equals(stop.latestJudgement().conclusion());
+    }
+
+    /** 第 642 条：除 deviceId 这台外，其余关键设备未放行故障的最早阻断起点；都没有未放行故障为空。 */
+    static Instant otherFaultSince(String deviceId, List<Stop> stops) {
+        return stops.stream().filter(stop -> "critical".equals(stop.safetyClass()) && !stop.deviceId().equals(deviceId))
+                .map(Stop::faultSince).filter(Objects::nonNull).min(Instant::compareTo).orElse(null);
     }
 
     /**
      * 第十八批裁决 97⑥（J443-11「另记整项目停止起止」）：这台停用使整项目停止运行的起点（只记第一次，已记的由调用方沿用）——辅助设备、依赖的关键设备取停用起点；
-     * 不依赖的关键设备不整项目停为空，整项目停取本台停用起点与其余停用关键设备中最早停用起点两者较晚（另一台关键设备也停用的时刻）。
-     * 按现行 {@link #stopsProject}「另有关键设备停用」口径推算，改-13 落地时一并改。
+     * 不依赖的关键设备不整项目停为空，整项目停取本台停用起点与另一台关键设备故障阻断起点（{@link #otherFaultSince}）两者较晚。
      */
     static Instant projectStopStart(Stop stop, List<Stop> stops, boolean projectStopped) {
         if (!"critical".equals(stop.safetyClass()) || "dependent".equals(stop.dependency())) {
@@ -141,8 +158,7 @@ class AmusementDeviceStopScope {
         if (!projectStopped) {
             return null;
         }
-        Instant other = stops.stream().filter(s -> "critical".equals(s.safetyClass()) && !s.deviceId().equals(stop.deviceId()))
-                .map(Stop::stoppedAt).min(Instant::compareTo).orElse(stop.stoppedAt());
+        Instant other = otherFaultSince(stop.deviceId(), stops);
         return other.isAfter(stop.stoppedAt()) ? other : stop.stoppedAt();
     }
 
@@ -185,7 +201,7 @@ class AmusementDeviceStopScope {
     }
 
     /** 第十八批裁决 97⑩（D1-02、D1-03）：本项目有登记为「整个项目」（不写设备）且还没放行的设备故障。 */
-    private boolean openProjectFault(String projectId) {
+    boolean openProjectFault(String projectId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM amusement_incidents i WHERE i.project_id=? AND i.device_id IS NULL AND i.incident_type='fault'
                    AND NOT EXISTS (SELECT 1 FROM amusement_maintenance_record m, amusement_safety_inspections s WHERE
@@ -193,11 +209,17 @@ class AmusementDeviceStopScope {
     }
 
     private Judgement latestJudgement(String deviceId, Instant since) {
-        return jdbc.query("""
-                SELECT id, device_id, conclusion, conditions::text, judged_by, judged_at FROM amusement_device_continue_judgements
-                 WHERE device_id=? AND judged_at>=? ORDER BY judged_at DESC, id DESC LIMIT 1
-                """, (rs, n) -> new Judgement(rs.getString(1), rs.getString(2), rs.getString(3), conditions(rs.getString(4)),
-                rs.getString(5), rs.getTimestamp(6).toInstant()), deviceId, Timestamp.from(since)).stream().findFirst().orElse(null);
+        return jdbc.query("SELECT " + JUDGEMENT + """
+                 FROM amusement_device_continue_judgements j
+                 WHERE j.device_id=? AND j.judged_at>=? ORDER BY j.judged_at DESC, j.id DESC LIMIT 1
+                """, (rs, n) -> judgement(rs), deviceId, Timestamp.from(since)).stream().findFirst().orElse(null);
+    }
+
+    /** 读出 {@link #JUDGEMENT} 各列（员工档案姓名加密落库，读出解密）；左联没有判定的为空。 */
+    Judgement judgement(ResultSet rs) throws SQLException {
+        return rs.getString("j_id") == null ? null : new Judgement(rs.getString("j_id"), rs.getString("j_device_id"), rs.getString("j_conclusion"),
+                conditions(rs.getString("j_conditions")), rs.getString("j_judged_by"), piiCipher.decrypt(rs.getString("j_judged_by_name")),
+                rs.getTimestamp("j_judged_at").toInstant());
     }
 
     private List<String> conditions(String raw) {

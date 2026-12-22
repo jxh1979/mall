@@ -1,6 +1,9 @@
-<!-- 文件版本：V0.01 -->
+<!-- 文件版本：V0.02 -->
 <view class="payment">
   <view id="pay-summary">{{summary}}</view>
+  <view wx:if="{{faultNotices.length}}" id="pay-fault-notices" class="alert warn">
+    <view wx:for="{{faultNotices}}" wx:key="*this">{{item}}</view>
+  </view>
   <view class="actions">
     <button id="sv-open" size="mini" disabled="{{busy}}" bindtap="openStoredValue">储值余额支付</button>
     <button id="pay-online" size="mini" type="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="payOnline">{{onlineLabel}}</button>

@@ -19,6 +19,17 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
 
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
     };
+    // 475-R2：全部人员实际退出时刻与应急处置经过取本单最近一条带退出时刻的处置记录
+    private static final String INCIDENT_SELECT = """
+            SELECT i.id, i.project_id, i.amusement_project_id, i.session_id, i.device_id, i.customer_id,
+                   i.severity, i.incident_type, i.status, i.title, i.description, i.reported_by_user_id, i.reported_channel,
+                   i.occurred_at, i.resolution, i.closed_at, i.evidence_attachment_ids, i.created_at, i.updated_at, i.merchant_id,
+                   i.evacuation_required, i.onsite_people_count, e.evacuated_at, e.operator_note AS evacuation_note
+              FROM amusement_incidents i
+              LEFT JOIN LATERAL (SELECT a.evacuated_at, a.operator_note FROM amusement_incident_actions a
+                                  WHERE a.incident_id = i.id AND a.evacuated_at IS NOT NULL
+                                  ORDER BY a.created_at DESC, a.id DESC LIMIT 1) e ON TRUE
+            """;
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -112,47 +123,31 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
 
     @Override
     public List<AmusementIncidentRecord> findAllIncidents() {
-        return jdbcTemplate.query("""
-                SELECT id, project_id, amusement_project_id, session_id, device_id, customer_id,
-                       severity, incident_type, status, title, description, reported_by_user_id, reported_channel,
-                       occurred_at, resolution, closed_at, evidence_attachment_ids, created_at, updated_at, merchant_id
-                  FROM amusement_incidents
-                 ORDER BY occurred_at DESC, id
+        return jdbcTemplate.query(INCIDENT_SELECT + """
+                 ORDER BY i.occurred_at DESC, i.id
                 """, this::mapIncident);
     }
 
     @Override
     public List<AmusementIncidentRecord> findIncidentsByMerchant(String merchantId) {
-        return jdbcTemplate.query("""
-                SELECT id, project_id, amusement_project_id, session_id, device_id, customer_id,
-                       severity, incident_type, status, title, description, reported_by_user_id, reported_channel,
-                       occurred_at, resolution, closed_at, evidence_attachment_ids, created_at, updated_at, merchant_id
-                  FROM amusement_incidents
-                 WHERE merchant_id = :merchant_id
-                 ORDER BY occurred_at DESC, id
+        return jdbcTemplate.query(INCIDENT_SELECT + """
+                 WHERE i.merchant_id = :merchant_id
+                 ORDER BY i.occurred_at DESC, i.id
                 """, Map.of("merchant_id", merchantId), this::mapIncident);
     }
 
     // P2 多综合体 project_id scoped 读通道：按真实 project_id 列做行级隔离（AC-ISO-1，§4）。既有查询不变。
     public List<AmusementIncidentRecord> findIncidentsByProject(String projectId) {
-        return jdbcTemplate.query("""
-                SELECT id, project_id, amusement_project_id, session_id, device_id, customer_id,
-                       severity, incident_type, status, title, description, reported_by_user_id, reported_channel,
-                       occurred_at, resolution, closed_at, evidence_attachment_ids, created_at, updated_at, merchant_id
-                  FROM amusement_incidents
-                 WHERE project_id = :project_id
-                 ORDER BY occurred_at DESC, id
+        return jdbcTemplate.query(INCIDENT_SELECT + """
+                 WHERE i.project_id = :project_id
+                 ORDER BY i.occurred_at DESC, i.id
                 """, Map.of("project_id", projectId), this::mapIncident);
     }
 
     @Override
     public Optional<AmusementIncidentRecord> findIncidentById(String id) {
-        return jdbcTemplate.query("""
-                SELECT id, project_id, amusement_project_id, session_id, device_id, customer_id,
-                       severity, incident_type, status, title, description, reported_by_user_id, reported_channel,
-                       occurred_at, resolution, closed_at, evidence_attachment_ids, created_at, updated_at, merchant_id
-                  FROM amusement_incidents
-                 WHERE id = :id
+        return jdbcTemplate.query(INCIDENT_SELECT + """
+                 WHERE i.id = :id
                 """, Map.of("id", id), this::mapIncident).stream().findFirst();
     }
 
@@ -162,15 +157,18 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
                 INSERT INTO amusement_incidents (
                     id, project_id, amusement_project_id, session_id, device_id, customer_id,
                     severity, incident_type, status, title, description, reported_by_user_id, reported_channel,
-                    occurred_at, resolution, closed_at, evidence_attachment_ids, created_at, updated_at, merchant_id
+                    occurred_at, resolution, closed_at, evidence_attachment_ids, created_at, updated_at, merchant_id,
+                    evacuation_required, onsite_people_count
                 )
                 VALUES (
                     :id, :project_id, :amusement_project_id, :session_id, :device_id, :customer_id,
                     :severity, :incident_type, :status, :title, :description, :reported_by_user_id, :reported_channel,
-                    :occurred_at, :resolution, :closed_at, CAST(:evidence_attachment_ids AS jsonb), :created_at, :updated_at, :merchant_id
+                    :occurred_at, :resolution, :closed_at, CAST(:evidence_attachment_ids AS jsonb), :created_at, :updated_at, :merchant_id,
+                    :evacuation_required, :onsite_people_count
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     device_id = EXCLUDED.device_id,
+                    evacuation_required = EXCLUDED.evacuation_required,
                     status = EXCLUDED.status,
                     resolution = EXCLUDED.resolution,
                     closed_at = EXCLUDED.closed_at,
@@ -185,11 +183,11 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
         jdbcTemplate.update("""
                 INSERT INTO amusement_incident_actions (
                     id, incident_id, action_type, from_status, to_status, operator_user_id,
-                    operator_note, evidence_attachment_ids, created_at, from_device_id, to_device_id
+                    operator_note, evidence_attachment_ids, created_at, from_device_id, to_device_id, evacuated_at
                 )
                 VALUES (
                     :id, :incident_id, :action_type, :from_status, :to_status, :operator_user_id,
-                    :operator_note, CAST(:evidence_attachment_ids AS jsonb), :created_at, :from_device_id, :to_device_id
+                    :operator_note, CAST(:evidence_attachment_ids AS jsonb), :created_at, :from_device_id, :to_device_id, :evacuated_at
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     incident_id = EXCLUDED.incident_id,
@@ -207,7 +205,7 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
     public List<AmusementIncidentActionRecord> findIncidentActionsByIncidentId(String incidentId) {
         return jdbcTemplate.query("""
                 SELECT id, incident_id, action_type, from_status, to_status, operator_user_id,
-                       operator_note, evidence_attachment_ids, created_at, from_device_id, to_device_id
+                       operator_note, evidence_attachment_ids, created_at, from_device_id, to_device_id, evacuated_at
                   FROM amusement_incident_actions
                  WHERE incident_id = :incident_id
                  ORDER BY created_at ASC, id
@@ -335,7 +333,9 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
                 .addValue("evidence_attachment_ids", writeJson(record.evidenceAttachmentIds()))
                 .addValue("created_at", timestampWithTimeZone(record.createdAt()))
                 .addValue("updated_at", timestampWithTimeZone(record.updatedAt()))
-                .addValue("merchant_id", record.merchantId());
+                .addValue("merchant_id", record.merchantId())
+                .addValue("evacuation_required", record.evacuationRequired())
+                .addValue("onsite_people_count", record.onsitePeopleCount());
     }
 
     private MapSqlParameterSource actionParameters(AmusementIncidentActionRecord record) {
@@ -350,7 +350,8 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
                 .addValue("evidence_attachment_ids", writeJson(record.evidenceAttachmentIds()))
                 .addValue("created_at", timestampWithTimeZone(record.createdAt()))
                 .addValue("from_device_id", record.fromDeviceId())
-                .addValue("to_device_id", record.toDeviceId());
+                .addValue("to_device_id", record.toDeviceId())
+                .addValue("evacuated_at", timestampWithTimeZone(record.evacuatedAt()));
     }
 
     private AmusementSafetyNoticeRecord mapNotice(ResultSet resultSet, int rowNumber) throws SQLException {
@@ -394,7 +395,11 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
                 readStringList(resultSet.getString("evidence_attachment_ids")),
                 resultSet.getTimestamp("created_at").toInstant(),
                 resultSet.getTimestamp("updated_at").toInstant(),
-                resultSet.getString("merchant_id")
+                resultSet.getString("merchant_id"),
+                resultSet.getBoolean("evacuation_required"),
+                resultSet.getObject("onsite_people_count", Integer.class),
+                instant(resultSet, "evacuated_at"),
+                resultSet.getString("evacuation_note")
         );
     }
 
@@ -410,7 +415,8 @@ class JdbcAmusementSafetyRepository implements AmusementSafetyRepository {
                 readStringList(resultSet.getString("evidence_attachment_ids")),
                 resultSet.getTimestamp("created_at").toInstant(),
                 resultSet.getString("from_device_id"),
-                resultSet.getString("to_device_id")
+                resultSet.getString("to_device_id"),
+                instant(resultSet, "evacuated_at")
         );
     }
 

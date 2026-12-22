@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 package com.complex.platform.customer;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -146,7 +146,7 @@ class CustomerControllerTests {
                 "created",
                 Instant.parse("2026-06-14T00:00:00Z"),
                 Instant.parse("2026-06-14T00:00:00Z")
-        , null, null, null), List.of(), List.of())), 1, 50, 1));
+        , null, null, null), List.of(), List.of(), List.of())), 1, 50, 1));
         when(service.getTicketQr("cust_token_1", "ent_1")).thenReturn(new TicketCredentialResponse(
                 "credential_1",
                 "ent_1",

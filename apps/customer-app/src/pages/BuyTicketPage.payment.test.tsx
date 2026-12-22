@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -60,6 +60,20 @@ describe("BuyTicketPage 我的价格、门票守则与组合支付", () => {
     for (const text of ["售出后不退款", "1 天", "综合体通票", "入场、赠饮一杯", "全场 18 岁以上方可入场"]) {
       expect(rules).toContain(text);
     }
+  });
+
+  // 第 476 条（ENUM:148「局部设备或单个项目故障，才允许在客人付款前明确提示后继续销售。」）。
+  it.each([
+    ["有故障", ["「碰碰车」的「3 号车」当前因故障停用，恢复前不能玩", "「海盗船」当前因故障停止运行，恢复前不能玩"]],
+    ["没有故障", []],
+  ])("faultNoticesShownBeforeOrder：%s时下单前逐条提示、不拦下单", async (_name, faultNotices) => {
+    const service = { listTicketProducts: vi.fn().mockResolvedValue([{ ...PRODUCT, faultNotices }]) };
+    render(<BuyTicketPage service={service as unknown as CustomerService} />);
+    await chooseProduct();
+    await waitFor(() => expect(screen.queryByTestId("ticket-rules")).not.toBeNull());
+    expect(screen.queryByTestId("buy-ticket-fault-notices")?.textContent ?? "").toBe(faultNotices.join(""));
+    expect(screen.queryByTestId("buy-ticket-fault-notices") === null).toBe(faultNotices.length === 0);
+    expect(screen.getByTestId("buy-ticket-submit")).not.toBeDisabled();
   });
 
   it("onlinePaymentUnavailableShowsNotCharged：在线支付未配置时显示「支付暂不可用，未扣款」，不显示成功、不走旧支付意向接口", async () => {

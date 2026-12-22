@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { withBase } from "../../basePath";
 import { RowDetailDrawer, cnDate } from "../components/RowDetailDrawer";
@@ -11,15 +11,20 @@ import { StoredWineEvidenceUpload, type StoredWineEvidenceFile } from "./StoredW
 // 「主管批准恢复营业」）、97⑮（答复 15「主管可以修改登记的设备」）：安全巡检页的事故区块——列事故与设备故障（系统自动记的超容事件不列），登记（设备故障可选
 // 整个项目、不分级；事故四级；可附照片；发生时刻不填即登记当时）、处理、关闭（二次确认）、设备故障改登记设备，阻断、重大事故暂停的项目批准恢复营业。
 // 类型、状态、严重度的中文名放本组件（巡检口径的共用状态码表与之不同）；读失败只在块内提示。
+// 第十八批 EF 段第 474 条（BSM:1273「记录巡检、暂停、关闭、故障、超容和游客争议。」）：游客争议同样在这里登记、处理、关闭，不分级；只是现场记录，不是客诉工单。
+// 第 475 条（BSM:1264）：设备故障登记时必选是否需要组织退场，选「需要」的发生时刻必填（场内人数由系统按它算，退出时刻也不能早于它）；
+// 处理时可改并登记全部人员实际退出时刻。
 
 type Props = Pick<AdminPageProps, "api" | "setActionResult" | "setGlobalError" | "effectivePermissions">;
 type Incident = { id: string; projectId?: string; deviceId?: string | null; severity?: string; incidentType?: string; status?: string; title?: string;
-  description?: string; resolution?: string | null; occurredAt?: string; evidenceAttachmentIds?: string[] };
+  description?: string; resolution?: string | null; occurredAt?: string; createdAt?: string; evidenceAttachmentIds?: string[];
+  evacuationRequired?: boolean; onsitePeopleCount?: number | null; evacuatedAt?: string | null; evacuationNote?: string | null };
 type Project = { id: string; projectName?: string; openStatus?: string };
 type Device = { id: string; deviceCode?: string; name?: string | null };
 type ActKind = "process" | "close" | "device" | "reopen";
 
-const TYPES: Record<string, string> = { accident: "事故", fault: "设备故障" };
+const TITLE = "游乐事故、设备故障与游客争议";
+const TYPES: Record<string, string> = { accident: "事故", fault: "设备故障", complaint: "游客争议" };
 const SEVERITIES: Record<string, string> = { low: "提醒", medium: "警告", high: "阻断", critical: "重大" };
 const STATUSES: Record<string, string> = { created: "已登记", processing: "处理中", pending_external: "待外部", resolved: "已处理", closed: "已关闭" };
 const ACTS: Record<ActKind, { title: string; note: string; permission: string }> = {
@@ -28,14 +33,14 @@ const ACTS: Record<ActKind, { title: string; note: string; permission: string }>
   device: { title: "改登记设备", note: "理由", permission: "amusement.maintenance.confirm" },
   reopen: { title: "批准恢复营业", note: "恢复理由", permission: "amusement.safety_inspection.approve_reopen" },
 };
-const EMPTY = { projectId: "", incidentType: "accident", deviceId: "", severity: "", title: "", description: "", occurredAt: "" };
+const EMPTY = { projectId: "", incidentType: "accident", deviceId: "", severity: "", title: "", description: "", occurredAt: "", evacuation: "" };
 
-// 第十八批裁决 97⑬：结果区的严重度与列表同口径——事故换成四级中文，设备故障不分级、去掉严重度（服务端记 high 只作统一异常表风险级，不显示）。
+// 第十八批裁决 97⑬：结果区的严重度与列表同口径——事故换成四级中文，设备故障与游客争议不分级、去掉严重度（服务端所记不显示）。
 function makeResult(action: string, _request: Record<string, unknown>, result: unknown) {
   const row = result as Incident | null;
   if (!row?.incidentType) return { action, result };
   const { severity, ...rest } = row;
-  return { action, result: row.incidentType === "fault" ? rest : { ...row, severity: SEVERITIES[severity ?? ""] } };
+  return { action, result: row.incidentType === "accident" ? { ...row, severity: SEVERITIES[severity ?? ""] } : rest };
 }
 
 export function AmusementIncidentSection({ api, setActionResult, setGlobalError, effectivePermissions }: Props) {
@@ -48,7 +53,7 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
   const [form, setForm] = React.useState(EMPTY);
   const [photos, setPhotos] = React.useState<StoredWineEvidenceFile[]>([]);
   const [act, setAct] = React.useState<{ kind: ActKind; row: Incident } | null>(null);
-  const [actForm, setActForm] = React.useState({ targetStatus: "processing", note: "", deviceId: "" });
+  const [actForm, setActForm] = React.useState({ targetStatus: "processing", note: "", deviceId: "", evacuation: "false", evacuatedAt: "" });
   const [actFiles, setActFiles] = React.useState<StoredWineEvidenceFile[]>([]);
   const [detail, setDetail] = React.useState<Incident | null>(null);
 
@@ -57,16 +62,16 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
     try {
       const [incidents, projectRows] = await Promise.all([
         api.get<Incident[]>("/api/v1/amusement/incidents"), api.get<Project[]>("/api/v1/amusement/projects")]);
-      setRows((Array.isArray(incidents) ? incidents : []).filter((row) => row.incidentType === "accident" || row.incidentType === "fault"));
+      setRows((Array.isArray(incidents) ? incidents : []).filter((row) => (row.incidentType ?? "") in TYPES));
       setProjects(Array.isArray(projectRows) ? projectRows : []);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "游乐事故与设备故障读取失败");
+      setLoadError(err instanceof Error ? err.message : `${TITLE}读取失败`);
     }
   }, [api]);
   React.useEffect(() => { if (canView) void load(); }, [canView, load]);
 
   const { busyAction, formError, runAction } = useAdminAction({
-    reload: load, setGlobalError, setActionResult, makeResult, fallbackMessage: "游乐事故操作失败",
+    reload: load, setGlobalError, setActionResult, makeResult, fallbackMessage: "游乐事件操作失败",
   });
 
   async function loadDevices(projectId: string) {
@@ -79,9 +84,13 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
     }
   }
 
+  const createEvacuating = form.incidentType === "fault" && form.evacuation === "true";
   async function submitCreate() {
     const fault = form.incidentType === "fault";
-    const invalid = !form.projectId ? "请选择游乐项目" : !fault && !form.severity ? "请选择事故严重度"
+    const accident = form.incidentType === "accident";
+    const invalid = !form.projectId ? "请选择游乐项目" : accident && !form.severity ? "请选择事故严重度"
+      : fault && !form.evacuation ? "请选择是否需要组织退场"
+      : createEvacuating && !form.occurredAt ? "需要组织退场的，请填写故障实际发生时刻"
       : !form.title.trim() ? "请填写标题" : !form.description.trim() ? "请填写经过说明" : "";
     setHint(invalid);
     if (invalid) return;
@@ -89,7 +98,8 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
       projectId: form.projectId,
       incidentType: form.incidentType,
       deviceId: form.deviceId || undefined,
-      severity: fault ? undefined : form.severity,
+      severity: accident ? form.severity : undefined,
+      evacuationRequired: fault ? form.evacuation === "true" : undefined,
       title: form.title.trim(),
       description: form.description.trim(),
       occurredAt: form.occurredAt ? new Date(form.occurredAt).toISOString() : undefined,
@@ -104,7 +114,7 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
 
   function openAct(kind: ActKind, row: Incident) {
     setAct({ kind, row });
-    setActForm({ targetStatus: "processing", note: "", deviceId: "" });
+    setActForm({ targetStatus: "processing", note: "", deviceId: "", evacuation: String(row.evacuationRequired === true), evacuatedAt: "" });
     setActFiles([]);
     setHint("");
     if (kind === "device") void loadDevices(row.projectId ?? "");
@@ -119,7 +129,14 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
     const evidenceAttachmentIds = actFiles.map((file) => file.id);
     let ok = false;
     if (act.kind === "process") {
-      const request = { targetStatus: actForm.targetStatus, operatorNote: note, evidenceAttachmentIds };
+      const evacuationRequired = actForm.evacuation === "true";
+      const request = {
+        targetStatus: actForm.targetStatus,
+        operatorNote: note,
+        evidenceAttachmentIds,
+        evacuationRequired: evacuationRequired === (act.row.evacuationRequired === true) ? undefined : evacuationRequired,
+        evacuatedAt: evacuationRequired && actForm.evacuatedAt ? new Date(actForm.evacuatedAt).toISOString() : undefined,
+      };
       ok = await runAction("amusement_incident_processed", request, () => api.post(`${path}/actions`, request));
     } else if (act.kind === "close") {
       if (!window.confirm(`确认关闭「${act.row.title ?? act.row.id}」？关闭后不能再处理。`)) return;
@@ -143,10 +160,11 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
   const formDevices = devices[form.projectId] ?? [];
   const actDevices = act ? devices[act.row.projectId ?? ""] ?? [] : [];
   const message = hint || formError;
+  const evacuating = act?.kind === "process" && actForm.evacuation === "true";
 
   return (
     <div className="admin-preview" data-testid="amusement-incidents">
-      <h3>游乐事故与设备故障</h3>
+      <h3>{TITLE}</h3>
       {loadError ? <div role="alert" className="admin-inline-error" data-testid="amusement-incidents-load-error">{loadError}</div> : null}
       {message ? <div role="alert" className="admin-inline-error" data-testid="amusement-incident-error">{message}</div> : null}
       <div className="admin-table-scroll">
@@ -186,6 +204,17 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
               {["processing", "pending_external", "resolved"].map((code) => (<option key={code} value={code}>{STATUSES[code]}</option>))}
             </select></label>
           ) : null}
+          {act.kind === "process" && act.row.incidentType === "fault" ? (
+            <label>是否需要组织退场<select data-testid="amusement-incident-act-evacuation" value={actForm.evacuation}
+              onChange={(e) => setActForm({ ...actForm, evacuation: e.target.value })}>
+              <option value="true">需要</option>
+              <option value="false">不需要</option>
+            </select></label>
+          ) : null}
+          {evacuating ? (
+            <label>全部人员实际退出时刻（还没全部退出先不填）<input data-testid="amusement-incident-act-evacuated" type="datetime-local" value={actForm.evacuatedAt}
+              onChange={(e) => setActForm({ ...actForm, evacuatedAt: e.target.value })} /></label>
+          ) : null}
           {act.kind === "device" ? (
             <label>改为设备<select data-testid="amusement-incident-act-device" value={actForm.deviceId}
               onChange={(e) => setActForm({ ...actForm, deviceId: e.target.value })}>
@@ -193,7 +222,7 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
               {actDevices.map((d) => (<option key={d.id} value={d.deviceCode ?? d.id}>{d.deviceCode ?? d.id}{d.name ? `（${d.name}）` : ""}</option>))}
             </select></label>
           ) : null}
-          <label>{ACTS[act.kind].note}<textarea data-testid="amusement-incident-act-note" rows={2} value={actForm.note}
+          <label>{ACTS[act.kind].note}{evacuating && actForm.evacuatedAt ? "（应急处置经过）" : ""}<textarea data-testid="amusement-incident-act-note" rows={2} value={actForm.note}
             onChange={(e) => setActForm({ ...actForm, note: e.target.value })} /></label>
           {act.kind !== "device" ? <StoredWineEvidenceUpload api={api} label="附件（选填）" businessType="amusement_incident" attachmentRole="photo"
             accept="image/*" files={actFiles} onChange={setActFiles} testId="amusement-incident-act-upload" /> : null}
@@ -203,7 +232,7 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
         </div>
       ) : null}
       <div className="admin-form-grid" data-testid="amusement-incident-create" style={{ marginTop: 8 }}>
-        <span>登记事故或设备故障</span>
+        <span>登记{TITLE}</span>
         <label>事发项目<select data-testid="amusement-incident-create-project" value={form.projectId}
           onChange={(e) => { setForm({ ...form, projectId: e.target.value, deviceId: "" }); void loadDevices(e.target.value); }}>
           <option value="">选择项目</option>
@@ -211,8 +240,7 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
         </select></label>
         <label>事件类型<select data-testid="amusement-incident-create-type" value={form.incidentType}
           onChange={(e) => setForm({ ...form, incidentType: e.target.value })}>
-          <option value="accident">{TYPES.accident}</option>
-          <option value="fault">{TYPES.fault}</option>
+          {Object.entries(TYPES).map(([code, text]) => (<option key={code} value={code}>{text}</option>))}
         </select></label>
         <label>{form.incidentType === "fault" ? "故障设备" : "关联设备（选填）"}<select data-testid="amusement-incident-create-device" value={form.deviceId}
           onChange={(e) => setForm({ ...form, deviceId: e.target.value })}>
@@ -226,10 +254,18 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
             {Object.entries(SEVERITIES).map(([code, text]) => (<option key={code} value={code}>{text}</option>))}
           </select></label>
         ) : null}
+        {form.incidentType === "fault" ? (
+          <label>是否需要组织退场<select data-testid="amusement-incident-create-evacuation" value={form.evacuation}
+            onChange={(e) => setForm({ ...form, evacuation: e.target.value })}>
+            <option value="">请选择</option>
+            <option value="true">需要</option>
+            <option value="false">不需要</option>
+          </select></label>
+        ) : null}
         <label>标题<input data-testid="amusement-incident-create-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
         <label>经过说明<textarea data-testid="amusement-incident-create-description" rows={2} value={form.description}
           onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
-        <label>发生时刻（不填即登记当时）<input data-testid="amusement-incident-create-occurred" type="datetime-local" value={form.occurredAt}
+        <label>发生时刻（{createEvacuating ? "必填" : "不填即登记当时"}）<input data-testid="amusement-incident-create-occurred" type="datetime-local" value={form.occurredAt}
           onChange={(e) => setForm({ ...form, occurredAt: e.target.value })} /></label>
         <StoredWineEvidenceUpload api={api} label="照片（选填）" businessType="amusement_incident" attachmentRole="photo" accept="image/*"
           files={photos} onChange={setPhotos} testId="amusement-incident-create-upload" />
@@ -243,6 +279,13 @@ export function AmusementIncidentSection({ api, setActionResult, setGlobalError,
           { label: "严重度", value: severityText(detail) },
           { label: "状态", value: STATUSES[detail.status ?? ""] ?? "—" },
           { label: "发生时刻", value: cnDate(detail.occurredAt) },
+          ...(detail.incidentType === "fault" ? [
+            { label: "阻断时刻", value: cnDate(detail.createdAt) },
+            { label: "当时场内人数", value: detail.onsitePeopleCount == null ? "—" : `${detail.onsitePeopleCount} 人` },
+            { label: "需要组织退场", value: detail.evacuationRequired ? "是" : "否" },
+            { label: "全部人员实际退出时刻", value: cnDate(detail.evacuatedAt) },
+            { label: "应急处置经过", value: detail.evacuationNote ?? "—" },
+          ] : []),
           { label: "经过说明", value: detail.description ?? "—" },
           { label: "处理结论", value: detail.resolution ?? "—" },
           { label: "证据附件", value: (detail.evidenceAttachmentIds ?? []).length === 0 ? "—" : (detail.evidenceAttachmentIds ?? []).map((id, index) => (

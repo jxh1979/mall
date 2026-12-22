@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -119,7 +119,20 @@ data class AmusementProjectStatus(
   val maintenanceDeviceCount: Int = 0,
   val faultCount: Int = 0,
   val safetyNotices: List<String> = emptyList(),
+  val stopped: Boolean = false,
 )
+
+/**
+ * 游乐项目开放状态中文（amusement_projects.open_status）。第 536 条 536-R2（BSM:1272「整个游乐项目停止新增核销并停止运行」）：
+ * 营业态仍是开放、但因设备停用、整个项目故障或巡检不合格已停止新增核销的写「停止运行」。
+ */
+fun amusementOpenStatusZh(status: String?, stopped: Boolean): String = when (status) {
+  "open" -> if (stopped) "停止运行" else "开放"
+  "paused" -> "暂停"
+  "closed" -> "关闭"
+  "maintenance" -> "维护"
+  else -> status ?: "-"
+}
 
 @Serializable
 data class OfflineEntitlement(
@@ -346,9 +359,10 @@ data class AmusementInspectionPointCheckRequest(
 )
 
 /**
- * 第十八批 CV 段第 444 条 444-R3（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」）：游乐事故与设备故障（GET /api/v1/amusement/incidents）。
- * incidentType 为 accident 事故、fault 设备故障；status 为 created 已登记、processing 处理中、pending_external 待外部、resolved 已处理、closed 已关闭。
- * severity 为事故严重度（[amusementSeverityZh]）；设备故障不分级，服务端记 high、不显示（第十八批裁决 97⑬）。
+ * 第十八批 CV 段第 444 条 444-R3（BSM:1272「记录巡检、暂停、关闭、故障、超容和游客争议。」）：游乐事故、设备故障与游客争议（GET /api/v1/amusement/incidents）。
+ * incidentType 为 accident 事故、fault 设备故障、complaint 游客争议（第 474 条）；status 为 created 已登记、processing 处理中、pending_external 待外部、resolved 已处理、closed 已关闭。
+ * severity 为事故严重度（[amusementSeverityZh]）；设备故障不分级，服务端记 high、不显示（第十八批裁决 97⑬）；游客争议同样不分级。
+ * 第 475 条（BSM:1264）：createdAt 为阻断时刻（登记时刻），其后四项是设备故障的退场留存（[amusementEvacuationText]）。
  */
 @Serializable
 data class AmusementIncident(
@@ -361,11 +375,17 @@ data class AmusementIncident(
   val title: String = "",
   val description: String? = null,
   val occurredAt: String? = null,
+  val createdAt: String? = null,
+  val evacuationRequired: Boolean = false,
+  val onsitePeopleCount: Int? = null,
+  val evacuatedAt: String? = null,
+  val evacuationNote: String? = null,
 )
 
 /**
  * 444-R3：登记（POST /api/v1/amusement/incidents）。设备故障带设备码 deviceId，为空即整个项目（第十八批裁决 97⑩）；渠道固定工作手机。第十八批裁决 97⑪⑫⑬：事故可带关联设备码；
  * severity 只有事故填，设备故障为空不发；evidenceAttachmentIds 为所附照片编号（选填）；occurredAt 为空不发，服务端取登记当时。
+ * evacuationRequired（是否需要组织退场，第 475 条）只有设备故障带。
  */
 @Serializable
 data class AmusementIncidentCreateRequest(
@@ -379,11 +399,18 @@ data class AmusementIncidentCreateRequest(
   val reportedChannel: String = "staff_work_phone",
   val occurredAt: String? = null,
   val evidenceAttachmentIds: List<String> = emptyList(),
+  val evacuationRequired: Boolean? = null,
 )
 
-/** 444-R3：处理（POST .../incidents/{id}/actions），targetStatus 为 processing、pending_external 或 resolved。 */
+/** 444-R3：处理（POST .../incidents/{id}/actions），targetStatus 为 processing、pending_external 或 resolved；退场两项只有设备故障带，为空不发（第 475 条）。 */
 @Serializable
-data class AmusementIncidentActionRequest(val idempotencyKey: String, val targetStatus: String, val operatorNote: String)
+data class AmusementIncidentActionRequest(
+  val idempotencyKey: String,
+  val targetStatus: String,
+  val operatorNote: String,
+  val evacuationRequired: Boolean? = null,
+  val evacuatedAt: String? = null,
+)
 
 /** 444-R3：关闭（POST .../incidents/{id}/close），resolution 为处理结果。 */
 @Serializable
@@ -786,12 +813,18 @@ val LEAVE_TYPE_LABELS: Map<String, String> = linkedMapOf("personal" to "事假",
 
 fun leaveTypeZh(type: String?): String = type?.let { LEAVE_TYPE_LABELS[it] ?: it } ?: "-"
 
-/** 第十八批 CV 段第 444 条 444-R3：游乐事件类型（工作手机只登记、只列事故与设备故障）。 */
+/** 第十八批 CV 段第 444 条 444-R3、EF 段第 474 条：游乐事件类型（工作手机登记、列出这三类）。 */
 fun amusementIncidentTypeZh(type: String?): String = when (type) {
   "accident" -> "事故"
   "fault" -> "设备故障"
+  "complaint" -> "游客争议"
   else -> type ?: "-"
 }
+
+/** 第十八批 EF 段第 475 条 475-R3（BSM:1264）：选中设备故障后显示的退场留存，每项一行；事故与游客争议没有。 */
+fun amusementEvacuationText(row: AmusementIncident): String = if (row.incidentType != "fault") "" else
+  "\n阻断时刻：${localTimeZh(row.createdAt)}\n当时场内人数：${row.onsitePeopleCount?.let { "$it 人" } ?: "-"}" +
+    "\n需要组织退场：${if (row.evacuationRequired) "是" else "否"}\n全部人员实际退出时刻：${localTimeZh(row.evacuatedAt)}\n应急处置经过：${row.evacuationNote ?: "-"}"
 
 /** 第十八批裁决 97⑬（ENUM:149 安全严重度「提醒、警告、阻断、重大」）：游乐事故严重度，存值 low、medium、high、critical。 */
 fun amusementSeverityZh(severity: String?): String = when (severity) {
@@ -1021,6 +1054,8 @@ data class KioskTicketProduct(
   val refundable: Boolean = false,
   val validityDays: Int? = null,
   val usageScope: String? = null,
+  /** 第 476 条（ENUM:148「局部设备或单个项目故障，才允许在客人付款前明确提示后继续销售。」）：所含游乐项目当前的故障提示，只展示、不拦下单。 */
+  val faultNotices: List<String> = emptyList(),
 )
 
 /** 120-R2：一体机售票下单 POST /api/v1/ticketing/orders——一体机渠道，客人手机号与客人报的验证码，operator_note＝售票原因，单店票带所属酒吧。 */
@@ -1041,6 +1076,7 @@ data class KioskTicketOrderRequest(
 data class TicketOrderRow(
   val id: String = "",
   val orderNo: String? = null,
+  val ticketTypeId: String? = null,
   val quantity: Int = 0,
   val amountCent: Long = 0,
   val buyerPhone: String? = null,
@@ -1048,6 +1084,11 @@ data class TicketOrderRow(
   val issueStatus: String? = null,
   val status: String? = null,
 )
+
+/** 第 476 条 476-R3：一体机查出的待付订单按所买票种取当前故障提示；已付、已取消的没有。 */
+fun kioskOrderFaultNotices(order: TicketOrderRow, products: List<KioskTicketProduct>): List<String> =
+  if (order.payStatus != "unpaid" || order.status == "cancelled") emptyList()
+  else products.firstOrNull { it.ticketTypeId == order.ticketTypeId }?.faultNotices ?: emptyList()
 
 /** 120-R2：票务订单出票、取消 POST /api/v1/ticketing/orders/{order_id}/issue 与 /cancel（出票须填原因）。 */
 @Serializable
