@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -44,6 +44,9 @@ function makeApi(): AdminApi {
       }
       if (url.includes("/vouchers/definitions")) {
         return Promise.resolve(envelope({ items: DEFINITIONS, page: 1, page_size: 200, total: DEFINITIONS.length }));
+      }
+      if (url.includes("/vouchers/funding-entities")) {
+        return Promise.resolve(envelope([{ id: "be_media", name: "星河传媒公司" }, { id: "be_city", name: "城市项目公司" }]));
       }
       if (url.includes("/vouchers/overview")) {
         return Promise.resolve(envelope({ items: OVERVIEW, page: 1, page_size: 20, total: OVERVIEW.length }));
@@ -121,6 +124,54 @@ describe("VoucherLedgerPage 券台账管理", () => {
     expect(body.valid_days).toBe(30);
     await waitFor(() => expect(screen.queryByTestId("voucher-create-def-guided")).toBeNull());
     expect(setActionResult).toHaveBeenCalledWith(expect.objectContaining({ action: "voucher_definition_created" }));
+  });
+
+  // 第 780 条（BSM:826「虚拟券默认不可转赠，券种可明确开放，资格类券强制不可转赠」）。
+  it("新建券定义：转赠默认不勾；勾资格限定券后转赠取消并禁用，提交为不可转赠", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("voucher-create-def-open")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("voucher-create-def-open"));
+    const transferable = screen.getByTestId("voucher-create-def-transferable") as HTMLInputElement;
+    await waitFor(() => expect(transferable.checked).toBe(false));
+    expect(screen.getByTestId("voucher-create-def-guided").textContent).toContain("默认不可转赠，勾选后才允许持券客人转赠");
+
+    fireEvent.click(transferable);
+    expect(transferable.checked).toBe(true);
+    fireEvent.click(screen.getByTestId("voucher-create-def-qualification"));
+    await waitFor(() => expect(transferable.checked).toBe(false));
+    expect(transferable.disabled).toBe(true);
+
+    fireEvent.change(screen.getByTestId("voucher-create-def-name"), { target: { value: "会员专享券" } });
+    fireEvent.change(screen.getByTestId("voucher-create-def-merchant"), { target: { value: "merchant-1" } });
+    fireEvent.change(screen.getByTestId("voucher-create-def-face"), { target: { value: "20" } });
+    fireEvent.click(screen.getByTestId("voucher-create-def-guided-next"));
+    await waitFor(() => expect(screen.getByTestId("voucher-create-def-guided-summary").textContent).toContain("资格限定券"));
+    fireEvent.click(screen.getByTestId("voucher-create-def-save"));
+    await waitFor(() => expect(lastPostBody).toMatchObject({ transferable: false, qualification_limited: true }));
+  });
+
+  // 第 531 条（BSM:1757「费用承担方必须锁定到具体法律主体」）。
+  it("新建券定义：选内部结算价后选营销赠发由哪家公司出钱，汇总显示公司名，提交带 funding_entity_id；不结算的券不出现", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("voucher-create-def-open")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("voucher-create-def-open"));
+    expect(screen.queryByTestId("voucher-create-def-funding")).toBeNull();
+    fireEvent.change(screen.getByTestId("voucher-create-def-mode"), { target: { value: "internal_price" } });
+    await waitFor(() => expect(screen.getByTestId("voucher-create-def-guided").textContent).toContain("营销赠发由哪家公司出钱"));
+    const funding = screen.getByTestId("voucher-create-def-funding");
+    await waitFor(() => expect(funding.textContent).toContain("星河传媒公司"));
+    expect(screen.getByTestId("voucher-create-def-guided").textContent).toContain("只给积分兑换用的券可不填");
+    fireEvent.change(funding, { target: { value: "be_media" } });
+
+    fireEvent.change(screen.getByTestId("voucher-create-def-name"), { target: { value: "双人套餐券" } });
+    fireEvent.change(screen.getByTestId("voucher-create-def-merchant"), { target: { value: "merchant-1" } });
+    fireEvent.change(screen.getByTestId("voucher-create-def-face"), { target: { value: "50" } });
+    fireEvent.change(screen.getByTestId("voucher-create-def-internal"), { target: { value: "sku_meal" } });
+    fireEvent.click(screen.getByTestId("voucher-create-def-guided-next"));
+    await waitFor(() => expect(screen.getByTestId("voucher-create-def-guided-summary").textContent).toContain("星河传媒公司"));
+    expect(screen.getByTestId("voucher-create-def-guided-summary").textContent).not.toContain("be_media");
+    fireEvent.click(screen.getByTestId("voucher-create-def-save"));
+    await waitFor(() => expect(lastPostBody).toMatchObject({ settlement_mode: "internal_price", funding_entity_id: "be_media" }));
   });
 
   // 第十八批 DH 段第 395 条 E1P-R3（追-172）：件数旁提示须与价目每份件数一致；后端以 VOUCHER_CATALOG_PACK_MISMATCH 拦下时照中文原因显示、弹窗不关。

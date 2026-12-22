@@ -1,8 +1,9 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.time.Instant;
+import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 /**
@@ -19,6 +20,11 @@ public class PointsSettlementCenter {
     }
 
     public String entityId(Instant at) {
-        return configs.effectiveOptional("national", null, null, null, at).map(c -> c.values().receiverEntityId()).orElse(null);
+        return effective(at).map(c -> c.values().receiverEntityId()).orElse(null);
+    }
+
+    /** 当时生效的全国积分参数。 */
+    public Optional<TicketRewardConfig> effective(Instant at) {
+        return configs.effectiveOptional("national", null, null, null, at);
     }
 }

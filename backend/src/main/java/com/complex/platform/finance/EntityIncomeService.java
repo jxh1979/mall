@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.bar.BarRevenueSourceService;
 import com.complex.platform.common.BusinessDayResolver;
@@ -77,8 +77,13 @@ public class EntityIncomeService {
     private static final String OWNER = "COALESCE((SELECT b.operation_entity_id FROM business_entity_bindings b WHERE b.merchant_id = m.id"
             + " AND b.status = 'active' ORDER BY b.created_at DESC, b.id LIMIT 1), m.business_entity_id)";
     /** 第十八批 DQ 段第 716 条：经营主体为参数的自营酒吧与游乐商户 id。 */
-    static final String SELF_OPERATED_IDS = "SELECT m.id FROM merchants m WHERE m.merchant_type IN ('bar', 'amusement') AND NOT ("
-            + notSelfOperated("m") + ") AND " + OWNER + " = ?";
+    static final String SELF_OPERATED_IDS = selfOperatedIds("'bar', 'amusement'");
+    /** 第 720 条：经营主体为参数的自营餐饮、零售、其他类店 id。 */
+    static final String SELF_OPERATED_STORE_IDS = selfOperatedIds("'catering', 'retail', 'other'");
+
+    private static String selfOperatedIds(String types) {
+        return "SELECT m.id FROM merchants m WHERE m.merchant_type IN (" + types + ") AND NOT (" + notSelfOperated("m") + ") AND " + OWNER + " = ?";
+    }
 
     /**
      * 第十八批 DQ 段第 552、716 条（任务第 3 条④「游乐侧与酒吧侧同一处改，同一口径、同一个判断函数」）：商户（别名 alias）不是自营。BSM:1463 / PGM:580
@@ -160,14 +165,15 @@ public class EntityIncomeService {
                 entityId);
     }
 
-    /** 自营酒吧在月窗内收到的通票送酒结算款、按内部结算价的专属直付（有域间份额）与无价专属直付，口径同月结 aggregateInternalPriceByProvider。 */
+    /** 自营店在月窗内收到的通票送酒结算款、按内部结算价的专属直付（有域间份额）与无价专属直付，口径同月结 aggregateInternalPriceByProvider。 */
     record SelfPaid(long giftDrink, long paidDirect, long freeDirect) {
     }
 
     /**
      * 第十八批 DQ 段第 716 条 716-R1、716-R2（JDQ2-02「自己付给自己的两边都不计」）：本店 [first, last] 营业日窗（同该月月结，按唯一启用综合体切）内收到的
      * 送酒结算款与专属直付。联结同 JdbcSettlementBillRepository.aggregateInternalPriceByProvider（送酒应付按原核销、对冲应收按冲正联结算事实）；不剔
-     * 跨月撤销；追溯行 source_id 是申请编号联不上，另由 InternalPriceRetroAmounts 取。
+     * 跨月撤销；追溯行 source_id 是申请编号联不上，另由 InternalPriceRetroAmounts 取。「其他」类店的有价直付只取核销那一刻由本店经营主体主管的
+     * （第 720 条；JDT-08，同月结份额行按主管公司分行）。
      */
     SelfPaid selfPaid(String merchantId, LocalDate first, LocalDate last) {
         String dayProject = businessDays.soleProject();
@@ -179,8 +185,10 @@ public class EntityIncomeService {
                         + " FROM ar_ap_items a JOIN settlement_transactions st ON st.verification_id = a.source_id"
                         + " AND st.transaction_type = CASE a.direction WHEN 'payable' THEN 'verification_settled' ELSE 'verification_reversed' END"
                         + " WHERE a.source_type = 'pass_drink_settlement' AND a.counterparty_id = ?" + window
-                        + " UNION ALL SELECT 0, CASE WHEN st.domain_share_cent IS NOT NULL THEN st.verified_amount_cent ELSE 0 END,"
+                        + " UNION ALL SELECT 0, CASE WHEN st.domain_share_cent IS NOT NULL AND (m.merchant_type <> 'other'"
+                        + " OR COALESCE(st.beneficiary_entity_id, m.supervising_company_id) = " + OWNER + ") THEN st.verified_amount_cent ELSE 0 END,"
                         + " CASE WHEN st.domain_share_cent IS NULL THEN st.verified_amount_cent ELSE 0 END FROM settlement_transactions st"
+                        + " JOIN merchants m ON m.id = st.exclusive_merchant_id"
                         + " WHERE st.transaction_type IN ('verification_settled', 'verification_reversed') AND st.verification_id IS NOT NULL"
                         + " AND st.exclusive_merchant_id = ? AND NOT " + JdbcSettlementBillRepository.SINGLE_BAR_ROW.formatted("st") + window + ") p",
                 (rs, i) -> new SelfPaid(rs.getLong(1), rs.getLong(2), rs.getLong(3)), merchantId, from, to, merchantId, from, to);

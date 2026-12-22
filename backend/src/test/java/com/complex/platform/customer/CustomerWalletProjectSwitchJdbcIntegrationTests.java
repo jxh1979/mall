@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.support.CustomerProjectSwitchRequests.keyed;
 import static com.complex.platform.support.CustomerProjectSwitchRequests.rejected;
@@ -339,6 +339,9 @@ class CustomerWalletProjectSwitchJdbcIntegrationTests {
         points(f);
         req.post("/api/v1/customer/points/redemptions", f.token, null, keyed("b16-redeem", "catalog_item_id", item, "quantity", 1))
                 .andExpect(status().isOk());
+        // 第 780 条：派生券种默认不可转赠；这里核的是综合体开关，把券种开放转赠
+        jdbc.update("UPDATE voucher_definitions SET transferable = TRUE WHERE id = (SELECT definition_id FROM voucher_instances"
+                + " WHERE customer_id = ? AND source_type = 'points_redemption')", f.customerId);
         return jdbc.queryForObject("SELECT id FROM voucher_instances WHERE customer_id = ? AND source_type = 'points_redemption'",
                 String.class, f.customerId);
     }

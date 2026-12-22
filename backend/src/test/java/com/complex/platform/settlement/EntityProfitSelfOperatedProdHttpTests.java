@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.parts;
@@ -477,7 +477,210 @@ class EntityProfitSelfOperatedProdHttpTests {
         });
     }
 
+    /**
+     * 第 720 条（BSM:1464 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；JDQ2-01、JDQ2-02「自己付给自己的两边都不计」）：上月通票指定店套餐
+     * （有价）——城市项目公司 C 名下自营餐厅 40 元、中央餐饮公司名下自营餐厅 20 元、租赁餐厅 30 元、娱乐平台公司 E 名下自营但由 C 主管的「其他」店 11 元，四笔都由 C 付；
+     * E 名下自营且由 E 主管的「其他」店 35 元、由 E 主管的租赁「其他」店 25 元，由 E 付。零元权益都由赠送权益收款主体 E 付：E 自营店 15 元、C 自营餐厅 12 元。
+     * 财务查 C：专属直付只扣自家餐厅的 40 元，剩 61 元，不因自家餐厅收了 E 的零元权益款而出现赠送权益兑付；查 E：专属直付剩 25 元，赠送权益兑付剩 12 元。
+     * 改前 C 101 元、E 60 元与 27 元：断言红。
+     */
+    @Test
+    void selfOperatedStoresDropOnlyWhatTheirOwnCompanyPays() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String platformCo = entity(f, "p", "娱乐平台公司");
+        String cityCo = cityCompany(f);
+        String cateringCo = entity(f, "k", "中央餐饮公司");
+        attribute(f, platformCo, "all_pass_ticket", "pass_gift_cost", "ticket_service_fee");
+        f.giftCost(1_000L);
+        String cityStore = store(f, "citydine", "catering", cityCo, true, null);
+        String kitchenStore = store(f, "kitchen", "catering", cateringCo, true, null);
+        String leaseStore = store(f, "leasedine", "catering", cateringCo, false, null);
+        String ownShop = store(f, "ownshop", "other", platformCo, true, platformCo);
+        String leaseShop = store(f, "leaseshop", "other", cateringCo, false, platformCo);
+        String cityRunShop = store(f, "cityrunshop", "other", platformCo, true, cityCo);
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        storePackage(f, cityStore, 5_000L, 4_000L, at(m0.atDay(5), 12));
+        storePackage(f, kitchenStore, 3_000L, 2_000L, at(m0.atDay(5), 13));
+        storePackage(f, leaseStore, 4_000L, 3_000L, at(m0.atDay(5), 14));
+        storePackage(f, cityRunShop, 2_000L, 1_100L, at(m0.atDay(5), 15));
+        storePackage(f, ownShop, 5_000L, 3_500L, at(m0.atDay(6), 12));
+        storePackage(f, leaseShop, 4_000L, 2_500L, at(m0.atDay(6), 13));
+        storePackage(f, ownShop, 0L, 1_500L, at(m0.atDay(7), 12));
+        storePackage(f, cityStore, 0L, 1_200L, at(m0.atDay(7), 13));
+        settlement.settleMonth(f.project, m0);
+        assertThat(internalSettled(cityCo, m0)).as("前置：C 名下份额行的专属直付").isEqualTo(10_100L);
+        assertThat(internalSettled(platformCo, m0)).as("前置：E 名下份额行的专属直付").isEqualTo(6_000L);
+
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        JsonNode city = profit(viewer, cityCo, m0);
+        JsonNode platform = profit(viewer, platformCo, m0);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(item(city, "cost_items", "cost_type", "exclusive_direct_settlement")).as("C 只扣付给自家餐厅的 40 元").isEqualTo("6100|");
+            soft.assertThat(item(city, "cost_items", "cost_type", "gift_redemption")).as("零元权益不是 C 付的").isEmpty();
+            soft.assertThat(item(platform, "cost_items", "cost_type", "exclusive_direct_settlement")).as("E 只扣付给自家且自己主管的店").isEqualTo("2500|");
+            soft.assertThat(item(platform, "cost_items", "cost_type", "gift_redemption")).as("E 付给 C 的餐厅的零元权益仍计").isEqualTo("1200|");
+            soft.assertThat(item(city, "cost_items", "cost_type", "cost_inventory")).as("店内销货成本不并入").isEmpty();
+        });
+    }
+
+    /**
+     * 第 720 条「其他」类店月中换主管公司（JDT-08「归核销那一刻的主管公司」）：城市项目公司 C 主管的店上月 10 日改由它自己的经营公司 E 主管，中央餐饮公司 K
+     * 主管自己的店同日改由 C 主管，两家店改前、改后各核销一份有价套餐 20 元。财务查上月：C 付给两家店的 40 元照计；E、K 各只付过自家店 20 元，都没有专属直付。
+     * 改前 E −20 元、K 20 元：断言红。
+     */
+    @Test
+    void selfOperatedOtherStoreFollowsSupervisorAtVerification() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String platformCo = entity(f, "p", "娱乐平台公司");
+        String cityCo = cityCompany(f);
+        String cateringCo = entity(f, "k", "中央餐饮公司");
+        attribute(f, platformCo, "all_pass_ticket", "pass_gift_cost", "ticket_service_fee");
+        String joined = store(f, "joinedshop", "other", platformCo, true, cityCo);
+        String left = store(f, "leftshop", "other", cateringCo, true, cateringCo);
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        storePackage(f, joined, 5_000L, 2_000L, at(m0.atDay(5), 12));
+        storePackage(f, left, 5_000L, 2_000L, at(m0.atDay(5), 13));
+        jdbc.update("UPDATE merchants SET supervising_company_id = ? WHERE id = ?", platformCo, joined);
+        jdbc.update("UPDATE merchants SET supervising_company_id = ? WHERE id = ?", cityCo, left);
+        storePackage(f, joined, 5_000L, 2_000L, at(m0.atDay(15), 12));
+        storePackage(f, left, 5_000L, 2_000L, at(m0.atDay(15), 13));
+        settlement.settleMonth(f.project, m0);
+        assertThat(List.of(internalSettled(platformCo, m0), internalSettled(cateringCo, m0), internalSettled(cityCo, m0)))
+                .as("前置：份额行按核销那一刻的主管公司各归各家").containsExactly(2_000L, 2_000L, 4_000L);
+
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        JsonNode platform = profit(viewer, platformCo, m0);
+        JsonNode catering = profit(viewer, cateringCo, m0);
+        JsonNode city = profit(viewer, cityCo, m0);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(item(platform, "cost_items", "cost_type", "exclusive_direct_settlement")).as("E 只扣自己主管时付的那份").isEmpty();
+            soft.assertThat(item(catering, "cost_items", "cost_type", "exclusive_direct_settlement")).as("K 改出去之前付的那份照扣").isEmpty();
+            soft.assertThat(item(city, "cost_items", "cost_type", "exclusive_direct_settlement")).as("C 付给别家店的照计").isEqualTo("4000|");
+        });
+    }
+
+    /**
+     * 第 720 条跨月撤销（BSM:1761「跨月退款和调整在当期生成冲正」；JDQ2-02）：上月 C 的自营餐厅套餐 40 元、E 的自营「其他」店零元权益 15 元，上月单已结付；
+     * 本月两笔都撤销，另有租赁餐厅套餐 30 元与零元权益 12 元。财务查本月：C 的专属直付 30 元，E 的赠送权益兑付 12 元、不写「含跨月撤销追回」。
+     * 改前 C −10 元、E −3 元并写所属上月：断言红。
+     */
+    @Test
+    void selfOperatedStoreReversedAcrossMonthsNetsToZero() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String platformCo = entity(f, "p", "娱乐平台公司");
+        String cityCo = cityCompany(f);
+        attribute(f, platformCo, "all_pass_ticket", "pass_gift_cost", "ticket_service_fee");
+        f.giftCost(1_000L);
+        String cityStore = store(f, "citydine", "catering", cityCo, true, null);
+        String ownShop = store(f, "ownshop", "other", platformCo, true, platformCo);
+        String leaseStore = store(f, "leasedine", "catering", platformCo, false, null);
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        String paid = storePackage(f, cityStore, 5_000L, 4_000L, at(m0.atDay(5), 12));
+        String free = storePackage(f, ownShop, 0L, 1_500L, at(m0.atDay(7), 12));
+        String m0Bill = settlement.settleMonth(f.project, m0);
+        jdbc.update("UPDATE settlement_bills SET status = 'settled', settled_at = now() WHERE id = ?", m0Bill);
+
+        Instant now = reversePackage(paid, cityStore);
+        reversePackage(free, ownShop);
+        YearMonth m1 = YearMonth.from(businessDays.businessDate(f.project, null, now));
+        storePackage(f, leaseStore, 4_000L, 3_000L, now);
+        storePackage(f, leaseStore, 0L, 1_200L, now);
+        markRangeFinal(jdbc, "project", f.project, f.today, m1.atEndOfMonth());
+        settlement.settleMonth(f.project, m1);
+        assertThat(internalSettled(cityCo, m1)).as("前置：C 本月专属直付＝租赁餐厅 30 元－撤销追回 40 元").isEqualTo(-1_000L);
+
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        JsonNode city = profit(viewer, cityCo, m1);
+        JsonNode platform = profit(viewer, platformCo, m1);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(item(city, "cost_items", "cost_type", "exclusive_direct_settlement")).as("自家餐厅的撤销不减成本").isEqualTo("3000|");
+            soft.assertThat(item(platform, "cost_items", "cost_type", "gift_redemption")).as("自家店的撤销不减成本、不写追回").isEqualTo("1200|");
+        });
+    }
+
+    /**
+     * 第 720 条追溯（JDQ2-02；追-61；规矩 19）：C 的自营面馆 6 月套餐 50 元涨到 56 元、租赁餐厅 7 月套餐 30 元涨到 35 元，差额都由 C 承担；E 的自营「其他」店 6 月
+     * 零元权益 15 元涨到 17 元，差额由 E 承担。最高权限网页登录提交并执行后，财务查执行月：C 的内部结算价追溯只剩 5 元、说明只写 7 月；E 没有这一项。
+     * 改前 C 11 元写 6 月、7 月，E 2 元：断言红。
+     */
+    @Test
+    void selfOperatedStoreRetroIsNotACost() throws Exception {
+        WebLoginFixture web = new WebLoginFixture(mockMvc, jdbc);
+        InternalPriceRetroFixture f = new InternalPriceRetroFixture(jdbc, mockMvc, businessDays, web.master(), JUNE.atDay(1));
+        selfOperated(f.noodle, f.city);
+        selfOperated(f.shop, f.platform);
+        jdbc.update("UPDATE merchants SET supervising_company_id = ? WHERE id = ?", f.platform, f.shop);
+        String lease = f.merchantNamed("租赁餐厅", "catering");
+        jdbc.update("UPDATE merchants SET business_entity_id = ?, cooperation_form = 'lease' WHERE id = ?", f.center, lease);
+        f.allFinal();
+        LocalDate listed = JUNE.minusMonths(1).atDay(1);
+        f.exclusive(f.noodle, f.version(f.noodle, "k1_" + f.s, "指定本店面条", 5000, listed, "active"), 5000, 5000L, at(JUNE.atDay(11), 12));
+        f.exclusive(f.shop, f.version(f.shop, "k2_" + f.s, "指定本店纪念品", 1500, listed, "active"), 1500, null, at(JUNE.atDay(12), 12));
+        f.exclusive(lease, f.version(lease, "k3_" + f.s, "指定本店套餐", 3000, listed, "active"), 3000, 3000L, at(JULY.atDay(10), 12));
+        f.run(f.reprice("k1_" + f.s, 5600));
+        f.run(f.reprice("k2_" + f.s, 1700));
+        f.run(f.reprice("k3_" + f.s, 3500));
+        assertThat(sum("SELECT COALESCE(SUM(cost_cent), 0) FROM internal_price_retro_costs WHERE bearer_entity_id = ?", f.city))
+                .as("前置：C 承担 6 元＋5 元").isEqualTo(1_100L);
+        assertThat(sum("SELECT COALESCE(SUM(cost_cent), 0) FROM internal_price_retro_costs WHERE bearer_entity_id = ?", f.platform))
+                .as("前置：E 承担 2 元").isEqualTo(200L);
+        YearMonth exec = YearMonth.parse(jdbc.queryForObject("SELECT DISTINCT a.accounting_period FROM internal_price_retro_costs c"
+                + " JOIN ar_ap_items a ON a.id = c.ar_ap_item_id WHERE c.bearer_entity_id = ?", String.class, f.city));
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, ?, ?, ?, 'confirmed')",
+                "sb_eps_" + exec + "_" + f.s, f.project, exec.atDay(1), exec.atEndOfMonth());
+
+        RequestPostProcessor viewer = web.staff("usr_eps_fin_" + f.s, "staff", f.project, null, "finance.entity_tax.view");
+        JsonNode city = profit(viewer, f.city, exec);
+        JsonNode platform = profit(viewer, f.platform, exec);
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(item(city, "cost_items", "cost_type", "internal_price_retro")).as("只剩租赁餐厅的差额与所属月")
+                    .isEqualTo("500|所属 " + RetroText.month(JULY));
+            soft.assertThat(item(platform, "cost_items", "cost_type", "internal_price_retro")).as("付给自家店的差额不计").isEmpty();
+        });
+    }
+
     // ---------- 夹具 ----------
+
+    /** 本综合体唯一一家城市项目公司。 */
+    private String cityCompany(RouteFeeRetroFixture f) {
+        String id = entity(f, "c", "城市项目公司");
+        jdbc.update("UPDATE business_entities SET entity_role = 'project_company' WHERE id = ?", id);
+        jdbc.update("INSERT INTO business_entity_projects (business_entity_id, project_id) VALUES (?, ?)", id, f.project);
+        return id;
+    }
+
+    private String store(RouteFeeRetroFixture f, String tag, String format, String owner, boolean self, String supervising) {
+        String id = f.merchant(tag, format);
+        jdbc.update("UPDATE merchants SET business_entity_id = ?, cooperation_form = ?, supervising_company_id = ? WHERE id = ?", owner,
+                self ? "self_operated" : "lease", supervising, id);
+        return id;
+    }
+
+    /** 通票指定某店的一份权益核销一次（真实结算消费者直调本体）：share 为 0 即零元权益。返回核销编号。 */
+    private String storePackage(RouteFeeRetroFixture f, String merchant, long share, long price, Instant at) {
+        String order = f.orderOnly(at.minusSeconds(3_600L), 20_000L);
+        String ticket = f.ticket(order, 1, 1, parts());
+        String entitlement = f.entitlement("ent_" + ticket, "meal", order, ticket, merchant, 1, share, Timestamp.from(at.minusSeconds(3_600L)));
+        jdbc.update("UPDATE issued_entitlements SET used_times = 1 WHERE id = ?", entitlement);
+        String vid = "v_eps_s" + (++seq) + "_" + f.s;
+        SettlementSettledConsumer target = AopTestUtils.getUltimateTargetObject(settled);
+        target.onSettlementSettled(new SettlementSettledEvent(vid, at, entitlement, order, f.type, "meal", merchant, 1, 1, 1, share,
+                at.plusSeconds(86_400L * 30), merchant, price, null, f.project, ticket));
+        return vid;
+    }
+
+    private Instant reversePackage(String vid, String merchant) {
+        var fact = jdbc.queryForMap("SELECT entitlement_id, order_id FROM settlement_transactions WHERE id = ?", "st_vs_" + vid);
+        return reverse("st_vs_" + vid, (String) fact.get("entitlement_id"), (String) fact.get("order_id"), merchant);
+    }
+
+    private long internalSettled(String entity, YearMonth month) {
+        return sum("SELECT COALESCE(SUM(s.internal_settled_cent + s.recovery_internal_settled_cent), 0) FROM settlement_bill_format_shares s"
+                + BILLS + " AND s.beneficiary_kind = 'entity' AND s.beneficiary_entity_id = ?", month.atDay(1), entity);
+    }
 
     private RouteFeeRetroFixture fixture() throws Exception {
         return new RouteFeeRetroFixture(jdbc, null, events, settled, shares, reviews, transactions, businessDays);

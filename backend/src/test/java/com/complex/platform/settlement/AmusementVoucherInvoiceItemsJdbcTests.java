@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -51,7 +51,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 第十八批 DN 段第 505 条 505-R1（BSM:1803「平台内部各主体之间的往来需要开具发票，开票的具体规则一律按国家财税相关规定执行」；BSM:1750「开票金额≤已收−已退−已开」
  * 「退款后先红冲再重开」；追-160；追-175；JDN-16、JDN-18～22、JDN-35；控制席判定第 8、12 点）：游乐域内结算与内部价券结算按已收进开票清单。开票方为提供商户
- * 收款主体；购方为出钱的公司——游乐域内结算为结算行的付款方，积分兑换券为全国积分结算中心，营销赠券为空，通票所含商户券按通票类别为娱乐平台公司或游乐公司；
+ * 收款主体；购方为出钱的公司——游乐域内结算为结算行的付款方，积分兑换券为全国积分结算中心，营销赠券为券定义的出资公司，通票所含商户券按通票类别为娱乐平台公司或游乐公司；
  * 外部合作方、开票方与购方同一主体的不进；按核销营业日所在月归组（通票所含商户券按出品店家营业日，不按自然日）；开票项目与收入类型按开票规则取，未配置照样出行。
  *
  * <p>平台财务、三线审批人、运营与商户收银走真实网页登录（prod 档，浏览器设备编号 Cookie），最高确认走 USB 签名破窗登录，都经真实授权链与真实接口；按前端蛇形键读。
@@ -103,6 +103,7 @@ class AmusementVoucherInvoiceItemsJdbcTests {
     private final String amusementCo = "be_b138av_amu_" + s;
     private final String platform = "be_b138av_plt_" + s;
     private final String center = "be_b138av_ctr_" + s;
+    private final String media = "be_b138av_med_" + s;
     private final String restaurantCo = "be_b138av_rst_" + s;
     private final String park = "mch_b138av_park_" + s;
     private final String selfPark = "mch_b138av_self_" + s;
@@ -126,6 +127,7 @@ class AmusementVoucherInvoiceItemsJdbcTests {
         entity(amusementCo, "游乐公司" + s, "management_company");
         entity(platform, "娱乐平台公司" + s, "management_company");
         entity(center, "全国积分结算中心" + s, "platform");
+        entity(media, "传媒公司" + s, "management_company");
         entity(restaurantCo, "餐厅收款公司" + s, "management_company");
         merchant(park, "碰碰车" + s, "amusement", provider);
         merchant(selfPark, "游乐公司自营项目" + s, "amusement", amusementCo);
@@ -217,7 +219,8 @@ class AmusementVoucherInvoiceItemsJdbcTests {
     /**
      * 505-R1 ③（追-175；JDN-18～22；控制席判定第 8、12 点）：餐厅的积分兑换券与营销赠券各一张经核销接口核销（营业日 6 月 15 日）并付清，通票所含餐厅套餐券两张经
      * 回流导入（组合通票那张 7 月 1 日凌晨 1:30 核销，按出品店家营业日归 6 月 30 日；纯游乐通票那张 6 月 30 日下午核销）并付清，外部合作方的券也导入付清——
-     * 6 月出四行内部价券结算：开票方都是餐厅收款公司、来源键 partner_voucher、开票项目未配置；购方分别是全国积分结算中心、空、娱乐平台公司、游乐公司；
+     * 6 月出四行内部价券结算：开票方都是餐厅收款公司、来源键 partner_voucher、开票项目未配置；购方分别是发券时的全国积分结算中心（第 527 条，发券后参数换了
+     * 收款公司也不变）、券定义的出资公司（第 531 条）、娱乐平台公司、游乐公司；
      * 外部合作方那张不出。修前 GROUPS_SQL 没有内部价券几支：生成条数断言即红。组合通票那张锁账补录过两次（2300、再 2100），仍归原组、按 2100 开（第 862 条）。
      */
     @Test
@@ -230,6 +233,7 @@ class AmusementVoucherInvoiceItemsJdbcTests {
         String points = vouchers.issueForPointsRedemption(new CustomerRedemptionCatalogItemRecord(catalogItem(definition), "积分换券", "voucher", 100,
                 "inv", "loc", 1, "active", null, null, Instant.now(), Instant.now()), "cus_b138av_" + s, "red_b138av_" + s, 1, Instant.now())
                 .getFirst().id();
+        nationalReceiver(platform);
         String grant = data(postAs(operator, "/api/v1/vouchers/instances", json.writeValueAsString(Map.of("idempotency_key", "b138av-grant-" + s,
                 "definition_id", definition, "customer_id", "cus_b138av_" + s, "quantity", 1))).andExpect(status().isOk()))
                 .path("instances").get(0).path("id").asText();
@@ -279,7 +283,7 @@ class AmusementVoucherInvoiceItemsJdbcTests {
         assertThat(generate()).as("积分兑换券、营销赠券、组合通票与纯游乐通票所含券各一行；外部合作方不出").isEqualTo(4);
         List<JsonNode> rows = where(items(fin, JUNE), "ledger_source", VOUCHER);
         assertThat(rows).extracting(r -> r.path("buyer_entity_id").asText(null) + "|" + r.path("amount_cent").asLong() + "|"
-                + r.path("period_start").asText()).containsExactlyInAnyOrder(center + "|2500|2026-06-01", "null|2500|2026-06-01",
+                + r.path("period_start").asText()).containsExactlyInAnyOrder(center + "|2500|2026-06-01", media + "|2500|2026-06-01",
                 platform + "|2100|2026-06-01", amusementCo + "|2000|2026-06-01");
         assertThat(rows).extracting(r -> r.path("subject_entity_id").asText() + "|" + r.path("source_key").asText() + "|"
                 + r.path("invoice_item_name").asText(null)).containsOnly(restaurantCo + "|" + VOUCHER + "|null");
@@ -352,7 +356,7 @@ class AmusementVoucherInvoiceItemsJdbcTests {
     private void nationalReceiver(String entityId) {
         Instant now = Instant.now();
         jdbc.update("INSERT INTO ticket_reward_config_versions(id,kind,version,payload,effective_at,published_at,status,created_by,created_at,approved_at)"
-                + " VALUES(?,'national',?,?::jsonb,?,?,'approved','usr_b138av',now(),?)", "trc_b138av_" + s,
+                + " VALUES(?,'national',?,?::jsonb,?,?,'approved','usr_b138av',now(),?)", "trc_b138av_" + (++seq) + "_" + s,
                 "V" + (10000 + (int) (Math.random() * 80000)) + ".01", "{\"receiverEntityId\":\"" + entityId + "\"}",
                 Timestamp.from(now.minusMillis(500)), Timestamp.from(now.minusSeconds(5)), Timestamp.from(now.minusSeconds(10)));
     }
@@ -368,8 +372,8 @@ class AmusementVoucherInvoiceItemsJdbcTests {
     private String discountDefinition(String sku, long price) {
         String id = "vdef_b138av_" + s;
         jdbc.update("INSERT INTO voucher_definitions (id, name, voucher_kind, redeem_method, settlement_mode, merchant_id, face_value_cent,"
-                + " internal_price_cent, catalog_item_code, valid_days, status) VALUES (?, '内部价折扣券', 'merchant_discount', 'in_store_staff',"
-                + " 'internal_price', ?, 5000, ?, ?, 30, 'active')", id, restaurant, price, sku);
+                + " internal_price_cent, catalog_item_code, valid_days, status, funding_entity_id) VALUES (?, '内部价折扣券', 'merchant_discount',"
+                + " 'in_store_staff', 'internal_price', ?, 5000, ?, ?, 30, 'active', ?)", id, restaurant, price, sku, media);
         return id;
     }
 

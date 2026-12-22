@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -26,7 +26,7 @@ class JdbcVoucherRepository implements VoucherRepository {
     private static final String DEFINITION_COLS =
             "id, name, voucher_kind, redeem_method, settlement_mode, merchant_id, face_value_cent, "
                     + "inventory_item_id, stock_location_id, stock_quantity, internal_price_cent, "
-                    + "valid_days, valid_until, status, transferable, created_at, updated_at, "
+                    + "valid_days, valid_until, status, transferable, qualification_limited, funding_entity_id, created_at, updated_at, "
                     // 操作员裁决 2026-10-20 第三轮第 9 条：带出券定义商户的业态（只读派生），「必须结账抵扣」只对酒吧商户生效。
                     + "(SELECT m.merchant_type FROM merchants m WHERE m.id = voucher_definitions.merchant_id) AS merchant_type";
     private static final String INSTANCE_COLS =
@@ -106,12 +106,12 @@ class JdbcVoucherRepository implements VoucherRepository {
                 INSERT INTO voucher_definitions (
                     id, name, voucher_kind, redeem_method, settlement_mode, merchant_id, face_value_cent,
                     inventory_item_id, stock_location_id, stock_quantity, internal_price_cent,
-                    valid_days, valid_until, status, transferable, created_at, updated_at
+                    valid_days, valid_until, status, transferable, qualification_limited, funding_entity_id, created_at, updated_at
                 )
                 VALUES (
                     :id, :name, :voucher_kind, :redeem_method, :settlement_mode, :merchant_id, :face_value_cent,
                     :inventory_item_id, :stock_location_id, :stock_quantity, :internal_price_cent,
-                    :valid_days, :valid_until, :status, :transferable, :created_at, :updated_at
+                    :valid_days, :valid_until, :status, :transferable, :qualification_limited, :funding_entity_id, :created_at, :updated_at
                 )
                 ON CONFLICT (id) DO NOTHING
                 """, new MapSqlParameterSource()
@@ -130,6 +130,8 @@ class JdbcVoucherRepository implements VoucherRepository {
                 .addValue("valid_until", timestampWithTimeZone(definition.validUntil()))
                 .addValue("status", definition.status())
                 .addValue("transferable", definition.transferable())
+                .addValue("qualification_limited", definition.qualificationLimited())
+                .addValue("funding_entity_id", definition.fundingEntityId(), Types.VARCHAR)
                 .addValue("created_at", timestampWithTimeZone(definition.createdAt()))
                 .addValue("updated_at", timestampWithTimeZone(definition.updatedAt())));
         return inserted > 0;
@@ -487,7 +489,9 @@ class JdbcVoucherRepository implements VoucherRepository {
                 rs.getBoolean("transferable"),
                 nullableInstant(rs, "created_at"),
                 nullableInstant(rs, "updated_at"),
-                rs.getString("merchant_type"));
+                rs.getString("merchant_type"),
+                rs.getBoolean("qualification_limited"),
+                rs.getString("funding_entity_id"));
     }
 
     private VoucherInstanceRecord mapInstance(ResultSet rs, int rowNum) throws SQLException {

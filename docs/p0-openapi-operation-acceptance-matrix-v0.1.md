@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.78
+# P0 OpenAPI Operation 验收矩阵 V1.79
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1513 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1514 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1180,6 +1180,7 @@
 | finance | `POST` | `/api/v1/finance/dividends/loans` | `registerDividendBarLoan` | 登记公司向酒吧的借款（只适用于酒吧；同事务挂酒吧应付，还款走付款确认与登记付款） | `DividendLoanRequest` | `finance.dividend.manage` | `staff-token` | `platform` | web | 是 | `dividend.loan_registered` | `dividend.loan_register_failed` |
 | customer | `GET` | `/api/v1/vouchers/definitions` | `listVoucherDefinitions` | 券定义列表（统一台账模板：类型/核销方式/结算口径；内部结算价按 voucher.internal_price.view 权限脱敏；每行带只读 merchant_type＝券定义商户业态） | `-` | `customer.voucher.view` | `staff-token` | `merchant` | web | 否 | `voucher.definitions_viewed` | `voucher.definitions_view_failed` |
 | customer | `POST` | `/api/v1/vouchers/definitions` | `createVoucherDefinition` | 新建券定义（商户折扣券/店内实物券；外部伙伴券仍配置在通票权益模板 V282） | `VoucherDefinitionRequest` | `customer.voucher.manage` | `staff-token` | `merchant` | web | 是 | `voucher.definition_created` | `voucher.definition_create_failed` |
+| customer | `GET` | `/api/v1/vouchers/funding-entities` | `listVoucherFundingEntities` | 新建券定义时可选的出资公司 | `-` | `customer.voucher.manage` | `staff-token` | `merchant` | web | 否 | `voucher.funding_entities_viewed` | `voucher.funding_entities_view_failed` |
 | customer | `GET` | `/api/v1/vouchers/instances` | `listVoucherInstances` | 券实例台账（收编积分兑换券＋营销赠券；状态机 issued→redeemed/expired/revoked） | `-` | `customer.voucher.view` | `staff-token` | `merchant` | web | 否 | `voucher.instances_viewed` | `voucher.instances_view_failed` |
 | customer | `POST` | `/api/v1/vouchers/instances` | `issueVouchers` | 营销赠发券（按定义给客人发放；商户 scope 只能发自家券） | `VoucherIssueRequest` | `customer.voucher.manage` | `staff-token` | `merchant` | web | 是 | `voucher.issued` | `voucher.issue_failed` |
 | customer | `POST` | `/api/v1/vouchers/instances/{id}/revoke` | `revokeVoucher` | 作废券（仅未核销可作废；理由必填，存进券实例） | `VoucherRevokeRequest` | `customer.voucher.manage` | `staff-token` | `merchant` | web | 是 | `voucher.revoked` | `voucher.revoke_failed` |

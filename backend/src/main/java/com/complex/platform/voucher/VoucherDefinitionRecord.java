@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.time.Instant;
 
@@ -25,14 +25,18 @@ public record VoucherDefinitionRecord(
         Integer validDays,
         Instant validUntil,
         String status,
-        // V313 券种级"是否可转让"开关（2026-07-19 用户拍板，默认 true）：该券种下发的所有券继承此设置；
+        // 券种能否转赠（BSM:826「虚拟券默认不可转赠，券种可明确开放」），该券种下发的所有券继承此设置；
         // false＝该券种发出的券不可会员间转赠（VoucherTransferService.initiate 前置拒绝）。
         boolean transferable,
         Instant createdAt,
         Instant updatedAt,
         // 操作员裁决 2026-10-20 第三轮第 9 条：券定义商户的业态（merchants.merchant_type，只读派生，不落 voucher_definitions）；
         // 「必须结账抵扣」只对 merchant_type=bar 的商户折扣券生效。
-        String merchantType
+        String merchantType,
+        // 第 780 条（BSM:826「资格类券强制不可转赠」）：资格限定券，为真时 transferable 必为 false。
+        boolean qualificationLimited,
+        // 第 531 条（BSM:1757「费用承担方必须锁定到具体法律主体」）：营销赠发由哪家公司出钱；空＝只用于积分兑换，或不按内部结算价结。
+        String fundingEntityId
 ) {
 
     /** 未带商户业态的构造（写入面与旧调用点）：merchantType 为空。 */
@@ -41,7 +45,7 @@ public record VoucherDefinitionRecord(
                                    Integer stockQuantity, Long internalPriceCent, Integer validDays, Instant validUntil,
                                    String status, boolean transferable, Instant createdAt, Instant updatedAt) {
         this(id, name, voucherKind, redeemMethod, settlementMode, merchantId, faceValueCent, inventoryItemId, stockLocationId,
-                stockQuantity, internalPriceCent, validDays, validUntil, status, transferable, createdAt, updatedAt, null);
+                stockQuantity, internalPriceCent, validDays, validUntil, status, transferable, createdAt, updatedAt, null, false, null);
     }
 
     /**
@@ -51,6 +55,6 @@ public record VoucherDefinitionRecord(
     public VoucherDefinitionRecord withoutInternalPrice() {
         return new VoucherDefinitionRecord(id, name, voucherKind, redeemMethod, settlementMode, merchantId,
                 faceValueCent, inventoryItemId, stockLocationId, stockQuantity,
-                null, validDays, validUntil, status, transferable, createdAt, updatedAt, merchantType);
+                null, validDays, validUntil, status, transferable, createdAt, updatedAt, merchantType, qualificationLimited, fundingEntityId);
     }
 }

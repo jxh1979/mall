@@ -3018,6 +3018,8 @@
     "voucher.definition_created": "新建券定义",
     "voucher.definitions_view_failed": "券定义列表失败",
     "voucher.definitions_viewed": "券定义列表",
+    "voucher.funding_entities_view_failed": "券出资公司选项失败",
+    "voucher.funding_entities_viewed": "券出资公司选项",
     "voucher.instances_view_failed": "券实例台账失败",
     "voucher.instances_viewed": "券实例台账",
     "voucher.issue_failed": "营销赠发券失败",

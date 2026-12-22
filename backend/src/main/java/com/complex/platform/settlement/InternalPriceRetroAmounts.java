@@ -12,7 +12,7 @@ import org.springframework.stereotype.Repository;
 /**
  * 第十八批 DH 段第 395 条 E1P-R7：内部结算价追溯差额给下游的只读取数（追-61、追-139、追-175）。
  *
- * <p>{@link #cost} 公司承担的追溯差额（含冲回）与所属原月；{@link #pointsVoucherCost} 积分兑换券核销按内部结算价记出钱公司的原单；
+ * <p>{@link #cost} 公司承担的追溯差额（含冲回）与所属原月；{@link #voucherCost} 积分兑换券、营销赠券核销按内部结算价记出钱公司的原单；
  * {@link #giftPaidByApplication} 记进通票赠送预扣实付表执行当月实付调整的那部分（送酒＋零元指定店权益，减当月冲回的同两类），按申请分组。
  * {@link #merchant} 店家那一层某种款的追溯差额（含冲回）与所属原月，给分红与主体收入（追-59、追-61）；{@link #collected} 开票待红冲的追溯追收（追-63）；
  * {@link #byProvider}、{@link #ofBill} 给结算单审阅页（追-67、追-68）。
@@ -100,9 +100,12 @@ public class InternalPriceRetroAmounts {
                 + itemIds + ") ORDER BY 1", String.class, args);
     }
 
-    public long pointsVoucherCost(String entityId, LocalDate first, LocalDate last) {
+    /** sourceType：points_redemption 积分兑换券、marketing_grant 营销赠券；没挂应付的（自己付给自己，第 531 条）不计。 */
+    public long voucherCost(String sourceType, String entityId, LocalDate first, LocalDate last) {
         return jdbc.queryForObject("SELECT COALESCE(SUM(r.settlement_amount_cent), 0) FROM voucher_redemption_records r"
-                + " WHERE r.payer_entity_id = ? AND r.business_date BETWEEN ? AND ?", Long.class, entityId, first, last);
+                + " JOIN voucher_instances i ON i.id = r.voucher_instance_id AND i.source_type = ?"
+                + " WHERE r.payer_entity_id = ? AND r.ar_ap_item_id IS NOT NULL AND r.business_date BETWEEN ? AND ?", Long.class,
+                sourceType, entityId, first, last);
     }
 
     /** 申请 → 该项目（平台单项目空＝全部）该月内部结算价追溯实付调整（正＝多付给店家）；交 {@link PassGiftCostRetroVariance#replaceInternalPricePaid}。 */

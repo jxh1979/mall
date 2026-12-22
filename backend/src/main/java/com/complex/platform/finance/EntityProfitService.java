@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.dividend.DividendRepository;
@@ -224,10 +224,11 @@ public class EntityProfitService {
         cost.put("points_issuance", sum("SELECT COALESCE(SUM(amount_cent), 0) FROM ar_ap_items WHERE direction = 'receivable'"
                 + " AND source_type = 'ticket_points_issuance' AND counterparty_id = ? AND accounting_period BETWEEN ? AND ?", entityId, from, to));
         // 第十八批 DH 段第 395 条 E1P-R7（追-61、追-175、追-176）：内部结算价追溯差额按承担公司单列一行、写所属原月（含冲回，记执行或冲回当月）；
-        //   积分兑换券核销按内部结算价记出钱公司（全国积分结算中心）。原有四项原单取数不动：追溯行 source_id 是「申请编号|散列」，联不进去。
+        //   积分兑换券核销按内部结算价记出钱公司（全国积分结算中心），营销赠券记券定义的出资公司（第 531 条，BSM:1757）。原有四项原单取数不动：追溯行 source_id 是「申请编号|散列」，联不进去。
         //   所属原月在⑨扣出自营店之后写。
         cost.put("internal_price_retro", retroAmounts.cost(entityId, start, end).cent());
-        cost.put("points_voucher_settlement", retroAmounts.pointsVoucherCost(entityId, first, last));
+        cost.put("points_voucher_settlement", retroAmounts.voucherCost("points_redemption", entityId, first, last));
+        cost.put("gift_voucher_settlement", retroAmounts.voucherCost("marketing_grant", entityId, first, last));
         // ⑨第十八批 DQ 段第 716 条 716-R2（BSM:1463 / PGM:580「在商户档案上标注为自营的商户视同公司自有」；JDQ2-01、JDQ2-02、JDQ2-26）：本主体名下自营店
         //   （酒吧与游乐）的销货成本与费用台账并入（同持股分红逐店取数）；人工只计别的主体派驻人员的提成拨付与手工录入的（本主体发薪的工资单月结已在①）；
         //   自营酒吧收到的送酒结算款、按内部结算价的专属直付与其内部结算价追溯是本主体付给自己的，从③⑤与追溯行扣出（收入侧同额不计）；单一酒吧门票综合服务费
@@ -255,14 +256,36 @@ public class EntityProfitService {
                 giftRecovery.replaceAll((month, cent) -> Math.subtractExact(cent, incomes.selfRecovery(id, first, last, YearMonth.parse(month))));
             }
         }
+        //   第 720 条（BSM:1464 / PGM:580；JDQ2-01、JDQ2-02）：自营的餐饮、零售、其他类店只扣本主体自己付出的那部分指定店套餐——有价的看当月该业态份额行归不归
+        //   本主体（「其他」只扣核销那一刻由本主体主管的，见 selfPaid），零元的看当月赠送权益收款主体；两家公司之间真付的钱照计。店内收银在第三方，收入与销货成本都不并入。
+        for (String id : jdbc.queryForList(EntityIncomeService.SELF_OPERATED_STORE_IDS, String.class, entityId)) {
+            for (YearMonth m = start; !m.isAfter(end); m = m.plusMonths(1)) {
+                LocalDate day = m.atDay(1);
+                LocalDate monthEnd = m.atEndOfMonth();
+                var paid = incomes.selfPaid(id, day, monthEnd);
+                if (sum("SELECT COUNT(*) FROM merchants m JOIN settlement_bill_format_shares s ON s.business_format = m.merchant_type" + BILLS
+                        + " AND s.beneficiary_kind = 'entity' AND s.beneficiary_entity_id = ? AND m.id = ?", day, day, entityId, id) > 0) {
+                    cost.merge("exclusive_direct_settlement", -paid.paidDirect(), Math::addExact);
+                }
+                if (sum("SELECT COUNT(*) FROM settlement_bill_format_shares s" + BILLS + " AND b.gift_beneficiary_entity_id = ?", day, day, entityId) > 0) {
+                    cost.merge("gift_redemption", -paid.freeDirect(), Math::addExact);
+                    giftRecovery.replaceAll((original, cent) -> Math.subtractExact(cent, incomes.selfRecovery(id, day, monthEnd, YearMonth.parse(original))));
+                }
+            }
+        }
+        cost.merge("internal_price_retro", -sum("SELECT COALESCE(SUM(c.cost_cent), 0) FROM internal_price_retro_costs c"
+                + " JOIN ar_ap_items a ON a.id = c.ar_ap_item_id JOIN settlement_config_retro_ledger l ON l.ar_ap_item_id = a.id"
+                + " WHERE c.bearer_entity_id = ? AND a.accounting_period BETWEEN ? AND ? AND l.money_kind = 'exclusive_item'"
+                + " AND a.counterparty_id IN (" + EntityIncomeService.SELF_OPERATED_STORE_IDS + ")", entityId, from, to, entityId), Math::addExact);
         recoveryNote("gift_redemption", giftRecovery.entrySet().stream().filter(e -> e.getValue() != 0L).map(Map.Entry::getKey).toList(), notes);
-        //   内部结算价追溯的所属原月只取扣出付给自营酒吧的送酒与指定本店套餐之后剩下的台账行（R1 意见 2）。
+        //   内部结算价追溯的所属原月只取扣出付给自营店的送酒与指定本店套餐之后剩下的台账行（R1 意见 2；第 720 条）。
         if (cost.get("internal_price_retro") != 0L) {
             notes.put("internal_price_retro", "所属 " + String.join("、", jdbc.queryForList("SELECT DISTINCT mo FROM internal_price_retro_costs c"
                     + " JOIN ar_ap_items a ON a.id = c.ar_ap_item_id JOIN settlement_config_retro_ledger l ON l.ar_ap_item_id = a.id,"
                     + " unnest(l.original_months) mo WHERE c.bearer_entity_id = ? AND a.accounting_period BETWEEN ? AND ?"
                     + " AND NOT (l.money_kind IN ('gift_drink', 'exclusive_item') AND a.counterparty_id IN (" + EntityIncomeService.SELF_OPERATED_IDS
-                    + " AND m.merchant_type = 'bar')) ORDER BY 1", String.class, entityId, from, to, entityId).stream()
+                    + " AND m.merchant_type = 'bar')) AND NOT (l.money_kind = 'exclusive_item' AND a.counterparty_id IN ("
+                    + EntityIncomeService.SELF_OPERATED_STORE_IDS + ")) ORDER BY 1", String.class, entityId, from, to, entityId, entityId).stream()
                     .map(m -> com.complex.platform.settlement.RetroText.month(YearMonth.parse(m))).toList()));
         }
         stores.forEach((type, names) -> notes.merge(type, "含自营店：" + String.join("、", names), (a, b) -> a + "；" + b));

@@ -1,4 +1,4 @@
-// 文件版本：V0.30
+// 文件版本：V0.31
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -262,6 +262,7 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/finance/entity-taxes": { items: [], page: 1, pageSize: 20, total: 0 },
     "/api/v1/finance/merchant-expenses/summary": [{ merchantId: "merchant-1", period: "2026-07", expenseType: "labor", totalCent: 500000 }, { merchantId: "merchant-1", period: "2026-07", expenseType: "energy", totalCent: 88800 }],
     "/api/v1/vouchers/definitions": { items: [{ id: "vdef_1", name: "满 100 减 50 券", voucherKind: "merchant_discount", redeemMethod: "in_store_staff", settlementMode: "none", merchantId: "merchant-1", faceValueCent: 5000, validDays: 30, status: "active", createdAt: now, updatedAt: now }], page: 1, pageSize: 200, total: 1 },
+    "/api/v1/vouchers/funding-entities": [{ id: "be_media", name: "星河传媒公司" }],
     "/api/v1/vouchers/instances": { items: [{ id: "vi_1", definitionId: "vdef_1", customerId: "customer-1", code: "VCAAA", sourceType: "points_redemption", sourceRef: "redemption_1", status: "issued", issuedAt: now, expiresAt: null, createdAt: now, updatedAt: now }], page: 1, pageSize: 20, total: 1 },
     "/api/v1/vouchers/redemptions": { items: [], page: 1, pageSize: 20, total: 0 },
     "/api/v1/vouchers/overview": { items: [{ id: "vi_1", source: "unified", name: "满 100 减 50 券", voucherKind: "merchant_discount", customerId: "customer-1", status: "issued", remainingTimes: 1, expiresAt: null }, { id: "ie_1", source: "pass_partner", name: "餐厅第三方券", voucherKind: "external_partner", customerId: "customer-1", status: "active", remainingTimes: 3, expiresAt: null }], page: 1, pageSize: 20, total: 2 },

@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.78
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.79
 
 ## 1. 文档定位
 
@@ -14,10 +14,10 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1513 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1514 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3026 | 人工事件矩阵正文未覆盖 2977 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1513 | 人工任务映射正文未逐项覆盖 1507 个 operation；逐 operation 映射以本文第 5 节为准 |
+| OpenAPI 成功/失败事件数 | 3028 | 人工事件矩阵正文未覆盖 2979 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1514 | 人工任务映射正文未逐项覆盖 1508 个 operation；逐 operation 映射以本文第 5 节为准 |
 | 写接口数量 | 931 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
@@ -194,7 +194,7 @@
 | `customer.stored_value.refund` | staff-token | merchant, platform, project, project-merchant | 9 | refundStoredValueAccount, requestStoredValueRefundCode, configureStoredValueMerchantRefundRule, getStoredValueMerchantRefundRule, configureStoredValueMerchantCard, counterRefundStoredValueAccount, lookupStoredValueRefundCards, getMerchantCardExitNoticePolicy, saveMerchantCardExitNoticePolicy | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.topup` | customer-token, staff-token | customer, project, project-merchant | 8 | customerStoredValueTopup, customerStoredValueSettle, counterTopupStoredValue, getStoredValueCounterTopupRules, listStoredValueCounterTopupProjects, listMyStoredValueCounterTopups, requestStoredValueCounterTopupReversal, withdrawStoredValueCounterTopupReversal | OpenAPI 补充，以本附录为准 |
 | `customer.stored_value.view` | customer-token, staff-token | customer, project-merchant | 3 | customerStoredValueAccount, customerStoredValueAccounts, queryStoredValueLedger | OpenAPI 补充，以本附录为准 |
-| `customer.voucher.manage` | staff-token | merchant | 3 | createVoucherDefinition, issueVouchers, revokeVoucher | OpenAPI 补充，以本附录为准 |
+| `customer.voucher.manage` | staff-token | merchant | 4 | createVoucherDefinition, listVoucherFundingEntities, issueVouchers, revokeVoucher | OpenAPI 补充，以本附录为准 |
 | `customer.voucher.redeem` | staff-token | merchant | 2 | redeemVoucher, previewVoucherRedemption | OpenAPI 补充，以本附录为准 |
 | `customer.voucher.view` | customer-token, staff-token | customer, merchant | 5 | customerVoucherWallet, listVoucherDefinitions, listVoucherInstances, listVoucherRedemptions, listVoucherOverview | OpenAPI 补充，以本附录为准 |
 | `data.cleanup.approve` | staff-token | platform | 1 | approveDataCleanupJob | OpenAPI 补充，以本附录为准 |
@@ -3474,6 +3474,8 @@
 | `voucher.definition_created` | success | `createVoucherDefinition` | `POST` | `/api/v1/vouchers/definitions` | CUS-客人端 | `customer.voucher.manage` | 接口级事件，以本附录为准 |
 | `voucher.definitions_view_failed` | failure | `listVoucherDefinitions` | `GET` | `/api/v1/vouchers/definitions` | CUS-客人端 | `customer.voucher.view` | 接口级事件，以本附录为准 |
 | `voucher.definitions_viewed` | success | `listVoucherDefinitions` | `GET` | `/api/v1/vouchers/definitions` | CUS-客人端 | `customer.voucher.view` | 接口级事件，以本附录为准 |
+| `voucher.funding_entities_view_failed` | failure | `listVoucherFundingEntities` | `GET` | `/api/v1/vouchers/funding-entities` | CUS-客人端 | `customer.voucher.manage` | 接口级事件，以本附录为准 |
+| `voucher.funding_entities_viewed` | success | `listVoucherFundingEntities` | `GET` | `/api/v1/vouchers/funding-entities` | CUS-客人端 | `customer.voucher.manage` | 接口级事件，以本附录为准 |
 | `voucher.instances_view_failed` | failure | `listVoucherInstances` | `GET` | `/api/v1/vouchers/instances` | CUS-客人端 | `customer.voucher.view` | 接口级事件，以本附录为准 |
 | `voucher.instances_viewed` | success | `listVoucherInstances` | `GET` | `/api/v1/vouchers/instances` | CUS-客人端 | `customer.voucher.view` | 接口级事件，以本附录为准 |
 | `voucher.issue_failed` | failure | `issueVouchers` | `POST` | `/api/v1/vouchers/instances` | CUS-客人端 | `customer.voucher.manage` | 接口级事件，以本附录为准 |
@@ -3932,6 +3934,7 @@
 | CUS-客人端 | `listStoredValueCounterTopupProjects` | `GET` | `/api/v1/loyalty/stored-value/counter-topup-projects` | 柜台开卡充值可选综合体（不挂商户的账号办综合体通用卡时选综合体） | `customer.stored_value.topup` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `listStudentCertifications` | `GET` | `/api/v1/student-certifications` | 学生认证审核列表（票务运营岗） | `ticket.student_cert.review` | `customer.student_certs_viewed` / `customer.student_certs_view_failed` | web | operation 级补充 |
 | CUS-客人端 | `listVoucherDefinitions` | `GET` | `/api/v1/vouchers/definitions` | 券定义列表（统一台账模板：类型/核销方式/结算口径；内部结算价按 voucher.internal_price.view 权限脱敏；每行带只读 merchant_type＝券定义商户业态） | `customer.voucher.view` | `voucher.definitions_viewed` / `voucher.definitions_view_failed` | web | operation 级补充 |
+| CUS-客人端 | `listVoucherFundingEntities` | `GET` | `/api/v1/vouchers/funding-entities` | 新建券定义时可选的出资公司 | `customer.voucher.manage` | `voucher.funding_entities_viewed` / `voucher.funding_entities_view_failed` | web | operation 级补充 |
 | CUS-客人端 | `listVoucherInstances` | `GET` | `/api/v1/vouchers/instances` | 券实例台账（收编积分兑换券＋营销赠券；状态机 issued→redeemed/expired/revoked） | `customer.voucher.view` | `voucher.instances_viewed` / `voucher.instances_view_failed` | web | operation 级补充 |
 | CUS-客人端 | `listVoucherOverview` | `GET` | `/api/v1/vouchers/overview` | 全部券聚合（读层并入不搬表：统一台账 ∪ 通票第三方合作券 V282） | `customer.voucher.view` | `voucher.overview_viewed` / `voucher.overview_view_failed` | web | operation 级补充 |
 | CUS-客人端 | `listVoucherRedemptions` | `GET` | `/api/v1/vouchers/redemptions` | 统一核销记录（append-only：核销点/操作员/结算挂钩一张表；settlement_amount_cent=内部结算价按 voucher.internal_price.view 权限脱敏） | `customer.voucher.view` | `voucher.redemptions_viewed` / `voucher.redemptions_view_failed` | web | operation 级补充 |
