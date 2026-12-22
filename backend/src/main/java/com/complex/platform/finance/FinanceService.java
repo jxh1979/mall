@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.70
+// 文件版本：V0.71
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -106,7 +106,7 @@ public class FinanceService implements TerminationSettlementPort {
     private static final String DEPOSIT_OFFSET_METHOD = "deposit_offset";
     // R5 T7：七源（与 finance_daily_close_summaries.chk_fdcs_source 一致；第十八批 O 段第 126 条 126-R1 加订台定金 bar_deposit；
     // 第十八批 Y 段第 182 条 182-R1 加低价值未关闭差异 low_value_difference，含上期带入）。
-    private static final List<String> DAILY_CLOSE_SOURCES = List.of(
+    static final List<String> DAILY_CLOSE_SOURCES = List.of(
             "official_ticket", "channel_ticket", "bar", "amusement", "supply_cost", "thirdparty_reflow", "bar_deposit",
             "low_value_difference");
     // 第十八批 AL 段第 245 条 245-R1：锁账补录统一审批的动作名（finance. 开头按涉钱 1 个工作日）与复核摘要里的补录类型中文名。
@@ -126,7 +126,7 @@ public class FinanceService implements TerminationSettlementPort {
             "partial_paid", "部分收付", "settled", "已结清",
             // P0-B（V344）锁定后补录红冲：冲正行状态（原行金额的严格取反凭证，不参与收付）。
             "reversed", "已红冲");
-    private static final Map<String, String> AR_AP_SOURCE_TYPE_LABELS = Map.ofEntries(
+    static final Map<String, String> AR_AP_SOURCE_TYPE_LABELS = Map.ofEntries(
             Map.entry("contract", "合同"), Map.entry("order", "订单"), Map.entry("refund", "退款"),
             Map.entry("manual", "手工录入"), Map.entry("settlement", "结算"), Map.entry("bar_bill", "酒吧账单"),
             Map.entry("employee_commission", "员工提成"), Map.entry("inventory_difference", "库存差异"),
@@ -324,6 +324,11 @@ public class FinanceService implements TerminationSettlementPort {
     // 出款闸与台账发起付款确认。包私有便于单测置位；手工构造未注入时出款一律 409 PAYMENT_CONFIRMATION_REQUIRED（fail-closed）。
     @org.springframework.beans.factory.annotation.Autowired
     PaymentConfirmationService paymentConfirmations;
+
+    // 第十八批 ET 段第 753 条 753-R3（BSM:1804）：封账前逐类核对四流。@Lazy 防初始化环。
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    FinanceFourFlowCheckService fourFlowChecks;
 
     /** 往来来源类型中文名（未知值原样）。 */
     public static String sourceTypeLabel(String sourceType) {
@@ -2359,10 +2364,12 @@ public class FinanceService implements TerminationSettlementPort {
     /**
      * 第十八批 Z 段第 188 条 188-R1（BSM:1803「封账由财务部门执行，条件是账目已算清楚、经确认无误、四流一致。」；PGM:664「跨主体与平台层面的财务工作——
      * 三方对账、分账复核、封账、开票、付款执行、守恒校验不通过时的追查——由财务中心负责。」；ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；
-     * 第十八批裁决 41「财务中心按综合体＋月份在平台办理；只放行该月每天五类数据都已最终、日结都已锁定的月份；四流一致由财务核对后勾选确认留痕；
-     * 封账不能撤销，不另加拦截」）：按综合体＋月份封账。范围闸同日结的 project 范围（{@link #requireDailyCloseScope}：商户账号 403，综合体须在可触及范围内），
-     * 在幂等之前；之后依次拦——未勾选四流一致 400；该月检查单位（{@link #nonFinalDaysAllUnits}）有未最终营业日 409 PERIOD_CLOSE_DATA_NOT_FINAL；
-     * 有营业日没有已锁定或已归档的日结 409 PERIOD_CLOSE_DAY_NOT_LOCKED（单位与建档前跳过同 {@link #unitNonFinalDays}）；已封过 409 PERIOD_ALREADY_CLOSED。
+     * 第十八批裁决 41「财务中心按综合体＋月份在平台办理；只放行该月每天五类数据都已最终、日结都已锁定的月份……
+     * 封账不能撤销，不另加拦截」；第十八批 ET 段第 753 条 753-R3，BSM:1804「封账时对本期实际发生的每一类业务逐项核对，缺少生效配置、缺任一项核对结果或差异未清的，
+     * 一律不得封账」）：按综合体＋月份封账。范围闸同日结的 project 范围（{@link #requireDailyCloseScope}：商户账号 403，综合体须在可触及范围内），
+     * 在幂等之前；之后依次拦——该月检查单位（{@link #nonFinalDaysAllUnits}）有未最终营业日 409 PERIOD_CLOSE_DATA_NOT_FINAL；
+     * 有营业日没有已锁定或已归档的日结 409 PERIOD_CLOSE_DAY_NOT_LOCKED（单位与建档前跳过同 {@link #unitNonFinalDays}）；已封过 409 PERIOD_ALREADY_CLOSED；
+     * 四流逐类核对没过 409 PERIOD_CLOSE_FOUR_FLOW_*（{@link FinanceFourFlowCheckService#requireCleared}）。
      * 不提供撤销，也不另加写入拦截（该月营业日已全部锁定，锁定后补录照常归入当期）。
      */
     @com.complex.platform.gate.GuardedAction(capability = "finance.period_close.execute")
@@ -2381,9 +2388,6 @@ public class FinanceService implements TerminationSettlementPort {
                 "finance.period_close.execute",
                 "finance_period_close",
                 () -> {
-                    if (!Boolean.TRUE.equals(actual.fourFlowsConfirmed())) {
-                        throw ApiException.badRequest("VALIDATION_FAILED", "须由财务核对四流一致后勾选确认，才能封账");
-                    }
                     java.time.YearMonth month;
                     try {
                         month = java.time.YearMonth.parse(requireText(actual.periodMonth(), "period_month"));
@@ -2411,6 +2415,7 @@ public class FinanceService implements TerminationSettlementPort {
                     if (repository.periodCloseExists(projectId, from)) {
                         throw ApiException.conflict("PERIOD_ALREADY_CLOSED", "该综合体该月已封账，封账不能撤销");
                     }
+                    fourFlowChecks.requireCleared(projectId, month);
                     return repository.savePeriodClose(new PeriodCloseRecord(
                             "period_close_" + stableToken("period_close", projectId + ":" + month), projectId, month.toString(),
                             authorizationService.currentActor().id(), Instant.now()));
@@ -2467,8 +2472,8 @@ public class FinanceService implements TerminationSettlementPort {
         requireDailyCloseScope(scopeType, scopeId, permission, "日结");
     }
 
-    /** 180-R2：对账批次与差异（批次随日结生成，范围即日结范围）也过这道闸，subject 只改报错里的对象名。 */
-    private void requireDailyCloseScope(String scopeType, String scopeId, String permission, String subject) {
+    /** 180-R2：对账批次与差异（批次随日结生成，范围即日结范围）也过这道闸，subject 只改报错里的对象名；753-R2 封账核对同用（包内可见）。 */
+    void requireDailyCloseScope(String scopeType, String scopeId, String permission, String subject) {
         authorizationService.requirePermission(permission);
         var actor = authorizationService.currentActor();
         var reach = authorizationService.projectReach(actor, permission);

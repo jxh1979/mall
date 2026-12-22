@@ -632,12 +632,23 @@ describe("ReconciliationPage 生成日结后重读批次与对账单原件格式
 });
 
 // 第十八批 Z 段第 188 条 188-R2（BSM:1803「封账由财务部门执行，条件是账目已算清楚、经确认无误、四流一致。」；PGM:664 封账由财务中心负责；
-// 第十八批裁决 41「财务中心按综合体＋月份在平台办理；……四流一致由财务核对后勾选确认留痕；封账不能撤销，不另加拦截」）：
-// 对账差异页的封账区块，持 finance.period_close.execute 才显示。走真实客户端，假响应用文本体。
+// 第十八批裁决 41「财务中心按综合体＋月份在平台办理；……封账不能撤销，不另加拦截」）：对账差异页的封账区块，持 finance.period_close.execute 才显示。
+// 第十八批 ET 段第 753 条 753-R4（BSM:1804「封账时对本期实际发生的每一类业务逐项核对，缺少生效配置、缺任一项核对结果或差异未清的，一律不得封账」）：
+// 勾选框改成逐类核对单。走真实客户端，假响应用文本体。
 describe("ReconciliationPage 188-R2 封账区块", () => {
   const CLOSED = { id: "pc-1", project_id: "proj_1", period_month: "2026-06", closed_by: "usr-fin-9", closed_at: "2026-07-03T02:30:00Z" };
   const NEW_CLOSE = { id: "pc-2", project_id: "proj_1", period_month: "2026-07", closed_by: "usr-fin-9", closed_at: "2026-08-02T03:00:00Z" };
-  const NOT_FINAL = "以下营业日数据尚未标记为最终，不能封账：2026-07-15 酒吧 bar_a（当日考勤记录）";
+  const NO_CONFIG = "以下本期发生的业务类型没有已生效的四流核对配置，不能封账：供应链成本";
+  const CHECKS = "/api/v1/finance/period-closes/four-flow-checks";
+  const empty = { result: null, note: null, checked_by: null, checked_by_name: null, checked_at: null };
+  const BAR_ITEMS = [
+    { item_no: 1, name: "合同流", method: "核对合同与报价单", result: "passed", note: null, checked_by: "usr-fin-9", checked_by_name: "赵六", checked_at: "2026-08-01T02:30:00Z" },
+    { item_no: 2, name: "资金流", method: "核对银行流水", ...empty },
+    { item_no: 3, name: "票据流", method: "核对发票", ...empty },
+    { item_no: 4, name: "货物流", method: "核对出入库单", ...empty },
+  ];
+  const sheetOf = (items: unknown[], closed = false) => ({ project_id: "proj_1", period_month: "2026-07", closed, missing_config: closed ? [] : ["供应链成本", "手工录入"],
+    types: [{ type: "bar", type_label: "酒吧", items }, { type: "stored_value_topup", type_label: "通用卡储值充值", items: BAR_ITEMS.map((item) => ({ ...item, ...empty })) }] });
   type Call = { url: string; method?: string; body: unknown };
 
   function respond(status: number, payload: unknown): Response {
@@ -646,14 +657,16 @@ describe("ReconciliationPage 188-R2 封账区块", () => {
   const ok = (data: unknown) => respond(200, { success: true, code: "OK", message: "success", data });
 
   // 封账成功后列表才带上新封账月份；postStatus=409 时按后端原样返回中文提示。
-  function stub(calls: Call[], postStatus = 200) {
+  // 核对单按 sheet 返回，保存一类后返回 saved。
+  function stub(calls: Call[], postStatus = 200, sheet: unknown = sheetOf(BAR_ITEMS), saved: unknown = sheet) {
     let rows: unknown[] = [CLOSED];
     vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       calls.push({ url, method: init?.method, body: init?.body });
+      if (url.includes(CHECKS)) return Promise.resolve(ok(init?.method === "POST" ? saved : sheet));
       if (url.includes("/api/v1/finance/period-closes") && init?.method === "POST") {
         if (postStatus !== 200) {
-          return Promise.resolve(respond(postStatus, { success: false, code: "STATE_CONFLICT", detail_code: "PERIOD_CLOSE_DATA_NOT_FINAL", message: NOT_FINAL }));
+          return Promise.resolve(respond(postStatus, { success: false, code: "STATE_CONFLICT", detail_code: "PERIOD_CLOSE_FOUR_FLOW_CONFIG_MISSING", message: NO_CONFIG }));
         }
         rows = [NEW_CLOSE, CLOSED];
         return Promise.resolve(ok(NEW_CLOSE));
@@ -678,6 +691,7 @@ describe("ReconciliationPage 188-R2 封账区块", () => {
   // 填综合体编号；中文月份选择器选年 → 选月。
   function fillForm() {
     fireEvent.change(screen.getByTestId("finance-period-close-project"), { target: { value: "proj_1" } });
+    fireEvent.blur(screen.getByTestId("finance-period-close-project"));
     fireEvent.click(screen.getByTestId("finance-period-close-month"));
     fireEvent.click(screen.getByRole("button", { name: "选择年份" }));
     fireEvent.click(screen.getByRole("button", { name: "2026" }));
@@ -711,45 +725,101 @@ describe("ReconciliationPage 188-R2 封账区块", () => {
     expect(text).toContain("2026年7月3日 10:30"); // 第 377 条 377-R1：带 Z 的时刻按北京时间显示（02:30Z）
   });
 
-  it("未勾选已核对四流一致不弹确认、不发封账请求", async () => {
+  it("没填综合体编号或月份不弹确认、不发请求", async () => {
     const calls: Call[] = [];
     stub(calls);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderReal();
     await settled();
-    fillForm();
+    fireEvent.change(screen.getByTestId("finance-period-close-project"), { target: { value: "proj_1" } });
+    fireEvent.blur(screen.getByTestId("finance-period-close-project"));
     fireEvent.click(screen.getByTestId("finance-period-close-submit"));
-    await waitFor(() => expect(screen.queryByTestId("finance-period-close-error")?.textContent ?? "").toContain("勾选已核对四流一致"));
+    await waitFor(() => expect(screen.queryByTestId("finance-period-close-error")?.textContent).toBe("请填写综合体编号、选择月份"));
     expect(confirm).not.toHaveBeenCalled();
-    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    expect(calls.some((call) => call.method === "POST" || call.url.includes(CHECKS))).toBe(false);
   });
 
-  it("勾选并二次确认后以蛇形键 POST project_id、period_month、four_flows_confirmed、idempotency_key，列表随即出现新封账月份", async () => {
+  it("二次确认后以蛇形键 POST，键恰为 project_id、period_month、idempotency_key，列表随即出现新封账月份", async () => {
     const calls: Call[] = [];
     stub(calls);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderReal();
     await settled();
     fillForm();
-    fireEvent.click(screen.getByTestId("finance-period-close-four-flows"));
     fireEvent.click(screen.getByTestId("finance-period-close-submit"));
     await waitFor(() => expect(screen.queryByTestId("finance-period-close-row-pc-2")).not.toBeNull());
     expect(String(confirm.mock.calls[0]?.[0])).toContain("封账由财务部门执行，条件是账目已算清楚、经确认无误、四流一致。");
     const post = calls.find((call) => call.method === "POST")!;
     expect(post.url.endsWith("/api/v1/finance/period-closes")).toBe(true);
     const sent = JSON.parse(String(post.body));
-    expect(Object.keys(sent).sort()).toEqual(["four_flows_confirmed", "idempotency_key", "period_month", "project_id"]);
-    expect(sent).toMatchObject({ project_id: "proj_1", period_month: "2026-07", four_flows_confirmed: true });
+    expect(Object.keys(sent).sort()).toEqual(["idempotency_key", "period_month", "project_id"]);
+    expect(sent).toMatchObject({ project_id: "proj_1", period_month: "2026-07" });
   });
 
-  it("封账被拒 409 时原样显示后端中文提示", async () => {
+  it("缺四流核对配置被拒 409 时原样显示后端中文提示", async () => {
     stub([], 409);
     vi.spyOn(window, "confirm").mockReturnValue(true);
     renderReal();
     await settled();
     fillForm();
-    fireEvent.click(screen.getByTestId("finance-period-close-four-flows"));
     fireEvent.click(screen.getByTestId("finance-period-close-submit"));
-    await waitFor(() => expect(screen.queryByTestId("finance-period-close-error")?.textContent ?? "").toContain(NOT_FINAL));
+    await waitFor(() => expect(screen.queryByTestId("finance-period-close-error")?.textContent ?? "").toContain(NO_CONFIG));
+  });
+
+  it("填好综合体与月份后按业务类型列出四项、核对方法与已存结果，缺配置的类型列在上方", async () => {
+    const calls: Call[] = [];
+    stub(calls);
+    renderReal();
+    await settled();
+    fillForm();
+    await waitFor(() => expect(screen.queryByTestId("finance-four-flow-type-bar")).not.toBeNull());
+    expect(calls.filter((call) => call.url.includes(CHECKS)).map((call) => call.url.slice(call.url.indexOf("?")))).toEqual(["?project_id=proj_1&period_month=2026-07"]);
+    const bar = screen.getByTestId("finance-four-flow-type-bar").textContent ?? "";
+    expect(bar).toContain("酒吧（按日结汇总）");
+    for (const text of ["合同流", "核对合同与报价单", "资金流", "核对银行流水", "票据流", "核对发票", "货物流", "核对出入库单", "赵六（usr-fin-9）", "2026年8月1日 10:30"]) {
+      expect(bar).toContain(text);
+    }
+    expect((screen.getByTestId("finance-four-flow-result-bar-1") as HTMLSelectElement).value).toBe("passed");
+    expect((screen.getByTestId("finance-four-flow-result-bar-2") as HTMLSelectElement).value).toBe("");
+    expect(Array.from((screen.getByTestId("finance-four-flow-result-bar-2") as HTMLSelectElement).options).map((option) => option.text)).toEqual(["请选择", "核对通过", "差异未清"]);
+    expect(screen.getByTestId("finance-four-flow-type-stored_value_topup").textContent).toContain("通用卡储值充值（按充值流水）");
+    expect(screen.getByTestId("finance-four-flow-missing").textContent).toContain("供应链成本、手工录入");
+    expect(screen.getByTestId("finance-four-flow-low-value").textContent).toBe("已按低价值登记的对账差异按规定带账进入下期，不算差异未清，在说明里写明即可。");
+  });
+
+  it("保存一类只提交这一类里已选结果且改动过的项（带页面所见的名称与方法），保存后按返回的核对单显示核对人，没选结果的项说明还在", async () => {
+    const calls: Call[] = [];
+    const checked = { ...BAR_ITEMS[1], result: "difference", note: "差 200 元待银行回单", checked_by: "usr-fin-7", checked_by_name: "钱七", checked_at: "2026-08-02T01:00:00Z" };
+    stub(calls, 200, sheetOf(BAR_ITEMS), sheetOf([BAR_ITEMS[0], checked, BAR_ITEMS[2], BAR_ITEMS[3]]));
+    renderReal();
+    await settled();
+    fillForm();
+    await waitFor(() => expect(screen.queryByTestId("finance-four-flow-type-bar")).not.toBeNull());
+    expect((screen.getByTestId("finance-four-flow-save-bar") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByTestId("finance-four-flow-result-bar-2"), { target: { value: "difference" } });
+    fireEvent.change(screen.getByTestId("finance-four-flow-note-bar-2"), { target: { value: " 差 200 元待银行回单 " } });
+    fireEvent.change(screen.getByTestId("finance-four-flow-note-bar-3"), { target: { value: "等发票" } });
+    fireEvent.click(screen.getByTestId("finance-four-flow-save-bar"));
+    await waitFor(() => expect(screen.getByTestId("finance-four-flow-type-bar").textContent).toContain("钱七（usr-fin-7）"));
+    const post = calls.find((call) => call.method === "POST")!;
+    expect(post.url.endsWith(CHECKS)).toBe(true);
+    const { idempotency_key: key, ...sent } = JSON.parse(String(post.body));
+    expect(key).toBeTruthy();
+    expect(sent).toEqual({ project_id: "proj_1", period_month: "2026-07", type: "bar", results: [{ item_no: 2, name: "资金流", method: "核对银行流水", result: "difference", note: "差 200 元待银行回单" }] });
+    expect((screen.getByTestId("finance-four-flow-note-bar-3") as HTMLInputElement).value).toBe("等发票");
+    expect((screen.getByTestId("finance-four-flow-result-bar-2") as HTMLSelectElement).value).toBe("difference");
+    expect((screen.getByTestId("finance-four-flow-save-bar") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("已封账月份的核对单只读显示当时的核对项与结果", async () => {
+    stub([], 200, sheetOf(BAR_ITEMS.map((item) => ({ ...BAR_ITEMS[0], item_no: item.item_no, name: item.name, method: item.method, note: "低价值差异带入下期" })), true));
+    renderReal();
+    await settled();
+    fillForm();
+    await waitFor(() => expect(screen.queryByTestId("finance-four-flow-type-bar")).not.toBeNull());
+    const bar = screen.getByTestId("finance-four-flow-type-bar");
+    expect(bar.textContent).toContain("核对通过");
+    expect(bar.textContent).toContain("低价值差异带入下期");
+    expect(bar.querySelectorAll("select, input, button")).toHaveLength(0);
   });
 });

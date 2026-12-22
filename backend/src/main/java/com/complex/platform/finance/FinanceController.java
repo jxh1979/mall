@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
@@ -214,7 +214,7 @@ public class FinanceController implements com.complex.platform.security.ExportFi
 
     /**
      * 第十八批 Z 段第 188 条 188-R1（BSM:1803「封账由财务部门执行，条件是账目已算清楚、经确认无误、四流一致。」；第十八批裁决 41「财务中心按综合体＋月份
-     * 在平台办理」）：按综合体＋月份封账。
+     * 在平台办理」；BSM:1804）：按综合体＋月份封账，本期每类业务的四流核对项都已核对通过才放行。
      */
     @PostMapping("/period-closes")
     public ApiResponse<PeriodCloseRecord> closePeriod(
