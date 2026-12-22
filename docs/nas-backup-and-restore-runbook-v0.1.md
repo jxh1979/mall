@@ -126,7 +126,7 @@ npm run docs:nas-current-state-drift
 npm run verify:nas-current-state-drift
 ```
 
-截至最新漂移报告，当前 NAS live check 为 `failed`：`findmnt /mnt/complex-nas-backup` 未返回有效 CIFS 挂载，当前用户对 `/mnt/complex-nas-backup` 的写入测试失败，且当前用户不能读取 `/etc/complex/secrets/nas-smb.credentials`。因此不得把历史 `passed` evidence 作为当前生产闭环完成证明。
+当前挂载是否有效以上面两份报告为准，本文不另抄状态。报告为 `passed` 只说明当时挂载可用，不等于定时备份、告警和周期恢复演练的审批证据已经齐全。不得把历史 `passed` evidence 作为当前生产闭环完成证明。
 
 生产前仍需把挂载写入受控的开机自动挂载方案，补定时备份、容量告警、失败告警和周期性恢复演练计划；这些属于 `PRD-NAS-AUTOMOUNT-001`、`PRD-NAS-SCHEDULE-001`、`PRD-NAS-ALERT-001`、`PRD-NAS-DRILL-CADENCE-001` 和 `SEC-P0-OPS-RECOVERY-001` 的运维生产化工作，不再反向阻塞编码完成，但继续阻塞真实生产可恢复结论。
 

@@ -124,6 +124,27 @@ if (fs.existsSync(path.join(repoRoot, "tools/t3b-open-platform-signature-helper.
   }
 }
 
+if (webhookExample) {
+  // 签名串按后端 OpenPlatformCrypto.webhookCanonical 的七行核对。
+  const mockSigningKey = "mock-key-for-tests-only";
+  const run = spawnSync(
+    process.execPath,
+    ["tools/t3b-open-platform-signature-helper.mjs", "webhook", "--endpoint-key", "p0-default", "--provider", "mock-provider", "--event", "payment.paid",
+      "--idempotency-key", webhookExample.body?.idempotency_key ?? "", "--timestamp", webhookExample.headers?.["X-Open-Timestamp"] ?? "",
+      "--nonce", webhookExample.headers?.["X-Open-Nonce"] ?? "", "--payload-json", JSON.stringify(webhookExample.body)],
+    { cwd: repoRoot, env: { ...process.env, T3B_MOCK_SIGNING_KEY: mockSigningKey }, encoding: "utf8" }
+  );
+  if (run.status !== 0) {
+    failures.push(`signature helper webhook mode failed: ${run.stderr || run.stdout}`);
+  } else {
+    const output = JSON.parse(run.stdout);
+    const expected = webhookExample.signature_canonical_template.replace("{{sha256_stable_json_body}}", output.payloadHash);
+    if (output.canonical !== expected || expected.split("\n").map((line) => line.split("=")[0]).join() !== "endpoint_key,event,idempotency_key,nonce,payload_hash,provider,timestamp") {
+      failures.push("webhook canonical must be endpoint_key/event/idempotency_key/nonce/payload_hash/provider/timestamp in both helper and example");
+    }
+  }
+}
+
 const dashboard = readText("docs/project-progress-dashboard.md");
 if (!dashboard.includes("T3-B SDK/mock 套件")) failures.push("project dashboard must mention T3-B SDK/mock kit");
 const entry = readText("docs/00-current-effective-document-entry-v0.1.md");

@@ -1,4 +1,4 @@
-# P0 API Contract Pack V0.13
+# P0 API Contract Pack V0.14
 
 > **口径修订（2026-08-06 R10）：「人工放行」已废止**——ENUM「核销记录状态」条 明确「**系统不提供人工放行：核销要么成功、要么拒绝或失败，任何岗位、任何权限都不能以人工方式让一笔不满足规则的核销通过**」（DEC-CFG-2026-08-03-12 / DEC-R6-08）。本文原有的「人工放行」取值、端点、按钮、指标、权限点与复核类型**一律废止**，废止处就地标注「原含『人工放行』，已废止·见文首口径」；已实现的端点、权限点与状态取值待代码轮下线，期间不得新增调用、不得新写入。**注意**：合同或基础定义违规被卡住后「由更高级审核放行」的准入场景仍然存在，那是准入阻断的升级放行，与核销域无关，不得回读为「可以人工放行一笔核销」。
 
@@ -68,7 +68,7 @@
 | `X-Request-Id` | 建议 | 请求追踪 |
 | `X-Operator-Id` | 服务端识别 | 操作者，通常由 token 解析 |
 
-`X-Terminal-Type` 与 OpenAPI `x-terminal-allowed` 只能使用 `unified-standards-baseline-v0.1.md` D5 的 10 个终端码。门禁核销设备、人脸/年龄核验设备、监控探针和服务端调用不是终端类型，必须在 OpenAPI 中分别通过 `x-device-capability` 或 `x-invocation-channel` 表达；不得把 `gate-device`、`authorized-age-device`、`server-to-server` 等历史别名写入终端枚举。
+`X-Terminal-Type` 与 OpenAPI `x-terminal-allowed` 只能使用 `unified-standards-baseline-v0.1.md` D5 的 11 个终端码。门禁核销设备、人脸/年龄核验设备、监控探针和服务端调用不是终端类型，必须在 OpenAPI 中分别通过 `x-device-capability` 或 `x-invocation-channel` 表达；不得把 `gate-device`、`authorized-age-device`、`server-to-server` 等历史别名写入终端枚举。
 
 ### 4.1A 接口认证矩阵
 
@@ -171,24 +171,24 @@
 
 ## 6. 通用错误码
 
-| 错误码 | HTTP | 含义 |
+顶层 `code` 只有下表 10 个（OpenAPI `ErrorResponse.code`）。业务细码与其中某个同名时直接用它，否则按 HTTP 状态归入对应的一个。
+
+| 顶层码 | HTTP | 含义 |
 |---|---:|---|
-| `UNAUTHORIZED` | 401 | 未登录或 token 无效 |
+| `PARAM_INVALID` | 400、405、422 | 参数校验失败、请求方法不对 |
+| `UNAUTHORIZED` | 401 | 未登录或 token 无效；第三方签名、时间戳、随机数核验不通过 |
 | `FORBIDDEN` | 403 | 无权限或数据范围不允许 |
-| `VALIDATION_FAILED` | 400 | 参数校验失败 |
-| `IDEMPOTENCY_CONFLICT` | 409 | 幂等键冲突 |
-| `IDEMPOTENCY_KEY_USED` | 409 | 该提交编号已被使用，本次操作未执行 |
-| `BUSINESS_REJECTED` | 409 | 业务规则拒绝 |
 | `NOT_FOUND` | 404 | 对象不存在 |
-| `STATE_CONFLICT` | 409 | 状态不允许 |
+| `STATE_CONFLICT` | 409 | 状态或业务规则不允许 |
+| `IDEMPOTENCY_CONFLICT` | 409 | 幂等键冲突 |
+| `RISK_REVIEW_REQUIRED` | 随细码 | 进入风险复核（枚举已留，现行代码没有抛出点） |
 | `RATE_LIMITED` | 429 | 触发限流 |
-| `PROVIDER_UNAVAILABLE` | 503 | 第三方供应商不可用 |
-| `PROVIDER_SIGNATURE_INVALID` | 400 | 第三方签名无效 |
-| `PAYMENT_STATE_UNKNOWN` | 202 | 支付状态待确认 |
-| `RISK_REVIEW_REQUIRED` | 202 | 进入风险复核 |
+| `PROVIDER_UNAVAILABLE` | 502、503、504 | 第三方供应商不可用 |
 | `INTERNAL_ERROR` | 500 | 系统内部错误 |
 
-业务域可以扩展错误码，但必须继承统一响应格式，并在 OpenAPI 中列出。
+细粒度业务码只放 `detail_code`，不作顶层码返回。例如 `VALIDATION_FAILED`（400，顶层 `PARAM_INVALID`）、`IDEMPOTENCY_KEY_USED`（409，该提交编号已被使用，本次操作未执行，顶层 `STATE_CONFLICT`）。
+
+业务域可以扩展细码，但必须继承统一响应格式，并在 OpenAPI 中列出。
 
 ## 7. 鉴权、权限与数据范围
 
@@ -405,22 +405,24 @@ P0 将生产前置责任状态做成轻量系统台账/API，不做复杂运维�
 
 | Header | 必填 | 说明 |
 |---|---:|---|
-| `X-Provider-Code` | 是 | 供应商编码 |
-| `X-Provider-Event-Id` | 是 | 供应商事件唯一键 |
-| `X-Timestamp` | 是 | 请求时间 |
-| `X-Nonce` | 是 | 防重放随机串 |
-| `X-Signature` | 是 | 供应商签名 |
-| `X-Idempotency-Key` | 建议 | 幂等键 |
+| `X-Webhook-Signature` | 是 | 供应商签名，签名串与算法见 `open-platform-security-auth-development-design.md` §6.4 |
+| `X-Open-Timestamp` | 是 | 毫秒时间戳，参与签名 |
+| `X-Open-Nonce` | 是 | 防重放随机串，参与签名，同一 `endpoint_key` 下不可重复 |
+| `X-Idempotency-Key` | 二选一 | 幂等键；不带请求头时须在请求体填 `idempotency_key` |
+
+以上是开放平台回调 `POST /api/open/d/{endpoint_key}/webhooks/{provider}/{event}` 的请求头，供应商编码与事件类型取自路径。
+
+`POST /api/v1/integration/{type}/webhook` 与 `POST /api/v1/integration/robot/report` 用另一组请求头：`X-Provider`（供应商编码）、`X-Signature`、`X-Timestamp`（毫秒）、`X-Nonce`，均必填。幂等键前者放 `Idempotency-Key` 请求头或请求体 `idempotency_key`，后者只放请求体。签名串格式相同，`endpoint_key` 一行填 `{type}`（机器人上报填 `robot`），`event` 一行填 `integration.{type}.webhook`（机器人上报填 `integration.robot.report`）。
 
 ### 9.2 Webhook 处理结果
 
 | 状态 | 说明 |
 |---|---|
-| `accepted` | 已接收，异步处理 |
-| `processed` | 已处理 |
-| `duplicate` | 重复事件，已幂等忽略 |
-| `rejected` | 签名、状态或业务校验失败 |
-| `pending_review` | 进入人工复核 |
+| `accepted` | 已接收，该供应商没有字段映射 |
+| `mapped` | 已接收并完成字段映射 |
+| `map_failed` | 已接收，字段映射失败，原因随事件留存 |
+
+以上是事件状态 `event_status`，用 `GET /api/open/d/{endpoint_key}/events/{event_id}` 查询。同一幂等键重复回调不新建事件，回执返回首次的事件编号并带 `deduplicated=true`。签名、时间戳或随机数核验不通过返回 401，不生成事件。
 
 ### 9.3 轮询校验
 
@@ -551,3 +553,4 @@ P0 不要求在尚未进入编码的 operation 上一次性补满全部业务样
 | 2026-11-11 | V0.11 请求示例对齐 | §13.1「客人订台」「酒吧点单」两行按现行 OpenAPI 示例改写：`CustomerBarReservationRequest` 已删 `contact_phone`，`BarOrderRequest` 已删 `service_user_ids`、`payment_mode`（第十八批 AF 段第 198 条 198-R5，服务端不读，契约只删、后端 DTO 分量保留） |
 | 2026-11-24 | V0.12 响应包络对齐 | 5.1～5.3 成功、分页、错误响应示例改为实际统一包络：顶层 success、code（成功为 OK）、message、request_id、server_time、data，错误另带 detail_code；删去旧写法 trace_id、meta 与嵌套 error 对象（第 450 条 450-R2，依第 232 条「OpenAPI 与代码一致」先例） |
 | 2026-12-22 | V0.13 开放平台鉴权对齐 | §3.1、§4.1A、§8.12、§13.1 删去已不存在的 `POST /api/open/auth/token` 与 `OpenAuthTokenRequest`，改写为每次请求带 `X-Open-*` 四个签名头逐次签名（端点已于 2026-06-22 从代码删除；待开发清单第 796 条） |
+| 2026-12-22 | V0.14 错误码与回调契约对齐 | §4.1、§6、§9.1、§9.2：顶层错误码改为实际的 10 个，其余说明归入 `detail_code`；入站回调请求头与处理结果按现行代码改写；终端码改为 11 个（待开发清单第 489、787 条） |

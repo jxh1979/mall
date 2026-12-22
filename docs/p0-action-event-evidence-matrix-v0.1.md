@@ -22,7 +22,7 @@
 | `recorded_at` | 是 | 系统记录时间 |
 | `actor_type` | 是 | staff / customer / merchant / system / third_party |
 | `actor_id` | 是 | 操作人或系统主体 |
-| `terminal_type` | 是 | 采用统一 10 端枚举 |
+| `terminal_type` | 是 | 采用统一 11 端枚举 |
 | `terminal_id` | 否 | 设备、浏览器或第三方应用标识 |
 | `object_type` | 是 | ticket / entitlement / bill / stock / contract 等 |
 | `object_id` | 是 | 被操作对象 |
@@ -155,3 +155,4 @@
 | 2026-06-13 | V0.1 运维/质量事件补强 | 新增 API 契约、数据库迁移、160 发布、NAS 备份、恢复演练、生产前置状态、MDM、凭证轮换和 QA 执行事件 |
 | 2026-06-18 | D10 MDM 收口【待业务最终确认】 | `mdm.policy_checked` 复核规则由"未纳管设备不得生产使用"改为"依赖外部 MDM，本期以终端开关代偿，纳管后恢复硬禁用"；新增 §3.1 收口口径（终端开关+人工准入代偿、验收降级须签字责任人、MDM 白名单/预装清单/AMAPI 拦截留痕字段 P1），与 `android-device-terminal-development-design` 同一口径 |
 | 2026-06-18 | D10 MDM 收口定稿 | §3.1 及 `mdm.policy_checked` 行：验收降级签字责任人由【待业务最终确认】定稿为"IT 安全负责人（2026-06-18 业务确认）"；其余代偿口径（终端开关+人工准入代偿、白名单/预装清单/AMAPI 留痕字段 P1）不变，与 `android-device-terminal-development-design` 同一口径 |
+| 2026-12-22 | 同版 | terminal_type：终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`）（PGM「受控的十一类终端」；待开发清单第 787 条） |

@@ -132,7 +132,7 @@
 ## 7. 仍不能宣称生产就绪的原因
 
 - 15 production evidence submissions awaiting, including 13 P0
-- NAS current state is failed; SEC-P0-OPS-RECOVERY-001 cannot close
+- NAS current state is passed; SEC-P0-OPS-RECOVERY-001 cannot close
 - 12 production blocker register items remain open (6 readiness, 4 credential, 2 security findings)
 - 9 external evidence or supplier-backed requirements remain partial
 
@@ -141,4 +141,4 @@
 - 可进入开发联调：不可以。
 - 可进入业务验收：不可以。
 - 可宣称生产完全就绪：不可以。
-- 下一步重点：继续回填真实生产证据、恢复 NAS 当前挂载/演练证据，并保持 `npm run verify:ui-experience-acceptance`、`npm run verify:runtime-acceptance-evidence` 和 `npm run verify:delivery-gates` 绿色。
+- 下一步重点：继续回填真实生产证据、补齐 NAS 备份、告警与恢复演练证据，并保持 `npm run verify:ui-experience-acceptance`、`npm run verify:runtime-acceptance-evidence` 和 `npm run verify:delivery-gates` 绿色。

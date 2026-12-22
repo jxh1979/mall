@@ -24,7 +24,8 @@ command -v df >/dev/null 2>&1 || fail "df is required"
 [ -d "$MOUNT_PATH" ] || fail "mount path does not exist: $MOUNT_PATH"
 [ -d "$NAS_BACKUP_TARGET_DIR" ] || fail "NAS backup target does not exist: $NAS_BACKUP_TARGET_DIR"
 
-mount_info="$(findmnt -n "$MOUNT_PATH" -o TARGET,SOURCE,FSTYPE,OPTIONS || true)"
+# autofs 会在同一路径多出一行，只取 cifs；不输出挂载选项（含用户名），本脚本输出会进公开报告。
+mount_info="$(findmnt -t cifs -n "$MOUNT_PATH" -o TARGET,SOURCE,FSTYPE || true)"
 [ -n "$mount_info" ] || fail "mount path is not an active mount point: $MOUNT_PATH"
 mount_target="$(printf '%s
 ' "$mount_info" | awk '{print $1}')"

@@ -209,7 +209,7 @@ ${productionBlockers.length > 0 ? productionBlockers.map((item) => `- ${item}`).
 - 可进入开发联调：${state.go_no_go.can_enter_integration ? "可以" : "不可以"}。
 - 可进入业务验收：${state.go_no_go.can_enter_business_acceptance ? "可以" : "不可以"}。
 - 可宣称生产完全就绪：${state.go_no_go.can_claim_production_ready ? "可以" : "不可以"}。
-- 下一步重点：继续回填真实生产证据、恢复 NAS 当前挂载/演练证据，并保持 \`npm run verify:ui-experience-acceptance\`、\`npm run verify:runtime-acceptance-evidence\` 和 \`npm run verify:delivery-gates\` 绿色。
+- 下一步重点：继续回填真实生产证据、补齐 NAS 备份、告警与恢复演练证据，并保持 \`npm run verify:ui-experience-acceptance\`、\`npm run verify:runtime-acceptance-evidence\` 和 \`npm run verify:delivery-gates\` 绿色。
 `;
 }
 

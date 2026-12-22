@@ -178,8 +178,6 @@ flowchart LR
 | `X-Open-Timestamp` | 是 | 毫秒时间戳 |
 | `X-Open-Nonce` | 是 | 随机字符串，不可重复 |
 | `X-Open-Signature` | 是 | 请求签名 |
-| `X-Request-Id` | 是 | 第三方请求唯一 ID，用于幂等和追踪 |
-| `X-Trace-Id` | 否 | 链路追踪 ID，没有则平台生成 |
 | `Content-Type` | 是 | `application/json` |
 
 ### 6.2 签名字符串
@@ -199,8 +197,7 @@ timestamp=<X-Open-Timestamp>
 | 项 | 规则 |
 |---|---|
 | 时间窗口 | 请求时间戳与平台当前时间差不得超过 5 分钟 |
-| nonce | 同一开放应用同一 nonce 在 10 分钟内不可重复 |
-| request_id | 同一开放应用同一业务接口同一 request_id 必须幂等 |
+| nonce | 同一开放应用的 nonce 不可重复使用；开放平台回调按 `endpoint_key`、行业回调（`/api/v1/integration/{type}/webhook`、`/api/v1/integration/robot/report`）按 `{type}` 判重。用过的 nonce 不清理，没有过期后可再用的窗口 |
 
 ### 6.4 通用响应格式
 
@@ -234,19 +231,25 @@ timestamp=<X-Open-Timestamp>
 
 | 错误码 | HTTP | 说明 |
 |---|---:|---|
-| `AUTH_FAILED` | 401 | 鉴权失败 |
-| `APP_LOCKED` | 423 | 开放应用被锁定 |
-| `OPEN_TIMESTAMP_STALE` | 401 | 时间戳超窗 |
-| `OPEN_SIGNATURE_INVALID` | 401 | 签名错误 |
-| `OPEN_NONCE_REPLAYED` | 401 | nonce 重复 |
-| `REQUEST_REPLAYED` | 409 | request_id 重复且请求体不一致 |
-| `PERMISSION_DENIED` | 403 | 接口或数据权限不足 |
-| `MERCHANT_SCOPE_DENIED` | 403 | 商户/门店/项目不在授权范围 |
-| `IDEMPOTENT_REPLAY` | 200 | 幂等重复请求，返回历史结果 |
-| `VALIDATION_ERROR` | 400 | 参数错误 |
-| `BUSINESS_REJECTED` | 422 | 业务拒绝 |
-| `THIRD_PARTY_UNAVAILABLE` | 503 | 第三方服务不可用 |
-| `COMPENSATION_REQUIRED` | 202 | 已进入补偿队列 |
+| `OPEN_APP_DISABLED` | 401 | 开放应用已停用 |
+| `OPEN_TIMESTAMP_STALE` | 401 | 时间戳超窗（主动请求与回调相同） |
+| `OPEN_SIGNATURE_INVALID` | 401 | 主动请求签名错误 |
+| `OPEN_NONCE_REPLAYED` | 401 | 主动请求 nonce 重复 |
+| `OPEN_ENDPOINT_FORBIDDEN` | 403 | 该开放应用无权访问此接口 |
+| `OPEN_EVENT_NOT_FOUND` | 404 | 事件不存在 |
+| `OPEN_ENDPOINT_DISABLED` | 401 | 回调所用的开放接口已停用 |
+| `OPEN_WEBHOOK_REJECTED` | 401 | 回调的供应商与接口配置不符，或接口未启用回调 |
+| `OPEN_WEBHOOK_SIGNATURE_INVALID` | 401 | 回调签名错误 |
+| `OPEN_WEBHOOK_NONCE_REPLAYED` | 401 | 回调 nonce 重复 |
+| `OPEN_WEBHOOK_PAYLOAD_INVALID` | 400 | 回调内容无法解析 |
+| `OPEN_SECRET_UNAVAILABLE` | 401 | 平台侧密钥不可用，联系管理员 |
+| `INTEGRATION_WEBHOOK_SIGNATURE_INVALID` | 401 | 行业回调没有签名或签名错误 |
+| `INTEGRATION_WEBHOOK_TIMESTAMP_STALE` | 401 | 行业回调时间戳超窗 |
+| `INTEGRATION_WEBHOOK_NONCE_REPLAYED` | 401 | 行业回调 nonce 重复 |
+| `INTEGRATION_WEBHOOK_NOT_ENABLED` | 403 | 该类型没有配置签名密钥，回调未启用 |
+| `VALIDATION_FAILED` | 400 | 缺少必填字段，例如没有幂等键 |
+
+以上都是 `detail_code`；顶层 `code` 见 `p0-api-contract-pack-v0.1.md` §6。
 
 ## 7. Webhook 规范
 
@@ -270,15 +273,14 @@ POST /api/open/d/dyn_abc123/webhooks/video/evidence_ready
 
 ```json
 {
-  "eventId": "third-party-event-id",
-  "eventType": "catering.order_paid",
-  "occurredAt": "2026-06-05T10:00:00+08:00",
-  "merchantExternalId": "m_001",
-  "venueExternalId": "v_001",
-  "payload": {},
-  "signatureVersion": "v1"
+  "event_id": "third-party-event-id",
+  "idempotency_key": "third-party-event-id",
+  "occurred_at": "2026-06-05T10:00:00+08:00",
+  "payload": {}
 }
 ```
+
+字段名一律用下划线小写。平台读取 `event_id` 与 `idempotency_key`（请求头带了 `X-Idempotency-Key` 时以请求头为准，两处都没有返回 400），供应商与事件类型取自路径；其余字段按该供应商的字段映射读取，原文留存。
 
 ### 7.3 平台返回约定
 
@@ -367,18 +369,20 @@ POST /api/open/d/dyn_abc123/webhooks/video/evidence_ready
 
 > 修订说明（2026-06-07）：新增团购售票渠道（美团/大众点评/抖音）三类幂等键（渠道订单/渠道退款/票码核销），原矩阵只覆盖 catering/retail 未覆盖团购票务渠道（finding third-3/third-7）。
 
+开放平台回调按 `endpoint_key + provider + idempotency_key` 去重，`/api/v1/integration/{type}/webhook` 按 `{type} + idempotency_key` 去重；`idempotency_key` 由第三方给出。各类回调按下表组成幂等键，保证同一业务事件每次重发相同。
+
 | 类型 | 幂等键 |
 |---|---|
-| 通用 Webhook | `open_app_id + event_type + third_party_event_id` |
-| 团购渠道订单 | `open_app_id + channel + external_channel_order_id + order_status` |
-| 团购渠道退款 | `open_app_id + channel + external_channel_refund_id` |
-| 团购票码核销 | `open_app_id + channel + external_voucher_code + verification_seq` |
-| 餐饮订单 | `open_app_id + external_order_id + order_status` |
-| 餐饮退款 | `open_app_id + external_refund_id` |
-| 零售订单 | `open_app_id + external_order_id + order_status` |
-| 券核销 | `open_app_id + external_verification_id` |
-| 机器人任务事件 | `open_app_id + external_task_id + task_status + occurred_at` |
-| 视频证据 | `open_app_id + external_video_id + start_time + end_time` |
+| 通用 Webhook | `event_type + event_id` |
+| 团购渠道订单 | `channel + external_channel_order_id + order_status` |
+| 团购渠道退款 | `channel + external_channel_refund_id` |
+| 团购票码核销 | `channel + external_voucher_code + verification_seq` |
+| 餐饮订单 | `external_order_id + order_status` |
+| 餐饮退款 | `external_refund_id` |
+| 零售订单 | `external_order_id + order_status` |
+| 券核销 | `external_verification_id` |
+| 机器人任务事件 | `external_task_id + task_status + occurred_at` |
+| 视频证据 | `external_video_id + start_time + end_time` |
 | 企业微信会话 | `corp_id + msg_id` |
 | 设备事件 | `device_id + event_seq` |
 
@@ -387,8 +391,7 @@ POST /api/open/d/dyn_abc123/webhooks/video/evidence_ready
 | 情况 | 处理 |
 |---|---|
 | 首次请求 | 正常处理并保存响应摘要 |
-| 重复请求，payload一致 | 返回首次处理结果，不重复落业务数据 |
-| 重复请求，payload不一致 | 标记 `idempotency_conflict`，进入异常补偿 |
+| 重复请求 | 返回首次的事件编号与 `deduplicated=true`，不重复落业务数据；不比较两次的请求体 |
 | 处理失败但可重试 | 记录失败次数，进入重试队列 |
 | 处理失败且不可重试 | 进入人工补偿或异常工单 |
 
@@ -1451,3 +1454,4 @@ unique (device_id, event_seq)
 | 2026-06-20 文档goalP2 | 增 | §14.11b④ | 新增"mapPayload 映射失败边界 + 测试锚点(占位+待落地)"小节：明确失败时不丢数据/不伪造标准模型/进异常复核(F2)；规格化 A.解析失败(缺必填/格式不符 → 保留信封+parse_status=failed+不入对账)、B.签名失败/渠道未知/重复回流(幂等命中)各自处置、C.6 条待落地测试用例锚点(测试名+断言要点)；明确占位+待落地口径，不声称已完成，未改既有链路 | deliver-edge-cases 口径；审计称"webhook 仅落信封无 mapPayload，映射失败边界为待落地占位无测试锚点"，需补失败边界与测试锚点规格供后续编码补测试 |
 | 2026-11-24 | 改 | §6.4/§7.3 | 通用响应与 Webhook 回执改为实际统一包络（success、code OK、message、request_id、server_time、data；回执 data.event_id、data.deduplicated），删去 requestId、traceId、code ACCEPTED、eventId、dedupStatus 旧写法 | 第 450 条 450-R3，依第 232 条「OpenAPI 与代码一致」先例 |
 | 2026-12-22 | 改 | §2/§3.1/§6.1～§6.3/§6.5/§8.1/§8.2/§15.0/§18 | 「先换令牌再调用」改为现行逐次签名：请求头、签名串、失败码按现行代码写，删去已不存在的 `openAuthToken` 一行 | 端点已于 2026-06-22 从代码删除（提交 27ab6273a）；待开发清单第 796 条 |
+| 2026-12-22 | 改 | §6.1/§6.3/§6.5/§7.2/§9.1/§9.2 | 请求头、nonce 规则、错误码、回调请求体字段名与幂等规则按现行代码改写；删去后端不读的 `X-Request-Id`、`X-Trace-Id` 与不存在的错误码 | `IntegrationService`、`OpenPlatformController`、`OpenPlatformCrypto`；待开发清单第 489 条 |

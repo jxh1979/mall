@@ -28,7 +28,7 @@
 生产上线阻断：
 
 - 15 production evidence submissions awaiting, including 13 P0
-- NAS current state is failed; SEC-P0-OPS-RECOVERY-001 cannot close
+- NAS current state is passed; SEC-P0-OPS-RECOVERY-001 cannot close
 - 12 production blocker register items remain open (6 readiness, 4 credential, 2 security findings)
 - 9 external evidence or supplier-backed requirements remain partial
 
@@ -48,10 +48,10 @@
 
 | 项目 | 当前值 | 证据/说明 |
 | --- | --- | --- |
-| 当前 live mount 状态 | failed | docs/production-readiness-evidence/nas-current-state-drift-latest.json |
-| findmnt exit_code | 1 | //192.168.88.113/bn -> local mount /mnt/complex-nas-backup |
-| 读写删除检查 | skipped | expected CIFS NAS mount is not active; write/read/delete check intentionally skipped |
-| 可关闭 SEC-P0-OPS-RECOVERY-001 | 否 | current live mount check failed, and historical passed evidence cannot prove current automount or production recovery readiness |
+| 当前 live mount 状态 | passed | docs/production-readiness-evidence/nas-current-state-drift-latest.json |
+| findmnt exit_code | 0 | //192.168.88.113/bn -> local mount /mnt/complex-nas-backup |
+| 读写删除检查 | passed |  |
+| 可关闭 SEC-P0-OPS-RECOVERY-001 | 否 | current live mount is usable, but production manifest still needs IT owner, reviewer, approval, scheduled backup, alert and cadence evidence |
 
 ## 6. 当前状态总览
 

@@ -82,7 +82,7 @@ if (evidence) {
 
 let findmntOutput = "";
 try {
-  findmntOutput = execFileSync("findmnt", ["-no", "TARGET,SOURCE,FSTYPE,OPTIONS", expected.mountPath], { encoding: "utf8" }).trim();
+  findmntOutput = execFileSync("findmnt", ["-t", "cifs", "-no", "TARGET,SOURCE,FSTYPE,OPTIONS", expected.mountPath], { encoding: "utf8" }).trim();
 } catch (error) {
   failures.push(`findmnt ${expected.mountPath} failed: ${error.message}`);
 }

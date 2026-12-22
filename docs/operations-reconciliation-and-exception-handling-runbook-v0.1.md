@@ -108,7 +108,7 @@
 
 ## 5. 能力开关操作指引（查看 / 开启 / 灰度 / 回滚 / 权限 / 开启前置检查）
 
-能力开关矩阵以 `integration-capability-switches-v0.1.md` 为权威（默认除 160 本地 AI 与 NAS 备份外全部 off）。终端能力开关运行口径见 `v099-v124-...spec` §14（V111，D5 10 端权威码）。
+能力开关矩阵以 `integration-capability-switches-v0.1.md` 为权威（默认除 160 本地 AI 与 NAS 备份外全部 off）。终端能力开关运行口径见 `v099-v124-...spec` §14（V111，D5 11 端权威码）。
 
 ### 5.1 查看
 

@@ -22,7 +22,7 @@
 | open blocker | 12（readiness=6，credential=4，security=2） |
 | partial 外部/供应商需求 | 8 |
 | owner action 无 manifest 链接 | 0 |
-| NAS live status | failed |
+| NAS live status | passed |
 
 生产上线仍为 no-go，直到以下条件同时满足：40 份 manifest 均为 valid_submission、NAS 当前态通过、23 个 blocker 归零、8 条 partial 需求的真实外部证据完成回填。
 
@@ -30,7 +30,7 @@
 
 口径说明：`//192.168.88.113/bn` 是 NAS SMB 真实地址；`/mnt/complex-nas-backup` 只是 160 上用于访问该 SMB 共享的本地挂载点，不是 NAS 地址。
 
-当前 NAS 根因：NAS host and SMB port are reachable, mount.cifs exists, but the expected CIFS mount is inactive and the current user has no passwordless sudo; IT must execute the controlled mount handoff
+当前 NAS 根因：expected CIFS mount is active and preflight passed; production manifest still needs owner/reviewer evidence
 
 | 字段 | 值 |
 | --- | --- |
@@ -38,7 +38,6 @@
 | 160 本地挂载点（不是 NAS 地址） | `/mnt/complex-nas-backup` |
 | credential file | `/etc/complex/secrets/nas-smb.credentials` |
 | credential_ref | `cred://prod/nas/smb/complex-backup-rw` |
-| 当前用户免密 sudo | 否 |
 | SEC-P0-OPS-RECOVERY-001 可关闭 | 否 |
 
 IT/运维在 160 的受控维护窗口执行以下命令；Codex 不应在无审批、无 sudo、无 IT 责任人的情况下修改系统挂载：

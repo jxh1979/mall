@@ -266,7 +266,7 @@
 
 | 需求编号 | 原始口径摘要 | 承接文档 + 章节 | 覆盖状态 | 备注 |
 |---|---|---|---|---|
-| REQ-74 | **所有端都要有开关接口（10 端含移动管理端）** | 治理 HTML「终端开关」；operation-traceability PRD §5.2/§6.3；统一口径基准 D5 为下游编码映射 | 已覆盖 | 10 端业务全集以治理 HTML 为最终解释权；D5 和 `terminal_type` 仅承接编码映射。商户侧 Web 门户与商户侧 App 是两个独立终端，不得合并计数。 |
+| REQ-74 | **所有端都要有开关接口（11 端含移动管理端与独立经销商 Web 门户）** | 治理 HTML「终端开关」；operation-traceability PRD §5.2/§6.3；统一口径基准 D5 为下游编码映射 | 已覆盖 | 11 端业务全集以治理 HTML 为最终解释权；D5 和 `terminal_type` 仅承接编码映射。商户侧 Web 门户与商户侧 App 是两个独立终端，不得合并计数。 |
 | REQ-75 | 关闭后菜单不可见/不可用，**接口拒绝业务动作并留痕** | operation-traceability PRD **§5.4**；迁移 `V068__action_gate_switches_admission_policies.sql` + `ActionGateAspect`/`TerminalSwitchGuard` | 已覆盖（V068 已落地） | R7 上修（2026-06-19，核验迁移/代码）：后端拒绝铁律已落（V068）——`ActionGateAspect`(@Order(10)) 在带 `@GuardedAction(capability)` 的业务方法前由 `TerminalSwitchGuard` 校验开关，关闭/读取失败发 `terminal.access_rejected`(reason=disabled 或 switch_fetch_failed) 并拒绝，finance/bar/ticketing/amusement/inventory 共 **94 处 @GuardedAction 全景埋点**，不再可绕过。`terminal.access_rejected` 为 audit_events 行数据（非 schema 列，claims.json pseudo-column 保持 absent，框架 present 见 terminal_capability_switches.scope_type）。<!-- R5 旧描述（已被 V068 取代）：原称无开关校验、可绕过、场景错位。 --> |
 | REQ-75b | 开关拉取失败兜底 | operation-traceability PRD **§5.6 fail-closed（2026-06-07 新增）** | 已覆盖 | switch-5 已补 |
 | REQ-76 | 终端开关用于酒吧/乐园未来 SaaS 化 | operation-traceability PRD §5.1/§9 | 已覆盖 | — |
@@ -329,3 +329,4 @@
 | 2026-11-19 第十八批 BB 段文档同步 | 改 | REQ-56 | 「仍开放」句去掉已落地的 Root 检测，补现状：私人手机登录时本机检测破解、篡改与异常环境，异常即经本人上报入口 `reportMyStaffDeviceIntegrity` 上报，后端吊销本人凭证、通知并留痕，复核走换绑审批；不改覆盖结论 | PGM:586；待开发清单第 266 条 |
 | 2026-11-20 第十八批 BD 段文档同步 | 改 | REQ-32 | 存酒侧补现状：高价值作废经主管复核驳回后存酒回到作废前状态（V683 `void_prior_status`）；不改覆盖结论 | 第十八批裁决 14、58；待开发清单第 361 条 |
 | 2026-11-24 第十八批 CB 段文档同步 | 改 | REQ-12 | 补更正：积分累计率表 `points_accrual_rate_configs` 业务不读，已从结算配置中心撤下（表留库、无读写），商户消费积分按业态积分规则计算；不改覆盖结论 | BSM:822；待开发清单第 397 条 |
+| 2026-12-22 | 改 | REQ-74 | 终端由 10 端改为 11 端 | PGM「受控的十一类终端」；待开发清单第 787 条 |

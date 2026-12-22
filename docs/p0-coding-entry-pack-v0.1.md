@@ -142,7 +142,7 @@
 | `npm run verify:p0-env` | 只执行后端和 Android 环境前置校验；适合 IT/运维先判断机器是否具备 BE-000 和 Android APK 实跑条件 |
 | `npm run verify:p0` | 先执行 160 编码保护闸口，确认当前主机和仓库为 `192.168.88.160` / `/home/james/complex-management`，再执行 OpenAPI 契约、示例、operation 矩阵、追溯附录、客户端接口迁移、客户端 OpenAPI 覆盖、客户端请求字段、BE-000、Web、Android 环境和 Android 构建/APK 验证 |
 
-开放平台和 Webhook 接口不伪装成终端；它们必须声明 `x-invocation-channel`。员工、客人、设备和页面类接口必须声明 `x-terminal-allowed`，且只能使用统一口径中的 10 个终端码。
+开放平台和 Webhook 接口不伪装成终端；它们必须声明 `x-invocation-channel`。员工、客人、设备和页面类接口必须声明 `x-terminal-allowed`，且只能使用统一口径中的 11 个终端码。
 
 ## 10. 变更日志
 
@@ -167,3 +167,4 @@
 | 2026-06-13 | V0.1 Android smoke 账号闸口 | `complex-verify-p0.sh` 读取 160 环境文件并要求 `P0_ADMIN_USERNAME`、`P0_ADMIN_PASSWORD`；缺专用种子测试账号时完整 P0 正确阻断，不得用生产管理员密码或跳过 smoke 标记通过 |
 | 2026-06-13 | V0.1 完整 P0 smoke 通过 | 160 完整 `complex-verify-p0.sh` 已通过；新增 smoke 切片边界，明确其只保活自动化验收，不替代生产级业务实现 |
 | 2026-06-15 | V0.1 160 编码保护基线 | 新增 `coding-host-protection-baseline-v0.1.md`、`verify:coding-host-protection` 和实施证据，完整 `verify:p0` 默认必须在 160 仓库执行；本机只负责进度检查、任务拆解和质量检查 |
+| 2026-12-22 | 同版 | 终端声明：终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`）（PGM「受控的十一类终端」；待开发清单第 787 条） |
