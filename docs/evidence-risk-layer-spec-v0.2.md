@@ -8,7 +8,7 @@
 > - **通用异常处理人链路未承接（HTML 关键链）**：`risk_alerts`/`risk_alert_actions` 状态机（发现→第一处理→转派→升级→关闭）**从未建表**；唯一真实状态机是游乐域 `amusement_incidents`(V024)，仅 reported_by/closed_by，**无 first_handler/转派/升级动作 API**。全平台异常责任链=仅设计稿。
 > - **三层过程留痕建表未接线**：V059 三层模型表已建，但 `TraceabilityService` **无 Controller/REST 端点**，`recordProcessInstance`/`recordStep` 全仓零调用，唯一业务调用点是 `BarOrderService`(仅 recordResponsibility)。酒水全链/核销/卡座过程自动留痕未串联。
 > - **企微违规检测空壳**：仅 V015 mock 种子 + 只读 listLedger，`analytics_risk_rules` 无任何企微违规规则码，AI 质检不主动采集会话。
-> - **待业务确认**：通用异常责任链（非仅游乐）是否本期；过程留痕串联范围与查询/管理入口由谁承接。
+> - **补记（2026-12-22）**：通用异常责任链已由 V103 落地（`risk_alerts`、`risk_alert_actions` 两表，上报、认领、转派、升级、关闭、忽略六个动作接口，见 §8），过程留痕已由物品交接链路写入。上面各条是 2026-06-18 的核验结果，不代表现状。
 > - **候选验收口径**：任意异常可查"发现→第一处理→转派→升级→关闭"全责任链；关键动作自动写过程留痕。
 
 ## 1. 文档定位
@@ -604,7 +604,7 @@ flowchart TD
 > - `risk_alert_actions` 在 backend 全仓 **零命中**（无建表、无任何引用）。
 > - `exception.first_handled` 在 backend 全仓 **零命中**；`exception.reported` / `exception.escalated` / `exception.resolved` / `exception.dismissed` 同为 **零命中**（Java 事件零发布）。
 > - 现仅有三张**域内孤岛表**：`analytics_risk_alerts`(V017)、`inventory_risk_alerts`(V027)、`amusement_incidents`(V024，安全字段 V049)。唯一真实状态机是游乐域 `amusement_incidents`，仅 reported_by/closed_by，无 first_handler/转派/升级动作 API。
-> - 结论：通用跨域异常责任链（发现→第一处理→转派→升级→关闭）字段/事件字典在 §4 已齐备，但**无统一落库承载**，三张孤岛表各自为政，"异常关闭必须有结论"无统一承载。**此为 P0 异常责任链缺口。**
+> - 结论：通用跨域异常责任链（发现→第一处理→转派→升级→关闭）字段/事件字典在 §4 已齐备，但**无统一落库承载**，三张孤岛表各自为政，"异常关闭必须有结论"无统一承载。**此为 P0 异常责任链缺口。**（2026-12-22 补记：已由 V103 补齐。）
 
 ### 8.1 业务问题
 
@@ -614,7 +614,7 @@ flowchart TD
 2. **责任链动作缺失**：现有表仅记录最终责任人快照（如 reported_by/closed_by），**无逐步动作流水**，无法回答"谁转派给谁""谁升级到谁""每步原因/证据是什么"。
 3. **关闭结论无统一硬约束**：业务/治理 HTML 明确要求"异常关闭时必须有处理结论"，但三张孤岛表无统一的 resolution_conclusion 必填约束（仅 §8 字段验收口头要求"风险关闭必须有处理结论"，无 DB 级落地）。
 
-### 8.2 表设计建议（DDL 草案，待业务确认后落地）
+### 8.2 表设计（已由 V103 落地，字段以迁移为准）
 
 #### 8.2.1 `risk_alerts`（统一异常主表）
 
@@ -665,17 +665,17 @@ flowchart TD
 
 > **明确取舍**：若本期要闭环 HTML「转派/升级/关闭结论」全链，必须选 **方案 A**（视图方案无法承载 `risk_alert_actions` 与 resolved 硬约束）；若本期仅要"看全平台异常列表"可临时用方案 B 过渡，但 P0 责任链缺口未真正闭环。**建议 A，B 仅作过渡。**
 
-### 8.4 事件（标注"待发布"，对齐 §4 事件字典与 p0-action-event-evidence-matrix）
+### 8.4 事件（已发布，对齐 §4 事件字典与 p0-action-event-evidence-matrix）
 
 | 事件名 | 触发动作 | 状态迁移 | 当前状态 |
 |---|---|---|---|
-| `exception.reported` | 发现并建单（report） | → open | **待发布**（backend 零命中） |
-| `exception.first_handled` | 第一处理人接单（claim） | open → handling | **待发布**（backend 零命中） |
-| `exception.escalated` | 升级（escalate） | handling → escalated | **待发布**（backend 零命中） |
-| `exception.resolved` | 关闭并写结论（resolve） | handling/escalated → resolved | **待发布**（backend 零命中） |
-| `exception.dismissed` | 忽略/驳回（dismiss） | → dismissed | **待发布**（backend 零命中） |
+| `exception.reported` | 发现并建单（report） | → open | 已发布 |
+| `exception.first_handled` | 第一处理人接单（claim） | open → handling | 已发布，代码事件码为 `exception.claimed` |
+| `exception.escalated` | 升级（escalate） | handling → escalated | 已发布 |
+| `exception.resolved` | 关闭并写结论（resolve） | handling/escalated → resolved | 已发布 |
+| `exception.dismissed` | 忽略/驳回（dismiss） | → dismissed | 已发布 |
 
-> 转派（transfer）不改变 status（仍 handling），仅换 first_handler_id 并写一条 `risk_alert_actions(action_type=transfer)`，是否需独立事件 `exception.transferred` 待业务确认。
+> 转派（transfer）不改变 status（仍 handling），仅换 first_handler_id 并写一条 `risk_alert_actions(action_type=transfer)`，并发布独立事件 `exception.transferred`。
 
 ### 8.5 权限点
 
