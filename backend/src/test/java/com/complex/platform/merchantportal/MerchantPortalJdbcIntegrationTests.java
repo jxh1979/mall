@@ -1,5 +1,5 @@
 package com.complex.platform.merchantportal;
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -295,6 +295,18 @@ class MerchantPortalJdbcIntegrationTests {
         assertThat(billed.path("entries").size()).isEqualTo(2);
         assertThat(billed.at("/bill/total_amount_cent").asLong()).isEqualTo(15000);
         assertThat(billed.at("/contract_plans/0/billed").asBoolean()).isTrue();
+    }
+
+    /** 第 839 条配套：赠饮撤销冲回的应收，出账日排定之前不进综合账单，也不列明细。 */
+    @Test
+    void drinkReversalStaysOffTheStatementUntilItIsScheduled() throws Exception {
+        String m = merchant("shop_drink_" + sfx, "赠饮冲回店");
+        String reversal = item("drink_" + sfx, m, m, "pass_drink_settlement", 700, 0, null, "2026-09", null);
+        var shop = new StaffRequestFixture(jdbc).staff("usr_drink_" + sfx, "staff", null, m, "merchant.billing.view");
+        assertThat(feeStatement(shop, "2026-09").path("entries").size()).isZero();
+        jdbc.update("UPDATE ar_ap_items SET due_date=DATE '2026-10-25' WHERE id=?", reversal);
+        schedule(reversal, m, "2026-09-01", "now()");
+        assertThat(feeStatement(shop, "2026-09").at("/bill/total_amount_cent").asLong()).isEqualTo(700);
     }
 
     private JsonNode feeStatement(RequestPostProcessor shop, String month) throws Exception {

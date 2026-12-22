@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MerchantAppStore } from "./client/adminClient";
@@ -6,7 +6,7 @@ import type { MerchantAppStore } from "./client/adminClient";
 // 第 92 条（BSM:1597「商户专区首页保留未读账单提醒，该提醒不因异议期届满而消失。」）：商户形态账号落地页 ADM-OV-001 顶部的未读账单提醒，
 // 在页面门禁之外；从提醒点「查看」进对应页（我的账单带该月）。平台账号、商户的其他页、商户专区模块被终端开关关闭时不出也不发请求。
 vi.mock("./pages/OverviewPage", () => ({ OverviewPage: () => <section data-testid="overview-stub">总控</section> }));
-vi.mock("./pages/MerchantZoneSettlementsPage", () => ({ MerchantZoneSettlementsPage: () => <section data-testid="settlements-stub">我的对账</section> }));
+vi.mock("./pages/MerchantZoneSettlementsPage", () => ({ MerchantZoneSettlementsPage: ({ focusObjectId }: { focusObjectId?: string }) => <section data-testid="settlements-stub">{focusObjectId}</section> }));
 
 afterEach(() => { vi.unstubAllGlobals(); window.localStorage.clear(); window.history.replaceState({}, "", "/"); });
 
@@ -15,6 +15,7 @@ const PLATFORM_USER = { id: "pu-1", username: "平台甲", accountType: "staff",
 const UNREAD = {
   bill_months: [{ month: "2026-08", unread_count: 2 }],
   ticket_settlement_unread_count: 1,
+  ticket_settlement_unread_month: "2026-07",
   dividend_statements: [{ id: "ds-1", period_label: "2026-07", kind: "monthly" }],
 };
 const UNREAD_PATH = "/api/v1/merchant-portal/unread-bills";
@@ -88,12 +89,13 @@ describe("AdminApp 商户专区首页未读账单提醒", () => {
     expect(screen.queryByTestId("merchant-unread-bills")).toBeNull();
   });
 
-  it("点门票分账一行「查看」进我的对账", async () => {
+  it("点门票分账一行「查看」进我的对账并带上还有未读的账期", async () => {
     stubServer();
     await mountApp(MERCHANT_USER, "/admin");
     await waitFor(() => expect(screen.queryByTestId("merchant-unread-bills")?.textContent ?? "").toContain("门票分账 1 笔未读"));
     fireEvent.click(rowWith("门票分账").querySelector("button")!);
     await waitFor(() => expect(window.location.pathname).toBe("/admin/merchant-zone/settlements"));
+    await waitFor(() => expect(screen.queryByTestId("settlements-stub")?.textContent).toBe("2026-07"));
   });
 
   it("没有驾驶舱权限（页面门禁拒绝）时提醒照样显示", async () => {

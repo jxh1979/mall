@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.FinanceService;
@@ -14,9 +14,6 @@ import org.springframework.stereotype.Service;
 class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
 
     private final FinanceService financeService;
-    @org.springframework.beans.factory.annotation.Autowired
-    @org.springframework.context.annotation.Lazy
-    private com.complex.platform.settlement.InternalPayDayService payDays;
     // TK-20-R2：退款按收款相反顺序逐笔原路退回——储值收款部分回原卡（StoredValueService.refundConsumption），其余渠道仍挂应付。
     private final BarRepository barRepository;
     private final com.complex.platform.customer.CustomerRepository customerRepository;
@@ -295,17 +292,15 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
         return postGift(verificationId, merchantId, internalPriceCent, true);
     }
 
+    /** 第 839 条：核销时不定到期日，出账日由每日出账（MerchantFeePostings）排，次年日历没录不挡核销。 */
     private String postGift(String verificationId, String merchantId, long internalPriceCent, boolean reverse) {
-        var now = java.time.Instant.now();
         String project = businessDays.projectOfMerchant(merchantId);
-        var month = YearMonth.from(businessDays.merchantBusinessDate(project, merchantId, now));
-        var schedule = payDays.schedule("pass_drink_settlement", project, month.atDay(1), now, merchantId);
+        var month = YearMonth.from(businessDays.merchantBusinessDate(project, merchantId, java.time.Instant.now()));
         ArApItemRecord item = financeService.createArApItem(new ArApItemRequest(
                 (reverse ? "bar-gift-settle-reverse-" : "bar-gift-settle-") + verificationId,
                 (reverse ? "reverse platform-to-bar pass drink settlement: verification " : "platform-to-bar pass drink settlement: verification ") + verificationId,
                 List.of(), reverse ? "receivable" : "payable", merchantId, "pass_drink_settlement",
-                verificationId, internalPriceCent, schedule.dueDate(), month.toString()));
-        payDays.record(item, schedule, project);
+                verificationId, internalPriceCent, null, month.toString()));
         return item.id();
     }
 

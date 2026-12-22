@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -154,7 +154,7 @@ class InternalPayableExecutionJdbcIntegrationTests {
         assertThat(state.failureReason()).isEqualTo("收款账户被冻结");
         assertThat(state.expectedRepayDate()).isEqualTo(nextPayDay);
         actAsMerchant(payeeClerk, payee);
-        assertThat(execution.merchantTicketSettlements()).singleElement()
+        assertThat(execution.merchantTicketSettlements(null)).singleElement()
                 .satisfies(v -> assertThat(v.executionStatus()).isEqualTo("failed_pending"));
         actAsFinance();
         execution.initiate(item, new InternalPayableExecutionService.InitiateRequest(key(), "BANK-2", null));
@@ -174,7 +174,7 @@ class InternalPayableExecutionJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_send_log WHERE request_id LIKE ?", Integer.class, "%" + item + "%"))
                 .isZero();
         actAsMerchant(payeeClerk, payee);
-        assertThat(execution.merchantTicketSettlements()).singleElement().satisfies(v -> {
+        assertThat(execution.merchantTicketSettlements(null)).singleElement().satisfies(v -> {
             assertThat(v.executionStatus()).isEqualTo("pending");
             assertThat(v.dueDate()).isEqualTo(expected);
         });
@@ -275,7 +275,7 @@ class InternalPayableExecutionJdbcIntegrationTests {
         jdbc.update("UPDATE ar_ap_items SET project_id=NULL WHERE id=?", item); // 平台单形态：台账行无项目归属
 
         actAsMerchant(payeeHead, payee);
-        assertThat(execution.merchantTicketSettlements()).singleElement()
+        assertThat(execution.merchantTicketSettlements(null)).singleElement()
                 .satisfies(v -> assertThat(v.executionStatus()).isEqualTo("failed_pending"));
         Throwable error = catchThrowable(() -> execution.approveAccountChange(item,
                 new InternalPayableExecutionService.AccountChangeRequest(key(), "新账户 6222****0002", "原账户错误")));
@@ -314,7 +314,7 @@ class InternalPayableExecutionJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM internal_payable_payment_attempts WHERE ar_ap_item_id=?", Integer.class, item)).isZero();
         assertThat(execution.execution(item).executionStatus()).isEqualTo("reversed");
         actAsMerchant(payeeClerk, payee);
-        assertThat(execution.merchantTicketSettlements()).singleElement()
+        assertThat(execution.merchantTicketSettlements(null)).singleElement()
                 .satisfies(v -> assertThat(v.executionStatus()).isEqualTo("reversed"));
     }
 

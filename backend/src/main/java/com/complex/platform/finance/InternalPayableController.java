@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** FS-021-R5：普通内部结算应付的执行状态（财务端）与收款方视图（商户专区「门票分账」、更换收款账户审批）。 */
@@ -56,9 +57,18 @@ public class InternalPayableController {
         return ApiResponse.ok(service.fundsInsufficient(id, request));
     }
 
+    @PostMapping("/api/v1/finance/internal-payables/{ar_ap_item_id}/account-change")
+    public ApiResponse<Map<String, Object>> approveCompanyAccountChange(@PathVariable("ar_ap_item_id") String id,
+            @RequestBody InternalPayableExecutionService.AccountChangeRequest request) {
+        requireIdempotencyKey(request == null ? null : request.idempotencyKey());
+        return ApiResponse.ok(service.approveCompanyAccountChange(id, request));
+    }
+
+    /** 第 843 条：month（年-月）缺省取最近一期。 */
     @GetMapping("/api/v1/merchant-portal/ticket-settlements")
-    public ApiResponse<List<InternalPayableExecutionService.Execution>> listMyTicketSettlements() {
-        return ApiResponse.ok(service.merchantTicketSettlements());
+    public ApiResponse<List<InternalPayableExecutionService.Execution>> listMyTicketSettlements(
+            @RequestParam(name = "month", required = false) String month) {
+        return ApiResponse.ok(service.merchantTicketSettlements(month));
     }
 
     @PostMapping("/api/v1/merchant-portal/ticket-settlements/{ar_ap_item_id}/account-change")

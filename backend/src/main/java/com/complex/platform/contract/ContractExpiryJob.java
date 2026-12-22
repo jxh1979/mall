@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.LocalZone;
 import java.time.Clock;
@@ -43,9 +43,9 @@ public class ContractExpiryJob {
         this.scheduledEnabled = scheduledEnabled;
     }
 
-    /** @Scheduled 薄包装：默认关闭，仅在 contract.expiry.scheduled.enabled=true 时执行。 */
+    /** 默认关闭，仅在 contract.expiry.scheduled.enabled=true 时执行。08:00 在酒吧 07:00 闭店之后、09:00 出账短信之前。 */
     @ConditionalOnProperty(name = "contract.expiry.scheduled.enabled", havingValue = "true")
-    @Scheduled(fixedDelayString = "${contract.expiry.scheduled.fixed-delay-ms:86400000}")
+    @Scheduled(cron = "${contract.expiry.scheduled.cron:0 0 8 * * *}", zone = "Asia/Shanghai")
     public void scheduledExpireContracts() {
         if (!scheduledEnabled) {
             return;

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.75
+// 文件版本：V0.76
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Hashing;
@@ -331,6 +331,10 @@ public class FinanceService implements TerminationSettlementPort {
     @org.springframework.context.annotation.Lazy
     FinanceFourFlowCheckService fourFlowChecks;
 
+    // 第 828 条：查看台账的人所属公司，与换账户审批认收款公司同一取法。
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.complex.platform.settlement.InternalPriceScope payeeCompanies;
+
     /** 往来来源类型中文名（未知值原样）。 */
     public static String sourceTypeLabel(String sourceType) {
         return arApLabel(AR_AP_SOURCE_TYPE_LABELS, sourceType);
@@ -445,9 +449,10 @@ public class FinanceService implements TerminationSettlementPort {
                     var actor = authorizationService.currentActor();
                     var reach = authorizationService.projectReach(actor, "finance.ar_ap.view");
                     String merchant = reach.platformAdmin() ? null : trimToNull(actor.merchantId());
-                    return repository.listArApItemsForProjects(merchant,
-                            readProjects(reach, merchant), keyword, page, size, payrollVisibleItems(FinancePayrollService.VIEW),
-                            trimToNull(lockedDayCloseId));
+                    Set<String> projects = readProjects(reach, merchant);
+                    return repository.listArApItemsForProjects(merchant, projects,
+                            projects == null ? null : payeeCompanies.companyOfUser(actor.id()),
+                            keyword, page, size, payrollVisibleItems(FinancePayrollService.VIEW), trimToNull(lockedDayCloseId));
                 }
         );
     }
@@ -483,7 +488,7 @@ public class FinanceService implements TerminationSettlementPort {
         List<ArApItemRecord> items = new java.util.ArrayList<>();
         for (int page=1;;page++) {
             var result = repository.listArApItemsForProjects(merchant,
-                    projects, null, page, 200, payrollVisibleItems(payrollPermission), null);
+                    projects, null, null, page, 200, payrollVisibleItems(payrollPermission), null);
             items.addAll(result.items());
             if (result.items().isEmpty() || items.size() >= result.total()) break;
         }
@@ -661,7 +666,8 @@ public class FinanceService implements TerminationSettlementPort {
                         targets.add(new PaymentConfirmationService.Target(type, "ar_ap_item", item.id(), item.unpaidAmountCent(), item.projectId(),
                                 item.merchantId(), item.counterpartyId(), type.startsWith("dividend_") ? item.counterpartyId() : null,
                                 item.itemNo() + "（" + (item.displayLabel() != null ? item.displayLabel() : sourceTypeLabel(item.sourceType())) + "）"
-                                        + java.math.BigDecimal.valueOf(item.unpaidAmountCent(), 2).toPlainString() + " 元，到期 " + item.dueDate(),
+                                        + java.math.BigDecimal.valueOf(item.unpaidAmountCent(), 2).toPlainString() + " 元，"
+                                        + (item.dueDate() == null ? "到期日未定" : "到期 " + item.dueDate()),
                                 "receivable".equals(item.direction())));
                     }
                     return paymentConfirmations.request(targets, actual.idempotencyKey(), actual.reason(), actual.finalApproverId(),
@@ -2103,7 +2109,9 @@ public class FinanceService implements TerminationSettlementPort {
         String direction = requireEnum(actual.direction(), DIRECTIONS, "direction");
         String sourceType = optionalEnum(actual.sourceType(), SOURCE_TYPES, "source_type");
         long amountCent = requirePositive(actual.amountCent(), "amount_cent");
-        LocalDate dueDate = requireDate(actual.dueDate(), "due_date");
+        // 第 839 条：按月结的赠饮往来不预设到期日，由 MerchantFeePostings 补定。
+        LocalDate dueDate = "pass_drink_settlement".equals(sourceType) && actual.accountingPeriod() != null
+                ? actual.dueDate() : requireDate(actual.dueDate(), "due_date");
         // F-OPS-09：用本条目将落账的 merchant scope 判锁，与下方 ArApItemRecord.merchantId 同口径——
         // 商户 scope 仅受本商户封账约束，平台口径受任一封账约束。
         // 225-R1：调用方显式给了落账商户的（平台侧财务 BP 处置酒吧账单异常），按它落账、判锁，不取过账人的商户范围。
@@ -2118,7 +2126,7 @@ public class FinanceService implements TerminationSettlementPort {
                 ? Optional.ofNullable(overrideProjectId)
                 : authorizationService.currentProjectScopeQuietly();
         // R5 T7 硬拦截：禁止向已锁定经营日新增/回填台账，必须走补录审批。
-        if (repository.lockedDailyCloseExistsForDate(dueDate, scope.orElse(null), projectScope.orElse(null))) {
+        if (dueDate != null && repository.lockedDailyCloseExistsForDate(dueDate, scope.orElse(null), projectScope.orElse(null))) {
             throw ApiException.conflict("DAY_CLOSE_LOCKED",
                     "营业日 " + dueDate + " 已锁定，请走补录调整流程");
         }
@@ -4249,7 +4257,8 @@ public class FinanceService implements TerminationSettlementPort {
         } else if (accrual) {
             if (accountingPeriod == null) accountingPeriod = java.time.YearMonth.from(now.atZone(com.complex.platform.common.LocalZone.ID)).toString();
             dueDate = null;
-        } else if (dueDate == null) {
+        } else if (dueDate == null && !("partner_voucher".equals(sourceType) && accountingPeriod != null)) {
+            // 第 839 条：按月结的内部价券同样由 MerchantFeePostings 补定到期日。
             dueDate = today;
         }
         // F-OPS-09：派生台账按本条目归属 merchantId 判锁（与下方 ArApItemRecord.merchantId 同口径）；
@@ -4453,7 +4462,11 @@ public class FinanceService implements TerminationSettlementPort {
         if (merchantAccount && !actor.merchantId().equals(item.merchantId()))
             throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN","无权操作其他商户的数据");
         // 第十八批 E 段 20-R3：商户账号查看（finance.ar_ap.view：收付款记录、内部应付执行状态）只按商户；各写码照旧只到本人项目
-        if (!(merchantAccount && "finance.ar_ap.view".equals(permission)) && !reach.covers(item.projectId()))
+        if (!(merchantAccount && "finance.ar_ap.view".equals(permission)) && !reach.covers(item.projectId())
+                // 第 828 条：平台月结单挂给公司的应付，台账行没有项目；收款公司的人按付款时点固化的项目查看，写码不放开
+                && !(item.projectId() == null && "finance.ar_ap.view".equals(permission) && "payable".equals(item.direction())
+                    && item.counterpartyId().equals(payeeCompanies.companyOfUser(actor.id()))
+                    && repository.findInternalPayableProject(item.id()).filter(reach::covers).isPresent()))
             throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN","无权操作其他项目或缺少项目归属的财务数据");
     }
 

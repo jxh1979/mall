@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.37
+// 文件版本：V0.38
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -166,12 +166,12 @@ class JdbcFinanceRepository implements FinanceRepository {
     @Override
     public com.complex.platform.common.api.PageResponse<ArApItemRecord> listArApItemsForProjects(
             String merchantId, java.util.Set<String> projectIds, String keyword, int page, int size) {
-        return listArApItemsForProjects(merchantId,projectIds,keyword,page,size,null,null);
+        return listArApItemsForProjects(merchantId,projectIds,null,keyword,page,size,null,null);
     }
 
     @Override
     public com.complex.platform.common.api.PageResponse<ArApItemRecord> listArApItemsForProjects(
-            String merchantId, java.util.Set<String> projectIds, String keyword, int page, int size,
+            String merchantId, java.util.Set<String> projectIds, String payeeCompanyId, String keyword, int page, int size,
             java.util.Set<String> payrollItemIds, String lockedDayCloseId) {
         int safePage = page < 1 ? 1 : page;
         int safeSize = size < 1 ? 20 : Math.min(size, 200);
@@ -182,12 +182,18 @@ class JdbcFinanceRepository implements FinanceRepository {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("merchant_id", merchantId, java.sql.Types.VARCHAR)
                 .addValue("project_ids", projectIds)
+                .addValue("payee_company_id", payeeCompanyId, java.sql.Types.VARCHAR)
                 .addValue("kw", trimmed.isEmpty() ? null : "%" + trimmed + "%", java.sql.Types.VARCHAR)
                 .addValue("locked_day_close_id", lockedDayCloseId);
         String where = """
                  WHERE (:merchant_id IS NULL OR merchant_id = :merchant_id)
                    AND (:kw IS NULL OR item_no ILIKE :kw OR direction ILIKE :kw OR status ILIKE :kw OR source_type ILIKE :kw)
-                """ + (projectIds == null ? "" : " AND project_id IN (:project_ids)")
+                """ + (projectIds == null ? "" : """
+                   AND (project_id IN (:project_ids)
+                        OR (project_id IS NULL AND direction = 'payable' AND counterparty_id = :payee_company_id
+                            AND EXISTS (SELECT 1 FROM internal_payable_schedules s
+                                         WHERE s.ar_ap_item_id = ar_ap_items.id AND s.project_id IN (:project_ids))))
+                """)
                 // 第十八批 R 段 143-R4：按锁定该台账的日结过滤（日结页面「本日结锁定的台账」）。
                 + (lockedDayCloseId == null ? "" : " AND locked_day_close_id = :locked_day_close_id");
         if (payrollItemIds != null) {
@@ -220,6 +226,18 @@ class JdbcFinanceRepository implements FinanceRepository {
         return jdbcTemplate.query(AR_AP_ITEM_SELECT + """
                  WHERE id = :id
                 """, Map.of("id", id), this::mapArApItem).stream().findFirst();
+    }
+
+    @Override
+    public List<ArApItemRecord> findArApItemsByIds(java.util.Collection<String> ids) {
+        return ids.isEmpty() ? List.of()
+                : jdbcTemplate.query(AR_AP_ITEM_SELECT + " WHERE id IN (:ids)", Map.of("ids", ids), this::mapArApItem);
+    }
+
+    @Override
+    public Optional<String> findInternalPayableProject(String itemId) {
+        return jdbcTemplate.queryForList("SELECT project_id FROM internal_payable_schedules WHERE ar_ap_item_id = :id AND project_id IS NOT NULL",
+                Map.of("id", itemId), String.class).stream().findFirst();
     }
 
     @Override

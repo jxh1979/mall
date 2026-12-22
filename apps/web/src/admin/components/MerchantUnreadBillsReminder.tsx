@@ -1,10 +1,10 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { Alert } from "antd";
 import type { AdminPageProps, MerchantUnreadBills } from "../types";
 
 // 第十八批 K 段第 92 条（BSM:1597「商户专区首页保留未读账单提醒，该提醒不因异议期届满而消失。」）：商户形态账号落地页顶部的未读账单提醒。
-// 读不到或三组都空就不显示；「查看」进对应页（我的账单带该月），商户在那里看过即算已读。
+// 读不到或三组都空就不显示；「查看」进对应页（我的账单带该月，我的对账带最近一个还有未读的账期），商户在那里看过即算已读。
 export function MerchantUnreadBillsReminder({ api, navigateTo }: Pick<AdminPageProps, "api" | "navigateTo">) {
   const [data, setData] = React.useState<MerchantUnreadBills | null>(null);
   React.useEffect(() => {
@@ -35,7 +35,7 @@ export function MerchantUnreadBillsReminder({ api, navigateTo }: Pick<AdminPageP
           {tickets > 0 ? (
             <li>
               {`门票分账 ${tickets} 笔未读 `}
-              <button type="button" onClick={() => navigateTo?.("ADM-MER-005")}>查看</button>
+              <button type="button" onClick={() => navigateTo?.("ADM-MER-005", data?.ticketSettlementUnreadMonth ?? undefined)}>查看</button>
             </li>
           ) : null}
           {dividends.map((row) => (

@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.LocalZone;
@@ -99,8 +99,8 @@ public class ContractFeePlans {
                 """, String.class, before)) {
             try {
                 if (tx.execute(status -> issue(id, at, "contract.fee_billed")) != null) issued++;
-            } catch (ApiException ex) {
-                log.warn("合同费用尚未出账，计划号 {}，原因 {}", id, ex.code());
+            } catch (RuntimeException ex) {
+                log.warn("合同费用尚未出账，计划号 {}", id, ex);
             }
         }
         return issued;

@@ -1,4 +1,4 @@
-// 文件版本：V0.52
+// 文件版本：V0.53
 export type AdminUser = {
   id: string;
   username: string;
@@ -1053,6 +1053,7 @@ export type MerchantFeeStatement = {
 export type MerchantUnreadBills = {
   billMonths?: { month: string; unreadCount: number }[] | null;
   ticketSettlementUnreadCount?: number | null;
+  ticketSettlementUnreadMonth?: string | null;
   dividendStatements?: { id: string; periodLabel: string; kind?: string }[] | null;
 };
 

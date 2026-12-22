@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -17,11 +17,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 发生时入账的普通商户费用不预设到期日。正式出账后人工发单只用已确认排期。 */
+/** 发生时入账的商户费用、通票赠饮和内部价券不预设到期日，由每日出账补定。商户费用正式出账后人工发单只用已确认排期。 */
 @Service
 public class MerchantFeePostings {
     private static final Logger log = LoggerFactory.getLogger(MerchantFeePostings.class);
     private static final Set<String> ACCRUALS = Set.of("property_fee", "work_order_material", "termination_penalty");
+    public static final String ACCRUALS_SQL = "('" + String.join("','", ACCRUALS) + "')";
     private final JdbcTemplate jdbc;
     private final InternalPayDayService payDays;
     private final BusinessDayResolver days;
@@ -41,20 +42,20 @@ public class MerchantFeePostings {
         return ACCRUALS.contains(type);
     }
 
-    /** 对手方和归属商户相同的新应收才由本作业处理。旧账已有到期日，绝不回写。 */
+    /** 只处理还没有到期日的新账。旧账已有到期日，绝不回写。 */
     public int issueDue(Instant now) {
         String before = YearMonth.from(now.atZone(LocalZone.ID)).toString();
         int posted = 0;
         for (String id : jdbc.queryForList("""
-                SELECT id FROM ar_ap_items WHERE direction='receivable' AND counterparty_id=merchant_id
-                  AND source_type IN ('property_fee','work_order_material','termination_penalty')
-                  AND due_date IS NULL AND accounting_period<? AND origin_item_id IS NULL
+                SELECT id FROM ar_ap_items WHERE due_date IS NULL AND accounting_period<? AND origin_item_id IS NULL
+                  AND (source_type IN ('pass_drink_settlement','partner_voucher') OR source_type IN """ + ACCRUALS_SQL + """
+                )
                  ORDER BY project_id,accounting_period,id
                 """, String.class, before)) {
             try {
                 if (Boolean.TRUE.equals(tx.execute(status -> issue(id, now)))) posted++;
-            } catch (ApiException error) {
-                log.warn("商户费用尚未汇总，明细号 {}，原因 {}", id, error.code());
+            } catch (RuntimeException error) {
+                log.warn("往来尚未汇总出账，明细号 {}", id, error);
             }
         }
         return posted;
@@ -63,10 +64,14 @@ public class MerchantFeePostings {
     private boolean issue(String id, Instant now) {
         var item = finance.findArApItemByIdForUpdate(id).orElse(null);
         if (item == null || item.dueDate() != null) return false;
-        String project = item.projectId() != null ? item.projectId() : days.projectOfMerchant(item.merchantId());
+        boolean fee = accrual(item.sourceType());
+        String route = fee ? "merchant_fee" : item.sourceType();
+        String project = fee && item.projectId() != null ? item.projectId() : days.projectOfMerchant(item.counterpartyId());
         LocalDate first = YearMonth.parse(item.accountingPeriod()).atDay(1);
-        if (now.atZone(LocalZone.ID).toLocalDate().isBefore(payDays.merchantStatementDate(false, project, first, now))) return false;
-        var schedule = payDays.merchantFeeSchedule(false, project, first, now);
+        // 按日比：同店首笔的出账时刻从库里读回，进位到微秒后会比 now 晚。
+        LocalDate statement = payDays.statementAt(route, project, first, now, item.counterpartyId()).atZone(LocalZone.ID).toLocalDate();
+        if (now.atZone(LocalZone.ID).toLocalDate().isBefore(statement)) return false;
+        var schedule = payDays.schedule(route, project, first, now, item.counterpartyId());
         if (jdbc.update("UPDATE ar_ap_items SET due_date=?,updated_at=? WHERE id=? AND due_date IS NULL",
                 schedule.dueDate(), java.sql.Timestamp.from(now), id) != 1) return false;
         payDays.record(item, schedule, project);

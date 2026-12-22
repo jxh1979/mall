@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { FIELD_LABELS } from "../i18n/fieldLabels";
@@ -18,6 +18,11 @@ describe("后台结果区中文展示", () => {
     expect(formatActionResult({ occurredAt: "2026-07-05T05:20:00Z" })).toBe("发生时间：2026年7月5日 13:20");
     expect(formatActionResult({ occurredAt: "2026-07-05T18:30:00.5Z" })).toBe("发生时间：2026年7月6日 02:30");
     expect(formatActionResult({ occurredAt: "2026-07-05T05:20:00" })).toBe("发生时间：2026年7月5日 05:20");
+  });
+
+  // 第 847 条：内部应付改期结果里的指定日是付账日，不是发薪日。
+  it("内部应付改期结果的指定日显示为「指定付账日」", () => {
+    expect(formatActionResult({ designatedPayDay: "2026-12-25" })).toBe("指定付账日：2026年12月25日");
   });
 
   it("嵌套对象缩进，对象数组逐项，标量数组用顿号连接", () => {

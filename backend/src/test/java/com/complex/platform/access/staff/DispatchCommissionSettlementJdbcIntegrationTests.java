@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -151,6 +151,19 @@ class DispatchCommissionSettlementJdbcIntegrationTests {
                 Integer.class, MONTH, barMerchantId)).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ar_ap_items WHERE source_type = 'dispatch_commission_transfer'"
                 + " AND merchant_id = ?", Integer.class, barMerchantId)).isEqualTo(1);
+    }
+
+    /** 第 847 条：财务在台账逐笔改期后，提成月结表的到期付账日跟着变。 */
+    @Test
+    void settlementListShowsTheLedgersCurrentDueDate() {
+        staffService.createDispatch(new StaffDispatchCreateRequest("cg07-due-dsp-" + suffix, dispatchedUserId, barMerchantId,
+                "2026-09-01", "派驻到酒吧"));
+        staffService.closeCommissionSettlement(new StaffCommissionSettlementCloseRequest("cg07-due-close-" + suffix, MONTH));
+        LocalDate moved = LocalDate.parse("2099-12-25");
+        jdbcTemplate.update("UPDATE ar_ap_items SET due_date=? WHERE source_type='dispatch_commission_transfer' AND merchant_id=?",
+                moved, barMerchantId);
+        assertThat(staffService.listCommissionSettlements(MONTH).items()).filteredOn(row -> barMerchantId.equals(row.merchantId()))
+                .singleElement().satisfies(row -> assertThat(row.dueDate()).isEqualTo(moved));
     }
 
     @Test

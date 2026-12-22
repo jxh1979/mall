@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -52,6 +52,7 @@ class VoucherIssuePriceLock395Tests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper json;
     @Autowired private VoucherService vouchers;
+    @Autowired private com.complex.platform.finance.MerchantFeePostings dailyPostings;
     @Autowired private VoucherSettlementPrice prices;
     @Autowired private BusinessDayResolver businessDays;
     @Autowired private SettlementConfigWriteService writeService;
@@ -111,6 +112,7 @@ class VoucherIssuePriceLock395Tests {
         redeem(grant, traceCode(item, "b"));
         assertThat(settled(points)).as("积分券按锁定价").containsExactly(8000L, 8000L);
         assertThat(settled(grant)).as("营销券按核销时的价").containsExactly(9000L, 9000L);
+        dailyPostings.issueDue(LocalDate.now(LocalZone.ID).plusMonths(1).withDayOfMonth(1).atTime(8, 0).atZone(LocalZone.ID).toInstant());
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM voucher_redemption_records v JOIN ar_ap_items a ON a.id=v.ar_ap_item_id
                   JOIN internal_payable_schedules s ON s.ar_ap_item_id=a.id

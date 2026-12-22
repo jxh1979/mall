@@ -1,16 +1,18 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.crypto.PiiCipher;
+import com.complex.platform.notification.UnconfiguredSmsSender;
 import com.complex.platform.support.InternalPayDayFixtures;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -282,12 +284,107 @@ class MerchantSettlementStatementNoticeJobTests {
     void rentReversedBeforeTheNextRoundIsNotNotifiedAsDue() {
         Instant now = Instant.now();
         String rent = schedule("merchant_fee", "contract_rent", merchant, "receivable", 1_000L, now, LocalDate.now(LocalZone.ID).plusDays(12));
-        jdbc.update("INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,paid_amount_cent,unpaid_amount_cent,"
-                + "currency,due_date,accounting_period,status,created_at,updated_at,merchant_id,project_id,origin_item_id) SELECT 'arap_void_'||id,"
-                + "'CZ-'||id,direction,counterparty_id,source_type,source_id,-amount_cent,0,-unpaid_amount_cent,currency,due_date,accounting_period,"
-                + "'reversed',now(),now(),merchant_id,project_id,id FROM ar_ap_items WHERE id=?", rent);
+        reverse(rent);
         job.notifyVisibleStatements(now);
         assertThat(reasons()).isEmpty();
+    }
+
+    /** 第 797、844 条：首发失败的租金在补发前已被退租终审红冲，不再补发应付通知。 */
+    @Test
+    void failedRentNoticeIsNotResentOnceTheRentIsReversed() {
+        Instant now = Instant.now();
+        String rent = schedule("merchant_fee", "contract_rent", merchant, "receivable", 1_000L, now, LocalDate.now(LocalZone.ID).plusDays(12));
+        job.notifyVisibleStatements(now);
+        outcome("failed", "SMS_PROVIDER_TIMEOUT");
+        reverse(rent);
+        job.notifyVisibleStatements(now.plus(1, ChronoUnit.DAYS));
+        assertThat(requests()).containsExactly(rent);
+    }
+
+    /** 第 826 条：退租时已用押金抵清的违约金，出账短信写「已结清」；没抵清的照写「商户应付」。金额与异议截止日照写。 */
+    @Test
+    void receivableAlreadyPaidOffIsReportedAsSettled() {
+        Instant now = Instant.now();
+        LocalDate deadline = LocalDate.now(LocalZone.ID).plusDays(12);
+        String settled = schedule("merchant_fee", "termination_penalty", merchant, "receivable", 1_000_000L, now, deadline);
+        jdbc.update("UPDATE ar_ap_items SET paid_amount_cent=amount_cent, unpaid_amount_cent=0, status='settled' WHERE id=?", settled);
+        String partly = schedule("merchant_fee", "property_fee", merchant, "receivable", 2_000L, now, deadline);
+        jdbc.update("UPDATE ar_ap_items SET paid_amount_cent=1500, unpaid_amount_cent=500 WHERE id=?", partly);
+        job.notifyVisibleStatements(now);
+        assertThat(jdbc.queryForList("""
+                SELECT params->>'reason' AS reason, params->>'amount_cent' AS amount, params->>'objection_deadline' AS deadline
+                  FROM notification_send_log WHERE domain='merchant_amount' AND params->>'merchant_id'=?
+                """, merchant)).containsExactlyInAnyOrder(
+                Map.of("reason", "退租违约金出账：已结清", "amount", "1000000", "deadline", deadline.toString()),
+                Map.of("reason", "物业费出账：商户应付", "amount", "2000", "deadline", deadline.toString()));
+    }
+
+    /** 第 844 条：发送失败或被限流的，异议截止日（含当天）前每天补一次，发成功或过了截止日就停。 */
+    @Test
+    void failedNoticeIsResentOnceADayUntilSentOrTheObjectionDeadlinePasses() {
+        Instant now = Instant.now();
+        LocalDate today = LocalDate.now(LocalZone.ID);
+        String sent = schedule("merchant_fee", "property_fee", merchant, "receivable", 1_000L, now, today.plusDays(12));
+        String late = schedule("merchant_fee", "contract_rent", merchant, "receivable", 2_000L, now, today.plusDays(2));
+        job.notifyVisibleStatements(now);
+        outcome("failed", "SMS_PROVIDER_TIMEOUT");
+        job.notifyVisibleStatements(now);
+        assertThat(requests()).as("同一天不重复补发").hasSize(2);
+
+        job.notifyVisibleStatements(now.plus(1, ChronoUnit.DAYS));
+        outcome("throttled", "SMS_RATE_LIMITED");
+        job.notifyVisibleStatements(now.plus(2, ChronoUnit.DAYS));
+        outcome("failed", "SMS_PROVIDER_TIMEOUT");
+        job.notifyVisibleStatements(now.plus(3, ChronoUnit.DAYS));
+        assertThat(requests()).containsExactlyInAnyOrder(sent, sent + ":" + today.plusDays(1), sent + ":" + today.plusDays(2),
+                sent + ":" + today.plusDays(3), late, late + ":" + today.plusDays(1), late + ":" + today.plusDays(2));
+
+        jdbc.update("UPDATE notification_send_log SET status='sent', reason=NULL WHERE request_id=?",
+                "mamt:settlement_statement:" + sent + ":" + today.plusDays(3));
+        job.notifyVisibleStatements(now.plus(4, ChronoUnit.DAYS));
+        assertThat(requests()).as("补发成功后不再发").hasSize(7);
+    }
+
+    /** 第 844 条：汇总短信补发沿用原代表单据，补发前晚到的行并进同一条。 */
+    @Test
+    void failedSummaryIsResentUnderTheSameRepresentativeWithLateLines() {
+        Instant now = Instant.now();
+        LocalDate today = LocalDate.now(LocalZone.ID);
+        String drink = schedule("pass_drink_settlement", merchant, "payable", 3_000L, now, today.plusDays(12));
+        job.notifyVisibleStatements(now);
+        outcome("failed", "SMS_PROVIDER_TIMEOUT");
+        schedule("ticket_distribution", merchant, "payable", 5_000L, now.plusSeconds(1), today.plusDays(12));
+        job.notifyVisibleStatements(now.plus(1, ChronoUnit.DAYS));
+        job.notifyVisibleStatements(now.plus(1, ChronoUnit.DAYS));
+        assertThat(requests()).containsExactly(drink, drink + ":" + today.plusDays(1));
+        assertThat(reasons()).last().isEqualTo(YearMonth.from(period) + " 通票分账 50.00 元，赠饮 30.00 元，合计应付 80.00 元，扣回 0.00 元");
+        assertThat(jdbc.queryForList("SELECT DISTINCT notice_item_id FROM internal_payable_schedules WHERE counterparty_id=?",
+                String.class, merchant)).containsExactly(drink);
+    }
+
+    /** 第 844 条：还没接短信供应商的失败不补发。 */
+    @Test
+    void noticeIsNotResentWhileNoSmsProviderIsConfigured() {
+        Instant now = Instant.now();
+        LocalDate deadline = LocalDate.now(LocalZone.ID).plusDays(12);
+        schedule("merchant_fee", "property_fee", merchant, "receivable", 1_000L, now, deadline);
+        schedule("pass_drink_settlement", merchant, "payable", 3_000L, now, deadline);
+        job.notifyVisibleStatements(now);
+        outcome("failed", new UnconfiguredSmsSender().send(null).reason());
+        job.notifyVisibleStatements(now.plus(1, ChronoUnit.DAYS));
+        assertThat(requests()).hasSize(2);
+    }
+
+    private void outcome(String status, String reason) {
+        jdbc.update("UPDATE notification_send_log SET status=?, reason=? WHERE domain='merchant_amount' AND params->>'merchant_id'=?",
+                status, reason, merchant);
+    }
+
+    private List<String> requests() {
+        return jdbc.queryForList("""
+                SELECT substr(request_id, length('mamt:settlement_statement:') + 1) FROM notification_send_log
+                 WHERE domain='merchant_amount' AND params->>'merchant_id'=? ORDER BY created_at, id
+                """, String.class, merchant);
     }
 
     private List<String> reasons() {
@@ -295,6 +392,13 @@ class MerchantSettlementStatementNoticeJobTests {
                 SELECT params->>'reason' FROM notification_send_log WHERE domain='merchant_amount' AND params->>'merchant_id'=?
                  ORDER BY created_at, id
                 """, String.class, merchant);
+    }
+
+    private void reverse(String rent) {
+        jdbc.update("INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,paid_amount_cent,unpaid_amount_cent,"
+                + "currency,due_date,accounting_period,status,created_at,updated_at,merchant_id,project_id,origin_item_id) SELECT 'arap_void_'||id,"
+                + "'CZ-'||id,direction,counterparty_id,source_type,source_id,-amount_cent,0,-unpaid_amount_cent,currency,due_date,accounting_period,"
+                + "'reversed',now(),now(),merchant_id,project_id,id FROM ar_ap_items WHERE id=?", rent);
     }
 
     private String schedule(String route, String counterparty, String direction, long amount, Instant visibleAt, LocalDate deadline) {

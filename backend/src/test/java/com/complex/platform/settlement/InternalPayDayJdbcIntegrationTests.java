@@ -1,8 +1,9 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -405,6 +406,55 @@ class InternalPayDayJdbcIntegrationTests {
                 SELECT pay_slot FROM internal_pay_day_rules
                  WHERE route='ticket_distribution' AND effective_from=DATE '2041-01-01' AND status='pending' AND submitted_by=?
                 """, Integer.class, financeA)).isEqualTo(2);
+    }
+
+    // ─── 第 845 条 ───────────────────────────────────────
+
+    /** 第 845 条：改三个付账日，项目自己的出账日只配本项目的异议期上限。甲项目 15 日出账、上限 5 个工作日，推算 22 日届满。 */
+    @Test
+    void changingPayDaysChecksAProjectStatementAgainstItsOwnObjectionCap() {
+        onlyFactoryRulesAndSixteenthSeventeenthOff();
+        projectStatement(project, 15, 5);
+        act(financeA);
+
+        assertThatCode(() -> payDays.submit(payDaysRequest(5, 16, 26))).as("26 日晚于 22 日").doesNotThrowAnyException();
+        assertThatThrownBy(() -> payDays.submit(payDaysRequest(5, 10, 20)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PAY_DAY_ORDER_UNSATISFIABLE"));
+    }
+
+    /** 第 845 条：存异议期只核全公司出账日和本项目自己的出账日，不拿别的项目的出账日来挡。 */
+    @Test
+    void savingAnObjectionPeriodIgnoresOtherProjectsStatementDays() {
+        onlyFactoryRulesAndSixteenthSeventeenthOff();
+        projectStatement("other_" + project, 15, 5);
+        act(financeA);
+        assertThatCode(() -> payDays.saveObjectionPolicy(objection(10))).as("别的项目 15 日出账").doesNotThrowAnyException();
+
+        projectStatement(project, 15, 5);
+        assertThatThrownBy(() -> payDays.saveObjectionPolicy(objection(10)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PAY_DAY_ORDER_UNSATISFIABLE"));
+    }
+
+    private void onlyFactoryRulesAndSixteenthSeventeenthOff() {
+        jdbc.update("UPDATE internal_pay_day_rules SET status='rejected' WHERE id<>'ipdr_initial_pay_days' AND id NOT LIKE 'ipdr_fixture_%'");
+        jdbc.update("DELETE FROM settlement_objection_period_policy WHERE project_id<>'__global__'");
+        LocalDate today = LocalDate.now(LocalZone.ID);
+        jdbc.update("UPDATE ticket_points_calendar_days SET working_day=EXTRACT(DAY FROM calendar_date) NOT IN (16,17) WHERE calendar_date BETWEEN ? AND ?",
+                today.minusDays(10), today.plusDays(150));
+    }
+
+    private void projectStatement(String target, int day, int cap) {
+        jdbc.update("""
+                INSERT INTO internal_pay_day_rules (id, kind, route, project_id, statement_day, min_statement_day, max_statement_day, pay_slot,
+                    effective_from, status, reason, submitted_by, decided_by, decided_at)
+                VALUES (?, 'route', 'merchant_fee', ?, ?, 1, 28, 3, DATE '2001-01-01', 'approved', '项目出账日', 'fin_a', 'fin_b', now())
+                """, "ipdr_t_" + UUID.randomUUID().toString().substring(0, 12), target, day);
+        jdbc.update("INSERT INTO settlement_objection_period_policy(project_id,working_days,min_days,max_days) VALUES(?,3,0,?)", target, cap);
+    }
+
+    private InternalPayDayService.ObjectionPolicyRequest objection(int cap) {
+        return new InternalPayDayService.ObjectionPolicyRequest(key(), project, cap, 1, cap, "调整异议期",
+                LocalDate.now(LocalZone.ID).plusDays(1).toString());
     }
 
     // ---- helpers ----

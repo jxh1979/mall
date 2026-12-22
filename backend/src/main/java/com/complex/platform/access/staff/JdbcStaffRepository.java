@@ -2,7 +2,7 @@ package com.complex.platform.access.staff;
 
 import com.complex.platform.common.api.ApiException;
 
-// 文件版本：V0.31
+// 文件版本：V0.32
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -452,7 +452,8 @@ public class JdbcStaffRepository {
 
     private static final String SETTLEMENT_SELECT = """
             SELECT id, month, merchant_id, company_id, project_id, amount_cent, calculation_count, staff_count,
-                   ar_ap_item_id, due_date, created_by, created_at
+                   ar_ap_item_id, COALESCE((SELECT i.due_date FROM ar_ap_items i WHERE i.id = ar_ap_item_id), due_date) AS due_date,
+                   created_by, created_at
               FROM bar_commission_settlements
             """;
 

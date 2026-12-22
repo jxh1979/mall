@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -278,13 +278,14 @@ public interface FinanceRepository {
     /** 项目集合与商户范围取交集；null 仅供平台全量，空集合没有可见记录。JDBC 下推相同筛选和总数。 */
     default PageResponse<ArApItemRecord> listArApItemsForProjects(
             String merchantId, java.util.Set<String> projectIds, String keyword, int page, int size) {
-        return listArApItemsForProjects(merchantId,projectIds,keyword,page,size,null,null);
+        return listArApItemsForProjects(merchantId,projectIds,null,keyword,page,size,null,null);
     }
 
+    /** 第 828 条：payeeCompanyId 非空时另列挂给该公司、台账行没有项目而付款时点固化在 projectIds 内的应付（平台月结单）。 */
     default PageResponse<ArApItemRecord> listArApItemsForProjects(
-            String merchantId, java.util.Set<String> projectIds, String keyword, int page, int size,
+            String merchantId, java.util.Set<String> projectIds, String payeeCompanyId, String keyword, int page, int size,
             java.util.Set<String> payrollItemIds, String lockedDayCloseId) {
-        // 第十八批 R 段 143-R4：lockedDayCloseId 只在 Jdbc 下推（内存替身的台账记录不带锁列，不按它筛）。
+        // 第十八批 R 段 143-R4：lockedDayCloseId 只在 Jdbc 下推（内存替身的台账记录不带锁列，不按它筛）；payeeCompanyId 同（没有固化行）。
         java.util.List<ArApItemRecord> all = merchantId == null
                 ? listArApItems() : listArApItemsByMerchant(merchantId);
         String kw = keyword == null ? "" : keyword.trim().toLowerCase();
@@ -304,6 +305,16 @@ public interface FinanceRepository {
     }
 
     Optional<ArApItemRecord> findArApItemById(String id);
+
+    /** 第 843 条：按编号集合一次取。default 逐个取，兼容既有测试双子。 */
+    default List<ArApItemRecord> findArApItemsByIds(java.util.Collection<String> ids) {
+        return ids.stream().flatMap(id -> findArApItemById(id).stream()).toList();
+    }
+
+    /** 第 828 条：付款时点固化的项目，没有固化行或固化行没有项目为空。default 兼容既有测试双子。 */
+    default Optional<String> findInternalPayableProject(String itemId) {
+        return Optional.empty();
+    }
 
     /** Same as findArApItemById but holds a row-level write lock for the current transaction. */
     Optional<ArApItemRecord> findArApItemByIdForUpdate(String id);
