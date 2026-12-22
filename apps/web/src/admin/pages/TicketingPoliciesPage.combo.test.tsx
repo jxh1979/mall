@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -9,7 +9,7 @@ import type { AdminApiClient, AdminPageProps, EffectivePermissionsState } from "
 // 直接 mock api.get(绕过 AdminApi 的 snake→camel 归一),故此处按页面读取的 camelCase 提供。
 const TICKETS = [{ id: "tt-1", ticketName: "夏日通票", weekdayPriceCent: 10000, weekendPriceCent: 12000, holidayPriceCent: 15000, status: "active", stockQuantity: null }];
 const MERCHANTS = [{ id: "mch-1", merchantName: "一号酒吧", merchantType: "bar" }];
-const PROJECTS = [{ id: "pj-1", projectName: "旋转木马" }];
+const PROJECTS = [{ id: "pj-1", projectName: "旋转木马", merchantId: "mch-1" }];
 // S5：酒水兑换要指明赠送的是哪件商品（下拉数据源＝该酒吧自己的商品）。
 const BAR_PRODUCTS = [{ id: "prod-1", barId: "mch-1", productName: "精酿一杯" }];
 const CONCESSION_APPLICATIONS = [
@@ -68,9 +68,8 @@ describe("TicketingPoliciesPage 组合式配置策略编排", () => {
     // V376：赠送权益（面值空=0）必选成本承担方。
     fireEvent.change(screen.getByTestId("combo-bar-cost-bearer-0"), { target: { value: "platform_funded" } });
 
-    // 勾选游乐设施 + 选游乐权益归属商户（否则 400 前置校验会拦下）。
+    // 勾选游乐设施，提供方取项目经营商户。
     fireEvent.click(screen.getByTestId("combo-project-pj-1").querySelector("input")!);
-    fireEvent.change(screen.getByTestId("combo-amusement-merchant"), { target: { value: "mch-1" } });
 
     fireEvent.click(screen.getByTestId("combo-submit"));
 
@@ -138,16 +137,11 @@ describe("TicketingPoliciesPage 组合式配置策略编排", () => {
     expect(postSpy).not.toHaveBeenCalled();
   });
 
-  // 第十八批 CC 段 399-R3：所选项目未登记经营商户（游乐公司自营）又没选兜底提供方商户时拦下。
-  it("勾了未登记经营商户的游乐设施但没选其提供方商户：拦下报错，不发任何编排请求", async () => {
-    const postSpy = vi.fn(async () => ({}) as unknown);
-    renderPage(postSpy);
-    await waitFor(() => expect(screen.getByTestId("combo-ticket-select")).toBeTruthy());
-    fireEvent.change(screen.getByTestId("combo-ticket-select"), { target: { value: "tt-1" } });
-    fireEvent.click(screen.getByTestId("combo-project-pj-1").querySelector("input")!);
-    fireEvent.click(screen.getByTestId("combo-submit"));
-    await waitFor(() => expect(screen.getByTestId("combo-error").textContent).toContain("未登记经营商户"));
-    expect(postSpy).not.toHaveBeenCalled();
+  // 第十八批 EN 段第 551 条（第十八批裁决 99①：游乐项目必须挂一家游乐商户）：游乐区只有设施、次数、价格，没有提供方商户兜底下拉。
+  it("游乐设施区没有「未登记经营商户」的提供方商户下拉", async () => {
+    renderPage(vi.fn(async () => ({}) as unknown));
+    await waitFor(() => expect(screen.queryByTestId("combo-project-pj-1")).not.toBeNull());
+    expect(screen.getByTestId("combo-amusement-list").querySelectorAll("select").length).toBe(0);
   });
 
   it("加一条餐饮项(选餐厅+目录条目引用)后提交:发1条 dining 模板,带 catalog_item_code + exclusive_merchant_id 归该餐厅", async () => {
@@ -281,6 +275,25 @@ describe("TicketingPoliciesPage 第十八批 AH 段", () => {
     expect(String(templates[1]?.name)).toMatch(/· 餐饮$/);
   });
 
+  // 第十八批 EN 段第 762 条 762-R1（ENUM:195「未指定的不得开通任何结算与分账」；规矩 36）：没指定主管公司的「其他」商户在两张组合表里都选不了并写明原因，默认行也不取它。
+  it("762-R1 组合配置商户下拉：没指定主管公司的「其他」商户置灰并写明先补商户档案，已指定的照常可选", async () => {
+    stubBackend([], (url) => (url.includes("/platform/merchants")
+      ? okBody('{"items":[{"id":"mch-new","merchant_name":"签约新店","merchant_type":"other","supervising_company_id":null},'
+        + '{"id":"mch-set","merchant_name":"亲子摄影","merchant_type":"other","supervising_company_id":"be_ent_platform"},'
+        + '{"id":"mch-food","merchant_name":"一号餐厅","merchant_type":"catering"}]}') : null));
+    await waitFor(() => expect((screen.getByTestId("combo-add-dining") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("combo-add-dining"));
+    fireEvent.click(screen.getByTestId("combo-add-bar"));
+    await waitFor(() => expect(screen.queryByTestId("combo-bar-line-0")).not.toBeNull());
+    for (const select of [within(screen.getByTestId("combo-dining-line-0")).getByLabelText("餐饮/零售商户"),
+      within(screen.getByTestId("combo-bar-line-0")).getByLabelText("酒吧")] as HTMLSelectElement[]) {
+      const options = Array.from(select.options);
+      expect(options.filter((o) => o.disabled).map((o) => o.textContent)).toEqual(["签约新店（未指定主管公司，先补商户档案）"]);
+      expect(options.filter((o) => !o.disabled).map((o) => o.textContent).slice(1)).toEqual(["亲子摄影", "一号餐厅"]);
+      expect(select.value).toBe("mch-set");
+    }
+  });
+
   // 215-R2（ENUM:34「后台配置的最低赠酒杯数（业务参数，按票种可配，出厂默认 1 杯，须同时配置上下限）」）：组合配置区按选中通票回显与保存。
   it("215-R2 最低赠酒杯数：选中通票回显出厂 1 杯，填 2／1／3 保存发蛇形键", async () => {
     const sent: Array<{ method: string; url: string; body: Record<string, unknown> }> = [];
@@ -325,7 +338,7 @@ function amusementBackend(url: string, method: string): Response | null {
 describe("TicketingPoliciesPage 第十八批 CC 段 399-R3 游乐权益按项目取提供方", () => {
   afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
-  it("组合式套票勾两家游乐商户各自经营的设施、不选兜底商户：各建一条游乐模板，提供方与指定项目各按项目", async () => {
+  it("组合式套票勾两家游乐商户各自经营的设施：各建一条游乐模板，提供方与指定项目各按项目", async () => {
     const sent: Array<{ method: string; url: string; body: Record<string, unknown> }> = [];
     stubBackend(sent, amusementBackend);
     await waitFor(() => expect(screen.queryByTestId("combo-project-pj-b")).not.toBeNull());

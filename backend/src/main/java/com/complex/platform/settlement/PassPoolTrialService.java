@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -66,8 +66,8 @@ public class PassPoolTrialService {
     }
 
     /**
-     * 受试票种：可售（已发布、未存档、未待删）的通票（非单店票）中，入场类权益（模板未存档、非专属、提供方为酒吧）覆盖本版第一段名单任一酒吧的；
-     * 范围同方案通告的受影响酒吧——项目版限本项目酒吧；全平台版不含所在项目已有生效营业日不晚于本版生效营业日、且未凭激励转正的本项目版的酒吧
+     * 受试票种：可售（已发布、未存档、未待删）的通票（非单店票）中，入场类权益（非专属、提供方为酒吧）覆盖本版第一段名单任一酒吧的；
+     * 综合体按票种所属的认，没有的按酒吧主综合体（第十八批 EN 段 581-R1）；范围同方案通告的受影响酒吧——项目版限本项目酒吧；全平台版不含所在项目已有生效营业日不晚于本版生效营业日、且未凭激励转正的本项目版的酒吧
      * （本版此刻尚未写生效日，按传入的 effectiveDate 比；凭激励转正的本项目版不算——激励一到期新售票就落回此前方案，没有本项目上一版即本版，
      * 裁决第 12 条）。
      * 不覆盖第一段任何酒吧的票种第一段合计为 0，不列。
@@ -83,10 +83,10 @@ public class PassPoolTrialService {
         Map<String, Long> firstSegmentCent = new LinkedHashMap<>();
         jdbc.query("SELECT DISTINCT tt.id, tt.ticket_name, et.merchant_id" + COVERAGE + """
                    AND et.merchant_id IN (:bars)
-                   AND (:project_id::text IS NULL OR m.project_id = :project_id)
+                   AND (:project_id::text IS NULL OR COALESCE(tt.project_id, m.project_id) = :project_id)
                    AND (:project_id::text IS NOT NULL OR NOT EXISTS (
                         SELECT 1 FROM ticket_distribution_scheme_versions pv
-                         WHERE pv.project_id = m.project_id AND pv.status = 'notified'
+                         WHERE pv.project_id = COALESCE(tt.project_id, m.project_id) AND pv.status = 'notified'
                            AND (pv.effective_at AT TIME ZONE :zone)::date <= :effective_date
                            AND %s = 'infinity'::date))
                  ORDER BY 1, 3
@@ -102,13 +102,13 @@ public class PassPoolTrialService {
         return out;
     }
 
-    /** 受试票种覆盖酒吧的连接与条件（{@link #trial} 与 {@link #unitPools} 共用）。 */
+    /** 受试票种覆盖酒吧的连接与条件（{@link #trial} 与 {@link #unitPools} 共用）；不看模板是否存档，与售票、池快照同口径（第十八批 EN 段 712-R1）。 */
     private static final String COVERAGE = """
 
               FROM ticket_types tt
               JOIN ticket_type_entitlements tte ON tte.ticket_type_id = tt.id
               JOIN entitlement_templates et ON et.id = tte.entitlement_template_id
-                   AND et.archived_at IS NULL AND et.exclusive_merchant_id IS NULL
+                   AND et.exclusive_merchant_id IS NULL
               JOIN merchants m ON m.id = et.merchant_id AND m.merchant_type = 'bar'
              WHERE tt.status = 'published' AND tt.archived_at IS NULL AND tt.delete_status = 'none' AND tt.bar_id IS NULL
                AND et.entitlement_type IN ('entry', 'admission')
@@ -142,7 +142,7 @@ public class PassPoolTrialService {
 
     /**
      * 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1「这次都拦」；ENUM:52「按当前赠送权益预估成本与当前最低实付价组合计算」）：
-     * 可售通票（受试条件同 {@link #trial}：已发布、未存档、未待删、非单店票、有模板未存档的非专属酒吧入场类权益；暂停售卖的已发布票照算）
+     * 可售通票（受试条件同 {@link #trial}：已发布、未存档、未待删、非单店票、有非专属酒吧入场类权益；暂停售卖的已发布票照算）
      * 按 projectId、ticketTypeId 收窄（空＝不限），票种属几个综合体就逐个综合体各试；试算日取 day 与该综合体当前营业日较晚者（day 空＝当前营业日）。
      * 最不利一份池同 {@link #trial} 现成算法；缺配置、取不到内部结算价的票本来卖不出去（售票快照同样取不到），不在此拦。
      *

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import java.util.List;
 
@@ -158,7 +158,7 @@ public final class SettlementConfigWriteRequests {
     public record IncentiveApplicationRequest(String idempotencyKey, String reason, Integer termValue, String termUnit) {
     }
 
-    /** 第 75 条:短期经营激励审批意见(批准或驳回)。 */
+    /** 第 75 条:短期经营激励审批意见(批准或驳回),第 713 条撤回复用。 */
     public record IncentiveDecisionRequest(String idempotencyKey, String note) {
     }
 
@@ -228,7 +228,7 @@ public final class SettlementConfigWriteRequests {
                                                    String retroTo, List<String> projectIds, String reason) {
     }
 
-    /** 追溯激励审批意见（批准或驳回），note 可空。 */
+    /** 追溯激励审批意见（批准或驳回），note 可空；第 713 条撤回复用。 */
     public record RetroIncentiveDecisionRequest(String idempotencyKey, String note) {
     }
 

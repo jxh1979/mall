@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
@@ -305,7 +305,7 @@ public class SettlementConfigController {
                 () -> schemeService.submitIncentive(id, request, requireManageActor())));
     }
 
-    /** 第 75 条审批：批准（项目之上的平台权限，DEC-R3-2026-08-04-13；审批人不得是提交人）。 */
+    /** 第 75 条审批：批准（项目之上的平台权限，DEC-R3-2026-08-04-13；审批人不得是提交人或方案起草人，最高权限除外）。 */
     @PostMapping("/incentive-applications/{id}/approve")
     public ApiResponse<DistributionSchemeService.IncentiveApplication> approveIncentiveApplication(
             @PathVariable("id") String id, @RequestBody IncentiveDecisionRequest request) {
@@ -321,6 +321,15 @@ public class SettlementConfigController {
         return ApiResponse.ok(auditFailure("settlement.config.pass_incentive.reject_failed", INCENTIVE_APPROVE,
                 "pass_incentive_applications", id, request == null ? null : request.idempotencyKey(),
                 () -> schemeService.decideIncentive(id, false, request, requireIncentiveApprover())));
+    }
+
+    /** 第十八批 EN 段第 713 条（规矩 48）：撤回没批的短期经营激励申请（提交人本人或最高权限）。 */
+    @PostMapping("/incentive-applications/{id}/withdraw")
+    public ApiResponse<DistributionSchemeService.IncentiveApplication> withdrawIncentiveApplication(
+            @PathVariable("id") String id, @RequestBody IncentiveDecisionRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.pass_incentive.withdraw_failed", "settlement.config.manage",
+                "pass_incentive_applications", id, request == null ? null : request.idempotencyKey(),
+                () -> schemeService.withdrawIncentive(id, request)));
     }
 
     /** 分账方案三个写口按 OpenAPI 声明的失败事件留痕（权限、范围与校验失败一律记，再原样抛出）。 */
@@ -418,6 +427,14 @@ public class SettlementConfigController {
         return ApiResponse.ok(auditFailure("settlement.config.retro_incentive.reject_failed", INCENTIVE_APPROVE,
                 RetroIncentiveService.TABLE, id, request == null ? null : request.idempotencyKey(),
                 () -> retroIncentives.decide(id, false, request, requireIncentiveApprover())));
+    }
+
+    /** 第十八批 EN 段第 713 条（规矩 48）：撤回没批的追溯激励申请（提交人本人或最高权限）。 */
+    @PostMapping("/retro-incentive-applications/{id}/withdraw")
+    public ApiResponse<RetroIncentiveService.RetroIncentiveApplication> withdrawRetroIncentive(
+            @PathVariable("id") String id, @RequestBody SettlementConfigWriteRequests.RetroIncentiveDecisionRequest request) {
+        return ApiResponse.ok(auditFailure("settlement.config.retro_incentive.withdraw_failed", "settlement.config.manage",
+                RetroIncentiveService.TABLE, id, request == null ? null : request.idempotencyKey(), () -> retroIncentives.withdraw(id, request)));
     }
 
     /**

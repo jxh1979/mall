@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -135,16 +135,16 @@ class JdbcTicketingRepository implements TicketingRepository {
                     holiday_price_cent, stock_required, status, validity_days, refresh_interval_seconds,
                     stock_quantity, sold_quantity, ticket_category, created_at, updated_at,
                     archived_at, archived_by, delete_status, delete_requested_by, delete_requested_at, delete_reason,
-                    refundable, bar_id, combo_discount_rate
+                    refundable, bar_id, combo_discount_rate, project_id
                 )
                 VALUES (
                     :id, :ticket_name, :base_calendar_price_mode, :weekday_price_cent, :weekend_price_cent,
                     :holiday_price_cent, :stock_required, :status, :validity_days, :refresh_interval_seconds,
                     :stock_quantity, :sold_quantity, :ticket_category, :created_at, :updated_at,
                     :archived_at, :archived_by, :delete_status, :delete_requested_by, :delete_requested_at, :delete_reason,
-                    :refundable, :bar_id, :combo_discount_rate
+                    :refundable, :bar_id, :combo_discount_rate, :project_id
                 )
-                -- bar_id（酒吧归属）建票时定，不可变（AUD-076“挂错不许改”），故不在 ON CONFLICT SET。
+                -- bar_id（酒吧归属）建票时定，不可变（AUD-076“挂错不许改”），故不在 ON CONFLICT SET；project_id（所属综合体，581-R1）同。
                 -- 299-R1：售卖设置三列（sale_starts_at、sale_ends_at、sale_paused_at）只由 JdbcTicketTypeSaleRepository 写，
                 --   此处不写，免得发布、改价、存档等整行回写把它们覆盖。
                 ON CONFLICT (id) DO UPDATE SET
@@ -179,7 +179,7 @@ class JdbcTicketingRepository implements TicketingRepository {
                        holiday_price_cent, stock_required, status, validity_days, refresh_interval_seconds,
                        stock_quantity, sold_quantity, ticket_category, created_at, updated_at,
                        archived_at, archived_by, delete_status, delete_requested_by, delete_requested_at, delete_reason,
-                       refundable, bar_id, combo_discount_rate, sale_starts_at, sale_ends_at, sale_paused_at, archive_reason
+                       refundable, bar_id, combo_discount_rate, sale_starts_at, sale_ends_at, sale_paused_at, archive_reason, project_id
                   FROM ticket_types
                  WHERE (:include_archived OR archived_at IS NULL)
                    AND delete_status <> 'approved'
@@ -233,7 +233,7 @@ class JdbcTicketingRepository implements TicketingRepository {
                        holiday_price_cent, stock_required, status, validity_days, refresh_interval_seconds,
                        stock_quantity, sold_quantity, ticket_category, created_at, updated_at,
                        archived_at, archived_by, delete_status, delete_requested_by, delete_requested_at, delete_reason,
-                       refundable, bar_id, combo_discount_rate, sale_starts_at, sale_ends_at, sale_paused_at, archive_reason
+                       refundable, bar_id, combo_discount_rate, sale_starts_at, sale_ends_at, sale_paused_at, archive_reason, project_id
                   FROM ticket_types
                  WHERE id = :id
                 """, Map.of("id", id), rowMapper::mapTicketType).stream().findFirst();
@@ -1059,8 +1059,11 @@ class JdbcTicketingRepository implements TicketingRepository {
 
     @Override
     public List<String> listTicketTypeProjectIds(String ticketTypeId) {
+        // 第十八批 EN 段 581-R1：票种已定所属综合体的只返回它，没有的照旧按提供方推。
         return jdbcTemplate.queryForList("""
-                WITH locations AS (
+                WITH fixed AS (
+                    SELECT project_id FROM ticket_types WHERE id=:ticket AND project_id IS NOT NULL
+                ), locations AS (
                     SELECT t.merchant_id, t.point_id
                       FROM ticket_type_entitlements b
                       JOIN entitlement_templates t ON t.id=b.entitlement_template_id
@@ -1074,8 +1077,11 @@ class JdbcTicketingRepository implements TicketingRepository {
                         ON l.point_id IS NOT NULL AND (d.location_point_id=l.point_id OR d.device_code=l.point_id)
                         JOIN amusement_projects p ON p.id=d.project_id
                 ), candidates AS (
-                    SELECT m.project_id FROM merchants m JOIN scope_merchants s ON s.merchant_id=m.id
+                    SELECT project_id FROM fixed
+                    UNION SELECT m.project_id FROM merchants m JOIN scope_merchants s ON s.merchant_id=m.id
+                        WHERE NOT EXISTS (SELECT 1 FROM fixed)
                     UNION SELECT mp.project_id FROM merchant_projects mp JOIN scope_merchants s ON s.merchant_id=mp.merchant_id
+                        WHERE NOT EXISTS (SELECT 1 FROM fixed)
                 )
                 SELECT DISTINCT p.id FROM projects p JOIN candidates c ON c.project_id=p.id ORDER BY p.id
                 """, Map.of("ticket", ticketTypeId), String.class);

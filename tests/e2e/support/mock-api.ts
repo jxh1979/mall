@@ -1,4 +1,4 @@
-// 文件版本：V0.29
+// 文件版本：V0.30
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -236,8 +236,9 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/ticketing/entitlement-templates": [{ id: "tpl-1", name: "入园1次", entitlementType: "entry", status: "active" }],
     "/api/v1/ticketing/price-rules": state.priceRules ?? [],
     "/api/v1/ticketing/dynamic-pricing-rules": state.dynamicPricingRules,
-    // 第十八批 DL 段 JDL-24：单一酒吧门票定价范围（getTicketPricingScope）；平台管理员可给全部酒吧定价，其余账号空范围。
-    "/api/v1/ticketing/pricing-scope": { all_bars: (options.user?.accountType ?? "platform_admin") === "platform_admin", bar_ids: [] },
+    // 第十八批 DL 段 JDL-24：单一酒吧门票定价范围（getTicketPricingScope）；平台管理员可给全部酒吧定价，其余账号空范围。第十八批 EN 段 581-R1：另回本人所属商户与建票可选的综合体。
+    "/api/v1/ticketing/pricing-scope": { all_bars: (options.user?.accountType ?? "platform_admin") === "platform_admin", bar_ids: [],
+      merchant_id: options.user?.merchantId ?? null, projects: [{ project_id: "venue-1", project_name: "Main Venue", bar_ids: ["bar-main"] }] },
     // 第十八批 DR 段第 622 条 622-R7：配置范围的当前营业日（settlementConfigScopeBusinessDate），生效起始日期框以它作最早可选日。
     "/api/v1/settlement/config/business-date": { business_date: now.slice(0, 10) },
     "/api/v1/ticketing/orders": state.ticketOrders,

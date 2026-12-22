@@ -9,7 +9,7 @@ import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowD
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { PermissionButton } from "../security/Can";
-import { pricingGate, useTicketPricingScope } from "./ticketPricingScope";
+import { ownTickets, pricingGate, useTicketPricingScope } from "./ticketPricingScope";
 import type { AdminPageProps, TicketDynamicPricingConditionRule, TicketDynamicPricingRuleRow, TicketDynamicPricingSimulationResult } from "../types";
 
 // 后端写权限码（TicketingController：/dynamic-pricing-rules/{id}/publish）
@@ -110,8 +110,9 @@ export function dynamicConditions(c?: TicketDynamicPricingConditionRule | null):
   return parts.join(" · ");
 }
 
-// 第 229 条 229-R7：票种下拉项（GET /api/v1/ticketing/ticket-types 的元素，本页只用 id 与票名）；JDL-24 另取所挂酒吧（空＝通票）判定价范围。
-type TicketTypeOption = { id: string; ticketName?: string; barId?: string | null };
+// 第 229 条 229-R7：票种下拉项（GET /api/v1/ticketing/ticket-types 的元素，本页只用 id 与票名）；JDL-24 另取所挂酒吧（空＝通票）判定价范围；
+//   含已存档的，已存档票种的规则也要判（688-R1），新建下拉不列已存档的。
+type TicketTypeOption = { id: string; ticketName?: string; barId?: string | null; archivedAt?: string | null };
 
 export function DynamicPricingPage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
   const [rules, setRules] = React.useState<TicketDynamicPricingRuleRow[]>([]);
@@ -196,7 +197,7 @@ export function DynamicPricingPage({ api, setActionResult, setGlobalError, effec
       // 票种与规则同读；票种读失败回空列表，不挡规则列表（真实接口回分页信封，两种形状都认）。
       const [ruleRows, typeRows] = await Promise.all([
         api.get<TicketDynamicPricingRuleRow[]>("/api/v1/ticketing/dynamic-pricing-rules"),
-        api.get<TicketTypeOption[] | { items?: TicketTypeOption[] }>("/api/v1/ticketing/ticket-types?includeArchived=false").catch(() => []),
+        api.get<TicketTypeOption[] | { items?: TicketTypeOption[] }>("/api/v1/ticketing/ticket-types?includeArchived=true").catch(() => []),
       ]);
       setRules(ruleRows);
       setTicketTypes(Array.isArray(typeRows) ? typeRows : typeRows?.items ?? []);
@@ -347,7 +348,7 @@ export function DynamicPricingPage({ api, setActionResult, setGlobalError, effec
               validate: () => (!ticketTypeId ? TEXT.ticketTypeRequired : ruleName.trim() ? null : TEXT.nameRequired),
               content: (
                 <>
-                  <label><span>{TEXT.ticketType}</span><select data-testid="dynamic-pricing-ticket-type" value={ticketTypeId} onChange={(event) => setTicketTypeId(event.target.value)}><option value="">请选择票种</option>{ticketTypes.map((type) => <option key={type.id} value={type.id}>{type.ticketName ?? type.id}</option>)}</select></label>
+                  <label><span>{TEXT.ticketType}</span><select data-testid="dynamic-pricing-ticket-type" value={ticketTypeId} onChange={(event) => setTicketTypeId(event.target.value)}><option value="">请选择票种</option>{ownTickets(pricingScope, ticketTypes).filter((type) => !type.archivedAt).map((type) => <option key={type.id} value={type.id}>{type.ticketName ?? type.id}</option>)}</select></label>
                   <label><span>{TEXT.ruleName}</span><input data-testid="dynamic-pricing-rule-name" value={ruleName} onChange={(event) => setRuleName(event.target.value)} placeholder={TEXT.ruleName} /></label>
                   <label><span>{TEXT.channel}</span><select data-testid="dynamic-pricing-guided-channel" value={salesChannel} onChange={(event) => setSalesChannel(event.target.value)}><option value="">全部渠道</option>{SALES_CHANNEL_CODES.map((code) => <option key={code} value={code}>{formatBusinessStatus(code)}</option>)}</select></label>
                 </>

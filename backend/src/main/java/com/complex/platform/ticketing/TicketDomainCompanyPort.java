@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 /**
  * 第十八批 BP 段第 354 条 354-R2、第 300 条 300-R1（ENUM:32「酒吧通票由娱乐平台公司负责；纯游乐票和纯游乐通票由游乐公司负责；演出票由传媒公司负责」；
@@ -12,7 +12,7 @@ public interface TicketDomainCompanyPort {
     /**
      * 商户业态对应的域主管公司：餐饮与零售取该项目城市项目公司，「其他」取商户档案主管公司，游乐、演出、酒吧取收入归属。
      *
-     * @throws com.complex.platform.common.api.ApiException 定不出时 409（CITY_PROJECT_COMPANY_MISSING 或 REVENUE_STREAM_ATTRIBUTION_MISSING）
+     * @throws com.complex.platform.common.api.ApiException 定不出时 409（CITY_PROJECT_COMPANY_MISSING、REVENUE_STREAM_ATTRIBUTION_MISSING；「其他」没指定主管公司为 MERCHANT_SUPERVISING_COMPANY_MISSING）
      */
     String domainCompanyOfMerchant(String merchantId);
 

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,7 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * 第十八批 DP 段第 619 条（改-14「按建议」：短期经营激励只许娱乐平台公司的人提交；ENUM:52、BSM:752「娱乐平台公司确需让第一段合计高于池金额的，
  * 须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批」；规矩 57 派驻人员不能办；规矩 3、BSM:576 最高权限照旧）：激励提交人闸与总览、
- * 转正响应里的「可提交短期经营激励」。娱乐平台公司的人＝不在派驻期、所属公司是本项目通票收入归属主体（平台默认 be_ent_platform，V375）。
+ * 转正响应里的「可提交短期经营激励」；第 713 条两种激励申请的撤回、第 714 条方案起草人不能审批。娱乐平台公司的人＝不在派驻期、所属公司是本项目通票收入归属主体（平台默认 be_ent_platform，V375）。
  * prod 档真实网页登录（浏览器设备编号 Cookie），最高权限走 USB 签名破窗登录；真实 HTTP、蛇形键。造数同 {@link PoolTrialFixture}（最不利一份池 3123），
  * 随测试事务回滚；预期 403 的请求放进保存点发（失败留痕另起事务落库）。
  */
@@ -56,6 +57,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class PassIncentiveSubmitterProdTests {
 
     private static final String BASE = "/api/v1/settlement/config";
+    private static final String INCENTIVES = "/incentive-applications/";
     private static final String REFUSAL = "短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交";
 
     @DynamicPropertySource
@@ -170,7 +172,90 @@ class PassIncentiveSubmitterProdTests {
         assertThat(data(activate(byPlatform, cityStaff)).path("incentive_submittable").asText()).isEqualTo("false");
     }
 
+    /**
+     * 第十八批 EN 段第 714 条（判-5、规矩 31「登记或处理过的人不能自己批，最高权限除外」、BSM:576；同超池审批申请）：方案起草人持平台审批权限，对别人代提的激励批准、
+     * 驳回都 403 SELF_ACTIVATION_FORBIDDEN；另一位审批人批准 200；最高权限批自己起草方案的激励照旧 200。修前起草人批准 200：状态断言即红。
+     */
+    @Test
+    void schemeDrafterCannotDecideIncentiveSubmittedByOthers() throws Exception {
+        RequestPostProcessor drafter = approver("d714");
+        String app = data(submit(draft(drafter, 5000), platformStaff, "k714")).path("id").asText();
+
+        for (String action : List.of("approve", "reject")) {
+            assertRefusal(isolated(() -> decide(INCENTIVES, app, action, drafter)), 403, "SELF_ACTIVATION_FORBIDDEN");
+        }
+        assertThat(data(decide(INCENTIVES, app, "approve", approver("o714"))).path("status").asText()).isEqualTo("approved");
+
+        RequestPostProcessor master = web.master();
+        String byMaster = data(submit(draft(master, 5000), platformStaff, "m714")).path("id").asText();
+        assertThat(data(decide(INCENTIVES, byMaster, "approve", master)).path("status").asText()).isEqualTo("approved");
+    }
+
+    /** 第十八批 EN 段第 713 条（规矩 48「送审的申请没批的能撤回」）：短期经营激励申请的撤回。修前没有这条路由（落到草案撤回口报 400）：状态断言即红。 */
+    @Test
+    void pendingIncentiveIsWithdrawnBySubmitterOrMasterOnly() throws Exception {
+        String version = draft(platformStaff, 5000);
+
+        assertWithdrawRules(INCENTIVES, () -> data(submit(version, platformStaff, "w" + (++seq))).path("id").asText());
+    }
+
+    /** 第 713 条：追溯激励申请的撤回，规则同上。待审申请直接插（提交走真实试算的用例在 {@link RetroIncentiveJdbcTests}）。 */
+    @Test
+    void pendingRetroIncentiveIsWithdrawnBySubmitterOrMasterOnly() throws Exception {
+        String fee = jdbc.queryForObject("SELECT id FROM channel_fee_configs WHERE project_id = ? AND fee_layer = 'route' AND channel = 'wechat'",
+                String.class, fx.project);
+
+        assertWithdrawRules("/retro-incentive-applications/", () -> {
+            String id = "pri_w" + (++seq) + "_" + s;
+            jdbc.update("INSERT INTO pass_retro_incentive_applications (id, config_type, config_id, retro_from, retro_to, project_ids, reason,"
+                    + " ticket_count, subsidy_cent, status, submitted_by) VALUES (?, 'channel_fee', ?, DATE '2016-07-01', DATE '2016-07-31',"
+                    + " ARRAY[?], '合同晚签补扣', 1, 20, 'pending', ?)", id, fee, fx.project, platformStaffId);
+            return id;
+        });
+    }
+
     // ───────── helpers ─────────
+
+    /**
+     * 撤回规则（样板 PassPoolOverflowProdTests ②）：审批人撤别人的 403 INCENTIVE_SUBMITTER_ONLY 且留失败痕迹；提交人撤回 200 已撤回、记撤回人，重放返回原结果；
+     * 撤回后再批 409 INCENTIVE_APPLICATION_NOT_PENDING 写「已撤回」；已批准的撤回 409；最高权限可撤别人的。
+     */
+    private void assertWithdrawRules(String path, Callable<String> newPending) throws Exception {
+        RequestPostProcessor approver = approver("a713");
+        String app = newPending.call();
+        assertRefusal(isolated(() -> decide(path, app, "withdraw", approver)), 403, "INCENTIVE_SUBMITTER_ONLY");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name LIKE '%incentive.withdraw_failed' AND business_id = ?",
+                Integer.class, app)).as("失败留痕").isEqualTo(1);
+        JsonNode withdrawn = data(decide(path, app, "withdraw", platformStaff));
+        assertThat(withdrawn.path("status").asText()).isEqualTo("withdrawn");
+        assertThat(withdrawn.path("decided_by").asText()).isEqualTo(platformStaffId);
+        assertThat(data(decide(path, app, "withdraw", platformStaff)).path("status").asText()).as("重放").isEqualTo("withdrawn");
+        assertThat(assertRefusal(isolated(() -> decide(path, app, "approve", approver)), 409, "INCENTIVE_APPLICATION_NOT_PENDING"))
+                .isEqualTo("该申请已撤回，不能再审");
+
+        String approved = newPending.call();
+        data(decide(path, approved, "approve", approver));
+        assertRefusal(isolated(() -> decide(path, approved, "withdraw", platformStaff)), 409, "INCENTIVE_APPLICATION_NOT_PENDING");
+
+        assertThat(data(decide(path, newPending.call(), "withdraw", web.master())).path("status").asText()).isEqualTo("withdrawn");
+    }
+
+    private RequestPostProcessor approver(String label) throws Exception {
+        return web.staff("usr_" + label + "_" + s, "platform_admin", "be_ent_platform", null, "settlement.config.view", "settlement.config.manage",
+                "settlement.bill.special_approve");
+    }
+
+    private ResultActions decide(String path, String app, String action, RequestPostProcessor who) throws Exception {
+        return mockMvc.perform(post(BASE + path + app + "/" + action).with(who).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"idempotency_key\":\"%s_%s_%d\"}".formatted(action, s, ++seq)));
+    }
+
+    /** 状态码与 detail_code 都对上，返回拒绝原因。 */
+    private String assertRefusal(MvcResult result, int status, String code) throws Exception {
+        assertThat(result.getResponse().getStatus()).as(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).isEqualTo(status);
+        assertThat(body(result).path("detail_code").asText()).isEqualTo(code);
+        return body(result).path("message").asText();
+    }
 
     private void assertRefused(MvcResult result, String version) throws Exception {
         assertThat(result.getResponse().getStatus()).isEqualTo(403);

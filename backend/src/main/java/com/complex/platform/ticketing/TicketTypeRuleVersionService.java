@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -63,8 +63,8 @@ public class TicketTypeRuleVersionService {
     private static final TypeReference<List<TicketTypeRuleVersionView.PriceRule>> PRICE_RULES = new TypeReference<>() { };
     private static final TypeReference<List<TicketTypeRuleVersionView.DynamicPricingRule>> DYNAMIC_RULES = new TypeReference<>() { };
     /** 复核单摘要用的人群中文名（PGM:287「界面全中文」；同后台票务策略页派生价人群）。 */
-    static final Map<String, String> VARIANT_NAMES = Map.of("member", "会员价", "new_customer", "新人价", "student", "学生价",
-            "group", "团体价", "channel", "渠道价");
+    static final Map<String, String> VARIANT_NAMES = Map.of("member", "会员价", "new_customer", "新人票", "student", "学生票",
+            "group", "多人票", "channel", "渠道价");
     /** 复核单摘要用的销售渠道中文名（动态价渠道取值同 TicketPricingService.SALES_CHANNELS，空为全部渠道）。 */
     private static final Map<String, String> CHANNEL_NAMES = Map.of("admin", "后台", "kiosk", "触摸屏一体机", "miniapp", "小程序",
             "app", "客人手机应用", "web", "网页", "channel", "第三方渠道");
@@ -138,7 +138,7 @@ public class TicketTypeRuleVersionService {
                 throw ApiException.badRequest("VALIDATION_FAILED",
                         "须指定最终审批人：域内票填对应域主管公司的审批人，跨域组合通票填项目之上的平台审批人");
             }
-            requireApprover(approver, snapshot);
+            requireApprover(approver, snapshot, ticketType.projectId());
         }
         if (findOpen(ticketType.id()).filter(open -> "pending_review".equals(open.status())).isPresent()) {
             throw pendingConflict();
@@ -323,17 +323,17 @@ public class TicketTypeRuleVersionService {
      * 第十八批 BP 段 300-R1：按本版组成分流——有价权益（各业态价格大于 0）的经营域按主管公司归并后有两个及以上（跨域组合通票，同
      * TicketCatalogService#crossDomain 口径）须项目之上的平台权限；其余（域内票）须对应域主管公司的人，没有有价权益时按全部权益的提供方定。
      */
-    private void requireApprover(String approverId, TicketCatalogService.RuleSnapshot snapshot) {
-        List<TicketTypeRuleVersionView.Entitlement> paid = snapshot.entitlements().stream()
-                .filter(e -> e.componentPriceCent() != null && e.componentPriceCent() > 0L && e.domain() != null).toList();
-        long domains = paid.stream().map(e -> TicketCatalogService.FORMAT_DOMAINS.containsKey(e.domain())
-                ? TicketCatalogService.FORMAT_DOMAINS.get(e.domain())[0] : e.domain()).distinct().count();
-        if (domains >= 2) {
+    private void requireApprover(String approverId, TicketCatalogService.RuleSnapshot snapshot, String projectId) {
+        List<TicketTypeRuleVersionView.Entitlement> provided = snapshot.entitlements().stream()
+                .filter(e -> e.providerMerchantId() != null).toList();
+        List<String> paid = provided.stream().filter(e -> e.componentPriceCent() != null && e.componentPriceCent() > 0L)
+                .map(TicketTypeRuleVersionView.Entitlement::providerMerchantId).distinct().toList();
+        if (writeScope.crossDomain(paid, projectId)) {
             requirePlatformApprover(approverId);
             return;
         }
-        writeScope.requireDomainApprover(approverId, (paid.isEmpty() ? snapshot.entitlements() : paid).stream()
-                .map(TicketTypeRuleVersionView.Entitlement::providerMerchantId).filter(Objects::nonNull).distinct().toList());
+        writeScope.requireDomainApprover(approverId, paid.isEmpty()
+                ? provided.stream().map(TicketTypeRuleVersionView.Entitlement::providerMerchantId).distinct().toList() : paid, projectId);
     }
 
     /** 能看全部项目（平台管理员，或经勾了「可以查看全部项目」的角色持有审批权限码）；对同一原话的既有落法见决策台账第 75 条 18C。 */

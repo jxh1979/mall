@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -310,7 +310,7 @@ public class PassPoolOverflowService {
         auth.requirePlatformScope();
     }
 
-    private static ApiException notPendingConflict(Map<String, Object> row, String what) {
+    static ApiException notPendingConflict(Map<String, Object> row, String what) {
         return ApiException.conflict("INCENTIVE_APPLICATION_NOT_PENDING",
                 ("withdrawn".equals(row.get("status")) ? "该申请已撤回，" : "该申请已审批，") + what);
     }

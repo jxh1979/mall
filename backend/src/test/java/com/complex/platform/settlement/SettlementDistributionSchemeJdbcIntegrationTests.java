@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -229,6 +229,38 @@ class SettlementDistributionSchemeJdbcIntegrationTests {
                         .with(staffs.staff("tds_staff_" + suffix, "staff", project, null, "merchant.portal.settlement.view")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail_code").value("MERCHANT_SCOPE_REQUIRED"));
+    }
+
+    /**
+     * 第十八批 EN 段第 712 条 712-R1（ENUM:52「须提前向受影响的酒吧商户发出通告」）：在架通票的酒吧入场模板已存档（正常入口由 510-R1 拦住，直接造），
+     * 这张票照样在卖，这家酒吧照样收到通告。修前这家酒吧收不到：条数断言即红。
+     */
+    @Test
+    void barWhoseEntryTemplateIsArchivedStillGetsTheNotice() throws Exception {
+        String a = bar("ar", null);
+        passTicketCovering(a);
+        jdbc.update("UPDATE entitlement_templates SET archived_at = now() WHERE id = ?", "tds_et_" + a);
+        String id = draftId(saveDraft(drafter, rowsJson(2, 5700, 4300), "[]").andExpect(status().isOk()));
+
+        mockMvc.perform(post(BASE + "/" + id + "/activate").with(approver)).andExpect(status().isOk());
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM merchant_zone_notices WHERE source_id = ? AND merchant_id = ?",
+                Integer.class, id, a)).isEqualTo(1);
+    }
+
+    /** 通票停售后先存档票种、再存档入场模板的酒吧，已没有受影响的在售通票，方案转正不给它挂通告。修前照挂：条数断言即红。 */
+    @Test
+    void barWhoseTicketTypeIsArchivedGetsNoNotice() throws Exception {
+        String a = bar("as", null);
+        passTicketCovering(a);
+        jdbc.update("UPDATE ticket_types SET archived_at = now() WHERE id = ?", "tds_tt_" + suffix);
+        jdbc.update("UPDATE entitlement_templates SET archived_at = now() WHERE id = ?", "tds_et_" + a);
+        String id = draftId(saveDraft(drafter, rowsJson(2, 5700, 4300), "[]").andExpect(status().isOk()));
+
+        mockMvc.perform(post(BASE + "/" + id + "/activate").with(approver)).andExpect(status().isOk());
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM merchant_zone_notices WHERE source_id = ? AND merchant_id = ?",
+                Integer.class, id, a)).isZero();
     }
 
     /**

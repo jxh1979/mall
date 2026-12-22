@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -78,6 +78,8 @@ class DomainPassRuleVersion300Tests {
     private final List<String> orders = new ArrayList<>();
     private final List<String> contractTypes = new ArrayList<>();
     private int seq;
+    /** 本综合体的城市项目公司（餐饮、零售商户的域主管公司）。 */
+    private String city;
 
     @BeforeEach
     void seed() {
@@ -97,6 +99,7 @@ class DomainPassRuleVersion300Tests {
         }
         merchant(park, "域内票规则版本乐园", "amusement");
         merchant(restaurant, "域内票规则版本餐厅", "catering");
+        city = TicketSalesContractTestFixtures.projectCompany(jdbc, project);
 
         List<String> submit = List.of("ticket.product.manage", "ticket.product.view", "ticket.entitlement.manage",
                 "ticket.price_variant.manage", "governance.supervisor_review.view", "governance.supervisor_review.approve");
@@ -143,12 +146,13 @@ class DomainPassRuleVersion300Tests {
             jdbc.update("DELETE FROM ticket_type_entitlements WHERE ticket_type_id = ?", type);
             jdbc.update("DELETE FROM ticket_types WHERE id = ?", type);
         }
-        jdbc.update("DELETE FROM entitlement_templates WHERE merchant_id IN (?, ?, ?, ?)", barA, barB, park, restaurant);
+        jdbc.update("DELETE FROM entitlement_templates WHERE merchant_id LIKE ?", "%c300%" + s);
+        jdbc.update("DELETE FROM merchant_projects WHERE merchant_id = ?", restaurant);
         for (String bar : List.of(barA, barB)) {
             jdbc.update("DELETE FROM bar_products WHERE id = ?", "bp_" + bar);
             jdbc.update("DELETE FROM internal_price_catalog WHERE item_code = ?", "sku_" + bar);
         }
-        jdbc.update("UPDATE projects SET status = 'suspended' WHERE id = ?", project);
+        jdbc.update("UPDATE projects SET status = 'suspended' WHERE id LIKE ?", "prj_c300%" + s);
     }
 
     /**
@@ -278,7 +282,102 @@ class DomainPassRuleVersion300Tests {
                 .andExpect(jsonPath("$.detail_code").value("TICKET_TYPE_SCOPE_FORBIDDEN"));
     }
 
+    /**
+     * 第十八批 EN 段第 764 条 764-R1 ①（ENUM:195「酒吧通票、纯游乐通票等域内通票不得仅因商户业态再次做域间拆分」；BSM:1311「业态用于确定经营域、主管公司和域内
+     * 结算规则」）：酒吧通票草稿另配主管公司为娱乐平台公司的「其他」商户有价权益，仍是娱乐平台公司负责的域内票——由该公司没有「可以查看全部项目」的审批人批准上架。
+     * 修前判成跨域组合通票、要项目之上的平台权限，400：状态断言即红。
+     */
+    @Test
+    void otherMerchantUnderTheSameCompanyKeepsTheBarPassInItsDomain() throws Exception {
+        String approver = domainApprover("k", ENT, entApprover);
+        String pass = createTicketType(entSubmitter, "h", 13000L, null);
+        bind(entSubmitter, pass, template(entSubmitter, barA, "酒吧入场", "entry", null), 10000L, null).andExpect(status().isOk());
+        bind(entSubmitter, pass, template(entSubmitter, barA, "平台赠酒", "gift_drink", "bp_" + barA), 0L, "platform_funded")
+                .andExpect(status().isOk());
+        bind(entSubmitter, pass, template(entSubmitter, other("甲", ENT), "体验套餐", "dining", null), 3000L, null).andExpect(status().isOk());
+
+        publish(entSubmitter, pass, approver).andExpect(status().isOk());
+        String review = reviewOf(pass);
+        approve(entApprover, review).andExpect(status().isOk()); // 直接上级先批，再到最终审批人
+        approve(approver, review).andExpect(status().isOk());
+        assertThat(ticketStatus(pass)).isEqualTo("published");
+    }
+
+    /** 764-R1 ①后半：已上架酒吧通票再加两家同主管公司的「其他」商户有价权益，都存进草稿版 200。修前第一家就 409 TICKET_CROSS_DOMAIN_NEW_TYPE_REQUIRED：即红。 */
+    @Test
+    void publishedBarPassTakesOtherMerchantsUnderTheSameCompany() throws Exception {
+        String pass = publishedBarPass("i");
+        for (String tag : List.of("乙", "丙")) {
+            bind(entSubmitter, pass, template(entSubmitter, other(tag, ENT), "体验套餐", "dining", null), 3000L, null).andExpect(status().isOk());
+        }
+        assertThat(JsonPath.<String>read(versions(pass), "$.data.items[0].status")).isEqualTo("draft");
+    }
+
+    /** 764-R1 ②：餐饮加主管公司为本综合体城市项目公司的「其他」商户不算跨域，由城市项目公司的人审批。修前 400：状态断言即红。 */
+    @Test
+    void cateringWithAnOtherMerchantUnderTheCityCompanyIsApprovedByThatCompany() throws Exception {
+        String approver = domainApprover("c", city, admin);
+        String pass = createTicketType(admin, "j", 8000L, null);
+        bind(admin, pass, template(admin, restaurant, "正餐", "dining", null), 5000L, null).andExpect(status().isOk());
+        bind(admin, pass, template(admin, other("丁", city), "体验套餐", "dining", null), 3000L, null).andExpect(status().isOk());
+
+        publish(admin, pass, approver).andExpect(status().isOk());
+        assertThat(JsonPath.<String>read(versions(pass), "$.data.items[0].status")).isEqualTo("pending_review");
+    }
+
+    /** 764-R1 ③：酒吧加主管公司为中央餐饮公司的「其他」商户仍是跨域组合通票，须项目之上的平台权限审批。 */
+    @Test
+    void otherMerchantUnderAnotherCompanyIsStillCrossDomain() throws Exception {
+        String approver = domainApprover("x", ENT, entApprover);
+        String pass = barPass("l");
+        bind(entSubmitter, pass, template(entSubmitter, other("戊", "be_central_catering"), "体验套餐", "dining", null), 3000L, null)
+                .andExpect(status().isOk());
+        reprice(entSubmitter, pass, 23000L, 100).andExpect(status().isOk());
+
+        publish(entSubmitter, pass, approver).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("须由项目之上的平台权限审批")));
+        publish(entSubmitter, pass, entApprover).andExpect(status().isOk());
+    }
+
+    /**
+     * 764-R1 ④（第十八批裁决 18「按业务发生地」）：餐厅主综合体在本综合体、另在乙经营，票种归乙——由乙的城市项目公司审批，填本综合体的 400。
+     * 修前按餐厅主综合体认，乙的审批人 400：状态断言即红。
+     */
+    @Test
+    void domainCompanyFollowsTheTicketProject() throws Exception {
+        String yi = "prj_c300y_" + s;
+        jdbc.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at)"
+                + " VALUES (?, 'complex', ?, 'active', now(), now())", yi, "域内票规则版本乙综合体" + s);
+        jdbc.update("INSERT INTO merchant_projects (merchant_id, project_id) VALUES (?, ?)", restaurant, yi);
+        String jiaApprover = domainApprover("j", city, admin);
+        String yiApprover = domainApprover("y", TicketSalesContractTestFixtures.projectCompany(jdbc, yi), jiaApprover);
+        String pass = createTicketType(admin, "m", 5000L, null, yi);
+        bind(admin, pass, template(admin, restaurant, "正餐", "dining", null), 5000L, null).andExpect(status().isOk());
+
+        publish(admin, pass, jiaApprover).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("最终审批人须是该公司的人员")));
+        publish(admin, pass, yiApprover).andExpect(status().isOk());
+    }
+
     // ─────────────────────────── 夹具 ───────────────────────────
+
+    /** 「其他」业态商户，档案主管公司为 company。 */
+    private String other(String tag, String company) {
+        String id = "oth_c300_" + (++seq) + "_" + s;
+        merchant(id, "域内票规则版本其他商户" + tag, "other");
+        jdbc.update("UPDATE merchants SET supervising_company_id = ?, supervising_company_reason = '无对应经营域' WHERE id = ?", company, id);
+        return id;
+    }
+
+    /** company 的票种规则审批人：持审批权限、没勾「可以查看全部项目」，是 inferior 的直接上级。 */
+    private String domainApprover(String tag, String company, String inferior) {
+        String id = "usr_c300_o" + tag + "_" + s;
+        user(id, "staff", company, role("域内票规则公司审批" + (++seq) + s, "platform", false,
+                List.of("ticket.product.publish.approve", "governance.supervisor_review.view", "governance.supervisor_review.approve")));
+        jdbc.update("INSERT INTO staff_level_assignments (user_id, staff_level_id, organization_id) VALUES (?, 'lvl_m3_upper', ?)", id, company);
+        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", inferior, id);
+        return id;
+    }
 
     /** 酒吧通票另配餐饮商户提供、平台出资的零元餐饮小食。 */
     private String barPassWithSnack(String tag) throws Exception {
@@ -308,11 +407,16 @@ class DomainPassRuleVersion300Tests {
     }
 
     private String createTicketType(String who, String tag, long priceCent, String barId) throws Exception {
+        return createTicketType(who, tag, priceCent, barId, null);
+    }
+
+    private String createTicketType(String who, String tag, long priceCent, String barId, String projectId) throws Exception {
         String body = send(who, post("/api/v1/ticketing/ticket-types"), """
                 {"idempotency_key": "c300-%s-%s", "ticket_name": "域内票规则版本票%s%s", "base_calendar_price_mode": "weekday_weekend_holiday",
                  "weekday_price_cent": %d, "weekend_price_cent": %d, "holiday_price_cent": %d, "stock_required": false,
-                 "combo_discount_rate": 100, "bar_id": %s}
-                """.formatted(tag, s, tag, s, priceCent, priceCent, priceCent, barId == null ? "null" : "\"" + barId + "\""))
+                 "combo_discount_rate": 100, "bar_id": %s, "project_id": %s}
+                """.formatted(tag, s, tag, s, priceCent, priceCent, priceCent, barId == null ? "null" : "\"" + barId + "\"",
+                        projectId == null ? "null" : "\"" + projectId + "\""))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         String id = JsonPath.read(body, "$.data.id");
         ticketTypes.add(id);

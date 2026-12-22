@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import type { AdminPageProps } from "../../types";
 import { PermissionButton, useCan } from "../../security/Can";
@@ -8,6 +8,7 @@ import type { RetroIncentivePrefill } from "./RetroApplicationForm";
 
 // 第十八批 DH 段第 395 条 E1-RF5 二、E1-RF6 二（追-79「试算会超池就不让提，先走短期激励审批」；2026-12-02「给追溯开一种激励审批：申请人填理由、
 // 列出多少张要贴多少，有平台审批权限的人批了，这份追溯才能提」）：追溯激励的提交、列表与批准驳回；提交人本人不见批准驳回（最高权限除外）。
+// 第十八批 EN 段第 713 条（规矩 48 送审没批的能撤回）：待审的由提交人本人或最高权限撤回。
 const BASE = "/api/v1/settlement/config/retro-incentive-applications";
 const MANAGE = ["settlement.config.manage"];
 const APPROVE = ["settlement.bill.special_approve"];
@@ -59,18 +60,23 @@ export function RetroIncentivePanel({ api, effectivePermissions, userId, isMaste
       {error ? <p className="admin-error" data-testid="retro-incentive-error">{error}</p> : null}
       <table className="admin-table" data-testid="retro-incentives">
         <thead><tr><th>费种</th><th>版本</th><th>起止日</th><th>票数</th><th>要贴多少</th><th>状态</th><th>操作</th></tr></thead>
-        <tbody>{rows.map((r) => (
-          <tr key={r.id} data-testid={`retro-incentive-${r.id}`}>
+        <tbody>{rows.map((r) => {
+          const decidable = r.status === "pending" && canApprove && (isMaster || r.submittedBy !== userId);
+          const withdrawable = r.status === "pending" && (isMaster || r.submittedBy === userId);
+          return <tr key={r.id} data-testid={`retro-incentive-${r.id}`}>
             <td>{r.feeLabel}</td><td>{r.versionLabel}</td><td>{cnDate(r.retroFrom)} 至 {cnDate(r.retroTo)}</td><td>{r.ticketCount}</td>
             <td>{retroYuan(r.subsidyCent)}</td><td>{RETRO_INCENTIVE_STATUS_LABELS[r.status] ?? "其他状态"}</td>
-            <td>{r.status === "pending" && canApprove && (isMaster || r.submittedBy !== userId) ? <>
+            <td>{decidable ? <>
               <button type="button" data-testid={`retro-incentive-approve-${r.id}`} disabled={busy}
                 onClick={() => void run(() => api.post(`${BASE}/${encodeURIComponent(r.id)}/approve`, {}))}>批准</button>
               <button type="button" data-testid={`retro-incentive-reject-${r.id}`} disabled={busy}
                 onClick={() => void run(() => api.post(`${BASE}/${encodeURIComponent(r.id)}/reject`, {}))}>驳回</button>
-            </> : "—"}</td>
-          </tr>
-        ))}</tbody>
+            </> : null}
+              {withdrawable ? <button type="button" data-testid={`retro-incentive-withdraw-${r.id}`} disabled={busy}
+                onClick={() => void run(() => api.post(`${BASE}/${encodeURIComponent(r.id)}/withdraw`, {}))}>撤回</button> : null}
+              {decidable || withdrawable ? null : "—"}</td>
+          </tr>;
+        })}</tbody>
       </table>
     </div>
   );

@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -12,6 +12,18 @@ const MANAGE_PERMS: EffectivePermissionsState = {
   status: "ready", value: { grants: ["settlement.config.view", "settlement.config.manage"], denies: [], wildcard: false },
 };
 const REASON = "短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交";
+
+// 第 713 条（规矩 48 送审没批的能撤回）、第 714 条（规矩 31：提交人与方案起草人都不能批，最高权限除外）：待审激励行。
+const APPROVER_PERMS: EffectivePermissionsState = {
+  status: "ready", value: { grants: ["settlement.config.view", "settlement.config.manage", "settlement.bill.special_approve"], denies: [], wildcard: false },
+};
+function pendingScheme() {
+  const data = scheme(true);
+  return { ...data, versions: [{ ...data.versions[0], status: "draft", state: "draft", drafted_by: "u_drafter" }],
+    incentive_applications: [{ ...data.incentive_applications[0], status: "pending", submitted_by: "u_submitter", decided_by: null }] };
+}
+const renderAs = (id: string, username = id) => render(<DistributionSchemePanel api={new AdminApi("test-token")}
+  effectivePermissions={APPROVER_PERMS} user={{ id, username } as never} />);
 
 // 凭激励转正、生效中的版本（有已批准且定了有效期的激励）：可提交重审，按钮出现。
 function scheme(submittable: boolean) {
@@ -98,5 +110,45 @@ describe("DistributionSchemePanel 最高权限本人提交即转正（第 600 �
     await waitFor(() => expect(screen.queryByTestId("distribution-scheme-version-tdsv_new")).not.toBeNull());
     await waitFor(() => expect((screen.getByTestId("distribution-scheme-save") as HTMLButtonElement).disabled).toBe(false));
     expect(screen.queryByTestId("distribution-scheme-error")?.textContent ?? null).toBe(message);
+  });
+});
+
+describe("DistributionSchemePanel 激励申请的撤回与审批人（第 713、714 条）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("提交人：看得到撤回、点了打 withdraw；批准驳回置灰并写明原因", async () => {
+    stubScheme(pendingScheme());
+    renderAs("u_submitter");
+
+    await waitFor(() => expect(screen.queryByTestId("distribution-scheme-incentive-withdraw-pia_e1")).not.toBeNull());
+    expect(screen.getByTestId("distribution-scheme-incentive-approve-pia_e1").hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByTestId("distribution-scheme-incentive-withdraw-pia_e1"));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url, init]) => init?.method === "POST"
+      && String(url).endsWith("/api/v1/settlement/config/incentive-applications/pia_e1/withdraw"))).toBe(true));
+  });
+
+  it("方案起草人：别人代提的也不能批准驳回，写明原因，没有撤回", async () => {
+    stubScheme(pendingScheme());
+    renderAs("u_drafter");
+
+    await waitFor(() => expect(screen.queryByTestId("distribution-scheme-incentive-approve-pia_e1")?.hasAttribute("disabled")).toBe(true));
+    expect(screen.getByTestId("distribution-scheme-incentive-reject-pia_e1").hasAttribute("disabled")).toBe(true);
+    expect(screen.getByTestId("distribution-scheme-incentive-self-pia_e1").textContent)
+      .toBe("提交人与方案起草人不能审批这份激励申请，须另一位有平台审批权限的人审批");
+    expect(screen.queryByTestId("distribution-scheme-incentive-withdraw-pia_e1")).toBeNull();
+  });
+
+  it("另一位审批人：可批准、没有撤回；最高权限：可批准也可撤回", async () => {
+    stubScheme(pendingScheme());
+    const other = renderAs("u_other");
+    await waitFor(() => expect(screen.queryByTestId("distribution-scheme-incentive-approve-pia_e1")?.hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByTestId("distribution-scheme-incentive-withdraw-pia_e1")).toBeNull();
+    other.unmount();
+
+    renderAs("usr_master_authority", "master-authority");
+    await waitFor(() => expect(screen.queryByTestId("distribution-scheme-incentive-withdraw-pia_e1")).not.toBeNull());
+    expect(screen.getByTestId("distribution-scheme-incentive-approve-pia_e1").hasAttribute("disabled")).toBe(false);
   });
 });

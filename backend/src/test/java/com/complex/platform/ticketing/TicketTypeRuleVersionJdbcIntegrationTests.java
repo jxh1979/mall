@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -98,6 +98,8 @@ class TicketTypeRuleVersionJdbcIntegrationTests {
         merchant(bar, "规则版本酒吧", "bar");
         merchant(park, "规则版本乐园", "amusement");
         merchant(restaurant, "规则版本餐厅", "catering");
+        // 第十八批 EN 段 764-R1：跨域按主管公司判，餐饮商户归本综合体唯一一家城市项目公司。
+        TicketSalesContractTestFixtures.projectCompany(jdbc, project);
         // 赠酒商品引用已获批生效的内部结算价目录条目（236-R2 发布闸）。
         jdbc.update("INSERT INTO internal_price_catalog (id, item_code, merchant_id, category, item_name, price_cent, status, is_draft,"
                 + " updated_by, created_at, updated_at) VALUES (?, ?, ?, 'beverage', '赠酒一杯', 2000, 'active', FALSE, 'seed_r3', now(), now())",

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -12,8 +12,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.support.StaffRequestFixture;
+import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -212,6 +215,16 @@ class TicketTypeReadScope614Tests {
         simulate(admin, b1, key).andExpect(status().isOk());
         denied(simulate(clerkA, b1, key));
         simulate(clerkA, a1, "c614-sim-own-" + s).andExpect(status().isOk());
+    }
+
+    /** 689-R1（PGM:659「所有业务数据默认按项目隔离」；BSM:707 红线④）：按商户收窄的十个读口（以上九个，加 614-R2 收窄的让利申请清单），契约写的数据范围须是商户，不是项目、渠道。 */
+    @Test
+    void contractStatesMerchantScopeForEveryNarrowedRead() throws Exception {
+        DocumentContext contract = JsonPath.parse(Files.readString(Path.of("..", "docs", "openapi", "openapi-p0.json")));
+        assertThat(List.of("listTicketTypes", "listTicketTypeGiftCoverage", "getTicketTypeMinGiftCups", "listTicketTypeRuleVersions",
+                "ticketTypePriceCheck", "listTicketPriceRules", "listTicketDynamicPricingRules", "simulateTicketDynamicPricing",
+                "listEntitlementTemplates", "listTicketTypeConcessionApplications")).allSatisfy(operation -> assertThat(contract.<List<String>>read(
+                        "$.paths[*][*][?(@.operationId == '" + operation + "')]['x-data-scope']")).as(operation).containsExactly("merchant"));
     }
 
     // ─────────────────────────── 夹具 ───────────────────────────

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -113,7 +113,7 @@ public class InternalPriceScope implements TicketDomainCompanyPort {
     /** 第 721 条 JDT-23：按所给项目解析（项目为空按商户主项目，即单参口径）；「其他」的档案主管公司不随项目变。 */
     @Override
     public String domainCompanyOfMerchant(String merchantId, String projectId) {
-        Map<String, Object> m = jdbc.queryForMap("SELECT merchant_type, project_id, supervising_company_id FROM merchants WHERE id = ?",
+        Map<String, Object> m = jdbc.queryForMap("SELECT merchant_name, merchant_type, project_id, supervising_company_id FROM merchants WHERE id = ?",
                 merchantId);
         String project = projectId != null ? projectId : (String) m.get("project_id");
         String company = switch (String.valueOf(m.get("merchant_type"))) {
@@ -126,7 +126,14 @@ public class InternalPriceScope implements TicketDomainCompanyPort {
                 }
                 yield companies.getFirst();
             }
-            case "other" -> (String) m.get("supervising_company_id");
+            case "other" -> {
+                // 第十八批 EN 段 762-R1（ENUM:195；规矩 40 写名称不写编号）：未指定主管公司的，写明去商户档案补齐（同 TicketTypeWriteScope.requireSupervisingCompany）。
+                if (m.get("supervising_company_id") == null) {
+                    throw ApiException.conflict("MERCHANT_SUPERVISING_COMPANY_MISSING", "商户「" + m.get("merchant_name")
+                            + "」业态为「其他」，还没有在商户档案指定主管公司；请先去商户档案补齐");
+                }
+                yield (String) m.get("supervising_company_id");
+            }
             case "amusement" -> attributions.resolveManagementEntity(project, "amusement_ticket");
             case "media" -> attributions.resolveManagementEntity(project, "performance_ticket");
             default -> attributions.resolveManagementEntity(project, TicketDistributionSettlementService.REVENUE_STREAM_ALL_PASS_TICKET);
