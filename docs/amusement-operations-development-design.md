@@ -1,10 +1,10 @@
-# 游乐设施运营系统开发设计文档 V0.25
+# 游乐设施运营系统开发设计文档 V0.26
 
 > **口径修订（2026-08-06 R10）：「人工放行」已废止**——ENUM「核销记录状态」条 明确「**系统不提供人工放行：核销要么成功、要么拒绝或失败，任何岗位、任何权限都不能以人工方式让一笔不满足规则的核销通过**」（DEC-CFG-2026-08-03-12 / DEC-R6-08）。本文原有的「人工放行」流程（§6.5）、表 `AmusementManualOverride`、状态取值 `manual_override`、端点 `/api/v1/amusement/manual-overrides`、权限点 `amusement.verification.override`、事件 `amusement.verification_overridden`、指标与页面入口**一律废止**，废止处就地标注；已实现的表、端点与取值待代码轮下线，期间不得新增调用、不得新写入。
 
 > **口径修订（2026-08-06 R10）：「场次容量／三维度容量」已废止**——BSM「容量控制」条 明确「**只按单个游乐项目的实时在玩人数控制容量，不再按场次/时段或点位/设备另设容量；排队人数不占用容量**」（DEC-R5-2026-08-04-04；R8 用户裁决 D-02）。本文原「按项目 + 场次/时段 + 点位/设备三维度取最小可放行余量」的容量判定口径**整体废止**，一律改为「**项目容量（实时在玩人数）**」单维；双阈值不变（运营容量软上限告警放行、安全容量硬上限阻断并自动停运）。`amusement_capacity_config`、`amusement_capacity_snapshot` 的场次维与点位/设备维字段待代码轮下线，期间不得据以新增受控维度。
 
-> 版本：V0.25 ｜ 最后更新：2026-12-22 ｜ 迁移证据：保留历史迁移记录；TK-17/18 新增 V483/V484/V487 ｜ 状态：现行；本批同步单项目容量、营业日配置与实际结束实现，未完成项仍单列。
+> 版本：V0.26 ｜ 最后更新：2026-12-22 ｜ 迁移证据：保留历史迁移记录；TK-17/18 新增 V483/V484/V487 ｜ 状态：现行；本批同步单项目容量、营业日配置与实际结束实现，未完成项仍单列。
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 >
@@ -405,7 +405,7 @@ stateDiagram-v2
 ### 6.8 全园故障与补偿通票
 
 - 单台设备或单个项目故障不直接触发补偿通票；只有整个游乐园故障并影响整体履约时，才可向受影响客人发放补偿通票。
-- 补偿仍在原票下按受影响人份或次份办理。故障时已原入场且履约受影响者另补一次完整权益（酒水、礼品重新提供），原核销与结算不回改、不重复积分和成长值；仍符合资格的未核销份额仅延期、不加原次数。故障解除后才完成本次原入场者取消该事件下补偿资格，故障时持有效未核票不保留延期；故障时已原入场受影响、解除后使用获发补偿者不受此排除。未核延期及其首次使用正常计分仅适用于仍符合资格者。
+- 补偿仍在原票下按受影响人份或次份办理。故障时已原入场且履约受影响者另补一次完整权益（酒水、礼品重新提供），原核销与结算不回改、不重复积分和成长值；仍符合资格的未核销份额仅延期、不加原次数。故障解除后才完成本次原入场者取消该事件下补偿资格，故障时持有效未核票不保留延期；故障时已原入场受影响、解除后使用获发补偿者不受此排除。未核延期及其首次使用正常记成长值（积分付款时已记，不再产生）仅适用于仍符合资格者。
 - 补偿记录关联原票、对应人份/次份、原场次、故障事件和原因，同一故障同一原份额只补一次；有效期按项目配置，范围 1～3650 天、默认一年、自发放日起算。批量发放前由游乐公司负责人和工程或安全岗位共同确认。“我的票”逐份显示补偿标注及实际有效期，不新增专用通知渠道。新增完整补偿的承担主体、实际履约时内部价及规则版本继续按已批准 HTML 执行。
 - 全园故障生效后，停止纯游乐票及含游乐权益通票新销售，同时仅停止游乐相关核销，联合票正常酒吧权益仍可用。上述票种待支付单停止付款；停售期间尚未受理的渠道晚回流即使故障前已付也拒绝，核实已收款后原路退款，保留收退款凭证并跟踪实际成功、不得重复退款。此前已成功受理订单的重复回调仍幂等返回原结果。局部故障仍按付款前提示规则处理。本节不将新资格排除扩至大楼系统故障兜底或多次通票安全事件，也不自动作废正常原票或追收已使用历史补偿。
 
@@ -1228,7 +1228,7 @@ com.complex.amusement
 - **表**：`amusement_compensation_policies`（project_id PK、validity_days、min_days、max_days；出厂行 `__global__` 365 天；CHECK 1 ≤ min ≤ value ≤ max ≤ 3650，V461）；`amusement_fault_compensation_batches`（fault_id、status pending_confirmation|issued、reason、bearer_company_id＝决定发放补偿的域主管公司法律主体、validity_days、window_from/to＝故障生效→解除（未解除取发起时点）、valid_until、发起/确认的人与岗位、计数；部分唯一索引同故障只一个待确认批次）；`amusement_fault_compensation_items`（entitlement_id＝原票受影响游乐权益行即一个人份、order/ticket_type/parent_ticket/slot/customer、kind extend|full_reissue、share_count、original_session_id、original_entry_verification_id、original_valid_to、status pending|issued|used、new_valid_to、compensation_entitlement_ids、fulfilled_verification_id/at/settlement_price_cent；唯一键 (fault_id, entitlement_id)）；`issued_entitlements.compensation_item_id`。 **业务约束**：有效期允许范围为 1～3650 天、默认一年；TK-12 已由 V461、服务校验和页面整数校验共同保证范围，1 与3650可配置，0／3651／非整数不能提交有效配置。
 - **既有候选快照实现（发起时）**：① 已入场核销受影响：`amusement_verifications`（entry、success）所在场次与故障时间窗相交、故障前未出场，取游乐类权益行 → full_reissue；② 未核销有效期内：游乐类权益 active、剩余次数>0、故障生效时点在 [valid_from, valid_to] → extend。两者均排除补偿补发行与同故障已补偿人份；综合体口径：场次所属游乐项目/票种归属商户的 `merchants.project_id` 为空或等于故障项目。 **最新资格承接**：候选快照不是最终资格。按本次受影响原人份/次份的原入场事实，故障解除后才原入场者取消该事件下资格及未核延期；不能仅凭故障时有效未核记录维持资格。已原入场受影响者解除后使用补偿不在取消范围。发放与使用链须承接该判断，不能用补偿本身的使用时点误判原入场。
 - **既有发放实现（确认时，须先承接最新资格）**：extend → `valid_to = GREATEST(valid_to, 发放日 + validity_days)`，次数不变；full_reissue → 按原票该人份售出时所发权益（同父票同座次、非补偿补发行，场次终结作废的与已用完的照样算）逐行补发（次数按 TK-10 单次份折算、allocated_revenue 0、同订单/父票/座次、`compensation_item_id`；第十八批 AW 段第 296 条 296-R1 起不读票种现绑定，售出后票种再加或改的权益不补给早先售出的票）。 只对仍符合 §6.8 资格的原份额执行，不通过改写原成功核销或原结算消除资格差异。
-- **核销挂钩**（`TicketVerificationService`）：补偿行成功核销 → 不发 `PointsConfirmRequestedEvent`、`sumOrderUnits` 排除补偿行；经 `ticketing.CompensationFulfillmentPort`（amusement 实现 `AmusementCompensationFulfillmentAdapter`）把核销记录、时点、结算价锁定到补偿记录（issued → used，一次）。 本段不重复计分只适用于完整补发机会；仍符合资格、仅延长原核销权的未核票首次使用，继续按原票务积分及成长值规则处理。
+- **核销挂钩**（`TicketVerificationService`）：补偿行成功核销 → 不发 `PointsConfirmRequestedEvent`、`sumOrderUnits` 排除补偿行；经 `ticketing.CompensationFulfillmentPort`（amusement 实现 `AmusementCompensationFulfillmentAdapter`）把核销记录、时点、结算价锁定到补偿记录（issued → used，一次）。 本段不重复计分只适用于完整补发机会；仍符合资格、仅延长原核销权的未核票，原付款时产生的积分照旧有效，首次使用不再产生积分，成长值仍按原规则在核销时记入。
 - **双岗位**：发起/确认沿用 V446 两个岗位权限码与 `requireSecondPerson`（同一人 403、同岗位 409）。
 - **端点**：`GET/POST /api/v1/amusement/compensation-policies/{project_id}`、`GET/POST /api/v1/amusement/park-wide-faults/{fault_id}/compensation-batches`、`POST /api/v1/amusement/compensation-batches/{batch_id}/confirm`、`GET /api/v1/amusement/compensation-batches/{batch_id}/items`。后台页 ADM-AMU-007。
 - **展示及费用承接**：客人端“我的票”须逐受影响人份或次份展示补偿标注及其实际有效期，不只展示原票首项有效期、不新增短信或专用通知渠道。完整补偿新增履约费用由决定补偿的具体域主管公司承担，按补偿实际履约时生效的内部价及规则版本锁定，原履约与结算不回改；现有 bearer_company_id 及履约记录仅为承接基础，结算与展示是否完成仍须实施验证。
@@ -1278,6 +1278,7 @@ P0 完成时必须满足：
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-22 | 改 | 抬头、§6.8、§15B | V0.26：第十八批 FP 段第 884 条：未核延期的票首次使用只记成长值，积分付款时已记、不再产生 | ENUM:148「延期后使用不再产生积分；成长值仍按原规则正常计算」；规矩 83（操作员 2026-12-22 积分铁律）；待开发清单第 884 条 |
 | 2026-12-22 | 实现现状 | §6.4、§7.9、§7.15、§7.16、§8.8 | V0.25：第十八批 EF 段第 474、475、537、642 条——登记收游客争议且不进统一异常表；两表加退场留存三列（V951）；停运停用记录带判定全文与姓名；不依赖的关键设备整项目停止只看另一台有没有未放行故障（V950 更新列说明） | BSM:1264、BSM:1272、BSM:1273；待开发清单第 474、475、537、642 条 |
 | 2026-12-22 | 改 | source_terminal | 终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |
 | 2026-11-24 | 改 | 抬头、§6.4.2 | V0.24：第十八批 CZ 段第 434 条 434-R1、434-R2：最高权限本人提交的综合体营业日版本即批准、不建复核单（同一时点已有已批准版本 409），「营业日配置」页对最高权限本人按钮写明提交即批准、不显示组织链最终审批人 | BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；BSM:1682；待开发清单第 434 条 |

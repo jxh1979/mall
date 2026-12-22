@@ -1,4 +1,4 @@
-<!-- 文件版本：V0.01 -->
+<!-- 文件版本：V0.02 -->
 <view class="page">
   <view wx:if="{{!loggedIn}}" id="login-required" class="card">
     <view>查看积分需要先登录</view>
@@ -22,7 +22,7 @@
 
     <view id="ticket-rewards" class="card">
       <view class="section-title">门票积分与成长值</view>
-      <view class="hint">奖励归实际使用会员。门票积分按核销时已公布生效的固定值计算，不随会员等级变化；等待期内有退款待处理时继续等待。</view>
+      <view class="hint">门票积分归付款人，付款成功后按付款时已公布的固定值记入，满等待期且没有退款才可用；成长值归实际入场使用的会员。</view>
       <view wx:if="{{notices.ticket}}" class="alert warn">{{notices.ticket}}</view>
       <view wx:if="{{pendingRecovery > 0}}" id="points-recovery" class="alert warn">待追回 {{pendingRecovery}} 积分；新增积分先抵扣待追回部分，结清前暂停兑换。</view>
       <view wx:if="{{!ticketRewards.length}}" class="hint">暂无门票奖励记录</view>

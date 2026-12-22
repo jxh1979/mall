@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.69
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.70
 
 ## 1. 文档定位
 
@@ -3959,7 +3959,7 @@
 | CUS/TIC-客人购票 | `confirmCustomerTicketPayment` | `POST` | `/api/v1/customer/orders/{order_id}/payments/{payment_intent_id}/confirm` | 客人回前台确认在线付款（查单） | `not_applicable` | `customer.payment_confirmed` / `customer.payment_confirm_failed` | app, miniapp | operation 级补充 |
 | CUS/TIC-客人购票 | `createCustomerTicketOrder` | `POST` | `/api/v1/customer/ticket-orders` | 客人自助购票下单 | `not_applicable` | `customer.ticket_order.created` / `customer.ticket_order.create_failed` | miniapp, app | operation 级补充 |
 | CUS/TIC-客人购票 | `getCustomerTicketQr` | `GET` | `/api/v1/customer/tickets/{ticket_id}/qr` | 我的动态二维码 | `not_applicable` | `ticket_credential.refreshed` / `ticket_credential.refresh_failed` | miniapp, app | operation 级补充 |
-| CUS/TIC-客人购票 | `getOwnTicketUseRewards` | `GET` | `/api/v1/customer/ticket-rewards` | 查看本人实际使用门票奖励及待追回积分 | `not_applicable` | `ticket.reward.customer.viewed` / `ticket.reward.customer.viewed.failed` | miniapp, app | operation 级补充 |
+| CUS/TIC-客人购票 | `getOwnTicketUseRewards` | `GET` | `/api/v1/customer/ticket-rewards` | 查看本人门票积分、成长值及待追回积分 | `not_applicable` | `ticket.reward.customer.viewed` / `ticket.reward.customer.viewed.failed` | miniapp, app | operation 级补充 |
 | CUS/TIC-客人购票 | `initiateCustomerTicketTransfer` | `POST` | `/api/v1/customer/ticket-transfers` | 发起门票转赠(手机号/微信链接/二维码) | `not_applicable` | `ticket_transfer.created` / `ticket_transfer.create_failed` | miniapp, app | operation 级补充 |
 | CUS/TIC-客人购票 | `listCustomerOrderTickets` | `GET` | `/api/v1/customer/orders/{order_id}/tickets` | 客人查询本人订单内票实例/权益（安全投影；点票出码，无需手输票 id） | `not_applicable` | `customer.order_tickets_viewed` / `customer.order_tickets_view_failed` | miniapp | operation 级补充 |
 | CUS/TIC-客人购票 | `listCustomerTicketChannels` | `GET` | `/api/v1/customer/ticket-channels` | 第三方渠道接入状态（匿名可读，供客户端置灰） | `public` | `not_applicable` / `not_applicable` | app, miniapp | operation 级补充 |

@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -8,10 +8,14 @@ import type { CustomerService } from "@complex/customer-core";
 describe("PointsPage", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  // 第 884 条（BSM:746；规矩 83）：积分行归付款人、写含几次与付款时间，成长值行归实际使用的会员、写核销时间；两种行各写各的，不混写。
   it("shows ticket use facts and disables redemption while points remain recoverable", async () => {
     const service = {
       getPoints: vi.fn().mockResolvedValue({ customerId: "c-1", balance: 320, level: "黄金" }),
-      listTicketRewards: vi.fn().mockResolvedValue({ pendingRecovery: 40, rewards: [{ id: "reward1", parentTicketId: "ticket1", slotIndex: 2, useIndex: 3, points: 100, growth: 7, waitingHours: 24, availableAt: "2026-10-20T08:00:00Z", status: "pending" }] }),
+      listTicketRewards: vi.fn().mockResolvedValue({ pendingRecovery: 40, rewards: [
+        { id: "reward1", kind: "points", parentTicketId: "ticket1", slotIndex: 2, useIndex: 1, useCount: 3, points: 300, growth: 0, waitingHours: 24, paidAt: "2026-10-19T08:00:00Z", verifiedAt: null, availableAt: "2026-10-20T08:00:00Z", status: "pending" },
+        { id: "reward2", kind: "growth", parentTicketId: "ticket1", slotIndex: 2, useIndex: 3, useCount: 1, points: 0, growth: 7, waitingHours: 0, paidAt: null, verifiedAt: "2026-10-19T12:00:00Z", availableAt: null, status: "confirmed" },
+      ] }),
       listTicketRewardRules: vi.fn().mockResolvedValue([{ id: "r1", ticketName: "游乐日票", projectName: "长沙项目", kind: "points", fixedValue: 100, version: "V0.01", effectiveAt: "2026-10-20T00:00:00Z", publishedAt: "2026-10-18T00:00:00Z" }]),
       listPointsLedger: vi.fn().mockResolvedValue([]),
       listMerchantRewards: vi.fn().mockResolvedValue([]),
@@ -21,7 +25,16 @@ describe("PointsPage", () => {
     render(<PointsPage service={service} />);
     await waitFor(() => expect(screen.getByTestId("points-recovery")).toHaveTextContent("待追回 40 积分"));
     expect(screen.getByText(/长沙项目 · 游乐日票/)).toBeInTheDocument();
-    expect(screen.getByText(/第 2 人份 · 第 3 次/)).toHaveTextContent("100 积分 · 7 成长值");
+    const tickets = screen.getByTestId("ticket-rewards");
+    expect(tickets).toHaveTextContent("门票积分归付款人，付款成功后按付款时已公布的固定值记入，满等待期且没有退款才可用；成长值归实际入场使用的会员。");
+    expect(tickets).not.toHaveTextContent("奖励归实际使用会员");
+    const [points, growth] = [...tickets.querySelectorAll(".ant-list-item")];
+    expect(points).toHaveTextContent("第 2 人份 · 含 3 次 · 300 积分");
+    expect(points).toHaveTextContent(`付款于 ${new Date("2026-10-19T08:00:00Z").toLocaleString("zh-CN")} · 待确认`);
+    expect(points).not.toHaveTextContent("成长值");
+    expect(growth).toHaveTextContent("第 2 人份 · 第 3 次 · 7 成长值");
+    expect(growth).toHaveTextContent(`核销于 ${new Date("2026-10-19T12:00:00Z").toLocaleString("zh-CN")} · 已确认`);
+    expect(growth).not.toHaveTextContent(/积分|待确认|等待期/);
     expect(screen.getByTestId("redeem-gift")).toBeDisabled();
     expect(screen.getByText(/原等待期至/)).toHaveTextContent("退款处理期间不发放");
   });

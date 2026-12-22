@@ -1,9 +1,11 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
+import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.ticketing.TicketCustomerPaidAt;
 import com.complex.platform.ticketing.TicketRewardFacts;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -11,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,9 +34,10 @@ public class TicketRewardService {
     private final ApplicationEventPublisher events;
     private final AuditEventService audit;
     private final LoyaltyService loyalty;
+    private final BusinessDayResolver businessDays;
     public TicketRewardService(JdbcTemplate jdbc,CustomerRepository customers,TicketRewardConfigService configs,
-            PointsRecoveryService recoveries,ApplicationEventPublisher events,AuditEventService audit,LoyaltyService loyalty){
-        this.jdbc=jdbc;this.customers=customers;this.configs=configs;this.recoveries=recoveries;this.events=events;this.audit=audit;this.loyalty=loyalty;
+            PointsRecoveryService recoveries,ApplicationEventPublisher events,AuditEventService audit,LoyaltyService loyalty,BusinessDayResolver businessDays){
+        this.jdbc=jdbc;this.customers=customers;this.configs=configs;this.recoveries=recoveries;this.events=events;this.audit=audit;this.loyalty=loyalty;this.businessDays=businessDays;
     }
 
     @EventListener
@@ -55,62 +59,130 @@ public class TicketRewardService {
 
     @EventListener
     @Transactional
+    public void paid(TicketRewardFacts.Issued event){recordPaidPoints(event.orderId());}
+
+    /** 付款时还没注册的客人，注册归集后按原付款时点补记；出票时没有会员、当时没记过。 */
+    @EventListener
+    @Transactional
+    public void claimed(TicketRewardFacts.Claimed event){recordPaidPoints(event.orderId());}
+
+    /**
+     * 第 884 条 884-R2（BSM:746「票务积分在付款成功时，按该时点已提前公布且已审批生效的票种或票务产品固定积分数值计算……记录付款人、付款时点、适用规则版本和本次积分数值，
+     * 并进入待确认」；ENUM:46「多次票每完成一次检票环节消耗一次入场次数」；规矩 83）：把整单各人份的积分一次记给订单会员，每人份一行＝固定值×票面入场次数
+     * （没有入场类权益的看游乐次数，都没有的算 1 份）。客人在第三方的付款时间早于收到的按客人那一刻。
+     */
+    private void recordPaidPoints(String orderId){
+        record Paid(String customer,String type,String project,Instant at){}
+        record Share(String parent,int slot,int uses){}
+        Paid order=jdbc.query("SELECT o.customer_id,o.ticket_type_id,o.project_id,"+TicketCustomerPaidAt.SQL.formatted("o","o.paid_at")+" AS paid_at FROM ticket_orders o WHERE o.id=?",
+                (rs,n)->new Paid(rs.getString(1),rs.getString(2),rs.getString(3),TicketRewardConfigService.instant(rs,"paid_at")),orderId).getFirst();
+        if(order.customer()==null) return;
+        List<Share> shares=jdbc.query("""
+            SELECT parent_ticket_id,slot_index,GREATEST(1,COALESCE(
+                MAX(total_times) FILTER (WHERE entitlement_type IN ('ticket','entry','admission')),
+                MAX(total_times) FILTER (WHERE entitlement_type LIKE 'amusement%'),1))
+            FROM issued_entitlements WHERE order_id=? AND parent_ticket_id IS NOT NULL AND compensation_item_id IS NULL
+            GROUP BY parent_ticket_id,slot_index ORDER BY parent_ticket_id,slot_index
+            """,(rs,n)->new Share(rs.getString(1),rs.getInt(2),rs.getInt(3)),orderId).stream()
+            .filter(share->!refundStatuses(share.parent(),share.slot()).contains("success")).toList();
+        if(shares.isEmpty()) return;
+        // 同 used：漏配规则只是不发这份奖励并留痕，不能让客人付了款出不了票、注册不了。
+        Optional<TicketRewardConfig> pointsRule=configs.effectiveOptional("points",order.type(),order.project(),null,order.at());
+        Optional<TicketRewardConfig> nationalRule=configs.effectiveOptional("national",null,null,null,order.at());
+        if(pointsRule.isEmpty() || nationalRule.isEmpty()){
+            audit.recordFailure("ticket.reward.blocked","not_applicable","ticket_order",orderId,null,null,"TICKET_REWARD_CONFIG_REQUIRED");
+            return;
+        }
+        TicketRewardConfig rule=pointsRule.get();
+        int hours=nationalRule.get().values().waitingHours();
+        for(Share share:shares){
+            lockParent(share.parent());
+            String id="tur_"+UUID.randomUUID().toString().replace("-","");
+            long points=Math.multiplyExact(rule.values().fixedValue(),(long)share.uses());
+            int inserted=jdbc.update("""
+                INSERT INTO ticket_use_rewards(id,kind,order_id,parent_ticket_id,slot_index,use_index,customer_id,project_id,points_rule_id,wait_rule_id,
+                points,growth,use_count,waiting_hours,paid_at,available_at,status) VALUES(?,'points',?,?,?,1,?,?,?,?,?,0,?,?,?,?,'pending')
+                ON CONFLICT(kind,parent_ticket_id,slot_index,use_index) WHERE status IN ('pending','confirmed') DO NOTHING
+                """,id,orderId,share.parent(),share.slot(),order.customer(),order.project(),rule.id(),nationalRule.get().id(),points,share.uses(),hours,
+                Timestamp.from(order.at()),Timestamp.from(order.at().plusSeconds(Math.multiplyExact((long) hours,3600L))));
+            if(inserted==0) continue;
+            // 补记时付款早于注册：积分账户（等级周期起点）按现在开，不倒签到付款那天。
+            ledger(id,order.customer(),points,account(order.customer(),Instant.now()).balance(),"earn","pending","购票待确认积分",order.at());
+            audit.recordSuccess("ticket.reward.pending","not_applicable","ticket_use_reward",id,null,orderId,Map.of("customer_id",order.customer(),"points",points,"rule_id",rule.id(),"paid_at",order.at().toString(),"use_count",share.uses()));
+        }
+    }
+
+    @EventListener
+    @Transactional
     public void used(TicketRewardFacts.Used event){
         if(event.credentialId()==null) return;
-        record Use(String order,String parent,int slot,int index,String type,String project,String member,
+        record Use(String order,String parent,int slot,LocalDate day,String type,String project,String member,
                    String holder,String entitlementType,String compensation,Instant at){}
-        // 第十八批 DG 段 460-R1（BSM:746「多次票按每次实际核销次份归属」「同一人次不得重复计算」；第十八批裁决 83「游乐票的「一次」即一个营业日（场次）」）：
-        // 按营业日计次的游乐票，次份按同一人份原票各游乐设施合计的第几个入场营业日编号——同一营业日各设施并为一份，隔天换设施另记一份。
-        // 被冲正的营业日仍占号，免得后面的编号前挪、撞上仍有效的那份；其余票种仍按该条权益第几次核销。
         List<Use> uses=jdbc.query("""
-            SELECT e.order_id,e.parent_ticket_id,e.slot_index,
-              CASE WHEN v.amusement_verification_id IS NOT NULL AND e.consumption_window='unlimited_in_day' THEN
-                (SELECT CAST(count(DISTINCT a.business_date) AS INTEGER) FROM entitlement_business_day_activations a
-                   JOIN issued_entitlements s ON s.id=a.entitlement_id
-                  WHERE s.parent_ticket_id=e.parent_ticket_id AND s.slot_index=e.slot_index AND s.compensation_item_id IS NULL
-                    AND a.business_date<=(SELECT av.business_date FROM amusement_verifications av WHERE av.id=v.amusement_verification_id))
-              ELSE e.used_times END,e.ticket_type_id,o.project_id,
-              cp.customer_id,h.holder_customer_id,e.entitlement_type,e.compensation_item_id,v.created_at
+            SELECT e.order_id,e.parent_ticket_id,e.slot_index,e.ticket_type_id,o.project_id,
+              cp.customer_id,h.holder_customer_id,e.entitlement_type,e.compensation_item_id,v.created_at,
+              COALESCE(e.merchant_id,tt.bar_id) AS provider,av.business_date AS ride_day
             FROM ticket_verifications v JOIN issued_entitlements e ON e.id=v.entitlement_id
               JOIN ticket_orders o ON o.id=e.order_id
+              JOIN ticket_types tt ON tt.id=e.ticket_type_id
+              LEFT JOIN amusement_verifications av ON av.id=v.amusement_verification_id
               JOIN ticket_credentials c ON c.id=? AND c.entitlement_id=e.id
               JOIN ticket_credential_presenters cp ON cp.credential_id=c.id
               JOIN ticket_slot_holders h ON h.parent_ticket_id=e.parent_ticket_id AND h.slot_index=e.slot_index
             WHERE v.id=? AND v.status='success'
-            """,(rs,n)->new Use(rs.getString(1),rs.getString(2),rs.getInt(3),rs.getInt(4),rs.getString(5),rs.getString(6),rs.getString(7),rs.getString(8),rs.getString(9),rs.getString(10),rs.getTimestamp(11).toInstant()),event.credentialId(),event.verificationId());
+            """,(rs,n)->new Use(rs.getString(1),rs.getString(2),rs.getInt(3),useDay(rs),rs.getString(4),rs.getString(5),rs.getString(6),rs.getString(7),rs.getString(8),rs.getString(9),rs.getTimestamp(10).toInstant()),event.credentialId(),event.verificationId());
         if(uses.isEmpty()) return;
         Use u=uses.getFirst();
         if(u.compensation()!=null || !(u.entitlementType().equals("ticket") || u.entitlementType().equals("entry") || u.entitlementType().equals("admission") || u.entitlementType().startsWith("amusement"))) return;
         if(!Objects.equals(u.member(),u.holder())) throw ApiException.forbidden("TICKET_REWARD_HOLDER_MISMATCH","核销会员与人份持有人不一致");
         lockParent(u.parent());
         if(jdbc.queryForObject("SELECT count(*) FROM ticket_reward_uses WHERE verification_id=?",Integer.class,event.verificationId())>0)return;
-        List<String> existing=jdbc.queryForList("SELECT id FROM ticket_use_rewards WHERE parent_ticket_id=? AND slot_index=? AND use_index=? AND status IN ('pending','confirmed')",String.class,u.parent(),u.slot(),u.index());
+        int index=useIndex(u.parent(),u.slot(),u.day());
+        List<String> existing=jdbc.queryForList("SELECT id FROM ticket_use_rewards WHERE kind='growth' AND parent_ticket_id=? AND slot_index=? AND use_index=? AND status IN ('pending','confirmed')",String.class,u.parent(),u.slot(),index);
         if(!existing.isEmpty()){
             jdbc.update("INSERT INTO ticket_reward_uses(verification_id,reward_id) VALUES(?,?)",event.verificationId(),existing.getFirst());return;
         }
         // 第 853 条（积分 PRD「缺少对应有效规则时该项不计算」）：漏配规则只是不发这份奖励并留痕，不能让客人进不了门。
-        Optional<TicketRewardConfig> pointsRule=configs.effectiveOptional("points",u.type(),u.project(),null,u.at());
         Optional<TicketRewardConfig> growthRule=configs.effectiveOptional("growth",u.type(),u.project(),null,u.at());
-        Optional<TicketRewardConfig> nationalRule=configs.effectiveOptional("national",null,null,null,u.at());
-        if(pointsRule.isEmpty() || growthRule.isEmpty() || nationalRule.isEmpty()){
+        if(growthRule.isEmpty()){
             audit.recordFailure("ticket.reward.blocked","not_applicable","ticket_verification",event.verificationId(),null,null,"TICKET_REWARD_CONFIG_REQUIRED");
             return;
         }
-        TicketRewardConfig points=pointsRule.get(),growth=growthRule.get(),policy=nationalRule.get();
+        TicketRewardConfig growth=growthRule.get();
         String id="tur_"+UUID.randomUUID().toString().replace("-","");
-        int hours=policy.values().waitingHours();
+        // 第 884 条 884-R3（BSM:746「票务成长值归实际使用的会员」）：核销只记成长值，直接已确认；积分付款时已记给付款人。
         jdbc.update("""
-            INSERT INTO ticket_use_rewards(id,order_id,parent_ticket_id,slot_index,use_index,verification_id,
-            customer_id,project_id,points_rule_id,growth_rule_id,wait_rule_id,points,growth,waiting_hours,
-            verified_at,available_at,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending')
-            """,id,u.order(),u.parent(),u.slot(),u.index(),event.verificationId(),u.member(),u.project(),points.id(),growth.id(),policy.id(),points.values().fixedValue(),growth.values().fixedValue(),hours,Timestamp.from(u.at()),Timestamp.from(u.at().plusSeconds(Math.multiplyExact((long) hours,3600L))));
+            INSERT INTO ticket_use_rewards(id,kind,order_id,parent_ticket_id,slot_index,use_index,verification_id,
+            customer_id,project_id,growth_rule_id,points,growth,verified_at,confirmed_at,status) VALUES(?,'growth',?,?,?,?,?,?,?,?,0,?,?,?,'confirmed')
+            """,id,u.order(),u.parent(),u.slot(),index,event.verificationId(),u.member(),u.project(),growth.id(),growth.values().fixedValue(),Timestamp.from(u.at()),Timestamp.from(u.at()));
         jdbc.update("INSERT INTO ticket_reward_uses(verification_id,reward_id) VALUES(?,?)",event.verificationId(),id);
         CustomerPointsAccountRecord account=account(u.member(),u.at());
         customers.savePoints(balance(account,account.balance(),Math.addExact(account.keepThresholdProgress(),growth.values().fixedValue()),u.at()));
         jdbc.update("INSERT INTO customer_growth_ledger(id,customer_id,reward_id,change_type,growth_delta,created_at) VALUES(?,?,?,'earn',?,?)","growth_"+id,u.member(),id,growth.values().fixedValue(),Timestamp.from(u.at()));
         loyalty.regrade(u.member(),u.at(),false); // OBS-13-01（BSM L820）：达到门槛立即升级。
-        ledger(id,u.member(),points.values().fixedValue(),account.balance(),"earn","pending","核销门票待确认积分",u.at());
-        audit.recordSuccess("ticket.reward.pending","not_applicable","ticket_use_reward",id,null,event.verificationId(),Map.of("customer_id",u.member(),"points",points.values().fixedValue(),"growth",growth.values().fixedValue(),"rule_id",points.id()));
+        audit.recordSuccess("ticket.reward.confirmed","not_applicable","ticket_use_reward",id,null,event.verificationId(),Map.of("customer_id",u.member(),"growth",growth.values().fixedValue(),"rule_id",growth.id()));
+    }
+
+    /**
+     * 第 495、658 条（BSM:746「多次票按每次实际核销次份归属」「同一人次不得重复计算」；BSM:780「其中「当天」「每天」一律按营业日计算」；第十八批裁决 83「也就多天不同场次入内」）：
+     * 同一人份的次份按营业日编号，游乐与各酒吧入场进同一序列——同一营业日归同一份，隔天另记一份；冲回的仍占号，免得后面的编号前挪、撞上仍有效的那份。
+     */
+    private int useIndex(String parent,int slot,LocalDate day){
+        return jdbc.query("""
+            SELECT r.use_index,v.created_at,o.project_id,COALESCE(e.merchant_id,tt.bar_id) AS provider,av.business_date AS ride_day
+            FROM ticket_use_rewards r JOIN ticket_reward_uses u ON u.reward_id=r.id
+              JOIN ticket_verifications v ON v.id=u.verification_id
+              JOIN issued_entitlements e ON e.id=v.entitlement_id
+              JOIN ticket_orders o ON o.id=r.order_id
+              JOIN ticket_types tt ON tt.id=e.ticket_type_id
+              LEFT JOIN amusement_verifications av ON av.id=v.amusement_verification_id
+            WHERE r.parent_ticket_id=? AND r.slot_index=?
+            """,(rs,n)->useDay(rs).isBefore(day)?rs.getInt("use_index"):0,parent,slot).stream().mapToInt(Integer::intValue).max().orElse(0)+1;
+    }
+    /** 一笔核销所属营业日：游乐取入场时锁定的，其余按提供方（酒吧按该酒吧，否则按综合体）。 */
+    private LocalDate useDay(ResultSet r)throws SQLException{
+        java.sql.Date ride=r.getDate("ride_day");
+        return ride!=null?ride.toLocalDate():businessDays.merchantBusinessDate(r.getString("project_id"),r.getString("provider"),r.getTimestamp("created_at").toInstant());
     }
 
     public List<String> due(Instant at){return jdbc.queryForList("SELECT id FROM ticket_use_rewards WHERE status='pending' AND available_at<=? ORDER BY available_at,id",String.class,Timestamp.from(at));}
@@ -178,21 +250,29 @@ public class TicketRewardService {
     private void reverse(TicketUseRewardRecord r,String source,Instant at){
         if(!java.util.Set.of("pending","confirmed").contains(r.status()))return;
         CustomerPointsAccountRecord a=account(r.customerId(),at);
+        Map<String,Object> detail="growth".equals(r.kind())?reverseGrowth(r,a,at):reversePoints(r,a,at);
+        jdbc.update("UPDATE ticket_use_rewards SET status=?,reversed_at=?,reversal_source=? WHERE id=?","confirmed".equals(r.status())?"reversed":"cancelled",Timestamp.from(at),source,r.id());
+        audit.recordSuccess("ticket.reward.reversed","not_applicable","ticket_use_reward",r.id(),null,source,detail);
+    }
+    private Map<String,Object> reverseGrowth(TicketUseRewardRecord r,CustomerPointsAccountRecord a,Instant at){
+        long periodGrowth=a.levelPeriodStart()!=null && r.verifiedAt().isBefore(a.levelPeriodStart())?0:r.growth();
+        customers.savePoints(balance(a,a.balance(),Math.max(0,a.keepThresholdProgress()-periodGrowth),at));
+        jdbc.update("INSERT INTO customer_growth_ledger(id,customer_id,reward_id,change_type,growth_delta,created_at) VALUES(?,?,?,'reverse',?,?)","growth_reverse_"+r.id(),r.customerId(),r.id(),-r.growth(),Timestamp.from(at));
+        loyalty.regrade(r.customerId(),at,true); // 裁决补充（第十四批）第 2 条：冲回后立即按当前滚动周期成长值重新定级。
+        return Map.of("growth",r.growth());
+    }
+    private Map<String,Object> reversePoints(TicketUseRewardRecord r,CustomerPointsAccountRecord a,Instant at){
         boolean deregistered="deregistered".equals(customers.findCustomerById(r.customerId()).orElseThrow().status());
         long debit="confirmed".equals(r.status())?Math.min(a.balance(),r.points()):0;
         long debt="confirmed".equals(r.status())?r.points()-debit:0;
         long pendingDebt=deregistered?0:debt;
-        long periodGrowth=a.levelPeriodStart()!=null && r.verifiedAt().isBefore(a.levelPeriodStart())?0:r.growth();
-        customers.savePoints(balance(a,a.balance()-debit,Math.max(0,a.keepThresholdProgress()-periodGrowth),at));
+        customers.savePoints(balance(a,a.balance()-debit,a.keepThresholdProgress(),at));
         if("confirmed".equals(r.status()))ledger(r.id(),r.customerId(),-debit,a.balance()-debit,"deduct","reversed",deregistered?"门票奖励冲回；会员已注销，取消追偿："+debt:"门票奖励冲回；待追回："+pendingDebt,at);
         customers.updatePointsLedgerLifecycle("ledger_earn_"+r.id(),"reversed",null);
-        jdbc.update("INSERT INTO customer_growth_ledger(id,customer_id,reward_id,change_type,growth_delta,created_at) VALUES(?,?,?,'reverse',?,?)","growth_reverse_"+r.id(),r.customerId(),r.id(),-r.growth(),Timestamp.from(at));
-        loyalty.regrade(r.customerId(),at,true); // 裁决补充（第十四批）第 2 条：冲回后立即按当前滚动周期成长值重新定级。
         if(debt>0)jdbc.update("INSERT INTO customer_points_recoveries(reward_id,customer_id,original_points,remaining_points,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",r.id(),r.customerId(),debt,pendingDebt,deregistered?"cancelled":"pending",Timestamp.from(at),Timestamp.from(at));
-        jdbc.update("UPDATE ticket_use_rewards SET status=?,reversed_at=?,reversal_source=? WHERE id=?","confirmed".equals(r.status())?"reversed":"cancelled",Timestamp.from(at),source,r.id());
-        audit.recordSuccess("ticket.reward.reversed","not_applicable","ticket_use_reward",r.id(),null,source,Map.of("recovered_points",debit,"pending_recovery",pendingDebt,"cancelled_recovery",deregistered?debt:0));
+        return Map.of("recovered_points",debit,"pending_recovery",pendingDebt,"cancelled_recovery",deregistered?debt:0);
     }
-    public List<TicketUseRewardRecord> list(String customerId){return jdbc.query("SELECT * FROM ticket_use_rewards WHERE customer_id=? ORDER BY verified_at DESC,id",this::map,customerId);}
+    public List<TicketUseRewardRecord> list(String customerId){return jdbc.query("SELECT * FROM ticket_use_rewards WHERE customer_id=? ORDER BY COALESCE(paid_at,verified_at) DESC,id",this::map,customerId);}
     /** BSM:822 只看本条奖励所在人份的退款行：普通退款覆盖整张票全部人份照样命中；安全例外只退一人份，不卡、不冲同票他人份。 */
     private List<String> refundStatuses(String parent,int slot){return jdbc.queryForList("SELECT DISTINCT r.status FROM ticket_refunds r JOIN ticket_refund_lines l ON l.refund_id=r.id JOIN issued_entitlements e ON e.id=l.entitlement_id WHERE e.parent_ticket_id=? AND e.slot_index=?",String.class,parent,slot);}
     private void lockParent(String parent){if(jdbc.queryForList("SELECT id FROM ticket_instances WHERE id=? FOR UPDATE",String.class,parent).isEmpty())throw ApiException.conflict("TICKET_PARENT_REQUIRED","缺少原票人次来源");}
@@ -204,5 +284,5 @@ public class TicketRewardService {
     private void ledger(String id,String member,long delta,long balance,String type,String status,String description,Instant at){customers.savePointsLedger(new CustomerPointsLedgerRecord("ledger_"+type+"_"+id,member,delta,balance,type,id,description,null,null,false,at,type,status,"ticket_use",id));}
     private TicketUseRewardRecord find(String id){return jdbc.query("SELECT * FROM ticket_use_rewards WHERE id=?",this::map,id).getFirst();}
     private TicketUseRewardRecord locked(String id){return jdbc.query("SELECT * FROM ticket_use_rewards WHERE id=? FOR UPDATE",this::map,id).getFirst();}
-    private TicketUseRewardRecord map(ResultSet r,int n)throws SQLException{return new TicketUseRewardRecord(r.getString("id"),r.getString("order_id"),r.getString("parent_ticket_id"),r.getInt("slot_index"),r.getInt("use_index"),r.getString("verification_id"),r.getString("customer_id"),r.getString("project_id"),r.getString("points_rule_id"),r.getString("growth_rule_id"),r.getString("wait_rule_id"),r.getLong("points"),r.getLong("growth"),r.getInt("waiting_hours"),r.getTimestamp("verified_at").toInstant(),r.getTimestamp("available_at").toInstant(),r.getString("status"),TicketRewardConfigService.instant(r,"confirmed_at"),r.getLong("confirmed_points"),TicketRewardConfigService.instant(r,"reversed_at"),r.getString("reversal_source"));}
+    private TicketUseRewardRecord map(ResultSet r,int n)throws SQLException{return new TicketUseRewardRecord(r.getString("id"),r.getString("order_id"),r.getString("parent_ticket_id"),r.getInt("slot_index"),r.getInt("use_index"),r.getString("verification_id"),r.getString("customer_id"),r.getString("project_id"),r.getString("points_rule_id"),r.getString("growth_rule_id"),r.getString("wait_rule_id"),r.getLong("points"),r.getLong("growth"),r.getInt("waiting_hours"),TicketRewardConfigService.instant(r,"verified_at"),TicketRewardConfigService.instant(r,"available_at"),r.getString("status"),TicketRewardConfigService.instant(r,"confirmed_at"),r.getLong("confirmed_points"),TicketRewardConfigService.instant(r,"reversed_at"),r.getString("reversal_source"),r.getString("kind"),TicketRewardConfigService.instant(r,"paid_at"),r.getInt("use_count"));}
 }

@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.69
+# P0 OpenAPI Operation 验收矩阵 V1.70
 
 ## 1. 文档定位
 
@@ -1334,7 +1334,7 @@
 | loyalty | `POST` | `/api/v1/loyalty/ticket-reward-configs` | `submitTicketRewardConfig` | 提交门票奖励规则或销售合同审批 | `TicketRewardConfigRequest` | `ticket.reward.config.manage` | `staff-token` | `project-merchant` | web | 是 | `ticket.reward.config.submit.completed` | `ticket.reward.config.submit.completed.failed` |
 | loyalty | `POST` | `/api/v1/loyalty/ticket-reward-configs/{id}/publish` | `publishTicketRewardConfig` | 公布已批准的门票奖励规则 | `TicketRewardConfigPublishRequest` | `ticket.reward.config.manage` | `staff-token` | `project-merchant` | web | 是 | `ticket.reward.config.publish.completed` | `ticket.reward.config.publish.completed.failed` |
 | customer | `GET` | `/api/v1/customer/ticket-reward-rules` | `listPublishedTicketRewardRules` | 查看已公布门票积分及成长值规则 | `-` | `not_applicable` | `public` | `customer` | miniapp, app | 否 | `ticket.reward.rules.viewed` | `ticket.reward.rules.viewed.failed` |
-| customer | `GET` | `/api/v1/customer/ticket-rewards` | `getOwnTicketUseRewards` | 查看本人实际使用门票奖励及待追回积分 | `-` | `not_applicable` | `customer-token` | `customer` | miniapp, app | 否 | `ticket.reward.customer.viewed` | `ticket.reward.customer.viewed.failed` |
+| customer | `GET` | `/api/v1/customer/ticket-rewards` | `getOwnTicketUseRewards` | 查看本人门票积分、成长值及待追回积分 | `-` | `not_applicable` | `customer-token` | `customer` | miniapp, app | 否 | `ticket.reward.customer.viewed` | `ticket.reward.customer.viewed.failed` |
 | customer | `GET` | `/api/v1/customer/merchant-rewards` | `getOwnMerchantConsumptionRewards` | 查看本人商户消费积分与成长值 | `-` | `not_applicable` | `customer-token` | `customer` | miniapp, app | 否 | `merchant.reward.customer.viewed` | `merchant.reward.customer.viewed.failed` |
 | loyalty | `GET` | `/api/v1/loyalty/ticket-points-billing/rules` | `listTicketPointsBillingRules` | 查看全国积分账期规则 | `-` | `ticket.points.billing.view` | `staff-token` | `platform` | web | 否 | `ticket.points.billing.rules.viewed` | `ticket.points.billing.rules.viewed.failed` |
 | loyalty | `POST` | `/api/v1/loyalty/ticket-points-billing/rules` | `submitTicketPointsBillingRule` | 提交全国积分账期审批 | `TicketPointsBillingRuleRequest` | `ticket.points.billing.manage` | `staff-token` | `platform` | web | 是 | `ticket.points.billing.rule.submitted` | `ticket.points.billing.rule.submitted.failed` |

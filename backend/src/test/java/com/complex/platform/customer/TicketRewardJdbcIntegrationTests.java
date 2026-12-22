@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -38,6 +38,7 @@ class TicketRewardJdbcIntegrationTests {
     @Autowired com.complex.platform.common.crypto.PiiCipher piiCipher;
     @Autowired CustomerService customerService;
     @Autowired LoyaltyService loyalty;
+    @Autowired org.springframework.context.ApplicationEventPublisher events;
     @org.junit.jupiter.api.AfterEach void clearActor(){org.springframework.security.core.context.SecurityContextHolder.clearContext();}
     private final Instant at=Instant.parse("2026-01-15T08:00:00Z");
 
@@ -81,7 +82,7 @@ class TicketRewardJdbcIntegrationTests {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(longs={99,100})
     void financeWaiverAtOrBelowLimitKeepsOriginalFactsAndBalances(long amount) throws Exception {
-        Fixture f=seed();String config=waiverConfig();seedRecovery(f,1,amount);
+        Fixture f=payer(seed());String config=waiverConfig();seedRecovery(f,amount);
         authenticate(actor(f.entity(),List.of(PointsRecoveryWaiverService.VIEW,PointsRecoveryWaiverService.WAIVE)),f.entity());
         long fees=jdbc.queryForObject("SELECT sum(amount_cent) FROM ticket_points_issuance_fees WHERE reward_id IN (SELECT id FROM ticket_use_rewards WHERE customer_id=?)",Long.class,f.member());
         var request=new PointsRecoveryWaiverService.Request("waive-"+UUID.randomUUID(),config,amount,"财务核实小额豁免");
@@ -100,16 +101,13 @@ class TicketRewardJdbcIntegrationTests {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"100,1","60,60"})
     void waiverCannotSplitTotalAboveLimit(long first,long second) throws Exception {
-        Fixture f=seed();String config=waiverConfig();
-        Use firstUse=use(f,1,1,"ticket",f.member(),at.plusSeconds(1));
-        rewards.used(new TicketRewardFacts.Used(firstUse.verification(),firstUse.credential()));
-        rewards.release(only(f).id(),at.plusSeconds(86401));
-        addConfig("points",f.type(),f.project(),values(second,null,null),at.plusSeconds(2),"V0.02");
-        Use secondUse=use(f,1,2,"ticket",f.member(),at.plusSeconds(3));
-        rewards.used(new TicketRewardFacts.Used(secondUse.verification(),secondUse.credential()));
-        rewards.release(only(f).id(),at.plusSeconds(86403));
+        Fixture f=payer(seed());String config=waiverConfig();
+        List<String> shares=issue(f,2,"ticket",1);
+        for(var share:rewards.list(f.member()))rewards.release(share.id(),at.plusSeconds(86400));
         jdbc.update("UPDATE customer_points_accounts SET balance=? WHERE customer_id=?",100-first,f.member());
-        reverseUse(firstUse);reverseUse(secondUse);
+        refundShare(f,shares.get(0));
+        jdbc.update("UPDATE customer_points_accounts SET balance=? WHERE customer_id=?",100-second,f.member());
+        refundShare(f,shares.get(1));
         authenticate(actor(f.entity(),List.of(PointsRecoveryWaiverService.VIEW,PointsRecoveryWaiverService.WAIVE)),f.entity());
         var request=new PointsRecoveryWaiverService.Request("too-large-"+UUID.randomUUID(),config,first+second,"不得拆分");
         assertThatThrownBy(()->waivers.waive(f.member(),request)).hasMessageContaining("不得分笔");
@@ -118,7 +116,7 @@ class TicketRewardJdbcIntegrationTests {
     }
 
     @Test void waiverRequiresExplicitFinancePermissionAndFreshConfirmedAmount() throws Exception {
-        Fixture f=seed();String config=waiverConfig();seedRecovery(f,1,40);
+        Fixture f=payer(seed());String config=waiverConfig();seedRecovery(f,40);
         authenticate(actor(f.entity(),List.of(PointsRecoveryWaiverService.VIEW)),f.entity());
         assertThatThrownBy(()->waivers.waive(f.member(),new PointsRecoveryWaiverService.Request("no-grant-"+UUID.randomUUID(),config,40,"未获独立授权")))
                 .isInstanceOf(com.complex.platform.common.api.ApiException.class);
@@ -131,7 +129,7 @@ class TicketRewardJdbcIntegrationTests {
     }
 
     @Test void waiverCannotTreatCrossProjectRecoveryAsOnlyVisibleDebt() throws Exception {
-        Fixture f=seed();waiverConfig();seedRecovery(f,1,40);
+        Fixture f=payer(seed());waiverConfig();seedRecovery(f,40);
         String user=actor(f.project(),List.of(PointsRecoveryWaiverService.VIEW,PointsRecoveryWaiverService.WAIVE));
         jdbc.update("UPDATE access_users SET account_type='employee',organization_id=? WHERE id=?","another-project",user);
         org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
@@ -141,7 +139,7 @@ class TicketRewardJdbcIntegrationTests {
     }
 
     @Test void successfulWaiverReplayStillRequiresCurrentProjectScope() throws Exception {
-        Fixture f=seed();String config=waiverConfig();seedRecovery(f,1,40);
+        Fixture f=payer(seed());String config=waiverConfig();seedRecovery(f,40);
         String user=actor(f.entity(),List.of(PointsRecoveryWaiverService.VIEW,PointsRecoveryWaiverService.WAIVE));
         authenticate(user,f.entity());
         var request=new PointsRecoveryWaiverService.Request("replay-scope-"+UUID.randomUUID(),config,40,"财务核实");
@@ -156,12 +154,11 @@ class TicketRewardJdbcIntegrationTests {
     private String waiverConfig() throws Exception {
         return addConfig("recovery_waiver",null,null,new TicketRewardConfig.Values(100L,0L,200L,null,null,null,null,null,null,null,null,null,null,List.of()),at.minusSeconds(120),"V0.01");
     }
-    private void seedRecovery(Fixture f,int index,long amount) {
-        Use u=use(f,1,index,"ticket",f.member(),at.plusSeconds(index));
-        rewards.used(new TicketRewardFacts.Used(u.verification(),u.credential()));
-        rewards.release(only(f).id(),at.plusSeconds(86400+index));
+    private void seedRecovery(Fixture f,long amount) {
+        String share=issue(f,1,"ticket",1).getFirst();
+        rewards.release(only(f).id(),at.plusSeconds(86400));
         jdbc.update("UPDATE customer_points_accounts SET balance=? WHERE customer_id=?",100-amount,f.member());
-        reverseUse(u);
+        refundShare(f,share);
     }
 
     private String actor(String company,List<String> permissions){String user="u_"+UUID.randomUUID().toString().replace("-","");String role="r_"+user;
@@ -173,7 +170,7 @@ class TicketRewardJdbcIntegrationTests {
     private void authenticate(String user,String company){org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(new com.complex.platform.access.AccessActor(user,user,"platform_admin",company,null,"active"),"token",List.of()));}
 
     @Test void approvedExtensionProtectsAddedCalendarIntervalAndAllowsSameFactsReview() throws Exception {
-        Fixture f=seed();Use use=use(f,1,1,"ticket",f.member());rewards.used(new TicketRewardFacts.Used(use.verification(),use.credential()));
+        Fixture f=payer(seed());issue(f,1,"ticket",1);
         rewards.release(only(f).id(),at.plusSeconds(86400));seedBilling(f);billing.closeReadyMonths(Instant.parse("2026-02-01T08:00:00Z"));
         String bill=jdbc.queryForObject("SELECT id FROM ticket_points_monthly_bills WHERE project_id=?",String.class,f.project());billing.finalizeDue(bill,Instant.parse("2026-02-13T08:00:00Z"));
         String requester=actor(f.entity(),List.of("ticket.points.billing.manage","ticket.points.billing.view"));
@@ -196,11 +193,13 @@ class TicketRewardJdbcIntegrationTests {
 
     private com.complex.platform.governance.review.SupervisorReviewDecisionRecord approve(String review){return reviewService.approve(review,new com.complex.platform.governance.review.SupervisorReviewApprovalRequest("approve-"+UUID.randomUUID(),"真实审批",List.of(),null,"approved","核实通过"));}
     private String customerToken(String member){String token="token_"+UUID.randomUUID();customers.saveSession(new CustomerSessionRecord("session_"+UUID.randomUUID(),member,token,"web",Instant.now(),Instant.now().plusSeconds(3600),"active"));return token;}
-    private Use confirmedSpentUse(Fixture f) {Use use=use(f,1,1,"ticket",f.member());rewards.used(new TicketRewardFacts.Used(use.verification(),use.credential()));rewards.release(only(f).id(),at.plusSeconds(86400));jdbc.update("UPDATE customer_points_accounts SET balance=60 WHERE customer_id=?",f.member());return use;}
+    /** 付款积分 100 分已转可用、花掉 40 分，返回该人份的权益编号。 */
+    private String confirmedSpentShare(Fixture f) {String share=issue(f,1,"ticket",1).getFirst();rewards.release(only(f).id(),at.plusSeconds(86400));jdbc.update("UPDATE customer_points_accounts SET balance=60 WHERE customer_id=?",f.member());return share;}
+    private void refundShare(Fixture f,String entitlement){rewards.refunded(new TicketRewardFacts.Refunded(refund(f,entitlement,"success")));}
     private void reverseUse(Use use){jdbc.update("UPDATE ticket_verifications SET status='reversed' WHERE id=?",use.verification());rewards.reversed(new TicketRewardFacts.Reversed(use.verification()));}
 
-    @Test void deregistrationThenVerificationCorrectionDoesNotCreateNewRecovery() throws Exception {
-        Fixture f=seed();Use use=confirmedSpentUse(f);customerService.deregisterAccount(customerToken(f.member()));reverseUse(use);
+    @Test void deregistrationThenRefundDoesNotCreateNewRecovery() throws Exception {
+        Fixture f=payer(seed());String share=confirmedSpentShare(f);customerService.deregisterAccount(customerToken(f.member()));refundShare(f,share);
         assertThat(recoveries.outstanding(f.member())).isZero();
         // ROOT-03-R21（BSM「积分、券一律清零」）：注销已把剩余 60 分清零，奖励冲正的 100 分全无余额可扣，登记即作废、不追偿。
         assertThat(jdbc.queryForObject("SELECT original_points FROM customer_points_recoveries WHERE reward_id=?",Long.class,only(f).id())).isEqualTo(100);
@@ -208,15 +207,15 @@ class TicketRewardJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT remaining_points FROM customer_points_recoveries WHERE reward_id=?",Long.class,only(f).id())).isZero();
     }
 
-    @Test void verificationCorrectionThenDeregistrationCancelsExistingRecovery() throws Exception {
-        Fixture f=seed();Use use=confirmedSpentUse(f);reverseUse(use);assertThat(recoveries.outstanding(f.member())).isEqualTo(40);
+    @Test void refundThenDeregistrationCancelsExistingRecovery() throws Exception {
+        Fixture f=payer(seed());refundShare(f,confirmedSpentShare(f));assertThat(recoveries.outstanding(f.member())).isEqualTo(40);
         customerService.deregisterAccount(customerToken(f.member()));
         assertThat(recoveries.outstanding(f.member())).isZero();
         assertThat(jdbc.queryForObject("SELECT status FROM customer_points_recoveries WHERE reward_id=?",String.class,only(f).id())).isEqualTo("cancelled");
     }
 
     @Test void recoveryOffsetLeavesOnlyNetDirectAwardToExpire() throws Exception {
-        Fixture f=seed();reverseUse(confirmedSpentUse(f));assertThat(recoveries.outstanding(f.member())).isEqualTo(40);
+        Fixture f=payer(seed());refundShare(f,confirmedSpentShare(f));assertThat(recoveries.outstanding(f.member())).isEqualTo(40);
         loyalty.earnPoints(f.member(),100,"earn","expiring-"+UUID.randomUUID(),"本批实际到账60",1);
         assertThat(customers.findPointsByCustomerId(f.member()).orElseThrow().balance()).isEqualTo(60);
         assertThat(customers.findPointsByCustomerId(f.member()).orElseThrow().keepThresholdProgress()).isEqualTo(100);
@@ -226,7 +225,7 @@ class TicketRewardJdbcIntegrationTests {
     }
 
     @Test void recoveryOffsetLeavesOnlyNetConfirmedBatchAndDoesNotReduceGrowth() throws Exception {
-        Fixture f=seed();reverseUse(confirmedSpentUse(f));String source="pending_"+UUID.randomUUID();
+        Fixture f=payer(seed());refundShare(f,confirmedSpentShare(f));String source="pending_"+UUID.randomUUID();
         loyalty.earnPointsPending(f.member(),100,"service_order",source,"分两次履约",1);
         loyalty.confirmPoints("service_order",source,1,2);
         assertThat(customers.findPointsByCustomerId(f.member()).orElseThrow().balance()).isEqualTo(10);
@@ -257,7 +256,7 @@ class TicketRewardJdbcIntegrationTests {
     }
 
     @Test void lateApprovedWholeDayOutageExtendsOnlyUnpaidBalanceAndKeepsOriginalBillAndPayment() throws Exception {
-        Fixture f=seed();Use use=use(f,1,1,"ticket",f.member());rewards.used(new TicketRewardFacts.Used(use.verification(),use.credential()));
+        Fixture f=payer(seed());issue(f,1,"ticket",1);
         rewards.release(only(f).id(),at.plusSeconds(86400));seedBilling(f);billing.closeReadyMonths(Instant.parse("2026-02-01T08:00:00Z"));
         String bill=jdbc.queryForObject("SELECT id FROM ticket_points_monthly_bills WHERE project_id=?",String.class,f.project());
         billing.finalizeDue(bill,Instant.parse("2026-02-13T08:00:00Z"));String arap="arap_"+bill;
@@ -288,7 +287,7 @@ class TicketRewardJdbcIntegrationTests {
     }
 
     @Test void issuanceFeeWaitsForMonthlyStatementAndRealObjectionPeriodBeforeAccounting() throws Exception {
-        Fixture f=seed(); Use use=use(f,1,1,"ticket",f.member()); rewards.used(new TicketRewardFacts.Used(use.verification(),use.credential()));
+        Fixture f=payer(seed());issue(f,1,"ticket",1);
         assertThat(rewards.release(only(f).id(),at.plusSeconds(86400))).isTrue();
         seedBilling(f);
         assertThat(billing.closeReadyMonths(Instant.parse("2026-01-31T08:00:00Z"))).isZero();
@@ -303,6 +302,16 @@ class TicketRewardJdbcIntegrationTests {
         assertThat(billing.finalizeDue(bill,Instant.parse("2026-02-16T08:00:00Z"))).isFalse();
         assertThat(billing.closeReadyMonths(Instant.parse("2026-02-16T08:00:00Z"))).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_id=?",Integer.class,bill)).isEqualTo(1);
+    }
+
+    // 第 884 条 884-R5（ENUM:77 从单据可反查）：积分付款时按人份一次记下，月账单明细带出这一人份含几次。
+    @Test void monthlyBillLineTellsHowManyUsesThePaidShareCovers() throws Exception {
+        Fixture f=payer(seed());issue(f,1,"ticket",2);
+        rewards.release(only(f).id(),at.plusSeconds(86400));seedBilling(f);billing.closeReadyMonths(Instant.parse("2026-02-01T08:00:00Z"));
+        String bill=jdbc.queryForObject("SELECT id FROM ticket_points_monthly_bills WHERE project_id=?",String.class,f.project());
+        authenticate(actor(f.entity(),List.of("ticket.points.billing.view")),f.entity());
+        var line=json.<com.fasterxml.jackson.databind.JsonNode>valueToTree(billing.items(bill)).get(0);
+        assertThat(line.path("points").asLong()+"|"+line.path("slotIndex").asInt()+"|"+line.path("useCount").asInt()).isEqualTo("200|1|2");
     }
 
     @Test void wholeNaturalDayOutageIsCombinedButPartialDayDoesNotExtendDeadline() throws Exception {
@@ -322,7 +331,7 @@ class TicketRewardJdbcIntegrationTests {
     }
 
     @Test void publishedCalendarAndDueDateCannotBeRewrittenByLaterCalendarApproval() throws Exception {
-        Fixture f=seed();Use use=use(f,1,1,"ticket",f.member());rewards.used(new TicketRewardFacts.Used(use.verification(),use.credential()));
+        Fixture f=payer(seed());issue(f,1,"ticket",1);
         rewards.release(only(f).id(),at.plusSeconds(86400));seedBilling(f);billing.closeReadyMonths(Instant.parse("2026-02-01T08:00:00Z"));
         String bill=jdbc.queryForObject("SELECT id FROM ticket_points_monthly_bills WHERE project_id=?",String.class,f.project());
         assertThat(jdbc.queryForObject("SELECT objection_deadline FROM ticket_points_monthly_bills WHERE id=?",java.time.LocalDate.class,bill)).isEqualTo(java.time.LocalDate.parse("2026-02-13"));
@@ -334,9 +343,8 @@ class TicketRewardJdbcIntegrationTests {
     }
 
     @Test void confirmationAfterMonthCloseStaysPendingUntilActualNewMonthAndDoesNotAppendOldBill() throws Exception {
-        Fixture f=seed();Use first=use(f,1,1,"ticket",f.member());rewards.used(new TicketRewardFacts.Used(first.verification(),first.credential()));
-        rewards.release(only(f).id(),at.plusSeconds(86400));seedBilling(f);billing.closeReadyMonths(Instant.parse("2026-02-01T08:00:00Z"));
-        Use later=use(f,1,2,"ticket",f.member(),at.plusSeconds(1));rewards.used(new TicketRewardFacts.Used(later.verification(),later.credential()));
+        Fixture f=payer(seed());issue(f,2,"ticket",1);
+        rewards.release(rewards.list(f.member()).getLast().id(),at.plusSeconds(86400));seedBilling(f);billing.closeReadyMonths(Instant.parse("2026-02-01T08:00:00Z"));
         String reward=only(f).id();
         assertThat(rewards.release(reward,at.plusSeconds(86401))).isFalse();
         assertThat(rewards.release(reward,Instant.parse("2026-02-01T08:00:00Z"))).isTrue();
@@ -443,18 +451,57 @@ class TicketRewardJdbcIntegrationTests {
     }
     private void outage(Fixture f,String start,String end){jdbc.update("INSERT INTO ticket_points_portal_outages(id,project_id,unavailable_from,unavailable_to,reason,status,created_by,created_at,approved_at) VALUES(?,?,?,?,'已核实故障','approved','outage-review',now(),now())","out_"+UUID.randomUUID(),f.project(),Timestamp.from(Instant.parse(start)),Timestamp.from(Instant.parse(end)));}
 
-    @Test void actualHolderGetsFixedPointsAndIndependentGrowthOnlyAfterUse() throws Exception {
-        Fixture f=seed();
+    @Test void payerGetsFixedPointsAtPaymentAndActualHolderOnlyGrowthAfterUse() throws Exception {
+        Fixture f=seed();issue(f,1,"ticket",1);
         assertThat(rewards.list(f.member())).isEmpty();
+        assertThat(rewards.list(f.buyer())).singleElement().satisfies(r->{
+            assertThat(r.kind()).isEqualTo("points");
+            assertThat(r.points()).isEqualTo(100);
+            assertThat(r.growth()).isZero();
+            assertThat(r.status()).isEqualTo("pending");
+            assertThat(r.paidAt()).isEqualTo(at);
+            assertThat(r.verifiedAt()).isNull();
+        });
         Use u=use(f,1,1,"ticket",f.member());
         rewards.used(new TicketRewardFacts.Used(u.verification(),u.credential()));
-        var r=only(f);
-        assertThat(r.points()).isEqualTo(100);
-        assertThat(r.growth()).isEqualTo(7);
-        assertThat(r.status()).isEqualTo("pending");
+        assertThat(rewards.list(f.member())).singleElement().satisfies(r->{
+            assertThat(r.kind()).isEqualTo("growth");
+            assertThat(r.points()).isZero();
+            assertThat(r.growth()).isEqualTo(7);
+            assertThat(r.status()).isEqualTo("confirmed");
+            assertThat(r.availableAt()).isNull();
+        });
         assertThat(customers.findPointsByCustomerId(f.member()).orElseThrow().balance()).isZero();
         assertThat(customers.findPointsByCustomerId(f.member()).orElseThrow().keepThresholdProgress()).isEqualTo(7);
-        assertThat(rewards.list(f.buyer())).isEmpty();
+        assertThat(customers.findPointsByCustomerId(f.buyer()).orElseThrow().keepThresholdProgress()).isZero();
+        assertThat(rewards.list(f.buyer())).hasSize(1);
+        assertThat(jdbc.queryForList("SELECT event_name FROM audit_events WHERE business_id=?",String.class,rewards.list(f.member()).getFirst().id())).containsExactly("ticket.reward.confirmed");
+    }
+    /** 884-R2：同一订单重复收到出票事件，积分行与流水都不重复。 */
+    @Test void repeatedIssuanceEventDoesNotRecordPointsTwice() throws Exception {
+        Fixture f=payer(seed());issue(f,2,"ticket",1);
+        events.publishEvent(new TicketRewardFacts.Issued(f.order()));
+        assertThat(rewards.list(f.member())).hasSize(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_points_ledger WHERE customer_id=?",Integer.class,f.member())).isEqualTo(2);
+    }
+    /** 884-R2（BSM:738「任一规则缺失时不得拿另一套规则猜算」；BSM:859「客人付款成功后必须出票」）：漏配积分规则或全国等待期，出票不受影响，不记积分、留痕一条。 */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"points","national"})
+    void missingPointsOrWaitingRuleRecordsNothingButDoesNotBlockIssuance(String missing) throws Exception {
+        Fixture f=payer(seed(missing));
+        org.assertj.core.api.Assertions.assertThatCode(()->issue(f,1,"ticket",1)).doesNotThrowAnyException();
+        assertThat(rewards.list(f.member())).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name='ticket.reward.blocked' AND event_result='failure' AND business_id=?",Integer.class,f.order())).isEqualTo(1);
+    }
+    /** 884-R2（ENUM:46「多次票每完成一次检票环节消耗一次入场次数」）：通票含几家酒吧、每家各入场一次只算 1 份；纯游乐票每项 3 次算 3 份。 */
+    @Test void passOverSeveralBarsCountsOneShareAndAmusementPassCountsItsDays() throws Exception {
+        Fixture bars=payer(seed());entitlement(bars,1,"admission",1);issue(bars,1,"admission",1);
+        assertThat(rewards.list(bars.member())).singleElement().satisfies(r->{assertThat(r.useCount()).isEqualTo(1);assertThat(r.points()).isEqualTo(100);});
+        jdbc.update("UPDATE ticket_use_rewards SET status='cancelled' WHERE order_id=?",bars.order());
+        jdbc.update("UPDATE issued_entitlements SET entitlement_type='amusement_pass',total_times=3 WHERE order_id=?",bars.order());
+        events.publishEvent(new TicketRewardFacts.Issued(bars.order()));
+        assertThat(rewards.list(bars.member()).stream().filter(r->"pending".equals(r.status()))).singleElement()
+                .satisfies(r->{assertThat(r.useCount()).isEqualTo(3);assertThat(r.points()).isEqualTo(300);});
     }
     @Test void giftDrinkAndRepeatedEntryDoNotIssueAnotherReward() throws Exception {
         Fixture f=seed();Use a=use(f,1,1,"ticket",f.member());
@@ -468,13 +515,14 @@ class TicketRewardJdbcIntegrationTests {
     @Test void secondPersonAndLaterUseLockSeparatePublishedRule() throws Exception {
         Fixture f=seed();Use first=use(f,1,1,"ticket",f.member());rewards.used(new TicketRewardFacts.Used(first.verification(),first.credential()));
         Use second=use(f,2,1,"ticket",f.buyer());rewards.used(new TicketRewardFacts.Used(second.verification(),second.credential()));
-        addConfig("points",f.type(),f.project(),values(120L,null,null),at.plusSeconds(30),"V0.02");
-        Use later=use(f,1,2,"ticket",f.member(),at.plusSeconds(60));rewards.used(new TicketRewardFacts.Used(later.verification(),later.credential()));
-        assertThat(rewards.list(f.member())).extracting(TicketUseRewardRecord::points).containsExactly(120L,100L);
-        assertThat(rewards.list(f.buyer())).extracting(TicketUseRewardRecord::points).containsExactly(100L);
+        addConfig("growth",f.type(),f.project(),values(9L,null,null),at.plusSeconds(30),"V0.02");
+        Use later=use(f,1,2,"ticket",f.member(),at.plusSeconds(86400));rewards.used(new TicketRewardFacts.Used(later.verification(),later.credential()));
+        assertThat(rewards.list(f.member())).extracting(TicketUseRewardRecord::growth).containsExactly(9L,7L);
+        assertThat(rewards.list(f.member())).extracting(TicketUseRewardRecord::useIndex).containsExactly(2,1);
+        assertThat(rewards.list(f.buyer())).extracting(TicketUseRewardRecord::growth).containsExactly(7L);
     }
     @Test void waitBoundaryAndPriceAtReleaseAreIndependentLockedVersions() throws Exception {
-        Fixture f=seed();Use u=use(f,1,1,"ticket",f.member());rewards.used(new TicketRewardFacts.Used(u.verification(),u.credential()));
+        Fixture f=payer(seed());issue(f,1,"ticket",1);
         var r=only(f);
         addConfig("national",null,null,values(null,f.entity(),new BigDecimal("2")),at.plusSeconds(3600),"V9.99");
         assertThat(rewards.release(r.id(),at.plusSeconds(86399))).isFalse();
@@ -486,8 +534,8 @@ class TicketRewardJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT seller_entity_id FROM ticket_points_issuance_fees WHERE reward_id=?",String.class,r.id())).isEqualTo(f.entity());
     }
     @Test void pendingAndApprovedRefundSuspendButRejectionKeepsOriginalDeadline() throws Exception {
-        Fixture f=seed();Use u=use(f,1,1,"ticket",f.member());rewards.used(new TicketRewardFacts.Used(u.verification(),u.credential()));
-        String refund=refund(f,u,"requested");var r=only(f);
+        Fixture f=payer(seed());
+        String refund=refund(f,issue(f,1,"ticket",1).getFirst(),"requested");var r=only(f);
         assertThat(rewards.release(r.id(),at.plusSeconds(86400))).isFalse();
         jdbc.update("UPDATE ticket_refunds SET status='approved' WHERE id=?",refund);
         assertThat(rewards.release(r.id(),at.plusSeconds(86400))).isFalse();
@@ -495,8 +543,8 @@ class TicketRewardJdbcIntegrationTests {
         assertThat(rewards.release(r.id(),at.plusSeconds(86400))).isTrue();
     }
     @Test void successfulRefundCancelsOnlyItsOriginalTicketAndNeverIssuesFee() throws Exception {
-        Fixture f=seed();Use u=use(f,1,1,"ticket",f.member());rewards.used(new TicketRewardFacts.Used(u.verification(),u.credential()));
-        String refund=refund(f,u,"success");
+        Fixture f=payer(seed());
+        String refund=refund(f,issue(f,1,"ticket",1).getFirst(),"success");
         rewards.refunded(new TicketRewardFacts.Refunded(refund));rewards.refunded(new TicketRewardFacts.Refunded(refund));
         assertThat(only(f).status()).isEqualTo("cancelled");
         assertThat(customers.findPointsByCustomerId(f.member()).orElseThrow().balance()).isZero();
@@ -504,25 +552,22 @@ class TicketRewardJdbcIntegrationTests {
     }
     /** TK-05-R2（2026-10-21 操作员裁决补充第 5 条「多人通票安全例外只退出事一人份，同票其他人照常使用」）：退款成功只冲回所退人份的奖励。 */
     @Test void refundOfOneShareCancelsOnlyThatSharesReward() throws Exception {
-        Fixture f=seed();Use mine=use(f,1,1,"ticket",f.member());Use other=use(f,2,1,"ticket",f.buyer());
+        Fixture f=seed();List<String> shares=issue(f,2,"ticket",1);Use mine=use(f,1,1,"ticket",f.member());Use other=use(f,2,1,"ticket",f.buyer());
         rewards.used(new TicketRewardFacts.Used(mine.verification(),mine.credential()));rewards.used(new TicketRewardFacts.Used(other.verification(),other.credential()));
-        rewards.refunded(new TicketRewardFacts.Refunded(refund(f,mine,"success")));
-        assertThat(rewards.list(f.member()).getFirst().status()).isEqualTo("cancelled");
-        assertThat(rewards.list(f.buyer()).getFirst().status()).isEqualTo("pending");
+        refundShare(f,shares.get(0));
+        assertThat(rewards.list(f.member())).extracting(TicketUseRewardRecord::status).containsExactly("reversed");
+        assertThat(rewards.list(f.buyer())).extracting(r->r.kind()+r.slotIndex()+r.status())
+                .containsExactlyInAnyOrder("points1cancelled","points2pending","growth2confirmed");
     }
     /** BSM:822「上述处理仅作用于退款申请对应票或人份、次份的尚待确认积分」：他人份到期释放不被所退人份的退款卡住或冲回。 */
     @Test void refundOfOneShareDoesNotBlockOtherSharesRelease() throws Exception {
-        Fixture f=seed();Use mine=use(f,1,1,"ticket",f.member());Use other=use(f,2,1,"ticket",f.buyer());
-        rewards.used(new TicketRewardFacts.Used(mine.verification(),mine.credential()));rewards.used(new TicketRewardFacts.Used(other.verification(),other.credential()));
-        rewards.refunded(new TicketRewardFacts.Refunded(refund(f,mine,"success")));
-        assertThat(rewards.release(rewards.list(f.buyer()).getFirst().id(),at.plusSeconds(86400))).isTrue();
-        assertThat(rewards.list(f.buyer()).getFirst().status()).isEqualTo("confirmed");
+        Fixture f=payer(seed());refundShare(f,issue(f,2,"ticket",1).getFirst());
+        String other=rewards.list(f.member()).stream().filter(r->r.slotIndex()==2).findFirst().orElseThrow().id();
+        assertThat(rewards.release(other,at.plusSeconds(86400))).isTrue();
+        assertThat(rewards.list(f.member())).extracting(r->r.slotIndex()+r.status()).containsExactlyInAnyOrder("1cancelled","2confirmed");
     }
     @Test void specialRefundKeepsUnrecoveredBalanceAndFuturePointsRepayIt() throws Exception {
-        Fixture f=seed();Use u=use(f,1,1,"ticket",f.member());rewards.used(new TicketRewardFacts.Used(u.verification(),u.credential()));
-        assertThat(rewards.release(only(f).id(),at.plusSeconds(86400))).isTrue();
-        jdbc.update("UPDATE customer_points_accounts SET balance=60 WHERE customer_id=?",f.member());
-        rewards.refunded(new TicketRewardFacts.Refunded(refund(f,u,"success")));
+        Fixture f=payer(seed());refundShare(f,confirmedSpentShare(f));
         assertThat(recoveries.outstanding(f.member())).isEqualTo(40);
         assertThatThrownBy(()->recoveries.requireClear(f.member())).hasMessageContaining("待追回");
         assertThat(customers.findPointsByCustomerId(f.member()).orElseThrow().balance()).isZero();
@@ -532,12 +577,14 @@ class TicketRewardJdbcIntegrationTests {
         recoveries.requireClear(f.member());
     }
     @Test void reversingOneOfTwoAdmissionsPreservesRewardUntilLastAdmissionReversed() throws Exception {
-        Fixture f=seed();Use a=use(f,1,1,"ticket",f.member());Use b=use(f,1,1,"admission",f.member());
+        Fixture f=seed();issue(f,1,"ticket",1);Use a=use(f,1,1,"ticket",f.member());Use b=use(f,1,1,"admission",f.member());
         rewards.used(new TicketRewardFacts.Used(a.verification(),a.credential()));rewards.used(new TicketRewardFacts.Used(b.verification(),b.credential()));
         jdbc.update("UPDATE ticket_verifications SET status='reversed' WHERE id=?",a.verification());rewards.reversed(new TicketRewardFacts.Reversed(a.verification()));
-        assertThat(only(f).status()).isEqualTo("pending");
+        assertThat(only(f).status()).isEqualTo("confirmed");
         jdbc.update("UPDATE ticket_verifications SET status='reversed' WHERE id=?",b.verification());rewards.reversed(new TicketRewardFacts.Reversed(b.verification()));
-        assertThat(only(f).status()).isEqualTo("cancelled");
+        assertThat(only(f).status()).isEqualTo("reversed");
+        assertThat(customers.findPointsByCustomerId(f.member()).orElseThrow().keepThresholdProgress()).isZero();
+        assertThat(rewards.list(f.buyer())).as("冲正核销只冲成长值，付款人的积分不动").singleElement().satisfies(r->assertThat(r.status()).isEqualTo("pending"));
         Use again=use(f,1,1,"ticket",f.member());rewards.used(new TicketRewardFacts.Used(again.verification(),again.credential()));
         assertThat(rewards.list(f.member())).hasSize(2);
     }
@@ -568,19 +615,34 @@ class TicketRewardJdbcIntegrationTests {
         assertThat(jdbc.queryForList("SELECT notice_type||':'||target_level FROM customer_level_notices WHERE customer_id=?",String.class,f.member())).containsExactly("downgraded:base");
     }
 
-    private Fixture seed() throws Exception {
+    private Fixture seed() throws Exception {return seed(null);}
+    /** 积分归付款人（第 884 条）：同一夹具，会员换成付款人。 */
+    private Fixture payer(Fixture f){return new Fixture(f.type(),f.project(),f.entity(),f.buyer(),f.buyer(),f.order(),f.parent());}
+    /** 给 1～slots 号人份各发一条权益并发布真实出票事件，返回各人份的权益编号。 */
+    private List<String> issue(Fixture f,int slots,String kind,int times){
+        List<String> shares=java.util.stream.IntStream.rangeClosed(1,slots).mapToObj(slot->entitlement(f,slot,kind,times)).toList();
+        events.publishEvent(new TicketRewardFacts.Issued(f.order()));
+        return shares;
+    }
+    private String entitlement(Fixture f,int slot,String kind,int times){
+        String key=UUID.randomUUID().toString().replace("-","");String ent="i_"+key,template="it_"+key;
+        jdbc.update("INSERT INTO entitlement_templates(id,name,entitlement_type,default_total_times,default_value_cent,status,created_at,updated_at) VALUES(?,'付款积分权益',?,?,100,'active',now(),now())",template,kind,times);
+        tickets.saveIssuedEntitlement(new IssuedEntitlementRecord(ent,ent,f.type(),f.order(),template,kind,null,null,null,times,0,100L,"active",at.minusSeconds(60),at.plusSeconds(360000),at,at,1,null,null,null,null,null,f.parent(),slot,null,null));
+        return ent;
+    }
+    private Fixture seed(String missingRule) throws Exception {
         String key=UUID.randomUUID().toString().replace("-","");String type="tt_"+key,project="p_"+key,entity="be_"+key;
         jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) VALUES(?,'奖励测试销售公司','platform','active',now(),now())",entity);
         jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','奖励测试综合体','active',now(),now())",project);
         jdbc.update("INSERT INTO business_entity_projects(business_entity_id,project_id) VALUES(?,?)",entity,project);
         jdbc.update("INSERT INTO ticket_types(id,ticket_name,base_calendar_price_mode,status,created_at,updated_at) VALUES(?,'奖励测试票','fixed','active',now(),now())",type);
         String buyer=customer("138"),member=customer("139"),order="to_"+key,parent="ti_"+key;
-        addConfig("points",type,project,values(100L,null,null),at.minusSeconds(120),"V0.01");
+        if(!"points".equals(missingRule))addConfig("points",type,project,values(100L,null,null),at.minusSeconds(120),"V0.01");
         addConfig("growth",type,project,values(7L,null,null),at.minusSeconds(120),"V0.01");
         // 每例选择尚未占用的全局生效时点，仍使用实际规则查找，不假造消费累计率。
-        addConfig("national",null,null,values(null,entity,BigDecimal.ONE),at.minusSeconds(120),"V"+Math.abs(key.hashCode()%100000)+".01");
+        if(!"national".equals(missingRule))addConfig("national",null,null,values(null,entity,BigDecimal.ONE),at.minusSeconds(120),"V"+Math.abs(key.hashCode()%100000)+".01");
         String contract=addConfig("sales_contract",type,project,new TicketRewardConfig.Values(null,null,null,null,null,null,null,null,null,null,entity,null,"合同测试-"+key,List.of()),at.minusSeconds(120),"V0.01");
-        jdbc.update("INSERT INTO ticket_orders(id,order_no,ticket_type_id,quantity,sales_channel,amount_cent,pay_status,issue_status,status,created_at,updated_at,project_id,customer_id) VALUES(?,?,?,1,'web',10000,'paid','issued','created',?,?,?,?)",order,order,type,Timestamp.from(at.minusSeconds(60)),Timestamp.from(at),project,buyer);
+        jdbc.update("INSERT INTO ticket_orders(id,order_no,ticket_type_id,quantity,sales_channel,amount_cent,pay_status,issue_status,status,created_at,updated_at,paid_at,project_id,customer_id) VALUES(?,?,?,1,'web',10000,'paid','issued','created',?,?,?,?,?)",order,order,type,Timestamp.from(at.minusSeconds(60)),Timestamp.from(at),Timestamp.from(at),project,buyer);
         rewards.orderCreated(new TicketRewardFacts.OrderCreated(order));
         tickets.saveTicketInstance(new TicketInstanceRecord(parent,parent,order,type,1,2,3,buyer,buyer,"active",null,null,at,at));
         tickets.upsertSlotHolder(parent,1,member,at);tickets.upsertSlotHolder(parent,2,buyer,at);
@@ -604,7 +666,7 @@ class TicketRewardJdbcIntegrationTests {
         tickets.saveVerification(new VerificationRecord(verification,verification,ent,ent,"dynamic_qr",credential,device,"gate","success",null,"android_terminal_online",null,time,"n_"+key,null,null,true,true,1,null,null,null,100L));
         return new Use(ent,verification,credential);
     }
-    private String refund(Fixture f,Use u,String status){String id="refund_"+UUID.randomUUID().toString().replace("-","");jdbc.update("INSERT INTO ticket_refunds(id,target_id,refund_amount_cent,reason,refund_channel,status,requested_by,created_at,updated_at) VALUES(?,?,10000,'批准的退款','original',?,'test',now(),now())",id,f.order(),status);jdbc.update("INSERT INTO ticket_refund_lines(id,refund_id,order_id,entitlement_id,entitlement_type,line_type,refund_amount_cent,remaining_times_before,used_times_before,status,created_at,updated_at) VALUES(?,?,?,?,'ticket','entitlement',10000,0,1,'approved',now(),now())","line_"+id,id,f.order(),u.entitlement());return id;}
+    private String refund(Fixture f,String entitlement,String status){String id="refund_"+UUID.randomUUID().toString().replace("-","");jdbc.update("INSERT INTO ticket_refunds(id,target_id,refund_amount_cent,reason,refund_channel,status,requested_by,created_at,updated_at) VALUES(?,?,10000,'批准的退款','original',?,'test',now(),now())",id,f.order(),status);jdbc.update("INSERT INTO ticket_refund_lines(id,refund_id,order_id,entitlement_id,entitlement_type,line_type,refund_amount_cent,remaining_times_before,used_times_before,status,created_at,updated_at) VALUES(?,?,?,?,'ticket','entitlement',10000,0,1,'approved',now(),now())","line_"+id,id,f.order(),entitlement);return id;}
     private record Fixture(String type,String project,String entity,String buyer,String member,String order,String parent){}
     private record Use(String entitlement,String verification,String credential){}
 }

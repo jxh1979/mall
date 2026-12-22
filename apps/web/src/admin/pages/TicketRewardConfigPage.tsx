@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { PermissionButton } from "../security/Can";
@@ -22,7 +22,7 @@ const labels: Record<string, string> = { pending_review: "待审批", approved: 
 const numberFields: Record<Kind, Array<[string, string]>> = {
   points: [["fixedValue", "每人份／次份固定积分"], ["minimumValue", "积分下限"], ["maximumValue", "积分上限"]],
   growth: [["fixedValue", "每人份／次份成长值"], ["minimumValue", "成长值下限"], ["maximumValue", "成长值上限"]],
-  national: [["waitingHours", "核销后等待小时数"], ["minimumWaitingHours", "等待时长下限"], ["maximumWaitingHours", "等待时长上限"], ["issuancePriceCent", "每积分发行单价（分）"], ["minimumPriceCent", "单价下限（分）"], ["maximumPriceCent", "单价上限（分）"], ["merchantWaitingHours", "商户消费履约完成后等待小时数"], ["minimumMerchantWaitingHours", "商户消费等待下限"], ["maximumMerchantWaitingHours", "商户消费等待上限"]],
+  national: [["waitingHours", "付款成功后等待小时数"], ["minimumWaitingHours", "等待时长下限"], ["maximumWaitingHours", "等待时长上限"], ["issuancePriceCent", "每积分发行单价（分）"], ["minimumPriceCent", "单价下限（分）"], ["maximumPriceCent", "单价上限（分）"], ["merchantWaitingHours", "商户消费履约完成后等待小时数"], ["minimumMerchantWaitingHours", "商户消费等待下限"], ["maximumMerchantWaitingHours", "商户消费等待上限"]],
   sales_contract: [],
   recovery_waiver: [["fixedValue", "会员全部待追回积分豁免线"], ["minimumValue", "豁免线下限"], ["maximumValue", "豁免线上限"]],
   merchant_points: [["fixedValue", "每产生 1 积分所需消费（分）"], ["minimumValue", "积分获取率下限（分）"], ["maximumValue", "积分获取率上限（分）"]],
@@ -115,7 +115,7 @@ export function TicketRewardConfigPage({ api, user, effectivePermissions, setAct
   }
   const select = (key: string, title: string) => <label>{title}<select aria-label={title} value={values[key] ?? ""} onChange={e => setValues(v => ({ ...v, [key]: e.target.value }))}><option value="">请选择</option>{entities.map(e => <option key={e.id} value={e.id}>{e.entityName ?? e.name ?? e.id}</option>)}</select></label>;
   return <section data-testid="ticket-reward-config-page">
-    <AdminPageHeader title="门票积分、成长值与销售责任" description="配置审批通过后须在生效前发布。积分和成长值分别设置；积分归实际使用会员，合同销售方独立承担发行费。" />
+    <AdminPageHeader title="门票积分、成长值与销售责任" description="配置审批通过后须在生效前发布。积分和成长值分别设置；积分归付款人，付款成功即记待确认；成长值归实际入场使用的会员；发行费由合同确认的销售方承担。" />
     {error && <p role="alert">{error}</p>}
     <div className="admin-form-row">
       <label>配置类型<select aria-label="配置类型" value={kind} onChange={e => { const next = e.target.value as Kind; setKind(next); setValues(next === "recovery_waiver" ? { fixedValue: "100" } : next === "national" ? { waitingHours: "24", merchantWaitingHours: "24" } : {}); }}>{Object.entries(kinds).filter(([k]) => ownMerchant || k !== "merchant_card_bonus").map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></label>

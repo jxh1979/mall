@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { Alert, Button, Card, Empty, List, Space, Spin, Statistic, Tag, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 
@@ -135,14 +135,14 @@ export function PointsPage({ service }: { service: CustomerService }): React.Rea
       </Card>
 
       <Card title="门票积分与成长值" style={{ marginTop: 16 }} data-testid="ticket-rewards">
-        <Paragraph type="secondary">奖励归实际使用会员。门票积分按核销时已公布生效的固定值计算，不随会员等级变化；等待期内有退款待处理时继续等待。</Paragraph>
+        <Paragraph type="secondary">门票积分归付款人，付款成功后按付款时已公布的固定值记入，满等待期且没有退款才可用；成长值归实际入场使用的会员。</Paragraph>
         {ticketNotice ? <Alert type="warning" message={ticketNotice} /> : null}
         {(ticketRewards?.pendingRecovery ?? 0) > 0 ? <Alert type="warning" data-testid="points-recovery" message={`待追回 ${ticketRewards!.pendingRecovery} 积分；新增积分先抵扣待追回部分，结清前暂停兑换。`} /> : null}
         <List dataSource={ticketRewards?.rewards ?? []} locale={{ emptyText: "暂无门票奖励记录" }} renderItem={(reward) => (
           <List.Item key={reward.id}>
             <Space direction="vertical">
-              <Text>第 {reward.slotIndex} 人份 · 第 {reward.useIndex} 次 · {reward.points} 积分 · {reward.growth} 成长值</Text>
-              <Text type="secondary">{REWARD_STATUS[reward.status] ?? reward.status}{reward.status === "pending" ? ` · 原等待期至 ${new Date(reward.availableAt).toLocaleString("zh-CN")}，退款处理期间不发放` : ""}</Text>
+              <Text>第 {reward.slotIndex} 人份 · {reward.kind === "points" ? `含 ${reward.useCount} 次 · ${reward.points} 积分` : `第 ${reward.useIndex} 次 · ${reward.growth} 成长值`}</Text>
+              <Text type="secondary">{reward.kind === "points" ? `付款于 ${new Date(reward.paidAt!).toLocaleString("zh-CN")}` : `核销于 ${new Date(reward.verifiedAt!).toLocaleString("zh-CN")}`} · {REWARD_STATUS[reward.status] ?? reward.status}{reward.status === "pending" && reward.availableAt ? ` · 原等待期至 ${new Date(reward.availableAt).toLocaleString("zh-CN")}，退款处理期间不发放` : ""}</Text>
             </Space>
           </List.Item>
         )} />

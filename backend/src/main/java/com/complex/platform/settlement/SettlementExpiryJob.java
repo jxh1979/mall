@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import org.springframework.beans.factory.annotation.Value;
 
@@ -186,7 +186,7 @@ public class SettlementExpiryJob {
                     0L, null,   // P6:到期归主体非专属核销，无综合服务费(fee=0/config=null)
                     f.beneficiaryEntityId,
                     null,       // S3 父票锚点:到期归主体不是核销、fee 恒 0,不参与「一张票一道」判定,置 null
-                    0L, null,   // S6:到期归主体不是核销,无赠送权益预估成本;未使用票积分发行成本为零(ENUM L48)
+                    0L, null,   // S6:到期归主体不是核销,无赠送权益预估成本
                     // 第十八批第 3 条(ENUM L48「仅扣实际发生的通路费」):本类未核销额分摊本单付款时固化的通路费,官方渠道同样扣;
                     //   已固化进池的酒吧权益取快照里未开启各份的通路费(见 applyPooledShares)。
                     f.pooled ? f.routeFee : routeFeeShares.shareOf(row.orderId(), f.amount, "settlement_fact", factId),

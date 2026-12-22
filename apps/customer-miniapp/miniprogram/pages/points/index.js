@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 积分、签到与兑换（BSM「查看会员积分摘要和会员等级；积分明细、礼物列表、兑换发起和兑换记录」）：积分摘要决定页面级错误，其余各块读不到各自降级为空并
 // 局部提示、不拖垮积分余额（与 App 同）。积分明细按来源取中文名（后端说明文字是内部口径、可能含英文，不直接展示——PGM「界面全中文」）；
 // 门票积分与成长值、商户消费积分只展示结果；有待追回积分时暂停兑换（新增积分先抵扣待追回部分，结清前暂停兑换）。
@@ -71,7 +71,9 @@ Component({
           rewardsLoaded: Boolean(rewards),
           pendingRecovery: recovery,
           ticketRewards: ((rewards && rewards.rewards) || []).map((r) => ({
-            id: r.id, text: `第 ${r.slotIndex} 人份 · 第 ${r.useIndex} 次 · ${r.points} 积分 · ${r.growth} 成长值`, status: rewardStatus(r),
+            id: r.id,
+            text: `第 ${r.slotIndex} 人份 · ${r.kind === 'points' ? `含 ${r.useCount} 次 · ${r.points} 积分` : `第 ${r.useIndex} 次 · ${r.growth} 成长值`}`,
+            status: `${r.kind === 'points' ? `付款于 ${timeText(r.paidAt)}` : `核销于 ${timeText(r.verifiedAt)}`} · ${rewardStatus(r)}`,
           })),
           merchantRewards: (merchant || []).map((r) => ({
             id: r.id, text: `${r.merchantName} · 单号 ${r.sourceNo} · ${r.points} 积分 · ${r.growth} 成长值`, status: rewardStatus(r),

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import com.complex.platform.common.api.ApiException;
 
@@ -1141,8 +1141,7 @@ public class TicketingService {
 
     /** ROOT-03-R29 注册成功后（同一事务）：把该手机号此前买的、尚未归属会员的第三方渠道票与一体机票归到新会员。 */
     public int linkUnclaimedOrdersToMember(String phone, String customerId) {
-        return repository.linkUnclaimedOrdersToMember(phone, customerId, TicketOrderService.MEMBER_LINKABLE_CHANNELS,
-                java.time.Instant.now());
+        return orderService.claimOrders(phone, customerId);
     }
 
     /** 票种所属综合体（PGM 第 736 行按综合体的终端开关）：与下单定订单综合体同一口径，关联多个或无法确定时为空。 */
