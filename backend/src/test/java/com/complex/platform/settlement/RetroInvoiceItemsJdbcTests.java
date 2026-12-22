@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.support.PostedPayableFixture;
 import com.complex.platform.support.StaffRequestFixture;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -130,6 +131,71 @@ class RetroInvoiceItemsJdbcTests {
                 .andExpect(jsonPath("$.data.items[?(@.settlement_item_id == '" + itemA + "' && @.status == 'pending')].amount_cent", contains(705_000)));
     }
 
+    /**
+     * 第十八批 EH 段第 709 条 709-R1（追-160「差额等原单一起」；追-62）：同一次申请里酒吧单店门票直付的追溯差额与池分账的追溯差额分成两组——直付那组走来源
+     * 「单店门票与指定店直付（酒吧）」、收入类型门票，池那组照旧。修前两笔合成一组走可分配池来源：生成条数断言即红。
+     */
+    @Test
+    void exclusiveRetroSplitsFromPooledRetro() throws Exception {
+        String app = app();
+        retro(app, "adjust", "payable", bar, "ticket_distribution", 1_200, 1_200, bar, PLATFORM, "2026-05");
+        retro(app, "adjust", "payable", bar, "ticket_distribution", 500, 500, bar, PLATFORM, "2026-05");
+        jdbc.update("UPDATE settlement_config_retro_ledger SET money_kind = CASE (SELECT amount_cent FROM ar_ap_items WHERE id = ar_ap_item_id)"
+                + " WHEN 500 THEN 'exclusive' ELSE 'pooled' END WHERE application_id = ?", app);
+
+        assertThat(generate()).isEqualTo(2);
+
+        list(JUNE).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'pass_pool_share')].amount_cent", contains(1_200)))
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'pass_pool_share')].remark", contains("通票分账追溯调整（所属 2026 年 5 月）")))
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'exclusive_direct_share:bar')].amount_cent", contains(500)))
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'exclusive_direct_share:bar')].income_type", contains("ticket")))
+                .andExpect(jsonPath("$.data.items[?(@.source_key == 'exclusive_direct_share:bar')].remark",
+                        contains("单店门票与指定店直付（酒吧）追溯调整（所属 2026 年 5 月）")));
+    }
+
+    /**
+     * 第十八批 EH 段第 708 条 708-R1（BSM:1804「平台内部各主体之间的往来需要开具发票」；追-160「差额等原单一起」）：同一次申请里，收款主体就是娱乐平台公司的自营酒吧与
+     * 合作酒吧各有一笔已付的分账追溯差额——自营那家同原单不出行，合作那家照出、行上购方照旧为空。修前两家都出行：生成条数断言即红。
+     */
+    @Test
+    void retroShareOfPlatformOwnedBarStaysOut() throws Exception {
+        String selfBar = merchant("m_rti_self_" + s, "娱乐平台公司自营酒吧" + s, PLATFORM);
+        String app = app();
+        retro(app, "adjust", "payable", selfBar, "ticket_distribution", 1_200, 1_200, selfBar, PLATFORM, "2026-05");
+        retro(app, "adjust", "payable", bar, "ticket_distribution", 900, 900, bar, PLATFORM, "2026-05");
+
+        assertThat(generate()).isEqualTo(1);
+
+        list(JUNE).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].amount_cent", contains(900)))
+                .andExpect(jsonPath("$.data.items[*].subject_entity_id", contains(barCo)))
+                .andExpect(jsonPath("$.data.items[*].buyer_entity_id", contains((Object) null)));
+    }
+
+    /**
+     * 第十八批 EH 段第 707 条 707-R2（追-160「差额等原单一起」；追-62「归执行月，另起一组」；规矩 64）：通票指定店代付的追溯补收 700 已收、冲回 200 已退，默认规则不对外
+     * 开票，不出行；改成对外开票后出一行 500，开票方娱乐平台公司、购方还垫款的公司、来源键同原单。修前追溯组只取付的一侧：第二处生成条数断言即红。
+     */
+    @Test
+    void advanceRetroTopUpFollowsAdvanceRule() throws Exception {
+        String city = entity("be_rti_city_" + s, "追溯城市项目公司" + s);
+        String app = app();
+        retro(app, "adjust", "receivable", city, "pass_domain_direct_settlement", 700, 700, null, PLATFORM, "2026-05");
+        retro(app, "reversal", "payable", city, "pass_domain_direct_settlement", 200, 200, null, PLATFORM, "2026-05");
+
+        assertThat(generate()).as("初值不对外开票").isZero();
+        jdbc.update("UPDATE invoice_subject_rules SET invoiceable = TRUE WHERE source_key = 'pass_domain_direct_settlement'");
+        assertThat(generate()).isEqualTo(1);
+
+        list(JUNE).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].source_key", contains("pass_domain_direct_settlement")))
+                .andExpect(jsonPath("$.data.items[*].amount_cent", contains(500)))
+                .andExpect(jsonPath("$.data.items[*].subject_entity_id", contains(PLATFORM)))
+                .andExpect(jsonPath("$.data.items[*].buyer_entity_id", contains(city)))
+                .andExpect(jsonPath("$.data.items[*].remark", contains("通票指定店代付追溯调整（所属 2026 年 5 月）")));
+    }
+
     /** 一：派驻提成拨付的追溯补付不掺进原来的人员报酬组，另成 rta 组（收入类型、购方同原组：该酒吧及其收款主体）。 */
     @Test
     void retroDispatchTransferStaysOutOfOriginalGroup() throws Exception {
@@ -147,7 +213,7 @@ class RetroInvoiceItemsJdbcTests {
     }
 
     /**
-     * 一（追-160、改-6）：单店门票综合服务费、通票指定店代付的追溯不进；补偿按决定的公司分开成组、购方各是该公司。第十八批 DN 段第 505 条 505-R2
+     * 一（追-160、改-6）：单店门票综合服务费的追溯、通票指定店代付的追溯应退（扣原月代付组）不进；补偿按决定的公司分开成组、购方各是该公司。第十八批 DN 段第 505 条 505-R2
      * （追-160「差额等原单一起」；追-62「归执行月，另起一组」；控制席判定第 12 点）：游乐域内结算、内部价券的追溯进，来源键同原单（开票项目未配置）、
      * 购方＝原单出钱的公司（追溯台账的我方主体），票面摘要写「游乐域内结算追溯调整」「内部价券结算追溯调整」。修前这两类不进：生成条数断言即红。
      */
@@ -196,7 +262,9 @@ class RetroInvoiceItemsJdbcTests {
         return created;
     }
 
+    /** 第十八批 EH 段第 705 条 705-R1：清单按台账账面与已付取小，本单各明细、业态份额先补已过账并付清的应付，再走真实生成入口（期望值不变）。 */
     private ResultActions generateBill(String billId) throws Exception {
+        PostedPayableFixture.paidBill(jdbc, billId);
         return mockMvc.perform(post("/api/v1/settlement/invoice-items/generate").param("billId", billId).with(finance));
     }
 

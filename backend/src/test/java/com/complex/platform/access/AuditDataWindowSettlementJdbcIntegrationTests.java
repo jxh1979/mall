@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -199,6 +199,12 @@ class AuditDataWindowSettlementJdbcIntegrationTests {
         // （ledger_group_key，取 GROUPS_SQL 里的停车抵免成本组「pcc:月表编号」）两支。两条开票期间都跨时段止日（3-02～4-01），开票额都大于应开额。
         setWindow("2026-03-01", "2026-03-31");
         String media = arApItem("media", "payable", "media_performance_settlement", 5000);
+        // 第十八批 EH 段第 705 条 705-R3：演出结算按同场同费用的链合算应开额，补上这笔应付对应的固定演出费结算行。
+        jdbc.update("INSERT INTO media_performance_shows (id, show_group_id, project_id, bar_merchant_id, media_merchant_id, show_kind, show_date,"
+                + " fixed_fee_cent, status, locked_at, locked_by, created_by) VALUES (?, ?, ?, ?, ?, 'bar_show', DATE '2026-03-02', 5000, 'locked', now(), ?, ?)",
+                media, media, p1, m1, m2, auditor, auditor);
+        jdbc.update("INSERT INTO media_performance_settlements (id, show_id, fee_kind, amount_cent, status, ar_ap_item_id, created_by)"
+                + " VALUES (?, ?, 'fixed_fee', 5000, 'posted', ?, ?)", media, media, media, auditor);
         String parkingMonth = "pccm_adws_" + s;
         jdbc.update("INSERT INTO parking_credit_cost_months (id, project_id, merchant_id, bearer_entity_id, receiver_entity_id, cost_month,"
                 + " amount_cent, ar_ap_item_id) VALUES (?, ?, ?, 'be_adws_bearer', 'be_adws_receiver', DATE '2026-03-01', 1200, ?)",

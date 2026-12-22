@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.master;
@@ -975,6 +975,9 @@ class RetroCrossCategory395Tests {
                 + " ORDER BY final_amount_cent DESC LIMIT 1", may, w.a);
         long issuedA = ((Number) itemA.get("final_amount_cent")).longValue();
         assertThat(issuedA).isPositive();
+        // 第十八批 EH 段第 705 条 705-R1：分账明细的应开额按台账账面与已付取小，A 上月这笔先付清（同下面两处写法）。
+        jdbc.update("UPDATE ar_ap_items SET paid_amount_cent = amount_cent, unpaid_amount_cent = 0, status = 'settled' WHERE direction = 'payable'"
+                + " AND source_id = ?", itemA.get("id"));
         jdbc.update("""
                 INSERT INTO settlement_invoice_items (id, bill_id, settlement_item_id, project_id, period_start, period_end, income_type, invoice_item_name,
                     amount_cent, status, invoice_no, source_key) VALUES (?, ?, ?, ?, ?, ?, 'spv_service', '服务费', ?, 'issued', ?, 'pass_pool_share')""",

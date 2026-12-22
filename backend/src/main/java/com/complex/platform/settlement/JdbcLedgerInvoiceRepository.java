@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -23,34 +23,42 @@ public class JdbcLedgerInvoiceRepository {
      * 第十八批 DH 段第 395 条 E1-R13 一（追-62「收到多少进清单多少」、追-160、改-6）：追溯补退另起一组 rta，不与原组相加减。按（申请、来源、往来对方、
      * 我方主体、业态、账本商户）成组——两家公司各自决定的补偿分开成组、购方定得出；只取对方开给我们的一侧（base_side='pay'），应开额＝已收：
      * 差额行已付为正、冲回行已收回为负；期间＝最早一行的会计月（执行月）。冲正来源归回原名（ticket_distribution_recovery→ticket_distribution、
-     * compensation_fulfillment_recovery→compensation_fulfillment），差额与冲回同组相抵。单店门票综合服务费（服务费组按已收口径自开）、通票指定店代付
-     * （代垫款不开票）不进；第十八批 DN 段第 505 条 505-R2（追-160「差额等原单一起」）起游乐域内结算与内部价券进，购方＝追溯台账的我方主体（原单出钱的公司）。比 {@link #GROUPS_SQL} 多 retro_source、business_format、original_months
-     * 三列，供 {@link LedgerInvoiceService} 定收入类型、购方与票面摘要。
+     * compensation_fulfillment_recovery→compensation_fulfillment），差额与冲回同组相抵。单店门票综合服务费（服务费组按已收口径自开）不进；
+     * 第十八批 DN 段第 505 条 505-R2（追-160「差额等原单一起」）起游乐域内结算与内部价券进，购方＝追溯台账的我方主体（原单出钱的公司）。比 {@link #GROUPS_SQL} 多 retro_source、business_format、original_months
+     * 三列，供 {@link LedgerInvoiceService} 定收入类型、购方与票面摘要。第十八批 EH 段第 709 条 709-R1（追-160「差额等原单一起」）：单店门票与指定店直付的
+     * 差额取该商户业态，与池分账的差额分成两组、各按原来那类开。第 707 条 707-R2（追-62；规矩 64「内部结算价追溯差额也由主管公司还」）：通票指定店代付是我们开给
+     * 对方的，取 base_side='collect'（主管公司补还的差额），开票方＝我方主体、购方＝往来对方；它的追溯应退（base_side='pay'）不进这里，从原月代付组扣
+     * （{@link #DIRECT_SETTLEMENT_GROUPS}）。
      */
     static final String RETRO_GROUPS_SQL = """
             SELECT 'rta:' || md5(concat(x.application_id, '|', x.retro_source, '|', x.counterparty_id, '|', x.base_side, '|',
                    COALESCE(x.our_entity_id, ''), '|', COALESCE(x.business_format, ''), '|', COALESCE(x.merchant_id, ''))) AS group_key,
                    'retro_adjustment'::varchar AS ledger_source, MAX(x.project_id) AS project_id,
                    to_date(MIN(x.accounting_period) || '-01', 'YYYY-MM-DD') AS period_start,
-                   COALESCE((SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = x.counterparty_id),
-                            x.counterparty_id) AS seller_entity_id,
+                   CASE WHEN x.retro_source = 'pass_domain_direct_settlement' THEN x.our_entity_id
+                        ELSE COALESCE((SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b WHERE b.id = x.counterparty_id),
+                                      x.counterparty_id) END AS seller_entity_id,
                    (SELECT b.merchant_name FROM merchants b WHERE b.id = x.counterparty_id) AS seller_name,
                    CASE x.retro_source WHEN 'compensation_fulfillment' THEN x.our_entity_id
                         WHEN 'amusement_domain_settlement' THEN x.our_entity_id WHEN 'partner_voucher' THEN x.our_entity_id
+                        WHEN 'pass_domain_direct_settlement' THEN x.counterparty_id
                         WHEN 'dispatch_commission_transfer' THEN (SELECT COALESCE(b.settlement_entity_id, b.business_entity_id) FROM merchants b
                                                                    WHERE b.id = x.merchant_id) END AS buyer_entity_id,
                    CASE WHEN x.retro_source = 'dispatch_commission_transfer' THEN x.merchant_id END AS buyer_merchant_id,
                    SUM(CASE WHEN x.entry = 'adjust' THEN x.paid_amount_cent ELSE -x.paid_amount_cent END) AS due_cent,
                    x.retro_source, x.business_format, string_agg(array_to_string(x.original_months, ','), ',') AS original_months
               FROM (SELECT a.counterparty_id, a.merchant_id, a.project_id, a.accounting_period, a.paid_amount_cent, rl.application_id, rl.entry,
-                           rl.base_side, rl.our_entity_id, rl.original_months, l.business_format,
+                           rl.base_side, rl.our_entity_id, rl.original_months,
+                           CASE WHEN a.source_type IN ('ticket_distribution', 'ticket_distribution_recovery')
+                                 AND rl.money_kind IN ('exclusive', 'exclusive_item')
+                                THEN (SELECT m.merchant_type FROM merchants m WHERE m.id = a.counterparty_id) ELSE l.business_format END AS business_format,
                            CASE a.source_type WHEN 'ticket_distribution_recovery' THEN 'ticket_distribution'
                                 WHEN 'compensation_fulfillment_recovery' THEN 'compensation_fulfillment' ELSE a.source_type END AS retro_source
                       FROM ar_ap_items a
                       JOIN settlement_config_retro_ledger rl ON rl.ar_ap_item_id = a.id
                       LEFT JOIN settlement_bill_retro_lines l ON l.id = a.source_id
-                     WHERE rl.base_side = 'pay'
-                       AND a.source_type NOT IN ('single_bar_service_fee', 'pass_domain_direct_settlement')) x
+                     WHERE (rl.base_side = 'pay' AND a.source_type NOT IN ('single_bar_service_fee', 'pass_domain_direct_settlement'))
+                        OR (rl.base_side = 'collect' AND a.source_type = 'pass_domain_direct_settlement')) x
              GROUP BY x.application_id, x.retro_source, x.counterparty_id, x.base_side, x.our_entity_id, x.business_format, x.merchant_id
             """;
 
@@ -202,6 +210,60 @@ public class JdbcLedgerInvoiceRepository {
              GROUP BY x.kind, x.project_id, x.counterparty_id, x.period
             """;
 
+    /** 707-R1：月结过账挂的通票指定店代付应收（别名 i；追溯台账行走 {@link #RETRO_GROUPS_SQL}）。应付行是撤销追收，不算账面，只从原月组扣一次。 */
+    private static final String DIRECT_SETTLEMENT_RECEIVABLES = "i.source_type = 'pass_domain_direct_settlement' AND i.direction = 'receivable'"
+            + " AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = i.id)";
+
+    /**
+     * 第十八批 EH 段第 707 条 707-R1（BSM:1804「平台内部各主体之间的往来需要开具发票」；BSM:1751「开票金额≤已收−已退−已开」；规矩 64）：通票指定店代付组
+     * pdd＝（结算单、还垫款的主管公司），开票方由 {@link LedgerInvoiceService} 取娱乐平台公司；账面＝该单代付应收，已收＝主管公司已还减成功退款。撤销追收（执行月
+     * 单已过账、净额为负）按 recovery_by_original 扣原月组，写法同 {@link JdbcSettlementInvoiceRepository} 的业态份额一支；707-R2（追-63「已开票又要退的列待红冲」；
+     * 追-160）：已执行、没冲回的内部结算价追溯降价扣原月组，还款公司判法同 {@link InternalPriceRetroPosting} 的 facts。
+     */
+    static final String DIRECT_SETTLEMENT_GROUPS = """
+            SELECT 'pdd:' || md5(concat(x.bill_id, '|', x.company)), 'pass_domain_direct_settlement', b.project_id, b.period_start, NULL, NULL,
+                   x.company, NULL, SUM(x.book), SUM(x.paid), SUM(x.retro), string_agg(DISTINCT x.exec_month, ',') FILTER (WHERE x.retro > 0),
+                   SUM(x.recovery), string_agg(DISTINCT x.exec_month, ',') FILTER (WHERE x.recovery > 0),
+                   SUM(x.refund), string_agg(DISTINCT x.exec_month, ',') FILTER (WHERE x.refund > 0), NULL
+              FROM (SELECT split_part(i.source_id, '|', 1) AS bill_id, i.counterparty_id AS company, i.amount_cent AS book, i.paid_amount_cent AS paid,
+                           0::bigint AS retro, 0::bigint AS recovery, 0::bigint AS refund, NULL::varchar AS exec_month
+                      FROM ar_ap_items i
+                     WHERE """ + " " + DIRECT_SETTLEMENT_RECEIVABLES + """
+
+                    UNION ALL
+                    SELECT split_part(i.source_id, '|', 1), i.counterparty_id, 0, -f.refund_amount_cent, 0, 0, f.refund_amount_cent,
+            """ + "               to_char(timezone('" + LocalZone.ID.getId() + "', f.succeeded_at), 'YYYY-MM')" + REFUNDS_FROM
+            + DIRECT_SETTLEMENT_RECEIVABLES + """
+
+                    UNION ALL
+                    SELECT r.bill_id, r.company, -r.cut, 0, 0, r.cut, 0, r.exec_month
+                      FROM (SELECT e.key AS bill_id, f.beneficiary_entity_id AS company, to_char(eb.period_start, 'YYYY-MM') AS exec_month,
+                                   LEAST(-(e.value ->> 'internal')::bigint, GREATEST(0, -f.recovery_internal_settled_cent
+                                       - COALESCE(SUM(-(e.value ->> 'internal')::bigint) OVER (
+                                           PARTITION BY f.bill_id, f.business_format, f.beneficiary_entity_id ORDER BY (e.value ->> 'internal')::bigint, e.key
+                                           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0))) AS cut
+                              FROM settlement_bill_format_shares f
+                              JOIN settlement_bills eb ON eb.id = f.bill_id AND eb.status = 'settled'
+                              CROSS JOIN LATERAL jsonb_each(f.recovery_by_original) e
+                             WHERE f.business_format IN ('catering', 'retail', 'other') AND f.recovery_internal_settled_cent < 0
+                               AND (e.value ->> 'internal')::bigint < 0) r
+                    UNION ALL
+                    SELECT ob.id, s.beneficiary_entity_id, ri.impact_cent, 0, -ri.impact_cent, 0, 0, rx.accounting_period
+                      FROM settlement_config_retro_items ri
+                      JOIN settlement_transactions st ON st.transaction_no = 'ST-VS-' || ri.document_id AND st.domain_share_cent IS NOT NULL
+                      JOIN merchants m ON m.id = st.exclusive_merchant_id
+                      JOIN settlement_bills ob ON ri.business_date BETWEEN ob.period_start AND ob.period_end
+                                              AND (ob.project_id = ri.project_id OR ob.project_id IS NULL)
+                      JOIN settlement_bill_format_shares s ON s.bill_id = ob.id AND s.business_format = m.merchant_type
+                       AND (s.business_format IN ('catering', 'retail') OR s.business_format = 'other'
+                            AND s.beneficiary_entity_id = COALESCE(st.beneficiary_entity_id, m.supervising_company_id))
+                      JOIN ar_ap_items rx ON rx.id = ri.adjustment_ref
+                     WHERE ri.document_type = '""" + InternalPriceRetroRecalculator.EXCLUSIVE + "' AND " + InternalPriceRetroAmounts.LIVE_COLLECT + """
+            ) x
+              JOIN settlement_bills b ON b.id = x.bill_id
+             GROUP BY x.bill_id, x.company, b.project_id, b.period_start
+            """;
+
     /**
      * 各来源月度组（不含绑定参数，好让 {@link JdbcSettlementInvoiceRepository#listOverIssued} 直接 JOIN）。统一列：group_key、ledger_source、
      * project_id、period_start、seller_entity_id、seller_name（只通用卡酒吧商户行有，兼作「收款方是酒吧商户」标记）、buyer_entity_id、
@@ -225,6 +287,7 @@ public class JdbcLedgerInvoiceRepository {
      * （general_card_consume_lines 回指原消费流水所在应付的会计期间）、pds 的对冲应收按同一核销号的原应付月并回原组，不再落追收所在月；原组已开超出即列已超开。
      * 第十八批 DN 段第 505 条 505-R1（BSM:1803；追-160；追-175；JDN-16、JDN-18～22）：另加游乐域内结算 ads（{@link #AMUSEMENT_GROUPS}）与内部价券结算
      * pvc、ppv、ppa（{@link #VOUCHER_GROUPS}、{@link #PASS_VOUCHER_GROUPS}）几支，同样按账面应得与已收取小。
+     * 第十八批 EH 段第 707 条 707-R1（BSM:1804）：另加通票指定店代付 pdd（{@link #DIRECT_SETTLEMENT_GROUPS}），初值规则不对外开票。
      * ponytail: 每轮全量聚合这几类来源的台账行（ar_ap_items 无 source_type 单列索引），行数大了再加 (source_type, accounting_period) 索引或只扫近几个月；
      * 通票酒水逐杯一行，是这些来源里行数最多的一类，聚合慢了先加这个索引。
      */
@@ -363,7 +426,8 @@ public class JdbcLedgerInvoiceRepository {
                AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
              GROUP BY a.project_id, a.counterparty_id, f.bearer_company_id, p.accounting_period
             UNION ALL
-            """ + AMUSEMENT_GROUPS + "UNION ALL\n" + VOUCHER_GROUPS + "UNION ALL\n" + PASS_VOUCHER_GROUPS + """
+            """ + AMUSEMENT_GROUPS + "UNION ALL\n" + VOUCHER_GROUPS + "UNION ALL\n" + PASS_VOUCHER_GROUPS + "UNION ALL\n"
+            + DIRECT_SETTLEMENT_GROUPS + """
             UNION ALL
             SELECT group_key, ledger_source, project_id, period_start, seller_entity_id, seller_name, buyer_entity_id, buyer_merchant_id,
                    due_cent, due_cent, 0, NULL, 0, NULL, 0, NULL, NULL

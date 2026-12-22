@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.auth.SessionIssuer;
+import com.complex.platform.support.PostedPayableFixture;
 import com.complex.platform.support.StaffRequestFixture;
 import com.complex.platform.support.TaxRateFixture;
 import com.jayway.jsonpath.JsonPath;
@@ -814,6 +815,33 @@ class EntityTaxJdbcIntegrationTests {
         assertThat(incomes(barCo)).isEqualTo(Map.of("ticket", 8_000L, "spv_service", 3_000L));
     }
 
+    /**
+     * 第十八批 EH 段第 709 条 709-R1（ENUM:201「每个主体 × 每类收入 × 每种税」）：酒吧经营主体口径下，2031-05 单店门票直付 100 元、池分账 30 元都付清后，
+     * 开票清单按收入类型合计与该主体当月收入一致——门票 100 元、运营服务费 30 元。修前直付行也按运营服务费开：断言即红。
+     */
+    @Test
+    void barEntityInvoicesMatchItsIncomeByType() throws Exception {
+        String barCo = newEntity("bi", "management_company", "酒吧公司");
+        String bar = "etd_mbi_" + s;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, business_entity_id, project_id, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'bar', ?, ?, 'active', now(), now())", bar, "税费对账酒吧" + s, barCo, project);
+        String bill = "sb_etd_bi_" + s;
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, ?, DATE '2031-05-01', DATE '2031-05-31',"
+                + " 'confirmed')", bill, project);
+        jdbc.update("INSERT INTO settlement_items (id, bill_id, merchant_id, distribution_method, calculated_amount_cent, final_amount_cent, status)"
+                + " VALUES (?, ?, ?, 'exclusive_full', 10000, 10000, 'draft'), (?, ?, ?, 'by_fixed_amount', 3000, 3000, 'draft')",
+                "si_etd_bix_" + s, bill, bar, "si_etd_bif_" + s, bill, bar);
+        PostedPayableFixture.paidBill(jdbc, bill);
+        mockMvc.perform(post("/api/v1/settlement/invoice-items/generate").param("billId", bill).with(master())).andExpect(status().isOk());
+
+        Map<String, Long> invoiced = new HashMap<>();
+        jdbc.query("SELECT income_type, SUM(amount_cent) FROM settlement_invoice_items WHERE bill_id = ? AND subject_entity_id = ? GROUP BY income_type",
+                rs -> {
+                    invoiced.put(rs.getString(1), rs.getLong(2));
+                }, bill, barCo);
+        assertThat(invoiced).isEqualTo(incomes(barCo)).isEqualTo(Map.of("ticket", 10_000L, "spv_service", 3_000L));
+    }
+
     // ---------- helpers ----------
 
     private String newEntity(String tag, String role, String name) {
@@ -1026,6 +1054,7 @@ class EntityTaxJdbcIntegrationTests {
 
     /** 经真实开票清单生成接口出条目，返回各条目的增值税率（分账行键为商户号，单头级键为收入类型）。 */
     private Map<String, Integer> vatRates(String billId) throws Exception {
+        PostedPayableFixture.paidBill(jdbc, billId);   // 705-R1：清单按台账账面与已付取小
         mockMvc.perform(post("/api/v1/settlement/invoice-items/generate").param("billId", billId).with(master())).andExpect(status().isOk());
         Map<String, Integer> rates = new HashMap<>();
         jdbc.query("SELECT COALESCE(i.merchant_id, v.income_type), v.vat_rate_bps FROM settlement_invoice_items v"

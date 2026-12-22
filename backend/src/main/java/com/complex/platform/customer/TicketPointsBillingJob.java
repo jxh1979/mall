@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import java.time.Instant;
 import org.slf4j.Logger;
@@ -26,7 +26,9 @@ public class TicketPointsBillingJob {
         try{bills.notifyPublishedBills();}catch(RuntimeException e){log.error("积分账单通知未完成，账单可见时间与异议期保持",e);}
         // FS-022-R1：已收部分进统一开票清单（按已收额开、收款方为开票主体、合同销售方为购方；幂等，只补开新收部分）。
         for(String id:invoices.pointsBillsToInvoice())try{invoices.generateForPointsBill(id,"system");}catch(RuntimeException e){log.error("积分账单 {} 未生成开票清单，保留待下轮",id,e);}
-        // 18AZ 收尾复核（BSM:1750「退款后先红冲再重开」；BSM:1803）：演出结算开票行红冲或作废后补开同额待开票行（调整后原行应开为 0，不重开）。
+        // 第十八批 EH 段 705-R4（BSM:1751；规矩 9「收到多少进清单多少」）：已过账结算单的商户分账、业态份额付款到账后按已付补开，红冲或作废后重开。
+        for(String id:invoices.billsToInvoice())try{invoices.generateForBill(id,"system");}catch(RuntimeException e){log.error("结算单 {} 未生成开票清单，保留待下轮",id,e);}
+        // 18AZ 收尾复核、18EH 段 705-R3（BSM:1751；追-63「待红冲」；BSM:1804）：演出结算付款到账后按已付出行，开票行红冲或作废后补开（同场同费用按一条链合算）。
         for(var m:invoices.mediaSettlementsToInvoice())try{invoices.generateForMediaSettlement(m.arApItemId(),m.projectId(),m.showDate(),m.payeeEntityId(),m.payerEntityId(),m.payerMerchantId(),"system");}catch(RuntimeException e){log.error("演出结算台账行 {} 未补开开票清单，保留待下轮",m.arApItemId(),e);}
         // 第十八批 BU 段第 374 条（BSM:1803；BSM:1750「退款后先红冲再重开」）：平台内部主体其余往来按已结束月份的台账来源组进开票清单（晚到流水补开差额，红冲或作废后重开）。
         for(var g:ledgerInvoices.groupsToInvoice())try{ledgerInvoices.generate(g,"system");}catch(RuntimeException e){log.error("台账来源组 {} 未生成开票清单，保留待下轮",g.groupKey(),e);}

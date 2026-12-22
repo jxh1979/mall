@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -41,7 +41,8 @@ import org.springframework.transaction.annotation.Transactional;
  *       各来源的初值（生效日为空＝自始有效），游乐域内结算、内部价券两类没有初值（开票项目未配置）。</li>
  *   <li>财务提交新版本（照 DividendTaxRateService）：存为草案、进财务、税务、法务三审加最高确认（{@link EntityTaxService#submitReview}），
  *       {@link #decided} 批准即转正、按生效起始日起用，驳回留痕；审批没完的版本提交人本人或最高权限可撤回（第十八批 DN 段控制席判定第 5 点，规矩 48）。</li>
- *   <li>组合通票业态份额与通用卡 8 个来源按业态归收入类（ENUM:201 每类收入），收入类型固定、不可改；其余来源由财务选收入类型。</li>
+ *   <li>组合通票业态份额、通用卡 8 个来源与单店门票、指定店直付 5 个来源（「其他」业态除外）按业态归收入类（ENUM:201 每类收入），收入类型固定、不可改；
+ *       其余来源由财务选收入类型。</li>
  *   <li>只维护平台默认（project_id 为空）；主体归属（revenue_stream）不在本表单，新版本沿用生效日当时版本的值。</li>
  * </ul>
  */
@@ -63,10 +64,19 @@ public class InvoiceSubjectRuleService {
     static {
         SOURCES.put("ticket_service_fee", new Source("门票综合服务费", "按收入流业态归因解析（门票综合服务费归属主体）", null));
         SOURCES.put("pass_pool_share", new Source("通票可分配池分账", "按该笔分账的商户收款主体", null));
+        // 第十八批 EH 段第 709 条 709-R1（ENUM:201「每个主体 × 每类收入」）：专属直付按商户业态各一个来源，「其他」业态收入类型由财务选。
+        SOURCES.put("exclusive_direct_share:bar", new Source("单店门票与指定店直付（酒吧）", "该商户收款主体（购方为娱乐平台公司）", "ticket"));
+        SOURCES.put("exclusive_direct_share:amusement", new Source("单店门票与指定店直付（游乐）", "该商户收款主体（购方为娱乐平台公司）", "game"));
+        SOURCES.put("exclusive_direct_share:media", new Source("单店门票与指定店直付（演出）", "该商户收款主体（购方为娱乐平台公司）", "show"));
+        SOURCES.put("exclusive_direct_share:catering", new Source("单店门票与指定店直付（餐饮）", "该商户收款主体（购方为娱乐平台公司）", "catering"));
+        SOURCES.put("exclusive_direct_share:retail", new Source("单店门票与指定店直付（零售）", "该商户收款主体（购方为娱乐平台公司）", "retail"));
+        SOURCES.put("exclusive_direct_share:other", new Source("单店门票与指定店直付（其他）", "该商户收款主体（购方为娱乐平台公司）", null));
         SOURCES.put("pass_format_share:amusement", new Source("组合通票游乐份额", "组合通票游乐份额的归属主体（购方为娱乐平台公司）", "game"));
         SOURCES.put("pass_format_share:media", new Source("组合通票演出份额", "组合通票演出份额的归属主体（购方为娱乐平台公司）", "show"));
         SOURCES.put("pass_format_share:catering", new Source("组合通票餐饮份额", "组合通票餐饮份额的归属主体（购方为娱乐平台公司）", "catering"));
         SOURCES.put("pass_format_share:retail", new Source("组合通票零售份额", "组合通票零售份额的归属主体（购方为娱乐平台公司）", "retail"));
+        // 第十八批 EH 段第 707 条 707-R1（BSM:1804「平台内部各主体之间的往来需要开具发票」）：初值不对外开票，要开由财务提交新版本。
+        SOURCES.put("pass_domain_direct_settlement", new Source("通票指定店代付", "娱乐平台公司（购方为还垫款的主管公司）", null));
         SOURCES.put("media_performance_settlement", new Source("传媒演出结算", "收款的传媒公司（购方为出钱方）", null));
         SOURCES.put("points_issuance", new Source("积分发行费", "积分月账单收款方（购方为合同销售方）", null));
         SOURCES.put("single_bar_service_fee", new Source("单店门票综合服务费", "按收入流业态归因解析（购方为该酒吧）", null));
@@ -103,7 +113,7 @@ public class InvoiceSubjectRuleService {
     }
 
     /**
-     * 提交新版本的请求（蛇形键）：incomeType 对业态份额、通用卡 8 个来源可不填（取固定值），填了须等于固定值；其余来源必填。
+     * 提交新版本的请求（蛇形键）：incomeType 对收入类型固定的来源可不填（取固定值），填了须等于固定值；其余来源必填。
      * parallelLines 为财务、税务、法务三条线的最终审批人。
      */
     public record InvoiceSubjectRuleRequest(String idempotencyKey, String sourceKey, String incomeType, String invoiceItemName, String taxCategory,

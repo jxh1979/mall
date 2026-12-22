@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.security.BrowserDeviceRegistry;
+import com.complex.platform.support.PostedPayableFixture;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
@@ -210,6 +211,113 @@ class InvoiceSubjectRuleJdbcTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_invoice_items WHERE bill_id = ?", Integer.class, bill)).isEqualTo(1);
     }
 
+    /**
+     * 第十八批 EH 段第 705、709 条 705-R5（PGM:287「界面全中文」；BSM:522「可追溯到来源单据」）：结算单行的清单返回来源中文名 source_label，
+     * 导出「来源单号」列写「来源中文名 单号」；来源改挂专属直付酒吧后写「单店门票与指定店直付（酒吧） 单号」。修前清单没有该键、导出只写单号：断言即红。
+     */
+    @Test
+    void billLineShowsSourceLabelInListAndExport() throws Exception {
+        String bill = bill(JUNE, 10_000);
+        Session fin = webLogin(finance);
+        assertThat(data(postAs(fin, ITEMS + "/generate?billId=" + bill, "{}").andExpect(status().isOk())).asInt()).isEqualTo(1);
+
+        assertThat(only(where(items(fin, JUNE), "bill_id", bill)).path("source_label").asText(null)).isEqualTo("门票综合服务费");
+        assertThat(exportedSource()).isEqualTo("门票综合服务费 " + bill);
+
+        jdbc.update("UPDATE settlement_invoice_items SET source_key = 'exclusive_direct_share:bar' WHERE bill_id = ?", bill);
+        assertThat(exportedSource()).isEqualTo("单店门票与指定店直付（酒吧） " + bill);
+    }
+
+    /**
+     * 第十八批 EH 段第 709 条 709-R1（BSM:1761「税率、税目……按有效规则配置」；BSM:521「已发生的业务一律按当时生效的版本计算」）：财务给来源「单店门票与指定店直付
+     * （酒吧）」提交 7 月 1 日起的新版本并批准后，7 月酒吧直付行用新项目名，同单餐饮店直付行与 6 月酒吧直付行仍用初值。修前没有这个来源：提交断言即红。
+     */
+    @Test
+    void exclusiveBarRuleVersionAppliesOnlyToBarFromNextPeriod() throws Exception {
+        Session fin = webLogin(finance);
+        JsonNode version = data(submit(fin, "isr-exb-" + s, "exclusive_direct_share:bar", null, "酒吧直付新项目", "2026-07-01")
+                .andExpect(status().isOk()));
+        assertThat(version.path("income_type").asText()).isEqualTo("ticket");
+        approveAll(version.path("review_id").asText());
+
+        String restaurant = "mch_b138isr_rest_" + s;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, project_id, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'catering', ?, 'active', now(), now())", restaurant, "开票规则餐厅" + s, project);
+        for (LocalDate month : List.of(JUNE, JULY)) {
+            String bill = bill(month, 0);
+            exclusiveItem(bill, bar, 5_000);
+            exclusiveItem(bill, restaurant, 3_000);
+            PostedPayableFixture.paidBill(jdbc, bill);
+            assertThat(data(postAs(fin, ITEMS + "/generate?billId=" + bill, "{}").andExpect(status().isOk())).asInt()).isEqualTo(2);
+        }
+        assertThat(only(where(items(fin, JULY), "source_key", "exclusive_direct_share:bar")).path("invoice_item_name").asText()).isEqualTo("酒吧直付新项目");
+        assertThat(only(where(items(fin, JUNE), "source_key", "exclusive_direct_share:bar")).path("invoice_item_name").asText()).isEqualTo("综合体验服务费");
+        assertThat(only(where(items(fin, JULY), "source_key", "exclusive_direct_share:catering")).path("invoice_item_name").asText())
+                .isNotBlank().isEqualTo(only(where(items(fin, JUNE), "source_key", "exclusive_direct_share:catering")).path("invoice_item_name").asText());
+    }
+
+    /**
+     * 第十八批 EH 段第 707 条 707-R1（BSM:1804「平台内部各主体之间的往来需要开具发票，开票的具体规则一律按国家财税相关规定执行」；BSM:1761「税率、税目……按有效规则配置」；
+     * 规矩 9「收到多少进清单多少」；规矩 64）：6 月单娱乐平台公司代付餐饮 100.00 元、「其他」50.00 元，城市项目公司还 60%、「其他」主管公司还清。初值不对外开票，
+     * 不出行；财务把该来源改成对外开票并经三审、最高确认后，两家各出一行已还的钱——开票方娱乐平台公司、购方各是那家公司；城市项目公司还清后补一行。
+     * 修前没有这个来源：提交断言即红。
+     */
+    @Test
+    void domainAdvanceListsRepaidPartOnceRuleAllows() throws Exception {
+        String supervisor = "be_b138isr_sup_" + s;
+        entity(supervisor, "开票规则其他主管公司" + s, "management_company");
+        String bill = bill(JUNE, 0);
+        String cityAdvance = advance(bill + "|catering", city, 10_000);
+        String otherAdvance = advance(bill + "|other|" + supervisor, supervisor, 5_000);
+        Session fin = webLogin(finance);
+        repay(fin, cityAdvance, 6_000);
+        repay(fin, otherAdvance, 5_000);
+
+        assertThat(generate()).as("初值不对外开票").isZero();
+
+        JsonNode version = data(submit(fin, "isr-adv-" + s, "pass_domain_direct_settlement", "ticket", "代付垫款结算", "2026-06-01")
+                .andExpect(status().isOk()));
+        approveAll(version.path("review_id").asText());
+        assertThat(generate()).isEqualTo(2);
+        assertThat(advanceRows(fin)).containsExactlyInAnyOrder("be_ent_platform|" + city + "|6000|代付垫款结算|通票指定店代付",
+                "be_ent_platform|" + supervisor + "|5000|代付垫款结算|通票指定店代付");
+
+        repay(fin, cityAdvance, 4_000);
+        assertThat(generate()).isEqualTo(1);
+        assertThat(advanceRows(fin)).hasSize(3).contains("be_ent_platform|" + city + "|4000|代付垫款结算|通票指定店代付");
+    }
+
+    /** 照 SettlementPostingService 的代付应收（source_id＝单号|业态[|主管公司]），未收。 */
+    private String advance(String sourceId, String company, long cent) {
+        String id = ledgerItem("receivable", company, "pass_domain_direct_settlement", cent, "2026-06", null);
+        jdbc.update("UPDATE ar_ap_items SET source_id = ? WHERE id = ?", sourceId, id);
+        return id;
+    }
+
+    /** 真实登记收款（付款方是平台主体，先补已通过的付款确认）。 */
+    private void repay(Session who, String item, long cent) throws Exception {
+        com.complex.platform.support.PaymentConfirmationFixture.approvedArAp(jdbc, item);
+        String key = (++seq) + "-" + s;
+        postAs(who, "/api/v1/finance/ar-ap-items/" + item + "/payments", "{\"idempotency_key\":\"isr-repay-" + key + "\",\"amount_cent\":" + cent
+                + ",\"payment_method\":\"bank_transfer\",\"bank_flow_ref\":\"flow_isr_repay_" + key + "\"}").andExpect(status().isOk());
+    }
+
+    private List<String> advanceRows(Session who) throws Exception {
+        return where(items(who, JUNE), "ledger_source", "pass_domain_direct_settlement").stream().map(row -> String.join("|",
+                row.path("subject_entity_id").asText(), row.path("buyer_entity_id").asText(), row.path("amount_cent").asText(),
+                row.path("invoice_item_name").asText(), row.path("source_label").asText())).toList();
+    }
+
+    private void exclusiveItem(String bill, String merchant, long cent) {
+        jdbc.update("INSERT INTO settlement_items (id, bill_id, merchant_id, distribution_method, calculated_amount_cent, final_amount_cent, status)"
+                + " VALUES (?, ?, ?, 'exclusive_full', ?, ?, 'draft')", "si_b138isr_" + (++seq) + "_" + s, bill, merchant, cent, cent);
+    }
+
+    /** 本综合体 6 月第一行导出的「来源单号」列。 */
+    private String exportedSource() {
+        return SettlementInvoiceController.exportRow(invoiceRepository.list(project, JUNE, null, null, null, 50, 0).getFirst()).get(12);
+    }
+
     // ---------------------------------------------------------------- 694-R2
 
     /**
@@ -336,6 +444,21 @@ class InvoiceSubjectRuleJdbcTests {
                 .isEqualTo("综合体验服务费");
         assertThat(only(where(rules.path("sources"), "source_key", "pass_format_share:media")).path("fixed_income_type").asText())
                 .isEqualTo("show");
+        // 第十八批 EH 段第 709 条 709-R1：单店门票与指定店直付按商户业态各一个来源，初值抄各业态现行规则；「其他」的收入类型由财务选。
+        for (String[] seed : List.of(new String[] {"bar", "ticket", "ticket_service_fee"}, new String[] {"amusement", "game", "pass_format_share:amusement"},
+                new String[] {"media", "show", "pass_format_share:media"}, new String[] {"catering", "catering", "pass_format_share:catering"},
+                new String[] {"retail", "retail", "pass_format_share:retail"}, new String[] {"other", null, "ticket_service_fee"})) {
+            JsonNode source = only(where(rules.path("sources"), "source_key", "exclusive_direct_share:" + seed[0]));
+            JsonNode origin = only(where(rules.path("sources"), "source_key", seed[2]));
+            assertThat(source.path("fixed_income_type").asText(null)).isEqualTo(seed[1]);
+            assertThat(source.path("in_force").path("invoice_item_name")).isEqualTo(origin.path("in_force").path("invoice_item_name"));
+            assertThat(source.path("in_force").path("income_type")).isEqualTo(origin.path("in_force").path("income_type"));
+        }
+        // 第十八批 EH 段第 707 条 707-R1（BSM:1804「平台内部各主体之间的往来需要开具发票」）：代付单列一个来源，初值不对外开票，收入类型由财务选。
+        JsonNode advance = only(where(rules.path("sources"), "source_key", "pass_domain_direct_settlement"));
+        assertThat(advance.path("source_label").asText()).isEqualTo("通票指定店代付");
+        assertThat(advance.path("fixed_income_type").isNull()).isTrue();
+        assertThat(advance.path("in_force").path("invoiceable").asBoolean(true)).as("初值不对外开票").isFalse();
         JsonNode amusement = only(where(rules.path("sources"), "source_key", "amusement_domain_settlement"));
         assertThat(amusement.path("in_force").isNull()).isTrue();
         assertThat(amusement.path("fixed_income_type").isNull()).isTrue();
@@ -414,6 +537,7 @@ class InvoiceSubjectRuleJdbcTests {
     private void formatShare(String bill, String format, String entity, long cent) {
         jdbc.update("INSERT INTO settlement_bill_format_shares (bill_id, business_format, beneficiary_kind, beneficiary_entity_id,"
                 + " inter_entity_net_cent, unverified_net_cent) VALUES (?, ?, 'entity', ?, ?, 0)", bill, format, entity, cent);
+        PostedPayableFixture.paidBill(jdbc, bill);   // 第十八批 EH 段第 705 条 705-R1：清单按台账账面与已付取小
     }
 
     private String ledgerItem(String direction, String counterparty, String source, long amount, String period, String merchant) {

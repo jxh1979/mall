@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 /**
  * S11 结算单 × 业态份额留痕（V366 {@code settlement_bill_format_shares} 一行）。
@@ -33,6 +33,7 @@ package com.complex.platform.settlement;
  * @param recoveryNetCent            第十八批 AI 段 214-R1：原月已过账后撤销、在本月追收的域间份额（负＝向归属主体追回；决策台账 FS-021）
  * @param recoveryInternalSettledCent 第十八批 AI 段 214-R1：原月已过账后撤销、在本月追收的按内部结算价应直付额
  * @param unverifiedNetCent          第十八批 AI 段 214-R2：本月到期未核销、归本业态归属主体的组合通票票款（扣实际发生的通路费与销售渠道费；ENUM:49）
+ * @param recoveryByOriginal         第十八批 EH 段 705-R2：追收按原月结算单拆分的 JSON 文本 {原月单号: {"net": 域间份额之差, "internal": 应直付额之差}}（追-63）
  */
 public record SettlementBillFormatShareRecord(
         String billId,
@@ -51,6 +52,7 @@ public record SettlementBillFormatShareRecord(
         long interEntityNetCent,
         long recoveryNetCent,
         long recoveryInternalSettledCent,
-        long unverifiedNetCent
+        long unverifiedNetCent,
+        String recoveryByOriginal
 ) {
 }

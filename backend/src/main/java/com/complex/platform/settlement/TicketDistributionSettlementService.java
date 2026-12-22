@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.finance.FinanceService;
@@ -209,7 +209,9 @@ public class TicketDistributionSettlementService {
                     actualBillId, businessFormat, share.grossCent(), share.platformBorneCent(),
                     share.channelFeeCent(), share.routeFeeCent(), share.compServiceFeeCent(), share.giftCostCent(),
                     share.giftPaidCent(), share.netCent(), kind, entityId, share.internalSettledCent(),
-                    share.interEntityNetCent(), recovery[0], recovery[1], share.unverifiedNetCent()));
+                    share.interEntityNetCent(), recovery[0], recovery[1], share.unverifiedNetCent(),
+                    new com.fasterxml.jackson.databind.ObjectMapper()
+                            .valueToTree(recoveries.formatByOriginal().getOrDefault(format, java.util.Map.of())).toString()));
         }
         // S7 差额台账落痕(append-only):首结追加陈述行;幂等重算若结论有变,先冲正取反旧净额、再追加新陈述,
         //   历史结论永在;结论没变不追加(重跑零膨胀)。收款主体快照与 G 同源(pass_gift_cost 归属流)。
@@ -320,6 +322,8 @@ public class TicketDistributionSettlementService {
         java.util.LinkedHashMap<String, RecoveryCalc> out = new java.util.LinkedHashMap<>();
         // 业态 → {域间份额之差, 应直付额之差}
         java.util.Map<String, long[]> formatDiffs = new java.util.LinkedHashMap<>();
+        // 第十八批 EH 段 705-R2（追-63「待红冲……对应原月单」）：业态 → 原月单号 → 同两个差额，开票清单据此扣原月单
+        java.util.Map<String, java.util.Map<String, java.util.Map<String, Long>>> formatByOriginal = new java.util.HashMap<>();
         // 「原月|规则」→ {赠付预扣之差, 赠付实付之差}
         java.util.Map<String, long[]> giftDiffs = new java.util.TreeMap<>();
         for (YearMonth original : originalMonths(projectId, windowStart, windowEnd)) {
@@ -342,8 +346,14 @@ public class TicketDistributionSettlementService {
                 FormatShare b = beforeCalc.formatShares().getOrDefault(format, new FormatShare(format, 0L, 0L));
                 FormatShare a = afterCalc.formatShares().getOrDefault(format, new FormatShare(format, 0L, 0L));
                 long[] d = formatDiffs.computeIfAbsent(format, k -> new long[2]);
-                d[0] += a.interEntityNetCent() - b.interEntityNetCent();
-                d[1] += a.internalSettledCent() - b.internalSettledCent();
+                long net = a.interEntityNetCent() - b.interEntityNetCent();
+                long internal = a.internalSettledCent() - b.internalSettledCent();
+                d[0] += net;
+                d[1] += internal;
+                if (net != 0L || internal != 0L) {
+                    formatByOriginal.computeIfAbsent(format, k -> new java.util.LinkedHashMap<>())
+                            .put(originalBillId, java.util.Map.of("net", net, "internal", internal));
+                }
             }
             java.util.Map<String, Long> before = recoveryKeys(beforeCalc.items());
             java.util.Map<String, Long> after = recoveryKeys(afterCalc.items());
@@ -363,7 +373,7 @@ public class TicketDistributionSettlementService {
         }
         formatDiffs.values().removeIf(d -> d[0] == 0L && d[1] == 0L);
         giftDiffs.values().removeIf(d -> d[0] == 0L && d[1] == 0L);
-        return new Recoveries(new ArrayList<>(out.values()), formatDiffs, giftDiffs);
+        return new Recoveries(new ArrayList<>(out.values()), formatDiffs, formatByOriginal, giftDiffs);
     }
 
     /**
@@ -1304,10 +1314,12 @@ public class TicketDistributionSettlementService {
     }
 
     /**
-     * FS-021-R2 追收明细与第十八批 AI 段 214-R1 业态追收（业态 → {域间份额之差, 应直付额之差}）；
+     * FS-021-R2 追收明细与第十八批 AI 段 214-R1 业态追收（业态 → {域间份额之差, 应直付额之差}；705-R2 另按原月单号拆）；
      * 第十八批 DO 段第 524 条 524-R1 赠付追收（「原月|规则」→ {赠付预扣之差, 赠付实付之差}）。
      */
-    private record Recoveries(List<RecoveryCalc> items, java.util.Map<String, long[]> formatDiffs, java.util.Map<String, long[]> giftDiffs) {
+    private record Recoveries(List<RecoveryCalc> items, java.util.Map<String, long[]> formatDiffs,
+                              java.util.Map<String, java.util.Map<String, java.util.Map<String, Long>>> formatByOriginal,
+                              java.util.Map<String, long[]> giftDiffs) {
     }
 
     /** FS-021-R2 追收明细：某家某支的追收合计（负＝向该家追回）及按原月结算单拆分。 */

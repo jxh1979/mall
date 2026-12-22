@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
@@ -26,22 +26,24 @@ import org.springframework.transaction.annotation.Transactional;
  * <ul>
  *   <li>① 门票综合服务费(= 娱乐平台公司留存,同一项只扣一次)→ 来源 {@code ticket_service_fee},
  *       开票主体经 {@code revenue_stream_attribution(ticket_service_fee)} 解析 = 娱乐平台公司;</li>
- *   <li>② 每条可分配池分账 → 来源 {@code pass_pool_share},开票主体 = 该酒吧商户自身的结算主体。</li>
+ *   <li>② 每条商户分账 → 开票主体 = 该商户自身的结算主体；可分配池分账来源 {@code pass_pool_share},单店门票与指定店直付按商户业态各一个来源
+ *       (第十八批 EH 段第 709 条 709-R1,ENUM:201「每个主体 × 每类收入 × 每种税」,与主体收入台账同一收入类型)。</li>
  * </ul>
  * 第十八批 DN 段第 694 条 694-R1(BSM:1760「税率、税目、发票对象和红冲流程由系统按有效规则配置」;BSM:1803「平台内部各主体之间的往来需要开具发票」):
  * 每一行的发票项目名称、税目口径、凭证要件、是否对外开票与收入类型,按该行来源键在所属月末生效的开票规则取({@link #rule});规则由财务经三审加
  * 最高确认维护({@link InvoiceSubjectRuleService})。来源没有规则的照样出行、标「开票项目未配置」(收入类型等为空、不计税),规则明示不对外开票的不生成。
+ * 第十八批 EH 段第 708 条 708-R1(BSM:1804「平台内部各主体之间的往来需要开具发票」):开票方与付款方是同一主体的不生成(如自营酒吧的收款主体就是娱乐平台公司)。
  * 通票免费酒水(赠送权益兑付)自第 402 条起(BSM:1803;V760 停用 isr_giveaway)按台账来源月度组由出品酒吧开给娱乐平台公司,见 {@link LedgerInvoiceService}。
  *
  * <p><b>金额铁律</b>(业务 HTML 逐字):「开票金额 ≤ 已收 − 已退 − 已开;退款后先红冲再重开」。
- * 实现:本次可开额 = <b>应开额</b>(结算单当期净额,月结重跑已扣退款/冲正)− <b>已开额</b>
- * (同来源 待开票/开票中/已开票 三态合计)。≤0 即不生成,故:
+ * 实现:本次可开额 = <b>应开额</b> − <b>已开额</b>(同来源 待开票/开票中/已开票 三态合计)。第十八批 EH 段第 705 条(规矩 9「收到多少进清单多少」):
+ * 商户分账、业态份额与演出结算的应开额 = 台账账面扣待红冲后与已付取小,付多少开多少;门票综合服务费为平台自留,应开额仍取结算单当期额。≤0 即不生成,故:
  * <ul>
  *   <li>重复生成天然幂等(第二次可开额=0);</li>
- *   <li>红冲后额度释放,再生成即「重开」(演出结算台账行由 TicketPointsBillingJob 定时补开,同积分月账单);</li>
+ *   <li>余款到账、红冲或作废后额度释放,TicketPointsBillingJob 每分钟另补一行(同积分月账单),人工按钮照旧;</li>
  *   <li>退款致应开额下降到已开额之下时不再生成,并在汇总里以 {@code overIssuedCent} 报「已超开」,提示先红冲。</li>
  * </ul>
- * DB 侧另有 {@code uq_sii_source_open} 局部唯一索引挡并发重复生成。
+ * 同一来源可有多行,并发重复生成由锁住来源行(结算单、演出结算链、积分月账单)串行保证(705-R4)。
  */
 @Service
 public class SettlementInvoiceService {
@@ -51,6 +53,8 @@ public class SettlementInvoiceService {
     static final String SOURCE_TICKET_SERVICE_FEE = "ticket_service_fee";
     /** 可分配池分账 → 各酒吧商户(底稿 23 第 2 行)。 */
     static final String SOURCE_PASS_POOL_SHARE = "pass_pool_share";
+    /** 第十八批 EH 段第 709 条 709-R1：单店门票与指定店直付,来源键＝前缀＋商户业态。 */
+    static final String SOURCE_EXCLUSIVE_DIRECT = "exclusive_direct_share:";
     /** 第十八批 AZ 段 290-R1：组合通票业态份额,来源键＝前缀＋业态(游乐、演出、餐饮、零售;酒吧份额走 ② 可分配池,「其他」不开)。 */
     static final String SOURCE_PASS_FORMAT_SHARE = "pass_format_share:";
     /** 第十八批 AZ 段 290-R2：传媒演出结算。 */
@@ -107,26 +111,44 @@ public class SettlementInvoiceService {
         int created = 0;
         // ① 单头级:门票综合服务费 → 娱乐平台公司
         created += generateLine(source, null, SOURCE_TICKET_SERVICE_FEE, source.compServiceFeeCent(), null, null, null, actorId);
-        // ② 明细级:各酒吧分账 → 各酒吧商户
-        for (var share : repository.listMerchantShares(billId)) {
-            created += generateLine(source, share.settlementItemId(), SOURCE_PASS_POOL_SHARE, share.finalAmountCent(),
+        // ② 明细级:各商户分账 → 各商户
+        var shares = repository.listMerchantShares(billId);
+        var formatShares = repository.listFormatShares(billId);
+        // 分账明细与业态份额都由娱乐平台公司(all_pass_ticket 归属)付;708-R1:收款的就是它自己的不出行。
+        String platform = shares.isEmpty() && formatShares.isEmpty() ? null : attributionRepository.resolveManagementEntity(source.projectId(),
+                TicketDistributionSettlementService.REVENUE_STREAM_ALL_PASS_TICKET);
+        for (var share : shares) {
+            if (platform != null && platform.equals(share.entityId())) {
+                continue;
+            }
+            created += generateLine(source, share.settlementItemId(), share.sourceKey(), share.finalAmountCent(),
                     share.entityId(), share.merchantName(), null, actorId);
         }
         // ③ 第十八批 AZ 段 290-R1(BSM:1803「平台内部各主体之间的往来需要开具发票」;BSM:755「一律按总额收付」):组合通票游乐、演出、餐饮、零售
         //   各业态域间份额(含追收与到期未核销归属,即月结过账挂往来的同三列之和)按业态出单头级行,开票主体＝该业态份额归属主体,
-        //   购方＝娱乐平台公司(all_pass_ticket 归属,与传媒演出结算门票加价付方同一取法)。代付是垫付款,不开票。
-        var formatShares = repository.listFormatShares(billId);
-        String platform = formatShares.isEmpty() ? null : attributionRepository.resolveManagementEntity(source.projectId(),
-                TicketDistributionSettlementService.REVENUE_STREAM_ALL_PASS_TICKET);
+        //   购方＝娱乐平台公司(all_pass_ticket 归属,与传媒演出结算门票加价付方同一取法)。
         for (var share : formatShares) {
+            if (platform != null && platform.equals(share.beneficiaryEntityId())) {
+                continue;
+            }
             created += generateLine(source, null, SOURCE_PASS_FORMAT_SHARE + share.businessFormat(), share.dueAmountCent(),
                     share.beneficiaryEntityId(), null, platform, actorId);
         }
 
-        auditEventService.recordSuccess("settlement.invoice.generated", "settlement.invoice.manage",
-                "settlement_bill", billId, "req_" + java.util.UUID.randomUUID(), null,
-                Map.of("created_item_count", created, "period_start", String.valueOf(source.periodStart())));
+        if (created > 0) {   // 705-R4：定时作业反复来算，没有新增行不写审计
+            auditEventService.recordSuccess("settlement.invoice.generated", "settlement.invoice.manage",
+                    "settlement_bill", billId, "req_" + java.util.UUID.randomUUID(), null,
+                    Map.of("created_item_count", created, "period_start", String.valueOf(source.periodStart())));
+        }
         return created;
+    }
+
+    /**
+     * 第十八批 EH 段 705-R4：还有应开额没进清单的已过账结算单(定时作业逐张调 {@link #generateForBill})。
+     * ponytail: 同一主体不出行(708-R1)与规则定为不对外开票的单每轮仍列出、到生成时才跳过;这类单多到拖慢每分钟作业时再在取单处先滤掉。
+     */
+    public List<String> billsToInvoice() {
+        return repository.listBillsToInvoice();
     }
 
     /**
@@ -141,7 +163,7 @@ public class SettlementInvoiceService {
         if (!rule.invoiceable()) {
             return 0;
         }
-        // 可开票金额 = 已收 − 已退 − 已开(前两项即结算单当期净额,月结重跑已扣冲正)
+        // 可开票金额 = 应开额(已收 − 已退) − 已开
         long invoiceable = dueAmountCent - repository.sumOpenAmountCent(source.billId(), sourceKey, settlementItemId);
         if (invoiceable <= 0) {
             return 0;
@@ -174,21 +196,26 @@ public class SettlementInvoiceService {
     }
 
     /**
-     * 第十八批 AZ 段 290-R2(BSM:1803;BSM:1144「酒吧门票上的演出加价部分，随酒吧门票由娱乐平台公司售票收款后分给传媒公司」;BSM:1145;
-     * BSM:1750「开票金额≤已收−已退−已开」):传媒演出结算应付(门票加价分配、固定演出费、酒水提成)出账即进开票清单——文化服务费(show 规则),
+     * 第十八批 AZ 段 290-R2(BSM:1804;BSM:1145「酒吧门票上的演出加价部分，随酒吧门票由娱乐平台公司售票收款后分给传媒公司」;BSM:1146;
+     * BSM:1751「开票金额≤已收−已退−已开」):传媒演出结算应付(门票加价分配、固定演出费、酒水提成)进开票清单——文化服务费(show 规则),
      * 开票主体＝收方传媒公司;购方＝付方(门票加价为娱乐平台公司;固定演出费、酒水提成为该酒吧及其收款主体,同 listMerchantShares 取法)。
-     * 应开额＝该台账行金额加回指它的冲正行金额(调整后原行为 0,列入已超开提示先红冲),可开额＝应开额−该行已开额,≤0 不生成。
-     * 期间＝演出日所在月。返回本次新增条目数。
+     * 第十八批 EH 段 705-R3(规矩 9「收到多少进清单多少」):出账不再即开,付款到账后由定时作业按已付出行;同场同费用的原行、冲正与调整后新行合成一条链,
+     * 应开额＝链上账面与已付取小,可开额＝应开额−链上已开额,≤0 不生成。期间＝演出日所在月。708-R1:收方就是付方的不生成。返回本次新增条目数。
      */
     @Transactional
     public int generateForMediaSettlement(String arApItemId, String projectId, LocalDate showDate, String payeeEntityId,
             String payerEntityId, String payerMerchantId, String actorId) {
+        String buyer = payerEntityId != null ? payerEntityId : repository.findMerchantEntityId(payerMerchantId);
+        if (payeeEntityId != null && payeeEntityId.equals(buyer)) {
+            return 0;
+        }
         LocalDate start = showDate.withDayOfMonth(1);
         LocalDate end = showDate.withDayOfMonth(showDate.lengthOfMonth());
         var rule = rule(projectId, SOURCE_MEDIA_PERFORMANCE, end);
         if (!rule.invoiceable()) {
             return 0;
         }
+        repository.lockMediaChain(arApItemId);
         long invoiceable = repository.arApDueAmountCent(arApItemId) - repository.sumOpenArApAmountCent(arApItemId);
         if (invoiceable <= 0) {
             return 0;
@@ -201,7 +228,7 @@ public class SettlementInvoiceService {
                 invoiceable, tax.vatRateBps(), tax.vatCent(),
                 tax.culturalApplicable(), tax.culturalRateBps(), tax.culturalCent(),
                 STATUS_PENDING, null, actorId, null,
-                payerEntityId != null ? payerEntityId : repository.findMerchantEntityId(payerMerchantId), payerMerchantId, arApItemId,
+                buyer, payerMerchantId, arApItemId,
                 null, null, SOURCE_MEDIA_PERFORMANCE));
         auditEventService.recordSuccess("settlement.invoice.generated", "settlement.invoice.manage",
                 "ar_ap_item", arApItemId, "req_" + java.util.UUID.randomUUID(), null,
@@ -210,8 +237,8 @@ public class SettlementInvoiceService {
     }
 
     /**
-     * 18AZ 收尾复核(BSM:1750「退款后先红冲再重开」;BSM:1803):应开额高于已开额的演出结算台账行(开票行红冲或作废后额度释放;
-     * 定时作业逐条调 {@link #generateForMediaSettlement} 补开)。
+     * 18AZ 收尾复核(BSM:1751；追-63「待红冲」;BSM:1804):应开额高于已开额的演出结算(付款到账,或开票行红冲、作废后额度释放;
+     * 定时作业逐条调 {@link #generateForMediaSettlement} 出行)。
      */
     public List<JdbcSettlementInvoiceRepository.MediaInvoiceSource> mediaSettlementsToInvoice() {
         return repository.listMediaSettlementsToInvoice();
@@ -300,8 +327,7 @@ public class SettlementInvoiceService {
     }
 
     /**
-     * 条目 id:定长 sii_bl_＋32 位十六进制(39 位)。同来源可能因红冲后重开而生成多条;来源由 bill_id、settlement_item_id 列记录,
-     * 唯一性由 {@code uq_sii_source_open}(占额三态内唯一)保证,不靠 id 本身。
+     * 条目 id:定长 sii_bl_＋32 位十六进制(39 位)。同来源可能因分次付款、红冲后重开而生成多条;来源由 bill_id、settlement_item_id 列记录。
      * 第十八批 DN 段 535-R1(改-6 开票清单要能生成):不再拼收入类型与来源号——原拼法遇池分账结算项(单号＋商户号 mch_＋UUID)整串 87 位,
      * 超 settlement_invoice_items.id 的 VARCHAR(64),生成报 500;同 sii_lg_、sii_pts_、sii_mps_ 先例。
      */

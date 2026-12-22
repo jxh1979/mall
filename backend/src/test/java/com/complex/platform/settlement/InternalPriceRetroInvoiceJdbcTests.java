@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -148,13 +148,7 @@ class InternalPriceRetroInvoiceJdbcTests {
         payInFull(topUp(ride));
         payInFull(topUp(voucher));
 
-        int created = 0;
-        for (var g : ledger.groupsToInvoice(execMonth.plusMonths(1).atDay(1))) {
-            if (f.project.equals(g.projectId())) {
-                created += ledgerInvoices.generate(g, "tester");
-            }
-        }
-        assertThat(created).isEqualTo(2);
+        assertThat(generate()).isEqualTo(2);
         RequestPostProcessor viewer = web.staff("usr_ipr_inv_" + s, "platform_admin", null, null, "settlement.invoice.view");
         JsonNode items = f.read(mockMvc.perform(get("/api/v1/settlement/invoice-items").param("projectId", f.project)
                 .param("periodStart", execMonth.atDay(1).toString()).param("size", "200").with(viewer)).andExpect(status().isOk()))
@@ -183,11 +177,98 @@ class InternalPriceRetroInvoiceJdbcTests {
         assertThat(groups("amusement_domain_settlement")).singleElement().asString().endsWith("|3500");
     }
 
+    /**
+     * 第十八批 EH 段第 707 条 707-R2（追-62「归执行月，另起一组」；追-160；规矩 64「内部结算价追溯差额也由主管公司还」）：面馆有价牛肉面 5000 涨到 5600，城市项目公司还清
+     * 娱乐平台公司多垫的 600；代付来源对外开票后，执行月出一行追溯调整 600，开票方娱乐平台公司、购方城市项目公司，摘要写所属原月。修前追溯组只取付的一侧：
+     * 生成条数断言即红。
+     */
+    @Test
+    void advanceRetroTopUpEntersExecutionMonthAfterRepaid() throws Exception {
+        String beef = f.item(f.noodle, "k2_" + s, "牛肉面", 5000);
+        f.exclusive(f.noodle, beef, 5000, 8000L, at(f.today.minusDays(3), 14));
+        String app = f.run(f.reprice("k2_" + s, 5600));
+        payInFull(jdbc.queryForObject("SELECT i.id FROM ar_ap_items i JOIN settlement_config_retro_ledger l ON l.ar_ap_item_id = i.id"
+                + " WHERE l.application_id = ? AND i.source_type = 'pass_domain_direct_settlement'", String.class, app));
+        assertThat(generate()).as("初值不对外开票").isZero();
+        allowAdvanceInvoices();
+        assertThat(generate()).isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT concat_ws('|', ledger_source, source_key, amount_cent, subject_entity_id, buyer_entity_id, period_start, remark)"
+                + " FROM settlement_invoice_items WHERE project_id = ?", String.class, f.project)).containsExactly(
+                "retro_adjustment|pass_domain_direct_settlement|600|" + f.platform + "|" + f.city + "|" + execMonth.atDay(1)
+                        + "|通票指定店代付追溯调整（所属 " + RetroText.month(origMonth) + "）");
+    }
+
+    /**
+     * 第十八批 EH 段第 707 条 707-R2（追-63「已开票又要退的列待红冲」；追-160；规矩 64）：6 月代付面馆 5000、纪念品店（「其他」，主管甲）4000、另一家「其他」（主管乙）3000，
+     * 都已还清并开票。面馆牛肉面追溯降到 4400，只有城市项目公司那行列已超开 600、须先红冲；纪念品店套餐再降到 3500，主管甲那行列已超开 500，主管乙那行不动。
+     * 修前代付不进清单：生成条数断言即红。
+     */
+    @Test
+    void advanceRetroCutFlagsOriginalMonthOfThatCompany() throws Exception {
+        allowAdvanceInvoices();
+        jdbc.update("UPDATE merchants SET supervising_company_id = ? WHERE id = ?", f.center, f.shop);
+        LocalDate may = JUNE.minusMonths(1).atDay(1);
+        f.exclusive(f.noodle, f.version(f.noodle, "k2_" + s, "牛肉面", 5000, may, "active"), 5000, 8000L, at(JUNE_10, 14));
+        f.exclusive(f.shop, f.version(f.shop, "k6_" + s, "纪念品套餐", 4000, may, "active"), 4000, 6000L, at(JUNE_10, 15));
+        String bill = "sb_ipr_" + s;
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, distribution_method, status)"
+                + " VALUES (?, ?, ?, ?, 'by_rank_tier', 'settled')", bill, f.project, JUNE.atDay(1), JUNE.atEndOfMonth());
+        postedAdvance(bill, "catering", f.city, 5000);
+        postedAdvance(bill, "other", f.center, 4000);
+        postedAdvance(bill, "other", f.amusementCo, 3000);
+        assertThat(generate()).isEqualTo(3);
+        jdbc.update("UPDATE settlement_invoice_items SET status = 'issued' WHERE project_id = ?", f.project);
+
+        f.run(f.reprice("k2_" + s, 4400));
+        String cutTail = "，对应 2026 年 6 月|true";
+        String exec = RetroText.month(execMonth);
+        assertThat(overIssued()).containsExactly("5000|4400|600|" + exec + "追溯应退 6.00 元" + cutTail);
+        f.run(f.reprice("k6_" + s, 3500));
+        assertThat(overIssued()).containsExactlyInAnyOrder("5000|4400|600|" + exec + "追溯应退 6.00 元" + cutTail,
+                "4000|3500|500|" + exec + "追溯应退 5.00 元" + cutTail);
+    }
+
     // ---------- 夹具 ----------
 
     private void restateTwiceAndPay(String item, long first, long second) {
         String current = LockedBackfillFixture.restate(jdbc, LockedBackfillFixture.restate(jdbc, item, first), second);
         jdbc.update("UPDATE ar_ap_items SET paid_amount_cent = amount_cent, unpaid_amount_cent = 0, status = 'settled' WHERE id = ?", current);
+    }
+
+    /** 代付来源改成对外开票（真实提交、三审、最高确认见 InvoiceSubjectRuleJdbcTests）。 */
+    private void allowAdvanceInvoices() {
+        jdbc.update("UPDATE invoice_subject_rules SET invoiceable = TRUE WHERE source_key = 'pass_domain_direct_settlement'");
+    }
+
+    /** 同定时作业入口，只生成本用例综合体到执行月为止的组。 */
+    private int generate() {
+        int created = 0;
+        for (var g : ledger.groupsToInvoice(execMonth.plusMonths(1).atDay(1))) {
+            if (f.project.equals(g.projectId())) {
+                created += ledgerInvoices.generate(g, "tester");
+            }
+        }
+        return created;
+    }
+
+    /** 该单一行业态份额与照 SettlementPostingService 挂的代付应收，经真实登记收款收清。 */
+    private void postedAdvance(String bill, String format, String company, long cent) throws Exception {
+        jdbc.update("INSERT INTO settlement_bill_format_shares (bill_id, business_format, beneficiary_kind, beneficiary_entity_id, internal_settled_cent)"
+                + " VALUES (?, ?, 'entity', ?, ?)", bill, format, company, cent);
+        String id = "arap_ipr_a_" + company;
+        jdbc.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,"
+                + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, project_id)"
+                + " VALUES (?, ?, 'receivable', ?, 'pass_domain_direct_settlement', ?, ?, 0, ?, 'CNY', DATE '2026-07-05', '2026-06', 'pending_collection',"
+                + " now(), now(), ?)", id, id, company, bill + "|" + format + ("other".equals(format) ? "|" + company : ""), cent, cent, f.project);
+        payInFull(id);
+    }
+
+    /** 开票清单汇总里 6 月的已超开行「已开|应开|超出|说明|是否须先红冲」。 */
+    private List<String> overIssued() throws Exception {
+        RequestPostProcessor viewer = web.staff("usr_ipr_sum_" + (++pays) + "_" + s, "platform_admin", null, null, "settlement.invoice.view");
+        return rows(f.read(mockMvc.perform(get("/api/v1/settlement/invoice-items/summary").param("projectId", f.project)
+                        .param("periodStart", JUNE.atDay(1).toString()).with(viewer)).andExpect(status().isOk())).path("data").path("over_issued"),
+                "open_amount_cent", "due_amount_cent", "over_issued_cent", "retro_note", "red_reversal_required");
     }
 
     /**

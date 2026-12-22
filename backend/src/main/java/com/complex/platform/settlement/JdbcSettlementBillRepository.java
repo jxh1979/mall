@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.common.api.ApiException;
 import java.sql.Timestamp;
@@ -1102,10 +1102,10 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                     bill_id, business_format, gross_revenue_cent, platform_borne_discount_cent,
                     channel_fee_cent, route_fee_cent, comp_service_fee_cent, gift_cost_cent, gift_actual_paid_cent,
                     net_revenue_cent, beneficiary_kind, beneficiary_entity_id, internal_settled_cent,
-                    inter_entity_net_cent, recovery_net_cent, recovery_internal_settled_cent, unverified_net_cent)
+                    inter_entity_net_cent, recovery_net_cent, recovery_internal_settled_cent, unverified_net_cent, recovery_by_original)
                 VALUES (:bill_id, :business_format, :gross, :discount, :channel_fee, :route_fee, :comp_service_fee,
                         :gift_cost, :gift_actual_paid, :net, :beneficiary_kind, :beneficiary_entity_id, :internal_settled,
-                        :inter_entity_net, :recovery_net, :recovery_internal_settled, :unverified_net)
+                        :inter_entity_net, :recovery_net, :recovery_internal_settled, :unverified_net, CAST(:recovery_by_original AS jsonb))
                 ON CONFLICT (bill_id, business_format, (COALESCE(beneficiary_entity_id, ''))) DO UPDATE SET
                     gross_revenue_cent           = EXCLUDED.gross_revenue_cent,
                     platform_borne_discount_cent = EXCLUDED.platform_borne_discount_cent,
@@ -1122,6 +1122,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                     recovery_net_cent            = EXCLUDED.recovery_net_cent,
                     recovery_internal_settled_cent = EXCLUDED.recovery_internal_settled_cent,
                     unverified_net_cent          = EXCLUDED.unverified_net_cent,
+                    recovery_by_original         = EXCLUDED.recovery_by_original,
                     updated_at                   = now()
                 """, new MapSqlParameterSource()
                 .addValue("bill_id", share.billId())
@@ -1140,7 +1141,8 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                 .addValue("inter_entity_net", share.interEntityNetCent())
                 .addValue("recovery_net", share.recoveryNetCent())
                 .addValue("recovery_internal_settled", share.recoveryInternalSettledCent())
-                .addValue("unverified_net", share.unverifiedNetCent()));
+                .addValue("unverified_net", share.unverifiedNetCent())
+                .addValue("recovery_by_original", share.recoveryByOriginal()));
     }
 
     /** 第十八批 AI 段 214-R1、214-R2：过账读本单各业态份额行（域间份额、代付、追收、到期未核销归属与归属主体）。 */
@@ -1153,7 +1155,7 @@ public class JdbcSettlementBillRepository implements com.complex.platform.ticket
                         rs.getLong("comp_service_fee_cent"), rs.getLong("gift_cost_cent"), rs.getLong("gift_actual_paid_cent"),
                         rs.getLong("net_revenue_cent"), rs.getString("beneficiary_kind"), rs.getString("beneficiary_entity_id"),
                         rs.getLong("internal_settled_cent"), rs.getLong("inter_entity_net_cent"), rs.getLong("recovery_net_cent"),
-                        rs.getLong("recovery_internal_settled_cent"), rs.getLong("unverified_net_cent")));
+                        rs.getLong("recovery_internal_settled_cent"), rs.getLong("unverified_net_cent"), rs.getString("recovery_by_original")));
     }
 
     /**

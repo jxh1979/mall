@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -205,12 +205,36 @@ describe("开票清单 ADM-STL-002", () => {
     expect(screen.getByTestId("settlement-invoice-over-issued").textContent).not.toContain("结算单退款后金额下调所致");
   });
 
-  // 第十八批 DN 段第 617 条控制席判定第 10 点（JDN2-30；规矩 37「名不副实的要写明」）：页头如实写哪几类暂仍按账面应开额出。
-  it("页头写明哪几类暂仍按账面应开额出", async () => {
+  // 第十八批 EH 段第 705 条 705-R5（BSM:1751「开票金额≤已收−已退−已开」；改-6、JDN2-30）：三类改按已收后，页头写各类都按收到多少开多少。
+  it("页头写明各类按收到多少开多少", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("settlement-invoice-page").textContent)
-      .toContain("通票分账明细、组合通票业态份额、传媒演出结算暂仍按账面应开额出"));
-    expect(screen.getByTestId("settlement-invoice-page").textContent).toContain("其余各类按收到多少开多少，开票金额不超过「已收 − 已退 − 已开」");
+      .toContain("各类都按收到多少开多少，开票金额不超过「已收 − 已退 − 已开」；余款到账后系统自动补一行。"));
+    expect(screen.getByTestId("settlement-invoice-page").textContent).not.toContain("暂仍按账面");
+  });
+
+  // 705-R5：没付款时人工点生成也是 0 条，空表写明付款后才出行。
+  it("还没有开票清单时写明付款后才出行", async () => {
+    renderPage({ subjects: [], overIssued: [] }, { items: [], page: 1, pageSize: 200, total: 0 });
+    await waitFor(() => expect(screen.getByTestId("settlement-invoice-subject-table").textContent).toContain(
+      "该结算月还没有开票清单。往来付款后系统自动出行，还没付款的不出；也可填结算单编号后点「按结算单生成开票清单」。"));
+  });
+
+  // 705-R5：人工生成返回 0 条时说明原因，大于 0 时写条数。
+  it("人工生成 0 条时提示还没付款或已开满，大于 0 时写条数", async () => {
+    const props = renderPage();
+    await waitFor(() => expect(screen.queryByTestId("settlement-invoice-generate")).not.toBeNull());
+    const post = props.api.post as ReturnType<typeof vi.fn>;
+    fireEvent.change(screen.getByTestId("settlement-invoice-bill-input"), { target: { value: "sb_1" } });
+    post.mockResolvedValue(0);
+    fireEvent.click(screen.getByTestId("settlement-invoice-generate"));
+    await waitFor(() => expect(props.setActionResult).toHaveBeenLastCalledWith(
+      { ok: true, message: "没有新的开票项：往来还没付款、已按已付开满，或收付双方是同一主体、规则定为不对外开票" }));
+    await waitFor(() => expect((screen.getByTestId("settlement-invoice-generate") as HTMLButtonElement).disabled).toBe(false));
+    post.mockResolvedValue(3);
+    fireEvent.click(screen.getByTestId("settlement-invoice-generate"));
+    await waitFor(() => expect(props.setActionResult).toHaveBeenLastCalledWith(
+      { ok: true, message: "已生成 3 条开票项（已开满的不重复生成）" }));
   });
 
   // 第十八批 DH 段第 395 条 E1-R13（追-63）：已开票又要退的追溯应退列已超开，原因写执行月、应退额与对应原月单。
@@ -562,6 +586,18 @@ describe("开票规则 ADM-STL-002（694-R3）", () => {
     expect(screen.getByTestId("settlement-invoice-actual-sii_norate").textContent).not.toContain("无差异");
     expect(screen.getByTestId("settlement-invoice-vat-sii_pts_1").textContent).toBe("0.00%");
     expect(screen.getByTestId("settlement-invoice-cultural-fee-sii_pts_1").textContent).toBe("不计");
+  });
+
+  // 第十八批 EH 段第 705、709 条 705-R5（PGM:287「界面全中文」）：结算单行的来源列显示来源中文名，没有来源的行仍是「—」。
+  it("结算单行的来源列显示来源中文名", async () => {
+    const line = { bill_id: "sb_1", project_id: "p1", period_start: "2026-06-01", period_end: "2026-06-30", income_type: "ticket",
+      subject_name: "北辰酒吧经营公司", amount_cent: 10000, vat_rate_bps: 0, vat_amount_cent: 0, cultural_fee_applicable: false,
+      cultural_fee_rate_bps: 0, cultural_fee_cent: 0, status: "pending" };
+    renderWire([{ ...line, id: "sii_excl", invoice_item_name: "单店门票收入", source_key: "exclusive_direct_share:bar",
+      source_label: "单店门票与指定店直付（酒吧）" }, { ...line, id: "sii_nosrc", invoice_item_name: "无来源项目" }]);
+    const source = (name: string) => screen.queryByText(name)?.closest("tr")?.querySelectorAll("td")[3]?.textContent;
+    await waitFor(() => expect(source("单店门票收入")).toBe("单店门票与指定店直付（酒吧）"));
+    expect(source("无来源项目")).toBe("—");
   });
 
   // 第十八批 DN 段第 696 条：登记已开票与申请改正走真实 AdminApi，实际开票金额、税额与改后三项按蛇形键提交、带幂等键。

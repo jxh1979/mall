@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -12,8 +12,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.common.BusinessDayResolver;
+import com.complex.platform.customer.TicketPointsBillingJob;
+import com.complex.platform.customer.TicketPointsBillingService;
 import com.complex.platform.finance.PaymentConfirmationService;
 import com.complex.platform.support.PaymentConfirmationFixture;
+import com.complex.platform.support.PostedPayableFixture;
 import com.complex.platform.support.WebLoginFixture;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
@@ -22,9 +25,9 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Base64;
 import java.util.List;
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -78,9 +81,10 @@ class LedgerInvoiceCollectedJdbcTests {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private LedgerInvoiceService ledgerInvoices;
+    @Autowired private SettlementInvoiceService invoices;
     @Autowired private BusinessDayResolver businessDays;
 
-    private final String s = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+    private final String s = String.valueOf(System.nanoTime());
     private final String project = "prj_lgi_" + s;
     private final String staffCo = "be_lgi_stf_" + s;
     private final String barCo = "be_lgi_bar_" + s;
@@ -229,6 +233,75 @@ class LedgerInvoiceCollectedJdbcTests {
                 .andExpect(jsonPath("$.data.items[?(@.ledger_source == 'parking_credit_cost')].amount_cent", contains(900)));
     }
 
+    /**
+     * 第十八批 EH 段第 705 条 705-R1（BSM:1751「开票金额≤已收−已退−已开」；BSM:1761「跨月退款和调整在当期生成冲正」）：酒吧 6 月分账 1000 已过账、付清并锁在日结上，
+     * 经锁账补录调增 200（原行冲正、追加重述行 1200）再付清——结算单这一行账面取应付链合计 1200、已付 1200，应开 1200。修前按结算单明细 1000 开：断言即红。
+     */
+    @Test
+    void settlementShareBookFollowsLockedBackfillRaise() throws Exception {
+        String bill = "sb_lgi_" + s;
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, comp_service_fee_exclusive_cent, distribution_method, status)"
+                + " VALUES (?, ?, ?, ?, 0, 'by_rank_tier', 'settled')", bill, project, JUNE, JUNE.withDayOfMonth(30));
+        String share = "si_lgi_" + s;
+        jdbc.update("INSERT INTO settlement_items (id, bill_id, merchant_id, distribution_method, calculated_amount_cent, final_amount_cent, status)"
+                + " VALUES (?, ?, ?, 'by_rank_tier', 1000, 1000, 'posted')", share, bill, bar);
+        String payable = item("payable", bar, "ticket_distribution", share, 1_000, PAY_DAY, "2026-06", bar, null, false);
+        pay(payable, 1_000);
+        String restated = backfill(lockedOnDayClose(payable), 200);
+        pay(restated, 200);
+
+        mockMvc.perform(post("/api/v1/settlement/invoice-items/generate").param("billId", bill).with(finance)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(1));
+        list(JUNE).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.settlement_item_id == '" + share + "')].amount_cent", contains(1_200)));
+    }
+
+    /**
+     * 第十八批 EH 段第 708 条 708-R1（BSM:1804「平台内部各主体之间的往来需要开具发票」）：自营酒吧的收款主体就是娱乐平台公司，6 月通票送酒 30.00 元、单店门票综合服务费
+     * 3.00 元、其追溯补收 5.00 元、分账明细 10.00 元都付清——付钱、收钱的是同一家公司，跑作业与人工生成都不出行；归娱乐平台公司的业态份额同样不出。合作酒吧四类与归
+     * 城市项目公司的业态份额照常出行。修前自营那家也出行：断言即红。
+     */
+    @Test
+    void sameEntityOnBothSidesStaysOutOfInvoiceList() throws Exception {
+        String platform = "be_ent_platform";
+        String selfBar = merchant("m_lgi_self_" + s, "娱乐平台公司自营酒吧" + s, platform);
+        String city = entity("be_lgi_city_" + s, "台账开票城市项目公司" + s, "project_company");
+        String bill = "sb_lgi_" + s;
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, comp_service_fee_exclusive_cent, distribution_method, status)"
+                + " VALUES (?, ?, ?, ?, 0, 'by_rank_tier', 'settled')", bill, project, JUNE, JUNE.withDayOfMonth(30));
+        String app = "scra_lgi_" + s;
+        jdbc.update("INSERT INTO settlement_config_retro_applications (id, config_type, config_id, retro_from, retro_to, reason, status, submitted_by,"
+                + " reason_category, fee_label) VALUES (?, 'comprehensive_service_fee', 'csfc_lgi', DATE '2026-06-01', DATE '2026-06-30', '合同晚签', 'executed',"
+                + " 'tester', 'late_contract', '门票综合服务费')", app);
+        for (String who : List.of(bar, selfBar)) {
+            String month = "sbfm_" + who;
+            item("payable", who, "pass_drink_settlement", null, 3_000, PAY_DAY, "2026-06", who, null, true);
+            String fee = item("receivable", who, "single_bar_service_fee", month, 800, PAY_DAY, "2026-06", who, null, true);
+            jdbc.update("INSERT INTO single_bar_service_fee_months (id, project_id, bar_merchant_id, billing_month, ar_ap_item_id) VALUES (?, ?, ?, ?, ?)",
+                    month, project, who, JUNE, fee);
+            ticket(month, who, 300, null);
+            jdbc.update("INSERT INTO single_bar_service_fee_ticket_retros (parent_ticket_id, application_id, month_id, config_id, fee_cent, prev_config_id,"
+                    + " prev_fee_cent, executed_at) VALUES (?, ?, ?, 'csfc_lgi', 800, 'csfc_lgi', 300, now())", "tkt_lgi_" + who + "_" + s, app, month);
+            jdbc.update("INSERT INTO settlement_items (id, bill_id, merchant_id, distribution_method, calculated_amount_cent, final_amount_cent, status)"
+                    + " VALUES (?, ?, ?, 'by_rank_tier', 1000, 1000, 'posted')", "si_" + who, bill, who);
+        }
+        jdbc.update("INSERT INTO settlement_bill_format_shares (bill_id, business_format, beneficiary_kind, beneficiary_entity_id, inter_entity_net_cent)"
+                + " VALUES (?, 'amusement', 'entity', ?, 7000), (?, 'catering', 'entity', ?, 6000)", bill, platform, bill, city);
+        PostedPayableFixture.paidBill(jdbc, bill);
+
+        generate();
+        new TicketPointsBillingJob(Mockito.mock(TicketPointsBillingService.class), invoices, Mockito.mock(LedgerInvoiceService.class)).run();
+        mockMvc.perform(post("/api/v1/settlement/invoice-items/generate").param("billId", bill).with(finance)).andExpect(status().isOk());
+
+        assertThat(jdbc.queryForList("SELECT concat_ws('|', source_key, subject_entity_id, COALESCE(buyer_entity_id, '-'), amount_cent)"
+                + " FROM settlement_invoice_items WHERE project_id = ?", String.class, project)).containsExactlyInAnyOrder(
+                "pass_drink_settlement|" + barCo + "|" + platform + "|3000",
+                "single_bar_service_fee|" + platform + "|" + barCo + "|300",
+                "single_bar_service_fee_retro|" + platform + "|" + barCo + "|500",
+                "pass_pool_share|" + barCo + "|-|1000",
+                "pass_format_share:catering|" + city + "|" + platform + "|6000");
+    }
+
     // ------------------------------------------------------------------
 
     /** 同定时作业入口，只生成本用例综合体的组。 */
@@ -279,11 +352,16 @@ class LedgerInvoiceCollectedJdbcTests {
     private String lockedParkingMonth(long cent) {
         String receivable = parkingMonth(entity("be_lgi_city_" + s, "停车城市项目公司" + s, "project_company"),
                 entity("be_lgi_bear_" + s, "停车承担商户主体" + s, "management_company"), cent);
+        return lockedOnDayClose(receivable);
+    }
+
+    /** 把这笔台账锁在本综合体 3 天前已锁定的日结上，原样返回编号。 */
+    private String lockedOnDayClose(String arApItem) {
         String close = "dc_lgi_" + s;
         jdbc.update("INSERT INTO finance_daily_closes (id, business_date, scope_type, scope_id, status, locked_at, created_at)"
                 + " VALUES (?, current_date - 3, 'project', ?, 'locked', now(), now())", close, project);
-        jdbc.update("UPDATE ar_ap_items SET locked_day_close_id = ? WHERE id = ?", close, receivable);
-        return receivable;
+        jdbc.update("UPDATE ar_ap_items SET locked_day_close_id = ? WHERE id = ?", close, arApItem);
+        return arApItem;
     }
 
     /**

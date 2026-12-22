@@ -193,10 +193,11 @@ public class SettlementInvoiceController implements ExportFileService.Source {
                 unconfigured ? "—" : item.culturalFeeRateBps() == null ? RATE_NOT_CONFIGURED
                         : item.culturalFeeApplicable() ? yuan(item.culturalFeeCent()) : "不计", item.evidenceRequired(),
                 statusLabel(item.status()), item.invoiceNo(),
-                // 374-R1（PGM:287「界面全中文」）：台账来源月度组行写来源中文名加年月。
+                // 374-R1（PGM:287「界面全中文」）：台账来源月度组行写来源中文名加年月；第十八批 EH 段 705-R5：其余行写来源中文名加单号。
                 item.ledgerSource() != null
                         ? com.complex.platform.finance.FinanceService.sourceTypeLabel(item.ledgerSource()) + " " + item.periodStart().toString().substring(0, 7)
-                        : item.billId() != null ? item.billId() : item.pointsBillId() != null ? item.pointsBillId() : item.arApItemId(),
+                        : (item.sourceLabel() == null ? "" : item.sourceLabel() + " ")
+                                + (item.billId() != null ? item.billId() : item.pointsBillId() != null ? item.pointsBillId() : item.arApItemId()),
                 item.buyerName(),
                 // 696-R1：未登记的为空。
                 yuanOrNull(item.actualAmountCent()), yuanOrNull(item.actualTaxCent()), yuanOrNull(item.amountDifferenceCent()),
