@@ -1,4 +1,4 @@
-// 文件版本：V0.18
+// 文件版本：V0.19
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -47,7 +47,7 @@ const inheritedRules = [
   { pattern: /^bar_production_ticket/, source: "order_id", path: "order_id -> bar_orders -> venue/project scope" },
   { pattern: /^bar_table_guest_checkins$/, source: "reservation/table linkage", path: "reservation_id/table_id -> bar_reservations/bar_tables -> venue/project scope" },
   { pattern: /^effective_bar_commission_rates$/, source: "p_project/p_bar", path: "rate config and effective notice selected by project and merchant arguments" },
-  { pattern: /^bar_commission_(calculations|current)$/, source: "bill_id", path: "bill_id -> bar_bills -> bar_orders -> venue/project scope" },
+  { pattern: /^bar_commission_(calculations|current|as_of)$/, source: "bill_id", path: "bill_id -> bar_bills -> bar_orders -> venue/project scope" },
   { pattern: /^saved_bottle_claims$/, source: "saved_bottle_id", path: "saved_bottle_id -> saved_bottles -> merchant/customer scope" },
   { pattern: /^ticket_credentials$/, source: "order_id/entitlement_id", path: "order_id/entitlement_id -> ticket_orders/issued_entitlements -> ticket_type/project scope" },
   { pattern: /^ticket_payment_intents$/, source: "order_id", path: "order_id -> ticket_orders -> ticket_type/project scope" },
@@ -117,8 +117,9 @@ function collectDefinitions(migrations) {
     if (effectiveReadingsView) definitions.set("energy_effective_meter_readings", effectiveReadingsView[1]);
     const currentCommissionView = /CREATE VIEW bar_commission_current AS\s+([\s\S]*?);/i.exec(migration.text);
     if (currentCommissionView) definitions.set("bar_commission_current", currentCommissionView[1]);
-    const commissionRates = /CREATE FUNCTION effective_bar_commission_rates\([^)]+\)\s+RETURNS TABLE\(([^)]+)\)/i.exec(migration.text);
-    if (commissionRates) definitions.set("effective_bar_commission_rates", commissionRates[1]);
+    for (const [, name, columns] of migration.text.matchAll(/CREATE FUNCTION (effective_bar_commission_rates|bar_commission_as_of)\([^)]+\)\s+RETURNS TABLE\(([^)]+)\)/gi)) {
+      definitions.set(name, columns);
+    }
     const contractPlans = /CREATE VIEW contract_fee_plans AS\s+([\s\S]*?);/i.exec(migration.text);
     if (contractPlans) definitions.set("contract_fee_plans", contractPlans[1]);
     const alterPattern = /ALTER TABLE(?: IF EXISTS)?\s+([a-zA-Z0-9_]+)\s+ADD COLUMN[\s\S]*?;/gi;

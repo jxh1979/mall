@@ -1,10 +1,11 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.crypto.PiiCipher;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -18,10 +19,10 @@ final class PayrollStatementLabels {
     final String employeeLabel;
     final String payerCompanyName;
 
-    PayrollStatementLabels(JdbcTemplate jdbc, String statementId) {
+    PayrollStatementLabels(JdbcTemplate jdbc, PiiCipher pii, String statementId) {
         var row = jdbc.queryForMap("""
-                SELECT s.month, COALESCE(e.entity_name, p.name) AS payer,
-                       (SELECT f.name || '（' || f.user_id || '）' FROM staff_profiles f
+                SELECT s.month, COALESCE(e.entity_name, p.name) AS payer, s.user_id,
+                       (SELECT f.name FROM staff_profiles f
                          WHERE f.user_id=s.user_id AND f.project_id=s.project_id
                            AND f.merchant_id IS NOT DISTINCT FROM s.merchant_id
                          ORDER BY f.updated_at DESC, f.id LIMIT 1) AS employee
@@ -31,7 +32,8 @@ final class PayrollStatementLabels {
                  WHERE s.id=?
                 """, statementId);
         month = row.get("month").toString().replace("-", "年") + "月";
-        employeeLabel = (String)row.get("employee");
+        String name = pii.decrypt((String)row.get("employee"));
+        employeeLabel = name == null ? null : name + "（" + row.get("user_id") + "）";
         payerCompanyName = (String)row.get("payer");
         jdbc.query(SOURCES, rs -> {
             String label = rs.getString("label");

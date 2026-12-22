@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,6 +79,7 @@ class SettlementConfigRetroApplication395Tests {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private com.complex.platform.common.crypto.PiiCipher pii;
     @Autowired private BusinessDayResolver businessDays;
     @Autowired private SupervisorReviewService reviews;
     @Autowired private SettlementConfigScheduledActivationService activation;
@@ -286,6 +287,8 @@ class SettlementConfigRetroApplication395Tests {
     void moreSpecificMerchantConfigKeepsItsDocumentsOut() throws Exception {
         String projectLevel = projectVersion(2000);
         specialConfig("m", 1500, null, "active", null);
+        locked("a", "m");
+        locked("b", "m");
 
         JsonNode data = read(submit(staff, projectLevel, from, "项目通用费率自当月 1 日起执行")
                 .andExpect(status().isOk())).path("data");
@@ -298,6 +301,7 @@ class SettlementConfigRetroApplication395Tests {
     void specialEffectiveMidRangeSplitsDocuments() throws Exception {
         String projectLevel = projectVersion(2000);
         specialConfig("mid", 1500, barToday.minusDays(2), "active", null);
+        locked("b", "mid");
 
         JsonNode data = read(submit(staff, projectLevel, from, "项目通用费率自当月 1 日起执行").andExpect(status().isOk())).path("data");
         assertThat(data.path("items").findValuesAsText("document_id"))
@@ -310,9 +314,64 @@ class SettlementConfigRetroApplication395Tests {
         String projectLevel = projectVersion(2000);
         specialConfig("old", 1800, from.minusDays(30), "inactive", at(barToday.minusDays(2), 11));
         specialConfig("new", 1900, barToday.minusDays(2), "active", null);
+        locked("a", "old");
+        locked("b", "new");
 
         JsonNode data = read(submit(staff, projectLevel, from, "项目通用费率自当月 1 日起执行").andExpect(status().isOk())).path("data");
         assertThat(data.path("items").findValuesAsText("document_id")).containsExactly("cm_c395_other_" + s);
+    }
+
+    /** 第 821 条：酒吧专属费率还在通告期时下的单，锁的是项目通用费率，归项目那一版管，不看专属版本申请时填的日期。 */
+    @Test
+    void ordersPlacedDuringTheStoreNoticePeriodBelongToTheProjectRate() throws Exception {
+        String projectLevel = projectVersion(2000);
+        noticed("own", bar, 1800, barToday.minusDays(8), java.util.Map.of(bar, barToday.minusDays(1)));
+
+        JsonNode data = read(submit(staff, projectLevel, from, "项目通用费率自当月 1 日起执行").andExpect(status().isOk())).path("data");
+        assertThat(data.path("items").findValuesAsText("document_id"))
+                .containsExactlyInAnyOrder("cm_c395_a_" + s, "cm_c395_b_" + s, "cm_c395_other_" + s);
+    }
+
+    /** 第 821 条：通告期里按旧费率下的单能追溯，截止日最晚到本店通告的实际生效日，不是申请时填的日期。 */
+    @Test
+    void retroRangeReachesTheDayTheNoticeActuallyEnded() throws Exception {
+        LocalDate switched = barToday.minusDays(1);
+        String version = noticed("late", bar, 2000, barToday.minusDays(8), java.util.Map.of(bar, switched));
+
+        assertThat(submitBody(staff, body(version, from, switched.minusDays(1), "通告期内的单也按新费率")).andReturn().getResponse().getStatus())
+                .isEqualTo(200);
+        JsonNode data = read(submit(staff, version, from, "截止缺省").andExpect(status().isOk())).path("data");
+        assertThat(data.path("retro_to").asText()).isEqualTo(switched.minusDays(1).toString());
+        assertThat(data.path("items").findValuesAsText("document_id")).containsExactlyInAnyOrder("cm_c395_a_" + s, "cm_c395_b_" + s);
+        submitBody(staff, body(version, from, switched.plusDays(1), "晚于实际生效日")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+    }
+
+    /** 第 821 条：项目级版本各店先后换，截止日到最晚一家；先换的店换过之后的单已经是新费率，不再算进来。 */
+    @Test
+    void projectRetroStopsAtEachStoresOwnSwitch() throws Exception {
+        String version = noticed("prj", null, 2000, barToday.minusDays(8),
+                java.util.Map.of(bar, barToday.minusDays(5), bar2, barToday.minusDays(1)));
+        jdbc.update("UPDATE bar_commission_calculations SET status = 'void' WHERE id IN (?, ?)", "cm_c395_a_" + s, "cm_c395_b_" + s);
+        commission("after", bar, sellerA, "sales", at(barToday.minusDays(4), 14), barToday.minusDays(4), "settled", 100_000, 2000, "calculated");
+        commission("before", bar, sellerA, "sales", at(barToday.minusDays(6), 14), barToday.minusDays(6), "settled", 100_000, 1500, "calculated");
+
+        ResultActions result = submitBody(staff, body(version, from, barToday.minusDays(2), "两店都从当月 1 日起执行"));
+        assertThat(result.andReturn().getResponse().getStatus()).isEqualTo(200);
+        JsonNode data = read(result).path("data");
+        assertThat(data.path("items").findValuesAsText("document_id")).containsExactlyInAnyOrder("cm_c395_before_" + s, "cm_c395_other_" + s);
+        assertThat(data.path("submitted_unaffected_count").asInt()).isZero();
+    }
+
+    /** 第 818、821 条：通告期内就被后批准的版本取代、一天没执行过的版本，不在可追溯的版本里。 */
+    @Test
+    void versionReplacedBeforeItsNoticeEndedCannotBeAppliedRetroactively() throws Exception {
+        String never = scheduledVersion(barToday);
+        String next = draft(barToday, 1500);
+        mockMvc.perform(post(BASE + "/commission_rate/" + next + "/activate").with(master())).andExpect(status().isOk());
+        JsonNode overview = read(mockMvc.perform(get(BASE + "/retro-applications").with(staff)).andExpect(status().isOk())).path("data");
+        assertThat(overview.path("versions").findValuesAsText("config_id")).contains(next).doesNotContain(never);
+        submit(staff, never, from, "没执行过").andExpect(status().isBadRequest());
     }
 
     /**
@@ -1222,6 +1281,25 @@ class SettlementConfigRetroApplication395Tests {
                 "bcrc_c395_" + tag + "_" + s, project, bar, rateBp, effectiveFrom, status, inactivatedAt);
     }
 
+    /** 这一单下单时锁的是 specialConfig 建的那一版（夹具的单先于费率插入，锁定值要另写）。 */
+    private void locked(String order, String special) {
+        jdbc.update("UPDATE bar_orders SET commission_rate_snapshot = jsonb_build_object('sales', jsonb_build_object('id', CAST(? AS text)))"
+                + " WHERE id = ?", "bcrc_c395_" + special + "_" + s, "ord_c395_" + order + "_" + s);
+    }
+
+    /** 走完通告期的已生效版本：申请时填 requested，各店到 switched 那天 11:00 才换。 */
+    private String noticed(String tag, String store, int rateBp, LocalDate requested, java.util.Map<String, LocalDate> switched) {
+        String id = "bcrc_c395_" + tag + "_" + s;
+        jdbc.update("INSERT INTO bar_commission_rate_configs (id, project_id, merchant_id, role_type, rate_bp, effective_from, status, is_draft,"
+                + " activated_at) VALUES (?, ?, ?, 'sales', ?, ?, 'active', FALSE, ?::timestamptz)", id, project, store, rateBp, requested,
+                at(switched.values().stream().max(LocalDate::compareTo).orElseThrow(), 11));
+        switched.forEach((merchant, day) -> jdbc.update("INSERT INTO bar_commission_rate_notices (config_id, merchant_id, project_id, is_archive,"
+                + " period_id, notice_days, notified_on, effective_from, previous_bp, next_bp, approved_by, notified_at, applied_at)"
+                + " VALUES (?, ?, ?, FALSE, ?, 1, ?, ?, 1500, ?, 'fixture', ?::timestamptz, ?::timestamptz)", id, merchant, project,
+                "notice_" + bar, requested, day, rateBp, at(requested, 11), at(day, 11)));
+        return id;
+    }
+
     /** 财务起草、最高权限复核批准的该酒吧销售人员档版本（待生效）。 */
     private String scheduledVersion(LocalDate effectiveFrom) throws Exception {
         String draft = draft(effectiveFrom, 2000);
@@ -1352,7 +1430,7 @@ class SettlementConfigRetroApplication395Tests {
 
     private void profile(String userId, String name) {
         jdbc.update("INSERT INTO staff_profiles (id, project_id, merchant_id, user_id, name, registration_status, status, created_at, updated_at)"
-                + " VALUES (?, ?, NULL, ?, ?, 'approved', 'active', now(), now())", "stf_" + userId, project, userId, name);
+                + " VALUES (?, ?, NULL, ?, ?, 'approved', 'active', now(), now())", "stf_" + userId, project, userId, pii.encrypt(name));
     }
 
     /** 该员工自追溯起始日前 30 天起派驻到酒吧 bar（所属主体 company，至今在期）。 */

@@ -1,4 +1,4 @@
-// 文件版本：V0.24
+// 文件版本：V0.25
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -319,6 +319,18 @@ describe("FinanceArApLedgerPage 游乐域内结算", () => {
       unpaidAmountCent: 3000, dueDate: "2027-01-05", sourceType: "media_performance_settlement" };
     renderPage(makeApi(vi.fn().mockResolvedValue({ items: [row], total: 1, page: 1, size: 10 })));
     await waitFor(() => expect((screen.queryByTestId("finance-ledger-confirm-ar-mps") as HTMLInputElement | null)?.disabled).toBe(false));
+  });
+});
+
+// 第 889 条：员工换发薪公司后两家公司之间的往来显中文来源，原公司付给新公司的那笔应收可勾选发起付款确认。
+describe("FinanceArApLedgerPage 原公司报酬往来", () => {
+  it("原公司报酬往来应收显中文来源并可勾选发起付款确认", async () => {
+    const row: FinanceLedgerRow = { id: "ar-fpt", itemNo: "ARAP-FPT-1", direction: "receivable", status: "pending_collection", amountCent: 6000,
+      unpaidAmountCent: 6000, dueDate: "2027-01-05", sourceType: "former_payer_transfer" };
+    renderPage(makeApi(vi.fn().mockResolvedValue({ items: [row], total: 1, page: 1, size: 10 })));
+    await waitFor(() => expect((screen.queryByTestId("finance-ledger-confirm-ar-fpt") as HTMLInputElement | null)?.disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("finance-ledger-row-ar-fpt"));
+    await waitFor(() => expect(screen.queryAllByText("原公司报酬往来").length).toBeGreaterThan(0));
   });
 });
 

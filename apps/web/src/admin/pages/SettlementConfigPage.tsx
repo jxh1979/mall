@@ -1,4 +1,4 @@
-// 文件版本：V0.18
+// 文件版本：V0.19
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -525,7 +525,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
                     {POOL_TYPES.has(d.configGroup) ? <PoolOverflowStatus api={api} changeType={d.configGroup} changeId={d.id} nonce={poolNonce} /> : null}
                     {d.configGroup === "turnover_rent_rule" ? (
                       <div className="admin-muted-action">
-                        初始规则按填写日期生效；已有规则变更统一按实际批准次月1日生效，批准当月仍按旧规则，手填起日不决定变更生效。
+                        初始规则按填写日期生效；已有规则变更统一按实际批准次月1日生效（原规则起日更晚、还没起用的，从原规则起日起），批准当月仍按旧规则，手填起日不决定变更生效。
                       </div>
                     ) : null}
                   </td>
@@ -575,7 +575,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
   const ticketDistributionTab = (
     <div data-testid="settlement-config-ticket-distribution">
       <p className="admin-muted-action">
-        通票分账配置：改动一律先落草案，经另一位有权限的同事「复核转正」后才生效（草案不即时生效）。
+        通票分账配置：改动一律先落草案，经另一位有权限的同事「复核转正」后才生效（草案不即时生效）。最高权限本人提交的即转正。
       </p>
       {renderBlocks(BLOCKS)}
       <DistributionSchemePanel api={api} effectivePermissions={effectivePermissions} onChanged={reload} user={user} />
@@ -614,7 +614,7 @@ export function SettlementConfigPage({ api, user, setGlobalError, effectivePermi
     <section data-testid="settlement-config-page">
       <AdminPageHeader
         title="结算配置中心"
-        description="统一查看结算相关配置的当前生效口径，并复核转正配置草案。配置改动一律先落草案、经复核转正后才生效（草案不即时生效）。"
+        description="统一查看结算相关配置的当前生效口径，并复核转正配置草案。配置改动一律先落草案、经复核转正后才生效（草案不即时生效）。最高权限本人提交的即转正。"
       />
       <AdminDataState loading={loading} error={error} empty={false} onRetry={reload}>
         <Tabs

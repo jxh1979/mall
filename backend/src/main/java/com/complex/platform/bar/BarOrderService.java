@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -1627,6 +1627,7 @@ public class BarOrderService {
                                     bill, afterPayable, bill.paymentStatus(), bill.settlementStatus(), reversalArApItemId),
                             now,
                             settled ? now : null));
+                    billing.resettleCommission(bill);
                 }
             }
         }
@@ -1753,6 +1754,7 @@ public class BarOrderService {
                         bill, afterPayable, bill.paymentStatus(), bill.settlementStatus(), arApItemId),
                 now,
                 refundedAt));
+        billing.resettleCommission(bill);
         return adjustmentId;
     }
 

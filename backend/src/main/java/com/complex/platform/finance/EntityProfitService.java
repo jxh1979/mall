@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.dividend.DividendRepository;
@@ -108,6 +108,12 @@ public class EntityProfitService {
             platformCost(entityId, start, end, months, cost, notes);
         } else {
             for (Map<String, Object> bar : bars) barCost((String) bar.get("id"), start.atDay(1), end.atEndOfMonth(), months, cost);
+            // 第 889 条：原公司仍经营原单那家酒吧的，新公司扣回、补发的提成已进那家的人工（mex_afp_、mex_arr_）；店已不在本公司名下的在这里补上。
+            cost.merge("payroll_former_payer", sum("SELECT COALESCE(SUM(l.amount_cent), 0) FROM staff_payroll_statement_lines l"
+                    + " JOIN staff_payroll_statements s ON s.id = l.statement_id WHERE s.month BETWEEN ? AND ? AND l.component_type = 'commission'"
+                    + " AND l.calculation_snapshot->>'former_payer_id' = ? AND l.calculation_snapshot->>'former_bar_id' = l.calculation_snapshot->>'former_merchant_id'"
+                    + " AND l.calculation_snapshot->>'former_merchant_id' <> ALL (string_to_array(?, ','))", start.toString(), end.toString(), entityId,
+                    String.join(",", bars.stream().map(bar -> (String) bar.get("id")).toList())), Math::addExact);
             // 第十八批 DH 段第 395 条 EC-R10 六（EC-Q5a「只有派驻到别家、由别的公司发薪的，才只由发薪公司担」、EC-Q5a-8）：摊到从没在任何酒吧人工里减过的台账行
             // （派驻到别家那几行）的转坏账额由发薪公司自己担，每个主体只算一次。
             cost.merge("payroll_retro_bad_debt", sum("SELECT COALESCE(SUM(CASE WHEN i.accounting_period BETWEEN ? AND ? THEN u.amount_cent ELSE 0 END)"
@@ -139,6 +145,11 @@ public class EntityProfitService {
         // ①工资单税前应发：小费与服务费应发属代收代付不计（同 210-R1 JdbcMerchantExpenseRepository 工资单月结人工成本）。
         cost.put("payroll", sum("SELECT COALESCE(SUM(total_cent + tax_cent - tip_cent - service_fee_cent), 0) FROM staff_payroll_statements"
                 + " WHERE payer_company_id = ? AND month BETWEEN ? AND ?", entityId, from, to));
+        // 第 889 条：员工换公司后新公司工资里扣回、补发的原公司提成，按两家往来还给原公司——新公司加回，原公司冲减，两家合起来为零。
+        cost.put("payroll_former_payer", sum("SELECT COALESCE(SUM(CASE WHEN s.payer_company_id = ? THEN -l.amount_cent ELSE l.amount_cent END), 0)"
+                + " FROM staff_payroll_statement_lines l JOIN staff_payroll_statements s ON s.id = l.statement_id"
+                + " WHERE s.month BETWEEN ? AND ? AND l.component_type = 'commission' AND l.calculation_snapshot->>'former_payer_id' IS NOT NULL"
+                + " AND ? IN (s.payer_company_id, l.calculation_snapshot->>'former_payer_id')", entityId, from, to, entityId));
         // 第十八批 DH 段第 395 条 EC-R3 二（2026-12-02 EC-Q5「没扣到手的由发薪公司向员工追」）：卡座提成追溯扣回转成的离职员工应收在挂应收当月冲减工资成本，
         //   作废取消的加回；转坏账另列一行（EC-R10 六，EC-Q5a-8「确认当月加回工资成本，单列一行」，撤销当月减回）。
         cost.put("payroll_retro_receivable", sum("SELECT COALESCE(SUM(CASE WHEN l.amount_cent < 0 THEN -src.amount_cent ELSE src.amount_cent END), 0)"

@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import React from "react";
 import { PermissionButton } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -18,6 +18,7 @@ const ROUTE_LABELS: Record<string, string> = {
   partner_voucher: "内部价券结算",
   dispatch_commission_transfer: "派驻提成月结拨付",
   bar_payroll_transfer: "酒吧报酬月结拨付",
+  former_payer_transfer: "原公司报酬往来",
   ticket_distribution_recovery: "通票分账追收",
   // 第十八批 DH 段第 395 条 E1-R17（追-54）：追溯补退的钱路一条规则（后端 InternalPayDayService.ROUTE_RETRO_ADJUSTMENT）。
   retro_adjustment: "追溯补退",

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -348,6 +348,15 @@ public class JdbcLedgerInvoiceRepository {
              WHERE a.source_type IN ('dispatch_commission_transfer', 'bar_payroll_transfer')
                AND NOT EXISTS (SELECT 1 FROM settlement_config_retro_ledger rl WHERE rl.ar_ap_item_id = a.id)
              GROUP BY a.source_type, a.merchant_id, a.counterparty_id, a.accounting_period
+            UNION ALL
+            SELECT 'fpt:' || md5(concat(a.direction, '|', a.project_id, '|', a.counterparty_id, '|', s.payer_company_id, '|', a.accounting_period)),
+                   'former_payer_transfer', a.project_id, to_date(a.accounting_period || '-01', 'YYYY-MM-DD'),
+                   CASE WHEN a.direction = 'payable' THEN a.counterparty_id ELSE s.payer_company_id END, NULL,
+                   CASE WHEN a.direction = 'payable' THEN s.payer_company_id ELSE a.counterparty_id END, NULL,
+                   SUM(a.amount_cent), SUM(a.paid_amount_cent), 0, NULL, 0, NULL, 0, NULL, NULL
+              FROM ar_ap_items a JOIN staff_payroll_statements s ON s.id = split_part(a.source_id, ':', 1)
+             WHERE a.source_type = 'former_payer_transfer'
+             GROUP BY a.direction, a.project_id, a.counterparty_id, s.payer_company_id, a.accounting_period
             UNION ALL
             SELECT 'pcc:' || pm.id, 'parking_credit_cost', pm.project_id, pm.cost_month, pm.receiver_entity_id, NULL,
                    pm.bearer_entity_id, pm.merchant_id,

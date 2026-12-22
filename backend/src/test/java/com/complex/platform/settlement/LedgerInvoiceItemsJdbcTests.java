@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -222,6 +222,26 @@ class LedgerInvoiceItemsJdbcTests {
                         contains("拨付酒吧经营公司" + s, "拨付酒吧经营公司" + s)))
                 .andExpect(jsonPath("$.data.items[?(@.income_type == 'staff_remuneration')].invoice_item_name", contains("人员报酬拨付", "人员报酬拨付")))
                 .andExpect(jsonPath("$.data.items[?(@.income_type == 'staff_remuneration')].vat_rate_bps", contains(600, 600)));
+    }
+
+    /** 第 889 条：员工换公司后的往来谁收款谁开票——扣下的由原公司开给新公司，补发的由新公司开给原公司，两个方向分别成行。 */
+    @Test
+    void formerPayerTransfersAreInvoicedByTheReceivingCompany() throws Exception {
+        String statement = "pay_lgi_" + s;
+        jdbc.update("INSERT INTO staff_payroll_statements (id, user_id, month, total_cent, payer_company_id, project_id, statement_kind)"
+                + " VALUES (?, ?, '2026-06', 0, ?, ?, 'monthly')", statement, "usr_lgi_fin_" + s, barCo, project);
+        item("payable", staffCo, "former_payer_transfer", statement + ":f", 10_000, PAY_DAY, "2026-06", bar, null, true);
+        item("receivable", staffCo, "former_payer_transfer", statement + ":f", 6_000, PAY_DAY, "2026-06", bar, null, true);
+
+        assertThat(generate()).isEqualTo(2);
+
+        list(JUNE).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.amount_cent == 10000)].subject_entity_id", contains(staffCo)))
+                .andExpect(jsonPath("$.data.items[?(@.amount_cent == 10000)].buyer_name", contains("拨付酒吧经营公司" + s)))
+                .andExpect(jsonPath("$.data.items[?(@.amount_cent == 6000)].subject_entity_id", contains(barCo)))
+                .andExpect(jsonPath("$.data.items[?(@.amount_cent == 6000)].buyer_name", contains("派驻人员所属公司" + s)))
+                .andExpect(jsonPath("$.data.items[?(@.ledger_source == 'former_payer_transfer')].income_type",
+                        contains("staff_remuneration", "staff_remuneration")));
     }
 
     /** 374-R5（BSM:1436）：停车抵免成本月度应收出一行停车费，城市项目公司开给承担主体。 */

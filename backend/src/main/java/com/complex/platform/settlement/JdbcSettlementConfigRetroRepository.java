@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroDocument;
 import com.complex.platform.settlement.SettlementConfigRetroRecalculator.RetroParties;
@@ -350,8 +350,11 @@ public class JdbcSettlementConfigRetroRepository {
     Map<String, Long> executedImpacts(String documentType) {
         Map<String, Long> sums = new HashMap<>();
         jdbc.query("""
-                SELECT i.document_id, SUM(i.impact_cent) AS total FROM settlement_config_retro_items i
+                SELECT i.document_id, SUM(i.impact_cent + COALESCE(x.cent, 0)) AS total FROM settlement_config_retro_items i
                   JOIN settlement_config_retro_applications a ON a.id = i.application_id
+                  -- 第 822 条。提成重结后补的追溯行接在原追溯行编号后面。
+                  LEFT JOIN (SELECT split_part(id, '~', 1) AS ref, SUM(amount_cent) AS cent FROM staff_commission_ledger
+                              WHERE source_type = 'settlement_retro' AND strpos(id, '~') > 0 GROUP BY 1) x ON x.ref = i.adjustment_ref
                  WHERE a.status = 'executed' AND i.phase = 'executed' AND i.document_type = :type
                  GROUP BY i.document_id
                 """, Map.of("type", documentType), rs -> {

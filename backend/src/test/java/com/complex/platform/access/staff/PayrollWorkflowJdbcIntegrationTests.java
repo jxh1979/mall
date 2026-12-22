@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.*;
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
@@ -28,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class PayrollWorkflowJdbcIntegrationTests {
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.complex.platform.common.crypto.PiiCipher pii;
     @Autowired ObjectMapper json;
     @Autowired AccessRepository access;
     @Autowired StaffPayrollService payroll;
@@ -52,7 +53,7 @@ class PayrollWorkflowJdbcIntegrationTests {
         for(String u:leaders)StaffTestActors.grant(jdbc,access,u,project);
         jdbc.update("UPDATE roles SET view_all_projects=true WHERE id='role_m010_fixture'");
         jdbc.update("INSERT INTO role_permissions(role_id,permission_code) SELECT 'role_m010_fixture',permission_code FROM permissions WHERE permission_code IN ('evidence.attachment.create','evidence.timeline.view','governance.supervisor_review.view') ON CONFLICT DO NOTHING");
-        jdbc.update("INSERT INTO staff_profiles(id,project_id,user_id,name,company_id,registration_status,status,employment_status,created_at,updated_at) VALUES(?,?,?,'实算员工',?,'approved','active','employed',now(),now())","profile_"+s,project,user,project);
+        jdbc.update("INSERT INTO staff_profiles(id,project_id,user_id,name,company_id,registration_status,status,employment_status,created_at,updated_at) VALUES(?,?,?,?,?,'approved','active','employed',now(),now())","profile_"+s,project,user,pii.encrypt("实算员工"),project);
         String below=user;for(String leader:leaders){jdbc.update("INSERT INTO org_hierarchy(user_id,superior_id,line_code,updated_by) VALUES(?,?,'main',?)",below,leader,actor);below=leader;}
         jdbc.update("INSERT INTO org_hierarchy(user_id,superior_id,line_code,updated_by) VALUES(?,?,'main',?)",actor,leaders.getFirst(),actor);
         jdbc.update("INSERT INTO approval_lines(line_code,line_name,min_start_rank,status,hr_final_approver_id) VALUES(?,?,1,'active',?)","pw_dept_"+s,"测试部门",hr);
@@ -306,14 +307,12 @@ class PayrollWorkflowJdbcIntegrationTests {
         var monthly=request("monthly");var first=payroll.calculate(monthly);
         var original=settle(monthly,first,tax(first,0));
         assertThat(original.lines()).anyMatch(l->paid.equals(l.sourceId())&&l.amountCent()==4500);
-        jdbc.update("UPDATE bar_bills SET reopen_count=1 WHERE id=?",bill);
         jdbc.update("UPDATE bar_commission_calculations SET commission_amount_cent=3000 WHERE id=?",paid);
         jdbc.update("INSERT INTO staff_payroll_adjustments(id,user_id,month,adj_type,amount_cent,reason,created_by,project_id) VALUES(?,?,?,'bonus',2000,'补充奖金',?,?)",key(),user,month,actor,project);
         var down=request("supplemental");var below=payroll.calculate(down);
         assertThat(below.beforeTaxCent()).isEqualTo(500L);
         settle(down,below,tax(below,0));
         assertThat(payroll.calculate(request("supplemental")).beforeTaxCent()).isZero();
-        jdbc.update("UPDATE bar_bills SET reopen_count=2 WHERE id=?",bill);
         jdbc.update("UPDATE bar_commission_calculations SET commission_amount_cent=3600 WHERE id=?",paid);
         var up=request("supplemental");var higher=payroll.calculate(up);
         assertThat(higher.beforeTaxCent()).isEqualTo(600L);
@@ -321,6 +320,24 @@ class PayrollWorkflowJdbcIntegrationTests {
         jdbc.update("UPDATE bar_commission_calculations SET status='void' WHERE id=?",paid);
         jdbc.update("INSERT INTO staff_payroll_adjustments(id,user_id,month,adj_type,amount_cent,reason,created_by,project_id) VALUES(?,?,?,'bonus',5000,'补发原件',?,?)",key(),user,month,actor,project);
         assertThat(payroll.calculate(request("supplemental")).beforeTaxCent()).isEqualTo(1400L);
+    }
+
+    /** 第 819 条。账单那天已锁日结的退款，原月工资照原数发，差额到退款当月再扣。 */
+    @Test void differenceBookedInALaterMonthIsDeductedInThatMonth() {
+        prepare(500000,0);
+        String bill=barBill("paid","settled"),paid=barCommission(bill,4500);
+        jdbc.update("INSERT INTO bar_bill_commission_adjustments(commission_id,bill_id,month,before_base_cent,after_base_cent,"
+                +"commission_rate_bp,before_amount_cent,after_amount_cent,adjusted_by,adjusted_at) VALUES(?,?,'2025-08',30000,20000,1500,4500,3000,?,now())",
+                paid,bill,actor);
+        var monthly=request("monthly");var july=payroll.calculate(monthly);
+        assertThat(july.beforeTaxCent()).isEqualTo(504500L);
+        settle(monthly,july,tax(july,0));
+        String august=PayrollApprovedFactsFixture.create(jdbc,json,user,project,actor,"2025-08",100000,0).facts();
+        var next=payroll.calculate(new SettleRequest(key(),user,"2025-08","monthly",august,null));
+        assertThat(next.beforeTaxCent()).isEqualTo(98500L);
+        payroll.settle(new SettleRequest(key(),user,"2025-08","monthly",august,null,next.id(),PayrollApprovedCloseFixture.approvedZeroTax(jdbc,json,next)));
+        // 8 月已扣过的差额，之后再补 7 月的单不能当成少发又补出来。
+        assertThat(payroll.calculate(request("supplemental")).beforeTaxCent()).isZero();
     }
 
     @Test void voidedCommissionConsumesAvailablePayAndCarriesOnlyItsRemainder() {
@@ -360,10 +377,9 @@ class PayrollWorkflowJdbcIntegrationTests {
         settle(monthly,original,tax(original,0));
         departAfterMonthly();
         for(int round=1;round<=2;round++) {
-            jdbc.update("UPDATE bar_bills SET reopen_count=? WHERE id=?",round,bill);
-            jdbc.update("INSERT INTO bar_bill_commission_adjustments(commission_id,bill_id,reopen_count,before_base_cent,after_base_cent,"
+            jdbc.update("INSERT INTO bar_bill_commission_adjustments(commission_id,bill_id,month,before_base_cent,after_base_cent,"
                     +"commission_rate_bp,before_amount_cent,after_amount_cent,adjusted_by,adjusted_at) VALUES(?,?,?,?,?,1500,?,?,?,now())",
-                    paid,bill,round,round==1?30000:20000,round==1?20000:16000,round==1?4500:3000,round==1?3000:2400,actor);
+                    paid,bill,month,round==1?30000:20000,round==1?20000:16000,round==1?4500:3000,round==1?3000:2400,actor);
             recoveries.bookReceivables(user,false);
             recoveries.bookReceivables(user,false);
         }

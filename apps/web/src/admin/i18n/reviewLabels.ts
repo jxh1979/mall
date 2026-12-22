@@ -1,4 +1,4 @@
-// 文件版本：V0.28
+// 文件版本：V0.29
 // 第十八批 I 段第 87 条（PGM:287「界面全中文（所有终端零英文）」）：主管复核的动作码、对象码、档位码与证据类型中文名，
 // 主管复核页与审批链页（ADM-GOV-009）共用（展示层翻译，提交仍原码）。原表与 formatReviewValue 自 SupervisorReviewPage.tsx 搬入。
 import { formatBusinessStatus } from "./statusLabels";
@@ -10,7 +10,7 @@ export const PAYMENT_TYPE_LABELS: Record<string, string> = {
   deposit_adjustment: "变更押金补退差额", purchase_inbound: "采购入库", purchase_consignment: "寄售结算", purchase_prepayment: "采购预付款",
   ticket_distribution: "门票分销", platform_incentive_subsidy: "平台激励补贴", single_bar_service_fee: "单店门票综合服务费",
   compensation_fulfillment: "补偿新增履约结算", pass_domain_share: "通票域间份额", pass_domain_direct_settlement: "通票指定店代付",
-  pass_unverified_attribution: "通票到期未核销归属", dispatch_commission_transfer: "派驻提成月结拨付", bar_payroll_transfer: "酒吧报酬月结拨付",
+  pass_unverified_attribution: "通票到期未核销归属", dispatch_commission_transfer: "派驻提成月结拨付", bar_payroll_transfer: "酒吧报酬月结拨付", former_payer_transfer: "原公司报酬往来",
   inventory_transfer: "门店要货货款", pass_drink_settlement: "通票酒水结算", media_performance_settlement: "传媒演出结算", refund: "退款",
   bar_deposit_refund: "订台定金达标退回", stored_value_consume: "平台代收商户卡消费", partner_voucher: "内部价券结算",
   reconciliation_difference: "对账差异", inventory_difference: "库存差异", turnover_rent_reversal: "营业额抽成冲正", manual: "手工录入",

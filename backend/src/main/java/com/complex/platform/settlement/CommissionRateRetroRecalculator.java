@@ -1,12 +1,13 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.access.staff.StaffService;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.finance.FinanceService;
 import java.sql.Date;
@@ -31,8 +32,9 @@ import org.springframework.stereotype.Component;
  *
  * <p>可申请的版本＝曾经生效过的（非草案、active 或 inactive、填了生效起始日期，已-1、追-32）。单据＝酒吧账单提成计提（bar_commission_calculations，一单一行）。
  * 范围内的单据：未作废、角色档同该版本、账单所属酒吧（及其所属项目）落在该版本范围内、账单营业日（开台营业日，没有按下单时点所属该酒吧营业日）与开台或下单时刻
- * 在追溯范围内（{@link RetroScope#covers}，当天只收启用那一刻之前的单，追-34）、综合体在勾选里（追-35），且当时没有比该版本更具体的生效配置、也没有被更具体的
- * 版本追溯过（已-4、追-37、追-38、追-39）。只重算已结算账单的计提（ENUM:190）；核最终按有单酒吧的整段（已-2）。重算＝提成基数 × 新费率四舍五入到分。
+ * 在追溯范围内（{@link RetroScope#covers}，当天只收启用那一刻之前的单，追-34）、综合体在勾选里（追-35），且下单时锁定的不是比该版本更具体的配置、也没有被更具体的
+ * 版本追溯过（已-4、追-37、追-38、追-39）。各店按通告期先后换到该版本的（第 727、821 条），范围最晚到最后一家店换过来那天，逐单只收本店换过来之前的。
+ * 只重算已结算账单的计提（ENUM:190）；核最终按有单酒吧的整段（已-2）。重算＝提成基数 × 新费率四舍五入到分。
  *
  * <p>执行（第十八批裁决 82）：差额记该提成归属员工的提成台账（staff_commission_ledger，source_type＝settlement_retro、source_id＝追溯申请编号，正＝少补、负＝多退），
  * 记在当前账期（此刻所属该酒吧营业日的月，已-5），随工资单发放或扣回；计提时点所属该酒吧营业日在派驻期内的（BSM:1142、BSM:1143），酒吧与人员所属主体之间
@@ -55,13 +57,14 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
     private final FinanceService financeService;
     private final JdbcSettlementConfigRetroRepository repository;
     private final RetroLedger ledger;
+    private final PiiCipher pii;
     // 第十八批 DH 段第 395 条 EC-R2、EC-R4、EC-R5：追溯扣回的转应收、状态句、通知与去向；字段注入防环。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     org.springframework.beans.factory.ObjectProvider<CommissionRetroRecovery> recoveries;
 
     public CommissionRateRetroRecalculator(NamedParameterJdbcTemplate jdbc, JdbcTemplate plain, BusinessDayResolver businessDays,
                                            JdbcStaffRepository staffRepository, FinanceService financeService,
-                                           JdbcSettlementConfigRetroRepository repository, RetroLedger ledger) {
+                                           JdbcSettlementConfigRetroRepository repository, RetroLedger ledger, PiiCipher pii) {
         this.jdbc = jdbc;
         this.plain = plain;
         this.businessDays = businessDays;
@@ -69,6 +72,7 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
         this.financeService = financeService;
         this.repository = repository;
         this.ledger = ledger;
+        this.pii = pii;
     }
 
     @Override
@@ -89,7 +93,7 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
 
     @Override
     public List<RetroVersion> versions() {
-        return jdbc.query(VERSION_SQL + " ORDER BY r.effective_from DESC, r.id",
+        return jdbc.query(VERSION_SQL + " ORDER BY effective_from DESC, id",
                 new MapSqlParameterSource().addValue("id", null, java.sql.Types.VARCHAR), (rs, i) -> row(rs)).stream()
                 .map(CommissionRateRetroRecalculator::retroVersion).toList();
     }
@@ -295,7 +299,8 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
     private String staffName(String userId) {
         List<String> names = plain.queryForList("SELECT name FROM staff_profiles WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1",
                 String.class, userId);
-        return names.isEmpty() || names.getFirst() == null || names.getFirst().isBlank() ? "未登记姓名" : names.getFirst();
+        String name = pii.decrypt(names.isEmpty() ? null : names.getFirst());
+        return name == null || name.isBlank() ? "未登记姓名" : name;
     }
 
     private record CommissionCandidate(String id, String payee, long baseCent, long amountCent, String billNo, LocalDate day, String barId,
@@ -309,19 +314,12 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
     private List<CommissionCandidate> candidates(RetroScope scope, CommissionRateVersion v) {
         int rank = rank(v.projectId(), v.merchantId());
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("id", v.id()).addValue("role", v.roleType())
+                .addValue("role", v.roleType())
                 .addValue("project", v.projectId(), java.sql.Types.VARCHAR)
                 .addValue("merchant", v.merchantId(), java.sql.Types.VARCHAR)
                 .addValue("zone", LocalZone.ID.getId())
                 .addValue("from", Date.valueOf(scope.from().minusDays(1)))
                 .addValue("to", Date.valueOf(scope.to().plusDays(1)));
-        List<SpecificConfig> specific = jdbc.query("""
-                SELECT project_id, merchant_id, effective_from, activated_at, status, updated_at FROM bar_commission_rate_configs
-                 WHERE id <> :id AND is_draft = FALSE AND status IN ('active', 'inactive') AND role_type = :role
-                """, params, (rs, i) -> new SpecificConfig(rs.getString("project_id"), rs.getString("merchant_id"),
-                        rs.getObject("effective_from", LocalDate.class), instant(rs.getTimestamp("activated_at")),
-                        "inactive".equals(rs.getString("status")) ? rs.getTimestamp("updated_at").toInstant() : null))
-                .stream().filter(r -> rank(r.projectId(), r.merchantId()) > rank).toList();
         Map<String, String> governing = repository.governingConfigs(DOCUMENT_TYPE);
         Map<String, CommissionRateVersion> governingRows = new HashMap<>();
         Set<String> governingIds = new TreeSet<>(governing.values());
@@ -329,16 +327,22 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
             jdbc.query(BASE_SQL + " WHERE r.id IN (:ids)", Map.of("ids", governingIds), (rs, i) -> row(rs))
                     .forEach(g -> governingRows.put(g.id(), g));
         }
+        Map<String, Instant> switched = new HashMap<>();
+        plain.query("SELECT merchant_id, applied_at FROM bar_commission_rate_notices WHERE config_id = ? AND NOT is_archive AND applied_at IS NOT NULL",
+                rs -> {
+                    switched.put(rs.getString("merchant_id"), rs.getTimestamp("applied_at").toInstant());
+                }, v.id());
         List<CommissionCandidate> candidates = new ArrayList<>();
         // SQL 按开台营业日或下单自然日前后各放一天粗筛，再逐笔按营业日与时刻精筛（同 BusinessDayResolver#barCommissionIdsInMonth）。
         jdbc.query("""
                 SELECT c.id, c.sales_staff_id, c.commission_base_cent, c.commission_amount_cent, c.commission_rate_bp, b.settlement_status,
                        b.bill_no, src.business_date AS session_business_date, ts.opened_at, b.bar_id,
-                       o.commission_rate_snapshot -> c.sales_role_type ->> 'id' AS locked_rate_id,
+                       locked.id AS locked_rate_id, locked.project_id AS locked_project, locked.merchant_id AS locked_merchant,
                        COALESCE(b.merchant_id, b.bar_id) AS merchant_id, m.project_id, o.created_at AS ordered_at
                   FROM bar_commission_current c
                   JOIN bar_bills b ON b.id = c.bill_id
                   JOIN bar_orders o ON o.id = b.order_id
+                  LEFT JOIN bar_commission_rate_configs locked ON locked.id = o.commission_rate_snapshot -> c.sales_role_type ->> 'id'
                   LEFT JOIN bar_order_service_sources src ON src.order_id = b.order_id
                   LEFT JOIN bar_table_sessions ts ON ts.id = src.session_id
                   LEFT JOIN merchants m ON m.id = COALESCE(b.merchant_id, b.bar_id)
@@ -362,8 +366,12 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
                         return;
                     }
                     String merchant = rs.getString("merchant_id");
-                    boolean governedElsewhere = specific.stream().anyMatch(r -> (r.projectId() == null || r.projectId().equals(project))
-                            && (r.merchantId() == null || r.merchantId().equals(merchant)) && governs(r, bar, day, at));
+                    Instant since = switched.get(merchant);
+                    // 没转正就被取代的版本，只有通告期满的店执行过。
+                    if (since == null ? !v.promoted() && !switched.isEmpty() : !at.isBefore(since)) {
+                        return;
+                    }
+                    boolean governedElsewhere = rank(rs.getString("locked_project"), rs.getString("locked_merchant")) > rank;
                     String id = rs.getString("id");
                     CommissionRateVersion retroed = governingRows.get(governing.get(id));
                     if (governedElsewhere || (retroed != null && rank(retroed.projectId(), retroed.merchantId()) > rank)) {
@@ -378,54 +386,37 @@ public class CommissionRateRetroRecalculator implements SettlementConfigRetroRec
         return candidates;
     }
 
-    /**
-     * 更具体的配置当时是否管这一笔：起＝生效起始日期空、早于该营业日，或等于该营业日且不是「启用时刻所属营业日也是这天而单早于启用时刻」；止＝没停用、
-     * 停用时刻所属营业日晚于该营业日，或等于该营业日而单早于停用时刻。只有启用、停用当天才看时刻（追-34）。
-     */
-    private boolean governs(SpecificConfig r, String bar, LocalDate day, Instant at) {
-        boolean started = r.effectiveFrom() == null || r.effectiveFrom().isBefore(day)
-                || (r.effectiveFrom().equals(day) && !(r.activatedAt() != null && at != null
-                && businessDays.businessDate(null, bar, r.activatedAt()).equals(day) && at.isBefore(r.activatedAt())));
-        if (!started) {
-            return false;
-        }
-        if (r.inactivatedAt() == null) {
-            return true;
-        }
-        LocalDate stopped = businessDays.businessDate(null, bar, r.inactivatedAt());
-        return stopped.isAfter(day) || (stopped.equals(day) && at != null && at.isBefore(r.inactivatedAt()));
-    }
-
-    /** 比该版本更具体的配置行（非草案；停用的记停用时刻＝被同范围新版本替换或下线的时刻）。 */
-    private record SpecificConfig(String projectId, String merchantId, LocalDate effectiveFrom, Instant activatedAt, Instant inactivatedAt) {
-    }
-
     private static int rank(String projectId, String merchantId) {
         return (projectId != null ? 2 : 0) + (merchantId != null ? 1 : 0);
     }
 
     private static final String BASE_SQL = """
-            SELECT r.id, r.project_id, r.merchant_id, r.role_type, r.rate_bp, r.effective_from, r.activated_at, r.status,
+            SELECT r.id, r.project_id, r.merchant_id, r.role_type, r.rate_bp, COALESCE(n.effective_from, r.effective_from) AS effective_from,
+                   COALESCE(r.activated_at, n.applied_at) AS activated_at, r.activated_at IS NOT NULL AS promoted, r.status,
                    p.name AS project_name, m.merchant_name, m.project_id AS merchant_project_id
               FROM bar_commission_rate_configs r
               LEFT JOIN projects p ON p.id = r.project_id
               LEFT JOIN merchants m ON m.id = r.merchant_id
+              LEFT JOIN (SELECT config_id, max(effective_from) AS effective_from, max(applied_at) AS applied_at FROM bar_commission_rate_notices
+                          WHERE NOT is_archive AND applied_at IS NOT NULL GROUP BY config_id) n ON n.config_id = r.id
             """;
     private static final String VERSION_SQL = BASE_SQL + """
              WHERE r.is_draft = FALSE AND r.status IN ('active', 'inactive') AND r.effective_from IS NOT NULL
                AND (CAST(:id AS VARCHAR) IS NULL OR r.id = :id)
+               AND (n.config_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM bar_commission_rate_notices x WHERE x.config_id = r.id AND NOT x.is_archive))
             """;
 
-    /** 原始项目、商户（算具体度与筛单）与名字（拼说明）。 */
+    /** 原始项目、商户（算具体度与筛单）与名字（拼说明）。走过通告期的，生效日与启用时刻取最晚一家店实际换过来的。 */
     private record CommissionRateVersion(String id, String projectId, String merchantId, String roleType, int rateBp, LocalDate effectiveFrom,
-                                         Instant activatedAt, String status, String projectName, String merchantName,
+                                         Instant activatedAt, boolean promoted, String status, String projectName, String merchantName,
                                          String merchantProjectId) {
     }
 
     private static CommissionRateVersion row(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new CommissionRateVersion(rs.getString("id"), rs.getString("project_id"), rs.getString("merchant_id"), rs.getString("role_type"),
                 rs.getInt("rate_bp"), rs.getObject("effective_from", LocalDate.class), instant(rs.getTimestamp("activated_at")),
-                rs.getString("status"), rs.getString("project_name"), rs.getString("merchant_name"), rs.getString("merchant_project_id"));
+                rs.getBoolean("promoted"), rs.getString("status"), rs.getString("project_name"), rs.getString("merchant_name"),
+                rs.getString("merchant_project_id"));
     }
 
     private CommissionRateVersion find(String configId) {

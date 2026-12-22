@@ -1,8 +1,9 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.complex.platform.common.api.ApiException;
@@ -66,6 +67,39 @@ class TurnoverRentRuleEffectiveDateJdbcIntegrationTests {
         activate("rent_effective_change", "2026-06-16T02:00:00Z");
 
         assertThat(effectiveFrom("rent_effective_change")).isEqualTo(LocalDate.parse("2026-07-01"));
+    }
+
+    /** 第 824 条：首版还没起用就改版，新版跟着首版的起日，不能排到首版前面反被它盖掉。 */
+    @Test
+    void changeApprovedBeforeInitialRuleStartsTakesOverFromThatStart() {
+        draft("rent_effective_initial", "2027-01-01", null, 10000);
+        activate("rent_effective_initial", "2026-09-10T02:00:00Z");
+        draft("rent_effective_change", "2026-10-20", null, 8000);
+
+        activate("rent_effective_change", "2026-10-20T02:00:00Z");
+
+        assertThat(financeService.computePeriodTurnoverRentSnapshot(MERCHANT, CONTRACT, "2027-01"))
+                .extracting(FinanceService.PeriodTurnoverRent::ruleId, FinanceService.PeriodTurnoverRent::amountCent)
+                .containsExactly("rent_effective_change", 8000L);
+        assertThat(effectiveFrom("rent_effective_change")).isEqualTo(LocalDate.parse("2027-01-01"));
+    }
+
+    /** 第 824 条：首版没起用就下线、再报新版的，到首版原定起日之后也按新版收。 */
+    @Test
+    void ruleTakenDownBeforeItStartedDoesNotBlockTheOneApprovedAfterIt() {
+        draft("rent_effective_initial", "2027-01-01", null, 10000);
+        activate("rent_effective_initial", "2026-09-10T02:00:00Z");
+        jdbc.update("""
+                UPDATE turnover_rent_rules SET status = 'inactive', archive_reason = '填错了'
+                 WHERE id = 'rent_effective_initial'
+                """);
+        draft("rent_effective_change", "2026-10-20", null, 8000);
+
+        activate("rent_effective_change", "2026-10-20T02:00:00Z");
+
+        assertThat(effectiveFrom("rent_effective_change")).isEqualTo(LocalDate.parse("2026-11-01"));
+        assertThatCode(() -> assertThat(financeService.computePeriodTurnoverRent(MERCHANT, CONTRACT, "2027-01")).isEqualTo(8000L))
+                .doesNotThrowAnyException();
     }
 
     @ParameterizedTest

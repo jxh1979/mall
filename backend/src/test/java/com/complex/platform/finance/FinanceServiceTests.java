@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.32
+// 文件版本：V0.33
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -169,6 +169,13 @@ class FinanceServiceTests {
     void amusementDomainSettlementSourceHasChineseLabelAndGatesItsRecovery() {
         assertThat(FinanceService.sourceTypeLabel("amusement_domain_settlement")).isEqualTo("游乐域内结算");
         assertThat(PaymentConfirmationService.PLATFORM_PAYER_RECEIVABLE_SOURCES).contains("amusement_domain_settlement");
+    }
+
+    /** 第 889 条：员工换发薪公司后两家公司之间的往来有中文名；原公司付给新公司的那笔应收，登记收款前也须付款确认。 */
+    @Test
+    void formerPayerTransferSourceHasChineseLabelAndGatesItsReceivable() {
+        assertThat(FinanceService.sourceTypeLabel("former_payer_transfer")).isEqualTo("原公司报酬往来");
+        assertThat(PaymentConfirmationService.PLATFORM_PAYER_RECEIVABLE_SOURCES).contains("former_payer_transfer");
     }
 
     @Test

@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -176,6 +176,18 @@ describe("追溯申请详情（E1-R17）", () => {
     fireEvent.click(screen.getByTestId("retro-submit"));
     await waitFor(() => expect(screen.queryByTestId("retro-summary-scra_new")).not.toBeNull());
     await waitFor(() => expect(screen.getByTestId("retro-summary-scra_new").textContent).toContain(hint));
+  });
+
+  // 第 890 条（规矩 103）：提成率正常调整只往后生效，追溯只用来更正录错；别的费种不出这句。
+  it("费种选卡座提成时提示只有录错了才在这里更正", async () => {
+    stubFetch((url, method) => (method === "GET" && url.endsWith(BASE) ? ok({ versions: [VERSION], applications: [] }) : null));
+    renderRetroPanel();
+    await waitFor(() => expect(screen.queryByTestId("retro-config-type")).not.toBeNull());
+    const hint = "提成率正常调整只往后生效；只有录错了才能在这里更正。";
+    fireEvent.change(screen.getByTestId("retro-config-type"), { target: { value: "commission_rate" } });
+    expect(screen.getByTestId("retro-form").textContent).toContain(hint);
+    fireEvent.change(screen.getByTestId("retro-config-type"), { target: { value: "channel_fee" } });
+    expect(screen.getByTestId("retro-form").textContent).not.toContain(hint);
   });
 
   it("改后再交后显示响应里的提示", async () => {

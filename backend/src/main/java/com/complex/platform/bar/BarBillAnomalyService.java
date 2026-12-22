@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static com.complex.platform.bar.BarValidation.requireRequest;
 import static com.complex.platform.bar.BarValidation.requireText;
@@ -60,6 +60,8 @@ public class BarBillAnomalyService {
     // 第十八批 CR 段第 395 条：作废并冲正时冲回该单已执行的卡座提成追溯调整（字段注入免改构造点；单测未注入即不冲）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.complex.platform.settlement.CommissionRateRetroRecalculator retroCommissions;
+    @org.springframework.beans.factory.annotation.Autowired
+    com.complex.platform.settlement.CommissionRetroResettlement retroResettlement;
 
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.beans.factory.ObjectProvider<com.complex.platform.settlement.CommissionRetroRecovery> payrollRecovery;
@@ -166,6 +168,8 @@ public class BarBillAnomalyService {
         // 派驻期内挂过的拨付同样追加一笔反向内部应收应付。
         if (retroCommissions != null) {
             retroCommissions.reverseVoided(bill.id());
+            // 第 822 条。退款、反结后补过的追溯差额一并冲到 0。
+            retroResettlement.settle(bill.id(), 0L, 0L, "void");
         }
         if (bill.salesStaffId() != null && payrollRecovery != null) {
             payrollRecovery.getObject().bookReceivables(bill.salesStaffId(), false);
