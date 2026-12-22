@@ -241,7 +241,7 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 - 高价值报损审批通过后，可在 AR/AP 台账查到对应**应付/调整分录**（`source_type=inventory_difference`，金额=差异金额）。
 - 存酒"已售未取"余额作为**预收/负债口径**登记（承接 F 审计"存酒余额→AR/AP 项"），标 **P1**：将 `saved_bottle` 已售未取余额作为平台对客负债，按预收/待履约口径登记入 AR/AP，履约（取酒）或核销后冲减。
 
-> 待业务确认：库存差异入账的会计科目方向——应付（对供应商/责任方的赔付义务）vs 损益调整（直接计入经营损益、不形成对外应付）。
+> **已确认（R6-D08，2026-06-19）**：按差异原因定方向——报损、盘亏记损益调整；盘盈冲减成本；到货短缺、质量等供应商责任记应付调整；存酒已售未取记预收负债。系统按原因码给出方向，财务复核后入账。
 
 ---
 
@@ -314,8 +314,8 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 | `base_rent_cent` | bigint | 是 | 固定租金，单位分 |
 | `turnover_rate_bp` | int | 是 | 扣率（基点 bp，万分之一，避免浮点） |
 | `floor_rent_cent` | bigint | 否 | 保底租金，单位分（空=无保底） |
-| `cap_rent_cent` | bigint | 否 | 封顶抽成租金，单位分（空=无封顶） |
-| `calc_mode` | enum | 是 | `base_plus_turnover` 累加 / `greater_of` 取大 / `turnover_only` 纯抽成，默认 `base_plus_turnover`（R6-D08 配套，默认按合同摘要） |
+| ~~`cap_rent_cent`~~ | — | — | **已废止**：营业额抽成没有封顶（ENUM「营业额抽成模式」条） |
+| `calc_mode` | enum | 是 | 四种模式：保底与抽成取高 / 固定比例 / 阶梯比例 / 保底加抽成叠加，按合同选定（ENUM「营业额抽成模式」条；算法见 `finance-settlement-product-prd-v0.1.md` §13.1） |
 | `settlement_cycle` | enum | 是 | `monthly`/`quarterly`，默认 `monthly` |
 | `enabled` | boolean | 是 | 营业额回流开关，默认 `false`（第三方未接入前置灰，依决议日志 §2） |
 | 审计字段 | — | 是 | created_by/created_at/updated_by/updated_at/deleted_at |
@@ -328,15 +328,15 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 | `project_id` | uuid | 是 | 综合体项目 |
 | `contract_id` | uuid | 是 | 关联合同 |
 | `merchant_id` | uuid | 是 | 关联商户 |
-| `action_type` | enum | 是 | `charge` 收取 / `refund` 退还 / `offset` 抵扣 / `forfeit` 没收 |
+| `action_type` | enum | 是 | `charge` 收取 / `refund` 退还 / `offset` 抵扣（没收已删除，见 §14.3） |
 | `amount_cent` | bigint | 是 | 动作金额，单位分（恒正，方向由 action_type 决定） |
 | `balance_after_cent` | bigint | 是 | 动作后押金余额，单位分（系统算，不前端填） |
 | `linked_ar_ap_item_id` | uuid | 否 | offset 时指向被抵扣的租金应收 `ar_ap_items.id` |
-| `reason` | text | 否 | 退还/没收/抵扣原因 |
-| `approval_status` | enum | 是 | `pending`/`approved`/`rejected`（没收/抵扣须审批，承接 §13.2 默认值） |
+| `reason` | text | 否 | 退还/抵扣原因 |
+| `approval_status` | enum | 是 | `pending`/`approved`/`rejected`（抵扣随终止／清退结算的多级审批，见 §14.3） |
 | 审计字段 | — | 是 | created_by/created_at/updated_by/updated_at/deleted_at |
 
-> 余额硬规则：`balance_after = Σcharge − Σrefund − Σoffset − Σforfeit`，由系统算；退还/抵扣不得使余额为负。
+> 余额硬规则：`balance_after = Σcharge − Σrefund − Σoffset`，由系统算；退还/抵扣不得使余额为负。
 
 #### 14.1.3 `cam_allocations` CAM 公摊分摊
 
@@ -362,18 +362,18 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 
 ### 14.2 营业额抽成计费引擎
 
-- 输入：第三方回流营业额（按 `merchant_id` + 结算周期聚合的净营业额，口径默认不含税、扣退款，对齐 `revenue.net`）+ `turnover_rent_rules`。
-- 计费：`抽成租金 = clamp(营业额×turnover_rate_bp/10000, floor_rent, cap_rent)`；最终应收按 `calc_mode` 取 `base+turnover` / `max(base, turnover)` / `turnover_only`。
+- 输入：第三方回流营业额（按 `merchant_id` + 结算周期聚合；营业额＝含税实收成交总额 − 当期已成功退款 − 由该商户以外的出资方承担的赠送与补贴，见 ENUM「营业额抽成模式」条）+ `turnover_rent_rules`。
+- 计费：按合同选定的四种模式之一计算（保底与抽成取高、固定比例、阶梯比例按超额累进、保底加抽成叠加），没有封顶；算法与上下限校验见 `finance-settlement-product-prd-v0.1.md` §13.1。
 - 输出：生成 `ar_ap_items`，`source_type=turnover_rent`，`source_id` 指向回流营业额聚合批次；来源明细写 `ar_ap_item_sources`，金额不前端手填。
 - 门控：`turnover_rent_rules.enabled=false`（开关 off / 接口未接入）时引擎不产出应收，仅试算草稿不入账。
 - 周期内回流增量重算走 `ar_ap_adjustments`（增减抽成），不直接改已确认/锁定台账。
 
-### 14.3 押金专项台账（收/退/抵扣/没收 → ar_ap 联动）
+### 14.3 押金专项台账（收/退/抵扣 → ar_ap 联动）
 
 - `charge`（收取）：登记 `deposit_ledger`，余额↑；不直接进损益，作平台对客负债/暂收口径（科目方向引用 R6-D08）。
 - `refund`（退还）：余额↓至 0；退还 ≤ 当前余额，存在欠费/未结抵扣时阻断或提示先抵扣。
-- `offset`（抵扣租金欠费）：审批通过后，`deposit_ledger` 余额↓，同时联动被抵扣租金 `ar_ap_items` 的 `amount_paid`↑/`amount_unpaid`↓（经 `linked_ar_ap_item_id` 关联），二者金额一致可对账。
-- `forfeit`（没收）：审批通过后余额↓，没收额按 R6-D08 科目方向转平台收入/应收冲销，生成对应 `ar_ap_items` 或调整分录并留痕。
+- `offset`（抵扣欠费与违约金）：只在退租、合同到期、提前终止的结算清单内发生，经营期不得动用押金；多级审批全部通过后由系统按清单自动落账，`deposit_ledger` 余额↓，同时被抵扣应收 `ar_ap_items` 的 `amount_paid`↑/`amount_unpaid`↓（经 `linked_ar_ap_item_id` 关联），二者金额一致可对账。
+- 不设没收：商户违约按合同计违约金，随终止结算从押金抵扣，不足部分继续追缴（BSM「签约与合同」条「只有清退时押金才能抵扣欠费与违约金」）。代码与库约束里的 `forfeit` 取值各端没有入口，待下线，不得新增调用。
 
 ### 14.4 物业费固定计费 → 应收（V150 替代 CAM 分摊 / 年度 true-up，F-OPS-08）
 
@@ -397,7 +397,7 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 **事件**
 
 - `finance.turnover_rent.posted`：营业额抽成应收生成后发出（仅开关 on）。
-- `finance.deposit.action_posted`：押金收/退/抵扣/没收动作完成后发出（含 action_type）。
+- `finance.deposit.action_posted`：押金收/退/抵扣动作完成后发出（含 action_type）。
 - ~~`finance.cam.allocation_posted` / `finance.cam.trueup_posted`~~（**已废止**，V150 起不再发出）；改发 `finance_property_fee.billed`：物业费按期计费完成后发出。
 - `finance.saved_bottle_liability.posted` / `.released`：存酒负债登记 / 取酒核销冲减后发出。
 
@@ -405,7 +405,7 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 
 ```
 营业额回流(开关on) → 抽成试算(草稿) → 财务确认(应收, source_type=turnover_rent) → 周期锁定
-押金: charge → (offset 联动租金应收 / forfeit 转收入, 均审批) → refund(余额→0)
+押金: charge → 终止结算多级审批通过 → offset 联动欠费与违约金应收 → refund(余额→0)
 物业费(V150): 项目费率(property_fee_rates) → 按期计费 round(单价×面积) → 应收(source_type=property_fee, 不退不补)  [旧 CAM 分摊/true-up 已废止]
 存酒负债: 售出→预收负债登记 → 取酒/核销→负债冲减(R6-D08 方向)
 ```
@@ -413,22 +413,22 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 **验收**
 
 - 高价值报损审批后入应付可查（承接 §6D.7）：`source_type=inventory_difference` 应付/调整分录可在台账查到，金额=差异金额。
-- 营业额抽成可对账：开关 on 时按规则生成 `source_type=turnover_rent` 应收，可关联合同/商户/周期，与回流营业额×扣率封顶保底口径一致；开关 off 不入账。
-- 押金四动作余额自洽：余额=Σcharge−Σrefund−Σoffset−Σforfeit，offset 与被抵扣租金应收金额一致可对账。
+- 营业额抽成可对账：开关 on 时按规则生成 `source_type=turnover_rent` 应收，可关联合同/商户/周期，与合同所选抽成模式的计算结果一致；开关 off 不入账。
+- 押金三类动作余额自洽：余额=Σcharge−Σrefund−Σoffset，offset 与被抵扣应收金额一致可对账。
 - 物业费可对账（V150）：`source_type=property_fee` 应收金额 = round(项目费率 × 商户面积)，按 (项目,期,商户) 幂等不重复挂账；~~原 CAM 分摊额之和=费用池总额 / P2 true-up 多退少补~~ 已废止。
 - 存酒已售未取负债登记后可查，取酒/核销后冲减至 0，entry 方向符合 R6-D08。
 
-### 14.7 待业务确认项（已写明 R6 建议默认值）
+### 14.7 已确认口径（原待业务确认项）
 
-| 待业务确认项 | R6 建议默认值 |
+| 事项 | 口径 |
 |---|---|
-| 营业额扣率 / 保底 / 封顶取值 | 默认按合同摘要约定扣率；未约定则不启用抽成（只收固定租金） |
-| 抽成模式 `calc_mode` | 默认 `base_plus_turnover`（固定+抽成累加） |
-| 营业额口径 | 默认不含税净营业额、扣退款，对齐 `revenue.net` |
-| 押金抵扣 / 没收触发 | 默认人工发起 + 财务/上级审批，不自动扣减 |
+| 营业额扣率 / 保底取值 | 按合同与已复核生效的抽成规则取值，没有封顶；第三方收银未按约定回流的，按合同保底额与参照期最高月营业额孰高计租 |
+| 抽成模式 `calc_mode` | 保底与抽成取高、固定比例、阶梯比例、保底加抽成叠加四种，按合同选定（ENUM「营业额抽成模式」条） |
+| 营业额口径 | 含税实收成交总额 − 当期已成功退款 − 由该商户以外的出资方承担的赠送与补贴，全平台统一（ENUM「营业额抽成模式」条） |
+| 押金抵扣触发 | 只作为终止／清退结算清单的一部分，多级审批全部通过后由系统自动落账；不设没收 |
 | ~~CAM 分摊权重~~ | **已废止（V150，F-OPS-08）**：CAM 权重分摊取消，改物业费每平米固定单价×面积、不退不补 |
 | ~~CAM true-up 周期~~ | **已废止（V150，F-OPS-08）**：年度 true-up 多退少补取消（物业费不退不补、无对账差额） |
-| 库存差异 / 存酒负债 entry 科目方向 | 引用 `business-decision-log` R6-D08（科目方向）；库存差异默认损益调整 vs 应付按 R6-D08 定，存酒按预收负债方向登记 |
+| 库存差异 / 存酒负债 entry 科目方向 | 按 R6-D08：报损、盘亏记损益调整，盘盈冲减成本，供应商责任记应付调整，存酒已售未取记预收负债 |
 
 ---
 
