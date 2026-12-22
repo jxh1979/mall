@@ -13,7 +13,7 @@
 
 本文把 NAS 当前阻塞从“知道要做”收口为 IT 可以执行、测试可以复核、生产证据可以回填的交接包。它不替代真实生产证据，也不在仓库内保存原始截图、密码、token 或 SMB 密码。
 
-当前权威事实仍以 `docs/nas-current-state-drift-report-v0.1.md` 和 `docs/production-readiness-evidence/nas-current-state-drift-latest.json` 为准：历史上已经完成过一次 NAS 同步和恢复演练，但当前 live check 失败，`/mnt/complex-nas-backup` 不是有效 CIFS 挂载点，因此 `SEC-P0-OPS-RECOVERY-001` 不能关闭。
+当前权威事实仍以 `docs/nas-current-state-drift-report-v0.1.md` 和 `docs/production-readiness-evidence/nas-current-state-drift-latest.json` 为准：历史上已经完成过一次 NAS 同步和恢复演练；挂载当前是否有效看这两份报告。挂载有效也不等于生产证据齐全，定时备份、告警、周期恢复演练和审批证据补齐之前，`SEC-P0-OPS-RECOVERY-001` 不能关闭。
 
 ## 3. 交付文件
 

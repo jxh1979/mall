@@ -35,7 +35,7 @@ function runFindmnt() {
   try {
     return {
       exit_code: 0,
-      stdout: execFileSync("findmnt", ["-no", "TARGET,SOURCE,FSTYPE,OPTIONS", mountPath], { encoding: "utf8" }).trim(),
+      stdout: execFileSync("findmnt", ["-t", "cifs", "-no", "TARGET,SOURCE,FSTYPE", mountPath], { encoding: "utf8" }).trim(),
       stderr: "",
     };
   } catch (error) {

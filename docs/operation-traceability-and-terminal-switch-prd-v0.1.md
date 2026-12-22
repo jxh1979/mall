@@ -1,4 +1,4 @@
-# 全链路操作留痕与终端开关 PRD V0.23
+# 全链路操作留痕与终端开关 PRD V0.24
 
 > **口径修订（2026-08-06 R10）：票务「核销预检」两步流已废止**——ENUM「核销记录状态」条 明确核销记录状态**共六态**（成功／拒绝（规则不允许）／失败（设备或网络原因）／已冲正／待复核／异常）、「**不设「预检通过」态**」，且「**检票环节内部为一次动作：扫码即核销，不设先预检、后确认的两次操作**」（DEC-R6-08 / 第三轮用户裁决 UD-11）。本文原有的 `preview_passed` 状态、`verification.previewed` 事件、`/verifications/preview` 预检端点与「预检 → 确认」两步核销流程**一律废止**，废止处就地标注；已实现的端点、事件与取值待代码轮下线，期间不得新增调用、不得新写入。**限定**：本条只针对票务核销域的预检；酒吧年龄/人脸核验预检、运行配置预检、分红预检等其他域的「预检」不受影响。
 
@@ -41,7 +41,7 @@
 本文档定义综合体管理系统的两个底层规则：
 
 1. 所有有过程的业务动作都必须留痕，包括订单获取、销售归属、现场服务、人工操作、设备操作、机器人交接、系统自动动作、第三方回调、异常首响、复核放行和异常补录。
-2. 所有终端都必须有开关接口，十类终端分别为：客人 App、小程序、Web 前端（业务人员，客人无网页端）、工作人员平板 App、员工工作手机、员工私人手机 App、商户侧 Web 门户、商户侧 App、触摸屏一体机、移动管理端。商户侧 Web 门户与商户侧 App 不得合并计数；开关为后续酒吧系统和乐园系统独立 SaaS 化预留能力。
+2. 所有终端都必须有开关接口，十一类终端分别为：客人 App、小程序、Web 前端（业务人员，客人无网页端）、工作人员平板 App、员工工作手机、员工私人手机 App、商户侧 Web 门户、商户侧 App、触摸屏一体机、移动管理端、独立经销商 Web 门户。商户侧 Web 门户与商户侧 App 不得合并计数；开关为后续酒吧系统和乐园系统独立 SaaS 化预留能力。
 
 本文不替代供应链、酒吧、游乐、终端或开放平台 PRD，而是作为这些系统共用的底层约束。
 
@@ -687,7 +687,7 @@ flowchart TD
 | id | 开关 ID |
 | scope_type | global、project、merchant、business_system、module、device、version |
 | scope_id | 作用范围 ID |
-| terminal_type | **D5 10 端权威码 + 受控第十一端（唯一取值集）**：`app`、`miniapp`、`web`、`tablet`、`staff_work_phone`、`staff_private_phone`、`merchant_portal`、`merchant_app`、`kiosk`、`mobile_admin`、`dealer_portal`（独立经销商 Web 门户，ENUM:233，CG-11d V454 加入 CHECK 与总开关行 `tcs_term_dealer_portal`） |
+| terminal_type | **D5 11 端权威码（唯一取值集）**：`app`、`miniapp`、`web`、`tablet`、`staff_work_phone`、`staff_private_phone`、`merchant_portal`、`merchant_app`、`kiosk`、`mobile_admin`、`dealer_portal`（独立经销商 Web 门户，ENUM:233，CG-11d V454 加入 CHECK 与总开关行 `tcs_term_dealer_portal`） |
 | kiosk_mode | 仅 `terminal_type=kiosk` 时可填：`ticketing`（售票型一体机）、`service`（非售票型服务一体机）；其他终端为空，不作为第 11 种终端 |
 | business_system | ticket、bar、amusement、supply_chain、member、finance、risk、third_party、governance |
 | module_code | 模块编码 |
@@ -874,6 +874,7 @@ flowchart TD
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-22 | 改 | 版本、§2、§6.3 | V0.24：终端由十类改为十一类，补独立经销商 Web 门户 | PGM「受控的十一类终端」；待开发清单第 787 条 |
 | 2026-12-09 | 改 | 版本、§4.2 | V0.23：第十八批 DM 段第 616 条——操作留痕导出（含可编辑版重取）的发生时间、业务编号、请求编号照原样一句补：其中的手机号、证件号与卡号形态支付账号同其余各格一样在生成前经 `ExportFileService.mask` 自动打码，最高权限本人导出除外（详见平台治理 PRD §15A.1）；无迁移、操作数不变 | PGM:686；改-10；待开发清单第 616 条 |
 | 2026-11-24 | 改 | 版本、§2.2 | V0.22：第十八批 CT 段第 424 条——发卡商户柜台开卡充值的成功留痕 `stored_value.counter_topup`（以商户级卡账户为对象）与商户账号的失败留痕 `stored_value.counter_topup_failed`，操作留痕查询与导出对不挂商户的读者同样不列；商户级卡柜台充值撤销的储值类留痕与该复核单的 `governance.supervisor_review.*` 留痕同样不列（查询口径 `JdbcAuditEventRepository.searchOperationEvents` 补此一条），通用卡柜台开卡充值与撤销按读范围可见，定位闸拒绝留痕记所判综合体，契约终端含商户手机应用（第十八批裁决 105 A3、A4，推出项 D2、D4） | BSM:833；BSM:1630；BSM:1886；第十八批裁决 79、105；待开发清单第 424 条 |
 | 2026-11-24 | 改 | 版本、§4.2、§5.6 | V0.21：第十八批 CU 段——第 426 条 426-R1：终端总开关闸的非终端通道豁免另含企微会话同步入站（按整串路径豁免，`/api/v1/compliance/` 下其余写请求照旧过闸）；426-R2：企微会话同步留痕的操作人类型签名核验通过的记 `third_party`「第三方系统」、没通过的记 `anonymous`「匿名访问」（第十八批裁决 98①），验签失败另记一条失败留痕（PGM:796）；第 428 条 428-R1：操作留痕导出（含可编辑版重取）事件名称、结果、操作人类型、终端、权限、业务类型六列写中文名，表头「权限码」改为「权限」；第 457 条 457-R1：审计事件页操作日志视图接通服务端带密码 PDF 导出 | BSM:662；BSM:1511；PGM:899；PGM:287；PGM:745；PGM:683；PGM:687；待开发清单第 426、428、457 条 |

@@ -316,7 +316,7 @@ idempotency:{scope}:{key}
 - 设备归属商户、门店、区域、点位。
 - 设备类型和状态。
 - 员工领用、归还、绑定记录。
-- 终端能力开关，控制《统一口径基准》D5 的 10 端是否开放：客人 App（`app`）、小程序（`miniapp`）、Web 前端（`web`）、工作人员平板（`tablet`）、员工工作手机（`staff_work_phone`）、员工私人手机 App（`staff_private_phone`）、商户侧 Web 门户（`merchant_portal`）、商户侧 App（`merchant_app`）、触摸屏一体机（`kiosk`）、移动管理端（`mobile_admin`）。
+- 终端能力开关，控制《统一口径基准》D5 的 11 端是否开放：客人 App（`app`）、小程序（`miniapp`）、Web 前端（`web`）、工作人员平板（`tablet`）、员工工作手机（`staff_work_phone`）、员工私人手机 App（`staff_private_phone`）、商户侧 Web 门户（`merchant_portal`）、商户侧 App（`merchant_app`）、触摸屏一体机（`kiosk`）、移动管理端（`mobile_admin`）、独立经销商 Web 门户（`dealer_portal`）。
   > 修订说明（2026-06-07 收口）：原文用"员工端、商户侧"笼统词，既合并了工作手机/私人手机、又漏移动管理端、未拆商户 portal/app。按 D5"不得用员工端笼统合并工作手机/私人手机；不得漏移动管理端"改为对齐 D5 十端权威码（与 `operation-traceability §6.3`、`foundation-database §6.9`、`platform-governance 字段字典 §3.1` 一字一致）。依据 finding baseline-conf-6、D5。
 
 核心实体：
@@ -1496,3 +1496,4 @@ JWT_SECRET=<fill-at-least-32-random-characters>
 | 2026-06-18 D11 补登 | 增 | §4.8.1 / §6.6 | 补员工设备凭证 `staff_device_credentials` 后端承接设计（现状→目标P0→候选验收）：新增 `StaffDeviceCredential` 实体、注册审批/换机/失效状态机、Service/Controller 与事件落点；明确与 kiosk `terminal_device_credentials`(V011) 互不串用 | DB 有字段、Java 设计无承接；R5 审计与 android §3.1/§13.1 |
 | 2026-07-19 项26 限速 | 增 | 敏感端点应用层限速落地：登录/刷新/手机验证码登录、支付、退款超阈值返 429 `RATE_LIMITED` + `Retry-After`；维度=按来源 IP（`RateLimitInterceptor`，经 nginx `X-Real-IP` 取真实客户端）+ 按手机号（`CustomerService` OTP 撞码，OTP 无账号锁定故此维度补位）；进程内固定窗口，阈值可配（`complex.rate-limit.*`，默认开启，测试关闭）；与既有账号锁定（连续失败封号，401 `ACCOUNT_LOCKED`）错误码/机制均不同，互补不冲突；`RATE_LIMITED`(429) 早已在契约失败码枚举内，无需新增 | 36 项审计项 26：敏感端点仅靠账号锁定，缺通用请求频率限速 |
 | 2026-12-22 | 改 | 文首、§1、§2、§5、§8.6、§8.7、§11、§13.2、§13.3、§18～§21 | 开放平台「先换令牌」改为现行逐次签名，删去已不存在的 `/api/open/auth/*`；Spring Data JPA 改为现行的 Spring JDBC 手写 SQL | 端点已于 2026-06-22 从代码删除；`backend/pom.xml` 只有 `spring-boot-starter-jdbc`，没有 data-jpa；待开发清单第 796 条 |
+| 2026-12-22 | 改 | 终端能力开关：终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |

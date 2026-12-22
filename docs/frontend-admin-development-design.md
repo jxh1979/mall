@@ -5,7 +5,7 @@
 > **口径修订（2026-08-06 R10）：「人工放行」已废止**——ENUM「核销记录状态」条 明确「**系统不提供人工放行：核销要么成功、要么拒绝或失败，任何岗位、任何权限都不能以人工方式让一笔不满足规则的核销通过**」（DEC-CFG-2026-08-03-12 / DEC-R6-08）。本文原有的「人工放行」取值、端点、按钮、指标、权限点与复核类型**一律废止**，废止处就地标注「原含『人工放行』，已废止·见文首口径」；已实现的端点、权限点与状态取值待代码轮下线，期间不得新增调用、不得新写入。**注意**：合同或基础定义违规被卡住后「由更高级审核放行」的准入场景仍然存在，那是准入阻断的升级放行，与核销域无关，不得回读为「可以人工放行一笔核销」。
 > 2026-07-04 逻辑一致性修订：商户端「结算对账」标注：结算规则配置属产品/运营后台（结算配置中心 ADM-STL-001~009），商户端仅展示已生效规则
 
-> 版本：V0.x ｜ 最后更新：2026-10-25 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.x ｜ 最后更新：2026-12-22 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 > <!-- 2026-06-27 审计 P3 收口：本文正文残留的 /api/admin/* 路径为历史预研口径，正式后端契约一律以 docs/openapi/openapi-p0.{json,yaml} 的 /api/v1/* 为准（基线 D10）；旧路径仅作页面依赖参考，不得作为实现路径。 -->
@@ -269,7 +269,7 @@ flowchart TB
 | 路由 | 页面 | 主要功能 | 权限点 | 优先级 |
 |---|---|---|---|---|
 | `/kiosk/login` | 点位登录 | 员工、设备、点位绑定 | kiosk.login | P1 |
-| `/kiosk/verification` | 核销台 | 扫码/NFC 核销预览和确认 | kiosk.verification.use | P1 |
+| `/kiosk/verification` | 核销台 | 扫码即核销 | kiosk.verification.use | P1 |
 | `/kiosk/bar-order` | 酒吧点单台 | 吧台快速点单、出品状态 | kiosk.bar_order.use | P1 |
 | `/kiosk/amusement-entry` | 游乐入场台 | 项目核销、容量提示、失败原因 | kiosk.amusement_entry.use | P1 |
 | `/kiosk/manual-record` | 异常补录台 | 现场异常、附件、签名、提交 | kiosk.manual_record.create | P2 |
@@ -624,10 +624,8 @@ apps/web/src
 | 核销记录 | `GET /api/admin/verifications` | 平台查询核销 | P0 |
 | 商户权益 | `GET /api/merchant/issued-entitlements` | 商户查询本商户权益 | P0 |
 | 商户核销 | `GET /api/merchant/verifications` | 商户查询核销 | P0 |
-| 核销台 | `POST /api/verifications/preview` | 核销预览 | P0 |
 | 核销台 | `POST /api/verifications` | 创建核销 | P0 |
 | 核销撤销 | `POST /api/verifications/{id}/reverse` | 撤销核销 | P1 |
-| 离线同步 | `POST /api/offline-verification-syncs` | 离线核销同步 | P1 |
 
 ### 7.5 商户结算
 
@@ -675,8 +673,7 @@ apps/web/src
 | 项目容量（实时在玩人数）（原称「场次容量」，已废止·见文首口径） | `POST /api/merchant/amusement/sessions` | 创建场次 | P0 |
 | 项目容量（实时在玩人数）（原称「场次容量」，已废止·见文首口径） | `PATCH /api/merchant/amusement/sessions/{id}/capacity`（路径待代码轮下线） | 修改项目容量 | P0 |
 | 游乐核销 | `GET /api/merchant/amusement/verifications` | 项目核销记录 | P0 |
-| 游乐入场台 | `POST /api/verifications/preview` | 项目核销预览 | P0 |
-| 游乐入场台 | `POST /api/verifications` | 项目核销确认 | P0 |
+| 游乐入场台 | `POST /api/verifications` | 项目核销 | P0 |
 | 安全巡检 | `GET /api/v1/amusement/safety-templates` | 巡检模板 | P0 |
 | 安全巡检 | `GET /api/v1/amusement/safety-inspections` | 巡检任务和记录 | P0 |
 | 安全巡检 | `POST /api/v1/amusement/safety-inspections/{id}/submit` | 提交巡检 | P0 |
@@ -819,7 +816,6 @@ apps/web/src
 | 字典、状态枚举 | 前端缓存，版本变化后刷新 |
 | 商户、门店、区域选择项 | 按数据范围缓存 |
 | 看板数据 | 支持时间筛选和手动刷新，P1 可自动刷新 |
-| 核销预览 | 不缓存，每次实时请求 |
 | 事件详情 | 可短缓存，但查看敏感内容必须实时审计 |
 
 ## 9. 事件留痕与前端触发点
@@ -862,16 +858,16 @@ apps/web/src
 
 | 页面 | 要求 |
 |---|---|
-| 核销台 | 支持扫码输入、手动票码、核销预览、确认核销、失败原因 |
+| 核销台 | 支持扫码输入、手动票码、扫码即核销、失败原因 |
 | 酒吧点单台 | 桌台/吧台模式、商品快捷键、账单摘要、取消原因 |
 | 游乐入场台 | 当前项目、项目容量（实时在玩人数）、核销结果（原含「人工放行入口」与「场次容量」，均已废止·见文首口径） |
 | 异常补录台 | 补录类型、文字说明、图片上传、签名、提交状态 |
 
 ### 10.3 与 Android 端边界
 
-- Android 负责扫码、NFC、离线队列、本地设备绑定、Kiosk/MDM 管控。
+- Android 负责扫码、本地设备绑定、Kiosk/MDM 管控。
 - Web/PWA 负责固定点位的后台页面体验和轻量业务交互。
-- 离线核销冲突、Room 本地表、NFC 驱动由 Android 专项设计；离线核销仅 P1 预留，P0 不启用。
+- 核销必须在线，不做离线核销；Room 本地表由 Android 专项设计。
 
 ## 11. P0 开发顺序
 
@@ -982,3 +978,4 @@ apps/web/src
 | 2026-06-13 OpenAPI 追溯闸口 | 改 | §7 | 后台页面历史能力路径必须进入 OpenAPI、operation 验收矩阵和 `p0-openapi-contract-closure-appendix-v0.1.md` 后才可生成正式 API client、mock、自动化或 Controller；缺失时必须先补契约并通过 `verify:openapi-closure` | 防止前端页面能力清单绕过权限、事件、终端和样例准入追溯 |
 | 2026-06-18 E2 | 增 | §13A（新增） | 新增"Web 前端（legacy-console）定位与动作边界"：明确 legacy-console=正式 Web 前端；允许查询/看板/轻量确认；禁止核销/人工放行/结账支付/存取酒（只跳转）；并要求前端补终端开关门控与权限门控（对齐 T13） | 业务已确认（2026-06-18）legacy-console 为正式 Web 前端，须按终端铁律约束 Web 端写动作边界 |
 | 2026-10-25 第十五批 OBS-14-02 | 增 | §6.3 | 通用业务组件补 `ActionResultView`：后台操作结果区按中文字段名逐行展示（状态、动作、金额、日期时间中文可读），字段中文名字典 `admin/i18n/fieldLabels.ts` 与后端字段中文名同口径，门禁 `verify:admin-result-labels` 防新增英文键与英文枚举取值 | PGM「全局原则 · 界面全中文（所有终端零英文）」 |
+| 2026-12-22 | 改 | §3、§7.4、§7.6、§9、§10.2、§10.3 | 核销台与游乐入场台改为扫码即核销，删去核销预览与离线核销同步接口 | ENUM「核销记录状态」条；BSM「核销单位」条；待开发清单第 787 条 |

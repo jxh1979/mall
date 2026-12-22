@@ -24,7 +24,7 @@ T3B_MOCK_SIGNING_KEY=mock-key-for-local-only node tools/t3b-open-platform-signat
 Webhook 签名：
 
 ```bash
-T3B_MOCK_SIGNING_KEY=mock-key-for-local-only node tools/t3b-open-platform-signature-helper.mjs webhook --endpoint-key p0-default --provider mock-provider --event payment.paid --idempotency-key idem-t3b-webhook --payload-json '{"event_id":"evt-t3b","idempotency_key":"idem-t3b-webhook","payload":{"status":"paid"}}'
+T3B_MOCK_SIGNING_KEY=mock-key-for-local-only node tools/t3b-open-platform-signature-helper.mjs webhook --endpoint-key p0-default --provider mock-provider --event payment.paid --idempotency-key idem-t3b-webhook --timestamp 1781424000000 --nonce nonce-t3b-webhook --payload-json '{"event_id":"evt-t3b","idempotency_key":"idem-t3b-webhook","payload":{"status":"paid"}}'
 ```
 
 > `mock-key-for-local-only` 只能用于本地示例。真实环境必须由 IT/安全在 credential ledger 中登记 credential_ref，并由运行环境注入。
@@ -51,3 +51,4 @@ T3B_MOCK_SIGNING_KEY=mock-key-for-local-only node tools/t3b-open-platform-signat
 |---|---|---|
 | 2026-06-15 | V0.1 | 新增 T3-B SDK/mock 套件、签名工具和机器样例。 |
 | 2026-12-22 | V0.1 | 开放平台请求样例由已删除的取令牌接口改为现行逐次签名请求（待开发清单第 796 条）。 |
+| 2026-12-22 | V0.1 | §4、§5：Webhook 签名命令与样例补 `nonce`、`timestamp` 两行，与后端实际签名串一致（待开发清单第 849 条） |

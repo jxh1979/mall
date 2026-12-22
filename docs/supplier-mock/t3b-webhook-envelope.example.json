@@ -4,6 +4,8 @@
   "headers": {
     "Content-Type": "application/json",
     "X-Webhook-Signature": "{{generated_hmac_sha256}}",
+    "X-Open-Timestamp": "1781424000000",
+    "X-Open-Nonce": "nonce-t3b-webhook",
     "X-Idempotency-Key": "idem-t3b-webhook"
   },
   "body": {
@@ -15,6 +17,6 @@
       "amount_cent": 9900
     }
   },
-  "signature_canonical_template": "endpoint_key=p0-default\nevent=payment.paid\nidempotency_key=idem-t3b-webhook\npayload_hash={{sha256_stable_json_body}}\nprovider=mock-provider",
+  "signature_canonical_template": "endpoint_key=p0-default\nevent=payment.paid\nidempotency_key=idem-t3b-webhook\nnonce=nonce-t3b-webhook\npayload_hash={{sha256_stable_json_body}}\nprovider=mock-provider\ntimestamp=1781424000000",
   "signing_key_policy": "NO_REAL_SECRET; generated locally for mock only"
 }

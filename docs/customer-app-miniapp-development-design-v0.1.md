@@ -9,7 +9,7 @@
 > **依据与对齐：**
 > - 产品需求：`terminal-page-product-prd-v0.1.md §8`、`web-mobile-app-terminal-extension-product-prd-v0.1.md §4`、`terminal-display-layer-spec-v0.2.md`。
 > - 后端能力与接口口径：`ticketing-pass-entitlement-development-design.md §7.2/§7.3`（官方购票/游客侧/核销）、`bar-operations-development-design.md §6.3/§5.1.2/§9`（订台+订金）。
-> - 跨文档单一权威：`unified-standards-baseline-v0.1.md`——金额=分(D1)、终端枚举=10 端(D5，本端为 `app`/`miniapp`)、事件命名(D4)、门票资格 P0(D9)、合规同意 P0(`compliance §3`)。
+> - 跨文档单一权威：`unified-standards-baseline-v0.1.md`——金额=分(D1)、终端枚举=11 端(D5，本端为 `app`/`miniapp`)、事件命名(D4)、门票资格 P0(D9)、合规同意 P0(`compliance §3`)。
 >
 > 本文只做页面与 API 映射，**接口实现以 Java 后端最终 OpenAPI、operation 验收矩阵和 OpenAPI 追溯附录为准**；客人端不是配置端，不出现任何后台术语与现场作业动作。客人端 API client、mock、自动化和联调包必须能在 `p0-openapi-contract-closure-appendix-v0.1.md` 追溯权限、认证上下文、事件、终端和样例准入；未通过 `verify:openapi-closure` 不得标记可联调。
 
@@ -426,3 +426,4 @@ flowchart TB
 | 2026-10-25 | 改 | §1.3 | V0.12 同版续记：第十三批 C 段复核修复三——购票、订台的按综合体终端开关改在服务端按票种／台位所属综合体判，不取客户端自报的 `X-Project-Id` | PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」 |
 | 2026-10-25 | 改 | §1.3 | V0.12 同版续记：第十三批 C 段复核修复四——停车缴费、投诉提交的按综合体终端开关改在服务端按停车记录所属项目、客人所选综合体判，不取客户端自报的 `X-Project-Id`；复核修复：满意度评分、缴费确认、按车牌查费同样按工单、缴费单、所查项目判 | PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」 |
 | 2026-10-25 | 改 | 版本、§1.3 | V0.13：第十三批 D 段——其余指向某一综合体的客人接口（票与订单、转赠、在线付款与储值付票、邀请函与定金、扫码点单、积分兑换、存酒、储值、券、奖励规则、游乐项目、停车消费抵免）一律在客人入口按业务对象在服务端所属综合体判按综合体终端开关，写操作先于幂等，不属单一综合体的不判 | PGM 第 736 行「可以按全局、综合体、商户、业务系统、模块、版本/设备、灰度开关」、第 744 行「前端隐藏只是辅助，后端接口必须独立校验」 |
+| 2026-12-22 | 改 | 文首 | 终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |

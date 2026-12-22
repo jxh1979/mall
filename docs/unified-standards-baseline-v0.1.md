@@ -1,4 +1,4 @@
-# 统一口径基准 V0.05（跨文档单一权威）
+# 统一口径基准 V0.06（跨文档单一权威）
 
 > **口径修订（2026-08-06 R10）：「人工放行」已废止**——ENUM「核销记录状态」条 明确「**系统不提供人工放行：核销要么成功、要么拒绝或失败，任何岗位、任何权限都不能以人工方式让一笔不满足规则的核销通过**」（DEC-CFG-2026-08-03-12 / DEC-R6-08）。本文原有的「人工放行」取值、端点、按钮、指标、权限点与复核类型**一律废止**，废止处就地标注「原含『人工放行』，已废止·见文首口径」；已实现的端点、权限点与状态取值待代码轮下线，期间不得新增调用、不得新写入。**注意**：合同或基础定义违规被卡住后「由更高级审核放行」的准入场景仍然存在，那是准入阻断的升级放行，与核销域无关，不得回读为「可以人工放行一笔核销」。
 
@@ -22,7 +22,7 @@
 - **内部业务 API 路径**统一使用 `/api/v1/{domain}/...`；正式 P0 机器契约为 `docs/openapi/openapi-p0.yaml` 和 `docs/openapi/openapi-p0.json`，operation 追溯事实源为 `p0-openapi-contract-closure-appendix-v0.1.md`。历史文档中的 `/api/admin/*`、`/api/mobile/*`、`/api/bar/*`、`/api/supply/*`、`/api/integration/*` 只可作为页面依赖或旧草案说明，不得直接作为正式后端实现路径。
 - P0 OpenAPI 写接口必须绑定字段级 requestBody schema，不得使用 `GenericWrite` 作为正式编码输入；operation 级验收以 `p0-openapi-operation-acceptance-matrix-v0.1.md` 为准，operation 到权限、事件、任务簇、终端和样例准入的追溯以 `p0-openapi-contract-closure-appendix-v0.1.md` 为准。`npm run verify:openapi-closure` 未通过时，不得进入 P0 联调、SDK/mock、接口自动化或供应商联调。
 - OpenAPI `x-permission` 只允许填写权限矩阵权限码，或 `public`、`authenticated`、`not_applicable` 保留标记；所有 operation 必须显式声明 `x-auth-context`，允许值为 `public`、`staff-token`、`customer-token`、`device-credential`、`open-app-credential`、`webhook-signature`。客人 Token、设备凭证、开放平台应用凭证、Webhook 签名不得伪装成权限码。
-- OpenAPI `x-terminal-allowed` 只能使用 D5 的 10 个终端码。门禁核销设备、人脸/年龄核验设备、监控探针、服务端回调等不是终端类型，必须分别写入 `x-device-capability` 或 `x-invocation-channel`，不得新增 `gate-device`、`authorized-age-device`、`server-to-server` 等伪终端。
+- OpenAPI `x-terminal-allowed` 只能使用 D5 的 11 个终端码。门禁核销设备、人脸/年龄核验设备、监控探针、服务端回调等不是终端类型，必须分别写入 `x-device-capability` 或 `x-invocation-channel`，不得新增 `gate-device`、`authorized-age-device`、`server-to-server` 等伪终端。
 - **对外路径前缀**统一：动态业务 `/api/open/d/{endpoint_key}/{domain}/...`；回调 `/api/open/d/{endpoint_key}/webhooks/{provider}/{event}`。**鉴权**没有取令牌端点，每次请求带 `X-Open-App-Key`、`X-Open-Timestamp`、`X-Open-Nonce`、`X-Open-Signature` 逐次签名（规则见 `open-platform-security-auth §6.4`）。票务/酒吧**不得**各自定义 `/openapi/ticketing/token` 等鉴权端点。
 - **权限编码**统一 **dot 风格** `domain.resource.action`（如 `openplatform.app.manage`），废止 colon 风格 `open_app:create`。
 - **鉴权时间窗** 300 秒；**nonce TTL** 600 秒（窗口 2 倍，容时钟偏移），单位明确为秒。
@@ -37,8 +37,8 @@
 - **分析域（data-risk-ai）只消费平台标准事件名**，禁止用 `payment.success` 等不存在的事件名；支付用 `payment.cash_received` / `payment.pos_received`。
 - 依据：tracewire-1、trace-2、devtech-6。
 
-## D5. 终端类型枚举（✅ 10 端权威表）
-以 `terminal_capability_switches.terminal_type` 为唯一权威，**10 端**：
+## D5. 终端类型枚举（✅ 11 端权威表）
+以 `terminal_capability_switches.terminal_type` 为唯一权威，**11 端**（PGM「受控的十一类终端」、ENUM「终端十一端」）：
 
 | code | 含义 |
 |---|---|
@@ -52,9 +52,10 @@
 | `merchant_app` | 商户侧 App |
 | `kiosk` | 触摸屏一体机 |
 | `mobile_admin` | 移动管理端 |
+| `dealer_portal` | 独立经销商 Web 门户（与商户门户及内部员工端隔离账号、权限和数据） |
 
 - 不得用"员工端"笼统合并工作手机/私人手机；不得漏"移动管理端"。`platform-governance` 验收/页面/字段字典、`java-backend`、`terminal-display-layer` 全部对齐本表。
-- 触摸屏一体机只有一个终端码 `kiosk`，不得新增 `ticket_kiosk` 等第 11 端；售票型/非售票型用 `kiosk_mode=ticketing/service` 或模块开关表达。售票型承担授权服务人员辅助到店购票/取票/订单查询，绑定酒吧门口/前台时只能售卖本酒吧单店门票；非售票型不显示购票入口。
+- 触摸屏一体机只有一个终端码 `kiosk`，不得新增 `ticket_kiosk` 等表外终端码；售票型/非售票型用 `kiosk_mode=ticketing/service` 或模块开关表达。售票型承担授权服务人员辅助到店购票/取票/订单查询，绑定酒吧门口/前台时只能售卖本酒吧单店门票；非售票型不显示购票入口。
 - OpenAPI、权限矩阵、终端开关、前端路由、Android/一体机客户端必须使用本表 code，不得使用 `admin-web`、`work-phone`、`merchant-web`、`customer-web` 等历史别名。
 - 依据：switch-1/2、govfam-3。
 
@@ -198,3 +199,4 @@
 | 2026-11-24 | 改 | 版本 V0.02 → V0.03；D14.2「over_capacity（超容）」条按现码改：软上限处置方式为「仅提示」（`warn_only`）时不生成异常事件，硬上限一律落事件；实证补 `AmusementSoftCapacityDisposalJdbcTests` | 第十八批 CF 段第 409 条 409-R1；BSM:1267 |
 | 2026-12-06 | 改 | 版本 V0.03 → V0.04；D14.5「单综合体（单 project）退化口径」条按现码改为「project 维按真实项目编号写，来源不带项目归属的指标只出平台口径」；实证由 `AnalyticsServiceTests`/`DashboardAggregationJobNetRevenueTests`（单综合体单 project rollup 不伪造）换为 `DashboardAggregationJobNetRevenueTests.etlWritesProjectSegmentsByRealProjectAndNeverProject1` | 第十八批 DB 段第 439 条 439-R2 |
 | 2026-12-22 | 改 | 版本 V0.04 → V0.05；D3「对外路径前缀」条删去 `/api/open/auth/token`，改为现行逐次签名 | 端点已于 2026-06-22 从代码删除（提交 27ab6273a）；待开发清单第 796 条 |
+| 2026-12-22 | 改 | 版本 V0.05 → V0.06；D5：终端由 10 端改为 11 端，补 `dealer_portal` | PGM「受控的十一类终端」；ENUM「终端十一端」；迁移 V454；待开发清单第 787 条 |

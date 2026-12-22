@@ -5,7 +5,7 @@ import { createHash, createHmac } from "node:crypto";
 function usage() {
   console.error(`Usage:
   node tools/t3b-open-platform-signature-helper.mjs auth --app-key <key> --timestamp <ms> --nonce <nonce> [--key-env T3B_MOCK_SIGNING_KEY]
-  node tools/t3b-open-platform-signature-helper.mjs webhook --endpoint-key <key> --provider <provider> --event <event> --idempotency-key <id> --payload-json <json> [--key-env T3B_MOCK_SIGNING_KEY]`);
+  node tools/t3b-open-platform-signature-helper.mjs webhook --endpoint-key <key> --provider <provider> --event <event> --idempotency-key <id> --timestamp <ms> --nonce <nonce> --payload-json <json> [--key-env T3B_MOCK_SIGNING_KEY]`);
 }
 
 function readArg(name, fallback) {
@@ -41,8 +41,8 @@ function openAuthCanonical({ appKey, timestamp, nonce }) {
   return `app_key=${appKey}\nnonce=${nonce}\ntimestamp=${timestamp}`;
 }
 
-function webhookCanonical({ endpointKey, provider, event, idempotencyKey, payloadHash }) {
-  return `endpoint_key=${endpointKey}\nevent=${event}\nidempotency_key=${idempotencyKey}\npayload_hash=${payloadHash}\nprovider=${provider}`;
+function webhookCanonical({ endpointKey, provider, event, idempotencyKey, payloadHash, timestamp, nonce }) {
+  return `endpoint_key=${endpointKey}\nevent=${event}\nidempotency_key=${idempotencyKey}\nnonce=${nonce}\npayload_hash=${payloadHash}\nprovider=${provider}\ntimestamp=${timestamp}`;
 }
 
 function readSigningKey() {
@@ -77,10 +77,12 @@ function main() {
     const provider = requireArg("--provider");
     const event = requireArg("--event");
     const idempotencyKey = requireArg("--idempotency-key");
+    const timestamp = requireArg("--timestamp");
+    const nonce = requireArg("--nonce");
     const payload = parsePayloadJson(readArg("--payload-json", "{}"));
     const payloadJson = stableStringify(payload);
     const payloadHash = sha256Hex(payloadJson);
-    const canonical = webhookCanonical({ endpointKey, provider, event, idempotencyKey, payloadHash });
+    const canonical = webhookCanonical({ endpointKey, provider, event, idempotencyKey, payloadHash, timestamp, nonce });
     console.log(JSON.stringify({ mode, algorithm: "HMAC-SHA256", keyEnv, payloadHash, canonical, signature: hmacSha256Hex(key, canonical) }, null, 2));
     return;
   }

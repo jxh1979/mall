@@ -29,7 +29,7 @@
         "REQ-21",
         "REQ-25"
       ],
-      "disabled_behavior": "关闭后不读取聚合支付接口，不要求商户号、回调、退款或对账文件；支付仅允许现金、线下 POS 刷卡或人工收款确认，并写入审计留痕。",
+      "disabled_behavior": "关闭后不读取聚合支付接口，不要求商户号、回调、退款或对账文件；线上扫码收款不可用，现金、线下 POS 刷卡、储值照常；外部流水与平台对不上的，走三方对账和财务差异流程核实后确认，并写入审计留痕。",
       "enabled_requirements": "开启后必须补齐商户号、回调验签、退款权限、对账文件、credential_ref、失败补偿和生产证据。",
       "enabled": false,
       "production_interface_required": false

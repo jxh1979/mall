@@ -96,7 +96,7 @@ const document = `# P0 OpenAPI Operation 验收矩阵 ${documentVersion}
 2. \`x-permission\` 只表达员工或系统权限点，或使用 \`public\`、\`authenticated\`、\`not_applicable\`；客人 Token、设备凭证、开放应用凭证、Webhook 签名统一写入 \`x-auth-context\`。
 3. \`requestBody\` 不允许继续使用 \`GenericWrite\`；每个写接口必须有独立 schema，字段名、必填项、枚举和单位必须可直接生成 DTO。
 4. \`x-idempotency-required=true\` 的接口必须校验 \`X-Idempotency-Key\`，并把重复提交返回、并发锁、失败重放、审计留痕纳入测试。
-5. \`x-terminal-allowed\` 只能使用 \`unified-standards-baseline-v0.1.md\` D5 的 10 个终端码；门禁设备、人脸年龄设备、监控和服务端调用必须使用 \`x-device-capability\` 或 \`x-invocation-channel\` 表达，不能伪装成终端类型。
+5. \`x-terminal-allowed\` 只能使用 \`unified-standards-baseline-v0.1.md\` D5 的 11 个终端码；门禁设备、人脸年龄设备、监控和服务端调用必须使用 \`x-device-capability\` 或 \`x-invocation-channel\` 表达，不能伪装成终端类型。
 6. 本文列出的成功事件和失败事件必须进入事件中心；不能只做业务表更新而没有操作留痕。
 
 ## 3. Operation 清单

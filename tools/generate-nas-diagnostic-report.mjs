@@ -82,14 +82,12 @@ function credentialMetadata() {
 
 function parseFindmnt(stdout) {
   if (!stdout) return { active: false };
-  const [target, source, fstype, ...optionParts] = stdout.split(/\s+/);
-  const options = optionParts.join(" ");
+  const [target, source, fstype] = stdout.split(/\s+/);
   return {
     active: Boolean(target),
     target,
     source,
     fstype,
-    options,
     exact_expected_cifs: target === mountPath && source === nasUnc && fstype === "cifs",
   };
 }
@@ -131,17 +129,6 @@ function commandStatus(command) {
   return { command, available: false, path: null, detected_by: "not_found" };
 }
 
-function sudoNoPasswordStatus() {
-  const result = runCommand("sudo", ["-n", "true"], { timeout: 3000 });
-  return {
-    command: "sudo -n true",
-    available: result.exit_code === 0,
-    exit_code: result.exit_code,
-    stdout: result.stdout,
-    stderr: result.stderr,
-  };
-}
-
 function statusFromExit(result) {
   return result.exit_code === 0 ? "passed" : "failed";
 }
@@ -149,12 +136,11 @@ function statusFromExit(result) {
 async function assess() {
   const ping = runCommand("ping", ["-c", "2", "-W", "1", nasServer], { timeout: 5000 });
   const tcp445 = await tcpProbe(nasServer, 445);
-  const findmnt = runCommand("findmnt", ["-no", "TARGET,SOURCE,FSTYPE,OPTIONS", mountPath], { timeout: 5000 });
+  const findmnt = runCommand("findmnt", ["-t", "cifs", "-no", "TARGET,SOURCE,FSTYPE", mountPath], { timeout: 5000 });
   const findmntStatus = commandStatus("findmnt");
   const mountStatus = commandStatus("mount");
   const mountCifsStatus = commandStatus("mount.cifs");
   const pingStatus = commandStatus("ping");
-  const sudoNoPassword = sudoNoPasswordStatus();
   const parsedMount = parseFindmnt(findmnt.stdout);
   const preflight = fs.existsSync(path.join(repoRoot, preflightScript))
     ? runCommand("bash", [preflightScript], {
@@ -168,15 +154,13 @@ async function assess() {
   const pingPassed = ping.exit_code === 0;
   const rootCause = mountActive && preflightPassed
     ? "expected CIFS mount is active and preflight passed; production manifest still needs owner/reviewer evidence"
-    : tcpPassed && mountCifsStatus.available && !sudoNoPassword.available
-      ? "NAS host and SMB port are reachable, mount.cifs exists, but the expected CIFS mount is inactive and the current user has no passwordless sudo; IT must execute the controlled mount handoff"
-      : tcpPassed && !mountCifsStatus.available
+    : tcpPassed && mountCifsStatus.available
+      ? "NAS host and SMB port are reachable, mount.cifs exists, but the expected CIFS mount is inactive or preflight failed; IT must execute the controlled mount handoff"
+      : tcpPassed
         ? "NAS host and SMB port are reachable, but mount.cifs is not available to this environment; IT must install/repair cifs-utils before the controlled mount"
-        : tcpPassed
-          ? "NAS host and SMB port are reachable, but the expected CIFS mount is not active or preflight failed on 160"
-          : pingPassed
-            ? "NAS host responds to ping, but SMB port 445 is not reachable from 160"
-            : "NAS host is not reachable from 160 by ping/SMB probe";
+        : pingPassed
+          ? "NAS host responds to ping, but SMB port 445 is not reachable from 160"
+          : "NAS host is not reachable from 160 by ping/SMB probe";
 
   return {
     diagnostic_version: "v0.1",
@@ -202,7 +186,6 @@ async function assess() {
       mount: mountStatus,
       mount_cifs: mountCifsStatus,
       ping: pingStatus,
-      sudo_no_password: sudoNoPassword,
     },
     checks: {
       ping: { status: statusFromExit(ping), ...ping },
@@ -224,9 +207,7 @@ async function assess() {
         ? "IT must backfill approved production manifests for automount, schedule, alert and drill evidence"
         : !mountCifsStatus.available
           ? "IT must install/repair cifs-utils or mount.cifs first, then run the controlled mount handoff during an approved maintenance window and regenerate NAS drift and diagnostic reports"
-          : !sudoNoPassword.available
-            ? "IT must use an approved sudo/root maintenance window to run the controlled mount handoff, then regenerate NAS drift and diagnostic reports"
-            : "IT must run the controlled mount handoff during an approved maintenance window, then regenerate NAS drift and diagnostic reports",
+          : "IT must run the controlled mount handoff during an approved maintenance window, then regenerate NAS drift and diagnostic reports",
     },
   };
 }
@@ -279,8 +260,7 @@ function renderMd(report) {
 | 160 本地挂载点存在 | \`${checks.mount_path_state.exists}\` | mode=\`${checks.mount_path_state.mode ?? "missing"}\`, uid=\`${checks.mount_path_state.uid ?? "missing"}\`, gid=\`${checks.mount_path_state.gid ?? "missing"}\` |
 | credential file metadata | \`${checks.credential_file_metadata.exists}\` | mode=\`${checks.credential_file_metadata.mode ?? "missing"}\`, readable_by_current_user=\`${checks.credential_file_metadata.readable_by_current_user}\`, content_collected=\`${checks.credential_file_metadata.content_collected}\` |
 | mount.cifs helper | \`${report.environment.mount_cifs.available}\` | path=\`${report.environment.mount_cifs.path ?? "missing"}\`, detected_by=\`${report.environment.mount_cifs.detected_by}\` |
-| sudo no-password | \`${report.environment.sudo_no_password.available}\` | exit_code=\`${report.environment.sudo_no_password.exit_code}\`, stderr=\`${report.environment.sudo_no_password.stderr || "empty"}\` |
-| preflight | \`${checks.preflight.status}\` | \`${checks.preflight.stderr || checks.preflight.stdout || "empty"}\` |
+| preflight | \`${checks.preflight.status}\` | \`${(checks.preflight.stderr || checks.preflight.stdout || "empty").replaceAll("\n", "; ")}\` |
 
 ## 5. IT 下一步
 

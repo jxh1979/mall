@@ -1,6 +1,6 @@
 # 开发规则唯一载体归口
 
-规则版本：V0.06
+规则版本：V0.07
 
 本文是范围收口后的开发阅读入口。以下内容均从指定 authority SHA 逐字迁入；原文中的“修改前”“修改后”“作废”“待裁”等状态标签继续有效，迁入不改变其状态。
 
@@ -1179,7 +1179,7 @@ authority L39-L261：
     - 设备注册、领用、归还、绑定。
     - 员工登录、班次、岗位权限、职级权限。
     - 员工私人手机 App 注册、通知、状态查看、设备凭证绑定和 Root/设备异常检测。
-    - 员工工作手机扫码和外部 NFC 读取；票务/权益 P0 必须在线核验，离线核销仅 P1 预留。
+    - 员工工作手机扫码和外部 NFC 读取；票务/权益必须在线核验，不做离线核销。
     - 酒吧入口年龄/人脸核验的端侧触发、结果展示、失败原因、生产阻断提示和事件留痕；真实核验由第三方供应商适配器或等效设备承接，未配置供应商时生产环境不得标记正式通过。
     - 酒吧点酒平板绑定酒吧和卡座、校验最低消费、生成支付二维码或扫描客人付款码。
     - 触摸屏一体机扫码展示/领取权益、订台下单、吧台买酒下单、支付引导、游乐设施状态查看和授权状态检查。
@@ -1195,8 +1195,8 @@ authority L39-L261：
 
     当前状态：
 
-    - 已补齐 Android 页面流、Kotlin/Compose 工程结构、Room 本地表、P1 离线核销预留、同步协议、冲突处理、设备领用归还、企业微信管控、应用/网站白名单、MDM/Kiosk 和后端依赖。
-    - P0 聚焦登录、设备绑定、在线扫码核销、终端开关校验、同步、补录和归还；离线核销、NFC 真核销和酒吧/游乐深度作业后置。
+    - 已补齐 Android 页面流、Kotlin/Compose 工程结构、Room 本地表、同步协议、冲突处理、设备领用归还、企业微信管控、应用/网站白名单、MDM/Kiosk 和后端依赖。
+    - P0 聚焦登录、设备绑定、在线扫码核销、终端开关校验、同步、补录和归还；不做离线核销，NFC 不作核销通道，酒吧/游乐深度作业后置。
 
     ### 3.7 前端后台域
 
@@ -1761,8 +1761,10 @@ authority L15-L45：
     endpoint_key=<endpoint_key>
     event=<event>
     idempotency_key=<idempotency_key>
+    nonce=<nonce>
     payload_hash=<sha256(stable_json_payload)>
     provider=<provider>
+    timestamp=<timestamp>
     ```
 
     签名算法为 HMAC-SHA256 hex。签名材料必须从环境变量或凭证管理读取，不允许出现在命令行、日志、示例文件或 Git 仓库。
@@ -1927,12 +1929,12 @@ authority L14-L18：
 
 ### B-31 `docs/ops/keyvault-usb-runbook.md` · U 盘破窗认证
 
-authority L41-L51：
+迁入时的 authority L41-L51（该文件后来已重写，现行办理步骤见该文件「破窗登录」「钥匙更换闭环」；下文按 PGM「紧急恢复（破窗机制）」条更正）：
 
     ## U 盘破窗登录（slice C：最终验证器）
     一把独立的 Ed25519「总钥匙」，用途=急救/兜底登录：系统刚装好无账号、或管理员被误删/锁死时，凭 U 盘登入并拿最高权限（不依赖 access_users 任何账号）。与 DB/普通管理员密码彻底分离。
     **默认必生成（非可选）**：`generate-keystore.sh` 首装时**无条件生成**总钥匙；`verify-provisioned.sh` 要求运行态存在 `COMPLEX_MASTER_AUTHORITY_PUBKEY`，缺失即判「安装未完成」FAIL——确保第一次设置系统时总钥匙一定被生成并 provision。
-    - 私钥 `master_authority.key.enc`（口令加密）只在 U 盘（允许密封离线备份，丢光→只能重装）；公钥 provision 到服务器 env `COMPLEX_MASTER_AUTHORITY_PUBKEY`。
+    - 私钥 `master_authority.key.enc`（口令加密）只在授权 U 盘，不预制备用钥匙；遗失或损坏的，由系统当前预留登记的本人通过预留手机号与预留人脸双项核验恢复（系统还没有办理入口，待开发清单第 750、751 条）；公钥 provision 到服务器 env `COMPLEX_MASTER_AUTHORITY_PUBKEY`。
     - 后端默认关（无公钥即禁用）；配公钥后 `POST /api/v1/auth/master/challenge` 发一次性短时效挑战 → `sign-challenge.sh <usb> <challenge>` 用 U 盘私钥签 → `POST /api/v1/auth/master/login {challenge, signature}` 换最高权限会话。
     - 每次破窗登录（成功/失败）全留痕；挑战一次性 + 短时效；错签/过期/重放/未配置全 fail-closed。
     - 破窗登录步骤：

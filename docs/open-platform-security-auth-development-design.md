@@ -880,6 +880,8 @@ POST /api/open/d/7f9c.../verification/verify
 
 ## 15. 错误码
 
+> 本节是早期设计，未采用。现行错误码见 `third-party-integration-development-design.md` §6.5。
+
 | 错误码 | HTTP | 说明 |
 |---|---|---|
 | `AUTH_FAILED` | 401 | 鉴权失败 |
@@ -1140,3 +1142,4 @@ P0 验收必须满足：
 | 2026-06-18 D8 收口 | 注 | §9.1/§21 | SDK 首批语言口径（P0=Java+JavaScript(Node.js)、P1=Python/PHP、P2=完整 SDK）保持不变，确认为权威，java-backend §18 已对齐 | 两文件 SDK 语言一致 |
 | `文档goalP1(2026-06-20)` | 增 | §15/§15.1/§6.5/§17.1 | 补缺必填头（X-Signature/X-Nonce/X-Timestamp/X-App-Code）失败场景错误码 `MISSING_AUTH_HEADER`(400) 与缺字段沿用 `VALIDATION_FAILED`(400)；裁定两类均**不计入连续失败锁定计数**（格式不完整非可判定鉴权尝试，仅写失败记录+事件，高频由限流/熔断兜底）；§6.5 失败计数表、§17.1 测试用例同步补行 | 原错误码表只覆盖"头存在但校验失败"，缺头/缺字段无专门码且锁定计数口径未定。Grep 实证：现有码为大写下划线风格、后端通用校验码为 `VALIDATION_FAILED`，故缺字段复用、缺头新增 `MISSING_AUTH_HEADER` 不分裂命名空间 |
 | 2026-12-22 | 改 | 文首、§1、§2.1、§6、§6.4、§14、§14.3、§14.4、§20 | 「先换令牌再调用」改为现行逐次签名：删去 `/api/open/auth/token` 等端点，签名原文、算法、失败码按现行代码重写，早期设计段落标明未采用 | 端点已于 2026-06-22 从代码删除（提交 27ab6273a）；`OpenPlatformCrypto`、`IntegrationService.verifyOpenSignature`；待开发清单第 796 条 |
+| 2026-12-22 | 改 | §15：注明本节错误码未采用，指向现行错误码表 | 待开发清单第 489 条 |

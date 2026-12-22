@@ -1158,7 +1158,7 @@
 
 ### 6.9 terminal_capability_switches 终端能力开关表
 
-用于控制 App、小程序、Web、平板、员工工作手机、员工私人手机、商户门户、商户 App、一体机、移动管理端等 10 端及模块是否开放（10 端口径以 D5 权威表为准，不得用「员工端」笼统合并工作/私人手机，不得漏「移动管理端」）。
+用于控制 App、小程序、Web、平板、员工工作手机、员工私人手机、商户门户、商户 App、一体机、移动管理端、独立经销商 Web 门户等 11 端及模块是否开放（11 端口径以 D5 权威表为准，不得用「员工端」笼统合并工作/私人手机，不得漏「移动管理端」）。
 
 > 修订说明（2026-06-07 收口）：正文原写「App、小程序、Web、平板、员工端、商户侧和一体机」，依据 finding baseline-conf-6/structural-2 与基准 D5，改为不使用「员工端」笼统词、拆分工作/私人手机并补「移动管理端」，与下方 `terminal_type` 10 端权威码及 platform-governance 字段字典 §3.1 完全对齐。
 
@@ -1167,7 +1167,7 @@
 | id | 开关ID |
 | scope_type | global、project、merchant、business_system、module、device、version |
 | scope_id | 作用范围ID nullable |
-| terminal_type | app、miniapp、web、tablet、staff_work_phone、staff_private_phone、merchant_portal、merchant_app、kiosk、mobile_admin、dealer_portal（D5 十端权威码 + 受控第十一端独立经销商 Web 门户，V454） |
+| terminal_type | app、miniapp、web、tablet、staff_work_phone、staff_private_phone、merchant_portal、merchant_app、kiosk、mobile_admin、dealer_portal（D5 十一端权威码；`dealer_portal` 为 V454 加入） |
 | kiosk_mode | nullable；仅 `terminal_type=kiosk` 时可填：ticketing（售票型）、service（非售票型服务一体机）；不得因此新增终端类型 |
 | business_system | ticket、bar、amusement、supply_chain、member、finance、risk、third_party、governance |
 | module_code | 模块编码 nullable |
@@ -2299,6 +2299,7 @@ V144 不新建表，仅为 §11.23 设备主数据管理 seed 两个权限码到
 | approval_level | 本次实际上提到的相对档位（引用 §3.2.1.1 审批层级模型：上一级/上两级/最高权限等相对枚举）nullable |
 | approved_by | 审批人 nullable |
 | checked_at | 检查时间 |
+| 2026-12-22 | 改 | §6.9 | 终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |
 
 > 修订说明（2026-06-07 收口）：补 `approval_level` 字段。依据 finding annotation-5——§3.2.1.1 审批层级模型已声明「admission_audits 建议补 approval_level 字段记录本次实际上提到的相对档位」，但本表此前无该列，导致声称的落点未在表结构落地；现正式建列承载相对审批层级。
 

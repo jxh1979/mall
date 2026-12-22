@@ -187,7 +187,6 @@ function buildState() {
       nas_unc: nasDrift.expected?.nas_unc ?? nasDiagnostic.expected?.nas_unc,
       credential_file: nasDrift.expected?.credential_file ?? nasDiagnostic.expected?.credential_file,
       credential_ref: nasDrift.expected?.credential_ref ?? nasDiagnostic.expected?.credential_ref,
-      sudo_no_password: nasDiagnostic.environment?.sudo_no_password?.available === true,
       root_cause: nasDiagnostic.diagnostic_summary?.root_cause,
       next_action: nasDiagnostic.diagnostic_summary?.next_action,
       can_close_sec_p0_ops_recovery: nasDrift.production_closure_assessment?.can_close_sec_p0_ops_recovery === true,
@@ -255,7 +254,6 @@ ${markersMarkdown}
 | 160 本地挂载点（不是 NAS 地址） | \`${state.nas.mount_path}\` |
 | credential file | \`${state.nas.credential_file}\` |
 | credential_ref | \`${state.nas.credential_ref}\` |
-| 当前用户免密 sudo | ${state.nas.sudo_no_password ? "是" : "否"} |
 | SEC-P0-OPS-RECOVERY-001 可关闭 | ${state.nas.can_close_sec_p0_ops_recovery ? "是" : "否"} |
 
 IT/运维在 160 的受控维护窗口执行以下命令；Codex 不应在无审批、无 sudo、无 IT 责任人的情况下修改系统挂载：
