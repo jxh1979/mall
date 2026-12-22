@@ -206,7 +206,7 @@ function renderMd(report) {
 1. IT/运维重新完成受控 SMB 挂载或开机自动挂载配置。
 2. 运行 \`npm run verify:nas-smb-mount-evidence\` 复核 live mount。
 3. 运行 \`npm run docs:nas-current-state-drift\` 刷新本报告。
-4. 真实生产 manifest 仍按 \`docs/production-evidence-backfill-execution-ledger-v0.1.md\` 的 target path 回填，只写外部证据链接和 \`cred://...\` 引用。
+4. 真实生产 manifest 仍按 \`docs/production-evidence-submission-status-v0.1.md\` 的 manifest_path 回填，只写外部证据链接和 \`cred://...\` 引用。
 `);
 }
 

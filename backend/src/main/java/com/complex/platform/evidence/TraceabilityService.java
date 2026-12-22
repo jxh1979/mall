@@ -4,7 +4,6 @@ import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,14 +87,6 @@ public class TraceabilityService {
                 input.serviceStartAt() == null ? Instant.now() : input.serviceStartAt(),
                 input.serviceEndAt(),
                 input.status() == null ? "active" : input.status()));
-    }
-
-    public Optional<TraceabilityProcessInstanceRecord> findProcessInstance(String id) {
-        return repository.findProcessInstanceById(id);
-    }
-
-    public List<TraceabilityStepRecord> listSteps(String processInstanceId) {
-        return repository.listStepsByInstance(processInstanceId);
     }
 
     public TraceabilityAutoCaptureRate autoCaptureRate(Integer thresholdPercent) {

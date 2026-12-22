@@ -1,4 +1,4 @@
-# 文档地图 V0.03
+# 文档地图 V0.04
 
 > 2026-09-01 M01 全量复审：补登当前正式集团治理重建 PRD；其余导航范围不变。
 
@@ -174,10 +174,9 @@
 |---|---|---|
 | `delivery-readiness-gates-v0.1.md` | 交付总闸口 | 现行 |
 | `production-blocker-register-v0.1.md` | 生产阻断清单（上线把关） | 现行 |
-| `production-owner-action-packs-v0.1.md` / `production-evidence-owner-execution-packets-v0.1.md` / `production-evidence-owner-guides-v0.1.md` | 生产责任人动作包/执行包/回填说明 | 现行 |
+| `production-owner-action-packs-v0.1.md` | 生产责任人动作包 | 现行 |
 | `production-evidence-submission-kit-v0.1.md` / `production-evidence-submission-status-v0.1.md` / `production-evidence-manifest-templates-v0.1.md` | 生产证据提交包/状态看板/Manifest 模板 | 现行 |
-| `production-evidence-backfill-priority-v0.1.md` / `production-evidence-backfill-execution-ledger-v0.1.md` / `production-evidence-p0-quickstart-v0.1.md` | 生产证据回填优先级/执行台账/P0 快速回填 | 现行 |
-| `production-evidence-closure-gap-report-v0.1.md` / `production-existing-evidence-to-manifest-gap-audit-v0.1.md` | 生产闭环缺口/已有证据到 Manifest 差距 | 现行 |
+| `production-existing-evidence-to-manifest-gap-audit-v0.1.md` | 已有证据到 Manifest 差距 | 现行 |
 | `production-readiness-implementation-ledger-template-v0.1.md` / `production-readiness-evidence-intake-template-v0.1.md` | 生产前置台账/证据回填模板 | 现行 |
 | `formal-security-baseline-generation-task-v0.1.md` | 正式安全基线生成任务 | 现行 |
 | `partial-requirement-mock-coverage-v0.1.md` | partial 需求 mock/沙箱验收覆盖（MOCK_IS_NOT_PRODUCTION_EVIDENCE） | 现行 |

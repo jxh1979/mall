@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  * 业务逻辑在可直接调用的 {@link VoucherService#expireReservedVouchers(Instant, int)}，此处仅 @Scheduled 包装，
  * 便于单测直接调方法对拍业务表、不依赖定时触发。
  *
- * <p>惰性过期口径（{@link VoucherStateMachine}）下，过期未核销的店内实物券若无人再触碰，其库存预占会一直占死；
+ * <p>惰性过期口径（{@link VoucherStateMachine}）下，过期未核销的店内实物券，其库存预占会一直占死；
  * 本作业周期性扫描 issued+已预占+已过期的券，逐条 CAS 过期并释放预占。默认关闭，仅在
  * voucher.reservation.expiry.scheduled.enabled=true 时注册。
  */

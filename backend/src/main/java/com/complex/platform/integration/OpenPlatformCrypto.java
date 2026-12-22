@@ -5,8 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
-import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Map;
 import javax.crypto.Mac;
@@ -17,7 +15,6 @@ final class OpenPlatformCrypto {
     private final ObjectMapper signatureObjectMapper = new ObjectMapper()
             .findAndRegisterModules()
             .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
-    private final SecureRandom secureRandom = new SecureRandom();
 
     void verifySignature(String actual, String canonical, String key, String errorCode) {
         IntegrationValidation.requireText(actual, "signature");
@@ -45,12 +42,6 @@ final class OpenPlatformCrypto {
         } catch (Exception exception) {
             throw ApiException.badRequest("OPEN_WEBHOOK_PAYLOAD_INVALID", "开放平台回调内容无法序列化");
         }
-    }
-
-    String newRawToken() {
-        byte[] bytes = new byte[32];
-        secureRandom.nextBytes(bytes);
-        return "p0_open_" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     String sha256(String value) {

@@ -5,7 +5,7 @@ import path from "node:path";
 
 const repoRoot = process.cwd();
 const toolPath = "tools/prepare-production-evidence-manifest-drafts.mjs";
-const packetPath = "docs/production-readiness-evidence/production-evidence-owner-execution-packets-latest.json";
+const templateIndexPath = "docs/production-readiness-evidence/production-evidence-manifest-template-index-latest.json";
 const marker = "PRODUCTION_EVIDENCE_DRAFT_PREP_FIXTURES_READY";
 
 function absolute(relativePath) {
@@ -45,29 +45,25 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-const packets = readJson(packetPath);
-const firstPacket = packets.owner_packets?.find((packet) => packet.owner_slug === "it-ops-security") ?? packets.owner_packets?.[0];
-const firstRow = firstPacket?.rows?.find((row) => row.priority === "P0") ?? firstPacket?.rows?.[0];
-if (!firstPacket || !firstRow) throw new Error("owner execution packet fixture source is empty");
+const templates = readJson(templateIndexPath).templates ?? [];
+const firstRow = templates.find((row) => row.priority === "P0") ?? templates[0];
+if (!firstRow) throw new Error("manifest template index fixture source is empty");
+const ownerSlug = path.posix.basename(path.posix.dirname(firstRow.template_path));
 
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "complex-evidence-draft-prep-"));
 try {
   copyFileToTemp(tempRoot, toolPath);
-  copyFileToTemp(tempRoot, packetPath);
-  for (const packet of packets.owner_packets ?? []) {
-    for (const row of packet.rows ?? []) {
-      copyFileToTemp(tempRoot, row.template_path);
-    }
-  }
+  copyFileToTemp(tempRoot, templateIndexPath);
+  for (const row of templates) copyFileToTemp(tempRoot, row.template_path);
 
-  const dryRun = runTool(tempRoot, ["--owner", firstPacket.owner_slug, "--item", firstRow.item_id]);
+  const dryRun = runTool(tempRoot, ["--owner", ownerSlug, "--item", firstRow.item_id]);
   assert(dryRun.mode === "dry-run", "default invocation must be dry-run");
   assert(dryRun.selected_count === 1, "dry-run should select exactly one fixture row");
   assert(dryRun.copy_template_count === 1, "dry-run should plan one template copy");
   assert(dryRun.copied_count === undefined, "dry-run must not copy files");
   assert(!fs.existsSync(path.join(tempRoot, firstRow.target_manifest_path)), "dry-run must not create target manifest");
 
-  const execute = runTool(tempRoot, ["--owner", firstPacket.owner_slug, "--item", firstRow.item_id, "--execute"]);
+  const execute = runTool(tempRoot, ["--owner", ownerSlug, "--item", firstRow.item_id, "--execute"]);
   assert(execute.mode === "execute", "execute invocation must report execute mode");
   assert(execute.copied_count === 1, "first execute should copy exactly one manifest");
   const targetPath = path.join(tempRoot, firstRow.target_manifest_path);
@@ -76,7 +72,7 @@ try {
   assert(original === fs.readFileSync(path.join(tempRoot, firstRow.template_path), "utf8"), "created manifest must equal template content");
 
   fs.writeFileSync(targetPath, `${original}\n// SENTINEL_DO_NOT_OVERWRITE\n`, "utf8");
-  const secondExecute = runTool(tempRoot, ["--owner", firstPacket.owner_slug, "--item", firstRow.item_id, "--execute"]);
+  const secondExecute = runTool(tempRoot, ["--owner", ownerSlug, "--item", firstRow.item_id, "--execute"]);
   assert(secondExecute.mode === "execute", "second execute invocation must report execute mode");
   assert(secondExecute.copied_count === 0, "second execute must not overwrite existing manifest");
   assert(secondExecute.skipped_count === 1, "second execute must skip existing manifest");
@@ -90,7 +86,7 @@ try {
   assert(broadExecute.status !== 0, "--execute without selector must be rejected");
   assert((broadExecute.stderr + broadExecute.stdout).includes("--execute requires"), "broad execute rejection must explain selector requirement");
 
-  console.log(`${marker}: item=${firstRow.item_id}, owner=${firstPacket.owner_slug}`);
+  console.log(`${marker}: item=${firstRow.item_id}, owner=${ownerSlug}`);
 } finally {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 }

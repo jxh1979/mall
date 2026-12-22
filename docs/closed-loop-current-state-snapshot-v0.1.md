@@ -1,4 +1,4 @@
-# 闭环当前态快照 V0.16
+# 闭环当前态快照 V0.17
 
 > 本文由 `tools/generate-closed-loop-current-state.mjs` 从需求矩阵、代码行数、安全扫描、生产证据提交状态和 NAS 当前漂移证据生成。它给出联调、业务验收、生产上线就绪三项判断（见第 1 节），不替代真实测试命令输出。
 
@@ -68,7 +68,7 @@
 
 ## 6. 下一步可执行阻断明细
 
-这一节只汇总“现在该找谁、补什么”，不把外部证据伪装成已完成。完整清单以 `production-evidence-backfill-execution-ledger-latest.json`、`production-blocker-register-latest.json` 和 `external-evidence-requirement-traceability-latest.json` 为准。
+这一节只汇总“现在该找谁、补什么”，不把外部证据伪装成已完成。完整清单以 `production-evidence-submission-status-latest.json`、`production-blocker-register-latest.json` 和 `external-evidence-requirement-traceability-latest.json` 为准。
 
 ### 6.1 P0 生产证据待回填（前 12 项）
 

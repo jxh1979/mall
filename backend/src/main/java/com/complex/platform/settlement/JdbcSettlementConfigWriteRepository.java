@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -411,18 +411,6 @@ public class JdbcSettlementConfigWriteRepository {
                 SELECT pack_quantity FROM internal_price_catalog WHERE item_code = :item_code AND is_draft = FALSE
                  ORDER BY updated_at DESC LIMIT 1
                 """, new MapSqlParameterSource().addValue("item_code", itemCode), rs -> rs.next() ? rs.getInt(1) : null);
-    }
-
-    /** 生效条目(is_draft=FALSE,status=active)读取:引用校验/快照同步用。 */
-    public CatalogEntryRow findActiveCatalogEntry(String itemCode) {
-        List<CatalogEntryRow> rows = jdbcTemplate.query("""
-                SELECT c.id, c.item_code, c.merchant_id, c.provider_entity_id, m.merchant_type AS business_format, c.category, c.item_name,
-                       c.price_cent, c.status, c.is_draft, c.updated_by, c.updated_at, c.effective_from, c.pack_quantity
-                  FROM internal_price_catalog c
-                  LEFT JOIN merchants m ON m.id = c.merchant_id
-                 WHERE c.item_code = :item_code AND c.is_draft = FALSE AND c.status = 'active'
-                """, new MapSqlParameterSource().addValue("item_code", itemCode), CATALOG_ROW_MAPPER);
-        return rows.isEmpty() ? null : rows.get(0);
     }
 
     /**

@@ -2,7 +2,7 @@ package com.complex.platform.access.staff;
 
 import com.complex.platform.common.api.ApiException;
 
-// 文件版本：V0.30
+// 文件版本：V0.31
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -898,20 +898,6 @@ public class JdbcStaffRepository {
             }
         });
         return out;
-    }
-
-    public java.util.List<StaffAttendanceRecord> listAttendanceForUserBetween(String userId,
-            java.time.Instant from, java.time.Instant to) {
-        return jdbcTemplate.query("""
-                SELECT id, user_id, punch_type, punched_at, method, tag_ref, space_id,
-                       device_fingerprint, shift_id, judgement, created_at
-                  FROM staff_attendance_records
-                 WHERE user_id = :user_id AND punched_at >= :from AND punched_at < :to
-                 ORDER BY punched_at
-                """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
-                .addValue("user_id", userId)
-                .addValue("from", java.sql.Timestamp.from(from))
-                .addValue("to", java.sql.Timestamp.from(to)), this::mapAttendance);
     }
 
     // ---------------------------------------------------------------- E1/E2 排班与考勤

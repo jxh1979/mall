@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -224,49 +224,6 @@ final class InventoryStockMovementService {
                     }
                     return last;
                 }
-        );
-    }
-
-    /**
-     * R5 T6 采购入库：采购单 received 时生成 inbound 入库流水。
-     *
-     * <p>原子增加余额（落 location 与可空 warehouse_id），并写一条 movement_type=inbound 的流水，
-     * business_type=purchase_request、business_id=采购单 id 关联采购单。由调用方在事务内调用。
-     *
-     * @return 生成的入库流水记录
-     */
-    StockMovementRecord createPurchaseInbound(
-            String idempotencySeed,
-            String purchaseRequestId,
-            String itemId,
-            String locationId,
-            String warehouseId,
-            int quantity,
-            // V296：采购入库进货单价（整数分，可空）——入库确认时录入，滚动移动加权均价。
-            Long unitCostCent,
-            List<String> evidenceAttachmentIds
-    ) {
-        // 盘点期冻结：盘点进行中（counting/reviewing）的库房/库位不得经采购到货入库污染盘点基线。
-        requireNoActiveStocktake(warehouseId);
-        requireNoActiveStocktake(locationId);
-        String merchantId = authorizationService.currentMerchantScope().orElse(null);
-        increaseBalance(itemId, locationId, quantity, warehouseId);
-        // 采购到货批次：expire_at 暂由 PurchaseRequestService 侧不带（后续可由采购单行携带增强）。
-        createInboundBatch(idempotencySeed, itemId, locationId, quantity, merchantId, null);
-        return saveMovement(
-                "movement_" + slug(idempotencySeed + ":" + itemId + ":purchase_in"),
-                "inbound",
-                itemId,
-                null,
-                locationId,
-                quantity,
-                unitCostCent,
-                "purchase_request",
-                purchaseRequestId,
-                null,
-                safeList(evidenceAttachmentIds),
-                merchantId,
-                null
         );
     }
 
@@ -516,16 +473,11 @@ final class InventoryStockMovementService {
 
     // P0-1: 原子增加余额，消除 read-modify-write 竞态
     private void increaseBalance(String itemId, String locationId, int quantity) {
-        increaseBalance(itemId, locationId, quantity, null);
-    }
-
-    // R5 T6：可携带结构化库房 warehouse_id（入库确认时挂库房；其余场景传 null）。
-    private void increaseBalance(String itemId, String locationId, int quantity, String warehouseId) {
         String balanceId = "balance_" + slug(itemId + ":" + locationId);
         String merchantId = authorizationService.currentMerchantScope().orElse(null);
         // C2：余额行落归属 project_id（写入者项目 scope），供项目级读隔离。
         String projectId = authorizationService.currentProjectScopeQuietly().orElse(null);
-        repository.atomicIncreaseStockBalance(itemId, locationId, quantity, balanceId, merchantId, warehouseId, projectId);
+        repository.atomicIncreaseStockBalance(itemId, locationId, quantity, balanceId, merchantId, null, projectId);
     }
 
     // 库位所属库房：已建档库位取其所属库房；编号本身就是库房时取该库房；两者都不是返回空。

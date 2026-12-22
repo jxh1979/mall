@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V1.95
+文档版本：V1.96
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19684,3 +19684,30 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 第 876 条，经销商门户防连点。DealerPortalApp 的询价、下单、付款登记、退货申请、取消申请五个提交走同一个 submit，办理中不再受理且按钮变灰；登录、查看、退出不受影响。提交编号在填写内容与所选订单不变时沿用，断网后重点由 IdempotencyService 去重；复核补一处：DealerOrderService.submitOrder 的订单状态与账期暂停判断移进幂等执行里，提交已办成、只是回包断了的，按原编号重点返回第一次的结果，不再一直报状态错误；内容改了或办成清空后换新编号。没有采用「只在成功后换」，因为账期暂停在 DealerOrderService.submitOrder 才查，被拒后改选全款合同重提会一直报 IDEMPOTENCY_CONFLICT。核对 DealerPortalApp.test 的「连点两下登记付款或提交订单只发一次，办理中提交按钮变灰」「失败后原样重点沿用同一编号，成功后再登记或改了订单内容才换编号」，DealerOrderPaymentFulfillmentJdbcIntegrationTests 的 resubmittingOrderWithTheSameKeyReturnsTheFirstResult。
 - 18FL 合并前变基（2026-12-23）：本段自 0c2c38ae 变基到 origin/main 6bdd2587；合并时 OpenAPI 共 1486 个操作（主干 1486）、info.version V1.57、决策台账 V1.95，Flyway 最新 V875（共 676 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18FL 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 fd8b6995 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8699 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 41 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2469；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-22 19:56 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+18FM 落地位置补记（2026-12-22）：第十八批 FM 段（batch189）修待开发清单第 874、880、881、882 条。四条来自 18DV～18EA 各段合并后 2026-12-22 做的整仓审计，逐条经两路核实；操作员当日看过报告后回复「都开修复段」。没有新增业务规则，接口、权限码、错误码、字段键、迁移均无变化。各条落地位置见下；本段追加时，原台账除文档版本升一版外，其他历史字节保持。
+- 第 874 条（发新版后开着的旧页面点菜单整页变白）：
+  - AdminApp 内容区的 Suspense 外包 PageErrorBoundary（以 route.pageId 为 key）。页面代码加载失败或渲染报错时只把内容区换成「页面出错，点此刷新」，菜单保留，点别的菜单照常打开；不自动刷新，免得断网时丢掉没填完的内容。
+  - ops/release/nginx-complex.conf.tmpl 给 index.html 加 Cache-Control: no-cache，下次用安装包安装时生效，现行服务器配置没有动。
+  - 只包 AdminApp 内容区，main.tsx 另外两个按需加载的页面没有包。
+  - 核对 AdminApp.pageError.test.tsx、release-package.test.mjs「安装：没插授权 U 盘即装测试环境（首装）」。
+- 第 880 条（过期券“当场改状态”的代码不起作用）：
+  - VoucherService.redeem（redeemVoucher）对过期券只拒绝，仍返回 409 VOUCHER_EXPIRED；删去改状态、放预占的代码，它随抛错整笔回滚，从来没有生效。
+  - 持有库存预占的过期券，落 expired 与释放预占仍由 VoucherReservationExpiryJob 调 VoucherService.expireReservedVouchers 完成，行为不变。
+  - 核对 VoucherServiceTests.redeemRejectsExpiredRevokedAndAlreadyRedeemed，改为断言被拒后状态仍是 issued。
+- 第 881 条（没人调用的方法）：逐个全仓搜过，删去生产与测试都没有引用的方法及其声明，现行行为不变。
+  - 游乐：AmusementRepository、JdbcAmusementRepository 的在玩人数清零、关场、清零留痕共六个方法及 AmusementConcurrentResetLogRecord；现行实现在 AmusementSessionLifecycleService。listEndedUnclosedSessions 有人用，保留。
+  - 薪资：PayrollTaxService.prepareMonth、JdbcStaffRepository.listAttendanceForUserBetween；工资税务认定的闸在 StaffPayrollService。
+  - 酒吧：BarEntryService.listFromMap、BarValidation.requireLocalDate。
+  - 会员：TicketRewardConfigService.publishedRules，JdbcCustomerRepository 的 listRedemptionCatalogItemsByProject、listStoredValueAccountsByProject、sumStoredValueTransactionsByIdempotencyPrefix。
+  - 库存：InventoryStockMovementService.createPurchaseInbound（increaseBalance 两个重载并为一个）、JdbcInventoryRepository.listWarehousesByProject、JdbcInventoryRowMapper.mapPurchaseRequestEvent。
+  - 结算：JdbcSettlementConfigRetroRepository.daysOf、JdbcSettlementConfigWriteRepository.findActiveCatalogEntry、MediaPerformanceRecords 中的 settleable。
+  - 其他：OpenPlatformCrypto.newRawToken、WecomConversationService.detectRiskFlags、TraceabilityService 的 findProcessInstance 与 listSteps、JdbcDataCleanupRepository.cutoffFor。
+  - 只有测试在用的 LoyaltyService.earnPoints、computePeriodTurnoverRent、saveStockBalance，以及租户隔离门禁依赖的 listProcessInstancesByProject 不动。
+- 第 882 条（只换排版的上线证据报表脚本）：
+  - 删去回填优先级、执行台账、责任组执行包、责任组说明、P0 快速回填、No-Go 指挥板、闭环缺口总报告的生成脚本与对账脚本，以及正向传播夹具，连同生成的文档、JSON、CSV 和 npm 命令。人工填写的登记源文件一份没有删。
+  - 待交证据清单以 docs/production-evidence-submission-status-v0.1.md 为准。
+  - 草稿准备器 prepare-production-evidence-manifest-drafts 及其夹具保留，改读 manifest 模板索引；generate-external-evidence-requirement-traceability 改从提交包、模板索引、提交状态三份现成数据拼行。草稿准备器等 15 份证据交完再议。
+  - verify-delivery-gates、verify-production-readiness-evidence、verify-final-closed-loop-audit 的点名要求同批删除。
+- 变基后复跑：后端全量、前端全量与类型检查、verify:predeploy 均无失败；verify:final-closed-loop-audit 的三处红（NAS 现场状态一处、可进入联调与业务验收的结论两处）在主干原样文件上同样出现，不是本段引起。运行验收证据因 package.json 与源码变化已过期，待合并前统一刷新。
+- 18FM 合并前变基（2026-12-23）：本段自 155afcb3 变基到 origin/main ad1b76c1；合并时 OpenAPI 共 1486 个操作（主干 1486）、info.version V1.57、决策台账 V1.96，Flyway 最新 V875（共 676 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

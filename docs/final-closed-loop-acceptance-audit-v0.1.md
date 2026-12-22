@@ -1,4 +1,4 @@
-# 最终闭环实现验收审计 V0.16
+# 最终闭环实现验收审计 V0.17
 
 > 审计日期：2026-06-16
 > 执行位置：192.168.88.160 `/home/james/complex-management`
@@ -43,7 +43,7 @@
 | 财务/应收应付/对账 | `finance-ar-ap-ledger-development-design-v0.1.md` | `/admin/finance/*` | `FinanceService`、AR/AP 与 reconciliation API | `Finance*Tests`、UI 验收 | 已闭环 |
 | 第三方/供应商/mock | `third-party-supplier-integration-kit-v0.1.md`、T3B mock kit | `/admin/integrations/*` | Open Platform、Provider Adapter、Webhook/轮询/补偿 | `verify:t3b-supplier-mock-kit`、UI mock 覆盖 | mock/沙箱闭环，真实供应商待回填 |
 | Android/终端/一体机 | Android 设计文档、终端能力文档 | Android 端与终端配置 | terminal API、Android app | Android build/apk/smoke 历史验证与交付闸口 | 当前编码闭环，生产 MDM 待 IT 证据 |
-| 生产前置/运维证据 | production evidence 系列文档、`production-evidence-closure-gap-report-v0.1.md`、`production-existing-evidence-to-manifest-gap-audit-v0.1.md`、`nas-current-state-drift-report-v0.1.md` | `/admin/ops/readiness` | production readiness tools | `verify:delivery-gates` 下生产证据校验 | 台账/模板/缺口审计闭环，真实生产证据持续回填 |
+| 生产前置/运维证据 | production evidence 系列文档、`production-existing-evidence-to-manifest-gap-audit-v0.1.md`、`nas-current-state-drift-report-v0.1.md` | `/admin/ops/readiness` | production readiness tools | `verify:delivery-gates` 下生产证据校验 | 台账/模板/缺口审计闭环，真实生产证据持续回填 |
 | Owner action manifest links | pass: `production-owner-action-packs-v0.1.md` / `production-owner-action-packs-latest.json` links production blocker actions to evidence manifests; unique_unresolved_items=12, owner_action_packs=3, duplicated_owner_action_rows=15, related_submission_rows=15, items_without_manifest=0; marker=OWNER_ACTIONS_LINKED_TO_EVIDENCE_MANIFESTS; verify command `npm run verify:production-owner-actions`. |
 
 ## 4. 仍为部分实现的需求
@@ -103,7 +103,7 @@
 | 真实后端 UI 验收 | `npm run verify:ui:real-backend:seeded`，3 条；REAL-UI-01 覆盖健康检查、真实登录、admin 壳总控台与退出，REAL-UI-02 覆盖 admin 票务/酒吧/财务/第三方接口页面真实后端数据加载；legacy 控制台退役后 REAL-UI-01/02 已改在 admin 壳，自动打包 Java 后端、启动 18080 临时 Spring Boot、使用 5174 独立 Vite 前端端口；按第十八批裁决 25 未跑，报告缺失 |
 | 闭环运行态总验收 | 未完整跑：未跑 `npm run verify:closed-loop-runtime` 整条，按第十八批裁决 25 只跑了后端全量、前端构建和常规界面验收，运行验收未就绪 |
 | 闭环当前态快照 | 通过：`docs/closed-loop-current-state-snapshot-v0.1.md` / `docs/closed-loop-current-state-snapshot-latest.json` 与 `npm run verify:closed-loop-current-state`；快照结论为不可联调、不可业务验收（运行验收未就绪）、不可宣称生产上线就绪 |
-| 生产证据缺口审计 | 通过：新增 `production-evidence-closure-gap-report-v0.1.md`、`production-existing-evidence-to-manifest-gap-audit-v0.1.md`、`nas-current-state-drift-report-v0.1.md` 和 `external-evidence-requirement-traceability-v0.1.md`，并接入 `verify:production-closure-gap-reports` 与 `verify:external-evidence-requirement-traceability`；明确 15 份 manifest / 13 份 P0 仍待真实外部证据，8 条 partial 需求均已追踪到责任组和目标 manifest，未伪关闭任何 blocker |
+| 生产证据缺口审计 | 通过：新增 `production-existing-evidence-to-manifest-gap-audit-v0.1.md`、`nas-current-state-drift-report-v0.1.md` 和 `external-evidence-requirement-traceability-v0.1.md`，并接入 `verify:external-evidence-requirement-traceability`；明确 15 份 manifest / 13 份 P0 仍待真实外部证据，8 条 partial 需求均已追踪到责任组和目标 manifest，未伪关闭任何 blocker |
 
 Semgrep latest summary: results=0, errors=0, paths_scanned=1984, scan_ref=`security-scans/semgrep-20260703-delivery-gates-clean`; excluded_from_semgrep_due_to_bash_parser_warnings=[docs/openapi/openapi-p0.yaml, ops/keyvault/**, docs/_archive/**].
 
@@ -112,7 +112,7 @@ Semgrep latest summary: results=0, errors=0, paths_scanned=1984, scan_ref=`secur
 - 可以进入联调：否（运行验收未就绪：真实后端界面验收按第十八批裁决 25 未跑）。
 - 可以进入业务验收：否（运行验收未就绪：真实后端界面验收按第十八批裁决 25 未跑）。
 - 可以直接生产上线：否。
-- 不可直接上线原因：真实外部供应商资料、真实支付/POS/人脸/视频/机器人或人工交接生产证据、生产账号与凭证轮换证据仍需按 production evidence 台账回填；当前 `production-evidence-closure-gap-report-v0.1.md` 明确 15 份 manifest 仍待提交，其中 13 份为 P0；`nas-current-state-drift-report-v0.1.md` 显示 NAS current live status failed，`SEC-P0-OPS-RECOVERY-001` 仍不可关闭。
+- 不可直接上线原因：真实外部供应商资料、真实支付/POS/人脸/视频/机器人或人工交接生产证据、生产账号与凭证轮换证据仍需按 production evidence 台账回填；当前 `production-evidence-submission-status-v0.1.md` 明确 15 份 manifest 仍待提交，其中 13 份为 P0；`nas-current-state-drift-report-v0.1.md` 显示 NAS current live status failed，`SEC-P0-OPS-RECOVERY-001` 仍不可关闭。
 
 ## 9. 下一步修复顺序
 

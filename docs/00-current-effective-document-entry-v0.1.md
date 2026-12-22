@@ -84,20 +84,13 @@
 | 生产责任人动作包 | `docs/production-owner-action-packs-v0.1.md`、`docs/production-readiness-evidence/production-owner-action-packs-latest.json` |
 | 生产证据提交包 | `docs/production-evidence-submission-kit-v0.1.md`、`docs/production-readiness-evidence/production-evidence-submission-kit-latest.json` |
 | 生产证据 Manifest 模板 | `docs/production-evidence-manifest-templates-v0.1.md`、`docs/production-readiness-evidence/production-evidence-manifest-template-index-latest.json` |
-| 生产证据责任组回填说明包 | `docs/production-evidence-owner-guides-v0.1.md`、`docs/production-readiness-evidence/production-evidence-owner-guides-latest.json` |
 | 生产证据提交状态看板 | `docs/production-evidence-submission-status-v0.1.md`、`docs/production-readiness-evidence/production-evidence-submission-status-latest.json` |
 | 生产证据提交目录护栏 | `docs/production-readiness-evidence/submissions/README.md`、`docs/production-readiness-evidence/submissions/.gitignore` |
 | 生产证据正向验收样例 | `tools/verify-production-evidence-positive-fixtures.mjs`、`npm run verify:production-evidence-positive-fixtures` |
-| 生产证据正向传播验收样例 | `tools/verify-production-evidence-positive-propagation-fixtures.mjs`、`npm run verify:production-evidence-positive-propagation-fixtures` |
 | 生产 ready no-go 防误判验收 | `tools/verify-production-ready-no-go-fixtures.mjs`、`npm run verify:production-ready-no-go-fixtures` |
 | 生产 blocker register no-go 防误判验收 | `tools/verify-production-blocker-register-no-go-fixtures.mjs`、`npm run verify:production-blocker-register-no-go-fixtures` |
 | 生产 ready 正向可关闭验收 | `tools/verify-production-ready-positive-fixtures.mjs`、`npm run verify:production-ready-positive-fixtures` |
-| 生产证据回填优先级看板 | `docs/production-evidence-backfill-priority-v0.1.md`、`docs/production-readiness-evidence/production-evidence-backfill-priority-latest.json` |
-| 生产证据回填执行台账 | `docs/production-evidence-backfill-execution-ledger-v0.1.md`、`docs/production-readiness-evidence/production-evidence-backfill-execution-ledger-latest.json`、`docs/production-readiness-evidence/production-evidence-backfill-execution-ledger-latest.csv` |
-| 生产证据 P0 快速回填快照 | `docs/production-evidence-p0-quickstart-v0.1.md`、`docs/production-readiness-evidence/production-evidence-p0-quickstart-latest.json`、`docs/production-readiness-evidence/production-evidence-p0-quickstart-latest.csv`、`npm run verify:production-evidence-p0-quickstart` |
-| 生产证据责任组执行包 | `docs/production-evidence-owner-execution-packets-v0.1.md`、`docs/production-readiness-evidence/production-evidence-owner-execution-packets-latest.json`、`docs/production-readiness-evidence/owner-execution-packets/*.md`、`npm run verify:production-evidence-owner-execution-packets`、`npm run verify:production-evidence-crosslinks` |
 | 生产证据 manifest 草稿准备工具 | `tools/prepare-production-evidence-manifest-drafts.mjs`、`tools/verify-production-evidence-draft-prep-fixtures.mjs`、`npm run prepare:production-evidence-drafts`、`npm run verify:production-evidence-draft-prep`、`npm run verify:production-evidence-draft-prep-fixtures` |
-| 生产闭环缺口总报告 | `docs/production-evidence-closure-gap-report-v0.1.md`、`npm run docs:production-closure-gap-reports`、`npm run verify:production-closure-gap-reports` |
 | 当前暂存交接清单 | `docs/current-staged-handoff-manifest-v0.1.md`、`docs/current-staged-handoff-manifest-latest.json`、`npm run verify:staged-handoff-manifest` |
 | NAS IT 受控挂载交接包 | `docs/nas-it-controlled-mount-handoff-v0.1.md`、`ops/160/complex-nas-system-mount.example.sh`、`npm run verify:nas-it-handoff` |
 | 已有生产证据到 Manifest 差距审计 | `docs/production-existing-evidence-to-manifest-gap-audit-v0.1.md` |

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AuthorizationService;
@@ -151,10 +151,6 @@ public class TicketRewardConfigService {
     long levelParam(String kind,Instant at) {
         return jdbc.query("SELECT * FROM ticket_reward_config_versions WHERE kind=? AND status='approved' AND approved_at<=effective_at AND effective_at<=? ORDER BY effective_at DESC LIMIT 1",this::map,kind,Timestamp.from(at))
                 .stream().findFirst().map(c->c.values().fixedValue()).orElseThrow(()->ApiException.conflict("LEVEL_PARAM_REQUIRED","缺少已审批生效的会员等级参数"));
-    }
-
-    public List<TicketRewardConfig> publishedRules(String ticketType,String project) {
-        return jdbc.query("SELECT * FROM ticket_reward_config_versions WHERE kind IN ('points','growth') AND (?::text IS NULL OR ticket_type_id=?) AND (?::text IS NULL OR project_id=?) AND status='approved' AND published_at IS NOT NULL ORDER BY effective_at DESC,kind",this::map,ticketType,ticketType,project,project);
     }
 
     public List<TicketRewardController.PublishedRule> announcements(String ticketType,String project) {

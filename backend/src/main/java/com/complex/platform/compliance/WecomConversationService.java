@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 package com.complex.platform.compliance;
 
 import com.complex.platform.access.AuthorizationService;
@@ -68,7 +68,7 @@ public class WecomConversationService {
     private static final String SYSTEM_REPORTER = "system:wecom";
 
     // P0#8：企微违规规则码默认配置（兜底）。规则与关键词以 analytics_risk_rules（V106 seed）为准、后台可配；
-    // 仅当库内无 compliance 域启用规则时（如纯单测/未迁移环境）回退到此内置默认，保证 detectRiskFlags 行为不退化。
+    // 仅当库内无 compliance 域启用规则时（如纯单测/未迁移环境）回退到此内置默认，保证质检行为不退化。
     // 顺序即 risk_flags 输出顺序的稳定基线（私单/私收款/诱导私微/辱骂/违规承诺）。
     private static final List<WecomRiskRuleRecord> DEFAULT_RISK_RULES = List.of(
             new WecomRiskRuleRecord("rule_wecom_staff_private_deal", "STAFF_PRIVATE_DEAL", "high",
@@ -397,16 +397,6 @@ public class WecomConversationService {
     }
 
     // ----------------------------------------------------------------------------------------- 质检（规则码命中）
-
-    /**
-     * 企微违规规则码命中（P0#8）：读 analytics_risk_rules（domain=compliance、enabled）的关键词命中产出 risk_flags。
-     *
-     * <p>由硬编码 RISK_KEYWORDS 升级为读可配置规则码（库无规则时回退内置默认 {@link #DEFAULT_RISK_RULES}）；
-     * 返回值仍为既有 risk_flags 标记码集合（向后兼容 wecom_messages.risk_flags 与既有断言）。AI 语义质检独立并存。
-     */
-    List<String> detectRiskFlags(String content) {
-        return riskFlagsFromMatches(matchRules(content, resolveActiveRules()));
-    }
 
     /** 本次质检生效的企微违规规则码：库内 compliance 启用规则优先；为空则回退内置默认（不退化）。 */
     private List<WecomRiskRuleRecord> resolveActiveRules() {

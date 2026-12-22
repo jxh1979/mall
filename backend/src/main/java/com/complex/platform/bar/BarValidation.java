@@ -2,7 +2,6 @@ package com.complex.platform.bar;
 
 import com.complex.platform.common.api.ApiException;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,13 +24,6 @@ final class BarValidation {
     }
 
     static Instant requireInstant(Instant value, String fieldName) {
-        if (value == null) {
-            throw ApiException.badRequest("VALIDATION_FAILED", fieldName + " is required");
-        }
-        return value;
-    }
-
-    static LocalDate requireLocalDate(LocalDate value, String fieldName) {
         if (value == null) {
             throw ApiException.badRequest("VALIDATION_FAILED", fieldName + " is required");
         }

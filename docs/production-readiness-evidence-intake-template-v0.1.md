@@ -18,17 +18,11 @@
 
 配套 manifest 模板：`production-evidence-manifest-templates-v0.1.md` 提供可复制 JSON 样例；模板默认 `result=blocked`、`redaction_confirmed=false`，不是真实证据。
 
-配套责任组说明包：`production-evidence-owner-guides-v0.1.md` 将模板路径、真实提交路径和复测命令按责任组拆分，便于 IT、财务、采购、运营、法务和技术负责人执行。
-
 配套状态看板：`production-evidence-submission-status-v0.1.md` 扫描实际 manifest 提交状态；未提交保持 awaiting，格式错误、缺字段或明文密钥会阻断交付闸口。
 
 配套提交目录护栏：`docs/production-readiness-evidence/submissions/README.md` 和 `.gitignore` 强制仓库只提交 manifest，原始证据必须外部留链。
 
 证据链接口径：`evidence_links`、`failure_case_evidence`、`approval_record` 必须是外部可追溯引用或批准的证据编号；`credential_refs` 必须是 `cred://...`，并且不得包含占位词。
-
-配套优先级看板：`production-evidence-backfill-priority-v0.1.md` 按责任组、P0 缺口、状态和类别生成下一批真实证据回填顺序。
-
-配套执行台账：`production-evidence-backfill-execution-ledger-v0.1.md` 和 CSV 将优先级看板展开为一行一个待补 manifest，明确模板路径、目标提交路径和复测命令。
 
 ## 3. 通用证据字段
 

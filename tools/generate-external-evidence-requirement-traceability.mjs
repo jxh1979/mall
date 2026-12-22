@@ -6,7 +6,8 @@ const repoRoot = process.cwd();
 const checkMode = process.argv.includes("--check") || process.argv.includes("--verify");
 
 const matrixPath = "docs/requirements-code-implementation-matrix-v0.1.csv";
-const ledgerPath = "docs/production-readiness-evidence/production-evidence-backfill-execution-ledger-latest.json";
+const kitPath = "docs/production-readiness-evidence/production-evidence-submission-kit-latest.json";
+const templateIndexPath = "docs/production-readiness-evidence/production-evidence-manifest-template-index-latest.json";
 const statusPath = "docs/production-readiness-evidence/production-evidence-submission-status-latest.json";
 const jsonPath = "docs/production-readiness-evidence/external-evidence-requirement-traceability-latest.json";
 const csvPath = "docs/production-readiness-evidence/external-evidence-requirement-traceability-latest.csv";
@@ -153,9 +154,29 @@ function forbidPlaintextSecrets(relativePath, text) {
 }
 
 const requirementRows = parseCsv(readText(matrixPath)).filter((row) => !String(row["需求编号"] ?? "").trim().startsWith("#"));
-const ledger = readJson(ledgerPath);
 const status = readJson(statusPath);
-const ledgerRows = Array.isArray(ledger.rows) ? ledger.rows : [];
+const kitBySubmissionId = new Map((readJson(kitPath).submissions ?? []).map((row) => [row.submission_id, row]));
+const templateBySubmissionId = new Map((readJson(templateIndexPath).templates ?? []).map((row) => [row.submission_id, row]));
+const ledgerRows = (status.submissions ?? []).map((row) => {
+  const kitRow = kitBySubmissionId.get(row.submission_id) ?? {};
+  return {
+    owner_group: row.owner_group,
+    priority: row.priority,
+    category: row.category,
+    item_id: row.item_id,
+    submission_id: row.submission_id,
+    current_status: row.status,
+    blocking_scope: kitRow.blocking_scope,
+    template_path: templateBySubmissionId.get(row.submission_id)?.template_path,
+    target_manifest_path: row.manifest_path,
+    required_evidence_summary: kitRow.required_evidence_summary ?? [],
+    accepted_evidence_types: kitRow.accepted_evidence_types ?? [],
+    operator_next_step: row.status === "invalid_submission"
+      ? "先修复已提交 manifest 的格式、链接、脱敏或 credential_ref 问题，再复跑状态看板。"
+      : "复制模板为目标 manifest，替换模板占位，填写外部证据链接、复核人、测试时间和 cred:// 引用后提交。",
+    verification_commands: kitRow.verification_commands_after_backfill ?? [],
+  };
+});
 const partialRequirements = requirementRows.filter((row) => row["当前实现状态"] !== "已完整实现");
 const ledgerByItemId = new Map();
 for (const row of ledgerRows) {
@@ -205,22 +226,7 @@ const traceRows = partialRequirements.map((requirement) => {
             : "all_mapped_evidence_valid",
     target_manifest_paths: [...new Set(evidenceRows.map((row) => row.target_manifest_path).filter(Boolean))],
     verification_commands: [...new Set(evidenceRows.flatMap((row) => row.verification_commands ?? []))],
-    evidence_rows: evidenceRows.map((row) => ({
-      ledger_id: row.ledger_id,
-      batch_id: row.batch_id,
-      owner_group: row.owner_group,
-      priority: row.priority,
-      category: row.category,
-      item_id: row.item_id,
-      submission_id: row.submission_id,
-      current_status: row.current_status,
-      blocking_scope: row.blocking_scope,
-      template_path: row.template_path,
-      target_manifest_path: row.target_manifest_path,
-      required_evidence_summary: row.required_evidence_summary ?? [],
-      accepted_evidence_types: row.accepted_evidence_types ?? [],
-      operator_next_step: row.operator_next_step,
-    })),
+    evidence_rows: evidenceRows.map(({ verification_commands, ...row }) => row),
   };
 });
 
@@ -231,7 +237,7 @@ for (const requirement of partialRequirements) {
 for (const [requirementId, mapping] of Object.entries(evidenceMappings)) {
   if (!requirementRows.some((row) => row["需求编号"] === requirementId)) failures.push(`${requirementId} mapping does not exist in ${matrixPath}`);
   for (const itemId of mapping.evidence_item_ids.filter((id) => !disabledEvidenceItemIds.has(id) && !disabledSecurityFindingIds.has(id))) {
-    if (!ledgerByItemId.has(itemId)) failures.push(`${requirementId} maps to ${itemId}, but ${itemId} is missing from ${ledgerPath}`);
+    if (!ledgerByItemId.has(itemId)) failures.push(`${requirementId} maps to ${itemId}, but ${itemId} is missing from ${statusPath}`);
   }
 }
 for (const row of traceRows) {
@@ -260,7 +266,7 @@ const output = {
     : counts.production_blocking_requirements > 0
       ? "traceable_but_awaiting_real_external_evidence"
       : "all_mapped_external_evidence_valid",
-  generated_from: [matrixPath, ledgerPath, statusPath],
+  generated_from: [matrixPath, kitPath, templateIndexPath, statusPath],
   policy: {
     no_fake_external_evidence_closure: true,
     mock_or_sandbox_is_not_production_evidence: true,
@@ -317,7 +323,6 @@ const md = normalize(`# 外部证据需求追踪报告 V0.1
 
 - EXTERNAL_EVIDENCE_REQUIREMENT_TRACEABILITY_READY
 - GENERATED_FROM_REQUIREMENTS_CODE_MATRIX
-- GENERATED_FROM_PRODUCTION_EVIDENCE_LEDGER
 - GENERATED_FROM_PRODUCTION_EVIDENCE_STATUS
 - PARTIAL_REQUIREMENTS_HAVE_OWNER_MANIFESTS
 - NO_FAKE_EXTERNAL_EVIDENCE_CLOSURE
@@ -325,7 +330,7 @@ const md = normalize(`# 外部证据需求追踪报告 V0.1
 
 ## 2. 定位
 
-本文由 \`tools/generate-external-evidence-requirement-traceability.mjs\` 从 \`${matrixPath}\`、\`${ledgerPath}\` 和 \`${statusPath}\` 自动生成，用于解决 8 条“部分实现”需求的验收追踪问题：代码和 mock/沙箱可支持联调与业务验收，但真实支付/POS/人脸/视频/机器人/设备/对象存储/开放平台凭证等生产证据未回填前，不得宣称生产闭环完成。
+本文由 \`tools/generate-external-evidence-requirement-traceability.mjs\` 从 \`${matrixPath}\`、\`${kitPath}\`、\`${templateIndexPath}\` 和 \`${statusPath}\` 自动生成，用于解决 8 条“部分实现”需求的验收追踪问题：代码和 mock/沙箱可支持联调与业务验收，但真实支付/POS/人脸/视频/机器人/设备/对象存储/开放平台凭证等生产证据未回填前，不得宣称生产闭环完成。
 
 本文只证明“每条 partial 需求已经挂到责任组、证据 item_id、模板和目标 manifest 路径”，不关闭任何 blocker，不接收原始证据入库，也不允许把 mock 截图当生产证据。
 
@@ -355,7 +360,7 @@ ${mdTable(summaryRows, [
   { key: "awaiting_evidence_rows", label: "待提交行" },
   { key: "target_manifest_paths", label: "目标 manifest" },
 ])}
-## 5. 执行台账明细
+## 5. 证据项明细
 
 ${mdTable(detailRows, [
   { key: "requirement_id", label: "需求" },
@@ -371,7 +376,7 @@ ${mdTable(detailRows, [
 ## 6. 验收口径
 
 1. 进入联调/业务验收：允许使用 mock、adapter、沙箱和本地证据链验证业务路径。
-2. 进入生产上线声明：必须由责任组按目标 manifest 回填真实外部证据，并通过生产证据提交目录护栏、状态看板、回填优先级、执行台账、交付总闸口和安全扫描。
+2. 进入生产上线声明：必须由责任组按目标 manifest 回填真实外部证据，并通过生产证据提交目录护栏、状态看板、交付总闸口和安全扫描。
 3. 对支付、人脸、视频、机器人、设备和开放平台凭证，任何明文密钥、token、密码、私钥正文都不得写入仓库；只能写 \`cred://...\` 引用。
 4. 若供应商 SDK/API 尚未确定，需求保持 partial，不得在需求矩阵或最终验收审计中改写为生产完成。
 
