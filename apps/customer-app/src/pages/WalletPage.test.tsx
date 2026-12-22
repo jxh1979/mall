@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -250,6 +250,23 @@ describe("WalletPage", () => {
     render(<WalletPage service={service} projectOpen={(projectId) => projectId !== "prj_3"} />);
     await waitFor(() => expect(screen.queryByTestId("wallet-open-general-prj_2")).not.toBeNull());
     expect(screen.queryByTestId("wallet-open-general-prj_3")).toBeNull();
+  });
+
+  // 第十八批 EC 段第 637 条 637-R4（看-25 落实句「办退卡须客人短信验证码或动态码确认。」；BSM:585 出示的码自动更新、截图无效）。
+  it("出示退卡码：点开才取码、只画二维码不显示码文字，收起即不再显示；已销户的卡没有按钮", async () => {
+    const refundCode = vi.fn().mockResolvedValue({ accountId: "svacc_m1", code: "svrf_secret", expiresAt: "2026-11-06T02:00:25Z", refreshIntervalSeconds: 25 });
+    render(<WalletPage service={makeService({ getStoredValueRefundCode: refundCode,
+      getStoredValueAccounts: vi.fn().mockResolvedValue([{ ...projectCard, status: "closed" }, merchantCard]) })} />);
+    await waitFor(() => expect(screen.queryByTestId("wallet-refund-code-svacc_m1")).not.toBeNull());
+    expect(screen.queryByTestId("wallet-refund-code-svacc_prj")).toBeNull();
+    expect(refundCode).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("wallet-refund-code-svacc_m1"));
+    await waitFor(() => expect(refundCode).toHaveBeenCalledWith("svacc_m1"));
+    await waitFor(() => expect(screen.queryByTestId("qr-countdown")?.textContent ?? "").toContain("25 秒后失效"));
+    expect(screen.queryByText("办理退卡时出示给工作人员，截图无效")).not.toBeNull();
+    expect(document.body.textContent).not.toContain("svrf_secret");
+    fireEvent.click(screen.getByTestId("wallet-refund-code-svacc_m1"));
+    await waitFor(() => expect(screen.queryByTestId("dynamic-code")).toBeNull());
   });
 
   it("shows empty state when the customer has no stored-value cards", async () => {

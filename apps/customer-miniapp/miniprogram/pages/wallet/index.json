@@ -1,4 +1,4 @@
 {
   "navigationBarTitleText": "储值与会员",
-  "usingComponents": {}
+  "usingComponents": { "dynamic-code": "../../components/dynamic-code/index" }
 }

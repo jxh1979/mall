@@ -1,4 +1,4 @@
-# 会员忠诚度 · 储值开发设计 V0.09（付费会员已废止）
+# 会员忠诚度 · 储值开发设计 V0.10（付费会员已废止）
 
 > 生成日期：2026-06-24。性质：**据当前实现回填（source-driven）**——`LoyaltyService` 与 `StoredValueService` 已有部分后端能力，但与现行 HTML 仍有明确差距；`MembershipService` 已不存在，付费会员表已由 V290 删除。本文只记录当前代码事实和待改造差距，业务口径以三份 HTML 和现行会员、积分、储值 PRD 为准。
 
@@ -100,10 +100,13 @@ ENUM「等级与成长值」条现文：「成长值与可用积分是两套独�
 落 `customer_stored_value_accounts` / `customer_stored_value_transactions`（V090）。`StoredValueService`：
 - `topup`：返回 finance 支付意图（`PaymentIntentRecord`）；**`settleTopup` 支付成功后才入账**（不凭空加余额，速查表"充值必须支付成功才入账"）。
 - `consume`：消费扣余额（幂等）。
-- `refund`：退卡/退款。
-- `freeze`/`unfreeze`：账户冻结/解冻（速查表"账户可冻结/解冻"）。
+- `refund`/`counterRefund`：退卡/退款，由 `StoredValueRefundConfirmService` 核过客人验证码后生效（见本节末条）。
+- 冻结/解冻（速查表"账户可冻结/解冻"）在 `StoredValueFreezeService`，见 §8。
 - 客人端端点 `customer/stored-value/{topup,settle,consume,account}`（MemberWalletController）。
-- 开卡（第十八批 CT 段第 424 条，2026-11-24；第十八批裁决 105，2026-12-08）：建卡仍只走 `loadOrCreateAccountForUpdate`（入账时建卡，卡范围＝客人＋项目＋商户唯一）：线上充值 `StoredValueService.topup` 只建支付意向、不建卡，支付成功由 `settleTopupInternal` 入账时开卡（`settleTopup`、`settleTopupFromGateway` 不再要求卡已存在；A1）；`topup` 第一行对带商户的充值 409 `STORED_VALUE_MERCHANT_COUNTER_ONLY`，客人端不给商户级卡充值（A2）。客人端「我的余额」对名下还没有通用卡的综合体按综合体发起充值、付成功即开通用卡（424-R1、424-R2）。柜台开卡充值（424-R3）：`StoredValueCounterTopupService`（`LoyaltyController` 的 `counterTopupStoredValue`、`getStoredValueCounterTopupRules`、`listStoredValueCounterTopupProjects`）按账号分支——商户账号只办本账号所属商户的卡（项目为空），先过发卡闸 `MerchantCardIssuanceEligibility.requireIssuable`（酒吧商户 409 `MERCHANT_CARD_BAR_NOT_ISSUABLE`，先于持股判断，判-7）；不挂商户的账号办所选综合体的通用卡（A3，`generalCardProject` 校验可触及且已启用），另写该笔充值批次并经 `finance.StoredValueCounterTopupLedgerEntries.recordGeneralCardTopup` 记该综合体预收（内部核算 `stored_value_topup`），重开已销户通用卡时清零旧批次剩余本金。两路都现金或 POS 收款，不建财务支付意向、即时入账并拆本金与赠送金；定位闸 `SensitiveLocationGuard.checkAny` 在幂等之前，商户卡列本商户主项目与已批准经营项目、通用卡列所选综合体（D2）；读规则另回发卡状态（`StoredValueCounterTopupRulesView`，D7）。收款方式、POS 流水号与收款人记在 V854 `stored_value_counter_topups`，V855 起该表 `merchant_id` 可空、加 `project_id`、`prepaid_item_id`（`JdbcStoredValueCounterTopupRepository`）；`JdbcCustomerRepository.listStoredValueTransactionViews` 与 `StoredValueLedgerService` 的充值支付通路取批次通路、支付意向渠道、柜台收款方式中第一个非空的，台账另给收款人「姓名（账号）」与 POS 流水号（D3）；已销户的卡再办即同一行改回 active 后入账。柜台充值撤销（A4）：`StoredValueCounterTopupReversalService`（`listMine`、`request`、`withdraw`、`decided`），V855 `stored_value_counter_topup_reversal_requests` 状态 `pending_approval` →（批准）`approved`／（驳回）`rejected`／（申请人撤回）`withdrawn`，同一笔只许一个待审批、一个已批准；申请进主管复核策略 `stored_value_counter_topup_reversal`（直接上级一级、按涉钱），最高权限本人申请即撤销；申请时与执行时卡内本金、赠送金须仍足额，否则 409 `STORED_VALUE_COUNTER_TOPUP_USED`；批准即记 `adjust` 冲正流水扣回本金与赠送金，通用卡另 `takeBackFromBatches` 扣回批次本金并经 `StoredValueCounterTopupLedgerEntries.reverseGeneralCardTopup` 对预收行记红冲行（溯源原行、金额取反）。
+- 开卡（第十八批 CT 段第 424 条，2026-11-24；第十八批裁决 105，2026-12-08）：建卡仍只走 `loadOrCreateAccountForUpdate`（入账时建卡，卡范围＝客人＋项目＋商户唯一）：线上充值 `StoredValueService.topup` 只建支付意向、不建卡，支付成功由 `settleTopupInternal` 入账时开卡（`settleTopup`、`settleTopupFromGateway` 不再要求卡已存在；A1）；`topup` 第一行对带商户的充值 409 `STORED_VALUE_MERCHANT_COUNTER_ONLY`，客人端不给商户级卡充值（A2）。客人端「我的余额」对名下还没有通用卡的综合体按综合体发起充值、付成功即开通用卡（424-R1、424-R2）。柜台开卡充值（424-R3）：`StoredValueCounterTopupService`（`LoyaltyController` 的 `counterTopupStoredValue`、`getStoredValueCounterTopupRules`、`listStoredValueCounterTopupProjects`）按账号分支——商户账号只办本账号所属商户的卡（项目为空），先过发卡闸 `MerchantCardIssuanceEligibility.requireIssuable`（酒吧商户 409 `MERCHANT_CARD_BAR_NOT_ISSUABLE`，先于持股判断，判-7）；不挂商户的账号办所选综合体的通用卡（A3，`generalCardProject` 校验可触及且已启用），另写该笔充值批次并经 `finance.StoredValueCounterTopupLedgerEntries.recordGeneralCardTopup` 记该综合体预收（内部核算 `stored_value_topup`），重开已销户通用卡时清零旧批次剩余本金。两路都现金或 POS 收款，不建财务支付意向、即时入账并拆本金与赠送金；定位闸 `SensitiveLocationGuard.checkAny` 在幂等之前，商户卡列本商户主项目与已批准经营项目、通用卡列所选综合体（D2）；读规则另回发卡状态（`StoredValueCounterTopupRulesView`，D7）。收款方式、POS 流水号与收款人记在 V854 `stored_value_counter_topups`，V855 起该表 `merchant_id` 可空、加 `project_id`、`prepaid_item_id`（`JdbcStoredValueCounterTopupRepository`）；`JdbcCustomerRepository.listStoredValueTransactionViews` 与 `StoredValueLedgerService` 的充值支付通路取批次通路、支付意向渠道、柜台收款方式中第一个非空的，台账另给收款人「姓名（账号）」与 POS 流水号（D3）；已销户的卡再办即同一行改回 active 后入账。柜台充值撤销（A4）：`StoredValueCounterTopupReversalService`（`listMine`、`request`、`withdraw`、`decided`），V855 `stored_value_counter_topup_reversal_requests` 状态 `pending_approval` →（批准）`approved`／（驳回）`rejected`／（申请人撤回）`withdrawn`，同一笔只许一个待审批、一个已批准；申请进主管复核策略 `stored_value_counter_topup_reversal`（直接上级一级、按涉钱），最高权限本人申请即撤销；申请时与执行时卡内本金、赠送金须仍足额，且该卡没有账户关闭登记的待退事项（第十八批 EC 段第 467 条，按登记额一次付清，再撤会多付），否则 409 `STORED_VALUE_COUNTER_TOPUP_USED`；批准即记 `adjust` 冲正流水扣回本金与赠送金，两类卡都 `takeBackFromBatches` 扣回批次本金（商户卡自第十八批 EC 段第 467 条起），通用卡另经 `StoredValueCounterTopupLedgerEntries.reverseGeneralCardTopup` 对预收行记红冲行（溯源原行、金额取反）。
+- 商户卡退款规则逐笔固化（第十八批 EC 段第 467 条，2026-12-22，V964）：`stored_value_merchant_refund_rules` 加规则版本，`JdbcCustomerRepository.saveStoredValueMerchantRefundRule` 只在能否退或比例变了时进一版；`saveStoredValueTopupBatch` 写批次时同一条语句抄下当时的规则版本、能否退与比例，没设过规则的版本记 0、可退、100%；`settleTopupInternal` 与 `StoredValueCounterTopupService.credit` 对商户卡也写批次，消费分摊、回冲恢复与充值撤销对两类卡都增减批次。`StoredValueRefundRules.quote` 按批次算可退本金与实退额（公示中的退出公告取最新一份、更有利才用，只舍入一次到分），`consume` 按可退剩余比例扣批次；柜台退卡、账户关闭登记待退与 `StoredValueRefundLookupService` 查卡共用同一个 `quote`。
+- 退卡确认（第十八批 EC 段第 637 条，2026-12-22，V964）：控制器两个退卡入口改经 `StoredValueRefundConfirmService.refund`、`counterRefund`，同一事务里先调 `StoredValueService` 原退卡、再核验证码，码不对整笔回滚；同编号重提返回第一次的流水、不再核码。`issueDynamicCode` 发动态退卡码（表 `stored_value_refund_codes` 每次取码一行，一张卡同时只有一枚有效，旧码留作已作废，只存摘要与到期时刻，时长取全场统一刷新间隔），`requestSmsCode` 把短信码发到客人档案手机号（范围核验在幂等之前）。核验留痕 `stored_value.refund_confirmed` 只记方式。
+- 柜台退卡位置（第十八批 EC 段第 607 条，2026-12-22）：`StoredValueService.counterRefund` 在幂等之前调 `SensitiveLocationGuard.checkAny`，所列为当前账号所属商户的主综合体与已批准经营综合体；通用卡退卡不查位置。
 - 账户仍只有单一 `balance_cent`，没有本金/赠送金双科目；充值流水没有每笔支付成功时的支付通路费率与规则版本快照。
 - 商户级卡仍允许 `fundOwnership=platform_collect`，消费时形成平台应付商户；这与 HTML“平台不代收、不介入商户级卡资金归属”冲突，必须作为实现差距移除，不能提升为业务规则。
 
@@ -115,7 +118,9 @@ ENUM「等级与成长值」条现文：「成长值与可用积分是两套独�
 
 ## 8. 账户冻结 / 解冻
 
-积分账户 `LoyaltyService.freeze/unfreeze`、储值账户 `StoredValueService.freeze/unfreeze`，均留痕（风控/异常时挂起）。
+积分账户 `LoyaltyService.freeze/unfreeze`、储值账户 `StoredValueFreezeService.freeze/unfreeze`，均留痕（风控/异常时挂起）。
+
+储值账户（第十八批 EC 段第 464、638 条，2026-12-22，V963）：范围核验在幂等之前，重提也要过；商户卡当场生效。综合体通用卡建 `stored_value_freeze_requests` 申请与主管复核单（策略 `stored_value_freeze_change`、动作 `customer.stored_value.freeze_change`、对象 `stored_value_freeze_request`，直接上级一级、不按涉钱），`decided` 收到批准后按当时的卡状态执行，执行不了的整笔回滚、申请仍待审批，另留 `stored_value.freeze_change_failed`；状态 `pending_approval` →（批准）`approved`／（驳回）`rejected`／（提交人撤回 `withdraw`）`withdrawn`，一张卡同时只许一条待审批；最高权限本人提交直接记 `approved` 并执行、不建复核单。`latestRequest` 给查卡显示最近一条申请。
 
 ## 9. 数据表清单（实证）
 
@@ -128,6 +133,8 @@ ENUM「等级与成长值」条现文：「成长值与可用积分是两套独�
 | `customer_check_ins`（+ tiers） | V089 | 连续签到 + 阶梯 |
 | `customer_birthday_rules` / `customers.birth_date` | V089 | 生日加倍 |
 | `customer_stored_value_accounts` / `_transactions` | V090 | 储值预付卡 |
+| `stored_value_freeze_requests` | V963 | 综合体通用卡冻结、解冻申请（待审批、已批准、已驳回、已撤回） |
+| `stored_value_refund_codes` | V964 | 客人动态退卡码（每次取码一行，一张卡同时只有一枚有效，旧码留作已作废，只存摘要与到期时刻） |
 | `customer_membership_plans` / `customer_memberships` | V090 / V290 | 历史付费会员表；V290 已删除，非现行表 |
 | `customer_points_redemptions` | V025/V060 | 积分兑换发放 |
 
@@ -168,7 +175,7 @@ ENUM「等级与成长值」条现文：「成长值与可用积分是两套独�
 实现缺口（相对 MAIN，不在本文假装已落地）：
 - 活动来源引用（赠送比例的版本化与审批已于第十八批第 11 条 V558 落地）；
 - 消费退款回冲到卡的路径（先回冲赠送金、后回冲本金）：当前无任何路径把消费退回卡余额，仅流水留存两段扣减额；
-- 每笔充值支付成功时须固化收款主体、发行主体、实际支付通路费率和退款规则版本；合同换期不得改写已充值余额的费率；
+- 每笔充值支付成功时须固化收款主体、发行主体、实际支付通路费率和退款规则版本；合同换期不得改写已充值余额的费率（退款规则版本已由第十八批 EC 段第 467 条落地，见 §6）；
 - 下游 `platform_collect` 分支（只对已定格旧卡）未删；平台代收入口已于第十八批第 11 条关闭，资金归属只能由发卡商户承担；
 - 补齐客人端本金/赠送金和卡类型分列、充值/扣款/退款明细、不可关闭的储值金额短信与公共大屏隐私边界（运营端三维储值台账已由第十八批 BD 段第 364 条落地：`StoredValueLedgerService`、`queryStoredValueLedger`、后台「储值台账」页 ADM-CUS-007）；
 - 禁止账户间迁移 API/后台入口。

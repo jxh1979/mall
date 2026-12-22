@@ -1,15 +1,19 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.common.idempotency.IdempotencyService;
+import com.complex.platform.customer.dto.StoredValueFreezeRequest;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.FinanceService;
 import com.complex.platform.finance.PaymentIntentRecord;
 import com.complex.platform.finance.dto.PaymentIntentRequest;
+import com.complex.platform.support.InMemoryIdempotencyRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -91,18 +95,19 @@ class MemberWalletServiceTests {
         FakeFinance finance = new FakeFinance();
         StoredValueService service = new StoredValueService(repo, finance, audit(), gatewayRouter(true), null, null,
                 Clock.fixed(T0, ZoneOffset.UTC));
-        PaymentIntentRecord intent = service.topup("c1", null, null, 5_000L, "wechat", "topup-3");
-        finance.markPaymentIntentSucceeded(intent.id());
-        service.settleTopup("c1", null, null, intent.id());
+        service.configureMerchantCard("m1", true, "merchant_prepaid");
+        settleMerchantCard(service, finance, repo, "m1", 5_000L, "topup-3");
+        // 第十八批 EC 段第 638 条：通用卡冻结要批准（StoredValueFreezeApprovalJdbcIntegrationTests），这里用当场生效的商户卡。
+        StoredValueFreezeService freezes = freezes(repo, service, null);
 
-        service.freeze("c1", null, null, "risk");
-        assertThat(repo.storedValue.get("c1|null|null").status()).isEqualTo("frozen");
-        assertThatThrownBy(() -> service.consumeInternal("c1", null, null, 1_000L, "buy", "c-frozen"))
+        freezes.freeze("c1", new StoredValueFreezeRequest(null, "m1", "risk", "fz-1"));
+        assertThat(repo.storedValue.get("c1|null|m1").status()).isEqualTo("frozen");
+        assertThatThrownBy(() -> service.consumeInternal("c1", null, "m1", 1_000L, "buy", "c-frozen"))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("STORED_VALUE_ACCOUNT_FROZEN"));
 
-        service.unfreeze("c1", null, null, "cleared");
-        assertThat(repo.storedValue.get("c1|null|null").status()).isEqualTo("active");
-        CustomerStoredValueTransactionRecord txn = service.consumeInternal("c1", null, null, 1_000L, "buy", "c-ok");
+        freezes.unfreeze("c1", new StoredValueFreezeRequest(null, "m1", "cleared", "fz-2"));
+        assertThat(repo.storedValue.get("c1|null|m1").status()).isEqualTo("active");
+        CustomerStoredValueTransactionRecord txn = service.consumeInternal("c1", null, "m1", 1_000L, "buy", "c-ok");
         assertThat(txn.balanceAfterCent()).isEqualTo(4_000L);
         // V231：消费非充值支付，paid_at 必须为 null（仅 topup 记支付时刻）。
         assertThat(txn.paidAt()).isNull();
@@ -221,6 +226,7 @@ class MemberWalletServiceTests {
         FakeFinance finance = new FakeFinance();
         StoredValueService service = new StoredValueService(repo, finance, audit(), gatewayRouter(true), null, null,
                 Clock.fixed(T0, ZoneOffset.UTC));
+        service.refundRules = cardAsOneTopup(repo);
         platformCollectRule(repo, "m1");
         settleMerchantCard(service, finance, repo, "m1", 5_000L, "tp-m1r");
 
@@ -264,9 +270,10 @@ class MemberWalletServiceTests {
                 Clock.fixed(T0, ZoneOffset.UTC));
 
         // 本商户卡 → 放行。
-        assertThat(m1Staff.freeze("c1", null, "m1", "risk").status()).isEqualTo("frozen");
+        StoredValueFreezeService m1Freezes = freezes(repo, m1Staff, merchantAuth);
+        assertThat(m1Freezes.freeze("c1", new StoredValueFreezeRequest(null, "m1", "risk", "fz-m1")).accountStatus()).isEqualTo("frozen");
         // 他商户卡 → 拒。
-        assertThatThrownBy(() -> m1Staff.freeze("c1", null, "m2", "x"))
+        assertThatThrownBy(() -> m1Freezes.freeze("c1", new StoredValueFreezeRequest(null, "m2", "x", "fz-m2")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("CROSS_MERCHANT_FORBIDDEN"));
         // 清单 P1-1:consume 也须受卡范围约束——商户 m1 员工不得扣他商户(m2)卡(越权扣款);
         // scope 校验在状态检查之前,越权即拒不泄露卡状态。
@@ -275,22 +282,21 @@ class MemberWalletServiceTests {
         // 第十八批 BD 段 367-R1（BSM:833「①综合体通用卡：综合体内各商户通用」）：内部消费扣通用卡不过商户范围闸（酒吧结账按客人指定扣通用卡）。
         assertThat(m1Staff.consumeInternal("c1", null, null, 100L, "x", "sv-c-prj").balanceAfterCent()).isEqualTo(900L);
         // 综合体通用卡 → 拒（商户员工不得操作平台级卡）。
-        assertThatThrownBy(() -> m1Staff.freeze("c1", null, null, "x"))
+        assertThatThrownBy(() -> m1Freezes.freeze("c1", new StoredValueFreezeRequest(null, null, "x", "fz-general")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("CROSS_MERCHANT_FORBIDDEN"));
         // 配置他商户退款规则 → 拒。
         assertThatThrownBy(() -> m1Staff.configureMerchantRefundRule("m2", true, 5000))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("CROSS_MERCHANT_FORBIDDEN"));
 
         // 第十八批裁决 79（BSM:833「商户级卡的发行、充值、余额与退款完全由发卡商户自行办理，不经平台」）：不挂商户的平台账号
-        // （currentMerchantIdQuietly 空）碰商户卡 CROSS_MERCHANT_FORBIDDEN，综合体通用卡照常办。
+        // （currentMerchantIdQuietly 空）碰商户卡 CROSS_MERCHANT_FORBIDDEN；综合体通用卡照常办见 StoredValueFreezeScopeJdbcIntegrationTests。
         com.complex.platform.access.AuthorizationService platformAuth =
                 org.mockito.Mockito.mock(com.complex.platform.access.AuthorizationService.class);
         org.mockito.Mockito.when(platformAuth.currentMerchantScope()).thenReturn(Optional.empty());
         StoredValueService platform = new StoredValueService(repo, new FakeFinance(), audit(),
                 gatewayRouter(true), platformAuth, null,
                 Clock.fixed(T0, ZoneOffset.UTC));
-        assertThat(platform.freeze("c1", null, null, "ok").status()).isEqualTo("frozen");
-        assertThatThrownBy(() -> platform.freeze("c1", null, "m2", "x"))
+        assertThatThrownBy(() -> freezes(repo, platform, platformAuth).freeze("c1", new StoredValueFreezeRequest(null, "m2", "x", "fz-pf")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("CROSS_MERCHANT_FORBIDDEN"));
     }
 
@@ -451,6 +457,7 @@ class MemberWalletServiceTests {
         StoredValueService service = new StoredValueService(repo, finance, audit(), gatewayRouter(true), null, null,
                 Clock.fixed(T0, ZoneOffset.UTC));
         service.configureMerchantCard("mPP", true, "merchant_prepaid");
+        service.refundRules = cardAsOneTopup(repo);
         settleMerchantCard(service, finance, repo, "mPP", 5_000L, "tp-refuse");
         assertThatThrownBy(() -> service.refund("c1", null, "mPP", 1_000L, "r", false, "rf-prepaid"))
                 .isInstanceOfSatisfying(ApiException.class,
@@ -470,6 +477,23 @@ class MemberWalletServiceTests {
     // helpers
     // ============================================================
 
+    /** 退款规则替身：整张商户卡当一笔充值、规则取内存仓现值；逐笔固化由 StoredValueRefundRuleVersion 两个真库类验。 */
+    private static StoredValueRefundRules cardAsOneTopup(InMemoryRepo repo) {
+        return new StoredValueRefundRules(null) {
+            @Override
+            Quote quote(String accountId, String merchantId) {
+                StoredValueMerchantRefundRuleRecord rule = repo.findStoredValueMerchantRefundRule(merchantId).orElseThrow();
+                long principal = repo.storedValue.values().stream().filter(card -> card.id().equals(accountId)).findFirst().orElseThrow()
+                        .principalCent();
+                return new Quote(List.of(new RefundBatch("批次", T0, principal, rule.refundAllowed(), rule.refundRatioBps())));
+            }
+
+            @Override
+            void consume(Quote quote, long principalCent) {
+            }
+        };
+    }
+
     /**
      * 第十八批裁决 105（A1、A2）：客人端不再给商户卡发起充值，发起也不再建卡。商户卡入账前提（已绑定卡范围、已付成功的支付意向）直接落在替身
      * finance 与内存仓上，入账照走 settleTopup——首次入账即开卡、开卡时定格资金模式。
@@ -480,6 +504,13 @@ class MemberWalletServiceTests {
         repo.bindStoredValueTopupIntent(intent.id(), "c1", null, merchantId, T0);
         finance.markPaymentIntentSucceeded(intent.id());
         service.settleTopup("c1", null, merchantId, intent.id());
+    }
+
+    /** 冻结、解冻服务：商户卡当场生效，不碰申请表与审批，这几项给空。 */
+    private StoredValueFreezeService freezes(InMemoryRepo repo, StoredValueService service,
+                                             com.complex.platform.access.AuthorizationService auth) {
+        return new StoredValueFreezeService(null, repo, service, auth,
+                new IdempotencyService(new InMemoryIdempotencyRepository(), new ObjectMapper()), null, null, audit());
     }
 
     /** 已定格为平台代收的商户卡规则（第十八批第 11 条关闭入口后只剩此前定格的旧卡），直写规则行以覆盖下游分支。 */

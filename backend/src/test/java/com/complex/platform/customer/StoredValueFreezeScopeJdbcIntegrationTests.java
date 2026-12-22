@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -35,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 第十八批 BC 段第 365 条 365-R1（BSM:833「账户可冻结/解冻。」「商户的员工只能管理本商户发行的储值卡。」；ENUM:86「综合体通用卡：……余额管理与退款均由
  * 长沙项目公司负责」）：储值账户冻结、解冻按退卡范围口径（{@link StoredValueRefundLookupService#requireRefundScope}），退卡查卡持退卡码或冻结码任一即可。
+ * 第十八批 EC 段第 638 条起，普通员工提交通用卡冻结、解冻为待直接上级审批，最高权限与商户卡当场生效。
  * 真库、真实入口、真实授权链、蛇形键。修复前：不挂商户的项目侧账号与最高权限冻结通用卡 403 MERCHANT_SCOPE_REQUIRED；只持冻结码的账号查卡 403 PERMISSION_DENIED。
  */
 @SpringBootTest(properties = {
@@ -91,15 +92,18 @@ class StoredValueFreezeScopeJdbcIntegrationTests {
         SecurityContextHolder.clearContext();
     }
 
-    /** ① 不挂商户的项目 A 账号冻结、解冻 A 的通用卡 200；② 冻结 B 的通用卡 403 CROSS_PROJECT_FORBIDDEN，卡仍有效。 */
+    /** ① 不挂商户的项目 A 账号提交冻结、解冻 A 的通用卡 200（待审批）；② 冻结 B 的通用卡 403 CROSS_PROJECT_FORBIDDEN，卡仍有效。 */
     @Test
     void projectSideStaffFreezesOwnProjectsGeneralCardOnly() throws Exception {
         RequestPostProcessor staffA = staffs.staff("r365usr_pa_" + s, "staff", projectA, null, FREEZE);
 
-        post(staffA, "freeze", projectA, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("frozen"));
-        assertThat(cardStatus(generalA)).isEqualTo("frozen");
-        post(staffA, "unfreeze", projectA, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("active"));
-        assertThat(cardStatus(generalA)).isEqualTo("active");
+        staffs.staff("r365usr_boss_" + s, "staff", projectA, null, "governance.supervisor_review.approve");
+        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", "r365usr_pa_" + s, "r365usr_boss_" + s);
+
+        post(staffA, "freeze", projectA, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.request_status").value("pending_approval"));
+        jdbc.update("UPDATE stored_value_freeze_requests SET status = 'rejected' WHERE account_id = ?", generalA);
+        jdbc.update("UPDATE customer_stored_value_accounts SET status = 'frozen' WHERE id = ?", generalA);
+        post(staffA, "unfreeze", projectA, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.request_status").value("pending_approval"));
 
         post(staffA, "freeze", projectB, null).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail_code").value("CROSS_PROJECT_FORBIDDEN"));
@@ -112,11 +116,11 @@ class StoredValueFreezeScopeJdbcIntegrationTests {
      */
     @Test
     void merchantStaffFreezesOwnCardsAndMasterFreezesOnlyGeneralCards() throws Exception {
-        post(master(), "freeze", projectB, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("frozen"));
+        post(master(), "freeze", projectB, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.account_status").value("frozen"));
         assertThat(cardStatus(generalB)).isEqualTo("frozen");
 
         RequestPostProcessor staff1 = staffs.staff("r365usr_m1_" + s, "staff", projectA, merchant1, FREEZE);
-        post(staff1, "freeze", projectA, merchant1).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("frozen"));
+        post(staff1, "freeze", projectA, merchant1).andExpect(status().isOk()).andExpect(jsonPath("$.data.account_status").value("frozen"));
         post(staff1, "freeze", projectA, merchant2).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail_code").value("CROSS_MERCHANT_FORBIDDEN"));
         assertThat(cardStatus(card2)).isEqualTo("active");
@@ -148,7 +152,7 @@ class StoredValueFreezeScopeJdbcIntegrationTests {
 
     private ResultActions post(RequestPostProcessor who, String action, String projectId, String merchantId) throws Exception {
         String body = "{\"project_id\":\"" + projectId + "\"" + (merchantId == null ? "" : ",\"merchant_id\":\"" + merchantId + "\"")
-                + ",\"reason\":\"客人报失\"}";
+                + ",\"reason\":\"客人报失\",\"idempotency_key\":\"r365-" + UUID.randomUUID() + "\"}";
         return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .post("/api/v1/loyalty/stored-value/" + customer + "/" + action).with(who)
                 .contentType(MediaType.APPLICATION_JSON).content(body));

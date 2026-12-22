@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
@@ -52,6 +52,7 @@ public class MemberWalletController {
     // 在同一综合体判（PGM 第 736 行按模块开关）。StoredValueService、VoucherService 等共用方法不动。
     private final CustomerProjectSwitch projectSwitch;
     private final AuditEventService audit;
+    private final StoredValueRefundConfirmService refundConfirmService;
 
     // 第十八批 N 段第 124 条 124-R5（PGM L966「已拍板：所有有过程的业务动作都必须留痕……」、L738「访问被拒绝也要留痕……」）：写口任一步失败
     // 经 AuditedOperationExecutor.recordingFailure 落 OpenAPI 声明的 x-audit-event-failure 再原样抛出；服务层原本不写成功事件的，
@@ -63,7 +64,8 @@ public class MemberWalletController {
                                   VoucherTransferService voucherTransferService,
                                   AuditedOperationExecutor operations,
                                   CustomerProjectSwitch projectSwitch,
-                                  AuditEventService audit) {
+                                  AuditEventService audit,
+                                  StoredValueRefundConfirmService refundConfirmService) {
         this.customerService = customerService;
         this.storedValueService = storedValueService;
         this.loyaltyService = loyaltyService;
@@ -73,6 +75,7 @@ public class MemberWalletController {
         this.operations = operations;
         this.projectSwitch = projectSwitch;
         this.audit = audit;
+        this.refundConfirmService = refundConfirmService;
     }
 
     // ---- 储值 ----
@@ -165,6 +168,20 @@ public class MemberWalletController {
                     "STORED_VALUE_ACCOUNT_NOT_FOUND", "储值卡不存在");
         }
         return ApiResponse.ok(repository.listStoredValueTransactionViews(customerId, accountId, page, size));
+    }
+
+    /**
+     * 第十八批 EC 段第 637 条 637-R1（看-25 落实句「办退卡须客人短信验证码或动态码确认。」；BSM:585 出示的码按全场统一间隔自动更新）：
+     * 客人给本人名下的一张卡取动态退卡码，办退卡时出示给工作人员。
+     */
+    @GetMapping("/stored-value/accounts/{account_id}/refund-code")
+    public ApiResponse<com.complex.platform.customer.dto.StoredValueRefundCodeResponse> getStoredValueRefundCode(
+            @RequestHeader(name = "X-Customer-Token", required = false) String customerToken,
+            @RequestHeader(name = "Authorization", required = false) String authorization,
+            @PathVariable("account_id") String accountId) {
+        String customerId = customerService.resolveCustomerId(token(customerToken, authorization));
+        projectSwitch.storedValueAccount(accountId, customerId);
+        return ApiResponse.ok(refundConfirmService.issueDynamicCode(customerId, accountId));
     }
 
     /** ROOT-03-R30（ENUM 第 86 行）：充值前告知扣款顺序、赠送金性质与退卡口径；merchant_id 为空＝综合体通用卡。 */

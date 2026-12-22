@@ -52,6 +52,14 @@ describe("StoredValueRulesPage 储值规则配置(ADM-CUS-005)", () => {
     ));
   });
 
+  // 第十八批 EC 段第 467 条 467-R1（裁决 87「规则管新账，旧账逐笔改」）：改退款规则只管之后的充值。
+  it("退款规则处写明只对保存之后的充值生效", async () => {
+    const api = makeApi();
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("stored-value-refund-rule-form")).not.toBeNull());
+    await waitFor(() => expect(screen.queryByText("只对保存之后的充值生效，之前充的按充值当时的规则退。")).not.toBeNull());
+  });
+
   it("商户账号退款比例按百分比转基点后 POST", async () => {
     const post = vi.fn().mockResolvedValue({});
     const api = makeApi(post);

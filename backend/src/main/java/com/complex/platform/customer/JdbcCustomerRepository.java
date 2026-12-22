@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -1342,6 +1342,9 @@ class JdbcCustomerRepository implements CustomerRepository {
                 ON CONFLICT (merchant_id) DO UPDATE SET
                     refund_allowed = EXCLUDED.refund_allowed,
                     refund_ratio_bps = EXCLUDED.refund_ratio_bps,
+                    refund_rule_version = stored_value_merchant_refund_rules.refund_rule_version
+                        + CASE WHEN (stored_value_merchant_refund_rules.refund_allowed, stored_value_merchant_refund_rules.refund_ratio_bps)
+                                    IS DISTINCT FROM (EXCLUDED.refund_allowed, EXCLUDED.refund_ratio_bps) THEN 1 ELSE 0 END,
                     card_issuance_enabled = EXCLUDED.card_issuance_enabled,
                     fund_ownership = EXCLUDED.fund_ownership,
                     consume_order = EXCLUDED.consume_order,
@@ -1428,13 +1431,22 @@ class JdbcCustomerRepository implements CustomerRepository {
         return fee == null ? new StoredValueRouteFee(null, 0, null) : fee;
     }
 
+    // 第十八批 EC 段第 467 条 467-R2（ENUM:86「每笔充值固化当时的……退款规则版本。」）：商户卡的退款规则在同一条语句里抄入，不会抄到别的版本；
+    // 发卡商户没设过规则记版本 0、可退、10000（V176 默认）；通用卡三列为空。
     @Override
     public void saveStoredValueTopupBatch(StoredValueTopupBatchRecord batch) {
         jdbcTemplate.update("""
                 INSERT INTO stored_value_topup_batches (id, account_id, customer_id, project_id, payment_channel, fee_bps,
-                    fee_config_id, fee_config_version, principal_cent, remaining_principal_cent, paid_at)
-                VALUES (:id, :account_id, :customer_id, :project_id, :payment_channel, :fee_bps,
-                    :fee_config_id, :fee_config_version, :principal_cent, :remaining_principal_cent, :paid_at)
+                    fee_config_id, fee_config_version, principal_cent, remaining_principal_cent, paid_at,
+                    refund_rule_version, refund_allowed, refund_ratio_bps)
+                SELECT :id, a.id, :customer_id, :project_id, :payment_channel, :fee_bps,
+                       :fee_config_id, :fee_config_version, :principal_cent, :remaining_principal_cent, :paid_at,
+                       CASE WHEN a.merchant_id IS NOT NULL THEN COALESCE(r.refund_rule_version, 0) END,
+                       CASE WHEN a.merchant_id IS NOT NULL THEN COALESCE(r.refund_allowed, TRUE) END,
+                       CASE WHEN a.merchant_id IS NOT NULL THEN COALESCE(r.refund_ratio_bps, 10000) END
+                  FROM customer_stored_value_accounts a
+                  LEFT JOIN stored_value_merchant_refund_rules r ON r.merchant_id = a.merchant_id
+                 WHERE a.id = :account_id
                 """, new MapSqlParameterSource()
                 .addValue("id", batch.id())
                 .addValue("account_id", batch.accountId())

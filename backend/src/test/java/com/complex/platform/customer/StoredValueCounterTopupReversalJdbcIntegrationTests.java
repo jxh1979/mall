@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
@@ -15,6 +15,7 @@ import com.complex.platform.analytics.AnalyticsRepository;
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.support.CustomerTicketPaymentFixture;
 import com.complex.platform.support.StaffRequestFixture;
+import com.complex.platform.support.TestSecurityActors;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
@@ -65,6 +66,7 @@ class StoredValueCounterTopupReversalJdbcIntegrationTests {
     @Autowired private ObjectMapper json;
     @Autowired private CustomerRepository customers;
     @Autowired private AnalyticsRepository analytics;
+    @Autowired private CustomerService customerService;
 
     private CustomerTicketPaymentFixture f;
     private StaffRequestFixture staffs;
@@ -130,10 +132,11 @@ class StoredValueCounterTopupReversalJdbcIntegrationTests {
         assertThat(events("stored_value.counter_topup_reversed", f.accountId, id)).isEqualTo(1);
     }
 
-    /** R2 商户卡：同一流程，本店店长批准后余额回退；不碰平台台账（无预收、无冲正行），也不写批次。 */
+    /** R2 商户卡：同一流程，本店店长批准后余额回退；不碰平台台账（无预收、无冲正行）。第 467 条 467-R2：商户卡也有批次，只扣回本笔批次、另一笔不动。 */
     @Test
     void merchantCardReversalRestoresBalanceWithoutPlatformLedger() throws Exception {
         String txn = topup(shop, "r2", null, 5000, "pos", "POS-R2");
+        String other = topup(shop, "r2b", null, 3000, "cash", null);
         String account = accountOf(txn);
         String id = read(reversal(shop, txn, "r2", "收款方式录错").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("pending_approval"))
@@ -142,11 +145,12 @@ class StoredValueCounterTopupReversalJdbcIntegrationTests {
 
         approve(shopManager, review(id), "approved", "同意撤销").andExpect(status().isOk());
 
-        assertThat(card(account)).isEqualTo("0/0");
+        assertThat(card(account)).isEqualTo("3000/0");
         assertThat(column("status", id)).isEqualTo("approved");
         assertThat(column("decided_by", id)).isEqualTo(user("mgr"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_id = ?", Integer.class, txn)).isZero();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM stored_value_topup_batches WHERE account_id = ?", Integer.class, account)).isZero();
+        assertThat(jdbc.queryForMap("SELECT id, remaining_principal_cent FROM stored_value_topup_batches WHERE account_id = ?"
+                + " AND remaining_principal_cent > 0", account)).containsEntry("id", other).containsEntry("remaining_principal_cent", 3000L);
     }
 
     /**
@@ -331,6 +335,34 @@ class StoredValueCounterTopupReversalJdbcIntegrationTests {
                 "$.data[?(@.action_type == 'customer.stored_value.counter_topup_reversal')]");
         assertThat(rows).singleElement().satisfies(row ->
                 assertThat(row).containsEntry("money", true).containsEntry("factory_working_days", 1));
+    }
+
+    /**
+     * R12 第十八批 EC 段第 467 条 467-R3：账户关闭把商户卡未退本金登记成待退事项，柜台退卡按登记额一次付清，这时再撤其中一笔就会多付——关闭前提交的撤销申请
+     * 批准时 409、新申请 409，本人清单该卡各笔都不可撤，卡上本金与登记额不变。修复前撤销成功（批准 200）：断言红。
+     */
+    @Test
+    void topupsOnAClosedAccountWaitingForRefundCannotBeReversed() throws Exception {
+        String first = topup(shop, "r12a", null, 5000, "cash", null);
+        String second = topup(shop, "r12b", null, 5000, "cash", null);
+        String account = accountOf(second);
+        String id = read(reversal(shop, second, "r12b", "录重了").andExpect(status().isOk()), "$.data.id");
+        TestSecurityActors.asMasterAuthority();
+        customerService.blacklistCustomer(f.customerId, "查实将票借给他人使用");
+        TestSecurityActors.clear();
+        assertThat(card(account)).isEqualTo("10000/0");
+
+        assertThat(JsonPath.<List<Object>>read(mine(shop), "$.data.items[?(@.account_id == '" + account + "')].reversible"))
+                .containsExactly(false, false);
+        approve(shopManager, review(id), "approved", "同意").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("STORED_VALUE_COUNTER_TOPUP_USED"));
+        reversal(shop, first, "r12a", "录重了").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("STORED_VALUE_COUNTER_TOPUP_USED"));
+
+        assertThat(column("status", id)).isEqualTo("pending_approval");
+        assertThat(card(account)).isEqualTo("10000/0");
+        assertThat(jdbc.queryForMap("SELECT refund_amount_cent, status FROM finance_refunds WHERE target_id = ?", account))
+                .containsEntry("refund_amount_cent", 10000L).containsEntry("status", "requested");
     }
 
     // ---------- 夹具与请求 ----------

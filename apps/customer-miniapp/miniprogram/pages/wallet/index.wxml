@@ -1,4 +1,4 @@
-<!-- 文件版本：V0.02 -->
+<!-- 文件版本：V0.03 -->
 <view class="page">
   <view wx:if="{{!loggedIn}}" id="login-required" class="card">
     <view>查看余额需要先登录</view>
@@ -25,6 +25,11 @@
         <view>{{item.balanceText}}</view>
         <view class="hint">{{item.splitText}}</view>
         <button id="pick-{{item.id}}" size="mini" type="{{item.id === selectedId ? 'primary' : 'default'}}" data-id="{{item.id}}" bindtap="pick">{{item.id === selectedId ? '已选' : '选这张'}}</button>
+        <button wx:if="{{item.status !== 'closed'}}" id="refund-code-{{item.id}}" size="mini" data-id="{{item.id}}" bindtap="toggleRefundCode">{{refundCodeId === item.id ? '收起退卡码' : '出示退卡码'}}</button>
+        <block wx:if="{{refundCodeId === item.id}}">
+          <view class="hint">办理退卡时出示给工作人员，截图无效</view>
+          <dynamic-code id="refund-code" kind="stored_value_refund" target-id="{{item.id}}" title="动态退卡码" />
+        </block>
       </view>
       <!-- 第十八批 CT 段 424-R2：名下没有该综合体通用卡时可开通，支付成功入账才开卡。 -->
       <view wx:for="{{openables}}" wx:key="id" id="open-general-{{item.projectId}}" class="item">

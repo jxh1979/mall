@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -133,6 +133,8 @@ final class ServerModuleRoutes {
                     Map.entry("/api/v1/loyalty/stored-value/refund-cards/lookup", "governance"),
                     Map.entry("/api/v1/loyalty/stored-value/{customer_id}/refund", "governance"),
                     Map.entry("/api/v1/loyalty/stored-value/{customer_id}/counter-refund", "governance"),
+                    // 第十八批 EC 段第 637 条：给客人发退卡验证码也只在储值开卡与退卡页。
+                    Map.entry("/api/v1/loyalty/stored-value/{customer_id}/refund-code", "governance"),
                     // 第十八批 CT 段 424-R3：柜台开卡充值与充值前规则也只在储值退卡页（商户分支）。
                     Map.entry("/api/v1/loyalty/stored-value/counter-topup", "governance"),
                     Map.entry("/api/v1/loyalty/stored-value/counter-topup-rules", "governance"),
@@ -143,6 +145,8 @@ final class ServerModuleRoutes {
                     // 365-R1：冻结、解冻入口也只在储值退卡页（ADM-CUS-006）。
                     Map.entry("/api/v1/loyalty/stored-value/{customer_id}/freeze", "governance"),
                     Map.entry("/api/v1/loyalty/stored-value/{customer_id}/unfreeze", "governance"),
+                    // 第十八批 EC 段第 638 条：撤回通用卡冻结、解冻申请也只在储值开卡与退卡页。
+                    Map.entry("/api/v1/loyalty/stored-value/freeze-requests", "governance"),
                     // 第十八批 BD 段第 364 条 364-R1：储值台账页（ADM-CUS-007）独用。
                     Map.entry("/api/v1/loyalty/stored-value/ledger/query", "governance"),
                     // 323 控制席并入：退出公告策略小节只在储值规则页。

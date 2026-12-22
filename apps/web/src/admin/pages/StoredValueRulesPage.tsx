@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -145,6 +145,7 @@ export function StoredValueRulesPage({ api, user, setActionResult, setGlobalErro
             </div>
 
             <h3>退款规则（发卡商户可设可否退与退回比例，余下为商户留存）</h3>
+            <p>只对保存之后的充值生效，之前充的按充值当时的规则退。</p>
             <div className="admin-form-grid" data-testid="stored-value-refund-rule-form">
               <label>是否可退
                 <select aria-label="是否可退" value={refundAllowed ? "on" : "off"} onChange={(e) => setRefundAllowed(e.target.value === "on")}>

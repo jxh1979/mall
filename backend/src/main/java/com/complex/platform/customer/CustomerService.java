@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarRepository;
@@ -161,7 +161,7 @@ public class CustomerService implements com.complex.platform.ticketing.KioskBuye
     }
 
     /** 手机验证码登录限速（按手机号）：超阈值抛 429 RATE_LIMITED + Retry-After，防单号撞码。可配为关闭。 */
-    private void enforceOtpRateLimit(String phone) {
+    void enforceOtpRateLimit(String phone) {
         if (rateLimiter == null || rateLimitProperties == null || !rateLimitProperties.isEnabled()) {
             return;
         }

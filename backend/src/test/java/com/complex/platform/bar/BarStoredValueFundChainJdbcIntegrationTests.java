@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -284,10 +284,13 @@ class BarStoredValueFundChainJdbcIntegrationTests {
 
     private void seedAccount(String customerId, String projectId, String merchantId, long balanceCent,
                              String fundOwnership) {
+        String id = "svacc_" + UUID.randomUUID().toString().replace("-", "");
         customerRepository.saveStoredValueAccount(new CustomerStoredValueAccountRecord(
-                "svacc_" + UUID.randomUUID().toString().replace("-", ""),
-                customerId, projectId, merchantId, balanceCent, "active", Instant.now(), Instant.now(),
+                id, customerId, projectId, merchantId, balanceCent, "active", Instant.now(), Instant.now(),
                 fundOwnership));
+        if (merchantId != null) {
+            com.complex.platform.support.StoredValueBatchFixture.topup(customerRepository, id, customerId, projectId, balanceCent);
+        }
     }
 
     private long accountBalance(String customerId, String merchantId) {

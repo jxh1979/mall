@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -87,6 +87,10 @@ class StoredValueCrossProjectRefundScopeJdbcIntegrationTests {
         String userId = "usr_r376_" + s;
         accessRepository.createUser(new AccessUser(userId, userId, "staff", company, null, "active", Instant.now()));
         accessRepository.assignUserRole(userId, role);
+        // 第十八批 EC 段第 638 条：普通员工提交通用卡冻结、解冻要有直接上级，提交后待审批。
+        String boss = "usr_r376b_" + s;
+        accessRepository.createUser(new AccessUser(boss, boss, "staff", company, null, "active", Instant.now()));
+        jdbc.update("INSERT INTO org_hierarchy (user_id, superior_id) VALUES (?, ?)", userId, boss);
         AccessActor actor = new AccessActor(userId, userId, "staff", company, null, "active");
         companyStaff = request -> {
             request.addHeader("X-Terminal-Type", "web");
@@ -100,7 +104,7 @@ class StoredValueCrossProjectRefundScopeJdbcIntegrationTests {
         SecurityContextHolder.clearContext();
     }
 
-    /** ① 持勾选 B 的可跨项目角色的项目公司员工：查卡见 B 通用卡、不见 A；冻结、解冻 B 通用卡 200；退 B 通用卡全部本金 200，待退登记在 B。 */
+    /** ① 持勾选 B 的可跨项目角色的项目公司员工：查卡见 B 通用卡、不见 A；提交冻结、解冻 B 通用卡 200（待审批）；退 B 通用卡全部本金 200，待退登记在 B。 */
     @Test
     void crossProjectRoleHolderHandlesTickedProjectsGeneralCard() throws Exception {
         List<String> ids = JsonPath.read(send(BASE + "refund-cards/lookup", "{\"phone\":\"" + phone + "\"}")
@@ -108,12 +112,15 @@ class StoredValueCrossProjectRefundScopeJdbcIntegrationTests {
         assertThat(ids).contains(generalB).doesNotContain(generalA);
 
         send(BASE + customer + "/freeze", scopeBody(projectB)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("frozen"));
+                .andExpect(jsonPath("$.data.request_status").value("pending_approval"));
+        jdbc.update("UPDATE stored_value_freeze_requests SET status = 'rejected' WHERE account_id = ?", generalB);
+        jdbc.update("UPDATE customer_stored_value_accounts SET status = 'frozen' WHERE id = ?", generalB);
         send(BASE + customer + "/unfreeze", scopeBody(projectB)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("active"));
+                .andExpect(jsonPath("$.data.request_status").value("pending_approval"));
+        jdbc.update("UPDATE customer_stored_value_accounts SET status = 'active' WHERE id = ?", generalB);
 
         send(BASE + customer + "/refund", "{\"project_id\":\"" + projectB + "\",\"amount_cent\":5000,\"reason\":\"客人到店退卡\","
-                + "\"close_account\":true,\"idempotency_key\":\"r376-refund-" + s + "\"}")
+                + "\"close_account\":true,\"verification_code\":\"000000\",\"idempotency_key\":\"r376-refund-" + s + "\"}")
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.txn_type").value("refund"));
         assertThat(jdbc.queryForObject("SELECT project_id FROM finance_refunds WHERE source_type = 'stored_value_account' AND target_id = ?",
                 String.class, generalB)).isEqualTo(projectB);
@@ -138,7 +145,7 @@ class StoredValueCrossProjectRefundScopeJdbcIntegrationTests {
     }
 
     private static String scopeBody(String projectId) {
-        return "{\"project_id\":\"" + projectId + "\",\"reason\":\"客人报失\"}";
+        return "{\"project_id\":\"" + projectId + "\",\"reason\":\"客人报失\",\"idempotency_key\":\"r376-" + UUID.randomUUID() + "\"}";
     }
 
     private ResultActions send(String path, String body) throws Exception {

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -11,6 +11,7 @@ import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.customer.dto.StoredValueCounterTopupReversalRequest;
 import com.complex.platform.customer.dto.StoredValueCounterTopupReversalWithdrawRequest;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.finance.FinanceService;
 import com.complex.platform.finance.StoredValueCounterTopupLedgerEntries;
 import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
 import com.complex.platform.governance.review.SupervisorReviewEvaluateRequest;
@@ -38,7 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>只认该笔收款人本人申请；申请进主管复核（策略 one_level_up，链上只有申请人的直接上级，取法同第十八批 DA 段 AmusementProjectMerchantChangeService），
  * 申请人没有直接上级的不建单（409）；最高权限本人申请即撤销、不建复核单（第十八批裁决 71）。批准即在同一事务内撤销：卡上本金、赠送金仍足额才撤，扣回该笔
- * 本金与赠送金、记 adjust 冲正流水；通用卡另从本笔充值批次扣回本金（不足的按其余批次余量分摊）并冲回该笔预收；钱由柜台当面退还，系统只登记。驳回只结案、
+ * 本金与赠送金、记 adjust 冲正流水，并从本笔充值批次扣回本金（不足的按其余批次余量分摊）；通用卡另冲回该笔预收；钱由柜台当面退还，系统只登记。驳回只结案、
  * 可重新申请；批准前申请人可撤回（规矩 48，复核单一并撤掉）。同一笔同时只能有一个待审申请、只能撤一次（柜台充值行行锁串行，V855 部分唯一索引兜底）。
  * 撤销使客人余额减少，提交后发短信（BSM:1596「储值充值到账、储值消费扣款等金额变动」、BSM:1598「涉及客人金额发生变化的通知」不可关闭）。
  * 留痕一律以储值账户为对象（customer_stored_value），商户级卡的对不挂商户的读者不列（第十八批裁决 79，421-R4）。
@@ -65,7 +66,8 @@ public class StoredValueCounterTopupReversalService {
     private static final String MINE = """
             SELECT ct.txn_id, t.account_id, t.customer_id, CASE WHEN ct.merchant_id IS NULL THEN 'general' ELSE 'merchant' END AS card_scope,
                    ct.project_id, p.name AS project_name, ct.merchant_id, c.masked_phone, t.principal_cent, t.bonus_cent, ct.payment_method,
-                   ct.pos_transaction_no, ct.created_at, a.principal_cent >= t.principal_cent AND a.bonus_cent >= t.bonus_cent AS reversible,
+                   ct.pos_transaction_no, ct.created_at, a.principal_cent >= t.principal_cent AND a.bonus_cent >= t.bonus_cent
+                       AND c.status NOT IN ('blacklisted', 'deregistered') AS reversible,
                    r.id AS reversal_request_id, r.status AS reversal_request_status,
                    CASE WHEN r.status = 'rejected' THEN (SELECT e.metadata->>'comment' FROM audit_events e
                         WHERE e.event_name = 'governance.supervisor_review.decided' AND e.business_id = r.review_id ORDER BY e.occurred_at DESC LIMIT 1)
@@ -109,11 +111,12 @@ public class StoredValueCounterTopupReversalService {
     private final SupervisorReviewRepository reviewRepository;
     private final AuditEventService audit;
     private final StoredValueCounterTopupService counter;
+    private final FinanceService finance;
 
     public StoredValueCounterTopupReversalService(JdbcTemplate jdbc, CustomerRepository repository, StoredValueService storedValueService,
             StoredValueCounterTopupLedgerEntries ledgerEntries, AuthorizationService auth, IdempotencyService idempotency,
             SupervisorReviewService reviews, SupervisorReviewRepository reviewRepository, AuditEventService audit,
-            StoredValueCounterTopupService counter) {
+            StoredValueCounterTopupService counter, FinanceService finance) {
         this.jdbc = jdbc;
         this.repository = repository;
         this.storedValueService = storedValueService;
@@ -124,6 +127,7 @@ public class StoredValueCounterTopupReversalService {
         this.reviewRepository = reviewRepository;
         this.audit = audit;
         this.counter = counter;
+        this.finance = finance;
     }
 
     /** 当前账号作为收款人办理的柜台开卡充值，按办理时间倒序最近 50 笔；带可否撤销与该笔最新一条撤销申请。 */
@@ -234,8 +238,8 @@ public class StoredValueCounterTopupReversalService {
     }
 
     /**
-     * 撤销该笔：卡上本金、赠送金仍足额才撤（批准时再核一次），扣回该笔本金与赠送金、记冲正流水；通用卡另扣回充值批次本金并冲回该笔预收（营业日已封账
-     * 409 DAY_CLOSE_LOCKED）；商户卡不碰平台台账与批次。提交后给客人发金额变动短信。
+     * 撤销该笔：卡上本金、赠送金仍足额才撤（批准时再核一次），扣回该笔本金与赠送金、充值批次本金并记冲正流水；通用卡另冲回该笔预收（营业日已封账
+     * 409 DAY_CLOSE_LOCKED）；商户卡不碰平台台账。提交后给客人发金额变动短信。
      */
     private void execute(Topup topup, String requestId) {
         CustomerStoredValueAccountRecord account = repository.findStoredValueAccountForUpdate(topup.customerId(), topup.projectId(), topup.merchantId())
@@ -250,8 +254,8 @@ public class StoredValueCounterTopupReversalService {
         CustomerStoredValueTransactionRecord txn = repository.saveStoredValueTransaction(new CustomerStoredValueTransactionRecord(
                 "svtxn_" + UUID.randomUUID().toString().replace("-", ""), account.id(), topup.customerId(), "adjust", -(principal + bonus),
                 after.balanceCent(), null, "柜台充值撤销", requestId, now, null, -principal, -bonus, null));
+        takeBackFromBatches(account.id(), topup.txnId(), principal);
         if (topup.merchantId() == null) {
-            takeBackFromBatches(account.id(), topup.txnId(), principal);
             ledgerEntries.reverseGeneralCardTopup(topup.prepaidItemId(), requestId);
         }
         storedValueService.notifyStoredValueAfterCommit(txn, after, NOTIFICATION_EVENT, TEMPLATE, "svtopuprev:" + requestId, principal + bonus,
@@ -280,8 +284,10 @@ public class StoredValueCounterTopupReversalService {
         }
     }
 
-    private static void requireUnused(Map<String, Object> card, Topup topup) {
-        if (((Number) card.get("principal_cent")).longValue() < topup.principalCent() || ((Number) card.get("bonus_cent")).longValue() < topup.bonusCent()) {
+    private void requireUnused(Map<String, Object> card, Topup topup) {
+        // 账户关闭登记了待退事项的卡，柜台退卡按登记额一次付清，再撤其中一笔就会多付。
+        if (((Number) card.get("principal_cent")).longValue() < topup.principalCent() || ((Number) card.get("bonus_cent")).longValue() < topup.bonusCent()
+                || finance.findStoredValuePayoutRefund(StoredValueService.ACCOUNT_CLOSE_KEY_PREFIX + topup.accountId()).isPresent()) {
             throw used();
         }
     }

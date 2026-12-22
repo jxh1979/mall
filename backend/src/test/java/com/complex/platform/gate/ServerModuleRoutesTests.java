@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,6 +44,7 @@ class ServerModuleRoutesTests {
         assertThat(web("POST", "/api/v1/loyalty/stored-value/ledger/query")).isEqualTo("governance"); // 364-R1
         assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/refund")).isEqualTo("governance");
         assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/counter-refund")).isEqualTo("governance");
+        assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/refund-code")).isEqualTo("governance"); // 第十八批 EC 段 637-R1
         // 第十八批 CT 段 424-R3：柜台开卡充值与充值前规则也只在储值退卡页（商户分支）。
         assertThat(web("POST", "/api/v1/loyalty/stored-value/counter-topup")).isEqualTo("governance");
         assertThat(web("GET", "/api/v1/loyalty/stored-value/counter-topup-rules")).isEqualTo("governance");
@@ -55,6 +56,7 @@ class ServerModuleRoutesTests {
         // 18BC 收尾复核修正（365-R1 后冻结、解冻只有储值退卡页调；PGM:737「关闭后菜单不可见或不可点，接口也要拒绝业务动作。」）。
         assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/freeze")).isEqualTo("governance");
         assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/unfreeze")).isEqualTo("governance");
+        assertThat(web("POST", "/api/v1/loyalty/stored-value/freeze-requests/svfr_1/withdraw")).isEqualTo("governance"); // 第十八批 EC 段第 638 条
         assertThat(web("GET", "/api/v1/loyalty/stored-value/merchant-refund-rules/m1")).isEqualTo("governance");
     }
 

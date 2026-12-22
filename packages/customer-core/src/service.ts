@@ -1,4 +1,4 @@
-// 文件版本：V0.15
+// 文件版本：V0.16
 // 客人端业务服务层（三端共用）：封装客人用到的真实端点（客人接口 customer 前缀等），接口以 docs/openapi/openapi-p0.yaml 为准。
 // 请求经注入的 CustomerApi 发出（各端自带 transport），本文件不依赖浏览器。
 
@@ -48,6 +48,7 @@ import type {
   PointsSummary,
   RedemptionItem,
   StoredValueAccount,
+  StoredValueRefundCode,
   StoredValueTransaction,
   TerminalSwitchRow,
   TicketCredential,
@@ -389,6 +390,10 @@ export class CustomerService {
   getStoredValueTransactions(accountId: string, page = 1): Promise<StoredValueTransaction[]> {
     return this.api.get<StoredValueTransaction[]>(
       `/api/v1/customer/stored-value/accounts/${encodeURIComponent(accountId)}/transactions?page=${page}&size=20`);
+  }
+
+  getStoredValueRefundCode(accountId: string): Promise<StoredValueRefundCode> {
+    return this.api.get<StoredValueRefundCode>(`/api/v1/customer/stored-value/accounts/${encodeURIComponent(accountId)}/refund-code`);
   }
 
   // ⑧ 扫码点单（ROOT-03-R7）：扫散台固定桌台码得 tableId -> 看菜单 / 下单即付款（付款成功才成单，不重复核龄）

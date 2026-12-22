@@ -1,6 +1,6 @@
 package com.complex.platform.common.idempotency;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -88,7 +88,7 @@ class IdempotentReplayCompletedJdbcIntegrationTests {
     @Autowired
     private CustomerRepository customerRepository;
 
-    private final String suffix = UUID.randomUUID().toString().substring(0, 8);
+    private final String suffix = String.format("%010d", ThreadLocalRandom.current().nextLong(10_000_000_000L));
     private final String userId = "usr_b02_" + suffix;
     private final String merchantId = "mch_b02_" + suffix;
     // M724-F10：另一个商户的员工，用到的用例里才建
@@ -100,7 +100,7 @@ class IdempotentReplayCompletedJdbcIntegrationTests {
     @BeforeEach
     void seed() {
         Instant now = Instant.now();
-        accessRepository.createUser(new AccessUser(userId, userId, "staff", "org", merchantId, "active", now));
+        accessRepository.createUser(new AccessUser(userId, "已完成提示员工" + suffix, "staff", "org", merchantId, "active", now));
         accessRepository.createTemporaryGrant(new TemporaryGrant(UUID.randomUUID().toString(), userId,
                 List.of("ticket.dynamic_pricing.publish", "customer.voucher.redeem", "customer.stored_value.refund"),
                 now.minusSeconds(3600), now.plusSeconds(86_400), false, false, "active",
@@ -536,7 +536,7 @@ class IdempotentReplayCompletedJdbcIntegrationTests {
                 .with(request -> {
                     request.addHeader("X-Terminal-Type", "web");
                     return authentication(new UsernamePasswordAuthenticationToken(
-                            new AccessActor(user, user, "staff", project, merchant, "active"), null,
+                            new AccessActor(user, "已完成提示员工" + suffix, "staff", project, merchant, "active"), null,
                             List.of(new SimpleGrantedAuthority("ROLE_P0_STAFF")))).postProcessRequest(request);
                 })
                 .contentType(MediaType.APPLICATION_JSON)
@@ -555,7 +555,7 @@ class IdempotentReplayCompletedJdbcIntegrationTests {
 
     private void otherStaff(String project, String merchant, boolean singleUse, String grantReason) {
         Instant now = Instant.now();
-        accessRepository.createUser(new AccessUser(otherUserId, otherUserId, "staff", project, merchant, "active", now));
+        accessRepository.createUser(new AccessUser(otherUserId, "已完成提示另一员工" + suffix, "staff", project, merchant, "active", now));
         accessRepository.createTemporaryGrant(new TemporaryGrant(UUID.randomUUID().toString(), otherUserId,
                 List.of("customer.stored_value.refund"), now.minusSeconds(3600), now.plusSeconds(86_400), singleUse, false,
                 "active", grantReason, "seed-admin", now, null, null));
@@ -581,9 +581,10 @@ class IdempotentReplayCompletedJdbcIntegrationTests {
 
     // 本类商户发的卡；projectId 为空＝不带项目的商户卡，非空＝该项目本商户的卡（M724-F15）
     private void card(String customerId, long balanceCent, String fundOwnership, String projectId) {
+        String id = "svacc_" + UUID.randomUUID().toString().replace("-", "");
         customerRepository.saveStoredValueAccount(new CustomerStoredValueAccountRecord(
-                "svacc_" + UUID.randomUUID().toString().replace("-", ""), customerId, projectId, merchantId, balanceCent,
-                "active", Instant.now(), Instant.now(), fundOwnership));
+                id, customerId, projectId, merchantId, balanceCent, "active", Instant.now(), Instant.now(), fundOwnership));
+        com.complex.platform.support.StoredValueBatchFixture.topup(customerRepository, id, customerId, projectId, balanceCent);
     }
 
     private long balance(String customerId) {
@@ -620,7 +621,8 @@ class IdempotentReplayCompletedJdbcIntegrationTests {
 
     private String refundJson(String key, long amountCent, String redemptionVoucherNo, Boolean closeAccount, String projectId) {
         return """
-                {"idempotency_key": "%s", "merchant_id": "%s", "amount_cent": %d, "reason": "已完成提示回归退款"%s%s%s}
+                {"idempotency_key": "%s", "merchant_id": "%s", "amount_cent": %d, "reason": "已完成提示回归退款",
+                 "verification_code": "000000"%s%s%s}
                 """.formatted(key, merchantId, amountCent,
                 redemptionVoucherNo == null ? "" : ", \"redemption_voucher_no\": \"" + redemptionVoucherNo + "\"",
                 closeAccount == null ? "" : ", \"close_account\": " + closeAccount,

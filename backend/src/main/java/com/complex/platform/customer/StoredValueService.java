@@ -1,11 +1,12 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotentReplayContext;
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.finance.FinanceRepository;
 import com.complex.platform.finance.FinanceService;
 import com.complex.platform.finance.OfflinePaymentConfirmationRecord;
 import com.complex.platform.finance.PaymentIntentRecord;
@@ -37,7 +38,7 @@ import com.complex.platform.common.Strings;
  * <p><b>预付资金合规</b>：充值不凭空加余额——充值 {@link #topup} 先经 finance 创建支付意图，
  * 支付成功后调 {@link #settleTopup} 校验支付意图已 succeeded、金额一致、未重复入账，方才入账并写流水。
  * 消费 {@link #payTicketOrder} 余额不足拒；退卡 {@link #refund} 退回余额（实际退款打款待支付渠道）；
- * 冻结/解冻 {@link #freeze}/{@link #unfreeze} 阻断/恢复变动。所有余额变动写流水 + 事件。
+ * 冻结/解冻 {@link StoredValueFreezeService} 阻断/恢复变动。所有余额变动写流水 + 事件。
  *
  * <p><b>B1d⑤ 储值卡分级</b>：每个操作带 {@code merchantId}——为空=综合体通用卡（综合体内各商户通用，按 project 隔离）；
  * 非空=商户级卡（只能在该发卡商户消费，按 merchant 隔离）。账户按卡范围 (customer, project, merchant) 精确解析，
@@ -103,10 +104,16 @@ public class StoredValueService {
     // 第十八批 N 段第 123 条 123-R2：敏感操作定位闸（字段注入免改构造点；单测未注入即不查）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.complex.platform.gate.SensitiveLocationGuard locationGuard;
+    // 第十八批 EC 段第 607 条 607-R1：柜台退卡取本商户经营的综合体，只与定位闸一起用；字段注入免改构造点。
+    @org.springframework.beans.factory.annotation.Autowired
+    private FinanceRepository financeRepository;
     // 第十八批 CL 段 422-R1（第十八批裁决 79，BSM:833「平台方……按工商登记合计持股过半的商户，不得发行商户级卡」）：发卡与客人充值前的持股闸；
     // 字段注入免改构造点，单测未注入即不判。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private MerchantCardIssuanceEligibility merchantCardIssuance;
+    // 第十八批 EC 段第 467 条 467-R3：商户卡按各笔充值当时的退款规则退；字段注入免改构造点，单测塞替身（包内可见）。
+    @org.springframework.beans.factory.annotation.Autowired
+    StoredValueRefundRules refundRules;
 
     // B1d⑤ 商户卡充值资金归属默认值（开关，可后台/配置覆盖；默认商户预收）。
     @Value("${stored-value.merchant-card.fund-ownership:merchant_prepaid}")
@@ -320,6 +327,8 @@ public class StoredValueService {
         detail.put("balance_after_cent", balanceAfter);
         detail.put("payment_intent_id", paymentIntentId);
         detail.put("card_scope", account.cardScope());
+        // 467-R2：商户卡也写批次（记当时的退款规则），不涉平台通路费。
+        CustomerRepository.StoredValueRouteFee fee = new CustomerRepository.StoredValueRouteFee(null, 0, null);
         if (account.merchantId() != null) {
             detail.put("merchant_id", account.merchantId());
             // AUD-059 商户卡资金归属：用开卡时定格在卡上的 fund_ownership（非全局默认）；旧卡未定格按商户预收兜底显示。
@@ -330,13 +339,13 @@ public class StoredValueService {
             // DEC-P1A-04）：按 (项目, 支付通路) 取此刻生效费率钉进批次；未配置 = 0，不拒绝入账。批次 id = 充值流水 id。
             // 第十八批 CB 段第 396 条 396-R1（BSM:521「每一笔单据在生成时就把所用配置版本固化在单上」；第十八批裁决 72「每单记录所用版本号」）：
             //   批次同时记所用通路费配置行与版本号（与费率同一条查询取出）。
-            CustomerRepository.StoredValueRouteFee fee = repository.findStoredValueRouteFee(account.projectId(), intent.channel());
-            repository.saveStoredValueTopupBatch(new StoredValueTopupBatchRecord(txn.id(), account.id(), customerId,
-                    account.projectId(), intent.channel(), fee.feeBps(), fee.configId(), fee.configVersion(),
-                    intent.amountCent(), intent.amountCent(), now));
+            fee = repository.findStoredValueRouteFee(account.projectId(), intent.channel());
             detail.put("payment_channel", intent.channel());
             detail.put("channel_fee_bps", fee.feeBps());
         }
+        repository.saveStoredValueTopupBatch(new StoredValueTopupBatchRecord(txn.id(), account.id(), customerId,
+                account.projectId(), intent.channel(), fee.feeBps(), fee.configId(), fee.configVersion(),
+                intent.amountCent(), intent.amountCent(), now));
         auditEventService.recordSuccess(EVENT_TOPUP, "customer.stored_value.topup",
                 "customer_stored_value", account.id(), null, null, detail);
         notifyStoredValueAfterCommit(txn, account, NOTIFICATION_EVENT_TOPUP, STORED_VALUE_TOPUP_TEMPLATE,
@@ -511,9 +520,10 @@ public class StoredValueService {
         consumeDetail.put("principal_after_cent", principalAfter);
         consumeDetail.put("bonus_after_cent", bonusAfter);
         // TK-19-R2（ENUM「储值卡类型与收款主体」：「每次消费需扣本金时，按消费前各批次剩余本金占总剩余本金的比例分摊本次本金扣减，
-        // 并逐批按其原固化费率计算对应通路费；本金已耗尽的批次不参与。本金扣减为零的消费不运行本金批次分摊」）：仅通用卡、仅本金扣减 > 0。
+        // 并逐批按其原固化费率计算对应通路费；本金已耗尽的批次不参与。本金扣减为零的消费不运行本金批次分摊」）：仅本金扣减 > 0。
+        // 467-R2：商户卡同样分摊（通路费率 0），各批剩余之和恒等于卡上本金，退卡才能按各笔规则算。
         // 存量无批次的本金（V517 前充值，铁律 8 不回填）不分摊；分摊总额以各批剩余之和封顶。
-        if (account.merchantId() == null && parts[0] > 0) {
+        if (parts[0] > 0) {
             allocateConsumeAcrossBatches(account, txn.id(), parts[0], consumeDetail, now);
         }
         auditEventService.recordSuccess(EVENT_CONSUME, "customer.stored_value.consume",
@@ -538,7 +548,7 @@ public class StoredValueService {
      * 回冲金额不得超过该笔消费中各自的原扣款金额，不因原消费扣款顺序不同或后续消费配置变更而改变」）。
      *
      * <p>锁原消费流水与卡；写 consume_reversal 流水（两段正向、original_txn_id 回指原消费）。卡已关闭（账户关闭/注销）时不复活：
-     * 本金部分按 BSM「储值」「账户关闭的，储值本金退还本人」登记待退，赠送金作废留 adjust。通用卡回本金后按 TK-19-R3 恢复原充值批次；
+     * 本金部分按 BSM「储值」「账户关闭的，储值本金退还本人」登记待退，赠送金作废留 adjust。回本金后按 TK-19-R3 恢复原充值批次；
      * platform_collect 商户卡同时冲正原「平台应付商户」。幂等：同键重放核对指纹后返回第一次的流水。
      */
     @Transactional
@@ -622,7 +632,7 @@ public class StoredValueService {
             }
         }
         // 复核 money m1：卡已关闭时本金登记待退本人，不再恢复到原充值批次。
-        if (!closed && account.merchantId() == null && principalBack > 0) {
+        if (!closed && principalBack > 0) {
             restorePrincipalToBatches(original.id(), txn.id(), principalBack, detail, now);
         }
         if (FUND_PLATFORM_COLLECT.equals(account.fundOwnership()) && account.merchantId() != null) {
@@ -639,7 +649,7 @@ public class StoredValueService {
 
     /**
      * 复核 money I3：撤回一笔消费退款回冲（酒吧退品驳回）——按该回冲流水的本金 / 赠送金原额从原卡扣回，写一条回指原消费的负向
-     * consume_reversal（原消费已回冲累计随之净额扣减，之后再退款可再回冲）；通用卡同时撤回该次对原充值批次的恢复，
+     * consume_reversal（原消费已回冲累计随之净额扣减，之后再退款可再回冲）；同时撤回该次对原充值批次的恢复，
      * platform_collect 商户卡把冲正掉的「平台应付商户」按扣回额重新挂上。卡非可用 / 余额不足按既有守卫拒绝（驳回整笔回滚）。
      * 幂等：同键返回第一次的流水。仅供已授权域内部调用。
      */
@@ -671,7 +681,7 @@ public class StoredValueService {
                         "svtxn_" + UUID.randomUUID().toString().replace("-", ""),
                         account.id(), account.customerId(), "consume_reversal", -reversal.amountCent(), principalAfter + bonusAfter,
                         null, reason, idempotencyKey, now, null, -reversal.principalCent(), -reversal.bonusCent()), originalId);
-        if (account.merchantId() == null && reversal.principalCent() > 0) {
+        if (reversal.principalCent() > 0) {
             repository.undoStoredValueRestorations(reversal.id());
         }
         if (FUND_PLATFORM_COLLECT.equals(account.fundOwnership()) && account.merchantId() != null) {
@@ -829,8 +839,15 @@ public class StoredValueService {
         // 柜台退款独立幂等命名空间：同一客户端键在线上/柜台两条路径各自幂等，互不重放（复核 Important 项）。
         String namespacedKey = idempotencyKey == null || idempotencyKey.isBlank()
                 ? idempotencyKey : COUNTER_REFUND_KEY_PREFIX + idempotencyKey;
+        // 第十八批 EC 段第 607 条 607-R1（BSM:1631；第十八批裁决 31、裁决 18「按业务发生地」）：商户卡不带项目，按本商户经营的各综合体查位置（同柜台充值）。
+        // 商户取当前账号的，不用请求里填的；不挂商户的账号随后由 requireRefundScope 拒绝。
         if (locationGuard != null) {
-            locationGuard.check("counterRefundStoredValueAccount", () -> projectId);
+            String ownMerchantId = authorizationService.currentMerchantIdQuietly().orElse(null);
+            if (ownMerchantId == null) {
+                locationGuard.check("counterRefundStoredValueAccount", () -> projectId);
+            } else {
+                locationGuard.checkAny("counterRefundStoredValueAccount", financeRepository.listMerchantOperatingProjectIds(ownMerchantId));
+            }
         }
         return doRefund(customerId, projectId, merchantId, amountCent, reason, closeAccount,
                 namespacedKey, true, voucher);
@@ -882,6 +899,11 @@ public class StoredValueService {
         if ("closed".equals(account.status())) {
             throw ApiException.conflict("STORED_VALUE_ACCOUNT_CLOSED", "储值账户已销户");
         }
+        // 第十八批 EC 段第 638 条 638-R4（看-26「冻结、解冻客人通用卡必须填原因并经批准。」）：冻结的通用卡先按申请解冻再退卡，
+        // 不许退清销卡绕过解冻批准；商户卡（含客人注销后冻结等柜台退卡的，391-R3）照旧可退。
+        if (account.merchantId() == null && "frozen".equals(account.status())) {
+            throw ApiException.conflict("STORED_VALUE_FROZEN_UNFREEZE_FIRST", "该卡已冻结，请先办理解冻再退卡");
+        }
         if (account.balanceCent() < amountCent) {
             throw ApiException.conflict("STORED_VALUE_INSUFFICIENT", "退款金额超过剩余余额");
         }
@@ -896,10 +918,20 @@ public class StoredValueService {
             throw ApiException.badRequest("STORED_VALUE_GENERAL_CARD_FULL_REFUND_ONLY",
                     "综合体通用卡退卡须一次退还全部剩余本金（" + account.principalCent() + " 分），不支持只退一部分");
         }
-        // B1d⑤ phase3 商户级卡退款规则：仅对商户卡（merchantId 非空）应用发卡商户自设规则。
-        //   refund_allowed=false → 拒退；退款比例=实际退回客户的比例，余下为商户留存（手续费/违约金）。
+        long principalAfter = account.principalCent() - amountCent;
+        // TK-21-R2（BSM「储值」：「沿原退款审批和原收款路径执行；实际退款成功才结清」）：账户关闭/注销登记的商户卡待退事项，
+        // 由发卡商户柜台退卡（原收款路径＝到店）这一个口结清：须一次退清全部本金，否则 409；成功后事项置 success、卡销户。
+        com.complex.platform.finance.FinanceRefundRecord pendingItem = counterMode
+                ? financeService.findStoredValuePayoutRefund(ACCOUNT_CLOSE_KEY_PREFIX + account.id())
+                        .filter(item -> "requested".equals(item.status()) || "processing".equals(item.status()))
+                        .orElse(null)
+                : null;
+        // B1d⑤ phase3 商户级卡退款规则：仅对商户卡（merchantId 非空）应用发卡商户自设规则；退款比例=实际退回客户的比例，余下为商户留存。
         //   综合体通用卡（merchantId 空）无规则=全额退（payout=amountCent），沿用既有行为。
+        // 467-R3（ENUM:86「每笔充值固化当时的……退款规则版本。」；裁决 87「规则管新账，旧账逐笔改」）：按各笔充值当时的规则算；有待退事项的，
+        //   登记多少就退多少，不再重算规则。
         long payoutCent = amountCent;
+        StoredValueRefundRules.Quote quote = null;
         if (account.merchantId() != null) {
             // AUD-060 预收模式退卡：商户预收(merchant_prepaid)卡不支持线上退，只能到店由发卡商户办理（钱在商户处）。
             // AUD-003 柜台路径(counterMode)即「到店办理」本身——放行 merchant_prepaid，其余守卫全保留。
@@ -907,26 +939,25 @@ public class StoredValueService {
                 throw ApiException.conflict("STORED_VALUE_MERCHANT_PREPAID_REFUND_IN_STORE",
                         "商户预付卡不支持线上退款，请到发卡商户门店办理");
             }
-            StoredValueMerchantRefundRuleRecord rule = repository.findStoredValueMerchantRefundRule(account.merchantId())
-                    .orElse(StoredValueMerchantRefundRuleRecord.defaultAllowed(account.merchantId()));
-            if (!rule.refundAllowed()) {
-                throw ApiException.conflict("STORED_VALUE_REFUND_NOT_ALLOWED",
-                        "发卡商户不允许该商户卡退款");
+            if (pendingItem != null) {
+                if (principalAfter != 0) {
+                    throw ApiException.conflict("STORED_VALUE_PENDING_REFUND_AMOUNT_MISMATCH",
+                            "账户关闭登记了待退本金，柜台退卡须一次退清全部本金");
+                }
+                payoutCent = pendingItem.refundAmountCent();
+            } else {
+                quote = refundRules.quote(account.id(), account.merchantId());
+                long refundableCent = quote.refundablePrincipalCent();
+                if (refundableCent == 0) {
+                    throw ApiException.conflict("STORED_VALUE_REFUND_NOT_ALLOWED",
+                            "发卡商户不允许该商户卡退款");
+                }
+                if (amountCent > refundableCent) {
+                    throw ApiException.conflict("STORED_VALUE_REFUND_EXCEEDS_REFUNDABLE", "按各笔充值当时的退款规则，最多可退本金 "
+                            + java.math.BigDecimal.valueOf(refundableCent, 2).toPlainString() + " 元");
+                }
+                payoutCent = quote.payoutCent(amountCent);
             }
-            // R-7:退卡实退额按比例四舍五入到分(旧整除截断,客户恒少退、商户多留且不留痕)。
-            payoutCent = MoneyRounding.bpsOf(amountCent, rule.refundRatioBps());
-        }
-        long principalAfter = account.principalCent() - amountCent;
-        // TK-21-R2（BSM「储值」：「沿原退款审批和原收款路径执行；实际退款成功才结清」）：账户关闭/注销登记的商户卡待退事项，
-        // 由发卡商户柜台退卡（原收款路径＝到店）这一个口结清：实退额须等于事项金额且本金退清，否则 409；成功后事项置 success、卡销户。
-        com.complex.platform.finance.FinanceRefundRecord pendingItem = counterMode
-                ? financeService.findStoredValuePayoutRefund(ACCOUNT_CLOSE_KEY_PREFIX + account.id())
-                        .filter(item -> "requested".equals(item.status()) || "processing".equals(item.status()))
-                        .orElse(null)
-                : null;
-        if (pendingItem != null && (payoutCent != pendingItem.refundAmountCent() || principalAfter != 0)) {
-            throw ApiException.conflict("STORED_VALUE_PENDING_REFUND_AMOUNT_MISMATCH",
-                    "柜台退卡金额须等于账户关闭登记的待退本金事项金额");
         }
         // 第十八批 AZ 段 278-R1（BSM:833「单张储值卡退款时如申请同时销卡，本金未退清的须拒绝销卡并明确报错」）：会员注销放弃余额走
         // waiveBalancesOnDeregistration，不经此处（原句的例外）。
@@ -942,6 +973,11 @@ public class StoredValueService {
         long balanceAfter = principalAfter + bonusAfter;
         String newStatus = closing ? "closed" : account.status();
         repository.saveStoredValueAccount(withSplit(account, principalAfter, bonusAfter, newStatus, now));
+        if (quote != null) {
+            refundRules.consume(quote, amountCent);
+        } else if (pendingItem != null) {
+            refundRules.clear(account.id());
+        }
         CustomerStoredValueTransactionRecord txn = repository.saveStoredValueTransaction(
                 new CustomerStoredValueTransactionRecord(
                         "svtxn_" + UUID.randomUUID().toString().replace("-", ""),
@@ -1010,8 +1046,8 @@ public class StoredValueService {
      *
      * <p>系统路径：由账户关闭/注销动作在同一事务内触发，不再过 customer.stored_value.refund 权限闸，也不受客人黑名单闸拦截。
      * 通用卡（merchant_id 为空）：未消费本金全额沿既有线上退款出账路径退还（登记到 finance_refunds，退款执行主体＝长沙项目公司），
-     * 赠送金作废留 adjust 流水，卡置 closed。商户级卡：赠送金作废；本金按发卡商户规则——不可退则不生成事项、卡 closed；
-     * 可退则按比例登记发卡商户名下待退事项（卡余额不动，钱在商户处，实际柜台退卡时再扣、见 doRefund），卡置 frozen 防消费，
+     * 赠送金作废留 adjust 流水，卡置 closed。商户级卡：赠送金作废；本金按各笔充值当时的退款规则（467-R3）——都不可退则不生成事项、卡 closed；
+     * 有可退的则按比例登记发卡商户名下待退事项（卡余额不动，钱在商户处，实际柜台退卡时再扣、见 doRefund），卡置 frozen 防消费，
      * 提交后短信通知发卡商户联系人。重复关闭：已销户的卡、已登记待退事项的商户卡跳过，不重复退/登记。
      */
     @Transactional
@@ -1036,13 +1072,8 @@ public class StoredValueService {
             detail.put("reason", reason == null ? "" : reason);
             detail.put("bonus_voided_cent", bonus);
             boolean merchantCard = account.merchantId() != null;
-            StoredValueMerchantRefundRuleRecord rule = merchantCard
-                    ? repository.findStoredValueMerchantRefundRule(account.merchantId())
-                            .orElse(StoredValueMerchantRefundRuleRecord.defaultAllowed(account.merchantId()))
-                    : null;
-            long payoutCent = merchantCard
-                    ? (rule.refundAllowed() ? MoneyRounding.bpsOf(principal, rule.refundRatioBps()) : 0L)
-                    : principal;
+            StoredValueRefundRules.Quote quote = merchantCard ? refundRules.quote(account.id(), account.merchantId()) : null;
+            long payoutCent = merchantCard ? quote.payoutCent(quote.refundablePrincipalCent()) : principal;
             boolean pendingAtMerchant = merchantCard && payoutCent > 0;
             String newStatus = pendingAtMerchant ? "frozen" : "closed";
             long principalAfter = pendingAtMerchant ? principal : (merchantCard ? principal : 0L);
@@ -1068,10 +1099,12 @@ public class StoredValueService {
             }
             if (merchantCard) {
                 detail.put("merchant_id", account.merchantId());
-                detail.put("refund_allowed", rule.refundAllowed());
-                detail.put("refund_ratio_bps", rule.refundRatioBps());
-                if (!rule.refundAllowed()) {
-                    detail.put("principal_retained_by_merchant_cent", principal);
+                long refundableCent = quote.refundablePrincipalCent();
+                long retainedCent = quote.nonRefundablePrincipalCent();
+                detail.put("refund_allowed", refundableCent > 0);
+                detail.put("refundable_principal_cent", refundableCent);
+                detail.put("principal_retained_by_merchant_cent", retainedCent);
+                if (refundableCent == 0 && retainedCent > 0) {
                     detail.put("note", "按发卡商户规则不可退，不生成待退事项");
                 }
             }
@@ -1282,48 +1315,6 @@ public class StoredValueService {
             return null;
         }
         return account.fundOwnership() == null ? FUND_MERCHANT_PREPAID : account.fundOwnership();
-    }
-
-    // ============================================================
-    // 冻结 / 解冻
-    // ============================================================
-
-    @Transactional
-    @GuardedAction(capability = "customer.stored_value.freeze", permission = "customer.stored_value.freeze")
-    public CustomerStoredValueAccountRecord freeze(String customerId, String projectId, String merchantId, String reason) {
-        Instant now = now();
-        CustomerStoredValueAccountRecord account = requireAccountForUpdate(customerId, projectId, merchantId);
-        // 第十八批 BC 段 365-R1（BSM:833「账户可冻结/解冻。」「商户的员工只能管理本商户发行的储值卡。」；ENUM:86「余额管理与退款均由长沙项目公司负责」）：
-        // 冻结、解冻与退卡同一范围口径——商户账号只办本商户卡、不挂商户的账号只办通用卡（421-R1）；卡带项目的按冻结码可触及的项目办（376-R1：含可跨项目角色勾选的项目）。
-        StoredValueRefundLookupService.requireRefundScope(authorizationService, account, "customer.stored_value.freeze");
-        if ("closed".equals(account.status())) {
-            throw ApiException.conflict("STORED_VALUE_ACCOUNT_CLOSED", "储值账户已销户");
-        }
-        if ("frozen".equals(account.status())) {
-            throw ApiException.conflict("STORED_VALUE_ALREADY_FROZEN", "储值账户已是冻结状态");
-        }
-        CustomerStoredValueAccountRecord frozen = withBalanceAndStatus(account, account.balanceCent(), "frozen", now);
-        repository.saveStoredValueAccount(frozen);
-        auditEventService.recordSuccess("stored_value.frozen", "customer.stored_value.freeze",
-                "customer_stored_value", account.id(), null, null, Map.of("reason", reason == null ? "" : reason));
-        return frozen;
-    }
-
-    @Transactional
-    @GuardedAction(capability = "customer.stored_value.freeze", permission = "customer.stored_value.freeze")
-    public CustomerStoredValueAccountRecord unfreeze(String customerId, String projectId, String merchantId, String reason) {
-        Instant now = now();
-        CustomerStoredValueAccountRecord account = requireAccountForUpdate(customerId, projectId, merchantId);
-        // 第十八批 BC 段 365-R1：同冻结（requireRefundScope）
-        StoredValueRefundLookupService.requireRefundScope(authorizationService, account, "customer.stored_value.freeze");
-        if (!"frozen".equals(account.status())) {
-            throw ApiException.conflict("STORED_VALUE_NOT_FROZEN", "储值账户不在冻结状态");
-        }
-        CustomerStoredValueAccountRecord active = withBalanceAndStatus(account, account.balanceCent(), "active", now);
-        repository.saveStoredValueAccount(active);
-        auditEventService.recordSuccess("stored_value.unfrozen", "customer.stored_value.freeze",
-                "customer_stored_value", account.id(), null, null, Map.of("reason", reason == null ? "" : reason));
-        return active;
     }
 
     // ============================================================
@@ -1636,15 +1627,7 @@ public class StoredValueService {
                 });
     }
 
-    /** 仅改状态（冻结/解冻）：余额与两段不变。 */
-    private CustomerStoredValueAccountRecord withBalanceAndStatus(CustomerStoredValueAccountRecord account,
-                                                                  long balanceCent, String status, Instant now) {
-        return new CustomerStoredValueAccountRecord(account.id(), account.customerId(), account.projectId(),
-                account.merchantId(), balanceCent, status, account.createdAt(), now, account.fundOwnership(),
-                account.principalCent(), account.bonusCent());
-    }
-
-    /** CG-06a：按两段写回，余额 = 本金 + 赠送金。424-R3 柜台开卡充值复用（包内可见）。 */
+    /** CG-06a：按两段写回，余额 = 本金 + 赠送金。424-R3 柜台开卡充值、464-R1 冻结与解冻复用（包内可见）。 */
     CustomerStoredValueAccountRecord withSplit(CustomerStoredValueAccountRecord account,
                                                long principalCent, long bonusCent, String status, Instant now) {
         return new CustomerStoredValueAccountRecord(account.id(), account.customerId(), account.projectId(),

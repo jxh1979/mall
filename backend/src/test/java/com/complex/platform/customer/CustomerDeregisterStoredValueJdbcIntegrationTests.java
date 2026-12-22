@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -76,6 +76,7 @@ class CustomerDeregisterStoredValueJdbcIntegrationTests {
                 merchantCardId, customerId, null, merchantId, 2_000L, "active", now, now, "merchant_prepaid", 2_000L, 0L));
         customerRepository.saveStoredValueMerchantRefundRule(new StoredValueMerchantRefundRuleRecord(
                 merchantId, true, 10_000, true, "merchant_prepaid", now, now));
+        com.complex.platform.support.StoredValueBatchFixture.topup(customerRepository, merchantCardId, customerId, null, 2_000L);
     }
 
     @AfterEach
@@ -151,6 +152,7 @@ class CustomerDeregisterStoredValueJdbcIntegrationTests {
     @Test
     void deregisterWithNoBalanceJustChangesStatus() throws Exception {
         jdbcTemplate.update("UPDATE customer_stored_value_accounts SET principal_cent = 0, bonus_cent = 0, balance_cent = 0 WHERE customer_id = ?", customerId);
+        jdbcTemplate.update("UPDATE stored_value_topup_batches SET remaining_principal_cent = 0 WHERE customer_id = ?", customerId);
 
         mockMvc.perform(post("/api/v1/customer/deregister")
                         .header("X-Terminal-Type", "miniapp")
@@ -159,7 +161,8 @@ class CustomerDeregisterStoredValueJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.status").value("deregistered"));
 
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM customer_stored_value_transactions WHERE account_id IN (?, ?)", Integer.class, generalCardId, merchantCardId)).isZero();
+                "SELECT COUNT(*) FROM customer_stored_value_transactions WHERE account_id IN (?, ?) AND txn_type <> 'topup'", Integer.class,
+                generalCardId, merchantCardId)).isZero();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM finance_refunds WHERE target_id IN (?, ?)", Integer.class, generalCardId, merchantCardId)).isZero();
         assertThat(account(generalCardId).get("status")).isEqualTo("closed");

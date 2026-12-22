@@ -1,6 +1,6 @@
-# 客人购票 App/小程序开发设计 V0.15
+# 客人购票 App/小程序开发设计 V0.16
 
-> 版本：V0.15 ｜ 最后更新：2026-12-22 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.16 ｜ 最后更新：2026-12-22 ｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -184,6 +184,7 @@ flowchart TB
 | 下单确认 | `POST /api/v1/customer/ticket-orders` | 创建订单（含游客信息、新人/学生/多人资格校验，D9）。第十三批 ROOT-03-R27：不收 `price_rule_id`（带即 400），价格由服务端按本人资格自动取最低（会员价对全部会员、新人价仅首单且非注销后一年内重新注册、学生价须学生资格、团体与渠道价不对客人开放），订单另存全部命中资格价 | P0 |
 | 支付 | `POST /api/v1/customer/orders/{order_id}/payments`、`POST /api/v1/customer/orders/{order_id}/payments/{payment_intent_id}/confirm` | 第十三批 ROOT-03 clients-R4／R18：客人本人订单发起在线付款（金额＝服务端算的待付金额；小程序只能 wechat，App 可选 wechat、alipay），响应带渠道按付款端签发的 `launch` 拉起参数（`h5_url`／`app_wechat`／`app_alipay`／`miniapp_wechat`，参数原样交给 SDK）；回前台调确认接口，服务端向渠道查单成功才记已付并自动出票（R17）；渠道未启用 409 `PAYMENT_GATEWAY_UNAVAILABLE`、出票失败 409 `TICKET_ISSUE_FAILED_REFUNDING`（款项原路退回）。不回前台也由服务端结算作业查单入账出票 | P0 |
 | 储值付款 | `POST /api/v1/customer/orders/{order_id}/stored-value/pay` | 本人卡＋手机号短信验证码付款；第十三批 ROOT-03-R20：可带 `amount_cent` 只付一部分、其余在线补足，合计足额才完成并出票；付足同事务出票，出票失败整笔回滚不扣款 | P0 |
+| 出示退卡码 | `GET /api/v1/customer/stored-value/accounts/{account_id}/refund-code` | 本人未销户的储值卡取动态退卡码（`customer-core` 的 `getStoredValueRefundCode`，App 钱包页与小程序 `pages/wallet` 点开才取）；显示、到期换码与隐藏复用三端共用动态码控制（§4.4），只画二维码；按卡所属综合体判客人端开关（第十八批 EC 段第 637 条） | P0 |
 | 支付结果/我的订单 | `GET /api/v1/customer/orders` | 查询本人订单、出票、退款、第三方回流来源标识。第十三批：每单另带 `paid_amount_cent`、`remaining_cent`、`payments`（已收各笔）与 `price_hits`（命中资格价） | P0 |
 | 改期 | OpenAPI 后续扩展字段/流程 | 申请改期，P1 不进入 MVP 接口开发 | P1 |
 
@@ -429,3 +430,4 @@ flowchart TB
 | 2026-12-22 | 改 | 文首 | 终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |
 | 2026-12-22 | 改 | 版本、§3 | V0.14：第十八批 FL 段第 866 条——官方 App 页面开着时每收到一次深链就整页重建，不沿用旧桌台或旧领取码 | 整仓审计；待开发清单第 866 条 |
 | 2026-12-22 | 实现现状 | 版本、§4.2 购票与预定 | V0.15：第十八批 EF 段第 476 条——购票页与未付订单付款前展示 `fault_notices` | ENUM:148；待开发清单第 476 条 |
+| 2026-12-22 | 增 | 版本、§4 | V0.16：第十八批 EC 段第 637 条——钱包卡「出示退卡码」取码接口与动态码复用 | 看-25；BSM:585；待开发清单第 637 条 |

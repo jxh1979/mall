@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 储值与商户卡退出公告（BSM「我的余额：查看本人储值卡余额，含本金与赠送金分列……每笔充值（时间、金额、本金与赠送金拆分、支付通路）、每笔扣款（商户……）；
 // 通用卡与商户级卡分列展示」；ENUM「储值卡的消费扣款顺序、赠送金的性质与退卡口径，须在客人充值之前告知」；ENUM「可用到哪天、能否退、退多少比例、怎么退、
 // 找谁退」；第十三批裁决第 2 条「商户自己发，不卡」）：读不到充值规则不许充值；充值只拉起服务端签发的小程序微信支付参数，回来由服务端确认收款后才算到账。
@@ -58,6 +58,30 @@ test("walletCardsSplitExitNoticeAndTransactionDetails", async () => {
   expect(txns).toContain("充值 · ¥100.00");
   expect(txns).toContain("支付通路：");
   expect(txns).toContain("扣款商户：蓝调酒吧");
+});
+
+// 第十八批 EC 段第 637 条 637-R4（看-25 落实句「办退卡须客人短信验证码或动态码确认。」；BSM:585）：点开才取动态退卡码、收起即移除，已销户的卡没有按钮。
+test("refundCodeShownOnDemandForOpenCardsOnly", async () => {
+  const path = "GET /api/v1/customer/stored-value/accounts/sv2/refund-code";
+  const cards = routes()["GET /api/v1/customer/stored-value/accounts"].body.data;
+  const { requests } = installWx(routes({
+    "GET /api/v1/customer/stored-value/accounts": ok([{ ...cards[0], status: "closed" }, cards[1]]),
+    [path]: ok({ account_id: "sv2", code: "svrf_2", expires_at: "2026-10-24T08:00:15Z", refresh_interval_seconds: 15 }),
+  }), TOKEN);
+  const page = mount("pages/wallet/index");
+  await flush();
+  expect(q(page, "#refund-code-sv2")).not.toBeNull();
+  expect(q(page, "#refund-code-sv1")).toBeNull();
+  expect(requests.some((r) => r.key === path)).toBe(false);
+  fire(page, ["#refund-code-sv2"], "tap");
+  await flush();
+  expect(requests.filter((r) => r.key === path)).toHaveLength(1);
+  expect(q(page, "#refund-code", "#qr-image")).not.toBeNull();
+  expect(text(q(page, "#card-sv2"))).toContain("办理退卡时出示给工作人员，截图无效");
+  expect(text(page)).not.toContain("svrf_2");
+  fire(page, ["#refund-code-sv2"], "tap");
+  await flush();
+  expect(q(page, "#refund-code")).toBeNull();
 });
 
 // 第十八批 CT 段 424-R2（BSM:833「客人可充值到余额」；ENUM:86「……须在客人充值之前告知」）：名下没有该综合体通用卡时列出可开通的通用卡，

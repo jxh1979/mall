@@ -8,8 +8,11 @@ import com.complex.platform.customer.dto.StoredValueCounterTopupRequest;
 import com.complex.platform.customer.dto.StoredValueCounterTopupReversalRequest;
 import com.complex.platform.customer.dto.StoredValueCounterTopupReversalWithdrawRequest;
 import com.complex.platform.customer.dto.StoredValueFreezeRequest;
+import com.complex.platform.customer.dto.StoredValueFreezeResult;
+import com.complex.platform.customer.dto.StoredValueFreezeWithdrawRequest;
 import com.complex.platform.customer.dto.StoredValueMerchantCardConfigRequest;
 import com.complex.platform.customer.dto.StoredValueMerchantRefundRuleRequest;
+import com.complex.platform.customer.dto.StoredValueRefundCodeRequest;
 import com.complex.platform.customer.dto.StoredValueRefundRequest;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.evidence.AuditedOperationExecutor;
@@ -42,6 +45,8 @@ public class LoyaltyController {
     private final StoredValueLedgerService ledgerService;
     private final StoredValueCounterTopupService counterTopupService;
     private final StoredValueCounterTopupReversalService counterTopupReversalService;
+    private final StoredValueFreezeService freezeService;
+    private final StoredValueRefundConfirmService refundConfirmService;
 
     // 第十八批 N 段第 124 条 124-R5（PGM L966「已拍板：所有有过程的业务动作都必须留痕……」、L738「访问被拒绝也要留痕……」）：写口任一步失败
     // 经 AuditedOperationExecutor.recordingFailure 落 OpenAPI 声明的 x-audit-event-failure 再原样抛出；服务层原本不写成功事件的，
@@ -51,7 +56,8 @@ public class LoyaltyController {
                              CustomerService customerService, AuditedOperationExecutor operations, AuditEventService audit,
                              StoredValueRefundLookupService refundLookupService, StoredValueLedgerService ledgerService,
                              StoredValueCounterTopupService counterTopupService,
-                             StoredValueCounterTopupReversalService counterTopupReversalService) {
+                             StoredValueCounterTopupReversalService counterTopupReversalService,
+                             StoredValueFreezeService freezeService, StoredValueRefundConfirmService refundConfirmService) {
         this.service = service;
         this.storedValueService = storedValueService;
         this.repository = repository;
@@ -62,6 +68,8 @@ public class LoyaltyController {
         this.ledgerService = ledgerService;
         this.counterTopupService = counterTopupService;
         this.counterTopupReversalService = counterTopupReversalService;
+        this.freezeService = freezeService;
+        this.refundConfirmService = refundConfirmService;
     }
 
     /** 积分虚拟券核销领取(店员端):库存足则扣库存领实物,缺货则退回积分。 */
@@ -111,38 +119,55 @@ public class LoyaltyController {
     // ---- 第2部分（V090）：储值账户冻结/解冻/退卡 ----
 
     @PostMapping("/stored-value/{customer_id}/freeze")
-    public ApiResponse<CustomerStoredValueAccountRecord> freezeStoredValue(
+    public ApiResponse<StoredValueFreezeResult> freezeStoredValue(
             @PathVariable("customer_id") String customerId,
-            @RequestBody(required = false) @jakarta.validation.Valid StoredValueFreezeRequest request
+            @RequestBody @jakarta.validation.Valid StoredValueFreezeRequest request
     ) {
         return ApiResponse.ok(operations.recordingFailure("stored_value.frozen_failed", "customer.stored_value.freeze",
-                "customer_stored_value", customerId, null, () -> storedValueService.freeze(customerId,
-                        request == null ? null : request.projectId(),
-                        request == null ? null : request.merchantId(),
-                        request == null ? null : request.reason())));
+                "customer_stored_value", customerId, request.idempotencyKey(), () -> freezeService.freeze(customerId, request)));
     }
 
     @PostMapping("/stored-value/{customer_id}/unfreeze")
-    public ApiResponse<CustomerStoredValueAccountRecord> unfreezeStoredValue(
+    public ApiResponse<StoredValueFreezeResult> unfreezeStoredValue(
             @PathVariable("customer_id") String customerId,
-            @RequestBody(required = false) @jakarta.validation.Valid StoredValueFreezeRequest request
+            @RequestBody @jakarta.validation.Valid StoredValueFreezeRequest request
     ) {
         return ApiResponse.ok(operations.recordingFailure("stored_value.unfrozen_failed", "customer.stored_value.freeze",
-                "customer_stored_value", customerId, null, () -> storedValueService.unfreeze(customerId,
-                        request == null ? null : request.projectId(),
-                        request == null ? null : request.merchantId(),
-                        request == null ? null : request.reason())));
+                "customer_stored_value", customerId, request.idempotencyKey(), () -> freezeService.unfreeze(customerId, request)));
     }
 
+    /** 第十八批 EC 段第 638 条（规矩 48）：提交人撤回本人待审批的通用卡冻结、解冻申请，复核单一并撤掉。失败落 stored_value.freeze_request_withdraw_failed。 */
+    @PostMapping("/stored-value/freeze-requests/{request_id}/withdraw")
+    public ApiResponse<StoredValueFreezeResult> withdrawStoredValueFreezeRequest(
+            @PathVariable("request_id") String requestId,
+            @RequestBody @jakarta.validation.Valid StoredValueFreezeWithdrawRequest request
+    ) {
+        return ApiResponse.ok(operations.recordingFailure("stored_value.freeze_request_withdraw_failed", "customer.stored_value.freeze",
+                "customer_stored_value", requestId, request.idempotencyKey(), () -> freezeService.withdraw(requestId, request)));
+    }
+
+    /**
+     * 第十八批 EC 段第 637 条 637-R1（看-25 落实句「办退卡须客人短信验证码或动态码确认。」）：退卡前把验证码发到客人档案手机号。发码不算用掉单次授权，
+     * 真正退卡那一次才用掉。失败落 stored_value.refund_sms_code_request_failed。
+     */
+    @PostMapping("/stored-value/{customer_id}/refund-code")
+    @com.complex.platform.access.DoesNotConsumeSingleUseGrant
+    public ApiResponse<StoredValueRefundConfirmService.SmsCodeSent> requestStoredValueRefundCode(
+            @PathVariable("customer_id") String customerId,
+            @RequestBody @jakarta.validation.Valid StoredValueRefundCodeRequest request
+    ) {
+        return ApiResponse.ok(operations.recordingFailure("stored_value.refund_sms_code_request_failed", "customer.stored_value.refund",
+                "customer_stored_value", customerId, request.idempotencyKey(), () -> refundConfirmService.requestSmsCode(customerId, request)));
+    }
+
+    /** 637-R2：退卡须带客人的短信验证码或动态退卡码，柜台退卡同。 */
     @PostMapping("/stored-value/{customer_id}/refund")
     public ApiResponse<CustomerStoredValueTransactionRecord> refundStoredValue(
             @PathVariable("customer_id") String customerId,
             @RequestBody @jakarta.validation.Valid StoredValueRefundRequest request
     ) {
         return ApiResponse.ok(operations.recordingFailure("stored_value.refund_failed", "customer.stored_value.refund",
-                "customer_stored_value", customerId, request.idempotencyKey(), () -> storedValueService.refund(customerId,
-                        request.projectId(), request.merchantId(), request.amountCent() == null ? 0L : request.amountCent(),
-                        request.reason(), Boolean.TRUE.equals(request.closeAccount()), request.idempotencyKey())));
+                "customer_stored_value", customerId, request.idempotencyKey(), () -> refundConfirmService.refund(customerId, request)));
     }
 
     /**
@@ -155,10 +180,7 @@ public class LoyaltyController {
             @RequestBody @jakarta.validation.Valid StoredValueCounterRefundRequest request
     ) {
         return ApiResponse.ok(operations.recordingFailure("stored_value.counter_refund_failed", "customer.stored_value.refund",
-                "customer_stored_value", customerId, request.idempotencyKey(), () -> storedValueService.counterRefund(customerId,
-                        request.projectId(), request.merchantId(), request.amountCent() == null ? 0L : request.amountCent(),
-                        request.reason(), Boolean.TRUE.equals(request.closeAccount()), request.redemptionVoucherNo(),
-                        request.idempotencyKey())));
+                "customer_stored_value", customerId, request.idempotencyKey(), () -> refundConfirmService.counterRefund(customerId, request)));
     }
 
     /**
@@ -260,7 +282,8 @@ public class LoyaltyController {
                             request.refundAllowed() == null || request.refundAllowed(),
                             request.refundRatioBps() == null ? 10000 : request.refundRatioBps());
                     audit.recordSuccess("stored_value.merchant_refund_rule_configured", "customer.stored_value.refund", "merchant",
-                            request.merchantId(), null, null, java.util.Map.of());
+                            request.merchantId(), null, null, java.util.Map.of("refund_allowed", saved.refundAllowed(),
+                                    "refund_ratio_bps", saved.refundRatioBps()));
                     return saved;
                 }));
     }

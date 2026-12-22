@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 动态码组件（BSM「有效期（刷新间隔）由后台统一设置、以 5 秒为单位可调、最长 60 秒；截图、转发出去的旧码过了有效期就作废」；
 // BSM「二维码原始值不存在手机本地，只在线核验」）：按服务端到期时刻显示，到点即隐藏并取新码；取码失败、切后台即隐藏；回前台先取新码；不写存储。
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -59,6 +59,17 @@ test("refreshFailureHidesPreviousCode", async () => {
   await tick(5000);
   expect(q(comp, "#qr-image")).toBeNull();
   expect(text(q(comp, "#qr-hidden"))).toContain("二维码已隐藏，请联网后重试");
+});
+
+// 第十八批 EC 段第 637 条 637-R4：储值卡动态退卡码按卡取。
+test("storedValueRefundCodeIsFetchedByAccount", async () => {
+  const { requests } = installWx({ "GET /api/v1/customer/stored-value/accounts/sv1/refund-code": ok({ account_id: "sv1", code: "svrf_1",
+    expires_at: "2026-10-24T08:00:15Z", refresh_interval_seconds: 15 }) }, TOKEN);
+  const comp = mount("components/dynamic-code/index", { properties: { kind: "stored_value_refund", targetId: "sv1" } });
+  await tick(0);
+  expect(requests.map((r) => r.key)).toEqual(["GET /api/v1/customer/stored-value/accounts/sv1/refund-code"]);
+  expect(q(comp, "#qr-image")).not.toBeNull();
+  expect(text(comp)).not.toContain("svrf_1");
 });
 
 test("neverWritesCodeToStorage", async () => {
