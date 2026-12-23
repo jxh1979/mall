@@ -1,4 +1,4 @@
-// 文件版本：V0.33
+// 文件版本：V0.34
 package com.complex.platform.governance.review;
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
@@ -78,7 +78,8 @@ class SupervisorReviewServiceTests {
                         "inventory.trace.scan_backfill", "bar.sales.backfill", "bar.service.backfill", "ticket.type.rule.publish",
                         com.complex.platform.finance.PaymentConfirmationService.action("bar_loan"),
                         com.complex.platform.finance.PaymentConfirmationService.action("general_card_consume"),
-                        com.complex.platform.finance.PaymentConfirmationService.action("amusement_domain_settlement"));
+                        com.complex.platform.finance.PaymentConfirmationService.action("amusement_domain_settlement"),
+                        com.complex.platform.finance.PaymentConfirmationService.action("former_payer_transfer"));
         assertThat(page.items()).extracting(SupervisorReviewPolicyRecord::policyCode).doesNotHaveDuplicates();
         assertThat(page.items())
                 .filteredOn(policy -> "contract_violation".equals(policy.actionType()))

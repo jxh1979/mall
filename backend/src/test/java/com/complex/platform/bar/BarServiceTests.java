@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -215,6 +215,7 @@ class BarServiceTests {
         commissionRateStub = new StubCommissionRateConfigPort(1500, 1000);
         billingService.commissionRateConfigPort = commissionRateStub;
         billingService.commissionResettlement = mock(BarCommissionResettlement.class);
+        barOrderService.billing = billingService;
         org.mockito.Mockito.doAnswer(invocation -> {
             BarCommissionCalculationRecord old = invocation.getArgument(1);
             barRepository.saveCommissionCalculation(new BarCommissionCalculationRecord(old.id(),old.billId(),old.salesStaffId(),

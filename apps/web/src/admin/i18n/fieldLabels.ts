@@ -1,4 +1,4 @@
-// 文件版本：V1.01
+// 文件版本：V1.02
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -4009,7 +4009,7 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   // 第十八批 AR 段第 233 条 233-R5：差异处理（第十八批裁决 59：增值税、文化事业建设费、附加税出补提或冲回调整单，企业所得税与其他税费按季核对拉平）。
   difference_mechanism: { adjustment: "补提／冲回调整单", alignment: "按季核对拉平" },
   // 第十八批 AR 段第 233 条 233-R6：成本分项（平台主体按第十八批裁决 60；酒吧经营主体同持股分红明细行类型与中文名）与汇总口径。
-  cost_type: { payroll: "工资单税前应发", payroll_retro_receivable: "离职员工提成追收（冲减工资）",
+  cost_type: { payroll: "工资单税前应发", payroll_former_payer: "原公司提成往来", payroll_retro_receivable: "离职员工提成追收（冲减工资）",
     payroll_retro_bad_debt: "离职员工提成追收转坏账（加回工资）", pool_distribution: "通票分账池内分配", pool_distribution_retro: "通票分账追溯调整", exclusive_direct_settlement: "专属直付按内部结算价应直付",
     channel_fee: "渠道费（通路费与销售渠道费）", channel_fee_retro: "渠道费追溯调整", gift_redemption: "赠送权益兑付", compensation_fulfillment: "游乐故障补偿履约",
     amusement_domain_settlement: "游乐域内结算",   // 第十八批 BR 段 357-R4（裁决 60「作为付款方的内部结算应付」）
@@ -4135,7 +4135,7 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
     termination_penalty: "退租违约金", deposit_refund: "退租押金退还", deposit: "押金",
     contract_rent: "合同租金", contract_property_fee: "物业费", energy_fee: "能源费",
     turnover_rent: "营业额抽成租金", dividend_payout: "持股分红发放", bar_bill: "酒吧账单",
-    dispatch_commission_transfer: "派驻提成月结拨付", bar_payroll_transfer: "酒吧报酬月结拨付", staff_payroll: "员工工资",
+    dispatch_commission_transfer: "派驻提成月结拨付", bar_payroll_transfer: "酒吧报酬月结拨付", former_payer_transfer: "原公司报酬往来", staff_payroll: "员工工资",
     staff_retro_recovery: "离职员工提成追收",
     staff_bar_recovery: "离职员工酒吧收入追收",
     // 第十八批 DH 段第 395 条 E1-R13：开票清单追溯补退组的来源键（同后端 AR_AP_SOURCE_TYPE_LABELS）。

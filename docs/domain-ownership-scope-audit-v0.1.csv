@@ -80,6 +80,7 @@ bar_bills,direct,merchant_id,merchant_id column on bar_bills,ready for project/m
 bar_business_day_configs,direct,project_id,project_id column on bar_business_day_configs,ready for project/merchant scoped query enforcement,V0.10,covered
 bar_combo_items,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
 bar_combos,direct,merchant_id,merchant_id column on bar_combos,ready for project/merchant scoped query enforcement,V0.10,covered
+bar_commission_as_of,inherited,bill_id,bill_id -> bar_bills -> bar_orders -> venue/project scope,must join through scope path before multi-complex rollout,V0.10,covered
 bar_commission_calculations,inherited,bill_id,bill_id -> bar_bills -> bar_orders -> venue/project scope,must join through scope path before multi-complex rollout,V0.10,covered
 bar_commission_current,inherited,bill_id,bill_id -> bar_bills -> bar_orders -> venue/project scope,must join through scope path before multi-complex rollout,V0.10,covered
 bar_commission_notice_periods,direct,project_id,project_id column on bar_commission_notice_periods,ready for project/merchant scoped query enforcement,V0.10,covered

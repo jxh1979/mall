@@ -1,13 +1,15 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
+import com.complex.platform.access.staff.FormerPayer;
 import com.complex.platform.access.staff.JdbcStaffRepository;
 import com.complex.platform.access.staff.StaffService;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.evidence.EvidenceAttachmentValidator;
@@ -53,6 +55,15 @@ public class CommissionRetroRecovery {
             + " AND (x.source_id = l.id OR starts_with(x.source_id, l.id || '#'))), 0)";
     private static final String BOOKED = "COALESCE((SELECT SUM(s.amount_cent) FROM ar_ap_item_sources s WHERE s.source_type = 'staff_commission_ledger'"
             + " AND s.source_id = l.id), 0)";
+    /** 台账行（别名 l）所调提成当时进的那张工资单。 */
+    private static final String ORIGIN = " LEFT JOIN LATERAL (SELECT s.id AS statement_id, s.payer_company_id AS payer,"
+            + " COALESCE(e.entity_name, p.name, s.payer_company_id) AS payer_name, s.project_id, s.merchant_id, COALESCE(b.merchant_id, b.bar_id) AS bar"
+            + " FROM settlement_config_retro_items i JOIN bar_commission_calculations c ON c.id = i.document_id JOIN bar_bills b ON b.id = c.bill_id"
+            + " JOIN staff_payroll_statement_lines x ON x.source_type = 'bar_commission' AND x.source_id = c.id"
+            + " JOIN staff_payroll_statements s ON s.id = x.statement_id AND s.payer_company_id IS NOT NULL"
+            + " LEFT JOIN business_entities e ON e.id = s.payer_company_id LEFT JOIN projects p ON p.id = s.payer_company_id"
+            + " WHERE i.phase = 'executed' AND i.document_type = 'bar_commission_calculation'"
+            + " AND (i.adjustment_ref = split_part(l.id, '~', 1) OR i.reversal_ref = l.id) LIMIT 1) o ON TRUE";
     private static final String CHAIN = "WITH RECURSIVE chain AS (SELECT id FROM ar_ap_items WHERE id = :root"
             + " UNION SELECT i.id FROM ar_ap_items i JOIN chain c ON i.origin_item_id = c.id) ";
 
@@ -66,10 +77,13 @@ public class CommissionRetroRecovery {
     private final IdempotencyService idempotency;
     private final AuthorizationService authorization;
     private final EvidenceAttachmentValidator attachments;
+    private final InternalPayDayService payDays;
+    private final PiiCipher pii;
 
     public CommissionRetroRecovery(NamedParameterJdbcTemplate jdbc, JdbcStaffRepository staff, FinanceRepository finance, RetroLedger ledger,
                                    BusinessDayResolver businessDays, AuditEventService audit, RetroNotices notices, IdempotencyService idempotency,
-                                   AuthorizationService authorization, EvidenceAttachmentValidator attachments) {
+                                   AuthorizationService authorization, EvidenceAttachmentValidator attachments,
+                                   InternalPayDayService payDays, PiiCipher pii) {
         this.jdbc = jdbc;
         this.staff = staff;
         this.finance = finance;
@@ -80,11 +94,17 @@ public class CommissionRetroRecovery {
         this.idempotency = idempotency;
         this.authorization = authorization;
         this.attachments = attachments;
+        this.payDays = payDays;
+        this.pii = pii;
     }
 
-    /** 一行还没扣完（负）或没补完（正）的追溯台账。 */
+    /** 一行还没扣完（负）或没补完（正）的追溯台账；origin 是当时发这笔提成的工资单，没发过为空。 */
     public record Open(String id, String applicationId, long amountCent, long takenCent, long remainingCent, String month, String note,
-                       Instant createdAt) {
+                       Instant createdAt, FormerPayer.Origin origin) {
+        /** 第 889 条：当时发这笔提成的公司不是 payer（员工换了公司）才返回那张工资单。 */
+        public FormerPayer.Origin formerPayer(String payer) {
+            return origin == null || origin.payer().equals(payer) ? null : origin;
+        }
     }
 
     /** 离职结算已办完：最后一张工资单、发薪公司、综合体、商户与办完时刻。 */
@@ -121,8 +141,8 @@ public class CommissionRetroRecovery {
 
     private List<Open> rows(String userId, String month, boolean all) {
         List<Open> rows = new ArrayList<>();
-        jdbc.query("SELECT l.id, l.source_id, l.amount_cent, l.month, l.note, l.created_at, " + PAID + " AS paid, " + BOOKED + " AS booked"
-                        + " FROM staff_commission_ledger l WHERE l.user_id = :u AND l.source_type = 'settlement_retro'"
+        jdbc.query("SELECT l.id, l.source_id, l.amount_cent, l.month, l.note, l.created_at, " + PAID + " AS paid, " + BOOKED + " AS booked, o.*"
+                        + " FROM staff_commission_ledger l" + ORIGIN + " WHERE l.user_id = :u AND l.source_type = 'settlement_retro'"
                         + " AND (l.month = :m OR :all OR (l.amount_cent < 0 AND l.month < :m)) ORDER BY l.created_at, l.id",
                 new MapSqlParameterSource().addValue("u", userId).addValue("m", month).addValue("all", all), rs -> {
                     long amount = rs.getLong("amount_cent");
@@ -130,7 +150,9 @@ public class CommissionRetroRecovery {
                     long remaining = Math.abs(amount) - taken - rs.getLong("booked");
                     if (remaining > 0) {
                         rows.add(new Open(rs.getString("id"), rs.getString("source_id"), amount, taken, remaining, rs.getString("month"),
-                                rs.getString("note"), rs.getTimestamp("created_at").toInstant()));
+                                rs.getString("note"), rs.getTimestamp("created_at").toInstant(), rs.getString("statement_id") == null ? null
+                                : new FormerPayer.Origin(rs.getString("statement_id"), rs.getString("payer"), rs.getString("payer_name"),
+                                        rs.getString("project_id"), rs.getString("merchant_id"), rs.getString("bar"))));
                     }
                 });
         return rows;
@@ -160,7 +182,7 @@ public class CommissionRetroRecovery {
     }
 
     /**
-     * 离职结算办完还没扣完的记成应收（EC-R2 三）：每份申请一条 staff_retro_recovery 应收，往来对方＝员工账号、不挂商户；每行台账一条来源，
+     * 离职结算办完还没扣完的记成应收（EC-R2 三）：每份申请、每家欠款公司一条（第 889 条：换过公司的记在当时发这笔提成的公司名下）staff_retro_recovery 应收，往来对方＝员工账号、不挂商户；每行台账一条来源，
      * 建行晚于离职结算办完的用 arap_src_rx_（执行时已结算完、整笔直接记应收），其余 arap_src_rr_。幂等：全部靠剩余＞0 判。
      */
     public void bookReceivables(String userId, boolean preview) {
@@ -173,13 +195,14 @@ public class CommissionRetroRecovery {
             com.complex.platform.access.staff.BarIncomeRecovery.book(jdbc.getJdbcTemplate(), finance, userId, so,
                     businessDays, staff);
         }
-        Map<String, List<Open>> byApplication = new TreeMap<>();
+        Map<String, List<Open>> debts = new TreeMap<>();
         for (Open o : rows(userId, "0000-00", true)) {
             if (o.amountCent() < 0) {
-                byApplication.computeIfAbsent(o.applicationId(), k -> new ArrayList<>()).add(o);
+                var former = o.formerPayer(so.payerCompanyId());
+                debts.computeIfAbsent(o.applicationId() + "|" + (former == null ? "" : former.payer()), k -> new ArrayList<>()).add(o);
             }
         }
-        if (byApplication.isEmpty()) {
+        if (debts.isEmpty()) {
             return;
         }
         Instant now = Instant.now();
@@ -187,17 +210,19 @@ public class CommissionRetroRecovery {
         String month = YearMonth.from(today).toString();
         LocalDate due = StaffService.nextInternalPayDayAfter(staff.internalSettlementPayDays(), today);
         String name = staffName(userId);
-        for (Map.Entry<String, List<Open>> group : byApplication.entrySet()) {
-            String application = group.getKey();
-            List<Open> rows = group.getValue();
+        for (List<Open> rows : debts.values()) {
+            String application = rows.getFirst().applicationId();
+            var former = rows.getFirst().formerPayer(so.payerCompanyId());
+            String payer = former == null ? so.payerCompanyId() : former.payer();
+            String project = former == null ? so.projectId() : former.project();
             long total = rows.stream().mapToLong(Open::remainingCent).sum();
-            String sourceId = so.statementId() + ":" + Hashing.idempotencyCode(String.join(",",
+            String sourceId = (former == null ? so.statementId() : former.statementId()) + ":" + Hashing.idempotencyCode(String.join(",",
                     new TreeSet<>(rows.stream().map(o -> o.id() + ":" + o.remainingCent()).toList())));
             var exec = new SettlementConfigRetroRecalculator.RetroExecution(application, null, CommissionRateRetroRecalculator.FEE_LABEL, now,
                     preview, today, month, 0, null, Map.of(), 0L, new SettlementConfigRetroRecalculator.RetroParties());
-            String item = ledger.post(exec, new RetroLedger.Entry(application, "commission", -total, "employee", userId, null, so.projectId(),
-                    so.projectId(), RECEIVABLE_SOURCE, sourceId, originMonths(application, userId, rows), month, due, "离职员工" + name + "的提成", null,
-                    null, so.payerCompanyId()));
+            String item = ledger.post(exec, new RetroLedger.Entry(application, "commission", -total, "employee", userId, null, project,
+                    project, RECEIVABLE_SOURCE, sourceId, originMonths(application, userId, rows), month, due, "离职员工" + name + "的提成", null,
+                    null, payer));
             for (Open o : rows) {
                 String prefix = o.createdAt().isAfter(so.settledAt()) ? "arap_src_rx_" : "arap_src_rr_";
                 finance.saveArApItemSource(new ArApItemSourceRecord(prefix + Hashing.idempotencyCode(item + "|" + o.id()), item, LEDGER, o.id(),
@@ -206,7 +231,7 @@ public class CommissionRetroRecovery {
             if (!preview) {
                 audit.recordSuccess("staff.commission_retro.receivable_booked", "staff.payroll.manage", "ar_ap_item", item, null, null,
                         Map.of("user_id", userId, "application_id", application, "amount_cent", total, "statement_id", so.statementId()));
-                notices.notifyCompanyFinance(application, so.payerCompanyId(), "离职员工" + name + "应退卡座提成 " + RetroText.money(total)
+                notices.notifyCompanyFinance(application, payer, "离职员工" + name + "应退卡座提成 " + RetroText.money(total)
                         + "，已记成应收，请财务追收", "retro-receivable:" + item);
             }
         }
@@ -214,7 +239,7 @@ public class CommissionRetroRecovery {
 
     /** 这些台账行所调提成的原营业日月份。 */
     private List<String> originMonths(String application, String userId, List<Open> rows) {
-        List<String> ids = rows.stream().map(Open::id).toList();
+        List<String> ids = rows.stream().map(o -> o.id().split("~")[0]).toList();
         TreeSet<String> months = new TreeSet<>();
         jdbc.query("SELECT adjustment_ref, business_date FROM settlement_config_retro_items WHERE application_id = :a AND phase = 'executed'"
                 + " AND payee_user_id = :u AND adjustment_ref IS NOT NULL", Map.of("a", application, "u", userId), rs -> {
@@ -267,9 +292,10 @@ public class CommissionRetroRecovery {
                         "current_item_id", current.id()));
     }
 
-    /** 工资定格之后（EC-R2 四 c）：扣不完的转应收；剩余为 0 的待处理结清。 */
+    /** 工资定格之后（EC-R2 四 c）：扣不完的转应收；原公司多发少发的挂两家公司往来（第 889 条）；剩余为 0 的待处理结清。 */
     public void afterSettle(String userId, String statementId) {
         bookReceivables(userId, false);
+        FormerPayer.book(jdbc.getJdbcTemplate(), finance, payDays, statementId);
         jdbc.update("UPDATE staff_payroll_pending_sources p SET status = 'resolved', resolved_statement_id = :s, resolved_at = clock_timestamp()"
                 + " WHERE p.user_id = :u AND p.source_type = '" + PENDING_CODE + "' AND p.status = 'pending'"
                 + " AND EXISTS (SELECT 1 FROM staff_commission_ledger l WHERE l.id = p.source_id AND abs(l.amount_cent) - abs(" + PAID + ") - " + BOOKED
@@ -571,7 +597,8 @@ public class CommissionRetroRecovery {
                 });
     }
 
-    private static String name(String value) {
+    private String name(String stored) {
+        String value = pii.decrypt(stored);
         return value == null || value.isBlank() ? "未登记姓名" : value;
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -90,7 +90,9 @@ class BarCommissionSnapshotProdHttpTests {
         String head = "head_lock_" + seq;
         actor = admission.webApplicant(web, clerk, head, project, merchant, "bar.table_session.create","bar.table_session.view","bar.order.create",
                 "bar.table_commission.calculate","bar.table_session.attribution_reassign","bar.bill.split_merge","bar.payroll.view",
-                "finance.payment.register","bar.bill.reopen","bar.bill.adjust");
+                "finance.payment.register","bar.bill.reopen","bar.bill.adjust","bar.bill.refund","bar.bill.tip","bar.order_item.void");
+        jdbc.update("INSERT INTO refund_authority_limits(id,subject_type,subject_id,refund_domain,limit_amount_cent) "
+                + "VALUES(?,'staff',?,'bar',100000000)", "limit_lock_" + seq, clerk);
         supervisor = web.staff(head,"staff",project,merchant,"governance.supervisor_review.view",
                 "governance.supervisor_review.manage","governance.supervisor_review.approve");
         web.staff(sales,"staff",project,merchant,"bar.order.create");
@@ -231,8 +233,161 @@ class BarCommissionSnapshotProdHttpTests {
 
     @Autowired private com.complex.platform.common.BusinessDayResolver days;
 
+    /** 第 819 条。计提之后每退一次就减一次提成，已月结拨付的同时向人员所属主体追回差额。 */
+    @Test
+    void eachRefundAfterCalculationReducesTheCommissionAndRecoversThePaidDispatchDifference() throws Exception {
+        open();
+        String bill = settledBill(order());
+        dispatched();
+        String month = java.time.YearMonth.from(days.barBillBusinessDate(bill)).toString();
+        jdbc.update("INSERT INTO bar_commission_settlements(id,month,merchant_id,company_id,project_id,amount_cent,calculation_count,"
+                + "staff_count,due_date,created_at) VALUES(?,?,?,?,?,1315,1,1,CURRENT_DATE,clock_timestamp())",
+                "paid_"+seq,month,merchant,"company_"+seq,project);
+        refund(bill, "goods", 1000);
+        assertThat(commission(bill)).isEqualTo(1142L);
+        refund(bill, "goods", 600);
+        assertThat(commission(bill)).isEqualTo(1038L);
+        assertThat(transfers("receivable", month)).containsExactly(104L, 173L);
+        refund(bill, "goods", 6000);
+        assertThat(commission(bill)).isZero();
+        assertThat(jdbc.queryForObject("SELECT commission_amount_cent FROM bar_commission_calculations WHERE bill_id=?",
+                Long.class, bill)).isEqualTo(1315L);
+    }
+
+    /** 第 819 条。退品驳回把退款冲销后，提成按恢复的收入补回。 */
+    @Test
+    void rejectedItemReturnRestoresTheCommission() throws Exception {
+        open();
+        String order = order();
+        String bill = settledBill(order);
+        String item = jdbc.queryForObject("SELECT id FROM bar_order_items WHERE order_id=?", String.class, order);
+        String request = admitted("orders/" + order + "/void-item", order, "bar.order_item_void", Map.of("order_item_id", item,
+                "reason", "客人退掉未上的酒", "return_to_stock", false, "bill_id", bill)).path("id").asText();
+        assertThat(commission(bill)).isZero();
+        var reviewer = new WebLoginFixture(mockMvc, jdbc).staff("rev_lock_"+seq,"staff",project,merchant,"bar.order_item.void_decide");
+        mockMvc.perform(post("/api/v1/bar/order-item-voids/" + request + "/decision").with(reviewer).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("idempotency_key","reject_"+seq,"decision","rejected","reason","已出品，不予退品"))))
+                .andExpect(status().isOk());
+        assertThat(commission(bill)).isEqualTo(1315L);
+    }
+
+    /** 第 819 条。小费不在提成基数里，退小费不减提成。 */
+    @Test
+    void refundedTipLeavesTheCommissionUnchanged() throws Exception {
+        open();
+        String bill = settledBill(order());
+        jdbc.update("UPDATE bar_bills SET tip_amount_cent=500, paid_amount_cent=paid_amount_cent+500 WHERE id=?", bill);
+        jdbc.update("INSERT INTO bar_payroll_bill_components(id,source_bill_id,session_id,source_table_id,project_id,merchant_id,business_date,"
+                + "component_type,amount_cent,original_base_cent,source_event_id,source_snapshot,collection_bill_id) "
+                + "SELECT ?,b.id,s.session_id,s.table_id,?,?,CURRENT_DATE,'tip',500,500,?,'{}'::jsonb,b.id FROM bar_bills b "
+                + "JOIN bar_order_service_sources s ON s.order_id=b.order_id WHERE b.id=?", "tip_"+seq, project, merchant, "tip_"+seq, bill);
+        refund(bill, "tip", 500);
+        assertThat(commission(bill)).isEqualTo(1315L);
+    }
+
+    /** 第 819 条。账单那天已锁日结的，原月拨付不变，差额记在退款当月。 */
+    @Test
+    void refundOfALockedDayIsBookedInTheRefundMonth() throws Exception {
+        open();
+        String order = order();
+        String bill = settledBill(order);
+        dispatched();
+        java.time.LocalDate sold = java.time.LocalDate.of(2025, 6, 15);
+        jdbc.update("UPDATE bar_order_service_sources SET business_date=? WHERE order_id=?", sold, order);
+        jdbc.update("INSERT INTO finance_daily_closes(id,business_date,scope_type,scope_id,status,created_at) VALUES(?,?,'bar',?,'locked',now())",
+                "close_lock_"+seq, sold, merchant);
+        refund(bill, "goods", 1000);
+        assertThat(commission(bill)).isEqualTo(1142L);
+        assertThat(staffRows.aggregateDispatchedCommissions("2025-06")).extracting(row -> ((Number) row.get("amount_cent")).longValue())
+                .containsExactly(1315L);
+        String current = java.time.YearMonth.from(days.merchantBusinessDate(null, merchant, Instant.now())).toString();
+        assertThat(transfers("receivable", current)).containsExactly(173L);
+    }
+
+    /** 第 823 条。第二次反结只改派销售，基数没变也按新岗位费率重算。 */
+    @Test
+    void secondReopenThatOnlyReassignsTheSalesRecalculatesTheAmount() throws Exception {
+        configure("non_sales", 1065);
+        String session = open();
+        String bill = settledBill(order());
+        approved(bill,"reopen","bar.bill_reopen",Map.of("reason","账单重开改正"));
+        approved(bill,"adjustments","bar.bill_waiver", Map.of("adjustment_type","waiver","amount_cent",1000,
+                "reason","服务问题减免","evidence_attachment_ids",List.of("att_"+seq)));
+        send("bills/" + bill + "/settle",Map.of("payment_id","second_"+seq,"payment_channel","cash","settlement_amount_cent",6600));
+        assertThat(commission(bill)).isEqualTo(1142L);
+        approved(bill,"reopen","bar.bill_reopen",Map.of("reason","销售记错了人"));
+        send("table-sessions/" + session + "/attribution-reassign", Map.of("guest_source","marketing","sales_staff_id",clerk));
+        send("bills/" + bill + "/settle",Map.of("payment_id","third_"+seq,"payment_channel","cash","settlement_amount_cent",6600));
+        assertThat(commission(bill)).isEqualTo(703L);
+    }
+
+    /** 第 822 条。已按 20% 追溯过的提成，退款后只按 20% 对减少的收入再收回一笔，派驻拨付同步。 */
+    @Test
+    void refundOfARetroactivelyRatedBillAddsOneMoreRetroAdjustment() throws Exception {
+        open();
+        String bill = settledBill(order());
+        dispatched();
+        String config = configure("sales", 2000);
+        String application = "retro_lock_" + seq, ledger = "scr_lock_" + seq;
+        jdbc.update("INSERT INTO settlement_config_retro_applications(id,config_type,config_id,retro_from,retro_to,reason,reason_category,status,"
+                + "submitted_by,executed_at) VALUES(?,'commission_rate',?,DATE '2020-01-01',DATE '2020-01-02','合同晚签','late_contract',"
+                + "'executed',?,now())", application, config, clerk);
+        jdbc.update("INSERT INTO settlement_config_retro_items(application_id,phase,document_type,document_id,business_date,original_amount_cent,"
+                + "retro_amount_cent,impact_cent,adjustment_ref) SELECT ?,'executed','bar_commission_calculation',id,DATE '2020-01-01',1315,1520,205,? "
+                + "FROM bar_commission_calculations WHERE bill_id=?", application, ledger, bill);
+        jdbc.update("INSERT INTO staff_commission_ledger(id,user_id,month,source_type,source_id,amount_cent,created_at,project_id) "
+                + "VALUES(?,?,'2020-01','settlement_retro',?,205,now(),?)", ledger, sales, application, project);
+        refund(bill, "goods", 1000);
+        assertThat(jdbc.queryForList("SELECT amount_cent FROM staff_commission_ledger WHERE source_id=? AND user_id=? ORDER BY amount_cent DESC",
+                Long.class, application, sales)).containsExactly(205L, -27L);
+        String current = java.time.YearMonth.from(days.merchantBusinessDate(null, merchant, Instant.now())).toString();
+        assertThat(transfers("receivable", current)).containsExactly(27L);
+
+        send("bills/" + bill + "/anomaly", Map.of("reason","客人称整单不是本桌消费"));
+        var supervisor = new WebLoginFixture(mockMvc, jdbc).staff("sup_lock_"+seq,"staff",project,merchant,"bar.bill.anomaly.resolve");
+        mockMvc.perform(post("/api/v1/bar/bills/" + bill + "/anomaly/resolve").with(supervisor).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("idempotency_key","void_"+seq,"resolution","voided_reversed","reason","核实整单记错"))))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT sum(amount_cent) FROM staff_commission_ledger WHERE source_id=? AND user_id=?",
+                Long.class, application, sales)).isZero();
+    }
+
+    @Autowired private com.complex.platform.access.staff.JdbcStaffRepository staffRows;
+
+    /** 7600 分的账单现金结清并按 17.3% 计提 1315 分。 */
+    private String settledBill(String order) throws Exception {
+        String bill = send("orders/" + order + "/bill",Map.of()).path("id").asText();
+        send("bills/" + bill + "/settle", Map.of("payment_id","first_"+seq,"payment_channel","cash","settlement_amount_cent",7600));
+        assertThat(commission(bill)).isEqualTo(1315L);
+        return bill;
+    }
+
+    private long commission(String bill) throws Exception {
+        return send("bills/" + bill + "/commissions/calculate",Map.of()).path("commission_amount_cent").asLong();
+    }
+
+    private void dispatched() {
+        jdbc.update("INSERT INTO staff_dispatch_records(id,user_id,company_id,merchant_id,project_id,start_date) "
+                + "VALUES(?,?,?,?,?,DATE '2020-01-01')","dispatch_"+seq,sales,"company_"+seq,merchant,project);
+    }
+
+    private List<Long> transfers(String direction, String month) {
+        return jdbc.queryForList("SELECT amount_cent FROM ar_ap_items WHERE source_type='dispatch_commission_transfer' AND direction=? "
+                + "AND merchant_id=? AND counterparty_id=? AND accounting_period=? ORDER BY amount_cent", Long.class, direction, merchant, "company_"+seq, month);
+    }
+
+    private void refund(String bill, String component, long cents) throws Exception {
+        approved(bill,"adjustments","bar.bill_waiver", Map.of("adjustment_type","refund","amount_cent",cents,"reason","客人退款",
+                "evidence_attachment_ids",List.of("att_"+seq),
+                "refund_lines",List.of(Map.of("source_bill_id",bill,"component_type",component,"amount_cent",cents))));
+    }
+
     private void approved(String bill, String operation, String action, Map<String,Object> request) throws Exception {
-        String path="/api/v1/bar/bills/"+bill+"/"+operation;
+        admitted("bills/"+bill+"/"+operation, bill, action, request);
+    }
+
+    private JsonNode admitted(String endpoint, String object, String action, Map<String,Object> request) throws Exception {
+        String path="/api/v1/bar/"+endpoint;
         var data = new java.util.LinkedHashMap<>(request);
         data.put("idempotency_key","approval_"+seq+(++step));
         var body = json.writeValueAsBytes(data);
@@ -241,15 +396,16 @@ class BarCommissionSnapshotProdHttpTests {
         assertThat(json.readTree(pending.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).path("detail_code").asText())
                 .isEqualTo("ADMISSION_BLOCKED");
         String id=jdbc.queryForObject("SELECT review_id FROM supervisor_review_decisions WHERE object_id=? AND action_type=? "
-                + "AND review_status='pending_review'",String.class,bill,action);
+                + "AND review_status='pending_review'",String.class,object,action);
         String url="/api/v1/platform/supervisor-review/"+id;
         mockMvc.perform(post(url+"/chain/regenerate").with(supervisor))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
         mockMvc.perform(post(url+"/approve").with(supervisor).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(Map.of(
                 "idempotency_key","approved_"+seq+(++step),"decision","approved","comment","已核对账单"))))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
-        mockMvc.perform(post(path).with(actor).contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+        var done = mockMvc.perform(post(path).with(actor).contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse();
+        assertThat(done.getStatus()).as(done.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).isEqualTo(200);
+        return json.readTree(done.getContentAsByteArray()).path("data");
     }
 
     @Test

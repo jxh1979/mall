@@ -2,7 +2,7 @@ package com.complex.platform.access.staff;
 
 import com.complex.platform.common.api.ApiException;
 
-// 文件版本：V0.32
+// 文件版本：V0.33
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -433,7 +433,7 @@ public class JdbcStaffRepository {
                        COALESCE(SUM(c.commission_amount_cent), 0) AS amount_cent,
                        COUNT(c.id) AS calculation_count,
                        COUNT(DISTINCT c.sales_staff_id) AS staff_count
-                  FROM bar_commission_current c
+                  FROM bar_commission_as_of(:month) c
                   JOIN bar_bills b ON b.id = c.bill_id
                   JOIN (VALUES :accrual_days) AS k(id, accrual_day) ON k.id = c.id
                   JOIN staff_dispatch_records d
@@ -447,7 +447,7 @@ public class JdbcStaffRepository {
                    AND b.settlement_status = 'settled'
                  GROUP BY COALESCE(b.merchant_id, b.bar_id), d.company_id
                  ORDER BY 1, 2
-                """, Map.of("commission_ids", commissions, "accrual_days", accrualDays));
+                """, Map.of("month", month, "commission_ids", commissions, "accrual_days", accrualDays));
     }
 
     private static final String SETTLEMENT_SELECT = """

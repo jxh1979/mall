@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.38
+// 文件版本：V0.39
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -1886,6 +1886,8 @@ class JdbcFinanceRepository implements FinanceRepository {
     @Override
     public List<TurnoverRentRuleRecord> findTurnoverRentRulesForPeriod(
             String contractId, String merchantId, LocalDate periodStart, LocalDate periodEnd) {
+        // 第 825 条：首版月中起用的，当月也算覆盖。首版＝本合同与它的变更链前序合同都没有起日更早的正式版本，否则属月中换版，不放行。
+        // 第 824 条：先批准、后来下线的版本，不挡它下线之后才批准的版本。
         return jdbcTemplate.query("""
                 SELECT r.id, r.contract_id, r.merchant_id, r.rule_name, r.rate_bps,
                        r.min_amount_cent, r.max_amount_cent, r.effective_from, r.effective_to,
@@ -1894,7 +1896,15 @@ class JdbcFinanceRepository implements FinanceRepository {
                  WHERE r.contract_id IS NOT DISTINCT FROM :contract_id
                    AND r.merchant_id = :merchant_id AND r.is_draft = FALSE
                    AND r.archive_reason IS NULL
-                   AND r.effective_from <= :period_start
+                   AND (r.effective_from <= :period_start OR (r.effective_from <= :period_end AND NOT EXISTS (
+                       WITH RECURSIVE chain(id) AS (
+                           SELECT CAST(r.contract_id AS text)
+                           UNION
+                           SELECT c.rent_terms ->> 'parentContractId' FROM chain
+                             JOIN contracts c ON c.id = chain.id AND c.merchant_id = r.merchant_id)
+                       SELECT 1 FROM turnover_rent_rules earlier JOIN chain ON chain.id = earlier.contract_id
+                        WHERE earlier.merchant_id = r.merchant_id AND earlier.is_draft = FALSE
+                          AND earlier.effective_from < r.effective_from)))
                    AND (r.effective_to IS NULL OR r.effective_to >= :period_end)
                    AND NOT EXISTS (
                        SELECT 1 FROM turnover_rent_rules newer
@@ -1905,7 +1915,9 @@ class JdbcFinanceRepository implements FinanceRepository {
                               OR (newer.effective_from = r.effective_from
                                   AND (newer.activation_sequence IS NULL OR r.activation_sequence IS NULL
                                       OR newer.activation_sequence > r.activation_sequence)))
-                          AND newer.effective_from <= :period_end)
+                          AND newer.effective_from <= :period_end
+                          AND (newer.archive_reason IS NULL
+                              OR COALESCE(newer.activation_sequence > r.activation_sequence, TRUE)))
                 """, new MapSqlParameterSource()
                 .addValue("contract_id", contractId, java.sql.Types.VARCHAR)
                 .addValue("merchant_id", merchantId)

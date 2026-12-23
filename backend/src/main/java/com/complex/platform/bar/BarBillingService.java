@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import static com.complex.platform.bar.BarBillRecords.*;
 import static com.complex.platform.bar.BarValidation.*;
@@ -779,7 +779,10 @@ public class BarBillingService {
         ));
         if ("refund".equals(type) && payrollRefunds != null) payrollRefunds.record(savedAdjustment, refundLines);
         if (retained > 0) saveMinSpendRetained(bill, retained, afterPayable, reason, requestedBy, actual.idempotencyKey(), now);
-        if ("refund".equals(type)) reconcileRewards(bill.id());
+        if ("refund".equals(type)) {
+            resettleCommission(bill);
+            reconcileRewards(bill.id());
+        }
         if ("refund".equals(type) && refundStatus != null) refundStatus.refresh(bill.id());
         // 第十批 TK-24-R3（BSM L1064「结账补足的差额按普通消费计入」）：补足后重判台组进度，达标即退定金。
         if ("min_spend_top_up".equals(type) && depositSettlements != null) depositSettlements.evaluateForOrder(bill.orderId());
@@ -925,7 +928,9 @@ public class BarBillingService {
                 .filter(a -> "applied".equals(a.status()))
                 .mapToLong(a -> switch (a.adjustmentType()) {
                     // 第十批 TK-25-R2（Q28「不重复收款、收入或奖励」）：留款抵用部分原账单已计提，不再计入本单基数。
-                    case "waiver", "refund", "min_spend_retained_applied" -> a.amountCent();
+                    case "waiver", "min_spend_retained_applied" -> a.amountCent();
+                    // 第 819 条。退款里的服务费和小费本来就不在提成基数里，只减商品部分。
+                    case "refund" -> repository.refundGoodsCent(a.id(), a.amountCent());
                     case "waiver_reversal", "refund_reversal" -> -a.amountCent();
                     // 第十八批 AU 段收尾复核（BSM:1064「结账补足的差额按普通消费计入该商户营业额、营业额抽成基数与销售提成基数」；ENUM:117；
                     // 决策台账 B-08「补足差额按普通消费计入营业额、抽成和提成基数」）：补足额不在 subtotal 里，在此加回提成基数。
@@ -946,13 +951,14 @@ public class BarBillingService {
         return Math.max(0L, bill.subtotalAmountCent() - bill.discountAmountCent() - commissionExcluded - giftDeduction);
     }
 
-    private void resettleCommission(BarBillRecord bill) {
-        if (bill.reopenCount() == 0 || !"settled".equals(bill.settlementStatus())) return;
+    /** 第 819、823 条。结清、退款和退款冲销落账后都调，基数或按现行岗位费率算出的金额变了才记差额。 */
+    void resettleCommission(BarBillRecord bill) {
+        if (!"settled".equals(bill.settlementStatus())) return;
         repository.findCommissionByBillId(bill.id()).filter(c -> !List.of("void", "cancelled").contains(c.status())).ifPresent(c -> {
             long base = commissionBase(bill);
-            if (base != c.commissionBaseCent()) {
-                commissionResettlement.record(bill, c, base, MoneyRounding.bpsOf(base, c.commissionRateBp()),
-                        authorizationService.currentActor().id());
+            long amount = MoneyRounding.bpsOf(base, c.commissionRateBp());
+            if (base != c.commissionBaseCent() || amount != c.commissionAmountCent()) {
+                commissionResettlement.record(bill, c, base, amount, authorizationService.currentActor().id());
             }
         });
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -321,5 +321,262 @@ class CommissionRateNoticeProdHttpTests {
                 .content(json.writeValueAsBytes(Map.of("archive_reason", "不批准", "idempotency_key", "reject-" + key))))
                 .andExpect(status().isOk());
         assertThat(contents(discarded)).isEmpty();
+    }
+
+    /** 第 818 条。 */
+    private String statusOf(String id) {
+        return jdbc.queryForObject("SELECT status FROM bar_commission_rate_configs WHERE id=?", String.class, id);
+    }
+
+    private String told(String store) {
+        return String.join("\n", jdbc.queryForList("SELECT content FROM merchant_zone_notices WHERE merchant_id=?", String.class, store));
+    }
+
+    /** 当作 days 天前批准的，通告期照样往前移。 */
+    private void approvedDaysAgo(String id, int days) {
+        jdbc.update("UPDATE bar_commission_rate_configs SET effective_from=effective_from-?, updated_at=updated_at-make_interval(days=>?) WHERE id=?",
+                days, days, id);
+        jdbc.update("UPDATE bar_commission_rate_notices SET notified_on=notified_on-?, effective_from=effective_from-?, "
+                + "notified_at=CASE WHEN notified_at='epoch' THEN notified_at ELSE notified_at-make_interval(days=>?) END WHERE config_id=?", days, days, days, id);
+    }
+
+    private void own(String store, int rate) {
+        jdbc.update("INSERT INTO bar_commission_rate_configs(id,project_id,merchant_id,role_type,rate_bp) VALUES(?,?,?,'sales',?)",
+                "own_" + store, project, store, rate);
+    }
+
+    private void takeDown(String id) throws Exception {
+        mockMvc.perform(post(BASE + "commission_rate/" + id + "/archive").with(drafter).contentType("application/json")
+                .content(json.writeValueAsBytes(Map.of("archive_reason", "恢复通用费率", "idempotency_key", key + "-" + ++seq))))
+                .andExpect(status().isOk());
+    }
+
+    private void at(int days) {
+        activation.activateDue(this.days.start(project, bar, today.plusDays(days)));
+    }
+
+    private int rate(String store) {
+        return rates.findCommissionRateBp(project, store, "sales");
+    }
+
+    @Test
+    void laterApprovalCancelsTheEarlierOneStillInItsNoticePeriod() throws Exception {
+        period(bar, 5);
+        var seller = employee("sale", bar, true, "employed");
+        String first = draft(bar, "sales", 1200, today);
+        approve(first);
+        String second = draft(bar, "sales", 1500, today);
+        approve(second);
+        assertThat(statusOf(second)).isEqualTo("active");
+        at(5);
+        assertThat(rate(bar)).isEqualTo(1500);
+        assertThat(statusOf(second)).isEqualTo("active");
+        assertThat(statusOf(first)).isEqualTo("inactive");
+        assertThat(told(bar)).contains("原定自 " + today.plusDays(5) + " 营业日起", "调整为 12% 的安排已取消");
+        assertThat(ownNotices(seller)).contains("调整为 12% 的安排已取消");
+    }
+
+    @Test
+    void laterProjectApprovalKeepsStoresAlreadySwitchedUntilTheirOwnNoticeEnds() throws Exception {
+        String other = "bar_other_" + key;
+        merchant(other, "乙店", "bar");
+        period(bar, 2);
+        period(other, 5);
+        String first = draft(null, "sales", 1200, today);
+        approve(first);
+        approvedDaysAgo(first, 3);
+        activation.activateDue(Instant.now());
+        assertThat(rate(bar)).isEqualTo(1200);
+        String second = draft(null, "sales", 1500, today);
+        approve(second);
+        assertThat(rate(bar)).as("甲店已按 12% 执行，改回也要先通告").isEqualTo(1200);
+        assertThat(rate(other)).isEqualTo(1500);
+        assertThat(contents(second)).singleElement().asString().contains("由 12% 调整为 15%", today.plusDays(2).toString());
+        at(2);
+        assertThat(rate(bar)).isEqualTo(1500);
+        assertThat(rate(other)).isEqualTo(1500);
+        assertThat(told(other)).contains("原定自 " + today.plusDays(2) + " 营业日起", "调整为 12% 的安排已取消");
+        assertThat(told(bar)).doesNotContain("已取消");
+        assertThat(statusOf(first)).isEqualTo("inactive");
+        assertThat(statusOf(second)).isEqualTo("active");
+        at(6);
+        assertThat(rate(other)).isEqualTo(1500);
+    }
+
+    @Test
+    void takingDownAStoreRateDuringTheProjectNoticePeriodGivesThatStoreItsOwnNotice() throws Exception {
+        String other = "bar_other_" + key;
+        merchant(other, "乙店", "bar");
+        period(bar, 3);
+        period(other, 5);
+        own(bar, 1500);
+        String pending = draft(null, "sales", 1200, today);
+        approve(pending);
+        assertThat(contents(pending)).as("甲店当时有专属费率").isEmpty();
+        takeDown("own_" + bar);
+        assertThat(contents(pending)).singleElement().asString().contains("由 15% 调整为 12%", today.plusDays(3).toString());
+        assertThat(rate(bar)).isEqualTo(1500);
+        at(2);
+        assertThat(rate(bar)).isEqualTo(1500);
+        at(3);
+        assertThat(rate(bar)).isEqualTo(1200);
+        assertThat(rate(other)).isEqualTo(1500);
+        at(5);
+        assertThat(rate(other)).isEqualTo(1200);
+        assertThat(statusOf(pending)).isEqualTo("active");
+    }
+
+    @Test
+    void projectChangeApprovedWhileAStoreRateIsBeingTakenDownAlsoNotifiesThatStore() throws Exception {
+        period(bar, 2);
+        own(bar, 1800);
+        takeDown("own_" + bar);
+        String projectRate = draft(null, "sales", 1200, today);
+        approve(projectRate);
+        assertThat(contents(projectRate)).singleElement().asString().contains("由 15% 调整为 12%", today.plusDays(2).toString());
+        at(2);
+        assertThat(rate(bar)).isEqualTo(1200);
+    }
+
+    @Test
+    void storeRateApprovedBeforeTheProjectRateArrivesWithdrawsThatNotice() throws Exception {
+        period(bar, 5);
+        String projectRate = draft(null, "sales", 1200, today);
+        approve(projectRate);
+        String own = draft(bar, "sales", 1500, today);
+        approve(own);
+        assertThat(statusOf(own)).isEqualTo("active");
+        assertThat(told(bar)).contains("调整为 12% 的安排已取消");
+        at(5);
+        assertThat(rate(bar)).isEqualTo(1500);
+        assertThat(statusOf(projectRate)).isEqualTo("active");
+    }
+
+    @Test
+    void versionsStartingOnOtherDatesStayAndAreNotifiedOnceTheyBecomeAChange() throws Exception {
+        period(bar, 2);
+        String back = draft(bar, "sales", 1500, today.plusDays(9));
+        approve(back);
+        assertThat(contents(back)).as("当时费率没有变化").isEmpty();
+        String cut = draft(bar, "sales", 1200, today);
+        approve(cut);
+        assertThat(contents(back)).singleElement().asString().contains("由 12% 调整为 15%", today.plusDays(9).toString());
+        String next = draft(bar, "sales", 1000, today.plusDays(5));
+        approve(next);
+        assertThat(told(bar)).doesNotContain("已取消");
+        at(2);
+        assertThat(rate(bar)).isEqualTo(1200);
+        at(5);
+        assertThat(rate(bar)).isEqualTo(1000);
+        at(9);
+        assertThat(rate(bar)).isEqualTo(1500);
+        assertThat(List.of(statusOf(cut), statusOf(next), statusOf(back))).containsExactly("inactive", "inactive", "active");
+    }
+
+    @Test
+    void noticeStatesTheRateInForceOnTheDayTheStoreActuallySwitches() throws Exception {
+        period(bar, 7);
+        String first = draft(bar, "sales", 1200, today.plusDays(10));
+        approve(first);
+        approvedDaysAgo(first, 6);
+        String second = draft(bar, "sales", 1300, today);
+        approve(second);
+        assertThat(contents(second)).singleElement().asString().contains("自 " + today.plusDays(7) + " 营业日起", "由 12% 调整为 13%");
+        at(4);
+        assertThat(rate(bar)).isEqualTo(1200);
+        at(7);
+        assertThat(rate(bar)).isEqualTo(1300);
+    }
+
+    @Test
+    void storeWhoseOwnRateStartsNoLaterGetsNoNoticeOfTheProjectChange() throws Exception {
+        String own = "bar_own_" + key;
+        String kept = "bar_kept_" + key;
+        merchant(own, "乙店", "bar");
+        merchant(kept, "丙店", "bar");
+        for (String store : List.of(bar, own, kept)) period(store, 5);
+        approve(draft(own, "sales", 1800, today));
+        approve(draft(kept, "sales", 1500, today.plusDays(1)));
+        String projectRate = draft(null, "sales", 1200, today);
+        approve(projectRate);
+        assertThat(told(bar)).contains("由 15% 调整为 12%");
+        assertThat(told(own)).contains("由 15% 调整为 18%").doesNotContain("12%");
+        assertThat(told(kept)).as("丙店次日起固定 15%，费率没变").isEmpty();
+        at(5);
+        assertThat(List.of(rate(bar), rate(own), rate(kept))).containsExactly(1200, 1800, 1500);
+        assertThat(statusOf(projectRate)).isEqualTo("active");
+    }
+
+    @Test
+    void storeRateStartingTheSameDayCancelsTheProjectNotice() throws Exception {
+        period(bar, 5);
+        approve(draft(null, "sales", 1200, today));
+        approve(draft(bar, "sales", 1800, today));
+        assertThat(told(bar)).contains("调整为 12% 的安排已取消", "由 15% 调整为 18%");
+        at(5);
+        assertThat(rate(bar)).isEqualTo(1800);
+    }
+
+    @Test
+    void laterReservedVersionStartingTheSameDayLeavesNothingToAnnounce() throws Exception {
+        String other = "bar_other_" + key;
+        merchant(other, "乙店", "bar");
+        period(bar, 7);
+        period(other, 10);
+        String reserved = draft(null, "sales", 1200, today.plusDays(4));
+        approve(reserved);
+        String second = draft(null, "sales", 1300, today);
+        approve(second);
+        assertThat(contents(second)).as("两版都排到第 7 天，按申请日更晚的 12% 执行").isEmpty();
+        at(7);
+        assertThat(List.of(rate(bar), rate(other))).containsExactly(1200, 1500);
+        at(10);
+        assertThat(List.of(rate(bar), rate(other))).containsExactly(1200, 1200);
+        assertThat(List.of(statusOf(reserved), statusOf(second))).containsExactly("active", "inactive");
+    }
+
+    @Test
+    void cancelledProjectNoticeDoesNotTakeEffectAfterTheStoreRateIsReplaced() throws Exception {
+        String other = "bar_other_" + key;
+        merchant(other, "乙店", "bar");
+        period(bar, 5);
+        period(other, 5);
+        String projectRate = draft(null, "sales", 1200, today);
+        approve(projectRate);
+        String first = draft(other, "sales", 1800, today);
+        approve(first);
+        approvedDaysAgo(projectRate, 1);
+        approvedDaysAgo(first, 1);
+        approve(draft(other, "sales", 1700, today));
+        String notices = told(other);
+        assertThat(notices).contains("调整为 18% 的安排已取消", "由 15% 调整为 17%");
+        at(4);
+        assertThat(List.of(rate(bar), rate(other))).as("乙店的 12% 已通知取消").containsExactly(1200, 1500);
+        at(5);
+        assertThat(rate(other)).isEqualTo(1700);
+        at(9);
+        assertThat(rate(other)).isEqualTo(1700);
+        assertThat(told(other)).isEqualTo(notices);
+        assertThat(statusOf(projectRate)).isEqualTo("active");
+    }
+
+    @Test
+    void unannouncedStoreRateIsAnnouncedBeforeItTakesEffectOnceItBecomesAChange() throws Exception {
+        String other = "bar_other_" + key;
+        merchant(other, "乙店", "bar");
+        period(bar, 5);
+        period(other, 5);
+        String projectRate = draft(null, "sales", 1200, today);
+        approve(projectRate);
+        approvedDaysAgo(projectRate, 1);
+        String notices = told(other);
+        approve(draft(other, "sales", 1200, today));
+        assertThat(told(other)).as("乙店第 4 天起已是 12%").isEqualTo(notices);
+        approve(draft(null, "sales", 1500, today));
+        at(5);
+        assertThat(rate(other)).isEqualTo(1500);
+        assertThat(told(other)).contains("自 " + today.plusDays(10) + " 营业日起，销售岗卡座提成由 15% 调整为 12%");
+        at(10);
+        assertThat(List.of(rate(bar), rate(other))).containsExactly(1500, 1200);
     }
 }

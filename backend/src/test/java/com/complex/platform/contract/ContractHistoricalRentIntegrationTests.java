@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -68,6 +70,68 @@ class ContractHistoricalRentIntegrationTests {
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM contract_rent_bills WHERE contract_id = 'contract_history'", Integer.class))
                 .isEqualTo(1);
+    }
+
+    /** 第 825 条（规矩 67「含生效首月照旧按整月收」）：首版月中起用，当月保底按整月收、营业额从起日起算；起日之前整月的账期照旧出不了。 */
+    @ParameterizedTest
+    @CsvSource({"higher_of,30000,5000", "higher_of,200000,20000", "sum,200000,25000", "turnover_only,200000,20000"})
+    void firstRuleStartingMidMonthBillsThatMonth(String mode, long sale, long expected) {
+        contract(mode);
+        rule("contract_history_first", "2026-08-10", "active", 0);
+        sale("before", "2026-08-05T06:00:00Z", 100_000);
+        sale("after", "2026-08-20T06:00:00Z", sale);
+        ContractRentBillRecord[] bill = new ContractRentBillRecord[1];
+
+        assertThatCode(() -> bill[0] = service().generateRentBill("contract_history",
+                new ContractRentBillRequest("first_month_bill", "2026-08"))).doesNotThrowAnyException();
+
+        assertThat(bill[0].amountCent()).isEqualTo(expected);
+        assertThatThrownBy(() -> service().generateRentBill("contract_history",
+                new ContractRentBillRequest("month_before_bill", "2026-07")))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("TURNOVER_RENT_RULE_PERIOD_UNRESOLVED");
+    }
+
+    /** 第 825 条：起日之前的单当时没按抽成收，事后退款不冲回，也不能卡住以后的账期。 */
+    @Test
+    void refundOfASaleBeforeTheFirstRuleStartedDoesNotBlockLaterMonths() {
+        contract("turnover_only");
+        rule("contract_history_first", "2026-08-10", "active", 0);
+        sale("before", "2026-08-05T06:00:00Z", 100_000);
+        sale("september", "2026-09-10T06:00:00Z", 200_000);
+        jdbc.update("""
+                INSERT INTO integration_order_syncs (id, provider_code, business_type, sync_type, external_business_id,
+                    original_external_business_id, status, amount_cent, currency, merchant_id, created_at, updated_at)
+                VALUES ('rent_first_refund', 'pos_rent_first', 'catering', 'refund', 'refund', 'before', 'synced', 40000, 'CNY',
+                    'rent_history_merchant', TIMESTAMPTZ '2026-09-12T06:00:00Z', now())
+                """);
+        ContractRentBillRecord[] bill = new ContractRentBillRecord[1];
+
+        assertThatCode(() -> bill[0] = service().generateRentBill("contract_history",
+                new ContractRentBillRequest("september_bill", "2026-09"))).doesNotThrowAnyException();
+
+        assertThat(bill[0].amountCent()).isEqualTo(20000);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_type = 'turnover_rent_reversal'"
+                + " AND counterparty_id = 'rent_history_merchant'", Integer.class)).isZero();
+    }
+
+    /** 第 825 条：变更子合同自己的首版月中起用，父合同规则那个月还在管，属月中换版，当月照旧按父合同规则。 */
+    @Test
+    void childContractsOwnRuleStartingMidMonthLeavesThatMonthToTheParentRule() {
+        contract("turnover_only");
+        rule("contract_history_rule", "2026-01-01", "active", 10000);
+        Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        repository.saveContract(new ContractRecord("contract_history_child", "rent_history_merchant", "subj_1", null, "subj_1",
+                LocalDate.parse("2026-01-01"), LocalDate.parse("2027-12-31"),
+                Map.of("rentBillingMode", "turnover_only", "parentContractId", "contract_history"),
+                "fixed_ratio", "none", 0L, Map.of(), List.of(), null, null, List.of(), "effective",
+                "proj_1", null, null, null, now, now));
+        rule("contract_history_child_rule", "2026-08-15", "active", 20000);
+        jdbc.update("UPDATE turnover_rent_rules SET contract_id = 'contract_history_child' WHERE id = 'contract_history_child_rule'");
+
+        assertThat(service().generateRentBill("contract_history_child",
+                new ContractRentBillRequest("child_august_bill", "2026-08")).amountCent()).isEqualTo(10000);
+        assertThat(service().generateRentBill("contract_history_child",
+                new ContractRentBillRequest("child_september_bill", "2026-09")).amountCent()).isEqualTo(20000);
     }
 
     @Test
@@ -135,6 +199,18 @@ class ContractHistoricalRentIntegrationTests {
                 Map.of("baseRentCent", 5000, "rentBillingMode", mode),
                 "fixed_ratio", "none", 0L, Map.of(), List.of(), null, null, List.of(), "effective",
                 "proj_1", null, null, null, now, now));
+    }
+
+    private void sale(String tag, String at, long amount) {
+        jdbc.update("""
+                INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at)
+                VALUES ('rent_history_merchant', '首版起租餐厅', 'catering', 'active', now(), now()) ON CONFLICT DO NOTHING
+                """);
+        jdbc.update("""
+                INSERT INTO integration_order_syncs (id, provider_code, business_type, sync_type, external_business_id,
+                    status, amount_cent, currency, merchant_id, created_at, updated_at)
+                VALUES (?, 'pos_rent_first', 'catering', 'order', ?, 'synced', ?, 'CNY', 'rent_history_merchant', ?::timestamptz, now())
+                """, "rent_first_" + tag, tag, amount, at);
     }
 
     private void rule(String id, String from, String status, long minAmount) {

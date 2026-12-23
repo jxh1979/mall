@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -350,11 +350,11 @@ class BarBillAnomalyJdbcIntegrationTests {
         // ③ 销售提成作废（工资核算按 void 排除，不再挂「酒吧账单尚未确认结算」）。
         assertThat(jdbc.queryForObject("SELECT status FROM bar_commission_calculations WHERE id=?", String.class, commission))
                 .isEqualTo("void");
-        // ④ 已月结拨付所属主体的派驻提成：向所属主体追加一笔应收冲回，原月结记录不改。
+        // ④ 已月结拨付所属主体的派驻提成：退款时追回 1500（第 819 条），作废再追回剩下的 3000，原月结记录不改。
         assertThat(jdbc.queryForList("SELECT direction, counterparty_id, amount_cent, status FROM ar_ap_items"
-                + " WHERE source_type='dispatch_commission_transfer' AND source_id=?", commission))
-                .containsExactly(Map.of("direction", "receivable", "counterparty_id", company, "amount_cent", 4_500L,
-                        "status", "pending_collection"));
+                + " WHERE source_type='dispatch_commission_transfer' AND split_part(source_id,'#',1)=? ORDER BY amount_cent", commission))
+                .containsExactly(Map.of("direction", "receivable", "counterparty_id", company, "amount_cent", 1_500L, "status", "pending_collection"),
+                        Map.of("direction", "receivable", "counterparty_id", company, "amount_cent", 3_000L, "status", "pending_collection"));
         assertThat(jdbc.queryForObject("SELECT amount_cent FROM bar_commission_settlements WHERE id=?", Long.class, "bcs_bba_" + suffix))
                 .isEqualTo(4_500L);
         // 第 803 条。冲回行按本次挂账重新排期，到期日不沿用原月结的付款日。

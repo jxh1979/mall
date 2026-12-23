@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -461,6 +461,9 @@ class InvoiceSubjectRuleJdbcTests {
         assertThat(advance.path("in_force").path("invoiceable").asBoolean(true)).as("初值不对外开票").isFalse();
         JsonNode amusement = only(where(rules.path("sources"), "source_key", "amusement_domain_settlement"));
         assertThat(amusement.path("in_force").isNull()).isTrue();
+        // 第 889 条：原公司报酬往来与派驻提成拨付同一类收入，初值随迁移带出。
+        assertThat(where(rules.path("sources"), "source_key", "former_payer_transfer")).singleElement()
+                .satisfies(v -> assertThat(v.path("in_force").path("income_type").asText()).isEqualTo("staff_remuneration"));
         assertThat(amusement.path("fixed_income_type").isNull()).isTrue();
     }
 

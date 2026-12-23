@@ -1,9 +1,10 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.settlement.JdbcSettlementConfigRetroRepository.CounterpartyRow;
 import com.complex.platform.settlement.JdbcSettlementConfigRetroRepository.DayRow;
 import com.complex.platform.settlement.JdbcSettlementConfigRetroRepository.EventRow;
@@ -41,10 +42,12 @@ public class RetroApplicationViews {
     private final JdbcSettlementConfigRetroRepository repository;
     private final RetroScopes scopes;
     private final JdbcTemplate jdbc;
+    private final PiiCipher pii;
     private final BusinessDayResolver businessDays;
 
     public RetroApplicationViews(JdbcSettlementConfigRetroRepository repository, RetroScopes scopes, JdbcTemplate jdbc,
-                                 BusinessDayResolver businessDays) {
+                                 BusinessDayResolver businessDays, PiiCipher pii) {
+        this.pii = pii;
         this.repository = repository;
         this.scopes = scopes;
         this.jdbc = jdbc;
@@ -120,7 +123,7 @@ public class RetroApplicationViews {
 
     /** 列表一行：只带头与合计。 */
     public RetroApplication row(RetroHead h) {
-        RetroText text = new RetroText(jdbc);
+        RetroText text = new RetroText(jdbc, pii);
         RetroVersion version = version(h);
         return new RetroApplication(h.id(), h.configType(), h.configId(), h.feeLabel(), h.versionLabel(), version != null && version.replaced(),
                 h.retroFrom(), h.retroTo(), h.retroBefore(), range(h, version), h.allProjects(), h.projectIds(), text.projects(h.projectIds()),
@@ -133,7 +136,7 @@ public class RetroApplicationViews {
 
     /** 详情（逐笔分页，page 从 1 起、默认 50 条）。 */
     public RetroApplication detail(RetroHead h, Integer page, Integer size, List<String> hints) {
-        RetroText text = new RetroText(jdbc);
+        RetroText text = new RetroText(jdbc, pii);
         RetroVersion version = version(h);
         SettlementConfigRetroRecalculator r = scopes.recalculator(h.configType(), h.configId());
         boolean executed = h.executedAt() != null;
@@ -194,7 +197,7 @@ public class RetroApplicationViews {
 
     /** 还差对方补来的合计（两个方向），「不执行了」用。 */
     long remaining(RetroHead h) {
-        RetroCounterparty cp = counterparty(h, repository.items(h.id(), "executed"), new RetroText(jdbc));
+        RetroCounterparty cp = counterparty(h, repository.items(h.id(), "executed"), new RetroText(jdbc, pii));
         return cp.directions().stream().mapToLong(RetroCounterpartyDirection::remainingCent).sum();
     }
 

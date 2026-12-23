@@ -1,4 +1,4 @@
-// 文件版本：V0.18
+// 文件版本：V0.19
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -79,6 +79,8 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
   it("通票分账栏目渲染 6 个配置块 + 通票分账方案(留存卡片已并入综合服务费)", async () => {
     renderPage(makeApi());
     await screen.findByTestId("settlement-config-ticket-distribution");
+    // BSM:576、第 600 条：最高权限本人发起的不需审批。
+    expect(screen.getByTestId("settlement-config-ticket-distribution").textContent).toContain("最高权限本人提交的即转正");
     for (const key of [
       "distribution_method", "comprehensive_service_fee", "pass_gift_cost", "combo_discount", "channel_fee",
       "revenue_stream_attribution",
@@ -790,6 +792,21 @@ describe("SettlementConfigPage 付账日与钱路指派", () => {
     const gift = calls.filter((c) => c.method === "POST" && c.url.endsWith("/internal-pay-days/rules"))[1]?.body;
     expect(gift).toMatchObject({ route: "pass_drink_settlement", pay_slot: 3 });
     expect(gift).not.toHaveProperty("statement_day");
+  });
+
+  // 第 889 条：员工换公司后两家公司之间的往来也按付账日规则付，钱路下拉可选。
+  it("钱路指派规则下拉可选「原公司报酬往来」", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const body = String(input).includes("/overview") ? { platform_defaults: [], pending_draft_count: 0, pending_drafts: [] } : [];
+      return Promise.resolve(new Response(JSON.stringify({ success: true, code: "OK", message: "success", data: body }),
+        { status: 200, headers: { "content-type": "application/json" } }));
+    }));
+    const { AdminApi } = await import("../client/adminClient");
+    render(<SettlementConfigPage api={new AdminApi("test-token")} user={{ id: "u1", username: "finance", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+
+    await waitFor(() => expect(Array.from((screen.getByTestId("internal-pay-day-route") as HTMLSelectElement).options).map((o) => o.textContent))
+      .toContain("原公司报酬往来"));
   });
 
   // 第十八批 BR 段 357-R3（BSM:1673「游乐域内结算……付款落在三个付账日上」）：游乐域内结算钱路须财务先定付账日规则才能月度入账，钱路下拉可选。

@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -40,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
  *       策略表由 {@link #PAYMENT_TYPES} 循环生成），必带财务、法务两线（裁决 66），其他在用线由发起人按单另加。</li>
  *   <li>一行一个付款对象，合并发起（裁决 68，同收款方、同支付类型、同综合体）时多行共用 confirmation_id，复核单对象为 payment_confirmation＋该号。</li>
  *   <li>不设「已用」状态：一个对象至多一张待审或已通过的确认（V629 部分唯一索引）；已通过即可分笔付到结清，失败重付不必重审。</li>
- *   <li>付款方是平台主体、台账记成应收的来源（{@link #PLATFORM_PAYER_RECEIVABLE_SOURCES}）登记收款前同样须确认（241-R9，裁决 69）。</li>
+ *   <li>付款方是平台主体、台账记成应收的各来源（{@link #PLATFORM_PAYER_RECEIVABLE_SOURCES}）登记收款前同样须确认（241-R9，裁决 69）。</li>
  *   <li>各类在财务、法务两线之外还必带的线记在 payment_confirmation_flows（241-R8，裁决 67：在「组织层级与审批线」页设定），发起时逐线核。</li>
  *   <li>{@link #request} 在调用方的幂等写内执行（范围闸放在幂等之前，由各发起入口就地复用对象现有写法），本身不记留痕：调用方的幂等写以
  *       finance.payment_confirmation.requested 记成功。</li>
@@ -64,11 +64,13 @@ public class PaymentConfirmationService {
             // 第十八批 BR 段 357-R3：游乐域内结算——跨月撤销另挂的追收应收，付款方是游乐公司，与其应付同一类型。
             "amusement_domain_settlement",
             // 第 926 条：演出结算付清后改低，向传媒公司收回多付的部分，与其应付同一类型。
-            "media_performance_settlement");
+            "media_performance_settlement",
+            // 第 889 条：员工换公司后新公司替原公司补发的，付款方是原公司，与扣下的那笔应付同一类型。
+            "former_payer_transfer");
     private static final ObjectMapper JSON = new ObjectMapper();
     /**
-     * 台账来源（payment_type 即来源原值）：全仓写入 ar_ap_items 且可能挂应付的 31 个来源（含按金额正负分挂的；第十八批 AX 段 273-R1 加酒吧借款还款 bar_loan，第十八批 AZ 段 350-R1 加通用卡消费结算 general_card_consume，第十八批 BR 段 357-R3 加游乐域内结算 amusement_domain_settlement），加付款方是平台主体的 3 个追收应收来源
-     * （裁决 69；另 4 个平台主体应收来源与其应付同一类型）。
+     * 台账来源（payment_type 即来源原值）：全仓写入 ar_ap_items 且可能挂应付的来源（含按金额正负分挂的；第十八批 AX 段 273-R1 加酒吧借款还款 bar_loan，第十八批 AZ 段 350-R1 加通用卡消费结算 general_card_consume，第十八批 BR 段 357-R3 加游乐域内结算 amusement_domain_settlement），加付款方是平台主体的 3 个追收应收来源
+     * （裁决 69；其余平台主体应收来源与其应付同一类型）。
      */
     static final List<String> AR_AP_SOURCES = List.of(
             "dividend_payout", "dividend_reserve_released", "staff_payroll", "deposit_refund", "deposit_adjustment",
@@ -77,14 +79,14 @@ public class PaymentConfirmationService {
             "pass_unverified_attribution", "dispatch_commission_transfer", "bar_payroll_transfer", "inventory_transfer",
             "pass_drink_settlement", "media_performance_settlement", "refund", "bar_deposit_refund", "stored_value_consume",
             "partner_voucher", "reconciliation_difference", "inventory_difference", "turnover_rent_reversal", "manual", "bar_loan",
-            "general_card_consume", "amusement_domain_settlement",
+            "general_card_consume", "amusement_domain_settlement", "former_payer_transfer",
             "compensation_fulfillment_recovery", "ticket_distribution_recovery", "saved_bottle_remedy_recovery");
     /** 财务退款待办来源（V539 chk_finance_refund_source 闭集）与中文名。 */
     private static final Map<String, String> FINANCE_REFUND_SOURCES = orderedMap(
             "ar_ap_payment", "原收款退款", "stored_value_account", "通用卡储值本金退款", "ticket_payment_rejection", "票务拒收待退",
             "channel_ticket_rejection", "渠道回流拒收待退", "dealer_order_refund", "经销订单退款", "bar_deposit_rejection", "订台定金冲突待退",
             "bar_scan_order_rejection", "扫码点单拒收待退");
-    /** 支付类型闭集（42 个，同 V681 CHECK）→ 中文名。 */
+    /** 支付类型闭集（同 V978 CHECK）→ 中文名。 */
     public static final Map<String, String> PAYMENT_TYPES;
 
     static {

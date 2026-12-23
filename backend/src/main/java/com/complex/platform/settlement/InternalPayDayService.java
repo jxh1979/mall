@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -63,7 +63,8 @@ public class InternalPayDayService {
             "platform_incentive_subsidy", SingleBarServiceFeeService.SOURCE_TYPE, COMPENSATION_FULFILLMENT,
             COMPENSATION_FULFILLMENT_RECOVERY, PARKING_CREDIT_COST, SettlementPostingService.SOURCE_PASS_DOMAIN_SHARE,
             SettlementPostingService.SOURCE_PASS_DOMAIN_DIRECT_SETTLEMENT, SettlementPostingService.SOURCE_PASS_UNVERIFIED_ATTRIBUTION,
-            GeneralCardConsumptionSettlement.ROUTE, AmusementDomainSettlement.ROUTE, InternalPayDayService.ROUTE_RETRO_ADJUSTMENT);
+            GeneralCardConsumptionSettlement.ROUTE, AmusementDomainSettlement.ROUTE, InternalPayDayService.ROUTE_RETRO_ADJUSTMENT,
+            com.complex.platform.access.staff.FormerPayer.SOURCE);
     /** 第十八批 DH 段第 395 条 E1-R7（追-26、追-54）：追溯补退的付账日规则（追溯调整台账一律走它，卡座提成除外）。 */
     public static final String ROUTE_RETRO_ADJUSTMENT = "retro_adjustment";
     private static final String GLOBAL = "__global__";

@@ -1,8 +1,9 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.auth.SessionIssuer;
+import com.complex.platform.common.crypto.PiiCipher;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.time.LocalDate;
@@ -19,10 +20,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class RetroText {
 
     private final JdbcTemplate jdbc;
+    private final PiiCipher pii;
     private final Map<String, String> cache = new HashMap<>();
 
+    /** 只取商户、综合体、公司名；要取员工姓名（{@link #person}）的用带密钥的那个。 */
     public RetroText(JdbcTemplate jdbc) {
+        this(jdbc, null);
+    }
+
+    public RetroText(JdbcTemplate jdbc, PiiCipher pii) {
         this.jdbc = jdbc;
+        this.pii = pii;
     }
 
     /** 「1,600.00 元」（取绝对值，方向由调用方写「补」「退」）。 */
@@ -92,7 +100,8 @@ public final class RetroText {
         return cache.computeIfAbsent("u:" + userId, k -> {
             List<String> names = jdbc.queryForList("SELECT name FROM staff_profiles WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1",
                     String.class, userId);
-            String name = names.isEmpty() || names.getFirst() == null || names.getFirst().isBlank() ? "未登记姓名" : names.getFirst();
+            String name = pii.decrypt(names.isEmpty() ? null : names.getFirst());
+            name = name == null || name.isBlank() ? "未登记姓名" : name;
             List<String> status = jdbc.queryForList("SELECT status FROM access_users WHERE id = ?", String.class, userId);
             return !status.isEmpty() && !"active".equals(status.getFirst()) ? name + "（已离职）" : name;
         });

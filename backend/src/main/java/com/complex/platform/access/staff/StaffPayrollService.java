@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.common.Strings.requireText;
@@ -33,6 +33,7 @@ public class StaffPayrollService {
     private final com.complex.platform.access.AuthorizationService auth;
     private final com.complex.platform.common.idempotency.IdempotencyService idem;
     private final com.fasterxml.jackson.databind.ObjectMapper json;
+    private final com.complex.platform.common.crypto.PiiCipher pii;
     // 第十八批第 1 条（ENUM:187「销售提成月份，一律以开台或下单时点所属的营业日为准」）：酒吧提成归属月按营业日。
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     com.complex.platform.common.BusinessDayResolver businessDays=new com.complex.platform.common.BusinessDayResolver();
@@ -47,9 +48,9 @@ public class StaffPayrollService {
     public StaffPayrollService(StaffPayrollConfigurationService c,JdbcTemplate jdbc,StaffPayrollWorktimeService worktime,
             BarPayrollAllocationService bar,PayrollTaxService taxes,FinanceService finance,
             com.complex.platform.access.AuthorizationService auth,com.complex.platform.common.idempotency.IdempotencyService idem,
-            com.fasterxml.jackson.databind.ObjectMapper json) {
+            com.fasterxml.jackson.databind.ObjectMapper json,com.complex.platform.common.crypto.PiiCipher pii) {
         this.c=c;this.jdbc=jdbc;this.worktime=worktime;this.bar=bar;this.taxes=taxes;this.finance=finance;
-        this.auth=auth;this.idem=idem;this.json=json;
+        this.auth=auth;this.idem=idem;this.json=json;this.pii=pii;
     }
     record Snapshot(Scheme scheme,PeriodFacts facts,CalendarVersion calendar,StaffPayrollCalculator.Earnings earnings,
             List<Line> lines,StaffPayrollWorktimeService.Facts worktime,BigDecimal points,String grade,
@@ -165,15 +166,16 @@ public class StaffPayrollService {
         }
         // 第十八批 DH 段第 395 条 EC-R1（已-5、已-6、追-64）：卡座提成追溯台账行另取——正额（少补、作废冲回补还）照付剩余；负额（多退）在算出可发后再扣。
         var recovery=retro==null?null:retro.getIfAvailable();
+        boolean departed=recovery!=null&&recovery.departed(request.userId());
         var retroRows=recovery==null?List.<com.complex.platform.settlement.CommissionRetroRecovery.Open>of():recovery.open(request.userId(),request.month());
-        for(var o:retroRows)if(o.amountCent()>0)lines.add(external(retroLabel(o),"commission",o.remainingCent(),"staff_commission_ledger",retroSource(o),retroSnapshot(o)));
+        for(var o:retroRows)if(o.amountCent()>0)lines.add(external(retroLabel(o,facts.payerCompanyId()),"commission",o.remainingCent(),"staff_commission_ledger",retroSource(o),retroSnapshot(o,facts.payerCompanyId())));
         List<String> barCommissions=businessDays.barCommissionIdsInMonth(YearMonth.parse(request.month()),request.userId());
         String inMonth=barCommissions.isEmpty()?"NULL":String.join(",",Collections.nCopies(barCommissions.size(),"?"));
         for(String source:jdbc.queryForList("SELECT c.id FROM bar_commission_calculations c JOIN bar_bills b ON b.id=c.bill_id WHERE c.id IN ("+inMonth+") AND c.status NOT IN ('void','cancelled') AND b.settlement_status<>'settled' ORDER BY c.id",
                 String.class,barCommissions.toArray()))pending.add(new PendingItem("BAR_COMMISSION_PENDING",source,"酒吧账单尚未确认结算，提成保留预计数"));
         // 159-R7：已结算账单的提成按账单所属营业日（ENUM:187，同 barCommissionIdsInMonth 口径）判该酒吧订单与核销、退款与冲正已最终，未最终的记待结保留预计数。
-        for(var row:jdbc.queryForList("SELECT c.id,c.bill_id,c.commission_base_cent,c.commission_rate_bp,c.commission_amount_cent,c.status,b.bar_id bill_bar_id FROM bar_commission_current c JOIN bar_bills b ON b.id=c.bill_id WHERE c.id IN ("+inMonth+") AND c.status NOT IN ('void','cancelled') AND b.settlement_status='settled' ORDER BY c.id",
-                barCommissions.toArray())) {
+        for(var row:jdbc.queryForList("SELECT c.id,c.bill_id,c.commission_base_cent,c.commission_rate_bp,c.commission_amount_cent,c.status,b.bar_id bill_bar_id FROM bar_commission_as_of(?) c JOIN bar_bills b ON b.id=c.bill_id WHERE c.id IN ("+inMonth+") AND c.status NOT IN ('void','cancelled') AND b.settlement_status='settled' ORDER BY c.id",
+                java.util.stream.Stream.concat(java.util.stream.Stream.of(BarIncomeRecovery.cutoff(jdbc,request.userId(),request.month(),departed)),barCommissions.stream()).toArray())) {
             String waiting=nonFinal(finalDays,(String)row.remove("bill_bar_id"),null,businessDays.barBillBusinessDate((String)row.get("bill_id")),BAR_COMMISSION_FINAL);
             if(!waiting.isEmpty()){pending.add(new PendingItem("BAR_COMMISSION_PENDING",(String)row.get("id"),waiting));continue;}
             addIfUnpaid(lines,external("已确认酒吧提成","commission",((Number)row.get("commission_amount_cent")).longValue(),"bar_commission",(String)row.get("id"),row));
@@ -215,18 +217,21 @@ public class StaffPayrollService {
         // 没扣完的记待处理、下个月接着扣（已离职的离职结算扣不完转应收，EC-R2）。
         long payable=Math.max(0,Math.subtractExact(sum,extra?0:earnings.penaltyCent()));
         long collected=BarIncomeRecovery.deduct(jdbc,request.userId(),request.month(),facts.payerCompanyId(),
-                recovery!=null&&recovery.departed(request.userId()),payable,lines,pending);
+                departed,payable,lines,pending);
         sum-=collected;payable-=collected;
         for(var o:retroRows) {
             if(o.amountCent()>=0)continue;
             long take=Math.min(o.remainingCent(),payable);
             if(take>0) {
-                var snapshot=retroSnapshot(o);snapshot.put("taken_cent",take);snapshot.put("remaining_cent",o.remainingCent()-take);
-                lines.add(new Line(null,"commission","commission",retroLabel(o),-take,0,0,-take,"staff_commission_ledger",retroSource(o),snapshot));
+                var snapshot=retroSnapshot(o,facts.payerCompanyId());snapshot.put("taken_cent",take);snapshot.put("remaining_cent",o.remainingCent()-take);
+                lines.add(new Line(null,"commission","commission",retroLabel(o,facts.payerCompanyId()),-take,0,0,-take,"staff_commission_ledger",retroSource(o),snapshot));
                 sum=Math.subtractExact(sum,take);payable-=take;
             }
-            if(take<o.remainingCent())pending.add(new PendingItem("RETRO_RECOVERY_PENDING",o.id(),
-                com.complex.platform.settlement.CommissionRetroRecovery.pendingText(o.remainingCent()-take,recovery.departed(request.userId()))));
+            if(take<o.remainingCent()) {
+                var former=o.formerPayer(facts.payerCompanyId());
+                pending.add(new PendingItem("RETRO_RECOVERY_PENDING",o.id(),(former==null?"":former.label(true,"commission")+"：")
+                    +com.complex.platform.settlement.CommissionRetroRecovery.pendingText(o.remainingCent()-take,departed)));
+            }
         }
         if(!extra)sum=Math.max(0,Math.subtractExact(sum,earnings.penaltyCent()));
         var due=StaffPayrollCalculator.dueDate(facts.agreedDueDate(),facts.statutoryDueDate(),c.calendarMap(calendar.days()));
@@ -265,11 +270,15 @@ public class StaffPayrollService {
         return new Line(null,type,type,label,amount,0,0,amount,source,id,input);
     }
     /** EC-R1（追-64）：作废冲回（scrv_）与追溯调整（scr_）分开取名；工资行 source_id 第一次＝台账行编号，以后＝台账行编号＋'#'＋此前已扣分数。 */
-    private static String retroLabel(com.complex.platform.settlement.CommissionRetroRecovery.Open o){return o.id().startsWith("scrv_")?"卡座提成追溯冲回":"卡座提成追溯调整";}
+    private static String retroLabel(com.complex.platform.settlement.CommissionRetroRecovery.Open o,String payer) {
+        String label=o.id().startsWith("scrv_")?"卡座提成追溯冲回":"卡座提成追溯调整";var former=o.formerPayer(payer);
+        return former==null?label:former.label(o.amountCent()<0,"commission")+"（"+label+"）";
+    }
     private static String retroSource(com.complex.platform.settlement.CommissionRetroRecovery.Open o){return o.takenCent()==0?o.id():o.id()+"#"+o.takenCent();}
-    private static Map<String,Object> retroSnapshot(com.complex.platform.settlement.CommissionRetroRecovery.Open o) {
+    private static Map<String,Object> retroSnapshot(com.complex.platform.settlement.CommissionRetroRecovery.Open o,String payer) {
         var m=new LinkedHashMap<String,Object>();m.put("source_type","settlement_retro");m.put("ledger_id",o.id());m.put("application_id",o.applicationId());
-        m.put("note",o.note());m.put("total_cent",o.amountCent());m.put("taken_before_cent",o.takenCent());return m;
+        m.put("note",o.note());m.put("total_cent",o.amountCent());m.put("taken_before_cent",o.takenCent());
+        var former=o.formerPayer(payer);if(former!=null)former.mark(m);return m;
     }
     private void addIfUnpaid(List<Line> lines,Line line) {
         if(jdbc.queryForObject("SELECT count(*) FROM staff_payroll_statement_lines WHERE source_type=? AND source_id=?",Integer.class,line.sourceType(),line.sourceId())==0)lines.add(line);
@@ -334,7 +343,8 @@ public class StaffPayrollService {
         }
     }
     private void resolvePendingSources(String statementId,Snapshot snapshot) {
-        var open=jdbc.queryForList("SELECT p.id,p.source_type,p.source_id,s.month,f.cycle_start,f.cycle_end FROM staff_payroll_pending_sources p JOIN staff_payroll_statements s ON s.id=p.original_statement_id LEFT JOIN staff_payroll_period_facts f ON f.id=s.facts_id WHERE p.user_id=? AND p.status='pending' AND p.original_statement_id<>? AND s.payer_company_id=?",
+        // 第 889 条：原公司没扣完的由新公司接着扣，原单那条待处理不分公司结清。
+        var open=jdbc.queryForList("SELECT p.id,p.source_type,p.source_id,s.month,f.cycle_start,f.cycle_end FROM staff_payroll_pending_sources p JOIN staff_payroll_statements s ON s.id=p.original_statement_id LEFT JOIN staff_payroll_period_facts f ON f.id=s.facts_id WHERE p.user_id=? AND p.status='pending' AND p.original_statement_id<>? AND (s.payer_company_id=? OR p.source_type='BAR_INCOME_REVERSAL_PENDING')",
             snapshot.scheme().userId(),statementId,snapshot.facts().payerCompanyId());
         for(var row:open) {
             String type=(String)row.get("source_type"),source=(String)row.get("source_id");
@@ -377,7 +387,7 @@ public class StaffPayrollService {
     }
     private StatementDetail detailInternal(String id) {
         var row=statement(id,false);
-        var labels=new PayrollStatementLabels(jdbc,id);
+        var labels=new PayrollStatementLabels(jdbc,pii,id);
         var original=new StaffPayrollStatementRecord(id,(String)row.get("user_id"),(String)row.get("month"),num(row,"base_cent"),num(row,"commission_cent"),
             num(row,"bonus_cent"),num(row,"penalty_cent"),num(row,"leave_deduction_cent"),num(row,"tax_cent"),num(row,"total_cent"),(String)row.get("closed_by"),
             ((Timestamp)row.get("closed_at")).toInstant(),(String)row.get("payer_company_id"),(String)row.get("tax_assessment_id"),(String)row.get("tax_version_id"));

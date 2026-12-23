@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -637,6 +637,7 @@ public class JdbcSettlementConfigWriteRepository {
 
     /**
      * 371-R1：待生效版本到日转正（@Transactional）：同范围旧生效行软替换 inactive（留库）、本行生效。返回本行翻转行数（0＝已不是待生效）。
+     * 第 818 条：先批准、生效起始日期不晚于本行的待生效版一并停用，免得它以后转正又把本行顶掉（待生效行的 updated_at 即批准时刻）。
      * d.status = 'scheduled' 防作业重入把刚转正的行停掉；l.is_draft = FALSE 防把同范围在审草案停掉。须经 Spring 代理从服务层调进来。
      */
     @Transactional
@@ -647,8 +648,9 @@ public class JdbcSettlementConfigWriteRepository {
             scopeEq.append(" AND l.").append(col).append(" IS NOT DISTINCT FROM d.").append(col);
         }
         jdbcTemplate.update("UPDATE " + cfg.table + " l SET status = 'inactive', updated_by = d.updated_by, updated_at = :now"
-                + " FROM " + cfg.table + " d WHERE d.id = :id AND d.status = 'scheduled'"
-                + " AND l.is_draft = FALSE AND l.status = 'active' AND l.id <> d.id" + scopeEq, params);
+                + " FROM " + cfg.table + " d WHERE d.id = :id AND d.status = 'scheduled' AND l.is_draft = FALSE AND l.id <> d.id"
+                + " AND (l.status = 'active' OR (l.status = 'scheduled' AND l.effective_from <= d.effective_from AND l.updated_at < d.updated_at))"
+                + scopeEq, params);
         return jdbcTemplate.update("UPDATE " + cfg.table + " SET status = 'active', updated_at = :now WHERE id = :id AND status = 'scheduled'",
                 params);
     }
@@ -680,21 +682,22 @@ public class JdbcSettlementConfigWriteRepository {
             if (draftEndDates.isEmpty()) {
                 return 0;
             }
-            boolean replacement = Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
-                    SELECT EXISTS (
-                        SELECT 1 FROM turnover_rent_rules approved
-                        JOIN turnover_rent_rules draft ON draft.id = :id
-                         WHERE approved.contract_id IS NOT DISTINCT FROM draft.contract_id
-                           AND approved.merchant_id IS NOT DISTINCT FROM draft.merchant_id
-                           AND approved.is_draft = FALSE AND approved.id <> draft.id)
-                    """, params, Boolean.class));
-            if (replacement) {
-                LocalDate effectiveFrom = now.atZone(LocalZone.ID).toLocalDate()
-                        .withDayOfMonth(1).plusMonths(1);
+            params.addValue("next_month", now.atZone(LocalZone.ID).toLocalDate().withDayOfMonth(1).plusMonths(1));
+            // 第 824 条：出账按起日最晚的取，改版起日不能排到还没起用的旧版前面。第一版没有旧版，取到空。
+            LocalDate effectiveFrom = jdbcTemplate.queryForObject("""
+                    SELECT CASE WHEN count(*) > 0 THEN GREATEST(CAST(:next_month AS date),
+                               max(approved.effective_from) FILTER (WHERE approved.archive_reason IS NULL)) END
+                      FROM turnover_rent_rules approved
+                      JOIN turnover_rent_rules draft ON draft.id = :id
+                     WHERE approved.contract_id IS NOT DISTINCT FROM draft.contract_id
+                       AND approved.merchant_id IS NOT DISTINCT FROM draft.merchant_id
+                       AND approved.is_draft = FALSE AND approved.id <> draft.id
+                    """, params, LocalDate.class);
+            if (effectiveFrom != null) {
                 LocalDate effectiveTo = draftEndDates.get(0);
                 if (effectiveTo != null && effectiveTo.isBefore(effectiveFrom)) {
                     throw ApiException.badRequest("VALIDATION_FAILED",
-                            "变更规则按批准次月1日（" + effectiveFrom + "）生效，结束日期不能早于该日期");
+                            "变更规则自 " + effectiveFrom + " 起生效（批准次月1日，原规则起日更晚的从原规则起日起），结束日期不能早于该日期");
                 }
                 params.addValue("effective_from", effectiveFrom);
                 activationSequenceUpdate = ", effective_from = :effective_from";

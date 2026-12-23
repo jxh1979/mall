@@ -11,7 +11,7 @@
 - VISUAL_REGRESSION_BASELINES_TRACKED
 - NO_STALE_UI_ACCEPTANCE_COUNTS
 
-更新时间：2026-12-23T06:48:02.816Z
+更新时间：2026-12-23T07:03:23.505Z
 执行位置：192.168.88.160，`/home/james/complex-management`
 
 ## 1. 本轮闭环结论
@@ -23,8 +23,8 @@
 | 需求矩阵完整实现 | 88/97 | `docs/closed-loop-current-state-snapshot-latest.json` |
 | 完整后台 MVP | 9/9 | `docs/full-admin-mvp-requirements-code-matrix-v0.1.csv` |
 | 完整后台非首批 | 22/22 | `docs/full-admin-remaining-requirements-code-matrix-v0.1.csv` |
-| 后端测试 | 9190 | `backend/target/surefire-reports` |
-| Web 单元测试定义 | 2635 | `apps/web/src/**/*.test.*` |
+| 后端测试 | 9235 | `backend/target/surefire-reports` |
+| Web 单元测试定义 | 2640 | `apps/web/src/**/*.test.*` |
 | Playwright 常规 UI | 48 | `playwright-report/index.html` |
 | Playwright 真实后端 UI | 3（报告缺失，未跑） | `playwright-report-real-backend/index.html` |
 | 视觉回归截图基线 | 4 | `tests/e2e/**/*-snapshots/*.png` |
@@ -37,7 +37,7 @@
 
 | 项目 | 当前值 |
 |---|---:|
-| main JS | apps/web/dist/assets/main-P-aPmqEk.js，4371 bytes |
+| main JS | apps/web/dist/assets/main-C5_szepg.js，4371 bytes |
 | largest asset | apps/web/dist/assets/vendor-antd-Bh_XtmOr.js，251112 bytes |
 | main bundle warning | 不预期出现 |
 | dist index | 存在 |
@@ -115,8 +115,8 @@
 | apps/web/src/main.tsx | 50 |
 | backend/src/main/java/com/complex/platform/ticketing/TicketingService.java | 1457 |
 | backend/src/main/java/com/complex/platform/bar/BarService.java | 1396 |
-| backend/src/main/java/com/complex/platform/bar/BarOrderService.java | 1813 |
-| backend/src/main/java/com/complex/platform/bar/BarBillingService.java | 1245 |
+| backend/src/main/java/com/complex/platform/bar/BarOrderService.java | 1815 |
+| backend/src/main/java/com/complex/platform/bar/BarBillingService.java | 1251 |
 | backend/src/main/java/com/complex/platform/bar/BarTableSessionService.java | 1073 |
 
 ## 6. 可复跑命令

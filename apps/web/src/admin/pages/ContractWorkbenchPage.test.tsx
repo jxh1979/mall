@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -99,6 +99,16 @@ describe("ContractWorkbenchPage 表格零英文", () => {
     expect(settlements).toContain("待结算");
     expect(settlements).not.toContain("move_out");
     expect(settlements).not.toContain("pending_settlement");
+  });
+});
+
+describe("ContractWorkbenchPage 营业额抽成规则说明", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // BSM:576、第 600 条：最高权限本人发起的不需审批。
+  it("写明最高权限本人提交的即转正", async () => {
+    render(<ContractWorkbenchPage {...baseProps()} />);
+    await waitFor(() => expect(screen.queryByTestId("turnover-rule-draft-notice")?.textContent).toContain("最高权限本人提交的即转正"));
   });
 });
 

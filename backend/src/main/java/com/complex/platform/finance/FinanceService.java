@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.76
+// 文件版本：V0.77
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Hashing;
@@ -154,6 +154,7 @@ public class FinanceService implements TerminationSettlementPort {
             Map.entry("retro_adjustment", "追溯调整"),
             Map.entry("dispatch_commission_transfer", "派驻提成月结拨付"),
             Map.entry("bar_payroll_transfer", "酒吧报酬月结拨付"),
+            Map.entry("former_payer_transfer", "原公司报酬往来"),
             Map.entry("deposit_adjustment", "变更押金补退差额"),
             // 第十八批 AZ 段 285-R1（BSM:1361「押金……按合同口径形成应收」）：合同生效挂的押金应收。
             Map.entry("contract_deposit", "合同押金"),
@@ -3688,7 +3689,9 @@ public class FinanceService implements TerminationSettlementPort {
         return rules.getFirst();
     }
 
-    private TurnoverCalc calculateTurnoverRent(TurnoverRentRuleRecord rule, LocalDate periodStart, LocalDate periodEnd) {
+    private TurnoverCalc calculateTurnoverRent(TurnoverRentRuleRecord rule, LocalDate billedFrom, LocalDate periodEnd) {
+        // 第 825 条：首版月中起用的那个月，营业额从起日起算（保底仍按整月）。
+        LocalDate periodStart = rule.effectiveFrom().isAfter(billedFrom) ? rule.effectiveFrom() : billedFrom;
         // 第十八批 V 段第 159 条 159-R4（ENUM:190「非最终快照的数据一律不得进入结算、分红、正式提成计算和对账关账」；ENUM:257「营业额＝该商户当期在本综合体内
         // 含税实收成交总额，减去当期已成功的退款金额」）：取数之前，账期内该商户检查单位（酒吧按该店，其他商户按所属综合体）的「当日订单与核销记录」
         // 「当日退款与冲正记录」须已全部标记为最终；三个出账入口都经本方法，抛出时快照、冲正应付与账单都还没写。
@@ -3821,10 +3824,11 @@ public class FinanceService implements TerminationSettlementPort {
                 }
                 continue;
             }
-            java.time.YearMonth origin = java.time.YearMonth.from(
-                    businessDayResolver.merchantBusinessDate(null, rule.merchantId(), refund.originAt()));
-            if (!repository.findTurnoverRentRulesForPeriod(rule.contractId(), rule.merchantId(),
-                    origin.atDay(1), origin.atEndOfMonth()).isEmpty()) {
+            LocalDate originDay = businessDayResolver.merchantBusinessDate(null, rule.merchantId(), refund.originAt());
+            java.time.YearMonth origin = java.time.YearMonth.from(originDay);
+            // 第 825 条：首版月中起用的那个月，起日之前的单没按抽成计费，同「原账期没有抽成规则」。
+            if (repository.findTurnoverRentRulesForPeriod(rule.contractId(), rule.merchantId(), origin.atDay(1), origin.atEndOfMonth())
+                    .stream().anyMatch(r -> !originDay.isBefore(r.effectiveFrom()))) {
                 throw ApiException.conflict("TURNOVER_RENT_ORIGIN_UNBILLED",
                         "退款或追收所属原账期 " + origin + " 的营业额抽成尚未出账，请先出原账期");
             }

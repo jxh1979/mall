@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import React from "react";
 import { ApiError } from "../../shared/apiError";
 import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
@@ -18,7 +18,9 @@ export const INTERNAL_PAYABLE_ROUTES = new Set([...ROUTES_WITH_UNSCHEDULED_ITEMS
   // 第十八批 AZ 段 350-R1（BSM:1704）：通用卡消费结算应付同为普通内部结算应付。
   "general_card_consume",
   // 第十八批 BR 段 357-R3（BSM:1673）：游乐公司对游乐商户的游乐域内结算应付同为普通内部结算应付。
-  "amusement_domain_settlement"]);
+  "amusement_domain_settlement",
+  // 第 889 条：员工换公司后新公司付给原公司的往来同为普通内部结算应付。
+  "former_payer_transfer"]);
 const PAY = ["finance.payment.register"];
 // 第 828 条（BSM:1684）：收款方是公司的，由归属该公司、持日结锁定权限的人（公司财务负责人）审批更换收款账户，后端核归属。
 const COMPANY_FINANCE_LEAD = ["finance.daily_close.lock"];

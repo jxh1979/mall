@@ -1,9 +1,10 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.evidence.AuditDisplayNames;
+import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.CatalogEntryRow;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.PendingConfigDraft;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.SingleRowConfig;
@@ -35,6 +36,7 @@ public class SettlementConfigService {
     private final InternalPriceScheduledActivationService internalPriceActivation;
     private final JdbcTemplate jdbcTemplate;
     private final AuditDisplayNames displayNames;
+    private final PiiCipher pii;
 
     public SettlementConfigService(JdbcSettlementBillRepository configRepository,
                                    JdbcSettlementConfigWriteRepository writeRepository,
@@ -42,7 +44,7 @@ public class SettlementConfigService {
                                    JdbcHighValueThresholdRepository highValueThresholdRepository,
                                    SettlementConfigScheduledActivationService scheduledActivation,
                                    InternalPriceScheduledActivationService internalPriceActivation,
-                                   JdbcTemplate jdbcTemplate, AuditDisplayNames displayNames) {
+                                   JdbcTemplate jdbcTemplate, AuditDisplayNames displayNames, PiiCipher pii) {
         this.configRepository = configRepository;
         this.writeRepository = writeRepository;
         this.commissionPointsConfigRepository = commissionPointsConfigRepository;
@@ -51,6 +53,7 @@ public class SettlementConfigService {
         this.internalPriceActivation = internalPriceActivation;
         this.jdbcTemplate = jdbcTemplate;
         this.displayNames = displayNames;
+        this.pii = pii;
     }
 
     /** 平台默认口径概览 + 待复核草案队列(批1 起草案源=全部结算配置表 UNION,见 {@link JdbcSettlementConfigWriteRepository#listPendingConfigDrafts})。 */
@@ -100,7 +103,7 @@ public class SettlementConfigService {
 
         List<DraftItem> drafts = new ArrayList<>();
         Instant now = Instant.now();
-        RetroText names = new RetroText(jdbcTemplate);
+        RetroText names = new RetroText(jdbcTemplate, pii);
         for (PendingConfigDraft d : writeRepository.listPendingConfigDrafts()) {
             drafts.add(draftItem(d, now, names));
         }

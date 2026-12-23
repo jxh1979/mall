@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -8,6 +8,7 @@ import static com.complex.platform.common.Strings.trimToNull;
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.CatalogEntryRow;
@@ -82,10 +83,11 @@ public class PassPoolOverflowService {
     private final AuthorizationService auth;
     private final IdempotencyService idempotency;
     private final AuditEventService audit;
+    private final PiiCipher pii;
 
     public PassPoolOverflowService(NamedParameterJdbcTemplate jdbc, PassPoolFloorGuard guard, JdbcSettlementConfigWriteRepository configs,
                                    InternalPriceScope internalPriceScope, PassPoolOverflowChanges changes, PassPoolOverflowSummary summaries,
-                                   AuthorizationService auth, IdempotencyService idempotency, AuditEventService audit) {
+                                   AuthorizationService auth, IdempotencyService idempotency, AuditEventService audit, PiiCipher pii) {
         this.jdbc = jdbc;
         this.guard = guard;
         this.configs = configs;
@@ -95,6 +97,7 @@ public class PassPoolOverflowService {
         this.auth = auth;
         this.idempotency = idempotency;
         this.audit = audit;
+        this.pii = pii;
     }
 
     /** 提交：权限、范围与校验在幂等之前；试算不超池 409 POOL_OVERFLOW_APPLICATION_NOT_NEEDED；最高权限提交的直接批准。不拦同一改动重复提交（JDP2-34）。 */
@@ -273,7 +276,7 @@ public class PassPoolOverflowService {
 
     PoolOverflowApplication find(String id) {
         MapSqlParameterSource params = new MapSqlParameterSource("id", id);
-        RetroText text = new RetroText(jdbc.getJdbcTemplate());
+        RetroText text = new RetroText(jdbc.getJdbcTemplate(), pii);
         List<PoolOverflowApplicationLine> lines = jdbc.query("""
                 SELECT l.scheme_version_id, l.ticket_type_id, COALESCE(tt.ticket_name, ''), l.project_id, l.from_date, l.lowest_price_cent,
                        l.pool_cent, l.first_segment_cent, l.excess_cent

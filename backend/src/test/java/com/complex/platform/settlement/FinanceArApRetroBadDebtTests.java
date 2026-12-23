@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -61,6 +61,7 @@ class FinanceArApRetroBadDebtTests {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactions;
+    @Autowired private com.complex.platform.common.crypto.PiiCipher pii;
 
     private final ObjectMapper json = new ObjectMapper();
     private final String s = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
@@ -381,7 +382,7 @@ class FinanceArApRetroBadDebtTests {
     @Test
     void listRecords() throws Exception {
         jdbc.update("INSERT INTO staff_profiles (id, project_id, user_id, name, registration_status, status, employment_status, created_at, updated_at)"
-                + " VALUES (?, ?, ?, '财务甲', 'approved', 'active', 'employed', now(), now())", "stf_bd_fa_" + s, projectA, "usr_bd_fa_" + s);
+                + " VALUES (?, ?, ?, ?, 'approved', 'active', 'employed', now(), now())", "stf_bd_fa_" + s, projectA, "usr_bd_fa_" + s, pii.encrypt("财务甲"));
         String first = read(writeOff(financeA, key(), 8000, "员工失联").andExpect(status().isOk())).path("data").path("id").asText();
         writeOff(financeA, key(), 2000, "诉讼无果").andExpect(status().isOk());
         revoke(master(), first, key()).andExpect(status().isOk());

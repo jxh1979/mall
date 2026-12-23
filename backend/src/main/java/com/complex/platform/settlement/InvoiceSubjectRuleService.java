@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -85,6 +85,7 @@ public class InvoiceSubjectRuleService {
         SOURCES.put("inventory_lending", new Source("商户借调货款与赔偿", "借出方收款主体（购方为借入方）", null));
         SOURCES.put("dispatch_commission_transfer", new Source("派驻、营销提成拨付", "人员所属主体（购方为拨付酒吧）", null));
         SOURCES.put("bar_payroll_transfer", new Source("酒吧报酬拨付", "人员所属主体（购方为拨付酒吧）", null));
+        SOURCES.put("former_payer_transfer", new Source("原公司报酬往来", "收款公司（员工换公司前后两家发薪公司互为购方）", null));
         SOURCES.put("parking_credit_cost", new Source("停车抵免成本", "停车收款主体城市项目公司（购方为承担商户）", null));
         SOURCES.put("pass_drink_settlement", new Source("通票免费酒水结算", "出品酒吧收款主体（购方为娱乐平台公司）", null));
         SOURCES.put("compensation_fulfillment", new Source("补偿新增履约结算", "提供方商户收款主体（购方为补偿承担主体）", null));

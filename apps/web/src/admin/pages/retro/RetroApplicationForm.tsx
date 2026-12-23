@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import type { AdminPageProps, GovernanceProjectRow } from "../../types";
 import { ApiError } from "../../../shared/apiError";
@@ -112,6 +112,7 @@ export function RetroApplicationForm({ api, effectivePermissions, versions, isMa
         <option value="">请选择费种</option>
         {Object.entries(RETRO_CONFIG_TYPE_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
       </select></label>
+      {configType === "commission_rate" ? <span className="admin-muted-action">提成率正常调整只往后生效；只有录错了才能在这里更正。</span> : null}
       <label>配置版本<select data-testid="retro-version" value={configId} disabled={!!resubmit} onChange={(e) => pickVersion(e.target.value)}>
         <option value="">请选择版本</option>
         {choices.map((v) => (
