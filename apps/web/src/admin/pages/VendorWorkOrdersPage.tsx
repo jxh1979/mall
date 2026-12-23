@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { AdminDataState } from "../components/AdminDataState";
@@ -11,6 +11,7 @@ import { PermissionButton } from "../security/Can";
 import { TraceLink } from "../components/TraceLink";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import type { AdminPageProps } from "../types";
+import { VendorMerchantWorkOrders } from "./VendorMerchantWorkOrders";
 
 type VendorWorkOrderRow = {
   id: string;
@@ -45,7 +46,9 @@ type VendorFaultRuleRow = {
   handlingRequirement?: string; status?: string; vendorConfirmedAt?: string | null;
 };
 
+const VIEW = ["facility.work_order.view_assigned"];
 const PROCESS = ["facility.work_order.process_assigned"];
+const MERCHANT_PROCESS = ["merchant.service_work_order.process_assigned"];
 const RULE_CONFIRM = ["facility.fault_rule.confirm"];
 const DONE_STATUSES = ["completed", "closed", "accepted"];
 
@@ -116,11 +119,13 @@ export function VendorWorkOrdersPage({ api, setActionResult, setGlobalError, eff
   // 后端 FacilityController.requireReadPermission 外包分支要 .view（内部账号才要 .manage），外包模板授的也是 .view。
   const canEquipmentView = hasPermissions(effectivePermissions, ["facility.equipment.view"]);
   const canConfirmRule = hasPermissions(effectivePermissions, RULE_CONFIRM);
+  // 第 664 条 664-R3：只分到商户工单处理码的外包账号不请求物业工单（请求即 403，整页报错）。
+  const canView = hasPermissions(effectivePermissions, VIEW);
   const { loading, error, reload } = useAdminResource(
     async () => {
       // AUD-032：设备台账是副资源，外包账号可能无权（403）——降级为区块提示，不拖垮工单主内容。
       const [workOrders, equipment, rules] = await Promise.all([
-        api.get<VendorWorkOrderRow[]>("/api/v1/facility/work-orders"),
+        canView ? api.get<VendorWorkOrderRow[]>("/api/v1/facility/work-orders") : [],
         loadSecondaryIfPermitted(canEquipmentView, () => api.get<VendorEquipmentRow[]>("/api/v1/facility/equipment"), [] as VendorEquipmentRow[]),
         loadSecondaryIfPermitted(canConfirmRule, () => api.get<VendorFaultRuleRow[]>("/api/v1/facility/fault-rules"), [] as VendorFaultRuleRow[]),
       ]);
@@ -231,8 +236,8 @@ export function VendorWorkOrdersPage({ api, setActionResult, setGlobalError, eff
 
   return (
     <section data-testid="vendor-work-orders-page">
-      <AdminPageHeader title="外包维保工单" description="维保单位只能查看和处理派给自己的楼宇工单；验收已收回物业侧，外包侧仅保留开始与完成。" />
-      <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
+      <AdminPageHeader title="外包维保工单" description="维保单位只能查看和处理派给自己的楼宇工单与商户工单；验收已收回物业侧，外包侧仅保留开始与完成。" />
+      {canView ? <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
         {kpiFocus ? (
           <>
             <div className="admin-state" data-testid="vendor-work-orders-kpi-focus-banner">
@@ -289,7 +294,8 @@ export function VendorWorkOrdersPage({ api, setActionResult, setGlobalError, eff
             {workOrdersTable}
           </>
         )}
-      </AdminDataState>
+      </AdminDataState> : null}
+      {hasPermissions(effectivePermissions, MERCHANT_PROCESS) ? <VendorMerchantWorkOrders api={api} setActionResult={setActionResult} setGlobalError={setGlobalError} /> : null}
       {canConfirmRule ? (
         <>
           <h3>故障处置规则确认（维保单位）</h3>

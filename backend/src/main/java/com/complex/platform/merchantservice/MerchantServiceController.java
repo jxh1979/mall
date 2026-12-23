@@ -53,10 +53,11 @@ public class MerchantServiceController {
         return ApiResponse.ok(service.listWorkOrders(includeArchived, page, size));
     }
 
-    // 第十八批 M 段第 111 条 111-R1：员工手机「我的工单」只读列出派给本人的商户服务工单（负责人本来就要持处理码，102-R1）。
+    // 第十八批 M 段第 111 条 111-R1：员工手机「我的工单」只读列出派给本人的商户服务工单（负责人本来就要持处理码，102-R1）；
+    // 第 664 条 664-R2：外包账号认外包专用处理码，下面的追加处理同此。
     @GetMapping("/work-orders/assigned-to-me")
     public ApiResponse<PageResponse<MerchantWorkOrderRecord>> listAssignedToMe() {
-        authorizationService.requirePermission("merchant.service_work_order.process");
+        authorizationService.requirePermission(MerchantServiceService.processPermission(authorizationService));
         return ApiResponse.ok(service.listAssignedToMe());
     }
 
@@ -89,7 +90,7 @@ public class MerchantServiceController {
             @PathVariable String id,
             @RequestBody @jakarta.validation.Valid MerchantWorkOrderActionRequest request
     ) {
-        authorizationService.requirePermission("merchant.service_work_order.process");
+        authorizationService.requirePermission(MerchantServiceService.processPermission(authorizationService));
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.addAction(id, request));
     }

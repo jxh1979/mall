@@ -1,4 +1,4 @@
-// 文件版本：V0.28
+// 文件版本：V0.29
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -469,7 +469,9 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
       { merchantId: "merchant-2", merchantName: "轻微逾期商户", outstandingCent: 300000, oldestDueDate: "2026-06-15", overdueDays: 16, bucket: "a0_30" },
     ],
     "/api/v1/merchant-service/work-orders": state.merchantWorkOrders,
-    "/api/v1/merchant-service/work-orders/mswo-1/owner-candidates": [{ userId: "staff_owner", username: "staff_owner", staffName: "张师傅" }],
+    "/api/v1/merchant-service/work-orders/mswo-1/owner-candidates": [{ userId: "staff_owner", username: "staff_owner", staffName: "张师傅", outsourced: false }, { userId: "vendor-user", username: "vendor-user", staffName: null, outsourced: true }],
+    // 第 664 条：派给外包账号的商户工单（真实接口只列已派单给本人的）。
+    "/api/v1/merchant-service/work-orders/assigned-to-me": state.merchantWorkOrders.map((row) => ({ ...row, status: row.status === "created" ? "assigned" : row.status, ownerUserId: "vendor-user" })),
     "/api/v1/merchant-billing/bills": state.merchantBills,
     "/api/v1/merchant-portal/settlements": state.merchantZoneSettlements,
     "/api/v1/merchant-billing/fee-notification-recipients": state.merchantZoneFeeRecipients,
@@ -539,6 +541,7 @@ function effectivePermissionsFor(options: MockOptions) {
       grants: [
         "facility.work_order.view_assigned",
         "facility.work_order.process_assigned",
+        "merchant.service_work_order.process_assigned",
         "facility.equipment.view",
         "facility.inspection.view_assigned",
         "facility.inspection.record_assigned",

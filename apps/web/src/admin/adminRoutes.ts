@@ -1,4 +1,4 @@
-// 文件版本：V0.29
+// 文件版本：V0.30
 import type { AdminAccountForm, AdminNavGroup, AdminRoute, PermissionDefinitionRow } from "./types";
 
 export const adminRoutes: AdminRoute[] = [
@@ -72,7 +72,7 @@ export const adminRoutes: AdminRoute[] = [
   { pageId: "ADM-STL-004", label: "演出合同与履约结算", module: "结算", group: "settlement", route: "/admin/settlement/media-shows", requiredPermissions: ["media.performance.view"] },
   { pageId: "ADM-MER-001", label: "商户服务工单", module: "商户服务", group: "governance", route: "/admin/merchant-service/tickets", requiredPermissions: ["merchant.service_work_order.view"] },
   { pageId: "ADM-MER-002", label: "商户授权工作台", module: "商户门户", group: "governance", route: "/admin/merchant-portal/scope", requiredPermissions: ["merchant.service_work_order.view", "merchant.billing.view"] },
-  { pageId: "ADM-VND-001", label: "外包维保工单", module: "外包工作台", group: "vendor", route: "/admin/vendor/work-orders", requiredPermissions: ["facility.work_order.view_assigned"], accountForms: ["vendor"] },
+  { pageId: "ADM-VND-001", label: "外包维保工单", module: "外包工作台", group: "vendor", route: "/admin/vendor/work-orders", requiredPermissions: ["facility.work_order.view_assigned", "merchant.service_work_order.process_assigned"], accountForms: ["vendor"] },
   { pageId: "ADM-GOV-007", label: "空间类型字典", module: "治理", group: "governance", route: "/admin/governance/space-types", requiredPermissions: ["governance.space.view"] },
   { pageId: "ADM-GOV-008", label: "场地营业时间", module: "治理", group: "governance", route: "/admin/governance/venue-business-hours", requiredPermissions: ["governance.space.view"] },
   { pageId: "ADM-GOV-009", label: "审批链与节点裁决", module: "治理", group: "governance", route: "/admin/governance/approval-chain", requiredPermissions: ["governance.supervisor_review.view"] },

@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.34
+// 文件版本：V0.35
 
 import android.app.Activity
 import android.content.Intent
@@ -3238,7 +3238,7 @@ class MainActivity : Activity() {
             items.add("[请假审批] ${lv.startDate}~${lv.endDate} ${leaveTypeZh(lv.leaveType)} $st" +
               (lv.reviewNote?.let { "，批注:$it" } ?: ""))
           }
-        runCatching { api.listMyWorkOrders() }.getOrDefault(emptyList()).forEach { o ->
+        runCatching { api.listMyWorkOrders() }.getOrDefault(emptyList()).filter { it.status != "closed" }.forEach { o ->
           items.add("[待办工单] ${o.code ?: o.id} [${facilityWorkOrderStatusZh(o.status)}] ${o.title ?: ""} 时限${localTimeZh(o.handleDueAt)}")
         }
         // 第十八批 M 段第 116 条：清单不含我的接警的终端（私人手机）不去调，免得每开一次就留一条被拒记录。

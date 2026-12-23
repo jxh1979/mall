@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -143,7 +143,6 @@ class JdbcFacilityWorkOrderRepository implements FacilityWorkOrderRepository {
                     OR (confirmer_id = :user_id AND work_order_type = 'repair' AND equipment_id IS NOT NULL
                         AND reporter_confirmed_at IS NULL AND status IN ('pending_acceptance','accepted'))
                  ORDER BY created_at DESC, id
-                 LIMIT 200
                 """, new MapSqlParameterSource("user_id", userId), this::mapWorkOrder);
     }
 

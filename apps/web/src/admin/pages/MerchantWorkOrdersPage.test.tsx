@@ -237,7 +237,8 @@ describe("MerchantWorkOrdersPage 第 102 条 派单负责人与关单", () => {
   function mockFetch() {
     const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
-      if (String(url).includes("/owner-candidates")) return Promise.resolve(json([{ user_id: "usr_pa", username: "pa", staff_name: "张师傅" }]));
+      if (String(url).includes("/owner-candidates")) return Promise.resolve(json([{ user_id: "usr_pa", username: "pa", staff_name: "张师傅", outsourced: false },
+        { user_id: "usr_vnd", username: "wb01", staff_name: null, outsourced: true }]));
       if (String(url).includes("/work-order-close-methods") && method === "GET") {
         return Promise.resolve(json([{ work_order_type: "repair", close_method: "staff_acceptance" }, { work_order_type: "service", close_method: "handler" }]));
       }
@@ -258,6 +259,8 @@ describe("MerchantWorkOrdersPage 第 102 条 派单负责人与关单", () => {
     const fetchMock = mockFetch();
     await waitFor(() => expect(screen.getByTestId("merchant-work-order-owner-user").tagName).toBe("SELECT"));
     await waitFor(() => expect(screen.getByTestId("merchant-work-order-owner-user").textContent).toContain("张师傅（usr_pa）"));
+    // 第 664 条 664-R1（操作员看-45）：外包账号没有员工档案，显示账号并标「外包」
+    expect(screen.getByTestId("merchant-work-order-owner-user").textContent).toContain("wb01·外包（usr_vnd）");
     const owner = screen.getByTestId("merchant-work-order-owner-user") as HTMLSelectElement;
     expect(owner.value).toBe("");
     expect(owner.textContent).toContain("请选择负责人");

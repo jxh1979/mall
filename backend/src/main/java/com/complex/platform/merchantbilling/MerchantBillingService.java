@@ -1,6 +1,6 @@
 package com.complex.platform.merchantbilling;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -117,7 +117,7 @@ public class MerchantBillingService {
                 null,
                 Map.of("count", records.size())
         );
-        return new PageResponse<>(records, 1, 50, records.size());
+        return new PageResponse<>(records, 1, records.size(), records.size());
     }
 
     @Transactional

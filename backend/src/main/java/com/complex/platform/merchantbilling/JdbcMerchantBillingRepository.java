@@ -39,7 +39,6 @@ class JdbcMerchantBillingRepository implements MerchantBillingRepository {
     public List<MerchantBillRecord> findAllBills() {
         return queryBillsWithLines(MERCHANT_BILL_SELECT + """
                  ORDER BY created_at DESC, id
-                 LIMIT 200
                 """, new MapSqlParameterSource());
     }
 
@@ -48,7 +47,6 @@ class JdbcMerchantBillingRepository implements MerchantBillingRepository {
         return queryBillsWithLines(MERCHANT_BILL_SELECT + """
                  WHERE merchant_id = :merchant_id
                  ORDER BY created_at DESC, id
-                 LIMIT 200
                 """, new MapSqlParameterSource("merchant_id", merchantId));
     }
 
@@ -369,7 +367,7 @@ class JdbcMerchantBillingRepository implements MerchantBillingRepository {
         List<MerchantBillLineRecord> allLines = jdbcTemplate.query("""
                 SELECT id, bill_id, fee_type, description, amount_cent, currency, created_at
                   FROM merchant_bill_lines
-                 WHERE bill_id IN (:bill_ids)
+                 WHERE bill_id = ANY (CAST(:bill_ids AS TEXT[]))
                  ORDER BY bill_id,
                           CASE fee_type
                               WHEN 'rent' THEN 1
@@ -381,7 +379,8 @@ class JdbcMerchantBillingRepository implements MerchantBillingRepository {
                           END,
                           created_at ASC, id
                 """,
-                new MapSqlParameterSource("bill_ids", billIds),
+                // 595-R1：账单不设上限，编号按一个数组参数传，不逐个占参数（单条语句参数上限 65535）
+                new MapSqlParameterSource("bill_ids", billIds.toArray(String[]::new)),
                 this::mapLine);
         Map<String, List<MerchantBillLineRecord>> linesByBillId = new LinkedHashMap<>();
         for (MerchantBillLineRecord line : allLines) {

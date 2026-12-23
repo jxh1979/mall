@@ -121,6 +121,35 @@ class MerchantBillingJdbcIntegrationTests {
                 .contains(tuple("wecom", "sent"));
     }
 
+    /** 第十八批 EP 段第 595 条 595-R1（BSM:1324「我的账单（该交多少、交了多少、还欠多少）」；裁决 98「不设条数上限、不静默截断」）：账单取全部。 */
+    @Test
+    void billsAreNotCutOffAtTwoHundred() {
+        seedBills("mch_595_a", 205);
+        seedBills("mch_595_b", 3);
+
+        assertThat(repository.findBillsByMerchantId("mch_595_a")).hasSize(205)
+                .allSatisfy(bill -> assertThat(bill.merchantId()).isEqualTo("mch_595_a"))
+                .last().satisfies(oldest -> {
+                    assertThat(oldest.id()).isEqualTo("mch_595_a_1");
+                    assertThat(oldest.lines()).hasSize(1);
+                });
+        assertThat(repository.findAllBills()).filteredOn(bill -> bill.merchantId().startsWith("mch_595_")).hasSize(208);
+    }
+
+    /** 编号 1 最早；时间固定，每张一行租金。 */
+    private void seedBills(String merchantId, int count) {
+        jdbcTemplate.update("""
+                INSERT INTO merchant_bills (id, merchant_id, ar_ap_item_id, bill_no, bill_period_start, bill_period_end, due_date,
+                        total_amount_cent, currency, status, aging_days, source_type, source_id, created_at, updated_at)
+                SELECT ? || '_' || n, ?, 'arap_' || ? || '_' || n, 'MB-' || ? || '-' || n, DATE '2026-06-01', DATE '2026-06-30', DATE '2026-07-05',
+                       100, 'CNY', 'issued', 0, 'manual', 'batch', TIMESTAMPTZ '2026-06-01 00:00:00+00' + n * interval '1 hour',
+                       TIMESTAMPTZ '2026-06-01 00:00:00+00' + n * interval '1 hour'
+                  FROM generate_series(1, ?) n""", merchantId, merchantId, merchantId, merchantId, count);
+        jdbcTemplate.update("""
+                INSERT INTO merchant_bill_lines (id, bill_id, fee_type, description, amount_cent, currency, created_at)
+                SELECT 'line_' || id, id, 'rent', '六月租金', 100, 'CNY', created_at FROM merchant_bills WHERE merchant_id = ?""", merchantId);
+    }
+
     @Test
     void upsertFindAndDeactivateMerchantFeeNotificationRecipients() {
         Instant now = Instant.parse("2026-06-14T00:00:00Z");

@@ -2,6 +2,7 @@ package com.complex.platform.merchantservice;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -28,8 +29,16 @@ public interface MerchantServiceRepository {
      * 第十八批 M 段第 111 条 111-R1：派给该员工（负责人）的工单，不含已存档与已审批删除的，供员工手机「我的工单」只读列出。
      * 默认空（内存桩）。
      */
-    default List<MerchantWorkOrderRecord> findWorkOrdersByOwner(String userId, int limit) {
+    default List<MerchantWorkOrderRecord> findWorkOrdersByOwner(String userId) {
         return List.of();
+    }
+
+    /**
+     * 第十八批 EP 段第 664 条（PGM:681「查看下属工作完成情况」）：这些负责人名下、提单商户在该综合体经营的工单数
+     * （负责人账号 -> [总数, 办完数]），已处理待关闭、已关闭算办完。默认空（内存桩）。
+     */
+    default Map<String, int[]> countCompletionByOwners(List<String> ownerIds, String projectId) {
+        return Map.of();
     }
 
     Optional<MerchantWorkOrderRecord> findWorkOrderById(String id);

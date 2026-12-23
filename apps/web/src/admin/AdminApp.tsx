@@ -1,4 +1,4 @@
-// 文件版本：V0.29
+// 文件版本：V0.30
 import React from "react";
 import { ConfigProvider, theme } from "antd";
 import zhCN from "antd/es/locale/zh_CN";
@@ -694,7 +694,8 @@ export default function AdminApp() {
     // 第十八批 AW 段 291-R2（PGM:660「查看、导出和修改分别授权」）：内部结算价目录持查看码或提交码任一即可进入。
     // 第十八批 BC 段 365-R1（BSM:833「账户可冻结/解冻。」）、CT 段第 424 条：储值开卡与退卡页持退卡、冻结、充值任一码即可进入。
     // 第十八批 BE 段 343-R1（BSM:569「按分类查阅」）：已存档内容页持任一分类的查看码即可进入，页内只列有查看码的分类。
-    if (target.pageId === "ADM-AMU-008" || target.pageId === "ADM-INV-004" || target.pageId === "ADM-ANA-003"
+    // 第十八批 EP 段 664-R3（PGM:681「能做什么由管理员分配」）：外包工单页持物业工单查看码或商户工单外包处理码任一即可进入，两个区块各看各的码。
+    if (target.pageId === "ADM-VND-001" || target.pageId === "ADM-AMU-008" || target.pageId === "ADM-INV-004" || target.pageId === "ADM-ANA-003"
       || target.pageId === "ADM-STL-003" || target.pageId === "ADM-CUS-006" || target.pageId === "ADM-OPS-003") {
       const held = target.requiredPermissions.find((code) => hasPermissions(effectivePermissions, [code]));
       return held ? [held] : target.requiredPermissions;

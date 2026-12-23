@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import java.time.Instant;
 import java.util.List;
@@ -43,7 +43,7 @@ public interface FacilityWorkOrderRepository {
         return result;
     }
 
-    /** BYOD 一期:员工自有手机「我的工单」——派给本人的，加待本人提单确认的（第十二批裁决第 13 条）；不限 project，最近 200 条。 */
+    /** BYOD 一期:员工自有手机「我的工单」——派给本人的，加待本人提单确认的（第十二批裁决第 13 条）；不限 project、不限条数（480-R1）。 */
     List<FacilityWorkOrderRecord> listAssignedToMe(String userId);
 
     default List<FacilityWorkOrderRecord> listAssignedTo(String assigneeId, String projectId) {

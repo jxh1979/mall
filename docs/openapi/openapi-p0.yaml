@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.75
+  version: V1.76
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -11793,12 +11793,16 @@ paths:
         - merchant-service
       operationId: listMyMerchantServiceWorkOrders
       summary: 我的商户服务工单（员工手机「我的工单」）
-      description: 第十八批 M 段第 111 条 111-R1：员工手机「我的工单」只读列出派给本人（负责人）的商户服务工单，最近 200 条，不含已存档与已审批删除的；只按本人判，不见别人的单（BSM:1466「我的工单：只看派给自己的工单和处理进度。」）。负责人本来就要持处理码（第 102 条 102-R1）；员工私人手机的低风险功能清单含此接口（PGM:747）。
+      description: 第十八批 M 段第 111 条 111-R1：员工手机「我的工单」只读列出派给本人（负责人）的全部商户服务工单（第十八批 EP 段第 480 条 480-R1：不设条数上限，page 为 1，page_size 与 total 都是实际条数），不含已存档与已审批删除的；只按本人判，不见别人的单（BSM:1466「我的工单：只看派给自己的工单和处理进度。」）。负责人本来就要持处理码（第 102 条 102-R1）；员工私人手机的低风险功能清单含此接口（PGM:747）。第十八批 EP 段第 664 条 664-R2（PGM:681「只能处理被指派的工单」「也不能跨出本综合体」）：外包账号在后台外包维保工单页用此接口，认 merchant.service_work_order.process_assigned，只列派给本人、且提单商户在本人综合体经营的单；其余账号认 merchant.service_work_order.process。缺对应权限码 403。
       x-permission: merchant.service_work_order.process
+      x-permissions-any-of:
+        - merchant.service_work_order.process
+        - merchant.service_work_order.process_assigned
       x-data-scope: platform
       x-terminal-allowed:
         - staff_private_phone
         - staff_work_phone
+        - web
       x-idempotency-required: false
       x-audit-event-success: merchant_service.work_order.viewed
       x-audit-event-failure: not_applicable
@@ -11945,8 +11949,11 @@ paths:
       operationId: addMerchantServiceWorkOrderAction
       summary: Append merchant service work order action
       description: Append merchant service work order action. This P1 merchant service workflow must enforce server-side
-        permissions, idempotent writes, and audit evidence. 第 93 条 93-R3：平台管理员不限；商户账号只能处理本商户的工单；其余平台员工只能处理入口权限码可触及项目内经营的商户（主项目或追加的经营项目，含可跨项目角色勾选的项目）的工单，越范围 403 CROSS_PROJECT_FORBIDDEN；外包账号 403。 第 102 条 102-R3（BSM:1385「保洁等无争议类由处理人完成即结束」；第十八批裁决 26）：关单方式为处理人完成即结束的单（保洁；配成处理人完成即结束的报修、其他服务请求，其他服务请求出厂即是）target_status=resolved 即关闭，处理说明即处理结论，动作记 closed。 第十八批 M 段第 117 条 117-R5（BSM:1380；第十八批裁决 29）：转 resolved（含处理人完成即结束）前，用了库房物料而未标费用承担方 409 WORK_ORDER_MATERIAL_BEARER_REQUIRED，承担方争议待上级判定 409 WORK_ORDER_BEARER_DISPUTE_PENDING；处理人完成即结束使单关闭且承担方为商户的，按用料合计生成一笔工单用料费应收并短信通知商户。
+        permissions, idempotent writes, and audit evidence. 第 93 条 93-R3：平台管理员不限；商户账号只能处理本商户的工单；其余平台员工只能处理入口权限码可触及项目内经营的商户（主项目或追加的经营项目，含可跨项目角色勾选的项目）的工单，越范围 403 CROSS_PROJECT_FORBIDDEN；外包账号（第十八批 EP 段第 664 条 664-R2，PGM:681）认 merchant.service_work_order.process_assigned，只能处理派给本人、且提单商户在本人综合体经营的单，否则 403 FORBIDDEN。 第 102 条 102-R3（BSM:1385「保洁等无争议类由处理人完成即结束」；第十八批裁决 26）：关单方式为处理人完成即结束的单（保洁；配成处理人完成即结束的报修、其他服务请求，其他服务请求出厂即是）target_status=resolved 即关闭，处理说明即处理结论，动作记 closed。 第十八批 M 段第 117 条 117-R5（BSM:1380；第十八批裁决 29）：转 resolved（含处理人完成即结束）前，用了库房物料而未标费用承担方 409 WORK_ORDER_MATERIAL_BEARER_REQUIRED，承担方争议待上级判定 409 WORK_ORDER_BEARER_DISPUTE_PENDING；处理人完成即结束使单关闭且承担方为商户的，按用料合计生成一笔工单用料费应收并短信通知商户。
       x-permission: merchant.service_work_order.process
+      x-permissions-any-of:
+        - merchant.service_work_order.process
+        - merchant.service_work_order.process_assigned
       x-data-scope: project-merchant
       x-terminal-allowed:
         - web
@@ -11987,7 +11994,7 @@ paths:
       operationId: assignMerchantServiceWorkOrder
       summary: Assign merchant service work order
       description: Assign merchant service work order. This P1 merchant service workflow must enforce server-side permissions,
-        idempotent writes, and audit evidence. 第 93 条 93-R3：平台管理员不限；商户账号只能处理本商户的工单；其余平台员工只能处理入口权限码可触及项目内经营的商户（主项目或追加的经营项目，含可跨项目角色勾选的项目）的工单，越范围 403 CROSS_PROJECT_FORBIDDEN；外包账号 403。 第十八批 L 段第 102 条 102-R1（BSM:1380「派单到具体人员或班组」）：owner_user_id 须为在用、无商户归属、非外包、有效持 merchant.service_work_order.process、有员工档案、处理码可触及该单商户任一经营项目的平台员工（候选见 owner-candidates），否则 400 WORK_ORDER_OWNER_INVALID、单子不动、记派单失败；在状态判断之后校验。
+        idempotent writes, and audit evidence. 第 93 条 93-R3：平台管理员不限；商户账号只能处理本商户的工单；其余平台员工只能处理入口权限码可触及项目内经营的商户（主项目或追加的经营项目，含可跨项目角色勾选的项目）的工单，越范围 403 CROSS_PROJECT_FORBIDDEN；外包账号 403。 第十八批 L 段第 102 条 102-R1（BSM:1380「派单到具体人员或班组」）：owner_user_id 须为在用、无商户归属、非外包、有效持 merchant.service_work_order.process、有员工档案、处理码可触及该单商户任一经营项目的平台员工，或第十八批 EP 段第 664 条 664-R1 放行的外包账号（在用、无商户归属、有效持 merchant.service_work_order.process_assigned、本人综合体是该单商户的经营项目，不要求员工档案）（候选见 owner-candidates），否则 400 WORK_ORDER_OWNER_INVALID、单子不动、记派单失败；在状态判断之后校验。
       x-permission: merchant.service_work_order.assign
       x-data-scope: project-merchant
       x-terminal-allowed:
@@ -12028,7 +12035,7 @@ paths:
         - "merchant-service"
       operationId: "listMerchantServiceWorkOrderOwnerCandidates"
       summary: "商户服务工单派单负责人候选"
-      description: "第十八批 L 段第 102 条 102-R1（BSM:1380「派单到具体人员或班组」；BSM:1385「工单由客户关怀部负责处理」）：返回可派的负责人——在用、无商户归属、非外包、有效持 merchant.service_work_order.process、有员工档案、处理码可触及该单商户任一经营项目（主项目或追加的经营项目）的平台员工，每项 user_id、username、staff_name。读闸同派单：平台管理员不限；商户账号只本商户，否则 403 CROSS_MERCHANT_FORBIDDEN；其余平台员工按派单码可触及该商户经营项目，否则 403 CROSS_PROJECT_FORBIDDEN；外包账号 403；工单不存在 404 WORK_ORDER_NOT_FOUND。不记审计（同处理时限列表）。"
+      description: "第十八批 L 段第 102 条 102-R1（BSM:1380「派单到具体人员或班组」；BSM:1385「工单由客户关怀部负责处理」）：返回可派的负责人——在用、无商户归属、非外包、有效持 merchant.service_work_order.process、有员工档案、处理码可触及该单商户任一经营项目（主项目或追加的经营项目）的平台员工；第十八批 EP 段第 664 条 664-R1（操作员 2026-12-01「允许外包账户看、处理派给自己的商户工单」；PGM:681）起另含外包账号——在用、无商户归属、有效持 merchant.service_work_order.process_assigned、本人综合体是该单商户的经营项目，不要求员工档案。每项 user_id、username、staff_name、outsourced；外包账号 outsourced 为 true、staff_name 为空。读闸同派单：平台管理员不限；商户账号只本商户，否则 403 CROSS_MERCHANT_FORBIDDEN；其余平台员工按派单码可触及该商户经营项目，否则 403 CROSS_PROJECT_FORBIDDEN；外包账号调用本接口 403；工单不存在 404 WORK_ORDER_NOT_FOUND。不记审计（同处理时限列表）。"
       x-permission: "merchant.service_work_order.assign"
       x-data-scope: "project-merchant"
       x-terminal-allowed:
@@ -17771,7 +17778,7 @@ paths:
       operationId: listMerchantBills
       summary: List merchant bills
       description: List merchant bills for merchant portal and admin read-only scope checks. This P1/P2 merchant billing
-        workflow must enforce server-side permissions, project-merchant data scope, and audit evidence.
+        workflow must enforce server-side permissions, project-merchant data scope, and audit evidence. 第十八批 EP 段第 595 条 595-R1（BSM:1324「我的账单（该交多少、交了多少、还欠多少）」）：一次给出当前范围内的全部账单，不设条数上限，page 为 1，page_size 与 total 都是实际条数。
       x-permission: merchant.billing.view
       x-data-scope: project-merchant
       x-terminal-allowed:
@@ -40030,7 +40037,7 @@ paths:
         - partner
       operationId: listSubordinateCompletion
       summary: 机构管理员查看本机构下属工作完成情况
-      description: 下属工作完成情况；其中楼宇巡检完成数按巡检人已提交计（完成时刻非空），含发现异常、整改中、已复检、已关闭（第十八批 CV 段第 427 条，第十八批裁决 97③；PGM:681）。
+      description: 下属工作完成情况；工单数为派给下属的楼宇工单与商户服务工单合计，商户服务工单只算提单商户在机构所在综合体经营的，已处理待关闭、已关闭算完成（第十八批 EP 段第 664 条，PGM:681）；其中楼宇巡检完成数按巡检人已提交计（完成时刻非空），含发现异常、整改中、已复检、已关闭（第十八批 CV 段第 427 条，第十八批裁决 97③；PGM:681）。
       x-permission: partner.subordinate.view
       x-data-scope: self
       x-terminal-allowed:
@@ -41115,7 +41122,7 @@ paths:
         - facility
       operationId: listWorkOrdersAssignedToMe
       summary: 我的工单(员工自有手机)
-      description: BYOD 一期(2026-07-02):员工自有手机看流转到自己的工单(只读,最近200条); 凭 view_assigned,不见别人的单。第十二批操作员裁决第 13 条：一并列出「待我提单确认」的单（confirmer_id＝本人、关联设备的报修、提单确认未做、待验收或已验收），确认与退回返工走 /review、/rework。
+      description: BYOD 一期(2026-07-02):员工自有手机看流转到自己的全部工单(只读；第十八批 EP 段第 480 条 480-R1：不设条数上限，page 为 1，page_size 与 total 都是实际条数); 凭 view_assigned,不见别人的单。第十二批操作员裁决第 13 条：一并列出「待我提单确认」的单（confirmer_id＝本人、关联设备的报修、提单确认未做、待验收或已验收），确认与退回返工走 /review、/rework。
       x-permission: facility.work_order.view_assigned
       x-data-scope: platform
       x-terminal-allowed:
@@ -81262,11 +81269,12 @@ components:
           description: "最后修改时间。"
     MerchantWorkOrderOwnerCandidate:
       type: "object"
-      description: "派单负责人候选（第 102 条 102-R1）。"
+      description: "派单负责人候选（第 102 条 102-R1；第 664 条 664-R1 起含外包账号）。"
       additionalProperties: false
       required:
         - "user_id"
         - "username"
+        - "outsourced"
       properties:
         user_id:
           type: "string"
@@ -81279,7 +81287,11 @@ components:
         staff_name:
           type: "string"
           maxLength: 128
-          description: "员工姓名。"
+          nullable: true
+          description: "员工姓名；外包账号为空。"
+        outsourced:
+          type: "boolean"
+          description: "是否外包账号。"
     MerchantWorkOrderRecord:
       type: object
       additionalProperties: false
