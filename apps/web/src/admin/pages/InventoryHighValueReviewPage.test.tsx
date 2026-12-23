@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -71,5 +71,41 @@ describe("InventoryHighValueReviewPage 高价值复核（第十八批第 24 条�
     await waitFor(() => expect(screen.queryByTestId("hvr-approve-hvr-dmg")).not.toBeNull());
     fireEvent.click(screen.getByTestId("hvr-approve-hvr-dmg"));
     await waitFor(() => expect(screen.getByTestId("hvr-error").textContent).toContain("审批人不得是发起人"));
+  });
+
+  // 第 570 条：已开瓶余量按毫升报损的单，摘要写毫升。
+  it("按毫升报损的复核单写已开瓶余量毫升", async () => {
+    const api = makeApi();
+    vi.mocked(api.get).mockResolvedValue([{ ...ROWS[0], subjectSummary: { itemName: "进口威士忌", quantity: 0, volumeMl: 200, unit: "瓶", reason: "碰落破损" } }]);
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("hvr-row-hvr-dmg")?.textContent ?? "").toContain("进口威士忌 已开瓶余量 200 毫升（碰落破损）"));
+  });
+
+  // 第 794 条（PGM:664 报损物品的财务确认由该酒吧对应的财务 BP 负责）：不挂商户的财务看不到复核列表，报损废弃确认照样能办。
+  it("复核列表因不挂商户被拒：只在列表处写明，不报全局错误；下方报损单默认筛待财务确认、能点确认", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const api = makeApi();
+    vi.mocked(api.get).mockRejectedValue(new ApiError("当前账号无权进行此操作", {
+      detail: { path: "x", status: 403, requestId: null, raw: "" }, code: "FORBIDDEN", detailCode: "MERCHANT_SCOPE_REQUIRED" }));
+    vi.mocked(api.getPaged).mockResolvedValue({ items: [{ id: "adj-7", itemId: "i-1", itemName: "进口威士忌", locationId: "wh-1", quantity: 1, unit: "瓶",
+      status: "completed", disposalStatus: "awaiting_finance", photoAttachmentIds: ["p"], videoAttachmentIds: ["v"], createdAt: "2026-12-01T02:00:00Z",
+      canAddEvidence: true, canConfirm: true, canCorrect: false, canReplace: false }], total: 1, page: 1, size: 20 });
+    const setGlobalError = vi.fn();
+    render(<InventoryHighValueReviewPage api={api} user={{ id: "u-fin", username: "财务", accountType: "staff" }} setActionResult={vi.fn()}
+      setGlobalError={setGlobalError} effectivePermissions={{ status: "ready", value: { grants: ["finance.ar_ap.manage"], denies: [], wildcard: false } }} />);
+    await waitFor(() => expect(screen.queryByTestId("hvr-no-merchant")?.textContent ?? "").toBe("当前账号不挂商户，看不到高价值复核单；报损废弃确认在下方办理。"));
+    expect(api.getPaged).toHaveBeenCalledWith("/api/v1/inventory/damage-reports?page=1&page_size=20&disposal_status=awaiting_finance");
+    await waitFor(() => expect(screen.queryByTestId("damage-report-confirm-adj-7")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("damage-report-confirm-adj-7"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/inventory/damage-reports/adj-7/disposal-confirmation", expect.anything()));
+    expect(setGlobalError.mock.calls.filter(([message]) => message)).toEqual([]);
+  });
+
+  it("复核列表别的错误照旧报出来", async () => {
+    const api = makeApi();
+    vi.mocked(api.get).mockRejectedValue(new Error("服务暂时不可用"));
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("admin-error")?.textContent ?? "").toContain("服务暂时不可用"));
+    expect(screen.queryByTestId("hvr-no-merchant")).toBeNull();
   });
 });

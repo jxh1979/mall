@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AuthorizationService;
@@ -28,6 +28,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class PurchaseWorkflowService {
     private static final String VIEW="inventory.purchase_request.view", MANAGE="inventory.purchase_request.manage",
             APPROVE="inventory.purchase.approve", CONTRACT="inventory.supply_contract.manage", FINANCE="finance.ar_ap.manage";
+    /** 能挂到一笔采购上退供的经销质量退货：物料、综合体、货权都与采购一致。 */
+    private static final String QUALITY_LOTS=" FROM inventory_quarantine_lots q JOIN inventory_stock_balances b ON b.id=q.stock_balance_id"
+            +" WHERE q.source_type='dealer_return_line' AND q.item_id=? AND q.project_id=? AND b.merchant_id IS NOT DISTINCT FROM ?";
+    private static final String LOT_RETURNING="(SELECT COALESCE(SUM(t.quantity),0) FROM purchase_returns t WHERE t.quarantine_lot_id=q.id AND t.status IN('pending_approval','approved'))";
     private final JdbcTemplate jdbc;
     private final InventoryRepository inventory;
     private final FinanceRepository finance;
@@ -453,6 +457,14 @@ public class PurchaseWorkflowService {
             if(r.quantity()<=0||r.quantity()>number(source,"accepted_quantity")-pending||r.returnUnitPriceCent()<0)throw invalid("退供数量或单价无效");
             requireText(r.reason(),"reason");requireText(r.responsibilityTerms(),"responsibility_terms");checkEvidence("inventory_purchase_request",id,r.evidenceAttachmentIds());
             var lockedTerms=requireSnapshot(p);
+            var lot=r.quarantineLotId()==null?null:qualityReturnLot(p,r.quarantineLotId());
+            if(lot!=null){
+                // 锁住批次后再数在途，两笔采购同时退同一批也不会超。
+                if(r.quantity()>count("SELECT q.remaining_quantity-"+LOT_RETURNING+" FROM inventory_quarantine_lots q WHERE q.id=?",r.quarantineLotId()))
+                    throw ApiException.badRequest("VALIDATION_FAILED","退供数量超过这批隔离实物可退数量");
+                if("consignment".equals(lockedTerms.settlementMethod())&&r.consignmentSaleId()==null)
+                    throw ApiException.badRequest("VALIDATION_FAILED","这批货是售出后退回的，请先选已确认的售出结算；还没登记售出的，先登记售出并复核");
+            }
             if("consignment".equals(lockedTerms.settlementMethod())&&r.consignmentSaleId()==null){
                 int sold=count("SELECT COALESCE(SUM(quantity),0) FROM purchase_consignment_sales WHERE receipt_id=? AND status IN(\'pending_confirmation\',\'confirmed\')",r.receiptId());
                 int unsoldReturns=count("SELECT COALESCE(SUM(quantity),0) FROM purchase_returns WHERE receipt_id=? AND consignment_sale_id IS NULL AND status IN(\'pending_approval\',\'approved\',\'handed_over\')",r.receiptId());
@@ -467,12 +479,13 @@ public class PurchaseWorkflowService {
             original.put("contract_snapshot",readMap(purchaseFacts(id).get("contract_snapshot")));original.put("receipt",source);
             original.put("quantity",r.quantity());original.put("return_unit_price_cent",r.returnUnitPriceCent());original.put("confirmed_amount_cent",amount);
             original.put("responsibility_terms",r.responsibilityTerms());original.put("consignment_sale",r.consignmentSaleId()==null?null:saleRow(r.consignmentSaleId()));
+            if(lot!=null)original.put("quarantine_lot",Map.of("id",r.quarantineLotId(),"dealer_return_no",lot.get("return_no")));
             var review=reviews.evaluate(new SupervisorReviewEvaluateRequest(r.idempotencyKey()+":review",r.reason(),r.evidenceAttachmentIds(),
                     "inventory.purchase_return","purchase_return",ret,amount,json(original),r.finalApproverId(),r.parallelLines(),r.beneficiaryId()));
             requireBlocked(review);jdbc.update("""
-                    INSERT INTO purchase_returns(id,receipt_id,quantity,return_unit_price_cent,confirmed_amount_cent,responsibility_terms,reason,evidence_attachment_ids,review_id,status,requested_by,consignment_sale_id)
-                    VALUES(?,?,?,?,?,?,?,?::jsonb,?,'pending_approval',?,?)
-                    """,ret,r.receiptId(),r.quantity(),r.returnUnitPriceCent(),amount,r.responsibilityTerms(),r.reason(),json(r.evidenceAttachmentIds()),review.reviewId(),actor(),r.consignmentSaleId());
+                    INSERT INTO purchase_returns(id,receipt_id,quantity,return_unit_price_cent,confirmed_amount_cent,responsibility_terms,reason,evidence_attachment_ids,review_id,status,requested_by,consignment_sale_id,quarantine_lot_id)
+                    VALUES(?,?,?,?,?,?,?,?::jsonb,?,'pending_approval',?,?,?)
+                    """,ret,r.receiptId(),r.quantity(),r.returnUnitPriceCent(),amount,r.responsibilityTerms(),r.reason(),json(r.evidenceAttachmentIds()),review.reviewId(),actor(),r.consignmentSaleId(),r.quarantineLotId());
             return returnRow(ret);
         },Map.class),(String)purchaseFacts(id).get("project_id"));
     }
@@ -486,10 +499,11 @@ public class PurchaseWorkflowService {
             if(!"approved".equals(current.get("status"))||!reviews.findReview((String)current.get("review_id")).map(d->"approved".equals(d.reviewStatus())).orElse(false))throw invalid("退供须完整批准后才能交接，且不能重复出库");
             requireActualTime(r.handedOverAt(),instant(current.get("requested_at")));checkEvidence("purchase_return",id,r.evidenceAttachmentIds());
             String project=(String)source.get("project_id"),root=(String)source.get("batch_id");
+            if(current.get("quarantine_lot_id")!=null)return handOverQuarantined(p,current,project,r);
             int remaining=number(current,"quantity");
-            // 先锁这批货所在各库位的余额并对齐批次，已卖光的批次不能拿后来的货退。
+            // 先锁这批货所在各库位的余额并对齐批次，已卖光的批次不能拿后来的货退；隔离实物没有入库批次，不算在内。
             for(var s:jdbc.queryForList("""
-                    SELECT location_id,quantity FROM inventory_stock_balances s
+                    SELECT location_id,available_quantity+reserved_quantity AS quantity FROM inventory_stock_balances s
                      WHERE item_id=? AND EXISTS(SELECT 1 FROM inventory_stock_batches b WHERE (b.id=? OR b.origin_batch_id=?)
                        AND b.item_id=s.item_id AND b.location_id=s.location_id AND b.quantity>0 AND b.status='active')
                      ORDER BY location_id FOR UPDATE
@@ -534,13 +548,36 @@ public class PurchaseWorkflowService {
                 if(firstMovement==null)firstMovement=movement.id();
                 cost=cost==null||movement.totalCostCent()==null?null:Math.addExact(cost,movement.totalCostCent());
             }
-            Long difference=cost==null?null:Math.subtractExact(longNumber(current,"confirmed_amount_cent"),cost);
-            jdbc.update("""
-                    UPDATE purchase_returns SET status='handed_over',handed_over_by=?,handed_over_at=?,handover_evidence_ids=?::jsonb,movement_id=?,
-                     actual_cost_cent=?,cost_difference_cent=? WHERE id=?
-                    """,actor(),Timestamp.from(r.handedOverAt()),json(r.evidenceAttachmentIds()),firstMovement,cost,difference,id);
-            return returnRow(id);
+            return handedOver(current,r,firstMovement,cost);
         },Map.class),(String)receipt.get("project_id"));
+    }
+
+    /** 隔离实物退供只减隔离数与总数；经销收回时没有入库批次，批次与可用数都不动。 */
+    private Map<String,Object> handOverQuarantined(PurchaseRequestRecord p,Map<String,Object> ret,String project,PurchaseWorkflowRequests.Handover r) {
+        var lot=qualityReturnLot(p,(String)ret.get("quarantine_lot_id"));int qty=number(ret,"quantity");String location=(String)lot.get("location_id");
+        requireWarehouse(p,(String)lot.get("warehouse_id"),location);
+        if(jdbc.update("UPDATE inventory_quarantine_lots SET remaining_quantity=remaining_quantity-? WHERE id=? AND remaining_quantity>=?",qty,lot.get("id"),qty)!=1
+                ||jdbc.update("UPDATE inventory_stock_balances SET quantity=quantity-?,quarantined_quantity=quarantined_quantity-?,updated_at=now() WHERE id=? AND quarantined_quantity>=? AND quantity>=?",
+                        qty,qty,lot.get("stock_balance_id"),qty,qty)!=1)throw invalid("隔离实物余额不足，请核实实际数量");
+        String id=(String)ret.get("id");
+        var movement=inventory.saveStockMovement(new StockMovementRecord("prm_"+slug(id),"return_to_supplier",p.itemId(),location,null,qty,null,null,
+                "purchase_return",id,null,actor(),r.evidenceAttachmentIds(),"completed",r.handedOverAt(),p.merchantId()),project);
+        return handedOver(ret,r,movement.id(),movement.totalCostCent());
+    }
+
+    private Map<String,Object> handedOver(Map<String,Object> ret,PurchaseWorkflowRequests.Handover r,String movement,Long cost) {
+        Long difference=cost==null?null:Math.subtractExact(longNumber(ret,"confirmed_amount_cent"),cost);
+        jdbc.update("""
+                UPDATE purchase_returns SET status='handed_over',handed_over_by=?,handed_over_at=?,handover_evidence_ids=?::jsonb,movement_id=?,
+                 actual_cost_cent=?,cost_difference_cent=? WHERE id=?
+                """,actor(),Timestamp.from(r.handedOverAt()),json(r.evidenceAttachmentIds()),movement,cost,difference,ret.get("id"));
+        return returnRow((String)ret.get("id"));
+    }
+
+    private Map<String,Object> qualityReturnLot(PurchaseRequestRecord p,String lotId) {
+        return jdbc.queryForList("SELECT q.id,q.stock_balance_id,b.location_id,b.warehouse_id,(SELECT t.return_no FROM dealer_return_lines l JOIN dealer_returns t ON t.id=l.return_id WHERE l.id=q.source_id) AS return_no"
+                +QUALITY_LOTS+" AND q.id=? FOR UPDATE OF q",p.itemId(),purchaseFacts(p.id()).get("project_id"),p.merchantId(),lotId).stream().findFirst()
+                .orElseThrow(()->ApiException.badRequest("VALIDATION_FAILED","请选择与本采购同一商品、同一综合体、同一货权的经销质量退货的隔离实物"));
     }
 
     @Transactional
@@ -588,6 +625,8 @@ public class PurchaseWorkflowService {
         result.put("resolutions",jdbc.queryForList("SELECT * FROM purchase_quantity_resolutions WHERE purchase_id=? ORDER BY requested_at,id",id));
         result.put("consignment_sales",jdbc.queryForList("SELECT s.* FROM purchase_consignment_sales s JOIN purchase_receipts r ON r.id=s.receipt_id WHERE r.purchase_id=? ORDER BY s.requested_at,s.id",id));
         result.put("returns",jdbc.queryForList("SELECT t.* FROM purchase_returns t JOIN purchase_receipts r ON r.id=t.receipt_id WHERE r.purchase_id=? ORDER BY t.requested_at,t.id",id).stream().map(row->maskMoney(row,(String)f.get("project_id"))).toList());
+        result.put("quarantine_lots",jdbc.queryForList("SELECT * FROM (SELECT q.id,q.item_id,q.warehouse_id,q.remaining_quantity-"+LOT_RETURNING
+                +" AS returnable_quantity,q.source_id,q.received_at"+QUALITY_LOTS+") l WHERE returnable_quantity>0 ORDER BY received_at,id",p.itemId(),f.get("project_id"),p.merchantId()));
         boolean financial=auth.currentActorHasPermission(FINANCE)&&visible(f,FINANCE)
                 ||auth.currentActorHasPermission("finance.ar_ap.view")&&visible(f,"finance.ar_ap.view");
         if(financial){

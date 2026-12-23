@@ -17,6 +17,7 @@ import com.complex.platform.evidence.AuditEvent;
 import com.complex.platform.evidence.AuditEventRepository;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.FinanceService;
+import com.complex.platform.inventory.InventoryDamageReportService;
 import com.complex.platform.inventory.InventoryService;
 import com.complex.platform.terminal.TerminalCapabilitySwitchRecord;
 import com.complex.platform.terminal.TerminalDeviceRepository;
@@ -69,7 +70,11 @@ class FiveDomainGuardedActionCoverageTests {
                 Arguments.of(InventoryService.class, "createStockMovement", "inventory.stock.move"),
                 Arguments.of(InventoryService.class, "createStockAdjustment", "inventory.stock.adjust"),
                 // AUD-020: high-value review gate must ride the proxied wrapper, not the hand-newed sub-service.
-                Arguments.of(InventoryService.class, "reviewHighValue", "inventory.high_value.review")
+                Arguments.of(InventoryService.class, "reviewHighValue", "inventory.high_value.review"),
+                // 第 794、572 条：报损单补传照片视频、废弃前财务确认、主管更正。
+                Arguments.of(InventoryDamageReportService.class, "addEvidence", "inventory.stock.adjust"),
+                Arguments.of(InventoryDamageReportService.class, "confirmDisposal", "finance.ar_ap.manage"),
+                Arguments.of(InventoryDamageReportService.class, "correct", "inventory.high_value.review")
         );
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.74
+// 文件版本：V0.75
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -715,6 +715,7 @@ public final class FieldLabels {
         p("pour_device_equipped", "是否配有出酒量采集设备");
         // 第十八批 I 段第 76 条 76-R1：物料规格容量（与前端 fieldLabels.ts 同名）。
         p("spec_volume_ml", "规格容量（毫升）");
+        p("volume_ml", "出酒或报损量（毫升）");
         p("suspension_id", "代订权限停用记录");
         p("penalty_points", "扣分");
         p("min_penalty_points", "单次扣分下限");

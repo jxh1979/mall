@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 package com.complex.platform.inventory;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -801,7 +801,8 @@ class InventoryControllerTests {
 
     private StockAdjustmentRecord stockAdjustment() {
         Instant now = Instant.parse("2026-06-14T00:00:00Z");
-        return new StockAdjustmentRecord("adjust_1", "item_1", "wh_1", "loss", 1, "broken", List.of(), "completed", now, null, null);
+        return new StockAdjustmentRecord("adjust_1", "item_1", "wh_1", "loss", 1, "broken", List.of(), "completed", now, null, null,
+                null, "usr_1", List.of(), List.of(), List.of());
     }
 
     private InventoryStockBatchRecord stockBatch() {

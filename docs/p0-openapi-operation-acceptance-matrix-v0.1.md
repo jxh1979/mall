@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.83
+# P0 OpenAPI Operation 验收矩阵 V1.84
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1519 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1524 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -262,6 +262,11 @@
 | inventory | `POST` | `/api/v1/inventory/saved-bottles/{id}/cancel` | `cancelSavedBottle` | 存酒作废(高价值→照片+视频双证据建复核;非高价值直接作废) | `object` | `bar.saved_bottle.manage` | `staff-token` | `project-bar-customer` | web, staff_work_phone | 是 | `bar.saved_bottle.cancelled` | `bar.saved_bottle.cancel_failed` |
 | inventory | `GET` | `/api/v1/inventory/high-value-reviews` | `listHighValueReviews` | 查询库存域高价值复核单(报损/盘点差异/存酒作废) | `-` | `inventory.high_value.review` | `staff-token` | `project-warehouse-bar` | web, mobile_admin | 否 | `inventory.high_value_review.viewed` | `inventory.high_value_review.view_failed` |
 | inventory | `POST` | `/api/v1/inventory/high-value-reviews/{id}/review` | `reviewHighValue` | 复核高价值动作(approve生效/reject回滚)；存酒库房存货处置须门店主管与财务两道审批 | `object` | `inventory.high_value.review` | `staff-token` | `project-warehouse-bar` | web, mobile_admin | 是 | `inventory.high_value_review_decided` | `inventory.high_value_review_decide_failed` |
+| inventory | `GET` | `/api/v1/inventory/high-value-decision` | `getHighValueDecision` | 登记前查询物品按高价值还是低价值处理 | `-` | `inventory.stock.move` | `staff-token` | `merchant` | web | 否 | `inventory.high_value_decision.viewed` | `inventory.high_value_decision.view_failed` |
+| inventory | `GET` | `/api/v1/inventory/damage-reports` | `listDamageReports` | 报损单清单 | `-` | `inventory.stock.view` | `staff-token` | `project-merchant` | web | 否 | `inventory.damage_report.viewed` | `inventory.damage_report.view_failed` |
+| inventory | `POST` | `/api/v1/inventory/damage-reports/{id}/disposal-evidence` | `addDamageReportEvidence` | 补传报损现场照片视频 | `object` | `inventory.stock.move` | `staff-token` | `project-merchant` | web | 是 | `inventory.damage_report.evidence_added` | `inventory.damage_report.evidence_add_failed` |
+| inventory | `POST` | `/api/v1/inventory/damage-reports/{id}/disposal-confirmation` | `confirmDamageReportDisposal` | 财务确认报损物品可以废弃 | `object` | `finance.ar_ap.manage` | `staff-token` | `project-merchant` | web | 是 | `inventory.damage_report.disposal_confirmed` | `inventory.damage_report.disposal_confirm_failed` |
+| inventory | `POST` | `/api/v1/inventory/damage-reports/{id}/corrections` | `correctDamageReport` | 更正或整笔作废登错的低价值报损单 | `object` | `inventory.high_value.review` | `staff-token` | `project-merchant` | web | 是 | `inventory.damage_report.corrected` | `inventory.damage_report.correct_failed` |
 | inventory | `POST` | `/api/v1/inventory/stock-adjustments` | `createStockAdjustment` | 盘点差异、报损、报溢 | `StockAdjustmentRequest` | `inventory.stock.adjust` | `staff-token` | `project-warehouse` | web, staff_work_phone | 是 | `inventory.counted` | `inventory.adjustment_failed` |
 | inventory | `GET` | `/api/v1/inventory/stock-balances` | `listStockBalances` | 查询库存余额 | `-` | `inventory.stock.view` | `staff-token` | `project` | web | 否 | `inventory.stock_balance.viewed` | `inventory.stock_balance.viewed_failed` |
 | inventory | `POST` | `/api/v1/inventory/stock-in` | `createStockIn` | 入库 | `StockInRequest` | `inventory.stock.move` | `staff-token` | `project-warehouse` | web, staff_work_phone | 是 | `inventory.inbound_confirmed` | `inventory.inbound_failed` |

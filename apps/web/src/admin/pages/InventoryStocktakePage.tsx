@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -6,6 +6,7 @@ import { HighRiskConfirm } from "../components/HighRiskConfirm";
 import { PermissionButton } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
 import { ApiError } from "../../shared/apiError";
+import { HighValueHint } from "./HighValueHint";
 import type { AdminPageProps } from "../types";
 
 // 第十八批 BF 段第 351 条 351-R1（BSM:1164「记录入库、出库、调拨、盘点、报损、报溢和库存调整。」；ENUM:164「报损/盘点差异/存酒作废须照片+视频
@@ -326,6 +327,11 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
                   <input data-testid="stocktake-variance-item" value={varianceForm.itemId} placeholder="物料编号" onChange={(event) => setVarianceForm({ ...varianceForm, itemId: event.target.value })} />
                 )}
               </label>
+              {/* 第 571 条：差异不论高低价值都等复核才动库存；读不到物料清单、手填编号的不逐字去查。 */}
+              {pickItems.some((row) => row.id === varianceForm.itemId) ? (
+                <HighValueHint api={api} itemId={varianceForm.itemId} highText="有差异时须当场拍好照片和视频，差异复核通过后才调整库存"
+                  lowText="照片视频可以不传，差异复核通过后才调整库存" />
+              ) : null}
               <label>实盘数量（按整仓合计填）
                 <input data-testid="stocktake-variance-counted" inputMode="numeric" value={varianceForm.countedQty} onChange={(event) => setVarianceForm({ ...varianceForm, countedQty: event.target.value })} />
               </label>

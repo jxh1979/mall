@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -575,6 +575,30 @@ class InventoryJdbcIntegrationTests {
                 .isEqualTo(50);
     }
 
+    // 第 570 条：按毫升报损只减已开瓶余量；余量不足不扣；0 瓶又没写毫升的报损单落不了库。
+    @Test
+    void openedVolumeIsDeductedAloneAndAnAdjustmentWithoutAnyAmountIsRefused() {
+        jdbcTemplate.update("""
+                INSERT INTO inventory_items (id, item_name, item_type, unit, trace_required, min_quantity, status, created_at, updated_at, merchant_id, spec_volume_ml)
+                VALUES ('item_opened', '已开瓶威士忌', 'spirit', '瓶', false, 0, 'active', now(), now(), 'm_a', 700)
+                ON CONFLICT (id) DO NOTHING
+                """);
+        repository.atomicIncreaseStockBalance("item_opened", "loc_opened", 3, "bal_opened", "m_a", null, null);
+        jdbcTemplate.update("UPDATE inventory_stock_balances SET opened_volume_ml = 300 WHERE id = 'bal_opened'");
+
+        assertThat(repository.atomicDecreaseStockBalance("item_opened", "loc_opened", 0, "m_a", 301)).isZero();
+        assertThat(repository.atomicDecreaseStockBalance("item_opened", "loc_opened", 0, "m_b", 200)).isZero();
+        assertThat(repository.atomicDecreaseStockBalance("item_opened", "loc_opened", 0, "m_a", 200)).isEqualTo(1);
+        assertThat(repository.findStockBalance("item_opened", "loc_opened").orElseThrow())
+                .extracting(StockBalanceRecord::quantity, StockBalanceRecord::availableQuantity, StockBalanceRecord::openedVolumeMl)
+                .containsExactly(3, 3, 100);
+
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO inventory_stock_adjustments (id, item_id, location_id, adjustment_type, quantity, reason, status, created_at)
+                VALUES ('adj_empty', 'item_opened', 'loc_opened', 'damage', 0, '没写数量', 'completed', now())
+                """)).hasMessageContaining("chk_inventory_stock_adjustments_quantity");
+    }
+
     // C2【High】库存余额项目级读隔离：listStockBalancesByProject 只返回本项目余额行。
     @Test
     void listStockBalancesByProjectIsolatesProjects() {
@@ -664,6 +688,28 @@ class InventoryJdbcIntegrationTests {
                 "pending", null, null, now, null, "m_a"));
         assertThat(repository.findHighValueReviewByIdForUpdate("hvr_m"))
                 .get().extracting(InventoryHighValueReviewRecord::merchantId).isEqualTo("m_a");
+    }
+
+    /** 第 572 条：出库成本是扣除报损更正冲回后的净额；冲回不算一笔出库，借出也不算。 */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"damage,300,1", "damage+correction,0,1", "lend_out,0,0"})
+    void outboundCostIsNetOfDamageCorrections(String rows, long cost, long count) {
+        jdbcTemplate.update("INSERT INTO inventory_items (id, item_name, item_type, unit, status, created_at, updated_at) VALUES ('item_net', '净额测试酒', 'spirit', '瓶', 'active', now(), now())");
+        Instant now = Instant.parse("2026-11-05T00:00:00Z");
+        repository.saveStockMovement(new StockMovementRecord("mv_net_in", "inbound", "item_net", null, "loc_net", 10, 100L, null,
+                "purchase", null, null, null, List.of(), "completed", now, "m_net"), "proj_net");
+        repository.saveStockMovement(new StockMovementRecord("mv_net_out", rows.startsWith("damage") ? "damage" : "lend_out", "item_net", "loc_net", null, 3,
+                null, null, "inventory_stock_adjustment", "adj_net", null, null, List.of(), "completed", now, "m_net"), "proj_net");
+        if (rows.endsWith("correction")) {
+            repository.saveSourceReturnMovement(new StockMovementRecord("mv_net_back", "return", "item_net", null, "loc_net", 3, null, 300L,
+                    "inventory_stock_adjustment_correction", "adj_net", null, null, List.of(), "completed", now, "m_net"), "proj_net");
+        }
+        for (String project : new String[]{null, "proj_net"}) {
+            InventoryCostSummaryRecord sum = repository.sumOutboundCost("m_net", project, "", "", now, now.plusSeconds(1));
+            assertThat(sum.outboundTotalCostCent()).isEqualTo(cost);
+            assertThat(sum.outboundMovementCount()).isEqualTo(count);
+            assertThat(sum.noCostBasisCount()).isZero();
+        }
     }
 
     private String regclass(String tableName) {

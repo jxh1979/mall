@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import java.time.Instant;
 import java.util.List;
@@ -419,7 +419,12 @@ public interface InventoryRepository {
 
     // P0-1: 原子库存余额操作，消除竞态条件
     // C1: merchantScope 谓词（null=平台/项目管理员放行全量），数据层防跨商户扣减。
-    int atomicDecreaseStockBalance(String itemId, String locationId, int qty, String merchantScope);
+    default int atomicDecreaseStockBalance(String itemId, String locationId, int qty, String merchantScope) {
+        return atomicDecreaseStockBalance(itemId, locationId, qty, merchantScope, 0);
+    }
+
+    /** 第 570 条：连同已开瓶余量（毫升）一并原子扣减，瓶数或余量任一不足返回 0。 */
+    int atomicDecreaseStockBalance(String itemId, String locationId, int qty, String merchantScope, int openedVolumeMl);
 
     // C2: projectId 归属列，供项目级读隔离。
     void atomicIncreaseStockBalance(String itemId, String locationId, int qty, String newId, String merchantId, String warehouseId, String projectId);

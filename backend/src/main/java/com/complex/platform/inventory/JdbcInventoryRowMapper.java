@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -15,6 +15,8 @@ import java.util.List;
 final class JdbcInventoryRowMapper {
 
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {
+    };
+    private static final TypeReference<List<StockAdjustmentRecord.ConsumedBatch>> CONSUMED_BATCHES_TYPE = new TypeReference<>() {
     };
 
     private final ObjectMapper objectMapper;
@@ -57,7 +59,12 @@ final class JdbcInventoryRowMapper {
                 resultSet.getString("status"),
                 instant(resultSet, "created_at"),
                 resultSet.getString("merchant_id"),
-                resultSet.getObject("unit_cost_cents", Long.class)
+                resultSet.getObject("unit_cost_cents", Long.class),
+                resultSet.getObject("volume_ml", Integer.class),
+                resultSet.getString("created_by"),
+                readList(resultSet.getString("photo_attachment_ids")),
+                readList(resultSet.getString("video_attachment_ids")),
+                readList(resultSet.getString("consumed_batches"), CONSUMED_BATCHES_TYPE)
         );
     }
 
@@ -476,12 +483,16 @@ final class JdbcInventoryRowMapper {
         );
     }
 
-    private List<String> readList(String value) {
+    List<String> readList(String value) {
+        return readList(value, STRING_LIST_TYPE);
+    }
+
+    private <T> List<T> readList(String value, TypeReference<List<T>> type) {
         if (value == null || value.isBlank()) {
             return List.of();
         }
         try {
-            return objectMapper.readValue(value, STRING_LIST_TYPE);
+            return objectMapper.readValue(value, type);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("inventory attachment ids are unreadable", exception);
         }

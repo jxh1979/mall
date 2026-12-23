@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -60,6 +60,10 @@ function renderPage(options: { permissions?: EffectivePermissionsState; postResp
     if (url.includes("/api/v1/inventory/stocktakes")) return Promise.resolve(ok({ items: options.stocktakes ? options.stocktakes() : STOCKTAKES }));
     if (url.includes("/api/v1/inventory/warehouses")) return Promise.resolve(ok({ items: [{ id: "wh-1", name: "一号吧台仓" }, { id: "wh-2", name: "总仓" }] }));
     if (url.includes("/api/v1/inventory/items")) return Promise.resolve(ok({ items: [{ id: "item-1", item_name: "麦卡伦 18 年", unit: "瓶" }, { id: "item-2", item_name: "青岛纯生", unit: "箱" }] }));
+    if (url.includes("/api/v1/inventory/high-value-decision")) {
+      const high = url.includes("item_id=item-1");
+      return Promise.resolve(ok({ item_id: high ? "item-1" : "item-2", high_value: high, reason: high ? "最近一次到货价达到高价值阈值" : "最近一次到货价低于高价值阈值", saved_bottle_stock: false }));
+    }
     return Promise.resolve(ok({ items: [] }));
   }));
   const setActionResult = vi.fn();
@@ -313,6 +317,24 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
     expect(posts[0]!.body).toMatchObject({ item_id: "item-1", counted_qty: 8, reason: "shortage" });
     expect(posts[0]!.body).not.toHaveProperty("unit_cost_cents");
     expect(posts[0]!.body).not.toHaveProperty("variance_amount_cent");
+  });
+
+  // 第 571 条：差异不论高低价值都等复核，不能写提交即扣库存；有没有差异由系统按账面算，页面不拦没传照片视频的登记。
+  it("选定物料当场告知高低价值；没传照片视频照样能提交，由系统按有没有差异判", async () => {
+    const { posts } = renderPage();
+    await openFirstStocktake();
+    await waitFor(() => expect(screen.getByTestId("stocktake-variance-item").tagName).toBe("SELECT"), { timeout: 3000 });
+    const hint = () => screen.queryByTestId("high-value-hint")?.textContent ?? "";
+    expect(hint()).toBe("");
+    fireEvent.change(screen.getByTestId("stocktake-variance-item"), { target: { value: "item-2" } });
+    await waitFor(() => expect(hint()).toBe("这件按低价值处理：照片视频可以不传，差异复核通过后才调整库存。"));
+    fireEvent.change(screen.getByTestId("stocktake-variance-item"), { target: { value: "item-1" } });
+    await waitFor(() => expect(hint()).toBe("这件按高价值处理：有差异时须当场拍好照片和视频，差异复核通过后才调整库存（最近一次到货价达到高价值阈值）。"));
+    expect(screen.getByTestId("inventory-stocktake-page").textContent).not.toContain("提交即扣库存");
+    fireEvent.change(screen.getByTestId("stocktake-variance-counted"), { target: { value: "10" } });
+    fireEvent.change(screen.getByTestId("stocktake-variance-reason"), { target: { value: "shortage" } });
+    fireEvent.click(screen.getByTestId("stocktake-variance-submit"));
+    await waitFor(() => expect(posts).toHaveLength(1), { timeout: 5000 });
   });
 
   // 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」）：不持 inventory.cost.view 的读者，

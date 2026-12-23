@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -654,6 +654,18 @@ class InventoryStockProdHttpTests {
                 "lines", List.of(Map.of("item_id", item, "quantity", 1, "unit_price_cent", 10000, "trace_codes", List.of(code)))))
                 .andExpect(status().isOk()).andReturn().getResponse();
         return json.readTree(response.getContentAsByteArray()).path("data").path("id").asText();
+    }
+
+    /** 第 795 条：不写明借用还是买断，收货会照买断转走货权却不挂应付（BSM:1202「借」「调」），建单就拦下。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "lend"})
+    void lendingWithoutBorrowOrPurchaseModeIsRejected(String mode) throws Exception {
+        call(keeper, "transfer-orders", Map.of("transfer_type", "lending", "lending_mode", mode,
+                "from_owner_type", "merchant", "from_owner_id", merchant, "from_location_id", shelf,
+                "to_owner_type", "merchant", "to_owner_id", borrower,
+                "lines", List.of(Map.of("item_id", item, "quantity", 1, "unit_price_cent", 10000, "trace_codes", List.of(code)))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("请选择借调方式：借用或买断"));
     }
 
     @Test

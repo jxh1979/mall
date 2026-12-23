@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
@@ -206,6 +206,8 @@ public class InventoryQuarantineService {
             if(request==null) throw invalid("请填写隔离处置方案");
             return idempotency.execute("inventoryQuarantinePropose:"+lotId,request.idempotencyKey(),request,()->{
                 lockLot(lotId); var lot=inventory.findQuarantineLotById(lotId).orElseThrow();
+                // 第 793 条（BSM:1242「一律退回供应商处理（不得转为普通报损，也不得回流可售库存）」）。
+                if("dealer_return_line".equals(lot.sourceType())) throw ApiException.conflict("QUALITY_RETURN_SUPPLIER_ONLY","确认有质量问题的经销退货一律退回供应商，请到「采购与退供」对原采购发起退供应商");
                 Integer occupied=jdbc.queryForObject("SELECT COALESCE(SUM(quantity),0) FROM inventory_quarantine_dispositions WHERE lot_id=? AND status IN ('pending_approval','approved')",Integer.class,lotId);
                 if(request.quantity()<=0 || request.quantity()>lot.remainingQuantity()-occupied) throw invalid("处置数量超过未占用隔离余额");
                 if(!Set.of("release_resalable","scrap").contains(requireText(request.dispositionType(),"disposition_type"))) throw invalid("请选择复检可售释放或实际报损处置");

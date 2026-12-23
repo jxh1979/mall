@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.83",
+    "version": "V1.84",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -12314,7 +12314,7 @@
         ],
         "operationId": "listHighValueReviews",
         "summary": "查询库存域高价值复核单(报损/盘点差异/存酒作废)",
-        "description": "第十八批第 24 条 24-R2：后台高价值复核页（ADM-INV-004）门店主管与财务共用——持 inventory.high_value.review 或 finance.ar_ap.manage 任一可列；只持财务码、不持主管复核码的账号只列 subject_type=saved_bottle_stock_disposal（存酒库房存货处置，财务那一道）。每行带只读 subject_summary（报损/盘点差异/存酒库房处置取调整单的 item_name、quantity、unit、location_id、adjustment_type、reason；存酒作废取 saved_bottle_id、item_name、剩余量与作废原因 reason）。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。",
+        "description": "第十八批第 24 条 24-R2：后台高价值复核页（ADM-INV-004）门店主管与财务共用——持 inventory.high_value.review 或 finance.ar_ap.manage 任一可列；只持财务码、不持主管复核码的账号只列 subject_type=saved_bottle_stock_disposal（存酒库房存货处置，财务那一道）。每行带只读 subject_summary（报损/盘点差异/存酒库房处置取调整单的 item_name、quantity、unit、volume_ml（报已开瓶余量的毫升，此时 quantity 为 0；按瓶的为空）、location_id、adjustment_type、reason；存酒作废取 saved_bottle_id、item_name、剩余量与作废原因 reason）。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。",
         "x-permission": "inventory.high_value.review",
         "x-data-scope": "project-warehouse-bar",
         "x-terminal-allowed": [
@@ -12433,6 +12433,464 @@
         "x-auth-context": "staff-token"
       }
     },
+    "/api/v1/inventory/high-value-decision": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "getHighValueDecision",
+        "summary": "登记前查询物品按高价值还是低价值处理",
+        "description": "第十八批 FA 段第 571 条（BSM:1197「阈值未配置时一律按高价值处理、拦下走审批，不得静默放行」）：报损、存酒作废、门店退出交接清点、盘点差异登记前，按物料告知这件按高价值还是低价值处理与原因。只是提前告知，提交时服务端重新判定。不返回到货价、阈值或任何金额（PGM:660）。返回 item_id、high_value、basis（threshold_unset 阈值未配置、manual_mark 手工标记、cost_unknown 没有到货价、above_threshold 最近一次到货价大于或等于阈值、below_threshold 低于阈值）、reason（中文原因）、saved_bottle_stock（所填库位是否属存酒库房，存酒库房的报损不论高低价值都走门店主管与财务两道审批；不填库位为 false）。四个权限码任持其一即可。挂商户的账号查别家物料 403 CROSS_MERCHANT_FORBIDDEN，物料不存在 404 INVENTORY_ITEM_NOT_FOUND，缺 item_id 400。",
+        "x-permission": "inventory.stock.move",
+        "x-permissions-any-of": [
+          "inventory.stock.move",
+          "inventory.stock.adjust",
+          "bar.saved_bottle.manage",
+          "inventory.stocktake.variance_record"
+        ],
+        "x-data-scope": "merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "inventory.high_value_decision.viewed",
+        "x-audit-event-failure": "inventory.high_value_decision.view_failed",
+        "x-failure-codes": [
+          "PERMISSION_DENIED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "INVENTORY_ITEM_NOT_FOUND"
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "query",
+            "required": true,
+            "description": "物料编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "location_id",
+            "in": "query",
+            "required": false,
+            "description": "库房或库位编号，只用来判断是否存酒库房存货。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/inventory/damage-reports": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "listDamageReports",
+        "summary": "报损单清单",
+        "description": "第十八批 FA 段第 794、572 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」；PGM:664）：按登记时刻倒序列出报损单（damage、loss、waste），供登记方补传照片视频、财务确认、主管更正。存酒库房的报废由门店主管与财务两道审批，不列在这里。四个权限码任持其一即可列。挂商户的账号只看本商户（派驻期间按派驻酒吧）；不挂商户的账号看所持这些码可触及的综合体；平台管理员与最高权限看全部；划了外审数据时段的只列登记时刻在时段内的（见 auditDataWindowRule），items 与 total 同一条件。disposal_status 由已有事实推出，不另存，取值为 pending_review 等主管复核（还没扣库存）、rejected 主管已驳回（没有扣库存）、corrected 已更正、awaiting_evidence 待补齐现场照片和视频、awaiting_finance 待财务确认、confirmed 财务已确认可以废弃。每行返回 id、item_id、item_name、location_id、quantity、unit、volume_ml（报已开瓶余量的毫升，此时 quantity 为 0）、adjustment_type、reason、high_value、status、disposal_status、photo_attachment_ids、video_attachment_ids、created_at、created_by_label、reviewed_by_label、confirmed_by_label、confirmed_at、confirm_note、corrected_by_label、corrected_at、correction_reason、corrects_adjustment_id（本单更正的是哪张）、corrected_to_id（更正后另登的那张）、can_add_evidence、add_evidence_blocked_reason、can_confirm、confirm_blocked_reason、can_correct、correct_blocked_reason、can_replace；三个 blocked_reason 为空即当前账号可以办（更正与盘点的先后在提交时另核，见 correctDamageReport），can_correct 为真而 can_replace 为假的只能整笔作废。人写「姓名（账号）」。不返回成本与到货价（PGM:660）。",
+        "x-permission": "inventory.stock.view",
+        "x-permissions-any-of": [
+          "inventory.stock.view",
+          "inventory.stock.adjust",
+          "inventory.high_value.review",
+          "finance.ar_ap.manage"
+        ],
+        "x-data-scope": "project-merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "inventory.damage_report.viewed",
+        "x-audit-event-failure": "inventory.damage_report.view_failed",
+        "x-failure-codes": [
+          "PERMISSION_DENIED"
+        ],
+        "parameters": [
+          {
+            "name": "disposal_status",
+            "in": "query",
+            "required": false,
+            "description": "按走到哪一步筛选；不填为全部。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending_review",
+                "rejected",
+                "corrected",
+                "awaiting_evidence",
+                "awaiting_finance",
+                "confirmed"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "description": "每页条数，上限 200。",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Page"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/inventory/damage-reports/{id}/disposal-evidence": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "addDamageReportEvidence",
+        "summary": "补传报损现场照片视频",
+        "description": "第十八批 FA 段第 794 条（BSM:1197）：已扣库存、财务还没确认的报损单追加现场照片、视频，只追加去重、不覆盖已有的；库存与流水不动。持 inventory.stock.move 或 inventory.stock.adjust 之一；挂商户的只限本商户的单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的只限平台管理员，否则 403 CROSS_PROJECT_FORBIDDEN。两栏都空 400 VALIDATION_FAILED，附件不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND，放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH。单据不存在 404 DAMAGE_REPORT_NOT_FOUND；等主管复核、已驳回、已更正、已确认的，以及存酒库房的报废 409 DAMAGE_REPORT_NOT_ALLOWED。补传过的人不能再以财务身份确认这张单。权限与范围在幂等之前核。返回字段同 listDamageReports 的一行。",
+        "x-permission": "inventory.stock.move",
+        "x-permissions-any-of": [
+          "inventory.stock.move",
+          "inventory.stock.adjust"
+        ],
+        "x-data-scope": "project-merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "inventory.damage_report.evidence_added",
+        "x-audit-event-failure": "inventory.damage_report.evidence_add_failed",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "EVIDENCE_ATTACHMENT_NOT_FOUND",
+          "EVIDENCE_ATTACHMENT_KIND_MISMATCH",
+          "PERMISSION_DENIED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "DAMAGE_REPORT_NOT_FOUND",
+          "DAMAGE_REPORT_NOT_ALLOWED"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "报损单编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "操作幂等键。"
+                  },
+                  "photo_attachment_ids": {
+                    "type": "array",
+                    "description": "现场照片附件编号；与视频两栏至少一栏非空。",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    }
+                  },
+                  "video_attachment_ids": {
+                    "type": "array",
+                    "description": "现场视频附件编号。",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/inventory/damage-reports/{id}/disposal-confirmation": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "confirmDamageReportDisposal",
+        "summary": "财务确认报损物品可以废弃",
+        "description": "第十八批 FA 段第 794 条（BSM:1197、ENUM:164「经该店财务业务伙伴确认后方可废弃」；PGM:664「报损物品的财务确认——由该酒吧对应的财务 BP 负责」）：照片、视频都齐之后，由持 finance.ar_ap.manage 且可触及该库存所在综合体的人确认，挂商户的只限本商户的单；够不着的 403 CROSS_PROJECT_FORBIDDEN 或 CROSS_MERCHANT_FORBIDDEN。只记确认人、时刻与说明，库存与流水不动。登记、补传或复核过这张单的人不能自己确认，更正出来的单连同原单的登记人与补传人都不能，最高权限除外。缺照片或视频、不能自己确认、等主管复核、已驳回、已更正、已确认的，以及存酒库房的报废 409 DAMAGE_REPORT_NOT_ALLOWED，提示写明原因。没有驳回，不确认就一直不能废弃。权限与范围在幂等之前核。返回字段同 listDamageReports 的一行。",
+        "x-permission": "finance.ar_ap.manage",
+        "x-data-scope": "project-merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "inventory.damage_report.disposal_confirmed",
+        "x-audit-event-failure": "inventory.damage_report.disposal_confirm_failed",
+        "x-failure-codes": [
+          "PERMISSION_DENIED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "DAMAGE_REPORT_NOT_FOUND",
+          "DAMAGE_REPORT_NOT_ALLOWED"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "报损单编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "操作幂等键。"
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "确认说明，选填。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/inventory/damage-reports/{id}/corrections": {
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "correctDamageReport",
+        "summary": "更正或整笔作废登错的低价值报损单",
+        "description": "第十八批 FA 段第 572 条（BSM:575「纠错走冲正而不是删除」）：已扣库存的低价值报损登错了，由持 inventory.high_value.review 的主管填理由更正，提交即生效。原单整笔冲回——库存、批次加回，写一笔回库流水，商户、综合体与成本取原报损流水——并标为已更正，更正人、时刻、理由留着；冲回按更正时刻入账，原来的期间不回改。带 replacement 的再按新内容登记一张，情形、说明、照片视频沿用原单，高低价值按新物料重判，高价值的照样先等主管复核，且原单须已有照片和视频（缺则 400 HIGH_VALUE_EVIDENCE_REQUIRED）；不带 replacement 就是整笔作废。任一步不成整笔回滚。财务已确认的也能更正，新单重新确认，原单的登记人与补传人同样不能确认新单。最初那张报损登记之后，盘点已按实物核过原物料或新物料所在库房（差异已批准）的，再更正会重复加减，409 DAMAGE_REPORT_NOT_ALLOWED；只动已开瓶余量的不受此限。登记人不能更正自己的单，最高权限除外；高价值的、已更正的、存酒库房的报废 409 DAMAGE_REPORT_NOT_ALLOWED。挂商户的只限本商户的单，不挂商户的须可触及该库存所在综合体，否则 403；不挂本店的账号只能整笔作废，带 replacement 409 DAMAGE_REPLACEMENT_MERCHANT_REQUIRED。找不到原库存行 409 STOCK_BALANCE_MISSING，原出库成本未知 409 INVENTORY_RETURN_COST_UNKNOWN，新内容库存不足 409 STOCK_INSUFFICIENT。权限与范围在幂等之前核。返回 original 与 replacement（整笔作废时为空），字段同 listDamageReports 的一行。",
+        "x-permission": "inventory.high_value.review",
+        "x-data-scope": "project-merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "inventory.damage_report.corrected",
+        "x-audit-event-failure": "inventory.damage_report.correct_failed",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "HIGH_VALUE_EVIDENCE_REQUIRED",
+          "PERMISSION_DENIED",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "DAMAGE_REPORT_NOT_FOUND",
+          "DAMAGE_REPORT_NOT_ALLOWED",
+          "DAMAGE_REPLACEMENT_MERCHANT_REQUIRED",
+          "STOCK_BALANCE_MISSING",
+          "INVENTORY_RETURN_COST_UNKNOWN",
+          "STOCK_INSUFFICIENT"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "登错的那张报损单编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "reason"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "操作幂等键。"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "更正或作废的理由。"
+                  },
+                  "replacement": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "description": "更正后的内容；不填就是整笔作废。quantity 与 volume_ml 只填一个。",
+                    "required": [
+                      "item_id",
+                      "location_id"
+                    ],
+                    "properties": {
+                      "item_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "物料编号。"
+                      },
+                      "location_id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "库位编号。"
+                      },
+                      "quantity": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "瓶数或件数。"
+                      },
+                      "volume_ml": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "毫升，只扣该库位已开瓶余量。"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
     "/api/v1/inventory/stock-adjustments": {
       "post": {
         "tags": [
@@ -12440,7 +12898,7 @@
         ],
         "operationId": "createStockAdjustment",
         "summary": "盘点差异、报损、报溢",
-        "description": "报损(loss/damage/waste)与盘点差异(count_correction)命中高价值(数量×单价≥物料阈值)时不直接生效，返回 pending_review 调整单并建库存域内高价值复核单(需照片+视频双证据各非空)；主管经 high-value-reviews/{id}/review approve 后才扣减、reject 则不扣。非高价值或物料无阈值维持即时调整。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第 834 条：报溢（gain）的 location_id 须为库房编号或其下已建档的库位编号；没建档、库房不在用，或库房与物料不属同一商户的 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID；余额与流水的商户、库房、项目取该库房。",
+        "description": "报损(loss/damage/waste)与盘点差异(count_correction)命中高价值（该物料最近一次实际到货价大于或等于全平台阈值、手工标记、阈值未配置或没有到货价）时不直接生效，返回 pending_review 调整单并建库存域内高价值复核单(需照片+视频双证据各非空)；主管经 high-value-reviews/{id}/review approve 后才扣减、reject 则不扣。非高价值维持即时调整。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第 834 条：报溢（gain）的 location_id 须为库房编号或其下已建档的库位编号；没建档、库房不在用，或库房与物料不属同一商户的 400 TRANSFER_RECEIVE_WAREHOUSE_INVALID；余额与流水的商户、库房、项目取该库房。报损族按毫升登记、照片视频核验与返回字段同 createDamageStockAdjustment（第十八批 FA 段第 570、794 条）；报损族以外的带 volume_ml 400 VALIDATION_FAILED。",
         "x-permission": "inventory.stock.adjust",
         "x-data-scope": "project-warehouse",
         "x-terminal-allowed": [
@@ -12470,7 +12928,11 @@
         "x-auth-context": "staff-token",
         "x-failure-codes": [
           "STOCK_MOVEMENT_REPLAY_MISMATCH",
-          "TRANSFER_RECEIVE_WAREHOUSE_INVALID"
+          "TRANSFER_RECEIVE_WAREHOUSE_INVALID",
+          "STOCK_INSUFFICIENT",
+          "HIGH_VALUE_EVIDENCE_REQUIRED",
+          "EVIDENCE_ATTACHMENT_NOT_FOUND",
+          "EVIDENCE_ATTACHMENT_KIND_MISMATCH"
         ]
       }
     },
@@ -12611,7 +13073,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "用于查询库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：按杯出品、按杯退品回库与驳回重扣的流水带 volume_ml 出酒量与 loss_volume_ml 损耗量（毫升），只动已开瓶余量、没开新瓶的流水 quantity 为 0；按瓶流水两列为空。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。按行上项目；外审按流水建立时刻 created_at（北京时间自然日）；成本列 unit_cost_cent、total_cost_cent 对没有 inventory.cost.view 的置空；按项目收窄的账号，inventory.cost.view 可触及范围窄于 inventory.stock.view 时，范围外的行（含平台自有物料的行）成本列置空（PGM:660）。"
+        "description": "用于查询库存流水。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 I 段第 76 条：按杯出品、按杯退品回库与驳回重扣的流水带 volume_ml 出酒量与 loss_volume_ml 损耗量（毫升），只动已开瓶余量、没开新瓶的流水 quantity 为 0；按瓶流水两列为空。第十八批 FA 段第 570、572 条：按已开瓶余量报损的流水 volume_ml 为报损毫升、quantity 为 0；报损单更正的冲回为 movement_type=return、business_type=inventory_stock_adjustment_correction，business_id 为原报损单，商户、综合体与成本取原报损流水。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。按行上项目；外审按流水建立时刻 created_at（北京时间自然日）；成本列 unit_cost_cent、total_cost_cent 对没有 inventory.cost.view 的置空；按项目收窄的账号，inventory.cost.view 可触及范围窄于 inventory.stock.view 时，范围外的行（含平台自有物料的行）成本列置空（PGM:660）。"
       }
     },
     "/api/v1/inventory/stock-movements/transfer": {
@@ -13079,7 +13541,7 @@
         ],
         "operationId": "createTransferOrder",
         "summary": "新建跨主体流转单",
-        "description": "V277 调拨（supply：平台供货主体→商户）与借调（lending：商户→商户，lending_mode 为 borrow 借用或 purchase 买断）建单。FS-019（BSM L1201「「借」只转移保管责任、不转移所有权（仅适用于不可消费物品；可消费物品的借用实质是调，交付时所有权随之转移）」「不可消费物品（设备、器具等）的借用必须约定归还时间」）：借用须带 return_due_at（应归还期限），否则 400 VALIDATION_FAILED；借用明细物料须为不可消费物品（inventory_items.non_consumable），可消费物品只能买断，否则 400 VALIDATION_FAILED。第十八批第 18 条（ENUM:162 库存流水「调拨」「借出」）：借调（lending，借用与买断）须带 from_location_id（出让方本商户出货库位，交货时从此扣库存），缺填 400 VALIDATION_FAILED。第十八批 G 段 82-R18a（第十八批裁决 18「要货单、借用单建单时记所属项目（在 m 的经营项目里选，只有一个时自动带），之后办理、赔偿应付、逾期工单都按单上的项目」）：project_id 为所属项目，须为接收方商户的经营项目（主项目或已批准的经营项目），不带且只有一个时自动带，否则 400 VALIDATION_FAILED；须在建单人按 inventory.transfer_order.manage 可触及的项目范围内，否则 403 CROSS_PROJECT_FORBIDDEN。门店要货建单为草稿（draft），借调为 created。第十八批 BB 段（控制席并入第 276 条；PGM:528「④看不到别的商户和别的项目的数据」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：商户账号建单须为出让方（from_owner_id）或接收方（to_owner_id）之一，否则 403 CROSS_MERCHANT_FORBIDDEN；非商户账号照上按所属项目判。该校验与所属项目闸都在幂等之前，同号重放也先判。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现。",
+        "description": "V277 调拨（supply：平台供货主体→商户）与借调（lending：商户→商户，lending_mode 为 borrow 借用或 purchase 买断）建单。FS-019（BSM L1201「「借」只转移保管责任、不转移所有权（仅适用于不可消费物品；可消费物品的借用实质是调，交付时所有权随之转移）」「不可消费物品（设备、器具等）的借用必须约定归还时间」）：借用须带 return_due_at（应归还期限），否则 400 VALIDATION_FAILED；借用明细物料须为不可消费物品（inventory_items.non_consumable），可消费物品只能买断，否则 400 VALIDATION_FAILED。第十八批第 18 条（ENUM:162 库存流水「调拨」「借出」）：借调（lending，借用与买断）须带 from_location_id（出让方本商户出货库位，交货时从此扣库存），缺填 400 VALIDATION_FAILED。第十八批 FA 段第 795 条（BSM:1202、BSM:1754）：借调必须写明 lending_mode，缺填或不是 borrow、purchase 的 400 VALIDATION_FAILED。第十八批 G 段 82-R18a（第十八批裁决 18「要货单、借用单建单时记所属项目（在 m 的经营项目里选，只有一个时自动带），之后办理、赔偿应付、逾期工单都按单上的项目」）：project_id 为所属项目，须为接收方商户的经营项目（主项目或已批准的经营项目），不带且只有一个时自动带，否则 400 VALIDATION_FAILED；须在建单人按 inventory.transfer_order.manage 可触及的项目范围内，否则 403 CROSS_PROJECT_FORBIDDEN。门店要货建单为草稿（draft），借调为 created。第十八批 BB 段（控制席并入第 276 条；PGM:528「④看不到别的商户和别的项目的数据」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：商户账号建单须为出让方（from_owner_id）或接收方（to_owner_id）之一，否则 403 CROSS_MERCHANT_FORBIDDEN；非商户账号照上按所属项目判。该校验与所属项目闸都在幂等之前，同号重放也先判。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现。",
         "x-permission": "inventory.transfer_order.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -13141,7 +13603,7 @@
                       "borrow",
                       "purchase"
                     ],
-                    "description": "借调方式：borrow 借用（约定归还、不转所有权）；purchase 买断（收货时转所有权并形成应付）。"
+                    "description": "借调方式：borrow 借用（约定归还、不转所有权）；purchase 买断（收货时转所有权并形成应付）。transfer_type 为 lending 时必填，缺填或填其他值 400 VALIDATION_FAILED。"
                   },
                   "from_owner_type": {
                     "type": "string",
@@ -41416,7 +41878,7 @@
         ],
         "operationId": "recordInventoryStocktakeVariance",
         "summary": "录入库存盘点差异行",
-        "description": "第十八批第 24 条 24-R4（ENUM:164「报损/盘点差异/存酒作废须照片+视频双证据+主管复核」；18D 裁决补充第 14 条「只高价值的要」）：高价值物品（最近一次实际到货价大于或等于阈值、手工标记或阈值未配置）差异不为 0 时 photo_attachment_ids 与 video_attachment_ids 必填且须为真实上传的照片、视频（缺 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400）；低价值不要求。差异须经他人复核才纠账。第 835 条：盘点期间业务照常办，请求可带 counted_at 清点时刻，不传取服务器当前时间（晚于当前或早于盘点单建单时刻 400 VALIDATION_FAILED），book_qty 账面数＝该物料在盘点库房的现有余额减去清点时刻之后的净进出（盘点纠账不算进出），响应带 counted_at。第 859 条：counted_qty 按整个盘点库房合计填，同一张盘点单里同一物料只许登记一次，已有未驳回的差异时 409 INVENTORY_VARIANCE_ALREADY_RECORDED，驳回后可重新登记。 第十八批 BK 段修复项 F02（BSM:1165「商品成本按「当前平均进货价」算」）：variance_amount_cent 与 unit_cost_cents 都不传时，按该物料当前平均进货价（成本台账有成本基础时）估算，即 variance_qty×平均进货价；没有成本基础记 0。盘点单已结束（closed）的不能再登记差异（409 STOCKTAKE_NOT_OPEN）。第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_record 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。",
+        "description": "第十八批第 24 条 24-R4（ENUM:164「报损/盘点差异/存酒作废须照片+视频双证据+主管复核」；18D 裁决补充第 14 条「只高价值的要」）：高价值物品（最近一次实际到货价大于或等于阈值、手工标记或阈值未配置）差异不为 0 时 photo_attachment_ids 与 video_attachment_ids 必填且须为真实上传的照片、视频（缺 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400）；低价值不要求。差异须经他人复核才纠账。第 835 条：盘点期间业务照常办，请求可带 counted_at 清点时刻，不传取服务器当前时间（晚于当前或早于盘点单建单时刻 400 VALIDATION_FAILED），book_qty 账面数＝该物料在盘点库房的现有余额减去清点时刻之后的净进出（盘点纠账不算进出，清点前登记的报损之后作的更正也不算），响应带 counted_at。第 859 条：counted_qty 按整个盘点库房合计填，同一张盘点单里同一物料只许登记一次，已有未驳回的差异时 409 INVENTORY_VARIANCE_ALREADY_RECORDED，驳回后可重新登记。 第十八批 BK 段修复项 F02（BSM:1165「商品成本按「当前平均进货价」算」）：variance_amount_cent 与 unit_cost_cents 都不传时，按该物料当前平均进货价（成本台账有成本基础时）估算，即 variance_qty×平均进货价；没有成本基础记 0。盘点单已结束（closed）的不能再登记差异（409 STOCKTAKE_NOT_OPEN）。第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_record 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。",
         "x-permission": "inventory.stocktake.variance_record",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -41464,7 +41926,7 @@
         ],
         "operationId": "reviewInventoryStocktakeVariance",
         "summary": "复核库存盘点差异（approved/rejected）",
-        "description": "第十八批第 24 条：录入该差异的人不得复核（409 INVENTORY_VARIANCE_SELF_REVIEW，PGM:529）；带照片与视频的（高价值）差异批准前复核证据文件仍真实存在且类型对得上。第 835 条：响应带 counted_at 清点时刻；批准时按清点时刻重算账面数，登记之后另一张盘点单已为这件物料纠账、或补登了清点前的进出的，409 INVENTORY_VARIANCE_BOOK_CHANGED，库存不动、差异仍待复核，须先驳回，实物仍对不上的再重新登记。 第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_review 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）；不再按复核人商户比差异商户（差异已核属于该盘点单，盘点单已过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。",
+        "description": "第十八批第 24 条：录入该差异的人不得复核（409 INVENTORY_VARIANCE_SELF_REVIEW，PGM:529）；带照片与视频的（高价值）差异批准前复核证据文件仍真实存在且类型对得上。第 835 条：响应带 counted_at 清点时刻；批准时按清点时刻重算账面数，登记之后另一张盘点单已为这件物料纠账、清点前登记的报损作了更正、或补登了清点前的进出的，409 INVENTORY_VARIANCE_BOOK_CHANGED，库存不动、差异仍待复核，须先驳回，实物仍对不上的再重新登记。 第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_review 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）；不再按复核人商户比差异商户（差异已核属于该盘点单，盘点单已过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。",
         "x-permission": "inventory.stocktake.variance_review",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -68321,7 +68783,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "V296 成本台账：按商户+期间返回出库成本合计（持股分红净利润制的成本侧取数点）。成本=内部口径：要求独立高危权限 inventory.cost.view（仅授权后台可见）。查询参数 period_start/period_end 必填（yyyy-MM-dd，窗口=[period_start 经营日起, period_end+1 经营日起)，与财务日结同切分基准）；merchant_id 可选，仅对平台/项目管理员生效，商户员工强制按自身商户。返回 outbound_total_cost_cent 出库成本合计、outbound_movement_count 出库笔数、no_cost_basis_count 无成本基准笔数（提示合计存在低估）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。入口码 inventory.cost.view；按可触及项目逐个按各自营业日窗口相加；带 merchant_id 只计该商户在可触及项目内的出库，越界为 0（不报 CROSS_PROJECT_FORBIDDEN）；外审按所选期间与时段的交集统计，无交集 200 且三项计数为 0；period_start、period_end 回显所请求期间。"
+        "description": "V296 成本台账：按商户+期间返回出库成本合计（持股分红净利润制的成本侧取数点）。成本=内部口径：要求独立高危权限 inventory.cost.view（仅授权后台可见）。查询参数 period_start/period_end 必填（yyyy-MM-dd，窗口=[period_start 经营日起, period_end+1 经营日起)，与财务日结同切分基准）；merchant_id 可选，仅对平台/项目管理员生效，商户员工强制按自身商户。返回 outbound_total_cost_cent 出库成本合计、outbound_movement_count 出库笔数、no_cost_basis_count 无成本基准笔数（提示合计存在低估）。第十八批 FA 段第 572 条：报损单更正的冲回按更正时刻计入所在期间，冲减 outbound_total_cost_cent，不计入 outbound_movement_count，原报损所在期间不回改。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BC 段第 362 条 362-R1：最高权限（第十八批裁决 71）看全部商户与项目。第十八批 DF 段第 463 条（PGM:659、PGM:682；看-39、判-3）：商户账号只看本商户（出库成本汇总带 merchant_id 也按本商户）；平台管理员与最高权限看全部；其余员工账号（平台库管、财务 BP、内部稽核等）按入口权限码可触及的项目读，没有项目归属 403 PROJECT_SCOPE_REQUIRED，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；外部人员账号只到本人项目，划了数据时段的见 auditDataWindowRule。入口码 inventory.cost.view；按可触及项目逐个按各自营业日窗口相加；带 merchant_id 只计该商户在可触及项目内的出库，越界为 0（不报 CROSS_PROJECT_FORBIDDEN）；外审按所选期间与时段的交集统计，无交集 200 且三项计数为 0；period_start、period_end 回显所请求期间。"
       }
     },
     "/api/v1/inventory/bar-consumption-stats": {
@@ -76244,7 +76706,7 @@
         ],
         "operationId": "readEvidenceAttachmentFile",
         "summary": "回读证据文件",
-        "description": "主管复核要看得见照片/视频，否则「双证据」只是两串 id；跨商户读取一律拒绝。18Y：business_type=finance_reconciliation_difference 的渠道对账单原件（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的对账差异判——本人是其中一笔当前关闭复核单链上的审批人或被转发人，或持 finance.reconciliation.view 且可触及其所属批次，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AL 段 253-R1（BSM:1642「补录必须附原始记录凭证……并经审核」）：business_type=finance_locked_backfill 的锁账补录原始凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的锁账补录判——本人是其中一笔复核单链上任一节点的审批人或被转发人，或以 finance.daily_close.manage 可触及该补录所属日结，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的补录单判——本人是其中一笔补录复核单链上任一节点的审批人或被转发人，或可查看该补录对象（按各补录对象的查看范围闸），即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 316-R1（BSM:806「原路退回结果」）：business_type=finance_refund 的退款凭证，经销退款（dealer_order_refund）以外的全部来源回读须持 finance.ar_ap.view；商户账号只按本商户判（否则 403 CROSS_MERCHANT_FORBIDDEN），不带商户编号的账号须可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.view 与 evidence.timeline.view，并处于两者授权项目交集；允许获授权的项目内部人员无商户身份办理。第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：按商户范围判的业务类型（上述单列口径与经销准入、经销多付款以外，如酒吧账单、存酒的证据）回读时，最高权限不按商户范围；上传、绑定照旧。 第十八批 BK 段第 384 条 384-R3：business_type=inventory_variance 且附件带业务编号（盘点单编号）时，须同时持 inventory.stocktake.view 与 evidence.timeline.view（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；不再比附件商户（平台侧账号上传的附件不挂商户，酒吧主管复核时也能看）。不带业务编号的照旧按商户判。 第十八批 FE 段第 813 条：business_type=dividend_closeout 的清算凭证回读时，不带商户归属的账号按引用该附件的关停单判——本人是其财务法务核实单链上任一节点的审批人或被转发人，或持 finance.dividend.view 且看得到这张关停单，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 ED 段第 640 条：business_type=bar_shift 的短款补款凭证按班次酒吧所属综合体判——须以 evidence.timeline.view 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND。",
+        "description": "主管复核要看得见照片/视频，否则「双证据」只是两串 id；跨商户读取一律拒绝。18Y：business_type=finance_reconciliation_difference 的渠道对账单原件（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的对账差异判——本人是其中一笔当前关闭复核单链上的审批人或被转发人，或持 finance.reconciliation.view 且可触及其所属批次，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AL 段 253-R1（BSM:1642「补录必须附原始记录凭证……并经审核」）：business_type=finance_locked_backfill 的锁账补录原始凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的锁账补录判——本人是其中一笔复核单链上任一节点的审批人或被转发人，或以 finance.daily_close.manage 可触及该补录所属日结，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的补录单判——本人是其中一笔补录复核单链上任一节点的审批人或被转发人，或可查看该补录对象（按各补录对象的查看范围闸），即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 316-R1（BSM:806「原路退回结果」）：business_type=finance_refund 的退款凭证，经销退款（dealer_order_refund）以外的全部来源回读须持 finance.ar_ap.view；商户账号只按本商户判（否则 403 CROSS_MERCHANT_FORBIDDEN），不带商户编号的账号须可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.view 与 evidence.timeline.view，并处于两者授权项目交集；允许获授权的项目内部人员无商户身份办理。第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：按商户范围判的业务类型（上述单列口径与经销准入、经销多付款以外，如酒吧账单、存酒的证据）回读时，最高权限不按商户范围；上传、绑定照旧。 第十八批 BK 段第 384 条 384-R3：business_type=inventory_variance 且附件带业务编号（盘点单编号）时，须同时持 inventory.stocktake.view 与 evidence.timeline.view（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；不再比附件商户（平台侧账号上传的附件不挂商户，酒吧主管复核时也能看）。不带业务编号的照旧按商户判。 第十八批 FE 段第 813 条：business_type=dividend_closeout 的清算凭证回读时，不带商户归属的账号按引用该附件的关停单判——本人是其财务法务核实单链上任一节点的审批人或被转发人，或持 finance.dividend.view 且看得到这张关停单，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 ED 段第 640 条：business_type=bar_shift 的短款补款凭证按班次酒吧所属综合体判——须以 evidence.timeline.view 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND。第十八批 FA 段第 794 条（BSM:1197、PGM:664）：business_type=inventory_stock_adjustment 的报损照片视频（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的报损单判——有一张在本人可列的报损单范围内（同 listDamageReports）即可看；不在的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。",
         "x-permission": "evidence.timeline.view",
         "x-data-scope": "merchant",
         "x-terminal-allowed": [
@@ -82176,7 +82638,7 @@
         ],
         "operationId": "requestQuarantineDisposition",
         "summary": "申请隔离品复售或报损",
-        "description": "原隔离库存数量内申请，主线及财务平行线审批。报损须真实照片和视频；申请或审批不能代替实际处置。",
+        "description": "原隔离库存数量内申请，主线及财务平行线审批。报损须真实照片和视频；申请或审批不能代替实际处置。第十八批 FA 段第 793 条（BSM:1242「确认有质量问题的隔离禁售，后续一律退回供应商处理（不得转为普通报损，也不得回流可售库存）」）：来源为经销质量退货（source_type=dealer_return_line）的两种处置都不收，409 QUALITY_RETURN_SUPPLIER_ONLY，改由原采购带 quarantine_lot_id 退供应商（requestPurchaseReturn）；来源为经销交付差异的照旧。",
         "x-permission": "inventory.stock.adjust",
         "x-data-scope": "project-merchant",
         "x-auth-context": "staff-token",
@@ -82279,7 +82741,10 @@
               }
             }
           }
-        }
+        },
+        "x-failure-codes": [
+          "QUALITY_RETURN_SUPPLIER_ONLY"
+        ]
       }
     },
     "/api/v1/inventory/quarantine/dispositions/{id}/complete": {
@@ -89762,7 +90227,7 @@
         "x-idempotency-required": true,
         "x-audit-event-success": "inventory.purchase.completed",
         "x-audit-event-failure": "inventory.purchase.failed",
-        "description": "第十八批 DY 段。退供沿调拨批次追溯至原采购入库批次，按实存可退量核验，不能仅凭相同批号扣减其他采购单的货。"
+        "description": "第十八批 DY 段。退供沿调拨批次追溯至原采购入库批次，按实存可退量核验，不能仅凭相同批号扣减其他采购单的货。第十八批 FA 段第 793 条：带 quarantine_lot_id 时退的是那一批经销质量退货的隔离实物，须与本采购同一商品、同一综合体、同一货权，数量不超过这批剩余减在途退供；寄售合同须同时填已确认的 consignment_sale_id；不符的 400 VALIDATION_FAILED。其余审批、单价与应付口径同普通退供。"
       }
     },
     "/api/v1/inventory/purchase-returns/{id}/handover": {
@@ -89828,7 +90293,7 @@
           }
         },
         "operationId": "handoverPurchaseReturn",
-        "description": "交接出库取批次前，先把该库位的批次合计对齐到账面余额，多出的部分从最早的批次冲掉；原入库批次已卖光的，不能拿后到的货退（第十八批 FG 段第 833 条）。",
+        "description": "交接出库取批次前，先把该库位的批次合计对齐到账面余额，多出的部分从最早的批次冲掉；原入库批次已卖光的，不能拿后到的货退（第十八批 FG 段第 833 条）。带 quarantine_lot_id 的退供只减该批隔离余量和库存的隔离数、总数，可用数与入库批次不动，余量不足 409 PURCHASE_WORKFLOW_INVALID（第十八批 FA 段第 793 条）。",
         "x-permission": "inventory.purchase_request.manage",
         "x-scope": "每项权限分别核真实项目及商户货权；all 权限须共同覆盖当前单据，不得跨项目拼接。",
         "x-audit-events": [
@@ -93811,7 +94276,7 @@
         ],
         "operationId": "createDamageStockAdjustment",
         "summary": "报损（damage）转库存调整",
-        "description": "FS-018：POST /stock-movements/damage 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=damage、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。",
+        "description": "FS-018：POST /stock-movements/damage 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=damage、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第十八批 FA 段第 570 条（BSM:1197 报损的两种情形没有排除已开封的酒）：明细只取第一行，可填 volume_ml（正整数，毫升）报该库位的已开瓶余量，与 quantity 二选一，两个都填、都不填或格式不对 400 VALIDATION_FAILED；只扣已开瓶余量，不减瓶数、不扣批次，余量不足 409 STOCK_INSUFFICIENT；这样登记的调整单 quantity 为 0，流水成本按 0 计，高低价值照整瓶到货价判。第 794 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」）：低价值的可以先不传照片视频，传了的在扣库存之前核真假与类型，不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND、放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH；扣库存之后补传（addDamageReportEvidence）、财务确认（confirmDamageReportDisposal）、登错了更正（correctDamageReport）都在报损单清单办理（listDamageReports）。返回的调整单另带 volume_ml（按瓶的为空）、created_by、photo_attachment_ids、video_attachment_ids、consumed_batches（即时扣减时逐个批次扣了多少，每项 batch_id、quantity）。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -93840,7 +94305,13 @@
         "x-auth-context": "staff-token",
         "requestBody": {
           "$ref": "#/components/requestBodies/StockDamageAdjustmentRequest"
-        }
+        },
+        "x-failure-codes": [
+          "STOCK_INSUFFICIENT",
+          "HIGH_VALUE_EVIDENCE_REQUIRED",
+          "EVIDENCE_ATTACHMENT_NOT_FOUND",
+          "EVIDENCE_ATTACHMENT_KIND_MISMATCH"
+        ]
       }
     },
     "/api/v1/inventory/stock-movements/loss": {
@@ -93850,7 +94321,7 @@
         ],
         "operationId": "createLossStockAdjustment",
         "summary": "报损失（loss）转库存调整",
-        "description": "FS-018：POST /stock-movements/loss 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=loss、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。",
+        "description": "FS-018：POST /stock-movements/loss 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=loss、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第十八批 FA 段第 570 条（BSM:1197 报损的两种情形没有排除已开封的酒）：明细只取第一行，可填 volume_ml（正整数，毫升）报该库位的已开瓶余量，与 quantity 二选一，两个都填、都不填或格式不对 400 VALIDATION_FAILED；只扣已开瓶余量，不减瓶数、不扣批次，余量不足 409 STOCK_INSUFFICIENT；这样登记的调整单 quantity 为 0，流水成本按 0 计，高低价值照整瓶到货价判。第 794 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」）：低价值的可以先不传照片视频，传了的在扣库存之前核真假与类型，不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND、放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH；扣库存之后补传（addDamageReportEvidence）、财务确认（confirmDamageReportDisposal）、登错了更正（correctDamageReport）都在报损单清单办理（listDamageReports）。返回的调整单另带 volume_ml（按瓶的为空）、created_by、photo_attachment_ids、video_attachment_ids、consumed_batches（即时扣减时逐个批次扣了多少，每项 batch_id、quantity）。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -93879,7 +94350,13 @@
         "x-auth-context": "staff-token",
         "requestBody": {
           "$ref": "#/components/requestBodies/StockDamageAdjustmentRequest"
-        }
+        },
+        "x-failure-codes": [
+          "STOCK_INSUFFICIENT",
+          "HIGH_VALUE_EVIDENCE_REQUIRED",
+          "EVIDENCE_ATTACHMENT_NOT_FOUND",
+          "EVIDENCE_ATTACHMENT_KIND_MISMATCH"
+        ]
       }
     },
     "/api/v1/inventory/stock-movements/waste": {
@@ -93889,7 +94366,7 @@
         ],
         "operationId": "createWasteStockAdjustment",
         "summary": "报废（waste）转库存调整",
-        "description": "FS-018：POST /stock-movements/waste 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=waste、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。",
+        "description": "FS-018：POST /stock-movements/waste 与 /stock-adjustments 同一实现（InventoryStockMovementService.createStockAdjustment）：adjustment_type=waste、reason 取 operator_note（必填）、库位取 from_location_id、照片/视频证据透传；命中高价值（最近一次实际到货价 ≥ 阈值、手工标记、阈值未配置或到货价未知）须 photo_attachment_ids+video_attachment_ids 双证据，返回 pending_review 调整单并建高价值复核单，主管经 high-value-reviews/{id}/review approve 后才扣减、reject 不扣；非高价值即时调整并补流水。 审计按该实现如实声明（成功 inventory.counted / 失败 inventory.adjustment_failed）；入口权限为 inventory.stock.move，实现上的 @GuardedAction(capability=inventory.stock.adjust) 只是终端能力开关，不是权限校验。OBS-13-02：来源库位为存酒库房（warehouse_type=saved_bottle，存货来自到期或注销放弃的存酒转入）的报损族（报废）不论高低价值一律返回 pending_review 调整单并建 saved_bottle_stock_disposal 复核单，须门店主管与财务经 high-value-reviews/{id}/review 两道批准后才扣减（BSM L1072；第十四批第 4 条），证据沿用报损口径（高价值才强制照片+视频）；低价值上传的照片、视频随 saved_bottle_stock_disposal 复核单留存，两栏都传时提交即核附件。第十八批 FA 段第 570 条（BSM:1197 报损的两种情形没有排除已开封的酒）：明细只取第一行，可填 volume_ml（正整数，毫升）报该库位的已开瓶余量，与 quantity 二选一，两个都填、都不填或格式不对 400 VALIDATION_FAILED；只扣已开瓶余量，不减瓶数、不扣批次，余量不足 409 STOCK_INSUFFICIENT；这样登记的调整单 quantity 为 0，流水成本按 0 计，高低价值照整瓶到货价判。第 794 条（BSM:1197「实物废弃环节两种情形均须留存现场视频与照片，并经该酒吧对应的财务业务伙伴确认后方可废弃」）：低价值的可以先不传照片视频，传了的在扣库存之前核真假与类型，不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND、放错栏 400 EVIDENCE_ATTACHMENT_KIND_MISMATCH；扣库存之后补传（addDamageReportEvidence）、财务确认（confirmDamageReportDisposal）、登错了更正（correctDamageReport）都在报损单清单办理（listDamageReports）。返回的调整单另带 volume_ml（按瓶的为空）、created_by、photo_attachment_ids、video_attachment_ids、consumed_batches（即时扣减时逐个批次扣了多少，每项 batch_id、quantity）。",
         "x-permission": "inventory.stock.move",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -93918,7 +94395,13 @@
         "x-auth-context": "staff-token",
         "requestBody": {
           "$ref": "#/components/requestBodies/StockDamageAdjustmentRequest"
-        }
+        },
+        "x-failure-codes": [
+          "STOCK_INSUFFICIENT",
+          "HIGH_VALUE_EVIDENCE_REQUIRED",
+          "EVIDENCE_ATTACHMENT_NOT_FOUND",
+          "EVIDENCE_ATTACHMENT_KIND_MISMATCH"
+        ]
       }
     },
     "/api/v1/inventory/saved-bottles/manual-pickup-policy": {
@@ -108235,7 +108718,7 @@
           },
           "items": {
             "type": "array",
-            "description": "StockMovementRequest 明细列表；每一项必须按对应明细 schema 校验类型、数量、金额、状态和数据范围。",
+            "description": "明细，只取第一行；填 item_id 与 quantity（正整数，瓶或件），或改填 volume_ml（正整数，毫升，只扣该库位已开瓶余量），两者只填一个。",
             "items": {
               "type": "object"
             },
@@ -108799,7 +109282,7 @@
           },
           "items": {
             "type": "array",
-            "description": "StockAdjustmentRequest 明细列表；每一项必须按对应明细 schema 校验类型、数量、金额、状态和数据范围。",
+            "description": "明细，只取第一行；填 item_id、location_id 与 quantity（正整数，瓶或件），报损族可改填 volume_ml（正整数，毫升，只扣该库位已开瓶余量），两者只填一个。",
             "items": {
               "type": "object"
             },
@@ -108814,7 +109297,7 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0,
-            "description": "调整单价（整数分，可选）。报损/盘点差异高价值判定 = 数量 × 单价 ≥ 物料 high_value_threshold_cents；为空则不视为高价值。"
+            "description": "调整单价（整数分，可选）。报溢按它入库并参与移动加权均价；报损与盘点差异只记在调整单上，出库成本按库存成本台账自动计。不参与高价值判定，判定只看该物料最近一次实际到货价、手工标记与全平台阈值。"
           },
           "photo_attachment_ids": {
             "type": "array",
@@ -131292,6 +131775,14 @@
           },
           "consignment_sale_id": {
             "type": "string"
+          },
+          "quarantine_lot_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "退的是哪一批隔离实物（经销质量退货），取采购详情 quarantine_lots 的 id；退正常库存留空。",
+            "maxLength": 128
           }
         },
         "required": [
@@ -131574,6 +132065,45 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PurchaseReturnFact"
+            }
+          },
+          "quarantine_lots": {
+            "type": "array",
+            "description": "可挂到本采购退供应商的隔离实物，只列经销质量退货里与本采购同商品、同综合体、同货权且可退数大于 0 的，按收回时间先后。",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "item_id",
+                "warehouse_id",
+                "returnable_quantity",
+                "source_id",
+                "received_at"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "item_id": {
+                  "type": "string"
+                },
+                "warehouse_id": {
+                  "type": "string"
+                },
+                "returnable_quantity": {
+                  "type": "integer",
+                  "description": "可退数，即这批剩余减去待审批与已批准未交接的退供。"
+                },
+                "source_id": {
+                  "type": "string",
+                  "description": "经销退货明细编号。"
+                },
+                "received_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "收回隔离时刻。"
+                }
+              }
             }
           },
           "allocations": {
@@ -131957,6 +132487,13 @@
           },
           "quantity": {
             "type": "integer"
+          },
+          "quarantine_lot_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "退的是哪一批隔离实物；退正常库存的为空。"
           },
           "confirmed_amount_cent": {
             "type": [
@@ -135723,7 +136260,7 @@
     "authContextExtension": "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文",
     "requestBodyRule": "所有 P0 写接口必须使用字段级 requestBody schema，不得使用 GenericWrite 作为正式编码输入",
     "idempotencyRule": "x-idempotency-required=true 的接口必须校验 X-Idempotency-Key，并保证重试返回一致结果+全链路留痕",
-    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、结算单审阅明细（按账期整段，时段外 403）、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、派驻人员非报酬费用逐人统计（按月整月）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、可登记给派驻人员的普通出库清单（按出库时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。外审账号只能查看（第十八批 EK 段第 683 条 683-R1、683-R2；PGM:682「两类都只能查看、不能修改任何业务数据」）：外审账号新得的权限只能是查看、读取、导出类（权限编码最后一段是 view、read、export，或在其后带一个下划线后缀，如 view_raw），另放行管理本机构下属账号的 partner.subordinate.manage；命中其他权限 409 AUDIT_ACCOUNT_VIEW_ONLY（外审账号只能查看，不能授以下权限：＜用户名（权限中文名，顿号分隔）＞）。各授权入口先判这一条、再判时段，最高权限同判；他本来就有的权限不重判；授权申请获批落地时再判一次（见 reviewAccessGrantRequest）。外包账号由装外部审计角色、套外部审计模板或绑外部审计机构变成外审的，已有的修改类权限须先收回，否则同样 409（外审账号只能查看，请先收回以下权限：＜用户名（权限中文名，顿号分隔）＞）。",
+    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、结算单审阅明细（按账期整段，时段外 403）、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、派驻人员非报酬费用逐人统计（按月整月）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、可登记给派驻人员的普通出库清单（按出库时刻）、报损单清单（按登记时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。外审账号只能查看（第十八批 EK 段第 683 条 683-R1、683-R2；PGM:682「两类都只能查看、不能修改任何业务数据」）：外审账号新得的权限只能是查看、读取、导出类（权限编码最后一段是 view、read、export，或在其后带一个下划线后缀，如 view_raw），另放行管理本机构下属账号的 partner.subordinate.manage；命中其他权限 409 AUDIT_ACCOUNT_VIEW_ONLY（外审账号只能查看，不能授以下权限：＜用户名（权限中文名，顿号分隔）＞）。各授权入口先判这一条、再判时段，最高权限同判；他本来就有的权限不重判；授权申请获批落地时再判一次（见 reviewAccessGrantRequest）。外包账号由装外部审计角色、套外部审计模板或绑外部审计机构变成外审的，已有的修改类权限须先收回，否则同样 409（外审账号只能查看，请先收回以下权限：＜用户名（权限中文名，顿号分隔）＞）。",
     "terminalAllowedRule": "x-terminal-allowed 只能使用 unified-standards-baseline D5 的 11 个终端码；设备能力写入 x-device-capability，服务端/监控调用写入 x-invocation-channel。",
     "authContextRule": "每个 operation 必须显式声明 x-auth-context，允许值为 public、staff-token、customer-token、device-credential、open-app-credential、webhook-signature；不得用 x-permission 或 x-data-scope 代替认证上下文。"
   },

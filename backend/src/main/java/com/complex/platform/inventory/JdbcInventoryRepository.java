@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -216,7 +216,8 @@ class JdbcInventoryRepository implements InventoryRepository {
 
     @Override
     public int bookQuantityAt(String itemId, String warehouseId, Instant countedAt) {
-        // 现有余额减去清点之后的净进出；一条语句取，两者之间不会夹进别的变动。盘点纠账是补记早已发生的差额，不是清点后的进出，不退回。
+        // 现有余额减去清点之后的净进出；一条语句取，两者之间不会夹进别的变动。盘点纠账是补记早已发生的差额，不是清点后的进出，不退回；
+        // 报损更正（冲回与重登）同理，按最初那张报损的登记时刻看是不是清点前的事。没有更正关系的报损仍按流水时刻。
         Integer book = jdbcTemplate.queryForObject("""
                 SELECT COALESCE(SUM(b.quantity - (
                            SELECT COALESCE(SUM(CASE WHEN m.target_location_id = b.location_id THEN m.quantity ELSE 0 END
@@ -225,6 +226,18 @@ class JdbcInventoryRepository implements InventoryRepository {
                             WHERE m.item_id = b.item_id
                               AND b.location_id IN (m.source_location_id, m.target_location_id)
                               AND m.business_type IS DISTINCT FROM 'inventory_variance'
+                              AND NOT EXISTS (
+                                  WITH RECURSIVE report AS (
+                                      SELECT a.corrects_adjustment_id, a.created_at,
+                                             m.business_type = 'inventory_stock_adjustment_correction' AS corrected
+                                        FROM inventory_stock_adjustments a
+                                       WHERE a.id = m.business_id
+                                      UNION ALL
+                                      SELECT a.corrects_adjustment_id, a.created_at, TRUE
+                                        FROM report r
+                                        JOIN inventory_stock_adjustments a ON a.id = r.corrects_adjustment_id)
+                                  SELECT 1 FROM report
+                                   WHERE corrected AND corrects_adjustment_id IS NULL AND created_at <= :counted_at)
                               AND m.created_at > :counted_at)), 0)
                   FROM inventory_stock_balances b
                  WHERE b.item_id = :item_id
@@ -667,14 +680,14 @@ class JdbcInventoryRepository implements InventoryRepository {
                 .addValue("from", java.time.OffsetDateTime.ofInstant(from, java.time.ZoneOffset.UTC))
                 .addValue("to", java.time.OffsetDateTime.ofInstant(to, java.time.ZoneOffset.UTC));
         // 第十八批第 18 条复核：借出（lend_out）不是领用或消耗，借出方仍是所有权人（BSM:1201），不计入出库成本。
+        // 第 572 条：报损更正的冲回（只有目标库位）在更正当月冲减合计，不算一笔出库。
         return jdbcTemplate.query("""
-                SELECT COUNT(*) AS movement_count,
-                       COALESCE(SUM(total_cost_cent), 0) AS total_cost,
-                       COUNT(*) FILTER (WHERE total_cost_cent IS NULL) AS no_basis_count
+                SELECT COUNT(source_location_id) AS movement_count,
+                       COALESCE(SUM(CASE WHEN source_location_id IS NULL THEN -total_cost_cent ELSE total_cost_cent END), 0) AS total_cost,
+                       COUNT(*) FILTER (WHERE source_location_id IS NOT NULL AND total_cost_cent IS NULL) AS no_basis_count
                   FROM inventory_stock_movements
-                 WHERE source_location_id IS NOT NULL
-                   AND target_location_id IS NULL
-                   AND movement_type <> 'lend_out'
+                 WHERE ((source_location_id IS NOT NULL AND target_location_id IS NULL AND movement_type <> 'lend_out')
+                        OR business_type = 'inventory_stock_adjustment_correction')
                    AND (CAST(:merchant_id AS VARCHAR) IS NULL OR merchant_id = :merchant_id)
                    AND (:project_id IS NULL OR project_id = :project_id)
                    AND created_at >= :from
@@ -803,11 +816,14 @@ class JdbcInventoryRepository implements InventoryRepository {
         jdbcTemplate.update("""
                 INSERT INTO inventory_stock_adjustments (
                     id, item_id, location_id, adjustment_type, quantity, reason,
-                    evidence_attachment_ids, status, created_at, merchant_id, unit_cost_cents
+                    evidence_attachment_ids, status, created_at, merchant_id, unit_cost_cents,
+                    volume_ml, created_by, photo_attachment_ids, video_attachment_ids, consumed_batches
                 )
                 VALUES (
                     :id, :item_id, :location_id, :adjustment_type, :quantity, :reason,
-                    CAST(:evidence_attachment_ids AS jsonb), :status, :created_at, :merchant_id, :unit_cost_cents
+                    CAST(:evidence_attachment_ids AS jsonb), :status, :created_at, :merchant_id, :unit_cost_cents,
+                    :volume_ml, :created_by, CAST(:photo_attachment_ids AS jsonb), CAST(:video_attachment_ids AS jsonb),
+                    CAST(:consumed_batches AS jsonb)
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     item_id = EXCLUDED.item_id,
@@ -817,7 +833,12 @@ class JdbcInventoryRepository implements InventoryRepository {
                     reason = EXCLUDED.reason,
                     evidence_attachment_ids = EXCLUDED.evidence_attachment_ids,
                     status = EXCLUDED.status,
-                    unit_cost_cents = EXCLUDED.unit_cost_cents
+                    unit_cost_cents = EXCLUDED.unit_cost_cents,
+                    volume_ml = EXCLUDED.volume_ml,
+                    created_by = EXCLUDED.created_by,
+                    photo_attachment_ids = EXCLUDED.photo_attachment_ids,
+                    video_attachment_ids = EXCLUDED.video_attachment_ids,
+                    consumed_batches = EXCLUDED.consumed_batches
                 """, stockAdjustmentParameters(adjustment));
         return adjustment;
     }
@@ -826,7 +847,8 @@ class JdbcInventoryRepository implements InventoryRepository {
     public Optional<StockAdjustmentRecord> findStockAdjustmentByIdForUpdate(String id) {
         return jdbcTemplate.query("""
                 SELECT id, item_id, location_id, adjustment_type, quantity, reason,
-                       evidence_attachment_ids, status, created_at, merchant_id, unit_cost_cents
+                       evidence_attachment_ids, status, created_at, merchant_id, unit_cost_cents,
+                       volume_ml, created_by, photo_attachment_ids, video_attachment_ids, consumed_batches
                   FROM inventory_stock_adjustments
                  WHERE id = :id
                  FOR UPDATE
@@ -1160,9 +1182,10 @@ class JdbcInventoryRepository implements InventoryRepository {
     // C1: 数据层防跨商户扣减——WHERE 叠加 merchant 谓词（scope 为 null=平台/项目管理员放行全量）。
     // 与入口 requireItemOwnership 服务层守卫构成纵深防御：即便入口被绕过，SQL 也不会扣到他商户余额。
     @Override
-    public int atomicDecreaseStockBalance(String itemId, String locationId, int qty, String merchantScope) {
+    public int atomicDecreaseStockBalance(String itemId, String locationId, int qty, String merchantScope, int openedVolumeMl) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("qty", qty)
+                .addValue("volume", openedVolumeMl)
                 .addValue("item_id", itemId)
                 .addValue("location_id", locationId)
                 .addValue("scope", merchantScope);
@@ -1170,10 +1193,12 @@ class JdbcInventoryRepository implements InventoryRepository {
                 UPDATE inventory_stock_balances
                    SET quantity = quantity - :qty,
                        available_quantity = available_quantity - :qty,
+                       opened_volume_ml = opened_volume_ml - :volume,
                        updated_at = NOW()
                  WHERE item_id = :item_id
                    AND location_id = :location_id
                    AND available_quantity >= :qty
+                   AND opened_volume_ml >= :volume
                    AND (merchant_id = :scope OR CAST(:scope AS VARCHAR) IS NULL)
                 """, params);
     }
@@ -1916,7 +1941,12 @@ class JdbcInventoryRepository implements InventoryRepository {
                 .addValue("status", adjustment.status())
                 .addValue("created_at", offset(adjustment.createdAt()))
                 .addValue("merchant_id", adjustment.merchantId())
-                .addValue("unit_cost_cents", adjustment.unitCostCents());
+                .addValue("unit_cost_cents", adjustment.unitCostCents())
+                .addValue("volume_ml", adjustment.volumeMl())
+                .addValue("created_by", adjustment.createdBy())
+                .addValue("photo_attachment_ids", writeList(adjustment.photoAttachmentIds()))
+                .addValue("video_attachment_ids", writeList(adjustment.videoAttachmentIds()))
+                .addValue("consumed_batches", writeList(adjustment.consumedBatches()));
     }
 
     // ===== FS-017 存酒补存/赔付、门店退出交接 =====
@@ -2503,6 +2533,7 @@ class JdbcInventoryRepository implements InventoryRepository {
                        r.created_by, r.supervisor_approved_by, r.finance_approved_by,
                        COALESCE(ai.item_name, bi.item_name, sb.bottle_name) AS summary_item_name,
                        COALESCE(a.quantity, sb.remaining_quantity) AS summary_quantity,
+                       a.volume_ml AS summary_volume_ml,
                        COALESCE(ai.unit, sb.unit) AS summary_unit,
                        a.location_id AS summary_location_id,
                        a.adjustment_type AS summary_adjustment_type,
@@ -2520,7 +2551,7 @@ class JdbcInventoryRepository implements InventoryRepository {
                                 rs.getString("summary_item_name"), rs.getObject("summary_quantity", Integer.class),
                                 rs.getString("summary_unit"), rs.getString("summary_location_id"),
                                 rs.getString("summary_adjustment_type"), rs.getString("summary_reason"),
-                                rs.getString("summary_saved_bottle_id"))));
+                                rs.getString("summary_saved_bottle_id"), rs.getObject("summary_volume_ml", Integer.class))));
     }
 
     // ── P1#18：供应商资质（进货查验） ─────────────────────────────────────────────
@@ -3106,7 +3137,7 @@ class JdbcInventoryRepository implements InventoryRepository {
         }
     }
 
-    private String writeList(List<String> value) {
+    private String writeList(List<?> value) {
         try {
             return objectMapper.writeValueAsString(value == null ? List.of() : value);
         } catch (JsonProcessingException exception) {

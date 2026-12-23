@@ -1,4 +1,4 @@
-// 文件版本：V0.20
+// 文件版本：V0.21
 // 3.8 业务枚举中文化：展示层把后端状态码翻成中文业务口径；提交/请求仍用原码。
 // 未知码原样返回（不阻断展示），新增码逐步补此表即可。
 const STATUS_LABELS: Record<string, string> = {
@@ -442,6 +442,8 @@ const STATUS_LABELS: Record<string, string> = {
   pending_supervisor: "待主管复核",
   disposal_completed: "实物处置已完成",
   adjusted: "已调整",
+  // 第 572 条：报损单登错了整笔冲回后的状态。
+  corrected: "已更正",
   awaiting_takeover: "待明确接手",
   taken_over: "已明确接手",
   in_lot: "在场",

@@ -24,7 +24,7 @@ public record StockMovementRecord(
         Instant createdAt,
         @JsonIgnore String merchantId,
         // 第十八批 I 段第 76 条（BSM:1065「按杯按标准出酒量扣库存、超出记损耗」）：按杯出品、退品回库与驳回重扣的
-        // 出酒量与损耗量（毫升）；只动已开瓶余量、没开新瓶的流水 quantity 为 0。按瓶流水两列为空。
+        // 出酒量与损耗量（毫升）；只动已开瓶余量、没开新瓶的流水 quantity 为 0。按瓶流水两列为空。报损已开瓶余量（第 570 条）时 volumeMl 是报损毫升。
         Integer volumeMl,
         Integer lossVolumeMl
 ) {

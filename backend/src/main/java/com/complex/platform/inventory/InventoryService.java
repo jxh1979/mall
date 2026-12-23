@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.34
+// 文件版本：V0.35
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -3452,6 +3452,10 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                     if ("lending".equals(transferType)) {
                         // 第十八批第 18 条（ENUM:162「借出」「调拨」）：借调交货扣出让方本商户库位库存，建单须带出货库位。
                         requireText(actual.fromLocationId(), "from_location_id");
+                        // 第 795 条（BSM:1202「借」「调」）：不写明方式的借调单，收货会转走货权却不挂应付。
+                        if (!"borrow".equals(trimToNull(actual.lendingMode())) && !"purchase".equals(trimToNull(actual.lendingMode()))) {
+                            throw ApiException.badRequest("VALIDATION_FAILED", "请选择借调方式：借用或买断");
+                        }
                     }
                     if (actual.lines() == null || actual.lines().isEmpty()) {
                         throw ApiException.badRequest("VALIDATION_FAILED", "调拨单至少需要一行明细");

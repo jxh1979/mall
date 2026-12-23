@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -3524,10 +3524,10 @@ class InventoryServiceTests {
         // P0-1: 原子减少库存余额（available_quantity >= qty 检查）
         // C1: merchantScope 谓词（null 放行）——scope 非空且不匹配余额行 merchant 时不扣（返回 0）。
         @Override
-        public int atomicDecreaseStockBalance(String itemId, String locationId, int qty, String merchantScope) {
+        public int atomicDecreaseStockBalance(String itemId, String locationId, int qty, String merchantScope, int openedVolumeMl) {
             String key = balanceKey(itemId, locationId);
             StockBalanceRecord existing = balances.get(key);
-            if (existing == null || existing.availableQuantity() < qty) {
+            if (existing == null || existing.availableQuantity() < qty || existing.openedVolumeMl() < openedVolumeMl) {
                 return 0;
             }
             if (merchantScope != null && !merchantScope.equals(existing.merchantId())) {
@@ -3542,7 +3542,8 @@ class InventoryServiceTests {
                     existing.availableQuantity() - qty,
                     Instant.now(),
                     existing.merchantId(),
-                    existing.warehouseId()
+                    existing.warehouseId(),
+                    existing.openedVolumeMl() - openedVolumeMl
             ));
             return 1;
         }

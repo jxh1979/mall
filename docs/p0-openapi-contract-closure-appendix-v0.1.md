@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.83
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.84
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1519 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1524 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3038 | 人工事件矩阵正文未覆盖 2989 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1519 | 人工任务映射正文未逐项覆盖 1513 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 934 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3048 | 人工事件矩阵正文未覆盖 2999 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1524 | 人工任务映射正文未逐项覆盖 1518 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 937 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -254,7 +254,7 @@
 | `facility.work_order.manage` | staff-token | platform | 26 | getComplaintFollowup, classifyComplaint, confirmComplaintLoop, listFacilityWorkOrders, createFacilityWorkOrder, listFacilityOverdueWorkOrders, getFacilityWorkOrder, assignFacilityWorkOrder, reassignFacilityWorkOrder, startFacilityWorkOrder, completeFacilityWorkOrder, acceptFacilityWorkOrder ... | OpenAPI 补充，以本附录为准 |
 | `facility.work_order.view_assigned` | staff-token | platform | 1 | listWorkOrdersAssignedToMe | OpenAPI 补充，以本附录为准 |
 | `finance.ar_ap.export` | staff-token | project-entity | 1 | exportArApItems | OpenAPI 补充，以本附录为准 |
-| `finance.ar_ap.manage` | staff-token | platform, project, project-bar-table, project-entity, project-merchant | 12 | createArApItem, createStaffRetroBadDebt, revokeStaffRetroBadDebt, reviewTransferDisposition, writeOffBarOrderSuspension, generateContractRentBill, generateContractPeriodBills, recordFacilityEquipmentScrapFinance, settlementConfigRegisterRetroCounterpartySettlement, allocatePurchasePrepayment, reviewPurchaseReturnFinance, postPurchasePrepaymentResolution | 已在权限矩阵正文出现 |
+| `finance.ar_ap.manage` | staff-token | platform, project, project-bar-table, project-entity, project-merchant | 13 | createArApItem, createStaffRetroBadDebt, revokeStaffRetroBadDebt, confirmDamageReportDisposal, reviewTransferDisposition, writeOffBarOrderSuspension, generateContractRentBill, generateContractPeriodBills, recordFacilityEquipmentScrapFinance, settlementConfigRegisterRetroCounterpartySettlement, allocatePurchasePrepayment, reviewPurchaseReturnFinance ... | 已在权限矩阵正文出现 |
 | `finance.ar_ap.view` | staff-token | platform, project-entity, project-merchant, project-order | 9 | listArApItems, listArApPayments, listStaffRetroBadDebts, listPaymentConfirmations, getInternalPayableExecution, listFinanceRefunds, listArOverdueDebtors, getFinanceRefund, queryFinanceRefund | 已在权限矩阵正文出现 |
 | `finance.daily_close.lock` | staff-token | platform, project-entity | 6 | createDailyClose, approveInternalPayableCompanyAccountChange, confirmDailyClose, lockDailyClose, markDailyCloseFinal, archiveDailyClose | 已在权限矩阵正文出现 |
 | `finance.daily_close.manage` | staff-token | project-bar-table, project-entity | 6 | listDailyCloses, listDailyCloseSummaries, listDailyCloseAdjustments, listDailyCloseRetroAdjustments, resolveBarShift, witnessBarShift | OpenAPI 补充，以本附录为准 |
@@ -314,7 +314,7 @@
 | `inventory.cost.view` | staff-token | project-warehouse | 2 | listInventoryCostLedger, getInventoryCostSummary | OpenAPI 补充，以本附录为准 |
 | `inventory.handover.review` | staff-token | project-warehouse-bar | 1 | reviewTraceHandoverException | OpenAPI 补充，以本附录为准 |
 | `inventory.handover.scan` | staff-token | project-warehouse-bar | 8 | scanTraceCodeHandover, listTraceHandovers, createTraceHandover, getTraceHandover, backfillTraceHandoverSegment, scanTraceSegment, reportRobotSegment, listTraceCodeOutboundOrders | OpenAPI 补充，以本附录为准 |
-| `inventory.high_value.review` | staff-token | project, project-bar-customer, project-warehouse-bar | 5 | markInventoryItemHighValue, listHighValueReviews, reviewHighValue, dismissSavedBottleDispute, approveSavedBottleRemedy | OpenAPI 补充，以本附录为准 |
+| `inventory.high_value.review` | staff-token | project, project-bar-customer, project-merchant, project-warehouse-bar | 6 | markInventoryItemHighValue, listHighValueReviews, reviewHighValue, correctDamageReport, dismissSavedBottleDispute, approveSavedBottleRemedy | OpenAPI 补充，以本附录为准 |
 | `inventory.purchase_request.manage` | staff-token | project-merchant | 11 | createPurchaseRequest, approvePurchaseRequest, orderPurchaseRequest, arrivePurchaseRequest, receivePurchaseRequest, getPurchaseSuggestions, resolvePurchaseQuantity, registerPurchaseConsignmentSale, requestPurchaseReturn, handoverPurchaseReturn, requestPurchasePrepaymentResolution | 已在权限矩阵正文出现 |
 | `inventory.purchase_request.view` | staff-token | project-merchant | 3 | listPurchaseRequests, getPurchaseWorkbenchOptions, getPurchaseWorkflowDetail | 已在权限矩阵正文出现 |
 | `inventory.purchase.approve` | staff-token | project-merchant | 1 | confirmPurchaseConsignmentSale | OpenAPI 补充，以本附录为准 |
@@ -322,8 +322,8 @@
 | `inventory.risk.scan` | staff-token | warehouse | 1 | scanInventoryRiskAlerts | OpenAPI 补充，以本附录为准 |
 | `inventory.stock.adjust` | staff-token | project-merchant, project-warehouse | 3 | createStockAdjustment, requestQuarantineDisposition, completeQuarantineDisposition | 已在权限矩阵正文出现 |
 | `inventory.stock.batch.manage` | staff-token | warehouse | 1 | createInventoryStockBatch | OpenAPI 补充，以本附录为准 |
-| `inventory.stock.move` | staff-token | merchant, project, project-warehouse, project-warehouse-bar | 16 | createInventoryItem, updateInventoryItemSafetyStock, createStockIn, createStockMovement, transferStockMovement, listDispatchIssues, assignDispatchIssue, listDispatchIssueStaffOptions, voidDispatchIssue, createTypedStockMovement, createDamageStockAdjustment, createLossStockAdjustment ... | 已在权限矩阵正文出现 |
-| `inventory.stock.view` | staff-token | project, project-merchant, project-warehouse, warehouse | 8 | listInventoryItems, listStockBalances, listStockMovements, listInventoryStockBatches, listBarConsumptionStats, listQuarantineWarehouses, listInventoryQuarantine, listQuarantineDispositions | 已在权限矩阵正文出现 |
+| `inventory.stock.move` | staff-token | merchant, project, project-merchant, project-warehouse, project-warehouse-bar | 18 | createInventoryItem, updateInventoryItemSafetyStock, getHighValueDecision, addDamageReportEvidence, createStockIn, createStockMovement, transferStockMovement, listDispatchIssues, assignDispatchIssue, listDispatchIssueStaffOptions, voidDispatchIssue, createTypedStockMovement ... | 已在权限矩阵正文出现 |
+| `inventory.stock.view` | staff-token | project, project-merchant, project-warehouse, warehouse | 9 | listInventoryItems, listDamageReports, listStockBalances, listStockMovements, listInventoryStockBatches, listBarConsumptionStats, listQuarantineWarehouses, listInventoryQuarantine, listQuarantineDispositions | 已在权限矩阵正文出现 |
 | `inventory.stocktake.create` | staff-token | project | 2 | createInventoryStocktake, closeInventoryStocktake | OpenAPI 补充，以本附录为准 |
 | `inventory.stocktake.variance_record` | staff-token | project | 1 | recordInventoryStocktakeVariance | OpenAPI 补充，以本附录为准 |
 | `inventory.stocktake.variance_review` | staff-token | project | 1 | reviewInventoryStocktakeVariance | OpenAPI 补充，以本附录为准 |
@@ -1917,6 +1917,14 @@
 | `inventory.counted` | success | `createLossStockAdjustment` | `POST` | `/api/v1/inventory/stock-movements/loss` | INV-库存存酒 | `inventory.stock.move` | 已在事件矩阵正文出现 |
 | `inventory.counted` | success | `createStockAdjustment` | `POST` | `/api/v1/inventory/stock-adjustments` | INV-库存存酒 | `inventory.stock.adjust` | 已在事件矩阵正文出现 |
 | `inventory.counted` | success | `createWasteStockAdjustment` | `POST` | `/api/v1/inventory/stock-movements/waste` | INV-库存存酒 | `inventory.stock.move` | 已在事件矩阵正文出现 |
+| `inventory.damage_report.correct_failed` | failure | `correctDamageReport` | `POST` | `/api/v1/inventory/damage-reports/{id}/corrections` | INV-库存存酒 | `inventory.high_value.review` | 接口级事件，以本附录为准 |
+| `inventory.damage_report.corrected` | success | `correctDamageReport` | `POST` | `/api/v1/inventory/damage-reports/{id}/corrections` | INV-库存存酒 | `inventory.high_value.review` | 接口级事件，以本附录为准 |
+| `inventory.damage_report.disposal_confirm_failed` | failure | `confirmDamageReportDisposal` | `POST` | `/api/v1/inventory/damage-reports/{id}/disposal-confirmation` | INV-库存存酒 | `finance.ar_ap.manage` | 接口级事件，以本附录为准 |
+| `inventory.damage_report.disposal_confirmed` | success | `confirmDamageReportDisposal` | `POST` | `/api/v1/inventory/damage-reports/{id}/disposal-confirmation` | INV-库存存酒 | `finance.ar_ap.manage` | 接口级事件，以本附录为准 |
+| `inventory.damage_report.evidence_add_failed` | failure | `addDamageReportEvidence` | `POST` | `/api/v1/inventory/damage-reports/{id}/disposal-evidence` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
+| `inventory.damage_report.evidence_added` | success | `addDamageReportEvidence` | `POST` | `/api/v1/inventory/damage-reports/{id}/disposal-evidence` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
+| `inventory.damage_report.view_failed` | failure | `listDamageReports` | `GET` | `/api/v1/inventory/damage-reports` | INV-库存存酒 | `inventory.stock.view` | 接口级事件，以本附录为准 |
+| `inventory.damage_report.viewed` | success | `listDamageReports` | `GET` | `/api/v1/inventory/damage-reports` | INV-库存存酒 | `inventory.stock.view` | 接口级事件，以本附录为准 |
 | `inventory.dispatch_issue.assign_failed` | failure | `assignDispatchIssue` | `POST` | `/api/v1/inventory/dispatch-issues` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
 | `inventory.dispatch_issue.assigned` | success | `assignDispatchIssue` | `POST` | `/api/v1/inventory/dispatch-issues` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
 | `inventory.dispatch_issue.list_failed` | failure | `listDispatchIssues` | `GET` | `/api/v1/inventory/dispatch-issues` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
@@ -1933,6 +1941,8 @@
 | `inventory.handover_robot_reported` | success | `reportRobotSegment` | `POST` | `/api/v1/inventory/trace-handovers/{id}/robot-report` | INV-库存存酒 | `inventory.handover.scan` | 接口级事件，以本附录为准 |
 | `inventory.handover_segment_scan_failed` | failure | `scanTraceSegment` | `POST` | `/api/v1/inventory/trace-handovers/{id}/scan-segment` | INV-库存存酒 | `inventory.handover.scan` | 接口级事件，以本附录为准 |
 | `inventory.handover_segment_scanned` | success | `scanTraceSegment` | `POST` | `/api/v1/inventory/trace-handovers/{id}/scan-segment` | INV-库存存酒 | `inventory.handover.scan` | 接口级事件，以本附录为准 |
+| `inventory.high_value_decision.view_failed` | failure | `getHighValueDecision` | `GET` | `/api/v1/inventory/high-value-decision` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
+| `inventory.high_value_decision.viewed` | success | `getHighValueDecision` | `GET` | `/api/v1/inventory/high-value-decision` | INV-库存存酒 | `inventory.stock.move` | 接口级事件，以本附录为准 |
 | `inventory.high_value_review_decide_failed` | failure | `reviewHighValue` | `POST` | `/api/v1/inventory/high-value-reviews/{id}/review` | INV-库存存酒 | `inventory.high_value.review` | 接口级事件，以本附录为准 |
 | `inventory.high_value_review_decided` | success | `reviewHighValue` | `POST` | `/api/v1/inventory/high-value-reviews/{id}/review` | INV-库存存酒 | `inventory.high_value.review` | 接口级事件，以本附录为准 |
 | `inventory.high_value_review.view_failed` | failure | `listHighValueReviews` | `GET` | `/api/v1/inventory/high-value-reviews` | INV-库存存酒 | `inventory.high_value.review` | 接口级事件，以本附录为准 |
@@ -4257,6 +4267,7 @@
 | INT-第三方集成 | `saveIntegrationChannelTicketTypeMap` | `POST` | `/api/v1/integration/channel-ticket-type-maps` | 登记/改绑渠道票种映射 | `integration.channel_store_map.manage` | `integration.channel_ticket_type_map.saved` / `integration.channel_ticket_type_map.save_failed` | web | operation 级补充 |
 | INT-第三方集成 | `testProviderAdapterMock` | `POST` | `/api/v1/integration/provider-adapters/{id}/test-mock` | mock adapter 契约测试 | `integration.provider_adapter.test` | `provider_adapter.tested` / `provider_adapter.test_failed` | web | operation 级补充 |
 | INT-第三方集成 | `updateProviderAdapter` | `PUT` | `/api/v1/integration/provider-adapters/{id}` | 更新供应商适配器配置 | `integration.provider_adapter.update` | `open_mapping.changed` / `provider_adapter.update_failed` | web | operation 级补充 |
+| INV-库存存酒 | `addDamageReportEvidence` | `POST` | `/api/v1/inventory/damage-reports/{id}/disposal-evidence` | 补传报损现场照片视频 | `inventory.stock.move` | `inventory.damage_report.evidence_added` / `inventory.damage_report.evidence_add_failed` | web | operation 级补充 |
 | INV-库存存酒 | `advanceSavedBottleRemedyByPlatform` | `POST` | `/api/v1/inventory/saved-bottles/remedies/{id}/advance` | 门店退出交平台后、原门店承担的补存/赔付由娱乐平台公司审批先垫付，对客结案后向原门店挂追收应收 | `bar.saved_bottle.manage` | `bar.saved_bottle.remedy_advanced` / `bar.saved_bottle.remedy_advance_failed` | web | operation 级补充 |
 | INV-库存存酒 | `allocatePurchasePrepayment` | `POST` | `/api/v1/inventory/purchase-requests/{id}/prepayment-allocations` | 用原真实预付款冲抵本采购当前应付 | `finance.ar_ap.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
 | INV-库存存酒 | `approvePurchaseRequest` | `POST` | `/api/v1/inventory/purchase-requests/{id}/approve` | 提交采购审批申请 | `inventory.purchase_request.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
@@ -4275,9 +4286,11 @@
 | INV-库存存酒 | `configureSavedBottleManualPickupPolicy` | `PUT` | `/api/v1/inventory/saved-bottles/manual-pickup-policy` | 配置人工例外取酒消费历史条件（按项目；最高权限本人办理并留痕；须同时配置上下限） | `bar.saved_bottle.manual_pickup_policy.manage` | `bar.saved_bottle.manual_pickup_policy_configured` / `bar.saved_bottle.manual_pickup_policy_config_failed` | web | operation 级补充 |
 | INV-库存存酒 | `configureSavedBottleReminderPolicy` | `PUT` | `/api/v1/inventory/saved-bottles/reminder-policy` | 配置存酒到期提醒节点（按项目；出厂默认到期前第 14、7、3、1 天） | `bar.saved_bottle.reminder_policy.manage` | `bar.saved_bottle.reminder_policy_configured` / `bar.saved_bottle.reminder_policy_config_failed` | web | operation 级补充 |
 | INV-库存存酒 | `configureSavedBottleRenewalPolicy` | `PUT` | `/api/v1/inventory/saved-bottles/renewal-policy` | 配置存酒有效期、转存次数上限（按项目）与顺延期限（按酒吧）（须同时配置上下限；每次保存 version+1 并留痕） | `bar.saved_bottle.renewal_policy.manage` | `bar.saved_bottle.renewal_policy_configured` / `bar.saved_bottle.renewal_policy_config_failed` | web | operation 级补充 |
+| INV-库存存酒 | `confirmDamageReportDisposal` | `POST` | `/api/v1/inventory/damage-reports/{id}/disposal-confirmation` | 财务确认报损物品可以废弃 | `finance.ar_ap.manage` | `inventory.damage_report.disposal_confirmed` / `inventory.damage_report.disposal_confirm_failed` | web | operation 级补充 |
 | INV-库存存酒 | `confirmPurchaseConsignmentSale` | `POST` | `/api/v1/inventory/purchase-consignment-sales/{id}/confirm` | 由不同人员独立核实寄售售出事实 | `inventory.purchase.approve` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
 | INV-库存存酒 | `confirmSavedBottleManualPickupMarketing` | `POST` | `/api/v1/inventory/saved-bottles/manual-pickups/{id}/confirm-marketing` | 人工例外取酒③营销确认（归属营销本人；离职/无归属由营销主管） | `bar.saved_bottle.manual_pickup.confirm_marketing` | `bar.saved_bottle.manual_pickup_marketing_confirmed` / `bar.saved_bottle.manual_pickup_marketing_confirm_failed` | web, staff_work_phone | operation 级补充 |
 | INV-库存存酒 | `confirmTransferUnreturnable` | `POST` | `/api/v1/inventory/transfer-orders/{order_id}/dispositions/{disposition_id}/confirm` | 对方确认借用物无法归还并提交主管复核 | `inventory.transfer_order.manage` | `inventory.transfer_unreturnable_confirmed` / `inventory.transfer_unreturnable_confirm_failed` | web | operation 级补充 |
+| INV-库存存酒 | `correctDamageReport` | `POST` | `/api/v1/inventory/damage-reports/{id}/corrections` | 更正或整笔作废登错的低价值报损单 | `inventory.high_value.review` | `inventory.damage_report.corrected` / `inventory.damage_report.correct_failed` | web | operation 级补充 |
 | INV-库存存酒 | `createDamageStockAdjustment` | `POST` | `/api/v1/inventory/stock-movements/damage` | 报损（damage）转库存调整 | `inventory.stock.move` | `inventory.counted` / `inventory.adjustment_failed` | web | operation 级补充 |
 | INV-库存存酒 | `createInventoryItem` | `POST` | `/api/v1/inventory/items` | 创建库存物品 | `inventory.stock.move` | `inventory.item.created` / `inventory.item.created_failed` | web | operation 级补充 |
 | INV-库存存酒 | `createInventoryStockBatch` | `POST` | `/api/v1/inventory/stock-batches` | 创建库存批次 | `inventory.stock.batch.manage` | `inventory.stock_batch.create` / `inventory.stock_batch.create_failed` | web, mobile_admin | operation 级补充 |
@@ -4306,6 +4319,7 @@
 | INV-库存存酒 | `dispenseSavedBottleManualPickup` | `POST` | `/api/v1/inventory/saved-bottles/manual-pickups/{id}/dispense` | 人工例外取酒④本人到场放酒（取酒流水 verification_method=manual_exception） | `bar.saved_bottle.manage` | `bar.saved_bottle_picked_up` / `bar.saved_bottle.pickup_failed` | web, staff_work_phone | operation 级补充 |
 | INV-库存存酒 | `disputeSavedBottle` | `POST` | `/api/v1/inventory/saved-bottles/{id}/dispute` | 受理存酒争议 | `bar.saved_bottle.manage` | `bar.saved_bottle.dispute` / `bar.saved_bottle.dispute_failed` | web | operation 级补充 |
 | INV-库存存酒 | `editTransferOrderDraft` | `POST` | `/api/v1/inventory/transfer-orders/{order_id}/lines` | 门店要货草稿改单 | `inventory.transfer_order.manage` | `inventory.transfer_order_draft_edited` / `inventory.transfer_order_draft_edit_failed` | web | operation 级补充 |
+| INV-库存存酒 | `getHighValueDecision` | `GET` | `/api/v1/inventory/high-value-decision` | 登记前查询物品按高价值还是低价值处理 | `inventory.stock.move` | `inventory.high_value_decision.viewed` / `inventory.high_value_decision.view_failed` | web | operation 级补充 |
 | INV-库存存酒 | `getInventoryCostSummary` | `GET` | `/api/v1/inventory/cost-summary` | 期间出库成本汇总（分红成本侧取数点） | `inventory.cost.view` | `inventory.cost_summary.viewed` / `inventory.cost_summary.view_failed` | web, staff_work_phone | operation 级补充 |
 | INV-库存存酒 | `getInventoryStocktake` | `GET` | `/api/v1/inventory/stocktakes/{id}` | 查询库存盘点单详情（含差异明细） | `inventory.stocktake.view` | `inventory.stocktake.detail_viewed` / `inventory.stocktake.detail_view_failed` | web | operation 级补充 |
 | INV-库存存酒 | `getInventoryTraceCode` | `GET` | `/api/v1/inventory/trace-codes/{id}` | 查询溯源码责任链（按 id 或 trace_code） | `inventory.trace_code.view` | `inventory.trace_code.viewed` / `inventory.trace_code.view_failed` | web | operation 级补充 |
@@ -4320,6 +4334,7 @@
 | INV-库存存酒 | `handoverSavedBottlesToPlatform` | `POST` | `/api/v1/inventory/saved-bottles/handover` | 门店退出存酒交所属娱乐平台公司（平台操作者办理；该门店有效期内未结存酒须全部清点；指定领取地点、原有效期与原取酒规则不变；毁损与实收为 0 的短少走作废路径，部分短少按差额） | `bar.saved_bottle.manage` | `bar.saved_bottle.handed_over` / `bar.saved_bottle.handover_failed` | web | operation 级补充 |
 | INV-库存存酒 | `initiateSavedBottleManualPickup` | `POST` | `/api/v1/inventory/saved-bottles/{id}/manual-pickups` | 人工例外取酒①店长发起（消费历史条件按项目配置，走客人查询专门通道留痕） | `bar.saved_bottle.manual_pickup.initiate` | `bar.saved_bottle.manual_pickup_initiated` / `bar.saved_bottle.manual_pickup_initiate_failed` | web, staff_work_phone | operation 级补充 |
 | INV-库存存酒 | `listBarConsumptionStats` | `GET` | `/api/v1/inventory/bar-consumption-stats` | 期间吧台消耗统计（按杯、按瓶、套餐） | `inventory.stock.view` | `inventory.bar_consumption_stats.viewed` / `inventory.bar_consumption_stats.view_failed` | web | operation 级补充 |
+| INV-库存存酒 | `listDamageReports` | `GET` | `/api/v1/inventory/damage-reports` | 报损单清单 | `inventory.stock.view` | `inventory.damage_report.viewed` / `inventory.damage_report.view_failed` | web | operation 级补充 |
 | INV-库存存酒 | `listDispatchIssues` | `GET` | `/api/v1/inventory/dispatch-issues` | 可登记给派驻人员的普通出库清单 | `inventory.stock.move` | `inventory.dispatch_issue.listed` / `inventory.dispatch_issue.list_failed` | web | operation 级补充 |
 | INV-库存存酒 | `listDispatchIssueStaffOptions` | `GET` | `/api/v1/inventory/dispatch-issues/staff-options` | 领用登记时可选的派驻人员 | `inventory.stock.move` | `inventory.dispatch_issue.staff_options_viewed` / `inventory.dispatch_issue.staff_options_view_failed` | web | operation 级补充 |
 | INV-库存存酒 | `listHighValueReviews` | `GET` | `/api/v1/inventory/high-value-reviews` | 查询库存域高价值复核单(报损/盘点差异/存酒作废) | `inventory.high_value.review` | `inventory.high_value_review.viewed` / `inventory.high_value_review.view_failed` | web, mobile_admin | operation 级补充 |

@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -94,6 +94,8 @@ public class EvidenceEventService {
     // 第十八批 BK 段第 384 条 384-R3：盘点差异证据按盘点单范围闸（不挂商户的财务 BP、平台库管也能传、能看）。
     @org.springframework.beans.factory.annotation.Autowired
     org.springframework.beans.factory.ObjectProvider<com.complex.platform.inventory.InventoryProjectScope> stocktakeScopes;
+    @org.springframework.beans.factory.annotation.Autowired
+    org.springframework.beans.factory.ObjectProvider<com.complex.platform.inventory.InventoryDamageReportService> damageReports;
 
     public EvidenceEventService(
             EvidenceEventRepository repository,
@@ -208,7 +210,8 @@ public class EvidenceEventService {
         // 18Y 复核修复：对账单原件上传时差异还没建、不带业务编号，按附件编号找引用它的差异过范围闸。
         // 第十八批 AL 段 253-R1：锁账补录凭证同样先于补录上传、不带业务编号。
         // 第十八批 AV 段 307-R1：人工补录凭证同上。
-        String scopeId = java.util.Set.of("finance_reconciliation_difference", "finance_locked_backfill", "manual_backfill", "dividend_closeout")
+        // 第 794 条：报损照片视频先于报损单上传，同上。
+        String scopeId = java.util.Set.of("finance_reconciliation_difference", "finance_locked_backfill", "manual_backfill", "dividend_closeout", "inventory_stock_adjustment")
                 .contains(attachment.businessType()) ? attachment.id() : attachment.businessId();
         evidenceScope(attachment.businessType(), scopeId, "dealer.view", "evidence.timeline.view").ifPresent(scope -> {
             if (!scope.equals(attachment.merchantId())) {
@@ -667,6 +670,12 @@ public class EvidenceEventService {
         if ("manual_backfill".equals(type) && (!reading || (authorizationService.currentMerchantIdQuietly().isEmpty()
                 && manualBackfills.getObject().canViewEvidence(businessId)))) {
             return authorizationService.currentMerchantIdQuietly();
+        }
+        // 第 794 条（BSM:1197「经该酒吧对应的财务业务伙伴确认后方可废弃」）：不挂商户的账号回读报损照片视频，按引用它的报损单在不在本人清单里过闸
+        //   （InventoryDamageReportService#canViewEvidence）；都不满足的、商户账号与上传照旧。
+        if (reading && "inventory_stock_adjustment".equals(type) && authorizationService.currentMerchantIdQuietly().isEmpty()
+                && damageReports.getObject().canViewEvidence(businessId)) {
+            return Optional.empty();
         }
         // 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」；BSM:1687；
         //   PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」）：盘点差异证据带盘点单编号时，先核盘点码与附件码，再按两码可触及

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -340,7 +340,7 @@ class SupplyChainT6ServiceTests {
         @Override public TraceHandoverExceptionRecord saveTraceHandoverException(TraceHandoverExceptionRecord e) { throw nyi(); }
         @Override public Optional<TraceHandoverExceptionRecord> findTraceHandoverExceptionByIdForUpdate(String id) { throw nyi(); }
         @Override public void saveRobotTaskEvent(String id, String ref, String type, String h, String p, java.time.Instant t) { throw nyi(); }
-        @Override public int atomicDecreaseStockBalance(String i, String l, int q, String scope) { throw nyi(); }
+        @Override public int atomicDecreaseStockBalance(String i, String l, int q, String scope, int openedMl) { throw nyi(); }
         @Override public int reserveStockBalance(String i, String l, int q) { throw nyi(); }
         @Override public int releaseStockReservation(String i, String l, int q) { throw nyi(); }
         @Override public void atomicIncreaseStockBalance(String i, String l, int q, String id, String m, String w, String p) { throw nyi(); }

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -88,16 +88,28 @@ final class InventoryStockMovementService {
                     // C1/C4：入口显式校验物料存在（404）+ 归属当前商户（跨商户 403），杜绝越权改库存/靠 DB FK 兜底成 500。
                     InventoryItemRecord owned = requireItemOwnership(itemId);
                     String locationId = requireItemText(item, "location_id");
-                    int quantity = requirePositiveItemQuantity(item, "quantity");
                     String adjustmentType = requireText(actual.adjustmentType(), "adjustment_type");
                     // P1-4: 白名单校验
                     if (!ALLOWED_ADJUSTMENT_TYPES.contains(adjustmentType)) {
                         throw ApiException.badRequest("INVALID_ADJUSTMENT_TYPE",
                                 "调整类型「" + adjustmentType + "」不允许");
                     }
+                    // 第 570 条（BSM:1197 的两种报损情形没有排除已开封的酒）：报损可按毫升登记，只扣已开瓶余量，与瓶数二选一。
+                    boolean byVolume = textFromItem(item, "volume_ml") != null;
+                    if (byVolume && !TYPED_DAMAGE_FAMILY.contains(adjustmentType)) {
+                        throw ApiException.badRequest("VALIDATION_FAILED", "只有报损可以按毫升登记");
+                    }
+                    if (byVolume && textFromItem(item, "quantity") != null) {
+                        throw ApiException.badRequest("VALIDATION_FAILED", "瓶数与报损毫升只能填一个");
+                    }
+                    int quantity = byVolume ? 0 : requirePositiveItemQuantity(item, "quantity");
+                    Integer volumeMl = byVolume ? requirePositiveItemQuantity(item, "volume_ml") : null;
                     String reason = requireText(actual.reason(), "reason");
                     Long unitCostCents = nonNegativeOrNull(actual.unitCostCents(), "unit_cost_cents");
                     String merchantId = authorizationService.currentMerchantScope().orElse(null);
+                    String createdBy = authorizationService.currentActor().id();
+                    List<String> photos = InventoryHighValueReviewService.cleaned(actual.photoAttachmentIds());
+                    List<String> videos = InventoryHighValueReviewService.cleaned(actual.videoAttachmentIds());
                     Instant now = Instant.now();
                     String adjustmentId = "adjust_" + slug(actual.idempotencyKey());
 
@@ -115,7 +127,7 @@ final class InventoryStockMovementService {
                         StockAdjustmentRecord pending = repository.saveStockAdjustment(new StockAdjustmentRecord(
                                 adjustmentId, itemId, locationId, adjustmentType, quantity, reason,
                                 safeList(actual.evidenceAttachmentIds()), "pending_review", now, merchantId,
-                                unitCostCents));
+                                unitCostCents, volumeMl, createdBy, photos, videos, List.of()));
                         highValueReviewService.createPending(
                                 actual.idempotencyKey(),
                                 savedBottleDisposal ? InventoryHighValueReviewService.SUBJECT_SAVED_BOTTLE_STOCK_DISPOSAL : subjectType,
@@ -126,15 +138,17 @@ final class InventoryStockMovementService {
                         return pending;
                     }
 
-                    // 非高价值：维持即时调整（向后兼容）。
+                    // 非高价值：维持即时调整（向后兼容）。照片视频可空，传了的当场核真假——假编号一旦落单没有办法删掉（第 794 条）。
+                    highValueReviewService.requireGenuineEvidence(photos, videos);
                     boolean adjustmentIncrease = "gain".equals(adjustmentType);
                     WarehouseRecord target = adjustmentIncrease ? requireInboundWarehouse(locationId) : null;
+                    List<StockAdjustmentRecord.ConsumedBatch> consumed = List.of();
                     if (adjustmentIncrease) {
                         requireSameOwner(target, owned);
                         increaseBalance(itemId, locationId, quantity, target);
                     } else {
-                        decreaseBalance(itemId, locationId, quantity);
-                        consumeBatchesFefo(itemId, locationId, quantity);
+                        decreaseBalance(itemId, locationId, quantity, volumeMl);
+                        consumed = consumeBatchesFefo(itemId, locationId, quantity);
                     }
                     // 裁决#7 守恒账本：即时调整改了余额，必须在同事务补写一条 inventory_stock_movements，
                     // 否则"按流水重建库存"对不平、内部人经调整单报损/盘溢无流水痕迹。
@@ -154,7 +168,8 @@ final class InventoryStockMovementService {
                             null,
                             safeList(actual.evidenceAttachmentIds()),
                             adjustmentIncrease ? target.merchantId() : merchantId,
-                            adjustmentIncrease ? target.projectId() : null
+                            adjustmentIncrease ? target.projectId() : null,
+                            volumeMl
                     );
                     return repository.saveStockAdjustment(new StockAdjustmentRecord(
                             adjustmentId,
@@ -167,7 +182,12 @@ final class InventoryStockMovementService {
                             "completed",
                             now,
                             merchantId,
-                            unitCostCents
+                            unitCostCents,
+                            volumeMl,
+                            createdBy,
+                            photos,
+                            videos,
+                            consumed
                     ));
                 }
         );
@@ -219,7 +239,8 @@ final class InventoryStockMovementService {
                                 null,
                                 safeList(actual.evidenceAttachmentIds()),
                                 target.merchantId(),
-                                target.projectId()
+                                target.projectId(),
+                                null
                         );
                     }
                     return last;
@@ -356,7 +377,7 @@ final class InventoryStockMovementService {
                 continue;
             }
             if (decreaseSource) {
-                decreaseBalance(itemId, sourceLocationId, quantity);
+                decreaseBalance(itemId, sourceLocationId, quantity, null);
                 consumeBatchesFefo(itemId, sourceLocationId, quantity, target, targetLocationId);
             }
             if (increaseTarget) {
@@ -379,7 +400,8 @@ final class InventoryStockMovementService {
                     trimToNull(actual.traceCode()),
                     safeList(actual.evidenceAttachmentIds()),
                     target != null ? target.merchantId() : merchantId,
-                    target != null ? target.projectId() : null
+                    target != null ? target.projectId() : null,
+                    null
             );
         }
         return last;
@@ -403,7 +425,7 @@ final class InventoryStockMovementService {
         }
         consumeBatchesFefo(itemId, locationId, quantity);
         return saveMovement("movement_" + slug(idempotencyKey + ":" + itemId + ":" + businessType), "outbound", itemId, locationId,
-                null, quantity, null, businessType, workOrderId, null, List.of(), null, null);
+                null, quantity, null, businessType, workOrderId, null, List.of(), null, null, null);
     }
 
     /**
@@ -415,7 +437,7 @@ final class InventoryStockMovementService {
         StockAdjustmentRecord pending = repository.saveStockAdjustment(new StockAdjustmentRecord(
                 "adjust_" + slug(actual.idempotencyKey() + ":" + itemId + ":" + movementType), itemId, locationId, movementType,
                 quantity, requireText(actual.operatorNote(), "operator_note"), safeList(actual.evidenceAttachmentIds()),
-                "pending_review", Instant.now(), merchantId, null));
+                "pending_review", Instant.now(), merchantId, null, null, authorizationService.currentActor().id(), List.of(), List.of(), List.of()));
         highValueReviewService.createPending(actual.idempotencyKey(),
                 InventoryHighValueReviewService.SUBJECT_SAVED_BOTTLE_STOCK_DISPOSAL, pending.id(), List.of(), List.of(), false);
         return new StockMovementRecord("movement_" + slug(pending.id() + ":hv_approve"), movementType, itemId, locationId, null,
@@ -437,7 +459,8 @@ final class InventoryStockMovementService {
             String traceCode,
             List<String> evidenceAttachmentIds,
             String merchantId,
-            String projectId
+            String projectId,
+            Integer volumeMl
     ) {
         // 流水项目为空取操作人项目；只有调拨传目标库房项目（第十八批 CX 段推出项 §2-2）。
         return repository.saveStockMovement(new StockMovementRecord(
@@ -456,7 +479,9 @@ final class InventoryStockMovementService {
                 evidenceAttachmentIds,
                 "completed",
                 Instant.now(),
-                merchantId
+                merchantId,
+                volumeMl,
+                null
         ), projectId != null ? projectId : authorizationService.currentProjectScopeQuietly().orElse(null));
     }
 
@@ -492,12 +517,12 @@ final class InventoryStockMovementService {
                 .map(WarehouseLocationRecord::warehouseId).findFirst().orElse(locationId));
     }
 
-    // P0-1: 原子减少余额，消除 read-modify-write 竞态
-    private void decreaseBalance(String itemId, String locationId, int quantity) {
+    // P0-1: 原子减少余额，消除 read-modify-write 竞态。volumeMl 非空＝只扣已开瓶余量：开瓶时已减过瓶数与批次。
+    private void decreaseBalance(String itemId, String locationId, int quantity, Integer volumeMl) {
         String merchantScope = authorizationService.currentMerchantScope().orElse(null);
-        int affected = repository.atomicDecreaseStockBalance(itemId, locationId, quantity, merchantScope);
+        int affected = repository.atomicDecreaseStockBalance(itemId, locationId, quantity, merchantScope, volumeMl == null ? 0 : volumeMl);
         if (affected == 0) {
-            throw ApiException.conflict("STOCK_INSUFFICIENT", "可用库存不足");
+            throw ApiException.conflict("STOCK_INSUFFICIENT", volumeMl == null ? "可用库存不足" : "该库位已开瓶余量不足");
         }
     }
 
@@ -569,15 +594,18 @@ final class InventoryStockMovementService {
 
     // 2e：出库 FEFO 逐批扣减批次 quantity（先到期先出，涵盖 FIFO）。balance 已权威原子扣减，批次为追溯层；
     // 历史库存无对应批次（过渡期）时 remaining>0 不阻断出库（balance 是权威，批次缺口仅影响追溯完整性）。
-    private void consumeBatchesFefo(String itemId, String locationId, int quantity) {
-        consumeBatchesFefo(itemId, locationId, quantity, null, null);
+    private List<StockAdjustmentRecord.ConsumedBatch> consumeBatchesFefo(String itemId, String locationId, int quantity) {
+        return consumeBatchesFefo(itemId, locationId, quantity, null, null);
     }
 
-    private void consumeBatchesFefo(String itemId, String locationId, int quantity, WarehouseRecord target, String targetLocationId) {
+    /** 返回逐个批次实际扣了多少。 */
+    private List<StockAdjustmentRecord.ConsumedBatch> consumeBatchesFefo(
+            String itemId, String locationId, int quantity, WarehouseRecord target, String targetLocationId) {
+        List<StockAdjustmentRecord.ConsumedBatch> consumed = new java.util.ArrayList<>();
         if (target != null) {
-            // 移库把批次身份带走，先对齐；此处余额已扣，加回本次数量才是移动前的余额。
+            // 移库把批次身份带走，先对齐；此处余额已扣，加回本次数量才是移动前的余额。隔离实物没有入库批次，不算在内。
             alignBatches(repository, itemId, locationId, quantity
-                    + repository.findStockBalance(itemId, locationId).map(StockBalanceRecord::quantity).orElse(0));
+                    + repository.findStockBalance(itemId, locationId).map(b -> b.availableQuantity() + b.reservedQuantity()).orElse(0));
         }
         int remaining = quantity;
         // 有界重试：每轮按 FEFO 重取活跃批次逐批 CAS 扣减；某批 CAS 失败（并发被改）则下一轮重取最新值再扣，
@@ -597,6 +625,7 @@ final class InventoryStockMovementService {
                                 take, batch.expireAt(), "active", batch.evidenceAttachmentIds(), batch.createdAt(), Instant.now(),
                                 target.merchantId(), batch.originBatchId() == null ? batch.id() : batch.originBatchId()), target.projectId());
                     }
+                    consumed.add(new StockAdjustmentRecord.ConsumedBatch(batch.id(), take));
                     remaining -= take;
                     progressed = true;
                 }
@@ -607,6 +636,7 @@ final class InventoryStockMovementService {
         }
         // remaining>0 仅当无足够 active 批次（历史库存过渡期/批次缺口）：balance 已权威原子扣减，
         // 批次为追溯辅助层，不阻断出库（既有裁定：balance 权威）。
+        return consumed;
     }
 
     private <T> PageResponse<T> readPage(

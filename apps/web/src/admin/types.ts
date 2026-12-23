@@ -1,4 +1,4 @@
-// 文件版本：V0.54
+// 文件版本：V0.55
 export type AdminUser = {
   id: string;
   username: string;
@@ -759,12 +759,13 @@ export type StockMovementRow = {
   itemId?: string;
   quantity?: number;
   movementType?: string;
+  businessType?: string;
   status?: string;
   createdAt?: string;
   /** V296 成本台账（移动加权，整数分）；null=无成本基准（存量未录进货价，不编造）。 */
   unitCostCent?: number | null;
   totalCostCent?: number | null;
-  /** 第十八批 I 段第 76 条：按杯出品、退品与驳回的出酒量与损耗量（毫升）；按瓶为空。 */
+  /** 第十八批 I 段第 76 条：按杯出品、退品与驳回的出酒量与损耗量（毫升）；按瓶为空。第 570、572 条：按毫升报损与更正冲回的毫升也在这一列。 */
   volumeMl?: number | null;
   lossVolumeMl?: number | null;
 };

@@ -1,6 +1,5 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import React from "react";
-import { withBase } from "../../basePath";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -9,6 +8,8 @@ import { hasPermissions } from "../security/PermissionGate";
 import { useAdminResource } from "../hooks/useAdminResource";
 import { cnDate } from "../components/RowDetailDrawer";
 import { ApiError } from "../../shared/apiError";
+import { damageText } from "./InventoryDamageReportModal";
+import { InventoryDamageReportPanel, evidenceLinks } from "./InventoryDamageReportPanel";
 import type { AdminPageProps } from "../types";
 
 // 第十八批第 24 条 24-R2（ENUM:164「报损/盘点差异/存酒作废须照片+视频双证据+主管复核」；BSM:1658「主管复核强制项」含
@@ -22,6 +23,8 @@ const BASE = "/api/v1/inventory/high-value-reviews";
 type SubjectSummary = {
   itemName?: string | null;
   quantity?: number | null;
+  /** 第 570 条：已开瓶余量按毫升报损，此时瓶数为 0。 */
+  volumeMl?: number | null;
   unit?: string | null;
   reason?: string | null;
   savedBottleId?: string | null;
@@ -60,15 +63,7 @@ function subjectText(row: ReviewRow): string {
   const s = row.subjectSummary;
   if (!s) return row.subjectId;
   const head = row.subjectType === "saved_bottle_void" ? `存酒 ${s.savedBottleId ?? row.subjectId} · ` : "";
-  return `${head}${s.itemName ?? "-"} × ${s.quantity ?? "-"} ${s.unit ?? ""}${s.reason ? `（${s.reason}）` : ""}`;
-}
-
-function evidenceLinks(ids: string[] | undefined, label: string) {
-  return (ids ?? []).map((id, index) => (
-    <a key={id} href={withBase(`/api/v1/evidence/attachments/${encodeURIComponent(id)}/file`)} target="_blank" rel="noreferrer">
-      {label}{index + 1}{" "}
-    </a>
-  ));
+  return `${head}${damageText(s.itemName ?? "-", s)}${s.reason ? `（${s.reason}）` : ""}`;
 }
 
 export function InventoryHighValueReviewPage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
@@ -76,10 +71,19 @@ export function InventoryHighValueReviewPage({ api, setActionResult, setGlobalEr
   const [opinion, setOpinion] = React.useState("");
   const [busy, setBusy] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState("");
+  const [noMerchant, setNoMerchant] = React.useState(false);
   const canSupervise = hasPermissions(effectivePermissions, [SUPERVISOR]);
 
   const { loading, error, reload } = useAdminResource(
-    async () => { setRows(await api.get<ReviewRow[]>(BASE)); },
+    async () => {
+      try {
+        setRows(await api.get<ReviewRow[]>(BASE));
+      } catch (cause) {
+        // 第 794 条：不挂商户的财务读不到复核列表，但报损废弃要由他确认，不能把整页当成读取失败。
+        if (!(cause instanceof ApiError) || cause.detailCode !== "MERCHANT_SCOPE_REQUIRED") throw cause;
+        setNoMerchant(true);
+      }
+    },
     { onError: setGlobalError, fallbackMessage: "高价值复核单读取失败", onStart: () => setGlobalError(null) },
   );
 
@@ -139,13 +143,13 @@ export function InventoryHighValueReviewPage({ api, setActionResult, setGlobalEr
     <section data-testid="inventory-high-value-review-page">
       <AdminPageHeader
         title="高价值复核"
-        description="高价值报损、盘点差异、存酒作废须照片＋视频并经主管复核才生效；存酒库房存货处置须门店主管与财务两道审批。发起人不得审批自己的申请。"
+        description="高价值报损、盘点差异、存酒作废须照片＋视频并经主管复核才生效；存酒库房存货处置须门店主管与财务两道审批。发起人不得审批自己的申请。报损物品的废弃，由财务在下方报损单里确认。"
       />
       <label>审批意见（可选）
         <input data-testid="hvr-opinion" value={opinion} onChange={(event) => setOpinion(event.target.value)} />
       </label>
       {actionError ? <div className="admin-inline-error" data-testid="hvr-error">{actionError}</div> : null}
-      <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
+      {noMerchant ? <p data-testid="hvr-no-merchant">当前账号不挂商户，看不到高价值复核单；报损废弃确认在下方办理。</p> : <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="hvr-table">
             <thead><tr><th>对象类型</th><th>物品与数量</th><th>发起人与时间</th><th>照片／视频</th><th>状态</th><th>已批人</th><th>操作</th></tr></thead>
@@ -167,7 +171,8 @@ export function InventoryHighValueReviewPage({ api, setActionResult, setGlobalEr
             </tbody>
           </table>
         </div>
-      </AdminDataState>
+      </AdminDataState>}
+      <InventoryDamageReportPanel api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} initialStatus="awaiting_finance" />
     </section>
   );
 }
