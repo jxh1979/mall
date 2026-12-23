@@ -1,5 +1,5 @@
 package com.complex.platform.floorplan;
-// 文件版本：V0.02
+// 文件版本：V0.03
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -7,6 +7,9 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,6 +22,11 @@ class JdbcFloorPlanRepository implements FloorPlanRepository {
 
     private static final TypeReference<List<FloorPlanPoint>> FLOOR_PLAN_POINTS_TYPE = new TypeReference<>() {
     };
+    // 「画在图 fp 上的铺位」唯一口径：启用的铺位、摊位区域，对应本综合体的一间商铺或摊位。
+    private static final String MAPPED_SPACE = """
+            s.floor_plan_id = fp.id AND s.status = 'active' AND s.shape_type IN ('shop', 'booth') AND s.ref_type = 'space'
+                AND EXISTS (SELECT 1 FROM spaces sp WHERE sp.id = s.ref_id AND sp.project_id = fp.project_id AND sp.space_type IN ('shop', 'booth'))
+            """;
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -102,6 +110,67 @@ class JdbcFloorPlanRepository implements FloorPlanRepository {
                     updated_at = EXCLUDED.updated_at
                 """, floorPlanParameters(record));
         return record;
+    }
+
+    @Override
+    public void lockFloorPlan(String id) {
+        jdbcTemplate.queryForList("SELECT id FROM mall_floor_plans WHERE id = :id FOR UPDATE", Map.of("id", id), String.class);
+    }
+
+    @Override
+    public List<FloorPlanSpaceOption> findSpaceOptions(String floorPlanId) {
+        return jdbcTemplate.query("""
+                SELECT o.id, o.space_name, o.floor_no,
+                       EXISTS (SELECT 1 FROM floor_plan_shapes s WHERE s.ref_id = o.id AND %s) AS on_plan
+                  FROM mall_floor_plans fp
+                  JOIN spaces o ON o.project_id = fp.project_id AND o.space_type IN ('shop', 'booth')
+                 WHERE fp.id = :id
+                 ORDER BY COALESCE(o.floor_no = fp.floor_no, false) DESC, o.floor_no, o.space_name, o.id
+                """.formatted(MAPPED_SPACE), Map.of("id", floorPlanId), (rs, n) -> new FloorPlanSpaceOption(
+                rs.getString("id"), rs.getString("space_name"), rs.getString("floor_no"), rs.getBoolean("on_plan")));
+    }
+
+    @Override
+    public List<SpaceFloorPlanBoardRecord> findSpaceBoards(Collection<String> projectIds) {
+        if (projectIds != null && projectIds.isEmpty()) {
+            return List.of();
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        if (projectIds != null) {
+            params.addValue("project_ids", projectIds);
+        }
+        // 刚新建、还没画上铺位的图不参与挑选；同一间铺位画在几张选中的图上时只留最近新建那张。
+        return jdbcTemplate.query("""
+                WITH plans AS (
+                    SELECT DISTINCT ON (fp.project_id, COALESCE(fp.building_code, ''), fp.floor_no) fp.*
+                      FROM mall_floor_plans fp
+                     WHERE fp.status = 'active' %1$s
+                       AND EXISTS (SELECT 1 FROM floor_plan_shapes s WHERE %2$s)
+                     ORDER BY fp.project_id, COALESCE(fp.building_code, ''), fp.floor_no, fp.created_at DESC, fp.id DESC
+                ), shapes AS (
+                    SELECT DISTINCT ON (s.ref_id) s.*
+                      FROM plans fp JOIN floor_plan_shapes s ON %2$s
+                     ORDER BY s.ref_id, fp.created_at DESC, fp.id DESC, s.created_at DESC, s.id
+                )
+                SELECT fp.id, fp.project_id, fp.building_code, fp.floor_no, fp.plan_name, fp.image_url,
+                       fp.image_width, fp.image_height, s.ref_id, s.polygon_points
+                  FROM plans fp
+                  JOIN shapes s ON s.floor_plan_id = fp.id
+                 ORDER BY fp.project_id, fp.building_code NULLS FIRST, fp.floor_no, fp.id, s.z_index, s.id
+                """.formatted(projectIds == null ? "" : "AND fp.project_id IN (:project_ids)", MAPPED_SPACE), params, rs -> {
+            Map<String, SpaceFloorPlanBoardRecord> boards = new LinkedHashMap<>();
+            while (rs.next()) {
+                String id = rs.getString("id");
+                if (!boards.containsKey(id)) {
+                    boards.put(id, new SpaceFloorPlanBoardRecord(id, rs.getString("project_id"),
+                            rs.getString("building_code"), rs.getString("floor_no"), rs.getString("plan_name"), rs.getString("image_url"),
+                            rs.getInt("image_width"), rs.getInt("image_height"), new ArrayList<>()));
+                }
+                boards.get(id).shapes().add(new SpaceFloorPlanBoardRecord.Shape(rs.getString("ref_id"),
+                        readPoints(rs.getString("polygon_points"))));
+            }
+            return List.copyOf(boards.values());
+        });
     }
 
     @Override

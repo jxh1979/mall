@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -360,7 +360,40 @@ class SingleBarServiceFeeRefundProdHttpTests {
         verify(notifier, never()).notifyAfterCommit(any(), eq("settlement_statement"), anyLong(), any(), any(), any(), any(), eq(due));
     }
 
+    /**
+     * 第 766 条 766-R1（BSM:755「在当前账期生成关联原计费月的调整」；规矩 94）：9 月月账单 50.00 元没付，本月退一张只冲小 9 月、本月综合账单没有这一行；
+     * 剩下 25.00 元付清后再退一张，9 月仍是 25.00 元，本月到出账日后单列一行应退 25.00 元写明所属 9 月。改前 9 月变成 0：断言红。
+     */
+    @Test
+    void refundDueIsItsOwnLineInTheRefundMonthBill() throws Exception {
+        List<String> tickets = sell(at(SOLD.atDay(10), 12));
+        markFinal(SOLD);
+        postMonth();
+        YearMonth now = fees.businessMonth(project, bar, Instant.now());
+        RequestPostProcessor shop = web.staff("usr_sbr_m_" + s, "staff", null, bar, "merchant.billing.view");
+
+        String cut = refundOk(tickets.get(0));
+        assertThat(billLines(shop, SOLD)).as("没付清的直接冲小原月").containsExactly("门票综合服务费|2500");
+        assertThat(billLines(shop, now)).isEmpty();
+        jdbc.update("UPDATE ar_ap_items SET paid_amount_cent = amount_cent, unpaid_amount_cent = 0, status = 'settled' WHERE id = ?",
+                "arap_sbf_bl_" + cut);
+
+        String refund = refundOk(tickets.get(1));
+        assertThat(billLines(shop, now)).as("应退没到出账日不列").isEmpty();
+        jdbc.update("UPDATE internal_payable_schedules SET visible_at = now() - interval '1 hour' WHERE ar_ap_item_id = ?", "arap_sbf_tk_" + refund);
+        assertThat(billLines(shop, SOLD)).as("原月账单不变").containsExactly("门票综合服务费|2500");
+        assertThat(billLines(shop, now)).containsExactly("门票综合服务费退票应退（所属 2013 年 9 月）|-2500");
+    }
+
     // ───────── 夹具 ─────────
+
+    /** 商户在我的账单看某月综合账单，各行「名目|金额」。 */
+    private List<String> billLines(RequestPostProcessor shop, YearMonth month) throws Exception {
+        List<String> out = new ArrayList<>();
+        data(mockMvc.perform(get("/api/v1/merchant-portal/fee-statement").param("month", month.toString()).with(shop)))
+                .path("bill").path("lines").forEach(n -> out.add(n.path("fee_name").asText() + "|" + n.path("amount_cent").asLong()));
+        return out;
+    }
 
     /** 售票员按后台网页请求体（蛇形键）下单两张、登记现金收款、确认收款，把付款成功时刻挪到 paidAt 后出票；返回两张票（按序）。 */
     private List<String> sell(Instant paidAt) throws Exception {

@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -1149,10 +1149,12 @@ describe("ContractWorkbenchPage 字段名不夹英文 id（第 267 条收尾复�
 describe("ContractWorkbenchPage ④ 铺位平面图按综合体分段（第十八批 DB 段 441）", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  function renderWithRental(rental: unknown[]) {
+  function renderWithRental(rental: unknown[], boards: unknown[] = []) {
     const props = baseProps();
-    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) =>
-      Promise.resolve(envelope(String(input).includes("/contracts/space-rental-status") ? rental : []))));
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      return Promise.resolve(envelope(url.includes("/contracts/space-rental-status") ? rental : url.includes("/floor-plans/space-boards") ? boards : []));
+    }));
     render(<ContractWorkbenchPage {...props} />);
   }
 
@@ -1168,6 +1170,20 @@ describe("ContractWorkbenchPage ④ 铺位平面图按综合体分段（第十�
       expect(prev.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       return el;
     });
+  });
+
+  // 第十八批 EW 段第 586 条 586-R3（PGM:540「在平面图着色（洽谈中、已租、即将到期等）」）：发布过平面图的在图上着色，没画进图的铺位照旧列色块。
+  // 改前全是一片色块、不取平面图：平面图断言红。
+  it("发布过平面图的铺位画在图上着色，没画进图的列在下方", async () => {
+    renderWithRental([
+      { space_id: "sp-a1", space_name: "B101", rental_status: "negotiating", project_id: "prj-a", project_name: "B广场", floor_no: "1F" },
+      { space_id: "sp-a2", space_name: "B102", rental_status: "vacant", project_id: "prj-a", project_name: "B广场", floor_no: "1F" },
+    ], [{ floor_plan_id: "fp-1", project_id: "prj-a", building_code: null, floor_no: "1F", plan_name: "一层平面图",
+      image_url: "/plans/1f.png", image_width: 1000, image_height: 500,
+      shapes: [{ space_id: "sp-a1", polygon_points: [{ x: 0.1, y: 0.2 }, { x: 0.3, y: 0.2 }, { x: 0.3, y: 0.4 }] }] }]);
+    await waitFor(() => expect(screen.queryByTestId("space-sp-a1")?.querySelector("polygon")?.getAttribute("fill")).toBe("#3b82f6"));
+    expect(screen.getByTestId("contract-floorplan").textContent).toContain("没画进平面图的铺位");
+    expect(screen.getByTestId("space-sp-a2").querySelector("polygon")).toBeNull();
   });
 
   it("只看得到一个综合体时不写综合体名称", async () => {

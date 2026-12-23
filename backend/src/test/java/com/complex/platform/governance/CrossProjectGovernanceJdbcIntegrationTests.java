@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -458,7 +458,7 @@ class CrossProjectGovernanceJdbcIntegrationTests {
 
     private String signBody(String key, String tag) {
         String entity = id("be", tag);
-        return "{\"idempotency_key\":\"sign-" + key + "-" + suffix + "\",\"merchant_id\":\"" + id("mch", tag)
+        return "{\"idempotency_key\":\"sign-" + key + "-" + suffix + "\",\"space_id\":\"" + id("sp", tag) + "\",\"merchant_id\":\"" + id("mch", tag)
                 + "\",\"contract_subject_id\":\"" + entity + "\",\"operation_subject_id\":\"" + entity
                 + "\",\"settlement_subject_id\":\"" + entity + "\",\"effective_date\":\"2099-01-01\",\"expiry_date\":\"2099-12-31\"}";
     }

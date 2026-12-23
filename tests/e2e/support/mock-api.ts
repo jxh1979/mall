@@ -1,4 +1,4 @@
-// 文件版本：V0.32
+// 文件版本：V0.33
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -222,7 +222,12 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/platform/spaces": [{ id: "area-1", spaceName: "Gate A", projectId: "venue-1", spaceType: "gate", floorNo: "1F", areaSquareMeter: 20, venueId: "venue-1", areaId: "area-1", name: "Gate A", code: "GATE-A", areaType: "operation", pointType: "gate", status: "active" }],
     "/api/v1/platform/space-types": [{ id: "sptype_building", typeCode: "building", typeName: "楼栋", sortOrder: 10, status: "active" }, { id: "sptype_shop", typeCode: "shop", typeName: "商铺/铺位", sortOrder: 40, status: "active" }],
     "/api/v1/partner/subordinates": [{ id: "epu-1", username: "vendor-staff-1", partnerOrgId: "epo-1", accountType: "outsourced_vendor", status: "active" }],
-    "/api/v1/contracts/space-rental-status": [{ spaceId: "shop-1", spaceName: "L1-001", rentalStatus: "let", color: null, daysToExpiry: 200 }, { spaceId: "shop-2", spaceName: "L1-002", rentalStatus: "expiring", color: "#f59e0b", daysToExpiry: 15 }, { spaceId: "shop-3", spaceName: "L1-003", rentalStatus: "available", color: null, daysToExpiry: null }],
+    "/api/v1/contracts/space-rental-status": [{ spaceId: "shop-1", spaceName: "L1-001", rentalStatus: "let", color: null, daysToExpiry: 200, projectId: "venue-1", projectName: "Main Venue", floorNo: "1F" }, { spaceId: "shop-2", spaceName: "L1-002", rentalStatus: "expiring", color: "#f59e0b", daysToExpiry: 15, projectId: "venue-1", projectName: "Main Venue", floorNo: "1F" }, { spaceId: "shop-3", spaceName: "L1-003", rentalStatus: "vacant", color: null, daysToExpiry: null, projectId: "venue-1", projectName: "Main Venue", floorNo: "1F" }],
+    // 第 586 条 586-R3：铺位平面图，shop-1、shop-2 画在图上，shop-3 没画。
+    "/api/v1/floor-plans/space-boards": [{ floorPlanId: "fp-1", projectId: "venue-1", buildingCode: null, floorNo: "1F", planName: "一层平面图", imageUrl: "/plans/1f.png", imageWidth: 1200, imageHeight: 600, shapes: [
+      { spaceId: "shop-1", polygonPoints: [{ x: 0.05, y: 0.1 }, { x: 0.35, y: 0.1 }, { x: 0.35, y: 0.6 }, { x: 0.05, y: 0.6 }] },
+      { spaceId: "shop-2", polygonPoints: [{ x: 0.37, y: 0.1 }, { x: 0.47, y: 0.1 }, { x: 0.47, y: 0.6 }, { x: 0.37, y: 0.6 }] },
+    ] }],
     "/api/v1/access/users": state.users,
     "/api/v1/access/roles": [{ id: "role-1", roleCode: "BAR_MANAGER", roleName: "酒吧经理" }, { id: "role-2", roleCode: "FINANCE", roleName: "财务" }],
     "/api/v1/access/permissions": [{ code: "analytics.dashboard.view", domain: "analytics", permissionName: "查看总控驾驶舱" }, { code: "finance.ar_ap.view", domain: "finance", permissionName: "查看应收应付" }, { code: "bar.table_session.view", domain: "bar", permissionName: "查看卡座会话" }, { code: "bar.table.view", domain: "bar", permissionName: "查看卡座" }, { code: "bar.reservation.view", domain: "bar", permissionName: "查看订台" }, { code: "bar.order.view", domain: "bar", permissionName: "查看酒吧订单" }, { code: "access.permission_template.view", domain: "access", permissionName: "查看权限模板" }, { code: "access.permission_template.manage", domain: "access", permissionName: "维护权限模板" }, { code: "access.permission_template.apply", domain: "access", permissionName: "应用权限模板" }],

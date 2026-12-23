@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.87",
+    "version": "V1.88",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -9230,6 +9230,36 @@
         }
       }
     },
+    "/api/v1/floor-plans/space-boards": {
+      "get": {
+        "tags": [
+          "floor-plan"
+        ],
+        "operationId": "listSpaceFloorPlanBoards",
+        "summary": "查询铺位看板着色用的平面图",
+        "description": "第十八批 EW 段第 586 条 586-R2（PGM:540「在平面图着色」；PGM:472）：合同工作台在平面图上按铺位租赁状态着色用。同一综合体、楼栋、楼层取最近新建、启用且已画上铺位的一张；刚新建还没画铺位的不顶替旧图。只给对应到本综合体商铺、摊位的启用区域；同一间铺位画在几张选中的图上时，只留最近新建的那张。返回数组，每项 floor_plan_id、project_id、building_code（可空）、floor_no、plan_name、image_url、image_width、image_height、shapes；shapes 每项 space_id、polygon_points（x、y 为 0 到 1 的坐标），按叠放先后排。状态、颜色与到期天数不在这里，按 space_id 对 listSpaceRentalStatus。范围同铺位看板：平台管理员不限，其余账号只出 contract.draft.manage 可触及综合体的平面图。随治理模块开关，不随地产运营模块关闭。",
+        "x-permission": "contract.draft.manage",
+        "x-data-scope": "project-space",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "floor_plan.space_board_viewed",
+        "x-audit-event-failure": "not_applicable",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
     "/api/v1/floor-plans/{id}/imports": {
       "get": {
         "tags": [
@@ -9334,7 +9364,7 @@
         ],
         "operationId": "getFloorPlanImportDetails",
         "summary": "查询导入候选和错误",
-        "description": "返回导入任务解析出的候选区域和错误明细，供人工复核。第十八批 E 段（第 19 条）：项目岗位按本入口权限码可触及的项目判（可跨项目角色勾中的项目也算）；商户账号照旧只到本商户。第十八批 CQ 段第 372 条第 6 段 372-S6-R3（第十八批裁决 77）：外部审计账号划定了数据时段的，导入任务建立时刻 created_at 不在时段内时 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在平面图项目与商户判定、任务归属核对之后判；候选与错误明细随该任务列出。",
+        "description": "返回导入任务解析出的候选区域和错误明细，供人工复核。第十八批 E 段（第 19 条）：项目岗位按本入口权限码可触及的项目判（可跨项目角色勾中的项目也算）；商户账号照旧只到本商户。第十八批 CQ 段第 372 条第 6 段 372-S6-R3（第十八批裁决 77）：外部审计账号划定了数据时段的，导入任务建立时刻 created_at 不在时段内时 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在平面图项目与商户判定、任务归属核对之后判；候选与错误明细随该任务列出。第十八批 EW 段第 586 条 586-R1：另返回 space_options，列本平面图所在综合体的全部商铺与摊位，每项 id、space_name、floor_no（可空）、on_plan；同楼层的排在前面，不设行数上限；on_plan 为 true 表示这间已画在本图上，不能再对应。",
         "x-failure-codes": [
           "OUT_OF_AUDIT_DATA_WINDOW"
         ],
@@ -9392,7 +9422,13 @@
         ],
         "operationId": "publishFloorPlanImport",
         "summary": "发布平面图导入候选",
-        "description": "将人工选择的候选写入正式区域，必须携带幂等键并记录审计留痕。第十八批 E 段（第 19 条）：项目岗位按本入口权限码可触及的项目判（可跨项目角色勾中的项目也算）；商户账号照旧只到本商户。",
+        "description": "将人工选择的候选写入正式区域，必须携带幂等键并记录审计留痕。第十八批 E 段（第 19 条）：项目岗位按本入口权限码可触及的项目判（可跨项目角色勾中的项目也算）；商户账号照旧只到本商户。第十八批 EW 段第 586 条 586-R1（PGM:472「由人工复核候选与错误后发布到正式平面图」「不可静默覆盖既有布局证据」）：可带 candidate_reviews 写明人工复核后的类型与对应铺位，没给的候选照来源文件里的类型与对应对象算。复核后类型为 shop、booth 的，必须对应本平面图所在综合体的一间商铺或摊位，没有对应 400 FLOOR_PLAN_SPACE_REQUIRED，选了别的综合体或不是商铺、摊位的 400 FLOOR_PLAN_SPACE_NOT_ALLOWED，同一批两块区域对应同一间 400 FLOOR_PLAN_SPACE_DUPLICATED，这间已画在本图上 409 FLOOR_PLAN_SPACE_ALREADY_ON_PLAN；其他类型不要求对应铺位。任何一条不过整批不写。候选与正式区域都按复核后的类型与铺位记。同一张平面图的发布逐个进行。",
+        "x-failure-codes": [
+          "FLOOR_PLAN_SPACE_REQUIRED",
+          "FLOOR_PLAN_SPACE_NOT_ALLOWED",
+          "FLOOR_PLAN_SPACE_DUPLICATED",
+          "FLOOR_PLAN_SPACE_ALREADY_ON_PLAN"
+        ],
         "x-permission": "floor_plan.import.manage",
         "x-data-scope": "project-space",
         "x-terminal-allowed": [
@@ -46330,6 +46366,51 @@
         }
       }
     },
+    "/api/v1/leasing/intents/{intent_id}/sign-spaces": {
+      "get": {
+        "tags": [
+          "leasing"
+        ],
+        "operationId": "listLeasingIntentSignSpaces",
+        "summary": "查询意向签约可选的铺位",
+        "x-permission": "leasing.convert",
+        "x-data-scope": "platform",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "not_applicable",
+        "x-auth-context": "staff-token",
+        "description": "第十八批 EW 段第 773 条 773-R2：意向没有铺位时，签约（signLeasingIntent）补选铺位用的清单。返回数组，列意向所在综合体的全部商铺与摊位，不按租赁状态过滤，不设行数上限，每行结构同 listSpaceRentalStatus（含 floor_no）；意向没有所属综合体的列全部综合体。有签约权限就能取，不另要空间查看权限；意向须在 leasing.convert 可触及的项目内，否则 403 CROSS_PROJECT_FORBIDDEN，平台管理员不受此限。",
+        "parameters": [
+          {
+            "name": "intent_id",
+            "in": "path",
+            "required": true,
+            "description": "意向 id。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/leasing/intents/{intent_id}/sign": {
       "post": {
         "tags": [
@@ -46346,7 +46427,11 @@
         "x-audit-event-success": "leasing.intent.signed",
         "x-audit-event-failure": "leasing.intent.sign_failed",
         "x-auth-context": "staff-token",
-        "description": "仅 pending_signing 意向可签。四类主体默认同公司，operation/settlement 缺省指向 contract。签约只起草合同草稿并把合同绑到来源意向（leasing_intents.contract_id），线索状态不在此变更；合同生效（activateContract）后线索才转为已签约（PGM「招商运营细则」：合同审批全部通过、生效后转为已签约）。第十八批 G 段（第 82 条）：意向须在 leasing.convert 可触及的项目内，否则 403 CROSS_PROJECT_FORBIDDEN；平台管理员不受此限。第十八批 BG 段第 261 条 261-B20-R1：意向已签约（已绑定合同）时再签，不论是否同一请求编号，都返回首次起草的合同并提示已完成，不再建商户与主体绑定、不重复留痕。第十八批 BW 段第 385 条 385-R1（PGM:500「签约后自动转为正式商户档案」）：merchant_id 选填——不传即签约后自动转为正式商户档案（带入线索联系人与联系方式、意向业态、面积、位置），并建四类主体绑定，经营与结算主体缺省指向合同主体（默认同一公司）；传既有商户 id 则合同挂到该商户，不另建商户档案与主体绑定。第十八批 DQ 段第 716 条 716-R3a、716-R3c（规矩 63；PGM:495；PGM:500）：不传 merchant_id 时可带 cooperation_form（六类合作方式之一，不填＝未定），写进自动建的商户档案（不在闭集内 400 MERCHANT_COOPERATION_FORM_INVALID）；传了既有商户时忽略。自动建档时合作方式不是自营（含未定）的，运营主体（operation_subject_id，缺省＝合同主体）不能是平台自己的公司（城市项目公司、娱乐平台公司、游乐公司、传媒公司、中央餐饮公司），400 MERCHANT_OPERATION_ENTITY_NOT_ALLOWED（「非自营商户的运营主体不能选平台自己的公司；公司自己经营的请把合作方式登记为自营」），整笔不落库（商户档案、主体绑定、合同草稿都不建）；合作方式为自营的可以，新商户登记为自营、四类主体绑定的运营主体即该公司。第十八批 FE 段第 808 条。意向空间须属意向所在项目，否则返回 400 CONTRACT_SPACE_PROJECT_MISMATCH，整笔不落库。第十八批 EV 段第 775 条 775-R3（ENUM:238）：合同、运营、结算主体都须在用，暂停、终止、黑名单、待准入的 409 BUSINESS_ENTITY_NOT_ACTIVE（写公司名称与当前状态），整笔不落库。第十八批 EV 段第 770 条 770-R1：自动建的主体绑定按合同生效日生效，生效日在以后的到日由系统自动启用并写入商户档案。",
+        "description": "仅 pending_signing 意向可签。四类主体默认同公司，operation/settlement 缺省指向 contract。签约只起草合同草稿并把合同绑到来源意向（leasing_intents.contract_id），线索状态不在此变更；合同生效（activateContract）后线索才转为已签约（PGM「招商运营细则」：合同审批全部通过、生效后转为已签约）。第十八批 G 段（第 82 条）：意向须在 leasing.convert 可触及的项目内，否则 403 CROSS_PROJECT_FORBIDDEN；平台管理员不受此限。第十八批 BG 段第 261 条 261-B20-R1：意向已签约（已绑定合同）时再签，不论是否同一请求编号，都返回首次起草的合同并提示已完成，不再建商户与主体绑定、不重复留痕。第十八批 BW 段第 385 条 385-R1（PGM:500「签约后自动转为正式商户档案」）：merchant_id 选填——不传即签约后自动转为正式商户档案（带入线索联系人与联系方式、意向业态、面积、位置），并建四类主体绑定，经营与结算主体缺省指向合同主体（默认同一公司）；传既有商户 id 则合同挂到该商户，不另建商户档案与主体绑定。第十八批 DQ 段第 716 条 716-R3a、716-R3c（规矩 63；PGM:495；PGM:500）：不传 merchant_id 时可带 cooperation_form（六类合作方式之一，不填＝未定），写进自动建的商户档案（不在闭集内 400 MERCHANT_COOPERATION_FORM_INVALID）；传了既有商户时忽略。自动建档时合作方式不是自营（含未定）的，运营主体（operation_subject_id，缺省＝合同主体）不能是平台自己的公司（城市项目公司、娱乐平台公司、游乐公司、传媒公司、中央餐饮公司），400 MERCHANT_OPERATION_ENTITY_NOT_ALLOWED（「非自营商户的运营主体不能选平台自己的公司；公司自己经营的请把合作方式登记为自营」），整笔不落库（商户档案、主体绑定、合同草稿都不建）；合作方式为自营的可以，新商户登记为自营、四类主体绑定的运营主体即该公司。第十八批 FE 段第 808 条。意向空间须属意向所在项目，否则返回 400 CONTRACT_SPACE_PROJECT_MISMATCH，整笔不落库。第十八批 EV 段第 775 条 775-R3（ENUM:238）：合同、运营、结算主体都须在用，暂停、终止、黑名单、待准入的 409 BUSINESS_ENTITY_NOT_ACTIVE（写公司名称与当前状态），整笔不落库。第十八批 EV 段第 770 条 770-R1：自动建的主体绑定按合同生效日生效，生效日在以后的到日由系统自动启用并写入商户档案。第十八批 EW 段第 773 条 773-R1（ENUM:259「看板对已签合同但尚未交付的铺位另加「已签待交」标注并关联合同与交付依据」；PGM:540）：合同必须带铺位。意向已有意向铺位的照用，请求里的 space_id 不理会；意向没有铺位的须带 space_id，没带 400 LEASING_SIGN_SPACE_REQUIRED，不在 listLeasingIntentSignSpaces 清单里的 400 LEASING_SIGN_SPACE_NOT_ALLOWED，都在自动建商户、起草合同之前拒。补选的铺位写进合同与自动建的商户档案，不回写意向；意向没有所属综合体的，合同与商户归所选铺位的综合体。",
+        "x-failure-codes": [
+          "LEASING_SIGN_SPACE_REQUIRED",
+          "LEASING_SIGN_SPACE_NOT_ALLOWED"
+        ],
         "parameters": [
           {
             "name": "intent_id",
@@ -47683,7 +47768,7 @@
         ],
         "operationId": "listSpaceRentalStatus",
         "summary": "铺位平面图与租赁状态看板数据源(六态＋已签待交)",
-        "description": "六态推导（PGM「合同运营细则（已确认）」：铺位租赁状态随意向与合同自动联动，退租结算完成即转空置，不可租人工标注）：不可租(人工 unavailable) > 已退租(该铺最近一份合同存在落账前的退租结算单——待结算/有争议/有争议，诉讼/仲裁，结算单开立起、不论合同是否仍 effective、含 move_out/expiry/early_termination 三种触发；或租期已结束而无已落账结算单) > 已租/即将到期(生效合同在租期内且无开立中结算单，按着色分类再判即将到期) > 洽谈中(第十八批 DV 段 582-R1：线索未签约、未流失、未搁置，且该铺位的招商意向尚未起草合同，或所起草合同仍在草拟或审批中（含驳回退回草拟）。起草了合同的以合同绑的铺位为准，意向上的铺位不回写（第十八批 FE 段第 809 条）。审批全部通过后该意向不再计入洽谈中，待生效合同另标「已签待交」) > 空置(结算单已落账——押金抵扣中/欠费追缴中/已结清，铺位于终审落账时转空置——或从未绑约)。与出租率 occupancyAreas / 空置铺位明细 listVacantSpaces 共用同一推导。第十八批 G 段 82b-R3：平台管理员照旧；其余账号只出 contract.draft.manage 可触及项目的铺位，带 project_id 时取它与可触及项目的交集（不在范围内返回空表）。第十八批 BW 段第 386 条 386-R1（BSM:1354「分类、颜色和提前天数按综合体后台可配」）：已租铺位的即将到期按铺位所在综合体自己的在用着色分类判定（命中提前天数最紧一档，着该档颜色），该综合体未配置时按平台默认，两者不叠加。第十八批 CE 段第 403 条 403-R1（ENUM:259「看板对已签合同但尚未交付的铺位另加「已签待交」标注并关联合同与交付依据，不新增第七种铺位租赁状态，不混作空置或已交付」）：每行另带 5 个蛇形键——project_id（铺位所属综合体项目 id）、space_type（空间类型）、area_sqm（铺位面积，平方米）、signed_pending_contract_id、signed_pending_effective_date；已签待交＝绑定该铺位的待生效合同（pending_effective），或已生效但未到生效日的合同，多份时取生效日最早的一份，两键分别为该合同 id 与其生效日（yyyy-MM-dd，作交付依据，BSM:1347「交付日（即起租日）」）；只作标注、不改六态，没有时两键为 null。第十八批 DB 段 438-R1：只出商铺与摊位（space_type 为 shop、booth）；楼栋、楼层、区域、公共区域、车位等其他空间不列。第十八批 DB 段第 441 条（J441-04、J441-05，第十八批裁决 103 推出项）：每行另带蛇形键 project_name（铺位所属综合体名称，取 projects.name）；各行先按综合体名称、再按楼层（spaces.floor_no 文字序）、铺位名称排（同名综合体按项目 id 分开，最后按铺位 id 定序）；平台管理员的取数与其余账号按可触及项目的取数走同一条 SQL、同一排法。",
+        "description": "六态推导（PGM「合同运营细则（已确认）」：铺位租赁状态随意向与合同自动联动，退租结算完成即转空置，不可租人工标注）：不可租(人工 unavailable) > 已退租(该铺最近一份合同存在落账前的退租结算单——待结算/有争议/有争议，诉讼/仲裁，结算单开立起、不论合同是否仍 effective、含 move_out/expiry/early_termination 三种触发；或租期已结束而无已落账结算单) > 已租/即将到期(生效合同在租期内且无开立中结算单，按着色分类再判即将到期) > 洽谈中(第十八批 DV 段 582-R1：线索未签约、未流失、未搁置，且该铺位的招商意向尚未起草合同，或所起草合同仍在草拟或审批中（含驳回退回草拟）。起草了合同的以合同绑的铺位为准，意向上的铺位不回写（第十八批 FE 段第 809 条）。审批全部通过后该意向不再计入洽谈中，待生效合同另标「已签待交」) > 空置(结算单已落账——押金抵扣中/欠费追缴中/已结清，铺位于终审落账时转空置——或从未绑约)。与出租率 occupancyAreas / 空置铺位明细 listVacantSpaces 共用同一推导。第十八批 G 段 82b-R3：平台管理员照旧；其余账号只出 contract.draft.manage 可触及项目的铺位，带 project_id 时取它与可触及项目的交集（不在范围内返回空表）。第十八批 BW 段第 386 条 386-R1（BSM:1354「分类、颜色和提前天数按综合体后台可配」）：已租铺位的即将到期按铺位所在综合体自己的在用着色分类判定（命中提前天数最紧一档，着该档颜色），该综合体未配置时按平台默认，两者不叠加。第十八批 CE 段第 403 条 403-R1（ENUM:259「看板对已签合同但尚未交付的铺位另加「已签待交」标注并关联合同与交付依据，不新增第七种铺位租赁状态，不混作空置或已交付」）：每行另带 5 个蛇形键——project_id（铺位所属综合体项目 id）、space_type（空间类型）、area_sqm（铺位面积，平方米）、signed_pending_contract_id、signed_pending_effective_date；已签待交＝绑定该铺位的待生效合同（pending_effective），或已生效但未到生效日的合同，多份时取生效日最早的一份，两键分别为该合同 id 与其生效日（yyyy-MM-dd，作交付依据，BSM:1347「交付日（即起租日）」）；只作标注、不改六态，没有时两键为 null。第十八批 DB 段 438-R1：只出商铺与摊位（space_type 为 shop、booth）；楼栋、楼层、区域、公共区域、车位等其他空间不列。第十八批 DB 段第 441 条（J441-04、J441-05，第十八批裁决 103 推出项）：每行另带蛇形键 project_name（铺位所属综合体名称，取 projects.name）；各行先按综合体名称、再按楼层（spaces.floor_no 文字序）、铺位名称排（同名综合体按项目 id 分开，最后按铺位 id 定序）；平台管理员的取数与其余账号按可触及项目的取数走同一条 SQL、同一排法。第十八批 EW 段第 586 条 586-R2：每行另带 floor_no（铺位自己登记的楼层，可空），平面图没画到的铺位按它归楼层。着色平面图由 listSpaceFloorPlanBoards 给，状态、颜色与到期天数以本接口为准，按铺位编号对应。",
         "x-permission": "contract.draft.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -55991,7 +56076,7 @@
         ],
         "operationId": "getMerchantPortalFeeStatement",
         "summary": "商户专区·费用总表与当期综合账单(本商户)",
-        "description": "18E 第 21 条(BSM「商户专区须设一张费用总表，列明平台向本商户收取的全部费用名目、计费基数、承担方与本期金额……系统须向商户出具一张综合账单，把当期各名目的费用汇总列示，使其一次看清全部应付」)。只读、不新建收费。fee_items 列 ENUM 账单类型十二项加门票综合服务费、停车抵免成本共十四个名目(fee_name、billing_basis 抄 HTML 原句、bearer＝本商户名称、本期金额 amount_cent;会员系统服务费、违规罚款没有出账路径,amount_cent 为 null,其余名目当期无出账为 0);bill.lines 把当期各名目汇总(金额/已付/未付,另列名目目录外的本商户应收,名目用台账来源中文名),bill.total_amount_cent/paid_amount_cent/unpaid_amount_cent 为合计,金额一律用分。本期＝计费自然月 month(YYYY-MM,缺省取北京时间当月)——按内部应付计划计费月、物业费计费单期、台账账期、到期日所在月依次取,一律取冲正链最早那张原行的(冲正行、重述行沿 origin_item_id 追到原行),冲正与重述随原行同月计入净额。取数＝应收应付台账中往来对方为本商户的应收(积分发行费按 merchant_id),以及门票综合服务费计费月付清后退票所挂的应退(按所属计费月从该名目扣除,金额、已付、未付都按净额,未付可为负)，以及营业额抽成冲正应付(source_type=turnover_rent_reversal，按其账期即退款当期从营业额抽成租金名目净额扣除),contract_rent 按所属合同收租方式归固定租金/每平米租金/营业额抽成租金。有付款时点固化的普通内部结算往来(通票分账追收、单店门票综合服务费及其应退、补偿履约追收、停车抵免成本)到出账日、在商户专区可查看后才列入，与门票分账列表、异议截止日同一时刻(BSM L1597/L1673)。无商户归属 403 MERCHANT_SCOPE_REQUIRED;month 非法 400 VALIDATION_FAILED。商户账号读到即记该月所列台账行已读(首页未读账单提醒，第 92 条)。第十八批 DH 段第 395 条 E1-R14（追-116）：冲正链根行在追溯台账登记的往来（追溯追收、冲回及其冲正、重述行）不进名目目录，按根行款项中文名加所属原月单成一行（如「通票分账（支付通路费追溯追收）（所属 2026 年 5 月）」），bill.lines 与 fee_items 各列一行（fee_items 该行 billing_basis 为空）；服务费作废重开后的冲正行、重述行随根行，不回原名目。 第十八批 DH 段第 395 条 SVC-R6（追-111、追-119）：门票综合服务费名目带注——原账单已作废重开的写「（原账单已作废，重开在 2026 年 12 月账单）」，否则月账单里合了追溯的写「（其中追溯补收 x 元）」或「（其中追溯减收 x 元）」；追溯产生的应退不按退票应退从该名目扣。第十八批 EA 段。contract_plans 返回本商户整期合同计划，entries 返回所选月份的逐笔费用明细。记账立即可见。待汇总时 issued 为 false，不计入综合账单或已读记录，不显示未定的异议截止日与付款日。汇总出账后返回出账日、异议截止日和到期日，已经挂账的合同计划不重复计入明细。第十八批 FH 段第 839 条。赠饮撤销等通票赠饮、内部价券往来，在出账日排定付款时点之前不列。",
+        "description": "18E 第 21 条(BSM「商户专区须设一张费用总表，列明平台向本商户收取的全部费用名目、计费基数、承担方与本期金额……系统须向商户出具一张综合账单，把当期各名目的费用汇总列示，使其一次看清全部应付」)。只读、不新建收费。fee_items 列 ENUM 账单类型十二项加门票综合服务费、停车抵免成本共十四个名目(fee_name、billing_basis 抄 HTML 原句、bearer＝本商户名称、本期金额 amount_cent;会员系统服务费、违规罚款没有出账路径,amount_cent 为 null,其余名目当期无出账为 0);bill.lines 把当期各名目汇总(金额/已付/未付,另列名目目录外的本商户应收,名目用台账来源中文名),bill.total_amount_cent/paid_amount_cent/unpaid_amount_cent 为合计,金额一律用分。本期＝计费自然月 month(YYYY-MM,缺省取北京时间当月)——按内部应付计划计费月、物业费计费单期、台账账期、到期日所在月依次取,一律取冲正链最早那张原行的(冲正行、重述行沿 origin_item_id 追到原行),冲正与重述随原行同月计入净额。取数＝应收应付台账中往来对方为本商户的应收(积分发行费按 merchant_id),以及门票综合服务费计费月付清后跨月退票所挂的应退(列在退票当月、单独一行，见第 766 条)，以及营业额抽成冲正应付(source_type=turnover_rent_reversal，按其账期即退款当期从营业额抽成租金名目净额扣除),contract_rent 按所属合同收租方式归固定租金/每平米租金/营业额抽成租金。有付款时点固化的普通内部结算往来(通票分账追收、单店门票综合服务费及其应退、补偿履约追收、停车抵免成本)到出账日、在商户专区可查看后才列入，与门票分账列表、异议截止日同一时刻(BSM L1597/L1673)。无商户归属 403 MERCHANT_SCOPE_REQUIRED;month 非法 400 VALIDATION_FAILED。商户账号读到即记该月所列台账行已读(首页未读账单提醒，第 92 条)。第十八批 DH 段第 395 条 E1-R14（追-116）：冲正链根行在追溯台账登记的往来（追溯追收、冲回及其冲正、重述行）不进名目目录，按根行款项中文名加所属原月单成一行（如「通票分账（支付通路费追溯追收）（所属 2026 年 5 月）」），bill.lines 与 fee_items 各列一行（fee_items 该行 billing_basis 为空）；服务费作废重开后的冲正行、重述行随根行，不回原名目。 第十八批 DH 段第 395 条 SVC-R6（追-111、追-119）：门票综合服务费名目带注——原账单已作废重开的写「（原账单已作废，重开在 2026 年 12 月账单）」，否则月账单里合了追溯的写「（其中追溯补收 x 元）」或「（其中追溯减收 x 元）」；追溯产生的应退不列。第十八批 EA 段。contract_plans 返回本商户整期合同计划，entries 返回所选月份的逐笔费用明细。记账立即可见。待汇总时 issued 为 false，不计入综合账单或已读记录，不显示未定的异议截止日与付款日。汇总出账后返回出账日、异议截止日和到期日，已经挂账的合同计划不重复计入明细。第十八批 FH 段第 839 条。赠饮撤销等通票赠饮、内部价券往来，在出账日排定付款时点之前不列。第十八批 EW 段第 766 条（BSM:755「跨月退款仍重算原计费月，在当前账期生成关联原计费月的调整」）：门票综合服务费付清后跨月退票的应退，到出账日后列在退票当月，bill.lines 与 fee_items 各单列一行「门票综合服务费退票应退（所属 Y 年 M 月）」，金额与未付为负，fee_items 该行 billing_basis 为空，原计费月的账单不变；没付清的部分照旧直接冲小原计费月账单。",
         "x-permission": "merchant.billing.view",
         "x-data-scope": "merchant",
         "x-terminal-allowed": [
@@ -115034,6 +115119,45 @@
               "maxLength": 64
             },
             "description": "需要发布的候选 ID 列表。"
+          },
+          "candidate_reviews": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "candidate_id"
+              ],
+              "properties": {
+                "candidate_id": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "候选 ID，须在 candidate_ids 里。"
+                },
+                "shape_type": {
+                  "type": "string",
+                  "enum": [
+                    "area",
+                    "shop",
+                    "entrance",
+                    "facility",
+                    "risk_zone",
+                    "route",
+                    "booth",
+                    "public_area"
+                  ],
+                  "maxLength": 32,
+                  "description": "人工复核后的类型；不填照来源文件里的类型。"
+                },
+                "space_id": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "对应的铺位编号，取自 getFloorPlanImportDetails 的 space_options；复核后类型为 shop、booth 时必须有对应铺位，来源文件已写明的可以不填；其他类型不理会。"
+                }
+              }
+            },
+            "description": "第十八批 EW 段第 586 条 586-R1：人工复核结果；没给的候选照来源文件里的类型与对应对象算。"
           }
         }
       },
@@ -119561,6 +119685,11 @@
               "service_provider",
               "other"
             ],
+            "maxLength": 64
+          },
+          "space_id": {
+            "type": "string",
+            "description": "第十八批 EW 段第 773 条 773-R1：签约补选的铺位编号，取自 listLeasingIntentSignSpaces。意向没有铺位时必填，没填 400 LEASING_SIGN_SPACE_REQUIRED，不在清单里 400 LEASING_SIGN_SPACE_NOT_ALLOWED；意向已有铺位时不理会。",
             "maxLength": 64
           }
         }

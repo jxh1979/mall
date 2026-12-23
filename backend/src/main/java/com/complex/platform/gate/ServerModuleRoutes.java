@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -201,6 +201,8 @@ final class ServerModuleRoutes {
                     Map.entry("/api/v1/inventory/saved-bottles/renewal-policy", "overview"),
                     Map.entry("/api/v1/energy", "ops"),
                     Map.entry("/api/v1/floor-plans", "ops"),
+                    // 第十八批 EW 段第 586 条 586-R2：铺位看板的平面图只有合同工作台调。
+                    Map.entry("/api/v1/floor-plans/space-boards", "governance"),
                     Map.entry("/api/v1/ops", "ops"),
                     Map.entry("/api/v1/parking", "ops"),
                     Map.entry("/api/v1/services", "ops"),

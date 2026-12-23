@@ -1863,6 +1863,7 @@
     "floor_plan.shape.save": "保存平面图图形",
     "floor_plan.shape.save_failed": "保存平面图图形失败",
     "floor_plan.shape_viewed": "查询平面图正式区域",
+    "floor_plan.space_board_viewed": "铺位平面图查看",
     "floor_plan.viewed": "查询商场平面图",
     "governance.approval_deadline.change_failed": "配置一种审批类型的审批时限失败",
     "governance.approval_deadline.changed": "配置一种审批类型的审批时限",

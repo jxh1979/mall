@@ -1,5 +1,5 @@
 package com.complex.platform.floorplan;
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
@@ -15,6 +15,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -34,6 +36,7 @@ public class FloorPlanService {
     private static final Set<String> STATUSES = Set.of("active", "inactive", "archived");
     // M016-002（M015-013 同批）：与 V423 CHECK 同闭集——治理地图候选区域「铺位、摊位、公共区」= shop / booth / public_area。
     private static final Set<String> SHAPE_TYPES = Set.of("area", "shop", "entrance", "facility", "risk_zone", "route", "booth", "public_area");
+    private static final Set<String> SPACE_SHAPE_TYPES = Set.of("shop", "booth");
     private static final Set<String> REF_TYPES = Set.of("space", "merchant", "project", "amusement_project", "device", "custom");
     private static final Set<String> IMPORT_SOURCE_FORMATS = Set.of("svg", "standard_json");
     private static final Set<String> IMPORT_TASK_STATUSES = Set.of("parsed", "failed", "published", "cancelled");
@@ -89,6 +92,19 @@ public class FloorPlanService {
                 Map.of("count", records.size())
         );
         return new PageResponse<>(records, 1, Math.max(records.size(), 1), records.size());
+    }
+
+    /**
+     * 第 586 条 586-R2（PGM:540「在平面图着色」）：铺位看板的平面图，可触及范围同看板数据（ContractService.spaceRentalStatus）：
+     * 平台管理员不限，其余只出 contract.draft.manage 可触及的综合体。
+     */
+    public List<SpaceFloorPlanBoardRecord> listSpaceBoards() {
+        var actor = authorizationService.currentActor();
+        List<SpaceFloorPlanBoardRecord> boards = repository.findSpaceBoards(authorizationService.isPlatformAdmin(actor) ? null
+                : authorizationService.projectReach(actor, "contract.draft.manage").organizationIds());
+        auditEventService.recordSuccess("floor_plan.space_board_viewed", "contract.draft.manage", "floor_plan", "all", requestId(), null,
+                Map.of("count", boards.size()));
+        return boards;
     }
 
     public PageResponse<FloorPlanShapeRecord> listShapes(String floorPlanId) {
@@ -170,7 +186,7 @@ public class FloorPlanService {
                 null,
                 Map.of("candidate_count", candidates.size(), "error_count", errors.size())
         );
-        return new FloorPlanImportDetailsResponse(task, candidates, errors);
+        return new FloorPlanImportDetailsResponse(task, candidates, errors, repository.findSpaceOptions(planId));
     }
 
     public FloorPlanImportTaskRecord createImportTask(String floorPlanId, FloorPlanImportCreateRequest request) {
@@ -365,6 +381,7 @@ public class FloorPlanService {
             String importTaskId,
             FloorPlanImportPublishRequest request
     ) {
+        repository.lockFloorPlan(floorPlanId);
         FloorPlanImportTaskRecord task = ensureImportTaskBelongsToFloorPlan(floorPlanId, importTaskId, "floor_plan.import.manage");
         // M015-016：人工复核可分批发布——已发布任务的剩余待处理候选仍可继续发布（PGM-023）；failed/cancelled 仍拒。
         if (!"parsed".equals(task.status()) && !"published".equals(task.status())) {
@@ -380,6 +397,11 @@ public class FloorPlanService {
             throw ApiException.badRequest("VALIDATION_FAILED", "候选项列表不能为空");
         }
 
+        Map<String, FloorPlanImportPublishRequest.CandidateReview> reviews = new HashMap<>();
+        request.candidateReviews().forEach(review -> reviews.put(review.candidateId(), review));
+        Map<String, FloorPlanSpaceOption> spaces = new HashMap<>();
+        repository.findSpaceOptions(floorPlanId).forEach(space -> spaces.put(space.id(), space));
+        Set<String> mapped = new HashSet<>();
         List<FloorPlanImportCandidateRecord> candidates = new ArrayList<>();
         for (String candidateId : candidateIds) {
             FloorPlanImportCandidateRecord candidate = repository.findImportCandidateById(candidateId)
@@ -390,7 +412,7 @@ public class FloorPlanService {
             if (!"pending".equals(candidate.status())) {
                 throw ApiException.badRequest("VALIDATION_FAILED", "只有待处理的候选项才能发布");
             }
-            candidates.add(candidate);
+            candidates.add(applyReview(candidate, reviews.get(candidate.id()), spaces, mapped));
         }
 
         Instant now = Instant.now();
@@ -448,6 +470,38 @@ public class FloorPlanService {
                 Map.of("published_count", candidates.size())
         );
         return published;
+    }
+
+    /**
+     * 第 586 条 586-R1（PGM:472「由人工复核候选与错误后发布到正式平面图」「不可静默覆盖既有布局证据」）：按人工复核的类型与铺位定稿一块区域。
+     * 铺位、摊位必须对应本综合体的一间铺位（来源文件已写明的沿用），一间只能对应一块；其他类型的对应对象照来源文件。mapped＝本批已对应的铺位。
+     */
+    private FloorPlanImportCandidateRecord applyReview(FloorPlanImportCandidateRecord candidate, FloorPlanImportPublishRequest.CandidateReview review,
+            Map<String, FloorPlanSpaceOption> spaces, Set<String> mapped) {
+        String shapeType = review == null || review.shapeType() == null ? candidate.shapeType()
+                : normalizeAllowed(review.shapeType(), "shape_type", SHAPE_TYPES);
+        String refType = candidate.refType();
+        String refId = candidate.refId();
+        if (SPACE_SHAPE_TYPES.contains(shapeType)) {
+            String chosen = review == null ? null : trimToNull(review.spaceId());
+            refId = chosen != null ? chosen : "space".equals(refType) ? trimToNull(refId) : null;
+            refType = "space";
+            if (refId == null) {
+                throw ApiException.badRequest("FLOOR_PLAN_SPACE_REQUIRED", "请为铺位、摊位选定对应的铺位");
+            }
+            FloorPlanSpaceOption space = spaces.get(refId);
+            if (space == null) {
+                throw ApiException.badRequest("FLOOR_PLAN_SPACE_NOT_ALLOWED", "对应的铺位只能选本平面图所在综合体的商铺或摊位");
+            }
+            if (!mapped.add(refId)) {
+                throw ApiException.badRequest("FLOOR_PLAN_SPACE_DUPLICATED", "两块区域不能对应同一间铺位");
+            }
+            if (space.onPlan()) {
+                throw ApiException.conflict("FLOOR_PLAN_SPACE_ALREADY_ON_PLAN", "这间铺位已经在图上，不能重复对应");
+            }
+        }
+        return new FloorPlanImportCandidateRecord(candidate.id(), candidate.importTaskId(), candidate.candidateNo(), shapeType, refType, refId,
+                candidate.label(), candidate.polygonPoints(), candidate.zIndex(), candidate.status(), candidate.createdAt(), candidate.updatedAt());
     }
 
     private FloorPlanRecord executeWrite(

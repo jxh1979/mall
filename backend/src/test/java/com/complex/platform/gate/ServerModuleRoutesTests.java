@@ -1,4 +1,4 @@
-// 文件版本：V0.15
+// 文件版本：V0.16
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,6 +58,13 @@ class ServerModuleRoutesTests {
         assertThat(web("POST", "/api/v1/loyalty/stored-value/cus_1/unfreeze")).isEqualTo("governance");
         assertThat(web("POST", "/api/v1/loyalty/stored-value/freeze-requests/svfr_1/withdraw")).isEqualTo("governance"); // 第十八批 EC 段第 638 条
         assertThat(web("GET", "/api/v1/loyalty/stored-value/merchant-refund-rules/m1")).isEqualTo("governance");
+    }
+
+    /** 第十八批 EW 段第 586 条 586-R2（PGM:737、PGM:744；100-R1 页面独用接口定模块）：铺位看板的平面图只有合同工作台（治理组）调，不随地产运营模块关闭。 */
+    @Test
+    void spaceBoardsBelongToGovernance() {
+        assertThat(web("GET", "/api/v1/floor-plans/space-boards")).isEqualTo("governance");
+        assertThat(web("GET", "/api/v1/floor-plans/fp_1/shapes")).isEqualTo("ops");
     }
 
     /** 第十八批 BC 段 369-R1（PGM:737、PGM:744；100-R1 页面独用接口定模块）：统一风控预警队列归风控（异常预警页），未处理条数归总控驾驶舱。 */

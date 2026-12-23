@@ -6,7 +6,7 @@
   "verification_command": "npm run verify:security-baseline",
   "baseline_path": "security-scans/formal-security-baseline-v1.md",
   "findings_register_path": "security-scans/findings-register-v1.md",
-  "openapi_operation_count": 1540,
+  "openapi_operation_count": 1542,
   "security_baseline_version": "V1.11",
   "plaintext_secret_present": false,
   "notes": "18EA 在隔离工作树通过 verify:security-baseline，覆盖 1486 个已登记操作的静态基线。未接入生产环境。",

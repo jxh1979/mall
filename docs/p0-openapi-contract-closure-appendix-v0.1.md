@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.87
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.88
 
 ## 1. 文档定位
 
@@ -14,10 +14,10 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1540 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1542 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3080 | 人工事件矩阵正文未覆盖 3031 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1540 | 人工任务映射正文未逐项覆盖 1534 个 operation；逐 operation 映射以本文第 5 节为准 |
+| OpenAPI 成功/失败事件数 | 3084 | 人工事件矩阵正文未覆盖 3035 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1542 | 人工任务映射正文未逐项覆盖 1536 个 operation；逐 operation 映射以本文第 5 节为准 |
 | 写接口数量 | 946 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
@@ -174,7 +174,7 @@
 | `contract.change.manage` | staff-token | platform | 3 | listContractChanges, raiseContractChange, listContractAmendments | OpenAPI 补充，以本附录为准 |
 | `contract.deposit_months.manage` | staff-token | platform | 2 | getContractDepositMonths, saveContractDepositMonths | OpenAPI 补充，以本附录为准 |
 | `contract.deposit_refund_wait.manage` | staff-token | project | 2 | getContractDepositRefundWait, saveContractDepositRefundWait | OpenAPI 补充，以本附录为准 |
-| `contract.draft.manage` | staff-token | platform | 6 | listContracts, createContractDraft, submitContract, listSpaceRentalStatus, addContractAttachments, editContractDraftRentTerms | 已在权限矩阵正文出现 |
+| `contract.draft.manage` | staff-token | platform, project-space | 7 | listSpaceFloorPlanBoards, listContracts, createContractDraft, submitContract, listSpaceRentalStatus, addContractAttachments, editContractDraftRentTerms | 已在权限矩阵正文出现 |
 | `contract.lifecycle.activate` | staff-token | platform | 1 | activateContract | OpenAPI 补充，以本附录为准 |
 | `contract.scope_request.raise` | staff-token | platform | 1 | requestContractScopeGrant | OpenAPI 补充，以本附录为准 |
 | `contract.settlement.dispute.resolve` | staff-token | platform | 1 | resolveContractDispute | OpenAPI 补充，以本附录为准 |
@@ -345,7 +345,7 @@
 | `leasing.brand.blacklist` | staff-token | platform | 1 | blacklistLeasingBrand | OpenAPI 补充，以本附录为准 |
 | `leasing.brand.blacklist_exception` | staff-token | platform | 1 | createLeasingBlacklistException | OpenAPI 补充，以本附录为准 |
 | `leasing.brand.manage` | staff-token | platform | 2 | listLeasingBrands, createLeasingBrand | OpenAPI 补充，以本附录为准 |
-| `leasing.convert` | staff-token | platform | 1 | signLeasingIntent | OpenAPI 补充，以本附录为准 |
+| `leasing.convert` | staff-token | platform | 2 | listLeasingIntentSignSpaces, signLeasingIntent | OpenAPI 补充，以本附录为准 |
 | `leasing.intent.manage` | staff-token | platform | 3 | listLeasingIntents, createLeasingIntent, advanceLeasingIntent | OpenAPI 补充，以本附录为准 |
 | `leasing.lead.manage` | staff-token | platform | 9 | listLeasingLeads, createLeasingLead, listLeasingLeadsFollowUpDue, assignLeasingLead, updateLeasingLeadStatus, getLeasingLeadContactPhone, listLeasingBlacklistExceptions, listLeasingFollowUps, createLeasingFollowUp | OpenAPI 补充，以本附录为准 |
 | `mdm.device.manage` | staff-token | -, project-device | 3 | enrollMdmDevice, reportMdmPolicyViolation, detectMdmViolations | OpenAPI 补充，以本附录为准 |
@@ -1829,6 +1829,7 @@
 | `floor_plan.shape_viewed` | success | `listFloorPlanShapes` | `GET` | `/api/v1/floor-plans/{id}/shapes` | P0-待归类 | `floor_plan.view` | 接口级事件，以本附录为准 |
 | `floor_plan.shape.save` | success | `saveFloorPlanShape` | `POST` | `/api/v1/floor-plans/{id}/shapes` | P0-待归类 | `floor_plan.manage` | 接口级事件，以本附录为准 |
 | `floor_plan.shape.save_failed` | failure | `saveFloorPlanShape` | `POST` | `/api/v1/floor-plans/{id}/shapes` | P0-待归类 | `floor_plan.manage` | 接口级事件，以本附录为准 |
+| `floor_plan.space_board_viewed` | success | `listSpaceFloorPlanBoards` | `GET` | `/api/v1/floor-plans/space-boards` | P0-待归类 | `contract.draft.manage` | 接口级事件，以本附录为准 |
 | `floor_plan.viewed` | success | `listFloorPlans` | `GET` | `/api/v1/floor-plans` | P0-待归类 | `floor_plan.view` | 接口级事件，以本附录为准 |
 | `governance.approval_deadline.change_failed` | failure | `updateApprovalDeadline` | `PUT` | `/api/v1/platform/approval-deadlines/{action_type}` | GOV-平台治理 | `admission.policy.manage` | 接口级事件，以本附录为准 |
 | `governance.approval_deadline.changed` | success | `updateApprovalDeadline` | `PUT` | `/api/v1/platform/approval-deadlines/{action_type}` | GOV-平台治理 | `admission.policy.manage` | 接口级事件，以本附录为准 |
@@ -2644,6 +2645,8 @@
 | `not_applicable` | success | `listLeasingFollowUpsForMerchant` | `GET` | `/api/v1/leasing/merchants/{merchant_id}/follow-ups` | P0-待归类 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listLeasingFollowUpsForMerchant` | `GET` | `/api/v1/leasing/merchants/{merchant_id}/follow-ups` | P0-待归类 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listLeasingIntents` | `GET` | `/api/v1/leasing/intents` | P0-待归类 | `leasing.intent.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listLeasingIntentSignSpaces` | `GET` | `/api/v1/leasing/intents/{intent_id}/sign-spaces` | P0-待归类 | `leasing.convert` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listLeasingIntentSignSpaces` | `GET` | `/api/v1/leasing/intents/{intent_id}/sign-spaces` | P0-待归类 | `leasing.convert` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listLeasingLeads` | `GET` | `/api/v1/leasing/leads` | P0-待归类 | `leasing.lead.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listLeasingLeadsFollowUpDue` | `GET` | `/api/v1/leasing/leads/follow-up-due` | P0-待归类 | `leasing.lead.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listLeasingLeadsFollowUpDue` | `GET` | `/api/v1/leasing/leads/follow-up-due` | P0-待归类 | `leasing.lead.manage` | 接口级事件，以本附录为准 |
@@ -2754,6 +2757,7 @@
 | `not_applicable` | failure | `listSiteEntryReports` | `GET` | `/api/v1/facility/site-entry-reports` | P0-待归类 | `facility.site_entry.view_assigned` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listSpaceExpiryColorRules` | `GET` | `/api/v1/contracts/expiry-color-rules` | P0-待归类 | `contract.space.color.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listSpaceExpiryColorRules` | `GET` | `/api/v1/contracts/expiry-color-rules` | P0-待归类 | `contract.space.color.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listSpaceFloorPlanBoards` | `GET` | `/api/v1/floor-plans/space-boards` | P0-待归类 | `contract.draft.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listSpaceRentalStatus` | `GET` | `/api/v1/contracts/space-rental-status` | P0-待归类 | `contract.draft.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listSpaceRentalStatus` | `GET` | `/api/v1/contracts/space-rental-status` | P0-待归类 | `contract.draft.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listSpaces` | `GET` | `/api/v1/platform/spaces` | GOV-平台治理 | `governance.space.view` | 接口级事件，以本附录为准 |
@@ -4694,6 +4698,7 @@
 | P0-待归类 | `listLeasingFollowUps` | `GET` | `/api/v1/leasing/follow-ups` | 跟进记录(按 ref 查) | `leasing.lead.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listLeasingFollowUpsForMerchant` | `GET` | `/api/v1/leasing/merchants/{merchant_id}/follow-ups` | 商户档案的招商跟进历史(来源线索) | `merchant.profile.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listLeasingIntents` | `GET` | `/api/v1/leasing/intents` | 招商意向清单 | `leasing.intent.manage` | `leasing.intent.viewed` / `not_applicable` | web | operation 级补充 |
+| P0-待归类 | `listLeasingIntentSignSpaces` | `GET` | `/api/v1/leasing/intents/{intent_id}/sign-spaces` | 查询意向签约可选的铺位 | `leasing.convert` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listLeasingLeads` | `GET` | `/api/v1/leasing/leads` | 招商线索清单 | `leasing.lead.manage` | `leasing.lead.viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listLeasingLeadsFollowUpDue` | `GET` | `/api/v1/leasing/leads/follow-up-due` | 待跟进线索(3 天未跟进) | `leasing.lead.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listMediaPerformanceShows` | `GET` | `/api/v1/settlement/media-shows` | 逐场演出合同记录列表 | `media.performance.view` | `media_show.listed` / `media_show.list_failed` | web | operation 级补充 |
@@ -4729,6 +4734,7 @@
 | P0-待归类 | `listSiteEntryHistory` | `GET` | `/api/v1/facility/site-entry-reports/{report_id}/history` | 查看各轮施工材料与验收记录 | `facility.site_entry.view_assigned` | `facility.site_entry.history_viewed` / `facility.site_entry.history_view_failed` | web | operation 级补充 |
 | P0-待归类 | `listSiteEntryReports` | `GET` | `/api/v1/facility/site-entry-reports` | 查看进场报备/验收单列表（外包只见本机构，平台全量） | `facility.site_entry.view_assigned` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listSpaceExpiryColorRules` | `GET` | `/api/v1/contracts/expiry-color-rules` | 查到期着色分类(按综合体) | `contract.space.color.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| P0-待归类 | `listSpaceFloorPlanBoards` | `GET` | `/api/v1/floor-plans/space-boards` | 查询铺位看板着色用的平面图 | `contract.draft.manage` | `floor_plan.space_board_viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listSpaceRentalStatus` | `GET` | `/api/v1/contracts/space-rental-status` | 铺位平面图与租赁状态看板数据源(六态＋已签待交) | `contract.draft.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listStaffAppFunctions` | `GET` | `/api/v1/terminals/staff-app-functions` | 员工 App 本端可用功能（按设备类型下发） | `not_applicable` | `not_applicable` / `not_applicable` | staff_work_phone, staff_private_phone, tablet | operation 级补充 |
 | P0-待归类 | `listSubordinateCompletion` | `GET` | `/api/v1/partner/subordinates/completion` | 机构管理员查看本机构下属工作完成情况 | `partner.subordinate.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |

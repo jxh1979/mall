@@ -1,4 +1,4 @@
-// 文件版本：V0.28
+// 文件版本：V0.29
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { CnDatePicker } from "../components/CnDatePicker";
@@ -14,6 +14,7 @@ import { TraceLink } from "../components/TraceLink";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { auditTraceField } from "../components/AuditTrailHint";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
+import { RENTAL_LABEL, SpaceFloorPlanBoard, type SpaceRental } from "../components/SpaceFloorPlanBoard";
 import { NO_RENT_FREE_INCREASE, RentFreeAndIncreaseFields, increaseText, rentFreeIncreaseForm, rentFreeIncreaseTerms, rentFreeText,
   type RentFreeIncreaseForm, type RentFreeIncreaseTerms } from "../components/RentFreeAndIncreaseFields";
 
@@ -68,7 +69,6 @@ type SettlementRow = {
   // HP-C02（V500）：到期结算挂的「到期终止」类审批复核单（退租/提前终止的审批挂在退租变更上，此处为空）。
   reviewId?: string | null;
 };
-type SpaceRental = { spaceId: string; spaceName: string; rentalStatus: string; color?: string | null; daysToExpiry?: number | null; projectId?: string | null; projectName?: string | null };
 
 const DRAFT = ["contract.draft.manage"];
 const ACTIVATE = ["contract.lifecycle.activate"];
@@ -96,12 +96,6 @@ const SCOPE_CATEGORIES: { v: string; l: string }[] = [
   { v: "soft_drink", l: "软饮" }, { v: "mixer", l: "调饮" }, { v: "tea", l: "茶饮" }, { v: "snack", l: "小吃" },
 ];
 const scopeLabel = (v: string) => SCOPE_CATEGORIES.find((c) => c.v === v)?.l ?? v;
-const RENTAL_LABEL: Record<string, string> = {
-  vacant: "空置", negotiating: "洽谈中", let: "已租", expiring: "即将到期", moved_out: "已退租", unavailable: "不可租",
-};
-const RENTAL_COLOR: Record<string, string> = {
-  vacant: "#9ca3af", negotiating: "#3b82f6", let: "#10b981", expiring: "#F59E0B", moved_out: "#6b7280", unavailable: "#ef4444",
-};
 const RENT_BILLING_MODES = [
   { v: "fixed_only", l: "纯月租（只收月租）" }, { v: "turnover_only", l: "纯提成（只按营业额提成）" },
   { v: "higher_of", l: "取高（月租与提成谁高收谁）" }, { v: "sum", l: "叠加（月租 + 提成都收）" },
@@ -1349,23 +1343,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
           </>) },
           { key: "floorplan", label: "④ 铺位平面图", forceRender: true, children: (<>
         <h3>铺位平面图（6 态着色）</h3>
-        <div data-testid="contract-floorplan" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {spaceRental.map((sp, i) => (
-            <React.Fragment key={sp.spaceId}>
-            {multiProject && sp.projectId !== spaceRental[i - 1]?.projectId && (
-              <div data-testid={`floorplan-project-${sp.projectId}`} style={{ flexBasis: "100%", fontWeight: 600 }}>{sp.projectName}</div>
-            )}
-            <div data-testid={`space-${sp.spaceId}`}
-              title={`${RENTAL_LABEL[sp.rentalStatus] ?? sp.rentalStatus}${sp.daysToExpiry != null ? ` · ${sp.daysToExpiry} 天到期` : ""}`}
-              style={{ minWidth: 96, padding: "8px 10px", borderRadius: 6, color: "#fff",
-                background: sp.color ?? RENTAL_COLOR[sp.rentalStatus] ?? "#9ca3af" }}>
-              <div style={{ fontWeight: 600 }}>{sp.spaceName}</div>
-              <div style={{ fontSize: 12 }}>{RENTAL_LABEL[sp.rentalStatus] ?? sp.rentalStatus}</div>
-            </div>
-            </React.Fragment>
-          ))}
-          {spaceRental.length === 0 && <span className="admin-muted">暂无铺位</span>}
-        </div>
+        <SpaceFloorPlanBoard api={api} rows={spaceRental} />
           </>) },
         ]}
       />

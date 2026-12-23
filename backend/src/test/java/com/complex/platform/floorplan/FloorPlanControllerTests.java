@@ -1,5 +1,5 @@
 package com.complex.platform.floorplan;
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -449,7 +449,7 @@ class FloorPlanControllerTests {
     }
 
     private FloorPlanImportDetailsResponse importDetails() {
-        return new FloorPlanImportDetailsResponse(importTask(), List.of(importCandidate()), List.of());
+        return new FloorPlanImportDetailsResponse(importTask(), List.of(importCandidate()), List.of(), List.of());
     }
 
     @TestConfiguration
