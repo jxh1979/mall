@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-23T16:16:16.205Z",
+  "generated_at": "2026-12-23T19:30:27.779Z",
   "git": {
-    "head": "1b84ac59a5262d684b90c77552bfa4267a6bbd54",
-    "head_short": "1b84ac59a",
-    "branch": "feature/business-code-batch200-20261106",
+    "head": "55ca6ff0b62366cacc5ef9c41a162f2604ecc774",
+    "head_short": "55ca6ff0b",
+    "branch": "feature/business-code-batch202-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "64b912b0f16049c34ad9d772b67a75b155af1c031836b40b5501551a8f96e511",
-    "source_fingerprint_file_count": 4353,
+    "source_fingerprint": "5b34b4381259023328e44690e1451478f9831b44b5537b46a6c6c518564bf47d",
+    "source_fingerprint_file_count": 4355,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -52,11 +52,11 @@
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
     "suites": 934,
-    "tests": 9591,
+    "tests": 9608,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-23T16:16:15.473Z",
+    "latest_mtime": "2026-12-23T19:30:26.997Z",
     "passed": true
   },
   "web_unit_source": {
@@ -505,7 +505,7 @@
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
     "file_count": 442,
-    "test_count_from_source": 2829
+    "test_count_from_source": 2838
   },
   "web_build": {
     "dist_index_exists": true,
@@ -526,15 +526,15 @@
     "asset_count": 197,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-C9D73qVz.js",
+        "path": "apps/web/dist/assets/main-DvBYwhXG.js",
         "size_bytes": 4456,
-        "mtime": "2026-12-23T16:02:30.805Z"
+        "mtime": "2026-12-23T19:14:47.347Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-23T16:02:30.809Z"
+      "mtime": "2026-12-23T19:14:47.350Z"
     },
     "no_main_bundle_warning_expected": true
   },

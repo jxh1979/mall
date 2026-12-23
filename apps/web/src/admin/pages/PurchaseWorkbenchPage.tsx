@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { RegisterReceiptLocation } from "./ReceiptLocation";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -13,7 +13,7 @@ type Purchase = { id: string; requestNo: string; supplierId: string; itemId: str
 type Receipt = { id: string; arrivedQuantity: number; acceptedQuantity: number; rejectedQuantity: number; receivedAt: string; warehouseId: string; locationId: string; unitCostCent?: number; payableId?: string };
 type Resolution = { id: string; resolutionType: string; quantity: number; reason: string; status: string; reviewId?: string; expectedArrivalDate?: string };
 type Sale = { id: string; receiptId: string; quantity: number; status: string; requestedBy: string; sourceReference: string; soldAt: string; payableId?: string };
-type Return = { id: string; receiptId: string; quantity: number; status: string; accountingStatus: string; reviewId?: string; requestedBy: string; reason: string; responsibilityTerms: string; confirmedAmountCent?: number; actualCostCent?: number; costDifferenceCent?: number; payableReductionCent?: number; supplierRefundItemId?: string; quarantineLotId?: string };
+type Return = { id: string; receiptId: string; quantity: number; status: string; accountingStatus: string; reviewId?: string; requestedBy: string; reason: string; responsibilityTerms: string; confirmedAmountCent?: number; actualCostCent?: number; costDifferenceCent?: number; payableReductionCent?: number; supplierRefundItemId?: string; quarantineLotId?: string; voidReason?: string; voidReviewId?: string; voidStatus?: string };
 type QuarantineLot = { id: string; warehouseId: string; returnableQuantity: number; receivedAt: string };
 type Payable = { id: string; itemNo: string; sourceType: string; sourceId: string; direction: string; isCurrent: boolean; lockedDayCloseId?: string; amountCent: number; paidAmountCent: number; unpaidAmountCent: number; dueDate?: string; status: string; adjustmentId?: string };
 type Allocation = { id: string; sourcePaymentId: string; targetItemId: string; amountCent: number; allocatedAt: string };
@@ -23,10 +23,10 @@ type Detail = { purchase: Purchase; projectId: string; reviewId?: string; accept
 // 第十八批第 33 条：智能采购建议（GET /api/v1/inventory/purchase-suggestions，只读即时计算）。
 type Suggestion = { projectId: string; merchantId?: string | null; itemId: string; itemName: string; suggestedQuantity: number; reason: string };
 type Options = { projects: Option[]; entities: Option[]; merchants: Option[]; suppliers: Option[]; inventoryItems: Option[]; warehouses: Option[]; locations: { id: string; warehouseId: string }[]; contracts: Contract[] };
-type Action = "contract-create" | "terms" | "contract-approve" | "purchase-create" | "approve" | "order" | "arrive" | "receive" | "resolution" | "sale" | "sale-confirm" | "allocate" | "return" | "handover" | "finance-review" | "prepayment-resolution" | "prepayment-post";
+type Action = "contract-create" | "terms" | "contract-approve" | "purchase-create" | "approve" | "order" | "arrive" | "receive" | "resolution" | "sale" | "sale-confirm" | "allocate" | "return" | "return-void" | "return-withdraw" | "void-withdraw" | "handover" | "finance-review" | "prepayment-resolution" | "prepayment-post";
 const VIEW = "inventory.purchase_request.view", MANAGE = "inventory.purchase_request.manage", CONTRACT = "inventory.supply_contract.manage", FINANCE = "finance.ar_ap.manage", EVIDENCE = "evidence.attachment.create";
-const actionNames: Record<Action, string> = { "contract-create": "新建供货合同", terms: "登记合同执行条款", "contract-approve": "发起合同审批", "purchase-create": "新建采购申请", approve: "发起采购审批", order: "登记已向供应商下单", arrive: "登记到货", receive: "登记本次验收", resolution: "处理未交及拒收余量", sale: "登记寄售实际售出", "sale-confirm": "复核寄售售出", allocate: "分配已付预付款", return: "申请退供应商", handover: "登记退供实际交接", "finance-review": "复核退供账款", "prepayment-resolution": "处理未用预付余额", "prepayment-post": "登记已批准预付调整" };
-const statusNames: Record<string, string> = { created: "待提交", submitted: "审批中", approved: "已批准", rejected: "已驳回", ordered: "已下单", expected: "待到货", arrived: "交付处理中", received: "数量处理完成", draft: "草稿", active: "有效", inactive: "停用", pending_approval: "审批中", recorded: "已记录", completed: "已完成", pending_confirmation: "待不同人员复核", confirmed: "已确认", handed_over: "实物已交接", pending_review: "待财务复核", posted: "账款已登记", settled: "已结清", partial_paid: "部分结清", pending: "未结清", open: "未结清", overdue: "已逾期", unpaid: "未结清" };
+const actionNames: Record<Action, string> = { "contract-create": "新建供货合同", terms: "登记合同执行条款", "contract-approve": "发起合同审批", "purchase-create": "新建采购申请", approve: "发起采购审批", order: "登记已向供应商下单", arrive: "登记到货", receive: "登记本次验收", resolution: "处理未交及拒收余量", sale: "登记寄售实际售出", "sale-confirm": "复核寄售售出", allocate: "分配已付预付款", return: "申请退供应商", "return-void": "申请作废退供", "return-withdraw": "撤回退供申请", "void-withdraw": "撤回作废申请", handover: "登记退供实际交接", "finance-review": "复核退供账款", "prepayment-resolution": "处理未用预付余额", "prepayment-post": "登记已批准预付调整" };
+const statusNames: Record<string, string> = { created: "待提交", submitted: "审批中", approved: "已批准", rejected: "已驳回", ordered: "已下单", expected: "待到货", arrived: "交付处理中", received: "数量处理完成", draft: "草稿", active: "有效", inactive: "停用", pending_approval: "审批中", recorded: "已记录", completed: "已完成", pending_confirmation: "待不同人员复核", confirmed: "已确认", handed_over: "实物已交接", voided: "已作废", withdrawn: "已撤回", pending_review: "待财务复核", posted: "账款已登记", settled: "已结清", partial_paid: "部分结清", pending: "未结清", open: "未结清", overdue: "已逾期", unpaid: "未结清" };
 const methods: Record<string, string> = { cash_on_delivery: "货到付款", monthly: "月结", credit_term: "合同账期", prepaid: "预付款", consignment: "寄售" };
 const anchors: Record<string, string> = { contract_signed: "合同签约", ordered: "采购下单", each_receipt: "每次合格接收", all_fulfilled: "全部数量处理完", month_end: "月末", fixed_date: "合同固定日期", confirmed_sale: "寄售售出确认" };
 const sourceNames: Record<string, string> = { purchase_prepayment: "采购预付款", purchase_inbound: "合格入库货款", purchase_consignment: "寄售结算", purchase_return_refund: "供应商应退货款", purchase_prepayment_refund: "供应商应退预付款" };
@@ -40,6 +40,8 @@ const enc = encodeURIComponent;
 export function PurchaseWorkbenchPage({ api, user, effectivePermissions, setActionResult, setGlobalError, navigateTo, focusObjectId, reportViewedObjects }: AdminPageProps) {
   const can = (permissions: string[]) => hasPermissions(effectivePermissions, permissions);
   const canView = can([VIEW]), canContract = can([CONTRACT]);
+  // 规矩 3：最高权限不需任何人批准；第 1049 条：退供作废与撤回只有申请人本人或最高权限能办。
+  const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
   const [options, setOptions] = React.useState<Options>(emptyOptions);
   const [purchases, setPurchases] = React.useState<Purchase[]>([]);
   // 第 23 条 23-R5：敏感页这一次看到的对象（PGM:687「哪个客人、哪个商户、哪些单据」）。
@@ -66,7 +68,7 @@ export function PurchaseWorkbenchPage({ api, user, effectivePermissions, setActi
   const set = (field: string, value: string) => setForm(v => ({ ...v, [field]: value }));
   const itemName = (id: string) => { const row = options.inventoryItems.find(x => x.id === id); return row ? `${name(row)}（${row.unit ?? "未配置单位"}）` : id; };
   const supplierName = (id: string) => options.suppliers.find(x => x.id === id)?.supplierName ?? options.suppliers.find(x => x.id === id)?.name ?? id;
-  const approvalLink = (id?: string) => id && <button type="button" disabled={!navigateTo || busy} onClick={() => navigateTo?.("ADM-GOV-009", id)}>查看审批原件</button>;
+  const approvalLink = (id?: string, label = "查看审批原件") => id && <button type="button" disabled={!navigateTo || busy} onClick={() => navigateTo?.("ADM-GOV-009", id)}>{label}</button>;
   const financeLink = (id: string) => <button type="button" disabled={!navigateTo || !can(["finance.ar_ap.view"])} onClick={() => navigateTo?.("ADM-FIN-001", id)}>查看并办理账款</button>;
 
   const load = React.useCallback(async () => {
@@ -127,7 +129,7 @@ export function PurchaseWorkbenchPage({ api, user, effectivePermissions, setActi
   const actionButton = (a: Action, id = "", disabled = false) => <PermissionButton permissionsState={effectivePermissions} permissions={permissions(a)} disabled={busy || disabled} onClick={() => open(a, id)}>{actionNames[a]}</PermissionButton>;
   const proofType = action === "prepayment-post" ? "purchase_prepayment_resolution" : action === "terms" ? "supply_contract" : action === "handover" || action === "finance-review" ? "purchase_return" : "inventory_purchase_request";
   const proofId = action === "prepayment-post" ? target : action === "terms" ? contract?.contract.id : action === "handover" || action === "finance-review" ? target : detail?.purchase.id;
-  const needsProof = action !== null && !["contract-create", "contract-approve", "purchase-create", "order", "arrive"].includes(action);
+  const needsProof = action !== null && !["contract-create", "contract-approve", "purchase-create", "order", "arrive", "return-void", "return-withdraw", "void-withdraw"].includes(action);
   async function upload(files: FileList | null) {
     if (!files?.length || busyRef.current) return;
     if (!proofId || !api.postForm || !action || !can([...permissions(action), EVIDENCE])) { setError("当前无真实凭证上传权限，或尚未选择业务原件"); return; }
@@ -191,6 +193,8 @@ export function PurchaseWorkbenchPage({ api, user, effectivePermissions, setActi
           if (quarantineLot && integer("quantity", "退供数量", 1) > quarantineLot.returnableQuantity) throw new Error(`退供数量不能超过这批隔离实物可退的 ${quarantineLot.returnableQuantity}`);
           if (quarantineLot && detail?.settlementMethod === "consignment" && !form.consignmentSaleId) throw new Error("这批货是售出后退回的，请选原来那笔已确认的售出结算");
           path = `${purchasePath}/returns`; body = { receiptId: required("receiptId", "合格入库来源"), quantity: integer("quantity", "退供数量", 1), returnUnitPriceCent: integer("returnUnitPriceCent", "双方确认退货单价"), responsibilityTerms: required("responsibilityTerms", "责任及费用约定"), reason: required("reason", "退供原因"), consignmentSaleId: form.consignmentSaleId || null, ...(quarantineLot ? { quarantineLotId: quarantineLot.id } : {}), ...approval(["finance_review"]) }; break;
+        case "return-void": path = `/api/v1/inventory/purchase-returns/${enc(target)}/void`; body = { reason: required("reason", "作废理由"), ...(isMaster ? {} : approval(["finance_review"])) }; break;
+        case "return-withdraw": case "void-withdraw": path = `/api/v1/inventory/purchase-returns/${enc(target)}/withdraw`; break;
         case "handover": path = `/api/v1/inventory/purchase-returns/${enc(target)}/handover`; body = { handedOverAt: instant("handedOverAt", "实际交接时间") }; break;
         case "finance-review": path = `/api/v1/inventory/purchase-returns/${enc(target)}/finance-review`; body = { supplierRefundDueDate: form.supplierRefundDueDate || null, reason: required("reason", "财务复核依据") }; break;
       }
@@ -250,7 +254,14 @@ export function PurchaseWorkbenchPage({ api, user, effectivePermissions, setActi
         <h4>寄售售出确认</h4>{actionButton("sale", "", detail.settlementMethod !== "consignment")}{!detail.settlementMethod && <p>结算条款未提供；如需登记寄售，请先核对合同与查看权限。</p>}
         {detail.consignmentSales.map(s => <div key={s.id}><p>原始单据 {s.sourceReference}；实际售出 {s.quantity}；{date(s.soldAt)}；{status(s.status)}</p>{actionButton("sale-confirm", s.id, s.status !== "pending_confirmation" || s.requestedBy === user.id)}{s.requestedBy === user.id && s.status === "pending_confirmation" && <small>须由不同人员复核。</small>}</div>)}
         <h4>退供应商</h4>{actionButton("return", "", !detail.receipts.some(r => r.acceptedQuantity > 0))}
-        {detail.returns.map(r => <div key={r.id}><p>退供 {r.quantity}{r.quarantineLotId && "（隔离实物）"}；实物：{status(r.status)}；财务：{status(r.accountingStatus)}。{r.reason}；责任约定：{r.responsibilityTerms}</p><p>确认退货金额 {money(r.confirmedAmountCent)}；实际出库成本 {money(r.actualCostCent)}；差额 {money(r.costDifferenceCent)}；冲减未付货款 {money(r.payableReductionCent)}</p>{approvalLink(r.reviewId)}{actionButton("handover", r.id, r.status !== "approved")}{actionButton("finance-review", r.id, r.status !== "handed_over" || r.accountingStatus !== "pending_review" || r.requestedBy === user.id)}{r.supplierRefundItemId && <p>供应商退款仍按实际回款结清。{financeLink(r.supplierRefundItemId)}</p>}</div>)}
+        {detail.returns.map(r => {
+          const closed = ["rejected", "voided", "withdrawn"].includes(r.status), voiding = r.status === "approved" && r.voidStatus === "pending_review";
+          const mine = isMaster || r.requestedBy === user.id, step: Action | null = voiding ? "void-withdraw" : r.status === "pending_approval" ? "return-withdraw" : r.status === "approved" ? "return-void" : null;
+          return <div key={r.id}><p>退供 {r.quantity}{r.quarantineLotId && "（隔离实物）"}；实物：{status(r.status)}{!closed && `；财务：${status(r.accountingStatus)}`}。{r.reason}；责任约定：{r.responsibilityTerms}</p><p>确认退货金额 {money(r.confirmedAmountCent)}；实际出库成本 {money(r.actualCostCent)}；差额 {money(r.costDifferenceCent)}；冲减未付货款 {money(r.payableReductionCent)}</p>{approvalLink(r.reviewId)}
+            {r.voidReason && <p>作废理由：{r.voidReason}{r.voidStatus === "withdrawn" ? "；作废申请已撤回" : r.voidStatus === "rejected" && `；作废申请被驳回${step ? "，可再次申请" : ""}`}{approvalLink(r.voidReviewId, "查看作废审批原件")}</p>}
+            {!closed && <>{actionButton("handover", r.id, r.status !== "approved" || voiding)}{voiding && <small>作废申请审批中，不能交接</small>}{actionButton("finance-review", r.id, r.status !== "handed_over" || r.accountingStatus !== "pending_review" || r.requestedBy === user.id)}</>}
+            {step && <>{actionButton(step, r.id, !mine)}{!mine && <small>只有申请人本人或最高权限能办</small>}</>}{r.supplierRefundItemId && <p>供应商退款仍按实际回款结清。{financeLink(r.supplierRefundItemId)}</p>}</div>;
+        })}
         <h4>采购款项</h4>{actionButton("prepayment-resolution", "", detail.settlementMethod !== "prepaid" || !["ordered", "expected", "arrived", "received"].includes(detail.purchase.status))}{detail.payables ? <><p>预付款实际现金支付：{money(detail.prepaymentCashPaidCent)}；已分配冲抵：{money(detail.prepaymentAllocatedCent)}；退款方案占用：{money(detail.prepaymentRefundReservedCent)}。冲抵为非现金记录，不重复登记付款。</p>{actionButton("allocate", "", detail.settlementMethod !== "prepaid")}
           <table className="admin-table"><thead><tr><th>单据与来源</th><th>金额</th><th>已结（含冲抵）</th><th>未结</th><th>到期</th><th>状态</th></tr></thead><tbody>{detail.payables.map(p => <tr key={p.id}><td>{p.itemNo}／{sourceNames[p.sourceType] ?? "采购调整账款"}{financeLink(p.id)}</td><td>{money(p.amountCent)}</td><td>{money(p.paidAmountCent)}</td><td>{money(p.unpaidAmountCent)}</td><td>{p.dueDate ?? "按合同等待起算事实"}</td><td>{status(p.status)}{p.amountCent < 0 && "（红冲记录）"}</td></tr>)}</tbody></table>
           {detail.prepaymentResolutions?.map(r => <div key={r.id}><p>{r.resolutionType === "refund_unused" ? "收回未用实付预款" : "终止未付预付款"} {money(r.amountCent)}；{status(r.status)}；合同依据：{r.contractBasis}；{r.reason}{r.refundDueDate && `；退款到期日 ${r.refundDueDate}`}</p>{approvalLink(r.reviewId)}{actionButton("prepayment-post", r.id, r.status !== "approved" || r.requestedBy === user.id)}{r.supplierRefundItemId && <p>应收退款已登记，仍须核实实际到账。{financeLink(r.supplierRefundItemId)}</p>}{r.replacementItemId && <p>调整后的预付款账款：{financeLink(r.replacementItemId)}</p>}</div>)}
@@ -273,6 +284,9 @@ export function PurchaseWorkbenchPage({ api, user, effectivePermissions, setActi
       {action === "prepayment-resolution" && <>{enumSelect("resolutionType", "预付余额处理方式", { refund_unused: "收回已实际支付但未使用的预付款", reduce_unpaid: "终止尚未支付的预付款" })}{form.resolutionType === "refund_unused" && <>{payments.length ? select("sourcePaymentId", "实际预付款流水", payments.map(p => ({ id: p.id, label: `${p.bankFlowRef ?? p.id}／${money(p.amountCent)}` }))) : input("sourcePaymentId", "实际预付款流水")}{input("refundDueDate", "双方确认的预付款退款到期日", "date")}</>}{input("amountCent", "预付余额处理金额（分）", "number")}{input("contractBasis", "锁定合同余额处理依据")}{input("reason", "处理原因")}{approvalFields(["finance_review"])}<p>按锁定合同及双方确认依据提出具体金额；系统核实原付款未用余额或现有未付义务，提交后等待主线与财务审批，不按未交数量自动推减。</p></>}
       {action === "prepayment-post" && <>{input("reason", "预付调整复核依据")}<p>仅登记已批准的账款调整或供应商应收退款，不表示已收到现金；须由方案申请人以外的财务人员办理。</p></>}
       {action === "return" && <>{receiptSelect()}{Boolean(detail?.quarantineLots?.length) && select("quarantineLotId", "隔离实物（经销质量退货，退正常库存留空）", detail!.quarantineLots!.map(l => ({ id: l.id, label: `${options.warehouses.find(w => w.id === l.warehouseId)?.name ?? "仓库待核实"}，可退 ${l.returnableQuantity}，${date(l.receivedAt)} 收回` })))}{input("quantity", "退供数量", "number")}{input("returnUnitPriceCent", "双方确认退货单价（分）", "number")}{input("responsibilityTerms", "责任及费用约定")}{input("reason", "退供原因")}{detail?.settlementMethod === "consignment" && <>{select("consignmentSaleId", quarantineLot ? "已确认寄售结算" : "已确认寄售结算（未售退回留空）", detail.consignmentSales.filter(s => s.receiptId === form.receiptId && s.status === "confirmed").map(s => ({ id: s.id, label: `${s.sourceReference}／${s.quantity}` })))}<p>{quarantineLot ? "这批货是售出后退回的，请选原来那笔已确认的售出结算；还没登记售出的，先登记售出并复核。" : "未售退回留空，不产生已售货款退款；已售退回须关联原确认结算。"}</p></>}{approvalFields(["finance_review"])}</>}
+      {action === "return-void" && <>{input("reason", "作废理由")}{!isMaster && approvalFields(["finance_review"])}<p>{isMaster ? "提交后立即作废，不需要审批。" : "批准后放出所占数量；供应商只收一部分的，作废后按实收件数重新提。"}</p></>}
+      {action === "return-withdraw" && <p>撤回后审批单一并撤掉，所占数量放出。</p>}
+      {action === "void-withdraw" && <p>只撤回作废申请；退供仍是已批准，可以登记交接。</p>}
       {action === "handover" && <>{input("handedOverAt", "实际交接时间（当前设备时区）", "datetime-local")}<p>请上传供应商实际收回凭证；成功后才扣减{detail?.returns.find(r => r.id === target)?.quarantineLotId ? "隔离库存" : "原批次库存"}，财务仍需单独复核。</p></>}
       {action === "finance-review" && <>{input("supplierRefundDueDate", "双方确认的供应商退款到期日（产生应收时必填）", "date")}{input("reason", "财务复核依据")}<p>复核确认金额、实际出库成本和差额；先冲减原未付货款，已付部分登记应收退款，实际到账后才结清。</p></>}
       {needsProof && <><label>本次真实凭证<input aria-label="本次真实凭证" type="file" multiple disabled={!can([...permissions(action), EVIDENCE])} onChange={e => { void upload(e.target.files); e.target.value = ""; }} /></label>{!can([EVIDENCE]) && <p>当前无附件上传权限，不能提交需要原始凭证的操作。</p>}<ul>{proofs.map(p => <li key={p.id}>{p.name}（已上传）</li>)}</ul></>}

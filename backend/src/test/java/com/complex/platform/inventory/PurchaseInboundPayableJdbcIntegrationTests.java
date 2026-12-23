@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -883,6 +883,20 @@ class PurchaseInboundPayableJdbcIntegrationTests {
   assertThat(response.get("actual_cost_cent")).isNull();assertThat(response.get("cost_difference_cent")).isNull();
   assertThat(number("SELECT actual_cost_cent FROM purchase_returns WHERE id=?",ret)).isEqualTo(200);
   assertThat(number("SELECT quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",item,location)).isEqualTo(8);
+ }
+
+ /** 第 1049 条（BSM:1162）：退正常库存的作废后，该入库单的可退数放出，能重新提同样数量。 */
+ @Test void voidedReturnFreesTheReceiptForAnotherReturnOfTheSameQuantity() throws Exception{
+  String purchase=ordered("credit_term","each_receipt",30,10);receive(purchase,10,10,0,100L);
+  String ret=approvedReturn(purchase,10,100L);
+  assertThatThrownBy(()->approvedReturn(purchase,1,100L)).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("PURCHASE_WORKFLOW_INVALID"));
+  postJson("/api/v1/inventory/purchase-returns/"+ret+"/void","{\"idempotency_key\":\""+key()+"\",\"reason\":\"供应商不收\",\"final_approver_id\":\""+manager
+    +"\",\"parallel_lines\":[{\"line_code\":\"finance_review\",\"final_approver_id\":\""+finance+"\"}]}").andExpect(status().isOk());
+  String review=string("SELECT void_review_id FROM purchase_returns WHERE id=?",ret);
+  approve(review,finance);approve(review,manager);
+  assertThat(string("SELECT status FROM purchase_returns WHERE id=?",ret)).isEqualTo("voided");
+  assertThat(number("SELECT quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",item,location)).isEqualTo(10);
+  assertThatCode(()->approvedReturn(purchase,10,100L)).doesNotThrowAnyException();
  }
 
  @Test void returnHandoverReplayRechecksRevokedCostPermissionForSameAndOtherOperator(){

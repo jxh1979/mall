@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { PurchaseWorkbenchPage } from "./PurchaseWorkbenchPage";
@@ -10,7 +10,7 @@ const grants = ["inventory.purchase_request.view", "inventory.purchase_request.m
 const contract = { id: "sc_1", contract_no: "合同一", supplier_id: "supplier_1", project_id: "p_1", contract_mode: "platform_self_use", purchasable_scope: ["item_A_01"], approval_status: "approved", status: "active", valid_from: "2026-01-01", valid_to: "2099-12-31" };
 const purchase = { id: "pur_1", request_no: "采购一", supplier_id: "supplier_1", item_id: "item_A_01", quantity: 100, status: "arrived", supply_contract_id: "sc_1" };
 const receipt = { id: "receipt_1", arrived_quantity: 80, accepted_quantity: 70, rejected_quantity: 10, received_at: "2026-01-10T02:00:00Z", warehouse_id: "wh_1", location_id: "loc_1", unit_cost_cent: 100, payable_id: "ap_1" };
-function setup(config: { permissions?: string[]; detail?: Record<string, unknown>; contract?: Record<string, unknown>; contractTerms?: Record<string, unknown>; optionsFail?: boolean; failOnce?: string; merchants?: Record<string, unknown>[]; reportViewedObjects?: AdminPageProps["reportViewedObjects"] } = {}) {
+function setup(config: { permissions?: string[]; detail?: Record<string, unknown>; contract?: Record<string, unknown>; contractTerms?: Record<string, unknown>; optionsFail?: boolean; failOnce?: string; merchants?: Record<string, unknown>[]; reportViewedObjects?: AdminPageProps["reportViewedObjects"]; user?: AdminPageProps["user"] } = {}) {
   const posts: { path: string; body: Record<string, unknown> }[] = [], uploads: FormData[] = [];
   let failed = false;
   const actualContract = { ...contract, ...config.contract };
@@ -35,7 +35,7 @@ function setup(config: { permissions?: string[]; detail?: Record<string, unknown
     return new Response(JSON.stringify({ code: "OK", data }), { headers: { "Content-Type": "application/json" } });
   }));
   const navigateTo = vi.fn(), setActionResult = vi.fn();
-  const props: AdminPageProps = { api: new AdminApi(), user: { id: "actor", username: "经办人", accountType: "platform_admin" }, setActionResult, setGlobalError: vi.fn(), navigateTo, reportViewedObjects: config.reportViewedObjects, effectivePermissions: { status: "ready", value: { grants: config.permissions ?? grants, denies: [], wildcard: false } } };
+  const props: AdminPageProps = { api: new AdminApi(), user: config.user ?? { id: "actor", username: "经办人", accountType: "platform_admin" }, setActionResult, setGlobalError: vi.fn(), navigateTo, reportViewedObjects: config.reportViewedObjects, effectivePermissions: { status: "ready", value: { grants: config.permissions ?? grants, denies: [], wildcard: false } } };
   render(<PurchaseWorkbenchPage {...props} />);
   return { posts, uploads, navigateTo, setActionResult };
 }
@@ -237,4 +237,60 @@ it("第 793 条：退供记录标明退的是隔离实物，交接说明写扣�
   setup({ detail: { returns: [ret] } }); await selectPurchase();
   await waitFor(() => expect(screen.queryByText(/退供 3（隔离实物）/)).not.toBeNull());
   click("登记退供实际交接"); expect(screen.getByText(/成功后才扣减隔离库存/)).toBeInTheDocument();
+});
+// 第 1049 条（BSM:1162「已批准但尚未交接的退供，可由申请人写明理由申请作废，经原审批流程批准后释放所占数量；已交接的不得作废。」；规矩 48、3）。
+const ownReturn = { id: "ret_1", receipt_id: "receipt_1", quantity: 3, status: "approved", accounting_status: "pending_review", requested_by: "actor", review_id: "r_ret", reason: "漏液", responsibility_terms: "供应商承担" };
+const button = (name: string) => screen.queryByRole("button", { name });
+it("第 1049 条：申请人对已批准的退供申请作废，只填理由和审批人，不要求凭证", async () => {
+  const { posts } = setup({ detail: { returns: [ownReturn] } }); await selectPurchase();
+  await waitFor(() => expect(button("申请作废退供")).not.toBeNull());
+  expect(button("撤回退供申请")).toBeNull();
+  click("申请作废退供"); expect(screen.queryByLabelText("本次真实凭证")).toBeNull();
+  expect(screen.getByText("批准后放出所占数量；供应商只收一部分的，作废后按实收件数重新提。")).toBeInTheDocument();
+  fill("作废理由", "供应商只收两箱"); fill("主线最终审批人", "manager"); fill("财务线最终审批人", "finance"); click("确认申请作废退供");
+  await waitFor(() => expect(posts).toHaveLength(1)); expect(posts[0]!.path).toBe("/api/v1/inventory/purchase-returns/ret_1/void");
+  expect(posts[0]!.body).toEqual({ reason: "供应商只收两箱", final_approver_id: "manager", beneficiary_id: null, parallel_lines: [{ line_code: "finance_review", final_approver_id: "finance" }], idempotency_key: expect.any(String) });
+});
+it("第 1049 条：作废审批中不能交接，能打开作废审批原件；按钮写「撤回作废申请」，表单写明退供仍有效", async () => {
+  const { navigateTo, posts } = setup({ detail: { returns: [{ ...ownReturn, void_reason: "供应商只收两箱", void_review_id: "r_void", void_status: "pending_review" }] } }); await selectPurchase();
+  await waitFor(() => expect(button("撤回作废申请")).not.toBeNull());
+  expect(button("撤回作废申请")).toBeEnabled(); expect(button("撤回退供申请")).toBeNull(); expect(button("申请作废退供")).toBeNull();
+  expect(button("登记退供实际交接")).toBeDisabled(); expect(screen.getByText("作废申请审批中，不能交接")).toBeInTheDocument();
+  click("查看作废审批原件"); expect(navigateTo).toHaveBeenCalledWith("ADM-GOV-009", "r_void");
+  click("撤回作废申请"); expect(screen.queryByText("只撤回作废申请；退供仍是已批准，可以登记交接。")).not.toBeNull(); click("确认撤回作废申请");
+  await waitFor(() => expect(posts).toHaveLength(1)); expect(posts[0]!.path).toBe("/api/v1/inventory/purchase-returns/ret_1/withdraw");
+  expect(posts[0]!.body).toEqual({ idempotency_key: expect.any(String) });
+});
+it("第 1049 条：待审批的退供由申请人撤回，只发幂等号", async () => {
+  const { posts } = setup({ detail: { returns: [{ ...ownReturn, status: "pending_approval" }] } }); await selectPurchase();
+  await waitFor(() => expect(button("撤回退供申请")).not.toBeNull());
+  expect(button("申请作废退供")).toBeNull(); expect(button("撤回作废申请")).toBeNull();
+  click("撤回退供申请"); expect(screen.queryByText("撤回后审批单一并撤掉，所占数量放出。")).not.toBeNull(); click("确认撤回退供申请");
+  await waitFor(() => expect(posts).toHaveLength(1)); expect(posts[0]!.path).toBe("/api/v1/inventory/purchase-returns/ret_1/withdraw");
+  expect(posts[0]!.body).toEqual({ idempotency_key: expect.any(String) });
+});
+it.each([["voided", "已作废"], ["withdrawn", "已撤回"], ["rejected", "已驳回"]])("第 1049 条：%s 的退供不再显示待财务复核，也没有交接、作废、撤回", async (state, label) => {
+  setup({ detail: { returns: [{ ...ownReturn, status: state, ...(state === "voided" ? { void_reason: "供应商停业", void_review_id: "r_void", void_status: "approved" } : {}) }] } }); await selectPurchase();
+  await waitFor(() => expect(screen.getByText(/^退供 3/)).toHaveTextContent(`实物：${label}。漏液`));
+  expect(screen.queryByText(/待财务复核/)).toBeNull();
+  for (const name of ["登记退供实际交接", "复核退供账款", "申请作废退供", "撤回退供申请", "撤回作废申请"]) expect(button(name)).toBeNull();
+  if (state === "voided") expect(screen.getByText(/作废理由：供应商停业/)).toBeInTheDocument();
+});
+it("第 1049 条：作废申请被驳回后写明可再次申请，照常可交接", async () => {
+  setup({ detail: { returns: [{ ...ownReturn, void_reason: "供应商改口", void_review_id: "r_void", void_status: "rejected" }] } }); await selectPurchase();
+  await waitFor(() => expect(screen.queryByText(/作废理由：供应商改口；作废申请被驳回，可再次申请/)).not.toBeNull());
+  expect(button("申请作废退供")).toBeEnabled(); expect(button("登记退供实际交接")).toBeEnabled();
+});
+it("第 1049 条：不是申请人的，作废与撤回都置灰并写明谁能办", async () => {
+  setup({ detail: { returns: [{ ...ownReturn, requested_by: "other" }, { ...ownReturn, id: "ret_2", requested_by: "other", status: "pending_approval" }] } }); await selectPurchase();
+  await waitFor(() => expect(button("申请作废退供")).toBeDisabled());
+  expect(button("撤回退供申请")).toBeDisabled(); expect(screen.getAllByText("只有申请人本人或最高权限能办")).toHaveLength(2);
+});
+it("第 1049 条：最高权限不是申请人也能办，作废只填理由、提交即生效", async () => {
+  const { posts } = setup({ user: { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" }, detail: { returns: [{ ...ownReturn, requested_by: "other" }, { ...ownReturn, id: "ret_2", requested_by: "other", status: "pending_approval" }] } }); await selectPurchase();
+  await waitFor(() => expect(button("撤回退供申请")).toBeEnabled());
+  click("申请作废退供"); expect(screen.getByText("提交后立即作废，不需要审批。")).toBeInTheDocument();
+  expect(screen.queryByLabelText("主线最终审批人")).toBeNull(); expect(screen.queryByLabelText("财务线最终审批人")).toBeNull();
+  fill("作废理由", "供应商停业"); click("确认申请作废退供"); await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]!.body).toEqual({ reason: "供应商停业", idempotency_key: expect.any(String) });
 });

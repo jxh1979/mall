@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -178,10 +178,12 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
   });
 
   // 第 859 条：账面数是整个库房的合计，分批各登一次会把库存扣光。
-  it("没有批次框与批次列；实盘数量写明按整仓合计填", async () => {
+  // 第 1048 条：清点前登记的报损已从账面数扣掉，碎瓶还放在店里也不能再数；清点后才登记的退回账面，那时还在架上，要照数。
+  it("没有批次框与批次列；实盘数量写明按整仓合计填、清点时刻前已登记报损的不要数进去、之后才登记的照数", async () => {
     renderPage();
     await openFirstStocktake();
-    await waitFor(() => expect(screen.getByTestId("stocktake-variance-counted").closest("label")?.textContent ?? "").toContain("按整仓合计填"));
+    await waitFor(() => expect(screen.getByTestId("stocktake-variance-counted").closest("label")?.textContent ?? "")
+      .toContain("按整仓合计填；清点时刻前已登记报损的不要数进去，账面数量已经扣掉；清点时刻后才登记的照数"));
     expect(screen.getByTestId("stocktake-detail").textContent).not.toContain("批次");
   });
 
@@ -338,8 +340,8 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
   });
 
   // 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」）：不持 inventory.cost.view 的读者，
-  // 接口隐去差异金额（variance_amount_cent 为空），另给不含价格的 has_variance_amount；页面金额显示「—」，「过账」按 has_variance_amount 出现。
-  it("差异金额被隐去时显示「—」，复核通过未过账的差异按「有差异金额」给「过账」", async () => {
+  // 接口隐去差异金额（variance_amount_cent 为空），另给不含价格的 has_variance_amount；有差异金额的写「无权查看」、没有的写「—」，「过账」按 has_variance_amount 出现。
+  it("差异金额被隐去时写「无权查看」，复核通过未过账的差异按「有差异金额」给「过账」", async () => {
     renderPage({ variances: [
       { id: "v-masked", stocktake_id: "st-1", item_id: "item-1", book_qty: 10, counted_qty: 8, variance_qty: -2, variance_amount_cent: null, has_variance_amount: true, reason: "shortage", review_status: "approved", reviewed_by: "u-boss", reviewed_at: "2026-11-19T19:00:00Z" },
       { id: "v-masked-zero", stocktake_id: "st-1", item_id: "item-2", book_qty: 6, counted_qty: 5, variance_qty: -1, variance_amount_cent: null, has_variance_amount: false, reason: "shortage", review_status: "approved", reviewed_by: "u-boss", reviewed_at: "2026-11-19T19:10:00Z" },
@@ -347,7 +349,8 @@ describe("InventoryStocktakePage 第 351 条库存盘点页", () => {
     await openFirstStocktake();
     await waitFor(() => expect(screen.getByTestId("stocktake-variance-row-v-masked").textContent ?? "").toContain("麦卡伦 18 年"), { timeout: 3000 });
     await waitFor(() => expect(screen.queryByTestId("stocktake-variance-post-v-masked")).not.toBeNull(), { timeout: 3000 });
-    expect(screen.getByTestId("stocktake-variance-row-v-masked").querySelectorAll("td")[5]!.textContent).toBe("—");
+    expect(screen.getByTestId("stocktake-variance-row-v-masked").querySelectorAll("td")[5]!.textContent).toBe("无权查看");
+    expect(screen.getByTestId("stocktake-variance-row-v-masked-zero").querySelectorAll("td")[5]!.textContent).toBe("—");
     expect(screen.queryByTestId("stocktake-variance-post-v-masked-zero")).toBeNull();
     expect(screen.getByTestId("stocktake-variance-row-v-masked-zero").lastElementChild?.textContent).toBe("—");
   });

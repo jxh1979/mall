@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.90
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.91
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1555 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1557 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3110 | 人工事件矩阵正文未覆盖 3061 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1555 | 人工任务映射正文未逐项覆盖 1549 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 955 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3114 | 人工事件矩阵正文未覆盖 3065 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1557 | 人工任务映射正文未逐项覆盖 1551 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 957 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -315,7 +315,7 @@
 | `inventory.handover.review` | staff-token | project-warehouse-bar | 1 | reviewTraceHandoverException | OpenAPI 补充，以本附录为准 |
 | `inventory.handover.scan` | staff-token | project-warehouse-bar | 8 | scanTraceCodeHandover, listTraceHandovers, createTraceHandover, getTraceHandover, backfillTraceHandoverSegment, scanTraceSegment, reportRobotSegment, listTraceCodeOutboundOrders | OpenAPI 补充，以本附录为准 |
 | `inventory.high_value.review` | staff-token | project, project-bar-customer, project-merchant, project-warehouse-bar | 6 | markInventoryItemHighValue, listHighValueReviews, reviewHighValue, correctDamageReport, dismissSavedBottleDispute, approveSavedBottleRemedy | OpenAPI 补充，以本附录为准 |
-| `inventory.purchase_request.manage` | staff-token | project-merchant | 11 | createPurchaseRequest, approvePurchaseRequest, orderPurchaseRequest, arrivePurchaseRequest, receivePurchaseRequest, getPurchaseSuggestions, resolvePurchaseQuantity, registerPurchaseConsignmentSale, requestPurchaseReturn, handoverPurchaseReturn, requestPurchasePrepaymentResolution | 已在权限矩阵正文出现 |
+| `inventory.purchase_request.manage` | staff-token | project-merchant | 13 | createPurchaseRequest, approvePurchaseRequest, orderPurchaseRequest, arrivePurchaseRequest, receivePurchaseRequest, getPurchaseSuggestions, resolvePurchaseQuantity, registerPurchaseConsignmentSale, requestPurchaseReturn, handoverPurchaseReturn, voidPurchaseReturn, withdrawPurchaseReturn ... | 已在权限矩阵正文出现 |
 | `inventory.purchase_request.view` | staff-token | project-merchant | 3 | listPurchaseRequests, getPurchaseWorkbenchOptions, getPurchaseWorkflowDetail | 已在权限矩阵正文出现 |
 | `inventory.purchase.approve` | staff-token | project-merchant | 1 | confirmPurchaseConsignmentSale | OpenAPI 补充，以本附录为准 |
 | `inventory.risk_alert.view` | staff-token | warehouse | 1 | listInventoryRiskAlerts | OpenAPI 补充，以本附录为准 |
@@ -2013,6 +2013,8 @@
 | `inventory.purchase.completed` | success | `resolvePurchaseQuantity` | `POST` | `/api/v1/inventory/purchase-requests/{id}/resolutions` | INV-库存存酒 | `inventory.purchase_request.manage` | 接口级事件，以本附录为准 |
 | `inventory.purchase.completed` | success | `reviewPurchaseReturnFinance` | `POST` | `/api/v1/inventory/purchase-returns/{id}/finance-review` | INV-库存存酒 | `finance.ar_ap.manage` | 接口级事件，以本附录为准 |
 | `inventory.purchase.completed` | success | `saveSupplyContractTerms` | `POST` | `/api/v1/inventory/supply-contracts/{id}/terms` | INV-库存存酒 | `inventory.supply_contract.manage` | 接口级事件，以本附录为准 |
+| `inventory.purchase.completed` | success | `voidPurchaseReturn` | `POST` | `/api/v1/inventory/purchase-returns/{id}/void` | INV-库存存酒 | `inventory.purchase_request.manage` | 接口级事件，以本附录为准 |
+| `inventory.purchase.completed` | success | `withdrawPurchaseReturn` | `POST` | `/api/v1/inventory/purchase-returns/{id}/withdraw` | INV-库存存酒 | `inventory.purchase_request.manage` | 接口级事件，以本附录为准 |
 | `inventory.purchase.failed` | failure | `allocatePurchasePrepayment` | `POST` | `/api/v1/inventory/purchase-requests/{id}/prepayment-allocations` | INV-库存存酒 | `finance.ar_ap.manage` | 接口级事件，以本附录为准 |
 | `inventory.purchase.failed` | failure | `approvePurchaseRequest` | `POST` | `/api/v1/inventory/purchase-requests/{id}/approve` | INV-库存存酒 | `inventory.purchase_request.manage` | 接口级事件，以本附录为准 |
 | `inventory.purchase.failed` | failure | `approveSupplyContract` | `POST` | `/api/v1/inventory/supply-contracts/{id}/approve` | INV-库存存酒 | `inventory.supply_contract.manage` | 接口级事件，以本附录为准 |
@@ -2030,6 +2032,8 @@
 | `inventory.purchase.failed` | failure | `resolvePurchaseQuantity` | `POST` | `/api/v1/inventory/purchase-requests/{id}/resolutions` | INV-库存存酒 | `inventory.purchase_request.manage` | 接口级事件，以本附录为准 |
 | `inventory.purchase.failed` | failure | `reviewPurchaseReturnFinance` | `POST` | `/api/v1/inventory/purchase-returns/{id}/finance-review` | INV-库存存酒 | `finance.ar_ap.manage` | 接口级事件，以本附录为准 |
 | `inventory.purchase.failed` | failure | `saveSupplyContractTerms` | `POST` | `/api/v1/inventory/supply-contracts/{id}/terms` | INV-库存存酒 | `inventory.supply_contract.manage` | 接口级事件，以本附录为准 |
+| `inventory.purchase.failed` | failure | `voidPurchaseReturn` | `POST` | `/api/v1/inventory/purchase-returns/{id}/void` | INV-库存存酒 | `inventory.purchase_request.manage` | 接口级事件，以本附录为准 |
+| `inventory.purchase.failed` | failure | `withdrawPurchaseReturn` | `POST` | `/api/v1/inventory/purchase-returns/{id}/withdraw` | INV-库存存酒 | `inventory.purchase_request.manage` | 接口级事件，以本附录为准 |
 | `inventory.quarantine.disposition_complete_failed` | failure | `completeQuarantineDisposition` | `POST` | `/api/v1/inventory/quarantine/dispositions/{id}/complete` | INV-库存存酒 | `inventory.stock.adjust` | 接口级事件，以本附录为准 |
 | `inventory.quarantine.disposition_completed` | success | `completeQuarantineDisposition` | `POST` | `/api/v1/inventory/quarantine/dispositions/{id}/complete` | INV-库存存酒 | `inventory.stock.adjust` | 接口级事件，以本附录为准 |
 | `inventory.quarantine.disposition_request_failed` | failure | `requestQuarantineDisposition` | `POST` | `/api/v1/inventory/quarantine/{id}/dispositions` | INV-库存存酒 | `inventory.stock.adjust` | 接口级事件，以本附录为准 |
@@ -4494,6 +4498,8 @@
 | INV-库存存酒 | `transferStockMovement` | `POST` | `/api/v1/inventory/stock-movements/transfer` | 调拨库存流水 | `inventory.stock.move` | `inventory.stock_transfer.created` / `inventory.stock_transfer.created_failed` | web | operation 级补充 |
 | INV-库存存酒 | `updateInventoryItemSafetyStock` | `POST` | `/api/v1/inventory/items/{id}/safety-stock` | 修改已有物料的安全库存 | `inventory.stock.move` | `inventory.item.safety_stock_updated` / `inventory.item.safety_stock_update_failed` | web | operation 级补充 |
 | INV-库存存酒 | `voidDispatchIssue` | `POST` | `/api/v1/inventory/dispatch-issues/{id}/void` | 作废一笔派驻人员领用登记（理由必填） | `inventory.stock.move` | `inventory.dispatch_issue.voided` / `inventory.dispatch_issue.void_failed` | web | operation 级补充 |
+| INV-库存存酒 | `voidPurchaseReturn` | `POST` | `/api/v1/inventory/purchase-returns/{id}/void` | 申请作废已批准、尚未交接的退供 | `inventory.purchase_request.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
+| INV-库存存酒 | `withdrawPurchaseReturn` | `POST` | `/api/v1/inventory/purchase-returns/{id}/withdraw` | 撤回未批准的退供申请或作废申请 | `inventory.purchase_request.manage` | `inventory.purchase.completed` / `inventory.purchase.failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
 | INV-库存存酒 | `withdrawWarehouseLocationRequest` | `POST` | `/api/v1/inventory/warehouse-locations/requests/{review_id}/withdraw` | 撤回待审批的新收货库位申请 | `inventory.stock.move` | `inventory.warehouse_location.request_withdrawn` / `inventory.warehouse_location.request_withdraw_failed` | staff_work_phone, web, mobile_admin | operation 级补充 |
 | OPEN-开放平台 | `getOpenEventResult` | `GET` | `/api/open/d/{endpoint_key}/events/{event_id}` | 回调处理结果查询 | `not_applicable` | `api_call.logged` / `api_call.rejected` | <br>channel: server-to-server | operation 级补充 |
 | OPEN-开放平台 | `getOpenParkingConfig` | `GET` | `/api/open/d/{endpoint_key}/parking/config` | 停车系统拉取平台下发配置 | `not_applicable` | `api_call.logged` / `api_call.rejected` | <br>channel: server-to-server | operation 级补充 |

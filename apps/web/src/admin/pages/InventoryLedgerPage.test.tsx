@@ -1,5 +1,5 @@
-// 文件版本：V0.10
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.11
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { InventoryLedgerPage } from "./InventoryLedgerPage";
@@ -43,13 +43,14 @@ function makeApi(get = getResolver()): AdminApiClient {
 
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
 
-function renderPage(api: AdminApiClient = makeApi()) {
+function renderPage(api: AdminApiClient = makeApi(), over: Partial<AdminPageProps> = {}) {
   const props: AdminPageProps = {
     api,
     user: { id: "u1", username: "admin", accountType: "platform_admin" },
     setActionResult: vi.fn(),
     setGlobalError: vi.fn(),
     effectivePermissions: ADMIN_PERMS,
+    ...over,
   };
   render(<InventoryLedgerPage {...props} />);
 }
@@ -270,7 +271,36 @@ describe("InventoryLedgerPage 成本台账（V296 移动加权）", () => {
     expect(card).toContain("无成本基准 1 笔");
   });
 
-  it("汇总接口失败降级为“暂无数据”，台账主链不受影响", async () => {
+  const staffWith = (grants: string[], merchantId?: string): Partial<AdminPageProps> => ({
+    user: { id: "u-staff", username: "库管", accountType: "staff", merchantId },
+    effectivePermissions: { status: "ready", value: { grants, denies: [], wildcard: false } },
+  });
+
+  // 第 673 条（PGM:660「没有相应价格权限的商户人员不得查看」）。
+  it("没有成本查看权：不请求成本汇总，不显示出库成本小卡、成本列与详情里的单价和成本", async () => {
+    const api = makeApi();
+    renderPage(api, staffWith(["inventory.stock.view"], "m-1"));
+    await waitFor(() => expect(screen.queryByTestId("inventory-ledger-movements-table")?.textContent ?? "").toContain("i-1"));
+    expect(vi.mocked(api.get).mock.calls.filter(([path]) => String(path).includes("cost-summary"))).toEqual([]);
+    expect(screen.queryByTestId("inventory-cost-summary-card")).toBeNull();
+    expect(screen.getByTestId("inventory-ledger-movements-table").textContent).not.toMatch(/成本|¥/);
+    fireEvent.click(screen.getByTestId("inventory-movement-row-sm-2"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).not.toMatch(/单价|成本|¥/);
+  });
+
+  it("有成本查看权、不挂商户的员工：空成本写明也可能不在可查看的范围；商户账号照旧写无成本基准", async () => {
+    const costGrants = ["inventory.stock.view", "inventory.cost.view"];
+    renderPage(makeApi(), staffWith(costGrants));
+    await waitFor(() => expect(screen.queryByTestId("inventory-movement-row-sm-1")?.querySelectorAll("td")[2]?.textContent)
+      .toBe("无成本基准，或不在可查看成本的范围"));
+    fireEvent.click(screen.getByTestId("inventory-movement-row-sm-1"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("单价无成本基准，或不在可查看成本的范围");
+    cleanup();
+    renderPage(makeApi(), staffWith(costGrants, "m-1"));
+    await waitFor(() => expect(screen.queryByTestId("inventory-movement-row-sm-1")?.querySelectorAll("td")[2]?.textContent).toBe("无成本基准"));
+  });
+
+  it("有成本查看权但汇总读取失败：小卡写读取失败，台账主链不受影响", async () => {
     const failing = vi.fn().mockImplementation((path: string) => {
       if (path.includes("/inventory/items")) return Promise.resolve(ITEMS);
       if (path.includes("/inventory/stock-balances")) return Promise.resolve(BALANCES);
@@ -279,7 +309,7 @@ describe("InventoryLedgerPage 成本台账（V296 移动加权）", () => {
       return Promise.resolve([]);
     });
     renderPage(makeApi(failing));
-    await waitFor(() => expect(screen.getByTestId("inventory-cost-summary-card")).toBeTruthy());
+    await waitFor(() => expect(screen.queryByTestId("inventory-cost-summary-card")?.textContent ?? "").toContain("读取失败，请刷新"));
     expect(screen.getByTestId("inventory-cost-summary-total").textContent).toBe("—");
     expect(screen.getByTestId("inventory-ledger-movements-table")).toBeTruthy();
   });
@@ -425,7 +455,7 @@ describe("InventoryLedgerPage 吧台消耗统计（第十八批 K 段 97-R4）",
 });
 
 // 第十八批 DF 段 463-R6 J463-31（判-3②；裁决 77；全表 #231「结存照常，汇总与统计只算时段内」）：外部人员账号看出库成本小卡与吧台消耗统计时
-// 写明只统计时段内；取不到成本时不写，免得把「无权」说成「被截」；其他账号不写。
+// 写明只统计时段内；取不到成本时不写，免得把「读取失败」说成「被截」；其他账号不写。
 describe("InventoryLedgerPage 外部人员账号写明只统计时段内（第十八批 DF 段 463-R6）", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -457,7 +487,7 @@ describe("InventoryLedgerPage 外部人员账号写明只统计时段内（第�
     await waitFor(() => expect(screen.queryByTestId("inventory-bar-consumption-window-note")?.textContent ?? "").toContain("只统计时段内"));
   });
 
-  it("外部人员账号取不到成本（403）：成本小卡不写时段提示", async () => {
+  it("外部人员账号成本汇总读取失败：成本小卡不写时段提示", async () => {
     renderAs("outsourced_vendor", () => Promise.reject(new Error("当前账号无权进行此操作")));
     await waitFor(() => expect(screen.getByTestId("inventory-cost-summary-total").textContent).toBe("—"));
     expect(screen.queryByTestId("inventory-cost-summary-window-note")).toBeNull();

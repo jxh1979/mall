@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.29
+// 文件版本：V0.30
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -217,8 +217,19 @@ class JdbcInventoryRepository implements InventoryRepository {
     @Override
     public int bookQuantityAt(String itemId, String warehouseId, Instant countedAt) {
         // 现有余额减去清点之后的净进出；一条语句取，两者之间不会夹进别的变动。盘点纠账是补记早已发生的差额，不是清点后的进出，不退回；
-        // 报损更正（冲回与重登）同理，按最初那张报损的登记时刻看是不是清点前的事。没有更正关系的报损仍按流水时刻。
+        // 报损（含更正的冲回与重登）按最初那张的登记时刻看是不是清点前的事：清点前登记的已经不在架上，还在等主管复核、没扣余额的先减掉。
         Integer book = jdbcTemplate.queryForObject("""
+                WITH RECURSIVE report AS (
+                    SELECT a.id, a.corrects_adjustment_id, a.created_at
+                      FROM inventory_stock_adjustments a
+                     WHERE a.item_id = :item_id
+                       AND a.adjustment_type IN ('damage', 'loss', 'waste')
+                    UNION ALL
+                    SELECT r.id, a.corrects_adjustment_id, a.created_at
+                      FROM report r
+                      JOIN inventory_stock_adjustments a ON a.id = r.corrects_adjustment_id),
+                reported_before AS (
+                    SELECT id FROM report WHERE corrects_adjustment_id IS NULL AND created_at <= :counted_at)
                 SELECT COALESCE(SUM(b.quantity - (
                            SELECT COALESCE(SUM(CASE WHEN m.target_location_id = b.location_id THEN m.quantity ELSE 0 END
                                              - CASE WHEN m.source_location_id = b.location_id THEN m.quantity ELSE 0 END), 0)
@@ -226,19 +237,13 @@ class JdbcInventoryRepository implements InventoryRepository {
                             WHERE m.item_id = b.item_id
                               AND b.location_id IN (m.source_location_id, m.target_location_id)
                               AND m.business_type IS DISTINCT FROM 'inventory_variance'
-                              AND NOT EXISTS (
-                                  WITH RECURSIVE report AS (
-                                      SELECT a.corrects_adjustment_id, a.created_at,
-                                             m.business_type = 'inventory_stock_adjustment_correction' AS corrected
-                                        FROM inventory_stock_adjustments a
-                                       WHERE a.id = m.business_id
-                                      UNION ALL
-                                      SELECT a.corrects_adjustment_id, a.created_at, TRUE
-                                        FROM report r
-                                        JOIN inventory_stock_adjustments a ON a.id = r.corrects_adjustment_id)
-                                  SELECT 1 FROM report
-                                   WHERE corrected AND corrects_adjustment_id IS NULL AND created_at <= :counted_at)
-                              AND m.created_at > :counted_at)), 0)
+                              AND NOT EXISTS (SELECT 1 FROM reported_before r WHERE r.id = m.business_id)
+                              AND m.created_at > :counted_at)
+                       - (SELECT COALESCE(SUM(a.quantity), 0)
+                            FROM inventory_stock_adjustments a
+                            JOIN reported_before r ON r.id = a.id
+                           WHERE a.location_id = b.location_id
+                             AND a.status = 'pending_review')), 0)
                   FROM inventory_stock_balances b
                  WHERE b.item_id = :item_id
                    AND b.warehouse_id = :warehouse_id

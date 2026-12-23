@@ -1,6 +1,6 @@
 package com.complex.platform.dealer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -81,6 +81,7 @@ class DealerQualityReturnToSupplierProdHttpTests {
     private final String buyerId = "buyer_" + suffix, salesId = "sales_" + suffix, managerId = "manager_" + suffix;
     private final String financeId = "finance_" + suffix, storeId = "store_" + suffix;
     private RequestPostProcessor buyer, manager, finance;
+    private WebLoginFixture login;
 
     @BeforeEach
     void seed() throws Exception {
@@ -93,7 +94,7 @@ class DealerQualityReturnToSupplierProdHttpTests {
                 + " VALUES(?,?,'business_license',current_date-1,current_date+365,'active')", "qual_" + suffix, supplier);
         jdbc.update("INSERT INTO warehouses(id,project_id,warehouse_type,name,status) VALUES(?,?,'main','经销中心仓','active')", warehouse, project);
         jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?)", shelf, warehouse);
-        WebLoginFixture login = new WebLoginFixture(mvc, jdbc);
+        login = new WebLoginFixture(mvc, jdbc);
         String[] dealer = {"dealer.view", "dealer.manage", "dealer.review", "dealer.price_catalog.edit", "dealer.price_catalog.approve", "dealer.order.view",
                 "dealer.order.manage", "dealer.order.review", "dealer.order.payment.verify", "dealer.order.ship", "dealer.return.view",
                 "dealer.return.manage", "dealer.return.review", "dealer.return.inspect", "evidence.attachment.create", "evidence.timeline.view"};
@@ -213,6 +214,153 @@ class DealerQualityReturnToSupplierProdHttpTests {
                 .andExpect(jsonPath("$.data.quarantine_lots.length()").value(0));
     }
 
+    /** 第 1049 条（BSM:1162）：已批准、没交接的退供经原审批线作废后放出数量，审批中不能交接。 */
+    @Test
+    void approvedReturnIsVoidedThroughTheSameApprovalAndReleasesTheGoods() throws Exception {
+        String receipt = purchased("credit_term"), lot = qualityReturn(10, 5), ret = approvedReturn(receipt, 3, lot);
+        assertThat(returnable(lot)).isEqualTo(2);
+
+        String review = at(voidReturn(buyer, ret, "供应商只收两箱").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("approved")).andExpect(jsonPath("$.data.void_reason").value("供应商只收两箱"))
+                .andExpect(jsonPath("$.data.void_status").value("pending_review")).andReturn(), "void_review_id");
+        mvc.perform(get(INVENTORY + "purchase-requests/" + purchase).with(buyer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.returns[0].void_status").value("pending_review")).andExpect(jsonPath("$.data.returns[0].void_review_id").value(review));
+        voidReturn(buyer, ret, "再提一次").andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("PURCHASE_WORKFLOW_INVALID"));
+        handOver(ret).andExpect(status().isConflict()).andExpect(jsonPath("$.message", containsString("作废申请审批中，不能交接")));
+        assertThat(returnable(lot)).isEqualTo(2);
+        String original = jdbc.queryForObject("SELECT reason FROM supervisor_review_decisions WHERE review_id=?", String.class, review);
+        assertThat(original).startsWith("申请作废这张已批准、尚未交接的退供");
+        var facts = json.readTree(original.substring(original.indexOf('{')));
+        assertThat(facts.path("reason").asText()).isEqualTo("供应商只收两箱");
+        assertThat(facts.path("quantity").asInt()).isEqualTo(3);
+        assertThat(facts.at("/quarantine_lot/id").asText()).isEqualTo(lot);
+
+        decide(finance, review, "approved");
+        assertThat(returnStatus(ret)).isEqualTo("approved");
+        decide(manager, review, "approved");
+        assertThat(returnStatus(ret)).isEqualTo("voided");
+        assertThat(returnable(lot)).isEqualTo(5);
+        assertStock(95, 90, 5);
+        assertThat(payable()).isEqualTo(20_000);
+        handOver(ret).andExpect(status().isConflict());
+        voidReturn(buyer, ret, "再作废").andExpect(status().isConflict());
+        propose(receipt, 2, lot, null).andExpect(status().isOk());
+        assertThat(returnable(lot)).isEqualTo(3);
+    }
+
+    /** 作废申请被驳回可写新理由再提，没批的能撤回；两种情况原退供都照常交接，交接后不能再作废。 */
+    @Test
+    void rejectedOrWithdrawnVoidKeepsTheReturnReadyForHandover() throws Exception {
+        String receipt = purchased("credit_term"), lot = qualityReturn(10, 5), ret = approvedReturn(receipt, 3, lot);
+        String first = at(voidReturn(buyer, ret, "供应商改口").andExpect(status().isOk()).andReturn(), "void_review_id");
+        decide(finance, first, "rejected");
+        assertThat(returnStatus(ret)).isEqualTo("approved");
+        withdraw(buyer, ret).andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("PURCHASE_WORKFLOW_INVALID"));
+
+        String second = at(voidReturn(buyer, ret, "供应商书面拒收").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.void_reason").value("供应商书面拒收")).andReturn(), "void_review_id");
+        assertThat(second).isNotEqualTo(first);
+        withdraw(buyer, ret).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("approved"))
+                .andExpect(jsonPath("$.data.void_status").value("withdrawn"));
+        refuse(finance, second);
+        assertThat(returnable(lot)).isEqualTo(2);
+
+        handOver(ret).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("handed_over"));
+        assertStock(92, 90, 2);
+        voidReturn(buyer, ret, "交接后反悔").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message", containsString("只有已批准、尚未交接的退供才能申请作废")));
+        withdraw(buyer, ret).andExpect(status().isConflict());
+    }
+
+    /** 规矩 48：没批的退供申请由申请人撤回，审批单一并撤掉，数量放出。 */
+    @Test
+    void pendingReturnIsWithdrawnTogetherWithItsReview() throws Exception {
+        String receipt = purchased("credit_term"), lot = qualityReturn(10, 5);
+        var asked = propose(receipt, 4, lot, null).andExpect(status().isOk()).andReturn();
+        String ret = at(asked, "id"), review = at(asked, "review_id");
+        assertThat(returnable(lot)).isEqualTo(1);
+        withdraw(buyer, ret).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("withdrawn"));
+        assertThat(jdbc.queryForObject("SELECT review_status FROM supervisor_review_decisions WHERE review_id=?", String.class, review)).isEqualTo("withdrawn");
+        assertThat(returnable(lot)).isEqualTo(5);
+        refuse(manager, review);
+        assertThat(returnStatus(ret)).isEqualTo("withdrawn");
+        voidReturn(buyer, ret, "已撤回").andExpect(status().isConflict());
+    }
+
+    /** 只有申请人本人和最高权限能办；最高权限提交即作废，不填审批人、不建审批单。 */
+    @Test
+    void onlyTheApplicantOrTheMasterVoidsAndWithdraws() throws Exception {
+        String receipt = purchased("credit_term"), lot = qualityReturn(10, 5), ret = approvedReturn(receipt, 3, lot);
+        var pending = at(propose(receipt, 1, lot, null).andExpect(status().isOk()).andReturn(), "id");
+        String elsewhere = "project_other_" + suffix;
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'mall','别的综合体','active',now(),now())", elsewhere);
+        var colleague = login.staff("colleague_" + suffix, "staff", project, null, "inventory.purchase_request.manage");
+        var outsider = login.staff("outsider_" + suffix, "staff", elsewhere, null, "inventory.purchase_request.manage");
+        voidReturn(colleague, ret, "代办").andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PURCHASE_RETURN_NOT_REQUESTER"));
+        withdraw(colleague, pending).andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PURCHASE_RETURN_NOT_REQUESTER"));
+        voidReturn(outsider, ret, "代办").andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("CROSS_PROJECT_FORBIDDEN"));
+        withdraw(outsider, pending).andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("CROSS_PROJECT_FORBIDDEN"));
+
+        int reviews = count("supervisor_review_decisions");
+        send(login.master(), "purchase-returns/" + ret + "/void", Map.of("reason", "供应商停业")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("voided")).andExpect(jsonPath("$.data.void_reason").value("供应商停业"))
+                .andExpect(jsonPath("$.data.void_review_id").doesNotExist());
+        assertThat(count("supervisor_review_decisions")).isEqualTo(reviews);
+        withdraw(login.master(), pending).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("withdrawn"));
+        assertThat(returnable(lot)).isEqualTo(5);
+    }
+
+    @Test
+    void voidNeedsAReasonAndTheSameSubmissionCountsOnce() throws Exception {
+        String receipt = purchased("credit_term"), lot = qualityReturn(10, 5), ret = approvedReturn(receipt, 3, lot);
+        voidReturn(buyer, ret, " ").andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+        var body = Map.of("reason", "供应商不收", "final_approver_id", managerId, "parallel_lines", financeLine(), "idempotency_key", key());
+        String review = at(send(buyer, "purchase-returns/" + ret + "/void", body).andExpect(status().isOk()).andReturn(), "void_review_id");
+        send(buyer, "purchase-returns/" + ret + "/void", body).andExpect(status().isOk()).andExpect(jsonPath("$.data.void_review_id").value(review));
+        assertThat(count("supervisor_review_decisions WHERE object_type='purchase_return' AND object_id=?", ret)).isEqualTo(2);
+    }
+
+    /** PGM:660：没有成本查看权的申请人，作废与撤回的返回里都不带金额，库里金额不变。 */
+    @Test
+    void voidAndWithdrawHideMoneyFromAnApplicantWithoutCostPermission() throws Exception {
+        String receipt = purchased("credit_term"), lot = qualityReturn(10, 5), ret = approvedReturn(receipt, 3, lot);
+        jdbc.update("DELETE FROM role_permissions WHERE role_id=? AND permission_code='inventory.cost.view'", "role_" + buyerId);
+        for (var response : List.of(voidReturn(buyer, ret, "供应商不收"), withdraw(buyer, ret))) {
+            var row = json.readTree(response.andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).path("data");
+            assertThat(row.path("quantity").asInt()).isEqualTo(3);
+            row.fieldNames().forEachRemaining(field -> {
+                if (field.endsWith("_cent")) assertThat(row.path(field).isNull()).as(field).isTrue();
+            });
+        }
+        assertThat(jdbc.queryForObject("SELECT confirmed_amount_cent FROM purchase_returns WHERE id=?", Integer.class, ret)).isEqualTo(600);
+    }
+
+    private String approvedReturn(String receipt, int quantity, String lot) throws Exception {
+        var asked = propose(receipt, quantity, lot, null).andExpect(status().isOk()).andReturn();
+        decide(finance, at(asked, "review_id"), "approved");
+        decide(manager, at(asked, "review_id"), "approved");
+        return at(asked, "id");
+    }
+
+    private ResultActions voidReturn(RequestPostProcessor who, String ret, String reason) throws Exception {
+        return send(who, "purchase-returns/" + ret + "/void", Map.of("reason", reason, "final_approver_id", managerId, "parallel_lines", financeLine()));
+    }
+
+    private ResultActions withdraw(RequestPostProcessor who, String ret) throws Exception {
+        return send(who, "purchase-returns/" + ret + "/withdraw", Map.of());
+    }
+
+    private String returnStatus(String ret) {
+        return jdbc.queryForObject("SELECT status FROM purchase_returns WHERE id=?", String.class, ret);
+    }
+
+    /** 已撤回的审批单不能再批。 */
+    private void refuse(RequestPostProcessor who, String review) throws Exception {
+        mvc.perform(post("/api/v1/platform/supervisor-review/" + review + "/approve").with(who).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("decision", "approved", "idempotency_key", key(), "comment", "核对实物与单据", "operator_note", "退供审批"))))
+                .andExpect(status().isNotFound());
+    }
+
     private String lot(String tag, String goods, String owner, String source) {
         String id = "iql_" + tag + suffix, place = "loc_" + tag + suffix;
         jdbc.update("INSERT INTO inventory_stock_balances(id,item_id,location_id,quantity,reserved_quantity,available_quantity,updated_at,warehouse_id,project_id,quarantined_quantity,merchant_id)"
@@ -310,7 +458,7 @@ class DealerQualityReturnToSupplierProdHttpTests {
 
     private ResultActions send(RequestPostProcessor who, String path, Map<String, ?> body) throws Exception {
         var data = new LinkedHashMap<String, Object>(body);
-        data.put("idempotency_key", key());
+        data.putIfAbsent("idempotency_key", key());
         return mvc.perform(post(INVENTORY + path).with(who).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(data)));
     }
 

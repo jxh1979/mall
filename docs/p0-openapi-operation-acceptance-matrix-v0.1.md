@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.90
+# P0 OpenAPI Operation 验收矩阵 V1.91
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1555 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1557 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -1456,6 +1456,8 @@
 | inventory | `POST` | `/api/v1/inventory/purchase-requests/{id}/prepayment-allocations` | `allocatePurchasePrepayment` | 用原真实预付款冲抵本采购当前应付 | `PurchasePrepaymentAllocationRequest` | `finance.ar_ap.manage` | `staff-token` | `project-merchant` | staff_work_phone, web, mobile_admin | 是 | `inventory.purchase.completed` | `inventory.purchase.failed` |
 | inventory | `POST` | `/api/v1/inventory/purchase-requests/{id}/returns` | `requestPurchaseReturn` | 发起退供应商主线及财务审批 | `PurchaseReturnRequest` | `inventory.purchase_request.manage` | `staff-token` | `project-merchant` | staff_work_phone, web, mobile_admin | 是 | `inventory.purchase.completed` | `inventory.purchase.failed` |
 | inventory | `POST` | `/api/v1/inventory/purchase-returns/{id}/handover` | `handoverPurchaseReturn` | 登记批准退供的实际交接并出库 | `PurchaseReturnHandoverRequest` | `inventory.purchase_request.manage` | `staff-token` | `project-merchant` | staff_work_phone, web, mobile_admin | 是 | `inventory.purchase.completed` | `inventory.purchase.failed` |
+| inventory | `POST` | `/api/v1/inventory/purchase-returns/{id}/void` | `voidPurchaseReturn` | 申请作废已批准、尚未交接的退供 | `PurchaseReturnVoidRequest` | `inventory.purchase_request.manage` | `staff-token` | `project-merchant` | staff_work_phone, web, mobile_admin | 是 | `inventory.purchase.completed` | `inventory.purchase.failed` |
+| inventory | `POST` | `/api/v1/inventory/purchase-returns/{id}/withdraw` | `withdrawPurchaseReturn` | 撤回未批准的退供申请或作废申请 | `PurchaseReturnWithdrawRequest` | `inventory.purchase_request.manage` | `staff-token` | `project-merchant` | staff_work_phone, web, mobile_admin | 是 | `inventory.purchase.completed` | `inventory.purchase.failed` |
 | inventory | `POST` | `/api/v1/inventory/purchase-returns/{id}/finance-review` | `reviewPurchaseReturnFinance` | 复核退供成本差额并冲应付或登记待回款 | `PurchaseReturnFinanceReviewRequest` | `finance.ar_ap.manage` | `staff-token` | `project-merchant` | staff_work_phone, web, mobile_admin | 是 | `inventory.purchase.completed` | `inventory.purchase.failed` |
 | inventory | `POST` | `/api/v1/inventory/purchase-requests/{id}/prepayment-resolutions` | `requestPurchasePrepaymentResolution` | 按合同申请退未用预付款或减未付预付义务 | `PurchasePrepaymentResolutionRequest` | `inventory.purchase_request.manage` | `staff-token` | `project-merchant` | staff_work_phone, web, mobile_admin | 是 | `inventory.purchase.completed` | `inventory.purchase.failed` |
 | inventory | `POST` | `/api/v1/inventory/purchase-prepayment-resolutions/{id}/post` | `postPurchasePrepaymentResolution` | 完整批准后由财务过账预付余额处理 | `PurchasePrepaymentPostRequest` | `finance.ar_ap.manage` | `staff-token` | `project-merchant` | staff_work_phone, web, mobile_admin | 是 | `inventory.purchase.completed` | `inventory.purchase.failed` |

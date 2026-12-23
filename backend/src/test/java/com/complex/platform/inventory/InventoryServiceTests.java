@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -2343,6 +2343,13 @@ class InventoryServiceTests {
 
     // ── V108/V126：盘点录入闭环测试。 ──
 
+    /** 盘点差异核物料归属（第 674 条）：平台库房的物料不挂商户，商户库房的挂该商户。 */
+    private void fileItem(String id, String merchantId) {
+        Instant now = Instant.now();
+        inventoryRepository.saveInventoryItem(new InventoryItemRecord(
+                id, null, "盘点物料", "spirit", "bottle", null, false, 0, "active", now, now, merchantId, false));
+    }
+
     @Test
     void createStocktakeStartsInCountingAndIsIdempotent() {
         CreateStocktakeRequest request = new CreateStocktakeRequest(
@@ -2368,6 +2375,7 @@ class InventoryServiceTests {
         inventoryRepository.saveStockBalance(new StockBalanceRecord(
                 "bal-var-x", "item_x", "loc_var_x", 10, 0, 10, java.time.Instant.now(), null, "wh_main"));
         // book=10, counted=7 → variance_qty=-3（盘亏）；unit_cost=500 分 → amount=-1500。
+        fileItem("item_x", null);
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
                 "var-1", "item_x",
                 new java.math.BigDecimal("10"), new java.math.BigDecimal("7"),
@@ -2389,6 +2397,7 @@ class InventoryServiceTests {
         // 2e：系统账面 book_qty=5。
         inventoryRepository.saveStockBalance(new StockBalanceRecord(
                 "bal-var-y", "item_y", "loc_var_y", 5, 0, 5, java.time.Instant.now(), null, "wh_main"));
+        fileItem("item_y", null);
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
                 "var-2", "item_y",
                 new java.math.BigDecimal("5"), new java.math.BigDecimal("8"),
@@ -2403,6 +2412,7 @@ class InventoryServiceTests {
     void reviewVarianceApprovedUnlocksFinancePostingPrerequisite() {
         StocktakeRecord stocktake = service.createStocktake(
                 new CreateStocktakeRequest("st-appr", "wh_main", null, null));
+        fileItem("item_a", null);
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
                 "var-appr", "item_a",
                 new java.math.BigDecimal("3"), new java.math.BigDecimal("0"),
@@ -2428,6 +2438,7 @@ class InventoryServiceTests {
         inventoryRepository.saveStockBalance(new StockBalanceRecord(
                 "bal-recon", "item_recon", "loc_recon", 10, 0, 10, java.time.Instant.now(), null, "wh_recon"));
         // 系统 book=10，counted=7 → variance_qty=-3。
+        fileItem("item_recon", null);
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
                 "var-recon", "item_recon",
                 new java.math.BigDecimal("10"), new java.math.BigDecimal("7"),
@@ -2450,6 +2461,7 @@ class InventoryServiceTests {
         inventoryRepository.saveStockBalance(new StockBalanceRecord(
                 "bal-ambi-2", "item_ambi", "loc_ambi_2", 4, 0, 4, java.time.Instant.now(), null, "wh_ambi"));
         // 系统 book=10，counted=8 → -2 盘亏。
+        fileItem("item_ambi", null);
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
                 "var-ambi", "item_ambi",
                 new java.math.BigDecimal("10"), new java.math.BigDecimal("8"),
@@ -2473,6 +2485,7 @@ class InventoryServiceTests {
                 "bal-insf", "item_insf", "loc_insf", 3, 0, 3, java.time.Instant.now(), null, "wh_insf"));
         // 系统 book=3，counted=0 → -3；但若并发已被扣空... 这里直接构造 book>可用：counted=0 book=3 可吸收。
         // 用 counted=-? 不合法；改为 book=3 counted=0 可吸收（3）。为触发不足，另建一笔超额：
+        fileItem("item_insf", null);
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
                 "var-insf", "item_insf",
                 new java.math.BigDecimal("3"), new java.math.BigDecimal("0"),
@@ -2492,6 +2505,7 @@ class InventoryServiceTests {
     void reviewVarianceRejectedSetsTerminalRejected() {
         StocktakeRecord stocktake = service.createStocktake(
                 new CreateStocktakeRequest("st-rej", "wh_main", null, null));
+        fileItem("item_b", null);
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
                 "var-rej", "item_b",
                 new java.math.BigDecimal("4"), new java.math.BigDecimal("4"),
@@ -2507,6 +2521,7 @@ class InventoryServiceTests {
     void reviewVarianceRejectsDuplicateReviewOnNonPending() {
         StocktakeRecord stocktake = service.createStocktake(
                 new CreateStocktakeRequest("st-dup", "wh_main", null, null));
+        fileItem("item_c", null);
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
                 "var-dup", "item_c",
                 new java.math.BigDecimal("2"), new java.math.BigDecimal("1"),
@@ -2529,6 +2544,7 @@ class InventoryServiceTests {
         when(authorizationService.currentActor()).thenReturn(MERCHANT_A_ACTOR);
         StocktakeRecord ownStocktake = service.createStocktake(
                 new CreateStocktakeRequest("st-a", "wh_a", null, null));
+        fileItem("item_a", "m_a");
         service.recordVariance(ownStocktake.id(), new RecordVarianceRequest(
                 "va-a", "item_a",
                 new java.math.BigDecimal("1"), new java.math.BigDecimal("0"),
@@ -2556,6 +2572,7 @@ class InventoryServiceTests {
     void reviewVarianceRejectsForeignStocktakeBinding() {
         StocktakeRecord stocktake = service.createStocktake(
                 new CreateStocktakeRequest("st-bind", "wh_main", null, null));
+        fileItem("item_d", null);
         InventoryVarianceRecord variance = service.recordVariance(stocktake.id(), new RecordVarianceRequest(
                 "var-bind", "item_d",
                 new java.math.BigDecimal("2"), new java.math.BigDecimal("0"),

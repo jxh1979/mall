@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -446,7 +446,7 @@ class InventoryStockProdHttpTests {
             }
         });
         refused.andExpect(status().isConflict()).andExpect(jsonPath("$.detail_code").value("INVENTORY_VARIANCE_BOOK_CHANGED"))
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("请先驳回")));
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("请先驳回，再重新清点实物，按新的清点时刻登记")));
         assertThat(available()).isEqualTo(balance);
         call(reviewer, variance, Map.of("decision", "rejected")).andExpect(status().isOk());
         assertThat(available()).isEqualTo(balance);
@@ -567,7 +567,7 @@ class InventoryStockProdHttpTests {
     }
 
     private String reviewPath() {
-        return "high-value-reviews/" + jdbc.queryForObject("SELECT id FROM inventory_high_value_reviews WHERE merchant_id=?",
+        return "high-value-reviews/" + jdbc.queryForObject("SELECT id FROM inventory_high_value_reviews WHERE merchant_id=? AND review_status='pending'",
                 String.class, merchant) + "/review";
     }
 
@@ -588,6 +588,90 @@ class InventoryStockProdHttpTests {
         assertThat(available()).isEqualTo(4);
         assertThat(adjustmentMovements()).isOne();
         varianceIs(keeper, id, item, 5, 5);
+    }
+
+    /** 高价值物料不填清点时刻登记差异（就是现在，晚于此前登记的报损），核对账面数，返回复核路径。 */
+    private String countedNow(String stocktake, int counted, int book) throws Exception {
+        var data = json.readTree(call(keeper, "stocktakes/" + stocktake + "/variances", Map.of("item_id", item, "counted_qty", counted, "reason", "shortage",
+                "photo_attachment_ids", List.of(upload("count.jpg", "image/jpeg", "photo")),
+                "video_attachment_ids", List.of(upload("count.mp4", "video/mp4", "video"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).path("data");
+        assertThat(new BigDecimal(data.path("book_qty").asText())).isEqualByComparingTo(String.valueOf(book));
+        assertThat(new BigDecimal(data.path("variance_qty").asText())).isEqualByComparingTo(String.valueOf(counted - book));
+        return "stocktakes/" + stocktake + "/variances/" + data.path("id").asText() + "/review";
+    }
+
+    private RequestPostProcessor reviewerOfDamageAndVariance() throws Exception {
+        return login.staff("supervisor_" + suffix, "staff", project, merchant, "inventory.high_value.review", "inventory.stocktake.variance_review");
+    }
+
+    /** 第 1048 条：碎 1 台先登记报损等主管复核，再清点（4 台即只碎这 1 台，3 台即另丢 1 台）；两张单先批哪张，余额都等于实物。 */
+    @ParameterizedTest
+    @CsvSource({"4,true", "4,false", "3,true", "3,false"})
+    void damageRegisteredBeforeTheCountIsDeductedOnceWhicheverIsApprovedFirst(int counted, boolean damageFirst) throws Exception {
+        String damage = submitHighValueDamage(), variance = countedNow(start(), counted, 4);
+        assertThat(available()).isEqualTo(5);
+        var reviewer = reviewerOfDamageAndVariance();
+        for (String review : damageFirst ? List.of(damage, variance) : List.of(variance, damage)) {
+            call(reviewer, review, Map.of("decision", "approved", "reason", "核对实物")).andExpect(status().isOk());
+        }
+        assertThat(available()).isEqualTo(counted);
+    }
+
+    /** 报损被驳回后账面数变了，差异不能照批；重登报损并重新清点，两张批完等于实物 3 台。 */
+    @Test
+    void rejectedDamageMakesTheVarianceBeCountedAgain() throws Exception {
+        String damage = submitHighValueDamage(), stocktake = start(), variance = countedNow(stocktake, 3, 4);
+        var reviewer = reviewerOfDamageAndVariance();
+        call(reviewer, damage, Map.of("decision", "rejected", "reason", "照片拍错了")).andExpect(status().isOk());
+        String again = submitHighValueDamage();
+        approvalIsRefusedBecauseTheBookChanged(reviewer, variance, 5);
+        String recount = countedNow(stocktake, 3, 4);
+        for (String review : List.of(again, recount)) {
+            call(reviewer, review, Map.of("decision", "approved", "reason", "核对实物")).andExpect(status().isOk());
+        }
+        assertThat(available()).isEqualTo(3);
+    }
+
+    /** 第 674 条（PGM:948「盘点差异，都要看商户归属」）：别店的、本库房没有余额的平台物料，以及不存在的编号都不能记进本店盘点单。 */
+    @ParameterizedTest
+    @CsvSource({"平台物料,403,CROSS_MERCHANT_FORBIDDEN", "别店物料,403,CROSS_MERCHANT_FORBIDDEN", "没有的编号,404,INVENTORY_ITEM_NOT_FOUND"})
+    void varianceRefusesAnItemThatIsNeitherOursNorInThisWarehouse(String which, int expected, String code) throws Exception {
+        String what = "other_" + suffix;
+        if (!"没有的编号".equals(which)) {
+            jdbc.update("INSERT INTO inventory_items(id,item_name,item_type,unit,min_quantity,status,merchant_id,created_at,updated_at)"
+                    + " VALUES(?,?,'equipment','台',0,'active',?,now(),now())", what, which, "别店物料".equals(which) ? borrower : null);
+        }
+        recordVariance(keeper, start(), what, 0, COUNTED).andExpect(status().is(expected)).andExpect(jsonPath("$.detail_code").value(code));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_variance WHERE item_id=?", Integer.class, what)).isZero();
+    }
+
+    /** 商户自采合同可以买没有商户归属的平台物料，收进本店库房后照常盘点。 */
+    @Test
+    void platformGoodsReceivedUnderTheMerchantsOwnContractCanBeCounted() throws Exception {
+        String goods = "goods_" + suffix, supplier = "sup_" + suffix, contract = "sc_" + suffix, purchase = "pur_" + suffix, buyer = "buyer_" + suffix;
+        jdbc.update("INSERT INTO inventory_items(id,item_name,item_type,unit,min_quantity,status,created_at,updated_at) VALUES(?,'平台啤酒','beverage','箱',0,'active',now(),now())", goods);
+        jdbc.update("INSERT INTO inventory_suppliers(id,supplier_name,supplier_type,status,created_at,updated_at) VALUES(?,'酒水供应商','general','active',now(),now())", supplier);
+        jdbc.update("INSERT INTO supplier_qualifications(id,supplier_id,qualification_type,valid_from,valid_to,status)"
+                + " VALUES(?,?,'business_license',current_date-1,current_date+365,'active')", "qual_" + suffix, supplier);
+        String terms = json.writeValueAsString(new PurchaseContractTerms("be_" + suffix, "credit_term", "accepted_actual_unit_price", Map.of(),
+                "each_receipt", 30, null, java.time.LocalDate.parse("2026-09-01"), null, null, null));
+        jdbc.update("INSERT INTO supply_contracts(id,contract_no,supplier_id,project_id,merchant_id,contract_mode,valid_from,valid_to,purchasable_scope,approval_status,settlement_terms)"
+                + " VALUES(?,?,?,?,?,'merchant_self_purchase',current_date-1,current_date+365,jsonb_build_array(?::text),'approved',?::jsonb)",
+                contract, "SC-" + suffix, supplier, project, merchant, goods, terms);
+        var purchaser = login.staff(buyer, "staff", project, merchant, "inventory.purchase_request.manage", "evidence.attachment.create");
+        jdbc.update("INSERT INTO inventory_purchase_requests(id,request_no,supplier_id,item_id,quantity,status,project_id,merchant_id,supply_contract_id,contract_snapshot,ordered_at,requested_by,created_at,updated_at)"
+                + " VALUES(?,?,?,?,8,'ordered',?,?,?,jsonb_build_object('terms',?::jsonb),'2026-09-30T02:00:00Z',?,now(),now())",
+                purchase, "PR-" + suffix, supplier, goods, project, merchant, contract, terms, buyer);
+        String proof = json.readTree(mvc.perform(multipart("/api/v1/evidence/attachments/upload")
+                        .file(new MockMultipartFile("file", "receipt.jpg", "image/jpeg", new byte[]{1, 2, 3}))
+                        .param("business_type", "inventory_purchase_request").param("business_id", purchase).param("attachment_role", "photo").with(purchaser))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).path("data").path("id").asText();
+        call(purchaser, "purchase-requests/" + purchase + "/receive", Map.of("location_id", shelf, "warehouse_id", warehouse, "note", "全数合格",
+                "unit_cost_cent", 200, "arrived_quantity", 8, "accepted_quantity", 8, "rejected_quantity", 0, "received_at", COUNTED.minusSeconds(600).toString(),
+                "evidence_attachment_ids", List.of(proof))).andExpect(status().isOk());
+        recordVariance(keeper, start(), goods, 8, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.book_qty").value(8)).andExpect(jsonPath("$.data.variance_qty").value(0));
     }
 
     @Test

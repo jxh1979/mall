@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.90
+  version: V1.91
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -32496,7 +32496,7 @@ paths:
         - inventory
       operationId: recordInventoryStocktakeVariance
       summary: 录入库存盘点差异行
-      description: 第十八批第 24 条 24-R4（ENUM:164「报损/盘点差异/存酒作废须照片+视频双证据+主管复核」；18D 裁决补充第 14 条「只高价值的要」）：高价值物品（最近一次实际到货价大于或等于阈值、手工标记或阈值未配置）差异不为 0 时 photo_attachment_ids 与 video_attachment_ids 必填且须为真实上传的照片、视频（缺 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400）；低价值不要求。差异须经他人复核才纠账。第 835 条：盘点期间业务照常办，请求可带 counted_at 清点时刻，不传取服务器当前时间（晚于当前或早于盘点单建单时刻 400 VALIDATION_FAILED），book_qty 账面数＝该物料在盘点库房的现有余额减去清点时刻之后的净进出（盘点纠账不算进出，清点前登记的报损之后作的更正也不算），响应带 counted_at。第 859 条：counted_qty 按整个盘点库房合计填，同一张盘点单里同一物料只许登记一次，已有未驳回的差异时 409 INVENTORY_VARIANCE_ALREADY_RECORDED，驳回后可重新登记。 第十八批 BK 段修复项 F02（BSM:1165「商品成本按「当前平均进货价」算」）：variance_amount_cent 与 unit_cost_cents 都不传时，按该物料当前平均进货价（成本台账有成本基础时）估算，即 variance_qty×平均进货价；没有成本基础记 0。盘点单已结束（closed）的不能再登记差异（409 STOCKTAKE_NOT_OPEN）。第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_record 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。
+      description: 第十八批第 24 条 24-R4（ENUM:164「报损/盘点差异/存酒作废须照片+视频双证据+主管复核」；18D 裁决补充第 14 条「只高价值的要」）：高价值物品（最近一次实际到货价大于或等于阈值、手工标记或阈值未配置）差异不为 0 时 photo_attachment_ids 与 video_attachment_ids 必填且须为真实上传的照片、视频（缺 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400）；低价值不要求。差异须经他人复核才纠账。第 835 条：盘点期间业务照常办，请求可带 counted_at 清点时刻，不传取服务器当前时间（晚于当前或早于盘点单建单时刻 400 VALIDATION_FAILED），book_qty 账面数＝该物料在盘点库房的现有余额减去清点时刻之后的净进出（盘点纠账不算进出；清点时刻或之前登记的报损已经不在架上，它的扣减和更正冲回都不算清点之后的进出，还在等主管复核、没扣库存的另从账面数里减掉，更正重登的看最初那张的登记时刻，第十八批 FZ 段第 1048 条），响应带 counted_at。第 859 条：counted_qty 按整个盘点库房合计填，清点时刻前已登记报损的实物不要数进去（账面数已经扣掉），清点时刻后才登记的照数，同一张盘点单里同一物料只许登记一次，已有未驳回的差异时 409 INVENTORY_VARIANCE_ALREADY_RECORDED，驳回后可重新登记。第十八批 FZ 段第 674 条（PGM:948「库存报损和盘点差异，都要看商户归属、合同范围和复核权限」）：item_id 查不到物料 404 INVENTORY_ITEM_NOT_FOUND；物料与盘点单不是同一商户、盘点库房里也没有它的余额记录的 403 CROSS_MERCHANT_FORBIDDEN，已收进这间库房的平台物料照收。 第十八批 BK 段修复项 F02（BSM:1165「商品成本按「当前平均进货价」算」）：variance_amount_cent 与 unit_cost_cents 都不传时，按该物料当前平均进货价（成本台账有成本基础时）估算，即 variance_qty×平均进货价；没有成本基础记 0。盘点单已结束（closed）的不能再登记差异（409 STOCKTAKE_NOT_OPEN）。第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_record 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。
       x-permission: inventory.stocktake.variance_record
       x-data-scope: project
       x-terminal-allowed:
@@ -32529,7 +32529,7 @@ paths:
         - inventory
       operationId: reviewInventoryStocktakeVariance
       summary: 复核库存盘点差异（approved/rejected）
-      description: 第十八批第 24 条：录入该差异的人不得复核（409 INVENTORY_VARIANCE_SELF_REVIEW，PGM:529）；带照片与视频的（高价值）差异批准前复核证据文件仍真实存在且类型对得上。第 835 条：响应带 counted_at 清点时刻；批准时按清点时刻重算账面数，登记之后另一张盘点单已为这件物料纠账、清点前登记的报损作了更正、或补登了清点前的进出的，409 INVENTORY_VARIANCE_BOOK_CHANGED，库存不动、差异仍待复核，须先驳回，实物仍对不上的再重新登记。 第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_review 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）；不再按复核人商户比差异商户（差异已核属于该盘点单，盘点单已过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。
+      description: 第十八批第 24 条：录入该差异的人不得复核（409 INVENTORY_VARIANCE_SELF_REVIEW，PGM:529）；带照片与视频的（高价值）差异批准前复核证据文件仍真实存在且类型对得上。第 835 条：响应带 counted_at 清点时刻；批准时按清点时刻重算账面数，登记之后另一张盘点单已为这件物料纠账、清点前登记的报损后来被驳回或作了更正、或补登了清点前的进出的，409 INVENTORY_VARIANCE_BOOK_CHANGED，库存不动、差异仍待复核，须先驳回，再重新清点实物，按新的清点时刻登记（第十八批 FZ 段第 1048 条）。 第十八批 BK 段第 384 条 384-R1：盘点单不存在 404 STOCKTAKE_NOT_FOUND；最高权限与平台管理员不限；商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号（财务 BP、平台库管）须以 inventory.stocktake.variance_review 可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN（没有项目归属的账号 403 PROJECT_SCOPE_REQUIRED）；范围闸在幂等之前（同号重放也先过闸）；不再按复核人商户比差异商户（差异已核属于该盘点单，盘点单已过闸）。不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED。 第十八批 BK 段复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」；ENUM:235；BSM:588）：差异行另带 has_variance_amount（差异金额不为 0 即 true，不含价格）；不持 inventory.cost.view 的读者 variance_amount_cent 为空（null），持的照常返回金额；估算、复核、纠账与过账仍按真实金额。
       x-permission: inventory.stocktake.variance_review
       x-data-scope: project
       x-terminal-allowed:
@@ -68080,13 +68080,131 @@ paths:
         "500":
           $ref: "#/components/responses/Error"
       operationId: handoverPurchaseReturn
-      description: 交接出库取批次前，先把该库位的批次合计对齐到账面余额，多出的部分从最早的批次冲掉；原入库批次已卖光的，不能拿后到的货退（第十八批 FG 段第 833 条）。带 quarantine_lot_id 的退供只减该批隔离余量和库存的隔离数、总数，可用数与入库批次不动，余量不足 409 PURCHASE_WORKFLOW_INVALID（第十八批 FA 段第 793 条）。
+      description: 交接出库取批次前，先把该库位的批次合计对齐到账面余额，多出的部分从最早的批次冲掉；原入库批次已卖光的，不能拿后到的货退（第十八批 FG 段第 833 条）。带 quarantine_lot_id 的退供只减该批隔离余量和库存的隔离数、总数，可用数与入库批次不动，余量不足 409 PURCHASE_WORKFLOW_INVALID（第十八批 FA 段第 793 条）。作废申请审批中的 409 PURCHASE_WORKFLOW_INVALID，要交接的先撤回作废申请（第十八批 FZ 段第 1049 条）。
       x-permission: inventory.purchase_request.manage
       x-scope: 每项权限分别核真实项目及商户货权；all 权限须共同覆盖当前单据，不得跨项目拼接。
       x-audit-events:
         - inventory.purchase.completed
         - inventory.purchase.failed
       x-audit-operation: purchaseReturnHandover:{id}
+      x-audit-boundary: 实际 write 内成功及失败事件；进入 write 前的参数、权限和 GuardedAction 拒绝不产生这两个专用事件，沿全局拒绝审计。
+      x-terminal-implementation: GuardedAction 按主权限能力码核真实终端上下文及总分开关；未另设采购专用终端类型白名单。
+      x-data-scope: project-merchant
+      x-auth-context: staff-token
+      x-terminal-allowed:
+        - staff_work_phone
+        - web
+        - mobile_admin
+      x-idempotency-required: true
+      x-audit-event-success: inventory.purchase.completed
+      x-audit-event-failure: inventory.purchase.failed
+  /api/v1/inventory/purchase-returns/{id}/void:
+    post:
+      summary: 申请作废已批准、尚未交接的退供
+      tags:
+        - inventory
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PurchaseReturnVoidRequest"
+      responses:
+        "200":
+          description: 处理成功；申请与实际完成状态分别记录
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  data:
+                    $ref: "#/components/schemas/PurchaseReturnFact"
+                required: []
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      operationId: voidPurchaseReturn
+      description: 第十八批 FZ 段第 1049 条（BSM:1162「已批准但尚未交接的退供，可由申请人写明理由申请作废，经原审批流程批准后释放所占数量；已交接的不得作废」）：只收已批准、尚未交接、没有待审作废申请的退供，其余 409 PURCHASE_WORKFLOW_INVALID；reason 必填，缺 400 VALIDATION_FAILED。沿用退供原来的审批（采购审批加财务复核线），审批人的填法与缺失时的拒绝同 requestPurchaseReturn；两条线都批准后 status 变 voided，所占数量放出，库存、隔离余额和应付都不动；审批中 status 仍为 approved、void_status 为 pending_review，不能登记交接；作废申请被驳回的，退供照旧有效，可写新理由再申请。只有原申请人本人或最高权限能办，否则 403 PURCHASE_RETURN_NOT_REQUESTER；不在本人可触及项目及货权范围的 403 CROSS_PROJECT_FORBIDDEN；退供不存在 404 PURCHASE_FACT_NOT_FOUND；这几项在幂等之前判。最高权限提交即作废，不建审批单、不填审批人，void_review_id 为空（规矩 3）。返回退供行，没有本综合体库存价格查看权限的，所有 _cent 字段为空，幂等重放同样。
+      x-permission: inventory.purchase_request.manage
+      x-scope: 每项权限分别核真实项目及商户货权；all 权限须共同覆盖当前单据，不得跨项目拼接。
+      x-audit-events:
+        - inventory.purchase.completed
+        - inventory.purchase.failed
+      x-audit-operation: purchaseReturnVoid:{id}
+      x-audit-boundary: 实际 write 内成功及失败事件；进入 write 前的参数、权限和 GuardedAction 拒绝不产生这两个专用事件，沿全局拒绝审计。
+      x-terminal-implementation: GuardedAction 按主权限能力码核真实终端上下文及总分开关；未另设采购专用终端类型白名单。
+      x-data-scope: project-merchant
+      x-auth-context: staff-token
+      x-terminal-allowed:
+        - staff_work_phone
+        - web
+        - mobile_admin
+      x-idempotency-required: true
+      x-audit-event-success: inventory.purchase.completed
+      x-audit-event-failure: inventory.purchase.failed
+  /api/v1/inventory/purchase-returns/{id}/withdraw:
+    post:
+      summary: 撤回未批准的退供申请或作废申请
+      tags:
+        - inventory
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PurchaseReturnWithdrawRequest"
+      responses:
+        "200":
+          description: 处理成功；申请与实际完成状态分别记录
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  data:
+                    $ref: "#/components/schemas/PurchaseReturnFact"
+                required: []
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      operationId: withdrawPurchaseReturn
+      description: 第十八批 FZ 段第 1049 条（规矩 48）：撤回还没批的申请，审批单一并记已撤回。退供待审批的，撤的是退供本身，status 变 withdrawn、所占数量放出；退供已批准、作废申请待审的，只撤作废申请，status 保持 approved、void_status 变 withdrawn。没有可以撤回的申请 409 PURCHASE_WORKFLOW_INVALID。只有原申请人本人或最高权限能办，否则 403 PURCHASE_RETURN_NOT_REQUESTER；不在本人可触及项目及货权范围的 403 CROSS_PROJECT_FORBIDDEN；退供不存在 404 PURCHASE_FACT_NOT_FOUND；这几项在幂等之前判。返回退供行，没有本综合体库存价格查看权限的，所有 _cent 字段为空，幂等重放同样。
+      x-permission: inventory.purchase_request.manage
+      x-scope: 每项权限分别核真实项目及商户货权；all 权限须共同覆盖当前单据，不得跨项目拼接。
+      x-audit-events:
+        - inventory.purchase.completed
+        - inventory.purchase.failed
+      x-audit-operation: purchaseReturnWithdraw:{id}
       x-audit-boundary: 实际 write 内成功及失败事件；进入 write 前的参数、权限和 GuardedAction 拒绝不产生这两个专用事件，沿全局拒绝审计。
       x-terminal-implementation: GuardedAction 按主权限能力码核真实终端上下文及总分开关；未另设采购专用终端类型白名单。
       x-data-scope: project-merchant
@@ -86364,7 +86482,7 @@ components:
           maxLength: 64
         counted_qty:
           type: number
-          description: 实盘数量，按整个盘点库房合计（缺省 0）。
+          description: 实盘数量，按整个盘点库房合计（缺省 0）；清点时刻前已登记报损的实物不要数进去，账面数已经扣掉；清点时刻后才登记的照数。
         counted_at:
           type: string
           format: date-time
@@ -98159,6 +98277,44 @@ components:
         - idempotency_key
         - handed_over_at
         - evidence_attachment_ids
+    PurchaseReturnVoidRequest:
+      type: object
+      properties:
+        idempotency_key:
+          type: string
+        reason:
+          type: string
+          description: 作废理由，必填；写进作废审批原件。
+        final_approver_id:
+          type: string
+          description: 采购主线最终审批人；最高权限本人办理时不填，其余人必填。
+        parallel_lines:
+          type: array
+          description: 平行审批线，须含财务复核线 finance_review；最高权限本人办理时不填，其余人必填。
+          items:
+            type: object
+            required:
+              - line_code
+              - final_approver_id
+            properties:
+              line_code:
+                type: string
+              final_approver_id:
+                type: string
+        beneficiary_id:
+          type:
+            - string
+            - "null"
+      required:
+        - idempotency_key
+        - reason
+    PurchaseReturnWithdrawRequest:
+      type: object
+      properties:
+        idempotency_key:
+          type: string
+      required:
+        - idempotency_key
     PurchaseReturnFinanceReviewRequest:
       type: object
       properties:
@@ -98632,6 +98788,22 @@ components:
           type: string
         status:
           type: string
+          description: 退供状态：pending_approval 待审批；approved 已批准；rejected 已驳回；handed_over 实物已交接；voided 已作废；withdrawn 已撤回。
+        void_reason:
+          type:
+            - string
+            - "null"
+          description: 最近一次申请作废的理由；没申请过时为空。
+        void_review_id:
+          type:
+            - string
+            - "null"
+          description: 最近一次作废申请的审批单编号；没申请过、或最高权限直接作废时为空。
+        void_status:
+          type:
+            - string
+            - "null"
+          description: 最近一次作废申请的审批状态：pending_review 审批中；approved 已批准；rejected 已驳回；withdrawn 已撤回；没有作废审批单时为空。
         quantity:
           type: integer
         quarantine_lot_id:
@@ -98644,13 +98816,13 @@ components:
             - integer
             - "null"
           format: int64
-          description: 交接和详情无价格权限时为null；财务复核响应保留已确认数值。
+          description: 交接、作废、撤回和详情无价格权限时为null；财务复核响应保留已确认数值。
         payable_reduction_cent:
           type:
             - integer
             - "null"
           format: int64
-          description: 交接和详情无价格权限时为null；财务复核响应保留已确认数值。
+          description: 交接、作废、撤回和详情无价格权限时为null；财务复核响应保留已确认数值。
         actual_cost_cent:
           type:
             - integer
