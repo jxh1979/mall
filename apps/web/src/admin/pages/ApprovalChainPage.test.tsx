@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -52,7 +52,7 @@ function makeApi(extraPending: unknown[] = []): AdminApi {
     if (url.endsWith("/review_day")) return Promise.resolve(raw({
       review_id: "review_day", review_status: "pending_review", object_type: "amusement_business_day_config",
       object_id: "day-1", evidence_attachment_ids: [], reason: "日切调整\n" + JSON.stringify({
-        projectId: "project-1", previousVersions: [{ version: "V0.01", zoneId: "Asia/Shanghai", cutoffHour: 10, status: "approved" }],
+        projectId: "project-1", previousVersions: [{ version: "V0.01", zoneId: "Asia/Shanghai", cutoffHour: 10, minCutoffHour: null, maxCutoffHour: null, minCloseHour: null, maxCloseHour: null, status: "approved" }],
         proposedConfig: { zone_id: "Asia/Shanghai", cutoff_hour: 9, min_cutoff_hour: 7, max_cutoff_hour: 12, close_hour: 22, min_close_hour: 20, max_close_hour: 23, effective_at: "2099-08-01T00:00:00Z" },
       }),
     }));
@@ -208,6 +208,11 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     expect(text).toContain("闭店时点22");
     expect(text).toContain("最早闭店时点20");
     expect(text).toContain("最晚闭店时点23");
+    // 第 1059 条 1059-R2：变更前是出厂版本时没有上下限。
+    expect(text).toContain("日切小时下限还没定");
+    expect(text).toContain("日切小时上限还没定");
+    expect(text).toContain("最早闭店时点还没定");
+    expect(text).toContain("最晚闭店时点还没定");
     expect(text).not.toMatch(/previousVersions|proposedConfig|cutoffHour|close_hour|approved/);
   });
 

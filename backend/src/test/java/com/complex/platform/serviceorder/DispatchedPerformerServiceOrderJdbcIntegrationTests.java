@@ -1,6 +1,6 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -223,22 +223,27 @@ class DispatchedPerformerServiceOrderJdbcIntegrationTests {
     }
 
     /**
-     * 同根补修②：未选酒吧的派驻服务单，费率草案生效营业日按派驻目标项目取。本项目所在地时区取 UTC-12、起点 14 点，本项目营业日恒为
-     * 人员所属公司（无营业日版本、按出厂口径）营业日的前一天；草案生效日＝所属公司营业日 → 按本项目尚未生效，快照仍为现行版本。
+     * 第 1085 条 1085-R2：点单员没填酒吧的派驻服务单记在本店名下，费率草案生效营业日按本店取。本综合体所在地时区取 UTC-12（酒吧时区随综合体版本）、
+     * 本店起点 14 点，本店营业日恒为人员所属公司（按出厂口径）营业日的前一天；草案生效日＝所属公司营业日 → 按本店尚未生效，快照仍为现行版本。
      */
     @Test
-    void dispatchedOrderWithoutBarTakesFeeDraftDayFromTheBarProject() throws Exception {
+    void dispatchedOrderWithoutBarTakesFeeDraftDayFromTheClerksBar() throws Exception {
         Instant effective = Instant.parse("2026-01-01T00:00:00Z");
         jdbc.update("INSERT INTO amusement_business_day_configs(id,project_id,version,zone_id,cutoff_hour,min_cutoff_hour,max_cutoff_hour,"
                 + "close_hour,min_close_hour,max_close_hour,effective_at,status,reason,created_by,created_at,decided_by,decided_at)"
                 + " VALUES(?,?,'V0.01','Etc/GMT+12',14,0,23,7,0,23,?,'approved','本项目营业日早所属公司一天','usr_dpo',?,'usr_master',?)",
                 "abd_dpo_" + suffix, project, Timestamp.from(effective), Timestamp.from(effective.minusSeconds(7200)),
                 Timestamp.from(effective.minusSeconds(3600)));
+        jdbc.update("INSERT INTO bar_business_day_configs(id,bar_id,project_id,version,cutoff_hour,min_cutoff_hour,max_cutoff_hour,"
+                + "close_hour,min_close_hour,max_close_hour,effective_at,status,reason,created_by,created_at,decided_by,decided_at)"
+                + " VALUES(?,?,?,'V0.01',14,0,23,7,0,23,?,'approved','本店营业日早所属公司一天','usr_dpo',?,'usr_master',?)",
+                "bbd_dpo_" + suffix, merchant, project, Timestamp.from(effective), Timestamp.from(effective.minusSeconds(7200)),
+                Timestamp.from(effective.minusSeconds(3600)));
         businessDays.invalidate();
         Instant now = Instant.now();
-        LocalDate projectDay = businessDays.businessDate(project, null, now);
+        LocalDate barDay = businessDays.businessDate(null, merchant, now);
         LocalDate companyDay = businessDays.businessDate(staffCompany, null, now);
-        assertThat(companyDay).isEqualTo(projectDay.plusDays(1));
+        assertThat(companyDay).isEqualTo(barDay.plusDays(1));
         dispatch(businessDays.merchantBusinessDate(null, merchant, now));
         jdbc.update("UPDATE service_catalog_items SET next_mgmt_fee_mode='none', next_mgmt_fee_value=0, next_effective_from=?,"
                 + " next_requested_by='usr_dpo', next_requested_at=now(), next_approved_by='usr_master' WHERE id=?", companyDay, catalogItem);
@@ -248,6 +253,7 @@ class DispatchedPerformerServiceOrderJdbcIntegrationTests {
         String order = JsonPath.read(mockMvc.perform(post("/api/v1/services/orders").with(clerk).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.id");
 
+        assertThat(jdbc.queryForObject("SELECT bar_id FROM service_orders WHERE id=?", String.class, order)).isEqualTo(merchant);
         assertThat(jdbc.queryForObject("SELECT project_id FROM service_orders WHERE id=?", String.class, order)).isEqualTo(project);
         // 修复前红：按人员所属公司营业日判，草案已生效、快照为新版本 2
         assertThat(jdbc.queryForObject("SELECT snap_fee_version FROM service_orders WHERE id=?", Integer.class, order)).isEqualTo(1);

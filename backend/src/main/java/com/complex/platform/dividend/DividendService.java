@@ -1,5 +1,5 @@
 package com.complex.platform.dividend;
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
@@ -187,6 +187,10 @@ public class DividendService {
     // 第十八批 DH 段第 395 条 E1P-R7：内部结算价追溯差额取数；为 null（单测手工构造）＝不计。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.complex.platform.settlement.InternalPriceRetroAmounts internalPriceRetro;
+
+    // 第十八批 FY 段 511-R5：收款通路费没挂齐的月份；为 null（单测手工构造）＝不判。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.complex.platform.merchantexpense.RouteFeeExpenseRepository routeFees;
 
     // 234-R1（PGM:666「持股分红的方案配置……由最高权限审批」）：方案新版本进统一审批。@Lazy 防初始化环；手工构造的单测走非最高权限提交时须赋桩。
     @org.springframework.beans.factory.annotation.Autowired
@@ -716,6 +720,14 @@ public class DividendService {
             if (!unattached.isEmpty()) {
                 skipped.add(new DividendComputeSkipRecord(plan.merchantId(), "本期 " + String.join("、", unattached)
                         + " 的合同租金、物业费尚未出账或尚未自动挂接，请出账并在「商户费用台账」自动挂接后再出正式单"));
+                continue;
+            }
+            // 511-R5（BSM:749「计算净利润与分红时扣除」）：正式单一批准该月就关账，漏挂的手续费补不回来。
+            List<String> feesMissing = "official".equals(kind) && routeFees != null ? routeFees.unattachedMonths(plan.merchantId(),
+                    period.months().stream().filter(month -> month.compareTo(feesUpTo) <= 0).toList()) : List.of();
+            if (!feesMissing.isEmpty()) {
+                skipped.add(new DividendComputeSkipRecord(plan.merchantId(), "本期 " + String.join("、", feesMissing)
+                        + " 的收款通路费还没有挂齐，请在「商户费用台账」自动挂接后再出正式单"));
                 continue;
             }
             String notFinal = nonFinalReason(kind, period, plan, closedDay);

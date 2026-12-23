@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceArApLedgerPage } from "./FinanceArApLedgerPage";
@@ -18,7 +18,7 @@ function mount(status = "processing", permissions = grants, extra: Record<string
     get: vi.fn(async (path: string) => {
       if (path === "/api/v1/finance/refunds") return [row];
       if (path === "/api/v1/finance/refunds/refund-1") return { refund: row, attempts: extra.attempts ?? [{ id: "attempt-1", refundId: row.id, operation: "execution", status: row.status, paymentOperatorId: "payer-1", paymentReference: "receipt-1", createdAt: row.createdAt }] };
-      if (path === "/api/v1/finance/ar-ap-items/ar-1/payments") return [{ id: "payment-1", arApItemId: "ar-1", amountCent: extra.paymentAmountCent ?? 10000, paymentMethod: "wechat", bankFlowRef: "bank-1", paymentTime: row.createdAt }];
+      if (path === "/api/v1/finance/ar-ap-items/ar-1/payments") return [{ id: "payment-1", arApItemId: "ar-1", amountCent: extra.paymentAmountCent ?? 10000, paymentMethod: "wechat", bankFlowRef: "bank-1", paymentTime: row.createdAt }, { id: "payment-2", arApItemId: "ar-1", amountCent: 50000, paymentMethod: "unionpay", bankFlowRef: "bank-2", paymentTime: row.createdAt }];
       return [];
     }) as AdminApiClient["get"],
     getPaged: vi.fn().mockResolvedValue({ items: [{ id: "ar-1", itemNo: "AR-1", direction: "receivable", amountCent: 10000, paidAmountCent: 10000, status: "paid" }], total: 1, page: 1, size: 10 }),
@@ -79,7 +79,8 @@ describe("财务退款完整操作", () => {
   it("从原收款流水发起退款，金额按分发送且不宣称请求即成功", async () => {
     const { api } = mount("requested");
     await openPanel();
-    fireEvent.change(await screen.findByLabelText("原收款流水"), { target: { value: "payment-1" } });
+    await waitFor(() => expect(screen.getByRole("option", { name: /payment-2/ })).toHaveTextContent("银联"));
+    fireEvent.change(screen.getByLabelText("原收款流水"), { target: { value: "payment-1" } });
     fireEvent.change(screen.getByLabelText("退款金额（元）"), { target: { value: "20.01" } });
     fireEvent.change(screen.getByLabelText("退款原因"), { target: { value: "多收款核实退回" } });
     fireEvent.click(screen.getByRole("button", { name: "发起原路退款" }));

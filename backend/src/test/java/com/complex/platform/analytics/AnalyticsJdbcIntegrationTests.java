@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
@@ -740,6 +740,9 @@ class AnalyticsJdbcIntegrationTests {
         assertThat(seeded.surgePct()).isEqualByComparingTo("0.5");
         assertThat(seeded.highPct()).isEqualByComparingTo("0.8");
         assertThat(seeded.enabled()).isTrue();
+        // 1091-R9：出厂行不带上下限，等人填。
+        assertThat(seeded.minPct()).isNull();
+        assertThat(seeded.maxPct()).isNull();
 
         java.time.Instant now = java.time.Instant.parse("2099-05-01T00:00:00Z");
         repository.syncMetricDefinitions(java.util.List.of(
@@ -760,7 +763,8 @@ class AnalyticsJdbcIntegrationTests {
                 java.util.Map.of(), String.class)).isEqualTo("suspicious");
 
         AnalyticsRecords.AnomalyConfig updated = repository.upsertAnomalyConfig(
-                new java.math.BigDecimal("0.6"), new java.math.BigDecimal("0.9"), true, "admin", now);
+                new java.math.BigDecimal("0.6"), new java.math.BigDecimal("0.9"), new java.math.BigDecimal("0.1"), java.math.BigDecimal.ONE,
+                true, "admin", now);
         assertThat(updated.surgePct()).isEqualByComparingTo("0.6");
         assertThat(repository.readAnomalyConfig().highPct()).isEqualByComparingTo("0.9");
     }

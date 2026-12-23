@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -6,7 +6,8 @@ import { MemberLoyaltyConfigPage } from "./MemberLoyaltyConfigPage";
 import type { AdminApiClient, AdminPageProps, EffectivePermissionsState } from "../types";
 
 const LEVELS = [{ id: "member_level_1", levelCode: "gold", levelName: "金卡", levelRank: 2, upgradeThreshold: 5000, pointMultiplierBasisPoints: 15000, status: "active" }];
-const TIERS = [{ id: "check_in_tier_1", projectId: "prj_A", streakDays: 7, awardPoints: 100, status: "active" }];
+const TIERS = [{ id: "check_in_tier_1", projectId: "prj_A", streakDays: 7, awardPoints: 100, status: "active" },
+  { id: "check_in_tier_0", projectId: null, streakDays: 3, awardPoints: 10, status: "active" }];
 const BIRTHDAYS = [{ id: "birthday_rule_1", ruleName: "生日双倍", windowType: "birthday_day", multiplierBasisPoints: 20000, status: "active" }];
 
 function makeApi(post = vi.fn().mockResolvedValue({})): AdminApiClient {
@@ -86,6 +87,29 @@ describe("MemberLoyaltyConfigPage 会员等级与忠诚度(ADM-CUS-004)", () => 
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0]?.[1]).not.toHaveProperty("graceDays");
     expect(post.mock.calls[0]?.[1]).not.toHaveProperty("keepThreshold");
+  });
+
+  // 上线流程只认全平台的签到档位（1091-R5）：综合体编号留空就建全平台档位；改档位带那一行自己的归属，不被查询框改掉。
+  it("签到阶梯综合体编号留空就建全平台档位，编辑按该行自己的归属", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    const setGlobalError = vi.fn();
+    const api = makeApi(post);
+    renderPage(api, setGlobalError);
+    await waitFor(() => expect(screen.getByTestId("check-in-tiers-table").textContent).toContain("100"));
+    fireEvent.change(screen.getByLabelText("连续签到天数"), { target: { value: "7" } });
+    fireEvent.change(screen.getByLabelText("签到奖励积分"), { target: { value: "0" } });
+    fireEvent.click(screen.getByTestId("check-in-tier-save"));
+    expect(setGlobalError).not.toHaveBeenCalled();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]?.[1]).toMatchObject({ id: null, projectId: "", streakDays: 7, awardPoints: 0 });
+
+    fireEvent.change(screen.getByLabelText("综合体编号查询"), { target: { value: "prj_A" } });
+    fireEvent.click(screen.getByTestId("loyalty-query"));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/v1/loyalty/config/check-in-tiers?project_id=prj_A"));
+    fireEvent.click(await screen.findByTestId("check-in-tier-edit-check_in_tier_0"));
+    fireEvent.click(screen.getByTestId("check-in-tier-save"));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1]?.[1]).toMatchObject({ id: "check_in_tier_0", projectId: null });
   });
 
   it("签到天数小于 1 被前端拦下报错不发请求", async () => {

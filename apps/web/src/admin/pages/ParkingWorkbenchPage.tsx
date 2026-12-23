@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { Tabs } from "antd";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -73,12 +73,13 @@ function PolicyPanel({ props, project }: { props: AdminPageProps; project: strin
   const [form, setForm] = React.useState<Record<string, string>>({});
   const [notice, setNotice] = React.useState("");
   const load = React.useCallback(() => {
-    props.api.get<Record<string, number>>(`/api/v1/parking/policies/${encodeURIComponent(project)}`).then((policy) => {
+    props.api.get<Record<string, number | string | null>>(`/api/v1/parking/policies/${encodeURIComponent(project)}`).then((policy) => {
       const next: Record<string, string> = {};
       for (const [name, , unit] of PARAMS) for (const [suffix] of SUFFIXES) {
         const v = policy[`${name}${suffix}`];
-        next[`${name}${suffix}`] = v == null ? "" : String(v / FACTOR[unit]);
+        next[`${name}${suffix}`] = v == null ? "" : String(Number(v) / FACTOR[unit]);
       }
+      next.vendorEndpointKey = String(policy.vendorEndpointKey ?? "");
       setForm(next);
       setNotice("");
     }).catch(() => { setForm({}); setNotice("本项目尚未配置停车业务参数：停车业务暂不可用，须由本项目配齐七项参数后才能使用（不设出厂默认值）。"); });
@@ -96,6 +97,8 @@ function PolicyPanel({ props, project }: { props: AdminPageProps; project: strin
       }
       body[`${name}${suffix}`] = Math.round(Number(raw) * FACTOR[unit]);
     }
+    const endpoint = (form.vendorEndpointKey ?? "").trim();
+    if (endpoint) body.vendorEndpointKey = endpoint;
     await write.run("parking_policy_saved", body, () => props.api.put(`/api/v1/parking/policies/${encodeURIComponent(project)}`, body));
   }
 
@@ -116,6 +119,9 @@ function PolicyPanel({ props, project }: { props: AdminPageProps; project: strin
           ))}
         </tbody>
       </table>
+      <label>停车系统接口编号<input aria-label="停车系统接口编号" value={form.vendorEndpointKey ?? ""}
+        onChange={(e) => setForm({ ...form, vendorEndpointKey: e.target.value })} /></label>
+      <p className="admin-muted-action">编号由信息技术提供。没填过编号，停车系统的入出场和缴费记录传不进来；留空保存不改已填的编号。</p>
       {write.error ? <p className="admin-form-error" data-testid="parking-policy-error">{write.error}</p> : null}
       <PermissionButton permissionsState={props.effectivePermissions} permissions={["parking.config.manage"]}
         data-testid="parking-policy-save" disabled={write.busy} onClick={save}>保存本项目停车参数</PermissionButton>

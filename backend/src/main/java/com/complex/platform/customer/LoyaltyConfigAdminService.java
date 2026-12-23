@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -12,6 +12,7 @@ import com.complex.platform.evidence.AuditEventService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -28,8 +29,8 @@ import static com.complex.platform.common.Strings.requireText;
  * DEC-R3-2026-08-04-35）与生日加倍规则（BSM L831 / ENUM L87「全国平台统一规定，不按项目分别配置」，DEC-R8-97-13）全平台一套：
  * 不带 project_id，写入须有全国范围授权（平台管理员或勾了「可以查看全部项目」的角色，{@link AuthorizationService#allowsPlatformScope}）。</p>
  *
- * <p>连续签到阶梯仍按综合体：与 {@link CustomerPointsRuleAdminService} 同口径，项目级管理员一律绑定其 token scope（覆盖请求体 project_id，
- * 写路径不信任请求体）；平台管理员须显式给 project_id。更新时校验目标记录 project_id 与解析出的 project_id 完全一致，
+ * <p>连续签到阶梯：有全国范围授权的不带 project_id 就写全平台档位（签到发奖只取全平台档位）。带了的仍按综合体，与
+ * {@link CustomerPointsRuleAdminService} 同口径，项目级管理员一律绑定其 token scope（覆盖请求体 project_id，写路径不信任请求体）。更新时校验目标记录 project_id 与解析出的 project_id 完全一致，
  * 防跨租户篡改（借 id 改他项目）。</p>
  *
  * <p>GET 列表仍仅 status='active'，停用/归档项从列表隐去；但更新路径（POST 带 id）用状态无关的列表定位，
@@ -128,7 +129,7 @@ public class LoyaltyConfigAdminService {
                     && repository.listCheckInTiersByProject(projectId).stream()
                             .anyMatch(x -> x.streakDays() == streakDays)) {
                 throw ApiException.conflict("LOYALTY_CONFIG_DUPLICATE",
-                        "该连续签到档位在本项目已存在");
+                        "这个天数的连续签到档位已存在");
             }
             Instant now = Instant.now();
             String id = resolveId(r.id(), "check_in_tier_", x -> findTierInProject(x, projectId));
@@ -141,7 +142,8 @@ public class LoyaltyConfigAdminService {
                     now,
                     now));
             auditEventService.recordSuccess("customer.check_in_tier.saved", MANAGE, BT_TIER, saved.id(),
-                    null, null, Map.of("project_id", projectId, "streak_days", saved.streakDays()));
+                    null, null, projectId == null ? Map.of("streak_days", saved.streakDays())
+                            : Map.of("project_id", projectId, "streak_days", saved.streakDays()));
             return saved;
         } catch (ApiException e) {
             auditEventService.recordFailure("customer.check_in_tier.save_failed", MANAGE, BT_TIER,
@@ -223,8 +225,12 @@ public class LoyaltyConfigAdminService {
         }
     }
 
-    /** 写路径 project_id：平台管理员须显式给；其余带了且在 customer.loyalty.manage 可触及范围内的用它（18E（第 19 条 19-R2）），否则本人项目；本人项目也不可触及的 403。 */
+    /** 写路径 project_id：没带且有全国范围授权的为空＝全平台档位；平台管理员带了用它；其余带了且在 customer.loyalty.manage 可触及范围内的用它（18E（第 19 条 19-R2）），否则本人项目；本人项目也不可触及的 403。 */
     private String resolveWriteProjectId(String requestedProjectId) {
+        if ((requestedProjectId == null || requestedProjectId.isBlank())
+                && authorizationService.allowsPlatformScope(authorizationService.currentActor(), MANAGE)) {
+            return null;
+        }
         Optional<String> scope = authorizationService.currentProjectScopeQuietly();
         return scope.map(own -> reachableOrOwn(requestedProjectId, MANAGE, own))
                 .orElseGet(() -> requireText(requestedProjectId, "project_id"));
@@ -252,7 +258,7 @@ public class LoyaltyConfigAdminService {
 
     private boolean findTierInProject(String id, String projectId) {
         return repository.listCheckInTiersByProject(projectId).stream()
-                .anyMatch(x -> id.equals(x.id()) && projectId.equals(x.projectId()));
+                .anyMatch(x -> id.equals(x.id()) && Objects.equals(projectId, x.projectId()));
     }
 
     private static <T> PageResponse<T> page(List<T> items) {

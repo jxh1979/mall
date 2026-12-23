@@ -1,4 +1,4 @@
-// 文件版本：V0.25
+// 文件版本：V0.26
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -695,6 +695,19 @@ describe("FinanceArApLedgerPage 登记核销请求体", () => {
     expect(typeof posts[0]!.body.idempotency_key).toBe("string");
     expect(posts[0]!.body).not.toHaveProperty("amount");
     expect(posts[0]!.body).not.toHaveProperty("reason");
+  });
+
+  // 511-R10（BSM:749「凡经支付宝、微信、银联等第三方支付收取的款项……都要计通路费」）：客人扫码付的租金、物业费要能照实登记，手续费才算得出。
+  it("收付方式能选微信、支付宝、银联、聚合支付，选微信后按 wechat 提交", async () => {
+    const posts = setupRealApi();
+    await waitFor(() => expect(Array.from((screen.queryByTestId("finance-payment-method") as HTMLSelectElement | null)?.options ?? []).map((o) => o.text))
+      .toEqual(["请选择", "现金", "银行转账", "刷卡", "微信", "支付宝", "银联", "聚合支付", "其他（非第三方支付）"]));
+    await pageSettled();
+    fireEvent.change(screen.getByTestId("finance-payment-amount"), { target: { value: "100.00" } });
+    fireEvent.change(screen.getByTestId("finance-payment-method"), { target: { value: "wechat" } });
+    fireEvent.click(screen.getByTestId("finance-payment-submit"));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]!.body).toMatchObject({ amount_cent: 10000, payment_method: "wechat" });
   });
 
   it("没选收付方式时不发请求并提示「请选择收付方式。」", async () => {

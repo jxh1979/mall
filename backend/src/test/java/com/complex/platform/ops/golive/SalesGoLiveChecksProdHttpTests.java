@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -136,6 +137,7 @@ class SalesGoLiveChecksProdHttpTests {
 
     @Test
     void sixMemberLevelsWithThresholdsAndABirthdayRule() {
+        checkInTier(null);
         jdbc.update("UPDATE customer_member_levels SET status = 'archived' WHERE status = 'active'");
         jdbc.update("UPDATE customer_birthday_rules SET status = 'inactive'");
         for (int rank = 1; rank <= 5; rank++) {
@@ -148,6 +150,37 @@ class SalesGoLiveChecksProdHttpTests {
         jdbc.update("INSERT INTO customer_birthday_rules(id,rule_name,window_type,multiplier_basis_points,status) VALUES(?,?,'birthday_day',20000,'active')",
                 "b200_br_" + s, "生日双倍" + s);
         assertThat(missing("member_levels")).isEmpty();
+    }
+
+    /** 1091-R5（BSM:830「按连续天数阶梯奖励积分」）：发奖固定取全平台的档位，只按综合体建的取不到。 */
+    @Test
+    void checkInRewardsNeedANationwideTier() throws Exception {
+        String none = "没有在用的连续签到奖励档位，不送就建一档填 0 分";
+        jdbc.update("UPDATE customer_check_in_tiers SET status = 'inactive'");
+        assertThat(missing("member_levels")).contains(none);
+        checkInTier(project);
+        assertThat(missing("member_levels")).contains(none);
+        // 全国会员运营负责人自己也有所属综合体；只到本人综合体的账号不填编号照旧写进本人综合体。
+        WebLoginFixture web = new WebLoginFixture(mvc, jdbc);
+        RequestPostProcessor local = web.staff("b200_local_" + s, "staff", project, null, "customer.loyalty.manage");
+        MockHttpServletResponse own = saveTier(local, null, 9);
+        assertThat(own.getStatus()).isEqualTo(200);
+        assertThat(json.readTree(own.getContentAsByteArray()).path("data").path("project_id").asText()).isEqualTo(project);
+        assertThat(missing("member_levels")).contains(none);
+        RequestPostProcessor nationwide = web.staff("b200_nation_" + s, "staff", project, null, "customer.loyalty.manage");
+        jdbc.update("UPDATE roles SET view_all_projects = TRUE WHERE id = ?", "role_b200_nation_" + s);
+        jdbc.update("DELETE FROM customer_check_in_tiers WHERE project_id IS NULL AND streak_days = 7");
+        MockHttpServletResponse saved = saveTier(nationwide, null, 7);
+        assertThat(saved.getStatus()).isEqualTo(200);
+        assertThat(missing("member_levels")).doesNotContain(none);
+
+        MockHttpServletResponse again = saveTier(nationwide, null, 7);
+        assertThat(again.getStatus()).as("同一天数再建一档").isEqualTo(409);
+        assertThat(json.readTree(again.getContentAsByteArray()).path("detail_code").asText()).isEqualTo("LOYALTY_CONFIG_DUPLICATE");
+        String id = json.readTree(saved.getContentAsByteArray()).path("data").path("id").asText();
+        assertThat(saveTier(local, id, 7).getStatus()).as("只到本人综合体的账号改不了全平台档位").isEqualTo(404);
+        assertThat(saveTier(nationwide, id, 7).getStatus()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT project_id IS NULL FROM customer_check_in_tiers WHERE id = ?", Boolean.class, id)).isTrue();
     }
 
     @Test
@@ -170,6 +203,7 @@ class SalesGoLiveChecksProdHttpTests {
     void shopRedeemedBenefitsNeedAnApprovedInternalPrice() {
         String bar = shop("bar", "甲酒吧");
         String type = ticket("畅玩票", null);
+        giftCost(false);
         benefit(type, "欢迎酒", "physical", bar, null, "b200_wine_" + s, null);
         benefit(type, "入场", "virtual", null, null, null, null);
         benefit(type, "专属小食", "physical", null, bar, "b200_snack_" + s, "merchant_concession");
@@ -183,6 +217,21 @@ class SalesGoLiveChecksProdHttpTests {
         assertThat(missing("entitlement_prices")).isEmpty();
     }
 
+    /** 1091-R2（BSM:752「再扣掉赠送权益预估成本」）：含酒吧权益的通票没人配过时取到的是出厂那行（按票计 0 元）；有人定过的，填 0 也算。 */
+    @Test
+    void passTicketsWithBarBenefitsNeedAGiftCost() {
+        String bar = shop("bar", "甲酒吧");
+        benefit(ticket("畅玩票", null), "酒吧入场", "virtual", bar, null, null, null);
+        benefit(ticket("游乐通票", null), "碰碰车", "virtual", shop("amusement", "游乐场"), null, null, null);
+        benefit(ticket("甲吧票", bar), "入场", "virtual", bar, null, null, null);
+        String unset = "通票「畅玩票" + s + "」还没定赠送权益预估成本";
+        assertThat(missing("entitlement_prices")).as("纯游乐通票、单店票不扣这笔").containsExactly(unset);
+        giftCost(true);
+        assertThat(missing("entitlement_prices")).as("还是待审草案").containsExactly(unset);
+        jdbc.update("UPDATE pass_gift_cost_configs SET is_draft = FALSE WHERE project_id = ?", project);
+        assertThat(missing("entitlement_prices")).isEmpty();
+    }
+
     @Test
     void customerTermsMustNoLongerBePlaceholders() {
         assertThat(missing("customer_terms")).as("发布包里现在还是占位").containsExactly("会员条款和隐私条款还是占位内容，没有换成法务定稿的正文");
@@ -190,20 +239,36 @@ class SalesGoLiveChecksProdHttpTests {
         assertThat(published.byKey().get("customer_terms").apply(project)).isEmpty();
     }
 
+    /** 511-R9（规矩 111「手续费是不能减免的」、规矩 112）：五种收款方式的通路费；已接的第三方售卖渠道，通路费和销售渠道费两样都要。填 0 等于没配。 */
     @Test
     void everyPaymentChannelInUseNeedsARouteFee() {
+        jdbc.update("UPDATE channel_fee_configs SET fee_bps = 0, fixed_amount_cent = NULL WHERE fee_layer = 'sales' AND project_id IS NULL");
         String type = ticket("畅玩票", null);
         jdbc.update("INSERT INTO integration_channel_ticket_type_map(id,provider_code,channel,external_product_id,ticket_type_id,status,created_at,updated_at)"
                 + " VALUES(?,'b200',?,?,?,'active',now(),now())", "b200_map_" + s, "meituan", "b200_ext_" + s, type);
-        assertThat(missing("route_fees")).containsExactly("「微信」没有已生效的通路费", "「支付宝」没有已生效的通路费", "「刷卡」没有已生效的通路费", "「美团」没有已生效的通路费");
+        String commission = "「美团」没有已生效的销售渠道费";
+        assertThat(missing("route_fees")).containsExactly("「微信」没有已生效的通路费", "「支付宝」没有已生效的通路费", "「银联」没有已生效的通路费",
+                "「聚合支付」没有已生效的通路费", "「刷卡」没有已生效的通路费", "「美团」没有已生效的通路费", commission);
 
-        for (String channel : List.of("wechat", "alipay", "pos")) {
+        for (String channel : List.of("wechat", "alipay", "unionpay", "pos")) {
             routeFee(channel, false);
         }
+        routeFee("aggregate_pay", false);
+        jdbc.update("UPDATE channel_fee_configs SET status = 'scheduled' WHERE project_id = ? AND channel = 'aggregate_pay'", project);
         routeFee("meituan", true);
-        assertThat(missing("route_fees")).as("美团那行还是待审草案").containsExactly("「美团」没有已生效的通路费");
-        jdbc.update("UPDATE channel_fee_configs SET is_draft = FALSE WHERE project_id = ?", project);
-        assertThat(missing("route_fees")).isEmpty();
+        assertThat(missing("route_fees")).as("聚合支付还没到生效日；美团那行还是待审草案")
+                .containsExactly("「聚合支付」没有已生效的通路费", "「美团」没有已生效的通路费", commission);
+        jdbc.update("UPDATE channel_fee_configs SET is_draft = FALSE, status = 'active' WHERE project_id = ?", project);
+        assertThat(missing("route_fees")).as("只配了美团的通路费").containsExactly(commission);
+        jdbc.update("UPDATE channel_fee_configs SET fee_bps = 0 WHERE project_id = ? AND channel = 'wechat'", project);
+        assertThat(missing("route_fees")).as("通路费填 0 等于没配").containsExactly("「微信」没有已生效的通路费", commission);
+        jdbc.update("UPDATE channel_fee_configs SET fee_bps = 60 WHERE project_id = ? AND channel = 'wechat'", project);
+
+        String general = "UPDATE channel_fee_configs SET fee_bps = ?, fixed_amount_cent = ? WHERE fee_layer = 'sales' AND project_id IS NULL AND channel IS NULL";
+        jdbc.update(general, 500, null);
+        assertThat(missing("route_fees")).as("通用佣金 5%").isEmpty();
+        jdbc.update(general, 0, 200);
+        assertThat(missing("route_fees")).as("每张固定 2 元").isEmpty();
     }
 
     @Test
@@ -235,9 +300,17 @@ class SalesGoLiveChecksProdHttpTests {
 
     @Test
     void servicePayCodeMustBeFilled() {
-        jdbc.update("UPDATE service_pay_config SET qr_content = '' WHERE id = 'default'");
-        assertThat(missing("service_pay_code")).containsExactly("还没有填公司收款码");
-        jdbc.update("UPDATE service_pay_config SET qr_content = '公司收款码内容' WHERE id = 'default'");
+        String jia = shop("bar", "甲酒吧");
+        String yi = shop("bar", "乙酒吧");
+        shop("catering", "面馆");
+        String elsewhere = "b200_prj_x_" + s;
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex',?,'active',now(),now())", elsewhere, "别的综合体" + s);
+        jdbc.update("UPDATE merchants SET project_id = ? WHERE id = ?", elsewhere, shop("bar", "别处酒吧"));
+        assertThat(missing("service_pay_code")).containsExactlyInAnyOrder("「甲酒吧" + s + "」还没有填公司收款码", "「乙酒吧" + s + "」还没有填公司收款码");
+
+        jdbc.update("INSERT INTO service_pay_config(bar_id, qr_content) VALUES (?, '甲店收款码'), (?, '')", jia, yi);
+        assertThat(missing("service_pay_code")).containsExactly("「乙酒吧" + s + "」还没有填公司收款码");
+        jdbc.update("UPDATE merchants SET status = 'inactive' WHERE id = ?", yi);
         assertThat(missing("service_pay_code")).isEmpty();
     }
 
@@ -293,6 +366,27 @@ class SalesGoLiveChecksProdHttpTests {
     private void level(int rank, long threshold) {
         jdbc.update("INSERT INTO customer_member_levels(id,level_code,level_name,level_rank,upgrade_threshold,status) VALUES(?,?,?,?,?,'active')",
                 "b200_l" + rank + "_" + s, "L" + rank + "_" + s, "等级" + rank, rank, threshold);
+    }
+
+    /** 页面「连续签到阶梯奖励」保存：综合体编号留空，不送的填 0 分。 */
+    private MockHttpServletResponse saveTier(RequestPostProcessor who, String id, int days) throws Exception {
+        Map<String, Object> body = new HashMap<>();
+        body.put("id", id);
+        body.put("project_id", "");
+        body.put("streak_days", days);
+        body.put("award_points", 0);
+        return mvc.perform(post("/api/v1/loyalty/config/check-in-tiers").with(who).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(body))).andReturn().getResponse();
+    }
+
+    /** projectId 为空＝全平台档位；不送的填 0 分。 */
+    private void checkInTier(String projectId) {
+        jdbc.update("INSERT INTO customer_check_in_tiers(id,project_id,streak_days,award_points) VALUES(?,?,7,0)", "b200_ci" + (++seq) + "_" + s, projectId);
+    }
+
+    private void giftCost(boolean draft) {
+        jdbc.update("INSERT INTO pass_gift_cost_configs(id,project_id,prededuct_mode,ticket_gift_amount_cent,is_draft) VALUES(?,?,'by_ticket_amount',0,?)",
+                "b200_g" + (++seq) + "_" + s, project, draft);
     }
 
     private void serviceFee(String bar, String type) {

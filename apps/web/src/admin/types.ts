@@ -1,4 +1,4 @@
-// 文件版本：V0.57
+// 文件版本：V0.58
 export type AdminUser = {
   id: string;
   username: string;
@@ -1194,6 +1194,8 @@ export type MerchantExpenseSyncResult = {
   rentInserted?: number;
   // 210-R1：工资单月结人工成本与派驻、营销人员提成拨付（含作废冲回）本次新挂接行数。
   payrollInserted?: number;
+  // 511-R1：酒吧收款通路费本次新记行数（含退款冲回的负数行）。
+  routeFeeInserted?: number;
   drift?: MerchantExpenseDriftRow[];
   // 分红期间关账锁跳过清单：该月被 approved/paid 正式分红单覆盖（关账）的商户 id，自动挂接对其跳过。
   lockedMerchants?: string[];

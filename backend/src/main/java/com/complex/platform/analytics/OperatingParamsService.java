@@ -22,8 +22,11 @@ import static com.complex.platform.common.Strings.requireText;
  * {@code operating_params.changed}。幂等：repository 按 project_id ON CONFLICT DO UPDATE。</p>
  */
 @Service
-// 文件版本：V0.05
+// 文件版本：V0.06
 public class OperatingParamsService {
+
+    /** 1091-R9（PGM:502、BSM:521「各种有效期与提醒天数……写明取值的上限与下限」）：这两项提醒天数须同时配置上下限。 */
+    private static final java.util.Set<String> BOUNDED_WINDOWS = java.util.Set.of("leasing.lead_follow_up", "contract.renewal");
 
     private final AnalyticsRepository repository;
     private final AuditEventService auditEventService;
@@ -74,21 +77,25 @@ public class OperatingParamsService {
         return repository.readAnomalyConfig();
     }
 
-    /** M3(2026-07-02 拍板):环比突变阈值后台可调——可疑线/高风险线,0<可疑<=高;审计留痕。 */
+    /** M3(2026-07-02 拍板):环比突变阈值后台可调——可疑线/高风险线；1091-R9（BSM:521、BSM:1834）：同时填上下限，0 < 下限 ≤ 可疑 ≤ 高 ≤ 上限;审计留痕。 */
     public AnalyticsRecords.AnomalyConfig updateAnomalyConfig(AnomalyConfigRequest request) {
         AnomalyConfigRequest actual = requireRequest(request);
         java.math.BigDecimal surge = actual.surgePct();
         java.math.BigDecimal high = actual.highPct();
-        if (surge == null || high == null || surge.signum() <= 0 || high.compareTo(surge) < 0) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "激增阈值（surge_pct）必须大于 0，且高位阈值（high_pct）不小于激增阈值");
+        java.math.BigDecimal min = actual.minPct();
+        java.math.BigDecimal max = actual.maxPct();
+        if (surge == null || high == null || min == null || max == null || min.signum() <= 0 || min.compareTo(surge) > 0
+                || surge.compareTo(high) > 0 || high.compareTo(max) > 0) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "可疑线、高风险线、下限、上限须同时填写，满足 0 < 下限 ≤ 可疑线 ≤ 高风险线 ≤ 上限");
         }
         boolean enabled = actual.enabled() == null || actual.enabled();
         AnalyticsRecords.AnomalyConfig saved = repository.upsertAnomalyConfig(
-                surge, high, enabled, null, Instant.now(clock));
+                surge, high, min, max, enabled, null, Instant.now(clock));
         auditEventService.recordSuccess(
                 "analytics.anomaly_config.updated", "analytics.operating_params.manage",
                 "analytics_anomaly_config", "default", null, actual.idempotencyKey(),
                 java.util.Map.of("surge_pct", surge.toPlainString(), "high_pct", high.toPlainString(),
+                        "min_pct", min.toPlainString(), "max_pct", max.toPlainString(),
                         "enabled", enabled));
         return saved;
     }
@@ -110,12 +117,19 @@ public class OperatingParamsService {
         if (days == null || days <= 0 || days > 3650) {
             throw ApiException.badRequest("VALIDATION_FAILED", "天数必须在 1 到 3650 之间");
         }
+        Integer min = actual.minDays();
+        Integer max = actual.maxDays();
+        boolean bounded = BOUNDED_WINDOWS.contains(key) || min != null || max != null;
+        if (bounded && (min == null || max == null || min < 1 || min > days || days > max)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "天数、下限、上限须同时填写，满足 1 ≤ 下限 ≤ 天数 ≤ 上限");
+        }
         AnalyticsRecords.NotificationWindow saved = repository.upsertNotificationWindow(
-                key, days, actual.description(), null, Instant.now(clock));
+                key, days, min, max, actual.description(), null, Instant.now(clock));
         auditEventService.recordSuccess(
                 "analytics.notification_windows.updated", "platform.notification_window.manage",
                 "notification_windows", key, null, actual.idempotencyKey(),
-                java.util.Map.of("window_key", key, "days", days));
+                bounded ? java.util.Map.of("window_key", key, "days", days, "min_days", min, "max_days", max)
+                        : java.util.Map.of("window_key", key, "days", days));
         return saved;
     }
 

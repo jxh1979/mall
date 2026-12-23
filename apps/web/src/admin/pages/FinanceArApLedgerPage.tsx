@@ -1,4 +1,4 @@
-// 文件版本：V0.25
+// 文件版本：V0.26
 import React from "react";
 import { FinancePayrollPaymentPanel } from "./FinancePayrollPaymentPanel";
 import { FinanceRefundPanel } from "./FinanceRefundPanel";
@@ -23,8 +23,7 @@ import { useCan } from "../security/Can";
 // 后端写权限码（与 FinanceController.requirePermission 对齐）
 const PAYMENT_PERMISSION = "finance.payment.register";
 const PAGE_SIZE = 10;
-// 第十八批 W 段 200-R1：收付方式闭集同后端 FinanceService.OFFLINE_PAYMENT_METHODS，前三项中文同 FinanceRefundPanel CHANNELS。
-const PAYMENT_METHODS: [string, string][] = [["cash", "现金"], ["bank_transfer", "银行转账"], ["pos", "刷卡"], ["other", "其他"]];
+const PAYMENT_METHODS = Object.entries(KEY_VALUE_LABELS.payment_method ?? {});
 
 // 排序指示符修复：共享 useSortedRows 的「↕」在当前 UI 字体下渲染成冒号状（表头看起来是「凭证:」）。
 // ponytail: 本页改用 ▲/▼ 且仅在已排序列显示（键盘可排序与 aria-sort 由 thProps 保证）；

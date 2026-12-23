@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -411,15 +411,20 @@ class CustomerShowcaseJdbcIntegrationTests {
         jdbc.update("INSERT INTO bar_deposit_rules (id, bar_id, scope_type, scope_id, mode, ratio_bps, cancel_free_before_minutes,"
                 + " enabled, created_at, updated_at) VALUES (?, ?, 'bar', ?, 'min_consumption_ratio', 2000, 0, TRUE, now(), now())",
                 "bar_dep_show_" + f.suffix, bar, bar);
-        jdbc.update("""
-                INSERT INTO bar_payroll_rules(id, rule_kind, project_id, merchant_id, effective_from, version, rule_json, reason, status,
-                    platform_company_id, created_by)
-                VALUES (?, 'charge', ?, NULL, ?, 'V0.01', ?::jsonb, '服务费 10%', 'approved', 'company_show', 'usr_show')
-                """, "bpr_show_" + f.suffix, f.projectId, java.sql.Date.valueOf(LocalDate.now().minusDays(1)),
-                json.writeValueAsString(new BarPayrollRequests.RuleValues(1000, 0, 2000, null, null, null, List.of())));
+        // 第 1059 条 1059-R1：没配收费规则按出厂 10%；配了 8% 按 8%
         mockMvc.perform(get("/api/v1/customer/bar-reservation-options").header("X-Terminal-Type", "miniapp")
                         .header("X-Customer-Token", f.token)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[?(@.table_id == '" + cardSeat + "')].service_fee_rate_bps").value(contains(1000)))
+                .andExpect(jsonPath("$.data.items[?(@.table_id == '" + scatter + "')].service_fee_rate_bps").value(contains(0)));
+        jdbc.update("""
+                INSERT INTO bar_payroll_rules(id, rule_kind, project_id, merchant_id, effective_from, version, rule_json, reason, status,
+                    platform_company_id, created_by)
+                VALUES (?, 'charge', ?, NULL, ?, 'V0.01', ?::jsonb, '服务费 8%', 'approved', 'company_show', 'usr_show')
+                """, "bpr_show_" + f.suffix, f.projectId, java.sql.Date.valueOf(LocalDate.now().minusDays(1)),
+                json.writeValueAsString(new BarPayrollRequests.RuleValues(800, 0, 2000, null, null, null, List.of())));
+        mockMvc.perform(get("/api/v1/customer/bar-reservation-options").header("X-Terminal-Type", "miniapp")
+                        .header("X-Customer-Token", f.token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.table_id == '" + cardSeat + "')].service_fee_rate_bps").value(contains(800)))
                 .andExpect(jsonPath("$.data.items[?(@.table_id == '" + cardSeat + "')].min_consumption_cent").value(contains(50000)))
                 .andExpect(jsonPath("$.data.items[?(@.table_id == '" + cardSeat + "')].deposit_amount_cent").value(contains(10000)))
                 .andExpect(jsonPath("$.data.items[?(@.table_id == '" + scatter + "')].service_fee_rate_bps").value(contains(0)));

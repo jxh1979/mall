@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.customer.CustomerTerms;
@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -44,23 +45,30 @@ class SalesGoLiveChecks implements GoLiveChecks {
     private static final Map<String, String> FORMATS = Map.of("bar", "酒吧", "catering", "餐饮", "retail", "零售", "amusement", "游乐", "media", "演出传媒",
             "other", "其他");
 
+    /** 票里有酒吧提供的权益（票种别名 t）。 */
+    static final String HAS_BAR_BENEFIT = "EXISTS (SELECT 1 FROM ticket_type_entitlements b JOIN entitlement_templates e ON e.id = b.entitlement_template_id"
+            + " AND e.archived_at IS NULL JOIN merchants m ON m.id = e.merchant_id AND m.merchant_type = 'bar' WHERE b.ticket_type_id = t.id)";
+
+    /** 赠送权益预估成本的出厂默认行（V322：按票计 0 元）；取到它＝没有人定过，自己填 0 的是另一行。 */
+    private static final String UNSET_GIFT_COST = "pgc_default";
+
     private static final int MEMBER_LEVELS = 6;
 
     private final JdbcTemplate jdbc;
     private final SingleBarServiceFeeConfigPort serviceFees;
     private final InternalSettlementPriceResolver prices;
     private final CustomerTerms terms;
-    private final JdbcSettlementBillRepository routeFees;
+    private final JdbcSettlementBillRepository bills;
     private final RefundAuthorizationService refunds;
     private final PermissionHolders holders;
 
     SalesGoLiveChecks(JdbcTemplate jdbc, SingleBarServiceFeeConfigPort serviceFees, InternalSettlementPriceResolver prices, CustomerTerms terms,
-            JdbcSettlementBillRepository routeFees, RefundAuthorizationService refunds, PermissionHolders holders) {
+            JdbcSettlementBillRepository bills, RefundAuthorizationService refunds, PermissionHolders holders) {
         this.jdbc = jdbc;
         this.serviceFees = serviceFees;
         this.prices = prices;
         this.terms = terms;
-        this.routeFees = routeFees;
+        this.bills = bills;
         this.refunds = refunds;
         this.holders = holders;
     }
@@ -135,6 +143,10 @@ class SalesGoLiveChecks implements GoLiveChecks {
         if (jdbc.queryForObject("SELECT count(*) FROM customer_birthday_rules WHERE status = 'active'", Integer.class) == 0) {
             missing.add("没有在用的生日倍率");
         }
+        // 签到发奖固定取全平台的档位（PointsWalletService.dailyCheckIn），只按综合体建的发不出来。
+        if (jdbc.queryForObject("SELECT count(*) FROM customer_check_in_tiers WHERE status = 'active' AND project_id IS NULL", Integer.class) == 0) {
+            missing.add("没有在用的连续签到奖励档位，不送就建一档填 0 分");
+        }
         return missing;
     }
 
@@ -157,7 +169,7 @@ class SalesGoLiveChecks implements GoLiveChecks {
         return serviceFees.unconfiguredProjects(bar, ticketType, List.of(projectId)).isEmpty();
     }
 
-    /** 同 TicketCatalogService.requireApprovedInternalPrices：由商户兑付、又不是商户自己让利的权益，提供方要有获批生效的内部结算价。 */
+    /** 同 TicketCatalogService.requireApprovedInternalPrices：由商户兑付、又不是商户自己让利的权益，提供方要有获批生效的内部结算价；含酒吧权益的通票还要定赠送权益预估成本。 */
     private List<String> entitlementPrices(String projectId) {
         record Benefit(String ticket, String name, String barItem, String provider, String catalogItem) {
         }
@@ -186,6 +198,10 @@ class SalesGoLiveChecks implements GoLiveChecks {
                 missing.add("「" + one.ticket() + "」里的「" + one.name() + "」没有获批生效的内部结算价");
             }
         }
+        jdbc.query("SELECT t.id, t.ticket_name FROM ticket_types t WHERE " + ON_SALE + " AND t.bar_id IS NULL AND " + HAS_BAR_BENEFIT + " ORDER BY t.ticket_name",
+                (rs, n) -> Map.entry(rs.getString("id"), rs.getString("ticket_name")), projectId).stream()
+                .filter(ticket -> UNSET_GIFT_COST.equals(bills.findPassGiftCostConfig(projectId, ticket.getKey()).id()))
+                .forEach(ticket -> missing.add("通票「" + ticket.getValue() + "」还没定赠送权益预估成本"));
         return List.copyOf(missing);
     }
 
@@ -198,13 +214,23 @@ class SalesGoLiveChecks implements GoLiveChecks {
         }
     }
 
-    /** 微信、支付宝（客人线上付款）和刷卡是每个综合体都用的；第三方平台只看已和本综合体票种对应上的。渠道没有通用默认行，要逐个有。 */
+    /**
+     * 五种收款方式每个综合体都要有通路费（规矩 111、511-R9）；第三方平台只看已和本综合体票种对应上的，它的通路费和销售渠道费两样都要。
+     * 通路费没有通用默认行，销售渠道费可以用通用那行；没配和填 0 都算没有。
+     */
     private List<String> routeFees(String projectId) {
-        Set<String> channels = new LinkedHashSet<>(List.of("wechat", "alipay", "pos"));
-        channels.addAll(jdbc.queryForList("SELECT DISTINCT x.channel FROM integration_channel_ticket_type_map x JOIN ticket_types t ON t.id = x.ticket_type_id"
-                + " WHERE x.status = 'active' AND x.channel NOT IN ('internal', 'unknown') AND t.project_id = ? ORDER BY 1", String.class, projectId));
-        return channels.stream().filter(channel -> routeFees.findRouteFee(projectId, channel).configId() == null)
-                .map(channel -> "「" + PaymentConfirmationService.channelLabel(channel) + "」没有已生效的通路费").toList();
+        List<String> platforms = jdbc.queryForList("SELECT DISTINCT x.channel FROM integration_channel_ticket_type_map x JOIN ticket_types t ON t.id = x.ticket_type_id"
+                + " WHERE x.status = 'active' AND x.channel NOT IN ('internal', 'unknown') AND t.project_id = ? ORDER BY 1", String.class, projectId);
+        List<String> missing = new ArrayList<>(Stream.concat(Stream.of("wechat", "alipay", "unionpay", "aggregate_pay", "pos"), platforms.stream())
+                .filter(channel -> bills.findRouteFee(projectId, channel).feeBps() == 0)
+                .map(channel -> "「" + PaymentConfirmationService.channelLabel(channel) + "」没有已生效的通路费").toList());
+        platforms.forEach(channel -> {
+            JdbcSettlementBillRepository.ChannelFeeConfig fee = bills.findChannelFee(projectId, channel);
+            if (fee.feeBps() == 0 && (fee.fixedAmountCent() == null || fee.fixedAmountCent() == 0)) {
+                missing.add("「" + PaymentConfirmationService.channelLabel(channel) + "」没有已生效的销售渠道费");
+            }
+        });
+        return missing;
     }
 
     private List<String> refundLimits(String projectId) {
@@ -229,7 +255,8 @@ class SalesGoLiveChecks implements GoLiveChecks {
     }
 
     private List<String> servicePayCode(String projectId) {
-        return jdbc.queryForObject("SELECT count(*) FROM service_pay_config WHERE id = 'default' AND btrim(qr_content) <> ''", Integer.class) > 0
-                ? List.of() : List.of("还没有填公司收款码");
+        return jdbc.query("SELECT m.merchant_name FROM merchants m LEFT JOIN service_pay_config c ON c.bar_id = m.id WHERE m.merchant_type = 'bar' AND "
+                + IN_BUSINESS + " AND btrim(coalesce(c.qr_content, '')) = '' ORDER BY m.merchant_name, m.id",
+                (rs, n) -> "「" + rs.getString(1) + "」还没有填公司收款码", projectId, projectId);
     }
 }

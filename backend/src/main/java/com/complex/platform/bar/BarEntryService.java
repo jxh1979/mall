@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -8,6 +8,7 @@ import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.entry.FaceVerificationPort;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.finance.PaymentChannelPolicy;
 import com.complex.platform.ticketing.dto.VerificationRequest;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -210,20 +211,22 @@ public class BarEntryService {
             throw ApiException.conflict("BAR_DEPOSIT_NOT_PAYABLE",
                     "只有待支付状态的订金才能支付");
         }
+        // 511-R1（BSM:749）：先归一再判 POS，「刷卡」不绕过流水号；没填通路按聚合支付。
+        String channel = PaymentChannelPolicy.requireReceiptChannel(trimToDefault(actual.channel(), "aggregate_pay"), "channel");
         // 第十八批 S 段第 169 条 169-R2（BSM:1066「POS（记流水号+收款人）」；BSM:1029「……要进入账单、日结、员工责任链和财务对账。」）：
         // POS 登记定金必填流水号，缺了整笔不登记（400）。
-        String posNo = "pos".equals(trimToNull(actual.channel()))
+        String posNo = "pos".equals(channel)
                 ? requireText(actual.posTransactionNo(), "pos_transaction_no") : null;
         Instant now = Instant.now();
         // 第十批 TK-24（BSM L1062「每笔定金保留原订台单、原付款人、付款渠道和金额」）：支付渠道落库，达标退回按此原路。
         BarReservationRecord updated = reservation.withDepositState("paid", reservation.depositSettlement(),
-                trimToNull(actual.channel()), now, null, now);
+                channel, now, null, now);
         BarReservationRecord saved = repository.saveReservation(updated);
         // 第十八批 O 段第 126 条 126-R2（BSM:1029「……要进入账单、日结、员工责任链和财务对账。」）：登记员工记为定金收款人，
         // 班结按其归入现金/POS 应收（一体机上即授权员工，与账单 cashier_staff_id 同口径）；169-R2 同时记 POS 流水号。
         repository.markReservationDepositCollector(saved.id(), authorizationService.currentActor().id(), posNo);
         Map<String, Object> metadata = new java.util.LinkedHashMap<>(Map.of("deposit_amount_cent", saved.depositAmountCent(),
-                "channel", String.valueOf(actual.channel())));
+                "channel", channel));
         if (posNo != null) metadata.put("pos_transaction_no", posNo);
         auditEventService.recordSuccess("bar.reservation_deposit_paid", "bar.reservation.manage",
                 "bar_reservation", saved.id(), null, actual.idempotencyKey(), metadata);
@@ -472,8 +475,17 @@ public class BarEntryService {
         }
         String scopeType = trimToDefault(actual.scopeType(), "bar");
         String scopeId = trimToDefault(actual.scopeId(), barId);
-        int cancelFreeBeforeMinutes = actual.cancelFreeBeforeMinutes() == null
-                ? 0 : Math.max(0, actual.cancelFreeBeforeMinutes());
+        // 1091-R10（BSM:1063「业务参数，按项目可配，须同时配置上下限」）：登记成 0（停用自助订台）的不要求定金上下限；
+        // 免费取消时限取消时只取全店规则的，台型规则不填。
+        long value = fixedAmountCent == null ? ratioBps : fixedAmountCent;
+        boolean stopped = value == 0L && actual.minDepositValue() == null && actual.maxDepositValue() == null;
+        boolean wholeBar = "bar".equals(scopeType);
+        if (!stopped && !withinBounds(value, actual.minDepositValue(), actual.maxDepositValue())) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "定金须同时填写下限和上限，下限不小于 0，定金须在上下限内");
+        }
+        if (wholeBar && !withinBounds(actual.cancelFreeBeforeMinutes(), actual.minCancelFreeMinutes(), actual.maxCancelFreeMinutes())) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "免费取消时限须同时填写分钟数、下限和上限，下限不小于 0，分钟数须在上下限内");
+        }
         Instant now = Instant.now();
         return repository.saveDepositRule(new BarDepositRuleRecord(
                 "bar_deposit_rule_" + slug(actual.idempotencyKey()),
@@ -484,11 +496,20 @@ public class BarEntryService {
                 mode,
                 fixedAmountCent,
                 ratioBps,
-                cancelFreeBeforeMinutes,
+                wholeBar ? actual.cancelFreeBeforeMinutes() : 0,
                 true,
                 now,
-                now
+                now,
+                actual.minDepositValue(),
+                actual.maxDepositValue(),
+                wholeBar ? actual.minCancelFreeMinutes() : null,
+                wholeBar ? actual.maxCancelFreeMinutes() : null
         ));
+    }
+
+    private static boolean withinBounds(Number value, Number min, Number max) {
+        return value != null && min != null && max != null
+                && 0L <= min.longValue() && min.longValue() <= value.longValue() && value.longValue() <= max.longValue();
     }
 
     private BarReservationRecord requireReservation(String reservationId) {

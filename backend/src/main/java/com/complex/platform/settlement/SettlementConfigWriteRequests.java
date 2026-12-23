@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import java.util.List;
 
@@ -97,9 +97,10 @@ public final class SettlementConfigWriteRequests {
     /**
      * V340(P0-D/CFG-01)bar_commission_rate_configs:卡座销售提成率万分比。
      * roleType ∈{sales,non_sales};merchantId 留空=该项目通用;rateBp∈[0,10000](出厂默认 sales=1500/non_sales=1000)。
+     * 1091-R8（BSM:1071、ENUM:108「须同时配置上下限」）：minRateBp、maxRateBp 必填，0 ≤ 下限 ≤ 费率 ≤ 上限 ≤ 10000。
      */
     public record CommissionRateRequest(String idempotencyKey, String projectId, String merchantId,
-                                        String roleType, Integer rateBp, String effectiveFrom) {
+                                        String roleType, Integer rateBp, Integer minRateBp, Integer maxRateBp, String effectiveFrom) {
     }
 
     /**

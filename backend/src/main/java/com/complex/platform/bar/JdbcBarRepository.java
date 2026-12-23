@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.common.crypto.PiiCipher;
@@ -589,12 +589,14 @@ class JdbcBarRepository implements BarRepository {
                 INSERT INTO bar_deposit_rules (
                     id, bar_id, merchant_id, scope_type, scope_id, mode,
                     fixed_amount_cent, ratio_bps, cancel_free_before_minutes, enabled,
-                    created_at, updated_at
+                    created_at, updated_at,
+                    min_deposit_value, max_deposit_value, min_cancel_free_minutes, max_cancel_free_minutes
                 )
                 VALUES (
                     :id, :bar_id, :merchant_id, :scope_type, :scope_id, :mode,
                     :fixed_amount_cent, :ratio_bps, :cancel_free_before_minutes, :enabled,
-                    :created_at, :updated_at
+                    :created_at, :updated_at,
+                    :min_deposit_value, :max_deposit_value, :min_cancel_free_minutes, :max_cancel_free_minutes
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     bar_id = EXCLUDED.bar_id,
@@ -605,6 +607,10 @@ class JdbcBarRepository implements BarRepository {
                     fixed_amount_cent = EXCLUDED.fixed_amount_cent,
                     ratio_bps = EXCLUDED.ratio_bps,
                     cancel_free_before_minutes = EXCLUDED.cancel_free_before_minutes,
+                    min_deposit_value = EXCLUDED.min_deposit_value,
+                    max_deposit_value = EXCLUDED.max_deposit_value,
+                    min_cancel_free_minutes = EXCLUDED.min_cancel_free_minutes,
+                    max_cancel_free_minutes = EXCLUDED.max_cancel_free_minutes,
                     enabled = EXCLUDED.enabled,
                     updated_at = EXCLUDED.updated_at
                 """, parameterSource.depositRuleParameters(rule));

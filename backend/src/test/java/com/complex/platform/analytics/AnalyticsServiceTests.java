@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1640,16 +1640,16 @@ class AnalyticsServiceTests {
 
         public AnalyticsRecords.AnomalyConfig readAnomalyConfig() {
             return new AnalyticsRecords.AnomalyConfig(
-                    new java.math.BigDecimal("0.5"), new java.math.BigDecimal("0.8"), true, null, null);
+                    new java.math.BigDecimal("0.5"), new java.math.BigDecimal("0.8"), null, null, true, null, null);
         }
 
         public java.util.List<AnalyticsRecords.NotificationWindow> listNotificationWindows() {
             return java.util.List.of();
         }
 
-        public AnalyticsRecords.NotificationWindow upsertNotificationWindow(String windowKey, int days,
+        public AnalyticsRecords.NotificationWindow upsertNotificationWindow(String windowKey, int days, Integer minDays, Integer maxDays,
                 String description, String updatedBy, java.time.Instant now) {
-            return new AnalyticsRecords.NotificationWindow(windowKey, days, description, updatedBy, now);
+            return new AnalyticsRecords.NotificationWindow(windowKey, days, minDays, maxDays, description, updatedBy, now);
         }
 
         public AnalyticsRecords.AiThresholds readAiThresholds() {
@@ -1663,8 +1663,9 @@ class AnalyticsServiceTests {
         }
 
         public AnalyticsRecords.AnomalyConfig upsertAnomalyConfig(java.math.BigDecimal surgePct, java.math.BigDecimal highPct,
+                java.math.BigDecimal minPct, java.math.BigDecimal maxPct,
                 boolean enabled, String updatedBy, java.time.Instant now) {
-            return new AnalyticsRecords.AnomalyConfig(surgePct, highPct, enabled, updatedBy, now);
+            return new AnalyticsRecords.AnomalyConfig(surgePct, highPct, minPct, maxPct, enabled, updatedBy, now);
         }
 
         public void rollupMonthlySnapshots(LocalDate monthFirst, LocalDate upTo,

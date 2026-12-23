@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -545,9 +545,11 @@ class BarPlatformTurnoverRentJdbcTests {
         servicePost(waiter, cancelled, "cancel", "cancel", Map.of("reason", "客人临时取消"));
         String paidOnly = serviceOrder(waiter, "paid", dance, performer, bar, table);
         servicePost(waiter, paidOnly, "mark-paid", "paid", Map.of());
-        String elsewhere = serviceOrder(waiter, "other", dance, performer, other, null);
-        servicePost(waiter, elsewhere, "mark-paid", "other", Map.of());
-        servicePost(waiter, elsewhere, "complete", "other", Map.of());
+        // 第 1085 条 1085-R2：本店点单员只能记本店，他店的单由没有店的运营代客下。
+        RequestPostProcessor operator = new StaffRequestFixture(jdbc).staff("usr_bpt_operator_" + s, "staff", project, null, "service.order.create");
+        String elsewhere = serviceOrder(operator, "other", dance, performer, other, null);
+        servicePost(operator, elsewhere, "mark-paid", "other", Map.of());
+        servicePost(operator, elsewhere, "complete", "other", Map.of());
 
         YearMonth month = barMonth(Instant.now());
         // 第十八批 V 段 159-R4：抽成出账要求账期内营业日的订单与核销、退款与冲正已标记为最终（本用例不测该闸，整段标齐）。

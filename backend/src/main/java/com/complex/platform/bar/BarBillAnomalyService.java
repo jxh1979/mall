@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static com.complex.platform.bar.BarValidation.requireRequest;
 import static com.complex.platform.bar.BarValidation.requireText;
@@ -158,10 +158,17 @@ public class BarBillAnomalyService {
         // 作废账单在各期合计为 0（日结、分红与经营分析都按收款流水取实收、按退款取冲减，不重复冲减）；与反结共用（第十八批裁决 45）。
         billing.reverseUnrefundedCollections(bill.id(), refunded);
         // BSM L1064「以该笔留款抵付的部分不重复收款、不重复确认收入」：本单低消留款含在实收里已随作废退回，不再作台组抵用额；
-        // 本单抵用过的台组留款不再算已用、回到台组余额（同退品驳回把留款置 reversed）。
+        // 本单抵用过的台组留款不再算已用、回到台组余额（同退品驳回把留款置 reversed）。已合入本单的副单（可隔几层）的钱收在本单里，同样置回。
+        // 低消补足的钱也已退回，不再算低消进度。
         jdbc.update("""
+                WITH RECURSIVE merged(id) AS (
+                    SELECT CAST(? AS varchar)
+                    UNION
+                    SELECT o.secondary_bill_id FROM bar_bill_operations o JOIN merged m ON m.id = o.primary_bill_id
+                     WHERE o.operation_type = 'merge')
                 UPDATE bar_bill_adjustments SET status = 'reversed'
-                 WHERE bill_id = ? AND status = 'applied' AND adjustment_type IN ('min_spend_retained', 'min_spend_retained_applied')""",
+                 WHERE bill_id IN (SELECT id FROM merged) AND status = 'applied'
+                   AND adjustment_type IN ('min_spend_retained', 'min_spend_retained_applied', 'min_spend_top_up')""",
                 bill.id());
         jdbc.update("UPDATE bar_commission_calculations SET status = 'void' WHERE bill_id = ?", bill.id());
         // 第十八批 CR 段第 395 条（第十八批裁决 82「自动补记调整、多退少补」）：该单提成已执行的卡座提成追溯调整一并冲回——提成台账补记反向追溯调整行，

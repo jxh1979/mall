@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
@@ -187,6 +187,27 @@ class ProjectBusinessDayMetricsJdbcIntegrationTests {
             softly.assertThat(repository.listOverdueMerchantWorkOrders(start, end, end, 50, 0, null)).as("超时商户工单").hasSize(1);
             softly.assertThat(repository.abandonedEntitlementRevenue(D, D.plusDays(1)).stream()
                     .mapToLong(AnalyticsRecords.AbandonedEntitlementCell::amountCent).sum()).as("放弃权益收入").isEqualTo(120);
+        });
+    }
+
+    /** BSM:1829「本月该收多少实际收回多少」：服务点单当场收款、不记收款流水，算进应收会让全部收回的综合体显示成没收齐。 */
+    @Test
+    void serviceOrdersPaidOnTheSpotDoNotLowerTheCollectionRate() {
+        for (String[] row : new String[][] {{"rent", "contract_rent", "100000"}, {"svc", "service_order", "20000"}}) {
+            jdbc.update("""
+                    INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,
+                        unpaid_amount_cent, currency, due_date, status, created_at, updated_at, project_id)
+                    VALUES (?, ?, 'receivable', 'cp_pbd', ?, ?, ?, ?, 0, 'CNY', ?, 'paid', now(), now(), ?)
+                    """, "ar_" + row[0] + s, "ar_" + row[0] + s, row[1], row[0] + s, Long.parseLong(row[2]), Long.parseLong(row[2]), D, first);
+        }
+        jdbc.update("INSERT INTO ar_ap_payments (id, ar_ap_item_id, amount_cent, payment_method, payment_time, created_at) "
+                + "VALUES (?, ?, 100000, 'bank_transfer', ?, now())", "ap_rent" + s, "ar_rent" + s, Timestamp.from(beijing(D, 12, 0)));
+        refresh(D);
+        assertSoftly(softly -> {
+            for (String[] segment : new String[][] {{"project", first}, {"platform", null}}) {
+                softly.assertThat(snapshot("ar.receivable_mtd", D, segment[0], segment[1])).as(segment[0] + " 本月应收").isEqualByComparingTo("100000");
+                softly.assertThat(snapshot("ar.collection_rate_mtd", D, segment[0], segment[1])).as(segment[0] + " 本月回款率").isEqualByComparingTo("1");
+            }
         });
     }
 

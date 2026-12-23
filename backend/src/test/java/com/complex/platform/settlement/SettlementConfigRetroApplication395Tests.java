@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1312,7 +1312,7 @@ class SettlementConfigRetroApplication395Tests {
     private String draft(LocalDate effectiveFrom, int rateBp) throws Exception {
         mockMvc.perform(post(BASE + "/commission-rate").with(staff).contentType(MediaType.APPLICATION_JSON).content("""
                 {"idempotency_key": "%s", "project_id": "%s", "merchant_id": "%s", "role_type": "sales", "rate_bp": %d,
-                 "effective_from": "%s"}""".formatted(key(), project, bar, rateBp, effectiveFrom))).andExpect(status().isOk());
+                 "min_rate_bp": 0, "max_rate_bp": 10000, "effective_from": "%s"}""".formatted(key(), project, bar, rateBp, effectiveFrom))).andExpect(status().isOk());
         return jdbc.queryForObject("SELECT id FROM bar_commission_rate_configs WHERE project_id = ? AND merchant_id = ?"
                 + " AND is_draft = TRUE AND status = 'active'", String.class, project, bar);
     }

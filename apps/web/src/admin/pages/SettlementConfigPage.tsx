@@ -1,4 +1,4 @@
-// 文件版本：V0.19
+// 文件版本：V0.20
 import React from "react";
 import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
@@ -65,7 +65,7 @@ const BLOCKS: BlockDef[] = [
   // 第十八批 AW 段 293-R2（BSM:754「凑整产生的差额按各业态价格比例，与折扣一并分摊到各域，由各域主管公司按份额各自承担或取得」）：不再配折扣归属；
   // 339-R2（BSM:754「允许误差可配（业务参数，全平台统一可配，出厂默认 5 元，须同时配置上下限）」）：全平台一行，误差与上下限同填。
   { key: "combo_discount", title: "通票凑整参数（允许误差与允许尾数）", defaultKey: "rounding_tolerance_cent", endpoint: "combo-discount", note: "全平台统一配置：运营给通票填的售价与系统按各业态价格×折扣算出的售价，差额超过「通票凑整允许误差」的票一律不许开卖；允许误差须同时配置上下限。" },
-  { key: "channel_fee", title: "渠道费用（通路费／销售渠道费）", endpoint: "channel-fee", note: "两层分别配、不可混用：通路费按支付通路（微信、支付宝、聚合支付、银联及第三方回款通路，填通路码）配比例，所有付款都扣、官方渠道同样扣；销售渠道费按第三方销售渠道（美团、抖音等，填渠道码，留空＝第三方通用）配比例或每张票固定金额，只有第三方渠道售出的票才扣、官方渠道不扣。两层都在拆分各业态之前从整单扣、由各业态按份额共担。改动落草案并须填生效起始日期（按营业日，可填今天）；复核批准后，填今天的立即生效，填以后日期的到日由系统生效，旧版本留档。" },
+  { key: "channel_fee", title: "渠道费用（通路费／销售渠道费）", endpoint: "channel-fee", note: "两层分别配、不可混用：通路费按支付通路（微信、支付宝、聚合支付、银联、刷卡及第三方回款通路，填通路码）配比例，所有付款都扣、官方渠道同样扣；销售渠道费按第三方销售渠道（美团、抖音等，填渠道码，留空＝第三方通用）配比例或每张票固定金额，只有第三方渠道售出的票才扣、官方渠道不扣。两层都在拆分各业态之前从整单扣、由各业态按份额共担。改动落草案并须填生效起始日期（按营业日，可填今天）；复核批准后，填今天的立即生效，填以后日期的到日由系统生效，旧版本留档。" },
   { key: "revenue_stream_attribution", title: "收入流业态归因", endpoint: "revenue-stream-attribution", note: "六业态收入流 → 管理公司 / 业态主体，改动落草案；可对草案「下线」。" },
 ];
 
@@ -82,7 +82,7 @@ const COMMISSION_POINTS_BLOCKS: BlockDef[] = [
     key: "commission_rate",
     title: "卡座销售提成费率",
     endpoint: "commission-rate",
-    note: "按「项目 × 商户 × 角色档」配置提成率（万分比）；商户留空 = 该项目通用。出厂默认：销售人员 15%（1500）、非销售人员 10%（1000）。",
+    note: "按「项目 × 商户 × 角色档」配置提成率（万分比）；商户留空 = 该项目通用。出厂默认：销售人员 15%（1500）、非销售人员 10%（1000）。须同时填写下限和上限；费率不变、只补上下限的不用先设通告期。",
   },
 ];
 
@@ -237,6 +237,8 @@ type Form = {
   beneficiaryKind: string;
   roleType: string;
   rateBp: string;
+  minRateBp: string;
+  maxRateBp: string;
   // S6 赠送权益预估成本：预扣模式 + 按票计整额（元，提交时换算成分）。
   predeductMode: string;
   ticketGiftAmountYuan: string;
@@ -258,7 +260,7 @@ const EMPTY_FORM: Form = {
   perGuestCent: "", fixedAmountCent: "", monthlyCapAmountCent: "", ticketTypeId: "", feeLayer: "route", channel: "", feeBps: "",
   roundingToleranceYuan: "5", roundingToleranceMinYuan: "", roundingToleranceMaxYuan: "", roundingAllowedEndings: "089", revenueStream: "all_pass_ticket", managementEntityId: "",
   beneficiaryKind: "entity",
-  roleType: "sales", rateBp: "",
+  roleType: "sales", rateBp: "", minRateBp: "", maxRateBp: "",
   predeductMode: "by_ticket_amount", ticketGiftAmountYuan: "", ticketGiftAmountMinYuan: "", ticketGiftAmountMaxYuan: "",
   highValueThresholdYuan: "", highValueThresholdMinYuan: "", highValueThresholdMaxYuan: "", reason: "",
   effectiveFrom: "",
@@ -794,11 +796,11 @@ function editSteps(
           </select>
         </label>
         <label>{form.feeLayer === "route"
-          ? "支付通路码（必填，如 wechat、alipay、aggregate_pay、unionpay；第三方回款通路填其渠道码）"
+          ? "支付通路码（必填，如 wechat、alipay、aggregate_pay、unionpay、pos（刷卡）；第三方回款通路填其渠道码）"
           : "第三方销售渠道码（如 meituan、douyin；留空 = 第三方通用）"}
           <input data-testid="settlement-config-field-channel" value={form.channel} onChange={setField("channel")} />
         </label>
-        <label>{form.feeLayer === "route" ? "通路费率万分比（0~10000）" : "销售渠道费率万分比（0~10000，配固定金额时须 0）"}<input data-testid="settlement-config-field-feeBps" type="number" min={0} max={10000} value={form.feeBps} onChange={setField("feeBps")} /></label>
+        <label>{form.feeLayer === "route" ? "通路费率万分比（1~10000）" : "销售渠道费率万分比（0~10000，配固定金额时须 0）"}<input data-testid="settlement-config-field-feeBps" type="number" min={form.feeLayer === "route" ? 1 : 0} max={10000} value={form.feeBps} onChange={setField("feeBps")} /></label>
         {form.feeLayer === "sales" ? (
           <label>每张票固定金额（分，可留空；与比例二选一）<input data-testid="settlement-config-field-fixedAmountCent" type="number" min={0} value={form.fixedAmountCent} onChange={setField("fixedAmountCent")} /></label>
         ) : null}</>);
@@ -856,7 +858,9 @@ function editSteps(
             {ROLE_TYPE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </label>
-        <label>提成率万分比（0~10000；1500 = 15%）<input data-testid="settlement-config-field-rateBp" type="number" min={0} max={10000} value={form.rateBp} onChange={setField("rateBp")} /></label></>);
+        <label>提成率万分比（0~10000；1500 = 15%）<input data-testid="settlement-config-field-rateBp" type="number" min={0} max={10000} value={form.rateBp} onChange={setField("rateBp")} /></label>
+        <label>提成率下限（万分比）<input data-testid="settlement-config-field-minRateBp" type="number" min={0} max={10000} value={form.minRateBp} onChange={setField("minRateBp")} /></label>
+        <label>提成率上限（万分比）<input data-testid="settlement-config-field-maxRateBp" type="number" min={0} max={10000} value={form.maxRateBp} onChange={setField("maxRateBp")} /></label></>);
       break;
     case "high_value_threshold":
       content = (<>
@@ -909,7 +913,7 @@ function summaryFields(key: EditKey, form: Form, ticketTypes: TicketTypeOption[]
     case "revenue_stream_attribution": return [scope, { label: "收入流业态", value: REVENUE_STREAM_OPTIONS.find(([v]) => v === form.revenueStream)?.[1] ?? form.revenueStream }, { label: "收款方类型", value: BENEFICIARY_KIND_OPTIONS.find(([v]) => v === form.beneficiaryKind)?.[1] ?? form.beneficiaryKind }, { label: "收款主体", value: form.beneficiaryKind === "per_merchant" ? "各商户自己" : (form.managementEntityId || "—") }];
     case "commission_notice_period": return [{ label: "酒吧", value: form.merchantId },
       { label: "提前通告天数", value: form.noticeDays + " 天（下限 " + form.minDays + "，上限 " + form.maxDays + "）" }];
-    case "commission_rate": return [scope, { label: "商户", value: form.merchantId.trim() || "该项目通用" }, { label: "角色档", value: ROLE_TYPE_OPTIONS.find(([v]) => v === form.roleType)?.[1] ?? form.roleType }, { label: "提成率万分比", value: form.rateBp || "—" }];
+    case "commission_rate": return [scope, { label: "商户", value: form.merchantId.trim() || "该项目通用" }, { label: "角色档", value: ROLE_TYPE_OPTIONS.find(([v]) => v === form.roleType)?.[1] ?? form.roleType }, { label: "提成率万分比", value: `${form.rateBp}（下限 ${form.minRateBp}，上限 ${form.maxRateBp}）` }];
     case "high_value_threshold": return [{ label: "作用范围", value: "全平台统一" },
       { label: "高价值判定阈值", value: `${form.highValueThresholdYuan} 元（下限 ${form.highValueThresholdMinYuan} 元，上限 ${form.highValueThresholdMaxYuan} 元）` },
       { label: "调整理由", value: form.reason.trim() },
@@ -968,13 +972,15 @@ function validateFields(key: EditKey, form: Form): string | null {
     case "channel_fee": {
       if (form.feeLayer === "route") {
         if (orUndef(form.channel) === undefined) return "通路费须填写支付通路码。";
-        return isIntInRange(form.feeBps, 0, 10000) ? null : "通路费率万分比需为 0~10000 的整数。";
+        return isIntInRange(form.feeBps, 1, 10000) ? null : "通路费率万分比需为 1~10000 的整数。";
       }
       const chFixed = orUndef(form.fixedAmountCent) !== undefined;
       if (chFixed && !isIntInRange(form.fixedAmountCent, 0, Number.MAX_SAFE_INTEGER)) return "每张票固定金额需为不小于 0 的整数（分）。";
       const chFee = chFixed && form.feeBps.trim() === "" ? "0" : form.feeBps;
       if (!isIntInRange(chFee, 0, 10000)) return "销售渠道费率万分比需为 0~10000 的整数。";
       if (chFixed && Number(chFee) !== 0) return "比例与每张票固定金额二选一：配了固定金额，费率万分比须为 0。";
+      // 511-R8（BSM:749「不得减免」）：指明渠道的填 0 等于免收；不写渠道的通用行照旧可为 0。
+      if (orUndef(form.channel) !== undefined && Number(chFee) === 0 && Number(form.fixedAmountCent) === 0) return "指明渠道的销售渠道费，比例与每张票固定金额至少一个大于 0。";
       return null;
     }
     case "revenue_stream_attribution":
@@ -987,7 +993,9 @@ function validateFields(key: EditKey, form: Form): string | null {
       return min <= days && days <= max ? null : "提前通告天数须在上下限之间。";
     }
     case "commission_rate":
-      return isIntInRange(form.rateBp, 0, 10000) ? null : "提成率万分比需为 0~10000 的整数（1500 = 15%）。";
+      return isIntInRange(form.minRateBp, 0, 10000) && isIntInRange(form.maxRateBp, 0, 10000)
+        && isIntInRange(form.rateBp, Number(form.minRateBp), Number(form.maxRateBp))
+        ? null : "提成率、下限、上限须同时填写 0~10000 的整数（1500 = 15%），且下限 ≤ 提成率 ≤ 上限。";
     case "high_value_threshold": {
       const yuan = (s: string) => (s.trim() === "" ? Number.NaN : Number(s));
       const value = yuan(form.highValueThresholdYuan);
@@ -1064,7 +1072,8 @@ function buildFields(key: EditKey, form: Form, idempotencyKey: string): Record<s
       return { idempotencyKey, merchantId: form.merchantId, noticeDays: Number(form.noticeDays),
         minDays: Number(form.minDays), maxDays: Number(form.maxDays) };
     case "commission_rate":
-      return { idempotencyKey, projectId: project, merchantId: orUndef(form.merchantId), roleType: form.roleType, rateBp: Number(form.rateBp) };
+      return { idempotencyKey, projectId: project, merchantId: orUndef(form.merchantId), roleType: form.roleType, rateBp: Number(form.rateBp),
+        minRateBp: Number(form.minRateBp), maxRateBp: Number(form.maxRateBp) };
     case "high_value_threshold":
       // 全平台一行：不带项目、商户；元→分。
       return {

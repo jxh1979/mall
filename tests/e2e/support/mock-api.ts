@@ -1,4 +1,4 @@
-// 文件版本：V0.34
+// 文件版本：V0.35
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -355,12 +355,12 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
       columns: [{ key: "orderNo", label: "订单号" }, { key: "amountCent", label: "实付金额（分）" }],
       rows: [{ id: "to-1", orderNo: "TK-1", amountCent: 10000 }, { id: "to-2", orderNo: "TK-2", amountCent: 2500 }],
       page: 1, size: 20, total_rows: 2, trace_link_page_id: "ADM-TKT-003", trace_link_column_key: "id" },
-    "/api/v1/analytics/anomaly-config": { surge_pct: 0.5, high_pct: 0.8, enabled: true },
+    "/api/v1/analytics/anomaly-config": { surge_pct: 0.5, high_pct: 0.8, min_pct: 0.1, max_pct: 1, enabled: true },
     "/api/v1/analytics/ai-thresholds": { local_llm_min_confidence: 0.6, benchmark_deviation: 0.2 },
     "/api/v1/analytics/notification-windows": [
-      { window_key: "contract.renewal", days: 30, description: "商户合同续约提醒提前天数" },
+      { window_key: "contract.renewal", days: 30, min_days: 1, max_days: 90, description: "商户合同续约提醒提前天数" },
       { window_key: "inventory.saved_bottle", days: 7, description: "存酒临期提醒提前天数" },
-      { window_key: "leasing.lead_follow_up", days: 3, description: "招商线索未跟进提醒天数" },
+      { window_key: "leasing.lead_follow_up", days: 3, min_days: 1, max_days: 30, description: "招商线索未跟进提醒天数" },
     ],
     // 第十八批 DN 段 694-R3：开票规则改由 GET /api/v1/settlement/invoice-rules 单独读（listInvoiceSubjectRules），汇总不再带规则。
     "/api/v1/settlement/invoice-items/summary": { subjects: [], over_issued: [] },
@@ -398,6 +398,8 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/services/catalog/all": [
       { id: "svc-e2e-1", name: "点舞", price_cent: 30000, duration_minutes: 15, active: true },
     ],
+    // 第十八批 FY 段第 1085 条：公司收款码每家酒吧各一个。
+    "/api/v1/services/pay-config": [{ bar_id: "bar-main", bar_name: "主酒吧", qr_content: null, updated_at: null }],
     "/api/v1/services/orders": [
       { id: "svo-e2e-1", item_name: "点舞", price_cent: 30000, table_id: "tbl-1", performer_user_id: "usr_dancer_1",
         status: "created", mgmt_fee_cent: 3000, dancer_share_cent: 27000, created_at: "2026-07-02T20:00:00Z" },
@@ -731,7 +733,7 @@ async function handleWrite(route: Route, pathname: string, state: MockState, opt
   if (pathname === "/api/v1/platform/projects") return json(route, { id: "venue-created", merchantId: "merchant-created", name: "Created Venue", venueType: "complex", status: "active" });
   if (pathname === "/api/v1/finance/merchant-expenses") return json(route, { id: "mex_m_created", merchantId: String(bodyValue(body, "merchantId", "merchant_id") ?? "merchant-1"), period: String(bodyValue(body, "period") ?? "2026-07"), expenseType: String(bodyValue(body, "expenseType", "expense_type") ?? "labor"), amountCent: Number(bodyValue(body, "amountCent", "amount_cent") ?? 0), source: "manual", sourceRef: null, note: String(bodyValue(body, "note") ?? ""), operatorUserId: "usr_admin", createdAt: now });
   if (/^\/api\/v1\/finance\/merchant-expenses\/[^/]+\/reverse$/.test(pathname)) return json(route, { id: `mex_r_${pathname.split("/").at(-2)}`, merchantId: "merchant-1", period: "2026-07", expenseType: "labor", amountCent: -500000, source: "manual", sourceRef: pathname.split("/").at(-2), note: String(bodyValue(body, "note") ?? ""), operatorUserId: "usr_admin", createdAt: now });
-  if (pathname === "/api/v1/finance/merchant-expenses/sync-auto") return json(route, { period: String(bodyValue(body, "period") ?? "2026-07"), energyInserted: 1, propertyInserted: 1, rentInserted: 1 });
+  if (pathname === "/api/v1/finance/merchant-expenses/sync-auto") return json(route, { period: String(bodyValue(body, "period") ?? "2026-07"), energyInserted: 1, propertyInserted: 1, rentInserted: 1, routeFeeInserted: 1 });
   if (pathname === "/api/v1/vouchers/definitions") return json(route, { id: "vdef_created", name: String(bodyValue(body, "name") ?? "新券"), voucherKind: String(bodyValue(body, "voucherKind", "voucher_kind") ?? "merchant_discount"), settlementMode: String(bodyValue(body, "settlementMode", "settlement_mode") ?? "none"), status: "active", createdAt: now, updatedAt: now });
   if (/^\/api\/v1\/vouchers\/instances\/[^/]+\/revoke$/.test(pathname)) return json(route, { id: pathname.split("/").at(-2), status: "revoked", revokeReason: String(bodyValue(body, "reason") ?? ""), updatedAt: now });
   if (pathname === "/api/v1/vouchers/instances") return json(route, { definitionId: String(bodyValue(body, "definitionId", "definition_id") ?? "vdef_1"), customerId: String(bodyValue(body, "customerId", "customer_id") ?? "customer-1"), quantity: Number(bodyValue(body, "quantity") ?? 1), instances: [] });

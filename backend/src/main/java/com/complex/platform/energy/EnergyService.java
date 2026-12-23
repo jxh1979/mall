@@ -1,6 +1,6 @@
 package com.complex.platform.energy;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
 import com.complex.platform.access.AuthorizationService;
@@ -257,9 +257,10 @@ public class EnergyService {
         require(r);scope(projectId,METER);
         return write("energy.review_settings_submitted",METER,r.idempotencyKey(),r,()->{
             if(r.minDays()<1||r.maxDays()<r.minDays()||r.days()<r.minDays()||r.days()>r.maxDays())throw invalid("核实天数须处于已填写的合法上下限内");
+            requireThresholds(r.anomalyThresholds());
             if(!workflow.activeStaff(r.supervisorId(),projectId)||!authorization.holdsPermissionViaRole(r.supervisorId(),"energy.reading.approve"))throw invalid("能耗主管须为本项目在岗且具备核表确认岗位权限的人员");
-            String id="ers_"+UUID.randomUUID();var review=reviews.evaluate(new SupervisorReviewEvaluateRequest(r.idempotencyKey()+":review",requireText(r.reason(),"reason"),List.of(),"energy.review_settings","energy_review_settings",id,null,"能耗核实期限及上下限",r.finalApproverId(),List.of()));
-            var result=new EnergyWorkflowRepository.Settings(id,projectId,r.days(),r.minDays(),r.maxDays(),r.supervisorId(),review.reviewId(),"pending_review",Instant.now());workflow.saveSettings(result);return result;
+            String id="ers_"+UUID.randomUUID();var review=reviews.evaluate(new SupervisorReviewEvaluateRequest(r.idempotencyKey()+":review",requireText(r.reason(),"reason"),List.of(),"energy.review_settings","energy_review_settings",id,null,"能耗核实期限、异常阈值及上下限",r.finalApproverId(),List.of()));
+            var result=new EnergyWorkflowRepository.Settings(id,projectId,r.days(),r.minDays(),r.maxDays(),r.supervisorId(),review.reviewId(),"pending_review",Instant.now(),r.anomalyThresholds());workflow.saveSettings(result);return result;
         },EnergyWorkflowRepository.Settings.class,EnergyWorkflowRepository.Settings::id);
     }
     @Transactional public EnergyWorkflowRepository.Assignment assign(String id,EnergyWorkflowRequests.Assignment r) {
@@ -296,9 +297,18 @@ public class EnergyService {
     private String classify(EnergyMeterRecord meter,BigDecimal end,BigDecimal start,BigDecimal used,EnergyMeterReadingRecord previous){
         if(end.compareTo(start)<0)return "reverse";if(end.signum()==0||used.signum()==0)return "zero";if(previous==null)return null;
         BigDecimal prior=workflow.effectiveConsumption(previous);if(prior==null||prior.signum()<=0)return "surge";
-        var threshold=repository.findThresholdByMeterType(meter.meterType()).orElseThrow(()->invalid("请先配置该表计类型的异常阈值"));
+        // 本综合体已批准的那一份优先；还没批准过的照用系统带的 50%
+        var threshold=workflow.settings(meter.projectId()).map(EnergyWorkflowRepository.Settings::anomalyThresholds).map(all->all.get(meter.meterType()))
+            .or(()->repository.findThresholdByMeterType(meter.meterType()).map(t->new EnergyWorkflowRepository.AnomalyThreshold(t.surgePct(),t.dropPct(),null,null)))
+            .orElseThrow(()->invalid("请先配置该表计类型的异常阈值"));
         BigDecimal delta=used.subtract(prior).multiply(BigDecimal.valueOf(100)).divide(prior,6,RoundingMode.HALF_UP);
         return delta.compareTo(threshold.surgePct())>0?"surge":delta.negate().compareTo(threshold.dropPct())>0?"drop":null;
+    }
+    private void requireThresholds(Map<String,EnergyWorkflowRepository.AnomalyThreshold> all){
+        if(all==null||!all.keySet().equals(TYPES)||all.values().stream().anyMatch(t->t==null||t.surgePct()==null||t.dropPct()==null||t.minPct()==null||t.maxPct()==null))
+            throw invalid("电、水、燃气、冷热量四类表计的突增、突降百分比和上下限都要填写");
+        if(all.values().stream().anyMatch(t->t.minPct().signum()<0||t.minPct().compareTo(t.surgePct().min(t.dropPct()))>0||t.maxPct().compareTo(t.surgePct().max(t.dropPct()))<0))
+            throw invalid("异常阈值须满足 0 ≤ 下限 ≤ 突增、突降 ≤ 上限");
     }
     private void checkReadingProof(EnergyMeterReadingRecord r){if("manual".equals(r.readMode()))photos(r.meterId(),workflow.readingEvidence(r.id()).attachmentIds());}
     private void photos(String meter,List<String> ids){proof(meter,ids);attachments.requirePhotos(ids,"attachment_ids");}

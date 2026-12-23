@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -241,21 +241,25 @@ public class JdbcSettlementConfigWriteRepository {
 
     /** V340 卡座提成费率落草案(项目 × 商户 × 角色档;merchant_id NULL=该项目通用)。 */
     public String upsertCommissionRateDraft(String id, String projectId, String merchantId,
-                                            String roleType, int rateBp, LocalDate effectiveFrom, String updatedBy) {
+                                            String roleType, int rateBp, int minRateBp, int maxRateBp,
+                                            LocalDate effectiveFrom, String updatedBy) {
         return jdbcTemplate.queryForObject("""
                 INSERT INTO bar_commission_rate_configs
-                    (id, project_id, merchant_id, role_type, rate_bp, effective_from, status, is_draft, updated_by, updated_at)
-                VALUES (:id, :project_id, :merchant_id, :role_type, :rate_bp, :effective_from, 'active', TRUE, :updated_by, now())
+                    (id, project_id, merchant_id, role_type, rate_bp, min_rate_bp, max_rate_bp, effective_from, status, is_draft, updated_by, updated_at)
+                VALUES (:id, :project_id, :merchant_id, :role_type, :rate_bp, :min_rate_bp, :max_rate_bp, :effective_from, 'active', TRUE, :updated_by, now())
                 ON CONFLICT (COALESCE(project_id, '__DEFAULT__'), COALESCE(merchant_id, '__ANY__'),
                              role_type, is_draft) WHERE status = 'active' DO UPDATE SET
                     rate_bp = EXCLUDED.rate_bp,
+                    min_rate_bp = EXCLUDED.min_rate_bp,
+                    max_rate_bp = EXCLUDED.max_rate_bp,
                     effective_from = EXCLUDED.effective_from,
                     updated_by = EXCLUDED.updated_by,
                     updated_at = now()
                 RETURNING id
                 """, new MapSqlParameterSource()
                 .addValue("id", id).addValue("project_id", projectId).addValue("merchant_id", merchantId)
-                .addValue("role_type", roleType).addValue("rate_bp", rateBp).addValue("effective_from", effectiveFrom)
+                .addValue("role_type", roleType).addValue("rate_bp", rateBp).addValue("min_rate_bp", minRateBp)
+                .addValue("max_rate_bp", maxRateBp).addValue("effective_from", effectiveFrom)
                 .addValue("updated_by", updatedBy), String.class);
     }
 
@@ -907,6 +911,7 @@ public class JdbcSettlementConfigWriteRepository {
                     SELECT id, 'commission_rate',
                            'project=' || COALESCE(project_id, '__DEFAULT__') || ' 商户=' || COALESCE(merchant_id, '__ANY__')
                                || ' 角色=' || role_type || ' 提成 ' || rate_bp || 'bps'
+                               || COALESCE('（下限 ' || min_rate_bp || '，上限 ' || max_rate_bp || '）', '')
                                || ' 生效起=' || effective_from,
                            updated_at, updated_by
                       FROM bar_commission_rate_configs WHERE is_draft = TRUE AND status = 'active'

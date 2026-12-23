@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -69,14 +69,15 @@ class TicketRewardJdbcIntegrationTests {
         jdbc.update("INSERT INTO staff_level_assignments(user_id,staff_level_id,organization_id,assigned_by,assigned_at) VALUES(?,'lvl_m1_lower',?,'fixture-hr-approved',now())",approver,f.entity());
         authenticate(requester,f.entity());
         Instant future=Instant.now().plusSeconds(7200).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        var limits=new TicketRewardConfig.Values(100L,0L,200L,null,null,null,null,null,null,null,null,null,null,List.of());
+        var limits=new TicketRewardConfig.Values(120L,0L,200L,null,null,null,null,null,null,null,null,null,null,List.of());
         TicketRewardConfig pending=configs.submit(new TicketRewardConfig.Request("waiver-config-"+UUID.randomUUID(),"recovery_waiver",null,null,limits,future,"全国待追回积分小额豁免线",approver,List.of()));
         assertThat(pending.status()).isEqualTo("pending_review");
-        assertThatThrownBy(()->configs.effective("recovery_waiver",null,null,future)).hasMessageContaining("缺少已审批");
+        // 第 1059 条 1059-R3：配好之前用出厂豁免线 100 分。
+        assertThat(configs.effective("recovery_waiver",null,null,future).values().fixedValue()).isEqualTo(100L);
         authenticate(approver,f.entity());
         assertThat(approve(pending.reviewId()).reviewStatus()).isEqualTo("approved");
         configs.publish(pending.id(),new TicketRewardConfig.PublishRequest("waiver-publish-"+UUID.randomUUID(),"公布已批准的豁免线"));
-        assertThat(configs.effective("recovery_waiver",null,null,future).values().fixedValue()).isEqualTo(100L);
+        assertThat(configs.effective("recovery_waiver",null,null,future).values().fixedValue()).isEqualTo(120L);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -152,7 +153,7 @@ class TicketRewardJdbcIntegrationTests {
     }
 
     private String waiverConfig() throws Exception {
-        return addConfig("recovery_waiver",null,null,new TicketRewardConfig.Values(100L,0L,200L,null,null,null,null,null,null,null,null,null,null,List.of()),at.minusSeconds(120),"V0.01");
+        return addConfig("recovery_waiver",null,null,new TicketRewardConfig.Values(100L,0L,200L,null,null,null,null,null,null,null,null,null,null,List.of()),at.minusSeconds(120),"V0.02");
     }
     private void seedRecovery(Fixture f,long amount) {
         String share=issue(f,1,"ticket",1).getFirst();

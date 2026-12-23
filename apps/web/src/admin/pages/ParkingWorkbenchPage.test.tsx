@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -102,6 +102,29 @@ describe("ParkingWorkbenchPage", () => {
       hourly_rate_cent: 500, daily_cap_cent: 3000, daily_cap_cent_max: 10000,
       credit_threshold_cent: 20000, staff_discount_bp: 5000, staff_discount_bp_max: 10000,
     });
+  });
+
+  // 1091-R12（BSM L1434 入出场由停车系统回传）：接口编号随参数一起存，已绑的回显；清空＝不改原绑定，不提交空值。
+  it("停车系统接口编号回显已绑的，改后随参数提交，留空不提交", async () => {
+    const p = props();
+    const original = globalThis.fetch as unknown as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    const policy: Record<string, unknown> = { project_id: "proj-1", vendor_endpoint_key: "park-a" };
+    for (const name of ["free_minutes", "hourly_rate_cent", "daily_cap_cent", "exit_grace_minutes", "credit_threshold_cent", "credit_minutes", "staff_discount_bp"]) {
+      Object.assign(policy, { [name]: 100, [`${name}_min`]: 0, [`${name}_max`]: 10000 });
+    }
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("/parking/policies/") ? Promise.resolve(envelope(policy)) : original(input, init)));
+    render(<ParkingWorkbenchPage {...p} />);
+    await waitFor(() => expect((screen.queryByLabelText("停车系统接口编号") as HTMLInputElement | null)?.value).toBe("park-a"));
+    fireEvent.change(screen.getByLabelText("停车系统接口编号"), { target: { value: " park-b " } });
+    fireEvent.click(screen.getByTestId("parking-policy-save"));
+    await waitFor(() => expect(sent("PUT", "/parking/policies/proj-1")).toMatchObject({ vendor_endpoint_key: "park-b", free_minutes: 100 }));
+    await waitFor(() => expect((screen.getByLabelText("停车系统接口编号") as HTMLInputElement).value).toBe("park-a"));
+    fetchCalls().length = 0;
+    fireEvent.change(screen.getByLabelText("停车系统接口编号"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("parking-policy-save"));
+    await waitFor(() => expect(sent("PUT", "/parking/policies/proj-1")).not.toBeNull());
+    expect(sent("PUT", "/parking/policies/proj-1")).not.toHaveProperty("vendor_endpoint_key");
   });
 
   it("人工放行：申请减免须填金额与物业主管，POST 带原因、车牌与最终审批人", async () => {

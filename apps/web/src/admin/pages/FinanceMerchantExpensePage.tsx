@@ -39,13 +39,14 @@ const SOURCE_LABELS: Record<string, string> = {
   auto_property: "自动·物业费账单",
   auto_rent: "自动·租金账单",
   auto_payroll: "自动·工资单月结",
+  auto_route_fee: "自动·收款通路费",
   manual: "手工录入",
 };
 
 const TEXT = {
   title: "商户费用台账",
   description:
-    "把「这家店这个月花了多少钱」归集成台账：能耗费/物业费按期自动挂接系统已出账单；人工按工资单月结与派驻营销提成拨付自动挂接，工资单外的人工成本手工录入；摊销/其他手工录入（理由必填）。台账仅追加，更正走红字冲销；期间汇总是分红净利润基数的费用侧取数点。",
+    "把「这家店这个月花了多少钱」归集成台账：能耗费/物业费按期自动挂接系统已出账单；人工按工资单月结与派驻营销提成拨付自动挂接，工资单外的人工成本手工录入；酒吧收款通路费按收款当时的费率自动挂接；摊销/其他手工录入（理由必填）。台账仅追加，更正走红字冲销；收款手续费由系统自动记，不能冲销，费率录错的另录一笔差额；期间汇总是分红净利润基数的费用侧取数点。",
   loadFailed: "商户费用台账读取失败",
   summaryFailed: "费用期间汇总读取失败",
   createFailed: "费用录入失败",
@@ -310,9 +311,9 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
     return !!row.merchantId && row.period === periodFilter && lockedMerchants.includes(row.merchantId);
   }
 
-  // 冲销行（manual + source_ref）不允许再冲销；关账月份的行也禁止冲销，按钮不渲染。
+  // 冲销行（manual + source_ref）不允许再冲销；自动记的手续费由系统重算；关账月份的行也禁止冲销，按钮不渲染。
   function reversible(row: MerchantExpenseEntryRow): boolean {
-    return !(row.source === "manual" && row.sourceRef) && !isRowLocked(row);
+    return !(row.source === "manual" && row.sourceRef) && row.source !== "auto_route_fee" && !isRowLocked(row);
   }
 
   const summaryTotal = summary.reduce((acc, row) => acc + (row.totalCent ?? 0), 0);
@@ -351,7 +352,7 @@ export function FinanceMerchantExpensePage({ api, setActionResult, setGlobalErro
           disabled={busyAction === "merchant_expense_auto_synced"}
           onClick={runSync}
         >自动挂接能耗/物业/租金</PermissionButton>
-        <span className="admin-muted-action">自动挂接把所选月份已出账的能耗费应收、物业费账单与合同计费物业费（双路径均自动归集）、租金（合同租金与营业额抽成，2026-07-18 拍板计入分红基数）与工资单月结人工成本（本店员工工资单及派驻、营销人员提成拨付）汇入台账，重跑不重复计入；上游账单事后被更正的，挂接结果会附金额漂移提示。</span>
+        <span className="admin-muted-action">自动挂接把所选月份已出账的能耗费应收、物业费账单与合同计费物业费（双路径均自动归集）、租金（合同租金与营业额抽成，2026-07-18 拍板计入分红基数）、工资单月结人工成本（本店员工工资单及派驻、营销人员提成拨付）与酒吧收款通路费（退款同步冲回）汇入台账，重跑不重复计入；上游账单事后被更正的，挂接结果会附金额漂移提示。</span>
       </div>
 
       {/* ── 金额漂移提示（自动挂接响应附带；上游改账后台账不自动追改）──────── */}

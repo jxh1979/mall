@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.78
+// 文件版本：V0.79
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Hashing;
@@ -102,7 +102,6 @@ public class FinanceService implements TerminationSettlementPort {
         FINAL_MARK_CATEGORIES.put("attendance", "当日考勤记录");
         FINAL_MARK_CATEGORIES.put("anomaly_resolutions", "当日异常处置记录");
     }
-    private static final Set<String> OFFLINE_PAYMENT_METHODS = Set.of("cash", "bank_transfer", "pos", "other");
     // 第四轮裁决第 3 条：退租结算押金抵扣销账的收款方式（财务结算 PRD L945 押金动作「抵扣（offset）」；同 dividend_offset 范式）。
     private static final String DEPOSIT_OFFSET_METHOD = "deposit_offset";
     // R5 T7：七源（与 finance_daily_close_summaries.chk_fdcs_source 一致；第十八批 O 段第 126 条 126-R1 加订台定金 bar_deposit；
@@ -1856,14 +1855,14 @@ public class FinanceService implements TerminationSettlementPort {
         ArApAdjustmentRequest actual = requireRequest(request);
         String itemId = requireText(actual.arApItemId(), "ar_ap_item_id");
         // 第十八批 Z 段第 186 条 186-R1（ENUM:190「日结锁定后的补录须上级审批……」；BSM:2023；第七批裁决 19「人工登记收款仍受锁定拦截。」）：
-        // 收付款补录（kind=payment）金额为正、收付方式取线下四种，批准后登记收付款；缺省为金额调整（amount）。
+        // 收付款补录（kind=payment）金额为正、收付方式同登记收款，批准后登记收付款；缺省为金额调整（amount）。
         // 186-R2（控制席并入，同根；BSM:1323「……先按原值付款，异议成立后多退少补」）：退款补录（kind=refund）金额为正，收付方式照原收款记录。
         String kind = trimToNull(actual.kind()) == null ? "amount" : requireEnum(actual.kind(), ADJUSTMENT_KINDS, "kind");
         boolean payment = "payment".equals(kind);
         boolean refund = "refund".equals(kind);
         long amountCent = payment || refund ? requirePositive(actual.adjustmentAmountCent(), "adjustment_amount_cent")
                 : requireNonZero(actual.adjustmentAmountCent(), "adjustment_amount_cent");
-        String paymentMethod = payment ? requireEnum(actual.paymentMethod(), OFFLINE_PAYMENT_METHODS, "payment_method") : null;
+        String paymentMethod = payment ? PaymentChannelPolicy.requireReceiptChannel(actual.paymentMethod(), "payment_method") : null;
         String reason = requireText(actual.reason(), "reason");
 
         ArApItemRecord item = repository.findArApItemByIdForUpdate(itemId)
@@ -2181,7 +2180,7 @@ public class FinanceService implements TerminationSettlementPort {
         return settleArApItem(
                 arApItemId,
                 amountCent,
-                requireText(actual.paymentMethod(), "payment_method"),
+                PaymentChannelPolicy.requireReceiptChannel(actual.paymentMethod(), "payment_method"),
                 actual.paymentTime(),
                 trimToNull(actual.bankFlowRef()),
                 actual.idempotencyKey(), "finance.payment.register");
@@ -2766,7 +2765,7 @@ public class FinanceService implements TerminationSettlementPort {
             throw ApiException.badRequest("VALIDATION_FAILED", "确认金额必须等于支付意向金额");
         }
         Instant now = Instant.now();
-        String paymentMethod = requireEnum(actual.paymentMethod(), OFFLINE_PAYMENT_METHODS, "payment_method");
+        String paymentMethod = PaymentChannelPolicy.requireReceiptChannel(actual.paymentMethod(), "payment_method");
         OfflinePaymentConfirmationRecord confirmation = repository.saveOfflinePaymentConfirmation(
                 new OfflinePaymentConfirmationRecord(
                         "offline_confirm_" + slug(actual.idempotencyKey()),

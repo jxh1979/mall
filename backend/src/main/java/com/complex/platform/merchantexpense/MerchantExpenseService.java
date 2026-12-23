@@ -39,7 +39,7 @@ public class MerchantExpenseService {
     private static final Set<String> EXPENSE_TYPES = Set.of(
             "rent_allocation", "energy", "property_fee", "labor", "amortization", "other");
     private static final Set<String> SOURCES = Set.of(
-            "auto_energy", "auto_property", "auto_rent", "auto_payroll", "manual");
+            "auto_energy", "auto_property", "auto_rent", "auto_payroll", "auto_route_fee", "manual");
     /** 785-R1（BSM「派驻人员的成本与报酬」逐一点名）：专用服装、专属培训、专用物料、其他。 */
     private static final Set<String> DISPATCH_COST_KINDS = Set.of("uniform", "training", "supplies", "other");
     private static final Pattern PERIOD_PATTERN = Pattern.compile("^\\d{4}-(0[1-9]|1[0-2])$");
@@ -52,6 +52,10 @@ public class MerchantExpenseService {
      * 第 491 条 491-R1：手工录入、红字冲销的写范围（{@link MerchantDataReadScope#forWrite}，外部人员账号一律拒）。
      */
     private final MerchantDataReadScope readScope;
+
+    // 第十八批 FY 段 511-R1：酒吧收款通路费挂接；为 null（单测手工构造）＝不挂。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    RouteFeeExpenseRepository routeFees;
 
     public MerchantExpenseService(
             MerchantExpenseRepository repository,
@@ -253,6 +257,10 @@ public class MerchantExpenseService {
         if (original.isReversal()) {
             throw ApiException.conflict("EXPENSE_REVERSAL_NOT_ALLOWED", "冲销行不可再被冲销；如需更正请冲销原始行后重新录入");
         }
+        if ("auto_route_fee".equals(original.source())) {
+            throw ApiException.conflict("EXPENSE_REVERSAL_NOT_ALLOWED",
+                    "这笔手续费由系统按收款和费率自动记，不能冲销；费率录错的，请另记一笔差额并写明原因");
+        }
 
         String reversalId = "mex_r_" + original.id();
         MerchantExpenseEntryRecord reversal = new MerchantExpenseEntryRecord(
@@ -300,8 +308,9 @@ public class MerchantExpenseService {
                     int contractPropertyInserted = repository.attachContractPropertyFees(period, operator, now);
                     int rentInserted = repository.attachContractRent(period, operator, now);
                     int payrollInserted = repository.attachPayrollLabor(period, operator, now);
+                    int routeFeeInserted = routeFees == null ? 0 : routeFees.attach(period, operator, now);
                     return new MerchantExpenseSyncResultRecord(period, energyInserted, propertyInserted,
-                            contractPropertyInserted, rentInserted, payrollInserted, repository.listAutoDrift(period),
+                            contractPropertyInserted, rentInserted, payrollInserted, routeFeeInserted, repository.listAutoDrift(period),
                             repository.listLockedMerchants(period));
                 },
                 MerchantExpenseService::businessId,

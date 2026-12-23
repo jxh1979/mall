@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
@@ -1222,7 +1222,7 @@ class FinanceJdbcIntegrationTests {
      * BSM:2023「已拍板：日结锁定后不能直接补录影响金额，必须上级审批通过后补录。」；第七批裁决 19「人工登记收款仍受锁定拦截。」：
      * 综合体 P 下商户的一笔应收、一笔应付到期日为 D，P 的项目范围日结 D 已锁定——人工登记收款仍 409 DAY_CLOSE_LOCKED；财务甲申请收付款补录
      * （kind=payment）待审批、带原营业日，财务乙批准后台账已收付增加、收付记录按所选方式落在批准时刻，台账锁与日结七源汇总不变、不追加冲正与重述行；
-     * 驳回不动台账；申请人不能自批；超过未收付额、收付方式不在线下四种、未锁定的台账均 400。平台侧财务按后台真实请求形状（蛇形键）。
+     * 驳回不动台账；申请人不能自批；超过未收付额、收付方式不在登记收款八种之内、未锁定的台账均 400。平台侧财务按后台真实请求形状（蛇形键）。
      * 被拒的写请求会把本测试事务标为只回滚，补录审批的准入闸在只回滚的事务里取不到保存点会保守拦截，故成功路径排在被拒请求之前。
      */
     @Test
@@ -1263,8 +1263,9 @@ class FinanceJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.locked_day_close_id").value(close))
                 .andExpect(jsonPath("$.data.original_business_date").value(day.toString()))
                 .andReturn().getResponse().getContentAsString(), "$.data.id");
-        String second = JsonPath.read(paymentBackfill(financeA, receivable, 1000, "cash", "dpb-r2-" + s)
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.id");
+        String second = JsonPath.read(paymentBackfill(financeA, receivable, 1000, "aggregate_pay", "dpb-r2-" + s)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.payment_method").value("aggregate_pay"))
+                .andReturn().getResponse().getContentAsString(), "$.data.id");
         String rejected = JsonPath.read(paymentBackfill(financeA, receivable, 500, "pos", "dpb-r3-" + s)
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.id");
         String payOut = JsonPath.read(paymentBackfill(financeA, payable, 8000, "other", "dpb-p1-" + s)
@@ -1307,7 +1308,7 @@ class FinanceJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("DAY_CLOSE_LOCKED"));
         paymentBackfill(financeA, receivable, 4001, "cash", "dpb-over-" + s).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
-        paymentBackfill(financeA, receivable, 100, "wechat", "dpb-wx-" + s).andExpect(status().isBadRequest())
+        paymentBackfill(financeA, receivable, 100, "abc", "dpb-abc-" + s).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
         paymentBackfill(financeA, open, 100, "cash", "dpb-open-" + s).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("AR_AP_ITEM_NOT_LOCKED"));
@@ -1458,6 +1459,34 @@ class FinanceJdbcIntegrationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM finance_refunds WHERE id = ?", String.class, refundId))
                 .isEqualTo("requested");
         assertThat(itemLedger(receivable)).isEqualTo("1000:9000:partial_paid:" + close);
+    }
+
+    /**
+     * 511-R10（BSM:749「凡经支付宝、微信、银联等第三方支付收取的款项……都要计通路费，不得减免」）：登记收款与线下确认按实际通路存标准码，
+     * 不并成聚合支付（并了就取不到对应费率）；认不出的 400、不落收款。
+     */
+    @Test
+    void receiptMethodIsStoredAsTheActualRoute() throws Exception {
+        String s = suffix();
+        String p = "project_rcm_" + s;
+        String shop = "mch_rcm_" + s;
+        insertProject(p);
+        insertShop(shop, p);
+        String rent = dueItem("arap_rcm_" + s, shop, p, farDay(s));
+        RequestPostProcessor desk = new StaffRequestFixture(jdbcTemplate).staff("usr_rcm_" + s, "staff", p, null, "finance.payment.register");
+        String intent = "pi_rcm_" + s;
+        Instant now = Instant.now();
+        repository.savePaymentIntent(new PaymentIntentRecord(intent, "manual", "ord_rcm_" + s, 1000L, "CNY", "alipay", "created", now, now));
+
+        payBy(desk, rent, "微信", "rcm-wx-" + s).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/finance/payments/" + intent + "/confirm-offline").with(desk).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"rcm-ali-" + s + "\",\"payment_id\":\"" + intent
+                                + "\",\"payment_method\":\"alipay\",\"amount_cent\":1000}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.payment_method").value("alipay"));
+        payBy(desk, rent, "abc", "rcm-abc-" + s).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+        assertThat(jdbcTemplate.queryForList("SELECT payment_method || ':' || amount_cent FROM ar_ap_payments WHERE ar_ap_item_id = ?",
+                String.class, rent)).containsExactly("wechat:1000");
     }
 
     /** 186-R2：日结页面「申请退款补录」的真实请求形状（类型＋台账＋金额分＋原因＋幂等键；收付方式由后端取原收款记录）。 */
@@ -1683,9 +1712,14 @@ class FinanceJdbcIntegrationTests {
 
     private org.springframework.test.web.servlet.ResultActions pay(RequestPostProcessor who, String itemId, String key)
             throws Exception {
+        return payBy(who, itemId, "bank_transfer", key);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions payBy(RequestPostProcessor who, String itemId, String method, String key)
+            throws Exception {
         return mockMvc.perform(post("/api/v1/finance/ar-ap-items/" + itemId + "/payments").with(who)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"idempotency_key\":\"" + key + "\",\"amount_cent\":1000,\"payment_method\":\"bank_transfer\","
+                .content("{\"idempotency_key\":\"" + key + "\",\"amount_cent\":1000,\"payment_method\":\"" + method + "\","
                         + "\"payment_time\":\"" + Instant.now() + "\",\"bank_flow_ref\":\"flow-" + key + "\"}"));
     }
 

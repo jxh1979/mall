@@ -1,6 +1,6 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -43,6 +43,9 @@ public class ServiceOrderService {
     // 第十八批 N 段第 123 条 123-R2：敏感操作定位闸（字段注入免改构造点；单测未注入即不查）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.complex.platform.gate.SensitiveLocationGuard locationGuard;
+    // 第 1085 条：收款码与下单的酒吧按账号可触及的商户核（字段注入免改构造点）。
+    @org.springframework.beans.factory.annotation.Autowired
+    com.complex.platform.access.MerchantDataReadScope merchantDataReadScope;
 
     public ServiceOrderService(JdbcServiceOrderRepository repository, AuditEventService auditEventService,
             AuthorizationService authorizationService,
@@ -346,14 +349,41 @@ public class ServiceOrderService {
             if (performer != null) {
                 requirePerformerInScope(reach, performer, Instant.now());
             }
+            // 缺目录项或服务人员的留给 doCreateOrder 报原来的 400。
+            String bar = performer == null || trimToNull(request.catalogItemId()) == null ? null : orderBar(request);
             return idempotencyService.execute("createServiceOrder",
                     request == null ? null : request.idempotencyKey(), request,
-                    () -> doCreateOrder(request, reach), ServiceOrderRecord.class);
+                    () -> doCreateOrder(request, reach, bar), ServiceOrderRecord.class);
         });
     }
 
+    /**
+     * 第 1085 条 1085-R2：这张单记在哪家酒吧名下。本人有店的记本店（派驻期内是派驻的那家），没有店的取所填酒吧、没填取桌台所属酒吧；
+     * 收款码、应收和抽成都按它，定不下来不建单。桌台查不到的照旧收下。
+     */
+    private String orderBar(com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest request) {
+        String requested = trimToNull(request.barId());
+        String table = trimToNull(request.tableId());
+        String tableBar = table == null ? null : repository.findTableBar(table).orElse(null);
+        String own = authorizationService.currentMerchantIdQuietly().orElse(null);
+        String bar = own != null ? own : requested != null ? requested : tableBar;
+        if (bar == null) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "请填写服务所在的桌台");
+        }
+        if (requested != null && !requested.equals(bar) || tableBar != null && !tableBar.equals(bar)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "桌台不属于本店");
+        }
+        if (own == null) {
+            merchantDataReadScope.requireReadable(merchantDataReadScope.forReach("service.order.create"), bar);
+        }
+        if (businessDayResolver.barOfMerchant(bar) == null) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "服务点单只能记在酒吧名下");
+        }
+        return bar;
+    }
+
     private ServiceOrderRecord doCreateOrder(com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest request,
-            AuthorizationService.ProjectReach reach) {
+            AuthorizationService.ProjectReach reach, String bar) {
         if (request == null || request.catalogItemId() == null || request.catalogItemId().isBlank()
                 || request.performerUserId() == null || request.performerUserId().isBlank()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "必须指定服务目录项与服务人员");
@@ -367,12 +397,8 @@ public class ServiceOrderService {
         Instant now = Instant.now();
         // TK-23-R3(BSM L1070「费率变更形成新版本并指定生效日期,只对生效日之后发生的单据有效;每笔提成在下单时锁定当时的费率版本」):
         // 已复核草案到了生效营业日 → 先翻为现行版本(fee_version+1、清空草案)再快照;WHERE 条件保证并发下单只翻一次。
-        // 第十八批第 1 条：生效营业日按本单酒吧；第十八批 E 段 19-R1：未选酒吧按履约人档案项目（新单的 project_id 本就按履约人档案落，
-        // 持可跨项目角色的人给别的项目的履约人下单时按该项目；非持有人与原先按操作者当前项目相同）；
-        // 第十八批 AB 段复核意见第 191 条：经派驻放行的单 project_id 落派驻目标项目，未选酒吧时同按该项目。
-        String orderBar = trimToNull(request.barId());
-        LocalDate orderDay = businessDayResolver.businessDate(orderBar != null ? null : dispatchProject != null ? dispatchProject
-                : staffRepository.findUserProjectId(request.performerUserId().trim()).orElse(null), orderBar, now);
+        // 第十八批第 1 条：生效营业日按本单酒吧（1085-R2 起每张单都有酒吧）。
+        LocalDate orderDay = businessDayResolver.businessDate(null, bar, now);
         if (item.nextApprovedBy() != null && item.nextEffectiveFrom() != null
                 && !item.nextEffectiveFrom().isAfter(orderDay)) {
             repository.promoteApprovedFeeDraft(item.id(), orderDay);
@@ -381,7 +407,7 @@ public class ServiceOrderService {
         // H批(2026-07-02 最终拍板):公司统一账户代收——下单即出示公司收款码,服务员现场确认收款。
         ServiceOrderRecord saved = repository.saveOrder(new ServiceOrderRecord(
                 "svo_" + UUID.randomUUID(), item.id(), item.name(), item.priceCent(),
-                trimToNull(request.barId()), trimToNull(request.tableId()), request.performerUserId().trim(),
+                bar, trimToNull(request.tableId()), request.performerUserId().trim(),
                 actor == null ? null : actor.id(), trimToNull(request.customerNote()),
                 "created", null, null, null, null, null, 0, 0, now, now, null,
                 item.mgmtFeeMode(), item.mgmtFeeValue(), item.feeVersion()), dispatchProject);
@@ -464,7 +490,7 @@ public class ServiceOrderService {
         // TK-23-R2:应收行 due_date/accounting_period 按收款时点所在 bar 营业日(ENUM L187 钱账统一按营业日归集)。
         // ponytail: 价为 0 的单不生成应收行(ar_ap_items.amount_cent>0 CHECK);正价单幂等一单一条。
         if (saved.priceCent() > 0) {
-            repository.insertReceivableForOrder(saved.id(), saved.priceCent(),
+            repository.insertReceivableForOrder(saved.id(), saved.barId(), saved.priceCent(),
                     businessDate(saved, now), now);
         }
         auditEventService.recordSuccess("service.order.paid", "service.order.create",
@@ -657,10 +683,11 @@ public class ServiceOrderService {
             var reach = authorizationService.projectReach(authorizationService.currentActor(), "service.order.create");
             ServiceOrderRecord order = require(id);
             requirePerformerInScope(reach, order);
-            String qr = repository.companyPayQr();
+            var config = repository.findPayConfig(order.barId());
+            String qr = config.map(ServicePayConfigRecord::qrContent).orElse("");
             if (qr.isBlank()) {
                 throw ApiException.badRequest("COMPANY_PAY_QR_NOT_CONFIGURED",
-                        "公司收款码未配置，请先在服务支付配置中设置");
+                        config.map(ServicePayConfigRecord::barName).orElse("本单酒吧") + "还没有填公司收款码，请先在「服务点单」填写");
             }
             auditEventService.recordSuccess("service.payment_code.presented", "service.order.create", "service_order", order.id(), null, null,
                     Map.of("performer_user_id", order.performerUserId()));
@@ -669,25 +696,32 @@ public class ServiceOrderService {
         });
     }
 
-    /** H批:公司统一收款码配置(经营配置;财务对账基准)。 */
+    /** 第 1085 条 1085-R1（BSM:1130「客人扫公司统一收款码付款，钱直接进公司账户（即该服务发生地所属酒吧商户的账户），财务可对账」）：公司收款码每家酒吧各填一个；商户账号只能填本店，平台侧按可触及的综合体。 */
     public void setPayConfig(com.complex.platform.serviceorder.dto.ServicePayConfigRequest request) {
+        String bar = request == null ? null : trimToNull(request.barId());
         withFailureAudit("service.pay_config.save_failed", "service.catalog.manage",
-                "service_pay_config", "default", request == null ? null : request.idempotencyKey(), () -> {
+                "service_pay_config", bar, request == null ? null : request.idempotencyKey(), () -> {
             authorizationService.requirePermission("service.catalog.manage");
-            if (request == null || request.qrContent() == null || request.qrContent().isBlank()) {
-                throw ApiException.badRequest("VALIDATION_FAILED", "qr_content is required");
+            if (bar == null || trimToNull(request.qrContent()) == null) {
+                throw ApiException.badRequest("VALIDATION_FAILED", "必须选择酒吧并填写收款码内容");
+            }
+            merchantDataReadScope.requireReadable(merchantDataReadScope.forWrite("service.catalog.manage"), bar);
+            if (businessDayResolver.barOfMerchant(bar) == null) {
+                throw ApiException.badRequest("VALIDATION_FAILED", "公司收款码只能填给酒吧");
             }
             var actor = authorizationService.currentActor();
-            repository.upsertPayConfig(request.qrContent().trim(), actor == null ? null : actor.id(), Instant.now());
+            repository.upsertPayConfig(bar, request.qrContent().trim(), actor == null ? null : actor.id(), Instant.now());
             auditEventService.recordSuccess("service.pay_config.saved", "service.catalog.manage",
-                    "service_pay_config", "default", null, request.idempotencyKey(), Map.of());
+                    "service_pay_config", bar, null, request.idempotencyKey(), Map.of());
             return null;
         });
     }
 
-    public Map<String, String> payConfig() {
-        authorizationService.requirePermission("service.order.create");
-        return Map.of("qr_content", repository.companyPayQr());
+    /** 1085-R1：可触及的在用酒吧各一行，没填的收款码为空。 */
+    public PageResponse<ServicePayConfigRecord> payConfig() {
+        authorizationService.requirePermission("service.catalog.manage");
+        var read = merchantDataReadScope.forReach("service.catalog.manage");
+        return page(repository.listPayConfigs(read.merchantId() != null ? List.of(read.merchantId()) : read.merchantIds()));
     }
 
     public PageResponse<ServiceOrderRecord> listOrders(java.time.LocalDate date, String status) {

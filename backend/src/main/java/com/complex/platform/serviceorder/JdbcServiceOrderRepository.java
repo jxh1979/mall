@@ -1,6 +1,6 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -264,7 +264,7 @@ class JdbcServiceOrderRepository {
     }
 
     /** TK-23-R2:应收行 due_date/accounting_period 按收款时点所属营业日(调用方用 BusinessDayResolver 按酒吧或项目算),不按 UTC。 */
-    public boolean insertReceivableForOrder(String orderId, long amountCent, LocalDate businessDate, Instant now) {
+    public boolean insertReceivableForOrder(String orderId, String barId, long amountCent, LocalDate businessDate, Instant now) {
         // P1 收款对账:复用 ar_ap_items 应收台账。source 唯一索引保证一单一条(幂等)。
         // V344(P0-B 红冲):该部分唯一索引的谓词加了 origin_item_id IS NULL(排除补录派生的冲正/重述行),
         //   ON CONFLICT 推断须与索引谓词逐字一致,否则 PG 报"no unique or exclusion constraint matching"。
@@ -272,16 +272,16 @@ class JdbcServiceOrderRepository {
         int rows = jdbcTemplate.update("""
                 INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id,
                         amount_cent, paid_amount_cent, unpaid_amount_cent, currency, due_date,
-                        accounting_period, status, created_at, updated_at)
+                        accounting_period, status, created_at, updated_at, merchant_id, project_id)
                 VALUES (:id, :item_no, 'receivable', 'company', 'service_order', :order_id,
                         :amount, :amount, 0, 'CNY', :due_date,
-                        :period, 'paid', :now, :now)
+                        :period, 'paid', :now, :now, :bar_id, (SELECT project_id FROM merchants WHERE id = :bar_id))
                 ON CONFLICT (direction, source_type, source_id)
                         WHERE source_id IS NOT NULL AND origin_item_id IS NULL DO NOTHING
                 """, new MapSqlParameterSource()
                 .addValue("id", "arap_svo_" + orderId)
                 .addValue("item_no", "SVO-" + orderId)
-                .addValue("order_id", orderId).addValue("amount", amountCent)
+                .addValue("order_id", orderId).addValue("bar_id", barId).addValue("amount", amountCent)
                 .addValue("due_date", java.sql.Date.valueOf(businessDate))
                 .addValue("period", java.time.YearMonth.from(businessDate).toString())
                 .addValue("now", java.sql.Timestamp.from(now)));
@@ -340,19 +340,47 @@ class JdbcServiceOrderRepository {
                 (rs, n) -> new long[] {rs.getLong("cnt"), rs.getLong("total")});
     }
 
-    public void upsertPayConfig(String qrContent, String updatedBy, Instant now) {
+    /** 桌台所属酒吧；查不到为空。 */
+    public Optional<String> findTableBar(String tableId) {
+        return jdbcTemplate.queryForList("SELECT bar_id FROM bar_tables WHERE id = :id",
+                new MapSqlParameterSource("id", tableId), String.class).stream().findFirst();
+    }
+
+    public void upsertPayConfig(String barId, String qrContent, String updatedBy, Instant now) {
         jdbcTemplate.update("""
-                INSERT INTO service_pay_config (id, qr_content, updated_by, updated_at)
-                VALUES ('default', :qr, :updated_by, :now)
-                ON CONFLICT (id) DO UPDATE SET qr_content = EXCLUDED.qr_content,
+                INSERT INTO service_pay_config (bar_id, qr_content, updated_by, updated_at)
+                VALUES (:bar_id, :qr, :updated_by, :now)
+                ON CONFLICT (bar_id) DO UPDATE SET qr_content = EXCLUDED.qr_content,
                     updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
-                """, new MapSqlParameterSource().addValue("qr", qrContent)
+                """, new MapSqlParameterSource().addValue("bar_id", barId).addValue("qr", qrContent)
                 .addValue("updated_by", updatedBy).addValue("now", java.sql.Timestamp.from(now)));
     }
 
-    public String companyPayQr() {
-        return jdbcTemplate.query("SELECT qr_content FROM service_pay_config WHERE id = 'default'",
-                new MapSqlParameterSource(), (rs, n) -> rs.getString("qr_content")).stream().findFirst().orElse("");
+    private static final String SELECT_PAY_CONFIG = """
+            SELECT m.id AS bar_id, m.merchant_name AS bar_name, c.qr_content, c.updated_at
+              FROM merchants m LEFT JOIN service_pay_config c ON c.bar_id = m.id""";
+
+    /** 一家酒吧的公司收款码；酒吧查不到为空。 */
+    public Optional<ServicePayConfigRecord> findPayConfig(String barId) {
+        return jdbcTemplate.query(SELECT_PAY_CONFIG + " WHERE m.id = :id", new MapSqlParameterSource("id", barId),
+                this::mapPayConfig).stream().findFirst();
+    }
+
+    /** 在用酒吧各一行；merchantIds 为 null＝不收窄，空集合＝一家都没有（空 IN () 是语法错误，null 时用占位）。 */
+    public List<ServicePayConfigRecord> listPayConfigs(java.util.Collection<String> merchantIds) {
+        if (merchantIds != null && merchantIds.isEmpty()) return List.of();
+        return jdbcTemplate.query(SELECT_PAY_CONFIG + """
+                 WHERE m.merchant_type = 'bar' AND m.status = 'active' AND m.archived_at IS NULL AND m.delete_status <> 'approved'
+                   AND (:all_merchants OR m.id IN (:merchant_ids))
+                 ORDER BY m.merchant_name, m.id
+                """, new MapSqlParameterSource().addValue("all_merchants", merchantIds == null)
+                .addValue("merchant_ids", merchantIds == null ? List.of("") : merchantIds), this::mapPayConfig);
+    }
+
+    private ServicePayConfigRecord mapPayConfig(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
+        java.sql.Timestamp updated = rs.getTimestamp("updated_at");
+        return new ServicePayConfigRecord(rs.getString("bar_id"), rs.getString("bar_name"), rs.getString("qr_content"),
+                updated == null ? null : updated.toInstant());
     }
 
     private ServiceOrderRecord mapOrder(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {

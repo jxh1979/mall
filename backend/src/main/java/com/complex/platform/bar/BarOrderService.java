@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -1563,9 +1563,9 @@ public class BarOrderService {
                         a.evidenceAttachmentIds(), a.arApItemId(), a.snapshotJson(), a.createdAt(), a.refundedAt())));
         if (bill != null && current.amountCent() > 0 && (current.billAdjustmentId() != null || !billId.equals(current.billId()))) {
             checkMerchantOwnership(bill.merchantId());
-            // 第 925 条：撤单时没有账单、或那张已作废的，现在这张账单开出时没算这条。
+            // 第 925、1054 条：撤单时没有账单、或那张（含它并入的主单）已作废的，现在这张账单开出时没算这条。
             boolean leftOut = current.billId() == null || repository.findBillById(current.billId())
-                    .filter(b -> "void".equals(b.settlementStatus())).isPresent();
+                    .filter(b -> !billing.collecting(b)).isPresent();
             if (leftOut && !"settled".equals(bill.settlementStatus())) {
                 billing.addRestoredItem(bill, current.amountCent(), current.idempotencyKey() + ":void_reject", "撤单被驳回，恢复这条消费");
             } else {

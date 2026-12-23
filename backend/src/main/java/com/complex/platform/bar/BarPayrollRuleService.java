@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import static com.complex.platform.common.Strings.requireText;
@@ -22,6 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class BarPayrollRuleService {
     public static final String ACTION="bar.payroll_rule.adjust",OBJECT="bar_payroll_rule";
+    /** 出厂服务费比例 10%（万分比；BSM:1077、ENUM:118「出厂默认 10%」），综合体配好收费规则之前用它。分配规则没有出厂默认。 */
+    public static final int FACTORY_CHARGE_RATE_BPS=1000;
     private final BarPayrollSupport p;
     private final SupervisorReviewService reviews;
     private final IdempotencyService idem;
@@ -117,9 +119,12 @@ public class BarPayrollRuleService {
         event("decided_"+d.reviewStatus(),current.id(),null);
     }
     Rule effective(String kind,String project,String merchant,LocalDate date) {
-        return p.jdbc.query("SELECT * FROM bar_payroll_rules WHERE rule_kind=? AND project_id=? AND merchant_id IS NOT DISTINCT FROM ? AND status='approved' AND effective_from<=? ORDER BY effective_from DESC,id DESC LIMIT 1",
-            this::row,kind,project,"charge".equals(kind)?null:merchant,date).stream().findFirst()
+        return find(kind,project,merchant,date)
             .orElseThrow(()->conflict("BAR_PAYROLL_RULE_REQUIRED","缺少该营业日已批准的"+("charge".equals(kind)?"收费":"分配")+"规则"));
+    }
+    Optional<Rule> find(String kind,String project,String merchant,LocalDate date) {
+        return p.jdbc.query("SELECT * FROM bar_payroll_rules WHERE rule_kind=? AND project_id=? AND merchant_id IS NOT DISTINCT FROM ? AND status='approved' AND effective_from<=? ORDER BY effective_from DESC,id DESC LIMIT 1",
+            this::row,kind,project,"charge".equals(kind)?null:merchant,date).stream().findFirst();
     }
     Rule get(String id,boolean lock) {
         return p.jdbc.query("SELECT * FROM bar_payroll_rules WHERE id=?"+(lock?" FOR UPDATE":""),this::row,id).stream().findFirst()

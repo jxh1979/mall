@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 package com.complex.platform.serviceorder;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,8 +41,10 @@ class ServiceOrderScopeTests {
         // 幂等封装直接执行 action(不测幂等,只测 scope 守卫)。
         when(idem.execute(any(), any(), any(), any(), any()))
                 .thenAnswer(i -> ((Supplier<?>) i.getArgument(3)).get());
-        return new ServiceOrderService(repo, audit, authz, staffRepo, idem, businessDays,
+        ServiceOrderService service = new ServiceOrderService(repo, audit, authz, staffRepo, idem, businessDays,
                 mock(com.complex.platform.notification.NotificationService.class));
+        service.merchantDataReadScope = mock(com.complex.platform.access.MerchantDataReadScope.class);
+        return service;
     }
 
     private ServiceOrderRecord orderFor(String performer, String status) {
@@ -75,21 +77,22 @@ class ServiceOrderScopeTests {
 
     @Test
     void platformAdminEmptyScopeBypassesProjectGuard() {
-        ServiceOrderService svc = build();
+        com.complex.platform.common.BusinessDayResolver businessDays = mock(com.complex.platform.common.BusinessDayResolver.class);
+        ServiceOrderService svc = build(businessDays);
         when(authz.currentProjectScopeQuietly()).thenReturn(Optional.empty());
         when(authz.projectReach(any(), any(String[].class)))
                 .thenReturn(new AuthorizationService.ProjectReach(true, true, null, true, java.util.Set.of()));
         when(repo.findCatalogItem(any())).thenReturn(Optional.empty());
+        when(businessDays.barOfMerchant("mch_bar")).thenReturn("mch_bar");
         // 空 scope 不触发跨项目拒;继续走目录查找 → 目录不存在(证明守卫已放行,非 CROSS_PROJECT)。
         assertThatThrownBy(() -> svc.createOrder(new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                "k3", "svc_missing", "usr_b", null, null, null)))
+                "k3", "svc_missing", "usr_b", "mch_bar", null, null)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("SERVICE_ITEM_NOT_FOUND"));
     }
 
-    // 第十八批 E 段 19-R1（18A 同根）：持可跨项目角色的人（本人项目 A、可触及 B）给 B 的履约人下单、未选酒吧时，
-    // 生效营业日按履约人档案项目 B 取（新单的 project_id 本就按履约人档案落），不按本人项目 A。
+    // 第 1085 条 1085-R2：每张单都有酒吧，费率生效营业日按本单酒吧取，不按本人项目、也不按履约人档案项目。
     @Test
-    void holderOrderingForPerformerInAnotherProjectUsesPerformersBusinessDay() {
+    void feeEffectiveDayFollowsTheOrdersBar() {
         com.complex.platform.common.BusinessDayResolver businessDays = mock(com.complex.platform.common.BusinessDayResolver.class);
         ServiceOrderService svc = build(businessDays);
         when(authz.currentProjectScopeQuietly()).thenReturn(Optional.of("prj_A"));
@@ -99,10 +102,11 @@ class ServiceOrderScopeTests {
         when(repo.findCatalogItem("svc1")).thenReturn(Optional.of(new ServiceCatalogItemRecord(
                 "svc1", "点舞", 30000L, 10, true, "none", 0L, "usr_op", Instant.now())));
         when(repo.saveOrder(any(), any())).thenAnswer(i -> i.getArgument(0));
+        when(businessDays.barOfMerchant("mch_bar")).thenReturn("mch_bar");
         when(businessDays.businessDate(any(), any(), any())).thenReturn(java.time.LocalDate.parse("2099-07-10"));
 
         assertThatCode(() -> svc.createOrder(new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                "k4", "svc1", "usr_b", null, null, null))).doesNotThrowAnyException();
-        verify(businessDays).businessDate(eq("prj_B"), isNull(), any());
+                "k4", "svc1", "usr_b", "mch_bar", null, null))).doesNotThrowAnyException();
+        verify(businessDays).businessDate(isNull(), eq("mch_bar"), any());
     }
 }

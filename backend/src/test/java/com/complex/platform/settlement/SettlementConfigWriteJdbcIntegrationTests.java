@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -274,6 +274,27 @@ class SettlementConfigWriteJdbcIntegrationTests {
                 new ChannelFeeRequest("cboth", PROJECT, "sales", null, 100, 100L, next), DRAFTER))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("二选一");
+    }
+
+    /**
+     * 511-R8（BSM:749「都要计通路费，不得减免」）：通路费比例填 0、具体渠道的销售渠道费比例与固定额都为 0，等于免收，一律 400；
+     * 不写渠道的销售渠道费通用行照旧可为 0（出厂行就是 0，缺配由上线检查拦）。
+     */
+    @Test
+    void channelFeeOfZeroIsRejectedExceptOnTheFallbackRow() {
+        writeService.saveChannelFee(new ChannelFeeRequest("z1", PROJECT, "route", "wechat", 1, null, next), DRAFTER);
+        writeService.saveChannelFee(new ChannelFeeRequest("z2", PROJECT, "sales", "meituan", 0, 200L, next), DRAFTER);
+        writeService.saveChannelFee(new ChannelFeeRequest("z3", PROJECT, "sales", null, 0, null, next), DRAFTER);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM channel_fee_configs WHERE project_id = ? AND is_draft = TRUE AND status = 'active'",
+                Integer.class, PROJECT)).isEqualTo(3);
+
+        for (ChannelFeeRequest zero : List.of(new ChannelFeeRequest("z4", PROJECT, "route", "alipay", 0, null, next),
+                new ChannelFeeRequest("z5", PROJECT, "sales", "douyin", 0, null, next),
+                new ChannelFeeRequest("z6", PROJECT, "sales", "douyin", 0, 0L, next))) {
+            assertThatThrownBy(() -> writeService.saveChannelFee(zero, DRAFTER)).as(zero.toString())
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_FAILED"))
+                    .hasMessageContaining("大于 0");
+        }
     }
 
     /** S2:票种填了个不存在的 id → 中文 400(不让它撞 FK 变成 500,业务人员看得懂哪里填错了)。 */

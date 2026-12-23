@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.28
+// 文件版本：V0.29
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -1375,13 +1375,13 @@ public class PlatformService {
                             existing == null ? trimToNull(request.contractEntityId()) : existing.contractEntityId(),
                             existing == null ? trimToNull(request.settlementEntityId()) : existing.settlementEntityId(),
                             trimToNull(request.contactName()),
-                            trimToNull(request.contactPhone()),
+                            com.complex.platform.common.PhoneMask.keepIfMasked(trimToNull(request.contactPhone()), existing == null ? null : existing.contactPhone()),
                             trimToNull(request.ownerPerson()),
                             trimToNull(request.mallBlockCode()),
                             request.areaSquareMeter(),
                             request.leasedAreaSquareMeter(),
                             trimToNull(request.secondaryContactName()),
-                            trimToNull(request.secondaryContactPhone()),
+                            com.complex.platform.common.PhoneMask.keepIfMasked(trimToNull(request.secondaryContactPhone()), existing == null ? null : existing.secondaryContactPhone()),
                             request.rentPerSquareMeter(),
                             cooperationForm,
                             status,

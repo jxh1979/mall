@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { CnDatePicker } from "../components/CnDatePicker";
@@ -13,6 +13,7 @@ import type { AdminPageProps } from "../types";
 import { RowActions, type RowAction } from "../components/RowActions";
 
 type CatalogRow = { id: string; name?: string; priceCent?: number; durationMinutes?: number; active?: boolean; archivedAt?: string | null; deleteStatus?: string | null; mgmtFeeMode?: string; mgmtFeeValue?: number; feeVersion?: number; nextMgmtFeeMode?: string | null; nextMgmtFeeValue?: number | null; nextEffectiveFrom?: string | null; nextRequestedBy?: string | null; nextApprovedBy?: string | null };
+type PayConfigRow = { barId: string; barName?: string; qrContent?: string | null };
 type OrderRow = { id: string; itemName?: string; priceCent?: number; tableId?: string; performerUserId?: string; orderedBy?: string; status?: string; cancelReason?: string; paidAt?: string; mgmtFeeCent?: number; dancerShareCent?: number; createdAt?: string };
 
 const TEXT = {
@@ -78,8 +79,11 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
   const [itemMinutes, setItemMinutes] = React.useState("");
   const [feeMode, setFeeMode] = React.useState("none");
   const [feeValue, setFeeValue] = React.useState("");
-  const [companyQr, setCompanyQr] = React.useState("");
-  // 引导式流程 phase-5：新增服务目录收起为主按钮 + 分步引导弹窗（收款码配置表单不动）。
+  // 第 1085 条 1085-R1：公司收款码每家酒吧各填一个；payQrEdits 按酒吧编号存正在改、还没保存的内容。
+  const [payConfigs, setPayConfigs] = React.useState<PayConfigRow[]>([]);
+  const [payConfigNotice, setPayConfigNotice] = React.useState<string | null>(null);
+  const [payQrEdits, setPayQrEdits] = React.useState<Record<string, string>>({});
+  // 引导式流程 phase-5：新增服务目录收起为主按钮 + 分步引导弹窗。
   const [catalogOpen, setCatalogOpen] = React.useState(false);
   const [catalogError, setCatalogError] = React.useState("");
   const [catalogSubmitting, setCatalogSubmitting] = React.useState(false);
@@ -173,12 +177,15 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
     async () => {
       // 副资源容错（外包页范式）：服务目录另有 service.catalog 权限，仅可看服务单的账号可能无权（403）——
       // 目录降级为区块提示，不拖垮当日服务单主内容。
-      const [catalogRes, orderRows] = await Promise.all([
+      const [catalogRes, payConfigRes, orderRows] = await Promise.all([
         loadSecondary(() => api.get<CatalogRow[]>("/api/v1/services/catalog/all"), [] as CatalogRow[]),
+        loadSecondary(() => api.get<PayConfigRow[]>("/api/v1/services/pay-config"), [] as PayConfigRow[]),
         api.get<OrderRow[]>(`/api/v1/services/orders?date=${date}`),
       ]);
       setCatalog(catalogRes.data);
       setCatalogNotice(catalogRes.notice);
+      setPayConfigs(payConfigRes.data);
+      setPayConfigNotice(payConfigRes.notice);
       setOrders(orderRows ?? []);
     },
     { onError: setGlobalError, fallbackMessage: TEXT.loadFailed, onStart: () => setGlobalError(null) },
@@ -242,6 +249,17 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
       setCatalogSubmitting(false);
     }
   };
+
+  async function savePayQr(row: PayConfigRow) {
+    const qrContent = (payQrEdits[row.barId] ?? row.qrContent ?? "").trim();
+    if (!qrContent) { setGlobalError("请填收款码内容"); return; }
+    try {
+      await api.post("/api/v1/services/pay-config", { barId: row.barId, qrContent });
+      setActionResult({ action: "service_pay_config_saved", barName: row.barName });
+      setPayQrEdits(({ [row.barId]: _saved, ...rest }) => rest);
+      await reload();
+    } catch (e) { setGlobalError(e instanceof Error ? e.message : "保存公司收款码失败"); }
+  }
 
   const cancelOrder = async (id: string) => {
     await api.post(`/api/v1/services/orders/${id}/cancel`, { reason: "后台取消" });
@@ -348,15 +366,14 @@ export function ServiceOrdersPage({ api, user, setGlobalError, setActionResult, 
           { label: "管理费值", value: feeValue.trim() || "0" },
         ]}
       />
-      <h3>公司收款码(统一代收;客人扫此码付款)</h3>
-      <div className="admin-form-grid" data-testid="svc-payconfig-editor">
-        <label>收款码内容<input data-testid="svc-payqr-input" value={companyQr} onChange={(event) => setCompanyQr(event.target.value)} placeholder="https://qr.alipay.com/..." /></label>
-        <button type="button" data-testid="svc-payqr-save" onClick={() => void (async () => {
-          if (!companyQr.trim()) { setGlobalError("请填收款码内容"); return; }
-          await api.post("/api/v1/services/pay-config", { qrContent: companyQr.trim() });
-          setActionResult({ action: "service_pay_config_saved" });
-          setCompanyQr("");
-        })()}>保存公司收款码</button>
+      <h3>公司收款码（每家酒吧各填一个，客人扫码付款进该店账户）</h3>
+      <div data-testid="svc-payconfig-editor">
+        {payConfigNotice ? <div className="admin-state" data-testid="svc-payconfig-degraded">{payConfigNotice}</div> : payConfigs.map((row) => (
+          <div className="admin-form-grid" key={row.barId}>
+            <label>{row.barName}<input data-testid={`svc-payqr-input-${row.barId}`} value={payQrEdits[row.barId] ?? row.qrContent ?? ""} onChange={(event) => setPayQrEdits((old) => ({ ...old, [row.barId]: event.target.value }))} placeholder="https://qr.alipay.com/..." /></label>
+            <button type="button" data-testid={`svc-payqr-save-${row.barId}`} aria-label={`保存${row.barName ?? ""}的公司收款码`} onClick={() => void savePayQr(row)}>保存</button>
+          </div>
+        ))}
       </div>
       <AdminDataState loading={loading} error={error} empty={false} onRetry={reload}>
         {catalogNotice ? (

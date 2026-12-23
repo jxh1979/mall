@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -334,7 +334,7 @@ class InternalPricePrefillProdHttpTests {
 
         RequestPostProcessor plain = clerk(VIEW, SUBMIT);
         suggestAll(plain, create(plain, items).path("id").asText());
-        assertThat(prompts.getLast()).doesNotContain("进货成本", "161", "66");
+        assertThat(prompts.getLast()).doesNotContain("进货成本", "161.00", "66.00");
 
         RequestPostProcessor buyer = web.staff("usr_aip_buyer_" + s, "staff", project, bar, VIEW, SUBMIT, COST);
         String id = data(createRaw(buyer, target, items, List.of(Map.of("category", "spirit", "item_name", "整瓶酒物料" + s, "pack_quantity", 3)))

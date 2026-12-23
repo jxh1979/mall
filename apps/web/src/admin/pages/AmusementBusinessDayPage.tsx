@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import type { AdminPageProps } from "../types";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -6,7 +6,7 @@ import { PermissionButton } from "../security/Can";
 import { hasPermissions } from "../security/PermissionGate";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 
-type Config = { id: string; version: string; zoneId?: string; cutoffHour: number; minCutoffHour: number; maxCutoffHour: number; closeHour: number; minCloseHour: number; maxCloseHour: number; effectiveAt: string; status: string; reviewId?: string; reason: string };
+type Config = { id: string; version: string; zoneId?: string; cutoffHour: number; minCutoffHour: number | null; maxCutoffHour: number | null; closeHour: number; minCloseHour: number | null; maxCloseHour: number | null; effectiveAt: string; status: string; reviewId?: string; reason: string };
 type Option = { id: string; name: string };
 type Catalog = { projects?: Option[]; bars?: Option[]; versions: Config[] };
 type Kind = "complex" | "bar";
@@ -93,8 +93,8 @@ export function AmusementBusinessDayPage({ api, user, effectivePermissions, setA
       <PermissionButton permissionsState={effectivePermissions} permissions={[meta.manage]} disabled={busy} onClick={() => void action(submit)}>{isMaster ? "提交（最高权限本人提交即批准）" : "提交最高权限审批"}</PermissionButton>
     </div>
     <table className="admin-table"><thead><tr><th>版本</th><th>{kind === "complex" ? "所在地时区／日切" : "日切"}</th><th>闭店</th><th>上下限</th><th>生效时间</th><th>审批状态／原件</th></tr></thead><tbody>
-      {catalog.versions.map(row => <tr key={row.id}><td>{row.version}<p>{row.reason}</p></td><td>{row.zoneId ? `${row.zoneId}／` : ""}{row.cutoffHour}:00</td><td>次日 {row.closeHour}:00</td><td>日切 {row.minCutoffHour}～{row.maxCutoffHour} 时；闭店 {row.minCloseHour}～{row.maxCloseHour} 时</td><td>{new Date(row.effectiveAt).toLocaleString("zh-CN", { timeZone: row.zoneId ?? "Asia/Shanghai" })}{row.zoneId ? `（${row.zoneId}）` : ""}</td><td>{row.status === "expired" ? "超过拟生效时点，须重新提交" : formatBusinessStatus(row.status)}{row.reviewId && <button type="button" onClick={() => navigateTo?.("ADM-GOV-009", row.reviewId)}>查看审批原件</button>}</td></tr>)}
-      {target && catalog.versions.length === 0 && <tr><td colSpan={6}>{kind === "complex" ? "该综合体尚无营业日配置，按出厂起点 10 时、闭店 7 时；游乐核销须先提交并完成审批。" : "该酒吧尚无营业日配置，按出厂起点 10 时、闭店 7 时。"}</td></tr>}
+      {catalog.versions.map(row => <tr key={row.id}><td>{row.version}<p>{row.reason}</p></td><td>{row.zoneId ? `${row.zoneId}／` : ""}{row.cutoffHour}:00</td><td>次日 {row.closeHour}:00</td><td>{row.minCutoffHour == null ? "上下限还没定" : `日切 ${row.minCutoffHour}～${row.maxCutoffHour} 时；闭店 ${row.minCloseHour}～${row.maxCloseHour} 时`}</td><td>{new Date(row.effectiveAt).toLocaleString("zh-CN", { timeZone: row.zoneId ?? "Asia/Shanghai" })}{row.zoneId ? `（${row.zoneId}）` : ""}</td><td>{row.status === "expired" ? "超过拟生效时点，须重新提交" : formatBusinessStatus(row.status)}{row.reviewId && <button type="button" onClick={() => navigateTo?.("ADM-GOV-009", row.reviewId)}>查看审批原件</button>}</td></tr>)}
+      {target && catalog.versions.length === 0 && <tr><td colSpan={6}>{kind === "complex" ? "该综合体尚无营业日配置，按出厂起点 10 时、闭店 7 时。" : "该酒吧尚无营业日配置，按出厂起点 10 时、闭店 7 时。"}</td></tr>}
     </tbody></table>
   </section>;
 }

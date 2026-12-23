@@ -1,4 +1,4 @@
-// 文件版本：V1.13
+// 文件版本：V1.14
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -474,6 +474,7 @@ export const FIELD_LABELS: Record<string, string> = {
   vehicle_id: "车辆编号",
   parking_session_id: "停车记录",
   session_ref: "停车系统记录号",
+  vendor_endpoint_key: "停车系统接口编号",
   payment_ref: "停车系统缴费单号",
   entered_at: "入场时间",
   exited_at: "出场时间",
@@ -492,6 +493,13 @@ export const FIELD_LABELS: Record<string, string> = {
   meter_id: "表计",
   parent_meter_id: "上级表计",
   meter_type: "表计类型",
+  // 1091-R11 能耗异常阈值：四类表计各一组突增、突降和上下限。
+  anomaly_thresholds: "能耗异常阈值",
+  drop_pct: "突降比例（%）",
+  electricity: "电",
+  water: "水",
+  gas: "燃气",
+  heat_cold: "冷热量",
   reading_id: "抄表记录",
   read_mode: "抄表方式",
   energy_fee_basis: "能耗计费口径",
@@ -1292,6 +1300,10 @@ export const FIELD_LABELS: Record<string, string> = {
   calculation_snapshot: "计算快照",
   caliber: "统计口径",
   cancel_free_before_minutes: "免费取消提前分钟数",
+  min_cancel_free_minutes: "免费取消提前分钟数下限", // 1091-R10
+  max_cancel_free_minutes: "免费取消提前分钟数上限", // 1091-R10
+  min_deposit_value: "定金下限", // 1091-R10 单位跟着收取方式走：固定额按分，低消比例按万分比
+  max_deposit_value: "定金上限", // 1091-R10
   cancel_reason: "取消原因",
   cancel_requested_by: "申请取消人",
   cancelled_at: "取消时间",
@@ -1345,6 +1357,8 @@ export const FIELD_LABELS: Record<string, string> = {
   commission_base_cent: "提成基数",
   commission_cent: "提成",
   commission_rate_bp: "提成比例（万分比）",
+  min_rate_bp: "提成率下限（万分比）",
+  max_rate_bp: "提成率上限（万分比）",
   comp_service_fee_exclusive_cent: "专属服务费",
   comp_service_fee_pooled_cent: "共享服务费",
   company_attachment_ids: "公司资料附件",
@@ -2226,6 +2240,7 @@ export const FIELD_LABELS: Record<string, string> = {
   period_max_months: "周期上限",   // 244-R1 分红周期上限
   payroll_calculation_id: "工资计算单",
   payroll_inserted: "工资单月结人工成本已挂接",
+  route_fee_inserted: "收款通路费已挂接",
   payroll_month: "工资月份",
   penalty_cent: "现金处罚扣款",
   penalty_terms: "违约条款",
@@ -3715,6 +3730,7 @@ export const VALUE_LABELS: Record<string, string> = {
   leasing_brand_blacklisted: "品牌已拉黑",
   leasing_blacklist_exception_requested: "黑名单例外放行已申请",
   merchant_operating_project_requested: "加经营项目申请已提交审批",
+  merchant_rent_area_saved: "计租面积已保存", // 1091-R14
   // 第十八批 DA 段第 435 条 435-R2（第十八批裁决 99②）：游乐项目改正所属商户。
   amusement_project_merchant_change_requested: "改正所属商户申请已提交审批",
   amusement_project_merchant_changed: "所属商户已改正（最高权限本人提交即生效）",
@@ -4249,8 +4265,8 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   currency: { CNY: "人民币" },
   // 第十八批 AU 段收尾复核（BSM:1079「账单合并称为“合单”」）：酒吧账单操作记录的合单（与 split「已拆分」对称）；merge 另是并台调整类型与模板套用方式，按键收。
   operation_type: { merge: "已合单" },
-  // 18W 复核修复（PGM:287）：应收应付台账「登记核销」结果区的收付方式与来源类型；收付方式与 FinanceArApLedgerPage 的 PAYMENT_METHODS 同名，来源类型第十八批 AV 段 317-R1 起由台账页与登记核销结果区共用、与后端 AR_AP_SOURCE_TYPE_LABELS 同名。
-  payment_method: { cash: "现金", bank_transfer: "银行转账", pos: "刷卡", other: "其他" },
+  // 18W 复核修复（PGM:287）：应收应付台账「登记核销」结果区的收付方式与来源类型；收付方式同后端 PaymentChannelPolicy.RECEIPT_CHANNELS（511-R10），登记核销与锁账补录的下拉也取这里；来源类型第十八批 AV 段 317-R1 起由台账页与登记核销结果区共用、与后端 AR_AP_SOURCE_TYPE_LABELS 同名。
+  payment_method: { cash: "现金", bank_transfer: "银行转账", pos: "刷卡", wechat: "微信", alipay: "支付宝", unionpay: "银联", aggregate_pay: "聚合支付", other: "其他（非第三方支付）" },
   source_type: {
     termination_penalty: "退租违约金", deposit_refund: "退租押金退还", deposit: "押金",
     contract_rent: "合同租金", contract_property_fee: "物业费", energy_fee: "能源费",

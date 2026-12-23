@@ -26,10 +26,10 @@ import org.springframework.stereotype.Component;
  * 一个营业日）。闭店时点（07:00 起至起点前为非营业时段）仍归正在进行的营业日；闭店时刻另供日结五类最终标记判「闭店之后」
  * （{@link #closeAt}，第十八批 R 段 143-R2）。
  *
- * <p>游乐核销与场次不经本类：无已批准版本时拒绝，见 AmusementBusinessDayService。
+ * <p>游乐核销与场次不经本类，直接用综合体已批准的版本（新建综合体即带一条出厂版本），见 AmusementBusinessDayService。
  */
 @Component
-// 文件版本：V0.04
+// 文件版本：V0.05
 public class BusinessDayResolver {
 
     /** 出厂起点：上午 10:00。 */

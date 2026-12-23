@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -103,6 +103,10 @@ final class JdbcBarParameterSource {
                 .addValue("fixed_amount_cent", rule.fixedAmountCent())
                 .addValue("ratio_bps", rule.ratioBps())
                 .addValue("cancel_free_before_minutes", rule.cancelFreeBeforeMinutes())
+                .addValue("min_deposit_value", rule.minDepositValue())
+                .addValue("max_deposit_value", rule.maxDepositValue())
+                .addValue("min_cancel_free_minutes", rule.minCancelFreeMinutes())
+                .addValue("max_cancel_free_minutes", rule.maxCancelFreeMinutes())
                 .addValue("enabled", rule.enabled())
                 .addValue("created_at", timestampWithTimeZone(rule.createdAt()))
                 .addValue("updated_at", timestampWithTimeZone(rule.updatedAt()));

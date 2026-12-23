@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import com.complex.platform.common.money.MoneyRounding;
@@ -24,8 +24,14 @@ public class BarPayrollSourceService {
         String type=p.jdbc.queryForObject("SELECT table_type FROM bar_tables WHERE id=?",String.class,bill.tableId());
         if(!Set.of("card_seat","vip").contains(type))return 0;
         var source=origin(bill);
-        var rule=rules.effective("charge",source.project(),source.merchant(),source.date());
-        return MoneyRounding.bpsOf(bill.subtotalAmountCent(),rule.values().rateBps());
+        return MoneyRounding.bpsOf(bill.subtotalAmountCent(),chargeRateBps(chargeRule(source)));
+    }
+    private Optional<BarPayrollRequests.Rule> chargeRule(Origin source) {
+        return rules.find("charge",source.project(),source.merchant(),source.date());
+    }
+    /** 第 1059 条 1059-R1（BSM:1077「出厂默认 10%」）：没有已批准的收费规则按出厂比例收，分项的规则编号留空。 */
+    private static int chargeRateBps(Optional<BarPayrollRequests.Rule> rule) {
+        return rule.map(r->r.values().rateBps()).orElse(BarPayrollRuleService.FACTORY_CHARGE_RATE_BPS);
     }
     void recordComponent(BarBillRecord bill,String type,long amount,String event) {
         event=eventKey(event);
@@ -33,9 +39,9 @@ public class BarPayrollSourceService {
         var source=origin(bill);
         String ruleId=null;
         if("service_fee".equals(type)) {
-            var rule=rules.effective("charge",source.project(),source.merchant(),source.date());ruleId=rule.id();
+            var rule=chargeRule(source);ruleId=rule.map(BarPayrollRequests.Rule::id).orElse(null);
             long prior=p.jdbc.queryForObject("SELECT COALESCE(sum(amount_cent),0) FROM bar_payroll_bill_components WHERE source_bill_id=? AND component_type='service_fee'",Long.class,bill.id());
-            if(Math.addExact(prior,amount)!=MoneyRounding.bpsOf(bill.subtotalAmountCent(),rule.values().rateBps()))
+            if(Math.addExact(prior,amount)!=MoneyRounding.bpsOf(bill.subtotalAmountCent(),chargeRateBps(rule)))
                 throw conflict("BAR_SERVICE_FEE_RULE_MISMATCH","服务费须等于折前消费乘已批准费率，不得任意重复加收");
         }
         long base="tip".equals(type)?amount:bill.subtotalAmountCent();

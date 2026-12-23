@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.serviceorder;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,9 +52,17 @@ class ServiceOrderJdbcIntegrationTests {
             .findAndRegisterModules()
             .setPropertyNamingStrategy(com.fasterxml.jackson.databind.PropertyNamingStrategies.SNAKE_CASE);
 
+    private final String bar = "mch_svo_" + System.nanoTime();
+
     @BeforeEach
     void setUp() {
         authenticateAs("usr_admin");
+        insertBar(bar);
+    }
+
+    private void insertBar(String id) {
+        jdbcTemplate.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,created_at,updated_at) VALUES(?,?,'bar','active',now(),now())",
+                id, "服务点单酒吧" + id.replaceAll("\\D", ""));
     }
 
     @AfterEach
@@ -75,10 +83,10 @@ class ServiceOrderJdbcIntegrationTests {
 
         // H批:公司收款码未配置 → 出示被拒;配置后下单出示=公司码(代收)。
         service.setPayConfig(new com.complex.platform.serviceorder.dto.ServicePayConfigRequest(
-                key(), "https://qr.alipay.com/company_account"));
+                key(), bar, "https://qr.alipay.com/company_account"));
 
         ServiceOrderRecord order = service.createOrder(new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                key(), dance.id(), "usr_admin", "bar_1", "tbl_1", "客人指定"));
+                key(), dance.id(), "usr_admin", bar, "tbl_1", "客人指定"));
         assertThat(order.status()).isEqualTo("created");
         assertThat(order.itemName()).isEqualTo("点舞");
         assertThat(order.priceCent()).isEqualTo(30000L);
@@ -116,7 +124,7 @@ class ServiceOrderJdbcIntegrationTests {
 
         // 履约前可取消(留原因)。
         ServiceOrderRecord second = service.createOrder(new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                key(), dance.id(), "usr_admin", null, null, null));
+                key(), dance.id(), "usr_admin", bar, null, null));
         ServiceOrderRecord cancelled = service.cancel(second.id(),
                 new com.complex.platform.serviceorder.dto.ServiceOrderCancelRequest(key(), "客人取消"));
         assertThat(cancelled.status()).isEqualTo("cancelled");
@@ -181,7 +189,7 @@ class ServiceOrderJdbcIntegrationTests {
                         key(), null, "隔离测试舞", 10000L, 10, true, "none", 0L));
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                        key(), item.id(), performer, null, null, null));
+                        key(), item.id(), performer, bar, null, null));
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT project_id FROM service_orders WHERE id = ?", String.class, order.id()))
                 .isEqualTo("prj_a");
@@ -198,16 +206,16 @@ class ServiceOrderJdbcIntegrationTests {
     @Test
     void idempotencyReplaysFirstResultForCreateMarkPaidComplete() {
         // P0 真幂等(2026-07-03):幂等键唯一占位+命中重放首次结果——重复提交不重复建单/不重复分账入提成。
-        service.setPayConfig(new com.complex.platform.serviceorder.dto.ServicePayConfigRequest(key(), "https://qr/company"));
+        service.setPayConfig(new com.complex.platform.serviceorder.dto.ServicePayConfigRequest(key(), bar, "https://qr/company"));
         ServiceCatalogItemRecord item = service.upsertCatalogItem(
                 new com.complex.platform.serviceorder.dto.ServiceCatalogItemRequest(
                         key(), null, "幂等舞", 20000L, 10, true, "percent", 1000L));
 
         String createKey = key();
         ServiceOrderRecord first = service.createOrder(new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                createKey, item.id(), "usr_admin", null, null, null));
+                createKey, item.id(), "usr_admin", bar, null, null));
         ServiceOrderRecord replay = service.createOrder(new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                createKey, item.id(), "usr_admin", null, null, null));
+                createKey, item.id(), "usr_admin", bar, null, null));
         assertThat(replay.id()).isEqualTo(first.id());
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM service_orders WHERE catalog_item_id = ?", Integer.class, item.id()))
@@ -233,8 +241,9 @@ class ServiceOrderJdbcIntegrationTests {
                 Integer.class, first.id())).isEqualTo(1);
 
         // 同键不同请求体 → 冲突拒绝(防误用旧键提交新单)。
+        insertBar(bar + "9");
         assertThatThrownBy(() -> service.createOrder(new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                createKey, item.id(), "usr_admin", "bar_x", null, null)))
+                createKey, item.id(), "usr_admin", bar + "9", null, null)))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.code()).isEqualTo("IDEMPOTENCY_CONFLICT"));
     }
@@ -243,7 +252,7 @@ class ServiceOrderJdbcIntegrationTests {
     void failurePathsRecordDeclaredFailureAuditEvents() {
         // P1 审计闭合:失败路径按 openapi x-audit-event-failure 落审计事件后再抛。
         assertThatThrownBy(() -> service.createOrder(new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                key(), "svc_missing_" + key(), "usr_admin", null, null, null)))
+                key(), "svc_missing_" + key(), "usr_admin", bar, null, null)))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.code()).isEqualTo("SERVICE_ITEM_NOT_FOUND"));
         assertThat(jdbcTemplate.queryForObject(
@@ -271,8 +280,7 @@ class ServiceOrderJdbcIntegrationTests {
         ServiceCatalogItemRecord item = service.upsertCatalogItem(
                 new com.complex.platform.serviceorder.dto.ServiceCatalogItemRequest(key(), null, "点歌", 10000L, 10, true, "none", 0L));
         ServiceOrderRecord order = service.createOrder(new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                key(), item.id(), "usr_admin", null, null, null));
-        jdbcTemplate.update("UPDATE service_pay_config SET qr_content = '' WHERE id = 'default'");
+                key(), item.id(), "usr_admin", bar, null, null));
         assertThatThrownBy(() -> service.orderPaymentCode(order.id()))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("COMPANY_PAY_QR_NOT_CONFIGURED"));
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_events WHERE event_name='service.payment_code.present_failed'"

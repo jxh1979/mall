@@ -50,4 +50,9 @@ public final class PhoneMask {
         }
         return value.substring(0, 3) + "****" + value.substring(value.length() - 4);
     }
+
+    /** 没有看明文权限的人读到的是掩码号码，整份档案交回时原样带着它：保留原号码，不写成带星号的。 */
+    public static String keepIfMasked(String submitted, String original) {
+        return submitted != null && submitted.equals(mask(original)) ? original : submitted;
+    }
 }

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.bar.BarDepositRuleRecord;
 import com.complex.platform.bar.BarReservationRecord;
@@ -127,7 +127,7 @@ public interface CustomerRepository {
         return List.of();
     }
 
-    /** 状态无关、按 project 严格过滤列出签到阶梯（含 inactive）；供写路径 resolveId 与唯一性预检用。 */
+    /** 状态无关、按 project 严格过滤列出签到阶梯（含 inactive），为空＝只列全平台档位；供写路径 resolveId 与唯一性预检用。 */
     default List<CustomerCheckInTierRecord> listCheckInTiersByProject(String projectId) {
         return List.of();
     }
@@ -352,8 +352,11 @@ public interface CustomerRepository {
         return Optional.empty();
     }
 
-    /** 复核 money I3：撤回某笔消费退款回冲对原充值批次的恢复（分摊已恢复额与批次剩余本金按该次恢复记录减回）。 */
-    default void undoStoredValueRestorations(String reversalTxnId) {
+    /**
+     * 复核 money I3：撤回某笔消费退款回冲对原充值批次的恢复（分摊已恢复额与批次剩余本金按该次恢复记录减回）。第十八批 FY 段 511-R12：撤回流水照那次的恢复记录
+     * 各留一条取反的（ENUM:86「原消费、退款恢复及调整记录分别保留」），手续费与结给商户的净额才回得来。
+     */
+    default void undoStoredValueRestorations(String reversalTxnId, String undoTxnId) {
     }
 
     /** 原消费已回冲合计 {本金, 赠送金}（正数）。 */

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -309,7 +309,7 @@ class SettlementConfigEffectiveDateJdbcIntegrationTests {
     }
 
     private String commission(int rateBp, LocalDate effectiveFrom) {
-        return body("\"project_id\": \"%s\", \"merchant_id\": \"%s\", \"role_type\": \"sales\", \"rate_bp\": %d"
+        return body("\"project_id\": \"%s\", \"merchant_id\": \"%s\", \"role_type\": \"sales\", \"rate_bp\": %d, \"min_rate_bp\": 0, \"max_rate_bp\": 10000"
                 .formatted(project, bar, rateBp), effectiveFrom);
     }
 

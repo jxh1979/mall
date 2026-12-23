@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -7,7 +7,7 @@ import type { AdminPageProps } from "../types";
 import { PermissionButton } from "../security/Can";
 import { hasPermissions } from "../security/PermissionGate";
 
-type NotificationWindow = { windowKey: string; days: number; description?: string };
+type NotificationWindow = { windowKey: string; days: number; minDays?: number | null; maxDays?: number | null; description?: string };
 
 const MANAGE = ["platform.notification_window.manage"];
 const REMINDER_MANAGE = ["bar.saved_bottle.reminder_policy.manage"];
@@ -268,6 +268,9 @@ function SavedBottleRenewalPolicySection({ api, setActionResult, setGlobalError,
   );
 }
 
+/** 1091-R9（PGM:502「须同时配置上下限」；BSM:521）：这两项须同时填上下限，同后端 OperatingParamsService.BOUNDED_WINDOWS。 */
+const BOUNDED_WINDOWS = ["leasing.lead_follow_up", "contract.renewal"];
+
 /**
  * 提醒与留存天数配置页(ADM-ANA-011, V219/V353):维护「按天计」的运营参数——
  * 提醒类(续约提醒/招商跟进)等(存酒到期提醒改按项目提醒节点配置,V548,本页下方「存酒到期提醒节点」区);游乐票人脸照留存天数已由 V525 撤销(TK-06:人脸在该票用完或到期后删除,不再多留 N 天);
@@ -275,7 +278,7 @@ function SavedBottleRenewalPolicySection({ api, setActionResult, setGlobalError,
  */
 export function NotificationWindowsPage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
   const [rows, setRows] = React.useState<NotificationWindow[]>([]);
-  const [edits, setEdits] = React.useState<Record<string, string>>({});
+  const [edits, setEdits] = React.useState<Record<string, { days?: string; min?: string; max?: string }>>({});
 
   const { loading, error, reload } = useAdminResource(
     async () => {
@@ -285,16 +288,36 @@ export function NotificationWindowsPage({ api, setActionResult, setGlobalError, 
     { onError: setGlobalError, fallbackMessage: "提醒与留存天数配置读取失败" },
   );
 
-  async function saveWindow(windowKey: string) {
-    const raw = edits[windowKey];
-    const days = Number(raw);
-    if (raw === undefined || !Number.isInteger(days) || days <= 0 || days > 3650) {
+  /** 输入框里的字：没动过的显示当前值。 */
+  function editText(row: NotificationWindow, field: "days" | "min" | "max") {
+    const current = { days: row.days, min: row.minDays, max: row.maxDays }[field];
+    return edits[row.windowKey]?.[field] ?? (current == null ? "" : String(current));
+  }
+
+  function editInput(row: NotificationWindow, field: "days" | "min" | "max", label: string) {
+    return (
+      <input aria-label={`${row.windowKey} ${label}`} type="number" min="1" max="3650" value={editText(row, field)}
+        onChange={(e) => setEdits((prev) => ({ ...prev, [row.windowKey]: { ...prev[row.windowKey], [field]: e.target.value } }))} />
+    );
+  }
+
+  async function saveWindow(row: NotificationWindow) {
+    const { windowKey } = row;
+    const days = Number(editText(row, "days"));
+    const minDays = Number(editText(row, "min"));
+    const maxDays = Number(editText(row, "max"));
+    if (!Number.isInteger(days) || days <= 0 || days > 3650) {
       setGlobalError("天数必须是 1 到 3650 之间的整数");
       return;
     }
-    await api.post("/api/v1/analytics/notification-windows", { windowKey, days });
+    const bounded = BOUNDED_WINDOWS.includes(windowKey);
+    if (bounded && !(Number.isInteger(minDays) && Number.isInteger(maxDays) && minDays >= 1 && minDays <= days && days <= maxDays)) {
+      setGlobalError("天数、下限、上限须同时填写整数，满足 1 ≤ 下限 ≤ 天数 ≤ 上限");
+      return;
+    }
+    await api.post("/api/v1/analytics/notification-windows", { windowKey, days, ...(bounded ? { minDays, maxDays } : {}) });
     setActionResult({ action: "notification_window_saved", windowKey, days });
-    setEdits((prev) => ({ ...prev, [windowKey]: "" }));
+    setEdits((prev) => ({ ...prev, [windowKey]: {} }));
     reload();
   }
 
@@ -314,19 +337,15 @@ export function NotificationWindowsPage({ api, setActionResult, setGlobalError, 
               {rows.map((row) => (
                 <tr key={row.windowKey} data-testid={`notification-window-${row.windowKey}`}>
                   <td>{row.description ?? row.windowKey}</td>
-                  <td>{row.days}</td>
+                  <td>{row.days}{!BOUNDED_WINDOWS.includes(row.windowKey) ? "" : row.minDays == null ? "（上下限未配置）" : `（下限 ${row.minDays}，上限 ${row.maxDays}）`}</td>
                   <td>
-                    <input
-                      aria-label={`${row.windowKey} 天数`}
-                      type="number"
-                      min="1"
-                      max="3650"
-                      value={edits[row.windowKey] ?? ""}
-                      onChange={(e) => setEdits((prev) => ({ ...prev, [row.windowKey]: e.target.value }))}
-                    />
+                    {editInput(row, "days", "天数")}
+                    {BOUNDED_WINDOWS.includes(row.windowKey) ? (
+                      <><label>下限{editInput(row, "min", "下限")}</label><label>上限{editInput(row, "max", "上限")}</label></>
+                    ) : null}
                   </td>
                   <td>
-                    <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`notification-window-save-${row.windowKey}`} onClick={() => void saveWindow(row.windowKey)}>
+                    <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`notification-window-save-${row.windowKey}`} onClick={() => void saveWindow(row)}>
                       保存
                     </PermissionButton>
                   </td>

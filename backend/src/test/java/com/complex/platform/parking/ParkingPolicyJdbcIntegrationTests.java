@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -100,6 +100,51 @@ class ParkingPolicyJdbcIntegrationTests {
         save(manager, f.project, changed).andExpect(status().isOk()).andExpect(jsonPath("$.data.hourly_rate_cent").value(800));
         assertThat(jdbc.queryForObject("SELECT hourly_rate_cent FROM parking_policies WHERE project_id=?", Long.class, f.project))
                 .isEqualTo(800L);
+    }
+
+    /** 1091-R12（BSM L1434 入出场由停车系统回传，没绑接口一条都进不来）：接口编号随停车参数一起存；不填时原绑定不动；换编号只留新的。 */
+    @Test
+    void vendorEndpointIsBoundWithThePolicyAndKeptWhenLeftBlank() throws Exception {
+        f.vendor(false);
+        Map<String, Object> bind = body();
+        bind.put("vendor_endpoint_key", f.endpoint);
+        save(manager, f.project, bind).andExpect(status().isOk()).andExpect(jsonPath("$.data.vendor_endpoint_key").value(f.endpoint));
+        save(manager, f.project, body()).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/parking/policies/" + f.project).with(manager)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.vendor_endpoint_key").value(f.endpoint));
+        ParkingFixture replacement = new ParkingFixture(jdbc, "pol3");
+        replacement.vendor(false);
+        Map<String, Object> change = body();
+        change.put("vendor_endpoint_key", replacement.endpoint);
+        save(manager, f.project, change).andExpect(status().isOk());
+        assertThat(bindings(f.project)).containsExactly(replacement.endpoint);
+    }
+
+    @Test
+    void vendorEndpointMustBeRegisteredActiveAndNotTakenByAnotherProject() throws Exception {
+        f.vendor(false);
+        Map<String, Object> unknown = body();
+        unknown.put("vendor_endpoint_key", "no-such-endpoint");
+        save(manager, f.project, unknown).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("PARKING_ENDPOINT_NOT_REGISTERED"));
+        jdbc.update("UPDATE open_endpoint_configs SET status='disabled' WHERE endpoint_key=?", f.endpoint);
+        Map<String, Object> disabled = body();
+        disabled.put("vendor_endpoint_key", f.endpoint);
+        save(manager, f.project, disabled).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("PARKING_ENDPOINT_NOT_REGISTERED"));
+        ParkingFixture other = new ParkingFixture(jdbc, "pol4");
+        other.vendor(true);
+        Map<String, Object> taken = body();
+        taken.put("vendor_endpoint_key", other.endpoint);
+        save(manager, f.project, taken).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("PARKING_ENDPOINT_ALREADY_BOUND"));
+        assertThat(bindings(f.project)).isEmpty();
+        assertThat(bindings(other.project)).containsExactly(other.endpoint);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM parking_policies WHERE project_id=?", Integer.class, f.project)).isZero();
+    }
+
+    private java.util.List<String> bindings(String project) {
+        return jdbc.queryForList("SELECT endpoint_key FROM parking_vendor_bindings WHERE project_id=?", String.class, project);
     }
 
     private ResultActions save(RequestPostProcessor who, String project, Map<String, Object> body) throws Exception {

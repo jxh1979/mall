@@ -107,7 +107,7 @@ class CommissionPointsConfigJdbcIntegrationTests {
     @Test
     void draftsDoNotAffectEngineUntilActivated() {
         writeService.saveCommissionRate(
-                new CommissionRateRequest("cr1", PROJECT, MERCHANT, "sales", 2500, next), DRAFTER);
+                new CommissionRateRequest("cr1", PROJECT, MERCHANT, "sales", 2500, 0, 10000, next), DRAFTER);
         assertThat(configRepository.findCommissionRateBp(PROJECT, MERCHANT, "sales")).isEqualTo(1500); // 草案不被读
         activate("commission_rate", draftRowId("bar_commission_rate_configs"), APPROVER);
         assertThat(configRepository.findCommissionRateBp(PROJECT, MERCHANT, "sales")).isEqualTo(2500);
@@ -119,13 +119,13 @@ class CommissionPointsConfigJdbcIntegrationTests {
     @Test
     void moreSpecificScopeWins() {
         writeService.saveCommissionRate(
-                new CommissionRateRequest("cr-proj", PROJECT, null, "sales", 1800, next), DRAFTER);
+                new CommissionRateRequest("cr-proj", PROJECT, null, "sales", 1800, 0, 10000, next), DRAFTER);
         activate("commission_rate", draftRowId("bar_commission_rate_configs"), APPROVER);
         assertThat(configRepository.findCommissionRateBp(PROJECT, MERCHANT, "sales")).isEqualTo(1800);
         assertThat(configRepository.findCommissionRateBp(PROJECT, null, "sales")).isEqualTo(1800);
 
         writeService.saveCommissionRate(
-                new CommissionRateRequest("cr-merch", PROJECT, MERCHANT, "sales", 2200, next), DRAFTER);
+                new CommissionRateRequest("cr-merch", PROJECT, MERCHANT, "sales", 2200, 0, 10000, next), DRAFTER);
         activate("commission_rate", draftRowId("bar_commission_rate_configs"), APPROVER);
         assertThat(configRepository.findCommissionRateBp(PROJECT, MERCHANT, "sales")).isEqualTo(2200); // 商户特例赢
         assertThat(configRepository.findCommissionRateBp(PROJECT, "merch_other", "sales")).isEqualTo(1800); // 他商户回落项目通用
@@ -139,7 +139,7 @@ class CommissionPointsConfigJdbcIntegrationTests {
     @Test
     void projectScopedRowIsInvisibleToOtherProjects() {
         writeService.saveCommissionRate(
-                new CommissionRateRequest("iso1", PROJECT, null, "sales", 4000, next), DRAFTER);
+                new CommissionRateRequest("iso1", PROJECT, null, "sales", 4000, 0, 10000, next), DRAFTER);
         activate("commission_rate", draftRowId("bar_commission_rate_configs"), APPROVER);
 
         // 本项目读得到自己的特例
@@ -155,7 +155,7 @@ class CommissionPointsConfigJdbcIntegrationTests {
     @Test
     void merchantScopedRowIsInvisibleToOtherMerchants() {
         writeService.saveCommissionRate(
-                new CommissionRateRequest("iso3", PROJECT, MERCHANT, "sales", 4500, next), DRAFTER);
+                new CommissionRateRequest("iso3", PROJECT, MERCHANT, "sales", 4500, 0, 10000, next), DRAFTER);
         activate("commission_rate", draftRowId("bar_commission_rate_configs"), APPROVER);
 
         assertThat(configRepository.findCommissionRateBp(PROJECT, MERCHANT, "sales")).isEqualTo(4500);
@@ -214,7 +214,7 @@ class CommissionPointsConfigJdbcIntegrationTests {
     @Test
     void merchantOverrideCanBeArchivedButDefaultSeedCannot() {
         writeService.saveCommissionRate(
-                new CommissionRateRequest("cr-arch", PROJECT, MERCHANT, "sales", 3000, next), DRAFTER);
+                new CommissionRateRequest("cr-arch", PROJECT, MERCHANT, "sales", 3000, 0, 10000, next), DRAFTER);
         String draftId = draftRowId("bar_commission_rate_configs");
         activate("commission_rate", draftId, APPROVER);
         assertThat(configRepository.findCommissionRateBp(PROJECT, MERCHANT, "sales")).isEqualTo(3000);
@@ -237,10 +237,10 @@ class CommissionPointsConfigJdbcIntegrationTests {
     @Test
     void writeSideValidatesEnumAndRanges() {
         assertThatThrownBy(() -> writeService.saveCommissionRate(
-                new CommissionRateRequest("bad1", PROJECT, null, "manager", 1000, next), DRAFTER))
+                new CommissionRateRequest("bad1", PROJECT, null, "manager", 1000, 0, 10000, next), DRAFTER))
                 .isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> writeService.saveCommissionRate(
-                new CommissionRateRequest("bad2", PROJECT, null, "sales", 10001, next), DRAFTER))
+                new CommissionRateRequest("bad2", PROJECT, null, "sales", 10001, 0, 10000, next), DRAFTER))
                 .isInstanceOf(ApiException.class);
     }
 
@@ -248,7 +248,7 @@ class CommissionPointsConfigJdbcIntegrationTests {
     @Test
     void draftsAppearInPendingQueue() {
         writeService.saveCommissionRate(
-                new CommissionRateRequest("q1", PROJECT, MERCHANT, "non_sales", 900, next), DRAFTER);
+                new CommissionRateRequest("q1", PROJECT, MERCHANT, "non_sales", 900, 0, 10000, next), DRAFTER);
         // 覆盖 listPendingConfigDrafts 的卡座提成 UNION 分支(总控页草案队列的数据源)。
         assertThat(writeRepository.listPendingConfigDrafts())
                 .extracting(JdbcSettlementConfigWriteRepository.PendingConfigDraft::configGroup)

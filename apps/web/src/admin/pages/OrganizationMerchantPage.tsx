@@ -1,4 +1,4 @@
-// 文件版本：V0.22
+// 文件版本：V0.23
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -17,6 +17,7 @@ import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { MerchantLeasingFollowUps } from "../components/MerchantLeasingFollowUps";
 import { BusinessEntityProjects } from "../components/BusinessEntityProjects";
 import { CounterpartyCompanyCreateModal } from "../components/CounterpartyCompanyCreateModal";
+import { MerchantAreaModal } from "../components/MerchantAreaModal";
 import { MerchantEntityBindingCreateModal } from "../components/MerchantEntityBindingCreateModal";
 import { entityRoleLabel, isPlatformOwnCompany } from "./platformOwnCompany";
 import { BusinessEntityMaintenanceActions, type EntityStatusRequestRow } from "./BusinessEntityMaintenanceActions";
@@ -136,6 +137,8 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
   // 第十八批 DV 段第 722 条 722-R2、722-R3：新建对方公司弹窗；建主体绑定的商户（null＝弹窗关）。
   const [counterpartyOpen, setCounterpartyOpen] = React.useState(false);
   const [bindingMerchant, setBindingMerchant] = React.useState<MerchantAdmissionRow | null>(null);
+  // 第 1091 条 1091-R14：填计租面积的商户（null＝弹窗关）。
+  const [areaMerchant, setAreaMerchant] = React.useState<MerchantAdmissionRow | null>(null);
   // 第十八批 DJ 段第 597 条 597-R2（控制席判定改动 1，规矩 3）：最高权限也能撤别人待审批的加经营项目申请。
   const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
 
@@ -655,6 +658,10 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
           // 第十八批 DV 段第 722 条 722-R3（PGM:497）：已有商户建四类主体绑定；读主体下拉还要主体查看权限。
           { key: "entity-binding", label: "建主体绑定", permissions: ["entity.binding.manage", "entity.binding.view"], onClick: () => setBindingMerchant(row), testId: `merchant-entity-binding-${row.id}`,
             disabled: bindingBlocked !== undefined, disabledHint: bindingBlocked },
+          // 1091-R14：只给面积空着的填；已有面积的变更要经批准，走合同变更（BSM:1689）。
+          ...(row.areaSquareMeter == null
+            ? [{ key: "area", label: "填计租面积", permissions: ["merchant.profile.manage"], onClick: () => setAreaMerchant(row), testId: `merchant-area-${row.id}` }]
+            : []),
           { key: "owner", label: "老板账号", permissions: ["merchant.profile.manage", "access.role.assign", "access.user.view"],
             onClick: () => void openOwner(row), testId: `merchant-owner-${row.id}`, disabled: ownerBusy },
           { key: "archive", label: "存档", permissions: ["merchant.profile.manage"], onClick: () => void archiveMerchant(row.id, true), testId: `merchant-archive-${row.id}` },
@@ -872,6 +879,8 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
         onCreated={(result) => { setActionResult({ action: "counterparty_company_created", result }); setCounterpartyOpen(false); entityRows.reload(); }} />
       <MerchantEntityBindingCreateModal api={api} merchant={bindingMerchant} entities={entities} onClose={() => setBindingMerchant(null)}
         onCreated={(result) => { setActionResult({ action: "merchant_entity_binding_created", result }); setBindingMerchant(null); merchantRows.reload(); bindingRows.reload(); }} />
+      <MerchantAreaModal api={api} merchant={areaMerchant} companies={supervisingCandidates} onClose={() => setAreaMerchant(null)}
+        onSaved={(result) => { setActionResult({ action: "merchant_rent_area_saved", result }); setAreaMerchant(null); merchantRows.reload(); }} />
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
     </section>
   );

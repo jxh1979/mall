@@ -1,10 +1,11 @@
 package com.complex.platform.energy;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 public final class EnergyWorkflowRequests {
     private EnergyWorkflowRequests() { }
@@ -20,6 +21,7 @@ public final class EnergyWorkflowRequests {
     public record ActualCharge(String idempotencyKey, String contractId, String meterId, String period,
             long amountCent, LocalDate dueDate, String supplierBillReference, List<String> attachmentIds) { }
     public record ReviewSettings(String idempotencyKey, int days, int minDays, int maxDays,
-            String supervisorId, String reason, String finalApproverId) { }
+            String supervisorId, String reason, String finalApproverId,
+            Map<String, EnergyWorkflowRepository.AnomalyThreshold> anomalyThresholds) { }
     public record Assignment(String idempotencyKey, String verifierId, String reason) { }
 }

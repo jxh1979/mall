@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -104,7 +104,7 @@ class SettlementConfigMasterSelfApproval394Tests {
         LocalDate barTomorrow = businessDays.merchantBusinessDate(project, bar, Instant.now()).plusDays(1);
         postJson(BASE + "/commission-rate", master(), """
                 {"idempotency_key": "%s", "project_id": "%s", "merchant_id": "%s", "role_type": "sales", "rate_bp": 2000,
-                 "effective_from": "%s"}""".formatted(key(), project, bar, barTomorrow)).andExpect(status().isOk());
+                 "min_rate_bp": 0, "max_rate_bp": 10000, "effective_from": "%s"}""".formatted(key(), project, bar, barTomorrow)).andExpect(status().isOk());
         String draft = jdbc.queryForObject("SELECT id FROM bar_commission_rate_configs WHERE project_id = ? AND merchant_id = ?",
                 String.class, project, bar);
         assertThat(jdbc.queryForObject("SELECT status || '|' || is_draft FROM bar_commission_rate_configs WHERE id = ?", String.class, draft))

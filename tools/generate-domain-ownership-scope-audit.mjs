@@ -1,4 +1,4 @@
-// 文件版本：V0.21
+// 文件版本：V0.22
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -59,6 +59,7 @@ const inheritedRules = [
   { pattern: /^amusement_.*actions$/, source: "inspection/incident id", path: "inspection/incident id -> amusement project/session scope" },
   { pattern: /^amusement_waiver_acknowledgements$/, source: "reservation/customer linkage", path: "reservation/customer linkage -> amusement project/session scope" },
   { pattern: /^merchant_bill_/, source: "bill_id", path: "bill_id -> merchant_bills -> merchant_id" },
+  { pattern: /^service_pay_config$/, source: "bar_id", path: "bar_id -> merchants (bar); one payment code per bar, read and written within the operator's bar scope (1085-R1)" },
   { pattern: /^merchant_service_work_order_actions$/, source: "work_order_id", path: "work_order_id -> merchant_service_work_orders -> merchant_id/space_id" },
   { pattern: /^ar_ap_item_sources$/, source: "ar_ap_item_id", path: "ar_ap_item_id -> ar_ap_items/finance_ar_ap_items -> merchant/entity scope" },
   { pattern: /^ar_ap_payments$/, source: "ar_ap_item_id", path: "ar_ap_item_id -> ar_ap_items/finance_ar_ap_items -> merchant/entity scope" },

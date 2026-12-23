@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -31,7 +31,7 @@ function bpToMultiplier(bp?: number | null): string {
 
 type LevelForm = { editingId: string; levelCode: string; levelName: string; levelRank: string; upgradeThreshold: string; multiplier: string; status: string };
 const EMPTY_LEVEL: LevelForm = { editingId: "", levelCode: "", levelName: "", levelRank: "", upgradeThreshold: "", multiplier: "1.0", status: "active" };
-type TierForm = { editingId: string; streakDays: string; awardPoints: string; status: string };
+type TierForm = { editingId: string; projectId?: string | null; streakDays: string; awardPoints: string; status: string };
 const EMPTY_TIER: TierForm = { editingId: "", streakDays: "", awardPoints: "", status: "active" };
 type BirthdayForm = { editingId: string; ruleName: string; windowType: string; multiplier: string; status: string };
 const EMPTY_BIRTHDAY: BirthdayForm = { editingId: "", ruleName: "", windowType: "birthday_day", multiplier: "2.0", status: "active" };
@@ -39,8 +39,8 @@ const EMPTY_BIRTHDAY: BirthdayForm = { editingId: "", ruleName: "", windowType: 
 /**
  * 会员等级与忠诚度配置页（ADM-CUS-004）：会员等级档位/升级门槛/积分倍率、连续签到阶梯奖励、生日加倍规则。
  * OBS-13-01（BSM L820）：等级按滚动统计周期内的成长值定级；滚动统计周期、保护期、提前通知天数三项参数全平台统一，在「门票积分、成长值与销售责任」页提交审批。
- * 第十八批第 12 条：会员等级与生日加倍规则全平台一套（BSM L820/L821/L831），仅全国范围账号可写；签到阶梯按综合体（project_id）配置，
- * 平台管理员填综合体 id 查询/配置，项目级管理员由登录归属自动绑定（服务层覆盖）。
+ * 第十八批第 12 条：会员等级与生日加倍规则全平台一套（BSM L820/L821/L831），仅全国范围账号可写；签到阶梯综合体编号留空即全平台档位
+ * （签到发奖只取这一类），填了按综合体（project_id）配置，项目级管理员由登录归属自动绑定（服务层覆盖）。
  * 查看需 customer.loyalty.view，维护需 customer.loyalty.manage。
  * 备注：列表仅显示生效中(active)配置；将某项改为停用/归档后即从列表隐去。
  */
@@ -74,9 +74,6 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
     void reload();
   }, [query, reload]);
 
-  // 签到阶梯写路径 project_id：查询框已锁定的综合体优先，否则用录入框（新增时平台管理员必填）。
-  function writeProjectId(): string { return query.trim() || projectId.trim(); }
-
   async function saveLevel() {
     if (!levelForm.levelCode.trim() || !levelForm.levelName.trim()) { setGlobalError("请填写等级代码与等级名称"); return; }
     const mult = Math.round(Number(levelForm.multiplier) * 10000);
@@ -93,11 +90,10 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
   }
 
   async function saveTier() {
-    if (!tierForm.editingId && !writeProjectId()) { setGlobalError("请先在上方填写综合体编号（新增时必填）"); return; }
     if (Number(tierForm.streakDays) < 1) { setGlobalError("连续签到天数需为不小于 1 的整数"); return; }
     if (Number(tierForm.awardPoints) < 0) { setGlobalError("奖励积分需为不小于 0 的数字"); return; }
     await api.post("/api/v1/loyalty/config/check-in-tiers", {
-      id: tierForm.editingId || null, projectId: writeProjectId(),
+      id: tierForm.editingId || null, projectId: tierForm.editingId ? tierForm.projectId : projectId.trim(),
       streakDays: Number(tierForm.streakDays), awardPoints: Number(tierForm.awardPoints), status: tierForm.status,
     });
     setActionResult({ action: tierForm.editingId ? "check_in_tier_updated" : "check_in_tier_created", streakDays: Number(tierForm.streakDays) });
@@ -121,7 +117,7 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
     <section data-testid="member-loyalty-config-page">
       <AdminPageHeader
         title="会员等级与忠诚度配置"
-        description="会员等级档位/升级门槛/积分倍率与生日加倍规则全平台统一（仅全国范围账号可维护）；连续签到阶梯按综合体维护。改配置不改代码；列表仅显示生效中配置。查看需会员忠诚度查看权限，维护需会员忠诚度维护权限。"
+        description="会员等级档位/升级门槛/积分倍率与生日加倍规则全平台统一（仅全国范围账号可维护）；签到奖励按全平台档位发放，新增连续签到阶梯时综合体编号留空。改配置不改代码；列表仅显示生效中配置。查看需会员忠诚度查看权限，维护需会员忠诚度维护权限。"
       />
       <div className="admin-form-row" data-testid="loyalty-project-filter">
         <label>综合体编号<input aria-label="综合体编号查询" placeholder="综合体编号（留空看平台缺省）" value={projectId} onChange={(e) => setProjectId(e.target.value)} /></label>
@@ -169,7 +165,7 @@ export function MemberLoyaltyConfigPage({ api, setActionResult, setGlobalError, 
                 <tr key={r.id} data-testid={`check-in-tier-${r.id}`}>
                   <td>{r.streakDays}</td><td>{r.awardPoints}</td><td>{label(TIER_STATUSES, r.status)}</td>
                   <td><PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`check-in-tier-edit-${r.id}`}
-                    onClick={() => setTierForm({ editingId: r.id, streakDays: String(r.streakDays), awardPoints: String(r.awardPoints), status: r.status })}>编辑</PermissionButton></td>
+                    onClick={() => setTierForm({ editingId: r.id, projectId: r.projectId ?? null, streakDays: String(r.streakDays), awardPoints: String(r.awardPoints), status: r.status })}>编辑</PermissionButton></td>
                 </tr>
               ))}
               {tiers.length === 0 && <tr><td colSpan={4} className="admin-muted-action">暂无签到阶梯配置。</td></tr>}

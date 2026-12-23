@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -141,7 +141,7 @@ class AuditEventsPageProdHttpTests {
         jdbc.update("INSERT INTO bar_commission_notice_periods (id, merchant_id, project_id, notice_days, min_days, max_days, effective_from, updated_by)"
                 + " VALUES (?, ?, ?, 1, 1, 5, DATE '2020-01-01', 'fixture')", "bcnp_aep_" + s, bar, project);
         send(writer, post("/api/v1/settlement/config/commission-rate"), Map.of("idempotency_key", "aep-c-" + s, "project_id", project,
-                "merchant_id", bar, "role_type", "sales", "rate_bp", 1500, "effective_from", "2099-03-01"));
+                "merchant_id", bar, "role_type", "sales", "rate_bp", 1500, "min_rate_bp", 0, "max_rate_bp", 10000, "effective_from", "2099-03-01"));
         String rate = jdbc.queryForObject("SELECT id FROM bar_commission_rate_configs WHERE updated_by = ? AND is_draft", String.class, "usr_aep_w_" + s);
         send(reviewer, post("/api/v1/settlement/config/commission_rate/" + rate + "/activate"), Map.of());
         mockMvc.perform(get("/api/v1/staff/settings/payroll-penalty-cap").with(writer)).andExpect(status().isOk());

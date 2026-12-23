@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import type { AdminPageProps } from "../types";
 import { PermissionButton } from "../security/Can";
@@ -11,6 +11,9 @@ type History={opening?:{initialValue:number;initialAt:string;attachmentIds:strin
 type Charge={id:string;meterId:string;contractId:string;amountCent:number;consumption:number;dueDate:string;arApItemId?:string|null;settledAt?:string|null;attachmentIds:string[]};
 type Props=Pick<AdminPageProps,"api"|"effectivePermissions"|"setActionResult"|"setGlobalError"> & {meters:Meter[];readings:Reading[];period:string;reload:()=>Promise<unknown>};
 const permissions=["energy.reading.manage"];
+const thresholdTypes=[["electricity","电"],["water","水"],["gas","燃气"],["heatCold","冷热量"]] as const;
+const thresholdFields=[["surgePct","突增"],["dropPct","突降"],["minPct","下限"],["maxPct","上限"]] as const;
+type Thresholds=Record<string,Record<string,number>>;
 const labels:Record<string,string>={pending_review:"待主管确认",approved:"已通过",rejected:"已驳回",reread:"第二人复抄",onsite_check:"到场核表"};
 
 export function EnergyWorkflowPanel({api,effectivePermissions,setActionResult,setGlobalError,meters,readings,period,reload}:Props){
@@ -25,7 +28,8 @@ export function EnergyWorkflowPanel({api,effectivePermissions,setActionResult,se
   const [contract,setContract]=React.useState("");const [amount,setAmount]=React.useState("");const [due,setDue]=React.useState("");const [reference,setReference]=React.useState("");
   const [days,setDays]=React.useState("7");const [min,setMin]=React.useState("");const [max,setMax]=React.useState("");const [supervisor,setSupervisor]=React.useState("");
   const [escalations,setEscalations]=React.useState<Array<{readingId:string;meterId:string;period:string;deadlineAt:string}>>([]);
-  const [settings,setSettings]=React.useState<Array<{id:string;days:number;minDays:number;maxDays:number;supervisorId:string;status:string}>>([]);
+  const [settings,setSettings]=React.useState<Array<{id:string;days:number;minDays:number;maxDays:number;supervisorId:string;status:string;anomalyThresholds?:Thresholds|null}>>([]);
+  const [thresholds,setThresholds]=React.useState<Record<string,string>>({});
   const meter=meters.find(m=>m.id===meterId);const ids=files.map(f=>f.id);
   const key=()=>crypto.randomUUID();
   async function run(name:string,body:()=>Promise<unknown>){if(busy)return;setBusy(true);setError("");try{const result=await body();setActionResult({action:name,result});await reload();}catch(e){const message=e instanceof Error?e.message:"能源操作未完成";setError(message);setGlobalError(message);}finally{setBusy(false);}}
@@ -82,9 +86,11 @@ export function EnergyWorkflowPanel({api,effectivePermissions,setActionResult,se
         <label>天数下限<input aria-label="能源核实下限" value={min} onChange={e=>setMin(e.target.value)}/></label>
         <label>天数上限<input aria-label="能源核实上限" value={max} onChange={e=>setMax(e.target.value)}/></label>
         <label>本项目能耗主管编号<input aria-label="能源项目主管" value={supervisor} onChange={e=>setSupervisor(e.target.value)}/></label>
-        <PermissionButton permissionsState={effectivePermissions} permissions={["energy.meter.manage"]} disabled={busy} onClick={()=>void run("energy_review_settings_submitted",async()=>{requireMeter();if(!meter?.projectId)throw new Error("所选表计缺项目归属");if(![days,min,max].every(x=>/^\d+$/.test(x)))throw new Error("期限与上下限均须填写正整数");return api.post(`/api/v1/energy/projects/${encodeURIComponent(meter.projectId)}/review-settings`,{idempotencyKey:key(),days:Number(days),minDays:Number(min),maxDays:Number(max),supervisorId:supervisor,reason:note});})}>提交期限配置审批</PermissionButton>
+        <p>异常阈值按表计类型填：这次用量比上次多出或少掉的比例超过它，就判为异常。突增、突降共用一对上下限。批准前按系统带的 50% 判。</p>
+        <table><thead><tr><th>异常阈值（%）</th>{thresholdFields.map(([field,label])=><th key={field}>{label}</th>)}</tr></thead><tbody>{thresholdTypes.map(([type,name])=><tr key={type}><td>{name}</td>{thresholdFields.map(([field,label])=><td key={field}><input aria-label={`能源${name}${label}`} value={thresholds[`${type}.${field}`]??""} onChange={e=>setThresholds({...thresholds,[`${type}.${field}`]:e.target.value})}/></td>)}</tr>)}</tbody></table>
+        <PermissionButton permissionsState={effectivePermissions} permissions={["energy.meter.manage"]} disabled={busy} onClick={()=>void run("energy_review_settings_submitted",async()=>{requireMeter();if(!meter?.projectId)throw new Error("所选表计缺项目归属");if(![days,min,max].every(x=>/^\d+$/.test(x)))throw new Error("期限与上下限均须填写正整数");if(!thresholdTypes.every(([type])=>thresholdFields.every(([field])=>/^\d+(\.\d+)?$/.test(thresholds[`${type}.${field}`]??""))))throw new Error("四类表计的突增、突降和上下限都要填写");return api.post(`/api/v1/energy/projects/${encodeURIComponent(meter.projectId)}/review-settings`,{idempotencyKey:key(),days:Number(days),minDays:Number(min),maxDays:Number(max),supervisorId:supervisor,reason:note,anomalyThresholds:Object.fromEntries(thresholdTypes.map(([type])=>[type,Object.fromEntries(thresholdFields.map(([field])=>[field,Number(thresholds[`${type}.${field}`])]))]))});})}>提交期限配置审批</PermissionButton>
         <button type="button" disabled={busy||!meter?.projectId} onClick={()=>void run("energy_review_settings_loaded",async()=>{setSettings(await api.get(`/api/v1/energy/projects/${encodeURIComponent(meter!.projectId!)}/review-settings`));})}>查看配置记录</button>
-        <ul>{settings.map(s=><li key={s.id}>{s.days}天（{s.minDays}～{s.maxDays}天），主管{s.supervisorId}，{labels[s.status]??"待处理"}</li>)}</ul>
+        <ul>{settings.map(s=><li key={s.id}>{s.days}天（{s.minDays}～{s.maxDays}天），主管{s.supervisorId}，{labels[s.status]??"待处理"}；{s.anomalyThresholds?thresholdTypes.map(([type,name])=>{const t=s.anomalyThresholds![type]!;return `${name}突增${t.surgePct}%、突降${t.dropPct}%（${t.minPct}～${t.maxPct}%）`;}).join("，"):"没填异常阈值，按系统带的 50% 判"}</li>)}</ul>
       </div>},
       {key:"history",label:"计量原件与处置记录",children:<div>
         <button type="button" disabled={busy||!meterId} onClick={()=>void run("energy_history_loaded",async()=>setHistory(await api.get(`/api/v1/energy/meters/${encodeURIComponent(meterId)}/history`)))}>读取本表完整记录</button>

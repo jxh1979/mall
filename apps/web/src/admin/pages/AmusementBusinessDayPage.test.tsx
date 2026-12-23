@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AmusementBusinessDayPage } from "./AmusementBusinessDayPage";
@@ -90,6 +90,26 @@ it("434-R2：非最高权限仍显示最终审批人输入框", async () => {
   await waitFor(() => expect(screen.getByText("提交最高权限审批")).toBeInTheDocument());
   expect(screen.getByLabelText("组织链最终审批人账号（可选）")).toBeInTheDocument();
   await waitFor(() => expect(screen.getByText("一号酒吧")).toBeInTheDocument());
+});
+// 第 1059 条 1059-R2（BSM:1683「出厂默认起点为上午 10:00、闭店为次日 07:00」）：出厂版本没有上下限，显示「上下限还没定」。
+it("1059-R2：出厂版本显示上下限还没定，空提示不再说游乐核销须先审批", async () => {
+  const versions: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ success: true, code: "OK", data: { projects: [{ id: "complex-a", name: "长沙综合体" }], versions } }),
+    { headers: { "Content-Type": "application/json" } })));
+  const props: AdminPageProps = { api: new AdminApi("test"), user: { id: "u", username: "admin", accountType: "platform_admin" }, setActionResult: vi.fn(), setGlobalError: vi.fn(),
+    effectivePermissions: { status: "ready", value: { grants: ["amusement.business_day.view"], denies: [], wildcard: false } } };
+  const { unmount } = render(<AmusementBusinessDayPage {...props} />);
+  await waitFor(() => expect(screen.queryByText("长沙综合体")).not.toBeNull());
+  fireEvent.change(screen.getByLabelText("综合体"), { target: { value: "complex-a" } });
+  await waitFor(() => expect(screen.queryByText("该综合体尚无营业日配置，按出厂起点 10 时、闭店 7 时。")).not.toBeNull());
+  unmount();
+
+  versions.push({ id: "factory-a", version: "V0.01", zone_id: "Asia/Shanghai", cutoff_hour: 10, min_cutoff_hour: null, max_cutoff_hour: null, close_hour: 7,
+    min_close_hour: null, max_close_hour: null, effective_at: "2000-01-01T16:00:00Z", status: "approved", reason: "出厂默认" });
+  render(<AmusementBusinessDayPage {...props} />);
+  await waitFor(() => expect(screen.queryByText("长沙综合体")).not.toBeNull());
+  fireEvent.change(screen.getByLabelText("综合体"), { target: { value: "complex-a" } });
+  await waitFor(() => expect(screen.queryByText("上下限还没定")).not.toBeNull());
 });
 it("仅查看权限不能提交", async () => {
   setup(["amusement.business_day.view"]); await selectProject();

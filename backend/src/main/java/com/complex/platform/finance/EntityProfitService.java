@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.dividend.DividendRepository;
@@ -51,7 +51,7 @@ public class EntityProfitService {
     public record RevenueItem(String incomeType, long amountCent, String note) {
     }
 
-    /** 成本分项：costType 平台主体为下列各项，酒吧与引进参股的游乐项目经营主体同持股分红明细行类型（cost_inventory、expense_*）。 */
+    /** 成本分项：costType 平台主体为下列各项，酒吧与引进参股的游乐项目经营主体同持股分红明细行类型（cost_inventory、expense_*）另加渠道费。 */
     public record CostItem(String costType, long amountCent, String note) {
         /**
          * note：第十八批 DH 段第 395 条 E1-R11 追溯成本项写「所属 2026 年 11 月」；第十八批 DQ 段第 711 条赠送权益兑付与渠道费并入了跨月撤销追回的写
@@ -125,6 +125,10 @@ public class EntityProfitService {
                     + " WHERE s.payer_company_id = ? AND NOT EXISTS (SELECT 1 FROM merchant_expense_entries e"
                     + " WHERE e.id IN ('mex_arr_' || u.source_id, 'mex_aer_' || x.id))", start.toString(), end.toString(), start.toString(), end.toString(),
                     entityId), Math::addExact);
+        }
+        // 第十八批 FY 段 511-R3：本公司全部第三方支付收款的通路费（BSM:749）。
+        for (YearMonth m = start; !m.isAfter(end); m = m.plusMonths(1)) {
+            cost.merge("channel_fee", incomes.routeFeeCent(entityId, m), Math::addExact);
         }
         List<RevenueItem> revenueItems = revenue.entrySet().stream().filter(e -> e.getValue() != 0)
                 .map(e -> new RevenueItem(e.getKey(), e.getValue(), note(revenueNotes.get(e.getKey()), revenueStores.get(e.getKey())))).toList();

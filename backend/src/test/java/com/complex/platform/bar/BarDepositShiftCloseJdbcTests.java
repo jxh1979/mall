@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -130,6 +130,40 @@ class BarDepositShiftCloseJdbcTests {
                 .isEqualTo("pending");
     }
 
+    /**
+     * 511-R1（BSM:1063「每笔定金保留原订台单、原付款人、付款渠道和金额」；BSM:749「凡经支付宝、微信、银联等第三方支付收取的款项……都要计通路费」）：
+     * 登记定金按实际通路存标准码：微信不并成聚合支付，「线上支付」与没填通路都按聚合支付，「刷卡」带流水号存 pos 并记流水号。
+     */
+    @Test
+    void depositChannelIsStoredAsTheActualRoute() throws Exception {
+        String wechat = kioskReservation("wx", table("g"), phone(8));
+        payDeposit(cashier, wechat, "微信").andExpect(status().isOk());
+        String online = kioskReservation("online", table("h"), phone(9));
+        payDeposit(cashier, online, "线上支付").andExpect(status().isOk());
+        String blank = kioskReservation("blank", table("i"), phone(10));
+        payDeposit(cashier, blank, Map.of("idempotency_key", "bds-pay-" + blank)).andExpect(status().isOk());
+        String card = kioskReservation("card", table("j"), phone(11));
+        payDeposit(cashier, card, Map.of("idempotency_key", "bds-pay-" + card, "channel", "刷卡", "pos_transaction_no", "POS-d2"))
+                .andExpect(status().isOk());
+
+        assertThat(java.util.stream.Stream.of(wechat, online, blank, card).map(this::storedChannel))
+                .containsExactly("wechat", "aggregate_pay", "aggregate_pay", "pos");
+        assertThat(jdbc.queryForObject("SELECT deposit_pos_transaction_no FROM bar_reservations WHERE id = ?", String.class, card))
+                .isEqualTo("POS-d2");
+    }
+
+    /** 511-R1：填「刷卡」同样必填 POS 流水号（归一放在流水号判断之前）；认不出的通路 400、定金仍待付。 */
+    @Test
+    void cardAliasWithoutTransactionNoAndUnknownChannelAreRejected() throws Exception {
+        String card = kioskReservation("cardno", table("k"), phone(12));
+        String unknown = kioskReservation("unknown", table("l"), phone(13));
+        payDeposit(cashier, card, "刷卡").andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(containsString("POS 流水号")));
+        payDeposit(cashier, unknown, "abc").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+        assertThat(jdbc.queryForList("SELECT deposit_status FROM bar_reservations WHERE id IN (?, ?)", String.class, card, unknown))
+                .containsOnly("pending");
+    }
+
     /** 开班前登记的、别的员工登记的定金不进本班；抢台失败被取消的那笔现金定金钱已进钱箱，仍计入。 */
     @Test
     void shiftCountsOnlyThisCashiersDepositsWithinShiftIncludingConflictCancelled() throws Exception {
@@ -205,6 +239,10 @@ class BarDepositShiftCloseJdbcTests {
             r.addHeader("X-Device-Id", device);
             return r;
         };
+    }
+
+    private String storedChannel(String reservationId) {
+        return jdbc.queryForObject("SELECT deposit_channel FROM bar_reservations WHERE id = ?", String.class, reservationId);
     }
 
     private String collector(String reservationId) {

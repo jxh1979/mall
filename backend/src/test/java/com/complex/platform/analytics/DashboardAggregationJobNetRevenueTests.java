@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -100,7 +100,7 @@ class DashboardAggregationJobNetRevenueTests {
         // H1(2026-07-02 拍板):节假日暴涨暴跌是正常经营不是异常——经营日落在节假日区间内自动免报。
         CapturingAnalyticsRepository repository = new CapturingAnalyticsRepository();
         repository.anomalyConfig = new AnalyticsRecords.AnomalyConfig(
-                new BigDecimal("0.5"), new BigDecimal("0.8"), true, null, null);
+                new BigDecimal("0.5"), new BigDecimal("0.8"), null, null, true, null, null);
         repository.snapshotsByDate = Map.of(
                 BUSINESS_DATE, Map.of("revenue.net", new BigDecimal("1900000")),
                 BUSINESS_DATE.minusDays(1), Map.of("revenue.net", new BigDecimal("1000000")));
@@ -125,7 +125,7 @@ class DashboardAggregationJobNetRevenueTests {
         // mtd 类月初天然重置不检测;指标定义由代码目录同步进表(单一事实源投影,异常 FK 前置)。
         CapturingAnalyticsRepository repository = new CapturingAnalyticsRepository();
         repository.anomalyConfig = new AnalyticsRecords.AnomalyConfig(
-                new BigDecimal("0.5"), new BigDecimal("0.8"), true, null, null);
+                new BigDecimal("0.5"), new BigDecimal("0.8"), null, null, true, null, null);
         repository.snapshotsByDate = Map.of(
                 BUSINESS_DATE, Map.of(
                         "revenue.net", new BigDecimal("1900000"),
@@ -152,7 +152,7 @@ class DashboardAggregationJobNetRevenueTests {
 
         CapturingAnalyticsRepository disabled = new CapturingAnalyticsRepository();
         disabled.anomalyConfig = new AnalyticsRecords.AnomalyConfig(
-                new BigDecimal("0.5"), new BigDecimal("0.8"), false, null, null);
+                new BigDecimal("0.5"), new BigDecimal("0.8"), null, null, false, null, null);
         disabled.snapshotsByDate = repository.snapshotsByDate;
         new DashboardAggregationJob(disabled).refreshSnapshots(BUSINESS_DATE);
         assertThat(disabled.insertedAnomalies).isEmpty();
@@ -1001,9 +1001,9 @@ class DashboardAggregationJobNetRevenueTests {
             return java.util.List.of();
         }
 
-        public AnalyticsRecords.NotificationWindow upsertNotificationWindow(String windowKey, int days,
+        public AnalyticsRecords.NotificationWindow upsertNotificationWindow(String windowKey, int days, Integer minDays, Integer maxDays,
                 String description, String updatedBy, java.time.Instant now) {
-            return new AnalyticsRecords.NotificationWindow(windowKey, days, description, updatedBy, now);
+            return new AnalyticsRecords.NotificationWindow(windowKey, days, minDays, maxDays, description, updatedBy, now);
         }
 
         public AnalyticsRecords.AiThresholds readAiThresholds() {
@@ -1016,9 +1016,9 @@ class DashboardAggregationJobNetRevenueTests {
             return new AnalyticsRecords.AiThresholds(minConfidence, benchmarkDeviation, updatedBy, now);
         }
 
-        public AnalyticsRecords.AnomalyConfig upsertAnomalyConfig(BigDecimal surgePct, BigDecimal highPct,
+        public AnalyticsRecords.AnomalyConfig upsertAnomalyConfig(BigDecimal surgePct, BigDecimal highPct, BigDecimal minPct, BigDecimal maxPct,
                 boolean enabled, String updatedBy, java.time.Instant now) {
-            return new AnalyticsRecords.AnomalyConfig(surgePct, highPct, enabled, updatedBy, now);
+            return new AnalyticsRecords.AnomalyConfig(surgePct, highPct, minPct, maxPct, enabled, updatedBy, now);
         }
 
         @Override

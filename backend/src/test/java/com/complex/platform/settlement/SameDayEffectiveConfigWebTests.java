@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -1020,7 +1020,7 @@ class SameDayEffectiveConfigWebTests {
 
     /** 本项目×本酒吧销售人员卡座提成费率 18%（不碰通票池）。 */
     private String commissionRate() {
-        return "\"project_id\": \"%s\", \"merchant_id\": \"%s\", \"role_type\": \"sales\", \"rate_bp\": 1800".formatted(project, bar);
+        return "\"project_id\": \"%s\", \"merchant_id\": \"%s\", \"role_type\": \"sales\", \"rate_bp\": 1800, \"min_rate_bp\": 0, \"max_rate_bp\": 10000".formatted(project, bar);
     }
 
     /** 概览待复核草案里按编号取一条（同一事务里 updated_at 相同、库里也可能有别的草案，不按位置取）。 */

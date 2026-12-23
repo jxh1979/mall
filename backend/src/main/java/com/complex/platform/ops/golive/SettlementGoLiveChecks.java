@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.dividend.DividendRepository;
@@ -89,6 +89,10 @@ class SettlementGoLiveChecks implements GoLiveChecks {
                    array_position(ARRAY['vat', 'cultural_fee', 'surcharge', 'corporate_income'], n.tax)
             """;
 
+    /** 一种收入在本综合体归某家公司（取数同 RevenueStreamAttributionRepository：本综合体的先于全平台的）；参数是收入种类、综合体编号。 */
+    private static final String OWNED_STREAM = "(SELECT beneficiary_kind FROM revenue_stream_attribution WHERE revenue_stream = ? AND status = 'active' AND NOT is_draft"
+            + " AND (project_id = ? OR project_id IS NULL) ORDER BY (project_id IS NULL) LIMIT 1) a WHERE a.beneficiary_kind = 'entity'";
+
     private final JdbcTemplate jdbc;
     private final FinanceFourFlowConfigService fourFlows;
     private final JdbcSettlementInvoiceRepository invoices;
@@ -162,6 +166,7 @@ class SettlementGoLiveChecks implements GoLiveChecks {
         return missing.isEmpty() ? List.of() : List.of("这些业务还没有已生效的四流核对配置：" + missing);
     }
 
+    /** 收入没指定归哪家公司时，下面的税率核对也看不见它，要先列；在本类查，不走打开开关后会报错的归属解析。 */
     private List<String> taxAndInvoice(String projectId) {
         Map<String, Map<String, List<String>>> companies = new LinkedHashMap<>();
         new NamedParameterJdbcTemplate(jdbc).query(MISSING_RATES, Map.of("p", projectId, "today", today()), rs -> {
@@ -170,6 +175,11 @@ class SettlementGoLiveChecks implements GoLiveChecks {
                     .add(EntityTaxService.TAX_LABELS.get(rs.getString("tax")));
         });
         List<String> missing = new ArrayList<>();
+        List.of(Map.entry("venue_rent", "场地租金"), Map.entry("supply_goods", "中央餐饮供货货款")).forEach(stream -> {
+            if (none(OWNED_STREAM, stream.getKey(), projectId)) {
+                missing.add(stream.getValue() + "还没指定归哪家公司");
+            }
+        });
         companies.forEach((company, incomes) -> missing.add("「" + company + "」还没有这些税率：" + incomes.entrySet().stream()
                 .map(income -> income.getKey() + "（" + String.join("、", income.getValue()) + "）").collect(Collectors.joining("、"))));
         if (invoices.findRule(null, "partner_voucher", today()) == null) {
@@ -219,6 +229,32 @@ class SettlementGoLiveChecks implements GoLiveChecks {
         jdbc.queryForList("SELECT category FROM payroll_tax_versions WHERE status IN ('pending_review', 'approved') GROUP BY category"
                 + " HAVING NOT bool_or(status = 'approved' AND effective_from <= ?) ORDER BY category", String.class, today())
                 .forEach(category -> missing.add("税目「" + category + "」还没有已生效的税表"));
+        missing.addAll(scoreRules(projectId, month.plusMonths(1)));
+        return missing;
+    }
+
+    /**
+     * 在职员工所在的每家商户（按经营主体）、每家公司各要一份扣分分值表，键同 StaffPayrollRuleService；首份被驳回后第二份最早从下个月 1 日起，所以放到下个月。
+     * 商户、公司都没登记的员工上面已列薪资方案。
+     */
+    private List<String> scoreRules(String projectId, LocalDate latestStart) {
+        record Employer(String merchantId, String name, String owner) {
+        }
+        List<Employer> employers = jdbc.query("""
+                SELECT m.id AS merchant_id, COALESCE(m.merchant_name, e.entity_name) AS name, COALESCE(m.business_entity_id, e.id) AS owner
+                  FROM staff_profiles p JOIN access_users u ON u.id = p.user_id LEFT JOIN merchants m ON m.id = p.merchant_id
+                  LEFT JOIN business_entities e ON m.id IS NULL AND e.id = p.company_id
+                 WHERE p.project_id = ? AND (m.id IS NOT NULL OR e.id IS NOT NULL) AND\s""" + SiteGoLiveChecks.ON_JOB + " GROUP BY m.id, e.id ORDER BY m.id IS NULL, name, owner",
+                (rs, n) -> new Employer(rs.getString("merchant_id"), rs.getString("name"), rs.getString("owner")), projectId);
+        List<String> missing = new ArrayList<>();
+        String without = employers.stream().filter(one -> one.owner() != null)
+                .filter(one -> none("staff_performance_rule_versions WHERE project_id = ? AND merchant_id IS NOT DISTINCT FROM ? AND owner_company_id = ?"
+                        + " AND status = 'approved' AND effective_from <= ?", projectId, one.merchantId(), one.owner(), latestStart))
+                .map(one -> "「" + one.name() + "」").collect(Collectors.joining("、"));
+        if (!without.isEmpty()) {
+            missing.add("这些公司、商户还没有已批准的扣分分值表：" + without);
+        }
+        employers.stream().filter(one -> one.owner() == null).forEach(one -> missing.add("「" + one.name() + "」还没写明经营主体，扣分分值表建不了"));
         return missing;
     }
 
