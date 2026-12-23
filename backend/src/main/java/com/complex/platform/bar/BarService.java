@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.PageResponse;
@@ -36,6 +36,9 @@ public class BarService {
     // 直接构造的单测未注入即照旧按商户范围）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     BarProjectReadScope projectReads;
+    // 第十八批 ED 段第 640 条：班次列表带收银员姓名（字段注入免改构造点；未注入即不填）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.complex.platform.evidence.AuditDisplayNames displayNames;
 
     public BarService(
             BarRepository repository,
@@ -1274,13 +1277,26 @@ public class BarService {
                     if (!authorizationService.isPlatformAdmin(actor)
                             && authorizationService.currentMerchantIdQuietly().isEmpty()
                             && !authorizationService.currentActorHasPermission("bar.shift.manage")) {
-                        return repository.listShiftsInProjects(authorizationService
-                                .projectReach(actor, BarShiftService.FINANCE_REVIEW).organizationIds());
+                        return withStaffNames(repository.listShiftsInProjects(authorizationService
+                                .projectReach(actor, BarShiftService.FINANCE_REVIEW).organizationIds()));
                     }
                     // 第十八批 AY 段第 344 条 344-R1（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」；BSM:576）：最高权限持全部权限码、走这一行，看全部酒吧班次。
-                    return repository.listShifts(listScope());
+                    return withStaffNames(repository.listShifts(listScope()));
                 }
         );
+    }
+
+    private List<BarShiftRecord> withStaffNames(List<BarShiftRecord> shifts) {
+        if (displayNames == null) {
+            return shifts;
+        }
+        java.util.Set<String> userIds = new java.util.HashSet<>();
+        shifts.forEach(shift -> {
+            userIds.add(shift.cashierUserId());
+            shift.members().forEach(member -> userIds.add(member.userId()));
+        });
+        Map<String, String> names = displayNames.staffNames(userIds);
+        return shifts.stream().map(shift -> shift.withNames(names)).toList();
     }
 
     @com.complex.platform.gate.GuardedAction(capability = "bar.shift.manage")
@@ -1326,19 +1342,22 @@ public class BarService {
         );
     }
 
-    /** 第十八批 R 段第 142 条 142-R1：财务复核平账；范围闸在幂等之前（BarShiftService.requireFinanceScope）。 */
+    /** 第十八批 R 段第 142 条 142-R1：财务复核平账；范围闸、本人闸（第 639 条）依次在幂等之前；短款补款明细进成功留痕（第 640 条）。 */
     @com.complex.platform.gate.GuardedAction(capability = "finance.daily_close.manage")
     @Transactional
     public BarShiftRecord resolveShift(String shiftId, BarShiftResolveRequest request) {
         String id = operations.requireText(shiftId, "shift_id");
         shiftService.requireFinanceScope(id);
-        return operations.executeWrite(
+        shiftService.requireNotOwnShift(id, false);
+        Map<String, Object> detail = new java.util.LinkedHashMap<>();
+        return operations.executeWriteFilling(
                 "resolveBarShift:" + id,
                 request == null ? null : request.idempotencyKey(),
                 request,
                 BarShiftRecord.class,
                 BarWriteOperation.RESOLVE_SHIFT,
-                () -> shiftService.resolveShift(id, request)
+                detail,
+                () -> shiftService.resolveShift(id, request, detail)
         );
     }
 
@@ -1358,12 +1377,13 @@ public class BarService {
         );
     }
 
-    /** 第十八批 R 段第 142 条 142-R2：财务见证归档；范围闸同复核平账、在幂等之前（BarShiftService.requireFinanceScope）。 */
+    /** 第十八批 R 段第 142 条 142-R2：财务见证归档；范围闸同复核平账，本人闸（第 639 条）含接班人，都在幂等之前。 */
     @com.complex.platform.gate.GuardedAction(capability = "finance.daily_close.manage")
     @Transactional
     public BarShiftRecord witnessShift(String shiftId, BarShiftActionRequest request) {
         String id = operations.requireText(shiftId, "shift_id");
         shiftService.requireFinanceScope(id);
+        shiftService.requireNotOwnShift(id, true);
         return operations.executeWrite(
                 "witnessBarShift:" + id,
                 request == null ? null : request.idempotencyKey(),

@@ -1,4 +1,4 @@
-// 文件版本：V0.90
+// 文件版本：V0.91
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -235,6 +235,14 @@ export const FIELD_LABELS: Record<string, string> = {
   declared_amount_cent: "实际申报金额",
   declared_cash_cent: "申报现金金额",
   overage_cause: "长款原因（录像查明）",
+  // 第十八批 ED 段第 640 条：短款复核录入的补款与班次列表带的收银员姓名；第 641 条：待退现金定金。
+  shortage_repaid_cent: "实际补足金额",
+  shortage_repay_method: "补款方式",
+  shortage_repaid_by_group: "当班组共同补足",
+  shortage_evidence_attachment_ids: "补款凭证",
+  cashier_name: "收银员姓名",
+  refund_reason: "退回原因",
+  unavailable_reason: "不能办理的原因",
   resolved_by_user_id: "复核人",
   // 第十八批 R 段第 142 条 142-R3：交班单签字与见证归档（BSM:1081「当班收银员与接班人双方确认签字……财务跟班见证后归档」）。
   cashier_signed_at: "收银员签字时间",

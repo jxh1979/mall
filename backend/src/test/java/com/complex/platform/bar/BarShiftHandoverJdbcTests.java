@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -93,7 +93,8 @@ class BarShiftHandoverJdbcTests {
         cashierB = staffs.staff(cashierBId, "staff", project, bar, "bar.shift.manage", "bar.shift.close");
         stranger = staffs.staff("usr_bsh_x_" + s, "staff", project, bar, "bar.shift.manage", "bar.shift.close");
         otherCashier = staffs.staff(otherCashierId, "staff", project, otherBar, "bar.shift.manage", "bar.shift.close");
-        finance = staffs.staff(financeId, "staff", project, null, "finance.daily_close.manage", "finance.daily_close.lock");
+        finance = staffs.staff(financeId, "staff", project, null, "finance.daily_close.manage", "finance.daily_close.lock",
+                "evidence.attachment.create");
     }
 
     /** 填了接班人须是已有账号：填错账号 400（否则永远签不了、日结被卡死）。 */
@@ -215,8 +216,11 @@ class BarShiftHandoverJdbcTests {
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)));
     }
 
+    /** 财务录入收银员补足的 1 元短款（现金、真实凭证）后平账。 */
     private ResultActions resolve(String shiftId) throws Exception {
-        return action(finance, shiftId, "resolve", "bsh-resolve-" + s);
+        return mockMvc.perform(post("/api/v1/bar/shifts/" + shiftId + "/resolve").with(finance)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(BarShiftResolveJdbcTests.repayment(mockMvc, finance, shiftId, "bsh-resolve-" + s, 100))));
     }
 
     private ResultActions sign(RequestPostProcessor who, String shiftId, String tag) throws Exception {

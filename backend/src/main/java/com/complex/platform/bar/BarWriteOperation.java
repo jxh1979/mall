@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.evidence.AuditedOperation;
 
@@ -79,6 +79,9 @@ enum BarWriteOperation implements AuditedOperation {
     WITNESS_SHIFT("bar.shift_witnessed", "bar.shift_witness_failed", "finance.daily_close.manage", "bar_shift"),
     // 第十八批 R 段第 142 条 142-R4：加入同一钱箱（BSM:1081「多人共同使用同一钱箱时，由整个当班组共同补足」）。
     JOIN_SHIFT("bar.shift_joined", "bar.shift_join_failed", "bar.shift.manage", "bar_shift"),
+    // 第十八批 ED 段第 641 条：现金定金当班收银当场退，登记与第二人确认（看-21；BSM:1750）。
+    REGISTER_DEPOSIT_CASH_REFUND("bar.deposit_cash_refund_registered", "bar.deposit_cash_refund_register_failed", "bar.shift.manage", "bar_reservation"),
+    CONFIRM_DEPOSIT_CASH_REFUND("bar.deposit_cash_refund_confirmed", "bar.deposit_cash_refund_confirm_failed", "bar.shift.manage", "bar_reservation"),
     REDEEM_DRINK_ENTITLEMENT("bar.entitlement_redeemed", "bar.entitlement_redeem_failed", "bar.entitlement.redeem", "bar_gift_redemption"),
     ISSUE_INVITATION("bar.reservation_invitation_issued", "bar.reservation_invitation_issue_failed", "bar.reservation.invitation.manage", "bar_reservation"),
     REVOKE_INVITATION("bar.reservation_invitation_revoked", "bar.reservation_invitation_revoke_failed", "bar.reservation.invitation.manage", "bar_reservation"),

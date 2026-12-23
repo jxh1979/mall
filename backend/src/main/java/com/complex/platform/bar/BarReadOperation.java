@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.evidence.AuditedOperation;
 
@@ -23,6 +23,8 @@ enum BarReadOperation implements AuditedOperation {
     // 第十八批 BL 段第 380 条 380-R1：新建卡座的可选空间清单。
     LIST_TABLE_SPACE_OPTIONS("bar.table_space_option.viewed", "bar.table_space_option.view_failed", "bar.table.manage", "bar_table"),
     LIST_SHIFTS("bar.shift.viewed", "bar.shift.view_failed", "bar.shift.manage", "bar_shift"),
+    // 第十八批 ED 段第 641 条：待退现金定金。
+    LIST_DEPOSIT_CASH_REFUNDS("bar.deposit_cash_refund.viewed", "bar.deposit_cash_refund.view_failed", "bar.shift.manage", "bar_reservation"),
     LIST_GIFT_REDEMPTIONS("bar.entitlement_redemption.viewed", "bar.entitlement_redemption.view_failed", "bar.entitlement.read", "bar_gift_redemption"),
     // V345 退酒审批待审队列：凭 bar.order_item.void(退菜退酒域权限)可看，申请人看自己申请的状态、
     // 主管在审批前看清单;真正的审批动作另需 bar.order_item.void_decide(V125 已分离),读写权限不混。

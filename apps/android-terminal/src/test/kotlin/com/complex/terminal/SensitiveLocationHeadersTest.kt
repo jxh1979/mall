@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -51,6 +51,13 @@ class SensitiveLocationHeadersTest {
   @Test
   fun counterTopupCarriesCurrentLocation() {
     assertEquals(listOf("31.2304", "121.4737"), geo("/api/v1/loyalty/stored-value/counter-topup"))
+  }
+
+  /** 第十八批 ED 段第 641 条：现金定金当场退只在确认付现那一步核位置，登记不核；端上不做退现金入口，只与后端、网页端同一闭集。 */
+  @Test
+  fun onlyConfirmingDepositCashRefundCarriesCurrentLocation() {
+    assertEquals(listOf("31.2304", "121.4737"), geo("/api/v1/bar/reservations/br_1/deposit-cash-refund/confirm"))
+    assertEquals(listOf(null, null), geo("/api/v1/bar/reservations/br_1/deposit-cash-refund"))
   }
 
   @Test

@@ -1,7 +1,8 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -98,11 +99,17 @@ class BarShiftMembersJdbcTests {
         d = staffs.staff(dId, "staff", project, bar, "bar.shift.manage", "bar.shift.close");
         e = staffs.staff(eId, "staff", project, bar, "bar.shift.manage", "bar.shift.close");
         otherBarCashier = staffs.staff("usr_bsm_o_" + s, "staff", project, otherBar, "bar.shift.manage", "bar.shift.close");
-        finance = staffs.staff(financeId, "staff", project, null, "finance.daily_close.manage");
+        finance = staffs.staff(financeId, "staff", project, null, "finance.daily_close.manage", "evidence.attachment.create");
+        // 甲、乙有员工档案（列表带姓名），丙没有。
+        for (Map.Entry<String, String> profile : Map.of(aId, "收银员甲", bId, "收银员乙").entrySet()) {
+            jdbc.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,registration_status,status,created_at,updated_at)"
+                    + " VALUES(?,?,?,?,?,'approved','active',now(),now())", "prof_" + profile.getKey(), project, bar, profile.getKey(),
+                    profile.getValue());
+        }
     }
 
     /**
-     * 甲开班后乙加入本钱箱：班结按甲与乙加入后的收款合并应收（乙加入前在自己已交的班收的不计）；短款复核不带责任人即当班组共同补足；
+     * 甲开班后乙加入本钱箱：班结按甲与乙加入后的收款合并应收（乙加入前在自己已交的班收的不计）；短款复核明确选当班组共同补足；
      * 甲签、乙未签时不能见证归档，乙签后可以。
      */
     @Test
@@ -124,7 +131,9 @@ class BarShiftMembersJdbcTests {
                 .andExpect(jsonPath("$.data.system_cash_cent").value(15000))
                 .andExpect(jsonPath("$.data.cash_diff_cent").value(-100))
                 .andExpect(jsonPath("$.data.needs_review").value(true));
-        action(finance, shiftA, "resolve", Map.of("idempotency_key", "bsm-resolve-" + s)).andExpect(status().isOk())
+        Map<String, Object> repayment = BarShiftResolveJdbcTests.repayment(mockMvc, finance, shiftA, "bsm-resolve-" + s, 100);
+        repayment.put("shortage_repaid_by_group", true);
+        action(finance, shiftA, "resolve", repayment).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.needs_review").value(false))
                 .andExpect(jsonPath("$.data.responsible_user_id").value(nullValue()));
 
@@ -168,7 +177,7 @@ class BarShiftMembersJdbcTests {
                 .andExpect(jsonPath("$.detail_code").value("CROSS_MERCHANT_FORBIDDEN"));
     }
 
-    /** 有成员的短款班次：复核时带责任人（开班人或成员）即记该人，带非本班次当班收银员 400。 */
+    /** 有成员的短款班次：补款人须明确选一个（都不选、两样都给 400），选开班人或成员即记该人，选非本班次当班收银员 400。 */
     @Test
     void shortageResponsibleMustBeOnShift() throws Exception {
         String shiftA = open(a, aId, "a");
@@ -176,13 +185,34 @@ class BarShiftMembersJdbcTests {
         close(a, shiftA, "a", 19_900, null).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.cash_diff_cent").value(-100));
 
-        action(finance, shiftA, "resolve", Map.of("idempotency_key", "bsm-resolve-x-" + s, "responsible_user_id", eId))
+        Map<String, Object> repayment = BarShiftResolveJdbcTests.repayment(mockMvc, finance, shiftA, "bsm-resolve-none-" + s, 100);
+        action(finance, shiftA, "resolve", repayment).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("请选择补款人")));
+        repayment.putAll(Map.of("idempotency_key", "bsm-resolve-both-" + s, "responsible_user_id", bId, "shortage_repaid_by_group", true));
+        action(finance, shiftA, "resolve", repayment).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("请选择补款人")));
+        repayment.remove("shortage_repaid_by_group");
+        repayment.putAll(Map.of("idempotency_key", "bsm-resolve-x-" + s, "responsible_user_id", eId));
+        action(finance, shiftA, "resolve", repayment)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
-        action(finance, shiftA, "resolve", Map.of("idempotency_key", "bsm-resolve-b-" + s, "responsible_user_id", bId))
+        repayment.putAll(Map.of("idempotency_key", "bsm-resolve-b-" + s, "responsible_user_id", bId));
+        action(finance, shiftA, "resolve", repayment)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.needs_review").value(false))
                 .andExpect(jsonPath("$.data.responsible_user_id").value(bId));
+    }
+
+    /** 第十八批 ED 段第 640 条：班次列表带开班收银员与成员的员工档案姓名，没有档案的为空。 */
+    @Test
+    void listCarriesCashierAndMemberNames() throws Exception {
+        String shiftA = open(a, aId, "a");
+        join(b, shiftA, "b").andExpect(status().isOk());
+        join(c, shiftA, "c").andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/bar/shifts").with(a)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].cashier_name").value("收银员甲"))
+                .andExpect(jsonPath("$.data.items[0].members[0].name").value("收银员乙"))
+                .andExpect(jsonPath("$.data.items[0].members[1].name").value(nullValue()));
     }
 
     // ---------- helpers ----------

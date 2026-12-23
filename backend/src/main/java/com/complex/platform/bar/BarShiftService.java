@@ -11,10 +11,13 @@ import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.evidence.EvidenceAttachmentValidator;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 
 /**
@@ -34,6 +37,7 @@ public class BarShiftService {
 
     /** 第十八批 R 段第 142 条 142-R1：复核平账的入口权限码（PGM:664 差异认定由该酒吧对应的财务 BP 负责）。 */
     static final String FINANCE_REVIEW = "finance.daily_close.manage";
+    private static final Set<String> REPAY_METHODS = Set.of("cash", "pos", "aggregate_pay", "bank_transfer");
 
     private final BarRepository repository;
     private final AuthorizationService authorizationService;
@@ -44,6 +48,9 @@ public class BarShiftService {
     // 第十八批 T 段第 157 条 157-R2：挂起订单交班闸（字段注入免改构造点；单测未注入即不查）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     BarOrderSuspensionService suspensions;
+    // 第十八批 ED 段第 640 条：短款补款凭证核实（字段注入免改构造点）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    EvidenceAttachmentValidator evidenceValidator;
 
     public BarShiftService(
             BarRepository repository,
@@ -114,7 +121,7 @@ public class BarShiftService {
 
     BarShiftRecord closeShift(String shiftId, BarShiftCloseRequest request) {
         BarShiftCloseRequest actual = requireRequest(request);
-        BarShiftRecord shift = repository.findShiftById(shiftId)
+        BarShiftRecord shift = repository.findShiftByIdForUpdate(shiftId)
                 .orElseThrow(() -> ApiException.notFound("BAR_SHIFT_NOT_FOUND", "班次不存在或已被删除"));
         checkMerchantOwnership(shift.merchantId());
         if (!"open".equals(shift.status())) {
@@ -235,21 +242,48 @@ public class BarShiftService {
      * 否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404。
      */
     void requireFinanceScope(String shiftId) {
+        requireShiftReach(shiftId, FINANCE_REVIEW, "无权复核该酒吧的收银班次");
+    }
+
+    /** 第十八批 ED 段第 640 条：补款凭证（业务对象＝班次）的上传与回读按附件权限码判同一范围，不挂商户的综合体财务也能办。 */
+    public void requireEvidenceScope(String shiftId, String evidencePermission) {
+        authorizationService.requirePermission(evidencePermission);
+        requireShiftReach(requireText(shiftId, "business_id"), evidencePermission, "无权访问该酒吧收银班次的凭证");
+    }
+
+    private void requireShiftReach(String shiftId, String permission, String denied) {
         BarShiftRecord shift = findShift(shiftId);
         var actor = authorizationService.currentActor();
-        if (!authorizationService.canReachProject(actor, businessDays.projectOfMerchant(shift.barId()), FINANCE_REVIEW)
+        if (!authorizationService.canReachProject(actor, businessDays.projectOfMerchant(shift.barId()), permission)
                 || (actor.merchantId() != null && !actor.merchantId().equals(shift.barId()))) {
-            throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "无权复核该酒吧的收银班次");
+            throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", denied);
+        }
+    }
+
+    /**
+     * 第十八批 ED 段第 639 条（2026-12-01 判-5 操作员选「三处都拦，不能自己确认自己」，最高权限除外、平台管理员不例外）：本人闸，在范围闸之后、幂等之前。
+     * 当班收银员（含钱箱成员）不能复核自己班次的差额；见证（witness）时接班人也是签字一方，同样不能办。
+     */
+    void requireNotOwnShift(String shiftId, boolean witness) {
+        var actor = authorizationService.currentActor();
+        if (authorizationService.isMasterAuthority(actor)) {
+            return;
+        }
+        BarShiftRecord shift = findShift(shiftId);
+        if (shift.onShift(actor.id()) || (witness && actor.id().equals(shift.handoverToUserId()))) {
+            throw ApiException.conflict("SINGLE_HAND_CLOSE_FORBIDDEN", witness
+                    ? "交班双方不能见证自己的交班，须由其他财务或最高权限办理"
+                    : "本班次的当班收银员不能复核自己班次的差额，须由其他财务或最高权限办理");
         }
     }
 
     /**
      * 第十八批 R 段第 142 条 142-R1（BSM:1081「出现任何金额的差额一律进复核、定位责任」「短款补足即为处理完毕，不另计处罚扣款。
      * 长款同样必须登记，并由财务调取视频录像查明差额产生的原因；长款当期计入该商户营业外收入并单独留痕可查」；ENUM:115「有差异待复核、已平账」）：
-     * 财务复核平账。短款办理即确认已由责任人当场足额补足，不收金额、不写台账、不生成扣款；长款须填录像查明的原因，并记该酒吧营业外收入
-     * （内部核算台账，落账日为该酒吧当前营业日即当期）。复核人取当前登录人（BSM:940）。
+     * 财务复核平账。短款须录入补款（{@link #requireRepayment}），不写台账、不生成扣款；长款须填录像查明的原因，并记该酒吧营业外收入
+     * （内部核算台账，落账日为该酒吧当前营业日即当期）。复核人取当前登录人（BSM:940）。短款的补款明细写进成功留痕 detail。
      */
-    BarShiftRecord resolveShift(String shiftId, BarShiftResolveRequest request) {
+    BarShiftRecord resolveShift(String shiftId, BarShiftResolveRequest request, Map<String, Object> detail) {
         BarShiftResolveRequest actual = requireRequest(request);
         BarShiftRecord shift = findShift(shiftId);
         if (!"closed".equals(shift.status()) || !shift.needsReview()) {
@@ -257,19 +291,61 @@ public class BarShiftService {
         }
         long cashDiff = shift.cashDiffCent();
         String overageCause = cashDiff > 0 ? requireText(actual.overageCause(), "overage_cause") : null;
-        // 第十八批 R 段第 142 条 142-R4（BSM:1081「单人当班或能够明确定位到具体收银员时，由该收银员补足；多人共同使用同一钱箱时，由整个当班组共同补足。」）：
-        // 有成员的班次短款可带责任人（须是本班次当班收银员，否则 400），不带即当班组共同补足；无成员或长款不读。
-        String responsible = cashDiff < 0 && !shift.members().isEmpty() ? trimToNull(actual.responsibleUserId()) : null;
-        if (responsible != null && !shift.onShift(responsible)) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "responsible_user_id：责任人须是本班次的当班收银员");
-        }
-        if (repository.resolveShift(shift.id(), authorizationService.currentActor().id(), Instant.now(), overageCause, responsible) == 0) {
+        boolean shortage = cashDiff < 0;
+        String payer = shortage ? requireRepayment(shift, actual) : null;
+        if (repository.resolveShift(shift.id(), authorizationService.currentActor().id(), Instant.now(), overageCause, payer,
+                shortage ? actual.shortageRepaidCent() : null, shortage ? actual.shortageRepayMethod() : null,
+                shortage ? actual.evidenceAttachmentIds() : null) == 0) {
             throw notPendingReview();
+        }
+        if (shortage) {
+            detail.putAll(Map.of("shortage_repaid_cent", actual.shortageRepaidCent(), "shortage_repay_method", actual.shortageRepayMethod(),
+                    "evidence_attachment_ids", actual.evidenceAttachmentIds()));
+            detail.put(payer == null ? "shortage_repaid_by_group" : "responsible_user_id", payer == null ? true : payer);
         }
         if (cashDiff > 0) {
             receivableLedger.postShiftOverageIncome(shift.id(), shift.barId(), cashDiff);
         }
         return findShift(shift.id());
+    }
+
+    /**
+     * 第十八批 ED 段第 640 条（2026-12-01 看-17「要求录入补足实际金额，补款人、补款方式和凭证……金额不足不允许平账」；BSM:1082「单人当班或能够明确定位到
+     * 具体收银员时，由该收银员补足；多人共同使用同一钱箱时，由整个当班组共同补足。不补足不能结账交班」）：核短款补款，返回补款人（空＝当班组共同补足）。
+     */
+    private String requireRepayment(BarShiftRecord shift, BarShiftResolveRequest request) {
+        if (request.shortageRepaidCent() == null || request.shortageRepaidCent() <= 0) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "请填写实际补足金额");
+        }
+        if (request.shortageRepayMethod() == null || !REPAY_METHODS.contains(request.shortageRepayMethod())) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "请选择补款方式：现金、POS、扫码或银行转账");
+        }
+        if (request.evidenceAttachmentIds() == null || request.evidenceAttachmentIds().isEmpty()) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "请上传补款凭证");
+        }
+        String payer = shift.cashierUserId();
+        if (!shift.members().isEmpty()) {
+            payer = trimToNull(request.responsibleUserId());
+            if ((payer == null) != Boolean.TRUE.equals(request.shortageRepaidByGroup())) {
+                throw ApiException.badRequest("VALIDATION_FAILED", "请选择补款人：当班组共同补足或某位当班收银员");
+            }
+            if (payer != null && !shift.onShift(payer)) {
+                throw ApiException.badRequest("VALIDATION_FAILED", "补款人须是本班次的当班收银员");
+            }
+        }
+        evidenceValidator.requireBound(request.evidenceAttachmentIds(), "bar_shift", shift.id());
+        long gap = -shift.cashDiffCent() - request.shortageRepaidCent();
+        if (gap > 0) {
+            throw ApiException.conflict("BAR_SHIFT_SHORTAGE_NOT_COVERED", "补足金额不足，差 " + yuan(gap) + " 元，不能平账");
+        }
+        if (gap < 0) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "补足金额不能超过短款额 " + yuan(-shift.cashDiffCent()) + " 元");
+        }
+        return payer;
+    }
+
+    private static String yuan(long cent) {
+        return BigDecimal.valueOf(cent, 2).toPlainString();
     }
 
     /**

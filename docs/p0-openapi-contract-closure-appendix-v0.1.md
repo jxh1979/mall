@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.63
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.64
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1498 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1501 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 448 | 人工权限矩阵正文未覆盖 347 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 2996 | 人工事件矩阵正文未覆盖 2947 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1498 | 人工任务映射正文未逐项覆盖 1492 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 920 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3002 | 人工事件矩阵正文未覆盖 2953 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1501 | 人工任务映射正文未逐项覆盖 1495 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 922 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -149,7 +149,7 @@
 | `bar.saved_bottle.renewal_policy.manage` | staff-token | project | 2 | listSavedBottleRenewalPolicies, configureSavedBottleRenewalPolicy | OpenAPI 补充，以本附录为准 |
 | `bar.saved_bottle.renewal.review` | staff-token | project-bar-customer | 1 | reviewSavedBottleRenewal | OpenAPI 补充，以本附录为准 |
 | `bar.shift.close` | staff-token | project-bar-table | 1 | closeBarShift | OpenAPI 补充，以本附录为准 |
-| `bar.shift.manage` | staff-token | project-bar-table | 4 | listBarShifts, openBarShift, joinBarShift, signBarShift | OpenAPI 补充，以本附录为准 |
+| `bar.shift.manage` | staff-token | project-bar-table | 7 | listBarShifts, openBarShift, joinBarShift, signBarShift, listBarDepositCashRefunds, registerBarReservationDepositCashRefund, confirmBarReservationDepositCashRefund | OpenAPI 补充，以本附录为准 |
 | `bar.staff_booking.restore` | staff-token | project-bar | 2 | listBarStaffBookingSuspensions, restoreBarStaffBookingSuspension | OpenAPI 补充，以本附录为准 |
 | `bar.table_commission.calculate` | staff-token | project-bar | 1 | calculateBarTableCommission | 已在权限矩阵正文出现 |
 | `bar.table_session.attribution_reassign` | staff-token | project-bar-table | 1 | reassignBarTableSessionAttribution | OpenAPI 补充，以本附录为准 |
@@ -849,6 +849,12 @@
 | `bar.combo.saved_failed` | failure | `saveBarCombo` | `POST` | `/api/v1/bar/catalog/combos` | BAR-酒吧经营 | `bar.combo.manage` | 接口级事件，以本附录为准 |
 | `bar.combo.unarchive_failed` | failure | `unarchiveBarCombo` | `POST` | `/api/v1/bar/catalog/combos/{id}/unarchive` | BAR-酒吧经营 | `bar.combo.manage` | 接口级事件，以本附录为准 |
 | `bar.combo.unarchived` | success | `unarchiveBarCombo` | `POST` | `/api/v1/bar/catalog/combos/{id}/unarchive` | BAR-酒吧经营 | `bar.combo.manage` | 接口级事件，以本附录为准 |
+| `bar.deposit_cash_refund_confirm_failed` | failure | `confirmBarReservationDepositCashRefund` | `POST` | `/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund/confirm` | BAR-酒吧经营 | `bar.shift.manage` | 接口级事件，以本附录为准 |
+| `bar.deposit_cash_refund_confirmed` | success | `confirmBarReservationDepositCashRefund` | `POST` | `/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund/confirm` | BAR-酒吧经营 | `bar.shift.manage` | 接口级事件，以本附录为准 |
+| `bar.deposit_cash_refund_register_failed` | failure | `registerBarReservationDepositCashRefund` | `POST` | `/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund` | BAR-酒吧经营 | `bar.shift.manage` | 接口级事件，以本附录为准 |
+| `bar.deposit_cash_refund_registered` | success | `registerBarReservationDepositCashRefund` | `POST` | `/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund` | BAR-酒吧经营 | `bar.shift.manage` | 接口级事件，以本附录为准 |
+| `bar.deposit_cash_refund.view_failed` | failure | `listBarDepositCashRefunds` | `GET` | `/api/v1/bar/deposit-cash-refunds` | BAR-酒吧经营 | `bar.shift.manage` | 接口级事件，以本附录为准 |
+| `bar.deposit_cash_refund.viewed` | success | `listBarDepositCashRefunds` | `GET` | `/api/v1/bar/deposit-cash-refunds` | BAR-酒吧经营 | `bar.shift.manage` | 接口级事件，以本附录为准 |
 | `bar.deposit_rule.create_failed` | failure | `createBarDepositRule` | `POST` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.deposit_rule.manage` | 接口级事件，以本附录为准 |
 | `bar.deposit_rule.created` | success | `createBarDepositRule` | `POST` | `/api/v1/bar/deposit-rules` | BAR-酒吧经营 | `bar.deposit_rule.manage` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redeem_failed` | failure | `redeemBarDrinkEntitlement` | `POST` | `/api/v1/bar/entitlement-redemptions/drink` | BAR-酒吧经营 | `bar.entitlement.redeem` | 接口级事件，以本附录为准 |
@@ -3724,6 +3730,7 @@
 | BAR-酒吧经营 | `closeBarShift` | `POST` | `/api/v1/bar/shifts/{shift_id}/close` | 班结对账 | `bar.shift.close` | `bar.shift_closed` / `bar.shift_close_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `confirmBarOrderSuspensionBadDebt` | `POST` | `/api/v1/bar/orders/{order_id}/suspension/bad-debt` | 经理确认挂起订单无法收款（转坏账） | `bar.bill.hang_cancel` | `bar.order_suspension_bad_debt` / `bar.order_suspension_bad_debt_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `confirmBarPayrollRule` | `POST` | `/api/v1/bar/payroll-rules/{id}/confirm` | 双方分别本人确认约定 | `bar.payroll.manage` | `bar.payroll_rule.confirmed_merchant` / `bar.payroll_rule.confirm_failed` | web | operation 级补充 |
+| BAR-酒吧经营 | `confirmBarReservationDepositCashRefund` | `POST` | `/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund/confirm` | 确认现金定金已当场退 | `bar.shift.manage` | `bar.deposit_cash_refund_confirmed` / `bar.deposit_cash_refund_confirm_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `createBarBillPayIntent` | `POST` | `/api/v1/bar/bills/{bill_id}/pay-intents` | 酒吧账单支付意图 | `finance.payment_intent.create` | `payment.intent_created` / `payment.intent_failed` | tablet, web, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `createBarDepositRule` | `POST` | `/api/v1/bar/deposit-rules` | 创建订台定金规则（固定额/按低消比例） | `bar.deposit_rule.manage` | `bar.deposit_rule.created` / `bar.deposit_rule.create_failed` | web, kiosk, mobile_admin | operation 级补充 |
 | BAR-酒吧经营 | `createBarOrder` | `POST` | `/api/v1/bar/orders` | 点单 | `bar.order.create` | `bar.order_created` / `bar.order_create_failed` | tablet, web, kiosk, staff_work_phone | operation 级补充 |
@@ -3750,6 +3757,7 @@
 | BAR-酒吧经营 | `listBarBillOperations` | `GET` | `/api/v1/bar/bills/{bill_id}/operations` | 查询酒水账单拆并操作记录 | `bar.bill.split_merge` | `bar.bill_operation.list` / `bar.bill_operation.list_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarBusinessDayConfigs` | `GET` | `/api/v1/bar-business-day-configs` | 查看授权酒吧的营业日配置目录与版本 | `bar.business_day.view` | `bar.business_day.viewed` / `bar.business_day.view_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
 | BAR-酒吧经营 | `listBarCombos` | `GET` | `/api/v1/bar/catalog/combos` | 查询酒吧套餐 | `bar.combo.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk | operation 级补充 |
+| BAR-酒吧经营 | `listBarDepositCashRefunds` | `GET` | `/api/v1/bar/deposit-cash-refunds` | 待退现金定金列表 | `bar.shift.manage` | `bar.deposit_cash_refund.viewed` / `bar.deposit_cash_refund.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarEntitlementRedemptions` | `GET` | `/api/v1/bar/entitlement-redemptions` | 查询酒吧酒水权益兑换台账 | `bar.entitlement.read` | `bar.entitlement_redemption.viewed` / `bar.entitlement_redemption.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarOrderItemVoids` | `GET` | `/api/v1/bar/order-item-voids` | 退酒审批待审队列 | `bar.order_item.void` | `bar.order_item_void.viewed` / `bar.order_item_void.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarOrders` | `GET` | `/api/v1/bar/orders` | 查询酒吧订单 | `bar.order.view` | `bar.order.viewed` / `bar.order.view_failed` | web | operation 级补充 |
@@ -3783,6 +3791,7 @@
 | BAR-酒吧经营 | `readBarBusinessDayConfigOriginal` | `GET` | `/api/v1/bar-business-day-configs/{id}` | 逐笔查看酒吧营业日配置审批原件 | `governance.supervisor_review.view` | `bar.business_day.original_viewed` / `bar.business_day.original_view_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
 | BAR-酒吧经营 | `reassignBarTableSessionAttribution` | `POST` | `/api/v1/bar/table-sessions/{session_id}/attribution-reassign` | 改派开台客人来源与销售人员（店长办理） | `bar.table_session.attribution_reassign` | `bar.table_session.attribution_reassigned` / `bar.table_session.attribution_reassign_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `redeemBarDrinkEntitlement` | `POST` | `/api/v1/bar/entitlement-redemptions/drink` | 酒水权益兑换承接 | `bar.entitlement.redeem` | `bar.entitlement_redeemed` / `bar.entitlement_redeem_failed` | staff_work_phone, web | operation 级补充 |
+| BAR-酒吧经营 | `registerBarReservationDepositCashRefund` | `POST` | `/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund` | 登记现金定金当场退 | `bar.shift.manage` | `bar.deposit_cash_refund_registered` / `bar.deposit_cash_refund_register_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `reopenBarBill` | `POST` | `/api/v1/bar/bills/{bill_id}/reopen` | 账单反结 | `bar.bill.reopen` | `bar.bill_reopened` / `bar.bill_reopen_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `requestBarBillStoredValueSmsCode` | `POST` | `/api/v1/bar/bills/{bill_id}/stored-value/sms` | 酒吧账单储值付款短信验证码 | `finance.payment.register` | `customer.otp_requested` / `customer.otp_request_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `requestBarOrderSuspensionCancel` | `POST` | `/api/v1/bar/orders/{order_id}/suspension/cancel` | 收银员发起取消挂起订单 | `bar.bill.hang` | `bar.order_suspension_cancel_requested` / `bar.order_suspension_cancel_request_failed` | web | operation 级补充 |

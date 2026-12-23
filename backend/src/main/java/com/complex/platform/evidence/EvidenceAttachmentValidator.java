@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.api.ApiException;
 import java.util.List;
@@ -51,6 +51,18 @@ public class EvidenceAttachmentValidator {
                 throw ApiException.badRequest("REFUND_EVIDENCE_BINDING_MISMATCH", "凭证必须绑定当前退款");
             }
             requireUploaded(attachment, "REFUND_EVIDENCE");
+        }
+    }
+
+    /** 第十八批 ED 段第 640 条：凭证须已真实上传并绑定所办的业务对象。 */
+    public void requireBound(List<String> attachmentIds, String businessType, String businessId) {
+        for (String id : attachmentIds) {
+            EvidenceAttachmentRecord attachment = repository.findAttachmentById(id)
+                    .orElseThrow(() -> ApiException.badRequest("EVIDENCE_ATTACHMENT_NOT_FOUND", "证据附件不存在：" + id));
+            if (!businessType.equals(attachment.businessType()) || !businessId.equals(attachment.businessId())) {
+                throw ApiException.badRequest("EVIDENCE_BINDING_MISMATCH", "凭证必须绑定当前班次");
+            }
+            requireUploaded(attachment);
         }
     }
 

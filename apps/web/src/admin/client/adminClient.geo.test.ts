@@ -1,10 +1,10 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AdminApi } from "./adminClient";
 
 // 第十八批 N 段第 123 条 123-R3（BSM:1876「Web 端同样适用：核销、收款、退款、放行等敏感操作在授权位置范围之外一律拒绝并留痕。」）：
-// 现场动作闭集（与后端定位闸同一份 12 条）带上当下位置，不论终端；预览、读取与其他写请求一律不带。
+// 现场动作闭集（与后端定位闸同一份 13 条）带上当下位置，不论终端；预览、读取与其他写请求一律不带。
 
 function stubFetch() {
   const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
@@ -46,6 +46,19 @@ describe("AdminApi 敏感操作带位置（第 123 条 123-R3）", () => {
     await new AdminApi().post("/api/v1/loyalty/stored-value/counter-topup", { phone: "13900001234", amountCent: 10000, paymentMethod: "cash" });
 
     expect(geoHeaders(fetchMock, 0)).toEqual(["31.1", "121.5"]);
+  });
+
+  // 第十八批 ED 段第 641 条：现金定金当场退只在确认付现那一步核位置，登记与列表不核。
+  it("确认已退现金定金带上位置，登记与待退列表不带", async () => {
+    const fetchMock = stubFetch();
+    const api = new AdminApi();
+
+    await api.post("/api/v1/bar/reservations/r-1/deposit-cash-refund/confirm", { idempotencyKey: "k-1" });
+    await api.post("/api/v1/bar/reservations/r-1/deposit-cash-refund", { idempotencyKey: "k-2" });
+    await api.get("/api/v1/bar/deposit-cash-refunds");
+
+    expect(geoHeaders(fetchMock, 0)).toEqual(["31.1", "121.5"]);
+    for (const index of [1, 2]) expect(geoHeaders(fetchMock, index)).toEqual([null, null]);
   });
 
   it("核销预览、读取与闭集外的写请求都不带位置", async () => {

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.63",
+    "version": "V1.64",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -25015,7 +25015,7 @@
         ],
         "operationId": "cancelBarReservation",
         "summary": "人工取消订台/登记爽约（店长；按时限退定金或没收）",
-        "description": "第十八批 AK 段第 230 条 230-R1（BSM:1058「已预留只能经取消订台、超时释放、到店开台三条路径退出；店长及以上可人工取消预留，必须填原因并留痕。」）：人工取消订台须持 bar.reservation.cancel（V626 新增，由运营分配给店长及以上角色），只持 bar.reservation.manage 的 403；reason 必填，缺失或空白 400 VALIDATION_FAILED、整笔不取消，成功留痕 bar.reservation.cancelled 带取消原因（reason）与是否按爽约（no_show）；订台不存在 404 BAR_RESERVATION_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE 且不占请求编号；已取消的 409 BAR_RESERVATION_ALREADY_CANCELLED，定金已结算的 409 BAR_DEPOSIT_ALREADY_SETTLED。超时释放由作业办理，不经本接口、不要求原因。取消即退出占台。订台取消（含超时释放作业）时已签发的邀请函一并吊销（invitation_status=revoked）：未接受的不能再接受、已接受的取不到动态入场码、门口核验 409 BAR_INVITATION_NOT_ACTIVE（ENUM 第 105 行邀请函名额随卡座而在）。超时释放时未付定金记 deposit_status=timeout_released（已超时释放，ENUM 第 103 行），已付定金按爽约没收。第十四批 OBS-13-03（BSM 第 1062 行「退款处理中的记录继续关联原付款，只有实际退款成功才记为已退」；BSM 第 1596 行）：已付定金在免费时限内取消只按原付款渠道登记原路待退（finance_refunds.source_type=bar_deposit_rejection），定金保持 deposit_status=paid（退款处理中），财务核实退款成功后才置 settled/refunded 并发定金原路退回短信；取消后发订台取消确认短信，没收时发定金没收短信。",
+        "description": "第十八批 AK 段第 230 条 230-R1（BSM:1058「已预留只能经取消订台、超时释放、到店开台三条路径退出；店长及以上可人工取消预留，必须填原因并留痕。」）：人工取消订台须持 bar.reservation.cancel（V626 新增，由运营分配给店长及以上角色），只持 bar.reservation.manage 的 403；reason 必填，缺失或空白 400 VALIDATION_FAILED、整笔不取消，成功留痕 bar.reservation.cancelled 带取消原因（reason）与是否按爽约（no_show）；订台不存在 404 BAR_RESERVATION_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE 且不占请求编号；已取消的 409 BAR_RESERVATION_ALREADY_CANCELLED，定金已结算的 409 BAR_DEPOSIT_ALREADY_SETTLED。超时释放由作业办理，不经本接口、不要求原因。取消即退出占台。订台取消（含超时释放作业）时已签发的邀请函一并吊销（invitation_status=revoked）：未接受的不能再接受、已接受的取不到动态入场码、门口核验 409 BAR_INVITATION_NOT_ACTIVE（ENUM 第 105 行邀请函名额随卡座而在）。超时释放时未付定金记 deposit_status=timeout_released（已超时释放，ENUM 第 103 行），已付定金按爽约没收。第十四批 OBS-13-03（BSM 第 1062 行「退款处理中的记录继续关联原付款，只有实际退款成功才记为已退」；BSM 第 1596 行）：已付定金在免费时限内取消只按原付款渠道登记原路待退（finance_refunds.source_type=bar_deposit_rejection），定金保持 deposit_status=paid（退款处理中），财务核实退款成功后才置 settled/refunded 并发定金原路退回短信；取消后发订台取消确认短信，没收时发定金没收短信。第十八批 ED 段第 641 条：待退的是现金定金时，也可由当班收银登记、另一人确认后当场退（registerBarReservationDepositCashRefund、confirmBarReservationDepositCashRefund），确认后同样置 settled/refunded 并发原路退回短信。",
         "x-permission": "bar.reservation.cancel",
         "x-data-scope": "project-bar",
         "x-terminal-allowed": [
@@ -30972,7 +30972,7 @@
         ],
         "operationId": "listBarShifts",
         "summary": "查询收银班次",
-        "description": "第十八批 R 段第 142 条 142-R3（BSM:1848「财务看退款、差异、日结和结算依据。」；PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定……由该酒吧对应的财务 BP 负责」）：持 bar.shift.manage 或 finance.daily_close.manage 任一可列，两码都不持 403。持 bar.shift.manage 的读法不变；只持 finance.daily_close.manage 的账号（后台「财务 → 对账差异」页收银交班复核区块）商户账号只看本商户，其余按该码可触及的项目列班次所在酒吧归属这些项目的班次。第十八批 AY 段第 344 条 344-R1（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：最高权限（持全部权限码）看全部酒吧班次（不按商户范围）。",
+        "description": "第十八批 R 段第 142 条 142-R3（BSM:1848「财务看退款、差异、日结和结算依据。」；PGM:664「单店层面的财务工作——日结确认与锁定、商户费用账单出账、差异认定……由该酒吧对应的财务 BP 负责」）：持 bar.shift.manage 或 finance.daily_close.manage 任一可列，两码都不持 403。持 bar.shift.manage 的读法不变；只持 finance.daily_close.manage 的账号（后台「财务 → 对账差异」页收银交班复核区块）商户账号只看本商户，其余按该码可触及的项目列班次所在酒吧归属这些项目的班次。第十八批 AY 段第 344 条 344-R1（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：最高权限（持全部权限码）看全部酒吧班次（不按商户范围）。第十八批 ED 段第 640 条：每行另带短款补款 shortage_repaid_cent（分）、shortage_repay_method（cash、pos、aggregate_pay、bank_transfer）、shortage_evidence_attachment_ids（没有补款时为空数组），以及收银员姓名 cashier_name 与 members[].name（员工档案姓名，取不到为空；写接口的响应里恒为空）。",
         "x-permission": "bar.shift.manage",
         "x-permissions-any-of": [
           "bar.shift.manage",
@@ -31040,7 +31040,7 @@
           "bar"
         ],
         "operationId": "closeBarShift",
-        "description": "第十八批 O 段第 126 条 126-R2（BSM:1081「收银员开班记备用金，班结按本班次汇总各支付方式应收（现金/扫码/POS/退款/小费），录入实点现金算长短款差异。」）：现金、POS 应收另含本班次时段内该收银员登记的订台定金（pay-deposit 的登记员工），按定金渠道计入现金或 POS。第十八批 R 段第 142 条 142-R2：填了接班人 handover_to_user_id 须是已有账号，否则 400 VALIDATION_FAILED。 第十八批 R 段第 142 条 142-R4：应收另含加入本钱箱的成员在加入时点之后的收款；接班人不能是本钱箱成员（409 BAR_SHIFT_HANDOVER_TO_SELF）。第十八批 T 段第 157 条 157-R2（BSM:1106「未结清订单阻止交班和日结」）：本班次（挂起人挂起时所在的开班班次，含加入本钱箱的成员挂起的）有挂起未结清（已挂起待付款、取消审批中）的订单即 409 BAR_SHIFT_SUSPENDED_ORDER_UNSETTLED，提示列出账单号；未挂起的包厢未付账单不挡交班。",
+        "description": "第十八批 O 段第 126 条 126-R2（BSM:1081「收银员开班记备用金，班结按本班次汇总各支付方式应收（现金/扫码/POS/退款/小费），录入实点现金算长短款差异。」）：现金、POS 应收另含本班次时段内该收银员登记的订台定金（pay-deposit 的登记员工），按定金渠道计入现金或 POS。第十八批 R 段第 142 条 142-R2：填了接班人 handover_to_user_id 须是已有账号，否则 400 VALIDATION_FAILED。 第十八批 R 段第 142 条 142-R4：应收另含加入本钱箱的成员在加入时点之后的收款；接班人不能是本钱箱成员（409 BAR_SHIFT_HANDOVER_TO_SELF）。第十八批 T 段第 157 条 157-R2（BSM:1106「未结清订单阻止交班和日结」）：本班次（挂起人挂起时所在的开班班次，含加入本钱箱的成员挂起的）有挂起未结清（已挂起待付款、取消审批中）的订单即 409 BAR_SHIFT_SUSPENDED_ORDER_UNSETTLED，提示列出账单号；未挂起的包厢未付账单不挡交班。第十八批 ED 段第 641 条（看-21「允许当班收银当场退现金，并进班结」）：本班登记、已经另一人确认当场退出的现金定金（见 confirmBarReservationDepositCashRefund）从 system_cash_cent 扣减（可为负）、计入 system_refund_cent，差额算法不变；登记后没确认的不计。",
         "summary": "班结对账",
         "x-permission": "bar.shift.close",
         "x-data-scope": "project-bar-table",
@@ -31130,7 +31130,7 @@
           "bar"
         ],
         "operationId": "resolveBarShift",
-        "description": "第十八批 R 段第 142 条 142-R1（BSM:1081「出现任何金额的差额一律进复核、定位责任」「短款补足即为处理完毕，不另计处罚扣款。长款同样必须登记，并由财务调取视频录像查明差额产生的原因；长款当期计入该商户营业外收入并单独留痕可查」；ENUM:115「有差异待复核、已平账」；PGM:664「差异认定……由该酒吧对应的财务 BP 负责」）：财务复核平账有差额的已班结班次，办理后 needs_review=false 即已平账，记复核人 resolved_by_user_id（当前登录人）与复核时点 resolved_at。短款办理即确认已由责任人当场足额补足，不收金额、不写台账、不生成扣款；长款 overage_cause（录像查明的原因）必填（缺 400 VALIDATION_FAILED），并记该酒吧营业外收入一行内部核算台账（source_type=bar_shift_overage，来源＝班次，往来方与归属商户＝该酒吧，归该酒吧所属项目，落账日为该酒吧当前营业日；该营业日已锁定日结 409 DAY_CLOSE_LOCKED）。闸在幂等之前：按班次的酒吧取所属综合体，入口权限码不可触及该综合体或商户账号不是本酒吧 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND；未班结、无差额或已平账 409 BAR_SHIFT_NOT_PENDING_REVIEW。 第十八批 R 段第 142 条 142-R4：有成员（同一钱箱多人当班）的班次短款可带 responsible_user_id（须是本班次开班人或成员，否则 400 VALIDATION_FAILED）即记该人为责任人，不带即当班组共同补足；无成员或长款不读。",
+        "description": "第十八批 R 段第 142 条 142-R1（BSM:1081「出现任何金额的差额一律进复核、定位责任」「短款补足即为处理完毕，不另计处罚扣款。长款同样必须登记，并由财务调取视频录像查明差额产生的原因；长款当期计入该商户营业外收入并单独留痕可查」；ENUM:115「有差异待复核、已平账」；PGM:664「差异认定……由该酒吧对应的财务 BP 负责」）：财务复核平账有差额的已班结班次，办理后 needs_review=false 即已平账，记复核人 resolved_by_user_id（当前登录人）与复核时点 resolved_at。短款须录入补款（见第 640 条），不写台账、不生成扣款；长款 overage_cause（录像查明的原因）必填（缺 400 VALIDATION_FAILED），并记该酒吧营业外收入一行内部核算台账（source_type=bar_shift_overage，来源＝班次，往来方与归属商户＝该酒吧，归该酒吧所属项目，落账日为该酒吧当前营业日；该营业日已锁定日结 409 DAY_CLOSE_LOCKED）。闸在幂等之前：按班次的酒吧取所属综合体，入口权限码不可触及该综合体或商户账号不是本酒吧 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND；未班结、无差额或已平账 409 BAR_SHIFT_NOT_PENDING_REVIEW。 第十八批 ED 段第 640 条（看-17「要求录入补足实际金额，补款人、补款方式和凭证……金额不足不允许平账」；BSM:1082「单人当班或能够明确定位到具体收银员时，由该收银员补足；多人共同使用同一钱箱时，由整个当班组共同补足。不补足不能结账交班」）：短款必填 shortage_repaid_cent、shortage_repay_method 与 evidence_attachment_ids（至少一个，先以 business_type=bar_shift、business_id=本班次号上传），缺或不合法 400 VALIDATION_FAILED；没有成员的班次补款人记开班收银员，有成员（同一钱箱多人当班）的须在 responsible_user_id（本班次开班人或成员）与 shortage_repaid_by_group=true（当班组共同补足）之间选且只选一个，否则 400 VALIDATION_FAILED；附件不存在 400 EVIDENCE_ATTACHMENT_NOT_FOUND，没绑定本班次 400 EVIDENCE_BINDING_MISMATCH，尚未完成上传 400 EVIDENCE_NOT_UPLOADED；补足金额小于短款额 409 BAR_SHIFT_SHORTAGE_NOT_COVERED，大于短款额 400 VALIDATION_FAILED。长款不读这些字段。 第十八批 ED 段第 639 条（判-5「三处都拦，不能自己确认自己」）：登录人是本班次开班人或钱箱成员 409 SINGLE_HAND_CLOSE_FORBIDDEN，最高权限除外、平台管理员不例外，在范围闸之后、幂等之前判，不占幂等键；接班人复核上一班的差额不拦。",
         "summary": "交班复核平账",
         "x-permission": "finance.daily_close.manage",
         "x-data-scope": "project-bar-table",
@@ -31226,7 +31226,7 @@
           "bar"
         ],
         "operationId": "witnessBarShift",
-        "description": "第十八批 R 段第 142 条 142-R2（BSM:1081「当班收银员与接班人双方确认签字（电子确认同效；营业日最后一班没有接班人的，由财务跟班代替接班人确认签字），财务跟班见证后归档」；ENUM:190「由当班收银员完成现金清点与盘收银，接班人与其对接完成交接，并由财务跟班跟进交接完成」）：财务见证归档，记见证人 witnessed_by_user_id（当前登录人）与见证时点 witnessed_at；没有接班人（营业日最后一班）的，同一动作由见证财务代接班人签字（successor_signed_at＝witnessed_at）。闸在幂等之前（同复核平账）：按班次的酒吧取所属综合体，入口权限码不可触及该综合体或商户账号不是本酒吧 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND。未班结或有差额未平账 409 BAR_SHIFT_NOT_BALANCED；当班收银员未签、或有接班人而接班人未签 409 BAR_SHIFT_NOT_SIGNED；已见证 409 BAR_SHIFT_ALREADY_WITNESSED。营业日有未见证归档的班次时该营业日日结不得确认、锁定（409 DAY_CLOSE_SHIFT_PENDING）。 第十八批 R 段第 142 条 142-R4：加入本钱箱的成员也须都已签字，否则 409 BAR_SHIFT_NOT_SIGNED。",
+        "description": "第十八批 R 段第 142 条 142-R2（BSM:1081「当班收银员与接班人双方确认签字（电子确认同效；营业日最后一班没有接班人的，由财务跟班代替接班人确认签字），财务跟班见证后归档」；ENUM:190「由当班收银员完成现金清点与盘收银，接班人与其对接完成交接，并由财务跟班跟进交接完成」）：财务见证归档，记见证人 witnessed_by_user_id（当前登录人）与见证时点 witnessed_at；没有接班人（营业日最后一班）的，同一动作由见证财务代接班人签字（successor_signed_at＝witnessed_at）。闸在幂等之前（同复核平账）：按班次的酒吧取所属综合体，入口权限码不可触及该综合体或商户账号不是本酒吧 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND。未班结或有差额未平账 409 BAR_SHIFT_NOT_BALANCED；当班收银员未签、或有接班人而接班人未签 409 BAR_SHIFT_NOT_SIGNED；已见证 409 BAR_SHIFT_ALREADY_WITNESSED。营业日有未见证归档的班次时该营业日日结不得确认、锁定（409 DAY_CLOSE_SHIFT_PENDING）。 第十八批 R 段第 142 条 142-R4：加入本钱箱的成员也须都已签字，否则 409 BAR_SHIFT_NOT_SIGNED。 第十八批 ED 段第 639 条（判-5「三处都拦，不能自己确认自己」）：登录人是本班次开班人、钱箱成员或接班人 409 SINGLE_HAND_CLOSE_FORBIDDEN（没有接班人的最后一班同样拦开班人与成员），最高权限除外、平台管理员不例外，在范围闸之后、幂等之前判，不占幂等键。",
         "summary": "交班见证归档",
         "x-permission": "finance.daily_close.manage",
         "x-data-scope": "project-bar-table",
@@ -31241,6 +31241,170 @@
           {
             "$ref": "#/components/parameters/ShiftId",
             "description": "班次 ID；必须按 OpenAPI 类型、枚举和必填规则校验。"
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/BarShiftActionRequest"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/bar/deposit-cash-refunds": {
+      "get": {
+        "tags": [
+          "bar"
+        ],
+        "operationId": "listBarDepositCashRefunds",
+        "summary": "待退现金定金列表",
+        "description": "第十八批 ED 段第 641 条（看-21「允许当班收银当场退现金，并进班结」；BSM:1063「只有实际退款成功才记为已退」）：列出现金付的、待退的订台定金——达到最低消费退回、抢台失败、免费时限内取消；POS 与线上定金不列，仍由财务原路退。除最高权限看全部外，只列本人所属或当日派驻的酒吧。每行：reservation_id 订台号、bar_id 酒吧、table_name 台位、reserved_at 到店时间、amount_cent 待退金额（分）、refund_reason 退回原因、shift_id 登记班次、registered_by 登记人、registered_by_name 登记人姓名（员工档案，取不到为空）、registered_at 登记时间、confirmed_by 与 confirmed_at（本列表恒为空）、unavailable_reason 收银台不能办的原因（财务已在办理付款确认，或达标应付所属营业日已日结锁定；能办为空）。登记的班次已交班的，登记不再算数，shift_id 与 registered_by、registered_by_name、registered_at 返回空。",
+        "x-permission": "bar.shift.manage",
+        "x-data-scope": "project-bar-table",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "bar.deposit_cash_refund.viewed",
+        "x-audit-event-failure": "bar.deposit_cash_refund.view_failed",
+        "x-auth-context": "staff-token",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Page"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund": {
+      "post": {
+        "tags": [
+          "bar"
+        ],
+        "operationId": "registerBarReservationDepositCashRefund",
+        "summary": "登记现金定金当场退",
+        "description": "第十八批 ED 段第 641 条（看-21「允许当班收银当场退现金，并进班结」；BSM:1750「现金现场退（双人或上级复核）」）：当班收银登记一笔待退现金定金，登记人在本酒吧须有开班中的班次（开班人或钱箱成员），否则 409 BAR_SHIFT_NOT_OPEN。登记不付钱、不改定金状态，金额取待退全额，记下登记班次与登记人，由另一人确认（confirmBarReservationDepositCashRefund）。登记的班次还开着时任何人不能改写登记，409 BAR_DEPOSIT_CASH_REFUND_PENDING；登记的班次已交班的，由下一班重新登记。订台不存在 404 BAR_RESERVATION_NOT_FOUND；除最高权限外只限本人所属或当日派驻的酒吧，否则 403 CROSS_MERCHANT_FORBIDDEN；都在幂等之前判。没有可在收银台退的现金定金（不是现金付的、已退或不在待退）409 BAR_DEPOSIT_CASH_REFUND_UNAVAILABLE；财务已发起付款确认 409 PAYMENT_CONFIRMATION_EXISTS；达标应付所属营业日已日结锁定 409 DAY_CLOSE_LOCKED，由财务走补录。data 与 listBarDepositCashRefunds 的行同结构。不查操作位置。",
+        "x-permission": "bar.shift.manage",
+        "x-data-scope": "project-bar-table",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "bar.deposit_cash_refund_registered",
+        "x-audit-event-failure": "bar.deposit_cash_refund_register_failed",
+        "x-auth-context": "staff-token",
+        "x-failure-codes": [
+          "BAR_RESERVATION_NOT_FOUND",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "BAR_SHIFT_NOT_OPEN",
+          "BAR_DEPOSIT_CASH_REFUND_PENDING",
+          "BAR_DEPOSIT_CASH_REFUND_UNAVAILABLE",
+          "PAYMENT_CONFIRMATION_EXISTS",
+          "DAY_CLOSE_LOCKED"
+        ],
+        "parameters": [
+          {
+            "name": "reservation_id",
+            "in": "path",
+            "required": true,
+            "description": "订台编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "$ref": "#/components/requestBodies/BarShiftActionRequest"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund/confirm": {
+      "post": {
+        "tags": [
+          "bar"
+        ],
+        "operationId": "confirmBarReservationDepositCashRefund",
+        "summary": "确认现金定金已当场退",
+        "description": "第十八批 ED 段第 641 条（看-21「允许当班收银当场退现金，并进班结」；BSM:1750「现金现场退（双人或上级复核）」；BSM:1063「只有实际退款成功才记为已退」）：登记人以外的人确认已把现金退给客人，确认人不必开班；登记人本人 409 SINGLE_HAND_CLOSE_FORBIDDEN，最高权限除外。付款、定金改已退、金额计入登记的那一班在同一事务：达标退回的应付以现金结清，抢台失败与取消的退款单置成功并记登记人与确认人；不看个人退款额度、不等付款确认、不要退款凭证，财务原路办理的额度与付款确认照旧。尚未登记或已退 409 BAR_DEPOSIT_CASH_REFUND_UNAVAILABLE；登记的班次已交班 409 BAR_SHIFT_NOT_OPEN；财务已发起付款确认 409 PAYMENT_CONFIRMATION_EXISTS；达标应付所属营业日已日结锁定 409 DAY_CLOSE_LOCKED。订台不存在 404 BAR_RESERVATION_NOT_FOUND；除最高权限外只限本人所属或当日派驻的酒吧，否则 403 CROSS_MERCHANT_FORBIDDEN；都在幂等之前判。本操作属敏感操作定位闸的现场动作闭集（BSM:1631）：订台所属项目已配授权范围时须带 X-Geo-Latitude、X-Geo-Longitude，没带或解析不了 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，超出授权半径 403 SENSITIVE_OPERATION_OUT_OF_RANGE，判定在幂等之前。data 与 listBarDepositCashRefunds 的行同结构，confirmed_by、confirmed_at 有值。",
+        "x-permission": "bar.shift.manage",
+        "x-data-scope": "project-bar-table",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "bar.deposit_cash_refund_confirmed",
+        "x-audit-event-failure": "bar.deposit_cash_refund_confirm_failed",
+        "x-auth-context": "staff-token",
+        "x-failure-codes": [
+          "BAR_RESERVATION_NOT_FOUND",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "BAR_SHIFT_NOT_OPEN",
+          "SINGLE_HAND_CLOSE_FORBIDDEN",
+          "BAR_DEPOSIT_CASH_REFUND_UNAVAILABLE",
+          "PAYMENT_CONFIRMATION_EXISTS",
+          "DAY_CLOSE_LOCKED",
+          "SENSITIVE_OPERATION_LOCATION_REQUIRED",
+          "SENSITIVE_OPERATION_OUT_OF_RANGE"
+        ],
+        "parameters": [
+          {
+            "name": "reservation_id",
+            "in": "path",
+            "required": true,
+            "description": "订台编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "$ref": "#/components/parameters/GeoLatitude"
+          },
+          {
+            "$ref": "#/components/parameters/GeoLongitude"
           }
         ],
         "requestBody": {
@@ -74440,7 +74604,7 @@
         ],
         "operationId": "uploadEvidenceAttachment",
         "summary": "上传证据照片/视频",
-        "description": "证据文件本地存储（同商品图片先例，不上云）；content_type 由服务端按扩展名判定，不信客户端自报。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.manage 与 evidence.attachment.create，并处于两者授权项目交集；绑定同时核验原附件及目标经销商，拒绝上传时不写文件。 dealer_overpayment用途凭证须绑定真实超收记录，同时满足经销到账核验与证据上传权限以及原收款订单真实项目范围。finance_refund仅在来源为dealer_order_refund时允许对应平台项目范围办理；其他来源见下文第十八批 AV 段 316-R1。文件须实际上传且来源绑定一致，登记元数据不能替代真实凭证。 本轮dealer_delivery、inventory_quarantine、facility_site_entry_report、ticket_sales_contract只能上传真实文件；禁止意向/绑定/完成元数据模拟上传，业务类型先去首尾空格再核验，按实际业务项目、货权及对应权限交集校验。 18F：business_type=manual_backfill（人工补录凭证，BSM 第 1642 行「微信截图、通话录音等」）另收语音 m4a/aac/mp3/amr/wav，且只能上传真实文件。 18Y：business_type=finance_reconciliation_difference（渠道对账单原件，ENUM:202「上传渠道提供的对账单原件」）照片、视频之外另收 pdf、xlsx、csv，这三种另要求客户端报的内容类型与扩展名一致（csv 另认 application/vnd.ms-excel），不符 400 VALIDATION_FAILED，不收 xlsm 等带宏格式；平台侧不带商户归属的员工也可上传。 第十八批 AL 段 253-R1（第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）」）：business_type=finance_locked_backfill（锁账补录原始凭证，上传时不带业务编号）同 finance_reconciliation_difference——收照片 jpg、jpeg、png、webp、heic，视频 mp4、mov、webm，另收 pdf、xlsx、csv（同样要求内容类型与扩展名一致），只能上传真实文件；不带商户归属的员工也可上传，merchant_id 记空。 第十八批 DH 段第 395 条 E1-R1（已-14③「必须上传合同或凭证」）：business_type=settlement_config_retro_application（追溯适用申请与对方结清登记的合同、对账单等凭证，上传时不带业务编号）同 finance_locked_backfill——照片、视频之外另收 pdf、xlsx、csv；不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧。 18I：工作手机（staff_work_phone）签名上传时，签名量第 6 行取部件规范串的 SHA-256——参数按名排序逐行 p:<名>=<值>，再文件按字段名排序逐行 f:<名>:<原文件名>:<文件字节 SHA-256>，换行连接；文件名用 ASCII；体积上限同不签名上传（Spring multipart 上限），不受 JSON 签名体 1MB 限制。 第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证，不带商户编号的账号也可上传，merchant_id 记空；商户账号照旧记本商户。第十八批 AV 段 316-R1（BSM:806「原路退回结果」；BSM:1673「所有数据默认按项目隔离」）：business_type=finance_refund 时，经销退款（dealer_order_refund）以外的全部来源（ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、bar_deposit_rejection、bar_scan_order_rejection）按退款所属项目与商户办理——须持 finance.refund.create 并可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN；商户账号只限本商户的退款，否则 403 CROSS_MERCHANT_FORBIDDEN（通用卡储值本金退款不挂商户，商户账号一律 403）。 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」）：business_type=inventory_variance 且带 business_id（盘点单编号）时，须同时持 inventory.stocktake.variance_record 与 evidence.attachment.create（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；附件 merchant_id 记上传人商户（不挂商户的记空）。不带 business_id 的照旧按商户判。 第十八批 DE 段第 462 条补设计（补记一②、补记三；第十八批裁决 71、97⑪）：business_type=amusement_incident（游乐事件照片，上传时不带业务编号），商户账号照旧记本商户，平台管理员、最高权限与不挂商户的员工也可上传，merchant_id 记空（同 settlement_config_retro_application）；business_type=amusement_safety_inspection（游乐巡检证据），最高权限本人上传不按商户、merchant_id 记空，其余照旧按商户。两类回读照旧。 第十八批 FE 段第 813 条：business_type=dividend_closeout（酒吧公司转入法定清算的登记凭证，上传时不带业务编号）只收照片、视频，不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧记本商户。",
+        "description": "证据文件本地存储（同商品图片先例，不上云）；content_type 由服务端按扩展名判定，不信客户端自报。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.manage 与 evidence.attachment.create，并处于两者授权项目交集；绑定同时核验原附件及目标经销商，拒绝上传时不写文件。 dealer_overpayment用途凭证须绑定真实超收记录，同时满足经销到账核验与证据上传权限以及原收款订单真实项目范围。finance_refund仅在来源为dealer_order_refund时允许对应平台项目范围办理；其他来源见下文第十八批 AV 段 316-R1。文件须实际上传且来源绑定一致，登记元数据不能替代真实凭证。 本轮dealer_delivery、inventory_quarantine、facility_site_entry_report、ticket_sales_contract只能上传真实文件；禁止意向/绑定/完成元数据模拟上传，业务类型先去首尾空格再核验，按实际业务项目、货权及对应权限交集校验。 18F：business_type=manual_backfill（人工补录凭证，BSM 第 1642 行「微信截图、通话录音等」）另收语音 m4a/aac/mp3/amr/wav，且只能上传真实文件。 18Y：business_type=finance_reconciliation_difference（渠道对账单原件，ENUM:202「上传渠道提供的对账单原件」）照片、视频之外另收 pdf、xlsx、csv，这三种另要求客户端报的内容类型与扩展名一致（csv 另认 application/vnd.ms-excel），不符 400 VALIDATION_FAILED，不收 xlsm 等带宏格式；平台侧不带商户归属的员工也可上传。 第十八批 AL 段 253-R1（第十八批裁决 56「三种锁账补录提交时必须上传原始凭证（银行回单、转账截图、异议处理结论等）」）：business_type=finance_locked_backfill（锁账补录原始凭证，上传时不带业务编号）同 finance_reconciliation_difference——收照片 jpg、jpeg、png、webp、heic，视频 mp4、mov、webm，另收 pdf、xlsx、csv（同样要求内容类型与扩展名一致），只能上传真实文件；不带商户归属的员工也可上传，merchant_id 记空。 第十八批 DH 段第 395 条 E1-R1（已-14③「必须上传合同或凭证」）：business_type=settlement_config_retro_application（追溯适用申请与对方结清登记的合同、对账单等凭证，上传时不带业务编号）同 finance_locked_backfill——照片、视频之外另收 pdf、xlsx、csv；不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧。 18I：工作手机（staff_work_phone）签名上传时，签名量第 6 行取部件规范串的 SHA-256——参数按名排序逐行 p:<名>=<值>，再文件按字段名排序逐行 f:<名>:<原文件名>:<文件字节 SHA-256>，换行连接；文件名用 ASCII；体积上限同不签名上传（Spring multipart 上限），不受 JSON 签名体 1MB 限制。 第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证，不带商户编号的账号也可上传，merchant_id 记空；商户账号照旧记本商户。第十八批 AV 段 316-R1（BSM:806「原路退回结果」；BSM:1673「所有数据默认按项目隔离」）：business_type=finance_refund 时，经销退款（dealer_order_refund）以外的全部来源（ar_ap_payment、stored_value_account、ticket_payment_rejection、channel_ticket_rejection、bar_deposit_rejection、bar_scan_order_rejection）按退款所属项目与商户办理——须持 finance.refund.create 并可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN；商户账号只限本商户的退款，否则 403 CROSS_MERCHANT_FORBIDDEN（通用卡储值本金退款不挂商户，商户账号一律 403）。 第十八批 BK 段第 384 条 384-R3（BSM:1183「高价值酒水报损、盘点差异、存酒作废必须拍照和视频留证，并主管复核。」）：business_type=inventory_variance 且带 business_id（盘点单编号）时，须同时持 inventory.stocktake.variance_record 与 evidence.attachment.create（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；附件 merchant_id 记上传人商户（不挂商户的记空）。不带 business_id 的照旧按商户判。 第十八批 DE 段第 462 条补设计（补记一②、补记三；第十八批裁决 71、97⑪）：business_type=amusement_incident（游乐事件照片，上传时不带业务编号），商户账号照旧记本商户，平台管理员、最高权限与不挂商户的员工也可上传，merchant_id 记空（同 settlement_config_retro_application）；business_type=amusement_safety_inspection（游乐巡检证据），最高权限本人上传不按商户、merchant_id 记空，其余照旧按商户。两类回读照旧。 第十八批 FE 段第 813 条：business_type=dividend_closeout（酒吧公司转入法定清算的登记凭证，上传时不带业务编号）只收照片、视频，不带商户归属的员工也可上传，merchant_id 记空；商户账号照旧记本商户。 第十八批 ED 段第 640 条：business_type=bar_shift（收银短款补款凭证，须带 business_id 即班次号，缺 400 VALIDATION_FAILED）按班次酒吧所属综合体判——须以 evidence.attachment.create 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND；附件 merchant_id 记空；只收照片与视频。",
         "x-permission": "evidence.attachment.create",
         "x-data-scope": "merchant",
         "x-terminal-allowed": [
@@ -74522,7 +74686,7 @@
         ],
         "operationId": "readEvidenceAttachmentFile",
         "summary": "回读证据文件",
-        "description": "主管复核要看得见照片/视频，否则「双证据」只是两串 id；跨商户读取一律拒绝。18Y：business_type=finance_reconciliation_difference 的渠道对账单原件（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的对账差异判——本人是其中一笔当前关闭复核单链上的审批人或被转发人，或持 finance.reconciliation.view 且可触及其所属批次，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AL 段 253-R1（BSM:1642「补录必须附原始记录凭证……并经审核」）：business_type=finance_locked_backfill 的锁账补录原始凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的锁账补录判——本人是其中一笔复核单链上任一节点的审批人或被转发人，或以 finance.daily_close.manage 可触及该补录所属日结，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的补录单判——本人是其中一笔补录复核单链上任一节点的审批人或被转发人，或可查看该补录对象（按各补录对象的查看范围闸），即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 316-R1（BSM:806「原路退回结果」）：business_type=finance_refund 的退款凭证，经销退款（dealer_order_refund）以外的全部来源回读须持 finance.ar_ap.view；商户账号只按本商户判（否则 403 CROSS_MERCHANT_FORBIDDEN），不带商户编号的账号须可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.view 与 evidence.timeline.view，并处于两者授权项目交集；允许获授权的项目内部人员无商户身份办理。第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：按商户范围判的业务类型（上述单列口径与经销准入、经销多付款以外，如酒吧账单、存酒的证据）回读时，最高权限不按商户范围；上传、绑定照旧。 第十八批 BK 段第 384 条 384-R3：business_type=inventory_variance 且附件带业务编号（盘点单编号）时，须同时持 inventory.stocktake.view 与 evidence.timeline.view（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；不再比附件商户（平台侧账号上传的附件不挂商户，酒吧主管复核时也能看）。不带业务编号的照旧按商户判。 第十八批 FE 段第 813 条：business_type=dividend_closeout 的清算凭证回读时，不带商户归属的账号按引用该附件的关停单判——本人是其财务法务核实单链上任一节点的审批人或被转发人，或持 finance.dividend.view 且看得到这张关停单，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。",
+        "description": "主管复核要看得见照片/视频，否则「双证据」只是两串 id；跨商户读取一律拒绝。18Y：business_type=finance_reconciliation_difference 的渠道对账单原件（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的对账差异判——本人是其中一笔当前关闭复核单链上的审批人或被转发人，或持 finance.reconciliation.view 且可触及其所属批次，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AL 段 253-R1（BSM:1642「补录必须附原始记录凭证……并经审核」）：business_type=finance_locked_backfill 的锁账补录原始凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的锁账补录判——本人是其中一笔复核单链上任一节点的审批人或被转发人，或以 finance.daily_close.manage 可触及该补录所属日结，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 307-R1（BSM:1642「补录必须附原始记录凭证（微信截图、通话录音等）并经审核」）：business_type=manual_backfill 的人工补录凭证（上传时不带业务编号）回读时，不带商户归属的账号按引用该附件的补录单判——本人是其中一笔补录复核单链上任一节点的审批人或被转发人，或可查看该补录对象（按各补录对象的查看范围闸），即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。第十八批 AV 段 316-R1（BSM:806「原路退回结果」）：business_type=finance_refund 的退款凭证，经销退款（dealer_order_refund）以外的全部来源回读须持 finance.ar_ap.view；商户账号只按本商户判（否则 403 CROSS_MERCHANT_FORBIDDEN），不带商户编号的账号须可触及退款所属项目，否则 403 CROSS_PROJECT_FORBIDDEN。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 dealer_admission 准入资料须同时具备 dealer.view 与 evidence.timeline.view，并处于两者授权项目交集；允许获授权的项目内部人员无商户身份办理。第十八批 AY 段第 344 条 344-R3（第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」）：按商户范围判的业务类型（上述单列口径与经销准入、经销多付款以外，如酒吧账单、存酒的证据）回读时，最高权限不按商户范围；上传、绑定照旧。 第十八批 BK 段第 384 条 384-R3：business_type=inventory_variance 且附件带业务编号（盘点单编号）时，须同时持 inventory.stocktake.view 与 evidence.timeline.view（缺码 403 PERMISSION_DENIED），并按两码过盘点单范围闸——商户账号只限本商户库房的盘点单，否则 403 CROSS_MERCHANT_FORBIDDEN；不挂商户的账号须以两码可触及盘点库房所在综合体，否则 403 CROSS_PROJECT_FORBIDDEN；盘点单不存在 404 STOCKTAKE_NOT_FOUND；不再比附件商户（平台侧账号上传的附件不挂商户，酒吧主管复核时也能看）。不带业务编号的照旧按商户判。 第十八批 FE 段第 813 条：business_type=dividend_closeout 的清算凭证回读时，不带商户归属的账号按引用该附件的关停单判——本人是其财务法务核实单链上任一节点的审批人或被转发人，或持 finance.dividend.view 且看得到这张关停单，即可看；都不满足的照旧（非平台管理员 403 MERCHANT_SCOPE_REQUIRED）；商户账号照旧按本商户判。 第十八批 ED 段第 640 条：business_type=bar_shift 的短款补款凭证按班次酒吧所属综合体判——须以 evidence.timeline.view 可触及该综合体，商户账号只限本酒吧，否则 403 CROSS_PROJECT_FORBIDDEN；班次不存在 404 BAR_SHIFT_NOT_FOUND。",
         "x-permission": "evidence.timeline.view",
         "x-data-scope": "merchant",
         "x-terminal-allowed": [
@@ -113744,7 +113908,7 @@
       },
       "BarShiftResolveRequest": {
         "type": "object",
-        "description": "请求载荷 `BarShiftResolveRequest`（第十八批 R 段第 142 条 142-R1 交班复核平账）；短款不收金额（办理即确认已当场足额补足），长款须填 overage_cause（录像查明的原因）。第十八批 R 段第 142 条 142-R4：有成员的班次短款可带 responsible_user_id 定位责任人，不带即当班组共同补足。",
+        "description": "请求载荷 `BarShiftResolveRequest`（第十八批 R 段第 142 条 142-R1 交班复核平账）；长款须填 overage_cause（录像查明的原因）。第十八批 ED 段第 640 条：短款须填实际补足金额、补款方式与凭证，正好补足才能平账；有成员的班次另须在补款人与当班组共同补足之间选一个。",
         "additionalProperties": false,
         "properties": {
           "idempotency_key": {
@@ -113759,14 +113923,42 @@
           },
           "responsible_user_id": {
             "type": "string",
-            "description": "短款责任人（须是本班次开班人或加入本钱箱的成员）；只在有成员的班次短款时读，不带即当班组共同补足。",
+            "description": "短款补款人（须是本班次开班人或加入本钱箱的成员）；只在有成员的班次短款时读，与 shortage_repaid_by_group 二选一。没有成员的由系统记开班收银员。",
             "maxLength": 64
+          },
+          "shortage_repaid_cent": {
+            "type": "integer",
+            "description": "实际补足金额，单位分；短款必填，须正好等于短款额，不足不能平账。长款不读。",
+            "minimum": 1,
+            "maximum": 999999999999
+          },
+          "shortage_repay_method": {
+            "type": "string",
+            "description": "补款方式：cash 现金、pos POS、aggregate_pay 扫码、bank_transfer 银行转账；短款必填。长款不读。",
+            "enum": [
+              "cash",
+              "pos",
+              "aggregate_pay",
+              "bank_transfer"
+            ]
+          },
+          "shortage_repaid_by_group": {
+            "type": "boolean",
+            "description": "当班组共同补足；只在有成员的班次短款时读，与 responsible_user_id 二选一。"
+          },
+          "evidence_attachment_ids": {
+            "type": "array",
+            "description": "补款凭证附件编号，短款至少一个；先以 business_type=bar_shift、business_id=本班次号上传（POST /api/v1/evidence/attachments/upload）。长款不读。",
+            "items": {
+              "type": "string",
+              "maxLength": 128
+            }
           }
         }
       },
       "BarShiftActionRequest": {
         "type": "object",
-        "description": "请求载荷 `BarShiftActionRequest`（第十八批 R 段第 142 条 142-R2 交班单签字、财务见证归档，142-R4 加入本钱箱）；只带幂等键，签字人、见证人与加入人取当前登录人。",
+        "description": "请求载荷 `BarShiftActionRequest`（第十八批 R 段第 142 条 142-R2 交班单签字、财务见证归档，142-R4 加入本钱箱；第十八批 ED 段第 641 条现金定金当场退的登记与确认）；只带幂等键，签字人、见证人、加入人、登记人与确认人取当前登录人。",
         "additionalProperties": false,
         "properties": {
           "idempotency_key": {

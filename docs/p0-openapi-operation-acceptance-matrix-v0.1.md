@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.63
+# P0 OpenAPI Operation 验收矩阵 V1.64
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1498 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1501 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -585,6 +585,9 @@
 | bar | `POST` | `/api/v1/bar/shifts/{shift_id}/resolve` | `resolveBarShift` | 交班复核平账 | `BarShiftResolveRequest` | `finance.daily_close.manage` | `staff-token` | `project-bar-table` | web | 是 | `bar.shift_resolved` | `bar.shift_resolve_failed` |
 | bar | `POST` | `/api/v1/bar/shifts/{shift_id}/sign` | `signBarShift` | 交班单签字 | `BarShiftActionRequest` | `bar.shift.manage` | `staff-token` | `project-bar-table` | web | 是 | `bar.shift_signed` | `bar.shift_sign_failed` |
 | bar | `POST` | `/api/v1/bar/shifts/{shift_id}/witness` | `witnessBarShift` | 交班见证归档 | `BarShiftActionRequest` | `finance.daily_close.manage` | `staff-token` | `project-bar-table` | web | 是 | `bar.shift_witnessed` | `bar.shift_witness_failed` |
+| bar | `GET` | `/api/v1/bar/deposit-cash-refunds` | `listBarDepositCashRefunds` | 待退现金定金列表 | `-` | `bar.shift.manage` | `staff-token` | `project-bar-table` | web | 否 | `bar.deposit_cash_refund.viewed` | `bar.deposit_cash_refund.view_failed` |
+| bar | `POST` | `/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund` | `registerBarReservationDepositCashRefund` | 登记现金定金当场退 | `BarShiftActionRequest` | `bar.shift.manage` | `staff-token` | `project-bar-table` | web | 是 | `bar.deposit_cash_refund_registered` | `bar.deposit_cash_refund_register_failed` |
+| bar | `POST` | `/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund/confirm` | `confirmBarReservationDepositCashRefund` | 确认现金定金已当场退 | `BarShiftActionRequest` | `bar.shift.manage` | `staff-token` | `project-bar-table` | web | 是 | `bar.deposit_cash_refund_confirmed` | `bar.deposit_cash_refund_confirm_failed` |
 | evidence | `GET` | `/api/v1/evidence/risk-alerts` | `searchRiskAlerts` | 查询风险预警列表 | `-` | `risk_alert.view` | `staff-token` | `project` | web, mobile_admin | 否 | `exception.alerts_viewed` | `exception.alerts_view_failed` |
 | evidence | `POST` | `/api/v1/evidence/risk-alerts` | `reportRiskAlert` | 上报统一风险预警 | `object` | `risk_alert.report` | `staff-token` | `platform` | web, mobile_admin | 是 | `exception.reported` | `exception.report_failed` |
 | evidence | `GET` | `/api/v1/evidence/risk-alerts/open-count` | `countUnfinishedRiskAlerts` | 统一风险预警未处理条数（总控驾驶舱异常预警卡） | `-` | `risk_alert.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |

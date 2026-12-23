@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.evidence.AuditedOperationExecutor;
@@ -100,6 +100,7 @@ public class BarOperationExecutor {
         if (value instanceof BarCatalogDeleteDecision record) return record.id();
         if (value instanceof BarStaffBookingSuspensionRecord record) return record.id();
         if (value instanceof BarOrderSuspensionService.Suspension record) return record.id();
+        if (value instanceof BarDepositCashRefundService.CashRefund record) return record.reservationId();
         return null;
     }
 }

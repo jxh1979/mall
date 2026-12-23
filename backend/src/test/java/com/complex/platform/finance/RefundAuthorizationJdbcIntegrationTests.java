@@ -1,6 +1,10 @@
 package com.complex.platform.finance;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+
+import com.complex.platform.finance.dto.RefundAuthorityLimitRequest;
+import com.complex.platform.finance.dto.RefundAutoRuleRequest;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -23,6 +27,9 @@ class RefundAuthorizationJdbcIntegrationTests {
 
     @Autowired
     private RefundAuthorizationRepository repository;
+
+    @Autowired
+    private RefundAuthorizationConfigService configService;
 
     private RefundAuthorityLimitRecord limit(String subjectId, String projectId, long amount) {
         return new RefundAuthorityLimitRecord(
@@ -59,6 +66,22 @@ class RefundAuthorizationJdbcIntegrationTests {
                 .filter(l -> subjectId.equals(l.subjectId())).toList();
         assertThat(p1).extracting(RefundAuthorityLimitRecord::projectId)
                 .containsExactlyInAnyOrder("proj_p1", null);
+    }
+
+    /** 第十八批 ED 段第 893 条（PGM:303）：员工号、综合体号按平台真实格式，编号超过主键列宽时照样能存，两个综合体各落各行。 */
+    @Test
+    void realLengthKeysKeepOneRowPerProject() {
+        String user = "usr_" + java.util.UUID.randomUUID();
+        List<String> projects = List.of("project_admin_web_1794000000123_k3f9x2ab", "project_admin_web_1794000050456_p7q1z8cd");
+        assertThatCode(() -> projects.forEach(project -> {
+            configService.upsertLimit(new RefundAuthorityLimitRequest("limit-893", "staff", user, "ticket", 10_000L, project, "active"));
+            configService.upsertRule(new RefundAutoRuleRequest("rule-893", "ticket", "expired_unused", true, project, "active"));
+        })).doesNotThrowAnyException();
+        for (String project : projects) {
+            assertThat(repository.listLimits(project)).filteredOn(l -> user.equals(l.subjectId()))
+                    .extracting(RefundAuthorityLimitRecord::projectId).containsExactly(project);
+            assertThat(repository.listRules(project)).extracting(RefundAutoRuleRecord::projectId).contains(project);
+        }
     }
 
     @Test
