@@ -2595,3 +2595,28 @@ body[data-sensitive="true"] textarea {
     display: none !important;
   }
 }
+
+/* 第 888 条 888-R3 AI 预填逐条复核：一条一行、现有值与建议值并排；窄屏每条改成上下排。 */
+.admin-prefill-panel { padding: 14px; }
+/* 进度与提交一直看得见：几百条往下翻时贴在顶上。 */
+.admin-prefill-bar { position: sticky; top: 0; z-index: 5; flex-direction: row; }
+.admin-prefill-bar button { width: auto; }
+.admin-prefill-bar .admin-secondary-button { color: var(--adm-text); background: var(--adm-surface); border-color: var(--adm-border-strong); }
+.admin-prefill-choices { display: flex; flex-wrap: wrap; gap: 6px 18px; max-height: 240px; margin: 8px 0; overflow-y: auto; }
+.admin-prefill-table td { height: auto; padding-top: 10px; padding-bottom: 10px; vertical-align: top; }
+.admin-prefill-table label { display: grid; gap: 4px; margin-bottom: 8px; font-size: 12.5px; color: var(--adm-text-2); }
+.admin-prefill-table input { scroll-margin: 120px 0 40px; height: 36px; padding: 0 10px; font-size: 13.5px; color: var(--adm-text); background: var(--adm-surface); border: 1px solid var(--adm-border-strong); border-radius: 8px; }
+.admin-prefill-notice { color: var(--adm-warn); }
+.admin-prefill-problem { color: var(--adm-danger); }
+
+@media (max-width: 860px) {
+  .admin-prefill-panel { max-width: calc(100vw - 32px); }
+  /* 窄屏整页滚动，贴顶不起作用，改为固定在屏幕底部。 */
+  .admin-prefill-bar { position: fixed; inset: auto 0 0; margin: 0; }
+  .admin-prefill-table input { scroll-margin: 20px 0 160px; }
+  .admin-prefill-table thead { display: none; }
+  .admin-prefill-table, .admin-prefill-table tbody, .admin-prefill-table tr, .admin-prefill-table td { display: block; }
+  .admin-prefill-table tr { padding: 10px 0; border-bottom: 1px solid var(--adm-border); }
+  .admin-prefill-table td { padding: 4px 12px; border-bottom: none; }
+  .admin-prefill-table td::before { content: attr(data-label); display: block; font-size: 11.5px; color: var(--adm-text-3); }
+}

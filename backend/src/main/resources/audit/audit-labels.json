@@ -9,6 +9,7 @@
   "business_types": {
     "access_grant_request": "权限申请",
     "access_user": "员工账号",
+    "ai_prefill_batch": "智能预处理批次",
     "amusement_business_day_config": "游乐营业日设置",
     "amusement_capacity_config": "游乐容量设置",
     "amusement_capacity_snapshot": "游乐容量快照",
@@ -545,6 +546,10 @@
     "admission.scope_rejected": "对象归其他商户、拒绝办理且不送审",
     "admission.space_unresolved_closed": "无法确定目标空间进入准入复核",
     "admission.warned": "准入策略命中警示并记录提醒",
+    "ai_prefill.batch.abandoned": "放弃智能预处理批次",
+    "ai_prefill.batch.confirmed": "智能预处理逐条确认完",
+    "ai_prefill.batch.created": "发起智能预处理",
+    "ai_prefill.failed": "本地智能模型没给出建议",
     "amusement.business_day.decided": "游乐营业日配置审批完成",
     "amusement.business_day.original_view_failed": "逐笔查看游乐营业日配置审批原件失败",
     "amusement.business_day.original_viewed": "逐笔查看游乐营业日配置审批原件",

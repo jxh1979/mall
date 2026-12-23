@@ -1,4 +1,4 @@
-// 文件版本：V1.08
+// 文件版本：V1.09
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -3403,6 +3403,25 @@ export const FIELD_LABELS: Record<string, string> = {
   after_invoice_no: "改后发票号",
   after_invoice_amount_cent: "改后金额",
   after_invoice_tax_cent: "改后税额",
+  // 第 888 条 AI 预填批次（/api/v1/ai-prefill；同后端 FieldLabels.java）。
+  ai_enabled: "本机 AI 可用",
+  can_start: "可以发起",
+  cannot_start_reason: "不能发起的原因",
+  target: "对象",
+  owner_name: "发起人",
+  fields: "填写项",
+  row_key: "行号",
+  suggested: "建议值",
+  suggest_status: "取建议情况",
+  notice: "提醒",
+  unchanged: "与现有相同",
+  required: "必填",
+  revision: "确认次数",
+  item_keys: "勾选的条目",
+  new_items: "新条目",
+  row_keys: "提交成功的行",
+  retry_missing: "没有建议的再试一次",
+  batch: "批次",
 };
 
 // 结果对象里页面自定的取值（action 动作码、status 状态码）→ 中文；STATUS_LABELS 已有的码不重复列。
@@ -4049,6 +4068,8 @@ export const VALUE_LABELS: Record<string, string> = {
   escalated: "已升级处理",
   // 第十六批第 34 条：供应商适配器接入状态（ENUM L211）七态里状态码表没有的码。
   testing: "联调中",
+  // 第 888 条 AI 预填批次状态（V986 ai_prefill_batches.status）：全部确认完、正逐条提交。
+  submitting: "提交中",
 };
 
 // 按键取值表：结果对象里同一个码在不同键下含义不同（如 source=outbound「外拓」、movement_type=outbound「出库」），按键名查（蛇形与驼峰同查）；

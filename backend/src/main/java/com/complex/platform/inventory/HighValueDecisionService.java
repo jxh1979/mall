@@ -24,13 +24,12 @@ import org.springframework.stereotype.Service;
  * <ol>
  *   <li>阈值未配置（端口未注入 / 配置行被删）⇒ 高价值；</li>
  *   <li>物品手工标记 {@code manual_high_value=TRUE} ⇒ 高价值（不看到货价）；</li>
- *   <li><b>到货价未知</b>（物品未关联 / 从无采购入库流水 / 最近一次采购入库未录单价）⇒ 高价值。理由与①同源：
- *       无法证明它低价值就不放行，否则「不录到货价」立刻变成绕过主管复核的后门。下次采购入库录入单价后自动恢复正常分流。</li>
+ *   <li><b>到货价未知</b>（物品未关联 / 从未采购入库也没要货签收 / 最近一次到货未录单价）⇒ 高价值。理由与①同源：
+ *       无法证明它低价值就不放行，否则「不录到货价」立刻变成绕过主管复核的后门。下次到货录入单价后自动恢复正常分流。</li>
  * </ol>
  *
- * <p>到货价取该物品<b>最近一次采购入库流水</b>的 {@code inventory_stock_movements.unit_cost_cent}
- * （{@code movement_type=inbound} 且 {@code business_type=purchase_request}，由 {@code PurchaseRequestService.receive}
- * 写入；调拨 / 盘盈 / 退货等非采购来源的入库不算到货）。<b>不用</b> {@code inventory_item_cost_state.avg_unit_cost_cent}
+ * <p>到货价取该物品<b>采购入库与要货签收（含借调买断收货）两种流水里较新一笔</b>的 {@code inventory_stock_movements.unit_cost_cent}：
+ * 门店从平台总库要货签收的货，以签收时的内部结算价当到货价（规矩 41，第 575 条）；盘盈 / 退货等其他来源的入库、出让方交货出库、0 元要货签收都不算到货。<b>不用</b> {@code inventory_item_cost_state.avg_unit_cost_cent}
  * ——那是 V296 移动加权均价，HTML 明文「不使用滚动变化的当前平均进货价」；均价只用于成本核算。
  */
 // ponytail: 一个 @Service + 一个只读端口，无策略接口/无规则引擎；判定就三个分支，多一层抽象都是负债。
@@ -50,7 +49,7 @@ public class HighValueDecisionService {
     public static final String BASIS_THRESHOLD_UNSET = "threshold_unset";
     /** 物品档案手工标记为高价值。 */
     public static final String BASIS_MANUAL_MARK = "manual_mark";
-    /** 到货价未知（未关联物品 / 无采购入库流水 / 最近一次采购入库未录单价）—— 拦下走审批。 */
+    /** 到货价未知（未关联物品 / 没有到货流水 / 最近一次到货未录单价）—— 拦下走审批。 */
     public static final String BASIS_COST_UNKNOWN = "cost_unknown";
     /** 最近一次实际到货价大于或等于阈值 —— 高价值（依据码沿用旧字符串，不改）。 */
     public static final String BASIS_ABOVE_THRESHOLD = "above_threshold";
@@ -99,8 +98,8 @@ public class HighValueDecisionService {
     }
 
     /**
-     * 最近一次实际到货价（分/单位）：该物品最近一次采购入库流水的 {@code unit_cost_cent}；
-     * 无采购入库流水或该笔未录单价即视为未知。不读移动加权均价。
+     * 最近一次实际到货价（分/单位）：该物品采购入库与要货签收里较新一笔流水的 {@code unit_cost_cent}；
+     * 没有到货流水或该笔未录单价即视为未知。不读移动加权均价。
      */
     private Optional<Long> purchaseUnitCostCent(String inventoryItemId) {
         if (inventoryItemId == null || inventoryItemId.isBlank()) {

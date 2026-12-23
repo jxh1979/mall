@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AuditEventsPage } from "./AuditEventsPage";
+import { SENSITIVE_PAGE_IDS } from "../adminRoutes";
 import { AdminApi } from "../client/adminClient";
 import type { AdminApiClient, AdminPageProps, AuditEventRow, EffectivePermissions, EffectivePermissionsState } from "../types";
 
@@ -897,5 +898,56 @@ describe("AuditEventsPage 操作日志事件名中文名", () => {
     expect(within(drawer).getByText("操作").nextElementSibling?.textContent).toBe("记录设备违规");
     expect(document.body.textContent).not.toContain("device.policy_violation");
     expect(document.body.textContent).not.toContain("unlisted.event_code");
+  });
+});
+
+// 第 888 条 888-R3（PGM:899「谁发起、谁审批、结果是什么，都要能查到」；BSM:1672「未获价格权限的……也无权查看」）：智能预处理批次那一行能展开看逐条内容。
+describe("AuditEventsPage 查看 AI 预填（第 888 条 888-R3）", () => {
+  const BATCH = "/api/v1/ai-prefill/batches/b1";
+  const operation = (id: string, businessType: string, businessId: string) => ({ id, occurredAt: "2026-12-23T02:00:00Z", eventName: `${businessType}.done`, eventResult: "success",
+    actorType: "staff", actorId: "u9", terminal: "web", businessType, businessId });
+  const found = { id: "b1", status: "done", ownerName: "张三", model: "本机模型", pendingCount: 0, createdAt: "2026-12-23T02:00:00Z", rows: [
+    { rowKey: "1", objectId: "sku_1", title: "威士忌", reason: "按上一版价格", suggestStatus: "suggested", decision: "accept", confirmedAt: "2026-12-23T02:10:00Z", revision: 1, unchanged: false,
+      resultId: "sku_1", fields: [{ key: "price_cent", label: "内部结算价", type: "amount", required: true, readOnly: false, current: 5100, suggested: 5300, value: 5200 }] }] };
+
+  async function openOperations(reply: () => Promise<unknown>) {
+    const api = makeApi(vi.fn().mockImplementation((path: string) => Promise.resolve(path.includes("/api/v1/audit/operation-events")
+      ? { items: [operation("a1", "ai_prefill_batch", "b1"), operation("a2", "contract", "c1")], total: 2, page: 1, size: 50 } : { items: [], total: 0, page: 1, size: 10 })));
+    (api.get as ReturnType<typeof vi.fn>).mockImplementation((path: string) => (path === BATCH ? reply() : Promise.resolve([])));
+    const reportViewedObjects = vi.fn();
+    render(<AuditEventsPage api={api} user={{ id: "u1", username: "auditor", accountType: "platform_admin" }} setActionResult={vi.fn()} setGlobalError={vi.fn()}
+      effectivePermissions={ADMIN_PERMS} reportViewedObjects={reportViewedObjects} />);
+    fireEvent.click(screen.getByTestId("audit-events-view-operations"));
+    await waitFor(() => expect(screen.queryByTestId("audit-events-op-row-1")).not.toBeNull());
+    return { reportViewedObjects };
+  }
+
+  it("只有这种批次的行有「查看逐条」，点开看到建议值、确认值和确认人，再点收起；看到的批次登记", async () => {
+    const { reportViewedObjects } = await openOperations(() => Promise.resolve(found));
+    await waitFor(() => expect(within(screen.getByTestId("audit-events-op-row-0")).queryByRole("button", { name: "查看逐条" })).not.toBeNull());
+    expect(within(screen.getByTestId("audit-events-op-row-1")).queryByRole("button", { name: "查看逐条" })).toBeNull();
+    const toggle = screen.getByRole("button", { name: "查看逐条" });
+    // 行上的回车是打开明细抽屉，按钮自己的回车不能带过去。
+    fireEvent.keyDown(toggle, { key: "Enter" });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.queryByTestId("ai-prefill-row-1")?.textContent).toContain("内部结算价：53.00 元"));
+    expect(screen.getByTestId("ai-prefill-row-1").textContent).toContain("内部结算价：52.00 元");
+    expect(screen.getByTestId("ai-prefill-row-1").textContent).toContain("确认人 张三");
+    expect(screen.queryByTestId("row-detail-drawer")).toBeNull();
+    expect(reportViewedObjects).toHaveBeenCalledWith("ai_prefill_batch", [{ id: "b1" }]);
+    fireEvent.click(screen.getByRole("button", { name: "收起逐条" }));
+    await waitFor(() => expect(screen.queryByTestId("ai-prefill-row-1")).toBeNull());
+  });
+
+  it("没有价格查看权的照后端中文原因写", async () => {
+    await openOperations(() => Promise.reject(new Error("当前账号没有查看内部结算价的权限")));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "查看逐条" })).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "查看逐条" }));
+    await waitFor(() => expect(screen.queryByTestId("admin-error")?.textContent).toContain("当前账号没有查看内部结算价的权限"));
+  });
+
+  // PGM:687「凡页面上出现上述两类必须强制脱敏内容的，这个页面就是敏感页」：展开后有内部结算价。
+  it("页面上会出现内部结算价，列入敏感页", () => {
+    expect(SENSITIVE_PAGE_IDS.has("ADM-EVD-001")).toBe(true);
   });
 });

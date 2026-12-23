@@ -1,6 +1,7 @@
 table_name,scope_type,scope_source,scope_path,multi_complex_note,file_version,status
 access_grant_requests,direct,project_id,project_id column on access_grant_requests,ready for project/merchant scoped query enforcement,V0.10,covered
 access_users,direct,merchant_id,merchant_id column on access_users,ready for project/merchant scoped query enforcement,V0.10,covered
+ai_prefill_batches,direct,owner_user_id,"owner_user_id = current actor; audit readers must find the batch in their own operation-log scope and then pass the scene's own price-view gate; merchant_id/provider_entity_id name the item provider, not the row owner","one open batch per owner, scene and target; provider scope is rechecked on every suggestion, confirmation and submission",V0.10,covered
 amusement_business_day_configs,direct,project_id,project_id column on amusement_business_day_configs,ready for project/merchant scoped query enforcement,V0.10,covered
 amusement_capacity_config,direct,project_id,project_id column on amusement_capacity_config,ready for project/merchant scoped query enforcement,V0.10,covered
 amusement_capacity_snapshot,direct,project_id,project_id column on amusement_capacity_snapshot,ready for project/merchant scoped query enforcement,V0.10,covered

@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -334,5 +334,137 @@ describe("InternalPriceCatalogPage 草案撤回（第 729 条）", () => {
       { idempotencyKey: expect.any(String) }));
     await waitFor(() => expect(screen.queryByTestId("ipc-draft-sku_bp_p1")).toBeNull());
     expect(screen.queryByTestId("ipc-draft-sku_bp_p2")).not.toBeNull();
+  });
+});
+
+// 第 888 条 888-R4（第 888 条①「按进货价、同类商品、上一版价格给建议价和理由」；BSM:1634「由人工逐条确认或修改，全部确认后才能提交……提交后仍按该事项原有的审批执行」；
+// BSM:521「必须填写生效起始日期」）：先选定提供方，勾选现有条目、粘贴新条目、填一次生效起始日期，逐条确认完才按条数调原来的保存草案接口。
+describe("InternalPriceCatalogPage AI 预填（第 888 条 888-R4）", () => {
+  const PREFILL = "/api/v1/ai-prefill/batches";
+  const SAVE = "/api/v1/settlement/config/internal-price-item";
+  const ITEMS = [
+    ...ROWS,
+    { ...ROWS[0], id: "row_b", itemCode: "sku_bp_p2", itemName: "金酒" },
+    { ...ROWS[0], id: "row_c", itemCode: "sku_other", merchantId: "m_bar_2", itemName: "别家的酒" },
+    { ...ROWS[0], id: "row_p", itemCode: "sku_park", merchantId: null, providerEntityId: "be_cpc_1", category: "parking_credit", itemName: "停车抵免（每小时）" },
+  ];
+  const line = { ticketName: "夜场通票", projectName: "一号综合体", firstSegmentCent: 160000, poolCent: 150000, excessCent: 10000, approvedExcessCent: 0, fromDate: "2026-12-20" };
+  const prefillRow = (rowKey: string, objectId: string | null, name: string, packQuantity: number, suggested: number) => ({
+    rowKey, objectId, title: name, reason: "按上一版价格", suggestStatus: "suggested", notice: null, decision: null as string | null, confirmedAt: null, revision: 0,
+    unchanged: false, resultId: null as string | null, fields: [
+      { key: "category", label: "品类", type: "text", required: true, readOnly: objectId !== null, current: null, suggested: null, value: "spirit" as string | number },
+      { key: "item_name", label: "条目名称", type: "text", required: true, readOnly: objectId !== null, current: null, suggested: null, value: name },
+      { key: "pack_quantity", label: "每份件数", type: "number", required: true, readOnly: objectId !== null, current: null, suggested: null, value: packQuantity },
+      { key: "price_cent", label: "内部结算价", type: "amount", required: true, readOnly: false, current: objectId ? 5100 : null, suggested, value: suggested },
+      { key: "effective_from", label: "生效起始日期", type: "date", required: true, readOnly: false, current: null, suggested: null, value: "2026-12-20" },
+    ],
+  });
+
+  function prefillApi() {
+    const batch = { id: "b1", status: "reviewing", ownerName: "张三", model: "本机模型", pendingCount: 0, confirmedAt: null, createdAt: "2026-12-15T02:00:00Z",
+      rows: [prefillRow("1", "sku_bp_p1", "威士忌", 1, 5300), prefillRow("2", "sku_bp_p2", "金酒", 1, 5400), prefillRow("3", null, "精酿六罐装", 6, 6000)] };
+    const copy = () => JSON.parse(JSON.stringify(batch)) as unknown;
+    const get = vi.fn().mockImplementation((url: string) => Promise.resolve(url.startsWith(`${PREFILL}/current`)
+      ? { aiEnabled: true, canStart: true, cannotStartReason: null, batch: null }
+      : url.startsWith("/api/v1/settlement/config/business-date") ? { businessDate: "2026-12-15" }
+        : url.startsWith("/api/v1/settlement/config/internal-price-items") ? ITEMS : []));
+    const post = vi.fn().mockImplementation((url: string, body: Record<string, unknown>) => {
+      if (url === SAVE) return Promise.resolve({ itemCode: body.itemCode ?? "sku_new_9", draftId: `d_${String(body.itemName)}`, poolOverflow: body.itemName === "金酒" ? [line] : [] });
+      if (url === `${PREFILL}/b1/submit`) batch.status = "submitting";
+      if (url === `${PREFILL}/b1/submitted`) batch.rows.find((row) => row.rowKey === (body.rowKeys as string[])[0])!.resultId = String(body.resultId);
+      if (batch.rows.every((row) => row.resultId)) batch.status = "done";
+      return Promise.resolve(copy());
+    });
+    const api = makeApi(get, post);
+    api.put = vi.fn().mockImplementation((url: string, body: { decision: string; values: Record<string, string | number> }) => {
+      const row = batch.rows.find((one) => url === `${PREFILL}/b1/rows/${one.rowKey}`)!;
+      row.fields.forEach((field) => { if (field.key in body.values) field.value = body.values[field.key]!; });
+      row.decision = body.decision;
+      row.revision += 1;
+      return Promise.resolve(JSON.parse(JSON.stringify(row)));
+    }) as AdminApiClient["put"];
+    return { api, get, post, saves: () => post.mock.calls.filter((call) => call[0] === SAVE).map((call) => call[1] as unknown) };
+  }
+  const opener = () => screen.queryByTestId("ai-prefill-open") as HTMLButtonElement | null;
+
+  it("选定商家→勾选现有条目、粘贴新条目、填一次日期→逐条确认完才按条数提交原接口，超池逐条写出", async () => {
+    const { api, post, saves } = prefillApi();
+    renderPage(api);
+    await waitFor(() => expect(opener()?.title).toBe("请先在上面填提供商家或提供主体"));
+    fireEvent.change(screen.getByTestId("ipc-form-merchant"), { target: { value: "m_bar_1" } });
+    await waitFor(() => expect(opener()?.disabled).toBe(false));
+    fireEvent.click(opener()!);
+    // 只列这家的条目，同一条目的生效版与草案只算一条，默认全选。
+    await waitFor(() => expect(screen.queryAllByTestId(/^ipc-prefill-item-/)).toHaveLength(2));
+    expect(screen.getByTestId("ipc-prefill-all").parentElement?.textContent).toContain("已选 2 条，共 2 条");
+    fireEvent.change(screen.getByTestId("ipc-prefill-new"), { target: { value: "beer，精酿六罐装，6" } });
+    fireEvent.click(screen.getByTestId("ipc-prefill-start"));
+    await waitFor(() => expect(screen.queryByTestId("ipc-prefill-problem")?.textContent).toBe("请填生效起始日期，会带到每一条，之后可以逐条改"));
+    fireEvent.click(screen.getByTestId("ipc-prefill-from"));
+    fireEvent.click(screen.getByRole("button", { name: "20" }));
+    fireEvent.click(screen.getByTestId("ipc-prefill-start"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(PREFILL, { scene: "internal_price", target: "merchant:m_bar_1", input: { effectiveFrom: "2026-12-20" },
+      itemKeys: ["sku_bp_p1", "sku_bp_p2"], newItems: [{ category: "beer", itemName: "精酿六罐装", packQuantity: 6 }] }));
+
+    for (const [key, name] of [["1", "威士忌"], ["2", "金酒"], ["3", "精酿六罐装"]]) {
+      await waitFor(() => expect(screen.queryByRole("button", { name: `确认：${name}` })).not.toBeNull());
+      expect((screen.getByTestId("ai-prefill-submit") as HTMLButtonElement).disabled).toBe(true);
+      if (key === "1") fireEvent.change(screen.getByRole("textbox", { name: "威士忌 内部结算价" }), { target: { value: "52" } });
+      fireEvent.click(screen.getByRole("button", { name: `确认：${name}` }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: `改回未确认：${name}` })).not.toBeNull());
+    }
+    expect(saves()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("ai-prefill-submit"));
+    await waitFor(() => expect(screen.queryByTestId("ai-prefill-progress")?.textContent).toBe("这批 3 条都处理完了"));
+    expect(saves()).toEqual([
+      { idempotencyKey: "b1-1-1", itemCode: "sku_bp_p1", merchantId: "m_bar_1", providerEntityId: null, category: "spirit", itemName: "威士忌", priceCent: 5200, packQuantity: 1, effectiveFrom: "2026-12-20" },
+      { idempotencyKey: "b1-2-1", itemCode: "sku_bp_p2", merchantId: "m_bar_1", providerEntityId: null, category: "spirit", itemName: "金酒", priceCent: 5400, packQuantity: 1, effectiveFrom: "2026-12-20" },
+      { idempotencyKey: "b1-3-1", itemCode: null, merchantId: "m_bar_1", providerEntityId: null, category: "spirit", itemName: "精酿六罐装", priceCent: 6000, packQuantity: 6, effectiveFrom: "2026-12-20" },
+    ]);
+    await waitFor(() => expect(screen.queryAllByTestId("pool-overflow-saved")).toHaveLength(1));
+    expect(screen.getByTestId("ipc-overflow-d_金酒").textContent).toContain("金酒");
+  });
+
+  it("新条目写得不对的指出是第几行，不发起", async () => {
+    const { api, post } = prefillApi();
+    renderPage(api);
+    await waitFor(() => expect(opener()).not.toBeNull());
+    fireEvent.change(screen.getByTestId("ipc-form-merchant"), { target: { value: "m_bar_1" } });
+    await waitFor(() => expect(opener()?.disabled).toBe(false));
+    fireEvent.click(opener()!);
+    await waitFor(() => expect(screen.queryByTestId("ipc-prefill-new")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("ipc-prefill-from"));
+    fireEvent.click(screen.getByRole("button", { name: "20" }));
+    fireEvent.change(screen.getByTestId("ipc-prefill-new"), { target: { value: "beer\t精酿\n\n威士忌单杯" } });
+    fireEvent.click(screen.getByTestId("ipc-prefill-start"));
+    await waitFor(() => expect(screen.queryByTestId("ipc-prefill-problem")?.textContent).toContain("第 3 行"));
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("提供方：只填主体按主体、只列它的条目；两个都填写二选一、复核区随之收起", async () => {
+    const { api, get } = prefillApi();
+    renderPage(api);
+    await waitFor(() => expect(opener()).not.toBeNull());
+    fireEvent.change(screen.getByTestId("ipc-form-entity"), { target: { value: "be_cpc_1" } });
+    await waitFor(() => expect(get).toHaveBeenCalledWith(`${PREFILL}/current?scene=internal_price&target=entity%3Abe_cpc_1`));
+    await waitFor(() => expect(opener()?.disabled).toBe(false));
+    fireEvent.click(opener()!);
+    await waitFor(() => expect(screen.queryAllByTestId(/^ipc-prefill-item-/).map((one) => one.getAttribute("data-testid"))).toEqual(["ipc-prefill-item-sku_park"]));
+    fireEvent.change(screen.getByTestId("ipc-form-merchant"), { target: { value: "m_bar_1" } });
+    await waitFor(() => expect(opener()?.title).toBe("提供商家与提供主体二选一"));
+    expect(screen.queryByTestId("ai-prefill-panel")).toBeNull();
+  });
+
+  it("商户账号直接是本商户；看到的条目按条目编码登记", async () => {
+    const { api, get } = prefillApi();
+    get.mockImplementation((url: string) => Promise.resolve(url.startsWith(`${PREFILL}/current`) ? { aiEnabled: false, canStart: false, cannotStartReason: "本机 AI 没开，请照常手填",
+      batch: { id: "b1", status: "reviewing", ownerName: "张三", pendingCount: 0, rows: [prefillRow("1", "sku_bp_p1", "威士忌", 1, 5300)] } } : []));
+    const reportViewedObjects = vi.fn();
+    render(<InternalPriceCatalogPage api={api} user={{ id: "u_bar", username: "bar-staff", accountType: "staff", merchantId: "m_bar_1" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} reportViewedObjects={reportViewedObjects} />);
+    await waitFor(() => expect(get).toHaveBeenCalledWith(`${PREFILL}/current?scene=internal_price&target=merchant%3Am_bar_1`));
+    await waitFor(() => expect(opener()?.disabled).toBe(false));
+    fireEvent.click(opener()!);
+    await waitFor(() => expect(reportViewedObjects).toHaveBeenCalledWith("internal_price_item", [{ id: "sku_bp_p1", merchantId: "m_bar_1" }]));
   });
 });

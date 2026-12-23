@@ -69,6 +69,9 @@ public class ContractScopeGuard {
             Map.entry("cocktail", "鸡尾酒"), Map.entry("soft_drink", "软饮"),
             Map.entry("mixer", "调饮"), Map.entry("tea", "茶饮"), Map.entry("snack", "小吃"));
 
+    /** 酒吧商品粗类别。 */
+    private static final Set<String> PRODUCT_TYPES = Set.of("spirit", "wine", "beer", "cocktail", "soft_drink", "mixer", "tea", "snack");
+
     private final ContractRepository repository;
 
     public ContractScopeGuard(ContractRepository repository) {
@@ -130,8 +133,13 @@ public class ContractScopeGuard {
                 + "。如需扩营，可就该品类提交超范围经营申请（须填原因）走合同审批，通过后放行。");
     }
 
-    private static String label(String code) {
+    public static String label(String code) {
         return LABELS.getOrDefault(code, code);
+    }
+
+    /** 酒吧商品品类的中文名换回品类码，别的原样返回；业态中文名不换，内部结算价目录里餐饮用的是 dining，不是 catering。 */
+    public static String productTypeCode(String text) {
+        return PRODUCT_TYPES.stream().filter(code -> LABELS.get(code).equals(text)).findFirst().orElse(text);
     }
 
     /**

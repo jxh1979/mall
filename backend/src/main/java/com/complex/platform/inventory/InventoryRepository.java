@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import java.time.Instant;
 import java.util.List;
@@ -110,10 +110,10 @@ public interface InventoryRepository {
     }
 
     /**
-     * 高价值判定用（BSM「高价值物品」：以该物品<b>最近一次实际到货价</b>，不使用滚动变化的当前平均进货价）：
-     * 取该物品最近一次<b>采购入库</b>流水（{@code movement_type=inbound} 且 {@code business_type=purchase_request}，
-     * 即 {@code PurchaseRequestService.receive} 写入的那条；调拨/盘盈/退货等非采购来源的入库不算到货）的
-     * {@code unit_cost_cent}。无采购入库流水、或该笔流水成本列为空 ⇒ 返回空 = 到货价未知 ⇒ 判定侧按高价值拦下。
+     * 高价值判定与内部结算价建议用（BSM「高价值物品」：以该物品<b>最近一次实际到货价</b>，不使用滚动变化的当前平均进货价）：
+     * 取该物品<b>采购入库</b>流水（{@code PurchaseRequestService.receive} 写入）与<b>要货签收、借调买断收货</b>流水
+     * （{@code InventoryTransferFlowService} 写入，单价＝建单锁定的内部结算价；规矩 41，第 575 条）里较新一笔的
+     * {@code unit_cost_cent}；盘盈、退货等其他来源的入库、0 元要货签收不算到货。没有这两种流水、或该笔成本列为空 ⇒ 返回空 = 到货价未知 ⇒ 判定侧按高价值拦下。
      * 只读旁路，不加锁。default 返回空以不破坏测试替身。
      */
     default Optional<Long> findLatestPurchaseArrivalUnitCostCent(String itemId) {

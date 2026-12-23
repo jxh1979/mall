@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -67,6 +67,9 @@ class InventoryTransferRequisitionJdbcIntegrationTests {
 
     @Autowired
     private EvidenceEventService evidence;
+
+    @Autowired
+    private InventoryRepository inventory;
 
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
     private final String project = "fs011_prj_" + suffix;
@@ -203,6 +206,8 @@ class InventoryTransferRequisitionJdbcIntegrationTests {
         assertThat(jdbc.queryForList("SELECT movement_type,quantity,unit_cost_cent FROM inventory_stock_movements WHERE business_type='inventory_transfer' AND business_id=?", id))
                 .singleElement().satisfies(m -> assertThat(m).containsEntry("movement_type", "transfer").containsEntry("quantity", 16).containsEntry("unit_cost_cent", 500L));
         assertThat(receipt.get("movement_id")).isNotNull();
+        // 第 888 条 888-R4、第 575 条（规矩 41）：真实签收写下的流水就是这件物料的到货价，按签收时锁定的内部结算价。
+        assertThat(inventory.findLatestPurchaseArrivalUnitCostCent(item)).contains(500L);
     }
 
     // R1：合格接收部分的溯源码转到门店，拒收的仍归供货主体；逐件扫码数与合格数不符拒收。

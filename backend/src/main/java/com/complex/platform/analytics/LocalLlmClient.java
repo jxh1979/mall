@@ -5,6 +5,16 @@ import java.math.BigDecimal;
 public interface LocalLlmClient {
 
     LocalLlmSuggestion suggestQuality(String sourceType, String sourceId, String redactedText);
+
+    /** 第 888 条 888-R1（PGM:532 本地 AI 先做预处理）：开关打开且地址是本机。 */
+    default boolean available() {
+        return false;
+    }
+
+    /** 通用的结构化建议：按提示词让本机模型只回 JSON；送进来的文字须已脱敏，结果只作待人工确认的建议。 */
+    default LocalLlmJson suggestJson(String systemPrompt, String redactedText) {
+        return LocalLlmJson.unavailable("disabled", null);
+    }
 }
 
 record LocalLlmSuggestion(

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -411,6 +411,12 @@ public class JdbcSettlementConfigWriteRepository {
                 SELECT pack_quantity FROM internal_price_catalog WHERE item_code = :item_code AND is_draft = FALSE
                  ORDER BY updated_at DESC LIMIT 1
                 """, new MapSqlParameterSource().addValue("item_code", itemCode), rs -> rs.next() ? rs.getInt(1) : null);
+    }
+
+    /** 这一版是否已批过（生效、待生效或已停用的非草案行）。 */
+    public boolean catalogVersionApproved(String id) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("SELECT EXISTS (SELECT 1 FROM internal_price_catalog WHERE id = :id AND is_draft = FALSE)",
+                new MapSqlParameterSource().addValue("id", id), Boolean.class));
     }
 
     /**

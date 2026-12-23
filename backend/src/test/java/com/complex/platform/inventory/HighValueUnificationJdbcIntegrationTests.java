@@ -218,6 +218,51 @@ class HighValueUnificationJdbcIntegrationTests {
         assertThat(decision.basis()).isEqualTo(HighValueDecisionService.BASIS_THRESHOLD_UNSET);
     }
 
+    // 第 888 条 888-R4、第 575 条（规矩 41：门店从平台总库要货签收的货，以签收时的内部结算价当到货价）：要货签收流水＝调拨类型、调拨单来源、
+    // 有入库库位没有出库库位、单价为建单锁定的内部结算价（InventoryTransferFlowService.stockIn 的写法）。
+
+    @Test
+    void requisitionReceiptPriceIsTheArrivalPrice() {
+        String itemId = seedItem();
+        Instant t0 = Instant.now().minusSeconds(60);
+        inventoryRepository.saveStockMovement(transfer(itemId, "in", null, "loc_hv_it", 400_000L, t0), null);
+        assertThat(highValueDecisionService.decide(itemId, "m_hv_it").basis()).isEqualTo(HighValueDecisionService.BASIS_BELOW_THRESHOLD);
+
+        // 采购入库与要货签收取较新的一笔。
+        inventoryRepository.saveStockMovement(purchaseInbound(itemId, "pr", 1, 600_000L, t0.plusSeconds(1)), null);
+        assertThat(highValueDecisionService.decide(itemId, "m_hv_it").purchaseUnitCostCent()).isEqualTo(600_000L);
+        inventoryRepository.saveStockMovement(transfer(itemId, "in2", null, "loc_hv_it", 300_000L, t0.plusSeconds(2)), null);
+        assertThat(highValueDecisionService.decide(itemId, "m_hv_it").purchaseUnitCostCent()).isEqualTo(300_000L);
+    }
+
+    @Test
+    void lenderOutboundTransferIsNotAnArrival() {
+        String itemId = seedItem();
+        Instant t0 = Instant.now().minusSeconds(60);
+        inventoryRepository.saveStockMovement(transfer(itemId, "in", null, "loc_hv_it", 400_000L, t0), null);
+        // 出让方交货出库：同为调拨、没有入库库位、单价空，不能把到货价冲成未知。
+        inventoryRepository.saveStockMovement(transfer(itemId, "out", "loc_hv_it", null, null, t0.plusSeconds(1)), null);
+        assertThat(highValueDecisionService.decide(itemId, "m_hv_it").purchaseUnitCostCent()).isEqualTo(400_000L);
+    }
+
+    /** 0 元要货签收（没填价或免费供货）证明不了这件东西值多少钱：只有它时按到货价未知拦下，也不冲掉之前的采购价（BSM:1197「不得静默放行」）。 */
+    @Test
+    void zeroPricedRequisitionReceiptIsNotAnArrivalPrice() {
+        String itemId = seedItem();
+        Instant t0 = Instant.now().minusSeconds(60);
+        inventoryRepository.saveStockMovement(transfer(itemId, "free", null, "loc_hv_it", 0L, t0), null);
+        assertThat(highValueDecisionService.decide(itemId, "m_hv_it").basis()).isEqualTo(HighValueDecisionService.BASIS_COST_UNKNOWN);
+
+        inventoryRepository.saveStockMovement(purchaseInbound(itemId, "pr", 1, 600_000L, t0.plusSeconds(1)), null);
+        inventoryRepository.saveStockMovement(transfer(itemId, "free2", null, "loc_hv_it", 0L, t0.plusSeconds(2)), null);
+        assertThat(highValueDecisionService.decide(itemId, "m_hv_it").purchaseUnitCostCent()).isEqualTo(600_000L);
+    }
+
+    private StockMovementRecord transfer(String itemId, String seed, String source, String target, Long unitCostCent, Instant at) {
+        return new StockMovementRecord("mv_hv_tr_" + seed + "_" + itemId, "transfer", itemId, source, target, 1, unitCostCent, null,
+                "inventory_transfer", "to_" + itemId, null, null, List.of(), "completed", at, "m_hv_it");
+    }
+
     private String seedItem() {
         String itemId = "item_hv_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         jdbcTemplate.update("""
