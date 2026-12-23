@@ -51,6 +51,7 @@ class SettlementDoubleWriteEndToEndTests {
         for (String code : seededCodes) {
             com.complex.platform.support.AppendOnlyTestBypass.update(jdbcTemplate, "DELETE FROM settlement_transactions WHERE entitlement_id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM ticket_verifications WHERE entitlement_id = ?", "ent_" + code);
+            jdbcTemplate.update("DELETE FROM ticket_credentials WHERE entitlement_id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM issued_entitlements WHERE id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM ticket_instances WHERE order_id = ?", "order_" + code);
             jdbcTemplate.update("DELETE FROM ticket_orders WHERE id = ?", "order_" + code);
@@ -73,7 +74,7 @@ class SettlementDoubleWriteEndToEndTests {
         String code = seedMerchantEntitlement(suffix, 2, 10001L, "merchant_a");
 
         var response = ticketingService.createVerification(new VerificationRequest(
-                "idem-" + suffix, "qr", code, deviceCode, "point_" + suffix, Map.of("source", "test")));
+                "idem-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceCode, "point_" + suffix, Map.of("source", "test")));
         assertThat(response.status()).isEqualTo("success");
 
         Map<String, Object> row = jdbcTemplate.queryForMap(
@@ -104,14 +105,14 @@ class SettlementDoubleWriteEndToEndTests {
         String code = seedMerchantEntitlement(suffix, 2, 10000L, "merchant_a");
 
         ticketingService.createVerification(new VerificationRequest(
-                "idem-a-" + suffix, "qr", code, deviceCode, "point_" + suffix, Map.of()));
+                "idem-a-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceCode, "point_" + suffix, Map.of()));
         // 第十八批 X 段 196-R1：同一场次内再入场放行不扣次、不再计结算；把首次核销挪到营业日起点之前（模拟下一场，订单未锁定综合体取出厂起点），
         // 第二次才是新一场的扣次核销（@AfterEach 按权益删掉挪过的核销记录）。
         Instant start = businessDays.start(null, null, businessDays.businessDate(null, null, Instant.now()));
         jdbcTemplate.update("UPDATE ticket_verifications SET created_at = ? WHERE entitlement_id = ?",
                 java.sql.Timestamp.from(start.minusSeconds(60)), "ent_" + code);
         ticketingService.createVerification(new VerificationRequest(
-                "idem-b-" + suffix, "qr", code, deviceCode, "point_" + suffix, Map.of()));
+                "idem-b-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceCode, "point_" + suffix, Map.of()));
 
         // #179 append-only：2 次核销 → 2 条独立增量行（不再 upsert 单行累计）。
         Integer count = jdbcTemplate.queryForObject(
@@ -144,7 +145,7 @@ class SettlementDoubleWriteEndToEndTests {
         String code = seedMerchantEntitlement(suffix, 1, null, "merchant_a");
 
         var response = ticketingService.createVerification(new VerificationRequest(
-                "idem-" + suffix, "qr", code, deviceCode, "point_" + suffix, Map.of()));
+                "idem-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceCode, "point_" + suffix, Map.of()));
         assertThat(response.status()).isEqualTo("success");
 
         Integer count = jdbcTemplate.queryForObject(
@@ -163,7 +164,7 @@ class SettlementDoubleWriteEndToEndTests {
         String code = seedDiningEntitlement(suffix, 2, null, "rest_a", 3000L);
 
         var response = ticketingService.createVerification(new VerificationRequest(
-                "idem-dining-" + suffix, "qr", code, deviceCode, "point_" + suffix, Map.of()));
+                "idem-dining-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceCode, "point_" + suffix, Map.of()));
         assertThat(response.status()).isEqualTo("success");
 
         Map<String, Object> row = jdbcTemplate.queryForMap(
@@ -189,7 +190,7 @@ class SettlementDoubleWriteEndToEndTests {
         String code = seedDiningEntitlement(suffix, 1, 0L, "rest_b", 2500L);
 
         var response = ticketingService.createVerification(new VerificationRequest(
-                "idem-dining0-" + suffix, "qr", code, deviceCode, "point_" + suffix, Map.of()));
+                "idem-dining0-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceCode, "point_" + suffix, Map.of()));
         assertThat(response.status()).isEqualTo("success");
 
         Map<String, Object> row = jdbcTemplate.queryForMap(
@@ -220,7 +221,7 @@ class SettlementDoubleWriteEndToEndTests {
         jdbcTemplate.update("""
                 INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at)
                 VALUES (?, ?, 'catering', 'active', now(), now()) ON CONFLICT (id) DO NOTHING
-                """, restaurantMerchantId, "餐饮测试商户-" + restaurantMerchantId);
+                """, restaurantMerchantId, "餐饮测试商户" + restaurantMerchantId.replaceAll("\\D", ""));
         jdbcTemplate.update("""
                 INSERT INTO internal_price_catalog (id, item_code, merchant_id, category, item_name,
                     price_cent, status, is_draft, updated_by, created_at, updated_at)
@@ -256,7 +257,7 @@ class SettlementDoubleWriteEndToEndTests {
                 now.minusSeconds(60), now.plusSeconds(3600), now, now, 1, null,
                 null, null, null, null, parent, 1, null, null));
         ticketingService.createVerification(new VerificationRequest(
-                "idem-in-" + suffix, "qr", entry, deviceCode, "point_" + suffix, Map.of()));
+                "idem-in-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, entry), deviceCode, "point_" + suffix, Map.of()));
         return code;
     }
 

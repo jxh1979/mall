@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 package com.complex.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -186,6 +186,13 @@ class ExportFileJdbcIntegrationTests {
                 + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, merchant_id, project_id)"
                 + " VALUES (?, ?, 'receivable', ?, 'manual', '13812345678', 10000, 0, 10000, 'CNY', DATE '2026-04-05', '2026-03', 'pending_collection',"
                 + " now(), now(), ?, ?)", "arap_b616_" + suffix, "arap_b616_" + suffix, merchant, merchant, project);
+        // 第 868 条：内部核算行的来源编号记付款单号，导出与台账页一样写来源明细里的业务单号。
+        jdbc.update("INSERT INTO ar_ap_items (id, item_no, direction, counterparty_id, source_type, source_id, amount_cent, paid_amount_cent,"
+                + " unpaid_amount_cent, currency, due_date, accounting_period, status, created_at, updated_at, merchant_id, project_id)"
+                + " VALUES (?, ?, 'internal_accounting', 'platform_self', 'ticket_order', ?, 30000, 30000, 0, 'CNY', DATE '2026-04-05', '2026-04', 'settled',"
+                + " now(), now(), ?, ?)", "arap_b868_" + suffix, "arap_b868_" + suffix, "PI" + suffix, merchant, project);
+        jdbc.update("INSERT INTO ar_ap_item_sources (id, ar_ap_item_id, source_type, source_id, amount_cent, created_at)"
+                + " VALUES (?, ?, 'ticket_order', ?, 30000, now())", "arap_src_b868_" + suffix, "arap_b868_" + suffix, "TO" + suffix);
         MockHttpServletResponse ledger = export(account, "/api/v1/finance/ar-ap-items/export");
         assertThat(ledger.getContentType()).isEqualTo(MediaType.APPLICATION_PDF_VALUE);
         Map<String, Object> ledgerRow = jdbc.queryForMap("""
@@ -200,7 +207,8 @@ class ExportFileJdbcIntegrationTests {
         try (PDDocument doc = Loader.loadPDF(ledger.getContentAsByteArray(), myExportPassword(account, (String) ledgerRow.get("id")))) {
             String text = text(doc);
             assertThat(text).contains("应收应付台账", "单据编号", "未收付金额(分)");
-            assertThat(text.replaceAll("\\s", "")).contains("138****5678").doesNotContain("13812345678");
+            assertThat(text.replaceAll("\\s", "")).contains("138****5678").doesNotContain("13812345678")
+                    .contains("TO" + suffix).doesNotContain("PI" + suffix);
         }
     }
 

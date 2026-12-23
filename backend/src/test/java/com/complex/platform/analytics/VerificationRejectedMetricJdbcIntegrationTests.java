@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -13,6 +13,7 @@ import com.complex.platform.access.AccessActor;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.ticketing.IssuedEntitlementRecord;
+import com.complex.platform.ticketing.TicketCodeFixture;
 import com.complex.platform.ticketing.TicketCredentialRecord;
 import com.complex.platform.ticketing.TicketOrderRecord;
 import com.complex.platform.ticketing.TicketingRepository;
@@ -114,16 +115,16 @@ class VerificationRejectedMetricJdbcIntegrationTests {
 
         // 两笔规则拒绝（权益已过期）：409，各落一条 rejected 核销记录；第一笔挪到当日营业日窗之前（前一营业日发生）。
         jdbc.update("UPDATE issued_entitlements SET valid_to = now() - interval '1 hour' WHERE id = ?", entitlement);
-        verify("vrm-rejected-early-" + suffix, code).andExpect(status().isConflict())
+        verify("vrm-rejected-early-" + suffix, TicketCodeFixture.dynamic(jdbc, code)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("ENTITLEMENT_EXPIRED"));
         jdbc.update("UPDATE ticket_verifications SET created_at = ? WHERE entitlement_id = ? AND status = 'rejected'",
                 Timestamp.from(businessDayResolver.start(null, null, d).minusSeconds(60)), entitlement);
-        verify("vrm-rejected-" + suffix, code).andExpect(status().isConflict())
+        verify("vrm-rejected-" + suffix, TicketCodeFixture.dynamic(jdbc, code)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail_code").value("ENTITLEMENT_EXPIRED"));
         jdbc.update("UPDATE issued_entitlements SET valid_to = now() + interval '10 days' WHERE id = ?", entitlement);
 
         // 技术失败（过刷新窗口的动态码）：200、failed/window_expired——ENUM:43 失败与拒绝分列，不计入拒绝数。
-        String expiredToken = "cred_vrm_expired_" + suffix;
+        String expiredToken = TicketCodeFixture.unregistered();
         Instant now = Instant.now();
         ticketing.saveTicketCredential(new TicketCredentialRecord(
                 "tcred_expired_" + code, entitlement, "order_" + code, expiredToken, "nonce_" + code, null, "dynamic_qr",
@@ -134,7 +135,7 @@ class VerificationRejectedMetricJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.result_reason").value("window_expired"));
 
         // 有效票码核销成功。
-        verify("vrm-success-" + suffix, code).andExpect(status().isOk())
+        verify("vrm-success-" + suffix, TicketCodeFixture.dynamic(jdbc, code)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("success"));
         assertThat(jdbc.queryForList(
                 "SELECT status || '/' || coalesce(result_reason, '') FROM ticket_verifications WHERE entitlement_id = ? ORDER BY created_at",
@@ -174,7 +175,7 @@ class VerificationRejectedMetricJdbcIntegrationTests {
     void hourlyTrafficBucketsUseLocalZoneHours() throws Exception {
         LocalDate d = businessDayResolver.businessDate(null, null, Instant.now());
         seed();
-        verify("vrm-hourly-" + suffix, code).andExpect(status().isOk())
+        verify("vrm-hourly-" + suffix, TicketCodeFixture.dynamic(jdbc, code)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("success"));
         Instant at = businessDayResolver.start(businessDayResolver.soleProject(), null, d).plusSeconds(10 * 3600 + 15 * 60);
         jdbc.update("UPDATE ticket_verifications SET created_at = ? WHERE entitlement_id = ? AND status = 'success'",
@@ -208,7 +209,7 @@ class VerificationRejectedMetricJdbcIntegrationTests {
                 merchant, "venue_vrm_" + suffix, "point_" + suffix, 1, 0, 9999L, "active",
                 now.minusSeconds(864000), now.plusSeconds(864000), now, now, 1, null,
                 "virtual", 5500L, "per_use", null, null, 0, null, null));
-        verify("vrm-issued-success-" + suffix, code).andExpect(status().isOk())
+        verify("vrm-issued-success-" + suffix, TicketCodeFixture.dynamic(jdbc, code)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("success"));
 
         assertIssued(d, platformBefore, "2", "0.5");

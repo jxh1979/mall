@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.amusement.*;
 import com.complex.platform.governance.review.SupervisorReviewService;
@@ -97,6 +97,7 @@ final class AmusementTicketJdbcFixture {
         com.complex.platform.support.AppendOnlyTestBypass.update(jdbc,"DELETE FROM settlement_transactions WHERE entitlement_id=?",f.entitlement());
         jdbc.update("DELETE FROM ticket_verifications WHERE entitlement_id=?",f.entitlement());
         jdbc.update("DELETE FROM amusement_verifications WHERE entitlement_id=?",f.entitlement());
+        jdbc.update("DELETE FROM ticket_credentials WHERE entitlement_id=?",f.entitlement());
         jdbc.update("DELETE FROM issued_entitlements WHERE id=?",f.entitlement());
         jdbc.update("DELETE FROM ticket_instances WHERE id=?",f.parent());
         jdbc.update("DELETE FROM ticket_orders WHERE id=?",f.order());

@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -14,6 +14,7 @@ import com.complex.platform.integration.ChannelTicketIssuePort;
 import com.complex.platform.support.CustomerTicketPaymentFixture;
 import com.complex.platform.support.StaffRequestFixture;
 import com.complex.platform.support.TestSecurityActors;
+import com.complex.platform.ticketing.TicketCodeFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.util.Map;
@@ -149,7 +150,7 @@ class SensitiveLocationGuardJdbcIntegrationTests {
         String code = jdbc.queryForObject("SELECT entitlement_code FROM issued_entitlements WHERE order_id = ?", String.class, orderId);
         RequestPostProcessor gate = staffs.staff("usr_r123g_ver_" + s, "staff", f.projectId, f.merchantId, "verification.execute");
         perform(post("/api/v1/ticketing/verifications").with(gate), Map.of("idempotency_key", "r123g-ver-" + s,
-                "credential_type", "entitlement_code", "credential_payload", code), FAR)
+                "credential_type", "entitlement_code", "credential_payload", TicketCodeFixture.dynamic(jdbc, code)), FAR)
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("SENSITIVE_OPERATION_OUT_OF_RANGE"));
         assertThat(jdbc.queryForObject("SELECT used_times FROM issued_entitlements WHERE order_id = ?", Integer.class, orderId)).isZero();
         assertThat(rejections("createTicketVerification", "out_of_range")).isEqualTo(1);

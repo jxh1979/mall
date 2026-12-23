@@ -62,6 +62,7 @@ class SettlementPriceResolutionJdbcIntegrationTests {
         for (String code : seededCodes) {
             com.complex.platform.support.AppendOnlyTestBypass.update(jdbcTemplate, "DELETE FROM settlement_transactions WHERE entitlement_id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM ticket_verifications WHERE entitlement_id = ?", "ent_" + code);
+            jdbcTemplate.update("DELETE FROM ticket_credentials WHERE entitlement_id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM issued_entitlements WHERE id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM ticket_orders WHERE id = ?", "order_" + code);
             jdbcTemplate.update("DELETE FROM entitlement_templates WHERE id = ?", "et_" + code);
@@ -226,7 +227,7 @@ class SettlementPriceResolutionJdbcIntegrationTests {
 
     private void verify(String suffix, String code) {
         var response = ticketingService.createVerification(new VerificationRequest(
-                "idem-" + suffix, "qr", code, deviceCode, "point_" + suffix, Map.of()));
+                "idem-" + suffix, "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceCode, "point_" + suffix, Map.of()));
         assertThat(response.status()).isEqualTo("success");
     }
 
@@ -284,7 +285,7 @@ class SettlementPriceResolutionJdbcIntegrationTests {
                 INSERT INTO merchants (id, merchant_name, merchant_type, status, created_at, updated_at)
                 VALUES (?, ?, 'bar', 'active', now(), now())
                 ON CONFLICT (id) DO NOTHING
-                """, merchantId, "SP测试商户-" + merchantId);
+                """, merchantId, "结算价测试商户" + merchantId.replaceAll("\\D", ""));
     }
 
     /**
@@ -307,7 +308,7 @@ class SettlementPriceResolutionJdbcIntegrationTests {
                 INSERT INTO entitlement_templates (id, name, entitlement_type, default_total_times,
                     default_value_cent, status, bar_item_ref, entitlement_kind, agreement_price_cent,
                     created_at, updated_at)
-                VALUES (?, 'Entry', 'entry', 1, 0, 'active', ?, ?, ?, ?, ?)
+                VALUES (?, '入场', 'entry', 1, 0, 'active', ?, ?, ?, ?, ?)
                 """, templateId, barItemRef, kind, agreementPrice, ts, ts);
         ticketingRepository.saveTicketOrder(new TicketOrderRecord(
                 "order_" + code, "ON-" + code, "cust_" + code, typeId, null, 1,

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -381,7 +381,7 @@ class MultiUseTicketFaceBindingJdbcIntegrationTests {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("idempotency_key", "tk06-" + suffix + "-" + (++seq));
         body.put("credential_type", "qr");
-        body.put("credential_payload", t.code);
+        body.put("credential_payload", TicketCodeFixture.dynamic(jdbc, t.code));
         body.put("device_id", deviceId);
         body.put("point_id", "point_tk06");
         body.put("business_context", Map.of("scenario", "ticket_checkin"));

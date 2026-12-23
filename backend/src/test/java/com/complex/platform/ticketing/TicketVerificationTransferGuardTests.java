@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -28,6 +28,7 @@ import org.springframework.context.ApplicationEventPublisher;
 class TicketVerificationTransferGuardTests {
 
     private static final String ENTITLEMENT_CODE = "TRF-GUARD-1";
+    private static final String TOKEN = TicketCodeFixture.unregistered();
     private static final String PARENT_ID = "tkt_parent_1";
 
     private IssuedEntitlementRecord slotEntitlement() {
@@ -51,7 +52,7 @@ class TicketVerificationTransferGuardTests {
         TicketingRepository repository = mock(TicketingRepository.class);
         when(repository.terminalDeviceExists(any())).thenReturn(true);
         IssuedEntitlementRecord entitlement = slotEntitlement();
-        when(repository.findIssuedEntitlementByCode(ENTITLEMENT_CODE)).thenReturn(Optional.of(entitlement));
+        TicketCodeFixture.stub(repository, TOKEN, entitlement);
         when(repository.findTicketInstanceById(PARENT_ID)).thenReturn(Optional.of(activeParent()));
         when(repository.existsPendingTransferForSlot(PARENT_ID, 1)).thenReturn(true);
         when(repository.atomicUseEntitlement(eq("issued_1"), any()))
@@ -61,7 +62,7 @@ class TicketVerificationTransferGuardTests {
                 repository, mock(ApplicationEventPublisher.class), null, null, null, null);
 
         Throwable outcome = org.assertj.core.api.Assertions.catchThrowable(() -> service.createVerification(new VerificationRequest(
-                "guard-race-1", "qr", ENTITLEMENT_CODE, "dev_1", "gate_1", Map.of())));
+                "guard-race-1", "qr", TOKEN, "dev_1", "gate_1", Map.of())));
         if (outcome instanceof ApiException api) {
             org.assertj.core.api.Assertions.assertThat(api.code()).isNotEqualTo("TICKET_TRANSFER_PENDING");
         }
@@ -80,9 +81,9 @@ class TicketVerificationTransferGuardTests {
                 "merchant_1", null, null, 1, 0, 100L, "active",
                 null, null, now, now, 1, null, null, null, null, null, null, 0, null, null);
         TicketCredentialRecord credential = new TicketCredentialRecord(
-                "credential_1", "issued_1", "order_1", "cred_tok1", "nonce1", "hash1", "dynamic_qr",
+                "credential_1", "issued_1", "order_1", TOKEN, "nonce1", "hash1", "dynamic_qr",
                 now, now.plusSeconds(60), "active", 1, now, now, 60, now, null, null);
-        when(repository.findTicketCredentialByToken("cred_tok1")).thenReturn(Optional.of(credential));
+        when(repository.findTicketCredentialByToken(TOKEN)).thenReturn(Optional.of(credential));
         when(repository.findIssuedEntitlementById("issued_1")).thenReturn(Optional.of(entitlement));
         when(repository.atomicUseEntitlement(eq("issued_1"), any()))
                 .thenReturn(Optional.of(entitlement.useOnce(now)));
@@ -94,7 +95,7 @@ class TicketVerificationTransferGuardTests {
                 repository, mock(ApplicationEventPublisher.class), null, null, null, null);
 
         assertThatThrownBy(() -> service.createVerification(new VerificationRequest(
-                "guard-cas-1", "dynamic_qr", "cred_tok1", "dev_1", "gate_1", Map.of())))
+                "guard-cas-1", "dynamic_qr", TOKEN, "dev_1", "gate_1", Map.of())))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).code())
                 .isEqualTo("CREDENTIAL_EXPIRED");

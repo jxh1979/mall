@@ -58,6 +58,7 @@ class SessionEntryPassJdbcIntegrationTests {
             jdbcTemplate.update("DELETE FROM entitlement_entry_records WHERE entitlement_id = ?", "ent_" + code);
             com.complex.platform.support.AppendOnlyTestBypass.update(jdbcTemplate, "DELETE FROM settlement_transactions WHERE entitlement_id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM ticket_verifications WHERE entitlement_id = ?", "ent_" + code);
+            jdbcTemplate.update("DELETE FROM ticket_credentials WHERE entitlement_id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM issued_entitlements WHERE id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM ticket_orders WHERE id = ?", "order_" + code);
             jdbcTemplate.update("DELETE FROM entitlement_templates WHERE id = ?", "et_" + code);
@@ -164,7 +165,7 @@ class SessionEntryPassJdbcIntegrationTests {
 
     private VerificationResponse verify(String suffix, String code) {
         return ticketingService.createVerification(new VerificationRequest(
-                "idem-" + suffix + "-" + System.nanoTime(), "qr", code, deviceCode, "point_" + suffix, Map.of()));
+                "idem-" + suffix + "-" + System.nanoTime(), "qr", TicketCodeFixture.dynamic(jdbcTemplate, code), deviceCode, "point_" + suffix, Map.of()));
     }
 
     private int usedTimes(String code) {
@@ -255,7 +256,7 @@ class SessionEntryPassJdbcIntegrationTests {
                 INSERT INTO entitlement_templates (id, name, entitlement_type, default_total_times,
                     default_value_cent, status, venue_id, entitlement_kind, agreement_price_cent,
                     consumption_window, created_at, updated_at)
-                VALUES (?, 'Entry', 'entry', 1, 0, 'active', ?, 'virtual', ?, ?, ?, ?)
+                VALUES (?, '入场', 'entry', 1, 0, 'active', ?, 'virtual', ?, ?, ?, ?)
                 """, templateId, venueId, agreementPrice, window, ts, ts);
         ticketingRepository.saveTicketOrder(new TicketOrderRecord(
                 "order_" + code, "ON-" + code, "cust_" + code, typeId, null, 1,

@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V2.07
+文档版本：V2.08
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19893,3 +19893,24 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 验证。变基到新主干后重跑，后端全量与前端全量都没有红，前端类型检查通过。
 - 18FG 合并前变基（2026-12-23）：本段自 ccd9926b 变基到 origin/main 633da59f；合并时 OpenAPI 共 1502 个操作（主干 1501）、info.version V1.68、决策台账 V2.07，Flyway 最新 V954（共 689 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18FG 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 f7e5cf29 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8961 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 41 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2553；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-23 02:54 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+- 18FG 合并前变基（2026-12-23）：本段自 6bdd2587 变基到 origin/main ccd9926b；迁移按原序顺延改号 V882→V953、V883→V954；合并时 OpenAPI 共 1502 个操作（主干 1501）、info.version V1.68、决策台账 V2.07，Flyway 最新 V954（共 689 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+
+- 18FK 落地位置补记（2026-12-22）：第十八批 FK 段（batch187）。来源是整仓审计（2026-12-22 报告），操作员 2026-12-22 回复都开修复段，本段修待开发清单第 853、867、868、878 条（漏配奖励规则照常入场、64 位动态票码、线上付款与超时取消、票务清单按订单收窄）。迁移 V959 把已发放权益与核销记录两张表的固定票号上限改为 64 位，没有新增操作、权限码和请求字段。三份业务 HTML 没改。各条落地位置见下。
+  - 第 853 条，漏配奖励规则不挡客人入场。TicketRewardService.used 取积分、成长值、全国等待期三份规则改用 effectiveOptional，缺任意一份即留痕 ticket.reward.blocked（失败码 TICKET_REWARD_CONFIG_REQUIRED，业务号为核销记录号）后返回，这次核销的奖励整份不发，核销照常成功。依据积分 PRD §7.4「缺少对应有效规则时该项不计算」。核对 AmusementUnlimitedBusinessDayJdbcIntegrationTests.memberIsAdmittedWithoutRewardWhenARewardRuleIsMissing。
+  - 第 867 条，动态核销码 64 位，核销只认动态码。依据操作员 2026-12-22 原话：“这是一个测试系统，所以没有说有旧码，票码存储上限按照六十四位来，要求加上防伪验证时间戳。按时间去这个自动更新。字母和数字都接受。”另依 BSM:585（出示给人验证的码都是动态码，不是固定的图）与 BSM:741（截图无效，现场必须在线核验）。
+    - 两种码由 TicketCodes 统一生成。动态核销码 64 位＝北京时间签发时刻 17 位＋随机 47 位，只含数字和大写字母。固定票号 24 位＝类别 1 位（P 门票、C 补偿）＋年份 2 位＋随机 21 位，只用来查单对账。
+    - 门票核销、游乐入场、游乐出场三个口（createTicketVerification、createAmusementVerification、createAmusementExitVerification）收到固定票号一律返回 DYNAMIC_CODE_REQUIRED，提示请客人打开票码出示动态二维码，不扣次、不落核销记录。previewTicketVerification 仍可按票号查看，后台按票号查单照旧。
+    - 刷新间隔、签名、只存散列、过窗作废、转赠即作废都没变。操作员已说明没有旧码，不写兼容。
+    - 核对 TicketDynamicCodeProdHttpTests 全类、TicketingServiceTests.perOrderQuantityFansOutIntoParentTicketsEachWithPersonSlots、ParkWideFaultCompensationJdbcIntegrationTests.snapshotThenSecondRoleConfirmIssuesCompensationOnce。
+  - 第 868 条，接支付渠道前的四处。
+    - 接真渠道的两条硬要求写进 PaymentGatewayPort：下单、查单、退款的网络调用移到数据库事务之外，每次 3 秒内超时；渠道单按 PaymentGatewayRequest.expiresAt 失效。数据库连接数 40（COMPLEX_DATABASE_POOL_SIZE）写入安装脚本与 160 样例，后端缺省值不改，release-package.test.mjs 有断言。
+    - CustomerOnlinePaymentSettlementJob 只查创建满 30 秒、不超过 24 小时的付款单，渠道单创建后 23 小时失效。核对 CustomerOnlinePaymentSettlementJobJdbcIntegrationTests 的 channelOrderExpiresWithinSettlementWindow、jobIgnoresIntentsOlderThanOneDay。
+    - TicketOrderService.cancelExpiredUnpaidOrders 每单各开一个事务，单笔失败记日志后继续。TicketOrderExpiryJob 的超时取消与过期票处理两步各自兜错。核对同类 expiryCancelsEachOrderInItsOwnTransaction 与 TicketOrderExpiryJobTests。
+    - 删除 FinanceService.voidPendingPaymentIntent，重新发起付款时旧付款单留在待付。票务旧单迟到付成由结算作业登记原路待退（ticket_payment_rejection）。CustomerPaymentService.settleDeposit 认本订台任一定金付款单，先付成的算定金，之后又到账的按付款单号登记原路待退（bar_deposit_rejection）；定金从未付成而到账的是当前那笔时仍按订台号登记，以保留退款短信。核对 CustomerPaymentJdbcIntegrationTests.oldIntentPaidAfterSwitchingIsRefundedBySettlementJob、BarReservationHoldJdbcIntegrationTests 的 oldDepositIntentPaidAfterDepositPaidIsRefundedByIntent 与 oldDepositIntentPaidFirstCountsAsDeposit。
+    - 连带修正：FinanceService.recordInternalAccountingRevenue 的台账行来源编号改记付款单号，业务单号留在来源明细，ArApListLabels 的「来源单据」仍显示业务单号。原来记业务单号，同一订单第二笔到账会撞来源唯一约束、整笔回滚。台账导出（带密码 PDF 与可编辑版共用 FinanceService.arApExportRow）的「来源编号」对内部核算行同样取来源明细，与台账页对得上，其他方向的行照旧。核对 ExportFileJdbcIntegrationTests.auditAndLedgerExportsAreProtectedPdfsRecordingFiltersAndScope。
+  - 第 878 条，票实例与门票转赠两张后台清单按所属订单收窄。TicketListProjectScope.instances、TicketListProjectScope.transfers 供 listTicketInstances、listTicketTransfers 调用。商户账号只列本商户受理或本酒吧的订单，不挂商户的账号只列可触及综合体的订单，平台管理员与最高权限不限。依据 PGM:528 第④类（看不到别的商户和别的项目的数据）与 PGM:659（所有业务数据默认按项目隔离）。取代 18DD 判定 J456-12 与 18DL 控制席判定改动 4「票券实例清单不收窄」：那时因后台没有页面调用而不做，这次按接口防越权收窄。核对 TicketInstanceTransferScopeProdHttpTests。
+  - 与 18FD 段放在一起核过。18FD 改的是抽成冲正行到期日、合作方券应付与换账户审批，与本段改的 FinanceService 方法不重叠；内部核算行的来源编号只有台账页与台账导出两处要显示业务单号，都已改取来源明细，没有别处按业务单号取数。
+  - 验证。变基到 6bdd2587 后，后端全量、前端类型检查与单测都已重跑为绿。本段改到的不回滚测试里，还是英文或带字母后缀的权益模板名、商户名一并改成中文加纯数字，随后端全量验证。
+  - 本段边界。真实支付渠道对接仍未做（B 类第 41 条）。第三方渠道团购码核销、一体机领取屏文字与两步操作另行登记，本段没改。
+- 18FK 合并前变基（2026-12-23）：本段自 6bdd2587 变基到 origin/main 8f1d7ebd；合并时 OpenAPI 共 1502 个操作（主干 1502）、info.version V1.69、决策台账 V2.08，Flyway 最新 V959（共 690 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18FK 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 c2cd67d5 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8977 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 41 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2553；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-23 03:39 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

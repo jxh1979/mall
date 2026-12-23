@@ -1,6 +1,8 @@
 package com.complex.platform.finance.gateway;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
+
+import java.time.Instant;
 
 /**
  * 支付渠道请求（端口入参，厂商无关）。
@@ -16,6 +18,7 @@ package com.complex.platform.finance.gateway;
  * @param fundMode          AUD-013 资金模式（merchant_prepaid=商户预收直达商户 / platform_collect=平台代收；null=平台自营）
  * @param terminalType      ROOT-03-R18 付款端（app=客人手机应用 / miniapp=客人小程序；null=其他端），取门禁派生的可信终端，
  *                          真实适配器据此签发对应端的拉起参数（{@link PaymentClientLaunch}）
+ * @param expiresAt         渠道单失效时刻，真实适配器下单时须照此设置（只有收款下单带，其余为 null）
  */
 public record PaymentGatewayRequest(
         String businessOrderType,
@@ -26,18 +29,19 @@ public record PaymentGatewayRequest(
         String gatewayRef,
         String payeeMerchantId,
         String fundMode,
-        String terminalType
+        String terminalType,
+        Instant expiresAt
 ) {
     /** 兼容构造（无收款主体/资金模式=平台收款）：既有退款/查询调用方沿用。 */
     public PaymentGatewayRequest(String businessOrderType, String businessOrderId,
                                  long amountCent, String currency, String channel, String gatewayRef) {
-        this(businessOrderType, businessOrderId, amountCent, currency, channel, gatewayRef, null, null, null);
+        this(businessOrderType, businessOrderId, amountCent, currency, channel, gatewayRef, null, null, null, null);
     }
 
     /** 兼容构造（无付款端）：既有退款/查询/渠道确认回执沿用。 */
     public PaymentGatewayRequest(String businessOrderType, String businessOrderId, long amountCent, String currency,
                                  String channel, String gatewayRef, String payeeMerchantId, String fundMode) {
-        this(businessOrderType, businessOrderId, amountCent, currency, channel, gatewayRef, payeeMerchantId, fundMode, null);
+        this(businessOrderType, businessOrderId, amountCent, currency, channel, gatewayRef, payeeMerchantId, fundMode, null, null);
     }
 
     public static PaymentGatewayRequest of(String businessOrderType, String businessOrderId,

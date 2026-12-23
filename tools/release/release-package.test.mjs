@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 // ROOT-06 R6：统一发布包构建器与安装向导的沙箱演练（BSM「能自动识别环境的安装包 + 内附教程」条，BSM:1973、1974、1966、1967）。
 // ROOT-03 R16：包里登记客人安卓 App（有则带上、教程写包内位置），客人 iPhone App 与微信小程序未登记入口即写「尚未发布」。
 // 只在临时目录里跑：COMPLEX_INSTALL_ROOT 指向沙箱根，systemctl/nginx/psql 等系统命令全部换成 PATH 前置的假命令；
@@ -217,6 +217,7 @@ test("安装：没插授权 U 盘即装测试环境（首装）", () => {
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /本机识别为：测试环境/);
   assert.match(read(`${testRoot}/etc/complex/complex.env`), /^SPRING_PROFILES_ACTIVE=prod$/m);
+  assert.match(read(`${testRoot}/etc/complex/complex.env`), /^COMPLEX_DATABASE_POOL_SIZE=40$/m);
   const verify = spawnSync("bash", [path.join(repo, "ops/keyvault/verify-provisioned.sh"), `${testRoot}/etc/complex/secrets.env`], { encoding: "utf8" });
   assert.equal(verify.status, 0, verify.stdout + verify.stderr);
   assert.equal(fs.statSync(`${testRoot}/etc/complex/test-keys/passphrase`).mode & 0o777, 0o600);

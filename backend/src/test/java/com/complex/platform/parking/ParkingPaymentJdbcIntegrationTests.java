@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -109,7 +109,7 @@ class ParkingPaymentJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data[0].session_ref").value("P1"))
                 .andExpect(jsonPath("$.data[0].grace_until").exists());
         // 收入进内部核算台账：来源停车费。
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_type='parking_fee' AND source_id=?",
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_item_sources WHERE source_type='parking_fee' AND source_id=?",
                 Integer.class, paymentId)).isEqualTo(1);
     }
 

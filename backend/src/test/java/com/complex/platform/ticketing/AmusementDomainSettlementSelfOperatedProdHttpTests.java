@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -105,7 +105,7 @@ class AmusementDomainSettlementSelfOperatedProdHttpTests {
 
         String body = mockMvc.perform(post("/api/v1/ticketing/verifications").with(gate).contentType(MediaType.APPLICATION_JSON)
                         .content(JSON.writeValueAsString(Map.of("idempotency_key", "ads_self_" + f.code(), "credential_type", "qr",
-                                "credential_payload", f.code(), "device_id", f.device(), "point_id", f.point(),
+                                "credential_payload", TicketCodeFixture.dynamic(jdbc, f.code(), TicketCodeFixture.PROD_SECRET), "device_id", f.device(), "point_id", f.point(),
                                 "business_context", Map.of("scenario", "ticket_checkin", "staff_id", "gate")))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("success"))

@@ -1,6 +1,6 @@
 package com.complex.platform.dividend;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -13,6 +13,7 @@ import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.support.EntityTaxFixture;
 import com.complex.platform.support.WebLoginFixture;
 import com.complex.platform.ticketing.IssuedEntitlementRecord;
+import com.complex.platform.ticketing.TicketCodeFixture;
 import com.complex.platform.ticketing.TicketOrderRecord;
 import com.complex.platform.ticketing.TicketingRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -255,7 +256,7 @@ class DividendBarExtraRevenueProdHttpTests {
                 "ver_" + entry, "V-" + entry, "ent_" + entry, entry, entry, device, bar, bar);
         String body = mockMvc.perform(post("/api/v1/ticketing/verifications").with(barStaff).contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("idempotency_key", "dbx-verify-" + tag + "-" + s, "credential_type", "qr",
-                                "credential_payload", code, "device_id", device, "point_id", bar, "business_context", Map.of()))))
+                                "credential_payload", TicketCodeFixture.dynamic(jdbc, code, TicketCodeFixture.PROD_SECRET), "device_id", device, "point_id", bar, "business_context", Map.of()))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("success"))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);

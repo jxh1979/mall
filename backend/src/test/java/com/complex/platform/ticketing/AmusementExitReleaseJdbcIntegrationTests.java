@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -92,6 +92,7 @@ class AmusementExitReleaseJdbcIntegrationTests {
         for (String code : seededCodes) {
             com.complex.platform.support.AppendOnlyTestBypass.update(jdbcTemplate, "DELETE FROM settlement_transactions WHERE entitlement_id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM ticket_verifications WHERE entitlement_id = ?", "ent_" + code);
+            jdbcTemplate.update("DELETE FROM ticket_credentials WHERE entitlement_id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM issued_entitlements WHERE id = ?", "ent_" + code);
             jdbcTemplate.update("DELETE FROM ticket_instances WHERE order_id = ?", "order_" + code);
             jdbcTemplate.update("DELETE FROM ticket_orders WHERE id = ?", "order_" + code);
@@ -120,7 +121,7 @@ class AmusementExitReleaseJdbcIntegrationTests {
 
         // 出场：同权益 → 定位未释放入场 → project 维并发快照 -1 回落 0、入场 released_at 落值、写 exit 记录。
         var exit = amusementService.exitVerification(new AmusementExitRequest(
-                "exit-" + suffix, code, pointId, deviceCode, "staff_" + suffix, List.of()));
+                "exit-" + suffix, TicketCodeFixture.dynamic(jdbcTemplate, code), pointId, deviceCode, "staff_" + suffix, List.of()));
         assertThat(exit.direction()).isEqualTo("exit");
         assertThat(projectSnapshotOccupied(projectId)).isEqualTo(0);   // 出场 -1（证伪：注掉 -N 则仍=1，断言红）
         assertThat(activeEntryCount(projectId)).isEqualTo(0);          // 入场已释放
@@ -142,9 +143,9 @@ class AmusementExitReleaseJdbcIntegrationTests {
         assertThat(projectSnapshotOccupied(projectId)).isEqualTo(2);
 
         var first = amusementService.exitVerification(new AmusementExitRequest(
-                "exit1-" + suffix, code, pointId, deviceCode, "staff", List.of()));
+                "exit1-" + suffix, TicketCodeFixture.dynamic(jdbcTemplate, code), pointId, deviceCode, "staff", List.of()));
         var second = amusementService.exitVerification(new AmusementExitRequest(
-                "exit2-" + suffix, code, pointId, deviceCode, "staff", List.of()));
+                "exit2-" + suffix, TicketCodeFixture.dynamic(jdbcTemplate, code), pointId, deviceCode, "staff", List.of()));
 
         assertThat(first.entryVerificationId()).isEqualTo(second.entryVerificationId()); // 幂等：同一入场
         assertThat(projectSnapshotOccupied(projectId)).isEqualTo(1);   // 只 -1 一次（证伪：重复减则=0，断言红）
@@ -158,6 +159,8 @@ class AmusementExitReleaseJdbcIntegrationTests {
         String pointId = "point_dbl_" + suffix;
         String projectId = seedOpenProjectWithSession(suffix, pointId, 5);
         String code = seedAmusementEntitlement(suffix, 2);
+        // 首笔事务持权益行锁，第二枚码须先签好，否则等在签码上、到不了项目锁。
+        String secondCode = TicketCodeFixture.dynamic(jdbcTemplate, code);
         CountDownLatch firstStored = new CountDownLatch(1), commitFirst = new CountDownLatch(1);
         CountDownLatch secondStarted = new CountDownLatch(1);
         AtomicInteger secondPid = new AtomicInteger();
@@ -186,7 +189,7 @@ class AmusementExitReleaseJdbcIntegrationTests {
                     return new TransactionTemplate(transactionManager).execute(status -> {
                         secondPid.set(jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
                         secondStarted.countDown();
-                        return verify(suffix + "second", code, pointId);
+                        return verifyLive(suffix + "second", secondCode, pointId);
                     });
                 } finally { com.complex.platform.support.TestSecurityActors.clear(); }
             });
@@ -228,7 +231,7 @@ class AmusementExitReleaseJdbcIntegrationTests {
         String code = seedAmusementEntitlement(suffix, 1); // 未曾入场
 
         assertThatThrownBy(() -> amusementService.exitVerification(new AmusementExitRequest(
-                "exit-noentry-" + suffix, code, pointId, deviceCode, "staff", List.of())))
+                "exit-noentry-" + suffix, TicketCodeFixture.dynamic(jdbcTemplate, code), pointId, deviceCode, "staff", List.of())))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("没有进行中的游乐入场");
         assertThat(exitCount(projectId)).isEqualTo(0);                 // 不写脏 exit
@@ -252,7 +255,7 @@ class AmusementExitReleaseJdbcIntegrationTests {
 
         // 出场仅释放原入场事实对应的项目人数。
         amusementService.exitVerification(new AmusementExitRequest(
-                "exit-sess-" + suffix, code, pointId, deviceCode, "staff", List.of()));
+                "exit-sess-" + suffix, TicketCodeFixture.dynamic(jdbcTemplate, code), pointId, deviceCode, "staff", List.of()));
         assertThat(projectSnapshotOccupied(projectId)).isEqualTo(0);   // 并发在场回收
         assertThat(sessionUsedCapacity(projectId)).isZero();
     }
@@ -260,8 +263,12 @@ class AmusementExitReleaseJdbcIntegrationTests {
     // ===== helpers =====
 
     private VerificationResponse verify(String suffix, String code, String pointId) {
+        return verifyLive(suffix, TicketCodeFixture.dynamic(jdbcTemplate, code), pointId);
+    }
+
+    private VerificationResponse verifyLive(String suffix, String liveCode, String pointId) {
         return ticketingService.createVerification(new VerificationRequest(
-                "idem-" + suffix + "-" + System.nanoTime(), "qr", code, deviceCode, pointId, Map.of()));
+                "idem-" + suffix + "-" + System.nanoTime(), "qr", liveCode, deviceCode, pointId, Map.of()));
     }
 
     private int projectSnapshotOccupied(String projectId) {
@@ -348,7 +355,7 @@ class AmusementExitReleaseJdbcIntegrationTests {
         jdbcTemplate.update("""
                 INSERT INTO entitlement_templates (id, name, entitlement_type, default_total_times,
                     default_value_cent, status, entitlement_kind, created_at, updated_at)
-                VALUES (?, 'AmusePass', 'amusement_pass', ?, 5500, 'active', 'virtual', ?, ?)
+                VALUES (?, '出场释放测试权益', 'amusement_pass', ?, 5500, 'active', 'virtual', ?, ?)
                 """, templateId, totalTimes, ts, ts);
         ticketingRepository.saveTicketOrder(new TicketOrderRecord(
                 "order_" + code, "ON-" + code, "cust_" + code, typeId, null, 1,

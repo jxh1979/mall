@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -31,6 +31,8 @@ import static com.complex.platform.common.Strings.requireText;
 
 @Service
 public class TicketOrderService {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TicketOrderService.class);
 
     private static final String CURRENCY_CNY = "CNY";
     // 批6：第三方渠道回流出票的订单 sales_channel=具体渠道码（与 IntegrationValidation.CHANNELS 对齐），
@@ -478,7 +480,7 @@ public class TicketOrderService {
 
     /**
      * ROOT-03-R4（BSM 第 859 行「通过官方 App/小程序购票……查看支付结果」）客人本人订单发起在线付款：金额由服务端定＝此刻待付金额（R20 扣除已成功各笔），
-     * 不收客户端金额；同一订单尚未付款的旧在线付款单一律作废，只留本次一笔。
+     * 不收客户端金额。旧付款单留在待付：渠道没有关单，客人之后仍可能付成，由结算作业查到并按 {@link #confirmPayment} 原路待退。
      */
     public PaymentIntentRecord createCustomerOnlinePayment(String orderId, String customerId, String channel, String idempotencyKey) {
         TicketOrderRecord order = repository.findTicketOrderByIdForUpdate(requireText(orderId, "order_id"))
@@ -496,16 +498,11 @@ public class TicketOrderService {
             if (!"created".equals(pending.status())) {
                 continue;
             }
-            // ROOT-03-R18（BSM 第 859 行「客人付款成功后必须出票」）：作废前先向渠道查这笔——客人已在渠道付款只是没回前台的，按同一确认内核到账出票、
-            // 不再拉起新的一笔，返回这笔已成功的付款；渠道确认未付或渠道未启用（不可能付成）的才作废。
+            // ROOT-03-R18（BSM 第 859 行「客人付款成功后必须出票」）：先向渠道查这笔——客人已在渠道付款只是没回前台的，按同一确认内核到账出票、
+            // 不再拉起新的一笔，返回这笔已成功的付款。
             if (financeService.gatewayReportsPaid(pending.id())
                     && "paid".equals(settleOnlinePayment(order.id(), pending.id(), customerId).order().payStatus())) {
                 return financeService.findPaymentIntent(pending.id()).orElseThrow();
-            }
-            if (financeService.voidPendingPaymentIntent(pending.id())) {
-                repository.saveTicketPaymentIntent(new TicketPaymentIntentRecord(pending.id(), pending.businessOrderType(),
-                        pending.businessOrderId(), pending.amountCent(), pending.currency(), pending.channel(), "voided",
-                        pending.createdAt(), now));
             }
         }
         long remaining = order.amountCent() - paidAmountCent(order.id());
@@ -558,24 +555,33 @@ public class TicketOrderService {
     }
 
     /**
-     * 系统定时任务（2a-5）：取消所有超时未支付订单并回补库存。无认证上下文，直接走原子方法（每单独立原子取消+释放）。
+     * 系统定时任务（2a-5）：取消所有超时未支付订单并回补库存。无认证上下文；调用方不得开事务，这里每单各开一个，
+     * 单笔失败只回滚自己、下轮再试。
      * @return 实际释放库存的订单数。
      */
     int cancelExpiredUnpaidOrders(Instant cutoff) {
         int released = 0;
         for (TicketOrderRecord order : repository.listExpiredUnpaidOrders(cutoff)) {
-            // ROOT-03-R18：取消前先向渠道查该单待付的在线付款单，已付的照常出票、不取消。
-            if (settledByPendingOnlinePayment(order)) {
-                continue;
-            }
-            if (repository.atomicCancelUnpaidOrder(order.id(), Instant.now()) > 0) {
-                repository.releaseTicketStock(order.ticketTypeId(), order.quantity());
-                // ROOT-03-R20：未足额超时取消的，已收各笔原路退回。
-                refundAllReceived(order, "票务订单 " + order.id() + " 超时未付足取消，已收款原路退回");
-                released++;
+            try {
+                if (inSavepoint(() -> cancelExpiredUnpaidOrder(order))) {
+                    released++;
+                }
+            } catch (RuntimeException failure) {
+                log.warn("expired ticket order {} not cancelled this round", order.id(), failure);
             }
         }
         return released;
+    }
+
+    private boolean cancelExpiredUnpaidOrder(TicketOrderRecord order) {
+        // ROOT-03-R18：取消前先向渠道查该单待付的在线付款单，已付的照常出票、不取消。
+        if (settledByPendingOnlinePayment(order) || repository.atomicCancelUnpaidOrder(order.id(), Instant.now()) == 0) {
+            return false;
+        }
+        repository.releaseTicketStock(order.ticketTypeId(), order.quantity());
+        // ROOT-03-R20：未足额超时取消的，已收各笔原路退回。
+        refundAllReceived(order, "票务订单 " + order.id() + " 超时未付足取消，已收款原路退回");
+        return true;
     }
 
     private boolean settledByPendingOnlinePayment(TicketOrderRecord order) {
@@ -745,7 +751,7 @@ public class TicketOrderService {
                 // D6：满额份额按人拆用与净额同一 allocateEvenly（不丢分），逐人满额−净额即该人折扣。
                 long[] perPersonFull = unitFull == null ? null : allocateEvenly(unitFull, peopleCount);
                 for (int p = 0; p < peopleCount; p++) {
-                    String entitlementCode = "P0-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+                    String entitlementCode = TicketCodes.entitlementCode('P', now);
                     Long allocatedRevenue = perPersonRevenue == null ? null : perPersonRevenue[p];
                     Long componentFull = perPersonFull == null ? null : perPersonFull[p];
                     IssuedEntitlementRecord entitlement = new IssuedEntitlementRecord(

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.support.AppendOnlyTestBypass;
 import com.complex.platform.ticketing.IssuedEntitlementRecord;
+import com.complex.platform.ticketing.TicketCodeFixture;
 import com.complex.platform.ticketing.TicketOrderRecord;
 import com.complex.platform.ticketing.TicketingRepository;
 import com.complex.platform.ticketing.VerificationReversedEvent;
@@ -104,6 +105,7 @@ class TicketSettlementBusinessMonthJdbcTests {
         AppendOnlyTestBypass.update(jdbc, "DELETE FROM settlement_transactions WHERE project_id = ?", project);
         for (String code : codes) {
             jdbc.update("DELETE FROM ticket_verifications WHERE entitlement_id = ?", "ent_" + code);
+            jdbc.update("DELETE FROM ticket_credentials WHERE entitlement_id = ?", "ent_" + code);
             jdbc.update("DELETE FROM issued_entitlements WHERE id = ?", "ent_" + code);
             jdbc.update("DELETE FROM ticket_instances WHERE order_id = ?", "order_" + code);
             jdbc.update("DELETE FROM ticket_orders WHERE id = ?", "order_" + code);
@@ -306,7 +308,7 @@ class TicketSettlementBusinessMonthJdbcTests {
                         .contentType(MediaType.APPLICATION_JSON).content("""
                                 {"idempotency_key": "r189-verify-%s", "credential_type": "qr", "credential_payload": "%s",
                                  "device_id": "%s", "point_id": "point_%s", "business_context": {}}
-                                """.formatted(UUID.randomUUID(), code, device, s)))
+                                """.formatted(UUID.randomUUID(), TicketCodeFixture.dynamic(jdbc, code), device, s)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("success"));
     }

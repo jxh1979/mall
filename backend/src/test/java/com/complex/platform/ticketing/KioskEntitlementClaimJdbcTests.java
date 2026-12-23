@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -540,7 +540,7 @@ class KioskEntitlementClaimJdbcTests {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("idempotency_key", key);
         body.put("credential_type", "qr");
-        body.put("credential_payload", code);
+        body.put("credential_payload", TicketCodeFixture.dynamic(jdbc, code));
         body.put("device_id", deviceRow);
         body.put("point_id", space);
         body.put("business_context", Map.of("scenario", "kiosk_claim"));

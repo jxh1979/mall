@@ -28,7 +28,7 @@ class TicketCredentialSignatureTests {
     private static final String ENTITLEMENT_CODE = "P0-SIG-1";
     private static final String ENTITLEMENT_ID = "issued_1";
     private static final String DEVICE_ID = "dev_gate_1";
-    private static final String TOKEN = "cred_token_1";
+    private static final String TOKEN = TicketCodeFixture.unregistered();
     private static final String NONCE = "nonce_sig_1";
 
     private final TicketCredentialSigner signer = new TicketCredentialSigner("unit-test-secret", "v1");

@@ -1,6 +1,6 @@
-# 应收应付台账开发设计 V0.21
+# 应收应付台账开发设计 V0.22
 
-> 版本：V0.21 ｜ 最后更新：2026-12-22（第十八批 FG 段更新盘点差异落地列：加清点时刻、去掉批次号。第十八批 ED 段补 `bar_deposit_refund` 来源与收银台当场退的例外。第十八批 FL 段第 862 条：P0-B 红冲补连续补录的底数行。第十八批 EA 段更新两类跨主体拨付、赠饮及内部价券追溯付款时点。第十八批 DZ 段更新离职员工应收来源。第十八批 DU 段：`single_bar_service_fee` 计费月与所用服务费版本对美团、抖音回流带客人付款时刻的单按那一刻，补渠道晚到的作废重开与补收行，`single_bar_service_fee_adjustments` 补 `refund_carried_cent`、`late_carried_cent` 说明；第十八批 DT 段：`pass_domain_direct_settlement` 显示名改「通票指定店代付」、含「其他」商户档案主管公司代付回收，组合通票往来的「其他」行按主管公司分；第十八批 BK 段：§6D.3 补库存差异过账范围与台账项目归属；第十八批 AV 段：`compensation_fulfillment`、`compensation_fulfillment_recovery` 会计期间改按提供方营业日定月；第十八批 AL 段：§4.3 F-OPS-07 补更正，锁定后补录审批改走统一审批；第十八批 AI 段补 `pass_domain_share`、`pass_domain_direct_settlement`、`pass_unverified_attribution` 来源，`single_bar_service_fee` 计费月改按该酒吧营业日；第九批补 `saved_bottle_remedy`、`saved_bottle_remedy_recovery` 来源；第八批补 `compensation_fulfillment`、`compensation_fulfillment_recovery`、`single_bar_service_fee`、`ticket_distribution_recovery` 来源）｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
+> 版本：V0.22 ｜ 最后更新：2026-12-22（第十八批 FK 段：§6.4 客人在线到账的内部核算行来源编号记付款单号。第十八批 FG 段更新盘点差异落地列：加清点时刻、去掉批次号。第十八批 ED 段补 `bar_deposit_refund` 来源与收银台当场退的例外。第十八批 FL 段第 862 条：P0-B 红冲补连续补录的底数行。第十八批 EA 段更新两类跨主体拨付、赠饮及内部价券追溯付款时点。第十八批 DZ 段更新离职员工应收来源。第十八批 DU 段：`single_bar_service_fee` 计费月与所用服务费版本对美团、抖音回流带客人付款时刻的单按那一刻，补渠道晚到的作废重开与补收行，`single_bar_service_fee_adjustments` 补 `refund_carried_cent`、`late_carried_cent` 说明；第十八批 DT 段：`pass_domain_direct_settlement` 显示名改「通票指定店代付」、含「其他」商户档案主管公司代付回收，组合通票往来的「其他」行按主管公司分；第十八批 BK 段：§6D.3 补库存差异过账范围与台账项目归属；第十八批 AV 段：`compensation_fulfillment`、`compensation_fulfillment_recovery` 会计期间改按提供方营业日定月；第十八批 AL 段：§4.3 F-OPS-07 补更正，锁定后补录审批改走统一审批；第十八批 AI 段补 `pass_domain_share`、`pass_domain_direct_settlement`、`pass_unverified_attribution` 来源，`single_bar_service_fee` 计费月改按该酒吧营业日；第九批补 `saved_bottle_remedy`、`saved_bottle_remedy_recovery` 来源；第八批补 `compensation_fulfillment`、`compensation_fulfillment_recovery`、`single_bar_service_fee`、`ticket_distribution_recovery` 来源）｜ 覆盖迁移基线：见各小节迁移号（最新 V124）｜ 状态：现行
 > 新功能承接见 docs/v099-v124-feature-implementation-and-acceptance-spec-v0.1.md
 > <!-- 文档goalP3(2026-06-20)：补版本/日期/覆盖迁移头，未改正文 -->
 
@@ -179,6 +179,8 @@ P0 不替代正式财务软件的总账、凭证、报税和复杂税票自动�
 ### 6.4 内部核算入账（已实现修复）
 
 > **✅ 已实现修复（F-OPS-02，2026-06-22，已在 .160 编译通过）**：内部核算入账 `recordInternalAccountingRevenue`（平台自营酒吧/游乐内部经营收入归集，对应 §1「内部核算」行、§4.1 `direction=internal_accounting`）**写台账前校验日结锁**——若目标经营日已封账（存在该经营日的锁定日结，判锁口径见 §5 硬规则 F-OPS-09 的 merchant scope 过滤），**禁止向已封账经营日补写内部核算收入**，与硬规则 2「已锁定日结关联的台账不得直接改金额」同源：已封账日的内部核算收入修正同样须走 `ar_ap_adjustments` 补录审批（§4.3），不得直接补写绕过封账。
+>
+> **来源编号（第十八批 FK 段第 868 条，2026-12-22）**：客人在线到账生成的内部核算行，`source_id` 记付款单号，业务单号记在来源明细 `ar_ap_item_sources`，台账页「来源单据」与台账导出（带密码 PDF 与可编辑版）的「来源编号」都取来源明细、仍显示业务单号（`ArApListLabels`、`FinanceService.arApExportRow`）。原来记业务单号，同一订单第二笔到账（旧付款单迟到、要原路待退的）会撞来源唯一约束、整笔回滚。
 
 ### 6.5 结算配置追溯补退（第十八批 DH 段第 395 条，2026-12-03，V772）
 

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -294,7 +294,7 @@ class AmusementDomainSettlementJdbcIntegrationTests {
 
     private ResultActions http(AccessActor who,AmusementTicketJdbcFixture.Data ticket,String request) throws Exception {
         return as(who,"/api/v1/ticketing/verifications",Map.of("idempotency_key","ads_"+request+"_"+ticket.code(),"credential_type","qr",
-                "credential_payload",ticket.code(),"device_id",f.device(),"point_id",f.point(),
+                "credential_payload",TicketCodeFixture.dynamic(jdbc, ticket.code()),"device_id",f.device(),"point_id",f.point(),
                 "business_context",Map.of("scenario","ticket_checkin","staff_id","gate")));
     }
 

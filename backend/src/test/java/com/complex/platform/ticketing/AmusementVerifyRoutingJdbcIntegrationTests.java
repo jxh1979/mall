@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -62,6 +62,7 @@ class AmusementVerifyRoutingJdbcIntegrationTests {
             for(String entry:entryCodes){
                 com.complex.platform.support.AppendOnlyTestBypass.update(jdbc,"DELETE FROM settlement_transactions WHERE entitlement_id=?",entry);
                 jdbc.update("DELETE FROM ticket_verifications WHERE entitlement_id=?",entry);
+                jdbc.update("DELETE FROM ticket_credentials WHERE entitlement_id=?",entry);
                 jdbc.update("DELETE FROM issued_entitlements WHERE id=?",entry);
                 jdbc.update("DELETE FROM entitlement_templates WHERE id=?",entry);
             }
@@ -90,7 +91,7 @@ class AmusementVerifyRoutingJdbcIntegrationTests {
         seed(5);
         var actor=(AccessActor)SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         String body=JSON.writeValueAsString(Map.of("idempotency_key","route_http_"+f.code(),"credential_type","qr",
-                "credential_payload",f.code(),"device_id",f.device(),"point_id",f.point(),
+                "credential_payload",TicketCodeFixture.dynamic(jdbc, f.code()),"device_id",f.device(),"point_id",f.point(),
                 "business_context",Map.of("scenario","ticket_checkin","staff_id","gate")));
         String response=mockMvc.perform(post("/api/v1/ticketing/verifications").with(request->{
                     request.addHeader("X-Terminal-Type","web");
@@ -379,7 +380,7 @@ class AmusementVerifyRoutingJdbcIntegrationTests {
         // 夹具把操作人放在安全上下文里，首个请求结束即被清掉：首次取用时留存。
         if(actor==null)actor=(AccessActor)SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         String body=JSON.writeValueAsString(Map.of("idempotency_key","route_"+request+"_"+code,"credential_type","qr",
-                "credential_payload",code,"device_id",device,"point_id",point,
+                "credential_payload",TicketCodeFixture.dynamic(jdbc, code),"device_id",device,"point_id",point,
                 "business_context",Map.of("scenario","ticket_checkin","staff_id","gate")));
         return mockMvc.perform(post(path).with(r->{
                     r.addHeader("X-Terminal-Type","web");
@@ -399,7 +400,10 @@ class AmusementVerifyRoutingJdbcIntegrationTests {
         String user=AmusementBusinessDayTestFixture.actor(jdbc,complex,permissions);
         return new AccessActor(user,user,"staff",complex,null,"active");
     }
-    private VerificationResponse verify(AmusementTicketJdbcFixture.Data ticket,String request,String point){return tickets.createVerification(new VerificationRequest("route_"+request+"_"+ticket.code(),"entitlement_code",ticket.code(),ticket.device(),point,Map.of("staff_id","gate")));}
+    /** 同键重放须带同一枚动态码。 */
+    private final Map<String,String> liveCodes=new java.util.HashMap<>();
+    private VerificationResponse verify(AmusementTicketJdbcFixture.Data ticket,String request,String point){return tickets.createVerification(new VerificationRequest("route_"+request+"_"+ticket.code(),"entitlement_code",
+            liveCodes.computeIfAbsent(request+ticket.code(),k->TicketCodeFixture.dynamic(jdbc,ticket.code())),ticket.device(),point,Map.of("staff_id","gate")));}
     private int used(AmusementTicketJdbcFixture.Data ticket){return jdbc.queryForObject("SELECT used_times FROM issued_entitlements WHERE id=?",Integer.class,ticket.entitlement());}
     private List<String> outcomes(AmusementTicketJdbcFixture.Data ticket){return jdbc.queryForList("SELECT status||'/'||coalesce(result_reason,'')||'/'||source_type FROM ticket_verifications WHERE entitlement_id=? ORDER BY created_at",String.class,ticket.entitlement());}
     private int successes(AmusementTicketJdbcFixture.Data ticket){return jdbc.queryForObject("SELECT count(*) FROM ticket_verifications WHERE entitlement_id=? AND status='success'",Integer.class,ticket.entitlement());}

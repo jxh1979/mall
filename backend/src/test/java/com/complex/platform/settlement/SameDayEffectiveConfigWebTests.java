@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -20,6 +20,7 @@ import com.complex.platform.support.TestSecurityActors;
 import com.complex.platform.support.TicketSalesContractTestFixtures;
 import com.complex.platform.support.WebLoginFixture;
 import com.complex.platform.ticketing.IssuedEntitlementRecord;
+import com.complex.platform.ticketing.TicketCodeFixture;
 import com.complex.platform.ticketing.TicketOrderRecord;
 import com.complex.platform.ticketing.TicketingRepository;
 import com.complex.platform.ticketing.TicketingService;
@@ -1001,7 +1002,8 @@ class SameDayEffectiveConfigWebTests {
     private void redeem(String device, String code) {
         TestSecurityActors.asPlatformAdmin();
         try {
-            assertThat(ticketingService.createVerification(new VerificationRequest("idem-" + code, "qr", code, device, "point_" + code, Map.of()))
+            assertThat(ticketingService.createVerification(new VerificationRequest("idem-" + code, "qr",
+                    TicketCodeFixture.dynamic(jdbc, code, TicketCodeFixture.PROD_SECRET), device, "point_" + code, Map.of()))
                     .status()).isEqualTo("success");
         } finally {
             TestSecurityActors.clear();

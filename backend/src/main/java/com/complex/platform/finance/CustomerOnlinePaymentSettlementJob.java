@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.customer.CustomerBarScanOrderService;
@@ -10,6 +10,7 @@ import com.complex.platform.finance.gateway.PaymentGatewayRouter;
 import com.complex.platform.parking.ParkingCustomerService;
 import com.complex.platform.ticketing.TicketingService;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -26,7 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * ROOT-03-R18 客人在线付款服务端自动结算（BSM 第 859 行「客人付款成功后必须出票……支付渠道会校验出票状态」；第 1553 行「各渠道（微信、支付宝等）的
  * 支付与退款结果、流水号、入账口径和对账明细」）：客人在渠道付完款却没回前台（App 被杀、断网），也由服务端向渠道查单并入账、出票，不丢单。
  *
- * <p>每轮取 30 秒前创建、仍待付、已有渠道单号的客人在线付款单（购票、订台定金、储值充值、停车缴费、扫码点单），逐笔调用与客人确认相同的内核，每笔独立事务，
+ * <p>每轮取创建满 30 秒、不超过 24 小时、仍待付、已有渠道单号的客人在线付款单（购票、订台定金、储值充值、停车缴费、扫码点单），逐笔调用与客人确认相同的内核，每笔独立事务，
  * 未付款或失败只记日志、不中断本轮；支付渠道开关关时整轮跳过。逻辑在可直接调用的 {@link #settlePending}，@Scheduled 只做薄包装，
  * customer.payment.settle.scheduled.enabled=true 才执行（prod 开）。
  */
@@ -72,13 +73,15 @@ public class CustomerOnlinePaymentSettlementJob {
         if (!gateway.isGatewayEnabled()) {
             return 0;
         }
+        Instant now = Instant.now();
+        // 渠道单创建后 23 小时即失效（FinanceService.createIntent），再早的付款单不可能付成，不再逐笔查。
         List<Map<String, Object>> pending = jdbc.queryForList("""
                 SELECT id, business_order_type, business_order_id FROM finance_payment_intents
-                 WHERE status = 'created' AND gateway_ref IS NOT NULL AND created_at < ?
+                 WHERE status = 'created' AND gateway_ref IS NOT NULL AND created_at < ? AND created_at > ?
                    AND business_order_type IN ('ticket_order', 'bar_reservation_deposit', 'stored_value_topup',
                                                'stored_value_topup_merchant', 'parking_fee', 'bar_scan_order')
                  ORDER BY created_at, id
-                """, Timestamp.from(Instant.now().minusSeconds(30)));
+                """, Timestamp.from(now.minusSeconds(30)), Timestamp.from(now.minus(Duration.ofHours(24))));
         int settled = 0;
         for (Map<String, Object> row : pending) {
             String intentId = (String) row.get("id");

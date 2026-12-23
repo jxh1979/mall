@@ -12,7 +12,7 @@ import java.util.List;
  * <p>场次/批次型（仅场次维、无并发快照）出场核销无并发容量可释放 → 幂等跳过（不误减 amusement_sessions.used_capacity）。
  *
  * @param idempotencyKey 幂等键（出场核销记录 id 稳定生成）
- * @param credentialPayload 出场凭证 payload（同入场：动态二维码 token 或权益码）
+ * @param credentialPayload 出场凭证 payload（同入场：动态二维码 token）
  * @param pointId 出场核销点位（可空；仅用于辅助定位，实际释放按入场记录留痕的 point/device）
  * @param deviceId 出场核销设备（可空）
  * @param staffId 操作员（落 exit 记录 staff_id；可空回退 "staff"）

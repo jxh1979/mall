@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.amusement.AmusementEntryRequest;
@@ -228,7 +228,7 @@ public class TicketVerificationService {
         }
         // 第 891 条：签名取毫秒、入库按微秒四舍五入，先截到毫秒，两边才一定对得上。
         Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
-        String token = "cred_" + UUID.randomUUID().toString().replace("-", "");
+        String token = TicketCodes.dynamic(now);
         String nonce = UUID.randomUUID().toString().replace("-", "");
         // #172(2026-07-19 拍板)：刷新窗口读全场统一配置（ticket_qr_refresh_config），不再按票种各配一套；
         // 取值以 5 秒为单位、最长 60 秒、默认 15 秒。window_started_at=now，
@@ -339,15 +339,13 @@ public class TicketVerificationService {
         // 模板指定了游乐项目的记该项目现所属商户，取不到回退权益上出票时定格的提供方；非游乐权益照旧。
         String owner = isAmusementEntitlement(entitlement) && amusementTemplateProjects != null
                 ? amusementTemplateProjects.currentProjectMerchantOfTemplate(entitlement.entitlementTemplateId()) : null;
-        String payload = request.credentialPayload();
         VerificationRecord outcome = new VerificationRecord(
                 "ver_" + UUID.randomUUID().toString().replace("-", ""),
                 "V" + System.currentTimeMillis() + UUID.randomUUID().toString().substring(0, 4).toUpperCase(Locale.ROOT),
                 entitlement.id(),
                 entitlement.entitlementCode(),
                 request.credentialType(),
-                // 同 verificationPayload 口径：动态码只存散列，权益码存原文。
-                payload.startsWith("cred_") ? "sha256:" + hash(payload) : payload,
+                verificationPayload(request.credentialPayload()),
                 request.deviceId(),
                 request.pointId(),
                 status,
@@ -644,10 +642,8 @@ public class TicketVerificationService {
         requireRegisteredDevice(request);
         // P1 清单#19：动态二维码核销取凭证不在此处因过窗口抛异常，改由下方按 window_started_at+refresh_interval
         // 真实判定刷新窗口，过窗口落 status=failed/result_reason=window_expired、window_valid=false（截图重放被拒、可追溯）。
-        TicketCredentialRecord credential = credentialForVerification(request == null ? null : request.credentialPayload()).orElse(null);
-        IssuedEntitlementRecord entitlement = credential == null
-                ? entitlementByCredential(request)
-                : repository.findIssuedEntitlementById(credential.entitlementId())
+        TicketCredentialRecord credential = credentialForVerification(request == null ? null : request.credentialPayload());
+        IssuedEntitlementRecord entitlement = repository.findIssuedEntitlementById(credential.entitlementId())
                 .orElseThrow(() -> ApiException.notFound("ENTITLEMENT_NOT_FOUND", "权益不存在或已被删除"));
         // 两入口以同一请求原件幂等；已完成的游乐请求可返回原事实，新入场仍由事务内回调验证动态凭证。
         if (isAmusementEntitlement(entitlement)) {
@@ -655,19 +651,19 @@ public class TicketVerificationService {
             requireManagedDeviceForVerification(request);
             return verifyAmusementEntitlement(request, sourceType, Instant.now());
         }
-        // P0-2 越权修复：在线核销主链此前未做商户归属校验，A 商户核销端可凭票号/权益码核销 B 商户客人的票
+        // P0-2 越权修复：在线核销主链此前未做商户归属校验，A 商户核销端可核销 B 商户客人的票
         // （跨租户烧票 IDOR）。消费权益前按调用者商户范围校验归属（与 refresh/reverse 同范式；平台 scope 放行）。
         enforceMerchantScope(entitlement.merchantId());
         // 145-R1：凭证已用或已作废放在归属校验之后，落 failed 的记录都已过商户归属校验；跨商户扫到已用码报越权、不落记录（CG 裁决第 48 项）。
-        if (credential != null && !"active".equals(credential.status())) {
+        if (!"active".equals(credential.status())) {
             throw ApiException.conflict("CREDENTIAL_EXPIRED", "核销凭证已过期，请刷新后重试");
         }
         // S5 K16：业务不变量——赠送权益只能在提供它的那家商户核销。读快拒，置于消费权益/落任何记录之前。
         enforceProviderMerchantMatch(entitlement, request);
         Instant now = Instant.now(clock);
-        // P1 清单#19：动态二维码 window_valid 真实计算——非动态凭证（直接凭权益码）无刷新窗口概念，window_valid=null。
-        Boolean windowValid = credential == null ? null : isCredentialWindowValid(credential, now);
-        if (Boolean.FALSE.equals(windowValid)) {
+        // P1 清单#19：动态二维码 window_valid 真实计算。
+        boolean windowValid = isCredentialWindowValid(credential, now);
+        if (!windowValid) {
             // 过窗口：不消费权益，落一条 failed/window_expired 核销记录（事后核对与离线截图重放拒绝留痕）。
             VerificationRecord expired = repository.saveVerification(new VerificationRecord(
                     "ver_" + UUID.randomUUID().toString().replace("-", ""),
@@ -675,7 +671,7 @@ public class TicketVerificationService {
                     entitlement.id(),
                     entitlement.entitlementCode(),
                     requireText(request.credentialType(), "credential_type"),
-                    verificationPayload(request.credentialPayload(), credential),
+                    verificationPayload(request.credentialPayload()),
                     requireText(request.deviceId(), "device_id"),
                     requireText(request.pointId(), "point_id"),
                     "failed",
@@ -699,7 +695,7 @@ public class TicketVerificationService {
         }
         // P0-3/X-01 二维码防伪签名校验：动态凭证若带签名（signer 已注入签发），核销端按相同规范串重算并常量时间比对。
         // 失配=离线截图重放/凭证字段篡改（如延长有效期）→ 不消费权益，落一条 failed/signature_invalid 核销记录（可追溯）。
-        // 非动态凭证（credential==null，直接凭权益码）/signer 未注入（兼容测试）→ signature_valid=null，不校验。
+        // signer 未注入（兼容测试）→ signature_valid=null，不校验。
         // B2⑦：signer 已注入（生产）下动态凭证无签名（存量未签名码/被剥离签名）→ signature_valid=false 强制拒绝。
         Boolean signatureValid = credentialSignatureValid(credential, request.credentialPayload());
         if (Boolean.FALSE.equals(signatureValid)) {
@@ -709,7 +705,7 @@ public class TicketVerificationService {
                     entitlement.id(),
                     entitlement.entitlementCode(),
                     requireText(request.credentialType(), "credential_type"),
-                    verificationPayload(request.credentialPayload(), credential),
+                    verificationPayload(request.credentialPayload()),
                     requireText(request.deviceId(), "device_id"),
                     requireText(request.pointId(), "point_id"),
                     "failed",
@@ -814,7 +810,7 @@ public class TicketVerificationService {
                 updated.id(),
                 updated.entitlementCode(),
                 requireText(request.credentialType(), "credential_type"),
-                verificationPayload(request.credentialPayload(), credential),
+                verificationPayload(request.credentialPayload()),
                 requireText(request.deviceId(), "device_id"),
                 requireText(request.pointId(), "point_id"),
                 "success",
@@ -822,12 +818,11 @@ public class TicketVerificationService {
                 sourceType,
                 clientTaskId,
                 now,
-                credential == null ? null : credential.nonce(),
+                credential.nonce(),
                 null,
                 updated.merchantId(),
-                // P1 清单#19：window_valid 真实计算结果（动态二维码=窗口内 true；非动态凭证=null），不再恒 TRUE。
                 windowValid,
-                // P0-3/X-01：签名校验结果（带签名动态凭证=校验通过 true；无签名/非动态凭证/兼容路径=null）。
+                // P0-3/X-01：签名校验结果（校验通过 true；signer 未注入的兼容路径=null）。
                 signatureValid,
                 verifiedPeople,
                 null,
@@ -845,7 +840,7 @@ public class TicketVerificationService {
         if (updated.compensationItemId() != null) {
             recordCompensationFulfillment(updated, verification, now, lockedPrice);
         } else if (updated.orderId() != null && !updated.orderId().isBlank()) {
-            eventPublisher.publishEvent(new TicketRewardFacts.Used(verification.id(), credential == null ? null : credential.id()));
+            eventPublisher.publishEvent(new TicketRewardFacts.Used(verification.id(), credential.id()));
         }
         // 结算重构批１：核销成功 → 发 settlement.settled，settlement 域 AFTER_COMMIT 双写 settlement_transactions
         // （核销结算逐笔流水,观察期与旧 allocated 快照口径对账）。异步、不属核销主链——下游失败不回滚核销。
@@ -878,12 +873,10 @@ public class TicketVerificationService {
                 // FS-012：补偿补发权益不写普通核销结算事实（消费者据此跳过）。
                 updated.compensationItemId()
         ));
-        if (credential != null) {
-            // AUD-012 凭证消费 CAS(仅 active→consumed):0 行=该凭证已被并发撤销(转赠领取撤销原持有人旧码)
-            // 或已消费 → 响亮拒绝并回滚本次核销(本方法在 @Transactional 事务内,success 记录/扣减一并回滚)。
-            if (repository.markTicketCredentialConsumed(credential.id(), now) == 0) {
-                throw ApiException.conflict("CREDENTIAL_EXPIRED", "核销凭证已过期，请刷新后重试");
-            }
+        // AUD-012 凭证消费 CAS(仅 active→consumed):0 行=该凭证已被并发撤销(转赠领取撤销原持有人旧码)
+        // 或已消费 → 响亮拒绝并回滚本次核销(本方法在 @Transactional 事务内,success 记录/扣减一并回滚)。
+        if (repository.markTicketCredentialConsumed(credential.id(), now) == 0) {
+            throw ApiException.conflict("CREDENTIAL_EXPIRED", "核销凭证已过期，请刷新后重试");
         }
         // R5 T15：赠饮权益核销成功 → 发同步事件 ticket.gift_verified，bar 域据此生成 0 元单并扣库存。
         // AUD-015：同步发布且与本核销同事务——赠饮履约缺配置/缺库存时消费者抛异常，会回滚整笔核销(fail-closed)、
@@ -952,11 +945,11 @@ public class TicketVerificationService {
         IssuedEntitlementRecord consumed=repository.findIssuedEntitlementById(admission.entitlementId())
                 .orElseThrow(()->ApiException.notFound("ENTITLEMENT_NOT_FOUND","权益不存在"));
         requireAmusementConsumption(consumed,now);
-        TicketCredentialRecord credential=credentialForVerification(admission.credentialPayload()).orElse(null);
-        Boolean windowValid=credential==null?null:isCredentialWindowValid(credential,now);
+        TicketCredentialRecord credential=credentialForVerification(admission.credentialPayload());
+        boolean windowValid=isCredentialWindowValid(credential,now);
         Boolean signatureValid=credentialSignatureValid(credential, admission.credentialPayload());
-        if(credential!=null && (!"active".equals(credential.status()) || !consumed.id().equals(credential.entitlementId()) || !Boolean.TRUE.equals(windowValid)
-                || now.isAfter(credential.expiresAt())))
+        if(!"active".equals(credential.status()) || !consumed.id().equals(credential.entitlementId()) || !windowValid
+                || now.isAfter(credential.expiresAt()))
             throw ApiException.conflict("CREDENTIAL_EXPIRED","核销凭证已过期或不属于本次权益，请刷新后重试");
         if(Boolean.FALSE.equals(signatureValid))
             throw ApiException.conflict("CREDENTIAL_SIGNATURE_INVALID","核销凭证签名无效");
@@ -983,9 +976,9 @@ public class TicketVerificationService {
         String owner=amusementTemplateProjects==null?null:amusementTemplateProjects.currentProjectMerchantOfTemplate(consumed.entitlementTemplateId());
         VerificationRecord verification=repository.saveVerification(new VerificationRecord(
                 ticketId,"VA"+hash(admission.id()).substring(0,48),consumed.id(),consumed.entitlementCode(),
-                credential==null?"entitlement_code":"dynamic_qr",verificationPayload(admission.credentialPayload(),credential),
+                "dynamic_qr",verificationPayload(admission.credentialPayload()),
                 terminalDeviceId,admission.locationPointId(),"success",dayReplay?DAY_REPLAY_REASON:"amusement_verified",
-                "amusement_online",null,now,credential==null?null:credential.nonce(),admission.staffId(),
+                "amusement_online",null,now,credential.nonce(),admission.staffId(),
                 owner!=null?owner:consumed.merchantId(),windowValid,signatureValid,admission.verifiedPeople(),null,null,null,
                 settlementPriceCent,admission.id())
                 .withSettlementCatalogEntryId(compensationPrice==null?null:compensationPrice.catalogEntryId()));
@@ -993,7 +986,7 @@ public class TicketVerificationService {
             if(consumed.compensationItemId()!=null)
                 recordCompensationFulfillment(consumed,verification,now,compensationPrice);
             else if(consumed.orderId()!=null && !consumed.orderId().isBlank())
-                eventPublisher.publishEvent(new TicketRewardFacts.Used(verification.id(),credential==null?null:credential.id()));
+                eventPublisher.publishEvent(new TicketRewardFacts.Used(verification.id(),credential.id()));
             eventPublisher.publishEvent(new SettlementSettledEvent(
                 verification.id(),now,consumed.id(),consumed.orderId(),consumed.ticketTypeId(),
                 consumed.entitlementType(),consumed.merchantId(),consumed.totalTimes(),consumed.usedTimes(),
@@ -1001,7 +994,7 @@ public class TicketVerificationService {
                 settlementPriceCent,consumed.componentFullPriceCent(),window.complexId(),consumed.parentTicketId(),
                 consumed.compensationItemId()));
         }
-        if(credential!=null && repository.markTicketCredentialConsumed(credential.id(),now)==0)
+        if(repository.markTicketCredentialConsumed(credential.id(),now)==0)
             throw ApiException.conflict("CREDENTIAL_EXPIRED","核销凭证已过期，请刷新后重试");
         return verification;
     }
@@ -1032,11 +1025,11 @@ public class TicketVerificationService {
                 .map(TicketOrderRecord::projectId).orElse(null);
     }
 
-    /** 只读凭证原件找权益，不判时效或已消费。 */
+    /** 只读凭证原件找权益，不判时效或已消费；预览也走这里核范围，票号照查。 */
     private Optional<IssuedEntitlementRecord> requestEntitlement(VerificationRequest request) {
         String payload=trimToNull(request==null?null:request.credentialPayload());
         if(payload==null) return Optional.empty();
-        return payload.startsWith("cred_")
+        return TicketCodes.isDynamic(payload)
                 ? repository.findTicketCredentialByToken(payload)
                     .flatMap(credential->repository.findIssuedEntitlementById(credential.entitlementId()))
                 : repository.findIssuedEntitlementByCode(payload);
@@ -1199,7 +1192,7 @@ public class TicketVerificationService {
                 entitlement.id(),
                 entitlement.entitlementCode(),
                 requireText(request.credentialType(), "credential_type"),
-                verificationPayload(request.credentialPayload(), credential),
+                verificationPayload(request.credentialPayload()),
                 requireText(request.deviceId(), "device_id"),
                 requireText(request.pointId(), "point_id"),
                 "success",
@@ -1207,7 +1200,7 @@ public class TicketVerificationService {
                 sourceType,
                 clientTaskId,
                 now,
-                credential == null ? null : credential.nonce(),
+                credential.nonce(),
                 null,
                 entitlement.merchantId(),
                 windowValid,
@@ -1480,43 +1473,29 @@ public class TicketVerificationService {
                 repository.findTerminalDeviceCode(deviceId).orElse(deviceId), VERIFY_ACTION_TYPE);
     }
 
+    /** 核销预览：动态码与后台按票号查看都认。 */
     private IssuedEntitlementRecord entitlementByCredential(VerificationRequest request) {
-        String entitlementCode = requireText(request == null ? null : request.credentialPayload(), "credential_payload");
-        if (entitlementCode.startsWith("cred_")) {
-            TicketCredentialRecord credential = credentialByPayload(entitlementCode)
-                    .orElseThrow(() -> ApiException.notFound("CREDENTIAL_NOT_FOUND", "核销凭证不存在或已失效"));
+        String payload = requireText(request == null ? null : request.credentialPayload(), "credential_payload");
+        if (TicketCodes.isDynamic(payload)) {
+            TicketCredentialRecord credential = credentialForVerification(payload);
+            if (!"active".equals(credential.status()) || credential.expiresAt().isBefore(Instant.now())) {
+                throw ApiException.conflict("CREDENTIAL_EXPIRED", "核销凭证已过期，请刷新后重试");
+            }
             return repository.findIssuedEntitlementById(credential.entitlementId())
                     .orElseThrow(() -> ApiException.notFound("ENTITLEMENT_NOT_FOUND", "权益不存在或已被删除"));
         }
-        return repository.findIssuedEntitlementByCode(entitlementCode)
+        return repository.findIssuedEntitlementByCode(payload)
                 .orElseThrow(() -> ApiException.notFound("ENTITLEMENT_NOT_FOUND", "权益不存在或已被删除"));
     }
 
-    private Optional<TicketCredentialRecord> credentialByPayload(String credentialPayload) {
-        String payload = requireText(credentialPayload, "credential_payload");
-        if (!payload.startsWith("cred_")) {
-            return Optional.empty();
-        }
-        TicketCredentialRecord credential = repository.findTicketCredentialByToken(payload)
-                .orElseThrow(() -> ApiException.notFound("CREDENTIAL_NOT_FOUND", "核销凭证不存在或已失效"));
-        if (!"active".equals(credential.status()) || credential.expiresAt().isBefore(Instant.now())) {
-            throw ApiException.conflict("CREDENTIAL_EXPIRED", "核销凭证已过期，请刷新后重试");
-        }
-        return Optional.of(credential);
-    }
-
     /**
-     * P1 清单#19：核销专用动态凭证解析——与 {@link #credentialByPayload} 不同，过窗口/已消费不在此抛异常，
+     * P1 清单#19：核销专用动态凭证解析，过窗口/已消费不在此抛异常，
      * 而是返回凭证本体，交由 {@code verifyEntitlement} 用 {@link #isCredentialWindowValid} 真实判定 window_valid，
-     * 过窗口落 status=failed/result_reason=window_expired 可追溯。非动态凭证（不以 cred_ 开头）返回空。
+     * 过窗口落 status=failed/result_reason=window_expired 可追溯。固定票号一律拒绝（第 867 条）。
      */
-    private Optional<TicketCredentialRecord> credentialForVerification(String credentialPayload) {
-        String payload = requireText(credentialPayload, "credential_payload");
-        if (!payload.startsWith("cred_")) {
-            return Optional.empty();
-        }
-        return Optional.of(repository.findTicketCredentialByToken(payload)
-                .orElseThrow(() -> ApiException.notFound("CREDENTIAL_NOT_FOUND", "核销凭证不存在或已失效")));
+    private TicketCredentialRecord credentialForVerification(String credentialPayload) {
+        return repository.findTicketCredentialByToken(TicketCodes.requireDynamic(requireText(credentialPayload, "credential_payload")))
+                .orElseThrow(() -> ApiException.notFound("CREDENTIAL_NOT_FOUND", "核销凭证不存在或已失效"));
     }
 
     /**
@@ -1535,11 +1514,11 @@ public class TicketVerificationService {
     }
 
     /**
-     * P0-3/X-01 校验动态凭证 HMAC 签名。返回 null=不适用/不强制（非动态凭证、存量未签名凭证、或 signer 未注入的兼容测试）；
+     * P0-3/X-01 校验动态凭证 HMAC 签名。返回 null=不校验（signer 未注入的兼容测试）；
      * 否则按签发时相同的规范串重算并常量时间比对，返回 true/false。返回 false 时核销端落 failed/signature_invalid 拒绝。
      */
     private Boolean credentialSignatureValid(TicketCredentialRecord credential, String presentedToken) {
-        if (credential == null || credentialSigner == null) {
+        if (credentialSigner == null) {
             return null;
         }
         String signature = credential.signatureValue();
@@ -1558,12 +1537,8 @@ public class TicketVerificationService {
         return credentialSigner.matches(canonical, signature);
     }
 
-    private String verificationPayload(String credentialPayload, TicketCredentialRecord credential) {
-        String payload = requireText(credentialPayload, "credential_payload");
-        if (credential == null) {
-            return payload;
-        }
-        return "sha256:" + hash(payload);
+    private String verificationPayload(String credentialPayload) {
+        return "sha256:" + hash(requireText(credentialPayload, "credential_payload"));
     }
 
     private TicketCredentialResponse toCredentialResponse(TicketCredentialRecord credential) {

@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.bar.BarReservationRecord;
+import com.complex.platform.finance.CustomerOnlinePaymentSettlementJob;
 import com.complex.platform.finance.gateway.PaymentGatewayRouter;
 import com.complex.platform.support.CustomerTicketPaymentFixture;
 import java.time.Instant;
@@ -26,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * ROOT-03 clients-R4 客人本人订单在线支付发起与回前台查单确认（BSM 第 859 行「通过官方 App/小程序购票、预定、确认订单、查看支付结果」、
  * 第 860 行「订台需要支付定金」）＋ backend-R18 拉起参数形状（BSM 第 1552～1554 行聚合支付）：金额由服务端定、只许本人订单、
- * 渠道核验成功才算付款、渠道未启用不入账不出票、换渠道作废旧的待付单；发起响应带 launch，付款端取会话锁定的登录端。客人端请求按真实形状（蛇形键）。
+ * 渠道核验成功才算付款、渠道未启用不入账不出票、换渠道后旧付款单迟到付成的原路待退；发起响应带 launch，付款端取会话锁定的登录端。客人端请求按真实形状（蛇形键）。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -41,6 +42,8 @@ class CustomerPaymentJdbcIntegrationTests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private com.fasterxml.jackson.databind.ObjectMapper json;
     @Autowired private CustomerRepository customers;
+    @Autowired private CustomerOnlinePaymentSettlementJob settlementJob;
+    @Autowired private com.complex.platform.finance.FinanceRepository ledger;
     @MockitoBean private PaymentGatewayRouter gateway;
 
     private CustomerTicketPaymentFixture f;
@@ -87,19 +90,33 @@ class CustomerPaymentJdbcIntegrationTests {
                 .isZero();
     }
 
+    /** 第十八批第 868 条：重新发起付款后旧付款单仍待付（渠道没有关单）；客人付成新单出票后又付成旧单，由结算作业查到并登记原路待退，只登记一次。 */
     @Test
-    void switchingChannelSupersedesPendingIntent() throws Exception {
+    void oldIntentPaidAfterSwitchingIsRefundedBySettlementJob() throws Exception {
         String orderId = f.createOrderId(1);
         String first = CustomerTicketPaymentFixture.read(f.startOnlinePayment(orderId, "wechat").andExpect(status().isOk()),
                 "$.data.payment_intent_id");
-        // 小程序只能微信付；换一笔新的待付单后旧单作废。
-        f.startOnlinePayment(orderId, "alipay").andExpect(status().isBadRequest());
         String second = CustomerTicketPaymentFixture.read(f.startOnlinePayment(orderId, "wechat").andExpect(status().isOk()),
                 "$.data.payment_intent_id");
         assertThat(second).isNotEqualTo(first);
-        assertThat(jdbc.queryForObject("SELECT status FROM finance_payment_intents WHERE id = ?", String.class, first)).isEqualTo("voided");
-        assertThat(jdbc.queryForObject("SELECT status FROM ticket_payment_intents WHERE id = ?", String.class, first)).isEqualTo("voided");
-        assertThat(jdbc.queryForObject("SELECT status FROM finance_payment_intents WHERE id = ?", String.class, second)).isEqualTo("created");
+        f.markPaid(second);
+        f.confirmOnlinePayment(orderId, second).andExpect(status().isOk());
+        f.markPaid(first);
+        jdbc.update("UPDATE finance_payment_intents SET created_at = created_at - INTERVAL '5 minutes' WHERE id = ?", first);
+        settlementJob.settlePending();
+        settlementJob.settlePending();
+        assertThat(jdbc.queryForList("SELECT target_id, refund_amount_cent, refund_channel, original_payment_ref, status FROM finance_refunds"
+                + " WHERE source_type = 'ticket_payment_rejection' AND target_id IN (?, ?)", first, second))
+                .containsExactly(Map.of("target_id", first, "refund_amount_cent", 5000L, "refund_channel", "wechat",
+                        "original_payment_ref", f.gatewayRef(first), "status", "requested"));
+        assertThat(jdbc.queryForObject("SELECT status FROM finance_payment_intents WHERE id = ?", String.class, first)).isEqualTo("succeeded");
+        assertThat(f.order(orderId)).containsEntry("pay_status", "paid").containsEntry("issue_status", "issued");
+        assertThat(f.entitlements(orderId)).isEqualTo(1);
+    }
+
+    @Test
+    void miniappCannotPayWithAlipay() throws Exception {
+        f.startOnlinePayment(f.createOrderId(1), "alipay").andExpect(status().isBadRequest());
     }
 
     @Test
@@ -159,7 +176,11 @@ class CustomerPaymentJdbcIntegrationTests {
                 + " AND business_id = ?", Integer.class, intentId)).isEqualTo(2);
         // 第十八批 P 段第 132 条对照：门票线上付仍记一行平台自营内部核算收入。
         assertThat(jdbc.queryForList("SELECT counterparty_id FROM ar_ap_items WHERE direction = 'internal_accounting'"
-                + " AND source_type = 'ticket_order' AND source_id = ?", String.class, orderId)).containsExactly("platform_self");
+                + " AND source_type = 'ticket_order' AND source_id = ?", String.class, intentId)).containsExactly("platform_self");
+        // 第十八批第 868 条：台账行按付款单号记来源，财务看台账时「来源单据」仍是业务订单号。
+        assertThat(ledger.listArApItemsForProjects(null, null, "ticket_order", 1, 200).items())
+                .filteredOn(item -> intentId.equals(item.sourceId()))
+                .extracting(com.complex.platform.finance.ArApItemRecord::sourceDoc).containsExactly(orderId);
     }
 
     @Test
@@ -217,7 +238,7 @@ class CustomerPaymentJdbcIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.deposit_status").value("paid"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE direction = 'internal_accounting'"
-                + " AND source_type = 'bar_reservation_deposit' AND source_id = ?", Integer.class, reservationId)).isZero();
+                + " AND source_type = 'bar_reservation_deposit' AND source_id = ?", Integer.class, intentId)).isZero();
         assertThat(jdbc.queryForObject("SELECT status FROM finance_payment_intents WHERE id = ?", String.class, intentId))
                 .isEqualTo("succeeded");
         assertThat(f.initiatedFor(intentId).payeeMerchantId()).isEqualTo(barId);

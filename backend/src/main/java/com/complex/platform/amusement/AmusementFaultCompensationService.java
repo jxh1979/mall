@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.amusement.AmusementParkWideFaultService.roleLabel;
 
@@ -15,13 +15,13 @@ import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.ticketing.IssuedEntitlementRecord;
+import com.complex.platform.ticketing.TicketCodes;
 import com.complex.platform.ticketing.TicketingRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -392,7 +392,7 @@ public class AmusementFaultCompensationService {
             Long agreementPriceCent, String consumptionWindow, String exclusiveMerchantId, int totalTimes, String itemId,
             Instant validUntil, Instant now) {
         String id = "ent_" + UUID.randomUUID().toString().replace("-", "");
-        String code = "CP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String code = TicketCodes.entitlementCode('C', now);
         ticketingRepository.saveIssuedEntitlement(new IssuedEntitlementRecord(id, code, original.ticketTypeId(), original.orderId(),
                 templateId, entitlementType, merchantId, venueId, pointId, totalTimes, 0, valueAmountCent, "active", now, validUntil,
                 now, now, 1, 0L, entitlementKind, agreementPriceCent, consumptionWindow, exclusiveMerchantId,

@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.time.Instant;
 import java.util.Optional;
@@ -15,7 +15,7 @@ import java.util.Optional;
 public interface AmusementEntitlementGateway {
 
     /**
-     * 按核销凭证 payload（动态二维码 token 或权益码）查询票务权益实例摘要。
+     * 按核销凭证 payload（只认动态二维码 token，固定票号报 DYNAMIC_CODE_REQUIRED）查询票务权益实例摘要。
      * 不存在时返回 empty（由调用方落核销失败码 ticket_not_found）。
      */
     Optional<AmusementEntitlementView> findEntitlementByCredential(String credentialPayload);

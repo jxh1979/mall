@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -93,7 +93,7 @@ class MerchantConcessionDiningSettlementJdbcIntegrationTests {
         jdbc.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at)"
                 + " VALUES (?, 'complex', '让利结算综合体', 'active', now(), now())", project);
         jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, status, project_id, created_at, updated_at)"
-                + " VALUES (?, ?, 'catering', 'active', ?, now(), now())", restaurant, "让利餐厅" + suffix, project);
+                + " VALUES (?, ?, 'catering', 'active', ?, now(), now())", restaurant, "让利餐厅" + Long.parseLong(suffix, 16), project);
         jdbc.update("""
                 INSERT INTO internal_price_catalog (id, item_code, merchant_id, category, item_name,
                     price_cent, status, is_draft, updated_by, created_at, updated_at)
@@ -123,6 +123,7 @@ class MerchantConcessionDiningSettlementJdbcIntegrationTests {
             com.complex.platform.support.AppendOnlyTestBypass.update(
                     jdbc, "DELETE FROM settlement_transactions WHERE entitlement_id = ?", "ent_" + code);
             jdbc.update("DELETE FROM ticket_verifications WHERE entitlement_id = ?", "ent_" + code);
+            jdbc.update("DELETE FROM ticket_credentials WHERE entitlement_id = ?", "ent_" + code);
             jdbc.update("DELETE FROM issued_entitlements WHERE id = ?", "ent_" + code);
             jdbc.update("DELETE FROM ticket_instances WHERE order_id = ?", "order_" + code);
             jdbc.update("DELETE FROM ticket_orders WHERE id = ?", "order_" + code);
@@ -480,7 +481,7 @@ class MerchantConcessionDiningSettlementJdbcIntegrationTests {
                 .contentType(MediaType.APPLICATION_JSON).content("""
                         {"idempotency_key": "c156-verify-%s", "credential_type": "qr", "credential_payload": "%s",
                          "device_id": "%s", "point_id": "point_%s", "business_context": {}}
-                        """.formatted(UUID.randomUUID(), code, device, suffix)));
+                        """.formatted(UUID.randomUUID(), TicketCodeFixture.dynamic(jdbc, code), device, suffix)));
     }
 
     private int usedTimes(String code) {

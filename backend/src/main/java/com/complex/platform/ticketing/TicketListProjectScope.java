@@ -1,18 +1,19 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 第十八批 DD 段第 456 条 456-R1：票务订单、已发放权益、核销记录三个后台清单的项目范围。
+ * 第十八批 DD 段第 456 条 456-R1：票务订单、已发放权益、核销记录三个后台清单的项目范围；第 878 条加票实例、门票转赠两个清单。
  *
  * <p>依据：PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权；只有项目之上的获授权岗位才可以跨项目汇总。」
  * 「被分配了可跨项目角色的员工（含经岗位得到），在所分配的权限内可以查看、处理该角色可查看项目的数据。」；PGM:682「外部审计/监管只能查看划定的范围与时间段」；
@@ -46,6 +47,26 @@ class TicketListProjectScope {
     List<VerificationRecord> verifications(List<VerificationRecord> rows) {
         return keep(rows, VerificationRecord::entitlementId, reach("verification.view"),
                 "SELECT e.id FROM issued_entitlements e JOIN ticket_orders o ON o.id = e.order_id WHERE o.project_id IN (:projects)");
+    }
+
+    List<TicketInstanceRecord> instances(List<TicketInstanceRecord> rows) {
+        return ofOrders(rows, TicketInstanceRecord::id, "ticket.verify.view");
+    }
+
+    List<TicketTransferResponse> transfers(List<TicketTransferResponse> rows) {
+        return ofOrders(rows, TicketTransferResponse::parentTicketId, "ticket.transfer.read");
+    }
+
+    /** 第 878 条：票实例与转赠行上没有商户，商户账号也在这里按所属订单筛（同订单清单：受理商户或单店票所属酒吧）。 */
+    private <T> List<T> ofOrders(List<T> rows, Function<T, String> ticketId, String code) {
+        String tickets = "SELECT t.id FROM ticket_instances t JOIN ticket_orders o ON o.id = t.order_id WHERE ";
+        Optional<String> merchant = authorizationService.currentMerchantIdQuietly();
+        if (merchant.isPresent()) {
+            Set<String> own = new HashSet<>(jdbc.queryForList(tickets + "o.merchant_id = :merchant OR o.bar_id = :merchant",
+                    Map.of("merchant", merchant.get()), String.class));
+            return rows.stream().filter(row -> own.contains(ticketId.apply(row))).toList();
+        }
+        return keep(rows, ticketId, reach(code), tickets + "o.project_id IN (:projects)");
     }
 
     /** null＝不收窄（商户账号、平台管理员、最高权限）。 */

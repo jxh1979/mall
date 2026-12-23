@@ -2,6 +2,8 @@ package com.complex.terminal
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
 data class P0TerminalSmokeResult(
@@ -46,7 +48,10 @@ fun main() {
   )
 
   val preview = workflow.previewOnline(fixture.entitlementCode)
-  val onlineVerification = workflow.verifyOnline(fixture.entitlementCode)
+  // 核销口只认动态码（第 867 条）：票号只用来预览，核销前现取一枚动态码。
+  val liveCode = api.get<JsonObject>("/api/v1/ticketing/tickets/${preview.entitlement?.id}/credential")
+    .getValue("credential_token").jsonPrimitive.content
+  val onlineVerification = workflow.verifyOnline(liveCode)
 
   val events = workflow.reportDeviceEvents()
   val returned = workflow.returnDevice("P0 smoke shift closed")

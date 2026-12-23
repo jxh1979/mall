@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import com.complex.platform.common.api.ApiException;
 
@@ -810,7 +810,7 @@ public class TicketingService {
     }
 
     // 系统定时任务入口（2a-5）：取消超时未支付订单并回补库存。无认证上下文/无审计包装，由 TicketOrderExpiryJob 触发。
-    @Transactional
+    // 不加事务：逐单各开事务，整批一个事务会把票种库存行一直锁到最后一单查完渠道。
     public int cancelExpiredUnpaidTicketOrders(java.time.Instant cutoff) {
         return orderService.cancelExpiredUnpaidOrders(cutoff);
     }
@@ -986,11 +986,11 @@ public class TicketingService {
         );
     }
 
-    // AUD-066 父票实例查询（后台核销台账/退款审阅锚点）：沿 ticket.verify.view 权限、project scope。
+    // AUD-066 父票实例查询（后台核销台账/退款审阅锚点）：沿 ticket.verify.view 权限；按所属订单收窄（第 878 条）。
     public PageResponse<TicketInstanceRecord> listTicketInstances() {
         return operations.readPage(
                 TicketingReadOperation.LIST_TICKET_INSTANCES,
-                repository::listTicketInstances
+                () -> listScope.instances(repository.listTicketInstances())
         );
     }
 
@@ -1192,7 +1192,7 @@ public class TicketingService {
 
     /** AUD-077 后台客服只读转赠记录(纠纷排查,首期只读不撤回)。权限 ticket.transfer.read。 */
     public PageResponse<TicketTransferResponse> listTicketTransfers() {
-        return operations.readPage(TicketingReadOperation.LIST_TICKET_TRANSFERS, transferService::listAllForAdmin);
+        return operations.readPage(TicketingReadOperation.LIST_TICKET_TRANSFERS, () -> listScope.transfers(transferService.listAllForAdmin()));
     }
 
     @com.complex.platform.gate.GuardedAction(capability = "ticket.refund.request")

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -61,7 +61,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
     @Test void exitThenReenterSameBusinessDayDoesNotConsumeAnotherUse() {
         seed(2);
         var first=enter("first");
-        amusement.exitVerification(new AmusementExitRequest("exit_"+key,code,null,null,"gate",List.of()));
+        amusement.exitVerification(new AmusementExitRequest("exit_"+key,TicketCodeFixture.dynamic(jdbc, code),null,null,"gate",List.of()));
         var second=enter("second");
         assertThat(second.id()).isNotEqualTo(first.id());
         assertThat(jdbc.queryForObject("SELECT used_times FROM issued_entitlements WHERE id=?",Integer.class,entitlement))
@@ -71,7 +71,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
     @Test void amusementEntitlementWithoutActualProjectCannotUseGenericFallback() {
         seed(2);
         assertThatThrownBy(()->tickets.createVerification(new VerificationRequest(
-            "orphan_"+key,"entitlement_code",code,device,"orphan_"+key,Map.of())))
+            "orphan_"+key,"entitlement_code",TicketCodeFixture.dynamic(jdbc, code),device,"orphan_"+key,Map.of())))
             .isInstanceOfSatisfying(com.complex.platform.common.api.ApiException.class,
                 error->assertThat(error.code()).isEqualTo("AMUSEMENT_PROJECT_UNRESOLVED"));
         assertThat(jdbc.queryForObject("SELECT used_times FROM issued_entitlements WHERE id=?",Integer.class,entitlement)).isZero();
@@ -83,7 +83,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
         var preview=tickets.previewVerification(new VerificationRequest("preview_"+key,"entitlement_code",
                 code,device,"ud_gate_"+key,Map.of()));
         assertThat(preview.allowed()).isTrue();
-        amusement.exitVerification(new AmusementExitRequest("exit_"+key,code,null,null,"gate",List.of()));
+        amusement.exitVerification(new AmusementExitRequest("exit_"+key,TicketCodeFixture.dynamic(jdbc, code),null,null,"gate",List.of()));
         assertThat(enter("again").failureReason()).isEqualTo("day_replay");
         assertThat(used()).isEqualTo(1);
     }
@@ -123,7 +123,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
     @Test void replayReversalDoesNotRestoreAnUnconsumedUseAndFirstReversalKeepsOriginal() {
         seed(2);
         var first=enter("first");
-        amusement.exitVerification(new AmusementExitRequest("exit_"+key,code,null,null,"gate",List.of()));
+        amusement.exitVerification(new AmusementExitRequest("exit_"+key,TicketCodeFixture.dynamic(jdbc, code),null,null,"gate",List.of()));
         var again=enter("again");
         String replayTicket=ticketFor(again.id()),firstTicket=ticketFor(first.id());
         verifications.reverseVerification(replayTicket,"复核本次入场记录","test");
@@ -146,13 +146,13 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
         seed(2);
         enter("first");
         jdbc.update("UPDATE issued_entitlements SET valid_to=? WHERE id=?",java.sql.Timestamp.from(Instant.now().minusSeconds(1)),entitlement);
-        amusement.exitVerification(new AmusementExitRequest("exit_"+key,code,null,null,"gate",List.of()));
+        amusement.exitVerification(new AmusementExitRequest("exit_"+key,TicketCodeFixture.dynamic(jdbc, code),null,null,"gate",List.of()));
         var again=new java.util.concurrent.atomic.AtomicReference<AmusementVerificationRecord>();
         assertThatCode(()->again.set(enter("again"))).as("本场已入场的游乐票到点后同营业日再入场放行").doesNotThrowAnyException();
         assertThat(again.get().failureReason()).isEqualTo("day_replay");
         assertThat(used()).isEqualTo(1);
         jdbc.update("UPDATE ticket_verifications SET created_at=created_at-interval '1 day' WHERE entitlement_id=?",entitlement);
-        amusement.exitVerification(new AmusementExitRequest("exit2_"+key,code,null,null,"gate",List.of()));
+        amusement.exitVerification(new AmusementExitRequest("exit2_"+key,TicketCodeFixture.dynamic(jdbc, code),null,null,"gate",List.of()));
         assertThatThrownBy(()->enter("third"))
                 .isInstanceOfSatisfying(com.complex.platform.common.api.ApiException.class,
                     error->assertThat(error.code()).isEqualTo("ENTITLEMENT_EXPIRED"));
@@ -190,7 +190,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
         assertThat(pending.availableAt()).isEqualTo(pending.verifiedAt().plusSeconds(86400));
         assertThat(rewards.release(pending.id())).isFalse();
         assertThat(customers.findPointsByCustomerId(member).orElseThrow().balance()).isZero();
-        amusement.exitVerification(new AmusementExitRequest("exit_"+key,code,null,null,"gate",List.of()));
+        amusement.exitVerification(new AmusementExitRequest("exit_"+key,TicketCodeFixture.dynamic(jdbc, code),null,null,"gate",List.of()));
         var secondCredential=verifications.refreshCredential(entitlement,member);
         var second=enterWithCredential("member_second",secondCredential.credentialToken());
         assertThat(second.failureReason()).isEqualTo("day_replay");
@@ -313,7 +313,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
         String member=rewardMember();
         var credential=verifications.refreshCredential(entitlement,member);
         enterWithCredential("member_first",credential.credentialToken());
-        amusement.exitVerification(new AmusementExitRequest("exit_"+key,code,null,null,"gate",List.of()));
+        amusement.exitVerification(new AmusementExitRequest("exit_"+key,TicketCodeFixture.dynamic(jdbc, code),null,null,"gate",List.of()));
         assertThatThrownBy(()->enterWithCredential("different_request",credential.credentialToken()))
                 .isInstanceOfSatisfying(com.complex.platform.common.api.ApiException.class,
                     error->assertThat(error.code()).isEqualTo("TICKET_NOT_FOUND"));
@@ -360,16 +360,35 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
                 "dynamic_qr",payload,null,null,Map.of("project_id",ride,"session_id",session,"staff_id","gate")));
     }
 
+    // 第 853 条（积分 PRD「缺少对应有效规则时该项不计算」）：票种漏配积分或成长值规则，会员出示动态码照样核销，只是不发这份奖励并留痕。
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"points","growth"})
+    void memberIsAdmittedWithoutRewardWhenARewardRuleIsMissing(String missing) throws Exception {
+        seed(2);
+        String member=rewardMember(missing);
+        String payload=verifications.refreshCredential(entitlement,member).credentialToken();
+        var result=new java.util.concurrent.atomic.AtomicReference<VerificationResponse>();
+        assertThatCode(()->result.set(tickets.createVerification(new VerificationRequest("no_rule_"+key,"qr",
+                payload,device,"ud_gate_"+key,Map.of())))).as("漏配奖励规则不能让客人进不了门").doesNotThrowAnyException();
+        var response=result.get();
+        assertThat(response.status()).isEqualTo("success");
+        assertThat(used()).isEqualTo(1);
+        assertThat(rewards.list(member)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name='ticket.reward.blocked' AND event_result='failure' AND business_id=?",
+                Integer.class,response.id())).isEqualTo(1);
+    }
+
     /** 奖励配置为本测试事务的已批准历史夹具，不作为运营初值。 */
-    private String rewardMember() throws Exception {
+    private String rewardMember() throws Exception { return rewardMember(null); }
+    private String rewardMember(String missingRule) throws Exception {
         String member="ud_member_"+key,entity="ud_entity_"+key,type="ud_type_"+key;
         Instant at=Instant.now(),effective=at.minusSeconds(600);
         customers.saveCustomer(new com.complex.platform.customer.CustomerRecord(member,
                 "139"+String.format("%08d",Math.abs(key.hashCode()%100000000)),"***","active",null,at,at,at));
         jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) VALUES(?,'营业日测试销售主体','platform','active',now(),now())",entity);
         jdbc.update("INSERT INTO business_entity_projects(business_entity_id,project_id) VALUES(?,?)",entity,complex);
-        rewardConfig("points",type,complex,rewardValues(100L,null),effective);
-        rewardConfig("growth",type,complex,rewardValues(7L,null),effective);
+        if(!"points".equals(missingRule)) rewardConfig("points",type,complex,rewardValues(100L,null),effective);
+        if(!"growth".equals(missingRule)) rewardConfig("growth",type,complex,rewardValues(7L,null),effective);
         rewardConfig("national",null,null,rewardValues(null,entity),effective);
         rewardConfig("sales_contract",type,complex,new com.complex.platform.customer.TicketRewardConfig.Values(
                 null,null,null,null,null,null,null,null,null,null,entity,null,"UD-CONTRACT-"+key,List.of()),effective);
@@ -415,7 +434,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
         seed(2);
         jdbc.update("UPDATE ticket_orders SET project_id=NULL WHERE id=?","ud_order_"+key);
         assertThatThrownBy(()->tickets.createVerification(new VerificationRequest("no_origin_"+key,"entitlement_code",
-                code,device,"ud_gate_"+key,Map.of())))
+                TicketCodeFixture.dynamic(jdbc, code),device,"ud_gate_"+key,Map.of())))
                 .isInstanceOfSatisfying(com.complex.platform.common.api.ApiException.class,
                     error->assertThat(error.code()).isEqualTo("TICKET_PROJECT_REQUIRED"));
         assertThat(used()).isZero();
@@ -534,7 +553,7 @@ class AmusementUnlimitedBusinessDayJdbcIntegrationTests {
 
     private AmusementVerificationRecord enter(String request) {
         return amusement.createVerification(new VerificationRequest("ud_"+request+"_"+key,
-            "entitlement_code",code,null,null,Map.of("project_id",ride,"session_id",session,"staff_id","gate")));
+            "entitlement_code",TicketCodeFixture.dynamic(jdbc, code),null,null,Map.of("project_id",ride,"session_id",session,"staff_id","gate")));
     }
 
     private void seed(int uses) {
