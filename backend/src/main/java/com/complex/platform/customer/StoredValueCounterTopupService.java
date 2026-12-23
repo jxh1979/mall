@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Strings;
@@ -156,12 +156,14 @@ public class StoredValueCounterTopupService {
                 principalCent + bonusCent, principalAfter + bonusAfter, null, "柜台充值",
                 "svct_" + UUID.randomUUID().toString().replace("-", ""), now, now, principalCent, bonusCent,
                 bonus.map(CustomerRepository.StoredValueBonusVersion::id).orElse(null)));
+        // TK-19：每笔充值保留剩余本金、支付通路与收款时固化的通路费率（批次编号＝流水编号），通路＝收款方式；未配置通路费＝0，不拒入账。
+        // 467-R2：商户卡也写批次，不涉平台通路费，另记当时的退款规则。
+        CustomerRepository.StoredValueRouteFee fee = merchantId == null ? repository.findStoredValueRouteFee(projectId, method)
+                : new CustomerRepository.StoredValueRouteFee(null, 0, null);
+        repository.saveStoredValueTopupBatch(new StoredValueTopupBatchRecord(txn.id(), account.id(), customer.id(), projectId, method,
+                fee.feeBps(), fee.configId(), fee.configVersion(), principalCent, principalCent, now));
         String prepaidItemId = null;
         if (merchantId == null) {
-            // TK-19：通用卡每笔充值保留剩余本金、支付通路与收款时固化的通路费率（批次编号＝流水编号），通路＝收款方式；未配置通路费＝0，不拒入账。
-            CustomerRepository.StoredValueRouteFee fee = repository.findStoredValueRouteFee(projectId, method);
-            repository.saveStoredValueTopupBatch(new StoredValueTopupBatchRecord(txn.id(), account.id(), customer.id(), projectId, method,
-                    fee.feeBps(), fee.configId(), fee.configVersion(), principalCent, principalCent, now));
             // ENUM:86「充值资金由长沙项目公司统一收取并作为预收款挂账」：记该综合体预收；营业日已封账 409 DAY_CLOSE_LOCKED，整笔回滚。
             prepaidItemId = ledgerEntries.recordGeneralCardTopup(txn.id(), projectId, principalCent);
         }

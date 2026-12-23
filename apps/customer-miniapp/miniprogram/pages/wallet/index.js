@@ -1,10 +1,11 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 储值与会员（BSM「我的余额：查看本人储值卡余额，含本金与赠送金分列。我的余额同时提供逐笔记录：每笔充值（时间、金额、本金与赠送金拆分、支付通路）、
 // 每笔扣款（商户、扣减的本金与赠送金各多少）、每笔退款与回冲（含回冲顺序结果）；通用卡与商户级卡分列展示」）：
 // - 商户储值卡退出公告（ENUM「可用到哪天、能否退、退多少比例、怎么退、找谁退」；第十三批裁决第 2 条「商户自己发，不卡」：公告由商户在商户门户自行发布，
 //   本页只展示公示中的公告，本人持卡的注明）。
 // - 充值前先读所选卡的扣款顺序、赠送金性质与退卡口径并展示（ENUM「储值卡的消费扣款顺序、赠送金的性质与退卡口径，须在客人充值之前告知」），读不到不许充值；
 //   小程序只能拉起微信支付（服务端签发的小程序参数，lib/pay.js），回来由服务端向渠道确认收款后入账才显示到账。
+// - 第十八批 EC 段第 637 条 637-R4（看-25 落实句「办退卡须客人短信验证码或动态码确认。」；BSM:585）：未销户的卡可出示动态退卡码，点开才取码。
 const api = require('../../lib/api')
 const core = require('../../core/index')
 const pay = require('../../lib/pay')
@@ -59,7 +60,7 @@ Component({
   data: {
     loggedIn: false, paused: false, loading: true, error: '', cards: [], openables: [], selectedId: '', notices: [], rules: null, rulesError: false, merchantCard: false,
     amountText: '', busy: false, unavailable: false, unavailableText: pay.PAYMENT_UNAVAILABLE_TEXT, awaitingIntentId: '', payError: '', topupDone: false,
-    transactions: [], historyPage: 1, hasNext: false, historyError: '',
+    transactions: [], historyPage: 1, hasNext: false, historyError: '', refundCodeId: '',
   },
   methods: {
     onShow() {
@@ -103,6 +104,10 @@ Component({
     pick(e) {
       this.setData({ selectedId: e.currentTarget.dataset.id, historyPage: 1, topupDone: false })
       this.afterSelect()
+    },
+    toggleRefundCode(e) {
+      const id = e.currentTarget.dataset.id
+      this.setData({ refundCodeId: this.data.refundCodeId === id ? '' : id })
     },
     // 选卡即读该卡的充值规则（通用卡按综合体；商户卡不读，裁决 105 A2）与逐笔记录。load() 默认选中首张也经这里，首屏同样生效。
     afterSelect() {

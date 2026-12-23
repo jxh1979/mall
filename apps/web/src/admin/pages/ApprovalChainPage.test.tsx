@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -302,6 +302,7 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       "leasing.blacklist_exception", "leasing.intent.key_stage", "merchant.project.add", "inventory.trace.scan_backfill", "bar.sales.backfill", "bar.service.backfill",
       "amusement.project.merchant_change",   // 第十八批 DA 段第 435 条 435-R2（第十八批裁决 99②）：游乐项目改正所属商户。
       "customer.stored_value.counter_topup_reversal",   // 第十八批 CT 段第 424 条（第十八批裁决 105 A4）：柜台充值撤销。
+      "customer.stored_value.freeze_change",   // 第十八批 EC 段第 638 条（看-26）：冻结、解冻客人通用卡。
       "parking.release.waive", "ticket.reward.rule", "ticket.reward.national", "ticket.reward.sales_contract", "staff.shift.publish", "staff.attendance.receipt.review",
       "staff.payroll.penalty_cap.adjust", "manual_release", "bill_waiver", "refund", "ar_ap_adjustment", "contract_violation", "base_definition_violation",
       "permission_grant_l3", "finance.tax_rule.adjust", "staff.profile.employment_status.change", "staff.payroll.adjustment.add", "staff.payroll.adjustment.appeal",
@@ -324,6 +325,7 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       "facility_equipment_scrap", "work_order_bearer_dispute", "parking_manual_release", "leasing_blacklist_exception", "leasing_intent", "merchant_project_request", "compliance_expiry_item",
       "amusement_project_merchant_change_request",   // 第十八批 DA 段第 435 条 435-R2
       "stored_value_counter_topup_reversal_request",   // 第十八批 CT 段第 424 条（第十八批裁决 105 A4）
+      "stored_value_freeze_request",   // 第十八批 EC 段第 638 条（看-26）
       "export_file", "manual_backfill", "ar_ap_adjustment", "role_viewable_projects", "contract_change", "contract_settlement", "ticket_reward_config",
       "ticket_points_billing_rule", "ticket_points_calendar", "ticket_points_portal_outage", "ticket_points_objection_resolution", "purchase_prepayment_resolution",
       "inventory_transfer_order", "inventory_quarantine_disposition", "supply_contract", "inventory_purchase_request", "purchase_quantity_resolution",

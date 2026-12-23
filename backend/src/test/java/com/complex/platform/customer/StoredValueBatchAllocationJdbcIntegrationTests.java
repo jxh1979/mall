@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -101,16 +101,17 @@ class StoredValueBatchAllocationJdbcIntegrationTests {
         assertThat(batches).extracting(b -> b.get("fee_bps")).containsExactly(100, 200);
     }
 
-    /** 商户级卡充值不建批次（本条只约束通用卡）。 */
+    /** 第十八批 EC 段第 467 条 467-R2（ENUM:86「每笔充值固化当时的……退款规则版本。」）：商户级卡充值也建批次，不涉平台通路费。 */
     @Test
-    void merchantCardTopupCreatesNoBatch() {
+    void merchantCardTopupCreatesBatchWithoutRouteFee() {
         Instant now = Instant.now();
         customerRepository.saveStoredValueMerchantRefundRule(new StoredValueMerchantRefundRuleRecord(
                 merchantId, true, 10_000, true, "merchant_prepaid", now, now,
                 StoredValueMerchantRefundRuleRecord.CONSUME_PRINCIPAL_FIRST));
         topupViaCounter(null, merchantId, 5_000L, "pos");
         assertThat(account(null, merchantId).get("principal_cent")).isEqualTo(5_000L);
-        assertThat(batches(null, merchantId)).isEmpty();
+        assertThat(batches(null, merchantId)).hasSize(1);
+        assertThat(batches(null, merchantId).get(0)).containsEntry("fee_bps", 0).containsEntry("remaining_principal_cent", 5_000L);
     }
 
     /**

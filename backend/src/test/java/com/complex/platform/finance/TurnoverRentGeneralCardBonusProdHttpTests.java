@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -298,6 +298,12 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
         body.put("amount_cent", PRINCIPAL - 80_000L);
         body.put("reason", "客人退卡");
         body.put("close_account", true);
+        // 第十八批 EC 段第 637 条：退卡要客人的码；正式环境没配短信，客人用小程序取动态退卡码。
+        String token = "cust_token_gcb_" + s;
+        Instant now = Instant.now();
+        customers.saveSession(new CustomerSessionRecord("sess_gcb_" + s, customer, token, "miniapp", now, now.plusSeconds(3600), "active"));
+        body.put("verification_code", call(get("/api/v1/customer/stored-value/accounts/" + account + "/refund-code")
+                .header("X-Terminal-Type", "miniapp").header("X-Customer-Token", token), null).path("code").asText());
         call(post("/api/v1/loyalty/stored-value/" + customer + "/refund").with(counter), body);
         assertThat(jdbc.queryForObject("SELECT status FROM customer_stored_value_accounts WHERE id = ?", String.class, account))
                 .as("前置：卡已关闭").isEqualTo("closed");

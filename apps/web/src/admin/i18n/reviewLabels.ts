@@ -1,4 +1,4 @@
-// 文件版本：V0.26
+// 文件版本：V0.27
 // 第十八批 I 段第 87 条（PGM:287「界面全中文（所有终端零英文）」）：主管复核的动作码、对象码、档位码与证据类型中文名，
 // 主管复核页与审批链页（ADM-GOV-009）共用（展示层翻译，提交仍原码）。原表与 formatReviewValue 自 SupervisorReviewPage.tsx 搬入。
 import { formatBusinessStatus } from "./statusLabels";
@@ -82,6 +82,7 @@ export const REVIEW_LABELS: Record<string, string> = {
   "amusement.inspection.point_backfill": "游乐巡检点位补录",
   "amusement.project.merchant_change": "改正游乐项目所属商户",   // 第十八批 DA 段第 435 条 435-R2（第十八批裁决 99②）
   "customer.stored_value.counter_topup_reversal": "柜台充值撤销", stored_value_counter_topup_reversal_request: "柜台充值撤销申请",   // 第十八批 CT 段第 424 条（第十八批裁决 105 A4）
+  "customer.stored_value.freeze_change": "冻结/解冻客人通用卡", stored_value_freeze_request: "通用卡冻结或解冻申请",   // 第十八批 EC 段第 638 条（看-26）
   manual_backfill: "人工补录单",
   // 第十八批 I 段第 87 条 87-R1：会建复核单的其余动作码。码闭集三路：① evaluate（SupervisorReviewService 策略表）；
   // ② 准入闸（V068/V099/V541 中 outcome=block 且有 @GuardedAction(admissionAction) 的行）；③ AccessService 直接建单。

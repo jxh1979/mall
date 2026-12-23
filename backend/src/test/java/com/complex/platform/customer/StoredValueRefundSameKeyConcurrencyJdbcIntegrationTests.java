@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -92,7 +92,7 @@ class StoredValueRefundSameKeyConcurrencyJdbcIntegrationTests {
         seed(merchantId, 8000L, "merchant_prepaid");
         String body = """
                 {"idempotency_key": "%s", "project_id": "%s", "merchant_id": "%s", "amount_cent": 2000, "reason": "客人到店退卡",
-                 "close_account": false, "redemption_voucher_no": "VCH-B99-%s"}
+                 "close_account": false, "redemption_voucher_no": "VCH-B99-%s", "verification_code": "000000"}
                 """.formatted(key, projectId, merchantId, suffix);
 
         String firstId = concurrentlyTwiceExpectOneReplay("/api/v1/loyalty/stored-value/" + customerId + "/counter-refund", body);
@@ -112,7 +112,8 @@ class StoredValueRefundSameKeyConcurrencyJdbcIntegrationTests {
     void aSameKeyGeneralCardRefundArrivingWhileTheFirstIsRunningGetsTheFirstTransaction() throws Exception {
         seed(null, 5000L, null);
         String body = """
-                {"idempotency_key": "%s", "project_id": "%s", "amount_cent": 5000, "reason": "客人到店退卡", "close_account": true}
+                {"idempotency_key": "%s", "project_id": "%s", "amount_cent": 5000, "reason": "客人到店退卡", "close_account": true,
+                 "verification_code": "000000"}
                 """.formatted(key, projectId);
 
         String firstId = concurrentlyTwiceExpectOneReplay("/api/v1/loyalty/stored-value/" + customerId + "/refund", body);
@@ -171,6 +172,9 @@ class StoredValueRefundSameKeyConcurrencyJdbcIntegrationTests {
         cardId = "svacc_b99sv_" + suffix;
         customers.saveStoredValueAccount(new CustomerStoredValueAccountRecord(cardId, customerId, projectId, merchant,
                 principalCent, "active", now, now, fundOwnership, principalCent, 0L));
+        if (merchant != null) {
+            com.complex.platform.support.StoredValueBatchFixture.topup(customers, cardId, customerId, projectId, principalCent);
+        }
     }
 
     private MockHttpServletResponse post(String path, String body) throws Exception {

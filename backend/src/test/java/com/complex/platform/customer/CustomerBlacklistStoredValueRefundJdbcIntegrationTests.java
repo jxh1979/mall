@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.complex.platform.common.api.ApiException;
 
 import com.complex.platform.access.AccessActor;
+import com.complex.platform.support.StoredValueBatchFixture;
 import com.complex.platform.support.TestSecurityActors;
 import java.time.Instant;
 import java.util.List;
@@ -54,6 +55,7 @@ class CustomerBlacklistStoredValueRefundJdbcIntegrationTests {
     private String merchantId;
     private String generalCardId;
     private String merchantCardId;
+    private String merchantBatchId;
 
     @BeforeEach
     void seed() {
@@ -74,6 +76,7 @@ class CustomerBlacklistStoredValueRefundJdbcIntegrationTests {
                 merchantCardId, customerId, null, merchantId, 2_000L, "active", now, now, "merchant_prepaid", 2_000L, 0L));
         customerRepository.saveStoredValueMerchantRefundRule(new StoredValueMerchantRefundRuleRecord(
                 merchantId, true, 10_000, true, "merchant_prepaid", now, now));
+        merchantBatchId = StoredValueBatchFixture.topup(customerRepository, merchantCardId, customerId, null, 2_000L);
         authenticateWithAccountAndStoredValuePermissions();
     }
 
@@ -113,8 +116,8 @@ class CustomerBlacklistStoredValueRefundJdbcIntegrationTests {
         assertThat(merchant.get("balance_cent")).isEqualTo(2_000L);
         assertThat(merchant.get("status")).isEqualTo("frozen");
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM customer_stored_value_transactions WHERE account_id = ?", Integer.class, merchantCardId))
-                .isZero();
+                "SELECT COUNT(*) FROM customer_stored_value_transactions WHERE account_id = ? AND txn_type <> 'topup'", Integer.class,
+                merchantCardId)).isZero();
     }
 
     // ---------- TK-21-R1：账户关闭为商户卡生成应退本金事项（BSM「储值」：「对需要退还本金的注销或拉黑事项，系统自动生成应退本金事项
@@ -123,8 +126,7 @@ class CustomerBlacklistStoredValueRefundJdbcIntegrationTests {
     /** 商户卡有本金、商户规则可退 80%：按比例登记发卡商户名下待退事项，卡余额不动、置 frozen。 */
     @Test
     void merchantCardWithPrincipalCreatesPendingRefundAtMerchantRatioAndNotifies() {
-        customerRepository.saveStoredValueMerchantRefundRule(new StoredValueMerchantRefundRuleRecord(
-                merchantId, true, 8_000, true, "merchant_prepaid", Instant.now(), Instant.now()));
+        pinnedRule(true, 8_000);
 
         customerService.blacklistCustomer(customerId, "查实将票借给他人使用");
 
@@ -143,8 +145,7 @@ class CustomerBlacklistStoredValueRefundJdbcIntegrationTests {
     /** 商户规则不可退：不生成待退事项，赠送金作废留痕、卡置 closed。 */
     @Test
     void merchantCardNotRefundableByRuleCreatesNoItemAndVoidsBonus() {
-        customerRepository.saveStoredValueMerchantRefundRule(new StoredValueMerchantRefundRuleRecord(
-                merchantId, false, 10_000, true, "merchant_prepaid", Instant.now(), Instant.now()));
+        pinnedRule(false, 10_000);
         jdbcTemplate.update("UPDATE customer_stored_value_accounts SET bonus_cent = 300, balance_cent = 2300 WHERE id = ?", merchantCardId);
 
         customerService.blacklistCustomer(customerId, "查实将票借给他人使用");
@@ -163,6 +164,7 @@ class CustomerBlacklistStoredValueRefundJdbcIntegrationTests {
     @Test
     void merchantCardBonusOnlyCreatesNoItem() {
         jdbcTemplate.update("UPDATE customer_stored_value_accounts SET principal_cent = 0, bonus_cent = 300, balance_cent = 300 WHERE id = ?", merchantCardId);
+        jdbcTemplate.update("UPDATE stored_value_topup_batches SET remaining_principal_cent = 0 WHERE id = ?", merchantBatchId);
 
         customerService.blacklistCustomer(customerId, "查实将票借给他人使用");
 
@@ -255,6 +257,12 @@ class CustomerBlacklistStoredValueRefundJdbcIntegrationTests {
     }
 
     // ---------- helpers ----------
+
+    /** 第 467 条：商户卡按充值当时固化的规则退；这里直接改那一笔固化的可否退与比例。 */
+    private void pinnedRule(boolean allowed, int ratioBps) {
+        jdbcTemplate.update("UPDATE stored_value_topup_batches SET refund_allowed = ?, refund_ratio_bps = ? WHERE id = ?",
+                allowed, ratioBps, merchantBatchId);
+    }
 
     private Map<String, Object> account(String id) {
         return jdbcTemplate.queryForMap(

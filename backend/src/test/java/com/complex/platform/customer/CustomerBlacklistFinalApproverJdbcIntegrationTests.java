@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -90,6 +90,7 @@ class CustomerBlacklistFinalApproverJdbcIntegrationTests {
         generalB = card("gb", projectB, null, 5_000L, 0L);
         merchantCard = card("m", projectA, merchant, 3_000L, 0L);
         customerRepository.saveStoredValueMerchantRefundRule(new StoredValueMerchantRefundRuleRecord(merchant, true, 10_000, now, now));
+        com.complex.platform.support.StoredValueBatchFixture.topup(customerRepository, merchantCard, customer, projectA, 3_000L);
 
         staffs = new StaffRequestFixture(jdbc);
         guard = staffs.staff("r366usr_guard_" + s, "staff", projectA, null, "customer.blacklist.request");

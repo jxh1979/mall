@@ -1,4 +1,4 @@
-// 文件版本：V0.95
+// 文件版本：V0.96
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -175,6 +175,17 @@ export const FIELD_LABELS: Record<string, string> = {
   counter_cashier: "收款人",
   reversal_request_id: "撤销申请编号",
   reversal_request_status: "撤销申请状态",
+  // 第十八批 EC 段第 638 条：通用卡冻结、解冻申请
+  freeze_request: "冻结申请",
+  request_status: "申请状态",
+  decision_comment: "审批意见",
+  mine: "本人提交",
+  // 第十八批 EC 段第 467 条：商户卡按各笔充值当时的规则退
+  refundable_principal_cent: "可退本金",
+  full_refund_payout_cent: "全退实退额",
+  refund_batches: "各笔充值",
+  remaining_principal_cent: "剩余本金",
+  principal_retained_by_merchant_cent: "商户留存本金",
   reversible: "可撤销",
   sales_channel: "销售渠道",
   customer_paid_at: "客人付款时间",

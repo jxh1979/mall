@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -13,6 +13,7 @@ import com.complex.platform.access.AccessRepository;
 import com.complex.platform.access.AccessUser;
 import com.complex.platform.access.TemporaryGrant;
 import com.complex.platform.auth.SessionIssuer;
+import com.complex.platform.support.StoredValueBatchFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -82,15 +83,15 @@ class StoredValueRefundLookupJdbcIntegrationTests {
         SecurityContextHolder.clearContext();
     }
 
-    // ① 商户员工查卡只见本商户的卡：不含通用卡与别家商户卡；本金、赠送金与库内一致，退款比例取发卡商户规则；响应不带明文手机号
+    // ① 商户员工查卡只见本商户的卡：不含通用卡与别家商户卡；本金、赠送金与库内一致，可退金额按该笔充值固化的规则（第 467 条 467-R4）；响应不带明文手机号
     @Test
     void aMerchantStaffLookupListsOnlyTheirOwnMerchantsCards() throws Exception {
         String staff = staff("m1", projectA, merchantM, false);
         Guest guest = guest("one");
+        rule(merchantM, 8000);
         card(guest.id(), projectA, null, 5000L, 500L, null);
         String own = card(guest.id(), projectA, merchantM, 4000L, 300L, "merchant_prepaid");
         card(guest.id(), null, merchantN, 2000L, 0L, "merchant_prepaid");
-        rule(merchantM, 8000);
 
         String response = body(lookup(staff, projectA, merchantM, guest.phone())
                 .andExpect(status().isOk())
@@ -104,7 +105,10 @@ class StoredValueRefundLookupJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data[0].bonus_cent").value(300))
                 .andExpect(jsonPath("$.data[0].status").value("active"))
                 .andExpect(jsonPath("$.data[0].refund_allowed").value(true))
-                .andExpect(jsonPath("$.data[0].refund_ratio_bps").value(8000)));
+                .andExpect(jsonPath("$.data[0].refundable_principal_cent").value(4000))
+                .andExpect(jsonPath("$.data[0].full_refund_payout_cent").value(3200))
+                .andExpect(jsonPath("$.data[0].refund_batches.length()").value(1))
+                .andExpect(jsonPath("$.data[0].refund_batches[0].refund_ratio_bps").value(8000)));
         assertThat(response).doesNotContain(guest.phone());
     }
 
@@ -115,7 +119,11 @@ class StoredValueRefundLookupJdbcIntegrationTests {
         Guest guest = guest("two");
         String general = card(guest.id(), projectA, null, 5000L, 500L, null);
 
-        assertThat(accountIds(lookup(staff, projectA, null, guest.phone()).andExpect(status().isOk()))).contains(general);
+        assertThat(accountIds(lookup(staff, projectA, null, guest.phone()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].refund_allowed").value(true))
+                .andExpect(jsonPath("$.data[0].refundable_principal_cent").value(5000))
+                .andExpect(jsonPath("$.data[0].full_refund_payout_cent").value(5000))
+                .andExpect(jsonPath("$.data[0].refund_batches.length()").value(0)))).contains(general);
         write(staff, projectA, null, refundPath(guest), refundJson("b72sv-two-" + suffix, projectA, null, 5000L, true, null))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.txn_type").value("refund"))
@@ -176,8 +184,8 @@ class StoredValueRefundLookupJdbcIntegrationTests {
     void aMerchantCardWithAnAccountClosurePendingRefundShowsTheItemAmount() throws Exception {
         String staff = staff("m6", projectA, merchantM, false);
         Guest guest = guest("six");
-        String card = card(guest.id(), null, merchantM, 4000L, 0L, "merchant_prepaid");
         rule(merchantM, 8000);
+        String card = card(guest.id(), null, merchantM, 4000L, 0L, "merchant_prepaid");
         SecurityContextHolder.getContext().setAuthentication(token(staff, projectA, merchantM));
         storedValueService.closeCardsOnAccountClosure(guest.id(), "账户关闭");
         SecurityContextHolder.clearContext();
@@ -265,7 +273,8 @@ class StoredValueRefundLookupJdbcIntegrationTests {
         assertThat(accountIds(lookup(projectStaff, projectA, null, guest.phone()).andExpect(status().isOk())))
                 .contains(general).doesNotContain(bound, projectless);
         write(projectStaff, projectA, null, "/api/v1/loyalty/stored-value/" + guest.id() + "/freeze",
-                "{\"project_id\": \"" + projectA + "\", \"merchant_id\": \"" + merchantM + "\", \"reason\": \"客人报失\"}")
+                "{\"project_id\": \"" + projectA + "\", \"merchant_id\": \"" + merchantM + "\", \"reason\": \"客人报失\","
+                        + " \"idempotency_key\": \"b72sv-frz-" + suffix + "\"}")
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail_code").value("CROSS_MERCHANT_FORBIDDEN"));
         assertThat(cardStatus(bound)).isEqualTo("active");
@@ -298,6 +307,9 @@ class StoredValueRefundLookupJdbcIntegrationTests {
         String id = "svacc_" + UUID.randomUUID().toString().replace("-", "");
         customerRepository.saveStoredValueAccount(new CustomerStoredValueAccountRecord(id, customerId, projectId, merchantId,
                 principalCent + bonusCent, "active", Instant.now(), Instant.now(), fundOwnership, principalCent, bonusCent));
+        if (merchantId != null) {
+            StoredValueBatchFixture.topup(customerRepository, id, customerId, projectId, principalCent);
+        }
         return id;
     }
 
@@ -343,7 +355,8 @@ class StoredValueRefundLookupJdbcIntegrationTests {
     private static String refundJson(String key, String projectId, String merchantId, long amountCent, boolean closeAccount,
             String voucher) {
         return """
-                {"idempotency_key": "%s", "project_id": "%s", "amount_cent": %d, "reason": "客人到店退卡", "close_account": %s%s%s}
+                {"idempotency_key": "%s", "project_id": "%s", "amount_cent": %d, "reason": "客人到店退卡", "close_account": %s,
+                 "verification_code": "000000"%s%s}
                 """.formatted(key, projectId, amountCent, closeAccount,
                 merchantId == null ? "" : ", \"merchant_id\": \"" + merchantId + "\"",
                 voucher == null ? "" : ", \"redemption_voucher_no\": \"" + voucher + "\"");

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.customer.LoyaltyService;
+import com.complex.platform.customer.StoredValueFreezeService;
 import com.complex.platform.customer.StoredValueService;
 import com.complex.platform.evidence.AuditEvent;
 import com.complex.platform.evidence.AuditEventRepository;
@@ -41,8 +42,8 @@ class CustomerGuardedActionAndRejectionAuditTests {
                 Arguments.of(StoredValueService.class, "settleTopup", "customer.stored_value.topup"),
                 Arguments.of(StoredValueService.class, "payTicketOrder", "customer.stored_value.consume"),
                 Arguments.of(StoredValueService.class, "refund", "customer.stored_value.refund"),
-                Arguments.of(StoredValueService.class, "freeze", "customer.stored_value.freeze"),
-                Arguments.of(StoredValueService.class, "unfreeze", "customer.stored_value.freeze"),
+                Arguments.of(StoredValueFreezeService.class, "freeze", "customer.stored_value.freeze"),
+                Arguments.of(StoredValueFreezeService.class, "unfreeze", "customer.stored_value.freeze"),
                 // 积分/权益
                 Arguments.of(LoyaltyService.class, "evaluateLevel", "customer.loyalty.evaluate"),
                 Arguments.of(LoyaltyService.class, "freeze", "customer.points.freeze"),

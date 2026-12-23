@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 // 客人端响应类型（对齐后端 customer 域 record，camelCase 化后口径）
 
 export type TicketProduct = {
@@ -354,6 +354,8 @@ export type CustomerSavedBottle = {
 };
 
 export type SavedBottlePickupCode = { savedBottleId: string; code: string; expiresAt: string; refreshIntervalSeconds: number };
+// 第十八批 EC 段第 637 条：办退卡时出示的动态退卡码（后端 StoredValueRefundCodeResponse）。
+export type StoredValueRefundCode = { accountId: string; code: string; expiresAt: string; refreshIntervalSeconds: number };
 export type SavedBottleRenewal = { id: string; savedBottleId: string; newExpireAt: string; status: string };
 
 // 第十八批 M 段第 111 条 111-R4：投诉表单「涉及门店」选项（后端 CustomerComplaintService.StoreOption）。

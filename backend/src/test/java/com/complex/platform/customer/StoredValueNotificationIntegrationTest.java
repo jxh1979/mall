@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -132,7 +132,7 @@ class StoredValueNotificationIntegrationTest {
         String otherStaffPhone = uniquePhone();
         insertCustomer(customerId, customerPhone);
         jdbcTemplate.update("INSERT INTO merchants (id, merchant_name, merchant_type, contact_phone, status, created_at, updated_at)"
-                + " VALUES (?, ?, 'bar', ?, 'active', now(), now())", merchantId, "待退通知商户" + prefix, piiCipher.encrypt(merchantPhone));
+                + " VALUES (?, ?, 'bar', ?, 'active', now(), now())", merchantId, "待退通知商户" + System.nanoTime(), piiCipher.encrypt(merchantPhone));
         merchantStaff(prefix + "_u1", merchantId, staffPhone, true);
         merchantStaff(prefix + "_u2", merchantId, otherStaffPhone, false);
         customerRepository.saveStoredValueAccount(new CustomerStoredValueAccountRecord(
@@ -140,6 +140,7 @@ class StoredValueNotificationIntegrationTest {
                 "merchant_prepaid", 2_000L, 0L));
         customerRepository.saveStoredValueMerchantRefundRule(new StoredValueMerchantRefundRuleRecord(
                 merchantId, true, 10_000, true, "merchant_prepaid", java.time.Instant.now(), java.time.Instant.now()));
+        com.complex.platform.support.StoredValueBatchFixture.topup(customerRepository, cardId, customerId, null, 2_000L);
 
         TestSecurityActors.asPlatformAdmin();
         customerService.blacklistCustomer(customerId, "notification test blacklist");
@@ -157,9 +158,9 @@ class StoredValueNotificationIntegrationTest {
 
     private void merchantStaff(String userId, String merchantId, String phone, boolean withRefundPermission) {
         jdbcTemplate.update("INSERT INTO access_users(id,username,account_type,organization_id,merchant_id,status,created_at) VALUES(?,?,'staff','org_1',?,'active',now())",
-                userId, userId, merchantId);
+                userId, "待退通知员工" + System.nanoTime(), merchantId);
         jdbcTemplate.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,phone,registration_status,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'approved','active',now(),now())",
-                "sp_" + userId, "org_1", merchantId, userId, "员工" + userId, phone);
+                "sp_" + userId, "org_1", merchantId, userId, "待退通知员工" + System.nanoTime(), phone);
         if (withRefundPermission) {
             String role = "role_" + userId;
             jdbcTemplate.update("INSERT INTO roles(id,role_name,description,data_scope,status,created_at) VALUES(?,?,'待退通知','project','active',now())",

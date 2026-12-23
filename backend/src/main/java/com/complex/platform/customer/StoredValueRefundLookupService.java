@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.requireText;
 
@@ -22,21 +22,29 @@ public class StoredValueRefundLookupService {
     private static final String PERMISSION = "customer.stored_value.refund";
     private static final String FREEZE_PERMISSION = "customer.stored_value.freeze";
 
-    /** 退卡查卡的一张卡：页面据卡类型、本金、赠送金、发卡商户退款规则与账户关闭登记的待退事项办理退卡。 */
+    /**
+     * 退卡查卡的一张卡：页面据卡类型、本金、赠送金、可退情况与账户关闭登记的待退事项办理退卡；通用卡另带最近一条冻结、解冻申请（638-R3）。
+     * 第十八批 EC 段第 467 条 467-R4：可退本金、全退实退额与逐笔规则取自柜台退卡同一算法（{@link StoredValueRefundRules}），显示与实退一致；
+     * refundAllowed＝还有可退本金或有待退事项；有待退事项时可退本金＝全部本金、实退额＝登记金额；通用卡都＝剩余本金、逐笔为空。
+     */
     public record StoredValueRefundCard(String accountId, String customerId, String maskedPhone, String projectId,
-            String merchantId, long principalCent, long bonusCent, String status, boolean refundAllowed, int refundRatioBps,
-            Long pendingRefundCent) {
+            String merchantId, long principalCent, long bonusCent, String status, boolean refundAllowed, long refundablePrincipalCent,
+            long fullRefundPayoutCent, List<StoredValueRefundRules.RefundBatch> refundBatches, Long pendingRefundCent, StoredValueFreezeService.FreezeRequestView freezeRequest) {
     }
 
     private final CustomerRepository repository;
     private final AuthorizationService authorizationService;
     private final FinanceService financeService;
+    private final StoredValueFreezeService freezeService;
+    private final StoredValueRefundRules refundRules;
 
     public StoredValueRefundLookupService(CustomerRepository repository, AuthorizationService authorizationService,
-            FinanceService financeService) {
+            FinanceService financeService, StoredValueFreezeService freezeService, StoredValueRefundRules refundRules) {
         this.repository = repository;
         this.authorizationService = authorizationService;
         this.financeService = financeService;
+        this.freezeService = freezeService;
+        this.refundRules = refundRules;
     }
 
     /**
@@ -95,15 +103,17 @@ public class StoredValueRefundLookupService {
     private StoredValueRefundCard view(CustomerRecord customer, CustomerStoredValueAccountRecord card) {
         if (card.merchantId() == null) {
             return new StoredValueRefundCard(card.id(), customer.id(), customer.maskedPhone(), card.projectId(), null,
-                    card.principalCent(), card.bonusCent(), card.status(), true, 10000, null);
+                    card.principalCent(), card.bonusCent(), card.status(), true, card.principalCent(), card.principalCent(), List.of(), null,
+                    freezeService.latestRequest(card.id()));
         }
-        StoredValueMerchantRefundRuleRecord rule = repository.findStoredValueMerchantRefundRule(card.merchantId())
-                .orElse(StoredValueMerchantRefundRuleRecord.defaultAllowed(card.merchantId()));
+        StoredValueRefundRules.Quote quote = refundRules.quote(card.id(), card.merchantId());
         Long pending = financeService.findStoredValuePayoutRefund(StoredValueService.ACCOUNT_CLOSE_KEY_PREFIX + card.id())
                 .filter(item -> "requested".equals(item.status()) || "processing".equals(item.status()))
                 .map(FinanceRefundRecord::refundAmountCent)
                 .orElse(null);
+        long refundable = pending == null ? quote.refundablePrincipalCent() : card.principalCent();
         return new StoredValueRefundCard(card.id(), customer.id(), customer.maskedPhone(), card.projectId(), card.merchantId(),
-                card.principalCent(), card.bonusCent(), card.status(), rule.refundAllowed(), rule.refundRatioBps(), pending);
+                card.principalCent(), card.bonusCent(), card.status(), pending != null || refundable > 0, refundable,
+                pending == null ? quote.payoutCent(refundable) : pending, quote.batches(), pending, null);
     }
 }

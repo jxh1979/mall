@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -272,6 +272,7 @@ class StoredValueCounterTopupJdbcIntegrationTests {
         refund.put("reason", "客人到店退卡");
         refund.put("close_account", true);
         refund.put("redemption_voucher_no", "VOUCHER-CT-" + s);
+        refund.put("verification_code", "000000");
         mockMvc.perform(post("/api/v1/loyalty/stored-value/" + f.customerId + "/counter-refund").with(cashier)
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(refund)))
                 .andExpect(status().isOk());

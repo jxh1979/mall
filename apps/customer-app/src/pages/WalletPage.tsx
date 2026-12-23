@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import { Alert, Button, Card, Empty, Input, List, Space, Spin, Tag, Typography } from "antd";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -6,6 +6,7 @@ import type { CustomerService } from "@complex/customer-core";
 import type { CustomerProject, MerchantCardExitNotice, StoredValueAccount, StoredValueTopupRules, StoredValueTransaction } from "@complex/customer-core";
 import { formatBusinessStatus } from "@complex/customer-core";
 
+import { DynamicCode } from "../components/DynamicCode";
 import { OnlinePayment } from "../components/OnlinePayment";
 
 const { Paragraph, Text } = Typography;
@@ -64,6 +65,7 @@ function noticeLines(notice: MerchantCardExitNotice): string[] {
 // 通用卡的规则，按综合体发起充值（支付成功入账才开卡（onPaid 后重读））；客人端已暂停服务的综合体不列。商户卡由发卡商户在店开卡（BSM:833），本页不列。
 // 第十八批裁决 105 A2（J424-10，操作员原话「商户发的卡和我们什么关系都没有也看不到」）：名下商户卡照旧列余额与逐笔记录（BSM:833「客人在客人端仍可
 // 查看本人名下的商户级卡」），但不读充值规则、不出充值入口，写明「商户卡请到发卡商户门店柜台充值」。
+// 第十八批 EC 段第 637 条 637-R4（看-25 落实句「办退卡须客人短信验证码或动态码确认。」；BSM:585）：未销户的卡可出示动态退卡码，点开才取码；退卡仍由工作人员办理。
 export function WalletPage({ service, projectOpen = () => true }: { service: CustomerService;
   projectOpen?: (projectId: string) => boolean }): React.ReactElement {
   const [accounts, setAccounts] = useState<StoredValueAccount[]>([]);
@@ -80,6 +82,7 @@ export function WalletPage({ service, projectOpen = () => true }: { service: Cus
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [topupDone, setTopupDone] = useState(false);
+  const [refundCodeId, setRefundCodeId] = useState<string | null>(null);
   const [projects, setProjects] = useState<CustomerProject[]>([]);
 
   const load = useCallback(() => {
@@ -207,6 +210,12 @@ export function WalletPage({ service, projectOpen = () => true }: { service: Cus
                     data-testid={`wallet-pick-${acc.id}`}>
                     {acc.id === currentId ? "已选" : "选这张"}
                   </Button>,
+                  ...(acc.status === "closed" ? [] : [
+                    <Button key="refund-code" size="small" onClick={() => setRefundCodeId(refundCodeId === acc.id ? null : acc.id)}
+                      data-testid={`wallet-refund-code-${acc.id}`}>
+                      {refundCodeId === acc.id ? "收起退卡码" : "出示退卡码"}
+                    </Button>,
+                  ]),
                 ]}
               >
                 <List.Item.Meta
@@ -223,6 +232,10 @@ export function WalletPage({ service, projectOpen = () => true }: { service: Cus
                     <Space direction="vertical" size={0}>
                       <Text strong>余额 {yuan(acc.balanceCent)}</Text>
                       <Text type="secondary" data-testid="wallet-card-split">{splitLabel(acc.principalCent, acc.bonusCent)}</Text>
+                      {refundCodeId === acc.id ? (<>
+                        <Text type="secondary">办理退卡时出示给工作人员，截图无效</Text>
+                        <DynamicCode title="动态退卡码" fetchCode={() => service.getStoredValueRefundCode(acc.id)} valueOf={(code) => code.code} />
+                      </>) : null}
                     </Space>
                   }
                 />

@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.53
+// 文件版本：V0.54
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -213,6 +213,9 @@ public class SupervisorReviewService {
                     List.of("reason"), "active", "one_level_up"),
             // 第十八批 CT 段第 424 条（第十八批裁决 105 A4「办理人填理由、本店主管（直接上级）批准后撤销该笔」）：柜台充值撤销由申请人的直接上级复核。
             new SupervisorReviewPolicyRecord("stored_value_counter_topup_reversal", "customer.stored_value.counter_topup_reversal", 0, 1, true,
+                    List.of("reason"), "active", "one_level_up"),
+            // 第十八批 EC 段第 638 条（看-26「冻结、解冻客人通用卡必须填原因并经批准。」）：冻结、解冻通用卡由提交人的直接上级复核；冻结不动钱，不按涉钱时限。
+            new SupervisorReviewPolicyRecord("stored_value_freeze_change", "customer.stored_value.freeze_change", 0, 1, true,
                     List.of("reason"), "active", "one_level_up"),
             // 第十八批 DN 段第 696 条（控制席判定第 4 点，JDN2-36；规矩 53「办理人填理由、直接上级批准」、规矩 14）：开票登记改正由申请人的直接上级复核。
             new SupervisorReviewPolicyRecord("settlement_invoice_registration_correction", "settlement.invoice.registration_correction", 0, 1, true,

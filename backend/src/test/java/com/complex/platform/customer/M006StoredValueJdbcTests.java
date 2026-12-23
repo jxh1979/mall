@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 // M006-027：连接内临时表验证储值流水分页、支付行锁和真实事务回滚，不写共享业务表。
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -80,7 +80,7 @@ class M006StoredValueJdbcTests {
 
 
     @Test void posRechargeUsesOfflineConfirmationAndCreditsTheBalanceOnlyOnce() throws Exception {
-        for(String table : List.of("customers", "stored_value_topup_intents", "finance_offline_payment_confirmations")) {
+        for(String table : List.of("customers", "stored_value_topup_intents", "finance_offline_payment_confirmations", "stored_value_topup_batches")) {
             jdbc.execute("CREATE TEMP TABLE " + table + " (LIKE public." + table + " INCLUDING ALL)");
         }
         var cipher = new com.complex.platform.common.crypto.PiiCipher(purpose -> new javax.crypto.spec.SecretKeySpec(
