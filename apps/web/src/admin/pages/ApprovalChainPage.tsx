@@ -1,4 +1,5 @@
 import React from "react";
+import { FIELD_LABELS } from "../i18n/fieldLabels";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { COMPLIANCE_ITEM_TYPE_LABELS } from "../i18n/complianceLabels";
 import { formatReviewValue } from "../i18n/reviewLabels";
@@ -14,8 +15,11 @@ import { withBase } from "../../basePath";
 import { RetroApplicationSummary } from "./retro/RetroApplicationSummary";
 import { PoolOverflowApply, poolOverflowOf, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 import { PASSED_VOID, reviewTimingText } from "./effectiveTiming";
+import { methods as partialCoverMethods } from "./BarPayrollPage";
+import { payrollDayKinds } from "./StaffPayrollCalendarForm";
+import { componentTypes, leaveModes, methods, units, worktimeSystems } from "./StaffPayrollSchemeForm";
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 // M087-A-02（PGM-1.7.1「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全……逐级审批」「任一节点驳回则整单退回起草人」
 // 「主线与各条平行线全部通过……才生效」）：审批链与节点裁决页——查看某复核单的主线/平行线节点，逐节点通过、驳回或转交；
@@ -73,55 +77,91 @@ const TAX_FIELD_LABELS: Record<string, string> = {
   // 第十八批 E 段第 22 条 证照宽限期申请快照。
   itemName: "证照名称", itemType: "证照类型", documentNo: "证照编号", graceDays: "宽限天数", graceUntil: "宽限截止日",
   id: "原件编号", category: "专业认定税目", version: "版本", effectiveFrom: "生效日期", applicabilityBasis: "适用依据",
-  calculationBasis: "计算依据", roundingRule: "金额舍入规则", brackets: "完整税档", seq: "档次", incomeFloorCent: "收入下限（分）",
-  incomeCeilingCent: "收入上限（分，无上限为空）", incomeBaseBps: "收入基数（万分比）", flatDeductionCent: "固定减除（分）",
-  rateBps: "税率（万分比）", quickDeductionCent: "速算扣除（分）", reason: "申请理由", userId: "员工账号", month: "工资月份",
+  calculationBasis: "计算依据", roundingRule: "金额舍入规则", brackets: "完整税档", seq: "档次", incomeFloorCent: "收入下限",
+  incomeCeilingCent: "收入上限（空为无上限）", incomeBaseBps: "收入基数", flatDeductionCent: "固定减除",
+  rateBps: "税率", quickDeductionCent: "速算扣除", reason: "申请理由", userId: "员工账号", month: "工资月份",
   projectId: "原所属项目", merchantId: "原所属商户", payerCompanyId: "工资发放主体", taxDate: "税务适用日期",
-  identityBasis: "纳税身份依据", transactionBasis: "交易性质依据", professionalBasis: "专业认定依据", incomeCent: "原收入（分）",
-  taxCent: "核定税额（分）", taxVersionId: "适用税表编号", sourceLines: "原收入明细", sourceId: "业务来源编号",
-  amountCent: "金额（分）", sourceFingerprint: "原收入指纹", calculationSnapshot: "计算原件", versionId: "适用版本编号",
-  bracket: "所用档位", grossCent: "计算收入（分）", afterBaseCent: "基数后金额（分）", taxableCent: "计税金额（分）",
-  beforeQuickCent: "速算扣除前税额（分）", status: "提交时状态", reviewId: "复核单号", evidenceAttachmentIds: "原件附件编号",
+  identityBasis: "纳税身份依据", transactionBasis: "交易性质依据", professionalBasis: "专业认定依据", incomeCent: "原收入",
+  taxCent: "核定税额", taxVersionId: "适用税表编号", sourceLines: "原收入明细", sourceId: "业务来源编号",
+  amountCent: "金额", sourceFingerprint: "原收入指纹", calculationSnapshot: "计算原件", versionId: "适用版本编号",
+  bracket: "所用档位", grossCent: "计算收入", afterBaseCent: "基数后金额", taxableCent: "计税金额",
+  beforeQuickCent: "速算扣除前税额", status: "提交时状态", reviewId: "复核单号", evidenceAttachmentIds: "原件附件编号",
   createdBy: "起草人", createdAt: "起草时间", decidedAt: "决定时间", decidedBy: "决定人",
   previousVersions: "变更前适用版本", proposedConfig: "拟变更配置", zoneId: "所在地时区",
   cutoffHour: "日切小时", minCutoffHour: "日切小时下限", maxCutoffHour: "日切小时上限",
   // 第十八批第 24 条：高价值判定阈值最高权限审批原件。
-  highValueThresholdCent: "高价值判定阈值（分）", highValueThresholdMinCent: "阈值下限（分）", highValueThresholdMaxCent: "阈值上限（分）",
+  highValueThresholdCent: "高价值判定阈值", highValueThresholdMinCent: "阈值下限", highValueThresholdMaxCent: "阈值上限",
   effectiveAt: "拟生效时间", finalApproverId: "组织链最终审批人", attachmentIds: "依据附件编号", idempotencyKey: "提交编号",
   contract: "供货合同原件", terms: "合同执行条款", contractSnapshot: "采购锁定的合同", purchase: "采购申请原件",
   contractNo: "合同编号", supplierId: "供应商编号", itemId: "商品编号", contractMode: "供货方式",
   supplyScope: "供货范围", priceTerms: "价格条款", paymentTermDays: "原合同账期天数", validFrom: "合同开始日期",
   validTo: "合同结束日期", summary: "合同说明", purchasableScope: "可采购商品编号", approvalStatus: "审批状态",
   updatedAt: "更新时间", purchaserEntityId: "我方采购主体编号", settlementMethod: "结算方式", priceBasis: "计价依据",
-  unitPrices: "各商品锁定单价（分）", dueAnchor: "到期起算事件", termDays: "账期天数", fixedDueDate: "明确到期日",
-  signedOn: "签约日期", prepaymentAmountCent: "预付金额（分）", consignmentSaleBasis: "寄售售出确认依据",
+  unitPrices: "各商品锁定单价", dueAnchor: "到期起算事件", termDays: "账期天数", fixedDueDate: "明确到期日",
+  signedOn: "签约日期", prepaymentAmountCent: "预付金额", consignmentSaleBasis: "寄售售出确认依据",
   prepaymentRemainderTerms: "预付余额处理约定", requestNo: "采购申请单号", quantity: "数量",
   expectedArrivalDate: "预计到货日", supplyContractId: "供货合同编号", approvedBy: "批准人", orderedAt: "下单时间",
   actualArrivalDate: "实际到货日", receivedAt: "验收时间", receivedBy: "验收人", purchaseId: "采购申请编号",
-  receiptId: "入库验收编号", resolutionType: "处理方式", returnUnitPriceCent: "退货确认单价（分）",
-  confirmedAmountCent: "退货确认金额（分）", responsibilityTerms: "费用与责任约定",
+  receiptId: "入库验收编号", resolutionType: "处理方式", returnUnitPriceCent: "退货确认单价",
+  confirmedAmountCent: "退货确认金额", responsibilityTerms: "费用与责任约定",
   supplierRefundDueDate: "供应商退款到期日", consignmentSaleId: "原寄售售出记录编号",
   lockedAt: "条款锁定时间", approvedAt: "原合同批准时间", contractBasis: "合同及双方确认依据",
   sourcePaymentId: "原实际付款编号", refundDueDate: "退款约定到期日", acceptedQuantity: "累计合格接收数量",
   terminatedQuantity: "已批准终止数量", remainingQuantity: "仍待处理数量", originalItemId: "原应付编号",
-  payables: "关联应付原件", payments: "原付款记录", paidAmountCent: "已付金额（分）", unpaidAmountCent: "未付金额（分）",
-  availableAmountCent: "尚未使用金额（分）", proposedResolution: "拟处理方案", currentPrepayment: "原预付款情况",
+  payables: "关联应付原件", payments: "原付款记录", paidAmountCent: "已付金额", unpaidAmountCent: "未付金额",
+  availableAmountCent: "尚未使用金额", proposedResolution: "拟处理方案", currentPrepayment: "原预付款情况",
   prepaymentResolution: "预付款余额处理原件", receipts: "历次验收原件", receipt: "原入库验收",
   consignmentSale: "原寄售售出确认", arrivedQuantity: "本次实到数量", rejectedQuantity: "本次拒收数量",
   warehouseId: "仓库编号", locationId: "库位编号", batchId: "原库存批次", movementId: "原库存变动编号",
-  unitCostCent: "到货单价（分）", payableId: "原应付编号", confirmedBy: "确认人", confirmedAt: "确认时间",
+  unitCostCent: "到货单价", payableId: "原应付编号", confirmedBy: "确认人", confirmedAt: "确认时间",
 };
 
 // 证照宽限期申请快照：valid_to 是证照有效期止，不是供货合同的「合同结束日期」。
 const COMPLIANCE_FIELD_LABELS: Record<string, string> = { ...TAX_FIELD_LABELS, validTo: "有效期止" };
 
+// 第 564 条 564-R2：薪资方案、计薪日历、计薪事实、扣分分值表、酒吧服务收入规则的原件，中文名取自各自的填写表单。
+const PAYROLL_ORIGINALS = ["staff_payroll_scheme", "staff_payroll_calendar", "staff_payroll_period", "staff_performance_rule", "bar_payroll_rule"];
+const PAYROLL_FIELD_LABELS: Record<string, string> = {
+  ...TAX_FIELD_LABELS,
+  projectId: "所属项目", merchantId: "所属商户", effectiveTo: "方案结束日期", positionCode: "适用岗位编号", paymentBasis: "工资支付约定",
+  components: "逐项薪资", code: "项目编号", label: "项目名称", type: "项目类型", method: "计算方式", amountCent: "金额或单价", unit: "计量单位", leaveMode: "事假口径",
+  performanceRules: "绩效规则", basePoints: "绩效基础分", minPoints: "绩效分下限", maxPoints: "绩效分上限", gradeCoefficients: "各档倍率", aCondition: "A档条件",
+  cMissedPeriods: "C档连续未达标周期", assessmentPeriodMonths: "绩效周期月数", deductionRules: "违规扣分表", deductionRuleReviewId: "扣分表审批单号",
+  worktimeTerms: "工时与计薪约定", system: "工时制度", standardDailyMinutes: "每日标准分钟", standardWeeklyMinutes: "每周标准分钟", hourlyBaseCent: "小时计薪基数",
+  ordinaryOvertimeBps: "普通日加班比例", restDayOvertimeBps: "休息日加班比例", holidayOvertimeBps: "法定节假日加班比例", approvalBasis: "工时制度批准依据",
+  startDate: "开始日期", endDate: "结束日期", days: "逐日性质", date: "日期", kind: "日期性质", sourceBasis: "来源依据",
+  schemeVersionId: "薪资方案编号", calendarVersionId: "计薪日历编号", componentFacts: "各项核实数", componentCode: "项目编号", quantity: "已核实数量", denominator: "计算分母",
+  embeddedLeaveCent: "公式内已扣事假", appliedLeaveIds: "对应请假单号", evidenceBasis: "核实依据", performanceFacts: "本期绩效事实", aConditionMet: "是否满足A档条件", targetMet: "本期是否达标",
+  cycleStart: "工时周期开始日期", cycleEnd: "工时周期结束日期", cycleStandardMinutes: "周期标准分钟", restCompensatedMinutes: "各日已补休分钟",
+  agreedDueDate: "约定工资支付日", statutoryDueDate: "法定最迟支付日", ownerCompanyId: "经营主体", deductions: "违规事项与分值",
+  ruleKind: "规则类型", values: "规则内容", rateBps: "服务费比例", minimumRateBps: "收费比例下限", maximumRateBps: "收费比例上限", withheldBps: "商户扣留比例",
+  minimumWithheldBps: "扣留比例下限", maximumWithheldBps: "扣留比例上限", participants: "参与人", shareUnits: "约定份数", partialCoverMethod: "部分顶班折算",
+  platformCompanyId: "所属经营公司", merchantConfirmedBy: "商户确认人", platformConfirmedBy: "平台主管确认人",
+};
+// 同一个码在不同字段意思不同，按「字段名＋取值」翻，不并进下面只按取值翻的表。
+const FIELD_VALUES: Record<string, Record<string, string>> = {
+  type: componentTypes, method: methods, unit: units, leaveMode: leaveModes, system: worktimeSystems, kind: payrollDayKinds,
+  ruleKind: { charge: "综合体卡座收费比例", allocation: "商户服务费分配" }, partialCoverMethod: partialCoverMethods,
+};
+const yuan = (cent: number) => `${(cent / 100).toFixed(2)} 元`;
+
+function fieldFact(field: string, item: unknown, labels: Record<string, string>): React.ReactNode {
+  if (typeof item === "number" && field.endsWith("Cent")) return yuan(item);
+  if (typeof item === "number" && field.endsWith("Bps")) return `${item / 100}%`;
+  if (field === "unitPrices" && item && typeof item === "object") return taxFact(Object.fromEntries(Object.entries(item).map(([goods, cent]) => [goods, yuan(Number(cent))])), labels);
+  if (typeof item === "string" && ["status", "approvalStatus"].includes(field)) return formatBusinessStatus(item);
+  return (typeof item === "string" && FIELD_VALUES[field]?.[item]) || taxFact(item, labels);
+}
+
 function taxFact(value: unknown, labels: Record<string, string> = TAX_FIELD_LABELS): React.ReactNode {
   if (Array.isArray(value)) return value.length ? <ol>{value.map((item, index) => <li key={index}>{taxFact(item, labels)}</li>)}</ol> : "无";
-  if (value && typeof value === "object") return <dl>{Object.entries(value).map(([key, item]) => {
+  if (value && typeof value === "object") return !Object.keys(value).length ? "无" : <dl>{Object.entries(value).map(([key, item]) => {
     const field = key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
-    return <React.Fragment key={key}><dt>{labels[field] ?? key}</dt><dd>{["status", "approvalStatus"].includes(field) && typeof item === "string" ? formatBusinessStatus(item) : taxFact(item, labels)}</dd></React.Fragment>;
+    return <React.Fragment key={key}><dt>{labels[field] ?? FIELD_LABELS[field.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)] ?? key}</dt><dd>{fieldFact(field, item, labels)}</dd></React.Fragment>;
   })}</dl>;
+  if (typeof value === "boolean") return value ? "是" : "否";
   if (value === "truncate_cent_each_step") return "按专业依据逐步截断到分";
+  if (value === "professional_confirmed") return "按专业确认税额";
   if (value === "draft") return "草案";
   const purchaseValues: Record<string, string> = {
     cash_on_delivery: "货到付款", monthly: "按月结算", credit_term: "约定账期", prepaid: "预付款", consignment: "寄售",
@@ -138,14 +178,14 @@ function taxFact(value: unknown, labels: Record<string, string> = TAX_FIELD_LABE
 function ReviewOriginal({ api, decision }: { api: AdminPageProps["api"]; decision: PendingRow["decision"] }) {
   const reason = decision.reason ?? "";
   let content: React.ReactNode = <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{reason || "本单未记录原始说明"}</p>;
-  if (["payroll_tax_version", "payroll_tax_assessment", "amusement_business_day_config", "bar_business_day_config", "high_value_threshold", "compliance_expiry_item", "supply_contract", "inventory_purchase_request", "purchase_quantity_resolution", "purchase_return", "purchase_prepayment_resolution"].includes(decision.objectType ?? "")) {
+  if (["payroll_tax_version", "payroll_tax_assessment", "amusement_business_day_config", "bar_business_day_config", "high_value_threshold", "compliance_expiry_item", "supply_contract", "inventory_purchase_request", "purchase_quantity_resolution", "purchase_return", "purchase_prepayment_resolution", ...PAYROLL_ORIGINALS].includes(decision.objectType ?? "")) {
     const start = reason.indexOf("{");
     if (start >= 0) {
       try {
         const snapshot = JSON.parse(reason.slice(start));
         const compliance = decision.objectType === "compliance_expiry_item";
         if (compliance && typeof snapshot?.item_type === "string") snapshot.item_type = COMPLIANCE_ITEM_TYPE_LABELS[snapshot.item_type] ?? snapshot.item_type;
-        content = <><p>{reason.slice(0, start)}</p>{taxFact(snapshot, compliance ? COMPLIANCE_FIELD_LABELS : TAX_FIELD_LABELS)}</>;
+        content = <><p>{reason.slice(0, start)}</p>{taxFact(snapshot, compliance ? COMPLIANCE_FIELD_LABELS : PAYROLL_ORIGINALS.includes(decision.objectType ?? "") ? PAYROLL_FIELD_LABELS : TAX_FIELD_LABELS)}</>;
       }
       catch { /* 原说明完整保留，解析失败不得伪造或省略税务原件。 */ }
     }

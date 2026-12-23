@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -25,6 +25,7 @@ let posts: Array<{ url: string; body: Record<string, unknown> }> = [];
 let urls: string[] = [];
 let attendanceRows: unknown[] = [];
 let receiptRows: unknown[] = [];
+let reviewRows: unknown[] = [];
 let userShifts: unknown[] = [];
 let dayShifts: unknown[] = [];
 let staffHistory: unknown[] = STAFF;
@@ -45,6 +46,7 @@ function renderPage() {
     if (url.includes("/staff/shift-point-options")) return Promise.resolve(listEnvelope(POINTS));
     if (url.includes("/staff/shifts?user_id=")) return Promise.resolve(listEnvelope(userShifts));
     if (url.includes("/staff/shifts?date=")) return Promise.resolve(listEnvelope(dayShifts));
+    if (url.endsWith("/reviews")) return Promise.resolve(listEnvelope(reviewRows));
     if (url.includes("/staff/attendance/receipt-events")) return Promise.resolve(listEnvelope(receiptRows));
     if (url.includes("/staff/attendance?")) return Promise.resolve(listEnvelope(attendanceRows));
     return Promise.resolve(listEnvelope([]));
@@ -71,6 +73,7 @@ describe("StaffShiftAttendancePage 领取事件与考勤按姓名、核时原班
     urls = [];
     attendanceRows = [];
     receiptRows = [];
+    reviewRows = [];
     userShifts = [];
     dayShifts = [];
     staffHistory = STAFF;
@@ -144,6 +147,42 @@ describe("StaffShiftAttendancePage 领取事件与考勤按姓名、核时原班
     await waitFor(() => expect(screen.queryByText("提交实际时间核实")).not.toBeNull());
     fireEvent.click(screen.getByText("提交实际时间核实"));
     await waitFor(() => expect(screen.queryByLabelText("实际领取时间核实")?.textContent).toContain("员工：王五（usr_c）"));
+  });
+
+  // 第十八批 ER 段第 560 条 560-R1（PGM:272「可点击、可追溯」）：班次写起止时间，编号括在后面，与同页核时下拉同一写法。
+  it("领取事件表的班次写起止时间并括注编号，未关联班次写「待确认」，查不到班次的照写编号", async () => {
+    const night = { start_at: "2026-11-05T14:00:00Z", end_at: "2026-11-05T22:00:00Z" };
+    receiptRows = [{ id: "event-4", user_id: "usr_a", device_id: "phone", shift_id: "shf_1", shift_start_at: night.start_at, shift_end_at: night.end_at, status: "accepted", method: "nfc" },
+      { id: "event-5", user_id: "usr_a", device_id: "phone", shift_id: null, status: "accepted", method: "nfc" },
+      { id: "event-6", user_id: "usr_a", device_id: "phone", shift_id: "shf_gone", status: "accepted", method: "nfc" }];
+    renderPage();
+    fireEvent.click(await screen.findByText("查看领取事件"));
+    await waitFor(() => expect(Array.from(screen.queryByLabelText("工作手机领取事件")?.querySelectorAll("tbody tr") ?? []).map((row) => row.children[2]?.textContent))
+      .toEqual([label(night) + "（shf_1）", "待确认", "shf_gone"]));
+  });
+
+  it("核时审批历史的班次写起止时间并括注编号", async () => {
+    const night = { start_at: "2026-11-05T14:00:00Z", end_at: "2026-11-05T22:00:00Z" };
+    receiptRows = [{ id: "event-4", user_id: "usr_a", device_id: "phone", shift_id: null, status: "pending_review", method: "nfc" }];
+    reviewRows = [{ id: "review-1", review_id: "approval-1", status: "pending", shift_id: "shf_1", shift_start_at: night.start_at, shift_end_at: night.end_at,
+      actual_at: "2026-11-05T14:05:00Z", reason: "离线领取", handover_evidence: "已核对" }];
+    renderPage();
+    fireEvent.click(await screen.findByText("查看领取事件"));
+    fireEvent.click(await screen.findByText("核时审批历史"));
+    await waitFor(() => expect(screen.queryByLabelText("核时审批历史")?.textContent).toContain("班次：" + label(night) + "（shf_1）；"));
+  });
+
+  // 第十八批 ER 段第 561 条 561-R2（BSM:1144「派驻到某家酒吧工作期间，由该酒吧负责排班、现场考勤和履约调度」）。
+  it("派驻已结束的员工出现在核时查询下拉并标注，选中可查；排班下拉里没有他", async () => {
+    staffHistory = [...STAFF, { user_id: "usr_e", name: "孙七", employment_status: null, dispatch_ended: true }];
+    renderPage();
+    await waitFor(() => expect(optionTexts(screen.queryByTestId("receipt-user-select")))
+      .toEqual(["本人", "张三（usr_a）", "李四（usr_b）", "孙七（usr_e）（派驻已结束）"]));
+    fireEvent.change(screen.getByTestId("receipt-user-select"), { target: { value: "usr_e" } });
+    fireEvent.click(screen.getByText("查看领取事件"));
+    await waitFor(() => expect(urls.some((u) => u.includes("/api/v1/staff/attendance/receipt-events?user_id=usr_e"))).toBe(true));
+    fireEvent.click(screen.getByTestId("shift-create-open"));
+    await waitFor(() => expect(optionTexts(screen.queryByTestId("shift-user-select"))).toEqual(["请选择员工", "张三（usr_a）", "李四（usr_b）"]));
   });
 
   it("已离职员工与已停用点位在考勤表、明细与排班表照写名称", async () => {

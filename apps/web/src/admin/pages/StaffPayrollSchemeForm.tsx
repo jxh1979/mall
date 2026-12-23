@@ -1,12 +1,14 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import type { AdminApiClient } from "../types";
 import type { PayrollScheme, PayrollScoreRuleVersion } from "./staffPayrollTypes";
 
-const componentTypes = { base: "基础工资", allowance: "补贴", full_attendance: "全勤", performance: "绩效", bonus: "奖金" };
-const methods = { fixed_monthly: "固定月额", per_unit: "按核实数量计发", attendance_ratio: "按核实出勤比例计发", performance: "绩效公式" };
-const units = { month: "月", day: "天", hour: "小时", shift: "班", unit: "项" };
+export const componentTypes = { base: "基础工资", allowance: "补贴", full_attendance: "全勤", performance: "绩效", bonus: "奖金" };
+export const methods = { fixed_monthly: "固定月额", per_unit: "按核实数量计发", attendance_ratio: "按核实出勤比例计发", performance: "绩效公式" };
+export const units = { month: "月", day: "天", hour: "小时", shift: "班", unit: "项" };
+export const leaveModes = { proportional: "按事假比例处理", exempt: "不扣事假" };
+export const worktimeSystems = { standard: "标准工时", comprehensive: "综合计算工时", flexible: "不定时工时" };
 type ComponentForm = { code: string; label: string; type: string; method: string; amount: string; unit: string; leaveMode: string; calculationBasis: string };
 const blankComponent = (): ComponentForm => ({ code: "", label: "", type: "", method: "", amount: "", unit: "", leaveMode: "", calculationBasis: "" });
 export function payrollNumber(value: string, label: string, integer = false) {
@@ -66,11 +68,11 @@ export function StaffPayrollSchemeForm({ api, open, scoreRuleVersions, onClose, 
       { title: "员工及适用约定", content: <>{field("userId", "方案员工账号")}{field("positionCode", "适用岗位编号")}{field("effectiveFrom", "方案生效日期", "date")}{field("effectiveTo", "方案结束日期（可空）", "date")}{field("paymentBasis", "工资支付约定")}{field("reason", "方案申请事由")}<p>保存草案后上传真实依据，再提交审批；批准前不参与计薪。</p></> },
       { title: "逐项薪资", content: <>{components.map((row, i) => <fieldset key={i}><legend>薪资项目 {i + 1}</legend>
         {(["code", "label", "amount", "calculationBasis"] as const).map((key, j) => <label key={key}>{["项目编号", "项目名称", "金额或单价（元）", "计算依据"][j]}<input aria-label={`项目${i + 1}${["编号", "名称", "金额", "依据"][j]}`} value={row[key]} onChange={e => setComponents(old => old.map((item, n) => n === i ? { ...item, [key]: e.target.value } : item))} /></label>)}
-        {([["type", "项目类型", componentTypes], ["method", "计算方式", methods], ["unit", "计量单位", units], ["leaveMode", "事假口径", { proportional: "按事假比例处理", exempt: "不扣事假" }]] as const).map(([key, label, labels]) => <label key={key}>{label}<select aria-label={`项目${i + 1}${label}`} value={row[key]} onChange={e => setComponents(old => old.map((item, n) => n === i ? { ...item, [key]: e.target.value } : item))}>{options(labels)}</select></label>)}
+        {([["type", "项目类型", componentTypes], ["method", "计算方式", methods], ["unit", "计量单位", units], ["leaveMode", "事假口径", leaveModes]] as const).map(([key, label, labels]) => <label key={key}>{label}<select aria-label={`项目${i + 1}${label}`} value={row[key]} onChange={e => setComponents(old => old.map((item, n) => n === i ? { ...item, [key]: e.target.value } : item))}>{options(labels)}</select></label>)}
         {components.length > 1 ? <button type="button" onClick={() => setComponents(old => old.filter((_, n) => n !== i))}>移除项目 {i + 1}</button> : null}</fieldset>)}
         <button type="button" onClick={() => setComponents(old => [...old, blankComponent()])}>增加薪资项目</button></> },
       { title: "工时和绩效依据", validate, content: <>
-        <label>工时制度<select aria-label="工时制度" value={work.system} onChange={e => setWork(old => ({ ...old, system: e.target.value }))}>{options({ standard: "标准工时", comprehensive: "综合计算工时", flexible: "不定时工时" })}</select></label>
+        <label>工时制度<select aria-label="工时制度" value={work.system} onChange={e => setWork(old => ({ ...old, system: e.target.value }))}>{options(worktimeSystems)}</select></label>
         {workField("standardDailyMinutes", "每日标准分钟", "number")}{workField("standardWeeklyMinutes", "每周标准分钟", "number")}{workField("hourlyBase", "小时计薪基数（元）")}
         {workField("ordinaryOvertimeBps", "普通日加班比例（万分比）", "number")}{workField("restDayOvertimeBps", "休息日加班比例（万分比）", "number")}{workField("holidayOvertimeBps", "法定节假日加班比例（万分比）", "number")}
         {workField("approvalBasis", "工时制度批准依据")}{workField("calculationBasis", "工时计薪依据")}

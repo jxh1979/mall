@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -21,7 +21,7 @@ const PENDING = [
   { decision: { review_id: "review_orphan", policy_code: "permission_grant_l2", action_type: "access.grant_request", object_type: "access_grant_request", object_id: "agr_1", initiated_by: "usr_orphan", approval_level: "two_levels_up", required_level: 2, review_status: "pending_review" },
     schedule: null },
   { decision: { review_id: "review_tax", action_type: "finance.tax_rule.adjust", object_type: "payroll_tax_version", object_id: "tax-version-1", initiated_by: "tax-editor", review_status: "pending_review", reason: '原版：V0.01；完整新版本：{"category":"经专业确认的税目","version":"V0.02","effectiveFrom":"2099-08-01","applicabilityBasis":"专业适用依据原文","calculationBasis":"经确认的逐档公式","roundingRule":"truncate_cent_each_step","brackets":[{"seq":1,"incomeFloorCent":0,"incomeCeilingCent":null,"incomeBaseBps":10000,"flatDeductionCent":0,"rateBps":1500,"quickDeductionCent":0}],"reason":"专业税务核定后调整"}', evidence_attachment_ids: ["proof tax/1"] }, schedule: null },
-  { decision: { review_id: "review_assessment", action_type: "finance.tax_rule.adjust", object_type: "payroll_tax_assessment", object_id: "assessment-1", initiated_by: "tax-editor", review_status: "pending_review", reason: '既有服务收入专业税务认定（非正式申报）：{"userId":"employee-1","month":"2099-07","payerCompanyId":"payer-1","identityBasis":"专业纳税身份核验","transactionBasis":"服务交易专业结论","professionalBasis":"凭证核验结论","incomeCent":1000000,"taxCent":100000,"taxVersionId":"tax-version-1","sourceLines":[{"sourceId":"service-1","amountCent":1000000}]}', evidence_attachment_ids: [] }, schedule: null },
+  { decision: { review_id: "review_assessment", action_type: "finance.tax_rule.adjust", object_type: "payroll_tax_assessment", object_id: "assessment-1", initiated_by: "tax-editor", review_status: "pending_review", reason: '既有服务收入专业税务认定（非正式申报）：{"userId":"employee-1","month":"2099-07","payerCompanyId":"payer-1","identityBasis":"专业纳税身份核验","transactionBasis":"服务交易专业结论","professionalBasis":"凭证核验结论","incomeCent":1000000,"taxCent":100000,"taxVersionId":"tax-version-1","sourceLines":[{"sourceId":"service-1","amountCent":1000000}],"calculationSnapshot":{"roundingRule":"professional_confirmed"},"payrollCalculationId":"calc-1","professionalCalculationReference":"ref-1"}', evidence_attachment_ids: [] }, schedule: null },
 ];
 const NODES = [
   { node_id: "n1", review_id: "review_c1", line_code: "main", seq: 1, approver_kind: "user", approver_id: "usr_a", status: "approved", decided_by: "usr_a", decided_at: "2026-09-06T03:00:00Z", forwarded_to: null, forwarded_by: null, escalation_count: 0 },
@@ -53,7 +53,7 @@ function makeApi(extraPending: unknown[] = []): AdminApi {
       review_id: "review_day", review_status: "pending_review", object_type: "amusement_business_day_config",
       object_id: "day-1", evidence_attachment_ids: [], reason: "日切调整\n" + JSON.stringify({
         projectId: "project-1", previousVersions: [{ version: "V0.01", zoneId: "Asia/Shanghai", cutoffHour: 10, status: "approved" }],
-        proposedConfig: { zone_id: "Asia/Shanghai", cutoff_hour: 9, min_cutoff_hour: 7, max_cutoff_hour: 12, effective_at: "2099-08-01T00:00:00Z" },
+        proposedConfig: { zone_id: "Asia/Shanghai", cutoff_hour: 9, min_cutoff_hour: 7, max_cutoff_hour: 12, close_hour: 22, min_close_hour: 20, max_close_hour: 23, effective_at: "2099-08-01T00:00:00Z" },
       }),
     }));
     if (url.includes("/review_grace/chain")) return Promise.resolve(raw([{ node_id: "n-grace", review_id: "review_grace", line_code: "main", seq: 1, approver_kind: "master", status: "pending" }]));
@@ -191,7 +191,7 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     renderPage(VIEW_ONLY, "review_prepayment");
     await waitFor(() => expect(screen.getByTestId("approval-chain-original").textContent).toContain("退回未用预付款"));
     const text = screen.getByTestId("approval-chain-original").textContent ?? "";
-    for (const expected of ["原实际付款编号payment-1", "金额（分）30000", "退款约定到期日2099-08-20", "合同及双方确认依据", "平台统采分销"]) expect(text).toContain(expected);
+    for (const expected of ["原实际付款编号payment-1", "金额300.00 元", "退款约定到期日2099-08-20", "合同及双方确认依据", "平台统采分销"]) expect(text).toContain(expected);
     expect(text).not.toMatch(/refund_unused|source_payment_id|contract_mode/);
     expect(screen.getByText("业务审核线")).toBeTruthy();
   });
@@ -205,7 +205,10 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     expect(text).toContain("日切小时上限12");
     expect(text).toContain("Asia/Shanghai");
     expect(text).toContain("2099-08-01T00:00:00Z");
-    expect(text).not.toMatch(/previousVersions|proposedConfig|cutoffHour|approved/);
+    expect(text).toContain("闭店时点22");
+    expect(text).toContain("最早闭店时点20");
+    expect(text).toContain("最晚闭店时点23");
+    expect(text).not.toMatch(/previousVersions|proposedConfig|cutoffHour|close_hour|approved/);
   });
 
   it("证照宽限期原件：有效期止不标成合同结束日期，证照类型显示中文", async () => {
@@ -225,7 +228,7 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     renderPage(reviewer, "review_tax");
     await waitFor(() => expect(screen.getByTestId("approval-chain-original")).toBeTruthy());
     expect(screen.getByTestId("approval-chain-original").textContent).toContain("专业适用依据原文");
-    expect(screen.getByTestId("approval-chain-original").textContent).toContain("1500");
+    expect(screen.getByTestId("approval-chain-original").textContent).toContain("税率15%");
     expect(screen.getByRole("link", { name: "查看原始凭证 1" })).toHaveAttribute("href", "/api/v1/evidence/attachments/proof%20tax%2F1/file");
     vi.spyOn(window, "confirm").mockReturnValue(true);
     fireEvent.change(screen.getByTestId("approval-chain-comment"), { target: { value: "单据核对无误，同意" } });
@@ -241,7 +244,45 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     renderPage(VIEW_ONLY, "review_assessment");
     await waitFor(() => expect(screen.getByTestId("approval-chain-original")).toBeTruthy());
     const text = screen.getByTestId("approval-chain-original").textContent;
-    for (const fact of ["纳税身份依据", "专业纳税身份核验", "服务交易专业结论", "原收入（分）", "1000000", "核定税额（分）", "payer-1", "service-1"]) expect(text).toContain(fact);
+    for (const fact of ["纳税身份依据", "专业纳税身份核验", "服务交易专业结论", "原收入10000.00 元", "核定税额1000.00 元", "payer-1", "service-1", "工资计算单calc-1", "专业计算参考ref-1", "金额舍入规则按专业确认税额"]) expect(text).toContain(fact);
+    expect(text).not.toMatch(/payrollCalculationId|professionalCalculationReference|professional_confirmed/);
+  });
+
+  // 第 564 条 564-R2（ENUM:283「出厂默认 20%」；BSM:1197「出厂默认 5000 元」；PGM:287 界面全中文）：原件里的金额写元、比例写百分号，字段名与取值都写中文。
+  const original = (id: string, objectType: string, snapshot: unknown) => ({ decision: { review_id: id, action_type: "manual_release", object_type: objectType, object_id: "对象1",
+    initiated_by: "经办1", approval_level: "one_level_up", review_status: "pending_review", reason: JSON.stringify(snapshot), evidence_attachment_ids: [] }, schedule: null });
+  const PROPOSAL = { id: "单据1", project_id: "项目1", merchant_id: null, version: "V0.02", reason: "调整", status: "draft", review_id: null, evidence_attachment_ids: [], created_by: "人事1", created_at: "2099-07-01" };
+  it.each([
+    ["税表", "payroll_tax_version", { ...PROPOSAL, category: "劳务报酬", brackets: [{ seq: 1, income_floor_cent: 0, income_ceiling_cent: null, income_base_bps: 8000, flat_deduction_cent: 80000, rate_bps: 300, quick_deduction_cent: 252000 }] },
+      ["收入下限0.00 元", "收入上限（空为无上限）未填写／不适用", "收入基数80%", "固定减除800.00 元", "税率3%", "速算扣除2520.00 元"]],
+    ["采购合同", "supply_contract", { reason: "续签", terms: { price_basis: "contract_unit_price", unit_prices: { 商品甲: 12345 } } }, ["各商品锁定单价商品甲123.45 元"]],
+    ["高价值阈值", "high_value_threshold", { high_value_threshold_cent: 500000, high_value_threshold_min_cent: 100000, high_value_threshold_max_cent: 1000000 },
+      ["高价值判定阈值5000.00 元", "阈值下限1000.00 元", "阈值上限10000.00 元"]],
+    ["薪资方案", "staff_payroll_scheme", { ...PROPOSAL, user_id: "员工1", payer_company_id: "公司1", effective_from: "2099-08-01", effective_to: null, position_code: "吧台", payment_basis: "次月十日",
+      components: [{ code: "底薪", label: "基本工资", type: "base", method: "fixed_monthly", amount_cent: 500000, unit: "month", leave_mode: "proportional", calculation_basis: "合同" }],
+      performance_rules: { base_points: 100, min_points: 0, max_points: 200, grade_coefficients: { A: 1.2, B: 1, C: 0.8 }, a_condition: "满勤", c_missed_periods: 2, assessment_period_months: 1, deduction_rules: { 擅自离岗: 2.5 }, deduction_rule_review_id: "审批1" },
+      worktime_terms: { system: "standard", standard_daily_minutes: 480, standard_weekly_minutes: 2400, hourly_base_cent: 2350, ordinary_overtime_bps: 15000, rest_day_overtime_bps: 20000, holiday_overtime_bps: 30000, approval_basis: "批文", calculation_basis: "约定" } },
+      ["金额或单价5000.00 元", "项目类型基础工资", "计算方式固定月额", "计量单位月", "事假口径按事假比例处理", "工时制度标准工时", "小时计薪基数23.50 元", "普通日加班比例150%", "休息日加班比例200%", "擅自离岗2.5"]],
+    ["计薪日历", "staff_payroll_calendar", { ...PROPOSAL, start_date: "2099-08-01", end_date: "2099-08-01", days: [{ date: "2099-08-01", kind: "rest_day" }], source_basis: "放假通知" }, ["日期2099-08-01日期性质休息日", "来源依据放假通知"]],
+    ["计薪事实", "staff_payroll_period", { ...PROPOSAL, user_id: "员工1", month: "2099-08", payer_company_id: "公司1", scheme_version_id: "方案1", calendar_version_id: "日历1",
+      component_facts: [{ component_code: "班次", quantity: 20, denominator: 22, embedded_leave_cent: 12000, applied_leave_ids: ["请假1"], evidence_basis: "考勤" }],
+      performance_facts: { a_condition_met: false, target_met: true, evidence_basis: "业绩表" }, cycle_start: "2099-08-01", cycle_end: "2099-08-31", cycle_standard_minutes: 9600,
+      rest_compensated_minutes: { "2099-08-02": 60 }, agreed_due_date: "2099-09-10", statutory_due_date: null },
+      ["公式内已扣事假120.00 元", "是否满足A档条件否", "本期是否达标是", "2099-08-0260"]],
+    ["没有补休的计薪事实", "staff_payroll_period", { ...PROPOSAL, rest_compensated_minutes: {} }, ["各日已补休分钟无"]],
+    ["扣分分值表", "staff_performance_rule", { ...PROPOSAL, owner_company_id: "公司1", effective_from: "2099-08-01", deductions: { 擅自离岗: 2.5 } }, ["经营主体公司1", "违规事项与分值擅自离岗2.5"]],
+    ["酒吧收费规则", "bar_payroll_rule", { ...PROPOSAL, rule_kind: "charge", effective_from: "2099-08-01", platform_company_id: "公司1", merchant_confirmed_by: null, platform_confirmed_by: "主管1",
+      values: { rate_bps: 1000, minimum_rate_bps: 0, maximum_rate_bps: 1550, withheld_bps: null, minimum_withheld_bps: null, maximum_withheld_bps: null, participants: null } },
+      ["规则类型综合体卡座收费比例", "服务费比例10%", "收费比例下限0%", "收费比例上限15.5%"]],
+    ["酒吧分配规则", "bar_payroll_rule", { ...PROPOSAL, rule_kind: "allocation", effective_from: "2099-08-01", platform_company_id: "公司1", merchant_confirmed_by: "店长1", platform_confirmed_by: "主管1",
+      values: { rate_bps: null, minimum_rate_bps: null, maximum_rate_bps: null, withheld_bps: 2000, minimum_withheld_bps: 0, maximum_withheld_bps: 3000, participants: [{ user_id: "员工1", share_units: 3, partial_cover_method: "full_shift_share", payer_company_id: "公司1" }] } },
+      ["规则类型商户服务费分配", "商户扣留比例20%", "约定份数3", "部分顶班折算按参与本班的约定份额"]],
+  ])("%s原件的金额写元、比例写百分号，字段名与取值写中文", async (_, objectType, snapshot, facts) => {
+    renderPage(VIEW_ONLY, "review_fact", [original("review_fact", objectType, snapshot)]);
+    await waitFor(() => expect(screen.queryByTestId("approval-chain-original")?.textContent ?? "").toContain(facts[0]));
+    const text = screen.getByTestId("approval-chain-original").textContent ?? "";
+    for (const fact of facts) expect(text).toContain(fact);
+    expect(text).not.toMatch(/（分）|万分比|[a-z]{2,}/);
   });
 
   it("未读到原待审单时不能仅凭编号审批", async () => {

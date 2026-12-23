@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.common.Strings.requireText;
@@ -241,7 +241,8 @@ public class StaffPayrollConfigurationService {
         return idem.execute("payrollScoreDeduct",requireText(r.idempotencyKey(),"idempotency_key"),r,()->{
             lockEmployee(r.userId());String id=id("psd");
             var review=reviews.evaluate(new SupervisorReviewEvaluateRequest(r.idempotencyKey()+":review",r.reason(),List.of(),
-                SCORE_ACTION,"staff_performance_score",id,0L,"绩效扣分 "+r.ruleCode()+"："+points+" 分；"+r.reason(),null,List.of(),r.userId()));
+                SCORE_ACTION,"staff_performance_score",id,0L,"绩效扣分 员工 "+StaffApprovalService.nameOf(staff,r.userId())+"，"+r.month()
+                    +"，违规事项 "+r.ruleCode()+"，"+points.stripTrailingZeros().toPlainString()+" 分；事由 "+r.reason(),null,List.of(),r.userId()));
             if(!Set.of("pending_review","approved").contains(review.reviewStatus()))throw invalid("绩效扣分必须进入人力复核");
             jdbc.update("INSERT INTO staff_performance_score_adjustments(id,user_id,month,project_id,merchant_id,points,rule_code,scheme_version_id,reason,review_id,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,'pending_review',?)",
                 id,r.userId(),r.month(),scheme.projectId(),scheme.merchantId(),points,r.ruleCode(),scheme.id(),r.reason(),review.reviewId(),scope.actor().id());
@@ -261,7 +262,9 @@ public class StaffPayrollConfigurationService {
                 throw ApiException.conflict("APPEAL_ALREADY_EXISTS","该扣分已有待裁定或已撤销申诉");
             String next=id("psa");
             var review=reviews.evaluate(new SupervisorReviewEvaluateRequest(r.idempotencyKey()+":review",r.reason(),List.of(),
-                APPEAL_ACTION,"staff_performance_score",next,0L,"申诉绩效扣分："+id+"；"+r.reason(),null,List.of(),original.userId()));
+                APPEAL_ACTION,"staff_performance_score",next,0L,"员工 "+StaffApprovalService.nameOf(staff,original.userId())+" 申诉绩效扣分（原扣分单 "+id
+                    +"，"+original.month()+"，违规事项 "+original.ruleCode()+"，"+original.points().stripTrailingZeros().toPlainString()
+                    +" 分，原事由 "+original.reason()+"）："+r.reason(),null,List.of(),original.userId()));
             jdbc.update("INSERT INTO staff_performance_score_adjustments(id,user_id,month,project_id,merchant_id,points,rule_code,scheme_version_id,reason,review_id,status,reversal_of,created_by) SELECT ?,user_id,month,project_id,merchant_id,points,rule_code,scheme_version_id,?,?,'pending_review',id,? FROM staff_performance_score_adjustments WHERE id=?",
                 next,r.reason(),review.reviewId(),scope.actor().id(),id);
             return score(next);

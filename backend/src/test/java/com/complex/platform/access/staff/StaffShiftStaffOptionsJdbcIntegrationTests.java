@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -245,6 +245,8 @@ class StaffShiftStaffOptionsJdbcIntegrationTests {
         assertThat(JsonPath.<List<String>>read(body, "$.data.items[?(@.user_id == '" + ended + "')].name")).containsExactly("派驻期满员工" + s);
         assertThat(JsonPath.<List<String>>read(body, "$.data.items[?(@.user_id == '" + ended + "')].employment_status")).containsExactly((String) null);
         assertThat(JsonPath.<List<String>>read(body, "$.data.items[?(@.user_id == '" + departed + "')].employment_status")).containsExactly("departed");
+        // 第十八批 ER 段第 561 条 561-R2：派驻已结束的另有标记，核时查询据此列出并标注。
+        assertThat(JsonPath.<List<String>>read(body, "$.data.items[?(@.dispatch_ended == true)].user_id")).containsExactly(ended);
     }
 
     // ── 夹具 ─────────────────────────────────────────────────────────────────────────────────────

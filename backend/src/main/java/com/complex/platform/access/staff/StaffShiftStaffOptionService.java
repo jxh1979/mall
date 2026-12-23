@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.BusinessDayResolver;
@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
  * 按周批量排班、安排顶班同一范围判定（{@link StaffService#requireUserInScope}）；商户账号另含派驻到本商户、结束日为空或不早于本店今日营业日的员工
  * （对应提交时的派驻放行，未开始的派驻也列）。不列停岗、离职、已存档与没有账号（未通过登记）的。
  * 第十八批 CW 段第 445 条（PGM:581；第十八批裁决 100）：带 includeInactive 时另列同一范围内停岗、离职、已存档的员工，商户账号另列派驻已结束的
- * （只供取名，员工状态为空），供排班与考勤页取名，也让核时查询选得到停岗、离职员工。
+ * （员工状态为空、带派驻已结束标记），供排班与考勤页取名，也让核时查询选得到停岗、离职与派驻已结束的员工（第十八批 ER 段第 561 条）。
  */
 @Service
 public class StaffShiftStaffOptionService {
@@ -27,8 +27,8 @@ public class StaffShiftStaffOptionService {
     private static final String CODE = "staff.shift.manage";
     private static final String PAYROLL = "staff.payroll.manage";
 
-    /** 可排员工一项：员工账号编号、档案姓名（姓名为空时为编号）与员工状态码（ENUM:240；派驻已结束、只供取名的为空）。 */
-    public record Option(String userId, String name, String employmentStatus) {
+    /** 可排员工一项：员工账号编号、档案姓名（姓名为空时为编号）与员工状态码（ENUM:240；派驻已结束的为空，只供取名与核时查询）。 */
+    public record Option(String userId, String name, String employmentStatus, boolean dispatchEnded) {
     }
 
     /** 薪酬页员工清单一项；adjustable 为 false 的只供取名与看申诉，录奖惩会被拒。 */
@@ -69,9 +69,9 @@ public class StaffShiftStaffOptionService {
                             .ifPresent(profile -> options.putIfAbsent(profile.userId(), option(profile)));
                     continue;
                 }
-                // 同一人新旧派驻并存时以在期的为准；已结束的只供取名。
+                // 同一人新旧派驻并存时以在期的为准；已结束的只供取名与核时查询。
                 repository.findProfileByUserId(dispatch.userId()).ifPresent(profile -> {
-                    if (ended) options.putIfAbsent(profile.userId(), new Option(profile.userId(), option(profile).name(), null));
+                    if (ended) options.putIfAbsent(profile.userId(), new Option(profile.userId(), option(profile).name(), null, true));
                     else options.put(profile.userId(), option(profile));
                 });
             }
@@ -115,6 +115,6 @@ public class StaffShiftStaffOptionService {
 
     private static Option option(StaffProfileRecord profile) {
         String name = profile.name() == null || profile.name().isBlank() ? profile.userId() : profile.name();
-        return new Option(profile.userId(), name, profile.employmentStatus());
+        return new Option(profile.userId(), name, profile.employmentStatus(), false);
     }
 }

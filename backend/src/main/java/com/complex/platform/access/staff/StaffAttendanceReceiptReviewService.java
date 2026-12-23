@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -31,7 +31,7 @@ public class StaffAttendanceReceiptReviewService {
     private static final String PERMISSION = "staff.shift.manage";
 
     public record Request(String idempotencyKey,String shiftId,Instant actualAt,String reason,String handoverEvidence) {}
-    public record Review(String id,String eventId,String contextId,String shiftId,Instant shiftUpdatedAt,
+    public record Review(String id,String eventId,String contextId,String shiftId,Instant shiftStartAt,Instant shiftEndAt,Instant shiftUpdatedAt,
             Instant actualAt,String reason,String handoverEvidence,String originalEvent,String reviewId,
             String status,String initiatedBy,Instant createdAt,Instant decidedAt,Instant appliedAt) {}
 
@@ -107,7 +107,7 @@ public class StaffAttendanceReceiptReviewService {
             if(event.userId().equals(auth.currentActor().id())) auth.requirePermission("staff.shift.view");
             else {auth.requirePermission("staff.attendance.view");phone.requireEventScope(event,"staff.attendance.view");
                 com.complex.platform.access.AuditDataWindow.requireCovers(event.receivedAt());} // 612-R5：复核明细随回执
-            var result=jdbc.query("SELECT * FROM staff_attendance_receipt_reviews WHERE event_id=:event ORDER BY created_at,id",Map.of("event",eventId),this::map);
+            var result=jdbc.query(REVIEW_SELECT+" WHERE r.event_id=:event ORDER BY r.created_at,r.id",Map.of("event",eventId),this::map);
             audit.recordSuccess("staff.attendance.receipt_review_viewed","staff.attendance.view","staff_work_phone_event",eventId,null,null,Map.of("count",result.size()));
             return result;
         }catch(RuntimeException error){failure("receipt_review_view_failed",eventId,error);throw error;}
@@ -157,11 +157,13 @@ public class StaffAttendanceReceiptReviewService {
     private StaffWorkPhoneAttendanceService.Event event(String id) {
         return phone.findEvent(requireText(id,"event_id")).orElseThrow(()->ApiException.notFound("RECEIPT_EVENT_NOT_FOUND","原领取事件不存在"));
     }
+    private static final String REVIEW_SELECT="SELECT r.*,s.start_at AS shift_start_at,s.end_at AS shift_end_at"
+            +" FROM staff_attendance_receipt_reviews r LEFT JOIN staff_shift_schedules s ON s.id=r.shift_id";
     private Review findByReview(String id,boolean lock) {
-        return jdbc.query("SELECT * FROM staff_attendance_receipt_reviews WHERE review_id=:id"+(lock?" FOR UPDATE":""),Map.of("id",id),this::map).stream().findFirst().orElse(null);
+        return jdbc.query(REVIEW_SELECT+" WHERE r.review_id=:id"+(lock?" FOR UPDATE OF r":""),Map.of("id",id),this::map).stream().findFirst().orElse(null);
     }
     private Review map(java.sql.ResultSet rs,int n)throws java.sql.SQLException {
-        return new Review(rs.getString("id"),rs.getString("event_id"),rs.getString("context_id"),rs.getString("shift_id"),at(rs,"shift_updated_at"),
+        return new Review(rs.getString("id"),rs.getString("event_id"),rs.getString("context_id"),rs.getString("shift_id"),at(rs,"shift_start_at"),at(rs,"shift_end_at"),at(rs,"shift_updated_at"),
                 at(rs,"actual_at"),rs.getString("reason"),rs.getString("handover_evidence"),rs.getString("original_event"),rs.getString("review_id"),
                 rs.getString("status"),rs.getString("initiated_by"),at(rs,"created_at"),at(rs,"decided_at"),at(rs,"applied_at"));
     }
