@@ -39,8 +39,8 @@
 | `apps/web/src/main.tsx` | 50 |
 | `backend/src/main/java/com/complex/platform/ticketing/TicketingService.java` | 1457 |
 | `backend/src/main/java/com/complex/platform/bar/BarService.java` | 1396 |
-| `backend/src/main/java/com/complex/platform/bar/BarOrderService.java` | 1813 |
-| `backend/src/main/java/com/complex/platform/bar/BarBillingService.java` | 1245 |
+| `backend/src/main/java/com/complex/platform/bar/BarOrderService.java` | 1815 |
+| `backend/src/main/java/com/complex/platform/bar/BarBillingService.java` | 1251 |
 | `backend/src/main/java/com/complex/platform/bar/BarTableSessionService.java` | 1073 |
 
 ## 4. 安全与生产证据闸口
@@ -48,7 +48,7 @@
 | 闸口 | 当前态 |
 |---|---|
 | Semgrep | results=0，errors=0，paths_scanned=1984，scan_dir=`security-scans/semgrep-20260703-delivery-gates-clean` |
-| 运行时验收证据 | backend=9190 tests / failures=0 / errors=0，web_unit=2635，ui=48，real_backend_ui=3，ready=false |
+| 运行时验收证据 | backend=9235 tests / failures=0 / errors=0，web_unit=2640，ui=48，real_backend_ui=3，ready=false |
 | 生产证据提交 | expected=13，awaiting=13，valid=0，invalid=0 |
 | Production blocker register | readiness=6, credential=3, findings=2, blocking_total=11, complete=false |
 | P0 生产证据 | expected=11，awaiting=11，valid=0，invalid=0 |
