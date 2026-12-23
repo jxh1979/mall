@@ -1,4 +1,4 @@
-// 文件版本：V1.10
+// 文件版本：V1.11
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -3425,6 +3425,20 @@ export const FIELD_LABELS: Record<string, string> = {
   space_options: "可选铺位",
   on_plan: "已在图上",
   shapes: "图上区域",
+  // 第十八批 ES 段第 750～752 条（PGM:287）：最高权限钥匙接口返回的字段。
+  active_key: "当前钥匙",
+  fingerprint: "钥匙指纹",
+  old_fingerprint: "旧钥匙指纹",
+  new_fingerprint: "新钥匙指纹",
+  old_key_condition: "旧钥匙的情形",
+  frozen_reason: "冻结原因",
+  authorized_at: "核验通过时间",
+  holder: "保管人预留信息",
+  registered: "是否已登记",
+  reminder: "更新提醒",
+  due: "是否到期提醒",
+  active_days: "已启用天数",
+  verify_code: "核验凭证",
 };
 
 // 结果对象里页面自定的取值（action 动作码、status 状态码）→ 中文；STATUS_LABELS 已有的码不重复列。
@@ -4073,6 +4087,10 @@ export const VALUE_LABELS: Record<string, string> = {
   testing: "联调中",
   // 第 888 条 AI 预填批次状态（V986 ai_prefill_batches.status）：全部确认完、正逐条提交。
   submitting: "提交中",
+  // 第十八批 ES 段第 750、751 条：最高权限钥匙办理单状态（V987）。
+  verifying: "等待核验",
+  authorized: "核验通过，待启用",
+  activated: "已启用",
 };
 
 // 按键取值表：结果对象里同一个码在不同键下含义不同（如 source=outbound「外拓」、movement_type=outbound「出库」），按键名查（蛇形与驼峰同查）；

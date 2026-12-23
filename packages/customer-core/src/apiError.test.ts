@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { describe, expect, it } from "vitest";
 import { apiErrorFromResponse, formatApiErrorDetail } from "./apiError";
 
@@ -80,6 +80,17 @@ describe("apiError translate — 字段级报错", () => {
   it("INVALID_CREDENTIALS 保持不变", () => {
     const m = msgFor(401, { code: "UNAUTHORIZED", detail_code: "INVALID_CREDENTIALS", message: "bad" });
     expect(m).toBe("账号或密码不正确");
+  });
+
+  // 第十八批 ES 段第 750 条（PGM:868、PGM:869）：钥匙没通过要说清原因，不能说成登录过期或没有权限；别的 401、403 照旧。
+  it("最高权限钥匙没通过：原样显示后端中文提示", () => {
+    expect(msgFor(401, { code: "UNAUTHORIZED", detail_code: "MASTER_SIGNATURE_INVALID", message: "这不是当前有效的授权 U 盘" })).toBe("这不是当前有效的授权 U 盘");
+    expect(msgFor(403, { code: "FORBIDDEN", detail_code: "MASTER_AUTHORITY_DISABLED", message: "主授权尚未配置" })).toBe("主授权尚未配置");
+    for (const code of ["MASTER_KEY_NOT_ON_SERVER", "MASTER_KEY_NEW_USB_NOT_READY", "MASTER_KEY_SERVER_USB_FAILED",
+      "MASTER_KEY_CHANGE_CONFLICT", "MASTER_KEY_CHANGE_NOT_READY", "MASTER_KEY_ALREADY_USED"]) {
+      expect(msgFor(409, { code: "STATE_CONFLICT", detail_code: code, message: "服务器上没有插盘" })).toBe("服务器上没有插盘");
+    }
+    expect(msgFor(403, { code: "FORBIDDEN", detail_code: "MASTER_AUTHORITY_REQUIRED", message: "只有最高权限能撤销转坏账" })).toBe("当前账号无权进行此操作");
   });
 
   it("GET 读取失败与提交错误区分：404 读取语义", () => {

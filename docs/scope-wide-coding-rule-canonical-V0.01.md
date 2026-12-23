@@ -1,6 +1,6 @@
 # 开发规则唯一载体归口
 
-规则版本：V0.08
+规则版本：V0.09
 
 本文是范围收口后的开发阅读入口。以下内容均从指定 authority SHA 逐字迁入；原文中的“修改前”“修改后”“作废”“待裁”等状态标签继续有效，迁入不改变其状态。
 
@@ -1929,18 +1929,15 @@ authority L14-L18：
 
 ### B-31 `docs/ops/keyvault-usb-runbook.md` · U 盘破窗认证
 
-迁入时的 authority L41-L51（该文件后来已重写，现行办理步骤见该文件「破窗登录」「钥匙更换闭环」；下文按 PGM「紧急恢复（破窗机制）」条更正）：
+迁入时的 authority L41-L51（该文件后来已重写，现行办理步骤见该文件「破窗登录」「钥匙更换闭环」；下文按 PGM「紧急恢复（破窗机制）」条与第十八批 ES 段第 750～752 条的现码更正）：
 
     ## U 盘破窗登录（slice C：最终验证器）
     一把独立的 Ed25519「总钥匙」，用途=急救/兜底登录：系统刚装好无账号、或管理员被误删/锁死时，凭 U 盘登入并拿最高权限（不依赖 access_users 任何账号）。与 DB/普通管理员密码彻底分离。
     **默认必生成（非可选）**：`generate-keystore.sh` 首装时**无条件生成**总钥匙；`verify-provisioned.sh` 要求运行态存在 `COMPLEX_MASTER_AUTHORITY_PUBKEY`，缺失即判「安装未完成」FAIL——确保第一次设置系统时总钥匙一定被生成并 provision。
-    - 私钥 `master_authority.key.enc`（口令加密）只在授权 U 盘，不预制备用钥匙；遗失或损坏的，由系统当前预留登记的本人通过预留手机号与预留人脸双项核验恢复（系统还没有办理入口，待开发清单第 750、751 条）；公钥 provision 到服务器 env `COMPLEX_MASTER_AUTHORITY_PUBKEY`。
-    - 后端默认关（无公钥即禁用）；配公钥后 `POST /api/v1/auth/master/challenge` 发一次性短时效挑战 → `sign-challenge.sh <usb> <challenge>` 用 U 盘私钥签 → `POST /api/v1/auth/master/login {challenge, signature}` 换最高权限会话。
+    - 私钥 `master_authority.key`（不设口令，插上盘就是验证）只在授权 U 盘，不预制备用钥匙；更换、移交、登记预留信息在后台「访问治理工作台」的「最高权限钥匙」标签办；遗失或损坏的，由系统当前预留登记的本人在登录页「钥匙丢了或坏了」通过预留手机号与预留人脸双项核验恢复，短信与人脸供应商没接通前一律冻结。公钥 provision 到服务器 env `COMPLEX_MASTER_AUTHORITY_PUBKEY`，只在库里还没有登记过钥匙时登记为第一把，之后有效钥匙以库里登记的为准，改配置重启不等于换钥匙。
+    - 库里没有有效钥匙、配置里也没有公钥时禁用；有有效钥匙时 `POST /api/v1/auth/master/challenge` 发一次性短时效挑战 → `POST /api/v1/auth/master/login` 换最高权限会话：盘插在服务器上的不带 `signature`，由后端经 `ops/keyvault/usb-key.sh` 现读现签；盘插在操作员电脑上的，由登录页读盘签好后带上 `signature`，私钥不发给服务器。
     - 每次破窗登录（成功/失败）全留痕；挑战一次性 + 短时效；错签/过期/重放/未配置全 fail-closed。
-    - 破窗登录步骤：
-      1. `curl -XPOST http://<host>/api/v1/auth/master/challenge` → 取 `challenge`。
-      2. `bash ops/keyvault/sign-challenge.sh /media/usb <challenge>` → 取 base64 签名。
-      3. `curl -XPOST http://<host>/api/v1/auth/master/login -d '{"challenge":"...","signature":"..."}'` → 得 access token（最高权限）。
+    - 破窗登录步骤：在后台登录页点「最高权限插盘登录」，盘插服务器的点一下即进，盘插自己电脑的选中盘里的钥匙文件即进；不在服务器上跑命令、不抄授权码、不贴签名。
 
 
 ### B-32 `docs/system-development-spec.md` · 名词四层脚注：

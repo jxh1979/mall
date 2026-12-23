@@ -1,4 +1,4 @@
-# 文件版本：V0.05
+# 文件版本：V0.06
 server:
   port: ${COMPLEX_API_PORT:8080}
   address: ${COMPLEX_API_HOST:127.0.0.1}
@@ -62,6 +62,7 @@ complex:
     master:
       # U 盘破窗（最终验证器）登录公钥（Ed25519 SPKI base64）。默认空=功能关闭；
       # 由 U 盘安装期 provision 写入 env COMPLEX_MASTER_AUTHORITY_PUBKEY 后启用。私钥永不落服务器，只在 U 盘。
+      # 只在首次启动时登记为第一把有效钥匙，之后以库为准（master_authority_keys），改这里再重启不等于换钥匙。
       public-key: ${COMPLEX_MASTER_AUTHORITY_PUBKEY:}
       challenge-ttl: ${COMPLEX_MASTER_CHALLENGE_TTL:PT2M}
 

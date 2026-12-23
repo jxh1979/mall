@@ -82,6 +82,20 @@ describe("M006-G-09 结果提示全中文", () => {
   });
 });
 
+// 第十八批 ES 段第 750 条 750-R6（PGM:868）：换钥匙、移交、登记预留信息只有最高权限本人办。
+describe("最高权限钥匙标签只给最高权限本人", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["最高权限本人", { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" }, true],
+    ["平台管理员", { id: "u1", username: "admin", accountType: "platform_admin" }, false],
+  ] as const)("%s", async (_, user, visible) => {
+    render(<AccessGovernancePage api={makeApi()} user={user} setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+    await waitFor(() => expect(screen.queryByRole("tab", { name: /角色装配/ })).not.toBeNull());
+    expect(screen.queryByRole("tab", { name: "最高权限钥匙" }) !== null).toBe(visible);
+  });
+});
+
 describe("AccessGovernancePage 行明细抽屉 + 零英文", () => {
   afterEach(() => vi.unstubAllGlobals());
 

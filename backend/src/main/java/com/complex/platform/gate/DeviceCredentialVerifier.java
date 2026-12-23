@@ -3,7 +3,7 @@ package com.complex.platform.gate;
 import com.complex.platform.auth.AuthCookies;
 import com.complex.platform.auth.AuthService;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -103,6 +103,8 @@ public class DeviceCredentialVerifier {
     private static final String WEB = "web";
     /** #553：登录请求此时还没有会话 Cookie，web/经销商门户不能因缺 Cookie 拒登录。 */
     private static final String WEB_LOGIN_PATH = "/api/v1/auth/login";
+    /** 第 750 条 750-R1：插盘登录与钥匙遗失恢复同样在登录页上办，此时没有会话 Cookie。 */
+    private static final String MASTER_AUTH_PREFIX = "/api/v1/auth/master/";
     static final String CUSTOMER_PATH_PREFIX = "/api/v1/customer/";
     /** 客人取码、登录、注册、登出：此时尚无（或已失去）客人会话。 */
     private static final String CUSTOMER_AUTH_PREFIX = "/api/v1/customer/auth/";
@@ -278,7 +280,8 @@ public class DeviceCredentialVerifier {
         if (write) {
             if ("web".equals(terminalType) || "dealer_portal".equals(terminalType)) {
                 // CG-11d：独立经销商 Web 门户（第十一端）与员工 Web 端同口径——浏览器 Cookie 会话即证明，不要求设备凭证。
-                if (AuthCookies.readAccessToken(request) == null && !WEB_LOGIN_PATH.equals(request.getRequestURI())) {
+                if (AuthCookies.readAccessToken(request) == null && !WEB_LOGIN_PATH.equals(request.getRequestURI())
+                        && !request.getRequestURI().startsWith(MASTER_AUTH_PREFIX)) {
                     if (modeFor(terminalType) == Mode.ENFORCE) {
                         reject(terminalType, deviceId, "web_requires_cookie_session");
                     }

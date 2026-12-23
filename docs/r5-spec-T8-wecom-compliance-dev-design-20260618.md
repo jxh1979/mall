@@ -1,4 +1,4 @@
-# T8 企微平台侧合规能力 可编码开发规格 V0.02（2026-06-18）
+# T8 企微平台侧合规能力 可编码开发规格 V0.03（2026-06-18）
 
 ## 当前实施口径（ROOT-02）
 
@@ -6,11 +6,11 @@
 
 - 同步不再计算到期日；不读取旧留存策略，不注册到期作业。GET `/api/v1/compliance/wecom/retention-policies` 只返回永久规则；POST 同路径在权限校验后，对空请求和旧格式请求统一返回 409 `WECOM_PERMANENT_RETENTION`，不再校验旧必填字段或幂等键；无权限仍返回 403。
 - `WecomCleanupService` 仅接受消息编号与逐条理由。V466 的 `wecom_cleanup_previews` 永久保存真实候选、各消息及命中摘要、两类数量、操作者和执行证据，无指向待删消息的级联外键。
-- 新接口前缀 `/api/v1/compliance/wecom/cleanup-previews`：POST 创建预览、GET 以 `data` 数组返回全部记录（空表为 `[]`，不使用 `PageResponse`）、GET `/{id}` 查看详情、POST `/{id}/challenge` 取得当次授权码、POST `/{id}/execute` 提交签名执行。全部检查 `wecom.retention.manage` 与最高权限本人身份。
-- `MasterAuthorityService` 沿用 Ed25519 公钥验证、已配置挑战时效和限速，动作挑战绑定本人、预览编号及摘要，与登录挑战隔离。签名可由现有 `ops/keyvault/sign-challenge.sh` 在授权 U 盘本地完成，服务器不接收私钥。
+- 新接口前缀 `/api/v1/compliance/wecom/cleanup-previews`：POST 创建预览、GET 以 `data` 数组返回全部记录（空表为 `[]`，不使用 `PageResponse`）、GET `/{id}` 查看详情、POST `/{id}/challenge` 取得当次挑战、POST `/{id}/execute` 执行（`signature` 不填即由后端读服务器上插着的授权 U 盘，填＝网页读操作员电脑上的盘签好带来）。全部检查 `wecom.retention.manage` 与最高权限本人身份。
+- `MasterAuthorityService` 沿用 Ed25519 公钥验证、已配置挑战时效和限速，动作挑战绑定本人、预览编号及摘要，与登录挑战隔离。签名不用人操作：盘插在服务器上的由后端经 `ops/keyvault/usb-key.sh` 现读现签，插在操作员电脑上的由网页读盘签；私钥不发给服务器，也不落服务器磁盘。
 - 执行以事务锁定预览、所选消息及全部关联命中；完整快照变化则拒绝。删除范围只包括这些消息和已列出的命中，独立风险告警与调阅审计保留；完成证据与删除一并提交，相同已完成预览重试只返回首次结果。
 - 事件 `wecom.cleanup_previewed/listed/viewed/challenged/executed/result_viewed` 及对应失败事件真实记录；GET 永久规则记录 `wecom.retention_policy_viewed/view_failed`。失败审计使用已有独立事务，签名和原文不进入审计元数据。
-- 验证覆盖永久保存、旧策略拒绝、普通管理员和无当次签名拒绝、登录挑战不可混用、范围改变／过期／重放拒绝、预览后新消息不扩大、真实 JDBC 删除失败回滚、执行证据永久及页面逐步授权；真实 HTTP 验证旧策略空／旧请求的 409 与权限 403，清理历史以真实 JDBC 空表和 201 条预览验证完整数组返回。
+- 验证覆盖永久保存、旧策略拒绝、普通管理员和没有有效授权 U 盘拒绝、登录挑战不可混用、范围改变／过期／重放拒绝、预览后新消息不扩大、真实 JDBC 删除失败回滚、执行证据永久及页面逐步授权；真实 HTTP 验证旧策略空／旧请求的 409 与权限 403，清理历史以真实 JDBC 空表和 201 条预览验证完整数组返回。
 - 本项不声称企业微信真实 SDK 或外部原文存储已联通；原文引用占位仍归第三方接入验收。
 
 ---

@@ -1,4 +1,4 @@
-// 文件版本：V0.56
+// 文件版本：V0.57
 export type AdminUser = {
   id: string;
   username: string;
@@ -72,6 +72,8 @@ export type AdminApiClient = {
   postData?<T>(path: string, body?: Record<string, unknown>): Promise<T>;
   /** 第 23 条 23-R3：下载服务端生成的导出文件（带密码 PDF），返回文件与下载文件名。可选=既有测试 mock 无需改。 */
   getFile?(path: string): Promise<DownloadedFile>;
+  /** 会话已失效时由外壳退回登录页（见 AdminApi.onSessionExpired）。可选=既有测试 mock 无需改。 */
+  onSessionExpired?: (() => void) | null;
 };
 
 /** 第 23 条 23-R3 下载到的导出文件。 */

@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.auth;
 
 import com.complex.platform.common.api.ApiException;
@@ -14,6 +14,7 @@ import java.security.spec.X509EncodedKeySpec;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,9 +34,12 @@ import org.springframework.stereotype.Service;
  * <p>默认关：未配置 {@code complex.auth.master.public-key} 时 dev/test 关闭，challenge/login 一律拒绝；
  * prod 缺公钥即拒绝启动（M008-A1-02：BSM-1.26.1 U 盘托管为上线必做，PGM-1.15.1 破窗是管理员全失锁时唯一恢复通道，不得静默缺省）。
  * <p>fail-closed：挑战一次性 + 短时效；错签名 / 过期 / 重放 / 未配置 全部拒绝并留痕。
+ * <p>没带签名＝授权 U 盘插在服务器上，由 {@link ServerUsbKey} 当场读盘签；带了＝盘插在操作员电脑上，网页读盘签好（第 750 条，规矩 78、79）。
  * <p>限速按来源（M008-A1-05）：匿名方刷挑战只耗尽自己来源的窗口，持钥人从另一来源仍可破窗；成功登录即重置该来源。
- * <p>留痕（M008-A1-04 / F-02，PGM-1.15.1「更换的每一步都留痕」）：每次启动记录当前验签公钥指纹
- * {@code auth.master.public_key_configured}，换钥后指纹变化可从审计流追溯。
+ * <p>有效钥匙以库里登记的为准（第十八批 ES 段第 750 条 750-R2，PGM:868「当面验证通过、新钥匙启用时，旧钥匙才失效」）：配置里的公钥只在
+ * 库里还没有钥匙时登记为第一把，之后改配置重启不等于换钥匙。
+ * <p>留痕（M008-A1-04 / F-02，PGM-1.15.1「更换的每一步都留痕」）：每次启动记录当前有效钥匙指纹
+ * {@code auth.master.public_key_configured}，登录与动作授权记所用钥匙指纹。
  */
 @Service
 public class MasterAuthorityService {
@@ -44,8 +48,9 @@ public class MasterAuthorityService {
 
     private final SessionIssuer sessionIssuer;
     private final AuditEventService auditEventService;
-    private final PublicKey publicKey;            // null = 未配置 = 功能关闭（prod 不允许）
-    private final String publicKeyFingerprint;    // null = 未配置
+    private final JdbcMasterKeyRepository keys;
+    private final ServerUsbKey serverUsb;
+    private final PublicKey configuredKey;        // 只用来登记第一把有效钥匙；null = 未配置（prod 不允许）
     private final Duration challengeTtl;
     private final SecureRandom secureRandom = new SecureRandom();
     private final Map<String, Instant> challenges = new ConcurrentHashMap<>(); // challenge -> 过期时刻（一次性）
@@ -56,7 +61,8 @@ public class MasterAuthorityService {
                                   String action, String scopeDigest) {}
 
     // 4.9 破窗登录限速：每个来源 60 秒窗口内最多 5 次 challenge/login 尝试，超限 429 拒并审计留痕（防离线签名暴力尝试）。
-    // ponytail: 来源 = 请求方地址（反代场景由 forward-headers-strategy 还原）；来源数超过上限整体清空，防匿名来源撑爆内存。
+    // 用有效挑战登录或授权动作不另计，发挑战时已经计过一次。
+    // ponytail: 来源 = nginx 写入的真实来源地址；来源数超过上限整体清空，防匿名来源撑爆内存。
     private static final int RATE_LIMIT_MAX_ATTEMPTS = 5;
     private static final Duration RATE_LIMIT_WINDOW = Duration.ofSeconds(60);
     private static final int RATE_LIMIT_SOURCE_CAP = 10_000;
@@ -69,7 +75,7 @@ public class MasterAuthorityService {
         return sourceKey == null || sourceKey.isBlank() ? "unknown" : sourceKey.trim();
     }
 
-    private void enforceRateLimit(String action, String sourceKey) {
+    void enforceRateLimit(String action, String sourceKey) {
         String source = sourceOf(sourceKey);
         Instant now = Instant.now();
         if (windows.size() > RATE_LIMIT_SOURCE_CAP) {
@@ -87,40 +93,70 @@ public class MasterAuthorityService {
         }
     }
 
+    /** 办成了就把该来源的限速窗口清掉。 */
+    void clearRateLimit(String sourceKey) {
+        windows.remove(sourceOf(sourceKey));
+    }
+
     public MasterAuthorityService(
             SessionIssuer sessionIssuer,
             AuditEventService auditEventService,
+            JdbcMasterKeyRepository keys,
+            ServerUsbKey serverUsb,
             Environment environment,
             @Value("${complex.auth.master.public-key:}") String publicKeyBase64,
             @Value("${complex.auth.master.challenge-ttl:PT2M}") Duration challengeTtl) {
         this.sessionIssuer = sessionIssuer;
         this.auditEventService = auditEventService;
+        this.keys = keys;
+        this.serverUsb = serverUsb;
         this.challengeTtl = (challengeTtl == null || challengeTtl.isNegative() || challengeTtl.isZero())
                 ? Duration.ofMinutes(2) : challengeTtl;
-        this.publicKey = parsePublicKey(publicKeyBase64);
+        this.configuredKey = parsePublicKey(publicKeyBase64);
         boolean production = environment != null && environment.acceptsProfiles(Profiles.of("prod"));
-        if (production && this.publicKey == null) {
+        if (production && configuredKey == null) {
             // M008-A1-02：生产缺验签公钥 = 应急恢复通道不存在，且无人知晓；fail-closed 阻止启动（与 ProductionDatabaseCredentialGuard 同范式）。
             throw new IllegalStateException(
                     "生产环境必须配置 U 盘破窗验签公钥 COMPLEX_MASTER_AUTHORITY_PUBKEY（应急恢复通道不可缺省）");
         }
-        this.publicKeyFingerprint = this.publicKey == null ? null : fingerprint(this.publicKey);
-        if (this.publicKeyFingerprint != null) {
-            // M008-A1-04 / F-02：每次启动记录当前验签公钥指纹，换钥（重新 provision）后指纹变化即为系统侧留痕。
+        ActiveKey active = activeKey();
+        if (active != null) {
+            Map<String, Object> metadata = new HashMap<>(Map.of("fingerprint", active.fingerprint()));
+            // 换过钥匙后配置里仍留着第一把，属正常；从没登记过的才是有人手工改了配置。
+            if (configuredKey != null && !keys.isRegistered(fingerprint(configuredKey))) {
+                metadata.put("configured_fingerprint", fingerprint(configuredKey));
+                log.warn("[master-authority] 配置的公钥（指纹 {}）没有登记过，不生效；有效钥匙仍是库里登记的（指纹 {}）",
+                        fingerprint(configuredKey), active.fingerprint());
+            }
             auditEventService.recordSuccess("auth.master.public_key_configured", "auth.master", "auth-session",
-                    "master-public-key", null, null, Map.of("fingerprint", this.publicKeyFingerprint));
-            // 作废旧钥匙=换公钥并重启：同时作废库里已签发的最高权限登录，旧票不能无盘继续用。
+                    "master-public-key", null, null, metadata);
+            // 每次启动都作废库里已签发的最高权限登录，旧票不能无盘继续用。
             sessionIssuer.revokeOutstandingMasterSessions();
         }
     }
 
-    public boolean enabled() {
-        return publicKey != null;
+    record ActiveKey(PublicKey publicKey, String fingerprint) {
     }
 
-    /** 当前验签公钥指纹（SPKI DER 的 SHA-256 前 16 位十六进制）；未配置为 null。 */
+    /** 当前有效钥匙，每次现读库；库里还没有时把配置里的公钥登记为第一把，库和配置都没有为 null（未启用）。 */
+    ActiveKey activeKey() {
+        var registered = keys.findActive();
+        if (registered.isEmpty() && configuredKey != null) {
+            keys.registerFirst(new JdbcMasterKeyRepository.RegisteredKey(
+                    Base64.getEncoder().encodeToString(configuredKey.getEncoded()), fingerprint(configuredKey)));
+            registered = keys.findActive();
+        }
+        return registered.map(key -> new ActiveKey(parsePublicKey(key.publicKey()), key.fingerprint())).orElse(null);
+    }
+
+    public boolean enabled() {
+        return activeKey() != null;
+    }
+
+    /** 当前有效钥匙的公钥指纹（SPKI DER 的 SHA-256 前 16 位十六进制）；未启用为 null。 */
     public String publicKeyFingerprint() {
-        return publicKeyFingerprint;
+        ActiveKey active = activeKey();
+        return active == null ? null : active.fingerprint();
     }
 
     /** 发一次性短时效挑战码；未启用则拒绝。sourceKey = 请求来源（限速分桶）。 */
@@ -139,22 +175,27 @@ public class MasterAuthorityService {
 
     /** 校验挑战（存在/未过期/一次性）+ Ed25519 验签，通过则签发最高权限会话并重置该来源的限速窗口。 */
     public AuthService.LoginResponse login(String challenge, String signatureBase64, String sourceKey) {
-        enforceRateLimit("login", sourceKey);
-        requireEnabled();
+        ActiveKey key = requireEnabled();
         Instant expiry = challenge == null ? null : challenges.remove(challenge); // 一次性：取出即消费
         if (expiry == null || Instant.now().isAfter(expiry)) {
+            enforceRateLimit("login", sourceKey);
             fail("MASTER_CHALLENGE_INVALID", "challenge missing, expired or already used");
             throw ApiException.unauthorized("MASTER_CHALLENGE_INVALID", "授权挑战不存在、已过期或已被使用");
         }
-        if (!verifySignature(challenge, signatureBase64)) {
-            fail("MASTER_SIGNATURE_INVALID", "master signature verification failed");
-            throw ApiException.unauthorized("MASTER_SIGNATURE_INVALID", "主授权签名校验未通过");
+        try {
+            if (!verifySignature(key.publicKey(), challenge, signatureOrServerUsb(key, challenge, signatureBase64))) {
+                throw ApiException.unauthorized("MASTER_SIGNATURE_INVALID", "这不是当前有效的授权 U 盘");
+            }
+        } catch (ApiException exception) {
+            fail(exception.code(), exception.getMessage());
+            throw exception;
         }
         AuthService.LoginResponse response = sessionIssuer.issueMasterSession("usb-master:" + sourceOf(sourceKey));
-        windows.remove(sourceOf(sourceKey));
+        clearRateLimit(sourceKey);
         auditEventService.recordSuccess("auth.master.login_succeeded", "auth.master", "auth-session",
                 SessionIssuer.MASTER_USER_ID, null, null,
-                Map.of("session_id", response.sessionId(), "source", sourceOf(sourceKey)),
+                Map.of("session_id", response.sessionId(), "source", sourceOf(sourceKey), "key_fingerprint", key.fingerprint(),
+                        "usb_at", usbAt(signatureBase64)),
                 // 第十八批 CH 段第 412 条 412-R1（PGM:899）：破窗登录成功按最高权限本人记操作人。
                 new com.complex.platform.access.AccessActor(response.user().id(), response.user().username(),
                         response.user().accountType(), response.user().organizationId(), response.user().merchantId(), "active"));
@@ -181,23 +222,40 @@ public class MasterAuthorityService {
 
     public void verifyAction(String actorId, String action, String scopeDigest,
                              String challenge, String signatureBase64) {
-        requireEnabled();
+        ActiveKey key = requireEnabled();
         requireActionBinding(actorId, action, scopeDigest);
-        enforceRateLimit("action_verify", "action:" + actorId);
         ActionChallenge issued = challenge == null ? null : actionChallenges.remove(challenge);
-        String code = issued == null || !Instant.now().isBefore(issued.expiresAt())
-                || !actorId.equals(issued.actorId()) || !action.equals(issued.action())
-                || !scopeDigest.equals(issued.scopeDigest()) ? "MASTER_ACTION_CHALLENGE_INVALID"
-                : verifySignature(challenge, signatureBase64) ? null : "MASTER_SIGNATURE_INVALID";
-        if (code != null) {
+        boolean usable = issued != null && Instant.now().isBefore(issued.expiresAt())
+                && actorId.equals(issued.actorId()) && action.equals(issued.action())
+                && scopeDigest.equals(issued.scopeDigest());
+        if (!usable) {
+            enforceRateLimit("action_verify", "action:" + actorId);
+        }
+        try {
+            if (!usable) {
+                throw ApiException.forbidden("MASTER_ACTION_CHALLENGE_INVALID", "本次动作授权不存在、已失效、范围不符或签名错误");
+            }
+            if (!verifySignature(key.publicKey(), challenge, signatureOrServerUsb(key, challenge, signatureBase64))) {
+                throw ApiException.forbidden("MASTER_SIGNATURE_INVALID", "这不是当前有效的授权 U 盘");
+            }
+        } catch (ApiException exception) {
             auditEventService.recordFailure("auth.master.action_failed", "auth.master", "master_action",
-                    action, null, null, code);
-            throw ApiException.forbidden(code, "本次动作授权不存在、已失效、范围不符或签名错误");
+                    action, null, null, exception.code());
+            throw exception;
         }
         windows.remove("action:" + actorId);
         auditEventService.recordSuccess("auth.master.action_authorized", "auth.master", "master_action",
                 action, null, null, Map.of("actor_id", actorId, "scope_digest", scopeDigest,
-                        "key_fingerprint", publicKeyFingerprint));
+                        "key_fingerprint", key.fingerprint(), "usb_at", usbAt(signatureBase64)));
+    }
+
+    /** 盘插在哪边：带了签名是操作员电脑（网页读盘），没带是服务器。 */
+    static String usbAt(String signatureBase64) {
+        return signatureBase64 == null || signatureBase64.isBlank() ? "server" : "browser";
+    }
+
+    private String signatureOrServerUsb(ActiveKey key, String challenge, String signatureBase64) {
+        return "server".equals(usbAt(signatureBase64)) ? serverUsb.sign(key.fingerprint(), challenge).signature() : signatureBase64;
     }
 
     private void requireActionBinding(String actorId, String action, String scopeDigest) {
@@ -207,13 +265,15 @@ public class MasterAuthorityService {
         }
     }
 
-    private void requireEnabled() {
-        if (!enabled()) {
+    ActiveKey requireEnabled() {
+        ActiveKey active = activeKey();
+        if (active == null) {
             throw ApiException.forbidden("MASTER_AUTHORITY_DISABLED", "主授权尚未配置");
         }
+        return active;
     }
 
-    private boolean verifySignature(String challenge, String signatureBase64) {
+    static boolean verifySignature(PublicKey publicKey, String text, String signatureBase64) {
         if (signatureBase64 == null || signatureBase64.isBlank()) {
             return false;
         }
@@ -221,7 +281,7 @@ public class MasterAuthorityService {
             byte[] signature = Base64.getDecoder().decode(signatureBase64.trim());
             Signature verifier = Signature.getInstance("Ed25519");
             verifier.initVerify(publicKey);
-            verifier.update(challenge.getBytes(StandardCharsets.UTF_8));
+            verifier.update(text.getBytes(StandardCharsets.UTF_8));
             return verifier.verify(signature);
         } catch (GeneralSecurityException | IllegalArgumentException exception) {
             return false;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 文件版本：V0.04
+# 文件版本：V0.05
 set -euo pipefail
 
 PROJECT_DIR="${COMPLEX_PROJECT_DIR:-$HOME/complex-management}"
@@ -231,6 +231,9 @@ EOF
 
 # 新版本一启动就改库：切换前先留一份，备份不成不切换。
 "$PROJECT_DIR/ops/160/complex-backup.sh" pre-deploy
+
+# 授权 U 盘插在服务器上时后端经 sudo 调的读盘脚本（第 750 条）。
+run_root install -D -m 755 -t /opt/complex/keyvault "$PROJECT_DIR"/ops/keyvault/*
 
 ln -sfn "$release_dir" "$BASE_DIR/current"
 ln -sfn "$BASE_DIR/current/complex-api.jar" "$BASE_DIR/complex-api.jar"

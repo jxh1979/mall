@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -123,6 +123,23 @@ class DeviceCredentialVerifierTests {
             MockHttpServletRequest login = new MockHttpServletRequest("POST", "/api/v1/auth/login");
             login.addHeader("X-Terminal-Type", type);
             assertThat(verifier("enforce").verify(login).terminalType()).isEqualTo(type);
+        }
+    }
+
+    @Test
+    void masterKeyRequestsBeforeLoginPassUnderEnforceWithoutCookieSession() {
+        // 第十八批 ES 段第 750 条 750-R1（PGM:869 破窗、PGM:868 遗失恢复）：登录页上办，此时没有会话 Cookie；登录后才能办的照旧拒。
+        noStaffLogin();
+        for (String type : java.util.List.of("web", "dealer_portal")) {
+            for (String path : java.util.List.of("challenge", "login", "recoveries", "recoveries/x/verify", "recoveries/x/activate")) {
+                MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/auth/master/" + path);
+                request.addHeader("X-Terminal-Type", type);
+                assertThatCode(() -> verifier("enforce").verify(request)).as("%s %s", type, path).doesNotThrowAnyException();
+            }
+            MockHttpServletRequest changes = new MockHttpServletRequest("POST", "/api/v1/access/master-key/changes");
+            changes.addHeader("X-Terminal-Type", type);
+            assertThatThrownBy(() -> verifier("enforce").verify(changes))
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("DEVICE_CREDENTIAL_INVALID"));
         }
     }
 

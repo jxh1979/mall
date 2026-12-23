@@ -1,4 +1,4 @@
-// 文件版本：V0.20
+// 文件版本：V0.21
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -211,6 +211,12 @@ function classify(table, definition) {
     scope_type: "global_reference", scope_source: "current master authority",
     scope_path: "platform cleanup evidence; current master identity required; individual preview actions also require creator match",
     multi_complex_note: "permanent exact message scope and execution evidence; never a tenant-readable or generic cleanup table",
+  };
+  // 第十八批 ES 段第 750 条：最高权限钥匙登记、办理单与保管人预留信息，全平台一套、只有最高权限本人可读写。
+  if (["master_authority_keys", "master_key_changes", "master_key_profile"].includes(table)) return {
+    scope_type: "global_reference", scope_source: "current master authority",
+    scope_path: "platform-wide master authority key registry; only the current master identity (or the pre-login master key recovery flow) may read or write",
+    multi_complex_note: "one key and one holder for the whole platform; never tenant-readable",
   };
   if (table === "staff_business_handovers") return {
     scope_type: "direct", scope_source: "project_id",

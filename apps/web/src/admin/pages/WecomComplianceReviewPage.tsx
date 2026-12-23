@@ -1,9 +1,10 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { MasterKeySource, type ReadMasterKey } from "../components/MasterKeySource";
 import { useAdminResource } from "../hooks/useAdminResource";
-import { PermissionButton } from "../security/Can";
+import { PermissionButton, useCan } from "../security/Can";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { KEY_VALUE_LABELS } from "../i18n/fieldLabels";
 import { RowDetailDrawer, type RowDetailField, cnDate } from "../components/RowDetailDrawer";
@@ -25,7 +26,6 @@ type RetentionPolicy = { id: string; scopeType?: string; scopeId?: string; reten
 
 type CleanupCandidate = { messageId: string; conversationId: string; projectId: string; sentAt?: string; reason: string; riskHits: { hitId: string; ruleCode: string; status: string }[] };
 type CleanupPreview = { id: string; candidates: CleanupCandidate[]; scopeDigest: string; messageCount: number; riskHitCount: number; createdAt: string; executedAt?: string; executedBy?: string; keyFingerprint?: string };
-type CleanupChallenge = { challenge: string; expiresAt: string };
 type WecomData = { riskHits: RiskHit[]; policies: RetentionPolicy[]; cleanups: CleanupPreview[] };
 
 const RISK_REVIEW = ["wecom.risk_hit.review"];
@@ -47,7 +47,7 @@ function asRows<T>(value: unknown): T[] {
  * ADM-COMP-002 企微会话合规监察：企微违规命中复核处置 + 永久保存与逐次授权清理。
  * 违规命中一条 = 一条消息 × 一个违规规则码（脱敏片段展示，不含明文 PII）；
  * 复核流转 open（待复核）→ reviewing（领取）→ confirmed（确认违规）/ dismissed（误报驳回）。
- * 永久保存只读；手动清理逐条填理由，先预览，再由最高权限本人使用当次 U 盘签名执行。
+ * 永久保存只读；手动清理逐条填理由，先预览，再由最高权限本人插着授权 U 盘执行，每次重新读盘。
  * 平台合规口径 fail-closed：后端已拒绝 merchant 越权调阅；某读接口权限不足时 allSettled 局部降级。
  */
 export function WecomComplianceReviewPage({ api, user, setActionResult, setGlobalError, effectivePermissions, reportViewedObjects }: AdminPageProps) {
@@ -60,11 +60,10 @@ export function WecomComplianceReviewPage({ api, user, setActionResult, setGloba
   const isMaster = user.id === "usr_master_authority" && user.accountType === "master_authority";
   const [cleanupItems, setCleanupItems] = React.useState([{ messageId: "", reason: "" }]);
   const [cleanupPreview, setCleanupPreview] = React.useState<CleanupPreview | null>(null);
-  const [cleanupChallenge, setCleanupChallenge] = React.useState<CleanupChallenge | null>(null);
-  const [signature, setSignature] = React.useState("");
   const [cleanupError, setCleanupError] = React.useState("");
   const [cleanupBusy, setCleanupBusy] = React.useState(false);
-  const invalidatePreview = () => { setCleanupPreview(null); setCleanupChallenge(null); setSignature(""); setCleanupError(""); };
+  const canCleanup = useCan(effectivePermissions, RETENTION_MANAGE);
+  const invalidatePreview = () => { setCleanupPreview(null); setCleanupError(""); };
 
   const { loading, error, reload } = useAdminResource(
     async () => {
@@ -93,7 +92,7 @@ export function WecomComplianceReviewPage({ api, user, setActionResult, setGloba
     if (cleanupItems.some((item) => !item.messageId.trim() || !item.reason.trim())) {
       setCleanupError("每条消息都必须填写消息编号和清理理由"); return;
     }
-    setCleanupBusy(true); setCleanupError(""); setCleanupChallenge(null); setSignature("");
+    setCleanupBusy(true); setCleanupError("");
     try {
       setCleanupPreview(await api.post<CleanupPreview>("/api/v1/compliance/wecom/cleanup-previews", {
         items: cleanupItems.map((item) => ({ message_id: item.messageId.trim(), reason: item.reason.trim() })),
@@ -102,22 +101,15 @@ export function WecomComplianceReviewPage({ api, user, setActionResult, setGloba
     } catch (e) { setCleanupError((e as Error).message); } finally { setCleanupBusy(false); }
   };
 
-  const requestCleanupChallenge = async () => {
-    if (!cleanupPreview) return;
-    setCleanupBusy(true); setCleanupError(""); setSignature(""); setCleanupChallenge(null);
-    try {
-      setCleanupChallenge(await api.post<CleanupChallenge>(`/api/v1/compliance/wecom/cleanup-previews/${cleanupPreview.id}/challenge`));
-    } catch (e) { setCleanupError((e as Error).message); } finally { setCleanupBusy(false); }
-  };
-
-  const executeCleanup = async () => {
-    if (!cleanupPreview || !cleanupChallenge || !signature.trim()) return;
+  // 第十八批 ES 段第 750 条 750-R8（BSM:1647「操作时必须插入授权 U 盘密钥，无密钥一律不可执行」，规矩 78、79）：插着盘点一下就执行，不沿用登录时的盘。
+  const executeCleanup = async (preview: CleanupPreview, readKey: ReadMasterKey) => {
     setCleanupBusy(true); setCleanupError("");
     try {
-      const result = await api.post<CleanupPreview>(`/api/v1/compliance/wecom/cleanup-previews/${cleanupPreview.id}/execute`, {
-        challenge: cleanupChallenge.challenge, signature: signature.trim(),
-      });
-      setCleanupPreview(result); setCleanupChallenge(null); setSignature("");
+      const path = `/api/v1/compliance/wecom/cleanup-previews/${preview.id}`;
+      const sign = await readKey();
+      const { challenge } = await api.post<{ challenge: string }>(`${path}/challenge`);
+      const result = await api.post<CleanupPreview>(`${path}/execute`, { challenge, signature: await sign?.(challenge) });
+      setCleanupPreview(result);
       setActionResult({ action: "wecom_cleanup_executed", previewId: result.id, messageCount: result.messageCount });
       reload();
     } catch (e) { setCleanupError((e as Error).message); } finally { setCleanupBusy(false); }
@@ -232,21 +224,13 @@ export function WecomComplianceReviewPage({ api, user, setActionResult, setGloba
             <table className="admin-table"><thead><tr><th>消息</th><th>会话</th><th>综合体</th><th>发送时间</th><th>清理理由</th><th>关联命中</th></tr></thead>
               <tbody>{cleanupPreview.candidates.map((row) => <tr key={row.messageId}><td>{row.messageId}</td><td>{row.conversationId}</td><td>{row.projectId}</td><td>{cnDate(row.sentAt)}</td><td>{row.reason}</td>
                 <td>{row.riskHits.map((hit) => `${hit.hitId}（${hit.ruleCode}，${formatBusinessStatus(hit.status)}）`).join("；") || "无"}</td></tr>)}</tbody></table>
-            {cleanupPreview.executedAt ? <p role="status">已清理：{cnDate(cleanupPreview.executedAt)}；执行人：{cleanupPreview.executedBy}；授权钥匙指纹：{cleanupPreview.keyFingerprint}</p> : <>
-              <PermissionButton permissionsState={effectivePermissions} permissions={RETENTION_MANAGE} disabled={cleanupBusy}
-                onClick={() => void requestCleanupChallenge()}>已核对范围，获取本次授权码</PermissionButton>
-              {cleanupChallenge && <>
-                <p>请插入授权 U 盘，用既有本地签名工具签署下方完整授权码，再粘贴签名。私钥和口令留在本地。授权到期：{cnDate(cleanupChallenge.expiresAt)}。</p>
-                <label>本次授权码<textarea readOnly value={cleanupChallenge.challenge} /></label>
-                <label>本次签名<textarea value={signature} disabled={cleanupBusy} onChange={(e) => setSignature(e.target.value)} /></label>
-                <PermissionButton permissionsState={effectivePermissions} permissions={RETENTION_MANAGE} disabled={cleanupBusy || !signature.trim()}
-                  onClick={() => void executeCleanup()}>使用本次签名执行清理</PermissionButton>
-              </>}
-            </>}
+            {cleanupPreview.executedAt ? <p role="status">已清理：{cnDate(cleanupPreview.executedAt)}；执行人：{cleanupPreview.executedBy}；授权钥匙指纹：{cleanupPreview.keyFingerprint}</p> : <div className="admin-form-grid">
+              <MasterKeySource label="已核对范围，执行清理" disabled={cleanupBusy || !canCleanup} onReady={(readKey) => void executeCleanup(cleanupPreview, readKey)} />
+            </div>}
           </div>}
           <h4>永久保存的清理记录</h4>
           <ul>{(data?.cleanups ?? []).map((row) => <li key={row.id}><button type="button" disabled={cleanupBusy}
-            onClick={() => { setCleanupPreview(row); setCleanupChallenge(null); setSignature(""); setCleanupError(""); }}>
+            onClick={() => { setCleanupPreview(row); setCleanupError(""); }}>
             {cnDate(row.createdAt)}：{row.messageCount} 条消息、{row.riskHitCount} 条命中，{row.executedAt ? "已清理" : "待授权"}</button></li>)}</ul>
         </section>}
       </AdminDataState>

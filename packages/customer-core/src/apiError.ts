@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 // 两端（后台 adminClient / 客人端 customerClient）共用的接口错误翻译层。
 // 目标：err.message 一律是中文业务话术（62 页现有 err.message 渲染点自动受益），
 // 技术信息（path/status/request_id/原始报文）收进 err.detail；UI 折叠块只显示状态码（第 193 条 193-R2，PGM:287 不用中文的例外只有四样），
@@ -171,6 +171,13 @@ function translateFieldErrors(backendMessage: string | null): string {
   return parts.length ? parts.join("；") : "提交内容有误，请检查后重新提交";
 }
 
+// 第十八批 ES 段第 750 条：钥匙没通过是当场核验的结果，不是登录过期、也不是没有权限，原样显示后端中文提示。
+const MASTER_KEY_CODES = new Set([
+  "MASTER_CHALLENGE_INVALID", "MASTER_SIGNATURE_INVALID", "MASTER_ACTION_CHALLENGE_INVALID", "MASTER_AUTHORITY_DISABLED", "MASTER_KEY_VERIFY_FAILED",
+  "MASTER_KEY_NOT_ON_SERVER", "MASTER_KEY_NEW_USB_NOT_READY", "MASTER_KEY_SERVER_USB_FAILED",
+  "MASTER_KEY_CHANGE_CONFLICT", "MASTER_KEY_CHANGE_NOT_READY", "MASTER_KEY_ALREADY_USED",
+]);
+
 function translate(
   status: number,
   code: string | null,
@@ -179,6 +186,7 @@ function translate(
   method: string,
 ): string {
   if (detailCode === "INVALID_CREDENTIALS") return "账号或密码不正确";
+  if (detailCode && MASTER_KEY_CODES.has(detailCode) && hasChinese(backendMessage)) return backendMessage as string;
 
   // 参数/校验错误：始终展示字段级中文，绝不套笼统兜底吞掉字段信息。
   if (code === "PARAM_INVALID" || detailCode === "VALIDATION_FAILED") {

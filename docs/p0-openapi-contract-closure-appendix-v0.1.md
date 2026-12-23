@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.88
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.89
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1542 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1550 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3084 | 人工事件矩阵正文未覆盖 3035 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1542 | 人工任务映射正文未逐项覆盖 1536 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 946 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3100 | 人工事件矩阵正文未覆盖 3051 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1550 | 人工任务映射正文未逐项覆盖 1544 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 953 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -102,7 +102,7 @@
 | `analytics.risk_alert.view` | staff-token | project | 8 | listAiQualityResults, listAiQualityTasks, listCustomerIntents, listMetricAnomalies, listMetricAnomalyTimeline, listRiskAlerts, listRiskRules, listStaffServiceScores | 已在权限矩阵正文出现 |
 | `audit.operation_log.export` | staff-token | project, project-bar-table | 2 | exportBarSuspendedOrders, exportAuditOperationEvents | OpenAPI 补充，以本附录为准 |
 | `audit.operation_log.view` | staff-token | platform, project | 2 | getAuditLabels, queryAuditOperationEvents | OpenAPI 补充，以本附录为准 |
-| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 28 | changeOwnPassword, logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, createAiPrefillBatch, getCurrentAiPrefillBatch, getAiPrefillBatch, suggestAiPrefillBatch, decideAiPrefillRow ... | 已在权限矩阵正文出现 |
+| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 33 | changeOwnPassword, getMasterKey, issueMasterKeyChangeChallenge, changeMasterKey, setMasterKeyReminder, acknowledgeMasterKeyReminder, logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive ... | 已在权限矩阵正文出现 |
 | `bar.bill.adjust` | staff-token | project-bar-table | 2 | raiseBarBillAnomaly, adjustBarBill | OpenAPI 补充，以本附录为准 |
 | `bar.bill.anomaly.resolve` | staff-token | project-bar, project-bar-table | 3 | resolveBarBillAnomaly, listBarInvitationEntryReviews, resolveBarInvitationEntryReview | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang` | staff-token | project-bar-table | 2 | suspendBarOrder, requestBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
@@ -393,7 +393,7 @@
 | `partner.subordinate.view` | staff-token | self | 2 | listPartnerSubordinates, listSubordinateCompletion | OpenAPI 补充，以本附录为准 |
 | `platform.notification_window.manage` | staff-token | platform | 1 | upsertNotificationWindow | OpenAPI 补充，以本附录为准 |
 | `platform.sensitive_operation_range.manage` | staff-token | project | 2 | getProjectSensitiveOperationRange, saveProjectSensitiveOperationRange | OpenAPI 补充，以本附录为准 |
-| `public` | public | customer, none, public-project, self | 20 | login, issueMasterAuthChallenge, masterAuthLogin, customerPhoneLogin, requestCustomerLoginSmsCode, registerCustomerMember, getCustomerTerms, listCustomerEffectiveTerminalSwitches, customerLogout, listCustomerTicketProducts, getSystemHealth, listCustomerBarScanMenu ... | 已在权限矩阵正文出现 |
+| `public` | public | customer, none, public-project, self | 23 | login, issueMasterAuthChallenge, masterAuthLogin, startMasterKeyRecovery, verifyMasterKeyRecovery, activateMasterKeyRecovery, customerPhoneLogin, requestCustomerLoginSmsCode, registerCustomerMember, getCustomerTerms, listCustomerEffectiveTerminalSwitches, customerLogout ... | 已在权限矩阵正文出现 |
 | `refund.authority.manage` | staff-token | project | 2 | upsertRefundAuthorityLimit, upsertRefundAutoRule | OpenAPI 补充，以本附录为准 |
 | `refund.authority.view` | staff-token | project | 2 | listRefundAuthorityLimits, listRefundAutoRules | OpenAPI 补充，以本附录为准 |
 | `risk_alert.claim` | staff-token | project | 1 | claimRiskAlert | OpenAPI 补充，以本附录为准 |
@@ -802,7 +802,16 @@
 | `auth.login.succeeded` | success | `login` | `POST` | `/api/v1/auth/login` | AUTH-登录会话 | `public` | 接口级事件，以本附录为准 |
 | `auth.logout` | success | `logout` | `POST` | `/api/v1/auth/logout` | AUTH-登录会话 | `authenticated` | 接口级事件，以本附录为准 |
 | `auth.logout_failed` | failure | `logout` | `POST` | `/api/v1/auth/logout` | AUTH-登录会话 | `authenticated` | 接口级事件，以本附录为准 |
+| `auth.master.action_challenge_issued` | success | `issueMasterKeyChangeChallenge` | `POST` | `/api/v1/access/master-key/changes/challenge` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
 | `auth.master.challenge_issued` | success | `issueMasterAuthChallenge` | `POST` | `/api/v1/auth/master/challenge` | AUTH-登录会话 | `public` | 接口级事件，以本附录为准 |
+| `auth.master.key_changed` | success | `activateMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries/{id}/activate` | AUTH-登录会话 | `public` | 接口级事件，以本附录为准 |
+| `auth.master.key_changed` | success | `changeMasterKey` | `POST` | `/api/v1/access/master-key/changes` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `auth.master.key_recovery_started` | success | `startMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries` | AUTH-登录会话 | `public` | 接口级事件，以本附录为准 |
+| `auth.master.key_recovery_verified` | success | `verifyMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries/{id}/verify` | AUTH-登录会话 | `public` | 接口级事件，以本附录为准 |
+| `auth.master.key_reminder_acknowledged` | success | `acknowledgeMasterKeyReminder` | `POST` | `/api/v1/access/master-key/reminder/acknowledge` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `auth.master.key_reminder_updated` | success | `setMasterKeyReminder` | `PUT` | `/api/v1/access/master-key/reminder` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `auth.master.key_verify_failed` | failure | `activateMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries/{id}/activate` | AUTH-登录会话 | `public` | 接口级事件，以本附录为准 |
+| `auth.master.key_verify_failed` | failure | `changeMasterKey` | `POST` | `/api/v1/access/master-key/changes` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
 | `auth.master.login_failed` | failure | `masterAuthLogin` | `POST` | `/api/v1/auth/master/login` | AUTH-登录会话 | `public` | 接口级事件，以本附录为准 |
 | `auth.master.login_succeeded` | success | `masterAuthLogin` | `POST` | `/api/v1/auth/master/login` | AUTH-登录会话 | `public` | 接口级事件，以本附录为准 |
 | `auth.token_refresh_failed` | failure | `refreshToken` | `POST` | `/api/v1/auth/refresh` | AUTH-登录会话 | `authenticated` | 接口级事件，以本附录为准 |
@@ -2156,7 +2165,10 @@
 | `leasing.lead.status_change_failed` | failure | `updateLeasingLeadStatus` | `POST` | `/api/v1/leasing/leads/{lead_id}/status` | P0-待归类 | `leasing.lead.manage` | 接口级事件，以本附录为准 |
 | `leasing.lead.status_changed` | success | `updateLeasingLeadStatus` | `POST` | `/api/v1/leasing/leads/{lead_id}/status` | P0-待归类 | `leasing.lead.manage` | 接口级事件，以本附录为准 |
 | `leasing.lead.viewed` | success | `listLeasingLeads` | `GET` | `/api/v1/leasing/leads` | P0-待归类 | `leasing.lead.manage` | 接口级事件，以本附录为准 |
+| `master_auth.action_challenge_rate_limited` | failure | `issueMasterKeyChangeChallenge` | `POST` | `/api/v1/access/master-key/changes/challenge` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
 | `master_auth.challenge_rate_limited` | failure | `issueMasterAuthChallenge` | `POST` | `/api/v1/auth/master/challenge` | AUTH-登录会话 | `public` | 接口级事件，以本附录为准 |
+| `master_auth.recovery_start_rate_limited` | failure | `startMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries` | AUTH-登录会话 | `public` | 接口级事件，以本附录为准 |
+| `master_auth.recovery_verify_rate_limited` | failure | `verifyMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries/{id}/verify` | AUTH-登录会话 | `public` | 接口级事件，以本附录为准 |
 | `mdm.app_whitelist.change_failed` | failure | `upsertMdmAppWhitelist` | `PUT` | `/api/v1/terminals/mdm/app-whitelist/{id}` | TERM-终端设备 | `mdm.policy.manage` | 接口级事件，以本附录为准 |
 | `mdm.app_whitelist.changed` | success | `upsertMdmAppWhitelist` | `PUT` | `/api/v1/terminals/mdm/app-whitelist/{id}` | TERM-终端设备 | `mdm.policy.manage` | 接口级事件，以本附录为准 |
 | `mdm.app_whitelist.view_failed` | failure | `listMdmAppWhitelist` | `GET` | `/api/v1/terminals/mdm/app-whitelist` | TERM-终端设备 | `mdm.policy.manage` | 接口级事件，以本附录为准 |
@@ -2316,6 +2328,7 @@
 | `merchant.viewed` | success | `getMerchantTableTransferLimit` | `GET` | `/api/v1/platform/merchants/{merchant_id}/table-transfer-limit` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.viewed` | success | `listMerchants` | `GET` | `/api/v1/platform/merchants` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `abandonAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches/{id}/abandon` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `acknowledgeMasterKeyReminder` | `POST` | `/api/v1/access/master-key/reminder/acknowledge` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `approveDeleteFacilityEquipment` | `POST` | `/api/v1/facility/equipment/{equipment_id}/delete-approve` | P0-待归类 | `facility.equipment.approve` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `approveDeleteMerchantServiceWorkOrder` | `POST` | `/api/v1/merchant-service/work-orders/{id}/delete-approve` | P0-待归类 | `merchant.service_work_order.approve` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `approveDeleteSpaceType` | `POST` | `/api/v1/platform/space-types/{id}/delete-approve` | GOV-平台治理 | `authenticated` | 接口级事件，以本附录为准 |
@@ -2438,6 +2451,8 @@
 | `not_applicable` | failure | `getInternalPayableExecution` | `GET` | `/api/v1/finance/internal-payables/{ar_ap_item_id}` | FIN-财务台账 | `finance.ar_ap.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getManualBackfillPolicy` | `GET` | `/api/v1/evidence/manual-backfill-policies/{project_id}` | EVD-事件证据 | `evidence.manual_backfill.policy.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getManualBackfillPolicy` | `GET` | `/api/v1/evidence/manual-backfill-policies/{project_id}` | EVD-事件证据 | `evidence.manual_backfill.policy.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `getMasterKey` | `GET` | `/api/v1/access/master-key` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getMasterKey` | `GET` | `/api/v1/access/master-key` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getMerchantArrivedHoldExtension` | `GET` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getMerchantCardExitNoticePolicy` | `GET` | `/api/v1/loyalty/stored-value/merchant-card-exit-notice-policy` | CUS-客人端 | `customer.stored_value.refund` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getMerchantCardExitNoticePolicy` | `GET` | `/api/v1/loyalty/stored-value/merchant-card-exit-notice-policy` | CUS-客人端 | `customer.stored_value.refund` | 接口级事件，以本附录为准 |
@@ -2844,6 +2859,7 @@
 | `not_applicable` | success | `saveMerchantFeeNotificationRecipient` | `POST` | `/api/v1/merchant-billing/fee-notification-recipients` | P0-待归类 | `merchant.billing.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `saveMerchantFeeNotificationRecipient` | `POST` | `/api/v1/merchant-billing/fee-notification-recipients` | P0-待归类 | `merchant.billing.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `savePaymentConfirmationFlow` | `PUT` | `/api/v1/access/payment-confirmation-flows/{payment_type}` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `setMasterKeyReminder` | `PUT` | `/api/v1/access/master-key/reminder` | AUTH-账号权限 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `setOrgDirectSuperior` | `PUT` | `/api/v1/access/org-hierarchy/{user_id}` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `setStaffBaseSalary` | `POST` | `/api/v1/staff/payroll/base` | STAFF-员工 | `staff.payroll.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementConfigDistributionScheme` | `GET` | `/api/v1/settlement/config/distribution-scheme` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
@@ -3726,12 +3742,16 @@
 | ANA-风控分析 | `upsertNotificationWindow` | `POST` | `/api/v1/analytics/notification-windows` | 维护提醒窗天数 | `platform.notification_window.manage` | `analytics.notification_windows.updated` / `analytics.notification_windows.update_failed` | web | operation 级补充 |
 | ANA-风控分析 | `upsertOperatingParams` | `POST` | `/api/v1/analytics/operating-params` | 新增或更新综合体经营参数（坪效面积） | `analytics.operating_params.manage` | `operating_params.changed` / `operating_params.change_failed` | web | operation 级补充 |
 | ANA-风控分析 | `upsertRevenueAttributionRule` | `POST` | `/api/v1/analytics/revenue-attribution-rules` | 维护商户收入归因口径规则 | `analytics.operating_params.manage` | `analytics.revenue_attribution_rule.updated` / `analytics.revenue_attribution_rule.update_failed` | web | operation 级补充 |
+| AUTH-登录会话 | `activateMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries/{id}/activate` | 钥匙遗失或损坏：在新 U 盘上做钥匙并启用 | `public` | `auth.master.key_changed` / `auth.master.key_verify_failed` | web | operation 级补充 |
 | AUTH-登录会话 | `issueMasterAuthChallenge` | `POST` | `/api/v1/auth/master/challenge` | 破窗登录：取一次性挑战码 | `public` | `auth.master.challenge_issued` / `master_auth.challenge_rate_limited` | web | operation 级补充 |
 | AUTH-登录会话 | `login` | `POST` | `/api/v1/auth/login` | 员工或商户员工登录 | `public` | `auth.login.succeeded` / `auth.login.failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal | 已在任务映射正文出现 |
 | AUTH-登录会话 | `logout` | `POST` | `/api/v1/auth/logout` | 退出登录 | `authenticated` | `auth.logout` / `auth.logout_failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal | 已在任务映射正文出现 |
 | AUTH-登录会话 | `masterAuthLogin` | `POST` | `/api/v1/auth/master/login` | 破窗登录：提交挑战签名换取最高权限会话 | `public` | `auth.master.login_succeeded` / `auth.master.login_failed` | web | operation 级补充 |
 | AUTH-登录会话 | `refreshToken` | `POST` | `/api/v1/auth/refresh` | 刷新会话 | `authenticated` | `auth.token.refreshed` / `auth.token_refresh_failed` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk | operation 级补充 |
+| AUTH-登录会话 | `startMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries` | 钥匙遗失或损坏：发起恢复 | `public` | `auth.master.key_recovery_started` / `master_auth.recovery_start_rate_limited` | web | operation 级补充 |
+| AUTH-登录会话 | `verifyMasterKeyRecovery` | `POST` | `/api/v1/auth/master/recoveries/{id}/verify` | 钥匙遗失或损坏：短信与人脸双项核验 | `public` | `auth.master.key_recovery_verified` / `master_auth.recovery_verify_rate_limited` | web | operation 级补充 |
 | AUTH-账号权限 | `acknowledgeEmployeeNotice` | `POST` | `/api/v1/staff/notices/{id}/acknowledge` | 确认/同意员工通知 | `staff.notice.view` | `staff.notice_acknowledged` / `staff.notice_acknowledge_failed` | staff_private_phone, web, staff_work_phone | operation 级补充 |
+| AUTH-账号权限 | `acknowledgeMasterKeyReminder` | `POST` | `/api/v1/access/master-key/reminder/acknowledge` | 最高权限钥匙：更新提醒点「知道了」 | `authenticated` | `auth.master.key_reminder_acknowledged` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `applyPermissionTemplate` | `POST` | `/api/v1/access/permission-templates/{id}/apply` | 应用权限模板 | `access.permission_template.apply` | `permission_template.applied` / `permission_template.apply_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `approveDeleteStaffProfile` | `POST` | `/api/v1/staff/profiles/{id}/delete-approve` | 审批员工档案删除申请 | `staff.profile.approve` | `staff.profile.delete_approved` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `approveStaffDeviceRebind` | `POST` | `/api/v1/staff/device-credentials/{id}/approve-rebind` | 审批换机生效 | `staff.device.review` | `staff_device.rebound` / `staff_device.rebind_failed` | web, mobile_admin | operation 级补充 |
@@ -3740,6 +3760,7 @@
 | AUTH-账号权限 | `assignUserPosition` | `PUT` | `/api/v1/access/users/{id}/position` | 分配用户岗位并套用岗位权限 | `access.role.assign` | `access.user_position.assigned` / `access.user_position.assign_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `assignUserRole` | `POST` | `/api/v1/access/role-assignments` | 为用户分配角色 | `access.role.assign` | `access.role.assigned` / `access.role.assign_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `bindStaffDeviceCredential` | `POST` | `/api/v1/staff/device-credentials` | 绑定/换机申请员工设备凭证 | `staff.device.bind` | `staff_device.bound` / `staff_device.bind_failed` | staff_private_phone, web | operation 级补充 |
+| AUTH-账号权限 | `changeMasterKey` | `POST` | `/api/v1/access/master-key/changes` | 最高权限钥匙：更换、移交、登记预留信息 | `authenticated` | `auth.master.key_changed` / `auth.master.key_verify_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `changeOwnPassword` | `POST` | `/api/v1/access/me/password` | 本人修改密码 | `authenticated` | `access.user.password_changed` / `access.user.password_change_failed` | web, merchant_portal, merchant_app | operation 级补充 |
 | AUTH-账号权限 | `changePositionRoleTemplateLifecycle` | `POST` | `/api/v1/access/position-role-templates/{id}/lifecycle` | 岗位角色模板存档、取消存档、申请删除与审批删除 | `access.role.assign` | `access.position_role_template.archive` / `access.position_role_template.lifecycle_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `changeStaffPhone` | `POST` | `/api/v1/staff/profiles/{id}/phone` | 更换员工手机号 | `staff.profile.review` | `staff.profile.phone_changed` / `staff.profile.phone_change_failed` | web | operation 级补充 |
@@ -3755,8 +3776,10 @@
 | AUTH-账号权限 | `getAccessGrantPolicy` | `GET` | `/api/v1/access/grant-policy` | 读取授权政策 | `access.grant_request.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getAccessGrantSummary` | `GET` | `/api/v1/access/grant-requests/summary` | 授权申请治理汇总 | `access.grant_request.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getEffectivePermissions` | `GET` | `/api/v1/access/effective-permissions` | 查询当前账号有效权限集 | `authenticated` | `not_applicable` / `not_applicable` | web, mobile_admin | operation 级补充 |
+| AUTH-账号权限 | `getMasterKey` | `GET` | `/api/v1/access/master-key` | 最高权限钥匙：当前钥匙、预留登记、提醒与办理记录 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getRoleViewableProjects` | `GET` | `/api/v1/access/roles/{id}/viewable-projects` | 角色可查看项目现状 | `access.role.manage` | `role.viewable_projects.viewed` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `getUserEffectivePermissions` | `GET` | `/api/v1/access/users/{id}/effective-permissions` | 查询指定账号有效权限集 | `access.user.view` | `not_applicable` / `not_applicable` | web, mobile_admin | operation 级补充 |
+| AUTH-账号权限 | `issueMasterKeyChangeChallenge` | `POST` | `/api/v1/access/master-key/changes/challenge` | 最高权限钥匙：取办理用的一次性挑战 | `authenticated` | `auth.master.action_challenge_issued` / `master_auth.action_challenge_rate_limited` | web | operation 级补充 |
 | AUTH-账号权限 | `listAccessGrantRequests` | `GET` | `/api/v1/access/grant-requests` | 授权申请列表 | `access.grant_request.view` | `access.grant_request.viewed` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `listAccessUsers` | `GET` | `/api/v1/access/users` | 查询权限用户 | `access.user.view` | `access.user.viewed` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `listApprovalLines` | `GET` | `/api/v1/access/approval-lines` | 查询部门和平行审批线配置 | `access.role.assign` | `access.approval_line.listed` / `access.approval_line.list_failed` | web | operation 级补充 |
@@ -3783,6 +3806,7 @@
 | AUTH-账号权限 | `revokeTemporaryGrant` | `POST` | `/api/v1/access/temporary-grants/{id}/revoke` | 撤销临时授权 | `access.temporary_grant.revoke` | `permission_template.revoked` / `temporary_grant.revoke_failed` | web | operation 级补充 |
 | AUTH-账号权限 | `savePaymentConfirmationFlow` | `PUT` | `/api/v1/access/payment-confirmation-flows/{payment_type}` | 设定某支付类型两线之外的必带平行线 | `access.role.assign` | `access.payment_confirmation_flow.saved` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `setAuditDataWindow` | `PUT` | `/api/v1/access/users/{user_id}/audit-data-window` | 划定外审数据时段 | `access.user.manage` | `access.audit_data_window.set` / `access.audit_data_window.set_failed` | web | operation 级补充 |
+| AUTH-账号权限 | `setMasterKeyReminder` | `PUT` | `/api/v1/access/master-key/reminder` | 最高权限钥匙：设置更新提醒 | `authenticated` | `auth.master.key_reminder_updated` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `setOrgDirectSuperior` | `PUT` | `/api/v1/access/org-hierarchy/{user_id}` | 设置员工的直接上级与所属部门 | `access.role.assign` | `access.org_hierarchy.superior_set` / `not_applicable` | web | operation 级补充 |
 | AUTH-账号权限 | `setStaffSalesPosition` | `POST` | `/api/v1/staff/profiles/{id}/sales-position` | 设置员工销售岗标识 | `staff.profile.review` | `staff.profile.sales_position_changed` / `staff.profile.sales_position_change_failed` | web, mobile_admin | operation 级补充 |
 | AUTH-账号权限 | `setUserPermissionOverrides` | `POST` | `/api/v1/access/users/{id}/permission-overrides` | 设置员工单独授予或显式拒绝 | `access.role.assign` | `access.user_permission_override.set` / `access.user_permission_override.set_failed` | web | operation 级补充 |

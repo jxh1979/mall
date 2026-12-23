@@ -1,8 +1,9 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WecomComplianceReviewPage } from "./WecomComplianceReviewPage";
 import { AdminApi } from "../client/adminClient";
+import { SAMPLE_KEY, SAMPLE_PUBLIC_KEY, verifies } from "../../test/masterKeyFixtures";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 
 const PERMISSIONS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
@@ -16,13 +17,13 @@ function raw(data: unknown): Response {
     { status: 200, headers: { "content-type": "application/json" } });
 }
 
-function renderPage(master = false) {
+function renderPage(master = false, execute = () => raw({ ...preview, executed_at: "2026-10-17T12:01:00Z", executed_by: "usr_master_authority", key_fingerprint: "fingerprint" })) {
   vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if ((init?.method ?? "GET").toUpperCase() === "POST") {
       posts.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
       if (url.endsWith("/challenge")) return Promise.resolve(raw({ challenge: "this-action-proof", expires_at: "2026-10-17T12:02:00Z" }));
-      if (url.endsWith("/execute")) return Promise.resolve(raw({ ...preview, executed_at: "2026-10-17T12:01:00Z", executed_by: "usr_master_authority", key_fingerprint: "fingerprint" }));
+      if (url.endsWith("/execute")) return Promise.resolve(execute());
       return Promise.resolve(raw(preview));
     }
     return Promise.resolve(raw({ items: [] }));
@@ -64,7 +65,8 @@ describe("企微永久保存与逐次授权清理", () => {
     expect(posts).toHaveLength(0);
   });
 
-  it("先预览真实关联范围，再获取挑战和提交本次签名", async () => {
+  // 第十八批 ES 段第 750 条 750-R8（BSM:1647「操作时必须插入授权 U 盘密钥，无密钥一律不可执行」，规矩 78、79）：插着盘点一下就执行，没有授权码和粘贴签名。
+  it("先预览真实关联范围；盘插在服务器上点一下就执行，先取挑战、请求里没有签名", async () => {
     const props = renderPage(true);
     await screen.findByLabelText("消息编号 1");
     await createPreview();
@@ -72,28 +74,49 @@ describe("企微永久保存与逐次授权清理", () => {
     expect(screen.getByText(/hit-1/)).toBeTruthy();
     expect(posts[0]?.body).toMatchObject({ items: [{ message_id: "message-1", reason: "核实后的清理理由" }] });
     expect(posts[0]?.body.idempotency_key).toBeTruthy();
-    expect(screen.queryByLabelText("本次签名")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "已核对范围，获取本次授权码" }));
-    await screen.findByLabelText("本次签名");
-    expect((screen.getByLabelText("本次授权码") as HTMLTextAreaElement).value).toBe("this-action-proof");
-    fireEvent.change(screen.getByLabelText("本次签名"), { target: { value: "signed-proof" } });
-    fireEvent.click(screen.getByRole("button", { name: "使用本次签名执行清理" }));
+    expect(screen.queryByTestId("master-key-server")?.textContent).toBe("已核对范围，执行清理");
+    expect(document.body.textContent).not.toMatch(/授权码|本次签名|粘贴/);
+    fireEvent.click(screen.getByTestId("master-key-server"));
     await waitFor(() => expect(props.setActionResult).toHaveBeenCalledWith(expect.objectContaining({ action: "wecom_cleanup_executed" })));
-    expect(posts[2]?.body).toMatchObject({ challenge: "this-action-proof", signature: "signed-proof" });
-    expect(posts[2]?.body.idempotency_key).toBeTruthy();
+    expect(posts.map((post) => post.url.split("/").pop())).toEqual(["cleanup-previews", "challenge", "execute"]);
+    expect(posts[2]?.body).toMatchObject({ challenge: "this-action-proof" });
+    expect(posts[2]?.body).not.toHaveProperty("signature");
     expect(screen.getByRole("status").textContent).toContain("已清理");
+    expect(screen.queryByTestId("master-key-server")).toBeNull();
     expect(posts.every((post) => !post.url.endsWith("/retention-policies"))).toBe(true);
   });
 
-  it("修改范围或理由后必须重新预览，不能沿用原授权", async () => {
+  it("盘插在自己电脑上：选盘里的钥匙文件就执行，带签名", async () => {
     renderPage(true);
     await screen.findByLabelText("消息编号 1");
     await createPreview();
-    fireEvent.click(screen.getByRole("button", { name: "已核对范围，获取本次授权码" }));
-    await screen.findByLabelText("本次签名");
+    await waitFor(() => expect(screen.queryByTestId("master-key-file")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("master-key-file"), { target: { files: [new File([SAMPLE_KEY], "master_authority.key")] } });
+    await waitFor(() => expect(screen.queryByRole("status")?.textContent).toContain("已清理"));
+    expect(await verifies(SAMPLE_PUBLIC_KEY, "this-action-proof", String(posts[2]?.body.signature))).toBe(true);
+  });
+
+  it("服务器上没插盘：原样显示后端提示，预览还在、可以再点", async () => {
+    const message = "服务器上没有插着当前有效的授权 U 盘；盘插在这台电脑上的，请选择盘里的钥匙文件";
+    renderPage(true, () => new Response(JSON.stringify({ success: false, code: "STATE_CONFLICT", detail_code: "MASTER_KEY_NOT_ON_SERVER", message }),
+      { status: 409, headers: { "content-type": "application/json" } }));
+    await screen.findByLabelText("消息编号 1");
+    await createPreview();
+    await waitFor(() => expect(screen.queryByTestId("master-key-server")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("master-key-server"));
+    await waitFor(() => expect(screen.queryByRole("alert")?.textContent).toBe(message));
+    expect(screen.queryByTestId("wecom-cleanup-preview")).not.toBeNull();
+    expect((screen.getByTestId("master-key-server") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("修改范围或理由后必须重新预览，才能执行", async () => {
+    renderPage(true);
+    await screen.findByLabelText("消息编号 1");
+    await createPreview();
+    await waitFor(() => expect(screen.queryByTestId("master-key-server")).not.toBeNull());
     fireEvent.change(screen.getByLabelText("清理理由 1"), { target: { value: "新的理由" } });
     expect(screen.queryByTestId("wecom-cleanup-preview")).toBeNull();
-    expect(screen.queryByLabelText("本次签名")).toBeNull();
-    expect(posts).toHaveLength(2);
+    expect(screen.queryByTestId("master-key-server")).toBeNull();
+    expect(posts).toHaveLength(1);
   });
 });

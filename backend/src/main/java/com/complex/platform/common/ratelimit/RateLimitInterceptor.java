@@ -1,6 +1,6 @@
 package com.complex.platform.common.ratelimit;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.api.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -112,7 +112,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
      * 优先可信头，回落 {@code remoteAddr}。
      * ponytail: 信任本仓 nginx 注入的头；后端仅经 nginx 暴露，直连绕过属部署边界问题，另管。
      */
-    static String clientIp(HttpServletRequest request) {
+    public static String clientIp(HttpServletRequest request) {
         String realIp = request.getHeader("X-Real-IP");
         if (realIp != null && !realIp.isBlank()) {
             return realIp.trim();

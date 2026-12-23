@@ -50,13 +50,13 @@ PUBLIC_HOST="${!host_var}"; TLS_CERT="${!cert_var}"; TLS_KEY="${!key_var}"
 step 3 检查必需软件
 missing() {
     local c m=""
-    for c in java nginx psql openssl systemctl sha256sum curl rsync; do command -v "$c" >/dev/null 2>&1 || m="$m $c"; done
+    for c in java nginx psql openssl systemctl sha256sum curl rsync sudo; do command -v "$c" >/dev/null 2>&1 || m="$m $c"; done
     java -version 2>&1 | grep -qE 'version "(2[1-9]|[3-9][0-9])' || m="$m java21"
     printf '%s' "$m"
 }
 if [ -n "$(missing)" ] && command -v apt-get >/dev/null 2>&1; then
     apt-get update -q >/dev/null 2>&1 || true
-    apt-get install -y openjdk-21-jre-headless nginx postgresql openssl curl rsync >/dev/null 2>&1 || true
+    apt-get install -y openjdk-21-jre-headless nginx postgresql openssl curl rsync sudo >/dev/null 2>&1 || true
 fi
 if [ -n "$(missing)" ]; then
     echo "缺少：$(missing)"
@@ -69,14 +69,12 @@ if [ -n "$INSTALLED_ENV" ]; then
     echo "沿用本机现有运行密钥"
 elif [ "$ENV" = test ]; then
     mkdir -p "$ETC/test-keys"
-    (umask 077; openssl rand -hex 24 > "$ETC/test-keys/passphrase")
-    COMPLEX_KEYVAULT_PASS="$(cat "$ETC/test-keys/passphrase")" bash "$PKG/keyvault/generate-keystore.sh" "$ETC/test-keys" >/dev/null
-    COMPLEX_KEYVAULT_PASS="$(cat "$ETC/test-keys/passphrase")" bash "$PKG/keyvault/provision-from-usb.sh" "$ETC/test-keys" "$ETC/secrets.env" >/dev/null
+    bash "$PKG/keyvault/generate-keystore.sh" "$ETC/test-keys"
+    bash "$PKG/keyvault/provision-from-usb.sh" "$ETC/test-keys" "$ETC/secrets.env" >/dev/null
     SECRETS_SOURCE=test-local
 else
-    echo "请授权 U 盘保管人输入钥匙口令"
     bash "$PKG/keyvault/provision-from-usb.sh" "$USB" "$ETC/secrets.env" >/dev/null \
-        || stop "U 盘钥匙口令不对或钥匙已损坏，请保管人重新运行并输入正确口令"
+        || stop "U 盘里的钥匙已损坏或不是当前有效的授权 U 盘，请联系 IT"
     SECRETS_SOURCE=usb
 fi
 bash "$PKG/keyvault/verify-provisioned.sh" "$ETC/secrets.env" >/dev/null || stop "运行密钥校验未通过，请联系 IT"
@@ -125,6 +123,9 @@ EOF
 id complex >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin complex
 mkdir -p "$ROOT/var/lib/complex/evidence-files" "$ROOT/var/lib/complex/bar-images" "$ROOT/var/log/complex" "$ROOT/etc/systemd/system" "$ROOT/etc/nginx/sites-enabled"
 chown -R complex:complex "$ROOT/var/lib/complex"
+# 授权 U 盘插在服务器上时由后端当场读盘（规矩 78、79）：后端账号只被允许以 root 跑这一个脚本，目录归 root、后端改不了。
+install -D -m 755 -t "$OPT/keyvault" "$PKG"/keyvault/*
+echo 'complex ALL=(root) NOPASSWD: /opt/complex/keyvault/usb-key.sh' | install -D -m 440 /dev/stdin "$ROOT/etc/sudoers.d/complex-usb-key"
 sed "s|@JAVA@|$(command -v java)|" "$PKG/config/complex-api.service.tmpl" > "$ROOT/etc/systemd/system/complex-api.service"
 install -D -m 755 "$PKG/config/complex-backup.sh" "$OPT/backup/complex-backup.sh"
 cat > "$ROOT/etc/systemd/system/complex-backup.service" <<EOF
@@ -208,7 +209,9 @@ INSTALLED_PREVIOUS_RELEASE=${PREV[api]#releases/}
 INSTALLED_SECRETS_SOURCE=$SECRETS_SOURCE
 EOF
 # 留痕（BSM:1967）：谁、什么时间、装成什么环境、密钥来源与破窗公钥指纹（与 MasterAuthorityService.fingerprint 同算法：SPKI DER 的 SHA-256 前 16 位）。
-FINGERPRINT="$(sed -n 's/^COMPLEX_MASTER_AUTHORITY_PUBKEY=//p' "$ETC/secrets.env" | base64 -d | sha256sum | cut -c1-16)"
+# 换过钥匙后配置里仍是第一把公钥，所以先取库里有效那把。
+FINGERPRINT="$(kv_active_fingerprint 2>/dev/null || true)"
+[ -n "$FINGERPRINT" ] || FINGERPRINT="$(sed -n 's/^COMPLEX_MASTER_AUTHORITY_PUBKEY=//p' "$ETC/secrets.env" | base64 -d | sha256sum | cut -c1-16)"
 printf '%s 执行人=%s 环境=%s 版本=%s 动作=%s 密钥来源=%s 破窗公钥指纹=%s\n' "$(date -Iseconds)" "${SUDO_USER:-root}" "$(label "$ENV")" \
     "$REL" "$( [ -z "$INSTALLED_VERSION" ] && echo 首装 || echo 升级 )" "$SECRETS_SOURCE" "$FINGERPRINT" >> "$ROOT/var/log/complex/install.log"
 mkdir -p "$OPT/docs" && cp "$PKG/教程/使用教程.html" "$OPT/docs/使用教程.html"
