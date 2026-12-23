@@ -47,11 +47,11 @@ function listEnvelope(items: unknown[]): Response {
 const R2S_SPLIT = {
   period: "2099-09",
   by_merchant: [
-    { key: "m_x", label: "餐饮X", rent_cent: 100, sales_cent: 0, ratio_bps: null, note: null, project_id: "prj_a" },
+    { key: "m_x", label: "餐饮X", rent_cent: 100, sales_cent: 0, ratio_bps: null, note: null, project_id: "prj_a", project_name: "甲综合体" },
     { key: "m_x", label: "餐饮X", rent_cent: 900, sales_cent: 0, ratio_bps: null, note: null, project_id: "prj_b" },
   ],
   by_merchant_type: [
-    { key: "catering", label: "catering", rent_cent: 100, sales_cent: 0, ratio_bps: null, note: null, project_id: "prj_a" },
+    { key: "catering", label: "catering", rent_cent: 100, sales_cent: 0, ratio_bps: null, note: null, project_id: "prj_a", project_name: "甲综合体" },
     { key: "catering", label: "catering", rent_cent: 900, sales_cent: 0, ratio_bps: null, note: null, project_id: "prj_b" },
   ],
   platform: null,
@@ -113,9 +113,11 @@ describe("OccupancyAnalyticsPage 租售比(P1c)", () => {
     expect(screen.getByTestId("occupancy-r2s-merchant-m_c").textContent).toContain("—（无营业额归属）");
   });
 
+  // 第十八批 EO 段 593-R1（已-15 编号改名称）：「项目」列写综合体名称，取不到名称照旧写编号。
   it("18F 第 80 条：同一商户、同一业态按项目各一行，门店表与业态表都有「项目」列", async () => {
     renderPage(R2S_SPLIT);
-    await waitFor(() => expect(screen.queryByTestId("occupancy-r2s-merchant-m_x-prj_a")?.textContent).toContain("prj_a"));
+    await waitFor(() => expect(screen.queryByTestId("occupancy-r2s-merchant-m_x-prj_a")?.textContent).toContain("甲综合体"));
+    expect(screen.getByTestId("occupancy-r2s-type-catering-prj_a").textContent).toContain("甲综合体");
     expect(screen.getByTestId("occupancy-r2s-merchant-m_x-prj_a").textContent).toContain("1.00 元");
     expect(screen.getByTestId("occupancy-r2s-merchant-m_x-prj_b").textContent).toContain("prj_b");
     expect(screen.getByTestId("occupancy-r2s-merchant-m_x-prj_b").textContent).toContain("9.00 元");

@@ -262,9 +262,10 @@ class AmusementIncidentRecordProdHttpTests {
                 .andExpect(jsonPath("$.data.evacuation_required").value(true));
     }
 
+    /** 故障在 30 分钟前；按整分钟比，只差一分钟时跨整分会落进同一分钟，所以差两分钟。 */
     @Test
     void exitTimeBeforeTheFaultIsRejected() throws Exception {
-        rejected(evacuation(), Map.of("evacuated_at", ago(31).toString()));
+        rejected(evacuation(), Map.of("evacuated_at", ago(32).toString()));
     }
 
     /** 退出时刻按分钟填：故障当分钟内全部退出的收。 */

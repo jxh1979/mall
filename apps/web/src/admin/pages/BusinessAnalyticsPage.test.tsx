@@ -107,12 +107,15 @@ describe("BusinessAnalyticsPage 分组列英文枚举业务化", () => {
   });
 
   // 第十八批 DB 段 J439-21（已-15「改成店名、人名、单号、百分比」、规矩 40）：项目段分组写项目名称；取不到照旧写编号（上一条）。
-  it("项目段分组写项目名称", async () => {
+  // 第十八批 EO 段 588-R1：后端给出店名、「店名｜综合体名」时照写。
+  it("项目段分组写项目名称，商户段写店名，商户分项目段写「店名｜综合体名」", async () => {
     const get = vi.fn().mockImplementation((path: string) => {
       if (path.includes("/analytics/review-locks")) return Promise.resolve([]);
       if (path.includes("/analytics/business-metric-snapshots")) {
         return Promise.resolve([
           { snapshotId: "s6", metricKey: "revenue.bar", domain: "bar", businessDate: "2026-07-01", actualValue: 100, baselineValue: 90, varianceRate: 0.1, trendDirection: "up", segmentType: "project", segmentId: "pj-1", segmentName: "甲综合体" },
+          { snapshotId: "s7", metricKey: "revenue.net", domain: "finance", businessDate: "2026-07-01", actualValue: 100, baselineValue: 90, varianceRate: 0.1, trendDirection: "up", segmentType: "merchant", segmentId: "m-1", segmentName: "小面馆" },
+          { snapshotId: "s8", metricKey: "revenue.net", domain: "finance", businessDate: "2026-07-01", actualValue: 100, baselineValue: 90, varianceRate: 0.1, trendDirection: "up", segmentType: "merchant_project", segmentId: "m-1|pj-1", segmentName: "小面馆｜甲综合体" },
         ]);
       }
       if (path.includes("/analytics/traffic-hourly")) return Promise.resolve({ buckets: [] });
@@ -120,7 +123,25 @@ describe("BusinessAnalyticsPage 分组列英文枚举业务化", () => {
     });
     renderPage(makeApi(get));
     await waitFor(() => expect(screen.getByTestId("business-analytics-table").textContent).toContain("项目:甲综合体"));
+    expect(screen.getByTestId("business-analytics-row-s7").textContent).toContain("商户:小面馆");
+    expect(screen.getByTestId("business-analytics-row-s8").textContent).toContain("商户分项目:小面馆｜甲综合体");
     expect(screen.getByTestId("business-analytics-table").textContent).not.toContain("pj-1");
+    expect(screen.getByTestId("business-analytics-table").textContent).not.toContain("m-1");
+  });
+
+  // 第十八批 EO 段 487-R1（PGM:540「在看板单独标注「已签待交」」；ENUM:259）：改前写「已签待入驻面积」。
+  it("occupancy.signed_pending_area 显示为「已签待交面积」", async () => {
+    const get = vi.fn().mockImplementation((path: string) => {
+      if (path.includes("/analytics/business-metric-snapshots")) {
+        return Promise.resolve([
+          { snapshotId: "s9", metricKey: "occupancy.signed_pending_area", domain: "leasing", businessDate: "2026-07-01", actualValue: 3, baselineValue: 0, varianceRate: 0, trendDirection: "flat", segmentType: "platform" },
+        ]);
+      }
+      if (path.includes("/analytics/traffic-hourly")) return Promise.resolve({ buckets: [] });
+      return Promise.resolve([]);
+    });
+    renderPage(makeApi(get));
+    await waitFor(() => expect(screen.queryByTestId("business-analytics-table")?.textContent).toContain("已签待交面积"));
   });
 
   it("18F 第 80 条：商户分项目段渲染为「商户分项目:商户|项目」，不直出 merchant_project", async () => {
@@ -202,6 +223,7 @@ describe("BusinessAnalyticsPage 行明细抽屉（整行可点·域/趋势/风�
   it("点指标定义行 → 抽屉含中文状态（启用），无 active 原码", async () => {
     renderPage(makeApi(richResolver()));
     await waitFor(() => expect(screen.getByTestId("business-analytics-definition-row-revenue.bar")).toBeTruthy());
+    expect(screen.getByTestId("business-analytics-definition-row-revenue.bar").textContent).toContain("酒水实收合计");
     fireEvent.click(screen.getByTestId("business-analytics-definition-row-revenue.bar"));
     const text = screen.getByTestId("row-detail-drawer").textContent ?? "";
     expect(text).toContain("酒水实收合计");

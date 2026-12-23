@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -288,7 +288,7 @@ class ManualBackfillServiceJdbcTests {
 
         com.complex.platform.support.TestSecurityActors.asPlatformAdmin();
         LocalDate d = businessDayResolver.businessDate(null, null, Instant.now());
-        var detail = analytics.metricDetail("risk.manual_backfill", null, d, d, 1, 20, Set.of(project));
+        var detail = analytics.metricDetail("risk.manual_backfill", null, d, d, 1, 20, Set.of(project), null);
         assertThat(detail.rows()).anySatisfy(row -> assertThat(row).containsEntry("sourceType", "trace_handover_step")
                 .containsEntry("id", backfill.id()).containsEntry("status", "approved"));
     }

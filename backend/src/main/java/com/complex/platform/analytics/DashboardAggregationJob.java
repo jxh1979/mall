@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.09
+// 文件版本：V0.10
 import org.springframework.beans.factory.annotation.Value;
 
 import com.complex.platform.analytics.AnalyticsRecords.MetricSnapshotKey;
@@ -110,6 +110,12 @@ public class DashboardAggregationJob {
     public static final java.util.List<String> MONTHLY_LAST_KEYS = java.util.List.of(
             AR_BALANCE, AR_AGING_90P, AR_COLLECTION_RATE_MTD, OCC_RATE, OCC_PARKING_RATE,
             OCC_SIGNED_PENDING_AREA, CONTRACT_EXPIRING_90D, WO_BACKLOG, MWO_BACKLOG);
+
+    /** 旧营业日不倒改、有综合体段的存量键（{@link #upsertMetrics} 里 stock=true 才写的那些）。 */
+    static final java.util.Set<String> STOCK_KEYS = java.util.Set.of(
+            SUPPLY_BALANCE, SUPPLY_LOW_STOCK, AR_BALANCE, AR_AGING_0_30, AR_AGING_31_60, AR_AGING_61_90, AR_AGING_90P,
+            OCC_RATE, OCC_RENTABLE_AREA, OCC_TOTAL_AREA, OCC_LEASED_AREA, OCC_SIGNED_PENDING_AREA, OCC_VACANT_AREA, OCC_PARKING_RATE,
+            CONTRACT_EXPIRING_90D, WO_BACKLOG);
 
     static final String SEGMENT_PLATFORM = "platform";
     static final String SEGMENT_MERCHANT = "merchant";
@@ -224,14 +230,14 @@ public class DashboardAggregationJob {
         }
         LocalDate today = today();
         refreshSnapshots(today);
-        // ROOT-04-R4 昨日尾段：综合体换日后，起点更晚的酒吧收入窗的昨日仍在收尾，收尾期间每轮重算昨日收入（第十八批：取综合体与各酒吧昨日窗末的最晚者；
-        // 综合体＝唯一启用综合体，营业日窗不按合成标识 project_1 取）。
+        // ROOT-04-R4 昨日尾段：最早换日的综合体换日后，起点更晚的综合体与酒吧的昨日仍在收尾，收尾期间每轮重算昨日全部流量类
+        //（第十八批 EO 段 585-R2）；取默认窗、各综合体与各酒吧昨日窗末的最晚者。
         LocalDate yesterday = today.minusDays(1);
-        Instant tailEnd = businessDayResolver.barWindows(yesterday).values().stream()
-                .map(window -> window[1])
+        Instant tailEnd = java.util.stream.Stream.of(businessDayResolver.projectWindows(yesterday, yesterday), businessDayResolver.barWindows(yesterday))
+                .flatMap(windows -> windows.values().stream()).map(window -> window[1])
                 .reduce(businessDayResolver.end(businessDayResolver.soleProject(), null, yesterday), (a, b) -> a.isAfter(b) ? a : b);
         if (Instant.now(clock).isBefore(tailEnd.plus(java.time.Duration.ofMinutes(10)))) {
-            refreshRevenueMetrics(yesterday);
+            refreshFlowMetrics(yesterday);
         }
         if (revenueRefreshMarks == null) {
             return;
@@ -265,7 +271,28 @@ public class DashboardAggregationJob {
         // 第十八批 DB 段 439-R2（裁决 M737-iter1「汇总按项目拆分」；PGM:448「只逐个勾选了项目的人，只能分别查看被选中项目各自的数据」）：
         // 各指标按真实项目的值（键 metricKey|domain → 项目编号 → 值），末尾写 segment_type='project'；来源不带项目归属的只出平台段。
         Map<String, Map<String, BigDecimal>> projectTotals = new java.util.LinkedHashMap<>();
+        upsertMetrics(businessDate, now, platformTotals, projectTotals, true);
 
+        // 第十八批 DB 段 439-R2：项目段按真实项目写（不再把平台合计写成合成项目 project_1）。
+        writeProjectSegments(businessDate, now, projectTotals, platformTotals);
+
+        // M1:每次日刷后滚动更新当月 monthly 行(月末最后一刷自然定格,环比/同比随数据积累自然可比)。
+        repository.rollupMonthlySnapshots(businessDate.withDayOfMonth(1), businessDate,
+                MONTHLY_SUM_KEYS, MONTHLY_LAST_KEYS, now);
+
+        // M3:日环比突变检测(2026-07-02 拍板:±surge 记可疑/±high 记高,阈值后台可调)。
+        detectAnomalies(businessDate, now);
+
+        // M4:商户经营汇总真管道(每商户一行最新态;收入与看板同源、单量=当日核销、风险=open 告警数)。
+        repository.refreshMerchantSummaries(businessDate, now);
+    }
+
+    /**
+     * 当日刷新与昨日尾段（{@link #refreshFlowMetrics}）共用。stock=false 时跳过只代表当前时点的存量：库存、缺货、待复核、账龄与欠费、出租与车位、
+     * 到期合同、两类工单积压——旧营业日不倒改（实施台账 ROOT-04「不能用全量历史 refreshSnapshots 破坏存量类快照」）。
+     */
+    private void upsertMetrics(LocalDate businessDate, Instant now, Map<String, BigDecimal> platformTotals,
+            Map<String, Map<String, BigDecimal>> projectTotals, boolean stock) {
         // ROOT-04-R4：收入段抽出与历史营业日重算共用（今日口径不变）。
         upsertRevenueMetrics(businessDate, now, platformTotals, projectTotals);
 
@@ -304,18 +331,20 @@ public class DashboardAggregationJob {
         // 会员·新增：customers 无 merchant_id、无项目列 → 仅平台口径（会员全国通用）。
         upsertPlatform(MEMBER_NEW, "customer", businessDate, repository.countNewMembers(businessDate), now, platformTotals);
 
-        // 供应链·库存余额：inventory_stock_balances 有 merchant_id → 平台 + 商户口径（存量快照，与经营日无关，落当日）。
-        upsertByMerchant(SUPPLY_BALANCE, "inventory", businessDate, repository.sumInventoryBalanceByMerchant(), now, platformTotals);
-        upsertByMerchantProject(SUPPLY_BALANCE, "inventory", businessDate, repository.sumInventoryBalanceByMerchantProject(), now);
-        putProject(projectTotals, SUPPLY_BALANCE, "inventory", repository.sumInventoryBalanceByProject());
+        if (stock) {
+            // 供应链·库存余额：inventory_stock_balances 有 merchant_id → 平台 + 商户口径（存量快照，与经营日无关，落当日）。
+            upsertByMerchant(SUPPLY_BALANCE, "inventory", businessDate, repository.sumInventoryBalanceByMerchant(), now, platformTotals);
+            upsertByMerchantProject(SUPPLY_BALANCE, "inventory", businessDate, repository.sumInventoryBalanceByMerchantProject(), now);
+            putProject(projectTotals, SUPPLY_BALANCE, "inventory", repository.sumInventoryBalanceByProject());
 
-        // 供应链·缺货预警：按 SKU 绝对值阈值（inventory_items.min_quantity）count(可用量<阈值)，阈值≤0 不预警（财务确认口径）。
-        upsertByMerchant(SUPPLY_LOW_STOCK, "inventory", businessDate, repository.countLowStockByMerchant(), now, platformTotals);
-        upsertByMerchantProject(SUPPLY_LOW_STOCK, "inventory", businessDate, repository.countLowStockByMerchantProject(), now);
-        putProject(projectTotals, SUPPLY_LOW_STOCK, "inventory", repository.countLowStockByProject());
+            // 供应链·缺货预警：按 SKU 绝对值阈值（inventory_items.min_quantity）count(可用量<阈值)，阈值≤0 不预警（财务确认口径）。
+            upsertByMerchant(SUPPLY_LOW_STOCK, "inventory", businessDate, repository.countLowStockByMerchant(), now, platformTotals);
+            upsertByMerchantProject(SUPPLY_LOW_STOCK, "inventory", businessDate, repository.countLowStockByMerchantProject(), now);
+            putProject(projectTotals, SUPPLY_LOW_STOCK, "inventory", repository.countLowStockByProject());
 
-        // 风险·待复核：supervisor_review_decisions / analytics_risk_alerts 无 merchant_id → 仅平台口径。
-        upsertPlatform(RISK_PENDING_REVIEW, "governance", businessDate, repository.countPendingReview(), now, platformTotals);
+            // 风险·待复核：supervisor_review_decisions / analytics_risk_alerts 无 merchant_id → 仅平台口径。
+            upsertPlatform(RISK_PENDING_REVIEW, "governance", businessDate, repository.countPendingReview(), now, platformTotals);
+        }
 
         // ROOT-04-R3 风险·补录数量：补录申请按提交时刻落治理营业日、按商户计笔数（无商户的只并入平台）；提交时刻不回改，不需历史重算。
         // 快照供月度对比与异常提醒（BSM「月度对比」「异常提醒」）；总控卡片与明细实时取同谓词。
@@ -325,27 +354,29 @@ public class DashboardAggregationJob {
                 repository.countManualBackfillByMerchantProject(businessDate, "governance"), now);
         putProject(projectTotals, RISK_MANUAL_BACKFILL, "governance", repository.countManualBackfillByProject(businessDate, "governance"));
 
-        // S2 财务应收:账龄桶(as-of=businessDate 期末存量)+欠费总额+月内回款。
-        Map<String, Map<String, BigDecimal>> aging = repository.arOverdueAgingByMerchant(businessDate);
-        Map<String, BigDecimal> agingTotal = new java.util.LinkedHashMap<>();
-        upsertAgingBucket(AR_AGING_0_30, aging.get("a0_30"), agingTotal, businessDate, now, platformTotals);
-        upsertAgingBucket(AR_AGING_31_60, aging.get("a31_60"), agingTotal, businessDate, now, platformTotals);
-        upsertAgingBucket(AR_AGING_61_90, aging.get("a61_90"), agingTotal, businessDate, now, platformTotals);
-        upsertAgingBucket(AR_AGING_90P, aging.get("a90p"), agingTotal, businessDate, now, platformTotals);
-        // 口径硬约束:欠费总额 = Σ四桶(同一查询同一过滤,构造上桶和恒等于总额)。
-        upsertByMerchant(AR_BALANCE, "finance", businessDate, agingTotal, now, platformTotals);
-        // 18F 第 80 条：账龄四桶与欠费总额另出商户分项目段（项目取应收行的项目；欠费总额＝四桶之和）。
-        Map<String, Map<String, BigDecimal>> agingByMerchantProject = repository.arOverdueAgingByMerchantProject(businessDate);
-        Map<String, BigDecimal> balanceByMerchantProject = new java.util.LinkedHashMap<>();
-        for (String[] bucket : new String[][] {
-                {AR_AGING_0_30, "a0_30"}, {AR_AGING_31_60, "a31_60"}, {AR_AGING_61_90, "a61_90"}, {AR_AGING_90P, "a90p"}}) {
-            Map<String, BigDecimal> rows = agingByMerchantProject.getOrDefault(bucket[1], Map.of());
-            upsertByMerchantProject(bucket[0], "finance", businessDate, rows, now);
-            putProject(projectTotals, bucket[0], "finance", sumByProject(rows));
-            rows.forEach((key, value) -> balanceByMerchantProject.merge(key, nonNull(value), BigDecimal::add));
+        if (stock) {
+            // S2 财务应收:账龄桶(as-of=businessDate 期末存量)+欠费总额+月内回款。
+            Map<String, Map<String, BigDecimal>> aging = repository.arOverdueAgingByMerchant(businessDate);
+            Map<String, BigDecimal> agingTotal = new java.util.LinkedHashMap<>();
+            upsertAgingBucket(AR_AGING_0_30, aging.get("a0_30"), agingTotal, businessDate, now, platformTotals);
+            upsertAgingBucket(AR_AGING_31_60, aging.get("a31_60"), agingTotal, businessDate, now, platformTotals);
+            upsertAgingBucket(AR_AGING_61_90, aging.get("a61_90"), agingTotal, businessDate, now, platformTotals);
+            upsertAgingBucket(AR_AGING_90P, aging.get("a90p"), agingTotal, businessDate, now, platformTotals);
+            // 口径硬约束:欠费总额 = Σ四桶(同一查询同一过滤,构造上桶和恒等于总额)。
+            upsertByMerchant(AR_BALANCE, "finance", businessDate, agingTotal, now, platformTotals);
+            // 18F 第 80 条：账龄四桶与欠费总额另出商户分项目段（项目取应收行的项目；欠费总额＝四桶之和）。
+            Map<String, Map<String, BigDecimal>> agingByMerchantProject = repository.arOverdueAgingByMerchantProject(businessDate);
+            Map<String, BigDecimal> balanceByMerchantProject = new java.util.LinkedHashMap<>();
+            for (String[] bucket : new String[][] {
+                    {AR_AGING_0_30, "a0_30"}, {AR_AGING_31_60, "a31_60"}, {AR_AGING_61_90, "a61_90"}, {AR_AGING_90P, "a90p"}}) {
+                Map<String, BigDecimal> rows = agingByMerchantProject.getOrDefault(bucket[1], Map.of());
+                upsertByMerchantProject(bucket[0], "finance", businessDate, rows, now);
+                putProject(projectTotals, bucket[0], "finance", sumByProject(rows));
+                rows.forEach((key, value) -> balanceByMerchantProject.merge(key, nonNull(value), BigDecimal::add));
+            }
+            upsertByMerchantProject(AR_BALANCE, "finance", businessDate, balanceByMerchantProject, now);
+            putProject(projectTotals, AR_BALANCE, "finance", sumByProject(balanceByMerchantProject));
         }
-        upsertByMerchantProject(AR_BALANCE, "finance", businessDate, balanceByMerchantProject, now);
-        putProject(projectTotals, AR_BALANCE, "finance", sumByProject(balanceByMerchantProject));
 
         LocalDate monthStart = businessDate.withDayOfMonth(1);
         Instant mtdStart = businessDayResolver.start(businessDayResolver.soleProject(), null, monthStart);
@@ -377,15 +408,17 @@ public class DashboardAggregationJob {
         // 每个项目另写项目段（直接写快照、不进平台合计表，不再写成合成项目 project_1）；空间无项目的只进平台段。
         Map<String, AnalyticsRecords.OccupancyAreas> areasByProject = repository.occupancyAreasByProject(businessDate);
         AnalyticsRecords.OccupancyAreas areas = AnalyticsRecords.OccupancyAreas.sum(areasByProject.values());
-        writeOccupancy(SEGMENT_PLATFORM, null, areas, businessDate, now);
-        areasByProject.forEach((projectId, projectAreas) -> {
-            if (projectId != null && !projectId.isBlank()) {
-                writeOccupancy(SEGMENT_PROJECT, projectId, projectAreas, businessDate, now);
-            }
-        });
-        upsertPlatform(CONTRACT_EXPIRING_90D, "leasing", businessDate,
-                BigDecimal.valueOf(repository.countExpiringContracts(businessDate, 90)), now, platformTotals);
-        putProject(projectTotals, CONTRACT_EXPIRING_90D, "leasing", repository.countExpiringContractsByProject(businessDate, 90));
+        if (stock) {
+            writeOccupancy(SEGMENT_PLATFORM, null, areas, businessDate, now);
+            areasByProject.forEach((projectId, projectAreas) -> {
+                if (projectId != null && !projectId.isBlank()) {
+                    writeOccupancy(SEGMENT_PROJECT, projectId, projectAreas, businessDate, now);
+                }
+            });
+            upsertPlatform(CONTRACT_EXPIRING_90D, "leasing", businessDate,
+                    BigDecimal.valueOf(repository.countExpiringContracts(businessDate, 90)), now, platformTotals);
+            putProject(projectTotals, CONTRACT_EXPIRING_90D, "leasing", repository.countExpiringContractsByProject(businessDate, 90));
+        }
 
         // S4 工单时效:P50 落窗;超时率分母=处理时限落窗的单(分母0不产出);积压=时点存量。
         AnalyticsRecords.WorkOrderSla workOrderSla = repository.workOrderSla(
@@ -403,7 +436,9 @@ public class DashboardAggregationJob {
                             .divide(BigDecimal.valueOf(workOrderSla.dueCount()), 4, java.math.RoundingMode.HALF_UP),
                     now, platformTotals);
         }
-        upsertPlatform(WO_BACKLOG, "facility", businessDate, BigDecimal.valueOf(workOrderSla.backlog()), now, platformTotals);
+        if (stock) {
+            upsertPlatform(WO_BACKLOG, "facility", businessDate, BigDecimal.valueOf(workOrderSla.backlog()), now, platformTotals);
+        }
         // 439-R2：设施工单按所属项目各算一遍（同窗同公式；分母 0 不产出）。商户服务工单没有项目列，只出平台段。
         repository.workOrderSlaByProject(
                 businessDayResolver.start(businessDayResolver.soleProject(), null, businessDate),
@@ -418,7 +453,9 @@ public class DashboardAggregationJob {
                 putProject(projectTotals, WO_OVERDUE_RATE, "facility", Map.of(projectId, BigDecimal.valueOf(sla.overdueCount())
                         .divide(BigDecimal.valueOf(sla.dueCount()), 4, java.math.RoundingMode.HALF_UP)));
             }
-            putProject(projectTotals, WO_BACKLOG, "facility", Map.of(projectId, BigDecimal.valueOf(sla.backlog())));
+            if (stock) {
+                putProject(projectTotals, WO_BACKLOG, "facility", Map.of(projectId, BigDecimal.valueOf(sla.backlog())));
+            }
         });
 
         // 清单#13:商户服务工单同窗并入(完成=关单;超时以 V120 sla_breached 为准+实时兜底;分母0不产出)。
@@ -434,7 +471,9 @@ public class DashboardAggregationJob {
                             .divide(BigDecimal.valueOf(merchantWoSla.dueCount()), 4, java.math.RoundingMode.HALF_UP),
                     now, platformTotals);
         }
-        upsertPlatform(MWO_BACKLOG, "facility", businessDate, BigDecimal.valueOf(merchantWoSla.backlog()), now, platformTotals);
+        if (stock) {
+            upsertPlatform(MWO_BACKLOG, "facility", businessDate, BigDecimal.valueOf(merchantWoSla.backlog()), now, platformTotals);
+        }
 
         // 能耗按表计类型分列；电耗/㎡仍用可租面积（不含不可租，0不产出）。
         java.time.Instant energyStart = businessDayResolver.start(businessDayResolver.soleProject(), null, businessDate);
@@ -496,19 +535,6 @@ public class DashboardAggregationJob {
             upsertPlatform(LEASING_RENT_TO_SALES, "finance", businessDate,
                     ratio(rentNumerator, turnover), now, platformTotals);
         }
-
-        // 第十八批 DB 段 439-R2：项目段按真实项目写（不再把平台合计写成合成项目 project_1）。
-        writeProjectSegments(businessDate, now, projectTotals, platformTotals);
-
-        // M1:每次日刷后滚动更新当月 monthly 行(月末最后一刷自然定格,环比/同比随数据积累自然可比)。
-        repository.rollupMonthlySnapshots(businessDate.withDayOfMonth(1), businessDate,
-                MONTHLY_SUM_KEYS, MONTHLY_LAST_KEYS, now);
-
-        // M3:日环比突变检测(2026-07-02 拍板:±surge 记可疑/±high 记高,阈值后台可调)。
-        detectAnomalies(businessDate, now);
-
-        // M4:商户经营汇总真管道(每商户一行最新态;收入与看板同源、单量=当日核销、风险=open 告警数)。
-        repository.refreshMerchantSummaries(businessDate, now);
     }
 
     /**
@@ -638,6 +664,23 @@ public class DashboardAggregationJob {
         LocalDate today = today();
         repository.rollupMonthlySnapshots(businessDate.withDayOfMonth(1), monthEnd.isBefore(today) ? monthEnd : today,
                 MONTHLY_SUM_KEYS, java.util.List.of(), now);
+    }
+
+    /**
+     * 第十八批 EO 段第 585 条 585-R2（BSM:1683「全系统的钱账统一按「营业日」归集」「按综合体分别配置」）：重算某营业日的全部流量类快照并重卷该月累计
+     * 与回款率期末值；存量、异常提醒与商户汇总不碰（同 {@link #refreshRevenueMetrics}）。
+     */
+    @Transactional
+    public void refreshFlowMetrics(LocalDate businessDate) {
+        Instant now = Instant.now(clock);
+        Map<String, BigDecimal> platformTotals = new java.util.LinkedHashMap<>();
+        Map<String, Map<String, BigDecimal>> projectTotals = new java.util.LinkedHashMap<>();
+        upsertMetrics(businessDate, now, platformTotals, projectTotals, false);
+        writeProjectSegments(businessDate, now, projectTotals, platformTotals);
+        LocalDate monthEnd = businessDate.withDayOfMonth(businessDate.lengthOfMonth());
+        LocalDate today = today();
+        repository.rollupMonthlySnapshots(businessDate.withDayOfMonth(1), monthEnd.isBefore(today) ? monthEnd : today,
+                MONTHLY_SUM_KEYS, java.util.List.of(AR_COLLECTION_RATE_MTD), now);
     }
 
     /** M3:mtd 类月初天然重置会跳变,不做环比检测。 */
@@ -1025,6 +1068,7 @@ public class DashboardAggregationJob {
 
     private LocalDate today() {
         // 2d-4：经营日统一走 BusinessDayResolver（cutoff 切日），替换裸 UTC 自然日，避免跨日边界落错经营日。
-        return businessDayResolver.businessDate(businessDayResolver.soleProject(), null, Instant.now(clock));
+        // 585-R2：各综合体换日有先后，取最先换到的一天；还没换日的综合体的昨日由尾段接着重算。
+        return businessDayResolver.latestBusinessDate(Instant.now(clock));
     }
 }

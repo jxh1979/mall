@@ -1,9 +1,12 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
+import com.complex.platform.common.BusinessDayResolver;
+import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.ProjectDayWindows;
 import com.complex.platform.contract.SpaceRentalDerivationSql;
 import com.complex.platform.evidence.AuditDisplayNames;
 import java.math.BigDecimal;
@@ -21,7 +24,8 @@ import org.springframework.stereotype.Component;
 /**
  * 第十八批 DB 段 439-R2（裁决 M737-iter1「汇总按项目拆分登记给 M287，审到它时做。」；PGM:448「只逐个勾选了项目的人，只能分别查看被选中项目
  * 各自的数据。」；PGM:413「所有基础对象都要带“综合体项目归属”」）：经营指标快照项目段取数。每条与 JdbcAnalyticsRepository 对应的平台口径
- * 同谓词，只多取项目列、按项目分组；键＝真实项目编号，项目为空的行只进平台段（这里不出）。营业日窗由调用方按平台口径传入。
+ * 同谓词，只多取项目列、按项目分组；键＝真实项目编号，项目为空的行只进平台段（这里不出）。调用方传默认口径的营业日窗，
+ * 各项目按自己的窗取（第十八批 EO 段 585-R1，{@link ProjectDayWindows}）。
  * 另含出租与到期页车位出租明细（第十八批 DB 段 J438-06，与 JdbcAnalyticsRepository.occupancyAreasByProject 车位两列同谓词）。
  */
 @Component
@@ -29,10 +33,21 @@ class AnalyticsProjectSegmentQueries {
 
     private final NamedParameterJdbcTemplate jdbc;
     private final AuditDisplayNames displayNames;
+    private final BusinessDayResolver days;
 
-    AnalyticsProjectSegmentQueries(NamedParameterJdbcTemplate jdbc, AuditDisplayNames displayNames) {
+    /**
+     * 第十八批 EO 段第 589 条 589-R1（BSM:1438「月租和员工车位占用计入车位出租率」；第十二批操作员裁决补充第 5 条「已登记且在职的员工车辆数」；
+     * PGM:581「停岗、离职在人事流程批准并到生效时点后，立即撤销其员工业务权限」）：计入车位出租的员工车辆，卡片与明细共用。停岗、离职状态集同
+     * JdbcAccessRepository.isEmploymentBusinessBlocked；没有人员档案的启用账号照旧计。
+     */
+    static final String ACTIVE_STAFF_VEHICLE = """
+            v.status = 'active' AND u.status = 'active' AND NOT EXISTS (
+                SELECT 1 FROM staff_profiles p WHERE p.user_id = v.user_id AND p.employment_status IN ('suspended', 'departed'))""";
+
+    AnalyticsProjectSegmentQueries(NamedParameterJdbcTemplate jdbc, AuditDisplayNames displayNames, BusinessDayResolver days) {
         this.jdbc = jdbc;
         this.displayNames = displayNames;
+        this.days = days;
     }
 
     /** 售票收入（同 sumTicketRevenueCents），项目取订单所属项目（V463）。 */
@@ -40,9 +55,9 @@ class AnalyticsProjectSegmentQueries {
         return byProject("""
                 SELECT project_id, COALESCE(SUM(amount_cent), 0)
                   FROM ticket_orders
-                 WHERE pay_status = 'paid' AND created_at >= :start AND created_at < :end
+                 WHERE pay_status = 'paid' AND __IN_DAY__
                  GROUP BY project_id
-                """, window(start, end));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", "project_id")), window(start, end));
     }
 
     /** 售票退款（同 sumTicketRefundCents），项目取所退订单的项目。 */
@@ -51,9 +66,9 @@ class AnalyticsProjectSegmentQueries {
                 SELECT o.project_id, COALESCE(SUM(r.refund_amount_cent), 0)
                   FROM ticket_refunds r
                   JOIN ticket_orders o ON o.id = r.target_id
-                 WHERE r.status = 'success' AND r.succeeded_at >= :start AND r.succeeded_at < :end
+                 WHERE r.status = 'success' AND __IN_DAY__
                  GROUP BY o.project_id
-                """, window(start, end));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("r.succeeded_at", "o.project_id")), window(start, end));
     }
 
     /** 票务核销数、拒绝数（同 countTicketVerification…ByMerchant），项目取权益所属订单的项目。 */
@@ -63,9 +78,9 @@ class AnalyticsProjectSegmentQueries {
                   FROM ticket_verifications v
                   JOIN issued_entitlements ie ON ie.id = v.entitlement_id
                   JOIN ticket_orders o ON o.id = ie.order_id
-                 WHERE v.status = :status AND v.created_at >= :start AND v.created_at < :end
+                 WHERE v.status = :status AND __IN_DAY__
                  GROUP BY o.project_id
-                """, window(start, end).addValue("status", status));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("v.created_at", "o.project_id")), window(start, end).addValue("status", status));
     }
 
     /** 权益发放数（同 countTicketIssuedByMerchant），发放时不落商户的权益也计入。 */
@@ -74,9 +89,9 @@ class AnalyticsProjectSegmentQueries {
                 SELECT o.project_id, COUNT(*)
                   FROM issued_entitlements ie
                   JOIN ticket_orders o ON o.id = ie.order_id
-                 WHERE ie.created_at >= :start AND ie.created_at < :end
+                 WHERE __IN_DAY__
                  GROUP BY o.project_id
-                """, window(start, end));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("ie.created_at", "o.project_id")), window(start, end));
     }
 
     /** 库存余额（同 sumInventoryBalanceByMerchant；余额行的商户可为空）。 */
@@ -117,9 +132,9 @@ class AnalyticsProjectSegmentQueries {
                   FROM ar_ap_payments p
                   JOIN ar_ap_items i ON i.id = p.ar_ap_item_id
                  WHERE i.direction = 'receivable'
-                   AND p.payment_time >= :start AND p.payment_time < :end
+                   AND __IN_DAY__
                  GROUP BY i.project_id
-                """, window(start, end));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("p.payment_time", "i.project_id")), window(start, end));
     }
 
     /** 本月应收（同 arReceivableDueCentsBetween）。 */
@@ -150,17 +165,19 @@ class AnalyticsProjectSegmentQueries {
         jdbc.query("""
                 SELECT project_id,
                   percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (responded_at - created_at)) / 3600.0)
-                      FILTER (WHERE responded_at >= :start AND responded_at < :end) AS response_p50,
+                      FILTER (WHERE __RESPONDED__) AS response_p50,
                   percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (completed_at - assigned_at)) / 3600.0)
-                      FILTER (WHERE completed_at >= :start AND completed_at < :end AND assigned_at IS NOT NULL) AS handle_p50,
-                  COUNT(*) FILTER (WHERE handle_due_at >= :start AND handle_due_at < :end) AS due_count,
-                  COUNT(*) FILTER (WHERE handle_due_at >= :start AND handle_due_at < :end
+                      FILTER (WHERE __COMPLETED__ AND assigned_at IS NOT NULL) AS handle_p50,
+                  COUNT(*) FILTER (WHERE __DUE__) AS due_count,
+                  COUNT(*) FILTER (WHERE __DUE__
                       AND (completed_at > handle_due_at OR (completed_at IS NULL AND handle_due_at < :as_of))) AS overdue_count,
                   COUNT(*) FILTER (WHERE created_at <= :as_of AND completed_at IS NULL AND status <> 'closed') AS backlog
                   FROM facility_work_orders
                  WHERE project_id IS NOT NULL
                  GROUP BY project_id
-                """, window(start, end).addValue("as_of", timestampWithTimeZone(asOf)), (RowCallbackHandler) rs ->
+                """.replace("__RESPONDED__", ProjectDayWindows.within("responded_at", "project_id"))
+                .replace("__COMPLETED__", ProjectDayWindows.within("completed_at", "project_id"))
+                .replace("__DUE__", ProjectDayWindows.within("handle_due_at", "project_id")), window(start, end).addValue("as_of", timestampWithTimeZone(asOf)), (RowCallbackHandler) rs ->
                 out.put(rs.getString("project_id"), new AnalyticsRecords.WorkOrderSla(rs.getBigDecimal("response_p50"),
                         rs.getBigDecimal("handle_p50"), rs.getLong("due_count"), rs.getLong("overdue_count"), rs.getLong("backlog"))));
         return out;
@@ -173,10 +190,10 @@ class AnalyticsProjectSegmentQueries {
                 SELECT m.project_id, m.meter_type, SUM(r.effective_consumption) AS total
                   FROM energy_effective_meter_readings r
                   JOIN energy_meters m ON m.id = r.meter_id
-                 WHERE r.status = 'reviewed' AND r.read_at >= :start AND r.read_at < :end AND m.project_id IS NOT NULL
+                 WHERE r.status = 'reviewed' AND __IN_DAY__ AND m.project_id IS NOT NULL
                  GROUP BY m.project_id, m.meter_type
                  ORDER BY m.project_id, m.meter_type
-                """, window(start, end), (RowCallbackHandler) rs -> out
+                """.replace("__IN_DAY__", ProjectDayWindows.within("r.read_at", "m.project_id")), window(start, end), (RowCallbackHandler) rs -> out
                 .computeIfAbsent(rs.getString("project_id"), ignored -> new LinkedHashMap<>())
                 .put(rs.getString("meter_type"), rs.getBigDecimal("total")));
         return out;
@@ -188,9 +205,9 @@ class AnalyticsProjectSegmentQueries {
                 SELECT m.project_id, COUNT(*) FILTER (WHERE r.abnormal_reason IS NOT NULL OR r.prev_reading_value IS NULL)
                   FROM energy_meter_readings r
                   JOIN energy_meters m ON m.id = r.meter_id
-                 WHERE r.read_at >= :start AND r.read_at < :end
+                 WHERE __IN_DAY__
                  GROUP BY m.project_id
-                """, window(start, end));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("r.read_at", "m.project_id")), window(start, end));
     }
 
     /** 招商漏斗（同 leasingFunnel），按线索所属项目。 */
@@ -201,9 +218,10 @@ class AnalyticsProjectSegmentQueries {
                        COUNT(*) FILTER (WHERE status IN ('converted_to_intent', 'negotiating', 'signed')) AS intent_count,
                        COUNT(*) FILTER (WHERE status = 'signed') AS signed_count
                   FROM leasing_leads
-                 WHERE created_at >= :start AND created_at < :end AND project_id IS NOT NULL
+                 WHERE __IN_DAY__ AND project_id IS NOT NULL
                  GROUP BY project_id
-                """, window(start, end), (RowCallbackHandler) rs -> out.put(rs.getString("project_id"),
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", "project_id")),
+                        window(start, end), (RowCallbackHandler) rs -> out.put(rs.getString("project_id"),
                 new AnalyticsRecords.LeasingFunnel(rs.getLong("lead_count"), rs.getLong("intent_count"), rs.getLong("signed_count"))));
         return out;
     }
@@ -213,10 +231,59 @@ class AnalyticsProjectSegmentQueries {
         return jdbc.queryForList("SELECT id FROM projects WHERE status = 'active' ORDER BY id", new MapSqlParameterSource(), String.class);
     }
 
+    /** 第十八批 EO 段 486-R1：全部综合体，启用的在前、按名称排。 */
+    List<AnalyticsRecords.ProjectOption> projects() {
+        return jdbc.query("SELECT id, name FROM projects ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, name, id",
+                new MapSqlParameterSource(), (rs, n) -> new AnalyticsRecords.ProjectOption(rs.getString(1), rs.getString(2)));
+    }
+
+    /** 该综合体不晚于 latest 的最近一天日快照；一天都没有时就是 latest。 */
+    LocalDate latestSnapshotDate(String projectId, LocalDate latest) {
+        LocalDate found = jdbc.queryForObject("""
+                SELECT MAX(business_date) FROM analytics_business_metric_snapshots
+                 WHERE period_type = 'daily' AND segment_type = 'project' AND segment_id = :project_id AND business_date <= :latest
+                """, new MapSqlParameterSource("project_id", projectId).addValue("latest", latest), LocalDate.class);
+        return found == null ? latest : found;
+    }
+
+    /** 补录数量按状态分列（同 manualBackfillStatusCounts），只取一个综合体。 */
+    Map<String, Long> manualBackfillStatusCounts(Instant start, Instant end, String projectId) {
+        Map<String, Long> out = new LinkedHashMap<>();
+        jdbc.query("SELECT b.status, COUNT(*)\n  FROM " + JdbcAnalyticsRepository.MANUAL_BACKFILL_SOURCE
+                        + "   AND b.project_id = :project_id\n GROUP BY b.status ORDER BY b.status",
+                window(start, end).addValue("project_id", projectId), (RowCallbackHandler) rs -> out.put(rs.getString(1), rs.getLong(2)));
+        return out;
+    }
+
+    /** 票务核销成功数按所在地钟点（同 hourlyTrafficCounts 的票务部分），只取一个综合体。 */
+    Map<Integer, Long> hourlyTicketVerifications(Instant start, Instant end, String projectId) {
+        Map<Integer, Long> out = new LinkedHashMap<>();
+        jdbc.query("""
+                SELECT date_part('hour', v.created_at AT TIME ZONE :zone)::int, COUNT(*)
+                  FROM ticket_verifications v
+                  JOIN issued_entitlements ie ON ie.id = v.entitlement_id
+                  JOIN ticket_orders o ON o.id = ie.order_id
+                 WHERE v.status = 'success' AND o.project_id = :project_id AND __IN_DAY__
+                 GROUP BY 1
+                """.replace("__IN_DAY__", ProjectDayWindows.within("v.created_at", "o.project_id")),
+                window(start, end).addValue("project_id", projectId).addValue("zone", LocalZone.ID.getId()),
+                (RowCallbackHandler) rs -> out.put(rs.getInt(1), rs.getLong(2)));
+        return out;
+    }
+
     /** 项目编号→名称（全部状态）。 */
     Map<String, String> projectNames() {
+        return names("SELECT id, name FROM projects");
+    }
+
+    /** 主体编号→名称（全部状态）。 */
+    Map<String, String> businessEntityNames() {
+        return names("SELECT id, entity_name FROM business_entities");
+    }
+
+    private Map<String, String> names(String sql) {
         Map<String, String> out = new LinkedHashMap<>();
-        jdbc.query("SELECT id, name FROM projects", new MapSqlParameterSource(), (RowCallbackHandler) rs -> out.put(rs.getString(1), rs.getString(2)));
+        jdbc.query(sql, new MapSqlParameterSource(), (RowCallbackHandler) rs -> out.put(rs.getString(1), rs.getString(2)));
         return out;
     }
 
@@ -248,10 +315,10 @@ class AnalyticsProjectSegmentQueries {
                 SELECT v.id, v.plate_no, v.user_id
                   FROM parking_staff_vehicles v
                   JOIN access_users u ON u.id = v.user_id
-                 WHERE v.status = 'active' AND u.status = 'active'
+                 WHERE __ACTIVE_STAFF_VEHICLE__
                    AND (:all_projects OR v.project_id IN (:project_ids))
                  ORDER BY v.plate_no, v.id
-                """, params, (rs, n) -> new AnalyticsRecords.StaffVehicleRow(
+                """.replace("__ACTIVE_STAFF_VEHICLE__", ACTIVE_STAFF_VEHICLE), params, (rs, n) -> new AnalyticsRecords.StaffVehicleRow(
                 rs.getString("id"), rs.getString("plate_no"), rs.getString("user_id"), null));
         // 员工档案姓名经 PiiCipher 加密落库：经 AuditDisplayNames.staffNames 按账号取最新一份解密，没有档案或解出为空的留空
         Map<String, String> names = displayNames.staffNames(vehicles.stream().map(AnalyticsRecords.StaffVehicleRow::userId).distinct().toList());
@@ -269,9 +336,7 @@ class AnalyticsProjectSegmentQueries {
         return out;
     }
 
-    private static MapSqlParameterSource window(Instant start, Instant end) {
-        return new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end));
+    private MapSqlParameterSource window(Instant start, Instant end) {
+        return ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, days);
     }
 }

@@ -13,6 +13,8 @@ const RESPONSE = {
     { metricKey: "energy.total_electricity", label: "用电量", domain: "energy", unit: "kwh", aggregation: "monthly_sum", current: 1200, prevMonth: 1100, momPct: 0.09 },
     { metricKey: "occupancy.rate", label: "出租率", domain: "leasing", unit: "rate", aggregation: "period_end", current: 0.82, prevMonth: 0.8, momPct: 0.02 },
     { metricKey: "occupancy.parking_rate", label: "车位出租率", domain: "leasing", unit: "rate", aggregation: "period_end", current: 0.65, prevMonth: 0.6, momPct: 0.05 },
+    { metricKey: "occupancy.signed_pending_area", label: "已签待交面积", domain: "leasing", unit: "sqm", aggregation: "period_end", current: 300 },
+    { metricKey: "parking.revenue", label: "停车收入", domain: "leasing", unit: "cent", aggregation: "monthly_sum", current: 100 },
   ],
 };
 
@@ -45,6 +47,7 @@ describe("MonthlyComparisonPage 指标按业务域跳源页", () => {
     ["monthly-comparison-metric-revenue.ticket", "ADM-TKT-003"],
     ["monthly-comparison-metric-energy.total_electricity", "ADM-ENE-001"],
     ["monthly-comparison-metric-occupancy.rate", "ADM-LEASE-002"],
+    ["monthly-comparison-metric-occupancy.signed_pending_area", "ADM-LEASE-002"],
   ])("点 %s → navigateTo(%s)", async (testid, target) => {
     const nav = renderPage();
     await waitFor(() => expect(screen.getByTestId(testid)).toBeTruthy());
@@ -60,6 +63,16 @@ describe("MonthlyComparisonPage 车位出租率跳车位出租明细", () => {
     await waitFor(() => expect(screen.getByTestId("monthly-comparison-metric-occupancy.parking_rate")).toBeTruthy());
     fireEvent.click(screen.getByTestId("monthly-comparison-metric-occupancy.parking_rate"));
     expect(nav).toHaveBeenCalledWith("ADM-ANA-005", "parking");
+  });
+});
+
+// 第十八批 EO 段 584-R2（BSM:1840）：「停车收入」一行跳停车收入明细，区间是所看月份的整月；铺位看板里没有停车明细。
+describe("MonthlyComparisonPage 停车收入跳停车收入明细", () => {
+  it("点停车收入 → navigateTo(ADM-ANA-012, 当月起止)", async () => {
+    const nav = renderPage();
+    await waitFor(() => expect(screen.queryByTestId("monthly-comparison-metric-parking.revenue")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("monthly-comparison-metric-parking.revenue"));
+    expect(nav).toHaveBeenCalledWith("ADM-ANA-012", "parking.revenue|2026-07-01|2026-07-31");
   });
 });
 

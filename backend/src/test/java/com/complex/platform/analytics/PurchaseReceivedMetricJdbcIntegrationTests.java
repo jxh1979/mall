@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -93,7 +93,7 @@ class PurchaseReceivedMetricJdbcIntegrationTests {
                 .containsEntry("arrivedQuantity", 5L).containsEntry("rejectedQuantity", 0L).containsEntry("receiptCount", 1L);
 
         // 明细到每一次到货；项目级只见本项目；分组与明细同谓词，合计不出标量。
-        AnalyticsRecords.MetricDetailResponse detail = service.metricDetail("supply.received", null, D, D, 1, 20, Set.of(projectA));
+        AnalyticsRecords.MetricDetailResponse detail = service.metricDetail("supply.received", null, D, D, 1, 20, Set.of(projectA), null);
         assertThat(detail.totalRows()).isEqualTo(2);
         assertThat(detail.rows()).extracting(row -> row.get("projectId")).containsOnly(projectA);
         assertThat(detail.summaryValue()).isNull();

@@ -1,25 +1,27 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { DashboardProjectSelect, withProject } from "../components/DashboardProjectSelect";
 import { usePagedRows, TablePager } from "../components/TablePager";
 import { loadSecondary, useAdminResource } from "../hooks/useAdminResource";
 import { TraceLink } from "../components/TraceLink";
+import { METRIC_DETAIL_PAGE_ID, MetricDetailLink, metricDetailFocus, useMetricKpiValue } from "../components/MetricDetailEntry";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
-import type { AdminPageProps } from "../types";
+import type { AdminPageProps, DashboardScope } from "../types";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 
 type MetricValue = { value?: number | string | null; unit?: string | null; note?: string | null };
-type LeasingDashboard = { businessDate?: string; metrics?: Record<string, MetricValue> };
+type LeasingDashboard = DashboardScope & { businessDate?: string; metrics?: Record<string, MetricValue> };
 type VacantRow = { spaceId: string; spaceName?: string; spaceType?: string; floorNo?: string; areaSqm?: number | string; rentalStatus?: string };
 type ExpiringRow = { contractId: string; merchantId?: string; merchantName?: string; expiryDate?: string; daysLeft?: number; boundArea?: number | string };
 // 第十八批 DB 段 J438-06：车位出租明细（contractId＝算已租时所绑合同，空置为空）与在职员工登记车辆。
 type ParkingSpaceRow = { spaceId: string; spaceName?: string; floorNo?: string; contractId?: string | null };
 type StaffVehicleRow = { vehicleId: string; plateNo?: string; userId: string; staffName?: string | null };
 type ParkingRental = { spaces?: ParkingSpaceRow[]; staffVehicles?: StaffVehicleRow[] };
-// 18F 第 80 条：店级、业态级按项目分行，projectId 为该行项目（平台行为空）。
-type RentToSalesRow = { key: string; label: string; rentCent?: number; salesCent?: number; ratioBps?: number | null; note?: string | null; projectId?: string | null };
+// 18F 第 80 条：店级、业态级按项目分行，projectId 为该行项目（平台行为空）；projectName 为其名称，取不到写编号（EO 段 593-R1）。
+type RentToSalesRow = { key: string; label: string; rentCent?: number; salesCent?: number; ratioBps?: number | null; note?: string | null; projectId?: string | null; projectName?: string | null };
 type RentToSales = { period?: string; byMerchant?: RentToSalesRow[]; byMerchantType?: RentToSalesRow[]; platform?: RentToSalesRow | null; unattributedSalesCent?: number; note?: string | null };
 
 const TEXT = {
@@ -68,6 +70,28 @@ function readKpiFocusFromUrl(): KpiTable | null {
   return table === "vacant" || table === "expiring" || table === "parking" ? table : null;
 }
 
+// 第十八批 EO 段 584-R2（BSM:1840「总控上每一张汇总卡片都能点开看明细」；PGM:276）：停车五张卡点开是该指标同一营业日、同一综合体的明细，
+// 数字也取自那份明细，取不到时退回看板快照值。
+const PARKING_CARDS: Array<{ id: string; metric: string; label: string; hint: string; format: (value: number | null) => string }> = [
+  { id: "utilization", metric: "parking.utilization_rate", label: "车位使用率", hint: "停车系统回传在场车辆÷车位", format: pct },
+  { id: "turnover", metric: "parking.daily_turnover", label: "日周转次数", hint: "当日入场车次÷车位", format: (value) => (value === null ? "—" : `${value.toFixed(2)} 次`) },
+  { id: "revenue", metric: "parking.revenue", label: "停车收入", hint: "临停停车费实收＋当期车位月租账单", format: money },
+  { id: "credit-share", metric: "parking.credit_share", label: "抵免占比", hint: "用了消费抵免的临停离场车次÷临停离场车次", format: pct },
+  { id: "avg-stay", metric: "parking.avg_stay_minutes", label: "平均停留时长", hint: "当日离场车辆", format: (value) => (value === null ? "—" : `${value.toFixed(1)} 分钟`) },
+];
+
+function ParkingCard({ api, navigateTo, card, snapshot, day, projectId }: Pick<AdminPageProps, "api" | "navigateTo"> & {
+  card: (typeof PARKING_CARDS)[number];
+  snapshot: number | null;
+  day?: string;
+  projectId?: string | null;
+}) {
+  const kpi = useMetricKpiValue(api, card.metric, { from: day, to: day, projectId, enabled: !!day });
+  return (
+    <div className="admin-kpi-card admin-kpi-card--clickable"><span>{card.label}</span><button type="button" className="admin-kpi-value" data-testid={`occupancy-parking-${card.id}`} onClick={() => navigateTo?.(METRIC_DETAIL_PAGE_ID, metricDetailFocus(card.metric, day, day, projectId))}>{card.format(kpi.status === "ready" && kpi.value !== null ? kpi.value : snapshot)}</button><small>{card.hint}{kpi.status === "ready" ? <> · <MetricDetailLink navigateTo={navigateTo} metric={card.metric} from={day} to={day} projectId={projectId} testid={`occupancy-metric-detail-${card.id}`} /></> : null}</small></div>
+  );
+}
+
 export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: AdminPageProps) {
   const [dashboard, setDashboard] = React.useState<LeasingDashboard | null>(null);
   const [vacant, setVacant] = React.useState<VacantRow[]>([]);
@@ -107,16 +131,20 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
     (document.querySelector(".admin-content") ?? window).scrollTo({ top: 0 });
   }
 
+  // 第十八批 EO 段 486-R3：页面上选的综合体，空＝没选；实际看的是哪一个以看板响应的 projectId 为准，同页明细与卡片取数都跟它。
+  const project = React.useRef("");
+
   const { loading, error, reload } = useAdminResource(
     async () => {
       // 副资源容错（外包页范式）：空置铺位/到期预警两张下钻表可能因权限/500 单独失败——
       // 各自降级为区块提示，不拖垮出租率等仪表盘 KPI 主内容。
-      const [dash, vacantRows, expiringRows, r2sRes, parkingRes] = await Promise.all([
-        api.get<LeasingDashboard>("/api/v1/analytics/dashboards/leasing"),
-        loadSecondary(() => api.get<VacantRow[]>("/api/v1/analytics/occupancy/vacant-spaces?limit=200"), [] as VacantRow[]),
-        loadSecondary(() => api.get<ExpiringRow[]>("/api/v1/analytics/occupancy/expiring-contracts?window_days=90&limit=200"), [] as ExpiringRow[]),
-        loadSecondary<RentToSales | null>(() => api.get<RentToSales>("/api/v1/analytics/rent-to-sales"), null),
-        loadSecondary<ParkingRental>(() => api.get<ParkingRental>("/api/v1/analytics/occupancy/parking-rental"), { spaces: [], staffVehicles: [] }),
+      const dash = await api.get<LeasingDashboard>(withProject("/api/v1/analytics/dashboards/leasing", project.current));
+      const scoped = (url: string) => withProject(url, dash?.projectId);
+      const [vacantRows, expiringRows, r2sRes, parkingRes] = await Promise.all([
+        loadSecondary(() => api.get<VacantRow[]>(scoped("/api/v1/analytics/occupancy/vacant-spaces?limit=200")), [] as VacantRow[]),
+        loadSecondary(() => api.get<ExpiringRow[]>(scoped("/api/v1/analytics/occupancy/expiring-contracts?window_days=90&limit=200")), [] as ExpiringRow[]),
+        loadSecondary<RentToSales | null>(() => api.get<RentToSales>(scoped("/api/v1/analytics/rent-to-sales")), null),
+        loadSecondary<ParkingRental>(() => api.get<ParkingRental>(scoped("/api/v1/analytics/occupancy/parking-rental")), { spaces: [], staffVehicles: [] }),
       ]);
       setDashboard(dash);
       setVacant(vacantRows.data);
@@ -138,11 +166,6 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
   const leased = num(metrics["occupancy.leased_area"]);
   const signedPending = num(metrics["occupancy.signed_pending_area"]);
   const parkingRate = num(metrics["occupancy.parking_rate"]);
-  const parkingUtilization = num(metrics["parking.utilization_rate"]);
-  const parkingTurnover = num(metrics["parking.daily_turnover"]);
-  const parkingRevenue = num(metrics["parking.revenue"]);
-  const parkingCreditShare = num(metrics["parking.credit_share"]);
-  const parkingAvgStay = num(metrics["parking.avg_stay_minutes"]);
   const expiring90 = num(metrics["contract.expiring_90d"]);
   // 第十八批 DB 段 437-R2（ENUM:259「不混作空置或已交付」）：读后端单列的空置面积（不含已签待交），不在前端用可租减已租。
   const vacantArea = num(metrics["occupancy.vacant_area"]);
@@ -311,7 +334,7 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
                 {(rentToSales.byMerchantType ?? []).map((row) => (
                   <tr key={`${row.key}|${row.projectId ?? ""}`} data-testid={`occupancy-r2s-type-${row.key || "unknown"}${row.projectId ? `-${row.projectId}` : ""}`}>
                     <td>{formatBusinessStatus(row.key)}</td>
-                    <td>{row.projectId ?? "—"}</td>
+                    <td>{row.projectName ?? row.projectId ?? "—"}</td>
                     <td>{money(row.rentCent)}</td>
                     <td>{money(row.salesCent)}</td>
                     <td>{ratioLabel(row.ratioBps)}</td>
@@ -328,7 +351,7 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
                 {(rentToSales.byMerchant ?? []).map((row) => (
                   <tr key={`${row.key}|${row.projectId ?? ""}`} data-testid={`occupancy-r2s-merchant-${row.key}${row.projectId ? `-${row.projectId}` : ""}`}>
                     <td>{row.label}</td>
-                    <td>{row.projectId ?? "—"}</td>
+                    <td>{row.projectName ?? row.projectId ?? "—"}</td>
                     <td>{money(row.rentCent)}</td>
                     <td>{money(row.salesCent)}</td>
                     <td>{ratioLabel(row.ratioBps)}</td>
@@ -345,6 +368,7 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
   return (
     <section data-testid="occupancy-analytics-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
+      <DashboardProjectSelect scope={dashboard} disabled={loading} onSelect={(id) => { project.current = id; void reload(); }} />
       <AdminDataState loading={loading} error={error} empty={false} onRetry={reload}>
         {kpiFocus ? (
           <>
@@ -365,11 +389,7 @@ export function OccupancyAnalyticsPage({ api, setGlobalError, navigateTo }: Admi
               {/* 第十八批 DB 段 J438-05、J438-06（BSM:1839、PGM:272）：车位出租率点开在本页展开车位出租明细。 */}
               <div className="admin-kpi-card admin-kpi-card--clickable"><span>车位出租率</span><button type="button" className="admin-kpi-value" data-testid="occupancy-parking-rate" onClick={() => enterKpiFocus("parking")}>{pct(parkingRate)}</button><small>单列口径,不与铺位混算（月租车位与在职员工登记车辆计入），查看车位出租明细</small></div>
               {/* HP-P01（BSM「停车场」章「连接经营看板」）：停车场五项与车位出租率并列。 */}
-              <div className="admin-kpi-card"><span>车位使用率</span><strong className="admin-kpi-value" data-testid="occupancy-parking-utilization">{pct(parkingUtilization)}</strong><small>停车系统回传在场车辆÷车位</small></div>
-              <div className="admin-kpi-card"><span>日周转次数</span><strong className="admin-kpi-value" data-testid="occupancy-parking-turnover">{parkingTurnover === null ? "—" : `${parkingTurnover.toFixed(2)} 次`}</strong><small>当日入场车次÷车位</small></div>
-              <div className="admin-kpi-card"><span>停车收入</span><strong className="admin-kpi-value" data-testid="occupancy-parking-revenue">{money(parkingRevenue)}</strong><small>临停停车费实收＋当期车位月租账单</small></div>
-              <div className="admin-kpi-card"><span>抵免占比</span><strong className="admin-kpi-value" data-testid="occupancy-parking-credit-share">{pct(parkingCreditShare)}</strong><small>用了消费抵免的临停离场车次÷临停离场车次</small></div>
-              <div className="admin-kpi-card"><span>平均停留时长</span><strong className="admin-kpi-value" data-testid="occupancy-parking-avg-stay">{parkingAvgStay === null ? "—" : `${parkingAvgStay.toFixed(1)} 分钟`}</strong><small>当日离场车辆</small></div>
+              {PARKING_CARDS.map((card) => <ParkingCard key={card.id} api={api} navigateTo={navigateTo} card={card} snapshot={num(metrics[card.metric])} day={dashboard?.businessDate} projectId={dashboard?.projectId} />)}
             </div>
             {vacantSection}
             {expiringSection}

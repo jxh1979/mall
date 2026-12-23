@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -129,8 +129,18 @@ public final class AnalyticsRecords {
             Instant asOf,
             String scope,
             LocalDate businessDate,
-            Map<String, MetricValue> metrics
+            Map<String, MetricValue> metrics,
+            String projectId,
+            String projectName,
+            List<ProjectOption> projects
     ) {
+        public OverviewResponse(Instant asOf, String scope, LocalDate businessDate, Map<String, MetricValue> metrics) {
+            this(asOf, scope, businessDate, metrics, null, null, null);
+        }
+    }
+
+    /** 第十八批 EO 段 486-R1（PGM:448）：看板上可换着看的综合体。看板当前所看的在 projectId、projectName，两者为空＝全平台合计或商户口径。 */
+    public record ProjectOption(String id, String name) {
     }
 
     /** 单个指标值：value 可空（数据未就绪）；note 携带口径/未就绪说明；dimension 可承载下钻明细。 */
@@ -186,8 +196,14 @@ public final class AnalyticsRecords {
      */
     public record HourlyTrafficResponse(
             LocalDate businessDate,
-            List<HourlyTrafficBucket> buckets
+            List<HourlyTrafficBucket> buckets,
+            String projectId,
+            String projectName,
+            List<ProjectOption> projects
     ) {
+        public HourlyTrafficResponse(LocalDate businessDate, List<HourlyTrafficBucket> buckets) {
+            this(businessDate, buckets, null, null, null);
+        }
     }
 
     /** 单个小时桶：hour 为 0~23，count 为该小时成功核销数。 */
@@ -223,7 +239,8 @@ public final class AnalyticsRecords {
             BigDecimal confidenceScore,
             Map<String, Object> payload,
             Instant createdAt,
-            // 第十八批 DB 段 J439-21（已-15、规矩 40）：项目段为项目名称，其余段为空。
+            // 第十八批 DB 段 J439-21、EO 段 588-R1（已-15、规矩 40）：项目段为项目名称，商户段为店名，
+            // 商户分项目段为「店名｜综合体名」；平台段与取不到的为空。
             String segmentName
     ) {
     }
@@ -489,6 +506,7 @@ public final class AnalyticsRecords {
     /**
      * P1c 租售比一档一行（店级/业态级/平台级通用）：ratioBps=租金*10000/营业额；营业额<=0→null（诚实标注 note）。
      * 18F 第 80 条：店级、业态级按项目分行，projectId 为该行项目；平台行为 null。
+     * 第十八批 EO 段 593-R1（已-15、规矩 40）：projectName 为该行项目的名称，取不到为 null。
      */
     public record RentToSalesRow(
             String key,
@@ -497,7 +515,8 @@ public final class AnalyticsRecords {
             long salesCent,
             Long ratioBps,
             String note,
-            String projectId
+            String projectId,
+            String projectName
     ) {
     }
 

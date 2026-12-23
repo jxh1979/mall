@@ -1,7 +1,8 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.20
+// 文件版本：V0.21
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
+import com.complex.platform.common.ProjectDayWindows;
 import com.complex.platform.contract.SpaceRentalDerivationSql;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityResultRecord;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityTaskRecord;
@@ -74,6 +75,15 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final com.complex.platform.common.BusinessDayResolver businessDayResolver;
+
+    // 585-R1：自己没有综合体列的来源，按所属订单或商户取综合体；取不到的（接不上订单、没有归属）按默认窗，照旧计入。
+    private static final String REFUND_PROJECT = "(SELECT o.project_id FROM ticket_orders o WHERE o.id = ticket_refunds.target_id)";
+    private static final String ISSUED_PROJECT = "(SELECT o.project_id FROM ticket_orders o WHERE o.id = issued_entitlements.order_id)";
+    private static final String VERIFICATION_PROJECT = "(SELECT o.project_id FROM issued_entitlements e JOIN ticket_orders o ON o.id = e.order_id"
+            + " WHERE e.id = ticket_verifications.entitlement_id)";
+    private static final String REFLOW_PROJECT = "(SELECT m.project_id FROM merchants m WHERE m.id = integration_order_syncs.merchant_id)";
+    private static final String SERVICE_ORDER_PROJECT =
+            "(SELECT m.project_id FROM merchants m WHERE m.id = merchant_service_work_orders.merchant_id)";
 
     JdbcAnalyticsRepository(
             NamedParameterJdbcTemplate jdbcTemplate,
@@ -197,7 +207,12 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT snapshot_id, metric_key, domain, period_type, business_date, segment_type,
                        segment_id, actual_value, baseline_value, variance_rate, trend_direction,
                        projection_method, projected_value, confidence_score, payload_json, created_at,
-                       (SELECT p.name FROM projects p WHERE s.segment_type = 'project' AND p.id = s.segment_id) AS segment_name
+                       CASE s.segment_type
+                         WHEN 'project' THEN (SELECT p.name FROM projects p WHERE p.id = s.segment_id)
+                         WHEN 'merchant' THEN (SELECT m.merchant_name FROM merchants m WHERE m.id = s.segment_id)
+                         WHEN 'merchant_project' THEN (SELECT m.merchant_name || '｜' || p.name FROM merchants m, projects p
+                              WHERE m.id = split_part(s.segment_id, '|', 1) AND p.id = split_part(s.segment_id, '|', 2))
+                       END AS segment_name
                   FROM analytics_business_metric_snapshots s
                  ORDER BY business_date DESC, domain, metric_key, segment_type, segment_id NULLS FIRST
                 """, this::mapBusinessMetricSnapshot);
@@ -551,9 +566,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT COALESCE(SUM(amount_cent), 0)
                   FROM ticket_orders
                  WHERE pay_status = 'paid'
-                   AND created_at >= :start
-                   AND created_at < :end
-                """, dayRange(windowDomain, businessDate), BigDecimal.class);
+                   AND __IN_DAY__
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", "project_id")), dayRange(windowDomain, businessDate), BigDecimal.class);
         return value == null ? BigDecimal.ZERO : value;
     }
 
@@ -564,9 +578,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT COALESCE(SUM(refund_amount_cent), 0)
                   FROM ticket_refunds
                  WHERE status = 'success'
-                   AND succeeded_at >= :start
-                   AND succeeded_at < :end
-                """, dayRange(windowDomain, businessDate), BigDecimal.class);
+                   AND __IN_DAY__
+                """.replace("__IN_DAY__", ProjectDayWindows.within("succeeded_at", REFUND_PROJECT)), dayRange(windowDomain, businessDate), BigDecimal.class);
         return value == null ? BigDecimal.ZERO : value;
     }
 
@@ -579,8 +592,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     }
 
     /**
-     * 第十八批第 1 条（ENUM:187「按每个项目、每家酒吧可配」）：看板 ETL 是单综合体口径，非酒吧来源用唯一启用综合体
-     * （{@link com.complex.platform.common.BusinessDayResolver#soleProject()}）的营业日窗；酒吧来源逐商户用其酒吧的营业日窗（不是酒吧用综合体窗）。
+     * 第十八批第 1 条（ENUM:187「按每个项目、每家酒吧可配」）：非酒吧来源的默认窗取唯一启用综合体
+     * （{@link com.complex.platform.common.BusinessDayResolver#soleProject()}）的营业日窗，两个以上启用综合体时为出厂窗，各查询再按每行自己的综合体
+     * 展开（585-R1，{@link ProjectDayWindows}）；酒吧来源逐商户用其酒吧的营业日窗，不是酒吧的用其所属综合体的窗。
      */
     private Instant dayStart(LocalDate businessDate) {
         return businessDayResolver.start(businessDayResolver.soleProject(), null, businessDate);
@@ -592,7 +606,10 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
 
     private Instant[] merchantBarWindow(String merchantId, LocalDate from, LocalDate to) {
         String bar = businessDayResolver.barOfMerchant(merchantId);
-        String project = bar == null ? businessDayResolver.soleProject() : null;
+        String project = bar == null ? businessDayResolver.projectOfMerchant(merchantId) : null;
+        if (bar == null && project == null) {
+            project = businessDayResolver.soleProject();
+        }
         return new Instant[] {businessDayResolver.start(project, bar, from), businessDayResolver.end(project, bar, to)};
     }
 
@@ -657,9 +674,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT merchant_id, COALESCE(SUM(allocated_revenue_cent), 0) AS total
                   FROM issued_entitlements
                  WHERE allocated_revenue_cent IS NOT NULL
-                   AND created_at >= :start
-                   AND created_at < :end
-                """ + entitlementTypeFilter + """
+                   AND __IN_DAY__
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", ISSUED_PROJECT)) + entitlementTypeFilter + """
                  GROUP BY merchant_id
                 """, dayRange(windowDomain, businessDate));
     }
@@ -680,10 +696,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT merchant_id, COALESCE(SUM(allocated_revenue_cent), 0) AS total
                   FROM issued_entitlements
                  WHERE allocated_revenue_cent IS NOT NULL
-                   AND created_at >= :start
-                   AND created_at < :end
+                   AND __IN_DAY__
                  GROUP BY merchant_id
-                """, dayRange(windowDomain, businessDate));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", ISSUED_PROJECT)), dayRange(windowDomain, businessDate));
     }
 
     @Override
@@ -695,10 +710,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   FROM ticket_refunds
                  WHERE merchant_id IS NOT NULL
                    AND status = 'success'
-                   AND succeeded_at >= :start
-                   AND succeeded_at < :end
+                   AND __IN_DAY__
                  GROUP BY merchant_id
-                """, dayRange(windowDomain, businessDate));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("succeeded_at", REFUND_PROJECT)), dayRange(windowDomain, businessDate));
     }
 
     /**
@@ -747,10 +761,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT merchant_id, COUNT(*) AS total
                   FROM ticket_verifications
                  WHERE status = 'success'
-                   AND created_at >= :start
-                   AND created_at < :end
+                   AND __IN_DAY__
                  GROUP BY merchant_id
-                """, dayRange("ticketing", businessDate));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", VERIFICATION_PROJECT)), dayRange("ticketing", businessDate));
     }
 
     @Override
@@ -760,10 +773,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT merchant_id, COUNT(*) AS total
                   FROM ticket_verifications
                  WHERE status = 'rejected'
-                   AND created_at >= :start
-                   AND created_at < :end
+                   AND __IN_DAY__
                  GROUP BY merchant_id
-                """, dayRange("ticketing", businessDate));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", VERIFICATION_PROJECT)), dayRange("ticketing", businessDate));
     }
 
     @Override
@@ -779,22 +791,22 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                     SELECT h, COUNT(*) AS total FROM (
                         SELECT date_part('hour', created_at AT TIME ZONE :zone)::int AS h
                           FROM ticket_verifications
-                         WHERE status = 'success' AND created_at >= :start AND created_at < :end
+                         WHERE status = 'success' AND __IN_DAY__
                     ) t GROUP BY h
-                    """;
+                    """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", VERIFICATION_PROJECT));
         } else {
             params.addValue("merchant_id", merchantScope.get());
             sql = """
                     SELECT date_part('hour', created_at AT TIME ZONE :zone)::int AS h, COUNT(*) AS total
                       FROM ticket_verifications
                      WHERE status = 'success' AND merchant_id = :merchant_id
-                       AND created_at >= :start AND created_at < :end
+                       AND __IN_DAY__
                      GROUP BY h
-                    """;
+                    """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", VERIFICATION_PROJECT));
         }
         jdbcTemplate.query(sql, params, (org.springframework.jdbc.core.RowCallbackHandler) rs ->
                 result.put(rs.getInt("h"), rs.getLong("total")));
-        if(merchantScope.isEmpty())amusementDays.hourly(businessDate).forEach((hour,count)->result.merge(hour,count,Long::sum));
+        if(merchantScope.isEmpty())amusementDays.hourly(businessDate, null).forEach((hour,count)->result.merge(hour,count,Long::sum));
         return result;
     }
 
@@ -805,10 +817,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         return keyTotals("""
                 SELECT merchant_id, COUNT(*) AS total
                   FROM issued_entitlements
-                 WHERE created_at >= :start
-                   AND created_at < :end
+                 WHERE __IN_DAY__
                  GROUP BY merchant_id
-                """, dayRange("ticketing", businessDate));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", ISSUED_PROJECT)), dayRange("ticketing", businessDate));
     }
 
     @Override
@@ -903,9 +914,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   FROM issued_entitlements ie
                   JOIN ticket_orders o ON o.id = ie.order_id
                  WHERE ie.allocated_revenue_cent IS NOT NULL
-                   AND ie.created_at >= :start
-                   AND ie.created_at < :end
-                """ + entitlementTypeFilter + """
+                   AND __IN_DAY__
+                """.replace("__IN_DAY__", ProjectDayWindows.within("ie.created_at", "o.project_id")) + entitlementTypeFilter + """
                  GROUP BY 1
                 """, dayRange(windowDomain, businessDate));
     }
@@ -918,10 +928,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   JOIN ticket_orders o ON o.id = r.target_id
                  WHERE r.merchant_id IS NOT NULL
                    AND r.status = 'success'
-                   AND r.succeeded_at >= :start
-                   AND r.succeeded_at < :end
+                   AND __IN_DAY__
                  GROUP BY 1
-                """, dayRange(windowDomain, businessDate));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("r.succeeded_at", "o.project_id")), dayRange(windowDomain, businessDate));
     }
 
     @Override
@@ -938,10 +947,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   JOIN issued_entitlements ie ON ie.id = v.entitlement_id
                   JOIN ticket_orders o ON o.id = ie.order_id
                  WHERE v.status = 'success'
-                   AND v.created_at >= :start
-                   AND v.created_at < :end
+                   AND __IN_DAY__
                  GROUP BY 1
-                """, dayRange("ticketing", businessDate));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("v.created_at", "o.project_id")), dayRange("ticketing", businessDate));
     }
 
     @Override
@@ -952,10 +960,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   JOIN issued_entitlements ie ON ie.id = v.entitlement_id
                   JOIN ticket_orders o ON o.id = ie.order_id
                  WHERE v.status = 'rejected'
-                   AND v.created_at >= :start
-                   AND v.created_at < :end
+                   AND __IN_DAY__
                  GROUP BY 1
-                """, dayRange("ticketing", businessDate));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("v.created_at", "o.project_id")), dayRange("ticketing", businessDate));
     }
 
     @Override
@@ -964,10 +971,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT ie.merchant_id || '|' || o.project_id, COUNT(*) AS total
                   FROM issued_entitlements ie
                   JOIN ticket_orders o ON o.id = ie.order_id
-                 WHERE ie.created_at >= :start
-                   AND ie.created_at < :end
+                 WHERE __IN_DAY__
                  GROUP BY 1
-                """, dayRange("ticketing", businessDate));
+                """.replace("__IN_DAY__", ProjectDayWindows.within("ie.created_at", "o.project_id")), dayRange("ticketing", businessDate));
     }
 
     @Override
@@ -1098,6 +1104,11 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     }
 
     @Override
+    public Map<String, String> businessEntityNames() {
+        return projectSegments.businessEntityNames();
+    }
+
+    @Override
     public AnalyticsRecords.ParkingRentalDetail parkingRentalDetail(LocalDate asOf, java.util.Collection<String> projectIds) {
         return projectSegments.parkingRental(asOf, projectIds);
     }
@@ -1208,13 +1219,14 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   COUNT(*) FILTER (WHERE s.space_type = 'parking' AND s.status <> 'unavailable' AND __IS_LET__)
                       -- HP-P01（第十二批操作员裁决补充第 5 条）：员工按已登记且在职的员工车辆数计入，一辆算一个车位。
                       + (SELECT COUNT(*) FROM parking_staff_vehicles v JOIN access_users u ON u.id = v.user_id
-                          WHERE v.status = 'active' AND u.status = 'active' AND v.project_id = s.project_id) AS parking_leased
+                          WHERE __ACTIVE_STAFF_VEHICLE__ AND v.project_id = s.project_id) AS parking_leased
                   FROM spaces s
                   LEFT JOIN LATERAL (__LATEST__) l ON true
                  GROUP BY s.project_id
                 """.replace("__LATEST__", SpaceRentalDerivationSql.LATEST_CONTRACT_LATERAL)
                 .replace("__IS_LET__", SpaceRentalDerivationSql.IS_LET)
-                .replace("__SIGNED_PENDING__", SpaceRentalDerivationSql.SIGNED_PENDING_LATERAL);
+                .replace("__SIGNED_PENDING__", SpaceRentalDerivationSql.SIGNED_PENDING_LATERAL)
+                .replace("__ACTIVE_STAFF_VEHICLE__", AnalyticsProjectSegmentQueries.ACTIVE_STAFF_VEHICLE);
         Map<String, AnalyticsRecords.OccupancyAreas> out = new LinkedHashMap<>();
         jdbcTemplate.query(sql, params, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
             String projectId = rs.getString("project_id");
@@ -1230,47 +1242,35 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
      * HP-P01 停车看板事实（BSM「停车场」章「连接经营看板」）：车位占用取停车系统当日回传；入场、离场按营业日窗口；
      * 临停用了消费抵免＝离场的临停车次在该次停车上用掉了抵免（第十二批操作员裁决补充第 6 条）；停车收入＝临停停车费实收（平台收的停车费＋停车系统自收，
      * 回报里平台已收的不重复计；只计停车记录车辆类型为临停的，员工车辆折扣缴费不计入；停车系统自收而回报没带停车记录号的按临停计）＋账期首日为当日的车位月租（第 7 条「当期车位月租账单金额」，第 817 条读计划；只是看板口径，合同收入归集不变）。
+     * 第十八批 EO 段 584-R1（BSM:1840「卡片上的数字就是它下面明细的合计」）：取数条件与点开的明细同用 {@link ParkingMetricDetails} 的常量。
      */
     @Override
     public Map<String, AnalyticsRecords.ParkingDayFacts> parkingDayFacts(LocalDate businessDate) {
-        MapSqlParameterSource params = dayRange(businessDate).addValue("day_text", businessDate.toString());
+        MapSqlParameterSource params = dayRange(businessDate).addValue("from_day", businessDate).addValue("to_day", businessDate);
         Map<String, AnalyticsRecords.ParkingDayFacts> out = new java.util.LinkedHashMap<>();
         jdbcTemplate.query("""
                 WITH snap AS (
-                    SELECT project_id, SUM(occupied_total) AS occupied, SUM(total_spaces) AS spaces FROM parking_occupancy_snapshots
-                     WHERE reported_at >= :start AND reported_at < :end GROUP BY project_id),
-                latest AS (
-                    SELECT DISTINCT ON (project_id) project_id, total_spaces FROM parking_occupancy_snapshots
-                     WHERE reported_at < :end ORDER BY project_id, reported_at DESC),
+                    SELECT o.project_id, SUM(o.occupied_total) AS occupied, SUM(o.total_spaces) AS spaces FROM parking_occupancy_snapshots o
+                     WHERE __REPORTED__ GROUP BY o.project_id),
                 entered AS (
-                    SELECT project_id, COUNT(*) AS n FROM parking_sessions WHERE entered_at >= :start AND entered_at < :end GROUP BY project_id),
+                    SELECT s.project_id, COUNT(*) AS n FROM parking_sessions s WHERE __ENTERED__ GROUP BY s.project_id),
                 exited AS (
-                    SELECT s.project_id, COUNT(*) AS n, COUNT(*) FILTER (WHERE s.vehicle_kind = 'temporary') AS temporary_n,
-                           COUNT(*) FILTER (WHERE s.vehicle_kind = 'temporary' AND EXISTS (
-                               SELECT 1 FROM parking_credits c WHERE c.session_id = s.id AND c.status = 'used')) AS credit_n,
-                           COALESCE(ROUND(SUM(EXTRACT(EPOCH FROM (s.exited_at - s.entered_at)) / 60)), 0) AS stay
-                      FROM parking_sessions s WHERE s.exited_at >= :start AND s.exited_at < :end GROUP BY s.project_id),
-                revenue AS (
-                    SELECT project_id, SUM(amount_cent) AS cent FROM (
-                        SELECT p.project_id, p.amount_cent FROM parking_payments p JOIN parking_sessions s ON s.id = p.session_id
-                         WHERE p.status = 'paid' AND p.paid_at >= :start AND p.paid_at < :end AND s.vehicle_kind = 'temporary'
-                        UNION ALL
-                        SELECT v.project_id, v.amount_cent FROM parking_vendor_payments v LEFT JOIN parking_sessions s ON s.id = v.session_id
-                         WHERE v.platform_payment_id IS NULL AND v.paid_at >= :start AND v.paid_at < :end
-                           AND COALESCE(s.vehicle_kind, 'temporary') = 'temporary'
-                        UNION ALL
-                        SELECT project_id, CASE WHEN voided_at IS NULL THEN amount_cent ELSE 0 END FROM contract_fee_plans
-                         WHERE fee_type = 'parking_monthly' AND period || '-01' = :day_text) r
-                     WHERE project_id IS NOT NULL GROUP BY project_id),
-                p AS (SELECT project_id FROM snap UNION SELECT project_id FROM entered UNION SELECT project_id FROM exited
-                      UNION SELECT project_id FROM revenue)
+                    SELECT s.project_id, COUNT(*) AS n, COUNT(*) FILTER (WHERE __TEMPORARY__) AS temporary_n,
+                           COUNT(*) FILTER (WHERE __CREDITED__) AS credit_n, COALESCE(SUM(__STAY_MINUTES__), 0) AS stay
+                      FROM parking_sessions s WHERE __EXITED__ GROUP BY s.project_id),
+                revenue AS (SELECT r.project_id, SUM(r.amount_cent) AS cent FROM (__REVENUE__) r GROUP BY r.project_id),
+                p AS (__PARTICIPATING__)
                 SELECT p.project_id, COALESCE(snap.occupied, 0) AS occupied, COALESCE(snap.spaces, 0) AS spaces,
                        COALESCE(entered.n, 0) AS entries, COALESCE(latest.total_spaces, 0) AS latest_spaces,
                        COALESCE(exited.temporary_n, 0) AS temporary_exits, COALESCE(exited.credit_n, 0) AS credit_exits,
                        COALESCE(exited.n, 0) AS exits, COALESCE(exited.stay, 0) AS stay, COALESCE(revenue.cent, 0) AS revenue
-                  FROM p LEFT JOIN snap USING (project_id) LEFT JOIN latest USING (project_id) LEFT JOIN entered USING (project_id)
+                  FROM p LEFT JOIN snap USING (project_id) LEFT JOIN (__LATEST__) latest USING (project_id) LEFT JOIN entered USING (project_id)
                   LEFT JOIN exited USING (project_id) LEFT JOIN revenue USING (project_id)
-                """, params, (java.sql.ResultSet rs) -> {
+                """.replace("__PARTICIPATING__", ParkingMetricDetails.PARTICIPATING).replace("__REVENUE__", ParkingMetricDetails.REVENUE)
+                .replace("__LATEST__", ParkingMetricDetails.LATEST_REPORTS).replace("__REPORTED__", ParkingMetricDetails.REPORTED)
+                .replace("__ENTERED__", ParkingMetricDetails.ENTERED).replace("__EXITED__", ParkingMetricDetails.EXITED)
+                .replace("__TEMPORARY__", ParkingMetricDetails.TEMPORARY).replace("__CREDITED__", ParkingMetricDetails.CREDITED)
+                .replace("__STAY_MINUTES__", ParkingMetricDetails.STAY_MINUTES), params, (java.sql.ResultSet rs) -> {
             out.put(rs.getString("project_id"), new AnalyticsRecords.ParkingDayFacts(rs.getLong("occupied"), rs.getLong("spaces"),
                     rs.getLong("entries"), rs.getLong("latest_spaces"), rs.getLong("temporary_exits"), rs.getLong("credit_exits"),
                     rs.getLong("exits"), rs.getLong("stay"), rs.getLong("revenue")));
@@ -1694,8 +1694,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                        COUNT(*) FILTER (WHERE status IN ('converted_to_intent', 'negotiating', 'signed')) AS intent_count,
                        COUNT(*) FILTER (WHERE status = 'signed') AS signed_count
                   FROM leasing_leads
-                 WHERE created_at >= :start AND created_at < :end
-                """, dayRange(windowDomain, businessDate), (rs, n) -> new AnalyticsRecords.LeasingFunnel(
+                 WHERE __IN_DAY__
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", "project_id")),
+                        dayRange(windowDomain, businessDate), (rs, n) -> new AnalyticsRecords.LeasingFunnel(
                 rs.getLong("lead_count"), rs.getLong("intent_count"), rs.getLong("signed_count")))
                 .stream().findFirst().orElse(new AnalyticsRecords.LeasingFunnel(0, 0, 0));
     }
@@ -1708,8 +1709,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT COALESCE(SUM(amount_cent), 0)
                   FROM integration_order_syncs
                  WHERE sync_type = 'order' AND status = 'synced'
-                   AND created_at >= :start AND created_at < :end
-                """, dayRange(windowDomain, businessDate), Long.class);
+                   AND __IN_DAY__
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", REFLOW_PROJECT)), dayRange(windowDomain, businessDate), Long.class);
         return BigDecimal.valueOf(total == null ? 0L : total);
     }
 
@@ -1720,16 +1721,12 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         //   按 accounting_period=:period（YYYY-MM，两类租金同期键，与分红挂接同口径）归期，仅已归属商户（merchant_id NOT NULL）。
         // 分母=营业额：integration_order_syncs 第三方回流，status='synced'、sync_type∈(order,refund) 实收净额
         //   （口径①含税毛额 ②扣退款；voucher_verification 通票核销不进抽成基数，排除），
-        //   经营日窗口 [期首, 次月首) 按业务日切派生（与营业额抽成计费引擎 listMerchantReflowTurnoverRows 同窗）。
+        //   经营日窗口 [期首, 次月首) 按商户所属综合体的营业日（585-R1；与营业额抽成计费引擎 listMerchantReflowTurnoverRows 同窗），未归属的按默认窗。
         //   商户级净额 GREATEST(…,0) 钳 0（负营业额无业务意义，同抽成口径）。
         // NULL merchant_id 的回流营业额=未归属：不进任何商户/业态，只汇入平台级分母（口径③⑧，诚实标注，绝不塞给某商户）。
         java.time.YearMonth ym = java.time.YearMonth.parse(period);
-        java.time.Instant windowStart = dayStart(ym.atDay(1));
-        java.time.Instant windowEnd = dayStart(ym.plusMonths(1).atDay(1));
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("period", period)
-                .addValue("window_start", timestampWithTimeZone(windowStart))
-                .addValue("window_end", timestampWithTimeZone(windowEnd));
+        MapSqlParameterSource params = ProjectDayWindows.bind(new MapSqlParameterSource("period", period),
+                dayStart(ym.atDay(1)), dayEnd(ym.atEndOfMonth()), businessDayResolver);
 
         java.util.List<AnalyticsRecords.RentToSalesMerchantRow> merchants = jdbcTemplate.query("""
                 WITH rent AS (
@@ -1749,7 +1746,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                      WHERE merchant_id IS NOT NULL
                        AND status = 'synced'
                        AND sync_type IN ('order', 'refund')
-                       AND created_at >= :window_start AND created_at < :window_end
+                       AND __IN_DAY__
                      GROUP BY merchant_id
                 )
                 SELECT m.id AS merchant_id, m.merchant_name, m.merchant_type,
@@ -1760,7 +1757,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   LEFT JOIN rent r ON r.merchant_id = m.id
                   LEFT JOIN sales s ON s.merchant_id = m.id
                  ORDER BY rent_cent DESC, sales_cent DESC, m.id
-                """, params, (rs, n) -> new AnalyticsRecords.RentToSalesMerchantRow(
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", REFLOW_PROJECT)), params, (rs, n) -> new AnalyticsRecords.RentToSalesMerchantRow(
                         rs.getString("merchant_id"), rs.getString("merchant_name"), rs.getString("merchant_type"),
                         rs.getLong("rent_cent"), rs.getLong("sales_cent")));
 
@@ -1771,8 +1768,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                  WHERE merchant_id IS NULL
                    AND status = 'synced'
                    AND sync_type IN ('order', 'refund')
-                   AND created_at >= :window_start AND created_at < :window_end
-                """, params, Long.class);
+                   AND __IN_DAY__
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", REFLOW_PROJECT)), params, Long.class);
 
         // 18F 第 80 条（治理地图「只逐个勾选了项目的人，只能分别查看被选中项目各自的数据。」；裁决 M737-iter4 说明（三）「跨项目经营商户的
         // 金额按项目拆分」）：另出（商户, 项目）行。租金按应收行的项目分，项目为空的单独一行；回流营业额没有项目列（待开发清单第 48 条回流未接），
@@ -1802,7 +1799,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                       JOIN single_project sp ON sp.merchant_id = o.merchant_id
                      WHERE o.status = 'synced'
                        AND o.sync_type IN ('order', 'refund')
-                       AND o.created_at >= :window_start AND o.created_at < :window_end
+                       AND __IN_DAY__
                      GROUP BY o.merchant_id, sp.project_id
                 )
                 SELECT m.id AS merchant_id, m.merchant_name, m.merchant_type, k.project_id,
@@ -1813,7 +1810,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   LEFT JOIN rent r ON r.merchant_id = k.merchant_id AND r.project_id IS NOT DISTINCT FROM k.project_id
                   LEFT JOIN sales s ON s.merchant_id = k.merchant_id AND s.project_id = k.project_id
                  ORDER BY rent_cent DESC, sales_cent DESC, m.id, k.project_id
-                """, params, (rs, n) -> new AnalyticsRecords.RentToSalesMerchantProjectRow(
+                """.replace("__IN_DAY__", ProjectDayWindows.within("o.created_at",
+                        "(SELECT m.project_id FROM merchants m WHERE m.id = o.merchant_id)")), params, (rs, n) -> new AnalyticsRecords.RentToSalesMerchantProjectRow(
                         rs.getString("merchant_id"), rs.getString("merchant_name"), rs.getString("merchant_type"),
                         rs.getString("project_id"), rs.getLong("rent_cent"), rs.getLong("sales_cent")));
 
@@ -1828,13 +1826,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         //   票种维度：JOIN issued_entitlements 取 bar_id（NULL=通票 / 非空=单独门票，V288 票绑酒吧列；
         //     绝不用 exclusive_merchant_id——那是结算专属标记、正交维度）。
         //   权益类型桶：沿用 analytics 现有口径（酒水 drink/gift_drink/bar_、入场 entry、游乐 amusement*、演出 show、其余 other）。
-        //   窗口 [start(含), end(不含))：与 rentToSales 同法用 BusinessDayResolver 派生经营日窗，按 business_at（=到期业务时刻，
+        //   窗口 [start(含), end(不含))：按流水所属综合体的营业日窗（585-R1），按 business_at（=到期业务时刻，
         //     存量行回退 created_at）归窗。
-        java.time.Instant windowStart = dayStart(start);
-        java.time.Instant windowEnd = dayStart(end);
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("window_start", timestampWithTimeZone(windowStart))
-                .addValue("window_end", timestampWithTimeZone(windowEnd));
+        MapSqlParameterSource params = ProjectDayWindows.bind(new MapSqlParameterSource(), dayStart(start), dayStart(end), businessDayResolver);
         return jdbcTemplate.query("""
                 SELECT CASE
                            WHEN st.entitlement_type IN ('drink', 'gift_drink')
@@ -1857,10 +1851,10 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                    -- S8:未核销款归属从「项目公司」切为「经营主体」(默认娱乐平台公司/游乐业态归游乐公司,entity);
                    --   'project' 一并保留 = 切换前已落的旧行仍进报表(行是 append-only 事实,不回填不改写)。
                    AND st.beneficiary_type IN ('project', 'entity')
-                   AND COALESCE(st.business_at, st.created_at) >= :window_start
-                   AND COALESCE(st.business_at, st.created_at) <  :window_end
+                   AND __IN_DAY__
                  GROUP BY 1, 2
-                """, params, (rs, n) -> new AnalyticsRecords.AbandonedEntitlementCell(
+                """.replace("__IN_DAY__", ProjectDayWindows.within("COALESCE(st.business_at, st.created_at)", "st.project_id")),
+                        params, (rs, n) -> new AnalyticsRecords.AbandonedEntitlementCell(
                         rs.getString("bucket"), rs.getString("ticket_type"),
                         rs.getLong("amount_cent"), rs.getLong("cnt")));
     }
@@ -1944,22 +1938,22 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
 
     @Override
     public AnalyticsRecords.WorkOrderSla workOrderSla(java.time.Instant start, java.time.Instant end, java.time.Instant asOf) {
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end))
+        MapSqlParameterSource params = ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, businessDayResolver)
                 .addValue("as_of", timestampWithTimeZone(asOf));
         return jdbcTemplate.queryForObject("""
                 SELECT
                   (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (responded_at - created_at)) / 3600.0)
-                     FROM facility_work_orders WHERE responded_at >= :start AND responded_at < :end) AS response_p50,
+                     FROM facility_work_orders WHERE __RESPONDED__) AS response_p50,
                   (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (completed_at - assigned_at)) / 3600.0)
-                     FROM facility_work_orders WHERE completed_at >= :start AND completed_at < :end AND assigned_at IS NOT NULL) AS handle_p50,
-                  (SELECT COUNT(*) FROM facility_work_orders WHERE handle_due_at >= :start AND handle_due_at < :end) AS due_count,
-                  (SELECT COUNT(*) FROM facility_work_orders WHERE handle_due_at >= :start AND handle_due_at < :end
+                     FROM facility_work_orders WHERE __COMPLETED__ AND assigned_at IS NOT NULL) AS handle_p50,
+                  (SELECT COUNT(*) FROM facility_work_orders WHERE __DUE__) AS due_count,
+                  (SELECT COUNT(*) FROM facility_work_orders WHERE __DUE__
                       AND (completed_at > handle_due_at OR (completed_at IS NULL AND handle_due_at < :as_of))) AS overdue_count,
                   (SELECT COUNT(*) FROM facility_work_orders WHERE created_at <= :as_of
                       AND completed_at IS NULL AND status <> 'closed') AS backlog
-                """, params, (rs, n) -> new AnalyticsRecords.WorkOrderSla(
+                """.replace("__RESPONDED__", ProjectDayWindows.within("responded_at", "project_id"))
+                .replace("__COMPLETED__", ProjectDayWindows.within("completed_at", "project_id"))
+                .replace("__DUE__", ProjectDayWindows.within("handle_due_at", "project_id")), params, (rs, n) -> new AnalyticsRecords.WorkOrderSla(
                 rs.getBigDecimal("response_p50"), rs.getBigDecimal("handle_p50"),
                 rs.getLong("due_count"), rs.getLong("overdue_count"), rs.getLong("backlog")));
     }
@@ -1969,9 +1963,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
             java.time.Instant start, java.time.Instant end, java.time.Instant asOf, int limit, int offset,
             java.util.Collection<String> projectIds) {
         if (projectIds != null && projectIds.isEmpty()) return List.of();
-        MapSqlParameterSource params = withProjects(new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end))
+        MapSqlParameterSource params = withProjects(ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, businessDayResolver)
                 .addValue("as_of", timestampWithTimeZone(asOf))
                 .addValue("limit", Math.min(Math.max(limit, 1), 200))
                 .addValue("offset", Math.max(offset, 0)), projectIds);
@@ -1979,12 +1971,12 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT id, code, title, status, priority, assignee_id, handle_due_at, completed_at,
                        ROUND((EXTRACT(EPOCH FROM (COALESCE(completed_at, :as_of) - handle_due_at)) / 3600.0)::numeric, 1) AS overdue_hours
                   FROM facility_work_orders
-                 WHERE handle_due_at >= :start AND handle_due_at < :end
+                 WHERE __IN_DAY__
                    AND (completed_at > handle_due_at OR (completed_at IS NULL AND handle_due_at < :as_of))
                    AND (:all_projects OR project_id IN (:project_ids))
                  ORDER BY overdue_hours DESC, id
                  LIMIT :limit OFFSET :offset
-                """, params, (rs, n) -> {
+                """.replace("__IN_DAY__", ProjectDayWindows.within("handle_due_at", "project_id")), params, (rs, n) -> {
             java.sql.Timestamp due = rs.getTimestamp("handle_due_at");
             java.sql.Timestamp completed = rs.getTimestamp("completed_at");
             return new AnalyticsRecords.OverdueWorkOrderRow(
@@ -1997,23 +1989,22 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
 
     @Override
     public AnalyticsRecords.WorkOrderSla merchantWorkOrderSla(java.time.Instant start, java.time.Instant end, java.time.Instant asOf) {
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end))
+        MapSqlParameterSource params = ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, businessDayResolver)
                 .addValue("as_of", timestampWithTimeZone(asOf));
         return jdbcTemplate.queryForObject("""
                 SELECT
                   (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (closed_at - created_at)) / 3600.0)
-                     FROM merchant_service_work_orders WHERE closed_at >= :start AND closed_at < :end) AS handle_p50,
+                     FROM merchant_service_work_orders WHERE __CLOSED__) AS handle_p50,
                   (SELECT COUNT(*) FROM merchant_service_work_orders
-                    WHERE due_at >= :start AND due_at < :end AND status <> 'cancelled') AS due_count,
+                    WHERE __DUE__ AND status <> 'cancelled') AS due_count,
                   (SELECT COUNT(*) FROM merchant_service_work_orders
-                    WHERE due_at >= :start AND due_at < :end AND status <> 'cancelled'
+                    WHERE __DUE__ AND status <> 'cancelled'
                       AND (sla_breached OR closed_at > due_at
                            OR (closed_at IS NULL AND status NOT IN ('resolved', 'closed') AND due_at < :as_of))) AS overdue_count,
                   (SELECT COUNT(*) FROM merchant_service_work_orders WHERE created_at <= :as_of
                       AND status NOT IN ('resolved', 'closed', 'cancelled')) AS backlog
-                """, params, (rs, n) -> new AnalyticsRecords.WorkOrderSla(
+                """.replace("__CLOSED__", ProjectDayWindows.within("closed_at", SERVICE_ORDER_PROJECT))
+                .replace("__DUE__", ProjectDayWindows.within("due_at", SERVICE_ORDER_PROJECT)), params, (rs, n) -> new AnalyticsRecords.WorkOrderSla(
                 null, rs.getBigDecimal("handle_p50"),
                 rs.getLong("due_count"), rs.getLong("overdue_count"), rs.getLong("backlog")));
     }
@@ -2023,9 +2014,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
             java.time.Instant start, java.time.Instant end, java.time.Instant asOf, int limit, int offset,
             java.util.Collection<String> projectIds) {
         if (projectIds != null && projectIds.isEmpty()) return List.of();
-        MapSqlParameterSource params = withProjects(new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end))
+        MapSqlParameterSource params = withProjects(ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, businessDayResolver)
                 .addValue("as_of", timestampWithTimeZone(asOf))
                 .addValue("limit", Math.min(Math.max(limit, 1), 200))
                 .addValue("offset", Math.max(offset, 0)), projectIds);
@@ -2034,13 +2023,13 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT id, title, status, priority, owner_user_id, due_at, closed_at,
                        ROUND((EXTRACT(EPOCH FROM (COALESCE(closed_at, :as_of) - due_at)) / 3600.0)::numeric, 1) AS overdue_hours
                   FROM merchant_service_work_orders
-                 WHERE due_at >= :start AND due_at < :end AND status <> 'cancelled'
+                 WHERE __IN_DAY__ AND status <> 'cancelled'
                    AND (sla_breached OR closed_at > due_at
                         OR (closed_at IS NULL AND status NOT IN ('resolved', 'closed') AND due_at < :as_of))
                    AND (:all_projects OR merchant_id IN (%s))
                  ORDER BY overdue_hours DESC, id
                  LIMIT :limit OFFSET :offset
-                """.formatted(MERCHANTS_OPERATING_IN_PROJECTS), params, (rs, n) -> {
+                """.formatted(MERCHANTS_OPERATING_IN_PROJECTS).replace("__IN_DAY__", ProjectDayWindows.within("due_at", SERVICE_ORDER_PROJECT)), params, (rs, n) -> {
             java.sql.Timestamp due = rs.getTimestamp("due_at");
             java.sql.Timestamp closed = rs.getTimestamp("closed_at");
             return new AnalyticsRecords.OverdueWorkOrderRow(
@@ -2053,18 +2042,16 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
 
     @Override
     public Map<String, BigDecimal> energyConsumptionByType(java.time.Instant start, java.time.Instant end) {
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end));
+        MapSqlParameterSource params = ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, businessDayResolver);
         Map<String, BigDecimal> out = new java.util.LinkedHashMap<>();
         jdbcTemplate.query("""
                 SELECT m.meter_type, SUM(r.effective_consumption) AS total
                   FROM energy_effective_meter_readings r
                   JOIN energy_meters m ON m.id = r.meter_id
-                 WHERE r.status='reviewed' AND r.read_at >= :start AND r.read_at < :end
+                 WHERE r.status='reviewed' AND __IN_DAY__
                  GROUP BY m.meter_type
                  ORDER BY m.meter_type
-                """, params, rs -> {
+                """.replace("__IN_DAY__", ProjectDayWindows.within("r.read_at", "m.project_id")), params, rs -> {
             out.put(rs.getString("meter_type"), rs.getBigDecimal("total"));
         });
         return out;
@@ -2073,11 +2060,12 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     @Override
     public long countAbnormalReadings(java.time.Instant start, java.time.Instant end) {
         Long value = jdbcTemplate.queryForObject("""
-                SELECT COUNT(*) FROM energy_meter_readings
-                 WHERE (abnormal_reason IS NOT NULL OR prev_reading_value IS NULL) AND read_at >= :start AND read_at < :end
-                """, new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end)), Long.class);
+                SELECT COUNT(*)
+                  FROM energy_meter_readings r
+                  JOIN energy_meters m ON m.id = r.meter_id
+                 WHERE (r.abnormal_reason IS NOT NULL OR r.prev_reading_value IS NULL) AND __IN_DAY__
+                """.replace("__IN_DAY__", ProjectDayWindows.within("r.read_at", "m.project_id")),
+                        ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, businessDayResolver), Long.class);
         return value == null ? 0L : value;
     }
 
@@ -2086,9 +2074,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
             java.time.Instant start, java.time.Instant end, int limit, int offset,
             java.util.Collection<String> projectIds) {
         if (projectIds != null && projectIds.isEmpty()) return List.of();
-        MapSqlParameterSource params = withProjects(new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end))
+        MapSqlParameterSource params = withProjects(ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, businessDayResolver)
                 .addValue("limit", Math.min(Math.max(limit, 1), 200))
                 .addValue("offset", Math.max(offset, 0)), projectIds);
         return jdbcTemplate.query("""
@@ -2096,11 +2082,11 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                        r.consumption, r.abnormal_reason, r.read_at
                   FROM energy_meter_readings r
                   JOIN energy_meters m ON m.id = r.meter_id
-                 WHERE (r.abnormal_reason IS NOT NULL OR r.prev_reading_value IS NULL) AND r.read_at >= :start AND r.read_at < :end
+                 WHERE (r.abnormal_reason IS NOT NULL OR r.prev_reading_value IS NULL) AND __IN_DAY__
                    AND (:all_projects OR m.project_id IN (:project_ids))
                  ORDER BY r.read_at DESC, r.id
                  LIMIT :limit OFFSET :offset
-                """, params, (rs, n) -> new AnalyticsRecords.AbnormalReadingRow(
+                """.replace("__IN_DAY__", ProjectDayWindows.within("r.read_at", "m.project_id")), params, (rs, n) -> new AnalyticsRecords.AbnormalReadingRow(
                 rs.getString("id"), rs.getString("meter_id"), rs.getString("meter_name"),
                 rs.getString("meter_type"), rs.getString("period"), rs.getBigDecimal("consumption"),
                 rs.getString("abnormal_reason"), rs.getTimestamp("read_at").toInstant()));
@@ -2148,10 +2134,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   FROM ar_ap_payments p
                   JOIN ar_ap_items i ON i.id = p.ar_ap_item_id
                  WHERE i.direction = 'receivable'
-                   AND p.payment_time >= :start AND p.payment_time < :end
-                """, new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end)), BigDecimal.class);
+                   AND __IN_DAY__
+                """.replace("__IN_DAY__", ProjectDayWindows.within("p.payment_time", "i.project_id")),
+                        ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, businessDayResolver), BigDecimal.class);
         return value == null ? BigDecimal.ZERO : value;
     }
 
@@ -2218,12 +2203,10 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     }
 
     private MapSqlParameterSource dayRange(String windowDomain, LocalDate businessDate) {
-        // 非酒吧来源的营业日窗：综合体窗（第十八批第 1 条，不再按业务域切分；windowDomain 只区分酒吧与非酒吧，酒吧来源逐商户另取）。
+        // 非酒吧来源的营业日窗：各综合体自己的窗（585-R1；不按业务域切分，windowDomain 只区分酒吧与非酒吧，酒吧来源逐商户另取）。
         Instant start = dayStart(businessDate);
         Instant end = dayEnd(businessDate);
-        return new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end));
+        return ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, businessDayResolver);
     }
 
     private MapSqlParameterSource aiQualityTaskParameters(AiQualityTaskRecord task) {
@@ -2553,17 +2536,17 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     // 铁律：每个指标「当前页明细行」与「合计校验值」共用同一 WHERE 谓词 → 数字=明细合计按构造成立。
 
     @Override
-    public AnalyticsRecords.MetricDetailRows ticketRevenueDetail(Instant start, Instant end, int limit, int offset) {
-        MapSqlParameterSource params = pagedRangeParams(start, end, limit, offset);
+    public AnalyticsRecords.MetricDetailRows ticketRevenueDetail(Instant start, Instant end, int limit, int offset, java.util.Collection<String> projectScope) {
+        MapSqlParameterSource params = withProjects(pagedRangeParams(start, end, limit, offset), projectScope);
         java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.query("""
                 SELECT id, order_no, quantity, sales_channel, amount_cent, created_at, paid_at
                   FROM ticket_orders
                  WHERE pay_status = 'paid'
-                   AND created_at >= :start
-                   AND created_at < :end
+                   AND __IN_DAY__
+                   AND (:all_projects OR project_id IN (:project_ids))
                  ORDER BY created_at DESC, id
                  LIMIT :limit OFFSET :offset
-                """, params, (rs, n) -> {
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", "project_id")), params, (rs, n) -> {
             java.util.Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", rs.getString("id"));
             row.put("orderNo", rs.getString("order_no"));
@@ -2578,9 +2561,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                 SELECT COUNT(*) AS total_rows, COALESCE(SUM(amount_cent), 0) AS summary
                   FROM ticket_orders
                  WHERE pay_status = 'paid'
-                   AND created_at >= :start
-                   AND created_at < :end
-                """, params));
+                   AND __IN_DAY__
+                   AND (:all_projects OR project_id IN (:project_ids))
+                """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", "project_id")), params));
     }
 
     @Override
@@ -2620,18 +2603,18 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     }
 
     @Override
-    public AnalyticsRecords.MetricDetailRows electricityReadingDetail(Instant start, Instant end, int limit, int offset) {
-        MapSqlParameterSource params = pagedRangeParams(start, end, limit, offset);
+    public AnalyticsRecords.MetricDetailRows electricityReadingDetail(Instant start, Instant end, int limit, int offset, java.util.Collection<String> projectScope) {
+        MapSqlParameterSource params = withProjects(pagedRangeParams(start, end, limit, offset), projectScope);
         java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.query("""
                 SELECT r.id, m.name AS meter_name, r.period, r.effective_consumption AS consumption, r.abnormal_reason, r.read_at
                   FROM energy_effective_meter_readings r
                   JOIN energy_meters m ON m.id = r.meter_id
                  WHERE m.meter_type = 'electricity' AND r.status='reviewed'
-                   AND r.read_at >= :start
-                   AND r.read_at < :end
+                   AND __IN_DAY__
+                   AND (:all_projects OR m.project_id IN (:project_ids))
                  ORDER BY r.read_at DESC, r.id
                  LIMIT :limit OFFSET :offset
-                """, params, (rs, n) -> {
+                """.replace("__IN_DAY__", ProjectDayWindows.within("r.read_at", "m.project_id")), params, (rs, n) -> {
             java.util.Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", rs.getString("id"));
             row.put("meterName", rs.getString("meter_name"));
@@ -2646,20 +2629,21 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   FROM energy_effective_meter_readings r
                   JOIN energy_meters m ON m.id = r.meter_id
                  WHERE m.meter_type = 'electricity' AND r.status='reviewed'
-                   AND r.read_at >= :start
-                   AND r.read_at < :end
-                """, params));
+                   AND __IN_DAY__
+                   AND (:all_projects OR m.project_id IN (:project_ids))
+                """.replace("__IN_DAY__", ProjectDayWindows.within("r.read_at", "m.project_id")), params));
     }
 
     @Override
-    public AnalyticsRecords.MetricDetailRows rentableSpaceDetail(int limit, int offset) {
+    public AnalyticsRecords.MetricDetailRows rentableSpaceDetail(int limit, int offset, java.util.Collection<String> projectScope) {
         // 能耗沿用可租面积：shop/booth 且非 unavailable；出租率另用含不可租的总面积。
-        MapSqlParameterSource params = pagedParams(limit, offset);
+        MapSqlParameterSource params = withProjects(pagedParams(limit, offset), projectScope);
         java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.query("""
                 SELECT id, space_name, space_type, floor_no, area_square_meter
                   FROM spaces
                  WHERE space_type IN ('shop','booth')
                    AND status <> 'unavailable'
+                   AND (:all_projects OR project_id IN (:project_ids))
                  ORDER BY area_square_meter DESC NULLS LAST, id
                  LIMIT :limit OFFSET :offset
                 """, params, (rs, n) -> {
@@ -2676,6 +2660,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
                   FROM spaces
                  WHERE space_type IN ('shop','booth')
                    AND status <> 'unavailable'
+                   AND (:all_projects OR project_id IN (:project_ids))
                 """, params));
     }
 
@@ -2724,12 +2709,19 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     // ==== KPI 统一明细·第二批（酒吧域）：谓词逐字同各页面既有取数 ====
 
     @Override
-    public AnalyticsRecords.MetricDetailRows barSettlementRevenueDetail(Instant start, Instant end, int limit, int offset) {
+    public AnalyticsRecords.MetricDetailRows barSettlementRevenueDetail(Instant start, Instant end, int limit, int offset, java.util.Collection<String> projectScope) {
         List<Map<String, Object>> rows = new java.util.ArrayList<>();
         // 上游按综合体窗给出区间；还原成营业日期间后逐商户按其酒吧窗取数（与看板 ETL 同口径）。
         LocalDate fromDate = businessDayResolver.businessDate(businessDayResolver.soleProject(), null, start);
         LocalDate toDate = businessDayResolver.businessDate(businessDayResolver.soleProject(), null, end.minusNanos(1)).plusDays(1);
         for (String merchant : barRevenueMerchants()) {
+            if (projectScope != null) {
+                String project = businessDayResolver.projectOfMerchant(merchant);
+                // 没有综合体的商户不进任何综合体（与快照的综合体段一致）；不可变集合查空值会抛异常，先判空
+                if (project == null || !projectScope.contains(project)) {
+                    continue;
+                }
+            }
             Instant[] window = merchantBarWindow(merchant, fromDate, toDate.minusDays(1));
             for (var source : barRevenueSources.completedCollections(merchant, window[0], window[1])) {
                 Map<String, Object> row = new LinkedHashMap<>();
@@ -2869,7 +2861,10 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         // start/end 可空=全历史（与 GET /ticketing/orders 平台口径 listTicketOrders 同谓词：无窗全状态）。
         // paidOnly=true 加 pay_status='paid'（与页面「已支付」卡 orders.filter(payStatus==='paid') 同谓词）。
         String base = paidOnly ? "pay_status = 'paid'" : null;
-        String where = composeWhere(base, start != null);
+        if (start != null) {
+            base = (base == null ? "" : base + " AND ") + ProjectDayWindows.within("created_at", "project_id");
+        }
+        String where = composeWhere(base, false);
         MapSqlParameterSource params = start == null ? pagedParams(limit, offset) : pagedRangeParams(start, end, limit, offset);
         java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.query("""
                 SELECT id, order_no, ticket_type_id, quantity, sales_channel, amount_cent,
@@ -2889,22 +2884,22 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     @Override
     public AnalyticsRecords.MetricDetailRows ticketPendingIssueDetail(Instant asOfEnd, int limit, int offset) {
         // 与出票/核销追踪页「待出票」同谓词：issue_status<>'issued'（状态按台账当前值；截至日仅限制下单时间）。
-        MapSqlParameterSource params = pagedParams(limit, offset).addValue("as_of_end", timestampWithTimeZone(asOfEnd));
+        MapSqlParameterSource params = ProjectDayWindows.bind(pagedParams(limit, offset), asOfEnd.minusNanos(1), asOfEnd, businessDayResolver);
         java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.query("""
                 SELECT id, order_no, ticket_type_id, quantity, sales_channel, amount_cent,
                        pay_status, issue_status, created_at
                   FROM ticket_orders
                  WHERE issue_status <> 'issued'
-                   AND created_at < :as_of_end
+                   AND created_at < __DAY_END__
                  ORDER BY created_at DESC, id
                  LIMIT :limit OFFSET :offset
-                """, params, (rs, n) -> ticketOrderRow(rs));
+                """.replace("__DAY_END__", ProjectDayWindows.to("project_id")), params, (rs, n) -> ticketOrderRow(rs));
         return metricDetailRows(rows, jdbcTemplate.queryForMap("""
                 SELECT COUNT(*) AS total_rows, COUNT(*) AS summary
                   FROM ticket_orders
                  WHERE issue_status <> 'issued'
-                   AND created_at < :as_of_end
-                """, params));
+                   AND created_at < __DAY_END__
+                """.replace("__DAY_END__", ProjectDayWindows.to("project_id")), params));
     }
 
     @Override
@@ -3098,7 +3093,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         // 与通票结算审阅页 listVerificationSettled 同基础谓词：transaction_type='verification_settled'（默认无商户筛选）。
         // start/end 可空=全历史（与页面默认「共 N 条」一致）；有窗则按 created_at 落窗。
         // 项目作用域（2026-07-19；M737 起为可触及项目的集合）：scope 非 null 按 project_id 落在集合内过滤（settlement_transactions.project_id=综合体，同结算审阅页项目筛选口径），null=平台全量。
-        String window = start == null ? "" : "AND created_at >= :start AND created_at < :end";
+        String window = start == null ? "" : "AND " + ProjectDayWindows.within("created_at", "project_id");
         String scopePredicate = "AND (:all_projects OR project_id IN (:project_ids))";
         MapSqlParameterSource params = withProjects(start == null
                 ? pagedParams(limit, offset)
@@ -3264,7 +3259,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
      *  调用前空集合已提前返回。谓词写作 (:all_projects OR <列> IN (:project_ids))。 */
     private static MapSqlParameterSource withProjects(MapSqlParameterSource params, java.util.Collection<String> projectIds) {
         return params.addValue("all_projects", projectIds == null)
-                .addValue("project_ids", projectIds == null ? List.of("") : projectIds);
+                .addValue("project_ids", projectIds == null || projectIds.isEmpty() ? List.of("") : projectIds);
     }
 
     private static MapSqlParameterSource pagedParams(int limit, int offset) {
@@ -3277,9 +3272,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         // 防御断言：当前登记项凡走带窗查询必有窗（服务层已推导缺省经营日）；防未来登记项误传 null 变成空谓词。
         java.util.Objects.requireNonNull(start, "metric detail window start must not be null");
         java.util.Objects.requireNonNull(end, "metric detail window end must not be null");
-        return pagedParams(limit, offset)
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end));
+        return ProjectDayWindows.bind(pagedParams(limit, offset), start, end, businessDayResolver);
     }
 
     private static AnalyticsRecords.MetricDetailRows metricDetailRows(
@@ -3526,10 +3519,12 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     }
 
     @Override
-    public AnalyticsRecords.MetricDetailRows ticketVerificationSuccessDetail(Instant start, Instant end, int limit, int offset) {
+    public AnalyticsRecords.MetricDetailRows ticketVerificationSuccessDetail(Instant start, Instant end, int limit, int offset, java.util.Collection<String> projectScope) {
         // 谓词同 ETL countTicketVerificationSuccessByMerchant 平台合计：status='success'。start/end 可空=全历史。
-        String where = composeWhere("status = 'success'", start != null);
-        MapSqlParameterSource params = start == null ? pagedParams(limit, offset) : pagedRangeParams(start, end, limit, offset);
+        String where = composeWhere("status = 'success' AND (:all_projects OR " + VERIFICATION_PROJECT + " IN (:project_ids))"
+                + (start == null ? "" : " AND " + ProjectDayWindows.within("created_at", VERIFICATION_PROJECT)), false);
+        MapSqlParameterSource params = withProjects(
+                start == null ? pagedParams(limit, offset) : pagedRangeParams(start, end, limit, offset), projectScope);
         java.util.List<java.util.Map<String, Object>> rows = jdbcTemplate.query("""
                 SELECT id, verification_no, entitlement_code, status, source_type, created_at
                   FROM ticket_verifications
@@ -3606,8 +3601,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
              WHERE sync_type = 'order' AND status = 'synced'
                AND business_type IN ('catering', 'retail')
                AND merchant_id IS NOT NULL
-               AND created_at >= :start AND created_at < :end
-            """;
+               AND __IN_DAY__
+            """.replace("__IN_DAY__", ProjectDayWindows.within("created_at", REFLOW_PROJECT));
 
     @Override
     public Map<String, BigDecimal> sumThirdpartyRevenueCentsByMerchant(LocalDate businessDate, String windowDomain) {
@@ -3645,9 +3640,9 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         return """
                   FROM purchase_receipts r
                   JOIN inventory_items i ON i.id = r.item_id
-                 WHERE r.received_at >= :start AND r.received_at < :end
+                 WHERE __IN_DAY__
                    AND (:all_projects OR r.project_id IN (:project_ids))
-                """ + (merchantId == null ? "" : "   AND r.merchant_id = :merchant_id\n");
+                """.replace("__IN_DAY__", ProjectDayWindows.within("r.received_at", "r.project_id")) + (merchantId == null ? "" : "   AND r.merchant_id = :merchant_id\n");
     }
 
     @Override
@@ -3656,9 +3651,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         if (projectScope != null && projectScope.isEmpty()) {
             return List.of();
         }
-        MapSqlParameterSource params = withProjects(new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end))
+        MapSqlParameterSource params = withProjects(ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, businessDayResolver)
                 .addValue("merchant_id", merchantId), projectScope);
         return jdbcTemplate.query("""
                 SELECT r.item_id, i.item_name, i.unit, SUM(r.accepted_quantity) AS accepted, SUM(r.arrived_quantity) AS arrived,
@@ -3728,8 +3721,8 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
              UNION ALL
              SELECT m.target_type, m.id, m.target_id, m.submitted_by, m.status, m.submitted_at, m.decided_at, m.project_id, m.merchant_id
                FROM manual_backfills m) b
-             WHERE b.created_at >= :start AND b.created_at < :end
-            """;
+             WHERE __IN_DAY__
+            """.replace("__IN_DAY__", ProjectDayWindows.within("b.created_at", "b.project_id"));
 
     @Override
     public Map<String, BigDecimal> countManualBackfillByMerchant(LocalDate businessDate, String windowDomain) {
@@ -3739,9 +3732,7 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
 
     @Override
     public Map<String, Long> manualBackfillStatusCounts(Instant start, Instant end, String merchantId) {
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("start", timestampWithTimeZone(start))
-                .addValue("end", timestampWithTimeZone(end))
+        MapSqlParameterSource params = ProjectDayWindows.bind(new MapSqlParameterSource(), start, end, businessDayResolver)
                 .addValue("merchant_id", merchantId);
         Map<String, Long> counts = new LinkedHashMap<>();
         jdbcTemplate.query("SELECT b.status, COUNT(*)\n  FROM " + MANUAL_BACKFILL_SOURCE

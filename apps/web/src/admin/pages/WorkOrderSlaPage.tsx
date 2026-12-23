@@ -1,12 +1,13 @@
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { DashboardProjectSelect, withProject } from "../components/DashboardProjectSelect";
 import { usePagedRows, TablePager } from "../components/TablePager";
 import { loadSecondary, useAdminResource } from "../hooks/useAdminResource";
-import type { AdminPageProps } from "../types";
+import type { AdminPageProps, DashboardScope } from "../types";
 
 type MetricValue = { value?: number | string | null; unit?: string | null; note?: string | null };
-type FacilityDashboard = { businessDate?: string; metrics?: Record<string, MetricValue> };
+type FacilityDashboard = DashboardScope & { businessDate?: string; metrics?: Record<string, MetricValue> };
 type OverdueRow = { workOrderId: string; code?: string; title?: string; status?: string; priority?: string; assigneeId?: string; handleDueAt?: string; completedAt?: string; overdueHours?: number | string };
 
 const TEXT = {
@@ -71,14 +72,18 @@ export function WorkOrderSlaPage({ api, setGlobalError, navigateTo }: AdminPageP
   const [merchantOverdue, setMerchantOverdue] = React.useState<OverdueRow[]>([]);
   const [merchantOverdueNotice, setMerchantOverdueNotice] = React.useState<string | null>(null);
 
+  // 第十八批 EO 段 486-R3：页面上选的综合体，空＝没选；实际看的是哪一个以看板响应的 projectId 为准，同页明细与卡片取数都跟它。
+  const project = React.useRef("");
+
   const { loading, error, reload } = useAdminResource(
     async () => {
       // 副资源容错（外包页范式）：两张超时明细下钻表可能因权限/500 单独失败——各自降级为区块提示，
       // 不拖垮响应/处理/超时率等仪表盘 KPI 主内容。
-      const [dash, rows, merchantRows] = await Promise.all([
-        api.get<FacilityDashboard>("/api/v1/analytics/dashboards/facility"),
-        loadSecondary(() => api.get<OverdueRow[]>("/api/v1/analytics/work-order-sla/overdue-orders?limit=200"), [] as OverdueRow[]),
-        loadSecondary(() => api.get<OverdueRow[]>("/api/v1/analytics/work-order-sla/overdue-orders?source=merchant&limit=200"), [] as OverdueRow[]),
+      const dash = await api.get<FacilityDashboard>(withProject("/api/v1/analytics/dashboards/facility", project.current));
+      const scoped = (url: string) => withProject(url, dash?.projectId);
+      const [rows, merchantRows] = await Promise.all([
+        loadSecondary(() => api.get<OverdueRow[]>(scoped("/api/v1/analytics/work-order-sla/overdue-orders?limit=200")), [] as OverdueRow[]),
+        loadSecondary(() => api.get<OverdueRow[]>(scoped("/api/v1/analytics/work-order-sla/overdue-orders?source=merchant&limit=200")), [] as OverdueRow[]),
       ]);
       setDashboard(dash);
       setOverdue(rows.data);
@@ -101,6 +106,7 @@ export function WorkOrderSlaPage({ api, setGlobalError, navigateTo }: AdminPageP
   return (
     <section data-testid="wo-sla-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
+      <DashboardProjectSelect scope={dashboard} disabled={loading} onSelect={(id) => { project.current = id; void reload(); }} />
       <AdminDataState loading={loading} error={error} empty={false} onRetry={reload}>
         <div className="admin-muted-action" data-testid="wo-sla-freshness">数据截至经营日:{dashboard?.businessDate ?? "—"}(快照口径,超时明细为实时同口径)</div>
         <h3>设施工单(物业报修/保洁)</h3>
@@ -116,6 +122,7 @@ export function WorkOrderSlaPage({ api, setGlobalError, navigateTo }: AdminPageP
           <div className="admin-kpi-card admin-kpi-card--clickable"><span>超时率</span><button type="button" className="admin-kpi-value" data-testid="mwo-overdue-rate" onClick={() => navigateTo?.("ADM-MER-001")}>{pct(mwoOverdueRate)}</button><small>含超时升级判定,已取消不计，查看商户服务工单</small></div>
           <div className="admin-kpi-card admin-kpi-card--clickable"><span>当前积压</span><button type="button" className="admin-kpi-value" data-testid="mwo-backlog" onClick={() => navigateTo?.("ADM-MER-001")}>{mwoBacklog === null ? "—" : mwoBacklog}</button><small>未完成存量(不含已处理待关闭)，查看商户服务工单</small></div>
         </div>
+        {dashboard?.projectId ? <div className="admin-muted-action" data-testid="mwo-sla-project-note">商户服务工单三项：{metrics["mwo.backlog"]?.note}</div> : null}
         <div className="admin-muted-action">商户服务工单流转没有「首次响应」节点,响应中位数不适用(不伪造)。</div>
         <h3>设施工单超时明细(实时,与超时率分子同口径)</h3>
         {overdueNotice ? (

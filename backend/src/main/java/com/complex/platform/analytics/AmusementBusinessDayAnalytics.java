@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.amusement.AmusementBusinessDayService;
 import com.complex.platform.common.LocalZone;
@@ -56,8 +56,9 @@ public class AmusementBusinessDayAnalytics {
         return new AnalyticsRecords.MetricDetailRows(rows,((Number)sums.get("count")).longValue(),new BigDecimal(sums.get("summary").toString()));
     }
 
-    public Map<Integer,Long> hourly(LocalDate date) {
-        Query q=query(definition("traffic.amusement"),date,date,Instant.now(),false,null);
+    /** projects 为 null 时不限综合体。 */
+    public Map<Integer,Long> hourly(LocalDate date,Collection<String> projects) {
+        Query q=query(definition("traffic.amusement"),date,date,Instant.now(),false,projects);
         requireComplete(q);
         Map<Integer,Long> result=new LinkedHashMap<>();
         // 第 382 条 382-R1（ENUM:144）：按所在地时区（北京时间，LocalZone）钟点分桶，与票务核销同一口径。

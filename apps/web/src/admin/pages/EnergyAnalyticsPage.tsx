@@ -1,14 +1,15 @@
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { DashboardProjectSelect, withProject } from "../components/DashboardProjectSelect";
 import { usePagedRows, TablePager } from "../components/TablePager";
 import { loadSecondary, useAdminResource } from "../hooks/useAdminResource";
 import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailEntry";
 import { RowDetailDrawer, type RowDetailField } from "../components/RowDetailDrawer";
-import type { AdminPageProps } from "../types";
+import type { AdminPageProps, DashboardScope } from "../types";
 
 type MetricValue = { value?: number | string | null; unit?: string | null; note?: string | null };
-type EnergyDashboard = { businessDate?: string; metrics?: Record<string, MetricValue> };
+type EnergyDashboard = DashboardScope & { businessDate?: string; metrics?: Record<string, MetricValue> };
 type AbnormalRow = { readingId: string; meterId?: string; meterName?: string; meterType?: string; period?: string; consumption?: number | string; abnormalReason?: string; readAt?: string };
 
 const TEXT = {
@@ -45,14 +46,16 @@ export function EnergyAnalyticsPage({ api, setGlobalError, navigateTo }: AdminPa
   // 行明细抽屉：整行可点 → 该异常读数完整字段（类型/原因中文·时间中文）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
 
+  // 第十八批 EO 段 486-R3：页面上选的综合体，空＝没选；实际看的是哪一个以看板响应的 projectId 为准，同页明细与卡片取数都跟它。
+  const project = React.useRef("");
+
   const { loading, error, reload } = useAdminResource(
     async () => {
       // 副资源容错（外包页范式）：异常读数明细是仪表盘之外的下钻列表，可能因权限/500 单独失败——
       // 降级为区块提示，不拖垮当日能耗指标主内容。
-      const [dash, rows] = await Promise.all([
-        api.get<EnergyDashboard>("/api/v1/analytics/dashboards/energy"),
-        loadSecondary(() => api.get<AbnormalRow[]>("/api/v1/analytics/energy/abnormal-readings?limit=200"), [] as AbnormalRow[]),
-      ]);
+      const dash = await api.get<EnergyDashboard>(withProject("/api/v1/analytics/dashboards/energy", project.current));
+      const scoped = (url: string) => withProject(url, dash?.projectId);
+      const rows = await loadSecondary(() => api.get<AbnormalRow[]>(scoped("/api/v1/analytics/energy/abnormal-readings?limit=200")), [] as AbnormalRow[]);
       setDashboard(dash);
       setAbnormal(rows.data);
       setAbnormalNotice(rows.notice);
@@ -64,8 +67,9 @@ export function EnergyAnalyticsPage({ api, setGlobalError, navigateTo }: AdminPa
   // 首批接线（指标登记簿方案A）：用电/每平米电耗两个数字改走统一明细端点（与明细页同源）；
   // 区间=当前经营日（与快照口径同日）；端点失败 → 回退快照值并隐藏「完整明细」入口。
   const businessDate = dashboard?.businessDate ?? "";
-  const electricityKpi = useMetricKpiValue(api, "energy.total_electricity", { from: businessDate, to: businessDate, enabled: !!businessDate });
-  const perSqmKpi = useMetricKpiValue(api, "energy.electricity_per_sqm", { from: businessDate, to: businessDate, enabled: !!businessDate });
+  const projectId = dashboard?.projectId;
+  const electricityKpi = useMetricKpiValue(api, "energy.total_electricity", { from: businessDate, to: businessDate, projectId, enabled: !!businessDate });
+  const perSqmKpi = useMetricKpiValue(api, "energy.electricity_per_sqm", { from: businessDate, to: businessDate, projectId, enabled: !!businessDate });
   const electricity = electricityKpi.status === "ready" && electricityKpi.value !== null
     ? electricityKpi.value : num(metrics["energy.total_electricity"]);
   const water = num(metrics["energy.total_water"]);
@@ -95,14 +99,15 @@ export function EnergyAnalyticsPage({ api, setGlobalError, navigateTo }: AdminPa
   return (
     <section data-testid="energy-analytics-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
+      <DashboardProjectSelect scope={dashboard} disabled={loading} onSelect={(id) => { project.current = id; void reload(); }} />
       <AdminDataState loading={loading} error={error} empty={false} onRetry={reload}>
         <div className="admin-muted-action" data-testid="energy-freshness">数据截至经营日:{dashboard?.businessDate ?? "—"}(快照口径,异常明细为实时同口径;环比/同比随快照逐日积累后自动可比)</div>
         <div className="admin-kpi-grid" data-testid="energy-summary">
-          <div className="admin-kpi-card admin-kpi-card--clickable"><span>用电</span><button type="button" className="admin-kpi-value" data-testid="energy-total-electricity" onClick={() => navigateTo?.("ADM-ENE-001")}>{qty(electricity, "kWh")}</button><small>当日经营窗合计，查看能源工作台{electricityKpi.status === "ready" ? <> · <MetricDetailLink navigateTo={navigateTo} metric="energy.total_electricity" from={businessDate} to={businessDate} testid="energy-metric-detail-electricity" /></> : null}</small></div>
+          <div className="admin-kpi-card admin-kpi-card--clickable"><span>用电</span><button type="button" className="admin-kpi-value" data-testid="energy-total-electricity" onClick={() => navigateTo?.("ADM-ENE-001")}>{qty(electricity, "kWh")}</button><small>当日经营窗合计，查看能源工作台{electricityKpi.status === "ready" ? <> · <MetricDetailLink navigateTo={navigateTo} metric="energy.total_electricity" from={businessDate} to={businessDate} projectId={projectId} testid="energy-metric-detail-electricity" /></> : null}</small></div>
           <div className="admin-kpi-card admin-kpi-card--clickable"><span>用水</span><button type="button" className="admin-kpi-value" data-testid="energy-total-water" onClick={() => navigateTo?.("ADM-ENE-001")}>{qty(water, "吨")}</button><small>当日经营窗合计，查看能源工作台</small></div>
           <div className="admin-kpi-card admin-kpi-card--clickable"><span>用气</span><button type="button" className="admin-kpi-value" data-testid="energy-total-gas" onClick={() => navigateTo?.("ADM-ENE-001")}>{qty(gas, "m³")}</button><small>当日经营窗合计，查看能源工作台</small></div>
           <div className="admin-kpi-card admin-kpi-card--clickable"><span>冷热量</span><button type="button" className="admin-kpi-value" data-testid="energy-total-heat-cold" onClick={() => navigateTo?.("ADM-ENE-001")}>{qty(heatCold, "单位")}</button><small>当日经营窗合计，查看能源工作台</small></div>
-          <div className="admin-kpi-card admin-kpi-card--clickable"><span>每平米电耗</span><button type="button" className="admin-kpi-value" data-testid="energy-per-sqm" onClick={() => navigateTo?.("ADM-ENE-001")}>{qty(perSqm, "kWh/㎡")}</button><small>分母=可租面积，查看能源工作台{perSqmKpi.status === "ready" ? <> · <MetricDetailLink navigateTo={navigateTo} metric="energy.electricity_per_sqm" from={businessDate} to={businessDate} testid="energy-metric-detail-per-sqm" /></> : null}</small></div>
+          <div className="admin-kpi-card admin-kpi-card--clickable"><span>每平米电耗</span><button type="button" className="admin-kpi-value" data-testid="energy-per-sqm" onClick={() => navigateTo?.("ADM-ENE-001")}>{qty(perSqm, "kWh/㎡")}</button><small>分母=可租面积，查看能源工作台{perSqmKpi.status === "ready" ? <> · <MetricDetailLink navigateTo={navigateTo} metric="energy.electricity_per_sqm" from={businessDate} to={businessDate} projectId={projectId} testid="energy-metric-detail-per-sqm" /></> : null}</small></div>
           <div className="admin-kpi-card admin-kpi-card--clickable"><span>异常读数</span><button type="button" className="admin-kpi-value" data-testid="energy-abnormal-count" onClick={() => navigateTo?.("ADM-ENE-001")}>{abnormalCount === null ? "—" : abnormalCount}</button><small>待核查，查看能源工作台</small></div>
         </div>
         <h3>异常读数明细(实时,与异常计数同口径)</h3>

@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
@@ -140,13 +140,13 @@ class ManualBackfillMetricJdbcIntegrationTests {
         assertThat(repository.readMetricSnapshots(d, merchant).get("risk.manual_backfill")).isEqualByComparingTo("3");
 
         // 明细：项目级只见本项目；数字＝明细合计。
-        AnalyticsRecords.MetricDetailResponse detail = analytics.metricDetail("risk.manual_backfill", null, d, d, 1, 20, Set.of(project));
+        AnalyticsRecords.MetricDetailResponse detail = analytics.metricDetail("risk.manual_backfill", null, d, d, 1, 20, Set.of(project), null);
         assertThat(detail.summaryValue()).isEqualByComparingTo("3");
         assertThat(detail.rows()).hasSize(3).allSatisfy(row -> {
             assertThat(row).containsEntry("sourceType", "locked_backfill").containsEntry("projectId", project);
             assertThat(row).doesNotContainKey("reason");
         });
-        assertThat(analytics.metricDetail("risk.manual_backfill", null, d, d, 1, 20, Set.of(otherProject)).totalRows()).isZero();
+        assertThat(analytics.metricDetail("risk.manual_backfill", null, d, d, 1, 20, Set.of(otherProject), null).totalRows()).isZero();
 
         // 批准剩下那笔：笔数不变，只是状态另列变化。
         act(approver);

@@ -1,13 +1,14 @@
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { DashboardProjectSelect, withProject } from "../components/DashboardProjectSelect";
 import { Sparkline, MiniBars } from "../components/MiniChart";
 import { loadSecondary, loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
 import { hasPermissions } from "../security/PermissionGate";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { GuidedFlowModal } from "../components/GuidedFlowModal";
 import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailEntry";
-import type { AdminPageProps, AnomalyDispositionEventRow, BusinessMetricSnapshotRow, BusinessReviewLockRow, MetricAnomalyRow, MetricDefinitionRow } from "../types";
+import type { AdminPageProps, AnomalyDispositionEventRow, BusinessMetricSnapshotRow, BusinessReviewLockRow, DashboardScope, MetricAnomalyRow, MetricDefinitionRow } from "../types";
 import { formatMetricDomain, formatMetricName } from "../i18n/metricLabels";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { KEY_VALUE_LABELS } from "../i18n/fieldLabels";
@@ -148,6 +149,9 @@ export function BusinessAnalyticsPage({ api, setActionResult, setGlobalError, na
   const [formError, setFormError] = React.useState("");
   // T4.3 分时段客流：traffic-hourly 端点的 24 桶（hour/count）。
   const [hourly, setHourly] = React.useState<Array<{ hour: number; count: number }>>([]);
+  // 第十八批 EO 段 486-R3：页面上选的综合体，空＝没选；实际看的是哪一个以分时段客流响应的 projectId 为准，坪效、品类占比三个数跟它。
+  const project = React.useRef("");
+  const [scope, setScope] = React.useState<DashboardScope | null>(null);
   // V216 真落库：加载时读回已锁定复盘（刷新/换人后仍可见），锁定按钮走后端接口。
   const [reviewLocks, setReviewLocks] = React.useState<BusinessReviewLockRow[]>([]);
   const [locking, setLocking] = React.useState(false);
@@ -172,8 +176,9 @@ export function BusinessAnalyticsPage({ api, setActionResult, setGlobalError, na
   const [timelineLoading, setTimelineLoading] = React.useState(false);
 
   // 第十八批 DB 段 J439-21（已-15「改成店名、人名、单号、百分比」、规矩 40）：项目段写项目名称，取不到照旧写编号。
+  // EO 段 588-R1：商户段写「商户:店名」，段型先认范围码表——通用码表里 merchant 是账号类型「商户员工」。
   function segmentLabel(row: BusinessMetricSnapshotRow) {
-    return row.segmentType === "platform" || !row.segmentType ? "平台" : `${formatBusinessStatus(row.segmentType)}:${row.segmentName ?? row.segmentId ?? "-"}`;
+    return row.segmentType === "platform" || !row.segmentType ? "平台" : `${KEY_VALUE_LABELS.scope_type?.[row.segmentType] ?? formatBusinessStatus(row.segmentType)}:${row.segmentName ?? row.segmentId ?? "-"}`;
   }
 
   function openSnapshotDetail(row: BusinessMetricSnapshotRow) {
@@ -256,7 +261,7 @@ export function BusinessAnalyticsPage({ api, setActionResult, setGlobalError, na
       // 异常=日环比突变检测(阈值经营参数页可调)。演示种子已随 V207 清除。
       const [snapshotRows, hourlyResp, definitionRows, anomalyRows, lockRows] = await Promise.all([
         api.get<BusinessMetricSnapshotRow[]>("/api/v1/analytics/business-metric-snapshots"),
-        loadSecondary(() => api.get<{ businessDate?: string; buckets?: Array<{ hour: number; count: number }> }>("/api/v1/analytics/traffic-hourly"), { buckets: [] as Array<{ hour: number; count: number }> }),
+        loadSecondary(() => api.get<DashboardScope & { businessDate?: string; buckets?: Array<{ hour: number; count: number }> }>(withProject("/api/v1/analytics/traffic-hourly", project.current)), { buckets: [] as Array<{ hour: number; count: number }> }),
         loadSecondary(() => api.get<MetricDefinitionRow[]>("/api/v1/analytics/metric-definitions"), [] as MetricDefinitionRow[]),
         loadSecondaryIfPermitted(canRiskAlert, () => api.get<MetricAnomalyRow[]>("/api/v1/analytics/metric-anomalies"), [] as MetricAnomalyRow[]),
         loadSecondaryIfPermitted(canReviewLock, () => api.get<BusinessReviewLockRow[]>("/api/v1/analytics/review-locks"), [] as BusinessReviewLockRow[]),
@@ -264,6 +269,7 @@ export function BusinessAnalyticsPage({ api, setActionResult, setGlobalError, na
       setSnapshots(snapshotRows);
       setHourly(hourlyResp.data?.buckets ?? []);
       setHourlyNotice(hourlyResp.notice);
+      if (!hourlyResp.notice) setScope(hourlyResp.data);
       setDefinitions(definitionRows.data);
       setDefinitionsNotice(definitionRows.notice);
       setAnomalies(anomalyRows.data);
@@ -301,23 +307,26 @@ export function BusinessAnalyticsPage({ api, setActionResult, setGlobalError, na
     });
   }, [filteredSnapshots]);
 
-  // T4.2/T4.3 三图派生：取最新经营日的平台口径指标值（不受业务域筛选影响，恒为管理层视图）。
-  function latestPlatformSnapshot(metricKey: string): BusinessMetricSnapshotRow | null {
-    const rows = snapshots.filter((row) => row.metricKey === metricKey && (!row.segmentType || row.segmentType === "platform"));
+  // T4.2/T4.3 三图派生：取最新经营日、所选综合体（没选则全平台）的指标值（不受业务域筛选影响，恒为管理层视图）。
+  const projectId = scope?.projectId;
+  function latestSnapshot(metricKey: string): BusinessMetricSnapshotRow | null {
+    const rows = snapshots.filter((row) => row.metricKey === metricKey && (projectId
+      ? row.segmentType === "project" && row.segmentId === projectId
+      : !row.segmentType || row.segmentType === "platform"));
     if (rows.length === 0) return null;
     return [...rows].sort((a, b) => String(b.businessDate ?? "").localeCompare(String(a.businessDate ?? "")))[0] ?? null;
   }
-  function latestPlatformMetric(metricKey: string): number | null {
-    const latest = latestPlatformSnapshot(metricKey);
+  function latestMetric(metricKey: string): number | null {
+    const latest = latestSnapshot(metricKey);
     return latest?.actualValue == null ? null : numberValue(latest.actualValue);
   }
-  const perSqmCent = latestPlatformMetric("revenue.per_sqm"); // 坪效（分/㎡）
+  const perSqmCent = latestMetric("revenue.per_sqm"); // 坪效（分/㎡）
   // 第二批接线（指标登记簿）：品类占比的酒吧实收改走统一明细端点（同快照经营日区间，与明细页同源）；
   // 失败（含无权限）回退最新快照值并隐藏「完整明细」入口。
-  const barSnapshotDate = latestPlatformSnapshot("revenue.bar")?.businessDate ?? "";
-  const barKpi = useMetricKpiValue(api, "revenue.bar", { from: barSnapshotDate, to: barSnapshotDate, enabled: !!barSnapshotDate });
-  const barRevenue = barKpi.status === "ready" && barKpi.value !== null ? barKpi.value : (latestPlatformMetric("revenue.bar") ?? 0);
-  const ticketRevenue = latestPlatformMetric("revenue.ticket") ?? 0;
+  const barSnapshotDate = latestSnapshot("revenue.bar")?.businessDate ?? "";
+  const barKpi = useMetricKpiValue(api, "revenue.bar", { from: barSnapshotDate, to: barSnapshotDate, projectId, enabled: !!barSnapshotDate });
+  const barRevenue = barKpi.status === "ready" && barKpi.value !== null ? barKpi.value : (latestMetric("revenue.bar") ?? 0);
+  const ticketRevenue = latestMetric("revenue.ticket") ?? 0;
   const categoryTotal = barRevenue + ticketRevenue;
   const barShare = categoryTotal > 0 ? (barRevenue / categoryTotal) * 100 : 0;
   const ticketShare = categoryTotal > 0 ? (ticketRevenue / categoryTotal) * 100 : 0;
@@ -426,6 +435,7 @@ export function BusinessAnalyticsPage({ api, setActionResult, setGlobalError, na
   return (
     <section data-testid="business-analytics-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
+      <DashboardProjectSelect scope={scope} disabled={loading} onSelect={(id) => { project.current = id; void reload(); }} />
       <AdminDataState loading={loading} error={error} empty={false} onRetry={reload}>
         {snapshots.length === 0 ? <div className="admin-state admin-empty" data-testid="business-analytics-empty">{TEXT.empty}</div> : (
           <>
@@ -498,7 +508,7 @@ export function BusinessAnalyticsPage({ api, setActionResult, setGlobalError, na
                 <MiniBars values={[barRevenue, ticketRevenue]} width={90} height={36} testid="business-analytics-category-bars" ariaLabel="酒吧与票务收入占比" />
                 <small className="admin-muted-action" data-testid="business-analytics-category-share-note">
                   {categoryTotal > 0 ? `酒吧 ${barShare.toFixed(1)}% · 票务 ${ticketShare.toFixed(1)}%` : "暂无收入数据"}
-                  {barKpi.status === "ready" ? <> · <MetricDetailLink navigateTo={navigateTo} metric="revenue.bar" from={barSnapshotDate} to={barSnapshotDate} testid="business-analytics-metric-detail-bar" /></> : null}
+                  {barKpi.status === "ready" ? <> · <MetricDetailLink navigateTo={navigateTo} metric="revenue.bar" from={barSnapshotDate} to={barSnapshotDate} projectId={projectId} testid="business-analytics-metric-detail-bar" /></> : null}
                 </small>
               </div>
               <div className="admin-chart-block" data-testid="business-analytics-hourly">

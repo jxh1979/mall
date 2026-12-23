@@ -1,4 +1,4 @@
-# P2-D 经营指标快照 API 契约 V0.11
+# P2-D 经营指标快照 API 契约 V0.12
 
 ## 1. 定位
 
@@ -21,6 +21,7 @@
 | `business_date` | date | 业务日期 |
 | `segment_type` | string | 分段类型，例如 `project`、`merchant` |
 | `segment_id` | string/null | 分段对象 ID |
+| `segment_name` | string/null | 分段对象名称：项目段为综合体名称，商户段为店名，商户分项目段为「店名｜综合体名」；平台段与取不到名称的为空（第十八批 EO 段第 588 条） |
 | `actual_value` | decimal | 实际值 |
 | `baseline_value` | decimal/null | 基准值 |
 | `variance_rate` | decimal/null | 偏差率 |

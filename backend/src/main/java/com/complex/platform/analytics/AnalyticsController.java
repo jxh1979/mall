@@ -1,6 +1,7 @@
 package com.complex.platform.analytics;
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
+import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityResultRecord;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityTaskRecord;
@@ -39,17 +40,19 @@ public class AnalyticsController implements com.complex.platform.security.Export
     private final OperatingParamsService operatingParamsService;
     private final com.complex.platform.security.ExportFileService exportFiles;
     private final AuditedOperationExecutor operations;
+    private final ProjectDashboards dashboards;
 
     // 第十八批 N 段第 124 条 124-R5（PGM L738「访问被拒绝也要留痕，便于排查是权限问题还是开关问题。」）：写口任一步失败（权限、范围、校验、
     // 状态冲突）经 AuditedOperationExecutor.recordingFailure 落 OpenAPI 声明的 x-audit-event-failure 再原样抛出。
     public AnalyticsController(AnalyticsService service, AuthorizationService authorizationService,
             OperatingParamsService operatingParamsService, com.complex.platform.security.ExportFileService exportFiles,
-            AuditedOperationExecutor operations) {
+            AuditedOperationExecutor operations, ProjectDashboards dashboards) {
         this.service = service;
         this.authorizationService = authorizationService;
         this.operatingParamsService = operatingParamsService;
         this.exportFiles = exportFiles;
         this.operations = operations;
+        this.dashboards = dashboards;
     }
 
     /** M737 全平台口径：商户、外包照旧由 requirePlatformScope 拒绝；其余须是平台管理员或经勾了「可以查看全部项目」的角色持有该码。 */
@@ -81,6 +84,12 @@ public class AnalyticsController implements com.complex.platform.security.Export
      *  治理地图「只能触及归属在项目或项目公司下……的账号与数据」）→ 可触及项目（可能为空集＝一行不出；项目为空的行不出）。 */
     private static java.util.Set<String> projectIds(AuthorizationService.ProjectReach reach) {
         return reach.platformAdmin() ? null : reach.organizationIds();
+    }
+
+    /** 第十八批 EO 段 486-R2（BSM:1852「只看自己所在项目范围内的 KPI 和明细」）：页面选了综合体就只出那一个，看不了的拒绝；没选照旧。 */
+    private java.util.Set<String> projectIds(AuthorizationService.ProjectReach reach, String projectId) {
+        return projectId == null || projectId.isBlank() ? projectIds(reach)
+                : java.util.Set.of(dashboards.select(reach, projectId).projectId());
     }
 
     /** M737 商户类分析：不是平台管理员、不带商户归属、不是外包账号的员工按可触及项目出在其中经营的商户；其余三种人照旧走 currentMerchantScope()。 */
@@ -123,7 +132,8 @@ public class AnalyticsController implements com.complex.platform.security.Export
     @GetMapping("/dashboards/p0-overview")
     public ApiResponse<OverviewResponse> getP0OverviewDashboard(
             @org.springframework.web.bind.annotation.RequestParam(value = "from", required = false) String from,
-            @org.springframework.web.bind.annotation.RequestParam(value = "to", required = false) String to) {
+            @org.springframework.web.bind.annotation.RequestParam(value = "to", required = false) String to,
+            @org.springframework.web.bind.annotation.RequestParam(value = "project_id", required = false) String projectId) {
         authorizationService.requirePermission("analytics.dashboard.view");
         // T4.1 修日期「假筛选」：前端发 from/to，以 to（退化用 from）为「看哪个经营日」的 as-of 日；
         // 空/非法 → 退回最新 ETL 日。区间跨日求和对余额/比率类指标会算错，待口径确定后再做，当前为单日 as-of。
@@ -131,7 +141,10 @@ public class AnalyticsController implements com.complex.platform.security.Export
         if (asOf == null) {
             asOf = parseOverviewDate(from);
         }
-        return ApiResponse.ok(service.overview(dashboardScope(), asOf));
+        // 第十八批 EO 段 486-R1（PGM:448「项目级操作人员只看本项目范围内的 KPI」）：员工按综合体看；商户、外包、处于外审时段的照旧（下同）。
+        return ApiResponse.ok(dashboards.byProject()
+                ? dashboards.overview(dashboards.select(reach("analytics.dashboard.view"), projectId), null, asOf)
+                : service.overview(dashboardScope(), asOf));
     }
 
     private static java.time.LocalDate parseOverviewDate(String value) {
@@ -146,19 +159,24 @@ public class AnalyticsController implements com.complex.platform.security.Export
     }
 
     @GetMapping("/dashboards/{domain}")
-    public ApiResponse<OverviewResponse> getDomainDashboard(@PathVariable String domain) {
+    public ApiResponse<OverviewResponse> getDomainDashboard(@PathVariable String domain,
+            @org.springframework.web.bind.annotation.RequestParam(value = "project_id", required = false) String projectId) {
         authorizationService.requirePermission("analytics.dashboard.view");
-        return ApiResponse.ok(service.dashboardDomain(domain, dashboardScope()));
+        return ApiResponse.ok(dashboards.byProject()
+                ? dashboards.overview(dashboards.select(reach("analytics.dashboard.view"), projectId), domain, null)
+                : service.dashboardDomain(domain, dashboardScope()));
     }
 
 
     @GetMapping("/traffic-hourly")
     public ApiResponse<HourlyTrafficResponse> getTrafficHourly(
-            @org.springframework.web.bind.annotation.RequestParam(value = "date", required = false) String date) {
+            @org.springframework.web.bind.annotation.RequestParam(value = "date", required = false) String date,
+            @org.springframework.web.bind.annotation.RequestParam(value = "project_id", required = false) String projectId) {
         authorizationService.requirePermission("analytics.dashboard.view");
         // T4.3 分时段客流：date 为空 → 退回最新经营日（与总览日期口径一致）；scope 隔离（商户仅自身票务核销）。
-        return ApiResponse.ok(service.trafficHourly(
-                dashboardScope(), parseOverviewDate(date)));
+        return ApiResponse.ok(dashboards.byProject()
+                ? dashboards.trafficHourly(dashboards.select(reach("analytics.dashboard.view"), projectId), parseOverviewDate(date))
+                : service.trafficHourly(dashboardScope(), parseOverviewDate(date)));
     }
 
     @GetMapping("/group-overview")
@@ -173,11 +191,12 @@ public class AnalyticsController implements com.complex.platform.security.Export
     @GetMapping("/occupancy/vacant-spaces")
     public ApiResponse<PageResponse<AnalyticsRecords.VacantSpaceRow>> listVacantSpaces(
             @org.springframework.web.bind.annotation.RequestParam(value = "limit", required = false, defaultValue = "200") int limit,
-            @org.springframework.web.bind.annotation.RequestParam(value = "offset", required = false, defaultValue = "0") int offset) {
+            @org.springframework.web.bind.annotation.RequestParam(value = "offset", required = false, defaultValue = "0") int offset,
+            @org.springframework.web.bind.annotation.RequestParam(value = "project_id", required = false) String projectId) {
         authorizationService.requirePermission("contract.view");
         // M737：商户、外包照旧被拒；其余只出项目列落在 contract.view 可触及项目内的行（只有平台管理员不过滤，M737-F07）。
         java.util.List<AnalyticsRecords.VacantSpaceRow> items =
-                service.listVacantSpaces(limit, offset, projectIds(reach("contract.view")));
+                service.listVacantSpaces(limit, offset, projectIds(reach("contract.view"), projectId));
         return ApiResponse.ok(new PageResponse<>(items, 1, Math.min(Math.max(limit, 1), 200), items.size()));
     }
 
@@ -185,18 +204,20 @@ public class AnalyticsController implements com.complex.platform.security.Export
     public ApiResponse<PageResponse<AnalyticsRecords.ExpiringContractRow>> listExpiringContracts(
             @org.springframework.web.bind.annotation.RequestParam(value = "window_days", required = false, defaultValue = "90") int windowDays,
             @org.springframework.web.bind.annotation.RequestParam(value = "limit", required = false, defaultValue = "200") int limit,
-            @org.springframework.web.bind.annotation.RequestParam(value = "offset", required = false, defaultValue = "0") int offset) {
+            @org.springframework.web.bind.annotation.RequestParam(value = "offset", required = false, defaultValue = "0") int offset,
+            @org.springframework.web.bind.annotation.RequestParam(value = "project_id", required = false) String projectId) {
         authorizationService.requirePermission("contract.view");
         java.util.List<AnalyticsRecords.ExpiringContractRow> items =
-                service.listExpiringContracts(windowDays, limit, offset, projectIds(reach("contract.view")));
+                service.listExpiringContracts(windowDays, limit, offset, projectIds(reach("contract.view"), projectId));
         return ApiResponse.ok(new PageResponse<>(items, 1, Math.min(Math.max(limit, 1), 200), items.size()));
     }
 
     // 第十八批 DB 段 J438-06（BSM:1839、PGM:272）：车位出租明细；范围同 listVacantSpaces（M737-F07）。
     @GetMapping("/occupancy/parking-rental")
-    public ApiResponse<AnalyticsRecords.ParkingRentalDetail> getParkingRentalDetail() {
+    public ApiResponse<AnalyticsRecords.ParkingRentalDetail> getParkingRentalDetail(
+            @org.springframework.web.bind.annotation.RequestParam(value = "project_id", required = false) String projectId) {
         authorizationService.requirePermission("contract.view");
-        return ApiResponse.ok(service.parkingRentalDetail(projectIds(reach("contract.view"))));
+        return ApiResponse.ok(service.parkingRentalDetail(projectIds(reach("contract.view"), projectId)));
     }
 
     @GetMapping("/monthly-comparison")
@@ -283,12 +304,15 @@ public class AnalyticsController implements com.complex.platform.security.Export
 
     @GetMapping("/rent-to-sales")
     public ApiResponse<AnalyticsRecords.RentToSalesResponse> rentToSales(
-            @org.springframework.web.bind.annotation.RequestParam(value = "month", required = false) String month) {
+            @org.springframework.web.bind.annotation.RequestParam(value = "month", required = false) String month,
+            @org.springframework.web.bind.annotation.RequestParam(value = "project_id", required = false) String projectId) {
         // P1c 店级/业态级租售比：租金(月租+营业额抽成) / 第三方回流营业额；店级/业态级/平台级三档，
         // 平台级分母含未归属营业额（诚实标注）。跨商户平台级聚合→ fail-closed 拒绝商户级调用方；
         // M737：其余按 contract.view 可触及的项目出在其中经营的商户，平台合计只给能看全平台的人。
         authorizationService.requirePermission("contract.view");
-        return ApiResponse.ok(service.rentToSales(month, reach("contract.view")));
+        AuthorizationService.ProjectReach reach = reach("contract.view");
+        return ApiResponse.ok(service.rentToSales(month, projectId == null || projectId.isBlank() ? reach
+                : new AuthorizationService.ProjectReach(false, false, null, false, projectIds(reach, projectId))));
     }
 
     @GetMapping("/abandoned-entitlement-revenue")
@@ -314,20 +338,22 @@ public class AnalyticsController implements com.complex.platform.security.Export
     public ApiResponse<PageResponse<AnalyticsRecords.OverdueWorkOrderRow>> listOverdueWorkOrders(
             @org.springframework.web.bind.annotation.RequestParam(value = "source", required = false, defaultValue = "facility") String source,
             @org.springframework.web.bind.annotation.RequestParam(value = "limit", required = false, defaultValue = "200") int limit,
-            @org.springframework.web.bind.annotation.RequestParam(value = "offset", required = false, defaultValue = "0") int offset) {
+            @org.springframework.web.bind.annotation.RequestParam(value = "offset", required = false, defaultValue = "0") int offset,
+            @org.springframework.web.bind.annotation.RequestParam(value = "project_id", required = false) String projectId) {
         authorizationService.requirePermission("facility.work_order.manage");
         java.util.List<AnalyticsRecords.OverdueWorkOrderRow> items =
-                service.listOverdueWorkOrders(source, limit, offset, projectIds(reach("facility.work_order.manage")));
+                service.listOverdueWorkOrders(source, limit, offset, projectIds(reach("facility.work_order.manage"), projectId), projectId);
         return ApiResponse.ok(new PageResponse<>(items, 1, Math.min(Math.max(limit, 1), 200), items.size()));
     }
 
     @GetMapping("/energy/abnormal-readings")
     public ApiResponse<PageResponse<AnalyticsRecords.AbnormalReadingRow>> listAbnormalReadings(
             @org.springframework.web.bind.annotation.RequestParam(value = "limit", required = false, defaultValue = "200") int limit,
-            @org.springframework.web.bind.annotation.RequestParam(value = "offset", required = false, defaultValue = "0") int offset) {
+            @org.springframework.web.bind.annotation.RequestParam(value = "offset", required = false, defaultValue = "0") int offset,
+            @org.springframework.web.bind.annotation.RequestParam(value = "project_id", required = false) String projectId) {
         authorizationService.requirePermission("energy.reading.manage");
         java.util.List<AnalyticsRecords.AbnormalReadingRow> items =
-                service.listAbnormalReadings(limit, offset, projectIds(reach("energy.reading.manage")));
+                service.listAbnormalReadings(limit, offset, projectIds(reach("energy.reading.manage"), projectId), projectId);
         return ApiResponse.ok(new PageResponse<>(items, 1, Math.min(Math.max(limit, 1), 200), items.size()));
     }
 
@@ -335,10 +361,11 @@ public class AnalyticsController implements com.complex.platform.security.Export
     public ApiResponse<PageResponse<AnalyticsRecords.ArDebtorRow>> listOverdueDebtors(
             @org.springframework.web.bind.annotation.RequestParam(value = "bucket", required = false) String bucket,
             @org.springframework.web.bind.annotation.RequestParam(value = "limit", required = false, defaultValue = "200") int limit,
-            @org.springframework.web.bind.annotation.RequestParam(value = "offset", required = false, defaultValue = "0") int offset) {
+            @org.springframework.web.bind.annotation.RequestParam(value = "offset", required = false, defaultValue = "0") int offset,
+            @org.springframework.web.bind.annotation.RequestParam(value = "project_id", required = false) String projectId) {
         authorizationService.requirePermission("finance.ar_ap.view");
         java.util.List<AnalyticsRecords.ArDebtorRow> items =
-                service.listOverdueDebtors(bucket, limit, offset, projectIds(reach("finance.ar_ap.view")));
+                service.listOverdueDebtors(bucket, limit, offset, projectIds(reach("finance.ar_ap.view"), projectId));
         return ApiResponse.ok(new PageResponse<>(items, 1, Math.min(Math.max(limit, 1), 200), items.size()));
     }
 
@@ -537,19 +564,25 @@ public class AnalyticsController implements com.complex.platform.security.Export
         if (merchantId != null && !merchantId.isBlank()) {
             throw ApiException.badRequest("VALIDATION_FAILED", "登记指标不支持商户维度（merchant_id）过滤");
         }
-        if (projectId != null && !projectId.isBlank()) {
-            // 作用域由 token 派生（防越权：不接受客户端指定项目），项目级只能看自己可查看的项目。
-            throw ApiException.badRequest("VALIDATION_FAILED", "作用域由登录身份派生，不接受客户端指定项目维度（project_id）过滤");
+        // 第十八批 EO 段 486-R2、486-R4、584-R1：指定综合体只收窄本人可触及的范围；看板卡片能按综合体切开的几项，看不了全平台的人不指定时与看板同一默认。
+        boolean whole = reach.platformAdmin() || reach.allProjects();
+        boolean split = MetricRegistry.isProjectSplit(definition);
+        if (split && !dashboards.byProject()
+                && (!whole || "parking".equals(definition.windowDomain()) && AuditDataWindow.current().isPresent())) {
+            // 派驻酒吧、处于外审时段的人看板不按综合体出，明细照旧不给；外审按时段放开归第 643 条。
+            throw ApiException.forbidden("PLATFORM_METRIC_PROJECT_FORBIDDEN", "该指标的明细暂不能按您当前的身份查看");
         }
+        String selected = projectId != null && !projectId.isBlank() || split && !whole
+                ? dashboards.select(reach, projectId).projectId() : null;
         // 项目作用域收紧（2026-07-19 用户拍板；M737 改按可跨项目角色判定）：平台管理员→null=看平台全量（不变）；
         // 勾了全部项目的人看没有项目列的指标→null=平台全量（治理地图「KPI 可见性分层」：「全平台合计只给平台管理员和勾选了「可以查看全部项目」的人看」）；
         // 其余一律传可触及项目的集合：登记了项目列的指标按它过滤——勾了全部项目的人也过滤（治理地图「权限规则」：
         // 「平台公司员工、平台管理员、最高权限、外部机构账号一律碰不到」，人事类指标的来源表里有这些账号）；
         // platform_only 指标遇非 null → 服务层 fail-closed 403。
-        java.util.Set<String> projectScope =
-                reach.platformAdmin() || (reach.allProjects() && !MetricRegistry.isProjectScoped(definition))
+        java.util.Set<String> projectScope = selected != null ? java.util.Set.of(selected)
+                : reach.platformAdmin() || (reach.allProjects() && !MetricRegistry.isProjectScoped(definition))
                         ? null : reach.organizationIds();
-        return ApiResponse.ok(service.metricDetail(metric, part, parseOverviewDate(from), parseOverviewDate(to), page, size, projectScope));
+        return ApiResponse.ok(service.metricDetail(metric, part, parseOverviewDate(from), parseOverviewDate(to), page, size, projectScope, selected));
     }
 
     @GetMapping("/metric-anomalies")

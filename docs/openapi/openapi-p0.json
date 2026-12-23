@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.82",
+    "version": "V1.83",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -3060,7 +3060,7 @@
         ],
         "operationId": "listBusinessMetricSnapshots",
         "summary": "List P2 business metric snapshots for operational analytics",
-        "description": "List P2 business metric snapshots for operational analytics. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. M737：平台管理员看全表；其余人按 analytics.dashboard.view 可触及的项目逐行留——平台段只给经勾选了「可以查看全部项目」的角色持有该权限的人，项目段只出可触及项目的，商户段只出在可触及项目内经营的商户的，其他分段不出。18F 第 80 条：另有商户分项目段 merchant_project（segment_id＝商户编号|项目编号，金额按应收、售票订单、库存、补录各自的项目拆，酒吧按酒吧商户的主项目）；商户合计段改为只给经勾选了「可以查看全部项目」的角色持有该权限的人，商户分项目段只出项目可触及且商户在可触及项目内经营的。第十八批 DB 段 439-R1/R2（裁决 M737-iter1「汇总按项目拆分」）：项目段（segment_type=project，segment_id＝项目编号）的日快照与月度快照都按真实项目编号写，不再写合成项目 project_1。按项目写的指标：出租类与停车五项、收入（售票、酒吧、退款、合同租金、净收入、通票分摊、坪效）、核销与发放（按订单所属项目）、库存、补录、欠费账龄与月内回款、到期合同、设施工单、能耗、招商漏斗、游乐客流（按核销所属综合体）；只出平台段的指标：会员新增、待复核、第三方回流、租售比、商户服务工单。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。第十八批 DB 段 J439-21：项目段（segment_type=project）各行另带 segment_name＝项目名称；其余分段与取不到名称的为空，页面照旧写编号。",
+        "description": "List P2 business metric snapshots for operational analytics. Must follow formal OpenAPI schema, permission, data scope, idempotency and audit event requirements. M737：平台管理员看全表；其余人按 analytics.dashboard.view 可触及的项目逐行留——平台段只给经勾选了「可以查看全部项目」的角色持有该权限的人，项目段只出可触及项目的，商户段只出在可触及项目内经营的商户的，其他分段不出。18F 第 80 条：另有商户分项目段 merchant_project（segment_id＝商户编号|项目编号，金额按应收、售票订单、库存、补录各自的项目拆，酒吧按酒吧商户的主项目）；商户合计段改为只给经勾选了「可以查看全部项目」的角色持有该权限的人，商户分项目段只出项目可触及且商户在可触及项目内经营的。第十八批 DB 段 439-R1/R2（裁决 M737-iter1「汇总按项目拆分」）：项目段（segment_type=project，segment_id＝项目编号）的日快照与月度快照都按真实项目编号写，不再写合成项目 project_1。按项目写的指标：出租类与停车五项、收入（售票、酒吧、退款、合同租金、净收入、通票分摊、坪效）、核销与发放（按订单所属项目）、库存、补录、欠费账龄与月内回款、到期合同、设施工单、能耗、招商漏斗、游乐客流（按核销所属综合体）；只出平台段的指标：会员新增、待复核、第三方回流、租售比、商户服务工单。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。第十八批 DB 段 J439-21、EO 段 588-R1：segment_name 在项目段（segment_type=project）为项目名称，商户段为店名，商户分项目段为「店名｜综合体名」；平台段与取不到名称的为空，页面照旧写编号。",
         "x-permission": "analytics.dashboard.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -3128,6 +3128,17 @@
         "x-idempotency-required": false,
         "x-audit-event-success": "analytics.dashboard_viewed",
         "x-audit-event-failure": "analytics.dashboard_view_failed",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "description": "只看哪个综合体（综合体项目编号）；不填按本人范围取，见接口说明。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "$ref": "#/components/responses/Success"
@@ -3135,12 +3146,15 @@
           "403": {
             "$ref": "#/components/responses/Error"
           },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
           "500": {
             "$ref": "#/components/responses/Error"
           }
         },
         "x-auth-context": "staff-token",
-        "description": "M737。平台管理员与经勾选了「可以查看全部项目」的角色持有 analytics.dashboard.view 的人得平台口径；带商户归属的账号只看本商户；其余人 403（MERCHANT_SCOPE_REQUIRED）。 ROOT-04：revenue.thirdparty 为餐饮/零售已入账回流订单金额（分），不计入 revenue.net；supply.received 的 value 为空，dimension.groups 按商品及单位分列当日合格接收、实到、拒收与到货次数（不跨单位相加）；risk.manual_backfill 的 value 为当日提交的补录笔数，dimension.statusCounts 按状态分列。"
+        "description": "M737。平台管理员与经勾选了「可以查看全部项目」的角色持有 analytics.dashboard.view 的人得平台口径；带商户归属的账号只看本商户；其余员工按综合体看（见下）；外包账号，以及处于外审时段又看不了全平台的人 403（MERCHANT_SCOPE_REQUIRED）。 ROOT-04：revenue.thirdparty 为餐饮/零售已入账回流订单金额（分），不计入 revenue.net；supply.received 的 value 为空，dimension.groups 按商品及单位分列当日合格接收、实到、拒收与到货次数（不跨单位相加）；risk.manual_backfill 的 value 为当日提交的补录笔数，dimension.statusCounts 按状态分列。 第十八批 EO 段 486-R1（PGM:448「全平台合计只给平台管理员和勾选了「可以查看全部项目」的人看；只逐个勾选了项目的人，只能分别查看被选中项目各自的数据。」；BSM:1852）：员工一次看一个综合体，不给几个综合体的合计。带 project_id 即看该综合体；不带时，能看全平台的人得全平台合计，其余人得本人所属综合体，所属的不在可看范围内时取可看清单第一个（启用在前、按名称）。能看全平台的人传不存在的综合体 404 PROJECT_NOT_FOUND；其余人传看不了的综合体，或一个可看的都没有，403 CROSS_PROJECT_FORBIDDEN。带商户归属、派驻酒吧、外包、处于外审时段的账号范围照旧，project_id 不起作用。响应增三个可空字段：project_id、project_name 为当前所看综合体，两者为空即全平台合计或商户口径；projects 为本人可换看的综合体（每项 id、name），范围照旧的几种账号为空。综合体口径取该综合体的项目段快照与它自己的营业日，没传日期时看它此刻的营业日，还没有这一天的快照时看最近有快照的一天，其中库存、缺货、欠费账龄、出租与车位、到期合同、设施工单积压这些存量取最新一天写的数；来源没有综合体归属的指标（新增会员、待复核、第三方回流收入、租售比、商户服务工单三项）value 为空、note 写「本指标只有全平台合计」，其余没有数的写「该综合体当日没有这项数据」。585-R1（BSM:1683「按综合体分别配置」）：多个综合体各按自己的营业日切，全平台合计＝各综合体之和，没有综合体归属的记录用默认营业日。587-R1（PGM:287 界面全中文）：各指标 note 为中文。"
       }
     },
     "/api/v1/analytics/dashboards/{domain}": {
@@ -3150,7 +3164,7 @@
         ],
         "operationId": "getAnalyticsDomainDashboard",
         "summary": "P0 经营看板下钻（按域）",
-        "description": "按业务域下钻经营看板指标（metric_code map），经 currentMerchantScope 行级隔离。 M737：平台管理员与经勾选了「可以查看全部项目」的角色持有 analytics.dashboard.view 的人得平台口径；带商户归属的账号只看本商户；其余人 403（MERCHANT_SCOPE_REQUIRED）。",
+        "description": "按业务域下钻经营看板指标（metric_code map），经 currentMerchantScope 行级隔离。 M737：平台管理员与经勾选了「可以查看全部项目」的角色持有 analytics.dashboard.view 的人得平台口径；带商户归属的账号只看本商户；其余员工按综合体看（见下）；外包账号，以及处于外审时段又看不了全平台的人 403（MERCHANT_SCOPE_REQUIRED）。 第十八批 EO 段 486-R1（PGM:448「全平台合计只给平台管理员和勾选了「可以查看全部项目」的人看；只逐个勾选了项目的人，只能分别查看被选中项目各自的数据。」；BSM:1852）：员工一次看一个综合体，不给几个综合体的合计。带 project_id 即看该综合体；不带时，能看全平台的人得全平台合计，其余人得本人所属综合体，所属的不在可看范围内时取可看清单第一个（启用在前、按名称）。能看全平台的人传不存在的综合体 404 PROJECT_NOT_FOUND；其余人传看不了的综合体，或一个可看的都没有，403 CROSS_PROJECT_FORBIDDEN。带商户归属、派驻酒吧、外包、处于外审时段的账号范围照旧，project_id 不起作用。响应增三个可空字段：project_id、project_name 为当前所看综合体，两者为空即全平台合计或商户口径；projects 为本人可换看的综合体（每项 id、name），范围照旧的几种账号为空。综合体口径取该综合体的项目段快照与它自己的营业日，没传日期时看它此刻的营业日，还没有这一天的快照时看最近有快照的一天，其中库存、缺货、欠费账龄、出租与车位、到期合同、设施工单积压这些存量取最新一天写的数；来源没有综合体归属的指标（新增会员、待复核、第三方回流收入、租售比、商户服务工单三项）value 为空、note 写「本指标只有全平台合计」，其余没有数的写「该综合体当日没有这项数据」。585-R1（BSM:1683「按综合体分别配置」）：多个综合体各按自己的营业日切，全平台合计＝各综合体之和。587-R1（PGM:287 界面全中文）：各指标 note 为中文。",
         "parameters": [
           {
             "name": "domain",
@@ -3161,6 +3175,15 @@
               "maxLength": 64
             },
             "description": "看板下钻业务域（如 finance/bar/ticketing/amusement/inventory/customer/governance）。"
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "description": "只看哪个综合体（综合体项目编号）；不填按本人范围取，见接口说明。",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "x-permission": "analytics.dashboard.view",
@@ -3176,6 +3199,9 @@
             "$ref": "#/components/responses/Success"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -3601,7 +3627,7 @@
         ],
         "operationId": "listMetricDefinitions",
         "summary": "查询指标定义",
-        "description": "用于查询指标定义。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。",
+        "description": "用于查询指标定义。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。 第十八批 EO 段 587-R1（PGM:287 界面全中文）：calculation_note 为中文说明，由看板定时作业写入，与看板各指标 note 用同一份说明。",
         "x-permission": "analytics.dashboard.view",
         "x-data-scope": "project",
         "x-terminal-allowed": [
@@ -3631,7 +3657,7 @@
         ],
         "operationId": "getMetricDetail",
         "summary": "KPI统一指标明细(指标登记簿)",
-        "description": "统一明细端点(2026-07-18 拍板方案A): 按代码内指标登记簿(MetricRegistry)返回分页明细行+合计校验值+口径说明+数据截至时间, 保证「页面数字=明细合计」同源。口径铁律: 可加=区间求和; 比率=分子/分母(part 两页签); 余额=区间末值(取 to, from 不参与)。除本操作 x-permission 外, 服务端按登记项权限码二次校验(首批: revenue.ticket=analytics.dashboard.view; finance.recon_diff_count=finance.reconciliation.view; energy.total_electricity 与 energy.electricity_per_sqm=energy.reading.manage; finance.ar_balance=finance.ar_ap.view)。project_id/merchant_id 为预留维度参数, 首批平台口径指标不支持, 传入即 VALIDATION_FAILED。未登记 metric 亦为 VALIDATION_FAILED(fail-closed)。 M737：可触及项目取 analytics.dashboard.view 与登记项权限码两项的交集。登记了项目列的指标：平台管理员看全量，其余人只出可触及项目内的行与合计。没有项目列的指标：平台管理员与两项权限都经勾选了「可以查看全部项目」的角色持有的人看平台全量，其余人 403（PLATFORM_METRIC_PROJECT_FORBIDDEN）。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。 ROOT-04：另登记 revenue.thirdparty（第三方回流收入，登记项权限 analytics.dashboard.view，平台口径）、supply.received（采购到货，登记项权限 inventory.purchase_request.view，按项目列过滤）、risk.manual_backfill（补录数量，登记项权限 governance.supervisor_review.view，按项目列过滤）；supply.received 按商品及单位分列、summary_value 为空，另返回 group_columns（分组表头）与 groups（按商品及单位的合格接收、实到、拒收与到货次数，与明细同谓词），其余指标这两项为空。 第十八批 AL 段 240-R3（ENUM:192「结算状态 草稿、待复核、已确认、已调整、已归档」；第十八批裁决 54「通票流水（随所属月结单）」）：结算三指标（settlement.transaction_count、settlement.verified_amount、settlement.verified_count）明细行的「结算状态」列为 settlementState（五态派生值，同 listSettlementTransactions 的 settlement_state），不再返回流水原值 settlementStatus。 第十八批 DE 段 J462-38（PGM:686「客人的姓名与手机号默认脱敏」）：团体预订两指标（amusement.group_booking_count、amusement.group_reserved_capacity）明细的客户名称 customerName 对最高权限以外的账号打码，口径同 listAmusementGroupBookings。",
+        "description": "统一明细端点(2026-07-18 拍板方案A): 按代码内指标登记簿(MetricRegistry)返回分页明细行+合计校验值+口径说明+数据截至时间, 保证「页面数字=明细合计」同源。口径铁律: 可加=区间求和; 比率=分子/分母(part 两页签); 余额=区间末值(取 to, from 不参与)。除本操作 x-permission 外, 服务端按登记项权限码二次校验(首批: revenue.ticket=analytics.dashboard.view; finance.recon_diff_count=finance.reconciliation.view; energy.total_electricity 与 energy.electricity_per_sqm=energy.reading.manage; finance.ar_balance=finance.ar_ap.view)。merchant_id 为预留维度参数, 传入即 VALIDATION_FAILED; project_id 见末段第十八批 EO 段。未登记 metric 亦为 VALIDATION_FAILED(fail-closed)。 M737：可触及项目取 analytics.dashboard.view 与登记项权限码两项的交集。登记了项目列的指标：平台管理员看全量，其余人只出可触及项目内的行与合计。没有项目列的指标：平台管理员与两项权限都经勾选了「可以查看全部项目」的角色持有的人看平台全量，其余人 403（PLATFORM_METRIC_PROJECT_FORBIDDEN），能按综合体切开的几项除外、见末段。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。 ROOT-04：另登记 revenue.thirdparty（第三方回流收入，登记项权限 analytics.dashboard.view，平台口径）、supply.received（采购到货，登记项权限 inventory.purchase_request.view，按项目列过滤）、risk.manual_backfill（补录数量，登记项权限 governance.supervisor_review.view，按项目列过滤）；supply.received 按商品及单位分列、summary_value 为空，另返回 group_columns（分组表头）与 groups（按商品及单位的合格接收、实到、拒收与到货次数，与明细同谓词），其余指标这两项为空。 第十八批 AL 段 240-R3（ENUM:192「结算状态 草稿、待复核、已确认、已调整、已归档」；第十八批裁决 54「通票流水（随所属月结单）」）：结算三指标（settlement.transaction_count、settlement.verified_amount、settlement.verified_count）明细行的「结算状态」列为 settlementState（五态派生值，同 listSettlementTransactions 的 settlement_state），不再返回流水原值 settlementStatus。 第十八批 DE 段 J462-38（PGM:686「客人的姓名与手机号默认脱敏」）：团体预订两指标（amusement.group_booking_count、amusement.group_reserved_capacity）明细的客户名称 customerName 对最高权限以外的账号打码，口径同 listAmusementGroupBookings。 第十八批 EO 段（BSM:1840「总控上每一张汇总卡片都能点开看明细——卡片上的数字就是它下面明细的合计」；BSM:1852；BSM:1830）：①486-R2，project_id 指定只看哪个综合体，只在本人可触及范围内收窄，不带时照旧；能看全平台的人传不存在的综合体 404 PROJECT_NOT_FOUND，其余人传看不了的综合体 403 CROSS_PROJECT_FORBIDDEN。没有项目列、又不能按综合体切开的指标带 project_id 一律 403 PLATFORM_METRIC_PROJECT_FORBIDDEN。没传日期时，指定的取该综合体此刻的营业日，不指定的取最先换日的综合体的当天，都与看板同一天（缺省取全部历史的指标不变）；指定后 summary_note 写「本明细只含综合体「名称」」。②486-R4，revenue.ticket、verify.done、revenue.bar、energy.total_electricity、energy.electricity_per_sqm 与停车五项能按综合体切开：看不了全平台的人也能看，不带 project_id 时与看板同一默认（本人所属综合体，不在可看范围内取第一个）；能看全平台的人不带 project_id 仍是平台全量。派驻酒吧的账号、处于外审时段又看不了全平台的人看这几项，以及处于外审时段的人看停车五项，403 PLATFORM_METRIC_PROJECT_FORBIDDEN。③584-R1，登记停车五项，登记项权限 analytics.dashboard.view，与看板卡片用同一组取数条件：parking.utilization_rate（车位使用率）、parking.daily_turnover（车位日周转次数，只算结束日期那一天）、parking.revenue（停车收入）、parking.credit_share（停车抵免占比）、parking.avg_stay_minutes（平均停留时长，逐辆四舍五入到分钟再相加）。使用率与抵免占比单位为「%」、值是小数；停车收入为可加类，其余四项为比率类，分母为 0 时 summary_value 为空、summary_note 写明原因。停车收入逐笔列平台收的临停费、停车系统自收的临停费（平台已收的不重复列）与车位月租；车位月租按账期首日计入（列 period 为月租账期），作废的账期不列；最多统计到最新营业日，summary_note 写「停车收入统计到」该日。④585-R1（BSM:1683「按综合体分别配置」）：多个综合体各按自己的营业日切，全平台合计＝各综合体之和；合同应收类按日期、新增会员与酒吧域几项明细的取窗不变。",
         "x-permission": "analytics.dashboard.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -3665,6 +3691,7 @@
             "name": "project_id",
             "in": "query",
             "required": false,
+            "description": "只看哪个综合体（综合体项目编号）；不填按本人范围取，见接口说明。",
             "schema": {
               "type": "string"
             }
@@ -3722,6 +3749,9 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -41222,7 +41252,7 @@
             "description": "汇总维度：project(默认)按项目 / entity 按法律主体下钻。"
           }
         ],
-        "description": "M737。按 analytics.group.view 可触及的项目出行：平台管理员与经勾选了「可以查看全部项目」的角色持有该权限的人看全部项目行，没有分项目快照时回退的平台口径一行也只给这两类人；其余人只出可触及项目的行（groupBy=entity 只合并这些项目，平均值与低于基准标记只按出现的行算），没有可见行时项目列表为空。第十八批 DB 段 439-R1/R2（裁决 M737-iter1「汇总按项目拆分」）：项目行取真实项目编号的项目段快照，不再是合成项目 project_1；只列至少带一个集团目录指标（净收入、售票、酒吧、客流、核销、待复核）的项目，只带出租类等目录外指标的项目不出行。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。第十八批 DB 段 J439-08：项目行 merchant_count＝当日在本项目有商户分项目快照（segment_type=merchant_project）的去重商户数，与回退行、全平台合计行的商户数（当日有商户段快照的商户数）同一口径按项目拆。J439-23：有项目行时，平台管理员（含最高权限）与经勾选了「可以查看全部项目」的角色持有该权限的人，在 projects 首行另得一行全平台合计（project_id=platform、project_name「全平台合计」，指标取平台段快照，商户数同回退行，不参与平均值与低于基准标记），按项目、按主体两种分组都有；其余人不出这一行；没有项目行时的回退行不变。"
+        "description": "M737。按 analytics.group.view 可触及的项目出行：平台管理员与经勾选了「可以查看全部项目」的角色持有该权限的人看全部项目行，没有分项目快照时回退的平台口径一行也只给这两类人；其余人只出可触及项目的行（groupBy=entity 只合并这些项目，平均值与低于基准标记只按出现的行算），没有可见行时项目列表为空。第十八批 DB 段 439-R1/R2（裁决 M737-iter1「汇总按项目拆分」）：项目行取真实项目编号的项目段快照，不再是合成项目 project_1；只列至少带一个集团目录指标（净收入、售票、酒吧、客流、核销、待复核）的项目，只带出租类等目录外指标的项目不出行。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。第十八批 DB 段 J439-08：项目行 merchant_count＝当日在本项目有商户分项目快照（segment_type=merchant_project）的去重商户数，与回退行、全平台合计行的商户数（当日有商户段快照的商户数）同一口径按项目拆。J439-23：有项目行时，平台管理员（含最高权限）与经勾选了「可以查看全部项目」的角色持有该权限的人，在 projects 首行另得一行全平台合计（project_id=platform、project_name「全平台合计」，指标取平台段快照，商户数同回退行，不参与平均值与低于基准标记），按项目、按主体两种分组都有；其余人不出这一行；没有项目行时的回退行不变。 第十八批 EO 段 591-R1（PGM:287 界面全中文；PGM:447）：groupBy=entity 时各行 project_name 为主体名称，没有关联主体的为「未关联主体」，查不到名称的写编号；project_id 仍是主体编号或 entity_unassigned，数值不变。"
       }
     },
     "/api/v1/ticketing/refunds/{refund_id}/lines": {
@@ -43925,7 +43955,7 @@
         ],
         "operationId": "getAnalyticsTrafficHourly",
         "summary": "分时段客流分布",
-        "description": "T4.3：按经营日窗口对成功核销 created_at 小时分桶（0~23 共 24 桶）；date 为空退回最新经营日，按 scope 隔离。 M737：平台管理员与经勾选了「可以查看全部项目」的角色持有 analytics.dashboard.view 的人得平台口径；带商户归属的账号只看本商户；其余人 403（MERCHANT_SCOPE_REQUIRED）。",
+        "description": "T4.3：按经营日窗口对成功核销 created_at 小时分桶（0~23 共 24 桶）；date 为空退回最新经营日，按 scope 隔离。 M737：平台管理员与经勾选了「可以查看全部项目」的角色持有 analytics.dashboard.view 的人得平台口径；带商户归属的账号只看本商户；其余员工按综合体看（见下）；外包账号，以及处于外审时段又看不了全平台的人 403（MERCHANT_SCOPE_REQUIRED）。 第十八批 EO 段 486-R1（PGM:448「全平台合计只给平台管理员和勾选了「可以查看全部项目」的人看；只逐个勾选了项目的人，只能分别查看被选中项目各自的数据。」；BSM:1852）：员工一次看一个综合体，不给几个综合体的合计。带 project_id 即看该综合体；不带时，能看全平台的人得全平台合计，其余人得本人所属综合体，所属的不在可看范围内时取可看清单第一个（启用在前、按名称）。能看全平台的人传不存在的综合体 404 PROJECT_NOT_FOUND；其余人传看不了的综合体，或一个可看的都没有，403 CROSS_PROJECT_FORBIDDEN。带商户归属、派驻酒吧、外包、处于外审时段的账号范围照旧，project_id 不起作用。响应增三个可空字段：project_id、project_name 为当前所看综合体，两者为空即全平台合计或商户口径；projects 为本人可换看的综合体（每项 id、name），范围照旧的几种账号为空。综合体口径只数该综合体的票务核销与游乐核销，日期取法同看板。585-R1（BSM:1683「按综合体分别配置」）：多个综合体各按自己的营业日切，全平台合计＝各综合体之和。",
         "parameters": [
           {
             "name": "date",
@@ -43936,6 +43966,15 @@
               "format": "date"
             },
             "description": "as-of 经营日（YYYY-MM-DD），空=最新经营日。"
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "description": "只看哪个综合体（综合体项目编号）；不填按本人范围取，见接口说明。",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "x-permission": "analytics.dashboard.view",
@@ -43952,6 +43991,9 @@
             "$ref": "#/components/responses/Success"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -54643,7 +54685,7 @@
         ],
         "operationId": "listArOverdueDebtors",
         "summary": "欠费商户明细排行(账龄钻取)",
-        "description": "BI S2(2026-07-02 拍板):按未清金额降序的欠费商户实时明细,与账龄快照同过滤同口径 (direction=receivable、未结清、已过应收日);bucket 过滤 a0_30/a31_60/a61_90/a90p。 M737：按 finance.ar_ap.view 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）只出应收行项目落在可触及项目内的行（先过滤再按商户汇总），项目为空的行不出。18F 第 80 条：按商户与应收所属项目分行，每行带 project_id，能到多个项目的人看同一商户在各项目的欠费各一行、不合成一行。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。",
+        "description": "BI S2(2026-07-02 拍板):按未清金额降序的欠费商户实时明细,与账龄快照同过滤同口径 (direction=receivable、未结清、已过应收日);bucket 过滤 a0_30/a31_60/a61_90/a90p。 M737：按 finance.ar_ap.view 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）只出应收行项目落在可触及项目内的行（先过滤再按商户汇总），项目为空的行不出。18F 第 80 条：按商户与应收所属项目分行，每行带 project_id，能到多个项目的人看同一商户在各项目的欠费各一行、不合成一行。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。 第十八批 EO 段 486-R2（BSM:1852「只看自己所在项目范围内的 KPI 和明细」；PGM:448）：project_id 指定只看哪个综合体，只在本人可触及范围内收窄，不带时照旧；能看全平台的人传不存在的综合体 404 PROJECT_NOT_FOUND，其余人传看不了的综合体 403 CROSS_PROJECT_FORBIDDEN。",
         "x-permission": "finance.ar_ap.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -54683,6 +54725,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "description": "只看哪个综合体（综合体项目编号）；不填按本人范围取，见接口说明。",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -54693,6 +54744,9 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -54709,7 +54763,7 @@
         ],
         "operationId": "listVacantSpaces",
         "summary": "空置铺位明细(出租率钻取)",
-        "description": "BI S3(2026-07-02 拍板):未出租的商铺/摊位实时明细,与出租率快照同过滤同口径 (shop/booth、非人工不可租、无生效合同覆盖当日),含推导租赁态(已退租/洽谈中/空置,按此优先级)。第十八批 DV 段 582-R1：洽谈中须满足以下条件。线索未签约、未流失、未搁置，且该铺位的招商意向尚未起草合同，或所起草合同仍在草拟或审批中（含驳回退回草拟）。起草了合同的以合同绑的铺位为准，意向上的铺位不回写（第十八批 FE 段第 809 条）。审批全部通过后该意向不再计入洽谈中。CG-09：与铺位看板 listSpaceRentalStatus 共用同一推导——最近一份合同存在未结清退租结算单(结算单开立起、含合同仍 effective)或租期已结束而未结清即「已退租」且不计入已租面积,结算完成(settled)即转空置;只有已签约未生效合同的铺位不算已退租。第十八批 DB 段 437-R1：已签待交铺位（与 listSpaceRentalStatus 已签待交同口径：绑定待生效合同，或已生效但未到生效日的合同）不列入。 M737：按 contract.view 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）只出铺位项目落在可触及项目内的行，项目为空的行不出。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。",
+        "description": "BI S3(2026-07-02 拍板):未出租的商铺/摊位实时明细,与出租率快照同过滤同口径 (shop/booth、非人工不可租、无生效合同覆盖当日),含推导租赁态(已退租/洽谈中/空置,按此优先级)。第十八批 DV 段 582-R1：洽谈中须满足以下条件。线索未签约、未流失、未搁置，且该铺位的招商意向尚未起草合同，或所起草合同仍在草拟或审批中（含驳回退回草拟）。起草了合同的以合同绑的铺位为准，意向上的铺位不回写（第十八批 FE 段第 809 条）。审批全部通过后该意向不再计入洽谈中。CG-09：与铺位看板 listSpaceRentalStatus 共用同一推导——最近一份合同存在未结清退租结算单(结算单开立起、含合同仍 effective)或租期已结束而未结清即「已退租」且不计入已租面积,结算完成(settled)即转空置;只有已签约未生效合同的铺位不算已退租。第十八批 DB 段 437-R1：已签待交铺位（与 listSpaceRentalStatus 已签待交同口径：绑定待生效合同，或已生效但未到生效日的合同）不列入。 M737：按 contract.view 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）只出铺位项目落在可触及项目内的行，项目为空的行不出。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。 第十八批 EO 段 486-R2（BSM:1852「只看自己所在项目范围内的 KPI 和明细」；PGM:448）：project_id 指定只看哪个综合体，只在本人可触及范围内收窄，不带时照旧；能看全平台的人传不存在的综合体 404 PROJECT_NOT_FOUND，其余人传看不了的综合体 403 CROSS_PROJECT_FORBIDDEN。",
         "x-permission": "contract.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -54735,6 +54789,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "description": "只看哪个综合体（综合体项目编号）；不填按本人范围取，见接口说明。",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -54742,6 +54805,9 @@
             "$ref": "#/components/responses/Page"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -54758,7 +54824,7 @@
         ],
         "operationId": "listExpiringContracts",
         "summary": "到期预警合同明细",
-        "description": "90 天(可配 1-365)内到期的生效合同,按到期日升序,含商户与绑定面积。 M737：按 contract.view 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）只出合同项目落在可触及项目内的行，项目为空的行不出。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。",
+        "description": "90 天(可配 1-365)内到期的生效合同,按到期日升序,含商户与绑定面积。 M737：按 contract.view 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）只出合同项目落在可触及项目内的行，项目为空的行不出。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。 第十八批 EO 段 486-R2（BSM:1852「只看自己所在项目范围内的 KPI 和明细」；PGM:448）：project_id 指定只看哪个综合体，只在本人可触及范围内收窄，不带时照旧；能看全平台的人传不存在的综合体 404 PROJECT_NOT_FOUND，其余人传看不了的综合体 403 CROSS_PROJECT_FORBIDDEN。",
         "x-permission": "contract.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -54793,6 +54859,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "description": "只看哪个综合体（综合体项目编号）；不填按本人范围取，见接口说明。",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -54800,6 +54875,9 @@
             "$ref": "#/components/responses/Page"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -54816,7 +54894,7 @@
         ],
         "operationId": "getParkingRentalDetail",
         "summary": "车位出租明细(车位出租率钻取)",
-        "description": "第十八批 DB 段 J438-05、J438-06（BSM:1839「卡片上的数字就是它下面明细的合计，点进去能核到每一笔」；PGM:272「不允许出现无法点击溯源的孤立数据」）：「出租与到期」页车位出租率卡片的实时明细，与车位出租率快照同口径（occupancyAreasByProject）。spaces 逐个列出未被人工标为不可租的车位（space_type=parking、status 不为 unavailable），每行带 space_id、space_name、floor_no、contract_id，contract_id 为该车位算已租时所绑合同，空置为空；staff_vehicles 列出已登记且员工在职的员工车辆，每行带 vehicle_id、plate_no、user_id、staff_name，staff_name 取员工档案姓名、取不到为空。有 contract_id 的车位数加员工车辆数＝车位出租率分子，spaces 行数＝分母；一次全部给出，不分页。M737：按 contract.view 可触及的项目过滤，同 listVacantSpaces——平台管理员（含最高权限）看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人）只出项目落在可触及项目内的行，项目为空的行不出。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。",
+        "description": "第十八批 DB 段 J438-05、J438-06（BSM:1839「卡片上的数字就是它下面明细的合计，点进去能核到每一笔」；PGM:272「不允许出现无法点击溯源的孤立数据」）：「出租与到期」页车位出租率卡片的实时明细，与车位出租率快照同口径（occupancyAreasByProject）。spaces 逐个列出未被人工标为不可租的车位（space_type=parking、status 不为 unavailable），每行带 space_id、space_name、floor_no、contract_id，contract_id 为该车位算已租时所绑合同，空置为空；staff_vehicles 列出已登记且员工在职的员工车辆，每行带 vehicle_id、plate_no、user_id、staff_name，staff_name 取员工档案姓名、取不到为空。有 contract_id 的车位数加员工车辆数＝车位出租率分子，spaces 行数＝分母；一次全部给出，不分页。M737：按 contract.view 可触及的项目过滤，同 listVacantSpaces——平台管理员（含最高权限）看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人）只出项目落在可触及项目内的行，项目为空的行不出。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。 第十八批 EO 段 486-R2（BSM:1852「只看自己所在项目范围内的 KPI 和明细」；PGM:448）：project_id 指定只看哪个综合体，只在本人可触及范围内收窄，不带时照旧；能看全平台的人传不存在的综合体 404 PROJECT_NOT_FOUND，其余人传看不了的综合体 403 CROSS_PROJECT_FORBIDDEN。589-R1（BSM:1438「月租和员工车位占用计入车位出租率」；第十二批操作员裁决补充第 5 条「已登记且在职的员工车辆数」；ENUM:240）：停岗、离职员工的车辆不列、不计入分子，试岗照算，没有人员档案的启用账号照旧计入。",
         "x-permission": "contract.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -54825,11 +54903,25 @@
         "x-idempotency-required": false,
         "x-audit-event-success": "analytics.parking_rental.viewed",
         "x-audit-event-failure": "analytics.parking_rental.view_failed",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "description": "只看哪个综合体（综合体项目编号）；不填按本人范围取，见接口说明。",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "$ref": "#/components/responses/Success"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -54846,7 +54938,7 @@
         ],
         "operationId": "listOverdueWorkOrders",
         "summary": "超时工单明细(时效钻取)",
-        "description": "BI S4:处理时限落当日经营窗且超时(完成晚于时限,或未完成且时限已过)的工单实时明细, 与 wo.overdue_rate 分子同过滤同口径,含已超时小时数。source=merchant 时查商户服务工单 (同窗同口径;完成=关单,超时含 SLA 升级标记,已取消不计)。 M737：按 facility.work_order.manage 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）设施工单只出工单项目落在可触及项目内的行（项目为空的不出），source=merchant 时只出在可触及项目内经营的商户的工单。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。",
+        "description": "BI S4:处理时限落当日经营窗且超时(完成晚于时限,或未完成且时限已过)的工单实时明细, 与 wo.overdue_rate 分子同过滤同口径,含已超时小时数。source=merchant 时查商户服务工单 (同窗同口径;完成=关单,超时含 SLA 升级标记,已取消不计)。 M737：按 facility.work_order.manage 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）设施工单只出工单项目落在可触及项目内的行（项目为空的不出），source=merchant 时只出在可触及项目内经营的商户的工单。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。 第十八批 EO 段 486-R2（BSM:1852「只看自己所在项目范围内的 KPI 和明细」；PGM:448）：project_id 指定只看哪个综合体，只在本人可触及范围内收窄，不带时照旧；能看全平台的人传不存在的综合体 404 PROJECT_NOT_FOUND，其余人传看不了的综合体 403 CROSS_PROJECT_FORBIDDEN。指定后按该综合体此刻的营业日查，不指定时按最先换日的综合体的当天查，都与看板同一天。585-R1（BSM:1683「按综合体分别配置」）：多个综合体各按自己的营业日切，工单按所属综合体取窗，商户服务工单按商户所属综合体取窗。",
         "x-permission": "facility.work_order.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -54884,6 +54976,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "description": "只看哪个综合体（综合体项目编号）；不填按本人范围取，见接口说明。",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -54891,6 +54992,9 @@
             "$ref": "#/components/responses/Page"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -54907,7 +55011,7 @@
         ],
         "operationId": "listAbnormalReadings",
         "summary": "异常读数明细(能耗钻取)",
-        "description": "BI S5:当日经营窗内异常读数(突增/突降/零读数/倒走)实时明细, 与 energy.abnormal_count 同过滤同口径,含表计名称与类型。 M737：按 energy.reading.manage 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）只出电表项目落在可触及项目内的行，项目为空的行不出。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。",
+        "description": "BI S5:当日经营窗内异常读数(突增/突降/零读数/倒走)实时明细, 与 energy.abnormal_count 同过滤同口径,含表计名称与类型。 M737：按 energy.reading.manage 可触及的项目过滤——平台管理员看全部行；其余人（含经勾选了「可以查看全部项目」的角色持有该权限的人，M737-F07）只出电表项目落在可触及项目内的行，项目为空的行不出。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。 第十八批 EO 段 486-R2（BSM:1852「只看自己所在项目范围内的 KPI 和明细」；PGM:448）：project_id 指定只看哪个综合体，只在本人可触及范围内收窄，不带时照旧；能看全平台的人传不存在的综合体 404 PROJECT_NOT_FOUND，其余人传看不了的综合体 403 CROSS_PROJECT_FORBIDDEN。指定后按该综合体此刻的营业日查，不指定时按最先换日的综合体的当天查，都与看板同一天。585-R1（BSM:1683「按综合体分别配置」）：多个综合体各按自己的营业日切，读数按表计所属综合体取窗。",
         "x-permission": "energy.reading.manage",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -54933,6 +55037,15 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "description": "只看哪个综合体（综合体项目编号）；不填按本人范围取，见接口说明。",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -54940,6 +55053,9 @@
             "$ref": "#/components/responses/Page"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {
@@ -55057,7 +55173,7 @@
         ],
         "operationId": "getAbandonedEntitlementRevenue",
         "summary": "放弃权益额外收入报表(票种×权益类型)",
-        "description": "已过期未使用权益归项目公司的额外收入，按 通票/单独门票 × 酒水/入场/游乐/演出/其他 交叉列金额与笔数；数据源=SettlementExpiryJob 写的 unverified_expired 归项目流水，只读。 M737：全平台口径，只给平台管理员和经勾选了「可以查看全部项目」的角色持有 analytics.dashboard.view 的人，否则 403（PLATFORM_SCOPE_REQUIRED）。",
+        "description": "已过期未使用权益归项目公司的额外收入，按 通票/单独门票 × 酒水/入场/游乐/演出/其他 交叉列金额与笔数；数据源=SettlementExpiryJob 写的 unverified_expired 归项目流水，只读。 M737：全平台口径，只给平台管理员和经勾选了「可以查看全部项目」的角色持有 analytics.dashboard.view 的人，否则 403（PLATFORM_SCOPE_REQUIRED）。 第十八批 EO 段 585-R1（BSM:1683「按综合体分别配置」）：多个综合体各按自己的营业日切，各行按所属综合体取起止日期的窗，没有综合体归属的用默认营业日。",
         "x-permission": "analytics.dashboard.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -55112,7 +55228,7 @@
         ],
         "operationId": "getRentToSales",
         "summary": "店级/业态级/平台级租售比",
-        "description": "P1c(2026-07-21 拍板):租售比 = 当期租金(月租应收 contract_rent + 营业额抽成 turnover_rent,按会计期 accounting_period 归期) 除以 第三方回流营业额(含税毛额、扣退款、排除通票核销 voucher_verification);输出店级(商户即店)/业态级(复用 merchant_type)/平台级三档;无门店归属营业额只计入平台级分母并显式标注(诚实不静默,绝不摊给某商户);某档营业额为 0 时该档租售比返回 null。 M737：平台管理员看全量；经勾选了「可以查看全部项目」的角色持有 contract.view 的人看平台合计与未归属营业额，商户行与业态行只出在其可触及项目内经营的商户（M737-F06）；其余人只出在其可触及项目内经营的商户行与由这些行合并出的业态行，不出平台合计，未归属营业额记 0。18F 第 80 条：店级与业态级按（商户或业态, 项目）分行，每行带 project_id（平台行为空），租金只取该项目的应收、不跨项目合计；平台管理员看全部行（含项目为空的），其余人只出项目非空且可触及的行；第三方营业额只给经营项目恰好一个的商户归到该项目，多于一个的各项目行营业额为 0、只计入平台级分母；平台合计照旧。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。",
+        "description": "P1c(2026-07-21 拍板):租售比 = 当期租金(月租应收 contract_rent + 营业额抽成 turnover_rent,按会计期 accounting_period 归期) 除以 第三方回流营业额(含税毛额、扣退款、排除通票核销 voucher_verification);输出店级(商户即店)/业态级(复用 merchant_type)/平台级三档;无门店归属营业额只计入平台级分母并显式标注(诚实不静默,绝不摊给某商户);某档营业额为 0 时该档租售比返回 null。 M737：平台管理员看全量；经勾选了「可以查看全部项目」的角色持有 contract.view 的人看平台合计与未归属营业额，商户行与业态行只出在其可触及项目内经营的商户（M737-F06）；其余人只出在其可触及项目内经营的商户行与由这些行合并出的业态行，不出平台合计，未归属营业额记 0。18F 第 80 条：店级与业态级按（商户或业态, 项目）分行，每行带 project_id（平台行为空），租金只取该项目的应收、不跨项目合计；平台管理员看全部行（含项目为空的），其余人只出项目非空且可触及的行；第三方营业额只给经营项目恰好一个的商户归到该项目，多于一个的各项目行营业额为 0、只计入平台级分母；平台合计照旧。商户账号、外包账号 403（PLATFORM_SCOPE_REQUIRED）。 第十八批 EO 段 486-R2（BSM:1852「只看自己所在项目范围内的 KPI 和明细」；PGM:448）：project_id 指定只看哪个综合体，只在本人可触及范围内收窄，不带时照旧；能看全平台的人传不存在的综合体 404 PROJECT_NOT_FOUND，其余人传看不了的综合体 403 CROSS_PROJECT_FORBIDDEN。指定后只出该综合体的商户行与业态行，不出平台合计与未归属营业额。593-R1（PGM:287 界面全中文）：by_merchant、by_merchant_type 各行增可空字段 project_name＝该行项目的名称，取不到与平台行为空。585-R1（BSM:1683「按综合体分别配置」）：多个综合体各按自己的营业日切，第三方营业额按商户所属综合体取月窗。",
         "x-permission": "contract.view",
         "x-data-scope": "platform",
         "x-terminal-allowed": [
@@ -55131,6 +55247,15 @@
               "pattern": "^\\d{4}-\\d{2}$",
               "maxLength": 7
             }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "description": "只看哪个综合体（综合体项目编号）；不填按本人范围取，见接口说明。",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -55141,6 +55266,9 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "500": {

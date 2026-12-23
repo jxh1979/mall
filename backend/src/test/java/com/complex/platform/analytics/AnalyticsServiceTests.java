@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -224,7 +224,7 @@ class AnalyticsServiceTests {
 
         // ROOT-04：第三方回流按商户快照读，本商户当日无快照 → null + 说明（不伪造）。
         assertThat(merchantA.metrics().get("revenue.thirdparty").value()).isNull();
-        assertThat(merchantA.metrics().get("revenue.thirdparty").note()).contains("third-party reflow");
+        assertThat(merchantA.metrics().get("revenue.thirdparty").note()).isEqualTo("商户当日没有已入账的第三方回流时不出数");
         // 采购到货按商品及单位分列、不出标量：当日无到货 → 空分组 + 说明。
         assertThat(merchantA.metrics().get("supply.received").value()).isNull();
         assertThat(merchantA.metrics().get("supply.received").dimension()).containsEntry("groups", List.of());
@@ -234,11 +234,22 @@ class AnalyticsServiceTests {
         assertThat(merchantA.metrics().get("risk.manual_backfill").dimension()).containsEntry("statusCounts", Map.of());
         // 源表无 merchant_id 的指标在商户口径下无快照行 → null（不伪造），带 scope note。
         assertThat(merchantA.metrics().get("revenue.ticket").value()).isNull();
-        assertThat(merchantA.metrics().get("revenue.ticket").note()).contains("merchant_id");
+        assertThat(merchantA.metrics().get("revenue.ticket").note()).isEqualTo("售票实付全额；商户应得的份额计入净收入");
+        // 本来就出商户段的指标，空的原因是当日没有快照，不是没有商户归属。
+        assertThat(merchantA.metrics().get("verify.done").note()).isEqualTo("没有快照时不出数");
 
         // 有本商户第三方回流快照时返回该值。
         analyticsRepository.upsertMetricSnapshot(metricKey("revenue.thirdparty", "merchant", "merchant_a"), new BigDecimal("3000"), "etl_aggregate", Instant.now(FIXED_CLOCK));
         assertThat(service.overview(Optional.of("merchant_a")).metrics().get("revenue.thirdparty").value()).isEqualByComparingTo("3000");
+    }
+
+    // 第十八批 EO 段 587-R1（PGM:287 界面全中文）：指标说明逐条是中文业务话；没有快照的说明也是中文。改前是英文句子与表名列名。
+    // 说明同时写进指标定义表的「口径说明」，不能说成某一天没有数。
+    @Test
+    void metricNotesAreChinese() {
+        assertThat(AnalyticsService.METRIC_CATALOG).allSatisfy(entry ->
+                assertThat(entry.scopeNote()).as(entry.metricCode()).doesNotContainPattern("[A-Za-z]{2,}").doesNotContain("该营业日", "该商户"));
+        assertThat(service.overview(Optional.empty()).metrics().get("revenue.net").note()).isEqualTo("该营业日还没有快照");
     }
 
     @Test
@@ -1223,35 +1234,41 @@ class AnalyticsServiceTests {
     }
 
     @Test
-    void platformDashboardsOpenToAllProjectsHoldersAndStayClosedToProjectStaff() {
+    void platformDashboardsOpenToAllProjectsHoldersAndProjectStaffSeeOneReachableComplex() {
         AnalyticsController controller = controller();
         analyticsRepository.upsertMetricSnapshot(metricKey("revenue.bar", "platform", null), new BigDecimal("68800"), "etl_aggregate", Instant.now(FIXED_CLOCK));
         analyticsRepository.upsertMetricSnapshot(metricKey("revenue.bar", "merchant", "merchant_a"), new BigDecimal("5000"), "etl_aggregate", Instant.now(FIXED_CLOCK));
 
         // 勾全部的持有人：总控、分域看板、分时客流都是平台口径
         actAsStaff(allProjectsRole("analytics.dashboard.view"));
-        var overview = controller.getP0OverviewDashboard(null, null).data();
+        var overview = controller.getP0OverviewDashboard(null, null, null).data();
         assertThat(overview.scope()).isNull();
         assertThat(overview.metrics().get("revenue.bar").value()).isEqualByComparingTo("68800");
-        assertThat(controller.getDomainDashboard("bar").data().scope()).isNull();
-        assertThat(controller.getTrafficHourly(null).data().buckets()).hasSize(24);
+        assertThat(controller.getDomainDashboard("bar", null).data().scope()).isNull();
+        assertThat(controller.getTrafficHourly(null, null).data().buckets()).hasSize(24);
         assertThat(analyticsRepository.hourlyTrafficScope).isEmpty();
 
-        // 逐个勾选的持有人、普通员工：照旧被拒（还没有分项目的数据）
-        for (RoleRecord role : List.of(tickedRole("org_b", "analytics.dashboard.view"), plainRole("analytics.dashboard.view"))) {
-            actAsStaff(role);
-            assertDenied(() -> controller.getP0OverviewDashboard(null, null), "MERCHANT_SCOPE_REQUIRED", "此操作必须在商户范围内进行");
-            assertDenied(() -> controller.getDomainDashboard("bar"), "MERCHANT_SCOPE_REQUIRED", "此操作必须在商户范围内进行");
-            assertDenied(() -> controller.getTrafficHourly(null), "MERCHANT_SCOPE_REQUIRED", "此操作必须在商户范围内进行");
+        // 第十八批 EO 段 486-R1（PGM:448「项目级操作人员只看本项目范围内的 KPI」）：普通员工看本人所属的，只勾了 org_b 的看 org_b，看别的被拒
+        analyticsRepository.upsertMetricSnapshot(metricKey("revenue.bar", "project", "org_a"), new BigDecimal("40000"), "etl_aggregate", Instant.now(FIXED_CLOCK));
+        analyticsRepository.upsertMetricSnapshot(metricKey("revenue.bar", "project", "org_b"), new BigDecimal("28800"), "etl_aggregate", Instant.now(FIXED_CLOCK));
+        for (var expected : Map.of("org_a", plainRole("analytics.dashboard.view"), "org_b", tickedRole("org_b", "analytics.dashboard.view")).entrySet()) {
+            actAsStaff(expected.getValue());
+            var board = controller.getP0OverviewDashboard(null, null, null).data();
+            assertThat(board.projectId()).isEqualTo(expected.getKey());
+            assertThat(board.projects()).extracting(AnalyticsRecords.ProjectOption::id).containsExactly(expected.getKey());
+            assertThat(board.metrics().get("revenue.bar").value()).isEqualByComparingTo("org_a".equals(expected.getKey()) ? "40000" : "28800");
+            assertThat(controller.getDomainDashboard("bar", null).data().projectId()).isEqualTo(expected.getKey());
+            assertThat(controller.getTrafficHourly(null, null).data().projectId()).isEqualTo(expected.getKey());
+            assertDenied(() -> controller.getP0OverviewDashboard(null, null, "org_c"), "CROSS_PROJECT_FORBIDDEN", "您不能查看这个综合体的数据");
         }
 
         // 带商户归属的账号：仍只看本商户，挂了勾全部的角色也不升到平台口径
         actAs("staff", "merchant_a", allProjectsRole("analytics.dashboard.view"));
-        var merchantOverview = controller.getP0OverviewDashboard(null, null).data();
+        var merchantOverview = controller.getP0OverviewDashboard(null, null, null).data();
         assertThat(merchantOverview.scope()).isEqualTo("merchant_a");
         assertThat(merchantOverview.metrics().get("revenue.bar").value()).isEqualByComparingTo("5000");
-        assertThat(controller.getDomainDashboard("bar").data().scope()).isEqualTo("merchant_a");
-        controller.getTrafficHourly(null);
+        assertThat(controller.getDomainDashboard("bar", null).data().scope()).isEqualTo("merchant_a");
+        controller.getTrafficHourly(null, null);
         assertThat(analyticsRepository.hourlyTrafficScope).contains("merchant_a");
     }
 
@@ -1383,7 +1400,7 @@ class AnalyticsServiceTests {
 
         // 普通员工（本人项目 org_a）：只有 m_a，业态行只由 m_a 并出；没有平台合计，未归属营业额为 0
         actAsStaff(plainRole("contract.view"));
-        var own = controller.rentToSales("2099-09").data();
+        var own = controller.rentToSales("2099-09", null).data();
         assertThat(own.byMerchant()).extracting(AnalyticsRecords.RentToSalesRow::key).containsExactly("m_a");
         assertThat(own.byMerchantType())
                 .extracting(AnalyticsRecords.RentToSalesRow::key, AnalyticsRecords.RentToSalesRow::rentCent, AnalyticsRecords.RentToSalesRow::salesCent)
@@ -1394,14 +1411,14 @@ class AnalyticsServiceTests {
 
         // 只勾了 org_b、没有其他来源：只有 m_b
         actAsStaff(tickedRole("org_b", "contract.view"));
-        var ticked = controller.rentToSales("2099-09").data();
+        var ticked = controller.rentToSales("2099-09", null).data();
         assertThat(ticked.byMerchant()).extracting(AnalyticsRecords.RentToSalesRow::key).containsExactly("m_b");
         assertThat(ticked.platform()).isNull();
         assertThat(ticked.unattributedSalesCent()).isZero();
 
         // 勾全部的持有人：照旧两行、平台合计（分母含未归属营业额）与未归属营业额原值
         actAsStaff(allProjectsRole("contract.view"));
-        var all = controller.rentToSales("2099-09").data();
+        var all = controller.rentToSales("2099-09", null).data();
         assertThat(all.byMerchant()).extracting(AnalyticsRecords.RentToSalesRow::key).containsExactly("m_a", "m_b");
         assertThat(all.platform().rentCent()).isEqualTo(170000L);
         assertThat(all.platform().salesCent()).isEqualTo(950000L);
@@ -1453,8 +1470,13 @@ class AnalyticsServiceTests {
         var exportFiles = mock(com.complex.platform.security.ExportFileService.class);
         when(exportFiles.create(any(), any(), any(), any(), any()))
                 .thenReturn(new com.complex.platform.security.ExportFileService.ExportFile("exp_test", "月度经营对比.pdf", new byte[0]));
-        return new AnalyticsController(service, authorizationService, mock(OperatingParamsService.class), exportFiles,
-                new com.complex.platform.evidence.AuditedOperationExecutor(null, mock(com.complex.platform.evidence.AuditEventService.class)));
+        var operations = new com.complex.platform.evidence.AuditedOperationExecutor(null, mock(com.complex.platform.evidence.AuditEventService.class));
+        var segments = mock(AnalyticsProjectSegmentQueries.class);
+        when(segments.projects()).thenReturn(List.of("org_a", "org_b", "org_c").stream().map(id -> new AnalyticsRecords.ProjectOption(id, id)).toList());
+        when(segments.latestSnapshotDate(any(), any())).thenAnswer(call -> call.getArgument(1));
+        return new AnalyticsController(service, authorizationService, mock(OperatingParamsService.class), exportFiles, operations,
+                new ProjectDashboards(authorizationService, service, analyticsRepository, segments, mock(AmusementBusinessDayAnalytics.class),
+                        new com.complex.platform.common.BusinessDayResolver(), operations, FIXED_CLOCK));
     }
 
     /** 归属 org_a 的账号经给定角色持有各角色所列的权限码，并以其身份登录。 */

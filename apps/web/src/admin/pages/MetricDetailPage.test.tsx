@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { MetricDetailPage } from "./MetricDetailPage";
@@ -192,5 +192,50 @@ describe("MetricDetailPage 结算五态", () => {
     await waitFor(() => expect(screen.queryByTestId("metric-detail-row-st-1")?.textContent).toContain("已归档"));
     expect(screen.getByTestId("metric-detail-row-st-1").textContent).not.toContain("已存档");
     expect(screen.getByTestId("metric-detail-row-st-2").textContent).toContain("已确认");
+  });
+});
+
+// 第十八批 EO 段 486-R3（BSM:1852、PGM:448）：从看板带着综合体进来后，换指标、筛日期、翻页，请求与地址栏始终是同一个综合体。
+describe("MetricDetailPage 综合体", () => {
+  it("带综合体进入：标题下写名称、说明原样显示；翻页、筛日期、换指标都带着它", async () => {
+    window.history.replaceState({}, "", "/admin/analytics/metric-detail");
+    const api = makeApi(() => ({ ...TICKET_PAYLOAD, totalRows: 45, summaryNote: "本明细只含综合体「乙综合体」" }));
+    renderPage(api, "revenue.ticket|2026-07-17|2026-07-17|org_b");
+    const urls = () => (api.get as ReturnType<typeof vi.fn>).mock.calls.map(([url]) => String(url));
+    await waitFor(() => expect(urls()[0]).toContain("project_id=org_b"));
+    await waitFor(() => expect(screen.queryByTestId("metric-detail-project")?.textContent).toBe("综合体：乙综合体"));
+    expect(screen.getByTestId("metric-detail-summary-note").textContent).toBe("本明细只含综合体「乙综合体」");
+
+    fireEvent.click(screen.getByTestId("metric-detail-pager-next"));
+    await waitFor(() => expect(urls().at(-1)).toContain("page=2"));
+    fireEvent.click(screen.getByTestId("metric-detail-apply"));
+    await waitFor(() => expect(urls().at(-1)).toContain("page=1"));
+    expect(new URLSearchParams(window.location.search).get("focus")).toBe("revenue.ticket|2026-07-17|2026-07-17|org_b");
+    fireEvent.change(screen.getByTestId("metric-detail-metric-select"), { target: { value: "revenue.bar" } });
+    await waitFor(() => expect(urls().at(-1)).toContain("metric=revenue.bar"));
+    expect(new URLSearchParams(window.location.search).get("focus")).toBe("revenue.bar|2026-07-17|2026-07-17|org_b");
+    expect(urls().filter((url) => !url.includes("project_id=org_b"))).toEqual([]);
+  });
+});
+
+// 第十八批 EO 段 584-R2（BSM:1840「总控上每一张汇总卡片都能点开看明细」）：停车五项能在目录里选到；比率的分子分母说明用该指标自己的口径。
+describe("MetricDetailPage 停车五项", () => {
+  it("目录有五项；使用率按百分比显示、分两个页签，说明是它自己的口径；同一合同的多行都列出", async () => {
+    const caliber = "分子=每次回传的在场车辆数合计；分母=同几次回传的车位总数合计。";
+    const api = makeApi(() => ({ ...RATIO_PAYLOAD, metricKey: "parking.utilization_rate", name: "车位使用率", unit: "%", caliber, summaryValue: 0.07,
+      numeratorValue: 7, denominatorValue: 100, traceLinkPageId: null, traceLinkColumnKey: "contractId", columns: [{ key: "projectName", label: "综合体" }],
+      rows: [{ contractId: "ct-1", projectName: "甲综合体" }, { contractId: "ct-1", projectName: "乙综合体" }], totalRows: 2 }));
+    const noise = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    renderPage(api, "parking.utilization_rate|2026-07-17|2026-07-17");
+    await waitFor(() => expect(screen.queryByTestId("metric-detail-summary")?.textContent).toBe("7%"));
+    expect(screen.getByTestId("metric-detail-part-tabs")).toBeTruthy();
+    expect(screen.getByTestId("metric-detail-ratio-parts").parentElement?.textContent).toContain(caliber);
+    expect(document.body.textContent).not.toContain("当前时点值");
+    expect(screen.getAllByTestId("metric-detail-row-ct-1")).toHaveLength(2);
+    expect(noise.mock.calls.filter(([message]) => String(message).includes("same key"))).toEqual([]);
+    noise.mockRestore();
+    expect(within(screen.getByTestId("metric-detail-metric-select")).getAllByRole("option").map((option) => (option as HTMLOptionElement).value)
+      .filter((value) => value.startsWith("parking."))).toEqual(
+      ["parking.utilization_rate", "parking.daily_turnover", "parking.revenue", "parking.credit_share", "parking.avg_stay_minutes"]);
   });
 });

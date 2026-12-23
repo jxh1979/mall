@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.*;
 import com.complex.platform.governance.review.SupervisorReviewApprovalRequest;
@@ -139,9 +139,9 @@ class AmusementBusinessDayJdbcIntegrationTests {
         String a=complex(),ra=ride(a);
         AmusementBusinessDayTestFixture.approve(jdbc,service,reviews,a,"Asia/Shanghai",10,at.minusSeconds(86400*5));
         LocalDate date=LocalDate.parse("2098-10-18");
-        var before=analytics.hourly(date);
+        var before=analytics.hourly(date,null);
         verification(ra,Instant.parse("2098-10-18T12:15:00Z"));
-        var after=analytics.hourly(date);
+        var after=analytics.hourly(date,null);
         assertThat(after.getOrDefault(20,0L)-before.getOrDefault(20,0L)).isEqualTo(1L);
         assertThat(after.getOrDefault(12,0L)).isEqualTo(before.getOrDefault(12,0L));
     }

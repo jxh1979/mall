@@ -1,4 +1,4 @@
-// 文件版本：V0.53
+// 文件版本：V0.54
 export type AdminUser = {
   id: string;
   username: string;
@@ -112,7 +112,14 @@ export type MetricValue = {
   dimension?: Record<string, unknown> | null;
 };
 
-export type OverviewPayload = {
+// 第十八批 EO 段 486-R3：看板响应的综合体。projectId 为空＝全平台合计；projects＝本人可以换着看的综合体，商户口径等没有。
+export type DashboardScope = {
+  projectId?: string | null;
+  projectName?: string | null;
+  projects?: Array<{ id: string; name: string }> | null;
+};
+
+export type OverviewPayload = DashboardScope & {
   asOf: string;
   scope: string | null;
   businessDate: string;

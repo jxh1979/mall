@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityResultRecord;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityTaskRecord;
@@ -74,10 +74,10 @@ public class AnalyticsService {
     private static final int MAX_SOURCE_TEXT_CHARS = 12_000;
     private static final int MAX_LLM_INPUT_CHARS = 4_000;
 
-    private static final String MERCHANT_SCOPE_UNAVAILABLE =
-            "source table has no merchant_id; merchant-scoped value not available";
-    private static final String PARKING_NOTE =
-            "parking metrics are platform-scope only (parking tables have no merchant_id; not emitted when denominator is zero)";
+    // 第十八批 EO 段 587-R1（PGM:287 界面全中文）：以下说明原样显示在看板与指标定义表上。
+    private static final String NO_SNAPSHOT = "该营业日还没有快照";
+    private static final String SNAPSHOT_REQUIRED = "没有快照时不出数"; // 指标定义表上一直挂着，不说成某一天没有数
+    private static final String MERCHANT_SCOPE_UNAVAILABLE = "来源没有商户归属，不出商户口径";
 
     /**
      * T12 看板七类指标目录（与 r5-aggregation-metrics-draft §2 / DashboardAggregationJob 对齐）。
@@ -85,42 +85,33 @@ public class AnalyticsService {
      */
     static final List<MetricCatalogEntry> METRIC_CATALOG = List.of(
             new MetricCatalogEntry(DashboardAggregationJob.REVENUE_TICKET, "finance", "cent", true,
-                    "revenue.ticket is platform-only paid-in-full; merchant ticket share is in revenue.net (V135 merchant_id / allocated)"),
-            new MetricCatalogEntry(DashboardAggregationJob.REVENUE_BAR, "bar", "cent", true, MERCHANT_SCOPE_UNAVAILABLE),
-            new MetricCatalogEntry(DashboardAggregationJob.REVENUE_BAR_REFUND, "bar", "cent", true, MERCHANT_SCOPE_UNAVAILABLE),
+                    "售票实付全额；商户应得的份额计入净收入"),
+            new MetricCatalogEntry(DashboardAggregationJob.REVENUE_BAR, "bar", "cent", true, SNAPSHOT_REQUIRED),
+            new MetricCatalogEntry(DashboardAggregationJob.REVENUE_BAR_REFUND, "bar", "cent", true, SNAPSHOT_REQUIRED),
             new MetricCatalogEntry(DashboardAggregationJob.REVENUE_TICKET_REFUND, "finance", "cent", true,
-                    "revenue.ticket_refund is platform-only total refund; per-merchant refund share is in revenue.net (V220 ticket_refunds.merchant_id)"),
+                    "售票退款全额；商户分摊的退款已从净收入里扣减"),
             // RC1② + 清单#4：派生净收入（平台口径 = 售票实付+酒吧−退款；
             // 商户行级 = 售票分量(allocated)+酒吧实收−售票退款分摊−酒吧退款；第三方回流不计）。
-            new MetricCatalogEntry(DashboardAggregationJob.REVENUE_NET, "finance", "cent", true,
-                    "no revenue.net snapshot for merchant on business date"),
+            new MetricCatalogEntry(DashboardAggregationJob.REVENUE_NET, "finance", "cent", true, SNAPSHOT_REQUIRED),
             // T4.2 坪效（派生：净收入/可经营面积）。面积未配置或商户口径无快照 → 诚实空缺 null + note。
             new MetricCatalogEntry(DashboardAggregationJob.REVENUE_PER_SQM, "finance", "cent_per_sqm", true,
-                    "operating area not configured (set via /analytics/operating-params) or no snapshot for business date"),
-            new MetricCatalogEntry(DashboardAggregationJob.TRAFFIC_AMUSEMENT, "amusement", "count", true,
-                    "amusement_verifications has no merchant_id; merchant-scoped value not available"),
-            new MetricCatalogEntry(DashboardAggregationJob.VERIFY_DONE, "ticketing", "count", true, MERCHANT_SCOPE_UNAVAILABLE),
-            new MetricCatalogEntry(DashboardAggregationJob.MEMBER_NEW, "customer", "count", true,
-                    "customers has no merchant_id; merchant-scoped value not available"),
-            new MetricCatalogEntry(DashboardAggregationJob.SUPPLY_BALANCE, "inventory", "count", true, MERCHANT_SCOPE_UNAVAILABLE),
-            new MetricCatalogEntry(DashboardAggregationJob.SUPPLY_LOW_STOCK, "inventory", "count", true, MERCHANT_SCOPE_UNAVAILABLE),
-            new MetricCatalogEntry(DashboardAggregationJob.RISK_PENDING_REVIEW, "governance", "count", true,
-                    "supervisor_review_decisions has no merchant_id; merchant-scoped value not available"),
+                    "没有录可经营面积或没有快照时不出数"),
+            new MetricCatalogEntry(DashboardAggregationJob.TRAFFIC_AMUSEMENT, "amusement", "count", true, MERCHANT_SCOPE_UNAVAILABLE),
+            new MetricCatalogEntry(DashboardAggregationJob.VERIFY_DONE, "ticketing", "count", true, SNAPSHOT_REQUIRED),
+            new MetricCatalogEntry(DashboardAggregationJob.MEMBER_NEW, "customer", "count", true, MERCHANT_SCOPE_UNAVAILABLE),
+            new MetricCatalogEntry(DashboardAggregationJob.SUPPLY_BALANCE, "inventory", "count", true, SNAPSHOT_REQUIRED),
+            new MetricCatalogEntry(DashboardAggregationJob.SUPPLY_LOW_STOCK, "inventory", "count", true, SNAPSHOT_REQUIRED),
+            new MetricCatalogEntry(DashboardAggregationJob.RISK_PENDING_REVIEW, "governance", "count", true, MERCHANT_SCOPE_UNAVAILABLE),
             // S2 财务应收(地产 BI MVP,期末时点/月累计口径,2026-07-02 拍板):
-            new MetricCatalogEntry(DashboardAggregationJob.AR_BALANCE, "finance", "cent", true,
-                    "no ar snapshot for merchant on business date"),
-            new MetricCatalogEntry(DashboardAggregationJob.AR_AGING_0_30, "finance", "cent", true,
-                    "no ar snapshot for merchant on business date"),
-            new MetricCatalogEntry(DashboardAggregationJob.AR_AGING_31_60, "finance", "cent", true,
-                    "no ar snapshot for merchant on business date"),
-            new MetricCatalogEntry(DashboardAggregationJob.AR_AGING_61_90, "finance", "cent", true,
-                    "no ar snapshot for merchant on business date"),
-            new MetricCatalogEntry(DashboardAggregationJob.AR_AGING_90P, "finance", "cent", true,
-                    "no ar snapshot for merchant on business date"),
+            new MetricCatalogEntry(DashboardAggregationJob.AR_BALANCE, "finance", "cent", true, SNAPSHOT_REQUIRED),
+            new MetricCatalogEntry(DashboardAggregationJob.AR_AGING_0_30, "finance", "cent", true, SNAPSHOT_REQUIRED),
+            new MetricCatalogEntry(DashboardAggregationJob.AR_AGING_31_60, "finance", "cent", true, SNAPSHOT_REQUIRED),
+            new MetricCatalogEntry(DashboardAggregationJob.AR_AGING_61_90, "finance", "cent", true, SNAPSHOT_REQUIRED),
+            new MetricCatalogEntry(DashboardAggregationJob.AR_AGING_90P, "finance", "cent", true, SNAPSHOT_REQUIRED),
             new MetricCatalogEntry(DashboardAggregationJob.AR_COLLECTED_MTD, "finance", "cent", true, MERCHANT_SCOPE_UNAVAILABLE),
             new MetricCatalogEntry(DashboardAggregationJob.AR_RECEIVABLE_MTD, "finance", "cent", true, MERCHANT_SCOPE_UNAVAILABLE),
             new MetricCatalogEntry(DashboardAggregationJob.AR_COLLECTION_RATE_MTD, "finance", "rate", true,
-                    "collection rate is platform-scope only (no snapshot when month receivable is zero)"),
+                    "本月已收÷本月应收；本月应收为 0 时不出数；不出商户口径"),
             // S3 出租率/去化(平台口径,期末时点):
             new MetricCatalogEntry(DashboardAggregationJob.OCC_RATE, "leasing", "rate", true,
                     "出租率按已租面积除以全部铺位面积，含不可租；总面积为零时不产出"),
@@ -131,35 +122,40 @@ public class AnalyticsService {
             // 第十八批 DB 段 437-R1（ENUM:259「不混作空置或已交付」）：空置面积不含已签待交。
             new MetricCatalogEntry(DashboardAggregationJob.OCC_VACANT_AREA, "leasing", "sqm", true, MERCHANT_SCOPE_UNAVAILABLE),
             new MetricCatalogEntry(DashboardAggregationJob.OCC_PARKING_RATE, "leasing", "rate", true,
-                    "parking rental rate counts spaces (contract-let spaces + registered active staff vehicles); not emitted when no parking spaces"),
+                    "（合同租出的车位＋已登记的在职员工车辆，一辆算一个车位）÷未标不可租的车位数；没有车位时不出数；不出商户口径"),
             // HP-P01 停车场五项（与车位出租率并列为地产指标，平台口径）：
-            new MetricCatalogEntry(DashboardAggregationJob.PARKING_UTILIZATION_RATE, "leasing", "rate", true, PARKING_NOTE),
-            new MetricCatalogEntry(DashboardAggregationJob.PARKING_DAILY_TURNOVER, "leasing", "rate", true, PARKING_NOTE),
-            new MetricCatalogEntry(DashboardAggregationJob.PARKING_REVENUE, "leasing", "cent", true, PARKING_NOTE),
-            new MetricCatalogEntry(DashboardAggregationJob.PARKING_CREDIT_SHARE, "leasing", "rate", true, PARKING_NOTE),
-            new MetricCatalogEntry(DashboardAggregationJob.PARKING_AVG_STAY_MINUTES, "leasing", "minutes", true, PARKING_NOTE),
+            new MetricCatalogEntry(DashboardAggregationJob.PARKING_UTILIZATION_RATE, "leasing", "rate", true,
+                    "停车系统当日每次回传的在场车辆数合计÷同几次回传的车位总数合计；没有回传时不出数；不出商户口径"),
+            new MetricCatalogEntry(DashboardAggregationJob.PARKING_DAILY_TURNOVER, "leasing", "rate", true,
+                    "当日入场车次÷截至当日最近一次回传的车位总数（当日没有停车数据的综合体不算在内）；车位总数为 0 时不出数；不出商户口径"),
+            new MetricCatalogEntry(DashboardAggregationJob.PARKING_REVENUE, "leasing", "cent", true,
+                    "临停停车费实收（平台收的和停车系统自收的，不重复计；员工车辆的折扣缴费不计）＋账期首日为当日的车位月租金额；不出商户口径"),
+            new MetricCatalogEntry(DashboardAggregationJob.PARKING_CREDIT_SHARE, "leasing", "rate", true,
+                    "当日离场且用掉了消费抵免的临停车次÷当日离场的临停车次；当日没有临停车离场时不出数；不出商户口径"),
+            new MetricCatalogEntry(DashboardAggregationJob.PARKING_AVG_STAY_MINUTES, "leasing", "minutes", true,
+                    "当日离场车辆的停留分钟合计÷离场车次；当日没有车辆离场时不出数；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.CONTRACT_EXPIRING_90D, "leasing", "count", true, MERCHANT_SCOPE_UNAVAILABLE),
             // V220 招商漏斗/租售比(平台口径;integration_order_syncs 无 merchant_id → rent_to_sales 仅平台级):
             new MetricCatalogEntry(DashboardAggregationJob.LEASING_LEAD_COUNT, "leasing", "count", true, MERCHANT_SCOPE_UNAVAILABLE),
             new MetricCatalogEntry(DashboardAggregationJob.LEASING_INTENT_CONVERSION_RATE, "leasing", "rate", true,
-                    "lead-to-intent conversion is platform-scope only (not emitted when no leads in window)"),
+                    "当日新增线索里已转成意向的占比；当日没有新增线索时不出数；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.LEASING_SIGNED_CONVERSION_RATE, "leasing", "rate", true,
-                    "intent-to-signed conversion is platform-scope only (not emitted when no intents in window)"),
+                    "当日新增线索里，已签约的占已转成意向的比例；没有转成意向的线索时不出数；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.LEASING_RENT_TO_SALES, "finance", "rate", true,
-                    "rent-to-sales is platform-scope only (third-party turnover has no merchant_id; not emitted when turnover is zero)"),
+                    "合同租金÷第三方回流营业额；营业额为 0 时不出数；不出商户口径"),
             // S4 工单时效(平台口径,facility 窗):
             new MetricCatalogEntry(DashboardAggregationJob.WO_RESPONSE_HOURS_P50, "facility", "hours", true,
-                    "response P50 is platform-scope only (not emitted when no responded orders in window)"),
+                    "当日响应的工单，从建单到响应的时长中位数；当日没有工单响应时不出数；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.WO_HANDLE_HOURS_P50, "facility", "hours", true,
-                    "handle P50 is platform-scope only (not emitted when no completed orders in window)"),
+                    "当日完成的工单，从派单到完成的时长中位数；当日没有工单完成时不出数；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.WO_OVERDUE_RATE, "facility", "rate", true,
-                    "overdue rate is platform-scope only (not emitted when no orders due in window)"),
+                    "当日到处理时限的工单里超时的占比；当日没有到时限的工单时不出数；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.WO_BACKLOG, "facility", "count", true, MERCHANT_SCOPE_UNAVAILABLE),
             // 清单#13 商户服务工单时效(平台口径,facility 窗;流转无响应节点故无响应 P50):
             new MetricCatalogEntry(DashboardAggregationJob.MWO_HANDLE_HOURS_P50, "facility", "hours", true,
-                    "merchant work-order handle P50 is platform-scope only (submit to close; not emitted when no closed orders in window)"),
+                    "当日关闭的商户服务工单，从提交到关闭的时长中位数；当日没有工单关闭时不出数；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.MWO_OVERDUE_RATE, "facility", "rate", true,
-                    "overdue per V120 sla_breached plus realtime fallback; cancelled excluded; not emitted when no orders due in window"),
+                    "当日到时限的商户服务工单里超时的占比，已取消的不算；当日没有到时限的工单时不出数；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.MWO_BACKLOG, "facility", "count", true, MERCHANT_SCOPE_UNAVAILABLE),
             // S5 能耗(平台口径,energy 窗;按表计类型分列,单位不同不跨类合计):
             new MetricCatalogEntry("energy.total_electricity", "energy", "kwh", true, MERCHANT_SCOPE_UNAVAILABLE),
@@ -167,12 +163,12 @@ public class AnalyticsService {
             new MetricCatalogEntry("energy.total_gas", "energy", "m3", true, MERCHANT_SCOPE_UNAVAILABLE),
             new MetricCatalogEntry("energy.total_heat_cold", "energy", "unit", true, MERCHANT_SCOPE_UNAVAILABLE),
             new MetricCatalogEntry(DashboardAggregationJob.ENERGY_ELECTRICITY_PER_SQM, "energy", "kwh_per_sqm", true,
-                    "per-sqm uses rentable area as denominator (not emitted when rentable area is zero)"),
+                    "当日用电量÷可租面积；可租面积为 0 时不出数；不出商户口径"),
             new MetricCatalogEntry(DashboardAggregationJob.ENERGY_ABNORMAL_COUNT, "energy", "count", true, MERCHANT_SCOPE_UNAVAILABLE),
             // ROOT-04（BSM「经营看板」章「主要指标」）：第三方回流收入单列、不并入净收入；采购到货按商品及单位分列、不出标量快照
             // （裁决 M01）；补录数量提交即计数、状态另列（裁决 M02）。
             new MetricCatalogEntry(DashboardAggregationJob.REVENUE_THIRDPARTY, "finance", "cent", true,
-                    "no booked third-party reflow for merchant on business date"),
+                    "商户当日没有已入账的第三方回流时不出数"),
             new MetricCatalogEntry("supply.received", "inventory", "quantity_by_item_unit", true,
                     "按商品及单位分列，不出标量快照"),
             new MetricCatalogEntry(DashboardAggregationJob.RISK_MANUAL_BACKFILL, "governance", "count", true,
@@ -185,6 +181,7 @@ public class AnalyticsService {
      */
     private static final String GROUP_PROJECT_ID = "project_1";
     private static final String GROUP_PROJECT_NAME = "综合体（默认）";
+    private static final String ENTITY_UNASSIGNED = "entity_unassigned";
     // V218 阈值可配置化:BENCHMARK_THRESHOLD 迁入 analytics_ai_thresholds,从 repository 读(默认 0.20 兜底)。
 
     /**
@@ -226,6 +223,9 @@ public class AnalyticsService {
     // 第十八批 AL 段 240-R3：结算三指标明细的五态结算状态（同结算审阅页）；单测直接 new 时无 bean，按 null 兜底。
     @Autowired(required = false)
     private com.complex.platform.settlement.SettlementQueryService settlementQuery;
+    // 第十八批 EO 段 584-R1：停车五项的逐笔明细。
+    @Autowired(required = false)
+    private ParkingMetricDetails parkingDetails;
 
     // M737：平台管理员的可触及范围（一切）。各「平台全量便捷重载」与未注入判定服务时的兜底共用。
     private static final com.complex.platform.access.AuthorizationService.ProjectReach PLATFORM_ADMIN_REACH =
@@ -241,10 +241,9 @@ public class AnalyticsService {
         this.businessDayResolver = businessDayResolver;
     }
 
-    // 第十八批第 1 条：看板与明细是单综合体口径，按唯一启用综合体（BusinessDayResolver#soleProject）的营业日窗；
-    // 酒吧收入明细在仓储层逐商户按其酒吧窗取数（与 ETL 同口径）。
+    // 与看板作业的「今天」同一天（第十八批 EO 段 585-R2）：取最先换日的综合体；仓储层再按每行的综合体、酒吧换成它自己的窗。
     private LocalDate etlBusinessDate(Instant at) {
-        return businessDayResolver.businessDate(businessDayResolver.soleProject(), null, at);
+        return businessDayResolver.latestBusinessDate(at);
     }
 
     private Instant dayStart(LocalDate businessDate) {
@@ -538,9 +537,10 @@ public class AnalyticsService {
                 : agg.merchantProjects().stream()
                         .filter(m -> m.projectId() != null && operating.contains(m.merchantId()) && reach.covers(m.projectId()))
                         .toList();
+        Map<String, String> projectNames = repository.projectNames();
         // 店级（口径⑦ 商户即店）：每（商户, 项目）一行；无第三方营业额归属→比率 null 诚实标（NULL 分母只进平台级）。
         java.util.List<AnalyticsRecords.RentToSalesRow> byMerchant = rows.stream()
-                .map(m -> rentToSalesRow(m.merchantId(), m.merchantName(), m.projectId(), m.rentCent(), m.salesCent()))
+                .map(m -> rentToSalesRow(m.merchantId(), m.merchantName(), m.projectId(), projectNames, m.rentCent(), m.salesCent()))
                 .toList();
         // 业态级（口径⑥ 复用 merchant_type，不新增维度）：按（merchant_type, 项目）合并租金/营业额。
         Map<java.util.List<String>, long[]> byType = new LinkedHashMap<>();
@@ -551,7 +551,8 @@ public class AnalyticsService {
             acc[1] += m.salesCent();
         }
         java.util.List<AnalyticsRecords.RentToSalesRow> byMerchantType = byType.entrySet().stream()
-                .map(e -> rentToSalesRow(e.getKey().get(0), e.getKey().get(0), e.getKey().get(1), e.getValue()[0], e.getValue()[1]))
+                .map(e -> rentToSalesRow(e.getKey().get(0), e.getKey().get(0), e.getKey().get(1), projectNames,
+                        e.getValue()[0], e.getValue()[1]))
                 .sorted((a, b) -> Long.compare(b.rentCent(), a.rentCent()))
                 .toList();
         if (!whole) {
@@ -563,7 +564,7 @@ public class AnalyticsService {
         long totalRent = agg.merchants().stream().mapToLong(AnalyticsRecords.RentToSalesMerchantRow::rentCent).sum();
         long attributedSales = agg.merchants().stream().mapToLong(AnalyticsRecords.RentToSalesMerchantRow::salesCent).sum();
         AnalyticsRecords.RentToSalesRow platform =
-                rentToSalesRow("__platform__", "平台合计", null, totalRent, attributedSales + agg.unattributedSalesCent());
+                rentToSalesRow("__platform__", "平台合计", null, Map.of(), totalRent, attributedSales + agg.unattributedSalesCent());
         String note = agg.unattributedSalesCent() > 0
                 ? "含未归属第三方营业额（无门店号 / 未维护渠道映射）：仅计入平台级分母，不参与任何店级或业态抽成"
                 : "本期第三方回流营业额均已归属到店";
@@ -572,14 +573,15 @@ public class AnalyticsService {
     }
 
     /** 租售比 = 租金 / 营业额（基点，1 基点=0.01%）；营业额<=0 时比率不可计→null 并标注（诚实不伪造）。 */
-    private static AnalyticsRecords.RentToSalesRow rentToSalesRow(String key, String label, String projectId, long rentCent,
-            long salesCent) {
+    private static AnalyticsRecords.RentToSalesRow rentToSalesRow(String key, String label, String projectId,
+            Map<String, String> projectNames, long rentCent, long salesCent) {
         Long ratioBps = salesCent > 0
                 ? BigDecimal.valueOf(rentCent).multiply(BigDecimal.valueOf(10000L))
                         .divide(BigDecimal.valueOf(salesCent), 0, java.math.RoundingMode.HALF_UP).longValueExact()
                 : null;
         String note = salesCent > 0 ? null : "无第三方营业额归属，租售比不可计（仅计入平台级分母）";
-        return new AnalyticsRecords.RentToSalesRow(key, label, rentCent, salesCent, ratioBps, note, projectId);
+        return new AnalyticsRecords.RentToSalesRow(key, label, rentCent, salesCent, ratioBps, note, projectId,
+                projectId == null ? null : projectNames.get(projectId));
     }
 
     /** 结算B2 放弃权益额外收入（客人买票但已过期未核销的权益，其未核销部分归项目公司的额外收入）：
@@ -742,14 +744,15 @@ public class AnalyticsService {
 
     /** S4 钻取:超时工单明细(平台全量便捷重载=不按项目过滤)。 */
     public java.util.List<AnalyticsRecords.OverdueWorkOrderRow> listOverdueWorkOrders(String source, int limit, int offset) {
-        return listOverdueWorkOrders(source, limit, offset, null);
+        return listOverdueWorkOrders(source, limit, offset, null, null);
     }
 
     /** S4 钻取:超时工单明细(实时,与超时率分子同过滤:时限落当日 facility 窗且超时;
      * 清单#13:source=merchant 查商户服务工单,同窗同口径)。
-     * M737：projectIds 非 null 时设施工单按工单的项目列、商户工单按商户的经营项目过滤。 */
+     * M737：projectIds 非 null 时设施工单按工单的项目列、商户工单按商户的经营项目过滤。
+     * 第十八批 EO 段 486-R2：projectId＝页面选中的综合体，取它此刻的营业日；没选取最先换日的综合体的当天，都与看板同一天。 */
     public java.util.List<AnalyticsRecords.OverdueWorkOrderRow> listOverdueWorkOrders(String source, int limit, int offset,
-            java.util.Collection<String> projectIds) {
+            java.util.Collection<String> projectIds, String projectId) {
         boolean merchant = "merchant".equals(source);
         if (!merchant && !"facility".equals(source)) {
             throw com.complex.platform.common.api.ApiException.badRequest("VALIDATION_FAILED", "来源必须为设施（facility）或商户（merchant）");
@@ -761,7 +764,8 @@ public class AnalyticsService {
                 "facility_work_orders",
                 () -> {
                     Instant now = Instant.now(clock);
-                    LocalDate businessDate = etlBusinessDate(now);
+                    LocalDate businessDate = trimToNull(projectId) == null ? etlBusinessDate(now)
+                            : businessDayResolver.businessDate(projectId.trim(), null, now);
                     java.time.Instant windowStart = dayStart(businessDate);
                     java.time.Instant windowEnd = dayEnd(businessDate);
                     return merchant
@@ -773,12 +777,12 @@ public class AnalyticsService {
 
     /** S5 钻取:异常读数明细(平台全量便捷重载=不按项目过滤)。 */
     public java.util.List<AnalyticsRecords.AbnormalReadingRow> listAbnormalReadings(int limit, int offset) {
-        return listAbnormalReadings(limit, offset, null);
+        return listAbnormalReadings(limit, offset, null, null);
     }
 
-    /** S5 钻取:异常读数明细(实时,与 energy.abnormal_count 同过滤:读数落当日 energy 窗)。 */
+    /** S5 钻取:异常读数明细(实时,与 energy.abnormal_count 同过滤:读数落当日 energy 窗)。projectId 同 listOverdueWorkOrders。 */
     public java.util.List<AnalyticsRecords.AbnormalReadingRow> listAbnormalReadings(int limit, int offset,
-            java.util.Collection<String> projectIds) {
+            java.util.Collection<String> projectIds, String projectId) {
         return readSingle(
                 "analytics.abnormal_readings.viewed",
                 "analytics.abnormal_readings.view_failed",
@@ -786,7 +790,8 @@ public class AnalyticsService {
                 "energy_meter_readings",
                 () -> {
                     Instant now = Instant.now(clock);
-                    LocalDate businessDate = etlBusinessDate(now);
+                    LocalDate businessDate = trimToNull(projectId) == null ? etlBusinessDate(now)
+                            : businessDayResolver.businessDate(projectId.trim(), null, now);
                     return repository.listAbnormalReadings(
                             dayStart(businessDate), dayEnd(businessDate), limit, offset, projectIds);
                 }
@@ -837,7 +842,7 @@ public class AnalyticsService {
     private static final String BAR_CONFIRMED_REVENUE_NOTE =
             "酒吧部分仅含已确认商品收入与月结扣留；待收、待月结及待核退款未计入，不作为最终结算依据。";
 
-    private static MetricValue confirmedRevenueMetric(String key, BigDecimal value, String unit, Map<String, Object> dimension) {
+    static MetricValue confirmedRevenueMetric(String key, BigDecimal value, String unit, Map<String, Object> dimension) {
         String note = Set.of("revenue.bar", "revenue.bar_refund", "revenue.net", "revenue.per_sqm").contains(key)
                 ? BAR_CONFIRMED_REVENUE_NOTE : null;
         return new MetricValue(value, unit, note, dimension);
@@ -882,7 +887,7 @@ public class AnalyticsService {
             if (value == null) {
                 // 商户口径下源表无 merchant_id 维度的指标无快照行 → 不伪造，返回 null + note。
                 metrics.put(entry.metricCode(), MetricValue.unavailable(
-                        scopeValue == null ? "no snapshot for business date" : entry.scopeNote()));
+                        scopeValue == null ? NO_SNAPSHOT : entry.scopeNote()));
             } else {
                 metrics.put(entry.metricCode(), confirmedRevenueMetric(entry.metricCode(), value, entry.unit(), null));
             }
@@ -942,7 +947,7 @@ public class AnalyticsService {
         LinkedHashMap<String, RawGroupUnit> units = new LinkedHashMap<>();
         if (!projectIds.isEmpty()) {
             Map<String, String> projectToEntity = byEntity ? repository.projectBusinessEntityMap() : Map.of();
-            Map<String, String> projectNames = byEntity ? Map.of() : repository.projectNames();
+            Map<String, String> names = byEntity ? repository.businessEntityNames() : repository.projectNames();
             for (String projectId : projectIds) {
                 Map<String, BigDecimal> snapshots = repository.readProjectMetricSnapshots(businessDate, projectId);
                 // 第十八批 DB 段 439-R1：只带出租类等集团目录外指标的项目不出行（否则整行「—」）。
@@ -953,7 +958,7 @@ public class AnalyticsService {
                 String unitId = byEntity ? entityId(projectToEntity.get(projectId)) : projectId;
                 RawGroupUnit unit = units.computeIfAbsent(
                         unitId,
-                        ignored -> new RawGroupUnit(byEntity ? unitId : projectDisplayName(projectId, projectNames)));
+                        ignored -> new RawGroupUnit(unitDisplayName(unitId, names)));
                 unit.merchantCount += merchantCount;
                 snapshots.forEach((metric, value) -> unit.snapshots.merge(metric, value, BigDecimal::add));
             }
@@ -1081,16 +1086,22 @@ public class AnalyticsService {
 
     private String entityId(String value) {
         String trimmed = trimToNull(value);
-        return trimmed == null ? "entity_unassigned" : trimmed;
+        return trimmed == null ? ENTITY_UNASSIGNED : trimmed;
     }
 
-    /** 第十八批 DB 段 439-R2 收尾：先取项目名称（已-15、规矩 40）；取不到时默认 project 用既有展示名，其余以 id 兜底。 */
-    private String projectDisplayName(String projectId, Map<String, String> projectNames) {
-        String name = projectNames.get(projectId);
+    /**
+     * 第十八批 DB 段 439-R2 收尾、EO 段 591-R1：先取项目或主体名称（已-15、规矩 40）；取不到时默认 project 用既有展示名，
+     * 没有关联主体的写「未关联主体」，其余以 id 兜底。
+     */
+    private String unitDisplayName(String unitId, Map<String, String> names) {
+        String name = names.get(unitId);
         if (name != null) {
             return name;
         }
-        return GROUP_PROJECT_ID.equals(projectId) ? GROUP_PROJECT_NAME : projectId;
+        if (ENTITY_UNASSIGNED.equals(unitId)) {
+            return "未关联主体";
+        }
+        return GROUP_PROJECT_ID.equals(unitId) ? GROUP_PROJECT_NAME : unitId;
     }
 
     private static final class RawGroupUnit {
@@ -1841,7 +1852,7 @@ public class AnalyticsService {
     /** 平台口径（null 项目作用域=平台管理员看全量）便捷重载。项目级调用须走带 projectScope 的 7 参版本。 */
     public AnalyticsRecords.MetricDetailResponse metricDetail(
             String metricKey, String part, LocalDate from, LocalDate to, int page, int size) {
-        return metricDetail(metricKey, part, from, to, page, size, null);
+        return metricDetail(metricKey, part, from, to, page, size, null, null);
     }
 
     /**
@@ -1849,30 +1860,33 @@ public class AnalyticsService {
      * projectScope：调用方可查看的项目（M737：controller 按两个权限码可触及项目的交集派生，绝不取请求体）；
      *   null=看全量（平台管理员；勾了全部项目的人看没有项目列的指标）；非 null=按登记项 scope 列过滤只见集合内的项目（空集合一行不出）。
      * platform_only 指标（登记簿未声明 scope 列）遇非 null projectScope → fail-closed 403（服务层纵深防御）。
+     * 第十八批 EO 段 486-R2、486-R4：selectedProject＝只看的那个综合体（此时 projectScope 只含它），没传日期时取它此刻的营业日，说明写它的名称。
      */
     public AnalyticsRecords.MetricDetailResponse metricDetail(
             String metricKey, String part, LocalDate from, LocalDate to, int page, int size,
-            java.util.Collection<String> projectScope) {
+            java.util.Collection<String> projectScope, String selectedProject) {
         MetricRegistry.MetricDefinition definition = MetricRegistry.require(metricKey);
         return readSingle(
                 "analytics.metric_detail.viewed",
                 "analytics.metric_detail.view_failed",
                 definition.permission(),
                 "analytics_metric_detail",
-                () -> buildMetricDetail(definition, part, from, to, page, size, projectScope));
+                () -> buildMetricDetail(definition, part, from, to, page, size, projectScope, selectedProject));
     }
 
     private AnalyticsRecords.MetricDetailResponse buildMetricDetail(
             MetricRegistry.MetricDefinition definition, String part, LocalDate from, LocalDate to, int page, int size,
-            java.util.Collection<String> projectScope) {
+            java.util.Collection<String> projectScope, String selectedProject) {
         // 项目作用域收紧（fail-closed 纵深防御）：平台口径指标（无综合体维度）拒绝项目级下钻——
         // 只有平台管理者能看平台口径聚合；项目级操作者只能看本项目内容（controller 已同判，此处防绕过服务层直调）。
-        if (projectScope != null && !MetricRegistry.isProjectScoped(definition)) {
+        boolean splittable = MetricRegistry.isProjectScoped(definition) || MetricRegistry.isProjectSplit(definition);
+        if (projectScope != null && !splittable) {
             throw ApiException.forbidden("PLATFORM_METRIC_PROJECT_FORBIDDEN",
                     "该指标为平台口径，项目级不可下钻（仅平台管理者可见平台聚合）");
         }
         // 平台口径指标（非项目作用域）不注入项目谓词：传 null 给带 scope 的仓储方法保持平台全量。
-        java.util.Collection<String> scope = MetricRegistry.isProjectScoped(definition) ? projectScope : null;
+        java.util.Collection<String> scope = splittable ? projectScope : null;
+        String projectName = selectedProject == null ? null : repository.projectNames().get(selectedProject);
         if (from != null && to != null && from.isAfter(to)) {
             throw ApiException.badRequest("VALIDATION_FAILED", "起始日期不能晚于结束日期");
         }
@@ -1898,9 +1912,18 @@ public class AnalyticsService {
                     ? "项目硬安全容量按当前唯一游乐项目合计，日期不改变当前配置值"
                     : "日期按各综合体所在地已批准的游乐营业日版本分桶；已锁定历史记录保留原归属";
             return assembleMetricDetail(definition,null,from,to,now,detail.summaryValue(),null,null,
-                    appendProjectScopeNote(note,scope),definition.columns(),detail,safePage,safeSize,true);
+                    appendProjectScopeNote(note,scope,projectName),definition.columns(),detail,safePage,safeSize,true);
         }
-        LocalDate currentBusinessDay = etlBusinessDate(now);
+        if ("parking".equals(definition.windowDomain())) {
+            boolean denominator = "denominator".equals(activePart);
+            ParkingMetricDetails.Detail parking = parkingDetails.detail(
+                    definition.metricKey(), denominator, from, to, now, selectedProject, scope, safeSize, offset);
+            return assembleMetricDetail(definition, activePart, parking.from(), parking.to(), now, parking.summary(), parking.numerator(),
+                    parking.denominator(), appendProjectScopeNote(parking.note(), scope, projectName),
+                    denominator ? definition.denominatorColumns() : definition.columns(), parking.rows(), safePage, safeSize, true);
+        }
+        LocalDate currentBusinessDay = selectedProject == null ? etlBusinessDate(now)
+                : businessDayResolver.businessDate(selectedProject, null, now);
 
         if (MetricRegistry.TYPE_BALANCE.equals(definition.valueType())) {
             // 余额类=区间末值：as-of=to（缺省=当前经营日），from 不参与。
@@ -1932,7 +1955,7 @@ public class AnalyticsService {
                         "指标已登记但明细查询未接线：" + definition.metricKey());
             };
             String note = appendProjectScopeNote(
-                    from != null ? "余额类指标取区间末值，起始日期不参与计算" : null, scope);
+                    from != null ? "余额类指标取区间末值，起始日期不参与计算" : null, scope, projectName);
             return assembleMetricDetail(definition, null, null, asOf, now, detail.summaryValue(), null, null, note,
                     definition.columns(), detail, safePage, safeSize, true);
         }
@@ -1947,28 +1970,28 @@ public class AnalyticsService {
             // 首批唯一比率指标：energy.electricity_per_sqm。分子=区间用电量；分母=可租面积（区间末时点）。
             boolean numeratorActive = "numerator".equals(activePart);
             AnalyticsRecords.MetricDetailRows numerator =
-                    repository.electricityReadingDetail(windowStart, windowEnd, numeratorActive ? safeSize : 1, numeratorActive ? offset : 0);
+                    repository.electricityReadingDetail(windowStart, windowEnd, numeratorActive ? safeSize : 1, numeratorActive ? offset : 0, scope);
             AnalyticsRecords.MetricDetailRows denominator =
-                    repository.rentableSpaceDetail(numeratorActive ? 1 : safeSize, numeratorActive ? 0 : offset);
+                    repository.rentableSpaceDetail(numeratorActive ? 1 : safeSize, numeratorActive ? 0 : offset, scope);
             BigDecimal ratio = denominator.summaryValue().signum() > 0
                     ? numerator.summaryValue().divide(denominator.summaryValue(), 4, java.math.RoundingMode.HALF_UP)
                     : null;
             String note = ratio == null ? "分母（可租面积）为 0，比率不产出（不伪造）" : null;
             return assembleMetricDetail(definition, activePart, effectiveFrom, effectiveTo, now, ratio,
-                    numerator.summaryValue(), denominator.summaryValue(), note,
+                    numerator.summaryValue(), denominator.summaryValue(), appendProjectScopeNote(note, scope, projectName),
                     numeratorActive ? definition.columns() : definition.denominatorColumns(),
                     numeratorActive ? numerator : denominator, safePage, safeSize, numeratorActive);
         }
 
         AnalyticsRecords.MetricDetailRows detail = switch (definition.metricKey()) {
-            case "revenue.ticket" -> repository.ticketRevenueDetail(windowStart, windowEnd, safeSize, offset);
+            case "revenue.ticket" -> repository.ticketRevenueDetail(windowStart, windowEnd, safeSize, offset, scope);
             case "finance.recon_diff_count" -> repository.reconciliationDifferenceDetail(windowStart, windowEnd, safeSize, offset);
             // 第二批（酒吧域）可加类：谓词逐字同各页面既有取数（见 MetricRegistry 口径说明）。
-            case "revenue.bar" -> repository.barSettlementRevenueDetail(windowStart, windowEnd, safeSize, offset);
+            case "revenue.bar" -> repository.barSettlementRevenueDetail(windowStart, windowEnd, safeSize, offset, scope);
             case "bar.order_count" -> repository.barOrderDetail(windowStart, windowEnd, false, safeSize, offset);
             case "bar.order_amount" -> repository.barOrderDetail(windowStart, windowEnd, true, safeSize, offset);
             case "bar.saved_bottle_count" -> repository.savedBottleDetail(windowStart, windowEnd, safeSize, offset);
-            case "energy.total_electricity" -> repository.electricityReadingDetail(windowStart, windowEnd, safeSize, offset);
+            case "energy.total_electricity" -> repository.electricityReadingDetail(windowStart, windowEnd, safeSize, offset, scope);
             // 第三批（票务域）可加类：谓词逐字同各页面既有取数（见 MetricRegistry 口径说明）。
             case "ticket.order_count" -> repository.ticketOrderDetail(windowStart, windowEnd, false, safeSize, offset);
             case "ticket.paid_order_count" -> repository.ticketOrderDetail(windowStart, windowEnd, true, safeSize, offset);
@@ -1994,7 +2017,7 @@ public class AnalyticsService {
                     staffPayroll == null ? List.of() : staffPayroll.visibleStatementIds());
             // 第六批（总控驾驶舱）可加类：谓词逐字抄总览 ETL 聚合（DashboardAggregationJob），单日 as-of 时窗口与 ETL dayRange 同。
             case "traffic.amusement" -> repository.amusementVerificationSuccessDetail(windowStart, windowEnd, safeSize, offset);
-            case "verify.done" -> repository.ticketVerificationSuccessDetail(windowStart, windowEnd, safeSize, offset);
+            case "verify.done" -> repository.ticketVerificationSuccessDetail(windowStart, windowEnd, safeSize, offset, scope);
             case "member.new" -> repository.newMemberDetail(windowStart, windowEnd, safeSize, offset);
             // ROOT-04：第三方回流收入（平台口径）；采购到货（按商品及单位分组、不出标量）；补录数量（提交即计数）。
             case "revenue.thirdparty" -> repository.thirdpartyRevenueDetail(windowStart, windowEnd, safeSize, offset);
@@ -2004,7 +2027,7 @@ public class AnalyticsService {
                     "指标已登记但明细查询未接线：" + definition.metricKey());
         };
         return assembleMetricDetail(definition, null, effectiveFrom, effectiveTo, now, detail.summaryValue(),
-                null, null, appendProjectScopeNote("revenue.bar".equals(definition.metricKey()) ? BAR_CONFIRMED_REVENUE_NOTE : null, scope),
+                null, null, appendProjectScopeNote("revenue.bar".equals(definition.metricKey()) ? BAR_CONFIRMED_REVENUE_NOTE : null, scope, projectName),
                 definition.columns(), detail, safePage, safeSize, true);
     }
 
@@ -2023,12 +2046,12 @@ public class AnalyticsService {
         return detail;
     }
 
-    /** 项目级作用域口径说明（全中文）：非 null scope 时在明细页顶部标注数字已限定为调用方可查看的项目。 */
-    private static String appendProjectScopeNote(String base, java.util.Collection<String> scope) {
+    /** 项目级作用域口径说明（全中文）：非 null scope 时在明细页顶部标注数字已限定为调用方可查看的项目，或只含哪个综合体。 */
+    private static String appendProjectScopeNote(String base, java.util.Collection<String> scope, String projectName) {
         if (scope == null) {
             return base;
         }
-        String scoped = "本明细已限定为您可查看的项目，非平台全量";
+        String scoped = projectName == null ? "本明细已限定为您可查看的项目，非平台全量" : "本明细只含综合体「" + projectName + "」";
         return base == null || base.isBlank() ? scoped : base + "；" + scoped;
     }
 

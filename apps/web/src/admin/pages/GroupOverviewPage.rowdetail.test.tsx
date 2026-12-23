@@ -25,9 +25,15 @@ const PAYLOAD: GroupOverviewPayload = {
   ],
 };
 
+const BY_ENTITY: GroupOverviewPayload = {
+  ...PAYLOAD,
+  groupBy: "entity",
+  projects: [{ ...PAYLOAD.projects[0]!, projectId: "ent-1", projectName: "甲商业管理公司" }],
+};
+
 function makeApi(): AdminApiClient {
   return {
-    get: vi.fn(async () => PAYLOAD),
+    get: vi.fn(async (path: string) => (path.includes("groupBy=entity") ? BY_ENTITY : PAYLOAD)),
     getPaged: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, size: 10 }),
     post: vi.fn().mockResolvedValue({}),
     put: vi.fn().mockResolvedValue({}),
@@ -59,6 +65,21 @@ describe("GroupOverviewPage 项目汇总行明细抽屉", () => {
     expect(text).toContain("净收入"); // 列名中文
     expect(text).toContain("低于集团基准"); // revenue.bar 标注
     expect(text).not.toContain("revenue.net");
+  });
+
+  // 第十八批 EO 段 591-R1（PGM:287 界面全中文；已-15 编号改名称）：按主体看时表头、详情都写「主体」。改前写「当前：project」「当前：entity」，两种都写「项目（综合体）」。
+  it("切到按主体：当前分组、表头、详情标题与字段都写主体", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("group-overview-current-groupby")?.textContent).toBe("当前：按项目"));
+    expect(screen.getByTestId("group-overview-table").querySelector("th")?.textContent).toBe("项目（综合体）");
+    fireEvent.change(screen.getByTestId("group-overview-groupby"), { target: { value: "entity" } });
+    fireEvent.click(screen.getByTestId("group-overview-refresh"));
+    await waitFor(() => expect(screen.queryByTestId("group-overview-current-groupby")?.textContent).toBe("当前：按主体"));
+    expect(screen.getByTestId("group-overview-table").querySelector("th")?.textContent).toBe("主体");
+    fireEvent.click(screen.getByTestId("group-overview-row-ent-1"));
+    const text = screen.getByTestId("row-detail-drawer").textContent ?? "";
+    expect(text).toContain("主体汇总明细 · 甲商业管理公司");
+    expect(text).not.toContain("项目");
   });
 
   it("Esc 关闭抽屉", async () => {
