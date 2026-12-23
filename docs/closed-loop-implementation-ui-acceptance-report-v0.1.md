@@ -11,7 +11,7 @@
 - VISUAL_REGRESSION_BASELINES_TRACKED
 - NO_STALE_UI_ACCEPTANCE_COUNTS
 
-更新时间：2026-12-23T07:03:23.505Z
+更新时间：2026-12-23T07:18:50.026Z
 执行位置：192.168.88.160，`/home/james/complex-management`
 
 ## 1. 本轮闭环结论
@@ -23,9 +23,9 @@
 | 需求矩阵完整实现 | 88/97 | `docs/closed-loop-current-state-snapshot-latest.json` |
 | 完整后台 MVP | 9/9 | `docs/full-admin-mvp-requirements-code-matrix-v0.1.csv` |
 | 完整后台非首批 | 22/22 | `docs/full-admin-remaining-requirements-code-matrix-v0.1.csv` |
-| 后端测试 | 9235 | `backend/target/surefire-reports` |
-| Web 单元测试定义 | 2640 | `apps/web/src/**/*.test.*` |
-| Playwright 常规 UI | 48 | `playwright-report/index.html` |
+| 后端测试 | 9255 | `backend/target/surefire-reports` |
+| Web 单元测试定义 | 2648 | `apps/web/src/**/*.test.*` |
+| Playwright 常规 UI | 49 | `playwright-report/index.html` |
 | Playwright 真实后端 UI | 3（报告缺失，未跑） | `playwright-report-real-backend/index.html` |
 | 视觉回归截图基线 | 4 | `tests/e2e/**/*-snapshots/*.png` |
 | Semgrep | results=0, errors=0, paths_scanned=1984 | `semgrep-20260703-delivery-gates-clean` |
@@ -37,7 +37,7 @@
 
 | 项目 | 当前值 |
 |---|---:|
-| main JS | apps/web/dist/assets/main-C5_szepg.js，4371 bytes |
+| main JS | apps/web/dist/assets/main-CmaU9u2w.js，4371 bytes |
 | largest asset | apps/web/dist/assets/vendor-antd-Bh_XtmOr.js，251112 bytes |
 | main bundle warning | 不预期出现 |
 | dist index | 存在 |
@@ -74,6 +74,7 @@
 | 常规 UI | ADM-FIN-009 reviews the whole recovery amount before a finance waiver | tests/e2e/full-admin-remaining.spec.ts |
 | 常规 UI | ADM-TKT-004 ADM-FIN-008 config approval and bill objection remain distinct | tests/e2e/full-admin-remaining.spec.ts |
 | 常规 UI | NAV-GOV-01 主体绑定页展示真实字段与原绑定明细 | tests/e2e/full-admin-remaining.spec.ts |
+| 常规 UI | ADM-GOV-002 对方公司改成暂停只等运营部门审批，提交后写等谁、可撤回 | tests/e2e/full-admin-remaining.spec.ts |
 | 常规 UI | NAV-GOV-01 准入审计关联真实商户，资料齐全不等于审批通过 | tests/e2e/full-admin-remaining.spec.ts |
 | 常规 UI | ADM-REM-01 exposes all non-first admin pages with route, evidence and readable content | tests/e2e/full-admin-remaining.spec.ts |
 | 常规 UI | ADM-REM-02 governance, contract, ticketing, bar and amusement actions are auditable | tests/e2e/full-admin-remaining.spec.ts |
