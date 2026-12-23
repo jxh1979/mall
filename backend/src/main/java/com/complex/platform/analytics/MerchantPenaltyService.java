@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Strings;
@@ -45,6 +45,10 @@ public class MerchantPenaltyService {
     }
 
     public record PenaltyList(String projectId, Integer minPenaltyPoints, Integer maxPenaltyPoints, List<Penalty> records) {
+    }
+
+    /** 商户专区看到的一条处罚（看-33「扣几分、为什么」）：不回登记人。 */
+    public record MyPenalty(String id, String projectId, String projectName, Integer penaltyPoints, String reason, Instant recordedAt) {
     }
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -160,6 +164,20 @@ public class MerchantPenaltyService {
                         rs.getInt("penalty_points"), rs.getString("reason"), rs.getString("recorded_by"),
                         rs.getTimestamp("recorded_at").toInstant()));
         return new PenaltyList(project, bounds.minPenaltyPoints(), bounds.maxPenaltyPoints(), records);
+    }
+
+    /** 第 661 条（看-33「商户可以看到处罚记录和扣分记录」；PGM:659）：本商户在各经营项目的处罚与扣分，新的在前。 */
+    public List<MyPenalty> listMine() {
+        authorizationService.requirePermission("merchant.portal.settlement.view");
+        String merchant = authorizationService.currentMerchantIdQuietly()
+                .orElseThrow(() -> ApiException.forbidden("MERCHANT_SCOPE_REQUIRED", "此操作必须在商户范围内进行"));
+        return jdbc.query("""
+                SELECT r.id, r.project_id, p.name, r.penalty_points, r.reason, r.recorded_at
+                  FROM merchant_penalty_records r JOIN projects p ON p.id = r.project_id
+                 WHERE r.merchant_id = :merchant_id ORDER BY r.recorded_at DESC, r.id DESC
+                """, new MapSqlParameterSource("merchant_id", merchant),
+                (rs, n) -> new MyPenalty(rs.getString("id"), rs.getString("project_id"), rs.getString("name"), rs.getInt("penalty_points"),
+                        rs.getString("reason"), rs.getTimestamp("recorded_at").toInstant()));
     }
 
     private Bounds bounds(String projectId) {

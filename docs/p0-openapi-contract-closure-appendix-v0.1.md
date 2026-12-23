@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.85
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.86
 
 ## 1. 文档定位
 
@@ -14,10 +14,10 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1530 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1532 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3060 | 人工事件矩阵正文未覆盖 3011 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1530 | 人工任务映射正文未逐项覆盖 1524 个 operation；逐 operation 映射以本文第 5 节为准 |
+| OpenAPI 成功/失败事件数 | 3064 | 人工事件矩阵正文未覆盖 3015 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1532 | 人工任务映射正文未逐项覆盖 1526 个 operation；逐 operation 映射以本文第 5 节为准 |
 | 写接口数量 | 940 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
@@ -369,7 +369,7 @@
 | `merchant.portal.concession.apply` | staff-token | merchant | 3 | listMerchantConcessionTicketTypes, listMerchantConcessionApplications, submitMerchantConcessionApplication | OpenAPI 补充，以本附录为准 |
 | `merchant.portal.payee_account.approve` | staff-token | merchant | 1 | approveMerchantPortalPayeeAccountChange | OpenAPI 补充，以本附录为准 |
 | `merchant.portal.settlement.dispute` | staff-token | merchant | 2 | submitMerchantPortalSettlementDispute, rejectMerchantPortalSettlementResolution | OpenAPI 补充，以本附录为准 |
-| `merchant.portal.settlement.view` | staff-token | merchant | 3 | listMerchantPortalTicketSettlements, listMerchantPortalNotices, listMerchantPortalSettlements | OpenAPI 补充，以本附录为准 |
+| `merchant.portal.settlement.view` | staff-token | merchant | 5 | listMerchantPortalTicketSettlements, listMerchantPortalNotices, getMerchantPortalPassDistributions, listMerchantPortalPenalties, listMerchantPortalSettlements | OpenAPI 补充，以本附录为准 |
 | `merchant.profile.approve` | staff-token | project-merchant | 1 | approveDeleteMerchant | OpenAPI 补充，以本附录为准 |
 | `merchant.profile.manage` | staff-token | project, project-merchant | 14 | createMerchant, updateMerchant, setMerchantOwner, assignMerchantProject, archiveMerchant, unarchiveMerchant, requestDeleteMerchant, configureMerchantPendingClearAlert, configureMerchantTableTransferLimit, configureMerchantArrivedHoldExtension, configureMerchantStaffBookingNoShowLimit, configureMerchantPourLossRate ... | 已在权限矩阵正文出现 |
 | `merchant.profile.view` | staff-token | platform, project-merchant | 8 | listMerchants, getMerchantPendingClearAlert, getMerchantTableTransferLimit, getMerchantArrivedHoldExtension, getMerchantStaffBookingNoShowLimit, getMerchantPourLossRate, getMerchantOperatingProjects, listLeasingFollowUpsForMerchant | 已在权限矩阵正文出现 |
@@ -2431,6 +2431,8 @@
 | `not_applicable` | success | `getMerchantFeeNotificationRecipient` | `GET` | `/api/v1/merchant-billing/fee-notification-recipients/{id}` | P0-待归类 | `merchant.billing.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getMerchantFeeNotificationRecipient` | `GET` | `/api/v1/merchant-billing/fee-notification-recipients/{id}` | P0-待归类 | `merchant.billing.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getMerchantPendingClearAlert` | `GET` | `/api/v1/platform/merchants/{merchant_id}/pending-clear-alert` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `getMerchantPortalPassDistributions` | `GET` | `/api/v1/merchant-portal/pass-distributions` | P0-待归类 | `merchant.portal.settlement.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getMerchantPortalPassDistributions` | `GET` | `/api/v1/merchant-portal/pass-distributions` | P0-待归类 | `merchant.portal.settlement.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getMerchantPortalUnreadBills` | `GET` | `/api/v1/merchant-portal/unread-bills` | P0-待归类 | `merchant.billing.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getMerchantPortalUnreadBills` | `GET` | `/api/v1/merchant-portal/unread-bills` | P0-待归类 | `merchant.billing.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getMerchantServiceWorkOrderMaterials` | `GET` | `/api/v1/merchant-service/work-orders/{id}/materials` | P0-待归类 | `merchant.service_work_order.process` | 接口级事件，以本附录为准 |
@@ -2651,6 +2653,8 @@
 | `not_applicable` | failure | `listMerchantPenalties` | `GET` | `/api/v1/merchant-penalties` | ANA-风控分析 | `merchant.penalty.record` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listMerchantPortalNotices` | `GET` | `/api/v1/merchant-portal/notices` | P0-待归类 | `merchant.portal.settlement.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listMerchantPortalNotices` | `GET` | `/api/v1/merchant-portal/notices` | P0-待归类 | `merchant.portal.settlement.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listMerchantPortalPenalties` | `GET` | `/api/v1/merchant-portal/penalties` | P0-待归类 | `merchant.portal.settlement.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listMerchantPortalPenalties` | `GET` | `/api/v1/merchant-portal/penalties` | P0-待归类 | `merchant.portal.settlement.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listMerchantPortalTicketSettlements` | `GET` | `/api/v1/merchant-portal/ticket-settlements` | P0-待归类 | `merchant.portal.settlement.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listMerchantPortalTicketSettlements` | `GET` | `/api/v1/merchant-portal/ticket-settlements` | P0-待归类 | `merchant.portal.settlement.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listMerchants` | `GET` | `/api/v1/platform/merchants` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
@@ -4596,6 +4600,7 @@
 | P0-待归类 | `getMediaPerformanceShow` | `GET` | `/api/v1/settlement/media-shows/{id}` | 逐场演出合同详情（含履约事实与三项结算） | `media.performance.view` | `media_show.viewed` / `media_show.view_failed` | web | operation 级补充 |
 | P0-待归类 | `getMerchantFeeNotificationRecipient` | `GET` | `/api/v1/merchant-billing/fee-notification-recipients/{id}` | 查看商户费用通知接收人 | `merchant.billing.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `getMerchantPortalFeeStatement` | `GET` | `/api/v1/merchant-portal/fee-statement` | 商户专区·费用总表与当期综合账单(本商户) | `merchant.billing.view` | `merchant_portal.fee_statement.viewed` / `merchant_portal.fee_statement.view_failed` | web, merchant_portal, merchant_app | operation 级补充 |
+| P0-待归类 | `getMerchantPortalPassDistributions` | `GET` | `/api/v1/merchant-portal/pass-distributions` | 商户专区·通票分账明细(本店逐票) | `merchant.portal.settlement.view` | `not_applicable` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |
 | P0-待归类 | `getMerchantPortalUnreadBills` | `GET` | `/api/v1/merchant-portal/unread-bills` | 商户专区·首页未读账单提醒(本商户) | `merchant.billing.view` | `not_applicable` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |
 | P0-待归类 | `getMerchantServiceWorkOrderMaterials` | `GET` | `/api/v1/merchant-service/work-orders/{id}/materials` | 商户服务工单用料面板 | `merchant.service_work_order.process` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `getParkingOverview` | `GET` | `/api/v1/parking/overview` | 在场与出场记录及车位占用 | `parking.ops.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4674,6 +4679,7 @@
 | P0-待归类 | `listMerchantFeeNotificationRecipients` | `GET` | `/api/v1/merchant-billing/fee-notification-recipients` | 查询商户费用通知接收人 | `merchant.billing.manage` | `not_applicable` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |
 | P0-待归类 | `listMerchantPortalContracts` | `GET` | `/api/v1/merchant-portal/contracts` | 商户专区·我的合同(只读关键信息) | `contract.view` | `merchant_portal.contract.viewed` / `merchant_portal.contract.view_failed` | web, merchant_portal, merchant_app | operation 级补充 |
 | P0-待归类 | `listMerchantPortalNotices` | `GET` | `/api/v1/merchant-portal/notices` | 商户专区·通告(本商户) | `merchant.portal.settlement.view` | `not_applicable` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |
+| P0-待归类 | `listMerchantPortalPenalties` | `GET` | `/api/v1/merchant-portal/penalties` | 商户专区·处罚与扣分记录(本商户) | `merchant.portal.settlement.view` | `not_applicable` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |
 | P0-待归类 | `listMerchantPortalSettlements` | `GET` | `/api/v1/merchant-portal/settlements` | 商户专区·我的对账(结算单只读) | `merchant.portal.settlement.view` | `merchant_portal.settlement.viewed` / `merchant_portal.settlement.view_failed` | web, merchant_portal, merchant_app | operation 级补充 |
 | P0-待归类 | `listMerchantPortalTicketSettlements` | `GET` | `/api/v1/merchant-portal/ticket-settlements` | 商户专区·门票分账(本商户内部结算往来与待付状态) | `merchant.portal.settlement.view` | `not_applicable` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |
 | P0-待归类 | `listMerchantServiceWorkOrderCloseMethods` | `GET` | `/api/v1/merchant-service/work-order-close-methods` | 商户服务工单关单方式（报修、其他服务请求） | `merchant.service_work_order.view` | `not_applicable` / `not_applicable` | web, merchant_portal, merchant_app | operation 级补充 |

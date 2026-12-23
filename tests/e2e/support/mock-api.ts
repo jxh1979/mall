@@ -1,4 +1,4 @@
-// 文件版本：V0.31
+// 文件版本：V0.32
 import type { Page, Route } from "@playwright/test";
 
 type ApiData = Record<string, unknown> | Array<Record<string, unknown>> | null;
@@ -476,6 +476,11 @@ function fixedRows(pathname: string, state: MockState, options: MockOptions = {}
     "/api/v1/merchant-service/work-orders/assigned-to-me": state.merchantWorkOrders.map((row) => ({ ...row, status: row.status === "created" ? "assigned" : row.status, ownerUserId: "vendor-user" })),
     "/api/v1/merchant-billing/bills": state.merchantBills,
     "/api/v1/merchant-portal/settlements": state.merchantZoneSettlements,
+    "/api/v1/merchant-portal/pass-distributions": { bills: [{ bill_id: "sb-1", month: "2026-05", project_name: "Main Venue" }], bill_id: "sb-1",
+      guest_count: 12, flow_rank: 2, total_amount_cent: 3560, items: { page: 1, page_size: 20, total: 1, items: [{ ticket_no: "TKT-PASS-1", ticket_name: "酒吧通票",
+        person_no: 1, visit_no: 1, segment: 2, rule_type: null, rule_amount_cent: null, participant_count: 3, rank_no: 1, share_pct: 40, segment_pool_cent: 8900,
+        amount_cent: 3560, status: "settled" }] } },
+    "/api/v1/merchant-portal/penalties": [{ id: "mpen-1", project_id: "venue-1", project_name: "Main Venue", penalty_points: 3, reason: "占用消防通道", recorded_at: now }],
     "/api/v1/merchant-billing/fee-notification-recipients": state.merchantZoneFeeRecipients,
     "/api/v1/merchant-portal/contracts": state.merchantZoneContracts,
     "/api/v1/facility/equipment": state.facilityEquipment,
