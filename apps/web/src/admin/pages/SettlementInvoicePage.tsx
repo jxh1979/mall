@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -11,7 +11,7 @@ import { SettlementInvoiceRulePanel } from "./SettlementInvoiceRulePanel";
 
 // 开票清单（ADM-STL-002）—— 结算重构 PRD 附录 B.1 / 附录 D、财务底稿 23_开票清单模板。
 // 系统只生成清单交财务：按开票主体分组、带税率与税额、可导出；不接税控盘、不自建开票引擎、不生成发票号。
-// 金额铁律（业务 HTML 逐字）：开票金额 ≤ 已收 − 已退 − 已开；退款后先红冲再重开。
+// 金额铁律（BSM:1751）：开票金额 ≤ 已收 − 已退 − 已开；已开票又超开的先红冲再重开（追-63）。
 const BASE = "/api/v1/settlement/invoice-items";
 const MANAGE = ["settlement.invoice.manage"];
 // 第 23 条 23-R3：开票清单导出单独授权（PGM:685「导出须单独授权、逐次留痕」），不预授。
@@ -31,6 +31,8 @@ type Item = {
   pointsBillId?: string | null; buyerName?: string | null;
   // 第十八批 BU 段 374-R7：台账来源月度组行的来源类型（单店门票综合服务费、门店要货货款、提成与报酬拨付、停车抵免成本、通用卡消费结算）；其余行为空。
   ledgerSource?: string | null;
+  // 第十八批 EH 段 705-R5：该行往来来源的中文名（后端按 source_key 给出），来源没有中文名时为空。
+  sourceLabel?: string | null;
   // 第十八批 DN 段第 696 条 696-R1：开票平台开出的实际开票金额、税额与清单金额、系统计算税额之差（实际−清单，只显示）；红字发票号、红冲金额、
   // 红冲税额（负数）；该行待审批改正申请的申请人（没有为空）。
   actualAmountCent?: number | null; actualTaxCent?: number | null; amountDifferenceCent?: number | null; taxDifferenceCent?: number | null;
@@ -146,11 +148,8 @@ export function SettlementInvoicePage({ api, user, setActionResult, setGlobalErr
       return;
     }
     return runAction(
-      async () => {
-        const created = await api.post<number>(`${BASE}/generate?billId=${encodeURIComponent(billId.trim())}`, {});
-        setActionResult({ ok: true, message: `已生成 ${created ?? 0} 条开票项（已开满的不重复生成）` });
-      },
-      "已生成开票清单",
+      () => api.post<number>(`${BASE}/generate?billId=${encodeURIComponent(billId.trim())}`, {}),
+      (created) => (created ? `已生成 ${created} 条开票项（已开满的不重复生成）` : "没有新的开票项：往来还没付款、已按已付开满，或收付双方是同一主体、规则定为不对外开票"),
     );
   };
 
@@ -276,7 +275,7 @@ export function SettlementInvoicePage({ api, user, setActionResult, setGlobalErr
     <section data-testid="settlement-invoice-page">
       <AdminPageHeader
         title="开票清单"
-        description="按结算单出到「开票主体 × 开票项目 × 税率 × 系统计算税额 × 凭证要件」粒度。开票动作由税务／电子发票第三方平台完成，本系统只出清单与留痕、不生成发票号。通票分账明细、组合通票业态份额、传媒演出结算暂仍按账面应开额出（另行改造）；其余各类按收到多少开多少，开票金额不超过「已收 − 已退 − 已开」。已开票的超开须先红冲、再重开，没开出的作废后重出。"
+        description="按结算单出到「开票主体 × 开票项目 × 税率 × 系统计算税额 × 凭证要件」粒度。开票动作由税务／电子发票第三方平台完成，本系统只出清单与留痕、不生成发票号。各类都按收到多少开多少，开票金额不超过「已收 − 已退 − 已开」；余款到账后系统自动补一行。已开票的超开须先红冲、再重开，没开出的作废后重出。"
       />
 
       <div className="admin-toolbar" data-testid="settlement-invoice-toolbar">
@@ -343,7 +342,7 @@ export function SettlementInvoicePage({ api, user, setActionResult, setGlobalErr
                 </tr>
               ))}
               {(summary?.subjects ?? []).length === 0 ? (
-                <tr><td colSpan={5}>该结算月还没有开票清单，填结算单编号后点「按结算单生成开票清单」。</td></tr>
+                <tr><td colSpan={5}>该结算月还没有开票清单。往来付款后系统自动出行，还没付款的不出；也可填结算单编号后点「按结算单生成开票清单」。</td></tr>
               ) : null}
             </tbody>
           </table>
@@ -367,7 +366,7 @@ export function SettlementInvoicePage({ api, user, setActionResult, setGlobalErr
                     <td>{i.periodStart}</td>
                     <td>{i.invoiceItemName ?? <span data-testid={`settlement-invoice-item-unconfigured-${i.id}`}>开票项目未配置</span>}</td>
                     <td>{label(INCOME_LABELS, i.incomeType)}</td>
-                    <td>{i.ledgerSource ? label(SOURCE_LABELS, i.ledgerSource) : "—"}</td>
+                    <td>{i.ledgerSource ? label(SOURCE_LABELS, i.ledgerSource) : i.sourceLabel ?? "—"}</td>
                     <td>{yuan(i.amountCent)}</td>
                     <td data-testid={`settlement-invoice-vat-${i.id}`}>{!i.incomeType ? "—" : i.vatRateBps == null ? RATE_NOT_CONFIGURED : pct(i.vatRateBps)}</td>
                     <td data-testid={`settlement-invoice-vat-amount-${i.id}`}>{!i.incomeType ? "—" : i.vatAmountCent == null ? RATE_NOT_CONFIGURED : yuan(i.vatAmountCent)}</td>

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -13,6 +13,7 @@ import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.finance.EntityIncomeService;
 import com.complex.platform.finance.EntityProfitService;
 import com.complex.platform.support.EntityTaxFixture;
+import com.complex.platform.support.PostedPayableFixture;
 import com.complex.platform.support.StaffRequestFixture;
 import com.complex.platform.ticketing.VerificationReversedEvent;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -276,6 +277,7 @@ class InternalPriceRetroDownstream395Tests {
                 + " VALUES (?, ?, ?, ?, 0, 'by_rank_tier', 'confirmed')", bill, f.project, origMonth.atDay(1), origMonth.atEndOfMonth());
         jdbc.update("INSERT INTO settlement_items (id, bill_id, merchant_id, distribution_method, calculated_amount_cent, final_amount_cent, status)"
                 + " VALUES (?, ?, ?, 'exclusive_full', 2000, 2000, 'draft')", "si_ipr_" + s, bill, f.bar);
+        PostedPayableFixture.paidBill(jdbc, bill);   // 第十八批 EH 段第 705 条 705-R1：清单按台账账面与已付取小
         assertThat(due(cpf)).isEqualTo(3000L);
         assertThat(share(bill)).isEqualTo(2000L);
 

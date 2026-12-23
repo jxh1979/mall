@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.security.BrowserDeviceRegistry;
+import com.complex.platform.support.PostedPayableFixture;
 import com.complex.platform.support.TestSecurityActors;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -132,6 +133,7 @@ class SettlementIdLengthJdbcTests {
         verification(barB, null, ticket, "entry", FEB, 12, 10_000L);
         String bill = settle(FEB);
         assertThat(bill).as("平台单单号即生产格式").isEqualTo("sb_default_2008-02");
+        PostedPayableFixture.paidBill(jdbc, bill);   // 第十八批 EH 段第 705 条 705-R1：清单按台账账面与已付取小
         Session session = webLogin();
 
         JsonNode created = data(mockMvc.perform(post("/api/v1/settlement/invoice-items/generate").param("billId", bill)

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.support.AppendOnlyTestBypass;
+import com.complex.platform.support.PostedPayableFixture;
 import com.complex.platform.support.TaxRateFixture;
 import com.complex.platform.support.TestSecurityActors;
 import java.time.Instant;
@@ -36,7 +38,7 @@ class SettlementInvoiceListJdbcIntegrationTests {
     private static final String MERCHANT_A = "mch_inv_it_a";
     private static final String MERCHANT_B = "mch_inv_it_b";
     private static final String ENT_PLATFORM = "be_inv_it_platform";   // 娱乐平台公司
-    private static final String ENT_BAR_A = "be_inv_it_bar_a";         // A 酒吧商户结算主体
+    private static final String ENT_BAR_A = "be_inv_it_bar_a";         // 甲酒吧结算主体
     private static final LocalDate PERIOD_START = LocalDate.of(2026, 5, 1);
     private static final LocalDate PERIOD_END = LocalDate.of(2026, 5, 31);
 
@@ -99,7 +101,7 @@ class SettlementInvoiceListJdbcIntegrationTests {
                 .filter(i -> ITEM_A.equals(i.settlementItemId())).findFirst().orElseThrow();
         // 可分配池分账 → 各酒吧商户 / 运营服务费 / 6%,不重复计文建费(附录 A·C 「文建费不重复计」)
         assertThat(barLine.subjectEntityId()).isEqualTo(ENT_BAR_A);
-        assertThat(barLine.subjectName()).isEqualTo("A 酒吧结算主体");
+        assertThat(barLine.subjectName()).isEqualTo("甲酒吧结算主体");
         assertThat(barLine.invoiceItemName()).isEqualTo("运营服务费");
         assertThat(barLine.amountCent()).isEqualTo(SHARE_A);
         assertThat(barLine.vatRateBps()).isEqualTo(600);
@@ -107,11 +109,11 @@ class SettlementInvoiceListJdbcIntegrationTests {
         assertThat(barLine.culturalFeeApplicable()).isFalse();
         assertThat(barLine.culturalFeeCent()).isZero();
 
-        // 主体无归属配置时不静默丢账:B 酒吧未配结算主体 → 主体留空、条目照出
+        // 主体无归属配置时不静默丢账:乙酒吧未配结算主体 → 主体留空、条目照出
         var orphan = page.items().stream()
                 .filter(i -> ITEM_B.equals(i.settlementItemId())).findFirst().orElseThrow();
         assertThat(orphan.subjectEntityId()).isNull();
-        assertThat(orphan.subjectName()).isEqualTo("B 酒吧");
+        assertThat(orphan.subjectName()).isEqualTo("乙酒吧");
         assertThat(orphan.amountCent()).isEqualTo(SHARE_B);
 
         // 按开票主体分组汇总:财务据此按主体开票
@@ -174,6 +176,52 @@ class SettlementInvoiceListJdbcIntegrationTests {
         assertThat(service.summarize(PROJECT, PERIOD_START, null).overIssued()).isEmpty();
     }
 
+    /**
+     * 第十八批 EH 段第 705 条 705-R4（BSM:1751）：定时作业每分钟按来源重算，没有新增行时不写「已生成」审计；同一张单四路并发生成在来源结算单行上排队，
+     * 占额合计恰为应开额。修前没有新增也写一条审计：第一处断言即红。
+     */
+    @Test
+    void repeatedAndConcurrentGenerationNeitherRepeatsLinesNorAudit() throws Exception {
+        int before = generatedAudits();
+        assertThat(service.generateForBill(BILL, "tester")).isEqualTo(3);
+        assertThat(service.generateForBill(BILL, "tester")).isZero();
+        assertThat(generatedAudits() - before).isEqualTo(1);
+
+        jdbcTemplate.update("DELETE FROM settlement_invoice_items WHERE bill_id = ?", BILL);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var start = new java.util.concurrent.CyclicBarrier(4);
+            var runs = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for (int i = 0; i < 4; i++) {
+                runs.add(pool.submit(() -> {
+                    start.await();
+                    return service.generateForBill(BILL, "tester");
+                }));
+            }
+            int created = 0;
+            for (var run : runs) {
+                created += run.get();
+            }
+            assertThat(created).isEqualTo(3);
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT SUM(amount_cent) FROM settlement_invoice_items WHERE bill_id = ?", Long.class, BILL))
+                .isEqualTo(COMP_SERVICE_FEE + SHARE_A + SHARE_B);
+    }
+
+    /** 709-R1：专属直付明细开满后商户业态改成餐饮，已开额仍按这条明细算，不因来源键跟着变而重复出行。 */
+    @Test
+    void merchantFormatChangeDoesNotRepeatInvoicedExclusiveLine() {
+        jdbcTemplate.update("UPDATE settlement_items SET distribution_method = 'exclusive_full' WHERE id = ?", ITEM_A);
+        assertThat(service.generateForBill(BILL, "tester")).isEqualTo(3);
+        jdbcTemplate.update("UPDATE merchants SET merchant_type = 'catering' WHERE id = ?", MERCHANT_A);
+        assertThat(service.generateForBill(BILL, "tester")).isZero();
+        assertThat(service.summarize(PROJECT, PERIOD_START, null).overIssued()).isEmpty();
+    }
+
+    private int generatedAudits() {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = 'settlement.invoice.generated' AND business_id = ?",
+                Integer.class, BILL);
+    }
+
     // ------------------------------------------------------------------
     // ③ 状态机与前置条件
     // ------------------------------------------------------------------
@@ -225,9 +273,9 @@ class SettlementInvoiceListJdbcIntegrationTests {
 
     private void seed() {
         insertEntity(ENT_PLATFORM, "娱乐平台公司");
-        insertEntity(ENT_BAR_A, "A 酒吧结算主体");
-        insertMerchant(MERCHANT_A, "A 酒吧", ENT_BAR_A);
-        insertMerchant(MERCHANT_B, "B 酒吧", null);   // 未配结算主体 → 主体留白
+        insertEntity(ENT_BAR_A, "甲酒吧结算主体");
+        insertMerchant(MERCHANT_A, "甲酒吧", ENT_BAR_A);
+        insertMerchant(MERCHANT_B, "乙酒吧", null);   // 未配结算主体 → 主体留白
 
         // 门票综合服务费归属(V355 专列收入流):项目特例指向娱乐平台公司
         attributionRepository.upsert(new RevenueStreamAttributionRecord(
@@ -240,6 +288,8 @@ class SettlementInvoiceListJdbcIntegrationTests {
                 """, BILL, PROJECT, PERIOD_START, PERIOD_END, COMP_SERVICE_FEE);
         insertShare(ITEM_A, MERCHANT_A, SHARE_A);
         insertShare(ITEM_B, MERCHANT_B, SHARE_B);
+        // 第十八批 EH 段第 705 条 705-R1：清单按台账账面与已付取小，两条明细补已过账并付清的应付（期望值不变）。
+        PostedPayableFixture.paidBill(jdbcTemplate, BILL);
     }
 
     private void insertEntity(String id, String name) {
@@ -268,6 +318,8 @@ class SettlementInvoiceListJdbcIntegrationTests {
     private void cleanup() {
         jdbcTemplate.update("DELETE FROM settlement_tax_configs WHERE id LIKE 'stc_fx_%'");
         jdbcTemplate.update("DELETE FROM settlement_invoice_items WHERE bill_id = ?", BILL);
+        AppendOnlyTestBypass.updateOnTable(jdbcTemplate, "ar_ap_items", "trg_append_only_d",
+                "DELETE FROM ar_ap_items WHERE source_id IN (?, ?)", ITEM_A, ITEM_B);
         jdbcTemplate.update("DELETE FROM settlement_items WHERE bill_id = ?", BILL);
         jdbcTemplate.update("DELETE FROM settlement_bills WHERE id = ?", BILL);
         jdbcTemplate.update("DELETE FROM revenue_stream_attribution WHERE id = 'rsa_inv_it'");

@@ -1,15 +1,18 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.customer.TicketPointsBillingJob;
+import com.complex.platform.customer.TicketPointsBillingService;
 import com.complex.platform.security.BrowserDeviceRegistry;
 import com.complex.platform.support.InternalPayDayFixtures;
 import com.complex.platform.support.PassPoolFixtures;
+import com.complex.platform.support.PaymentConfirmationFixture;
 import com.complex.platform.support.TaxRateFixture;
 import com.complex.platform.support.TestSecurityActors;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -28,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -54,6 +58,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 固定在 2008 年 10～12 月，夹具随测试事务回滚。</p>
  *
  * <p>第十八批 DN 段第 503 条 503-R1：同一撤销追收夹具另核结算单审阅明细的经营域份额行列出撤销追收（平台财务另持结算审阅查看码）。</p>
+ *
+ * <p>第十八批 EH 段第 705、709 条：清单按账面扣待红冲后与已付取小，过账后先经付款确认、真实登记付款再出行；平台财务另持付款登记码。</p>
  */
 @AutoConfigureMockMvc
 @ActiveProfiles("prod")
@@ -76,6 +82,7 @@ class RecoveryInvoiceItemsJdbcTests {
     private static final YearMonth NOV = YearMonth.of(2008, 11);
     private static final YearMonth DEC = YearMonth.of(2008, 12);
     private static final String ITEMS = "/api/v1/settlement/invoice-items";
+    private static final String CATERING_SHARE = "pass_format_share:catering";
     private static final String PASSWORD = "b138-recovery-invoice-probe-password";
     // 生产档启动须有破窗验签公钥（同 ExportFileJdbcIntegrationTests）；本类不用最高权限登录。
     private static final KeyPair MASTER_KEY_PAIR = generateMasterKeyPair();
@@ -90,6 +97,8 @@ class RecoveryInvoiceItemsJdbcTests {
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TicketDistributionSettlementService settlement;
+    @Autowired private SettlementInvoiceService invoices;
+    @Autowired private LedgerInvoiceService ledgerInvoices;
 
     private final String s = String.valueOf(System.nanoTime());
     private final String project = "prj_b138rc_" + s;
@@ -106,7 +115,8 @@ class RecoveryInvoiceItemsJdbcTests {
         String role = "role_" + finance;
         jdbc.update("INSERT INTO roles (id, role_name, description, data_scope, status, created_at)"
                 + " VALUES (?, ?, '第502条撤销追收开票回归', 'project', 'active', now())", role, "撤销追收开票回归" + s);
-        for (String code : List.of("settlement.bill.post", "settlement.invoice.view", "settlement.invoice.manage", "finance.settlement.view")) {
+        for (String code : List.of("settlement.bill.post", "settlement.invoice.view", "settlement.invoice.manage", "finance.settlement.view",
+                "finance.payment.register")) {
             jdbc.update("INSERT INTO role_permissions (role_id, permission_code) VALUES (?, ?)", role, code);
         }
         jdbc.update("INSERT INTO access_users (id, username, account_type, organization_id, merchant_id, status, created_at)"
@@ -140,6 +150,7 @@ class RecoveryInvoiceItemsJdbcTests {
 
         String nov = settle(NOV);
         postBill(fin, nov);
+        payBill(fin, nov);
         String itemE = item(nov, barE, "exclusive_full");
         String itemP = pooledItem(nov, barP);
         assertThat(finalCent(itemE)).as("夹具：甲店专属直付").isEqualTo(300_000L);
@@ -167,7 +178,7 @@ class RecoveryInvoiceItemsJdbcTests {
         assertThat(rowP.path("retro_note").asText()).isEqualTo("2008 年 12 月撤销追收 400.00 元，对应 2008 年 11 月单");
 
         // JDN-26：甲店同一原月另有已过账的追溯追收 500.00 元，两种分开写各多少（先追溯后追收）。
-        retroLine(dec, barE, -50_000, nov);
+        retroLine(dec, "exclusive", barE, null, -50_000, nov);
         rowE = only(where(summary(fin, NOV).path("over_issued"), "settlement_item_id", itemE));
         assertThat(cent(rowE, "due_amount_cent")).isEqualTo(150_000L);
         assertThat(cent(rowE, "over_issued_cent")).isEqualTo(150_000L);
@@ -232,13 +243,7 @@ class RecoveryInvoiceItemsJdbcTests {
      */
     @Test
     void recoveryMonthBillReviewListsRecoveredDomainShare() throws Exception {
-        String company = "be_b138rc_city_" + s;
-        jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
-                + " VALUES (?, ?, 'project_company', 'active', now(), now())", company, "撤销追收城市项目公司" + s);
-        jdbc.update("INSERT INTO business_entity_projects (business_entity_id, project_id) VALUES (?, ?)", company, project);
-        String restaurant = "mch_b138rc_rest_" + s;
-        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, project_id, status, created_at, updated_at)"
-                + " VALUES (?, ?, 'catering', ?, 'active', now(), now())", restaurant, "撤销追收餐厅" + s, project);
+        String restaurant = restaurant();
         String dining = verify(restaurant, false, null, NOV.atDay(10), 30_000);
         Session fin = webLogin();
         postBill(fin, settle(NOV));
@@ -253,7 +258,247 @@ class RecoveryInvoiceItemsJdbcTests {
         assertThat(catering.path("recovery_net_cent").asLong()).isEqualTo(-30_000L);
     }
 
+    /**
+     * 第十八批 EH 段第 705 条 705-R1（BSM:1751「开票金额≤已收−已退−已开」；规矩 9「收到多少进清单多少」）：甲店专属直付 1,000.00 元过账后一分没付，不出行；
+     * 经付款确认、真实登记付 600.00 元后出一行 600.00 元。修前过账即按账面出 1,000.00 元：第一处断言即红。
+     */
+    @Test
+    void postedShareWaitsForPaymentAndListsOnlyThePaidPart() throws Exception {
+        String bar = bar("甲");
+        verify(bar, true, null, NOV.atDay(10), 100_000);
+        Session fin = webLogin();
+        String nov = settle(NOV);
+        postBill(fin, nov);
+
+        assertThat(generate(fin, nov)).as("过账没付不出行").isZero();
+        pay(fin, payable(nov, bar), 60_000);
+        assertThat(generate(fin, nov)).isEqualTo(1);
+        assertThat(amounts(fin, nov)).containsExactly(60_000L);
+    }
+
+    /**
+     * 第十八批 EH 段第 705 条 705-R4（BSM:1751；规矩 9；同第 617 条「付多少开多少，余款到账后另出差额行」）：1,000.00 元付了 600.00 元，定时作业出一行 600.00 元；
+     * 再付 400.00 元，作业另补一行 400.00 元；作业再跑两次不多出行，也不多写生成审计。修前作业不看结算单：第一处断言即红。
+     */
+    @Test
+    void laterPaymentAddsLineThroughScheduledJobWithoutRepeating() throws Exception {
+        String bar = bar("甲");
+        verify(bar, true, null, NOV.atDay(10), 100_000);
+        Session fin = webLogin();
+        String nov = settle(NOV);
+        postBill(fin, nov);
+
+        pay(fin, payable(nov, bar), 60_000);
+        runJob();
+        assertThat(amounts(fin, nov)).containsExactly(60_000L);
+        pay(fin, payable(nov, bar), 40_000);
+        runJob();
+        assertThat(amounts(fin, nov)).containsExactlyInAnyOrder(60_000L, 40_000L);
+        runJob();
+        runJob();
+        assertThat(amounts(fin, nov)).as("已开满不重复出行").hasSize(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = 'settlement.invoice.generated' AND business_id = ?",
+                Integer.class, nov)).as("没有新增行时不写生成审计").isEqualTo(2);
+    }
+
+    /**
+     * 第十八批 EH 段第 705 条 705-R2（BSM:1751；追-63「待红冲……对应 11 月单」）：11 月餐饮份额 10,000.00 元过账、付清、开出票；12 月撤销
+     * 其中 3,000.00 元、另核销 500.00 元，12 月单过账付清。11 月那行列已超开 3,000.00 元、须先红冲并写明撤销追收与对应原月；12 月餐饮行只按自己的正额 500.00 元；
+     * 再有追溯应退 500.00 元时两种分开写；红冲后按扣后额重开。修前追收从 12 月份额里抵减、11 月不列已超开：断言即红。
+     */
+    @Test
+    void recoveredDomainShareFlagsOriginalMonthAndKeepsRecoveryMonthOnItsOwn() throws Exception {
+        String restaurant = restaurant();
+        verify(restaurant, false, null, NOV.atDay(10), 700_000);
+        String reversed = verify(restaurant, false, null, NOV.atDay(12), 300_000);
+        Session fin = webLogin();
+        String nov = settle(NOV);
+        postBill(fin, nov);
+        payBill(fin, nov);
+        assertThat(generate(fin, nov)).isEqualTo(1);
+        JsonNode line = only(where(items(fin, NOV), "source_key", CATERING_SHARE));
+        assertThat(cent(line, "amount_cent")).as("夹具：11 月餐饮份额").isEqualTo(1_000_000L);
+        issue(fin, line);
+
+        reverse(reversed, DEC.atDay(5));
+        verify(restaurant, false, null, DEC.atDay(10), 50_000);
+        String dec = settle(DEC);
+        postBill(fin, dec);
+        payBill(fin, dec);
+
+        JsonNode over = only(where(summary(fin, NOV).path("over_issued"), "bill_id", nov));
+        assertThat(cent(over, "due_amount_cent")).isEqualTo(700_000L);
+        assertThat(cent(over, "over_issued_cent")).isEqualTo(300_000L);
+        assertThat(over.path("retro_note").asText()).isEqualTo("2008 年 12 月撤销追收 3,000.00 元，对应 2008 年 11 月单");
+        assertThat(over.path("red_reversal_required").asBoolean()).as("已开票的超过应开额，须先红冲").isTrue();
+        assertThat(generate(fin, dec)).isEqualTo(1);
+        assertThat(amounts(fin, dec)).as("12 月只按自己的正额").containsExactly(50_000L);
+
+        retroLine(dec, "inter_entity", null, "catering", -50_000, nov);
+        over = only(where(summary(fin, NOV).path("over_issued"), "bill_id", nov));
+        assertThat(cent(over, "due_amount_cent")).isEqualTo(650_000L);
+        assertThat(over.path("retro_note").asText())
+                .isEqualTo("2008 年 12 月追溯应退 500.00 元；2008 年 12 月撤销追收 3,000.00 元，对应 2008 年 11 月单");
+
+        redReverse(fin, only(where(items(fin, NOV), "source_key", CATERING_SHARE)));
+        assertThat(generate(fin, nov)).isEqualTo(1);
+        assertThat(cent(only(where(where(items(fin, NOV), "source_key", CATERING_SHARE), "status", "pending")), "amount_cent")).isEqualTo(650_000L);
+        assertThat(where(summary(fin, NOV).path("over_issued"), "bill_id", nov)).isEmpty();
+    }
+
+    /**
+     * 第十八批 EH 段第 709 条 709-R1（BSM:755「单一酒吧门票由酒吧商户……确认已核销部分的门票收入」；ENUM:201「每个主体 × 每类收入」；BSM:1761「税率、税目……按有效规则配置」）：同一酒吧同月
+     * 单店门票直付与通票池分账各出一行——直付行走来源「单店门票与指定店直付（酒吧）」、收入类型门票，池行仍为运营服务费；餐饮店的指定店直付行收入类型餐饮、
+     * 项目名同餐饮份额初值；没配收款主体的，主体为空、名称取商户名。修前两行都走可分配池来源：断言即红。
+     */
+    @Test
+    void exclusiveShareListsUnderItsOwnSourceApartFromPool() throws Exception {
+        String bar = bar("戊");
+        String restaurant = restaurant();
+        verify(bar, true, null, NOV.atDay(10), 100_000);
+        verify(bar, false, pool(40_000, bar), NOV.atDay(11), 0);
+        verify(restaurant, true, null, NOV.atDay(12), 20_000);
+        Session fin = webLogin();
+        String nov = settle(NOV);
+        postBill(fin, nov);
+        payBill(fin, nov);
+        generate(fin, nov);
+
+        JsonNode items = items(fin, NOV);
+        JsonNode exclusive = only(where(items, "settlement_item_id", item(nov, bar, "exclusive_full")));
+        assertThat(exclusive.path("source_key").asText()).isEqualTo("exclusive_direct_share:bar");
+        assertThat(exclusive.path("source_label").asText()).isEqualTo("单店门票与指定店直付（酒吧）");
+        assertThat(exclusive.path("income_type").asText()).isEqualTo("ticket");
+        assertThat(exclusive.path("subject_entity_id").isNull()).as("没配收款主体").isTrue();
+        assertThat(exclusive.path("subject_name").asText()).isEqualTo("撤销追收戊店" + s);
+        JsonNode pooled = only(where(items, "settlement_item_id", pooledItem(nov, bar, "exclusive_full")));
+        assertThat(pooled.path("source_key").asText()).isEqualTo("pass_pool_share");
+        assertThat(pooled.path("income_type").asText()).isEqualTo("spv_service");
+        JsonNode dining = only(where(items, "settlement_item_id", item(nov, restaurant, "exclusive_full")));
+        assertThat(dining.path("source_key").asText()).isEqualTo("exclusive_direct_share:catering");
+        assertThat(dining.path("income_type").asText()).isEqualTo("catering");
+        assertThat(dining.path("invoice_item_name").asText()).isEqualTo(jdbc.queryForObject(
+                "SELECT invoice_item_name FROM invoice_subject_rules WHERE id = 'isr_src_pass_format_share_catering'", String.class));
+    }
+
+    /**
+     * 第十八批 EH 段第 707 条 707-R1（BSM:1804「平台内部各主体之间的往来需要开具发票」；追-63「待红冲……对应原月单」；规矩 9；ENUM:45「只有“成功”的退款才计入“已退金额”」；代付来源已改成对外开票）：
+     * 11 月代付餐厅 2,000.00、800.00 元，城市项目公司还清、已开票；12 月撤销 800.00 元那笔、另代付 500.00 元，过账后还清。12 月组等于自己的应收 500.00 元、
+     * 一分不减；11 月行只减一次、列已超开 800.00 元须先红冲，写明 12 月撤销追收。12 月那笔收款再退回 100.00 元（北京 2009-01-01 凌晨到账），12 月行列已超开
+     * 100.00 元、写退款月。修前代付不进清单：第一处生成条数断言即红。
+     */
+    @Test
+    void reversedAdvanceIsDeductedOnceFromOriginalMonth() throws Exception {
+        jdbc.update("UPDATE invoice_subject_rules SET invoiceable = TRUE WHERE source_key = 'pass_domain_direct_settlement'");
+        String restaurant = restaurant();
+        verify(restaurant, true, null, NOV.atDay(10), 200_000, 300_000L);
+        String reversed = verify(restaurant, true, null, NOV.atDay(12), 80_000, 100_000L);
+        Session fin = webLogin();
+        String nov = settle(NOV);
+        postBill(fin, nov);
+        pay(fin, advance(nov), 280_000);
+        assertThat(generateLedger()).isEqualTo(1);
+        JsonNode line = only(where(items(fin, NOV), "ledger_source", "pass_domain_direct_settlement"));
+        assertThat(cent(line, "amount_cent")).isEqualTo(280_000L);
+        issue(fin, line);
+
+        reverse(reversed, DEC.atDay(5));
+        verify(restaurant, true, null, DEC.atDay(10), 50_000, 70_000L);
+        String dec = settle(DEC);
+        postBill(fin, dec);
+        assertThat(jdbc.queryForObject("SELECT amount_cent FROM ar_ap_items WHERE source_type = 'pass_domain_direct_settlement'"
+                + " AND direction = 'payable' AND source_id = ?", Long.class, dec + "|catering|rcv")).as("夹具：撤销追收挂应付").isEqualTo(80_000L);
+        pay(fin, advance(dec), 50_000);
+
+        assertThat(generateLedger()).isEqualTo(1);
+        JsonNode decLine = only(where(items(fin, DEC), "ledger_source", "pass_domain_direct_settlement"));
+        assertThat(cent(decLine, "amount_cent")).as("12 月组一分不减").isEqualTo(50_000L);
+        JsonNode over = only(where(summary(fin, NOV).path("over_issued"), "income_type", "ticket"));
+        assertThat(cent(over, "due_amount_cent")).as("只减一次").isEqualTo(200_000L);
+        assertThat(cent(over, "over_issued_cent")).isEqualTo(80_000L);
+        assertThat(over.path("retro_note").asText()).isEqualTo("2008 年 12 月撤销追收 800.00 元，对应 2008 年 11 月");
+        assertThat(over.path("red_reversal_required").asBoolean()).isTrue();
+        assertThat(where(summary(fin, DEC).path("over_issued"), "income_type", "ticket")).isEmpty();
+
+        jdbc.update("INSERT INTO finance_refunds (id, target_id, refund_amount_cent, reason, refund_channel, refund_direction, status, created_at,"
+                + " source_type, project_id, requested_by, original_payment_ref, updated_at, succeeded_at)"
+                + " SELECT ?, id, 10000, '代付多还退回', 'bank_transfer', 'original', 'success', now(), 'ar_ap_payment', ?, ?, ?, now(),"
+                + " TIMESTAMPTZ '2008-12-31 18:00:00+00' FROM ar_ap_payments WHERE ar_ap_item_id = ?", "frf_b158_" + s, project, finance, "orig_b158_" + s,
+                advance(dec));
+        over = only(where(summary(fin, DEC).path("over_issued"), "income_type", "ticket"));
+        assertThat(cent(over, "due_amount_cent")).isEqualTo(40_000L);
+        assertThat(over.path("retro_note").asText()).isEqualTo("2009 年 1 月退款 100.00 元，对应 2008 年 12 月");
+    }
+
     // ---- 夹具 ----
+
+    /** 本单对城市项目公司的餐饮代付应收。 */
+    private String advance(String bill) {
+        return jdbc.queryForObject("SELECT id FROM ar_ap_items WHERE source_type = 'pass_domain_direct_settlement' AND direction = 'receivable'"
+                + " AND source_id = ?", String.class, bill + "|catering");
+    }
+
+    /** 每分钟的定时作业对台账组的同一入口，只取本综合体的组。 */
+    private int generateLedger() {
+        int created = 0;
+        for (var g : ledgerInvoices.groupsToInvoice()) {
+            if (project.equals(g.projectId())) {
+                created += ledgerInvoices.generate(g, "tester");
+            }
+        }
+        return created;
+    }
+
+    /** 该综合体唯一城市项目公司与一家餐饮商户；返回商户号。 */
+    private String restaurant() {
+        String company = "be_b138rc_city_" + s;
+        jdbc.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'project_company', 'active', now(), now())", company, "撤销追收城市项目公司" + s);
+        jdbc.update("INSERT INTO business_entity_projects (business_entity_id, project_id) VALUES (?, ?)", company, project);
+        String restaurant = "mch_b138rc_rest_" + s;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, project_id, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'catering', ?, 'active', now(), now())", restaurant, "撤销追收餐厅" + s, project);
+        return restaurant;
+    }
+
+    /** 开票清单页「生成」的真实请求，返回新增行数。 */
+    private int generate(Session who, String bill) throws Exception {
+        return data(postAs(who, ITEMS + "/generate?billId=" + bill, "{}").andExpect(status().isOk())).asInt();
+    }
+
+    /** 每分钟的定时作业同一入口（积分账单与台账组两支不在本用例范围）。 */
+    private void runJob() {
+        new TicketPointsBillingJob(Mockito.mock(TicketPointsBillingService.class), invoices, Mockito.mock(LedgerInvoiceService.class)).run();
+    }
+
+    /** 该单各清单行的金额。 */
+    private List<Long> amounts(Session who, String bill) throws Exception {
+        YearMonth month = YearMonth.from(jdbc.queryForObject("SELECT period_start FROM settlement_bills WHERE id = ?", LocalDate.class, bill));
+        return where(items(who, month), "bill_id", bill).stream().map(row -> cent(row, "amount_cent")).toList();
+    }
+
+    /** 该店本单过账形成的应付。 */
+    private String payable(String bill, String merchant) {
+        return jdbc.queryForObject("SELECT a.id FROM ar_ap_items a JOIN settlement_items i ON i.id = a.source_id"
+                + " WHERE a.direction = 'payable' AND i.bill_id = ? AND i.merchant_id = ?", String.class, bill, merchant);
+    }
+
+    /** 真实登记付款（出款前置已通过的付款确认，第十八批裁决 55）。 */
+    private void pay(Session who, String arApItem, long amountCent) throws Exception {
+        PaymentConfirmationFixture.approvedArAp(jdbc, arApItem);
+        postAs(who, "/api/v1/finance/ar-ap-items/" + arApItem + "/payments", "{\"idempotency_key\":\"b158rc-pay-" + (++seq) + "-" + s
+                + "\",\"amount_cent\":" + amountCent + ",\"payment_method\":\"bank_transfer\",\"bank_flow_ref\":\"FLOW-B158RC-" + seq + "-" + s + "\"}")
+                .andExpect(status().isOk());
+    }
+
+    /** 本单过账形成的应付（分账明细与业态份额）逐笔付清。 */
+    private void payBill(Session who, String bill) throws Exception {
+        for (Map<String, Object> row : jdbc.queryForList("SELECT id, unpaid_amount_cent FROM ar_ap_items WHERE direction = 'payable'"
+                + " AND unpaid_amount_cent > 0 AND (source_id IN (SELECT id FROM settlement_items WHERE bill_id = ?) OR split_part(source_id, '|', 1) = ?)",
+                bill, bill)) {
+            pay(who, (String) row.get("id"), ((Number) row.get("unpaid_amount_cent")).longValue());
+        }
+    }
 
     /**
      * ②③ 共用（同 SettlementStateMachineJdbcIntegrationTests.pooledRecomputationPaysPositiveDeltaAndRecoversNegativeSeparately 的池）：10 月票 T1 覆盖丙、丁
@@ -282,6 +527,7 @@ class RecoveryInvoiceItemsJdbcTests {
         postBill(fin, oct);
         String nov = settle(NOV);
         postBill(fin, nov);
+        payBill(fin, nov);
         String novItem = pooledItem(nov, barC);
         assertThat(data(postAs(fin, ITEMS + "/generate?billId=" + nov, "{}").andExpect(status().isOk())).asInt()).isEqualTo(1);
         issue(fin, NOV, novItem);
@@ -290,6 +536,7 @@ class RecoveryInvoiceItemsJdbcTests {
         reverse(ownReversed, DEC.atDay(5));
         String dec = settle(DEC);
         postBill(fin, dec);
+        payBill(fin, dec);
         return new Mixed(fin, nov, dec, novItem, item(dec, barC, "pooled_recovery"), recoveryPart(dec, barC, oct), recoveryPart(dec, barC, nov));
     }
 
@@ -314,15 +561,20 @@ class RecoveryInvoiceItemsJdbcTests {
      * 一笔核销落账（北京当日 21:00，交易号同核销落账 ST-VS-核销号）：exclusive 为专属直付（不进池），ticket 非空为池快照票的入场核销。返回核销号。
      */
     private String verify(String merchant, boolean exclusive, String ticket, LocalDate day, long amountCent) {
+        return verify(merchant, exclusive, ticket, day, amountCent, null);
+    }
+
+    /** 同上；domainShare 非空＝有价指定店套餐，按内部结算价 amountCent 由娱乐平台公司代付。 */
+    private String verify(String merchant, boolean exclusive, String ticket, LocalDate day, long amountCent, Long domainShare) {
         String verification = "vf_b138rc_" + (++seq) + "_" + s;
         Timestamp at = Timestamp.from(day.atTime(13, 0).toInstant(ZoneOffset.UTC));
         jdbc.update("INSERT INTO settlement_transactions (id, transaction_no, transaction_type, entitlement_id, entitlement_type, verified_count,"
                         + " total_times, num_people, allocated_revenue_cent, verified_amount_cent, unverified_amount_cent, beneficiary_type, merchant_id,"
                         + " project_id, settlement_status, entitlement_valid_to, exclusive_merchant_id, verification_id, created_at, updated_at,"
-                        + " business_at, comp_service_fee_cent, parent_ticket_id)"
-                        + " VALUES (?, ?, 'verification_settled', ?, ?, 1, 1, 1, ?, ?, 0, 'merchant', ?, ?, 'draft', ?, ?, ?, ?, ?, ?, 0, ?)",
+                        + " business_at, comp_service_fee_cent, parent_ticket_id, domain_share_cent)"
+                        + " VALUES (?, ?, 'verification_settled', ?, ?, 1, 1, 1, ?, ?, 0, 'merchant', ?, ?, 'draft', ?, ?, ?, ?, ?, ?, 0, ?, ?)",
                 "st_vs_" + verification, "ST-VS-" + verification, "ent_" + verification, exclusive ? "bar_drink" : "entry",
-                amountCent, amountCent, merchant, project, at, exclusive ? merchant : null, verification, at, at, at, ticket);
+                amountCent, amountCent, merchant, project, at, exclusive ? merchant : null, verification, at, at, at, ticket, domainShare);
         return verification;
     }
 
@@ -332,10 +584,10 @@ class RecoveryInvoiceItemsJdbcTests {
         jdbc.update("INSERT INTO settlement_transactions (id, transaction_no, transaction_type, entitlement_id, entitlement_type, verified_count,"
                 + " total_times, num_people, allocated_revenue_cent, verified_amount_cent, unverified_amount_cent, beneficiary_type, merchant_id,"
                 + " project_id, settlement_status, entitlement_valid_to, exclusive_merchant_id, verification_id, created_at, updated_at, business_at,"
-                + " comp_service_fee_cent, parent_ticket_id)"
+                + " comp_service_fee_cent, parent_ticket_id, domain_share_cent)"
                 + " SELECT 'st_vr_' || ?, 'ST-VR-' || ?, 'verification_reversed', entitlement_id, entitlement_type, -1, total_times, -num_people,"
                 + " -verified_amount_cent, -verified_amount_cent, 0, beneficiary_type, merchant_id, project_id, 'draft', entitlement_valid_to,"
-                + " exclusive_merchant_id, verification_id, ?, ?, ?, -comp_service_fee_cent, parent_ticket_id"
+                + " exclusive_merchant_id, verification_id, ?, ?, ?, -comp_service_fee_cent, parent_ticket_id, -domain_share_cent"
                 + " FROM settlement_transactions WHERE transaction_no = 'ST-VS-' || ?", verification, verification, at, at, at, verification);
     }
 
@@ -361,8 +613,13 @@ class RecoveryInvoiceItemsJdbcTests {
 
     /** 该店本单的池分账明细（不是追收明细）。 */
     private String pooledItem(String bill, String merchant) {
-        return jdbc.queryForObject("SELECT id FROM settlement_items WHERE bill_id = ? AND merchant_id = ? AND distribution_method NOT LIKE '%recovery'",
-                String.class, bill, merchant);
+        return pooledItem(bill, merchant, "");
+    }
+
+    /** 同上，同店本单另有专属直付时排除那种方式。 */
+    private String pooledItem(String bill, String merchant, String excludedMethod) {
+        return jdbc.queryForObject("SELECT id FROM settlement_items WHERE bill_id = ? AND merchant_id = ? AND distribution_method NOT LIKE '%recovery'"
+                + " AND distribution_method <> ?", String.class, bill, merchant, excludedMethod);
     }
 
     private long finalCent(String item) {
@@ -375,22 +632,25 @@ class RecoveryInvoiceItemsJdbcTests {
                 + " WHERE i.bill_id = ? AND i.merchant_id = ? AND r.original_bill_id = ?", Long.class, bill, merchant, originalBill);
     }
 
-    /** 执行月单上一条已过账的追溯追收行（专属直付，原月单 originalBill），同 RetroInvoiceItemsJdbcTests。 */
-    private void retroLine(String bill, String merchant, long cent, String originalBill) {
+    /** 执行月单上一条已过账的追溯追收行（kind 为专属直付或业态域间份额，原月单 originalBill），同 RetroInvoiceItemsJdbcTests。 */
+    private void retroLine(String bill, String kind, String merchant, String format, long cent, String originalBill) {
         String app = "scra_b138rc_" + (++seq) + "_" + s;
         jdbc.update("INSERT INTO settlement_config_retro_applications (id, config_type, config_id, retro_from, retro_to, reason, status, submitted_by,"
                 + " reason_category, fee_label) VALUES (?, 'channel_fee', ?, DATE '2008-11-01', DATE '2008-11-30', '合同晚签', 'executed', 'tester',"
                 + " 'late_contract', '支付通路费')", app, "cfc_b138rc_" + s);
         String line = "sbrl_b138rc_" + (++seq) + "_" + s;
         jdbc.update("INSERT INTO settlement_bill_retro_lines (id, bill_id, application_id, line_type, kind, merchant_id, business_format, amount_cent, status)"
-                + " VALUES (?, ?, ?, 'adjust', 'exclusive', ?, NULL, ?, 'posted')", line, bill, app, merchant, cent);
+                + " VALUES (?, ?, ?, 'adjust', ?, ?, ?, ?, 'posted')", line, bill, app, kind, merchant, format, cent);
         jdbc.update("INSERT INTO settlement_bill_retro_line_months (line_id, original_month, original_bill_id, amount_cent) VALUES (?, ?, ?, ?)",
                 line, NOV.atDay(1), originalBill, cent);
     }
 
     /** 开票清单页「登记已开票」：发票号、实际开票金额、实际税额照开票平台结果原样登记（取清单金额与系统计算税额）。 */
     private void issue(Session who, YearMonth month, String settlementItem) throws Exception {
-        JsonNode row = only(where(items(who, month), "settlement_item_id", settlementItem));
+        issue(who, only(where(items(who, month), "settlement_item_id", settlementItem)));
+    }
+
+    private void issue(Session who, JsonNode row) throws Exception {
         postAs(who, ITEMS + "/" + row.path("id").asText() + "/status", "{\"status\":\"issued\",\"invoice_no\":\"FP-B138RC-" + (++seq) + "-" + s
                 + "\",\"actual_amount_cent\":" + cent(row, "amount_cent") + ",\"actual_tax_cent\":" + cent(row, "vat_amount_cent") + "}")
                 .andExpect(status().isOk());
@@ -398,7 +658,10 @@ class RecoveryInvoiceItemsJdbcTests {
 
     /** 开票清单页「红冲」：红字发票号、红冲金额（负）、红冲税额照开票平台结果登记。 */
     private void redReverse(Session who, YearMonth month, String settlementItem) throws Exception {
-        JsonNode row = only(where(where(items(who, month), "settlement_item_id", settlementItem), "status", "issued"));
+        redReverse(who, only(where(where(items(who, month), "settlement_item_id", settlementItem), "status", "issued")));
+    }
+
+    private void redReverse(Session who, JsonNode row) throws Exception {
         postAs(who, ITEMS + "/" + row.path("id").asText() + "/status", "{\"status\":\"reversed\",\"remark\":\"撤销追收后先红冲再重开\",\"red_invoice_no\":\"HZ-B138RC-"
                 + (++seq) + "-" + s + "\",\"reversed_amount_cent\":" + -cent(row, "amount_cent") + ",\"reversed_tax_cent\":" + -cent(row, "actual_tax_cent")
                 + "}").andExpect(status().isOk());

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.evidence.AuditEventService;
@@ -29,19 +29,22 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>商户之间借调买断货款与借用物赔偿（BSM:1201）：组来源键 inventory_lending（台账来源仍是 inventory_transfer），收入类型 goods，
  *       开票主体＝借出方收款主体，购方＝借入方及其收款主体，按到期日所在月合计。</li>
  *   <li>第十八批 DH 段第 395 条 E1-R13（追-62「收到多少进清单多少」、改-6）——追溯补退（组来源键 retro_adjustment，见 {@link JdbcLedgerInvoiceRepository#RETRO_GROUPS_SQL}）：
- *       按原来那类定收入类型与购方——通票分账 spv_service，开票主体＝商户收款主体，购方同原分账明细行（空）；域间份额与到期未核销归属按业态 game、show、
+ *       按原来那类定收入类型与购方——通票分账 spv_service（709-R1 起单店门票与指定店直付按商户业态），开票主体＝商户收款主体，购方同原分账明细行（空）；域间份额与到期未核销归属按业态 game、show、
  *       catering、retail，开票主体＝该业态归属主体，购方＝通票收入归属主体（娱乐平台公司），同结算单业态份额行；通票送酒 spv_service，购方同上；补偿 spv_service，
  *       购方＝批次承担主体；派驻提成拨付 staff_remuneration，购方＝该酒吧及其收款主体；票面摘要（备注）写「通票分账追溯调整（所属 2026 年 11 月）」。</li>
  *   <li>第十八批 DN 段第 505 条 505-R1（BSM:1803；追-160；追-175；JDN-16、JDN-18～22）——游乐域内结算（来源键 amusement_domain_settlement）：开票方＝游乐商户
  *       收款主体，购方＝结算行付款方；内部价券结算（来源键 partner_voucher）：开票方＝券归属商户收款主体，购方＝出钱的公司——积分兑换券为全国积分结算中心、
  *       营销赠券为空，通票所含商户券按通票类别为娱乐平台公司（ppv 组）或游乐公司（ppa 组）。两类都没有初值规则，未配置照样出行。505-R2：这两类的追溯补付同进
- *       追溯调整组，来源键同原单，购方＝追溯台账的我方主体。开票方与购方同一主体的不生成（JDN-35）。</li>
+ *       追溯调整组，来源键同原单，购方＝追溯台账的我方主体。</li>
  * </ul>
  * 只出已结束月份；可开额＝该组应开额−已开额，≤0 不生成，故晚到流水另出差额行，冲回致应开额低于已开额时列入已超开、红冲或作废后下一轮按新额重开。
  * 第十八批 DN 段第 617 条 617-R1、617-R2（BSM:1750「除账期经销订单外，开票金额≤已收−已退−已开」；改-6）：该组应开额＝账面应得与已收取小（见
  * {@link JdbcLedgerInvoiceRepository#GROUPS_SQL}），付多少开多少，余款到账后下一轮另出差额行。
  * 第十八批 DN 段第 694 条 694-R1（BSM:1760、BSM:1803）：上面各类的收入类型、发票项目、税目与凭证不再写死，按组的来源键（{@link #sourceKey}）在所属月末生效的
  * 开票规则取（初值同上）；来源没有规则的照样出行、标「开票项目未配置」。
+ * 第十八批 EH 段第 707 条 707-R1、707-R2（BSM:1804；规矩 64）：通票指定店代付按（结算单、还垫款的主管公司）成组，追溯补收另起 rta 组；初值规则不对外开票，财务改成
+ * 对外开票才出行。
+ * 第十八批 EH 段第 708 条 708-R1（BSM:1804「平台内部各主体之间的往来需要开具发票」）：开票方与购方是同一主体的，全部来源都不生成（如自营酒吧的收款主体就是娱乐平台公司）。
  */
 @Service
 public class LedgerInvoiceService {
@@ -101,6 +104,9 @@ public class LedgerInvoiceService {
                 || "inventory_transfer".equals(g.ledgerSource())) && rule.revenueStream() != null) {
             var hit = attribution.resolveAttribution(g.projectId(), rule.revenueStream());
             subject = hit != null && "entity".equals(hit.beneficiaryKind()) ? hit.managementEntityId() : null;
+        } else if (SettlementPostingService.SOURCE_PASS_DOMAIN_DIRECT_SETTLEMENT.equals(g.ledgerSource())) {
+            // 707-R1（规矩 64）：垫款由娱乐平台公司收回，它开票；购方是组里还垫款的主管公司。
+            subject = attribution.resolveManagementEntity(g.projectId(), TicketDistributionSettlementService.REVENUE_STREAM_ALL_PASS_TICKET);
         }
         String subjectName = invoices.findEntityName(subject);
         String buyer = g.buyerEntityId();
@@ -116,9 +122,10 @@ public class LedgerInvoiceService {
             // 505-R1（JDN-20）：纯游乐通票所含商户券由游乐公司出钱，购方＝游乐票收入流归属主体。
             buyer = attribution.resolveManagementEntity(g.projectId(), "amusement_ticket");
         }
-        // 505-R1、505-R2（JDN-35）：游乐域内结算、内部价券（含其追溯）开票方与购方是同一主体的不开票。
-        String origin = retro != null ? retro.source() : g.ledgerSource();
-        if (("amusement_domain_settlement".equals(origin) || "partner_voucher".equals(origin)) && subject != null && subject.equals(buyer)) {
+        // 708-R1：通票分账追溯行上购方照旧为空，按付钱的娱乐平台公司比。
+        String payer = retro != null && "ticket_distribution".equals(retro.source())
+                ? attribution.resolveManagementEntity(g.projectId(), TicketDistributionSettlementService.REVENUE_STREAM_ALL_PASS_TICKET) : buyer;
+        if (subject != null && subject.equals(payer)) {
             return 0;
         }
         SettlementInvoiceService.Tax tax = invoiceService.tax(subject, rule.incomeType(), invoiceable, end);
@@ -126,7 +133,7 @@ public class LedgerInvoiceService {
         invoices.insert(new SettlementInvoiceItemRecord(id, null, null, g.projectId(), g.periodStart(), end, rule.incomeType(), subject,
                 subjectName != null ? subjectName : g.sellerName(), rule.invoiceItemName(), rule.taxCategory(), rule.evidenceRequired(),
                 invoiceable, tax.vatRateBps(), tax.vatCent(), tax.culturalApplicable(), tax.culturalRateBps(), tax.culturalCent(),
-                "pending", retro != null ? retroRemark(retro) : SERVICE_FEE_RETRO.equals(g.ledgerSource())
+                "pending", retro != null ? retroRemark(sourceKey, retro) : SERVICE_FEE_RETRO.equals(g.ledgerSource())
                         ? "单店门票综合服务费追溯补收（所属 " + RetroText.month(java.time.YearMonth.from(ledger.serviceFeeBillingMonth(g.groupKey(), g.projectId()))) + "）"
                         : null, actorId, null, buyer, g.buyerMerchantId(), null, g.ledgerSource(),
                 g.groupKey(), sourceKey));
@@ -137,8 +144,8 @@ public class LedgerInvoiceService {
     }
 
     /**
-     * 694-R1：组的来源键——通用卡按收款方（{@link #cardKey}）；追溯组按原来那类（通票分账同结算单分账明细 pass_pool_share，域间份额与到期未核销归属按业态
-     * 同结算单业态份额行，其余用原来源名，与原单同一条规则）；其余组即台账来源。
+     * 694-R1：组的来源键——通用卡按收款方（{@link #cardKey}）；追溯组按原来那类（通票分账同结算单分账明细——709-R1 起单店门票与指定店直付按商户业态、池分账
+     * pass_pool_share，域间份额与到期未核销归属按业态同结算单业态份额行，其余用原来源名，与原单同一条规则）；其余组即台账来源。
      */
     private String sourceKey(JdbcLedgerInvoiceRepository.LedgerGroup g, boolean card, JdbcLedgerInvoiceRepository.RetroGroup retro) {
         if (card) {
@@ -148,16 +155,18 @@ public class LedgerInvoiceService {
             return g.ledgerSource();
         }
         return switch (retro.source()) {
-            case "ticket_distribution" -> SettlementInvoiceService.SOURCE_PASS_POOL_SHARE;
+            case "ticket_distribution" -> retro.businessFormat() == null ? SettlementInvoiceService.SOURCE_PASS_POOL_SHARE
+                    : SettlementInvoiceService.SOURCE_EXCLUSIVE_DIRECT + retro.businessFormat();
             case "pass_domain_share", "pass_unverified_attribution" -> retro.businessFormat() == null ? retro.source()
                     : SettlementInvoiceService.SOURCE_PASS_FORMAT_SHARE + retro.businessFormat();
             default -> retro.source();
         };
     }
 
-    /** E1-R13 票面摘要：原来那类的中文名＋「追溯调整（所属 2026 年 11 月）」。 */
-    private static String retroRemark(JdbcLedgerInvoiceRepository.RetroGroup retro) {
-        return FinanceService.sourceTypeLabel(retro.source()) + "追溯调整（所属 "
+    /** E1-R13 票面摘要：原来那类的中文名（709-R1 单店门票与指定店直付用其开票来源名）＋「追溯调整（所属 2026 年 11 月）」。 */
+    private static String retroRemark(String sourceKey, JdbcLedgerInvoiceRepository.RetroGroup retro) {
+        return (sourceKey.startsWith(SettlementInvoiceService.SOURCE_EXCLUSIVE_DIRECT) ? InvoiceSubjectRuleService.SOURCES.get(sourceKey).label()
+                : FinanceService.sourceTypeLabel(retro.source())) + "追溯调整（所属 "
                 + String.join("、", retro.months().stream().map(m -> RetroText.month(YearMonth.parse(m))).toList()) + "）";
     }
 

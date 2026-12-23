@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.support.PostedPayableFixture;
 import com.complex.platform.support.StaffRequestFixture;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -65,6 +66,8 @@ class PassShareInvoiceItemsJdbcTests {
         RequestPostProcessor finance = new StaffRequestFixture(jdbc).staff("usr_psi_fin_" + s, "staff", project, null,
                 "settlement.invoice.manage", "settlement.invoice.view");
 
+        // 第十八批 EH 段第 705 条 705-R1：清单按台账账面与已付取小，四份额补已过账并付清的应付（期望值不变）。
+        PostedPayableFixture.paidBill(jdbc, bill);
         generate(finance).andExpect(status().isOk()).andExpect(jsonPath("$.data").value(4));
 
         mockMvc.perform(get("/api/v1/settlement/invoice-items").param("projectId", project).param("periodStart", PERIOD_START.toString())
@@ -82,8 +85,13 @@ class PassShareInvoiceItemsJdbcTests {
 
         generate(finance).andExpect(status().isOk()).andExpect(jsonPath("$.data").value(0));
 
-        // 游乐份额本月另有 5000 追收（原月已过账后撤销）：应开降到 30000，已开 35000，列入已超开提示先红冲。
-        jdbc.update("UPDATE settlement_bill_format_shares SET recovery_net_cent = -5000 WHERE bill_id = ? AND business_format = 'amusement'", bill);
+        // 705-R2：次月单已过账，其中游乐份额追收本单原月 5000：本单应开降到 30000，已开 35000，列入已超开提示先红冲。
+        String next = "sb_psi_next_" + s;
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, comp_service_fee_exclusive_cent, distribution_method, status)"
+                + " VALUES (?, ?, ?, ?, 0, 'by_rank_tier', 'settled')", next, project, PERIOD_START.plusMonths(1), PERIOD_START.plusMonths(2).minusDays(1));
+        jdbc.update("INSERT INTO settlement_bill_format_shares (bill_id, business_format, beneficiary_kind, beneficiary_entity_id, recovery_net_cent,"
+                + " recovery_by_original) VALUES (?, 'amusement', 'entity', 'be_amusement', -5000,"
+                + " jsonb_build_object(CAST(? AS text), jsonb_build_object('net', -5000, 'internal', 0)))", next, bill);
         mockMvc.perform(get("/api/v1/settlement/invoice-items/summary").param("projectId", project)
                         .param("periodStart", PERIOD_START.toString()).with(finance))
                 .andExpect(status().isOk())

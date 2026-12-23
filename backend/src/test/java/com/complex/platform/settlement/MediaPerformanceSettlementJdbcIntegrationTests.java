@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.settlement.MediaPerformanceTestFixtures.BASE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -318,8 +318,9 @@ class MediaPerformanceSettlementJdbcIntegrationTests {
     /**
      * 第十八批 AZ 段 290-R2（BSM:1803「平台内部各主体之间的往来需要开具发票」；BSM:1144「酒吧门票上的演出加价部分，随酒吧门票由娱乐平台公司售票收款后
      * 分给传媒公司」；BSM:1145「②签订固定费用的，由该酒吧向传媒公司支付合同约定的固定费用」；BSM:1760「跨月退款和调整在当期生成冲正」）：门票加价分配与
-     * 固定演出费出账即进开票清单（文化服务费，开票主体传媒公司；门票加价购方娱乐平台公司，固定演出费购方该酒吧）；门票加价调整后原行应开降为 0、
-     * 列入已超开提示先红冲，新额另出一行。修复前清单里没有演出行，第一条断言即红。
+     * 固定演出费进开票清单（文化服务费，开票主体传媒公司；门票加价购方娱乐平台公司，固定演出费购方该酒吧）。修复前清单里没有演出行，第一条断言即红。
+     * 第十八批 EH 段第 705 条 705-R3（规矩 9「收到多少进清单多少」）：付款到账后由定时作业出行，不再出账即开；门票加价付清 30.00 元、开满后调整为 10.00 元，
+     * 同场同费用按一条链合算，应开 10.00 元、列入已超开提示先红冲，红冲前不另出行。
      */
     @Test
     void settledFeesEnterInvoiceListAndAdjustmentFlagsOverIssue() throws Exception {
@@ -338,6 +339,9 @@ class MediaPerformanceSettlementJdbcIntegrationTests {
                 .get("ar_ap_item_id");
         RequestPostProcessor invoiceFinance = MediaPerformanceTestFixtures.staff(jdbc, "mps_inv_" + suffix, project, null,
                 "settlement.invoice.view");
+        payInFull(shareItem);
+        payInFull(fixedItem);
+        invoiceJob().run();
 
         invoiceItems(invoiceFinance)
                 .andExpect(status().isOk())
@@ -360,9 +364,9 @@ class MediaPerformanceSettlementJdbcIntegrationTests {
                         .with(invoiceFinance))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.over_issued[?(@.income_type == 'show' && @.open_amount_cent == 3000)].due_amount_cent",
-                        contains(0)));
-        invoiceItems(invoiceFinance)
-                .andExpect(jsonPath("$.data.items[?(@.ar_ap_item_id == '" + newItem + "')].amount_cent", contains(1000)));
+                        contains(1000)));
+        invoiceJob().run();
+        assertThat(showLineCount(newItem)).as("已超开，红冲前不另出行").isZero();
     }
 
     /**
@@ -378,8 +382,9 @@ class MediaPerformanceSettlementJdbcIntegrationTests {
         String item = (String) settlements(showId).get(0).get("ar_ap_item_id");
         RequestPostProcessor invoiceManager = MediaPerformanceTestFixtures.staff(jdbc, "mps_invm_" + suffix, project, null,
                 "settlement.invoice.view", "settlement.invoice.manage");
-        TicketPointsBillingJob job = new TicketPointsBillingJob(Mockito.mock(TicketPointsBillingService.class), invoices,
-                Mockito.mock(LedgerInvoiceService.class));
+        TicketPointsBillingJob job = invoiceJob();
+        payInFull(item);
+        job.run();
 
         String first = openShowLine(item);
         invoiceStatus(invoiceManager, first, "{\"status\":\"issued\",\"invoice_no\":\"FP-MPS-" + suffix
@@ -394,6 +399,24 @@ class MediaPerformanceSettlementJdbcIntegrationTests {
         job.run();
         assertThat(openShowLine(item)).isNotIn(first, reopened);
         assertThat(showLineCount(item)).isEqualTo(3);
+    }
+
+    /** 每分钟的定时作业同一入口（积分账单与台账组两支不在本类范围）。 */
+    private TicketPointsBillingJob invoiceJob() {
+        return new TicketPointsBillingJob(Mockito.mock(TicketPointsBillingService.class), invoices, Mockito.mock(LedgerInvoiceService.class));
+    }
+
+    /** 真实登记付款付清（出款前置已通过的付款确认，第十八批裁决 55）。 */
+    private void payInFull(String arApItem) throws Exception {
+        com.complex.platform.support.PaymentConfirmationFixture.approvedArAp(jdbc, arApItem);
+        int n = ++seq;
+        mockMvc.perform(post("/api/v1/finance/ar-ap-items/" + arApItem + "/payments")
+                        .with(MediaPerformanceTestFixtures.staff(jdbc, "mps_pay_" + n + "_" + suffix, project, null, "finance.payment.register"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idempotency_key\":\"mps-pay-" + n + suffix + "\",\"amount_cent\":"
+                                + jdbc.queryForObject("SELECT unpaid_amount_cent FROM ar_ap_items WHERE id = ?", Long.class, arApItem)
+                                + ",\"payment_method\":\"bank_transfer\",\"bank_flow_ref\":\"FLOW-MPS-" + n + suffix + "\"}"))
+                .andExpect(status().isOk());
     }
 
     /** 该台账行在占额三态（待开票、开票中、已开票）内恰有一条开票行，金额等于原应开 50000 分；返回其编号。 */
