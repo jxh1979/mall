@@ -9,13 +9,13 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-23T02:03:11.314Z",
+  "generated_at": "2026-12-23T02:24:24.109Z",
   "git": {
-    "head": "534b83dd58d977bc49a2e319e2fdcbd1eafdd9c7",
-    "head_short": "534b83dd5",
-    "branch": "feature/business-code-batch167-20261106",
+    "head": "1ad8d921560ae2923e1c8b09d81a50a8fd3bba25",
+    "head_short": "1ad8d9215",
+    "branch": "feature/business-code-batch199-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "d0dc46d7f4283ba7d6b40a80605671f650d9ece31ed6e5013b5d32fb80347246",
+    "source_fingerprint": "c58d713cb4f88c7979da88f4f11f86076ab7a25cfdcb813f15e239cfb3a71b40",
     "source_fingerprint_file_count": 4129,
     "source_fingerprint_paths": [
       "backend/src/main",
@@ -52,11 +52,11 @@
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
     "suites": 865,
-    "tests": 8910,
+    "tests": 8918,
     "failures": 0,
     "errors": 0,
-    "skipped": 3,
-    "latest_mtime": "2026-12-23T02:00:34.505Z",
+    "skipped": 0,
+    "latest_mtime": "2026-12-23T02:21:36.153Z",
     "passed": true
   },
   "web_unit_source": {
@@ -476,7 +476,7 @@
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
     "file_count": 413,
-    "test_count_from_source": 2546
+    "test_count_from_source": 2547
   },
   "web_build": {
     "dist_index_exists": true,
@@ -497,15 +497,15 @@
     "asset_count": 187,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-DKWd43oB.js",
+        "path": "apps/web/dist/assets/main-cgk6tmYP.js",
         "size_bytes": 4337,
-        "mtime": "2026-12-23T02:01:00.231Z"
+        "mtime": "2026-12-23T02:22:04.376Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-23T02:01:00.238Z"
+      "mtime": "2026-12-23T02:22:04.380Z"
     },
     "no_main_bundle_warning_expected": true
   },
