@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -48,12 +48,15 @@ export function GroupOverviewPage({ api, setGlobalError }: AdminPageProps) {
   );
 
   const projects = data?.projects ?? [];
+  // 第十八批 EO 段 591-R1（PGM:287 界面全中文）：按主体看时表头与详情写「主体」。
+  const byEntity = (data?.groupBy ?? groupBy) === "entity";
+  const unitLabel = byEntity ? "主体" : "项目（综合体）";
 
   function openProjectDetail(project: GroupProjectRollup) {
     setDetail({
-      title: `项目汇总明细 · ${project.projectName}`,
+      title: `${byEntity ? "主体" : "项目"}汇总明细 · ${project.projectName}`,
       fields: [
-        { label: "项目（综合体）", value: project.projectName },
+        { label: unitLabel, value: project.projectName },
         { label: "商户数", value: project.merchantCount },
         ...METRIC_COLUMNS.map((col) => ({
           label: col.label,
@@ -76,13 +79,13 @@ export function GroupOverviewPage({ api, setGlobalError }: AdminPageProps) {
             <option value="entity">按主体</option>
           </select>
           <button type="button" data-testid="group-overview-refresh" onClick={() => void reload()}>切换</button>
-          <span className="admin-muted-action" data-testid="group-overview-current-groupby">当前：{data?.groupBy ?? groupBy}</span>
+          <span className="admin-muted-action" data-testid="group-overview-current-groupby">当前：{byEntity ? "按主体" : "按项目"}</span>
         </div>
         {data ? <p className="admin-muted-action" data-testid="group-overview-business-date">经营日：{data.businessDate}</p> : null}
         <table className="admin-table" data-testid="group-overview-table">
           <thead>
             <tr>
-              <th>项目（综合体）</th>
+              <th>{unitLabel}</th>
               <th>商户数</th>
               {METRIC_COLUMNS.map((col) => (
                 <th key={col.code} title={col.hint}>{col.label}</th>
@@ -106,7 +109,7 @@ export function GroupOverviewPage({ api, setGlobalError }: AdminPageProps) {
                     </td>
                   );
                 })}
-              <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看项目汇总详情" onClick={(event) => { event.stopPropagation(); openProjectDetail(project); }}>查看详情</button></td></tr>
+              <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label={`查看${byEntity ? "主体" : "项目"}汇总详情`} onClick={(event) => { event.stopPropagation(); openProjectDetail(project); }}>查看详情</button></td></tr>
             ))}
           </tbody>
         </table>

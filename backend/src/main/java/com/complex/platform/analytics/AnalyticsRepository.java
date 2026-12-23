@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityResultRecord;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityTaskRecord;
@@ -581,6 +581,11 @@ public interface AnalyticsRepository {
         return Map.of();
     }
 
+    /** 第十八批 EO 段 591-R1：主体编号→名称，集团总览按主体看时的行名用。 */
+    default Map<String, String> businessEntityNames() {
+        return Map.of();
+    }
+
     /** 第十八批 DB 段 J438-06：出租与到期页车位出租明细（as-of 时点；projectIds 同 listVacantSpaces）。 */
     default AnalyticsRecords.ParkingRentalDetail parkingRentalDetail(LocalDate asOf, java.util.Collection<String> projectIds) {
         return new AnalyticsRecords.ParkingRentalDetail(List.of(), List.of());
@@ -627,6 +632,10 @@ public interface AnalyticsRepository {
 
     /** revenue.ticket 明细：已支付票务订单（经营日窗，按下单时间），合计=Σamount_cent（与 sumTicketRevenueCents 同谓词）。 */
     default AnalyticsRecords.MetricDetailRows ticketRevenueDetail(java.time.Instant start, java.time.Instant end, int limit, int offset) {
+        return ticketRevenueDetail(start, end, limit, offset, null);
+    }
+
+    default AnalyticsRecords.MetricDetailRows ticketRevenueDetail(java.time.Instant start, java.time.Instant end, int limit, int offset, java.util.Collection<String> projectScope) {
         return new AnalyticsRecords.MetricDetailRows(java.util.List.of(), 0, BigDecimal.ZERO);
     }
 
@@ -637,11 +646,19 @@ public interface AnalyticsRepository {
 
     /** energy.total_electricity（及每平米电耗分子）明细：电表读数（经营日窗），合计=Σconsumption（与 energyConsumptionByType 同谓词）。 */
     default AnalyticsRecords.MetricDetailRows electricityReadingDetail(java.time.Instant start, java.time.Instant end, int limit, int offset) {
+        return electricityReadingDetail(start, end, limit, offset, null);
+    }
+
+    default AnalyticsRecords.MetricDetailRows electricityReadingDetail(java.time.Instant start, java.time.Instant end, int limit, int offset, java.util.Collection<String> projectScope) {
         return new AnalyticsRecords.MetricDetailRows(java.util.List.of(), 0, BigDecimal.ZERO);
     }
 
     /** energy.electricity_per_sqm 分母明细：可租空间（商铺/摊位、非停用），独立于出租率总面积。 */
     default AnalyticsRecords.MetricDetailRows rentableSpaceDetail(int limit, int offset) {
+        return rentableSpaceDetail(limit, offset, null);
+    }
+
+    default AnalyticsRecords.MetricDetailRows rentableSpaceDetail(int limit, int offset, java.util.Collection<String> projectScope) {
         return new AnalyticsRecords.MetricDetailRows(java.util.List.of(), 0, BigDecimal.ZERO);
     }
 
@@ -662,6 +679,10 @@ public interface AnalyticsRepository {
 
     /** revenue.bar 明细：整单商品收入与原经营日服务费扣留；待确认行金额为空，合计只含已确认金额。 */
     default AnalyticsRecords.MetricDetailRows barSettlementRevenueDetail(java.time.Instant start, java.time.Instant end, int limit, int offset) {
+        return barSettlementRevenueDetail(start, end, limit, offset, null);
+    }
+
+    default AnalyticsRecords.MetricDetailRows barSettlementRevenueDetail(java.time.Instant start, java.time.Instant end, int limit, int offset, java.util.Collection<String> projectScope) {
         return new AnalyticsRecords.MetricDetailRows(java.util.List.of(), 0, BigDecimal.ZERO);
     }
 
@@ -826,6 +847,10 @@ public interface AnalyticsRepository {
 
     /** verify.done 明细：成功票务核销记录（status='success'），合计=COUNT(*)。谓词同 ETL countTicketVerificationSuccessByMerchant 平台合计。 */
     default AnalyticsRecords.MetricDetailRows ticketVerificationSuccessDetail(java.time.Instant start, java.time.Instant end, int limit, int offset) {
+        return ticketVerificationSuccessDetail(start, end, limit, offset, null);
+    }
+
+    default AnalyticsRecords.MetricDetailRows ticketVerificationSuccessDetail(java.time.Instant start, java.time.Instant end, int limit, int offset, java.util.Collection<String> projectScope) {
         return new AnalyticsRecords.MetricDetailRows(java.util.List.of(), 0, BigDecimal.ZERO);
     }
 

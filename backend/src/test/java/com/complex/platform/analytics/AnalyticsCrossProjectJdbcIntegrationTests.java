@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -268,6 +268,11 @@ class AnalyticsCrossProjectJdbcIntegrationTests {
         String onA = staffVehicle("on", projectA, "active", "active");
         staffVehicle("left", projectA, "active", "inactive");
         staffVehicle("revoked", projectA, "revoked", "active");
+        // 第十八批 EO 段第 589 条 589-R1（PGM:581 停岗、离职生效后立即撤销员工业务权限）：账号还启用但已离职的员工的车不列、不计。
+        staffVehicle("gone", projectA, "active", "active");
+        jdbcTemplate.update("INSERT INTO staff_profiles(id,project_id,user_id,name,registration_status,status,employment_status,created_at,updated_at)"
+                + " VALUES(?,?,?,'离职员工','approved','active','departed',now(),now())", "sp_m737_pv_gone_" + suffix, projectA,
+                "usr_m737_pv_gone_" + suffix);
         String onB = staffVehicle("onb", projectB, "active", "active");
         // 员工写「姓名（账号）」：档案姓名经 PiiCipher 加密落库（同 JdbcStaffRepository），明细出解密后的姓名；修复前原样出密文 enc:v1:…
         String staffName = "王车位";
@@ -322,8 +327,9 @@ class AnalyticsCrossProjectJdbcIntegrationTests {
         etl(day, "verify.done", "ticketing", "merchant", m2, "1");
         String code = "analytics.group.view";
         String url = "/api/v1/analytics/group-overview?groupBy=project";
+        RequestPostProcessor admin = platformAdmin(code);
 
-        String body = mockMvc.perform(get(url).with(platformAdmin(code)))
+        String body = mockMvc.perform(get(url).with(admin))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         org.assertj.core.api.SoftAssertions.assertSoftly(soft -> {
@@ -341,20 +347,49 @@ class AnalyticsCrossProjectJdbcIntegrationTests {
         // 勾全部：也有全平台合计行；只勾 B：只有 B 一行，没有全平台合计
         assertThat(groupOverviewRows(staffOfA("all", allProjectsRole("all", code)), url)).contains("platform", projectA, projectB);
         assertThat(groupOverviewRows(staffOfA("ticked", tickedBRole("ticked", code)), url)).containsExactly(projectB);
+
+        // 第十八批 EO 段 591-R1（已-15「改成店名、人名、单号、百分比」）：按主体分组时行名写主体名称，没有关联主体的写「未关联主体」；
+        // 行编号与数值不变。改前两行的行名都是编号。
+        String entity = "ent_m737_" + suffix;
+        jdbcTemplate.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at) "
+                + "VALUES (?, '甲商业管理公司', 'management_company', 'active', now(), now())", entity);
+        jdbcTemplate.update("UPDATE merchants SET business_entity_id = ? WHERE id = ?", entity, merchant("ent", projectA));
+        jdbcTemplate.update("UPDATE projects SET merchant_id = ? WHERE id = ?", "mch_m737_ent_" + suffix, projectA);
+        String byEntity = mockMvc.perform(get("/api/v1/analytics/group-overview?groupBy=entity").with(admin))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(values(byEntity, "$.data.projects[*].project_name")).containsExactlyInAnyOrder("全平台合计", "甲商业管理公司", "未关联主体");
+        assertThat(values(byEntity, "$.data.projects[*].project_id")).containsExactlyInAnyOrder("platform", entity, "entity_unassigned");
+        assertThat(new java.math.BigDecimal(values(byEntity,
+                "$.data.projects[?(@.project_name=='甲商业管理公司')].metrics['revenue.net'].value").getFirst())).isEqualByComparingTo("30000");
+        assertThat(new java.math.BigDecimal(values(byEntity,
+                "$.data.projects[?(@.project_name=='未关联主体')].metrics['revenue.net'].value").getFirst())).isEqualByComparingTo("20000");
     }
 
     // 第十八批 DB 段 J439-21（已-15「改成店名、人名、单号、百分比」、规矩 40）：指标快照项目段各行带项目名称 segment_name；
-    // 商户段取不到（第 588 条另记）。修复前响应没有 segment_name（第一处断言即红）。
+    // 修复前响应没有 segment_name（第一处断言即红）。
+    // 第十八批 EO 段 588-R1（已-15「改成店名、人名、单号、百分比」）：商户段写店名，商户分项目段写「店名｜综合体名」；编号查不到时名称为空、
+    // 页面照旧写编号。改前后两种段的名称为空。
     @Test
     void projectSegmentSnapshotRowsCarryProjectName() throws Exception {
         String ofProjectA = snapshot("pa", "project", projectA);
-        String ofMerchantA = snapshot("ma", "merchant", merchant("m", projectA));
+        String m = merchant("m", projectA);
+        jdbcTemplate.update("UPDATE merchants SET merchant_name = '小面馆' WHERE id = ?", m);
+        String ofMerchantA = snapshot("ma", "merchant", m);
+        String ofMerchantProject = snapshot("mpa", "merchant_project", m + "|" + projectA);
+        String ofUnknownMerchant = snapshot("mu", "merchant", "mch_m737_none_" + suffix);
+        String ofUnknownProject = snapshot("mpu", "merchant_project", m + "|prj_m737_none_" + suffix);
 
         String body = mockMvc.perform(get("/api/v1/analytics/business-metric-snapshots").with(platformAdmin("analytics.dashboard.view")))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         assertThat(values(body, "$.data.items[?(@.snapshot_id=='" + ofProjectA + "')].segment_name")).containsExactly("M737 " + projectA);
-        assertThat(values(body, "$.data.items[?(@.snapshot_id=='" + ofMerchantA + "')].segment_name")).isSubsetOf("null");
+        assertThat(values(body, "$.data.items[?(@.snapshot_id=='" + ofMerchantA + "')].segment_name")).containsExactly("小面馆");
+        assertThat(values(body, "$.data.items[?(@.snapshot_id=='" + ofMerchantProject + "')].segment_name"))
+                .containsExactly("小面馆｜M737 " + projectA);
+        for (String unknown : List.of(ofUnknownMerchant, ofUnknownProject)) {
+            assertThat(values(body, "$.data.items[?(@.snapshot_id=='" + unknown + "')].segment_name")).isSubsetOf("null");
+        }
     }
 
     // J5（M737-F06 租售比逐商户行）：商户甲（主项目 A）与「无」（主项目为空——V432 不回填历史商户的项目）同一账期各有一笔合同租金（100 分、900 分）。
@@ -458,6 +493,18 @@ class AnalyticsCrossProjectJdbcIntegrationTests {
         assertThat(rentToSalesRows(admin, "by_merchant")).containsExactlyInAnyOrder(rowA, rowB);
         assertThat(rentToSalesRows(admin, "by_merchant_type")).containsExactlyInAnyOrder(typeA, typeB);
         assertThat(platformRentCent(admin)).isEqualTo(1000L);
+
+        // 第十八批 EO 段 593-R1（已-15、规矩 40）：两档各行带综合体名称，平台行没有。改前响应没有 project_name。
+        String body = mockMvc.perform(get("/api/v1/analytics/rent-to-sales?month=2098-07").with(admin))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        for (String tier : List.of("by_merchant", "by_merchant_type")) {
+            for (String project : List.of(projectA, projectB)) {
+                assertThat(values(body, "$.data." + tier + "[?(@.project_id=='" + project + "')].project_name")).as(tier)
+                        .containsExactly("M737 " + project);
+            }
+        }
+        assertThat(JsonPath.<Map<String, Object>>read(body, "$.data.platform").get("project_name")).isNull();
     }
 
     // 18F 第 80 条 R4（治理地图「只逐个勾选了项目的人，只能分别查看被选中项目各自的数据。」；裁决 M737-iter4 说明（三）「跨项目经营商户的金额按项目拆分」）：

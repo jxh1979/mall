@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -53,7 +53,7 @@ class MetricDetailProjectScopeJdbcIntegrationTests {
         com.complex.platform.support.TestSecurityActors.asPlatformAdmin();
         try {
             org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                            service.metricDetail("revenue.thirdparty", null, day, day, 1, 20, java.util.List.of(proj("tpA"))))
+                            service.metricDetail("revenue.thirdparty", null, day, day, 1, 20, java.util.List.of(proj("tpA")), null))
                     .isInstanceOfSatisfying(com.complex.platform.common.api.ApiException.class,
                             e -> assertThat(e.code()).isEqualTo("PLATFORM_METRIC_PROJECT_FORBIDDEN"));
         } finally {

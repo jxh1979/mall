@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 package com.complex.platform.analytics;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -77,9 +77,12 @@ class AnalyticsControllerTests {
     @Autowired
     private OperatingParamsService operatingParamsService;
 
+    @Autowired
+    private ProjectDashboards dashboards;
+
     @BeforeEach
     void resetMocks() {
-        Mockito.reset(service, authorizationService, operatingParamsService);
+        Mockito.reset(service, authorizationService, operatingParamsService, dashboards);
         when(service.trafficHourly(any(), any())).thenReturn(
                 new AnalyticsRecords.HourlyTrafficResponse(LocalDate.parse("2026-06-14"), List.of()));
         when(operatingParamsService.listOperatingParams()).thenReturn(new PageResponse<>(List.of(operatingParams()), 1, 50, 1));
@@ -183,7 +186,7 @@ class AnalyticsControllerTests {
     @Test
     void metricDetailChecksContractPermissionThenRegistryPermission() throws Exception {
         // KPI 统一明细(指标登记簿): 契约宽权限(analytics.dashboard.view)+登记项权限二次校验, 双重 fail-closed。
-        when(service.metricDetail(anyString(), any(), any(), any(), anyInt(), anyInt(), any())).thenReturn(metricDetailResponse());
+        when(service.metricDetail(anyString(), any(), any(), any(), anyInt(), anyInt(), any(), any())).thenReturn(metricDetailResponse());
 
         mockMvc.perform(get("/api/v1/analytics/metric-detail")
                         .param("metric", "finance.recon_diff_count")
@@ -199,7 +202,7 @@ class AnalyticsControllerTests {
         // M737：可触及项目按契约宽权限与登记项权限两个码取交集。
         verify(authorizationService).projectReach(any(), eq("analytics.dashboard.view"), eq("finance.reconciliation.view"));
         // 平台管理员 → service 收到 null projectScope（看全量）。
-        verify(service).metricDetail(eq("finance.recon_diff_count"), any(), any(), any(), anyInt(), anyInt(), org.mockito.ArgumentMatchers.isNull());
+        verify(service).metricDetail(eq("finance.recon_diff_count"), any(), any(), any(), anyInt(), anyInt(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull());
     }
 
     @Test
@@ -207,14 +210,27 @@ class AnalyticsControllerTests {
         // 项目作用域收紧(2026-07-19; M737 改按可触及项目): 端点由 token 派生调用方可查看的项目, 透传 service(绝不取客户端)。
         when(authorizationService.projectReach(any(), any(String[].class)))
                 .thenReturn(AuthorizationService.ProjectReach.ownOnly("proj-A"));
-        when(service.metricDetail(anyString(), any(), any(), any(), anyInt(), anyInt(), any())).thenReturn(metricDetailResponse());
+        when(service.metricDetail(anyString(), any(), any(), any(), anyInt(), anyInt(), any(), any())).thenReturn(metricDetailResponse());
 
         mockMvc.perform(get("/api/v1/analytics/metric-detail")
                         .param("metric", "finance.ar_balance")
                         .with(user("analytics").roles("P0_SMOKE")))
                 .andExpect(status().isOk());
 
-        verify(service).metricDetail(eq("finance.ar_balance"), any(), any(), any(), anyInt(), anyInt(), eq(java.util.Set.of("proj-A")));
+        verify(service).metricDetail(eq("finance.ar_balance"), any(), any(), any(), anyInt(), anyInt(), eq(java.util.Set.of("proj-A")),
+                org.mockito.ArgumentMatchers.isNull());
+    }
+
+    /** 第十八批 EO 段 486-R2（BSM:1852）：指定综合体只收窄本人可触及的范围，可触及判定归 ProjectDashboards#select。 */
+    @Test
+    void metricDetailNarrowsToTheChosenComplex() throws Exception {
+        when(dashboards.select(any(), eq("proj-A"))).thenReturn(new ProjectDashboards.Selection("proj-A", "甲综合体", List.of()));
+        when(service.metricDetail(anyString(), any(), any(), any(), anyInt(), anyInt(), any(), any())).thenReturn(metricDetailResponse());
+
+        mockMvc.perform(get("/api/v1/analytics/metric-detail").param("metric", "finance.ar_balance").param("project_id", "proj-A")
+                .with(user("analytics").roles("P0_SMOKE"))).andExpect(status().isOk());
+
+        verify(service).metricDetail(eq("finance.ar_balance"), any(), any(), any(), anyInt(), anyInt(), eq(java.util.Set.of("proj-A")), eq("proj-A"));
     }
 
     @Test
@@ -225,12 +241,12 @@ class AnalyticsControllerTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
 
-        verify(service, never()).metricDetail(anyString(), any(), any(), any(), anyInt(), anyInt(), any());
+        verify(service, never()).metricDetail(anyString(), any(), any(), any(), anyInt(), anyInt(), any(), any());
     }
 
     @Test
     void metricDetailRejectsReservedDimensionParams() throws Exception {
-        // project_id/merchant_id 为预留维度(作用域由 token 派生, 不接受客户端指定), 传入即校验失败(不静默忽略)。
+        // merchant_id 为预留维度(登记指标不支持商户过滤), 传入即校验失败(不静默忽略)。
         mockMvc.perform(get("/api/v1/analytics/metric-detail")
                         .param("metric", "revenue.ticket")
                         .param("merchant_id", "merchant-1")
@@ -238,7 +254,7 @@ class AnalyticsControllerTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
 
-        verify(service, never()).metricDetail(anyString(), any(), any(), any(), anyInt(), anyInt(), any());
+        verify(service, never()).metricDetail(anyString(), any(), any(), any(), anyInt(), anyInt(), any(), any());
     }
 
     private AnalyticsRecords.MetricDetailResponse metricDetailResponse() {
@@ -435,6 +451,12 @@ class AnalyticsControllerTests {
         @Bean
         AnalyticsService analyticsService() {
             return Mockito.mock(AnalyticsService.class);
+        }
+
+        // 桩的 byProject() 默认 false：三个看板入口走原来的平台、商户口径，按综合体的分支由真库用例验
+        @Bean
+        ProjectDashboards projectDashboards() {
+            return Mockito.mock(ProjectDashboards.class);
         }
 
         @Bean

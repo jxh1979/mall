@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -258,5 +258,49 @@ describe("OccupancyAnalyticsPage 行明细抽屉（整行可点·日期中文·�
     expect(screen.getByTestId("row-detail-drawer")).toBeTruthy();
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("row-detail-drawer")).toBeNull());
+  });
+});
+
+// 第十八批 EO 段 584-R2（BSM:1840「总控上每一张汇总卡片都能点开看明细」；PGM:276）：停车五张卡点开是该指标同一营业日的明细，数字与明细同源。
+describe("OccupancyAnalyticsPage 停车五张卡点开看明细", () => {
+  const CARDS: Array<[string, string, number, string, string]> = [
+    ["utilization", "parking.utilization_rate", 0.5, "50.00%", "60.00%"],
+    ["turnover", "parking.daily_turnover", 1.5, "1.50 次", "0.27 次"],
+    ["revenue", "parking.revenue", 12345, "123.45 元", "21,000.00 元"],
+    ["credit-share", "parking.credit_share", 0.1, "10.00%", "25.00%"],
+    ["avg-stay", "parking.avg_stay_minutes", 30, "30.0 分钟", "84.0 分钟"],
+  ];
+
+  function renderCards(detailFails = false) {
+    const navigateTo = vi.fn();
+    const get = vi.fn(async (url: string): Promise<unknown> => {
+      if (url.includes("/dashboards/leasing")) return { businessDate: DASHBOARD.business_date, metrics: DASHBOARD.metrics };
+      if (url.includes("/metric-detail")) {
+        if (detailFails) throw new Error("forbidden");
+        return { summaryValue: CARDS.find(([, metric]) => url.includes(`metric=${metric}&`))?.[2], columns: [], rows: [], totalRows: 0 };
+      }
+      return url.includes("/parking-rental") ? { spaces: [], staffVehicles: [] } : [];
+    });
+    render(<OccupancyAnalyticsPage api={{ get } as unknown as AdminPageProps["api"]} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} navigateTo={navigateTo} />);
+    return navigateTo;
+  }
+
+  it("点数字跳到指标明细，带同一营业日；卡片数字＝明细合计", async () => {
+    const navigateTo = renderCards();
+    for (const [id, metric, , shown] of CARDS) {
+      await waitFor(() => expect(screen.queryByTestId(`occupancy-parking-${id}`)?.textContent).toBe(shown));
+      fireEvent.click(screen.getByTestId(`occupancy-parking-${id}`));
+      expect(navigateTo).toHaveBeenLastCalledWith("ADM-ANA-012", `${metric}|2026-07-04|2026-07-04`);
+      expect(screen.getByTestId(`occupancy-metric-detail-${id}`)).toBeTruthy();
+    }
+  });
+
+  it("明细取不到：照旧显示看板快照值，不出「完整明细」", async () => {
+    renderCards(true);
+    for (const [id, , , , snapshot] of CARDS) {
+      await waitFor(() => expect(screen.queryByTestId(`occupancy-parking-${id}`)?.textContent).toBe(snapshot));
+      expect(screen.queryByTestId(`occupancy-metric-detail-${id}`)).toBeNull();
+    }
   });
 });

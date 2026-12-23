@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -33,6 +33,7 @@ class ParkingDashboardJdbcIntegrationTests {
     @Autowired private JdbcAnalyticsRepository repository;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BusinessDayResolver businessDays;
+    @Autowired private ParkingMetricDetails details;
 
     private static final LocalDate DUE = LocalDate.of(2026, 10, 15);
 
@@ -86,6 +87,75 @@ class ParkingDashboardJdbcIntegrationTests {
         assertThat(repository.parkingDayFacts(DUE)).doesNotContainKey(project);
     }
 
+    /**
+     * 第十八批 EO 段第 584 条 584-R1（BSM:1840「总控上每一张汇总卡片都能点开看明细——卡片上的数字就是它下面明细的合计」）：五项明细的分子、分母与看板事实同数、
+     * 行数对得上；停留逐辆取整后相加；停车收入的区间合计＝逐日之和，以后账期的车位月租不提前算、作废的账期不列；当日没有停车数据的综合体不进周转次数的分母。
+     */
+    @Test
+    void parkingMetricDetailsAddUpToTheCards() {
+        snapshot(1, 100, 40);
+        snapshot(2, 100, 60);
+        String credited = session("a", "temporary", start.plus(Duration.ofHours(1)), 60);
+        String other = session("b", "temporary", start.plus(Duration.ofHours(2)), 120);
+        String staff = session("c", "staff", start.plus(Duration.ofHours(3)), 30);
+        for (String tag : java.util.List.of("e", "f")) {
+            jdbc.update("UPDATE parking_sessions SET exited_at = entered_at + interval '1824 seconds' WHERE id = ?",
+                    session(tag, "temporary", start.plus(Duration.ofHours(5)), 30));
+        }
+        usedCredit(credited);
+        platformPayment("ppay_pkd_" + s, credited, 500);
+        platformPayment("ppay_pkd_staff_" + s, staff, 200);
+        vendorPayment("v1", 300, other, null);
+        vendorPayment("v2", 500, credited, "ppay_pkd_" + s);
+        vendorPayment("v3", 100, staff, null);
+        vendorPayment("v4", 70, null, null);
+        monthlyBill(20_000);
+        LocalDate today = businessDays.businessDate(project, null, Instant.now());
+        monthlyPlan("2026-10", 6_600, true);
+        monthlyPlan(today.plusMonths(1).toString().substring(0, 7), 9_900, false);
+        String quiet = "pkd_quiet_" + s;
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','停车看板当日无数据','active',now(),now())", quiet);
+        jdbc.update("INSERT INTO parking_occupancy_snapshots(project_id,reported_at,total_spaces,occupied_total) VALUES(?,?,500,1)", quiet,
+                ts(start.minus(Duration.ofHours(30))));
+
+        AnalyticsRecords.ParkingDayFacts facts = repository.parkingDayFacts(day).get(project);
+        assertThat(facts.stayMinutes()).as("两辆各停 30.4 分钟，逐辆取整").isEqualTo(60 + 120 + 30 + 30 + 30);
+        ratio("parking.utilization_rate", facts.snapshotOccupied(), 2, facts.snapshotSpaces(), 2, "0.5");
+        ratio("parking.daily_turnover", facts.entries(), 5, facts.latestSpaces(), 1, "0.05");
+        ratio("parking.credit_share", facts.creditExits(), 1, facts.temporaryExits(), 4, "0.25");
+        ratio("parking.avg_stay_minutes", facts.stayMinutes(), 5, facts.exits(), 5, "54");
+        assertThat(details.detail("parking.avg_stay_minutes", false, day, day, Instant.now(), project, java.util.List.of(project), 50, 0).rows().rows()
+                .stream().mapToLong(row -> ((Number) row.get("stayMinutes")).longValue()).sum()).isEqualTo(facts.stayMinutes());
+
+        ParkingMetricDetails.Detail revenue = detail("parking.revenue", false, day, day);
+        assertThat(revenue.summary()).isEqualByComparingTo(String.valueOf(facts.revenueCent())).isEqualByComparingTo("20870");
+        assertThat(revenue.rows().rows()).extracting(row -> row.get("source") + "|" + row.get("subject") + "|" + row.get("amountCent"))
+                .containsExactlyInAnyOrder("平台收的临停费|粤PA|500", "停车系统自收的临停费|粤PB|300", "停车系统自收的临停费|null|70", "车位月租|null|20000");
+        ParkingMetricDetails.Detail month = detail("parking.revenue", false, day.minusDays(1), today.plusDays(40));
+        assertThat(month.rows().rows()).hasSize(4);
+        assertThat(month.summary()).isEqualByComparingTo(String.valueOf(java.util.stream.Stream.of(day.minusDays(1), day, day.plusDays(1), LocalDate.of(2026, 10, 1))
+                .map(date -> repository.parkingDayFacts(date).get(project)).filter(java.util.Objects::nonNull)
+                .mapToLong(AnalyticsRecords.ParkingDayFacts::revenueCent).sum())).isEqualByComparingTo("20870");
+        assertThat(month.note()).isEqualTo("停车收入统计到 " + today);
+
+        ParkingMetricDetails.Detail none = detail("parking.credit_share", false, day.minusDays(9), day.minusDays(9));
+        assertThat(none.summary()).isNull();
+        assertThat(none.note()).isEqualTo("所选日期没有临停离场车次，算不出这个数");
+    }
+
+    private ParkingMetricDetails.Detail detail(String metric, boolean denominator, LocalDate from, LocalDate to) {
+        return details.detail(metric, denominator, from, to, Instant.now(), project, java.util.List.of(project, "pkd_quiet_" + s), 50, 0);
+    }
+
+    private void ratio(String metric, long numerator, int numeratorRows, long denominator, int denominatorRows, String value) {
+        ParkingMetricDetails.Detail top = detail(metric, false, day, day);
+        assertThat(top.numerator()).as(metric).isEqualByComparingTo(String.valueOf(numerator));
+        assertThat(top.denominator()).as(metric).isEqualByComparingTo(String.valueOf(denominator));
+        assertThat(top.summary()).as(metric).isEqualByComparingTo(value);
+        assertThat(top.rows().rows()).as(metric).hasSize(numeratorRows);
+        assertThat(detail(metric, true, day, day).rows().rows()).as(metric).hasSize(denominatorRows);
+    }
+
     /** 裁决补充第 7 条括注「车位月租照旧是合同账单，不改其收入归集」；ENUM L256 车位月租与固定租金、物业费、能源费并列：车位月租按账期首日计入合同租金。 */
     @Test
     void parkingMonthlyBillCountsAsContractRent() {
@@ -98,7 +168,11 @@ class ParkingDashboardJdbcIntegrationTests {
         assertThat(repository.sumContractRentReceivableByMerchant(DUE, "platform")).doesNotContainKey("mch_pkd");
     }
 
-    /** 车位出租率：分子＝合同已租车位个数＋已登记且在职的员工车辆数，分母＝车位个数（不可租除外）；按个数计、不按面积。 */
+    /**
+     * 车位出租率：分子＝合同已租车位个数＋已登记且在职的员工车辆数，分母＝车位个数（不可租除外）；按个数计、不按面积。
+     * 第十八批 EO 段第 589 条 589-R1（BSM:1438「月租和员工车位占用计入车位出租率」；PGM:581「停岗、离职在人事流程批准并到生效时点后，立即撤销其
+     * 员工业务权限」；ENUM:240 员工状态）：账号还启用、已停岗或已离职的员工的车不计；试岗的计；没有人员档案的启用账号照旧计。
+     */
     @Test
     void parkingRentalCountsLetSpacesAndActiveStaffVehicles() {
         LocalDate asOf = LocalDate.now(com.complex.platform.common.LocalZone.ID);
@@ -112,10 +186,16 @@ class ParkingDashboardJdbcIntegrationTests {
         staffVehicle("on", "active", "active");
         staffVehicle("left", "active", "inactive");
         staffVehicle("revoked", "revoked", "active");
+        for (String employment : java.util.List.of("trial", "suspended", "departed")) {
+            staffVehicle(employment, "active", "active");
+            jdbc.update("INSERT INTO staff_profiles(id,project_id,user_id,name,registration_status,status,employment_status,created_at,updated_at)"
+                    + " VALUES(?,?,?,'车位员工','approved','active',?,now(),now())", "sf_pkd_" + employment + "_" + s, project,
+                    "pkd_u_" + employment + "_" + s, employment);
+        }
 
         AnalyticsRecords.OccupancyAreas areas = repository.occupancyAreas(asOf);
         assertThat(areas.parkingSpaces().subtract(baseline.parkingSpaces())).isEqualByComparingTo("2");
-        assertThat(areas.parkingRentedSpaces().subtract(baseline.parkingRentedSpaces())).isEqualByComparingTo("2");
+        assertThat(areas.parkingRentedSpaces().subtract(baseline.parkingRentedSpaces())).isEqualByComparingTo("3");
     }
 
     private void snapshot(int hour, int total, int occupied) {
@@ -173,6 +253,14 @@ class ParkingDashboardJdbcIntegrationTests {
         jdbc.update("""
                 INSERT INTO contract_rent_bills(id,contract_id,merchant_id,project_id,period,amount_cent,ar_ap_item_id,created_at,planned_at,billed_at,fee_type)
                 VALUES(?,?,'mch_pkd',?,'2026-09',?,?,now(),now(),now(),'parking_monthly')""", "crb_pkm_" + s, contract, project, amount, item);
+    }
+
+    /** 还没出账的车位月租计划。 */
+    private void monthlyPlan(String period, long amount, boolean voided) {
+        jdbc.update("""
+                INSERT INTO contract_rent_bills(id,contract_id,merchant_id,project_id,period,amount_cent,created_at,planned_at,fee_type,voided_at,void_reason)
+                VALUES(?,?,'mch_pkd',?,?,?,now(),now(),'parking_monthly',CASE WHEN ? THEN now() END,CASE WHEN ? THEN '退租办结' END)""",
+                "crb_pkp_" + period + s, "ct_pkm_" + s, project, period, amount, voided, voided);
     }
 
     private void space(String tag, String area) {

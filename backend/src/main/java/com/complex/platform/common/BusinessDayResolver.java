@@ -29,7 +29,7 @@ import org.springframework.stereotype.Component;
  * <p>游乐核销与场次不经本类：无已批准版本时拒绝，见 AmusementBusinessDayService。
  */
 @Component
-// 文件版本：V0.03
+// 文件版本：V0.04
 public class BusinessDayResolver {
 
     /** 出厂起点：上午 10:00。 */
@@ -199,6 +199,38 @@ public class BusinessDayResolver {
             }
         }
         return windows;
+    }
+
+    /**
+     * 第十八批 EO 段第 585 条（BSM:1683「按综合体分别配置」）：[from 日起点, to 日止点) 与默认口径不同的启用综合体及其窗口，供跨综合体汇总逐个
+     * 取数（{@link ProjectDayWindows}）。只有一个启用综合体时默认口径（{@link #soleProject}）就是它，返回空表；停用的不列。
+     */
+    public Map<String, Instant[]> projectWindows(LocalDate from, LocalDate to) {
+        List<String> projects = activeProjects();
+        Map<String, Instant[]> windows = new LinkedHashMap<>();
+        if (projects.size() < 2) {
+            return windows;
+        }
+        Instant[] standard = {start(null, null, from), end(null, null, to)};
+        for (String project : projects) {
+            Instant[] window = {start(project, null, from), end(project, null, to)};
+            if (!Arrays.equals(window, standard)) {
+                windows.put(project, window);
+            }
+        }
+        return windows;
+    }
+
+    /** 默认口径与各启用综合体在时刻 at 的营业日里最晚的一天。 */
+    public LocalDate latestBusinessDate(Instant at) {
+        return activeProjects().stream().map(project -> businessDate(project, null, at))
+                .reduce(businessDate(soleProject(), null, at), (a, b) -> a.isAfter(b) ? a : b);
+    }
+
+    private List<String> activeProjects() {
+        NamedParameterJdbcTemplate template = template();
+        return template == null ? List.of()
+                : template.queryForList("SELECT id FROM projects WHERE status = 'active' ORDER BY id", Map.of(), String.class);
     }
 
     /** 新版本批准后立即可见（不等缓存过期）。 */

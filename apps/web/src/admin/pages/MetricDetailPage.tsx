@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -56,6 +56,12 @@ const CATALOG: Array<{ key: string; name: string; sourcePageId: string; sourceLa
   { key: "revenue.thirdparty", name: "第三方回流收入", sourcePageId: "ADM-OV-001", sourceLabel: "总控驾驶舱" },
   { key: "supply.received", name: "采购到货", sourcePageId: "ADM-OV-001", sourceLabel: "总控驾驶舱" },
   { key: "risk.manual_backfill", name: "补录数量", sourcePageId: "ADM-OV-001", sourceLabel: "总控驾驶舱" },
+  // 停车场（第十八批 EO 段 584-R2）
+  { key: "parking.utilization_rate", name: "车位使用率", sourcePageId: "ADM-ANA-005", sourceLabel: "出租与到期" },
+  { key: "parking.daily_turnover", name: "车位日周转次数", sourcePageId: "ADM-ANA-005", sourceLabel: "出租与到期" },
+  { key: "parking.revenue", name: "停车收入", sourcePageId: "ADM-ANA-005", sourceLabel: "出租与到期" },
+  { key: "parking.credit_share", name: "停车抵免占比", sourcePageId: "ADM-ANA-005", sourceLabel: "出租与到期" },
+  { key: "parking.avg_stay_minutes", name: "平均停留时长", sourcePageId: "ADM-ANA-005", sourceLabel: "出租与到期" },
 ];
 
 const VALUE_TYPE_LABELS: Record<string, string> = { additive: "可加（区间求和）", ratio: "比率（分子/分母）", balance: "余额（区间末值）" };
@@ -73,6 +79,11 @@ function formatNumber(value: number | string | null | undefined): string {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return "—";
   return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 4 }).format(parsed);
+}
+
+/** 合计带单位；单位是百分号的，接口给的是小数。 */
+function formatSummary(value: number | string | null | undefined, unit: string): string {
+  return unit === "%" && value != null ? `${formatNumber(Number(value) * 100)}%` : `${formatNumber(value)} ${unit}`;
 }
 
 function formatCell(value: unknown, key?: string): string {
@@ -94,7 +105,7 @@ function formatCell(value: unknown, key?: string): string {
 /**
  * KPI 统一明细页（指标登记簿，2026-07-18 拍板方案A）：各页 KPI 数字的「完整明细」出口落点。
  * 表头口径说明 + 日期筛选 + 分页表格 + 行级 TraceLink 下钻 + 面包屑回源页；
- * 比率类分「分子明细/分母明细」两页签。URL ?focus=metric|from|to 全量承载状态（链接可发同事）。
+ * 比率类分「分子明细/分母明细」两页签。URL ?focus=metric|from|to（看某一个综合体时加第四段）全量承载状态（链接可发同事）。
  * CSV 导出（查看/导出分权范式）列为后续项，本期只做查看。
  */
 export function MetricDetailPage({ api, setGlobalError, navigateTo, focusObjectId, reportViewedObjects }: AdminPageProps) {
@@ -103,6 +114,8 @@ export function MetricDetailPage({ api, setGlobalError, navigateTo, focusObjectI
   const [dateFrom, setDateFrom] = React.useState(initial?.from ?? "");
   const [dateTo, setDateTo] = React.useState(initial?.to ?? "");
   const [applied, setApplied] = React.useState({ from: initial?.from ?? "", to: initial?.to ?? "" });
+  // 第十八批 EO 段 486-R3（BSM:1852）：从看板带进来的综合体，换指标、筛日期、翻页都跟着它。
+  const [projectId, setProjectId] = React.useState(initial?.projectId ?? "");
   const [part, setPart] = React.useState<"numerator" | "denominator">("numerator");
   const [page, setPage] = React.useState(1);
   const [data, setData] = React.useState<MetricDetailPayload | null>(null);
@@ -117,6 +130,7 @@ export function MetricDetailPage({ api, setGlobalError, navigateTo, focusObjectI
       const params = new URLSearchParams({ metric, page: String(page), size: String(PAGE_SIZE) });
       if (applied.from) params.set("from", applied.from);
       if (applied.to) params.set("to", applied.to);
+      if (projectId) params.set("project_id", projectId);
       if (part === "denominator") params.set("part", "denominator");
       const payload = await api.get<MetricDetailPayload>(`/api/v1/analytics/metric-detail?${params.toString()}`);
       setData(payload);
@@ -128,7 +142,7 @@ export function MetricDetailPage({ api, setGlobalError, navigateTo, focusObjectI
     } finally {
       setLoading(false);
     }
-  }, [api, metric, page, applied, part, setGlobalError]);
+  }, [api, metric, page, applied, projectId, part, setGlobalError]);
 
   React.useEffect(() => {
     void load();
@@ -139,7 +153,7 @@ export function MetricDetailPage({ api, setGlobalError, navigateTo, focusObjectI
     if (data && objectType) reportViewedObjects?.(objectType, data.rows.map((row) => ({ id: row.id == null ? null : String(row.id) })));
   }, [data, reportViewedObjects]);
 
-  // 已在本页时再次从其它页入口进入（focus 变化）：按新 metric|from|to 重置视图。
+  // 已在本页时再次从其它页入口进入（focus 变化）：按新的指标、区间与综合体重置视图。
   React.useEffect(() => {
     const next = parseMetricDetailFocus(focusObjectId);
     if (!next) return;
@@ -147,6 +161,7 @@ export function MetricDetailPage({ api, setGlobalError, navigateTo, focusObjectI
     setDateFrom(next.from ?? "");
     setDateTo(next.to ?? "");
     setApplied({ from: next.from ?? "", to: next.to ?? "" });
+    setProjectId(next.projectId ?? "");
     setPart("numerator");
     setPage(1);
   }, [focusObjectId]);
@@ -169,12 +184,14 @@ export function MetricDetailPage({ api, setGlobalError, navigateTo, focusObjectI
   function syncUrl(nextMetric: string, from: string, to: string) {
     if (typeof window === "undefined" || !nextMetric) return;
     const params = new URLSearchParams(window.location.search);
-    params.set("focus", metricDetailFocus(nextMetric, from || null, to || null));
+    params.set("focus", metricDetailFocus(nextMetric, from || null, to || null, projectId));
     window.history.pushState(window.history.state, "", `${window.location.pathname}?${params.toString()}`);
   }
 
   const catalogEntry = CATALOG.find((item) => item.key === metric);
   const isRatio = data?.valueType === "ratio";
+  // shortcut: 综合体名称从后端说明「本明细只含综合体「名称」」里取，改那句说明要同改这里；响应单独给名称时换掉。
+  const projectName = data?.summaryNote?.match(/本明细只含综合体「(.+)」/)?.[1];
   const pageCount = data ? Math.max(1, Math.ceil(data.totalRows / PAGE_SIZE)) : 1;
   const columns = data?.columns ?? [];
   // ROOT-04：按维度分列、不出标量的指标（采购到货按商品及单位，裁决 M01）在合计区列分组合计，不显示标量合计。
@@ -187,6 +204,7 @@ export function MetricDetailPage({ api, setGlobalError, navigateTo, focusObjectI
         title="指标明细"
         description="KPI 数字的统一完整明细：口径一处权威登记，数字=明细合计同源可核，链接可直接分享。"
       />
+      {projectName ? <div className="admin-muted-action" data-testid="metric-detail-project">综合体：{projectName}</div> : null}
       <div className="admin-form-row" data-testid="metric-detail-breadcrumb">
         {catalogEntry && navigateTo ? (
           <button type="button" className="admin-trace-link" data-testid="metric-detail-back" onClick={() => navigateTo(catalogEntry.sourcePageId)}>
@@ -231,7 +249,7 @@ export function MetricDetailPage({ api, setGlobalError, navigateTo, focusObjectI
                 ) : (
                   <div className="admin-kpi-card">
                     <span>{data.name}（{VALUE_TYPE_LABELS[data.valueType] ?? data.valueType}）</span>
-                    <strong data-testid="metric-detail-summary">{formatNumber(data.summaryValue)} {data.unit}</strong>
+                    <strong data-testid="metric-detail-summary">{formatSummary(data.summaryValue, data.unit)}</strong>
                     <small>合计校验值：与明细行同一查询同源，逐页累加应恒等于此数</small>
                   </div>
                 )}
@@ -239,7 +257,7 @@ export function MetricDetailPage({ api, setGlobalError, navigateTo, focusObjectI
                   <div className="admin-kpi-card">
                     <span>分子 / 分母</span>
                     <strong data-testid="metric-detail-ratio-parts">{formatNumber(data.numeratorValue)} / {formatNumber(data.denominatorValue)}</strong>
-                    <small>分子=区间合计；分母=当前时点值（历史区间查询时为当前值）</small>
+                    <small>{data.caliber}</small>
                   </div>
                 ) : null}
               </div>
@@ -269,7 +287,7 @@ export function MetricDetailPage({ api, setGlobalError, navigateTo, focusObjectI
                     {data.rows.map((row, index) => {
                       const traceId = data.traceLinkColumnKey ? String(row[data.traceLinkColumnKey] ?? "") : "";
                       return (
-                        <tr key={traceId || index} data-testid={`metric-detail-row-${traceId || index}`}>
+                        <tr key={index} data-testid={`metric-detail-row-${traceId || index}`}>
                           {columns.map((column, columnIndex) => (
                             <td key={column.key}>
                               {columnIndex === 0 && data.traceLinkPageId && traceId ? (

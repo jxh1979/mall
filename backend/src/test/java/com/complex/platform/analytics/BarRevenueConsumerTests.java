@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
@@ -44,6 +44,23 @@ class BarRevenueConsumerTests {
         assertThat(secondPage.summaryValue()).isEqualByComparingTo(detail.summaryValue());
         assertThat(repository.sumBarRevenueCentsByMerchant(day,"bar").get("merchant"))
             .isEqualByComparingTo(detail.summaryValue());
+    }
+
+    /** 第十八批 EO 段 486-R4（BSM:1852）：只看一个综合体时，酒吧收入明细只逐该综合体的商户；还没有综合体的商户不出、也不报错。 */
+    @Test void detailKeepsOnlyMerchantsOfTheChosenComplex() {
+        BusinessDayResolver mixed=spy(days);
+        doReturn("complex_a").when(mixed).projectOfMerchant("merchant_a");
+        doReturn("complex_b").when(mixed).projectOfMerchant("merchant_b");
+        doReturn(null).when(mixed).projectOfMerchant("merchant_none");
+        JdbcAnalyticsRepository scoped=new JdbcAnalyticsRepository(jdbc,new ObjectMapper(),mixed);
+        ReflectionTestUtils.setField(scoped,"barRevenueSources",sources);
+        when(jdbc.queryForList(anyString(),any(SqlParameterSource.class),eq(String.class))).thenReturn(List.of("merchant_a","merchant_b","merchant_none"));
+        for(String merchant:List.of("merchant_a","merchant_b","merchant_none"))when(sources.completedCollections(eq(merchant),any(),any())).thenReturn(List.of(
+            new CollectionRevenue("bill_"+merchant,merchant,"project",from,10000,8000L,1000,1000,"confirmed",List.of())));
+        var detail=scoped.barSettlementRevenueDetail(from,to,10,0,List.of("complex_b"));
+        assertThat(detail.rows()).extracting(row->row.get("merchantId")).containsExactly("merchant_b");
+        assertThat(detail.summaryValue()).isEqualByComparingTo("8000");
+        assertThat(scoped.barSettlementRevenueDetail(from,to,10,0,null).totalRows()).isEqualTo(3);
     }
 
     @Test void refundsCountOnlyConfirmedGoodsAndRetainOriginalReceiptAmount() {

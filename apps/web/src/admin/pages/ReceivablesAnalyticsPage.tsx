@@ -1,15 +1,16 @@
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { DashboardProjectSelect, withProject } from "../components/DashboardProjectSelect";
 import { usePagedRows, TablePager } from "../components/TablePager";
 import { loadSecondary, useAdminResource } from "../hooks/useAdminResource";
 import { TraceLink } from "../components/TraceLink";
 import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailEntry";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
-import type { AdminPageProps } from "../types";
+import type { AdminPageProps, DashboardScope } from "../types";
 
 type MetricValue = { value?: number | string | null; unit?: string | null; note?: string | null };
-type FinanceDashboard = { businessDate?: string; metrics?: Record<string, MetricValue> };
+type FinanceDashboard = DashboardScope & { businessDate?: string; metrics?: Record<string, MetricValue> };
 type DebtorRow = {
   merchantId?: string | null;
   merchantName?: string | null;
@@ -54,14 +55,16 @@ export function ReceivablesAnalyticsPage({ api, setGlobalError, navigateTo }: Ad
   // 行明细抽屉：整行可点 → 该欠费商户完整字段（账龄段中文·金额元·应收日中文）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
 
+  // 第十八批 EO 段 486-R3：页面上选的综合体，空＝没选；实际看的是哪一个以看板响应的 projectId 为准，同页明细与卡片取数都跟它。
+  const project = React.useRef("");
+
   const { loading, error, reload } = useAdminResource(
     async () => {
       // 副资源容错（外包页范式）：欠费商户下钻明细可能因权限/500 单独失败——降级为区块提示，
       // 不拖垮仪表盘 KPI 与账龄分布主内容。
-      const [dash, rows] = await Promise.all([
-        api.get<FinanceDashboard>("/api/v1/analytics/dashboards/finance"),
-        loadSecondary(() => api.get<DebtorRow[]>("/api/v1/analytics/finance-receivables/debtors?limit=200"), [] as DebtorRow[]),
-      ]);
+      const dash = await api.get<FinanceDashboard>(withProject("/api/v1/analytics/dashboards/finance", project.current));
+      const scoped = (url: string) => withProject(url, dash?.projectId);
+      const rows = await loadSecondary(() => api.get<DebtorRow[]>(scoped("/api/v1/analytics/finance-receivables/debtors?limit=200")), [] as DebtorRow[]);
       setDashboard(dash);
       setDebtors(rows.data);
       setDebtorNotice(rows.notice);
@@ -80,8 +83,9 @@ export function ReceivablesAnalyticsPage({ api, setGlobalError, navigateTo }: Ad
   // 第四批接线（指标登记簿方案A）：欠费总额→finance.ar_balance、坏账预警区→finance.ar_balance_aging90p 改走统一明细端点
   // （余额类 as-of=当前财务经营日，与看板 ETL 桶同谓词同源）；端点失败（含无 analytics.dashboard.view 的财务账号）→
   // 回退本页 ETL 快照值并隐藏「完整明细」入口，体验不降级。
-  const balanceKpi = useMetricKpiValue(api, "finance.ar_balance", {});
-  const aging90pKpi = useMetricKpiValue(api, "finance.ar_balance_aging90p", {});
+  const projectId = dashboard?.projectId;
+  const balanceKpi = useMetricKpiValue(api, "finance.ar_balance", { projectId, enabled: !!dashboard });
+  const aging90pKpi = useMetricKpiValue(api, "finance.ar_balance_aging90p", { projectId, enabled: !!dashboard });
   const balanceDisplay = balanceKpi.status === "ready" && balanceKpi.value !== null ? balanceKpi.value : balance;
   const aging90pDisplay = aging90pKpi.status === "ready" && aging90pKpi.value !== null ? aging90pKpi.value : aging90p;
 
@@ -113,11 +117,12 @@ export function ReceivablesAnalyticsPage({ api, setGlobalError, navigateTo }: Ad
   return (
     <section data-testid="receivables-analytics-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
+      <DashboardProjectSelect scope={dashboard} disabled={loading} onSelect={(id) => { project.current = id; void reload(); }} />
       <AdminDataState loading={loading} error={error} empty={false} onRetry={reload}>
         <div className="admin-muted-action" data-testid="receivables-freshness">数据截至经营日:{dashboard?.businessDate ?? "—"}(每日快照,约 5 分钟刷新)</div>
         <div className="admin-kpi-grid" data-testid="receivables-summary">
-          <div className="admin-kpi-card admin-kpi-card--clickable"><span>欠费总额</span><button type="button" className="admin-kpi-value" data-testid="receivables-balance" onClick={() => navigateTo?.("ADM-FIN-001")}>{money(balanceDisplay)}</button><small>逾期未清(期末时点)，查看应收应付台账{balanceKpi.status === "ready" ? <MetricDetailLink navigateTo={navigateTo} metric="finance.ar_balance" testid="receivables-metric-detail-balance" /> : null}</small></div>
-          <div className="admin-kpi-card admin-kpi-card--clickable"><span>坏账预警区</span><button type="button" className="admin-kpi-value" data-testid="receivables-aging90p" onClick={() => navigateTo?.("ADM-FIN-001")}>{money(aging90pDisplay)}</button><small>逾期 90 天以上，查看应收应付台账{aging90pKpi.status === "ready" ? <MetricDetailLink navigateTo={navigateTo} metric="finance.ar_balance_aging90p" testid="receivables-metric-detail-aging90p" /> : null}</small></div>
+          <div className="admin-kpi-card admin-kpi-card--clickable"><span>欠费总额</span><button type="button" className="admin-kpi-value" data-testid="receivables-balance" onClick={() => navigateTo?.("ADM-FIN-001")}>{money(balanceDisplay)}</button><small>逾期未清(期末时点)，查看应收应付台账{balanceKpi.status === "ready" ? <MetricDetailLink navigateTo={navigateTo} metric="finance.ar_balance" projectId={projectId} testid="receivables-metric-detail-balance" /> : null}</small></div>
+          <div className="admin-kpi-card admin-kpi-card--clickable"><span>坏账预警区</span><button type="button" className="admin-kpi-value" data-testid="receivables-aging90p" onClick={() => navigateTo?.("ADM-FIN-001")}>{money(aging90pDisplay)}</button><small>逾期 90 天以上，查看应收应付台账{aging90pKpi.status === "ready" ? <MetricDetailLink navigateTo={navigateTo} metric="finance.ar_balance_aging90p" projectId={projectId} testid="receivables-metric-detail-aging90p" /> : null}</small></div>
           <div className="admin-kpi-card admin-kpi-card--clickable"><span>本月回款率</span><button type="button" className="admin-kpi-value" data-testid="receivables-rate" onClick={() => navigateTo?.("ADM-FIN-001")}>{rate === null ? "—" : `${(rate * 100).toFixed(2)}%`}</button><small>实收 {money(collected)} / 应收 {money(receivableMtd)}，查看应收应付台账</small></div>
         </div>
         <h3>账龄分布</h3>

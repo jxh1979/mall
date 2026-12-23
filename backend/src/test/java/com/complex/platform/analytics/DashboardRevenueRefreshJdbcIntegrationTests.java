@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -191,6 +191,92 @@ class DashboardRevenueRefreshJdbcIntegrationTests {
                  WHERE metric_key = ? AND period_type = ? AND business_date = ? AND segment_id = ?
                 """, BigDecimal.class, key, period, date, segmentId);
         return values.isEmpty() ? null : values.getFirst();
+    }
+
+    /**
+     * 第十八批 EO 段第 585 条 585-R2（BSM:1683「全系统的钱账统一按「营业日」归集」「按综合体分别配置」）：起点比默认窗晚的综合体，换日前的用电、停车
+     * 这类非收入流量也随昨日重算；库存、欠费、出租、积压这些时点存量不倒改。
+     */
+    @Test
+    void tailRefreshRecomputesFlowMetricsButNeverRewritesStock() {
+        // 昨日取上月末日：月度累计随昨日重卷，期末值不动。
+        LocalDate d = LocalDate.of(2097, 10, 31);
+        LocalDate next = d.plusDays(1);
+        String project = project("late", 12);
+        // 默认口径的综合体次日 09:00 的读数属昨日；乙综合体 12:00 起，次日 10:30 的读数、停车离场也属昨日——默认窗 10:00 已收尾，乙还没有。
+        reading("dawn", "prj_rrd_late_" + suffix, 7, next.atTime(9, 0).atZone(LocalZone.ID).toInstant());
+        Instant late = next.atTime(10, 30).atZone(LocalZone.ID).toInstant();
+        reading("late", project, 40, late);
+        parkingExit("late", project, 60, late);
+        List<String[]> stocks = List.of(new String[] {"supply.balance", "inventory"}, new String[] {"risk.pending_review", "risk"},
+                new String[] {"ar.balance", "finance"}, new String[] {"occupancy.rate", "leasing"},
+                new String[] {"contract.expiring_90d", "leasing"}, new String[] {"wo.backlog", "facility"}, new String[] {"mwo.backlog", "facility"});
+        for (String[] stock : stocks) {
+            for (String period : List.of("daily", "monthly")) {
+                repository.upsertMetricSnapshot(new MetricSnapshotKey(stock[0], stock[1], period, "daily".equals(period) ? d : d.withDayOfMonth(1),
+                        "platform", null), BigDecimal.valueOf(999), "etl_aggregate", Instant.parse("2097-10-31T12:00:00Z"));
+            }
+        }
+
+        job(next.atTime(11, 0)).scheduledRefresh();
+        assertThat(snapshot("energy.total_electricity", "daily", d)).as("平台段").isNotNull().isEqualByComparingTo("47");
+        assertThat(snapshot("parking.avg_stay_minutes", "daily", d)).isNotNull().isEqualByComparingTo("60");
+        assertThat(jdbc.queryForObject("SELECT actual_value FROM analytics_business_metric_snapshots WHERE metric_key = 'energy.total_electricity'"
+                + " AND period_type = 'daily' AND business_date = ? AND segment_type = 'project' AND segment_id = ?", BigDecimal.class, d, project))
+                .as("乙项目段").isEqualByComparingTo("40");
+        assertThat(snapshot("energy.total_electricity", "monthly", d.withDayOfMonth(1))).as("上月累计").isNotNull().isEqualByComparingTo("47");
+        for (String[] stock : stocks) {
+            assertThat(snapshot(stock[0], "daily", d)).as(stock[0]).isEqualByComparingTo("999");
+            assertThat(snapshot(stock[0], "monthly", d.withDayOfMonth(1))).as(stock[0] + " 期末").isEqualByComparingTo("999");
+        }
+
+        // 最晚的综合体也收尾后不再重算昨日。
+        reading("over", project, 5, late);
+        job(next.atTime(12, 30)).scheduledRefresh();
+        assertThat(snapshot("energy.total_electricity", "daily", d)).isEqualByComparingTo("47");
+    }
+
+    /** 585-R2：乙综合体 06:00 起，07:00 已进入它的新营业日：当日快照按它写到新的一天，默认口径的昨日照旧重算。 */
+    @Test
+    void refreshReachesTheNewDayOfTheEarliestComplex() {
+        LocalDate d = LocalDate.of(2097, 11, 12);
+        String project = project("early", 6);
+        reading("early", project, 30, d.atTime(6, 30).atZone(LocalZone.ID).toInstant());
+        reading("night", "prj_rrd_early_" + suffix, 3, d.atTime(6, 45).atZone(LocalZone.ID).toInstant());
+
+        job(d.atTime(7, 0)).scheduledRefresh();
+
+        assertThat(snapshot("energy.total_electricity", "daily", d)).as("乙的新营业日").isNotNull().isEqualByComparingTo("30");
+        assertThat(snapshot("energy.total_electricity", "daily", d.minusDays(1))).as("默认口径仍属昨日").isEqualByComparingTo("3");
+    }
+
+    /** 另有默认口径综合体时的一个自有起点综合体（两个都启用）。 */
+    private String project(String tag, int cutoffHour) {
+        String id = "prj_rr_" + tag + "_" + suffix;
+        for (String each : List.of(id, "prj_rrd_" + tag + "_" + suffix)) {
+            jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','重算综合体','active',now(),now())", each);
+        }
+        jdbc.update("""
+                INSERT INTO amusement_business_day_configs(id,project_id,version,zone_id,cutoff_hour,min_cutoff_hour,max_cutoff_hour,
+                  close_hour,min_close_hour,max_close_hour,effective_at,status,reason,created_by,created_at,decided_by,decided_at)
+                VALUES(?,?,'V0.01','Asia/Shanghai',?,0,23,5,0,23,'2097-01-03T00:00:00Z','approved','看板重算已批准版本','usr_rr','2097-01-01T00:00:00Z',
+                  'usr_rr','2097-01-02T00:00:00Z')
+                """, "abd_rr_" + tag + "_" + suffix, id, cutoffHour);
+        return id;
+    }
+
+    private void reading(String tag, String project, int consumption, Instant at) {
+        String id = "em_rr_" + tag + "_" + suffix;
+        jdbc.update("INSERT INTO energy_meters (id, name, meter_type, gather_object, read_mode, project_id) "
+                + "VALUES (?, '重算电表', 'electricity', 'public_area', 'manual', ?)", id, project);
+        jdbc.update("INSERT INTO energy_meter_readings (id, meter_id, period, reading_value, prev_reading_value, consumption, status, read_mode, read_at) "
+                + "VALUES (?, ?, '2097-10', ?, 0, ?, 'reviewed', 'manual', ?)", "er_rr_" + tag + "_" + suffix, id, consumption, consumption, Timestamp.from(at));
+    }
+
+    private void parkingExit(String tag, String project, int stayMinutes, Instant exitedAt) {
+        jdbc.update("INSERT INTO parking_sessions(id,project_id,vendor_session_ref,plate_no,vehicle_kind,entered_at,exited_at,status) "
+                + "VALUES(?,?,?,'粤A00002','temporary',?,?,'exited')", "ps_rr_" + tag + "_" + suffix, project, "ref_rr_" + tag,
+                Timestamp.from(exitedAt.minusSeconds(60L * stayMinutes)), Timestamp.from(exitedAt));
     }
 
     private DashboardAggregationJob job(java.time.LocalDateTime beijing) {

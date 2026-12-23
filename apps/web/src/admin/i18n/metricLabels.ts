@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 // fix/ui-pages 经营指标码 → 业务指标名（展示层翻译，接口仍用原码）。
 // 未知码原样返回，新增指标逐步补此表。
 const METRIC_LABELS: Record<string, string> = {
@@ -31,7 +31,7 @@ const METRIC_LABELS: Record<string, string> = {
   "occupancy.leased_area": "已租面积",
   "occupancy.rentable_area": "可租面积",
   "occupancy.total_area": "铺位总面积",
-  "occupancy.signed_pending_area": "已签待入驻面积",
+  "occupancy.signed_pending_area": "已签待交面积",
   "occupancy.vacant_area": "空置面积",
   // HP-P01：occupancy.parking_rate 是车位出租率（月租与员工车位占用计入），车位使用率是停车场另列的指标。
   "occupancy.parking_rate": "车位出租率",

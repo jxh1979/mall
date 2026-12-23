@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.api.ApiException;
 import java.util.Collection;
@@ -896,7 +896,60 @@ public final class MetricRegistry {
                         new MetricColumn("projectId", "项目"),
                         new MetricColumn("id", "补录编号")),
                 null));
+        // 第十八批 EO 段 584-R1（BSM:1840「总控上每一张汇总卡片都能点开看明细」；BSM:1830）：停车五项，取数见 ParkingMetricDetails；两个占比以小数给出。
+        register(registry, parking(DashboardAggregationJob.PARKING_UTILIZATION_RATE, "车位使用率", TYPE_RATIO, "%",
+                "比率口径=分子/分母。分子=所选日期内停车系统每次回传的在场车辆数合计；分母=同几次回传的车位总数合计。", parkingReportColumns(), parkingReportColumns()));
+        register(registry, parking(DashboardAggregationJob.PARKING_DAILY_TURNOVER, "车位日周转次数", TYPE_RATIO, "次",
+                "比率口径=分子/分母，只算结束日期那一天。分子=当天入场车次；分母=各综合体截至当天最近一次回传的车位总数合计（当天没有任何停车数据的综合体不算在内）。",
+                parkingSessionColumns(), List.of(
+                        new MetricColumn("projectName", "综合体"),
+                        new MetricColumn("reportedAt", "最近一次回传时间"),
+                        new MetricColumn("totalSpaces", "车位总数"))));
+        register(registry, parking(DashboardAggregationJob.PARKING_REVENUE, "停车收入", TYPE_ADDITIVE, "分",
+                "临停停车费实收（平台收的和停车系统自收的，平台已收的不重复计；员工车辆的折扣缴费不计）＋账期首日落在所选日期内的车位月租金额。"
+                        + "可加口径=区间求和，只统计到最新营业日。",
+                List.of(
+                        new MetricColumn("source", "来源"),
+                        new MetricColumn("projectName", "综合体"),
+                        new MetricColumn("subject", "车牌或合同商户"),
+                        new MetricColumn("amountCent", "金额（分）"),
+                        new MetricColumn("paidAt", "收款时间"),
+                        new MetricColumn("period", "月租账期")), null));
+        register(registry, parking(DashboardAggregationJob.PARKING_CREDIT_SHARE, "停车抵免占比", TYPE_RATIO, "%",
+                "比率口径=分子/分母。分子=所选日期内离场、该次停车用掉了消费抵免的临停车次；分母=所选日期内离场的临停车次。",
+                parkingSessionColumns(), parkingSessionColumns()));
+        register(registry, parking(DashboardAggregationJob.PARKING_AVG_STAY_MINUTES, "平均停留时长", TYPE_RATIO, "分钟",
+                "比率口径=分子/分母。分子=所选日期内离场车辆的停留分钟合计（逐辆四舍五入到分钟）；分母=所选日期内离场车次。",
+                parkingSessionColumns(), parkingSessionColumns()));
         return registry;
+    }
+
+    private static List<MetricColumn> parkingReportColumns() {
+        return List.of(
+                new MetricColumn("projectName", "综合体"),
+                new MetricColumn("reportedAt", "回传时间"),
+                new MetricColumn("occupiedTotal", "在场车辆"),
+                new MetricColumn("totalSpaces", "车位总数"));
+    }
+
+    private static List<MetricColumn> parkingSessionColumns() {
+        return List.of(
+                new MetricColumn("projectName", "综合体"),
+                new MetricColumn("vehicle", "车牌"),
+                new MetricColumn("vehicleKind", "车辆类型"),
+                new MetricColumn("enteredAt", "入场时间"),
+                new MetricColumn("exitedAt", "离场时间"),
+                new MetricColumn("stayMinutes", "停留（分钟）"));
+    }
+
+    /** 停车五项共用的登记部分；只有停车收入的车位月租行能点到合同。 */
+    private static MetricDefinition parking(String key, String name, String type, String unit, String caliber, List<MetricColumn> columns,
+            List<MetricColumn> denominatorColumns) {
+        boolean revenue = TYPE_ADDITIVE.equals(type);
+        return new MetricDefinition(key, name, type, unit, caliber, (revenue ? "停车收款台账、停车系统自收回传、合同的车位月租计划"
+                : "停车系统回传的车位与进出场记录、消费抵免记录") + "（实时查询，数据截至=查询时刻）。",
+                "analytics.dashboard.view", "parking", false, false, "ADM-ANA-005", revenue ? "ADM-CONT-001" : null,
+                revenue ? "contractId" : null, columns, denominatorColumns);
     }
 
     private static List<MetricColumn> ticketVerificationColumns() {
@@ -1129,6 +1182,7 @@ public final class MetricRegistry {
      *   均需各自真实归属接线；游乐通过已锁定 complex_id 或项目空间/唯一商户经营项目解析综合体，
      *   不把 amusement_*.project_id（游乐项目实体 FK）直接当综合体。
      * fail-closed 安全默认：新增指标若漏登记 → 视为 platform_only → 项目级 403（功能收紧而非越权泄露，安全方向）。
+     * 看板卡片背后能按综合体切开的另见 {@link #isProjectSplit}。
      */
     private static final Map<String, String> PROJECT_SCOPE_COLUMNS = Map.ofEntries(
             Map.entry("amusement.session_count", "complex_id"),
@@ -1183,6 +1237,17 @@ public final class MetricRegistry {
     /** 该指标是否支持按综合体（项目）作用域过滤；false=平台口径（仅平台管理者可见平台聚合，项目级 403）。 */
     public static boolean isProjectScoped(MetricDefinition definition) {
         return definition != null && PROJECT_SCOPE_COLUMNS.containsKey(definition.metricKey());
+    }
+
+    private static final java.util.Set<String> PROJECT_SPLIT_KEYS = java.util.Set.of(
+            "revenue.ticket", "verify.done", "revenue.bar", "energy.total_electricity", "energy.electricity_per_sqm");
+
+    /**
+     * 第十八批 EO 段 486-R4、584-R1（BSM:1840、BSM:1852）：看板一次看一个综合体，这几张卡点开的明细也按同一个综合体取；能看全平台的人不指定时
+     * 仍是平台全量（含没有综合体归属的行），所以不并进 PROJECT_SCOPE_COLUMNS。
+     */
+    static boolean isProjectSplit(MetricDefinition definition) {
+        return PROJECT_SPLIT_KEYS.contains(definition.metricKey()) || "parking".equals(definition.windowDomain());
     }
 
     private MetricRegistry() {
