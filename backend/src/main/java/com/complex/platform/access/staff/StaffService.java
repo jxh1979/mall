@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.40
+// 文件版本：V0.41
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AccessRepository;
@@ -2115,7 +2115,8 @@ public class StaffService {
             throw ApiException.badRequest("VALIDATION_FAILED", "只有已批准的请假才能申请销假");
         }
         StaffLeaveRequestRecord saved = repository.markLeaveRevokeRequested(current.id(), actor.id(),
-                request.reason().trim(), Instant.now());
+                request.reason().trim(), Instant.now())
+                .orElseThrow(() -> ApiException.conflict("LEAVE_REVOKE_ALREADY_HANDLED", "这张销假单已由他人处理，请刷新"));
         auditEventService.recordSuccess("staff.leave.revoke_requested", "staff.leave.submit",
                 "staff_leave_request", saved.id(), null, request.idempotencyKey(),
                 java.util.Map.of("user_id", saved.userId(), "leave_type", saved.leaveType()));
@@ -2159,12 +2160,14 @@ public class StaffService {
             }
             var actor = authorizationService.currentActor();
             StaffLeaveRequestRecord saved;
+            // 第十八批 ER 段第 790 条：上面读单没加锁，两位主管同时办时以先提交的为准
+            java.util.function.Supplier<ApiException> handled = () -> ApiException.conflict("LEAVE_REVOKE_ALREADY_HANDLED", "这张销假单已由他人处理，请刷新");
             if ("approve".equals(request.decision())) {
                 // 与工资定格/补差同一把员工锁（staff-payroll:<user>）：先取锁再改单、再查已定格月份，
                 // 并发定格不会漏看销假、销假也不会漏看定格（否则事假已销而工资照扣且永不补差）。
                 repository.lockPayrollEmployee(current.userId());
                 saved = repository.markLeaveRevoked(current.id(),
-                        actor == null ? null : actor.id(), request.reviewNote(), Instant.now());
+                        actor == null ? null : actor.id(), request.reviewNote(), Instant.now()).orElseThrow(handled);
                 // 事假已计入定格工资的月份：发补差事件，按锁定快照在当期薪资单冲正并注明来源，不回改原单。
                 if ("personal".equals(saved.leaveType())) {
                     for (String month : repository.lockedPayrollMonthsUsingLeave(saved.userId(), saved.id())) {
@@ -2173,7 +2176,7 @@ public class StaffService {
                     }
                 }
             } else {
-                saved = repository.markLeaveRevokeRejected(current.id(), Instant.now());
+                saved = repository.markLeaveRevokeRejected(current.id(), Instant.now()).orElseThrow(handled);
             }
             auditEventService.recordSuccess("staff.leave.revoke_reviewed", "staff.shift.manage",
                     "staff_leave_request", saved.id(), null, request.idempotencyKey(),

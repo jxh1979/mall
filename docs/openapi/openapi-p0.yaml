@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.81
+  version: V1.82
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -41783,7 +41783,7 @@ paths:
         - staff
       operationId: listStaffShiftStaffOptions
       summary: 排班可选员工
-      description: "第十八批 CJ 段第 416 条 416-R1（BSM:1474「主管排班……主管在手机上也能排。」「由领班直接安排其他工作人员顶班并在系统中记录顶班人员」；BSM:1143「其他公司的人员派驻到某家酒吧工作期间，由该酒吧负责排班、现场考勤和履约调度。」）：排班、按周批量排班与安排顶班选员工用的可排员工清单，每项含 user_id（员工账号编号）、name（档案姓名，为空时为编号），按姓名、再按编号排序。范围与提交排班（upsertStaffShift）、按周批量排班（batchUpsertStaffShifts）、安排顶班（coverStaffShift）同一判定；商户账号另含派驻到本商户、结束日为空或不早于本店今日营业日的员工（第十八批裁决 46；未开始的派驻也列）。不列停岗（suspended）、离职（departed）、已存档的，也不列未通过登记、没有账号的档案。持授权 U 盘密钥的最高权限与平台管理员看全部（第十八批裁决 71）。缺 staff.shift.manage 403 PERMISSION_DENIED。每项另含 employment_status（员工状态码，ENUM:240）。传 include_inactive=true 时另含同一范围内的停岗、离职、已存档员工，商户账号另含派驻已结束的员工（这类只供取名，employment_status 为空），供排班与考勤页取名，也让核时查询选得到停岗、离职员工（第十八批 CW 段第 445 条；PGM:581）；不传或为 false 时照旧只列可排员工。"
+      description: "第十八批 CJ 段第 416 条 416-R1（BSM:1474「主管排班……主管在手机上也能排。」「由领班直接安排其他工作人员顶班并在系统中记录顶班人员」；BSM:1143「其他公司的人员派驻到某家酒吧工作期间，由该酒吧负责排班、现场考勤和履约调度。」）：排班、按周批量排班与安排顶班选员工用的可排员工清单，每项含 user_id（员工账号编号）、name（档案姓名，为空时为编号），按姓名、再按编号排序。范围与提交排班（upsertStaffShift）、按周批量排班（batchUpsertStaffShifts）、安排顶班（coverStaffShift）同一判定；商户账号另含派驻到本商户、结束日为空或不早于本店今日营业日的员工（第十八批裁决 46；未开始的派驻也列）。不列停岗（suspended）、离职（departed）、已存档的，也不列未通过登记、没有账号的档案。持授权 U 盘密钥的最高权限与平台管理员看全部（第十八批裁决 71）。缺 staff.shift.manage 403 PERMISSION_DENIED。每项另含 employment_status（员工状态码，ENUM:240）与 dispatch_ended（布尔，派驻是否已结束，只有带 include_inactive=true 列出的派驻已结束员工为 true）。传 include_inactive=true 时另含同一范围内的停岗、离职、已存档员工，商户账号另含派驻已结束的员工（这类 employment_status 为空、dispatch_ended 为 true，只供取名与核时查询，不能排班），供排班与考勤页取名，也让核时查询选得到停岗、离职与派驻已结束的员工（第十八批 CW 段第 445 条、ER 段第 561 条；PGM:581）；不传或为 false 时照旧只列可排员工。"
       x-permission: staff.shift.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -43111,7 +43111,9 @@ paths:
         - staff
       operationId: requestStaffLeaveRevoke
       summary: 申请销假(员工本人,手机端)
-      description: 2026-10-18 裁决：销假=本人申请＋主管批准。员工本人对自己已批准的请假发起销假申请，理由必填 → 状态转 revoke_requested（待销假审批）；主管批准前假仍有效（考勤仍记请假、事假仍参与扣薪）。只能对本人的假申请；重复提交按幂等键重放首次结果。
+      description: 2026-10-18 裁决：销假=本人申请＋主管批准。员工本人对自己已批准的请假发起销假申请，理由必填 → 状态转 revoke_requested（待销假审批）；主管批准前假仍有效（考勤仍记请假、事假仍参与扣薪）。只能对本人的假申请；重复提交按幂等键重放首次结果。第十八批 ER 段第 790 条：只改仍是已批准的请假单，提交时已被别人先改掉的 409 LEAVE_REVOKE_ALREADY_HANDLED（这张销假单已由他人处理，请刷新）。
+      x-failure-codes:
+        - LEAVE_REVOKE_ALREADY_HANDLED
       x-permission: staff.leave.submit
       x-data-scope: platform
       x-terminal-allowed:
@@ -43156,6 +43158,8 @@ paths:
           $ref: "#/components/responses/Error"
         "404":
           $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
       x-auth-context: staff-token
@@ -43167,7 +43171,9 @@ paths:
       summary: 销假审批(排班主管):批准或驳回员工本人的销假申请
       description: 2026-10-18 裁决：销假=本人申请＋主管批准。只有员工本人已申请销假（revoke_requested）的请假才能办理，未经本人申请的假不得直接销。批准 → 原请假单转「已销假」，审批人与审批意见不变，另记批准人、批准时间与批准说明；事假已计入已定格月份工资的，不回改原单，由工资补差在下一次薪资单冲正并注明来源 leave_revoked（BSM L1481）。驳回 → 回到「已批准」，假仍有效。
         18E：持可跨项目角色的，凭该角色的部分按员工档案登记项目是否在 staff.shift.manage 可触及的项目内判；该权限另有非可跨项目角色来源时本公司员工照旧可处理；范围外 403（CROSS_ORG_FORBIDDEN；目标没有员工档案的为 CROSS_PROJECT_FORBIDDEN）。
-        第十八批 BG 段第 261 条 261-B21-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」），不重复改单、不重复发工资补差。
+        第十八批 BG 段第 261 条 261-B21-R1：同一请求编号重复提交返回第一次的结果并提示已完成、不重复留痕（PGM「同一次操作重复提交时，返回第一次的结果并提示已完成」），不重复改单、不重复发工资补差。第十八批 ER 段第 790 条（BSM:1480「同一次销假不重复返还」）：批准与驳回只改仍是待销假审批的单子，两位主管同时办时以先提交的为准，后到的 409 LEAVE_REVOKE_ALREADY_HANDLED（这张销假单已由他人处理，请刷新），不改单、不发工资补差。
+      x-failure-codes:
+        - LEAVE_REVOKE_ALREADY_HANDLED
       x-permission: staff.shift.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -57879,7 +57885,7 @@ paths:
         - staff
       operationId: requestStaffPenaltyCap
       summary: 申请调整普通扣除上限
-      description: 人事、财务、法务三条线均批准后，由最高权限最终批准；批准前原参数不变，已月结月份保留上限快照。
+      description: 人事、财务、法务三条线均批准后，由最高权限最终批准；批准前原参数不变，已月结月份保留上限快照。审批原件写扣除上限与允许上下限改前改后的百分比和事由（第十八批 ER 段第 564 条）。
       x-permission: staff.payroll.manage
       x-data-scope: project
       x-auth-context: staff-token
@@ -59772,7 +59778,7 @@ paths:
         - staff
       operationId: listStaffPhoneReceipts
       summary: 查询工作手机领取事件和待核事实
-      description: 查本人须staff.shift.view；查询他人另须staff.attendance.view和员工真实范围。待核事实不视为已确认考勤。第十八批 DK 段第 612 条 612-R5（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看他人的回执只列收到时刻 received_at 在时段内的；看本人的照常。
+      description: 查本人须staff.shift.view；查询他人另须staff.attendance.view和员工真实范围。待核事实不视为已确认考勤。第十八批 DK 段第 612 条 612-R5（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看他人的回执只列收到时刻 received_at 在时段内的；看本人的照常。第十八批 ER 段第 561 条（BSM:1144；第十八批裁决 46）：员工不在管理范围内（商户账号只管档案挂在本商户的员工，同公司别家店的不算）、靠派驻到本商户放行的，按事情发生的时刻是否在派驻期内判，派驻起止按该酒吧营业日换算；发生时刻有核实时间的用核实时间，否则用该次领用手机的时刻，都没有才用收到时刻。派驻结束后仍列派驻期内、本商户设备上的事件，其余不列；从未派驻到本商户的 403 STAFF_SCOPE_MISMATCH。第 560 条：每条事件带所关联班次的起止时间 shift_start_at、shift_end_at。
       x-permission: staff.shift.view
       x-data-scope: self-project
       x-auth-context: staff-token
@@ -62227,7 +62233,7 @@ paths:
         - staff
       operationId: submitStaffAttendanceReceiptReview
       summary: 提交工作手机领取时间核实
-      description: 经办主管补充实际时刻、班次及交接事实，由其真实上一级审批，不能自行指定审批人或自审；原领取事件保持。查询本人须staff.shift.view，查他人须staff.attendance.view且在真实管理范围。批准后才投影考勤，驳回保留待核事实。
+      description: 经办主管补充实际时刻、班次及交接事实，由其真实上一级审批，不能自行指定审批人或自审；原领取事件保持。查询本人须staff.shift.view，查他人须staff.attendance.view且在真实管理范围。批准后才投影考勤，驳回保留待核事实。第十八批 ER 段第 561 条（BSM:1144；第十八批裁决 46）：员工不在管理范围内（商户账号只管档案挂在本商户的员工，同公司别家店的不算）、靠派驻到本商户放行的，按事情发生的时刻是否在派驻期内判，派驻起止按该酒吧营业日换算；发生时刻有核实时间的用核实时间，否则用该次领用手机的时刻，都没有才用收到时刻。派驻结束后仍可核派驻期内、本商户设备上的事件，其余 403 STAFF_SCOPE_MISMATCH。
       x-permission: staff.shift.manage
       x-data-scope: self-project
       x-auth-context: staff-token
@@ -62309,7 +62315,7 @@ paths:
         - staff
       operationId: listStaffAttendanceReceiptReviews
       summary: 查看领取时间核实记录
-      description: 经办主管补充实际时刻、班次及交接事实，由其真实上一级审批，不能自行指定审批人或自审；原领取事件保持。查询本人须staff.shift.view，查他人须staff.attendance.view且在真实管理范围。批准后才投影考勤，驳回保留待核事实。第十八批 DK 段第 612 条 612-R5（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看他人回执的复核记录时，回执收到时刻 received_at 不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在员工范围判定之后判；看本人的照常。
+      description: 经办主管补充实际时刻、班次及交接事实，由其真实上一级审批，不能自行指定审批人或自审；原领取事件保持。查询本人须staff.shift.view，查他人须staff.attendance.view且在真实管理范围。批准后才投影考勤，驳回保留待核事实。第十八批 DK 段第 612 条 612-R5（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）看他人回执的复核记录时，回执收到时刻 received_at 不在时段内 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内），在员工范围判定之后判；看本人的照常。第十八批 ER 段第 561 条（BSM:1144；第十八批裁决 46）：员工不在管理范围内（商户账号只管档案挂在本商户的员工，同公司别家店的不算）、靠派驻到本商户放行的，按事情发生的时刻是否在派驻期内判，派驻起止按该酒吧营业日换算；发生时刻有核实时间的用核实时间，否则用该次领用手机的时刻，都没有才用收到时刻。派驻结束后仍可看派驻期内、本商户设备上的事件，其余 403 STAFF_SCOPE_MISMATCH。第 560 条：每条记录带所填班次的起止时间 shift_start_at、shift_end_at。
       x-failure-codes:
         - OUT_OF_AUDIT_DATA_WINDOW
       x-permission: staff.shift.view
@@ -62555,7 +62561,7 @@ paths:
         - staff
       operationId: recoverStaffWorkPhoneReceipt
       summary: 主管代补报原工作手机未传领取事件
-      description: 仅已验证的原工作手机上、具staff.shift.manage且在原员工真实范围的主管可代补报。原context_id存在时禁止另传proposed_context_id；原context_id为空时必须据该设备真实历史领用另传proposed_context_id，所选记录仍须校验设备和员工范围。原event_id及原载荷（含原空context_id）完整保留，不能改写。代补报只形成pending_review，actual_at为空，不确认出勤。实际提交主管、缺原关联及交接依据留审计，上一级人工核时摘要明确缺原关联；经办主管真实上一级批准前不把补证当成可信身份或时间。
+      description: 仅已验证的原工作手机上、具staff.shift.manage且在原员工真实范围的主管可代补报。原context_id存在时禁止另传proposed_context_id；原context_id为空时必须据该设备真实历史领用另传proposed_context_id，所选记录仍须校验设备和员工范围。原event_id及原载荷（含原空context_id）完整保留，不能改写。代补报只形成pending_review，actual_at为空，不确认出勤。实际提交主管、缺原关联及交接依据留审计，上一级人工核时摘要明确缺原关联；经办主管真实上一级批准前不把补证当成可信身份或时间。第十八批 ER 段第 561 条（BSM:1144；第十八批裁决 46）：员工不在管理范围内（商户账号只管档案挂在本商户的员工，同公司别家店的不算）、靠派驻到本商户放行的，按事情发生的时刻是否在派驻期内判，派驻起止按该酒吧营业日换算；这里按所用领用记录的领用时刻判，派驻结束后仍可代补报派驻期内领用留下的事件，其余 403 STAFF_SCOPE_MISMATCH。
       x-permission: staff.shift.manage
       x-data-scope: project-merchant
       x-auth-context: staff-token
@@ -62709,7 +62715,7 @@ paths:
         - staff
       operationId: listStaffWorkPhoneContextsForRecovery
       summary: 主管查询本工作手机指定员工的历史领用记录
-      description: 仅已验签的staff_work_phone上、具有staff.shift.manage且在指定员工真实范围的主管可查询。只返回此手机与指定员工的真实历史领用，不信任客户端自报的人员、身份或时间。此查询不直接计考勤。
+      description: 仅已验签的staff_work_phone上、具有staff.shift.manage且在指定员工真实范围的主管可查询。只返回此手机与指定员工的真实历史领用，不信任客户端自报的人员、身份或时间。此查询不直接计考勤。第十八批 ER 段第 561 条（BSM:1144；第十八批裁决 46）：员工不在管理范围内（商户账号只管档案挂在本商户的员工，同公司别家店的不算）、靠派驻到本商户放行的，按事情发生的时刻是否在派驻期内判，派驻起止按该酒吧营业日换算；这里按每次领用手机的时刻判，派驻结束后仍列派驻期内的领用记录，其余不列；从未派驻到本商户的 403 STAFF_SCOPE_MISMATCH。
       x-permission: staff.shift.manage
       x-data-scope: project-merchant
       x-auth-context: staff-token
@@ -67307,7 +67313,7 @@ paths:
         - staff
       operationId: staffPayrollScoreDeduct
       summary: 按批准分值表发起绩效扣分
-      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。第十八批 FG 段第 830 条：往上不足三级或由商户老板本人发起的，主线取法同 setStaffEmploymentStatus；持授权 U 盘密钥的最高权限本人发起的不经审批直接生效，返回 status=approved。
+      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。按授权项目与商户范围校验；没有挂商户的员工（公司自有员工）另核原件锁定的发薪主体，挂商户的不核（第十八批 EV 段第 771 条 771-R1，PGM:659）。第十八批 FG 段第 830 条：往上不足三级或由商户老板本人发起的，主线取法同 setStaffEmploymentStatus；持授权 U 盘密钥的最高权限本人发起的不经审批直接生效，返回 status=approved。审批原件写员工姓名（账号）、月份、违规事项、分值与事由（第十八批 ER 段第 477 条）。
       x-permission: staff.payroll.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -67451,7 +67457,7 @@ paths:
         - staff
       operationId: staffPayrollScoreAppeal
       summary: 本人发起绩效扣分申诉
-      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。仅当前本人和本人原件，无可代传user_id。第十八批 FG 段第 830 条：往上不足三级的，主线取法同 setStaffEmploymentStatus。
+      description: 沿统一可信终端身份和终端总开关，后端未增加web-only白名单；写请求不能识别终端时拒绝。实际客户端为后台Web及员工Android本人入口。仅当前本人和本人原件，无可代传user_id。第十八批 FG 段第 830 条：往上不足三级的，主线取法同 setStaffEmploymentStatus。审批原件写申诉人姓名（账号）、原扣分单编号、月份、违规事项、分值、原事由与申诉理由（第十八批 ER 段第 477 条）。
       x-permission: staff.payroll.view_mine
       x-data-scope: self
       x-terminal-allowed:
@@ -90012,6 +90018,18 @@ components:
             - string
             - "null"
           description: shift_id
+        shift_start_at:
+          type:
+            - string
+            - "null"
+          description: 所关联班次的开始时间；没关联班次或查不到该班次时为空。
+          format: date-time
+        shift_end_at:
+          type:
+            - string
+            - "null"
+          description: 所关联班次的结束时间；没关联班次或查不到该班次时为空。
+          format: date-time
         method:
           type: string
           description: ""
@@ -90065,6 +90083,8 @@ components:
         - anchor_id
         - user_id
         - shift_id
+        - shift_start_at
+        - shift_end_at
         - method
         - status
         - reason
@@ -92348,6 +92368,18 @@ components:
           type: string
         shift_id:
           type: string
+        shift_start_at:
+          type:
+            - string
+            - "null"
+          description: 所填班次的开始时间；查不到该班次时为空。
+          format: date-time
+        shift_end_at:
+          type:
+            - string
+            - "null"
+          description: 所填班次的结束时间；查不到该班次时为空。
+          format: date-time
         reason:
           type: string
         handover_evidence:
@@ -92389,6 +92421,8 @@ components:
         - event_id
         - context_id
         - shift_id
+        - shift_start_at
+        - shift_end_at
         - reason
         - handover_evidence
         - original_event

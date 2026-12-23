@@ -2,7 +2,7 @@ package com.complex.platform.access.staff;
 
 import com.complex.platform.common.api.ApiException;
 
-// 文件版本：V0.33
+// 文件版本：V0.34
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -375,8 +375,8 @@ public class JdbcStaffRepository {
         return businessDays.merchantBusinessDate(null, merchantId, at);
     }
 
-    /** 第十八批裁决 46：该酒吧营业日 day 的起始时刻（考勤列表按打卡时点所属营业日判派驻）。 */
-    private Instant dispatchDayStart(String merchantId, java.time.LocalDate day) {
+    /** 第十八批裁决 46：该酒吧营业日 day 的起始时刻（考勤列表按打卡时点所属营业日判派驻；考勤核时把派驻起止换成时刻）。 */
+    Instant dispatchDayStart(String merchantId, java.time.LocalDate day) {
         return businessDays.start(businessDays.projectOfMerchant(merchantId), businessDays.barOfMerchant(merchantId), day);
     }
 
@@ -784,43 +784,43 @@ public class JdbcStaffRepository {
         return record;
     }
 
-    /** 2026-10-18 操作员裁决：员工本人申请销假——状态转「待销假审批」(revoke_requested)，另记申请人/申请时间/申请理由；原审批留痕不动。 */
-    public StaffLeaveRequestRecord markLeaveRevokeRequested(String id, String requestedBy, String reason, java.time.Instant at) {
+    /** 2026-10-18 操作员裁决：员工本人申请销假——状态转「待销假审批」(revoke_requested)，另记申请人/申请时间/申请理由；原审批留痕不动。单子已不是已批准的不改、返回空（下面两条同样只改待销假审批的）。 */
+    public Optional<StaffLeaveRequestRecord> markLeaveRevokeRequested(String id, String requestedBy, String reason, java.time.Instant at) {
         return jdbcTemplate.query("""
                 UPDATE staff_leave_requests
                    SET status = 'revoke_requested', revoke_requested_by = :by, revoke_requested_at = :at,
                        revoke_request_reason = :reason, updated_at = :at
-                 WHERE id = :id
+                 WHERE id = :id AND status = 'approved'
                 RETURNING id, user_id, leave_type, start_date, end_date, reason, status,
                           reviewed_by, review_note, created_at, updated_at, revoke_requested_by, revoke_requested_at, revoke_request_reason, revoked_by, revoked_at, revoke_reason
                 """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
                 .addValue("id", id).addValue("by", requestedBy).addValue("reason", reason)
-                .addValue("at", java.sql.Timestamp.from(at)), this::mapLeave).getFirst();
+                .addValue("at", java.sql.Timestamp.from(at)), this::mapLeave).stream().findFirst();
     }
 
     /** 主管驳回销假申请：回到「已批准」、假仍有效；申请三列保留为留痕。 */
-    public StaffLeaveRequestRecord markLeaveRevokeRejected(String id, java.time.Instant at) {
+    public Optional<StaffLeaveRequestRecord> markLeaveRevokeRejected(String id, java.time.Instant at) {
         return jdbcTemplate.query("""
                 UPDATE staff_leave_requests
                    SET status = 'approved', updated_at = :at
-                 WHERE id = :id
+                 WHERE id = :id AND status = 'revoke_requested'
                 RETURNING id, user_id, leave_type, start_date, end_date, reason, status,
                           reviewed_by, review_note, created_at, updated_at, revoke_requested_by, revoke_requested_at, revoke_request_reason, revoked_by, revoked_at, revoke_reason
                 """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
-                .addValue("id", id).addValue("at", java.sql.Timestamp.from(at)), this::mapLeave).getFirst();
+                .addValue("id", id).addValue("at", java.sql.Timestamp.from(at)), this::mapLeave).stream().findFirst();
     }
 
     /** BSM L1481：主管批准销假只改状态并另记批准人/时间/说明；原「主管批准」的 reviewed_by / review_note 与本人申请三列保留。返回更新后的请假单。 */
-    public StaffLeaveRequestRecord markLeaveRevoked(String id, String revokedBy, String reason, java.time.Instant at) {
+    public Optional<StaffLeaveRequestRecord> markLeaveRevoked(String id, String revokedBy, String reason, java.time.Instant at) {
         return jdbcTemplate.query("""
                 UPDATE staff_leave_requests
                    SET status = 'revoked', revoked_by = :by, revoked_at = :at, revoke_reason = :reason, updated_at = :at
-                 WHERE id = :id
+                 WHERE id = :id AND status = 'revoke_requested'
                 RETURNING id, user_id, leave_type, start_date, end_date, reason, status,
                           reviewed_by, review_note, created_at, updated_at, revoke_requested_by, revoke_requested_at, revoke_request_reason, revoked_by, revoked_at, revoke_reason
                 """, new org.springframework.jdbc.core.namedparam.MapSqlParameterSource()
                 .addValue("id", id).addValue("by", revokedBy).addValue("reason", reason)
-                .addValue("at", java.sql.Timestamp.from(at)), this::mapLeave).getFirst();
+                .addValue("at", java.sql.Timestamp.from(at)), this::mapLeave).stream().findFirst();
     }
 
     public java.util.Optional<StaffLeaveRequestRecord> findLeaveById(String id) {

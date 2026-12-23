@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.AccessRepository;
@@ -17,6 +17,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Predicate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -44,7 +45,7 @@ public class StaffWorkPhoneAttendanceService {
         }
     }
     public record Event(String id, String submittedBy, String deviceId, String contextId, String anchorId,
-            String userId, String shiftId, Instant observedAt, Instant actualAt, String method, String status,
+            String userId, String shiftId, Instant shiftStartAt, Instant shiftEndAt, Instant observedAt, Instant actualAt, String method, String status,
             String reason, String attendanceId, String reviewId, Instant receivedAt) {}
 
     private final JdbcStaffRepository staff;
@@ -193,9 +194,10 @@ public class StaffWorkPhoneAttendanceService {
             var device=TerminalIdentityHolder.current().filter(t->t.verified()&&"staff_work_phone".equals(t.terminalType()))
                     .orElseThrow(()->ApiException.forbidden("WORK_PHONE_REQUIRED","须在保留原事件的已验证工作手机查询"));
             String user=requireText(userId,"user_id");
-            requireScope(user,"staff.shift.manage");
+            var dispatched=dispatchPeriods(user,"staff.shift.manage");
             var result=jdbc.query("SELECT * FROM staff_work_phone_contexts WHERE device_id=:device AND user_id=:user ORDER BY binding_at DESC,id",
-                    Map.of("device",device.deviceId(),"user",user),this::mapContext);
+                    Map.of("device",device.deviceId(),"user",user),this::mapContext).stream()
+                    .filter(context->dispatched==null || dispatched.test(context.bindingAt())).toList();
             audit.recordSuccess("staff.attendance.contexts_viewed","staff.shift.manage","staff_work_phone_context",null,null,null,
                     Map.of("device_id",device.deviceId(),"user_id",user,"count",result.size()));
             return result;
@@ -229,7 +231,7 @@ public class StaffWorkPhoneAttendanceService {
             if(!Set.of("nfc","qr","charging_disconnect").contains(String.valueOf(original.method())))
                 throw ApiException.badRequest("VALIDATION_FAILED","领取来源无效");
             if(!"charging_disconnect".equals(original.method())) requireText(original.tagRef(),"tag_ref");
-            requireScope(context.userId(),"staff.shift.manage");
+            if(dispatchMerchant(context.userId(),context.bindingAt())==null) requireReach(context.userId(),"staff.shift.manage");
             staff.lockAttendanceUser(context.userId());
             String payload=encode(original);
             var previous=findEvent(eventId);
@@ -279,14 +281,15 @@ public class StaffWorkPhoneAttendanceService {
     public List<Event> events(String userId) {
         try {
             String target = userId == null || userId.isBlank() ? auth.currentActor().id() : userId;
-            String dispatchMerchant=null;
-            if (target.equals(auth.currentActor().id())) auth.requirePermission("staff.shift.view");
-            else { auth.requirePermission("staff.attendance.view"); dispatchMerchant=requireScope(target,"staff.attendance.view"); }
+            boolean own=target.equals(auth.currentActor().id());
+            auth.requirePermission(own?"staff.shift.view":"staff.attendance.view");
+            var dispatched=own?null:dispatchPeriods(target,"staff.attendance.view");
             // 第十八批 AB 段复核意见（第 191 条）：经派驻放行只列事件所在设备属于本商户的
-            var result=jdbc.query("SELECT * FROM staff_work_phone_events WHERE user_id=:user"
-                    +" AND (CAST(:merchant AS VARCHAR) IS NULL OR device_id IN (SELECT device_id FROM terminal_devices WHERE merchant_id=:merchant))"
-                    +(target.equals(auth.currentActor().id())?"":com.complex.platform.access.AuditDataWindow.andInstant("received_at")) // 612-R5：看别人的回执按收到时刻截，本人照常
-                    +" ORDER BY received_at DESC,id",new MapSqlParameterSource("user",target).addValue("merchant",dispatchMerchant),this::mapEvent);
+            var result=jdbc.query(EVENT_SELECT+" WHERE e.user_id=:user"
+                    +" AND (CAST(:merchant AS VARCHAR) IS NULL OR e.device_id IN (SELECT device_id FROM terminal_devices WHERE merchant_id=:merchant))"
+                    +(own?"":com.complex.platform.access.AuditDataWindow.andInstant("e.received_at")) // 612-R5：看别人的回执按收到时刻截，本人照常
+                    +" ORDER BY e.received_at DESC,e.id",new MapSqlParameterSource("user",target).addValue("merchant",dispatched==null?null:auth.currentActor().merchantId()),
+                    (rs,n)->dispatched==null || dispatched.test(instant(rs,"occurred_at"))?mapEvent(rs,n):null).stream().filter(Objects::nonNull).toList();
             audit.recordSuccess("staff.attendance.receipts_viewed","staff.attendance.view","staff",target,null,null,Map.of("count",result.size()));
             return result;
         } catch (RuntimeException error) { failure("receipts_view_failed",error); throw error; }
@@ -468,26 +471,41 @@ public class StaffWorkPhoneAttendanceService {
                 .orElseThrow(()->ApiException.forbidden("ATTENDANCE_SHIFT_OWNER","须选择该员工已生效的班次"));
     }
 
-    /** 经派驻放行时返回调用方商户（调用方据此只给看、只给办该商户设备上的领取事件）；其余照旧核范围、返回 null。 */
-    String requireScope(String userId,String permission) {
-        String merchant=dispatchMerchant(userId);
-        if (merchant==null) requireReach(userId,permission);
-        return merchant;
+    /**
+     * 第十八批 ER 段第 561 条（BSM:1144；第十八批裁决 46）：员工在管理范围内的返回 null，不按派驻截；否则返回该员工派驻到调用方商户的各段时间
+     * （含已结束的，按该酒吧营业日换算起止时刻），一段都没有的照旧拒绝。
+     */
+    private Predicate<Instant> dispatchPeriods(String userId,String permission) {
+        try { requireReach(userId,permission); return null; }
+        catch(ApiException outOfReach) {
+            String merchant=auth.currentActor().merchantId();
+            var dispatches=merchant==null || merchant.isBlank()?List.<StaffDispatchRecord>of():staff.listDispatches(userId,merchant,null);
+            if(dispatches.isEmpty()) throw outOfReach;
+            Predicate<Instant> periods=at->false;
+            for(var dispatch:dispatches) {
+                Instant from=staff.dispatchDayStart(merchant,dispatch.startDate());
+                Instant to=dispatch.endDate()==null?Instant.MAX:staff.dispatchDayStart(merchant,dispatch.endDate().plusDays(1));
+                periods=periods.or(at->!at.isBefore(from) && at.isBefore(to));
+            }
+            return periods;
+        }
     }
 
     /** 第十八批 AB 段复核意见（第 191 条；BSM:1143「其他公司的人员派驻到某家酒吧工作期间，由该酒吧负责排班、现场考勤和履约调度。」；PGM:659）：
      *  单个领取事件——经派驻放行的只认事件所在设备属于本商户（terminal_devices.merchant_id）的，别家设备上的按非派驻路径判（照旧 403）。 */
     void requireEventScope(Event event,String permission) {
-        String merchant=dispatchMerchant(event.userId());
+        // 与 EVENT_SELECT 的 occurred_at 同口径：有核实时间用核实时间，否则用该次领用手机的时刻，都没有才用收到时刻
+        Instant at=event.actualAt()!=null?event.actualAt():Optional.ofNullable(event.contextId()).flatMap(this::findContext).map(Context::bindingAt).orElse(event.receivedAt());
+        String merchant=dispatchMerchant(event.userId(),at);
         if (merchant==null || !devices.findByDeviceId(event.deviceId()).map(d->merchant.equals(d.merchantId())).orElse(false))
             requireReach(event.userId(),permission);
     }
 
-    // 第十八批 AB 段第 191 条 191-R2（BSM:1143「由该酒吧负责排班、现场考勤和履约调度」）：商户账号核此刻派驻到本商户的员工（只看起止日期；
-    // 第十八批裁决 46 按该酒吧营业日判）
-    private String dispatchMerchant(String userId) {
+    // 第十八批 AB 段第 191 条 191-R2（BSM:1143「由该酒吧负责排班、现场考勤和履约调度」）：商户账号核 at 时刻派驻到本商户的员工（只看起止日期；
+    // 第十八批裁决 46 按该酒吧营业日判；第 561 条：按事情发生的时刻判，派驻结束后照样能核）
+    private String dispatchMerchant(String userId,Instant at) {
         String merchant=auth.currentActor().merchantId();
-        return merchant!=null && !merchant.isBlank() && staff.dispatchAt(userId,merchant,Instant.now()).isPresent() ? merchant : null;
+        return merchant!=null && !merchant.isBlank() && staff.dispatchAt(userId,merchant,at).isPresent() ? merchant : null;
     }
 
     private void requireReach(String userId,String permission) {
@@ -502,16 +520,21 @@ public class StaffWorkPhoneAttendanceService {
         if (employee.projectId()!=null && reach.projects().contains(employee.projectId())) return;
         if (owner!=null && owner.companyId()!=null && !Objects.equals(owner.companyId(),employee.companyId()))
             throw ApiException.forbidden("STAFF_COMPANY_SCOPE_MISMATCH","员工不在本公司范围");
+        // PGM:659 商户隔离（与 StaffService.requireUserInScope 同口径）：商户账号只认档案挂本商户的员工，同公司别家店的只能凭派驻
+        if (!reach.platformAdmin() && actor.merchantId()!=null && !actor.merchantId().isBlank() && !actor.merchantId().equals(employee.merchantId()))
+            throw ApiException.forbidden("STAFF_SCOPE_MISMATCH","员工不在管理范围");
     }
 
     private Optional<Context> findContext(String id) { return jdbc.query("SELECT * FROM staff_work_phone_contexts WHERE id=:id",Map.of("id",id),this::mapContext).stream().findFirst(); }
-    Optional<Event> findEvent(String id) { return jdbc.query("SELECT * FROM staff_work_phone_events WHERE id=:id",Map.of("id",id),this::mapEvent).stream().findFirst(); }
+    private static final String EVENT_SELECT="SELECT e.*,s.start_at AS shift_start_at,s.end_at AS shift_end_at,COALESCE(e.actual_at,c.binding_at,e.received_at) AS occurred_at"
+            +" FROM staff_work_phone_events e LEFT JOIN staff_shift_schedules s ON s.id=e.shift_id LEFT JOIN staff_work_phone_contexts c ON c.id=e.context_id";
+    Optional<Event> findEvent(String id) { return jdbc.query(EVENT_SELECT+" WHERE e.id=:id",Map.of("id",id),this::mapEvent).stream().findFirst(); }
     private Optional<Anchor> findAnchor(String id) { return jdbc.query("SELECT * FROM staff_attendance_time_anchors WHERE id=:id",Map.of("id",id),
             (rs,n)->new Anchor(rs.getString("id"),rs.getString("context_id"),rs.getString("boot_id"),rs.getLong("elapsed_millis"),instant(rs,"server_at"))).stream().findFirst(); }
     private Context mapContext(ResultSet rs,int n)throws SQLException { return new Context(rs.getString("id"),rs.getString("device_id"),instant(rs,"binding_at"),rs.getString("staff_profile_id"),
             rs.getString("user_id"),rs.getString("shift_id"),rs.getString("previous_context_id"),instant(rs,"closed_at"),rs.getString("close_reason"),instant(rs,"created_at")); }
     private Event mapEvent(ResultSet rs,int n)throws SQLException { return new Event(rs.getString("id"),rs.getString("submitted_by"),rs.getString("device_id"),rs.getString("context_id"),rs.getString("anchor_id"),
-            rs.getString("user_id"),rs.getString("shift_id"),instant(rs,"observed_at"),instant(rs,"actual_at"),rs.getString("method"),rs.getString("status"),rs.getString("reason"),
+            rs.getString("user_id"),rs.getString("shift_id"),instant(rs,"shift_start_at"),instant(rs,"shift_end_at"),instant(rs,"observed_at"),instant(rs,"actual_at"),rs.getString("method"),rs.getString("status"),rs.getString("reason"),
             rs.getString("attendance_id"),rs.getString("review_id"),instant(rs,"received_at")); }
     private static Instant instant(ResultSet rs,String name)throws SQLException { var value=rs.getTimestamp(name);return value==null?null:value.toInstant(); }
     private static Timestamp ts(Instant value) { return value==null?null:Timestamp.from(value); }

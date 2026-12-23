@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -169,18 +169,21 @@ class DispatchedStaffShiftJdbcIntegrationTests {
         denied(mockMvc.perform(get("/api/v1/staff/attendance/receipt-events").param("user_id", idle).with(manager)), "STAFF_SCOPE_MISMATCH");
     }
 
-    /** 第十八批裁决 46「结束日当天的夜班过零点后、到营业日结束前仍算派驻期内」：结束日＝此刻所属营业日（北京日历日已是次日），酒吧商户账号照常看派驻员工的领取事件；结束日早于此刻所属营业日的 403。 */
+    /** 第十八批裁决 46「结束日当天的夜班过零点后、到营业日结束前仍算派驻期内」：结束日＝此刻所属营业日（北京日历日已是次日），酒吧商户账号照常看派驻员工此刻的领取事件；结束日早于此刻所属营业日的，此刻的事件不列（第 561 条：派驻期内的照样看得到）。 */
     @Test
     void endDateNightAfterMidnightStillViewsReceipts() throws Exception {
         crossMidnight();
         String dispatchId = dispatch(today);
         endDispatch(dispatchId, today);
+        String tonight = receiptEvent(merchant);
 
         // 修复前红：按北京日历日判，403 STAFF_SCOPE_MISMATCH
-        mockMvc.perform(get("/api/v1/staff/attendance/receipt-events").param("user_id", employee).with(manager)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/staff/attendance/receipt-events").param("user_id", employee).with(manager)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].id").value(tonight));
 
         jdbc.update("UPDATE staff_dispatch_records SET start_date=?, end_date=? WHERE id=?", today.minusDays(1), today.minusDays(1), dispatchId);
-        denied(mockMvc.perform(get("/api/v1/staff/attendance/receipt-events").param("user_id", employee).with(manager)), "STAFF_SCOPE_MISMATCH");
+        mockMvc.perform(get("/api/v1/staff/attendance/receipt-events").param("user_id", employee).with(manager)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isEmpty());
     }
 
     /** 同裁决（ENUM:187 考勤日期按营业日）：考勤列表按打卡时点所属营业日判派驻——结束日次日零点后（仍属结束日营业日）的打卡列入，次日营业日起点后的不列。 */

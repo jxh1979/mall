@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.access.staff.dto.StaffAdjustmentAppealRequest;
@@ -12,6 +12,7 @@ import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
 import com.complex.platform.governance.review.SupervisorReviewEvaluateRequest;
 import com.complex.platform.governance.review.SupervisorReviewService;
+import com.complex.platform.settlement.RetroText;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
@@ -164,7 +165,9 @@ public class StaffApprovalService {
         var before = repository.numericSetting("payroll_penalty_cap_bps", "global");
         var review = reviews.evaluate(new SupervisorReviewEvaluateRequest(request.idempotencyKey()+":review", request.reason(),
                 List.of(), "staff.payroll.penalty_cap.adjust", "staff_penalty_cap", "cap_"+UUID.randomUUID(),
-                0L, "普通扣除上限由 " + before.value() + " 调整为 " + value.value() + "（万分比）：" + request.reason(),
+                0L, "普通扣除上限 " + RetroText.bps(before.value()) + " → " + RetroText.bps(value.value())
+                        + "；允许下限 " + RetroText.bps(before.minValue()) + " → " + RetroText.bps(value.minValue())
+                        + "；允许上限 " + RetroText.bps(before.maxValue()) + " → " + RetroText.bps(value.maxValue()) + "；事由 " + request.reason(),
                 null, request.parallelLines()));
         repository.savePenaltyCapRevision(review.reviewId(), before, value, authorization.currentActor().id());
         return review;

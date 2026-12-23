@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { PermissionButton } from "../security/Can";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -11,7 +11,7 @@ type Rule = { id: string; ruleKind: string; projectId: string; merchantId?: stri
 type Allocation = { id: string; userId: string; componentType: string; amountCent: number; payerCompanyId: string; sourceBillIds: string[]; ruleVersionId: string };
 type Run = { id?: string; month: string; collectedTipCent: number; collectedServiceFeeCent: number; payableTipCent: number; payableServiceFeeCent: number; withheldServiceFeeCent: number; roundingResidualCent: number; settlementEntityId?: string; status: string; allocations: Allocation[]; unresolvedSources: string[]; createdAt?: string };
 const labels: Record<string, string> = { draft: "草案", pending_review: "待审批", approved: "已批准", rejected: "已驳回", confirmed: "已确认原件", pending: "未结事项" };
-const methods: Record<string, string> = { full_shift_share: "按参与本班的约定份额", actual_shift_fraction: "按实际顶班时长占原完整班次折算" };
+export const methods: Record<string, string> = { full_shift_share: "按参与本班的约定份额", actual_shift_fraction: "按实际顶班时长占原完整班次折算" };
 const yuan = (value: number) => (value / 100).toFixed(2);
 const ROOT = "/api/v1/bar";
 

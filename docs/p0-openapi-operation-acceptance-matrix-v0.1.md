@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.81
+# P0 OpenAPI Operation 验收矩阵 V1.82
 
 ## 1. 文档定位
 

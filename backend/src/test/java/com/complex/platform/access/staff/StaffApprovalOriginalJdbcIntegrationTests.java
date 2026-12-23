@@ -1,15 +1,20 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.access.staff.StaffPayrollModels.PerformanceFact;
 import com.complex.platform.support.StaffRequestFixture;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +45,7 @@ class StaffApprovalOriginalJdbcIntegrationTests {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ObjectMapper json;
 
     private final String s = UUID.randomUUID().toString().substring(0, 8);
     private final String project = "prj_b121ao_" + s;
@@ -49,6 +55,7 @@ class StaffApprovalOriginalJdbcIntegrationTests {
     private final String profileId = "stf_b121ao_" + s;
     private final String managerId = "usr_b121ao_m_" + s;
     private RequestPostProcessor manager;
+    private RequestPostProcessor employeeLogin;
     private RequestPostProcessor admin;
 
     @BeforeEach
@@ -59,8 +66,7 @@ class StaffApprovalOriginalJdbcIntegrationTests {
                 + "VALUES(?,'审批原件主体','management_company','active',now(),now())", company);
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,business_entity_id,contract_entity_id,settlement_entity_id,project_id,status,"
                 + "created_at,updated_at) VALUES(?,'审批原件酒吧','bar',?,?,?,?,'active',now(),now())", merchant, company, company, company, project);
-        jdbc.update("INSERT INTO access_users(id,username,account_type,organization_id,merchant_id,status,created_at) VALUES(?,?,'staff',?,?,'active',now())",
-                employee, employee, project, merchant);
+        employeeLogin = new StaffRequestFixture(jdbc).staff(employee, "staff", project, merchant, "staff.payroll.view_mine");
         jdbc.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,company_id,registration_status,status,employment_status,"
                 + "is_sales_position,created_at,updated_at) VALUES(?,?,?,?,?,?,'approved','active','employed',false,now(),now())",
                 profileId, project, merchant, employee, "赵六" + s, company);
@@ -89,10 +95,59 @@ class StaffApprovalOriginalJdbcIntegrationTests {
         assertThat(reason).contains("扣罚 赵六" + s + "（" + employee + "） 2099-01 50.00 元：迟到").doesNotContain("5000 分");
     }
 
+    // 第 477 条 477-R1（BSM:1490「发生违规按对应分值扣分」；PGM:272「涉及的人员与角色，都必须可点击、可追溯」）：扣分原件写明扣谁、哪个月、哪条规则、几分、为什么。
+    @Test
+    void scoreDeductionOriginalShowsEmployeeMonthRuleAndPoints() throws Exception {
+        approvedScheme();
+        String reason = reasonOf(submit("/api/v1/staff/payroll/performance-adjustments",
+                "{\"idempotency_key\":\"b168-sd-" + s + "\",\"user_id\":\"" + employee + "\",\"month\":\"2099-01\",\"rule_code\":\"擅自离岗\","
+                        + "\"reason\":\"晚高峰离岗二十分钟\"}"));
+        assertThat(reason).isEqualTo("绩效扣分 员工 赵六" + s + "（" + employee + "），2099-01，违规事项 擅自离岗，2.5 分；事由 晚高峰离岗二十分钟");
+    }
+
+    // 第 477 条 477-R2（BSM:1490「员工可对扣分提出申诉……过程与结论均留痕」）：申诉原件写明谁申诉、原扣分是哪一笔。
+    @Test
+    void scoreAppealOriginalShowsOriginalDeduction() throws Exception {
+        String scheme = approvedScheme();
+        String deduction = "psd_b168_" + s;
+        jdbc.update("INSERT INTO staff_performance_score_adjustments(id,user_id,month,project_id,merchant_id,points,rule_code,scheme_version_id,reason,review_id,"
+                + "status,created_by,approved_at) VALUES(?,?,'2099-01',?,?,2.5,'擅自离岗',?,'晚高峰离岗二十分钟',?,'approved',?,now())",
+                deduction, employee, project, merchant, scheme, "rv_b168_" + s, managerId);
+        String reason = reasonOf(submitAs(employeeLogin, "/api/v1/staff/payroll/performance-adjustments/" + deduction + "/appeals",
+                "{\"idempotency_key\":\"b168-sa-" + s + "\",\"reason\":\"当时送客人上车\"}"));
+        assertThat(reason).isEqualTo("员工 赵六" + s + "（" + employee + "） 申诉绩效扣分（原扣分单 " + deduction
+                + "，2099-01，违规事项 擅自离岗，2.5 分，原事由 晚高峰离岗二十分钟）：当时送客人上车");
+    }
+
+    // 第 564 条 564-R1（ENUM:283「出厂默认 20%」）：扣除上限与允许的上下限写百分比，改前改后都写。
+    @Test
+    void penaltyCapOriginalShowsPercentBeforeAndAfter() throws Exception {
+        jdbc.update("UPDATE staff_policy_settings SET numeric_value=2000,min_value=0,max_value=10000 WHERE policy_key='payroll_penalty_cap_bps' AND scope_id='global'");
+        String reviewer = "usr_b168_r_" + s;
+        new StaffRequestFixture(jdbc).staff(reviewer, "staff", project, null, "governance.supervisor_review.approve");
+        String lines = String.join(",", List.of("hr_review", "finance_review", "legal_review").stream()
+                .map(line -> "{\"line_code\":\"" + line + "\",\"final_approver_id\":\"" + reviewer + "\"}").toList());
+        String reason = reasonOf(submit("/api/v1/staff/settings/payroll-penalty-cap",
+                "{\"idempotency_key\":\"b168-pc-" + s + "\",\"value\":2550,\"min_value\":500,\"max_value\":10000,\"reason\":\"按新制度调整\","
+                        + "\"parallel_lines\":[" + lines + "]}"));
+        assertThat(reason).isEqualTo("普通扣除上限 20% → 25.5%；允许下限 0% → 5%；允许上限 100% → 100%；事由 按新制度调整");
+    }
+
     // ── 夹具 ─────────────────────────────────────────────────────────────────────────────────────
 
+    /** 已批薪资方案（发薪主体为本项目），内含已批分值表条目「擅自离岗」2.5 分。 */
+    private String approvedScheme() {
+        jdbc.update("UPDATE staff_profiles SET company_id=? WHERE id=?", project, profileId);
+        return PayrollApprovedFactsFixture.createForSubject(jdbc, json, employee, project, merchant, project, managerId, "2099-01", 500000, 100000,
+                new PerformanceFact(false, true, "测试目标达成事实"), Map.of("擅自离岗", new BigDecimal("2.50")), List.of()).scheme();
+    }
+
     private String submit(String url, String body) throws Exception {
-        return JsonPath.read(mockMvc.perform(post(url).with(manager).contentType(MediaType.APPLICATION_JSON).content(body))
+        return submitAs(manager, url, body);
+    }
+
+    private String submitAs(RequestPostProcessor who, String url, String body) throws Exception {
+        return JsonPath.read(mockMvc.perform(post(url).with(who).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.review_id");
     }
 

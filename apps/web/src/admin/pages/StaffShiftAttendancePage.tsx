@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { CnDatePicker } from "../components/CnDatePicker";
@@ -10,7 +10,7 @@ import type { AdminPageProps } from "../types";
 import { MetricDetailLink, useMetricKpiValue } from "../components/MetricDetailEntry";
 
 type ShiftRow = { nightDutyProjectId?: string | null; id: string; userId?: string; workDate?: string; startAt?: string; endAt?: string; pointSpaceIds?: string[]; note?: string; createdBy?: string; reviewId?: string };
-type ReceiptEvent = { userId?: string; contextId?: string; id: string; deviceId: string; shiftId?: string; observedAt?: string; actualAt?: string; method: string; status: string; reason?: string; reviewId?: string };
+type ReceiptEvent = { userId?: string; contextId?: string; id: string; deviceId: string; shiftId?: string; shiftStartAt?: string; shiftEndAt?: string; observedAt?: string; actualAt?: string; method: string; status: string; reason?: string; reviewId?: string };
 type AttendanceRow = { id: string; userId?: string; punchType?: string; punchedAt?: string; method?: string; judgement?: string; spaceId?: string; deviceFingerprint?: string };
 
 const TEXT = {
@@ -20,7 +20,7 @@ const TEXT = {
 };
 
 const JUDGE_LABELS: Record<string, string> = { normal: "正常", late: "迟到", early_leave: "早退", no_shift: "无班次" };
-type ReceiptReview = { id: string; reviewId: string; status: string; actualAt: string; shiftId: string; reason: string; handoverEvidence: string; initiatedBy: string; createdAt: string };
+type ReceiptReview = { id: string; reviewId: string; status: string; actualAt: string; shiftId: string; shiftStartAt?: string; shiftEndAt?: string; reason: string; handoverEvidence: string; initiatedBy: string; createdAt: string };
 
 const METHOD_LABELS: Record<string, string> = { nfc: "NFC", qr: "扫码", manual: "人工记录", charging_disconnect: "离开充电设施", device_return: "本班手机归还" };
 const TYPE_LABELS: Record<string, string> = { check_in: "上班", check_out: "下班" };
@@ -35,6 +35,12 @@ function crossesMidnight(startTime: string, endTime: string) {
 
 function localTime(value?: string) {
   return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "—";
+}
+
+// 第十八批 ER 段第 560 条 560-R1（PGM:272）：班次写起止时间、编号括在后面；没关联班次写「待确认」，查不到起止的照写编号。
+function shiftText(row: { shiftId?: string; shiftStartAt?: string; shiftEndAt?: string }) {
+  if (!row.shiftId) return "待确认";
+  return row.shiftStartAt ? `${localTime(row.shiftStartAt)} 至 ${localTime(row.shiftEndAt)}（${row.shiftId}）` : row.shiftId;
 }
 
 function today() {
@@ -116,13 +122,13 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
   // 第十八批 CW 段第 445 条（第十八批裁决 100、规矩 40；推出项 §1 第 5、6 处）：写到人一律「姓名（账号）」，取不到档案姓名的只写账号；
   // 取名另读带 include_inactive=true 的清单（同一范围另含停岗、离职、已存档与派驻已结束的员工），这些员工照写姓名。
   const [staffOptions, setStaffOptions] = React.useState<Array<{ userId: string; name?: string; employmentStatus?: string }>>([]);
-  const [staffHistory, setStaffHistory] = React.useState<Array<{ userId: string; name?: string; employmentStatus?: string }>>([]);
+  const [staffHistory, setStaffHistory] = React.useState<Array<{ userId: string; name?: string; employmentStatus?: string; dispatchEnded?: boolean }>>([]);
   React.useEffect(() => {
     let cancelled = false;
     api.get<Array<{ userId: string; name?: string; employmentStatus?: string }>>("/api/v1/staff/shift-staff-options").then(
       (rows) => { if (!cancelled) setStaffOptions(Array.isArray(rows) ? rows : []); },
       (actionError) => { if (!cancelled) setGlobalError(actionError instanceof Error ? actionError.message : "可排员工读取失败"); });
-    api.get<Array<{ userId: string; name?: string; employmentStatus?: string }>>("/api/v1/staff/shift-staff-options?include_inactive=true").then(
+    api.get<Array<{ userId: string; name?: string; employmentStatus?: string; dispatchEnded?: boolean }>>("/api/v1/staff/shift-staff-options?include_inactive=true").then(
       (rows) => { if (!cancelled) setStaffHistory(Array.isArray(rows) ? rows : []); },
       (actionError) => { if (!cancelled) setGlobalError(actionError instanceof Error ? actionError.message : "可排员工读取失败"); });
     return () => { cancelled = true; };
@@ -403,11 +409,12 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
           </table>
         </div>
         <h3>工作手机领取事件</h3>
-        {/* 第十八批 CW 段第 445 条 445-R1（PGM:272、PGM:581）：查询员工从可排员工清单选，首项查本人，其后另列本范围内停岗、离职员工并标注（他们留下的待核记录照样查、核）。 */}
+        {/* 第十八批 CW 段第 445 条 445-R1（PGM:272、PGM:581）：查询员工从可排员工清单选，首项查本人，其后另列本范围内停岗、离职与派驻已结束的员工并标注（他们留下的待核记录照样查、核；派驻已结束的见第 561 条）。 */}
         <label>查询领取事件的员工<select aria-label="查询领取事件的员工" data-testid="receipt-user-select" value={receiptUser} onChange={(e) => setReceiptUser(e.target.value)}>
           <option value="">本人</option>
-          {[...staffOptions, ...staffHistory.filter((option) => LEFT_LABELS[option.employmentStatus ?? ""])].map((option) =>
-            <option key={option.userId} value={option.userId}>{staffLabel(option) + (LEFT_LABELS[option.employmentStatus ?? ""] ?? "")}</option>)}
+          {staffOptions.map((option) => <option key={option.userId} value={option.userId}>{staffLabel(option)}</option>)}
+          {staffHistory.filter((option) => option.dispatchEnded || LEFT_LABELS[option.employmentStatus ?? ""]).map((option) =>
+            <option key={option.userId} value={option.userId}>{staffLabel(option) + (option.dispatchEnded ? "（派驻已结束）" : LEFT_LABELS[option.employmentStatus ?? ""])}</option>)}
         </select></label>
         <button type="button" onClick={async () => {
           setReceiptError(""); setReceiptRows(null);
@@ -419,7 +426,7 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
           <p>手机记录时间仅为待核实证据；时间未核实的事件不直接计作上班，原始记录保留供处理。</p>
           <table className="admin-table" aria-label="工作手机领取事件">
             <thead><tr><th>事件</th><th>设备</th><th>班次</th><th>手机记录时间</th><th>已核实实际时间</th><th>方式</th><th>状态</th><th>核实与审批</th></tr></thead>
-            <tbody>{receiptRows.map((row) => <tr key={row.id}><td>{row.id}</td><td>{row.deviceId}</td><td>{row.shiftId ?? "待确认"}</td>
+            <tbody>{receiptRows.map((row) => <tr key={row.id}><td>{row.id}</td><td>{row.deviceId}</td><td>{shiftText(row)}</td>
               <td>{localTime(row.observedAt)}</td><td>{localTime(row.actualAt)}</td><td>{METHOD_LABELS[row.method] ?? row.method}</td>
               <td>{({ pending_review: "时间待核实", accepted: "已计入考勤", rejected: "未采纳" } as Record<string, string>)[row.status] ?? row.status}</td>
               <td>{row.status === "pending_review" ? <button type="button" onClick={() => {
@@ -455,7 +462,7 @@ export function StaffShiftAttendancePage({ api, setGlobalError, setActionResult,
         {receiptReviewHistory ? <div aria-label="核时审批历史">
           <p>审批在“主管复核”中办理。原事件和每次补证记录均保留。</p>
           {receiptReviewHistory.map((entry) => <p key={entry.id}>审批单：{entry.reviewId}；{({ pending: "待上一级审批", approved: "已批准并计入考勤", rejected: "已驳回，原时间仍待核实" } as Record<string, string>)[entry.status] ?? entry.status}；
-            班次：{entry.shiftId}；拟确认时间：{localTime(entry.actualAt)}；原因：{entry.reason}；核实事实：{entry.handoverEvidence}</p>)}
+            班次：{shiftText(entry)}；拟确认时间：{localTime(entry.actualAt)}；原因：{entry.reason}；核实事实：{entry.handoverEvidence}</p>)}
           {!receiptReviewHistory.length ? <p>暂无核时申请</p> : null}
         </div> : null}
         <h3>当日考勤记录(严格无宽限判定)</h3>
