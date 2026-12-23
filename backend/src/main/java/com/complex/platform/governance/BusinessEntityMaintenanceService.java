@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -69,6 +69,9 @@ public class BusinessEntityMaintenanceService {
 
     /** 名下在用这家公司的店；shops 只列操作者能触及的综合体里的店名，其余只报家数。 */
     public record ShopsInUse(boolean inUse, String shops) {
+    }
+
+    public record LinkedProject(String id, String name) {
     }
 
     private final JdbcTemplate jdbc;
@@ -237,6 +240,16 @@ public class BusinessEntityMaintenanceService {
     public ShopsInUse shopsInUse(String entityId) {
         requireReach(entityId, VIEW);
         return shops(entityId, VIEW);
+    }
+
+    /** 第 1058 条 1058-R4（BSM「哪家公司管哪个综合体」）：这家公司已关联的综合体，只列操作者够得着的（PGM:659 按项目隔离）。 */
+    public List<LinkedProject> linkedProjects(String entityId) {
+        requireReach(entityId, VIEW);
+        var reach = auth.projectReach(auth.currentActor(), VIEW);
+        return jdbc.query("SELECT p.id, p.name FROM business_entity_projects ep JOIN projects p ON p.id = ep.project_id"
+                        + " WHERE ep.business_entity_id = ? ORDER BY p.name, p.id",
+                (row, n) -> new LinkedProject(row.getString("id"), row.getString("name")), entityId).stream()
+                .filter(one -> reach.covers(one.id())).toList();
     }
 
     private void requireNotInUse(BusinessEntityRecord entity, String to) {

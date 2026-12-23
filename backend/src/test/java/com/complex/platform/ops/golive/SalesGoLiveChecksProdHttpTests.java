@@ -1,0 +1,312 @@
+package com.complex.platform.ops.golive;
+
+// 文件版本：V0.01
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import com.complex.platform.customer.CustomerTerms;
+import com.complex.platform.support.AppendOnlyTestBypass;
+import com.complex.platform.support.TicketSalesContractTestFixtures;
+import com.complex.platform.support.WebLoginFixture;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.env.MockEnvironment;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 第 1058 条 1058-R2（BSM:1970「系统查得到的，由系统核对是否已配好」）：卖票与会员、收款与退款两类的自动核对，没配时写出缺哪张票哪家店，配好后变完成。 */
+@AutoConfigureMockMvc
+@ActiveProfiles("prod")
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:postgresql://127.0.0.1:5432/complex_test",
+        "spring.datasource.username=complex",
+        "spring.datasource.password=${COMPLEX_DATABASE_PASSWORD:complex_dev_pwd}",
+        "complex.database.credential-separation.enforced=false",
+        "refund.tiered_authorization.enabled=true",
+        "ticket.credential.signing.secret=prod-test-ticket-signing-secret-32-bytes-minimum",
+        "bar.invitation.signing.secret=prod-test-bar-invitation-signing-secret-32-bytes-minimum",
+        "compliance.wecom.webhook.signing.secret=prod-test-wecom-webhook-signing-secret-32-bytes-minimum",
+        "keyvault.keys.pii=prod-test-pii-keyvault-secret-32-bytes-minimum",
+        "keyvault.keys.pii-index=prod-test-pii-index-blind-secret-32-bytes-minimum"
+})
+@Transactional
+class SalesGoLiveChecksProdHttpTests {
+
+    @DynamicPropertySource
+    static void masterPublicKey(DynamicPropertyRegistry registry) {
+        WebLoginFixture.masterPublicKey(registry);
+    }
+
+    @Autowired private MockMvc mvc;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private ObjectMapper json;
+    @Autowired private SalesGoLiveChecks checks;
+
+    private final String s = String.valueOf(System.nanoTime());
+    private final String project = "b200_sp_" + s;
+    private int seq;
+
+    @BeforeEach
+    void seed() {
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex',?,'active',now(),now())",
+                project, "卖票核对综合体" + s);
+    }
+
+    /** 与业务报错一致：没有合同销售主体时下单报 409 TICKET_REWARD_CONFIG_REQUIRED，配好后能下单、本项也变完成。 */
+    @Test
+    void ticketSellersMatchWhatPlacingAnOrderRequires() throws Exception {
+        for (String item : List.of("ticket_sellers", "ticket_rewards", "entitlement_prices")) {
+            assertThat(missing(item)).as("一张票都没上架，不能算已配好：" + item).containsExactly("还没有上架的票");
+        }
+        String day = ticket("甲日场票", null);
+        jdbc.update("UPDATE ticket_types SET status = 'draft' WHERE id = ?", ticket("草稿票", null));
+        jdbc.update("UPDATE ticket_types SET sale_ends_at = now() - interval '1 day' WHERE id = ?", ticket("已停售票", null));
+        RequestPostProcessor clerk = new WebLoginFixture(mvc, jdbc).staff("b200_sell_" + s, "staff", project, null, "ticket.order.create");
+        assertThat(missing("ticket_sellers")).containsExactly("「甲日场票" + s + "」没有已生效的合同销售主体");
+        MockHttpServletResponse refused = order(clerk, day);
+        assertThat(refused.getStatus()).isEqualTo(409);
+        assertThat(json.readTree(refused.getContentAsByteArray()).path("detail_code").asText()).isEqualTo("TICKET_REWARD_CONFIG_REQUIRED");
+
+        TicketSalesContractTestFixtures.approvedPublished(jdbc, json, day, project, null);
+        assertThat(missing("ticket_sellers")).isEmpty();
+        assertThat(order(clerk, day).getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void everyTicketOnSaleNeedsPointsAndGrowth() {
+        String day = ticket("甲日场票", null);
+        config("points", day, project, null, "{}", "approved", Instant.now().plusSeconds(86400));
+        config("growth", day, project, null, "{}", "pending_review", Instant.now().minusSeconds(60));
+        assertThat(missing("ticket_rewards")).containsExactly("「甲日场票" + s + "」没有已生效的积分数", "「甲日场票" + s + "」没有已生效的成长值");
+
+        config("points", day, project, null, "{}", "approved", Instant.now().minusSeconds(60));
+        config("growth", day, project, null, "{}", "approved", Instant.now().minusSeconds(30));
+        assertThat(missing("ticket_rewards")).isEmpty();
+    }
+
+    @Test
+    void nationalPointsNeedTheMerchantWaitingHours() {
+        withdraw("national");
+        assertThat(missing("national_points")).containsExactly("还没有已生效的全国积分参数");
+        config("national", null, null, null, "{\"merchantWaitingHours\": null}", "approved", Instant.now().minusSeconds(120));
+        assertThat(missing("national_points")).containsExactly("已生效的全国积分参数没填商户等待时长");
+        config("national", null, null, null, "{\"merchantWaitingHours\": 48}", "approved", Instant.now().minusSeconds(60));
+        assertThat(missing("national_points")).isEmpty();
+    }
+
+    @Test
+    void everyActiveShopFormatNeedsItsPointsAndGrowthRates() {
+        withdraw("merchant_points");
+        withdraw("merchant_growth");
+        assertThat(missing("industry_rates")).as("还没有在营商户").isEmpty();
+        shop("bar", "甲酒吧");
+        shop("bar", "乙酒吧");
+        String elsewhere = shop("retail", "丙商店");
+        jdbc.update("UPDATE merchants SET project_id = NULL WHERE id = ?", elsewhere);
+        jdbc.update("INSERT INTO merchant_projects(merchant_id, project_id) VALUES(?,?)", elsewhere, project);
+        jdbc.update("UPDATE merchants SET delete_status = 'approved' WHERE id = ?", shop("catering", "已删除的小吃店"));
+        assertThat(missing("industry_rates")).containsExactlyInAnyOrder("「酒吧」业态没有已生效的积分获取率", "「零售」业态没有已生效的积分获取率",
+                "「酒吧」业态没有已生效的成长值规则", "「零售」业态没有已生效的成长值规则");
+
+        for (String format : List.of("bar", "retail")) {
+            config("merchant_points", null, null, format, "{}", "approved", Instant.now().minusSeconds(60));
+            config("merchant_growth", null, null, format, "{}", "approved", Instant.now().minusSeconds(60));
+        }
+        assertThat(missing("industry_rates")).isEmpty();
+    }
+
+    @Test
+    void sixMemberLevelsWithThresholdsAndABirthdayRule() {
+        jdbc.update("UPDATE customer_member_levels SET status = 'archived' WHERE status = 'active'");
+        jdbc.update("UPDATE customer_birthday_rules SET status = 'inactive'");
+        for (int rank = 1; rank <= 5; rank++) {
+            level(rank, rank == 3 ? 0 : (rank - 1) * 1000);
+        }
+        assertThat(missing("member_levels")).containsExactly("会员等级要配满六个，现在在用的有 5 个", "「等级3」没填升级门槛", "没有在用的生日倍率");
+
+        level(6, 9000);
+        jdbc.update("UPDATE customer_member_levels SET upgrade_threshold = 2000 WHERE level_name = '等级3' AND level_code LIKE ?", "%" + s);
+        jdbc.update("INSERT INTO customer_birthday_rules(id,rule_name,window_type,multiplier_basis_points,status) VALUES(?,?,'birthday_day',20000,'active')",
+                "b200_br_" + s, "生日双倍" + s);
+        assertThat(missing("member_levels")).isEmpty();
+    }
+
+    @Test
+    void singleShopTicketsNeedAServiceFeeRate() {
+        assertThat(missing("ticket_service_fee")).as("没有单店门票").isEmpty();
+        String bar = shop("bar", "甲酒吧");
+        String draft = ticket("甲吧草稿票", bar);
+        jdbc.update("UPDATE ticket_types SET status = 'draft', project_id = NULL WHERE id = ?", draft);
+        String ladies = ticket("甲吧女士票", bar);
+        assertThat(missing("ticket_service_fee")).containsExactlyInAnyOrder("「甲酒吧" + s + "」的「甲吧草稿票" + s + "」没有已生效的综合服务费",
+                "「甲酒吧" + s + "」的「甲吧女士票" + s + "」没有已生效的综合服务费");
+
+        serviceFee(bar, ladies);
+        assertThat(missing("ticket_service_fee")).as("只给一张票单独配的").containsExactly("「甲酒吧" + s + "」的「甲吧草稿票" + s + "」没有已生效的综合服务费");
+        serviceFee(bar, null);
+        assertThat(missing("ticket_service_fee")).isEmpty();
+    }
+
+    @Test
+    void shopRedeemedBenefitsNeedAnApprovedInternalPrice() {
+        String bar = shop("bar", "甲酒吧");
+        String type = ticket("畅玩票", null);
+        benefit(type, "欢迎酒", "physical", bar, null, "b200_wine_" + s, null);
+        benefit(type, "入场", "virtual", null, null, null, null);
+        benefit(type, "专属小食", "physical", null, bar, "b200_snack_" + s, "merchant_concession");
+        assertThat(missing("entitlement_prices")).containsExactly("「畅玩票" + s + "」里的「欢迎酒" + s + "」没有获批生效的内部结算价");
+
+        String draft = "b200_ipc_" + s;
+        jdbc.update("INSERT INTO internal_price_catalog(id,item_code,merchant_id,category,item_name,price_cent,status,is_draft)"
+                + " VALUES(?,?,?,'酒水','欢迎酒',800,'active',TRUE)", draft, "b200_wine_" + s, bar);
+        assertThat(missing("entitlement_prices")).as("还没批准").hasSize(1);
+        jdbc.update("UPDATE internal_price_catalog SET is_draft = FALSE WHERE id = ?", draft);
+        assertThat(missing("entitlement_prices")).isEmpty();
+    }
+
+    @Test
+    void customerTermsMustNoLongerBePlaceholders() {
+        assertThat(missing("customer_terms")).as("发布包里现在还是占位").containsExactly("会员条款和隐私条款还是占位内容，没有换成法务定稿的正文");
+        SalesGoLiveChecks published = new SalesGoLiveChecks(jdbc, null, null, new CustomerTerms(new MockEnvironment()), null, null, null);
+        assertThat(published.byKey().get("customer_terms").apply(project)).isEmpty();
+    }
+
+    @Test
+    void everyPaymentChannelInUseNeedsARouteFee() {
+        String type = ticket("畅玩票", null);
+        jdbc.update("INSERT INTO integration_channel_ticket_type_map(id,provider_code,channel,external_product_id,ticket_type_id,status,created_at,updated_at)"
+                + " VALUES(?,'b200',?,?,?,'active',now(),now())", "b200_map_" + s, "meituan", "b200_ext_" + s, type);
+        assertThat(missing("route_fees")).containsExactly("「微信」没有已生效的通路费", "「支付宝」没有已生效的通路费", "「刷卡」没有已生效的通路费", "「美团」没有已生效的通路费");
+
+        for (String channel : List.of("wechat", "alipay", "pos")) {
+            routeFee(channel, false);
+        }
+        routeFee("meituan", true);
+        assertThat(missing("route_fees")).as("美团那行还是待审草案").containsExactly("「美团」没有已生效的通路费");
+        jdbc.update("UPDATE channel_fee_configs SET is_draft = FALSE WHERE project_id = ?", project);
+        assertThat(missing("route_fees")).isEmpty();
+    }
+
+    @Test
+    void refundsNeedSomeoneWithinReachWhoHasALimit() throws Exception {
+        String bar = "酒吧退款：本综合体还没有哪个能办酒吧退款的在用账号填了退款额度";
+        String finance = "财务退款：本综合体还没有哪个能办财务退款的在用账号填了退款额度";
+        // 别的用例留下的人可能也管得到本综合体、也有额度，先在本事务里停掉
+        jdbc.update("UPDATE access_users SET status = 'inactive'");
+        assertThat(missing("refund_limits")).as("没有在营酒吧就不查酒吧退款").containsExactly(finance);
+        shop("bar", "甲酒吧");
+        assertThat(missing("refund_limits")).containsExactly(bar, finance);
+
+        WebLoginFixture web = new WebLoginFixture(mvc, jdbc);
+        String cashier = "b200_cas_" + s;
+        String accountant = "b200_acc_" + s;
+        web.staff(cashier, "staff", project, null, "bar.bill.refund");
+        web.staff(accountant, "staff", project, null, "finance.refund.create");
+        refundLimit("b200_nobody_" + s, "finance", 100000);
+        refundLimit(cashier, "finance", 100000);
+        refundLimit(accountant, "finance", 0);
+        assertThat(missing("refund_limits")).as("额度给了办不了的人，或额度是 0").containsExactly(bar, finance);
+
+        refundLimit(cashier, "bar", 100000);
+        jdbc.update("UPDATE refund_authority_limits SET limit_amount_cent = 100000 WHERE subject_id = ?", accountant);
+        assertThat(missing("refund_limits")).isEmpty();
+        jdbc.update("UPDATE access_users SET status = 'disabled' WHERE id = ?", accountant);
+        assertThat(missing("refund_limits")).containsExactly(finance);
+    }
+
+    @Test
+    void servicePayCodeMustBeFilled() {
+        jdbc.update("UPDATE service_pay_config SET qr_content = '' WHERE id = 'default'");
+        assertThat(missing("service_pay_code")).containsExactly("还没有填公司收款码");
+        jdbc.update("UPDATE service_pay_config SET qr_content = '公司收款码内容' WHERE id = 'default'");
+        assertThat(missing("service_pay_code")).isEmpty();
+    }
+
+    private List<String> missing(String key) {
+        List<String> missing = new ArrayList<>();
+        assertThatCode(() -> missing.addAll(checks.byKey().get(key).apply(project))).as(key).doesNotThrowAnyException();
+        return missing;
+    }
+
+    private MockHttpServletResponse order(RequestPostProcessor clerk, String type) throws Exception {
+        return mvc.perform(post("/api/v1/ticketing/orders").with(clerk).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("idempotency_key", "b200-order-" + (++seq) + "-" + s, "ticket_type_id", type, "quantity", 1,
+                        "sales_channel", "admin")).getBytes(StandardCharsets.UTF_8))).andReturn().getResponse();
+    }
+
+    private String shop(String type, String name) {
+        String id = "b200_m" + (++seq) + "_" + s;
+        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,status,created_at,updated_at) VALUES(?,?,?,?,'active',now(),now())",
+                id, name + s, type, project);
+        return id;
+    }
+
+    private String ticket(String name, String bar) {
+        String id = "b200_t" + (++seq) + "_" + s;
+        jdbc.update("INSERT INTO ticket_types(id,ticket_name,project_id,bar_id,base_calendar_price_mode,weekday_price_cent,weekend_price_cent,holiday_price_cent,"
+                + " stock_required,status,validity_days,refundable,created_at,updated_at) VALUES(?,?,?,?,'flat',10000,10000,10000,FALSE,'published',7,TRUE,now(),now())",
+                id, name + s, project, bar);
+        return id;
+    }
+
+    private void benefit(String type, String name, String kind, String merchant, String exclusive, String itemCode, String costBearer) {
+        String id = "b200_e" + (++seq) + "_" + s;
+        jdbc.update("INSERT INTO entitlement_templates(id,name,entitlement_type,default_total_times,default_value_cent,status,entitlement_kind,consumption_window,"
+                + " merchant_id,exclusive_merchant_id,catalog_item_code,created_at,updated_at) VALUES(?,?,'ticket',1,1000,'active',?,'per_use',?,?,?,now(),now())",
+                id, name + s, kind, merchant, exclusive, itemCode);
+        jdbc.update("INSERT INTO ticket_type_entitlements(id,ticket_type_id,entitlement_template_id,quantity,total_times,num_people,cost_bearer,created_at,updated_at)"
+                + " VALUES(?,?,?,1,1,1,?,now(),now())", "b" + id, type, id, costBearer == null ? "platform_funded" : costBearer);
+    }
+
+    private void config(String kind, String type, String projectId, String format, String payload, String status, Instant effective) {
+        jdbc.update("INSERT INTO ticket_reward_config_versions(id,kind,ticket_type_id,project_id,business_format,version,payload,effective_at,published_at,status,"
+                + " created_by,created_at,approved_at) VALUES(?,?,?,?,?,?,?::jsonb,?,?,?,'上线核对夹具',now(),now())", "b200_c" + (++seq) + "_" + s, kind, type,
+                projectId, format, "V" + (System.nanoTime() % 1_000_000) + ".01", payload, Timestamp.from(effective),
+                Timestamp.from(effective.minusSeconds(60)), status);
+    }
+
+    /** 别的用例留在库里的全国级规则也算已生效，先在本事务里撤下。 */
+    private void withdraw(String kind) {
+        AppendOnlyTestBypass.updateOnTable(jdbc, "ticket_reward_config_versions", "ticket_reward_config_immutable",
+                "UPDATE ticket_reward_config_versions SET status = 'rejected' WHERE kind = ?", kind);
+    }
+
+    private void level(int rank, long threshold) {
+        jdbc.update("INSERT INTO customer_member_levels(id,level_code,level_name,level_rank,upgrade_threshold,status) VALUES(?,?,?,?,?,'active')",
+                "b200_l" + rank + "_" + s, "L" + rank + "_" + s, "等级" + rank, rank, threshold);
+    }
+
+    private void serviceFee(String bar, String type) {
+        jdbc.update("INSERT INTO comprehensive_service_fee_configs(id,project_id,merchant_id,ticket_type_id,fee_bps,status,is_draft) VALUES(?,?,?,?,500,'active',FALSE)",
+                "b200_f" + (++seq) + "_" + s, project, bar, type);
+    }
+
+    private void routeFee(String channel, boolean draft) {
+        jdbc.update("INSERT INTO channel_fee_configs(id,project_id,fee_layer,channel,fee_bps,status,is_draft) VALUES(?,?,'route',?,60,'active',?)",
+                "b200_r" + (++seq) + "_" + s, project, channel, draft);
+    }
+
+    private void refundLimit(String user, String domain, long cents) {
+        jdbc.update("INSERT INTO refund_authority_limits(id,subject_type,subject_id,refund_domain,limit_amount_cent,status) VALUES(?,'staff',?,?,?,'active')",
+                "b200_rl" + (++seq) + "_" + s, user, domain, cents);
+    }
+}

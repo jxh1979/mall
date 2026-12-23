@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.22
+// 文件版本：V0.23
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.PageResponse;
@@ -574,6 +574,23 @@ public class BarService {
         );
     }
 
+    /** 第 1058 条 1058-R4（BSM「上线前必须指定的工作」：「订台定金规则」）：这家酒吧的现行规则；同一适用范围只回最新一条，与定金取用口径一致。 */
+    public PageResponse<BarDepositRuleRecord> listDepositRules(String barId) {
+        return operations.readPage(BarReadOperation.LIST_DEPOSIT_RULES, () -> {
+            requireDepositRuleBar(barId, BarReadOperation.LIST_DEPOSIT_RULES.permissionCode());
+            var scopes = new java.util.HashSet<String>();
+            return repository.listDepositRules(barId).stream()
+                    .filter(rule -> scopes.add("bar".equals(rule.scopeType()) ? "bar" : rule.scopeId())).toList();
+        });
+    }
+
+    private void requireDepositRuleBar(String barId, String permission) {
+        String bar = operations.requireText(barId, "bar_id");
+        if (projectReads != null) {
+            projectReads.requireBar(bar, bar, permission);
+        }
+    }
+
     @com.complex.platform.gate.GuardedAction(capability = "bar.deposit_rule.manage")
     @Transactional
     public BarDepositRuleRecord createDepositRule(BarDepositRuleRequest request) {
@@ -583,7 +600,10 @@ public class BarService {
                 request,
                 BarDepositRuleRecord.class,
                 BarWriteOperation.CREATE_DEPOSIT_RULE,
-                () -> entryService.createDepositRule(request)
+                () -> {
+                    requireDepositRuleBar(request.barId(), BarWriteOperation.CREATE_DEPOSIT_RULE.permissionCode());
+                    return entryService.createDepositRule(request);
+                }
         );
     }
 

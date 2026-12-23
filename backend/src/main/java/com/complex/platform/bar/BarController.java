@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.16
+// 文件版本：V0.17
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
@@ -648,6 +648,12 @@ public class BarController {
         authorizationService.requirePermission("bar.reservation.cancel");
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.cancelReservation(id, request));
+    }
+
+    @GetMapping("/deposit-rules")
+    public ApiResponse<PageResponse<BarDepositRuleRecord>> listDepositRules(@RequestParam(name = "bar_id") String barId) {
+        authorizationService.requirePermission("bar.reservation.view");
+        return ApiResponse.ok(service.listDepositRules(barId));
     }
 
     @PostMapping("/deposit-rules")

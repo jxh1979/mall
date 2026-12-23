@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
@@ -8,6 +8,7 @@ import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
 import com.complex.platform.common.api.PageResponse;
 import com.complex.platform.evidence.AuditedOperationExecutor;
+import java.util.List;
 import java.util.function.Supplier;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -72,6 +73,13 @@ public class BusinessEntityMaintenanceController {
         authorizationService.requirePlatformScope();
         authorizationService.requirePermission(BusinessEntityMaintenanceService.VIEW);
         return ApiResponse.ok(service.shopsInUse(entityId));
+    }
+
+    @GetMapping("/{entity_id}/projects")
+    public ApiResponse<List<BusinessEntityMaintenanceService.LinkedProject>> listBusinessEntityProjects(@PathVariable("entity_id") String entityId) {
+        authorizationService.requirePlatformScope();
+        authorizationService.requirePermission(BusinessEntityMaintenanceService.VIEW);
+        return ApiResponse.ok(service.linkedProjects(entityId));
     }
 
     private <T> ApiResponse<T> write(String failureEvent, String object, String id, String key, Supplier<T> action) {

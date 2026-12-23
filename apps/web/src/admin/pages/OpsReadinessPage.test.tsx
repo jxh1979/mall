@@ -19,6 +19,7 @@ const READINESS_ROWS: ReadinessItemRow[] = [
 function makeApi(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
   return {
     get: vi.fn().mockResolvedValue(READINESS_ROWS),
+    getData: vi.fn().mockResolvedValue({ remainingCount: 0, items: [], confirmation: null }),
     getPaged: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, size: 10 }),
     post: vi.fn().mockResolvedValue({}),
     put: vi.fn().mockResolvedValue({ id: "nas-restore-drill", status: "passed" }),
@@ -33,6 +34,11 @@ const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grant
 // 仅持有 view 权限、无 manage 的只读账号：写按钮应禁用（fail-safe，避免点了再吃 403）。
 const VIEW_ONLY_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: ["ops.production_readiness.view"], denies: [], wildcard: false } };
 
+// 第 1058 条 1058-R3：原有内容在第二个标签。
+function openBlockers() {
+  fireEvent.click(screen.getByRole("tab", { name: "技术阻断项与证据" }));
+}
+
 function renderPage(props: { api?: AdminApiClient; effectivePermissions?: EffectivePermissionsState } = {}) {
   const api = props.api ?? makeApi();
   const setActionResult = vi.fn();
@@ -45,6 +51,7 @@ function renderPage(props: { api?: AdminApiClient; effectivePermissions?: Effect
     effectivePermissions: props.effectivePermissions ?? ADMIN_PERMS,
   };
   render(<OpsReadinessPage {...fullProps} />);
+  openBlockers();
   return { api, setActionResult, setGlobalError };
 }
 
@@ -161,7 +168,8 @@ describe("OpsReadinessPage 按契约读写", () => {
   it("表格读后端键显示中文阻断项与责任部门；未填责任人拦截，填后恰一次 PUT 按契约发 passed 与必填项", async () => {
     const puts: Array<{ url: string; body: Record<string, unknown> }> = [];
     vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      let data: unknown = { items: [ITEM], page: 1, page_size: 12, total: 1 };
+      let data: unknown = String(input).includes("/ops/go-live") ? { items: [], remaining_count: 0, confirmation: null }
+        : { items: [ITEM], page: 1, page_size: 12, total: 1 };
       if ((init?.method ?? "GET").toUpperCase() === "PUT") {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         puts.push({ url: String(input), body });
@@ -173,6 +181,7 @@ describe("OpsReadinessPage 按契约读写", () => {
     const setActionResult = vi.fn();
     render(<OpsReadinessPage api={new AdminApi()} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
       setActionResult={setActionResult} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+    openBlockers();
 
     await waitFor(() => {
       const table = screen.getByTestId("ops-readiness-table").textContent ?? "";

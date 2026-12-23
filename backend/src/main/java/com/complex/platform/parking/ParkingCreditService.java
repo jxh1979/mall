@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -170,7 +170,7 @@ public class ParkingCreditService {
     }
 
     /** 城市项目公司「停车抵免（每小时）」的生效内部结算价；没有或不唯一时 409，不按 0 计。 */
-    HourPrice hourPrice(String receiverEntityId) {
+    public HourPrice hourPrice(String receiverEntityId) {
         List<HourPrice> rows = jdbc.query("""
                 SELECT id, price_cent FROM internal_price_catalog
                  WHERE provider_entity_id=? AND category=? AND is_draft=FALSE AND status='active'""",

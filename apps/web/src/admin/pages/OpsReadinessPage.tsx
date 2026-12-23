@@ -1,4 +1,5 @@
 import React from "react";
+import { Tabs } from "antd";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { useAdminResource } from "../hooks/useAdminResource";
@@ -7,11 +8,25 @@ import { PermissionButton } from "../security/Can";
 import type { AdminPageProps, ReadinessItemRow } from "../types";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
+import { GoLivePanel } from "./GoLivePanel";
 
 // 后端写权限码（ProductionReadinessController：PUT /api/v1/ops/production-readiness/items/{id} requirePermission）。
 const READINESS_MANAGE_PERMISSION = "ops.production_readiness.manage";
 
-export function OpsReadinessPage({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
+// 第 1058 条 1058-R3：上线流程页——上线前必须指定的工作在前、默认打开；原有技术阻断项与证据整块在第二个标签。
+export function OpsReadinessPage(props: AdminPageProps) {
+  return (
+    <section data-testid="ops-readiness-page">
+      <AdminPageHeader title="上线流程" description="每个综合体正式上线前必须指定的工作，全部完成后由最高权限本人确认上线。" />
+      <Tabs type="card" items={[
+        { key: "go-live", label: "上线前必须指定", children: <GoLivePanel {...props} /> },
+        { key: "blockers", label: "技术阻断项与证据", children: <ReadinessBlockers {...props} /> },
+      ]} />
+    </section>
+  );
+}
+
+function ReadinessBlockers({ api, setActionResult, setGlobalError, effectivePermissions }: AdminPageProps) {
   const [rows, setRows] = React.useState<ReadinessItemRow[]>([]);
   const { setSelectedId, selected } = useSelectedRow(rows);
   const [evidenceRef, setEvidenceRef] = React.useState("");
@@ -90,8 +105,8 @@ export function OpsReadinessPage({ api, setActionResult, setGlobalError, effecti
   }
 
   return (
-    <section data-testid="ops-readiness-page">
-      <AdminPageHeader title="生产阻断项与证据" description="生产账号、网络存储、数据库、对象存储、登录令牌与第三方密钥轮换均以证据引用推进，不保存明文。" />
+    <>
+      <p className="admin-muted-action">生产账号、网络存储、数据库、对象存储、登录令牌与第三方密钥轮换均以证据引用推进，不保存明文。</p>
       <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
         <div className="admin-form-row">
           <input data-testid="ops-evidence-ref" value={evidenceRef} onChange={(event) => setEvidenceRef(event.target.value)} placeholder="证据引用（不得填密钥明文）" />
@@ -122,6 +137,6 @@ export function OpsReadinessPage({ api, setActionResult, setGlobalError, effecti
         </div>
       </AdminDataState>
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
-    </section>
+    </>
   );
 }

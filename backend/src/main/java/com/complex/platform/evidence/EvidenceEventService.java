@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -542,6 +542,16 @@ public class EvidenceEventService {
         if ("inventory_quarantine".equals(type)) {
             quarantines.requireEvidenceScope(businessId, evidencePermission);
             return authorizationService.currentMerchantIdQuietly();
+        }
+        if ("go_live_entry".equals(type)) {
+            // 第 1058 条 1058-R1（BSM「上线前必须指定的工作」「由负责人填写结果并附凭证」）：业务编号即综合体编号，按上线流程的填写、查看权限与附件权限
+            //   都可触及该综合体定界；同上线流程页，商户账号、外包账号不能传也不能看，附件不记商户。
+            authorizationService.requirePlatformScope();
+            String project = requireText(businessId, "business_id");
+            authorizationService.requireReachableProject(project, reading ? "ops.production_readiness.view" : "ops.production_readiness.manage",
+                    AuthorizationService.PROJECT_OUT_OF_REACH);
+            authorizationService.requireReachableProject(project, evidencePermission, AuthorizationService.PROJECT_OUT_OF_REACH);
+            return Optional.empty();
         }
         if ("ticket_sales_contract".equals(type)) {
             ticketRewardConfigs.requireEvidenceScope(businessId, reading);

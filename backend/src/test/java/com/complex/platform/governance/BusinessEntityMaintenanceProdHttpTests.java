@@ -1,6 +1,6 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -271,6 +271,39 @@ class BusinessEntityMaintenanceProdHttpTests {
         error(isolated(() -> send(ops, post("/api/v1/bar/payroll-rules"), Map.of("idempotency_key", key("charge"), "rule_kind", "charge",
                 "project_id", project, "effective_from", "2099-03-01", "values", Map.of("rate_bps", 1000, "minimum_rate_bps", 0, "maximum_rate_bps", 2000),
                 "platform_company_id", company, "reason", "收费比例"))), 400, "BAR_PAYROLL_INVALID");
+    }
+
+    // ---------- 第 1058 条 1058-R4 哪家公司管哪个综合体（BSM「上线前必须指定的工作」） ----------
+
+    /** 最高权限本人加关联，公司详情随即列出；别的综合体的人只看得到自己够得着的那一个。 */
+    @Test
+    void linkedProjectsAreListedWithinReachAndOnlyMasterAdds() throws Exception {
+        Map<String, Object> link = Map.of("project_id", otherProject, "reason", "乙综合体也归它管");
+        assertThat(linkedProjects(ops)).containsExactly(project);
+        error(isolated(() -> link(ops, link)), 403, "MASTER_AUTHORITY_REQUIRED");
+        RequestPostProcessor elsewhere = web.staff(user("elsewhere"), "staff", otherProject, null, "entity.binding.view");
+        error(isolated(() -> mockMvc.perform(get("/api/v1/platform/business-entities/" + company + "/projects").with(elsewhere))), 403, "PROJECT_SCOPE_MISMATCH");
+
+        RequestPostProcessor master = web.master();
+        link(master, link).andExpect(status().isOk());
+        assertThat(linkedProjects(master)).containsExactlyInAnyOrder(project, otherProject);
+        assertThat(linkedProjects(ops)).containsExactly(project);
+        assertThat(linkedProjects(elsewhere)).containsExactly(otherProject);
+        mockMvc.perform(get("/api/v1/platform/business-entities/" + company + "/projects").with(elsewhere)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].name").value("公司维护综合体" + otherProject.replaceAll("\\D", "")));
+        RequestPostProcessor stranger = web.staff(user("stranger"), "staff", project, null, "merchant.profile.view");
+        isolated(() -> mockMvc.perform(get("/api/v1/platform/business-entities/" + company + "/projects").with(stranger))).andExpect(status().isForbidden());
+    }
+
+    private ResultActions link(RequestPostProcessor who, Map<String, Object> body) throws Exception {
+        Map<String, Object> request = new LinkedHashMap<>(body);
+        request.put("idempotency_key", key("link"));
+        return send(who, post("/api/v1/platform/business-entities/" + company + "/projects"), request);
+    }
+
+    private List<String> linkedProjects(RequestPostProcessor who) throws Exception {
+        return data(mockMvc.perform(get("/api/v1/platform/business-entities/" + company + "/projects").with(who)).andExpect(status().isOk()))
+                .findValuesAsText("id");
     }
 
     // ---------- 请求 ----------

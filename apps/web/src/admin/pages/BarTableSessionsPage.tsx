@@ -1,4 +1,4 @@
-// 文件版本：V0.25
+// 文件版本：V0.26
 import React from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { buildCustomerLink } from "@complex/customer-core/links";
@@ -6,6 +6,7 @@ import { customerLinkHost } from "../client/adminClient";
 import { BarServiceResponsibilityPanel } from "./BarServiceResponsibilityPanel";
 import { BarSalesBackfillPanel, guestSourceLabel } from "./BarSessionBackfill";
 import { BarReservationLifecycleActions, holdReleaseReasonLabel, reservationArchiveLabel } from "./BarReservationLifecycleActions";
+import { BarDepositRulesSection } from "./BarDepositRulesSection";
 import { BarOpenFirstOrder, type FirstOrder } from "./BarOpenFirstOrder";
 import { BarInvitationEntryReviewPanel } from "./BarInvitationEntryReviewPanel";
 import { AdminDataState } from "../components/AdminDataState";
@@ -856,6 +857,7 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
           </div>
         ) : null}
       </AdminDataState>
+      <BarDepositRulesSection api={api} user={user} setGlobalError={setGlobalError} effectivePermissions={effectivePermissions} />
       {canRestoreStaffBooking ? (
         <>
           <h3>代订权限停用</h3>

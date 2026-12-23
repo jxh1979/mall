@@ -1,4 +1,4 @@
-// 文件版本：V1.11
+// 文件版本：V1.12
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -870,6 +870,18 @@ export const FIELD_LABELS: Record<string, string> = {
   ref_type: "关联单据类型",
   // 第 23 条 23-R2 页面暗纹与截屏反查（PGM:687）。
   page_id: "页面",
+  // 第 1058 条：上线流程。
+  page_ids: "对应页面",
+  item_key: "上线项目",
+  fill_where: "在哪里填",
+  fill_owner: "由谁填",
+  missing: "还差什么",
+  not_applicable_reason: "不适用的原因",
+  filled_by: "填写人",
+  filled_by_name: "填写人",
+  filled_at: "填写时间",
+  remaining_count: "还差项数",
+  confirmation: "上线确认",
   device_no: "设备编号",
   network: "接入网络",
   export_file_id: "导出文件",

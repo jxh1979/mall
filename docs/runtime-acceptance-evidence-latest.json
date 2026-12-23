@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-23T14:24:08.952Z",
+  "generated_at": "2026-12-23T16:16:16.205Z",
   "git": {
-    "head": "b4df4ad767204ad52c08146d41250e84e5d3e06e",
-    "head_short": "b4df4ad76",
-    "branch": "feature/business-code-batch169-20261106",
+    "head": "1b84ac59a5262d684b90c77552bfa4267a6bbd54",
+    "head_short": "1b84ac59a",
+    "branch": "feature/business-code-batch200-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "0cbd9895feae155f1560d9d2ea8c52e5d0f281617b29cfb662f91c03b0e46926",
-    "source_fingerprint_file_count": 4329,
+    "source_fingerprint": "64b912b0f16049c34ad9d772b67a75b155af1c031836b40b5501551a8f96e511",
+    "source_fingerprint_file_count": 4353,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 927,
-    "tests": 9536,
+    "suites": 934,
+    "tests": 9591,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-23T14:24:08.235Z",
+    "latest_mtime": "2026-12-23T16:16:15.473Z",
     "passed": true
   },
   "web_unit_source": {
@@ -187,6 +187,7 @@
       "apps/web/src/admin/pages/BarTableSessionsPage.barb14.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.cancelReservation.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.clear.test.tsx",
+      "apps/web/src/admin/pages/BarTableSessionsPage.depositrules.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.disable.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.firstorder.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.guidedcreate.test.tsx",
@@ -283,6 +284,7 @@
       "apps/web/src/admin/pages/FloorPlanImportPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/FloorPlanImportPage.oneshot.test.tsx",
       "apps/web/src/admin/pages/FloorPlanImportPage.test.tsx",
+      "apps/web/src/admin/pages/GoLivePanel.test.tsx",
       "apps/web/src/admin/pages/GovernanceTopologyPage.spacemaintain.test.tsx",
       "apps/web/src/admin/pages/GovernanceTopologyPage.test.tsx",
       "apps/web/src/admin/pages/GroupOverviewPage.rowdetail.test.tsx",
@@ -345,6 +347,7 @@
       "apps/web/src/admin/pages/OpsReadinessPage.test.tsx",
       "apps/web/src/admin/pages/OrgHierarchyPage.test.tsx",
       "apps/web/src/admin/pages/OrganizationMerchantPage.arrivedHold.test.tsx",
+      "apps/web/src/admin/pages/OrganizationMerchantPage.entityProjects.test.tsx",
       "apps/web/src/admin/pages/OrganizationMerchantPage.test.tsx",
       "apps/web/src/admin/pages/OverviewPage.datepicker.test.tsx",
       "apps/web/src/admin/pages/OverviewPage.dayclose.test.tsx",
@@ -501,8 +504,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 439,
-    "test_count_from_source": 2811
+    "file_count": 442,
+    "test_count_from_source": 2829
   },
   "web_build": {
     "dist_index_exists": true,
@@ -523,15 +526,15 @@
     "asset_count": 197,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-D_Vpsnd9.js",
+        "path": "apps/web/dist/assets/main-C9D73qVz.js",
         "size_bytes": 4456,
-        "mtime": "2026-12-23T14:10:41.132Z"
+        "mtime": "2026-12-23T16:02:30.805Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-23T14:10:41.138Z"
+      "mtime": "2026-12-23T16:02:30.809Z"
     },
     "no_main_bundle_warning_expected": true
   },

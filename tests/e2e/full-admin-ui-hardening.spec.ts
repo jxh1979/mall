@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { test, expect, type Page } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -44,6 +44,7 @@ test.describe("full admin UI hardening acceptance", () => {
     await expect(page.getByTestId("integration-adapters-table").locator("thead")).toContainText("供应商");
 
     await openNav(page, "ADM-OPS-001");
+    await page.getByRole("tab", { name: "技术阻断项与证据" }).click();
     await expect(page.getByTestId("ops-readiness-table").locator("thead")).toContainText("责任人");
 
     // Restructured tables live in a horizontal-scroll wrapper, so the page itself never overflows.
