@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -458,7 +458,7 @@ describe("LeasingWorkbenchPage 纯提成签约押金", () => {
       if (url.includes("/leasing/leads")) return Promise.resolve(envelope(LEADS));
       if (url.includes("/leasing/intents")) return Promise.resolve(envelope(intents));
       if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
-      if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体" }]));
+      if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体", status: "active" }]));
       return Promise.resolve(envelope([]));
     }));
     render(<LeasingWorkbenchPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
@@ -559,7 +559,7 @@ describe("LeasingWorkbenchPage 不预填、原因人填（第 229 条）", () =>
       if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-fix", lead_id: "l-1", stage: "pending_signing",
         rent_terms: { rentBillingMode: "fixed_only", baseRentCent: 100000 } }]));
       if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
-      if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体" }]));
+      if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体", status: "active" }]));
       return Promise.resolve(envelope([]));
     }));
     render(<LeasingWorkbenchPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
@@ -596,7 +596,7 @@ describe("LeasingWorkbenchPage 不预填、原因人填（第 229 条）", () =>
       if (url.includes("/leasing/intents")) return Promise.resolve(envelope([{ id: "in-fix", lead_id: "l-1", stage: "pending_signing",
         rent_terms: { rentBillingMode: "fixed_only", baseRentCent: 100000 } }]));
       if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
-      if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体" }]));
+      if (url.includes("/platform/business-entities")) return Promise.resolve(envelope([{ id: "ent-1", entity_name: "测试主体", status: "active" }]));
       return Promise.resolve(envelope([]));
     }));
     render(<LeasingWorkbenchPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
@@ -637,9 +637,10 @@ describe("LeasingWorkbenchPage 非自营不能选平台自己的公司（规矩 
       if (url.includes("/platform/merchants")) return Promise.resolve(envelope([{ id: "mch-1", display_name: "测试商户" }]));
       if (url.includes("/platform/business-entities")) {
         return Promise.resolve(envelope([
-          { id: "be_ent_platform", entity_name: "娱乐平台公司", entity_role: "management_company" },
-          { id: "be_proj_x", entity_name: "城市项目公司", entity_role: "project_company" },
-          { id: "ent-cp", entity_name: "对方公司", entity_role: "management_company" },
+          { id: "be_ent_platform", entity_name: "娱乐平台公司", entity_role: "management_company", status: "active" },
+          { id: "be_proj_x", entity_name: "城市项目公司", entity_role: "project_company", status: "active" },
+          { id: "ent-cp", entity_name: "对方公司", entity_role: "management_company", status: "active" },
+          { id: "ent-stop", entity_name: "已暂停公司", entity_role: "management_company", status: "suspended" },
         ]));
       }
       return Promise.resolve(envelope([]));
@@ -650,6 +651,7 @@ describe("LeasingWorkbenchPage 非自营不能选平台自己的公司（规矩 
     await waitFor(() => expect(option(/娱乐平台公司/).disabled).toBe(true));
     expect(option(/城市项目公司/).disabled).toBe(true);
     expect(option(/对方公司/).disabled).toBe(false);
+    expect(screen.queryByRole("option", { name: /已暂停公司/ })).toBeNull();   // 775-R4：不在用的公司不能新签
     expect(option(/娱乐平台公司/).textContent).toContain("不选签约商户时，合同主体同时作为新商户的运营主体");
     expect(option(/娱乐平台公司/).textContent).toContain("公司自己经营的请把合作方式选为自营");
 

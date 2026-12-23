@@ -1,6 +1,6 @@
 package com.complex.platform.governance.review;
 
-// 文件版本：V0.54
+// 文件版本：V0.55
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -61,6 +61,7 @@ public class SupervisorReviewService {
     // M087-A-03（PGM-1.10.1「税费规则与税费调整须经财务审核、税务审核、法务审核，再由顶层平台公司的老板最终确认后生效」）：
     // 税费调整固定三条平行线 + 主线到最高权限（老板最终确认）；发起时须为每条线指定最终审批人。
     static final String TAX_RULE_ADJUST_ACTION = "finance.tax_rule.adjust";
+    public static final String BUSINESS_ENTITY_SUSPEND_ACTION = "governance.business_entity.suspend";
 
     // CG-12（BSM:1478 / BSM:1487 / ENUM:283 / PRD:757、779）：涉及员工的人力操作——员工状态变更、奖惩、员工申诉——
     // 固定走「HR 会签（平行线 hr_review）＋该员工直属领导向上三级（主线）」档，全部通过才生效。
@@ -191,6 +192,11 @@ public class SupervisorReviewService {
             // 第十八批 E 段第 20 条（PGM:659「一个商户要在别的项目经营的，由能管理商户档案的人在商户档案里加经营项目，要经过审批才生效」）：
             // 恒阻断；发起人沿直接上级链到其指定的最终审批人（PGM:528），申请人不得审批（PGM:529，approve 现有闸）。
             new SupervisorReviewPolicyRecord("merchant_project_add", "merchant.project.add", 0, 1, true,
+                    List.of("reason"), "active", "one_level_up"),
+            // 第 775 条 775-R2（ENUM:238「暂停与列入黑名单由运营部门决定」；规矩 101）：公司改暂停、黑名单只要运营审核线同意，不生成主线；改其余状态走直接上级。
+            new SupervisorReviewPolicyRecord("business_entity_suspend", BUSINESS_ENTITY_SUSPEND_ACTION, 0, 1, true,
+                    List.of("reason"), "active", "specific_role", null, List.of("operation_review")),
+            new SupervisorReviewPolicyRecord("business_entity_status_change", "governance.business_entity.status_change", 0, 1, true,
                     List.of("reason"), "active", "one_level_up"),
             // 第十八批 F 段第 14 条 14-R1（BSM:1642「补录一律进入主管复核队列，复核通过才生效；涉及金额、销售归属、提成或责任认定的补录，
             // 须由被影响方之外的主管复核」）：人工补录三类对象各一条恒阻断策略，被影响方以直接受益人登记（approve 现有闸拒其复核）；
@@ -471,7 +477,7 @@ public class SupervisorReviewService {
                                 "SUPERVISOR_SELF_REVIEW_FORBIDDEN", "操作发起人不能复核自己发起的操作");
                     }
                     List<ApprovalChainNode> nodes = supervisorReviewRepository.listChainNodes(id);
-                    if (nodes.isEmpty() || ("approved".equals(decision)
+                    if (nodes.isEmpty() || ("approved".equals(decision) && !BUSINESS_ENTITY_SUSPEND_ACTION.equals(pending.actionType())
                             && nodes.stream().noneMatch(n -> ApprovalChainNode.MAIN_LINE.equals(n.lineCode())))) {
                         throw ApiException.forbidden("APPROVAL_CHAIN_UNRESOLVED",
                                 "审批链未生成；请补齐组织层级、人事会签配置及有效授权后重新生成审批链");
@@ -959,8 +965,10 @@ public class SupervisorReviewService {
             }
         } else {
             nodes = chainService.generate(reviewId, initiatedBy, beneficiaryId, level, finalApproverId, lines, requiredLevel);
-            // PGM:528，主线缺失时不能只靠平行会签通过。最高权限终审本身就是合法的主线。
-            if (submitting && nodes.stream().noneMatch(n -> ApprovalChainNode.MAIN_LINE.equals(n.lineCode()))
+            // PGM:528，主线缺失时不能只靠平行会签通过。最高权限终审本身就是合法的主线。规矩 101：公司改暂停、黑名单只要运营部门同意，不留主线。
+            if (BUSINESS_ENTITY_SUSPEND_ACTION.equals(actionType)) {
+                nodes = nodes.stream().filter(n -> !ApprovalChainNode.MAIN_LINE.equals(n.lineCode())).toList();
+            } else if (submitting && nodes.stream().noneMatch(n -> ApprovalChainNode.MAIN_LINE.equals(n.lineCode()))
                     && !authorizationService.isMasterAuthority(authorizationService.currentActor())) {
                 throw ApiException.conflict("DIRECT_SUPERIOR_REQUIRED", "该事项须由发起人的上级审批，当前没有可审批的上级。请维护组织层级或由具备权限且有上级的员工发起");
             }

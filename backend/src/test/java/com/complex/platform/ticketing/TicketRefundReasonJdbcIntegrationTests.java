@@ -1,8 +1,9 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -142,7 +143,7 @@ class TicketRefundReasonJdbcIntegrationTests {
         }
     }
 
-    /** BSM:806「系统完整记录退款原因、责任主体……」：每笔退款（含票种规则明确允许）都须写明责任主体（主体主数据中在用的法律主体）。 */
+    /** BSM:806「系统完整记录退款原因、责任主体……」：每笔退款（含票种规则明确允许）都须写明责任主体（主体主数据中的法律主体）。 */
     @Test
     void everyReasonRequiresResponsibleEntity() {
         jdbcTemplate.update("UPDATE ticket_types SET refundable = TRUE WHERE id = ?", "tt_tk05r1_" + suffix);
@@ -155,6 +156,15 @@ class TicketRefundReasonJdbcIntegrationTests {
         assertThatThrownBy(() -> refundService.requestRefund(request("r1-badent", "duplicate_charge", "be_missing_" + suffix, instA)))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).code()).isEqualTo("REFUND_RESPONSIBLE_ENTITY_REQUIRED");
+    }
+
+    /** 第十八批 EV 段 775-R3（BSM:806「系统完整记录退款原因、责任主体……」）：公司暂停后店照常营业，客人退票仍记它为责任主体。 */
+    @Test
+    void suspendedCompanyIsStillRecordedAsResponsibleEntity() {
+        jdbcTemplate.update("UPDATE business_entities SET status = 'suspended' WHERE id = ?", entityId);
+        assertThatCode(() -> refundService.requestRefund(request("r775", "event_cancelled", entityId, instA))).doesNotThrowAnyException();
+        assertThat(jdbcTemplate.queryForList("SELECT responsible_entity_id FROM ticket_refunds WHERE target_id = ?", String.class, orderId))
+                .containsExactly(entityId);
     }
 
     /** 五种情形之外：只能由最高权限逐笔放行——非最高权限审批人拒，最高权限批准生效。 */

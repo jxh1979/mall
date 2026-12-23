@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.access.staff.StaffPayrollModels.*;
 import static com.complex.platform.common.Strings.requireText;
@@ -47,8 +47,9 @@ public class StaffPayrollConfigurationService {
     }
     record Scope(AccessActor actor,AuthorizationService.ProjectReach reach) {}
     Scope scope(String permission) {auth.requirePermission(permission);var actor=auth.currentActor();return new Scope(actor,auth.projectReach(actor,permission));}
+    /** 第十八批 EV 段 771-R1（PGM:659）：可触及范围不含对方公司，挂商户的员工按项目与商户判，不核发薪公司；没有商户的公司自有员工照旧核。 */
     void requireScope(Scope scope,String project,String merchant,String payer) {
-        if(!scope.reach().covers(project) || (payer!=null&&!scope.reach().covers(payer))
+        if(!scope.reach().covers(project) || (merchant==null&&payer!=null&&!scope.reach().covers(payer))
             || (scope.actor().merchantId()!=null&&!Objects.equals(scope.actor().merchantId(),merchant)))
             throw ApiException.forbidden("PAYROLL_SCOPE_MISMATCH","无权处理该项目、商户或发薪主体的工资");
     }
@@ -283,7 +284,9 @@ public class StaffPayrollConfigurationService {
                 var account=access.findUserById(user).orElseThrow(()->invalid("批准人账号不存在"));
                 if(!auth.holdsPermissionViaRole(user,"staff.performance.rule.approve"))throw invalid("批准人须持经营主体总经理的正式扣分规则审批授权");
                 var actor=new AccessActor(account.id(),account.username(),account.accountType(),account.organizationId(),account.merchantId(),account.status());
-                requireScope(new Scope(actor,auth.projectReach(actor,"staff.performance.rule.approve")),row.projectId(),row.merchantId(),row.ownerCompanyId());
+                // BSM:1490 分值表须经该经营公司总经理批准：挂商户的表，批准人也须触及经营公司；本店账号照旧按同一商户判。
+                requireScope(new Scope(actor,auth.projectReach(actor,"staff.performance.rule.approve")),row.projectId(),
+                    actor.merchantId()==null?null:row.merchantId(),row.ownerCompanyId());
             }
         }
         if(!CALENDAR.equals(d.objectType())&&!"staff_performance_rule".equals(d.objectType())) {
@@ -429,7 +432,7 @@ public class StaffPayrollConfigurationService {
     /** 只用于读（方案、期间事实、评分调整、试算、工资单可见）。第十八批 E 段 20-R3：商户账号只按商户，看得到各经营项目里本商户的；写入口用 requireScope。 */
     boolean visible(Scope s,String p,String m,String c){
         if(!s.reach().platformAdmin()&&s.actor().merchantId()!=null)return Objects.equals(s.actor().merchantId(),m);
-        return s.reach().covers(p)&&(c==null||s.reach().covers(c))&&(s.actor().merchantId()==null||Objects.equals(s.actor().merchantId(),m));}
+        return s.reach().covers(p)&&(m!=null||c==null||s.reach().covers(c))&&(s.actor().merchantId()==null||Objects.equals(s.actor().merchantId(),m));}
     static String id(String prefix){return prefix+"_"+UUID.randomUUID().toString().replace("-","");}
     static String version(int seq){return "V"+(seq/100)+"."+String.format("%02d",seq%100);}
     String encode(Object value){try{return json.writeValueAsString(value);}catch(Exception e){throw invalid("工资依据无法保存");}}

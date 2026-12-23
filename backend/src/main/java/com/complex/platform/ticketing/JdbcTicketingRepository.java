@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -1708,9 +1708,9 @@ class JdbcTicketingRepository implements TicketingRepository {
     }
 
     @Override
-    public boolean isActiveBusinessEntity(String id) {
+    public boolean businessEntityExists(String id) {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM business_entities WHERE id = :id AND status = 'active')",
+                "SELECT EXISTS (SELECT 1 FROM business_entities WHERE id = :id)",
                 Map.of("id", id), Boolean.class));
     }
 

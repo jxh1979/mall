@@ -1,4 +1,4 @@
-// 文件版本：V0.27
+// 文件版本：V0.28
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { CnDatePicker } from "../components/CnDatePicker";
@@ -266,7 +266,7 @@ export function ContractWorkbenchPage({ api, user, setActionResult, setGlobalErr
         setMerchantNames(Object.fromEntries((merchants ?? []).filter((m) => m.displayName || m.companyName).map((m) => [m.id, (m.displayName ?? m.companyName) as string])));
         setMerchants(merchants ?? []);
         const ents = await api.get<BusinessEntityRow[]>("/api/v1/platform/business-entities");
-        setEntities(ents ?? []);
+        setEntities((ents ?? []).filter((row) => row.status === "active"));   // 775-R4：不在用的公司不能新签
       } catch {
         /* 无权限或接口失败 → 保持空字典 */
       }

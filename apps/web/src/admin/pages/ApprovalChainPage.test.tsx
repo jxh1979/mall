@@ -6,7 +6,7 @@ import { AdminApi } from "../client/adminClient";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 import { ok, retroApp } from "./retro/retroTestData";
 
-// 文件版本：V0.23
+// 文件版本：V0.24
 
 function raw(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, code: "OK", message: "success", data }), { status: 200, headers: { "content-type": "application/json" } });
@@ -300,6 +300,7 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
       "contract.expiry_termination", "contract.change", "energy.reading_anomaly_confirm", "energy.review_settings", "dealer.delivery_resolution",
       "inventory.quarantine_disposition", "inventory.transfer_order.cancel", "inventory.transfer_order.unreturnable", "facility.equipment.scrap", "work_order.bearer_dispute",
       "leasing.blacklist_exception", "leasing.intent.key_stage", "merchant.project.add", "inventory.trace.scan_backfill", "bar.sales.backfill", "bar.service.backfill",
+      "governance.business_entity.suspend", "governance.business_entity.status_change",   // 第 775 条 775-R2：公司改状态。
       "amusement.project.merchant_change",   // 第十八批 DA 段第 435 条 435-R2（第十八批裁决 99②）：游乐项目改正所属商户。
       "customer.stored_value.counter_topup_reversal",   // 第十八批 CT 段第 424 条（第十八批裁决 105 A4）：柜台充值撤销。
       "customer.stored_value.freeze_change",   // 第十八批 EC 段第 638 条（看-26）：冻结、解冻客人通用卡。
@@ -322,7 +323,7 @@ describe("ApprovalChainPage 审批链与节点裁决", () => {
     const accessActions = ["access.role_viewable_projects.reduce", "access.position_role_template.delete", "access.scope_change", "access.scope_change.money",
       "access.grant_request", "access.grant_request.money"];
     const objectTypes = ["staff_profile", "staff_payroll_adjustment", "staff_payroll_adjustment_appeal", "contract", "bar_bill", "access_grant_request",
-      "facility_equipment_scrap", "work_order_bearer_dispute", "parking_manual_release", "leasing_blacklist_exception", "leasing_intent", "merchant_project_request", "compliance_expiry_item",
+      "facility_equipment_scrap", "work_order_bearer_dispute", "parking_manual_release", "leasing_blacklist_exception", "leasing_intent", "merchant_project_request", "compliance_expiry_item", "business_entity_status_request",
       "amusement_project_merchant_change_request",   // 第十八批 DA 段第 435 条 435-R2
       "stored_value_counter_topup_reversal_request",   // 第十八批 CT 段第 424 条（第十八批裁决 105 A4）
       "stored_value_freeze_request",   // 第十八批 EC 段第 638 条（看-26）

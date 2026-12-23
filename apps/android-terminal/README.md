@@ -1,6 +1,6 @@
 # Android 终端 P0
 
-文件版本：V0.07
+文件版本：V0.08
 
 工作手机考勤：领取前选择本班并校准时间；NFC、扫码和离充电事件先以固定编号持久保存，重试不改原事件。实际时刻须匹配服务器时间锚、同次启动和领用班次；无法核实的事件上传后显示待复核，不用登录或上传时间替代。领取页可查看服务端事件及重试未传队列。本班结束由获授权人员确认工作和收尾完成、实际收到手机后办理归还；故障换机由有效夜班值班经理办理，旧机归还、新机领用沿原班，不能重复记上班或提前结束原班。
 
@@ -30,7 +30,7 @@ npm run android:p0:smoke
 npm run android:p0:apk
 ```
 
-说明：`android:p0:build` 与 `android:p0:smoke` 验证 Kotlin 终端核心；`android:p0:smoke` 会自动打包并启动一个临时 P0 后端，默认使用 `http://127.0.0.1:18081` 和测试管理员 `admin/admin-pass`，烟测结束后自动停止，不依赖人工预先启动后端，也不得使用真实生产管理员密码做 smoke；`android:p0:apk` 验证 APK 壳工程，并要求 Android SDK 可访问。根脚本会优先使用 Gradle Wrapper；若项目目录没有 Wrapper，则使用系统 Gradle。160 或本机未完成 Java 21、Gradle/Wrapper、Android SDK 准备前，不得把 Android P0 构建、smoke 或 APK 验收标记为完成。
+说明：`android:p0:build` 与 `android:p0:smoke` 验证 Kotlin 终端核心；`android:p0:smoke` 会自动打包并启动一个临时 P0 后端，默认使用 `http://127.0.0.1:18081` 和测试管理员 `admin/admin-pass`，烟测结束后自动停止，不依赖人工预先启动后端，也不得使用真实生产管理员密码做 smoke；跑之前须先备好一个能审批传媒票上架的账号（传媒公司的人，且是该测试管理员的直接上级），用 `P0_APPROVER_USERNAME`、`P0_APPROVER_PASSWORD` 传入；真跑前还要备好已生效的销售合同配置，没有的停在下单；`android:p0:apk` 验证 APK 壳工程，并要求 Android SDK 可访问。根脚本会优先使用 Gradle Wrapper；若项目目录没有 Wrapper，则使用系统 Gradle。160 或本机未完成 Java 21、Gradle/Wrapper、Android SDK 准备前，不得把 Android P0 构建、smoke 或 APK 验收标记为完成。
 
 APK 壳工程健康检查默认连接 `https://192.168.88.160/api/v1/system/health`。如需覆盖地址，使用 `COMPLEX_ANDROID_API_BASE_URL`；同时必须把 host 写入 `COMPLEX_ANDROID_API_ALLOWED_HOSTS`，默认允许 `192.168.88.160,localhost,127.0.0.1,::1`。非本地 smoke 地址必须使用 HTTPS，防止构建变量误配到非授权目标。
 

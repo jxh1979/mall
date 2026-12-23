@@ -1,4 +1,4 @@
-// 文件版本：V0.39
+// 文件版本：V0.40
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -700,6 +700,42 @@ test.describe("batch05 governance binding fields acceptance", () => {
     for (const value of ["binding-1", "2026-06-01", "2027-05-31", "合同主体确认"]) {
       await expect(drawer).toContainText(value);
     }
+  });
+
+  // 第十八批 EV 段第 775 条 775-R4（规矩 48、101）。
+  test("ADM-GOV-002 对方公司改成暂停只等运营部门审批，提交后写等谁、可撤回", async ({ page }) => {
+    await installMockApi(page);
+    const requests: Array<Record<string, unknown>> = [];
+    let submitted: Record<string, unknown> = {};
+    await page.route("**/api/v1/access/users**", (route) => route.fulfill({ json: { code: "OK", data: [{ id: "usr-ops", username: "yunying", account_type: "staff" }] } }));
+    await page.route("**/api/v1/platform/business-entities**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith("/withdraw")) {
+        requests[0]!.status = "withdrawn";
+      } else if (route.request().method() === "POST") {
+        submitted = route.request().postDataJSON();
+        requests.unshift({ id: "besr-1", business_entity_id: "be-cp", to_status: submitted.to_status, status: "pending_approval",
+          requested_by: "user-1", pending_approver_id: "usr-ops", pending_approver_name: "王运营" });
+      }
+      const data = path.endsWith("/status-requests") && route.request().method() === "GET" ? requests
+        : path.endsWith("/shops-in-use") ? { in_use: true, shops: "测试餐厅" }
+        : path.endsWith("/business-entities") ? [{ id: "be-cp", entity_name: "测试餐饮公司", entity_role: "management_company", status: "active" }] : requests[0];
+      await route.fulfill({ json: { code: "OK", data } });
+    });
+    await adminLogin(page);
+    await openAdminRoute(page, remainingRoutes.find((item) => item.pageId === "ADM-GOV-002")!);
+    await page.getByTestId("business-entity-actions-be-cp").click();
+    await page.getByTestId("business-entity-status-be-cp").click();
+    await page.getByTestId("business-entity-status-to").selectOption("suspended");
+    await expect(page.getByTestId("business-entity-status-impact")).toContainText("名下在营店：测试餐厅；这些店照常营业");
+    await page.getByTestId("business-entity-status-reason").fill("经营异常");
+    await expect(page.getByTestId("business-entity-status-submit")).toBeDisabled();
+    await page.getByTestId("business-entity-status-approver").selectOption("usr-ops");
+    await page.getByTestId("business-entity-status-submit").click();
+    await expect(page.getByTestId("business-entity-pending-be-cp")).toContainText("申请改为暂停，待王运营（usr-ops）审批");
+    expect(submitted).toMatchObject({ to_status: "suspended", reason: "经营异常", final_approver_id: "usr-ops" });
+    await page.getByTestId("business-entity-withdraw-be-cp").click();
+    await expect(page.getByTestId("business-entity-pending-be-cp")).toHaveCount(0);
   });
 
   test("NAV-GOV-01 准入审计关联真实商户，资料齐全不等于审批通过", async ({ page }) => {

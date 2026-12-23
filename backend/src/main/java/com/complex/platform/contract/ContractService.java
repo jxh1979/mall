@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.40
+// 文件版本：V0.41
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -21,6 +21,7 @@ import com.complex.platform.contract.dto.ContractSubmitRequest;
 import com.complex.platform.contract.dto.DepositRefundWaitSettingRequest;
 import com.complex.platform.contract.dto.SpaceExpiryColorRuleRequest;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.governance.MerchantOperationEntityGate;
 import com.complex.platform.governance.MerchantRecord;
 import com.complex.platform.governance.PlatformRepository;
 import com.complex.platform.governance.SpaceRecord;
@@ -304,6 +305,9 @@ public class ContractService implements com.complex.platform.finance.Termination
             if (existing != null) {
                 return existing;
             }
+        }
+        if (platformRepository != null) {   // 775-R3：不在用的公司不能新签；续租与变更不经这里
+            MerchantOperationEntityGate.requireInUse(platformRepository, actual.contractSubjectId(), actual.operationSubjectId(), actual.settlementSubjectId());
         }
         Instant now = Instant.now();
         Map<String, Object> rentTerms = new HashMap<>(inTerms);

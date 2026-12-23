@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AuthorizationService;
@@ -645,8 +645,9 @@ public class PurchaseWorkflowService {
         if(c.purchasableScope()==null||!c.purchasableScope().contains(item))throw invalid("商品不在合同明确可采购范围");
         var terms=readTerms(contractFacts(c.id()).get("settlement_terms"));if(terms==null)throw incomplete();terms.requirePricesFor(c.purchasableScope());requirePurchaser(c,terms);
     }
+    /** 775-R3：我方公司在用只在签合同时核；公司暂停、拉黑后名下的店照常营业，照已批准的合同采购不再核。 */
     private void requirePurchaser(SupplyContractRecord c,PurchaseContractTerms terms) {
-        if(count("SELECT count(*) FROM business_entities e JOIN business_entity_projects p ON p.business_entity_id=e.id WHERE e.id=? AND e.status='active' AND p.project_id=?",terms.purchaserEntityId(),c.projectId())!=1)
+        if(count("SELECT count(*) FROM business_entities e JOIN business_entity_projects p ON p.business_entity_id=e.id WHERE e.id=? AND (e.status='active' OR ?) AND p.project_id=?",terms.purchaserEntityId(),"approved".equals(c.approvalStatus()),c.projectId())!=1)
             throw invalid("合同我方主体须为该综合体已关联的有效公司");
         if(c.merchantId()!=null&&count("SELECT count(*) FROM merchants m WHERE m.id=? AND m.business_entity_id=? AND (m.project_id=? OR EXISTS(SELECT 1 FROM merchant_projects mp WHERE mp.merchant_id=m.id AND mp.project_id=?))",c.merchantId(),terms.purchaserEntityId(),c.projectId(),c.projectId())!=1)
             throw invalid("商户自采主体与商户及项目归属不一致");

@@ -1,8 +1,9 @@
 package com.complex.platform.governance;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.common.api.ApiException;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -16,7 +17,11 @@ import java.util.Set;
 public final class MerchantOperationEntityGate {
 
     // ponytail: 四家域公司按 V354 出厂编号认；将来另建同类公司时改成在主体档案上加标记
-    private static final Set<String> DOMAIN_COMPANIES = Set.of("be_ent_platform", "be_amusement", "be_media", "be_central_catering");
+    public static final Set<String> DOMAIN_COMPANIES = Set.of("be_ent_platform", "be_amusement", "be_media", "be_central_catering");
+
+    /** 经营主体状态中文名（ENUM:238；归档走存档操作，不在此列）。 */
+    static final Map<String, String> STATUS_NAMES = Map.of("pending_admission", "待准入", "active", "正常", "suspended", "暂停",
+            "terminated", "终止", "blacklisted", "黑名单");
 
     private MerchantOperationEntityGate() {
     }
@@ -24,6 +29,19 @@ public final class MerchantOperationEntityGate {
     /** 平台自己的公司：城市项目公司按角色认，四家域公司按编号认；顶层平台公司不算（JDQ3-01），登记为 management_company 的对方公司不算。 */
     public static boolean platformOwnCompany(BusinessEntityRecord entity) {
         return "project_company".equals(entity.entityRole()) || DOMAIN_COMPANIES.contains(entity.id());
+    }
+
+    /** 第 775 条 775-R3（ENUM:238；规矩 12）：不在用的公司不能新用于商户建档、主体绑定、起草合同；空的与查不到的由各入口自己的校验管。 */
+    public static void requireInUse(PlatformRepository repository, String... entityIds) {
+        for (String id : entityIds) {
+            if (id == null) {
+                continue;
+            }
+            repository.findBusinessEntityById(id.trim()).filter(entity -> !"active".equals(entity.status())).ifPresent(entity -> {
+                throw ApiException.conflict("BUSINESS_ENTITY_NOT_ACTIVE", "公司「" + entity.entityName() + "」当前为"
+                        + STATUS_NAMES.getOrDefault(entity.status(), "归档") + "，不能用于新签约、新绑定；恢复正常后再用");
+            });
+        }
     }
 
     /** 非自营（含合作方式未定）商户的运营主体不能是平台自己的公司。 */

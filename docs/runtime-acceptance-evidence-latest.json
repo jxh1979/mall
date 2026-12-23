@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-23T07:03:23.505Z",
+  "generated_at": "2026-12-23T07:18:50.026Z",
   "git": {
-    "head": "4171878070a1e4d8787d226e878f322620448a7f",
-    "head_short": "417187807",
-    "branch": "feature/business-code-batch182-20261106",
+    "head": "2eb689b0ea3e2d3cdf2cc7146b1aaab72b8875db",
+    "head_short": "2eb689b0e",
+    "branch": "feature/business-code-batch172-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "ab0e4e8baabaab7a2dc73a330f8a30a52e0796873dc61f2a3928e9f02b54f594",
-    "source_fingerprint_file_count": 4222,
+    "source_fingerprint": "64e6990dc0169812c0c36e3205ec82999940e1d75e4446b495bcf32b6404d305",
+    "source_fingerprint_file_count": 4231,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 900,
-    "tests": 9235,
+    "suites": 903,
+    "tests": 9255,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-23T07:03:22.743Z",
+    "latest_mtime": "2026-12-23T07:18:49.259Z",
     "passed": true
   },
   "web_unit_source": {
@@ -198,6 +198,7 @@
       "apps/web/src/admin/pages/BusinessAnalyticsPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/BusinessAnalyticsPage.metricdetail.test.tsx",
       "apps/web/src/admin/pages/BusinessAnalyticsPage.test.tsx",
+      "apps/web/src/admin/pages/BusinessEntityMaintenanceActions.test.tsx",
       "apps/web/src/admin/pages/ComplaintFollowupDialog.test.tsx",
       "apps/web/src/admin/pages/ComplianceRemindersPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/ComplianceRemindersPage.test.tsx",
@@ -484,8 +485,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 422,
-    "test_count_from_source": 2640
+    "file_count": 423,
+    "test_count_from_source": 2648
   },
   "web_build": {
     "dist_index_exists": true,
@@ -506,15 +507,15 @@
     "asset_count": 188,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-C5_szepg.js",
+        "path": "apps/web/dist/assets/main-CmaU9u2w.js",
         "size_bytes": 4371,
-        "mtime": "2026-12-23T06:51:29.352Z"
+        "mtime": "2026-12-23T07:06:55.933Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-23T06:51:29.359Z"
+      "mtime": "2026-12-23T07:06:55.939Z"
     },
     "no_main_bundle_warning_expected": true
   },
@@ -533,7 +534,7 @@
         "tests/e2e/order-tickets-live-evidence.spec.ts",
         "tests/e2e/property-fee-evidence.spec.ts"
       ],
-      "test_count_from_source": 48
+      "test_count_from_source": 49
     },
     "real_backend": {
       "report_path": "playwright-report-real-backend/index.html",

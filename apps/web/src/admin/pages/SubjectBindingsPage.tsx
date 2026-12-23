@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -34,8 +34,13 @@ const BINDING_ACTIONS: ReadonlyArray<{ code: string; label: string }> = [
 const BINDING_MANAGE_PERMISSION = "entity.binding.manage";
 
 const BINDING_STATUS_LABELS: Record<string, string> = { active: "有效", inactive: "停用", suspended: "暂停" };
-function formatBindingStatus(code?: string | null) {
-  return code ? BINDING_STATUS_LABELS[code] ?? "未识别状态" : "—";
+// 第 770 条 770-R2：没有结束日的 inactive 是等生效日（到日由后台作业自动启用），有结束日的才是停用。
+function formatBindingStatus(row?: BindingRow | null) {
+  if (row?.status === "inactive" && row.effectiveFrom && !row.effectiveTo) {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+    return row.effectiveFrom > today ? "待生效" : "已到生效日，未能自动生效（可选「启用」提交，会写明原因）";
+  }
+  return row?.status ? BINDING_STATUS_LABELS[row.status] ?? "未识别状态" : "—";
 }
 
 const TEXT = {
@@ -95,7 +100,7 @@ export function SubjectBindingsPage({ api, setActionResult, setGlobalError, effe
         { label: "运营主体编号", value: display(row.operationEntityId) },
         { label: "合同主体编号", value: display(row.contractEntityId) },
         { label: "结算主体编号", value: display(row.settlementEntityId) },
-        { label: "状态", value: formatBindingStatus(row.status) },
+        { label: "状态", value: formatBindingStatus(row) },
         { label: "生效起", value: display(row.effectiveFrom) },
         { label: "生效止", value: display(row.effectiveTo) },
         { label: "变更原因", value: display(row.changeReason) },
@@ -199,7 +204,7 @@ export function SubjectBindingsPage({ api, setActionResult, setGlobalError, effe
                   <div className="admin-kpi-card admin-kpi-card--clickable"><span>本页唯一绑定对象</span><button type="button" className="admin-kpi-value" data-testid="subject-bindings-kpi-unique" onClick={() => enterKpiFocus()}>{uniqueObjects}</button><small>唯一绑定</small></div>
                   <div className="admin-kpi-card admin-kpi-card--clickable"><span>本页生效绑定</span><button type="button" className="admin-kpi-value" data-testid="subject-bindings-kpi-active" onClick={() => enterKpiFocus("active")}>{activeCount}</button><small>生效中</small></div>
                   <div className="admin-kpi-card"><span>本页合同主体</span><strong>{bindings.filter((row) => row.contractEntityId).length}</strong><small>含合同主体的绑定记录</small></div>
-                  <div className="admin-kpi-card"><span>选中绑定</span><strong className="admin-kpi-value--text" title={selected?.merchantId ?? "-"}>{selected?.merchantId ?? "-"}</strong><small>{selected?.status ? formatBindingStatus(selected.status) : "-"}</small></div>
+                  <div className="admin-kpi-card"><span>选中绑定</span><strong className="admin-kpi-value--text" title={selected?.merchantId ?? "-"}>{selected?.merchantId ?? "-"}</strong><small>{selected?.status ? formatBindingStatus(selected) : "-"}</small></div>
                 </div>
 
                 <div className="admin-form-grid">
@@ -235,7 +240,7 @@ export function SubjectBindingsPage({ api, setActionResult, setGlobalError, effe
                     <td>{display(row.operationEntityId)}</td>
                     <td>{display(row.contractEntityId)}</td>
                     <td>{display(row.settlementEntityId)}</td>
-                    <td>{formatBindingStatus(row.status)}</td>
+                    <td>{formatBindingStatus(row)}</td>
                     <td>{display(row.effectiveFrom)}</td>
                     <td>{display(row.changeReason)}</td>
                   <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看主体绑定详情" onClick={(event) => { event.stopPropagation(); openBindingDetail(row); }}>查看详情</button></td></tr>

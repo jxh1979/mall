@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -5522,9 +5522,13 @@ class AccessJdbcIntegrationTests {
     // 主体表里的一个主体（城市项目公司、域主管公司或顶层平台主体），带一名归属该主体的员工；返回员工编号。
     private String m736EntityStaff(M736Fixture f, String tag, String entityRole, String status) {
         String entity = "be_m736_" + tag + "_" + f.suffix();
-        String staff = "usr_m736_" + tag + "_" + f.suffix();
         jdbcTemplate.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at) "
                 + "VALUES (?, ?, ?, ?, now(), now())", entity, "M736 " + tag + " " + f.suffix(), entityRole, status);
+        return m736StaffOf(entity, tag, f);
+    }
+
+    private String m736StaffOf(String entity, String tag, M736Fixture f) {
+        String staff = "usr_m736_" + tag + "_" + f.suffix();
         repository.createUser(new AccessUser(staff, staff, "staff", entity, null, "active", Instant.now()));
         return staff;
     }
@@ -5768,9 +5772,11 @@ class AccessJdbcIntegrationTests {
         reachable.put(f.staffB(), "乙项目员工");
         reachable.put(m736EntityStaff(f, "city", "project_company", "active"), "城市项目公司员工");
         reachable.put(m736EntityStaff(f, "cityoff", "project_company", "inactive"), "停用的城市项目公司员工");
-        reachable.put(m736EntityStaff(f, "dom", "management_company", "active"), "在用的域主管公司员工");
+        reachable.put(m736StaffOf("be_media", "dom", f), "在用的域主管公司员工");
         java.util.Map<String, String> unreachable = new java.util.LinkedHashMap<>();
-        unreachable.put(m736EntityStaff(f, "domoff", "management_company", "inactive"), "停用的域主管公司员工");
+        jdbcTemplate.update("UPDATE business_entities SET status = 'inactive' WHERE id = 'be_amusement'");
+        unreachable.put(m736StaffOf("be_amusement", "domoff", f), "停用的域主管公司员工");
+        unreachable.put(m736EntityStaff(f, "cp", "management_company", "active"), "对方公司员工"); // 第十八批 EV 段 771-R1：对方公司同登记为 management_company，不算域主管公司
         unreachable.put(m736EntityStaff(f, "top", "platform", "active"), "顶层平台主体员工");
         String adminInB = "usr_m736_pa_b_" + f.suffix();
         String vendorInB = "usr_m736_vendor_b_" + f.suffix();

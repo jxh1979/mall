@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 import React from "react";
 import { CnDatePicker } from "../components/CnDatePicker";
 import { AdminDataState } from "../components/AdminDataState";
@@ -275,7 +275,7 @@ export function LeasingWorkbenchPage({ api, user, setActionResult, setGlobalErro
           api.get<BusinessEntityRow[]>("/api/v1/platform/business-entities"),
           api.get<AccessUserRow[]>("/api/v1/access/users"),
         ]);
-        setSpaces(sp ?? []); setMerchantList(mc ?? []); setEntities(en ?? []); setSalesUsers(us ?? []);
+        setSpaces(sp ?? []); setMerchantList(mc ?? []); setEntities((en ?? []).filter((x) => x.status === "active")); setSalesUsers(us ?? []);
       } catch { /* 无权限→保持空字典 */ }
       try {
         setProjects((await api.get<GovernanceProjectRow[]>("/api/v1/platform/projects")) ?? []);

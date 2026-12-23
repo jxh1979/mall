@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AccessRepository;
@@ -160,7 +160,8 @@ public class PayrollTaxService {
     private PayrollTaxAssessment draftCompletePayrollAssessment(PayrollTaxAssessment.DraftRequest r) {
         var original=payrollCalculation(r.payrollCalculationId());
         var actor=auth.currentActor();var reach=auth.projectReach(actor,MANAGE);
-        if(!reach.covers(original.projectId())||!reach.covers(original.payerCompanyId())
+        // 第十八批 EV 段 771-R1（PGM:659）：可触及范围不含对方公司，挂商户的员工按项目与商户判，不核发薪公司（本类下同）
+        if(!reach.covers(original.projectId())||original.merchantId()==null&&!reach.covers(original.payerCompanyId())
                 ||actor.merchantId()!=null&&!Objects.equals(actor.merchantId(),original.merchantId()))
             throw ApiException.forbidden("STAFF_SCOPE_MISMATCH","无权认定该完整工资原件");
         if(!original.userId().equals(r.userId())||!original.month().equals(r.month())||r.professionalTaxCent()==null
@@ -201,7 +202,7 @@ public class PayrollTaxService {
             if(original.payrollCalculationId()==null)employee(original.userId(),MANAGE);
             else {
                 var actor=auth.currentActor();var reach=auth.projectReach(actor,MANAGE);
-                if(!reach.covers(original.projectId())||!reach.covers(original.payerCompanyId())
+                if(!reach.covers(original.projectId())||original.merchantId()==null&&!reach.covers(original.payerCompanyId())
                     ||actor.merchantId()!=null&&!Objects.equals(actor.merchantId(),original.merchantId()))
                     throw ApiException.forbidden("STAFF_SCOPE_MISMATCH","无权处理原完整工资的税务认定");
             }
@@ -267,7 +268,7 @@ public class PayrollTaxService {
         // 第十八批 E 段 20-R4 扫尾：查看凭据时商户账号只比商户（与认定列表同口径）；上传仍须可触及原认定项目与发薪主体
         String readMerchant=reading?auth.currentMerchantIdQuietly().orElse(null):null;
         if(readMerchant!=null?!readMerchant.equals(row.merchantId()):(!auth.canReachProject(actor,row.projectId(),evidencePermission)
-                || (row.payrollCalculationId()!=null&&!auth.canReachProject(actor,row.payerCompanyId(),evidencePermission))
+                || (row.payrollCalculationId()!=null&&row.merchantId()==null&&!auth.canReachProject(actor,row.payerCompanyId(),evidencePermission))
                 || (actor.merchantId()!=null && !Objects.equals(actor.merchantId(),row.merchantId()))))
             throw ApiException.forbidden("TAX_EVIDENCE_SCOPE_MISMATCH","税务认定不在证据权限的实际项目和商户范围内");
         return row.merchantId();
@@ -282,7 +283,7 @@ public class PayrollTaxService {
     private boolean recordInScope(PayrollTaxAssessment row,String permission) {
         var actor=auth.currentActor();
         return auth.canReachProject(actor,row.projectId(),permission)
-                && (row.payrollCalculationId()==null || auth.canReachProject(actor,row.payerCompanyId(),permission))
+                && (row.payrollCalculationId()==null || row.merchantId()!=null || auth.canReachProject(actor,row.payerCompanyId(),permission))
                 && (actor.merchantId()==null || Objects.equals(actor.merchantId(),row.merchantId()));
     }
     private void requireRecordScope(PayrollTaxAssessment row,String permission) {

@@ -1,4 +1,4 @@
-// 文件版本：V0.19
+// 文件版本：V0.20
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -18,6 +18,7 @@ import { MerchantLeasingFollowUps } from "../components/MerchantLeasingFollowUps
 import { CounterpartyCompanyCreateModal } from "../components/CounterpartyCompanyCreateModal";
 import { MerchantEntityBindingCreateModal } from "../components/MerchantEntityBindingCreateModal";
 import { entityRoleLabel, isPlatformOwnCompany } from "./platformOwnCompany";
+import { BusinessEntityMaintenanceActions, type EntityStatusRequestRow } from "./BusinessEntityMaintenanceActions";
 
 type MerchantRow = MerchantAdmissionRow & { projectId?: string | null };
 // 第十八批 DV 段第 722 条 722-R3：四类主体绑定列表（GET /api/v1/platform/business-entity-bindings）只取判「已有绑定」要用的字段。
@@ -193,6 +194,12 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
     (page, size) => canEntityView ? api.getPaged<BindingRow>("/api/v1/platform/business-entity-bindings?page=" + page + "&size=" + size)
       : Promise.resolve({ items: [] as BindingRow[], total: 0, page: 1, size }),
     500);
+  // 第 775 条 775-R4：公司改状态申请（新的在前），待审批的写在公司行上。
+  const canEntityManage = hasPermissions(effectivePermissions, ["entity.binding.view", "entity.binding.manage"]);
+  const statusRequestRows = useServerPagedRows(
+    (page, size) => canEntityManage ? api.getPaged<EntityStatusRequestRow>("/api/v1/platform/business-entities/status-requests?page=" + page + "&size=" + size)
+      : Promise.resolve({ items: [] as EntityStatusRequestRow[], total: 0, page: 1, size }),
+    500, { onError: setGlobalError, fallbackMessage: "公司改状态申请读取失败" });
   const entities = entityRows.rows;
   const merchants = merchantRows.rows;
   // 第 23 条 23-R5：敏感页这一次看到的对象（PGM:687「哪个客人、哪个商户、哪些单据」）。
@@ -556,8 +563,11 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
       <div className="admin-section-title">经营主体 <PermissionButton permissionsState={effectivePermissions} permissions={["entity.binding.manage"]} data-testid="organization-counterparty-create-open" onClick={() => setCounterpartyOpen(true)}>＋ 新建对方公司</PermissionButton></div>
       <div className="admin-table-scroll" data-testid="organization-entities-section">
         <table className="admin-table" data-testid="organization-entities-table">
-          <thead><tr><th>主体</th><th>统一社会信用代码</th><th>主体角色</th><th>状态</th><th>详情</th></tr></thead>
-          <tbody>{entities.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`organization-entity-row-${row.id}`} onClick={() => openEntityDetail(row)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openEntityDetail(row); } }}><td>{display(row.entityName)}</td><td>{display(row.unifiedSocialCreditCode)}</td><td>{entityRoleLabel(row)}</td><td>{formatOrganizationStatus(row.status)}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看经营主体详情" onClick={(event) => { event.stopPropagation(); openEntityDetail(row); }}>查看详情</button></td></tr>)}</tbody>
+          <thead><tr><th>主体</th><th>统一社会信用代码</th><th>主体角色</th><th>状态</th>{canEntityManage ? <th>操作</th> : null}<th>详情</th></tr></thead>
+          <tbody>{entities.map((row) => <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`organization-entity-row-${row.id}`} onClick={() => openEntityDetail(row)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openEntityDetail(row); } }}><td>{display(row.entityName)}</td><td>{display(row.unifiedSocialCreditCode)}</td><td>{entityRoleLabel(row)}</td><td>{formatOrganizationStatus(row.status)}</td>{canEntityManage ? <td onClick={(event) => event.stopPropagation()}>
+            <BusinessEntityMaintenanceActions api={api} effectivePermissions={effectivePermissions} user={user} entity={row} statusLabels={ORGANIZATION_STATUS_LABELS}
+              request={statusRequestRows.rows.find((item) => item.businessEntityId === row.id && item.status === "pending_approval")}
+              onDone={(action, result) => { setActionResult({ action, result }); entityRows.reload(); statusRequestRows.reload(); }} /></td> : null}<td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看经营主体详情" onClick={(event) => { event.stopPropagation(); openEntityDetail(row); }}>查看详情</button></td></tr>)}</tbody>
         </table>
         <TablePager testid="organization-entities-pager" page={entityRows.page} pageCount={entityRows.pageCount} total={entityRows.total} onPrev={entityRows.prev} onNext={entityRows.next} />
       </div>
@@ -574,7 +584,7 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
   function bindingHint(merchantId: string): string | undefined {
     const rows = bindingRows.rows.filter((binding) => binding.merchantId === merchantId);
     if (rows.some((binding) => binding.status === "active")) return "已有生效中的主体绑定，换主体须经财税权责变更审核";
-    if (rows.some((binding) => binding.status === "inactive" && !binding.effectiveTo)) return "已有待生效的主体绑定，到生效日后到四类主体绑定页启用";
+    if (rows.some((binding) => binding.status === "inactive" && !binding.effectiveTo)) return "已有待生效的主体绑定，到生效日自动生效";
     return undefined;
   }
 

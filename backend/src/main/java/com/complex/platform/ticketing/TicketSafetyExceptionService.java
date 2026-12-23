@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
@@ -83,8 +83,8 @@ public class TicketSafetyExceptionService {
         if (slot < 1 || slot > Math.max(1, ticket.numPeople())) {
             throw ApiException.badRequest("VALIDATION_FAILED", "人份序号超出该票人数");
         }
-        if (!repository.isActiveBusinessEntity(entityId)) {
-            throw ApiException.badRequest("REFUND_RESPONSIBLE_ENTITY_REQUIRED", "请填写责任主体（主体主数据中在用的法律主体）");
+        if (!repository.businessEntityExists(entityId)) {
+            throw ApiException.badRequest("REFUND_RESPONSIBLE_ENTITY_REQUIRED", "请填写责任主体（主体主数据中的法律主体）");
         }
         if (!"active".equals(ticket.status())) {
             throw ApiException.conflict("TICKET_INSTANCE_NOT_ACTIVE", "该票当前状态不能办理安全例外");

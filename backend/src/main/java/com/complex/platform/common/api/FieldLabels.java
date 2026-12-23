@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.73
+// 文件版本：V0.74
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -108,6 +108,7 @@ public final class FieldLabels {
         p("org_name", "组织名称");
         p("org_category", "组织类别");
         p("entity_name", "主体名称");
+        p("to_status", "新状态");
         p("entity_role", "主体角色");
         p("business_entity_id", "经营主体");
         p("supervising_company_id", "主管公司");

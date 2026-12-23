@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 // 文件版本：V0.04
 
@@ -4013,7 +4013,7 @@ class TicketingServiceTests {
     }
 
     private static final class InMemoryTicketingRepository implements TicketingRepository {
-        @Override public boolean isActiveBusinessEntity(String id) {
+        @Override public boolean businessEntityExists(String id) {
             return REFUND_ENTITY.equals(id);
         }
         final Map<String, List<String>> ticketProjects = new LinkedHashMap<>();
