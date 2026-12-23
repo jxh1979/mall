@@ -39,6 +39,8 @@ public class DoubleSubmitCsrfFilter extends OncePerRequestFilter {
 
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
     private static final String LOGIN_PATH = "/api/v1/auth/login";
+    /** 登录页上的插盘登录与钥匙遗失恢复：都不认会话 Cookie，残留旧令牌同样不能把它们拦下（第 750 条 750-R1）。 */
+    private static final String MASTER_AUTH_PREFIX = "/api/v1/auth/master/";
 
     // 与 SecurityConfig 的 401 入口点一致：SNAKE_CASE + ISO 时间，保证 403 信封字段名与业务响应一致。
     private static final ObjectMapper ENVELOPE_MAPPER = new ObjectMapper()
@@ -61,7 +63,8 @@ public class DoubleSubmitCsrfFilter extends OncePerRequestFilter {
     }
 
     private boolean requiresCsrf(HttpServletRequest request) {
-        if (SAFE_METHODS.contains(request.getMethod()) || LOGIN_PATH.equals(request.getRequestURI())) {
+        if (SAFE_METHODS.contains(request.getMethod()) || LOGIN_PATH.equals(request.getRequestURI())
+                || request.getRequestURI().startsWith(MASTER_AUTH_PREFIX)) {
             return false;
         }
         String authorization = request.getHeader("Authorization");

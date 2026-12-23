@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.88
+# P0 OpenAPI Operation 验收矩阵 V1.89
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1542 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1550 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -42,6 +42,11 @@
 | access | `POST` | `/api/v1/access/users/{user_id}/password-reset` | `resetAccessUserPassword` | 重置账号密码 | `AccountPasswordResetRequest` | `access.user.manage` | `staff-token` | `project` | web | 否 | `access.user.password_reset` | `access.user.password_reset_failed` |
 | access | `GET` | `/api/v1/access/audit-data-windows` | `listAuditDataWindows` | 查看外审数据时段 | `-` | `access.user.view` | `staff-token` | `project` | web | 否 | `access.audit_data_window.viewed` | `not_applicable` |
 | access | `PUT` | `/api/v1/access/users/{user_id}/audit-data-window` | `setAuditDataWindow` | 划定外审数据时段 | `AuditDataWindowRequest` | `access.user.manage` | `staff-token` | `project` | web | 是 | `access.audit_data_window.set` | `access.audit_data_window.set_failed` |
+| access | `GET` | `/api/v1/access/master-key` | `getMasterKey` | 最高权限钥匙：当前钥匙、预留登记、提醒与办理记录 | `-` | `authenticated` | `staff-token` | `platform` | web | 否 | `not_applicable` | `not_applicable` |
+| access | `POST` | `/api/v1/access/master-key/changes/challenge` | `issueMasterKeyChangeChallenge` | 最高权限钥匙：取办理用的一次性挑战 | `object` | `authenticated` | `staff-token` | `platform` | web | 否 | `auth.master.action_challenge_issued` | `master_auth.action_challenge_rate_limited` |
+| access | `POST` | `/api/v1/access/master-key/changes` | `changeMasterKey` | 最高权限钥匙：更换、移交、登记预留信息 | `MasterKeyChangeRequest` | `authenticated` | `staff-token` | `platform` | web | 否 | `auth.master.key_changed` | `auth.master.key_verify_failed` |
+| access | `PUT` | `/api/v1/access/master-key/reminder` | `setMasterKeyReminder` | 最高权限钥匙：设置更新提醒 | `object` | `authenticated` | `staff-token` | `platform` | web | 否 | `auth.master.key_reminder_updated` | `not_applicable` |
+| access | `POST` | `/api/v1/access/master-key/reminder/acknowledge` | `acknowledgeMasterKeyReminder` | 最高权限钥匙：更新提醒点「知道了」 | `-` | `authenticated` | `staff-token` | `platform` | web | 否 | `auth.master.key_reminder_acknowledged` | `not_applicable` |
 | amusement | `GET` | `/api/v1/amusement/device-statuses` | `listAmusementDeviceStatuses` | 查询游乐设备状态 | `-` | `amusement.device_status.view` | `staff-token` | `project` | web | 否 | `amusement.device_status.viewed` | `amusement.device_status.viewed_failed` |
 | amusement | `GET` | `/api/v1/amusement/group-bookings` | `listAmusementGroupBookings` | List P2 amusement group and private bookings | `-` | `amusement.group_booking.view` | `staff-token` | `project-amusement` | web | 否 | `amusement_group_booking.viewed.success` | `amusement_group_booking.viewed.failure` |
 | amusement | `POST` | `/api/v1/amusement/group-bookings` | `createAmusementGroupBooking` | Create P2 amusement group or private booking request | `AmusementGroupBookingRequest` | `amusement.group_booking.manage` | `staff-token` | `project-amusement` | web | 是 | `amusement_group_booking.created.success` | `amusement_group_booking.created.failure` |
@@ -108,6 +113,9 @@
 | auth | `POST` | `/api/v1/auth/login` | `login` | 员工或商户员工登录 | `LoginRequest` | `public` | `public` | `none` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal | 否 | `auth.login.succeeded` | `auth.login.failed` |
 | auth | `POST` | `/api/v1/auth/master/challenge` | `issueMasterAuthChallenge` | 破窗登录：取一次性挑战码 | `-` | `public` | `public` | `none` | web | 否 | `auth.master.challenge_issued` | `master_auth.challenge_rate_limited` |
 | auth | `POST` | `/api/v1/auth/master/login` | `masterAuthLogin` | 破窗登录：提交挑战签名换取最高权限会话 | `object` | `public` | `public` | `none` | web | 否 | `auth.master.login_succeeded` | `auth.master.login_failed` |
+| auth | `POST` | `/api/v1/auth/master/recoveries` | `startMasterKeyRecovery` | 钥匙遗失或损坏：发起恢复 | `object` | `public` | `public` | `none` | web | 否 | `auth.master.key_recovery_started` | `master_auth.recovery_start_rate_limited` |
+| auth | `POST` | `/api/v1/auth/master/recoveries/{id}/verify` | `verifyMasterKeyRecovery` | 钥匙遗失或损坏：短信与人脸双项核验 | `object` | `public` | `public` | `none` | web | 否 | `auth.master.key_recovery_verified` | `master_auth.recovery_verify_rate_limited` |
+| auth | `POST` | `/api/v1/auth/master/recoveries/{id}/activate` | `activateMasterKeyRecovery` | 钥匙遗失或损坏：在新 U 盘上做钥匙并启用 | `object` | `public` | `public` | `none` | web | 否 | `auth.master.key_changed` | `auth.master.key_verify_failed` |
 | auth | `POST` | `/api/v1/auth/logout` | `logout` | 退出登录 | `LogoutRequest` | `authenticated` | `staff-token` | `current-session` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk, dealer_portal | 否 | `auth.logout` | `auth.logout_failed` |
 | auth | `POST` | `/api/v1/auth/refresh` | `refreshToken` | 刷新会话 | `RefreshTokenRequest` | `authenticated` | `staff-token` | `current-session` | web, merchant_portal, merchant_app, staff_work_phone, tablet, kiosk | 否 | `auth.token.refreshed` | `auth.token_refresh_failed` |
 | bar | `POST` | `/api/v1/bar/bills/{bill_id}/commissions/calculate` | `calculateBarTableCommission` | 卡座销售提成计算 | `CommissionCalculateRequest` | `bar.table_commission.calculate` | `staff-token` | `project-bar` | web | 是 | `bar.table_commission.calculated` | `bar.table_commission.calculate_failed` |

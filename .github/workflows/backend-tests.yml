@@ -1,4 +1,4 @@
-# 文件版本：V0.04
+# 文件版本：V0.05
 name: backend-tests
 # 后端全量单测（第 73 条，EV-07c-15）：PR 到 main 时在 GitHub ubuntu runner 上起 PostgreSQL 服务容器（与 160 complex-postgres 同一镜像摘要），
 # 用现有入口 node tools/run-backend-maven.mjs 跑 backend 全部测试（Flyway 全迁 + 真库集成测试）。
@@ -12,6 +12,7 @@ on:
     paths:
       - "backend/**"
       - "docs/openapi/**" # ConcurrentCountAutoResetJdbcIntegrationTests 读 ../docs/openapi/openapi-p0.json
+      - "ops/keyvault/**" # ServerUsbKeyTests 跑 ../ops/keyvault/usb-key.sh
       - "tools/run-backend-maven.mjs"
       - ".github/workflows/backend-tests.yml"
 permissions:

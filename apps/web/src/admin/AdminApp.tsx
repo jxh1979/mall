@@ -1,4 +1,4 @@
-// 文件版本：V0.30
+// 文件版本：V0.31
 import React from "react";
 import { ConfigProvider, theme } from "antd";
 import zhCN from "antd/es/locale/zh_CN";
@@ -12,6 +12,8 @@ import { forgetWriteOperations } from "../shared/operationKey";
 import { ReplayedNotice } from "../shared/ReplayedNotice";
 import { ActionResultView } from "./components/ActionResultView";
 import { ChangePasswordButton } from "./components/ChangePasswordButton";
+import { MasterKeyAccessPanel } from "./components/MasterKeyAccessPanel";
+import { MasterKeyReminder } from "./components/MasterKeyReminder";
 import { MerchantUnreadBillsReminder } from "./components/MerchantUnreadBillsReminder";
 import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { PageWatermark } from "./components/PageWatermark";
@@ -195,7 +197,7 @@ function NavIcon({ name }: { name: string }) {
   );
 }
 
-type LoginResponse = {
+export type LoginResponse = {
   accessToken: string;
   refreshToken?: string;
   sessionId?: string;
@@ -818,6 +820,16 @@ export default function AdminApp() {
     window.history.pushState({ pageId: target.pageId }, "", withBase(url));
   }
 
+  /** 账号口令登录与最高权限插盘登录共用：拿到会话后进后台。 */
+  function enterSession(response: LoginResponse) {
+    // M725-F02：上一个人没拿到结果的请求编号不沿用到这个人身上；同一个人重新登录照常沿用。
+    forgetWriteOperations(response.user.id);
+    setGlobalError(null);
+    setUser(response.user);
+    setSessionId(response.sessionId ?? null);
+    saveStoredSession({ user: response.user, sessionId: response.sessionId ?? null });
+  }
+
   async function login(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
@@ -831,11 +843,7 @@ export default function AdminApp() {
         ? { login_name: username, password, terminal_type: "merchant_app", device_id: store.deviceId() ?? undefined }
         : { login_name: username, password });
       if (store) await store.save({ accessToken: response.accessToken, refreshToken: response.refreshToken ?? "" }, response.deviceId ?? store.deviceId());
-      // M725-F02：上一个人没拿到结果的请求编号不沿用到这个人身上；同一个人重新登录照常沿用。
-      forgetWriteOperations(response.user.id);
-      setUser(response.user);
-      setSessionId(response.sessionId ?? null);
-      saveStoredSession({ user: response.user, sessionId: response.sessionId ?? null });
+      enterSession(response);
     } catch (loginError) {
       setGlobalError(loginError instanceof Error ? loginError.message : "登录失败");
     } finally {
@@ -867,14 +875,17 @@ export default function AdminApp() {
         <div className="admin-auth-art-foot mono">治理 · 票务 · 酒吧 · 游乐 · 财务</div>
       </aside>
       <div className="admin-auth-form-wrap">
-        <form className="admin-auth-panel" data-testid="login-view" onSubmit={(event) => void login(event)}>
-          <strong role="heading" aria-level={1}>综合体完整后台</strong>
-          <p className="admin-auth-desc">登录以进入对应权限与数据范围</p>
-          {globalError ? <div className="admin-inline-error" role="alert" aria-live="assertive" data-testid="global-error">{globalError}</div> : null}
-          <label><span>账号</span><input data-testid="login-username" value={username} onChange={(event) => setUsername(event.target.value)} /></label>
-          <label><span>密码</span><input data-testid="login-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-          <button type="submit" data-testid="login-submit" disabled={loading}>{loading ? "登录中" : "登录"}</button>
-        </form>
+        <div style={{ width: "min(360px, 100%)" }}>
+          <form className="admin-auth-panel" data-testid="login-view" onSubmit={(event) => void login(event)}>
+            <strong role="heading" aria-level={1}>综合体完整后台</strong>
+            <p className="admin-auth-desc">登录以进入对应权限与数据范围</p>
+            {globalError ? <div className="admin-inline-error" role="alert" aria-live="assertive" data-testid="global-error">{globalError}</div> : null}
+            <label><span>账号</span><input data-testid="login-username" value={username} onChange={(event) => setUsername(event.target.value)} /></label>
+            <label><span>密码</span><input data-testid="login-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+            <button type="submit" data-testid="login-submit" disabled={loading}>{loading ? "登录中" : "登录"}</button>
+          </form>
+          {isMerchantAppMode() ? null : <MasterKeyAccessPanel onLogin={enterSession} />}
+        </div>
       </div>
     </main>
   ) : geoBlocked ? (
@@ -993,6 +1004,7 @@ export default function AdminApp() {
           {globalError ? <div className="admin-inline-error" role="alert" aria-live="assertive" data-testid="global-error">{globalError}</div> : null}
           {/* M725-F03：重复提交返回第一次的结果时提示已完成。 */}
           <ReplayedNotice />
+          {isMasterSession ? <MasterKeyReminder api={api} /> : null}
           {/* 第 92 条（BSM:1597「商户专区首页保留未读账单提醒」）：商户形态账号落地页顶部，在页面门禁之外（没有驾驶舱权限也显示）；商户专区模块被终端开关关闭时不显示。 */}
           {accountForm === "merchant" && route.pageId === "ADM-OV-001" && switchRowsLoaded && !hiddenGroups.has("merchant")
             ? <MerchantUnreadBillsReminder api={api} navigateTo={navigateTo} /> : null}

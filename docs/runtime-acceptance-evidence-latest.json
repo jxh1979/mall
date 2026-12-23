@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-23T14:02:19.642Z",
+  "generated_at": "2026-12-23T14:24:08.952Z",
   "git": {
-    "head": "b528e35d819f3eb5e4e6160246d3bc53db9e1d09",
-    "head_short": "b528e35d8",
-    "branch": "feature/business-code-batch173-20261106",
+    "head": "b4df4ad767204ad52c08146d41250e84e5d3e06e",
+    "head_short": "b4df4ad76",
+    "branch": "feature/business-code-batch169-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "18a3c8a6e43c5be6cdf456ac2e2551a03521844aefc8f142d069715504c8e948",
-    "source_fingerprint_file_count": 4306,
+    "source_fingerprint": "0cbd9895feae155f1560d9d2ea8c52e5d0f281617b29cfb662f91c03b0e46926",
+    "source_fingerprint_file_count": 4329,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 923,
-    "tests": 9492,
+    "suites": 927,
+    "tests": 9536,
     "failures": 0,
     "errors": 0,
-    "skipped": 1,
-    "latest_mtime": "2026-12-23T14:02:18.878Z",
+    "skipped": 0,
+    "latest_mtime": "2026-12-23T14:24:08.235Z",
     "passed": true
   },
   "web_unit_source": {
@@ -64,6 +64,7 @@
       "apps/web/src/admin/AdminApp.businessDay.test.tsx",
       "apps/web/src/admin/AdminApp.changePassword.test.tsx",
       "apps/web/src/admin/AdminApp.geoGate.test.tsx",
+      "apps/web/src/admin/AdminApp.masterlogin.test.tsx",
       "apps/web/src/admin/AdminApp.merchantApp.test.tsx",
       "apps/web/src/admin/AdminApp.oneshot.test.tsx",
       "apps/web/src/admin/AdminApp.pageError.test.tsx",
@@ -88,6 +89,8 @@
       "apps/web/src/admin/components/CounterpartyCompanyCreateModal.test.tsx",
       "apps/web/src/admin/components/FormModal.test.tsx",
       "apps/web/src/admin/components/GuidedFlowModal.test.tsx",
+      "apps/web/src/admin/components/MasterKeyAccessPanel.test.tsx",
+      "apps/web/src/admin/components/MasterKeyReminder.test.tsx",
       "apps/web/src/admin/components/MerchantEntityBindingCreateModal.test.tsx",
       "apps/web/src/admin/components/MetricDetailEntry.projectscope.test.tsx",
       "apps/web/src/admin/components/RowActions.test.tsx",
@@ -308,6 +311,7 @@
       "apps/web/src/admin/pages/M006AccessGovernance.test.tsx",
       "apps/web/src/admin/pages/M006AccessRegistration.test.tsx",
       "apps/web/src/admin/pages/M006BarStoredValue.test.tsx",
+      "apps/web/src/admin/pages/MasterKeyPanel.test.tsx",
       "apps/web/src/admin/pages/MdmWhitelistPage.test.tsx",
       "apps/web/src/admin/pages/MediaPerformanceShowPage.test.tsx",
       "apps/web/src/admin/pages/MemberLoyaltyConfigPage.test.tsx",
@@ -490,14 +494,15 @@
       "apps/web/src/admin/pages/retro/RetroServiceFeeTickets.test.tsx",
       "apps/web/src/admin/pages/ticketPricingScope.test.tsx",
       "apps/web/src/admin/security/PermissionGate.test.ts",
+      "apps/web/src/admin/security/masterKeyDrive.test.ts",
       "apps/web/src/admin/security/terminalGate.test.ts",
       "apps/web/src/basePath.test.ts",
       "apps/web/src/dealer/DealerPortalApp.test.tsx",
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 434,
-    "test_count_from_source": 2768
+    "file_count": 439,
+    "test_count_from_source": 2811
   },
   "web_build": {
     "dist_index_exists": true,
@@ -515,18 +520,18 @@
         "exists": true
       }
     ],
-    "asset_count": 195,
+    "asset_count": 197,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-HiW__lDc.js",
-        "size_bytes": 4371,
-        "mtime": "2026-12-23T13:46:51.255Z"
+        "path": "apps/web/dist/assets/main-D_Vpsnd9.js",
+        "size_bytes": 4456,
+        "mtime": "2026-12-23T14:10:41.132Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-23T13:46:51.259Z"
+      "mtime": "2026-12-23T14:10:41.138Z"
     },
     "no_main_bundle_warning_expected": true
   },

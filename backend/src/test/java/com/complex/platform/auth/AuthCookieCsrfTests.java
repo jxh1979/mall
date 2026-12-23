@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.auth;
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
@@ -152,6 +152,18 @@ class AuthCookieCsrfTests {
                                 }
                                 """))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void masterKeyRequestsWithStaleAccessCookieAreNotBlockedByCsrf() throws Exception {
+        // 第十八批 ES 段第 750 条 750-R1：登录页上的插盘登录、遗失恢复，浏览器残留旧令牌 Cookie 时同样不能被 CSRF 拦成 403（#549 同根）。
+        // 本切片没装 MasterAuthController，只看细码。
+        Cookie stale = new Cookie(AuthCookies.ACCESS_COOKIE, "stale-token");
+        assertThat(mockMvc.perform(post("/api/v1/auth/master/challenge").cookie(stale))
+                .andReturn().getResponse().getContentAsString()).doesNotContain("CSRF_TOKEN_INVALID");
+        mockMvc.perform(post("/api/v1/test/write").cookie(stale))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("CSRF_TOKEN_INVALID"));
     }
 
     @Test

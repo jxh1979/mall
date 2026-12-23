@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 package com.complex.platform.compliance;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -13,20 +13,27 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.complex.platform.access.AccessActor;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.auth.MasterAuthorityService;
+import com.complex.platform.auth.ServerUsbKeyTests;
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.compliance.WecomCleanupPreview.Item;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
 import java.security.Signature;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -44,10 +51,18 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Transactional
 class WecomCleanupJdbcIntegrationTests {
     private static final KeyPair KEY = key();
+    /** 拿临时目录冒充服务器和插在上面的 U 盘，不碰真盘。 */
+    @TempDir
+    static Path server;
+
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("complex.auth.master.public-key",
                 () -> Base64.getEncoder().encodeToString(KEY.getPublic().getEncoded()));
+        registry.add("complex.auth.master.usb-command", () -> {
+            try { return ServerUsbKeyTests.fakeServer(server); }
+            catch (IOException exception) { throw new UncheckedIOException(exception); }
+        });
     }
 
     @Autowired WecomCleanupService service;
@@ -215,6 +230,37 @@ class WecomCleanupJdbcIntegrationTests {
         assertThat(count("wecom_messages", "id", message)).isEqualTo(1);
         assertThat(count("wecom_risk_hits", "hit_id", hit)).isEqualTo(1);
         assertThat(service.get(preview.id()).executedAt()).isNull();
+    }
+
+    /** 第十八批 ES 段第 750 条 750-R8（BSM:1647「操作时必须插入授权 U 盘密钥，无密钥一律不可执行」，规矩 78、79）：没插盘、插的是已作废的盘都删不了。 */
+    @Test
+    void withoutTheActiveDriveNothingIsDeleted() throws Exception {
+        String id = preview(message).id();
+        assertRefused(id, new WecomCleanupPreview.ExecuteRequest(service.challenge(id).challenge(), null), "MASTER_KEY_NOT_ON_SERVER", 409);
+
+        // 换过钥匙：KEY 那张已作废，仍插在服务器上。
+        KeyPair current = key();
+        byte[] publicKey = current.getPublic().getEncoded();
+        assertThat(jdbc.update("UPDATE master_authority_keys SET status = 'retired', retired_at = now() WHERE status = 'active'")).isEqualTo(1);
+        jdbc.update("INSERT INTO master_authority_keys (id, public_key, fingerprint, status, activated_at) VALUES (?, ?, ?, 'active', now())",
+                prefix + "_k", Base64.getEncoder().encodeToString(publicKey),
+                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(publicKey)).substring(0, 16));
+        ServerUsbKeyTests.insertDrive(server, "RETIRED", KEY, ServerUsbKeyTests.keystore("旧"));
+        assertRefused(id, new WecomCleanupPreview.ExecuteRequest(service.challenge(id).challenge(), null), "MASTER_KEY_NOT_ON_SERVER", 409);
+        // 网页带来的是作废那把签的。
+        assertRefused(id, proof(id), "MASTER_SIGNATURE_INVALID", 403);
+
+        ServerUsbKeyTests.insertDrive(server, "ACTIVE", current, ServerUsbKeyTests.keystore("现"));
+        service.execute(id, new WecomCleanupPreview.ExecuteRequest(service.challenge(id).challenge(), null));
+        assertThat(count("wecom_messages", "id", message)).isZero();
+    }
+
+    private void assertRefused(String id, WecomCleanupPreview.ExecuteRequest request, String code, int status) {
+        assertThatThrownBy(() -> service.execute(id, request)).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.code()).isEqualTo(code);
+            assertThat(e.status().value()).isEqualTo(status);
+        });
+        assertThat(count("wecom_messages", "id", message)).isEqualTo(1);
     }
 
     private WecomCleanupPreview preview(String id) {

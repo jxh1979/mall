@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.88
+  version: V1.89
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -730,6 +730,264 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+  /api/v1/access/master-key:
+    get:
+      tags:
+        - access
+      operationId: getMasterKey
+      summary: 最高权限钥匙：当前钥匙、预留登记、提醒与办理记录
+      description: 第十八批 ES 段第 750 条 750-R6、第 752 条 752-R1（PGM:868）：返回当前有效钥匙的指纹与启用时间、预留手机号和人脸是否登记过、更新提醒参数与是否到期、全部办理记录（按发起时间倒序，不分页）。有效的是哪一把以库里登记的为准，全平台至多一把；运行配置里的公钥只在库里还没有钥匙时登记为第一把，之后改配置重启不等于换钥匙。只放行持授权 U 盘登录的最高权限本人，其他人 403 MASTER_AUTHORITY_REQUIRED；系统里没有有效钥匙 403 MASTER_AUTHORITY_DISABLED。不返回预留手机号和人脸照，也没有查看它们的接口。
+      x-failure-codes:
+        - MASTER_AUTHORITY_REQUIRED
+        - MASTER_AUTHORITY_DISABLED
+      x-permission: authenticated
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: not_applicable
+      x-audit-event-failure: not_applicable
+      responses:
+        "200":
+          description: 最高权限钥匙现状。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/MasterKeyView"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+  /api/v1/access/master-key/changes/challenge:
+    post:
+      tags:
+        - access
+      operationId: issueMasterKeyChangeChallenge
+      summary: 最高权限钥匙：取办理用的一次性挑战
+      description: 第十八批 ES 段第 750 条 750-R4（PGM:868）：发一段办理用的一次性挑战，默认 2 分钟有效，只能用于这一种 change_type，也只对当前这把有效钥匙有效，钥匙一换之前取的自动作废；登录挑战不能替代。change_type 不对 400 VALIDATION_FAILED；只放行持授权 U 盘登录的最高权限本人，其他人 403 MASTER_AUTHORITY_REQUIRED；系统里没有有效钥匙 403 MASTER_AUTHORITY_DISABLED。与企微清理取挑战、用无效挑战提交合计 60 秒内最多 5 次，插盘授权通过一次即清零，超限 429 MASTER_AUTH_RATE_LIMITED 并记 master_auth.action_challenge_rate_limited。成功记 auth.master.action_challenge_issued。
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - MASTER_AUTHORITY_REQUIRED
+        - MASTER_AUTHORITY_DISABLED
+        - MASTER_AUTH_RATE_LIMITED
+      x-permission: authenticated
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: auth.master.action_challenge_issued
+      x-audit-event-failure: master_auth.action_challenge_rate_limited
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - change_type
+              properties:
+                change_type:
+                  type: string
+                  description: 办理类型：replace 更换钥匙、handover 移交给新保管人、holder_update 登记或更新预留信息。
+                  enum:
+                    - replace
+                    - handover
+                    - holder_update
+      responses:
+        "200":
+          description: 挑战原文与有效截止时间。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/MasterKeyChangeChallenge"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+  /api/v1/access/master-key/changes:
+    post:
+      tags:
+        - access
+      operationId: changeMasterKey
+      summary: 最高权限钥匙：更换、移交、登记预留信息
+      description: 第十八批 ES 段第 750 条 750-R4（PGM:868「持有效旧钥匙插盘授权即可办理更换或移交」「当面验证通过、新钥匙启用时，旧钥匙才失效」；规矩 78、79、88）：一次提交办完，没有已授权待启用的中间状态。更换与移交依次：旧钥匙签本次挑战、做新钥匙、当面验证密钥托管与破窗登录与留痕清理与逐笔放行四项、启用新钥匙，旧钥匙同时失效，已登录的最高权限会话（含当前会话）全部退出，须用新 U 盘重新登录；任一项不过，钥匙登记、预留信息和办理单都不改，旧钥匙仍然有效。holder_update 只登记或更新预留手机号和人脸，不换钥匙、不退出会话。盘插在哪边由请求字段分清：signature 不填＝旧 U 盘插在服务器上，由后端当场读盘签；new_key 不填＝新 U 盘插在服务器上，由后端当场做；两张都插操作员电脑的，网页在新盘上做好后带 new_key 来；旧 U 盘插服务器而带 new_key 的 400 VALIDATION_FAILED。移交、登记须填预留手机号、人脸照并勾选同意，缺一项 400 VALIDATION_FAILED；更换带了这几项不登记。挑战过期、用过、类型不符，或取挑战之后钥匙已换过 403 MASTER_ACTION_CHALLENGE_INVALID；签名对不上当前有效钥匙 403 MASTER_SIGNATURE_INVALID「这不是当前有效的授权 U 盘」；新钥匙当面验证不过 403 MASTER_KEY_VERIFY_FAILED，写明是哪几项；服务器上没插着要用的盘 409 MASTER_KEY_NOT_ON_SERVER，读盘失败或超时 409 MASTER_KEY_SERVER_USB_FAILED；服务器上要写的新 U 盘不是恰好一张 409 MASTER_KEY_NEW_USB_NOT_READY；这把钥匙登记过、不能再当新钥匙 409 MASTER_KEY_ALREADY_USED；正有一次在办或有效钥匙已经换过 409 MASTER_KEY_CHANGE_CONFLICT；服务器运行配置里缺业务密钥 409 MASTER_KEY_VERIFY_FAILED；只放行持授权 U 盘登录的最高权限本人，其他人 403 MASTER_AUTHORITY_REQUIRED；系统里没有有效钥匙 403 MASTER_AUTHORITY_DISABLED。用无效挑战提交与取挑战合计 60 秒内最多 5 次，超限 429 MASTER_AUTH_RATE_LIMITED 并记 master_auth.action_verify_rate_limited。更换、移交成功记 auth.master.key_changed（新旧指纹、盘插在哪边、验过的四项，移交另记人脸采集的同意版本与用途），登记预留信息成功记 auth.master.key_holder_updated；旧钥匙授权没过记 auth.master.action_failed，新钥匙没做成或当面验证没过记 auth.master.key_verify_failed。私钥、业务密钥、预留手机号和照片都不进留痕与响应。
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - MASTER_AUTHORITY_REQUIRED
+        - MASTER_AUTHORITY_DISABLED
+        - MASTER_ACTION_CHALLENGE_INVALID
+        - MASTER_SIGNATURE_INVALID
+        - MASTER_KEY_VERIFY_FAILED
+        - MASTER_KEY_NOT_ON_SERVER
+        - MASTER_KEY_NEW_USB_NOT_READY
+        - MASTER_KEY_SERVER_USB_FAILED
+        - MASTER_KEY_ALREADY_USED
+        - MASTER_KEY_CHANGE_CONFLICT
+        - MASTER_AUTH_RATE_LIMITED
+      x-permission: authenticated
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: auth.master.key_changed
+      x-audit-event-failure: auth.master.key_verify_failed
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MasterKeyChangeRequest"
+      responses:
+        "200":
+          description: 已办完；换了钥匙的带新指纹。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/MasterKeyChangeResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+  /api/v1/access/master-key/reminder:
+    put:
+      tags:
+        - access
+      operationId: setMasterKeyReminder
+      summary: 最高权限钥匙：设置更新提醒
+      description: 第十八批 ES 段第 752 条 752-R1（PGM:868「不设出厂默认，启用提醒前必须填写，须同时配置上下限」「提醒只作提示」）：提醒天数、下限、上限三项同填即按天数提醒，三项同为空即不提醒，出厂为空；保存即生效，不用插盘。只填一部分，或不满足 1 ≤ 下限 ≤ 提醒天数 ≤ 上限的 400 VALIDATION_FAILED。提醒只作提示，不改钥匙状态。只放行持授权 U 盘登录的最高权限本人，其他人 403 MASTER_AUTHORITY_REQUIRED；系统里没有有效钥匙 403 MASTER_AUTHORITY_DISABLED。成功记 auth.master.key_reminder_updated。
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - MASTER_AUTHORITY_REQUIRED
+        - MASTER_AUTHORITY_DISABLED
+      x-permission: authenticated
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: auth.master.key_reminder_updated
+      x-audit-event-failure: not_applicable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - days
+                - min_days
+                - max_days
+              properties:
+                days:
+                  type:
+                    - integer
+                    - "null"
+                  minimum: 1
+                  description: 提醒天数；三项同填或同为空。
+                min_days:
+                  type:
+                    - integer
+                    - "null"
+                  minimum: 1
+                  description: 提醒天数下限，至少 1 天。
+                max_days:
+                  type:
+                    - integer
+                    - "null"
+                  minimum: 1
+                  description: 提醒天数上限。
+      responses:
+        "200":
+          description: 保存后的提醒参数与是否到期。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/MasterKeyReminder"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
+  /api/v1/access/master-key/reminder/acknowledge:
+    post:
+      tags:
+        - access
+      operationId: acknowledgeMasterKeyReminder
+      summary: 最高权限钥匙：更新提醒点「知道了」
+      description: 第十八批 ES 段第 752 条 752-R1（PGM:868「提醒只作提示」）：记下点「知道了」的时间，从这时起再满一个周期才提醒；启用新钥匙后重新起算。无请求体，不改钥匙状态。只放行持授权 U 盘登录的最高权限本人，其他人 403 MASTER_AUTHORITY_REQUIRED；系统里没有有效钥匙 403 MASTER_AUTHORITY_DISABLED。成功记 auth.master.key_reminder_acknowledged。
+      x-failure-codes:
+        - MASTER_AUTHORITY_REQUIRED
+        - MASTER_AUTHORITY_DISABLED
+      x-permission: authenticated
+      x-data-scope: platform
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: auth.master.key_reminder_acknowledged
+      x-audit-event-failure: not_applicable
+      responses:
+        "200":
+          description: 提醒参数与是否到期。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/MasterKeyReminder"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: staff-token
   /api/v1/amusement/device-statuses:
     get:
       tags:
@@ -2894,9 +3152,7 @@ paths:
         - auth
       operationId: issueMasterAuthChallenge
       summary: 破窗登录：取一次性挑战码
-      description: 第十八批 AE 段第 201 条 201-R5（PGM:869「万一管理员账号全部无法登录，走「破窗」应急通道恢复进入系统。」）：公开入口，无需既有账号。发一次性短时效挑战码（默认 2 分钟有效），返回
-        challenge，供 U 盘私钥签名后调 masterAuthLogin。无请求体。未配置验签公钥 403 MASTER_AUTHORITY_DISABLED；按请求来源限速（同一来源取挑战码与提交登录合计 60 秒内最多
-        5 次），超限 429 MASTER_AUTH_RATE_LIMITED 并记 master_auth.challenge_rate_limited。成功记 auth.master.challenge_issued（来源）。
+      description: 第十八批 AE 段第 201 条 201-R5（PGM:869「万一管理员账号全部无法登录，走「破窗」应急通道恢复进入系统。」）：公开入口，无需既有账号。发一次性短时效挑战码（默认 2 分钟有效），返回 challenge，随后调 masterAuthLogin：盘插在操作员电脑上的由网页读盘签这段挑战码，盘插在服务器上的由后端读盘签（第十八批 ES 段第 750 条 750-R1）。无请求体。系统里没有有效钥匙 403 MASTER_AUTHORITY_DISABLED；按请求来源限速，来源认反向代理写入的 X-Real-IP：同一来源取挑战码、用无效挑战码登录与钥匙遗失恢复三步合计 60 秒内最多 5 次，超限 429 MASTER_AUTH_RATE_LIMITED 并记 master_auth.challenge_rate_limited。成功记 auth.master.challenge_issued（来源）。
       security: []
       x-failure-codes:
         - MASTER_AUTHORITY_DISABLED
@@ -2924,16 +3180,13 @@ paths:
         - auth
       operationId: masterAuthLogin
       summary: 破窗登录：提交挑战签名换取最高权限会话
-      description: 第十八批 AE 段第 201 条 201-R5（PGM:869「万一管理员账号全部无法登录，走「破窗」应急通道恢复进入系统。」）：公开入口。校验挑战码（存在、未过期、一次性，取出即作废）与 Ed25519
-        签名，通过即签发最高权限会话：与日常网页登录同一会话通道，写 HttpOnly 会话 Cookie 并下发 CSRF 令牌，另按 login 的第 23 条 23-R1 规则下发并登记浏览器设备编号 Cookie
-        complex_device_no；响应体仍回传令牌，供非浏览器恢复工具使用。挑战码不存在、已过期或已用 401 MASTER_CHALLENGE_INVALID，签名不通过 401
-        MASTER_SIGNATURE_INVALID，两者都记 auth.master.login_failed；未配置验签公钥 403
-        MASTER_AUTHORITY_DISABLED；按请求来源限速（同一来源取挑战码与提交登录合计 60 秒内最多 5 次，登录成功即清零），超限 429 MASTER_AUTH_RATE_LIMITED 并记
-        master_auth.login_rate_limited。成功记 auth.master.login_succeeded（会话编号、来源）。
+      description: 第十八批 AE 段第 201 条 201-R5（PGM:869「万一管理员账号全部无法登录，走「破窗」应急通道恢复进入系统。」）：公开入口。校验挑战码（存在、未过期、一次性，取出即作废），再用库里登记的当前有效钥匙验 Ed25519 签名；signature 不填表示授权 U 盘插在服务器上，由后端当场读盘签；填表示盘插在操作员电脑上，由网页读盘签好带来，私钥不发给后端（第十八批 ES 段第 750 条 750-R1、750-R2、750-R3，规矩 78、79）。通过即签发最高权限会话：与日常网页登录同一会话通道，写 HttpOnly 会话 Cookie 并下发 CSRF 令牌，另按 login 的第 23 条 23-R1 规则下发并登记浏览器设备编号 Cookie complex_device_no；响应体仍回传令牌，供非浏览器恢复工具使用。挑战码不存在、已过期或已用 401 MASTER_CHALLENGE_INVALID；签名对不上当前有效钥匙 401 MASTER_SIGNATURE_INVALID「这不是当前有效的授权 U 盘」；服务器上没有插着当前有效的授权 U 盘 409 MASTER_KEY_NOT_ON_SERVER，服务器读盘失败或超时 409 MASTER_KEY_SERVER_USB_FAILED；以上都记 auth.master.login_failed。系统里没有有效钥匙 403 MASTER_AUTHORITY_DISABLED；按请求来源限速，来源认反向代理写入的 X-Real-IP：同一来源取挑战码、用无效挑战码登录与钥匙遗失恢复三步合计 60 秒内最多 5 次，用有效挑战码登录不另计，登录成功即清零，超限 429 MASTER_AUTH_RATE_LIMITED 并记 master_auth.login_rate_limited。成功记 auth.master.login_succeeded（会话编号、来源、钥匙指纹、盘插在哪边）。
       security: []
       x-failure-codes:
         - MASTER_CHALLENGE_INVALID
         - MASTER_SIGNATURE_INVALID
+        - MASTER_KEY_NOT_ON_SERVER
+        - MASTER_KEY_SERVER_USB_FAILED
         - MASTER_AUTHORITY_DISABLED
         - MASTER_AUTH_RATE_LIMITED
       x-permission: public
@@ -2952,14 +3205,13 @@ paths:
               additionalProperties: false
               required:
                 - challenge
-                - signature
               properties:
                 challenge:
                   type: string
                   description: issueMasterAuthChallenge 返回的挑战码。
                 signature:
                   type: string
-                  description: U 盘私钥对挑战码的 Ed25519 签名，Base64。
+                  description: 授权 U 盘里的钥匙对挑战码的 Ed25519 签名，Base64，由网页读操作员电脑上的盘签好带来；不填表示盘插在服务器上，由后端当场读盘签。
       responses:
         "200":
           $ref: "#/components/responses/Success"
@@ -2968,6 +3220,206 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "403":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: public
+  /api/v1/auth/master/recoveries:
+    post:
+      tags:
+        - auth
+      operationId: startMasterKeyRecovery
+      summary: 钥匙遗失或损坏：发起恢复
+      description: 第十八批 ES 段第 751 条 751-R1（PGM:868「由系统当前预留登记的本人主动发起……必须在同一次申请中通过预留手机号短信与预留人脸双项核验」）：公开入口，没有钥匙登不进后台，在登录页办。按 old_key_condition 开一张恢复办理单：没有登记过预留手机号和人脸、预留人脸核验没有接通、短信发不出去的，当场冻结（status=frozen，frozen_reason 写明原因）；否则向预留手机号发一条短信验证码，status=verifying，接着调 verifyMasterKeyRecovery。短信、人脸供应商没有接通前一律冻结。old_key_condition 不是 lost 或 damaged 400 VALIDATION_FAILED；系统里没有有效钥匙 403 MASTER_AUTHORITY_DISABLED；按请求来源限速，与取登录挑战码、用无效挑战码登录、遗失恢复另外两步合计 60 秒内最多 5 次，超限 429 MASTER_AUTH_RATE_LIMITED 并记 master_auth.recovery_start_rate_limited；预留手机号另按客人验证码同一规则限频，超限 429 CUSTOMER_OTP_RATE_LIMITED。成功记 auth.master.key_recovery_started，当场冻结的另记 auth.master.key_recovery_frozen。不返回预留手机号。
+      security: []
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - MASTER_AUTHORITY_DISABLED
+        - MASTER_AUTH_RATE_LIMITED
+        - CUSTOMER_OTP_RATE_LIMITED
+      x-permission: public
+      x-data-scope: none
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: auth.master.key_recovery_started
+      x-audit-event-failure: master_auth.recovery_start_rate_limited
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - old_key_condition
+              properties:
+                old_key_condition:
+                  type: string
+                  description: 旧钥匙的情形：lost 丢了、damaged 坏了无法插盘授权。
+                  enum:
+                    - lost
+                    - damaged
+      responses:
+        "200":
+          description: 办理单编号与状态。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/MasterKeyRecoveryResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: public
+  /api/v1/auth/master/recoveries/{id}/verify:
+    post:
+      tags:
+        - auth
+      operationId: verifyMasterKeyRecovery
+      summary: 钥匙遗失或损坏：短信与人脸双项核验
+      description: 第十八批 ES 段第 751 条 751-R1（PGM:868「两项都通过后才能继续；任一项不通过，立即冻结本次恢复」）：公开入口。核对预留手机号收到的短信验证码，并把现场人脸照与预留人脸比对；现场照只比对、不留存。两项都过 status=authorized 并返回 verify_code，接着调 activateMasterKeyRecovery；任一项不过 status=frozen 并写明 frozen_reason，这张单子不能解冻，只能重新发起。已经通过的再交一次，重新比对现场人脸照，比上了返回同一结果，比不上 409 MASTER_KEY_CHANGE_NOT_READY。缺短信验证码、没有勾选同意、照片不是有效图片编码或超过约 10 MB 的 400 VALIDATION_FAILED，只报错、不冻结，可补齐再交；单子不存在、已冻结或已启用 409 MASTER_KEY_CHANGE_NOT_READY；按请求来源限速，与取登录挑战码、用无效挑战码登录、遗失恢复另外两步合计 60 秒内最多 5 次，超限 429 MASTER_AUTH_RATE_LIMITED 并记 master_auth.recovery_verify_rate_limited。通过记 auth.master.key_recovery_verified（同意版本与用途），冻结记 auth.master.key_recovery_frozen（冻结原因、同意版本与用途）。
+      security: []
+      x-failure-codes:
+        - VALIDATION_FAILED
+        - MASTER_KEY_CHANGE_NOT_READY
+        - MASTER_AUTH_RATE_LIMITED
+      x-permission: public
+      x-data-scope: none
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: auth.master.key_recovery_verified
+      x-audit-event-failure: master_auth.recovery_verify_rate_limited
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            description: startMasterKeyRecovery 返回的办理单编号。
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - sms_code
+                - face_photo
+                - face_consent_accepted
+              properties:
+                sms_code:
+                  type: string
+                  description: 预留手机号收到的短信验证码。
+                  minLength: 1
+                face_photo:
+                  type: string
+                  description: "现场人脸照，图片 Base64，不带 data: 前缀；只比对、不留存。"
+                  minLength: 1
+                  maxLength: 14000000
+                face_consent_accepted:
+                  type: boolean
+                  description: 采集人脸前已单独取得同意（BSM:890），必须为 true。
+      responses:
+        "200":
+          description: 核验结果；authorized 时带 verify_code。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/MasterKeyRecoveryResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+      x-auth-context: public
+  /api/v1/auth/master/recoveries/{id}/activate:
+    post:
+      tags:
+        - auth
+      operationId: activateMasterKeyRecovery
+      summary: 钥匙遗失或损坏：在新 U 盘上做钥匙并启用
+      description: 第十八批 ES 段第 751 条 751-R1（PGM:868「新钥匙启用时，旧钥匙才失效」）：公开入口。双项核验通过后，把一张新 U 盘插到服务器上再调：后端在新盘里做一把新钥匙，按更换的同一套办法当面验证密钥托管、破窗登录、留痕清理、逐笔放行四项，全部可用才启用；启用的那一刻旧钥匙失效，已登录的最高权限会话全部退出，须用新 U 盘登录。单子不存在、没有核验通过或 verify_code 不对 409 MASTER_KEY_CHANGE_NOT_READY；已经启用的，同一 verify_code 再交一次返回第一次的结果（PGM:303「同一次操作重复提交时，返回第一次的结果」），不再写盘、不再留痕；申请之后有效钥匙已经换过，或正有一次在办 409 MASTER_KEY_CHANGE_CONFLICT；服务器上要写的新 U 盘不是恰好一张 409 MASTER_KEY_NEW_USB_NOT_READY，读写 U 盘失败或超时 409 MASTER_KEY_SERVER_USB_FAILED，单子不变，插好再调即可；当面验证不过 403 MASTER_KEY_VERIFY_FAILED，服务器运行配置里缺业务密钥 409 MASTER_KEY_VERIFY_FAILED，旧钥匙都不失效；系统里没有有效钥匙 403 MASTER_AUTHORITY_DISABLED；按请求来源限速，与取登录挑战码、用无效挑战码登录、遗失恢复另外两步合计 60 秒内最多 5 次，超限 429 MASTER_AUTH_RATE_LIMITED 并记 master_auth.recovery_activate_rate_limited，办成即清零。成功记 auth.master.key_changed，新钥匙没做成或当面验证没过记 auth.master.key_verify_failed。
+      security: []
+      x-failure-codes:
+        - MASTER_KEY_CHANGE_NOT_READY
+        - MASTER_KEY_CHANGE_CONFLICT
+        - MASTER_KEY_NEW_USB_NOT_READY
+        - MASTER_KEY_NOT_ON_SERVER
+        - MASTER_KEY_SERVER_USB_FAILED
+        - MASTER_KEY_VERIFY_FAILED
+        - MASTER_AUTHORITY_DISABLED
+        - MASTER_AUTH_RATE_LIMITED
+      x-permission: public
+      x-data-scope: none
+      x-terminal-allowed:
+        - web
+      x-idempotency-required: false
+      x-audit-event-success: auth.master.key_changed
+      x-audit-event-failure: auth.master.key_verify_failed
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            description: startMasterKeyRecovery 返回的办理单编号。
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - verify_code
+              properties:
+                verify_code:
+                  type: string
+                  description: verifyMasterKeyRecovery 返回的核验码。
+                  minLength: 1
+      responses:
+        "200":
+          description: 新钥匙已启用。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessResponse"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/MasterKeyChangeResult"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
         "429":
           $ref: "#/components/responses/Error"
@@ -60438,10 +60890,7 @@ paths:
         - compliance
       operationId: executeWecomCleanup
       summary: 签名确认并执行精确清理
-      description: 须当前最高权限本人且具备
-        wecom.retention.manage；普通主管或仅持该权限的员工均拒绝。核对创建人及本次动作签名，在同一事务锁定并重新核对消息、命中及数量。范围或事实变化返回409，不执行旧预览。只删除已明确预览的企微消息及关联命中；不删除调阅、风险告警、财务或清理审计。删除与完成证据必须同事务成功；重复执行已完成预览返回首次结果并记录
-        wecom.cleanup_result_viewed，不重复删除。
-        本批提供Web操作页；服务端沿既有可信终端与总开关检查，此交付入口声明不构成新增的仅Web访问限制。任何终端均须当前最高权限本人；实际清理执行另须本次U盘动作签名。
+      description: 须当前最高权限本人且具备 wecom.retention.manage；普通主管或仅持该权限的员工均拒绝。核对创建人及本次动作签名，在同一事务锁定并重新核对消息、命中及数量。范围或事实变化返回409，不执行旧预览。只删除已明确预览的企微消息及关联命中；不删除调阅、风险告警、财务或清理审计。删除与完成证据必须同事务成功；重复执行已完成预览返回首次结果并记录 wecom.cleanup_result_viewed，不重复删除。 本批提供Web操作页；服务端沿既有可信终端与总开关检查，此交付入口声明不构成新增的仅Web访问限制。任何终端均须当前最高权限本人；实际清理执行另须本次U盘动作签名。第十八批 ES 段第 750 条 750-R8（BSM:1647「操作时必须插入授权 U 盘密钥，无密钥一律不可执行」）：signature 不填表示授权 U 盘插在服务器上，由后端当场读盘签；填表示盘插在操作员电脑上，由网页读盘签好带来，私钥不发给后端。挑战不存在、过期、用过或范围不符 403 MASTER_ACTION_CHALLENGE_INVALID；签名对不上当前有效钥匙 403 MASTER_SIGNATURE_INVALID「这不是当前有效的授权 U 盘」；服务器上没有插着当前有效的授权 U 盘 409 MASTER_KEY_NOT_ON_SERVER，服务器读盘失败或超时 409 MASTER_KEY_SERVER_USB_FAILED；被拒时一条都不删，重新取挑战可再办。
       x-permission: wecom.retention.manage
       x-data-scope: platform
       x-auth-context: staff-token
@@ -91065,11 +91514,11 @@ components:
       additionalProperties: false
     WecomCleanupChallenge:
       type: object
-      description: 独立于登录挑战的一次动作授权；不得上传私钥或解密口令。
+      description: 独立于登录挑战的一次动作授权；私钥不上传。
       properties:
         challenge:
           type: string
-          description: 由现有U盘密钥离线签名的动作挑战原文
+          description: 由授权 U 盘里的钥匙签名的动作挑战原文
         expires_at:
           type: string
           description: 挑战有效截止时间
@@ -91092,7 +91541,7 @@ components:
       additionalProperties: false
     WecomCleanupExecuteRequest:
       type: object
-      description: 当前最高权限本人提交离线签名；签名不得替代范围复核。
+      description: 当前最高权限本人插盘提交；签名不得替代范围复核。
       properties:
         challenge:
           type: string
@@ -91100,11 +91549,10 @@ components:
           minLength: 1
         signature:
           type: string
-          description: 对动作挑战原文的Base64签名
+          description: 授权 U 盘里的钥匙对动作挑战原文的 Base64 签名，由网页读操作员电脑上的盘签好带来；不填表示盘插在服务器上，由后端当场读盘签
           minLength: 1
       required:
         - challenge
-        - signature
       additionalProperties: false
     DealerOverpaymentAllocationRecord:
       type: object
@@ -100616,6 +101064,295 @@ components:
           type: string
           maxLength: 128
           description: 幂等键（选填），只记进成功留痕，不做幂等重放；已撤掉的草案再撤返回 400 DRAFT_NOT_WITHDRAWABLE。
+    MasterKeyView:
+      type: object
+      description: 最高权限钥匙现状（getMasterKey）。
+      additionalProperties: false
+      required:
+        - active_key
+        - holder
+        - reminder
+        - changes
+      properties:
+        active_key:
+          type: object
+          description: 当前有效的那把钥匙，全平台至多一把。
+          additionalProperties: false
+          required:
+            - fingerprint
+            - activated_at
+          properties:
+            fingerprint:
+              type: string
+              description: 当前有效钥匙的公钥指纹：公钥 SPKI DER 的 SHA-256 前 16 位小写十六进制。
+            activated_at:
+              type: string
+              description: 启用时间。
+              format: date-time
+        holder:
+          type: object
+          description: 当前保管人的预留登记，只说有没有登记，不含手机号和照片。
+          additionalProperties: false
+          required:
+            - registered
+            - registered_at
+          properties:
+            registered:
+              type: boolean
+              description: 是否登记过预留手机号和人脸。
+            registered_at:
+              type:
+                - string
+                - "null"
+              description: 登记时间，没登记过为空。
+              format: date-time
+        reminder:
+          $ref: "#/components/schemas/MasterKeyReminder"
+        changes:
+          type: array
+          description: 全部办理记录，按发起时间倒序。
+          items:
+            $ref: "#/components/schemas/MasterKeyChangeRecord"
+    MasterKeyReminder:
+      type: object
+      description: 钥匙更新提醒的参数与是否到期。
+      additionalProperties: false
+      required:
+        - days
+        - min_days
+        - max_days
+        - due
+        - active_days
+      properties:
+        days:
+          type:
+            - integer
+            - "null"
+          description: 提醒天数，没设为空即不提醒。
+        min_days:
+          type:
+            - integer
+            - "null"
+          description: 提醒天数下限。
+        max_days:
+          type:
+            - integer
+            - "null"
+          description: 提醒天数上限。
+        due:
+          type: boolean
+          description: 是否到期该提醒：从钥匙启用时间与上次点「知道了」时间里较晚的起算，满提醒天数为 true。
+        active_days:
+          type: integer
+          description: 当前钥匙已启用的整天数。
+    MasterKeyChangeRecord:
+      type: object
+      description: 一次钥匙办理一条。
+      additionalProperties: false
+      required:
+        - id
+        - change_type
+        - status
+        - old_fingerprint
+        - new_fingerprint
+        - old_key_condition
+        - frozen_reason
+        - created_at
+        - authorized_at
+        - activated_at
+      properties:
+        id:
+          type: string
+          description: 办理单编号。
+        change_type:
+          type: string
+          description: 办理类型：replace 更换钥匙、handover 移交给新保管人、holder_update 登记或更新预留信息、recovery 遗失或损坏恢复。
+          enum:
+            - replace
+            - handover
+            - holder_update
+            - recovery
+        status:
+          type: string
+          description: 状态：verifying 等待核验、authorized 核验通过待启用、activated 已办完、frozen 已冻结；前两种和冻结只有恢复才有。
+          enum:
+            - verifying
+            - authorized
+            - activated
+            - frozen
+        old_fingerprint:
+          type: string
+          description: 办理时有效的旧钥匙指纹。
+        new_fingerprint:
+          type:
+            - string
+            - "null"
+          description: 启用的新钥匙指纹；没换钥匙或还没启用为空。
+        old_key_condition:
+          type:
+            - string
+            - "null"
+          description: 旧钥匙情形，只有恢复才有：lost 丢了、damaged 坏了。
+          enum:
+            - lost
+            - damaged
+            - null
+        frozen_reason:
+          type:
+            - string
+            - "null"
+          description: 冻结原因，没冻结为空：holder_not_registered 没有预留登记、face_channel_unavailable 预留人脸核验没有接通、sms_not_delivered 预留手机号短信没有发出去、sms_code_rejected 短信验证码不对或已过期、face_rejected 现场人脸与预留人脸没有核对通过。
+          enum:
+            - holder_not_registered
+            - face_channel_unavailable
+            - sms_not_delivered
+            - sms_code_rejected
+            - face_rejected
+            - null
+        created_at:
+          type: string
+          description: 发起时间。
+          format: date-time
+        authorized_at:
+          type:
+            - string
+            - "null"
+          description: 核验通过时间，只有恢复才有。
+          format: date-time
+        activated_at:
+          type:
+            - string
+            - "null"
+          description: 启用或登记完成时间，没办完为空。
+          format: date-time
+    MasterKeyChangeChallenge:
+      type: object
+      description: 办理用的一次性挑战（issueMasterKeyChangeChallenge）。
+      additionalProperties: false
+      required:
+        - challenge
+        - expires_at
+      properties:
+        challenge:
+          type: string
+          description: 要用旧钥匙签的挑战原文。
+        expires_at:
+          type: string
+          description: 有效截止时间。
+          format: date-time
+    MasterKeyChangeRequest:
+      type: object
+      description: 更换、移交、登记预留信息请求体（changeMasterKey）。
+      additionalProperties: false
+      required:
+        - change_type
+        - challenge
+      properties:
+        change_type:
+          type: string
+          description: 办理类型，须与取挑战时相同：replace 更换钥匙、handover 移交给新保管人、holder_update 登记或更新预留信息。
+          enum:
+            - replace
+            - handover
+            - holder_update
+        challenge:
+          type: string
+          description: issueMasterKeyChangeChallenge 返回的挑战原文。
+          minLength: 1
+        signature:
+          type: string
+          description: 旧钥匙对挑战原文的 Ed25519 签名，Base64，由网页读操作员电脑上的旧 U 盘签好带来；不填表示旧 U 盘插在服务器上，由后端当场读盘签。
+          minLength: 1
+        new_key:
+          type: object
+          description: 新 U 盘在操作员电脑上做好时才带；不填表示新 U 盘插在服务器上，由后端当场做。signature 不填时不能带。
+          additionalProperties: false
+          required:
+            - public_key
+            - keystore_digest
+            - signature
+          properties:
+            public_key:
+              type: string
+              description: 新钥匙公钥，SPKI DER 的 Base64。
+              minLength: 1
+            keystore_digest:
+              type: string
+              description: 新 U 盘上 keystore.env 全部字节的 SHA-256，64 位小写十六进制。
+              pattern: ^[0-9a-f]{64}$
+            signature:
+              type: string
+              description: 新钥匙对同一段挑战原文的 Ed25519 签名，Base64。
+              minLength: 1
+        holder_phone:
+          type: string
+          description: 新保管人（登记预留信息的为本人）的 11 位手机号，移交、登记必填；只存密文，不返回。
+        holder_face_photo:
+          type: string
+          description: "预留人脸照，图片 Base64，不带 data: 前缀，移交、登记必填；只存密文，不返回。"
+          maxLength: 14000000
+        face_consent_accepted:
+          type: boolean
+          description: 采集人脸前已单独取得同意（BSM:890），移交、登记必须为 true。
+    MasterKeyChangeResult:
+      type: object
+      description: 钥匙办理结果。
+      additionalProperties: false
+      required:
+        - id
+        - status
+        - new_fingerprint
+      properties:
+        id:
+          type: string
+          description: 办理单编号。
+        status:
+          type: string
+          description: 固定为 activated，已办完。
+          enum:
+            - activated
+        new_fingerprint:
+          type:
+            - string
+            - "null"
+          description: 启用的新钥匙指纹；只登记预留信息的为空。
+    MasterKeyRecoveryResult:
+      type: object
+      description: 遗失恢复发起与核验的结果。
+      additionalProperties: false
+      required:
+        - id
+        - status
+        - frozen_reason
+        - verify_code
+      properties:
+        id:
+          type: string
+          description: 办理单编号。
+        status:
+          type: string
+          description: 状态：verifying 短信已发、等待核验，authorized 两项都通过、待启用，frozen 本次已冻结。
+          enum:
+            - verifying
+            - authorized
+            - frozen
+        frozen_reason:
+          type:
+            - string
+            - "null"
+          description: 冻结原因，没冻结为空：holder_not_registered 没有预留登记、face_channel_unavailable 预留人脸核验没有接通、sms_not_delivered 预留手机号短信没有发出去、sms_code_rejected 短信验证码不对或已过期、face_rejected 现场人脸与预留人脸没有核对通过。
+          enum:
+            - holder_not_registered
+            - face_channel_unavailable
+            - sms_not_delivered
+            - sms_code_rejected
+            - face_rejected
+            - null
+        verify_code:
+          type:
+            - string
+            - "null"
+          description: 核验通过后的核验码，启用时带回；其他状态为空。
 x-contract-rules:
   permissionExtension: "`x-permission` 仅表达员工/系统权限码或 public/authenticated/not_applicable 三类通用状态"
   authContextExtension: "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文"

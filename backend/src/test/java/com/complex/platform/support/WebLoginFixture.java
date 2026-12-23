@@ -1,6 +1,6 @@
 package com.complex.platform.support;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,6 +11,7 @@ import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.PrivateKey;
 import java.security.Signature;
 import java.util.Base64;
 import java.util.HashSet;
@@ -32,7 +33,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 public final class WebLoginFixture {
 
     public static final String PASSWORD = "b138-web-login-probe-password";
-    private static final KeyPair MASTER_KEY_PAIR = generateMasterKeyPair();
+    public static final KeyPair MASTER_KEY_PAIR = generateMasterKeyPair();
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final MockMvc mockMvc;
@@ -73,16 +74,28 @@ public final class WebLoginFixture {
                 .andExpect(status().isOk()).andReturn());
     }
 
-    /** 最高权限：USB 签名破窗登录。 */
+    /** 最高权限：USB 签名破窗登录，请求头与后台登录页一致（报 web、没有会话 Cookie）。 */
     public RequestPostProcessor master() throws Exception {
-        MvcResult challenge = mockMvc.perform(post("/api/v1/auth/master/challenge")).andExpect(status().isOk()).andReturn();
+        return master(MASTER_KEY_PAIR.getPrivate());
+    }
+
+    /** 换过钥匙之后，用新盘里的私钥登录。 */
+    public RequestPostProcessor master(PrivateKey key) throws Exception {
+        MvcResult challenge = mockMvc.perform(post("/api/v1/auth/master/challenge").header("X-Terminal-Type", "web"))
+                .andExpect(status().isOk()).andReturn();
         String text = JSON.readTree(challenge.getResponse().getContentAsString()).at("/data/challenge").asText();
-        Signature signer = Signature.getInstance("Ed25519");
-        signer.initSign(MASTER_KEY_PAIR.getPrivate());
-        signer.update(text.getBytes(StandardCharsets.UTF_8));
-        return session(mockMvc.perform(post("/api/v1/auth/master/login").contentType(MediaType.APPLICATION_JSON)
-                        .content(JSON.writeValueAsString(Map.of("challenge", text, "signature", Base64.getEncoder().encodeToString(signer.sign())))))
+        return session(mockMvc.perform(post("/api/v1/auth/master/login").header("X-Terminal-Type", "web")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsString(Map.of("challenge", text, "signature", sign(key, text)))))
                 .andExpect(status().isOk()).andReturn());
+    }
+
+    /** 网页读盘签名：Ed25519 签一段文本，返回 Base64。 */
+    public static String sign(PrivateKey key, String text) throws Exception {
+        Signature signer = Signature.getInstance("Ed25519");
+        signer.initSign(key);
+        signer.update(text.getBytes(StandardCharsets.UTF_8));
+        return Base64.getEncoder().encodeToString(signer.sign());
     }
 
     private static RequestPostProcessor session(MvcResult login) {

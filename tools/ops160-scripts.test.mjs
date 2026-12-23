@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // ops/160 发布、回滚、备份、检查脚本的沙箱演练（整仓审计第 855、869、877 条）。
 // 只在临时目录里跑：脚本拷出来把 /etc、/opt、/var/log 下的 complex 路径换成沙箱路径，系统命令全部换成 PATH 前置的假命令；
 // 不读本机配置，不碰真实服务、容器、数据库与 NAS。rsync 用真的，目标是临时目录。
@@ -49,6 +49,7 @@ function box() {
     put(`${project}/ops/160/${name}`,
       read(path.join(repo, "ops/160", name)).replace(/\/(etc|opt|var\/log)\/complex\b/g, `${root}$&`), 0o755);
   }
+  fs.cpSync(path.join(repo, "ops/keyvault"), `${project}/ops/keyvault`, { recursive: true });
   put(`${root}/etc/complex/complex.env`, [
     "COMPLEX_DATABASE_URL=jdbc:postgresql://127.0.0.1:5432/complex", "COMPLEX_DATABASE_USERNAME=u", "COMPLEX_DATABASE_PASSWORD=p",
     `COMPLEX_EVIDENCE_ATTACHMENT_DIR=${root}/files/evidence`, "",
@@ -154,6 +155,7 @@ test("855：发布在切换版本之前先备份数据库；备份不成就不�
   const done = run(ok, "complex-deploy-api.sh", [], { SHIM_PID: "" });
   assert.equal(archives(`${ok.root}/opt/complex/backups/pre-deploy`).length, 1, `发布前没有备份：${done.out}`);
   assert.notEqual(releaseOf(ok), "20260102-000000");
+  assert.equal(fs.statSync(`${ok.root}/opt/complex/keyvault/usb-key.sh`).mode & 0o777, 0o755, "读盘脚本没有随发布放好");
 
   const bad = box();
   const failed = run(bad, "complex-deploy-api.sh", [], { SHIM_CONTAINERS: "", REQUIRE_CONTAINERS: "false" });
