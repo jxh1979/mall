@@ -172,7 +172,7 @@ class PlatformJdbcIntegrationTests {
     void merchantSupervisingCompanyRoundTrips() {
         jdbcTemplate.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
                 + " VALUES ('be_fs024_city', '城市项目公司', 'project_company', 'active', now(), now()) ON CONFLICT (id) DO NOTHING");
-        Instant now = Instant.parse("2026-10-19T02:00:00Z");
+        Instant now = Instant.now(); // 列表只取最新 500 家，写死过去的日期会被不回滚用例留下的商户挤出去
         repository.saveMerchant(new MerchantRecord("mch_fs024_other", "其他业态商户", "other", null, null, null,
                 "Jane", "18800000011", null, null, null, null, null, null, null, null, "active", now, now,
                 null, null, "none", null, null, null, null, "be_fs024_city", "无对应经营域，由城市项目公司主管"));
@@ -185,7 +185,7 @@ class PlatformJdbcIntegrationTests {
 
     @Test
     void createUpdateAndListMerchantPersistsFormalFields() {
-        Instant createdAt = Instant.parse("2026-06-14T02:00:00Z");
+        Instant createdAt = Instant.now(); // 同上：列表只取最新 500 家
         repository.saveMerchant(new MerchantRecord(
                 "mch_jdbc_formal",
                 "P0 Merchant",
