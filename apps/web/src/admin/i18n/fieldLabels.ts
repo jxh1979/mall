@@ -1,4 +1,4 @@
-// 文件版本：V1.00
+// 文件版本：V1.01
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -2953,6 +2953,8 @@ export const FIELD_LABELS: Record<string, string> = {
   transfer_state: "转赠状态",
   transfer_to_name_or_nickname: "受让人姓名或昵称",
   transferable: "可转赠",
+  qualification_limited: "资格限定券",
+  funding_entity_id: "出资公司",
   transferred_at: "转赠时间",
   trend_direction: "趋势方向",
   turnover_rule_id: "营业额规则",
@@ -4013,7 +4015,7 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
     amusement_domain_settlement: "游乐域内结算",   // 第十八批 BR 段 357-R4（裁决 60「作为付款方的内部结算应付」）
     commission_transfer_reversal: "提成与报酬拨付冲回", media_ticket_share: "传媒演出门票分成", points_issuance: "积分发行费",
     // 第十八批 DH 段第 395 条 E1P-R7（追-61、追-175）。
-    internal_price_retro: "内部结算价追溯调整", points_voucher_settlement: "积分兑换券内部结算",
+    internal_price_retro: "内部结算价追溯调整", points_voucher_settlement: "积分兑换券内部结算", gift_voucher_settlement: "营销赠券内部结算",
     cost_inventory: "销货成本", expense_rent_allocation: "费用·房租分摊", expense_energy: "费用·能耗", expense_property_fee: "费用·物业费",
     expense_labor: "费用·人工", expense_amortization: "费用·摊销", expense_other: "费用·其他",
     // 第十八批 DH 段第 395 条 SVC-R7：门票综合服务费追溯改计到本期的部分。

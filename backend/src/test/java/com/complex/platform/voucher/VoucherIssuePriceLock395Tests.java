@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -38,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 第十八批 DH 段第 395 条 E1P-R2（改-3、追-153、追-169～171、追-175）：积分兑换券发券时锁内部结算价、价目行与发券营业日，核销按锁定价结；
  * 营销赠发不锁、按核销时的价；重放不重锁；酒吧结账抵扣同样按锁定价；核销记录写营业日与出钱公司。改价走真实路径（最高权限提交 → 到日转正）。
+ * 第 527、531 条：积分券的出钱公司也在发券时锁定，营销赠券由券定义的出资公司出；出钱公司就是商户自己的经营公司时不挂应付。
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=${SETTLE_TEST_DB_URL:jdbc:postgresql://127.0.0.1:5432/complex_test}",
@@ -62,6 +63,7 @@ class VoucherIssuePriceLock395Tests {
     private final String project = "vpl_prj_" + s;
     private final String catering = "vpl_cat_" + s;
     private final String bar = "vpl_bar_" + s;
+    private final String sponsor = "be_vpl_sponsor_" + s;
     private RequestPostProcessor cashier;
     private RequestPostProcessor admin;
 
@@ -73,6 +75,8 @@ class VoucherIssuePriceLock395Tests {
                 catering, project);
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,project_id,status,created_at,updated_at) VALUES(?,'锁价酒吧','bar',?,'active',now(),now())",
                 bar, project);
+        jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) VALUES(?,?,'management_company','active',now(),now())",
+                sponsor, "锁价出资公司" + s);
         StaffRequestFixture staffs = new StaffRequestFixture(jdbc);
         cashier = staffs.staff("usr_vpl_cashier_" + s, "staff", project, catering, "customer.voucher.redeem");
         admin = staffs.staff("usr_vpl_admin_" + s, "platform_admin", project, null, "customer.voucher.manage");
@@ -169,14 +173,10 @@ class VoucherIssuePriceLock395Tests {
         assertThat(jdbc.queryForObject("SELECT ar_ap_item_id FROM voucher_redemption_records WHERE voucher_instance_id = ?", String.class, free)).isNull();
     }
 
-    /** ⑤ 核销记录写营业日与出钱公司：积分券＝全国积分参数的收款主体，营销券为空（追-175）。 */
+    /** ⑤ 核销记录写营业日与出钱公司：积分券＝全国积分参数的收款主体（追-175），营销券＝券定义的出资公司（第 531 条）。 */
     @Test
     void payerAndBusinessDate() throws Exception {
-        Instant now = Instant.now();
-        jdbc.update("INSERT INTO ticket_reward_config_versions(id,kind,version,payload,effective_at,published_at,status,created_by,created_at,approved_at)"
-                + " VALUES(?,'national',?,'{\"receiverEntityId\":\"be_center_" + s + "\"}'::jsonb,?,?,'approved','usr_vpl',now(),?)",
-                "trc_vpl_" + s, "V" + (10000 + (int) (Math.random() * 80000)) + ".01", Timestamp.from(now.minusMillis(500)),
-                Timestamp.from(now.minusSeconds(5)), Timestamp.from(now.minusSeconds(10)));
+        nationalReceiver("be_center_" + s);
         String sku = catalog(catering, "vpl_skp_" + s, 2500);
         String definition = discountDefinition("vdef_vplp_" + s, catering, 2500, sku);
         String points = pointsVoucher(definition, "red_vplp_" + s, Instant.now());
@@ -187,8 +187,52 @@ class VoucherIssuePriceLock395Tests {
         assertThat(p.get("payer_entity_id")).isEqualTo("be_center_" + s);
         assertThat(String.valueOf(p.get("business_date"))).isEqualTo(businessDays.merchantBusinessDate(null, catering, Instant.now()).toString());
         Map<String, Object> g = jdbc.queryForMap("SELECT business_date, payer_entity_id FROM voucher_redemption_records WHERE voucher_instance_id = ?", grant);
-        assertThat(g.get("payer_entity_id")).isNull();
+        assertThat(g.get("payer_entity_id")).isEqualTo(sponsor);
         assertThat(g.get("business_date")).isNotNull();
+    }
+
+    /** ⑥ 第 527 条（ENUM:81「发券时……锁定……成本承担版本」）：发券后全国积分参数换了收款公司，旧券核销仍由发券时那家出，之后发的券由新那家出。 */
+    @Test
+    void payerIsLockedAtIssue() throws Exception {
+        String definition = discountDefinition("vdef_vplk_" + s, catering, 2500, catalog(catering, "vpl_skk_" + s, 2500));
+        nationalReceiver("be_center_a_" + s);
+        String before = pointsVoucher(definition, "red_vplk1_" + s, Instant.now());
+        nationalReceiver("be_center_b_" + s);
+        String after = pointsVoucher(definition, "red_vplk2_" + s, Instant.now());
+        redeem(before, null);
+        redeem(after, null);
+        assertThat(payer(before)).isEqualTo("be_center_a_" + s);
+        assertThat(payer(after)).isEqualTo("be_center_b_" + s);
+        assertThat(jdbc.queryForObject("SELECT settlement_payer_config_id FROM voucher_instances WHERE id = ?", String.class, before))
+                .as("成本承担版本").isEqualTo("trc_vpl_1_" + s);
+    }
+
+    /** ⑦ 第 531 条（JDQ2-02「自己付给自己的两边都不计」）：全国积分结算中心就是餐厅自己的经营公司时，积分券核销不挂应付。 */
+    @Test
+    void pointsVoucherPaidToOwnMerchantIsNotBooked() throws Exception {
+        jdbc.update("UPDATE merchants SET business_entity_id = ? WHERE id = ?", sponsor, catering);
+        nationalReceiver(sponsor);
+        String instance = pointsVoucher(discountDefinition("vdef_vplo_" + s, catering, 2500, catalog(catering, "vpl_sko_" + s, 2500)),
+                "red_vplo_" + s, Instant.now());
+        redeem(instance, null);
+        assertThat(jdbc.queryForMap("SELECT ar_ap_item_id, settlement_amount_cent, payer_entity_id FROM voucher_redemption_records"
+                + " WHERE voucher_instance_id = ?", instance)).containsEntry("ar_ap_item_id", null).containsEntry("settlement_amount_cent", 2500L)
+                .containsEntry("payer_entity_id", sponsor);
+    }
+
+    private int receivers;
+
+    /** 此刻起生效的全国积分参数，积分发行费收款主体＝entityId。 */
+    private void nationalReceiver(String entityId) {
+        Instant at = Instant.now().minusMillis(1);
+        jdbc.update("INSERT INTO ticket_reward_config_versions(id,kind,version,payload,effective_at,published_at,status,created_by,created_at,approved_at)"
+                + " VALUES(?,'national',?,?::jsonb,?,?,'approved','usr_vpl',now(),?)", "trc_vpl_" + (++receivers) + "_" + s,
+                "V" + (10000 + (int) (Math.random() * 80000)) + ".01", "{\"receiverEntityId\":\"" + entityId + "\"}", Timestamp.from(at),
+                Timestamp.from(at.minusSeconds(5)), Timestamp.from(at.minusSeconds(10)));
+    }
+
+    private String payer(String instance) {
+        return jdbc.queryForObject("SELECT payer_entity_id FROM voucher_redemption_records WHERE voucher_instance_id = ?", String.class, instance);
     }
 
     private String catalog(String merchant, String sku, long price) {
@@ -215,6 +259,7 @@ class VoucherIssuePriceLock395Tests {
     }
 
     private String grantVoucher(String definition) throws Exception {
+        jdbc.update("UPDATE voucher_definitions SET funding_entity_id = ? WHERE id = ?", sponsor, definition);
         String key = "vpl-grant-" + definition;
         String body = mockMvc.perform(post("/api/v1/vouchers/instances").with(admin).contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("idempotency_key", key, "definition_id", definition,

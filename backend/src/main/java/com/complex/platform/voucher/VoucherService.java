@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -220,6 +220,15 @@ public class VoucherService implements VoucherIssuePort {
 
     // ── 券定义 ─────────────────────────────────────────────────────────────
 
+    /** 第 531 条（BSM:1757「费用承担方必须锁定到具体法律主体」）：新建券定义时可选的出资公司。 */
+    public List<VoucherSettlementPrice.FundingEntity> fundingEntities() {
+        authorizationService.requirePermission(MANAGE_PERM);
+        return operations.readSingle(
+                AuditedOperation.of("voucher.funding_entities_viewed", "voucher.funding_entities_view_failed", MANAGE_PERM, BUSINESS_TYPE),
+                () -> voucherPrices.fundingEntities(merchantScope()),
+                VoucherService::businessId);
+    }
+
     @Transactional
     public VoucherDefinitionRecord createDefinition(VoucherDefinitionRequest request) {
         authorizationService.requirePermission(MANAGE_PERM);
@@ -316,17 +325,28 @@ public class VoucherService implements VoucherIssuePort {
         }
         // I-2 商户 scope 守卫：商户账号只能建自家商户的券定义。
         checkMerchantOwnership(merchantId);
+        String fundingEntityId = blankToNull(request.fundingEntityId());
+        if (fundingEntityId != null
+                && voucherPrices.fundingEntities(merchantScope()).stream().noneMatch(entity -> entity.id().equals(fundingEntityId))) {
+            throw merchantScope() == null
+                    ? ApiException.badRequest("VOUCHER_FUNDING_ENTITY_INVALID", "所选的出资公司不存在或已停用")
+                    : ApiException.forbidden("VOUCHER_FUNDING_ENTITY_FORBIDDEN", "商户账号建的券只能由本商户自己的公司出钱");
+        }
         Instant now = Instant.now();
         String id = "vdef_" + stableToken(request.idempotencyKey());
-        // V313 券种级"可转让"开关：请求未给（null）＝默认可转让。
-        boolean transferable = request.transferable() == null || request.transferable();
+        // 第 780 条（BSM:826「虚拟券默认不可转赠，券种可明确开放，资格类券强制不可转赠」）。
+        boolean transferable = Boolean.TRUE.equals(request.transferable());
+        boolean qualificationLimited = Boolean.TRUE.equals(request.qualificationLimited());
+        if (transferable && qualificationLimited) {
+            throw ApiException.badRequest("VOUCHER_QUALIFICATION_NOT_TRANSFERABLE", "资格限定的券不能开放转赠");
+        }
         VoucherDefinitionRecord definition = new VoucherDefinitionRecord(
                 id, name, kind, method, mode, merchantId,
                 request.faceValueCent(),
                 blankToNull(request.inventoryItemId()), blankToNull(request.stockLocationId()), request.stockQuantity(),
                 // 批10/E:快照列(只读)——建券落当刻目录生效价,此后由目录转正传播维护;券侧无任何改价入口。
                 internalPriceSnapshot, request.validDays(), request.validUntil(),
-                "active", transferable, now, now);
+                "active", transferable, now, now, null, qualificationLimited, fundingEntityId);
         repository.insertDefinition(definition);
         if (catalogItemCode != null) {
             repository.setDefinitionCatalogRef(id, catalogItemCode);
@@ -368,6 +388,10 @@ public class VoucherService implements VoucherIssuePort {
         if (authorizationService.currentMerchantScope().isPresent()) {
             checkMerchantOwnership(definition.merchantId());
         }
+        // 第 531 条（BSM:1757）：按内部结算价付给商户的营销赠券，没选定出钱公司就不发；券定义建好后不能改，只能另建。
+        if ("internal_price".equals(definition.settlementMode()) && definition.fundingEntityId() == null) {
+            throw ApiException.badRequest("VOUCHER_FUNDING_ENTITY_REQUIRED", "该券定义没有选定营销赠发由哪家公司出钱，请新建选定了出钱公司的券定义再发放");
+        }
         Instant now = Instant.now();
         // 发放操作引用＝幂等键派生（营销赠发的 source_ref 锚点，可据此回查一次发放批次）。
         String grantRef = "vgrant_" + stableToken(request.idempotencyKey());
@@ -407,7 +431,7 @@ public class VoucherService implements VoucherIssuePort {
         repository.insertDefinition(new VoucherDefinitionRecord(
                 id, item.itemName(), "in_store_goods", "in_store_staff", "none", null,
                 null, item.inventoryItemId(), item.stockLocationId(),
-                Math.max(item.stockQuantity(), 1), null, null, null, "active", true, now, now));
+                Math.max(item.stockQuantity(), 1), null, null, null, "active", false, now, now));
         return repository.findDefinitionById(id)
                 .orElseThrow(() -> ApiException.conflict("VOUCHER_DEFINITION_CONFLICT", "派生券定义创建时发生并发冲突，请重试"));
     }
@@ -729,9 +753,11 @@ public class VoucherService implements VoucherIssuePort {
             settlementAmount = locked != null ? locked : definition.internalPriceCent();
             if (voucherPrices != null) {
                 businessDate = voucherPrices.businessDate(definition.merchantId(), now);
-                payerEntityId = voucherPrices.payer(instance.sourceType(), now);
+                payerEntityId = "points_redemption".equals(instance.sourceType())
+                        ? voucherPrices.pointsPayer(instance.id(), now) : definition.fundingEntityId();
             }
-            if (settlementPort != null) {
+            // 第 531 条（JDQ2-02「自己付给自己的两边都不计」）：出钱公司就是归属商户的经营公司时不挂应付，核销记录照留。
+            if (settlementPort != null && (voucherPrices == null || !voucherPrices.ownCompany(payerEntityId, definition.merchantId()))) {
                 arApItemId = settlementPort.createPartnerVoucherPayable(
                         definition.merchantId(), settlementAmount, redemptionId, now);
             }

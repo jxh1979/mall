@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.settlement.InternalPriceRetroRecalculator.AMUSEMENT;
 import static com.complex.platform.settlement.InternalPriceRetroRecalculator.COMPENSATION;
@@ -190,7 +190,7 @@ public class InternalPriceRetroPosting {
 
     // ================= 出钱公司 =================
 
-    /** 送酒、指定店套餐由该综合体通票收入归属公司出；游乐由游乐公司、补偿由当初决定补偿的公司、积分券由全国积分结算中心出；营销赠券都空。 */
+    /** 送酒、指定店套餐由该综合体通票收入归属公司出；游乐由游乐公司、补偿由当初决定补偿的公司、积分券由全国积分结算中心出；营销赠券由券定义的出资公司出。 */
     Map<String, Fact> facts(String type, Collection<String> ids, boolean strict) {
         Map<String, Fact> out = new HashMap<>();
         if (ids.isEmpty()) {
@@ -448,7 +448,7 @@ public class InternalPriceRetroPosting {
                      WHERE i.id IN (:ids)
                     """,
             GIFT_VOUCHER, """
-                    SELECT r.id, d.merchant_id AS merchant, m.project_id, NULL AS payer, m.merchant_type, NULL::bigint AS share,
+                    SELECT r.id, d.merchant_id AS merchant, m.project_id, r.payer_entity_id AS payer, m.merchant_type, NULL::bigint AS share,
                            r.redeemed_at AS at, TRUE AS redeemed, r.business_date AS paid_day
                       FROM voucher_redemption_records r
                       JOIN voucher_definitions d ON d.id = r.definition_id

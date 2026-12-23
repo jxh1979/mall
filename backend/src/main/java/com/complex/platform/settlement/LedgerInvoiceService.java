@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.evidence.AuditEventService;
@@ -34,7 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
  *       购方＝批次承担主体；派驻提成拨付 staff_remuneration，购方＝该酒吧及其收款主体；票面摘要（备注）写「通票分账追溯调整（所属 2026 年 11 月）」。</li>
  *   <li>第十八批 DN 段第 505 条 505-R1（BSM:1803；追-160；追-175；JDN-16、JDN-18～22）——游乐域内结算（来源键 amusement_domain_settlement）：开票方＝游乐商户
  *       收款主体，购方＝结算行付款方；内部价券结算（来源键 partner_voucher）：开票方＝券归属商户收款主体，购方＝出钱的公司——积分兑换券为全国积分结算中心、
- *       营销赠券为空，通票所含商户券按通票类别为娱乐平台公司（ppv 组）或游乐公司（ppa 组）。两类都没有初值规则，未配置照样出行。505-R2：这两类的追溯补付同进
+ *       营销赠券为券定义的出资公司，通票所含商户券按通票类别为娱乐平台公司（ppv 组）或游乐公司（ppa 组）。两类都没有初值规则，未配置照样出行。505-R2：这两类的追溯补付同进
  *       追溯调整组，来源键同原单，购方＝追溯台账的我方主体。</li>
  * </ul>
  * 只出已结束月份；可开额＝该组应开额−已开额，≤0 不生成，故晚到流水另出差额行，冲回致应开额低于已开额时列入已超开、红冲或作废后下一轮按新额重开。

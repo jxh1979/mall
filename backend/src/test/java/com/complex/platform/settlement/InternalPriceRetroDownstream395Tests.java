@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.settlement.InternalPriceRetroFixture.at;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -117,6 +117,17 @@ class InternalPriceRetroDownstream395Tests {
 
         assertThat(cost(f.center).get("points_voucher_settlement")).isEqualTo(17_000L);
         assertThat(cost(f.platform).get("points_voucher_settlement")).isNull();
+    }
+
+    /** 第 531 条（BSM:1757「费用承担方必须锁定到具体法律主体」）：营销赠券核销记出资公司「营销赠券内部结算」，改价追溯的差额也记它，不混进积分兑换券那一项。 */
+    @Test
+    void giftVoucherCostToFundingEntity() throws Exception {
+        f.item(f.shop, "k8_" + s, "纪念品", 4000);
+        f.giftVoucher(f.shop, "k8_" + s, 4000, f.today.minusDays(3), f.platform);
+        f.run(f.reprice("k8_" + s, 4500));
+
+        assertThat(cost(f.platform)).containsEntry("gift_voucher_settlement", 4000L).containsEntry("internal_price_retro", 500L)
+                .doesNotContainKey("points_voucher_settlement");
     }
 
     /** ⑧ 送酒 +1000、零元指定店 +600 → 执行月平台单预扣实付表一行 accrued 0、actual_paid 1600；有价的 600 不进；重跑不增行；冲回一杯后该行改 1100。 */

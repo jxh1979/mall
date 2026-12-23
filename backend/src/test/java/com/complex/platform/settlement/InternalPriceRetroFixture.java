@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -262,6 +262,11 @@ final class InternalPriceRetroFixture {
 
     /** 营销赠券在 day 按内部结算价核销（不锁价、出钱公司空）。返回核销记录编号。 */
     String giftVoucher(String merchant, String code, long amount, LocalDate day) {
+        return giftVoucher(merchant, code, amount, day, null);
+    }
+
+    /** 同上，出钱公司＝payer（第 531 条，券定义的出资公司）。 */
+    String giftVoucher(String merchant, String code, long amount, LocalDate day, String payer) {
         String n = (++seq) + "_" + s;
         String definition = definition(merchant, code, amount, n);
         String i = "vi_ipr_" + n;
@@ -269,7 +274,7 @@ final class InternalPriceRetroFixture {
                 INSERT INTO voucher_instances (id, definition_id, customer_id, code, source_type, status, issued_at, redeemed_at)
                 VALUES (?, ?, 'cus_ipr', ?, 'marketing_grant', 'redeemed', ?, ?)""", i, definition, "G" + n, Timestamp.from(at(day, 10)),
                 Timestamp.from(at(day, 12)));
-        return redemption(i, definition, merchant, amount, day, null);
+        return redemption(i, definition, merchant, amount, day, payer);
     }
 
     private String definition(String merchant, String code, long price, String n) {

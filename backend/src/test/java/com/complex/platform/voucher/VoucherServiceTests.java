@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.support.InMemoryIdempotencyRepository;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -248,7 +248,7 @@ class VoucherServiceTests {
         VoucherDefinitionRecord definition = new VoucherDefinitionRecord(
                 id, "满减券", "merchant_discount", "in_store_staff", "none", merchantId,
                 5000L, null, null, null, null, null, null, "active", true,
-                Instant.parse("2026-07-18T00:00:00Z"), Instant.parse("2026-07-18T00:00:00Z"), merchantType);
+                Instant.parse("2026-07-18T00:00:00Z"), Instant.parse("2026-07-18T00:00:00Z"), merchantType, false, null);
         repository.insertDefinition(definition);
         return definition;
     }
@@ -258,7 +258,8 @@ class VoucherServiceTests {
                 id, "店内实物券", "in_store_goods", "in_store_staff",
                 internalPriceCent == null ? "none" : "internal_price", merchantId,
                 null, "item_1", "loc_1", 2, internalPriceCent, null, null, "active", true,
-                Instant.parse("2026-07-18T00:00:00Z"), Instant.parse("2026-07-18T00:00:00Z"));
+                Instant.parse("2026-07-18T00:00:00Z"), Instant.parse("2026-07-18T00:00:00Z"), null, false,
+                internalPriceCent == null ? null : "be_sponsor");
         repository.insertDefinition(definition);
         return definition;
     }
@@ -302,13 +303,12 @@ class VoucherServiceTests {
                 5000L, null, null, null, null, 30, null, null));
         assertThat(created.voucherKind()).isEqualTo("merchant_discount");
         assertThat(created.validDays()).isEqualTo(30);
-        // V313：请求未给 transferable → 券种默认可转让。
-        assertThat(created.transferable()).isTrue();
-        // 显式关闭"可转让"开关：券种落库 transferable=false（供 VoucherTransferService 前置拒绝转赠）。
-        VoucherDefinitionRecord noTransfer = service.createDefinition(new VoucherDefinitionRequest(
-                "k6", "不可转券", "merchant_discount", "in_store_staff", "none", "merchant-1",
-                5000L, null, null, null, null, null, null, false));
-        assertThat(noTransfer.transferable()).isFalse();
+        // 第 780 条（BSM:826「虚拟券默认不可转赠，券种可明确开放」）：未给 transferable 即不可转赠，明确给 true 才开放。
+        assertThat(created.transferable()).isFalse();
+        VoucherDefinitionRecord open = service.createDefinition(new VoucherDefinitionRequest(
+                "k6", "可转赠券", "merchant_discount", "in_store_staff", "none", "merchant-1",
+                5000L, null, null, null, null, null, null, true));
+        assertThat(open.transferable()).isTrue();
     }
 
     @Test
@@ -615,6 +615,7 @@ class VoucherServiceTests {
         VoucherDefinitionRecord derived = repository.definitions.get("vdef_cat_gift_1");
         assertThat(derived.voucherKind()).isEqualTo("in_store_goods");
         assertThat(derived.settlementMode()).isEqualTo("none");
+        assertThat(derived.transferable()).as("第 780 条：目录派生的券种不可转赠").isFalse();
         assertThat(issued).hasSize(2);
         assertThat(issued).allSatisfy(instance -> {
             assertThat(instance.sourceType()).isEqualTo("points_redemption");

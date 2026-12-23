@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -7,7 +7,7 @@ import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowD
 import { TablePager } from "../components/TablePager";
 import { PermissionButton } from "../security/Can";
 import { useAdminAction } from "../hooks/useAdminAction";
-import { useAdminResource } from "../hooks/useAdminResource";
+import { loadSecondary, useAdminResource, type SecondaryResource } from "../hooks/useAdminResource";
 import { useServerPagedRows } from "../hooks/useServerPagedRows";
 import type { PagedResult } from "../client/adminClient";
 import type {
@@ -122,9 +122,13 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
   const [defLocationId, setDefLocationId] = React.useState("");
   const [defStockQty, setDefStockQty] = React.useState("1");
   const [defCatalogCode, setDefCatalogCode] = React.useState("");
+  // 第 531 条（BSM:1757「费用承担方必须锁定到具体法律主体」）：营销赠发由哪家公司出钱。
+  const [defFunding, setDefFunding] = React.useState("");
+  const [fundingEntities, setFundingEntities] = React.useState<SecondaryResource<{ id: string; name: string }[]>>({ data: [], notice: null });
   const [defValidDays, setDefValidDays] = React.useState("");
-  // V313 券种级"可转让"开关，默认开（可转让）；关闭则该券种发出的券不可会员间转赠。
-  const [defTransferable, setDefTransferable] = React.useState(true);
+  // 第 780 条（BSM:826）：默认不可转赠，勾选才开放；资格限定券一律不可转赠。
+  const [defTransferable, setDefTransferable] = React.useState(false);
+  const [defQualification, setDefQualification] = React.useState(false);
   // 发放表单
   const [issueDefinition, setIssueDefinition] = React.useState("");
   const [issueCustomer, setIssueCustomer] = React.useState("");
@@ -193,7 +197,11 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
     setDefLocationId("");
     setDefStockQty("1");
     setDefCatalogCode("");
+    setDefFunding("");
+    void loadSecondary(() => api.get<{ id: string; name: string }[]>("/api/v1/vouchers/funding-entities"), []).then(setFundingEntities);
     setDefValidDays("");
+    setDefTransferable(false);
+    setDefQualification(false);
     setCreateDefOpen(true);
   }
 
@@ -235,9 +243,11 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
       stockQuantity: defKind === "in_store_goods" ? Number(defStockQty) : null,
       // 批10/E：内部结算价唯一可编辑处 = 内部结算 SKU 目录；建券只挂目录条目引用，快照由后端按生效价落。
       catalogItemCode: defMode === "internal_price" ? defCatalogCode.trim() : null,
+      fundingEntityId: defMode === "internal_price" ? defFunding || null : null,
       validDays: defValidDays.trim() ? Number(defValidDays) : null,
       validUntil: null,
       transferable: defTransferable,
+      qualificationLimited: defQualification,
     };
     const ok = await runAction("voucher_definition_created", request,
       () => api.post("/api/v1/vouchers/definitions", request));
@@ -565,7 +575,14 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
                   </>
                 )}
                 {defMode === "internal_price" ? (
-                  <label>内部结算价目录条目编码<input data-testid="voucher-create-def-internal" value={defCatalogCode} onChange={(event) => setDefCatalogCode(event.target.value)} placeholder="在「结算 → 内部结算价目录」页新建/查询（须已复核转正）" /></label>
+                  <>
+                    <label>内部结算价目录条目编码<input data-testid="voucher-create-def-internal" value={defCatalogCode} onChange={(event) => setDefCatalogCode(event.target.value)} placeholder="在「结算 → 内部结算价目录」页新建/查询（须已复核转正）" /></label>
+                    <label>营销赠发由哪家公司出钱<select data-testid="voucher-create-def-funding" value={defFunding} onChange={(event) => setDefFunding(event.target.value)}>
+                      <option value="">不选（只给积分兑换用）</option>
+                      {fundingEntities.data.map((entity) => <option key={entity.id} value={entity.id}>{entity.name}</option>)}
+                    </select></label>
+                    <span className="admin-muted-action">{fundingEntities.notice ?? "只给积分兑换用的券可不填；要营销赠发的必须选，建好后不能改"}</span>
+                  </>
                 ) : null}
               </>
             ),
@@ -585,16 +602,27 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
           },
           {
             title: "可转让",
-            description: "该券种下发的所有券是否可由持券客人转赠他人；默认允许，关闭后该券种发出的券不可转赠。",
+            description: "该券种下发的所有券能否由持券客人转赠他人；默认不可转赠，勾选后才允许持券客人转赠。资格限定的券一律不可转赠。",
             content: (
-              <label className="admin-check-inline">
-                <input
-                  data-testid="voucher-create-def-transferable"
-                  type="checkbox"
-                  checked={defTransferable}
-                  onChange={(event) => setDefTransferable(event.target.checked)}
-                /> 允许持券客人转赠他人
-              </label>
+              <>
+                <label className="admin-check-inline">
+                  <input
+                    data-testid="voucher-create-def-qualification"
+                    type="checkbox"
+                    checked={defQualification}
+                    onChange={(event) => { setDefQualification(event.target.checked); if (event.target.checked) setDefTransferable(false); }}
+                  /> 资格限定券（限实名、年龄、会员等级等）
+                </label>
+                <label className="admin-check-inline">
+                  <input
+                    data-testid="voucher-create-def-transferable"
+                    type="checkbox"
+                    checked={defTransferable}
+                    disabled={defQualification}
+                    onChange={(event) => setDefTransferable(event.target.checked)}
+                  /> 允许持券客人转赠他人
+                </label>
+              </>
             ),
           },
         ]}
@@ -606,7 +634,9 @@ export function VoucherLedgerPage({ api, setActionResult, setGlobalError, effect
           { label: "归属商户", value: defMerchant.trim() || "平台通用" },
           { label: defKind === "merchant_discount" ? "面额" : "货品/库位/件数", value: defKind === "merchant_discount" ? (defFaceYuan ? `¥${defFaceYuan}` : "未填写") : `${defItemId || "?"} / ${defLocationId || "?"} / ${defStockQty || "?"} 件` },
           { label: "内部结算价目录条目", value: defMode === "internal_price" ? (defCatalogCode.trim() || "未填写") : "不适用" },
+          { label: "营销赠发出钱公司", value: defMode === "internal_price" ? (fundingEntities.data.find((entity) => entity.id === defFunding)?.name ?? "未选（只给积分兑换用）") : "不适用" },
           { label: "有效期", value: defValidDays.trim() ? `发放起 ${defValidDays} 天` : "不过期" },
+          { label: "资格限定券", value: defQualification ? "是" : "否" },
           { label: "可转让", value: defTransferable ? "允许转赠" : "不可转赠" },
         ]}
       />

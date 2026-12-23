@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -224,7 +224,7 @@ class VoucherDynamicCodeJdbcIntegrationTests {
 
     @Test
     void definitionCreatedThroughAdminEntryKeepsTransferableFalse() throws Exception {
-        // 170-R2（契约 VoucherDefinitionRequest.transferable 按代码声明，V313 不填按可转赠）：后台建券定义按网页真实形状（蛇形键）。
+        // 170-R2（契约 VoucherDefinitionRequest.transferable 按代码声明）：后台建券定义按网页真实形状（蛇形键）。
         RequestPostProcessor manager = staffs.staff("usr_vdc_mgr_" + f.suffix, "staff", f.projectId, f.merchantId, "customer.voucher.manage");
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("idempotency_key", "vdc-def-" + f.suffix);

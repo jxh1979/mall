@@ -1,6 +1,6 @@
 package com.complex.platform.voucher;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
@@ -10,6 +10,7 @@ import com.complex.platform.voucher.dto.VoucherIssueRequest;
 import com.complex.platform.voucher.dto.VoucherRedeemPreviewRequest;
 import com.complex.platform.voucher.dto.VoucherRedeemRequest;
 import com.complex.platform.voucher.dto.VoucherRevokeRequest;
+import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -61,6 +62,12 @@ public class VoucherController {
     public ApiResponse<VoucherDefinitionRecord> createDefinition(@RequestBody VoucherDefinitionRequest request) {
         VoucherDefinitionRecord saved = service.createDefinition(request);
         return ApiResponse.ok(canViewInternalPrice() ? saved : saved.withoutInternalPrice());
+    }
+
+    /** 第 531 条（BSM:1757）：新建券定义时可选的出资公司；商户账号只有自己那家。 */
+    @GetMapping("/funding-entities")
+    public ApiResponse<List<VoucherSettlementPrice.FundingEntity>> fundingEntities() {
+        return ApiResponse.ok(service.fundingEntities());
     }
 
     @GetMapping("/instances")

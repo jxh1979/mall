@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.LocalZone;
@@ -142,7 +142,7 @@ public class JdbcLedgerInvoiceRepository {
 
     /**
      * 505-R1（追-175「积分兑换券的钱由全国积分结算中心出」；JDN-18、JDN-19、JDN-21、JDN-22）：券核销组 pvc＝（综合体、券归属商户、出钱公司、核销营业月），
-     * 开票方＝商户收款主体，购方＝核销记录的出钱公司（积分兑换券为全国积分结算中心，营销赠券为空）；往来对方不是入驻商户的（外部合作方）不进。已执行、没冲回的
+     * 开票方＝商户收款主体，购方＝核销记录的出钱公司（积分兑换券为全国积分结算中心，营销赠券为券定义的出资公司）；往来对方不是入驻商户的（外部合作方）不进。已执行、没冲回的
      * 追溯追收（积分兑换券按券、营销赠券按核销记录对到核销记录）按核销营业月扣原组。
      */
     static final String VOUCHER_GROUPS = """
