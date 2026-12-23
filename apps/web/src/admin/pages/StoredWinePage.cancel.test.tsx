@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 // FS-017（BSM L1072「存酒作废需照片+视频双证据+主管复核」）：作废照片、视频拍照录像上传后 POST …/cancel 含双证据；
 // 第十八批 AY 段 269-R2：高低价值交服务端在作废当刻判定，前端不再预检照片视频。
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -178,5 +178,30 @@ describe("StoredWinePage 作废（FS-017）", () => {
     await waitFor(() => expect(screen.getByTestId("stored-wine-cancel-photos-files").textContent).toBe("a.jpg"));
     fireEvent.click(screen.getByTestId("stored-wine-select-w-2"));
     await waitFor(() => expect(screen.queryByTestId("stored-wine-cancel-photos-files")).toBeNull());
+  });
+
+  // 第 567 条（BSM:1940；第十八批裁决 14）：按手机号换人再查，自动选中新结果第一瓶，上一瓶没提交的照片视频不带过去。
+  it("第 567 条：为 A 上传作废照片视频未提交，按手机号查到 B → 上传列表清空，作废 B 的请求体不带 A 的附件", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const api = makeApi();
+    vi.mocked(api.post).mockImplementation(async (path: string) => (path.endsWith("/lookup") ? [ROWS_AB[1]] : {}) as never);
+    renderPage(api);
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/v1/inventory/saved-bottles/w-1/remedies"), { timeout: 5000 });
+    fireEvent.change(screen.getByTestId("stored-wine-cancel-photos"), { target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] } });
+    await waitFor(() => expect(screen.queryByTestId("stored-wine-cancel-photos-files")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("stored-wine-cancel-videos"), { target: { files: [new File(["x"], "a.mp4", { type: "video/mp4" })] } });
+    await waitFor(() => expect(screen.queryByTestId("stored-wine-cancel-videos-files")).not.toBeNull());
+
+    fireEvent.change(screen.getByTestId("stored-wine-search"), { target: { value: "13900139000" } });
+    fireEvent.click(screen.getByTestId("stored-wine-search-submit"));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/v1/inventory/saved-bottles/w-2/remedies"));
+    await waitFor(() => expect(screen.queryByTestId("stored-wine-cancel-photos-files")).toBeNull());
+    expect(screen.queryByTestId("stored-wine-cancel-videos-files")).toBeNull();
+    fireEvent.change(screen.getByTestId("stored-wine-cancel-reason"), { target: { value: "酒瓶破损" } });
+    fireEvent.click(screen.getByTestId("stored-wine-cancel"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(
+      "/api/v1/inventory/saved-bottles/w-2/cancel",
+      expect.objectContaining({ photo_attachment_ids: [], video_attachment_ids: [] }),
+    ));
   });
 });

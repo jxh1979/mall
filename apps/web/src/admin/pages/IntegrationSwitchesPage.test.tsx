@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 // 第十八批 W 段第 194 条同根（控制席并入，同终端开关矩阵页 194-R4）：第三方开关页切开关把本次操作说明以 operator_note 提交，
 // 后端写进该行说明（PGM:908「终端开关启用、停用、灰度开放和被拒绝访问。」须留痕）；修复前请求体不带说明，该行说明被写成空值。
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -66,6 +66,11 @@ describe("第三方开关页", () => {
       for (const text of ["开发包", "凭证引用", "商品规格", "回调/轮询", "判龄失败一律拒绝", "人工填写的证据链接"]) expect(table).toContain(text);
     });
     expect(screen.getAllByTestId(/^switch-row-/)).toHaveLength(9);
+    // 第十八批第 702 条：聚合支付关闭时没有人工确认收款这条路，对不上的外部流水走三方对账加财务差异流程。
+    const payment = screen.getByTestId("switch-row-integration.payment.sync").textContent ?? "";
+    expect(payment).toContain("线上扫码收款不可用");
+    expect(payment).toContain("三方对账加财务差异流程核实后确认");
+    expect(payment).not.toContain("人工收款确认");
     expect((screen.getByTestId("integration-switches-page").textContent ?? "").replace(/POS/g, "")).not.toMatch(/[A-Za-z]/);
   });
 });

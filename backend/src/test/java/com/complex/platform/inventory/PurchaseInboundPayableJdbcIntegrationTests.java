@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -833,7 +833,7 @@ class PurchaseInboundPayableJdbcIntegrationTests {
   moveStock(location,b,4);
   String ret=approvedReturn(purchase,2,100L);
   jdbc.update("INSERT INTO stocktake(id,stocktake_no,warehouse_id,merchant_id,business_date,status) VALUES(?,?,?,?,current_date,'counting')","stk_"+suffix,"no_"+suffix,wh,merchant);
-  Instant counted=Instant.now();
+  Instant counted=Instant.now().minusMillis(1); // 与下一行交接时刻错开，免得落在同一微秒分不出先后
   workflow.handover(ret,new PurchaseWorkflowRequests.Handover(key(),Instant.now(),List.of(upload("purchase_return",ret))));
   assertThat(number("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",item,b)).isEqualTo(2);
   assertThat(inventoryRepository.bookQuantityAt(item,wh,counted)).isEqualTo(4);

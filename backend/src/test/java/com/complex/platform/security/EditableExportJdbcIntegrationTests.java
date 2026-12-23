@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 package com.complex.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -241,10 +241,13 @@ class EditableExportJdbcIntegrationTests {
                 .andExpect(jsonPath("$.detail_code").value("EXPORT_NOT_OWNED"));
     }
 
-    /** 其余三种导出的可编辑版同样按原筛选、以申请人的查看权限重取（审批即授权，不再要导出权限）。 */
+    /**
+     * 其余四种导出的可编辑版同样按原筛选、以申请人的查看权限重取（审批即授权，不再要导出权限）。
+     * 第十八批第 471 条（PGM:287）：审批页原样显示的说明里，筛选条件的业务类型、事件名、状态写中文，同「我的导出」。修复前红：写 watermark_mark、issued。
+     */
     @Test
     void ledgerAuditAndInvoiceEditableCopiesAreReFetchedWithViewPermissions() throws Exception {
-        role("views", false, "audit.operation_log.view", "settlement.invoice.view", "finance.ar_ap.view");
+        role("views", false, "audit.operation_log.view", "settlement.invoice.view", "finance.ar_ap.view", "bar.order.view");
         account("multi", "views");
         // 操作留痕导出与查看对非平台账号须在商户范围内（currentMerchantScope），同 ExportFileJdbcIntegrationTests 用商户账号
         jdbc.update("UPDATE access_users SET merchant_id = ? WHERE id = ?", "b28ed_mch_" + suffix, user("multi"));
@@ -252,10 +255,13 @@ class EditableExportJdbcIntegrationTests {
         Session master = masterLogin();
         Map<String, List<String>> cases = Map.of(
                 "audit_operation_events", List.of("audit.operation_log.export",
-                        "/api/v1/audit/operation-events/export?business_type=watermark_mark&limit=5", "操作留痕"),
+                        "/api/v1/audit/operation-events/export?business_type=watermark_mark&event_name=audit.operation_log.exported&limit=5", "操作留痕",
+                        "业务类型：页面暗纹", "：导出操作留痕"),
                 "finance_ar_ap_ledger", List.of("finance.ar_ap.export", "/api/v1/finance/ar-ap-items/export", "应收应付台账"),
+                "bar_suspended_orders", List.of("audit.operation_log.export", "/api/v1/bar/suspended-orders/export?status=hanging_unpaid",
+                        "挂起订单风险看板", "状态：已挂起待付款"),
                 "settlement_invoice_items", List.of("settlement.invoice.export",
-                        "/api/v1/settlement/invoice-items/export?projectId=" + project + "&periodStart=2026-05-01", "开票清单"));
+                        "/api/v1/settlement/invoice-items/export?projectId=" + project + "&periodStart=2026-05-01&status=issued", "开票清单", "状态：已开票"));
         for (Map.Entry<String, List<String>> each : cases.entrySet()) {
             singleUseGrant("multi", each.getValue().get(0));
             MockHttpServletResponse exported = mockMvc.perform(get(each.getValue().get(1)).cookie(multi.cookies())
@@ -263,7 +269,9 @@ class EditableExportJdbcIntegrationTests {
             assertThat(exported.getStatus()).as(each.getKey() + "：" + exported.getContentAsString()).isEqualTo(200);
             String source = jdbc.queryForObject("SELECT id FROM export_files WHERE exporter_id = ? AND export_type = ? AND NOT editable",
                     String.class, user("multi"), each.getKey());
-            String reviewId = data(requestEditable(multi, source, "二次加工", "某某").andExpect(status().isOk())).at("/review_id").asText();
+            JsonNode review = data(requestEditable(multi, source, "二次加工", "某某").andExpect(status().isOk()));
+            String reviewId = review.at("/review_id").asText();
+            assertThat(review.at("/reason").asText()).contains(each.getValue().subList(2, each.getValue().size()));
             approve(master, reviewId).andExpect(status().isOk());
 
             byte[] pdf = editableCopy(multi, source, reviewId).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();

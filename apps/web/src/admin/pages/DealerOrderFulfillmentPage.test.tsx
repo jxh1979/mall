@@ -1,5 +1,5 @@
-// 文件版本：V0.06
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.07
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { DealerOrderFulfillmentPage } from "./DealerOrderFulfillmentPage";
@@ -191,6 +191,57 @@ describe("DealerOrderFulfillmentPage 经销订单与履约（ADM-DLR-002）", ()
     expect(screen.getByText(/交付差异款项进度：交付差异款项已结清/)).toBeTruthy();
     expect(screen.queryByText(/货款已结清/)).toBeNull();
     expect(screen.getByText(/交付差异原路退款待结/)).toBeTruthy();
+  });
+
+  // 第十八批第 693 条（PGM:687「敏感页上的文字不能被选中、不能被复制，也不提供页面另存与打印」）：交付凭证在页内显示，不开新标签文件链接。
+  async function openProofs(getFile: (path: string) => Promise<{ blob: Blob }>) {
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:proof"), revokeObjectURL: vi.fn() });
+    const api = makeApi(); const original = api.get;
+    const shipped = { ...orderRow, status: "shipping" }, other = { ...shipped, id: "dord_2", orderNo: "DO-2" };
+    api.get = vi.fn(async (url: string) => {
+      if (url.endsWith("/orders")) return [shipped, other];
+      if (url === "/api/v1/dealers/orders/dord_1") return shipped;
+      if (url === "/api/v1/dealers/orders/dord_2") return other;
+      if (url.endsWith("/delivery")) return { netReceivableCent: 11000, receivedCent: 0, pendingRefundCent: 0, moneyStatus: "unpaid", batches: [{ id: "dord_1", shippedAt: "2026-10-01T00:00:00Z", evidenceAttachmentIds: ["att_photo", "att_video"], lines: [] }], receipts: [], discrepancies: [] };
+      return original(url);
+    }) as AdminApiClient["get"];
+    Object.assign(api, { getFile });
+    renderPage(api);
+    fireEvent.click(await screen.findByTestId("dealer-orders-select-dlr_1"));
+    fireEvent.click(await screen.findByTestId("order-select-dord_1"));
+    await waitFor(() => expect(screen.queryByText("查看凭证 1")).not.toBeNull());
+  }
+
+  it("交付凭证点开后在页内显示图片或视频，不给新标签文件链接", async () => {
+    const getFile = vi.fn(async (path: string) => ({ blob: new Blob(["x"], { type: path.includes("att_video") ? "video/mp4" : "image/png" }), fileName: "凭证" }));
+    await openProofs(getFile);
+    expect(screen.getByTestId("dealer-delivery-panel").querySelector("a[target=_blank]")).toBeNull();
+    expect(getFile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "查看凭证 1" }));
+    await waitFor(() => expect(screen.queryByRole("img", { name: "交付凭证 1" })?.getAttribute("src")).toBe("blob:proof"));
+    expect(getFile).toHaveBeenCalledWith("/api/v1/evidence/attachments/att_photo/file");
+    fireEvent.click(screen.getByRole("button", { name: "查看凭证 2" }));
+    // 全屏与画中画只显示视频本身，盖不上页面暗纹，两个入口都关掉。
+    await waitFor(() => expect(screen.getByTestId("dealer-delivery-panel").querySelector("video")?.getAttribute("controlslist")).toBe("nodownload nofullscreen"));
+    expect(screen.getByTestId("dealer-delivery-panel").querySelector("video")?.hasAttribute("disablepictureinpicture")).toBe(true);
+    fireEvent.click(screen.getByTestId("order-select-dord_2"));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2));
+  });
+
+  it("凭证还没读完就切到另一张订单，读回来不再占着地址", async () => {
+    let finish!: (file: { blob: Blob }) => void;
+    await openProofs(() => new Promise((resolve) => { finish = resolve; }));
+    fireEvent.click(screen.getByRole("button", { name: "查看凭证 2" }));
+    fireEvent.click(screen.getByTestId("order-select-dord_2"));
+    await act(async () => finish({ blob: new Blob(["x"], { type: "video/mp4" }) }));
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("后台页面的内容安全策略放行页内凭证用的 blob: 地址", () => {
+    const [html] = Object.values(import.meta.glob<string>("../../../index.html", { query: "?raw", import: "default", eager: true }));
+    const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html ?? "")?.[1]?.split("; ");
+    expect(policy).toContain("img-src 'self' data: blob:");
+    expect(policy).toContain("media-src 'self' blob:");
   });
 
   it("第十八批第 31 条：停用经销商的订单出现经办人确认留证区，签收须选对方确认，到账只给对公转账", async () => {

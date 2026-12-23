@@ -1,4 +1,4 @@
-# 酒吧基础经营产品 PRD V0.57
+# 酒吧基础经营产品 PRD V0.58
 
 > 权限边界：本 PRD 只提供产品细化；三份业务 HTML 拥有最终业务解释权。其他文档、配置、代码和数据结构均不得覆盖 HTML；HTML 未记载的新规则须经用户批准并写入 HTML 后方可生效。**三份 HTML 之间若出现冲突，按确认时间线判定：凡经用户确认过的内容，确认时间越晚的优先级越高，后确认的覆盖先确认的（以决策台账记录的裁决时间为准）；无法确定确认时间先后的，仍须逐项重新裁决**（2026-08-05 补，依据 PGM「解释权声明」条；DIFF-A-051）。
 
@@ -573,7 +573,9 @@ flowchart TD
 
 > **实现现状（2026-11-16 第十八批 AP 段第 254 条 254-R5、254-R7）**：后台「酒吧 · 存酒」页（ADM-BAR-003）选中存酒后按瓶列出人工例外取酒申请（`GET /api/v1/inventory/saved-bottles/{id}/manual-pickups`，`bar.saved_bottle.manage`，只读本店存酒，最高权限读全部酒吧，见下条），按申请状态办理四步：存酒中的由店长发起（原因必填）→ 另一主管复核 → 营销人员确认 → 勾选客户本人到场后放酒，各步仍走既有接口与校验。后台「提醒与留存天数配置」页（ADM-ANA-011）加「人工例外取酒消费历史条件」「存酒有效期与转存参数」两个区块：读取 `GET /api/v1/inventory/saved-bottles/manual-pickup-policy`（`bar.saved_bottle.manual_pickup_policy.manage`）、`GET /api/v1/inventory/saved-bottles/renewal-policy`（`bar.saved_bottle.renewal_policy.manage`），商户账号不可读，非平台管理员只见出厂行与可触及项目（及其酒吧）的行，最高权限本人（可不挂项目）读全部行（既有提醒节点读取同此）；保存走既有 `PUT` 同路径，消费历史条件调整仍须最高权限本人办理。
 
-> **实现现状（2026-11-19 第十八批 AY 段第 268 条 268-R1、268-R2，第 329 条 329-R1，第 344 条 344-R2）**：取酒（`POST /api/v1/inventory/saved-bottles/{id}/claim`，`claimSavedBottle`）核验当前持有人短信验证码或动态取酒码，通过即出酒，不再比对瓶底标签与姓名昵称、不再因不符转待核身复核（`InventoryService.dispenseSavedBottle`，人工例外放酒同此）；对应标签经取酒流水 `saved_bottle_id` 关联的存酒行瓶底标签留痕。请求体 `SavedBottleClaimRequest` 删 `bottle_label_value`、`customer_name_or_nickname`。后台存酒页在线领取的请求项为 `saved_bottle_id` 与 `quantity`，提交编号带时刻，同一瓶可分次取用；领取结果区「核销方式」显示「短信验证码」「动态取酒码」「人工例外取酒」。最高权限读存酒列表（含按手机号检索）、续存记录、人工例外取酒申请与补偿方案看全部酒吧（`listSavedBottles`、`listSavedBottleRenewals`、`listSavedBottleManualPickups`、`listSavedBottleRemedies`），其他账号照旧按本店，写入照旧。回归 `SavedBottleTransferWebShape198R5Tests`、`InventoryServiceTests`、`InventoryControllerTests`、`StoredWinePage.holder.test.tsx`、`ActionResultView.test.tsx`、`BarMasterReadsBarListsJdbcIntegrationTests`。依据 BSM:1073「取酒核验、对应标签、取用前后剩余量、操作员工和时间必须留痕。」；PGM:287；第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」。
+> **实现现状（2026-11-19 第十八批 AY 段第 268 条 268-R1、268-R2，第 329 条 329-R1，第 344 条 344-R2）**：取酒（`POST /api/v1/inventory/saved-bottles/{id}/claim`，`claimSavedBottle`）核验当前持有人短信验证码或动态取酒码，通过即出酒，不比对姓名昵称、不因不符转待核身复核（`InventoryService.dispenseSavedBottle`，人工例外放酒同此）；瓶底标签自第十八批 FT 段第 652 条起须录入核对（见下段）；对应标签经取酒流水 `saved_bottle_id` 关联的存酒行瓶底标签留痕。请求体 `SavedBottleClaimRequest` 删 `customer_name_or_nickname`。后台存酒页在线领取的请求项为 `saved_bottle_id` 与 `quantity`，提交编号带时刻，同一瓶可分次取用；领取结果区「核销方式」显示「短信验证码」「动态取酒码」「人工例外取酒」。最高权限读存酒列表（含按手机号检索）、续存记录、人工例外取酒申请与补偿方案看全部酒吧（`listSavedBottles`、`listSavedBottleRenewals`、`listSavedBottleManualPickups`、`listSavedBottleRemedies`），其他账号照旧按本店，写入照旧。回归 `SavedBottleTransferWebShape198R5Tests`、`InventoryServiceTests`、`InventoryControllerTests`、`StoredWinePage.holder.test.tsx`、`ActionResultView.test.tsx`、`BarMasterReadsBarListsJdbcIntegrationTests`。依据 BSM:1073「取酒核验、对应标签、取用前后剩余量、操作员工和时间必须留痕。」；PGM:287；第十八批裁决 71「既然是最高权限，不应该什么都能看到吗？」。
+
+> **实现现状（2026-12-22 第十八批 FT 段第 652、567 条）**：取酒与人工例外放酒都须录入瓶底标签 `bottle_label_value`，与存酒记录的瓶底标签核对（`SavedBottleRecord.requireLabel`，只去首尾空格，其余逐字一致）。没录 400 `VALIDATION_FAILED`，对不上 409 `SAVED_BOTTLE_LABEL_MISMATCH`，都不放酒，存酒状态与剩余量不变，没有强行放行。核对在核验证码之前，拿错瓶不耗掉客人的验证码。存酒页换选存酒（点选，或按手机号换人再查）后，上一瓶的作废照片、作废视频、补存照片、结案凭证与录入的标签一律清空。依据 BSM:1074「取酒核验、对应标签……必须留痕」、BSM:1941；操作员 2026-12-01 看-22「保留取酒时核对瓶身标签」（取代 268-R1 里不比对瓶底标签的那一半，姓名昵称仍不比对）；待开发清单第 652、567 条。
 
 #### 7.6.4 到期处置与作废
 
@@ -1075,6 +1077,7 @@ flowchart TD
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-22 | 第十八批 FT 段实现现状（V0.58） | §7.6.3 | 第 652、567 条。取酒与人工例外放酒须录瓶底标签并与存酒记录核对，对不上不放酒；存酒页换选存酒后清空上一瓶的证据与标签。 | BSM:1074、1941；操作员 2026-12-01 看-22「保留取酒时核对瓶身标签」；待开发清单第 652、567 条 |
 | 2026-12-22 | 第十八批 FS 段实现现状（V0.57） | 卡座提成通告期 | 第 600 条。最高权限本人提交的卡座提成通告期草案即转正，其他人仍须另一人复核。 | BSM:576；待开发清单第 600 条 |
 | 2026-12-22 | 第十八批 FK 段实现现状（V0.56） | §7.1A 订台定金 | 第 868 条。重新发起定金付款不再作废旧付款单，先付成的算定金，之后又到账的按付款单号原路待退。 | 整仓审计（2026-12-22）；待开发清单第 868 条 |
 | 2026-12-22 | 第十八批 FU 段实现现状（V0.55） | 退菜退酒、订卡邀请函 | 第 925 条：先退品后开单的，账单不计已作废明细；审批前才开出账单、或账单已作废重开、已合入主单的，审批结果落到现在收这笔钱的账单：驳回加回（卡座补收服务费差额），先审后退的通过后减掉；退品时带着已作废或已合并的账单编号，同样落到现在的账单。小程序订台编号很长时，开卡人的同行编号改带摘要，两张订台不再撞号。 | BSM「退菜退酒」条；待开发清单第 925 条 |

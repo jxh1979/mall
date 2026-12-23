@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -509,7 +509,7 @@ class InventoryServiceTests {
         service.otpVerifier = strictOtp();
         SavedBottleRecord bottle = registerBottle("cl-label", null, "bar_1", HOLDER_PHONE, "甲", "LBL-1", 2);
         assertThatThrownBy(() -> service.claimSavedBottle(bottle.id(), new SavedBottleClaimRequest(
-                "cl-label-1", null, List.of(), List.of(Map.of("quantity", 1)), OTHER_PHONE, "LBL-1", null, "甲")))
+                "cl-label-1", null, List.of(), List.of(Map.of("quantity", 1)), OTHER_PHONE, "LBL-1", "LBL-1", "甲")))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("CUSTOMER_OTP_INVALID");
         assertThat(inventoryRepository.savedBottleById(bottle.id()).orElseThrow().status()).isEqualTo("stored");
     }
@@ -794,10 +794,15 @@ class InventoryServiceTests {
         SavedBottleManualPickupRecord confirmed = service.confirmManualPickupMarketing(request.id(), manualStep("mp-dispense-3"));
         assertThat(confirmed.marketingConfirmBasis()).isEqualTo("on_duty_marketing_supervisor");
         assertThatThrownBy(() -> service.dispenseManualPickup(request.id(), new SavedBottleManualPickupDispenseRequest(
-                "mp-dispense-4", null, List.of(), List.of(Map.of("quantity", 1)), false)))
+                "mp-dispense-4", null, List.of(), List.of(Map.of("quantity", 1)), false, "LBL-1")))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SAVED_BOTTLE_MANUAL_PICKUP_NOT_IN_PERSON");
+        // 第 652 条：人工例外放酒同样核对瓶底标签，对不上不放酒。
+        assertThatThrownBy(() -> service.dispenseManualPickup(request.id(), new SavedBottleManualPickupDispenseRequest(
+                "mp-dispense-label", null, List.of(), List.of(Map.of("quantity", 1)), true, "LBL-2")))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SAVED_BOTTLE_LABEL_MISMATCH");
+        assertThat(inventoryRepository.savedBottleClaims).isEmpty();
         SavedBottleManualPickupRecord done = service.dispenseManualPickup(request.id(), new SavedBottleManualPickupDispenseRequest(
-                "mp-dispense-5", null, List.of(), List.of(Map.of("quantity", 1)), true));
+                "mp-dispense-5", null, List.of(), List.of(Map.of("quantity", 1)), true, "LBL-1"));
         assertThat(done.status()).isEqualTo("dispensed");
         SavedBottleClaimRecord claim = inventoryRepository.savedBottleClaims.get(inventoryRepository.savedBottleClaims.size() - 1);
         assertThat(claim.id()).isEqualTo(done.claimId());
@@ -808,7 +813,7 @@ class InventoryServiceTests {
         // 四步未走完不能放酒：重新发起一笔只到复核就放酒 → 409。
         SavedBottleManualPickupRecord second = service.initiateManualPickup(bottle.id(), manualStep("mp-dispense-6"));
         assertThatThrownBy(() -> service.dispenseManualPickup(second.id(), new SavedBottleManualPickupDispenseRequest(
-                "mp-dispense-7", null, List.of(), List.of(Map.of("quantity", 1)), true)))
+                "mp-dispense-7", null, List.of(), List.of(Map.of("quantity", 1)), true, "LBL-1")))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SAVED_BOTTLE_MANUAL_PICKUP_NOT_MARKETING_CONFIRMED");
     }
 
@@ -1315,25 +1320,23 @@ class InventoryServiceTests {
                 "inventory.risk_alert.list_failed", "inventory.supplier_reconciliation.list_failed");
     }
 
-    // 第十八批 AY 段 268-R1：取酒不再比对瓶底标签（BSM:1073 标签只留痕），请求不带或带不同标签都在核验通过后出酒。
+    // 第 652 条（操作员 2026-12-01「保留取酒时核对瓶身标签」，取代 268-R1 的不比对）：录入的瓶底标签与存酒记录对不上、或没录，
+    // 都不放酒；核对在核验证码之前，拿错瓶不耗掉客人的验证码。
     @Test
-    void claimWithDifferentLabelStillDispenses() {
-        InventoryItemRecord item = createItem("identity-item");
-        SavedBottleRecord savedBottle = service.createSavedBottle(new SavedBottleRequest(
-                "saved-identity", null, List.of(), "customer_1", "bar_1",
-                List.of(Map.of("item_id", item.id(), "quantity", 2, "bottle_name", "Whisky", "unit", "bottle")),
-                "LABEL-XYZ", "张三", "13800138000",
-                List.of("reg_photo"), "吧台登记", "000000"));
+    void claimWithDifferentOrMissingLabelIsBlockedBeforeCodeCheck() {
+        SavedBottleRecord bottle = registerBottle("cl-mismatch", null, "bar_1", HOLDER_PHONE, "甲", "LBL-1", 2);
 
-        SavedBottleClaimRecord claim = service.claimSavedBottle(savedBottle.id(), new SavedBottleClaimRequest(
-                "claim-mismatch", null, List.of(), List.of(Map.of("quantity", 1)), "13800138000", "000000",
-                "WRONG-LABEL", "张三"));
+        assertThatThrownBy(() -> service.claimSavedBottle(bottle.id(), claimOne("cl-mismatch-1", "000000", "LBL-2", "甲")))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SAVED_BOTTLE_LABEL_MISMATCH");
+        assertThatThrownBy(() -> service.claimSavedBottle(bottle.id(), claimOne("cl-mismatch-2", "000000", null, "甲")))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("VALIDATION_FAILED");
 
-        assertThat(claim.status()).isEqualTo("picked_up");
-        assertThat(inventoryRepository.savedBottleById(savedBottle.id()))
+        assertThat(otpCalls).isEmpty();
+        assertThat(inventoryRepository.savedBottleClaims).isEmpty();
+        assertThat(inventoryRepository.savedBottleById(bottle.id()))
                 .get()
                 .extracting(SavedBottleRecord::status, SavedBottleRecord::remainingQuantity)
-                .containsExactly("stored", 1);
+                .containsExactly("stored", 2);
     }
 
     // P0#4(R6-D05): 散客（customer_id 可空）可存，登记三件套（姓名昵称+标签值+登记照片）落库。
@@ -1371,7 +1374,7 @@ class InventoryServiceTests {
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("VALIDATION_FAILED");
     }
 
-    // P0#4: 取酒核身——标签值+姓名昵称同时一致才出酒（正例）。
+    // 第 652 条：瓶底标签与存酒记录一致才出酒（正例）。
     @Test
     void claimWithMatchingLabelAndNicknameDispenses() {
         InventoryItemRecord item = createItem("claim-id-ok");
@@ -3202,7 +3205,7 @@ class InventoryServiceTests {
         assertThatThrownBy(() -> service.initiateManualPickup(bottle.id(), manualStep("ho-gate-mp4")))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SAVED_BOTTLE_HANDED_OVER");
         assertThatThrownBy(() -> service.dispenseManualPickup(pickup.id(), new SavedBottleManualPickupDispenseRequest(
-                "ho-gate-mp5", null, List.of(), List.of(Map.of("quantity", 1)), true)))
+                "ho-gate-mp5", null, List.of(), List.of(Map.of("quantity", 1)), true, "LBL-ho-gate")))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SAVED_BOTTLE_HANDED_OVER");
         assertThat(inventoryRepository.savedBottleById(bottle.id()).orElseThrow().remainingQuantity()).isEqualTo(2);
         assertThat(otpRequests).isEmpty();
@@ -3210,7 +3213,7 @@ class InventoryServiceTests {
         // 平台方照常在指定领取地点办理放酒。
         asPlatform();
         assertThat(service.dispenseManualPickup(pickup.id(), new SavedBottleManualPickupDispenseRequest(
-                "ho-gate-mp6", null, List.of(), List.of(Map.of("quantity", 1)), true)).status()).isEqualTo("dispensed");
+                "ho-gate-mp6", null, List.of(), List.of(Map.of("quantity", 1)), true, "LBL-ho-gate")).status()).isEqualTo("dispensed");
         assertThat(inventoryRepository.savedBottleById(bottle.id()).orElseThrow().remainingQuantity()).isEqualTo(1);
     }
 

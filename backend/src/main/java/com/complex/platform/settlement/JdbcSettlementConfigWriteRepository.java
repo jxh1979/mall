@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.LocalZone;
@@ -571,20 +571,22 @@ public class JdbcSettlementConfigWriteRepository {
                     rs.getLong("price_cent"), rs.getString("status"), rs.getBoolean("is_draft"),
                     rs.getString("updated_by"),
                     rs.getTimestamp("updated_at") == null ? null : rs.getTimestamp("updated_at").toInstant(),
-                    rs.getString("provider_entity_id"), rs.getObject("effective_from", java.time.LocalDate.class), rs.getInt("pack_quantity"), null);
+                    rs.getString("provider_entity_id"), rs.getObject("effective_from", java.time.LocalDate.class), rs.getInt("pack_quantity"), null, null);
 
     /**
      * 目录条目一行(读端投影;business_format 随商家带出;355-R1 effectiveFrom 为空＝自始有效)。
      * 第十八批 DR 段第 622 条 622-R5：effectiveTiming 只有列表读口给待复核草案填（passed／today／future），其余为空。
+     * 第十八批第 733 条（规矩 40「姓名（账号）」）：updatedByName 起草人档案姓名，同样只给待复核草案填，没有档案的为空。
      */
     public record CatalogEntryRow(String id, String itemCode, String merchantId, String businessFormat,
                                   String category, String itemName, long priceCent, String status, boolean isDraft,
                                   String updatedBy, java.time.Instant updatedAt, String providerEntityId,
-                                  java.time.LocalDate effectiveFrom, int packQuantity, String effectiveTiming) {
+                                  java.time.LocalDate effectiveFrom, int packQuantity, String effectiveTiming,
+                                  String updatedByName) {
 
-        public CatalogEntryRow withEffectiveTiming(String timing) {
+        public CatalogEntryRow forReview(String timing, String drafterName) {
             return new CatalogEntryRow(id, itemCode, merchantId, businessFormat, category, itemName, priceCent, status, isDraft,
-                    updatedBy, updatedAt, providerEntityId, effectiveFrom, packQuantity, timing);
+                    updatedBy, updatedAt, providerEntityId, effectiveFrom, packQuantity, timing, drafterName);
         }
     }
 

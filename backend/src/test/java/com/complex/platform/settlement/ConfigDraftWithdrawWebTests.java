@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.complex.platform.common.LocalZone;
+import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.support.WebLoginFixture;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -71,6 +72,7 @@ class ConfigDraftWithdrawWebTests {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private PiiCipher piiCipher;
     @Autowired private PlatformTransactionManager transactions;
 
     private final ObjectMapper json = new ObjectMapper();
@@ -282,6 +284,30 @@ class ConfigDraftWithdrawWebTests {
         assertThat(catalogDraftIds(pricer)).doesNotContain(draft);
         assertThat(jdbc.queryForObject("SELECT status || '|' || decided_by FROM pass_pool_overflow_applications WHERE id = ?", String.class,
                 application)).isEqualTo("withdrawn|" + pricerId);
+    }
+
+    /**
+     * 第十八批第 733 条（规矩 40「姓名（账号）」；已-15「改成人名」）：内部结算价目录的待复核草案带起草人档案姓名（库里是密文，解密后给）；没有档案的为空，
+     * 页面只写账号。修前没有该字段：姓名断言即红。
+     */
+    @Test
+    void internalPriceDraftCarriesDrafterName() throws Exception {
+        String bar = fx.bar("ipn");
+        String named = "usr_cdw_nm_" + s;
+        String unnamed = "usr_cdw_un_" + s;
+        for (String drafterOfPrice : List.of(named, unnamed)) {
+            data(postJson(web.staff(drafterOfPrice, "staff", fx.project, bar, "settlement.internal_price.submit", "bar.internal_settlement_price.view"),
+                    BASE + "/internal-price-item", """
+                    {"idempotency_key": "%s", "item_code": "%s", "merchant_id": "%s", "provider_entity_id": null, "category": "spirit",
+                     "item_name": "本店威士忌", "price_cent": 5000, "effective_from": "%s"}""".formatted(key(), "sku_" + drafterOfPrice, bar, FROM)));
+        }
+        jdbc.update("INSERT INTO staff_profiles (id, project_id, user_id, name, registration_status, status, created_at, updated_at)"
+                + " VALUES (?, ?, ?, ?, 'approved', 'active', now(), now())", "stf_cdw_" + s, fx.project, named, piiCipher.encrypt("张三"));
+
+        List<String> drafters = new ArrayList<>();
+        data(mockMvc.perform(get(BASE + "/internal-price-items?include_drafts=true&merchant_id=" + bar).with(drafter)))
+                .forEach(row -> drafters.add(row.path("updated_by").asText() + "|" + row.path("updated_by_name").asText("")));
+        assertThat(drafters).containsExactlyInAnyOrder(named + "|张三", unnamed + "|");
     }
 
     /**

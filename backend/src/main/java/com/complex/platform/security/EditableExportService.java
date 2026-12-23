@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.security;
 
 import static com.complex.platform.common.Strings.requireText;
@@ -8,6 +8,7 @@ import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.FieldLabels;
 import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.evidence.AuditLabels;
 import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
 import com.complex.platform.governance.review.SupervisorReviewEvaluateRequest;
 import com.complex.platform.governance.review.SupervisorReviewRepository;
@@ -53,17 +54,19 @@ public class EditableExportService {
     private final IdempotencyService idempotency;
     private final AuditEventService audit;
     private final AuthorizationService authorization;
+    private final AuditLabels labels;
     private final Map<String, ExportFileService.Source> sources;
 
     public EditableExportService(ExportFileService exports, SupervisorReviewService reviews, SupervisorReviewRepository reviewRepository,
                                  IdempotencyService idempotency, AuditEventService audit, AuthorizationService authorization,
-                                 List<ExportFileService.Source> sources) {
+                                 AuditLabels labels, List<ExportFileService.Source> sources) {
         this.exports = exports;
         this.reviews = reviews;
         this.reviewRepository = reviewRepository;
         this.idempotency = idempotency;
         this.audit = audit;
         this.authorization = authorization;
+        this.labels = labels;
         this.sources = sources.stream().collect(Collectors.toMap(ExportFileService.Source::exportType, Function.identity()));
     }
 
@@ -82,7 +85,7 @@ public class EditableExportService {
         String key = requireText(request.idempotencyKey(), "idempotency_key");
         return idempotency.execute("exportEditableRequest:" + source.id(), key, request, () -> {
             String reason = "用途：" + purpose + "\n接收方：" + recipient + "\n导出类型：" + TYPE_LABELS.getOrDefault(source.exportType(),
-                    source.exportType()) + "\n筛选：" + filterText(source.filters());
+                    source.exportType()) + "\n筛选：" + filterText(source);
             SupervisorReviewDecisionRecord decision = reviews.evaluate(new SupervisorReviewEvaluateRequest(key + ":review", reason, List.of(),
                     ACTION, OBJECT_TYPE, source.id(), 0L, reason, null, List.of()));
             if (!"pending_review".equals(decision.reviewStatus()) || !"top_authority".equals(decision.approvalLevel())) {
@@ -129,8 +132,18 @@ public class EditableExportService {
         return file;
     }
 
-    /** 筛选条件与取数范围的中文说法（同「我的导出」页面）：键按字段中文名，空值为「不限」。 */
-    private static String filterText(Map<String, Object> filters) {
+    /** 第十八批第 471 条（PGM:287）：筛选条件里的业务类型、事件名写操作留痕字典的中文名，写法同操作留痕导出；只作显示，库里仍存原码（可编辑版按原码重取）。 */
+    public Map<String, Object> shown(Map<String, Object> filters) {
+        Map<String, Object> shown = new LinkedHashMap<>(filters);
+        shown.computeIfPresent("business_type", (key, code) -> labels.name("business_types", code.toString(), "其他"));
+        shown.computeIfPresent("event_name", (key, code) -> labels.name("event_names", code.toString(), "其他操作"));
+        return shown;
+    }
+
+    /** 筛选条件与取数范围的中文说法（同「我的导出」页面）：键按字段中文名，空值为「不限」，状态按导出内容取中文名。 */
+    private String filterText(ExportFileService.Owned source) {
+        Map<String, Object> filters = shown(source.filters());
+        filters.computeIfPresent("status", (key, code) -> sources.get(source.exportType()).statusName(code.toString()));
         return filters.entrySet().stream().map(entry -> {
             String name = FieldLabels.label(entry.getKey());
             Object value = entry.getValue();

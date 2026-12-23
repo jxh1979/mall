@@ -1,4 +1,4 @@
-// 文件版本：V0.97
+// 文件版本：V0.98
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -1590,6 +1590,7 @@ export const FIELD_LABELS: Record<string, string> = {
   eligibility_rule: "资格规则",
   embedded_leave_cent: "内含假期工资",
   employment_status: "在职状态",
+  adjustable: "可录奖惩",
   end: "结束",
   end_at: "结束时间",
   end_date: "结束日期",
@@ -2974,6 +2975,7 @@ export const FIELD_LABELS: Record<string, string> = {
   unresolved_sources: "未解决来源",
   updated_at: "更新时间",
   updated_by: "更新人",
+  updated_by_name: "更新人姓名",
   updated_count: "更新数量",
   upgrade_threshold: "升级门槛",
   upload_url: "上传地址",
@@ -4179,19 +4181,19 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   invoiceable: { true: "对外开票", false: "不开票" },
 };
 
-// 终端码 → 中文名（PGM:745 受控的十一类终端）：终端开关矩阵与审计页「终端」列共用（第十八批 N 段第 122 条 122-R2）。
+// 终端码 → 中文名（PGM:745 受控的十一类终端，逐字用原词）：终端开关矩阵与审计页「终端」列共用（第十八批 N 段第 122 条 122-R2）。
 export const TERMINAL_LABELS: Record<string, string> = {
-  app: "客人 App",
-  miniapp: "小程序",
+  app: "客人手机应用",
+  miniapp: "客人小程序",
   web: "Web 前端",
   tablet: "工作人员平板",
   staff_work_phone: "员工工作手机",
   staff_private_phone: "员工私人手机",
-  merchant_portal: "商户门户",
-  merchant_app: "商户 App",
+  merchant_portal: "商户网页门户",
+  merchant_app: "商户手机应用",
   kiosk: "触摸屏一体机",
   mobile_admin: "移动管理端",
-  dealer_portal: "独立经销商门户",
+  dealer_portal: "独立经销商 Web 门户",
   global: "全局能力",
   integration: "第三方集成",
 };

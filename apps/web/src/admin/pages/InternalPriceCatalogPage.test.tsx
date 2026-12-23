@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -290,6 +290,17 @@ describe("InternalPriceCatalogPage 超池审批申请（第 512 条 512-R4）", 
     const submit = screen.getByTestId("pool-overflow-apply-submit") as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     expect(submit.title).toBe("超池审批申请须由平台人员提交");
+  });
+});
+
+// 第十八批第 733 条（规矩 40「姓名（账号）」）：草案队列起草人写姓名（账号），没有姓名的只写账号。
+describe("InternalPriceCatalogPage 起草人（第 733 条）", () => {
+  it("草案的起草人写「姓名（账号）」，没有姓名只写账号", async () => {
+    renderPage(makeApi(vi.fn().mockResolvedValue([
+      { ...ROWS[1], updatedByName: "张三" }, { ...ROWS[1], id: "row_o", itemCode: "sku_bp_p2", updatedBy: "op_c" },
+    ])));
+    await waitFor(() => expect(screen.queryByTestId("ipc-draft-sku_bp_p1")?.textContent ?? "").toContain("张三（op_b）"));
+    expect(screen.getByTestId("ipc-draft-sku_bp_p2").children[8]?.textContent).toBe("op_c");
   });
 });
 

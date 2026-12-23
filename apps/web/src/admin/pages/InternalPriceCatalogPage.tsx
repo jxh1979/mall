@@ -1,10 +1,10 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { PermissionButton } from "../security/Can";
 import type { AdminPageProps } from "../types";
-import { PoolOverflowApply, PoolOverflowStatus, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
+import { PoolOverflowApply, PoolOverflowStatus, person, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 import { PASSED_RESUBMIT, effectiveTimingText, type EffectiveTiming } from "./effectiveTiming";
 import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
 
@@ -38,6 +38,8 @@ type CatalogRow = {
   status: string;
   isDraft: boolean;
   updatedBy?: string | null;
+  // 第十八批第 733 条（规矩 40）：起草人姓名，只有待复核草案带。
+  updatedByName?: string | null;
   updatedAt?: string | null;
   effectiveFrom?: string | null;
   // 第十八批 DR 段第 622 条 622-R5：待复核草案按提供方当前营业日的生效时机，其余行为空。
@@ -283,7 +285,7 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
                   {row.effectiveFrom ?? "—"}
                   {row.effectiveTiming ? <div data-testid={`ipc-draft-timing-${row.itemCode}`}>{effectiveTimingText(row.effectiveTiming, row.effectiveFrom)}</div> : null}
                 </td>
-                <td>{row.updatedBy ?? "—"}</td>
+                <td>{person(row.updatedByName, row.updatedBy)}</td>
                 <td>
                   <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`ipc-activate-${row.itemCode}`}
                     disabled={busy === row.id || row.effectiveTiming === "passed"} disabledHint={row.effectiveTiming === "passed" ? PASSED_RESUBMIT : undefined}

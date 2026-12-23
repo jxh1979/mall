@@ -20,7 +20,8 @@ export function useSelectedRow<T extends { id: string }>(rows: T[]): SelectedRow
       setSelectedId("");
       return;
     }
-    if (!rows.some((row) => row.id === selectedId)) setSelectedId(rows[0]!.id);
+    // 用函数式更新：列表刚画出来就点了别的行时，不把用户选的冲回第一行。
+    setSelectedId((current) => (rows.some((row) => row.id === current) ? current : rows[0]!.id));
   }, [rows, selectedId]);
 
   const selected = rows.find((row) => row.id === selectedId) ?? rows[0];

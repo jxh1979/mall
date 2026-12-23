@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import React from "react";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { adminRoutes } from "../adminRoutes";
@@ -129,7 +129,7 @@ export function WatermarkTracePage({ api, setGlobalError }: AdminPageProps) {
             <tr><th>导出设备</th><td>{exportTrace.deviceNo}</td></tr>
             <tr><th>接入网络</th><td>{exportTrace.network ?? "—"}</td></tr>
             <tr><th>导出内容</th><td>{EXPORT_TYPE_LABELS[exportTrace.exportType] ?? exportTrace.exportType}</td></tr>
-            <tr><th>筛选条件</th><td>{filterText(exportTrace.filters)}</td></tr>
+            <tr><th>筛选条件</th><td>{filterText(exportTrace.filters, exportTrace.exportType)}</td></tr>
             <tr><th>行数</th><td>{exportTrace.rowCount}</td></tr>
           </tbody>
         </table>

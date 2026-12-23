@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 package com.complex.platform.security;
 
 import com.complex.platform.access.AuthorizationService;
@@ -46,13 +46,16 @@ public class ExportFileController {
     public ApiResponse<PageResponse<ExportFileService.MyExport>> myExports(
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "20") int size) {
-        return ApiResponse.ok(exports.mine(page, size));
+        PageResponse<ExportFileService.MyExport> mine = exports.mine(page, size);
+        return ApiResponse.ok(new PageResponse<>(mine.items().stream().map(row -> row.withFilters(editable.shown(row.filters()))).toList(),
+                mine.page(), mine.pageSize(), mine.total()));
     }
 
     @PostMapping("/export-files/lookup")
     public ApiResponse<ExportFileService.PasswordTrace> lookup(@RequestBody LookupRequest request) {
         authorization.requirePermission(WatermarkMarkService.TRACE_PERMISSION);
-        return ApiResponse.ok(exports.lookup(request == null ? null : request.password()));
+        ExportFileService.PasswordTrace found = exports.lookup(request == null ? null : request.password());
+        return ApiResponse.ok(found.withFilters(editable.shown(found.filters())));
     }
 
     /** 第 23 条 23-R4 申请可编辑版（请求体 purpose、recipient、idempotency_key）：进最高权限审批，返回复核单。 */

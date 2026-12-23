@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 第十八批 AP 段第 254 条 254-R5（BSM:1073「……须同时满足四项：①由店长发起并经另一名主管复核，普通员工不得单独放酒；……③由该客户对应的营销人员
 // 确认身份与取酒申请；④只允许存酒客户本人到场办理，不允许他人代领。……」）：选中存酒后按瓶列出人工例外取酒申请，按状态只给一个动作
 // （已发起→另一主管复核、已复核→营销确认、营销已确认→本人到场放酒）；发起原因必填、每次发起幂等键不同；放酒须勾本人到场，数量键 quantity。
@@ -144,12 +144,18 @@ describe("StoredWinePage 人工例外取酒（第十八批 AP 段 254-R5）", ()
     fireEvent.change(screen.getByTestId("stored-wine-manual-pickup-quantity-mp-3"), { target: { value: "2" } });
     fireEvent.click(screen.getByTestId("stored-wine-manual-pickup-in-person-mp-3"));
     await waitFor(() => expect((screen.getByTestId("stored-wine-manual-pickup-dispense-mp-3") as HTMLButtonElement).disabled).toBe(false));
+    // 第 652 条：人工例外放酒同样须录瓶底标签，由服务端核对。
+    fireEvent.click(screen.getByTestId("stored-wine-manual-pickup-dispense-mp-3"));
+    await waitFor(() => expect(screen.queryByTestId("stored-wine-manual-pickup-error")?.textContent ?? "").toContain("取酒须录入瓶底标签值"));
+    expect(postsTo(api, "/api/v1/inventory/saved-bottles/manual-pickups/mp-3/dispense")).toHaveLength(0);
+    fireEvent.change(screen.getByTestId("stored-wine-manual-pickup-label-mp-3"), { target: { value: "LBL-1" } });
     fireEvent.click(screen.getByTestId("stored-wine-manual-pickup-dispense-mp-3"));
     await waitFor(() => expect(postsTo(api, "/api/v1/inventory/saved-bottles/manual-pickups/mp-3/dispense")).toHaveLength(1));
     expect(postsTo(api, "/api/v1/inventory/saved-bottles/manual-pickups/mp-3/dispense")[0]?.[1]).toEqual({
       idempotency_key: expect.stringMatching(/^admin-saved-bottle-manual-pickup-dispense-mp-3-/),
       present_in_person: true,
       claim_items: [{ saved_bottle_id: "w-1", quantity: 2 }],
+      bottle_label_value: "LBL-1",
     });
   }, 10_000);
 

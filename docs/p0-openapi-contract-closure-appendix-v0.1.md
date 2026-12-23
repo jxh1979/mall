@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.74
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.75
 
 ## 1. 文档定位
 
@@ -14,10 +14,10 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1509 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1510 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3018 | 人工事件矩阵正文未覆盖 2969 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1509 | 人工任务映射正文未逐项覆盖 1503 个 operation；逐 operation 映射以本文第 5 节为准 |
+| OpenAPI 成功/失败事件数 | 3020 | 人工事件矩阵正文未覆盖 2971 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1510 | 人工任务映射正文未逐项覆盖 1504 个 operation；逐 operation 映射以本文第 5 节为准 |
 | 写接口数量 | 928 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
@@ -423,7 +423,7 @@
 | `staff.device.revoke` | staff-token | project | 1 | revokeStaffDeviceCredential | OpenAPI 补充，以本附录为准 |
 | `staff.leave.submit` | staff-token | platform | 3 | submitStaffLeave, listMyStaffLeaves, requestStaffLeaveRevoke | OpenAPI 补充，以本附录为准 |
 | `staff.notice.view` | staff-token | project | 2 | listEmployeeNotices, acknowledgeEmployeeNotice | OpenAPI 补充，以本附录为准 |
-| `staff.payroll.manage` | staff-token | platform, project | 31 | listPayrollTaxBrackets, setStaffBaseSalary, addStaffPayrollAdjustment, addStaffCommission, closeStaffPayrollMonth, closeStaffCommissionSettlement, listStaffCommissionSettlements, listStaffPayroll, getStaffPenaltyCap, requestStaffPenaltyCap, listPayrollTaxVersions, listPayrollTaxAssessments ... | OpenAPI 补充，以本附录为准 |
+| `staff.payroll.manage` | staff-token | platform, project | 32 | listPayrollTaxBrackets, listStaffPayrollStaffOptions, setStaffBaseSalary, addStaffPayrollAdjustment, addStaffCommission, closeStaffPayrollMonth, closeStaffCommissionSettlement, listStaffCommissionSettlements, listStaffPayroll, getStaffPenaltyCap, requestStaffPenaltyCap, listPayrollTaxVersions ... | OpenAPI 补充，以本附录为准 |
 | `staff.payroll.view_mine` | staff-token | self | 7 | listStaffAdjustmentAppeals, submitStaffAdjustmentAppeal, listMyStaffPayroll, listMyStaffPayrollCommissions, staffPayrollScoreMine, staffPayrollScoreAppeal, staffPayrollDetailMine | OpenAPI 补充，以本附录为准 |
 | `staff.profile.approve` | staff-token | project | 1 | approveDeleteStaffProfile | OpenAPI 补充，以本附录为准 |
 | `staff.profile.review` | staff-token | project | 9 | reviewStaffRegistration, setStaffSalesPosition, changeStaffPhone, requestDeleteStaffProfile, createStaffDispatch, endStaffDispatch, setStaffEmploymentStatus, getStaffBusinessHandover, assignStaffBusinessHandover | OpenAPI 补充，以本附录为准 |
@@ -2722,6 +2722,8 @@
 | `not_applicable` | failure | `listStaffLevels` | `GET` | `/api/v1/access/staff-levels` | AUTH-账号权限 | `access.staff_level.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listStaffPayroll` | `GET` | `/api/v1/staff/payroll` | STAFF-员工 | `staff.payroll.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listStaffPayroll` | `GET` | `/api/v1/staff/payroll` | STAFF-员工 | `staff.payroll.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listStaffPayrollStaffOptions` | `GET` | `/api/v1/staff/payroll/staff-options` | STAFF-员工 | `staff.payroll.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listStaffPayrollStaffOptions` | `GET` | `/api/v1/staff/payroll/staff-options` | STAFF-员工 | `staff.payroll.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listStaffProfiles` | `GET` | `/api/v1/staff/profiles` | AUTH-账号权限 | `staff.profile.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listStaffRegistrationCompanies` | `GET` | `/api/v1/staff/registration-companies` | STAFF-员工 | `public` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listStaffRetroBadDebts` | `GET` | `/api/v1/finance/ar-ap-items/{id}/bad-debts` | FIN-财务台账 | `finance.ar_ap.view` | 接口级事件，以本附录为准 |
@@ -4865,6 +4867,7 @@
 | STAFF-员工 | `listStaffDispatches` | `GET` | `/api/v1/staff/dispatches` | 查询派驻记录 | `staff.profile.view` | `staff.dispatch.viewed` / `not_applicable` | web, mobile_admin | operation 级补充 |
 | STAFF-员工 | `listStaffLeaves` | `GET` | `/api/v1/staff/leaves` | 查请假(主管/后台,按状态) | `staff.shift.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | STAFF-员工 | `listStaffPayroll` | `GET` | `/api/v1/staff/payroll` | 全员薪资单(人事,按月) | `staff.payroll.manage` | `not_applicable` / `not_applicable` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
+| STAFF-员工 | `listStaffPayrollStaffOptions` | `GET` | `/api/v1/staff/payroll/staff-options` | 薪酬页员工清单 | `staff.payroll.manage` | `not_applicable` / `not_applicable` | web, merchant_portal | operation 级补充 |
 | STAFF-员工 | `listStaffPhoneReceipts` | `GET` | `/api/v1/staff/attendance/receipt-events` | 查询工作手机领取事件和待核事实 | `staff.shift.view` | `staff.attendance.receipts_viewed` / `staff.attendance.receipts_view_failed` | web, staff_work_phone | operation 级补充 |
 | STAFF-员工 | `listStaffRegistrationCompanies` | `GET` | `/api/v1/staff/registration-companies` | 获取可注册公司 | `public` | `staff.registration_companies_viewed` / `not_applicable` | staff_private_phone | operation 级补充 |
 | STAFF-员工 | `listStaffShiftCovers` | `GET` | `/api/v1/staff/shifts/{id}/covers` | 查看班次顶班记录 | `staff.shift.manage` | `staff.shift.covers_viewed` / `not_applicable` | web, staff_work_phone | operation 级补充 |

@@ -1,8 +1,9 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.common.EffectiveTiming;
+import com.complex.platform.evidence.AuditDisplayNames;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.CatalogEntryRow;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.PendingConfigDraft;
 import com.complex.platform.settlement.JdbcSettlementConfigWriteRepository.SingleRowConfig;
@@ -10,6 +11,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Predicate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -30,6 +34,7 @@ public class SettlementConfigService {
     private final SettlementConfigScheduledActivationService scheduledActivation;
     private final InternalPriceScheduledActivationService internalPriceActivation;
     private final JdbcTemplate jdbcTemplate;
+    private final AuditDisplayNames displayNames;
 
     public SettlementConfigService(JdbcSettlementBillRepository configRepository,
                                    JdbcSettlementConfigWriteRepository writeRepository,
@@ -37,7 +42,7 @@ public class SettlementConfigService {
                                    JdbcHighValueThresholdRepository highValueThresholdRepository,
                                    SettlementConfigScheduledActivationService scheduledActivation,
                                    InternalPriceScheduledActivationService internalPriceActivation,
-                                   JdbcTemplate jdbcTemplate) {
+                                   JdbcTemplate jdbcTemplate, AuditDisplayNames displayNames) {
         this.configRepository = configRepository;
         this.writeRepository = writeRepository;
         this.commissionPointsConfigRepository = commissionPointsConfigRepository;
@@ -45,6 +50,7 @@ public class SettlementConfigService {
         this.scheduledActivation = scheduledActivation;
         this.internalPriceActivation = internalPriceActivation;
         this.jdbcTemplate = jdbcTemplate;
+        this.displayNames = displayNames;
     }
 
     /** 平台默认口径概览 + 待复核草案队列(批1 起草案源=全部结算配置表 UNION,见 {@link JdbcSettlementConfigWriteRepository#listPendingConfigDrafts})。 */
@@ -153,9 +159,13 @@ public class SettlementConfigService {
             boolean includeDrafts, boolean includeArchived) {
         // 第十八批 DR 段第 622 条 622-R5：待复核草案（is_draft、status=active）按提供方当前营业日带生效时机，其余行为空。
         Instant now = Instant.now();
-        return writeRepository.listCatalogEntries(merchantId, businessFormat, category, includeDrafts, includeArchived).stream()
-                .map(row -> row.isDraft() && "active".equals(row.status()) ? row.withEffectiveTiming(internalPriceActivation.timing(row, now).timing()) : row)
-                .toList();
+        List<CatalogEntryRow> rows = writeRepository.listCatalogEntries(merchantId, businessFormat, category, includeDrafts, includeArchived);
+        // 第十八批第 733 条（规矩 40）：待复核草案另带起草人姓名（档案姓名是密文，经 AuditDisplayNames 解密）。
+        Predicate<CatalogEntryRow> pending = row -> row.isDraft() && "active".equals(row.status());
+        Map<String, String> drafters = displayNames.staffNames(rows.stream().filter(pending).map(CatalogEntryRow::updatedBy)
+                .filter(Objects::nonNull).toList());
+        return rows.stream().map(row -> pending.test(row)
+                ? row.forReview(internalPriceActivation.timing(row, now).timing(), drafters.get(row.updatedBy())) : row).toList();
     }
 
     public record ConfigItem(String group, String key, String label, String value) {

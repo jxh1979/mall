@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.BusinessDayResolver;
@@ -25,9 +25,14 @@ import org.springframework.stereotype.Service;
 public class StaffShiftStaffOptionService {
 
     private static final String CODE = "staff.shift.manage";
+    private static final String PAYROLL = "staff.payroll.manage";
 
     /** 可排员工一项：员工账号编号、档案姓名（姓名为空时为编号）与员工状态码（ENUM:240；派驻已结束、只供取名的为空）。 */
     public record Option(String userId, String name, String employmentStatus) {
+    }
+
+    /** 薪酬页员工清单一项；adjustable 为 false 的只供取名与看申诉，录奖惩会被拒。 */
+    public record PayrollOption(String userId, String name, String employmentStatus, boolean adjustable) {
     }
 
     private final JdbcStaffRepository repository;
@@ -51,12 +56,8 @@ public class StaffShiftStaffOptionService {
         // ponytail: 逐人调提交时的同一判定（每人二到四次查询），员工上千时改为按可触及项目一次查询。
         for (StaffProfileRecord profile : repository.listProfiles(merchant, includeInactive)) {
             if (includeInactive ? profile.userId() == null : !schedulable(profile)) continue;
-            try {
-                staffService.requireUserInScope(profile.userId(), reach);
-                options.putIfAbsent(profile.userId(), option(profile));
-            } catch (ApiException outOfScope) {
-                // 范围外的不列，与提交时被拒同口径。
-            }
+            // 范围外的不列，与提交时被拒同口径。
+            if (inScope(profile.userId(), reach)) options.putIfAbsent(profile.userId(), option(profile));
         }
         if (merchant != null) {
             LocalDate today = businessDays.merchantBusinessDate(null, merchant, Instant.now());
@@ -76,6 +77,35 @@ public class StaffShiftStaffOptionService {
             }
         }
         return options.values().stream().sorted(Comparator.comparing(Option::name).thenComparing(Option::userId)).toList();
+    }
+
+    /**
+     * 第十八批第 563 条（PGM:272；规矩 40「姓名（账号）」）：薪酬页录奖惩选员工、看申诉选员工与各表取名——与提交奖惩同一范围判定
+     * （{@link StaffService#requireUserInScope}，staff.payroll.manage），含停岗、离职、已存档的，不含派驻来的（奖惩不认派驻）；
+     * 商户账号另列本商户其他经营项目的员工（申诉照看得到、奖惩不能提）。
+     */
+    public List<PayrollOption> payrollOptions() {
+        authorizationService.requirePermission(PAYROLL);
+        AuthorizationService.ProjectReach reach = staffService.reachOf(PAYROLL);
+        String merchant = staffService.staffMerchantScope();
+        Map<String, PayrollOption> options = new LinkedHashMap<>();
+        for (StaffProfileRecord profile : repository.listProfiles(merchant, true)) {
+            if (profile.userId() == null) continue;
+            boolean adjustable = inScope(profile.userId(), reach);
+            if (!adjustable && merchant == null) continue;
+            Option option = option(profile);
+            options.putIfAbsent(option.userId(), new PayrollOption(option.userId(), option.name(), option.employmentStatus(), adjustable));
+        }
+        return options.values().stream().sorted(Comparator.comparing(PayrollOption::name).thenComparing(PayrollOption::userId)).toList();
+    }
+
+    private boolean inScope(String userId, AuthorizationService.ProjectReach reach) {
+        try {
+            staffService.requireUserInScope(userId, reach);
+            return true;
+        } catch (ApiException outOfScope) {
+            return false;
+        }
     }
 
     private boolean schedulable(StaffProfileRecord profile) {

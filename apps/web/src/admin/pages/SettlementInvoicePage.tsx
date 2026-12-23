@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -55,7 +55,7 @@ type OverIssued = {
 type Summary = { subjects: Subject[]; overIssued: OverIssued[] };
 type Page<T> = { items: T[]; page: number; pageSize: number; total: number };
 
-const STATUS_LABELS: Record<string, string> = {
+export const STATUS_LABELS: Record<string, string> = {
   pending: "待开票", issuing: "开票中", issued: "已开票",
   reversed: "已红冲", voided: "已作废", failed: "开票失败",
 };

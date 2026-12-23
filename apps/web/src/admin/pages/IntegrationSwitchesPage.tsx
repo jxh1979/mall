@@ -33,7 +33,7 @@ export const THIRD_PARTY_SWITCH_CATALOG: Record<string, SwitchCatalogEntry> = {
   "integration.payment.sync": {
     label: "聚合支付回流/对账",
     category: "支付",
-    disabledBehavior: "关闭：不读取聚合支付接口；支付仅允许现金 / 线下 POS / 人工收款确认并写审计留痕。",
+    disabledBehavior: "关闭：不读取聚合支付接口；线上扫码收款不可用；现金、POS、储值照常；外部流水与平台对不上的，走三方对账加财务差异流程核实后确认。",
     enabledRequirements: "开启需：商户号 + 回调验签 + 退款权限 + 对账文件 + 凭证引用 + 失败补偿 + 生产证据。",
   },
   "integration.ticket_channel.sync": {

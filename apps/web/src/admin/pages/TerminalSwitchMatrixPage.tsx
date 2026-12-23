@@ -8,7 +8,7 @@ import { TERMINAL_LABELS } from "../i18n/fieldLabels";
 import { SMS_CATALOG } from "./SmsNotificationSwitchesPage";
 import { THIRD_PARTY_SWITCH_CATALOG } from "./IntegrationSwitchesPage";
 
-// 3.19 终端十端开关统一矩阵（业务HTML「终端开关」节）：十类终端总开关 + 各能力开关按端分组，
+// 3.19 终端十一端开关统一矩阵（业务HTML「终端开关」节）：十一类终端总开关 + 各能力开关按端分组，
 // 一页统管。关闭后运营可见可控；「接口拒绝业务动作 + 拉取失败兜底关闭」的逐请求后端强制为后续专项。
 type SwitchRow = {
   id: string;
@@ -202,11 +202,11 @@ export function TerminalSwitchMatrixPage({ api, setActionResult, setGlobalError,
     <section data-testid="terminal-switch-matrix-page">
       <AdminPageHeader
         title="终端开关矩阵"
-        description="十类终端的总开关、各能力开关与灰度试点一页统管。开关优先级：全局 > 综合体 > 商户 > 业务系统 > 模块 > 版本/设备 > 灰度，高层级关闭压倒低层级打开——任何一层关闭，最终就是关闭。开关关闭后端或模块不能用，打开后仍要看员工权限、商户范围和设备状态。"
+        description="十一类终端的总开关、各能力开关与灰度试点一页统管。开关优先级：全局 > 综合体 > 商户 > 业务系统 > 模块 > 版本/设备 > 灰度，高层级关闭压倒低层级打开——任何一层关闭，最终就是关闭。开关关闭后端或模块不能用，打开后仍要看员工权限、商户范围和设备状态。"
       />
       <AdminDataState loading={loading} error={error} empty={rows.length === 0} onRetry={reload}>
         {/* 标题层级：页 h1 之下用 h2，杜绝 h1→h3 跳级。 */}
-        <h2>十端总开关</h2>
+        <h2>十一端总开关</h2>
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="terminal-master-switch-table">
             <thead>

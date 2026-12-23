@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import React from "react";
 import { formatBusinessStatus } from "../i18n/statusLabels";
 import { AdminDataState } from "../components/AdminDataState";
@@ -97,6 +97,7 @@ const TEXT = {
   sendCodeFailed: "验证码发送失败",
   noBottle: "当前没有可领取的存酒记录。",
   codeRequired: "领取前必须录入当前持有人的短信验证码或动态取酒码。",
+  labelRequired: "取酒须录入瓶底标签值，与存酒记录核对。",
   sendCode: "向当前持有人发送验证码",
   codeSent: "验证码已发送至当前持有人手机",
   transfer: "转让给他人",
@@ -280,6 +281,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
   const [manualPickupReason, setManualPickupReason] = React.useState("");
   const [manualPickupQuantity, setManualPickupQuantity] = React.useState("1");
   const [manualPickupInPerson, setManualPickupInPerson] = React.useState(false);
+  const [manualPickupLabel, setManualPickupLabel] = React.useState("");
   const [manualPickupError, setManualPickupError] = React.useState("");
   // FS-017 作废（照片+视频双证据）/ 补存赔付 / 门店退出清点与交接。
   const [cancelReason, setCancelReason] = React.useState("");
@@ -308,6 +310,8 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
   const [handoverVideos, setHandoverVideos] = React.useState<StoredWineEvidenceFile[]>([]);
   const [handoverItems, setHandoverItems] = React.useState<Record<string, { quantity: string; condition: string }>>({});
   const [claimQuantity, setClaimQuantity] = React.useState("1");
+  // 第 652 条：取酒时员工照瓶身录入的瓶底标签，由服务端与存酒记录核对。
+  const [claimLabel, setClaimLabel] = React.useState("");
   // 第十八批 AP 段 254-R3（BSM:1170「存酒登记必须拍照、填写人工备注……」）：补存新瓶的人工备注，空默认，只在同品补存时作为 operator_note 发出。
   const [remedyNote, setRemedyNote] = React.useState("");
   // 第十八批 AP 段 254-R4：存酒登记只对酒吧员工账号开放，酒吧＝本账号商户（平台账号登记会落空商户）。
@@ -324,6 +328,16 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
   const [kpiFocus, setKpiFocus] = React.useState<KpiTarget | null>(readKpiFocusFromUrl);
   // 行明细抽屉：整行可点 → 该存酒完整字段（状态中文·存/取/到期时间中文·数量）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
+
+  // 第 567 条：选中的存酒一变（点选、按手机号换人再查），上一瓶没提交的证据与录入的标签一律清空，不带到这一瓶。
+  React.useEffect(() => {
+    setCancelPhotos([]);
+    setCancelVideos([]);
+    setRemedyPhotos([]);
+    setRemedyEvidence([]);
+    setClaimLabel("");
+    setManualPickupLabel("");
+  }, [selectedId]);
 
   function openBottleDetail(row: StoredWineRow) {
     const full = row as StoredWineDetailRow;
@@ -420,6 +434,10 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
     }
     if (!verificationCode.trim()) {
       setFormError(TEXT.codeRequired);
+      return false;
+    }
+    if (!claimLabel.trim()) {
+      setFormError(TEXT.labelRequired);
       return false;
     }
     return true;
@@ -624,10 +642,14 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
     return true;
   }
 
-  function validateManualPickupQuantity() {
+  function validateManualPickupDispense() {
     const quantity = Number(manualPickupQuantity);
     if (!Number.isInteger(quantity) || quantity <= 0) {
       setManualPickupError(TEXT.quantityInvalid);
+      return false;
+    }
+    if (!manualPickupLabel.trim()) {
+      setManualPickupError(TEXT.labelRequired);
       return false;
     }
     setManualPickupError("");
@@ -646,6 +668,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
       setActionResult({ action, savedBottleId: selected.id, requestBody: body, result });
       setManualPickupReason("");
       setManualPickupInPerson(false);
+      setManualPickupLabel("");
       await loadManualPickups(selected.id);
       await reload();
     } catch (pickupErr) {
@@ -674,6 +697,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
       idempotency_key: `admin-saved-bottle-manual-pickup-dispense-${pickupId}-${Date.now()}`,
       present_in_person: true,
       claim_items: [{ saved_bottle_id: selected.id, quantity: Number(manualPickupQuantity) }],
+      bottle_label_value: manualPickupLabel.trim(),
     });
   }
 
@@ -949,17 +973,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
   }
 
   async function claimStoredWine() {
-    if (!selected) {
-      setFormError(TEXT.noBottle);
-      return;
-    }
-    const quantity = Number(claimQuantity);
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      setFormError(TEXT.quantityInvalid);
-      return;
-    }
-    if (!verificationCode.trim()) {
-      setFormError(TEXT.codeRequired);
+    if (!selected || !validateClaim()) {
       return;
     }
     setSubmitting(true);
@@ -969,11 +983,13 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
       const body = {
         // 第十八批 AY 段 268-R2：项形状同服务端所读（saved_bottle_id、quantity）；幂等键带时刻，同一瓶可分次取用同样数量。
         idempotency_key: `admin-saved-bottle-claim-${selected.id}-${Date.now()}`,
-        claim_items: [{ saved_bottle_id: selected.id, quantity }],
+        claim_items: [{ saved_bottle_id: selected.id, quantity: Number(claimQuantity) }],
         verification_code: verificationCode,
+        bottle_label_value: claimLabel.trim(),
       };
       const result = await api.post(`/api/v1/inventory/saved-bottles/${selected.id}/claim`, body);
       setActionResult({ action: "stored_wine_claimed", savedBottleId: selected.id, requestBody: body, result });
+      setClaimLabel("");
       await reload();
     } catch (claimError) {
       const message = claimError instanceof Error ? claimError.message : TEXT.claimFailed;
@@ -1141,6 +1157,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
         <div className="admin-form-grid" data-testid="stored-wine-claim-form">
           <label>{TEXT.code}<input data-testid="stored-wine-claim-code" value={verificationCode} onChange={(event) => setVerificationCode(event.target.value)} /></label>
           <button type="button" className="admin-secondary-button" data-testid="stored-wine-claim-send-code" disabled={!selected} onClick={() => void sendVerificationCode("claim")}>{TEXT.sendCode}</button>
+          <label>{TEXT.registerLabel}<input data-testid="stored-wine-claim-label" value={claimLabel} onChange={(event) => setClaimLabel(event.target.value)} /></label>
           <label>{TEXT.quantity}<input data-testid="stored-wine-claim-quantity" type="number" min="1" value={claimQuantity} onChange={(event) => setClaimQuantity(event.target.value)} /></label>
         </div>
         <div className="admin-form-row">
@@ -1295,12 +1312,13 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
                     {pickup.status === "marketing_confirmed" ? (
                       <>
                         <input aria-label={`${TEXT.manualPickupQuantity} ${pickup.id}`} data-testid={`stored-wine-manual-pickup-quantity-${pickup.id}`} type="number" min="1" value={manualPickupQuantity} onChange={(event) => setManualPickupQuantity(event.target.value)} />
+                        <input aria-label={`${TEXT.registerLabel} ${pickup.id}`} data-testid={`stored-wine-manual-pickup-label-${pickup.id}`} placeholder={TEXT.registerLabel} value={manualPickupLabel} onChange={(event) => setManualPickupLabel(event.target.value)} />
                         <label><input type="checkbox" data-testid={`stored-wine-manual-pickup-in-person-${pickup.id}`} checked={manualPickupInPerson} onChange={(event) => setManualPickupInPerson(event.target.checked)} />{TEXT.manualPickupInPerson}</label>
                         <HighRiskConfirm
                           label={TEXT.manualPickupDispense}
                           impact="只允许存酒客户本人到场办理，不允许他人代领；放酒后扣减剩余量并留取酒流水。"
                           disabled={submitting || !manualPickupInPerson}
-                          precheck={validateManualPickupQuantity}
+                          precheck={validateManualPickupDispense}
                           onConfirm={() => dispenseManualPickup(pickup.id)}
                           permissionsState={effectivePermissions}
                           permissions={[STORED_WINE_CLAIM_PERMISSION]}
@@ -1551,7 +1569,7 @@ export function StoredWinePage({ api, user, setActionResult, setGlobalError, eff
                 <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`stored-wine-row-${row.id}`}
                   onClick={() => openBottleDetail(row)}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openBottleDetail(row); } }}>
-                  <td onClick={(event) => event.stopPropagation()}><input type="radio" aria-label={`选择此存酒 ${row.id}`} data-testid={`stored-wine-select-${row.id}`} checked={(selected?.id ?? "") === row.id} onChange={() => { setSelectedId(row.id); setCancelPhotos([]); setCancelVideos([]); setRemedyPhotos([]); setRemedyEvidence([]); }} /></td>
+                  <td onClick={(event) => event.stopPropagation()}><input type="radio" aria-label={`选择此存酒 ${row.id}`} data-testid={`stored-wine-select-${row.id}`} checked={(selected?.id ?? "") === row.id} onChange={() => setSelectedId(row.id)} /></td>
                   <td>{row.savedNo ?? row.id}</td>
                   <td>{row.customerName ?? row.customerId ?? "-"}</td>
                   <td>{row.itemName ?? row.itemId ?? "-"}</td>

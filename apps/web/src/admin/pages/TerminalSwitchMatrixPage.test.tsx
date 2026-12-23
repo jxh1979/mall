@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 第十八批 W 段第 194 条（PGM:287「……展示给用户的一切文字，包括……字段名、状态、枚举取值……必须全部为中文……
 // 可以不用中文的只有四样，没有第五样：单据号、设备编号、二维码内容、系统内部标识符。」）：
 // 194-R2 能力列显示中文名（权限类取接口带回的 capability_name，短信、第三方开关取各自目录，其余取本页小表），范围列非全局显示「范围中文名：编号」，
@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TerminalSwitchMatrixPage } from "./TerminalSwitchMatrixPage";
 import { AdminApi } from "../client/adminClient";
+import { TERMINAL_LABELS } from "../i18n/fieldLabels";
 import type { AdminPageProps, EffectivePermissionsState } from "../types";
 
 const AT = "2026-11-06T00:00:00Z";
@@ -103,5 +104,22 @@ describe("终端开关矩阵页中文显示（第 194 条）", () => {
     const body = writes(fetchMock, "PUT", "/api/v1/terminals/capability-switches/tcs_kiosk_ticketing_KIOSK-001")[0]!;
     expect(body).toMatchObject({ enabled: false, operator_note: "后台关闭：触摸屏一体机 / 售票能力" });
     expect(body).not.toHaveProperty("reason");
+  });
+
+  // 第十八批第 883 条（PGM:745、ENUM:233「受控的十一类终端」）：页头与总开关标题写十一类、十一端。
+  it("页头说明写十一类终端，总开关标题写十一端", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "十一端总开关" })).not.toBeNull());
+    expect(document.body.textContent).toContain("十一类终端的总开关");
+    expect(document.body.textContent).not.toMatch(/十类终端|十端/);
+  });
+
+  // 第十八批第 472 条（PGM:745、ENUM:233）：终端中文名逐字用十一类终端的原词，同后端操作留痕导出。
+  it("终端中文名是十一类终端的原词", () => {
+    expect(TERMINAL_LABELS).toMatchObject({
+      app: "客人手机应用", miniapp: "客人小程序", web: "Web 前端", tablet: "工作人员平板", staff_work_phone: "员工工作手机",
+      staff_private_phone: "员工私人手机", merchant_portal: "商户网页门户", merchant_app: "商户手机应用", kiosk: "触摸屏一体机",
+      mobile_admin: "移动管理端", dealer_portal: "独立经销商 Web 门户",
+    });
   });
 });

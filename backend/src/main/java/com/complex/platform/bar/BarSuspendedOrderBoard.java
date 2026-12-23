@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -44,7 +44,7 @@ public class BarSuspendedOrderBoard {
     static final String EXPORT = "audit.operation_log.export";
     static final String EXPORT_TYPE = "bar_suspended_orders";
     private static final String UNSETTLED = "('hanging_unpaid', 'cancel_pending_approval', 'bad_debt_processing')";
-    private static final Map<String, String> STATUS_LABELS = Map.of("hanging_unpaid", "已挂起待付款", "settled", "已结清",
+    static final Map<String, String> STATUS_LABELS = Map.of("hanging_unpaid", "已挂起待付款", "settled", "已结清",
             "cancel_pending_approval", "取消审批中", "cancelled", "已取消", "pending_refund", "待退款",
             "bad_debt_processing", "坏账损耗处理中", "written_off_closed", "已核销结案");
     private static final String STORE_LOSS = "门店损耗";

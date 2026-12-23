@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.33
+// 文件版本：V0.34
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -852,7 +852,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
 
     /**
      * FS-016 取酒（BSM L1073）：必须核验当前客户的短信验证码（verification_code）或官方动态取酒码（swp_ 开头）；
-     * 核验失败即拒、数量不变；核验通过即出酒；手机号/姓名不单独作为放酒凭证。
+     * 核验失败即拒、数量不变；核验通过且员工录入的瓶底标签与存酒记录一致才出酒；手机号/姓名不单独作为放酒凭证。
      */
     public SavedBottleClaimRecord claimSavedBottle(String savedBottleId, SavedBottleClaimRequest request) {
         String id = requireText(savedBottleId, "saved_bottle_id");
@@ -873,6 +873,8 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                             .orElseThrow(() -> ApiException.notFound("SAVED_BOTTLE_NOT_FOUND", "存酒记录不存在或已被删除"));
                     requireCustody(savedBottle);
                     requireClaimable(savedBottle);
+                    // 先核标签再核验证码：拿错瓶不耗掉客人的验证码。
+                    savedBottle.requireLabel(requireText(actual.bottleLabelValue(), "bottle_label_value"));
                     String method;
                     String verifiedPhoneHash;
                     SavedBottlePickupCodeRecord pickupCode = null;
@@ -1629,6 +1631,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                             .orElseThrow(() -> ApiException.notFound("SAVED_BOTTLE_NOT_FOUND", "存酒记录不存在或已被删除"));
                     requireCustody(bottle);
                     requireClaimable(bottle);
+                    bottle.requireLabel(requireText(actual.bottleLabelValue(), "bottle_label_value"));
                     // 持有人身份已由营销确认：核验方式记 manual_exception、被核验手机=申请时持有人手机哈希。
                     SavedBottleClaimRecord claim = dispenseSavedBottle(bottle, actual.idempotencyKey(), actual.claimItems(),
                             actual.evidenceAttachmentIds(), "manual_exception", current.phoneHash(), null);
