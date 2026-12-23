@@ -1,17 +1,21 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiResponse;
+import com.complex.platform.finance.MerchantFeePostings;
+import com.complex.platform.support.InternalPayDayFixtures;
 import com.complex.platform.support.StaffRequestFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -50,6 +54,7 @@ class PartnerVoucherRedemptionImportJdbcIntegrationTests {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private MerchantFeePostings dailyPostings;
     @Autowired private ObjectMapper json;
 
     private final String s = String.valueOf(System.nanoTime());
@@ -85,6 +90,9 @@ class PartnerVoucherRedemptionImportJdbcIntegrationTests {
     // 再记一行标重复。修复前红：没有留痕
     @Test
     void importAndDuplicateAreAuditedWithTheOperator() throws Exception {
+        // 第 839 条：次月日历还没录也能核销。日历补上后，到出账日由每日出账排付款时点。
+        LocalDate today = LocalDate.now(LocalZone.ID);
+        jdbc.update("DELETE FROM ticket_points_calendar_days WHERE calendar_date>?", today);
         String code = issue("own", projectA);
         String ref = "POS-PVI-OWN-" + s;
         String id = id(importRedemption(staffA, code, ref).andExpect(status().isOk())
@@ -101,6 +109,9 @@ class PartnerVoucherRedemptionImportJdbcIntegrationTests {
         assertThat(usedTimes(code)).isEqualTo(1);
         assertThat(redemptions(ref)).isEqualTo(1);
         assertThat(payables()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT due_date FROM ar_ap_items WHERE source_id=?", LocalDate.class, id)).isNull();
+        InternalPayDayFixtures.seed(jdbc);
+        dailyPostings.issueDue(today.plusMonths(1).withDayOfMonth(1).atTime(8, 0).atZone(LocalZone.ID).toInstant());
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM ar_ap_items a JOIN internal_payable_schedules s ON s.ar_ap_item_id=a.id
                  WHERE a.source_id=? AND s.route='partner_voucher' AND s.project_id=? AND s.counterparty_id=?

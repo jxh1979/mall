@@ -1,12 +1,13 @@
 package com.complex.platform.merchantportal;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.FinanceService;
+import com.complex.platform.finance.MerchantFeePostings;
 import com.complex.platform.settlement.RetroText;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -112,6 +113,7 @@ public class MerchantFeeStatementService {
      * 当期综合账单所列本商户台账行（一行一笔，带计费自然月 bill_month）；参数：本商户、本商户。
      * 第 92 条：综合账单汇总与账单已读、未读都按这同一组行取（BSM:1597 首页未读账单提醒）。
      * 第 101 条：有付款时点固化的普通内部结算往来到出账日（visible_at，与门票分账、异议截止日同一时刻）才列入；冲正、重述行随原行。
+     * 赠饮与内部价券核销时只挂账，由每日出账作业排期，排期之前不列。
      */
     // 同一事务内刚完成的挂账也应可见，按读取时刻判断。
     private static final String ENTRY_ROWS = """
@@ -129,9 +131,7 @@ public class MerchantFeeStatementService {
                    array_to_string(rl.original_months, ',') AS retro_months,
                    a.created_at, a.due_date, ips.visible_at, ips.objection_deadline,
                    CASE WHEN ips.ar_ap_item_id IS NOT NULL THEN ips.visible_at <= statement_timestamp()
-                        WHEN o.due_date IS NULL AND o.source_type IN ('property_fee','work_order_material','termination_penalty')
-                            THEN FALSE
-                        ELSE TRUE END AS issued
+                        ELSE o.due_date IS NOT NULL OR o.source_type NOT IN %s END AS issued
               FROM ar_ap_items a
               JOIN chain ON chain.item_id = a.id AND chain.next_id IS NULL
               JOIN ar_ap_items o ON o.id = chain.root_id
@@ -145,7 +145,8 @@ public class MerchantFeeStatementService {
               LEFT JOIN contracts c ON c.id = crb.contract_id
              WHERE (a.direction = 'receivable' OR sba.refund_due_item_id IS NOT NULL OR a.source_type = 'turnover_rent_reversal')
                AND (ips.ar_ap_item_id IS NULL OR ips.visible_at <= statement_timestamp() OR ips.route IN ('merchant_fee', 'turnover_rent'))
-            """;
+               AND (ips.ar_ap_item_id IS NOT NULL OR o.due_date IS NOT NULL OR o.source_type NOT IN ('pass_drink_settlement', 'partner_voucher'))
+            """.formatted(MerchantFeePostings.ACCRUALS_SQL);
 
     // 查阅尚未汇总的明细不提前销掉结算单的未读提醒。
     private static final String BILL_ROWS = "SELECT * FROM (" + ENTRY_ROWS + ") entries WHERE issued";
@@ -200,26 +201,31 @@ public class MerchantFeeStatementService {
     private FeeStatement build(String merchantId, String period) {
         String merchantName = jdbc.query("SELECT merchant_name FROM merchants WHERE id = ?",
                 rs -> rs.next() ? rs.getString(1) : null, merchantId);
-        // 名目 → [金额, 已付, 未付]；目录内名目在前（按目录顺序），目录外来源按中文名排在后。
+        // 名目 → [金额, 已付, 未付]，由已出账的明细累加；目录内名目在前（按目录顺序），目录外来源按中文名排在后。
         Map<String, long[]> known = new LinkedHashMap<>();
         Map<String, long[]> extra = new TreeMap<>();
         Map<String, long[]> retro = new TreeMap<>();
-        jdbc.query("SELECT source_type, billing_mode, rent_mode, retro_label, retro_months, SUM(amount) AS amount, SUM(paid) AS paid,"
-                + " SUM(unpaid) AS unpaid FROM (" + BILL_ROWS + ") r WHERE bill_month = ? GROUP BY 1, 2, 3, 4, 5", rs -> {
-            String source = rs.getString("source_type");
-            String retroLabel = rs.getString("retro_label");
-            String name = "contract_rent".equals(source)
-                    ? rentFeeName(rs.getString("billing_mode"), rs.getString("rent_mode"))
-                    : SOURCE_FEE_NAMES.get(source);
-            long[] sum = retroLabel != null
-                    ? retro.computeIfAbsent(retroName(retroLabel, source, rs.getString("retro_months")), k -> new long[3])
-                    : name != null
-                    ? known.computeIfAbsent(name, k -> new long[3])
-                    : extra.computeIfAbsent(FinanceService.sourceTypeLabel(source), k -> new long[3]);
-            sum[0] += rs.getLong("amount");
-            sum[1] += rs.getLong("paid");
-            sum[2] += rs.getLong("unpaid");
-        }, merchantId, merchantId, period);
+        List<MerchantFeeEntry> entries = jdbc.query("SELECT * FROM (" + ENTRY_ROWS + ") r WHERE bill_month = ? ORDER BY created_at, id",
+                (rs, i) -> {
+                    String source = rs.getString("source_type");
+                    String label = rs.getString("retro_label");
+                    String fee = "contract_rent".equals(source) ? rentFeeName(rs.getString("billing_mode"), rs.getString("rent_mode"))
+                            : SOURCE_FEE_NAMES.get(source);
+                    String name = label != null ? retroName(label, source, rs.getString("retro_months"))
+                            : fee != null ? fee : FinanceService.sourceTypeLabel(source);
+                    boolean issued = rs.getBoolean("issued");
+                    if (issued) {
+                        long[] sum = (label != null ? retro : fee != null ? known : extra).computeIfAbsent(name, k -> new long[3]);
+                        sum[0] += rs.getLong("amount");
+                        sum[1] += rs.getLong("paid");
+                        sum[2] += rs.getLong("unpaid");
+                    }
+                    var visible = rs.getTimestamp("visible_at");
+                    return new MerchantFeeEntry(rs.getString("id"), name, rs.getLong("amount"), issued,
+                            visible == null ? null : visible.toInstant().atZone(LocalZone.ID).toLocalDate(),
+                            issued ? rs.getObject("objection_deadline", LocalDate.class) : null,
+                            issued ? rs.getObject("due_date", LocalDate.class) : null);
+                }, merchantId, merchantId, period);
 
         List<FeeItem> feeItems = new ArrayList<>();
         List<BillLine> lines = new ArrayList<>();
@@ -242,20 +248,6 @@ public class MerchantFeeStatementService {
         long total = lines.stream().mapToLong(BillLine::amountCent).sum();
         long paid = lines.stream().mapToLong(BillLine::paidAmountCent).sum();
         long unpaid = lines.stream().mapToLong(BillLine::unpaidAmountCent).sum();
-        List<MerchantFeeEntry> entries = jdbc.query("SELECT * FROM (" + ENTRY_ROWS + ") r WHERE bill_month = ? ORDER BY created_at, id",
-                (rs, i) -> {
-                    String source = rs.getString("source_type");
-                    String label = rs.getString("retro_label");
-                    String name = label != null ? retroName(label, source, rs.getString("retro_months"))
-                            : "contract_rent".equals(source) ? rentFeeName(rs.getString("billing_mode"), rs.getString("rent_mode"))
-                            : SOURCE_FEE_NAMES.getOrDefault(source, FinanceService.sourceTypeLabel(source));
-                    boolean issued = rs.getBoolean("issued");
-                    var visible = rs.getTimestamp("visible_at");
-                    return new MerchantFeeEntry(rs.getString("id"), name, rs.getLong("amount"), issued,
-                            visible == null ? null : visible.toInstant().atZone(LocalZone.ID).toLocalDate(),
-                            issued ? rs.getObject("objection_deadline", LocalDate.class) : null,
-                            issued ? rs.getObject("due_date", LocalDate.class) : null);
-                }, merchantId, merchantId, period);
         // 合同计划保留整期。只有进入该项目营业月的未出账计划进入明细，已挂账后以应收行为准。
         Instant now = Instant.now();
         Map<String, YearMonth> current = new java.util.HashMap<>();

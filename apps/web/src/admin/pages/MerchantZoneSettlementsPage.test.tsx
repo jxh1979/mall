@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -365,11 +365,11 @@ describe("MerchantZoneSettlementsPage 门票分账", () => {
   });
 
   const TICKET_ROWS = [
-    { ar_ap_item_id: "ap-1", direction: "payable", source_type: "ticket_distribution", counterparty_id: "bar-1", project_id: "p1",
+    { ar_ap_item_id: "ap-1", direction: "payable", source_type: "ticket_distribution", counterparty_id: "bar-1", project_id: "p1", billing_month: "2026-10",
       amount_cent: 500000, unpaid_amount_cent: 500000, visible_at: "2026-11-01T00:00:00Z", objection_deadline: "2026-11-13",
       designated_pay_day: "2026-11-25", due_date: "2026-11-26", execution_status: "pending", in_transit: true,
       failure_reason: null, expected_repay_date: null, attempts: [], postponements: [] },
-    { ar_ap_item_id: "ap-2", direction: "payable", source_type: "ticket_distribution", counterparty_id: "bar-1", project_id: "p1",
+    { ar_ap_item_id: "ap-2", direction: "payable", source_type: "ticket_distribution", counterparty_id: "bar-1", project_id: "p1", billing_month: "2026-09",
       amount_cent: 80000, unpaid_amount_cent: 80000, visible_at: "2026-10-01T00:00:00Z", objection_deadline: "2026-10-15",
       designated_pay_day: "2026-10-25", due_date: "2026-10-27", execution_status: "failed_pending", in_transit: false,
       failure_reason: "收款账户被冻结", expected_repay_date: "2026-11-05", attempts: [], postponements: [] },
@@ -396,10 +396,28 @@ describe("MerchantZoneSettlementsPage 门票分账", () => {
     return new AdminApi("test-token");
   }
 
-  function renderTicketPage(calls: Call[]) {
+  function renderTicketPage(calls: Call[], focusObjectId?: string) {
     render(<MerchantZoneSettlementsPage api={stubTicketApi(calls)} user={{ id: "u1", username: "merchant", accountType: "merchant_admin" }}
-      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} navigateTo={vi.fn()} />);
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} navigateTo={vi.fn()} focusObjectId={focusObjectId} />);
   }
+
+  // 第 843 条：一次只列一个账期，缺省由后端取最近一期，换月再查。
+  it("缺省显示最近一期并可换账期查看", async () => {
+    const calls: Call[] = [];
+    renderTicketPage(calls);
+    await waitFor(() => expect((screen.queryByTestId("merchant-zone-ticket-month") as HTMLInputElement | null)?.value).toBe("2026-10"));
+    expect(calls.filter((c) => c.url.includes("/ticket-settlements")).map((c) => c.url.split("/ticket-settlements")[1])).toEqual([""]);
+    fireEvent.change(screen.getByTestId("merchant-zone-ticket-month"), { target: { value: "2026-08" } });
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/ticket-settlements?month=2026-08"))).toBe(true));
+    expect((screen.getByTestId("merchant-zone-ticket-month") as HTMLInputElement).value).toBe("2026-08");
+  });
+
+  it("从首页未读账单提醒带账期进来时直接打开该期", async () => {
+    const calls: Call[] = [];
+    renderTicketPage(calls, "2026-07");
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/ticket-settlements?month=2026-07"))).toBe(true));
+    expect(calls.filter((c) => c.url.includes("/ticket-settlements"))).toHaveLength(1);
+  });
 
   it("门票分账页签显示异议截止日、指定付账日、付款日与执行状态（在途为待付；失败注明原因与预计重付）", async () => {
     const calls: Call[] = [];

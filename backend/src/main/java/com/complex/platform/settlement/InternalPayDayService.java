@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -141,9 +141,30 @@ public class InternalPayDayService {
 
     /** 只查配置日，远期合同计划无须为尚未公布的年份预造工作日日历。 */
     public LocalDate merchantStatementDate(boolean turnover, String projectId, LocalDate periodStart, Instant at) {
-        var rule = effective("route", turnover ? "turnover_rent" : "merchant_fee",
-                scheduledActivation.scopeBusinessDate(projectId, null, at), projectId);
-        return periodStart.plusMonths(1).withDayOfMonth(rule.statementDay());
+        return statementAt(turnover ? "turnover_rent" : "merchant_fee", projectId, periodStart, at, null)
+                .atZone(LocalZone.ID).toLocalDate();
+    }
+
+    /** 出账时刻，只查规则不查日历。同店同账期先入账的赠饮或分账已经定了出账日，期间改规则不拆这份账，也不回写旧行。 */
+    public Instant statementAt(String route, String projectId, LocalDate periodStart, Instant at, String counterparty) {
+        boolean shared = PASS_DISTRIBUTION.equals(route) || followsDistribution(route);
+        int day = routeRule(shared ? PASS_DISTRIBUTION : route, projectId, at).statementDay();
+        Instant statementAt = periodStart.plusMonths(1).withDayOfMonth(day).atStartOfDay(LocalZone.ID).toInstant();
+        if (!shared || counterparty == null) {
+            return statementAt;
+        }
+        return jdbc.query("""
+                SELECT visible_at FROM internal_payable_schedules
+                 WHERE counterparty_id=? AND project_id IS NOT DISTINCT FROM ? AND billing_period_start=?
+                   AND route IN ('ticket_distribution','ticket_distribution_recovery','pass_drink_settlement')
+                 ORDER BY created_at, ar_ap_item_id LIMIT 1
+                """, (rs, n) -> rs.getTimestamp(1).toInstant(), counterparty, projectId, periodStart)
+                .stream().findFirst().orElse(statementAt);
+    }
+
+    private Rule routeRule(String route, String projectId, Instant at) {
+        String scope = PROJECT_ROUTES.contains(route) ? projectId : null;
+        return effective("route", route, scheduledActivation.scopeBusinessDate(scope, null, at), scope);
     }
 
     public Schedule merchantFeeSchedule(boolean turnover, String projectId, LocalDate periodStart, Instant postedAt) {
@@ -151,30 +172,15 @@ public class InternalPayDayService {
     }
 
     public Schedule schedule(String route, String projectId, LocalDate periodStart, Instant postedAt, String counterparty) {
-        boolean projectRule = PROJECT_ROUTES.contains(route);
-        LocalDate postedOn = scheduledActivation.scopeBusinessDate(null, null, postedAt);
-        Rule days = effective("pay_days", null, postedOn);
-        Rule rule = projectRule ? effective("route", route, scheduledActivation.scopeBusinessDate(projectId, null, postedAt), projectId)
-                : effective("route", route, postedOn);
+        Rule days = effective("pay_days", null, scheduledActivation.scopeBusinessDate(null, null, postedAt));
+        Rule rule = routeRule(route, projectId, postedAt);
         int objection = objectionPolicy(projectId).workingDays();
-        int day = followsDistribution(route) ? effective("route", PASS_DISTRIBUTION, postedOn).statementDay() : rule.statementDay();
-        LocalDate statement = periodStart.plusMonths(1).withDayOfMonth(day);
-        Instant statementAt = statement.atStartOfDay(LocalZone.ID).toInstant();
-        if (counterparty != null && (PASS_DISTRIBUTION.equals(route) || followsDistribution(route))) {
-            // 同店同账期先入账的赠饮或分账已经定了出账日。期间改规则不拆这份账，也不回写旧行。
-            statementAt = jdbc.query("""
-                    SELECT visible_at FROM internal_payable_schedules
-                     WHERE counterparty_id=? AND project_id IS NOT DISTINCT FROM ? AND billing_period_start=?
-                       AND route IN ('ticket_distribution','ticket_distribution_recovery','pass_drink_settlement')
-                     ORDER BY created_at, ar_ap_item_id LIMIT 1
-                    """, (rs, n) -> rs.getTimestamp(1).toInstant(), counterparty, projectId, periodStart)
-                    .stream().findFirst().orElse(statementAt);
-        }
+        Instant statementAt = statementAt(route, projectId, periodStart, postedAt, counterparty);
         Instant visibleAt = postedAt.isAfter(statementAt) ? postedAt : statementAt;
         LocalDate visible = visibleAt.atZone(LocalZone.ID).toLocalDate();
         LocalDate deadline = calendar.objectionDeadline(visible, objection, projectId);
         LocalDate earliest = earliestPaymentDate(visible, deadline);
-        LocalDate designated = statement.withDayOfMonth(days.payDays()[rule.paySlot() - 1]);
+        LocalDate designated = periodStart.plusMonths(1).withDayOfMonth(days.payDays()[rule.paySlot() - 1]);
         LocalDate due = designated.isBefore(earliest) ? firstPayDayOnOrAfter(days.payDays(), earliest) : designated;
         return new Schedule(route, periodStart, visibleAt, deadline, designated, calendar.bankDayOnOrAfter(due),
                 days.id(), rule.id(), objection);
@@ -217,6 +223,11 @@ public class InternalPayDayService {
     public LocalDate payDayOnOrAfter(int slot, LocalDate from) {
         int day = effective("pay_days", null, from).payDays()[slot - 1];
         return calendar.bankDayOnOrAfter(firstPayDayOnOrAfter(new int[]{day}, from));
+    }
+
+    /** 第 827 条：当前营业日生效的三个付账日。 */
+    public int[] currentPayDays() {
+        return effective("pay_days", null, scheduledActivation.scopeBusinessDate(null, null, Instant.now())).payDays();
     }
 
     /** 当天或之后的第一个配置付账日（不含银行工作日顺延）。 */
@@ -293,8 +304,7 @@ public class InternalPayDayService {
                     }
                     requireRouteOrder(project, statementDay, from);
                 } else {
-                    requireOrder(new int[]{r.firstPayDay(), r.secondPayDay(), r.thirdPayDay()}, statementDays(from), from,
-                            maxObjectionDays());
+                    requirePayDaysOrder(new int[]{r.firstPayDay(), r.secondPayDay(), r.thirdPayDay()}, from);
                 }
                 String id = "ipdr_" + UUID.randomUUID().toString().replace("-", "");
                 jdbc.update("""
@@ -354,7 +364,7 @@ public class InternalPayDayService {
                     requireRouteOrder(rule.projectId(), rule.statementDay(), from);
                 } else if (approve) {
                     from = today;
-                    requireOrder(rule.payDays(), statementDays(from), from, maxObjectionDays());
+                    requirePayDaysOrder(rule.payDays(), from);
                     // 全平台统一值：卡座提成追溯与积分月结同读此表。
                     jdbc.update("UPDATE internal_settlement_pay_days SET day_1=?,day_2=?,day_3=?,updated_by=?,updated_at=now() WHERE scope_id='global'",
                             rule.firstPayDay(), rule.secondPayDay(), rule.thirdPayDay(), actor);
@@ -414,7 +424,9 @@ public class InternalPayDayService {
             }
             LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(r.effectiveFrom(), project, null);
             return idem.execute("saveSettlementObjectionPeriod", key, r, () -> {
-                requireOrder(effective("pay_days", null, effectiveFrom).payDays(), statementDays(effectiveFrom), effectiveFrom, max);
+                List<Integer> statementDays = statementDays(effectiveFrom);
+                statementDays.addAll(statementDays(project, effectiveFrom));
+                requireOrder(effective("pay_days", null, effectiveFrom).payDays(), statementDays, effectiveFrom, max, project);
                 String actor = auth.currentActor().id();
                 String draftId = jdbc.queryForObject("""
                         INSERT INTO settlement_objection_period_policy(id,project_id,working_days,min_days,max_days,effective_from,status,
@@ -442,12 +454,15 @@ public class InternalPayDayService {
     // ─── 内部 ───────────────────────────────────────────
 
     private void requireRouteOrder(String project, int day, LocalDate from) {
-        int[] days = effective("pay_days", null, from).payDays();
-        if (project == null) {
-            requireOrder(days, List.of(day), from, maxObjectionDays());
-        } else {
-            ObjectionPolicy p = objectionPolicy(project);
-            requireOrder(days, List.of(day), from, p.maxDays() == null ? p.workingDays() : p.maxDays(), project);
+        requireOrder(effective("pay_days", null, from).payDays(), List.of(day), from, maxObjectionDays(project), project);
+    }
+
+    /** 全公司出账日配全公司最长的异议期上限，项目自己的出账日只配本项目的上限。 */
+    private void requirePayDaysOrder(int[] days, LocalDate from) {
+        requireOrder(days, statementDays(from), from, maxObjectionDays(null), null);
+        for (String project : jdbc.queryForList(
+                "SELECT DISTINCT project_id FROM internal_pay_day_rules WHERE project_id IS NOT NULL AND status='approved'", String.class)) {
+            requireOrder(days, statementDays(project, from), from, maxObjectionDays(project), project);
         }
     }
 
@@ -466,10 +481,6 @@ public class InternalPayDayService {
     }
 
     /** 以生效后第一个完整账期（次月）推算：出账日起按异议期上限届满，三个付账日至少一个不早于届满日。 */
-    private void requireOrder(int[] days, List<Integer> statementDays, LocalDate from, int objectionDays) {
-        requireOrder(days, statementDays, from, objectionDays, null);
-    }
-
     private void requireOrder(int[] days, List<Integer> statementDays, LocalDate from, int objectionDays, String project) {
         YearMonth month = YearMonth.from(from).plusMonths(1);
         for (int statementDay : statementDays) {
@@ -495,19 +506,25 @@ public class InternalPayDayService {
                        AND effective_from<=? ORDER BY effective_from DESC, decided_at DESC LIMIT 1
                     """, (rs, n) -> rs.getInt(1), route, on).stream().findFirst().ifPresent(out::add);
         }
-        out.addAll(jdbc.query("""
-                SELECT DISTINCT ON (route, project_id) statement_day FROM internal_pay_day_rules
-                 WHERE project_id IS NOT NULL AND status='approved' AND effective_from<=?
-                 ORDER BY route, project_id, effective_from DESC, decided_at DESC
-                """, (rs,n) -> rs.getInt(1), on));
         return out;
     }
 
-    private int maxObjectionDays() {
-        return jdbc.queryForObject(
-                "SELECT max(GREATEST(working_days, COALESCE(max_days, working_days))) FROM settlement_objection_period_policy"
-                        + " WHERE is_draft = FALSE AND status IN ('active', 'scheduled')",
-                Integer.class);
+    private List<Integer> statementDays(String project, LocalDate on) {
+        return jdbc.queryForList("""
+                SELECT DISTINCT ON (route) statement_day FROM internal_pay_day_rules
+                 WHERE project_id=? AND status='approved' AND effective_from<=?
+                 ORDER BY route, effective_from DESC, decided_at DESC
+                """, Integer.class, project, on);
+    }
+
+    /** 项目为空取全公司最长的上限。项目自己没有生效行时用出厂行，同 {@link #objectionPolicy}。 */
+    private int maxObjectionDays(String project) {
+        return jdbc.queryForObject("""
+                SELECT max(GREATEST(working_days, COALESCE(max_days, working_days))) FROM settlement_objection_period_policy
+                 WHERE is_draft = FALSE AND status IN ('active', 'scheduled')
+                   AND (?::text IS NULL OR project_id=? OR (project_id='__global__' AND NOT EXISTS (
+                        SELECT 1 FROM settlement_objection_period_policy WHERE project_id=? AND is_draft = FALSE AND status='active')))
+                """, Integer.class, project, project, project);
     }
 
     /**

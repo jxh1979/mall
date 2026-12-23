@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -113,6 +113,8 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
 
     @Test
     void giftAtCounterWithoutPourDeviceRecordsStandardPourAndStandardLossOnZeroAmountGiftItem() throws Exception {
+        // 第 839 条：次月日历还没录也能核销，出账日由每日出账排。
+        jdbc.update("DELETE FROM ticket_points_calendar_days WHERE calendar_date>current_date");
         String verificationId = verifyGift();
         String order = giftOrder(verificationId);
 
@@ -132,11 +134,7 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM bar_bills WHERE order_id = ?", Integer.class, order)).isZero();
         assertThat(jdbc.queryForList("SELECT amount_cent FROM ar_ap_items WHERE source_type = 'pass_drink_settlement' AND source_id = ? AND direction = 'payable'",
                 Long.class, verificationId)).containsExactly(INTERNAL_PRICE_CENT);
-        assertThat(jdbc.queryForObject("""
-                SELECT count(*) FROM ar_ap_items a JOIN internal_payable_schedules s ON s.ar_ap_item_id=a.id
-                 WHERE a.source_id=? AND s.route='pass_drink_settlement' AND a.due_date=s.scheduled_due_date
-                   AND s.objection_deadline <= a.due_date AND s.counterparty_id=a.counterparty_id
-                """, Integer.class, verificationId)).isEqualTo(1);
+        assertThat(unscheduledDirections(verificationId)).containsExactly("payable");
         assertThat(stock()).isEqualTo(4);
     }
 
@@ -172,10 +170,7 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
 
         assertThat(jdbc.queryForObject("SELECT status FROM bar_gift_redemptions WHERE verification_id = ?", String.class, verificationId))
                 .isEqualTo("reversed");
-        assertThat(jdbc.queryForList("""
-                SELECT a.direction FROM ar_ap_items a JOIN internal_payable_schedules s ON s.ar_ap_item_id=a.id
-                 WHERE a.source_id=? AND s.route='pass_drink_settlement' AND a.due_date=s.scheduled_due_date
-                """, String.class, verificationId)).containsExactlyInAnyOrder("payable", "receivable");
+        assertThat(unscheduledDirections(verificationId)).containsExactly("payable", "receivable");
         assertThat(jdbc.queryForList("""
                 SELECT delivery_status, voided, void_reason, voided_at IS NOT NULL AS voided_at_set, return_to_stock,
                        actual_pour_volume::int AS actual_pour_volume, loss_volume::int AS loss_volume
@@ -214,6 +209,15 @@ class BarGiftPourStandardLossJdbcIntegrationTests {
     }
 
     // ---------- helpers ----------
+
+    /** 已按营业月挂账、还没排出账日的赠饮往来。 */
+    private List<String> unscheduledDirections(String verificationId) {
+        return jdbc.queryForList("""
+                SELECT a.direction FROM ar_ap_items a LEFT JOIN internal_payable_schedules s ON s.ar_ap_item_id=a.id
+                 WHERE a.source_id=? AND a.source_type='pass_drink_settlement' AND a.due_date IS NULL
+                   AND a.accounting_period IS NOT NULL AND s.ar_ap_item_id IS NULL ORDER BY 1
+                """, String.class, verificationId);
+    }
 
     /** 酒吧员工在本吧核销终端核销通票赠饮：终端请求体（TerminalApiClient.verify，蛇形键）。 */
     private String verifyGift() throws Exception {

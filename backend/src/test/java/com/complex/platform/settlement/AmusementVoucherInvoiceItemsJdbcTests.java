@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.customer.CustomerRedemptionCatalogItemRecord;
+import com.complex.platform.finance.MerchantFeePostings;
 import com.complex.platform.security.BrowserDeviceRegistry;
 import com.complex.platform.support.AppendOnlyTestBypass;
 import com.complex.platform.support.InternalPayDayFixtures;
@@ -93,6 +94,7 @@ class AmusementVoucherInvoiceItemsJdbcTests {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private LedgerInvoiceService ledgerInvoices;
     @Autowired private AmusementDomainSettlementJob job;
+    @Autowired private MerchantFeePostings dailyPostings;
     @Autowired private VoucherService vouchers;
 
     private final String s = String.valueOf(System.nanoTime());
@@ -254,6 +256,7 @@ class AmusementVoucherInvoiceItemsJdbcTests {
         importRedemption(operator, combo, at(2026, 7, 1, 1).plusSeconds(1_800));
         importRedemption(operator, amusementOnly, at(2026, 6, 30, 15));
         importRedemption(operator, external, at(2026, 6, 20, 15));
+        dailyPostings.issueDue(Instant.now());
         for (String code : List.of(combo, amusementOnly, external)) {
             String item = jdbc.queryForObject("SELECT ar_ap_item_id FROM partner_voucher_redemptions WHERE entitlement_code = ?", String.class, code);
             List<LocalDate> periods = jdbc.queryForList("""

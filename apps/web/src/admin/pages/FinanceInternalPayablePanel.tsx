@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { ApiError } from "../../shared/apiError";
 import { useScopeBusinessDate } from "../hooks/useScopeBusinessDate";
@@ -20,6 +20,8 @@ export const INTERNAL_PAYABLE_ROUTES = new Set([...ROUTES_WITH_UNSCHEDULED_ITEMS
   // 第十八批 BR 段 357-R3（BSM:1673）：游乐公司对游乐商户的游乐域内结算应付同为普通内部结算应付。
   "amusement_domain_settlement"]);
 const PAY = ["finance.payment.register"];
+// 第 828 条（BSM:1684）：收款方是公司的，由归属该公司、持日结锁定权限的人（公司财务负责人）审批更换收款账户，后端核归属。
+const COMPANY_FINANCE_LEAD = ["finance.daily_close.lock"];
 
 type Attempt = { id: string; status: string; accountChangeId?: string | null };
 // 第十八批 AZ 段 358-R1（BSM:1683「处理路径为原路重付，或更换收款账户后重付」）：收款方财务负责人已审批的换账户单。
@@ -27,6 +29,7 @@ type AccountChange = { id: string; newAccountRef: string; reason: string; approv
 type Execution = {
   executionStatus: string; inTransit: boolean; visibleAt?: string; objectionDeadline?: string; designatedPayDay?: string; dueDate?: string;
   configuredPayDays?: number[] | null; failureReason?: string | null; expectedRepayDate?: string | null; attempts: Attempt[]; accountChanges?: AccountChange[];
+  companyPayee?: boolean;
 };
 const approvedDay = (at: string) =>
   new Date(at).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "long", day: "numeric" });
@@ -48,6 +51,8 @@ export function FinanceInternalPayablePanel({ api, effectivePermissions, setActi
   const [failure, setFailure] = React.useState("");
   const [repayDate, setRepayDate] = React.useState("");
   const [note, setNote] = React.useState("");
+  const [payeeAccount, setPayeeAccount] = React.useState("");
+  const [payeeReason, setPayeeReason] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const base = `/api/v1/finance/internal-payables/${encodeURIComponent(row.id)}`;
@@ -84,6 +89,8 @@ export function FinanceInternalPayablePanel({ api, effectivePermissions, setActi
       setOriginal(false);
       setMonth("");
       setDay("");
+      setPayeeAccount("");
+      setPayeeReason("");
       await reload();
       onChanged();
     } catch (e) {
@@ -124,6 +131,18 @@ export function FinanceInternalPayablePanel({ api, effectivePermissions, setActi
           登记已发起付款
         </PermissionButton>
       </div>
+      {state?.companyPayee && state.executionStatus === "failed_pending" ? (
+        <div className="admin-form-row">
+          <label>新收款账户<input data-testid="internal-payable-payee-account" value={payeeAccount} onChange={(e) => setPayeeAccount(e.target.value)} maxLength={256} /></label>
+          <label>原因<input data-testid="internal-payable-payee-account-reason" value={payeeReason} onChange={(e) => setPayeeReason(e.target.value)} maxLength={500} /></label>
+          <PermissionButton permissionsState={effectivePermissions} permissions={COMPANY_FINANCE_LEAD} data-testid="internal-payable-payee-account-submit"
+            disabled={busy || !payeeAccount.trim() || !payeeReason.trim()}
+            onClick={() => void run("merchant_zone_payee_account_approved", `${base}/account-change`,
+              { newAccountRef: payeeAccount.trim(), reason: payeeReason.trim() })}>
+            收款公司财务负责人审批更换收款账户
+          </PermissionButton>
+        </div>
+      ) : null}
       {inTransitAttempt ? (
         <div className="admin-form-row">
           <label>失败原因<input data-testid="internal-payable-failure-reason" value={failure} onChange={(e) => setFailure(e.target.value)} /></label>

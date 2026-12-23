@@ -1,6 +1,6 @@
 package com.complex.platform.contract;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -539,6 +539,33 @@ class ContractApprovalChainJdbcIntegrationTests {
         assertThatThrownBy(() -> financeService.registerArApPayment(items.get(now.minusMonths(1)), payment("p14", 100000L)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("DAY_CLOSE_LOCKED"));
         assertThat(itemState(items.get(now.minusMonths(1)))).isEqualTo("pending_collection:100000");
+    }
+
+    /** 第 848 条：真实生效、还没出过账的合同调价，自生效月起的旧计划作废、新计划按新价，出账日只挂一笔新价应收。 */
+    @Test
+    void rentChangeVoidsUnbilledPlansAndIssuesTheNewRentOnce() {
+        java.time.YearMonth now = java.time.YearMonth.now(com.complex.platform.common.LocalZone.ID);
+        jdbc.update("INSERT INTO role_permissions (role_id, permission_code) VALUES (?, 'contract.lifecycle.activate')", "role_hpc01_" + suffix);
+        ContractRecord contract = draft("c848");
+        String space = "sp_" + key("c848");
+        jdbc.update("INSERT INTO spaces (id, space_name, space_type, floor_no, area_square_meter, polygon_points, status, project_id, created_at,"
+                + " updated_at) VALUES (?, '调价测试铺位', 'shop', '1F', 80, '[]'::jsonb, 'active', ?, now(), now())", space, projectId);
+        jdbc.update("UPDATE contracts SET lifecycle_status = 'pending_effective', effective_date = ?, expiry_date = ? WHERE id = ?",
+                now.minusMonths(1).atDay(1), now.plusMonths(1).atEndOfMonth(), contract.id());
+        contractService.activate(contract.id(), new ContractActivateRequest(key("act_c848"), List.of(space)));
+
+        ContractChangeRecord change = contractService.raiseChange(contract.id(), new ContractChangeRequest(key("rc_c848"), "rent_change",
+                Map.of("base_rent_cent", 150000), gm, LINE_CODES.stream().map(this::line).toList(), "租金调整"));
+        approveAll(change.reviewId());
+
+        assertThat(jdbc.queryForList("SELECT period || ':' || amount_cent || ':' || (voided_at IS NULL) FROM contract_fee_plans"
+                + " WHERE contract_id = ? AND fee_type = 'rent' ORDER BY period, voided_at IS NULL", String.class, contract.id())).containsExactly(
+                now.minusMonths(1) + ":100000:true",
+                now + ":100000:false", now + ":150000:true",
+                now.plusMonths(1) + ":100000:false", now.plusMonths(1) + ":150000:true");
+        issuePlans(now.plusMonths(1).atDay(3));
+        assertThat(jdbc.queryForList("SELECT amount_cent FROM ar_ap_items WHERE merchant_id = ? AND source_type = 'contract_rent'"
+                + " AND accounting_period = ?", Long.class, contract.merchantId(), now.toString())).containsExactly(150000L);
     }
 
     /**

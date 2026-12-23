@@ -1,4 +1,4 @@
-// 文件版本：V0.99
+// 文件版本：V1.00
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -1312,6 +1312,7 @@ export const FIELD_LABELS: Record<string, string> = {
   comp_service_fee_pooled_cent: "共享服务费",
   company_attachment_ids: "公司资料附件",
   company_id: "公司",
+  company_payee: "收款方为公司",
   company_profile_reviewed: "公司资料已审",
   compensation_batch_id: "补偿批次",
   compensation_entitlement_ids: "补偿权益",
@@ -1509,7 +1510,7 @@ export const FIELD_LABELS: Record<string, string> = {
   deposit_status: "定金状态",
   configured_pay_days: "本笔可选付账日",
   previous_designated_pay_day: "原指定付账日",
-  designated_pay_day: "指定发薪日",
+  designated_pay_day: "指定付账日",
   detail: "详情",
   detected_at: "发现时间",
   device_fingerprint: "设备指纹",
@@ -2972,6 +2973,7 @@ export const FIELD_LABELS: Record<string, string> = {
   bill_months: "未读账单月份",
   unread_count: "未读笔数",
   ticket_settlement_unread_count: "门票分账未读笔数",
+  ticket_settlement_unread_month: "门票分账未读账期",
   dividend_statements: "未读分红单",
   unresolved_sources: "未解决来源",
   updated_at: "更新时间",

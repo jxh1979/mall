@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -124,8 +124,6 @@ class PartnerVoucherRedemptionConcurrencyJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM partner_voucher_redemptions WHERE partner_id=? AND external_redemption_ref=?",
                 Long.class, partner, ref)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_type='partner_voucher' AND counterparty_id=?",
-                Long.class, partner)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM internal_payable_schedules WHERE route='partner_voucher' AND counterparty_id=?",
                 Long.class, partner)).isEqualTo(1);
     }
 

@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.77
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.78
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1512 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1513 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3024 | 人工事件矩阵正文未覆盖 2975 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1512 | 人工任务映射正文未逐项覆盖 1506 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 930 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3026 | 人工事件矩阵正文未覆盖 2977 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1513 | 人工任务映射正文未逐项覆盖 1507 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 931 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -256,7 +256,7 @@
 | `finance.ar_ap.export` | staff-token | project-entity | 1 | exportArApItems | OpenAPI 补充，以本附录为准 |
 | `finance.ar_ap.manage` | staff-token | platform, project, project-bar-table, project-entity, project-merchant | 12 | createArApItem, createStaffRetroBadDebt, revokeStaffRetroBadDebt, reviewTransferDisposition, writeOffBarOrderSuspension, generateContractRentBill, generateContractPeriodBills, recordFacilityEquipmentScrapFinance, settlementConfigRegisterRetroCounterpartySettlement, allocatePurchasePrepayment, reviewPurchaseReturnFinance, postPurchasePrepaymentResolution | 已在权限矩阵正文出现 |
 | `finance.ar_ap.view` | staff-token | platform, project-entity, project-merchant, project-order | 9 | listArApItems, listArApPayments, listStaffRetroBadDebts, listPaymentConfirmations, getInternalPayableExecution, listFinanceRefunds, listArOverdueDebtors, getFinanceRefund, queryFinanceRefund | 已在权限矩阵正文出现 |
-| `finance.daily_close.lock` | staff-token | project-entity | 5 | createDailyClose, confirmDailyClose, lockDailyClose, markDailyCloseFinal, archiveDailyClose | 已在权限矩阵正文出现 |
+| `finance.daily_close.lock` | staff-token | platform, project-entity | 6 | createDailyClose, approveInternalPayableCompanyAccountChange, confirmDailyClose, lockDailyClose, markDailyCloseFinal, archiveDailyClose | 已在权限矩阵正文出现 |
 | `finance.daily_close.manage` | staff-token | project-bar-table, project-entity | 6 | listDailyCloses, listDailyCloseSummaries, listDailyCloseAdjustments, listDailyCloseRetroAdjustments, resolveBarShift, witnessBarShift | OpenAPI 补充，以本附录为准 |
 | `finance.deposit.manage` | staff-token | platform | 1 | recordDepositAction | OpenAPI 补充，以本附录为准 |
 | `finance.dividend.manage` | staff-token | platform | 21 | createDividendPlan, updateDividendPlan, withdrawDividendPlanVersion, computeDividendStatements, confirmDividendLegalAmount, submitDividendStatement, approveDividendStatement, rejectDividendStatement, markDividendStatementPaid, releaseDividendReserve, recordDividendPeriodHold, liftDividendPeriodHold ... | OpenAPI 补充，以本附录为准 |
@@ -2191,7 +2191,9 @@
 | `merchant_portal.contract.viewed` | success | `listMerchantPortalContracts` | `GET` | `/api/v1/merchant-portal/contracts` | P0-待归类 | `contract.view` | 接口级事件，以本附录为准 |
 | `merchant_portal.fee_statement.view_failed` | failure | `getMerchantPortalFeeStatement` | `GET` | `/api/v1/merchant-portal/fee-statement` | P0-待归类 | `merchant.billing.view` | 接口级事件，以本附录为准 |
 | `merchant_portal.fee_statement.viewed` | success | `getMerchantPortalFeeStatement` | `GET` | `/api/v1/merchant-portal/fee-statement` | P0-待归类 | `merchant.billing.view` | 接口级事件，以本附录为准 |
+| `merchant_portal.payee_account.approve_failed` | failure | `approveInternalPayableCompanyAccountChange` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/account-change` | FIN-财务台账 | `finance.daily_close.lock` | 接口级事件，以本附录为准 |
 | `merchant_portal.payee_account.approve_failed` | failure | `approveMerchantPortalPayeeAccountChange` | `POST` | `/api/v1/merchant-portal/ticket-settlements/{ar_ap_item_id}/account-change` | P0-待归类 | `merchant.portal.payee_account.approve` | 接口级事件，以本附录为准 |
+| `merchant_portal.payee_account.approved` | success | `approveInternalPayableCompanyAccountChange` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/account-change` | FIN-财务台账 | `finance.daily_close.lock` | 接口级事件，以本附录为准 |
 | `merchant_portal.payee_account.approved` | success | `approveMerchantPortalPayeeAccountChange` | `POST` | `/api/v1/merchant-portal/ticket-settlements/{ar_ap_item_id}/account-change` | P0-待归类 | `merchant.portal.payee_account.approve` | 接口级事件，以本附录为准 |
 | `merchant_portal.settlement.dispute_failed` | failure | `submitMerchantPortalSettlementDispute` | `POST` | `/api/v1/merchant-portal/settlements/{settlement_id}/dispute` | P0-待归类 | `merchant.portal.settlement.dispute` | 接口级事件，以本附录为准 |
 | `merchant_portal.settlement.disputed` | success | `submitMerchantPortalSettlementDispute` | `POST` | `/api/v1/merchant-portal/settlements/{settlement_id}/dispute` | P0-待归类 | `merchant.portal.settlement.dispute` | 接口级事件，以本附录为准 |
@@ -4031,6 +4033,7 @@
 | EVD-事件证据 | `transferRiskAlert` | `POST` | `/api/v1/evidence/risk-alerts/{alert_id}/transfer` | 转交风险预警 | `risk_alert.transfer` | `exception.transferred` / `exception.transfer_failed` | web, mobile_admin | operation 级补充 |
 | EVD-事件证据 | `uploadEvidenceAttachment` | `POST` | `/api/v1/evidence/attachments/upload` | 上传证据照片/视频 | `evidence.attachment.create` | `evidence.attachment_uploaded` / `evidence.attachment_upload_failed` | web, staff_work_phone | operation 级补充 |
 | FIN-财务台账 | `approveDividendStatement` | `POST` | `/api/v1/finance/dividends/statements/{id}/approve` | 审批通过：pending_review → approved；净发放额>0 时给主理人挂应付（source_type=dividend_payout，一单一挂）；提交人不得审批自己提交的单 | `finance.dividend.manage` | `dividend.approved` / `dividend.approve_failed` | web | operation 级补充 |
+| FIN-财务台账 | `approveInternalPayableCompanyAccountChange` | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/account-change` | 收款公司财务负责人审批更换收款账户 | `finance.daily_close.lock` | `merchant_portal.payee_account.approved` / `merchant_portal.payee_account.approve_failed` | web | operation 级补充 |
 | FIN-财务台账 | `archiveDailyClose` | `POST` | `/api/v1/finance/daily-closes/{id}/archive` | 归档日结 | `finance.daily_close.lock` | `finance_daily_close.archived` / `finance_daily_close.archive_failed` | web | operation 级补充 |
 | FIN-财务台账 | `billPropertyFee` | `POST` | `/api/v1/finance/property-fee/bills` | 物业费按期计费（每平米固定单价 × 面积，不退不补） | `finance.property_fee.manage` | `finance_property_fee.billed` / `finance_property_fee.bill_failed` | web | operation 级补充 |
 | FIN-财务台账 | `billTurnoverRent` | `POST` | `/api/v1/finance/turnover-rent/bills` | 营业额抽成计费生成应收 | `finance.turnover_rent.bill` | `finance.turnover_rent.billed` / `finance.turnover_rent.bill_failed` | web | operation 级补充 |

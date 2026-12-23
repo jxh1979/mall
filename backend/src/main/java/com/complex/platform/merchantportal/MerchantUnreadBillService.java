@@ -1,17 +1,18 @@
 package com.complex.platform.merchantportal;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
  * 第十八批 K 段第 92 条 商户专区首页未读账单提醒（BSM:1597「商户专区首页保留未读账单提醒，该提醒不因异议期届满而消失。」；
  * DEC-CFG-2026-08-03-08）。账单＝商户专区能看到的本商户账单：我的账单当期综合账单所列台账行（按计费自然月计笔数）、
- * 我的对账门票分账里已可查看且应付本商户的往来（商户应付平台的已在综合账单里计，不重复）、我的分红里审批通过后的分红单。
+ * 我的对账门票分账里已可查看且应付本商户的往来（商户应付平台的、商户费用与营业额抽成的已在综合账单里计，不重复）、我的分红里审批通过后的分红单。
  * 商户在商户专区看过即已读，按商户记（同商户任一账号看过即算），登录不算读，没有任何按时间消失。
  * 持哪个查看码才返回哪一组；三个码都没有 403；无商户归属 403 MERCHANT_SCOPE_REQUIRED。
  */
@@ -25,9 +26,9 @@ public class MerchantUnreadBillService {
     public record UnreadDividend(String id, String periodLabel, String kind) {
     }
 
-    /** 没持对应查看码的那组为 null。 */
+    /** 没持对应查看码的那组为 null。ticketSettlementUnreadMonth：门票分账最近一个还有未读的账期，「我的对账」一次只列一期（第 843 条），「查看」直达该期。 */
     public record UnreadBills(List<MerchantFeeStatementService.UnreadMonth> billMonths, Long ticketSettlementUnreadCount,
-                              List<UnreadDividend> dividendStatements) {
+                              String ticketSettlementUnreadMonth, List<UnreadDividend> dividendStatements) {
     }
 
     private final JdbcTemplate jdbc;
@@ -49,14 +50,16 @@ public class MerchantUnreadBillService {
         }
         String merchantId = auth.currentMerchantScope()
                 .orElseThrow(() -> ApiException.forbidden("MERCHANT_SCOPE_REQUIRED", "此操作必须在商户范围内进行"));
+        Map<String, Object> tickets = settlements ? jdbc.queryForMap("""
+                SELECT count(*) AS unread, to_char(max(s.billing_period_start), 'YYYY-MM') AS month
+                  FROM internal_payable_schedules s JOIN ar_ap_items i ON i.id = s.ar_ap_item_id
+                 WHERE s.counterparty_id = ? AND s.visible_at <= now() AND i.direction = 'payable'
+                   AND s.route NOT IN ('merchant_fee', 'turnover_rent')
+                   AND NOT EXISTS (SELECT 1 FROM merchant_bill_reads b WHERE b.merchant_id = ? AND b.bill_kind = 'ar_ap_item'
+                                    AND b.bill_id = s.ar_ap_item_id)
+                """, merchantId, merchantId) : Map.of();
         return new UnreadBills(
-                bills ? feeStatements.unreadMonths(merchantId) : null,
-                settlements ? jdbc.queryForObject("""
-                        SELECT count(*) FROM internal_payable_schedules s JOIN ar_ap_items i ON i.id = s.ar_ap_item_id
-                         WHERE s.counterparty_id = ? AND s.visible_at <= now() AND i.direction = 'payable'
-                           AND NOT EXISTS (SELECT 1 FROM merchant_bill_reads b WHERE b.merchant_id = ? AND b.bill_kind = 'ar_ap_item'
-                                            AND b.bill_id = s.ar_ap_item_id)
-                        """, Long.class, merchantId, merchantId) : null,
+                bills ? feeStatements.unreadMonths(merchantId) : null, (Long) tickets.get("unread"), (String) tickets.get("month"),
                 dividends ? jdbc.query("""
                         SELECT id, period_label, kind FROM dividend_statements d
                          WHERE merchant_id = ? AND status IN ('approved', 'paid')

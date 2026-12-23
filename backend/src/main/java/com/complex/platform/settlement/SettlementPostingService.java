@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.finance.ArApItemRecord;
@@ -133,16 +133,12 @@ public class SettlementPostingService {
         long firstSegmentSoFar = 0L;
 
         // FS-021-R4（BSM L1673/L1683；DEC-R8-56/57/58）：每条钱路按财务指定付账日、异议期与银行工作日推算到期日并固化；
-        //   规则或日历缺失即拒绝过账（账单保持 confirmed），不再填「今天+30 天」。分账按商户沿用同月赠饮的出账日，其他钱路按项目复用。
+        //   规则或日历缺失即拒绝过账（账单保持 confirmed），不再填「今天+30 天」。分账按商户沿用同月赠饮的出账日。
         java.time.Instant now = java.time.Instant.now();
         java.util.Map<String, InternalPayDayService.Schedule> schedules = new java.util.HashMap<>();
-        ScheduleLookup schedule = (route, project, counterparty) -> {
-            boolean perMerchant = SOURCE_TICKET_DISTRIBUTION.equals(route) || SOURCE_TICKET_DISTRIBUTION_RECOVERY.equals(route);
-            String key = route + "|" + project + (perMerchant ? "|" + counterparty : "");
-            return schedules.computeIfAbsent(key, k -> perMerchant
-                    ? payDays.schedule(route, project, ctx.periodStart(), now, counterparty)
-                    : payDays.schedule(route, project, ctx.periodStart(), now));
-        };
+        ScheduleLookup schedule = (route, project, counterparty) -> schedules.computeIfAbsent(
+                route + "|" + project + "|" + counterparty,
+                k -> payDays.schedule(route, project, ctx.periodStart(), now, counterparty));
 
         int posted = 0;
         for (var item : items) {

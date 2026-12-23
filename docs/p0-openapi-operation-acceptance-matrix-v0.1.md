@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.77
+# P0 OpenAPI Operation 验收矩阵 V1.78
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1512 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1513 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -196,6 +196,7 @@
 | finance | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/payment-attempts/{attempt_id}/failure` | `recordInternalPaymentFailure` | 登记内部应付付款明确失败(付款失败待处理) | `object` | `finance.payment.register` | `staff-token` | `project-merchant` | web | 是 | `finance.internal_payment.failed` | `finance.internal_payment.fail_record_failed` |
 | finance | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/pay-day` | `changeInternalPayablePayDay` | 调整单笔尚未付清的普通内部应付的指定付账日 | `object` | `finance.payment.register` | `staff-token` | `platform` | web | 是 | `finance.internal_payment.pay_day_changed` | `finance.internal_payment.pay_day_change_failed` |
 | finance | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/funds-insufficient` | `postponeInternalPaymentForFunds` | 资金不足顺延至下一个付账日 | `object` | `finance.payment.register` | `staff-token` | `project-merchant` | web | 是 | `finance.internal_payment.postponed` | `finance.internal_payment.postpone_failed` |
+| finance | `POST` | `/api/v1/finance/internal-payables/{ar_ap_item_id}/account-change` | `approveInternalPayableCompanyAccountChange` | 收款公司财务负责人审批更换收款账户 | `object` | `finance.daily_close.lock` | `staff-token` | `platform` | web | 是 | `merchant_portal.payee_account.approved` | `merchant_portal.payee_account.approve_failed` |
 | finance | `GET` | `/api/v1/finance/refunds` | `listFinanceRefunds` | 读取退款台账及未结状态 | `-` | `finance.ar_ap.view` | `staff-token` | `project-order` | web | 否 | `finance_refund.listed` | `finance_refund.list_failed` |
 | finance | `POST` | `/api/v1/finance/refunds` | `createFinanceRefund` | 创建财务退款记录 | `FinanceRefundRequest` | `finance.refund.create` | `staff-token` | `project-order` | web | 是 | `finance_refund.created` | `finance_refund.create_failed` |
 | floor-plan | `GET` | `/api/v1/floor-plans` | `listFloorPlans` | 查询 P1/P2 商场平面图 | `-` | `floor_plan.view` | `staff-token` | `project-space` | web | 否 | `floor_plan.viewed` | `not_applicable` |

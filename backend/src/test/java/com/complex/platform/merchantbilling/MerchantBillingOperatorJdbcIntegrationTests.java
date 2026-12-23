@@ -1,12 +1,14 @@
 package com.complex.platform.merchantbilling;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.complex.platform.common.LocalZone;
+import com.complex.platform.support.InternalPayDayFixtures;
 import com.complex.platform.support.StaffRequestFixture;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -93,6 +95,34 @@ class MerchantBillingOperatorJdbcIntegrationTests {
                 """.formatted(digits))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail_code").value("VALIDATION_FAILED"));
+    }
+
+    /** 第 848 条：账单异议截止当天还能提，次日不能提。 */
+    @Test
+    void billCanBeDisputedThroughTheDeadlineDayOnly() throws Exception {
+        RequestPostProcessor finance = new StaffRequestFixture(jdbc).staff(userId, "platform_admin", null, null,
+                "merchant.billing.dispute.submit");
+        seedIssuedBill();
+        InternalPayDayFixtures.seed(jdbc);
+        String item = "arap_255_" + digits;
+        LocalDate today = LocalDate.now(LocalZone.ID);
+        jdbc.update("""
+                INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,merchant_id,source_type,source_id,amount_cent,paid_amount_cent,
+                    unpaid_amount_cent,currency,due_date,accounting_period,status,created_at,updated_at)
+                VALUES(?,?,'receivable',?,?,'property_fee',?,128800,0,128800,'CNY',?,'2026-06','pending_collection',now(),now())
+                """, item, item, merchantId, merchantId, item, today.plusDays(20));
+        jdbc.update("""
+                INSERT INTO internal_payable_schedules(ar_ap_item_id,route,counterparty_id,billing_period_start,visible_at,
+                    objection_deadline,designated_pay_day,scheduled_due_date,pay_days_rule_id,route_rule_id,objection_working_days)
+                VALUES(?,'merchant_fee',?,DATE '2026-06-01',now()-interval '20 days',?,?,?,'ipdr_initial_pay_days','ipdr_fixture_ticket_distribution',10)
+                """, item, merchantId, today.minusDays(1), today.plusDays(20), today.plusDays(20));
+        String dispute = """
+                {"idempotency_key":"dispute-848-%s","reason_code":"amount_mismatch","description":"物业费面积有误"}
+                """.formatted(digits);
+        send(finance, billId + "/disputes", dispute).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("BILL_NOT_DISPUTABLE"));
+        jdbc.update("UPDATE internal_payable_schedules SET objection_deadline=? WHERE ar_ap_item_id=?", today, item);
+        send(finance, billId + "/disputes", dispute).andExpect(status().isOk());
     }
 
     @Test

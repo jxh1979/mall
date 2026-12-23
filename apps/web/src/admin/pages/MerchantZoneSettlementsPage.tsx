@@ -1,4 +1,4 @@
-// 文件版本：V0.11
+// 文件版本：V0.12
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -155,7 +155,7 @@ type TicketSettlementRow = {
   // 第十八批 DH 段第 395 条 E1-R14（追-64）：款项中文名（追溯补付、追收、冲回行有），有就照它显示。
   displayLabel?: string | null;
   objectionDeadline?: string; designatedPayDay?: string; dueDate?: string; executionStatus: string; inTransit: boolean;
-  failureReason?: string | null; expectedRepayDate?: string | null;
+  failureReason?: string | null; expectedRepayDate?: string | null; billingMonth?: string | null;
 };
 
 function ticketStatusText(row: TicketSettlementRow): string {
@@ -166,7 +166,9 @@ function ticketStatusText(row: TicketSettlementRow): string {
     : label;
 }
 
-function TicketSettlementsSection({ api, effectivePermissions, setActionResult }: Pick<AdminPageProps, "api" | "effectivePermissions" | "setActionResult">) {
+function TicketSettlementsSection({ api, effectivePermissions, setActionResult, focusObjectId }: Pick<AdminPageProps, "api" | "effectivePermissions" | "setActionResult" | "focusObjectId">) {
+  // 第 843 条：一次只列一个账期，不选时由后端取最近一期；从首页未读账单提醒带账期进来时直接打开该期。
+  const [month, setMonth] = React.useState(() => (focusObjectId && /^\d{4}-\d{2}$/.test(focusObjectId) ? focusObjectId : ""));
   const [rows, setRows] = React.useState<TicketSettlementRow[]>([]);
   const [picked, setPicked] = React.useState("");
   const [account, setAccount] = React.useState("");
@@ -174,11 +176,12 @@ function TicketSettlementsSection({ api, effectivePermissions, setActionResult }
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const load = React.useCallback(async () => {
-    const data = await api.get<TicketSettlementRow[]>("/api/v1/merchant-portal/ticket-settlements");
+    const data = await api.get<TicketSettlementRow[]>(`/api/v1/merchant-portal/ticket-settlements${month ? `?month=${encodeURIComponent(month)}` : ""}`);
     setRows(Array.isArray(data) ? data : []);
-  }, [api]);
-  React.useEffect(() => { void load().catch((e) => setError(e instanceof Error ? e.message : "门票分账读取失败")); }, [load]);
+  }, [api, month]);
+  React.useEffect(() => { setError(""); void load().catch((e) => setError(e instanceof Error ? e.message : "门票分账读取失败")); }, [load]);
   const selected = rows.find((row) => row.arApItemId === picked);
+  const shownMonth = month || rows.map((row) => row.billingMonth ?? "").sort().at(-1) || "";
 
   async function submitAccountChange() {
     if (!selected || selected.executionStatus !== "failed_pending") { setError("只有付款失败待处理的款项可更换收款账户。"); return; }
@@ -202,7 +205,10 @@ function TicketSettlementsSection({ api, effectivePermissions, setActionResult }
   return (
     <div data-testid="merchant-zone-ticket-settlements">
       <h3>门票分账与押金退还</h3>
-      <p className="admin-muted-action">异议截止日按账单在商户专区可查看之日次日起算；付款日为财务指定付账日（异议期未满、节假日或资金不足依规则顺延），顺延不另行通知，以此处状态为准。对数字有异议请通过投诉与异议通道提出，异议期间付款义务不暂停。退租押金退还不受付账日与异议期约束，付款日为等待期届满或退租结算算账完成之日。</p>
+      <p className="admin-muted-action">异议截止日按账单在商户专区可查看之日次日起算；付款日为财务指定付账日（异议期未满、节假日或资金不足依规则顺延），顺延不另行通知，以此处状态为准。付款失败待处理的不分账期都列出。对数字有异议请通过投诉与异议通道提出，异议期间付款义务不暂停。退租押金退还不受付账日与异议期约束，付款日为等待期届满或退租结算算账完成之日。</p>
+      <label>账期（计费自然月）{" "}
+        <input type="month" data-testid="merchant-zone-ticket-month" value={shownMonth} onChange={(e) => setMonth(e.target.value)} />
+      </label>
       {rows.length === 0 ? <p className="admin-muted-action" data-testid="merchant-zone-ticket-empty">暂无门票分账往来。</p> : (
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="merchant-zone-ticket-table">
@@ -269,7 +275,7 @@ function NoticesSection({ api }: Pick<AdminPageProps, "api">) {
   );
 }
 
-export function MerchantZoneSettlementsPage({ api, setActionResult, setGlobalError, effectivePermissions, navigateTo }: AdminPageProps) {
+export function MerchantZoneSettlementsPage({ api, setActionResult, setGlobalError, effectivePermissions, navigateTo, focusObjectId }: AdminPageProps) {
   const [rows, setRows] = React.useState<MerchantZoneSettlementRow[]>([]);
   const { selectedId, setSelectedId, selected } = useSelectedRow(rows);
   const [reason, setReason] = React.useState("");
@@ -466,7 +472,7 @@ export function MerchantZoneSettlementsPage({ api, setActionResult, setGlobalErr
           </>
         )}
       </AdminDataState>
-      <TicketSettlementsSection api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} />
+      <TicketSettlementsSection api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} focusObjectId={focusObjectId} />
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
     </section>
   );
