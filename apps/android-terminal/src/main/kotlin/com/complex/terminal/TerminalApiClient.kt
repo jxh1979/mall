@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 
 import java.net.URI
 import java.net.URLEncoder
@@ -174,6 +174,10 @@ class TerminalApiClient(
   // 酒吧一体机/平板：点酒下单
   fun createBarOrder(request: BarOrderRequest): BarOrderRecord =
     post("/api/v1/bar/orders", request)
+
+  // 第十八批 EI 段 739-R5：平板开台并提交首单（见 openBarTableWithFirstOrder）
+  fun openBarTable(request: BarTableOpenRequest): BarTableOpenRecord =
+    post("/api/v1/bar/table-sessions", request)
 
   // 酒吧账单：创建支付意图
   fun createBarPaymentIntent(billId: String, request: PaymentIntentRequest): PaymentIntentRecord {

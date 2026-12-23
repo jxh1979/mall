@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.39
+// 文件版本：V0.40
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -466,6 +466,7 @@ class JdbcFinanceRepository implements FinanceRepository {
         return openBarBillAnomalyExists(from, to, scopeType, scopeId, Map.of());
     }
 
+    /** 第十八批 EI 段第 742 条 742-R3：订台没开成台、已进场客人的复核没处置完，同样算进场时间所属营业日的未处置异常。 */
     @Override
     public boolean openBarBillAnomalyExists(Instant from, Instant to, String scopeType, String scopeId,
             Map<String, Instant[]> barWindows) {
@@ -487,8 +488,16 @@ class JdbcFinanceRepository implements FinanceRepository {
                        AND (%s
                             OR EXISTS (SELECT 1 FROM bar_bill_settlements s
                                         WHERE s.bill_id = b.id AND %s)))
+                    OR EXISTS (
+                    SELECT 1
+                      FROM bar_reservation_invitation_members m
+                      JOIN bar_reservations r ON r.id = m.reservation_id
+                     WHERE m.review_status = 'pending'
+                       AND (:merchant_scope = FALSE OR r.merchant_id = :merchant_id)
+                       AND %s)
                 """.formatted(barWindowPredicate("b.created_at", "b.bar_id", barWindows, params),
-                barWindowPredicate("s.settled_at", "b.bar_id", barWindows, params)), params, Boolean.class));
+                barWindowPredicate("s.settled_at", "b.bar_id", barWindows, params),
+                barWindowPredicate("m.entered_at", "m.bar_id", barWindows, params)), params, Boolean.class));
     }
 
     @Override
@@ -2064,7 +2073,7 @@ class JdbcFinanceRepository implements FinanceRepository {
 
     @Override
     public List<TurnoverSourceRow> listForfeitedBarDepositRows(String merchantId, Instant fromInclusive, Instant toExclusive) {
-        // deposit_settlement='forfeited' 只由三条没收路径写（店员按爽约或超出免费时限取消、超时释放、关台未达低消），且必为已付定金。
+        // deposit_settlement='forfeited' 只由四条没收路径写（店员按爽约或超出免费时限取消、超时释放、关台未达低消、财务处置转坏账冻结的定金），且必为已付定金。
         return jdbcTemplate.query("""
                 SELECT id, deposit_amount_cent, deposit_settled_at
                   FROM bar_reservations

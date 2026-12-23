@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -92,6 +92,7 @@ class ServerModuleRoutesTests {
     @Test
     void variableSegmentKeysCoverExclusiveApisAddedAfter18L() {
         assertThat(web("GET", "/api/v1/platform/merchants/m1/table-transfer-limit")).isEqualTo("governance");
+        assertThat(web("GET", "/api/v1/platform/merchants/m1/arrived-hold-extension")).as("第十八批 EI 段 740-R4").isEqualTo("governance");
         assertThat(web("GET", "/api/v1/platform/merchants")).isNull();
         assertThat(web("GET", "/api/v1/platform/merchants/m1/operating-projects")).as("库存调拨页也调").isNull();
         assertThat(web("GET", "/api/v1/platform/projects/p1/sensitive-operation-range")).isEqualTo("overview");

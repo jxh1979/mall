@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -210,10 +210,10 @@ class BarTableTransferUndoJdbcIntegrationTests {
         blocked(undo(session, "回原台"));
     }
 
-    /** 带已付定金订台在 A（低消 5000）开台未消费，转到低消 0 的台当场达标、挂出定金原路退款应付：撤销 409 BAR_TRANSFER_UNDO_BLOCKED。 */
+    /** 带已付定金订台在 A（低消 0）开台未消费，转到低消 0 的台当场达标、挂出定金原路退款应付：撤销 409 BAR_TRANSFER_UNDO_BLOCKED。 */
     @Test
     void depositRefundTriggeredByTransferBlocksUndo() throws Exception {
-        String a = table(4, 5000);
+        String a = table(4, 0);
         String reservation = reserve(a, 2000);
         String session = open(a, reservation);
         transfer(session, table(4, 0)).andExpect(status().isOk());
@@ -315,6 +315,11 @@ class BarTableTransferUndoJdbcIntegrationTests {
             body.put("reservation_id", reservation);
         }
         body.put("guest_count", 2);
+        // 第十八批 EI 段 739-R1：有低消的卡座开台同时提交达标的首单（每杯 3800 分）。
+        long min = jdbc.queryForObject("SELECT min_consumption_cent FROM bar_tables WHERE id = ?", Long.class, table);
+        if (min > 0) {
+            body.put("items", List.of(Map.of("product_id", product, "quantity", (min + 3799) / 3800)));
+        }
         return CustomerTicketPaymentFixture.read(mockMvc.perform(post("/api/v1/bar/table-sessions").with(clerk)
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
                 .andExpect(status().isOk()), "$.data.id");

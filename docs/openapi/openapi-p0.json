@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.84",
+    "version": "V1.85",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -4414,7 +4414,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 O 段第 127 条 127-R3：收款人（cashier_staff_id，各支付渠道）取执行结账的那一次登录会话的操作人，不收请求填写，交班对账按它归入收银员（BSM 第 940、1066、1081 行）。第十八批 T 段第 157 条 157-R2：本次结账使挂起订单的账单（本单除已合并、作废外的全部账单，含合单后改指本账单的挂起）全部结清时，同一事务内挂起置已结清（settled）并写审计 bar.order_suspension_settled；应付为 0 的关单同样联动。第十八批 T 段第 157 条 157-R6（BSM:1108「取消后迟到到账进入待退款，不得恢复订单或继续出品」；DEC-R8-94-37「迟到到账须进入待退款并按原支付路径退款」）：账单所属订单的挂起已取消（cancelled）或已待退款（pending_refund）时为迟到到账——不判低消与账单状态，照常落该笔收款流水（payment_channel、POS 必填 pos_transaction_no、收款人同正常结账；settlement_amount_cent 必填且大于 0，否则 400 VALIDATION_FAILED），同一事务按作废并冲正同一口径（后收的先退、储值部分回原卡，其余挂一笔退款应付，source_id 为该笔收款流水编号）原路待退并把该笔流水置冲正；账单不改（仍作废）、不进营业额与分红；挂起置待退款（pending_refund），记 refund_ar_ap_item_id，审计 bar.order_suspension_late_payment；返回仍作废的账单。第十八批 AU 段第 328 条 328-R1：payment_channel=stored_value 时手机号不是会员或短信验证码不正确、已过期 409 CUSTOMER_OTP_INVALID（员工侧核客人验证码不回 401，401 只表示员工自己的登录会话失效），不扣储值、账单不变。第十八批 BD 段第 367 条 367-R1（BSM:833「①综合体通用卡：综合体内各商户通用」「消费时按客人指定的某一张卡扣减，不自动跨卡」；BSM:1066 酒吧支付方式含储值卡）：payment_channel=stored_value 时按客人指定的 stored_value_card 扣卡——merchant（缺省）扣本酒吧商户卡；general 扣账单所在综合体（桌台所挂铺位的项目，没挂铺位的取酒吧商户所属项目）的通用卡，综合体内各商户通用，收银为酒吧商户账号也可扣、不过商户范围闸；不自动跨卡，客人名下没有指定的那张卡 404 STORED_VALUE_ACCOUNT_NOT_FOUND，不扣储值、账单不变。反结与退款回冲按该笔消费流水回到原扣的那张卡。 第十八批 DZ 段第 631 条。已计提账单反结后再次结清，按最终可计提金额与原费率重算，按先后追加一条差额，不改首笔计提、已定格的工资和已结拨付。已月结的派驻提成另挂所属主体的补付或追收。 第十八批 FF 段第 819、822、823 条。可计提金额变了，或按现在归属人的岗位费率算出的提成变了，都记差额，只改派销售的同样重算。账单那天的日结已锁定的，差额计入本次变动的月份，原月工资和拨付不动。这单执行过提成费率追溯的，再按追溯费率补一条。第十八批 FD 段第 803 条。派驻提成的这笔补付或追收按本次结清时刻另排付款日，不沿用原月结的付款日，应付可逐笔改期。该钱路缺付账日规则 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历 400 WORKING_CALENDAR_MISSING，整笔不结清。"
+        "description": "第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。第十八批 O 段第 127 条 127-R3：收款人（cashier_staff_id，各支付渠道）取执行结账的那一次登录会话的操作人，不收请求填写，交班对账按它归入收银员（BSM 第 940、1066、1081 行）。第十八批 T 段第 157 条 157-R2：本次结账使挂起订单的账单（本单除已合并、作废外的全部账单，含合单后改指本账单的挂起）全部结清时，同一事务内挂起置已结清（settled）并写审计 bar.order_suspension_settled；应付为 0 的关单同样联动。第十八批 T 段第 157 条 157-R6（BSM:1108「取消后迟到到账进入待退款，不得恢复订单或继续出品」；DEC-R8-94-37「迟到到账须进入待退款并按原支付路径退款」）：账单所属订单的挂起已取消（cancelled）或已待退款（pending_refund）时为迟到到账——不判低消与账单状态，照常落该笔收款流水（payment_channel、POS 必填 pos_transaction_no、收款人同正常结账；settlement_amount_cent 必填且大于 0，否则 400 VALIDATION_FAILED），同一事务按作废并冲正同一口径（后收的先退、储值部分回原卡，其余挂一笔退款应付，source_id 为该笔收款流水编号）原路待退并把该笔流水置冲正；账单不改（仍作废）、不进营业额与分红；挂起置待退款（pending_refund），记 refund_ar_ap_item_id，审计 bar.order_suspension_late_payment；返回仍作废的账单。第十八批 AU 段第 328 条 328-R1：payment_channel=stored_value 时手机号不是会员或短信验证码不正确、已过期 409 CUSTOMER_OTP_INVALID（员工侧核客人验证码不回 401，401 只表示员工自己的登录会话失效），不扣储值、账单不变。第十八批 BD 段第 367 条 367-R1（BSM:833「①综合体通用卡：综合体内各商户通用」「消费时按客人指定的某一张卡扣减，不自动跨卡」；BSM:1066 酒吧支付方式含储值卡）：payment_channel=stored_value 时按客人指定的 stored_value_card 扣卡——merchant（缺省）扣本酒吧商户卡；general 扣账单所在综合体（桌台所挂铺位的项目，没挂铺位的取酒吧商户所属项目）的通用卡，综合体内各商户通用，收银为酒吧商户账号也可扣、不过商户范围闸；不自动跨卡，客人名下没有指定的那张卡 404 STORED_VALUE_ACCOUNT_NOT_FOUND，不扣储值、账单不变。反结与退款回冲按该笔消费流水回到原扣的那张卡。 第十八批 DZ 段第 631 条。已计提账单反结后再次结清，按最终可计提金额与原费率重算，按先后追加一条差额，不改首笔计提、已定格的工资和已结拨付。已月结的派驻提成另挂所属主体的补付或追收。 第十八批 FF 段第 819、822、823 条。可计提金额变了，或按现在归属人的岗位费率算出的提成变了，都记差额，只改派销售的同样重算。账单那天的日结已锁定的，差额计入本次变动的月份，原月工资和拨付不动。这单执行过提成费率追溯的，再按追溯费率补一条。第十八批 FD 段第 803 条。派驻提成的这笔补付或追收按本次结清时刻另排付款日，不沿用原月结的付款日，应付可逐笔改期。该钱路缺付账日规则 409 PAY_DAY_NOT_CONFIGURED，缺工作日日历 400 WORKING_CALENDAR_MISSING，整笔不结清。第十八批 EI 段第 741 条 741-R2（BSM:1063「消费达到该台位适用的最低消费，且该台位优惠后的应付款已全部结清后，定金原路退回」；「账单转入坏账的，对应定金先冻结」）：账单结清后按所在台组重判订台定金——台组消费达到最低消费、每张有消费的订单都开了账单且账单全部付清（并入别台主单的看主单；营业中账单作废还没重开的算没付清，关台时才按作废算清）、又没有转坏账的账单，才逐笔挂原路退款应付，每笔订台只挂一次；下单、加单与补足低消差额不再触发退回。"
       }
     },
     "/api/v1/bar/bills/{bill_id}/stored-value/sms": {
@@ -4507,10 +4507,12 @@
         "x-failure-codes": [
           "CONTRACT_SCOPE_VIOLATION",
           "BAR_TABLE_DISABLED",
-          "BAR_TABLE_ABNORMAL"
+          "BAR_TABLE_ABNORMAL",
+          "BAR_TABLE_NOT_OPENED",
+          "BAR_MIN_CONSUMPTION_NOT_MET"
         ],
         "summary": "点单",
-        "description": "订单销售取该台位当前开台会话的销售归属，不由请求指定、不取下单人（第十八批 I 段第 86 条，BSM 第 1070 行「只归帮该客人预订的那个人」）；没有开台会话（吧台直点）的订单无销售。第十八批 N 段第 120 条 120-R4（BSM:1611「订单从哪里来，是官方 App/小程序、第三方、销售人员、一体机还是现场工作台。」；BSM:1004「……一体机的下单、领取、状态检查和异常提示都要记录设备、点位和时间。」）：订单创建终端 created_terminal 取请求的可信终端（没有即 web），可信终端是一体机时订单来源 order_source 记 kiosk（其余 staff），有可信设备号即记 device_id；一体机吧台买酒按本机酒吧的吧台位下单（吧台位不建出品票），再经 POST /api/v1/bar/orders/{order_id}/bill 生成待支付账单。第十八批 T 段第 157 条 157-R1（BSM:1064、ENUM:117「最低消费是下单的前置条件：客人在该台位下单时，本次下单后的累计消费金额必须达到该台位适用的最低消费，未达到的不允许提交订单。」）：凡该台位适用的最低消费大于 0（不论台位类型），有开台会话按台组阈值与累计进度、无会话按台位低消对本单金额判，本次下单后累计未达到即 409 BAR_MIN_CONSUMPTION_NOT_MET，整单不落；散台、卡座须下单当场付款（第十八批裁决 37），本单账单付清后才能出品（见 POST /api/v1/bar/orders/{order_id}/deliver）。",
+        "description": "订单销售取该台位当前开台会话的销售归属，不由请求指定、不取下单人（第十八批 I 段第 86 条，BSM 第 1070 行「只归帮该客人预订的那个人」）；没有开台会话（吧台直点）的订单无销售。第十八批 N 段第 120 条 120-R4（BSM:1611「订单从哪里来，是官方 App/小程序、第三方、销售人员、一体机还是现场工作台。」；BSM:1004「……一体机的下单、领取、状态检查和异常提示都要记录设备、点位和时间。」）：订单创建终端 created_terminal 取请求的可信终端（没有即 web），可信终端是一体机时订单来源 order_source 记 kiosk（其余 staff），有可信设备号即记 device_id；一体机吧台买酒按本机酒吧的吧台位下单（吧台位不建出品票），再经 POST /api/v1/bar/orders/{order_id}/bill 生成待支付账单。第十八批 EI 段第 739 条 739-R2（BSM:1065、ENUM:117「最低消费是开台和提交首单的前置条件」「未达到的不允许开台或提交首单」；BSM:1080「不足部分继续消费」）：最低消费只卡首单——台组还没有有效消费时，本单非赠送商品的打折前金额须达到台组最低消费，否则 409 BAR_MIN_CONSUMPTION_NOT_MET，整单不落；台组已有有效消费（含退品留款）的加单不再判，差额到结账补足。有最低消费的台位没有开台会话时 409 BAR_TABLE_NOT_OPENED，须经 createBarTableSession 开台并同时提交首单；吧台位不占台，按台位低消对本单金额判。散台、卡座须下单当场付款（第十八批裁决 37），本单账单付清后才能出品（见 POST /api/v1/bar/orders/{order_id}/deliver）。",
         "x-permission": "bar.order.create",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -4885,7 +4887,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "用于查询酒吧预约。持授权 U 盘密钥的最高权限本人看全部酒吧的订台，不按商户范围；其他人照旧按当前商户范围（第十八批裁决 71，第十八批 AU 段第 265 条 265-R1）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BY 段第 387 条 387-R1（第十八批裁决 81「每个分类都显示存档理由」）：每行另带 archive_reason（string，可为空），为存档时所填理由，取消存档后为空；单条返回的同类记录也带该键（值以列表读出为准）。第十八批 DE 段第 461 条 461-R1（PGM:682「内部稽核可查看本综合体全部数据」）：不挂商户、又不是平台管理员与最高权限的账号（内部稽核、项目侧员工、外部审计）按本入口权限码可触及的项目列出（酒吧所属项目，同 listBarOrders 项目侧口径）；商户账号、平台管理员、最高权限读法不变。外部审计账号划定了数据时段的（见 setAuditDataWindow），只列建立时刻 created_at 在时段内的订台。"
+        "description": "用于查询酒吧预约。持授权 U 盘密钥的最高权限本人看全部酒吧的订台，不按商户范围；其他人照旧按当前商户范围（第十八批裁决 71，第十八批 AU 段第 265 条 265-R1）。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 BY 段第 387 条 387-R1（第十八批裁决 81「每个分类都显示存档理由」）：每行另带 archive_reason（string，可为空），为存档时所填理由，取消存档后为空；单条返回的同类记录也带该键（值以列表读出为准）。第十八批 DE 段第 461 条 461-R1（PGM:682「内部稽核可查看本综合体全部数据」）：不挂商户、又不是平台管理员与最高权限的账号（内部稽核、项目侧员工、外部审计）按本入口权限码可触及的项目列出（酒吧所属项目，同 listBarOrders 项目侧口径）；商户账号、平台管理员、最高权限读法不变。外部审计账号划定了数据时段的（见 setAuditDataWindow），只列建立时刻 created_at 在时段内的订台。第十八批 EI 段第 740 条：每行另带 arrived_at（客人到店时间，没到店为空）与 hold_release_reason（超时释放台位的单独原因，arrived_min_spend_not_met＝到店未达最低消费，其余为空）。"
       }
     },
     "/api/v1/bar/reservations/{id}/invitation": {
@@ -5071,7 +5073,7 @@
           }
         },
         "x-auth-context": "staff-token",
-        "description": "门口邀请函入场核验。ROOT-03 clients-R6（BSM 第 870 行「到店出示本人的动态入场码入场」、第 1036 行「邀请函二维码……本身不作为入场凭证」）：credential_payload 必须是被邀请人本人在 App/小程序取的动态入场码（未过期、本订台），客人号/手机号明文与过期码一律 409 BAR_INVITATION_ENTRY_CODE_INVALID；已入场重复核验返回原记录。 第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。 第十八批 Q 段第 150 条 150-R1（BSM:552「进场之后，工作手机扫客人二维码核销各酒吧入场」；BSM:1036「到店出示本人的动态入场码核验入场」）：入场码格式 bie.订台号.成员号.到期秒.随机串.签名；工作手机按码中订台号调用本接口，码中订台号与路径不符同样 409 BAR_INVITATION_ENTRY_CODE_INVALID。 第十八批 S 段第 167 条 167-R1：名额按当前台位或合并台组计——订台已开台的，台组内已入场人数达到台组可邀请人数时 409 BAR_INVITATION_CAPACITY_EXHAUSTED；尚未开台的仍按签发时的可进人数计。 第十八批 T 段第 167 条 167-R3a：入场名额按该成员所属原台的台组计——拆台时分配过原台的成员按所分配原台，没分配过的按订台所在会话。",
+        "description": "门口邀请函入场核验。ROOT-03 clients-R6（BSM 第 870 行「到店出示本人的动态入场码入场」、第 1036 行「邀请函二维码……本身不作为入场凭证」）：credential_payload 必须是被邀请人本人在 App/小程序取的动态入场码（未过期、本订台），客人号/手机号明文与过期码一律 409 BAR_INVITATION_ENTRY_CODE_INVALID；已入场重复核验返回原记录。 第十八批 N 段第 123 条 123-R2（BSM:1630「核销、收款、退款、放行等敏感操作，操作设备定位落在该项目综合体授权范围之外时一律拒绝并留痕」；BSM:1876「Web 端同样适用」）：本操作属敏感操作定位闸的现场动作闭集（第十八批裁决 31）。操作对象所属项目已配授权范围（123-R1）时须带请求头 X-Geo-Latitude、X-Geo-Longitude（设备当下定位，WGS-84 十进制度）：没带或解析不了按范围外处理（裁决 30）返回 403 SENSITIVE_OPERATION_LOCATION_REQUIRED，到圆心距离超过授权半径返回 403 SENSITIVE_OPERATION_OUT_OF_RANGE，拒绝在独立事务里留痕 sensitive_operation.location_rejected（business_id 为本 operationId，业务回滚不丢）；项目没配授权范围不查位置（裁决 32）；判定在幂等之前，重放不能绕过；通过时不存位置。 第十八批 Q 段第 150 条 150-R1（BSM:552「进场之后，工作手机扫客人二维码核销各酒吧入场」；BSM:1036「到店出示本人的动态入场码核验入场」）：入场码格式 bie.订台号.成员号.到期秒.随机串.签名；工作手机按码中订台号调用本接口，码中订台号与路径不符同样 409 BAR_INVITATION_ENTRY_CODE_INVALID。 第十八批 S 段第 167 条 167-R1：名额按当前台位或合并台组计——订台已开台的，台组内已入场人数达到台组可邀请人数时 409 BAR_INVITATION_CAPACITY_EXHAUSTED；尚未开台的仍按签发时的可进人数计。 第十八批 T 段第 167 条 167-R3a：入场名额按该成员所属原台的台组计——拆台时分配过原台的成员按所分配原台，没分配过的按订台所在会话。 第十八批 EI 段第 740 条 740-R2（BSM:1063）：核验入场成功即把本订台记为客人已到店（arrived_at，已记过的不改）；已过最晚到店时间的只记入场，不记到店。",
         "x-failure-codes": [
           "BAR_INVITATION_ENTRY_CODE_INVALID",
           "BAR_INVITATION_MEMBER_NOT_CONFIRMED",
@@ -5152,7 +5154,7 @@
         ],
         "operationId": "openBarTable",
         "summary": "开台",
-        "description": "ROOT-03-R19（ENUM 第 100 行「已预留只能经取消订台、超时释放、到店开台三条路径退出」）：必须带本台位的订台号；该台位正被另一笔有效预留占着时 409 BAR_TABLE_ALREADY_RESERVED。开台即该订台退出占台（含定金未付、尚未占台的订台），之后不再被超时作业当成未到店。",
+        "description": "ROOT-03-R19（ENUM 第 100 行「已预留只能经取消订台、超时释放、到店开台三条路径退出」）：必须带本台位的订台号；该台位正被另一笔有效预留占着时 409 BAR_TABLE_ALREADY_RESERVED。开台即该订台退出占台（含定金未付、尚未占台的订台），之后不再被超时作业当成未到店。第十八批 EI 段第 739 条 739-R3（BSM:1065「未达到的不允许开台或提交首单」）：本接口不收商品，有最低消费的台位一律 409 BAR_MIN_CONSUMPTION_NOT_MET，改走 createBarTableSession 开台并同时提交首单；没有最低消费的台位照旧。",
         "x-permission": "bar.table.open_close",
         "x-data-scope": "project-bar",
         "x-terminal-allowed": [
@@ -19772,6 +19774,122 @@
         "x-auth-context": "staff-token"
       }
     },
+    "/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "operationId": "getMerchantArrivedHoldExtension",
+        "summary": "查询酒吧到店顺延时长",
+        "description": "第十八批 EI 段第 740 条 740-R4（BSM:1063「台位预留保持至最晚到店时间届满后顺延后台配置时长（业务参数，按酒吧可配，出厂默认 1 小时，须同时配置上下限）」）：读酒吧（商户）的到店顺延时长，返回 merchant_id、value_minutes、min_minutes、max_minutes、effective_minutes；未配置时 value_minutes、min_minutes、max_minutes 为空，effective_minutes=60（出厂值）。对象须在本入口权限码可触及的经营项目里，判法同 getMerchantTableTransferLimit。",
+        "x-permission": "merchant.profile.view",
+        "x-data-scope": "project-merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "merchant.viewed",
+        "x-audit-event-failure": "not_applicable",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MerchantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      },
+      "put": {
+        "tags": [
+          "platform"
+        ],
+        "operationId": "configureMerchantArrivedHoldExtension",
+        "summary": "配置酒吧到店顺延时长（值与上下限同配）",
+        "description": "第十八批 EI 段第 740 条 740-R4（BSM:1063）：配置酒吧（商户）的到店顺延时长。客人已到店、所选商品未达最低消费没能开台的，台位在最晚到店时间后再保留这么多分钟，届满仍未开台按超时释放。value_minutes、min_minutes、max_minutes 三者必填，0≤min_minutes≤value_minutes≤max_minutes，否则 400 VALIDATION_FAILED；不另设硬上下限。改动只影响之后的释放判断，已释放的订台不变。对象须在本入口权限码可触及的经营项目里，范围闸在幂等之前，判法同 configureMerchantTableTransferLimit。响应同 getMerchantArrivedHoldExtension。",
+        "x-permission": "merchant.profile.manage",
+        "x-data-scope": "project-merchant",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "merchant.arrived_hold_extension_configured",
+        "x-audit-event-failure": "merchant.arrived_hold_extension_config_failed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MerchantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "value_minutes",
+                  "min_minutes",
+                  "max_minutes"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "description": "操作幂等键；重复提交时必须返回同一处理结果，避免重复写入。",
+                    "maxLength": 128
+                  },
+                  "value_minutes": {
+                    "type": "integer",
+                    "description": "到店顺延时长（分钟），须在 min_minutes 与 max_minutes 闭区间内。",
+                    "minimum": 0
+                  },
+                  "min_minutes": {
+                    "type": "integer",
+                    "description": "顺延时长的下限（分钟），与时长、上限同时配置。",
+                    "minimum": 0
+                  },
+                  "max_minutes": {
+                    "type": "integer",
+                    "description": "顺延时长的上限（分钟），与时长、下限同时配置。",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-auth-context": "staff-token"
+      }
+    },
     "/api/v1/platform/merchants/{merchant_id}/staff-booking-no-show-limit": {
       "get": {
         "tags": [
@@ -25728,7 +25846,7 @@
         ],
         "operationId": "confirmDailyClose",
         "summary": "确认日结",
-        "description": "第十八批 R 段第 143 条 143-R1（ENUM:190「待生成、待确认、有差异、已确认、已锁定、已归档」；PGM:664「单店层面的财务工作——日结确认与锁定……由该酒吧对应的财务 BP 负责」）：确认日结，按当前数据重算七源汇总并记确认时间 confirmed_at。只收 pending_confirm（待确认），否则 409 DAILY_CLOSE_NOT_PENDING；日结不存在 404 DAILY_CLOSE_NOT_FOUND。日结闸（确认与锁定两处都拦）：TK-14（ENUM「异常状态的统一出口」：异常单据未处置完毕，所属日结不得确认锁定）：原核销落在该营业日、仍待主管处置的票务核销异常存在时 409 DAY_CLOSE_ANOMALY_PENDING（merchant、bar 范围只看本商户）。第十六批第 16 条同一规则接酒吧账单：开单或收款落在该营业日、仍处于异常（abnormal）待主管处置的酒吧账单存在时同样 409 DAY_CLOSE_ANOMALY_PENDING（merchant、bar 范围只看本商户）。第十八批 Q 段第 144 条（BSM:1106「未结清订单阻止交班和日结」）：开单落在该营业日、仍未结清（结清、被合单、主管作废并冲正之外）的酒吧账单存在时 409 DAY_CLOSE_UNSETTLED_BILL，原文列出账单号（merchant、bar 范围只看本商户）。第十八批 R 段第 142 条 142-R2（ENUM:190「由当班收银员完成现金清点与盘收银，接班人与其对接完成交接，并由财务跟班跟进交接完成」）：开班落在该营业日（酒吧逐家按各自营业日窗）、财务尚未见证归档（未班结、未平账、未签字或未见证）的收银班次存在时 409 DAY_CLOSE_SHIFT_PENDING（merchant、bar 范围只看本酒吧）。第十八批 R 段 143-R2（ENUM:190「所属数据未标记为最终之前，日结不得确认、不得锁定。」）：五类数据未全部标记为最终（见 markDailyCloseFinal）时 409 DAY_CLOSE_NOT_FINAL，原文列出缺的类别。第十八批 S 段第 158 条 158-R1（ENUM:191「差异未关闭期间，高价值差异所涉营业日的日结不得确认锁定」「以该笔差异所涉金额与「高价值判定」条所配的同一金额阈值比较，高于阈值即高价值，其余为低价值；阈值未配置一律按高价值处理。」）：该营业日有未关闭的高价值对账差异时 409 DAY_CLOSE_DIFFERENCE_PENDING——财务对账差异按所属批次营业日、status 不是 closed 即未关闭；第三方对账差异按所属批次对账期间覆盖该营业日、status 不是 resolved 或 matched 即未关闭；差异金额大于全平台高价值阈值（等于不算）即高价值，阈值未配置一律按高价值；merchant、bar 范围只看本商户（财务批次范围为该商户、第三方差异的回流门店为该商户）。第十八批 S 段第 161 条 161-R2（第十八批裁决 35「酒吧逐店逐日查；游乐等按综合体逐日查」）：project 范围＝该综合体除酒吧外的业务——酒吧账单异常、未结清酒吧账单、收银班次三道闸不看（酒吧逐店另出日结）；票务核销异常只看原核销所属订单属该综合体、核销商户不是酒吧的；对账差异只看范围为该综合体或其非酒吧商户的财务对账批次，与回流门店属该综合体、不是酒吧的第三方差异。范围：商户账号只能办本商户的 merchant、bar 范围日结，否则 403 CROSS_MERCHANT_FORBIDDEN；其余账号按 finance.daily_close.lock 可触及的项目覆盖日结所属综合体（merchant、bar 范围取该商户所属项目），否则 403 CROSS_PROJECT_FORBIDDEN。第十八批 T 段第 157 条 157-R3（BSM:1109「经理确认最终无法收款后转为坏账损耗处理中并解除该订单对交班、日结的阻断」）：所属订单（或合单后改指本账单）挂起已转坏账损耗处理中、已核销结案的酒吧账单不算未结清。",
+        "description": "第十八批 R 段第 143 条 143-R1（ENUM:190「待生成、待确认、有差异、已确认、已锁定、已归档」；PGM:664「单店层面的财务工作——日结确认与锁定……由该酒吧对应的财务 BP 负责」）：确认日结，按当前数据重算七源汇总并记确认时间 confirmed_at。只收 pending_confirm（待确认），否则 409 DAILY_CLOSE_NOT_PENDING；日结不存在 404 DAILY_CLOSE_NOT_FOUND。日结闸（确认与锁定两处都拦）：TK-14（ENUM「异常状态的统一出口」：异常单据未处置完毕，所属日结不得确认锁定）：原核销落在该营业日、仍待主管处置的票务核销异常存在时 409 DAY_CLOSE_ANOMALY_PENDING（merchant、bar 范围只看本商户）。第十六批第 16 条同一规则接酒吧账单：开单或收款落在该营业日、仍处于异常（abnormal）待主管处置的酒吧账单存在时同样 409 DAY_CLOSE_ANOMALY_PENDING（merchant、bar 范围只看本商户）。第十八批 EI 段第 742 条 742-R3（ENUM:221）：订台最终没开台、已凭邀请入场的客人还在待复核，且进场时间落在该营业日（酒吧逐家按各自营业日窗）时，同样 409 DAY_CLOSE_ANOMALY_PENDING（merchant、bar 范围只看本商户）。第十八批 Q 段第 144 条（BSM:1106「未结清订单阻止交班和日结」）：开单落在该营业日、仍未结清（结清、被合单、主管作废并冲正之外）的酒吧账单存在时 409 DAY_CLOSE_UNSETTLED_BILL，原文列出账单号（merchant、bar 范围只看本商户）。第十八批 R 段第 142 条 142-R2（ENUM:190「由当班收银员完成现金清点与盘收银，接班人与其对接完成交接，并由财务跟班跟进交接完成」）：开班落在该营业日（酒吧逐家按各自营业日窗）、财务尚未见证归档（未班结、未平账、未签字或未见证）的收银班次存在时 409 DAY_CLOSE_SHIFT_PENDING（merchant、bar 范围只看本酒吧）。第十八批 R 段 143-R2（ENUM:190「所属数据未标记为最终之前，日结不得确认、不得锁定。」）：五类数据未全部标记为最终（见 markDailyCloseFinal）时 409 DAY_CLOSE_NOT_FINAL，原文列出缺的类别。第十八批 S 段第 158 条 158-R1（ENUM:191「差异未关闭期间，高价值差异所涉营业日的日结不得确认锁定」「以该笔差异所涉金额与「高价值判定」条所配的同一金额阈值比较，高于阈值即高价值，其余为低价值；阈值未配置一律按高价值处理。」）：该营业日有未关闭的高价值对账差异时 409 DAY_CLOSE_DIFFERENCE_PENDING——财务对账差异按所属批次营业日、status 不是 closed 即未关闭；第三方对账差异按所属批次对账期间覆盖该营业日、status 不是 resolved 或 matched 即未关闭；差异金额大于全平台高价值阈值（等于不算）即高价值，阈值未配置一律按高价值；merchant、bar 范围只看本商户（财务批次范围为该商户、第三方差异的回流门店为该商户）。第十八批 S 段第 161 条 161-R2（第十八批裁决 35「酒吧逐店逐日查；游乐等按综合体逐日查」）：project 范围＝该综合体除酒吧外的业务——酒吧账单异常、未结清酒吧账单、收银班次三道闸不看（酒吧逐店另出日结）；票务核销异常只看原核销所属订单属该综合体、核销商户不是酒吧的；对账差异只看范围为该综合体或其非酒吧商户的财务对账批次，与回流门店属该综合体、不是酒吧的第三方差异。范围：商户账号只能办本商户的 merchant、bar 范围日结，否则 403 CROSS_MERCHANT_FORBIDDEN；其余账号按 finance.daily_close.lock 可触及的项目覆盖日结所属综合体（merchant、bar 范围取该商户所属项目），否则 403 CROSS_PROJECT_FORBIDDEN。第十八批 T 段第 157 条 157-R3（BSM:1109「经理确认最终无法收款后转为坏账损耗处理中并解除该订单对交班、日结的阻断」）：所属订单（或合单后改指本账单）挂起已转坏账损耗处理中、已核销结案的酒吧账单不算未结清。",
         "x-permission": "finance.daily_close.lock",
         "x-data-scope": "project-entity",
         "x-terminal-allowed": [
@@ -25776,7 +25894,7 @@
         ],
         "operationId": "lockDailyClose",
         "summary": "锁定日结",
-        "description": "第十八批 R 段第 143 条 143-R1（BSM:2023「已拍板：日结锁定后不能直接补录影响金额，必须上级审批通过后补录。」）：锁定日结，记锁定时间 locked_at，并给该营业日到期的台账打锁（锁定后直接改账 409 DAY_CLOSE_LOCKED，须走锁定后补录审批；161-R2：综合体的 project 范围日结锁定或归档后，该综合体非酒吧商户与该综合体台账按营业日判封账的写入同样 409 DAY_CLOSE_LOCKED）。143-R7：merchant、bar 范围只锁该日结商户的台账；161-R2：project 范围只锁属该综合体（台账项目，空则取商户所属项目）且商户不是酒吧的台账。只收 confirmed（已确认），否则 409 DAILY_CLOSE_NOT_CONFIRMED；日结不存在 404 DAILY_CLOSE_NOT_FOUND。日结闸（确认与锁定两处都拦）：TK-14（ENUM「异常状态的统一出口」：异常单据未处置完毕，所属日结不得确认锁定）：原核销落在该营业日、仍待主管处置的票务核销异常存在时 409 DAY_CLOSE_ANOMALY_PENDING（merchant、bar 范围只看本商户）。第十六批第 16 条同一规则接酒吧账单：开单或收款落在该营业日、仍处于异常（abnormal）待主管处置的酒吧账单存在时同样 409 DAY_CLOSE_ANOMALY_PENDING（merchant、bar 范围只看本商户）。第十八批 Q 段第 144 条（BSM:1106「未结清订单阻止交班和日结」）：开单落在该营业日、仍未结清（结清、被合单、主管作废并冲正之外）的酒吧账单存在时 409 DAY_CLOSE_UNSETTLED_BILL，原文列出账单号（merchant、bar 范围只看本商户）。第十八批 R 段第 142 条 142-R2（ENUM:190「由当班收银员完成现金清点与盘收银，接班人与其对接完成交接，并由财务跟班跟进交接完成」）：开班落在该营业日（酒吧逐家按各自营业日窗）、财务尚未见证归档（未班结、未平账、未签字或未见证）的收银班次存在时 409 DAY_CLOSE_SHIFT_PENDING（merchant、bar 范围只看本酒吧）。第十八批 R 段 143-R2（ENUM:190「所属数据未标记为最终之前，日结不得确认、不得锁定。」）：五类数据未全部标记为最终（见 markDailyCloseFinal）时 409 DAY_CLOSE_NOT_FINAL，原文列出缺的类别。第十八批 S 段第 158 条 158-R1（ENUM:191「差异未关闭期间，高价值差异所涉营业日的日结不得确认锁定」「以该笔差异所涉金额与「高价值判定」条所配的同一金额阈值比较，高于阈值即高价值，其余为低价值；阈值未配置一律按高价值处理。」）：该营业日有未关闭的高价值对账差异时 409 DAY_CLOSE_DIFFERENCE_PENDING——财务对账差异按所属批次营业日、status 不是 closed 即未关闭；第三方对账差异按所属批次对账期间覆盖该营业日、status 不是 resolved 或 matched 即未关闭；差异金额大于全平台高价值阈值（等于不算）即高价值，阈值未配置一律按高价值；merchant、bar 范围只看本商户（财务批次范围为该商户、第三方差异的回流门店为该商户）。第十八批 S 段第 161 条 161-R2（第十八批裁决 35「酒吧逐店逐日查；游乐等按综合体逐日查」）：project 范围＝该综合体除酒吧外的业务——酒吧账单异常、未结清酒吧账单、收银班次三道闸不看（酒吧逐店另出日结）；票务核销异常只看原核销所属订单属该综合体、核销商户不是酒吧的；对账差异只看范围为该综合体或其非酒吧商户的财务对账批次，与回流门店属该综合体、不是酒吧的第三方差异。范围：商户账号只能办本商户的 merchant、bar 范围日结，否则 403 CROSS_MERCHANT_FORBIDDEN；其余账号按 finance.daily_close.lock 可触及的项目覆盖日结所属综合体（merchant、bar 范围取该商户所属项目），否则 403 CROSS_PROJECT_FORBIDDEN。第十八批 T 段第 157 条 157-R3（BSM:1109）：所属订单（或合单后改指本账单）挂起已转坏账损耗处理中、已核销结案的酒吧账单不算未结清。",
+        "description": "第十八批 R 段第 143 条 143-R1（BSM:2023「已拍板：日结锁定后不能直接补录影响金额，必须上级审批通过后补录。」）：锁定日结，记锁定时间 locked_at，并给该营业日到期的台账打锁（锁定后直接改账 409 DAY_CLOSE_LOCKED，须走锁定后补录审批；161-R2：综合体的 project 范围日结锁定或归档后，该综合体非酒吧商户与该综合体台账按营业日判封账的写入同样 409 DAY_CLOSE_LOCKED）。143-R7：merchant、bar 范围只锁该日结商户的台账；161-R2：project 范围只锁属该综合体（台账项目，空则取商户所属项目）且商户不是酒吧的台账。只收 confirmed（已确认），否则 409 DAILY_CLOSE_NOT_CONFIRMED；日结不存在 404 DAILY_CLOSE_NOT_FOUND。日结闸（确认与锁定两处都拦）：TK-14（ENUM「异常状态的统一出口」：异常单据未处置完毕，所属日结不得确认锁定）：原核销落在该营业日、仍待主管处置的票务核销异常存在时 409 DAY_CLOSE_ANOMALY_PENDING（merchant、bar 范围只看本商户）。第十六批第 16 条同一规则接酒吧账单：开单或收款落在该营业日、仍处于异常（abnormal）待主管处置的酒吧账单存在时同样 409 DAY_CLOSE_ANOMALY_PENDING（merchant、bar 范围只看本商户）。第十八批 EI 段第 742 条 742-R3（ENUM:221）：订台最终没开台、已凭邀请入场的客人还在待复核，且进场时间落在该营业日（酒吧逐家按各自营业日窗）时，同样 409 DAY_CLOSE_ANOMALY_PENDING（merchant、bar 范围只看本商户）。第十八批 Q 段第 144 条（BSM:1106「未结清订单阻止交班和日结」）：开单落在该营业日、仍未结清（结清、被合单、主管作废并冲正之外）的酒吧账单存在时 409 DAY_CLOSE_UNSETTLED_BILL，原文列出账单号（merchant、bar 范围只看本商户）。第十八批 R 段第 142 条 142-R2（ENUM:190「由当班收银员完成现金清点与盘收银，接班人与其对接完成交接，并由财务跟班跟进交接完成」）：开班落在该营业日（酒吧逐家按各自营业日窗）、财务尚未见证归档（未班结、未平账、未签字或未见证）的收银班次存在时 409 DAY_CLOSE_SHIFT_PENDING（merchant、bar 范围只看本酒吧）。第十八批 R 段 143-R2（ENUM:190「所属数据未标记为最终之前，日结不得确认、不得锁定。」）：五类数据未全部标记为最终（见 markDailyCloseFinal）时 409 DAY_CLOSE_NOT_FINAL，原文列出缺的类别。第十八批 S 段第 158 条 158-R1（ENUM:191「差异未关闭期间，高价值差异所涉营业日的日结不得确认锁定」「以该笔差异所涉金额与「高价值判定」条所配的同一金额阈值比较，高于阈值即高价值，其余为低价值；阈值未配置一律按高价值处理。」）：该营业日有未关闭的高价值对账差异时 409 DAY_CLOSE_DIFFERENCE_PENDING——财务对账差异按所属批次营业日、status 不是 closed 即未关闭；第三方对账差异按所属批次对账期间覆盖该营业日、status 不是 resolved 或 matched 即未关闭；差异金额大于全平台高价值阈值（等于不算）即高价值，阈值未配置一律按高价值；merchant、bar 范围只看本商户（财务批次范围为该商户、第三方差异的回流门店为该商户）。第十八批 S 段第 161 条 161-R2（第十八批裁决 35「酒吧逐店逐日查；游乐等按综合体逐日查」）：project 范围＝该综合体除酒吧外的业务——酒吧账单异常、未结清酒吧账单、收银班次三道闸不看（酒吧逐店另出日结）；票务核销异常只看原核销所属订单属该综合体、核销商户不是酒吧的；对账差异只看范围为该综合体或其非酒吧商户的财务对账批次，与回流门店属该综合体、不是酒吧的第三方差异。范围：商户账号只能办本商户的 merchant、bar 范围日结，否则 403 CROSS_MERCHANT_FORBIDDEN；其余账号按 finance.daily_close.lock 可触及的项目覆盖日结所属综合体（merchant、bar 范围取该商户所属项目），否则 403 CROSS_PROJECT_FORBIDDEN。第十八批 T 段第 157 条 157-R3（BSM:1109）：所属订单（或合单后改指本账单）挂起已转坏账损耗处理中、已核销结案的酒吧账单不算未结清。",
         "x-permission": "finance.daily_close.lock",
         "x-data-scope": "project-entity",
         "x-terminal-allowed": [
@@ -26156,7 +26274,8 @@
           "bar"
         ],
         "operationId": "checkInBarReservationDeposit",
-        "summary": "订台到店登记（定金不抵扣账单，保持已支付待判；达标后原路退回、未达标关台没收）",
+        "summary": "订台到店登记（记客人到店时间，不动定金）",
+        "description": "第十八批 EI 段第 740 条 740-R2（BSM:1063「系统保留其到店记录，并单独记录「到店未达最低消费」原因」）：员工登记客人到店，到店时间取服务端此刻，记入订台 arrived_at；有没有定金都能登记（员工代订同样），定金状态不变。须仍占着台位且不晚于最晚到店时间——已取消或没占着台位的 409 BAR_RESERVATION_NOT_CHECKINABLE，已过最晚到店时间的 409 BAR_RESERVATION_ARRIVAL_OVERDUE；登记过的返回首次时间。订台人或他请的朋友凭动态入场码进场（verifyBarReservationInvitationEntry）同样算到店。已到店而没能开台的，台位在最晚到店时间后再保留本酒吧配置的到店顺延时长（getMerchantArrivedHoldExtension），届满仍未开台按超时释放，已付定金照旧没收，订台另记 hold_release_reason=arrived_min_spend_not_met。",
         "x-permission": "bar.reservation.manage",
         "x-data-scope": "project-bar",
         "x-terminal-allowed": [
@@ -26167,6 +26286,10 @@
         "x-idempotency-required": true,
         "x-audit-event-success": "bar.reservation_checked_in",
         "x-audit-event-failure": "bar.reservation_checkin_failed",
+        "x-failure-codes": [
+          "BAR_RESERVATION_NOT_CHECKINABLE",
+          "BAR_RESERVATION_ARRIVAL_OVERDUE"
+        ],
         "parameters": [
           {
             "$ref": "#/components/parameters/Id",
@@ -26200,7 +26323,7 @@
         ],
         "operationId": "cancelBarReservation",
         "summary": "人工取消订台/登记爽约（店长；按时限退定金或没收）",
-        "description": "第十八批 AK 段第 230 条 230-R1（BSM:1058「已预留只能经取消订台、超时释放、到店开台三条路径退出；店长及以上可人工取消预留，必须填原因并留痕。」）：人工取消订台须持 bar.reservation.cancel（V626 新增，由运营分配给店长及以上角色），只持 bar.reservation.manage 的 403；reason 必填，缺失或空白 400 VALIDATION_FAILED、整笔不取消，成功留痕 bar.reservation.cancelled 带取消原因（reason）与是否按爽约（no_show）；订台不存在 404 BAR_RESERVATION_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE 且不占请求编号；已取消的 409 BAR_RESERVATION_ALREADY_CANCELLED，定金已结算的 409 BAR_DEPOSIT_ALREADY_SETTLED。超时释放由作业办理，不经本接口、不要求原因。取消即退出占台。订台取消（含超时释放作业）时已签发的邀请函一并吊销（invitation_status=revoked）：未接受的不能再接受、已接受的取不到动态入场码、门口核验 409 BAR_INVITATION_NOT_ACTIVE（ENUM 第 105 行邀请函名额随卡座而在）。超时释放时未付定金记 deposit_status=timeout_released（已超时释放，ENUM 第 103 行），已付定金按爽约没收。第十四批 OBS-13-03（BSM 第 1062 行「退款处理中的记录继续关联原付款，只有实际退款成功才记为已退」；BSM 第 1596 行）：已付定金在免费时限内取消只按原付款渠道登记原路待退（finance_refunds.source_type=bar_deposit_rejection），定金保持 deposit_status=paid（退款处理中），财务核实退款成功后才置 settled/refunded 并发定金原路退回短信；取消后发订台取消确认短信，没收时发定金没收短信。第十八批 ED 段第 641 条：待退的是现金定金时，也可由当班收银登记、另一人确认后当场退（registerBarReservationDepositCashRefund、confirmBarReservationDepositCashRefund），确认后同样置 settled/refunded 并发原路退回短信。",
+        "description": "第十八批 AK 段第 230 条 230-R1（BSM:1058「已预留只能经取消订台、超时释放、到店开台三条路径退出；店长及以上可人工取消预留，必须填原因并留痕。」）：人工取消订台须持 bar.reservation.cancel（V626 新增，由运营分配给店长及以上角色），只持 bar.reservation.manage 的 403；reason 必填，缺失或空白 400 VALIDATION_FAILED、整笔不取消，成功留痕 bar.reservation.cancelled 带取消原因（reason）与是否按爽约（no_show）；订台不存在 404 BAR_RESERVATION_NOT_FOUND，属其他商户 403 BAR_MERCHANT_SCOPE 且不占请求编号；已取消的 409 BAR_RESERVATION_ALREADY_CANCELLED，定金已结算的 409 BAR_DEPOSIT_ALREADY_SETTLED。超时释放由作业办理，不经本接口、不要求原因。取消即退出占台。订台取消（含超时释放作业）时已签发的邀请函一并吊销（invitation_status=revoked）：未接受的不能再接受、已接受的取不到动态入场码、门口核验 409 BAR_INVITATION_NOT_ACTIVE（ENUM 第 105 行邀请函名额随卡座而在）。超时释放时未付定金记 deposit_status=timeout_released（已超时释放，ENUM 第 103 行），已付定金按爽约没收。第十四批 OBS-13-03（BSM 第 1062 行「退款处理中的记录继续关联原付款，只有实际退款成功才记为已退」；BSM 第 1596 行）：已付定金在免费时限内取消只按原付款渠道登记原路待退（finance_refunds.source_type=bar_deposit_rejection），定金保持 deposit_status=paid（退款处理中），财务核实退款成功后才置 settled/refunded 并发定金原路退回短信；取消后发订台取消确认短信，没收时发定金没收短信。第十八批 ED 段第 641 条：待退的是现金定金时，也可由当班收银登记、另一人确认后当场退（registerBarReservationDepositCashRefund、confirmBarReservationDepositCashRefund），确认后同样置 settled/refunded 并发原路退回短信。第十八批 EI 段第 741 条 741-R6（BSM:1059「已预留只能经取消订台、超时释放、到店开台三条路径退出」）：已到店开台、占台已退出的订台不能取消，409 BAR_RESERVATION_ALREADY_OPENED，定金只由结账、关台或财务处置。第十八批 EI 段第 742 条 742-R1（BSM:1037「已入场的被邀请人保留入场记录并转异常复核」）：取消（含超时释放作业）时已凭动态入场码进场的成员保留入场记录，转待复核（listBarInvitationEntryReviews）。",
         "x-permission": "bar.reservation.cancel",
         "x-data-scope": "project-bar",
         "x-terminal-allowed": [
@@ -26216,7 +26339,8 @@
           "BAR_MERCHANT_SCOPE",
           "BAR_RESERVATION_NOT_FOUND",
           "BAR_RESERVATION_ALREADY_CANCELLED",
-          "BAR_DEPOSIT_ALREADY_SETTLED"
+          "BAR_DEPOSIT_ALREADY_SETTLED",
+          "BAR_RESERVATION_ALREADY_OPENED"
         ],
         "parameters": [
           {
@@ -30266,7 +30390,7 @@
         ],
         "operationId": "confirmBarOrderSuspensionBadDebt",
         "summary": "经理确认挂起订单无法收款（转坏账）",
-        "description": "第十八批 T 段第 157 条 157-R3（BSM:1109「经理确认最终无法收款后转为坏账损耗处理中并解除该订单对交班、日结的阻断」；BSM:1110「服务员责任以商品出品时该桌绑定的主责服务员为准……出品时没有主责服务员的记为门店损耗」；BSM:1111「转坏账核销的订单不产生销售提成」「不确认销售收入，也不计入商户营业额或营业额抽成基数」；BSM:1112「审查通过前只登记」；第十八批裁决 38「收入与出库成本都不进分红净利润」）：经理确认挂起订单最终无法收款。只限已挂起待付款（hanging_unpaid）的订单，转坏账损耗处理中（bad_debt_processing），同一事务内固化 unpaid_price_cent（本单未结清账单应付＋小费－实收，含合单后改指的主单）、inventory_cost_cent（库存成本＝compensation_lines 各行 cost_cent 之和，只含未作废的已出品明细，已回库、已作废明细的出库成本不算；18T 复核修复①）与 compensation_lines（逐个未作废已出品明细：order_item_id；responsible_user_id＝该明细出品时刻本单开台会话的主责服务员，没有为空＝门店损耗；cost_cent＝该明细出品流水成本），记 bad_debt_reason、bad_debt_confirmed_by、bad_debt_confirmed_at；本单账单已有的销售提成置作废、工资单为其挂的待定结清；赔偿只登记，不扣工资、绩效或提成。之后该订单账单不再挡交班、日结与关台，不再计提成（POST /api/v1/bar/bills/{bill_id}/commissions/calculate 409 BAR_BILL_BAD_DEBT），未结清时不进营业额抽成与分红的酒吧收入。返回挂起记录全文。成功审计 bar.order_suspension_bad_debt 带原因、未收售价、库存成本与赔偿汇总。本单没有挂起或挂起不在已挂起待付款 409 BAR_ORDER_NOT_HANGING_UNPAID；reason 为空 400 VALIDATION_FAILED；订单不存在 404 BAR_ORDER_NOT_FOUND；跨商户 403 CROSS_MERCHANT_FORBIDDEN（在幂等之前判，不占幂等键）；同一幂等键重放返回第一次结果。157-R4（BSM:1112「达到既有高价值标准的商品仍执行原证据和审批要求。」；ENUM:219、PGM:920 高价值报损主管复核；BSM:1109「在转入该状态前继续阻断」）：本单未作废已出品明细任一项达高价值（全平台统一判定，同已出品退酒：最近一次实际到货价不低于阈值、手工标记、阈值未配置或到货价未知）时，须带 photo_attachment_ids 与 video_attachment_ids（已上传的照片与视频附件），缺任一 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400 EVIDENCE_ATTACHMENT_NOT_FOUND、EVIDENCE_ATTACHMENT_KIND_MISMATCH；不直接转坏账，改建库存高价值复核单（subject_type=bar_order_bad_debt，subject_id 为本订单），挂起保持已挂起待付款（继续挡交班、日结与关台），返回的挂起记录带 bad_debt_review_id 与 bad_debt_reason，成功审计同名事件带 bad_debt_review_id 与 high_value_item_count；复核人经 POST /api/v1/inventory/high-value-reviews/{id}/review 批准才转坏账（发起经理为确认人），驳回即清空 bad_debt_review_id 与 bad_debt_reason、可重新发起。已有待复核的复核单时再发起 409 BAR_ORDER_BAD_DEBT_REVIEW_PENDING。不含高价值已出品商品的照旧直接转坏账，两字段不读。157-R5（第十八批裁决 37 超时升级；BSM:1109「经理未及时确认时，任务升级给店长或夜班值班经理」）：除持 bar.bill.hang_cancel（本商户）外，本单账单（或挂起改指的主单）的关台未付清待办已升级的，持 bar.bill.hang_escalation 的本商户员工（店长）或本项目此刻在班的夜班值班经理（按已发布排班与顶班关系）也可办理；都不满足 403 PERMISSION_DENIED。",
+        "description": "第十八批 T 段第 157 条 157-R3（BSM:1109「经理确认最终无法收款后转为坏账损耗处理中并解除该订单对交班、日结的阻断」；BSM:1110「服务员责任以商品出品时该桌绑定的主责服务员为准……出品时没有主责服务员的记为门店损耗」；BSM:1111「转坏账核销的订单不产生销售提成」「不确认销售收入，也不计入商户营业额或营业额抽成基数」；BSM:1112「审查通过前只登记」；第十八批裁决 38「收入与出库成本都不进分红净利润」）：经理确认挂起订单最终无法收款。只限已挂起待付款（hanging_unpaid）的订单，转坏账损耗处理中（bad_debt_processing），同一事务内固化 unpaid_price_cent（本单未结清账单应付＋小费－实收，含合单后改指的主单）、inventory_cost_cent（库存成本＝compensation_lines 各行 cost_cent 之和，只含未作废的已出品明细，已回库、已作废明细的出库成本不算；18T 复核修复①）与 compensation_lines（逐个未作废已出品明细：order_item_id；responsible_user_id＝该明细出品时刻本单开台会话的主责服务员，没有为空＝门店损耗；cost_cent＝该明细出品流水成本），记 bad_debt_reason、bad_debt_confirmed_by、bad_debt_confirmed_at；本单账单已有的销售提成置作废、工资单为其挂的待定结清；赔偿只登记，不扣工资、绩效或提成。之后该订单账单不再挡交班、日结与关台，不再计提成（POST /api/v1/bar/bills/{bill_id}/commissions/calculate 409 BAR_BILL_BAD_DEBT），未结清时不进营业额抽成与分红的酒吧收入。返回挂起记录全文。成功审计 bar.order_suspension_bad_debt 带原因、未收售价、库存成本与赔偿汇总。本单没有挂起或挂起不在已挂起待付款 409 BAR_ORDER_NOT_HANGING_UNPAID；reason 为空 400 VALIDATION_FAILED；订单不存在 404 BAR_ORDER_NOT_FOUND；跨商户 403 CROSS_MERCHANT_FORBIDDEN（在幂等之前判，不占幂等键）；同一幂等键重放返回第一次结果。157-R4（BSM:1112「达到既有高价值标准的商品仍执行原证据和审批要求。」；ENUM:219、PGM:920 高价值报损主管复核；BSM:1109「在转入该状态前继续阻断」）：本单未作废已出品明细任一项达高价值（全平台统一判定，同已出品退酒：最近一次实际到货价不低于阈值、手工标记、阈值未配置或到货价未知）时，须带 photo_attachment_ids 与 video_attachment_ids（已上传的照片与视频附件），缺任一 400 HIGH_VALUE_EVIDENCE_REQUIRED，附件不存在或类型不符 400 EVIDENCE_ATTACHMENT_NOT_FOUND、EVIDENCE_ATTACHMENT_KIND_MISMATCH；不直接转坏账，改建库存高价值复核单（subject_type=bar_order_bad_debt，subject_id 为本订单），挂起保持已挂起待付款（继续挡交班、日结与关台），返回的挂起记录带 bad_debt_review_id 与 bad_debt_reason，成功审计同名事件带 bad_debt_review_id 与 high_value_item_count；复核人经 POST /api/v1/inventory/high-value-reviews/{id}/review 批准才转坏账（发起经理为确认人），驳回即清空 bad_debt_review_id 与 bad_debt_reason、可重新发起。已有待复核的复核单时再发起 409 BAR_ORDER_BAD_DEBT_REVIEW_PENDING。不含高价值已出品商品的照旧直接转坏账，两字段不读。157-R5（第十八批裁决 37 超时升级；BSM:1109「经理未及时确认时，任务升级给店长或夜班值班经理」）：除持 bar.bill.hang_cancel（本商户）外，本单账单（或挂起改指的主单）的关台未付清待办已升级的，持 bar.bill.hang_escalation 的本商户员工（店长）或本项目此刻在班的夜班值班经理（按已发布排班与顶班关系）也可办理；都不满足 403 PERMISSION_DENIED。第十八批 EI 段第 741 条 741-R4（BSM:1063）：转坏账后，所在台组还没处置的已付定金冻结，不退也不没收，由财务逐笔处置（listBarFrozenDeposits、decideBarFrozenDeposit）。",
         "x-permission": "bar.bill.hang_cancel",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -32781,7 +32905,7 @@
         ],
         "operationId": "listBarDepositCashRefunds",
         "summary": "待退现金定金列表",
-        "description": "第十八批 ED 段第 641 条（看-21「允许当班收银当场退现金，并进班结」；BSM:1063「只有实际退款成功才记为已退」）：列出现金付的、待退的订台定金——达到最低消费退回、抢台失败、免费时限内取消；POS 与线上定金不列，仍由财务原路退。除最高权限看全部外，只列本人所属或当日派驻的酒吧。每行：reservation_id 订台号、bar_id 酒吧、table_name 台位、reserved_at 到店时间、amount_cent 待退金额（分）、refund_reason 退回原因、shift_id 登记班次、registered_by 登记人、registered_by_name 登记人姓名（员工档案，取不到为空）、registered_at 登记时间、confirmed_by 与 confirmed_at（本列表恒为空）、unavailable_reason 收银台不能办的原因（财务已在办理付款确认，或达标应付所属营业日已日结锁定；能办为空）。登记的班次已交班的，登记不再算数，shift_id 与 registered_by、registered_by_name、registered_at 返回空。",
+        "description": "第十八批 ED 段第 641 条（看-21「允许当班收银当场退现金，并进班结」；BSM:1063「只有实际退款成功才记为已退」）：列出现金付的、待退的订台定金——达到最低消费并付清后退回、抢台失败、免费时限内取消、账单转坏账冻结后财务批准退回；POS 与线上定金不列，仍由财务原路退。除最高权限看全部外，只列本人所属或当日派驻的酒吧。每行：reservation_id 订台号、bar_id 酒吧、table_name 台位、reserved_at 到店时间、amount_cent 待退金额（分）、refund_reason 退回原因、shift_id 登记班次、registered_by 登记人、registered_by_name 登记人姓名（员工档案，取不到为空）、registered_at 登记时间、confirmed_by 与 confirmed_at（本列表恒为空）、unavailable_reason 收银台不能办的原因（财务已在办理付款确认，或达标应付所属营业日已日结锁定；能办为空）。登记的班次已交班的，登记不再算数，shift_id 与 registered_by、registered_by_name、registered_at 返回空。",
         "x-permission": "bar.shift.manage",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -32915,6 +33039,253 @@
         ],
         "requestBody": {
           "$ref": "#/components/requestBodies/BarShiftActionRequest"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/bar/frozen-deposits": {
+      "get": {
+        "tags": [
+          "bar"
+        ],
+        "operationId": "listBarFrozenDeposits",
+        "summary": "查询转坏账冻结的订台定金",
+        "description": "第十八批 EI 段第 741 条 741-R4（BSM:1063「账单转入坏账的，对应定金先冻结，由财务逐笔审批决定原路退回或没收，系统不自动处置，原欠款照常保留、不用定金冲抵」）：列出所在台组有账单已转坏账、还没处置的已付定金。只列本入口权限码可触及综合体的酒吧；挂商户的账号只看本商户。每行：reservation_id 订台编号、bar_name 酒吧、table_name 台位、deposit_amount_cent 定金（分）、deposit_channel 定金付款渠道、unpaid_amount_cent 坏账账单未收金额（分）、bad_debt_confirmed_by 确认转坏账的人（姓名（账号），多人用顿号隔开）。",
+        "x-permission": "finance.ar_ap.manage",
+        "x-data-scope": "project-bar",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "bar.frozen_deposit.viewed",
+        "x-audit-event-failure": "bar.frozen_deposit.view_failed",
+        "x-auth-context": "staff-token",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Page"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/bar/frozen-deposits/{reservation_id}/decision": {
+      "post": {
+        "tags": [
+          "bar"
+        ],
+        "operationId": "decideBarFrozenDeposit",
+        "summary": "财务处置转坏账冻结的订台定金",
+        "description": "第十八批 EI 段第 741 条 741-R4（BSM:1063「由财务逐笔审批决定原路退回或没收，系统不自动处置，原欠款照常保留、不用定金冲抵」；PGM:529 申请人与直接受益人不得审批）：财务对一笔冻结定金二选一，原因必填并留痕，两种决定都不动原账单欠款。refund——按定金原付款渠道登记原路待退（finance_refunds.source_type=bar_deposit_rejection），返回 refund_id，定金保持已支付（退款处理中），实际退款成功才记为已退；现金定金也可由当班收银当场退（registerBarReservationDepositCashRefund）。forfeit——当即没收并发定金没收短信，按处置当日所属营业日计入没收定金口径，refund_id 为空。转坏账由本人确认的、本人登记手机号与订台客人相同的，409 BAR_FROZEN_DEPOSIT_SELF_APPROVAL，换一名财务处置，最高权限除外。没有冻结或已处置 409 BAR_DEPOSIT_NOT_FROZEN；decision 不在两项之内或 reason 为空 400 VALIDATION_FAILED；订台不存在 404 BAR_RESERVATION_NOT_FOUND；不可触及该综合体 403 CROSS_PROJECT_FORBIDDEN，挂商户的账号处置别家 403 CROSS_MERCHANT_FORBIDDEN，范围闸在幂等之前。不查操作位置。返回 reservation_id、decision、refund_id。",
+        "x-permission": "finance.ar_ap.manage",
+        "x-data-scope": "project-bar",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "bar.frozen_deposit.decided",
+        "x-audit-event-failure": "bar.frozen_deposit.decide_failed",
+        "x-auth-context": "staff-token",
+        "x-failure-codes": [
+          "BAR_RESERVATION_NOT_FOUND",
+          "CROSS_PROJECT_FORBIDDEN",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "VALIDATION_FAILED",
+          "BAR_DEPOSIT_NOT_FROZEN",
+          "BAR_FROZEN_DEPOSIT_SELF_APPROVAL"
+        ],
+        "parameters": [
+          {
+            "name": "reservation_id",
+            "in": "path",
+            "required": true,
+            "description": "订台编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "decision",
+                  "reason"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "description": "幂等键；同一处置重试必须复用。",
+                    "maxLength": 128
+                  },
+                  "decision": {
+                    "type": "string",
+                    "description": "处理决定：refund（原路退回）/ forfeit（没收）。",
+                    "enum": [
+                      "refund",
+                      "forfeit"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "处置原因，必填并随审计留痕。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/bar/invitation-entry-reviews": {
+      "get": {
+        "tags": [
+          "bar"
+        ],
+        "operationId": "listBarInvitationEntryReviews",
+        "summary": "查询已入场未开台复核",
+        "description": "第十八批 EI 段第 742 条 742-R2（BSM:1037「该订台最终未开台的……已入场的被邀请人保留入场记录并转异常复核，系统不自动向其补收票款，也不撤销其与本次订台无关的其他入场资格」；ENUM:105）：列出还没处置的已入场未开台客人，订台人本人进场的也在内；处置过的不再列出。范围同酒吧账单异常处置：挂商户的主管只看本商户，不挂商户的（财务 BP）看本入口权限码可触及综合体的酒吧。每行：member_id 入场记录、reservation_id 订台编号、bar_name 酒吧、table_name 台位、is_holder 是否订台人本人、masked_phone 脱敏手机号（订台没挂客人账号的为空）、entered_at 进场时间、review_cause 没开台的原因（cancelled＝订台取消，timeout_released＝超时释放，arrived_min_spend_not_met＝到店未达最低消费）。",
+        "x-permission": "bar.bill.anomaly.resolve",
+        "x-data-scope": "project-bar",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "bar.invitation_entry_review.viewed",
+        "x-audit-event-failure": "bar.invitation_entry_review.view_failed",
+        "x-auth-context": "staff-token",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Page"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/bar/invitation-entry-reviews/{member_id}/resolve": {
+      "post": {
+        "tags": [
+          "bar"
+        ],
+        "operationId": "resolveBarInvitationEntryReview",
+        "summary": "主管处置已入场未开台复核",
+        "description": "第十八批 EI 段第 742 条 742-R2（ENUM:221「必须由主管在系统内选择“更正后恢复”或“作废并冲正”两种方式之一处置，填写原因并留痕」；PGM:664 异常单据处置由该酒吧对应的财务 BP 负责）：处置一条已入场未开台的入场记录，resolution 与 reason 必填并留痕。凭邀请入场没有收款也没有扣次，两种结论都只记处置人、原因与时间，不动钱、不动次数，入场状态与入场时间保留。没处置完的，进场时间所属营业日的该酒吧日结不能确认、不能锁定（409 DAY_CLOSE_ANOMALY_PENDING）。没有待复核或已处置 409 BAR_INVITATION_ENTRY_NOT_PENDING；resolution 不在两项之内或 reason 为空 400 VALIDATION_FAILED；入场记录不存在 404 BAR_INVITATION_MEMBER_NOT_FOUND；挂商户的账号处置别家 403 CROSS_MERCHANT_FORBIDDEN，不挂商户的账号不可触及该综合体 403 CROSS_PROJECT_FORBIDDEN，范围闸在幂等之前。返回 member_id、resolution。",
+        "x-permission": "bar.bill.anomaly.resolve",
+        "x-data-scope": "project-bar",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": true,
+        "x-audit-event-success": "bar.invitation_entry_review.resolved",
+        "x-audit-event-failure": "bar.invitation_entry_review.resolve_failed",
+        "x-auth-context": "staff-token",
+        "x-failure-codes": [
+          "BAR_INVITATION_MEMBER_NOT_FOUND",
+          "CROSS_MERCHANT_FORBIDDEN",
+          "CROSS_PROJECT_FORBIDDEN",
+          "VALIDATION_FAILED",
+          "BAR_INVITATION_ENTRY_NOT_PENDING"
+        ],
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "required": true,
+            "description": "入场记录编号。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "idempotency_key",
+                  "resolution",
+                  "reason"
+                ],
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "description": "幂等键；同一处置重试必须复用。",
+                    "maxLength": 128
+                  },
+                  "resolution": {
+                    "type": "string",
+                    "description": "处置方式：restored（更正后恢复）/ voided_reversed（作废并冲正）。",
+                    "enum": [
+                      "restored",
+                      "voided_reversed"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "处置原因，必填并随审计留痕。"
+                  }
+                }
+              }
+            }
+          }
         },
         "responses": {
           "200": {
@@ -34840,12 +35211,13 @@
         ],
         "operationId": "createBarTableSession",
         "summary": "创建酒水台位会话（开台）",
-        "description": "ROOT-03-R19（ENUM 第 100 行「排他锁，不是展示标记」）：台位正被有效预留占着时，只有带上占台的那笔订台号（reservation_id）才能开台，散客开台或带别的订台号 409 BAR_TABLE_ALREADY_RESERVED；带了即到店开台，该订台退出占台（含定金未付的订台），超时作业不再按爽约处理、已付定金不被没收。第十八批 I 段第 86 条（BSM 第 1021、1077 行）：带订台开台的会话销售取该订台的销售归属，sales_staff_id 只作直接到店开台的现场补选；卡座与 VIP 包坐的主责服务人按该卡座点位当日该场次排班指派——带了不在此刻已发布排班或真实顶班里的人 409 BAR_SERVICE_STAFF_NOT_SCHEDULED、不开台，不填时当班恰好一人即指派该人，多人或无人留空。第十八批 K 段第 95 条 95-R1（BSM 第 1021 行；第十八批 K 段裁决 21「开台记来源只看有没有订台、订台从哪里来；开台时不对客人的门票」）：开台自动判定并记录客人来源 guest_source——带订台且该订台不是员工代订（客人在 App／小程序自助订台）记 platform_own（平台自有渠道）；否则会话有销售记 marketing（营销带客）；否则 walk_in（自来客）。来源与销售成对（营销带客⇔有销售），转台、并台、拆台随客人走；回流渠道随第三方团购接入（清单第 47 条）再加。事后改派见 reassignBarTableSessionAttribution。",
+        "description": "ROOT-03-R19（ENUM 第 100 行「排他锁，不是展示标记」）：台位正被有效预留占着时，只有带上占台的那笔订台号（reservation_id）才能开台，散客开台或带别的订台号 409 BAR_TABLE_ALREADY_RESERVED；带了即到店开台，该订台退出占台（含定金未付的订台），超时作业不再按爽约处理、已付定金不被没收。第十八批 I 段第 86 条（BSM 第 1021、1077 行）：带订台开台的会话销售取该订台的销售归属，sales_staff_id 只作直接到店开台的现场补选；卡座与 VIP 包坐的主责服务人按该卡座点位当日该场次排班指派——带了不在此刻已发布排班或真实顶班里的人 409 BAR_SERVICE_STAFF_NOT_SCHEDULED、不开台，不填时当班恰好一人即指派该人，多人或无人留空。第十八批 K 段第 95 条 95-R1（BSM 第 1021 行；第十八批 K 段裁决 21「开台记来源只看有没有订台、订台从哪里来；开台时不对客人的门票」）：开台自动判定并记录客人来源 guest_source——带订台且该订台不是员工代订（客人在 App／小程序自助订台）记 platform_own（平台自有渠道）；否则会话有销售记 marketing（营销带客）；否则 walk_in（自来客）。来源与销售成对（营销带客⇔有销售），转台、并台、拆台随客人走；回流渠道随第三方团购接入（清单第 47 条）再加。事后改派见 reassignBarTableSessionAttribution。第十八批 EI 段第 739 条 739-R1（BSM:1065、ENUM:117「最低消费是开台和提交首单的前置条件」）：有最低消费的台位须随开台一并提交首单 items，没带的 409 BAR_MIN_CONSUMPTION_NOT_MET；带了的在同一事务里按 createBarOrder 成首单，首单被拒（未达最低消费、沽清、已存档等，错误码同 createBarOrder）时会话、占台释放与台位状态一起回滚，订台照旧占着台位。成功时响应另带 first_order_id（首单编号，只在开台响应有值，没带 items 的为空）。没有最低消费的台位可以不带 items。带 items 的另须 bar.order.create。739-R5：平板点单对有最低消费的空位与已预留台位一次提交开台与首单，关台、转台、并台、拆台不在平板办理。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.table_session.create",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
-          "web"
+          "web",
+          "tablet"
         ],
         "x-idempotency-required": true,
         "x-audit-event-success": "bar.table_session.create",
@@ -34901,6 +35273,14 @@
                     "type": "string",
                     "description": "主责服务人。卡座与 VIP 包坐须为该卡座点位此刻已发布排班或真实顶班人员，否则 409 BAR_SERVICE_STAFF_NOT_SCHEDULED；不填时当班恰好一人即指派该人，多人或无人留空（BSM 第 1077 行）。散台、吧台位照旧取本字段。",
                     "maxLength": 64
+                  },
+                  "items": {
+                    "type": "array",
+                    "description": "随开台一并提交的首单商品，元素同 createBarOrder 的 items；有最低消费的台位必填且须达到最低消费。",
+                    "items": {
+                      "type": "object"
+                    },
+                    "maxItems": 200
                   }
                 }
               }
@@ -35031,7 +35411,7 @@
         ],
         "operationId": "splitBarTableSession",
         "summary": "拆分酒水台位会话（拆台）",
-        "description": "第十批 TK-27-R3 拆台（BSM L1079）：mode=last_merge 按最近一次并台记录拆回该次并台前的两侧台组、single 任选一张原台单独拆出（压缩只剩一侧的空层级）、all 一次把全部原台同时拆开；并台期间无法确认归属的订单须由 order_assignments 人工明确归属并留痕，否则 409 BAR_SPLIT_ORDER_ATTRIBUTION_REQUIRED；整体转台前的旧并台组不得再拆出（409 BAR_SPLIT_HISTORICAL_CHAIN）；拆出会话恢复开台、台位保持已开台、各结果台组按各自最低消费进度重判定金，低消不足不阻断；整笔一次性成功或整体失败。 第十八批 S 段第 167 条 167-R2（BSM:1079「分别按本次拆台后形成的每个独立原台或合并台组的可邀请人数，校验其“已接受但尚未入场成员数＋已入场成员数”；任一拆分结果超额即阻断拆台，系统不得自动移出成员或释放名额」；ENUM:114 同句）：重新挂接后逐个结果台组（剩余主台组与各拆出台组）按其可邀请人数校验台组内各订台已接受未入场与已入场成员合计，任一超额 409 BAR_SPLIT_INVITATION_OVER_CAPACITY、整体不拆，须由开卡人先移出未入场的被邀请人；拆台调整记录快照加记 invite_results（各结果台组的 session_id、table_id、invite_capacity、invite_occupied）。 第十八批 T 段第 167 条 167-R3a（BSM:1079「并台期间新发出的邀请，以及由这些邀请形成的已接受成员、已入场成员，在首次拆台前由授权人员逐一分配到当前合并台所包含的某一张原台并留痕；已入场成员只调整所属原台，不得被移出，已占名额不得释放」「一次全部拆开必须先完成全部邀请、成员……归属分配及逐台名额校验，再一次性成功或整体失败」；ENUM:114 同句）：台组（含整体转台前旧链）各订台中并台期间新发出、尚未分配的邀请及其已接受、已入场成员（开卡人除外），须在本请求的 invitation_assignments、member_assignments 里逐一分配到当前合并台的某一张原台，缺一即 409 BAR_SPLIT_INVITATION_ASSIGNMENT_REQUIRED（消息列出待分配的订台 ID 与成员 ID）、整体不拆；分配的会话不在当前合并台组内 400 VALIDATION_FAILED；分配过的不再要求，在并台之前签发的邀请及其成员不需分配（按订台所在会话归原台）；分配写在逐台名额校验之前，名额按分配后的原台计，超额时分配随整笔回滚；每条分配记审计 bar.table_session.invitation_assigned（对象 bar_reservation）或 bar.table_session.member_assigned（对象 bar_reservation_invitation_member）；拆台调整记录快照加记 invitation_assignments（reservation_id、session_id）与 member_assignments（member_id、session_id）。",
+        "description": "第十批 TK-27-R3 拆台（BSM L1079）：mode=last_merge 按最近一次并台记录拆回该次并台前的两侧台组、single 任选一张原台单独拆出（压缩只剩一侧的空层级）、all 一次把全部原台同时拆开；并台期间无法确认归属的订单须由 order_assignments 人工明确归属并留痕，否则 409 BAR_SPLIT_ORDER_ATTRIBUTION_REQUIRED；整体转台前的旧并台组不得再拆出（409 BAR_SPLIT_HISTORICAL_CHAIN）；拆出会话恢复开台、台位保持已开台、各结果台组按各自最低消费进度与是否付清重判定金（判法见 settleBarBill 741-R2），低消不足不阻断；整笔一次性成功或整体失败。 第十八批 S 段第 167 条 167-R2（BSM:1079「分别按本次拆台后形成的每个独立原台或合并台组的可邀请人数，校验其“已接受但尚未入场成员数＋已入场成员数”；任一拆分结果超额即阻断拆台，系统不得自动移出成员或释放名额」；ENUM:114 同句）：重新挂接后逐个结果台组（剩余主台组与各拆出台组）按其可邀请人数校验台组内各订台已接受未入场与已入场成员合计，任一超额 409 BAR_SPLIT_INVITATION_OVER_CAPACITY、整体不拆，须由开卡人先移出未入场的被邀请人；拆台调整记录快照加记 invite_results（各结果台组的 session_id、table_id、invite_capacity、invite_occupied）。 第十八批 T 段第 167 条 167-R3a（BSM:1079「并台期间新发出的邀请，以及由这些邀请形成的已接受成员、已入场成员，在首次拆台前由授权人员逐一分配到当前合并台所包含的某一张原台并留痕；已入场成员只调整所属原台，不得被移出，已占名额不得释放」「一次全部拆开必须先完成全部邀请、成员……归属分配及逐台名额校验，再一次性成功或整体失败」；ENUM:114 同句）：台组（含整体转台前旧链）各订台中并台期间新发出、尚未分配的邀请及其已接受、已入场成员（开卡人除外），须在本请求的 invitation_assignments、member_assignments 里逐一分配到当前合并台的某一张原台，缺一即 409 BAR_SPLIT_INVITATION_ASSIGNMENT_REQUIRED（消息列出待分配的订台 ID 与成员 ID）、整体不拆；分配的会话不在当前合并台组内 400 VALIDATION_FAILED；分配过的不再要求，在并台之前签发的邀请及其成员不需分配（按订台所在会话归原台）；分配写在逐台名额校验之前，名额按分配后的原台计，超额时分配随整笔回滚；每条分配记审计 bar.table_session.invitation_assigned（对象 bar_reservation）或 bar.table_session.member_assigned（对象 bar_reservation_invitation_member）；拆台调整记录快照加记 invitation_assignments（reservation_id、session_id）与 member_assignments（member_id、session_id）。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.table_session.split",
         "x-data-scope": "project-bar-table",
@@ -44051,7 +44431,7 @@
           "BAR_SCAN_ORDER_TABLE_NOT_ALLOWED"
         ],
         "summary": "扫码点单（绑桌台会话）",
-        "description": "订单销售取该台位当前开台会话的销售归属，不由请求指定、不取下单人（第十八批 I 段第 86 条，BSM 第 1070 行「只归帮该客人预订的那个人」）；没有开台会话（吧台直点）的订单无销售。第十八批 T 段第 157 条 157-R1：同 POST /api/v1/bar/orders，下单即按台组判最低消费（BSM:1064、ENUM:117），本次下单后累计未达到 409 BAR_MIN_CONSUMPTION_NOT_MET；散台订单本单账单付清后才能出品。第十八批 AA 段第 203 条 203-R1：台位不是散台（卡座、包厢、吧台位）返回 409 BAR_SCAN_ORDER_TABLE_NOT_ALLOWED，不落单（BSM:1025「扫码点单只适用于散台，卡座不开放扫码点单」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验」）。",
+        "description": "订单销售取该台位当前开台会话的销售归属，不由请求指定、不取下单人（第十八批 I 段第 86 条，BSM 第 1070 行「只归帮该客人预订的那个人」）；没有开台会话（吧台直点）的订单无销售。第十八批 EI 段第 739 条 739-R2：同 POST /api/v1/bar/orders，最低消费只卡首单（BSM:1065、ENUM:117）——台组还没有有效消费而本单未达台组最低消费 409 BAR_MIN_CONSUMPTION_NOT_MET，已有有效消费的加单不再判。散台订单本单账单付清后才能出品。第十八批 AA 段第 203 条 203-R1：台位不是散台（卡座、包厢、吧台位）返回 409 BAR_SCAN_ORDER_TABLE_NOT_ALLOWED，不落单（BSM:1025「扫码点单只适用于散台，卡座不开放扫码点单」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验」）。",
         "x-permission": "bar.order.create",
         "x-data-scope": "project-bar-table",
         "x-terminal-allowed": [
@@ -44158,7 +44538,7 @@
         ],
         "operationId": "createCustomerBarScanOrder",
         "summary": "扫码点单下单（即时付款）",
-        "description": "ROOT-03 clients-R7：BSM 第 1025 行「扫码点单只适用于散台，卡座不开放扫码点单。散台也须服务员先开台才能扫码点单……下单时即时付款、付款成功订单才成立，不挂账」；ENUM 第 129 行「非会员可以浏览、点单和付款」——匿名可用，带有效客人会话时记会员本人。非散台 409 BAR_SCAN_ORDER_TABLE_NOT_ALLOWED，未开台 409 BAR_TABLE_NOT_OPENED。按商品现价计价，只落待付单与在线付款单，返回 {scan_order_id, table_id, amount_cent, status=pending, payment_intent_id, channel, gateway_status, payment_url, launch}，此时不成单、不出品；付款成功确认后才成单。ROOT-03-R24（BSM 第 1069 行）：任一行带 is_gift=true 400 BAR_SCAN_ORDER_GIFT_NOT_ALLOWED。沽清 409 PRODUCT_SOLD_OUT；扫码点单开关关时 409 BAR_SCAN_ORDER_DISABLED；支付渠道未启用时 gateway_status 为 RESERVED/NOT_CONFIGURED、不带拉起参数，客户端显示「支付暂不可用」、不成单。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：匿名可调、终端类型自报，按综合体的客人端终端开关以台位所属酒吧的综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不建待付单。第十八批 T 段第 157 条 157-R1（BSM:1064、ENUM:117「最低消费是下单的前置条件」）：建付款单前按该桌当前开台会话的台组低消判，本次下单后累计未达到即 409 BAR_MIN_CONSUMPTION_NOT_MET，不建待付单与付款单；付款后成单时再判一次，被拒走原路待退。",
+        "description": "ROOT-03 clients-R7：BSM 第 1025 行「扫码点单只适用于散台，卡座不开放扫码点单。散台也须服务员先开台才能扫码点单……下单时即时付款、付款成功订单才成立，不挂账」；ENUM 第 129 行「非会员可以浏览、点单和付款」——匿名可用，带有效客人会话时记会员本人。非散台 409 BAR_SCAN_ORDER_TABLE_NOT_ALLOWED，未开台 409 BAR_TABLE_NOT_OPENED。按商品现价计价，只落待付单与在线付款单，返回 {scan_order_id, table_id, amount_cent, status=pending, payment_intent_id, channel, gateway_status, payment_url, launch}，此时不成单、不出品；付款成功确认后才成单。ROOT-03-R24（BSM 第 1069 行）：任一行带 is_gift=true 400 BAR_SCAN_ORDER_GIFT_NOT_ALLOWED。沽清 409 PRODUCT_SOLD_OUT；扫码点单开关关时 409 BAR_SCAN_ORDER_DISABLED；支付渠道未启用时 gateway_status 为 RESERVED/NOT_CONFIGURED、不带拉起参数，客户端显示「支付暂不可用」、不成单。 PGM 第 744 行「前端隐藏只是辅助，后端接口必须独立校验」：匿名可调、终端类型自报，按综合体的客人端终端开关以台位所属酒吧的综合体在服务端判（不取客户端自报的 X-Project-Id，先于幂等），该综合体客人端已关→403 TERMINAL_DISABLED，不建待付单。第十八批 EI 段第 739 条 739-R2（BSM:1065、ENUM:117「最低消费是开台和提交首单的前置条件」）：建付款单前按该桌当前开台会话的台组判，只卡首单——台组还没有有效消费而本单未达台组最低消费即 409 BAR_MIN_CONSUMPTION_NOT_MET，不建待付单与付款单；已有有效消费的加单不再判；付款后成单时再判一次，被拒走原路待退。",
         "x-idempotency-required": true,
         "x-audit-event-success": "customer.bar_scan_order.created",
         "x-audit-event-failure": "customer.bar_scan_order.create_failed",
@@ -56108,7 +56488,7 @@
         ],
         "operationId": "listBarTableAvailability",
         "summary": "酒吧空位视图(员工代订用)",
-        "description": "BYOD 一期(2026-07-02):员工自有手机帮客人订位——桌位+活跃预订(近4小时起, 未取消)占用标记;权限走 bar.reservation.create(能订位自然能看空位),不放大到桌位管理。",
+        "description": "BYOD 一期(2026-07-02):员工自有手机帮客人订位——桌位+活跃预订(近4小时起, 未取消)占用标记;权限走 bar.reservation.create(能订位自然能看空位),不放大到桌位管理。第十八批 EI 段第 739 条 739-R5：每行另带 held_reservation_id（可为空）——正占着该台位的有效订台编号，平板带它开台；没有有效预留的为空。",
         "x-permission": "bar.reservation.create",
         "x-data-scope": "project-merchant-space",
         "x-terminal-allowed": [
@@ -94120,7 +94500,7 @@
         ],
         "operationId": "closeBarServiceResponsibility",
         "summary": "实际服务完成后关闭责任区间",
-        "description": "关台（BSM L1058）：台组（含整体转台前旧链）全部账单须已结清或已并入主账单，否则 409 BAR_TABLE_SESSION_BILL_UNSETTLED（挂账亦拒）；通过后主会话关闭、台位进入待清台、未达最低消费的已付定金没收。第十八批 T 段第 157 条 157-R3（BSM:1058 坏账出口；BSM:1109「解除该订单对交班、日结的阻断」）：所属订单（或合单后改指本账单）挂起已确认坏账的账单不算未结清。第十八批 T 段第 157 条 157-R5（第十八批裁决 37「包厢关台时没付清就发经理待办，超时按通用时限升级」；BSM:1058「账单未结清（含挂起未结清）不得关台」照旧）：本次关台会话台位为包厢（vip）且被未结清账单拦下时，照旧 409 BAR_TABLE_SESSION_BILL_UNSETTLED、台位仍开台，提示末尾加「已通知当班经理确认能否收回」；同时在独立事务内（关台回滚不丢）为每张未结清账单登记一条关台未付清待办（bar_bill_unpaid_close_todos，已登记的不重登、期限不改；期限＝涉钱审批通用时限 1 个工作日），给本酒吧此刻有排班、持 bar.bill.hang_cancel、有员工档案的员工各发一条员工系统通知「包厢客人离开未付清：请确认能否收回」（正文列包厢、账单号、未付金额、是否已挂起及挂起原因与责任人、处理期限；同一批账单每人只发一次），审计 bar.bill_unpaid_close_notified；没有当班经理也照样登记起算。散台、卡座、吧台位只拦不发。到期仍未付清且未转坏账的由升级作业通知本酒吧持 bar.bill.hang_escalation 的在用员工（店长）与本项目此刻在班的夜班值班经理（含顶班人），只升级一次，审计 bar.bill_unpaid_close_escalated；不默认转坏账。第十八批 AY 段第 342 条 342-R1（BSM:1064「因此台位上要么没有任何消费（空台，无账可结），要么最终累计消费达到最低消费。」）：账单未结清检查之后，台组有消费而累计进度未达台组低消的，409 BAR_TABLE_SESSION_MIN_SPEND_NOT_MET（「本台低消差额 X 元未补足，不得关台：请继续消费，或在订单页「补足低消差额」后结清再关台」），台位仍开台；空台照旧关台，未达最低消费的已付定金照旧没收。",
+        "description": "关台（BSM L1058）：台组（含整体转台前旧链）全部账单须已结清或已并入主账单，否则 409 BAR_TABLE_SESSION_BILL_UNSETTLED（挂账亦拒）；通过后主会话关闭、台位进入待清台、未达最低消费的已付定金没收。第十八批 T 段第 157 条 157-R3（BSM:1058 坏账出口；BSM:1109「解除该订单对交班、日结的阻断」）：所属订单（或合单后改指本账单）挂起已确认坏账的账单不算未结清。第十八批 T 段第 157 条 157-R5（第十八批裁决 37「包厢关台时没付清就发经理待办，超时按通用时限升级」；BSM:1058「账单未结清（含挂起未结清）不得关台」照旧）：本次关台会话台位为包厢（vip）且被未结清账单拦下时，照旧 409 BAR_TABLE_SESSION_BILL_UNSETTLED、台位仍开台，提示末尾加「已通知当班经理确认能否收回」；同时在独立事务内（关台回滚不丢）为每张未结清账单登记一条关台未付清待办（bar_bill_unpaid_close_todos，已登记的不重登、期限不改；期限＝涉钱审批通用时限 1 个工作日），给本酒吧此刻有排班、持 bar.bill.hang_cancel、有员工档案的员工各发一条员工系统通知「包厢客人离开未付清：请确认能否收回」（正文列包厢、账单号、未付金额、是否已挂起及挂起原因与责任人、处理期限；同一批账单每人只发一次），审计 bar.bill_unpaid_close_notified；没有当班经理也照样登记起算。散台、卡座、吧台位只拦不发。到期仍未付清且未转坏账的由升级作业通知本酒吧持 bar.bill.hang_escalation 的在用员工（店长）与本项目此刻在班的夜班值班经理（含顶班人），只升级一次，审计 bar.bill_unpaid_close_escalated；不默认转坏账。第十八批 AY 段第 342 条 342-R1（BSM:1064「因此台位上要么没有任何消费（空台，无账可结），要么最终累计消费达到最低消费。」）：账单未结清检查之后，台组有消费而累计进度未达台组低消的，409 BAR_TABLE_SESSION_MIN_SPEND_NOT_MET（「本台低消差额 X 元未补足，不得关台：请继续消费，或在订单页「补足低消差额」后结清再关台」），台位仍开台；空台照旧关台，未达最低消费的已付定金照旧没收。第十八批 EI 段第 741 条 741-R3（BSM:1059、BSM:1063）：台组里有消费却没开账单的订单时同样 409 BAR_TABLE_SESSION_BILL_UNSETTLED，提示写明笔数与金额，须先开账单并结清。关台时先按付清重判一次定金退回；未达最低消费（含空台）且没有转坏账账单的才没收，有账单已转坏账的定金保持冻结，由财务处置。",
         "x-auth-context": "staff-token",
         "x-permission": "bar.table.open_close",
         "x-data-scope": "project-merchant",
@@ -98213,7 +98593,7 @@
         ],
         "operationId": "saveBarArrivalReminderPolicy",
         "summary": "配置最晚到店时间前提醒提前分钟数及上下限（按项目）",
-        "description": "第十四批 OBS-13-03（BSM 第 1596 行「最晚到店时间前提醒（提前量业务参数，按项目可配，出厂默认 30 分钟，须同时配置上下限）」）：参数值与上下限须同时填写，1 ≤ 下限 ≤ 参数值 ≤ 上限，否则 400 VALIDATION_FAILED；项目级参数，商户账号 403 CROSS_MERCHANT_FORBIDDEN；留痕含前后值。订台超时作业每轮先对仍占着台位、最晚到店时间落在提前量内的订台各发一次短信提醒（项目按订台 bar_id 取 merchants.project_id；未付定金未占台的自助订台不提醒）。",
+        "description": "第十四批 OBS-13-03（BSM 第 1596 行「最晚到店时间前提醒（提前量业务参数，按项目可配，出厂默认 30 分钟，须同时配置上下限）」）：参数值与上下限须同时填写，1 ≤ 下限 ≤ 参数值 ≤ 上限，否则 400 VALIDATION_FAILED；项目级参数，商户账号 403 CROSS_MERCHANT_FORBIDDEN；留痕含前后值。订台超时作业每轮先对仍占着台位、客人还没到店、最晚到店时间落在提前量内的订台各发一次短信提醒（项目按订台 bar_id 取 merchants.project_id；未付定金未占台的自助订台不提醒）。",
         "x-permission": "bar.reservation.manage",
         "x-data-scope": "project",
         "x-terminal-allowed": [

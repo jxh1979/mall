@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -173,6 +173,8 @@ class BarServiceTests {
                 invitationSigner);
         // 裁决第十三批第 7 条员工代订核对受限必经客人域：手工构造时注入桩（查不到受限会员＝照常代订）。
         entryService.customerService = mock(com.complex.platform.customer.CustomerService.class);
+        entryService.arrivals = mock(BarReservationArrivalService.class);
+        entryService.entryReviews = mock(BarInvitationEntryReviewService.class);
         // 第十四批 OBS-13-03-R6：免费时限内取消登记原路待退经财务域，手工构造时注入桩。
         financeServiceStub = mock(com.complex.platform.finance.FinanceService.class);
         entryService.financeService = financeServiceStub;
@@ -450,7 +452,7 @@ class BarServiceTests {
                 "t1-avail-free", "create", List.of(), "bar_1", "卡座A1", "card_seat", 50000L, 4, "active"));
         BarTableRecord takenTable = service.createTable(new BarTableRequest(
                 "t1-avail-taken", "create", List.of(), "bar_1", "散台A2", "loose_seat", 0L, 2, "active"));
-        barRepository.activeReservedTableIds = java.util.Set.of(takenTable.id());
+        barRepository.activeReservedTableIds = Map.of(takenTable.id(), "reservation_taken");
 
         java.util.List<BarTableAvailabilityRecord> rows = service.listTableAvailability().items();
         java.util.Map<String, Boolean> byId = new java.util.LinkedHashMap<>();
@@ -459,6 +461,8 @@ class BarServiceTests {
         }
         assertThat(byId).containsEntry(freeTable.id(), false);
         assertThat(byId).containsEntry(takenTable.id(), true);
+        // 第十八批 EI 段 739-R5：已预留的台带出占台的订台号，空台为空。
+        assertThat(rows).extracting(BarTableAvailabilityRecord::heldReservationId).containsExactlyInAnyOrder(null, "reservation_taken");
     }
 
     @Test
@@ -783,8 +787,7 @@ class BarServiceTests {
     }
 
     @Test
-    void checkInKeepsDepositPaidAndDoesNotDeduct() {
-        // 第十批 TK-24-R1（BSM L889「定金不抵扣消费」）：到店只留痕，定金保持已支付待判，不再标 settled/deducted。
+    void payDepositRecordsChannelAndTime() {
         BarReservationRecord reservation = reservationWithFixedDeposit("settle", 20000L, 30);
 
         BarReservationRecord paid = service.payReservationDeposit(reservation.id(),
@@ -792,14 +795,7 @@ class BarServiceTests {
         assertThat(paid.depositStatus()).isEqualTo("paid");
         assertThat(paid.depositPaidAt()).isNotNull();
         assertThat(paid.depositChannel()).isEqualTo("aggregate_pay");
-
-        BarReservationRecord checkedIn = service.checkInReservationDeposit(reservation.id(),
-                new BarReservationDepositActionRequest("checkin-settle", "checkin", List.of(), null));
-        assertThat(checkedIn.depositStatus()).isEqualTo("paid");
-        assertThat(checkedIn.depositSettlement()).isNull();
-        assertThat(auditEventRepository.events).extracting(AuditEvent::eventName)
-                .contains("bar.reservation_deposit_paid", "bar.reservation_checked_in")
-                .doesNotContain("bar.reservation_deposit_deducted");
+        assertThat(auditEventRepository.events).extracting(AuditEvent::eventName).contains("bar.reservation_deposit_paid");
     }
 
     @Test
@@ -1249,7 +1245,7 @@ class BarServiceTests {
 
     @Test
     void deliveryRejectsStockManagedProductWhenInventoryIsInsufficientAndKeepsItemUndelivered() {
-        BarReservationRecord reservation = createReservation("reservation-stock", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("reservation-stock", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-stock",
                 "create product",
@@ -1298,7 +1294,7 @@ class BarServiceTests {
 
     @Test
     void deliveryRejectsAlreadyDeliveredOrderItemAndDoesNotDeductStockAgain() {
-        BarReservationRecord reservation = createReservation("reservation-stock-repeat", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("reservation-stock-repeat", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-stock-repeat",
                 "create product",
@@ -1435,7 +1431,7 @@ class BarServiceTests {
 
     @Test
     void deliveryPersistsEvidenceAndPhotoAttachmentsOnTicketEventAndStockMovement() {
-        BarReservationRecord reservation = createReservation("reservation-delivery-evidence", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("reservation-delivery-evidence", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-delivery-evidence",
                 "create product",
@@ -1492,7 +1488,7 @@ class BarServiceTests {
 
     @Test
     void deliveryWithExcessPourRecordsLossAndEmitsLossExceptionWhenOverThreshold() {
-        BarReservationRecord reservation = createReservation("reservation-pour-loss", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("reservation-pour-loss", "bar_1", 2, "vip", 0L);
         // 标准 30ml/杯，损耗阈值 10ml；按杯销售配置（REQ-22）。第十八批 C 段第 17 条：出酒吧台配有采集设备，按设备实际量计损耗。
         equippedCounterStock("inventory_whisky_loss");
         BarProductRecord product = service.createProduct(new BarProductRequest(
@@ -1522,7 +1518,7 @@ class BarServiceTests {
     @Test
     void deliveryRejectsByGlassAtCounterWithPourDeviceWhenActualPourVolumeMissing() {
         // 第十八批 C 段第 17 条（BSM 第 1065 行「配有出酒量采集设备的吧台，实际出酒量必须由设备采集」）：缺实际出酒量 → 拒单。
-        BarReservationRecord reservation = createReservation("reservation-pour-required", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("reservation-pour-required", "bar_1", 2, "vip", 0L);
         equippedCounterStock("inventory_whisky_required");
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-pour-required", "create", List.of(), "bar_1", "Whisky", "spirit", 128800L, null, null,
@@ -1555,7 +1551,7 @@ class BarServiceTests {
     void deliveryByGlassAtCounterWithoutPourDeviceUsesStandardVolumeAndStandardLoss() {
         // 第十八批 C 段第 17 条（BSM 第 1065 行「未配备采集设备的吧台，必须按标准出酒量配酒，也按该标准计算扣减与标准损耗，不得按零损耗记账」；
         // 第十八批裁决 4「标准损耗＝标准出酒量×本酒吧损耗率阈值」，未配置按出厂 5%）：吧台未配设备、不传实际出酒量照常出品。
-        BarReservationRecord reservation = createReservation("reservation-pour-standard", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("reservation-pour-standard", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-pour-standard", "create", List.of(), "bar_1", "Whisky", "spirit", 128800L, null, null,
                 "active", null, null, false, 30, "ml", 10, null, null, null, null));
@@ -1600,7 +1596,7 @@ class BarServiceTests {
 
     @Test
     void deliveryRejectsPartialQuantityAndKeepsOrderInventoryAndTicketPending() {
-        BarReservationRecord reservation = createReservation("reservation-partial-delivery", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("reservation-partial-delivery", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-partial-delivery",
                 "create product",
@@ -1905,7 +1901,7 @@ class BarServiceTests {
 
     @Test
     void deliveryMarksProductionTicketDeliveredWithoutOverwritingCancelledTicket() {
-        BarReservationRecord reservation = createReservation("reservation-production-delivery", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("reservation-production-delivery", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-production-delivery",
                 "create product",
@@ -2862,12 +2858,16 @@ class BarServiceTests {
         setTableMinConsumption(reservation.tableId(), 0L);
         BarProductRecord product = product("dep1", "bar_dep1", 60000L);
 
-        order("dep1-first", "bar_dep1", reservation.tableId(), reservation.id(), product, 1);
+        BarOrderRecord first = order("dep1-first", "bar_dep1", reservation.tableId(), reservation.id(), product, 1);
         assertThat(barRepository.findReservationById(reservation.id())).get()
                 .extracting(BarReservationRecord::depositStatus).isEqualTo("paid");
         assertThat(receivableLedgerService.depositRefunds).isEmpty();
 
-        order("dep1-second", "bar_dep1", reservation.tableId(), reservation.id(), product, 1);
+        BarOrderRecord second = order("dep1-second", "bar_dep1", reservation.tableId(), reservation.id(), product, 1);
+        // 第十八批 EI 段第 741 条 741-R1（操作员规矩：定金等付清了再退）：达标但没付清不退，付清最后一单才退。
+        settle(bill("dep1-first", first.id()), "dep1-first");
+        assertThat(receivableLedgerService.depositRefunds).isEmpty();
+        settle(bill("dep1-second", second.id()), "dep1-second");
         // 复核 money I2（BSM L1062「退款处理中的记录继续关联原付款，只有实际退款成功才记为已退」）：达标只挂原路退款应付，
         // 定金仍为已支付（退款处理中），实付成功后由财务统一回写点置「达标已原路退回」。
         BarReservationRecord settled = barRepository.findReservationById(reservation.id()).orElseThrow();
@@ -2908,8 +2908,8 @@ class BarServiceTests {
         setTableMinConsumption(tableB.id(), 0L);
         BarProductRecord product = product("depab", "bar_depa", 50000L);
 
-        order("depa-1", "bar_depa", a.tableId(), a.id(), product, 2);   // A 100000 ≥ 100000 → A 退
-        order("depb-1", "bar_depa", tableB.id(), b.id(), product, 1);   // B 50000 < 60000 → 不退
+        settle(bill("depa-1", order("depa-1", "bar_depa", a.tableId(), a.id(), product, 2).id()), "depa-1");   // A 100000 ≥ 100000 且付清 → A 退
+        BarOrderRecord orderB = order("depb-1", "bar_depa", tableB.id(), b.id(), product, 1);   // B 50000 < 60000 → 不退
         assertThat(receivableLedgerService.depositRefunds).containsExactly(a.id());
 
         service.mergeTableSessions(sessionA.id(), new BarTableMergeRequest(
@@ -2918,7 +2918,10 @@ class BarServiceTests {
         // 合计阈值 160000、进度 150000 → 并台本身不触发。
         assertThat(receivableLedgerService.depositRefunds).containsExactly(a.id());
 
-        order("depa-2", "bar_depa", a.tableId(), a.id(), product, 1);   // 进度 200000 ≥ 160000 → 只有 B 新退
+        BarOrderRecord orderA2 = order("depa-2", "bar_depa", a.tableId(), a.id(), product, 1);   // 进度 200000 ≥ 160000
+        settle(bill("depa-2", orderA2.id()), "depa-2");
+        assertThat(receivableLedgerService.depositRefunds).as("并入的一侧还没付清").containsExactly(a.id());
+        settle(bill("depb-1", orderB.id()), "depb-1");   // 全部付清 → 只有 B 新退
         assertThat(receivableLedgerService.depositRefunds).containsExactly(a.id(), b.id());
     }
 
@@ -3140,7 +3143,7 @@ class BarServiceTests {
     }
 
     private BarTableSessionRecord openSession(String key, String tableId, String barId, String reservationId) {
-        return service.createTableSession(new BarTableSessionRequest(
+        return open(new BarTableSessionRequest(
                 "session-" + key, "open session", List.of(), barId, null,
                 tableId, reservationId, null, 2, "staff_sales", "staff_service", "supervisor_1"));
     }
@@ -3388,7 +3391,7 @@ class BarServiceTests {
     @Test
     void splitReevaluatesDepositsPerResultGroup() {
         // BSM L1062「拆台时，各笔尚未处置定金按照其在当前有效并台链中的台位归属关联到对应拆分结果，再按该结果台位或台组的
-        // 最低消费进度判断」：合并达标前拆台，达标的一侧定金退、未达标一侧仍 paid。
+        // 最低消费进度判断」：合并达标前拆台，达标并付清的一侧定金退（第十八批 EI 段 741-R1）、未达标一侧仍 paid。
         BarReservationRecord a = reservationWithFixedDeposit("spld", 20000L, 30); // bar_spld，台位低消 100000
         BarTableRecord tableB = createTable("spld-b", "bar_spld", "active", 60000L);
         BarReservationRecord b = pendingDeposit(service.createReservation(new BarReservationRequest(
@@ -3399,10 +3402,12 @@ class BarServiceTests {
         BarTableSessionRecord sessionA = openSession("spld-a", a.tableId(), "bar_spld", a.id());
         BarTableSessionRecord sessionB = openSession("spld-b", tableB.id(), "bar_spld", b.id());
         merge("spld", sessionA, sessionB);
-        order("spld-1", "bar_spld", a.tableId(), a.id(), product("spld", "bar_spld", 60000L), 2); // 120000 < 合计 160000
+        BarOrderRecord order = order("spld-1", "bar_spld", a.tableId(), a.id(), product("spld", "bar_spld", 60000L), 2); // 120000 < 合计 160000
         assertThat(receivableLedgerService.depositRefunds).isEmpty();
 
         service.splitTableSessions(sessionA.id(), split("spld", sessionA, "last_merge", null, List.of()));
+        assertThat(receivableLedgerService.depositRefunds).as("拆开后达标，还没付清").isEmpty();
+        settle(bill("spld-1", order.id()), "spld-1");
 
         assertThat(receivableLedgerService.depositRefunds).containsExactly(a.id());
         assertThat(barRepository.findReservationById(b.id())).get()
@@ -3424,9 +3429,9 @@ class BarServiceTests {
     }
 
     /**
-     * 第十八批 T 段 157-R1：下单闸按「有开台会话按台组、无会话按台位」判最低消费（BSM:1064、ENUM:117）。本类没有接开台会话服务
-     * （BarOrderService.serviceResponsibilities 为空），下单闸只能走无会话的台位口径逐单判；考台组阈值、进度、定金、留款的用例开台后
-     * 用它把台位低消改掉，台组阈值仍取开台时的会话低消快照。
+     * 第十八批 EI 段 739-R1/R2：有低消的台位开台须带首单、没开台不能单独成单（BSM:1065、ENUM:117）。本类没有接开台会话服务
+     * （BarOrderService.serviceResponsibilities 为空），下单闸只能走无会话的台位口径；首单闸在 BarMinSpendOpenProdHttpTests 真库上验，
+     * 这里考台组阈值、进度、定金、留款的用例用它改台位低消，台组阈值取会话低消快照（见 {@link #open}）。
      */
     private void setTableMinConsumption(String tableId, long minConsumptionCent) {
         BarTableRecord t = barRepository.findTableById(tableId).orElseThrow();
@@ -3434,8 +3439,19 @@ class BarServiceTests {
                 t.capacity(), t.allowedPassFreeGuestCount(), minConsumptionCent, t.currency(), t.status(), t.createdAt(), Instant.now()));
     }
 
+    /** 台位低消先置 0 开台，再把原低消写回会话低消快照（等同已带首单开好台的会话）；台位低消留 0，后续下单不再过首单闸。 */
+    private BarTableSessionRecord open(BarTableSessionRequest request) {
+        long min = barRepository.findTableById(request.tableId()).orElseThrow().minConsumptionCent();
+        setTableMinConsumption(request.tableId(), 0L);
+        BarTableSessionRecord o = service.createTableSession(request);
+        return barRepository.saveTableSession(new BarTableSessionRecord(o.id(), o.barId(), o.merchantId(), o.businessDate(), o.tableId(),
+                o.reservationId(), o.customerId(), o.guestCount(), min, o.allowedPassFreeGuestCountSnapshot(), o.salesStaffId(),
+                o.serviceStaffId(), o.guestSource(), o.status(), o.openedAt(), o.closedAt(), o.sourceSessionId(), o.sessionVersion(),
+                o.createdAt(), o.updatedAt()));
+    }
+
     private BarTableSessionRecord createSession(String key, String tableId, String barId, String merchantId) {
-        return service.createTableSession(new BarTableSessionRequest(
+        return open(new BarTableSessionRequest(
                 "session-" + key,
                 "open session",
                 List.of("att_session"),
@@ -3480,7 +3496,7 @@ class BarServiceTests {
 
     @Test
     void voidDeliveredOrderItemReturnsStockAndDeductsBill() {
-        BarReservationRecord reservation = createReservation("void-return", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("void-return", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-void-return", "create product", List.of(), "bar_1", "Champagne", "spirit",
                 100000L, null, null, "active", "inventory_void_return", "bar_1", true, null, null, null, null, null, null, null));
@@ -3606,7 +3622,7 @@ class BarServiceTests {
 
     @Test
     void voidRejectionReversesStockAndBillBackToPreVoidState() {
-        BarReservationRecord reservation = createReservation("void-rej-reverse", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("void-rej-reverse", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-void-rej-reverse", "create product", List.of(), "bar_1", "Champagne", "spirit",
                 100000L, null, null, "active", "inventory_void_rej_reverse", "bar_1", true, null, null, null, null, null, null, null));
@@ -3656,7 +3672,7 @@ class BarServiceTests {
 
     @Test
     void voidApprovalKeepsAppliedSideEffectsWithoutReversal() {
-        BarReservationRecord reservation = createReservation("void-appr-keep", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("void-appr-keep", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-void-appr-keep", "create product", List.of(), "bar_1", "Champagne", "spirit",
                 100000L, null, null, "active", "inventory_void_appr_keep", "bar_1", true, null, null, null, null, null, null, null));
@@ -3696,7 +3712,7 @@ class BarServiceTests {
 
     @Test
     void voidRejectionReversalIsIdempotentBecauseSecondDecisionIsBlocked() {
-        BarReservationRecord reservation = createReservation("void-rej-idem", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("void-rej-idem", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-void-rej-idem", "create product", List.of(), "bar_1", "Champagne", "spirit",
                 100000L, null, null, "active", "inventory_void_rej_idem", "bar_1", true, null, null, null, null, null, null, null));
@@ -3745,7 +3761,7 @@ class BarServiceTests {
     void voidRejectionDeductsStockOnlyOnceForUnsettledWaiverReversalBranch() {
         // 未结账单 void 驳回：库存回补→驳回重新扣减（waiver_reversal 加回应付）。
         // 红线：行锁 + status==pending 守卫使第二次 reject 被拒，库存只扣一次，waiver_reversal 仅一条。
-        BarReservationRecord reservation = createReservation("void-rej-once", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("void-rej-once", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-void-rej-once", "create product", List.of(), "bar_1", "Champagne", "spirit",
                 100000L, null, null, "active", "inventory_void_rej_once", "bar_1", true, null, null, null, null, null, null, null));
@@ -3800,7 +3816,7 @@ class BarServiceTests {
 
     /** 造一笔「已出品 + 已出账单」的高价值明细（单价 3000 元 × 2 = 6000 元 > 默认阈值 5000 元）。 */
     private HighValueVoidFixture highValueDeliveredItem(String key, long unitPriceCent, int quantity) {
-        BarReservationRecord reservation = createReservation(key, "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation(key, "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-" + key, "create product", List.of(), "bar_1", "Vintage Champagne", "wine",
                 unitPriceCent, null, null, "active", "inventory_" + key, "bar_1", true, null, null, null, null, null, null, null));
@@ -3883,7 +3899,7 @@ class BarServiceTests {
     @Test
     void highValueVoidRequestedBeforeTheBillReducesTheBillOnApproval() {
         highValueStub.highValue = true;
-        BarReservationRecord reservation = createReservation("void-before-bill", "bar_1", 2, "vip", 50000L);
+        BarReservationRecord reservation = createReservation("void-before-bill", "bar_1", 2, "vip", 0L);
         BarProductRecord product = service.createProduct(new BarProductRequest(
                 "product-void-before-bill", "create product", List.of(), "bar_1", "Vintage Champagne", "wine",
                 300_000L, null, null, "active", "inventory_void-before-bill", "bar_1", true, null, null, null, null, null, null, null));
@@ -4314,7 +4330,7 @@ class BarServiceTests {
     }
 
     private BarReservationRecord createReservation(String key, String barId, int allowedFreeGuests) {
-        return createReservation(key, barId, allowedFreeGuests, "card_seat", 50000L);
+        return createReservation(key, barId, allowedFreeGuests, "card_seat", 0L);
     }
 
     private BarReservationRecord createReservation(String key, String barId, int allowedFreeGuests, String tableType,
@@ -4651,10 +4667,10 @@ class BarServiceTests {
 
     private static final class InMemoryBarRepository implements BarRepository {
         @Override public void setReservationArchiveReason(String id, String reason) { }
-        java.util.Set<String> activeReservedTableIds = java.util.Set.of();
+        Map<String, String> activeReservedTableIds = Map.of();
 
         @Override
-        public java.util.Set<String> listActiveReservedTableIds() {
+        public Map<String, String> listActiveReservedTableIds() {
             return activeReservedTableIds;
         }
 

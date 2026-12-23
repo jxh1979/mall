@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -172,6 +172,8 @@ final class ServerModuleRoutes {
                     Map.entry("/api/v1/platform/merchants/{merchant_id}/pour-loss-rate", "governance"),
                     Map.entry("/api/v1/platform/merchants/{merchant_id}/staff-booking-no-show-limit", "governance"),
                     Map.entry("/api/v1/platform/merchants/{merchant_id}/table-transfer-limit", "governance"),
+                    // 第十八批 EI 段 740-R4：到店顺延时长也只有商户页调。
+                    Map.entry("/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension", "governance"),
                     // 第十八批 BL 段第 388 条：新建、修改空间只有集团/综合体拓扑页调（列表被治理、招商、能耗、营业时间共用，不判）。
                     Map.entry("POST /api/v1/platform/spaces", "governance"),
                     Map.entry("PUT /api/v1/platform/spaces/{space_id}", "governance"),

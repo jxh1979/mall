@@ -1,5 +1,6 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { RowActions, type RowAction } from "../components/RowActions";
+import { KEY_VALUE_LABELS } from "../i18n/fieldLabels";
 import type { AdminPageProps, BarReservationRow } from "../types";
 
 const MANAGE = ["bar.reservation.manage"];
@@ -10,6 +11,11 @@ export function reservationArchiveLabel(row: BarReservationRow): string | null {
   if (row.deleteStatus === "pending") return "待审批删除";
   if (row.archivedAt) return "已存档";
   return null;
+}
+
+/** 第十八批 EI 段第 740 条 740-R3：台位超时释放的单独原因（到店未达最低消费）。 */
+export function holdReleaseReasonLabel(row: BarReservationRow): string {
+  return KEY_VALUE_LABELS.hold_release_reason?.[row.holdReleaseReason ?? ""] ?? "—";
 }
 
 type Props = Pick<AdminPageProps, "api" | "user" | "effectivePermissions" | "setActionResult" | "setGlobalError"> & {
@@ -34,6 +40,17 @@ export function BarReservationLifecycleActions({ api, user, effectivePermissions
     if (reason === null) return null;
     if (!reason.trim()) { setGlobalError(emptyError); return null; }
     return reason.trim();
+  }
+
+  // 第十八批 EI 段第 740 条 740-R2（BSM:1063「系统保留其到店记录」）：客人到店先登记，没点够最低消费开不了台的，台位再顺延保留。
+  async function checkIn() {
+    try {
+      await api.post(`${base}/checkin`, {});
+      setActionResult({ action: "bar_reservation_checked_in", id: row.id });
+      await onChanged();
+    } catch (e) {
+      setGlobalError(e instanceof Error ? e.message : "登记到店失败");
+    }
   }
 
   async function archive(on: boolean) {
@@ -83,6 +100,11 @@ export function BarReservationLifecycleActions({ api, user, effectivePermissions
         { key: "unarchive", label: "取消存档", permissions: MANAGE, onClick: () => void archive(false), testId: `${prefix}-unarchive-${row.id}` },
         { key: "delete-request", label: isMaster ? "直接删除" : "申请删除", permissions: MANAGE, danger: true, onClick: () => void requestDelete(), testId: `${prefix}-delete-request-${row.id}` },
       ]
-    : [{ key: "archive", label: "存档", permissions: MANAGE, onClick: () => void archive(true), testId: `${prefix}-archive-${row.id}` }];
+    : [
+        ...(row.status === "reserved" && row.holdStatus === "held" && !row.arrivedAt
+          ? [{ key: "checkin", label: "登记到店", permissions: MANAGE, onClick: () => void checkIn(), testId: `${prefix}-checkin-${row.id}` }]
+          : []),
+        { key: "archive", label: "存档", permissions: MANAGE, onClick: () => void archive(true), testId: `${prefix}-archive-${row.id}` },
+      ];
   return <RowActions actions={actions} permissionsState={effectivePermissions} testId={`${prefix}-actions-${row.id}`} />;
 }

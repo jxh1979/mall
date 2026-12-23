@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.25
+// 文件版本：V0.26
 
 import static com.complex.platform.bar.BarBillRecords.*;
 import static com.complex.platform.bar.BarValidation.*;
@@ -30,7 +30,7 @@ public class BarBillingService {
     BarPayrollSourceService payrollSources;
     @org.springframework.beans.factory.annotation.Autowired
     BarPayrollRefundService payrollRefunds;
-    // 第十批 TK-24-R3：结账补足低消后判定金达标退回（字段注入免改构造点；单测手工置位）。
+    // 第十批 TK-24-R3、第十八批 EI 段 741-R2：账单结清后判定金退回（字段注入免改构造点；单测手工置位）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     BarDepositSettlementService depositSettlements;
     // 第十八批 DE 段第 461 条 461-R2：账单奖励对不挂商户的项目侧账号按账单所属酒吧的项目核（字段注入免改构造点；单测未注入即照旧核商户）。
@@ -402,6 +402,7 @@ public class BarBillingService {
             if (merchantRewards != null) merchantRewards.tryCreateForBarBill(bill.id());
             resettleCommission(closedBill);
             if (suspensions != null) suspensions.onBillSettled(closedBill);
+            if (depositSettlements != null) depositSettlements.onBillSettled(closedBill.id());
             return closedBill;
         }
         long settlementAmount = actual.settlementAmountCent() == null
@@ -496,6 +497,7 @@ public class BarBillingService {
         // 第十八批 T 段第 157 条 157-R2：本单账单全部结清即挂起置已结清（同一事务）。
         resettleCommission(settledBill);
         if (suspensions != null) suspensions.onBillSettled(settledBill);
+        if (depositSettlements != null) depositSettlements.onBillSettled(settledBill.id());
         // 第十一批 TK-04-R3（BSM L823「仅完成支付都不视为……履约完成」）：结清时若出品已全部送达才生成，否则待最后一项送达。
         if ("settled".equals(settledBill.settlementStatus()) && merchantRewards != null) {
             merchantRewards.tryCreateForBarBill(bill.id());
@@ -784,8 +786,6 @@ public class BarBillingService {
             reconcileRewards(bill.id());
         }
         if ("refund".equals(type) && refundStatus != null) refundStatus.refresh(bill.id());
-        // 第十批 TK-24-R3（BSM L1064「结账补足的差额按普通消费计入」）：补足后重判台组进度，达标即退定金。
-        if ("min_spend_top_up".equals(type) && depositSettlements != null) depositSettlements.evaluateForOrder(bill.orderId());
         return savedAdjustment;
     }
 

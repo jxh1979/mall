@@ -1,4 +1,4 @@
-# 全链路操作留痕与终端开关 PRD V0.28
+# 全链路操作留痕与终端开关 PRD V0.29
 
 > **口径修订（2026-08-06 R10）：票务「核销预检」两步流已废止**——ENUM「核销记录状态」条 明确核销记录状态**共六态**（成功／拒绝（规则不允许）／失败（设备或网络原因）／已冲正／待复核／异常）、「**不设「预检通过」态**」，且「**检票环节内部为一次动作：扫码即核销，不设先预检、后确认的两次操作**」（DEC-R6-08 / 第三轮用户裁决 UD-11）。本文原有的 `preview_passed` 状态、`verification.previewed` 事件、`/verifications/preview` 预检端点与「预检 → 确认」两步核销流程**一律废止**，废止处就地标注；已实现的端点、事件与取值待代码轮下线，期间不得新增调用、不得新写入。**限定**：本条只针对票务核销域的预检；酒吧年龄/人脸核验预检、运行配置预检、分红预检等其他域的「预检」不受影响。
 
@@ -528,7 +528,7 @@ flowchart TD
 
 > 实现现状（第十八批 M 段第 109 条）：外包账号（含后台建号时挂了所属商户的）不是商户账号，带终端头的非设备绑定型请求同样按 Web 前端判总开关、模块开关（外包工作台 `tcs_web_mod_vendor`）与灰度，前端自报商户网页门户也一样（PGM:745「……Web 前端（业务人员，客人无网页端）……商户网页门户……」；BSM:1879-1881「商户侧页面｜餐饮、零售、酒吧等商户」）。
 
-> 实现现状（第十八批 M 段第 116 条）：员工私人手机能做什么由服务端按设备类型下发（`GET /api/v1/terminals/staff-app-functions`）；终端总开关拦截器对可信终端为私人手机的请求只放行低风险功能清单内的接口，其余读写一律 403 `TERMINAL_NOT_ALLOWED` 并留痕 `terminal.access_rejected`（reason=`private_phone_function_not_allowed`）（PGM:747「……员工自有手机只开放低风险功能……」；PGM:744；PGM:738「访问被拒绝也要留痕……」）。清单见终端页面 PRD §8.5。第十八批 O 段第 130 条：平板同样按设备类型下发，只给 `bar_order`、`tablet_pos` 两项，拦截器对可信终端为平板的请求只放行这两项功能的接口（另含取本清单、设备绑定与登记签名公钥），其余读写一律 403 `TERMINAL_NOT_ALLOWED` 并留痕 `terminal.access_rejected`（reason=`tablet_function_not_allowed`）（BSM:1901「只做酒吧点酒下单，绑定酒吧和卡座，校验最低消费，支持扫码支付。」；PGM:634「平板只负责酒吧点酒下单。」）；清单见终端页面 PRD §10。
+> 实现现状（第十八批 M 段第 116 条）：员工私人手机能做什么由服务端按设备类型下发（`GET /api/v1/terminals/staff-app-functions`）；终端总开关拦截器对可信终端为私人手机的请求只放行低风险功能清单内的接口，其余读写一律 403 `TERMINAL_NOT_ALLOWED` 并留痕 `terminal.access_rejected`（reason=`private_phone_function_not_allowed`）（PGM:747「……员工自有手机只开放低风险功能……」；PGM:744；PGM:738「访问被拒绝也要留痕……」）。清单见终端页面 PRD §8.5。第十八批 O 段第 130 条：平板同样按设备类型下发，只给 `bar_order`、`tablet_pos` 两项，拦截器对可信终端为平板的请求只放行这两项功能的接口（另含取本清单、设备绑定与登记签名公钥），其余读写一律 403 `TERMINAL_NOT_ALLOWED` 并留痕 `terminal.access_rejected`（reason=`tablet_function_not_allowed`）（BSM:1901「只做酒吧点酒下单，绑定酒吧和卡座，校验最低消费，支持扫码支付。」；PGM:634「平板只负责酒吧点酒下单。」）；清单见终端页面 PRD §10。第十八批 EI 段第 739 条 739-R5：平板的 `tablet_pos` 加放行 `POST /api/v1/bar/table-sessions`，平板可开台并同时提交首单，关台、转台、并台、拆台照旧不在平板办（BSM:1065）。
 
 ### 5.3 开关层级
 
@@ -565,6 +565,8 @@ flowchart TD
 > 实现现状（2026-11-19 第十八批 BA 段第 323 条 323-R1、323-R2（含控制席并入）与第 327 条 327-R1，「模块关闭」行；PGM:737「关闭后菜单不可见或不可点，接口也要拒绝业务动作。」；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：同路径写方法只有一组页面调的按方法补登——`POST /api/v1/access/users`（`access`）、`POST /api/v1/inventory/items`（`inventory`）、`POST /api/v1/finance/ar-ap-items/{id}/payments`（`finance`）、`POST /api/v1/amusement/projects`（`amusement`）、`POST /api/v1/ticketing/ticket-types`（`ticketing`）；项目权益列表 `GET /api/v1/amusement/projects/{id}/entitlements` 归 `amusement`、绑定权益（同路径 `POST`）归 `ticketing`；只有票务策略页调的 `/api/v1/bar/catalog/products`、到期提醒 `/api/v1/ticketing/expiry-reminder-policies`、到店提醒 `/api/v1/bar/arrival-reminder-policies` 归 `ticketing`；存酒一族 `/api/v1/inventory/saved-bottles` 归 `bar`，其 `reminder-policy`、`manual-pickup-policy`、`renewal-policy` 三个策略子路径归 `overview`；退出公告策略 `/api/v1/loyalty/stored-value/merchant-card-exit-notice-policy` 与首页内容 `/api/v1/home-contents` 归 `governance`；商户网页门户的卡片退出通知 `/api/v1/merchant-portal/card-exit-notices` 不再不判，随 `/api/v1/merchant-portal` 前缀归商户专区（`merchant`）。所属模块关闭时上述接口 403 `TERMINAL_DISABLED`。几组共用的列表（`GET /api/v1/access/users`、`GET /api/v1/inventory/items`、`GET /api/v1/finance/ar-ap-items/{id}/payments`、`GET /api/v1/amusement/projects`、`GET /api/v1/ticketing/ticket-types`）照旧不判。
 
 > 实现现状（2026-12-22 第十八批 EP 段第 664 条 664-R3，「模块关闭」行；PGM:719；PGM:737）：外包维保工单页开始调两个商户工单接口后，「派给我的」列表 `/api/v1/merchant-service/work-orders/assigned-to-me` 在网页端只有这一页调，归 `vendor`；追加处理 `/api/v1/merchant-service/work-orders/{id}/actions` 由治理组商户工单页与外包工单页共用，不判。`/api/v1/merchant-service` 其余接口仍归 `governance`。关掉「治理」模块时，外包照常看、处理派给自己的商户工单。
+
+> 实现现状（2026-12-22 第十八批 EI 段第 740 条 740-R4，「模块关闭」行；PGM:719；PGM:737）：酒吧到店顺延时长 `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` 只有「组织与商户档案」页调，与转台次数上限一样归 `governance`；关掉「治理」模块时 403 `TERMINAL_DISABLED`。
 
 ### 5.5 灰度层：独立的最细粒度级别（2026-07-22 用户裁决 R-10 重裁，取代 2026-06-07 switch-3 旧口径）
 
@@ -883,6 +885,7 @@ flowchart TD
 
 | 日期 | 类型 | 位置 | 内容 | 原因/依据 |
 |---|---|---|---|---|
+| 2026-12-22 | 改 | 版本、§5.2、§5.4 | V0.29：第十八批 EI 段——第 739 条平板放行开台接口，可开台并同时提交首单；第 740 条酒吧到店顺延时长归「治理」模块 | BSM:1063、BSM:1065；PGM:719；待开发清单第 739、740 条 |
 | 2026-12-22 | 改 | 版本、§5.4 | V0.28：第十八批 EP 段第 664 条 664-R3——商户工单「派给我的」列表归「外包工作台」模块，追加处理由两组页面共用、不判模块 | PGM:719「开关关闭时，端或模块就不能用；开关打开后，也还要继续看员工权限……」；待开发清单第 664 条 |
 | 2026-12-22 | 改 | 版本、§1、§5.2 | V0.27：第十八批 FT 段第 472、883 条，终端叫法改为业务 HTML 十一类原词，终端表补独立经销商 Web 门户 | PGM:745、ENUM:233；待开发清单第 472、883 条 |
 | 2026-12-22 | 增 | 版本、顶部收口、§1A、§4.1、§4.1.6 | V0.26：第十八批 FS 段第 677 条——准入事件补 `admission.scope_rejected`（对象归其他商户，准入前拒绝、不送审），现行 `admission.*` 由六个变七个 | PGM:528；待开发清单第 677 条 |

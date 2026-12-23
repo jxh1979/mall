@@ -1,4 +1,4 @@
-// 文件版本：V0.55
+// 文件版本：V0.56
 export type AdminUser = {
   id: string;
   username: string;
@@ -320,6 +320,8 @@ export type BarTableRow = {
   pendingClearOverdue?: boolean;
   // ROOT-03-R19（ENUM 第 100 行排他预留）：正占着该台位的订台号（已预留）；没有为空。
   heldReservationId?: string | null;
+  /** 第十八批 EI 段 739-R4（BSM:1065）：最低消费（分），0＝没有最低消费。 */
+  minConsumptionCent?: number;
 };
 
 export type BarReservationRow = {
@@ -343,6 +345,10 @@ export type BarReservationRow = {
   // 第十八批 AU 段第 265 条 265-R2（BSM:577）：存档时点（空＝未存档）与删除审批状态（none/pending）。
   archivedAt?: string | null;
   deleteStatus?: string;
+  // 第十八批 EI 段第 740 条 740-R2、R3（BSM:1063）：占台状态（held/released，空＝没占过）、到店时刻与超时释放的单独原因。
+  holdStatus?: string | null;
+  arrivedAt?: string | null;
+  holdReleaseReason?: string | null;
 };
 
 /** 第十八批 C 段第 15 条：员工代订权限停用记录（GET /api/v1/bar/staff-booking-suspensions）。 */
@@ -375,6 +381,8 @@ export type BarTableSessionRow = {
   openedAt?: string;
   closedAt?: string | null;
   sessionVersion?: number;
+  /** 第十八批 EI 段 739-R1：随本次开台提交的首单编号，只在开台响应里有。 */
+  firstOrderId?: string | null;
 };
 
 

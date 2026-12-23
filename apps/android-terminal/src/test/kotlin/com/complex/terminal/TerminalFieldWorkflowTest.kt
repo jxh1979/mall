@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -997,6 +997,57 @@ class TerminalFieldWorkflowTest {
     assertEquals(keys[3], keys[4], "限速（429）后再下单，沿用原编号")
     assertTrue(keys[5] != keys[4], "被明确拒绝（400）后再下单，换新编号")
     assertTrue(keys[6] != keys[5], "购物车不同，换新编号")
+  }
+
+  // 第十八批 EI 段 739-R5（BSM:1065「有最低消费的台位，所选可计入最低消费的商品金额达到该台位适用的最低消费，才能确认开台并提交首单」；
+  // BSM:1081 吧台直点「不占用台位，也不参与最低消费」）：平板点单——空闲的低消台位（吧台位除外）走开台带首单，已开台与低消 0 的照旧下单。
+  @Test
+  fun onlyIdleMinimumSpendSeatsOpenWithTheFirstOrder() {
+    fun row(status: String, minimum: Long, type: String = "card_seat") =
+      BarTableAvailabilityRow(id = "t", status = status, minConsumptionCent = minimum, tableType = type)
+    assertEquals(listOf(true, false, false, false),
+      listOf(row("active", 68000), row("opened", 68000), row("active", 0), row("active", 68000, "bar_counter")).map { opensWithFirstOrder(it) })
+    assertEquals("本台最低消费 ¥680.00，还差 ¥80.00，选够才能开台", barFirstOrderGapText(row("active", 68000), 60000))
+    assertEquals(null, barFirstOrderGapText(row("active", 68000), 70000))
+    assertEquals(null, barFirstOrderGapText(row("opened", 68000), 3800))
+  }
+
+  @Test
+  fun openingWithTheFirstOrderIsOneSubmissionAndCarriesTheHeldReservation() {
+    val captured = mutableListOf<StubHttpClient.Captured>()
+    val api = newApi(replying(captured,
+      envelope("""[{"id":"seat-1","bar_id":"bar-1","table_type":"card_seat","min_consumption_cent":68000,"status":"active","reserved":true,"held_reservation_id":"res-1"},
+        {"id":"seat-2","bar_id":"bar-1","table_type":"card_seat","min_consumption_cent":68000,"status":"active","reserved":false}]"""),
+      null,
+      envelope("""{"id":"session-1","status":"open","first_order_id":"order-1"}"""),
+      envelope("""{"id":"session-2","status":"open","first_order_id":"order-2"}"""),
+    ))
+    val (held, free) = api.listBarTableAvailability()
+    val keys = TerminalOperationKeys()
+    val wine = listOf(mapOf("product_id" to "wine-1", "quantity" to "7"))
+
+    assertFailsWith<java.io.IOException> { api.openBarTableWithFirstOrder("bar-1", held, 3, wine, keys) }
+    val order = api.openBarTableWithFirstOrder("bar-1", held, 3, wine, keys)
+    assertEquals("order-2", api.openBarTableWithFirstOrder("bar-1", free, 2, wine, keys).id)
+
+    assertEquals("order-1", order.id, "用首单号进结账")
+    assertEquals(List(3) { "/api/v1/bar/table-sessions" }, captured.drop(1).map { it.path })
+    assertEquals(captured[1].body, captured[2].body, "没拿到结果再提交，沿用原编号")
+    listOf("\"table_id\":\"seat-1\"", "\"guest_count\":3", "\"reservation_id\":\"res-1\"", "\"items\":[{\"product_id\":\"wine-1\",\"quantity\":\"7\"}]")
+      .forEach { assertTrue(it in captured[2].body, "${captured[2].body} 缺 $it") }
+    assertTrue("reservation_id" !in captured[3].body, captured[3].body)
+  }
+
+  @Test
+  fun rejectedFirstOrderShowsTheServerReason() {
+    val captured = mutableListOf<StubHttpClient.Captured>()
+    val api = newApi(replying(captured, StubResponse(409,
+      """{"code":"CONFLICT","detail_code":"BAR_MIN_CONSUMPTION_NOT_MET","message":"所选商品未达到该台位最低消费，不能开台或提交首单"}""")))
+    val error = assertFailsWith<ApiException> {
+      api.openBarTableWithFirstOrder("bar-1", BarTableAvailabilityRow(id = "seat-1"), 2, listOf(mapOf("product_id" to "wine-1", "quantity" to "1")), TerminalOperationKeys())
+    }
+    assertTrue("所选商品未达到该台位最低消费" in apiErrorText(error), apiErrorText(error))
+    assertEquals("/api/v1/bar/table-sessions", captured.single().path)
   }
 
   private fun okJson(body: String): HttpResponse<String> = StubResponse(200, body)

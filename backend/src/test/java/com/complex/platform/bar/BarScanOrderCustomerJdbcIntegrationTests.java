@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -154,6 +154,34 @@ class BarScanOrderCustomerJdbcIntegrationTests {
                 .andExpect(jsonPath("$.data.items[0].quantity").value(2))
                 .andExpect(jsonPath("$.data.items[0].served").value(false))
                 .andExpect(jsonPath("$.data.total_cent").value(7600));
+    }
+
+    /** 第十八批 EI 段 739-R2（BSM:1065 低消只卡首单；BSM:1080 转台后「不足部分继续消费」）：台上已有消费、转到低消更高的散台后，扫码加一小单不再被拒。 */
+    @Test
+    void laterScanOrderIsNotCheckedAgainstTheMinimum() throws Exception {
+        ResultActions first = scanOrder(null, List.of(Map.of("product_id", beer, "quantity", 2))).andExpect(status().isOk());
+        f.markPaid(CustomerTicketPaymentFixture.read(first, "$.data.payment_intent_id"));
+        confirm(CustomerTicketPaymentFixture.read(first, "$.data.scan_order_id")).andExpect(status().isOk());
+        jdbc.update("UPDATE bar_table_sessions SET min_consumption_snapshot_cent = 30000 WHERE id = ?", sessionId);
+        scanOrder(null, List.of(Map.of("product_id", beer, "quantity", 1))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.amount_cent").value(3800));
+    }
+
+    /** 第十八批 EI 段 741-R2②（BSM:1062「达标时，各笔定金分别原路退回」；操作员规矩：定金等付清了再退）：扫码点单付款即结清，凭订台开的台当场挂定金退款；付款的客人没有商户身份，也照样成单。 */
+    @Test
+    void paidScanOrderRefundsTheReservationDeposit() throws Exception {
+        String reservation = "res_scan_" + f.suffix;
+        jdbc.update("INSERT INTO bar_reservations(id,bar_id,merchant_id,table_id,reserved_at,guest_count,deposit_amount_cent,deposit_status,deposit_channel,"
+                + "deposit_paid_at,order_source,status,created_at,updated_at,latest_arrival_at,hold_status)"
+                + " VALUES(?,?,?,?,now(),2,20000,'paid','wechat',now(),'miniapp','reserved',now(),now(),now() + interval '1 hour','released')",
+                reservation, merchant, merchant, looseTable);
+        jdbc.update("UPDATE bar_table_sessions SET reservation_id = ? WHERE id = ?", reservation, sessionId);
+        ResultActions created = scanOrder(null, List.of(Map.of("product_id", beer, "quantity", 2))).andExpect(status().isOk());
+        f.markPaid(CustomerTicketPaymentFixture.read(created, "$.data.payment_intent_id"));
+        confirm(CustomerTicketPaymentFixture.read(created, "$.data.scan_order_id")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("paid"));
+        assertThat(jdbc.queryForMap("SELECT merchant_id, amount_cent FROM ar_ap_items WHERE source_type = 'bar_deposit_refund' AND source_id = ?",
+                reservation)).containsEntry("merchant_id", merchant).containsEntry("amount_cent", 20_000L);
     }
 
     @Test

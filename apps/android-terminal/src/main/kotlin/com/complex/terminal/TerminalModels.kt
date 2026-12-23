@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -993,6 +993,8 @@ data class BarTableAvailabilityRow(
   val minConsumptionCent: Long? = null,
   val status: String? = null,
   val reserved: Boolean? = null,
+  // 第十八批 EI 段 739-R5：正占着该台位的订台号，平板为该客人开台时带上。
+  val heldReservationId: String? = null,
 )
 
 @Serializable

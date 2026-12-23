@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -94,7 +94,9 @@ final class JdbcBarRowMapper {
                 nullableInstant(resultSet, "latest_arrival_at"),
                 resultSet.getString("hold_status"),
                 resultSet.getString("remark"),
-                resultSet.getString("archive_reason")
+                resultSet.getString("archive_reason"),
+                nullableInstant(resultSet, "arrived_at"),
+                resultSet.getString("hold_release_reason")
         );
     }
 

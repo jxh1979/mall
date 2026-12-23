@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -105,6 +105,10 @@ public class BarTableSessionService {
         checkMerchantOwnership(table.merchantId());
         if (!"active".equals(table.status())) {
             throw ApiException.conflict("BAR_TABLE_NOT_OPENABLE", "该台位未启用");
+        }
+        // 第十八批 EI 段 739-R3（BSM:1065「未达到的不允许开台或提交首单」）：本接口不收商品，有最低消费的台位只能走开台会话。
+        if (table.minConsumptionCent() > 0) {
+            throw ApiException.conflict("BAR_MIN_CONSUMPTION_NOT_MET", "该台位有最低消费，请走开台并选好首单");
         }
         String reservationId = requireText(actual.reservationId(), "reservation_id");
         BarReservationRecord reservation = repository.findReservationById(reservationId)
@@ -212,6 +216,11 @@ public class BarTableSessionService {
         }
         if (!"active".equals(table.status()) && !"opened".equals(table.status())) {
             throw ApiException.conflict("BAR_TABLE_NOT_OPENABLE", "该台位当前不可开台");
+        }
+        // 第十八批 EI 段 739-R1（BSM:1065「有最低消费的台位，所选可计入最低消费的商品金额达到该台位适用的最低消费，才能确认开台并提交首单」）：
+        // 没带首单先拦，此时占台还没放；带了的由 BarService 在同一事务里成单判金额，不达标整笔回滚。
+        if (table.minConsumptionCent() > 0 && !actual.hasItems()) {
+            throw ApiException.conflict("BAR_MIN_CONSUMPTION_NOT_MET", "该台位有最低消费，须同时选好达到最低消费的首单商品才能开台");
         }
         Instant now = Instant.now();
         // 第十八批 I 段 86-R3（BSM 第 1077 行「主责服务提供人按当日该场次排班指派到该卡座，同一卡座在不同场次可以更换」；DEC-R4-2026-08-04-25）：

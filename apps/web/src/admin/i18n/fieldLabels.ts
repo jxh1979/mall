@@ -1,4 +1,4 @@
-// 文件版本：V1.06
+// 文件版本：V1.07
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -3284,6 +3284,13 @@ export const FIELD_LABELS: Record<string, string> = {
   has_consent_reference: "已附授权同意凭据",
   credential_provisioned: "已发放登录凭证",
   arrived_quantity: "到货数量",
+  // 第十八批 EI 段第 740 条（BSM:1063）：订台的到店时刻与台位超时释放的单独原因。
+  arrived_at: "到店时间",
+  hold_release_reason: "释放原因",
+  // 第十八批 EI 段 739-R1（BSM:1065）：随开台一并提交的首单。
+  first_order_id: "首单订单",
+  // 第十八批 EI 段第 742 条（BSM:1037）：已入场、订台最终没开成台的原因。
+  review_cause: "未开台原因",
   receipt_count: "收货单数",
   holidays: "节假日",
   sentiment: "情绪倾向",
@@ -3457,6 +3464,10 @@ export const VALUE_LABELS: Record<string, string> = {
   bar_reservation_create: "新建订台",
   // 第十八批 AK 段第 230 条 230-R2：人工取消订台（BSM:1058）。
   bar_reservation_cancelled: "订台已取消",
+  bar_frozen_deposit_decided: "冻结定金已处置",
+  bar_invitation_entry_review_resolved: "已入场未开台复核已处置",
+  voided_reversed: "已作废并冲正",
+  bar_reservation_checked_in: "订台已登记到店",
   // 第十八批 AU 段第 265 条 265-R2（BSM:577）：订台存档、取消存档、申请删除、批准与驳回删除。
   bar_reservation_archived: "订台已存档",
   bar_reservation_unarchived: "订台已取消存档",
@@ -3711,6 +3722,7 @@ export const VALUE_LABELS: Record<string, string> = {
   merchant_staff_booking_no_show_limit_configured: "员工代订爽约率上限已配置",
   merchant_pour_loss_rate_configured: "酒吧损耗率阈值已配置",
   merchant_table_transfer_limit_configured: "转台次数上限已配置",
+  merchant_arrived_hold_extension_configured: "酒吧到店顺延时长已配置",
   bar_staff_booking_restored: "员工代订权限已恢复",
   bar_sales_backfill_submitted: "销售归属补录已提交，待店长复核",
   bar_table_session_attribution_reassigned: "客人来源与销售已改派",
@@ -4065,6 +4077,10 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   basis: { platform: "平台主体口径", dividend: "持股分红税前口径" },
   // 第十八批 AC 段第 211 条 211-R1：暂不分红／暂缓分红登记类别（同后端 dividend_period_holds.chk_dph_hold_type）。
   hold_type: { skip: "暂不分红", defer: "暂缓分红" },
+  // 第十八批 EI 段第 740 条 740-R3：台位释放原因（同后端 bar_reservations.chk_bar_reservations_hold_release_reason）。
+  hold_release_reason: { arrived_min_spend_not_met: "到店未达最低消费" },
+  // 第十八批 EI 段第 742 条：已入场未开台的原因（同后端 bar_reservation_invitation_members.chk_bar_invitation_member_review_cause）。
+  review_cause: { cancelled: "订台取消", timeout_released: "超时释放", arrived_min_spend_not_met: "到店未达最低消费" },
   // 第十八批 AQ 段第 243 条 243-R1：酒吧关停结算款项类别（同后端 dividend_closeout_items.chk_dcoi_item_type）。
   item_type: { current_period: "本次分红", unpaid_dividend: "已算未发分红", reserve_pending: "保护线待释放" },
   duty_role: { primary: "主接", backup: "备用", supervisor: "物业主管", project_lead: "项目负责人", specialist: "专业处置人员" },

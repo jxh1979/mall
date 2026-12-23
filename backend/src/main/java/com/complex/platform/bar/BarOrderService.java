@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -37,7 +37,7 @@ public class BarOrderService {
     @Autowired
     @org.springframework.context.annotation.Lazy
     BarBillingService billing;
-    // 第十批 TK-24-R3：落单后按台组低消进度判定金达标退回（字段注入免改构造点；单测手工置位）。
+    // 第十批 TK-24-R3、第十八批 EI 段 741-R2：扫码点单付款成单即结清，此时判定金退回（字段注入免改构造点；单测手工置位）。
     @Autowired(required = false)
     BarDepositSettlementService depositSettlements;
     // 第十一批 TK-04-R3：全部送达时为已结清账单生成商户消费待确认积分与成长值（字段注入免改构造点；单测未注入即不生成）。
@@ -305,7 +305,7 @@ public class BarOrderService {
         // 无开台会话（吧台直点）即无销售。下单人留痕见 BarService 写操作审计的操作人。
         BarTableSessionRecord session = serviceResponsibilities == null ? null
                 : serviceResponsibilities.currentSession(table.id(), barId).orElse(null);
-        // 第十八批 T 段 157-R1：最低消费是下单的前置条件（落库前判，不满足整单不落）。
+        // 第十八批 EI 段 739-R2：最低消费是首单的前置条件（落库前判，不满足整单不落）。
         requireMinSpendReached(session == null ? null : session.id(), table.id(), total);
         BarOrderRecord order = repository.saveOrder(new BarOrderRecord(
                 orderId,
@@ -341,8 +341,6 @@ public class BarOrderService {
                     now
             ));
         }
-        // 第十批 TK-24-R3（BSM L1062「达标时，各笔定金分别原路退回」）：落单即按台组低消进度判定金。
-        if (depositSettlements != null) depositSettlements.evaluateForOrder(order.id());
         return order;
     }
 
@@ -503,6 +501,7 @@ public class BarOrderService {
                 CURRENCY_CNY, "paid", "settled", order.salesStaffId(), billing.resolveSalesRoleType(order.salesStaffId()), now, now, false, null, null, null, 0, 0L, now));
         repository.saveBillSettlement(new BarBillSettlementRecord("settle_" + slug(order.id()), bill.id(), "aggregate_pay",
                 null, null, total, order.merchantId(), now));
+        if (depositSettlements != null) depositSettlements.evaluate(sessionId);
         return repository.saveOrder(new BarOrderRecord(order.id(), order.barId(), order.merchantId(), order.tableId(),
                 order.reservationId(), order.customerId(), order.orderSource(), order.status(), total, order.currency(),
                 order.createdTerminal(), order.deviceId(), order.salesStaffId(), order.createdAt(), now, order.orderType(), now));
@@ -631,7 +630,6 @@ public class BarOrderService {
                 order.createdAt(),
                 now
         ));
-        if (depositSettlements != null) depositSettlements.evaluateForOrder(order.id());
         return last;
     }
 
@@ -729,22 +727,23 @@ public class BarOrderService {
     }
 
     /**
-     * 第十八批 T 段第 157 条 157-R1（BSM:1064、ENUM:117「最低消费是下单的前置条件：客人在该台位下单时，本次下单后的累计消费金额必须达到该台位适用的
-     * 最低消费，未达到的不允许提交订单。」；控制席补：对所有台位生效）：口径同结账闸（BarBillingService.settleBill）——有开台会话按台组阈值与累计进度，
-     * 无会话按台位低消对本单金额。addCent＝本次下单（尚未落库）的对客金额。
+     * 第十八批 EI 段 739-R2（BSM:1065、ENUM:117「最低消费是开台和提交首单的前置条件……未达到的不允许开台或提交首单」；BSM:1080 转台后「不足部分继续消费」；
+     * BSM:1081 吧台直点「不占用台位，也不参与最低消费」）：只卡首单。台组已有有效消费（含退品留款）的加单放行，差额到结账补足；没开台的低消台位不能单独成单，
+     * 吧台位除外。addCent＝本次下单（尚未落库）的对客金额。
      */
     public void requireMinSpendReached(String sessionId, String tableId, long addCent) {
         long threshold;
-        long consumed;
         if (sessionId != null) {
-            threshold = BarMinSpend.thresholdCent(repository, sessionId);
-            consumed = BarMinSpend.consumedCent(repository, sessionId) + addCent;
+            threshold = BarMinSpend.consumedCent(repository, sessionId) > 0 ? 0L : BarMinSpend.thresholdCent(repository, sessionId);
         } else {
-            threshold = repository.findTableById(tableId).map(BarTableRecord::minConsumptionCent).orElse(0L);
-            consumed = addCent;
+            BarTableRecord table = repository.findTableById(tableId).orElse(null);
+            threshold = table == null ? 0L : table.minConsumptionCent();
+            if (threshold > 0 && !"bar_counter".equals(table.tableType())) {
+                throw ApiException.conflict("BAR_TABLE_NOT_OPENED", "该台位有最低消费，须开台并同时提交首单");
+            }
         }
-        if (threshold > 0 && consumed < threshold) {
-            throw ApiException.conflict("BAR_MIN_CONSUMPTION_NOT_MET", "本次下单后累计消费未达到该台位最低消费，不能下单");
+        if (addCent < threshold) {
+            throw ApiException.conflict("BAR_MIN_CONSUMPTION_NOT_MET", "所选商品未达到该台位最低消费，不能开台或提交首单");
         }
     }
 

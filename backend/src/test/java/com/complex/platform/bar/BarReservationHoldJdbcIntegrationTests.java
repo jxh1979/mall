@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -445,7 +445,7 @@ class BarReservationHoldJdbcIntegrationTests {
         String id = "table_hold_" + tag + "_" + f.suffix;
         jdbc.update("INSERT INTO bar_tables (id, bar_id, table_code, table_name, table_type, capacity, allowed_pass_free_guest_count,"
                 + " min_consumption_cent, currency, status, created_at, updated_at)"
-                + " VALUES (?, ?, ?, '卡座', 'card_seat', 6, 2, 50000, 'CNY', 'active', now(), now())",
+                + " VALUES (?, ?, ?, '卡座', 'card_seat', 6, 2, 0, 'CNY', 'active', now(), now())",
                 id, barId, "T-" + tag.toUpperCase() + "-" + f.suffix);
         return id;
     }
