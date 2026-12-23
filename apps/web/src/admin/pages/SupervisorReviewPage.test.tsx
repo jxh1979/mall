@@ -1,4 +1,4 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -470,6 +470,15 @@ describe("M043 真实审批信封与既有规则", () => {
     expect(screen.getByTestId("supervisor-review-forward-target").getAttribute("placeholder")).toContain("不是登录名");
     expect(screen.getByTestId("supervisor-review-final-approver").closest("label")?.textContent).toContain("用户编号");
     expect(screen.getByTestId("supervisor-review-beneficiary").closest("label")?.textContent).toContain("用户编号");
+  });
+
+  // 第 1049 条：作废申请沿用退供的动作和单号，本页不打开原件就能批，清单上要分得出来。
+  it("退供的作废申请在待复核清单里写明「（申请作废）」，同一退供单号的普通退供不写", async () => {
+    const row = (reviewId: string, reason: string) => ({ decision: { review_id: reviewId, policy_code: "inventory_purchase_return", action_type: "inventory.purchase_return",
+      object_type: "purchase_return", object_id: "pret_1", initiated_by: "usr_buyer", approval_level: "one_level_up", required_level: 2, review_status: "pending_review", reason }, schedule: null });
+    renderPage(ADMIN_PERMS, { pending: [row("review_ret", '{"quantity":3,"reason":"漏液"}'), row("review_void", '申请作废这张已批准、尚未交接的退供\n{"quantity":3,"reason":"供应商只收两箱"}')] });
+    await waitFor(() => expect(screen.queryByTestId("supervisor-review-pending-review_void")?.textContent ?? "").toContain("采购退货（申请作废）"));
+    expect(screen.getByTestId("supervisor-review-pending-review_ret").textContent).not.toContain("申请作废");
   });
 
   it("证照宽限期申请的动作类型与对象显示中文", async () => {

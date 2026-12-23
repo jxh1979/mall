@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.35
+// 文件版本：V0.36
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.LocalZone;
@@ -2648,6 +2648,14 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                                 "盘点已关闭，不能再登记差异");
                     }
                     String itemId = requireText(actual.itemId(), "item_id");
+                    InventoryItemRecord item = repository.findInventoryItemById(itemId)
+                            .orElseThrow(() -> ApiException.notFound("INVENTORY_ITEM_NOT_FOUND", "库存商品不存在或已被删除"));
+                    // 第 674 条（PGM:948 盘点差异看商户归属）：商户自采合同可以把平台物料收进本店库房，这间库房已有它的余额就能盘。
+                    if (!java.util.Objects.equals(item.merchantId(), stocktake.merchantId())
+                            && repository.listStockBalances().stream().noneMatch(b -> itemId.equals(b.itemId())
+                                    && stocktake.warehouseId().equals(b.warehouseId()))) {
+                        throw ApiException.forbidden("CROSS_MERCHANT_FORBIDDEN", "这个物料不属于这张盘点单的商户");
+                    }
                     // 账面数是整个库房的合计，同一物料分批各登一次会把别的批次当成少货；两人同时登记由唯一约束拦。
                     if (repository.listInventoryVariancesByStocktake(id).stream()
                             .anyMatch(v -> itemId.equals(v.itemId()) && !"rejected".equals(v.reviewStatus()))) {
@@ -2849,7 +2857,7 @@ public class InventoryService implements com.complex.platform.finance.SavedBottl
                             if (repository.bookQuantityAt(variance.itemId(), stocktake.warehouseId(), variance.countedAt())
                                     != variance.bookQty().intValue() + delta) {
                                 throw ApiException.conflict("INVENTORY_VARIANCE_BOOK_CHANGED",
-                                        "登记之后这件物料的账面数已变（另一张盘点单已纠账，或补登了清点前的进出），请先驳回；实物仍对不上的再重新登记");
+                                        "登记之后这件物料的账面数已变（另一张盘点单已纠账，补登了清点前的进出，或清点前登记的报损已被驳回），请先驳回，再重新清点实物，按新的清点时刻登记");
                             }
                         }
                     }

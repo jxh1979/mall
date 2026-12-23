@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -100,7 +100,7 @@ public class InventoryDamageReportService {
     /** 当前人：挂的商户（派驻期取派驻酒吧），以及所持各码各自触及的综合体（没有的码不在表里）；一次请求只算一遍。 */
     private record Me(String id, String merchant, boolean master, boolean platformAdmin, Map<String, ProjectReach> reaches) {
 
-        // 第 479 条四级范围落地后只换这一处。
+        // 第 644 条四级范围落地后只换这一处。
         boolean covers(String code, Row row) {
             ProjectReach reach = reaches.get(code);
             return reach != null && (merchant == null ? reach.covers(row.projectId()) : merchant.equals(row.report().merchantId()));

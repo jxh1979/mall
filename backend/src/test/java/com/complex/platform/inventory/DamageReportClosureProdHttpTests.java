@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -800,6 +800,17 @@ class DamageReportClosureProdHttpTests {
         assertThat(jdbc.queryForObject("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=?", Integer.class, other)).isEqualTo(4);
         assertBalance(8, 0);
         assertThat(disposalStatus(id)).isEqualTo("completed");
+    }
+
+    /** 第 1048 条：低价值报损清点前登记、清点后才更正成高价值的另一种酒，还在等复核：清点时它已经不在架上，账面数要先减掉。 */
+    @Test
+    void theHighValueReplacementStillPendingIsOffTheBookOfTheEarlierCount() throws Exception {
+        arrival(1_000L);
+        String other = anotherItem(600_000L), id = registered(Map.of("quantity", 2), List.of(photo()), List.of(video()));
+        Instant counted = Instant.now();
+        correct(supervisor(), id, line(other, "quantity", 1)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.replacement.status").value("pending_review"));
+        assertThat(repository.bookQuantityAt(other, warehouse, counted)).isEqualTo(5);
     }
 
     /** 更正只改数量或物料，照片视频还是原来那些人交的，他们同样不能确认更正后的这张。 */

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.common.Strings.requireText;
 import com.complex.platform.access.AuthorizationService;
@@ -32,6 +32,8 @@ public class PurchaseWorkflowService {
     private static final String QUALITY_LOTS=" FROM inventory_quarantine_lots q JOIN inventory_stock_balances b ON b.id=q.stock_balance_id"
             +" WHERE q.source_type='dealer_return_line' AND q.item_id=? AND q.project_id=? AND b.merchant_id IS NOT DISTINCT FROM ?";
     private static final String LOT_RETURNING="(SELECT COALESCE(SUM(t.quantity),0) FROM purchase_returns t WHERE t.quarantine_lot_id=q.id AND t.status IN('pending_approval','approved'))";
+    /** 退供行带上最近一次作废申请的审批状态（第 1049 条）。 */
+    private static final String RETURN_ROWS="SELECT t.*,(SELECT v.review_status FROM supervisor_review_decisions v WHERE v.review_id=t.void_review_id) AS void_status FROM purchase_returns t";
     private final JdbcTemplate jdbc;
     private final InventoryRepository inventory;
     private final FinanceRepository finance;
@@ -497,6 +499,7 @@ public class PurchaseWorkflowService {
         return maskMoney(write("purchaseReturnHandover:"+id,r.idempotencyKey(),r,MANAGE,"purchase_return",id,()->{
             var p=lockedPurchase(purchase,MANAGE);var current=returnRow(id);var source=receipt((String)current.get("receipt_id"));
             if(!"approved".equals(current.get("status"))||!reviews.findReview((String)current.get("review_id")).map(d->"approved".equals(d.reviewStatus())).orElse(false))throw invalid("退供须完整批准后才能交接，且不能重复出库");
+            if("pending_review".equals(current.get("void_status")))throw invalid("作废申请审批中，不能交接；要交接的先撤回作废申请");
             requireActualTime(r.handedOverAt(),instant(current.get("requested_at")));checkEvidence("purchase_return",id,r.evidenceAttachmentIds());
             String project=(String)source.get("project_id"),root=(String)source.get("batch_id");
             if(current.get("quarantine_lot_id")!=null)return handOverQuarantined(p,current,project,r);
@@ -624,7 +627,7 @@ public class PurchaseWorkflowService {
         result.put("receipts",jdbc.queryForList("SELECT * FROM purchase_receipts WHERE purchase_id=? ORDER BY received_at,id",id).stream().map(row->maskMoney(row,(String)f.get("project_id"))).toList());
         result.put("resolutions",jdbc.queryForList("SELECT * FROM purchase_quantity_resolutions WHERE purchase_id=? ORDER BY requested_at,id",id));
         result.put("consignment_sales",jdbc.queryForList("SELECT s.* FROM purchase_consignment_sales s JOIN purchase_receipts r ON r.id=s.receipt_id WHERE r.purchase_id=? ORDER BY s.requested_at,s.id",id));
-        result.put("returns",jdbc.queryForList("SELECT t.* FROM purchase_returns t JOIN purchase_receipts r ON r.id=t.receipt_id WHERE r.purchase_id=? ORDER BY t.requested_at,t.id",id).stream().map(row->maskMoney(row,(String)f.get("project_id"))).toList());
+        result.put("returns",jdbc.queryForList(RETURN_ROWS+" JOIN purchase_receipts r ON r.id=t.receipt_id WHERE r.purchase_id=? ORDER BY t.requested_at,t.id",id).stream().map(row->maskMoney(row,(String)f.get("project_id"))).toList());
         result.put("quarantine_lots",jdbc.queryForList("SELECT * FROM (SELECT q.id,q.item_id,q.warehouse_id,q.remaining_quantity-"+LOT_RETURNING
                 +" AS returnable_quantity,q.source_id,q.received_at"+QUALITY_LOTS+") l WHERE returnable_quantity>0 ORDER BY received_at,id",p.itemId(),f.get("project_id"),p.merchantId()));
         boolean financial=auth.currentActorHasPermission(FINANCE)&&visible(f,FINANCE)
@@ -736,7 +739,7 @@ public class PurchaseWorkflowService {
         var copy=new LinkedHashMap<String,Object>(row);
         copy.put("actual_cost_cent",null);copy.put("cost_difference_cent",null);return copy;
     }
-    private Map<String,Object> maskMoney(Map<String,Object> row,String project) {
+    Map<String,Object> maskMoney(Map<String,Object> row,String project) {
         var copy=new LinkedHashMap<>(row);if(!canPrice(project))copy.replaceAll((key,value)->key.endsWith("_cent")?null:value);return copy;
     }
     private boolean canPrice(String project){return auth.currentActorHasPermission("inventory.cost.view")&&auth.canReachProject(auth.currentActor(),project,"inventory.cost.view");}
@@ -749,9 +752,9 @@ public class PurchaseWorkflowService {
     private PurchaseRequestRecord readPurchase(String id){return inventory.findPurchaseRequestByIdForUpdate(requireText(id,"purchase_id")).orElseThrow(()->ApiException.notFound("PURCHASE_REQUEST_NOT_FOUND","采购申请不存在"));}
     Map<String,Object> purchaseFacts(String id){return jdbc.queryForMap("SELECT * FROM inventory_purchase_requests WHERE id=?",id);}
     private Map<String,Object> contractFacts(String id){return jdbc.queryForMap("SELECT * FROM supply_contracts WHERE id=?",id);}
-    private Map<String,Object> receipt(String id){return row("SELECT * FROM purchase_receipts WHERE id=?",id);}
+    Map<String,Object> receipt(String id){return row("SELECT * FROM purchase_receipts WHERE id=?",id);}
     private Map<String,Object> resolution(String id){return row("SELECT * FROM purchase_quantity_resolutions WHERE id=?",id);}
-    private Map<String,Object> returnRow(String id){return row("SELECT * FROM purchase_returns WHERE id=?",id);}
+    Map<String,Object> returnRow(String id){return row(RETURN_ROWS+" WHERE t.id=?",id);}
     private Map<String,Object> saleRow(String id){return row("SELECT * FROM purchase_consignment_sales WHERE id=?",id);}
     private Map<String,Object> row(String sql,String id){return jdbc.queryForList(sql,requireText(id,"id")).stream().findFirst().orElseThrow(()->ApiException.notFound("PURCHASE_FACT_NOT_FOUND","采购事实记录不存在"));}
     PurchaseContractTerms requireSnapshot(PurchaseRequestRecord p) {

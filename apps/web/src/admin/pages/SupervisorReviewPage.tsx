@@ -1,4 +1,4 @@
-// 文件版本：V0.16
+// 文件版本：V0.17
 import React from "react";
 import { withBase } from "../../basePath";
 import { formatReviewValue } from "../i18n/reviewLabels";
@@ -104,7 +104,7 @@ type ApprovalDeadlineForm = { actionType: string; days: string; min: string; max
 // URL 约定：?kpi=policies[&subset=blocked|active]。
 type KpiFocus = { subset: "all" | "blocked" | "active" };
 type PendingRow = {
-  decision: { reviewId: string; policyCode?: string | null; actionType?: string | null; objectType?: string | null; objectId?: string | null; initiatedBy?: string | null; approvalLevel?: string | null; requiredLevel?: number | null;
+  decision: { reviewId: string; policyCode?: string | null; actionType?: string | null; objectType?: string | null; objectId?: string | null; initiatedBy?: string | null; approvalLevel?: string | null; requiredLevel?: number | null; reason?: string | null;
     effectiveFrom?: string | null; effectiveTiming?: string | null };
   schedule?: { dueAt?: string | null; escalationCount?: number | null; forwardedTo?: string | null; beneficiaryId?: string | null } | null;
   masterNodeCurrent?: boolean | null;
@@ -470,7 +470,8 @@ export function SupervisorReviewPage({ api, user, setActionResult, setGlobalErro
                   <tbody>{pendingRows.map((row) => (
                     <tr key={row.decision.reviewId} data-testid={`supervisor-review-pending-${row.decision.reviewId}`}>
                       <td>{row.decision.reviewId}</td>
-                      <td>{formatReviewValue(row.decision.actionType ?? "")}</td>
+                      {/* 第 1049 条：退供的作废申请沿用同一动作和单号，只有原件首行不同。 */}
+                      <td>{formatReviewValue(row.decision.actionType ?? "")}{row.decision.objectType === "purchase_return" && row.decision.reason?.startsWith("申请作废") ? "（申请作废）" : null}</td>
                       <td>{formatReviewValue(row.decision.objectType ?? "")} / {row.decision.objectId ?? "-"}<PendingTiming row={row} /></td>
                       <td>{row.decision.initiatedBy ?? "-"}</td>
                       <td>{row.schedule?.beneficiaryId || "-"}</td>

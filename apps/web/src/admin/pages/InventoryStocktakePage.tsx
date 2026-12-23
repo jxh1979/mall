@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 import React from "react";
 import { withBase } from "../../basePath";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -20,7 +20,7 @@ import type { AdminPageProps } from "../types";
 // F03：复核、过账请求只带接口会读的字段（复核结论；差异编号与往来单位），不设「复核意见」「过账说明」输入框；
 // F04：库存按整瓶记、复核纠账按整数，实盘数量只收不小于 0 的整数。
 // 复核修复（PGM:660「系统自动使用某个价格完成计算，不代表当前操作人取得查看或修改权限。」）：不持 inventory.cost.view 的读者接口隐去差异金额
-// （显示「—」），「过账」按接口给的 has_variance_amount（差异金额不为 0，不含价格）出现。
+// （写「无权查看」），「过账」按接口给的 has_variance_amount（差异金额不为 0，不含价格）出现。
 // 第 835 条：盘点期间业务照常办，登记差异带清点时刻，账面数量由系统退回到那一刻算，不由页面填。复核与过账首次提交可能被准入闸拦下送主管复核（ADMISSION_BLOCKED），
 // 主管批准后按原内容再提交才生效，所以被拦下时不清空已填内容。
 const CREATE = "inventory.stocktake.create";
@@ -332,7 +332,7 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
                 <HighValueHint api={api} itemId={varianceForm.itemId} highText="有差异时须当场拍好照片和视频，差异复核通过后才调整库存"
                   lowText="照片视频可以不传，差异复核通过后才调整库存" />
               ) : null}
-              <label>实盘数量（按整仓合计填）
+              <label>实盘数量（按整仓合计填；清点时刻前已登记报损的不要数进去，账面数量已经扣掉；清点时刻后才登记的照数）
                 <input data-testid="stocktake-variance-counted" inputMode="numeric" value={varianceForm.countedQty} onChange={(event) => setVarianceForm({ ...varianceForm, countedQty: event.target.value })} />
               </label>
               <label>清点时刻（不填就是现在）
@@ -378,7 +378,7 @@ export function InventoryStocktakePage({ api, setActionResult, setGlobalError, e
                       <td>{qty(row.countedQty)}</td>
                       <td>{cnDate(row.countedAt ?? null)}</td>
                       <td>{qty(row.varianceQty)}</td>
-                      <td>{yuan(row.varianceAmountCent)}</td>
+                      <td>{row.varianceAmountCent == null && row.hasVarianceAmount ? "无权查看" : yuan(row.varianceAmountCent)}</td>
                       <td>{VARIANCE_REASON_LABELS[row.reason] ?? row.reason}</td>
                       <td>{row.supplierId ?? "—"}</td>
                       <td>{evidenceLinks(row.photoAttachmentIds, "照片")}{evidenceLinks(row.videoAttachmentIds, "视频")}</td>

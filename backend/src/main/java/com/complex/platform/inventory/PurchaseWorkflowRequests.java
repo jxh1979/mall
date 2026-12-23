@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -24,6 +24,8 @@ public final class PurchaseWorkflowRequests {
             this(idempotencyKey,receiptId,quantity,returnUnitPriceCent,responsibilityTerms,reason,evidenceAttachmentIds,finalApproverId,parallelLines,beneficiaryId,consignmentSaleId,null);
         }
     }
+    public record ReturnVoid(String idempotencyKey,String reason,String finalApproverId,List<ParallelLine> parallelLines,String beneficiaryId) {}
+    public record ReturnWithdraw(String idempotencyKey) {}
     public record ReturnFinanceReview(String idempotencyKey,LocalDate supplierRefundDueDate,String reason,List<String> evidenceAttachmentIds) {}
     public record PrepaymentResolution(String idempotencyKey,String resolutionType,String sourcePaymentId,long amountCent,
             LocalDate refundDueDate,String contractBasis,String reason,List<String> evidenceAttachmentIds,

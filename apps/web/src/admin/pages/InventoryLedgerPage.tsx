@@ -1,4 +1,4 @@
-// 文件版本：V0.14
+// 文件版本：V0.15
 import React from "react";
 import { ReceiptDestination } from "./ReceiptLocation";
 import { InventoryQuarantinePanel } from "./InventoryQuarantinePanel";
@@ -66,7 +66,8 @@ const TEXT = {
   unitCost: "单价",
   noCostBasis: "无成本基准",
   monthlyCost: "本月出库成本",
-  costPending: "暂无数据",
+  noCostOrHidden: "无成本基准，或不在可查看成本的范围",
+  costFailed: "读取失败，请刷新",
   // 第十八批 I 段第 76 条：按杯按标准出酒量（按容量）扣库存的规格容量、已开瓶余量与流水出酒量、损耗量。
   specVolume: "规格容量（毫升）",
   openedVolume: "已开瓶余量（毫升）",
@@ -105,8 +106,8 @@ function volumeLabel(row: StockMovementRow): string {
 }
 
 // V296：成本金额展示（整数分 → 元）；null/缺省 = 无成本基准（存量库存未录进货价，不编造数字）。
-function fmtCostCent(value: unknown): string {
-  return typeof value === "number" && Number.isFinite(value) ? `¥${(value / 100).toFixed(2)}` : TEXT.noCostBasis;
+function fmtCostCent(value: unknown, empty = TEXT.noCostBasis): string {
+  return typeof value === "number" && Number.isFinite(value) ? `¥${(value / 100).toFixed(2)}` : empty;
 }
 
 // V296 期间出库成本汇总（本月，分红成本侧同一取数点）。
@@ -155,6 +156,11 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
   const canReadQuarantine = useCan(effectivePermissions, ["inventory.stock.view"]);
   const canManageQuarantine = useCan(effectivePermissions, ["inventory.stock.adjust", "evidence.attachment.create"]);
   const canPurchase = useCan(effectivePermissions, ["inventory.purchase_request.view"]);
+  // 第 673 条（PGM:660）：没有成本查看权的，成本整块不显示、不请求。
+  const canViewCost = useCan(effectivePermissions, ["inventory.cost.view"]);
+  // 不挂商户的员工，成本查看范围可以比库存查看窄，超出的行接口隐去成本，与没有成本基准分不开，两种都写明。
+  const noCostText = user.merchantId || user.accountType === "platform_admin" || (effectivePermissions.status === "ready" && effectivePermissions.value.wildcard)
+    ? TEXT.noCostBasis : TEXT.noCostOrHidden;
   // 第十八批 L 段 105-R1（BSM:1162「管理库房和库位……」）：库房区块（列表与新建同一权限码）。
   const canManageWarehouse = useCan(effectivePermissions, ["inventory.warehouse.manage"]);
   const [movements, setMovements] = React.useState<StockMovementRow[]>([]);
@@ -242,9 +248,9 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
         // AUD-013: 后端已改真分页(默认 50)。本页仍客户端分页 → 显式取一页上限(后端 size 封顶 200)。
         // ponytail: 200 上限, 超量需改 useServerPagedRows+getPaged 服务端分页(并加汇总端点还原 KPI 全量口径)。
         api.get<StockMovementRow[]>("/api/v1/inventory/stock-movements?size=200"),
-        // V296：本月出库成本汇总小卡；失败降级为“暂无数据”，不拖垮台账主链。
-        api.get<CostSummaryView>(`/api/v1/inventory/cost-summary?period_start=${month.start}&period_end=${month.end}`)
-          .catch(() => null),
+        // V296：本月出库成本汇总小卡；读取失败在小卡上写明，不拖垮台账主链。
+        canViewCost ? api.get<CostSummaryView>(`/api/v1/inventory/cost-summary?period_start=${month.start}&period_end=${month.end}`)
+          .catch(() => null) : null,
       ]);
       setItems(itemRows);
       setBalances(balanceRows);
@@ -462,8 +468,10 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
         { label: TEXT.quantity, value: row.quantity ?? "-" },
         { label: volumeLabel(row), value: row.volumeMl ?? "-" },
         { label: TEXT.lossVolume, value: row.lossVolumeMl ?? "-" },
-        { label: TEXT.unitCost, value: fmtCostCent(row.unitCostCent) },
-        { label: TEXT.cost, value: fmtCostCent(row.totalCostCent) },
+        ...(canViewCost ? [
+          { label: TEXT.unitCost, value: fmtCostCent(row.unitCostCent, noCostText) },
+          { label: TEXT.cost, value: fmtCostCent(row.totalCostCent, noCostText) },
+        ] : []),
         { label: TEXT.status, value: formatBusinessStatus(row.status) },
         { label: TEXT.time, value: cnDate(row.createdAt) },
       ],
@@ -647,8 +655,8 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
       <h3>{TEXT.movements}</h3>
       <AdminDataState loading={false} error={null} empty={movements.length === 0}><div className="admin-table-scroll">
         <table className="admin-table" data-testid="inventory-ledger-movements-table">
-          <thead><tr><th>{TEXT.itemId}</th><th>{TEXT.quantity}</th><th>{TEXT.cost}</th><th>{TEXT.status}</th><th>{TEXT.time}</th><th>详情</th></tr></thead>
-          <tbody>{pagedMovements.pageRows.map((row, index) => <tr key={row.id ?? index} className="admin-row-clickable" tabIndex={0} data-testid={`inventory-movement-row-${row.id ?? index}`} onClick={() => openMovementDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openMovementDetail(row); } }}><td>{row.itemId ?? "-"}</td><td>{row.quantity === 0 && row.volumeMl ? `${row.volumeMl} 毫升` : row.quantity ?? "-"}</td><td>{fmtCostCent(row.totalCostCent)}</td><td>{formatBusinessStatus(row.status)}</td><td>{cnDate(row.createdAt)}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看库存流水详情" onClick={(event) => { event.stopPropagation(); openMovementDetail(row); }}>查看详情</button></td></tr>)}</tbody>
+          <thead><tr><th>{TEXT.itemId}</th><th>{TEXT.quantity}</th>{canViewCost ? <th>{TEXT.cost}</th> : null}<th>{TEXT.status}</th><th>{TEXT.time}</th><th>详情</th></tr></thead>
+          <tbody>{pagedMovements.pageRows.map((row, index) => <tr key={row.id ?? index} className="admin-row-clickable" tabIndex={0} data-testid={`inventory-movement-row-${row.id ?? index}`} onClick={() => openMovementDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openMovementDetail(row); } }}><td>{row.itemId ?? "-"}</td><td>{row.quantity === 0 && row.volumeMl ? `${row.volumeMl} 毫升` : row.quantity ?? "-"}</td>{canViewCost ? <td>{fmtCostCent(row.totalCostCent, noCostText)}</td> : null}<td>{formatBusinessStatus(row.status)}</td><td>{cnDate(row.createdAt)}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看库存流水详情" onClick={(event) => { event.stopPropagation(); openMovementDetail(row); }}>查看详情</button></td></tr>)}</tbody>
         </table>
         <TablePager testid="inventory-movements-pager" page={pagedMovements.page} pageCount={pagedMovements.pageCount} total={pagedMovements.total} onPrev={pagedMovements.prev} onNext={pagedMovements.next} />
       </div></AdminDataState>
@@ -713,12 +721,12 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
                 <small>{TEXT.time}</small>
               </div>
               {/* V296 本月出库成本汇总小卡（分红成本侧同一取数点）；重型成本报表归 KPI 明细页体系，此处只给合计。 */}
-              <div className="admin-kpi-card" data-testid="inventory-cost-summary-card">
+              {canViewCost ? <div className="admin-kpi-card" data-testid="inventory-cost-summary-card">
                 <span>{TEXT.monthlyCost}</span>
                 <strong data-testid="inventory-cost-summary-total">{costSummary ? fmtCostCent(costSummary.outboundTotalCostCent) : "—"}</strong>
-                <small>{costSummary ? `出库 ${costSummary.outboundMovementCount} 笔 · ${TEXT.noCostBasis} ${costSummary.noCostBasisCount} 笔` : TEXT.costPending}</small>
+                <small>{costSummary ? `出库 ${costSummary.outboundMovementCount} 笔 · ${TEXT.noCostBasis} ${costSummary.noCostBasisCount} 笔` : TEXT.costFailed}</small>
                 {windowNote && costSummary ? <small data-testid="inventory-cost-summary-window-note">{windowNote}</small> : null}
-              </div>
+              </div> : null}
               {/* 负库存禁止/高价值酒水在线核销=策略与状态说明，无独立承载表→不可点。 */}
               <div className="admin-kpi-card"><span>{TEXT.noNegative}</span><strong>必需</strong><small>{TEXT.quantityInvalid}</small></div>
               <div className="admin-kpi-card"><span>{TEXT.highValueOnline}</span><strong>在线</strong><small>{selectedItem?.itemName ?? selectedItem?.itemCode ?? "-"}</small></div>
