@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-23T06:00:43.173Z",
+  "generated_at": "2026-12-23T06:17:18.400Z",
   "git": {
-    "head": "8296c6ea0954d9fae04013386d6d513bab3bf150",
-    "head_short": "8296c6ea0",
-    "branch": "feature/business-code-batch166-20261106",
+    "head": "d377006e4449708b4f3d52de09d758597237c47c",
+    "head_short": "d377006e4",
+    "branch": "feature/business-code-batch164-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "514b25f5eb98c907127e30242669dde58db63a72e4e310115e8f4e60b213e5e3",
-    "source_fingerprint_file_count": 4196,
+    "source_fingerprint": "a8dce6987fb4a51b894bcb0b50526abf3a313c226bb67dfbc884a8031b5d47b2",
+    "source_fingerprint_file_count": 4208,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 891,
-    "tests": 9121,
+    "suites": 894,
+    "tests": 9150,
     "failures": 0,
     "errors": 0,
-    "skipped": 3,
-    "latest_mtime": "2026-12-23T06:00:42.448Z",
+    "skipped": 0,
+    "latest_mtime": "2026-12-23T06:17:17.575Z",
     "passed": true
   },
   "web_unit_source": {
@@ -445,7 +445,9 @@
       "apps/web/src/admin/pages/TicketingPoliciesPage.delete.test.tsx",
       "apps/web/src/admin/pages/TicketingPoliciesPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/TicketingPoliciesPage.kpi.test.tsx",
+      "apps/web/src/admin/pages/TicketingPoliciesPage.merchantgate.test.tsx",
       "apps/web/src/admin/pages/TicketingPoliciesPage.pricing.test.tsx",
+      "apps/web/src/admin/pages/TicketingPoliciesPage.project.test.tsx",
       "apps/web/src/admin/pages/TicketingPoliciesPage.ruleversions.test.tsx",
       "apps/web/src/admin/pages/TicketingPoliciesPage.salestatus.test.tsx",
       "apps/web/src/admin/pages/TicketingPoliciesPage.templateArchive.test.tsx",
@@ -482,8 +484,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 420,
-    "test_count_from_source": 2613
+    "file_count": 422,
+    "test_count_from_source": 2628
   },
   "web_build": {
     "dist_index_exists": true,
@@ -504,15 +506,15 @@
     "asset_count": 188,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-Bapu6fD-.js",
+        "path": "apps/web/dist/assets/main-rpbtn1u0.js",
         "size_bytes": 4371,
-        "mtime": "2026-12-23T05:49:07.418Z"
+        "mtime": "2026-12-23T06:05:32.470Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-23T05:49:07.420Z"
+      "mtime": "2026-12-23T06:05:32.473Z"
     },
     "no_main_bundle_warning_expected": true
   },
