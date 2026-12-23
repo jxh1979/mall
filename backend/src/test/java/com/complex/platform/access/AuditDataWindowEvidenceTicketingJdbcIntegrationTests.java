@@ -1,11 +1,12 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.complex.platform.auth.SessionIssuer;
@@ -89,10 +90,11 @@ class AuditDataWindowEvidenceTicketingJdbcIntegrationTests {
         String in1 = auditEvent("adw_probe", biz, "2026-01-15 10:00:00+08");
         String in2 = auditEvent("adw_probe", biz, "2026-12-31 23:59:00+08");
         auditEvent("adw_probe", biz, "2027-01-01 00:00:00+08");
-        List<String> ids = ids(auditorRequest, "/api/v1/audit/operation-events?business_id=" + biz, "$.data[*].id");
+        List<String> ids = ids(auditorRequest, "/api/v1/audit/operation-events?business_id=" + biz, "$.data.items[*].id");
         assertThat(ids).containsExactlyInAnyOrder(in1, in2);
+        mockMvc.perform(get("/api/v1/audit/operation-events?business_id=" + biz).with(auditorRequest)).andExpect(jsonPath("$.data.total").value(2));
         RequestPostProcessor projectStaff = staffs.staff("usr_adw2_logstaff_" + s, "staff", p1, null, "audit.operation_log.view");
-        assertThat(ids(projectStaff, "/api/v1/audit/operation-events?business_id=" + biz, "$.data[*].id")).hasSize(4);
+        assertThat(ids(projectStaff, "/api/v1/audit/operation-events?business_id=" + biz, "$.data.items[*].id")).hasSize(4);
     }
 
     @Test

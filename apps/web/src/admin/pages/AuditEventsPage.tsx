@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -12,9 +12,10 @@ import { saveDownloadedFile, type PagedResult } from "../client/adminClient";
 import { PermissionButton } from "../security/Can";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { firstSubmitTime, forgetSubmitTime } from "../../shared/operationKey";
+import { person } from "./retro/PoolOverflowApply";
 
 const PAGE_SIZE = 10;
-const OPERATION_LIMIT = 200;
+const OPERATION_PAGE_SIZE = 50;
 
 // 第十八批 N 段第 122 条 122-R2（PGM:745）：终端列按终端中文名显示；没有终端信息的显示「—」。
 const terminalLabel = (terminal?: string | null) => (terminal ? (TERMINAL_LABELS[terminal] ?? terminal) : "—");
@@ -122,6 +123,10 @@ function matches(row: AuditEventRow, keyword: string) {
   return haystack.includes(keyword.trim().toLowerCase());
 }
 
+// 第十八批 EQ 段第 542、544 条（规矩 40「一律写『姓名（账号）』」；已-15「改成店名、人名、单号、百分比」）：没有姓名、没有名字的照写编号。
+const operationActor = (row: AuditOperationEventRow) => (row.actorId ? person(row.actorName, row.actorId) : "-");
+const operationObject = (row: AuditOperationEventRow) => row.businessName ?? row.businessId ?? "-";
+
 function eventKey(row: AuditEventRow, index: number) {
   return `${row.id ?? eventTrace(row)}-${index}`;
 }
@@ -162,7 +167,9 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
   const [opBusinessType, setOpBusinessType] = React.useState(focusObject?.businessType ?? "");
   const [opBusinessId, setOpBusinessId] = React.useState(focusObject?.businessId ?? "");
   const [opActorId, setOpActorId] = React.useState("");
-  const [opRows, setOpRows] = React.useState<AuditOperationEventRow[]>([]);
+  const [opResult, setOpResult] = React.useState<{ page: number; rows: AuditOperationEventRow[]; total: number }>({ page: 1, rows: [], total: 0 });
+  // 第十八批 EQ 段第 541 条 541-R1：上次点「查询」（或进视图、反查跳入）时的条件，翻页、重试沿用，输入框没点「查询」的改动不混进来。
+  const opQueried = React.useRef(new URLSearchParams());
   const [opLoading, setOpLoading] = React.useState(false);
   const [opError, setOpError] = React.useState<string | null>(null);
   const [opExporting, setOpExporting] = React.useState(false);
@@ -210,17 +217,26 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
     fallbackMessage: TEXT.loadFailed,
   });
 
-  // 操作日志拉取：按 business_type/business_id/actor_id 服务端过滤 audit_events。
-  const loadOperations = React.useCallback(async () => {
+  // 输入框里当下的筛选：查询与导出共用。
+  function operationFilters() {
+    const params = new URLSearchParams();
+    if (opBusinessType.trim()) params.set("business_type", opBusinessType.trim());
+    if (opBusinessId.trim()) params.set("business_id", opBusinessId.trim());
+    if (opActorId.trim()) params.set("actor_id", opActorId.trim());
+    return params;
+  }
+
+  // 操作日志拉取：按 business_type/business_id/actor_id 服务端过滤 audit_events，按页取。
+  async function loadOperations(page: number) {
     setOpLoading(true);
     setOpError(null);
+    setOpResult((current) => ({ ...current, page }));
     try {
-      const params = new URLSearchParams({ limit: String(OPERATION_LIMIT) });
-      if (opBusinessType.trim()) params.set("business_type", opBusinessType.trim());
-      if (opBusinessId.trim()) params.set("business_id", opBusinessId.trim());
-      if (opActorId.trim()) params.set("actor_id", opActorId.trim());
-      const rows = await api.get<AuditOperationEventRow[]>(`/api/v1/audit/operation-events?${params.toString()}`);
-      setOpRows(Array.isArray(rows) ? rows : []);
+      const params = new URLSearchParams(opQueried.current);
+      params.set("page", String(page));
+      params.set("size", String(OPERATION_PAGE_SIZE));
+      const result = await api.getPaged<AuditOperationEventRow>(`/api/v1/audit/operation-events?${params.toString()}`);
+      setOpResult({ page, rows: result.items, total: result.total });
     } catch (loadError) {
       const message = loadError instanceof Error ? loadError.message : TEXT.opsLoadFailed;
       setOpError(message);
@@ -228,7 +244,12 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
     } finally {
       setOpLoading(false);
     }
-  }, [api, opBusinessType, opBusinessId, opActorId, setGlobalError]);
+  }
+
+  function queryOperations() {
+    opQueried.current = operationFilters();
+    void loadOperations(1);
+  }
 
   // 第十八批 CU 段第 457 条 457-R1（PGM:683「审计人员查看或导出敏感信息（……完整操作记录导出）需先经审批并全程留痕。」；PGM:687「所有导出的文件一律带密码……
   // 导出人可以在专门的地方查到自己导出文件的密码。」）：按当前筛选下载服务端带密码、带暗纹的 PDF（不带条数，取服务端导出默认值）；授权、留痕与导出记录在服务端。
@@ -238,11 +259,7 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
     setOpExportError("");
     setGlobalError(null);
     try {
-      const params = new URLSearchParams();
-      if (opBusinessType.trim()) params.set("business_type", opBusinessType.trim());
-      if (opBusinessId.trim()) params.set("business_id", opBusinessId.trim());
-      if (opActorId.trim()) params.set("actor_id", opActorId.trim());
-      const search = params.toString();
+      const search = operationFilters().toString();
       saveDownloadedFile(await api.getFile(`/api/v1/audit/operation-events/export${search ? `?${search}` : ""}`));
       setActionResult({ action: "audit_operation_events_export", status: "exported", message: TEXT.opsExported });
       // 第十八批裁决 98③（「导完按钮即变灰」）：单次授权导一次即用掉，重读本人有效权限，按钮随之变灰（先例 LeasingWorkbenchPage 看号码）；
@@ -261,7 +278,7 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
   // 进入操作日志视图（含对象反查跳入）即自动拉取一次；后续手动改条件点「查询」。
   React.useEffect(() => {
     if (view !== "operations") return;
-    void loadOperations();
+    queryOperations();
     // 227-R2：首次进入操作日志视图时取一次标签字典；取不到按无标签处理（显示「其他」）。
     if (labelsRequested.current) return;
     labelsRequested.current = true;
@@ -372,9 +389,9 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
       fields: [
         { label: TEXT.opsEventName, value: eventNameLabel(row.eventName) },
         { label: TEXT.result, value: formatBusinessStatus(row.eventResult) },
-        { label: TEXT.opsActorCol, value: `${labelOf(opLabels.actorTypes, row.actorType)} / ${row.actorId ?? "-"}` },
+        { label: TEXT.opsActorCol, value: `${labelOf(opLabels.actorTypes, row.actorType)} / ${operationActor(row)}` },
         { label: TEXT.opsBusinessType, value: labelOf(opLabels.businessTypes, row.businessType) },
-        { label: TEXT.opsBusinessId, value: row.businessId ?? "-" },
+        { label: TEXT.opsBusinessId, value: operationObject(row) },
         { label: TEXT.opsTerminal, value: terminalLabel(row.terminal) },
         { label: TEXT.opsPermission, value: labelOf(opLabels.permissions, row.permissionCode) },
         { label: TEXT.opsRequestId, value: row.requestId ?? "-" },
@@ -398,7 +415,7 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
         <div data-testid="audit-events-operations">
           {focusObject ? (
             <div className="admin-state" data-testid="audit-events-operations-focus-banner">
-              {TEXT.opsFocusHint}：{focusObjectLabel}（{opRows.length}）
+              {TEXT.opsFocusHint}：{focusObjectLabel}（{opResult.total}）
             </div>
           ) : null}
           <div className="admin-form-grid" data-testid="audit-events-operations-controls">
@@ -411,29 +428,31 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
             <label>{TEXT.opsActor}<input data-testid="audit-events-op-actor-id" value={opActorId} onChange={(event) => setOpActorId(event.target.value)} /></label>
           </div>
           <div className="admin-form-row">
-            <button type="button" data-testid="audit-events-op-query" disabled={opLoading} onClick={() => void loadOperations()}>{TEXT.opsQuery}</button>
+            <button type="button" data-testid="audit-events-op-query" disabled={opLoading} onClick={queryOperations}>{TEXT.opsQuery}</button>
             <PermissionButton permissionsState={effectivePermissions} permissions={["audit.operation_log.export"]} data-testid="audit-events-op-export" disabled={opLoading || opExporting} deniedHint={TEXT.opsExportDenied} onClick={() => void exportOperations()}>{TEXT.opsExport}</PermissionButton>
           </div>
           {opExportError ? <div data-testid="audit-events-op-export-error" className="admin-inline-error">{opExportError}</div> : null}
-          <AdminDataState loading={opLoading} error={opError} empty={opRows.length === 0} onRetry={loadOperations}>
+          <AdminDataState loading={opLoading} error={opError} empty={opResult.total === 0} onRetry={() => void loadOperations(opResult.page)}>
             <div className="admin-table-scroll">
               <table className="admin-table" data-testid="audit-events-operations-table">
                 <thead><tr><th>{TEXT.opsEventName}</th><th>{TEXT.result}</th><th>{TEXT.opsActorCol}</th><th>{TEXT.opsBusinessType}</th><th>{TEXT.opsBusinessId}</th><th>{TEXT.opsTerminal}</th><th>{TEXT.occurredAt}</th><th>详情</th></tr></thead>
-                <tbody>{opRows.map((row, index) => (
+                <tbody>{opResult.rows.map((row, index) => (
                   <tr key={`${row.id ?? row.requestId ?? "op"}-${index}`} className="admin-row-clickable" tabIndex={0} data-testid={`audit-events-op-row-${index}`}
                     onClick={() => openOperationDetail(row)}
                     onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openOperationDetail(row); } }}>
                     <td>{eventNameLabel(row.eventName)}</td>
                     <td>{formatBusinessStatus(row.eventResult)}</td>
-                    <td>{row.actorId ?? "-"}</td>
+                    <td>{operationActor(row)}</td>
                     <td>{labelOf(opLabels.businessTypes, row.businessType)}</td>
-                    <td>{row.businessId ?? "-"}</td>
+                    <td>{operationObject(row)}</td>
                     <td>{terminalLabel(row.terminal)}</td>
                     <td>{cnDate(row.occurredAt)}</td>
                   <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看操作日志详情" onClick={(event) => { event.stopPropagation(); openOperationDetail(row); }}>查看详情</button></td></tr>
                 ))}</tbody>
               </table>
             </div>
+            <TablePager testid="audit-events-op-pager" page={opResult.page} pageCount={Math.max(1, Math.ceil(opResult.total / OPERATION_PAGE_SIZE))} total={opResult.total}
+              onPrev={() => void loadOperations(opResult.page - 1)} onNext={() => void loadOperations(opResult.page + 1)} />
           </AdminDataState>
         </div>
       ) : (

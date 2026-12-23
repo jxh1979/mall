@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -89,7 +89,7 @@ class AuditOperationLabelsJdbcIntegrationTests {
                                 "fallback_mode", drill.path("fallback_mode").asText()))))
                 .andExpect(status().isOk());
 
-        JsonNode rows = data(mockMvc.perform(get("/api/v1/audit/operation-events")
+        JsonNode rows = items(mockMvc.perform(get("/api/v1/audit/operation-events")
                         .param("business_type", "production_readiness_item").param("actor_id", user).header("Authorization", admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         List<String> events = rows.findValuesAsText("event_name");
@@ -157,7 +157,7 @@ class AuditOperationLabelsJdbcIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isBadRequest());
 
-        JsonNode rows = data(mockMvc.perform(get("/api/v1/audit/operation-events")
+        JsonNode rows = items(mockMvc.perform(get("/api/v1/audit/operation-events")
                         .param("business_type", "production_readiness_item").param("actor_id", user).header("Authorization", admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         assertThat(rows.findValuesAsText("event_name"))
@@ -205,7 +205,7 @@ class AuditOperationLabelsJdbcIntegrationTests {
         mockMvc.perform(post("/api/v1/settlement/config/commission_rate/" + draftId + "/activate").with(financeB))
                 .andExpect(status().isOk());
 
-        JsonNode rows = data(mockMvc.perform(get("/api/v1/audit/operation-events")
+        JsonNode rows = items(mockMvc.perform(get("/api/v1/audit/operation-events")
                         .param("business_type", "commission_rate").param("actor_id", reviewer).header("Authorization", admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         assertThat(rows.findValuesAsText("event_name")).contains("settlement.config.draft.activated");
@@ -233,7 +233,7 @@ class AuditOperationLabelsJdbcIntegrationTests {
         };
         mockMvc.perform(get("/api/v1/ops/production-readiness/items").with(master)).andExpect(status().isOk());
 
-        JsonNode rows = data(mockMvc.perform(get("/api/v1/audit/operation-events")
+        JsonNode rows = items(mockMvc.perform(get("/api/v1/audit/operation-events")
                         .param("business_type", "production_readiness_item").param("actor_id", SessionIssuer.MASTER_USER_ID)
                         .header("Authorization", admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
@@ -261,7 +261,7 @@ class AuditOperationLabelsJdbcIntegrationTests {
                         .param("business_type", "saved_bottle_registration").param("attachment_role", "photo").with(staff))
                 .andExpect(status().is4xxClientError());
 
-        JsonNode rows = data(mockMvc.perform(get("/api/v1/audit/operation-events").param("actor_id", user).header("Authorization", admin))
+        JsonNode rows = items(mockMvc.perform(get("/api/v1/audit/operation-events").param("actor_id", user).header("Authorization", admin))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
         assertThat(rows.findValuesAsText("event_name")).contains("bar.saved_bottle.renewal_policy_viewed", "evidence.attachment_upload_failed");
         assertThat(rows.findValuesAsText("business_type")).contains("saved_bottle_registration");
@@ -286,6 +286,10 @@ class AuditOperationLabelsJdbcIntegrationTests {
 
     private JsonNode data(String body) throws Exception {
         return objectMapper.readTree(body).path("data");
+    }
+
+    private JsonNode items(String body) throws Exception {
+        return data(body).path("items");
     }
 
     private static Map<String, String> section(JsonNode labels, String name) {

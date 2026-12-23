@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 package com.complex.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -362,6 +362,30 @@ class ExportFileJdbcIntegrationTests {
         export(account, "/api/v1/audit/operation-events/export?business_type=watermark_mark");
         assertThat(auditExportText(account, "merchant", "export_file", "&actor_id=" + user("merchant")))
                 .contains(store).doesNotContain("商户编号", merchant);
+    }
+
+    /**
+     * 第十八批 EQ 段第 544 条 544-R1（已-15「改成店名、人名、单号、百分比」，原编号括在后面）：导出「业务编号」列，对象是商户的写「店名（编号）」，全局配置写
+     * 「全局」；对象是权益会话的照写编号，领取用的会话码不出现。改前红：只写编号与英文 global。
+     */
+    @Test
+    void auditExportWritesReadableBusinessObject() throws Exception {
+        String store = "导出对象" + System.nanoTime() % 1_000_000;
+        jdbc.update("INSERT INTO merchants (id, merchant_name, merchant_type, project_id, status, created_at, updated_at)"
+                + " VALUES (?, ?, 'bar', ?, 'active', now(), now())", merchant, store, project);
+        jdbc.update("INSERT INTO entitlement_sessions (id, session_code, entitlement_ref, merchant_id, expires_at)"
+                + " VALUES (?, ?, 'b28ex_ref', ?, now())", "b28ex_es_" + suffix, "b28excode" + suffix, merchant);
+        for (List<String> object : List.of(List.of("merchant", merchant), List.of("staff_policy", "global"),
+                List.of("entitlement_session", "b28ex_es_" + suffix))) {
+            jdbc.update("INSERT INTO audit_events (id, occurred_at, event_name, event_result, business_type, business_id, merchant_id)"
+                    + " VALUES (gen_random_uuid(), TIMESTAMPTZ '2026-06-15 10:00:00+08', 'ticket_refund.approved', 'success', ?, ?, ?)",
+                    object.get(0), object.get(1), merchant);
+        }
+        Session account = webLogin("merchant");
+        assertThat(auditExportText(account, "merchant", "merchant", "")).contains(store + "（" + merchant + "）");
+        assertThat(auditExportText(account, "merchant", "staff_policy", "")).contains("全局").doesNotContain("global");
+        assertThat(auditExportText(account, "merchant", "entitlement_session", "")).contains("b28ex_es_" + suffix)
+                .doesNotContain("b28excode" + suffix);
     }
 
     /**

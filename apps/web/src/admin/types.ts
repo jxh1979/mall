@@ -1,4 +1,4 @@
-// 文件版本：V0.51
+// 文件版本：V0.52
 export type AdminUser = {
   id: string;
   username: string;
@@ -1613,10 +1613,12 @@ export type AuditOperationEventRow = {
   eventResult?: string;
   actorType?: string;
   actorId?: string;
+  actorName?: string | null;
   terminal?: string;
   permissionCode?: string;
   businessType?: string;
   businessId?: string;
+  businessName?: string | null;
   requestId?: string;
   eventCategory?: string;
   subjectType?: string;

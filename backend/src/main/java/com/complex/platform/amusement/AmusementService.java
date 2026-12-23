@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -1706,7 +1706,7 @@ public class AmusementService {
                 severity,
                 "over_capacity",
                 "created",
-                "游乐超容（" + overType + "）",
+                "游乐超容（" + ("hard".equals(overType) ? "硬安全容量" : "运营容量") + "）",
                 "amusement over capacity: type=" + overType + ", dimension=" + dimension
                         + ", disposal_mode=" + policy.disposalMode(),
                 "system",

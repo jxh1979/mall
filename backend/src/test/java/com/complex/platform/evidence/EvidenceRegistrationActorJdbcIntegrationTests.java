@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -281,7 +281,7 @@ class EvidenceRegistrationActorJdbcIntegrationTests {
     /** 操作日志页按业务对象查（最高权限看全部）。 */
     private JsonNode firstOperationEvent(String businessType, String businessId) throws Exception {
         return body(mockMvc.perform(get("/api/v1/audit/operation-events").param("business_type", businessType)
-                .param("business_id", businessId).with(master())).andExpect(status().isOk())).at("/data/0");
+                .param("business_id", businessId).with(master())).andExpect(status().isOk())).at("/data/items/0");
     }
 
     /** 酒吧商品临时沽清、到期时刻已过（照 BarSoldOutRestoreJobJdbcIntegrationTests）。 */

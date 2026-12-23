@@ -1,6 +1,6 @@
 package com.complex.platform.evidence;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -228,7 +228,7 @@ class AuditOperationEventsScopeJdbcIntegrationTests {
         String body = mockMvc.perform(get("/api/v1/audit/operation-events").param("event_name", eventName + ".stored_value").with(who))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(body, "$.data[*].business_id");
+        return column(body, "business_id");
     }
 
     private void storedValueEvent(String businessType, String businessId, String merchantId, String result) {
@@ -241,7 +241,14 @@ class AuditOperationEventsScopeJdbcIntegrationTests {
         String body = mockMvc.perform(get("/api/v1/audit/operation-events").param("event_name", eventName).with(who))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(body, "$.data[*].actor_id");
+        return column(body, "actor_id");
+    }
+
+    /** 541-R1：总数与列出的行同一口径（这里都不满一页）。 */
+    private static List<String> column(String body, String field) {
+        List<String> values = JsonPath.read(body, "$.data.items[*]." + field);
+        assertThat(JsonPath.<Integer>read(body, "$.data.total")).isEqualTo(values.size());
+        return values;
     }
 
     private void auditEvent(String actorId, String merchantId) {

@@ -1,6 +1,7 @@
 package com.complex.platform.evidence;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
+import com.complex.platform.common.api.PageResponse;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -74,44 +75,62 @@ class JdbcAuditEventRepository implements AuditEventRepository {
     @Override
     public java.util.List<AuditEvent> searchOperationEvents(String businessType, String businessId,
             String actorId, String eventName, java.time.Instant from, java.time.Instant to, int limit, String merchantScope) {
-        return search(businessType, businessId, actorId, eventName, from, to, limit, merchantScope, null, false, null);
+        MapSqlParameterSource params = new MapSqlParameterSource("limit", Math.max(1, Math.min(limit, 1000)));
+        return query(where(businessType, businessId, actorId, eventName, from, to, merchantScope, null, false, params), "", params);
     }
 
     /**
-     * 操作留痕查询与导出（AuditController 经 AuditEventService 调用）。第十八批 CL 段 421-R4（第十八批裁决 79，BSM:833「平台各岗位（含最高权限）一律
+     * 操作留痕按页查询（AuditController 经 AuditEventService 调用；第十八批 EQ 段第 541 条 541-R1），总数、分页行与导出同一口径。
+     * 第十八批 CL 段 421-R4（第十八批裁决 79，BSM:833「平台各岗位（含最高权限）一律
      * 看不到商户级卡的卡号、持卡人、余额与充值、退款流水」）：不挂商户的读者（merchantScope 为空：平台管理员、最高权限、项目侧）不列以商户级卡为对象
      * 或以商户级卡充值意向为对象的事件；商户账号照旧按 merchant_id。
      */
     @Override
-    public java.util.List<AuditEvent> searchOperationEvents(String businessType, String businessId, String actorId, String eventName,
-            java.time.Instant from, java.time.Instant to, int limit, String merchantScope, java.util.Set<String> projectScope) {
-        return search(businessType, businessId, actorId, eventName, from, to, limit, merchantScope, projectScope, merchantScope == null, null);
+    public PageResponse<AuditEvent> searchOperationEventsPage(String businessType, String businessId, String actorId, String eventName,
+            java.time.Instant from, java.time.Instant to, int page, int size, String merchantScope, java.util.Set<String> projectScope) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.clamp(size, 1, 200);
+        if (projectScope != null && projectScope.isEmpty()) {
+            return new PageResponse<>(java.util.List.of(), safePage, safeSize, 0L);
+        }
+        MapSqlParameterSource params = new MapSqlParameterSource("limit", safeSize).addValue("offset", (long) (safePage - 1) * safeSize);
+        String where = where(businessType, businessId, actorId, eventName, from, to, merchantScope, projectScope, merchantScope == null, params);
+        long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_events" + where, params, Long.class);
+        return new PageResponse<>(query(where, " OFFSET :offset", params), safePage, safeSize, total);
     }
 
     /**
-     * 第十八批 CU 段（第十八批裁决 98②）：操作留痕导出按筛选分批取全。同上 9 参口径，取排在 after 之后（发生时间倒序、同刻按主键）的至多 limit 条；
+     * 第十八批 CU 段（第十八批裁决 98②）：操作留痕导出按筛选分批取全。同上按页查询的口径，取排在 after 之后（发生时间倒序、同刻按主键）的至多 limit 条；
      * after 为空从头取。接着上一批最后一条往下取，导出期间新落的留痕排在前面、不影响后面的批次。
      */
     @Override
     public java.util.List<AuditEvent> searchOperationEventsAfter(String businessType, String businessId, String actorId, String eventName,
             java.time.Instant from, java.time.Instant to, AuditEvent after, int limit, String merchantScope, java.util.Set<String> projectScope) {
-        return search(businessType, businessId, actorId, eventName, from, to, limit, merchantScope, projectScope, merchantScope == null, after);
-    }
-
-    private java.util.List<AuditEvent> search(String businessType, String businessId, String actorId, String eventName,
-            java.time.Instant from, java.time.Instant to, int limit, String merchantScope, java.util.Set<String> projectScope,
-            boolean hideMerchantCardEvents, AuditEvent after) {
         if (projectScope != null && projectScope.isEmpty()) {
             return java.util.List.of();
         }
-        StringBuilder sql = new StringBuilder("""
+        MapSqlParameterSource params = new MapSqlParameterSource("limit", Math.max(1, Math.min(limit, 1000)));
+        String where = where(businessType, businessId, actorId, eventName, from, to, merchantScope, projectScope, merchantScope == null, params);
+        if (after != null) {
+            where += " AND (occurred_at < :after_ts OR (occurred_at = :after_ts AND id > :after_id))";
+            params.addValue("after_ts", timestampWithTimeZone(after.occurredAt())).addValue("after_id", after.id());
+        }
+        return query(where, "", params);
+    }
+
+    private java.util.List<AuditEvent> query(String where, String offset, MapSqlParameterSource params) {
+        return jdbcTemplate.query("""
                 SELECT id, occurred_at, event_name, event_result, actor_type, actor_id, auth_context,
                        terminal, permission_code, business_type, business_id, request_id, idempotency_key,
                        metadata::text AS metadata, merchant_id, event_category, subject_type
-                  FROM audit_events
-                 WHERE 1 = 1
-                """);
-        MapSqlParameterSource params = new MapSqlParameterSource();
+                  FROM audit_events""" + where + " ORDER BY occurred_at DESC, id LIMIT :limit" + offset, params, this::mapAuditRow);
+    }
+
+    /** 查询、总数与导出共用的筛选与范围条件；projectScope 不得为空集合。 */
+    private static String where(String businessType, String businessId, String actorId, String eventName,
+            java.time.Instant from, java.time.Instant to, String merchantScope, java.util.Set<String> projectScope,
+            boolean hideMerchantCardEvents, MapSqlParameterSource params) {
+        StringBuilder sql = new StringBuilder(" WHERE 1 = 1");
         if (businessType != null) { sql.append(" AND business_type = :business_type"); params.addValue("business_type", businessType); }
         if (businessId != null) { sql.append(" AND business_id = :business_id"); params.addValue("business_id", businessId); }
         if (actorId != null) { sql.append(" AND actor_id = :actor_id"); params.addValue("actor_id", actorId); }
@@ -147,13 +166,7 @@ class JdbcAuditEventRepository implements AuditEventRepository {
         }
         // 第十八批 CM 段第 372 条第 2 段 372-S2-R1（PGM:682；第十八批裁决 77）：外审数据时段按留痕发生时刻，与 from、to 同时生效。
         sql.append(com.complex.platform.access.AuditDataWindow.andInstant("occurred_at"));
-        if (after != null) {
-            sql.append(" AND (occurred_at < :after_ts OR (occurred_at = :after_ts AND id > :after_id))");
-            params.addValue("after_ts", timestampWithTimeZone(after.occurredAt())).addValue("after_id", after.id());
-        }
-        sql.append(" ORDER BY occurred_at DESC, id LIMIT :limit");
-        params.addValue("limit", Math.max(1, Math.min(limit, 1000)));
-        return jdbcTemplate.query(sql.toString(), params, this::mapAuditRow);
+        return sql.toString();
     }
 
     private AuditEvent mapAuditRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
