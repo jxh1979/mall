@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -169,8 +169,12 @@ class TicketTypePriceRuleVersionJdbcIntegrationTests {
         mockMvc.perform(get("/api/v1/platform/supervisor-review/" + reviewOf(pass)).with(session(approver, "staff", project)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.reason").value(Matchers.containsString("派生价：会员价 · 按基础价 90%")))
+                // 第十八批 EN 段第 599 条（PGM:287「界面全中文」；BSM、ENUM 一律写「新人票」「学生票」「多人票」）：修前写「学生价」，此断言即红。
+                .andExpect(jsonPath("$.data.reason").value(Matchers.containsString("派生价：学生票 · 按基础价 80%")))
                 .andExpect(jsonPath("$.data.reason").value(Matchers.containsString("动态价：节假日加价")))
                 .andExpect(jsonPath("$.data.reason").value(Matchers.containsString(" · 后台 · 时段 22:00～次日 02:00 · 到访当天已售满 50 张起 · 加价")));
+
+        assertThat(TicketTypeRuleVersionService.VARIANT_NAMES).containsEntry("new_customer", "新人票").containsEntry("group", "多人票");
 
         approve(reviewOf(pass)).andExpect(status().isOk());
 

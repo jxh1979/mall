@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -59,7 +59,7 @@ class SettlementConfigRetroApplicationContractTests {
                 .path("components").path("schemas");
         Path migrations = repoFile("backend", "src", "main", "resources", "db", "migration");
         String common = Files.readString(migrations.resolve("V772__retro_application_common.sql"));
-        String incentive = Files.readString(migrations.resolve("V775__retro_route_fee_parts.sql"));
+        String incentive = Files.readString(migrations.resolve("V972__retro_incentive_withdrawn_status.sql"));
 
         Map<String, Set<String>> closed = new LinkedHashMap<>();
         closed.put("RETRO_CONFIG_TYPE_LABELS", enumOf(schemas, "RetroApplication", "config_type"));

@@ -1,10 +1,11 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 第十八批 AW 段 295-R2（BSM:785「要让某一个票种可以退款，必须逐个票种单独开启，每次开启都须经高敏权限审批并留痕，不得整批打开」）：
 // 票种列表「可退」格里，不可退的票种逐个申请开启可退：填理由与最终审批人提交审批，批准后该票种才可退；最高权限本人提交即生效（BSM:576）。
 import React from "react";
 import { FormModal } from "../components/FormModal";
 import { PermissionButton } from "../security/Can";
 import type { AdminApiClient, EffectivePermissionsState } from "../types";
+import type { TicketGate } from "./ticketPricingScope";
 
 const MANAGE = ["ticket.product.manage"];
 
@@ -16,9 +17,11 @@ type Props = {
   effectivePermissions: EffectivePermissionsState;
   setActionResult: (value: unknown) => void;
   onDone: () => void;
+  /** 688-R1：商户账号办不了的票按钮灰并写明谁能办。 */
+  gate: TicketGate;
 };
 
-export function TicketRefundableRequest({ api, ticketTypeId, ticketName, isMaster, effectivePermissions, setActionResult, onDone }: Props) {
+export function TicketRefundableRequest({ api, ticketTypeId, ticketName, isMaster, effectivePermissions, setActionResult, onDone, gate }: Props) {
   const [open, setOpen] = React.useState(false);
   const [reason, setReason] = React.useState("");
   const [approver, setApprover] = React.useState("");
@@ -51,7 +54,7 @@ export function TicketRefundableRequest({ api, ticketTypeId, ticketName, isMaste
   return (
     <span onClick={stop} onKeyDown={stop}>
       不可退
-      <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`ticket-refundable-request-${ticketTypeId}`}
+      <PermissionButton permissionsState={effectivePermissions} permissions={MANAGE} data-testid={`ticket-refundable-request-${ticketTypeId}`} {...gate}
         onClick={() => { setReason(""); setApprover(""); setError(""); setOpen(true); }}>
         申请开启可退
       </PermissionButton>

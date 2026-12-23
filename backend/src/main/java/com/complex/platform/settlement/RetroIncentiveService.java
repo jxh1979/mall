@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -136,26 +136,53 @@ public class RetroIncentiveService {
     @Transactional
     public RetroIncentiveApplication decide(String id, boolean approve, RetroIncentiveDecisionRequest request, String actorId) {
         String idem = requireText(request == null ? null : request.idempotencyKey(), "idempotency_key");
-        Map<String, Object> row = jdbc.queryForList("SELECT status, submitted_by, decided_by FROM pass_retro_incentive_applications WHERE id = :id FOR UPDATE",
-                new MapSqlParameterSource("id", requireText(id, "id"))).stream().findFirst().orElse(null);
-        if (row == null) {
-            throw ApiException.notFound("INCENTIVE_APPLICATION_NOT_FOUND", "追溯激励申请不存在");
-        }
+        Map<String, Object> row = lock(id);
         String decision = approve ? "approved" : "rejected";
         if (!"pending".equals(row.get("status"))) {
             if (decision.equals(row.get("status")) && actorId.equals(row.get("decided_by"))) {
                 return find(id);
             }
-            throw ApiException.conflict("INCENTIVE_APPLICATION_NOT_PENDING", "该申请已审批，不能再审");
+            throw PassPoolOverflowService.notPendingConflict(row, "不能再审");
         }
         if (actorId.equals(row.get("submitted_by")) && !auth.isMasterAuthority(auth.currentActor())) {
             throw ApiException.forbidden("SELF_ACTIVATION_FORBIDDEN", "不能审批自己提交的追溯激励申请，须另一位有平台审批权限的人审批");
         }
+        return settle(id, decision, actorId, request.note(), APPROVE, idem);
+    }
+
+    /**
+     * 第十八批 EN 段第 713 条（规矩 48「送审的申请没批的能撤回」；同 {@link PassPoolOverflowService#withdraw}）：提交人本人或最高权限撤回待审的申请，不认权限码；
+     * 已审批的 409；同一人重放返回原结果。
+     */
+    @Transactional
+    public RetroIncentiveApplication withdraw(String id, RetroIncentiveDecisionRequest request) {
+        String idem = requireText(request == null ? null : request.idempotencyKey(), "idempotency_key");
+        AccessActor actor = auth.currentActor();
+        Map<String, Object> row = lock(id);
+        if (!actor.id().equals(row.get("submitted_by")) && !auth.isMasterAuthority(actor)) {
+            throw ApiException.forbidden("INCENTIVE_SUBMITTER_ONLY", "只有提交人本人或最高权限可以撤回");
+        }
+        if (!"pending".equals(row.get("status"))) {
+            if ("withdrawn".equals(row.get("status")) && actor.id().equals(row.get("decided_by"))) {
+                return find(id);
+            }
+            throw PassPoolOverflowService.notPendingConflict(row, "不能撤回");
+        }
+        return settle(id, "withdrawn", actor.id(), request.note(), SettlementConfigRetroService.MANAGE, idem);
+    }
+
+    private Map<String, Object> lock(String id) {
+        return jdbc.queryForList("SELECT status, submitted_by, decided_by FROM pass_retro_incentive_applications WHERE id = :id FOR UPDATE",
+                new MapSqlParameterSource("id", requireText(id, "id"))).stream().findFirst()
+                .orElseThrow(() -> ApiException.notFound("INCENTIVE_APPLICATION_NOT_FOUND", "追溯激励申请不存在"));
+    }
+
+    private RetroIncentiveApplication settle(String id, String status, String actorId, String note, String permission, String idem) {
         jdbc.update("""
                 UPDATE pass_retro_incentive_applications SET status = :s, decided_by = :actor, decided_at = now(), decision_note = :note WHERE id = :id
-                """, new MapSqlParameterSource().addValue("id", id).addValue("s", decision).addValue("actor", actorId)
-                .addValue("note", trimToNull(request.note())));
-        audit.recordSuccess("settlement.config.retro_incentive." + decision, APPROVE, TABLE, id, null, idem, Map.of("status", decision));
+                """, new MapSqlParameterSource().addValue("id", id).addValue("s", status).addValue("actor", actorId)
+                .addValue("note", trimToNull(note)));
+        audit.recordSuccess("settlement.config.retro_incentive." + status, permission, TABLE, id, null, idem, Map.of("status", status));
         return find(id);
     }
 

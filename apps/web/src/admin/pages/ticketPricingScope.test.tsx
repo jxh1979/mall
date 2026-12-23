@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -25,6 +25,8 @@ const TICKETS = [
   { id: "tt-own", ticketName: "一号吧门票", barId: "m-bar-1", ...PRICES },
   { id: "tt-other", ticketName: "二号吧门票", barId: "m-bar-2", ...PRICES },
   { id: "tt-pass", ticketName: "酒吧通票", barId: null, ...PRICES },
+  { id: "tt-pass-arch", ticketName: "旧通票", barId: null, ...PRICES, archivedAt: "2026-12-01T02:00:00Z" },
+  { id: "tt-own-arch", ticketName: "一号吧旧门票", barId: "m-bar-1", ...PRICES, archivedAt: "2026-12-01T02:00:00Z" },
 ];
 const RULE = { variantType: "student", priceMode: "derive_from_calendar_price", discountRate: 80, weekdayPriceCent: null, status: "active", deleteStatus: "none" };
 const ARCHIVED = { archivedAt: "2026-12-01T02:00:00Z", archivedBy: "u-ops", archiveReason: "下线" };
@@ -38,6 +40,8 @@ const DYNAMIC = { salesChannel: "web", priority: 10, adjustmentType: "percent_de
 const DYNAMIC_RULES = [
   { id: "dr-other", ruleName: "二号吧周末上浮", ticketTypeId: "tt-other", ...DYNAMIC },
   { id: "dr-own", ruleName: "一号吧周末上浮", ticketTypeId: "tt-own", ...DYNAMIC },
+  { id: "dr-pass", ruleName: "通票周末上浮", ticketTypeId: "tt-pass", ...DYNAMIC },
+  { id: "dr-pass-arch", ruleName: "旧通票周末上浮", ticketTypeId: "tt-pass-arch", ...DYNAMIC },
 ];
 
 function makeApi(scope: unknown = SCOPE) {
@@ -47,7 +51,7 @@ function makeApi(scope: unknown = SCOPE) {
       if (scope instanceof Error) throw scope;
       return scope;
     }
-    if (path.startsWith("/api/v1/ticketing/ticket-types?")) return { items: TICKETS };
+    if (path.startsWith("/api/v1/ticketing/ticket-types?")) return { items: path.endsWith("=true") ? TICKETS : TICKETS.filter((ticket) => !("archivedAt" in ticket)) };
     if (path.startsWith("/api/v1/ticketing/price-rules")) return { items: RULES };
     if (path.startsWith("/api/v1/ticketing/dynamic-pricing-rules")) return DYNAMIC_RULES;
     if (path === "/api/v1/platform/merchants") return { items: MERCHANTS };
@@ -185,6 +189,25 @@ describe("单一酒吧门票定价按钮预先变灰（JDL-24）", () => {
     await waitFor(() => expect(screen.queryByTestId("dynamic-pricing-guided-blocked")).toBeNull());
     fireEvent.click(screen.getByTestId("dynamic-pricing-guided-next"));
     await waitFor(() => expect(button("dynamic-pricing-create").disabled).toBe(false));
+  });
+
+  // 第十八批 EN 段 688-R1：商户账号（范围里带 merchantId）办不了通票。
+  it("商户账号的动态定价页：选中规则属通票（含已存档的），发布灰并写明谁能办；新建的票种下拉只列本店没存档的票，没选票种时不提示", async () => {
+    const { api } = makeApi({ ...SCOPE, merchantId: "m-bar-1" });
+    render(<DynamicPricingPage {...props(api, { id: "u-principal", username: "principal", accountType: "merchant", merchantId: "m-bar-1" })} />);
+    await waitFor(() => expect(screen.queryByTestId("dynamic-pricing-select-dr-pass")).not.toBeNull());
+    for (const rule of ["dr-pass", "dr-pass-arch"]) {
+      fireEvent.click(screen.getByTestId(`dynamic-pricing-select-${rule}`));
+      await waitFor(() => expect(button("dynamic-pricing-publish").disabled).toBe(true));
+      expect(button("dynamic-pricing-publish").getAttribute("title")).toBe("商户账号只能办理本店的单一酒吧门票；通票由娱乐平台公司等主管公司办理");
+      fireEvent.click(screen.getByTestId("dynamic-pricing-select-dr-own"));
+      await waitFor(() => expect(button("dynamic-pricing-publish").disabled).toBe(false));
+    }
+
+    fireEvent.click(screen.getByTestId("dynamic-pricing-create-open"));
+    await waitFor(() => expect(Array.from(screen.getByTestId("dynamic-pricing-ticket-type").querySelectorAll("option")).map((option) => option.value))
+      .toEqual(["", "tt-own"]));
+    expect(screen.queryByTestId("dynamic-pricing-guided-blocked")).toBeNull();
   });
 
   it("已存档内容页恢复派生价：别店单一酒吧门票的派生价灰并写明，本店的可点", async () => {

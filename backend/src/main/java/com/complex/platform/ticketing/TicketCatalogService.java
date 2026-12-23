@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.governance.MerchantRecord;
@@ -79,6 +79,18 @@ public class TicketCatalogService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     AmusementTemplateProjectGuard amusementTemplateProjects;
 
+    // 第十八批 EN 段 510-R1：权益模板存档前查有没有在用它的在架票种（字段注入免改构造点；单测未注入＝不查）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    EntitlementTemplateInUseGuard templateInUseGuard;
+
+    // 第十八批 EN 段 581-R1：票种所属综合体的选定与核对（字段注入免改构造点；单测未注入＝不查）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    TicketTypeProjects ticketTypeProjects;
+
+    // 第十八批 EN 段 764-R1：跨域按提供方的域主管公司判（字段注入免改构造点；单测未注入＝按业态归并）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    TicketTypeWriteScope writeScope;
+
     @org.springframework.beans.factory.annotation.Autowired
     public TicketCatalogService(TicketingRepository repository, BarMerchantDirectory barDirectory) {
         this.repository = repository;
@@ -94,7 +106,7 @@ public class TicketCatalogService {
             throw ApiException.badRequest("VALIDATION_FAILED", "票种开启可退须建票后逐个票种申请并经审批");
         }
         Instant now = Instant.now();
-        return repository.saveTicketType(new TicketTypeRecord(
+        TicketTypeRecord created = new TicketTypeRecord(
                 "ticket_type_" + slug(actual.idempotencyKey()),
                 requireText(actual.ticketName(), "ticket_name"),
                 requireEnum(actual.baseCalendarPriceMode(), BASE_CALENDAR_PRICE_MODES, "base_calendar_price_mode"),
@@ -122,7 +134,11 @@ public class TicketCatalogService {
                 validateBarBinding(actual.barId()),
                 // V369：票种折扣（0~100 百分数，可空=100 不打折）。系统据此自动算出售价。
                 requireDiscountRate(actual.comboDiscountRate())
-        ));
+        );
+        // 第十八批 EN 段 581-R1：所属综合体建票时选定；单一酒吧门票只在一个综合体经营时自动带，通票没选留到首次发布时定。
+        String project = trimToNull(actual.projectId());
+        return repository.saveTicketType(created.withProject(ticketTypeProjects == null ? project
+                : ticketTypeProjects.resolveOnCreate(project, created.barId())));
     }
 
     /**
@@ -367,6 +383,7 @@ public class TicketCatalogService {
 
     /** 存档/取消存档权益模板（软标记，可逆；列表默认过滤已存档）。 */
     EntitlementTemplateRecord archiveEntitlementTemplate(String id, boolean archive, String reason, String actorId) {
+        if (archive && templateInUseGuard != null) templateInUseGuard.requireNotInUse(id);
         return archiveCatalogRecord(requireTemplate(id), id, archive, reason, actorId,
                 repository::saveEntitlementTemplate, repository::setEntitlementTemplateArchiveReason);
     }
@@ -394,7 +411,12 @@ public class TicketCatalogService {
     }
 
     TicketTypeRecord archiveTicketType(String id, boolean archive, String reason, String actorId) {
-        return archiveCatalogRecord(requireTicketTypeRecord(id), id, archive, reason, actorId,
+        TicketTypeRecord current = requireTicketTypeRecord(id);
+        // 第十八批 EN 段 510-R2（BSM:573）：恢复在售的票不得带着已存档的权益；草稿票恢复不拦，发布时再拦。
+        if (!archive && "published".equals(current.status())) {
+            EntitlementTemplateInUseGuard.requireLive(providers(repository.listTicketTypeEntitlements(id)).values(), "不能恢复在售");
+        }
+        return archiveCatalogRecord(current, id, archive, reason, actorId,
                 repository::saveTicketType, repository::setTicketTypeArchiveReason);
     }
 
@@ -582,6 +604,11 @@ public class TicketCatalogService {
             throw ApiException.conflict("BAR_TICKET_TEMPLATE_MERCHANT_MISMATCH",
                     "单店票只能绑定归属本店的权益模板");
         }
+        // 第十八批 EN 段 581-R1：票种已定所属综合体的，提供方须在该综合体经营，游乐项目须就在该综合体。
+        if (ticketTypeProjects != null && ticketType.projectId() != null && bindTemplateMerchantId != null) {
+            ticketTypeProjects.requireProvider(ticketType.projectId(), bindTemplateMerchantId);
+            ticketTypeProjects.requireAmusementProject(ticketType.projectId(), template.id());
+        }
         Instant now = Instant.now();
         TicketTypeEntitlementRecord binding = new TicketTypeEntitlementRecord(
                 "ticket_link_" + slug(actual.idempotencyKey()),
@@ -604,6 +631,7 @@ public class TicketCatalogService {
                 now,
                 now
         );
+        TicketTypeWriteScope.requireSupervisingCompany(providers(java.util.List.of(binding)).values()); // 第十八批 EN 段 762-R1，零元权益同样拦
         if (TicketTypeEntitlementRecord.COST_BEARER_MERCHANT_CONCESSION.equals(binding.costBearer())) {
             // 第十八批裁决 80（BSM:751「商户让利的零元免费权益不结算」）：有价格的权益行不许选商户让利型；排在选用之前，让利申请也只能用于零元权益。
             if (binding.componentPriceCent() != null && binding.componentPriceCent() > 0L) {
@@ -717,23 +745,26 @@ public class TicketCatalogService {
             return requireTicketTypeRecord(current.id()); // 297-R3：最高权限本人提交已即时换成新版，重读现表
         }
         java.util.List<TicketTypeEntitlementRecord> bindings = repository.listTicketTypeEntitlements(current.id());
-        requirePublishable(current, bindings, () -> barGiftCoverageViolation(current));
+        // 第十八批 EN 段 581-R1：先定下（或核对）票种所属综合体，其后服务费核对、审批与发布响应都按它；闸不过时随事务回滚。
+        TicketTypeRecord fixed = ticketTypeProjects == null ? current
+                : ticketTypeProjects.fixOnPublish(current, providers(bindings).values());
+        requirePublishable(fixed, bindings, () -> barGiftCoverageViolation(fixed));
         // 第十八批 AJ 段 236-R3（第十八批裁决 52 ②；ENUM:32「跨域组合通票的定价与域间结算规则由项目之上的平台权限统一审批」；BSM:754）：
         //   未上架的跨域组合通票闸全过后提交平台权限审批、留一版规则，票仍为草稿（ENUM:30「草稿（规则未发布）」），获批即上架。
         //   第十八批 BP 段 300-R1（第十八批裁决 74；BSM:1673「域内规则由对应域主管公司负责」）：未挂酒吧的域内票同样提交审批、留一版，审批人为对应域主管公司的人。
         if (ruleVersions != null && !"published".equals(current.status()) && trimToNull(current.barId()) == null) {
-            ruleVersions.submit(current, snapshot(current, bindings, repository.findGiftFloor(current.id()).orElse(null),
+            ruleVersions.submit(fixed, snapshot(fixed, bindings, repository.findGiftFloor(current.id()).orElse(null),
                     tablePriceRules(current.id()), tableDynamicRules(current.id())),
                     actual.reason(), actual.finalApproverId(), actual.idempotencyKey());
             return requireTicketTypeRecord(current.id()); // 297-R3：最高权限本人提交已即时上架，重读现表
         }
         // 发布只翻状态，其余（库存/已售/分类/可退/酒吧归属/折扣）一律原样带过，避免被置空/清零。
-        return repository.saveTicketType(current.withStatus("published", Instant.now()));
+        return repository.saveTicketType(fixed.withStatus("published", Instant.now()));
     }
 
     /**
-     * 发布闸（现表与 236-R7 草稿版同一套，次序不变）：至少一个权益、单一酒吧门票综合服务费（294-R1）、各业态价格、通票含某酒吧有价权益须含该酒吧入场（第 395 条 EC-R7）、
-     * 赠送出资方、通票赠酒下限、内部结算价、凑整误差。
+     * 发布闸（现表与 236-R7 草稿版同一套，次序不变）：至少一个权益、单一酒吧门票综合服务费（294-R1）、「其他」商户已指定主管公司（762-R1）、各业态价格、通票含某酒吧有价权益须含该酒吧入场（第 395 条 EC-R7）、
+     * 赠送出资方、通票赠酒下限、权益未存档（510-R2）、内部结算价、凑整误差。
      *
      * @param giftShortfall 通票赠酒下限核对（现表读现表；草稿版按草稿组成与草稿最低杯数）
      */
@@ -754,6 +785,7 @@ public class TicketCatalogService {
                         + String.join("」「", missing) + "」的本酒吧选定综合服务费按比例或按固定金额并填入数值、复核转正并到生效起始日期后才能上架");
             }
         }
+        TicketTypeWriteScope.requireSupervisingCompany(providers(bindings).values());
         requireComponentPrices(bindings);
         // 第十八批 DH 段第 395 条 EC-R7（追-127；2026-12-02 EC-Q2「凡不挂单店的票都拦」）：只拦上架，绑定与存草稿版不拦；单一酒吧门票不查。
         if (trimToNull(ticketType.barId()) == null) {
@@ -767,6 +799,7 @@ public class TicketCatalogService {
         if (shortfall != null) {
             throw shortfall;
         }
+        EntitlementTemplateInUseGuard.requireLive(providers(bindings).values(), "不能发布");
         requireApprovedInternalPrices(bindings, "不能发布");
         // V369 凑整误差闸：填的售价与系统算出的售价差太多就不许开卖（HTML:741「超出即拒绝发布」）。
         requirePriceWithinTolerance(ticketType, bindings);
@@ -1160,17 +1193,23 @@ public class TicketCatalogService {
 
     /**
      * 跨域组合通票：通票（未挂酒吧）里有价权益（各业态价格大于 0）的提供方分属两个及以上域主管公司。零元免费权益不参与域间分配（BSM:749），
-     * 提供方业态为空的绑定不计入（只出现在走接口 default 的测试替身里）。
+     * 提供方业态为空的绑定不计入（只出现在走接口 default 的测试替身里）。第十八批 EN 段 764-R1：主管公司按票种所属综合体取真实主体（同域内票审批），
+     * 下方按业态归并只在单测未注入时用。
      */
     boolean crossDomain(TicketTypeRecord ticketType, java.util.List<TicketTypeEntitlementRecord> bindings) {
         if (trimToNull(ticketType.barId()) != null) {
             return false;
         }
         Map<String, TicketingRepository.TemplateProvider> providers = providers(bindings);
-        return bindings.stream()
+        java.util.List<TicketingRepository.TemplateProvider> paid = bindings.stream()
                 .filter(binding -> binding.componentPriceCent() != null && binding.componentPriceCent() > 0L)
                 .map(binding -> providers.get(binding.entitlementTemplateId()))
-                .filter(provider -> provider.merchantType() != null)
+                .filter(provider -> provider.merchantType() != null).toList();
+        if (writeScope != null) {
+            return writeScope.crossDomain(paid.stream().map(TicketingRepository.TemplateProvider::providerMerchantId).distinct().toList(),
+                    ticketType.projectId());
+        }
+        return paid.stream()
                 .map(provider -> FORMAT_DOMAINS.containsKey(provider.merchantType())
                         ? FORMAT_DOMAINS.get(provider.merchantType())[0] : otherDomain(provider))
                 .distinct()

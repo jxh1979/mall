@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -392,8 +392,8 @@ public class DistributionSchemeService {
     }
 
     /**
-     * 第 75 条审批（DEC-R3-2026-08-04-13：审批人为项目之上的平台权限，权限与范围由控制器前置校验）：只审待审申请；审批人不得是提交人
-     * （涉钱配置差人复核）。重审获批从上一笔已批准激励的到期日接续一个新期限（BSM L752「不得自动续期」——没有任何自动续期作业）；
+     * 第 75 条审批（DEC-R3-2026-08-04-13：审批人为项目之上的平台权限，权限与范围由控制器前置校验）：只审待审申请；审批人不得是提交人或方案起草人
+     * （涉钱配置差人复核；第 714 条，规矩 31，同超池审批申请，最高权限除外）。重审获批从上一笔已批准激励的到期日接续一个新期限（BSM L752「不得自动续期」——没有任何自动续期作业）；
      * 上一笔已到期才来批准的重审不批（裁决第 12、13 条：到期营业日起已改回此前在用的方案）；
      * 首次申请的有效期在该版转正时定。同一人以同一决定重放返回原结果。
      */
@@ -402,8 +402,9 @@ public class DistributionSchemeService {
                                                 String actorId) {
         String idem = requireText(request == null ? null : request.idempotencyKey(), "idempotency_key");
         Map<String, Object> row = jdbc.queryForList("""
-                SELECT scheme_version_id, project_id, kind, status, submitted_by, decided_by, term_value, term_unit
-                  FROM pass_incentive_applications WHERE id = :id FOR UPDATE
+                SELECT i.scheme_version_id, i.project_id, i.kind, i.status, i.submitted_by, i.decided_by, i.term_value, i.term_unit, v.drafted_by
+                  FROM pass_incentive_applications i JOIN ticket_distribution_scheme_versions v ON v.id = i.scheme_version_id
+                 WHERE i.id = :id FOR UPDATE OF i
                 """, new MapSqlParameterSource("id", applicationId)).stream().findFirst().orElse(null);
         if (row == null) {
             throw ApiException.notFound("INCENTIVE_APPLICATION_NOT_FOUND", "短期经营激励申请不存在");
@@ -413,14 +414,12 @@ public class DistributionSchemeService {
             if (decision.equals(row.get("status")) && actorId != null && actorId.equals(row.get("decided_by"))) {
                 return findIncentive(applicationId);
             }
-            // 第十八批 DS 段第 729 条 R1 修复意见 3（JDS-29 审批人那边显示「已撤回」；规矩 19；同 PassPoolOverflowService.notPendingConflict）：
-            // 方案草案撤回时连带撤掉的申请写「已撤回」，不写「已审批」。
-            throw ApiException.conflict("INCENTIVE_APPLICATION_NOT_PENDING",
-                    ("withdrawn".equals(row.get("status")) ? "该申请已撤回，" : "该申请已审批，") + "不能再审");
+            throw PassPoolOverflowService.notPendingConflict(row, "不能再审");
         }
         // 394-R1（BSM:576 同句）：最高权限本人提交的可本人审批。
-        if (actorId != null && actorId.equals(row.get("submitted_by")) && !auth.isMasterAuthority(auth.currentActor())) {
-            throw ApiException.forbidden("SELF_ACTIVATION_FORBIDDEN", "不能审批自己提交的短期经营激励申请，须另一位有平台审批权限的人审批");
+        if (actorId != null && (actorId.equals(row.get("submitted_by")) || actorId.equals(row.get("drafted_by")))
+                && !auth.isMasterAuthority(auth.currentActor())) {
+            throw ApiException.forbidden("SELF_ACTIVATION_FORBIDDEN", "不能审批自己提交的或自己起草方案的短期经营激励申请，须另一位有平台审批权限的人审批");
         }
         Timestamp from = null;
         Timestamp until = null;
@@ -448,6 +447,37 @@ public class DistributionSchemeService {
         }
         audit.recordSuccess("settlement.config.pass_incentive." + decision, INCENTIVE_APPROVE_PERM, INCENTIVE_TABLE,
                 applicationId, null, idem, meta);
+        return findIncentive(applicationId);
+    }
+
+    /**
+     * 第十八批 EN 段第 713 条（规矩 48「送审的申请没批的能撤回」；同 {@link PassPoolOverflowService#withdraw}）：提交人本人或最高权限撤回待审的首次或重审申请，不认权限码；
+     * 已审批的 409；同一人重放返回原结果。
+     */
+    @Transactional
+    public IncentiveApplication withdrawIncentive(String applicationId, IncentiveDecisionRequest request) {
+        String idem = requireText(request == null ? null : request.idempotencyKey(), "idempotency_key");
+        AccessActor actor = auth.currentActor();
+        Map<String, Object> row = jdbc.queryForList(
+                "SELECT status, submitted_by, decided_by FROM pass_incentive_applications WHERE id = :id FOR UPDATE",
+                new MapSqlParameterSource("id", applicationId)).stream().findFirst()
+                .orElseThrow(() -> ApiException.notFound("INCENTIVE_APPLICATION_NOT_FOUND", "短期经营激励申请不存在"));
+        if (!actor.id().equals(row.get("submitted_by")) && !auth.isMasterAuthority(actor)) {
+            throw ApiException.forbidden("INCENTIVE_SUBMITTER_ONLY", "只有提交人本人或最高权限可以撤回");
+        }
+        if (!"pending".equals(row.get("status"))) {
+            if ("withdrawn".equals(row.get("status")) && actor.id().equals(row.get("decided_by"))) {
+                return findIncentive(applicationId);
+            }
+            throw PassPoolOverflowService.notPendingConflict(row, "不能撤回");
+        }
+        jdbc.update("""
+                UPDATE pass_incentive_applications SET status = 'withdrawn', decided_by = :actor, decided_at = now(), decision_note = :note
+                 WHERE id = :id
+                """, new MapSqlParameterSource().addValue("id", applicationId).addValue("actor", actor.id())
+                .addValue("note", trimToNull(request.note())));
+        audit.recordSuccess("settlement.config.pass_incentive.withdrawn", PERM, INCENTIVE_TABLE, applicationId, null, idem,
+                Map.of("status", "withdrawn"));
         return findIncentive(applicationId);
     }
 
@@ -798,22 +828,25 @@ public class DistributionSchemeService {
         // 全平台版本：所在项目已有不晚于本版生效（按生效营业日）的本项目版的酒吧，由本项目版管辖（effectiveVersionId 本项目版优先），
         //   本版对其不生效，不算受影响；本项目版晚于本版生效的，中间这段时间本版仍适用，照常通告；
         //   凭激励转正的本项目版不算（裁决第 12 条：激励一到期新售票就落回此前方案，没有本项目上一版即本版）。
+        //   第十八批 EN 段 581-R1：综合体按票种所属的认，没有的（及第一段名单行）按酒吧主综合体；
+        //   可售的票才算（未存档、未申请删除，同 PassPoolTrialService.COVERAGE），已下线的票不给酒吧挂通告。
         List<String> bars = jdbc.queryForList("""
-                SELECT a.merchant_id FROM (
-                    SELECT et.merchant_id FROM ticket_type_entitlements tte
+                SELECT DISTINCT a.merchant_id FROM (
+                    SELECT et.merchant_id, COALESCE(tt.project_id, m.project_id) AS project_id FROM ticket_type_entitlements tte
                       JOIN ticket_types tt ON tt.id = tte.ticket_type_id AND tt.status = 'published' AND tt.bar_id IS NULL
+                           AND tt.archived_at IS NULL AND tt.delete_status = 'none'
                       JOIN entitlement_templates et ON et.id = tte.entitlement_template_id
-                           AND et.archived_at IS NULL AND et.exclusive_merchant_id IS NULL
+                           AND et.exclusive_merchant_id IS NULL
                       JOIN merchants m ON m.id = et.merchant_id AND m.merchant_type = 'bar'
                      WHERE et.entitlement_type IN ('entry', 'admission')
-                       AND (:project_id::text IS NULL OR m.project_id = :project_id)
+                       AND (:project_id::text IS NULL OR COALESCE(tt.project_id, m.project_id) = :project_id)
                     UNION
-                    SELECT merchant_id FROM ticket_distribution_first_segment_rows WHERE version_id = :v) a
+                    SELECT f.merchant_id, m.project_id FROM ticket_distribution_first_segment_rows f
+                      LEFT JOIN merchants m ON m.id = f.merchant_id WHERE f.version_id = :v) a
                  WHERE NOT EXISTS (
-                    SELECT 1 FROM merchants m
-                      JOIN ticket_distribution_scheme_versions me ON me.id = :v AND me.project_id IS NULL
-                      JOIN ticket_distribution_scheme_versions pv ON pv.project_id = m.project_id AND pv.status = 'notified'
-                     WHERE m.id = a.merchant_id
+                    SELECT 1 FROM ticket_distribution_scheme_versions me
+                      JOIN ticket_distribution_scheme_versions pv ON pv.project_id = a.project_id AND pv.status = 'notified'
+                     WHERE me.id = :v AND me.project_id IS NULL
                        AND (pv.effective_at AT TIME ZONE :zone)::date <= (me.effective_at AT TIME ZONE :zone)::date
                        AND %s = 'infinity'::date)
                  ORDER BY 1

@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { PermissionButton, useCan } from "../security/Can";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -28,6 +28,8 @@ const APPLICATION_STATUS_LABELS: Record<string, string> = { pending: "待审批"
 const INCENTIVE_SUBMITTER_HINT = "短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交";
 // 第十八批 DS 段第 729 条 729-R3（JDS-28、JDS-32）：方案草案只有起草人本人或最高权限能撤回，挂着的首次短期经营激励申请一并记已撤回。
 const WITHDRAW_HINT = "只有起草人本人或最高权限能撤回";
+// 第十八批 EN 段第 713、714 条（规矩 48 送审没批的能撤回；规矩 31、36；同超池审批申请）：待审激励由提交人本人或最高权限撤回；提交人与方案起草人的批准、驳回置灰。
+const INCENTIVE_SELF_HINT = "提交人与方案起草人不能审批这份激励申请，须另一位有平台审批权限的人审批";
 
 type Tier = { participantCount: number; rankNo: number; shareBps: number; minBps?: number | null; maxBps?: number | null };
 type FirstSegment = { merchantId: string; ruleType: string; perGuestCent?: number | null; fixedAmountCent?: number | null };
@@ -157,7 +159,7 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged, 
     });
   }
 
-  function decide(id: string, action: "approve" | "reject") {
+  function decide(id: string, action: "approve" | "reject" | "withdraw") {
     void run(() => api.post(`/api/v1/settlement/config/incentive-applications/${encodeURIComponent(id)}/${action}`, {
       idempotencyKey: `stl-pass-incentive-${action}-${Date.now()}`, note: decisionNote.trim() || undefined,
     }));
@@ -285,8 +287,11 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged, 
           <table className="admin-table" data-testid="distribution-scheme-incentives">
             <thead><tr><th>版本</th><th>类型</th><th>状态</th><th>理由</th><th>期限</th><th>最大超出额（元）</th><th>逐票种试算</th>
               <th>提交</th><th>审批</th><th>有效期</th></tr></thead>
-            <tbody>{applications.map((a) => (
-              <tr key={a.id} data-testid={`distribution-scheme-incentive-row-${a.id}`}>
+            <tbody>{applications.map((a) => {
+              const mine = user != null && a.submittedBy === user.id;
+              const self = !isMaster && (mine || (user != null
+                && scheme?.versions.find((v) => v.id === a.schemeVersionId)?.draftedBy === user.id));
+              return <tr key={a.id} data-testid={`distribution-scheme-incentive-row-${a.id}`}>
                 <td>{a.schemeVersionId}</td>
                 <td>{KIND_LABELS[a.kind] ?? a.kind}</td>
                 <td>{APPLICATION_STATUS_LABELS[a.status] ?? a.status}</td>
@@ -298,19 +303,22 @@ export function DistributionSchemePanel({ api, effectivePermissions, onChanged, 
                     第一段 {yuan(t.firstSegmentCent)} 元，超出 {yuan(t.excessCent)} 元</div>
                 ))}</td>
                 <td>{a.submittedBy ?? "—"} {cnDate(a.submittedAt)}</td>
-                <td>{a.status === "pending" ? (canApprove ? (
+                <td>{a.status === "pending" ? <>{canApprove ? (
                   <span>
                     <input aria-label="审批意见" data-testid={`distribution-scheme-incentive-note-${a.id}`} value={decisionNote}
                       onChange={(e) => setDecisionNote(e.target.value)} />
-                    <button type="button" data-testid={`distribution-scheme-incentive-approve-${a.id}`} disabled={busy}
+                    <button type="button" data-testid={`distribution-scheme-incentive-approve-${a.id}`} disabled={busy || self}
                       onClick={() => decide(a.id, "approve")}>批准</button>
-                    <button type="button" data-testid={`distribution-scheme-incentive-reject-${a.id}`} disabled={busy}
+                    <button type="button" data-testid={`distribution-scheme-incentive-reject-${a.id}`} disabled={busy || self}
                       onClick={() => decide(a.id, "reject")}>驳回</button>
+                    {self ? <span className="admin-muted-action" data-testid={`distribution-scheme-incentive-self-${a.id}`}>{INCENTIVE_SELF_HINT}</span> : null}
                   </span>
-                ) : "待平台审批") : `${a.decidedBy ?? "—"} ${cnDate(a.decidedAt)}${a.decisionNote ? `（${a.decisionNote}）` : ""}`}</td>
+                ) : "待平台审批"}
+                {mine || isMaster ? <button type="button" data-testid={`distribution-scheme-incentive-withdraw-${a.id}`} disabled={busy}
+                  onClick={() => decide(a.id, "withdraw")}>撤回</button> : null}</> : `${a.decidedBy ?? "—"} ${cnDate(a.decidedAt)}${a.decisionNote ? `（${a.decisionNote}）` : ""}`}</td>
                 <td>{a.validFrom ? `${cnDate(a.validFrom)} 至 ${cnDate(a.validUntil)}` : "—"}</td>
-              </tr>
-            ))}</tbody>
+              </tr>;
+            })}</tbody>
           </table>
         </div>
       ) : null}

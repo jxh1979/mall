@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -361,6 +361,33 @@ describe("已存档内容页（第 343 条）", () => {
     expect(screen.getByTestId("archived-content-read-only-stf-ro")).toHaveTextContent("只读（本域商户员工）");
     expect(screen.getByTestId("archived-content-restore-stf-own")).not.toBeDisabled();
     expect(screen.queryByTestId("archived-content-read-only-stf-own")).toBeNull();
+  });
+});
+
+// 第十八批 EN 段第 688 条 688-R1（ENUM:32「酒吧通票由娱乐平台公司负责」；规矩 36；第 451 条「按钮是灰的，提示无权限，不藏」）：商户账号办不了通票，恢复灰并写明谁能办。
+describe("已存档内容页商户账号恢复通票（第 688 条）", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  const HINT = "商户账号只能办理本店的单一酒吧门票；通票由娱乐平台公司等主管公司办理";
+  const ARCHIVED = { archived_at: "2026-11-01T18:30:00Z", archived_by: "usr-ops-1", archive_reason: "季节票下线" };
+  const lists = {
+    "/ticketing/pricing-scope": () => ({ all_bars: false, bar_ids: ["m-bar-1"], merchant_id: "m-bar-1", projects: [] }),
+    "/ticketing/ticket-types": () => ({ items: [
+      { id: "tt-pass", ticket_name: "夜场通票", bar_id: null, ...ARCHIVED },
+      { id: "tt-own", ticket_name: "一号吧门票", bar_id: "m-bar-1", ...ARCHIVED },
+    ] }),
+    "/ticketing/price-rules": () => ({ items: ["tt-pass", "tt-own"].map((id) => ({ id: `pr-${id}`, ticket_type_id: id, variant_type: "student",
+      price_mode: "fixed_price", weekday_price_cent: 8000, status: "active", delete_status: "none", ...ARCHIVED })) }),
+  };
+
+  it.each([
+    ["票种", ["ticket.product.view", "ticket.product.manage"], "tt-pass", "tt-own"],
+    ["票价规则", ["ticket.price_variant.view", "ticket.price_variant.manage"], "pr-tt-pass", "pr-tt-own"],
+  ])("%s：通票的恢复灰并写明，本店票的可点", async (_label, grants, pass, own) => {
+    renderPage(perms(grants), lists);
+    await waitFor(() => expect((screen.queryByTestId(`archived-content-restore-${pass}`) as HTMLButtonElement | null)?.disabled).toBe(true), { timeout: 3000 });
+    expect(screen.getByTestId(`archived-content-restore-${pass}`).getAttribute("title")).toBe(HINT);
+    expect(screen.getByTestId(`archived-content-restore-${own}`)).not.toBeDisabled();
   });
 });
 

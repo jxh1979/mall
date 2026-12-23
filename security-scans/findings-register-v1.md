@@ -3,8 +3,8 @@
 > 本清单由 `tools/generate-formal-security-baseline.mjs` 生成。P0 未修复或未正式豁免前，不允许进入公开生产安全准入。
 
 - Generated from deterministic workspace inputs; execution time is captured by the verification logs.
-- OpenAPI operation count: 1510
-- OpenAPI SHA-256: `d44d2aec1498e1b3932d854ba726d020da7eec233d03194f25313f927909828f`
+- OpenAPI operation count: 1512
+- OpenAPI SHA-256: `02c46f77503d3d781a6adeb54225b006d48d54bca86a2ba19bb7f3a964edb6e8`
 
 ## status-policy
 

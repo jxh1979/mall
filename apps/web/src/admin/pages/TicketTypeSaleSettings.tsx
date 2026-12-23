@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 第十八批 AW 段 299-R2（ENUM:30「票务策略状态为：草稿（规则未发布）、待启用（规则已配置但未到生效时间）、售卖中（当前可售卖）、
 //   暂停售卖（临时停止售卖）、已结束（售卖周期结束）、归档（历史策略）。」；R14 裁决 20「「待启用」「已结束」按生效时间派生、不存储」）：
 // 票种行状态按后端派生的 sale_status 显示六态；「售卖设置」弹窗改暂停售卖与开售、停售时间（PUT …/sale-settings，整体替换）。
@@ -7,6 +7,7 @@ import { FormModal } from "../components/FormModal";
 import { cnDate } from "../components/RowDetailDrawer";
 import { PermissionButton } from "../security/Can";
 import type { AdminApiClient, EffectivePermissionsState } from "../types";
+import type { TicketGate } from "./ticketPricingScope";
 
 const MANAGE = ["ticket.product.manage"];
 
@@ -46,9 +47,11 @@ type Props = {
   permissionsState: EffectivePermissionsState;
   setActionResult: (value: unknown) => void;
   onDone: () => void;
+  /** 688-R1：商户账号办不了的票按钮灰并写明谁能办。 */
+  gate: TicketGate;
 };
 
-export function TicketTypeSaleSettings({ api, row, permissionsState, setActionResult, onDone }: Props) {
+export function TicketTypeSaleSettings({ api, row, permissionsState, setActionResult, onDone, gate }: Props) {
   const [open, setOpen] = React.useState(false);
   const [paused, setPaused] = React.useState(false);
   const [startsAt, setStartsAt] = React.useState("");
@@ -83,7 +86,7 @@ export function TicketTypeSaleSettings({ api, row, permissionsState, setActionRe
   const stop = (event: React.SyntheticEvent) => event.stopPropagation();
   return (
     <span onClick={stop} onKeyDown={stop}>
-      <PermissionButton permissionsState={permissionsState} permissions={MANAGE} data-testid={`ticket-type-sale-settings-${row.id}`}
+      <PermissionButton permissionsState={permissionsState} permissions={MANAGE} data-testid={`ticket-type-sale-settings-${row.id}`} {...gate}
         onClick={() => {
           setPaused(Boolean(row.salePausedAt));
           setStartsAt(inputTime(row.saleStartsAt));

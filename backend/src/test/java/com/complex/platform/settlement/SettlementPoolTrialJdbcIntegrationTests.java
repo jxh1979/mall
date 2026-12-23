@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -215,6 +215,39 @@ class SettlementPoolTrialJdbcIntegrationTests {
     }
 
     /**
+     * 第十八批 EN 段第 581 条 581-R1（PGM:659「所有业务数据默认按项目隔离」）：酒吧主综合体是甲、票种归本项目（乙）——乙的方案第一段超池试得出这张票，
+     * 转正 409 POOL_TRIAL_FAILED；甲的方案同样金额不列这张票，转正 200。修前按酒吧主综合体认，乙的试算漏掉它、甲的反而列它：错误码断言即红。
+     */
+    @Test
+    void trialFollowsTheTicketProjectRatherThanTheBarsMainProject() throws Exception {
+        String a = fx.bar("k");
+        String jia = ticketInThisProjectButBarBasedElsewhere(a, fx.singlePass(a));
+
+        MvcResult rejected = activate(draft(null, firstSegment(a, "fixed_amount_cent", PoolTrialFixture.SINGLE_PASS_LOWEST_POOL + 1)), approver);
+
+        assertThat(rejected.getResponse().getStatus()).isEqualTo(409);
+        assertThat(json.readTree(rejected.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                .path("detail_code").asText()).isEqualTo("POOL_TRIAL_FAILED");
+        assertThat(activate(draft("\"" + jia + "\"", firstSegment(a, "fixed_amount_cent", 999_999L)), approver).getResponse().getStatus())
+                .isEqualTo(200);
+    }
+
+    /** 同上，方案通告：乙的方案（没有第一段）转正，这家酒吧收到通告；甲的方案转正不发。修前乙的不发、甲的发：条数断言即红。 */
+    @Test
+    void schemeNoticeFollowsTheTicketProject() throws Exception {
+        String a = fx.bar("l");
+        String jia = ticketInThisProjectButBarBasedElsewhere(a, fx.singlePass(a));
+        String mine = draft(null, "[]");
+        String theirs = draft("\"" + jia + "\"", "[]");
+
+        assertThat(activate(mine, approver).getResponse().getStatus()).isEqualTo(200);
+        assertThat(activate(theirs, approver).getResponse().getStatus()).isEqualTo(200);
+
+        assertThat(jdbc.queryForList("SELECT source_id FROM merchant_zone_notices WHERE merchant_id = ? AND source_id IN (?, ?)", String.class,
+                a, mine, theirs)).containsExactly(mine);
+    }
+
+    /**
      * 309-R1（BSM:752「门票综合服务费（该费与「娱乐平台公司留存」「项目管理费」是同一笔钱，全程只扣一次、不在池内再扣）」；V370 已停用
      * platform_retention_rules）：契约不再列已停用的「维护项目公司留存比例（草案）」接口，后端也确无该入口（平台管理员带结算配置维护权限调用得 4xx）。
      */
@@ -245,6 +278,16 @@ class SettlementPoolTrialJdbcIntegrationTests {
                     trial_result, max_excess_cent, valid_from, valid_until)
                 VALUES (?, ?, ?, 'initial', 'approved', '开业季保底', 3, 'month', '[]'::jsonb, 100, now() - interval '1 day',
                         now() + interval '3 months')""", app, own, fx.project);
+    }
+
+    /** 酒吧主综合体改为另一个综合体（返回其编号）、在本项目另有经营；票种归本项目。 */
+    private String ticketInThisProjectButBarBasedElsewhere(String bar, String ticketType) {
+        String jia = "ptr_prj2_" + suffix;
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex','酒吧主综合体','active',now(),now())", jia);
+        jdbc.update("UPDATE merchants SET project_id = ? WHERE id = ?", jia, bar);
+        jdbc.update("INSERT INTO merchant_projects(merchant_id, project_id) VALUES(?, ?)", bar, fx.project);
+        jdbc.update("UPDATE ticket_types SET project_id = ? WHERE id = ?", fx.project, ticketType);
+        return jia;
     }
 
     private String firstSegment(String bar, String field, long cent) {

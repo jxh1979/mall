@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 第十八批 DH 段第 395 条 E1-R17（PGM:287「界面全中文（所有终端零英文）」；追-12、追-66「单据、渠道也写看得懂的名字」）：追溯申请各闭集的中文名，
 // 一处维护、页面不再各写一份；与后端 OpenAPI 枚举、RetroText 码表逐值对照见 SettlementConfigRetroApplicationContractTests.retroLabelsCoverEveryClosedSet。
 export const RETRO_CONFIG_TYPE_LABELS: Record<string, string> = {
@@ -97,6 +97,7 @@ export const RETRO_INCENTIVE_STATUS_LABELS: Record<string, string> = {
   pending: "待审批",
   approved: "已批准",
   rejected: "已驳回",
+  withdrawn: "已撤回",
 };
 
 // 追-97：差额随分账单走的票款类，逐笔下方写「以分账单为准」。

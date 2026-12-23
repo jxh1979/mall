@@ -1,4 +1,4 @@
-// 文件版本：V0.22
+// 文件版本：V0.23
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -19,7 +19,9 @@ import { priceModeLabel, priceModeValue } from "./ticketPriceModes";
 import { TICKET_SALE_STATUS_LABELS, TicketTypeSaleSettings, saleTimeLabel } from "./TicketTypeSaleSettings";
 import { ConcessionApplicationSelect } from "./TicketConcessionApplicationSelect";
 import { TicketFinalApproverField } from "./TicketFinalApproverField";
-import { pricingGate, useTicketPricingScope } from "./ticketPricingScope";
+import { merchantTicketGate, ownTickets, pricingGate, projectHint, useTicketPricingScope } from "./ticketPricingScope";
+import { ComboMerchantOptions, canJoinTicket, type ComboMerchant } from "./ComboMerchantOptions";
+import { TicketTypeProjectField } from "./TicketTypeProjectField";
 import { PoolOverflowApply, PoolOverflowStatus, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 
 // 3.10 票务策略配置化：票种/通票、权益模板、票种↔权益组装（通票）、派生价规则全部后台可配，
@@ -50,6 +52,8 @@ type TicketTypeRow = {
   saleStartsAt?: string | null;
   saleEndsAt?: string | null;
   salePausedAt?: string | null;
+  // 第十八批 EN 段 581-R2：票种所属综合体（空＝尚未定下）。
+  projectId?: string | null;
 };
 type EntitlementTemplateRow = {
   id: string;
@@ -77,9 +81,9 @@ type PriceRuleRow = {
   archivedAt?: string | null;
   deleteStatus?: string;
 };
-type MerchantRow = { id: string; merchantName: string; merchantType: string | null };
-// 第十八批 CC 段 399-R3：项目所属游乐商户（空＝游乐公司自营），游乐权益的提供方按它取。
-type AmusementProjectRow = { id: string; projectName: string; merchantId?: string | null };
+type MerchantRow = ComboMerchant;
+// 第十八批 CC 段 399-R3：项目所属游乐商户（第十八批裁决 99①：每个项目必挂一家），游乐权益的提供方按它取。
+type AmusementProjectRow = { id: string; projectName: string; merchantId: string };
 
 // V230：票种资格/定价档分类的中文名（全终端零英文）。
 const TICKET_CATEGORY_LABELS: Record<string, string> = { standard: "标准票", new_person: "新人票", student: "学生票" };
@@ -204,7 +208,7 @@ type RuleVersionRow = {
 };
 
 // 236-R5⑧（第十八批裁决 62）：业态 → 主管公司（ENUM:49「酒吧域 → 娱乐平台公司；游乐域 → 游乐公司；餐饮域与零售域 → 城市项目公司；演出传媒域 → 传媒公司」，
-//   同后端 TicketCatalogService 口径）；「其他」业态按商户自成一键。
+//   同后端 TicketCatalogService 口径）；第十八批 EN 段 764-R1：「其他」业态归哪家公司看商户档案，这里不预判，由后端判。
 const FORMAT_COMPANIES: Record<string, string> = {
   bar: "entertainment_platform_company", amusement: "amusement_company", media: "media_company",
   catering: "city_project_company", retail: "city_project_company",
@@ -218,7 +222,10 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
   const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
   // 第十八批 DL 段 JDL-24（规矩 36；第 615 条、规矩 57、58）：单一酒吧门票本人定不了价的，建票提交、改价、新建派生价与派生价存档／取消存档／申请删除预先变灰并写明谁能办。
   const pricingScope = useTicketPricingScope(api);
-  const [tickets, setTickets] = React.useState<TicketTypeRow[]>([]);
+  const [allTickets, setAllTickets] = React.useState<TicketTypeRow[]>([]);
+  // V260 存档/删除范式：显示已存档票种/价规开关。权益模板与派生价由后端按 includeArchived 过滤；票种恒取含已存档的、页内过滤，派生价行才认得出所属票种是通票（688-R1）。
+  const [showArchived, setShowArchived] = React.useState(false);
+  const tickets = React.useMemo(() => showArchived ? allTickets : allTickets.filter((ticket) => !ticket.archivedAt), [allTickets, showArchived]);
   const [templates, setTemplates] = React.useState<EntitlementTemplateRow[]>([]);
   const [rules, setRules] = React.useState<PriceRuleRow[]>([]);
   // 第 23 条 23-R5：敏感页这一次看到的对象（PGM:687「哪个客人、哪个商户、哪些单据」）。
@@ -228,8 +235,6 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
   // 第十八批 BP 段 354-R3（ENUM:32「单一酒吧门票由对应酒吧商户定价」）：商户账号建票、建权益模板默认并锁定本店；商户列表对商户账号取不到时名称显示「本店」。
   const ownBarName = merchants.find((m) => m.id === user.merchantId)?.merchantName ?? "本店";
   const [projects, setProjects] = React.useState<AmusementProjectRow[]>([]);
-  // V260 存档/删除范式：显示已存档票种/价规开关（后端按 includeArchived 过滤）。
-  const [showArchived, setShowArchived] = React.useState(false);
 
   // 区1 新建票种（保留既有 e2e 锚点：三档价 + ticket-publish + ticket-policy-error）
   const [ticketName, setTicketName] = React.useState("后台通票策略");
@@ -244,6 +249,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
   // 结算重构批4（V230）：票种资格/定价档分类（标准/新人/学生）。仅分类与报表口径，不碰定价。
   const [ticketCategory, setTicketCategory] = React.useState("standard");
   const [barId, setBarId] = React.useState(user.merchantId ?? "");
+  const [projectId, setProjectId] = React.useState(""); // 581-R2 所属综合体
   // AUD-015：建票=草稿→绑权益→带理由发布，一个向导内完成；createKey 固定一次，失败重试幂等复用同一草稿。
   const [createTemplateId, setCreateTemplateId] = React.useState("");
   // V369 建票时的票种折扣（百分数，100=不打折）。系统按「各业态票面原价合计 × 折扣」算出售价。
@@ -324,8 +330,6 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
   const [diningLines, setDiningLines] = React.useState<DiningLine[]>([]);
   const [selectedProjects, setSelectedProjects] = React.useState<Record<string, boolean>>({});
   const [projectTimes, setProjectTimes] = React.useState("1");
-  // 第十八批 CC 段 399-R3：游乐权益的提供方按项目经营商户取；所选项目里未登记经营商户的（游乐公司自营），由运营在此选其提供方商户。
-  const [amusementMerchantId, setAmusementMerchantId] = React.useState("");
   // S11：游乐权益的票面原价（元）。整票的钱按各业态票面原价占比拆，游乐没填价就分不到钱。
   const [amusementPriceYuan, setAmusementPriceYuan] = React.useState("");
   const [comboBusy, setComboBusy] = React.useState(false);
@@ -354,6 +358,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         { label: "状态", value: TICKET_SALE_STATUS_LABELS[row.saleStatus ?? ""] ?? formatBusinessStatus(row.status) },
         { label: "开售时间", value: saleTimeLabel(row.saleStartsAt) },
         { label: "停售时间", value: saleTimeLabel(row.saleEndsAt) },
+        { label: "所属综合体", value: row.projectId ? pricingScope?.projects?.find((p) => p.projectId === row.projectId)?.projectName ?? row.projectId : "未定" },
         { label: "票种编号", value: row.id },
       ],
     });
@@ -389,7 +394,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
   const { loading, error: loadError, reload } = useAdminResource(
     async () => {
       const [ticketRows, templateRows, ruleRows, merchantRows, projectRows, qrConfig] = await Promise.all([
-        api.get<unknown>(`/api/v1/ticketing/ticket-types?includeArchived=${showArchived}`),
+        api.get<unknown>("/api/v1/ticketing/ticket-types?includeArchived=true"),
         api.get<unknown>(`/api/v1/ticketing/entitlement-templates?includeArchived=${showArchived}`),
         api.get<unknown>(`/api/v1/ticketing/price-rules?includeArchived=${showArchived}`),
         // 数据源（组合式配置多选）：商户（酒吧）+ 游乐设施。读失败不阻断本页主体，降级为空列表。
@@ -398,7 +403,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         // #172：全场统一动态码刷新间隔（读失败不阻断本页，回退默认 15）。
         api.get<{ refreshIntervalSeconds?: number }>("/api/v1/ticketing/qr-refresh-config").catch(() => ({})),
       ]);
-      setTickets(toRows<TicketTypeRow>(ticketRows));
+      setAllTickets(toRows<TicketTypeRow>(ticketRows));
       setTemplates(toRows<EntitlementTemplateRow>(templateRows));
       setRules(toRows<PriceRuleRow>(ruleRows));
       setMerchants(toRows<MerchantRow>(merchantRows));
@@ -487,10 +492,11 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
     return "生效中";
   }
 
-  function catalogActions(kind: CatalogKind, row: { id: string; archivedAt?: string | null; deleteStatus?: string; status?: string; ticketTypeId?: string }) {
+  function catalogActions(kind: CatalogKind, row: { id: string; archivedAt?: string | null; deleteStatus?: string; status?: string; ticketTypeId?: string; barId?: string | null }) {
     const { manage, approve, testId: prefix } = CATALOG_KINDS[kind];
-    // JDL-24（规矩 57）：单一酒吧门票的派生价存档、取消存档、申请删除算动票价；删除审批不改。
-    const gate = kind === "price-rules" ? pricingGate(pricingScope, tickets.find((t) => t.id === row.ticketTypeId)?.barId) : {};
+    // JDL-24（规矩 57）：单一酒吧门票的派生价存档、取消存档、申请删除算动票价；688-R1：商户账号办不了通票；删除审批不改。
+    const gate = kind === "price-rules" ? pricingGate(pricingScope, allTickets.find((t) => t.id === row.ticketTypeId)?.barId)
+      : kind === "ticket-types" ? merchantTicketGate(pricingScope, row.barId) : {};
     const actions: RowAction[] = row.deleteStatus === "pending"
       ? [
           { key: "approve", label: "批准删除", permissions: approve, onClick: () => void approveDeleteCatalog(kind, row.id, "approved"), testId: `${prefix}-delete-approve-${row.id}` },
@@ -504,7 +510,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
       : [
           // 第十八批 AJ 段 236-R5①（关闭第 287 条）：草稿票种行「发布」。
           ...(kind === "ticket-types" && row.status === "draft"
-            ? [{ key: "publish", label: "发布", permissions: MANAGE, onClick: () => void publishDraftTicket(row.id), testId: `ticket-type-publish-${row.id}` }]
+            ? [{ key: "publish", label: "发布", permissions: MANAGE, onClick: () => void publishDraftTicket(row.id), testId: `ticket-type-publish-${row.id}`, ...gate }]
             : []),
           { key: "archive", label: "存档", permissions: manage, onClick: () => void archiveCatalog(kind, row.id, true), testId: `${prefix}-archive-${row.id}`, ...gate },
         ];
@@ -586,6 +592,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         combo_discount_rate: Number(createDiscount || "100"),
         validity_days: Number(validityDays) || 1,
         bar_id: barId || null,
+        ...(projectId ? { project_id: projectId } : {}),
         // V230：资格/定价档分类（新人票/学生票等）。仅分类与报表用，价照样在本页三档价与派生价规则里配。
         ticket_category: ticketCategory,
       });
@@ -887,12 +894,12 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
   }
 
   function addBarLine() {
-    const merchantId = merchants[0]?.id ?? "";
+    const merchantId = merchants.find(canJoinTicket)?.id ?? "";
     setBarLines([...barLines, { merchantId, kind: "gift_drink", totalTimes: "1", valueYuan: "", barItemRef: "", costBearer: "", applicationId: "" }]);
     if (merchantId) void loadBarProducts(merchantId);
   }
   function addDiningLine() {
-    setDiningLines([...diningLines, { merchantId: merchants[0]?.id ?? "", valueYuan: "", discount: "", catalogCode: "", costBearer: "", totalTimes: "1", applicationId: "" }]);
+    setDiningLines([...diningLines, { merchantId: merchants.find(canJoinTicket)?.id ?? "", valueYuan: "", discount: "", catalogCode: "", costBearer: "", totalTimes: "1", applicationId: "" }]);
   }
 
   // 创建单条权益模板并绑定到目标通票。merchantId 必填（后端强制）。
@@ -953,11 +960,6 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
       setComboError("至少选择一个酒吧权益、游乐设施或餐饮/零售项。");
       return;
     }
-    // 第十八批 CC 段 399-R3（BSM:783「联合通票里的权益可分属不同商户，各自核销、各自结算。」）：游乐权益提供方按项目经营商户取，未登记的才用运营所选。
-    if (chosenProjects.some((p) => !p.merchantId) && !amusementMerchantId) {
-      setComboError("所选游乐设施里有未登记经营商户的项目，请选择其提供方商户。");
-      return;
-    }
     // 酒水兑换必须指明是哪件商品：成本按该商品的内部结算价与这家酒吧结算，不指明就没法结账。
     const missingProduct = barLines.find((line) => line.merchantId && line.kind === "gift_drink" && !line.barItemRef);
     if (missingProduct) {
@@ -1015,18 +1017,17 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
           concessionApplicationId: line.kind === "gift_drink" && line.costBearer === "merchant_concession" ? line.applicationId : null,
         }, comboTicketId) });
       }
-      // 游乐设施：每个项目一条 amusement 类权益模板（指定该项目）+ 绑定通票 + 收紧项目核销绑定。提供方取项目经营商户，未登记的用运营所选（399-R3）。
+      // 游乐设施：每个项目一条 amusement 类权益模板（指定该项目）+ 绑定通票 + 收紧项目核销绑定。提供方取项目经营商户（399-R3；BSM:783「联合通票里的权益可分属不同商户，各自核销、各自结算。」）。
       // 游乐票面原价：游乐份额就是按它在整票里的占比分给游乐公司的，留空即 0=不分。
       const amusementPriceCent = amusementPriceYuan.trim() ? Math.round(Number(amusementPriceYuan) * 100) : 0;
       for (const project of chosenProjects) {
-        const provider = project.merchantId || amusementMerchantId;
-        tasks.push({ paid: amusementPriceCent > 0, merchantId: provider, run: async () => {
+        tasks.push({ paid: amusementPriceCent > 0, merchantId: project.merchantId, run: async () => {
           await createAndBind({
             name: `${project.projectName} · 游乐`,
             entitlementType: "amusement",
             totalTimes: Number(projectTimes) || 1,
             valueCent: null,
-            merchantId: provider,
+            merchantId: project.merchantId,
             amusementProjectId: project.id,
             componentPriceCent: amusementPriceCent,
           }, comboTicketId);
@@ -1074,7 +1075,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
           .catch(() => ({ items: [] }));
         if (!toRows<RuleVersionRow>(versions).some((v) => v.status === "effective")) {
           const companies = new Set(tasks.filter((task) => task.paid).map((task) =>
-            FORMAT_COMPANIES[merchants.find((m) => m.id === task.merchantId)?.merchantType ?? ""] ?? `other:${task.merchantId}`));
+            FORMAT_COMPANIES[merchants.find((m) => m.id === task.merchantId)?.merchantType ?? ""]).filter(Boolean));
           if (companies.size >= 2) {
             setComboError("已上架的票不能加别的经营域收费权益；要做跨域组合通票请另建票种（新建票种时勾选「先存为草稿、不立即上架」，配齐组合后在票种行点「发布」提交审批）");
             return;
@@ -1290,13 +1291,13 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
                   <td>{yuan(row.holidayPriceCent)}</td>
                   <td>{row.stockQuantity ?? "不限"}</td>
                   <td>{row.validityDays ?? 1} 天</td>
-                  <td>{row.refundable ? "可退" : <TicketRefundableRequest api={api} ticketTypeId={row.id} ticketName={row.ticketName} isMaster={isMaster}
+                  <td>{row.refundable ? "可退" : <TicketRefundableRequest api={api} ticketTypeId={row.id} ticketName={row.ticketName} isMaster={isMaster} gate={merchantTicketGate(pricingScope, row.barId)}
                     effectivePermissions={effectivePermissions} setActionResult={setActionResult} onDone={reload} />}</td>
                   <td>{row.barId ? (merchants.find((m) => m.id === row.barId)?.merchantName ?? row.barId) : "通票"}</td>
                   <td>{TICKET_SALE_STATUS_LABELS[row.saleStatus ?? ""] ?? formatBusinessStatus(row.status)}</td>
                   <td>{archiveLabel(row)}</td>
                   <td onClick={(event) => event.stopPropagation()}>{catalogActions("ticket-types", row)}
-                    <TicketTypeSaleSettings api={api} row={row} permissionsState={effectivePermissions} setActionResult={setActionResult} onDone={reload} /></td>
+                    <TicketTypeSaleSettings api={api} row={row} gate={merchantTicketGate(pricingScope, row.barId)} permissionsState={effectivePermissions} setActionResult={setActionResult} onDone={reload} /></td>
                   <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看票种详情" onClick={(event) => { event.stopPropagation(); openTicketTypeDetail(row); }}>查看详情</button></td>
                 </tr>
               ))}
@@ -1317,7 +1318,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         submitTestId="ticket-publish"
         submitLabel={draftOnly ? "保存草稿" : "发布策略"}
         submitting={busy}
-        submitBlockedHint={pricingGate(pricingScope, barId).disabledHint}
+        submitBlockedHint={pricingGate(pricingScope, barId).disabledHint ?? projectHint(pricingScope, barId, projectId)}
         error={error}
         onClose={() => setCreateOpen(false)}
         onSubmit={() => void publish()}
@@ -1365,6 +1366,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
                     </>}
                   </select>
                 </label>
+                <TicketTypeProjectField scope={pricingScope} barId={barId} value={projectId} onChange={setProjectId} />
                 <div data-testid="ticket-derived-preview" className="admin-preview">
                   新人票、学生票、多人票、渠道价、会员价在下方「派生价规则」区配置：按基础价折扣派生或固定价。
                 </div>
@@ -1417,6 +1419,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
           { label: "有效期（天）", value: validityDays },
           { label: "票种分类", value: TICKET_CATEGORY_LABELS[ticketCategory] ?? "标准票" },
           { label: "单店酒吧", value: barId ? (barId === user.merchantId ? ownBarName : merchants.find((m) => m.id === barId)?.merchantName ?? barId) : "通票" },
+          ...(projectId ? [{ label: "所属综合体", value: pricingScope?.projects?.find((p) => p.projectId === projectId)?.projectName ?? projectId }] : []),
           ...(draftOnly ? [] : [
             { label: "权益模板", value: createTemplateId ? (templates.find((t) => t.id === createTemplateId)?.name ?? createTemplateId) : "未选择" },
             { label: "发布理由", value: publishReason.trim() || "未填写" },
@@ -1434,7 +1437,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
       <div className="admin-inline-form" data-testid="pass-combo-form">
         <select aria-label="配置通票" data-testid="combo-ticket-select" value={comboTicketId} onChange={(event) => { setComboTicketId(event.target.value); void loadGiftCoverage(event.target.value); void loadGiftFloor(event.target.value); void loadPriceCheck(event.target.value); void loadRuleVersions(event.target.value); }}>
           <option value="">选择要配置的通票</option>
-          {tickets.map((t) => (
+          {ownTickets(pricingScope, tickets).map((t) => (
             <option key={t.id} value={t.id}>{t.ticketName}</option>
           ))}
         </select>
@@ -1562,7 +1565,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
                 <td>
                   <select aria-label="酒吧" value={line.merchantId} onChange={(event) => updateBarLine(index, { merchantId: event.target.value, barItemRef: "" })}>
                     <option value="">选择商户</option>
-                    {merchants.map((m) => (<option key={m.id} value={m.id}>{m.merchantName}</option>))}
+                    <ComboMerchantOptions merchants={merchants} />
                   </select>
                 </td>
                 <td>
@@ -1665,10 +1668,6 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
         ))}
         <input aria-label="游乐次数" type="number" min={1} value={projectTimes} onChange={(event) => setProjectTimes(event.target.value)} placeholder="游乐次数（每设施）" />
         <input aria-label="游乐业态价格（元）" type="number" min={0} step="0.01" value={amusementPriceYuan} data-testid="combo-amusement-price" onChange={(event) => setAmusementPriceYuan(event.target.value)} placeholder="游乐业态价格（元，每设施）" />
-        <select aria-label="未登记经营商户的游乐项目的提供方商户" data-testid="combo-amusement-merchant" value={amusementMerchantId} onChange={(event) => setAmusementMerchantId(event.target.value)}>
-          <option value="">未登记经营商户的游乐项目的提供方商户</option>
-          {merchants.map((m) => (<option key={m.id} value={m.id}>{m.merchantName}</option>))}
-        </select>
       </div>
 
       <h4>餐饮/零售（多选）</h4>
@@ -1686,7 +1685,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
                 <td>
                   <select aria-label="餐饮/零售商户" value={line.merchantId} onChange={(event) => setDiningLines(diningLines.map((l, i) => i === index ? { ...l, merchantId: event.target.value } : l))}>
                     <option value="">选择餐饮/零售商户</option>
-                    {merchants.map((m) => (<option key={m.id} value={m.id}>{m.merchantName}</option>))}
+                    <ComboMerchantOptions merchants={merchants} />
                   </select>
                 </td>
                 <td>
@@ -1774,7 +1773,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
             <option key={t} value={t}>{formatBusinessStatus(t)}</option>
           ))}
         </select>
-        {/* 第十八批 CC 段 399-R3：游乐权益指定游乐项目；项目已登记经营商户的，提供方随之设为该商户。 */}
+        {/* 第十八批 CC 段 399-R3：游乐权益指定游乐项目，提供方随之设为该项目的经营商户。 */}
         {tplForm.entitlementType === "amusement" ? (
           <select aria-label="指定游乐项目" data-testid="entitlement-template-amusement-project" value={tplForm.amusementProjectId}
             onChange={(event) => setTplForm({ ...tplForm, amusementProjectId: event.target.value,
@@ -1841,7 +1840,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
       <div className="admin-inline-form" data-testid="ticket-bind-form">
         <select aria-label="票种" value={bindForm.ticketTypeId} onChange={(event) => setBindForm({ ...bindForm, ticketTypeId: event.target.value })}>
           <option value="">选择票种</option>
-          {tickets.map((t) => (
+          {ownTickets(pricingScope, tickets).map((t) => (
             <option key={t.id} value={t.id}>{t.ticketName}</option>
           ))}
         </select>
@@ -1909,7 +1908,7 @@ export function TicketingPoliciesPage({ api, user, setActionResult, setGlobalErr
       <div className="admin-inline-form" data-testid="price-rule-form">
         <select aria-label="派生票种" value={ruleForm.ticketTypeId} onChange={(event) => setRuleForm({ ...ruleForm, ticketTypeId: event.target.value })}>
           <option value="">选择票种</option>
-          {tickets.map((t) => (
+          {ownTickets(pricingScope, tickets).map((t) => (
             <option key={t.id} value={t.id}>{t.ticketName}</option>
           ))}
         </select>

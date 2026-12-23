@@ -1,5 +1,5 @@
-// 文件版本：V0.01
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.02
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AdminApi } from "../client/adminClient";
@@ -39,6 +39,8 @@ function renderPage(user: typeof STAFF, posted: string[], tickets = TICKETS, rep
   const props = { api: new AdminApi(), user, setActionResult: vi.fn(), setGlobalError: vi.fn(),
     effectivePermissions: ADMIN_PERMS } as unknown as AdminPageProps;
   render(<TicketingPoliciesPage {...props} />);
+  // 默认不列已存档票种，先勾「显示已存档」。
+  fireEvent.click(within(screen.getByTestId("ticket-catalog-show-archived")).getByRole("checkbox"));
   return props;
 }
 

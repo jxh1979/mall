@@ -50,11 +50,14 @@ public record TicketTypeRecord(
         Instant saleEndsAt,
         Instant salePausedAt,
         // 第十八批 BY 段第 387 条 387-R1（第十八批裁决 81「每个分类都显示存档理由」）：含已存档列表带出存档理由（V271 archive_reason 列）。
-        String archiveReason
+        String archiveReason,
+        // 第十八批 EN 段第 581 条 581-R1（PGM:413「所有基础对象都要带“综合体项目归属”。」）：票种所属综合体。建票时选定或首次发布时自动记下，定下后不再改；
+        // 空＝尚未定下（未发布的通票）。放末位便于既有构造点追加。
+        String projectId
 ) implements ArchivableRecord<TicketTypeRecord> {
-    /** 387-R1：存档理由之前的签名，既有构造点零改动，archiveReason 取空。 */
+    /** 387-R1、581-R1：存档理由与所属综合体之前的签名，既有构造点零改动，两项取空。 */
     public TicketTypeRecord(String id, String ticketName, String baseCalendarPriceMode, Long weekdayPriceCent, Long weekendPriceCent, Long holidayPriceCent, boolean stockRequired, String status, Integer validityDays, Integer refreshIntervalSeconds, Instant createdAt, Instant updatedAt, Integer stockQuantity, int soldQuantity, String ticketCategory, Instant archivedAt, String archivedBy, String deleteStatus, String deleteRequestedBy, Instant deleteRequestedAt, String deleteReason, boolean refundable, String barId, BigDecimal comboDiscountRate, Instant saleStartsAt, Instant saleEndsAt, Instant salePausedAt) {
-        this(id, ticketName, baseCalendarPriceMode, weekdayPriceCent, weekendPriceCent, holidayPriceCent, stockRequired, status, validityDays, refreshIntervalSeconds, createdAt, updatedAt, stockQuantity, soldQuantity, ticketCategory, archivedAt, archivedBy, deleteStatus, deleteRequestedBy, deleteRequestedAt, deleteReason, refundable, barId, comboDiscountRate, saleStartsAt, saleEndsAt, salePausedAt, null);
+        this(id, ticketName, baseCalendarPriceMode, weekdayPriceCent, weekendPriceCent, holidayPriceCent, stockRequired, status, validityDays, refreshIntervalSeconds, createdAt, updatedAt, stockQuantity, soldQuantity, ticketCategory, archivedAt, archivedBy, deleteStatus, deleteRequestedBy, deleteRequestedAt, deleteReason, refundable, barId, comboDiscountRate, saleStartsAt, saleEndsAt, salePausedAt, null, null);
     }
 
 
@@ -111,7 +114,7 @@ public record TicketTypeRecord(
                 stockRequired, status, validityDays, refreshIntervalSeconds, createdAt, updatedAt,
                 stockQuantity, soldQuantity, ticketCategory, archivedAt, archivedBy, deleteStatus,
                 deleteRequestedBy, deleteRequestedAt, deleteReason, refundable, barId, discountRate,
-                saleStartsAt, saleEndsAt, salePausedAt, archiveReason);
+                saleStartsAt, saleEndsAt, salePausedAt, archiveReason, projectId);
     }
 
     /** V369：改组成（加/改权益绑定）后把已发布票种退回草稿，逼它重新过一次发布闸。 */
@@ -120,7 +123,7 @@ public record TicketTypeRecord(
                 holidayPriceCent, stockRequired, status, validityDays, refreshIntervalSeconds, createdAt, updatedAt,
                 stockQuantity, soldQuantity, ticketCategory, archivedAt, archivedBy, deleteStatus,
                 deleteRequestedBy, deleteRequestedAt, deleteReason, refundable, barId, comboDiscountRate,
-                saleStartsAt, saleEndsAt, salePausedAt, archiveReason);
+                saleStartsAt, saleEndsAt, salePausedAt, archiveReason, projectId);
     }
 
     /** V369 18 参构造（17 参 + comboDiscountRate）：建票入口透传票种折扣，其余存档/删除默认。 */
@@ -141,7 +144,7 @@ public record TicketTypeRecord(
                 holidayPriceCent, stockRequired, status, validityDays, refreshIntervalSeconds, createdAt, updatedAt,
                 stockQuantity, soldQuantity, ticketCategory,
                 archivedAt, archivedBy, deleteStatus, deleteRequestedBy, deleteRequestedAt, deleteReason, refundable, barId,
-                comboDiscountRate, saleStartsAt, saleEndsAt, salePausedAt, archivedAt == null ? null : archiveReason);
+                comboDiscountRate, saleStartsAt, saleEndsAt, salePausedAt, archivedAt == null ? null : archiveReason, projectId);
     }
 
     public TicketTypeRecord withDelete(String deleteStatus, String deleteRequestedBy,
@@ -150,7 +153,15 @@ public record TicketTypeRecord(
                 holidayPriceCent, stockRequired, status, validityDays, refreshIntervalSeconds, createdAt, updatedAt,
                 stockQuantity, soldQuantity, ticketCategory,
                 archivedAt, archivedBy, deleteStatus, deleteRequestedBy, deleteRequestedAt, deleteReason, refundable, barId,
-                comboDiscountRate, saleStartsAt, saleEndsAt, salePausedAt, archiveReason);
+                comboDiscountRate, saleStartsAt, saleEndsAt, salePausedAt, archiveReason, projectId);
     }
 
+    /** 581-R1：带上所属综合体（建票选定或首次发布自动记下）。 */
+    TicketTypeRecord withProject(String projectId) {
+        return new TicketTypeRecord(id, ticketName, baseCalendarPriceMode, weekdayPriceCent, weekendPriceCent,
+                holidayPriceCent, stockRequired, status, validityDays, refreshIntervalSeconds, createdAt, updatedAt,
+                stockQuantity, soldQuantity, ticketCategory,
+                archivedAt, archivedBy, deleteStatus, deleteRequestedBy, deleteRequestedAt, deleteReason, refundable, barId,
+                comboDiscountRate, saleStartsAt, saleEndsAt, salePausedAt, archiveReason, projectId);
+    }
 }

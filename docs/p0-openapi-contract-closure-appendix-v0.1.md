@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.76
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.77
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1510 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1512 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3020 | 人工事件矩阵正文未覆盖 2971 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1510 | 人工任务映射正文未逐项覆盖 1504 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 928 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3024 | 人工事件矩阵正文未覆盖 2975 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1512 | 人工任务映射正文未逐项覆盖 1506 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 930 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -102,7 +102,7 @@
 | `analytics.risk_alert.view` | staff-token | project | 8 | listAiQualityResults, listAiQualityTasks, listCustomerIntents, listMetricAnomalies, listMetricAnomalyTimeline, listRiskAlerts, listRiskRules, listStaffServiceScores | 已在权限矩阵正文出现 |
 | `audit.operation_log.export` | staff-token | project, project-bar-table | 2 | exportBarSuspendedOrders, exportAuditOperationEvents | OpenAPI 补充，以本附录为准 |
 | `audit.operation_log.view` | staff-token | platform, project | 2 | getAuditLabels, queryAuditOperationEvents | OpenAPI 补充，以本附录为准 |
-| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 18 | changeOwnPassword, logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, listFacilityInspectionConfirmTodos, approveDeleteSpaceType, settlementConfigScopeBusinessDate, settlementConfigListPoolOverflowApplications ... | 已在权限矩阵正文出现 |
+| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 20 | changeOwnPassword, logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, listFacilityInspectionConfirmTodos, approveDeleteSpaceType, settlementConfigScopeBusinessDate, settlementConfigWithdrawRetroIncentive ... | 已在权限矩阵正文出现 |
 | `bar.bill.adjust` | staff-token | project-bar-table | 2 | raiseBarBillAnomaly, adjustBarBill | OpenAPI 补充，以本附录为准 |
 | `bar.bill.anomaly.resolve` | staff-token | project-bar-table | 1 | resolveBarBillAnomaly | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang` | staff-token | project-bar-table | 2 | suspendBarOrder, requestBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
@@ -443,20 +443,20 @@
 | `ticket.credential.view` | staff-token | project-order-customer | 1 | getTicketCredential | 已在权限矩阵正文出现 |
 | `ticket.dynamic_pricing.manage` | staff-token | project-channel | 1 | createTicketDynamicPricingRule | OpenAPI 补充，以本附录为准 |
 | `ticket.dynamic_pricing.publish` | staff-token | project-channel | 1 | publishTicketDynamicPricingRule | OpenAPI 补充，以本附录为准 |
-| `ticket.dynamic_pricing.simulate` | staff-token | project-channel | 1 | simulateTicketDynamicPricing | OpenAPI 补充，以本附录为准 |
-| `ticket.dynamic_pricing.view` | staff-token | project-channel | 1 | listTicketDynamicPricingRules | OpenAPI 补充，以本附录为准 |
+| `ticket.dynamic_pricing.simulate` | staff-token | merchant | 1 | simulateTicketDynamicPricing | OpenAPI 补充，以本附录为准 |
+| `ticket.dynamic_pricing.view` | staff-token | merchant | 1 | listTicketDynamicPricingRules | OpenAPI 补充，以本附录为准 |
 | `ticket.entitlement.approve` | staff-token | project | 1 | approveDeleteEntitlementTemplate | OpenAPI 补充，以本附录为准 |
 | `ticket.entitlement.manage` | staff-token | project | 5 | createEntitlementTemplate, archiveEntitlementTemplate, unarchiveEntitlementTemplate, requestDeleteEntitlementTemplate, createPartnerVoucherConfig | 已在权限矩阵正文出现 |
-| `ticket.entitlement.view` | staff-token | project | 1 | listEntitlementTemplates | 已在权限矩阵正文出现 |
+| `ticket.entitlement.view` | staff-token | merchant | 1 | listEntitlementTemplates | 已在权限矩阵正文出现 |
 | `ticket.order.create` | staff-token | platform, project-channel | 3 | createTicketOrder, cancelTicketOrder, requestKioskBindCode | 已在权限矩阵正文出现 |
 | `ticket.order.read` | staff-token | project | 1 | listTicketOrders | OpenAPI 补充，以本附录为准 |
 | `ticket.points.billing.manage` | staff-token | platform | 4 | submitTicketPointsBillingRule, submitTicketPointsCalendar, submitTicketPointsOutage, confirmTicketPointsBillUnchanged | OpenAPI 补充，以本附录为准 |
 | `ticket.points.billing.view` | staff-token | platform, project-merchant | 8 | listTicketPointsBillingRules, listTicketPointsCalendars, listTicketPointsOutages, listTicketPointsBills, listTicketPointsBillItems, listTicketPointsBillObjections, submitTicketPointsBillObjection, listTicketPointsBillScheduleAdjustments | OpenAPI 补充，以本附录为准 |
 | `ticket.price_rule.approve` | staff-token | project-channel | 1 | approveDeleteTicketPriceRule | OpenAPI 补充，以本附录为准 |
 | `ticket.price_variant.manage` | staff-token | platform, project-channel | 5 | createTicketPriceRule, archiveTicketPriceRule, unarchiveTicketPriceRule, requestDeleteTicketPriceRule, createTicketDistributionMerchantRate | 已在权限矩阵正文出现 |
-| `ticket.price_variant.view` | staff-token | project-channel | 1 | listTicketPriceRules | 已在权限矩阵正文出现 |
+| `ticket.price_variant.view` | staff-token | merchant | 1 | listTicketPriceRules | 已在权限矩阵正文出现 |
 | `ticket.product.manage` | staff-token | platform, project | 13 | updateTicketQrRefreshConfig, createTicketType, configureTicketTypeMinGiftCups, bindTicketTypeEntitlement, publishTicketType, withdrawTicketTypeRuleVersion, requestTicketRefundableEnable, updateTicketTypeSaleSettings, archiveTicketType, unarchiveTicketType, requestDeleteTicketType, updateTicketTypePricing ... | 已在权限矩阵正文出现 |
-| `ticket.product.view` | staff-token | platform, project, self | 9 | getTicketQrRefreshConfig, getTicketPricingScope, listTicketTypes, listTicketTypeGiftCoverage, getTicketTypeMinGiftCups, listTicketTypeRuleVersions, listTicketTypeConcessionApplications, ticketTypePriceCheck, getTicketExpiryReminderPolicy | 已在权限矩阵正文出现 |
+| `ticket.product.view` | staff-token | merchant, platform, project, self | 9 | getTicketQrRefreshConfig, getTicketPricingScope, listTicketTypes, listTicketTypeGiftCoverage, getTicketTypeMinGiftCups, listTicketTypeRuleVersions, listTicketTypeConcessionApplications, ticketTypePriceCheck, getTicketExpiryReminderPolicy | 已在权限矩阵正文出现 |
 | `ticket.refund.approve` | staff-token | project-order | 5 | confirmTicketRefundPayout, createTicketRefundPaymentConfirmation, approveTicketRefund, approveTicketSafetyEvent, rejectTicketRefund | 已在权限矩阵正文出现 |
 | `ticket.refund.request` | staff-token | project-order | 2 | requestTicketRefund, requestTicketSafetyEvent | 已在权限矩阵正文出现 |
 | `ticket.refund.view` | staff-token | -, project-order | 3 | listTicketRefunds, listTicketSafetyEvents, listTicketRefundLines | OpenAPI 补充，以本附录为准 |
@@ -2988,6 +2988,8 @@
 | `settlement.config.pass_incentive.rejected` | success | `settlementConfigRejectPassIncentive` | `POST` | `/api/v1/settlement/config/incentive-applications/{id}/reject` | P0-待归类 | `settlement.bill.special_approve` | 接口级事件，以本附录为准 |
 | `settlement.config.pass_incentive.submit_failed` | failure | `settlementConfigSubmitPassIncentive` | `POST` | `/api/v1/settlement/config/distribution-scheme/{id}/incentive-applications` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.pass_incentive.submitted` | success | `settlementConfigSubmitPassIncentive` | `POST` | `/api/v1/settlement/config/distribution-scheme/{id}/incentive-applications` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.config.pass_incentive.withdraw_failed` | failure | `settlementConfigWithdrawPassIncentive` | `POST` | `/api/v1/settlement/config/incentive-applications/{id}/withdraw` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
+| `settlement.config.pass_incentive.withdrawn` | success | `settlementConfigWithdrawPassIncentive` | `POST` | `/api/v1/settlement/config/incentive-applications/{id}/withdraw` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
 | `settlement.config.pool_overflow.approve_failed` | failure | `settlementConfigApprovePoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/approve` | P0-待归类 | `settlement.bill.special_approve` | 接口级事件，以本附录为准 |
 | `settlement.config.pool_overflow.approved` | success | `settlementConfigApprovePoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/approve` | P0-待归类 | `settlement.bill.special_approve` | 接口级事件，以本附录为准 |
 | `settlement.config.pool_overflow.reject_failed` | failure | `settlementConfigRejectPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/reject` | P0-待归类 | `settlement.bill.special_approve` | 接口级事件，以本附录为准 |
@@ -3014,6 +3016,8 @@
 | `settlement.config.retro_incentive.rejected` | success | `settlementConfigRejectRetroIncentive` | `POST` | `/api/v1/settlement/config/retro-incentive-applications/{id}/reject` | P0-待归类 | `settlement.bill.special_approve` | 接口级事件，以本附录为准 |
 | `settlement.config.retro_incentive.submit_failed` | failure | `settlementConfigSubmitRetroIncentive` | `POST` | `/api/v1/settlement/config/retro-incentive-applications` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.retro_incentive.submitted` | success | `settlementConfigSubmitRetroIncentive` | `POST` | `/api/v1/settlement/config/retro-incentive-applications` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
+| `settlement.config.retro_incentive.withdraw_failed` | failure | `settlementConfigWithdrawRetroIncentive` | `POST` | `/api/v1/settlement/config/retro-incentive-applications/{id}/withdraw` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
+| `settlement.config.retro_incentive.withdrawn` | success | `settlementConfigWithdrawRetroIncentive` | `POST` | `/api/v1/settlement/config/retro-incentive-applications/{id}/withdraw` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
 | `settlement.config.revenue_stream_attribution.update_failed` | failure | `settlementConfigUpsertRevenueStreamAttribution` | `POST` | `/api/v1/settlement/config/revenue-stream-attribution` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.revenue_stream_attribution.updated` | success | `settlementConfigUpsertRevenueStreamAttribution` | `POST` | `/api/v1/settlement/config/revenue-stream-attribution` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
 | `settlement.config.ticket_combo_discount_configs.update_failed` | failure | `settlementConfigUpsertComboDiscount` | `POST` | `/api/v1/settlement/config/combo-discount` | P0-待归类 | `settlement.config.manage` | 接口级事件，以本附录为准 |
@@ -4785,8 +4789,10 @@
 | P0-待归类 | `settlementConfigUpsertRankTiers` | `POST` | `/api/v1/settlement/config/rank-tiers` | 维护排名档位梯子(草案·整套替换) | `settlement.config.manage` | `settlement.config.ticket_distribution_rank_tiers.updated` / `settlement.config.ticket_distribution_rank_tiers.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigUpsertRevenueStreamAttribution` | `POST` | `/api/v1/settlement/config/revenue-stream-attribution` | 维护业态收入归属(草案) | `settlement.config.manage` | `settlement.config.revenue_stream_attribution.updated` / `settlement.config.revenue_stream_attribution.update_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigWithdrawDraft` | `POST` | `/api/v1/settlement/config/{configType}/{id}/withdraw` | 撤回没批的结算配置草案或通票分账方案草案（起草人本人或最高权限；挂着的复核单与申请一并撤掉） | `settlement.config.manage` | `settlement.config.draft.withdrawn` / `settlement.config.draft.withdraw_failed` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigWithdrawPassIncentive` | `POST` | `/api/v1/settlement/config/incentive-applications/{id}/withdraw` | 撤回短期经营激励申请(提交人本人或最高权限) | `authenticated` | `settlement.config.pass_incentive.withdrawn` / `settlement.config.pass_incentive.withdraw_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigWithdrawPoolOverflowApplication` | `POST` | `/api/v1/settlement/config/pool-overflow-applications/{id}/withdraw` | 撤回超池审批申请(提交人本人或最高权限) | `authenticated` | `settlement.config.pool_overflow.withdrawn` / `settlement.config.pool_overflow.withdraw_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementConfigWithdrawRetroApplication` | `POST` | `/api/v1/settlement/config/retro-applications/{id}/withdraw` | 撤回结算配置追溯适用申请 | `settlement.config.manage` | `settlement.config.retro_application.withdrawn` / `settlement.config.retro_application.withdraw_failed` | web | operation 级补充 |
+| P0-待归类 | `settlementConfigWithdrawRetroIncentive` | `POST` | `/api/v1/settlement/config/retro-incentive-applications/{id}/withdraw` | 撤回追溯激励申请(提交人本人或最高权限) | `authenticated` | `settlement.config.retro_incentive.withdrawn` / `settlement.config.retro_incentive.withdraw_failed` | web | operation 级补充 |
 | P0-待归类 | `settlementInvoiceSummary` | `GET` | `/api/v1/settlement/invoice-items/summary` | 开票清单按主体汇总 | `settlement.invoice.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `settlementPostBill` | `POST` | `/api/v1/settlement/bills/{id}/post` | 结算单过账(挂应付台账) | `settlement.bill.post` | `settlement.bill.posted` / `settlement.bill.post_failed` | web | operation 级补充 |
 | P0-待归类 | `shipDealerOrder` | `POST` | `/api/v1/dealers/orders/{id}/ship` | 仓库出库 | `dealer.order.ship` | `dealer.order.shipped` / `dealer.order.ship_failed` | web | operation 级补充 |

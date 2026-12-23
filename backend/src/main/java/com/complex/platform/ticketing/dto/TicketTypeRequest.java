@@ -28,7 +28,19 @@ public record TicketTypeRequest(
         Integer refreshIntervalSeconds,
         // V369 综合／联合通票售价自动算：票种折扣（百分数 0~100，100=不打折）。可空=100 不打折。
         // 系统算出售价 = Σ(各权益票面原价 × 份数) × 本折扣 ÷ 100，运营填的售价与它的差额不得超过后台可配的允许误差。
-        java.math.BigDecimal comboDiscountRate
+        java.math.BigDecimal comboDiscountRate,
+        // 第十八批 EN 段第 581 条 581-R1：票种所属综合体（可空：单一酒吧门票只在一个综合体经营时自动带，通票在首次发布时按提供方定下）。
+        String projectId
 ) {
+    /** 581-R1 前的签名，既有构造点零改动，所属综合体取空。 */
+    public TicketTypeRequest(String idempotencyKey, String operatorNote, List<String> evidenceAttachmentIds, String ticketName,
+            String baseCalendarPriceMode, Long weekdayPriceCent, Long weekendPriceCent, Long holidayPriceCent, Boolean stockRequired,
+            String status, Integer stockQuantity, String ticketCategory, Boolean refundable, String barId, Integer validityDays,
+            Integer refreshIntervalSeconds, java.math.BigDecimal comboDiscountRate) {
+        this(idempotencyKey, operatorNote, evidenceAttachmentIds, ticketName, baseCalendarPriceMode, weekdayPriceCent, weekendPriceCent,
+                holidayPriceCent, stockRequired, status, stockQuantity, ticketCategory, refundable, barId, validityDays,
+                refreshIntervalSeconds, comboDiscountRate, null);
+    }
+
     // 2026-07-18 拍板：entitlementTemplateIds 死字段删除（权益统一走独立绑定端点 bindTicketTypeEntitlement）。
 }

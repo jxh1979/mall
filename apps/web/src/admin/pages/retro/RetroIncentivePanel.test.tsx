@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -82,5 +82,23 @@ describe("追溯激励（E1-RF6）", () => {
     expect(screen.queryByTestId("retro-incentive-reject-rti_2")).toBeNull();
     fireEvent.click(screen.getByTestId("retro-incentive-approve-rti_1"));
     await waitFor(() => expect(writes.some((w) => w.url.endsWith(`${INCENTIVES}/rti_1/approve`))).toBe(true));
+  });
+
+  it("第 713 条（规矩 48 送审没批的能撤回）：自己提交的待审行见「撤回」、点了打 withdraw，别人的不见；撤回过的写「已撤回」、不再有按钮", async () => {
+    const writes = stubFetch((url, method) => {
+      if (method === "GET" && url.endsWith(BASE)) return ok({ versions: [], applications: [] });
+      if (url.endsWith(INCENTIVES)) {
+        return ok([PENDING("rti_1", "usr_other"), PENDING("rti_2", "usr_cfg"), { ...PENDING("rti_3", "usr_cfg"), status: "withdrawn" }]);
+      }
+      if (method === "POST") return ok({ id: "rti_2", status: "withdrawn" });
+      return null;
+    });
+    renderRetroPanel({ userId: "usr_cfg" });
+    await waitFor(() => expect(screen.queryByTestId("retro-incentive-withdraw-rti_2")).not.toBeNull());
+    expect(screen.queryByTestId("retro-incentive-withdraw-rti_1")).toBeNull();
+    expect(screen.queryByTestId("retro-incentive-withdraw-rti_3")).toBeNull();
+    expect(screen.getByTestId("retro-incentive-rti_3").textContent).toContain("已撤回");
+    fireEvent.click(screen.getByTestId("retro-incentive-withdraw-rti_2"));
+    await waitFor(() => expect(writes.some((w) => w.url.endsWith(`${INCENTIVES}/rti_2/withdraw`))).toBe(true));
   });
 });

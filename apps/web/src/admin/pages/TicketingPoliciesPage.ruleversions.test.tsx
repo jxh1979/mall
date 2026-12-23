@@ -1,4 +1,4 @@
-// 文件版本：V0.06
+// 文件版本：V0.07
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -19,7 +19,7 @@ const TICKETS = '{"items":[{"id":"tt-draft","ticket_name":"草稿组合票","sta
 const MERCHANTS = '{"items":[{"id":"mch-bar","merchant_name":"一号酒吧","merchant_type":"bar"},'
   + '{"id":"mch-amu","merchant_name":"欢乐游乐","merchant_type":"amusement"},'
   + '{"id":"mch-food","merchant_name":"一号餐厅","merchant_type":"catering"}]}';
-const PROJECTS = '{"items":[{"id":"pj-1","project_name":"旋转木马"}]}';
+const PROJECTS = '{"items":[{"id":"pj-1","project_name":"旋转木马","merchant_id":"mch-amu"}]}';
 const TEMPLATES = '{"items":[{"id":"tpl-amu","name":"游乐入场","entitlement_type":"amusement","status":"active"}]}';
 // 现表定价核算：合计 205 元、八五折算出 174.25 元。
 const PRICE_CHECK = '{"ticket_type_id":"tt-x","component_total_cent":20500,"combo_discount_rate":85,"computed_price_cent":17425,'
@@ -116,7 +116,6 @@ function addAdmissionBar(priceYuan: string) {
 function addAmusement(priceYuan: string) {
   fireEvent.click(screen.getByTestId("combo-project-pj-1").querySelector("input")!);
   fireEvent.change(screen.getByTestId("combo-amusement-price"), { target: { value: priceYuan } });
-  fireEvent.change(screen.getByTestId("combo-amusement-merchant"), { target: { value: "mch-amu" } });
 }
 
 describe("TicketingPoliciesPage 236-R5① 草稿票种行「发布」（关闭第 287 条）", () => {
@@ -437,6 +436,26 @@ describe("TicketingPoliciesPage 236-R5⑧ 组合配置防绕过（第十八批�
     fireEvent.click(screen.getByTestId("combo-submit"));
     await waitFor(() => expect(posts(sent, "/ticket-types/tt-eff/entitlements").length).toBe(2));
     expect(posts(sent, "/ticket-types/tt-eff/entitlements").map((c) => c.body.component_price_cent)).toEqual([5000, 12000]);
+    expect(screen.queryByTestId("combo-error")).toBeNull();
+  });
+
+  // 第十八批 EN 段第 764 条 764-R1（ENUM:195「域内通票不得仅因商户业态再次做域间拆分」）：「其他」商户归哪家主管公司由后端按票种所属综合体判，前端不预判。
+  it("f) 已上架的票加两家「其他」商户的有价权益：前端不拦，逐条写给后端判", async () => {
+    const sent: Sent[] = [];
+    stubBackend(sent, { reply: (url, method) => (method === "GET" && url.includes("/platform/merchants")
+      ? okBody('{"items":[{"id":"mch-o1","merchant_name":"亲子摄影","merchant_type":"other","supervising_company_id":"be_ent_platform"},'
+        + '{"id":"mch-o2","merchant_name":"手工坊","merchant_type":"other","supervising_company_id":"be_ent_platform"}]}') : null) });
+    await selectCombo("tt-pub");
+    fireEvent.click(screen.getByTestId("combo-add-dining"));
+    await waitFor(() => expect(screen.queryByTestId("combo-dining-line-0")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("combo-add-dining"));
+    await waitFor(() => expect(screen.queryByTestId("combo-dining-line-1")).not.toBeNull());
+    fireEvent.change(within(screen.getByTestId("combo-dining-line-1")).getByLabelText("餐饮/零售商户"), { target: { value: "mch-o2" } });
+    for (const line of ["combo-dining-line-0", "combo-dining-line-1"]) {
+      fireEvent.change(within(screen.getByTestId(line)).getByLabelText("价格（元）"), { target: { value: "30" } });
+    }
+    fireEvent.click(screen.getByTestId("combo-submit"));
+    await waitFor(() => expect(posts(sent, "/ticket-types/tt-pub/entitlements").length).toBe(2));
     expect(screen.queryByTestId("combo-error")).toBeNull();
   });
 

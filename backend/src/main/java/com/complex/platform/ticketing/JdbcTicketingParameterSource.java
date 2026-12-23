@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -49,7 +49,8 @@ final class JdbcTicketingParameterSource {
                 // V369：票种折扣（百分数，100=不打折）；系统据此自动算出售价。
                 .addValue("combo_discount_rate", ticketType.comboDiscountRate() == null
                         ? TicketTypeRecord.NO_COMBO_DISCOUNT : ticketType.comboDiscountRate())
-                .addValue("bar_id", ticketType.barId());
+                .addValue("bar_id", ticketType.barId())
+                .addValue("project_id", ticketType.projectId());
     }
 
     MapSqlParameterSource entitlementTemplateParameters(EntitlementTemplateRecord template) {

@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -59,7 +59,8 @@ final class JdbcTicketingRowMapper {
                 nullableInstant(resultSet, "sale_starts_at"),
                 nullableInstant(resultSet, "sale_ends_at"),
                 nullableInstant(resultSet, "sale_paused_at"),
-                resultSet.getString("archive_reason")
+                resultSet.getString("archive_reason"),
+                resultSet.getString("project_id")
         );
     }
 

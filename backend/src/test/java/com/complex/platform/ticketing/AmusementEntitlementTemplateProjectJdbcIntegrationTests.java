@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -30,8 +30,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
  * 第十八批 CC 段第 399 条 399-R1（BSM:784「入场、游乐（指定项目/次数/场次）……」；BSM:1033「通票中的酒水、小食和其他权益必须分别绑定实际提供方」；
- * BSM:1754「每项权益都必须绑定实际提供方和审批版本，避免悬空账。」）：游乐权益模板必须指定游乐项目；项目已登记经营商户的，提供方商户必须是该商户；
- * 项目没有登记经营商户的（游乐公司自营）沿用所选提供方。平台管理员按票务策略页同键（蛇形键）经真实入口与授权链建模板；游乐项目列表带出项目经营商户，
+ * BSM:1754「每项权益都必须绑定实际提供方和审批版本，避免悬空账。」）：游乐权益模板必须指定游乐项目；提供方商户必须是项目的经营商户
+ * （第十八批裁决 99①、第 551 条：游乐项目必须挂一家游乐商户，不留空值当自营）。平台管理员按票务策略页同键（蛇形键）经真实入口与授权链建模板；游乐项目列表带出项目经营商户，
  * 后台据此按项目取提供方。修复前不指定项目照样建成、响应与库里都没有指定项目、项目列表不带经营商户：断言红。
  */
 @SpringBootTest(properties = {
@@ -53,8 +53,8 @@ class AmusementEntitlementTemplateProjectJdbcIntegrationTests {
     private final String other = "park_c399b_" + suffix;
     /** 项目 P：经营商户为 M1。 */
     private final String ride = "amp_c399p_" + suffix;
-    /** 项目 Q：没有登记经营商户（游乐公司自营）。 */
-    private final String selfRun = "amp_c399q_" + suffix;
+    /** 项目 Q：没挂经营商户（现行入口建不出，直插）。 */
+    private final String unowned = "amp_c399q_" + suffix;
     private final String admin = "usr_c399_admin_" + suffix;
 
     @BeforeEach
@@ -68,7 +68,7 @@ class AmusementEntitlementTemplateProjectJdbcIntegrationTests {
         jdbc.update("INSERT INTO amusement_projects (id, project_name, capacity, open_status, eligibility_rule_json, merchant_id, created_at, updated_at)"
                 + " VALUES (?, '指定项目过山车', 10, 'open', '{}'::jsonb, ?, now(), now())", ride, operator);
         jdbc.update("INSERT INTO amusement_projects (id, project_name, capacity, open_status, eligibility_rule_json, merchant_id, created_at, updated_at)"
-                + " VALUES (?, '指定项目旋转木马', 10, 'open', '{}'::jsonb, NULL, now(), now())", selfRun);
+                + " VALUES (?, '指定项目旋转木马', 10, 'open', '{}'::jsonb, NULL, now(), now())", unowned);
         String role = "role_" + admin;
         jdbc.update("INSERT INTO access_users (id, username, account_type, organization_id, merchant_id, status, created_at)"
                 + " VALUES (?, ?, 'platform_admin', 'org_1', NULL, 'active', now())", admin, admin);
@@ -82,7 +82,7 @@ class AmusementEntitlementTemplateProjectJdbcIntegrationTests {
     @AfterEach
     void cleanup() {
         jdbc.update("DELETE FROM entitlement_templates WHERE merchant_id IN (?, ?)", operator, other);
-        jdbc.update("DELETE FROM amusement_projects WHERE id IN (?, ?)", ride, selfRun);
+        jdbc.update("DELETE FROM amusement_projects WHERE id IN (?, ?)", ride, unowned);
         jdbc.update("UPDATE projects SET status = 'suspended' WHERE id = ?", project);
     }
 
@@ -108,12 +108,12 @@ class AmusementEntitlementTemplateProjectJdbcIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT amusement_project_id FROM entitlement_templates WHERE id = ?", String.class, id)).isEqualTo(ride);
     }
 
-    /** ③ 项目 Q 没有登记经营商户：提供方照所选 M2 建成。 */
+    /** ③ 第十八批 EN 段第 551 条（第十八批裁决 99①）：项目 Q 没挂经营商户，提供方填谁都 400、不落库。修前照所选 M2 建成 200：状态断言即红。 */
     @Test
-    void selfRunProjectKeepsTheChosenProvider() throws Exception {
-        template(other, selfRun).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.amusement_project_id").value(selfRun))
-                .andExpect(jsonPath("$.data.merchant_id").value(other));
+    void projectWithoutAnOperatingMerchantIsRejected() throws Exception {
+        template(other, unowned).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail_code").value("AMUSEMENT_PROJECT_MERCHANT_MISMATCH"));
+        assertThat(templates()).isZero();
     }
 
     /** ④ 游乐项目列表带出项目经营商户：P 为 M1。 */

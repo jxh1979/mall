@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { cnDate } from "../components/RowDetailDrawer";
@@ -10,7 +10,7 @@ import { zhLevel, zhPosition } from "./AccessGovernancePage";
 import { VARIANT_LABELS } from "./TicketingPoliciesPage";
 import { priceModeLabel, priceModeValue } from "./ticketPriceModes";
 import { BatchArchivePanel } from "./BatchArchivePanel";
-import { pricingGate, useTicketPricingScope } from "./ticketPricingScope";
+import { merchantTicketGate, pricingGate, useTicketPricingScope } from "./ticketPricingScope";
 import { PoolOverflowApply, poolOverflowOf, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
 
 // 第十八批 BE 段第 343 条 343-R1（BSM:569「后台另设「已存档内容」页，进去可以看到全部被存档的对象，按分类查阅、可逐条恢复。」；
@@ -75,8 +75,8 @@ async function loadPriceRules(api: AdminApiClient): Promise<Row[]> {
   ]);
   return rules.map((rule) => ({
     ...rule,
-    // 第十八批 DL 段 JDL-24（规矩 36、57）：所属票种挂的酒吧（空＝通票），恢复按钮按定价范围变灰。
-    barId: tickets.find((ticket) => ticket.id === rule.ticketTypeId)?.barId ?? null,
+    // 第十八批 DL 段 JDL-24（规矩 36、57）：所属票种挂的酒吧（空＝通票，票种对不上为 undefined），恢复按钮按定价范围变灰。
+    barId: tickets.find((ticket) => ticket.id === rule.ticketTypeId)?.barId,
     name: [
       text(tickets.find((ticket) => ticket.id === rule.ticketTypeId)?.ticketName) || text(rule.ticketTypeId),
       VARIANT_LABELS[text(rule.variantType)] ?? text(rule.variantType),
@@ -189,8 +189,10 @@ export function ArchivedContentPage({ api, user, setActionResult, setGlobalError
   const [overflow, setOverflow] = React.useState<PoolOverflowTarget | null>(null);
   const category = visible.find((item) => item.key === selected) ?? visible[0];
   const categoryKey = category?.key ?? "";
-  // JDL-24：只在看票价规则时读定价范围（单一酒吧门票的派生价恢复算动票价，规矩 57）。
-  const pricingScope = useTicketPricingScope(api, categoryKey === "price-rules");
+  // JDL-24：看票价规则时读定价范围（单一酒吧门票的派生价恢复算动票价，规矩 57）；688-R1：看票种时也读（商户账号办不了通票）。
+  const ticketCategory = categoryKey === "price-rules" || categoryKey === "ticket-types";
+  const pricingScope = useTicketPricingScope(api, ticketCategory);
+  const restoreGate = categoryKey === "price-rules" ? pricingGate : merchantTicketGate;
 
   // 每次读取记一个序号，只认最新一次的结果：切分类后旧请求晚到不盖住当前分类。
   const loadSeq = React.useRef(0);
@@ -272,7 +274,7 @@ export function ArchivedContentPage({ api, user, setActionResult, setGlobalError
                     <td>
                       <PermissionButton permissionsState={effectivePermissions} permissions={category?.restore ?? []}
                         {...(row.readOnly ? { disabled: true }
-                          : pricingGate(categoryKey === "price-rules" ? pricingScope : null, text(row.barId), restoringId === row.id))}
+                          : restoreGate(ticketCategory ? pricingScope : null, row.barId as string | null | undefined, restoringId === row.id))}
                         onClick={() => void restore(row)} data-testid={`archived-content-restore-${row.id}`}>恢复</PermissionButton>
                       {row.readOnly ? <span data-testid={`archived-content-read-only-${row.id}`}>只读（本域商户员工）</span> : null}
                     </td>

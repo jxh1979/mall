@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -139,6 +139,23 @@ class PassPoolOverflowGateProdTests {
                 "自 " + RetroText.date(e.plusDays(1)) + "起");
         assertThat(statusOf("channel_fee_configs", draft)).as("草案仍未转正").isEqualTo("active");
         assertThat(applications()).isZero();
+    }
+
+    /**
+     * 第十八批 EN 段第 712 条 712-R1（ENUM:52「确认第一段应分合计不超过该最低池金额的百分之百」；售票与池快照都不看权益模板是否存档）：同 ①，但这张在架通票的
+     * 酒吧入场模板已存档（正常入口由 510-R1 拦住，直接造）：保存响应照样列这张票每份超出 0.57 元，复核人转正 409。修前试算漏掉这家酒吧、不列：行数断言即红。
+     */
+    @Test
+    void passWithAnArchivedBarEntryTemplateIsStillTried() throws Exception {
+        LocalDate e = scheme(3000L);
+        jdbc.update("UPDATE entitlement_templates SET archived_at = now() WHERE merchant_id = ? AND entitlement_type = 'entry'", bar);
+
+        JsonNode overflow = data(save(drafter, "channel-fee", meituan(1300L), e.plusDays(1))).path("pool_overflow");
+
+        assertThat(overflow.size()).as("pool_overflow 一行").isEqualTo(1);
+        assertThat(overflow.path(0).path("ticket_type_id").asText()).isEqualTo(pass);
+        assertThat(overflow.path(0).path("excess_cent").asLong()).isEqualTo(57L);
+        assertOverflow(isolated(() -> activate(reviewer, "channel_fee", channelDraft())), ticketName(pass) + "（", "每份超出 0.57 元");
     }
 
     /**

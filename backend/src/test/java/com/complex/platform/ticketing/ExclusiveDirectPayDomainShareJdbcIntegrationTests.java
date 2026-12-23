@@ -1,6 +1,6 @@
 package com.complex.platform.ticketing;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -878,14 +878,14 @@ class ExclusiveDirectPayDomainShareJdbcIntegrationTests {
 
     /**
      * 按 TicketingPoliciesPage 组合通票行的请求形状建权益模板。第十八批 CC 段 399-R1（BSM:784「游乐（指定项目/次数/场次）」）起游乐权益须指定游乐项目：
-     * 游乐类带本类的游乐项目（未登记经营商户，提供方沿用所选）。
+     * 游乐类带本类的游乐项目（第十八批 EN 段第 551 条起必挂经营商户，即所选提供方）。
      */
     private String template(String name, String type, String merchant, String catalog, String exclusive) throws Exception {
         String ride = null;
         if (type.startsWith("amusement")) {
             ride = amusementProject;
-            jdbc.update("INSERT INTO amusement_projects (id, project_name, capacity, open_status, eligibility_rule_json, created_at, updated_at)"
-                    + " VALUES (?, '组合通票游乐项目', 10, 'open', '{}'::jsonb, now(), now()) ON CONFLICT (id) DO NOTHING", ride);
+            jdbc.update("INSERT INTO amusement_projects (id, project_name, merchant_id, capacity, open_status, eligibility_rule_json, created_at, updated_at)"
+                    + " VALUES (?, '组合通票游乐项目', ?, 10, 'open', '{}'::jsonb, now(), now()) ON CONFLICT (id) DO NOTHING", ride, merchant);
         }
         String body = mockMvc.perform(post("/api/v1/ticketing/entitlement-templates").with(session(admin, "platform_admin", "org_1", null))
                         .contentType(MediaType.APPLICATION_JSON).content("""
