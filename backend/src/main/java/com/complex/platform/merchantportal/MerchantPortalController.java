@@ -1,5 +1,5 @@
 package com.complex.platform.merchantportal;
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import com.complex.platform.common.api.ApiRequests;
 import com.complex.platform.common.api.ApiResponse;
@@ -27,13 +27,16 @@ public class MerchantPortalController {
     private final MerchantZoneNoticeService notices;
     private final MerchantFeeStatementService feeStatements;
     private final MerchantUnreadBillService unreadBills;
+    private final MerchantPassDistributionService passDistributions;
 
     public MerchantPortalController(MerchantPortalService service, MerchantZoneNoticeService notices,
-            MerchantFeeStatementService feeStatements, MerchantUnreadBillService unreadBills) {
+            MerchantFeeStatementService feeStatements, MerchantUnreadBillService unreadBills,
+            MerchantPassDistributionService passDistributions) {
         this.service = service;
         this.notices = notices;
         this.feeStatements = feeStatements;
         this.unreadBills = unreadBills;
+        this.passDistributions = passDistributions;
     }
 
     /** 第 92 条（BSM:1597「商户专区首页保留未读账单提醒，该提醒不因异议期届满而消失。」）：本商户未读账单，只读。 */
@@ -53,6 +56,15 @@ public class MerchantPortalController {
     @GetMapping("/notices")
     public ApiResponse<java.util.List<MerchantZoneNoticeService.Notice>> listMyNotices() {
         return ApiResponse.ok(notices.listMine());
+    }
+
+    /** 第 660 条（ENUM:52）：本店通票逐票分账明细，只读；bill_id 缺省取最近一张可查看的单。 */
+    @GetMapping("/pass-distributions")
+    public ApiResponse<MerchantPassDistributionService.PassDistribution> passDistributions(
+            @RequestParam(name = "bill_id", required = false) String billId,
+            @RequestParam(name = "page", defaultValue = "1") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size) {
+        return ApiResponse.ok(passDistributions.distribution(billId, page, size));
     }
 
     @GetMapping("/contracts")

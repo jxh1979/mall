@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -548,5 +548,30 @@ describe("MerchantZoneSettlementsPage 商户专区通告", () => {
     // 通告日按北京时间显示：created_at 03:00Z ＝ 北京 11:00。
     expect(row).toContain("2026年10月27日 11:00");
     expect(row).toContain("本店第一段：固定金额，每份票 10.00 元");
+  });
+});
+
+describe("MerchantZoneSettlementsPage 挂通票分账明细与处罚记录（第 660、661 条）", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("没有结算单也看得到这两块，都用本店自己的接口取数", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/merchant-portal/pass-distributions")) {
+        return Promise.resolve(single({
+          bills: [{ bill_id: "sb_1", month: "2026-08", project_name: null }], bill_id: "sb_1", guest_count: 1, flow_rank: null, total_amount_cent: 1000,
+          items: { page: 1, page_size: 20, total: 1, items: [{ ticket_no: "T001", ticket_name: "蓝调通票", person_no: 1, visit_no: 1, segment: 1,
+            rule_type: "fixed", rule_amount_cent: 1000, amount_cent: 1000, status: "settled" }] },
+        }));
+      }
+      if (url.includes("/api/v1/merchant-portal/penalties")) {
+        return Promise.resolve(single([{ id: "mpen_1", project_id: "prj_a", project_name: "江滩综合体", penalty_points: 3, reason: "占用消防通道", recorded_at: "2026-10-02T03:00:00Z" }]));
+      }
+      return Promise.resolve(envelope([]));
+    }));
+    render(<MerchantZoneSettlementsPage api={new AdminApi("test-token")} user={{ id: "u1", username: "merchant", accountType: "merchant_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={VIEW_ONLY_PERMS} navigateTo={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId("merchant-zone-settlements-page").textContent).toContain("T001"));
+    await waitFor(() => expect(screen.getByTestId("merchant-zone-settlements-page").textContent).toContain("占用消防通道"));
   });
 });

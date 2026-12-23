@@ -1,4 +1,4 @@
-// 文件版本：V1.07
+// 文件版本：V1.08
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -2615,6 +2615,13 @@ export const FIELD_LABELS: Record<string, string> = {
   // 第十八批第 2 条：通票分账方案（参与家数档位表＋第一段名单＋通告期）与结算单的未分配池余额、未核销减除额、暂挂。
   participant_count: "第二段参与家数",
   rank_no: "名次",
+  // 第 660 条：商户专区通票分账明细。
+  person_no: "第几人份",
+  visit_no: "第几次入场",
+  flow_rank: "流量名次",
+  share_pct: "适用比例",
+  segment_pool_cent: "第二段余额",
+  rule_amount_cent: "第一段金额",
   period_value: "通告期",
   period_unit: "通告期单位",
   notice_period: "通告期设置",

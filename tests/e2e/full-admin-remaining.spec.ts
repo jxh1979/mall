@@ -1,4 +1,4 @@
-// 文件版本：V0.40
+// 文件版本：V0.41
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -1378,6 +1378,10 @@ test.describe("full admin remaining pages acceptance", () => {
     await expect(page.getByTestId("merchant-zone-settlements-summary")).toContainText("结算单");
     await expect(page.getByTestId("merchant-zone-settlements-table")).toContainText("cst-1");
     await expect(page.getByTestId("merchant-zone-settlement-dispute-form")).toBeVisible();
+    // 第 660、661 条：本店通票逐票分账明细、处罚与扣分记录，只读。
+    await expect(page.getByTestId("merchant-zone-pass-total")).toContainText("35.60");
+    await expect(page.getByTestId("merchant-zone-pass-row-TKT-PASS-1-1-1")).toContainText("第二段，3 家里排第 1，占 40%，第二段余额 89.00 元");
+    await expect(page.getByTestId("merchant-zone-penalties")).toContainText("占用消防通道");
 
     await openAdminRoute(page, remainingRoutes.find((item) => item.pageId === "ADM-MER-006")!);
     await expect(page.getByTestId("merchant-zone-contracts-summary")).toContainText("合同总数");

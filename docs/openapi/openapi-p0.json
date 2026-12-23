@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.85",
+    "version": "V1.86",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -55047,6 +55047,156 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      }
+    },
+    "/api/v1/merchant-portal/pass-distributions": {
+      "get": {
+        "tags": [
+          "merchant-portal"
+        ],
+        "operationId": "getMerchantPortalPassDistributions",
+        "summary": "商户专区·通票分账明细(本店逐票)",
+        "description": "第十八批 FB 段第 660 条 660-R1（ENUM:52「通票分账的计算规则对该酒吧主理人完全可见，包括本店当期核销入场人数、本店在第二段的排名与流量名次、本店适用的第一段固定额或单价、以及每一张票本店能分到多少；仅其他酒吧分得的具体金额不对其开放。」）：本商户按结算单查看通票可分配池的逐票分账结果，只读，不落审计事件。bills 列可查看的单，月份新的在前：已过账、本店在该单有逐票结果，且本店在该单的应付（含超池补贴那笔）都已到可查看时刻的才列；本店在该单没有应付的，过账即列。不传 bill_id 取第一张；传了不在可查看清单里的 404 SETTLEMENT_BILL_NOT_FOUND。一张可查看的单都没有时返回 200，bills 为空数组，其余字段为 null。items 一行是一张票的一个人份的一次入场，按票号、人份、入场次数排序分页。未核销与暂挂的行 amount_cent 为 0。别家酒吧只给参与家数 participant_count，不返回别家的编号、名称、名次、比例和金额；第二段只有两家参与的行，share_pct 与 segment_pool_cent 回 null，免得配上本店分得算出另一家的金额。单一酒吧门票、分账追收与追溯补退不在这里列，见 listMerchantPortalTicketSettlements。无 merchant.portal.settlement.view 403 PERMISSION_DENIED；无商户归属 403 MERCHANT_SCOPE_REQUIRED。",
+        "x-permission": "merchant.portal.settlement.view",
+        "x-data-scope": "merchant",
+        "x-terminal-allowed": [
+          "web",
+          "merchant_portal",
+          "merchant_app"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "not_applicable",
+        "x-auth-context": "staff-token",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "query",
+            "required": false,
+            "description": "结算单编号，取自本接口返回的 bills；不传取月份最新的一张。",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "页码，从 1 起；小于 1 按 1。",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "description": "每页行数，默认 20；小于 1 按 1，大于 200 按 200。",
+            "schema": {
+              "type": "integer",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功；data 为本店通票分账明细。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/MerchantPassDistribution"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-failure-codes": [
+          "MERCHANT_SCOPE_REQUIRED",
+          "SETTLEMENT_BILL_NOT_FOUND"
+        ]
+      }
+    },
+    "/api/v1/merchant-portal/penalties": {
+      "get": {
+        "tags": [
+          "merchant-portal"
+        ],
+        "operationId": "listMerchantPortalPenalties",
+        "summary": "商户专区·处罚与扣分记录(本商户)",
+        "description": "第十八批 FB 段第 661 条 661-R1（2026-12-01 看-33 操作员「商户可以看到处罚记录和扣分记录」；BSM:1839「商户违反运营规则的，由城市项目公司的运营人员填写处罚记录，处罚即扣减健康分」；PGM:659「一个商户在两个或更多项目中有经营的，看到的是每一个项目内他经营的商户」）：本商户在各经营项目的处罚记录，按登记时间新的在前，一次返回全部、不分页；没有时为空数组。penalty_points 就是这次处罚扣减的健康分；不返回登记人，也没有健康分总分。只读，不落审计事件。平台侧的登记与查看见 recordMerchantPenalty、listMerchantPenalties，商户账号调用平台侧查看仍为 403 CROSS_MERCHANT_FORBIDDEN。无 merchant.portal.settlement.view 403 PERMISSION_DENIED；无商户归属 403 MERCHANT_SCOPE_REQUIRED。",
+        "x-permission": "merchant.portal.settlement.view",
+        "x-data-scope": "merchant",
+        "x-terminal-allowed": [
+          "web",
+          "merchant_portal",
+          "merchant_app"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "not_applicable",
+        "x-auth-context": "staff-token",
+        "responses": {
+          "200": {
+            "description": "成功；data 为本商户的处罚记录（没有时为空数组）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/MerchantPortalPenalty"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-failure-codes": [
+          "MERCHANT_SCOPE_REQUIRED"
+        ]
       }
     },
     "/api/v1/merchant-portal/concession-ticket-types": {
@@ -112132,6 +112282,255 @@
             "format": "date-time",
             "nullable": true,
             "description": "运营选用时间；binding_id 为空时为空。"
+          }
+        }
+      },
+      "MerchantPassDistribution": {
+        "type": "object",
+        "description": "第十八批 FB 段 660-R1 商户专区本店通票分账明细（getMerchantPortalPassDistributions）；没有可查看的单时 bills 为空数组，其余字段为 null。",
+        "additionalProperties": false,
+        "required": [
+          "bills",
+          "bill_id",
+          "guest_count",
+          "flow_rank",
+          "total_amount_cent",
+          "items"
+        ],
+        "properties": {
+          "bills": {
+            "type": "array",
+            "description": "本店可查看的结算单，月份新的在前。",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "bill_id",
+                "month",
+                "project_name"
+              ],
+              "properties": {
+                "bill_id": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "结算单编号。"
+                },
+                "month": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}$",
+                  "description": "结算单所属月份（年-月）。"
+                },
+                "project_name": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "所属项目名称；平台统一出的单不分项目，为空。"
+                }
+              }
+            }
+          },
+          "bill_id": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 64,
+            "description": "本次查看的结算单编号。"
+          },
+          "guest_count": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "description": "本店当月核销入场人数；补配后续算的行不计入。"
+          },
+          "flow_rank": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "description": "本店当月流量名次；当月在第二段没有分得的为空。"
+          },
+          "total_amount_cent": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "本店在该单分得合计（分），未核销与暂挂的不计。"
+          },
+          "items": {
+            "type": "object",
+            "nullable": true,
+            "description": "逐票明细分页。",
+            "additionalProperties": false,
+            "required": [
+              "items",
+              "page",
+              "page_size",
+              "total"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MerchantPassShare"
+                }
+              },
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "page_size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "MerchantPassShare": {
+        "type": "object",
+        "description": "第十八批 FB 段 660-R1 逐票明细一行：一张票的一个人份的一次入场。第一段行只有 rule_type、rule_amount_cent，第二段行只有 participant_count、rank_no、share_pct、segment_pool_cent，另一段的字段为空；第二段只有两家参与的，share_pct、segment_pool_cent 也为空。",
+        "additionalProperties": false,
+        "required": [
+          "ticket_no",
+          "ticket_name",
+          "person_no",
+          "visit_no",
+          "segment",
+          "rule_type",
+          "rule_amount_cent",
+          "participant_count",
+          "rank_no",
+          "share_pct",
+          "segment_pool_cent",
+          "amount_cent",
+          "status"
+        ],
+        "properties": {
+          "ticket_no": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "票号。"
+          },
+          "ticket_name": {
+            "type": "string",
+            "description": "票种名称。"
+          },
+          "person_no": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "第几人份。"
+          },
+          "visit_no": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "第几次入场。"
+          },
+          "segment": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "description": "本店在这一份里参加第几段。"
+          },
+          "rule_type": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "fixed",
+              "per_guest"
+            ],
+            "description": "第一段规则：fixed 固定金额，per_guest 每人单价。"
+          },
+          "rule_amount_cent": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "minimum": 0,
+            "description": "第一段固定金额或每人单价（分），售票时固化。"
+          },
+          "participant_count": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "description": "这一份的第二段参与家数。"
+          },
+          "rank_no": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "description": "本店在这一份第二段参与者里的名次；暂挂待补配的为空。"
+          },
+          "share_pct": {
+            "type": "number",
+            "nullable": true,
+            "description": "本店适用比例（百分数，40 即 40%）；暂挂待补配的、第二段只有两家参与的为空。"
+          },
+          "segment_pool_cent": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "这一份的第二段余额（分）；第二段只有两家参与的为空。"
+          },
+          "amount_cent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "这一份本店分得（分）；未核销与暂挂的为 0。"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "settled",
+              "unverified",
+              "suspended",
+              "resumed"
+            ],
+            "description": "settled 已核销分得，unverified 未核销不分，suspended 暂挂待补配，resumed 补配后续算。"
+          }
+        }
+      },
+      "MerchantPortalPenalty": {
+        "type": "object",
+        "description": "第十八批 FB 段 661-R1 商户专区的一条处罚记录（listMerchantPortalPenalties）；不含登记人。",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "project_id",
+          "project_name",
+          "penalty_points",
+          "reason",
+          "recorded_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "处罚记录编号。"
+          },
+          "project_id": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "处罚所在项目编号。"
+          },
+          "project_name": {
+            "type": "string",
+            "description": "处罚所在项目名称。"
+          },
+          "penalty_points": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "这次扣的健康分。"
+          },
+          "reason": {
+            "type": "string",
+            "description": "处罚原因。"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "登记时间。"
           }
         }
       },

@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.85
+# P0 OpenAPI Operation 验收矩阵 V1.86
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1530 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1532 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -967,6 +967,8 @@
 | merchant-portal | `GET` | `/api/v1/merchant-portal/ticket-settlements` | `listMerchantPortalTicketSettlements` | 商户专区·门票分账(本商户内部结算往来与待付状态) | `-` | `merchant.portal.settlement.view` | `staff-token` | `merchant` | web, merchant_portal, merchant_app | 否 | `not_applicable` | `not_applicable` |
 | merchant-portal | `POST` | `/api/v1/merchant-portal/ticket-settlements/{ar_ap_item_id}/account-change` | `approveMerchantPortalPayeeAccountChange` | 收款方财务负责人审批更换收款账户 | `object` | `merchant.portal.payee_account.approve` | `staff-token` | `merchant` | web, merchant_portal, merchant_app | 是 | `merchant_portal.payee_account.approved` | `merchant_portal.payee_account.approve_failed` |
 | merchant-portal | `GET` | `/api/v1/merchant-portal/notices` | `listMerchantPortalNotices` | 商户专区·通告(本商户) | `-` | `merchant.portal.settlement.view` | `staff-token` | `merchant` | web, merchant_portal, merchant_app | 否 | `not_applicable` | `not_applicable` |
+| merchant-portal | `GET` | `/api/v1/merchant-portal/pass-distributions` | `getMerchantPortalPassDistributions` | 商户专区·通票分账明细(本店逐票) | `-` | `merchant.portal.settlement.view` | `staff-token` | `merchant` | web, merchant_portal, merchant_app | 否 | `not_applicable` | `not_applicable` |
+| merchant-portal | `GET` | `/api/v1/merchant-portal/penalties` | `listMerchantPortalPenalties` | 商户专区·处罚与扣分记录(本商户) | `-` | `merchant.portal.settlement.view` | `staff-token` | `merchant` | web, merchant_portal, merchant_app | 否 | `not_applicable` | `not_applicable` |
 | merchant-portal | `GET` | `/api/v1/merchant-portal/concession-ticket-types` | `listMerchantConcessionTicketTypes` | 商户专区·可申请让利的票种（本商户） | `-` | `merchant.portal.concession.apply` | `staff-token` | `merchant` | web, merchant_portal, merchant_app | 否 | `not_applicable` | `not_applicable` |
 | merchant-portal | `GET` | `/api/v1/merchant-portal/concession-applications` | `listMerchantConcessionApplications` | 商户专区·让利申请（本商户） | `-` | `merchant.portal.concession.apply` | `staff-token` | `merchant` | web, merchant_portal, merchant_app | 否 | `not_applicable` | `not_applicable` |
 | merchant-portal | `POST` | `/api/v1/merchant-portal/concession-applications` | `submitMerchantConcessionApplication` | 商户专区·提交并确认让利申请 | `MerchantConcessionApplicationRequest` | `merchant.portal.concession.apply` | `staff-token` | `merchant` | web, merchant_portal, merchant_app | 是 | `merchant_portal.concession_application.submitted` | `merchant_portal.concession_application.submit_failed` |

@@ -1,4 +1,4 @@
-// 文件版本：V0.12
+// 文件版本：V0.13
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
@@ -11,6 +11,8 @@ import { TraceLink } from "../components/TraceLink";
 import type { AdminPageProps, MerchantZoneSettlementRow } from "../types";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
 import { executionLabel } from "./FinanceInternalPayablePanel";
+import { MerchantZonePassDistributionSection } from "./MerchantZonePassDistributionSection";
+import { MerchantZonePenaltySection } from "./MerchantZonePenaltySection";
 
 const DISPUTE_PERMS = ["merchant.portal.settlement.dispute"];
 // 与后端 dispute_reason 列宽（500）一致；后端另有合并后长度校验。
@@ -473,6 +475,8 @@ export function MerchantZoneSettlementsPage({ api, setActionResult, setGlobalErr
         )}
       </AdminDataState>
       <TicketSettlementsSection api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} focusObjectId={focusObjectId} />
+      <MerchantZonePassDistributionSection api={api} />
+      <MerchantZonePenaltySection api={api} />
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
     </section>
   );
