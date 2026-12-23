@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.72
+// 文件版本：V0.73
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Hashing;
@@ -1703,16 +1703,18 @@ public class FinanceService implements TerminationSettlementPort {
      * 应付传媒公司（counterparty=传媒公司主体 be_media）；②③付方是酒吧（merchantId=酒吧，挂酒吧账本），①付方是娱乐平台公司（merchantId 为空）。
      * source_type=media_performance_settlement、source_id=结算行 id；id 由结算行 id 派生，重放命中既有行即返回（零重复分录）；
      * 遵守日结锁（按付方商户 scope 判锁）。仅供结算域服务内部调用（调用方已过 media.performance.settle 权限闸并在同一事务）。
+     * 第 926 条：paidCent＝调整前已付的钱（首次出账为 0），新应付承接它、只剩差额待付；已付多于新额的，多出部分另挂向传媒公司收回的应收
+     * （BSM:755「应收应付，一律按总额收付、收支两条线，不得轧差」），新额为 0 时只有这笔应收、返回 null。
      */
     public ArApItemRecord postMediaPerformancePayable(String settlementId, String payeeEntityId, String payerMerchantId,
-                                                       String projectId, long amountCent) {
+                                                       String projectId, long amountCent, long paidCent) {
         String key = slug(requireText(settlementId, "settlement_id"));
         String itemId = "arap_mps_" + key;
         Optional<ArApItemRecord> existing = repository.findArApItemById(itemId);
         if (existing.isPresent()) {
             return existing.get();
         }
-        if (amountCent <= 0) {
+        if (amountCent < 0 || amountCent == 0 && paidCent == 0) {
             throw ApiException.badRequest("VALIDATION_FAILED", "演出结算出账金额必须大于 0");
         }
         String payee = requireText(payeeEntityId, "payee_entity_id");
@@ -1723,10 +1725,18 @@ public class FinanceService implements TerminationSettlementPort {
             throw ApiException.conflict("DAY_CLOSE_LOCKED",
                     "营业日 " + businessDate + " 已锁定，请走补录调整流程");
         }
+        if (paidCent > amountCent) {
+            persistDerivedArApItem("receivable", payee, "media_performance_settlement", settlementId, paidCent - amountCent, settlementId,
+                    merchantId, null, null, trimToNull(projectId));
+        }
+        if (amountCent == 0) {
+            return null;
+        }
+        long carried = Math.min(paidCent, amountCent);
         ArApItemRecord saved = repository.saveArApItem(new ArApItemRecord(
                 itemId, "MPS-" + key, "payable", payee, "media_performance_settlement", settlementId,
-                amountCent, 0L, amountCent, CURRENCY_CNY, businessDate, null, "pending_payment", now, now,
-                merchantId, trimToNull(projectId)));
+                amountCent, carried, amountCent - carried, CURRENCY_CNY, businessDate, null,
+                carried == amountCent ? "settled" : "pending_payment", now, now, merchantId, trimToNull(projectId)));
         repository.saveArApItemSource(new ArApItemSourceRecord(
                 "arap_src_mps_" + key, itemId, "media_performance_settlement", settlementId, amountCent, now));
         return saved;
@@ -1735,10 +1745,12 @@ public class FinanceService implements TerminationSettlementPort {
     /**
      * TK-29-R3（BSM L1145「已形成结算需要调整时，关联原记录并按既有历史调整规则办理，不覆盖原结果」）：调整时对原演出结算应付按 V344
      * 红冲范式追加冲正行（回指原行 origin_item_id、金额严格取反、status=reversed），原行不动；新金额由新结算行另挂。
+     * 第 926 条：已付、未付同样取反（原额补录过的取当前有效的重述行），已付由新应付承接。
      */
     public ArApItemRecord reverseMediaPerformancePayable(String originItemId, String adjustingSettlementId) {
-        ArApItemRecord origin = repository.findArApItemById(requireText(originItemId, "origin_item_id"))
-                .orElseThrow(() -> ApiException.notFound("AR_AP_ITEM_NOT_FOUND", "原演出结算应付不存在"));
+        ArApItemRecord origin = LockedBackfillCurrentItem.lock(ticketPointsJdbc, repository,
+                repository.findArApItemByIdForUpdate(requireText(originItemId, "origin_item_id"))
+                        .orElseThrow(() -> ApiException.notFound("AR_AP_ITEM_NOT_FOUND", "原演出结算应付不存在")));
         String key = slug(requireText(adjustingSettlementId, "adjusting_settlement_id"));
         Optional<ArApItemRecord> existing = repository.findArApItemById("arap_mpsrev_" + key);
         if (existing.isPresent()) {
@@ -1752,7 +1764,7 @@ public class FinanceService implements TerminationSettlementPort {
         }
         return repository.appendArApItem(new ArApItemRecord(
                 "arap_mpsrev_" + key, "MPSREV-" + key, origin.direction(), origin.counterpartyId(), origin.sourceType(),
-                origin.sourceId(), -origin.amountCent(), 0L, -origin.amountCent(), CURRENCY_CNY, businessDate,
+                origin.sourceId(), -origin.amountCent(), -origin.paidAmountCent(), -origin.unpaidAmountCent(), CURRENCY_CNY, businessDate,
                 origin.accountingPeriod(), "reversed", now, now, origin.merchantId(), origin.projectId(), origin.id(), null));
     }
 
@@ -2220,7 +2232,7 @@ public class FinanceService implements TerminationSettlementPort {
         }
         // 第十八批 AM 段第 241 条 241-R1（第十八批裁决 55「所有应付都先走付款确认」；BSM:1803「主线与各条平行线都通过才完成付款确认」）：应付登记付款前
         // 须有已通过的付款确认。登记付款、线下确认关联应付、锁账收付款补录批准都经此一处，不看 permission（补录未确认时终审 409、补录与复核单保持待审）。
-        // 241-R9（第十八批裁决 69「付款方是平台主体的应收，登记收款前也须付款确认」）：付款方是平台主体的 8 个来源的应收同样过闸；分红抵欠款、退租押金
+        // 241-R9（第十八批裁决 69「付款方是平台主体的应收，登记收款前也须付款确认」）：付款方是平台主体的来源的应收同样过闸；分红抵欠款、退租押金
         // 抵扣不是出款，不判。
         if (!counterDepositRefund && "payable".equals(current.direction()) || ("receivable".equals(current.direction())
                 && PaymentConfirmationService.PLATFORM_PAYER_RECEIVABLE_SOURCES.contains(current.sourceType())

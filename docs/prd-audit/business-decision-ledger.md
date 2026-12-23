@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V2.05
+文档版本：V2.06
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19866,3 +19866,10 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 验证。变基并补完复核意见后，在新基线上重跑后端全量与前端全量（含类型检查），没有失败、错误与跳过；用到这两个页面的两份常规界面用例在变基前实跑全过，变基后没有重跑。
 - 18EQ 合并前变基（2026-12-23）：本段自 011ce1d4 变基到 origin/main d6af26eb；合并时 OpenAPI 共 1501 个操作（主干 1501）、info.version V1.66、决策台账 V2.05，Flyway 最新 V952（共 687 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18EQ 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 534b83dd 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 8910 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 41 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2546；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-23 02:04 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+
+- 18FU 落地位置补记（2026-12-22）：第十八批 FU 段（batch199），把核查中发现、影响收付款的几处小缺口集中修掉。以下为第 891、925、926、927、930 条的改法、落地位置与核对入口，没有新裁决；合并和发布情况另记。
+  - 第 925 条，先退品后开单多收钱。BarBillingService.createBill 不再把已作废明细算进账单。同一处另补两种时间差：退品申请后、审批前才开出账单的，BarOrderService.decideOrderItemVoid 按下单号找到申请之后开出的最早一张有效账单，驳回时把这条加回应收，先审后退的通过后从应收减掉。独立复核后再补三处（BarBillingService.liveBillId、billsOrder、addRestoredItem）：账单作废重开的，退品与审批都落到重开的那张；已合入别桌主单的，落到主单；开单时没计的这条驳回后连小计一起补，卡座类台位按新小计补收服务费差额（依据 BSM:1077）。拆过或合过的账单只补消费额、不补服务费，代码注释写明。核对 BarOrderItemVoidBillLockJdbcIntegrationTests 的 billOpenedAfterAVoidLeavesTheVoidedItemOut、rejectionOnACardSeatChargesTheServiceFeeOfTheRestoredItem、voidedAndReissuedBillTakesTheItemInsteadOfTheOldBill、rejectionAfterAMergeAddsTheItemToThePrimaryBill、BarServiceTests 的 highValueVoidRequestedBeforeTheBillReducesTheBillOnApproval。
+  - 第 926 条，演出结算付清后再调整会重复付。依据 BSM:1146「关联原记录并按既有历史调整规则办理，不覆盖原结果」、BSM:755「一律按总额收付、收支两条线，不得轧差」。FinanceService.reverseMediaPerformancePayable 冲正时应付、已付、未付同样取反（补录过的取当前有效行），postMediaPerformancePayable 的新应付承接已付的钱、只剩差额待付；已付多于新金额的，多付部分另挂应收向传媒公司收回。这笔应收的付款方是平台主体，照第十八批裁决 69 收款前须付款确认，PaymentConfirmationService 与应收应付台账页的来源清单各加一个。核对 MediaPerformanceInvoiceJdbcTests 的 adjustingAPaidSettlementOnlyLeavesTheDifference。
+  - 第 891、927 条，动态核销码偶发「核销凭证签名无效」。TicketVerificationService.refreshCredential 签发时刻截到毫秒，与验码时按毫秒还原的值一致。核对 TicketCredentialSignatureTests 的 refreshCredentialKeepsWholeMilliseconds。
+  - 第 930 条，订卡邀请函撞号。BarEntryService 自带的编号截断方法直接截前 40 位，小程序订台号前 40 位常常相同，第二张订台签不出邀请函；删掉这个方法，改用同包 BarValidation.slug（超长带摘要）。已有编号不变，短的照旧。核对 BarInvitationCustomerJdbcIntegrationTests 的 reservationsWithLongAlikeIdsBothGetInvitations。
+- 18FU 合并前变基（2026-12-23）：本段自 bf170417 变基到 origin/main 534b83dd；合并时 OpenAPI 共 1501 个操作（主干 1501）、info.version V1.67、决策台账 V2.06，Flyway 最新 V952（共 687 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。

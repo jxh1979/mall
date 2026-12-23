@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -452,7 +452,7 @@ class MetricDetailConsistencyJdbcIntegrationTests {
     }
 
     private static BigDecimal sumDecimal(List<Map<String, Object>> rows, String key) {
-        return rows.stream().map(row -> (BigDecimal) row.get(key)).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return rows.stream().map(row -> (BigDecimal) row.get(key)).filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     // ==== 第四批（财务域）：谓词逐字同各页面既有取数（JDBC 一致性，按环境跑）====

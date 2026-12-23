@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.24
+// 文件版本：V0.25
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -209,6 +209,7 @@ class BarServiceTests {
                         new com.complex.platform.evidence.EvidenceFileStorage(evidenceDirectory.toString(), 1024));
         billingService = new BarBillingService(
                 barRepository, receivableLedgerService, authorizationService, auditEventService);
+        barOrderService.billing = billingService;
         // P0-D/CFG-01（V340）：提成率改后台可配。单测注入「出厂种子等值」测试双子（销售 1500bp / 非销售 1000bp）——
         // 既有提成用例的期望数字一字未改仍全绿 = 本次改造【零行为改变】的单测侧证据。
         commissionRateStub = new StubCommissionRateConfigPort(1500, 1000);
@@ -3875,6 +3876,37 @@ class BarServiceTests {
         assertThat(decided.inventoryMovementId()).isNotNull();
         assertThat(barRepository.billAdjustments.stream()
                 .filter(a -> "waiver".equals(a.adjustmentType())).count()).isEqualTo(1L);
+    }
+
+    /** 第 925 条同根：先审后退的申请提交时还没开单、批准前开了单（那条还没撤，已算进账单），批准后从这张账单减掉。 */
+    @Test
+    void highValueVoidRequestedBeforeTheBillReducesTheBillOnApproval() {
+        highValueStub.highValue = true;
+        BarReservationRecord reservation = createReservation("void-before-bill", "bar_1", 2, "vip", 50000L);
+        BarProductRecord product = service.createProduct(new BarProductRequest(
+                "product-void-before-bill", "create product", List.of(), "bar_1", "Vintage Champagne", "wine",
+                300_000L, null, null, "active", "inventory_void-before-bill", "bar_1", true, null, null, null, null, null, null, null));
+        barRepository.saveStockBalance(new StockBalanceSnapshot(
+                "balance-void-before-bill", "inventory_void-before-bill", "bar_1", 5, 0, 5, Instant.now()));
+        BarOrderRecord order = service.createOrder(new BarOrderRequest(
+                "order-void-before-bill", "create order", List.of(), "bar_1", reservation.tableId(), reservation.id(),
+                List.of(Map.of("product_id", product.id(), "quantity", 2)), List.of(), "offline"));
+        String orderItemId = barRepository.listOrderItems(order.id()).getFirst().id();
+        service.deliverOrder(order.id(), new BarOrderDeliveryRequest(
+                "deliver-void-before-bill", "deliver", List.of(),
+                List.of(Map.of("order_item_id", orderItemId, "quantity", 2)), "staff_1", List.of("att1")));
+        BarOrderItemVoidRecord voided = service.voidOrderItem(order.id(), new BarOrderItemVoidRequest(
+                "void-before-bill-1", "quality issue", List.of("att-void-photo", "att-void-video"), orderItemId,
+                "bottle spoiled", true, null, "quality_defect"));
+        BarBillRecord bill = service.createOrderBill(order.id(), new BarOrderBillCreateRequest(
+                "bill-void-before-bill", "create bill", List.of(), "offline", false, 0));
+        assertThat(bill.payableAmountCent()).isEqualTo(600_000L);
+
+        BarOrderItemVoidRecord decided = decideAsReviewer(voided.id(),
+                new BarOrderItemVoidDecisionRequest("decide-void-before-bill", "approved", "supervisor ok"));
+
+        assertThat(barRepository.bills.get(bill.id()).payableAmountCent()).isZero();
+        assertThat(decided.billId()).isEqualTo(bill.id());
     }
 
     @Test

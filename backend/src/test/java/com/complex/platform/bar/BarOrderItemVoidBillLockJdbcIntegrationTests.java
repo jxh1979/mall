@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -222,7 +222,140 @@ class BarOrderItemVoidBillLockJdbcIntegrationTests {
         assertThat(summary.path("tip_amount_cent").asLong()).isEqualTo(300L);
     }
 
+    /**
+     * 第 925 条（BSM:823「已取消或已退款部分按原规则从有效消费中排除」）：先撤掉一条、再开单，账单只含剩下的（修前 1500）；
+     * 主管驳回这笔撤单后明细恢复，之后才开出的账单把这条补进小计与应付。
+     */
+    @Test
+    void billOpenedAfterAVoidLeavesTheVoidedItemOut() throws Exception {
+        String order = twoLineOrder("early", table);
+        String voidId = data(perform(voidSmall(order, null, "early")).andExpect(status().isOk()), "/data/id");
+        String bill = bill(order, "early", 1000);
+
+        perform(reject(voidId, "early")).andExpect(status().isOk());
+        assertAmounts(bill, 1500L, 1500L);
+        assertThat(jdbc.queryForObject("SELECT voided FROM bar_order_items WHERE id = ?", Boolean.class, smallLine(order))).isFalse();
+    }
+
+    /** 第 925 条（BSM:1077「按每笔账单打折、扣券之前的消费额的固定比例收取」）：卡座撤单后开单只收剩下部分的服务费，驳回后按补回的消费额补收差额。 */
+    @Test
+    void rejectionOnACardSeatChargesTheServiceFeeOfTheRestoredItem() throws Exception {
+        String seat = cardSeatWithServiceFee();
+        String order = twoLineOrder("seat", seat);
+        String voidId = data(perform(voidSmall(order, null, "seat")).andExpect(status().isOk()), "/data/id");
+        String bill = data(perform(staffPost("/api/v1/bar/orders/" + order + "/bill", cashier, Map.of("idempotency_key", "bvl-bill-seat-" + s)))
+                .andExpect(status().isOk()), "/data/id");
+        assertAmounts(bill, 1000L, 1100L);
+
+        perform(reject(voidId, "seat")).andExpect(status().isOk());
+        assertAmounts(bill, 1500L, 1650L);
+    }
+
+    /**
+     * 第 925 条：账单作废重开后，审批与退品都落到重开的那张——驳回把这条补进新账单，作废的旧账单不动；页面仍带着旧账单编号退品的，从新账单减。
+     */
+    @Test
+    void voidedAndReissuedBillTakesTheItemInsteadOfTheOldBill() throws Exception {
+        String order = twoLineOrder("again", table);
+        String first = bill(order, "again-1", 1500);
+        String voidId = data(perform(voidSmall(order, first, "again-1")).andExpect(status().isOk()), "/data/id");
+        voidBill(first);
+        String second = bill(order, "again-2", 1000);
+        String firstBefore = billState(first);
+
+        perform(reject(voidId, "again-1")).andExpect(status().isOk()).andExpect(jsonPath("$.data.bill_id").value(second));
+        assertAmounts(second, 1500L, 1500L);
+        assertThat(billState(first)).isEqualTo(firstBefore);
+
+        perform(voidSmall(order, first, "again-2")).andExpect(status().isOk()).andExpect(jsonPath("$.data.bill_id").value(second));
+        assertAmounts(second, 1500L, 1000L);
+        assertThat(billState(first)).isEqualTo(firstBefore);
+    }
+
+    /** 第 925 条（BSM:1079 合单）：账单已合入别桌主单的，驳回补到主单上——撤单后才开的补进小计与应付，开单后撤的只加回应付。 */
+    @Test
+    void rejectionAfterAMergeAddsTheItemToThePrimaryBill() throws Exception {
+        String main = twoLineOrder("mmain", table);
+        String primary = bill(main, "mmain", 1500);
+        String early = twoLineOrder("mearly", table);
+        String earlyVoid = data(perform(voidSmall(early, null, "mearly")).andExpect(status().isOk()), "/data/id");
+        merge(primary, bill(early, "mearly", 1000), "mearly");
+        String late = twoLineOrder("mlate", table);
+        String lateBill = bill(late, "mlate", 1500);
+        String lateVoid = data(perform(voidSmall(late, lateBill, "mlate")).andExpect(status().isOk()), "/data/id");
+        merge(primary, lateBill, "mlate");
+        assertAmounts(primary, 4000L, 3500L);
+
+        perform(reject(earlyVoid, "mearly")).andExpect(status().isOk());
+        assertAmounts(primary, 4500L, 4000L);
+        perform(reject(lateVoid, "mlate")).andExpect(status().isOk());
+        assertAmounts(primary, 4500L, 4500L);
+    }
+
     // ---------- helpers ----------
+
+    private String twoLineOrder(String tag, String tableId) throws Exception {
+        return data(perform(staffPost("/api/v1/bar/orders", cashier, Map.of("idempotency_key", "bvl-order-" + tag + "-" + s, "bar_id", bar,
+                "table_id", tableId, "items", List.of(Map.of("product_id", beer, "quantity", 1), Map.of("product_id", beer, "quantity", 2)))))
+                .andExpect(status().isOk()), "/data/id");
+    }
+
+    private String smallLine(String order) {
+        return jdbc.queryForObject("SELECT id FROM bar_order_items WHERE order_id = ? AND quantity = 1", String.class, order);
+    }
+
+    private MockHttpServletRequestBuilder voidSmall(String order, String bill, String tag) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>(Map.of("idempotency_key", "bvl-void-" + tag + "-" + s,
+                "order_item_id", smallLine(order), "reason", "客人不要了", "return_to_stock", false));
+        if (bill != null) body.put("bill_id", bill);
+        return staffPost("/api/v1/bar/orders/" + order + "/void-item", cashier, body);
+    }
+
+    private String bill(String order, String tag, int payableCent) throws Exception {
+        return data(perform(staffPost("/api/v1/bar/orders/" + order + "/bill", cashier, Map.of("idempotency_key", "bvl-bill-" + tag + "-" + s)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.payable_amount_cent").value(payableCent)), "/data/id");
+    }
+
+    private void merge(String primary, String secondary, String tag) throws Exception {
+        perform(staffPost("/api/v1/bar/bills/" + primary + "/merge", cashier,
+                Map.of("idempotency_key", "bvl-merge-" + tag + "-" + s, "merged_bill_id", secondary, "reason", "客人一起付")))
+                .andExpect(status().isOk());
+    }
+
+    /** 主管把账单「作废并冲正」。 */
+    private void voidBill(String bill) throws Exception {
+        RequestPostProcessor supervisor = new StaffRequestFixture(jdbc).staff("bvl_anom_" + s, "staff", "bvl_prj_" + s, bar,
+                "bar.bill.adjust", "bar.bill.anomaly.resolve");
+        perform(staffPost("/api/v1/bar/bills/" + bill + "/anomaly", supervisor,
+                Map.of("idempotency_key", "bvl-raise-" + s, "reason", "整单记错台位"))).andExpect(status().isOk());
+        perform(staffPost("/api/v1/bar/bills/" + bill + "/anomaly/resolve", supervisor,
+                Map.of("idempotency_key", "bvl-resolve-" + s, "resolution", "voided_reversed", "reason", "核实记错，作废并冲正"))).andExpect(status().isOk());
+    }
+
+    /** 已开台的卡座，本综合体服务费按折前消费的 10% 收。 */
+    private String cardSeatWithServiceFee() throws Exception {
+        String seat = "bvl_seat_" + s;
+        String project = "bvl_prj_" + s;
+        String company = "bvl_ent_" + s;
+        Instant now = Instant.now();
+        jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) VALUES(?,'经营主体','management_company','active',now(),now())", company);
+        jdbc.update("INSERT INTO business_entity_projects(business_entity_id,project_id) VALUES(?,?)", company, project);
+        jdbc.update("INSERT INTO bar_payroll_rules(id, rule_kind, project_id, merchant_id, effective_from, version, rule_json, reason, status, platform_company_id, created_by)"
+                + " VALUES (?, 'charge', ?, NULL, current_date - 2, 'V0.01', ?::jsonb, '服务费一成', 'approved', ?, 'usr_bvl')", "bvl_rule_" + s, project,
+                json.writeValueAsString(new BarPayrollRequests.RuleValues(1000, 0, 2000, null, null, null, List.of())), company);
+        bars.saveTable(new BarTableRecord(seat, bar, bar, "K-" + s, "卡座", "card_seat", 4, 0, 0L, "CNY", "opened", now, now));
+        jdbc.update("INSERT INTO spaces(id,project_id,merchant_id,space_name,space_type,status,created_at,updated_at) VALUES(?,?,?,'卡座区','unit','active',now(),now())",
+                "bvl_space_" + s, project, bar);
+        bars.assignTableSpace(seat, "bvl_space_" + s);
+        bars.saveTableSession(new BarTableSessionRecord("bvl_seat_sess_" + s, bar, bar, java.time.LocalDate.now(), seat, null, null, 2,
+                0L, 0, null, null, "walk_in", "open", now, null, null, 1L, now, now));
+        return seat;
+    }
+
+    private void assertAmounts(String bill, long subtotalCent, long payableCent) {
+        assertThat(jdbc.queryForMap("SELECT subtotal_amount_cent, payable_amount_cent FROM bar_bills WHERE id = ?", bill))
+                .containsEntry("subtotal_amount_cent", subtotalCent).containsEntry("payable_amount_cent", payableCent);
+    }
 
     /** 小费按落单时锁定的服务场次归属（BSM:1077「归属该桌台的主责服务提供人」）：给本单补一条已关台的服务场次与订单归属。 */
     private Bill withServiceSession(Bill bill) {

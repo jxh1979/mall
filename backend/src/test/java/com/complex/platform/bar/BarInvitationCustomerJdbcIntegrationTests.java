@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -110,6 +110,25 @@ class BarInvitationCustomerJdbcIntegrationTests {
         mockMvc.perform(get("/api/v1/customer/bar-reservations").header("X-Terminal-Type", "miniapp").header("X-Customer-Token", friendToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(0));
+    }
+
+    /** 小程序订台号很长，只有末尾毫秒不同的两张订台都要能签发邀请函（修前第二张撞上第一张的开卡人编号，一直签发不出）。 */
+    @Test
+    void reservationsWithLongAlikeIdsBothGetInvitations() throws Exception {
+        for (String id : List.of("reservation_miniapp_bar_" + suffix + "_1766450000123", "reservation_miniapp_bar_" + suffix + "_1766450000187")) {
+            Timestamp now = Timestamp.from(Instant.now());
+            String table = "table_" + id;
+            jdbc.update("INSERT INTO bar_tables (id, bar_id, table_code, table_name, table_type, capacity, allowed_pass_free_guest_count,"
+                    + " min_consumption_cent, currency, status, created_at, updated_at)"
+                    + " VALUES (?, ?, ?, '二号卡座', 'card_seat', 3, 3, 50000, 'CNY', 'active', now(), now())", table, barId, "T-" + id);
+            jdbc.update("INSERT INTO bar_reservations (id, bar_id, table_id, customer_id, reserved_at, guest_count, allowed_pass_free_guest_count,"
+                    + " deposit_amount_cent, deposit_status, order_source, status, created_terminal, created_at, updated_at, latest_arrival_at, hold_status)"
+                    + " VALUES (?, ?, ?, ?, ?, 3, 3, 0, 'not_required', 'miniapp', 'reserved', 'miniapp', ?, ?, ?, 'held')",
+                    id, barId, table, friendId, Timestamp.from(Instant.now().plusSeconds(3600)), now, now, Timestamp.from(Instant.now().plusSeconds(7200)));
+            assertThat(mockMvc.perform(post("/api/v1/bar/reservations/" + id + "/invitation").with(platformAdmin())
+                    .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("idempotency_key", "issue-" + id))))
+                    .andReturn().getResponse().getStatus()).as(id).isEqualTo(200);
+        }
     }
 
     @Test

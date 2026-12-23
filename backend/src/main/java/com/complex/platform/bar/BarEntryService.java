@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.11
+// 文件版本：V0.12
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -642,15 +642,5 @@ public class BarEntryService {
             }
         }
         return null;
-    }
-
-    private String slug(String value) {
-        String slug = trimToDefault(value, java.util.UUID.randomUUID().toString())
-                .toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9]+", "_")
-                .replaceAll("^_+|_+$", "");
-        String fallback = java.util.UUID.randomUUID().toString().replace("-", "");
-        String resolved = slug.isEmpty() ? fallback : slug;
-        return resolved.length() > 40 ? resolved.substring(0, 40) : resolved;
     }
 }

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.settlement.MediaPerformanceTestFixtures.BASE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -182,6 +182,44 @@ class MediaPerformanceInvoiceJdbcTests {
         runJob();
         runJob();
         assertThat(openAmounts()).containsExactly(30_000L);
+    }
+
+    /**
+     * 第 926 条（BSM:1146「已形成结算需要调整时，关联原记录并按既有历史调整规则办理，不覆盖原结果」；BSM:755「一律按总额收付、收支两条线，不得轧差」）：
+     * 付清 500.00 后改成 800.00，新应付承接已付、只剩 300.00 待付（修前整额 800.00 待付）；补付清再改低到 300.00，新应付已结清，
+     * 多付的 500.00 另挂一笔向传媒公司收回的应收。
+     */
+    @Test
+    void adjustingAPaidSettlementOnlyLeavesTheDifference() throws Exception {
+        String showId = lockedShow(fixedFeeOnly());
+        recordAndConfirm(showId);
+        settle(showId);
+        Map<String, Object> first = settlements(showId).get(0);
+        pay((String) first.get("ar_ap_item_id"), 50_000);
+
+        adjust(showId, first, 80_000);
+        Map<String, Object> raised = liveSettlement(showId);
+        assertThat(item(raised.get("ar_ap_item_id"))).containsEntry("amount_cent", 80_000L).containsEntry("paid_amount_cent", 50_000L)
+                .containsEntry("unpaid_amount_cent", 30_000L).containsEntry("status", "pending_payment");
+        pay((String) raised.get("ar_ap_item_id"), 30_000);
+
+        adjust(showId, raised, 30_000);
+        assertThat(item(liveSettlement(showId).get("ar_ap_item_id"))).containsEntry("amount_cent", 30_000L)
+                .containsEntry("paid_amount_cent", 30_000L).containsEntry("unpaid_amount_cent", 0L).containsEntry("status", "settled");
+        assertThat(jdbc.queryForList("SELECT direction, counterparty_id, merchant_id, amount_cent, unpaid_amount_cent, status FROM ar_ap_items"
+                + " WHERE project_id = ? AND source_type = 'media_performance_settlement' AND direction = 'receivable'", project)).singleElement()
+                .satisfies(row -> assertThat(row).containsEntry("counterparty_id", first.get("payee_entity_id")).containsEntry("merchant_id", bar)
+                        .containsEntry("amount_cent", 50_000L).containsEntry("unpaid_amount_cent", 50_000L).containsEntry("status", "pending_collection"));
+        assertThat(jdbc.queryForObject("SELECT sum(unpaid_amount_cent) FROM ar_ap_items WHERE project_id = ? AND direction = 'payable'"
+                + " AND source_type = 'media_performance_settlement'", Long.class, project)).as("应付没有剩下的待付").isZero();
+    }
+
+    private Map<String, Object> liveSettlement(String showId) {
+        return settlements(showId).stream().filter(r -> !"adjusted".equals(r.get("status"))).findFirst().orElseThrow();
+    }
+
+    private Map<String, Object> item(Object id) {
+        return jdbc.queryForMap("SELECT amount_cent, paid_amount_cent, unpaid_amount_cent, status FROM ar_ap_items WHERE id = ?", id);
     }
 
     /**

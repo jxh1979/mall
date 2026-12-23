@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -165,13 +165,14 @@ public class MediaPerformanceSettlementService {
         Instant now = Instant.now();
         String newId = "mpst_" + UUID.randomUUID();
         repository.markSettlementAdjusted(original.id());
-        if (original.arApItemId() != null) {
-            financeService.reverseMediaPerformancePayable(original.arApItemId(), newId);
-        }
-        String arApItemId = amount > 0
+        // 第 926 条：原应付已付的钱由新应付承接，不再整额重付。
+        long paid = original.arApItemId() == null ? 0
+                : -financeService.reverseMediaPerformancePayable(original.arApItemId(), newId).paidAmountCent();
+        ArApItemRecord payable = amount > 0 || paid > 0
                 ? financeService.postMediaPerformancePayable(newId, original.payeeEntityId(), original.payerMerchantId(),
-                        show.projectId(), amount).id()
+                        show.projectId(), amount, paid)
                 : null;
+        String arApItemId = payable == null ? null : payable.id();
         SettlementRecord created = repository.insertSettlement(new SettlementRecord(newId, show.id(), original.fulfillmentId(),
                 original.feeKind(), original.baseAmountCent(), original.rateBps(), original.fixedAmountCent(), amount,
                 original.payerMerchantId(), original.payerEntityId(), original.payeeEntityId(), "posted", null, arApItemId,
@@ -241,7 +242,7 @@ public class MediaPerformanceSettlementService {
             String arApItemId = null;
             if ("posted".equals(computed.status()) && computed.amountCent() > 0) {
                 ArApItemRecord item = financeService.postMediaPerformancePayable(id, payee, computed.payerMerchantId(),
-                        show.projectId(), computed.amountCent());
+                        show.projectId(), computed.amountCent(), 0);
                 arApItemId = item.id();
             }
             SettlementRecord row = new SettlementRecord(id, show.id(), computed.fulfillmentId(), feeKind, computed.baseAmountCent(),
