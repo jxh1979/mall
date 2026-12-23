@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -107,6 +107,7 @@ class JdbcFacilityRepository implements FacilityRepository {
                  FROM facility_equipment
                  WHERE next_maintenance_due IS NOT NULL AND next_maintenance_due <= :as_of
                    AND status NOT IN ('retired','disabled')
+                   AND delete_status <> 'approved'
                  ORDER BY next_maintenance_due, id
                 """, new MapSqlParameterSource("as_of", asOf), this::mapEquipment);
     }
@@ -117,6 +118,7 @@ class JdbcFacilityRepository implements FacilityRepository {
                  FROM facility_equipment
                  WHERE next_maintenance_due IS NOT NULL AND next_maintenance_due <= :as_of
                    AND status NOT IN ('retired','disabled')
+                   AND delete_status <> 'approved'
                    AND project_id = :project_id
                  ORDER BY next_maintenance_due, id
                 """, new MapSqlParameterSource("as_of", asOf).addValue("project_id", projectId), this::mapEquipment);

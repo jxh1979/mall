@@ -1,4 +1,4 @@
-// 文件版本：V0.28
+// 文件版本：V0.29
 import React from "react";
 import { ConfigProvider, theme } from "antd";
 import zhCN from "antd/es/locale/zh_CN";
@@ -86,6 +86,7 @@ const PointsRecoveryWaiverPage = React.lazy(() => import("./pages/PointsRecovery
 const TicketRewardConfigPage = React.lazy(() => import("./pages/TicketRewardConfigPage").then((m) => ({ default: m.TicketRewardConfigPage })));
 const TicketPointsBillingPage = React.lazy(() => import("./pages/TicketPointsBillingPage").then((m) => ({ default: m.TicketPointsBillingPage })));
 const SiteEntryPropertyPage = React.lazy(() => import("./pages/SiteEntryPropertyPage").then((m) => ({ default: m.SiteEntryPropertyPage })));
+const FacilityInspectionConfirmPage = React.lazy(() => import("./pages/FacilityInspectionConfirmPage").then((m) => ({ default: m.FacilityInspectionConfirmPage })));
 const FacilityWorkbenchPage = React.lazy(() => import("./pages/FacilityWorkbenchPage").then((m) => ({ default: m.FacilityWorkbenchPage })));
 const ParkingWorkbenchPage = React.lazy(() => import("./pages/ParkingWorkbenchPage").then((m) => ({ default: m.ParkingWorkbenchPage })));
 const MerchantZoneStaffVehiclesPage = React.lazy(() => import("./pages/ParkingWorkbenchPage").then((m) => ({ default: m.MerchantZoneStaffVehiclesPage })));
@@ -371,6 +372,8 @@ function renderPage(route: AdminRoute, props: AdminPageProps) {
       return <SiteEntryPropertyPage {...props} stage="review" />;
     case "ADM-FAC-003":
       return <SiteEntryPropertyPage {...props} stage="accept" />;
+    case "ADM-FAC-004":
+      return <FacilityInspectionConfirmPage {...props} />;
     case "ADM-ENE-001":
       return <EnergyWorkbenchPage {...props} />;
     case "ADM-GOV-005":

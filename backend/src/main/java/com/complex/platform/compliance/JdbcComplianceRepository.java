@@ -244,15 +244,16 @@ class JdbcComplianceRepository implements ComplianceRepository {
     }
 
     @Override
-    public void markGraceRequested(String id, LocalDate graceUntil, String reviewId) {
+    public void markGrace(String id, String graceStatus, LocalDate graceUntil, String reviewId) {
         jdbcTemplate.update("""
                 UPDATE compliance_expiry_items
-                   SET grace_status = 'pending_review', grace_until = :grace_until, grace_review_id = :review_id, updated_at = now()
+                   SET grace_status = :grace_status, grace_until = :grace_until, grace_review_id = :review_id, updated_at = now()
                  WHERE id = :id
                 """, new MapSqlParameterSource()
                 .addValue("id", id)
+                .addValue("grace_status", graceStatus)
                 .addValue("grace_until", graceUntil)
-                .addValue("review_id", reviewId));
+                .addValue("review_id", reviewId, Types.VARCHAR));
     }
 
     @Override

@@ -1,6 +1,6 @@
 package com.complex.platform.facility;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -98,7 +98,9 @@ class FacilityInspectionOneShotJdbcIntegrationTests {
 
         String rectifying = task("rectifying");
         replay(BASE + "/tasks/" + rectifying + "/recheck", "{\"idempotency_key\":\"b18i-recheck-" + s + "\",\"note\":\"杂物已清走\"}");
-        replay(BASE + "/tasks/" + rectifying + "/supervisor-confirm", "{\"idempotency_key\":\"b18i-confirm-" + s + "\"}");
+        // 第十八批 EM 段 473-R1：复检人不能再做主管确认，换一名主管。
+        replay(new StaffRequestFixture(jdbc).staff("usr_em473o_" + s, "staff", project, null, "facility.inspection.manage"),
+                BASE + "/tasks/" + rectifying + "/supervisor-confirm", "{\"idempotency_key\":\"b18i-confirm-" + s + "\"}");
         assertThat(jdbc.queryForObject("SELECT status FROM facility_inspection_tasks WHERE id=?", String.class, rectifying)).isEqualTo("closed");
         assertThat(count("SELECT count(*) FROM audit_events WHERE event_name='facility.inspection_task_rechecked' AND business_id=?", rectifying)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM audit_events WHERE event_name='facility.inspection_task_closed' AND business_id=?", rectifying)).isEqualTo(1);
@@ -106,10 +108,14 @@ class FacilityInspectionOneShotJdbcIntegrationTests {
 
     /** 同一编号、同一正文连发两次：第一次照常办成，第二次 200、带已完成标记、返回同一个编号。返回该编号。 */
     private String replay(String url, String body) throws Exception {
-        String first = JsonPath.read(mockMvc.perform(post(url).with(staff).contentType(MediaType.APPLICATION_JSON).content(body))
+        return replay(staff, url, body);
+    }
+
+    private String replay(RequestPostProcessor who, String url, String body) throws Exception {
+        String first = JsonPath.read(mockMvc.perform(post(url).with(who).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.replayed").doesNotExist())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.id");
-        mockMvc.perform(post(url).with(staff).contentType(MediaType.APPLICATION_JSON).content(body))
+        mockMvc.perform(post(url).with(who).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.replayed").value(true)).andExpect(jsonPath("$.data.id").value(first));
         return first;
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.17
+// 文件版本：V0.18
 
 import java.util.Arrays;
 import java.util.Comparator;
@@ -215,6 +215,7 @@ final class ServerModuleRoutes {
                     Map.entry("/api/v1/facility/inspections/tasks/{task_id}/recheck", "ops"),
                     Map.entry("/api/v1/facility/inspections/tasks/{task_id}/supervisor-confirm", "ops"),
                     Map.entry("/api/v1/facility/inspections/tasks/{task_id}/convert-to-work-order", "ops"),
+                    Map.entry("/api/v1/facility/inspections/confirm-todos", "ops"),
                     Map.entry("/api/v1/facility/site-entry-reports/{report_id}/review", "ops"),
                     Map.entry("/api/v1/facility/site-entry-reports/{report_id}/accept", "ops"),
                     Map.entry("/api/v1/facility/work-orders/overdue", "ops"),
@@ -251,8 +252,9 @@ final class ServerModuleRoutes {
                     Map.entry("/api/v1/merchant-portal", "merchant"),
                     // 247-R1：工单列表、详情治理组商户页也调；商户自助取消只有商户专区「我的工单」调。
                     Map.entry("/api/v1/merchant-service/work-orders/{id}/cancel", "merchant"),
-                    // 18AO 收尾复核：「我的工单」的确认已解决、商户建单（同路径列表治理组商户页也调，写方法单独判）、「我的证照」的宽限申请
-                    // 只有商户专区调；工单其余写方法（派单、处理、关单、补材料等）只有治理组工单页调，不判。
+                    // 18AO 收尾复核：「我的工单」的确认已解决、商户建单（同路径列表治理组商户页也调，写方法单独判）只有商户专区调；
+                    // 工单其余写方法（派单、处理、关单、补材料等）只有治理组工单页调，不判。
+                    // 「我的证照」的宽限申请商户专区调，后台合规页只有最高权限本人直接给时调（676-R2）。
                     Map.entry("/api/v1/merchant-service/work-orders/{id}/merchant-confirm", "merchant"),
                     Map.entry("POST /api/v1/merchant-service/work-orders", "merchant"),
                     Map.entry("POST /api/v1/merchant-service/work-orders/{id}", NONE),

@@ -10,9 +10,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -202,6 +204,22 @@ class JdbcFacilityInspectionRepository implements FacilityInspectionRepository {
                 """, new MapSqlParameterSource("task_id", taskId)
                 .addValue("work_order_id", workOrderId)
                 .addValue("updated_at", timestampWithTimeZone(updatedAt)));
+    }
+
+    @Override
+    public void markRechecked(String taskId, String userId) {
+        jdbcTemplate.update("UPDATE facility_inspection_tasks SET rechecked_by = :user_id WHERE id = :task_id",
+                new MapSqlParameterSource("task_id", taskId).addValue("user_id", userId));
+    }
+
+    @Override
+    public Set<String> handlers(String taskId) {
+        return new HashSet<>(jdbcTemplate.queryForList("""
+                SELECT inspector_id FROM facility_inspection_records WHERE task_id = :task_id AND inspector_id IS NOT NULL
+                UNION SELECT rechecked_by FROM facility_inspection_tasks WHERE id = :task_id AND rechecked_by IS NOT NULL
+                UNION SELECT w.assignee_id FROM facility_inspection_tasks t JOIN facility_work_orders w ON w.id = t.work_order_id
+                       WHERE t.id = :task_id AND w.assignee_id IS NOT NULL
+                """, new MapSqlParameterSource("task_id", taskId), String.class));
     }
 
     @Override

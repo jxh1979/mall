@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 public interface FacilityInspectionRepository {
     List<FacilityInspectionTemplateRecord> listTemplates();
@@ -41,7 +42,16 @@ public interface FacilityInspectionRepository {
         return result;
     }
 
-    /** 第十八批 CV 段 A-08②：该任务轻记录待确认的待办已升级、该账号在升级对象（facility_inspection_confirm_todos.escalated_to）内；内存双子无待办表。 */
+    /** 第十八批 EM 段 473-R1：记下复检人账号；内存双子不存。 */
+    default void markRechecked(String taskId, String userId) {
+    }
+
+    /** 473-R1：本任务的经手人账号——巡检人、所挂整改工单的处理人、复检人；内存双子无此数据。 */
+    default Set<String> handlers(String taskId) {
+        return Set.of();
+    }
+
+    /** 第十八批 CV 段 A-08②：该任务待确认的待办已升级、该账号在升级对象（facility_inspection_confirm_todos.escalated_to）内；内存双子无待办表。 */
     default boolean confirmTodoEscalatedTo(String taskId, String userId) {
         return false;
     }

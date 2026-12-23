@@ -1,4 +1,4 @@
-// 文件版本：V0.27
+// 文件版本：V0.28
 import type { AdminAccountForm, AdminNavGroup, AdminRoute, PermissionDefinitionRow } from "./types";
 
 export const adminRoutes: AdminRoute[] = [
@@ -23,6 +23,7 @@ export const adminRoutes: AdminRoute[] = [
   { pageId: "ADM-PARK-001", label: "停车场工作台", module: "停车场", group: "ops", route: "/admin/parking/workbench", requiredPermissions: ["parking.ops.view", "parking.config.manage", "parking.vehicle.manage", "parking.release.record"] },
   { pageId: "ADM-FAC-002", label: "进场审批", module: "物业/楼宇", group: "ops", route: "/admin/facility/site-entry-review", requiredPermissions: ["facility.site_entry.review"], accountForms: ["platform"] },
   { pageId: "ADM-FAC-003", label: "施工验收", module: "物业/楼宇", group: "ops", route: "/admin/facility/site-entry-acceptance", requiredPermissions: ["facility.site_entry.accept"], accountForms: ["platform"] },
+  { pageId: "ADM-FAC-004", label: "楼宇巡检待确认", module: "物业/楼宇", group: "ops", route: "/admin/facility/inspection-confirm", requiredPermissions: [], accountForms: ["platform"] },
   { pageId: "ADM-ENE-001", label: "能源工作台", module: "物业/楼宇", group: "ops", route: "/admin/energy/workbench", requiredPermissions: ["energy.reading.manage", "energy.meter.manage", "energy.reading.approve"] },
   { pageId: "ADM-GOV-005", label: "商户准入审批流水", module: "治理", group: "governance", route: "/admin/governance/admission-audits", requiredPermissions: ["merchant.profile.view", "entity.binding.view", "contract.view"] },
   { pageId: "ADM-GOV-006", label: "主管复核与违规阻断", module: "治理", group: "governance", route: "/admin/governance/supervisor-review", requiredPermissions: ["governance.supervisor_review.view"] },

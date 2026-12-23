@@ -1,6 +1,6 @@
 package com.complex.platform.compliance;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -131,6 +131,17 @@ class WecomSyncCallbackJdbcIntegrationTests {
                 + messages + ")", conversation)).isZero();
     }
 
+    /** 第十八批 EM 段 543-R1（BSM:1646「企业微信会话每天归档」；LocalZone 用户拍板）：消息按北京日历日归档，北京 6 月 18 日凌晨 1 点半的消息归 6 月 18 日。 */
+    @Test
+    void wecomMessageBusinessDateIsBeijingCalendarDay() throws Exception {
+        MockHttpServletResponse response = sync("b163-wecom-day-" + s, "b163_wecom_day_" + s, CONTENT, Instant.parse("2026-06-17T17:30:00Z"),
+                nonce(), now(), signature -> signature);
+        String body = response.getContentAsString(StandardCharsets.UTF_8);
+        assertThat(response.getStatus()).as(body).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT business_date::text FROM wecom_messages WHERE conversation_id = ?", String.class,
+                JsonPath.<String>read(body, "$.data.conversation_id"))).isEqualTo("2026-06-18");
+    }
+
     /** PGM:796「所有调用必须有日志和审计。」：签名改错一位照旧 401，另记一条失败留痕；第十八批裁决 98①：没过签名核验记 anonymous。修复前红：不留痕。 */
     @Test
     void wecomSyncBadSignatureIsAuditedAsAnonymous() throws Exception {
@@ -184,14 +195,21 @@ class WecomSyncCallbackJdbcIntegrationTests {
     /** 同上，消息内容、随机数与时间戳由调用方给。 */
     private MockHttpServletResponse sync(String key, String conversation, String content, String nonce, long ts,
             UnaryOperator<String> signature) throws Exception {
+        return sync(key, conversation, content, null, nonce, ts, signature);
+    }
+
+    /** 同上，另给消息发送时间（为空则报文不带）。 */
+    private MockHttpServletResponse sync(String key, String conversation, String content, Instant sentAt, String nonce, long ts,
+            UnaryOperator<String> signature) throws Exception {
         String messageId = "b119_wecom_msg_" + s;
         String sender = "b119_wecom_sender_" + s;
         WecomConversationSyncRequest request = new WecomConversationSyncRequest(key, conversation, project, null, null,
-                List.of(new WecomConversationSyncRequest.Message(messageId, sender, content, null)));
+                List.of(new WecomConversationSyncRequest.Message(messageId, sender, content, sentAt)));
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("external_message_id", messageId);
         message.put("sender_ref", sender);
         message.put("content", content);
+        if (sentAt != null) message.put("sent_at", sentAt.toString());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("idempotency_key", key);
         body.put("external_conversation_id", conversation);

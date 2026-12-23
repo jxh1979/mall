@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { describe, expect, it } from "vitest";
 
 import { accountFormOf, adminRoutes } from "./adminRoutes";
@@ -70,5 +70,15 @@ describe("adminRoutes 菜单名不夹英文（第 267 条收尾复核）", () =>
 describe("ADM-CUS-006 菜单名", () => {
   it("为「储值开卡与退卡」", () => {
     expect(adminRoutes.find((route) => route.pageId === "ADM-CUS-006")?.label).toBe("储值开卡与退卡");
+  });
+});
+
+// 第十八批 EM 段 473-R3：物业主管与被升级的直接上级没有设备管理权限，待确认巡检单独一页，平台账号登录即可进。
+describe("ADM-FAC-004 楼宇巡检待确认", () => {
+  it("路由对平台账号开放、不要权限码", () => {
+    expect(adminRoutes.find((route) => route.pageId === "ADM-FAC-004")).toEqual({
+      pageId: "ADM-FAC-004", label: "楼宇巡检待确认", module: "物业/楼宇", group: "ops", route: "/admin/facility/inspection-confirm",
+      requiredPermissions: [], accountForms: ["platform"],
+    });
   });
 });

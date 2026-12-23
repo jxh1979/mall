@@ -1,6 +1,6 @@
 # PRD 审计业务裁决台账
 
-文档版本：V2.11
+文档版本：V2.12
 状态：进行中
 迁移日期：2026-07-27
 当前事实源：三份立法 HTML 以既有冻结基线叠加 James 此前 M02 至 M08 的点名批准、全量审计 M001、M002 的逐项批准，以及本轮 2026-10-16 至 2026-10-17 业务 HTML 审计中 Q01 至 Q40 及子题实际明确批准且未被后续替代的裁决，和 2026-10-17 第二批 HTML 业务线推演审计（A–F 六线 64 条、停车章）的逐项批准，并叠加本轮 CG 70 项来源确认与 C01–C09、N01–N03 最终澄清及补全文稿中 F01、W01–W05 的整体修改批准（本文件末节）；本轮最终规则、未采纳或替代关系、现行版本与字节哈希见本文件末节。历史记录保留为各自当时事实，不恢复已被替代的建议。
@@ -19961,3 +19961,28 @@ HTML 的语义补齐与直接引用同步可在本批核验；70项中的业务�
   - 验证口径。在本段收口代码上，后端全量（新建空库从头迁移）、前端全量与类型检查各跑一遍，全绿；预部署检查、契约、数据隔离、终端契约、页面矩阵等门禁逐条退出 0。没有发真实短信。
 - 18EC 合并前变基（2026-12-23）：本段自 3eeb7c13 变基到 origin/main 220160f2；迁移按原序顺延改号 V946→V963、V947→V964；合并时 OpenAPI 共 1508 个操作（主干 1505）、info.version V1.72、决策台账 V2.11，Flyway 最新 V964（共 693 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
 - 18EC 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 7e31dece 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 9063 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 41 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2575；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-23 04:36 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。
+- 18EM 落地位置补记（2026-12-22）：第十八批 EM 段（batch163）。来源是待开发清单第 473、543、592、596、598、676 条，定稿设计 d9-em.json，经一轮反驳改定。迁移 V965，新增一个操作 listFacilityInspectionConfirmTodos。
+  - 473-R1，楼宇巡检不能自己确认自己（操作员 2026-12-01 判-5「三处都拦，不能自己确认自己」；PGM:844「楼宇巡检与游乐设备安全巡检分开管理，但都要主管确认闭环。」；PGM:846「整改后复检、主管确认闭环」）。FacilityInspectionConfirmGate.requireNotHandler 在主管确认（FacilityInspectionService.supervisorConfirm）前判，本任务的巡检人自己确认报 409 SINGLE_HAND_CLOSE_FORBIDDEN，最高权限本人除外，平台管理员没有例外。整改人、复检人同判，是比照游乐安全巡检推出的（J473-02），操作员没有单独答过。经手人由 FacilityInspectionRepository.handlers 给出，复检人由 markRechecked 记进任务的 rechecked_by（V965）。核对 FacilityInspectionSelfConfirmJdbcIntegrationTests 的 inspectorCannotConfirmOwnRecordButAnotherSupervisorCan、repairerAndRecheckerCannotConfirmEither、masterAuthorityMayConfirmOwnRecord、escalatedSuperiorWhoInspectedCannotConfirm。
+  - 473-R2，收到待办的人要能办，已复检的也要有人催（第十八批裁决 97①②；PGM:529「……系统自动提醒并升级到该节点的上一级，不得默认通过，也不得默认拒绝」；PGM:844）。主管确认与转整改工单（FacilityInspectionConvertService.convertToWorkOrder）共用 FacilityInspectionConfirmGate.requireCanHandle，放行三种人：持 facility.inspection.manage 且范围覆盖本项目的、持 facility.work_order.manage 且范围覆盖本项目的、待办已升级给本人的直接上级；两个权限逐个判，单次授权只扣一次。FacilityInspectionConfirmTodoJob.run 把整改后已复检的任务同样列待办、提醒、升级，期限从复检时刻起算，沿用审批时限 facility.inspection.supervisor_confirm；待办表按任务加状态各一行（V965 的 task_status）。列入与提醒不发给本任务经手人，升级仍按全部物业主管找直接上级，直接上级本人是经手人的再往上一级（FacilityInspectionConfirmTodoJob.aboveHandlers）。核对 FacilityInspectionSelfConfirmJdbcIntegrationTests 的 propertySupervisorHandlesTasksOfReachableProjectsOnly、singleUseGrantConfirmsOneTaskOnly、eachPermissionCodeIsCheckedAgainstItsOwnProjects，以及 FacilityInspectionConfirmTodoJdbcIntegrationTests 的 inspectorWhoIsSupervisorIsNotNotified、onlySupervisorWhoInspectedIsEscalatedToSuperior、recheckedTaskIsListedRemindedAndEscalatedFromRecheckTime、escalationSkipsSuperiorWhoHandledTheTask。
+  - 473-R3，「楼宇巡检待确认」页（第十八批裁决 97②；规矩 36、40；PGM:287）。新页 ADM-FAC-004 平台内部账号登录即可进，只列当前账号能办的任务，本人经手的主管确认置灰并写原因，三段通知都指向这一页。读取走 FacilityInspectionController.listConfirmTodos 与 FacilityInspectionConfirmTodoQuery.list，页面是 FacilityInspectionConfirmPage。楼宇运营工作台整页权限不放开，巡检按钮被拒时显示中文原因（FacilityWorkbenchPage 的 inspectionAction）。核对 confirmTodosListOnlyWhatTheCurrentAccountCanHandle、FacilityInspectionConfirmPage.test.tsx、adminRoutes.test.ts、FacilityWorkbenchPage.abnormallevel.test.tsx。
+  - 543-R1，企业微信会话消息的业务日期按北京日历日（BSM:1646「企业微信会话每天归档后自动进入规则检查，疑似违规进入复核队列。」；操作员 2026-08-02 拍板的北京日历日口径，见 LocalZone）。WecomConversationService.syncConversation 原来按 UTC 折日，北京早上 8 点前的消息会记到前一天。核对 WecomSyncCallbackJdbcIntegrationTests 的 wecomMessageBusinessDateIsBeijingCalendarDay。
+  - 592-R1，合规到期提醒的来源写中文名称（PGM:287；规矩 40）。提醒详情写「合同关键日期：标题」「合规证照：证照名称」，关键日期与证照的来源改为人工录入、合同派生、智能识别建议、批量导入四种，与后端实际写入一致。核对 ComplianceRemindersPage.test.tsx 的两条来源用例。
+  - 596-R1，维保到期清单不列已批准删除的设备（BSM:571「把数据转入后台留存、前台各处不再显示」；第十八批裁决 104④）。JdbcFacilityRepository 的 listMaintenanceDue、listMaintenanceDueByProject 同改，已存档的照列。核对 FacilityEquipmentArchiveDeleteJdbcIntegrationTests 的 approvedDeletionLeavesMaintenanceDueListButArchivedAndPendingStay。
+  - 598-R1，风控预警页「高风险」卡与点卡筛出的表只数没办完的（第十八批裁决 104①）。RiskAlertsPage 的 highRiskRows 与「待处理」一样排除已解决、已驳回、已忽略，总表不变。核对 RiskAlertsPage.test.tsx。
+  - 676-R1，最高权限本人直接给证照宽限期（操作员 2026-12-01「他不需要任何人批准，可以直接操作。」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；PGM:531）。ComplianceService.requestGraceOnce 对最高权限本人经 ComplianceRepository.markGrace 直接记已批准，不建审批单，留痕 compliance.grace.submitted 带 master_self_initiated 与理由；对任一商户已到期的证照都能给。平台管理员与不挂商户的平台员工照旧 403 MERCHANT_SCOPE_REQUIRED，商户自己申请照旧进最高权限审批。核对 ComplianceGraceMasterProdHttpTests 的 masterGrantsGraceWithoutReview、graceRulesStillBindMasterAndOthersStayOut。
+  - 676-R2，合规页的「给宽限期」入口（规矩 36、40；PGM:287）。只对最高权限本人、且当前能给的证照出按钮，写明「提交即生效，宽限至某日」。证照表加「商户」一列，弹窗标题写明店名与证照名，免得给错店；名称取本页已读回的商户清单，查不到写「未知商户」，不写编号。证照详情加宽限期一行。核对 ComplianceRemindersPage.test.tsx 的两条宽限期用例与「证照表与「给宽限期」弹窗写明是哪家店；查不到名称写「未知商户」、不写编号」。
+  - 控制席推出项，HTML 没有逐字写，按同类已答与原则定。
+    - J473-02：整改人（所挂整改工单的处理人）、复检人也算经手人，不能做最后的主管确认。
+    - J473-03、J473-04：巡检人可以把自己的轻记录转整改工单；复检可以由原巡检人或整改人做，只拦最后确认。
+    - J473-06、J473-09：只持工单管理权的物业主管也能确认与转单，只限他管得到的项目；看待办用新加的小页，工作台整页权限不放开。
+    - J473-07、J473-08：列入与提醒不发给经手人，本项目唯一的物业主管就是巡检人时，前两段期限内没有人收到通知，过完才通知他的直接上级；直接上级自己是经手人的同样不能确认，所以升级时再往上一级，没有再上一级的才留给他（比照审批链 ApprovalChainService.superiorPath 向上取时跳过申请人推出，操作员没有单独答过）。
+    - J473-10：整改后已复检的任务与轻记录用同一套待办、提醒、升级和同一个期限配置。
+    - J596-02、J592-01：申请了删除还没批准的设备照列；查不到来源名称时只写来源类型，不写编号。
+    - J676-02：未到期、没配宽限天数、本次到期已给过、已过宽限截止日的，最高权限同样不能给，依据 PGM:531 的「到期后」「不得再次延长」「一律阻断」。
+    - J676-03、J676-04：商户已交申请在等批的，去批那张单，不另给；平台管理员与平台员工不能替商户申请。
+  - 取代关系。18CV 第 427 条写的「升级后直接上级在该任务上可确认或转工单」不变，但他本人是经手人时不能确认；待办表原来每个任务一行，V965 起发现异常与已复检各一行。
+  - 不回填。企业微信旧消息的业务日期、旧任务的复检人都不补，研发阶段没有存量。
+  - 复核补修。实现后独立复核提出三处，都已补上。前两处先红后绿：升级时直接上级本人是经手人的，原来仍通知他去办、他却确认不了，现在再往上一级（473-R2）；最高权限直接给宽限期的操作日志原来写成「商户申请证照宽限期」，现写「提交证照宽限期（商户申请或最高权限直接给）」，失败的写「提交证照宽限期失败」（676-R1，audit-labels.json）。第三处只改文字：商户专区 PRD 写后台给宽限期时商户专区模块开关判法相同，与现码不符，改为按 Web 前端判、不受该开关影响。
+  - 验证。本段实现后基线已换，后端全量、前端全量与后台界面用例（基础、其余页面、界面加固、视觉四份）都在新基线上重跑，复核补修后后端全量与前端全量又各重跑一遍，全部通过。证照表「商户」一列与弹窗店名先红后绿。真实 U 盘与真实后端界面验收没跑。
+- 18EM 合并前变基（2026-12-23）：本段自 85209a00 变基到 origin/main 02b07f1f；迁移按原序顺延改号 V897→V965；合并时 OpenAPI 共 1509 个操作（主干 1508）、info.version V1.73、决策台账 V2.12，Flyway 最新 V965（共 694 个迁移）。版本行、契约版本、计数与 SHA、生成物、台账补记与 PRD 修订行由合并前脚本按新主干统一重写。
+- 18EM 落地位置补记·运行验收证据、快照、终验文档刷新（无新裁决）：业务提交 b9206b3c 之后，按第十八批裁决 25 重刷了运行验收证据：后端全量 9079 测，0 失败 0 错误；apps/web 构建通过；常规界面验收（接口全部 mock）实跑 41 条全过；真实后端界面验收未跑，runtime_ready=false。随后依次重生成闭环当前态快照、生产闭环缺口报告、界面验收报告、无上线指挥台。生成器没改。手改 docs/final-closed-loop-acceptance-audit-v0.1.md 与 docs/code-implementation-acceptance-audit-v0.1.md：前端单测源码计数改为 2588；被核文件行数都没变；后端全量与常规界面验收的数字、日期改为本次实跑值；写入 npm run verify:unit 实跑结果，五个工作区全过。交付门禁于 2026-12-23 04:51 UTC 在工作树逐项实跑子项，NAS 两项现场探测未跑。仍红的有两项：一是 coding-host-protection，它写死主仓路径，在工作树口径下必红，属工具口径，不做；二是 final-closed-loop-audit，如实留 2 条红（integration-ready、business-acceptance-ready），原因是校验器要求终验把联调、业务验收写成「是」，而裁决 25 定了不跑真实后端界面验收、运行验收未就绪，终验写的是「否」。verify:delivery-gates 总链仍是红的。

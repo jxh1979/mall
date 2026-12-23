@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.72
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.73
 
 ## 1. 文档定位
 
@@ -14,10 +14,10 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1508 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1509 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 448 | 人工权限矩阵正文未覆盖 347 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3016 | 人工事件矩阵正文未覆盖 2967 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1508 | 人工任务映射正文未逐项覆盖 1502 个 operation；逐 operation 映射以本文第 5 节为准 |
+| OpenAPI 成功/失败事件数 | 3018 | 人工事件矩阵正文未覆盖 2969 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1509 | 人工任务映射正文未逐项覆盖 1503 个 operation；逐 operation 映射以本文第 5 节为准 |
 | 写接口数量 | 928 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
@@ -102,7 +102,7 @@
 | `analytics.risk_alert.view` | staff-token | project | 8 | listAiQualityResults, listAiQualityTasks, listCustomerIntents, listMetricAnomalies, listMetricAnomalyTimeline, listRiskAlerts, listRiskRules, listStaffServiceScores | 已在权限矩阵正文出现 |
 | `audit.operation_log.export` | staff-token | project, project-bar-table | 2 | exportBarSuspendedOrders, exportAuditOperationEvents | OpenAPI 补充，以本附录为准 |
 | `audit.operation_log.view` | staff-token | platform, project | 2 | getAuditLabels, queryAuditOperationEvents | OpenAPI 补充，以本附录为准 |
-| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 17 | changeOwnPassword, logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, approveDeleteSpaceType, settlementConfigScopeBusinessDate, settlementConfigListPoolOverflowApplications, settlementConfigWithdrawPoolOverflowApplication ... | 已在权限矩阵正文出现 |
+| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 18 | changeOwnPassword, logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, listFacilityInspectionConfirmTodos, approveDeleteSpaceType, settlementConfigScopeBusinessDate, settlementConfigListPoolOverflowApplications ... | 已在权限矩阵正文出现 |
 | `bar.bill.adjust` | staff-token | project-bar-table | 2 | raiseBarBillAnomaly, adjustBarBill | OpenAPI 补充，以本附录为准 |
 | `bar.bill.anomaly.resolve` | staff-token | project-bar-table | 1 | resolveBarBillAnomaly | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang` | staff-token | project-bar-table | 2 | suspendBarOrder, requestBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
@@ -2560,6 +2560,8 @@
 | `not_applicable` | failure | `listFacilityEquipmentScraps` | `GET` | `/api/v1/facility/equipment-scraps` | P0-待归类 | `facility.equipment.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listFacilityFaultRules` | `GET` | `/api/v1/facility/fault-rules` | P0-待归类 | `facility.alarm.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listFacilityFaultRules` | `GET` | `/api/v1/facility/fault-rules` | P0-待归类 | `facility.alarm.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `listFacilityInspectionConfirmTodos` | `GET` | `/api/v1/facility/inspections/confirm-todos` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `listFacilityInspectionConfirmTodos` | `GET` | `/api/v1/facility/inspections/confirm-todos` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listFacilityInspectionRecords` | `GET` | `/api/v1/facility/inspections/tasks/{task_id}/records` | P0-待归类 | `facility.inspection.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `listFacilityInspectionRecords` | `GET` | `/api/v1/facility/inspections/tasks/{task_id}/records` | P0-待归类 | `facility.inspection.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `listFacilityInspectionTasks` | `GET` | `/api/v1/facility/inspections/tasks` | P0-待归类 | `facility.inspection.manage` | 接口级事件，以本附录为准 |
@@ -4583,6 +4585,7 @@
 | P0-待归类 | `listFacilityEquipment` | `GET` | `/api/v1/facility/equipment` | 设备台账列表 | `facility.equipment.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listFacilityEquipmentScraps` | `GET` | `/api/v1/facility/equipment-scraps` | 设备报废处置清单 | `facility.equipment.manage` | `facility.equipment_scraps_viewed` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listFacilityFaultRules` | `GET` | `/api/v1/facility/fault-rules` | 设备故障处置规则列表 | `facility.alarm.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| P0-待归类 | `listFacilityInspectionConfirmTodos` | `GET` | `/api/v1/facility/inspections/confirm-todos` | 查询等我确认的楼宇巡检任务 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listFacilityInspectionRecords` | `GET` | `/api/v1/facility/inspections/tasks/{task_id}/records` | 巡检记录列表 | `facility.inspection.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listFacilityInspectionTasks` | `GET` | `/api/v1/facility/inspections/tasks` | 巡检任务列表 | `facility.inspection.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `listFacilityInspectionTemplates` | `GET` | `/api/v1/facility/inspections/templates` | 巡检模板列表 | `facility.inspection.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4689,7 +4692,7 @@
 | P0-待归类 | `renewComplianceExpiryItem` | `POST` | `/api/v1/compliance/expiry-items/{id}/renewal` | 证照续期登记（更新有效期） | `compliance.expiry_item.manage` | `compliance.expiry_item.renewed` / `compliance.expiry_item.renew_failed` | web | operation 级补充 |
 | P0-待归类 | `replaceEnergyMeter` | `POST` | `/api/v1/energy/meters/{meter_id}/replacement` | 登记旧终值、新初值与实际换表交接 | `energy.meter.manage` | `energy.meter_replaced` / `energy.meter_replaced_failed` | web | operation 级补充 |
 | P0-待归类 | `reportInspectionException` | `POST` | `/api/v1/facility/inspections/tasks/{task_id}/report-exception` | 外包对被指派巡检任务上报异常 | `facility.inspection.report_exception_assigned` | `facility.inspection_exception_reported` / `facility.inspection_exception_report_failed` | web | operation 级补充 |
-| P0-待归类 | `requestComplianceGracePeriod` | `POST` | `/api/v1/compliance/expiry-items/{id}/grace-requests` | 商户申请证照宽限期（最高权限审批） | `compliance.grace_period.request` | `compliance.grace.submitted` / `compliance.grace.submit_failed` | web | operation 级补充 |
+| P0-待归类 | `requestComplianceGracePeriod` | `POST` | `/api/v1/compliance/expiry-items/{id}/grace-requests` | 申请证照宽限期（商户申请须最高权限审批，最高权限本人直接给） | `compliance.grace_period.request` | `compliance.grace.submitted` / `compliance.grace.submit_failed` | web | operation 级补充 |
 | P0-待归类 | `requestContractScopeGrant` | `POST` | `/api/v1/contracts/{contract_id}/scope-requests` | 超范围下单经营申请(拦下后可申请,走统一审批) | `contract.scope_request.raise` | `contract.scope_request_raised` / `contract.scope_request_raise_failed` | web | operation 级补充 |
 | P0-待归类 | `requestDealerDeliveryResolution` | `POST` | `/api/v1/dealers/delivery/discrepancies/{id}/resolutions` | 申请交付差异处理 | `dealer.order.manage` | `dealer.delivery.resolution_requested` / `dealer.delivery.resolution_request_failed` | web | operation 级补充 |
 | P0-待归类 | `requestDealerInvoice` | `POST` | `/api/v1/dealers/orders/{id}/invoices` | 申请电子发票 | `dealer.invoice.manage` | `dealer.invoice.requested` / `dealer.invoice.request_failed` | web | operation 级补充 |

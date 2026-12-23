@@ -1,4 +1,4 @@
-# P1 合同关键日期与证照到期 API 合同 V0.16
+# P1 合同关键日期与证照到期 API 合同 V0.17
 
 ## 1. 定位与边界
 
@@ -18,7 +18,7 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 | `compliance.expiry_item.manage` | 新增和维护证照/资质/保险到期台账 |
 | `compliance.reminder.view` | 查看到期提醒 |
 | `compliance.reminder.scan` | 执行到期扫描 |
-| `compliance.grace_period.request` | 商户申请证照宽限期（第十八批 E 段第 22 条） |
+| `compliance.grace_period.request` | 商户申请证照宽限期（第十八批 E 段第 22 条）；最高权限本人直接给宽限期（第十八批 EM 段第 676 条） |
 
 ## 3. API
 
@@ -156,7 +156,7 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 
 ### 3.8 商户申请宽限期
 
-`POST /api/v1/compliance/expiry-items/{id}/grace-requests`（权限 `compliance.grace_period.request`，须幂等键）：请求体 `idempotency_key`、`reason`。范围闸在幂等之前、fail-closed：无商户归属 403 `MERCHANT_SCOPE_REQUIRED`，条目不存在 404 `COMPLIANCE_EXPIRY_ITEM_NOT_FOUND`，别家商户 403 `CROSS_MERCHANT_FORBIDDEN`。未过有效期止 409 `GRACE_NOT_EXPIRED`；类型未配置宽限（含保险）409 `GRACE_PERIOD_NOT_CONFIGURED`；本次到期已获批 409 `GRACE_ALREADY_USED`；在审 409 `GRACE_REQUEST_PENDING`；已过有效期止＋宽限天数 409 `GRACE_WINDOW_PASSED`；被驳回的可再申请。宽限截止日申请时固化＝有效期止＋宽限天数，提交即进统一审批的最高权限策略 `compliance_grace_period`（动作 `compliance.expiry_item.grace`），批准置 `grace_status=approved`、驳回置 `rejected`。证照条目返回体加 `grace_status`、`grace_until`。
+`POST /api/v1/compliance/expiry-items/{id}/grace-requests`（权限 `compliance.grace_period.request`，须幂等键）：请求体 `idempotency_key`、`reason`。范围闸在幂等之前、fail-closed：无商户归属 403 `MERCHANT_SCOPE_REQUIRED`（平台管理员与不挂商户的平台员工同此，最高权限本人除外），条目不存在 404 `COMPLIANCE_EXPIRY_ITEM_NOT_FOUND`，别家商户 403 `CROSS_MERCHANT_FORBIDDEN`。未过有效期止 409 `GRACE_NOT_EXPIRED`；类型未配置宽限（含保险）409 `GRACE_PERIOD_NOT_CONFIGURED`；本次到期已获批 409 `GRACE_ALREADY_USED`；在审 409 `GRACE_REQUEST_PENDING`；已过有效期止＋宽限天数 409 `GRACE_WINDOW_PASSED`；被驳回的可再申请。宽限截止日申请时固化＝有效期止＋宽限天数，提交即进统一审批的最高权限策略 `compliance_grace_period`（动作 `compliance.expiry_item.grace`），批准置 `grace_status=approved`、驳回置 `rejected`。最高权限本人可对任一商户的证照直接给，提交即置 `approved`、不进审批，其余拒绝条件相同（第十八批 EM 段第 676 条 676-R1，BSM:576）。证照条目返回体加 `grace_status`、`grace_until`。
 
 ### 3.9 证照续期登记
 
@@ -175,7 +175,7 @@ AI 辅助识别只作为后续输入来源保留：可记录 `source_type=ai_sug
 - 到期提醒扫描：`compliance.reminder.scan`
 - 到期提醒查询：`compliance.reminder.list`
 - 按证照类型配置：`compliance.item_type_config.saved`
-- 宽限期申请：`compliance.grace.submitted`；最高权限审批结果回写：`compliance.grace.decided`
+- 宽限期申请：`compliance.grace.submitted`（最高权限本人直接给的带 `master_self_initiated`、`grace_status`、`reason`，另记原有效期止与宽限截止日）；最高权限审批结果回写：`compliance.grace.decided`
 - 证照续期登记：`compliance.expiry_item.renewed`（记原有效期止与新有效期止）
 
 失败事件使用对应 `*_failed` 或 `*_view_failed` 名称。

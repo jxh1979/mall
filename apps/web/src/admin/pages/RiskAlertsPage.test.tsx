@@ -59,6 +59,20 @@ describe("RiskAlertsPage KPI 聚焦视图", () => {
     expect(screen.queryByTestId("risk-alerts-search")).toBeNull();
   });
 
+  // 第十八批 EM 段 598-R1（第十八批裁决 104①）：「高风险」卡与点卡表只数没办完的，总表照旧全列。
+  it("“高风险”卡与点卡表排除已解决、已忽略的预警", async () => {
+    const alerts = [["h-open", "high", "open"], ["h-done", "high", "resolved"], ["c-skip", "critical", "ignored"], ["c-open", "critical", "open"]]
+      .map(([id, risk_level, status]) => ({ id, alert_type: "staff_behavior", risk_level, object_type: "bar_order", object_id: "o-1", summary: "预警", status }));
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(envelope(alerts))));
+    render(<RiskAlertsPage api={new AdminApi("test-token")} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+    await waitFor(() => expect(screen.queryByTestId("risk-alerts-kpi-total")?.textContent).toBe("4"));
+    expect(screen.getByTestId("risk-alerts-kpi-high").textContent).toBe("2");
+    expect(screen.queryByTestId("risk-alert-row-h-done")).not.toBeNull();
+    fireEvent.click(screen.getByTestId("risk-alerts-kpi-high"));
+    expect(["h-open", "h-done", "c-skip", "c-open"].filter((id) => screen.queryByTestId(`risk-alert-row-${id}`))).toEqual(["h-open", "c-open"]);
+  });
+
   it("点“待处理” → 聚焦只剩未关闭行，点「返回全部」恢复完整页面", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("risk-alerts-kpi-open")).toBeTruthy());

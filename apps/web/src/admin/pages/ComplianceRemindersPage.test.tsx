@@ -1,9 +1,10 @@
-// 文件版本：V0.04
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+// 文件版本：V0.05
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ComplianceRemindersPage } from "./ComplianceRemindersPage";
 import { AdminApi } from "../client/adminClient";
+import { cnDate } from "../components/RowDetailDrawer";
 import type { AdminApiClient, AdminPageProps, EffectivePermissionsState } from "../types";
 
 const ADMIN_PERMS: EffectivePermissionsState = { status: "ready", value: { grants: [], denies: [], wildcard: true } };
@@ -218,5 +219,135 @@ describe("ComplianceRemindersPage 补录合同关键日期与证照按后端闭�
     expect(posts[0]!.url).toContain("/api/v1/compliance/expiry-items");
     expect(posts[0]!.body).toMatchObject({ subject_type: "merchant", subject_id: "mer_b", merchant_id: "mer_b", item_type: "business_license",
       item_name: "营业执照", valid_to: "2027-06-30", owner_user_id: "u1", source_type: "manual", human_confirmed: true });
+  });
+});
+
+// 第十八批 EM 段 592-R1（PGM:287 全中文；已-15 写名称不写编号）、676-R2（操作员 2026-12-01「他不需要任何人批准，可以直接操作。」）：
+// 真实页面经真实客户端，只桩网络层，响应按后端蛇形键。
+describe("ComplianceRemindersPage 提醒来源中文与最高权限直接给宽限期", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const MASTER = { id: "usr_master_authority", username: "master-authority", accountType: "master_authority" };
+  const shift = (days: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date(Date.now() + days * 86_400_000));
+  const license = (id: string, more: Record<string, unknown>) => ({ id, item_type: "business_license", item_name: "营业执照", valid_to: shift(-1),
+    status: "active", expiry_action: "block_operation", source_type: "manual", grace_status: null, grace_until: null, ...more });
+  const reminder = (id: string, source_type: string, source_id: string) => ({ id, source_type, source_id, reminder_type: "upcoming",
+    due_date: "2027-01-31", severity: "medium", status: "open", message: "即将到期" });
+
+  /** lists 按接口尾段给数据；值为 null 时该清单返回 403（没有查看权限）。 */
+  function renderWith(lists: Record<string, unknown[] | null>, user = { id: "u1", username: "admin", accountType: "platform_admin" },
+    postReply = () => new Response(JSON.stringify({ success: true, code: "OK", message: "success", data: {} }), { status: 200, headers: { "content-type": "application/json" } })) {
+    const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+        posts.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+        return Promise.resolve(postReply());
+      }
+      const items = lists[Object.keys(lists).find((name) => url.includes(name)) ?? ""];
+      return Promise.resolve(items === null
+        ? new Response(JSON.stringify({ success: false, code: "FORBIDDEN", message: "无权查看" }), { status: 403, headers: { "content-type": "application/json" } })
+        : new Response(JSON.stringify({ success: true, code: "OK", message: "success", data: { items: items ?? [], page: 1, page_size: 50, total: items?.length ?? 0 } }),
+          { status: 200, headers: { "content-type": "application/json" } }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ComplianceRemindersPage api={new AdminApi()} user={user} setActionResult={vi.fn()} setGlobalError={vi.fn()} effectivePermissions={ADMIN_PERMS} />);
+    return { posts, listReads: () => fetchMock.mock.calls.filter((call) => String(call[0]).includes("/expiry-items") && (call[1]?.method ?? "GET") === "GET").length };
+  }
+  const REMINDERS = [reminder("rem_date", "contract_key_date", "ckd_9"), reminder("rem_item", "compliance_expiry_item", "cei_9")];
+
+  function drawerText(rowTestId: string): string {
+    fireEvent.click(screen.getByTestId(rowTestId));
+    const text = screen.getByTestId("row-detail-drawer").textContent ?? "";
+    fireEvent.keyDown(window, { key: "Escape" });
+    return text;
+  }
+
+  it("提醒详情的来源写「合同关键日期：标题」「合规证照：证照名称」，关键日期与证照来源都是中文", async () => {
+    renderWith({
+      "/compliance/reminders": REMINDERS,
+      "/contract-key-dates": ["contract", "ai_suggestion", "imported"].map((source_type, index) => ({ id: index ? `ckd_${index}` : "ckd_9", title: "装修截止日",
+        date_type: "fitout_deadline", due_date: "2027-01-31", status: "active", source_type })),
+      "/expiry-items": [license("cei_9", { item_name: "食品经营许可证" })],
+    });
+    await waitFor(() => expect(screen.queryByTestId("compliance-reminder-count")?.textContent).toBe("2"));
+    const date = drawerText("compliance-reminder-row-rem_date");
+    expect(date).toContain("合同关键日期：装修截止日");
+    expect(date).not.toMatch(/contract_key_date|ckd_/);
+    const item = drawerText("compliance-reminder-row-rem_item");
+    expect(item).toContain("合规证照：食品经营许可证");
+    expect(item).not.toMatch(/compliance_expiry_item|cei_/);
+    expect(drawerText("compliance-key-date-row-ckd_9")).toContain("合同派生");
+    expect(screen.getByTestId("compliance-key-dates-table").textContent).toContain("智能识别建议");
+    expect(screen.getByTestId("compliance-key-dates-table").textContent).toContain("批量导入");
+  });
+
+  it("没有关键日期、证照清单的查看权限时，来源只写类型、不写编号", async () => {
+    renderWith({ "/compliance/reminders": REMINDERS, "/contract-key-dates": null, "/expiry-items": null });
+    await waitFor(() => expect(screen.queryByTestId("compliance-reminder-count")?.textContent).toBe("2"));
+    expect(drawerText("compliance-reminder-row-rem_date")).toMatch(/来源合同关键日期(?!：)/);
+    expect(drawerText("compliance-reminder-row-rem_item")).toMatch(/来源合规证照(?!：)/);
+  });
+
+  const GRACE_LISTS = {
+    "/item-type-configs": [{ item_type: "business_license", grace_days: 15, grace_min_days: 1, grace_max_days: 60 }, { item_type: "custom", grace_days: null }],
+    "/expiry-items": [license("ok", {}), license("rejected", { grace_status: "rejected" }), license("today", { valid_to: shift(0) }),
+      license("unset", { item_type: "custom" }), license("pending", { grace_status: "pending_review", grace_until: shift(14) }),
+      license("used", { grace_status: "approved", grace_until: "2027-01-15" }), license("late", { valid_to: shift(-16) }), license("archived", { status: "archived" })],
+  };
+  const grantable = () => GRACE_LISTS["/expiry-items"].map((row) => row.id).filter((id) => screen.queryByTestId(`compliance-expiry-grant-${id}`));
+
+  it("最高权限：只有已到期、已配宽限、窗口内、没在审也没批过的在用证照出「给宽限期」；填理由提交即生效并刷新", async () => {
+    const { posts, listReads } = renderWith(GRACE_LISTS, MASTER);
+    await waitFor(() => expect(grantable()).toEqual(["ok", "rejected"]));
+    expect(drawerText("compliance-expiry-row-pending")).toContain("宽限期审批中");
+    expect(drawerText("compliance-expiry-row-used")).toContain("宽限期已批准（至 2027年1月15日）");
+    expect(drawerText("compliance-expiry-row-rejected")).toContain("宽限期已驳回");
+    expect(drawerText("compliance-expiry-row-ok")).toContain("宽限期未申请");
+
+    fireEvent.click(screen.getByTestId("compliance-expiry-grant-ok"));
+    expect(screen.getByTestId("compliance-grant").textContent).toContain(`提交即生效，宽限至 ${cnDate(shift(14))}`);
+    fireEvent.click(screen.getByTestId("compliance-grant-submit"));
+    expect(screen.getByTestId("compliance-grant").textContent).toContain("请填写理由");
+    expect(posts).toHaveLength(0);
+    const before = listReads();
+    fireEvent.change(screen.getByTestId("compliance-grant-reason"), { target: { value: "新证在办" } });
+    fireEvent.click(screen.getByTestId("compliance-grant-submit"));
+    await waitFor(() => expect(listReads()).toBeGreaterThan(before));
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.url).toContain("/api/v1/compliance/expiry-items/ok/grace-requests");
+    expect(posts[0]!.body).toMatchObject({ reason: "新证在办" });
+    expect(posts[0]!.body).toHaveProperty("idempotency_key");
+    expect(screen.queryByTestId("compliance-grant")).toBeNull();
+  });
+
+  it("证照表与「给宽限期」弹窗写明是哪家店；查不到名称写「未知商户」、不写编号", async () => {
+    renderWith({ ...GRACE_LISTS, "/platform/merchants": [{ id: "mer_a", merchant_name: "星光酒吧" }],
+      "/expiry-items": [license("ok", { merchant_id: "mer_a" }), license("gone", { merchant_id: "mer_x" })] }, MASTER);
+    await waitFor(() => expect(screen.queryByTestId("compliance-expiry-row-ok")?.textContent ?? "").toContain("星光酒吧"));
+    expect(screen.getByTestId("compliance-expiry-items-table").querySelector("thead th")?.textContent).toBe("商户");
+    expect(screen.getByTestId("compliance-expiry-row-gone").textContent).toContain("未知商户");
+    expect(screen.getByTestId("compliance-expiry-row-gone").textContent).not.toContain("mer_x");
+
+    fireEvent.click(screen.getByTestId("compliance-expiry-grant-ok"));
+    expect(screen.queryByText("给宽限期 · 星光酒吧 · 营业执照")).not.toBeNull();
+    fireEvent.click(screen.getByTestId("compliance-grant-cancel"));
+    fireEvent.click(screen.getByTestId("compliance-expiry-grant-gone"));
+    expect(screen.queryByText("给宽限期 · 未知商户 · 营业执照")).not.toBeNull();
+  });
+
+  it("后端拒绝时弹窗内显示中文原因；平台管理员看不到「给宽限期」", async () => {
+    renderWith(GRACE_LISTS, MASTER, () => new Response(JSON.stringify({ success: false, code: "CONFLICT", detail_code: "GRACE_REQUEST_PENDING",
+      message: "宽限期申请正在最高权限审批中" }), { status: 409, headers: { "content-type": "application/json" } }));
+    await waitFor(() => expect(grantable()).toEqual(["ok", "rejected"]));
+    fireEvent.click(screen.getByTestId("compliance-expiry-grant-ok"));
+    fireEvent.change(screen.getByTestId("compliance-grant-reason"), { target: { value: "新证在办" } });
+    fireEvent.click(screen.getByTestId("compliance-grant-submit"));
+    await waitFor(() => expect(screen.getByTestId("compliance-grant").textContent).toContain("宽限期申请正在最高权限审批中"));
+    cleanup();
+
+    renderWith(GRACE_LISTS);
+    await waitFor(() => expect(screen.queryByTestId("compliance-expiry-row-ok")).not.toBeNull());
+    expect(grantable()).toEqual([]);
   });
 });
