@@ -1,6 +1,6 @@
 package com.complex.platform.common.api;
 
-// 文件版本：V0.75
+// 文件版本：V0.76
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1140,6 +1140,29 @@ public final class FieldLabels {
         p("expense_ticket_service_fee_refund_adjust", "费用·门票综合服务费退票调整（单店门票）");
         // 第十八批 DU 段第 513 条（JDU-19）主体利润成本项：渠道晚到的单落进已过账月份、改计到本期的门票综合服务费（同前端 fieldLabels.ts cost_type）。
         p("expense_ticket_service_fee_late_arrival", "费用·门票综合服务费渠道晚到补收（单店门票）");
+        // 第 888 条 AI 预填批次（/api/v1/ai-prefill；同前端 fieldLabels.ts）。
+        p("ai_enabled", "本机 AI 可用");
+        p("can_start", "可以发起");
+        p("cannot_start_reason", "不能发起的原因");
+        p("target", "对象");
+        p("owner_name", "发起人");
+        p("fields", "填写项");
+        p("row_key", "行号");
+        p("suggested", "建议值");
+        p("suggest_status", "取建议情况");
+        p("notice", "提醒");
+        p("unchanged", "与现有相同");
+        p("required", "必填");
+        p("revision", "确认次数");
+        p("item_keys", "勾选的条目");
+        p("new_items", "新条目");
+        p("row_keys", "提交成功的行");
+        p("retry_missing", "没有建议的再试一次");
+        p("batch", "批次");
+        p("read_only", "只读");
+        p("result_id", "结果记录");
+        p("rows", "行");
+        p("confirmed_at", "确认时间");
     }
 
     /** 字段键（snake 或 camel）→ 中文业务名；认不出返回 null。 */

@@ -1,7 +1,9 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { AiPrefillReview, type AiPrefillRow } from "../components/AiPrefillReview";
+import { CnDatePicker } from "../components/CnDatePicker";
 import { PermissionButton } from "../security/Can";
 import type { AdminPageProps } from "../types";
 import { PoolOverflowApply, PoolOverflowStatus, person, poolOverflowOf, poolOverflowSaved, type PoolOverflowSaved, type PoolOverflowTarget } from "./retro/PoolOverflowApply";
@@ -63,6 +65,74 @@ type Form = { itemCode: string; merchantId: string; entityId: string; category: 
 const EMPTY_FORM: Form = { itemCode: "", merchantId: "", entityId: "", category: "", itemName: "", priceYuan: "", packQuantity: "", effectiveFrom: "" };
 const provider = (row: CatalogRow) => row.merchantId ?? row.providerEntityId ?? "—";
 
+/** 粘贴的新条目，一行一条「品类，名称，每份件数」；从表格复制的按制表符分。写得不对的指出第几行。 */
+function parseNewItems(text: string): { category: string; itemName: string; packQuantity: number }[] {
+  return text.split(/\r?\n/).flatMap((line, index) => {
+    if (!line.trim()) return [];
+    const [category = "", itemName = "", pack = "", ...rest] = line.split(line.includes("\t") ? "\t" : /[,，]/).map((part) => part.trim());
+    if (!category || !itemName || rest.length > 0 || (pack && !/^[1-9]\d*$/.test(pack))) {
+      throw new Error(`第 ${index + 1} 行请写成「品类，名称，每份件数」，件数是大于 0 的整数，不写按 1 件`);
+    }
+    return [{ category, itemName, packQuantity: pack ? Number(pack) : 1 }];
+  });
+}
+
+/** 第 888 条 888-R4：AI 预填的起始区——勾选这家提供方现有的条目（默认全选）、粘贴新条目、填一次生效起始日期（BSM:521，AI 不给建议）。 */
+function PrefillStart({ api, merchantId, entityId, minDate, busy, create }: Pick<AdminPageProps, "api"> & {
+  merchantId: string; entityId: string; minDate?: string; busy: boolean; create: (body: Record<string, unknown>) => void;
+}) {
+  const [items, setItems] = React.useState<CatalogRow[] | null>(null);
+  const [dropped, setDropped] = React.useState<ReadonlySet<string>>(new Set());
+  const [newItems, setNewItems] = React.useState("");
+  const [effectiveFrom, setEffectiveFrom] = React.useState("");
+  const [problem, setProblem] = React.useState("");
+  React.useEffect(() => {
+    let live = true;
+    api.get<CatalogRow[]>(`${BASE}/internal-price-items?include_drafts=true${merchantId ? `&merchant_id=${encodeURIComponent(merchantId)}` : ""}`).then((found) => {
+      // 同一条目可能有生效版、待生效版和草案，只列一条。
+      const mine = found.filter((row) => (merchantId ? row.merchantId === merchantId : row.providerEntityId === entityId));
+      if (live) setItems([...new Map(mine.map((row) => [row.itemCode, row])).values()]);
+    }, (loadError) => { if (live) setProblem(loadError instanceof Error ? loadError.message : "现有条目读取失败"); });
+    return () => { live = false; };
+  }, [api, merchantId, entityId]);
+
+  const all = items ?? [];
+  const chosen = all.filter((row) => !dropped.has(row.itemCode));
+  function begin() {
+    if (!effectiveFrom) { setProblem("请填生效起始日期，会带到每一条，之后可以逐条改"); return; }
+    try {
+      create({ input: { effectiveFrom }, itemKeys: chosen.map((row) => row.itemCode), newItems: parseNewItems(newItems) });
+      setProblem("");
+    } catch (parseError) {
+      setProblem((parseError as Error).message);
+    }
+  }
+  return (
+    <div data-testid="ipc-prefill-start-area">
+      <label className="admin-inline-check"><input type="checkbox" data-testid="ipc-prefill-all" checked={all.length > 0 && chosen.length === all.length}
+        onChange={(event) => setDropped(new Set(event.target.checked ? [] : all.map((row) => row.itemCode)))} />
+        现有条目{items ? `：已选 ${chosen.length} 条，共 ${all.length} 条` : problem ? "" : "：正在读取"}</label>
+      <div className="admin-prefill-choices">
+        {all.map((row) => (
+          <label key={row.itemCode} className="admin-inline-check"><input type="checkbox" data-testid={`ipc-prefill-item-${row.itemCode}`} checked={!dropped.has(row.itemCode)}
+            onChange={(event) => setDropped((old) => { const next = new Set(old); if (event.target.checked) next.delete(row.itemCode); else next.add(row.itemCode); return next; })} />
+            {row.itemName}</label>
+        ))}
+      </div>
+      <div className="admin-form-grid">
+        <label><span>新条目（一行一条：品类，名称，每份件数）</span>
+          <textarea data-testid="ipc-prefill-new" rows={4} cols={40} value={newItems} onChange={(event) => setNewItems(event.target.value)} /></label>
+        <label><span>生效起始日期（带到每一条，可逐条改）</span>
+          <CnDatePicker data-testid="ipc-prefill-from" value={effectiveFrom} onChange={setEffectiveFrom} today={minDate} min={minDate} aria-label="生效起始日期" /></label>
+      </div>
+      <div className="admin-form-row">
+        <button type="button" data-testid="ipc-prefill-start" disabled={busy || items === null} onClick={begin}>{busy ? "正在建批" : "开始取建议"}</button>
+      </div>
+      {problem ? <p className="admin-inline-error" role="alert" data-testid="ipc-prefill-problem">{problem}</p> : null}
+    </div>
+  );
+}
+
 export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobalError, effectivePermissions, reportViewedObjects }: AdminPageProps) {
   const [rows, setRows] = React.useState<CatalogRow[]>([]);
   // 第 23 条 23-R5：敏感页这一次看到的对象（PGM:687「哪个客人、哪个商户、哪些单据」）。
@@ -81,11 +151,15 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
   const [formError, setFormError] = React.useState<string | null>(null);
   const [archiveReason, setArchiveReason] = React.useState<Record<string, string>>({});
   // 第十八批 DP 段第 512 条 512-R4（2026-12-10 18DP 控制席判定第 1、4 点）：发起处响应带超池明细、生效那一步 409 PASS_POOL_OVERFLOW 时当场给「提交超池审批申请」。
-  const [overflow, setOverflow] = React.useState<PoolOverflowTarget | null>(null);
+  // 888-R4：AI 预填一次提交多条，逐条列出，写明是哪个条目。
+  const [overflows, setOverflows] = React.useState<(PoolOverflowTarget & { itemName?: string })[]>([]);
   // R1 修复（意见 4）：申请块提交或撤回后，草案行的超池审批状态随这个序号重读。
   const [poolNonce, setPoolNonce] = React.useState(0);
   // 第十八批 DR 段第 622 条 622-R7：日期框最早可选提供方当前营业日（商户按该商户，主体提供的按平台默认营业日）。
-  const minDate = useScopeBusinessDate(api, null, form.merchantId.trim() || null, true);
+  // 888-R4：AI 预填的提供方取上面表单填的，商户账号没填就是本商户。
+  const ownerEntity = form.entityId.trim();
+  const ownerMerchant = form.merchantId.trim() || (ownerEntity ? "" : user.merchantId ?? "");
+  const minDate = useScopeBusinessDate(api, null, ownerMerchant || null, true);
   const isMaster = user.id === "usr_master_authority" && user.username === "master-authority";
 
   const load = React.useCallback(async () => {
@@ -155,7 +229,8 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
         effectiveFrom,
       });
       setActionResult({ action: "internal_price_item_draft_saved", itemCode: saved.itemCode });
-      setOverflow(poolOverflowSaved(saved, "internal_price_item"));
+      const target = poolOverflowSaved(saved, "internal_price_item");
+      setOverflows(target ? [target] : []);
       setForm(EMPTY_FORM);
       await load();
     } catch (submitError) {
@@ -167,15 +242,28 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
     }
   }
 
+  /** 888-R4：AI 预填确认过的一条，照样落草案等审批（BSM:1634「提交后仍按该事项原有的审批执行」）。 */
+  async function submitPrefilled(row: AiPrefillRow, idempotencyKey: string): Promise<string> {
+    const value = (key: string) => row.fields.find((field) => field.key === key)?.value ?? null;
+    const saved = await api.post<{ itemCode: string } & PoolOverflowSaved>(`${BASE}/internal-price-item`, {
+      idempotencyKey, itemCode: row.objectId ?? null, merchantId: ownerMerchant || null, providerEntityId: ownerEntity || null, category: value("category"),
+      itemName: value("item_name"), priceCent: value("price_cent"), packQuantity: value("pack_quantity"), effectiveFrom: value("effective_from"),
+    });
+    const target = poolOverflowSaved(saved, "internal_price_item");
+    if (target) setOverflows((old) => [...old.filter((one) => one.changeId !== target.changeId), { ...target, itemName: row.title }]);
+    return saved.itemCode;
+  }
+
   async function activate(row: CatalogRow) {
     setBusy(row.id);
-    setOverflow(null);
+    setOverflows([]);
     try {
       await api.post(`${BASE}/internal_price_item/${row.id}/activate`);
       setActionResult({ action: "internal_price_item_activated", itemCode: row.itemCode });
       await load();
     } catch (activateError) {
-      setOverflow(poolOverflowOf(activateError, "internal_price_item", row.id));
+      const target = poolOverflowOf(activateError, "internal_price_item", row.id);
+      setOverflows(target ? [target] : []);
       setGlobalError(activateError instanceof Error ? activateError.message : "复核转正失败");
     } finally {
       setBusy(null);
@@ -207,7 +295,7 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
   // 撤回自己没批的草案（后端按提交码放行、只带幂等键），挂着的超池审批申请一并撤掉。
   async function withdraw(row: CatalogRow) {
     setBusy(row.id);
-    setOverflow(null);
+    setOverflows([]);
     try {
       await api.post(`${BASE}/internal_price_item/${row.id}/withdraw`, { idempotencyKey: `ipc-wd-${Date.now()}` });
       setPoolNonce((n) => n + 1);
@@ -259,10 +347,21 @@ export function InternalPriceCatalogPage({ api, user, setActionResult, setGlobal
         </PermissionButton>
       </div>
       {formError ? <p className="admin-error" data-testid="ipc-form-error">{formError}</p> : null}
+      <AiPrefillReview api={api} effectivePermissions={effectivePermissions} permissions={SUBMIT} scene="internal_price"
+        target={ownerMerchant && ownerEntity ? null : ownerMerchant ? `merchant:${ownerMerchant}` : ownerEntity ? `entity:${ownerEntity}` : null}
+        noTargetHint={ownerMerchant ? "提供商家与提供主体二选一" : "请先在上面填提供商家或提供主体"}
+        start={(create, creating) => <PrefillStart api={api} merchantId={ownerMerchant} entityId={ownerEntity} minDate={minDate} busy={creating} create={create} />}
+        submitRow={submitPrefilled} onSubmitted={() => void load()}
+        onRowsViewed={(viewed) => reportViewedObjects?.("internal_price_item", viewed.map((row) => ({ id: row.objectId, merchantId: ownerMerchant || null })))} />
       {/* 控制席判定第 2 点：商户人员起草的照样看到超池提示，申请入口对他置灰并写原因，由平台的转正审批人提。 */}
-      {overflow ? <PoolOverflowApply api={api} effectivePermissions={effectivePermissions} user={user} target={overflow}
-        permissions={overflow.lines ? SUBMIT : MANAGE} blockedReason={user.merchantId ? "超池审批申请须由平台人员提交" : undefined}
-        onChanged={() => setPoolNonce((n) => n + 1)} /> : null}
+      {overflows.map((overflow) => (
+        <div key={overflow.changeId} data-testid={`ipc-overflow-${overflow.changeId}`}>
+          {overflow.itemName ? <strong>{overflow.itemName}</strong> : null}
+          <PoolOverflowApply api={api} effectivePermissions={effectivePermissions} user={user} target={overflow}
+            permissions={overflow.lines ? SUBMIT : MANAGE} blockedReason={user.merchantId ? "超池审批申请须由平台人员提交" : undefined}
+            onChanged={() => setPoolNonce((n) => n + 1)} />
+        </div>
+      ))}
 
       <AdminDataState loading={loading} error={error} onRetry={() => void load()}>
         <h3>草案复核队列（{drafts.length}）</h3>

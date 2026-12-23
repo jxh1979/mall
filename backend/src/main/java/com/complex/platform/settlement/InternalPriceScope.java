@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.05
+// 文件版本：V0.06
 
 import static com.complex.platform.common.Strings.trimToNull;
 
@@ -13,6 +13,8 @@ import com.complex.platform.ticketing.TicketDomainCompanyPort;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -43,6 +45,34 @@ public class InternalPriceScope implements TicketDomainCompanyPort {
         this.transactions = transactions;
     }
 
+    /** 内部结算价属敏感信息（ENUM:235 查看单独授权）：三个查看码任一。 */
+    public void requireViewCode() {
+        if (Stream.of("settlement.config.view", "bar.internal_settlement_price.view", "voucher.internal_price.view")
+                .noneMatch(auth::currentActorHasPermission)) {
+            throw ApiException.forbidden("INTERNAL_PRICE_FORBIDDEN", "内部结算价属敏感信息,仅授权后台人员可见");
+        }
+    }
+
+    /**
+     * 第 888 条 888-R4（BSM:1672「未获价格权限的……也无权查看或修改」「不得跨项目引用」）：能看某一家提供方的内部结算价——最高权限与平台管理员不限，
+     * 商户账号只本商户，其余按审批公司或提供公司为本人公司，与目录列表（{@link #handledBy}）同一口径。
+     */
+    public void requireViewable(String merchantId, String providerEntityId) {
+        requireViewCode();
+        boolean visible;
+        try {
+            visible = auth.currentMerchantReadScope().map(own -> own.equals(merchantId)).orElse(true);
+        } catch (ApiException error) {
+            if (!"MERCHANT_SCOPE_REQUIRED".equals(error.code())) {
+                throw error;
+            }
+            visible = handles(companyOfUser(auth.currentActor().id()), merchantId, providerEntityId);
+        }
+        if (!visible) {
+            throw ApiException.forbidden("INTERNAL_PRICE_FORBIDDEN", "只能查看本商户，或本公司提供、由本公司审批的内部结算价");
+        }
+    }
+
     /**
      * 291-R2：只能由实际提供方提交——商户账号只报本商户、主体人员只报本公司；返回是否最高权限本人（提交即生效）。
      */
@@ -70,7 +100,7 @@ public class InternalPriceScope implements TicketDomainCompanyPort {
         if (auth.isMasterAuthority(auth.currentActor())) {
             return;
         }
-        String company = approvingCompany(draft);
+        String company = approvingCompany(draft.merchantId(), draft.providerEntityId());
         if (!company.equals(companyOfUser(actorId))) {
             throw ApiException.forbidden("INTERNAL_PRICE_APPROVER_SCOPE",
                     "内部结算价须由对应域主管公司审批：本条目应由「" + companyName(company) + "」的人员审批");
@@ -84,24 +114,20 @@ public class InternalPriceScope implements TicketDomainCompanyPort {
      */
     public List<CatalogEntryRow> handledBy(String userId, List<CatalogEntryRow> rows) {
         String company = companyOfUser(userId);
-        if (company == null) {
-            return List.of();
+        return company == null ? List.of() : rows.stream().filter(row -> handles(company, row.merchantId(), row.providerEntityId())).toList();
+    }
+
+    private boolean handles(String company, String merchantId, String providerEntityId) {
+        try {
+            return company != null && company.equals(approvingCompany(merchantId, providerEntityId));
+        } catch (ApiException | EmptyResultDataAccessException unresolved) {
+            return false;
         }
-        return rows.stream().filter(row -> {
-            try {
-                return company.equals(approvingCompany(row));
-            } catch (ApiException unresolved) {
-                return false;
-            }
-        }).toList();
     }
 
     /** 提供主体自己提供的（中央餐饮、城市项目公司自营停车等）由该主体内部差人审批；商户按业态定域主管公司。 */
-    private String approvingCompany(CatalogEntryRow draft) {
-        if (draft.providerEntityId() != null) {
-            return draft.providerEntityId();
-        }
-        return domainCompanyOfMerchant(draft.merchantId());
+    private String approvingCompany(String merchantId, String providerEntityId) {
+        return providerEntityId != null ? providerEntityId : domainCompanyOfMerchant(merchantId);
     }
 
     /** 商户按业态定域主管公司：餐饮零售取项目城市项目公司（须恰好一家），「其他」取商户档案主管公司，游乐、演出、酒吧取收入归属；定不出 409。 */

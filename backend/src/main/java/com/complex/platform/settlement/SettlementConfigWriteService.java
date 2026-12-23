@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.18
+// 文件版本：V0.19
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
@@ -10,6 +10,7 @@ import com.complex.platform.common.EffectiveTiming;
 import com.complex.platform.common.Hashing;
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotencyService;
+import com.complex.platform.contract.ContractScopeGuard;
 import com.complex.platform.evidence.AuditEventService;
 import com.complex.platform.finance.TurnoverRentRuleDrafted;
 import com.complex.platform.governance.review.SupervisorReviewDecisionRecord;
@@ -631,8 +632,15 @@ public class SettlementConfigWriteService {
         }
         String provider = merchantId != null ? merchantId : providerEntityId;
         rejectSentinel(provider, merchantId != null ? "merchant_id" : "provider_entity_id");
-        String category = requireText(req.category(), "category");
+        String category = ContractScopeGuard.productTypeCode(requireText(req.category(), "category"));
         String itemName = requireText(req.itemName(), "item_name");
+        String givenCode = trimToNull(req.itemCode());
+        String itemCode = givenCode != null ? givenCode : "sku_" + Hashing.idempotencyCode(provider + "|" + itemName + "|" + idem);
+        String draftId = draftId("ipc_d_", itemCode, idem);
+        // PGM:303「同一次操作重复提交时，返回第一次的结果」：同一编号上次已存下并批准（最高权限提交即批准）的不再另存；放在日期校验之前，隔天再来也认得。
+        if (writeRepository.catalogVersionApproved(draftId)) {
+            return new InternalPriceItemSaved(itemCode, draftId, List.of());
+        }
         Long price = req.priceCent();
         if (price == null || price < 0) {
             throw ApiException.badRequest("VALIDATION_FAILED",
@@ -663,10 +671,7 @@ public class SettlementConfigWriteService {
         if (pack != null && pack <= 0) {
             throw ApiException.badRequest("VALIDATION_FAILED", "每份件数须为大于 0 的整数");
         }
-        String itemCode = trimToNull(req.itemCode());
-        if (itemCode == null) {
-            itemCode = "sku_" + Hashing.idempotencyCode(provider + "|" + itemName + "|" + idem);
-        } else {
+        if (givenCode != null) {
             String boundMerchant = writeRepository.catalogItemMerchant(itemCode);
             if (boundMerchant != null && !boundMerchant.equals(provider)) {
                 throw ApiException.badRequest("CATALOG_ITEM_MERCHANT_IMMUTABLE",
@@ -681,7 +686,7 @@ public class SettlementConfigWriteService {
             }
         }
         String landedId = writeRepository.upsertInternalPriceItemDraft(
-                draftId("ipc_d_", itemCode, idem), itemCode, merchantId, providerEntityId, category, itemName, price, effectiveFrom, actorId, pack);
+                draftId, itemCode, merchantId, providerEntityId, category, itemName, price, effectiveFrom, actorId, pack);
         // 第十八批 DP 段第 512 条 512-R1：他人提交负池照拦、超池照存并带回明细；最高权限本人提交即生效，在转正时按生效档试（超池直接生效并自动记批准）。
         List<OverflowLine> poolOverflow = masterSelfInitiated ? List.of() : poolFloor.requireCatalogDraft(landedId, actorId);
         auditEventService.recordSuccess("settlement.config.internal_price_catalog.updated", InternalPriceScope.SUBMIT,

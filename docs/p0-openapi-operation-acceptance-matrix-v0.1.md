@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.86
+# P0 OpenAPI Operation 验收矩阵 V1.87
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1532 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1540 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -346,6 +346,14 @@
 | ops | `POST` | `/api/v1/ops/batch-archives` | `submitBatchArchive` | 提交批量存档（超条数、整店、整类走审批） | `BatchArchiveRequest` | `authenticated` | `staff-token` | `project` | web | 是 | `data.batch_archive.submitted` | `data.batch_archive.submit_failed` |
 | ops | `POST` | `/api/v1/ops/batch-archives/{id}/execute` | `executeBatchArchive` | 执行已审批通过的批量存档 | `-` | `authenticated` | `staff-token` | `self` | web | 否 | `data.batch_archive.executed` | `data.batch_archive.execute_failed` |
 | ops | `POST` | `/api/v1/ops/batch-archives/{id}/withdraw` | `withdrawBatchArchive` | 撤回待审批的批量存档申请 | `-` | `authenticated` | `staff-token` | `self` | web | 否 | `data.batch_archive.withdrawn` | `data.batch_archive.withdraw_failed` |
+| ops | `POST` | `/api/v1/ai-prefill/batches` | `createAiPrefillBatch` | 发起一批 AI 预填 | `AiPrefillBatchCreateRequest` | `authenticated` | `staff-token` | `self` | web | 否 | `ai_prefill.batch.created` | `not_applicable` |
+| ops | `GET` | `/api/v1/ai-prefill/batches/current` | `getCurrentAiPrefillBatch` | 查询本人在某个对象上没做完的 AI 预填批次 | `-` | `authenticated` | `staff-token` | `self` | web | 否 | `not_applicable` | `not_applicable` |
+| ops | `GET` | `/api/v1/ai-prefill/batches/{id}` | `getAiPrefillBatch` | 查看一批 AI 预填 | `-` | `authenticated` | `staff-token` | `self` | web | 否 | `not_applicable` | `not_applicable` |
+| ops | `POST` | `/api/v1/ai-prefill/batches/{id}/suggest` | `suggestAiPrefillBatch` | 取一小批建议 | `AiPrefillSuggestRequest` | `authenticated` | `staff-token` | `self` | web | 否 | `not_applicable` | `ai_prefill.failed` |
+| ops | `PUT` | `/api/v1/ai-prefill/batches/{id}/rows/{row_key}` | `decideAiPrefillRow` | 确认一条、不要这条或改回未确认 | `AiPrefillRowDecisionRequest` | `authenticated` | `staff-token` | `self` | web | 否 | `not_applicable` | `not_applicable` |
+| ops | `POST` | `/api/v1/ai-prefill/batches/{id}/submit` | `submitAiPrefillBatch` | 全部确认后转提交中 | `-` | `authenticated` | `staff-token` | `self` | web | 否 | `ai_prefill.batch.confirmed` | `not_applicable` |
+| ops | `POST` | `/api/v1/ai-prefill/batches/{id}/submitted` | `reportAiPrefillSubmitted` | 回报哪几条已经提交成功 | `AiPrefillSubmittedRequest` | `authenticated` | `staff-token` | `self` | web | 否 | `not_applicable` | `not_applicable` |
+| ops | `POST` | `/api/v1/ai-prefill/batches/{id}/abandon` | `abandonAiPrefillBatch` | 放弃这批 AI 预填 | `-` | `authenticated` | `staff-token` | `self` | web | 否 | `ai_prefill.batch.abandoned` | `not_applicable` |
 | platform | `GET` | `/api/v1/platform/business-entities` | `listBusinessEntities` | 查询经营、运营、合同、结算主体档案 | `-` | `entity.binding.view` | `staff-token` | `project-merchant` | web | 否 | `business_entity.viewed` | `not_applicable` |
 | platform | `POST` | `/api/v1/platform/business-entities` | `createBusinessEntity` | 创建经营、运营、合同、结算主体档案 | `BusinessEntityRequest` | `entity.binding.manage` | `staff-token` | `project-merchant` | web | 是 | `business_entity.changed` | `business_entity.change_failed` |
 | platform | `PUT` | `/api/v1/platform/business-entities/{entity_id}` | `updateBusinessEntity` | 修改公司（经营主体）资料 | `object` | `entity.binding.manage` | `staff-token` | `project-merchant` | web | 是 | `business_entity.updated` | `business_entity.update_failed` |

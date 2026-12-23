@@ -1,8 +1,9 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { AiPrefillBatchView } from "../components/AiPrefillReview";
 import { useServerPagedRows } from "../hooks/useServerPagedRows";
 import { TablePager } from "../components/TablePager";
 import type { AdminPageProps, AuditEventRow, AuditOperationEventRow } from "../types";
@@ -149,7 +150,7 @@ function parseFocusObject(focus?: string): { businessType: string; businessId: s
   return { businessType: trimmed.slice(0, colon), businessId: trimmed.slice(colon + 1) };
 }
 
-export function AuditEventsPage({ api, user, setActionResult, setGlobalError, effectivePermissions, refreshEffectivePermissions, focusObjectId }: AdminPageProps) {
+export function AuditEventsPage({ api, user, setActionResult, setGlobalError, effectivePermissions, refreshEffectivePermissions, focusObjectId, reportViewedObjects }: AdminPageProps) {
   const focusObject = React.useMemo(() => parseFocusObject(focusObjectId), [focusObjectId]);
   // 反查（对象带 类型:id）默认进操作日志视图；否则保持证据事件视图。
   const [view, setView] = React.useState<"evidence" | "operations">(focusObject ? "operations" : "evidence");
@@ -175,6 +176,8 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
   const [opExporting, setOpExporting] = React.useState(false);
   // 第十八批 CU 段收尾 CU-2／CU-4：导出失败原因只写在导出按钮下方一行，不碰操作日志列表的读取错误（同页证据视图 formError 的写法）。
   const [opExportError, setOpExportError] = React.useState("");
+  // 第 888 条 888-R3（PGM:899「都要能查到」）：智能预处理批次的行在下面展开逐条内容，记展开的是哪一行留痕。
+  const [prefillRow, setPrefillRow] = React.useState<AuditOperationEventRow | null>(null);
   const [opLabels, setOpLabels] = React.useState<OperationLabels>(() => ({ businessTypes: new Map(), actorTypes: new Map(), eventNames: new Map(), permissions: new Map() }));
   const labelsRequested = React.useRef(false);
 
@@ -437,7 +440,8 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
               <table className="admin-table" data-testid="audit-events-operations-table">
                 <thead><tr><th>{TEXT.opsEventName}</th><th>{TEXT.result}</th><th>{TEXT.opsActorCol}</th><th>{TEXT.opsBusinessType}</th><th>{TEXT.opsBusinessId}</th><th>{TEXT.opsTerminal}</th><th>{TEXT.occurredAt}</th><th>详情</th></tr></thead>
                 <tbody>{opResult.rows.map((row, index) => (
-                  <tr key={`${row.id ?? row.requestId ?? "op"}-${index}`} className="admin-row-clickable" tabIndex={0} data-testid={`audit-events-op-row-${index}`}
+                  <React.Fragment key={`${row.id ?? row.requestId ?? "op"}-${index}`}>
+                  <tr className="admin-row-clickable" tabIndex={0} data-testid={`audit-events-op-row-${index}`}
                     onClick={() => openOperationDetail(row)}
                     onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openOperationDetail(row); } }}>
                     <td>{eventNameLabel(row.eventName)}</td>
@@ -447,7 +451,13 @@ export function AuditEventsPage({ api, user, setActionResult, setGlobalError, ef
                     <td>{operationObject(row)}</td>
                     <td>{terminalLabel(row.terminal)}</td>
                     <td>{cnDate(row.occurredAt)}</td>
-                  <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看操作日志详情" onClick={(event) => { event.stopPropagation(); openOperationDetail(row); }}>查看详情</button></td></tr>
+                  <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看操作日志详情" onClick={(event) => { event.stopPropagation(); openOperationDetail(row); }}>查看详情</button>{" "}
+                    {row.businessType === "ai_prefill_batch" && row.businessId ? <button type="button" className="admin-row-detail-btn" aria-expanded={prefillRow === row}
+                      onKeyDown={(event) => event.stopPropagation()}
+                      onClick={(event) => { event.stopPropagation(); setPrefillRow(prefillRow === row ? null : row); }}>{prefillRow === row ? "收起逐条" : "查看逐条"}</button> : null}</td></tr>
+                  {prefillRow === row && row.businessId ? <tr><td colSpan={8}>
+                    <AiPrefillBatchView api={api} batchId={row.businessId} onViewed={() => reportViewedObjects?.("ai_prefill_batch", [{ id: row.businessId }])} /></td></tr> : null}
+                  </React.Fragment>
                 ))}</tbody>
               </table>
             </div>

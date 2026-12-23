@@ -1,4 +1,4 @@
-// 文件版本：V0.30
+// 文件版本：V0.31
 import type { AdminAccountForm, AdminNavGroup, AdminRoute, PermissionDefinitionRow } from "./types";
 
 export const adminRoutes: AdminRoute[] = [
@@ -152,7 +152,7 @@ export const SENSITIVE_PAGE_IDS = new Set<string>([
   "ADM-DLR-001", "ADM-DLR-002", "ADM-DLR-003",
   // 敏感经营数据（内部结算价、成本价、采购价、毛利、分账底价、域内补贴缺口、供应链价格）
   "ADM-STL-001", "ADM-STL-003", "ADM-TKT-001", "ADM-BAR-005", "ADM-BAR-006", "ADM-INV-001", "ADM-INV-002", "ADM-INV-003",
-  "ADM-CUS-002", "ADM-AMU-007", "ADM-PARK-001", "ADM-GOV-009",
+  "ADM-CUS-002", "ADM-AMU-007", "ADM-PARK-001", "ADM-GOV-009", "ADM-EVD-001", // 888-R3：审计事件页可展开 AI 预填批次里的内部结算价
 ]);
 
 // 业务域分组顺序与展示文案（frontend-admin §4.3：8 业务域 + 平台域聚合）。

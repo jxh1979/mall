@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "综合体管理系统 P0 API 契约",
-    "version": "V1.86",
+    "version": "V1.87",
     "description": "P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x + springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。"
   },
   "servers": [
@@ -12442,7 +12442,7 @@
         ],
         "operationId": "getHighValueDecision",
         "summary": "登记前查询物品按高价值还是低价值处理",
-        "description": "第十八批 FA 段第 571 条（BSM:1197「阈值未配置时一律按高价值处理、拦下走审批，不得静默放行」）：报损、存酒作废、门店退出交接清点、盘点差异登记前，按物料告知这件按高价值还是低价值处理与原因。只是提前告知，提交时服务端重新判定。不返回到货价、阈值或任何金额（PGM:660）。返回 item_id、high_value、basis（threshold_unset 阈值未配置、manual_mark 手工标记、cost_unknown 没有到货价、above_threshold 最近一次到货价大于或等于阈值、below_threshold 低于阈值）、reason（中文原因）、saved_bottle_stock（所填库位是否属存酒库房，存酒库房的报损不论高低价值都走门店主管与财务两道审批；不填库位为 false）。四个权限码任持其一即可。挂商户的账号查别家物料 403 CROSS_MERCHANT_FORBIDDEN，物料不存在 404 INVENTORY_ITEM_NOT_FOUND，缺 item_id 400。",
+        "description": "第十八批 FA 段第 571 条（BSM:1197「阈值未配置时一律按高价值处理、拦下走审批，不得静默放行」）：报损、存酒作废、门店退出交接清点、盘点差异登记前，按物料告知这件按高价值还是低价值处理与原因。只是提前告知，提交时服务端重新判定。到货价取该物料采购入库与要货签收（含借调买断收货）两种流水里较新一笔的单价，要货签收那笔的单价是要货单上锁定的内部结算价，0 元的要货签收（没填价或免费供货）不算到货（第十八批 FR 段第 575 条，规矩 41）。不返回到货价、阈值或任何金额（PGM:660）。返回 item_id、high_value、basis（threshold_unset 阈值未配置、manual_mark 手工标记、cost_unknown 没有到货价、above_threshold 最近一次到货价大于或等于阈值、below_threshold 低于阈值）、reason（中文原因）、saved_bottle_stock（所填库位是否属存酒库房，存酒库房的报损不论高低价值都走门店主管与财务两道审批；不填库位为 false）。四个权限码任持其一即可。挂商户的账号查别家物料 403 CROSS_MERCHANT_FORBIDDEN，物料不存在 404 INVENTORY_ITEM_NOT_FOUND，缺 item_id 400。",
         "x-permission": "inventory.stock.move",
         "x-permissions-any-of": [
           "inventory.stock.move",
@@ -18296,6 +18296,609 @@
           }
         },
         "x-auth-context": "staff-token"
+      }
+    },
+    "/api/v1/ai-prefill/batches": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "createAiPrefillBatch",
+        "summary": "发起一批 AI 预填",
+        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「由本地 AI 先做一遍预处理、给出建议值和理由，再由人工复核调整后提交；AI 的结果未经人工复核不生效，提交后仍按该事项原有的审批执行」；PGM:532「AI 结果只作为“待人工确认建议”」；规矩 98）：为勾选的已有条目和手填的新条目建一批，全部行待取建议。登录即可调用，权限按场景核。现只有内部结算价 internal_price 一个场景：须持三个查看码 settlement.config.view、bar.internal_settlement_price.view、voucher.internal_price.view 之一，且能看这家提供方，否则 403 INTERNAL_PRICE_FORBIDDEN；并持 settlement.internal_price.submit，否则 403 PERMISSION_DENIED；并是实际提供方（口径同 settlementConfigUpsertInternalPriceItem），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE。同一人、同一场景、同一对象已有没做完的批次时直接返回那一批，不新建。本机 AI 没开 409 AI_PREFILL_DISABLED，原录入接口不受影响。一条没选、合计超过 500 条、勾选与填写不合要求、生效起始日期早于提供方当前营业日 400 VALIDATION_FAILED。本接口族只存建议与确认进度，不写业务数据，除两个查询外的六个操作都不扣单次授权（PGM:662），真正扣的是页面随后调的原录入接口。",
+        "x-auth-context": "staff-token",
+        "x-permission": "authenticated",
+        "x-data-scope": "self",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "ai_prefill.batch.created",
+        "x-audit-event-failure": "not_applicable",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "PERMISSION_DENIED",
+          "INTERNAL_PRICE_FORBIDDEN",
+          "INTERNAL_PRICE_SUBMITTER_SCOPE",
+          "AI_PREFILL_DISABLED"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiPrefillBatchCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "批次（新建的，或已有没做完的那一批）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AiPrefillBatch"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-prefill/batches/current": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "getCurrentAiPrefillBatch",
+        "summary": "查询本人在某个对象上没做完的 AI 预填批次",
+        "description": "第十八批 FR 段第 888 条 888-R2（第 888 条「关掉再开从没确认的接着来」；规矩 36）：页面打开时调用，给按钮能不能点、为什么不能点，以及本人没做完的批次。缺权限或够不着这家提供方时不回 403，回 can_start=false 与中文原因，不带批次。本机 AI 没开时 ai_enabled=false、can_start=false，原因「本机 AI 没开，请照常手填」，没做完的批次照样返回，可打开继续确认与提交。场景不认识 400 VALIDATION_FAILED。只读，不记审计事件。",
+        "x-auth-context": "staff-token",
+        "x-permission": "authenticated",
+        "x-data-scope": "self",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "not_applicable",
+        "x-failure-codes": [
+          "VALIDATION_FAILED"
+        ],
+        "parameters": [
+          {
+            "name": "scene",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "internal_price"
+              ]
+            },
+            "description": "场景：internal_price 内部结算价。"
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "对象：merchant:商户编号 或 entity:经营主体编号。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "能否发起与没做完的批次。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AiPrefillCurrent"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-prefill/batches/{id}": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "getAiPrefillBatch",
+        "summary": "查看一批 AI 预填",
+        "description": "第十八批 FR 段第 888 条 888-R2（PGM:899「谁发起……结果是什么，都要能查到」；BSM:1672「未获价格权限的……也无权查看或修改；查看与修改分别授权」；ENUM:235）：本人可看；别人须持 audit.operation_log.view，且该批次的操作留痕在其可见范围内（商户、综合体、外审数据时段口径同 queryAuditOperationEvents），否则 403 AI_PREFILL_OWNER_ONLY；没有项目归属的 403 PROJECT_SCOPE_REQUIRED。两种人都再过场景的查看闸，内部结算价场景看不了这家提供方的价格 403 INTERNAL_PRICE_FORBIDDEN。别人没有 inventory.cost.view 或够不着该商户时，每行 reason 换成「没有进货价查看权限，不显示理由」。只读，不记审计事件。",
+        "x-auth-context": "staff-token",
+        "x-permission": "authenticated",
+        "x-data-scope": "self",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "not_applicable",
+        "x-failure-codes": [
+          "AI_PREFILL_OWNER_ONLY",
+          "AI_PREFILL_BATCH_NOT_FOUND",
+          "PROJECT_SCOPE_REQUIRED",
+          "INTERNAL_PRICE_FORBIDDEN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id",
+            "description": "批次编号。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "批次。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AiPrefillBatch"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-prefill/batches/{id}/suggest": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "suggestAiPrefillBatch",
+        "summary": "取一小批建议",
+        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「AI 不可用时，照常由人工填写」；PGM:532）：一次调用只向本机模型要一小批，页面循环调用直到 pending_count 为 0；取的过程中可以同时确认别的行，已确认的行不会被晚到的建议盖掉。超时或答非所问时下一次的条数减半，只剩一条仍失败的标为没有建议；连不上模型，或只剩一条连续三次失败，剩下的全部标为没有建议、由人自己填，并记 ai_prefill.failed。单条漏答、价格不大于 0、多于两位小数或大到换不成分的，只有那一条没有建议。送模型的只有业态、条目名称、品类、每份件数、上一版价格、同类条目价格；只有本人持 inventory.cost.view 且够得着该商户时才带每份进货成本；不送商户与公司的名称、编号和条目编码，个人信息先隐去。retry_missing=true 时先把没确认又没有建议的行改回待取。每次都重核本人与场景权限（口径同 createAiPrefillBatch）；批次已完成或已放弃 409 AI_PREFILL_BATCH_CLOSED。",
+        "x-auth-context": "staff-token",
+        "x-permission": "authenticated",
+        "x-data-scope": "self",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "ai_prefill.failed",
+        "x-failure-codes": [
+          "PERMISSION_DENIED",
+          "INTERNAL_PRICE_FORBIDDEN",
+          "INTERNAL_PRICE_SUBMITTER_SCOPE",
+          "AI_PREFILL_OWNER_ONLY",
+          "AI_PREFILL_BATCH_NOT_FOUND",
+          "AI_PREFILL_BATCH_CLOSED"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id",
+            "description": "批次编号。"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiPrefillSuggestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "批次（带这次取到的建议）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AiPrefillBatch"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-prefill/batches/{id}/rows/{row_key}": {
+      "put": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "decideAiPrefillRow",
+        "summary": "确认一条、不要这条或改回未确认",
+        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「由人工逐条确认或修改，全部确认后才能提交」；规矩 98「全部逐条确认」）：一次只处理一条，没有一次确认多条的操作。decision 为 accept 时按 values 存确认值（只读字段以批次里的为准，没带的字段沿用当前 value），值不合要求 400 VALIDATION_FAILED、不落库；skip 为不要这条；空为改回未确认。内部结算价可填 0 元。确认值与现有值相同、又没有待批草案或待生效版本的，unchanged=true，不用提交。每确认一次 revision 加一。提交中的批次，没交成功的行仍可改：改回未确认则批次退回复核中，改成不要后没有要交的则批次转已完成。这条已提交成功 409 AI_PREFILL_ROW_SUBMITTED；批次已完成或已放弃 409 AI_PREFILL_BATCH_CLOSED。每次都重核本人与场景权限（口径同 createAiPrefillBatch）。不单独记审计事件，逐条的决定与时刻留在批次里。",
+        "x-auth-context": "staff-token",
+        "x-permission": "authenticated",
+        "x-data-scope": "self",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "not_applicable",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "PERMISSION_DENIED",
+          "INTERNAL_PRICE_FORBIDDEN",
+          "INTERNAL_PRICE_SUBMITTER_SCOPE",
+          "AI_PREFILL_OWNER_ONLY",
+          "AI_PREFILL_BATCH_NOT_FOUND",
+          "AI_PREFILL_ROW_SUBMITTED",
+          "AI_PREFILL_BATCH_CLOSED"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id",
+            "description": "批次编号。"
+          },
+          {
+            "name": "row_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "行键，同一批里从 1 起的序号。"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiPrefillRowDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "改后的这一条；批次状态变没变须重取批次。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AiPrefillRow"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-prefill/batches/{id}/submit": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "submitAiPrefillBatch",
+        "summary": "全部确认后转提交中",
+        "description": "第十八批 FR 段第 888 条 888-R2（BSM:1634「全部确认后才能提交……提交后仍按该事项原有的审批执行」）：还有没确认的 409 AI_PREFILL_UNCONFIRMED，message 写还差几条。每次调用都先重读还没交的行的现有值与提醒，被别人改过的行更新现有值、退回未确认，批次回到复核中（已落库），409 AI_PREFILL_CURRENT_CHANGED，页面重取批次看是哪几条。通过后转提交中并记 ai_prefill.batch.confirmed；没有要提交的（全部不要或与现有相同）直接转已完成。交到一半停在提交中的再调同样先重读，没有变化的原样返回、不重复留痕。本接口不写业务数据：页面随后对 decision=accept、unchanged=false、result_id 为空的行逐条调 settlementConfigUpsertInternalPriceItem，照旧落草案、按原审批转正，成一条回报一条（reportAiPrefillSubmitted）。每次都重核本人与场景权限（口径同 createAiPrefillBatch）；批次已完成或已放弃 409 AI_PREFILL_BATCH_CLOSED。",
+        "x-auth-context": "staff-token",
+        "x-permission": "authenticated",
+        "x-data-scope": "self",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "ai_prefill.batch.confirmed",
+        "x-audit-event-failure": "not_applicable",
+        "x-failure-codes": [
+          "PERMISSION_DENIED",
+          "INTERNAL_PRICE_FORBIDDEN",
+          "INTERNAL_PRICE_SUBMITTER_SCOPE",
+          "AI_PREFILL_OWNER_ONLY",
+          "AI_PREFILL_BATCH_NOT_FOUND",
+          "AI_PREFILL_UNCONFIRMED",
+          "AI_PREFILL_CURRENT_CHANGED",
+          "AI_PREFILL_BATCH_CLOSED"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id",
+            "description": "批次编号。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "批次（提交中或已完成）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AiPrefillBatch"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-prefill/batches/{id}/submitted": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "reportAiPrefillSubmitted",
+        "summary": "回报哪几条已经提交成功",
+        "description": "第十八批 FR 段第 888 条 888-R2（PGM:899「结果是什么，都要能查到」）：原录入接口保存成功后回报结果编号（内部结算价为 settlementConfigUpsertInternalPriceItem 返回的 item_code），全部交完批次转已完成。同一结果重复回报不报错。没写行键或结果编号、行不用提交或已经提交过、结果编号不是这家提供方的条目或对不上这一条 400 VALIDATION_FAILED；批次不在提交中 409 AI_PREFILL_UNCONFIRMED。只核本人，不再核提交权限：单次授权这时已被原录入接口用掉。",
+        "x-auth-context": "staff-token",
+        "x-permission": "authenticated",
+        "x-data-scope": "self",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "not_applicable",
+        "x-audit-event-failure": "not_applicable",
+        "x-failure-codes": [
+          "VALIDATION_FAILED",
+          "AI_PREFILL_OWNER_ONLY",
+          "AI_PREFILL_BATCH_NOT_FOUND",
+          "AI_PREFILL_UNCONFIRMED"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id",
+            "description": "批次编号。"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiPrefillSubmittedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "批次。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AiPrefillBatch"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-prefill/batches/{id}/abandon": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "operationId": "abandonAiPrefillBatch",
+        "summary": "放弃这批 AI 预填",
+        "description": "第十八批 FR 段第 888 条 888-R2：批次转已放弃，已经提交成功的条目不受影响，内容留着备查（PGM:899），可对同一对象重新发起。只核本人；批次已完成或已放弃 409 AI_PREFILL_BATCH_CLOSED。",
+        "x-auth-context": "staff-token",
+        "x-permission": "authenticated",
+        "x-data-scope": "self",
+        "x-terminal-allowed": [
+          "web"
+        ],
+        "x-idempotency-required": false,
+        "x-audit-event-success": "ai_prefill.batch.abandoned",
+        "x-audit-event-failure": "not_applicable",
+        "x-failure-codes": [
+          "AI_PREFILL_OWNER_ONLY",
+          "AI_PREFILL_BATCH_NOT_FOUND",
+          "AI_PREFILL_BATCH_CLOSED"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id",
+            "description": "批次编号。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "批次（已放弃）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AiPrefillBatch"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/api/v1/platform/business-entities": {
@@ -76569,7 +77172,7 @@
         ],
         "operationId": "settlementConfigUpsertHighValueThreshold",
         "summary": "提交高价值判定阈值调整(最高权限审批)",
-        "description": "第十八批第 24 条（ENUM:164「与后台配置的固定金额阈值比较（安全阈值，全平台统一可配，调整须最高权限审批并留痕，出厂默认 5000 元，须同时配置上下限），大于或等于阈值即高价值」）：全平台统一一个「高价值判定阈值(分)」——物品最近一次实际到货价大于或等于本值即为高价值，退酒/报损/盘点差异/存酒作废共用同一判定。请求不带项目、商户；阈值、下限、上限与理由同时必填，满足 0 ≤ 下限 ≤ 阈值 ≤ 上限（否则 400 VALIDATION_FAILED）。提交只落全平台一行草案并进统一审批的最高权限策略（settlement.high_value_threshold.configure，top_authority），草案回写审批单号 review_id；已有一条在审草案时再提交 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。最高权限批准时生效起始日期等于平台默认当前营业日的当场生效（同一事务转正、原生效行（含出厂 hvt_default）软替换下线留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，判定仍读原阈值），到生效起始日期（按平台默认营业日）由系统转正、原生效行（含出厂 hvt_default）软替换下线留库（留痕 settlement.config.version.effective），这两种都记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from）；批准时生效起始日期已过（早于平台默认当前营业日）则草案下线（archive_reason「审批通过时生效起始日期已过，未生效（审批单号）」），审批单仍记批准，须改期重报；驳回则草案下线、判定仍读原值。不经「复核转正」生效。阈值未配置时判定侧一律按高价值拦下走审批。 第十八批 BQ 段第 371 条 371-R3（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」「无法判断是否涉及钱的，一律按涉及钱处理。」）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。审批原件 proposed_config 与成功留痕元数据另带 effective_from。 第十八批 CB 段第 394 条 394-R2（ENUM:164「调整须最高权限审批并留痕」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人提交即批准——不进最高权限复核单、不回写 review_id，同一事务批准（生效起始日期等于当天的当场生效，晚于当天的置待生效（status=scheduled）、到生效起始日期由系统转正）；提交留痕 settlement.config.high_value_thresholds.updated 元数据不带 review_id，另记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from、master_self_initiated=true）。已有一条在审草案时仍 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。 第十八批 DR 段第 622 条 622-R1、622-R6（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按平台默认营业日，与 settlementConfigScopeBusinessDate 不带参数返回的营业日同一判断）；填当天的自最高权限批准（或最高权限本人提交）那一刻起生效，之前已做的判定不回算。在审草案在审批处（readSupervisorReviewOriginal、listPendingSupervisorReviews）带 effective_from、effective_timing；已过的批准照常成立，但草案下线、不生效。",
+        "description": "第十八批第 24 条（ENUM:164「与后台配置的固定金额阈值比较（安全阈值，全平台统一可配，调整须最高权限审批并留痕，出厂默认 5000 元，须同时配置上下限），大于或等于阈值即高价值」）：全平台统一一个「高价值判定阈值(分)」——物品最近一次实际到货价大于或等于本值即为高价值，退酒/报损/盘点差异/存酒作废共用同一判定。到货价取该物料采购入库与要货签收（含借调买断收货）两种流水里较新一笔的单价，要货签收那笔的单价是要货单上锁定的内部结算价，0 元的要货签收（没填价或免费供货）不算到货（第十八批 FR 段第 575 条，规矩 41）。请求不带项目、商户；阈值、下限、上限与理由同时必填，满足 0 ≤ 下限 ≤ 阈值 ≤ 上限（否则 400 VALIDATION_FAILED）。提交只落全平台一行草案并进统一审批的最高权限策略（settlement.high_value_threshold.configure，top_authority），草案回写审批单号 review_id；已有一条在审草案时再提交 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。最高权限批准时生效起始日期等于平台默认当前营业日的当场生效（同一事务转正、原生效行（含出厂 hvt_default）软替换下线留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，判定仍读原阈值），到生效起始日期（按平台默认营业日）由系统转正、原生效行（含出厂 hvt_default）软替换下线留库（留痕 settlement.config.version.effective），这两种都记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from）；批准时生效起始日期已过（早于平台默认当前营业日）则草案下线（archive_reason「审批通过时生效起始日期已过，未生效（审批单号）」），审批单仍记批准，须改期重报；驳回则草案下线、判定仍读原值。不经「复核转正」生效。阈值未配置时判定侧一律按高价值拦下走审批。 第十八批 BQ 段第 371 条 371-R3（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」「无法判断是否涉及钱的，一律按涉及钱处理。」）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。审批原件 proposed_config 与成功留痕元数据另带 effective_from。 第十八批 CB 段第 394 条 394-R2（ENUM:164「调整须最高权限审批并留痕」；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：最高权限本人提交即批准——不进最高权限复核单、不回写 review_id，同一事务批准（生效起始日期等于当天的当场生效，晚于当天的置待生效（status=scheduled）、到生效起始日期由系统转正）；提交留痕 settlement.config.high_value_thresholds.updated 元数据不带 review_id，另记 settlement.config.draft.activated（元数据 config_group=high_value_thresholds、effective_from、master_self_initiated=true）。已有一条在审草案时仍 409 HIGH_VALUE_THRESHOLD_REVIEW_PENDING。 第十八批 DR 段第 622 条 622-R1、622-R6（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按平台默认营业日，与 settlementConfigScopeBusinessDate 不带参数返回的营业日同一判断）；填当天的自最高权限批准（或最高权限本人提交）那一刻起生效，之前已做的判定不回算。在审草案在审批处（readSupervisorReviewOriginal、listPendingSupervisorReviews）带 effective_from、effective_timing；已过的批准照常成立，但草案下线、不生效。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.config.manage",
         "x-data-scope": "platform",
@@ -78415,7 +79018,7 @@
         ],
         "operationId": "settlementConfigUpsertInternalPriceItem",
         "summary": "维护内部结算SKU目录条目(草案)",
-        "description": "批10/E(V379/V380)：内部结算价唯一可编辑处。条目硬绑提供商家(业态随商家带出)并归入品类；item_code 留空=新建(返回 data.item_code 条目编码,业务页「就地新建」拿它建立引用)、非空=对既有条目改价/改名/改类(绑定商户不可改)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效并同步四处业务快照(酒吧商品/套餐/权益模板/券)。价格 0 为商户让利型合法价。提供商家业态为其他且档案未指定主管公司 → 409 MERCHANT_SUPERVISING_COMPANY_MISSING（ENUM 商户业态条，FS-024）。HP-P01：提供方可为经营主体（城市项目公司经营停车，品类 parking_credit「停车抵免（每小时）」），provider_entity_id 与 merchant_id 恰填其一，绑定的提供方不可改。 第十八批 AW 段第 291 条 291-R2（ENUM:54；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：权限码为 settlement.internal_price.submit（内部结算价提交，高敏、授出前审批），只能由实际提供方提交——商户账号只能报本商户（merchant_id＝本人商户，不填 provider_entity_id），非商户账号只能报本人所属公司（provider_entity_id＝本人所属公司，merchant_id 为空），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE；最高权限不受此限。最高权限本人提交免他人复核：落草案后在同一事务里批准（同 settlementConfigActivateDraft，生效起始日期等于提供方当前营业日的当场生效，晚于的待生效、到生效起始日期由系统转正），0 价且有券引用仍 400 CATALOG_PRICE_ZERO_VOUCHER_REF 且不留草案，另记 settlement.config.draft.activated（元数据 config_group=internal_price_catalog、effective_from、master_self_initiated=true）。其余账号落的草案须由对应域主管公司的人经 settlementConfigActivateDraft 批准。第十八批 BA 段第 355 条 355-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于提供方当前营业日（商户按该商户营业日，经营主体按平台默认营业日）400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功事件 settlement.config.internal_price_catalog.updated 元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：落草案后先试算（范围不限），本草案批准为待生效后连同已批待生效的配置按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落；最高权限本人提交只在当场批准时试一次，不过同样 409、目录不变。第十八批 DH 段第 395 条 E1P-R3（追-172）：可带 pack_quantity（每份件数）；条目批过后件数不能改，400 CATALOG_ITEM_PACK_IMMUTABLE，件数不同请新建条目。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池（口径同 settlementConfigActivateDraft），超池的照样落草案、照样送审；data 由条目编码字符串改为 InternalPriceItemSaved——item_code（条目编码）、draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（change_type=internal_price_item，change_id=draft_id）入口——须由条目起草人或审批范围内的转正审批人在平台域提交，商户人员起草的由平台的转正审批人提；转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。持授权 U 盘密钥的最高权限本人提交在当场批准时按生效档试：变负照旧 409 PASS_POOL_NEGATIVE，超池的直接生效并在同一事务里自动记一份已批准的超池审批申请（不报 PASS_POOL_OVERFLOW），pool_overflow 为空数组。 第十八批 DR 段第 622 条 622-R2（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:1671「指定生效时间并只影响后续业务」）：effective_from 可填当天（按提供方营业日，与 settlementConfigScopeBusinessDate 带 merchant_id 返回的营业日同一判断，经营主体提供的不带参数）；填当天的批准即在同一事务转正并同步四处业务快照，自批准那一刻起对之后的核销与结算生效，之前已发生的不回算；批准时已过的 409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。",
+        "description": "批10/E(V379/V380)：内部结算价唯一可编辑处。条目硬绑提供商家(业态随商家带出)并归入品类；item_code 留空=新建(返回 data.item_code 条目编码,业务页「就地新建」拿它建立引用)、非空=对既有条目改价/改名/改类(绑定商户不可改)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效并同步四处业务快照(酒吧商品/套餐/权益模板/券)。价格 0 为商户让利型合法价。提供商家业态为其他且档案未指定主管公司 → 409 MERCHANT_SUPERVISING_COMPANY_MISSING（ENUM 商户业态条，FS-024）。HP-P01：提供方可为经营主体（城市项目公司经营停车，品类 parking_credit「停车抵免（每小时）」），provider_entity_id 与 merchant_id 恰填其一，绑定的提供方不可改。 第十八批 AW 段第 291 条 291-R2（ENUM:54；BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」）：权限码为 settlement.internal_price.submit（内部结算价提交，高敏、授出前审批），只能由实际提供方提交——商户账号只能报本商户（merchant_id＝本人商户，不填 provider_entity_id），非商户账号只能报本人所属公司（provider_entity_id＝本人所属公司，merchant_id 为空），否则 403 INTERNAL_PRICE_SUBMITTER_SCOPE；最高权限不受此限。最高权限本人提交免他人复核：落草案后在同一事务里批准（同 settlementConfigActivateDraft，生效起始日期等于提供方当前营业日的当场生效，晚于的待生效、到生效起始日期由系统转正），0 价且有券引用仍 400 CATALOG_PRICE_ZERO_VOUCHER_REF 且不留草案，另记 settlement.config.draft.activated（元数据 config_group=internal_price_catalog、effective_from、master_self_initiated=true）。其余账号落的草案须由对应域主管公司的人经 settlementConfigActivateDraft 批准。第十八批 BA 段第 355 条 355-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期」；BSM:1671「价格变更形成新版本、指定生效时间并只影响后续业务」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于提供方当前营业日（商户按该商户营业日，经营主体按平台默认营业日）400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功事件 settlement.config.internal_price_catalog.updated 元数据另记 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（2026-12-02 GC-Q1）：落草案后先试算（范围不限），本草案批准为待生效后连同已批待生效的配置按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落；最高权限本人提交只在当场批准时试一次，不过同样 409、目录不变。第十八批 DH 段第 395 条 E1P-R3（追-172）：可带 pack_quantity（每份件数）；条目批过后件数不能改，400 CATALOG_ITEM_PACK_IMMUTABLE，件数不同请新建条目。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池（口径同 settlementConfigActivateDraft），超池的照样落草案、照样送审；data 由条目编码字符串改为 InternalPriceItemSaved——item_code（条目编码）、draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（change_type=internal_price_item，change_id=draft_id）入口——须由条目起草人或审批范围内的转正审批人在平台域提交，商户人员起草的由平台的转正审批人提；转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。持授权 U 盘密钥的最高权限本人提交在当场批准时按生效档试：变负照旧 409 PASS_POOL_NEGATIVE，超池的直接生效并在同一事务里自动记一份已批准的超池审批申请（不报 PASS_POOL_OVERFLOW），pool_overflow 为空数组。 第十八批 DR 段第 622 条 622-R2（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:1671「指定生效时间并只影响后续业务」）：effective_from 可填当天（按提供方营业日，与 settlementConfigScopeBusinessDate 带 merchant_id 返回的营业日同一判断，经营主体提供的不带参数）；填当天的批准即在同一事务转正并同步四处业务快照，自批准那一刻起对之后的核销与结算生效，之前已发生的不回算；批准时已过的 409 INTERNAL_PRICE_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。 第十八批 FR 段第 888 条 888-R2（PGM:303「同一次操作重复提交时，返回第一次的结果」）：同一 idempotency_key 上次已保存、且那一版已批准的（最高权限本人提交即批准），直接返回第一次的 item_code 与 draft_id，pool_overflow 为空数组，不再另存、不重复留痕，也不再核生效起始日期。888-R4：category 填酒吧商品品类中文名（烈酒、葡萄酒、啤酒、鸡尾酒、软饮、调饮、茶饮、小吃）的按对应品类码保存，别的照原样保存。",
         "x-auth-context": "staff-token",
         "x-permission": "settlement.internal_price.submit",
         "x-data-scope": "provider-self",
@@ -105575,6 +106178,400 @@
             "format": "date-time",
             "nullable": true,
             "description": "最后设置时间；未配置为空。"
+          }
+        }
+      },
+      "AiPrefillCurrent": {
+        "type": "object",
+        "description": "某个对象能不能发起 AI 预填，以及本人没做完的批次（第十八批 FR 段第 888 条）。",
+        "additionalProperties": false,
+        "required": [
+          "ai_enabled",
+          "can_start"
+        ],
+        "properties": {
+          "ai_enabled": {
+            "type": "boolean",
+            "description": "本机 AI 是否开着且地址是本机。"
+          },
+          "can_start": {
+            "type": "boolean",
+            "description": "能不能发起；缺权限、够不着这家提供方或本机 AI 没开时为 false。"
+          },
+          "cannot_start_reason": {
+            "type": "string",
+            "nullable": true,
+            "description": "不能发起的中文原因；能发起时为空。"
+          },
+          "batch": {
+            "type": "object",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AiPrefillBatch"
+              }
+            ],
+            "description": "本人没做完的批次（复核中或提交中）；没有，或看不了时为空。"
+          }
+        }
+      },
+      "AiPrefillBatch": {
+        "type": "object",
+        "description": "一批 AI 预填：从发起、取建议、逐条确认到交完的全过程（第十八批 FR 段第 888 条）。同一人、同一场景、同一对象最多一批没做完的。",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "scene",
+          "target",
+          "status",
+          "owner_name",
+          "pending_count",
+          "rows",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "批次编号。"
+          },
+          "scene": {
+            "type": "string",
+            "enum": [
+              "internal_price"
+            ],
+            "description": "场景：internal_price 内部结算价。"
+          },
+          "target": {
+            "type": "string",
+            "description": "对象：merchant:商户编号 或 entity:经营主体编号。"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "reviewing",
+              "submitting",
+              "done",
+              "abandoned"
+            ],
+            "description": "reviewing 复核中、submitting 提交中、done 已完成、abandoned 已放弃。"
+          },
+          "owner_name": {
+            "type": "string",
+            "description": "发起人，也是逐条确认的人：姓名（账号），没有员工档案的只写账号（规矩 40）。"
+          },
+          "model": {
+            "type": "string",
+            "nullable": true,
+            "description": "给出建议的本机模型名；还没取过建议时为空。"
+          },
+          "pending_count": {
+            "type": "integer",
+            "description": "还没取建议的行数；大于 0 就继续调 suggestAiPrefillBatch。"
+          },
+          "rows": {
+            "type": "array",
+            "description": "逐条内容，次序固定。",
+            "items": {
+              "$ref": "#/components/schemas/AiPrefillRow"
+            }
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "全部确认、转提交中的时刻。"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "发起时刻。"
+          }
+        }
+      },
+      "AiPrefillRow": {
+        "type": "object",
+        "description": "批次里的一条。",
+        "additionalProperties": false,
+        "required": [
+          "row_key",
+          "title",
+          "fields",
+          "suggest_status",
+          "revision",
+          "unchanged"
+        ],
+        "properties": {
+          "row_key": {
+            "type": "string",
+            "description": "行键，同一批里从 1 起的序号。"
+          },
+          "object_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "业务对象编号（内部结算价为条目编码），提交时用，不显示；新条目为空。"
+          },
+          "title": {
+            "type": "string",
+            "description": "条目名称。"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiPrefillField"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "description": "建议的中文理由，最长 30 字；没有建议时为空。"
+          },
+          "suggest_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "suggested",
+              "none"
+            ],
+            "description": "pending 待取、suggested 有建议、none 没有建议，由人自己填。"
+          },
+          "notice": {
+            "type": "string",
+            "nullable": true,
+            "description": "提醒：这条已有待生效的价格或待批草案。"
+          },
+          "decision": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "accept",
+              "skip"
+            ],
+            "description": "accept 已确认、skip 不要这条、空为还没确认。"
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "做出决定的时刻。"
+          },
+          "revision": {
+            "type": "integer",
+            "description": "确认次数，每确认一次加一；提交时拼进原录入接口的幂等键，改过再交不会被当成重复提交。"
+          },
+          "unchanged": {
+            "type": "boolean",
+            "description": "确认值与现有值相同，不用提交。"
+          },
+          "result_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "原录入接口保存成功后的结果编号；没提交成功为空。"
+          }
+        }
+      },
+      "AiPrefillField": {
+        "type": "object",
+        "description": "一条里的一个填写项。内部结算价场景有 category 品类、item_name 条目名称、pack_quantity 每份件数、price_cent 内部结算价、effective_from 生效起始日期，AI 只给 price_cent 的建议。",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "label",
+          "type",
+          "required",
+          "read_only"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "字段键，同原录入接口的请求字段。"
+          },
+          "label": {
+            "type": "string",
+            "description": "中文名。"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "amount",
+              "date",
+              "number"
+            ],
+            "description": "text 文字、amount 金额（整数分）、date 日期（年-月-日）、number 整数。"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "是否必填。"
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "是否只读：已有条目的品类、名称，以及批过的条目的每份件数。"
+          },
+          "current": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "nullable": true,
+            "description": "现有值；已有条目的品类写中文名。新条目，或还没有生效价时价格与日期为空。"
+          },
+          "suggested": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "nullable": true,
+            "description": "建议值；没有建议为空。"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "nullable": true,
+            "description": "先是建议值或现有值，确认后为确认值；品类为原编码，提交用它。"
+          }
+        }
+      },
+      "AiPrefillBatchCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scene",
+          "target"
+        ],
+        "properties": {
+          "scene": {
+            "type": "string",
+            "enum": [
+              "internal_price"
+            ],
+            "description": "场景：internal_price 内部结算价。"
+          },
+          "target": {
+            "type": "string",
+            "description": "对象：merchant:商户编号 或 entity:经营主体编号。"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "整批共用的输入。",
+            "properties": {
+              "effective_from": {
+                "type": "string",
+                "format": "date",
+                "description": "生效起始日期，带到每一条、逐条可改；不得早于提供方当前营业日。"
+              }
+            }
+          },
+          "item_keys": {
+            "type": "array",
+            "description": "勾选的已有条目编码，须是这家提供方现有的条目；与 new_items 合计 1 至 500 条。",
+            "items": {
+              "type": "string"
+            }
+          },
+          "new_items": {
+            "type": "array",
+            "description": "手填的新条目。",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "category",
+                "item_name"
+              ],
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "品类。"
+                },
+                "item_name": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "条目名称。"
+                },
+                "pack_quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "每份件数，不填按 1。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AiPrefillSuggestRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "retry_missing": {
+            "type": "boolean",
+            "description": "true 为没有建议的再试一次，只在这一轮的第一次带。"
+          }
+        }
+      },
+      "AiPrefillRowDecisionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "accept",
+              "skip"
+            ],
+            "description": "accept 确认、skip 不要这条、空为改回未确认。"
+          },
+          "values": {
+            "type": "object",
+            "description": "确认时的最终值，键为字段键 key；金额传整数分，日期传年-月-日。只读字段可不带。",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "AiPrefillSubmittedRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "row_keys",
+          "result_id"
+        ],
+        "properties": {
+          "row_keys": {
+            "type": "array",
+            "minItems": 1,
+            "description": "提交成功的行键。",
+            "items": {
+              "type": "string"
+            }
+          },
+          "result_id": {
+            "type": "string",
+            "description": "原录入接口返回的结果编号。"
           }
         }
       },
@@ -137039,7 +138036,7 @@
     "authContextExtension": "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文",
     "requestBodyRule": "所有 P0 写接口必须使用字段级 requestBody schema，不得使用 GenericWrite 作为正式编码输入",
     "idempotencyRule": "x-idempotency-required=true 的接口必须校验 X-Idempotency-Key，并保证重试返回一致结果+全链路留痕",
-    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、结算单审阅明细（按账期整段，时段外 403）、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、派驻人员非报酬费用逐人统计（按月整月）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、可登记给派驻人员的普通出库清单（按出库时刻）、报损单清单（按登记时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。外审账号只能查看（第十八批 EK 段第 683 条 683-R1、683-R2；PGM:682「两类都只能查看、不能修改任何业务数据」）：外审账号新得的权限只能是查看、读取、导出类（权限编码最后一段是 view、read、export，或在其后带一个下划线后缀，如 view_raw），另放行管理本机构下属账号的 partner.subordinate.manage；命中其他权限 409 AUDIT_ACCOUNT_VIEW_ONLY（外审账号只能查看，不能授以下权限：＜用户名（权限中文名，顿号分隔）＞）。各授权入口先判这一条、再判时段，最高权限同判；他本来就有的权限不重判；授权申请获批落地时再判一次（见 reviewAccessGrantRequest）。外包账号由装外部审计角色、套外部审计模板或绑外部审计机构变成外审的，已有的修改类权限须先收回，否则同样 409（外审账号只能查看，请先收回以下权限：＜用户名（权限中文名，顿号分隔）＞）。",
+    "auditDataWindowRule": "外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、别人发起的 AI 预填批次（按该批次的操作留痕时刻）、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、结算单审阅明细（按账期整段，时段外 403）、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、派驻人员非报酬费用逐人统计（按月整月）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、可登记给派驻人员的普通出库清单（按出库时刻）、报损单清单（按登记时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。外审账号只能查看（第十八批 EK 段第 683 条 683-R1、683-R2；PGM:682「两类都只能查看、不能修改任何业务数据」）：外审账号新得的权限只能是查看、读取、导出类（权限编码最后一段是 view、read、export，或在其后带一个下划线后缀，如 view_raw），另放行管理本机构下属账号的 partner.subordinate.manage；命中其他权限 409 AUDIT_ACCOUNT_VIEW_ONLY（外审账号只能查看，不能授以下权限：＜用户名（权限中文名，顿号分隔）＞）。各授权入口先判这一条、再判时段，最高权限同判；他本来就有的权限不重判；授权申请获批落地时再判一次（见 reviewAccessGrantRequest）。外包账号由装外部审计角色、套外部审计模板或绑外部审计机构变成外审的，已有的修改类权限须先收回，否则同样 409（外审账号只能查看，请先收回以下权限：＜用户名（权限中文名，顿号分隔）＞）。",
     "terminalAllowedRule": "x-terminal-allowed 只能使用 unified-standards-baseline D5 的 11 个终端码；设备能力写入 x-device-capability，服务端/监控调用写入 x-invocation-channel。",
     "authContextRule": "每个 operation 必须显式声明 x-auth-context，允许值为 public、staff-token、customer-token、device-credential、open-app-credential、webhook-signature；不得用 x-permission 或 x-data-scope 代替认证上下文。"
   },

@@ -72,3 +72,15 @@ Run:
 ## 7. Production note
 
 T3-D1 is not a production AI decision engine. Production use still requires model runtime runbook, capacity test, prompt/version governance, manual review SOP, monitoring, and data compliance review.
+
+## 8. 通用建议方法（第十八批 FR 段第 888 条 888-R1，2026-12-23）
+
+依据 PGM:532「凡需要大面积人工填写或判断的……由 AI 先做预处理、人工复核调整后提交」、BSM:1634、规矩 98。`LocalLlmClient` 除服务质检外，另有 `available`（本机模型能不能用）与 `suggestJson`（给一段说明和已脱敏的文字，拿回一段 JSON）两个方法，供 AI 预填使用；现在只接了内部结算价目录一处。
+
+- 与服务质检共用第 2 节的四个配置项，默认仍关闭，只连本机地址，不加新配置。超时也共用同一项：部署模型后按实测速度定；一次取的条数超时会自动减半。
+- 每次输出上限 1024 个词元，防止模型答非所问时一直写到超时。
+- 取不到结果时返回原因，不抛错：没开、地址不是本机、连不上、超时、返回码不对、不是约定的 JSON、请求被中断。
+- 只给建议，不写任何业务数据，也不做决定；建议须经人逐条确认，再走原录入接口与原审批。
+- 送模型前由 `PrefillTextRedactor` 按标签隐去人名、住址、账户，再按第 4 节隐去手机号、证件号、邮箱、卡号；占位写中文，因为隐去后的文字会显示在页面上。没带标签的人名认不出来。
+- 模型给的理由截到 30 字，没有中文的写「没有写清理由」。
+- 还没有用真实本机模型试过：每批 5 条、输出上限 1024、默认超时 8 秒是否合适，要等模型部署打开后按实测定。

@@ -1,4 +1,4 @@
-// 文件版本：V0.19
+// 文件版本：V0.20
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -216,6 +216,12 @@ function classify(table, definition) {
     scope_type: "direct", scope_source: "project_id",
     scope_path: "actual source project_id/merchant_id plus staff profile scope; nullable project only for verified platform-global source",
     multi_complex_note: "actor and recipient require original business permissions and scope; unknown source cannot be assigned",
+  };
+  // 第 888 条：AI 预填批次按发起人取数，merchant_id、provider_entity_id 只记批次对应的提供方，不是读取范围。
+  if (table === "ai_prefill_batches") return {
+    scope_type: "direct", scope_source: "owner_user_id",
+    scope_path: "owner_user_id = current actor; audit readers must find the batch in their own operation-log scope and then pass the scene's own price-view gate; merchant_id/provider_entity_id name the item provider, not the row owner",
+    multi_complex_note: "one open batch per owner, scene and target; provider scope is rechecked on every suggestion, confirmation and submission",
   };
   if (table === "staff_policy_settings") return {
     scope_type: "direct", scope_source: "scope_id",

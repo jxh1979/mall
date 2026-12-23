@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.28
+// 文件版本：V0.29
 
 import com.complex.platform.common.crypto.PiiCipher;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -599,9 +599,8 @@ class JdbcInventoryRepository implements InventoryRepository {
     }
 
     /**
-     * 高价值判定用：该物品最近一次采购入库流水的实际到货单价（分）。只认 movement_type=inbound 且
-     * business_type=purchase_request（采购单 received 时写入），按 created_at 取最近一笔；
-     * 无此流水或该笔 unit_cost_cent 为空 ⇒ 空 = 到货价未知。不加锁，不卡出入库写路径。
+     * 该物品最近一次实际到货单价（分）：采购入库（采购单 received 时写入）与要货签收、借调买断收货（调拨单来源、有入库库位）两种流水里较新的一笔；
+     * 出让方交货出库同为调拨、没有入库库位，不算；0 元要货签收（没填价或免费供货）说明不了值多少钱，也不算。无此流水或该笔 unit_cost_cent 为空 ⇒ 空 = 到货价未知。不加锁，不卡出入库写路径。
      */
     @Override
     public Optional<Long> findLatestPurchaseArrivalUnitCostCent(String itemId) {
@@ -609,8 +608,9 @@ class JdbcInventoryRepository implements InventoryRepository {
                 SELECT unit_cost_cent
                   FROM inventory_stock_movements
                  WHERE item_id = :item_id
-                   AND movement_type = 'inbound'
-                   AND business_type = 'purchase_request'
+                   AND ((movement_type = 'inbound' AND business_type = 'purchase_request')
+                        OR (movement_type = 'transfer' AND business_type = 'inventory_transfer'
+                            AND source_location_id IS NULL AND target_location_id IS NOT NULL AND unit_cost_cent > 0))
                  ORDER BY created_at DESC
                  LIMIT 1
                 """, Map.of("item_id", itemId), (rs, i) -> rs.getObject("unit_cost_cent", Long.class));

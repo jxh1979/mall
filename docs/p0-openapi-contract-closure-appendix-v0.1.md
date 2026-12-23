@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.86
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.87
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1532 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1540 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3064 | 人工事件矩阵正文未覆盖 3015 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1532 | 人工任务映射正文未逐项覆盖 1526 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 940 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3080 | 人工事件矩阵正文未覆盖 3031 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1540 | 人工任务映射正文未逐项覆盖 1534 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 946 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -102,7 +102,7 @@
 | `analytics.risk_alert.view` | staff-token | project | 8 | listAiQualityResults, listAiQualityTasks, listCustomerIntents, listMetricAnomalies, listMetricAnomalyTimeline, listRiskAlerts, listRiskRules, listStaffServiceScores | 已在权限矩阵正文出现 |
 | `audit.operation_log.export` | staff-token | project, project-bar-table | 2 | exportBarSuspendedOrders, exportAuditOperationEvents | OpenAPI 补充，以本附录为准 |
 | `audit.operation_log.view` | staff-token | platform, project | 2 | getAuditLabels, queryAuditOperationEvents | OpenAPI 补充，以本附录为准 |
-| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 20 | changeOwnPassword, logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, listFacilityInspectionConfirmTodos, approveDeleteSpaceType, settlementConfigScopeBusinessDate, settlementConfigWithdrawRetroIncentive ... | 已在权限矩阵正文出现 |
+| `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 28 | changeOwnPassword, logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, createAiPrefillBatch, getCurrentAiPrefillBatch, getAiPrefillBatch, suggestAiPrefillBatch, decideAiPrefillRow ... | 已在权限矩阵正文出现 |
 | `bar.bill.adjust` | staff-token | project-bar-table | 2 | raiseBarBillAnomaly, adjustBarBill | OpenAPI 补充，以本附录为准 |
 | `bar.bill.anomaly.resolve` | staff-token | project-bar, project-bar-table | 3 | resolveBarBillAnomaly, listBarInvitationEntryReviews, resolveBarInvitationEntryReview | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang` | staff-token | project-bar-table | 2 | suspendBarOrder, requestBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
@@ -529,6 +529,10 @@
 | `access.user.password_reset` | success | `resetAccessUserPassword` | `POST` | `/api/v1/access/users/{user_id}/password-reset` | AUTH-账号权限 | `access.user.manage` | 接口级事件，以本附录为准 |
 | `access.user.password_reset_failed` | failure | `resetAccessUserPassword` | `POST` | `/api/v1/access/users/{user_id}/password-reset` | AUTH-账号权限 | `access.user.manage` | 接口级事件，以本附录为准 |
 | `access.user.viewed` | success | `listAccessUsers` | `GET` | `/api/v1/access/users` | AUTH-账号权限 | `access.user.view` | 接口级事件，以本附录为准 |
+| `ai_prefill.batch.abandoned` | success | `abandonAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches/{id}/abandon` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `ai_prefill.batch.confirmed` | success | `submitAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches/{id}/submit` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `ai_prefill.batch.created` | success | `createAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `ai_prefill.failed` | failure | `suggestAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches/{id}/suggest` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `amusement_group_booking.approved.failure` | failure | `approveAmusementGroupBooking` | `POST` | `/api/v1/amusement/group-bookings/{id}/approve` | AMU-游乐安全 | `amusement.group_booking.approve` | 接口级事件，以本附录为准 |
 | `amusement_group_booking.approved.success` | success | `approveAmusementGroupBooking` | `POST` | `/api/v1/amusement/group-bookings/{id}/approve` | AMU-游乐安全 | `amusement.group_booking.approve` | 接口级事件，以本附录为准 |
 | `amusement_group_booking.created.failure` | failure | `createAmusementGroupBooking` | `POST` | `/api/v1/amusement/group-bookings` | AMU-游乐安全 | `amusement.group_booking.manage` | 接口级事件，以本附录为准 |
@@ -2310,6 +2314,7 @@
 | `merchant.viewed` | success | `getMerchantStaffBookingNoShowLimit` | `GET` | `/api/v1/platform/merchants/{merchant_id}/staff-booking-no-show-limit` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.viewed` | success | `getMerchantTableTransferLimit` | `GET` | `/api/v1/platform/merchants/{merchant_id}/table-transfer-limit` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.viewed` | success | `listMerchants` | `GET` | `/api/v1/platform/merchants` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `abandonAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches/{id}/abandon` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `approveDeleteFacilityEquipment` | `POST` | `/api/v1/facility/equipment/{equipment_id}/delete-approve` | P0-待归类 | `facility.equipment.approve` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `approveDeleteMerchantServiceWorkOrder` | `POST` | `/api/v1/merchant-service/work-orders/{id}/delete-approve` | P0-待归类 | `merchant.service_work_order.approve` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `approveDeleteSpaceType` | `POST` | `/api/v1/platform/space-types/{id}/delete-approve` | GOV-平台治理 | `authenticated` | 接口级事件，以本附录为准 |
@@ -2323,6 +2328,7 @@
 | `not_applicable` | failure | `countMediaPerformancePendingSettlements` | `GET` | `/api/v1/settlement/media-shows/pending-settlement-count` | P0-待归类 | `media.performance.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `countUnfinishedRiskAlerts` | `GET` | `/api/v1/evidence/risk-alerts/open-count` | EVD-事件证据 | `risk_alert.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `countUnfinishedRiskAlerts` | `GET` | `/api/v1/evidence/risk-alerts/open-count` | EVD-事件证据 | `risk_alert.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `createAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `createAmusementExitVerification` | `POST` | `/api/v1/amusement/verifications/exit` | AMU-游乐安全 | `amusement.verification.execute` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `createAmusementExitVerification` | `POST` | `/api/v1/amusement/verifications/exit` | AMU-游乐安全 | `amusement.verification.execute` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `createTicketDistributionMerchantRate` | `POST` | `/api/v1/ticketing/distribution-merchant-rates` | TIC-票务权益 | `ticket.price_variant.manage` | 接口级事件，以本附录为准 |
@@ -2348,6 +2354,8 @@
 | `not_applicable` | success | `dealerPortalListReturns` | `GET` | `/api/v1/dealer-portal/orders/{id}/returns` | P0-待归类 | `dealer_portal.return.request` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `dealerPortalListReturns` | `GET` | `/api/v1/dealer-portal/orders/{id}/returns` | P0-待归类 | `dealer_portal.return.request` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `dealerPortalMe` | `GET` | `/api/v1/dealer-portal/me` | P0-待归类 | `dealer_portal.profile.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `decideAiPrefillRow` | `PUT` | `/api/v1/ai-prefill/batches/{id}/rows/{row_key}` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `decideAiPrefillRow` | `PUT` | `/api/v1/ai-prefill/batches/{id}/rows/{row_key}` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `deletePositionRoleTemplate` | `DELETE` | `/api/v1/access/position-role-templates/{id}` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `deletePositionRoleTemplate` | `DELETE` | `/api/v1/access/position-role-templates/{id}` | AUTH-账号权限 | `access.role.assign` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `deleteSpaceType` | `DELETE` | `/api/v1/platform/space-types/{id}` | GOV-平台治理 | `governance.space.manage` | 接口级事件，以本附录为准 |
@@ -2359,6 +2367,8 @@
 | `not_applicable` | failure | `getAccessGrantPolicy` | `GET` | `/api/v1/access/grant-policy` | AUTH-账号权限 | `access.grant_request.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getAccessGrantSummary` | `GET` | `/api/v1/access/grant-requests/summary` | AUTH-账号权限 | `access.grant_request.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getAccessGrantSummary` | `GET` | `/api/v1/access/grant-requests/summary` | AUTH-账号权限 | `access.grant_request.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `getAiPrefillBatch` | `GET` | `/api/v1/ai-prefill/batches/{id}` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getAiPrefillBatch` | `GET` | `/api/v1/ai-prefill/batches/{id}` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getAiThresholds` | `GET` | `/api/v1/analytics/ai-thresholds` | ANA-风控分析 | `analytics.dashboard.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getAiThresholds` | `GET` | `/api/v1/analytics/ai-thresholds` | ANA-风控分析 | `analytics.dashboard.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getAmusementCompensationPolicy` | `GET` | `/api/v1/amusement/compensation-policies/{project_id}` | AMU-游乐安全 | `amusement.park_fault.view` | 接口级事件，以本附录为准 |
@@ -2387,6 +2397,8 @@
 | `not_applicable` | failure | `getContractDepositMonths` | `GET` | `/api/v1/contracts/deposit-months` | P0-待归类 | `contract.deposit_months.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getContractDepositRefundWait` | `GET` | `/api/v1/contracts/deposit-refund-wait` | P0-待归类 | `contract.deposit_refund_wait.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getContractDepositRefundWait` | `GET` | `/api/v1/contracts/deposit-refund-wait` | P0-待归类 | `contract.deposit_refund_wait.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `getCurrentAiPrefillBatch` | `GET` | `/api/v1/ai-prefill/batches/current` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getCurrentAiPrefillBatch` | `GET` | `/api/v1/ai-prefill/batches/current` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getCustomerBarInvitation` | `GET` | `/api/v1/customer/bar-invitations/{reservation_id}` | CUS/BAR-客人订台 | `not_applicable` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getCustomerBarInvitation` | `GET` | `/api/v1/customer/bar-invitations/{reservation_id}` | CUS/BAR-客人订台 | `not_applicable` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getCustomerBarTableCurrentBill` | `GET` | `/api/v1/customer/bar-tables/{table_id}/current-bill` | CUS/BAR-客人订台 | `public` | 接口级事件，以本附录为准 |
@@ -2819,6 +2831,8 @@
 | `not_applicable` | failure | `readStudentCertificationFile` | `GET` | `/api/v1/student-certifications/{certification_id}/files/{index}` | CUS-客人端 | `ticket.student_cert.review` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `recordDealerReturnRefundResult` | `POST` | `/api/v1/dealers/returns/{id}/refund-result` | P0-待归类 | `dealer.return.refund.execute` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `regenerateSupervisorReviewChain` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/chain/regenerate` | GOV-平台治理 | `governance.supervisor_review.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `reportAiPrefillSubmitted` | `POST` | `/api/v1/ai-prefill/batches/{id}/submitted` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `reportAiPrefillSubmitted` | `POST` | `/api/v1/ai-prefill/batches/{id}/submitted` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `requestDeleteFacilityEquipment` | `POST` | `/api/v1/facility/equipment/{equipment_id}/delete-request` | P0-待归类 | `facility.equipment.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `requestDeleteMerchantServiceWorkOrder` | `POST` | `/api/v1/merchant-service/work-orders/{id}/delete-request` | P0-待归类 | `merchant.service_work_order.close` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `requestDeleteSpaceType` | `POST` | `/api/v1/platform/space-types/{id}/delete-request` | GOV-平台治理 | `governance.space.manage` | 接口级事件，以本附录为准 |
@@ -2848,6 +2862,8 @@
 | `not_applicable` | failure | `settlementConfigScopeBusinessDate` | `GET` | `/api/v1/settlement/config/business-date` | P0-待归类 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `settlementInvoiceSummary` | `GET` | `/api/v1/settlement/invoice-items/summary` | P0-待归类 | `settlement.invoice.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `settlementInvoiceSummary` | `GET` | `/api/v1/settlement/invoice-items/summary` | P0-待归类 | `settlement.invoice.view` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `submitAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches/{id}/submit` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `suggestAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches/{id}/suggest` | OPS-生产前置 | `authenticated` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `ticketTypePriceCheck` | `GET` | `/api/v1/ticketing/ticket-types/{id}/price-check` | TIC-票务权益 | `ticket.product.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `ticketTypePriceCheck` | `GET` | `/api/v1/ticketing/ticket-types/{id}/price-check` | TIC-票务权益 | `ticket.product.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `unarchiveFacilityEquipment` | `POST` | `/api/v1/facility/equipment/{equipment_id}/unarchive` | P0-待归类 | `facility.equipment.manage` | 接口级事件，以本附录为准 |
@@ -4443,17 +4459,25 @@
 | OPEN-开放平台 | `getOpenParkingConfig` | `GET` | `/api/open/d/{endpoint_key}/parking/config` | 停车系统拉取平台下发配置 | `not_applicable` | `api_call.logged` / `api_call.rejected` | <br>channel: server-to-server | operation 级补充 |
 | OPEN-开放平台 | `listOpenParkingPayments` | `GET` | `/api/open/d/{endpoint_key}/parking/payments` | 停车系统拉取平台已收停车费 | `not_applicable` | `api_call.logged` / `api_call.rejected` | <br>channel: server-to-server | operation 级补充 |
 | OPEN-开放平台 | `receiveOpenWebhook` | `POST` | `/api/open/d/{endpoint_key}/webhooks/{provider}/{event}` | 第三方或供应商回调 | `not_applicable` | `api_call.logged` / `api_call.rejected` | <br>channel: server-to-server | operation 级补充 |
+| OPS-生产前置 | `abandonAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches/{id}/abandon` | 放弃这批 AI 预填 | `authenticated` | `ai_prefill.batch.abandoned` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `approveDataCleanupJob` | `POST` | `/api/v1/ops/data-cleanup/jobs/{id}/approve` | 审批并执行数据清理 | `data.cleanup.approve` | `data.cleanup.executed` / `data.cleanup.execute_failed` | web | operation 级补充 |
 | OPS-生产前置 | `configureBatchArchiveLimit` | `PUT` | `/api/v1/ops/batch-archive-limits/{project_id}` | 设置本综合体一次性存档条数上限（值与上下限同配） | `governance.project.manage` | `data.batch_archive_limit.configured` / `data.batch_archive_limit.config_failed` | web | operation 级补充 |
+| OPS-生产前置 | `createAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches` | 发起一批 AI 预填 | `authenticated` | `ai_prefill.batch.created` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `createProductionReadinessCheck` | `POST` | `/api/v1/ops/production-readiness/checks` | 执行生产前置准入检查 | `ops.production_readiness.check` | `production_readiness.checked` / `production_readiness.check_failed` | web, mobile_admin | 已在任务映射正文出现 |
+| OPS-生产前置 | `decideAiPrefillRow` | `PUT` | `/api/v1/ai-prefill/batches/{id}/rows/{row_key}` | 确认一条、不要这条或改回未确认 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `executeBatchArchive` | `POST` | `/api/v1/ops/batch-archives/{id}/execute` | 执行已审批通过的批量存档 | `authenticated` | `data.batch_archive.executed` / `data.batch_archive.execute_failed` | web | operation 级补充 |
+| OPS-生产前置 | `getAiPrefillBatch` | `GET` | `/api/v1/ai-prefill/batches/{id}` | 查看一批 AI 预填 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `getBatchArchiveLimit` | `GET` | `/api/v1/ops/batch-archive-limits/{project_id}` | 查询本综合体一次性存档条数上限 | `governance.project.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| OPS-生产前置 | `getCurrentAiPrefillBatch` | `GET` | `/api/v1/ai-prefill/batches/current` | 查询本人在某个对象上没做完的 AI 预填批次 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `listDataCleanupJobs` | `GET` | `/api/v1/ops/data-cleanup/jobs` | 查询数据清理作业 | `data.cleanup.request` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `listMyBatchArchives` | `GET` | `/api/v1/ops/batch-archives` | 查询我的批量存档申请 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `listProductionReadinessItems` | `GET` | `/api/v1/ops/production-readiness/items` | 查询生产前置责任状态 | `ops.production_readiness.view` | `production_readiness.viewed` / `production_readiness.view_failed` | web, mobile_admin | 已在任务映射正文出现 |
 | OPS-生产前置 | `previewDataCleanup` | `POST` | `/api/v1/ops/data-cleanup/preview` | 数据清理试运行 | `data.cleanup.request` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| OPS-生产前置 | `reportAiPrefillSubmitted` | `POST` | `/api/v1/ai-prefill/batches/{id}/submitted` | 回报哪几条已经提交成功 | `authenticated` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| OPS-生产前置 | `submitAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches/{id}/submit` | 全部确认后转提交中 | `authenticated` | `ai_prefill.batch.confirmed` / `not_applicable` | web | operation 级补充 |
 | OPS-生产前置 | `submitBatchArchive` | `POST` | `/api/v1/ops/batch-archives` | 提交批量存档（超条数、整店、整类走审批） | `authenticated` | `data.batch_archive.submitted` / `data.batch_archive.submit_failed` | web | operation 级补充 |
 | OPS-生产前置 | `submitDataCleanupJob` | `POST` | `/api/v1/ops/data-cleanup/jobs/{id}/submit` | 提交数据清理申请 | `data.cleanup.request` | `data.cleanup.submitted` / `data.cleanup.submit_failed` | web | operation 级补充 |
+| OPS-生产前置 | `suggestAiPrefillBatch` | `POST` | `/api/v1/ai-prefill/batches/{id}/suggest` | 取一小批建议 | `authenticated` | `not_applicable` / `ai_prefill.failed` | web | operation 级补充 |
 | OPS-生产前置 | `updateProductionReadinessItem` | `PUT` | `/api/v1/ops/production-readiness/items/{id}` | 更新生产前置责任状态 | `ops.production_readiness.manage` | `production_readiness.updated` / `production_readiness.update_failed` | web, mobile_admin | 已在任务映射正文出现 |
 | OPS-生产前置 | `withdrawBatchArchive` | `POST` | `/api/v1/ops/batch-archives/{id}/withdraw` | 撤回待审批的批量存档申请 | `authenticated` | `data.batch_archive.withdrawn` / `data.batch_archive.withdraw_failed` | web | operation 级补充 |
 | P0-待归类 | `acceptFacilityWorkOrder` | `POST` | `/api/v1/facility/work-orders/{work_order_id}/accept` | 主管验收工单 | `facility.work_order.manage` | `facility.work_order_accepted` / `facility.work_order_accept_failed` | web | operation 级补充 |

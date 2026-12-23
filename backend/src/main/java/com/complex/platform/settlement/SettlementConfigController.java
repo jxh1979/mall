@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiResponse;
@@ -223,12 +223,7 @@ public class SettlementConfigController {
                     defaultValue = "false") boolean includeDrafts,
             @org.springframework.web.bind.annotation.RequestParam(value = "include_archived", required = false,
                     defaultValue = "false") boolean includeArchived) {
-        if (!authorizationService.currentActorHasPermission("settlement.config.view")
-                && !authorizationService.currentActorHasPermission("bar.internal_settlement_price.view")
-                && !authorizationService.currentActorHasPermission("voucher.internal_price.view")) {
-            throw com.complex.platform.common.api.ApiException.forbidden("INTERNAL_PRICE_FORBIDDEN",
-                    "内部结算价属敏感信息,仅授权后台人员可见");
-        }
+        internalPriceScope.requireViewCode();
         // 第十八批 BA 段第 355 条控制席并入（BSM:1671「实际提供商品或服务的主体提交价格，对应域主管公司审批」；第十八批裁决 71）：最高权限与平台管理员
         // 看全部，商户账号只看本商户；其余不挂商户的账号按 InternalPriceScope 同口径只看本公司可提交、可审批的条目。
         com.complex.platform.access.AccessActor actor = authorizationService.currentActor();
