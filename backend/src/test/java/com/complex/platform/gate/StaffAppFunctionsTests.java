@@ -1,6 +1,6 @@
 package com.complex.platform.gate;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -100,6 +100,8 @@ class StaffAppFunctionsTests {
                 {"GET", "/api/v1/bar/catalog/images/a.png"},
                 {"POST", "/api/v1/bar/orders"},
                 {"POST", "/api/v1/bar/orders/o1/bill"},
+                // 第十八批 EI 段 739-R5（BSM:1065）：有低消的台位开台与首单一次提交。
+                {"POST", "/api/v1/bar/table-sessions"},
                 {"POST", "/api/v1/bar/bills/b1/pay-intents"},
                 {"POST", "/api/v1/bar/bills/b1/settle"},
                 {"POST", "/api/v1/terminals/devices/bind"},
@@ -110,6 +112,8 @@ class StaffAppFunctionsTests {
                 {"POST", "/api/v1/inventory/saved-bottles"},
                 {"POST", "/api/v1/ticketing/verifications"},
                 {"GET", "/api/v1/bar/reservations"},
+                {"POST", "/api/v1/bar/table-sessions/s1/transfer"},
+                {"POST", "/api/v1/bar/table-sessions/s1/service-close"},
                 {"POST", "/api/v1/services/orders"}}) {
             assertThat(StaffAppFunctions.allows("tablet", call[0], call[1])).as(call[0] + " " + call[1]).isFalse();
         }

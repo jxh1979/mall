@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.20
+// 文件版本：V0.21
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.common.crypto.PiiCipher;
@@ -86,9 +86,11 @@ class JdbcBarRepository implements BarRepository {
 
     /** BYOD 一期空位视图：ROOT-03-R19 起按排他预留口径——正被有效预留占着的台位（ENUM 第 100 行「排他锁，不是展示标记」）。 */
     @Override
-    public java.util.Set<String> listActiveReservedTableIds() {
-        return new java.util.LinkedHashSet<>(jdbcTemplate.queryForList(
-                "SELECT table_id FROM bar_reservations WHERE hold_status = 'held'", Map.of(), String.class));
+    public Map<String, String> listActiveReservedTableIds() {
+        Map<String, String> held = new java.util.HashMap<>();
+        jdbcTemplate.query("SELECT table_id, id FROM bar_reservations WHERE hold_status = 'held'",
+                (java.sql.ResultSet rs) -> { held.put(rs.getString("table_id"), rs.getString("id")); });
+        return held;
     }
 
     // 第十批 TK-27-R2（BSM L1058 待清台超时提醒）：列表面带出待清台起始时刻与是否超过酒吧（merchant_type=bar 的商户）
@@ -1918,6 +1920,7 @@ class JdbcBarRepository implements BarRepository {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM ar_ap_items
                                 WHERE direction = 'payable' AND source_type = 'bar_deposit_refund' AND source_id = :id)
+                    OR EXISTS (SELECT 1 FROM finance_refunds WHERE source_type = 'bar_deposit_rejection' AND target_id = :id)
                 """, Map.of("id", reservationId), Boolean.class));
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -214,8 +214,11 @@ class BarReservationNotificationIntegrationTests {
         String table = table("close");
         String reservation = reserve(f.token, "close", table, Instant.now().plusSeconds(7200));
         payDeposit(f.token, reservation).andExpect(status().isOk());
+        // 第十八批 EI 段 739-R1：低消 0 的台开台，会话低消快照按转到低消 500 元的台后的落库形状写。
+        jdbc.update("UPDATE bar_tables SET min_consumption_cent = 0 WHERE id = ?", table);
         openSession("close", table, reservation).andExpect(status().isOk());
         String session = jdbc.queryForObject("SELECT id FROM bar_table_sessions WHERE reservation_id = ?", String.class, reservation);
+        jdbc.update("UPDATE bar_table_sessions SET min_consumption_snapshot_cent = 50000 WHERE id = ?", session);
 
         depositSettlements.forfeitAtClose(session);
 

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.08
+// 文件版本：V0.09
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import static com.complex.platform.common.Strings.requireText;
@@ -173,6 +173,13 @@ public class BarServiceResponsibilityService {
                     throw conflict("BAR_TABLE_SESSION_BILL_UNSETTLED","账单未结清，不得关台："+String.join("、",unsettled)+"；已通知当班经理确认能否收回");
                 }
                 throw conflict("BAR_TABLE_SESSION_BILL_UNSETTLED","账单未结清，不得关台："+String.join("、",unsettled));
+            }
+            // 第十八批 EI 段第 741 条 741-R3（操作员规矩：有消费却没开账单的不能关台；转坏账的有账单，照旧可关）：付款都挂在账单上，没开账单就是没收款。
+            var unbilled=orderIds.stream().distinct().filter(deposits::unbilled).toList();
+            if(!unbilled.isEmpty()) {
+                long amount=unbilled.stream().flatMap(id->bars.listOrderItems(id).stream()).filter(i->!i.voided()).mapToLong(BarOrderItemRecord::amountCent).sum();
+                throw conflict("BAR_TABLE_SESSION_BILL_UNSETTLED","还有 "+unbilled.size()+" 笔订单没开账单（共 "
+                    +java.math.BigDecimal.valueOf(amount,2).toPlainString()+" 元），不得关台：请先开账单并结清");
             }
             // 第十八批 AY 段第 342 条 342-R1（BSM:1064「因此台位上要么没有任何消费（空台，无账可结），要么最终累计消费达到最低消费」）：有消费而未达台组低消的
             // 不得关台（转台到低消更高的台、拆台后结果台不足，账单已当场结清时）；空台照旧关台、已付定金照旧没收（BSM:1062）。

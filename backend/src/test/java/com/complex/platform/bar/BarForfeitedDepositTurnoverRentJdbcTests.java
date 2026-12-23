@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -176,12 +176,12 @@ class BarForfeitedDepositTurnoverRentJdbcTests {
         assertThat(finance.computePeriodTurnoverRent(bar, contract, month.toString())).isEqualTo(2_000L);
     }
 
-    /** 订台到店开台、未点单即关台（未达最低消费）→ 定金没收并计入抽成基数。 */
+    /** 订台到店在低消 0 的台开台、转到低消 500 元的台后未点单即关台（未达最低消费）→ 定金没收并计入抽成基数。 */
     @Test
     void closingBelowMinimumSpendForfeitedDepositCounts() throws Exception {
         String table = table("c");
         // 关台登记服务收入要求台位关联本综合体铺位。
-        jdbc.update("UPDATE bar_tables SET space_id = ? WHERE id = ?", "space_ffd_" + s, table);
+        jdbc.update("UPDATE bar_tables SET space_id = ?, min_consumption_cent = 0 WHERE id = ?", "space_ffd_" + s, table);
         String booking = kioskPaidDeposit("close", table);
         Map<String, Object> open = new LinkedHashMap<>();
         open.put("idempotency_key", "ffd-open-" + s);
@@ -193,6 +193,7 @@ class BarForfeitedDepositTurnoverRentJdbcTests {
         String session = CustomerTicketPaymentFixture.read(mockMvc.perform(post("/api/v1/bar/table-sessions").with(staff)
                         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(open)))
                 .andExpect(status().isOk()), "$.data.id");
+        jdbc.update("UPDATE bar_table_sessions SET min_consumption_snapshot_cent = 50000 WHERE id = ?", session);
         long version = jdbc.queryForObject("SELECT session_version FROM bar_table_sessions WHERE id = ?", Long.class, session);
         mockMvc.perform(post("/api/v1/bar/table-sessions/" + session + "/service-close").with(staff)
                         .contentType(MediaType.APPLICATION_JSON)

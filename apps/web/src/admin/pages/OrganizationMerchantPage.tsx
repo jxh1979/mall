@@ -1,4 +1,4 @@
-// 文件版本：V0.20
+// 文件版本：V0.21
 import React from "react";
 import { formatActionResult } from "../components/ActionResultView";
 import { AdminDataState } from "../components/AdminDataState";
@@ -19,6 +19,7 @@ import { CounterpartyCompanyCreateModal } from "../components/CounterpartyCompan
 import { MerchantEntityBindingCreateModal } from "../components/MerchantEntityBindingCreateModal";
 import { entityRoleLabel, isPlatformOwnCompany } from "./platformOwnCompany";
 import { BusinessEntityMaintenanceActions, type EntityStatusRequestRow } from "./BusinessEntityMaintenanceActions";
+import { promptArrivedHoldExtension } from "./merchantArrivedHoldExtension";
 
 type MerchantRow = MerchantAdmissionRow & { projectId?: string | null };
 // 第十八批 DV 段第 722 条 722-R3：四类主体绑定列表（GET /api/v1/platform/business-entity-bindings）只取判「已有绑定」要用的字段。
@@ -443,6 +444,16 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
     }
   }
 
+  // 第十八批 EI 段第 740 条 740-R4（BSM:1063「顺延后台配置时长（业务参数，按酒吧可配，出厂默认 1 小时，须同时配置上下限）」）
+  async function configureArrivedHoldExtension(id: string) {
+    setGlobalError(null);
+    try {
+      if (await promptArrivedHoldExtension(api, id, setGlobalError)) setActionResult({ action: "merchant_arrived_hold_extension_configured", id });
+    } catch (actionError) {
+      reportWriteFailure(actionError, "到店顺延时长保存失败");
+    }
+  }
+
   async function loadOperatingProjects(row: MerchantRow) {
     try {
       setOperating({ merchant: row, view: await api.get<OperatingProjectsView>(`/api/v1/platform/merchants/${row.id}/operating-projects`) });
@@ -636,6 +647,7 @@ export function OrganizationMerchantPage({ api, user, setActionResult, setGlobal
                 { key: "no-show-limit", label: "代订爽约率上限", permissions: ["merchant.profile.manage"], onClick: () => void configureMerchantPercentParam(row.id, "staff-booking-no-show-limit", "代订爽约率上限", "未配置，不自动停用"), testId: `merchant-no-show-limit-${row.id}` },
                 { key: "pour-loss-rate", label: "损耗率阈值", permissions: ["merchant.profile.manage"], onClick: () => void configureMerchantPercentParam(row.id, "pour-loss-rate", "损耗率阈值", "未配置，按出厂 5%"), testId: `merchant-pour-loss-rate-${row.id}` },
                 { key: "table-transfer-limit", label: "转台次数上限", permissions: ["merchant.profile.manage"], onClick: () => void configureTableTransferLimit(row.id), testId: `merchant-table-transfer-limit-${row.id}` },
+                { key: "arrived-hold-extension", label: "到店顺延时长", permissions: ["merchant.profile.manage"], onClick: () => void configureArrivedHoldExtension(row.id), testId: `merchant-arrived-hold-extension-${row.id}` },
               ]
             : []),
           // 第十八批 DV 段第 722 条 722-R3（PGM:497）：已有商户建四类主体绑定；读主体下拉还要主体查看权限。

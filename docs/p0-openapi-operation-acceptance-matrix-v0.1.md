@@ -1,4 +1,4 @@
-# P0 OpenAPI Operation 验收矩阵 V1.84
+# P0 OpenAPI Operation 验收矩阵 V1.85
 
 ## 1. 文档定位
 
@@ -17,7 +17,7 @@
 
 ## 3. Operation 清单
 
-> 当前 `docs/openapi/openapi-p0.json` 共 1524 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
+> 当前 `docs/openapi/openapi-p0.json` 共 1530 个 operation。下表由 OpenAPI 生成；若历史变更记录中的 operation 数量与本节不一致，以本节和 OpenAPI 为准。
 
 | 标签 | 方法 | 路径 | operationId | 摘要 | 请求体 | 权限 | 认证上下文 | 数据范围 | 终端/设备能力/调用通道 | 幂等 | 成功事件 | 失败事件 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -370,6 +370,8 @@
 | platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}/pending-clear-alert` | `configureMerchantPendingClearAlert` | 配置酒吧待清台提醒时限(值与上下限同配) | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.pending_clear_alert_configured` | `merchant.pending_clear_alert_config_failed` |
 | platform | `GET` | `/api/v1/platform/merchants/{merchant_id}/table-transfer-limit` | `getMerchantTableTransferLimit` | 查询酒吧转台次数上限 | `-` | `merchant.profile.view` | `staff-token` | `project-merchant` | web | 否 | `merchant.viewed` | `not_applicable` |
 | platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}/table-transfer-limit` | `configureMerchantTableTransferLimit` | 配置酒吧转台次数上限(值与上下限同配) | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.table_transfer_limit_configured` | `merchant.table_transfer_limit_config_failed` |
+| platform | `GET` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | `getMerchantArrivedHoldExtension` | 查询酒吧到店顺延时长 | `-` | `merchant.profile.view` | `staff-token` | `project-merchant` | web | 否 | `merchant.viewed` | `not_applicable` |
+| platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | `configureMerchantArrivedHoldExtension` | 配置酒吧到店顺延时长（值与上下限同配） | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.arrived_hold_extension_configured` | `merchant.arrived_hold_extension_config_failed` |
 | platform | `GET` | `/api/v1/platform/merchants/{merchant_id}/staff-booking-no-show-limit` | `getMerchantStaffBookingNoShowLimit` | 查询酒吧员工代订爽约率上限 | `-` | `merchant.profile.view` | `staff-token` | `project-merchant` | web | 否 | `merchant.viewed` | `merchant.view_failed` |
 | platform | `PUT` | `/api/v1/platform/merchants/{merchant_id}/staff-booking-no-show-limit` | `configureMerchantStaffBookingNoShowLimit` | 配置酒吧员工代订爽约率上限(值与上下限同配) | `object` | `merchant.profile.manage` | `staff-token` | `project-merchant` | web | 是 | `merchant.staff_booking_no_show_limit_configured` | `merchant.staff_booking_no_show_limit_config_failed` |
 | platform | `GET` | `/api/v1/platform/merchants/{merchant_id}/pour-loss-rate` | `getMerchantPourLossRate` | 查询酒吧损耗率阈值 | `-` | `merchant.profile.view` | `staff-token` | `project-merchant` | web | 否 | `merchant.viewed` | `merchant.view_failed` |
@@ -486,7 +488,7 @@
 | finance | `GET` | `/api/v1/finance/daily-closes/{id}/retro-adjustments` | `listDailyCloseRetroAdjustments` | 查询日结原营业日上的追溯差额 | `-` | `finance.daily_close.manage` | `staff-token` | `project-entity` | web | 否 | `not_applicable` | `not_applicable` |
 | finance | `POST` | `/api/v1/finance/ar-ap-adjustments` | `requestArApAdjustment` | 锁定后补录审批申请 | `ArApAdjustmentRequest` | `finance.locked_backfill.request` | `staff-token` | `project-entity` | web, mobile_admin | 是 | `finance.locked_backfill_requested` | `finance.locked_backfill_request_failed` |
 | bar | `POST` | `/api/v1/bar/reservations/{id}/pay-deposit` | `payBarReservationDeposit` | 订台定金支付 | `BarReservationDepositActionRequest` | `bar.reservation.manage` | `staff-token` | `project-bar` | web, kiosk, mobile_admin | 是 | `bar.reservation_deposit_paid` | `bar.reservation_deposit_pay_failed` |
-| bar | `POST` | `/api/v1/bar/reservations/{id}/checkin` | `checkInBarReservationDeposit` | 订台到店登记（定金不抵扣账单，保持已支付待判；达标后原路退回、未达标关台没收） | `BarReservationDepositActionRequest` | `bar.reservation.manage` | `staff-token` | `project-bar` | web, kiosk, mobile_admin | 是 | `bar.reservation_checked_in` | `bar.reservation_checkin_failed` |
+| bar | `POST` | `/api/v1/bar/reservations/{id}/checkin` | `checkInBarReservationDeposit` | 订台到店登记（记客人到店时间，不动定金） | `BarReservationDepositActionRequest` | `bar.reservation.manage` | `staff-token` | `project-bar` | web, kiosk, mobile_admin | 是 | `bar.reservation_checked_in` | `bar.reservation_checkin_failed` |
 | bar | `POST` | `/api/v1/bar/reservations/{id}/cancel` | `cancelBarReservation` | 人工取消订台/登记爽约（店长；按时限退定金或没收） | `BarReservationCancelRequest` | `bar.reservation.cancel` | `staff-token` | `project-bar` | web, kiosk, mobile_admin | 是 | `bar.reservation.cancelled` | `bar.reservation.cancel_failed` |
 | bar | `POST` | `/api/v1/bar/reservations/{id}/archive` | `archiveBarReservation` | 存档卡座预订（订台记录） | `object` | `bar.reservation.manage` | `staff-token` | `project-bar` | web | 否 | `bar.reservation.archived` | `bar.reservation.archive_failed` |
 | bar | `POST` | `/api/v1/bar/reservations/{id}/unarchive` | `unarchiveBarReservation` | 取消存档卡座预订（订台记录） | `-` | `bar.reservation.manage` | `staff-token` | `project-bar` | web | 否 | `bar.reservation.unarchived` | `bar.reservation.unarchive_failed` |
@@ -604,6 +606,10 @@
 | bar | `GET` | `/api/v1/bar/deposit-cash-refunds` | `listBarDepositCashRefunds` | 待退现金定金列表 | `-` | `bar.shift.manage` | `staff-token` | `project-bar-table` | web | 否 | `bar.deposit_cash_refund.viewed` | `bar.deposit_cash_refund.view_failed` |
 | bar | `POST` | `/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund` | `registerBarReservationDepositCashRefund` | 登记现金定金当场退 | `BarShiftActionRequest` | `bar.shift.manage` | `staff-token` | `project-bar-table` | web | 是 | `bar.deposit_cash_refund_registered` | `bar.deposit_cash_refund_register_failed` |
 | bar | `POST` | `/api/v1/bar/reservations/{reservation_id}/deposit-cash-refund/confirm` | `confirmBarReservationDepositCashRefund` | 确认现金定金已当场退 | `BarShiftActionRequest` | `bar.shift.manage` | `staff-token` | `project-bar-table` | web | 是 | `bar.deposit_cash_refund_confirmed` | `bar.deposit_cash_refund_confirm_failed` |
+| bar | `GET` | `/api/v1/bar/frozen-deposits` | `listBarFrozenDeposits` | 查询转坏账冻结的订台定金 | `-` | `finance.ar_ap.manage` | `staff-token` | `project-bar` | web | 否 | `bar.frozen_deposit.viewed` | `bar.frozen_deposit.view_failed` |
+| bar | `POST` | `/api/v1/bar/frozen-deposits/{reservation_id}/decision` | `decideBarFrozenDeposit` | 财务处置转坏账冻结的订台定金 | `object` | `finance.ar_ap.manage` | `staff-token` | `project-bar` | web | 是 | `bar.frozen_deposit.decided` | `bar.frozen_deposit.decide_failed` |
+| bar | `GET` | `/api/v1/bar/invitation-entry-reviews` | `listBarInvitationEntryReviews` | 查询已入场未开台复核 | `-` | `bar.bill.anomaly.resolve` | `staff-token` | `project-bar` | web | 否 | `bar.invitation_entry_review.viewed` | `bar.invitation_entry_review.view_failed` |
+| bar | `POST` | `/api/v1/bar/invitation-entry-reviews/{member_id}/resolve` | `resolveBarInvitationEntryReview` | 主管处置已入场未开台复核 | `object` | `bar.bill.anomaly.resolve` | `staff-token` | `project-bar` | web | 是 | `bar.invitation_entry_review.resolved` | `bar.invitation_entry_review.resolve_failed` |
 | evidence | `GET` | `/api/v1/evidence/risk-alerts` | `searchRiskAlerts` | 查询风险预警列表 | `-` | `risk_alert.view` | `staff-token` | `project` | web, mobile_admin | 否 | `exception.alerts_viewed` | `exception.alerts_view_failed` |
 | evidence | `POST` | `/api/v1/evidence/risk-alerts` | `reportRiskAlert` | 上报统一风险预警 | `object` | `risk_alert.report` | `staff-token` | `platform` | web, mobile_admin | 是 | `exception.reported` | `exception.report_failed` |
 | evidence | `GET` | `/api/v1/evidence/risk-alerts/open-count` | `countUnfinishedRiskAlerts` | 统一风险预警未处理条数（总控驾驶舱异常预警卡） | `-` | `risk_alert.view` | `staff-token` | `project` | web | 否 | `not_applicable` | `not_applicable` |
@@ -626,7 +632,7 @@
 | integration | `POST` | `/api/v1/integration/compensation-tasks/{id}/resolve` | `resolveCompensationTask` | 处理补偿任务 | `object` | `integration.compensation.manage` | `staff-token` | `platform` | web | 是 | `integration.compensation_task.resolved` | `integration.compensation_task.resolve_failed` |
 | integration | `POST` | `/api/v1/integration/retry-tasks/{id}/run-now` | `runRetryTaskNow` | 立即执行重试任务 | `object` | `integration.retry.manage` | `staff-token` | `platform` | web | 是 | `integration.retry_task.run_now` | `integration.retry_task.run_now_failed` |
 | bar | `GET` | `/api/v1/bar/table-sessions` | `listBarTableSessions` | 查询酒水台位会话列表 | `-` | `bar.table_session.view` | `staff-token` | `project-bar-table` | web | 否 | `bar.table_session.list` | `bar.table_session.list_failed` |
-| bar | `POST` | `/api/v1/bar/table-sessions` | `createBarTableSession` | 创建酒水台位会话（开台） | `object` | `bar.table_session.create` | `staff-token` | `project-bar-table` | web | 是 | `bar.table_session.create` | `bar.table_session.create_failed` |
+| bar | `POST` | `/api/v1/bar/table-sessions` | `createBarTableSession` | 创建酒水台位会话（开台） | `object` | `bar.table_session.create` | `staff-token` | `project-bar-table` | web, tablet | 是 | `bar.table_session.create` | `bar.table_session.create_failed` |
 | bar | `POST` | `/api/v1/bar/table-sessions/{session_id}/merge` | `mergeBarTableSession` | 合并酒水台位会话 | `object` | `bar.table_session.merge` | `staff-token` | `project-bar-table` | web | 是 | `bar.table_session.merge` | `bar.table_session.merge_failed` |
 | bar | `POST` | `/api/v1/bar/table-sessions/{session_id}/split` | `splitBarTableSession` | 拆分酒水台位会话（拆台） | `object` | `bar.table_session.split` | `staff-token` | `project-bar-table` | web | 是 | `bar.table.split` | `bar.table.split_failed` |
 | bar | `POST` | `/api/v1/bar/table-sessions/{session_id}/transfer` | `transferBarTableSession` | 转台（台位会话转移） | `object` | `bar.table_session.transfer` | `staff-token` | `project-bar-table` | web | 是 | `bar.table.transferred` | `bar.table_session.transfer_failed` |

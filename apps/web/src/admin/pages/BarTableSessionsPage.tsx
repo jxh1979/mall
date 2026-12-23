@@ -1,11 +1,13 @@
-// 文件版本：V0.24
+// 文件版本：V0.25
 import React from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { buildCustomerLink } from "@complex/customer-core/links";
 import { customerLinkHost } from "../client/adminClient";
 import { BarServiceResponsibilityPanel } from "./BarServiceResponsibilityPanel";
 import { BarSalesBackfillPanel, guestSourceLabel } from "./BarSessionBackfill";
-import { BarReservationLifecycleActions, reservationArchiveLabel } from "./BarReservationLifecycleActions";
+import { BarReservationLifecycleActions, holdReleaseReasonLabel, reservationArchiveLabel } from "./BarReservationLifecycleActions";
+import { BarOpenFirstOrder, type FirstOrder } from "./BarOpenFirstOrder";
+import { BarInvitationEntryReviewPanel } from "./BarInvitationEntryReviewPanel";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { usePagedRows, TablePager } from "../components/TablePager";
@@ -14,6 +16,7 @@ import { HighRiskConfirm } from "../components/HighRiskConfirm";
 import { loadSecondary, loadSecondaryIfPermitted, useAdminResource } from "../hooks/useAdminResource";
 import { hasPermissions } from "../security/PermissionGate";
 import { BarVenueSelect } from "../components/BarVenueSelect";
+import { TraceLink } from "../components/TraceLink";
 import { useSelectedRow } from "../hooks/useSelectedRow";
 import { Can, PermissionButton } from "../security/Can";
 import { RowDetailDrawer, cnDate, type RowDetailField } from "../components/RowDetailDrawer";
@@ -40,6 +43,8 @@ const BAR_INVITATION_PERMISSION = "bar.reservation.invitation.manage";
 const BAR_TABLE_MANAGE_PERMISSION = "bar.table.manage";
 const BAR_RESERVATION_CREATE_PERMISSION = "bar.reservation.create";
 const BAR_SESSION_CREATE_PERMISSION = "bar.table_session.create";
+// 第十八批 EI 段 739-R1：带首单开台另须有下单权限（后端同判）。
+const BAR_ORDER_CREATE_PERMISSION = "bar.order.create";
 // 第十批 TK-27-R2（BSM L1058）：清台登记恢复空闲与开台同权限码。
 const BAR_TABLE_OPEN_CLOSE_PERMISSION = "bar.table.open_close";
 // 第十八批 C 段第 15 条（BSM L1468「……自动停用其代订权限，由店长复核后恢复」）。
@@ -68,7 +73,7 @@ function normalizedPhone(value: string) {
   return value.replace(/[\s-]/g, "");
 }
 
-export function BarTableSessionsPage({ api, user, setActionResult, setGlobalError, effectivePermissions, focusObjectId, reportViewedObjects }: AdminPageProps) {
+export function BarTableSessionsPage({ api, user, setActionResult, setGlobalError, effectivePermissions, focusObjectId, navigateTo, reportViewedObjects }: AdminPageProps) {
   const [tables, setTables] = React.useState<BarTableRow[]>([]);
   const [reservations, setReservations] = React.useState<BarReservationRow[]>([]);
   const [reservationNotice, setReservationNotice] = React.useState<string | null>(null);
@@ -129,6 +134,15 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
   const [newReservation, setNewReservation] = React.useState({ barId: "", tableId: "", guestCount: "2", salespersonUserId: "", customerPhone: "", latestArrivalAt: "" });
   const [qrTableId, setQrTableId] = React.useState("");
   const [newSession, setNewSession] = React.useState({ barId: "", tableId: "", reservationId: "", guestCount: "2", salesStaffId: "", serviceStaffId: "" });
+  // 第十八批 EI 段 739-R4（BSM:1065 有最低消费的台位选够首单才能开台并提交首单）：选定台位的首单；换台位清空重选。
+  const [firstOrder, setFirstOrder] = React.useState<FirstOrder>({ items: [], amountCent: 0 });
+  const [firstOrderId, setFirstOrderId] = React.useState("");
+  const openTable = tables.find((row) => row.id === newSession.tableId.trim());
+  const belowMinimum = Boolean(openTable) && firstOrder.amountCent < (openTable?.minConsumptionCent ?? 0);
+  function pickSessionTable(tableId: string) {
+    setNewSession((p) => ({ ...p, tableId }));
+    setFirstOrder({ items: [], amountCent: 0 });
+  }
   // 行明细抽屉：三张业务表整行可点 → 完整字段（状态中文·开台/关台/预定时间中文）。
   const [detail, setDetail] = React.useState<{ title: string; fields: RowDetailField[] } | null>(null);
 
@@ -165,6 +179,8 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
         { label: "定金状态", value: formatBusinessStatus(row.depositStatus) },
         { label: "状态", value: formatBusinessStatus(row.status) },
         { label: "预定时间", value: cnDate(row.reservedAt) },
+        { label: "到店时间", value: cnDate(row.arrivedAt) },
+        { label: "释放原因", value: holdReleaseReasonLabel(row) },
         { label: "创建时间", value: cnDate(row.createdAt) },
       ],
     });
@@ -464,9 +480,10 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
   async function createSession() {
     if (!validateNewSession()) return;
     setSubmitting(true);
+    setFirstOrderId("");
     setGlobalError(null);
     try {
-      const result = await api.post("/api/v1/bar/table-sessions", {
+      const result = await api.post<BarTableSessionRow>("/api/v1/bar/table-sessions", {
         barId: newSession.barId.trim(),
         tableId: newSession.tableId.trim(),
         // ROOT-03-R19（ENUM 第 100 行「已预留只能经取消订台、超时释放、到店开台三条路径退出」）：客人到店开台带上该台位的订台号，占台随即退出。
@@ -475,9 +492,14 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
         // 第十八批 I 段 86-R2（BSM 第 1021 行）：带订台开台的销售按订台带出，现场补选销售只限直接到店（订台号为空）。
         salesStaffId: newSession.reservationId.trim() ? undefined : newSession.salesStaffId.trim() || undefined,
         serviceStaffId: newSession.serviceStaffId.trim() || undefined,
+        // 739-R4：首单与开台一次提交，后端同一事务成单、不达标整笔不开台。
+        items: firstOrder.items.length ? firstOrder.items : undefined,
       });
       setActionResult({ action: "bar_table_session_create", status: "opened", result });
       setBarError("");
+      setFirstOrderId(result.firstOrderId ?? "");
+      setNewSession((p) => ({ ...p, tableId: "", reservationId: "" }));
+      setFirstOrder({ items: [], amountCent: 0 });
       await reload();
     } catch (actionError) {
       const message = actionError instanceof Error ? actionError.message : "开台失败";
@@ -675,7 +697,7 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
       </div>
       <div className="admin-form-row" data-testid="bar-create-session-form">
         <label>所属酒吧<BarVenueSelect api={api} testId="bar-new-session-bar" value={newSession.barId} onChange={(v) => setNewSession((p) => ({ ...p, barId: v }))} autoSelectFirst setGlobalError={setGlobalError} merchantId={user.merchantId} /></label>
-        <label>卡座编号<input data-testid="bar-new-session-table" value={newSession.tableId} onChange={(event) => setNewSession((p) => ({ ...p, tableId: event.target.value }))} placeholder="要开台的卡座编号" /></label>
+        <label>卡座编号<input data-testid="bar-new-session-table" value={newSession.tableId} onChange={(event) => pickSessionTable(event.target.value)} placeholder="要开台的卡座编号" /></label>
         <label>订台号（有预订必填）<input data-testid="bar-new-session-reservation" value={newSession.reservationId} onChange={(event) => setNewSession((p) => ({ ...p, reservationId: event.target.value }))} placeholder="客人到店开台填该台位的订台号" /></label>
         <label>人数<input data-testid="bar-new-session-guests" type="number" min={1} value={newSession.guestCount} onChange={(event) => setNewSession((p) => ({ ...p, guestCount: event.target.value }))} placeholder="人数" /></label>
         {newSession.reservationId.trim()
@@ -683,8 +705,10 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
           : <label>销售（选填）<input data-testid="bar-new-session-sales" value={newSession.salesStaffId} onChange={(event) => setNewSession((p) => ({ ...p, salesStaffId: event.target.value }))} placeholder="销售编号" /></label>}
         {/* 第十八批 I 段 86-R3（BSM 第 1077 行「主责服务提供人按当日该场次排班指派到该卡座」）：卡座不填由服务端按排班指派。 */}
         <label>服务员（不填按排班自动指派；当班多人时填其一）<input data-testid="bar-new-session-service" value={newSession.serviceStaffId} onChange={(event) => setNewSession((p) => ({ ...p, serviceStaffId: event.target.value }))} placeholder="服务员编号" /></label>
-        <PermissionButton permissionsState={effectivePermissions} permissions={[BAR_SESSION_CREATE_PERMISSION]} disabled={submitting} onClick={() => void createSession()} data-testid="bar-new-session-submit">开台</PermissionButton>
+        <PermissionButton permissionsState={effectivePermissions} permissions={firstOrder.items.length ? [BAR_SESSION_CREATE_PERMISSION, BAR_ORDER_CREATE_PERMISSION] : [BAR_SESSION_CREATE_PERMISSION]} disabled={submitting || belowMinimum} disabledHint={belowMinimum ? "首单还没达到本台最低消费" : undefined} onClick={() => void createSession()} data-testid="bar-new-session-submit">开台</PermissionButton>
       </div>
+      {openTable ? <BarOpenFirstOrder key={openTable.id} api={api} barId={openTable.barId ?? newSession.barId} minConsumptionCent={openTable.minConsumptionCent ?? 0} onChange={setFirstOrder} /> : null}
+      {firstOrderId ? <p data-testid="bar-first-order-done">已开台并提交首单，<TraceLink navigateTo={navigateTo} pageId="ADM-BAR-002" objectId={firstOrderId}>去订单页收款</TraceLink></p> : null}
       {barError ? <div data-testid="bar-create-error" className="admin-inline-error">{barError}</div> : null}
 
       <AdminDataState loading={loading} error={error} empty={tables.length === 0 && reservations.length === 0 && sessions.length === 0} onRetry={reload}>
@@ -761,8 +785,8 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
 
         <h3>订台预定</h3>
         <label><input type="checkbox" data-testid="bar-reservations-include-archived" checked={includeArchivedReservations} onChange={(event) => { includeArchivedReservationsRef.current = event.target.checked; setIncludeArchivedReservations(event.target.checked); void reload(); }} />显示已存档订台</label>
-        {/* 第十八批 AK 段第 230 条 230-R2（BSM:1058）：选中行为已预订、且持人工取消订台权限才出现。 */}
-        {selectedReservation?.status === "reserved" ? (
+        {/* 第十八批 AK 段第 230 条 230-R2（BSM:1058）：选中行为已预订、且持人工取消订台权限才出现；741-R6：已开台（占台已退出）的不再出现。 */}
+        {selectedReservation?.status === "reserved" && selectedReservation.holdStatus !== "released" ? (
           <Can permissionsState={effectivePermissions} permissions={[BAR_RESERVATION_CANCEL_PERMISSION]}>
             <div className="admin-form-row" data-testid="bar-reservation-cancel-form">
               <span>选中订台：{selectedReservation.id}（卡座 {selectedReservation.tableId ?? "—"}）</span>
@@ -776,9 +800,9 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
         ) : (
         <div className="admin-table-scroll">
           <table className="admin-table" data-testid="bar-reservations-table">
-            <thead><tr><th>选择</th><th>预定号</th><th>卡座</th><th>人数</th><th>订台备注</th><th>定金状态</th><th>状态</th><th>操作</th><th>详情</th></tr></thead>
+            <thead><tr><th>选择</th><th>预定号</th><th>卡座</th><th>人数</th><th>订台备注</th><th>定金状态</th><th>状态</th><th>到店时间</th><th>释放原因</th><th>操作</th><th>详情</th></tr></thead>
             <tbody>{reservations.length === 0 ? (
-              <tr><td colSpan={9} className="admin-muted-action">暂无订台预定</td></tr>
+              <tr><td colSpan={11} className="admin-muted-action">暂无订台预定</td></tr>
             ) : pagedReservations.pageRows.map((row) => (
               <tr key={row.id} className="admin-row-clickable" tabIndex={0} data-testid={`bar-reservation-row-${row.id}`}
                 onClick={() => openReservationDetail(row)}
@@ -790,6 +814,8 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
                 <td>{row.remark ?? "-"}</td>
                 <td>{formatBusinessStatus(row.depositStatus)}</td>
                 <td>{reservationArchiveLabel(row) ?? formatBusinessStatus(row.status)}</td>
+                <td>{cnDate(row.arrivedAt)}</td>
+                <td>{holdReleaseReasonLabel(row)}</td>
                 <td onClick={(event) => event.stopPropagation()}><BarReservationLifecycleActions api={api} user={user} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} row={row} onChanged={reload} /></td>
               <td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看订台预定详情" onClick={(event) => { event.stopPropagation(); openReservationDetail(row); }}>查看详情</button></td></tr>
             ))}</tbody>
@@ -797,6 +823,8 @@ export function BarTableSessionsPage({ api, user, setActionResult, setGlobalErro
           <TablePager testid="bar-reservations-pager" page={pagedReservations.page} pageCount={pagedReservations.pageCount} total={pagedReservations.total} onPrev={pagedReservations.prev} onNext={pagedReservations.next} />
         </div>
         )}
+
+        <BarInvitationEntryReviewPanel api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} />
 
         <h3>卡座</h3>
         <div className="admin-table-scroll">

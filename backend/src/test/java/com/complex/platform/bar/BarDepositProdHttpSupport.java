@@ -1,0 +1,267 @@
+package com.complex.platform.bar;
+
+// 文件版本：V0.01
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import com.complex.platform.support.AdmissionReviewFixture;
+import com.complex.platform.support.WebLoginFixture;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+/**
+ * 第十八批 EI 段第 741 条订台定金用例共用底座：prod 档、店员真实网页登录、蛇形键真实请求；造一家酒吧，凭已付 200 元微信定金的订台开包厢，
+ * 走开账单、收款、挂单、转坏账、并台并单与关台的真实接口。不开测试事务，造数留库，编号带纳秒后缀。
+ */
+@AutoConfigureMockMvc
+@ActiveProfiles("prod")
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:postgresql://127.0.0.1:5432/complex_test",
+        "spring.datasource.username=complex",
+        "spring.datasource.password=${COMPLEX_DATABASE_PASSWORD:complex_dev_pwd}",
+        "complex.database.credential-separation.enforced=false",
+        "refund.tiered_authorization.enabled=true",
+        "ticket.credential.signing.secret=prod-test-ticket-signing-secret-32-bytes-minimum",
+        "bar.invitation.signing.secret=prod-test-bar-invitation-signing-secret-32-bytes-minimum",
+        "compliance.wecom.webhook.signing.secret=prod-test-wecom-webhook-signing-secret-32-bytes-minimum",
+        "keyvault.keys.pii=prod-test-pii-keyvault-secret-32-bytes-minimum",
+        "keyvault.keys.pii-index=prod-test-pii-index-blind-secret-32-bytes-minimum"
+})
+abstract class BarDepositProdHttpSupport {
+
+    /** 台位最低消费 680 元；干红每瓶 100 元，7 瓶即达标。 */
+    static final long MIN = 68_000L;
+    static final long DEPOSIT = 20_000L;
+
+    @DynamicPropertySource
+    static void masterPublicKey(DynamicPropertyRegistry registry) {
+        WebLoginFixture.masterPublicKey(registry);
+    }
+
+    @Autowired MockMvc mockMvc;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired ObjectMapper json;
+
+    final String s = Long.toString(System.nanoTime());
+    final String project = "dep_prj_" + s;
+    final String company = "dep_be_" + s;
+    final String bar = "dep_bar_" + s;
+    final String space = "dep_space_" + s;
+    final String wine = "dep_wine_" + s;
+    final String clerkId = "usr_dep_clerk_" + s;
+    final AtomicInteger seq = new AtomicInteger();
+    WebLoginFixture web;
+    RequestPostProcessor clerk;
+
+    @BeforeEach
+    void seedBar() throws Exception {
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex',?,'active',now(),now())",
+                project, "定金综合体" + s);
+        jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) VALUES(?,?,'management_company','active',now(),now())",
+                company, "定金经营主体" + s);
+        jdbc.update("INSERT INTO business_entity_projects(business_entity_id,project_id) VALUES(?,?)", company, project);
+        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,business_entity_id,contract_entity_id,settlement_entity_id,project_id,status,created_at,updated_at)"
+                + " VALUES(?,?,'bar',?,?,?,?,'active',now(),now())", bar, "定金酒吧" + s, company, company, company, project);
+        jdbc.update("INSERT INTO spaces(id,project_id,merchant_id,space_name,space_type,area_square_meter,status,created_at,updated_at)"
+                + " VALUES(?,?,?,'包厢区','unit',20,'active',now(),now())", space, project, bar);
+        // 包厢开账单要有该营业日已批准的收费规则（服务费率取 0，账单金额即消费额）。
+        jdbc.update("""
+                INSERT INTO bar_payroll_rules(id, rule_kind, project_id, merchant_id, effective_from, version, rule_json, reason, status,
+                    platform_company_id, created_by)
+                VALUES (?, 'charge', ?, NULL, ?, 'V0.01', ?::jsonb, '服务费 0', 'approved', ?, 'usr_dep')
+                """, "bpr_dep_" + s, project, java.sql.Date.valueOf(LocalDate.of(2020, 1, 1)),
+                json.writeValueAsString(new BarPayrollRequests.RuleValues(0, 0, 2000, null, null, null, List.of())), company);
+        jdbc.update("INSERT INTO bar_products (id, bar_id, merchant_id, product_name, product_type, price_cent, currency, stock_location_id,"
+                + " stock_deduction_required, status, created_at, updated_at)"
+                + " VALUES (?, ?, ?, '干红', 'beverage', 10000, 'CNY', 'default', FALSE, 'active', now(), now())", wine, bar, bar);
+        web = new WebLoginFixture(mockMvc, jdbc);
+        clerk = new AdmissionReviewFixture(jdbc).webApplicant(web, clerkId, "usr_dep_mgr_" + s, project, bar,
+                "bar.table_session.create", "bar.table_session.transfer", "bar.table_session.merge", "bar.table_session.split",
+                "bar.table.open_close", "bar.order.create", "finance.payment.register", "bar.order_item.void", "bar.bill.adjust",
+                "bar.bill.split_merge", "bar.bill.hang", "bar.bill.hang_cancel", "bar.reservation.cancel");
+    }
+
+    // ---------- 造数 ----------
+
+    String table(long minCent) {
+        String id = "dep_tbl_" + s + "_" + seq.incrementAndGet();
+        jdbc.update("INSERT INTO bar_tables(id,bar_id,merchant_id,table_code,table_name,table_type,capacity,allowed_pass_free_guest_count,"
+                + "min_consumption_cent,currency,status,created_at,updated_at,space_id) VALUES(?,?,?,?,'包厢','vip',4,4,?,'CNY','active',now(),now(),?)",
+                id, bar, bar, "D" + id, minCent, space);
+        return id;
+    }
+
+    /** 客人自助订台：200 元微信定金已付、占着台位。 */
+    String reservation(String table) {
+        String id = "dep_res_" + s + "_" + seq.incrementAndGet();
+        jdbc.update("INSERT INTO bar_reservations(id,bar_id,merchant_id,table_id,reserved_at,guest_count,deposit_amount_cent,deposit_status,deposit_channel,"
+                + "deposit_paid_at,order_source,status,created_at,updated_at,latest_arrival_at,hold_status)"
+                + " VALUES(?,?,?,?,now() + interval '1 hour',2,?,'paid','wechat',now(),'miniapp','reserved',now(),now(),now() + interval '2 hours','held')",
+                id, bar, bar, table, DEPOSIT);
+        return id;
+    }
+
+    /** 凭订台开的一台；order 为开台首单（没带首单为空）。 */
+    record Seat(String table, String reservation, String session, String order) {
+    }
+
+    Seat seat(long minCent, int bottles) throws Exception {
+        String table = table(minCent);
+        String reservation = reservation(table);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("idempotency_key", key("open"));
+        body.put("bar_id", bar);
+        body.put("table_id", table);
+        body.put("reservation_id", reservation);
+        body.put("guest_count", 2);
+        if (bottles > 0) {
+            body.put("items", List.of(Map.of("product_id", wine, "quantity", bottles)));
+        }
+        JsonNode opened = ok(send(clerk, "/api/v1/bar/table-sessions", body));
+        return new Seat(table, reservation, opened.path("id").asText(), opened.path("first_order_id").asText(null));
+    }
+
+    // ---------- 收银 ----------
+
+    String order(String table, int bottles) throws Exception {
+        return ok(send(clerk, "/api/v1/bar/orders", Map.of("idempotency_key", key("order"), "bar_id", bar, "table_id", table,
+                "items", List.of(Map.of("product_id", wine, "quantity", bottles))))).path("id").asText();
+    }
+
+    String bill(String order) throws Exception {
+        return ok(send(clerk, "/api/v1/bar/orders/" + order + "/bill", Map.of("idempotency_key", key("bill")))).path("id").asText();
+    }
+
+    void settle(String bill, long amountCent) throws Exception {
+        String key = key("settle");
+        ok(send(clerk, "/api/v1/bar/bills/" + bill + "/settle", Map.of("idempotency_key", key, "payment_id", key,
+                "settlement_amount_cent", amountCent, "payment_channel", "cash")));
+    }
+
+    /** 把这笔定金改成现金付的。 */
+    void paidInCash(String reservation) {
+        jdbc.update("UPDATE bar_reservations SET deposit_channel = 'cash' WHERE id = ?", reservation);
+    }
+
+    /** 收银台退现金定金：当班收银开班、登记，另一名收银确认；再确认一次与再登记一次都被拒。 */
+    void refundAtTheCounter(String reservation) throws Exception {
+        jdbc.update("INSERT INTO contracts(id,merchant_id,contract_subject_id,settlement_subject_id,effective_date,expiry_date,lifecycle_status,"
+                + "allowed_business_scope,created_at,updated_at) VALUES(?,?,?,?,current_date-1,current_date+365,'effective','[\"bar\"]'::jsonb,now(),now())",
+                "dep_ctb_" + s, bar, bar, bar);
+        String cashierId = "usr_dep_cash_" + s;
+        RequestPostProcessor cashier = web.staff(cashierId, "staff", project, bar, "bar.shift.manage");
+        RequestPostProcessor colleague = web.staff("usr_dep_cash2_" + s, "staff", project, bar, "bar.shift.manage");
+        ok(send(cashier, "/api/v1/bar/shifts/open", Map.of("idempotency_key", key("shift"), "bar_id", bar,
+                "cashier_user_id", cashierId, "opening_cash_cent", 50_000)));
+        String path = "/api/v1/bar/reservations/" + reservation + "/deposit-cash-refund";
+        ok(send(cashier, path, Map.of("idempotency_key", key("cash-register"))));
+        assertThat(ok(send(colleague, path + "/confirm", Map.of("idempotency_key", key("cash-confirm")))).path("amount_cent").asLong())
+                .isEqualTo(DEPOSIT);
+        rejected(send(colleague, path + "/confirm", Map.of("idempotency_key", key("cash-confirm"))), 409, "BAR_DEPOSIT_CASH_REFUND_UNAVAILABLE");
+        rejected(send(cashier, path, Map.of("idempotency_key", key("cash-register"))), 409, "BAR_DEPOSIT_CASH_REFUND_UNAVAILABLE");
+    }
+
+    void suspend(String order) throws Exception {
+        ok(send(clerk, "/api/v1/bar/orders/" + order + "/suspend", Map.of("idempotency_key", key("hang"), "reason", "客人称明天来付")));
+    }
+
+    void badDebt(RequestPostProcessor who, String order) throws Exception {
+        ok(send(who, "/api/v1/bar/orders/" + order + "/suspension/bad-debt",
+                Map.of("idempotency_key", key("bad-debt"), "reason", "客人失联，确认无法收回")));
+    }
+
+    void mergeBills(String primary, String secondary) throws Exception {
+        ok(send(clerk, "/api/v1/bar/bills/" + primary + "/merge",
+                Map.of("idempotency_key", key("bill-merge"), "merged_bill_id", secondary, "reason", "客人要求合并结账")));
+    }
+
+    void mergeTables(Seat primary, Seat merged) throws Exception {
+        ok(send(clerk, "/api/v1/bar/table-sessions/" + primary.session() + "/merge", Map.of("idempotency_key", key("table-merge"),
+                "merged_session_id", merged.session(), "reason", "两桌拼在一起", "primary_session_version", version(primary.session()),
+                "merged_session_version", version(merged.session()))));
+    }
+
+    MockHttpServletResponse close(String session) throws Exception {
+        return send(clerk, "/api/v1/bar/table-sessions/" + session + "/service-close",
+                Map.of("idempotency_key", key("close"), "session_version", version(session), "reason", "客人离开"));
+    }
+
+    MockHttpServletResponse cancel(String reservation) throws Exception {
+        return send(clerk, "/api/v1/bar/reservations/" + reservation + "/cancel",
+                Map.of("idempotency_key", key("cancel"), "reason", "客人来电取消"));
+    }
+
+    /** 须主管复核的动作：首次提交 409 建复核单，批准后原样再提交。 */
+    JsonNode reviewed(String path, String actionType, Map<String, Object> body) throws Exception {
+        rejected(send(clerk, path, body), 409, "ADMISSION_BLOCKED");
+        assertThat(jdbc.update("UPDATE supervisor_review_decisions SET review_status = 'approved', decision = 'approved', reviewer_level = 3"
+                + " WHERE action_type = ? AND initiated_by = ? AND review_status = 'pending_review'", actionType, clerkId))
+                .as("前置：主管批准复核单").isEqualTo(1);
+        return ok(send(clerk, path, body));
+    }
+
+    // ---------- 断言 ----------
+
+    Map<String, Object> deposit(String reservation) {
+        return jdbc.queryForMap("SELECT deposit_status, deposit_settlement, deposit_channel, customer_id FROM bar_reservations WHERE id = ?", reservation);
+    }
+
+    void depositStillPaid(String reservation) {
+        assertThat(deposit(reservation)).containsEntry("deposit_status", "paid").containsEntry("deposit_settlement", null);
+    }
+
+    /** 达标原路退款应付的笔数（一笔定金至多一笔）。 */
+    int refundPayables(String reservation) {
+        return jdbc.queryForObject("SELECT count(*) FROM ar_ap_items WHERE source_type = 'bar_deposit_refund' AND source_id = ?", Integer.class, reservation);
+    }
+
+    int audits(String event, String reservation) {
+        return jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE event_name = ? AND business_id = ?", Integer.class, event, reservation);
+    }
+
+    long version(String session) {
+        return jdbc.queryForObject("SELECT session_version FROM bar_table_sessions WHERE id = ?", Long.class, session);
+    }
+
+    // ---------- 请求 ----------
+
+    String key(String tag) {
+        return "dep-" + tag + "-" + seq.incrementAndGet() + "-" + s;
+    }
+
+    MockHttpServletResponse send(RequestPostProcessor who, String path, Map<String, Object> body) throws Exception {
+        return mockMvc.perform(post(path).with(who).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
+                .andReturn().getResponse();
+    }
+
+    JsonNode ok(MockHttpServletResponse response) throws Exception {
+        String text = response.getContentAsString(StandardCharsets.UTF_8);
+        assertThat(response.getStatus()).as(text).isEqualTo(200);
+        return json.readTree(text).path("data");
+    }
+
+    void rejected(MockHttpServletResponse response, int status, String detailCode) throws Exception {
+        String text = response.getContentAsString(StandardCharsets.UTF_8);
+        assertThat(response.getStatus()).as(text).isEqualTo(status);
+        assertThat(json.readTree(text).path("detail_code").asText()).as(text).isEqualTo(detailCode);
+    }
+}

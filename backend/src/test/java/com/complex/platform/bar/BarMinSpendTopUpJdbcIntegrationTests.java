@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -104,8 +104,8 @@ class BarMinSpendTopUpJdbcIntegrationTests {
     void transferToHigherMinimumShowsGapBlocksSettleAndTopUpClearsIt() throws Exception {
         String roomA = room(10000L);
         String roomB = room(40000L);
-        String session = open(roomA);
-        String order = order(roomA);
+        String session = open(roomA, 1);
+        String order = firstOrder(roomA);
         String bill = bill(order);
         transfer(session, roomB).andExpect(status().isOk());
 
@@ -148,8 +148,8 @@ class BarMinSpendTopUpJdbcIntegrationTests {
     void toppedUpGapCountsTowardSalesCommissionBase() throws Exception {
         String roomA = room(10000L);
         String roomB = room(40000L);
-        String session = open(roomA);
-        String order = order(roomA);
+        String session = open(roomA, 1);
+        String order = firstOrder(roomA);
         String bill = bill(order);
         transfer(session, roomB).andExpect(status().isOk());
         post(clerk, "/api/v1/bar/bills/" + bill + "/adjustments", topUpBody("mst-topup-" + s, 30000L)).andExpect(status().isOk());
@@ -174,8 +174,8 @@ class BarMinSpendTopUpJdbcIntegrationTests {
     void settledBillThenTransferToHigherMinimumIsToppedUpOnANewBillBeforeClose() throws Exception {
         String roomA = room(10000L);
         String roomB = room(40000L);
-        String session = open(roomA);
-        String order = order(roomA);
+        String session = open(roomA, 1);
+        String order = firstOrder(roomA);
         String bill = bill(order);
         settle(bill, 10000L).andExpect(status().isOk());
         transfer(session, roomB).andExpect(status().isOk());
@@ -208,8 +208,8 @@ class BarMinSpendTopUpJdbcIntegrationTests {
     @Test
     void retainedRefundIsDeductedFromRefundableAndCannotBeRetainedAgain() throws Exception {
         String room = room(30000L);
-        open(room);
-        String bill = bill(order(room, 3));
+        open(room, 3);
+        String bill = bill(firstOrder(room));
         settle(bill, 30000L).andExpect(status().isOk());
 
         approvedRefund(bill, 10000L).andExpect(status().isOk())
@@ -269,27 +269,19 @@ class BarMinSpendTopUpJdbcIntegrationTests {
         return id;
     }
 
-    /** 后台卡座页「开台」：体 idempotency_key、bar_id、table_id、guest_count。 */
-    private String open(String table) throws Exception {
+    /** 后台卡座页「开台」：体 idempotency_key、bar_id、table_id、guest_count；第十八批 EI 段 739-R1：有低消的包厢同时提交达标的首单。 */
+    private String open(String table, int bottles) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("idempotency_key", "mst-open-" + seq.incrementAndGet() + "-" + s);
         body.put("bar_id", bar);
         body.put("table_id", table);
         body.put("guest_count", 2);
+        body.put("items", List.of(Map.of("product_id", wine, "quantity", bottles)));
         return CustomerTicketPaymentFixture.read(post(clerk, "/api/v1/bar/table-sessions", body).andExpect(status().isOk()), "$.data.id");
     }
 
-    private String order(String table) throws Exception {
-        return order(table, 1);
-    }
-
-    private String order(String table, int bottles) throws Exception {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("idempotency_key", "mst-order-" + seq.incrementAndGet() + "-" + s);
-        body.put("bar_id", bar);
-        body.put("table_id", table);
-        body.put("items", List.of(Map.of("product_id", wine, "quantity", bottles)));
-        return CustomerTicketPaymentFixture.read(post(clerk, "/api/v1/bar/orders", body).andExpect(status().isOk()), "$.data.id");
+    private String firstOrder(String table) {
+        return jdbc.queryForObject("SELECT id FROM bar_orders WHERE table_id = ?", String.class, table);
     }
 
     private String bill(String order) throws Exception {

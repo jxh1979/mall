@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -324,8 +324,8 @@ class BarGiftConsumerTests {
     private static final class CapturingBarRepository implements BarRepository {
         @Override public void setReservationArchiveReason(String id, String reason) { }
         @Override
-        public java.util.Set<String> listActiveReservedTableIds() {
-            return java.util.Set.of();
+        public Map<String, String> listActiveReservedTableIds() {
+            return Map.of();
         }
 
         private final Map<String, BarTableRecord> tables = new LinkedHashMap<>();

@@ -10,6 +10,8 @@ public record BarTableAvailabilityRecord(
         int capacity,
         long minConsumptionCent,
         String status,
-        boolean reserved
+        boolean reserved,
+        // 第十八批 EI 段 739-R5（BSM:1059「到店开台」）：正占着该台位的订台号，平板为该客人开台时带上；没有为空。
+        String heldReservationId
 ) {
 }

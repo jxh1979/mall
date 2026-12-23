@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 package com.complex.platform.gate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -225,6 +225,83 @@ class TabletFunctionsJdbcIntegrationTests {
         assertThat(rejections()).isZero();
     }
 
+    /**
+     * 第十八批 EI 段 739-R5（BSM:1065「所选可计入最低消费的商品金额达到该台位适用的最低消费，才能确认开台并提交首单」；BSM:944「选择酒水、套餐和数量，并校验最低消费」；
+     * BSM:1059「已预留只能经取消订台、超时释放、到店开台三条路径退出」）：平板在有低消的卡座上开台与首单一次提交；已预留的台，可用台位清单带出占台的订台号，
+     * 带着它开台即退出占台，不带则 409；关台不在平板清单内。
+     */
+    @Test
+    void tabletOpensMinimumSpendSeatTogetherWithTheFirstOrder() throws Exception {
+        String token = seed();
+        String space = "space_b159tf_" + suffix;
+        jdbc.update("INSERT INTO spaces (id, project_id, merchant_id, space_name, space_type, status, created_at, updated_at)"
+                + " VALUES (?, ?, ?, '平板开台卡座区', 'unit', 'active', now(), now())", space, project, bar);
+        String walkIn = minSpendSeat("walk", space);
+        String booked = minSpendSeat("booked", space);
+        String waiting = minSpendSeat("waiting", space);
+        String reservation = heldReservation(booked);
+        heldReservation(waiting);
+
+        assertThat(availability(token, walkIn).path("reserved").asBoolean()).isFalse();
+        assertThat(availability(token, walkIn).hasNonNull("held_reservation_id")).isFalse();
+        JsonNode bookedRow = availability(token, booked);
+        assertThat(bookedRow.path("reserved").asBoolean()).isTrue();
+        assertThat(bookedRow.path("held_reservation_id").asText()).isEqualTo(reservation);
+
+        JsonNode opened = data(openSeat(token, walkIn, null).andExpect(status().isOk()).andReturn());
+        assertThat(jdbc.queryForObject("SELECT table_id FROM bar_orders WHERE id = ?", String.class, opened.path("first_order_id").asText()))
+                .isEqualTo(walkIn);
+        openSeat(token, booked, reservation).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT hold_status FROM bar_reservations WHERE id = ?", String.class, reservation)).isEqualTo("released");
+        assertThat(rejections()).isZero();
+
+        mockMvc.perform(tablet(post("/api/v1/bar/table-sessions/" + opened.path("id").asText() + "/service-close"), token)
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("idempotency_key", "b159tf-close-" + suffix, "reason", "客人离店"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail_code").value("TERMINAL_NOT_ALLOWED"));
+        openSeat(token, waiting, null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail_code").value("BAR_TABLE_ALREADY_RESERVED"));
+    }
+
+    /** 平板「开台并下单」的发法：两瓶共 100 元，低消 100 元。 */
+    private org.springframework.test.web.servlet.ResultActions openSeat(String token, String seat, String reservation) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("idempotency_key", "b159tf-open-" + seat);
+        body.put("bar_id", bar);
+        body.put("table_id", seat);
+        if (reservation != null) {
+            body.put("reservation_id", reservation);
+        }
+        body.put("guest_count", 2);
+        body.put("items", List.of(Map.of("product_id", product, "quantity", "2")));
+        return mockMvc.perform(tablet(post("/api/v1/bar/table-sessions"), token).contentType(MediaType.APPLICATION_JSON).content(json(body)));
+    }
+
+    private JsonNode availability(String token, String seat) throws Exception {
+        for (JsonNode row : data(mockMvc.perform(tablet(get("/api/v1/bar/tables/availability"), token)).andExpect(status().isOk()).andReturn()).path("items")) {
+            if (seat.equals(row.path("id").asText())) {
+                return row;
+            }
+        }
+        throw new AssertionError("可用台位清单没有 " + seat);
+    }
+
+    private String minSpendSeat(String tag, String space) {
+        String id = "seat_b159tf_" + tag + "_" + suffix;
+        jdbc.update("INSERT INTO bar_tables (id, bar_id, merchant_id, table_code, table_name, table_type, capacity, allowed_pass_free_guest_count,"
+                + " min_consumption_cent, currency, status, created_at, updated_at, space_id)"
+                + " VALUES (?, ?, ?, ?, '卡座', 'card_seat', 4, 0, 10000, 'CNY', 'active', now(), now(), ?)", id, bar, bar, "S-" + tag + "-" + suffix, space);
+        return id;
+    }
+
+    private String heldReservation(String seat) {
+        String id = "res_" + seat;
+        jdbc.update("INSERT INTO bar_reservations (id, bar_id, merchant_id, table_id, reserved_at, guest_count, deposit_amount_cent, deposit_status,"
+                + " order_source, status, hold_status, latest_arrival_at, created_at, updated_at)"
+                + " VALUES (?, ?, ?, ?, now(), 2, 0, 'not_required', 'staff', 'reserved', 'held', now() + interval '2 hours', now(), now())", id, bar, bar, seat);
+        return id;
+    }
+
     /** ③ 清单外的读写都拒并留痕；④ 同一员工换后台网页会话办核销预检不受平板清单约束。 */
     @Test
     void tabletIsRejectedOutsideBarOrderingWhileWebSessionIsNot() throws Exception {
@@ -330,7 +407,7 @@ class TabletFunctionsJdbcIntegrationTests {
                 VALUES (?, ?, ?, 'tablet', 'space', ?, 'bound', now(), now())
                 """, "td_b35tf_" + suffix, device, device, bar);
         new StaffRequestFixture(jdbc).staff(user, "staff", project, bar, "bar.order.create", "finance.payment_intent.create",
-                "finance.payment.register", "verification.execute", "service.order.create", "bar.reservation.view",
+                "finance.payment.register", "verification.execute", "service.order.create", "bar.reservation.view", "bar.table_session.create",
                 "bar.product.view", "bar.product.manage");
         jdbc.update("""
                 INSERT INTO auth_credentials (user_id, password_hash, password_algo, failed_attempt_count, locked_until,

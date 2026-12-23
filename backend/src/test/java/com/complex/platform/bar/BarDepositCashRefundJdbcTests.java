@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
@@ -82,6 +82,7 @@ class BarDepositCashRefundJdbcTests {
     private RequestPostProcessor cashier;
     private RequestPostProcessor mate;
     private RequestPostProcessor manager;
+    private RequestPostProcessor payer;
     private RequestPostProcessor admin;
     private RequestPostProcessor finance;
 
@@ -111,10 +112,11 @@ class BarDepositCashRefundJdbcTests {
                 now, now, null, null, null, false, null, null, null));
         staffs = new StaffRequestFixture(jdbc);
         admin = staffs.staff("usr_dcr_admin_" + s, "platform_admin", project, null, "terminal.device.bind", "bar.shift.manage",
-                "bar.table_session.create", "bar.order.create", "finance.daily_close.manage", "finance.daily_close.lock");
+                "bar.table_session.create", "bar.order.create", "finance.payment.register", "finance.daily_close.manage", "finance.daily_close.lock");
         cashier = staffs.staff(cashierId, "staff", project, bar, CASHIER);
         mate = staffs.staff(mateId, "staff", project, bar, CASHIER);
         manager = staffs.staff(managerId, "staff", project, bar, "bar.reservation.cancel", "bar.shift.manage");
+        payer = staffs.staff("usr_dcr_p_" + s, "staff", project, bar, "bar.order.create", "finance.payment.register");
         finance = staffs.staff("usr_dcr_f_" + s, "staff", project, null, "finance.refund.create", "finance.payment.register",
                 "finance.ar_ap.view");
         jdbc.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,registration_status,status,created_at,updated_at)"
@@ -135,7 +137,7 @@ class BarDepositCashRefundJdbcTests {
         String booking = reached("a", cashier);
         list(cashier).andExpect(jsonPath("$.data.items", hasSize(1)))
                 .andExpect(jsonPath("$.data.items[0].reservation_id").value(booking))
-                .andExpect(jsonPath("$.data.items[0].table_name").value("卡座"))
+                .andExpect(jsonPath("$.data.items[0].table_name").value("散台"))
                 .andExpect(jsonPath("$.data.items[0].amount_cent").value(20_000))
                 .andExpect(jsonPath("$.data.items[0].refund_reason").value("达到最低消费，定金退回"))
                 .andExpect(jsonPath("$.data.items[0].registered_by").value(nullValue()))
@@ -234,7 +236,7 @@ class BarDepositCashRefundJdbcTests {
 
     /**
      * 第 893 条（PGM:303「不会因为重试就重复扣款、重复入账」）：一体机先后建的两个订台都达标，两笔待退定金各有各的应付、金额各是自己的，
-     * 待退列表两行都在；退掉第一笔不动第二笔；点单重放不多出应付。
+     * 待退列表两行都在；退掉第一笔不动第二笔；收款重放不多出应付。
      */
     @Test
     void twoBookingsKeepTheirOwnRefunds() throws Exception {
@@ -247,7 +249,7 @@ class BarDepositCashRefundJdbcTests {
 
         register(cashier, first, "two1").andExpect(status().isOk());
         confirm(mate, first, "two1").andExpect(status().isOk());
-        order("table_dcr_two2_" + s, cashier);
+        settle("table_dcr_two2_" + s, payer);
         assertThat(refundLines()).containsExactlyInAnyOrder(first + ":20000:settled", second + ":30000:pending_payment");
     }
 
@@ -349,13 +351,13 @@ class BarDepositCashRefundJdbcTests {
         assertThat(deposit(booking)).containsEntry("deposit_status", "paid");
     }
 
-    /** 账号不挂本酒吧、当日派驻到本酒吧的员工可以当确认人；达标应付没有商户归属（平台侧账号点单触发）也不影响。 */
+    /** 账号不挂本酒吧、当日派驻到本酒吧的员工可以当确认人；平台侧账号开台的，达标应付照样落在这家酒吧（第十八批 EI 段 741-R2）。 */
     @Test
-    void dispatchedStaffMayConfirmEvenWhenThePayableHasNoMerchant() throws Exception {
+    void dispatchedStaffMayConfirmARefundBookedToTheBar() throws Exception {
         openShift(cashier, cashierId, 0);
         String booking = reached("disp", admin);
         assertThat(jdbc.queryForMap("SELECT merchant_id FROM ar_ap_items WHERE source_type = 'bar_deposit_refund' AND source_id = ?", booking))
-                .containsEntry("merchant_id", null);
+                .containsEntry("merchant_id", bar);
         String dispatchedId = "usr_dcr_d_" + s;
         RequestPostProcessor dispatched = staffs.staff(dispatchedId, "staff", project, null, "bar.shift.manage");
         jdbc.update("INSERT INTO staff_dispatch_records (id, user_id, company_id, merchant_id, project_id, start_date, status)"
@@ -514,7 +516,7 @@ class BarDepositCashRefundJdbcTests {
         return mockMvc.perform(post(path).with(who).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)));
     }
 
-    /** 一笔已付现金定金、开台点单达到最低消费（100 元）的订台；who 开台点单。 */
+    /** 一笔已付现金定金、开台首单达到最低消费（100 元）并已付清的订台；who 开台点单，账单由没开班的同事收 POS，不进钱箱（平台侧账号开的台由它自己收）。 */
     private String reached(String tag, RequestPostProcessor who) throws Exception {
         String table = table(tag);
         String booking = kioskReservation(table, tag.hashCode());
@@ -525,15 +527,20 @@ class BarDepositCashRefundJdbcTests {
 
     private void consume(String booking, String table, RequestPostProcessor who) throws Exception {
         body(who, "/api/v1/bar/table-sessions", Map.of("idempotency_key", "dcr-session-" + table, "bar_id", bar, "table_id", table,
-                "reservation_id", booking, "guest_count", 2)).andExpect(status().isOk());
-        order(table, who);
+                "reservation_id", booking, "guest_count", 2, "items", List.of(Map.of("product_id", wine, "quantity", 1))))
+                .andExpect(status().isOk());
+        RequestPostProcessor till = who == admin ? admin : payer;
+        body(till, "/api/v1/bar/orders/" + jdbc.queryForObject("SELECT id FROM bar_orders WHERE table_id = ?", String.class, table) + "/bill",
+                Map.of("idempotency_key", "dcr-bill-" + table)).andExpect(status().isOk());
+        settle(table, till);
         assertThat(payableStatus(booking)).isEqualTo("pending_payment");
     }
 
-    /** 同一张桌只有一个点单编号，再调即重放。 */
-    private void order(String table, RequestPostProcessor who) throws Exception {
-        body(who, "/api/v1/bar/orders", Map.of("idempotency_key", "dcr-order-" + table, "bar_id", bar, "table_id", table,
-                "items", List.of(Map.of("product_id", wine, "quantity", 1)))).andExpect(status().isOk());
+    /** 付清这张桌的账单；同一张桌只有一个收款编号，再调即重放。 */
+    private void settle(String table, RequestPostProcessor till) throws Exception {
+        String bill = jdbc.queryForObject("SELECT b.id FROM bar_bills b JOIN bar_orders o ON o.id = b.order_id WHERE o.table_id = ?", String.class, table);
+        body(till, "/api/v1/bar/bills/" + bill + "/settle", Map.of("idempotency_key", "dcr-settle-" + table, "payment_id", "dcr-settle-" + table,
+                "settlement_amount_cent", 10_000, "payment_channel", "pos", "pos_transaction_no", "POS-" + table)).andExpect(status().isOk());
     }
 
     /** 本酒吧全部达标退回应付：订台号:金额:状态。 */
@@ -613,7 +620,7 @@ class BarDepositCashRefundJdbcTests {
         String id = "table_dcr_" + tag + "_" + s;
         jdbc.update("INSERT INTO bar_tables (id, bar_id, merchant_id, table_code, table_name, table_type, capacity, allowed_pass_free_guest_count,"
                 + " min_consumption_cent, currency, status, space_id, created_at, updated_at)"
-                + " VALUES (?, ?, ?, ?, '卡座', 'card_seat', 6, 2, 10000, 'CNY', 'active', ?, now(), now())",
+                + " VALUES (?, ?, ?, ?, '散台', 'loose_table', 6, 0, 10000, 'CNY', 'active', ?, now(), now())",
                 id, bar, bar, "R-" + tag + "-" + s, "space_dcr_" + s);
         return id;
     }

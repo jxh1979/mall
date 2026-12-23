@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 // 订台、我的订台与邀请函、接受邀请（BSM「官方 App 和小程序都可以订台，订台需要支付定金；订台页面须写明该卡座适用的最低消费金额与服务费比例」；
 // BSM「客人自助订台必须支付定金……每一笔订台都必须填写最晚到店时间」；BSM「订卡客人可在 App/小程序查看自己的订卡邀请函二维码（注明酒吧、卡座、
 // 可进人数），转发给朋友；朋友在 App/小程序确认接受后占一个名额……可把尚未入场的被邀请人移出邀请函」；第十三批裁决第 4 条「酒吧员工确认后签发」）：
@@ -67,8 +67,11 @@ test("reserveFormTellsDepositRules", async () => {
   await flush();
   const rules = text(q(page, "#deposit-rules"));
   expect(rules).toContain("定金不抵扣消费、不计入最低消费累计");
-  expect(rules).toContain("在该台位的消费达到该台位适用的最低消费后，定金原路退回");
+  // 第十八批 EI 段第 741 条 741-R5（操作员规矩：定金等付清了再退）
+  expect(rules).toContain("在该台位的消费达到该台位适用的最低消费并付清全部应付款后，定金原路退回");
   expect(rules).toContain("到店未达最低消费、爽约或超时取消的，定金按规则没收");
+  // 第十八批 EI 段第 740 条 740-R5（BSM:1063「客人已到店但所选商品未达该台位最低消费、未能开台的……」）
+  expect(rules).toContain("已到店但所选商品未达最低消费、还没开台的，台位按该酒吧设定的时长再保留一段时间，到时仍未开台的自动释放、定金按规则没收。");
 });
 
 test("reserveRequiresLatestArrivalThenPaysDepositWithLaunchParamsUnchanged", async () => {

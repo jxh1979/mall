@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 import com.complex.platform.finance.PaymentIntentRecord;
 import java.util.List;
@@ -9,8 +9,8 @@ import java.util.Optional;
 public interface BarRepository {
     BarTableRecord saveTable(BarTableRecord table);
 
-    /** BYOD 一期空位视图：正被有效预留占着的台位 id 集（ROOT-03-R19 按 hold_status='held'）。 */
-    java.util.Set<String> listActiveReservedTableIds();
+    /** BYOD 一期空位视图：正被有效预留占着的台位 id → 占台的订台号（ROOT-03-R19 按 hold_status='held'）。 */
+    java.util.Map<String, String> listActiveReservedTableIds();
 
     /**
      * ROOT-03-R19（ENUM 第 100 行）：在台位行锁下占台——台位非空闲（已开台、待清台、停用）或已被其它订台占着时返回 false 不占；

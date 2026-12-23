@@ -1,6 +1,6 @@
 package com.complex.terminal
 
-// 文件版本：V0.35
+// 文件版本：V0.36
 
 import android.app.Activity
 import android.content.Intent
@@ -2694,12 +2694,14 @@ class MainActivity : Activity() {
             row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             grid.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
           }
-          val occupied = t.reserved == true || (t.status != null && t.status != "available" && t.status != "free")
+          // 第十八批 EI 段 739-R5（ENUM:100 台位状态）：状态文字与订位列表同一取法；改前按库里没有的状态码判，空闲台位也显示占用。
+          val label = barTableBookingLabel(t)
+          val occupied = label != "空闲"
           val tile = TextView(this).apply {
             text = buildString {
               append(t.tableName ?: t.tableCode ?: t.id ?: "桌")
               t.capacity?.let { append("\n可坐 ").append(it) }
-              append('\n').append(if (occupied) "占用/预留" else "空闲")
+              append('\n').append(label)
             }
             textSize = 15f
             gravity = Gravity.CENTER
@@ -2737,6 +2739,8 @@ class MainActivity : Activity() {
       cartSummary.text = buildString {
         append("购物车合计 ¥").append("%.2f".format(total / 100.0)).append('\n')
         posCart.values.forEach { append("· ").append(it.name).append(" ×").append(it.qty).append('\n') }
+        // 739-R5：有最低消费的空闲台位，提交前写明还差多少。
+        barFirstOrderGapText(table, total)?.let { append(it) }
       }
     }
 
@@ -2854,13 +2858,24 @@ class MainActivity : Activity() {
     )
   }
 
-  /** ⑤ 下单：购物车 → items（SKU=product_id、套餐=combo_id）→ createBarOrder 挂当前桌。 */
-  private fun submitPosOrder(bar: String, table: BarTableAvailabilityRow?, status: TextView) {
+  /**
+   * ⑤ 下单：购物车 → items（SKU=product_id、套餐=combo_id）→ createBarOrder 挂当前桌。
+   * 第十八批 EI 段 739-R5（BSM:1065）：空闲的低消台位改走开台带首单（[askPosOpening] 填人数 → [openBarTableWithFirstOrder]），用首单接同一结账屏。
+   */
+  private fun submitPosOrder(bar: String, table: BarTableAvailabilityRow?, status: TextView, openGuests: Int? = null) {
     if (posCart.isEmpty()) { status.text = "购物车为空，请先加入商品"; return }
+    if (openGuests == null && table != null && opensWithFirstOrder(table)) {
+      val gap = barFirstOrderGapText(table, posCart.values.sumOf { it.unitPriceCent * it.qty })
+      if (gap != null) status.text = gap else askPosOpening(table) { guests -> submitPosOrder(bar, table, status, guests) }
+      return
+    }
     val items = posCartItems()
     status.text = "正在下单…"
     runBackground(
-      action = { workflow.createBarOrder(barId = bar, items = items, tableId = table?.id) },
+      action = {
+        if (openGuests != null && table != null) api.openBarTableWithFirstOrder(bar, table, openGuests, items, workflow.operationKeys)
+        else workflow.createBarOrder(barId = bar, items = items, tableId = table?.id)
+      },
       onSuccess = { order ->
         posCart.clear()
         // 第十八批 BO 段 261-B06-R1（PGM:303）：重复提交返回第一次的结果时，「已完成」提示用浮层显示（随即换到结账屏）。

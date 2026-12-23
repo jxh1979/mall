@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 第十四批 OBS-13-03-R3 最晚到店时间前提醒。BSM 第 1596 行「最晚到店时间前提醒（提前量业务参数，按项目可配，出厂默认 30 分钟，
  * 须同时配置上下限）」。参数范式同未核销票到期提醒（{@link com.complex.platform.ticketing.TicketExpiryReminderService}）：项目无自有行即用
  * '__global__' 出厂行（30 分钟、上下限未配），配置时值与上下限同填；项目按订台 bar_id 取 merchants.project_id。
- * 提醒只发仍占着台位的有效订台（未付定金、未占台的自助订台不提醒），每笔订台只发一次，由订台超时作业每轮先调一次。
+ * 提醒只发仍占着台位、客人还没到店的有效订台（未付定金、未占台的自助订台不提醒），每笔订台只发一次，由订台超时作业每轮先调一次。
  */
 @Service
 public class BarArrivalReminderService {
@@ -112,7 +112,7 @@ public class BarArrivalReminderService {
                  CROSS JOIN LATERAL (SELECT p.remind_minutes FROM bar_arrival_reminder_policies p
                                       WHERE p.project_id = m.project_id OR p.project_id = '__global__'
                                       ORDER BY (p.project_id = '__global__') LIMIT 1) p
-                 WHERE r.status = 'reserved' AND r.hold_status = 'held' AND r.delete_status <> 'approved'
+                 WHERE r.status = 'reserved' AND r.hold_status = 'held' AND r.arrived_at IS NULL AND r.delete_status <> 'approved'
                    AND r.latest_arrival_at > :now
                    AND r.latest_arrival_at <= CAST(:now AS TIMESTAMPTZ) + make_interval(mins => p.remind_minutes)
                    AND NOT EXISTS (SELECT 1 FROM notification_send_log l WHERE l.request_id = 'barres:arrival_reminder:' || r.id)

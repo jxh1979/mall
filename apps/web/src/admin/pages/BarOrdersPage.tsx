@@ -1,9 +1,10 @@
-// 文件版本：V0.19
+// 文件版本：V0.20
 import React from "react";
 import { BarBillCheckoutPanel } from "./BarBillCheckoutPanel";
 import { BarRefundBreakdownPanel } from "./BarRefundBreakdownPanel";
 import { BarShiftPanel } from "./BarShiftPanel";
 import { BarSuspendedOrdersBoard } from "./BarSuspendedOrdersBoard";
+import { BarFrozenDepositsPanel } from "./BarFrozenDepositsPanel";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
@@ -665,6 +666,7 @@ export function BarOrdersPage({ api, user, setActionResult, setGlobalError, effe
       <BarShiftPanel api={api} user={user} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} />
       {/* 第十八批 T 段第 157 条 157-R7：挂起订单风险看板（BSM:1113），同样放在订单列表的读取／空态之外。 */}
       <BarSuspendedOrdersBoard api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} />
+      <BarFrozenDepositsPanel api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult} setGlobalError={setGlobalError} />
       <AdminDataState loading={loading} error={error} empty={orders.length === 0} onRetry={reload}>
         {kpiFocus ? (
           <div className="admin-state" data-testid="bar-orders-kpi-focus-banner">

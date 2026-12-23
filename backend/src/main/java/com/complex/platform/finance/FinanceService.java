@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.77
+// 文件版本：V0.78
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Hashing;
@@ -1577,7 +1577,9 @@ public class FinanceService implements TerminationSettlementPort {
         String project = trimToNull(originalProjectId);
         // ROOT-03-R17/R20：客人确认付款（客人会话）与服务端结算/超时作业（无登录上下文）按原订单登记原路待退，不过员工的商户/项目范围闸。
         String internalRequester = internalTicketRefundRequester();
-        if (internalRequester == null) checkMerchantOwnership(merchantId);
+        // 第十八批 EI 段第 741 条 741-R4：订台定金显式带综合体的只有财务处置冻结定金，调用方已核过可触及综合体；不挂商户的平台侧财务也能办。
+        boolean scopeChecked = internalRequester != null || "bar_deposit_rejection".equals(source) && project != null;
+        if (!scopeChecked) checkMerchantOwnership(merchantId);
         String id = "refund_rejected_" + stableToken(source, target);
         repository.lockRefundSource(id);
         Optional<FinanceRefundRecord> existing = repository.findRefundById(id, true);
@@ -1589,7 +1591,7 @@ public class FinanceService implements TerminationSettlementPort {
                     || !java.util.Objects.equals(reference, original.originalPaymentRef())) {
                 throw ApiException.conflict("IDEMPOTENCY_KEY_CONFLICT", "同一原付款的退款来源或金额不一致");
             }
-            if (internalRequester == null) checkProjectScope(original.projectId());
+            if (!scopeChecked) checkProjectScope(original.projectId());
             return original.id();
         }
         String originalScopeMerchant = trimToNull(originalBarId) != null ? originalBarId : merchantId;
@@ -1597,7 +1599,7 @@ public class FinanceService implements TerminationSettlementPort {
             List<String> projects = repository.listMerchantOperatingProjectIds(originalScopeMerchant);
             if (projects.size() == 1) project = projects.getFirst();
         }
-        if (internalRequester == null) checkProjectScope(project);
+        if (!scopeChecked) checkProjectScope(project);
         Instant now = Instant.now();
         return repository.saveRefund(new FinanceRefundRecord(id, target, amount, requireText(reason, "退款原因"),
                 route, "original", "requested", now, source, merchantId, project,
@@ -2595,7 +2597,7 @@ public class FinanceService implements TerminationSettlementPort {
         // 第十六批第 16 条：同一条 ENUM 规则接酒吧账单异常（开单或收款落在该营业日、仍待主管处置）。
         if (repository.openBarBillAnomalyExists(barFrom, barTo, scopeType, scopeId, barWindows)) {
             throw ApiException.conflict("DAY_CLOSE_ANOMALY_PENDING",
-                    "该营业日有待主管处置的酒吧账单异常，处置完毕后才能确认日结锁定");
+                    "该营业日有待主管处置的酒吧账单异常或已入场未开台的邀请复核，处置完毕后才能确认日结锁定");
         }
         // 第十八批 Q 段第 144 条（BSM:1106「未结清订单阻止交班和日结」；PGM:931「未结清时阻止交班和日结」）：开单落在该营业日、仍未结清的
         // 酒吧账单拒锁；与关台闸同口径——结清、被合单、主管「作废并冲正」之外都算未结清。

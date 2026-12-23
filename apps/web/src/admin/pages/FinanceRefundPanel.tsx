@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { HighRiskConfirm } from "../components/HighRiskConfirm";
@@ -12,7 +12,7 @@ const CREATE = ["finance.refund.create"];
 const CONFIRM = ["finance.refund.create", "finance.payment.register"];
 const STATUS: Record<string, string> = { requested: "待办理，尚未结清", processing: "处理中，结果待核实", failed: "明确失败，仍未结清", success: "退款成功，已结清" };
 const OPERATIONS: Record<string, string> = { submit: "首次发起", retry: "原单重试", query: "渠道查询", confirm: "凭证核实", execution: "经办人执行登记" };
-const CHANNELS: Record<string, string> = { cash: "现金", pos: "刷卡", wechat: "微信", alipay: "支付宝", bank_transfer: "银行转账", aggregate_pay: "聚合支付", platform_online: "平台线上支付", original: "原支付路径" };
+export const CHANNELS: Record<string, string> = { cash: "现金", pos: "刷卡", wechat: "微信", alipay: "支付宝", bank_transfer: "银行转账", aggregate_pay: "聚合支付", platform_online: "平台线上支付", original: "原支付路径" };
 const yuan = (cent: number) => (cent / 100).toFixed(2);
 const stateLabel = (status: string) => STATUS[status] ?? "状态待核实";
 

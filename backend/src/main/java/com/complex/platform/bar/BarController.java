@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 import static com.complex.platform.common.api.ApiRequests.requireIdempotencyKey;
 
 import com.complex.platform.access.AuthorizationService;
@@ -814,6 +814,10 @@ public class BarController {
     @PostMapping("/table-sessions")
     public ApiResponse<BarTableSessionRecord> createTableSession(@RequestBody(required = false) @jakarta.validation.Valid BarTableSessionRequest request) {
         authorizationService.requirePermission("bar.table_session.create");
+        // 第十八批 EI 段 739-R1：带首单开台是一次办两件事，下单权限照要。
+        if (request != null && request.hasItems()) {
+            authorizationService.requirePermission("bar.order.create");
+        }
         requireIdempotencyKey(request == null ? null : request.idempotencyKey());
         return ApiResponse.ok(service.createTableSession(request));
     }

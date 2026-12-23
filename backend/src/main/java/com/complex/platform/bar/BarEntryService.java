@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static com.complex.platform.bar.BarValidation.*;
 
@@ -144,6 +144,14 @@ public class BarEntryService {
     @org.springframework.beans.factory.annotation.Autowired
     BarReservationNotifier notifier;
 
+    // 第十八批 EI 段第 740 条：到店时刻与顺延到期。手工构造的单测须注入桩。
+    @org.springframework.beans.factory.annotation.Autowired
+    BarReservationArrivalService arrivals;
+
+    // 第十八批 EI 段第 742 条：没开成台时已进场的成员转复核。手工构造的单测须注入桩。
+    @org.springframework.beans.factory.annotation.Autowired
+    BarInvitationEntryReviewService entryReviews;
+
     private void sms(BarReservationRecord reservation, String event) {
         if (notifier != null) {
             notifier.notify(reservation, event);
@@ -228,24 +236,32 @@ public class BarEntryService {
         return saved;
     }
 
+    /**
+     * 员工登记到店。第十八批 EI 段第 740 条 740-R2（BSM:1063「无论是否支付定金，每一笔订台都必须填写最晚到店时间」「系统保留其到店记录」）：
+     * 有没有定金都能登记，须仍占着台位；到店时刻取服务端此刻，已过最晚到店时间的不能登记（按未到店释放）；登记过的返回首次时刻。
+     * 第十批 TK-24-R1（BSM L889「定金不抵扣消费、不计入最低消费累计」；DEC-R6-05）：到店不动定金。
+     */
     BarReservationRecord checkInDeposit(String reservationId, BarReservationDepositActionRequest request) {
         BarReservationDepositActionRequest actual = requireRequest(request);
-        BarReservationRecord reservation = requireReservation(reservationId);
-        if ("cancelled".equals(reservation.status())) {
+        BarReservationRecord reservation = repository.findReservationByIdForUpdate(requireReservation(reservationId).id())
+                .orElseThrow(() -> ApiException.notFound("BAR_RESERVATION_NOT_FOUND", "订台记录不存在或已被删除"));
+        if (reservation.arrivedAt() != null) {
+            return reservation;
+        }
+        if (!"reserved".equals(reservation.status())) {
             throw ApiException.conflict("BAR_RESERVATION_NOT_CHECKINABLE", "该订台已取消");
         }
-        if (!"paid".equals(reservation.depositStatus())) {
-            throw ApiException.conflict("BAR_DEPOSIT_NOT_DEDUCTIBLE",
-                    "订金须先支付才能登记到店");
+        if (!"held".equals(reservation.holdStatus())) {
+            throw ApiException.conflict("BAR_RESERVATION_NOT_CHECKINABLE", "该订台没有占着台位，不能登记到店");
         }
-        // 第十批 TK-24-R1（BSM L889「定金不抵扣消费、不计入最低消费累计」；DEC-R6-05）：到店只留痕，定金保持已支付待判
-        // （paid）；达标后由 BarDepositSettlementService 原路退回，未达标关台没收。历史 settled/deducted 只读保留。
-        BarReservationRecord saved = repository.saveReservation(reservation.withDepositState("paid",
-                reservation.depositSettlement(), reservation.depositChannel(), reservation.depositPaidAt(),
-                reservation.depositSettledAt(), Instant.now()));
+        if (!arrivals.markArrived(reservation.id(), Instant.now())) {
+            throw ApiException.conflict("BAR_RESERVATION_ARRIVAL_OVERDUE", "已超过最晚到店时间，不能登记到店");
+        }
+        BarReservationRecord saved = repository.findReservationById(reservation.id()).orElseThrow();
         auditEventService.recordSuccess("bar.reservation_checked_in", "bar.reservation.manage",
                 "bar_reservation", saved.id(), null, actual.idempotencyKey(),
-                Map.of("deposit_amount_cent", saved.depositAmountCent(), "deposit_status", "paid"));
+                Map.of("deposit_amount_cent", saved.depositAmountCent(), "deposit_status", saved.depositStatus(),
+                        "arrived_at", saved.arrivedAt().toString()));
         return saved;
     }
 
@@ -265,19 +281,26 @@ public class BarEntryService {
     /**
      * ROOT-03-R19（BSM 第 1062 行「超过最晚到店时间未到店的，系统自动释放该台位——已付定金的按爽约规则没收定金，未付定金的直接作废」）：
      * 超时作业逐笔调用（无登录上下文，不过商户范围闸）。按爽约取消并释放台位；已到店开台（占台已释放）或已取消的跳过。
+     * 第十八批 EI 段第 740 条 740-R3（BSM:1063「届满仍未开台的按超时自动释放路径退出（不新增第四条退出路径）」）：客人已到店的顺延到期才释放，
+     * 走同一条路，另记「到店未达最低消费」。
      * @return 是否释放了这一笔
      */
     boolean expireOverdue(String reservationId, Instant now) {
         BarReservationRecord reservation = repository.findReservationByIdForUpdate(reservationId).orElse(null);
         if (reservation == null || !"reserved".equals(reservation.status()) || "released".equals(reservation.holdStatus())
-                || reservation.latestArrivalAt() == null || !reservation.latestArrivalAt().isBefore(now)) {
+                || reservation.latestArrivalAt() == null || !arrivals.holdDeadline(reservation).isBefore(now)) {
             return false;
         }
         BarReservationRecord released = cancel(reservation, true, true, "reservation-timeout:" + reservation.id());
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>(Map.of("latest_arrival_at", reservation.latestArrivalAt().toString(),
+                "deposit_status", released.depositStatus()));
+        if (reservation.arrivedAt() != null) {
+            arrivals.markReleasedBelowMinSpend(reservation.id());
+            metadata.put("arrived_at", reservation.arrivedAt().toString());
+            metadata.put("hold_release_reason", BarReservationArrivalService.ARRIVED_MIN_SPEND_NOT_MET);
+        }
         auditEventService.recordSuccess("bar.reservation_timeout_released", "bar.reservation.manage",
-                "bar_reservation", released.id(), null, "reservation-timeout:" + released.id(),
-                Map.of("latest_arrival_at", reservation.latestArrivalAt().toString(),
-                        "deposit_status", released.depositStatus()));
+                "bar_reservation", released.id(), null, "reservation-timeout:" + released.id(), metadata);
         // 未付定金、从未占台的自助订台超时作废，没有台位被释放，不发超时释放台位通知。
         if ("held".equals(reservation.holdStatus())) {
             sms(released, "timeout_released");
@@ -329,6 +352,10 @@ public class BarEntryService {
         if ("cancelled".equals(reservation.status())) {
             throw ApiException.conflict("BAR_RESERVATION_ALREADY_CANCELLED", "该订台已取消，请勿重复操作");
         }
+        // 第十八批 EI 段第 741 条 741-R6（BSM:1059「已预留只能经取消订台、超时释放、到店开台三条路径退出」）：到店开台已走完，定金只由结账、关台或财务处置。
+        if ("released".equals(reservation.holdStatus())) {
+            throw ApiException.conflict("BAR_RESERVATION_ALREADY_OPENED", "该订台已开台，不能取消");
+        }
         if ("settled".equals(reservation.depositStatus())) {
             throw ApiException.conflict("BAR_DEPOSIT_ALREADY_SETTLED",
                     "订金已结算，订台不能再取消");
@@ -366,6 +393,9 @@ public class BarEntryService {
         BarReservationRecord saved = repository.saveReservation(cancelled);
         // ROOT-03-R19（ENUM 第 100 行「已预留只能经取消订台、超时释放、到店开台三条路径退出」）：取消即释放占台。
         repository.releaseHold(saved.id());
+        // 第十八批 EI 段第 742 条 742-R1（BSM:1037「已入场的被邀请人保留入场记录并转异常复核」）：走到这里的都没开过台。
+        entryReviews.raise(saved.id(), !timedOut ? "cancelled" : reservation.arrivedAt() == null ? "timeout_released"
+                : BarReservationArrivalService.ARRIVED_MIN_SPEND_NOT_MET, idempotencyKey);
         if (settlement != null) {
             auditEventService.recordSuccess("bar.reservation_deposit_forfeited", "bar.reservation.manage",
                     "bar_reservation", saved.id(), null, idempotencyKey,
@@ -383,7 +413,7 @@ public class BarEntryService {
     }
 
     /** 原付款渠道单号（客人在线付款的付款意向；员工登记定金没有意向时为空）。 */
-    private String originalPaymentRef(BarReservationRecord reservation) {
+    String originalPaymentRef(BarReservationRecord reservation) {
         return reservation.depositIntentId() == null ? null
                 : financeService.findPaymentIntent(reservation.depositIntentId())
                         .map(com.complex.platform.finance.PaymentIntentRecord::gatewayRef).orElse(null);
@@ -606,6 +636,9 @@ public class BarEntryService {
                 member.isHolder(), "entered", member.confirmedAt(), now, trimToNull(actual.deviceId()),
                 member.createdAt(), now);
         repository.saveInvitationMember(entered);
+        // 第十八批 EI 段第 740 条 740-R2（操作员规矩 77「算到店」）：订台人或他请的任何一位朋友凭码进场，这笔订台就算已到店；
+        // 已过最晚到店时间的只记入场。
+        arrivals.markArrived(reservation.id(), now);
         auditEventService.recordSuccess("bar.reservation_invitation_entered", "bar.table.guest_checkin",
                 "bar_reservation", reservation.id(), null, actual.idempotencyKey(),
                 Map.of("member_id", member.id()));

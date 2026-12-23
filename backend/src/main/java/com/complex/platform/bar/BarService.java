@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.21
+// 文件版本：V0.22
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.PageResponse;
@@ -39,6 +39,9 @@ public class BarService {
     // 第十八批 ED 段第 640 条：班次列表带收银员姓名（字段注入免改构造点；未注入即不填）。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.complex.platform.evidence.AuditDisplayNames displayNames;
+    // 第十八批 EI 段 739-R1：开台带首单时经代理调 createOrder，下单自己的能力闸照常过（字段注入免改构造点；直接构造的单测未注入即直调）。
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    org.springframework.beans.factory.ObjectProvider<BarService> self;
 
     public BarService(
             BarRepository repository,
@@ -638,11 +641,11 @@ public class BarService {
         return operations.readPage(
                 BarReadOperation.LIST_TABLE_AVAILABILITY,
                 () -> {
-                    java.util.Set<String> reserved = repository.listActiveReservedTableIds();
+                    Map<String, String> reserved = repository.listActiveReservedTableIds();
                     return repository.listTables(authorizationService.currentMerchantScope()).stream()
                             .map(table -> new BarTableAvailabilityRecord(table.id(), table.barId(), table.tableCode(),
                                     table.tableName(), table.tableType(), table.capacity(), table.minConsumptionCent(),
-                                    table.status(), reserved.contains(table.id())))
+                                    table.status(), reserved.containsKey(table.id()), reserved.get(table.id())))
                             .toList();
                 }
         );
@@ -808,7 +811,17 @@ public class BarService {
                 request,
                 BarTableSessionRecord.class,
                 BarWriteOperation.CREATE_TABLE_SESSION,
-                () -> tableSessionService.createTableSession(request)
+                () -> {
+                    BarTableSessionRecord session = tableSessionService.createTableSession(request);
+                    if (!request.hasItems()) {
+                        return session;
+                    }
+                    // 739-R1（BSM:1065）：首单与开台同一事务，首单被拒则会话、占台释放、台位状态一起回滚。
+                    BarOrderRecord first = (self == null ? this : self.getObject()).createOrder(new BarOrderRequest(
+                            request.idempotencyKey() + ":first-order", request.operatorNote(), request.evidenceAttachmentIds(),
+                            request.barId(), request.tableId(), request.reservationId(), request.items(), null, null));
+                    return session.withFirstOrderId(first.id());
+                }
         );
     }
 

@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.84
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.85
 
 ## 1. 文档定位
 
@@ -14,11 +14,11 @@
 
 | 检查项 | 当前结果 | 执行结论 |
 |---|---:|---|
-| OpenAPI operation 数 | 1524 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
+| OpenAPI operation 数 | 1530 | 全部必须进入 Java Controller、DTO、Service、权限、事件和验收追溯 |
 | OpenAPI 权限/通用权限状态数 | 450 | 人工权限矩阵正文未覆盖 349 项；缺口以本文第 3 节补齐 |
-| OpenAPI 成功/失败事件数 | 3048 | 人工事件矩阵正文未覆盖 2999 项；完整事件字典以本文第 4 节为准 |
-| operation 级任务追溯 | 1524 | 人工任务映射正文未逐项覆盖 1518 个 operation；逐 operation 映射以本文第 5 节为准 |
-| 写接口数量 | 937 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
+| OpenAPI 成功/失败事件数 | 3060 | 人工事件矩阵正文未覆盖 3011 项；完整事件字典以本文第 4 节为准 |
+| operation 级任务追溯 | 1530 | 人工任务映射正文未逐项覆盖 1524 个 operation；逐 operation 映射以本文第 5 节为准 |
+| 写接口数量 | 940 | 写接口、外部接入接口进入编码或联调前必须补请求/响应示例 |
 
 ## 3. 权限码与认证上下文补充表
 
@@ -104,7 +104,7 @@
 | `audit.operation_log.view` | staff-token | platform, project | 2 | getAuditLabels, queryAuditOperationEvents | OpenAPI 补充，以本附录为准 |
 | `authenticated` | staff-token | current-session, merchant, platform, project, project-merchant, self | 20 | changeOwnPassword, logout, refreshToken, listMyBatchArchives, submitBatchArchive, executeBatchArchive, withdrawBatchArchive, getEffectivePermissions, listFacilityInspectionConfirmTodos, approveDeleteSpaceType, settlementConfigScopeBusinessDate, settlementConfigWithdrawRetroIncentive ... | 已在权限矩阵正文出现 |
 | `bar.bill.adjust` | staff-token | project-bar-table | 2 | raiseBarBillAnomaly, adjustBarBill | OpenAPI 补充，以本附录为准 |
-| `bar.bill.anomaly.resolve` | staff-token | project-bar-table | 1 | resolveBarBillAnomaly | OpenAPI 补充，以本附录为准 |
+| `bar.bill.anomaly.resolve` | staff-token | project-bar, project-bar-table | 3 | resolveBarBillAnomaly, listBarInvitationEntryReviews, resolveBarInvitationEntryReview | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang` | staff-token | project-bar-table | 2 | suspendBarOrder, requestBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
 | `bar.bill.hang_cancel` | staff-token | project-bar-table | 2 | confirmBarOrderSuspensionBadDebt, decideBarOrderSuspensionCancel | OpenAPI 补充，以本附录为准 |
 | `bar.bill.refund` | staff-token | project-merchant | 1 | getBarBillRefundContext | OpenAPI 补充，以本附录为准 |
@@ -254,7 +254,7 @@
 | `facility.work_order.manage` | staff-token | platform | 26 | getComplaintFollowup, classifyComplaint, confirmComplaintLoop, listFacilityWorkOrders, createFacilityWorkOrder, listFacilityOverdueWorkOrders, getFacilityWorkOrder, assignFacilityWorkOrder, reassignFacilityWorkOrder, startFacilityWorkOrder, completeFacilityWorkOrder, acceptFacilityWorkOrder ... | OpenAPI 补充，以本附录为准 |
 | `facility.work_order.view_assigned` | staff-token | platform | 1 | listWorkOrdersAssignedToMe | OpenAPI 补充，以本附录为准 |
 | `finance.ar_ap.export` | staff-token | project-entity | 1 | exportArApItems | OpenAPI 补充，以本附录为准 |
-| `finance.ar_ap.manage` | staff-token | platform, project, project-bar-table, project-entity, project-merchant | 13 | createArApItem, createStaffRetroBadDebt, revokeStaffRetroBadDebt, confirmDamageReportDisposal, reviewTransferDisposition, writeOffBarOrderSuspension, generateContractRentBill, generateContractPeriodBills, recordFacilityEquipmentScrapFinance, settlementConfigRegisterRetroCounterpartySettlement, allocatePurchasePrepayment, reviewPurchaseReturnFinance ... | 已在权限矩阵正文出现 |
+| `finance.ar_ap.manage` | staff-token | platform, project, project-bar, project-bar-table, project-entity, project-merchant | 15 | createArApItem, createStaffRetroBadDebt, revokeStaffRetroBadDebt, confirmDamageReportDisposal, reviewTransferDisposition, writeOffBarOrderSuspension, listBarFrozenDeposits, decideBarFrozenDeposit, generateContractRentBill, generateContractPeriodBills, recordFacilityEquipmentScrapFinance, settlementConfigRegisterRetroCounterpartySettlement ... | 已在权限矩阵正文出现 |
 | `finance.ar_ap.view` | staff-token | platform, project-entity, project-merchant, project-order | 9 | listArApItems, listArApPayments, listStaffRetroBadDebts, listPaymentConfirmations, getInternalPayableExecution, listFinanceRefunds, listArOverdueDebtors, getFinanceRefund, queryFinanceRefund | 已在权限矩阵正文出现 |
 | `finance.daily_close.lock` | staff-token | platform, project-entity | 6 | createDailyClose, approveInternalPayableCompanyAccountChange, confirmDailyClose, lockDailyClose, markDailyCloseFinal, archiveDailyClose | 已在权限矩阵正文出现 |
 | `finance.daily_close.manage` | staff-token | project-bar-table, project-entity | 6 | listDailyCloses, listDailyCloseSummaries, listDailyCloseAdjustments, listDailyCloseRetroAdjustments, resolveBarShift, witnessBarShift | OpenAPI 补充，以本附录为准 |
@@ -371,8 +371,8 @@
 | `merchant.portal.settlement.dispute` | staff-token | merchant | 2 | submitMerchantPortalSettlementDispute, rejectMerchantPortalSettlementResolution | OpenAPI 补充，以本附录为准 |
 | `merchant.portal.settlement.view` | staff-token | merchant | 3 | listMerchantPortalTicketSettlements, listMerchantPortalNotices, listMerchantPortalSettlements | OpenAPI 补充，以本附录为准 |
 | `merchant.profile.approve` | staff-token | project-merchant | 1 | approveDeleteMerchant | OpenAPI 补充，以本附录为准 |
-| `merchant.profile.manage` | staff-token | project, project-merchant | 13 | createMerchant, updateMerchant, setMerchantOwner, assignMerchantProject, archiveMerchant, unarchiveMerchant, requestDeleteMerchant, configureMerchantPendingClearAlert, configureMerchantTableTransferLimit, configureMerchantStaffBookingNoShowLimit, configureMerchantPourLossRate, requestMerchantOperatingProject ... | 已在权限矩阵正文出现 |
-| `merchant.profile.view` | staff-token | platform, project-merchant | 7 | listMerchants, getMerchantPendingClearAlert, getMerchantTableTransferLimit, getMerchantStaffBookingNoShowLimit, getMerchantPourLossRate, getMerchantOperatingProjects, listLeasingFollowUpsForMerchant | 已在权限矩阵正文出现 |
+| `merchant.profile.manage` | staff-token | project, project-merchant | 14 | createMerchant, updateMerchant, setMerchantOwner, assignMerchantProject, archiveMerchant, unarchiveMerchant, requestDeleteMerchant, configureMerchantPendingClearAlert, configureMerchantTableTransferLimit, configureMerchantArrivedHoldExtension, configureMerchantStaffBookingNoShowLimit, configureMerchantPourLossRate ... | 已在权限矩阵正文出现 |
+| `merchant.profile.view` | staff-token | platform, project-merchant | 8 | listMerchants, getMerchantPendingClearAlert, getMerchantTableTransferLimit, getMerchantArrivedHoldExtension, getMerchantStaffBookingNoShowLimit, getMerchantPourLossRate, getMerchantOperatingProjects, listLeasingFollowUpsForMerchant | 已在权限矩阵正文出现 |
 | `merchant.service_work_order.approve` | staff-token | project-merchant | 1 | approveDeleteMerchantServiceWorkOrder | OpenAPI 补充，以本附录为准 |
 | `merchant.service_work_order.assign` | staff-token | platform, project-merchant | 5 | listMerchantServiceWorkOrderPolicies, saveMerchantServiceWorkOrderPolicy, saveMerchantServiceWorkOrderCloseMethod, assignMerchantServiceWorkOrder, listMerchantServiceWorkOrderOwnerCandidates | OpenAPI 补充，以本附录为准 |
 | `merchant.service_work_order.close` | staff-token | project-merchant | 5 | closeMerchantServiceWorkOrder, cancelMerchantServiceWorkOrderByStaff, archiveMerchantServiceWorkOrder, unarchiveMerchantServiceWorkOrder, requestDeleteMerchantServiceWorkOrder | OpenAPI 补充，以本附录为准 |
@@ -867,6 +867,14 @@
 | `bar.entitlement_redeemed` | success | `redeemBarDrinkEntitlement` | `POST` | `/api/v1/bar/entitlement-redemptions/drink` | BAR-酒吧经营 | `bar.entitlement.redeem` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redemption.view_failed` | failure | `listBarEntitlementRedemptions` | `GET` | `/api/v1/bar/entitlement-redemptions` | BAR-酒吧经营 | `bar.entitlement.read` | 接口级事件，以本附录为准 |
 | `bar.entitlement_redemption.viewed` | success | `listBarEntitlementRedemptions` | `GET` | `/api/v1/bar/entitlement-redemptions` | BAR-酒吧经营 | `bar.entitlement.read` | 接口级事件，以本附录为准 |
+| `bar.frozen_deposit.decide_failed` | failure | `decideBarFrozenDeposit` | `POST` | `/api/v1/bar/frozen-deposits/{reservation_id}/decision` | BAR-酒吧经营 | `finance.ar_ap.manage` | 接口级事件，以本附录为准 |
+| `bar.frozen_deposit.decided` | success | `decideBarFrozenDeposit` | `POST` | `/api/v1/bar/frozen-deposits/{reservation_id}/decision` | BAR-酒吧经营 | `finance.ar_ap.manage` | 接口级事件，以本附录为准 |
+| `bar.frozen_deposit.view_failed` | failure | `listBarFrozenDeposits` | `GET` | `/api/v1/bar/frozen-deposits` | BAR-酒吧经营 | `finance.ar_ap.manage` | 接口级事件，以本附录为准 |
+| `bar.frozen_deposit.viewed` | success | `listBarFrozenDeposits` | `GET` | `/api/v1/bar/frozen-deposits` | BAR-酒吧经营 | `finance.ar_ap.manage` | 接口级事件，以本附录为准 |
+| `bar.invitation_entry_review.resolve_failed` | failure | `resolveBarInvitationEntryReview` | `POST` | `/api/v1/bar/invitation-entry-reviews/{member_id}/resolve` | BAR-酒吧经营 | `bar.bill.anomaly.resolve` | 接口级事件，以本附录为准 |
+| `bar.invitation_entry_review.resolved` | success | `resolveBarInvitationEntryReview` | `POST` | `/api/v1/bar/invitation-entry-reviews/{member_id}/resolve` | BAR-酒吧经营 | `bar.bill.anomaly.resolve` | 接口级事件，以本附录为准 |
+| `bar.invitation_entry_review.view_failed` | failure | `listBarInvitationEntryReviews` | `GET` | `/api/v1/bar/invitation-entry-reviews` | BAR-酒吧经营 | `bar.bill.anomaly.resolve` | 接口级事件，以本附录为准 |
+| `bar.invitation_entry_review.viewed` | success | `listBarInvitationEntryReviews` | `GET` | `/api/v1/bar/invitation-entry-reviews` | BAR-酒吧经营 | `bar.bill.anomaly.resolve` | 接口级事件，以本附录为准 |
 | `bar.order_create_failed` | failure | `createBarOrder` | `POST` | `/api/v1/bar/orders` | BAR-酒吧经营 | `bar.order.create` | 接口级事件，以本附录为准 |
 | `bar.order_created` | success | `createBarOrder` | `POST` | `/api/v1/bar/orders` | BAR-酒吧经营 | `bar.order.create` | 接口级事件，以本附录为准 |
 | `bar.order_deliver_failed` | failure | `deliverBarOrder` | `POST` | `/api/v1/bar/orders/{order_id}/deliver` | BAR-酒吧经营 | `bar.order.create` | 接口级事件，以本附录为准 |
@@ -2250,6 +2258,8 @@
 | `merchant_service.work_order.viewed` | success | `listMyMerchantServiceWorkOrders` | `GET` | `/api/v1/merchant-service/work-orders/assigned-to-me` | P0-待归类 | `merchant.service_work_order.process` | 接口级事件，以本附录为准 |
 | `merchant.archive_failed` | failure | `archiveMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/archive` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.archived` | success | `archiveMerchant` | `POST` | `/api/v1/platform/merchants/{merchant_id}/archive` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
+| `merchant.arrived_hold_extension_config_failed` | failure | `configureMerchantArrivedHoldExtension` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
+| `merchant.arrived_hold_extension_configured` | success | `configureMerchantArrivedHoldExtension` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | GOV-平台治理 | `merchant.profile.manage` | 接口级事件，以本附录为准 |
 | `merchant.billing.confirm` | success | `confirmMerchantBill` | `POST` | `/api/v1/merchant-billing/bills/{id}/confirm` | P0-待归类 | `merchant.billing.confirm` | 接口级事件，以本附录为准 |
 | `merchant.billing.confirm_failed` | failure | `confirmMerchantBill` | `POST` | `/api/v1/merchant-billing/bills/{id}/confirm` | P0-待归类 | `merchant.billing.confirm` | 接口级事件，以本附录为准 |
 | `merchant.billing.create` | success | `createMerchantBill` | `POST` | `/api/v1/merchant-billing/bills` | P0-待归类 | `merchant.billing.manage` | 接口级事件，以本附录为准 |
@@ -2293,6 +2303,7 @@
 | `merchant.view_failed` | failure | `getMerchantOperatingProjects` | `GET` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.view_failed` | failure | `getMerchantPourLossRate` | `GET` | `/api/v1/platform/merchants/{merchant_id}/pour-loss-rate` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.view_failed` | failure | `getMerchantStaffBookingNoShowLimit` | `GET` | `/api/v1/platform/merchants/{merchant_id}/staff-booking-no-show-limit` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
+| `merchant.viewed` | success | `getMerchantArrivedHoldExtension` | `GET` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.viewed` | success | `getMerchantOperatingProjects` | `GET` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.viewed` | success | `getMerchantPendingClearAlert` | `GET` | `/api/v1/platform/merchants/{merchant_id}/pending-clear-alert` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `merchant.viewed` | success | `getMerchantPourLossRate` | `GET` | `/api/v1/platform/merchants/{merchant_id}/pour-loss-rate` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
@@ -2414,6 +2425,7 @@
 | `not_applicable` | failure | `getInternalPayableExecution` | `GET` | `/api/v1/finance/internal-payables/{ar_ap_item_id}` | FIN-财务台账 | `finance.ar_ap.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getManualBackfillPolicy` | `GET` | `/api/v1/evidence/manual-backfill-policies/{project_id}` | EVD-事件证据 | `evidence.manual_backfill.policy.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getManualBackfillPolicy` | `GET` | `/api/v1/evidence/manual-backfill-policies/{project_id}` | EVD-事件证据 | `evidence.manual_backfill.policy.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getMerchantArrivedHoldExtension` | `GET` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | GOV-平台治理 | `merchant.profile.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getMerchantCardExitNoticePolicy` | `GET` | `/api/v1/loyalty/stored-value/merchant-card-exit-notice-policy` | CUS-客人端 | `customer.stored_value.refund` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getMerchantCardExitNoticePolicy` | `GET` | `/api/v1/loyalty/stored-value/merchant-card-exit-notice-policy` | CUS-客人端 | `customer.stored_value.refund` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getMerchantFeeNotificationRecipient` | `GET` | `/api/v1/merchant-billing/fee-notification-recipients/{id}` | P0-待归类 | `merchant.billing.manage` | 接口级事件，以本附录为准 |
@@ -3774,7 +3786,7 @@
 | BAR-酒吧经营 | `assignBarTableSpace` | `PUT` | `/api/v1/bar/tables/{table_id}/space` | 卡座/桌台空间指派（回填） | `bar.table.manage` | `bar.table_space.assigned` / `bar.table_space.assign_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `calculateBarTableCommission` | `POST` | `/api/v1/bar/bills/{bill_id}/commissions/calculate` | 卡座销售提成计算 | `bar.table_commission.calculate` | `bar.table_commission.calculated` / `bar.table_commission.calculate_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `cancelBarReservation` | `POST` | `/api/v1/bar/reservations/{id}/cancel` | 人工取消订台/登记爽约（店长；按时限退定金或没收） | `bar.reservation.cancel` | `bar.reservation.cancelled` / `bar.reservation.cancel_failed` | web, kiosk, mobile_admin | operation 级补充 |
-| BAR-酒吧经营 | `checkInBarReservationDeposit` | `POST` | `/api/v1/bar/reservations/{id}/checkin` | 订台到店登记（定金不抵扣账单，保持已支付待判；达标后原路退回、未达标关台没收） | `bar.reservation.manage` | `bar.reservation_checked_in` / `bar.reservation_checkin_failed` | web, kiosk, mobile_admin | operation 级补充 |
+| BAR-酒吧经营 | `checkInBarReservationDeposit` | `POST` | `/api/v1/bar/reservations/{id}/checkin` | 订台到店登记（记客人到店时间，不动定金） | `bar.reservation.manage` | `bar.reservation_checked_in` / `bar.reservation_checkin_failed` | web, kiosk, mobile_admin | operation 级补充 |
 | BAR-酒吧经营 | `clearBarTable` | `POST` | `/api/v1/bar/tables/{table_id}/clear` | 清台登记恢复空闲 | `bar.table.open_close` | `bar.table.cleared` / `bar.table.clear_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `closeBarPayrollMonth` | `POST` | `/api/v1/bar/payroll-runs/close` | 按实际来源生成不可变月结及差额 | `bar.payroll.manage` | `bar.payroll.month_processed` / `bar.payroll.month_processed_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `closeBarServiceResponsibility` | `POST` | `/api/v1/bar/table-sessions/{id}/service-close` | 实际服务完成后关闭责任区间 | `bar.table.open_close` | `bar.service.closed` / `bar.service.closed_failed` | web | operation 级补充 |
@@ -3789,7 +3801,8 @@
 | BAR-酒吧经营 | `createBarProduct` | `POST` | `/api/v1/bar/products` | 创建酒吧商品 | `bar.product.manage` | `bar.product.created` / `bar.product.created_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `createBarReservation` | `POST` | `/api/v1/bar/reservations` | 订台或卡座预订 | `bar.reservation.create` | `bar.reservation.created` / `bar.reservation.create_failed` | web, miniapp, app, kiosk, staff_private_phone, staff_work_phone | operation 级补充 |
 | BAR-酒吧经营 | `createBarTable` | `POST` | `/api/v1/bar/tables` | 创建桌台或卡座 | `bar.table.manage` | `bar.table.changed` / `bar.table.change_failed` | web | operation 级补充 |
-| BAR-酒吧经营 | `createBarTableSession` | `POST` | `/api/v1/bar/table-sessions` | 创建酒水台位会话（开台） | `bar.table_session.create` | `bar.table_session.create` / `bar.table_session.create_failed` | web | operation 级补充 |
+| BAR-酒吧经营 | `createBarTableSession` | `POST` | `/api/v1/bar/table-sessions` | 创建酒水台位会话（开台） | `bar.table_session.create` | `bar.table_session.create` / `bar.table_session.create_failed` | web, tablet | operation 级补充 |
+| BAR-酒吧经营 | `decideBarFrozenDeposit` | `POST` | `/api/v1/bar/frozen-deposits/{reservation_id}/decision` | 财务处置转坏账冻结的订台定金 | `finance.ar_ap.manage` | `bar.frozen_deposit.decided` / `bar.frozen_deposit.decide_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `decideBarOrderItemVoid` | `POST` | `/api/v1/bar/order-item-voids/{void_id}/decision` | 退菜退酒审批决策（通过/驳回） | `bar.order_item.void` | `bar.order_item_void_decided` / `bar.order_item_void.decide_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `decideBarOrderSuspensionCancel` | `POST` | `/api/v1/bar/orders/{order_id}/suspension/cancel-decision` | 经理审批取消挂起订单 | `bar.bill.hang_cancel` | `bar.order_suspension_cancel_decided` / `bar.order_suspension_cancel_decide_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `deliverBarOrder` | `POST` | `/api/v1/bar/orders/{order_id}/deliver` | 出酒或送达确认 | `bar.order.create` | `bar.order_delivered` / `bar.order_deliver_failed` | staff_work_phone, web | operation 级补充 |
@@ -3810,6 +3823,8 @@
 | BAR-酒吧经营 | `listBarCombos` | `GET` | `/api/v1/bar/catalog/combos` | 查询酒吧套餐 | `bar.combo.view` | `not_applicable` / `not_applicable` | web, tablet, kiosk | operation 级补充 |
 | BAR-酒吧经营 | `listBarDepositCashRefunds` | `GET` | `/api/v1/bar/deposit-cash-refunds` | 待退现金定金列表 | `bar.shift.manage` | `bar.deposit_cash_refund.viewed` / `bar.deposit_cash_refund.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarEntitlementRedemptions` | `GET` | `/api/v1/bar/entitlement-redemptions` | 查询酒吧酒水权益兑换台账 | `bar.entitlement.read` | `bar.entitlement_redemption.viewed` / `bar.entitlement_redemption.view_failed` | web | operation 级补充 |
+| BAR-酒吧经营 | `listBarFrozenDeposits` | `GET` | `/api/v1/bar/frozen-deposits` | 查询转坏账冻结的订台定金 | `finance.ar_ap.manage` | `bar.frozen_deposit.viewed` / `bar.frozen_deposit.view_failed` | web | operation 级补充 |
+| BAR-酒吧经营 | `listBarInvitationEntryReviews` | `GET` | `/api/v1/bar/invitation-entry-reviews` | 查询已入场未开台复核 | `bar.bill.anomaly.resolve` | `bar.invitation_entry_review.viewed` / `bar.invitation_entry_review.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarOrderItemVoids` | `GET` | `/api/v1/bar/order-item-voids` | 退酒审批待审队列 | `bar.order_item.void` | `bar.order_item_void.viewed` / `bar.order_item_void.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarOrders` | `GET` | `/api/v1/bar/orders` | 查询酒吧订单 | `bar.order.view` | `bar.order.viewed` / `bar.order.view_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `listBarPayrollRules` | `GET` | `/api/v1/bar/payroll-rules` | 读取收费及分配规则原件 | `bar.payroll.view` | `bar.payroll_rule.read` / `bar.payroll_rule.read_failed` | web | operation 级补充 |
@@ -3851,6 +3866,7 @@
 | BAR-酒吧经营 | `requestDeleteBarProductCategory` | `POST` | `/api/v1/bar/catalog/categories/{id}/delete-request` | 申请删除酒吧商品分类 | `bar.category.manage` | `bar.category.delete_requested` / `bar.category.delete_request_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `requestDeleteBarReservation` | `POST` | `/api/v1/bar/reservations/{id}/delete-request` | 申请删除卡座预订（订台记录） | `bar.reservation.manage` | `bar.reservation.delete_requested` / `bar.reservation.delete_request_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `resolveBarBillAnomaly` | `POST` | `/api/v1/bar/bills/{bill_id}/anomaly/resolve` | 主管处置异常账单 | `bar.bill.anomaly.resolve` | `bar.bill_anomaly_resolved` / `bar.bill_anomaly_resolve_failed` | web | operation 级补充 |
+| BAR-酒吧经营 | `resolveBarInvitationEntryReview` | `POST` | `/api/v1/bar/invitation-entry-reviews/{member_id}/resolve` | 主管处置已入场未开台复核 | `bar.bill.anomaly.resolve` | `bar.invitation_entry_review.resolved` / `bar.invitation_entry_review.resolve_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `resolveBarShift` | `POST` | `/api/v1/bar/shifts/{shift_id}/resolve` | 交班复核平账 | `finance.daily_close.manage` | `bar.shift_resolved` / `bar.shift_resolve_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `resolveBarTableAbnormal` | `POST` | `/api/v1/bar/tables/{table_id}/abnormal/resolve` | 确认异常台位恢复（当班主管） | `bar.table.open_close` | `bar.table.abnormal_resolved` / `bar.table.abnormal_resolve_failed` | web | operation 级补充 |
 | BAR-酒吧经营 | `restoreBarStaffBookingSuspension` | `POST` | `/api/v1/bar/staff-booking-suspensions/{id}/restore` | 店长复核恢复员工代订权限 | `bar.staff_booking.restore` | `bar.staff_booking_restored` / `bar.staff_booking_restore_failed` | web | operation 级补充 |
@@ -4176,6 +4192,7 @@
 | GOV-平台治理 | `assignMerchantProject` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/project` | 补商户主项目（最高权限） | `merchant.profile.manage` | `merchant.project_assigned` / `merchant.project_assign_failed` | web | operation 级补充 |
 | GOV-平台治理 | `associateBusinessEntityProject` | `POST` | `/api/v1/platform/business-entities/{entity_id}/projects` | 为经营主体追加关联项目（最高权限） | `entity.binding.manage` | `business_entity.project_associated` / `business_entity.project_associate_failed` | web | operation 级补充 |
 | GOV-平台治理 | `changeBusinessEntityBinding` | `POST` | `/api/v1/platform/business-entity-bindings/{id}/change` | 变更四类主体绑定 | `entity.binding.manage` | `entity_binding.changed` / `entity_binding.change_failed` | web | operation 级补充 |
+| GOV-平台治理 | `configureMerchantArrivedHoldExtension` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | 配置酒吧到店顺延时长（值与上下限同配） | `merchant.profile.manage` | `merchant.arrived_hold_extension_configured` / `merchant.arrived_hold_extension_config_failed` | web | operation 级补充 |
 | GOV-平台治理 | `configureMerchantPendingClearAlert` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/pending-clear-alert` | 配置酒吧待清台提醒时限(值与上下限同配) | `merchant.profile.manage` | `merchant.pending_clear_alert_configured` / `merchant.pending_clear_alert_config_failed` | web | operation 级补充 |
 | GOV-平台治理 | `configureMerchantPourLossRate` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/pour-loss-rate` | 配置酒吧损耗率阈值(值与上下限同配) | `merchant.profile.manage` | `merchant.pour_loss_rate_configured` / `merchant.pour_loss_rate_config_failed` | web | operation 级补充 |
 | GOV-平台治理 | `configureMerchantStaffBookingNoShowLimit` | `PUT` | `/api/v1/platform/merchants/{merchant_id}/staff-booking-no-show-limit` | 配置酒吧员工代订爽约率上限(值与上下限同配) | `merchant.profile.manage` | `merchant.staff_booking_no_show_limit_configured` / `merchant.staff_booking_no_show_limit_config_failed` | web | operation 级补充 |
@@ -4190,6 +4207,7 @@
 | GOV-平台治理 | `evaluateSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/evaluate` | 评估业务动作是否需要主管复核 | `governance.supervisor_review.manage` | `governance.supervisor_review.evaluated` / `governance.supervisor_review.evaluate_failed` | web | operation 级补充 |
 | GOV-平台治理 | `forwardSupervisorReview` | `POST` | `/api/v1/platform/supervisor-review/{review_id}/forward` | 把待复核单的当前节点转交给指定人 | `governance.supervisor_review.approve` | `governance.supervisor_review.forwarded` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `getBusinessEntityShopsInUse` | `GET` | `/api/v1/platform/business-entities/{entity_id}/shops-in-use` | 公司名下在营的店 | `entity.binding.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| GOV-平台治理 | `getMerchantArrivedHoldExtension` | `GET` | `/api/v1/platform/merchants/{merchant_id}/arrived-hold-extension` | 查询酒吧到店顺延时长 | `merchant.profile.view` | `merchant.viewed` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `getMerchantOperatingProjects` | `GET` | `/api/v1/platform/merchants/{merchant_id}/operating-projects` | 查询商户经营项目与加经营项目申请 | `merchant.profile.view` | `merchant.viewed` / `merchant.view_failed` | web | operation 级补充 |
 | GOV-平台治理 | `getMerchantPendingClearAlert` | `GET` | `/api/v1/platform/merchants/{merchant_id}/pending-clear-alert` | 查询酒吧待清台提醒时限 | `merchant.profile.view` | `merchant.viewed` / `not_applicable` | web | operation 级补充 |
 | GOV-平台治理 | `getMerchantPourLossRate` | `GET` | `/api/v1/platform/merchants/{merchant_id}/pour-loss-rate` | 查询酒吧损耗率阈值 | `merchant.profile.view` | `merchant.viewed` / `merchant.view_failed` | web | operation 级补充 |

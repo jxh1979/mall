@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import com.complex.platform.finance.ArApItemRecord;
 import com.complex.platform.finance.FinanceService;
@@ -254,6 +254,7 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
         // 第十批 TK-24-R3（BSM L1062「达标时，各笔定金分别原路退回」「退款处理中的记录继续关联原付款，只有实际退款成功才记为已退」）：
         // 定金达标退回过账为 direction='payable'、source_type='bar_deposit_refund'、source_id=订台 id 的应付退款项
         // （V008 唯一索引天然幂等）；原付款渠道与意向随说明留痕供「原路」实付，实付由既有 finance 收付款登记完成。
+        // 第十八批 EI 段 741-R2②：客人扫码付款也会触发，客人没有商户身份，归属一律取订台所在酒吧。
         ArApItemRecord item = financeService.createArApItem(new ArApItemRequest(
                 "bar-deposit-refund-" + reservation.id(),
                 "bar reservation deposit refund on min-spend threshold: " + reservation.id()
@@ -267,7 +268,7 @@ class FinanceBarReceivableLedgerService implements BarReceivableLedgerService {
                 reservation.depositAmountCent(),
                 today,
                 YearMonth.from(today).toString()
-        ));
+        ), reservation.merchantId(), businessDays.projectOfMerchant(reservation.barId()));
         return item.id();
     }
 

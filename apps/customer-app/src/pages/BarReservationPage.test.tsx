@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -132,7 +132,10 @@ describe("BarReservationPage 订卡规则、定金与不可自助订台", () => 
     fireEvent.click(screen.getByTestId("reservation-pick-t-a"));
     await waitFor(() => expect(screen.queryByTestId("reservation-deposit-rules")?.textContent ?? "").toContain("定金不抵扣消费、不计入最低消费累计"));
     const rules = screen.getByTestId("reservation-deposit-rules").textContent;
-    expect(rules).toContain("在该台位的消费达到该台位适用的最低消费后，定金原路退回");
+    // 第十八批 EI 段第 741 条 741-R5（操作员规矩：定金等付清了再退）
+    expect(rules).toContain("在该台位的消费达到该台位适用的最低消费并付清全部应付款后，定金原路退回");
     expect(rules).toContain("到店未达最低消费、爽约或超时取消的，定金按规则没收");
+    // 第十八批 EI 段第 740 条 740-R5（BSM:1063「客人已到店但所选商品未达该台位最低消费、未能开台的……」）
+    expect(rules).toContain("已到店但所选商品未达最低消费、还没开台的，台位按该酒吧设定的时长再保留一段时间，到时仍未开台的自动释放、定金按规则没收。");
   });
 });

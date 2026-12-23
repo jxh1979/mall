@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { Alert, Button, Card, Empty, Input, List, Result, Space, Spin, Tag, Typography } from "antd";
 import { useEffect, useState } from "react";
 
@@ -25,8 +25,10 @@ function unavailableReason(option: BarReservationOption): string | null {
 }
 
 /** 订卡规则里的定金条款（BSM L858「订卡时在订卡规则中写明」；L889 定金不抵扣消费……；L1062 超过最晚到店时间未到店的自动释放台位）。 */
-const DEPOSIT_RULES = "定金不抵扣消费、不计入最低消费累计；在该台位的消费达到该台位适用的最低消费后，定金原路退回；"
-  + "到店未达最低消费、爽约或超时取消的，定金按规则没收。超过最晚到店时间未到店的，台位自动释放、定金按爽约规则没收。";
+const DEPOSIT_RULES = "定金不抵扣消费、不计入最低消费累计；在该台位的消费达到该台位适用的最低消费并付清全部应付款后，定金原路退回；"
+  + "到店未达最低消费、爽约或超时取消的，定金按规则没收。超过最晚到店时间未到店的，台位自动释放、定金按爽约规则没收。"
+  // 第十八批 EI 段第 740 条 740-R5（BSM:1063「台位预留保持至最晚到店时间届满后顺延后台配置时长……届满仍未开台的按超时自动释放路径退出」；与小程序同一句）
+  + "已到店但所选商品未达最低消费、还没开台的，台位按该酒吧设定的时长再保留一段时间，到时仍未开台的自动释放、定金按规则没收。";
 
 type Draft = { reservationTime: string; latestArrivalAt: string; guestCount: string };
 const EMPTY_DRAFT: Draft = { reservationTime: "", latestArrivalAt: "", guestCount: "2" };

@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-23T08:06:05.223Z",
+  "generated_at": "2026-12-23T08:22:19.268Z",
   "git": {
-    "head": "a8cf1946af1233fb8f11c820697a8d8cd30484e4",
-    "head_short": "a8cf1946a",
-    "branch": "feature/business-code-batch177-20261106",
+    "head": "5cea018022c1c5493d1f7cd272aa5a9832591f6d",
+    "head_short": "5cea01802",
+    "branch": "feature/business-code-batch159-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "f0cd3f54a98a5201603bbf4cda59d4a33d4bae2154cfaefbbfa62f2c6054b142",
-    "source_fingerprint_file_count": 4250,
+    "source_fingerprint": "d1d09365b8d865d15db97977fbab8fdddff1c34eaf9649c470f10048e43bf376",
+    "source_fingerprint_file_count": 4276,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 908,
-    "tests": 9373,
+    "suites": 915,
+    "tests": 9440,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-23T08:06:04.564Z",
+    "latest_mtime": "2026-12-23T08:22:18.543Z",
     "passed": true
   },
   "web_unit_source": {
@@ -150,6 +150,8 @@
       "apps/web/src/admin/pages/BarCommissionsPage.metricdetail.test.tsx",
       "apps/web/src/admin/pages/BarCommissionsPage.rowdetail.test.tsx",
       "apps/web/src/admin/pages/BarDepositCashRefundPanel.test.tsx",
+      "apps/web/src/admin/pages/BarFrozenDepositsPanel.test.tsx",
+      "apps/web/src/admin/pages/BarInvitationEntryReviewPanel.test.tsx",
       "apps/web/src/admin/pages/BarOrdersPage.anomaly.test.tsx",
       "apps/web/src/admin/pages/BarOrdersPage.badDebt.test.tsx",
       "apps/web/src/admin/pages/BarOrdersPage.billOps.test.tsx",
@@ -175,11 +177,13 @@
       "apps/web/src/admin/pages/BarRefundBreakdownPanel.test.tsx",
       "apps/web/src/admin/pages/BarShiftPanel.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.abnormal.test.tsx",
+      "apps/web/src/admin/pages/BarTableSessionsPage.arrival.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.backfill.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.barb14.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.cancelReservation.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.clear.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.disable.test.tsx",
+      "apps/web/src/admin/pages/BarTableSessionsPage.firstorder.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.invitationlink.test.tsx",
       "apps/web/src/admin/pages/BarTableSessionsPage.remark.test.tsx",
@@ -332,6 +336,7 @@
       "apps/web/src/admin/pages/OperatingParamsPage.sensitiveRange.test.tsx",
       "apps/web/src/admin/pages/OpsReadinessPage.test.tsx",
       "apps/web/src/admin/pages/OrgHierarchyPage.test.tsx",
+      "apps/web/src/admin/pages/OrganizationMerchantPage.arrivedHold.test.tsx",
       "apps/web/src/admin/pages/OrganizationMerchantPage.test.tsx",
       "apps/web/src/admin/pages/OverviewPage.datepicker.test.tsx",
       "apps/web/src/admin/pages/OverviewPage.dayclose.test.tsx",
@@ -487,8 +492,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 425,
-    "test_count_from_source": 2700
+    "file_count": 430,
+    "test_count_from_source": 2719
   },
   "web_build": {
     "dist_index_exists": true,
@@ -509,15 +514,15 @@
     "asset_count": 193,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-JvX5ZjTO.js",
+        "path": "apps/web/dist/assets/main-BfQ-KZ9V.js",
         "size_bytes": 4371,
-        "mtime": "2026-12-23T07:53:44.025Z"
+        "mtime": "2026-12-23T08:09:24.042Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-23T07:53:44.027Z"
+      "mtime": "2026-12-23T08:09:24.046Z"
     },
     "no_main_bundle_warning_expected": true
   },

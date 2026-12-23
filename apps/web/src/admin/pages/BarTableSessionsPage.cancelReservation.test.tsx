@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +15,7 @@ const TABLES = [{ id: "t-1", table_code: "A-01", bar_id: "bar-1", table_type: "c
 const RESERVATIONS = [
   { id: "resv-live", bar_id: "bar-1", table_id: "t-1", guest_count: 4, status: "reserved", deposit_status: "paid" },
   { id: "resv-gone", bar_id: "bar-1", table_id: "t-1", guest_count: 2, status: "cancelled", deposit_status: "refund_pending" },
+  { id: "resv-opened", bar_id: "bar-1", table_id: "t-1", guest_count: 2, status: "reserved", deposit_status: "paid", hold_status: "released" },
 ];
 
 function envelope(data: unknown): Response {
@@ -90,6 +91,14 @@ describe("BarTableSessionsPage 第 230 条人工取消订台", () => {
     await waitFor(() => expect((screen.queryByTestId("bar-reservation-select-resv-live") as HTMLInputElement | null)?.checked).toBe(true), { timeout: 3000 });
     expect(screen.queryByTestId("bar-reservation-cancel-submit")).toBeNull();
     expect(screen.queryByTestId("bar-reservation-cancel-reason")).toBeNull();
+  });
+
+  // 第十八批 EI 段第 741 条 741-R6（BSM:1059）：凭订台开过台的（占台已退出）不能再取消，定金由结账、关台或财务处置。
+  it("已开台的订台不显示取消订台", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.queryByTestId("bar-reservation-cancel-submit")).not.toBeNull(), { timeout: 3000 });
+    fireEvent.click(screen.getByTestId("bar-reservation-select-resv-opened"));
+    await waitFor(() => expect(screen.queryByTestId("bar-reservation-cancel-submit")).toBeNull());
   });
 
   it("已取消的订台不显示取消订台", async () => {
