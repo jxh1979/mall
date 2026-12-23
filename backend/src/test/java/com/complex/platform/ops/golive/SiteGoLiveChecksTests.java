@@ -1,19 +1,24 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.complex.platform.access.staff.JdbcStaffRepository;
+import com.complex.platform.access.staff.StaffNumericSetting;
 import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.crypto.PiiCipher;
+import com.complex.platform.governance.review.SupervisorReviewService;
 import com.complex.platform.parking.ParkingCreditService;
 import com.complex.platform.parking.ParkingCustomerService;
 import com.complex.platform.support.WebLoginFixture;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +48,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class SiteGoLiveChecksTests {
 
+    private static final String NO_REVIEW_SETTINGS = "能耗核实期限、上下限和能耗主管还没定";
+    private static final String NO_THRESHOLDS = "能耗异常阈值和上下限还没定，现在用的是系统带的 50%";
+    private static final String THRESHOLDS = Stream.of("electricity", "water", "gas", "heat_cold")
+            .map(type -> "\"" + type + "\":{\"surge_pct\":40,\"drop_pct\":60,\"min_pct\":10,\"max_pct\":90}").collect(Collectors.joining(",", "{", "}"));
+
     @DynamicPropertySource
     static void masterPublicKey(DynamicPropertyRegistry registry) {
         WebLoginFixture.masterPublicKey(registry);
@@ -53,6 +63,8 @@ class SiteGoLiveChecksTests {
     @Autowired private PiiCipher pii;
     @Autowired private ParkingCustomerService parkingCustomers;
     @Autowired private ParkingCreditService parkingCredits;
+    @Autowired private SupervisorReviewService reviews;
+    @Autowired private JdbcStaffRepository staffSettings;
 
     private final String s = String.valueOf(System.nanoTime());
     private final String project = "b200_prj_" + s;
@@ -78,14 +90,42 @@ class SiteGoLiveChecksTests {
         rule("table_type", "card_seat", "fixed", 20000L, null);
         assertThat(missing("deposit_rules")).isEmpty();
         // 页面「停用」登记的是 0 元：这种台不开放自助订台，不算还差。
-        jdbc.update("UPDATE bar_deposit_rules SET fixed_amount_cent = 0 WHERE bar_id = ? AND scope_type = 'table_type'", bar);
+        jdbc.update("UPDATE bar_deposit_rules SET fixed_amount_cent = 0, min_deposit_value = NULL, max_deposit_value = NULL"
+                + " WHERE bar_id = ? AND scope_type = 'table_type'", bar);
+        assertThat(missing("deposit_rules")).as("停用的不用填上下限").isEmpty();
+    }
+
+    /** 1091-R10（BSM:1063「须同时配置上下限」）：只看业务真会取到的那条规则；免费取消时限只有全店规则填，台型规则只查定金数额的上下限。 */
+    @Test
+    void depositRulesInUseNeedTheirBounds() {
+        String unbounded = "「夜色酒吧」的定金规则还没定上限和下限";
+        table("A1卡座", "card_seat", 100000);
+        rule("bar", bar, "fixed", 20000L, null);
+        jdbc.update("UPDATE bar_deposit_rules SET min_deposit_value = NULL, max_deposit_value = NULL WHERE bar_id = ?", bar);
+        assertThat(missing("deposit_rules")).containsExactly(unbounded);
+        jdbc.update("UPDATE bar_deposit_rules SET min_deposit_value = 10000, max_deposit_value = 50000, min_cancel_free_minutes = NULL,"
+                + " max_cancel_free_minutes = NULL WHERE bar_id = ?", bar);
+        assertThat(missing("deposit_rules")).as("只缺免费取消时限的").containsExactly(unbounded);
+
+        // 重建一条带上下限的：旧的那条被盖住，业务取不到，不列。
+        jdbc.update("UPDATE bar_deposit_rules SET created_at = now() - interval '1 day' WHERE bar_id = ?", bar);
+        rule("bar", bar, "fixed", 20000L, null);
         assertThat(missing("deposit_rules")).isEmpty();
+
+        rule("table_type", "card_seat", "min_consumption_ratio", null, 2000);
+        assertThat(missing("deposit_rules")).isEmpty();
+        jdbc.update("UPDATE bar_deposit_rules SET min_cancel_free_minutes = NULL, max_cancel_free_minutes = NULL WHERE bar_id = ? AND scope_type = 'bar'", bar);
+        assertThat(missing("deposit_rules")).as("每张台都有台型规则，取消时照样取全店规则的时限").containsExactly(unbounded);
+        jdbc.update("UPDATE bar_deposit_rules SET min_cancel_free_minutes = 0, max_cancel_free_minutes = 60 WHERE bar_id = ? AND scope_type = 'bar'", bar);
+        jdbc.update("UPDATE bar_deposit_rules SET min_deposit_value = NULL, max_deposit_value = NULL WHERE bar_id = ? AND scope_type = 'table_type'", bar);
+        assertThat(missing("deposit_rules")).containsExactly(unbounded);
     }
 
     /** 与业务报错一致：没配时客人查停车抵免、抵免取价真的报错，配好后业务能办、本项也变完成。 */
     @Test
     void parkingRatesAgreeWithTheBusinessErrors() {
-        assertThat(missing("parking_rates")).containsExactly("停车收费标准和抵免参数还没填", "要恰好一家城市项目公司关联本综合体，现在 0 家");
+        String vendor = "停车系统还没接到本综合体（接口编号没填）";
+        assertThat(missing("parking_rates")).containsExactly("停车收费标准和抵免参数还没填", "要恰好一家城市项目公司关联本综合体，现在 0 家", vendor);
 
         String company = "b200_com_" + s;
         jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at)"
@@ -94,7 +134,7 @@ class SiteGoLiveChecksTests {
         refused("PARKING_POLICY_NOT_CONFIGURED", () -> parkingCustomers.credit("b200_cus_" + s, project));
         refused("PARKING_CREDIT_PRICE_MISSING", () -> parkingCredits.hourPrice(company));
         assertThat(missing("parking_rates")).containsExactly("停车收费标准和抵免参数还没填",
-                "「长沙项目公司」的停车抵免每小时内部结算价要恰好一条在用，现在不是");
+                "「长沙项目公司」的停车抵免每小时内部结算价要恰好一条在用，现在不是", vendor);
 
         jdbc.update("""
                 INSERT INTO parking_policies (project_id, free_minutes, free_minutes_min, free_minutes_max, hourly_rate_cent,
@@ -107,6 +147,10 @@ class SiteGoLiveChecksTests {
                 + " VALUES(?,?,?,'parking_credit','停车抵免每小时',300,FALSE)", "b200_ipc_" + s, "b200_ipc_" + s, company);
         assertThatCode(() -> parkingCustomers.credit("b200_cus_" + s, project)).doesNotThrowAnyException();
         assertThat(parkingCredits.hourPrice(company).priceCent()).isEqualTo(300);
+        // 1091-R12（BSM:1434「入出场记录和车位占用由第三方停车系统回传」）：绑给别的综合体的不算本综合体接好了。
+        jdbc.update("INSERT INTO parking_vendor_bindings(endpoint_key,project_id) VALUES(?,?)", "b200_gate_a_" + s, elsewhere());
+        assertThat(missing("parking_rates")).containsExactly(vendor);
+        jdbc.update("INSERT INTO parking_vendor_bindings(endpoint_key,project_id) VALUES(?,?)", "b200_gate_b_" + s, project);
         assertThat(missing("parking_rates")).isEmpty();
     }
 
@@ -141,6 +185,8 @@ class SiteGoLiveChecksTests {
     void workPhones() {
         String zhang = staff("1", "张三", "employed");
         staff("2", "李四", "departed");
+        whitelist("app", true);
+        whitelist("site", true);
         assertThat(missing("work_phones")).containsExactly("这些在职员工还没有绑定本人的工作手机：「张三」");
 
         device("staff_work_phone", "bound", null, null, zhang);
@@ -150,6 +196,19 @@ class SiteGoLiveChecksTests {
         assertThat(missing("work_phones")).isEmpty();
         jdbc.update("UPDATE terminal_devices SET status = 'lost' WHERE staff_id = ?", zhang);
         assertThat(missing("work_phones")).hasSize(1);
+    }
+
+    /** 1091-R5（BSM:950「只允许访问白名单网站；清单由后台维护」）：清单一条在用的都没有时，每个软件、每个网站都会判违规。 */
+    @Test
+    void workPhonesNeedAppAndSiteWhitelists() {
+        jdbc.update("UPDATE mdm_app_whitelist SET enabled = FALSE");
+        jdbc.update("UPDATE mdm_site_whitelist SET enabled = FALSE");
+        whitelist("app", false);
+        assertThat(missing("work_phones")).as("停用的不算").containsExactly("预装软件清单还是空的", "网站白名单还是空的");
+        whitelist("app", true);
+        assertThat(missing("work_phones")).containsExactly("网站白名单还是空的");
+        whitelist("site", true);
+        assertThat(missing("work_phones")).isEmpty();
     }
 
     @Test
@@ -179,6 +238,7 @@ class SiteGoLiveChecksTests {
 
     @Test
     void alarmDeadlines() {
+        workOrderDeadlines();
         jdbc.update("DELETE FROM facility_alarm_response_policies");
         assertThat(missing("alarm_deadlines")).hasSize(12).contains("「电梯扶梯」的「紧急」告警还没定响应时限", "「给排水消防」的「普通」告警还没定响应时限");
 
@@ -189,6 +249,29 @@ class SiteGoLiveChecksTests {
         assertThat(missing("alarm_deadlines")).containsExactly("「暖通空调」的「高」告警还没定响应时限");
         jdbc.update("UPDATE facility_alarm_response_policies SET active = TRUE");
         assertThat(missing("alarm_deadlines")).isEmpty();
+    }
+
+    /** 1091-R6（BSM:1386「响应/处理时限按「工单类型×优先级」矩阵后台配置，超时自动升级通知主管」）：逐类写出还缺哪几档；设施工单出厂只带 11 格。 */
+    @Test
+    void workOrderDeadlinesAreListedByTypeAndPriority() {
+        String merchant = "商户服务工单还没定处理时限：";
+        String facility = "设施工单还没定响应和处理时限：";
+        jdbc.update("DELETE FROM merchant_service_work_order_policies");
+        jdbc.update("DELETE FROM facility_work_order_policy WHERE id NOT LIKE 'fwop\\_%'");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM facility_work_order_policy WHERE active", Integer.class)).as("出厂带的格数").isEqualTo(11);
+        assertThat(deadlines(merchant, facility)).containsExactly(
+                merchant + "报修（低、中、高、紧急）、保洁（低、中、高、紧急）、投诉（低、中、高、紧急）、其他服务请求（低、中、高、紧急）",
+                facility + "保洁（高、紧急）、投诉（紧急）、整改（紧急）、巡检（高、紧急）、内部协作工单（高、紧急）、其他（高、紧急）");
+
+        workOrderDeadlines();
+        assertThat(deadlines(merchant, facility)).isEmpty();
+        jdbc.update("DELETE FROM merchant_service_work_order_policies WHERE work_order_type = 'complaint' AND priority IN ('critical', 'low')");
+        jdbc.update("UPDATE facility_work_order_policy SET active = FALSE WHERE work_order_type = 'repair' AND priority = 'high'");
+        assertThat(deadlines(merchant, facility)).containsExactly(merchant + "投诉（低、紧急）", facility + "报修（高）");
+    }
+
+    private List<String> deadlines(String... starts) {
+        return missing("alarm_deadlines").stream().filter(line -> Stream.of(starts).anyMatch(line::startsWith)).toList();
     }
 
     @Test
@@ -204,9 +287,17 @@ class SiteGoLiveChecksTests {
         LocalDate today = LocalDate.now(LocalZone.ID);
         List<Integer> years = Stream.of(today.getYear(), GoLiveChecks.calendarYear(today)).distinct().toList();
         jdbc.update("DELETE FROM holiday_calendar WHERE holiday_year >= ?", today.getYear());
-        assertThat(missing("holidays")).containsExactlyElementsOf(years.stream().map(year -> year + " 年的法定节假日还没录入").toList());
+        String hours = "还没填场地营业时间";
+        assertThat(missing("holidays")).containsExactlyElementsOf(
+                Stream.concat(years.stream().map(year -> year + " 年的法定节假日还没录入"), Stream.of(hours)).toList());
 
         years.forEach(this::holiday);
+        assertThat(missing("holidays")).containsExactly(hours);
+        // 1091-R6（BSM:857「查看综合体介绍、营业时间」）：别的综合体填过、只有草稿的，本综合体的客人都看不到。
+        venueHours(elsewhere(), false);
+        venueHours(project, true);
+        assertThat(missing("holidays")).containsExactly(hours);
+        venueHours(project, false);
         assertThat(missing("holidays")).isEmpty();
     }
 
@@ -221,19 +312,202 @@ class SiteGoLiveChecksTests {
         jdbc.update("INSERT INTO ticket_type_entitlements(id,ticket_type_id,entitlement_template_id,quantity,total_times,created_at,updated_at)"
                 + " VALUES(?,?,?,1,1,now(),now())", "b200_tte_" + s, ticket, "b200_tpl_" + s);
 
+        jdbc.update("DELETE FROM approval_deadline_settings");
         List<String> before = missing("parameter_bounds");
-        assertThat(before).hasSize(5);
+        assertThat(before).hasSize(10);
         assertThat(before.get(0)).startsWith("这些参数还没定上限和下限：").contains("合同押金收取月数", "对账差异停留时限", "分红代扣税率", "补录期限", "通票分账档位比例",
-                "会员等级保护期", "证照到期预警提前月数");
+                "会员等级保护期", "待追回积分豁免线", "证照到期预警提前月数");
         assertThat(before.get(1)).startsWith("「夜色酒吧」还没定上限和下限：").contains("待清台提醒时长", "出酒损耗率", "转台次数", "员工代订爽约率", "到店后保留时长",
                 "存酒转存顺延天数");
-        assertThat(before.subList(2, 5)).containsExactly("通票「狂欢通票」还没定每张最低赠酒杯数的上限和下限", "卡座服务费的收费比例还没有已生效的规则",
-                "综合体营业日的起止时刻还没有已生效的规则");
+        assertThat(before.subList(2, 10)).containsExactly("通票「狂欢通票」还没定每张最低赠酒杯数的上限和下限", "卡座服务费的收费比例还没定上限和下限",
+                "综合体营业日还没定上限和下限", "还有 " + reviews.listApprovalDeadlines().size() + " 种审批的时限没定上限和下限",
+                NO_REVIEW_SETTINGS, NO_THRESHOLDS, "本月起的物业费单价还没定", "铺位即将到期的颜色和提前天数还没按本综合体填过");
+        // 只有出厂那一版（上下限为空）同样算没定
+        jdbc.update("""
+                INSERT INTO amusement_business_day_configs(id, project_id, version, zone_id, cutoff_hour, close_hour, effective_at, status, reason,
+                    created_by, created_at, decided_by, decided_at)
+                VALUES (?, ?, 'V0.00', 'Asia/Shanghai', 10, 7, '2000-01-02', 'approved', '出厂默认', 'system', '2000-01-01', 'system', '2000-01-01')""",
+                "b200_day0_" + s, project);
+        assertThat(missing("parameter_bounds")).contains("综合体营业日还没定上限和下限");
+
+        // 豁免线要在生效前公告才用得上：批准了没公告的那一版到了时间，业务仍按出厂 100 分办，照列。
+        jdbc.update("""
+                INSERT INTO ticket_reward_config_versions(id, kind, version, payload, effective_at, status, created_by, created_at, approved_at)
+                VALUES (?, 'recovery_waiver', 'V9.00', '{"fixedValue":50,"minimumValue":0,"maximumValue":200}', now() - interval '30 minutes', 'approved',
+                       'b200', now() - interval '3 hour', now() - interval '2 hour')""", "b200_rwv_" + s);
+        assertThat(blank()).contains("待追回积分豁免线");
 
         fillBounds(ticket);
         assertThat(missing("parameter_bounds")).isEmpty();
         jdbc.update("UPDATE customer_churn_alert_settings SET min_threshold = NULL, max_threshold = NULL");
         assertThat(missing("parameter_bounds")).containsExactly("这些参数还没定上限和下限：一年内注销与注册合计次数");
+    }
+
+    /** 1091-R3：有表有页面、以前没查的五样，各自没填时列、填好后不列；上下限是代码或迁移自带、没人填过的也列。 */
+    @Test
+    void theOtherParametersWithBoundsAreListedUntilFilled() {
+        jdbc.update("DELETE FROM merchant_card_exit_notice_policy");
+        jdbc.update("UPDATE staff_policy_settings SET numeric_value = 2000, min_value = 0, max_value = 10000, updated_by = NULL"
+                + " WHERE policy_key = 'payroll_penalty_cap_bps'");
+        assertThat(blank()).contains("商户卡退出公示天数", "一次性存档条数", "综合体通用卡充值赠送比例", "证照宽限期天数", "员工扣除合计上限");
+
+        exitNoticeDays();
+        assertThat(blank()).doesNotContain("商户卡退出公示天数");
+
+        archiveLimit(elsewhere());
+        assertThat(blank()).as("别的综合体填的不算").contains("一次性存档条数");
+        archiveLimit(project);
+        assertThat(blank()).doesNotContain("一次性存档条数");
+
+        storedValueBonus(1, "now() + interval '1 day'");
+        assertThat(blank()).as("还没到生效时间").contains("综合体通用卡充值赠送比例");
+        storedValueBonus(2, "now() - interval '1 hour'");
+        assertThat(blank()).as("不送赠送金就填 0，也算填好").doesNotContain("综合体通用卡充值赠送比例");
+
+        itemTypes();
+        assertThat(blank()).as("保险没有宽限期，装修截止日不是证照").doesNotContain("证照宽限期天数");
+        jdbc.update("UPDATE compliance_item_type_configs SET grace_days = NULL, grace_min_days = NULL, grace_max_days = NULL WHERE item_type = 'food_license'");
+        assertThat(blank()).contains("证照宽限期天数");
+
+        // 数值不变、只补上下限，也走三审后落库。
+        String review = "b200_cap_" + s;
+        staffSettings.savePenaltyCapRevision(review, staffSettings.numericSetting("payroll_penalty_cap_bps", "global"),
+                new StaffNumericSetting(2000, 1000, 2500), "b200");
+        assertThat(blank()).as("还没批准").contains("员工扣除合计上限");
+        staffSettings.applyPenaltyCapRevision(review);
+        assertThat(blank()).doesNotContain("员工扣除合计上限");
+    }
+
+    /** 1091-R9（PGM:502、BSM:1834）：出厂只有数值、没有上下限；原数不动、只补上下限也算有人定过。 */
+    @Test
+    void reminderDaysAndAnomalySensitivityNeedBounds() {
+        String[] reminders = {"线索未跟进提醒天数", "合同续约提醒天数"};
+        jdbc.update("UPDATE notification_windows SET min_days = NULL, max_days = NULL");
+        jdbc.update("UPDATE analytics_anomaly_config SET min_pct = NULL, max_pct = NULL");
+        assertThat(blank()).contains(reminders).contains("经营指标异常提醒灵敏度");
+
+        jdbc.update("UPDATE notification_windows SET min_days = days, max_days = days WHERE window_key = 'leasing.lead_follow_up'");
+        assertThat(blank()).doesNotContain(reminders[0]).contains(reminders[1]);
+        jdbc.update("UPDATE notification_windows SET min_days = days, max_days = days WHERE window_key = 'contract.renewal'");
+        assertThat(blank()).doesNotContain(reminders).contains("经营指标异常提醒灵敏度");
+        jdbc.update("UPDATE analytics_anomaly_config SET min_pct = 0.3, max_pct = 0.9");
+        assertThat(blank()).doesNotContain("经营指标异常提醒灵敏度");
+    }
+
+    /** 1091-R3（PGM:529「按审批类型可配……须同时配置上下限」）：1～30 个工作日是系统自带的，逐种填过才算。 */
+    @Test
+    void approvalDeadlinesCountDownAsEachTypeIsSet() {
+        jdbc.update("DELETE FROM approval_deadline_settings");
+        List<String> types = reviews.listApprovalDeadlines().stream().map(SupervisorReviewService.ApprovalDeadline::actionType).toList();
+        assertThat(missing("parameter_bounds")).contains("还有 " + types.size() + " 种审批的时限没定上限和下限");
+        approvalDeadline(types.getFirst());
+        assertThat(missing("parameter_bounds")).contains("还有 " + (types.size() - 1) + " 种审批的时限没定上限和下限");
+        types.stream().skip(1).forEach(this::approvalDeadline);
+        assertThat(missing("parameter_bounds")).noneMatch(line -> line.contains("种审批的时限"));
+    }
+
+    /** 1091-R3、R11（PGM:834「异常阈值后台按表计类型分别配置」）：没有已批准的那一份两样都没定；旧的那份不带阈值，只差阈值。 */
+    @Test
+    void energyNeedsReviewSettingsAndThresholds() {
+        energySettings(project, "pending_review", 1, THRESHOLDS);
+        energySettings(elsewhere(), "approved", 2, THRESHOLDS);
+        assertThat(missing("parameter_bounds")).contains(NO_REVIEW_SETTINGS, NO_THRESHOLDS);
+        energySettings(project, "approved", 3, null);
+        assertThat(missing("parameter_bounds")).doesNotContain(NO_REVIEW_SETTINGS).contains(NO_THRESHOLDS);
+        energySettings(project, "approved", 4, THRESHOLDS);
+        assertThat(missing("parameter_bounds")).doesNotContain(NO_REVIEW_SETTINGS, NO_THRESHOLDS);
+    }
+
+    /** 1091-R3、R14（BSM:1689「每平米固定单价 × 商户计租面积」）：单价按月取，只有上个月那行时本月出不了账；面积空着的商户出账时会被跳过。 */
+    @Test
+    void propertyFeeNeedsThisMonthsRateAndEveryShopsArea() {
+        String noRate = "本月起的物业费单价还没定";
+        String noArea = "「夜色酒吧」的计租面积还没填，物业费出不了账";
+        String month = YearMonth.now(LocalZone.ID).toString();
+        propertyFeeRate(YearMonth.now(LocalZone.ID).minusMonths(1).toString(), 1500);
+        assertThat(missing("parameter_bounds")).contains(noRate).doesNotContain(noArea);
+        propertyFeeRate(month, 0);
+        assertThat(missing("parameter_bounds")).as("填 0 算已定，也用不到面积").doesNotContain(noRate, noArea);
+        jdbc.update("DELETE FROM property_fee_rates WHERE project_id = ?", project);
+        propertyFeeRate(null, 1500);
+
+        shop("b200_far_" + s, "别处酒吧", "bar", elsewhere());
+        shop("b200_off_" + s, "停业酒吧", "bar", project);
+        jdbc.update("UPDATE merchants SET status = 'inactive' WHERE id = ?", "b200_off_" + s);
+        assertThat(missing("parameter_bounds")).as("只有长期默认单价也算定了").doesNotContain(noRate).contains(noArea)
+                .noneMatch(line -> line.contains("别处酒吧") || line.contains("停业酒吧"));
+        jdbc.update("UPDATE merchants SET area_square_meter = 0 WHERE id = ?", bar);
+        assertThat(missing("parameter_bounds")).as("没有铺位的填 0").doesNotContain(noArea);
+        jdbc.update("UPDATE merchants SET area_square_meter = 86.5 WHERE id = ?", bar);
+        assertThat(missing("parameter_bounds")).doesNotContain(noArea);
+    }
+
+    @Test
+    void spaceExpiryColoursMustBeThisComplexsOwn() {
+        String colours = "铺位即将到期的颜色和提前天数还没按本综合体填过";
+        expiryColour(elsewhere(), true);
+        expiryColour(project, false);
+        assertThat(missing("parameter_bounds")).as("平台默认、别的综合体、停用的都不算").contains(colours);
+        expiryColour(project, true);
+        assertThat(missing("parameter_bounds")).doesNotContain(colours);
+    }
+
+    /** 1091-R4、R8（BSM:1683「酒吧仍按每家酒吧配置…须同时配置上下限」；BSM:1071）：逐店那一行还要看营业日、提成费率变更通告期、提成费率。 */
+    @Test
+    void eachBarNeedsBusinessDayNoticePeriodAndCommissionBounds() {
+        jdbc.update("UPDATE bar_commission_rate_configs SET min_rate_bp = NULL, max_rate_bp = NULL");
+        assertThat(barBlank()).contains("营业日、提成费率变更通告期、卡座提成费率（销售、非销售）");
+
+        barBusinessDay(2, "now() + interval '1 day'");
+        assertThat(barBlank()).as("还没到生效时间").contains("营业日");
+        barBusinessDay(1, "now() - interval '1 day'");
+        assertThat(barBlank()).doesNotContain("营业日").contains("提成费率变更通告期");
+
+        commissionNoticePeriod(true);
+        assertThat(barBlank()).as("只有草稿").contains("提成费率变更通告期");
+        commissionNoticePeriod(false);
+        assertThat(barBlank()).doesNotContain("提成费率变更通告期");
+
+        commissionRate("sales", 1500);
+        assertThat(barBlank()).contains("卡座提成费率（非销售）");
+        commissionRate("non_sales", 1000);
+        assertThat(barBlank()).doesNotContain("卡座提成费率");
+    }
+
+    /** 1091-R4（BSM:1268、1301）：没有软上限时超了不提示，没有点位清单时巡检按手填项走。 */
+    @Test
+    void eachAmusementRideNeedsASoftCapAndInspectionPoints() {
+        String park = "b200_amu_" + s;
+        shop(park, "欢乐游乐场", "amusement", project);
+        String far = "b200_amf_" + s;
+        shop(far, "别处游乐场", "amusement", elsewhere());
+        ride("碰碰车", park);
+        ride("过山车", far);
+        assertThat(rides()).containsExactly("游乐项目「碰碰车」还没填：运营容量（软上限）、巡检点位");
+
+        softCap("碰碰车", 0, true);
+        assertThat(rides()).as("软上限是 0 等于没填").containsExactly("游乐项目「碰碰车」还没填：运营容量（软上限）、巡检点位");
+        softCap("碰碰车", 30, false);
+        assertThat(rides()).as("没启用").containsExactly("游乐项目「碰碰车」还没填：运营容量（软上限）、巡检点位");
+        softCap("碰碰车", 30, true);
+        assertThat(rides()).containsExactly("游乐项目「碰碰车」还没填：巡检点位");
+        jdbc.update("UPDATE amusement_projects SET inspection_points = '[{\"point_name\":\"一号点\",\"point_code\":\"P1\"}]' WHERE project_name = '碰碰车'"
+                + " AND merchant_id = ?", park);
+        assertThat(rides()).isEmpty();
+    }
+
+    /** 「这些参数还没定上限和下限」那一行列出的名称。 */
+    private List<String> blank() {
+        return missing("parameter_bounds").stream().filter(line -> line.startsWith("这些参数还没定上限和下限："))
+                .flatMap(line -> Stream.of(line.substring(line.indexOf('：') + 1).split("、"))).toList();
+    }
+
+    private String barBlank() {
+        return missing("parameter_bounds").stream().filter(line -> line.startsWith("「夜色酒吧」还没定上限和下限：")).collect(Collectors.joining());
+    }
+
+    private List<String> rides() {
+        return missing("parameter_bounds").stream().filter(line -> line.startsWith("游乐项目")).toList();
     }
 
     /** 每张表的上下限都填成与现值相同。 */
@@ -259,19 +533,29 @@ class SiteGoLiveChecksTests {
                 {"ticket_distribution_participant_tiers", "min_bps", "max_bps", "share_bps"}}) {
             jdbc.update("UPDATE " + t[0] + " SET " + t[1] + " = " + t[3] + ", " + t[2] + " = " + t[3]);
         }
+        exitNoticeDays();
+        archiveLimit(project);
+        storedValueBonus(1, "now() - interval '1 hour'");
+        jdbc.update("UPDATE staff_policy_settings SET updated_by = 'b200' WHERE policy_key = 'payroll_penalty_cap_bps'");
+        jdbc.update("UPDATE notification_windows SET min_days = days, max_days = days");
+        jdbc.update("UPDATE analytics_anomaly_config SET min_pct = surge_pct, max_pct = high_pct");
+        reviews.listApprovalDeadlines().forEach(row -> approvalDeadline(row.actionType()));
+        energySettings(project, "approved", 1, THRESHOLDS);
+        propertyFeeRate(null, 1500);
+        expiryColour(project, true);
+        barBusinessDay(1, "now() - interval '1 day'");
+        commissionNoticePeriod(false);
+        commissionRate("sales", 1500);
+        commissionRate("non_sales", 1000);
         jdbc.update("UPDATE dividend_tax_rate_versions SET rounding_mode = 'HALF_UP'");
         jdbc.update("UPDATE contract_approval_flows SET min_main_levels = 1, max_main_levels = 5");
         jdbc.update("UPDATE saved_bottle_manual_pickup_policy SET min_orders = 1, max_orders = 100");
         jdbc.update("""
-                INSERT INTO ticket_reward_config_versions(id, kind, version, payload, effective_at, status, created_by, created_at, approved_at)
+                INSERT INTO ticket_reward_config_versions(id, kind, version, payload, effective_at, status, created_by, created_at, approved_at, published_at)
                 SELECT 'b200_' || k || ?, k, 'V9.01', '{"fixedValue":12,"minimumValue":1,"maximumValue":99}', now() - interval '1 hour', 'approved', 'b200',
-                       now() - interval '3 hour', now() - interval '2 hour'
-                  FROM unnest(ARRAY['level_rolling_months','level_protection_months','level_notice_days']) k""", "_" + s);
-        jdbc.update("""
-                INSERT INTO compliance_item_type_configs(item_type, warning_months, warning_min_months, warning_max_months, updated_by)
-                SELECT t, 3, 1, 6, 'b200' FROM unnest(ARRAY['business_license','food_license','alcohol_license','fire_certificate','special_equipment',
-                    'insurance','supplier_qualification','inspection_certificate','custom','fitout_deadline']) t
-                ON CONFLICT (item_type) DO UPDATE SET warning_months = 3, warning_min_months = 1, warning_max_months = 6""");
+                       now() - interval '3 hour', now() - interval '2 hour', now() - interval '90 minutes'
+                  FROM unnest(ARRAY['level_rolling_months','level_protection_months','level_notice_days','recovery_waiver']) k""", "_" + s);
+        itemTypes();
         jdbc.update("INSERT INTO finance_reconciliation_stage_limits(project_id,stage,working_days,min_working_days,max_working_days)"
                 + " VALUES(?,'pending_identification',3,1,5),(?,'pending_handling',3,1,5)", project, project);
         jdbc.update("""
@@ -279,7 +563,8 @@ class SiteGoLiveChecksTests {
                        pour_loss_rate_pct = 3, pour_loss_rate_min_pct = 1, pour_loss_rate_max_pct = 5,
                        table_transfer_limit = 2, table_transfer_limit_min = 1, table_transfer_limit_max = 5,
                        arrived_hold_extension_minutes = 60, arrived_hold_extension_min_minutes = 30, arrived_hold_extension_max_minutes = 90,
-                       staff_booking_no_show_limit_pct = 20, staff_booking_no_show_limit_min_pct = 10, staff_booking_no_show_limit_max_pct = 30
+                       staff_booking_no_show_limit_pct = 20, staff_booking_no_show_limit_min_pct = 10, staff_booking_no_show_limit_max_pct = 30,
+                       area_square_meter = 86.5
                  WHERE id = ?""", bar);
         jdbc.update("INSERT INTO ticket_type_gift_floors(ticket_type_id,min_cups,min_cups_lower,min_cups_upper) VALUES(?,1,1,3)", ticket);
         jdbc.update("INSERT INTO bar_payroll_rules(id,rule_kind,project_id,effective_from,version,rule_json,reason,status,platform_company_id,created_by)"
@@ -289,6 +574,124 @@ class SiteGoLiveChecksTests {
                     close_hour, min_close_hour, max_close_hour, effective_at, status, reason, created_by, created_at, decided_by, decided_at)
                 VALUES (?, ?, 'V0.01', 'Asia/Shanghai', 10, 8, 12, 7, 6, 8, now() - interval '1 day', 'approved', '上线核对', 'b200',
                     now() - interval '3 day', 'b200', now() - interval '2 day')""", "b200_day_" + s, project);
+    }
+
+    private void exitNoticeDays() {
+        jdbc.update("INSERT INTO merchant_card_exit_notice_policy(scope_id,publish_days,min_days,max_days) VALUES('global',30,15,60) ON CONFLICT DO NOTHING");
+    }
+
+    private void archiveLimit(String projectId) {
+        jdbc.update("INSERT INTO archive_batch_limit_settings(project_id,limit_count,limit_min,limit_max) VALUES(?,20,1,100)", projectId);
+    }
+
+    /** 不送赠送金：比例、下限都填 0。 */
+    private void storedValueBonus(int version, String effectiveAt) {
+        jdbc.update("INSERT INTO ticket_reward_config_versions(id,kind,project_id,version,payload,effective_at,status,created_by,created_at,approved_at)"
+                + " VALUES(?,'stored_value_bonus',?,?,'{\"fixedValue\":0,\"minimumValue\":0,\"maximumValue\":2000}'," + effectiveAt
+                + ",'approved','b200',now() - interval '3 hour',now() - interval '2 hour')", "b200_svb" + version + "_" + s, project, "V0.0" + version);
+    }
+
+    /** 每类证照都填预警月数；宽限期除保险（没有宽限期）和装修截止日（不是证照）外都填。 */
+    private void itemTypes() {
+        jdbc.update("""
+                INSERT INTO compliance_item_type_configs(item_type, warning_months, warning_min_months, warning_max_months, updated_by)
+                SELECT t, 3, 1, 6, 'b200' FROM unnest(ARRAY['business_license','food_license','alcohol_license','fire_certificate','special_equipment',
+                    'insurance','supplier_qualification','inspection_certificate','custom','fitout_deadline']) t
+                ON CONFLICT (item_type) DO UPDATE SET warning_months = 3, warning_min_months = 1, warning_max_months = 6""");
+        jdbc.update("UPDATE compliance_item_type_configs SET grace_days = 7, grace_min_days = 1, grace_max_days = 30"
+                + " WHERE item_type NOT IN ('insurance', 'fitout_deadline')");
+    }
+
+    private void approvalDeadline(String actionType) {
+        jdbc.update("INSERT INTO approval_deadline_settings(action_type,deadline_working_days,min_working_days,max_working_days) VALUES(?,3,1,5)"
+                + " ON CONFLICT DO NOTHING", actionType);
+    }
+
+    private void energySettings(String projectId, String status, int order, String thresholds) {
+        String keeper = "b200_eng_" + s;
+        jdbc.update("INSERT INTO access_users(id,username,account_type,status,created_at) VALUES(?,?,'staff','active',now()) ON CONFLICT DO NOTHING", keeper, keeper);
+        jdbc.update("INSERT INTO energy_review_settings(id,project_id,days,min_days,max_days,supervisor_id,review_id,status,created_at,anomaly_thresholds)"
+                + " VALUES(?,?,7,1,30,?,?,?,now() + ? * interval '1 second',?::jsonb)", "b200_ers" + order + "_" + s, projectId, keeper,
+                "b200_err" + order + "_" + s, status, order, thresholds);
+    }
+
+    private void propertyFeeRate(String month, long cents) {
+        jdbc.update("INSERT INTO property_fee_rates(id,project_id,effective_period,rate_per_square_meter_cent) VALUES(?,?,?,?)",
+                "b200_pfr_" + System.nanoTime(), project, month, cents);
+    }
+
+    private void expiryColour(String projectId, boolean active) {
+        jdbc.update("INSERT INTO space_expiry_color_rules(id,project_id,category_name,color,threshold_days,active) VALUES(?,?,'即将到期','#F59E0B',60,?)",
+                "b200_col_" + System.nanoTime(), projectId, active);
+    }
+
+    private void barBusinessDay(int version, String effectiveAt) {
+        jdbc.update("INSERT INTO bar_business_day_configs(id,bar_id,project_id,version,cutoff_hour,min_cutoff_hour,max_cutoff_hour,close_hour,min_close_hour,"
+                + "max_close_hour,effective_at,status,reason,created_by,created_at,decided_by,decided_at) VALUES(?,?,?,?,7,5,9,6,5,8," + effectiveAt
+                + ",'approved','上线核对','b200',now() - interval '3 day','b200',now() - interval '2 day')", "b200_bbd_" + version + "_" + s, bar, project,
+                "V0.0" + version);
+    }
+
+    private void commissionNoticePeriod(boolean draft) {
+        jdbc.update("INSERT INTO bar_commission_notice_periods(id,merchant_id,project_id,notice_days,min_days,max_days,effective_from,is_draft,updated_by)"
+                + " VALUES(?,?,?,7,1,30,DATE '2026-01-01',?,'b200')", "b200_cnp_" + System.nanoTime(), bar, project, draft);
+    }
+
+    private void commissionRate(String role, int bps) {
+        jdbc.update("INSERT INTO bar_commission_rate_configs(id,project_id,merchant_id,role_type,rate_bp,min_rate_bp,max_rate_bp,is_draft)"
+                + " VALUES(?,?,?,?,?,500,2000,FALSE)", "b200_bcr_" + role.charAt(0) + "_" + s, project, bar, role, bps);
+    }
+
+    private void ride(String name, String merchant) {
+        jdbc.update("INSERT INTO amusement_projects(id,project_name,capacity,open_status,merchant_id,created_at,updated_at) VALUES(?,?,40,'open',?,now(),now())",
+                "b200_ride_" + System.nanoTime(), name, merchant);
+    }
+
+    private void softCap(String ride, int capacity, boolean enabled) {
+        jdbc.update("INSERT INTO amusement_over_capacity_policy(project_id,operating_capacity,enabled,created_at,updated_at)"
+                + " SELECT a.id, ?, ?, now(), now() FROM amusement_projects a JOIN merchants m ON m.id = a.merchant_id WHERE a.project_name = ? AND m.project_id = ?"
+                + " ON CONFLICT (project_id) DO UPDATE SET operating_capacity = EXCLUDED.operating_capacity, enabled = EXCLUDED.enabled",
+                capacity, enabled, ride, project);
+    }
+
+    /** 商户服务工单、设施工单每一格都定好时限。 */
+    private void workOrderDeadlines() {
+        jdbc.update("""
+                INSERT INTO merchant_service_work_order_policies(work_order_type, priority, handle_minutes)
+                SELECT t, p, 60 FROM unnest(ARRAY['repair','cleaning','complaint','service']) t, unnest(ARRAY['low','medium','high','critical']) p
+                ON CONFLICT DO NOTHING""");
+        jdbc.update("""
+                INSERT INTO facility_work_order_policy(id, work_order_type, priority, response_minutes, handle_minutes)
+                SELECT 'b200_' || t || '_' || p, t, p, 30, 240
+                  FROM unnest(ARRAY['repair','cleaning','complaint','rectification','inspection','internal_collaboration','other']) t,
+                       unnest(ARRAY['urgent','high','normal']) p
+                ON CONFLICT (work_order_type, priority) DO UPDATE SET active = TRUE""");
+    }
+
+    private void whitelist(String kind, boolean enabled) {
+        jdbc.update("INSERT INTO mdm_" + kind + "_whitelist(id," + ("app".equals(kind) ? "package_name" : "domain") + ",enabled) VALUES(?,?,?)",
+                "b200_wl_" + System.nanoTime(), "work.example." + System.nanoTime(), enabled);
+    }
+
+    private void venueHours(String projectId, boolean draft) {
+        String space = "b200_ven_" + System.nanoTime();
+        jdbc.update("INSERT INTO spaces(id,project_id,space_name,space_type,status,created_at,updated_at) VALUES(?,?,'主场馆','venue','active',now(),now())",
+                space, projectId);
+        jdbc.update("INSERT INTO venue_business_hours(id,venue_id,day_of_week,open_time,close_time,is_draft) VALUES(?,?,1,'10:00','22:00',?)",
+                "b200_vbh_" + System.nanoTime(), space, draft);
+    }
+
+    private void shop(String id, String name, String type, String projectId) {
+        jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at) VALUES(?,?,?,'active',?,now(),now())",
+                id, name, type, projectId);
+    }
+
+    /** 另一个综合体，同一用例里多次要用同一个。 */
+    private String elsewhere() {
+        String id = "b200_els_" + s;
+        jdbc.update("INSERT INTO projects(id,venue_type,name,status,created_at,updated_at) VALUES(?,'complex',?,'active',now(),now()) ON CONFLICT DO NOTHING",
+                id, "别的综合体" + s);
+        return id;
     }
 
     private List<String> missing(String key) {
@@ -306,9 +709,12 @@ class SiteGoLiveChecksTests {
                 + " VALUES(?,?,?,?,?,?,?,'active',now(),now())", "b200_tab_" + s, bar, bar, "A1", name, type, minConsumption);
     }
 
+    /** 定金数额的上下限两种规则都带；免费取消时限只有全店规则填。 */
     private void rule(String scopeType, String scopeId, String mode, Long fixed, Integer ratio) {
-        jdbc.update("INSERT INTO bar_deposit_rules(id,bar_id,merchant_id,scope_type,scope_id,mode,fixed_amount_cent,ratio_bps) VALUES(?,?,?,?,?,?,?,?)",
-                "b200_dep_" + scopeType + "_" + s, bar, bar, scopeType, scopeId, mode, fixed, ratio);
+        Integer cancel = "bar".equals(scopeType) ? 0 : null;
+        jdbc.update("INSERT INTO bar_deposit_rules(id,bar_id,merchant_id,scope_type,scope_id,mode,fixed_amount_cent,ratio_bps,min_deposit_value,max_deposit_value,"
+                + "min_cancel_free_minutes,max_cancel_free_minutes) VALUES(?,?,?,?,?,?,?,?,0,1000000,?,?)", "b200_dep_" + System.nanoTime(), bar, bar, scopeType,
+                scopeId, mode, fixed, ratio, cancel, cancel);
     }
 
     private void device(String type, String status, String space, String merchant, String staffId) {

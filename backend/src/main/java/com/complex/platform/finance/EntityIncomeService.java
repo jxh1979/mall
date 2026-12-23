@@ -1,11 +1,13 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.bar.BarRevenueSourceService;
 import com.complex.platform.common.BusinessDayResolver;
 import com.complex.platform.common.api.ApiException;
+import com.complex.platform.common.money.MoneyRounding;
 import com.complex.platform.dividend.DividendRepository;
+import com.complex.platform.settlement.ConfigVersionAt;
 import com.complex.platform.settlement.InternalPriceRetroAmounts;
 import com.complex.platform.settlement.JdbcSettlementBillRepository;
 import com.complex.platform.settlement.JdbcSettlementTransactionRepository;
@@ -17,6 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,7 +77,7 @@ public class EntityIncomeService {
             + " WHEN 'retail' THEN 'retail' ELSE 'ticket' END";
     private static final String CONFIRMED = "b.status IN ('confirmed', 'settled')";
     /** 商户（别名 m）的经营主体：生效绑定的运营主体，否则商户档案上的经营主体（同 210-R1）。 */
-    private static final String OWNER = "COALESCE((SELECT b.operation_entity_id FROM business_entity_bindings b WHERE b.merchant_id = m.id"
+    static final String OWNER = "COALESCE((SELECT b.operation_entity_id FROM business_entity_bindings b WHERE b.merchant_id = m.id"
             + " AND b.status = 'active' ORDER BY b.created_at DESC, b.id LIMIT 1), m.business_entity_id)";
     /** 第十八批 DQ 段第 716 条：经营主体为参数的自营酒吧与游乐商户 id。 */
     static final String SELF_OPERATED_IDS = selfOperatedIds("'bar', 'amusement'");
@@ -92,6 +95,30 @@ public class EntityIncomeService {
     public static String notSelfOperated(String alias) {
         return alias + ".cooperation_form IS DISTINCT FROM 'self_operated'";
     }
+
+    /**
+     * 第十八批 FY 段 511-R3：公司自己收的第三方支付及其原路退款，费率按原收款那一刻取。停车系统自收的没写通路或认不出的按聚合支付；它回报的平台已收那笔已在
+     * 停车缴费里；经销线上支付归订单的销售主体。
+     */
+    private static final String ROUTE_FEES = "SELECT x.entity_id, x.stream, x.project_id, x.sign, x.low_cent, x.high_cent, f.fee_bps FROM ("
+            + "SELECT entity_id, stream, project_id, channel, paid_at, counted_at, sign, low_cent, high_cent FROM (" + ArApRouteFeeSources.ROWS
+            + ") a WHERE a.bar_id IS NULL"
+            + " UNION ALL SELECT p.receiver_entity_id, NULL, p.project_id, n.channel, p.paid_at, p.paid_at, 1, 0, p.amount_cent"
+            + " FROM parking_payments p JOIN finance_payment_intents n ON n.id = p.payment_intent_id WHERE p.status = 'paid'"
+            + " UNION ALL SELECT NULL, NULL, project_id, CASE WHEN channel IN ('" + String.join("', '", PaymentChannelPolicy.RECEIPT_CHANNELS)
+            + "') THEN channel ELSE 'aggregate_pay' END, paid_at, paid_at, 1, 0, amount_cent FROM parking_vendor_payments WHERE platform_payment_id IS NULL"
+            + " UNION ALL SELECT o.sales_entity_id, NULL, w.project_id, 'aggregate_pay', c.received_at, c.counted_at, c.sign, c.low_cent, c.high_cent"
+            + " FROM (SELECT order_id, received_at, received_at counted_at, 1 sign, 0::bigint low_cent, amount_cent high_cent FROM dealer_order_payments"
+            + " WHERE method = 'platform_online' AND status = 'verified'"
+            + " UNION ALL SELECT p.order_id, p.received_at, r.succeeded_at, -1, done.cent, done.cent + r.refund_amount_cent FROM dealer_order_refunds d"
+            + " JOIN finance_refunds r ON r.id = d.finance_refund_id AND r.status = 'success'"
+            + " JOIN dealer_order_payments p ON p.id = d.payment_id AND p.method = 'platform_online'"
+            + " CROSS JOIN LATERAL (SELECT COALESCE(SUM(e.refund_amount_cent), 0)::bigint cent FROM dealer_order_refunds b"
+            + " JOIN finance_refunds e ON e.id = b.finance_refund_id AND e.status = 'success'"
+            + " WHERE b.payment_id = d.payment_id AND (e.succeeded_at, e.id) < (r.succeeded_at, r.id)) done) c"
+            + " JOIN dealer_orders o ON o.id = c.order_id JOIN warehouses w ON w.id = o.central_warehouse_id"
+            + ") x JOIN LATERAL (" + ConfigVersionAt.routeFeeAt("x.project_id", "x.channel", "x.paid_at") + ") f ON TRUE"
+            + " WHERE x.counted_at >= ? AND x.counted_at < ?";
 
     private final JdbcTemplate jdbc;
     private final BarRevenueSourceService barSources;
@@ -440,6 +467,31 @@ public class EntityIncomeService {
             bar((String) store.get("id"), name, month, own, true);
             own.forEach(item -> items.add(new IncomeItem(item.incomeType(), item.amountCent(), item.source(), item.note(), name)));
         }
+    }
+
+    /**
+     * 第十八批 FY 段 511-R3（BSM:749「通路费由收款的一方承担，计入其成本」）：某主体某月自己收的全部第三方支付的通路费，月窗同 platform。逐笔按收款时生效的费率
+     * 算到分，原路退款在退成那月冲回；名下酒吧收的在它的费用台账里，不在这里。
+     */
+    long routeFeeCent(String entityId, YearMonth month) {
+        String dayProject = businessDays.soleProject();
+        Map<String, Boolean> owned = new HashMap<>();
+        long fee = 0L;
+        for (Map<String, Object> row : jdbc.queryForList(ROUTE_FEES, Timestamp.from(businessDays.start(dayProject, null, month.atDay(1))),
+                Timestamp.from(businessDays.end(dayProject, null, month.atEndOfMonth())))) {
+            String receiver = (String) row.get("entity_id");
+            String project = (String) row.get("project_id");
+            String stream = (String) row.get("stream");
+            if (receiver != null ? receiver.equals(entityId) : owned.computeIfAbsent(project + "|" + stream, k -> stream == null
+                    ? transactions.findProjectCompanies(project).equals(List.of(entityId))
+                    : entityId.equals(attribution.resolveManagementEntity(project, stream)))) {
+                long bps = ((Number) row.get("fee_bps")).longValue();
+                long cent = MoneyRounding.bpsOf(((Number) row.get("high_cent")).longValue(), bps)
+                        - MoneyRounding.bpsOf(((Number) row.get("low_cent")).longValue(), bps);
+                fee = Math.addExact(fee, ((Number) row.get("sign")).intValue() * cent);
+            }
+        }
+        return fee;
     }
 
     /** 按项目汇总的金额里，项目归本主体的部分（sql 返回 project_id、amount_cent 两列）。 */

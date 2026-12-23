@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.10
+// 文件版本：V0.11
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 
@@ -134,7 +134,11 @@ final class JdbcBarRowMapper {
                 resultSet.getInt("cancel_free_before_minutes"),
                 resultSet.getBoolean("enabled"),
                 nullableInstant(resultSet, "created_at"),
-                nullableInstant(resultSet, "updated_at")
+                nullableInstant(resultSet, "updated_at"),
+                resultSet.getObject("min_deposit_value", Long.class),
+                resultSet.getObject("max_deposit_value", Long.class),
+                resultSet.getObject("min_cancel_free_minutes", Integer.class),
+                resultSet.getObject("max_cancel_free_minutes", Integer.class)
         );
     }
 

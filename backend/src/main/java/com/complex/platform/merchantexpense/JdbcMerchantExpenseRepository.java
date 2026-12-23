@@ -1,6 +1,6 @@
 package com.complex.platform.merchantexpense;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
@@ -514,6 +514,7 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
      * 不等则列入清单（处置 SOP：红字冲销旧行 + 手工录入修正额）。上游表按行 id 前缀区分
      * （mex_ap_=property_fee_bills，其余=ar_ap_items；ar_ap_items 应付按负额比，同 attachContractRent 的红字分录，155-R2）。
      * auto_payroll（210-R1）不比：工资单定格后不改，提成拨付与作废冲回各为独立单据。
+     * auto_route_fee（511-R1）不比：没有单张上游单据，重跑即按现状补差。
      */
     @Override
     public List<MerchantExpenseDriftRecord> listAutoDrift(String period) {
@@ -530,7 +531,7 @@ class JdbcMerchantExpenseRepository implements MerchantExpenseRepository {
                                        FROM merchant_expense_entries
                                       WHERE source = 'manual' AND source_ref IS NOT NULL
                                       GROUP BY source_ref) rv ON rv.source_ref = e.id
-                         WHERE e.period = :period AND e.source NOT IN ('manual', 'auto_payroll')
+                         WHERE e.period = :period AND e.source NOT IN ('manual', 'auto_payroll', 'auto_route_fee')
                        ) base
                   LEFT JOIN ar_ap_items ar ON ar.id = base.source_ref
                   LEFT JOIN property_fee_bills pb ON pb.id = base.source_ref

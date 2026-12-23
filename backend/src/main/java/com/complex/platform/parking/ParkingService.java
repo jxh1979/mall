@@ -1,6 +1,6 @@
 package com.complex.platform.parking;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -48,6 +49,9 @@ public class ParkingService {
     public record Vehicle(String id, String projectId, String contractId, String userId, String ownerMerchantId,
             String plateNo, String status, String registeredBy, Instant registeredAt, Instant revokedAt) {}
 
+    private static final String POLICY_SQL = "SELECT p.*, (SELECT b.endpoint_key FROM parking_vendor_bindings b WHERE b.project_id=p.project_id"
+            + " ORDER BY b.created_at DESC LIMIT 1) AS vendor_endpoint_key FROM parking_policies p WHERE p.project_id=?";
+
     private final JdbcTemplate jdbc;
     private final AuthorizationService auth;
     private final IdempotencyService idempotency;
@@ -64,7 +68,7 @@ public class ParkingService {
 
     public Map<String, Object> getPolicy(String projectId) {
         String project = reachableProject(projectId, VIEW);
-        return jdbc.queryForList("SELECT * FROM parking_policies WHERE project_id=?", project).stream().findFirst()
+        return jdbc.queryForList(POLICY_SQL, project).stream().findFirst()
                 .map(ParkingService::policyView)
                 .orElseThrow(() -> notConfigured(project));
     }
@@ -72,6 +76,7 @@ public class ParkingService {
     /**
      * 七项参数及各自上下限须一次给齐（缺任一 400 PARKING_POLICY_BOUNDS_REQUIRED），且 0 ≤ 下限 ≤ 值 ≤ 上限、员工优惠上限不超过 10000
      * （否则 400 PARKING_POLICY_OUT_OF_BOUNDS）；只作用于该项目。
+     * 可顺带填停车系统接口编号 vendor_endpoint_key（1091-R12，由信息技术提供），不填则原绑定不动。
      */
     @Transactional
     public Map<String, Object> savePolicy(String projectId, Map<String, Object> request) {
@@ -99,8 +104,12 @@ public class ParkingService {
             if (jdbc.queryForObject("SELECT count(*) FROM projects WHERE id=?", Integer.class, project) == 0) {
                 throw ApiException.notFound("NOT_FOUND", "综合体项目不存在");
             }
+            String endpoint = trimToNull(Objects.toString(body.get("vendor_endpoint_key"), null));
             @SuppressWarnings("unchecked")
             Map<String, Object> saved = idempotency.execute("parkingPolicySave:" + project, key, body, () -> {
+                if (endpoint != null) {
+                    bindVendorEndpoint(project, endpoint);
+                }
                 String columns = String.join(",", values.keySet());
                 String updates = String.join(",", values.keySet().stream().map(c -> c + "=EXCLUDED." + c).toList());
                 Object[] args = new Object[values.size() + 2];
@@ -113,14 +122,30 @@ public class ParkingService {
                 jdbc.update("INSERT INTO parking_policies (project_id," + columns + ",updated_by,updated_at) VALUES (?"
                         + ",?".repeat(values.size()) + ",?,now()) ON CONFLICT (project_id) DO UPDATE SET " + updates
                         + ",updated_by=EXCLUDED.updated_by,updated_at=now()", args);
-                Map<String, Object> view = policyView(jdbc.queryForMap("SELECT * FROM parking_policies WHERE project_id=?", project));
-                audit.recordSuccess("parking.policy_saved", CONFIG, "parking_policy", project, null, key, new LinkedHashMap<>(values));
+                Map<String, Object> view = policyView(jdbc.queryForMap(POLICY_SQL, project));
+                Map<String, Object> detail = new LinkedHashMap<>(values);
+                if (endpoint != null) {
+                    detail.put("vendor_endpoint_key", endpoint);
+                }
+                audit.recordSuccess("parking.policy_saved", CONFIG, "parking_policy", project, null, key, detail);
                 return view;
             }, Map.class);
             return saved;
         } catch (RuntimeException error) {
             recordFailure("parking.policy_save_failed", CONFIG, "parking_policy", projectId, key, error);
             throw error;
+        }
+    }
+
+    /** 一个接口只归一个综合体，一个综合体只留最新填的那个（V533「端点与项目一一绑定」）。 */
+    private void bindVendorEndpoint(String project, String endpoint) {
+        if (jdbc.queryForObject("SELECT count(*) FROM open_endpoint_configs WHERE endpoint_key=? AND status='active'", Integer.class, endpoint) == 0) {
+            throw ApiException.badRequest("PARKING_ENDPOINT_NOT_REGISTERED", "停车系统接口编号不存在或已停用，请向信息技术核对");
+        }
+        jdbc.update("DELETE FROM parking_vendor_bindings WHERE project_id=? AND endpoint_key<>?", project, endpoint);
+        if (jdbc.update("INSERT INTO parking_vendor_bindings (endpoint_key, project_id) VALUES (?,?) ON CONFLICT (endpoint_key)"
+                + " DO UPDATE SET project_id=EXCLUDED.project_id WHERE parking_vendor_bindings.project_id=EXCLUDED.project_id", endpoint, project) == 0) {
+            throw ApiException.conflict("PARKING_ENDPOINT_ALREADY_BOUND", "该停车系统接口已绑给别的综合体");
         }
     }
 

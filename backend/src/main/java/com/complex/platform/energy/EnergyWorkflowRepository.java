@@ -1,9 +1,10 @@
 package com.complex.platform.energy;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 import com.complex.platform.common.api.ApiException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,7 +20,7 @@ import org.springframework.stereotype.Repository;
 public class EnergyWorkflowRepository {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
-    public EnergyWorkflowRepository(JdbcTemplate jdbc, ObjectMapper json) { this.jdbc=jdbc; this.json=json; }
+    public EnergyWorkflowRepository(JdbcTemplate jdbc, ObjectMapper json) { this.jdbc=jdbc; this.json=json.copy().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE); }
     public record Opening(String meterId, BigDecimal initialValue, Instant initialAt, String recordedBy,
             String note, List<String> attachmentIds) { }
     public record Verification(String id, String readingId, String projectId, String merchantId,
@@ -35,8 +36,11 @@ public class EnergyWorkflowRepository {
     public record Retirement(String meterId, String terminalReadingId, Instant retiredAt) { }
     public void saveRetirement(Retirement r) { jdbc.update("INSERT INTO energy_meter_retirements(meter_id,terminal_reading_id,retired_at) VALUES(?,?,?)",r.meterId(),r.terminalReadingId(),java.sql.Timestamp.from(r.retiredAt())); }
     public Optional<Retirement> retirement(String meter) { return jdbc.query("SELECT meter_id,terminal_reading_id,retired_at FROM energy_meter_retirements WHERE meter_id=?",(r,n)->new Retirement(r.getString("meter_id"),r.getString("terminal_reading_id"),r.getTimestamp("retired_at").toInstant()),meter).stream().findFirst(); }
+    /** 百分比（50＝50%）；一对上下限同时管突增和突降（1091-R11）。 */
+    public record AnomalyThreshold(BigDecimal surgePct, BigDecimal dropPct, BigDecimal minPct, BigDecimal maxPct) { }
     public record Settings(String id, String projectId, int days, int minDays, int maxDays,
-            String supervisorId, String reviewId, String status, Instant createdAt) { }
+            String supervisorId, String reviewId, String status, Instant createdAt,
+            Map<String, AnomalyThreshold> anomalyThresholds) { }
     public record Assignment(String readingId, String verifierId, String reason, String assignedBy, Instant assignedAt) { }
 
     public void lockMeter(String meterId) { jdbc.queryForList("SELECT id FROM energy_meters WHERE id=? FOR UPDATE",meterId); }
@@ -100,7 +104,7 @@ public class EnergyWorkflowRepository {
     }
     public Optional<Settings> settings(String projectId) { return jdbc.query("SELECT * FROM energy_review_settings WHERE project_id=? AND status='approved' ORDER BY created_at DESC,id DESC LIMIT 1",this::mapSettings,projectId).stream().findFirst(); }
     public List<Settings> settingsHistory(String projectId) { return jdbc.query("SELECT * FROM energy_review_settings WHERE project_id=? ORDER BY created_at DESC,id DESC",this::mapSettings,projectId); }
-    public void saveSettings(Settings s) { jdbc.update("INSERT INTO energy_review_settings(id,project_id,days,min_days,max_days,supervisor_id,review_id,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",s.id(),s.projectId(),s.days(),s.minDays(),s.maxDays(),s.supervisorId(),s.reviewId(),s.status(),java.sql.Timestamp.from(s.createdAt())); }
+    public void saveSettings(Settings s) { jdbc.update("INSERT INTO energy_review_settings(id,project_id,days,min_days,max_days,supervisor_id,review_id,status,created_at,anomaly_thresholds) VALUES(?,?,?,?,?,?,?,?,?,?::jsonb)",s.id(),s.projectId(),s.days(),s.minDays(),s.maxDays(),s.supervisorId(),s.reviewId(),s.status(),java.sql.Timestamp.from(s.createdAt()),encode(s.anomalyThresholds())); }
     public Optional<Settings> settingsByReview(String id){return jdbc.query("SELECT * FROM energy_review_settings WHERE review_id=?",this::mapSettings,id).stream().findFirst();}
     public void decideSettings(String review,String status) { jdbc.update("UPDATE energy_review_settings SET status=? WHERE review_id=? AND status='pending_review'",status,review); }
     public void saveAssignment(Assignment a) { jdbc.update("INSERT INTO energy_verifier_assignments(reading_id,verifier_id,reason,assigned_by,assigned_at) VALUES(?,?,?,?,?)",a.readingId(),a.verifierId(),a.reason(),a.assignedBy(),java.sql.Timestamp.from(a.assignedAt())); }
@@ -141,7 +145,8 @@ public class EnergyWorkflowRepository {
     public List<Map<String,Object>> pendingEscalations(String supervisor){return jdbc.queryForList("SELECT e.reading_id,e.supervisor_id,e.deadline_at,e.escalated_at,r.meter_id,r.period,m.project_id FROM energy_anomaly_escalations e JOIN energy_meter_readings r ON r.id=e.reading_id JOIN energy_meters m ON m.id=r.meter_id WHERE e.supervisor_id=? AND r.status='abnormal' ORDER BY e.deadline_at,e.reading_id",supervisor);}
     private Verification verification(ResultSet r,int n) throws SQLException { return new Verification(r.getString("id"),r.getString("reading_id"),r.getString("project_id"),r.getString("merchant_id"),r.getBigDecimal("verified_value"),r.getBigDecimal("verified_opening_value"),r.getString("method"),r.getString("reason"),strings(r.getString("attachment_ids")),r.getString("verified_by"),r.getString("review_id"),r.getString("status"),r.getTimestamp("verified_at").toInstant()); }
     private Charge charge(ResultSet r,int n) throws SQLException { return new Charge(r.getString("id"),r.getString("contract_id"),r.getString("meter_id"),r.getString("merchant_id"),r.getString("project_id"),r.getString("period"),r.getLong("amount_cent"),r.getDate("due_date").toLocalDate(),r.getString("supplier_bill_reference"),strings(r.getString("attachment_ids")),strings(r.getString("reading_ids")),r.getBigDecimal("consumption"),r.getString("recorded_by"),r.getTimestamp("created_at").toInstant(),r.getString("ar_ap_item_id"),r.getTimestamp("settled_at")==null?null:r.getTimestamp("settled_at").toInstant()); }
-    private Settings mapSettings(ResultSet r,int n) throws SQLException { return new Settings(r.getString("id"),r.getString("project_id"),r.getInt("days"),r.getInt("min_days"),r.getInt("max_days"),r.getString("supervisor_id"),r.getString("review_id"),r.getString("status"),r.getTimestamp("created_at").toInstant()); }
+    private Settings mapSettings(ResultSet r,int n) throws SQLException { return new Settings(r.getString("id"),r.getString("project_id"),r.getInt("days"),r.getInt("min_days"),r.getInt("max_days"),r.getString("supervisor_id"),r.getString("review_id"),r.getString("status"),r.getTimestamp("created_at").toInstant(),thresholds(r.getString("anomaly_thresholds"))); }
     private String encode(Object o) { try { return json.writeValueAsString(o); } catch(Exception e) { throw new IllegalArgumentException(e); } }
+    private Map<String,AnomalyThreshold> thresholds(String s) { try { return s==null?null:json.readValue(s,new TypeReference<Map<String,AnomalyThreshold>>(){}); } catch(Exception e) { throw ApiException.conflict("ENERGY_EVIDENCE_INVALID","能耗异常阈值记录无法读取"); } }
     private List<String> strings(String s) { try { return s==null?List.of():json.readValue(s,new TypeReference<List<String>>(){}); } catch(Exception e) { throw ApiException.conflict("ENERGY_EVIDENCE_INVALID","能源证据记录无法读取"); } }
 }

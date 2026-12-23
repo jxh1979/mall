@@ -1,10 +1,11 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.bar.BarDepositRuleRecord;
+import com.complex.platform.bar.BarPayrollRuleService;
 import com.complex.platform.bar.BarReservationRecord;
 import com.complex.platform.bar.BarTableRecord;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -485,15 +486,15 @@ class JdbcCustomerRepository implements CustomerRepository {
                        t.allowed_pass_free_guest_count, t.min_consumption_cent, t.currency, t.status,
                        EXISTS (SELECT 1 FROM bar_reservations r WHERE r.table_id = t.id AND r.hold_status = 'held') AS reserved,
                        (SELECT m.project_id FROM merchants m WHERE m.id = t.bar_id) AS project_id,
-                       CASE WHEN t.table_type IN ('card_seat', 'vip') THEN (
+                       CASE WHEN t.table_type IN ('card_seat', 'vip') THEN COALESCE((
                            SELECT (r.rule_json ->> 'rateBps')::int FROM bar_payroll_rules r JOIN merchants bm ON bm.id = t.bar_id
                             WHERE r.rule_kind = 'charge' AND r.project_id = bm.project_id AND r.merchant_id IS NULL AND r.status = 'approved'
                               AND r.effective_from <= (now() AT TIME ZONE 'Asia/Shanghai')::date
-                            ORDER BY r.effective_from DESC, r.id DESC LIMIT 1) ELSE 0 END AS service_fee_rate_bps
+                            ORDER BY r.effective_from DESC, r.id DESC LIMIT 1), :factory_rate) ELSE 0 END AS service_fee_rate_bps
                   FROM bar_tables t
                  WHERE t.status = 'active'
                  ORDER BY t.bar_id, t.table_name, t.id
-                """, this::mapBarReservationOption);
+                """, Map.of("factory_rate", BarPayrollRuleService.FACTORY_CHARGE_RATE_BPS), this::mapBarReservationOption);
     }
 
     @Override
@@ -1017,9 +1018,9 @@ class JdbcCustomerRepository implements CustomerRepository {
     public List<CustomerCheckInTierRecord> listCheckInTiersByProject(String projectId) {
         return jdbcTemplate.query("""
                 SELECT * FROM customer_check_in_tiers
-                 WHERE project_id = :project_id
+                 WHERE project_id = :project_id OR (CAST(:project_id AS VARCHAR) IS NULL AND project_id IS NULL)
                  ORDER BY streak_days ASC, id ASC
-                """, Map.of("project_id", projectId), this::mapCheckInTier);
+                """, new MapSqlParameterSource("project_id", projectId), this::mapCheckInTier);
     }
 
     @Override
@@ -1593,7 +1594,7 @@ class JdbcCustomerRepository implements CustomerRepository {
     }
 
     @Override
-    public void undoStoredValueRestorations(String reversalTxnId) {
+    public void undoStoredValueRestorations(String reversalTxnId, String undoTxnId) {
         jdbcTemplate.update("""
                 UPDATE stored_value_consume_allocations a SET restored_principal_cent = a.restored_principal_cent - r.principal_cent
                   FROM stored_value_consume_restorations r
@@ -1606,6 +1607,12 @@ class JdbcCustomerRepository implements CustomerRepository {
                          WHERE r.reversal_txn_id = :id GROUP BY a.batch_id) x
                  WHERE b.id = x.batch_id
                 """, Map.of("id", reversalTxnId));
+        jdbcTemplate.update("""
+                INSERT INTO stored_value_consume_restorations (id, reversal_txn_id, allocation_id, principal_cent, fee_bps, fee_adjust_cent, created_at)
+                SELECT 'svrest_' || gen_random_uuid(), t.id, r.allocation_id, -r.principal_cent, r.fee_bps, -r.fee_adjust_cent, t.created_at
+                  FROM stored_value_consume_restorations r, customer_stored_value_transactions t
+                 WHERE r.reversal_txn_id = :id AND t.id = :undo
+                """, Map.of("id", reversalTxnId, "undo", undoTxnId));
     }
 
     private StoredValueTopupBatchRecord mapTopupBatch(ResultSet rs, int rowNumber) throws SQLException {

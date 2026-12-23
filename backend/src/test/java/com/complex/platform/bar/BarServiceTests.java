@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -769,7 +769,7 @@ class BarServiceTests {
         // 本酒吧配了低消比例定金规则（30%），员工代订仍免收，金额 0、无付款意向、不出现定金待付审计。
         service.createDepositRule(new BarDepositRuleRequest(
                 "deposit-rule-ratio", "rule", List.of(), "bar_t16",
-                "bar", "bar_t16", "min_consumption_ratio", null, 3000, 60));
+                "bar", "bar_t16", "min_consumption_ratio", null, 3000, 60, 1000L, 5000L, 30, 240));
         BarTableRecord table = service.createTable(new BarTableRequest(
                 "table-t16-ratio", "create table", List.of(), "bar_t16",
                 "VIP RATIO", "card_seat", 100000L, 2, "active"));
@@ -847,7 +847,7 @@ class BarServiceTests {
     private BarReservationRecord reservationWithFixedDeposit(String key, long fixedAmountCent, int freeMinutes) {
         service.createDepositRule(new BarDepositRuleRequest(
                 "deposit-rule-" + key, "rule", List.of(), "bar_" + key,
-                "bar", "bar_" + key, "fixed", fixedAmountCent, null, freeMinutes));
+                "bar", "bar_" + key, "fixed", fixedAmountCent, null, freeMinutes, 0L, fixedAmountCent, 0, freeMinutes));
         BarTableRecord table = service.createTable(new BarTableRequest(
                 "table-" + key, "create table", List.of(), "bar_" + key,
                 "VIP " + key, "card_seat", 100000L, 2, "active"));

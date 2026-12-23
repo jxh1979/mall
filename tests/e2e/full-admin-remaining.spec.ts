@@ -1,4 +1,4 @@
-// 文件版本：V0.42
+// 文件版本：V0.43
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./support/mock-api";
 import { fillCnDate } from "./support/cn-date";
@@ -340,6 +340,7 @@ async function openAdminRoute(page: import("@playwright/test").Page, spec: Route
     await expect(page.getByTestId("service-catalog-table")).toContainText("点舞");
     await expect(page.getByTestId("service-orders-table")).toContainText("待收款");
     await expect(page.getByTestId("svc-payconfig-editor")).toBeVisible();
+    await expect(page.getByTestId("svc-payqr-input-bar-main")).toBeVisible();
     await expect(page.getByTestId("service-catalog-editor")).toBeVisible();
   } else if (spec.pageId === "ADM-STF-002") {
     await expect(page.getByTestId("staff-payroll-page")).toBeVisible();

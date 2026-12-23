@@ -458,7 +458,7 @@ saved_bottle_transfers,single_complex_default,P0_SINGLE_COMPLEX,single-complex d
 saved_bottles,direct,merchant_id,merchant_id column on saved_bottles,ready for project/merchant scoped query enforcement,V0.10,covered
 service_catalog_items,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
 service_orders,direct,project_id,project_id column on service_orders,ready for project/merchant scoped query enforcement,V0.10,covered
-service_pay_config,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
+service_pay_config,inherited,bar_id,"bar_id -> merchants (bar); one payment code per bar, read and written within the operator's bar scope (1085-R1)",must join through scope path before multi-complex rollout,V0.10,covered
 service_responsibility_records,direct,merchant_id,merchant_id column on service_responsibility_records,ready for project/merchant scoped query enforcement,V0.10,covered
 settlement_bill_format_shares,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered
 settlement_bill_retro_line_months,single_complex_default,P0_SINGLE_COMPLEX,single-complex default scope; no direct scope column detected,"before multi-complex rollout, add direct project_id/merchant_id or document parent join",V0.10,covered

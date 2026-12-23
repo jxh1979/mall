@@ -1,4 +1,4 @@
-// 文件版本：V0.04
+// 文件版本：V0.05
 import React from "react";
 import { AdminDataState } from "../components/AdminDataState";
 import { CnDatePicker } from "../components/CnDatePicker";
@@ -17,6 +17,10 @@ type OperatingParamsRow = {
   status: string;
 };
 
+type AnomalyConfig = { surgePct?: number | string; highPct?: number | string; minPct?: number | string | null; maxPct?: number | string | null; enabled?: boolean };
+/** 0.55 → "55"：先取整再除，避开浮点尾数把相等的下限和可疑线判成越界。 */
+const percent = (value: number | string | null | undefined) => (value == null ? "" : String(Math.round(Number(value) * 10000) / 100));
+
 const MANAGE = ["analytics.operating_params.manage"];
 // 营业日配置页的两个查看码，持有其中一个即可打开（同 AdminApp 路由门禁）。
 const BUSINESS_DAY_VIEW = ["amusement.business_day.view", "bar.business_day.view"];
@@ -33,15 +37,14 @@ type SensitiveRange = { projectId: string; centerLatitude?: number | null; cente
  */
 export function OperatingParamsPage({ api, setActionResult, setGlobalError, effectivePermissions, navigateTo }: AdminPageProps) {
   const [rows, setRows] = React.useState<OperatingParamsRow[]>([]);
-  const [anomalyConfig, setAnomalyConfig] = React.useState<{ surgePct?: number | string; highPct?: number | string; enabled?: boolean } | null>(null);
-  const [surgeEdit, setSurgeEdit] = React.useState("");
+  const [anomalyConfig, setAnomalyConfig] = React.useState<AnomalyConfig | null>(null);
+  const [anomalyEdit, setAnomalyEdit] = React.useState({ surge: "", high: "", min: "", max: "" });
   const [holidays, setHolidays] = React.useState<Array<{ holidayName: string; holidayYear: number; startDate?: string; endDate?: string; source?: string }>>([]);
   const [holidayName, setHolidayName] = React.useState("");
   const [holidayYear, setHolidayYear] = React.useState("");
   const [holidayStart, setHolidayStart] = React.useState("");
   const [holidayEnd, setHolidayEnd] = React.useState("");
   const [fetchUrl, setFetchUrl] = React.useState("");
-  const [highEdit, setHighEdit] = React.useState("");
   const [form, setForm] = React.useState({ projectId: "", areaSqm: "" });
   // 引导式流程 phase-6：运营参数录入收起为主按钮 + 分步引导弹窗（异常/节假日等其余表单不动）。
   const [paramsOpen, setParamsOpen] = React.useState(false);
@@ -58,14 +61,13 @@ export function OperatingParamsPage({ api, setActionResult, setGlobalError, effe
       if (!hasPermissions(effectivePermissions, ["analytics.dashboard.view"])) return;
       const [items, anomalyCfg, holidayRows] = await Promise.all([
         api.get<OperatingParamsRow[]>("/api/v1/analytics/operating-params"),
-        api.get<{ surgePct?: number | string; highPct?: number | string; enabled?: boolean }>("/api/v1/analytics/anomaly-config"),
+        api.get<AnomalyConfig>("/api/v1/analytics/anomaly-config"),
         api.get<Array<{ holidayName: string; holidayYear: number; startDate?: string; endDate?: string; source?: string }>>("/api/v1/analytics/holiday-calendar"),
       ]);
       setRows(items ?? []);
       setAnomalyConfig(anomalyCfg ?? null);
       setHolidays(holidayRows ?? []);
-      setSurgeEdit(anomalyCfg?.surgePct === undefined ? "" : String(Number(anomalyCfg.surgePct) * 100));
-      setHighEdit(anomalyCfg?.highPct === undefined ? "" : String(Number(anomalyCfg.highPct) * 100));
+      setAnomalyEdit({ surge: percent(anomalyCfg?.surgePct), high: percent(anomalyCfg?.highPct), min: percent(anomalyCfg?.minPct), max: percent(anomalyCfg?.maxPct) });
     },
     { onError: setGlobalError, fallbackMessage: "综合体经营参数读取失败" },
   );
@@ -104,13 +106,16 @@ export function OperatingParamsPage({ api, setActionResult, setGlobalError, effe
   }
 
   async function saveAnomalyConfig() {
-    const surge = Number(surgeEdit) / 100;
-    const high = Number(highEdit) / 100;
-    if (!Number.isFinite(surge) || !Number.isFinite(high) || surge <= 0 || high < surge) {
-      setGlobalError("阈值需满足:可疑线>0 且 高风险线≥可疑线(按百分比填写,如 50 与 80)");
+    // 1091-R9（BSM:521、BSM:1834）：没填的按 0 算，过不了「0 < 下限」和「高风险线 ≤ 上限」。
+    const surge = Number(anomalyEdit.surge) / 100;
+    const high = Number(anomalyEdit.high) / 100;
+    const min = Number(anomalyEdit.min) / 100;
+    const max = Number(anomalyEdit.max) / 100;
+    if (!(min > 0 && min <= surge && surge <= high && high <= max)) {
+      setGlobalError("四个数须同时填写（按百分比，如 50 与 80），满足 0 < 下限 ≤ 可疑线 ≤ 高风险线 ≤ 上限");
       return;
     }
-    await api.post("/api/v1/analytics/anomaly-config", { surgePct: surge, highPct: high, enabled: true });
+    await api.post("/api/v1/analytics/anomaly-config", { surgePct: surge, highPct: high, minPct: min, maxPct: max, enabled: true });
     setActionResult({ action: "anomaly_config_saved", surgePct: surge, highPct: high });
     reload();
   }
@@ -171,6 +176,9 @@ export function OperatingParamsPage({ api, setActionResult, setGlobalError, effe
     }
   }
 
+  const anomalyField = (key: keyof typeof anomalyEdit, label: string) => (
+    <label>{label}<input data-testid={`anomaly-${key}-input`} value={anomalyEdit[key]} onChange={(event) => setAnomalyEdit({ ...anomalyEdit, [key]: event.target.value })} /></label>
+  );
   const rangeField = (key: keyof typeof EMPTY_RANGE, label: string, testId: string) => (
     <label>{label}<input data-testid={testId} value={range[key]} onChange={(event) => setRange({ ...range, [key]: event.target.value })} /></label>
   );
@@ -254,10 +262,12 @@ export function OperatingParamsPage({ api, setActionResult, setGlobalError, effe
         />
         <h3>指标异常检测阈值(环比突变,后台可调)</h3>
         <div className="admin-form-grid" data-testid="anomaly-config-editor">
-          <label>可疑线(%)<input data-testid="anomaly-surge-input" value={surgeEdit} onChange={(event) => setSurgeEdit(event.target.value)} /></label>
-          <label>高风险线(%)<input data-testid="anomaly-high-input" value={highEdit} onChange={(event) => setHighEdit(event.target.value)} /></label>
+          {anomalyField("surge", "可疑线(%)")}
+          {anomalyField("high", "高风险线(%)")}
+          {anomalyField("min", "下限(%)")}
+          {anomalyField("max", "上限(%)")}
           <button type="button" data-testid="anomaly-config-save" onClick={saveAnomalyConfig}>保存阈值</button>
-          <span className="admin-muted-action">当前:可疑 {anomalyConfig?.surgePct === undefined ? "—" : `${(Number(anomalyConfig.surgePct) * 100).toFixed(0)}%`} / 高风险 {anomalyConfig?.highPct === undefined ? "—" : `${(Number(anomalyConfig.highPct) * 100).toFixed(0)}%`};关键指标当日较前一经营日突变超线自动记异常,小基数日不报防误报。</span>
+          <span className="admin-muted-action">当前:可疑 {anomalyConfig?.surgePct === undefined ? "—" : `${percent(anomalyConfig.surgePct)}%`} / 高风险 {anomalyConfig?.highPct === undefined ? "—" : `${percent(anomalyConfig.highPct)}%`} / {anomalyConfig?.minPct == null ? "上下限未配置" : `下限 ${percent(anomalyConfig.minPct)}% / 上限 ${percent(anomalyConfig.maxPct)}%`};关键指标当日较前一经营日突变超线自动记异常,小基数日不报防误报。</span>
         </div>
         <h3>节假日日历(节假日对比与异常免报共用;农历+调休每年按国务院公布,网址抓取或手动录入)</h3>
         <div className="admin-table-scroll" data-testid="holiday-calendar-section">

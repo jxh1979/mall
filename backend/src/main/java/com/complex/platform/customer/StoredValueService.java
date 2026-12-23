@@ -1,6 +1,6 @@
 package com.complex.platform.customer;
 
-// 文件版本：V0.27
+// 文件版本：V0.28
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.idempotency.IdempotentReplayContext;
@@ -682,7 +682,7 @@ public class StoredValueService {
                         account.id(), account.customerId(), "consume_reversal", -reversal.amountCent(), principalAfter + bonusAfter,
                         null, reason, idempotencyKey, now, null, -reversal.principalCent(), -reversal.bonusCent()), originalId);
         if (reversal.principalCent() > 0) {
-            repository.undoStoredValueRestorations(reversal.id());
+            repository.undoStoredValueRestorations(reversal.id(), txn.id());
         }
         if (FUND_PLATFORM_COLLECT.equals(account.fundOwnership()) && account.merchantId() != null) {
             financeService.recordStoredValueMerchantPayable(account.merchantId(), txn.id(), reversal.amountCent(), idempotencyKey);

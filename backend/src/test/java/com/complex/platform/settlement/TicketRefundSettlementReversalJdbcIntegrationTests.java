@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -100,6 +100,21 @@ class TicketRefundSettlementReversalJdbcIntegrationTests {
                 .containsEntry("comp_service_fee_cent", -500L).containsEntry("num_people", -1)
                 .containsEntry("merchant_id", "mch_rr_" + key);
         assertThat(billRepository.sumPooledTotals(project, monthStart(march), monthEnd(march)).revenueCent()).isZero();
+    }
+
+    /** 一单两人各核销一次、只退一人：只冲回他那份票款和通路费 36 分，另一人的 24 分不动（BSM:804「最后处理第三方渠道费用」）。 */
+    @Test
+    void refundingOnePersonReversesOnlyTheirRouteFee() {
+        String leaves = entitlement("g", 1);
+        String stays = entitlement("s", 1);
+        settledFact(verification(leaves), leaves, 6000L, 0L);
+        settledFact(verification(stays), stays, 4000L, 0L);
+        AppendOnlyTestBypass.update(jdbc, "UPDATE settlement_transactions SET route_fee_cent = verified_amount_cent * 60 / 10000 WHERE order_id = ?", order);
+
+        consumer.onTicketRefunded(new TicketRewardFacts.Refunded(refund("success", List.of(leaves))));
+
+        assertThat(jdbc.queryForList("SELECT entitlement_id || '|' || sum(verified_amount_cent) || '|' || sum(route_fee_cent) FROM settlement_transactions"
+                + " WHERE order_id = ? GROUP BY entitlement_id", String.class, order)).containsExactlyInAnyOrder(leaves + "|0|0", stays + "|4000|24");
     }
 
     /** 普通退款只发生在完全未核销的票上：没有已形成分账的核销，不生成冲回事实；未成功的退款也不冲回。 */

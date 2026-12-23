@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.ticketing.TicketingRepository;
 import java.sql.Timestamp;
@@ -21,10 +21,7 @@ import org.springframework.stereotype.Component;
 public class ConfigVersionAt {
 
     /** 该刻生效：非草案、启用不晚于该刻、那时还没停用或被替换。 */
-    private static final String AT = """
-             is_draft = FALSE AND status IN ('active', 'inactive')
-               AND (activated_at IS NULL OR activated_at <= :at) AND (status = 'active' OR updated_at > :at)
-            """;
+    private static final String AT = inForce(":at");
 
     private final NamedParameterJdbcTemplate jdbc;
     private final JdbcSettlementBillRepository bills;
@@ -36,13 +33,29 @@ public class ConfigVersionAt {
         this.ticketing = ticketing;
     }
 
+    private static String inForce(String at) {
+        return """
+                 is_draft = FALSE AND status IN ('active', 'inactive')
+                   AND (activated_at IS NULL OR activated_at <= %1$s) AND (status = 'active' OR updated_at > %1$s)
+                """.formatted(at);
+    }
+
+    /**
+     * 第十八批 FY 段 511-R1：该刻某支付通路的通路费率子查询（id、fee_bps），参数是外层列或绑定变量，供成批取数一次关联取完。
+     * 本综合体特例先于全局；该刻没有生效的就没有行，不退回现行费率。
+     */
+    public static String routeFeeAt(String project, String channel, String at) {
+        return "SELECT id, fee_bps FROM channel_fee_configs WHERE" + inForce(at) + """
+                   AND fee_layer = 'route' AND channel = %s
+                   AND COALESCE(project_id, '__DEFAULT__') IN (COALESCE(%s, '__DEFAULT__'), '__DEFAULT__')
+                 ORDER BY (project_id IS NOT NULL) DESC, activated_at DESC NULLS LAST LIMIT 1
+                """.formatted(channel, project);
+    }
+
     /** 该刻某支付通路的通路费率（同 {@link JdbcSettlementBillRepository#findRouteFee}）。 */
     public JdbcSettlementBillRepository.RouteFee routeFee(String projectId, String paymentChannel, Instant at) {
-        return jdbc.query("SELECT id, fee_bps FROM channel_fee_configs WHERE" + AT + """
-                   AND fee_layer = 'route' AND channel = :channel
-                   AND COALESCE(project_id, '__DEFAULT__') IN (COALESCE(:project_id, '__DEFAULT__'), '__DEFAULT__')
-                 ORDER BY (project_id IS NOT NULL) DESC, activated_at DESC NULLS LAST LIMIT 1
-                """, params(at).addValue("project_id", projectId).addValue("channel", paymentChannel),
+        return jdbc.query(routeFeeAt(":project_id", ":channel", ":at"),
+                params(at).addValue("project_id", projectId).addValue("channel", paymentChannel),
                 rs -> rs.next() ? new JdbcSettlementBillRepository.RouteFee(rs.getString("id"), rs.getInt("fee_bps"))
                         : bills.findRouteFee(projectId, paymentChannel));
     }

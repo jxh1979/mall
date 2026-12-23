@@ -1,4 +1,4 @@
-// 文件版本：V0.02
+// 文件版本：V0.03
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,11 @@ import type { AdminPageProps, EffectivePermissionsState } from "../types";
 const ENTRIES = [
   { id: "mex_apy_pay_1", merchant_id: "merchant-1", period: "2026-10", expense_type: "labor", amount_cent: 100000, source: "auto_payroll",
     source_ref: "pay_1", note: "工资单月结人工成本（工资单 pay_1）", operator_user_id: "usr_admin", created_at: "2026-11-02T00:00:00Z" },
+  // 第十八批 FY 段 511-R1（BSM:749「通路费由收款的一方承担」）：酒吧收款通路费自动挂接行。
+  { id: "mex_arf_1", merchant_id: "merchant-1", period: "2026-10", expense_type: "other", amount_cent: 720, source: "auto_route_fee",
+    source_ref: "ref_cfg_1", note: "收款通路费自动挂接：聚合支付费率 0.60%", operator_user_id: "usr_admin", created_at: "2026-11-02T00:00:00Z" },
+  { id: "mex_art_1", merchant_id: "merchant-1", period: "2026-10", expense_type: "rent", amount_cent: 500000, source: "auto_rent",
+    source_ref: "arap_1", note: "租金", operator_user_id: "usr_admin", created_at: "2026-11-02T00:00:00Z" },
 ];
 
 function text(data: unknown): Response {
@@ -22,7 +27,7 @@ function renderPage(setActionResult: AdminPageProps["setActionResult"]) {
     const url = String(input);
     if ((init?.method ?? "GET").toUpperCase() === "POST" && url.includes("/merchant-expenses/sync-auto")) {
       return Promise.resolve(text({ period: "2026-10", energy_inserted: 0, property_inserted: 0, contract_property_inserted: 0,
-        rent_inserted: 0, payroll_inserted: 3, drift: [], locked_merchants: [] }));
+        rent_inserted: 0, payroll_inserted: 3, route_fee_inserted: 2, drift: [], locked_merchants: [] }));
     }
     if (url.includes("/merchant-expenses/period-locks") || url.includes("/merchant-expenses/summary")) return Promise.resolve(text([]));
     if (url.includes("/merchant-expenses/dispatch-costs")) return Promise.resolve(text([]));
@@ -49,5 +54,23 @@ describe("FinanceMerchantExpensePage 工资单月结人工成本挂接", () => {
     await waitFor(() => expect(setActionResult).toHaveBeenCalled());
     render(<ActionResultView value={setActionResult.mock.calls.at(-1)?.[0]} />);
     expect(screen.getByTestId("admin-action-result").textContent).toContain("工资单月结人工成本已挂接：3");
+  });
+
+  it("来源列显示「自动·收款通路费」，自动挂接结果显示收款通路费行数", async () => {
+    const setActionResult = vi.fn();
+    renderPage(setActionResult);
+    await waitFor(() => expect(screen.queryByTestId("merchant-expense-row-mex_arf_1")?.textContent).toContain("自动·收款通路费"));
+    fireEvent.click(screen.getByTestId("merchant-expense-sync-run"));
+    await waitFor(() => expect(setActionResult).toHaveBeenCalled());
+    render(<ActionResultView value={setActionResult.mock.calls.at(-1)?.[0]} />);
+    expect(screen.getByTestId("admin-action-result").textContent).toContain("收款通路费已挂接：2");
+  });
+
+  // 第十八批 FY 段 511-R7（BSM:1759）：手续费每 5 分钟由系统重算，冲销后会被补回来，所以不给入口；租金等照旧能冲。
+  it("自动记的收款手续费没有红字冲销，租金行照有，页头说明手续费不能冲销", async () => {
+    renderPage(vi.fn());
+    await waitFor(() => expect(screen.queryByTestId("merchant-expense-reverse-open-mex_art_1")).not.toBeNull());
+    expect(screen.queryByTestId("merchant-expense-reverse-open-mex_arf_1")).toBeNull();
+    expect(screen.getByTestId("finance-merchant-expense-page").textContent).toContain("收款手续费由系统自动记，不能冲销");
   });
 });

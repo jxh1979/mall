@@ -1,5 +1,5 @@
 package com.complex.platform.governance;
-// 文件版本：V0.36
+// 文件版本：V0.37
 import static com.complex.platform.common.jdbc.JdbcTimestamps.nullableInstant;
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -404,6 +404,14 @@ class JdbcPlatformRepository implements PlatformRepository, SupervisorReviewRepo
                     address = EXCLUDED.address,
                     business_scope = EXCLUDED.business_scope
                 """, projectParameters(project));
+        // 第 1059 条 1059-R2（BSM:1683「出厂默认起点为上午 10:00、闭店为次日 07:00」）：新综合体带一条出厂营业日，值同 V993；已有版本的不动。
+        jdbcTemplate.update("""
+                INSERT INTO amusement_business_day_configs (id, project_id, version, zone_id, cutoff_hour, close_hour, effective_at, status, reason,
+                        created_by, created_at, decided_by, decided_at)
+                SELECT 'abd_factory_' || md5(:id), :id, 'V0.01', 'Asia/Shanghai', 10, 7, TIMESTAMPTZ '2000-01-02 00:00:00+08', 'approved',
+                       '出厂默认：上午 10:00 起、次日 07:00 闭店（BSM:1683）', 'system', TIMESTAMPTZ '2000-01-01 00:00:00+08', 'system', TIMESTAMPTZ '2000-01-01 00:00:00+08'
+                 WHERE NOT EXISTS (SELECT 1 FROM amusement_business_day_configs WHERE project_id = :id)
+                """, Map.of("id", project.id()));
         return project;
     }
 

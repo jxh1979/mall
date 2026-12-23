@@ -1,6 +1,6 @@
 package com.complex.platform.energy;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 import static org.assertj.core.api.Assertions.*;
 import com.complex.platform.access.*;
 import com.complex.platform.analytics.AnalyticsRepository;
@@ -332,7 +332,7 @@ class EnergyWorkflowJdbcIntegrationTests {
     }
 
     @Test void overdueAbnormalityIsDirectedToConfiguredSupervisorAndRemainsUnbillable() throws Exception {
-        var config=service.configure(project,new EnergyWorkflowRequests.ReviewSettings(key(),7,1,30,supervisor,"项目核实期限",null));
+        var config=configure(thresholds("30","20","10","80"));
         act(supervisor);approve(config.reviewId());
         act(reader);String meter=meter("逾期异常表","merchant",null);
         Instant created=Instant.now().minus(Duration.ofDays(8));
@@ -350,6 +350,33 @@ class EnergyWorkflowJdbcIntegrationTests {
         assertThat(workflow.assignments(raw.id())).singleElement().satisfies(a->assertThat(a.verifierId()).isEqualTo(verifier));
         assertThat(repository.findReadingById(raw.id()).orElseThrow().status()).isEqualTo("abnormal");
         assertThat(service.settleEnergyFee(PERIOD,key())).isEmpty();
+    }
+
+    /** 1091-R11（PGM:834「异常阈值后台按表计类型分别配置」；BSM:521「未填写上下限的参数不得上线」）：四类表计的四个数填齐、都落在上下限内才收。 */
+    @Test void reviewSettingsNeedBoundedAnomalyThresholdsForEveryMeterType(){
+        var missingType=thresholds("30","20","10","80");missingType.remove("gas");
+        var missingBound=thresholds("30","20","10","80");missingBound.put("water",new EnergyWorkflowRepository.AnomalyThreshold(n("30"),n("20"),null,n("80")));
+        for(var incomplete:Arrays.asList(null,missingType,missingBound))
+            assertThatThrownBy(()->configure(incomplete)).isInstanceOf(ApiException.class).hasMessageContaining("四类表计");
+        for(var wrong:List.of(thresholds("90","20","10","80"),thresholds("30","5","10","80"),thresholds("30","20","80","10"),thresholds("30","20","-1","80")))
+            assertThatThrownBy(()->configure(wrong)).isInstanceOf(ApiException.class).hasMessageContaining("0 ≤ 下限");
+        assertThat(workflow.settingsHistory(project)).isEmpty();
+    }
+
+    /** 1091-R11：批准前（包括旧的那份没带阈值）仍按系统带的 50% 判，批准后按本综合体批准的比例判，别的综合体不受影响。 */
+    @Test void approvedThresholdsReplaceTheBuiltInFiftyPercentOnlyInTheirOwnProject(){
+        jdbc.update("INSERT INTO energy_review_settings(id,project_id,days,min_days,max_days,supervisor_id,review_id,status,created_at) VALUES(?,?,7,1,30,?,?,'approved',now()-interval '1 day')","ers_old_"+suffix,project,supervisor,"rev_old_"+suffix);
+        var config=configure(thresholds("30","20","10","80"));
+        // 上一段用量 100：340 是 140（多 40%），360 是 160（多 60%），275 是 75（少 25%），320 是 120（多 20%）
+        assertThat(secondInterval("340")).isNull();
+        assertThat(secondInterval("360")).isEqualTo("surge");
+        act(supervisor);approve(config.reviewId());
+        assertThat(jdbc.queryForObject("SELECT anomaly_thresholds->'heat_cold'->>'surge_pct' FROM energy_review_settings WHERE id=?",String.class,config.id())).isEqualTo("30");
+        assertThat(secondInterval("340")).isEqualTo("surge");
+        assertThat(secondInterval("275")).isEqualTo("drop");
+        assertThat(secondInterval("320")).isNull();
+        seed(); // 换一个综合体
+        assertThat(secondInterval("340")).isNull();
     }
 
     @Test void historyHttpUsesActualMapKeysAndProductionRecordSerialization() throws Exception {
@@ -396,11 +423,23 @@ class EnergyWorkflowJdbcIntegrationTests {
         }finally{release.countDown();pool.shutdownNow();}
     }
 
+    private EnergyWorkflowRepository.Settings configure(Map<String,EnergyWorkflowRepository.AnomalyThreshold> thresholds){return service.configure(project,new EnergyWorkflowRequests.ReviewSettings(key(),7,1,30,supervisor,"项目核实期限和异常阈值",null,thresholds));}
+    private static Map<String,EnergyWorkflowRepository.AnomalyThreshold> thresholds(String surge,String drop,String min,String max){
+        var all=new HashMap<String,EnergyWorkflowRepository.AnomalyThreshold>();
+        for(String type:List.of("electricity","water","gas","heat_cold"))all.put(type,new EnergyWorkflowRepository.AnomalyThreshold(n(surge),n(drop),n(min),n(max)));
+        return all;
+    }
+    /** 先核过一段用量 100，再抄一段，返回这一段判成什么。 */
+    private String secondInterval(String end){
+        act(reader);String meter=meter("阈值电表","merchant",null);initialize(meter,"100");var first=read(meter,"200",MID);
+        act(verifier);service.reviewReading(first.id(),new EnergyReadingReviewRequest(key(),null));
+        act(reader);return read(meter,end,END).abnormalReason();
+    }
     private void recordReviewedCharge(long amount){
         act(reader);String meter=meter("批量出账电表","merchant",null);initialize(meter,"100");var raw=read(meter,"150",END);
         act(verifier);service.reviewReading(raw.id(),new EnergyReadingReviewRequest(key(),null));service.recordCharge(charge(meter,amount,photo(meter)));
     }
-    private String user(String name){String id="energy_u_"+UUID.randomUUID();access.createUser(new AccessUser(id,name,"staff",project,null,"active",Instant.now()));return id;}
+    private String user(String name){String id="energy_u_"+UUID.randomUUID();access.createUser(new AccessUser(id,name+suffix,"staff",project,null,"active",Instant.now()));return id;}
     private void act(String id){act(id,project);}
     private void act(String id,String p){SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(new AccessActor(id,id,"staff",p,null,"active"),"test",List.of()));}
     private String meter(String name,String gather,String parent){return service.createMeter(new EnergyMeterRequest(null,name,"electricity",parent,gather,null,"merchant".equals(gather)?merchant:null,project,"remote",true,key())).id();}

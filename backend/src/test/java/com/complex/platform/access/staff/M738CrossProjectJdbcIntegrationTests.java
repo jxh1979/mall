@@ -1,6 +1,6 @@
 package com.complex.platform.access.staff;
 
-// 文件版本：V0.09
+// 文件版本：V0.10
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -411,7 +411,7 @@ class M738CrossProjectJdbcIntegrationTests {
         denied(cancel(ticked, oA), "CROSS_PROJECT_FORBIDDEN");
         assertThat(orderStatus(oA)).isEqualTo("created");
         // 可为 B 的履约人在 B 下单：新单的项目照旧取履约人档案项目
-        String created = JsonPath.read(createOrder(ticked, catalogItem, eB).andExpect(status().isOk())
+        String created = JsonPath.read(createOrder(ticked, catalogItem, eB, entityB).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.id");
         assertThat(jdbcTemplate.queryForObject("SELECT project_id FROM service_orders WHERE id = ?", String.class, created))
                 .isEqualTo(entityB);
@@ -1129,10 +1129,12 @@ class M738CrossProjectJdbcIntegrationTests {
                 """.formatted(key()));
     }
 
-    private ResultActions createOrder(RequestPostProcessor session, String catalogItem, String performer) throws Exception {
+    private ResultActions createOrder(RequestPostProcessor session, String catalogItem, String performer, String barProject) throws Exception {
+        String bar = merchant("svo" + System.nanoTime(), barProject);
+        jdbcTemplate.update("UPDATE merchants SET merchant_type = 'bar' WHERE id = ?", bar);
         return postJson(session, "/api/v1/services/orders", """
-                {"idempotency_key": "%s", "catalog_item_id": "%s", "performer_user_id": "%s"}
-                """.formatted(key(), catalogItem, performer));
+                {"idempotency_key": "%s", "catalog_item_id": "%s", "performer_user_id": "%s", "bar_id": "%s"}
+                """.formatted(key(), catalogItem, performer, bar));
     }
 
     private ResultActions approve(RequestPostProcessor session, String reviewId) throws Exception {
@@ -1182,12 +1184,12 @@ class M738CrossProjectJdbcIntegrationTests {
         denied(cancel(session, out), "CROSS_PROJECT_FORBIDDEN");
         assertThat(orderStatus(out)).isEqualTo("created");
 
-        String created = JsonPath.read(createOrder(session, catalogItem, inPerformer).andExpect(status().isOk())
+        String created = JsonPath.read(createOrder(session, catalogItem, inPerformer, inProject).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.id");
         assertThat(jdbcTemplate.queryForObject("SELECT project_id FROM service_orders WHERE id = ?", String.class, created))
                 .isEqualTo(inProject);
         int before = ordersOf(outPerformer);
-        denied(createOrder(session, catalogItem, outPerformer), "CROSS_PROJECT_FORBIDDEN");
+        denied(createOrder(session, catalogItem, outPerformer, inProject), "CROSS_PROJECT_FORBIDDEN");
         assertThat(ordersOf(outPerformer)).isEqualTo(before);
     }
 

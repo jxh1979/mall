@@ -13,6 +13,11 @@ public record BarDepositRuleRequest(
         String mode,
         Long fixedAmountCent,
         Integer ratioBps,
-        Integer cancelFreeBeforeMinutes
+        Integer cancelFreeBeforeMinutes,
+        // 1091-R10（BSM:1063）：定金上下限跟着收取方式走，固定额按分、低消比例按万分比；免费取消时限上下限按分钟。
+        Long minDepositValue,
+        Long maxDepositValue,
+        Integer minCancelFreeMinutes,
+        Integer maxCancelFreeMinutes
 ) {
 }

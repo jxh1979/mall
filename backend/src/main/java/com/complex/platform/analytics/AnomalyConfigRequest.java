@@ -7,6 +7,8 @@ public record AnomalyConfigRequest(
         String idempotencyKey,
         BigDecimal surgePct,
         BigDecimal highPct,
+        BigDecimal minPct,
+        BigDecimal maxPct,
         Boolean enabled
 ) {
 }

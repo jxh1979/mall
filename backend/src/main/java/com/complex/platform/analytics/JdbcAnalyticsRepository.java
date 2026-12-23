@@ -1,5 +1,5 @@
 package com.complex.platform.analytics;
-// 文件版本：V0.21
+// 文件版本：V0.22
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
 import com.complex.platform.common.ProjectDayWindows;
@@ -1514,11 +1514,12 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     @Override
     public AnalyticsRecords.AnomalyConfig readAnomalyConfig() {
         return jdbcTemplate.query("""
-                SELECT surge_pct, high_pct, enabled, updated_by, updated_at
+                SELECT surge_pct, high_pct, min_pct, max_pct, enabled, updated_by, updated_at
                   FROM analytics_anomaly_config
                  WHERE id = 'default'
                 """, new MapSqlParameterSource(), (rs, n) -> new AnalyticsRecords.AnomalyConfig(
-                rs.getBigDecimal("surge_pct"), rs.getBigDecimal("high_pct"), rs.getBoolean("enabled"),
+                rs.getBigDecimal("surge_pct"), rs.getBigDecimal("high_pct"), rs.getBigDecimal("min_pct"), rs.getBigDecimal("max_pct"),
+                rs.getBoolean("enabled"),
                 rs.getString("updated_by"), rs.getTimestamp("updated_at").toInstant()))
                 .stream().findFirst().orElse(null);
     }
@@ -1526,32 +1527,37 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     @Override
     public java.util.List<AnalyticsRecords.NotificationWindow> listNotificationWindows() {
         return jdbcTemplate.query("""
-                SELECT window_key, days, description, updated_by, updated_at
+                SELECT window_key, days, min_days, max_days, description, updated_by, updated_at
                   FROM notification_windows ORDER BY window_key
                 """, new MapSqlParameterSource(), (rs, n) -> new AnalyticsRecords.NotificationWindow(
-                rs.getString("window_key"), rs.getInt("days"), rs.getString("description"),
+                rs.getString("window_key"), rs.getInt("days"), rs.getObject("min_days", Integer.class), rs.getObject("max_days", Integer.class),
+                rs.getString("description"),
                 rs.getString("updated_by"), rs.getTimestamp("updated_at").toInstant()));
     }
 
     @Override
-    public AnalyticsRecords.NotificationWindow upsertNotificationWindow(String windowKey, int days,
+    public AnalyticsRecords.NotificationWindow upsertNotificationWindow(String windowKey, int days, Integer minDays, Integer maxDays,
             String description, String updatedBy, java.time.Instant now) {
         jdbcTemplate.update("""
-                INSERT INTO notification_windows (window_key, days, description, updated_by, updated_at)
-                VALUES (:key, :days, :desc, :updated_by, :now)
+                INSERT INTO notification_windows (window_key, days, min_days, max_days, description, updated_by, updated_at)
+                VALUES (:key, :days, :min_days, :max_days, :desc, :updated_by, :now)
                 ON CONFLICT (window_key) DO UPDATE SET
                     days = EXCLUDED.days,
+                    min_days = EXCLUDED.min_days,
+                    max_days = EXCLUDED.max_days,
                     description = COALESCE(EXCLUDED.description, notification_windows.description),
                     updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
                 """, new MapSqlParameterSource().addValue("key", windowKey).addValue("days", days)
+                .addValue("min_days", minDays).addValue("max_days", maxDays)
                 .addValue("desc", description).addValue("updated_by", updatedBy)
                 .addValue("now", timestampWithTimeZone(now)));
         return jdbcTemplate.query("""
-                SELECT window_key, days, description, updated_by, updated_at
+                SELECT window_key, days, min_days, max_days, description, updated_by, updated_at
                   FROM notification_windows WHERE window_key = :key
                 """, new MapSqlParameterSource().addValue("key", windowKey),
                 (rs, n) -> new AnalyticsRecords.NotificationWindow(
-                        rs.getString("window_key"), rs.getInt("days"), rs.getString("description"),
+                        rs.getString("window_key"), rs.getInt("days"), rs.getObject("min_days", Integer.class),
+                        rs.getObject("max_days", Integer.class), rs.getString("description"),
                         rs.getString("updated_by"), rs.getTimestamp("updated_at").toInstant()))
                 .stream().findFirst().orElse(null);
     }
@@ -1860,20 +1866,24 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
     }
 
     @Override
-    public AnalyticsRecords.AnomalyConfig upsertAnomalyConfig(BigDecimal surgePct, BigDecimal highPct,
+    public AnalyticsRecords.AnomalyConfig upsertAnomalyConfig(BigDecimal surgePct, BigDecimal highPct, BigDecimal minPct, BigDecimal maxPct,
             boolean enabled, String updatedBy, java.time.Instant now) {
         jdbcTemplate.update("""
-                INSERT INTO analytics_anomaly_config (id, surge_pct, high_pct, enabled, updated_by, updated_at)
-                VALUES ('default', :surge, :high, :enabled, :updated_by, :now)
+                INSERT INTO analytics_anomaly_config (id, surge_pct, high_pct, min_pct, max_pct, enabled, updated_by, updated_at)
+                VALUES ('default', :surge, :high, :min, :max, :enabled, :updated_by, :now)
                 ON CONFLICT (id) DO UPDATE SET
                     surge_pct = EXCLUDED.surge_pct,
                     high_pct = EXCLUDED.high_pct,
+                    min_pct = EXCLUDED.min_pct,
+                    max_pct = EXCLUDED.max_pct,
                     enabled = EXCLUDED.enabled,
                     updated_by = EXCLUDED.updated_by,
                     updated_at = EXCLUDED.updated_at
                 """, new MapSqlParameterSource()
                 .addValue("surge", surgePct)
                 .addValue("high", highPct)
+                .addValue("min", minPct)
+                .addValue("max", maxPct)
                 .addValue("enabled", enabled)
                 .addValue("updated_by", updatedBy)
                 .addValue("now", timestampWithTimeZone(now)));
@@ -2140,12 +2150,13 @@ class JdbcAnalyticsRepository implements AnalyticsRepository, com.complex.platfo
         return value == null ? BigDecimal.ZERO : value;
     }
 
+    /** 服务点单当场收款、不记收款流水，不算本月该收，否则拉低回款率。 */
     @Override
     public BigDecimal arReceivableDueCentsBetween(LocalDate monthStart, LocalDate endExclusive) {
         BigDecimal value = jdbcTemplate.queryForObject("""
                 SELECT COALESCE(SUM(amount_cent), 0)
                   FROM ar_ap_items
-                 WHERE direction = 'receivable'
+                 WHERE direction = 'receivable' AND source_type IS DISTINCT FROM 'service_order'
                    AND due_date >= :from AND due_date < :to
                 """, new MapSqlParameterSource()
                 .addValue("from", monthStart).addValue("to", endExclusive), BigDecimal.class);

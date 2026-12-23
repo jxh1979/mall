@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.19
+// 文件版本：V0.20
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.analytics.OperatingParamsService;
@@ -324,6 +324,12 @@ public class SettlementConfigWriteService {
                         "比例与每张票固定金额二选一:配了固定金额(fixed_amount_cent),抽成万分比(fee_bps)必须为 0");
             }
         }
+        // 511-R8（BSM:749「不得减免」）：通路费或指明渠道的销售渠道费填 0 等于免收；第三方通用行照旧可为 0（出厂即 0），缺配由上线检查拦。
+        boolean fallbackRow = "sales".equals(feeLayer) && trimToNull(req.channel()) == null;
+        if (!fallbackRow && feeBps == 0 && (fixed == null || fixed == 0)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "route".equals(feeLayer)
+                    ? "通路费比例(fee_bps)必须大于 0" : "指明渠道的销售渠道费,比例(fee_bps)与每张票固定金额(fixed_amount_cent)至少一个大于 0");
+        }
         LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), req.projectId(), null);
         String scopeKey = defaultScope(req.projectId()) + "|" + feeLayer + "|" + channelScope(req.channel());
         String landedId = writeRepository.upsertChannelFeeDraft(draftId("cfc_d_", scopeKey, idem),
@@ -363,16 +369,22 @@ public class SettlementConfigWriteService {
         rejectSentinel(req.projectId(), "project_id");
         rejectSentinel(req.merchantId(), "merchant_id");
         String roleType = requireOneOf(req.roleType(), "role_type", "sales", "non_sales");
-        int rateBp = requireBps(req.rateBp(), "rate_bp");
+        Integer rateBp = req.rateBp();
+        Integer min = req.minRateBp();
+        Integer max = req.maxRateBp();
+        if (rateBp == null || min == null || max == null || min < 0 || min > rateBp || rateBp > max || max > 10000) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "提成率、下限、上限须同时填写，满足 0 ≤ 下限 ≤ 提成率 ≤ 上限 ≤ 10000（万分比）");
+        }
         LocalDate effectiveFrom = scheduledActivation.requireEffectiveDate(req.effectiveFrom(), req.projectId(), req.merchantId());
         String scopeKey = defaultScope(req.projectId()) + "|" + anyScope(req.merchantId()) + "|" + roleType;
         commissionNotices.validateDraft(req.projectId(), req.merchantId(), roleType, rateBp, effectiveFrom);
         String landedId = writeRepository.upsertCommissionRateDraft(draftId("bcrc_d_", scopeKey, idem),
-                req.projectId(), req.merchantId(), roleType, rateBp, effectiveFrom, actorId);
+                req.projectId(), req.merchantId(), roleType, rateBp, min, max, effectiveFrom, actorId);
         audit("settlement.config.bar_commission_rate_configs.updated",
                 "bar_commission_rate_configs", landedId, idem,
                 Map.of("project_scope", defaultScope(req.projectId()), "merchant_id", anyScope(req.merchantId()),
-                        "role_type", roleType, "rate_bp", String.valueOf(rateBp), "effective_from", effectiveFrom.toString()));
+                        "role_type", roleType, "rate_bp", rateBp.toString(), "min_rate_bp", min.toString(), "max_rate_bp", max.toString(),
+                        "effective_from", effectiveFrom.toString()));
         activateOwn("commission_rate", landedId, actorId);
     }
 

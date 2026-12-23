@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -290,6 +290,62 @@ class BarOrderItemVoidBillLockJdbcIntegrationTests {
         assertAmounts(primary, 4500L, 4000L);
         perform(reject(lateVoid, "mlate")).andExpect(status().isOk());
         assertAmounts(primary, 4500L, 4500L);
+    }
+
+    /** 第 1054 条（PGM:303「同一个操作被重复提交，系统只认一次」）：主单没作废时副单再点「生成账单」仍返回原来那张，不重复开。 */
+    @Test
+    void aMergedOrderKeepsItsBillWhileThePrimaryStands() throws Exception {
+        String primary = bill(twoLineOrder("keep-main", table), "keep-main", 1500);
+        String side = twoLineOrder("keep-side", table);
+        String merged = bill(side, "keep-side", 1500);
+        merge(primary, merged, "keep");
+
+        assertThat(bill(side, "keep-again", 0)).isEqualTo(merged);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM bar_bills WHERE order_id = ?", Integer.class, side)).isEqualTo(1);
+    }
+
+    /** 第 1054 条（BSM:1080「将同一酒吧内另一张未支付、未结算账单合入主账单」）：主单作废并冲正后，两张订单各自重开的账单还能再合单。 */
+    @Test
+    void bothOrdersReissueAndMergeAgainAfterThePrimaryIsVoided() throws Exception {
+        String main = twoLineOrder("redo-main", table);
+        String side = twoLineOrder("redo-side", table);
+        String primary = bill(main, "redo-main", 1500);
+        merge(primary, bill(side, "redo-side", 1500), "redo-1");
+        voidBill(primary);
+
+        String mainAgain = bill(main, "redo-main-2", 1500);
+        merge(mainAgain, bill(side, "redo-side-2", 1500), "redo-2");
+        assertAmounts(mainAgain, 3000L, 3000L);
+    }
+
+    /**
+     * 第 1054 条（同第 925 条）：主单作废、副单重开后，副单在合单前、合单后撤的被驳回，都补进副单新账单的小计与应付，作废的主单不动；
+     * 页面仍带着副单旧账单编号退品的，从新账单减。
+     */
+    @Test
+    void voidsOnTheMergedOrdersFollowTheReissuedBills() throws Exception {
+        String primary = bill(twoLineOrder("hit-main", table), "hit-main", 1500);
+        String early = twoLineOrder("hit-early", table);
+        String earlyBill = bill(early, "hit-early", 1500);
+        String earlyVoid = data(perform(voidSmall(early, earlyBill, "hit-early")).andExpect(status().isOk()), "/data/id");
+        merge(primary, earlyBill, "hit-early");
+        String late = twoLineOrder("hit-late", table);
+        String lateBill = bill(late, "hit-late", 1500);
+        merge(primary, lateBill, "hit-late");
+        String lateVoid = data(perform(voidSmall(late, lateBill, "hit-late")).andExpect(status().isOk()), "/data/id");
+        voidBill(primary);
+        String voided = billState(primary);
+        String lateAgain = bill(late, "hit-late-2", 1000);
+        String earlyAgain = bill(early, "hit-early-2", 1000);
+
+        perform(reject(lateVoid, "hit-late")).andExpect(status().isOk()).andExpect(jsonPath("$.data.bill_id").value(lateAgain));
+        assertAmounts(lateAgain, 1500L, 1500L);
+        perform(reject(earlyVoid, "hit-early")).andExpect(status().isOk()).andExpect(jsonPath("$.data.bill_id").value(earlyAgain));
+        assertAmounts(earlyAgain, 1500L, 1500L);
+        assertThat(billState(primary)).isEqualTo(voided);
+
+        perform(voidSmall(late, lateBill, "hit-again")).andExpect(status().isOk()).andExpect(jsonPath("$.data.bill_id").value(lateAgain));
+        assertAmounts(lateAgain, 1500L, 1000L);
     }
 
     // ---------- helpers ----------

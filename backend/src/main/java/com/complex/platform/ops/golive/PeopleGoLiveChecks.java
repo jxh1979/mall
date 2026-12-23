@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.auth.SessionIssuer;
 import com.complex.platform.common.api.ApiException;
@@ -243,8 +243,14 @@ class PeopleGoLiveChecks implements GoLiveChecks {
     }
 
     private List<String> masterKeyProfile(String projectId) {
-        return jdbc.queryForObject("SELECT count(*) FROM master_key_profile WHERE holder_phone IS NOT NULL AND holder_face IS NOT NULL", Integer.class) > 0
-                ? List.of() : List.of("最高权限本人还没有登记预留手机号和预留人脸");
+        List<String> missing = new ArrayList<>();
+        if (jdbc.queryForObject("SELECT count(*) FROM master_key_profile WHERE holder_phone IS NOT NULL AND holder_face IS NOT NULL", Integer.class) == 0) {
+            missing.add("最高权限本人还没有登记预留手机号和预留人脸");
+        }
+        if (jdbc.queryForObject("SELECT count(*) FROM master_key_profile WHERE remind_days IS NOT NULL", Integer.class) == 0) {
+            missing.add("更新钥匙的提醒天数和上下限还没填");
+        }
+        return missing;
     }
 
     private record LineOwners(String code, String name, boolean active, String entry, String hr) {

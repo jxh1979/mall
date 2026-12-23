@@ -1,6 +1,6 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import com.complex.platform.common.api.ApiException;
 import com.complex.platform.common.api.ApiResponse;
@@ -165,7 +165,7 @@ public class ServiceOrderController {
     }
 
     @GetMapping("/pay-config")
-    public ApiResponse<Map<String, String>> payConfig() {
+    public ApiResponse<PageResponse<ServicePayConfigRecord>> payConfig() {
         return ApiResponse.ok(service.payConfig());
     }
 

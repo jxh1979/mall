@@ -1,4 +1,4 @@
-# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.91
+# P0 OpenAPI 权限、事件、任务追溯收口附录 V1.92
 
 ## 1. 文档定位
 
@@ -405,8 +405,8 @@
 | `risk_alert.view` | staff-token | project | 3 | searchRiskAlerts, countUnfinishedRiskAlerts, getRiskAlertDetail | 已在权限矩阵正文出现 |
 | `security.watermark.trace` | staff-token | project | 2 | traceWatermark, lookupExportPassword | OpenAPI 补充，以本附录为准 |
 | `service.catalog.approve` | staff-token | platform | 2 | activateServiceCatalogFeeDraft, approveDeleteServiceCatalogItem | OpenAPI 补充，以本附录为准 |
-| `service.catalog.manage` | staff-token | platform | 8 | upsertServiceCatalogItem, draftServiceCatalogFeeChange, archiveServiceCatalogItem, unarchiveServiceCatalogItem, requestDeleteServiceCatalogItem, listServiceCatalogAll, listServiceOrders, setServicePayConfig | OpenAPI 补充，以本附录为准 |
-| `service.order.create` | staff-token | platform | 7 | listServiceCatalog, createServiceOrder, completeServiceOrder, cancelServiceOrder, serviceOrderPaymentCode, markServiceOrderPaid, getServicePayConfig | OpenAPI 补充，以本附录为准 |
+| `service.catalog.manage` | staff-token | platform | 9 | upsertServiceCatalogItem, draftServiceCatalogFeeChange, archiveServiceCatalogItem, unarchiveServiceCatalogItem, requestDeleteServiceCatalogItem, listServiceCatalogAll, listServiceOrders, getServicePayConfig, setServicePayConfig | OpenAPI 补充，以本附录为准 |
+| `service.order.create` | staff-token | platform | 6 | listServiceCatalog, createServiceOrder, completeServiceOrder, cancelServiceOrder, serviceOrderPaymentCode, markServiceOrderPaid | OpenAPI 补充，以本附录为准 |
 | `service.order.perform` | staff-token | platform | 5 | setMyServicePaymentCode, myServicePaymentCode, listMyServiceOrders, acceptServiceOrder, myServiceStats | OpenAPI 补充，以本附录为准 |
 | `settlement.bill.post` | staff-token | platform | 1 | settlementPostBill | OpenAPI 补充，以本附录为准 |
 | `settlement.bill.special_approve` | staff-token | platform | 6 | settlementConfigApproveRetroIncentive, settlementConfigRejectRetroIncentive, settlementConfigApprovePoolOverflowApplication, settlementConfigRejectPoolOverflowApplication, settlementConfigApprovePassIncentive, settlementConfigRejectPassIncentive | OpenAPI 补充，以本附录为准 |
@@ -2487,8 +2487,8 @@
 | `not_applicable` | success | `getParkingPolicy` | `GET` | `/api/v1/parking/policies/{project_id}` | P0-待归类 | `parking.ops.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getParkingPolicy` | `GET` | `/api/v1/parking/policies/{project_id}` | P0-待归类 | `parking.ops.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getRoleViewableProjects` | `GET` | `/api/v1/access/roles/{id}/viewable-projects` | AUTH-账号权限 | `access.role.manage` | 接口级事件，以本附录为准 |
-| `not_applicable` | success | `getServicePayConfig` | `GET` | `/api/v1/services/pay-config` | P0-待归类 | `service.order.create` | 接口级事件，以本附录为准 |
-| `not_applicable` | failure | `getServicePayConfig` | `GET` | `/api/v1/services/pay-config` | P0-待归类 | `service.order.create` | 接口级事件，以本附录为准 |
+| `not_applicable` | success | `getServicePayConfig` | `GET` | `/api/v1/services/pay-config` | P0-待归类 | `service.catalog.manage` | 接口级事件，以本附录为准 |
+| `not_applicable` | failure | `getServicePayConfig` | `GET` | `/api/v1/services/pay-config` | P0-待归类 | `service.catalog.manage` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getSettlementBillReview` | `GET` | `/api/v1/settlement/bills/{id}/review` | P0-待归类 | `finance.settlement.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | failure | `getSettlementBillReview` | `GET` | `/api/v1/settlement/bills/{id}/review` | P0-待归类 | `finance.settlement.view` | 接口级事件，以本附录为准 |
 | `not_applicable` | success | `getSettlementObjectionPeriod` | `GET` | `/api/v1/settlement/internal-pay-days/objection-period` | P0-待归类 | `settlement.config.view` | 接口级事件，以本附录为准 |
@@ -4023,7 +4023,7 @@
 | CUS-客人端 | `listCustomerStoredValueTransactions` | `GET` | `/api/v1/customer/stored-value/accounts/{account_id}/transactions` | 我的余额逐笔记录 | `not_applicable` | `not_applicable` / `not_applicable` | app, miniapp | operation 级补充 |
 | CUS-客人端 | `listIncomingCustomerVoucherTransfers` | `GET` | `/api/v1/customer/voucher-transfers/incoming` | 待我领取的转赠(手机号渠道) | `not_applicable` | `not_applicable` / `not_applicable` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `listLoyaltyConfigBirthdayRules` | `GET` | `/api/v1/loyalty/config/birthday-rules` | 生日加倍规则配置列表（全平台） | `customer.loyalty.view` | `customer.birthday_rule.listed` / `not_applicable` | web | operation 级补充 |
-| CUS-客人端 | `listLoyaltyConfigCheckInTiers` | `GET` | `/api/v1/loyalty/config/check-in-tiers` | 连续签到阶梯配置列表（按综合体） | `customer.loyalty.view` | `customer.check_in_tier.listed` / `not_applicable` | web | operation 级补充 |
+| CUS-客人端 | `listLoyaltyConfigCheckInTiers` | `GET` | `/api/v1/loyalty/config/check-in-tiers` | 连续签到阶梯配置列表（全平台与综合体） | `customer.loyalty.view` | `customer.check_in_tier.listed` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `listLoyaltyConfigMemberLevels` | `GET` | `/api/v1/loyalty/config/member-levels` | 会员等级档位配置列表（全平台） | `customer.loyalty.view` | `customer.member_level.listed` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `listMemberLevels` | `GET` | `/api/v1/loyalty/member-levels` | 会员等级配置列表 | `customer.loyalty.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | CUS-客人端 | `listMyCustomerComplaints` | `GET` | `/api/v1/customer/complaints` | 我的投诉 | `not_applicable` | `customer.complaints_viewed` / `customer.complaints_view_failed` | app, miniapp | operation 级补充 |
@@ -4064,7 +4064,7 @@
 | CUS-客人端 | `revokeCustomerVoucherTransfer` | `POST` | `/api/v1/customer/voucher-transfers/{transfer_id}/revoke` | 撤回转赠(领取前发起人可撤回) | `not_applicable` | `voucher_transfer.revoked` / `voucher_transfer.revoke_failed` | miniapp, app | operation 级补充 |
 | CUS-客人端 | `revokeVoucher` | `POST` | `/api/v1/vouchers/instances/{id}/revoke` | 作废券（仅未核销可作废；理由必填，存进券实例） | `customer.voucher.manage` | `voucher.revoked` / `voucher.revoke_failed` | web | operation 级补充 |
 | CUS-客人端 | `saveLoyaltyConfigBirthdayRule` | `POST` | `/api/v1/loyalty/config/birthday-rules` | 新增或更新生日加倍规则（全平台，仅全国范围账号） | `customer.loyalty.manage` | `customer.birthday_rule.saved` / `customer.birthday_rule.save_failed` | web | operation 级补充 |
-| CUS-客人端 | `saveLoyaltyConfigCheckInTier` | `POST` | `/api/v1/loyalty/config/check-in-tiers` | 新增或更新本项目连续签到阶梯 | `customer.loyalty.manage` | `customer.check_in_tier.saved` / `customer.check_in_tier.save_failed` | web | operation 级补充 |
+| CUS-客人端 | `saveLoyaltyConfigCheckInTier` | `POST` | `/api/v1/loyalty/config/check-in-tiers` | 新增或更新连续签到阶梯 | `customer.loyalty.manage` | `customer.check_in_tier.saved` / `customer.check_in_tier.save_failed` | web | operation 级补充 |
 | CUS-客人端 | `saveLoyaltyConfigMemberLevel` | `POST` | `/api/v1/loyalty/config/member-levels` | 新增或更新会员等级档位（全平台，仅全国范围账号） | `customer.loyalty.manage` | `customer.member_level.saved` / `customer.member_level.save_failed` | web | operation 级补充 |
 | CUS-客人端 | `saveMerchantCardExitNoticePolicy` | `POST` | `/api/v1/loyalty/stored-value/merchant-card-exit-notice-policy` | 配置商户卡退出公示天数及上下限（全平台） | `customer.stored_value.refund` | `stored_value.exit_notice_policy_configured` / `stored_value.exit_notice_policy_config_failed` | web | operation 级补充 |
 | CUS-客人端 | `startCustomerDepositPayment` | `POST` | `/api/v1/customer/bar-reservations/{reservation_id}/deposit-payments` | 客人本人订台发起定金在线付款 | `not_applicable` | `customer.payment_created` / `customer.payment_create_failed` | app, miniapp | operation 级补充 |
@@ -4238,7 +4238,7 @@
 | FIN-财务台账 | `submitFourFlowConfig` | `POST` | `/api/v1/finance/four-flow-configs` | 提交封账四流核对配置新版本（整份提交，提交人的直接上级批准后自生效起始日期起用） | `finance.four_flow_config.manage` | `finance.four_flow_config.submitted` / `finance.four_flow_config.submit_failed` | web | operation 级补充 |
 | FIN-财务台账 | `submitPayrollBankPaymentFact` | `POST` | `/api/v1/finance/payroll/payment-attempts/{id}/submit` | 登记工资银行已发起事实 | `finance.payroll.payment.register` | `finance.payroll.submit` / `finance.payroll.payment_failed` | app, dealer_portal, kiosk, merchant_app, merchant_portal, miniapp, mobile_admin, staff_work_phone, web | operation 级补充 |
 | FIN-财务台账 | `summarizeMerchantExpenses` | `GET` | `/api/v1/finance/merchant-expenses/summary` | 商户费用期间汇总（按商户+月份分类型合计，分红引擎费用侧取数点） | `finance.merchant_expense.view` | `merchant_expense.summary_viewed` / `merchant_expense.summary_view_failed` | web | operation 级补充 |
-| FIN-财务台账 | `syncMerchantExpenseAuto` | `POST` | `/api/v1/finance/merchant-expenses/sync-auto` | 自动挂接能耗费/物业费/租金账单到费用台账（按期幂等可重跑） | `finance.merchant_expense.manage` | `merchant_expense.auto_synced` / `merchant_expense.auto_sync_failed` | web | operation 级补充 |
+| FIN-财务台账 | `syncMerchantExpenseAuto` | `POST` | `/api/v1/finance/merchant-expenses/sync-auto` | 自动挂接能耗费/物业费/租金账单/人工成本/收款通路费到费用台账（按期幂等可重跑） | `finance.merchant_expense.manage` | `merchant_expense.auto_synced` / `merchant_expense.auto_sync_failed` | web | operation 级补充 |
 | FIN-财务台账 | `updateDividendPlan` | `PUT` | `/api/v1/finance/dividends/plans/{id}` | 修改分红方案：提交新版本，最高权限审批，自生效起始日起生效；最高权限本人提交直接生效（历史分红单按单内所记版本追溯，不受影响） | `finance.dividend.manage` | `dividend.plan_updated` / `dividend.plan_update_failed` | web | operation 级补充 |
 | FIN-财务台账 | `upsertRefundAuthorityLimit` | `POST` | `/api/v1/finance/refund-authority/limits` | 新增或更新退款自助额度 | `refund.authority.manage` | `refund_authority.changed` / `refund_authority.change_failed` | web | operation 级补充 |
 | FIN-财务台账 | `upsertRefundAutoRule` | `POST` | `/api/v1/finance/refund-authority/rules` | 新增或更新退款自动放行规则 | `refund.authority.manage` | `refund_authority.changed` / `refund_authority.change_failed` | web | operation 级补充 |
@@ -4565,7 +4565,7 @@
 | P0-待归类 | `completeFacilityEquipmentScrapDisposal` | `POST` | `/api/v1/facility/equipment-scraps/{scrap_id}/disposal` | 登记设备报废实际处置 | `facility.equipment.manage` | `facility.equipment_scrap_disposal_completed` / `facility.equipment_scrap_disposal_complete_failed` | web | operation 级补充 |
 | P0-待归类 | `completeFacilityWorkOrder` | `POST` | `/api/v1/facility/work-orders/{work_order_id}/complete` | 完成工单处理 | `facility.work_order.manage` | `facility.work_order_completed` / `facility.work_order_complete_failed` | web | operation 级补充 |
 | P0-待归类 | `completeServiceOrder` | `POST` | `/api/v1/services/orders/{id}/complete` | 完成履约(公司代收:管理费归公司,应得月结进薪资) | `service.order.create` | `service.order.completed` / `service.order.complete_failed` | staff_work_phone, web | operation 级补充 |
-| P0-待归类 | `configureEnergyReviewSettings` | `POST` | `/api/v1/energy/projects/{project_id}/review-settings` | 申请项目核实期限及上下限配置 | `energy.meter.manage` | `energy.review_settings_submitted` / `energy.review_settings_submitted_failed` | web | operation 级补充 |
+| P0-待归类 | `configureEnergyReviewSettings` | `POST` | `/api/v1/energy/projects/{project_id}/review-settings` | 申请项目核实期限、异常阈值及上下限配置 | `energy.meter.manage` | `energy.review_settings_submitted` / `energy.review_settings_submitted_failed` | web | operation 级补充 |
 | P0-待归类 | `confirmComplaintLoop` | `POST` | `/api/v1/complaint-followups/{chain}/{work_order_id}/loop-confirm` | 客户关怀部确认客诉闭环 | `facility.work_order.manage` | `complaint.loop_confirmed` / `complaint.loop_confirm_failed` | web | operation 级补充 |
 | P0-待归类 | `confirmDealerOverpaymentUse` | `POST` | `/api/v1/dealers/overpayments/{id}/use` | 确认超收用途 | `dealer.order.payment.verify` | `dealer.order.overpayment_use_confirmed` / `dealer.order.overpayment_use_failed` | web | operation 级补充 |
 | P0-待归类 | `confirmDealerReturnFreight` | `POST` | `/api/v1/dealers/returns/{id}/freight-confirmation` | 确认退回运费承担方 | `dealer.return.manage` | `dealer.return.freight_confirmed` / `dealer.return.freight_confirm_failed` | web | operation 级补充 |
@@ -4678,7 +4678,7 @@
 | P0-待归类 | `getMerchantServiceWorkOrderMaterials` | `GET` | `/api/v1/merchant-service/work-orders/{id}/materials` | 商户服务工单用料面板 | `merchant.service_work_order.process` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `getParkingOverview` | `GET` | `/api/v1/parking/overview` | 在场与出场记录及车位占用 | `parking.ops.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `getParkingPolicy` | `GET` | `/api/v1/parking/policies/{project_id}` | 查看本项目停车业务参数 | `parking.ops.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
-| P0-待归类 | `getServicePayConfig` | `GET` | `/api/v1/services/pay-config` | 公司统一收款码(下单出示用) | `service.order.create` | `not_applicable` / `not_applicable` | web | operation 级补充 |
+| P0-待归类 | `getServicePayConfig` | `GET` | `/api/v1/services/pay-config` | 各酒吧的公司收款码 | `service.catalog.manage` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `getSettlementBillReview` | `GET` | `/api/v1/settlement/bills/{id}/review` | 月度结算单审阅明细 | `finance.settlement.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `getSettlementObjectionPeriod` | `GET` | `/api/v1/settlement/internal-pay-days/objection-period` | 查非积分商户账单异议期(按项目) | `settlement.config.view` | `not_applicable` / `not_applicable` | web | operation 级补充 |
 | P0-待归类 | `getSiteEntryReport` | `GET` | `/api/v1/facility/site-entry-reports/{report_id}` | 查看单个进场报备单 | `facility.site_entry.view_assigned` | `not_applicable` / `not_applicable` | web | operation 级补充 |
@@ -4874,9 +4874,9 @@
 | P0-待归类 | `saveSettlementObjectionPeriod` | `POST` | `/api/v1/settlement/internal-pay-days/objection-period` | 配置非积分商户账单异议期及上下限(按项目) | `settlement.config.manage` | `settlement.objection_period.configured` / `settlement.objection_period.config_failed` | web | operation 级补充 |
 | P0-待归类 | `saveSpaceExpiryColorRule` | `POST` | `/api/v1/contracts/expiry-color-rules` | 配置到期着色分类(按综合体，颜色+提前天数，可改可移除) | `contract.space.color.manage` | `contract.color_rule_saved` / `contract.color_rule_save_failed` | web | operation 级补充 |
 | P0-待归类 | `scanComplianceReminders` | `POST` | `/api/v1/compliance/reminders/scan` | 触发合规提醒扫描 | `compliance.reminder.scan` | `compliance.reminder.scan` / `compliance.reminder.scan_failed` | web | operation 级补充 |
-| P0-待归类 | `serviceOrderPaymentCode` | `GET` | `/api/v1/services/orders/{id}/payment-code` | 出示公司统一收款码(H批代收;个人码流程已废弃) | `service.order.create` | `service.payment_code.presented` / `service.payment_code.present_failed` | staff_work_phone, web, app | operation 级补充 |
+| P0-待归类 | `serviceOrderPaymentCode` | `GET` | `/api/v1/services/orders/{id}/payment-code` | 出示本单酒吧的公司收款码(H批代收;个人码流程已废弃) | `service.order.create` | `service.payment_code.presented` / `service.payment_code.present_failed` | staff_work_phone, web, app | operation 级补充 |
 | P0-待归类 | `setMyServicePaymentCode` | `POST` | `/api/v1/services/payment-code` | 录入我的收款码(履约人) | `service.order.perform` | `service.payment_code.saved` / `service.payment_code.save_failed` | web | operation 级补充 |
-| P0-待归类 | `setServicePayConfig` | `POST` | `/api/v1/services/pay-config` | 配置公司统一收款码 | `service.catalog.manage` | `service.pay_config.saved` / `service.pay_config.save_failed` | web | operation 级补充 |
+| P0-待归类 | `setServicePayConfig` | `POST` | `/api/v1/services/pay-config` | 配置一家酒吧的公司收款码 | `service.catalog.manage` | `service.pay_config.saved` / `service.pay_config.save_failed` | web | operation 级补充 |
 | P0-待归类 | `settleContract` | `POST` | `/api/v1/contracts/{contract_id}/settle` | 退租/到期结算(逐例顺序) | `contract.settlement.manage` | `contract.settled` / `contract.settle_failed` | web | operation 级补充 |
 | P0-待归类 | `settleEnergyFee` | `POST` | `/api/v1/energy/settlements/energy-fee` | 按账期结算能源费 | `energy.reading.manage` | `energy.fee_settled` / `energy.fee_settle_failed` | web | operation 级补充 |
 | P0-待归类 | `settleEnergyFeeShortcut` | `POST` | `/api/v1/energy/settle-energy-fee` | 按账期结算能源费(兼容路径) | `energy.reading.manage` | `energy.fee_settled` / `energy.fee_settle_failed` | web | operation 级补充 |

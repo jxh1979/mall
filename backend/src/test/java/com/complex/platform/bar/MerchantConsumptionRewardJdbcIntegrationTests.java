@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.03
+// 文件版本：V0.04
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -255,7 +255,7 @@ class MerchantConsumptionRewardJdbcIntegrationTests {
         String member = customer(phone, null);
         var item = serviceOrders.upsertCatalogItem(new com.complex.platform.serviceorder.dto.ServiceCatalogItemRequest(
                 "mcr-cat-" + s, null, "点舞_" + s, 30_000L, 15, true, "percent", 1000L));
-        serviceOrders.setPayConfig(new com.complex.platform.serviceorder.dto.ServicePayConfigRequest("mcr-pay-" + s, "https://qr.example/company"));
+        serviceOrders.setPayConfig(new com.complex.platform.serviceorder.dto.ServicePayConfigRequest("mcr-pay-" + s, merchant, "https://qr.example/company"));
         ServiceOrderRecord order = serviceOrders.createOrder(new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
                 "mcr-so-" + s, item.id(), "usr_admin", merchant, null, null));
         // 前端真实请求形状（终端蛇形键）。

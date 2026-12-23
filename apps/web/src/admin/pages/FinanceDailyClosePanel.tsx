@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import React from "react";
 import type { AdminPageProps } from "../types";
 import { BarVenueSelect } from "../components/BarVenueSelect";
@@ -63,7 +63,7 @@ const scopeLabel = (code?: string) => KEY_VALUE_LABELS.scope_type?.[code ?? ""] 
 const sourceLabel = (code?: string) => KEY_VALUE_LABELS.source_stream?.[code ?? ""] ?? code ?? "—";
 const statusLabel = (code?: string) => KEY_VALUE_LABELS.daily_close_status?.[code ?? ""] ?? code ?? "—";
 const finalMarkLabel = (code: string) => KEY_VALUE_LABELS.final_mark_category?.[code] ?? code;
-// 186-R1：补录类型与收付方式中文（收付方式闭集同后端 FinanceService.OFFLINE_PAYMENT_METHODS）。
+// 186-R1：补录类型与收付方式中文（收付方式同台账页登记核销）。
 const kindLabel = (code?: string) => KEY_VALUE_LABELS.kind?.[code ?? ""] ?? code ?? "—";
 const methodLabel = (code?: string | null) => (code ? KEY_VALUE_LABELS.payment_method?.[code] ?? code : "—");
 const PAYMENT_METHODS = Object.entries(KEY_VALUE_LABELS.payment_method ?? {});

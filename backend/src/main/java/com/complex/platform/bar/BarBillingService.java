@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.26
+// 文件版本：V0.27
 
 import static com.complex.platform.bar.BarBillRecords.*;
 import static com.complex.platform.bar.BarValidation.*;
@@ -118,7 +118,7 @@ public class BarBillingService {
     /**
      * 第十八批 AK 段第 222 条 222-R1（PGM:303「同一次操作重复提交时，返回第一次的结果并提示已完成。」；PGM:528「⑤同一笔操作重复提交不重复生效」）：
      * 本单已开出的账单＝未作废的最早一张（拆出的账单开得比原单晚；客人扫码已付单成单时随单记的已结清账单也算）。已作废的不算已开——
-     * 作废并冲正后再开不是重复提交。订单不存在或不属于本商户的返回空，由 {@link #createBill} 照旧拒绝并留失败痕。
+     * 作废并冲正后再开不是重复提交；并入的主单已作废的同样不算（第 1054 条）。订单不存在或不属于本商户的返回空，由 {@link #createBill} 照旧拒绝并留失败痕。
      */
     Optional<BarBillRecord> issuedBill(String orderId) {
         BarOrderRecord order = repository.findOrderById(orderId).orElse(null);
@@ -131,30 +131,35 @@ public class BarBillingService {
             return Optional.empty();
         }
         return repository.listBillsByOrderIds(List.of(order.id())).stream()
-                .filter(bill -> !"void".equals(bill.settlementStatus()))
+                .filter(this::collecting)
                 .min(java.util.Comparator.comparing(BarBillRecord::createdAt));
     }
 
     /**
-     * 第 925 条：退品的金额落到现在还收这笔钱的账单——指定的账单已作废的，找本单在 after 之后开出的；已合入主单的，跟到主单（BSM:1079）。没有返回 null。
+     * 第 925 条：退品的金额落到现在还收这笔钱的账单——指定的账单（或它并入的主单）已作废的，找本单在 after 之后开出的；已合入主单的，跟到主单（BSM:1079）。没有返回 null。
      */
     String liveBillId(String billId, String orderId, Instant after) {
         BarBillRecord bill = billId == null ? null : repository.findBillById(billId).orElse(null);
-        if (bill != null && !orderId.equals(bill.orderId())) {
+        if (bill != null && !billsOrder(bill, orderId)) {
             return billId;
         }
-        if (bill == null || "void".equals(bill.settlementStatus())) {
+        if (bill == null || !collecting(bill)) {
             bill = repository.listBillsByOrderIds(List.of(orderId)).stream()
-                    .filter(b -> !"void".equals(b.settlementStatus()) && b.createdAt().isAfter(after))
+                    .filter(b -> collecting(b) && b.createdAt().isAfter(after))
                     .min(java.util.Comparator.comparing(BarBillRecord::createdAt)).orElse(null);
         }
-        return bill == null ? null : mergedInto(bill).filter(b -> !"void".equals(b.settlementStatus())).map(BarBillRecord::id).orElse(null);
+        return bill == null ? null : mergedInto(bill).map(BarBillRecord::id).orElse(null);
     }
 
     /** 账单收的是不是这张订单的钱：订单自己的账单，或订单的账单已合入它。 */
     boolean billsOrder(BarBillRecord bill, String orderId) {
         return orderId.equals(bill.orderId()) || repository.listBillsByOrderIds(List.of(orderId)).stream()
                 .anyMatch(b -> mergedInto(b).filter(primary -> primary.id().equals(bill.id())).isPresent());
+    }
+
+    /** 账单还收着这笔钱：自己没作废；已合单的看最终并入的主单。 */
+    boolean collecting(BarBillRecord bill) {
+        return mergedInto(bill).filter(primary -> !"void".equals(primary.settlementStatus())).isPresent();
     }
 
     private Optional<BarBillRecord> mergedInto(BarBillRecord bill) {

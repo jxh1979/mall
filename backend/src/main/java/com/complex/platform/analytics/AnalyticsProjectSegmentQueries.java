@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
@@ -142,7 +142,7 @@ class AnalyticsProjectSegmentQueries {
         return byProject("""
                 SELECT project_id, COALESCE(SUM(amount_cent), 0)
                   FROM ar_ap_items
-                 WHERE direction = 'receivable'
+                 WHERE direction = 'receivable' AND source_type IS DISTINCT FROM 'service_order'
                    AND due_date >= :from AND due_date < :to
                  GROUP BY project_id
                 """, new MapSqlParameterSource().addValue("from", from).addValue("to", toExclusive));

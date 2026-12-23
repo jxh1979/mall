@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -13,6 +13,7 @@ import com.complex.platform.common.LocalZone;
 import com.complex.platform.common.crypto.PiiCipher;
 import com.complex.platform.finance.FinanceFourFlowConfigService;
 import com.complex.platform.settlement.InternalPayDayService;
+import com.complex.platform.settlement.RevenueStreamAttributionRepository;
 import com.complex.platform.support.InternalPayDayFixtures;
 import com.complex.platform.support.TaxRateFixture;
 import com.complex.platform.support.WebLoginFixture;
@@ -35,6 +36,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +61,8 @@ import org.springframework.transaction.annotation.Transactional;
 class SettlementGoLiveChecksTests {
 
     private static final LocalDate TODAY = LocalDate.now(LocalZone.ID);
+    private static final String NO_RENT_OWNER = "场地租金还没指定归哪家公司";
+    private static final String NO_SUPPLY_OWNER = "中央餐饮供货货款还没指定归哪家公司";
 
     @DynamicPropertySource
     static void masterPublicKey(DynamicPropertyRegistry registry) {
@@ -70,6 +75,7 @@ class SettlementGoLiveChecksTests {
     @Autowired private ObjectMapper json;
     @Autowired private PiiCipher pii;
     @Autowired private InternalPayDayService payDayService;
+    @Autowired private RevenueStreamAttributionRepository attributions;
 
     private final String s = String.valueOf(System.nanoTime());
     private final String project = "b200_prj_" + s;
@@ -170,14 +176,15 @@ class SettlementGoLiveChecksTests {
         merchant(bar, "夜色酒吧", "bar");
         jdbc.update("UPDATE merchants SET business_entity_id = ? WHERE id = ?", company, bar);
         // 营销员归娱乐平台公司（通票收入归属主体）：酒吧每月拨付提成，这家公司要开人员报酬拨付的票。
-        jdbc.update("INSERT INTO revenue_stream_attribution(id,project_id,revenue_stream,management_entity_id,beneficiary_kind,status,updated_by,updated_at)"
-                + " VALUES(?,?,'all_pass_ticket',?,'entity','active','b200',now())", "b200_rsa_" + s, project, company);
+        attribute("all_pass_ticket", company);
 
-        assertThat(missing("tax_and_invoice")).containsExactly("「长沙项目公司」还没有这些税率：平台通票 / 门票综合服务费（增值税、文化事业建设费、附加税）、"
+        assertThat(missing("tax_and_invoice")).containsExactly(NO_RENT_OWNER, NO_SUPPLY_OWNER, "「长沙项目公司」还没有这些税率：平台通票 / 门票综合服务费（增值税、文化事业建设费、附加税）、"
                         + "通票可分配池分账（增值税、文化事业建设费、附加税）、非散台服务费（增值税、文化事业建设费、附加税）、"
                         + "订台低消 / 二次消费 / 额外酒水（增值税、文化事业建设费、附加税）、停车费（增值税、文化事业建设费、附加税）、人员报酬拨付（增值税、文化事业建设费、附加税）、全部收入（企业所得税）",
                 "内部价券结算还没有已生效的开票规则", "游乐域内结算还没有已生效的开票规则");
 
+        attribute("venue_rent", company);
+        attribute("supply_goods", company);
         TaxRateFixture.platformDefaults(jdbc);
         jdbc.update("INSERT INTO invoice_subject_rules(id,source_key,income_type,invoice_item_name,tax_category,effective_from) VALUES(?,'partner_voucher','ticket',"
                 + "'内部价券','服务费',DATE '2026-01-01'),(?,'amusement_domain_settlement','game','游乐收入','文化服务',DATE '2026-01-01')", "b200_i1_" + s, "b200_i2_" + s);
@@ -193,6 +200,30 @@ class SettlementGoLiveChecksTests {
                 + "'b200',now(),now() - interval '3 minutes')", "b200_nat_" + s, company);
         assertThat(missing("tax_and_invoice")).containsExactly(
                 "「长沙项目公司」还没有这些税率：停车费（增值税）、积分发行费（增值税、文化事业建设费、附加税）");
+    }
+
+    /** 1091-R7（ENUM:230「场地租金归对应城市项目公司；中央餐饮供货货款归中央餐饮公司」）：没定归哪家公司的收入，既不进公司收入，也不会报缺税率。 */
+    @Test
+    void rentAndSupplyIncomeNeedAnOwningCompany() {
+        jdbc.update("UPDATE settlement_tax_configs SET status = 'inactive'");
+        Object repository = AopTestUtils.getUltimateTargetObject(attributions);
+        boolean before = Boolean.TRUE.equals(ReflectionTestUtils.getField(repository, "failLoudOnMissing"));
+        ReflectionTestUtils.setField(repository, "failLoudOnMissing", true);
+        try {
+            assertThat(missing("tax_and_invoice")).as("打开没配就拦的开关，照样逐条列得出").startsWith(NO_RENT_OWNER, NO_SUPPLY_OWNER)
+                    .anyMatch(line -> line.startsWith("「长沙项目公司」还没有这些税率：") && !line.contains("商业租赁"));
+        } finally {
+            ReflectionTestUtils.setField(repository, "failLoudOnMissing", before);
+        }
+
+        attribute("venue_rent", null);
+        assertThat(missing("tax_and_invoice")).as("归各商户自己＝没有公司收这笔钱").startsWith(NO_RENT_OWNER, NO_SUPPLY_OWNER);
+        jdbc.update("DELETE FROM revenue_stream_attribution WHERE project_id = ?", project);
+        attribute("venue_rent", company);
+        assertThat(missing("tax_and_invoice")).doesNotContain(NO_RENT_OWNER).contains(NO_SUPPLY_OWNER)
+                .anyMatch(line -> line.startsWith("「长沙项目公司」还没有这些税率：") && line.contains("商业租赁 / 市集摊位（增值税、文化事业建设费、附加税）"));
+        attribute("supply_goods", company);
+        assertThat(missing("tax_and_invoice")).doesNotContain(NO_RENT_OWNER, NO_SUPPLY_OWNER);
     }
 
     @Test
@@ -260,6 +291,37 @@ class SettlementGoLiveChecksTests {
         assertThat(missing("salary_plans")).isEmpty();
     }
 
+    /** 1091-R7（BSM:1490「扣分的分值表由各经营公司自行配置、须经该公司总经理批准后生效」）：在职员工所在的每家公司、每家商户各要一份。 */
+    @Test
+    void everyEmployerNeedsAnApprovedScoreRule() {
+        String owner = "b200_own_" + s;
+        jdbc.update("INSERT INTO business_entities(id,entity_name,entity_role,status,created_at,updated_at) VALUES(?,'夜色餐饮公司','management_company','active',now(),now())",
+                owner);
+        merchant(bar, "夜色酒吧", "bar");
+        jdbc.update("UPDATE merchants SET business_entity_id = ? WHERE id = ?", owner, bar);
+        merchant("b200_ba3_" + s, "月色酒吧", "bar");
+        employee("1", "张三", bar, owner);
+        employee("2", "李四", null, company);
+        employee("3", "王五", "b200_ba3_" + s, owner);
+        LocalDate next = TODAY.withDayOfMonth(1).plusMonths(1);
+        String all = "这些公司、商户还没有已批准的扣分分值表：「夜色酒吧」、「长沙项目公司」";
+        String ownerless = "「月色酒吧」还没写明经营主体，扣分分值表建不了";
+
+        scoreRule(bar, owner, "draft", next.minusMonths(1));
+        scoreRule(null, company, "pending_review", next.minusMonths(1));
+        assertThat(missing("salary_plans")).contains(all, ownerless)
+                .contains("这些在职员工还没有覆盖本月的已批准薪资方案：「张三」、「李四」、「王五」");
+        // 首份被驳回后，第二份最早只能从下个月 1 日起。
+        scoreRule(bar, owner, "rejected", next.minusMonths(1));
+        scoreRule(bar, owner, "approved", next);
+        scoreRule(null, company, "approved", next.plusMonths(1));
+        assertThat(missing("salary_plans")).contains("这些公司、商户还没有已批准的扣分分值表：「长沙项目公司」", ownerless);
+        scoreRule(null, company, "approved", next.minusMonths(1));
+        jdbc.update("UPDATE merchants SET business_entity_id = ? WHERE id = ?", company, "b200_ba3_" + s);
+        scoreRule("b200_ba3_" + s, company, "approved", next.minusMonths(1));
+        assertThat(missing("salary_plans")).noneMatch(line -> line.contains("分值表"));
+    }
+
     /** 只有查看权限的人打开整页：门店与现场、月底结账与发薪两类自动项都查得出结果，没有一项「没查成」。 */
     @Test
     void viewerGetsAnswersForEveryAutoItem() throws Exception {
@@ -311,6 +373,26 @@ class SettlementGoLiveChecksTests {
     private void merchant(String id, String name, String type) {
         jdbc.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,project_id,created_at,updated_at) VALUES(?,?,?,'active',?,now(),now())",
                 id, name, type, project);
+    }
+
+    /** companyId 为空＝归各商户自己。 */
+    private void attribute(String stream, String companyId) {
+        jdbc.update("INSERT INTO revenue_stream_attribution(id,project_id,revenue_stream,management_entity_id,beneficiary_kind,status,updated_by,updated_at)"
+                + " VALUES(?,?,?,?,?,'active','b200',now())", "b200_rsa_" + System.nanoTime(), project, stream, companyId,
+                companyId == null ? "per_merchant" : "entity");
+    }
+
+    private void employee(String tag, String name, String merchantId, String companyId) {
+        String user = "b200_emp" + tag + "_" + s;
+        jdbc.update("INSERT INTO access_users(id,username,account_type,organization_id,status,created_at) VALUES(?,?,'staff',?,'active',now())", user, user, project);
+        jdbc.update("INSERT INTO staff_profiles(id,project_id,merchant_id,company_id,user_id,name,registration_status,status,employment_status)"
+                + " VALUES(?,?,?,?,?,?,'approved','active','employed')", "b200_prf" + tag + "_" + s, project, merchantId, companyId, user, pii.encrypt(name));
+    }
+
+    private void scoreRule(String merchantId, String owner, String status, LocalDate from) {
+        String id = "b200_psr_" + System.nanoTime();
+        jdbc.update("INSERT INTO staff_performance_rule_versions(id,project_id,merchant_id,owner_company_id,version,effective_from,deductions,reason,status,created_by)"
+                + " VALUES(?,?,?,?,'V0.01',?,'{\"迟到\":2}','上线核对',?,'b200')", id, project, merchantId, owner, from, status);
     }
 
     private void table(String name, String type) {

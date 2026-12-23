@@ -1,12 +1,13 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.02
+// 文件版本：V0.03
 
 import static com.complex.platform.settlement.RouteFeeRetroFixture.at;
 import static com.complex.platform.settlement.RouteFeeRetroFixture.parts;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -642,7 +643,244 @@ class EntityProfitSelfOperatedProdHttpTests {
         });
     }
 
+    /**
+     * 第十八批 FY 段 511-R3（BSM:749「通路费由收款的一方承担，计入其成本」）：上月财务收酒吧 L 的合同租金刷卡 10000 元、银行转账 5000 元，刷卡费率 0.50%、
+     * 转账没配。收租公司上月渠道费 50 元，同综合体别的公司没有；收款后刷卡改成 1.00%，数字不变；次月原收款退 2000 元，那月冲回 10 元。
+     */
+    @Test
+    void rentCollectionBearsRouteFeeAtTheReceivingCompany() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String rentCo = entity(f, "r", "场地收租公司");
+        String goodsCo = entity(f, "g", "供货公司");
+        attribute(f, rentCo, "venue_rent");
+        attribute(f, goodsCo, "supply_goods");
+        String lease = f.merchant("lease", "bar");
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        String pos = routeFeeSince(f, "pos", 50, at(m0.minusMonths(1).atDay(1), 12));
+        String paid = collectedRent(f, lease, m0, 1_000_000L, "pos", at(m0.atDay(10), 15));
+        collectedRent(f, lease, m0, 500_000L, "bank_transfer", at(m0.atDay(11), 15));
+        settlement.settleMonth(f.project, m0);
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        JsonNode rent = profit(viewer, rentCo, m0);
+        assertThat(amount(rent.path("revenue_items"), "income_type", "rent")).as("前置：场地租金当月收款").isEqualTo(1_500_000L);
+        assertThat(amount(rent, "channel_fee")).as("刷卡 10000 元按 0.50%").isEqualTo(5_000L);
+        assertThat(amount(profit(viewer, goodsCo, m0), "channel_fee")).as("同综合体别的公司不担").isZero();
+        jdbc.update("UPDATE channel_fee_configs SET status = 'inactive', updated_at = now() WHERE id = ?", pos);
+        routeFeeSince(f, "pos", 100, Instant.now());
+        assertThat(amount(profit(viewer, rentCo, m0), "channel_fee")).as("收款后改费率不变").isEqualTo(5_000L);
+        refunded(f, "ar_ap_payment", paid, 200_000L, at(m0.plusMonths(1).atDay(5), 15));
+        confirmed(f, m0.plusMonths(1));
+        assertThat(amount(profit(viewer, rentCo, m0.plusMonths(1)), "channel_fee")).as("次月原收款退 2000 元，按原费率冲回").isEqualTo(-1_000L);
+    }
+
+    /**
+     * 511-R1：租赁酒吧上月聚合支付收 500 元（费率 0.60%）、付合同租金刷卡 10000 元。财务自动挂接后，酒吧经营主体其他费用 3 元、利润同额减少；
+     * 付出去的租金不给酒吧记手续费。
+     */
+    @Test
+    void barRouteFeeCutsTheOperatingEntityProfit() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String barCo = entity(f, "b", "租赁酒吧经营公司");
+        String lease = f.merchant("lease", "bar");
+        jdbc.update("UPDATE merchants SET business_entity_id = ?, cooperation_form = 'lease' WHERE id = ?", barCo, lease);
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        routeFeeSince(f, "aggregate_pay", 60, at(m0.minusMonths(1).atDay(1), 12));
+        routeFeeSince(f, "pos", 50, at(m0.minusMonths(1).atDay(1), 12));
+        goodsSale(f, lease, 50_000L, at(m0.atDay(8), 20));
+        jdbc.update("UPDATE bar_bill_settlements SET settle_channel = 'aggregate_pay', cashier_staff_id = 'usr_eps_cash' WHERE merchant_id = ?", lease);
+        collectedRent(f, lease, m0, 1_000_000L, "pos", at(m0.atDay(10), 15));
+        settlement.settleMonth(f.project, m0);
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view", "finance.merchant_expense.manage");
+        long before = profit(viewer, barCo, m0).path("profit_cent").asLong();
+        mockMvc.perform(post("/api/v1/finance/merchant-expenses/sync-auto").with(viewer).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("idempotency_key", "eps-sync-" + f.s, "period", m0.toString()))))
+                .andExpect(status().isOk());
+        JsonNode after = profit(viewer, barCo, m0);
+        assertThat(jdbc.queryForList("SELECT amount_cent FROM merchant_expense_entries WHERE merchant_id = ? AND source = 'auto_route_fee'",
+                Long.class, lease)).as("只有自己收款的手续费").containsExactly(300L);
+        assertThat(amount(after, "expense_other")).isEqualTo(300L);
+        assertThat(after.path("profit_cent").asLong()).isEqualTo(before - 300L);
+    }
+
+    /**
+     * 第十八批 FY 段 511-R3：城市项目公司上月自己收的每一笔第三方支付都有手续费：物业费微信 3000 元 1140、能耗费聚合支付 1000 元 600、车位月租刷卡 600 元 300、
+     * 押金刷卡 3000 元 1500、App 停车微信 20 元 8、停车系统自收 30 元没写通路按聚合支付 18，合计 3566 分；停车系统回报的平台已收那笔与现金不记。
+     * 单一酒吧门票综合服务费应收聚合支付 800 元 480 分归服务费归属主体。
+     */
+    @Test
+    void companyBearsTheFeeOfEveryCollectionItReceives() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String city = cityCompany(f);
+        String feeCo = entity(f, "f", "门票服务费公司");
+        attribute(f, feeCo, "ticket_service_fee");
+        String shop = f.merchant("shop", "bar");
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        routeFeeSince(f, "wechat", 38, at(m0.minusMonths(1).atDay(1), 12));
+        routeFeeSince(f, "aggregate_pay", 60, at(m0.minusMonths(1).atDay(1), 12));
+        routeFeeSince(f, "pos", 50, at(m0.minusMonths(1).atDay(1), 12));
+        Instant paid = at(m0.atDay(10), 15);
+        collected(f, "contract_property_fee", shop, m0, 300_000L, "wechat", paid);
+        collected(f, "energy_fee", shop, m0, 100_000L, "aggregate_pay", paid);
+        collected(f, "contract_parking_monthly", shop, m0, 60_000L, "pos", paid);
+        collected(f, "deposit", shop, m0, 300_000L, "pos", paid);
+        collected(f, "single_bar_service_fee", shop, m0, 80_000L, "aggregate_pay", paid);
+        String app = parkingPaid(f, city, 2_000L, paid);
+        parkingReported(f, 3_000L, null, null, paid);
+        parkingReported(f, 5_000L, "cash", null, paid);
+        parkingReported(f, 2_000L, "wechat", app, paid);
+        settlement.settleMonth(f.project, m0);
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        assertThat(amount(profit(viewer, city, m0), "channel_fee")).isEqualTo(3_566L);
+        assertThat(amount(profit(viewer, feeCo, m0), "channel_fee")).as("服务费归服务费归属主体").isEqualTo(480L);
+    }
+
+    /** 511-R3：补偿应付付清后核销被撤销，向提供方追收 1000 元刷卡收回：由当初决定补偿的游乐公司收，它上月渠道费 5 元，城市项目公司不担。 */
+    @Test
+    void compensationRecoveryFeeFollowsTheBearingCompany() throws Exception {
+        InternalPriceRetroFixture f = new InternalPriceRetroFixture(jdbc, null, businessDays);
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        Timestamp paid = Timestamp.from(at(m0.atDay(10), 15));
+        jdbc.update("INSERT INTO channel_fee_configs (id, project_id, fee_layer, channel, fee_bps, status, is_draft, updated_at)"
+                + " VALUES (?, ?, 'route', 'pos', 50, 'active', FALSE, ?)", "cfc_eps_" + f.s, f.project, Timestamp.from(at(m0.atDay(1), 12)));
+        String fulfilled = f.compensation(f.noodle, f.item(f.noodle, "k1_" + f.s, "补偿套餐", 100_000L), 100_000L, f.amusementCo, at(m0.atDay(5), 15));
+        String reversal = ledger("compensation_fulfillment", "rev_" + fulfilled, "payable", f.noodle, 100_000L, m0);
+        jdbc.update("UPDATE amusement_compensation_fulfillments SET reversal_item_id = ? WHERE id = ?", reversal, fulfilled);
+        String recovery = ledger("compensation_fulfillment_recovery", reversal, "receivable", f.noodle, 100_000L, m0);
+        jdbc.update("UPDATE ar_ap_items SET project_id = ?, paid_amount_cent = amount_cent, unpaid_amount_cent = 0, status = 'paid' WHERE id = ?",
+                f.project, recovery);
+        jdbc.update("INSERT INTO ar_ap_payments (id, ar_ap_item_id, amount_cent, payment_method, payment_time, created_at) VALUES (?, ?, 100000, 'pos', ?, now())",
+                "pay_" + recovery, recovery, paid);
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, ?, ?, ?, 'confirmed')",
+                "sb_eps_" + m0 + "_" + f.s, f.project, m0.atDay(1), m0.atEndOfMonth());
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        assertThat(amount(profit(viewer, f.amusementCo, m0), "channel_fee")).isEqualTo(500L);
+        assertThat(amount(profit(viewer, f.city, m0), "channel_fee")).isZero();
+    }
+
+    /**
+     * 511-R3 经销线上支付由订单销售主体收：上月 5000 元按聚合支付 0.60% 记 3000 分，对公转账不记，应收台账里同一笔不重复；本月退 1000 元按原到账时刻费率冲回 600 分。
+     */
+    @Test
+    void dealerOnlinePaymentFeeFollowsTheSellingCompany() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String seller = entity(f, "d", "经销销售公司");
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        String old = routeFeeSince(f, "aggregate_pay", 60, at(m0.minusMonths(1).atDay(1), 12));
+        String dealer = "dl_eps_" + f.s;
+        String warehouse = "wh_eps_" + f.s;
+        String contract = "dc_eps_" + f.s;
+        String order = "do_eps_" + f.s;
+        jdbc.update("INSERT INTO dealers(id, project_id, dealer_name, status) VALUES (?, ?, '经销商', 'approved')", dealer, f.project);
+        jdbc.update("INSERT INTO warehouses(id, project_id, warehouse_type, name, status) VALUES (?, ?, 'main', '中心仓', 'active')", warehouse, f.project);
+        jdbc.update("INSERT INTO dealer_contracts(id, dealer_id, contract_no, sales_entity_id, central_warehouse_id, valid_from, valid_to)"
+                + " VALUES (?, ?, ?, ?, ?, current_date, current_date + 365)", contract, dealer, contract, seller, warehouse);
+        jdbc.update("INSERT INTO dealer_orders(id, order_no, dealer_id, dealer_contract_id, sales_entity_id, central_warehouse_id, status, total_amount_cent)"
+                + " VALUES (?, ?, ?, ?, ?, ?, 'pending_shipment', 700000)", order, order, dealer, contract, seller, warehouse);
+        String online = "dop_eps_" + f.s;
+        for (Map.Entry<String, String> pay : Map.of(online, "platform_online", online + "_b", "bank_transfer").entrySet()) {
+            jdbc.update("INSERT INTO dealer_order_payments(id, order_id, method, amount_cent, received_at, status) VALUES (?, ?, ?, 500000, ?, 'verified')",
+                    pay.getKey(), order, pay.getValue(), Timestamp.from(at(m0.atDay(10), 15)));
+        }
+        collected(f, "dealer_order", dealer, m0, 500_000L, "aggregate_pay", at(m0.atDay(10), 15));
+        jdbc.update("UPDATE channel_fee_configs SET status = 'inactive', updated_at = now() WHERE id = ?", old);
+        routeFeeSince(f, "aggregate_pay", 100, Instant.now());
+        String refund = refunded(f, "dealer_order_refund", "dor_eps_" + f.s, 100_000L, at(m0.plusMonths(1).atDay(5), 15));
+        jdbc.update("INSERT INTO dealer_order_refunds(id, order_id, payment_id, amount_cent, status, finance_refund_id) VALUES (?, ?, ?, 100000, 'refunded', ?)",
+                "dor_eps_" + f.s, order, online, refund);
+        settlement.settleMonth(f.project, m0);
+        confirmed(f, m0.plusMonths(1));
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        assertThat(amount(profit(viewer, seller, m0), "channel_fee")).isEqualTo(3_000L);
+        assertThat(amount(profit(viewer, seller, m0.plusMonths(1)), "channel_fee")).as("退款月按原费率冲回").isEqualTo(-600L);
+    }
+
+    /** 511-R3 名下有酒吧的公司自己收别家租金：渠道费照记 50 元，不含那家酒吧账单的手续费（那笔在它的费用台账）。 */
+    @Test
+    void companyWithBarsStillBearsTheFeeOfItsOwnRent() throws Exception {
+        RouteFeeRetroFixture f = fixture();
+        String owner = entity(f, "o", "有酒吧的收租公司");
+        attribute(f, owner, "venue_rent");
+        String lease = f.merchant("lease", "bar");
+        jdbc.update("UPDATE merchants SET business_entity_id = ?, cooperation_form = 'lease' WHERE id = ?", owner, lease);
+        String tenant = f.merchant("tenant", "retail");
+        YearMonth m0 = YearMonth.from(f.today).minusMonths(1);
+        routeFeeSince(f, "aggregate_pay", 60, at(m0.minusMonths(1).atDay(1), 12));
+        routeFeeSince(f, "pos", 50, at(m0.minusMonths(1).atDay(1), 12));
+        goodsSale(f, lease, 50_000L, at(m0.atDay(8), 20));
+        jdbc.update("UPDATE bar_bill_settlements SET settle_channel = 'aggregate_pay', cashier_staff_id = 'usr_eps_cash' WHERE merchant_id = ?", lease);
+        collectedRent(f, tenant, m0, 1_000_000L, "pos", at(m0.atDay(10), 15));
+        settlement.settleMonth(f.project, m0);
+        RequestPostProcessor viewer = new WebLoginFixture(mockMvc, jdbc).staff("usr_eps_fin_" + f.s, "staff", f.project, null,
+                "finance.entity_tax.view");
+        JsonNode data = profit(viewer, owner, m0);
+        assertThat(data.path("basis").asText()).isEqualTo("dividend");
+        assertThat(amount(data, "channel_fee")).isEqualTo(5_000L);
+    }
+
     // ---------- 夹具 ----------
+
+    /** 本综合体一版通路费，指定转正时刻（触发器取 updated_at）。返回编号。 */
+    private String routeFeeSince(RouteFeeRetroFixture f, String channel, int bps, Instant since) {
+        String id = "cfc_eps_" + (++seq) + "_" + f.s;
+        jdbc.update("INSERT INTO channel_fee_configs (id, project_id, fee_layer, channel, fee_bps, status, is_draft, updated_at)"
+                + " VALUES (?, ?, 'route', ?, ?, 'active', FALSE, ?)", id, f.project, channel, bps, Timestamp.from(since));
+        return id;
+    }
+
+    /** 本店一笔已收的合同租金（应收与财务登记的收款直插，台账所属月写上月）。 */
+    private String collectedRent(RouteFeeRetroFixture f, String merchant, YearMonth month, long cent, String method, Instant at) {
+        return collected(f, "contract_rent", merchant, month, cent, method, at);
+    }
+
+    /** 往来方一笔已收的应收，返回收款编号。 */
+    private String collected(RouteFeeRetroFixture f, String sourceType, String counterparty, YearMonth month, long cent, String method, Instant at) {
+        String id = ledger(sourceType, "src_eps_" + (++seq) + "_" + f.s, "receivable", counterparty, cent, month);
+        jdbc.update("UPDATE ar_ap_items SET project_id = ?, paid_amount_cent = amount_cent, unpaid_amount_cent = 0, status = 'paid' WHERE id = ?",
+                f.project, id);
+        jdbc.update("INSERT INTO ar_ap_payments (id, ar_ap_item_id, amount_cent, payment_method, payment_time, created_at) VALUES (?, ?, ?, ?, ?, now())",
+                "pay_" + id, id, cent, method, Timestamp.from(at));
+        return "pay_" + id;
+    }
+
+    private String refunded(RouteFeeRetroFixture f, String sourceType, String target, long cent, Instant at) {
+        String id = "rf_eps_" + (++seq) + "_" + f.s;
+        jdbc.update("INSERT INTO finance_refunds (id, target_id, refund_amount_cent, refund_channel, refund_direction, reason, status, project_id, source_type,"
+                + " requested_by, created_at, updated_at, succeeded_at) VALUES (?, ?, ?, 'pos', 'original', '原路退回', 'success', ?, ?, 'usr_eps_req', now(), now(), ?)",
+                id, target, cent, f.project, sourceType, Timestamp.from(at));
+        return id;
+    }
+
+    private void confirmed(RouteFeeRetroFixture f, YearMonth month) {
+        jdbc.update("INSERT INTO settlement_bills (id, project_id, period_start, period_end, status) VALUES (?, ?, ?, ?, 'confirmed')",
+                "sb_eps_" + month + "_" + f.s, f.project, month.atDay(1), month.atEndOfMonth());
+    }
+
+    /** 客人在 App 付的一笔停车费（微信），返回缴费编号。 */
+    private String parkingPaid(RouteFeeRetroFixture f, String receiver, long cent, Instant at) {
+        String id = "pp_eps_" + (++seq) + "_" + f.s;
+        jdbc.update("INSERT INTO customers (id, phone, masked_phone, status, created_at, updated_at) VALUES (?, ?, '***', 'active', now(), now())",
+                "cus_" + id, "enc:v1:" + id);
+        jdbc.update("INSERT INTO parking_sessions (id, project_id, vendor_session_ref, plate_no, entered_at) VALUES (?, ?, ?, '粤A00001', ?)",
+                "ps_" + id, f.project, id, Timestamp.from(at.minusSeconds(3_600)));
+        jdbc.update("INSERT INTO finance_payment_intents (id, business_order_type, business_order_id, amount_cent, currency, channel, status, created_at,"
+                + " updated_at) VALUES (?, 'parking_fee', ?, ?, 'CNY', 'wechat', 'paid', now(), now())", "pi_" + id, id, cent);
+        jdbc.update("INSERT INTO parking_payments (id, project_id, session_id, customer_id, amount_cent, payment_intent_id, status, paid_at, grace_until,"
+                + " receiver_entity_id, idempotency_key) VALUES (?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?)", id, f.project, "ps_" + id, "cus_" + id, cent, "pi_" + id,
+                Timestamp.from(at), Timestamp.from(at.plusSeconds(900)), receiver, id);
+        return id;
+    }
+
+    /** 停车系统回报的一笔收款；platformPayment 不为空＝平台已收的那笔。 */
+    private void parkingReported(RouteFeeRetroFixture f, long cent, String channel, String platformPayment, Instant at) {
+        String id = "pv_eps_" + (++seq) + "_" + f.s;
+        jdbc.update("INSERT INTO parking_vendor_payments (id, project_id, vendor_payment_ref, amount_cent, channel, paid_at, platform_payment_id)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?)", id, f.project, id, cent, channel, Timestamp.from(at), platformPayment);
+    }
 
     /** 本综合体唯一一家城市项目公司。 */
     private String cityCompany(RouteFeeRetroFixture f) {

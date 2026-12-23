@@ -1,6 +1,6 @@
 package com.complex.platform.amusement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.bar.BarBusinessDayService;
@@ -34,7 +34,7 @@ import static com.complex.platform.common.Strings.requireText;
 
 /**
  * 综合体营业日版本（BSM:1682「按综合体分别配置；同一综合体的游乐业务统一一套营业日」）：游乐场次与核销直接用本类窗口
- * （无已批准版本拒绝）；其余非酒吧钱账经 BusinessDayResolver 读同一张表（无版本按出厂 10:00）。第十八批补闭店时点及上下限。
+ * （新建综合体即带一条出厂版本，上下限为空，第 1059 条 1059-R2）；其余非酒吧钱账经 BusinessDayResolver 读同一张表（无版本按出厂 10:00）。第十八批补闭店时点及上下限。
  */
 @Service
 public class AmusementBusinessDayService {
@@ -84,7 +84,7 @@ public class AmusementBusinessDayService {
             Integer minCutoffHour, Integer maxCutoffHour, Integer closeHour, Integer minCloseHour, Integer maxCloseHour,
             Instant effectiveAt, String reason, String finalApproverId, List<String> attachmentIds) {}
     public record Config(String id, String projectId, String version, String zoneId, int cutoffHour,
-            int minCutoffHour, int maxCutoffHour, int closeHour, int minCloseHour, int maxCloseHour,
+            Integer minCutoffHour, Integer maxCutoffHour, int closeHour, Integer minCloseHour, Integer maxCloseHour,
             Instant effectiveAt, String status, String reviewId,
             String reason, List<String> attachmentIds, String createdBy, Instant createdAt,
             String decidedBy, Instant decidedAt) {}
@@ -272,8 +272,8 @@ public class AmusementBusinessDayService {
     }
     private Config map(ResultSet rs,int n)throws SQLException {
         try {return new Config(rs.getString("id"),rs.getString("project_id"),rs.getString("version"),rs.getString("zone_id"),rs.getInt("cutoff_hour"),
-                rs.getInt("min_cutoff_hour"),rs.getInt("max_cutoff_hour"),rs.getInt("close_hour"),rs.getInt("min_close_hour"),
-                rs.getInt("max_close_hour"),rs.getTimestamp("effective_at").toInstant(),rs.getString("status"),
+                rs.getObject("min_cutoff_hour",Integer.class),rs.getObject("max_cutoff_hour",Integer.class),rs.getInt("close_hour"),
+                rs.getObject("min_close_hour",Integer.class),rs.getObject("max_close_hour",Integer.class),rs.getTimestamp("effective_at").toInstant(),rs.getString("status"),
                 rs.getString("review_id"),rs.getString("reason"),json.readValue(rs.getString("attachment_ids"),json.getTypeFactory().constructCollectionType(List.class,String.class)),
                 rs.getString("created_by"),rs.getTimestamp("created_at").toInstant(),rs.getString("decided_by"),instant(rs,"decided_at"));}
         catch(java.io.IOException error){throw new IllegalStateException("营业日配置附件记录无法读取",error);}

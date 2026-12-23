@@ -1,4 +1,4 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 package com.complex.platform.serviceorder;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,9 +39,13 @@ class ServiceOrderSafetyTests {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private static final String BAR = "mch_svo_safety";
+
     @BeforeEach
     void setUp() {
         authenticateAs("usr_admin");
+        jdbcTemplate.update("INSERT INTO merchants(id,merchant_name,merchant_type,status,created_at,updated_at)"
+                + " VALUES(?,'服务点单安全测试酒吧','bar','active',now(),now()) ON CONFLICT (id) DO NOTHING", BAR);
     }
 
     @AfterEach
@@ -58,7 +62,7 @@ class ServiceOrderSafetyTests {
         String performer = "usr_perf_" + key();
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                        key(), item.id(), performer, null, null, null));
+                        key(), item.id(), performer, BAR, null, null));
         service.markPaid(order.id(),
                 new com.complex.platform.serviceorder.dto.ServiceOrderMarkPaidRequest(key(), null));
 
@@ -108,7 +112,7 @@ class ServiceOrderSafetyTests {
         String performer = "usr_perf_" + key();
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                        key(), item.id(), performer, null, null, null));
+                        key(), item.id(), performer, BAR, null, null));
         service.markPaid(order.id(),
                 new com.complex.platform.serviceorder.dto.ServiceOrderMarkPaidRequest(key(), null));
 
@@ -137,7 +141,7 @@ class ServiceOrderSafetyTests {
         String performer = "usr_perf_" + key();
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                        key(), item.id(), performer, null, null, null));
+                        key(), item.id(), performer, BAR, null, null));
         service.markPaid(order.id(),
                 new com.complex.platform.serviceorder.dto.ServiceOrderMarkPaidRequest(key(), null));
         // 完成前把目录费率改高到 50%(想压舞者提成)。TK-23-R3 后 upsert 不再直改费率,直接改库模拟活目录已变。
@@ -165,7 +169,7 @@ class ServiceOrderSafetyTests {
         String performer = "usr_perf_" + key();
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                        key(), item.id(), performer, null, null, null));
+                        key(), item.id(), performer, BAR, null, null));
         // 直接把状态改成 accepted 且 paid_at=null(模拟遗留 accepted 路径)。
         jdbcTemplate.update("UPDATE service_orders SET status='accepted', paid_at=NULL WHERE id=?", order.id());
 
@@ -206,7 +210,7 @@ class ServiceOrderSafetyTests {
                         key(), null, "满额固定费", 10000L, 10, true, "fixed", 10000L));
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                        key(), full.id(), "usr_perf_" + key(), null, null, null));
+                        key(), full.id(), "usr_perf_" + key(), BAR, null, null));
         service.markPaid(order.id(), new com.complex.platform.serviceorder.dto.ServiceOrderMarkPaidRequest(key(), null));
         ServiceOrderRecord done = service.complete(order.id(),
                 new com.complex.platform.serviceorder.dto.ServiceOrderActionRequest(key()));
@@ -228,7 +232,7 @@ class ServiceOrderSafetyTests {
     private String userGranted(String... permissionCodes) {
         String userId = "usr_svc_" + key();
         accessRepository.createUser(new com.complex.platform.access.AccessUser(
-                userId, userId, "platform_admin", "seed-org", null, "active", Instant.now()));
+                userId, "服务管理费授权人" + System.nanoTime(), "platform_admin", "seed-org", null, "active", Instant.now()));
         accessRepository.saveUserPermissionOverrides(userId, List.of(permissionCodes),
                 com.complex.platform.access.AccessRepository.Effect.GRANT, "服务管理费草案测试授予", "usr_admin");
         return userId;
@@ -385,10 +389,11 @@ class ServiceOrderSafetyTests {
     }
 
     private void staffUser(String userId, String userStatus, String profileStatus, String phone, boolean withPerform) {
+        String name = "管理费通告员工" + System.nanoTime();
         jdbcTemplate.update("INSERT INTO access_users(id,username,account_type,organization_id,merchant_id,status,created_at) VALUES(?,?,'staff','seed-org',NULL,?,now())",
-                userId, userId, userStatus);
+                userId, name, userStatus);
         jdbcTemplate.update("INSERT INTO staff_profiles(id,project_id,merchant_id,user_id,name,phone,registration_status,status,created_at,updated_at) VALUES(?,'seed-org',NULL,?,?,?,'approved',?,now(),now())",
-                "sp_" + userId, userId, "员工" + userId.substring(4, 6), phone, profileStatus);
+                "sp_" + userId, userId, name, phone, profileStatus);
         if (withPerform) {
             accessRepository.saveUserPermissionOverrides(userId, List.of("service.order.perform"),
                     com.complex.platform.access.AccessRepository.Effect.GRANT, "管理费通告测试授予", "usr_admin");
@@ -419,7 +424,7 @@ class ServiceOrderSafetyTests {
         authenticateAs("usr_admin");
         String performer = "usr_perf_" + key();
         ServiceOrderRecord before = service.createOrder(
-                new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(key(), itemId, performer, null, null, null));
+                new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(key(), itemId, performer, BAR, null, null));
         var snapBefore = jdbcTemplate.queryForMap(
                 "SELECT snap_mgmt_fee_value, snap_fee_version FROM service_orders WHERE id=?", before.id());
         assertThat(((Number) snapBefore.get("snap_mgmt_fee_value")).longValue()).as("生效日前下单锁旧值").isEqualTo(1000L);
@@ -428,7 +433,7 @@ class ServiceOrderSafetyTests {
         jdbcTemplate.update("UPDATE service_catalog_items SET next_effective_from = ? WHERE id = ?",
                 java.sql.Date.valueOf(today.minusDays(1)), itemId);
         ServiceOrderRecord after = service.createOrder(
-                new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(key(), itemId, performer, null, null, null));
+                new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(key(), itemId, performer, BAR, null, null));
         var snapAfter = jdbcTemplate.queryForMap(
                 "SELECT snap_mgmt_fee_value, snap_fee_version FROM service_orders WHERE id=?", after.id());
         assertThat(((Number) snapAfter.get("snap_mgmt_fee_value")).longValue()).as("生效日起下单用新值").isEqualTo(2000L);
@@ -456,7 +461,7 @@ class ServiceOrderSafetyTests {
                         key(), null, itemName, priceCent, 10, true, "none", 0L));
         ServiceOrderRecord order = service.createOrder(
                 new com.complex.platform.serviceorder.dto.ServiceOrderCreateRequest(
-                        key(), item.id(), "usr_perf_" + key(), null, null, null));
+                        key(), item.id(), "usr_perf_" + key(), BAR, null, null));
         return service.markPaid(order.id(),
                 new com.complex.platform.serviceorder.dto.ServiceOrderMarkPaidRequest(key(), null));
     }

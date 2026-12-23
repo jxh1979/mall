@@ -1,4 +1,4 @@
-// 文件版本：V0.19
+// 文件版本：V0.20
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -277,6 +277,34 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     ));
   });
 
+  // 511-R8（BSM:749「不得减免」）：费率填 0 等于免收。
+  it("「改」渠道费用：通路费填 0、指明渠道的销售渠道费比例与固定额都为 0 都不提交；不写渠道的通用行可为 0", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    renderPage(makeApi(vi.fn().mockResolvedValue(OVERVIEW_NO_DRAFT), post));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-edit-channel_fee")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("settlement-config-edit-channel_fee"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-feeBps")?.getAttribute("min")).toBe("1"));
+    expect(screen.getByTestId("settlement-config-guided").textContent).toContain("通路费率万分比（1~10000）");
+    fireEvent.change(screen.getByTestId("settlement-config-field-channel"), { target: { value: "wechat" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-feeBps"), { target: { value: "0" } });
+    fillEffectiveFrom();
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-guided-error")?.textContent).toBe("通路费率万分比需为 1~10000 的整数。"));
+
+    fireEvent.change(screen.getByTestId("settlement-config-field-feeLayer"), { target: { value: "sales" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-channel"), { target: { value: "meituan" } });
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-guided-error")?.textContent)
+      .toBe("指明渠道的销售渠道费，比例与每张票固定金额至少一个大于 0。"));
+    expect(post).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("settlement-config-field-channel"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    fireEvent.click(screen.getByTestId("settlement-config-submit"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/settlement/config/channel-fee",
+      expect.objectContaining({ feeLayer: "sales", channel: null, feeBps: 0 })));
+  });
+
   // 18B 复核后裁决第 11 条「对，下线两个选项（推荐）」（ENUM 第 52 行「预扣数与日后实付数的差额也留在娱乐平台公司」）。
   it("「改」赠送权益预估成本：差额固定显示「差额留娱乐平台公司」，无结转下期／回补当期池选项，POST 不带差额规则", async () => {
     const post = vi.fn().mockResolvedValue({});
@@ -382,6 +410,12 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     ));
   });
 
+  it("511-R9：通路费的通路码提示写明刷卡填 pos", async () => {
+    renderPage(makeApi(vi.fn().mockResolvedValue(OVERVIEW_NO_DRAFT), vi.fn()));
+    fireEvent.click(await screen.findByTestId("settlement-config-edit-channel_fee"));
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-channel")?.closest("label")?.textContent ?? "").toContain("pos（刷卡）"));
+  });
+
   it("待复核提成不能提示批准即生效", async () => {
     renderPage(makeApi(vi.fn().mockResolvedValue({
       ...OVERVIEW_WITH_COMMISSION_DRAFT,
@@ -401,11 +435,22 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     fireEvent.change(screen.getByTestId("settlement-config-field-rateBp"), { target: { value: "1200" } });
     fillEffectiveFrom();
     fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    // 1091-R8（BSM:1071、ENUM:108「须同时配置上下限」）：上下限不填、把提成率夹在外面都交不了。
+    const error = () => screen.queryByTestId("settlement-config-guided-error")?.textContent ?? "";
+    await waitFor(() => expect(error()).toContain("提成率、下限、上限须同时填写"));
+    fireEvent.change(screen.getByTestId("settlement-config-field-minRateBp"), { target: { value: "1300" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-maxRateBp"), { target: { value: "2000" } });
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    expect(error()).toContain("提成率、下限、上限须同时填写");
+    expect(screen.queryByTestId("settlement-config-submit")).toBeNull();
+    fireEvent.change(screen.getByTestId("settlement-config-field-minRateBp"), { target: { value: "800" } });
+    fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
+    expect(screen.getByText("1200（下限 800，上限 2000）")).toBeTruthy();
     fireEvent.click(screen.getByTestId("settlement-config-submit"));
     await waitFor(() => expect(post).toHaveBeenCalledWith(
       "/api/v1/settlement/config/commission-rate",
       expect.objectContaining({
-        merchantId: "m_bar_1", roleType: "non_sales", rateBp: 1200, idempotencyKey: expect.any(String), effectiveFrom: "2026-12-01",
+        merchantId: "m_bar_1", roleType: "non_sales", rateBp: 1200, minRateBp: 800, maxRateBp: 2000, idempotencyKey: expect.any(String), effectiveFrom: "2026-12-01",
       }),
     ));
   });
@@ -434,6 +479,9 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     await waitFor(() => expect(screen.queryByTestId("settlement-config-field-effectiveFrom")?.closest("label")?.textContent ?? "")
       .toContain("生效起始日期（按营业日，可填今天，批准后还须等各店通告期满）"));
     fireEvent.change(screen.getByTestId("settlement-config-field-rateBp"), { target: { value: "2000" } });
+    await waitFor(() => expect(screen.queryByTestId("settlement-config-field-minRateBp")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("settlement-config-field-minRateBp"), { target: { value: "0" } });
+    fireEvent.change(screen.getByTestId("settlement-config-field-maxRateBp"), { target: { value: "3000" } });
     fireEvent.click(screen.getByTestId("settlement-config-guided-next"));
     await waitFor(() => expect(screen.queryByTestId("settlement-config-guided-error")?.textContent ?? "").toContain("生效起始日期必填。"));
     expect(calls.some((c) => c.method === "POST")).toBe(false);
@@ -443,7 +491,7 @@ describe("SettlementConfigPage 结算配置中心(ADM-STL-001)", () => {
     fireEvent.click(screen.getByTestId("settlement-config-submit"));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/settlement/config/commission-rate"))).toBe(true));
     expect(calls.find((c) => c.method === "POST" && c.url.endsWith("/settlement/config/commission-rate"))!.body)
-      .toMatchObject({ rate_bp: 2000, effective_from: "2026-12-01" });
+      .toMatchObject({ rate_bp: 2000, min_rate_bp: 0, max_rate_bp: 3000, effective_from: "2026-12-01" });
     vi.unstubAllGlobals();
   });
 

@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityResultRecord;
 import com.complex.platform.analytics.AnalyticsRecords.AiQualityTaskRecord;
@@ -210,7 +210,7 @@ public interface AnalyticsRepository {
     java.util.List<AnalyticsRecords.NotificationWindow> listNotificationWindows();
 
     /** V219 提醒窗天数配置:按 key 幂等 upsert,返回落库行。 */
-    AnalyticsRecords.NotificationWindow upsertNotificationWindow(String windowKey, int days,
+    AnalyticsRecords.NotificationWindow upsertNotificationWindow(String windowKey, int days, Integer minDays, Integer maxDays,
             String description, String updatedBy, java.time.Instant now);
 
     /** V218 AI/对标阈值(单例 default)。 */
@@ -264,7 +264,7 @@ public interface AnalyticsRepository {
     }
 
     /** M3:更新异常检测阈值配置(经营参数页后台可调)。 */
-    AnalyticsRecords.AnomalyConfig upsertAnomalyConfig(BigDecimal surgePct, BigDecimal highPct,
+    AnalyticsRecords.AnomalyConfig upsertAnomalyConfig(BigDecimal surgePct, BigDecimal highPct, BigDecimal minPct, BigDecimal maxPct,
             boolean enabled, String updatedBy, java.time.Instant now);
 
     /** M1 月度滚动汇总:把当月 daily platform 行聚成 monthly 行(business_date=月首日)。

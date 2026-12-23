@@ -1,4 +1,4 @@
-// 文件版本：V0.08
+// 文件版本：V0.09
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FinanceDailyClosePanel } from "./FinanceDailyClosePanel";
@@ -437,6 +437,15 @@ describe("日结区块", () => {
       adjustmentAmountCent: 20000, reason: "异议成立多退", evidenceAttachmentIds: ["att_1"], responsibleStaffId: "staff_resp",
       idempotencyKey: expect.any(String) }));
     await waitFor(() => expect(get.mock.calls.filter(([url]) => url === "/api/v1/finance/daily-closes/d3/adjustments")).toHaveLength(2));
+  });
+
+  // 511-R10：锁账收付款补录与台账页登记收款用同一份收付方式。
+  it("收付款补录能选微信、支付宝、银联、聚合支付", async () => {
+    setup({ rows: STEPS, post: vi.fn(), grants: BACKFILL });
+    await waitFor(() => expect(screen.queryByTestId("daily-close-open-d3")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("daily-close-open-d3"));
+    await waitFor(() => expect(Array.from((screen.queryByTestId("daily-close-payment-backfill-method-it1") as HTMLSelectElement | null)?.options ?? [])
+      .map((o) => o.value)).toEqual(["", "cash", "bank_transfer", "pos", "wechat", "alipay", "unionpay", "aggregate_pay", "other"]));
   });
 
   it("收付款补录未选收付方式不弹确认、不提交", async () => {

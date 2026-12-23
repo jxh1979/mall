@@ -63,6 +63,38 @@ describe("OperatingParamsPage 引导式录入运营参数", () => {
   });
 });
 
+// 第 1091 条 1091-R9（BSM:1834「灵敏度可调」；BSM:521「写明取值的上限与下限」）：可疑线、高风险线和上下限一起保存。
+describe("OperatingParamsPage 异常灵敏度上下限（1091-R9）", () => {
+  it("显示当前上下限；缺一个或夹在外面不提交；50%、80% 原样保存也带上下限", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    const setGlobalError = vi.fn();
+    render(<OperatingParamsPage api={makeApi(post)} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={setGlobalError} effectivePermissions={ADMIN_PERMS} />);
+    await waitFor(() => expect(screen.queryByTestId("anomaly-config-editor")?.textContent ?? "").toContain("上下限未配置"));
+    const fill = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
+    fill("anomaly-min-input", "10");
+    fireEvent.click(screen.getByTestId("anomaly-config-save"));
+    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("四个数须同时填写（按百分比，如 50 与 80），满足 0 < 下限 ≤ 可疑线 ≤ 高风险线 ≤ 上限"));
+    fill("anomaly-max-input", "70");
+    fireEvent.click(screen.getByTestId("anomaly-config-save"));
+    expect(setGlobalError).toHaveBeenCalledTimes(2);
+    expect(post).not.toHaveBeenCalled();
+    fill("anomaly-max-input", "90");
+    fireEvent.click(screen.getByTestId("anomaly-config-save"));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/analytics/anomaly-config",
+      { surgePct: 0.5, highPct: 0.8, minPct: 0.1, maxPct: 0.9, enabled: true }));
+  });
+
+  it("已填过的上下限读回显示", async () => {
+    const api = makeApi();
+    api.get = vi.fn(async (url: string) => (url.includes("anomaly-config") ? { surgePct: 0.55, highPct: 0.8, minPct: 0.55, maxPct: 0.9, enabled: true } : [])) as AdminApiClient["get"];
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("anomaly-config-editor")?.textContent ?? "").toContain("下限 55% / 上限 90%"));
+    expect((screen.getByTestId("anomaly-min-input") as HTMLInputElement).value).toBe("55");
+    expect((screen.getByTestId("anomaly-surge-input") as HTMLInputElement).value).toBe("55");
+  });
+});
+
 // 第十八批 BA 段第 267 条 267-R3（PGM:287；BSM:1832「节假日日历可给网址自动抓取，也可手工维护」）：写「网址」不写 URL；
 // 数据源格式名 holiday-cn JSON 照第十八批裁决 73「文件格式名不用中文」保持原样。
 describe("OperatingParamsPage 节假日抓取写「网址」（第 267 条）", () => {

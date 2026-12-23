@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -198,6 +198,8 @@ class CommissionRateNoticeProdHttpTests {
         form.put("merchant_id", merchant);
         form.put("role_type", role);
         form.put("rate_bp", rate);
+        form.put("min_rate_bp", 0);
+        form.put("max_rate_bp", 10000);
         form.put("effective_from", date.toString());
         mockMvc.perform(post(BASE + "commission-rate").contentType("application/json").with(drafter)
                 .content(json.writeValueAsBytes(form))).andExpect(status().isOk());
@@ -223,11 +225,41 @@ class CommissionRateNoticeProdHttpTests {
         return id;
     }
 
+    /** 1091-R8（BSM:1071、ENUM:108「须同时配置上下限」）：提成率和上下限同填、不越界才存得下；费率不变、只补上下限的不要求先有通告期。 */
+    @Test
+    void rateNeedsBoundsAndBoundsAloneNeedNoNoticePeriod() throws Exception {
+        for (Map<String, Object> bounds : List.<Map<String, Object>>of(Map.of(), Map.of("min_rate_bp", 1000), Map.of("max_rate_bp", 3000),
+                Map.of("min_rate_bp", 3000, "max_rate_bp", 1000), Map.of("min_rate_bp", 1501, "max_rate_bp", 3000),
+                Map.of("min_rate_bp", 1000, "max_rate_bp", 1499), Map.of("min_rate_bp", -1, "max_rate_bp", 3000),
+                Map.of("min_rate_bp", 1000, "max_rate_bp", 10001))) {
+            assertThat(saveSalesRate(bounds)).as(bounds.toString()).isEqualTo(400);
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM bar_commission_rate_configs WHERE project_id=?", Integer.class, project)).isZero();
+
+        // 出厂销售 15%，这家店没设通告期；费率照填 15%，只补上下限。
+        assertThat(saveSalesRate(Map.of("min_rate_bp", 1000, "max_rate_bp", 3000))).isEqualTo(200);
+        String id = jdbc.queryForObject("SELECT id FROM bar_commission_rate_configs WHERE project_id=? AND is_draft", String.class, project);
+        String overview = mockMvc.perform(get(BASE + "overview").with(reviewer)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(overview).contains("提成 1500bps（下限 1000，上限 3000）").contains("1500（上下限未配置）");
+        approve(id);
+        assertThat(jdbc.queryForObject("SELECT status||'|'||is_draft||'|'||rate_bp||'|'||min_rate_bp||'|'||max_rate_bp"
+                + " FROM bar_commission_rate_configs WHERE id=?", String.class, id)).isEqualTo("active|false|1500|1000|3000");
+    }
+
+    private int saveSalesRate(Map<String, Object> bounds) throws Exception {
+        Map<String, Object> form = new java.util.LinkedHashMap<>(bounds);
+        form.putAll(Map.of("idempotency_key", key + "-" + ++seq, "project_id", project, "merchant_id", bar, "role_type", "sales",
+                "rate_bp", 1500, "effective_from", today.toString()));
+        return mockMvc.perform(post(BASE + "commission-rate").contentType("application/json").with(drafter)
+                .content(json.writeValueAsBytes(form))).andReturn().getResponse().getStatus();
+    }
+
     @Test
     void missingPeriodBlocksSaveAndNamesTheUnconfiguredStore() throws Exception {
         var response = mockMvc.perform(post(BASE + "commission-rate").contentType("application/json").with(drafter)
                 .content(json.writeValueAsBytes(Map.of("idempotency_key", key, "project_id", project, "merchant_id", bar, "rate_bp", 1845,
-                        "role_type", "sales", "effective_from", today.toString())))).andExpect(status().isConflict()).andReturn();
+                        "min_rate_bp", 0, "max_rate_bp", 10000, "role_type", "sales", "effective_from", today.toString())))).andExpect(status().isConflict()).andReturn();
         assertThat(response.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).contains("甲店", "通告期");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM bar_commission_rate_configs WHERE project_id=?", Integer.class, project)).isZero();
     }

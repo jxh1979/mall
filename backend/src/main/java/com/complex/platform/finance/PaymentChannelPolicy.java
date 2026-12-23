@@ -9,7 +9,8 @@ import java.util.Set;
  * 统一支付渠道词表与别名归并。
  *
  * <p>对外/页面可以输入中文或供应商常见英文别名；入库和对账只保留 canonical 枚举。
- * 线上支付意图保留聚合支付、直连预留和 mock；酒吧/财务线下结算只保留聚合支付、现金、POS、银行转账、其他。</p>
+ * 线上支付意图保留聚合支付、直连预留和 mock；酒吧账单结算只保留聚合支付、现金、POS、银行转账、其他；
+ * 登记收付款与定金照实际通路存（{@link #requireReceiptChannel}）。</p>
  */
 public final class PaymentChannelPolicy {
 
@@ -17,6 +18,9 @@ public final class PaymentChannelPolicy {
             "aggregate_pay", "wechat", "alipay", "unionpay", "bank_card", "mock");
     private static final Set<String> SETTLEMENT_CHANNELS = Set.of(
             "aggregate_pay", "cash", "pos", "bank_transfer", "other", "stored_value");
+    /** 登记收付款、线下确认、锁账收付款补录与员工登记定金共用；chk_ar_ap_adj_payment 与此一致。 */
+    static final Set<String> RECEIPT_CHANNELS = Set.of(
+            "cash", "bank_transfer", "pos", "other", "wechat", "alipay", "unionpay", "aggregate_pay");
     private static final Map<String, String> CHANNEL_ALIASES = Map.ofEntries(
             Map.entry("聚合支付", "aggregate_pay"),
             Map.entry("线上支付", "aggregate_pay"),
@@ -58,6 +62,15 @@ public final class PaymentChannelPolicy {
         };
         if (!SETTLEMENT_CHANNELS.contains(value)) {
             throw ApiException.badRequest("VALIDATION_FAILED", "不支持的结算渠道：" + value);
+        }
+        return value;
+    }
+
+    /** 511-R10（BSM:749）：微信、支付宝、银联各有通路费率，照实存，不像 {@link #requireSettlementChannel} 并成聚合支付。 */
+    public static String requireReceiptChannel(String channel, String fieldName) {
+        String value = canonicalizeRequired(channel, fieldName);
+        if (!RECEIPT_CHANNELS.contains(value)) {
+            throw ApiException.badRequest("VALIDATION_FAILED", "不支持的收付方式：" + value);
         }
         return value;
     }

@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import com.complex.platform.bar.BarCommissionRateConfigPort;
 import com.complex.platform.common.api.ApiException;
@@ -54,6 +54,16 @@ public class JdbcCommissionPointsConfigRepository
                 .addValue("role_type", roleType),
                 rs -> rs.next() ? rs.getInt("rate_bp") : null);
         return requireConfigured(bp, "bar_commission_rate_configs.rate_bp / role_type=" + roleType, projectId);
+    }
+
+    /** 1091-R8：结算配置中心展示的平台默认提成率（万分比），连同上下限。 */
+    public String describeDefaultCommissionRate(String roleType) {
+        String text = jdbcTemplate.query("""
+                SELECT c.rate_bp || COALESCE('（下限 ' || c.min_rate_bp || '，上限 ' || c.max_rate_bp || '）', '（上下限未配置）')
+                  FROM effective_bar_commission_rates(NULL, NULL) r JOIN bar_commission_rate_configs c ON c.id = r.id
+                 WHERE r.role_type = :role_type
+                """, new MapSqlParameterSource("role_type", roleType), rs -> rs.next() ? rs.getString(1) : null);
+        return requireConfigured(text, "bar_commission_rate_configs.rate_bp / role_type=" + roleType, null);
     }
 
     @Override

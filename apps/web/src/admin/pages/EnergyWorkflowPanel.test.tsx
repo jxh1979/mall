@@ -1,4 +1,4 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { EnergyWorkflowPanel } from "./EnergyWorkflowPanel";
@@ -89,5 +89,26 @@ describe("能源计量和实际费用完整入口",()=>{
     fireEvent.click(screen.getByText("提交期限配置审批"));
     await waitFor(()=>expect(screen.getByRole("alert").textContent).toContain("上下限"));
     expect(post).not.toHaveBeenCalled();
+  });
+  // 1091-R11（PGM:834、BSM:521）：异常阈值和核实期限同一张表单、同一道审批，四类表计都填齐才能提交。
+  it("四类表计的异常阈值和上下限都填齐才能提交，配置记录里看得到",async()=>{
+    const {post,get}=setup();
+    fireEvent.click(screen.getByRole("tab",{name:"核实期限"}));
+    await waitFor(()=>expect(screen.queryByLabelText("能源冷热量突增")).not.toBeNull());
+    fireEvent.change(screen.getByLabelText("能源核实下限"),{target:{value:"1"}});
+    fireEvent.change(screen.getByLabelText("能源核实上限"),{target:{value:"30"}});
+    const fill=(type:string)=>{for(const [field,value] of [["突增","30"],["突降","20.5"],["下限","10"],["上限","80"]])fireEvent.change(screen.getByLabelText(`能源${type}${field}`),{target:{value}});};
+    ["电","水","燃气"].forEach(fill);
+    fireEvent.click(screen.getByText("提交期限配置审批"));
+    await waitFor(()=>expect(screen.getByRole("alert").textContent).toContain("四类表计"));
+    expect(post).not.toHaveBeenCalled();
+    fill("冷热量");
+    fireEvent.click(screen.getByText("提交期限配置审批"));
+    const one={surgePct:30,dropPct:20.5,minPct:10,maxPct:80};
+    await waitFor(()=>expect(post).toHaveBeenCalledWith("/api/v1/energy/projects/project-1/review-settings",expect.objectContaining({minDays:1,maxDays:30,anomalyThresholds:{electricity:one,water:one,gas:one,heatCold:one}})));
+    get.mockResolvedValue([{id:"s2",days:7,minDays:1,maxDays:30,supervisorId:"主管乙",status:"approved",anomalyThresholds:{electricity:one,water:one,gas:one,heatCold:one}},{id:"s1",days:7,minDays:1,maxDays:30,supervisorId:"主管甲",status:"approved",anomalyThresholds:null}]);
+    fireEvent.click(screen.getByText("查看配置记录"));
+    await waitFor(()=>expect(document.body.textContent).toContain("冷热量突增30%、突降20.5%（10～80%）"));
+    expect(document.body.textContent).toContain("没填异常阈值，按系统带的 50% 判");
   });
 });

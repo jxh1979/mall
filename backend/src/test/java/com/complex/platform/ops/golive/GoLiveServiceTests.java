@@ -1,6 +1,6 @@
 package com.complex.platform.ops.golive;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -62,12 +62,24 @@ class GoLiveServiceTests {
         assertThat(GoLiveChecks.calendarYear(LocalDate.of(2027, 12, 1))).isEqualTo(2028);
     }
 
-    /** 参数上下限分散在十四个页面，每一页都要给得出链接。 */
+    /** 参数上下限分散在二十一个页面，每一页都要给得出链接。 */
     @Test
     void parameterBoundsLinkToEveryPageThatHoldsOne() {
         GoLiveCatalog.CatalogItem item = GoLiveCatalog.ITEMS.stream().filter(one -> "parameter_bounds".equals(one.key())).findFirst().orElseThrow();
         assertThat(item.pageIds()).containsExactlyInAnyOrder("ADM-CONT-001", "ADM-STL-001", "ADM-FIN-007", "ADM-FIN-002", "ADM-TKT-004", "ADM-CUS-001",
-                "ADM-TKT-001", "ADM-ANA-011", "ADM-GOV-006", "ADM-AMU-003", "ADM-COMP-001", "ADM-GOV-002", "ADM-BAR-007", "ADM-AMU-008");
+                "ADM-TKT-001", "ADM-ANA-011", "ADM-GOV-006", "ADM-AMU-003", "ADM-COMP-001", "ADM-GOV-002", "ADM-BAR-007", "ADM-AMU-008",
+                "ADM-CUS-005", "ADM-OPS-003", "ADM-STF-002", "ADM-ENE-001", "ADM-FIN-004", "ADM-AMU-001", "ADM-ANA-003");
+    }
+
+    /** 1091-R1、R2、R5～R7：核对内容加了，去填写的页面也要跟着加。 */
+    @Test
+    void widenedItemsLinkToWhereTheNewPartsAreFilled() {
+        Map<String, List<String>> pages = Map.of("entitlement_prices", List.of("ADM-STL-003", "ADM-STL-001"), "work_phones", List.of("ADM-TER-002", "ADM-TER-003"),
+                "alarm_deadlines", List.of("ADM-FAC-001", "ADM-MER-001"), "holidays", List.of("ADM-ANA-003", "ADM-GOV-008"),
+                "tax_and_invoice", List.of("ADM-FIN-010", "ADM-STL-002", "ADM-STL-001"));
+        assertThat(GoLiveCatalog.ITEMS.stream().filter(one -> pages.containsKey(one.key())))
+                .hasSize(5).allSatisfy(one -> assertThat(one.pageIds()).as(one.key()).containsExactlyElementsOf(pages.get(one.key())));
+        assertThat(GoLiveCatalog.ITEMS.stream().filter(one -> "route_fees".equals(one.key())).findFirst().orElseThrow().name()).isEqualTo("通路费和销售渠道费");
     }
 
     private GoLiveService service() {

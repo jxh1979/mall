@@ -1,4 +1,4 @@
-// 文件版本：V0.03
+// 文件版本：V0.04
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -25,6 +25,47 @@ describe("NotificationWindowsPage 提醒窗配置(V219)", () => {
     renderPage(makeApi(get));
     await waitFor(() => expect(get).toHaveBeenCalledWith("/api/v1/analytics/notification-windows"));
     await waitFor(() => expect(screen.getByTestId("notification-windows-table").textContent).toContain("续约"));
+  });
+
+  it("1091-R9：线索未跟进、合同续约带上下限保存，缺一个不提交，别的配置项不要求", async () => {
+    const post = vi.fn().mockResolvedValue({});
+    const setGlobalError = vi.fn();
+    const windows = [
+      { ...WINDOWS[0], minDays: 7, maxDays: 90 },
+      { ...WINDOWS[1], minDays: null, maxDays: null },
+      { windowKey: "other.window", days: 5, description: "别的提醒天数" },
+    ];
+    const get = vi.fn().mockImplementation(async (path: string) => (path.includes("saved-bottles") ? [] : windows));
+    render(<NotificationWindowsPage api={makeApi(get, post)} user={{ id: "u1", username: "admin", accountType: "platform_admin" }}
+      setActionResult={vi.fn()} setGlobalError={setGlobalError} effectivePermissions={ADMIN_PERMS} />);
+    const row = (key: string) => screen.queryByTestId(`notification-window-${key}`)?.textContent ?? "";
+    await waitFor(() => expect(row("contract.renewal")).toContain("30（下限 7，上限 90）"));
+    expect(row("leasing.lead_follow_up")).toContain("3（上下限未配置）");
+    expect(screen.queryByLabelText("other.window 下限")).toBeNull();
+
+    const save = (key: string) => fireEvent.click(screen.getByTestId(`notification-window-save-${key}`));
+    const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fill("leasing.lead_follow_up 下限", "1");
+    save("leasing.lead_follow_up");
+    await waitFor(() => expect(setGlobalError).toHaveBeenCalledWith("天数、下限、上限须同时填写整数，满足 1 ≤ 下限 ≤ 天数 ≤ 上限"));
+    fill("leasing.lead_follow_up 上限", "2");
+    save("leasing.lead_follow_up");
+    expect(setGlobalError).toHaveBeenCalledTimes(2);
+    expect(post).not.toHaveBeenCalled();
+
+    // 天数不改，只补上下限。
+    fill("leasing.lead_follow_up 上限", "10");
+    save("leasing.lead_follow_up");
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/analytics/notification-windows",
+      { windowKey: "leasing.lead_follow_up", days: 3, minDays: 1, maxDays: 10 }));
+    // 上下限已填过的，只改天数不用重填。
+    fill("contract.renewal 天数", "45");
+    save("contract.renewal");
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/analytics/notification-windows",
+      { windowKey: "contract.renewal", days: 45, minDays: 7, maxDays: 90 }));
+    fill("other.window 天数", "6");
+    save("other.window");
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/analytics/notification-windows", { windowKey: "other.window", days: 6 }));
   });
 });
 

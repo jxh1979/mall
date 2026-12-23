@@ -1,11 +1,12 @@
 package com.complex.platform.governance;
-// 文件版本：V0.13
+// 文件版本：V0.14
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -171,7 +172,7 @@ class PlatformJdbcIntegrationTests {
     void merchantSupervisingCompanyRoundTrips() {
         jdbcTemplate.update("INSERT INTO business_entities (id, entity_name, entity_role, status, created_at, updated_at)"
                 + " VALUES ('be_fs024_city', '城市项目公司', 'project_company', 'active', now(), now()) ON CONFLICT (id) DO NOTHING");
-        Instant now = Instant.parse("2026-10-19T02:00:00Z");
+        Instant now = Instant.now(); // 列表只取最新 500 家，写死过去的日期会被不回滚用例留下的商户挤出去
         repository.saveMerchant(new MerchantRecord("mch_fs024_other", "其他业态商户", "other", null, null, null,
                 "Jane", "18800000011", null, null, null, null, null, null, null, null, "active", now, now,
                 null, null, "none", null, null, null, null, "be_fs024_city", "无对应经营域，由城市项目公司主管"));
@@ -184,7 +185,7 @@ class PlatformJdbcIntegrationTests {
 
     @Test
     void createUpdateAndListMerchantPersistsFormalFields() {
-        Instant createdAt = Instant.parse("2026-06-14T02:00:00Z");
+        Instant createdAt = Instant.now(); // 同上：列表只取最新 500 家
         repository.saveMerchant(new MerchantRecord(
                 "mch_jdbc_formal",
                 "P0 Merchant",
@@ -678,6 +679,7 @@ class PlatformJdbcIntegrationTests {
             jdbcTemplate.update("DELETE FROM merchants WHERE id = ?", key);
             jdbcTemplate.update("DELETE FROM business_entity_projects WHERE business_entity_id = ?", key);
             jdbcTemplate.update("DELETE FROM business_entities WHERE id = ?", key);
+            jdbcTemplate.update("DELETE FROM amusement_business_day_configs WHERE project_id = ?", key);
             jdbcTemplate.update("DELETE FROM projects WHERE id = ?", key);
             jdbcTemplate.update("DELETE FROM idempotency_records WHERE idempotency_key IN (?, ?)", key + "_0", key + "_1");
         }
@@ -729,6 +731,45 @@ class PlatformJdbcIntegrationTests {
         repository.saveMerchant(repository.findMerchantById("mch_pii_2").orElseThrow());
 
         assertThat(repository.findMerchantById("mch_pii_2").orElseThrow().contactPhone()).isEqualTo("18800000023");
+    }
+
+    /** 第 1091 条 1091-R14（BSM:1689「每平米固定单价 × 商户计租面积」）：填计租面积借改档案接口整份交回；没有看明文权限的人手里是掩码号码，交回来不能盖掉真号码。 */
+    @Test
+    void fillingTheRentAreaWithMaskedPhonesKeepsTheRealNumbers() throws Exception {
+        String s = String.valueOf(System.nanoTime() % 1_000_000_000L);
+        String project = "prj_1091r14_" + s;
+        String merchant = "mch_1091r14_" + s;
+        jdbcTemplate.update("INSERT INTO projects (id, venue_type, name, status, created_at, updated_at) "
+                + "VALUES (?, 'complex', '填面积综合体', 'active', now(), now())", project);
+        Instant now = Instant.parse("2026-06-14T00:00:00Z");
+        repository.saveMerchant(new MerchantRecord(merchant, "填面积测试商户", "retail", null, null, null,
+                "王敏", "13800000101", "负责人甲", "1F-A", null, new BigDecimal("9.00"), "赵宁", "13800000102", new BigDecimal("1.00"),
+                "lease", "active", now, now, null, null, "none", null, null, null, project));
+        MerchantRecord before = repository.findMerchantById(merchant).orElseThrow();
+        RequestPostProcessor clerk = platformAdmin("usr_1091r14_" + s);
+        String body = """
+                {"idempotency_key":"%s","merchant_name":"填面积测试商户","merchant_type":"retail","contact_name":"王敏","contact_phone":"%s",
+                 "owner_person":"负责人甲","mall_block_code":"1F-A","area_square_meter":%s,"leased_area_square_meter":9.00,
+                 "secondary_contact_name":"赵宁","secondary_contact_phone":"%s","rent_per_square_meter":1.00,"cooperation_form":"lease","status":"active"}
+                """;
+
+        rejected(replaceMerchant(clerk, merchant, body.formatted("rent-area-negative", "138****0101", "-1", "138****0102")), "VALIDATION_FAILED");
+        replaceMerchant(clerk, merchant, body.formatted("rent-area-fill", "138****0101", "86.5", "138****0102"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.contact_phone").value("138****0101"));
+
+        assertThat(repository.findMerchantById(merchant).orElseThrow()).usingRecursiveComparison()
+                .ignoringFields("areaSquareMeter", "updatedAt").isEqualTo(before);
+        assertThat(repository.findMerchantById(merchant).orElseThrow().areaSquareMeter()).isEqualByComparingTo("86.5");
+
+        // 真改号码照旧生效。
+        replaceMerchant(clerk, merchant, body.formatted("rent-area-phone", "13800000103", "86.5", "138****0102")).andExpect(status().isOk());
+        MerchantRecord changed = repository.findMerchantById(merchant).orElseThrow();
+        assertThat(changed.contactPhone()).isEqualTo("13800000103");
+        assertThat(changed.secondaryContactPhone()).isEqualTo("13800000102");
+    }
+
+    private ResultActions replaceMerchant(RequestPostProcessor session, String merchant, String body) throws Exception {
+        return mockMvc.perform(put("/api/v1/platform/merchants/" + merchant).with(session).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     @Test

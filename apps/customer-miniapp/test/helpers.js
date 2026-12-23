@@ -1,10 +1,10 @@
-// 文件版本：V0.01
+// 文件版本：V0.02
 // 小程序单测替身：miniprogram-simulate 加载页面与组件；wx 全局按「方法 路径」路由假响应（响应体用后端真实的蛇形键与统一信封），
 // 记录全部请求、存储读写与跳转。每个用例先 freshModules() 清掉小程序源码的模块缓存（会话、请求编号等内存状态不串用例）。
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, vi } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 
 export const require = createRequire(import.meta.url);
 const simulate = require("miniprogram-simulate");
@@ -85,11 +85,12 @@ export function installWx(routes = {}, storage = {}) {
   return { wx, requests, store };
 }
 
-/** 加载页面或组件（相对 miniprogram/ 的路径，不带扩展名），挂上并按页面口径调 onLoad、onShow。 */
+/** 加载页面或组件（相对 miniprogram/ 的路径，不带扩展名），挂上并按页面口径调 onLoad、onShow；用例结束即卸载，动态码的定时器不留到测试环境收掉以后。 */
 export function mount(rel, { query = {}, properties } = {}) {
   const id = simulate.load(path.join(ROOT, rel), { compiler: "simulate", rootPath: ROOT });
   const comp = simulate.render(id, properties);
   comp.attach(document.createElement("parent-wrapper"));
+  onTestFinished(() => comp.detach());
   comp.instance.onLoad?.(query);
   comp.instance.onShow?.();
   return comp;

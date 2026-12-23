@@ -19,7 +19,7 @@ import { methods as partialCoverMethods } from "./BarPayrollPage";
 import { payrollDayKinds } from "./StaffPayrollCalendarForm";
 import { componentTypes, leaveModes, methods, units, worktimeSystems } from "./StaffPayrollSchemeForm";
 
-// 文件版本：V0.15
+// 文件版本：V0.16
 
 // M087-A-02（PGM-1.7.1「发起单据时只需指定该事项的最终审批人，系统按组织层级自动补全……逐级审批」「任一节点驳回则整单退回起草人」
 // 「主线与各条平行线全部通过……才生效」）：审批链与节点裁决页——查看某复核单的主线/平行线节点，逐节点通过、驳回或转交；
@@ -145,7 +145,11 @@ const FIELD_VALUES: Record<string, Record<string, string>> = {
 };
 const yuan = (cent: number) => `${(cent / 100).toFixed(2)} 元`;
 
+// 第 1059 条 1059-R2：综合体营业日的出厂版本没有上下限。
+const BUSINESS_DAY_BOUNDS = ["minCutoffHour", "maxCutoffHour", "minCloseHour", "maxCloseHour"];
+
 function fieldFact(field: string, item: unknown, labels: Record<string, string>): React.ReactNode {
+  if (item == null && BUSINESS_DAY_BOUNDS.includes(field)) return "还没定";
   if (typeof item === "number" && field.endsWith("Cent")) return yuan(item);
   if (typeof item === "number" && field.endsWith("Bps")) return `${item / 100}%`;
   if (field === "unitPrices" && item && typeof item === "object") return taxFact(Object.fromEntries(Object.entries(item).map(([goods, cent]) => [goods, yuan(Number(cent))])), labels);

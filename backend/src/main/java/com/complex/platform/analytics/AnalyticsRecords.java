@@ -1,6 +1,6 @@
 package com.complex.platform.analytics;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -392,6 +392,8 @@ public final class AnalyticsRecords {
     public record NotificationWindow(
             String windowKey,
             int days,
+            Integer minDays,
+            Integer maxDays,
             String description,
             String updatedBy,
             Instant updatedAt
@@ -431,6 +433,8 @@ public final class AnalyticsRecords {
     public record AnomalyConfig(
             BigDecimal surgePct,
             BigDecimal highPct,
+            BigDecimal minPct,
+            BigDecimal maxPct,
             boolean enabled,
             String updatedBy,
             Instant updatedAt
