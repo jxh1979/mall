@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import { InventoryLedgerPage } from "./InventoryLedgerPage";
 import type { AdminApiClient, AdminUser } from "../types";
 
+// 同页的报损单清单进页即取数，会占用这里的取数次数断言；它有自己的测试 InventoryDamageReportPanel.test.tsx。
+vi.mock("./InventoryDamageReportPanel", () => ({ InventoryDamageReportPanel: () => null }));
+
 // 第十八批 EY 段第 785 条 785-R3（BSM「派驻人员的成本与报酬」专用服装、专用物料须逐人分别记录；规矩 32 登记错了可以修改；规矩 40「姓名（账号）」）：
 // 库存台账页「领给派驻人员的服装、物料」：点开才取数，服务端分页，登记给谁、多少件，可作废重登，不显示金额。
 const ROOT = "/api/v1/inventory/dispatch-issues";

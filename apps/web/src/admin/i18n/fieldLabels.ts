@@ -1,4 +1,4 @@
-// 文件版本：V1.05
+// 文件版本：V1.06
 // OBS-14-02 后台结果区字段中文名字典（PGM「全局原则 · 界面全中文（所有终端零英文）」）。
 // 键用后端 JSON 的蛇形写法；结果区查表时蛇形与驼峰同查（orderId / order_id 都命中 order_id）。
 // 与后端字段中文名表 FieldLabels.java（common.api 包）同键同名：前段按后端原样抄录，后端改名这里跟着改（门禁会比对）。
@@ -634,7 +634,27 @@ export const FIELD_LABELS: Record<string, string> = {
   // 第十八批 I 段第 76 条：按杯按容量扣库存（物料规格容量、库存行已开瓶余量、流水出酒量与损耗量）。
   spec_volume_ml: "规格容量（毫升）",
   opened_volume_ml: "已开瓶余量（毫升）",
-  volume_ml: "出酒量（毫升）",
+  volume_ml: "出酒或报损量（毫升）",
+  consumed_batches: "扣减的批次",
+  high_value: "是否按高价值处理",
+  saved_bottle_stock: "是否存酒库房存货",
+  created_by_label: "登记人",
+  reviewed_by_label: "复核人",
+  confirmed_by_label: "确认人",
+  confirm_note: "确认说明",
+  corrected_by_label: "更正人",
+  corrected_at: "更正时间",
+  correction_reason: "更正理由",
+  corrects_adjustment_id: "更正的是哪张报损单",
+  corrected_to_id: "更正后的报损单",
+  can_add_evidence: "能否补传现场照片视频",
+  add_evidence_blocked_reason: "不能补传的原因",
+  can_confirm: "能否确认废弃",
+  confirm_blocked_reason: "不能确认的原因",
+  can_correct: "能否更正",
+  correct_blocked_reason: "不能更正的原因",
+  can_replace: "能否更正后重新登记",
+  replacement: "更正后的内容",
   loss_volume_ml: "损耗量（毫升）",
   suspension_id: "代订权限停用记录",
   // 第十八批 C 段第 62 条：商户处罚记录与按项目单次扣分上下限（第十八批裁决 8）。
@@ -2360,6 +2380,11 @@ export const FIELD_LABELS: Record<string, string> = {
   quality_score: "质量分",
   quantity_by_item: "按商品数量",
   quarantined_quantity: "隔离数量",
+  quarantine_lot_id: "隔离实物",
+  quarantine_lots: "可退的隔离实物",
+  quarantine_lot: "退的隔离实物",
+  dealer_return_no: "经销退货单号",
+  returnable_quantity: "可退数量",
   queue_no: "排队号",
   quick_deduction_cent: "速算扣除数",
   quote_valid_until: "报价有效期至",
@@ -3583,6 +3608,9 @@ export const VALUE_LABELS: Record<string, string> = {
   internal_price_item_archived: "内部价格已存档",
   inventory_stock_movement_created: "出入库已登记",
   inventory_damage_reported: "报损已登记",
+  inventory_damage_evidence_added: "现场照片视频已补传",
+  inventory_damage_disposal_confirmed: "财务已确认可以废弃",
+  inventory_damage_corrected: "报损已更正",
   inventory_item_high_value_marked: "高价值标记已更新",
   inventory_item_safety_stock_updated: "安全库存已修改",
   inventory_item_created: "库存商品规格已新建",
@@ -4120,6 +4148,9 @@ export const KEY_VALUE_LABELS: Record<string, Record<string, string>> = {
   // 第十八批 CX 段收尾复核（PGM:287；ENUM:162 库存流水类型「调拨」）：调拨结果的出入库类型 transfer；后台登记的库存流水业务类型 manual
   //   用同码现成中文名（source_type.manual「手工录入」，同后端 AR_AP_SOURCE_TYPE_LABELS）。
   business_type: { manual: "手工录入" },
+  // 第 794、572 条：报损单走到哪一步、下一步等谁（报损单清单的进度列与筛选也用这一份）。
+  disposal_status: { pending_review: "等主管复核，批准后才扣库存", awaiting_evidence: "待补齐现场照片和视频", awaiting_finance: "待财务确认，确认后才能废弃",
+    confirmed: "财务已确认，可以废弃", rejected: "主管已驳回，没有扣库存", corrected: "已更正" },
   table_type: { card_seat: "卡座", bar_counter: "吧台位", vip: "包厢", loose_table: "散台" },
   // 第十八批 T 段第 157 条 157-R2（BSM:1105「已挂起待付款、已结清、取消审批中、已取消、待退款、坏账损耗处理中、已核销结案」）。
   suspension_status: { hanging_unpaid: "已挂起待付款", settled: "已结清", cancel_pending_approval: "取消审批中", cancelled: "已取消", pending_refund: "待退款", bad_debt_processing: "坏账损耗处理中", written_off_closed: "已核销结案" },

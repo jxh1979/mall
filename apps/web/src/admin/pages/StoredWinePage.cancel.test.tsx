@@ -1,6 +1,6 @@
-// 文件版本：V0.05
+// 文件版本：V0.06
 // FS-017（BSM L1072「存酒作废需照片+视频双证据+主管复核」）：作废照片、视频拍照录像上传后 POST …/cancel 含双证据；
-// 第十八批 AY 段 269-R2：高低价值交服务端在作废当刻判定，前端不再预检照片视频。
+// 第十八批 AY 段 269-R2：高低价值以服务端作废当刻的判定为准；第 571 条起页面先告知，判为高价值而缺照片或视频的当场拦下。
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -203,5 +203,59 @@ describe("StoredWinePage 作废（FS-017）", () => {
       "/api/v1/inventory/saved-bottles/w-2/cancel",
       expect.objectContaining({ photo_attachment_ids: [], video_attachment_ids: [] }),
     ));
+  });
+
+  // 第 571 条（BSM:1197；裁决 14）：存酒是客人资产，作废不扣库存；高价值先冻结、复核通过才作废。
+  it.each([
+    [true, "这件按高价值处理：须当场拍好照片和视频，提交后先冻结，主管复核通过后才作废（已手工标记为高价值）。"],
+    [false, "这件按低价值处理：提交即作废。"],
+  ])("作废前当场告知高低价值（高价值＝%s），不出现扣库存", async (highValue, text) => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const rows = [{ ...ROWS[0]!, itemId: "i-1" }];
+    const api = makeApi(rows);
+    vi.mocked(api.get).mockImplementation((async (path: string) => path.includes("/high-value-decision")
+      ? { itemId: "i-1", highValue, reason: highValue ? "已手工标记为高价值" : "最近一次到货价低于高价值阈值", savedBottleStock: false }
+      : path.endsWith("/remedies") ? [] : rows) as never);
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("high-value-hint")?.textContent ?? "").toBe(text), { timeout: 3000 });
+    expect(api.get).toHaveBeenCalledWith("/api/v1/inventory/high-value-decision?item_id=i-1");
+    expect(screen.getByTestId("stored-wine-cancel-form").textContent).not.toContain("扣库存");
+
+    fireEvent.change(screen.getByTestId("stored-wine-cancel-reason"), { target: { value: "酒瓶破损" } });
+    fireEvent.change(screen.getByTestId("stored-wine-cancel-photos"), { target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] } });
+    await waitFor(() => expect(screen.queryByTestId("stored-wine-cancel-photos-files")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("stored-wine-cancel"));
+    if (highValue) {
+      await waitFor(() => expect(screen.queryByTestId("stored-wine-cancel-error")?.textContent ?? "").toBe("高价值物品须同时上传照片和视频，还缺视频。"));
+      expect(api.post).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/inventory/saved-bottles/w-1/cancel", expect.objectContaining({ video_attachment_ids: [] })));
+    }
+  });
+
+  it("从高价值的存酒换到没挂物料的存酒，不再按上一件的判定拦", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const rows = [{ ...ROWS[0]!, itemId: "i-1" }, { ...ROWS[0]!, id: "w-2" }];
+    const api = makeApi(rows);
+    vi.mocked(api.get).mockImplementation((async (path: string) => path.includes("/high-value-decision")
+      ? { itemId: "i-1", highValue: true, reason: "已手工标记为高价值", savedBottleStock: false }
+      : path.endsWith("/remedies") ? [] : rows) as never);
+    renderPage(api);
+    await waitFor(() => expect(screen.queryByTestId("high-value-hint")).not.toBeNull());
+    fireEvent.click(screen.getByTestId("stored-wine-select-w-2"));
+    await waitFor(() => expect(screen.queryByTestId("high-value-hint")).toBeNull());
+    fireEvent.change(screen.getByTestId("stored-wine-cancel-reason"), { target: { value: "酒瓶破损" } });
+    fireEvent.click(screen.getByTestId("stored-wine-cancel"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/inventory/saved-bottles/w-2/cancel", expect.anything()));
+  });
+
+  it("没有存酒办理权限的账号不去读高低价值", async () => {
+    const rows = [{ ...ROWS[0]!, itemId: "i-1" }];
+    const api = makeApi(rows);
+    render(<StoredWinePage api={api} user={{ id: "u2", username: "查看", accountType: "staff" }} setActionResult={vi.fn()} setGlobalError={vi.fn()}
+      effectivePermissions={{ status: "ready", value: { grants: ["bar.saved_bottle.view"], denies: [], wildcard: false } }} />);
+    await waitFor(() => expect(screen.queryByTestId("stored-wine-select-w-1")).not.toBeNull());
+    await waitFor(() => expect((screen.getByTestId("stored-wine-select-w-1") as HTMLInputElement).checked).toBe(true));
+    expect(vi.mocked(api.get).mock.calls.some(([path]) => path.includes("/high-value-decision"))).toBe(false);
   });
 });

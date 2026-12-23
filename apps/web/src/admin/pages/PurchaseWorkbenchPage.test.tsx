@@ -1,4 +1,4 @@
-// 文件版本：V0.07
+// 文件版本：V0.08
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { PurchaseWorkbenchPage } from "./PurchaseWorkbenchPage";
@@ -203,4 +203,38 @@ it("采购建议列出建议量与理由，按建议发起采购预填合同商�
   expect(posts[0]!.body).toMatchObject({ supplier_id: "supplier_1", supply_contract_id: "sc_1", items: [{ item_id: "item_A_01", quantity: 30 }] });
   expect(posts[0]!.body).not.toHaveProperty("operator_note");
   expect(posts.some(p => p.path.endsWith("/order"))).toBe(false);
+});
+// 第 793 条（BSM:1242）：经销质量退货的隔离实物从原采购退回供应商。
+const quarantineLot = { id: "iql_1", item_id: "item_A_01", warehouse_id: "wh_1", returnable_quantity: 5, source_id: "dlr_1", received_at: "2026-01-12T02:00:00Z" };
+function fillReturn(quantity: string) {
+  for (const [label, value] of [["合格入库来源", "receipt_1"], ["退供数量", quantity], ["双方确认退货单价（分）", "100"], ["责任及费用约定", "供应商承担"], ["退供原因", "漏液"], ["主线最终审批人", "boss"], ["财务线最终审批人", "finance"]] as const) fill(label, value);
+}
+it("第 793 条：退供选隔离实物，超过可退数量当场提示，提交带批次；不选时请求与原来一致", async () => {
+  const { posts } = setup({ detail: { quarantine_lots: [quarantineLot] } }); await selectPurchase(); click("申请退供应商");
+  await waitFor(() => expect(screen.queryByLabelText("隔离实物（经销质量退货，退正常库存留空）")).not.toBeNull());
+  expect(screen.getByRole("option", { name: /^中心仓，可退 5，/ })).toBeInTheDocument();
+  fillReturn("6"); fill("隔离实物（经销质量退货，退正常库存留空）", "iql_1"); await upload(); click("确认申请退供应商");
+  await screen.findByText("退供数量不能超过这批隔离实物可退的 5"); expect(posts).toHaveLength(0);
+  fill("退供数量", "5"); click("确认申请退供应商"); await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]!.body).toMatchObject({ receipt_id: "receipt_1", quantity: 5, quarantine_lot_id: "iql_1", consignment_sale_id: null });
+  await waitFor(() => expect(screen.getByRole("button", { name: "申请退供应商" })).toBeEnabled());
+  click("申请退供应商"); fillReturn("2"); await upload(); click("确认申请退供应商"); await waitFor(() => expect(posts).toHaveLength(2));
+  expect(posts[1]!.body).not.toHaveProperty("quarantine_lot_id");
+});
+it("第 793 条：寄售货选了隔离实物，必须指到原售出结算", async () => {
+  const sale = { id: "sale_1", receipt_id: "receipt_1", quantity: 30, status: "confirmed", requested_by: "other", source_reference: "售出单一", sold_at: "2026-01-11T02:00:00Z" };
+  const { posts } = setup({ detail: { settlement_method: "consignment", consignment_sales: [sale], quarantine_lots: [quarantineLot] } }); await selectPurchase(); click("申请退供应商");
+  await waitFor(() => expect(screen.queryByLabelText("隔离实物（经销质量退货，退正常库存留空）")).not.toBeNull());
+  expect(screen.getByText("未售退回留空，不产生已售货款退款；已售退回须关联原确认结算。")).toBeInTheDocument();
+  fillReturn("5"); fill("隔离实物（经销质量退货，退正常库存留空）", "iql_1"); await upload(); click("确认申请退供应商");
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("请选原来那笔已确认的售出结算")); expect(posts).toHaveLength(0);
+  expect(screen.getByText("这批货是售出后退回的，请选原来那笔已确认的售出结算；还没登记售出的，先登记售出并复核。")).toBeInTheDocument();
+  fill("已确认寄售结算", "sale_1"); click("确认申请退供应商"); await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]!.body).toMatchObject({ quarantine_lot_id: "iql_1", consignment_sale_id: "sale_1" });
+});
+it("第 793 条：退供记录标明退的是隔离实物，交接说明写扣减隔离库存", async () => {
+  const ret = { id: "ret_q", receipt_id: "receipt_1", quantity: 3, status: "approved", accounting_status: "pending_review", requested_by: "other", reason: "漏液", responsibility_terms: "供应商承担", quarantine_lot_id: "iql_1" };
+  setup({ detail: { returns: [ret] } }); await selectPurchase();
+  await waitFor(() => expect(screen.queryByText(/退供 3（隔离实物）/)).not.toBeNull());
+  click("登记退供实际交接"); expect(screen.getByText(/成功后才扣减隔离库存/)).toBeInTheDocument();
 });

@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.14
+// 文件版本：V0.15
 
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -46,6 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
 class PurchaseInboundPayableJdbcIntegrationTests {
  @Autowired PurchaseWorkflowService workflow;
  @Autowired InventoryService inventoryService;
+ @Autowired InventoryDamageReportService damageReports;
  @Autowired InventoryController inventoryController;
  @Autowired InventoryRepository inventoryRepository;
  @Autowired com.complex.platform.dealer.JdbcDealerOrderRepository dealerOrders;
@@ -822,6 +823,8 @@ class PurchaseInboundPayableJdbcIntegrationTests {
   assertThat(dealerOrders.reserveInWarehouse(item,warehouse,4)).isTrue();
   assertThat(dealerOrders.shipFromWarehouse(item,warehouse,4,"dealer_"+suffix,requestor)).isTrue();
   String fresh=ordered("credit_term","each_receipt",30,4); receive(fresh,4,4,0,100L);
+  // 客户退回的 2 件质量问题在隔离：没有入库批次，不能让已卖光的那批又算成在库。
+  jdbc.update("UPDATE inventory_stock_balances SET quantity=quantity+2,quarantined_quantity=quarantined_quantity+2 WHERE item_id=? AND location_id=?",item,location);
   String shelf=moved?"shelf_b_"+suffix:location;
   if(moved){jdbc.update("INSERT INTO warehouse_locations(id,warehouse_id) VALUES(?,?)",shelf,warehouse);moveStock(location,shelf,4);}
   String gone=approvedReturn(sold,2,100L);
@@ -846,6 +849,23 @@ class PurchaseInboundPayableJdbcIntegrationTests {
   workflow.handover(ret,new PurchaseWorkflowRequests.Handover(key(),Instant.now(),List.of(upload("purchase_return",ret))));
   assertThat(number("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=? AND location_id=?",item,b)).isEqualTo(2);
   assertThat(inventoryRepository.bookQuantityAt(item,wh,counted)).isEqualTo(4);
+ }
+
+ // 第 572 条：把一次收货全登成了报损，主管作废后这批货仍认得回原采购，能照常退供。
+ @Test void voidedDamageOfAWholeReceiptCanStillBeReturnedToTheSupplier(){
+  String purchase=ordered("credit_term","each_receipt",30,4);receive(purchase,4,4,0,100L);
+  jdbc.update("INSERT INTO role_permissions(role_id,permission_code) VALUES(?,'inventory.stock.adjust'),(?,'inventory.high_value.review') ON CONFLICT DO NOTHING",role,role);
+  act(requestor);
+  String report=inventoryService.createStockAdjustment(new com.complex.platform.inventory.dto.StockAdjustmentRequest(
+    key(),null,List.of(),"damage",List.of(Map.of("item_id",item,"location_id",location,"quantity",4)),"登错物料",null,List.of(),List.of())).id();
+  assertThat(string("SELECT status FROM inventory_stock_batches WHERE item_id=?",item)).isEqualTo("consumed");
+  act(manager);
+  damageReports.correct(report,new com.complex.platform.inventory.dto.DamageReportRequests.Correction(key(),"登错物料，整笔作废",null));
+  assertThat(string("SELECT status FROM inventory_stock_batches WHERE item_id=?",item)).isEqualTo("active");
+  assertThat(number("SELECT quantity FROM inventory_stock_batches WHERE item_id=?",item)).isEqualTo(4);
+  String ret=approvedReturn(purchase,4,100L);
+  workflow.handover(ret,new PurchaseWorkflowRequests.Handover(key(),Instant.now(),List.of(upload("purchase_return",ret))));
+  assertThat(number("SELECT available_quantity FROM inventory_stock_balances WHERE item_id=?",item)).isZero();
  }
 
  void moveStock(String from,String to,int qty){

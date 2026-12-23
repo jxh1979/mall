@@ -1,4 +1,4 @@
-// 文件版本：V0.09
+// 文件版本：V0.10
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -226,6 +226,24 @@ describe("InventoryLedgerPage 按杯按容量扣库（第十八批 I 段第 76 �
     const drawer = screen.getByTestId("row-detail-drawer").textContent ?? "";
     expect(drawer).toContain("出酒量（毫升）50");
     expect(drawer).toContain("损耗量（毫升）5");
+  });
+
+  // 第 570、572 条：已开瓶余量按毫升报损、更正冲回的流水瓶数是 0，列表写毫升，详情按类型取叫法。
+  it("按毫升报损与更正冲回的流水：数量写毫升，详情分别标报损量、冲回量", async () => {
+    renderPage(makeApi(vi.fn().mockImplementation((path: string) => {
+      if (path.includes("/inventory/items")) return Promise.resolve(ITEMS);
+      if (path.includes("/inventory/stock-balances")) return Promise.resolve(BALANCES);
+      if (path.includes("/inventory/stock-movements")) return Promise.resolve([
+        { id: "sm-d", itemId: "i-1", quantity: 0, volumeMl: 200, movementType: "damage", businessType: "inventory_stock_adjustment", status: "completed" },
+        { id: "sm-r", itemId: "i-1", quantity: 0, volumeMl: 200, movementType: "return", businessType: "inventory_stock_adjustment_correction", status: "completed" },
+      ]);
+      return Promise.resolve([]);
+    })));
+    await waitFor(() => expect(screen.queryByTestId("inventory-movement-row-sm-d")?.querySelectorAll("td")[1]?.textContent).toBe("200 毫升"));
+    fireEvent.click(screen.getByTestId("inventory-movement-row-sm-d"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("报损量（毫升）200");
+    fireEvent.click(screen.getByTestId("inventory-movement-row-sm-r"));
+    expect(screen.getByTestId("row-detail-drawer").textContent).toContain("冲回量（毫升）200");
   });
 });
 
@@ -504,18 +522,18 @@ describe("InventoryLedgerPage 说明文字不夹英文（第 267 条收尾复核
 });
 
 // 第十八批 CX 段第 451 条 451-R1（ENUM:79「定价、库存、结算、对账一律按商品规格逐项进行。」；BSM:582 新建入口）：物料、余额、流水全空时
-// 「暂无数据」只占三张表，「＋ 新建库存商品规格」「＋ 登记库存移动」照样在，新开酒吧的库管建得出第一个商品规格。
+// 「暂无数据」只占各张表（物料、余额、流水，另有第 794 条的报损单），「＋ 新建库存商品规格」「＋ 登记库存移动」照样在，新开酒吧的库管建得出第一个商品规格。
 describe("InventoryLedgerPage 全空时也能新建第一个商品规格（第 451 条）", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     window.history.replaceState({}, "", "/admin/inventory/ledger");
   });
 
-  it("物料、余额、流水全空：两个入口都在，三张表各显示暂无数据，点新建弹出引导", async () => {
+  it("物料、余额、流水、报损单全空：两个入口都在，四张表各显示暂无数据，点新建弹出引导", async () => {
     renderPage(makeApi(vi.fn().mockResolvedValue([])));
     await waitFor(() => expect(screen.queryByTestId("inventory-item-create-open")).not.toBeNull());
     expect(screen.queryByTestId("inventory-movement-open")).not.toBeNull();
-    expect(screen.getAllByTestId("admin-empty")).toHaveLength(3);
+    await waitFor(() => expect(screen.getAllByTestId("admin-empty")).toHaveLength(4));
     fireEvent.click(screen.getByTestId("inventory-item-create-open"));
     await waitFor(() => expect(screen.queryByTestId("inventory-item-create-guided")).not.toBeNull());
   });
@@ -523,7 +541,7 @@ describe("InventoryLedgerPage 全空时也能新建第一个商品规格（第 4
   // 18CX 推出项 §2-5（规矩 36；BSM:892、ENUM:111「置灰……不隐藏」）：办不了的登记入口变灰并写明原因，新建商品规格照常可点。
   it("一个商品规格都没有：登记库存移动、登记报损变灰并写明当前没有可操作库存物料", async () => {
     renderPage(makeApi(vi.fn().mockResolvedValue([])));
-    await waitFor(() => expect(screen.getAllByTestId("admin-empty")).toHaveLength(3));
+    await waitFor(() => expect(screen.getAllByTestId("admin-empty")).toHaveLength(4));
     for (const id of ["inventory-movement-open", "inventory-damage-open"]) {
       expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(true);
       expect(screen.getByTestId(id).getAttribute("title")).toBe("当前没有可操作库存物料。");

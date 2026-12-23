@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
@@ -325,11 +325,19 @@ public class InventoryHighValueReviewService {
 
     /** 照片＋视频双证据：两栏非空、附件真实存在且类型对得上（第十八批第 24 条 24-R4 起盘点差异复用）。 */
     void requireEvidence(List<String> photos, List<String> videos) {
-        if (evidenceAttachmentValidator == null) {
-            throw ApiException.conflict("EVIDENCE_STORAGE_UNAVAILABLE", "无法核实高价值业务证据文件");
+        requireGenuineEvidence(requireNonEmptyList(photos, "photo_attachment_ids"), requireNonEmptyList(videos, "video_attachment_ids"));
+    }
+
+    /** 第 794 条：传了的照片、视频必须真实存在且类型对得上；空栏放行——要不要传由各业务闸定。 */
+    void requireGenuineEvidence(List<String> photos, List<String> videos) {
+        if (photos.isEmpty() && videos.isEmpty()) {
+            return;
         }
-        evidenceAttachmentValidator.requirePhotos(requireNonEmptyList(photos, "photo_attachment_ids"), "photo_attachment_ids");
-        evidenceAttachmentValidator.requireVideos(requireNonEmptyList(videos, "video_attachment_ids"), "video_attachment_ids");
+        if (evidenceAttachmentValidator == null) {
+            throw ApiException.conflict("EVIDENCE_STORAGE_UNAVAILABLE", "无法核实证据文件");
+        }
+        evidenceAttachmentValidator.requirePhotos(photos, "photo_attachment_ids");
+        evidenceAttachmentValidator.requireVideos(videos, "video_attachment_ids");
     }
 
     /**
@@ -357,11 +365,12 @@ public class InventoryHighValueReviewService {
         } else if (ADJUSTMENT_SUBJECTS.contains(resolved.subjectType())) {
             StockAdjustmentRecord adjustment = loadAdjustmentPending(resolved.subjectId());
             // approve → 真正扣减（报损/盘点差异/存酒库房处置均为减少库存）+ 置 completed；存酒库房处置的流水类型取原出库或报损类型。
+            Integer volumeMl = adjustment.volumeMl();
             int affected = repository.atomicDecreaseStockBalance(
                     adjustment.itemId(), adjustment.locationId(), adjustment.quantity(),
-                    authorizationService.currentMerchantScope().orElse(null));
+                    authorizationService.currentMerchantScope().orElse(null), volumeMl == null ? 0 : volumeMl);
             if (affected == 0) {
-                throw ApiException.conflict("STOCK_INSUFFICIENT", "可用库存不足");
+                throw ApiException.conflict("STOCK_INSUFFICIENT", volumeMl == null ? "可用库存不足" : "该库位已开瓶余量不足");
             }
             // 2e：高价值复核 approve 扣减（报损/盘点差异）也 FEFO 逐批扣批次 quantity，与 stock-movement 出库口径一致。
             int remaining = adjustment.quantity();
@@ -399,7 +408,9 @@ public class InventoryHighValueReviewService {
                     adjustment.evidenceAttachmentIds(),
                     "completed",
                     Instant.now(),
-                    adjustment.merchantId()
+                    adjustment.merchantId(),
+                    volumeMl,
+                    null
             ), bookProject);
             repository.saveStockAdjustment(withAdjustmentStatus(adjustment, "completed"));
         } else if (SUBJECT_BAR_ORDER_BAD_DEBT.equals(resolved.subjectType())) {
@@ -453,7 +464,8 @@ public class InventoryHighValueReviewService {
     private StockAdjustmentRecord withAdjustmentStatus(StockAdjustmentRecord a, String status) {
         return new StockAdjustmentRecord(
                 a.id(), a.itemId(), a.locationId(), a.adjustmentType(), a.quantity(), a.reason(),
-                a.evidenceAttachmentIds(), status, a.createdAt(), a.merchantId(), a.unitCostCents());
+                a.evidenceAttachmentIds(), status, a.createdAt(), a.merchantId(), a.unitCostCents(),
+                a.volumeMl(), a.createdBy(), a.photoAttachmentIds(), a.videoAttachmentIds(), a.consumedBatches());
     }
 
     private InventoryHighValueReviewRecord executeWrite(
@@ -521,7 +533,7 @@ public class InventoryHighValueReviewService {
         return request;
     }
 
-    private List<String> cleaned(List<String> value) {
+    static List<String> cleaned(List<String> value) {
         return value == null ? List.of() : value.stream().map(Strings::trimToNull).filter(java.util.Objects::nonNull).toList();
     }
 

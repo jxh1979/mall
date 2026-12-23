@@ -1,10 +1,11 @@
-// 文件版本：V0.13
+// 文件版本：V0.14
 import React from "react";
 import { ReceiptDestination } from "./ReceiptLocation";
 import { InventoryQuarantinePanel } from "./InventoryQuarantinePanel";
 import { InventoryWarehousePanel } from "./InventoryWarehousePanel";
 import { InventoryDispatchIssuePanel } from "./InventoryDispatchIssuePanel";
 import { InventoryDamageReportModal } from "./InventoryDamageReportModal";
+import { InventoryDamageReportPanel } from "./InventoryDamageReportPanel";
 import { AdminDataState } from "../components/AdminDataState";
 import { AdminPageHeader } from "../components/AdminPageHeader";
 import { formatBusinessStatus } from "../i18n/statusLabels";
@@ -97,6 +98,12 @@ type BarConsumptionRow = {
 // 数量单位：按杯记杯数、按瓶记瓶数；套餐记套餐明细件数（套餐内件数×份数，可能是按杯商品），记「份」。
 const SALE_FORM_UNIT: Record<string, string> = { by_glass: "杯", by_bottle: "瓶", combo: "份" };
 
+// 第 570、572 条：同一列毫升，报损、更正冲回与出酒各有叫法。
+function volumeLabel(row: StockMovementRow): string {
+  if (row.businessType === "inventory_stock_adjustment_correction") return "冲回量（毫升）";
+  return ["damage", "loss", "waste"].includes(row.movementType ?? "") ? "报损量（毫升）" : TEXT.pourVolume;
+}
+
 // V296：成本金额展示（整数分 → 元）；null/缺省 = 无成本基准（存量库存未录进货价，不编造数字）。
 function fmtCostCent(value: unknown): string {
   return typeof value === "number" && Number.isFinite(value) ? `¥${(value / 100).toFixed(2)}` : TEXT.noCostBasis;
@@ -147,6 +154,7 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
   const [balances, setBalances] = React.useState<StockBalanceRow[]>([]);
   const canReadQuarantine = useCan(effectivePermissions, ["inventory.stock.view"]);
   const canManageQuarantine = useCan(effectivePermissions, ["inventory.stock.adjust", "evidence.attachment.create"]);
+  const canPurchase = useCan(effectivePermissions, ["inventory.purchase_request.view"]);
   // 第十八批 L 段 105-R1（BSM:1162「管理库房和库位……」）：库房区块（列表与新建同一权限码）。
   const canManageWarehouse = useCan(effectivePermissions, ["inventory.warehouse.manage"]);
   const [movements, setMovements] = React.useState<StockMovementRow[]>([]);
@@ -167,6 +175,8 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
   const [createOpen, setCreateOpen] = React.useState(false);
   // 第十八批 CX 段第 452 条 452-R1：登记报损分步弹窗（InventoryDamageReportModal）。
   const [damageOpen, setDamageOpen] = React.useState(false);
+  // 登记成功后的说明；seq 加一让下方报损单清单重读。
+  const [damageDone, setDamageDone] = React.useState({ seq: 0, notice: "" });
   const [kpiFocus, setKpiFocus] = React.useState<KpiFocus | null>(readKpiFocusFromUrl);
   // V296：本月出库成本汇总（读取失败不阻断台账主链）。
   const [costSummary, setCostSummary] = React.useState<CostSummaryView | null>(null);
@@ -450,7 +460,7 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
       fields: [
         { label: TEXT.itemId, value: row.itemId ?? "-" },
         { label: TEXT.quantity, value: row.quantity ?? "-" },
-        { label: TEXT.pourVolume, value: row.volumeMl ?? "-" },
+        { label: volumeLabel(row), value: row.volumeMl ?? "-" },
         { label: TEXT.lossVolume, value: row.lossVolumeMl ?? "-" },
         { label: TEXT.unitCost, value: fmtCostCent(row.unitCostCent) },
         { label: TEXT.cost, value: fmtCostCent(row.totalCostCent) },
@@ -465,9 +475,10 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
   // 先置灰并写明原因（第 568 条落地时撤掉）。
   const merchantOnlyReason = !user.merchantId && user.accountType !== "platform_admin" ? "暂只能由商户账号办理" : "";
   // 18CX 推出项 §2-5（规矩 36；BSM:892、ENUM:111「置灰……不隐藏」）：没有物料、或选中物料各库位都没有可用库存时，
-  // 登记库存移动、登记报损变灰并写明原因。
+  // 登记库存移动、登记报损变灰并写明原因。第 570 条：整瓶没了、只剩已开瓶余量的，仍可登记报损。
   const selectedBalances = balances.filter((row) => row.itemId === selectedItem?.id);
   const blockedReason = merchantOnlyReason || (!selectedItem ? TEXT.noItem : selectedBalances.some((row) => asNumber(row.availableQuantity) > 0) ? "" : TEXT.noStock);
+  const damageBlockedReason = !merchantOnlyReason && selectedBalances.some((row) => asNumber(row.openedVolumeMl) > 0) ? "" : blockedReason;
   // 第十八批 DF 段 463-R6 J463-31（判-3②；裁决 77；全表 #231「结存照常，汇总与统计只算时段内」）：外部人员账号的出库成本与吧台消耗统计写明。
   const windowNote = user.accountType === "outsourced_vendor" ? "外部人员账号划了数据时段的，这里只统计时段内的数据" : null;
 
@@ -478,10 +489,11 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
       <div className="admin-form-row" data-testid="inventory-movement-form">
         <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-item-create-open" disabled={merchantOnlyReason !== ""} disabledHint={merchantOnlyReason || undefined} onClick={() => { setItemCreateError(""); setItemCreateOpen(true); }}>＋ 新建库存商品规格</PermissionButton>
         <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-movement-open" disabled={blockedReason !== ""} disabledHint={blockedReason || undefined} onClick={() => { setFormError(""); setCreateOpen(true); }}>＋ {TEXT.submit}</PermissionButton>
-        <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-damage-open" disabled={blockedReason !== ""} disabledHint={blockedReason || undefined} onClick={() => setDamageOpen(true)}>＋ 登记报损</PermissionButton>
+        <PermissionButton permissionsState={effectivePermissions} permissions={[STOCK_MOVE_PERMISSION]} data-testid="inventory-damage-open" disabled={damageBlockedReason !== ""} disabledHint={damageBlockedReason || undefined} onClick={() => { setDamageDone((done) => ({ ...done, notice: "" })); setDamageOpen(true); }}>＋ 登记报损</PermissionButton>
         <span className="admin-muted-action" data-testid="inventory-ledger-boundary">{TEXT.boundary}</span>
       </div>
       {formError ? <div data-testid="inventory-ledger-error" className="admin-inline-error">{formError}</div> : null}
+      {damageDone.notice ? <p role="status" data-testid="inventory-damage-notice">{damageDone.notice}</p> : null}
       <FormModal
         open={createOpen}
         title={TEXT.submit}
@@ -518,9 +530,10 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
         item={selectedItem ?? null}
         balances={selectedBalances}
         onClose={() => setDamageOpen(false)}
-        onDone={async (requestBody, result) => {
+        onDone={async (requestBody, result, notice) => {
           setActionResult({ action: "inventory_damage_reported", requestBody, result });
           setDamageOpen(false);
+          setDamageDone((done) => ({ seq: done.seq + 1, notice }));
           await reload();
         }}
       />
@@ -635,7 +648,7 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
       <AdminDataState loading={false} error={null} empty={movements.length === 0}><div className="admin-table-scroll">
         <table className="admin-table" data-testid="inventory-ledger-movements-table">
           <thead><tr><th>{TEXT.itemId}</th><th>{TEXT.quantity}</th><th>{TEXT.cost}</th><th>{TEXT.status}</th><th>{TEXT.time}</th><th>详情</th></tr></thead>
-          <tbody>{pagedMovements.pageRows.map((row, index) => <tr key={row.id ?? index} className="admin-row-clickable" tabIndex={0} data-testid={`inventory-movement-row-${row.id ?? index}`} onClick={() => openMovementDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openMovementDetail(row); } }}><td>{row.itemId ?? "-"}</td><td>{row.quantity ?? "-"}</td><td>{fmtCostCent(row.totalCostCent)}</td><td>{formatBusinessStatus(row.status)}</td><td>{cnDate(row.createdAt)}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看库存流水详情" onClick={(event) => { event.stopPropagation(); openMovementDetail(row); }}>查看详情</button></td></tr>)}</tbody>
+          <tbody>{pagedMovements.pageRows.map((row, index) => <tr key={row.id ?? index} className="admin-row-clickable" tabIndex={0} data-testid={`inventory-movement-row-${row.id ?? index}`} onClick={() => openMovementDetail(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openMovementDetail(row); } }}><td>{row.itemId ?? "-"}</td><td>{row.quantity === 0 && row.volumeMl ? `${row.volumeMl} 毫升` : row.quantity ?? "-"}</td><td>{fmtCostCent(row.totalCostCent)}</td><td>{formatBusinessStatus(row.status)}</td><td>{cnDate(row.createdAt)}</td><td className="admin-row-detail-cell"><button type="button" className="admin-row-detail-btn" aria-label="查看库存流水详情" onClick={(event) => { event.stopPropagation(); openMovementDetail(row); }}>查看详情</button></td></tr>)}</tbody>
         </table>
         <TablePager testid="inventory-movements-pager" page={pagedMovements.page} pageCount={pagedMovements.pageCount} total={pagedMovements.total} onPrev={pagedMovements.prev} onNext={pagedMovements.next} />
       </div></AdminDataState>
@@ -668,7 +681,7 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
   return (
     <section data-testid="inventory-ledger-page">
       <AdminPageHeader title={TEXT.title} description={TEXT.description} />
-      <InventoryQuarantinePanel api={api} canRead={canReadQuarantine} canManage={canManageQuarantine} onChanged={error ? undefined : reload} />
+      <InventoryQuarantinePanel api={api} canRead={canReadQuarantine} canManage={canManageQuarantine} canPurchase={canPurchase} onChanged={error ? undefined : reload} />
       {canManageWarehouse ? <InventoryWarehousePanel api={api} setActionResult={setActionResult} /> : null}
       <InventoryDispatchIssuePanel api={api} user={user} effectivePermissions={effectivePermissions} reportViewedObjects={reportViewedObjects} />
       <AdminDataState loading={loading} error={error} onRetry={reload}>
@@ -718,6 +731,8 @@ export function InventoryLedgerPage({ api, user, setActionResult, setGlobalError
           </>
         )}
       </AdminDataState>
+      {kpiFocus ? null : <InventoryDamageReportPanel key={damageDone.seq} api={api} effectivePermissions={effectivePermissions} setActionResult={setActionResult}
+        correction={{ items, balances, onDone: reload }} />}
       <RowDetailDrawer open={detail !== null} title={detail?.title ?? ""} fields={detail?.fields ?? []} onClose={() => setDetail(null)} />
     </section>
   );

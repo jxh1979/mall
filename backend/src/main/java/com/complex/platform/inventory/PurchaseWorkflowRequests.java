@@ -1,6 +1,6 @@
 package com.complex.platform.inventory;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -17,7 +17,13 @@ public final class PurchaseWorkflowRequests {
     public record SaleConfirmation(String idempotencyKey,String decision,String reason,List<String> evidenceAttachmentIds) {}
     public record Allocation(String idempotencyKey,String sourcePaymentId,String targetItemId,long amountCent,List<String> evidenceAttachmentIds) {}
     public record Return(String idempotencyKey,String receiptId,int quantity,long returnUnitPriceCent,String responsibilityTerms,
-            String reason,List<String> evidenceAttachmentIds,String finalApproverId,List<ParallelLine> parallelLines,String beneficiaryId,String consignmentSaleId) {}
+            String reason,List<String> evidenceAttachmentIds,String finalApproverId,List<ParallelLine> parallelLines,String beneficiaryId,String consignmentSaleId,
+            String quarantineLotId) {
+        public Return(String idempotencyKey,String receiptId,int quantity,long returnUnitPriceCent,String responsibilityTerms,
+                String reason,List<String> evidenceAttachmentIds,String finalApproverId,List<ParallelLine> parallelLines,String beneficiaryId,String consignmentSaleId) {
+            this(idempotencyKey,receiptId,quantity,returnUnitPriceCent,responsibilityTerms,reason,evidenceAttachmentIds,finalApproverId,parallelLines,beneficiaryId,consignmentSaleId,null);
+        }
+    }
     public record ReturnFinanceReview(String idempotencyKey,LocalDate supplierRefundDueDate,String reason,List<String> evidenceAttachmentIds) {}
     public record PrepaymentResolution(String idempotencyKey,String resolutionType,String sourcePaymentId,long amountCent,
             LocalDate refundDueDate,String contractBasis,String reason,List<String> evidenceAttachmentIds,
