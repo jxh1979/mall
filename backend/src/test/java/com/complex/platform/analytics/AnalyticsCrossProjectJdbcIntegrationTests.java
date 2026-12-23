@@ -637,11 +637,13 @@ class AnalyticsCrossProjectJdbcIntegrationTests {
     /** 一张今天到期、已标超时的商户服务工单（超时明细取当日窗口）。 */
     private String overdueMerchantWorkOrder(String tag, String merchantId) {
         String id = "mwo_m737_" + tag + "_" + suffix;
+        // 没选综合体时看的是最先换日的综合体的当天；库里有别的综合体换日更早时，此刻可能还没到夹具综合体的那一天，所以到期时刻取那一天的起点
+        java.time.Instant dueAt = businessDayResolver.start(projectA, null, businessDayResolver.latestBusinessDate(java.time.Instant.now()));
         jdbcTemplate.update("""
                 INSERT INTO merchant_service_work_orders (id, merchant_id, work_order_type, priority, status, title, description,
                         reported_by_user_id, reported_channel, due_at, created_at, updated_at, sla_breached)
-                VALUES (?, ?, 'repair', 'high', 'created', ?, 'M737', 'usr_m737', 'web', now(), now(), now(), TRUE)
-                """, id, merchantId, id);
+                VALUES (?, ?, 'repair', 'high', 'created', ?, 'M737', 'usr_m737', 'web', ?, now(), now(), TRUE)
+                """, id, merchantId, id, java.sql.Timestamp.from(dueAt));
         return id;
     }
 
