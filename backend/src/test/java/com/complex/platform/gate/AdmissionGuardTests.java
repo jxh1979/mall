@@ -105,6 +105,20 @@ class AdmissionGuardTests {
         verifyNoInteractions(factRepo);
     }
 
+    // 第 677 条：平台管理员不受商户约束（D-032），办别家商户的单照旧拦下送审
+    @Test
+    void platformAdminIsStillSentToReviewForAnyMerchantsObject() {
+        AccessActor admin = new AccessActor("usr_admin", "admin", "platform_admin", "platform-company", null, "active");
+        when(authz.currentActor()).thenReturn(admin);
+        when(authz.isPlatformAdmin(admin)).thenReturn(true);
+        when(factRepo.belongsToOtherMerchant(any(), any(), any())).thenReturn(true);
+        when(policyRepo.findEnabledPolicy(any(), any())).thenReturn(Optional.of(policy("always", "block", 2)));
+        when(reviewService.blockForAdmission(any(), any(), any(), any(), any(), anyInt())).thenReturn(decision("review_admin"));
+
+        assertThatThrownBy(() -> guard.check("bar.bill_waiver", "bar_bill", "b1"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("ADMISSION_BLOCKED"));
+    }
+
     // M007-A-01（PGM-1.2 第 5 步「放行结果都要记录」、PGM-1.7.1「审批通过才生效」逐笔放行）：
     // 同动作、同对象、同发起人的已批准且未放行复核单被消费一次后放行本次动作；再次执行重新拦截。
     @Test

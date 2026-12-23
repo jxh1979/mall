@@ -1,6 +1,6 @@
 package com.complex.platform.terminal;
 
-// 文件版本：V0.06
+// 文件版本：V0.07
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -948,7 +948,7 @@ class TerminalDeviceServiceTests {
         }
 
         @Override
-        public List<MdmPolicyViolationRecord> listViolations(String deviceId) {
+        public List<MdmPolicyViolationRecord> listViolations(String deviceId, AuditEventService.ReadScope scope) {
             return List.of();
         }
     }

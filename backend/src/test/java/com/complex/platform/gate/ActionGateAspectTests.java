@@ -114,9 +114,26 @@ class ActionGateAspectTests {
                 .satisfies(e -> assertThat(e.metadata()).containsEntry("reason", "switch_fetch_failed"));
     }
 
-    /** 准入 block 闸：命中 block 策略时拦截并抛 ADMISSION_BLOCKED，第三道权限闸不再执行。 */
+    /** 第 677 条（PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」）：没有权限的人在权限闸就被拒，到不了准入闸，不会建出待审复核单。 */
     @Test
-    void admissionBlockInterceptsBeforePermissionGate() {
+    void permissionDeniedNeverReachesAdmissionGate() {
+        AdmissionTarget target = new AdmissionTarget();
+        AdmissionGuard admissionGuard = mock(AdmissionGuard.class);
+        AuthorizationService authorizationService = mock(AuthorizationService.class);
+        org.mockito.Mockito.doThrow(ApiException.forbidden("PERMISSION_DENIED", "无权")).when(authorizationService).requirePermission("bar.bill.adjust");
+        AspectJProxyFactory factory = new AspectJProxyFactory(target);
+        factory.addAspect(new ActionGateAspect(mock(TerminalSwitchGuard.class), admissionGuard, authorizationService));
+        AdmissionTarget guarded = factory.getProxy();
+
+        assertThatThrownBy(() -> guarded.waive("bill1"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PERMISSION_DENIED"));
+        verify(admissionGuard, never()).check(any(), any(), any());
+        assertThat(target.executed).isFalse();
+    }
+
+    /** 准入 block 闸：权限闸已过、命中 block 策略时拦截并抛 ADMISSION_BLOCKED，业务方法不执行。 */
+    @Test
+    void admissionBlockInterceptsAfterPermissionGate() {
         AdmissionTarget target = new AdmissionTarget();
         AdmissionGuard admissionGuard = mock(AdmissionGuard.class);
         AuthorizationService authorizationService = mock(AuthorizationService.class);
@@ -134,8 +151,7 @@ class ActionGateAspectTests {
                 .isInstanceOfSatisfying(ApiException.class, e ->
                         assertThat(e.code()).isEqualTo("ADMISSION_BLOCKED"));
         verify(admissionGuard, times(1)).check(eq("bar.bill_waiver"), eq("bar_bill"), eq("bill1"));
-        // 准入闸在权限闸之前拦截，权限闸不应被调用
-        verify(authorizationService, never()).requirePermission(any());
+        verify(authorizationService).requirePermission("bar.bill.adjust");
         assertThat(target.executed).isFalse();
     }
 

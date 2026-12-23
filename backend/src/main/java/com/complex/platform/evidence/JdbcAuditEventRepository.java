@@ -9,14 +9,14 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class JdbcAuditEventRepository implements AuditEventRepository {
+public class JdbcAuditEventRepository implements AuditEventRepository {
 
     /**
      * 第十八批 BT 段第 370 条 370-R1：启用中的综合体全部落在 :project_scope 内（启用口径同 BusinessDayResolver.soleProject：status = 'active'）。
-     * 归不到任何项目的留痕与不带商户的证据事件只对这样的读者出现，JdbcEvidenceEventRepository.listPage 共用。
+     * 归不到任何项目的留痕与不带商户的证据事件只对这样的读者出现，JdbcEvidenceEventRepository.listPage 与第三方对接各清单（IntegrationReadScopeSql）共用。
      * ponytail: 启用综合体不止一个时，这几类只对能看全部启用综合体的账号出现；多综合体启用前给两表加所属综合体列，客人操作可取 TerminalSwitchGuard.checkAtProject 已判出的综合体。
      */
-    static final String ALL_ACTIVE_PROJECTS_IN_SCOPE =
+    public static final String ALL_ACTIVE_PROJECTS_IN_SCOPE =
             "NOT EXISTS (SELECT 1 FROM projects WHERE status = 'active' AND id NOT IN (:project_scope))";
 
     private final NamedParameterJdbcTemplate jdbcTemplate;

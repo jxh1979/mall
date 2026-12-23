@@ -1,6 +1,6 @@
 package com.complex.platform.integration;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import com.complex.platform.support.InMemoryAuditEventRepository;
 import com.complex.platform.support.InMemoryIdempotencyRepository;
@@ -14,6 +14,7 @@ import com.complex.platform.common.idempotency.IdempotencyService;
 import com.complex.platform.evidence.AuditEvent;
 import com.complex.platform.evidence.AuditEventRepository;
 import com.complex.platform.evidence.AuditEventService;
+import com.complex.platform.evidence.AuditEventService.ReadScope;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.nio.charset.StandardCharsets;
@@ -35,6 +36,7 @@ import org.junit.jupiter.api.Test;
 
 class IntegrationServiceTests {
 
+    private static final ReadScope ALL = new ReadScope(null, null);
     private static final Instant NOW = Instant.parse("2026-06-14T00:00:00Z");
     private static final String OPEN_APP_SECRET_REF = "config:complex.open-platform.secrets.p0-open-app";
     private static final String OPEN_WEBHOOK_SECRET_REF = "config:complex.open-platform.secrets.p0-webhook";
@@ -688,7 +690,8 @@ class IntegrationServiceTests {
         var page = service.listLedger(
                 "device",
                 "integration.device.viewed",
-                "integration.device.viewed_failed"
+                "integration.device.viewed_failed",
+                ALL
         );
 
         assertThat(page.items())
@@ -927,7 +930,7 @@ class IntegrationServiceTests {
                 "ext-a-2", "synced", 70000L, "CNY", "douyin", "ch-a-2",
                 null, Map.of("external_store_id", "store-unknown")));
         assertThat(unmapped.merchantId()).isNull();
-        assertThat(service.listUnattributedOrderSyncs().items())
+        assertThat(service.listUnattributedOrderSyncs(ALL).items())
                 .extracting(IntegrationOrderSyncRecord::externalBusinessId).contains("ext-a-2");
 
         // 软删映射后同门店号回流不再命中（inactive 绑定不参与反查）。
@@ -961,7 +964,7 @@ class IntegrationServiceTests {
                 "ext-b-bogus", "synced", 60000L, "CNY", "meituan", "ch-b-bogus",
                 "merchant_typo_999", Map.of()));
         assertThat(bogus.merchantId()).isNull();
-        assertThat(service.listUnattributedOrderSyncs().items())
+        assertThat(service.listUnattributedOrderSyncs(ALL).items())
                 .extracting(IntegrationOrderSyncRecord::externalBusinessId)
                 .contains("ext-b-bogus")
                 .doesNotContain("ext-b-real");
@@ -1550,7 +1553,7 @@ class IntegrationServiceTests {
         service.recordVideoAnchor("point-9", Instant.parse("2026-06-18T11:00:00Z"), "handover-1");
         repository.seedVideoAccessApproval(new VideoAccessApprovalRecord(
                 "approval-555", "user-viewer-1", null, "approved", "supervisor-1", null, NOW, NOW));
-        var page = service.listVideoAnchors("user-viewer-1", "approval-555");
+        var page = service.listVideoAnchors("user-viewer-1", "approval-555", ALL);
         assertThat(page.items()).hasSize(1);
         assertThat(repository.videoAccessAudits)
                 .anyMatch(a -> a.contains("user-viewer-1") && a.contains("approval-555"));
@@ -1562,17 +1565,17 @@ class IntegrationServiceTests {
     void t14VideoAccessRequiresApprovedApprovalMatchingViewer() {
         // 2.2：approval_ref 必填→403；非 approved→403；查看人不匹配→403（全部落失败审计）。
         service.recordVideoAnchor("point-1", Instant.parse("2026-06-18T11:00:00Z"), "h1");
-        assertThatThrownBy(() -> service.listVideoAnchors("viewer-x", null))
+        assertThatThrownBy(() -> service.listVideoAnchors("viewer-x", null, ALL))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).code()).isEqualTo("VIDEO_ACCESS_APPROVAL_REQUIRED");
         repository.seedVideoAccessApproval(new VideoAccessApprovalRecord(
                 "appr-pending", "viewer-x", null, "pending", null, null, NOW, NOW));
-        assertThatThrownBy(() -> service.listVideoAnchors("viewer-x", "appr-pending"))
+        assertThatThrownBy(() -> service.listVideoAnchors("viewer-x", "appr-pending", ALL))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).code()).isEqualTo("VIDEO_ACCESS_NOT_APPROVED");
         repository.seedVideoAccessApproval(new VideoAccessApprovalRecord(
                 "appr-other", "viewer-other", null, "approved", "sup", null, NOW, NOW));
-        assertThatThrownBy(() -> service.listVideoAnchors("viewer-x", "appr-other"))
+        assertThatThrownBy(() -> service.listVideoAnchors("viewer-x", "appr-other", ALL))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).code()).isEqualTo("VIDEO_ACCESS_VIEWER_MISMATCH");
         assertThat(auditEventRepository.events)
@@ -1666,7 +1669,7 @@ class IntegrationServiceTests {
         }
 
         @Override
-        public List<IntegrationLedgerRecord> listLedger(String ledgerType) {
+        public List<IntegrationLedgerRecord> listLedger(String ledgerType, ReadScope scope) {
             return ledgers.stream()
                     .filter(ledger -> ledger.ledgerType().equals(ledgerType))
                     .toList();
@@ -1679,7 +1682,7 @@ class IntegrationServiceTests {
         }
 
         @Override
-        public List<IntegrationOrderSyncRecord> listOrderSyncs() {
+        public List<IntegrationOrderSyncRecord> listOrderSyncs(ReadScope scope) {
             return new ArrayList<>(orderSyncs.values());
         }
 
@@ -1799,7 +1802,7 @@ class IntegrationServiceTests {
         }
 
         @Override
-        public List<IntegrationOrderSyncRecord> listUnattributedOrderSyncs() {
+        public List<IntegrationOrderSyncRecord> listUnattributedOrderSyncs(ReadScope scope) {
             return orderSyncs.values().stream()
                     .filter(record -> record.merchantId() == null)
                     .filter(record -> "order".equals(record.syncType()))
@@ -1818,7 +1821,7 @@ class IntegrationServiceTests {
         }
 
         @Override
-        public List<IntegrationTaskRecord> listRetryTasks() {
+        public List<IntegrationTaskRecord> listRetryTasks(ReadScope scope) {
             return new ArrayList<>(retryTasks.values());
         }
 
@@ -1834,7 +1837,7 @@ class IntegrationServiceTests {
         }
 
         @Override
-        public List<IntegrationTaskRecord> listCompensationTasks() {
+        public List<IntegrationTaskRecord> listCompensationTasks(ReadScope scope) {
             return new ArrayList<>(compensationTasks.values());
         }
 
@@ -1850,7 +1853,7 @@ class IntegrationServiceTests {
         }
 
         @Override
-        public List<ReconciliationBatchRecord> listReconciliationBatches() {
+        public List<ReconciliationBatchRecord> listReconciliationBatches(ReadScope scope) {
             return new ArrayList<>(reconciliationBatches.values());
         }
 
@@ -1866,7 +1869,7 @@ class IntegrationServiceTests {
         }
 
         @Override
-        public List<ReconciliationDifferenceRecord> listReconciliationDifferences() {
+        public List<ReconciliationDifferenceRecord> listReconciliationDifferences(ReadScope scope) {
             return new ArrayList<>(reconciliationDifferences.values());
         }
 
@@ -1896,7 +1899,7 @@ class IntegrationServiceTests {
         }
 
         @Override
-        public List<VideoAnchorRecord> listVideoAnchors() {
+        public List<VideoAnchorRecord> listVideoAnchors(ReadScope scope) {
             return new ArrayList<>(videoAnchors.values());
         }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.12
+// 文件版本：V0.13
 
 import static com.complex.platform.bar.BarPayrollSupport.*;
 import static com.complex.platform.bar.BarPayrollRequests.*;
@@ -184,7 +184,8 @@ public class BarPayrollAllocationService {
             // 第十八批 T 段第 157 条 157-R3：所属订单挂起已确认坏账且未结清的收款账单同作废处理（钱没收到，不以待收款把该场次分配永久挂住）。
             if("void".equals(row.get("settlement_status")) || Boolean.TRUE.equals(row.get("bad_debt"))){collectionFacts.add(row);continue;}
             long due=Math.addExact(number(row,"payable_amount_cent")+number(row,"tip_amount_cent"),number(row,"refund_cent"));
-            if(!"settled".equals(row.get("settlement_status")) || number(row,"paid_amount_cent")<due || number(row,"receipt_cent")<due)
+            // 第十八批 FS 段第 723 条：付清只看未冲正收款流水合计（含反结留存的 settle_kept_），同 BarRevenueSourceService.completedCollections。
+            if(!"settled".equals(row.get("settlement_status")) || number(row,"receipt_cent")<due)
                 throw conflict("BAR_PAYROLL_NOT_COLLECTED","原收款账单尚未完成真实收款");
             refunds.requireResolved(id);
             collectionFacts.add(row);

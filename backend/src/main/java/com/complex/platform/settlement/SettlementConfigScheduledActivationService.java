@@ -1,6 +1,6 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.common.Strings.requireText;
 import static com.complex.platform.common.Strings.trimToNull;
@@ -107,6 +107,13 @@ public class SettlementConfigScheduledActivationService implements ReviewEffecti
             throw ApiException.conflict("SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED", PASSED);
         }
         return effectiveFrom;
+    }
+
+    /** 第十八批 FS 段第 600 条（BSM:576；第十八批裁决 74）：最高权限本人提交的通告期、异议期草案在同一事务里批准，留痕同复核转正。 */
+    void approveOwn(SingleRowConfig cfg, String draftId, String actorId) {
+        LocalDate effectiveFrom = schedule(cfg, draftId, actorId, Instant.now());
+        auditEventService.recordSuccess("settlement.config.draft.activated", PERM, cfg.configType(), draftId, null, null,
+                Map.of("config_group", cfg.configType(), "effective_from", effectiveFrom.toString()));
     }
 
     /**

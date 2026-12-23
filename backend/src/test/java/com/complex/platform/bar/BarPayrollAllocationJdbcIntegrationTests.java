@@ -1,6 +1,6 @@
 package com.complex.platform.bar;
 
-// 文件版本：V0.07
+// 文件版本：V0.08
 
 import static com.complex.platform.support.DailyCloseFixture.closeWithMarks;
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
@@ -43,6 +43,7 @@ class BarPayrollAllocationJdbcIntegrationTests {
     @Autowired BarPayrollRuleService rules;
     @Autowired BarPayrollRefundService refunds;
     @Autowired BarRevenueSourceService revenue;
+    @Autowired BarBillingService billing;
     @Autowired BarRepository bars;
     @Autowired BarPayrollSourceService sources;
     @Autowired BarServiceResponsibilityService responsibilities;
@@ -431,6 +432,34 @@ class BarPayrollAllocationJdbcIntegrationTests {
         jdbc.update("DELETE FROM analytics_revenue_refresh_dates WHERE business_date='2026-09-01'");
         assertThat(close()).singleElement().extracting(BarPayrollRequests.MonthRun::status).isEqualTo("confirmed");
         assertThat(jdbc.queryForList("SELECT business_date FROM analytics_revenue_refresh_dates",LocalDate.class)).contains(LocalDate.parse("2026-09-01"));
+    }
+    /**
+     * 第十八批 FS 段第 723 条（第十八批裁决 45「反结只把没退的 2500 收款作废，再按更正后的账单重收」）：带服务费的账单退商品 200 元且财务已付清，再反结、
+     * 重收 900 元，仍是付清单——服务费照常月结，扣留数与收入都取得到（改前月结报「原收款账单尚未完成真实收款」，整店整月算不出）。
+     */
+    @Test void refundedThenReopenedAndResettledBillStillClosesServiceFee() throws Exception {
+        approvedServiceFeeSource();
+        String adjustment=id(),ap=id();
+        jdbc.update("INSERT INTO ar_ap_items(id,item_no,direction,counterparty_id,source_type,source_id,amount_cent,unpaid_amount_cent,due_date,status,created_at,updated_at) VALUES(?,?,'payable',?,'refund',?,20000,20000,'2026-09-02','open',now(),now())",
+            ap,ap,merchant,adjustment);
+        var row=bars.saveBillAdjustment(new BarBillAdjustmentRecord(adjustment,bill,"refund",20000,110000,90000,"退商品200元",actor,true,"applied",id(),List.of(),ap,"{}",end,end));
+        refunds.record(row,refunds.validate(bars.findBillById(bill).orElseThrow(),List.of(new BarBillAdjustmentRequest.RefundLine(bill,"goods",20000)),20000));
+        jdbc.update("UPDATE bar_bills SET payable_amount_cent=90000 WHERE id=?",bill);
+        jdbc.update("INSERT INTO ar_ap_payments(id,ar_ap_item_id,amount_cent,payment_method,payment_time,created_at) VALUES(?,?,20000,'bank_transfer',?,now())",id(),ap,Timestamp.from(end.plusSeconds(1)));
+        billing.reverseUnrefundedCollections(bill,20000);
+        bars.saveBill(BarBillRecords.billReopened(bars.findBillById(bill).orElseThrow(),actor,"客人改付现金",end.plusSeconds(2)));
+        jdbc.update("INSERT INTO bar_bill_settlements(id,bill_id,settle_channel,settlement_amount_cent,merchant_id,settled_at) VALUES(?,?,'cash',90000,?,?)",id(),bill,merchant,Timestamp.from(end.plusSeconds(3)));
+        jdbc.update("UPDATE bar_bills SET paid_amount_cent=90000,payment_status='paid',settlement_status='settled' WHERE id=?",bill);
+
+        assertThat(close()).singleElement().satisfies(r->{
+            assertThat(r.unresolvedSources()).isEmpty();
+            assertThat(r.status()).isEqualTo("confirmed");assertThat(r.withheldServiceFeeCent()).isEqualTo(2000);assertThat(r.payableServiceFeeCent()).isEqualTo(8000);
+        });
+        assertThat(revenue.withheldServiceFees(merchant,LocalDate.parse("2026-09-01"),LocalDate.parse("2026-10-01")))
+            .singleElement().satisfies(r->{assertThat(r.status()).isEqualTo("confirmed");assertThat(r.amountCent()).isEqualTo(2000);});
+        assertThat(revenue.completedCollections(merchant,start,end.plusSeconds(10))).singleElement().satisfies(r->{
+            assertThat(r.status()).isEqualTo("confirmed");assertThat(r.goodsRevenueCent()).isEqualTo(100000);
+        });
     }
     void approvedServiceFeeSource() throws Exception {
         String original=shift(first,point(),start,end);

@@ -22,7 +22,7 @@ import static com.complex.platform.common.Strings.requireText;
  * {@code operating_params.changed}。幂等：repository 按 project_id ON CONFLICT DO UPDATE。</p>
  */
 @Service
-// 文件版本：V0.04
+// 文件版本：V0.05
 public class OperatingParamsService {
 
     private final AnalyticsRepository repository;
@@ -151,8 +151,9 @@ public class OperatingParamsService {
 
     /** V221:新增/更新一条收入归因口径规则(经营参数页维护);校验枚举/bps/scope,审计留痕。
      *  待主会话协调 batch0:升 Path 2——落草案行 id 确定性生成(不复用请求 id,避免与生效行撞 PK);updated_by=起草人(差人守卫依据)。 */
+    @org.springframework.transaction.annotation.Transactional
     public AnalyticsRecords.MerchantRevenueAttributionRule upsertRevenueAttributionRule(
-            RevenueAttributionRuleRequest request, String actorId) {
+            RevenueAttributionRuleRequest request, String actorId, boolean masterAuthority) {
         RevenueAttributionRuleRequest actual = requireRequest(request);
         requireText(actual.id(), "id"); // 保留 API 契约必填校验;Path 2 行 id 下方确定性生成,请求 id 不再作行标识
         String scope = requireOneOf(actual.ruleScope(), "rule_scope", "default", "merchant");
@@ -188,6 +189,12 @@ public class OperatingParamsService {
                 java.util.Map.of("rule_scope", scope, "revenue_source", source,
                         "attribution_mode", mode, "share_bps", String.valueOf(bps),
                         "refund_attribution", refund, "is_draft", String.valueOf(isDraft)));
+        // 第十八批 FS 段第 600 条（BSM:576；第十八批裁决 74）：最高权限本人提交的启用中规则同一事务即转正。
+        if (masterAuthority && "active".equals(status)) {
+            activateRevenueAttributionRuleDraft(saved.id(), actorId, true);
+            return new AnalyticsRecords.MerchantRevenueAttributionRule(saved.id(), saved.ruleScope(), saved.merchantId(), saved.revenueSource(),
+                    saved.attributionMode(), saved.shareBps(), saved.refundAttribution(), saved.status(), false, saved.updatedBy(), saved.updatedAt());
+        }
         return saved;
     }
 

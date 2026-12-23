@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -120,6 +120,40 @@ class AuditDataWindowSettlementJdbcIntegrationTests {
         assertThat(ids(read(url, auditorRequest), "$.data[*].id")).containsExactly(february);
         assertThat(ids(read(url + "&month=2027-01", auditorRequest), "$.data[*].id")).isEmpty();
         assertThat(ids(read(url, controlRequest), "$.data[*].id")).hasSize(3);
+    }
+
+    // ---------- 第十八批 FS 段第 579 条 结算单审阅明细 ----------
+
+    /**
+     * 第 579 条（PGM:682；2026-12-01 判-3「划了哪些就给哪些」；第十八批裁决 77）：划了时段的外审能读审阅明细，与单头清单同口径——账期整段落在时段内才给，
+     * 跨起日、跨止日的 403 OUT_OF_AUDIT_DATA_WINDOW，别的综合体的照旧先 403 CROSS_PROJECT_FORBIDDEN；挂外审角色的员工同判。没划时段的外包与商户账号
+     * 照旧 403 PLATFORM_SCOPE_REQUIRED。修复前外审一律 403 PLATFORM_SCOPE_REQUIRED，断言红。
+     */
+    @Test
+    void billReviewOpensToExternalAuditorOnlyForPeriodsWhollyInsideWindow() throws Exception {
+        String january = bill("2026-01-01", "2026-01-31");
+        String february = bill("2026-02-01", "2026-02-28");
+        String march = bill("2026-03-01", "2026-03-31");
+        String elsewhere = bill("2026-02-02", "2026-02-27");
+        jdbc.update("UPDATE settlement_bills SET project_id = ? WHERE id = ?", p2, elsewhere);
+        setWindow("2026-01-15", "2026-03-30");
+        review(february, auditorRequest).andExpect(status().isOk());
+
+        String staffAuditor = "usr_adws_staffaud_" + s;
+        RequestPostProcessor staffAuditorRequest = staffs.staff(staffAuditor, "staff", p1, null, PERMISSIONS);
+        jdbc.update("INSERT INTO audit_data_windows (user_id, data_from, data_to) VALUES (?, DATE '2026-01-15', DATE '2026-03-30')", staffAuditor);
+        jdbc.update("INSERT INTO user_roles (user_id, role_id) VALUES (?, 'role_auditor_external')", staffAuditor);
+        for (RequestPostProcessor who : List.of(auditorRequest, staffAuditorRequest)) {
+            for (String outside : List.of(january, march)) {
+                review(outside, who).andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("OUT_OF_AUDIT_DATA_WINDOW"));
+            }
+            review(elsewhere, who).andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("CROSS_PROJECT_FORBIDDEN"));
+        }
+        review(january, controlRequest).andExpect(status().isOk());
+        for (RequestPostProcessor who : List.of(staffs.staff("usr_adws_plain_" + s, "outsourced_vendor", p1, null, PERMISSIONS),
+                staffs.staff("usr_adws_mer_" + s, "staff", p1, m1, PERMISSIONS))) {
+            review(february, who).andExpect(status().isForbidden()).andExpect(jsonPath("$.detail_code").value("PLATFORM_SCOPE_REQUIRED"));
+        }
     }
 
     // ---------- 372-S3-R3 开票清单与其导出 ----------
@@ -299,6 +333,10 @@ class AuditDataWindowSettlementJdbcIntegrationTests {
 
     private String read(String url, RequestPostProcessor who) throws Exception {
         return mockMvc.perform(get(url).with(who)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private ResultActions review(String billId, RequestPostProcessor who) throws Exception {
+        return mockMvc.perform(get("/api/v1/settlement/bills/" + billId + "/review").with(who));
     }
 
     private ResultActions attempts(String wage, RequestPostProcessor who) throws Exception {

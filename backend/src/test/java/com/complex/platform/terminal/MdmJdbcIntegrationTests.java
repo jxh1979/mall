@@ -1,6 +1,6 @@
 package com.complex.platform.terminal;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -89,7 +89,8 @@ class MdmJdbcIntegrationTests {
         repository.saveViolation(new MdmPolicyViolationRecord(
                 "mdm_vio_1", "device_x", "unauthorized_app", "com.evil", now, false, null, null, null, now));
 
-        List<MdmPolicyViolationRecord> rows = repository.listViolations("device_x");
+        List<MdmPolicyViolationRecord> rows = repository.listViolations("device_x",
+                new com.complex.platform.evidence.AuditEventService.ReadScope(null, null));
         assertThat(rows).extracting(MdmPolicyViolationRecord::violationType).containsExactly("unauthorized_app");
     }
 

@@ -1,6 +1,6 @@
 package com.complex.platform.access;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -167,6 +167,7 @@ class AuditDataWindowOtherDomainsJdbcIntegrationTests {
 
     @Test
     void integrationOrderSyncsTasksAndDifferencesKeepRecordsCreatedInsideWindow() throws Exception {
+        onlyOwnComplexActive();
         String prefix = "adwo_int_" + s + "_";
         for (int i = 0; i < 4; i++) {
             jdbc.update("INSERT INTO integration_order_syncs (id, provider_code, business_type, sync_type, external_business_id, status, amount_cent,"
@@ -199,6 +200,7 @@ class AuditDataWindowOtherDomainsJdbcIntegrationTests {
 
     @Test
     void integrationReconciliationBatchesNeedTheWholePeriodInsideWindow() throws Exception {
+        onlyOwnComplexActive();
         String prefix = "adwo_rb_" + s + "_";
         String whole = reconciliationBatch(prefix + "whole", "2026-03-01", "2026-03-31");
         reconciliationBatch(prefix + "start", "2026-02-28", "2026-03-30");
@@ -209,6 +211,7 @@ class AuditDataWindowOtherDomainsJdbcIntegrationTests {
     @Test
     void integrationEventLedgersFollowWindowWhileDeviceLedgerStaysAsIs() throws Exception {
         // 第十八批裁决 77「没有发生日期的资料（规则设置、设备台账、平面图等）照常显示」：设备台账照常；设备事件按记录时刻截。
+        onlyOwnComplexActive();
         String prefix = "adwo_led_" + s + "_";
         for (int i = 0; i < 4; i++) {
             for (String type : List.of("device_event", "device")) {
@@ -223,6 +226,7 @@ class AuditDataWindowOtherDomainsJdbcIntegrationTests {
 
     @Test
     void integrationVideoAnchorsKeepEventTimesInsideWindow() throws Exception {
+        onlyOwnComplexActive();
         String prefix = "adwo_va_" + s + "_";
         String point = prefix + "point";
         String approval = prefix + "approval";
@@ -255,6 +259,8 @@ class AuditDataWindowOtherDomainsJdbcIntegrationTests {
     @Test
     void mdmViolationsKeepOccurrencesInsideWindow() throws Exception {
         String device = "adwo-dev-" + s;
+        jdbc.update("INSERT INTO terminal_devices (id, device_id, device_code, terminal_type, binding_scope, merchant_id, status, created_at, updated_at)"
+                + " VALUES (?, ?, ?, 'staff_work_phone', 'project', ?, 'bound', now(), now())", "td_" + device, device, "DC-" + device, m1);
         String[] violations = new String[4];
         for (int i = 0; i < 4; i++) {
             violations[i] = "mdv_adwo_" + i + "_" + s;
@@ -469,6 +475,11 @@ class AuditDataWindowOtherDomainsJdbcIntegrationTests {
         reviews.saveSupervisorReview(new SupervisorReviewDecisionRecord(id, "adwo_probe", "adwo_probe", "adwo_probe", id + "_obj", true,
                 "approved", 1, 1, "approved", "外审时段复核", List.of(), OffsetDateTime.parse(decidedAt).toInstant(), control, null, null));
         return id;
+    }
+
+    /** 第 685 条：归不到综合体的对接记录只给能触及全部启用综合体的账号，这里只留本人项目 p1 启用，单看时段。 */
+    private void onlyOwnComplexActive() {
+        jdbc.update("UPDATE projects SET status = 'suspended' WHERE status = 'active' AND id <> ?", p1);
     }
 
     private String reconciliationBatch(String id, String start, String end) {

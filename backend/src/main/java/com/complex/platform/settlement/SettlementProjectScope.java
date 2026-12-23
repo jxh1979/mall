@@ -1,10 +1,11 @@
 package com.complex.platform.settlement;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
+import com.complex.platform.access.AuditDataWindow;
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.api.ApiException;
-import java.util.List;
+import java.time.LocalDate;
 import java.util.Set;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -62,15 +63,21 @@ class SettlementProjectScope {
         return projects == null ? "" : " AND " + visible(column, issuedAt, projects);
     }
 
-    /** 结算单审阅明细按编号直取前的项目闸（PGM:744）；查不到单交服务层照旧 404 SETTLEMENT_BILL_NOT_FOUND。 */
+    /**
+     * 结算单审阅明细按编号直取前的项目闸（PGM:744）；查不到单交服务层照旧 404 SETTLEMENT_BILL_NOT_FOUND。第 579 条（第十八批裁决 77）：划了时段的外审
+     * 再核账期整段落在时段内（同单头清单 andPeriod），否则 403 OUT_OF_AUDIT_DATA_WINDOW。
+     */
     void requireBill(String billId, Set<String> projects) {
         if (projects == null) {
             return;
         }
-        List<Boolean> visible = jdbc.query("SELECT " + visible("project_id", "settlement_bills.created_at", projects) + " FROM settlement_bills WHERE id = :id",
-                new MapSqlParameterSource("id", billId).addValue("project_scope", projects), (rs, i) -> rs.getBoolean(1));
-        if (!visible.isEmpty() && !visible.get(0)) {
-            throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "无权查看其他综合体的结算单");
-        }
+        jdbc.query("SELECT " + visible("project_id", "settlement_bills.created_at", projects) + ", period_start, period_end FROM settlement_bills"
+                + " WHERE id = :id", new MapSqlParameterSource("id", billId).addValue("project_scope", projects), rs -> {
+            if (!rs.getBoolean(1)) {
+                throw ApiException.forbidden("CROSS_PROJECT_FORBIDDEN", "无权查看其他综合体的结算单");
+            }
+            AuditDataWindow.requireCovers(rs.getObject(2, LocalDate.class));
+            AuditDataWindow.requireCovers(rs.getObject(3, LocalDate.class));
+        });
     }
 }

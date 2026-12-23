@@ -1,7 +1,8 @@
 package com.complex.platform.integration;
-// 文件版本：V0.06
+// 文件版本：V0.07
 import static com.complex.platform.common.jdbc.JdbcTimestamps.timestampWithTimeZone;
 
+import com.complex.platform.evidence.AuditEventService.ReadScope;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
@@ -195,18 +196,19 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     }
 
     @Override
-    public List<IntegrationLedgerRecord> listLedger(String ledgerType) {
+    public List<IntegrationLedgerRecord> listLedger(String ledgerType, ReadScope scope) {
         return jdbcTemplate.query("""
                 SELECT id, ledger_type, provider_code, business_id, status,
                        payload_json, created_at, updated_at
                   FROM integration_read_ledger
                  WHERE ledger_type = :ledger_type""" // 612-R3：事件类按记录时刻截；设备、商品、摄像头、绑定是台账（裁决 77），照常
                 + (java.util.Set.of("device", "retail_sku", "video_camera", "wecom_binding").contains(ledgerType) ? ""
-                        : com.complex.platform.access.AuditDataWindow.andInstant("created_at")) + """
+                        : com.complex.platform.access.AuditDataWindow.andInstant("created_at"))
+                + IntegrationReadScopeSql.unattributed(scope) + """
 
                  ORDER BY created_at DESC, id
                  LIMIT 200
-                """, Map.of("ledger_type", ledgerType), rowMapper::mapLedger);
+                """, IntegrationReadScopeSql.params(scope).addValue("ledger_type", ledgerType), rowMapper::mapLedger);
     }
 
     @Override
@@ -246,17 +248,17 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     }
 
     @Override
-    public List<IntegrationOrderSyncRecord> listOrderSyncs() {
+    public List<IntegrationOrderSyncRecord> listOrderSyncs(ReadScope scope) {
         return jdbcTemplate.query("""
                 SELECT id, provider_code, business_type, sync_type, external_business_id,
                        status, amount_cent, currency, channel, external_channel_order_id,
                        merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id
-                  FROM integration_order_syncs
-                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + """
+                  FROM integration_order_syncs s
+                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + IntegrationReadScopeSql.orderSyncs(scope) + """
 
                  ORDER BY created_at DESC, id
                  LIMIT 200
-                """, rowMapper::mapOrderSync);
+                """, IntegrationReadScopeSql.params(scope), rowMapper::mapOrderSync);
     }
 
     @Override
@@ -490,18 +492,18 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     }
 
     @Override
-    public List<IntegrationOrderSyncRecord> listUnattributedOrderSyncs() {
+    public List<IntegrationOrderSyncRecord> listUnattributedOrderSyncs(ReadScope scope) {
         return jdbcTemplate.query("""
                 SELECT id, provider_code, business_type, sync_type, external_business_id,
                        status, amount_cent, currency, channel, external_channel_order_id,
                        merchant_id, provider_payload_json, created_at, updated_at, original_external_business_id
-                  FROM integration_order_syncs
+                  FROM integration_order_syncs s
                  WHERE merchant_id IS NULL
-                   AND sync_type = 'order'""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + """
+                   AND sync_type = 'order'""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + IntegrationReadScopeSql.orderSyncs(scope) + """
 
                  ORDER BY created_at DESC, id
                  LIMIT 200
-                """, rowMapper::mapOrderSync);
+                """, IntegrationReadScopeSql.params(scope), rowMapper::mapOrderSync);
     }
 
     @Override
@@ -538,8 +540,8 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     }
 
     @Override
-    public List<IntegrationTaskRecord> listRetryTasks() {
-        return listTasks("integration_retry_tasks", "retry_task");
+    public List<IntegrationTaskRecord> listRetryTasks(ReadScope scope) {
+        return listTasks("integration_retry_tasks", "retry_task", scope);
     }
 
     @Override
@@ -574,8 +576,8 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     }
 
     @Override
-    public List<IntegrationTaskRecord> listCompensationTasks() {
-        return listTasks("integration_compensation_tasks", "compensation_task");
+    public List<IntegrationTaskRecord> listCompensationTasks(ReadScope scope) {
+        return listTasks("integration_compensation_tasks", "compensation_task", scope);
     }
 
     @Override
@@ -614,17 +616,18 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     }
 
     @Override
-    public List<ReconciliationBatchRecord> listReconciliationBatches() {
+    public List<ReconciliationBatchRecord> listReconciliationBatches(ReadScope scope) {
         return jdbcTemplate.query("""
                 SELECT id, provider_code, business_type, period_start, period_end, status,
                        expected_count, actual_count, difference_count, total_difference_cent,
                        created_at, updated_at
-                  FROM integration_reconciliation_batches
-                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andPeriod("period_start", "period_end") + """
+                  FROM integration_reconciliation_batches r
+                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andPeriod("period_start", "period_end")
+                + IntegrationReadScopeSql.batches(scope) + """
 
                  ORDER BY period_end DESC, created_at DESC, id
                  LIMIT 200
-                """, rowMapper::mapReconciliationBatch);
+                """, IntegrationReadScopeSql.params(scope), rowMapper::mapReconciliationBatch);
     }
 
     @Override
@@ -671,19 +674,19 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     }
 
     @Override
-    public List<ReconciliationDifferenceRecord> listReconciliationDifferences() {
+    public List<ReconciliationDifferenceRecord> listReconciliationDifferences(ReadScope scope) {
         return jdbcTemplate.query("""
                 SELECT id, batch_id, provider_code, business_type, external_business_id,
                        difference_type, internal_amount_cent, provider_amount_cent,
                        difference_amount_cent, status, source_domain, assigned_to_user_id, resolution_note,
                        provider_payload_json, evidence_attachment_ids, amount_source, registered_by_user_id,
                        created_at, updated_at
-                  FROM integration_reconciliation_differences
-                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + """
+                  FROM integration_reconciliation_differences r
+                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + IntegrationReadScopeSql.differences(scope) + """
 
                  ORDER BY created_at DESC, id
                  LIMIT 200
-                """, rowMapper::mapReconciliationDifference);
+                """, IntegrationReadScopeSql.params(scope), rowMapper::mapReconciliationDifference);
     }
 
     /**
@@ -759,15 +762,15 @@ class JdbcIntegrationRepository implements IntegrationRepository {
     }
 
     @Override
-    public List<VideoAnchorRecord> listVideoAnchors() {
+    public List<VideoAnchorRecord> listVideoAnchors(ReadScope scope) {
         return jdbcTemplate.query("""
                 SELECT id, point_id, event_time, business_ref, clip_index_ref, created_at
                   FROM integration_video_anchors
-                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("event_time") + """
+                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("event_time") + IntegrationReadScopeSql.unattributed(scope) + """
 
                  ORDER BY event_time DESC, id
                  LIMIT 200
-                """, rowMapper::mapVideoAnchor);
+                """, IntegrationReadScopeSql.params(scope), rowMapper::mapVideoAnchor);
     }
 
     @Override
@@ -813,18 +816,18 @@ class JdbcIntegrationRepository implements IntegrationRepository {
                 """.formatted(tableName), Map.of("id", id), (rs, row) -> rowMapper.mapTask(rs, row, taskCategory)).stream().findFirst();
     }
 
-    private List<IntegrationTaskRecord> listTasks(String tableName, String taskCategory) {
+    private List<IntegrationTaskRecord> listTasks(String tableName, String taskCategory, ReadScope scope) {
         return jdbcTemplate.query(("""
                 SELECT id, provider_code, task_type, business_type, external_business_id,
                        status, retry_count, max_retry_count, next_retry_at,
                        operator_user_id, resolution_note, payload_json, evidence_attachment_ids,
                        created_at, updated_at
-                  FROM %s
-                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + """
+                  FROM %s r
+                 WHERE TRUE""" + com.complex.platform.access.AuditDataWindow.andInstant("created_at") + IntegrationReadScopeSql.tasks(scope) + """
 
                  ORDER BY created_at DESC, id
                  LIMIT 200
-                """).formatted(tableName), (rs, row) -> rowMapper.mapTask(rs, row, taskCategory));
+                """).formatted(tableName), IntegrationReadScopeSql.params(scope), (rs, row) -> rowMapper.mapTask(rs, row, taskCategory));
     }
 
     private MapSqlParameterSource openEventParameters(OpenApiEventRecord event) {

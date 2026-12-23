@@ -30,14 +30,14 @@ import org.springframework.transaction.support.TransactionTemplate;
  * R5 T2/T3 动作前置闸口链切面。在带 {@link GuardedAction} 的方法执行前，依次过三道闸：
  * <ol>
  *   <li>终端开关闸（capability）</li>
+ *   <li>权限/职级闸（permission）：第 677 条，没有权限的人不得送审（PGM:659「在所分配的权限内可以查看、处理该角色可查看项目的数据」）</li>
  *   <li>合同准入闸（admissionAction + objectType + 解析的 objectId）</li>
- *   <li>权限/职级闸（permission）</li>
  * </ol>
  * 任一闸不过即拒绝并留痕；空注解项跳过。@Order(10) 使其早于业务事务。
  *
  * <p>XM-ONESHOT-RETURN B01（治理地图第 303 行「全局原则 · 同时操作以先成功为准」及操作员 2026-09-25 确认的追加句「凡只能用一次的动作……
  * 只有这次操作成功完成、返回结果确认后才算完成、才算用掉；没有返回确认的不算完成，不扣减」）：带准入闸的方法在无外层事务时，
- * 准入闸、权限闸与业务方法包进同一个事务（REQUIRED，业务 {@code @Transactional} 并入）。逐笔放行的消费（放行单标记已放行与
+ * 权限闸、准入闸与业务方法包进同一个事务（REQUIRED，业务 {@code @Transactional} 并入）。逐笔放行的消费（放行单标记已放行与
  * admission.release_executed 留痕）随业务一起提交或回滚：权限闸拒绝、业务校验失败或回滚时放行单不算用掉，可再放行一次。
  * 拦截复核单与拒绝留痕走独立事务（AdmissionGuard、AuditEventService.recordSuccessIndependently），不随回滚丢失。
  * 已在事务里（持单次授权的请求事务、调用方事务、测试事务）则直接并入，消费同样随外层事务提交或回滚。终端开关闸仍在事务外先判。
@@ -106,6 +106,9 @@ public class ActionGateAspect {
     }
 
     private Object admitAndProceed(ProceedingJoinPoint joinPoint, GuardedAction guarded) throws Throwable {
+        if (!guarded.permission().isEmpty()) {
+            authorizationService.requirePermission(guarded.permission());
+        }
         if (!guarded.admissionAction().isEmpty()) {
             // M724-F16：摘要只包住过准入闸这一次调用，不包权限闸与业务方法；finally 还原成进入前的值
             String outer = SupervisorReviewService.bindGatedRequestContent(contentDigestOf(joinPoint.getArgs()));
@@ -114,9 +117,6 @@ public class ActionGateAspect {
             } finally {
                 SupervisorReviewService.bindGatedRequestContent(outer);
             }
-        }
-        if (!guarded.permission().isEmpty()) {
-            authorizationService.requirePermission(guarded.permission());
         }
         return joinPoint.proceed();
     }

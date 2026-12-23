@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 综合体管理系统 P0 API 契约
-  version: V1.73
+  version: V1.74
   description: P0 首批编码前置契约。本文采用 JSON-compatible YAML，便于与 openapi-p0.json 保持一致。正式后端以 Java 21 + Spring Boot 4.x +
     springdoc-openapi 输出运行时 OpenAPI，并与本契约比对。
 servers:
@@ -813,7 +813,7 @@ paths:
       operationId: approveAmusementGroupBooking
       summary: Approve P2 amusement group booking and lock capacity
       description: Approve P2 amusement group booking and lock capacity. Must follow formal OpenAPI schema, permission, data
-        scope, idempotency and audit event requirements. 第十八批 DE 段 J462-38（PGM:686）：返回记录的客户名称 customer_name 打码口径同 listAmusementGroupBookings（该预订所属商户的账号与最高权限看原文，其余账号打码）；联系电话 contact_phone 照旧掩码。
+        scope, idempotency and audit event requirements. 第十八批 DE 段 J462-38（PGM:686）：返回记录的客户名称 customer_name 打码口径同 listAmusementGroupBookings（该预订所属商户的账号与最高权限看原文，其余账号打码）；联系电话 contact_phone 照旧掩码。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，预订所属游乐项目归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。
       x-permission: amusement.group_booking.approve
       x-data-scope: project-amusement
       x-terminal-allowed:
@@ -962,7 +962,7 @@ paths:
         - amusement
       operationId: confirmAmusementMaintenanceResume
       summary: 主管确认恢复营业
-      description: "第十八批 CV 段第 442 条 442-R2（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」；BSM:1270「主管确认检修通过后，设施才能恢复营业。」）：确认人取当前登录账号；确认人是本检修记录的填写人（createAmusementMaintenanceRecord 的提交账号）的，409 SINGLE_HAND_CLOSE_FORBIDDEN（禁止单人闭环：填写本检修记录的人不能确认恢复营业，须由其他主管或最高权限确认），项目营业态不动；最高权限本人除外（2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」），自己填写的检修记录可自己确认、确认人照记本人，平台管理员不在例外内。"
+      description: "第十八批 CV 段第 442 条 442-R2（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」；BSM:1270「主管确认检修通过后，设施才能恢复营业。」）：确认人取当前登录账号；确认人是本检修记录的填写人（createAmusementMaintenanceRecord 的提交账号）的，409 SINGLE_HAND_CLOSE_FORBIDDEN（禁止单人闭环：填写本检修记录的人不能确认恢复营业，须由其他主管或最高权限确认），项目营业态不动；最高权限本人除外（2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」），自己填写的检修记录可自己确认、确认人照记本人，平台管理员不在例外内。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，检修记录所属游乐项目归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。"
       x-permission: amusement.maintenance.confirm
       x-data-scope: project-amusement
       x-terminal-allowed:
@@ -1359,7 +1359,7 @@ paths:
         - amusement
       operationId: approveAmusementReopen
       summary: 严重项恢复开放审批
-      description: "第十八批 CV 段第 442 条 442-R1（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」；BSM:1270「主管确认检修通过后，设施才能恢复营业。」）：批准人取当前登录账号；批准人是本单的巡检人、走点人（检查项的 checked_by），或本单提交、整改、复检的操作人的，409 SINGLE_HAND_CLOSE_FORBIDDEN（禁止巡检员单人闭环：本单的巡检、走点、提交、整改或复检人不能批准恢复营业，须由其他主管或最高权限批准），整笔不生效、项目营业态不动；最高权限本人除外（2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」），经手过的单可自己批准，平台管理员不在例外内。批准成功另记一条处置动作（action_type=approve_reopen、action_result=approved，操作人为批准人，说明取 reason、附件取 evidence_attachment_ids），供恢复审批留痕与停运停用记录取恢复批准人（listAmusementDeviceStopEvents）。"
+      description: "第十八批 CV 段第 442 条 442-R1（BSM:1300「……检修后必须主管确认才能恢复营业（禁止巡检员单人闭环）。」；BSM:1270「主管确认检修通过后，设施才能恢复营业。」）：批准人取当前登录账号；批准人是本单的巡检人、走点人（检查项的 checked_by），或本单提交、整改、复检的操作人的，409 SINGLE_HAND_CLOSE_FORBIDDEN（禁止巡检员单人闭环：本单的巡检、走点、提交、整改或复检人不能批准恢复营业，须由其他主管或最高权限批准），整笔不生效、项目营业态不动；最高权限本人除外（2026-12-01 操作员答复安全红线⑥「做过巡检的人不能批自己恢复营业，最高权限除外」），经手过的单可自己批准，平台管理员不在例外内。批准成功另记一条处置动作（action_type=approve_reopen、action_result=approved，操作人为批准人，说明取 reason、附件取 evidence_attachment_ids），供恢复审批留痕与停运停用记录取恢复批准人（listAmusementDeviceStopEvents）。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，巡检所属游乐项目归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。"
       x-permission: amusement.safety_inspection.approve_reopen
       x-data-scope: project-amusement
       x-terminal-allowed:
@@ -6783,14 +6783,17 @@ paths:
         - integration
       operationId: listIntegrationCompensationTasks
       summary: 查询第三方集成补偿任务
-      description: 用于查询第三方集成补偿任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
-      x-permission: integration.provider_adapter.view
+      description: 用于查询第三方集成补偿任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号只看本商户回流的；其余账号按 integration.compensation.view 可触及的综合体看，综合体随同渠道、同业务类型、同外部单号的回流；归不到综合体的只给可触及全部启用中综合体的账号（同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
+      x-permission: integration.compensation.view
       x-data-scope: project
       x-terminal-allowed:
         - web
       x-idempotency-required: false
       x-audit-event-success: integration.compensation_task.viewed
       x-audit-event-failure: integration.compensation_task.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -6885,7 +6888,7 @@ paths:
         - integration
       operationId: listIntegrationDevices
       summary: 查询第三方集成设备
-      description: 用于查询第三方集成设备。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。
+      description: 用于查询第三方集成设备。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -6893,6 +6896,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.device.viewed
       x-audit-event-failure: integration.device.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -6907,7 +6913,7 @@ paths:
         - integration
       operationId: listIntegrationDeviceEvents
       summary: 查询第三方集成设备事件
-      description: 用于查询第三方集成设备事件。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
+      description: 用于查询第三方集成设备事件。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -6915,6 +6921,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.device_event.viewed
       x-audit-event-failure: integration.device_event.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -6929,7 +6938,7 @@ paths:
         - integration
       operationId: listIntegrationOfflineSyncBatches
       summary: 查询第三方集成离线批次
-      description: 用于查询第三方集成离线批次。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
+      description: 用于查询第三方集成离线批次。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -6937,6 +6946,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.offline_sync_batch.viewed
       x-audit-event-failure: integration.offline_sync_batch.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -6951,14 +6963,17 @@ paths:
         - integration
       operationId: listIntegrationOrderSyncs
       summary: 查询第三方集成订单syncs
-      description: 用于查询第三方集成订单syncs。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
-      x-permission: integration.provider_adapter.view
+      description: 用于查询第三方集成订单syncs。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号只看本商户的；其余账号按 integration.order_sync.view 可触及的综合体看，综合体依次取回流所挂商户、内容里的本地票单、所退原单；归不到综合体的只给可触及全部启用中综合体的账号（同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
+      x-permission: integration.order_sync.view
       x-data-scope: project
       x-terminal-allowed:
         - web
       x-idempotency-required: false
       x-audit-event-success: integration.order_sync.viewed
       x-audit-event-failure: integration.order_sync.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -7065,10 +7080,10 @@ paths:
         - integration
       operationId: listIntegrationUnattributedOrderSyncs
       summary: "未归属商户的第三方回流订单"
-      description: "第十八批 AE 段第 201 条 201-R6（照现码补契约）：运营视图：列出还没落到商户的第三方回流订单（sync_type=order 且商户为空：没带门店号或门店号未映射，或回流自带的商户号在系统里查不到），按回流时间倒序最多 200 条，供人工补登渠道门店映射。无 integration.order_sync.view 权限 403 PERMISSION_DENIED。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。"
+      description: "第十八批 AE 段第 201 条 201-R6（照现码补契约）：运营视图：列出还没落到商户的第三方回流订单（sync_type=order 且商户为空：没带门店号或门店号未映射，或回流自带的商户号在系统里查不到），按回流时间倒序最多 200 条，供人工补登渠道门店映射。无 integration.order_sync.view 权限 403 PERMISSION_DENIED。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号只看本商户的（本清单只列没有商户的，故为空）；其余账号按 integration.order_sync.view 可触及的综合体看，综合体依次取内容里的本地票单、所退原单；归不到综合体的只给可触及全部启用中综合体的账号（同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。"
       x-auth-context: staff-token
       x-permission: integration.order_sync.view
-      x-data-scope: platform
+      x-data-scope: project
       x-terminal-allowed:
         - web
       x-idempotency-required: false
@@ -7076,6 +7091,7 @@ paths:
       x-audit-event-failure: integration.order_sync.unattributed_view_failed
       x-failure-codes:
         - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -7238,7 +7254,7 @@ paths:
         - integration
       operationId: listIntegrationRetailSkus
       summary: 查询第三方集成零售SKU
-      description: 用于查询第三方集成零售SKU。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。
+      description: 用于查询第三方集成零售SKU。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7246,6 +7262,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.retail_sku.viewed
       x-audit-event-failure: integration.retail_sku.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -7291,7 +7310,7 @@ paths:
         - integration
       operationId: listIntegrationVideoAnchors
       summary: 调阅视频点位时间锚点（敏感，写调阅审计）
-      description: R5 T14：视频点位+时间锚点调阅。敏感操作需权限 integration.video.view，逐条写 integration_video_access_audits（viewer + approval_ref）。clip_index_ref 留空待厂商监控片段索引接入。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列事件时刻 event_time 在时段内的锚点。
+      description: R5 T14：视频点位+时间锚点调阅。敏感操作需权限 integration.video.view，逐条写 integration_video_access_audits（viewer + approval_ref）。clip_index_ref 留空待厂商监控片段索引接入。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列事件时刻 event_time 在时段内的锚点。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（锚点没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.video.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7300,6 +7319,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.video_clip_viewed
       x-audit-event-failure: integration.video_clip_view_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       parameters:
         - name: approval_ref
           in: query
@@ -7372,14 +7394,17 @@ paths:
         - integration
       operationId: listIntegrationRetryTasks
       summary: 查询第三方集成retry任务
-      description: 用于查询第三方集成retry任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
-      x-permission: integration.provider_adapter.view
+      description: 用于查询第三方集成retry任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号只看本商户回流的；其余账号按 integration.retry.view 可触及的综合体看，综合体随同渠道、同业务类型、同外部单号的回流；归不到综合体的只给可触及全部启用中综合体的账号（同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
+      x-permission: integration.retry.view
       x-data-scope: project
       x-terminal-allowed:
         - web
       x-idempotency-required: false
       x-audit-event-success: integration.retry_task.viewed
       x-audit-event-failure: integration.retry_task.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -7474,7 +7499,7 @@ paths:
         - integration
       operationId: listRobotTaskEvents
       summary: 查询机器人task事件
-      description: 用于查询机器人task事件。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
+      description: 用于查询机器人task事件。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7482,6 +7507,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.robot_task_event.viewed
       x-audit-event-failure: integration.robot_task_event.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -7496,7 +7524,7 @@ paths:
         - integration
       operationId: listRobotTasks
       summary: 查询机器人任务
-      description: 用于查询机器人任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
+      description: 用于查询机器人任务。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7504,6 +7532,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.robot_task.viewed
       x-audit-event-failure: integration.robot_task.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -7518,7 +7549,7 @@ paths:
         - integration
       operationId: listVideoCameras
       summary: 查询视频摄像头
-      description: 用于查询视频摄像头。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。
+      description: 用于查询视频摄像头。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7526,6 +7557,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.video_camera.viewed
       x-audit-event-failure: integration.video_camera.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -7540,7 +7574,7 @@ paths:
         - integration
       operationId: listVoucherVerifications
       summary: 查询券核销记录
-      description: 用于查询券核销记录。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
+      description: 用于查询券核销记录。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7548,6 +7582,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.voucher_verification.viewed
       x-audit-event-failure: integration.voucher_verification.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -7562,7 +7599,7 @@ paths:
         - integration
       operationId: listWecomBindings
       summary: 查询企业微信绑定
-      description: 用于查询企业微信绑定。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。
+      description: 用于查询企业微信绑定。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「没有发生日期的资料照常显示」）：台账资料，外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）照常看全部。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7570,6 +7607,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.wecom_binding.viewed
       x-audit-event-failure: integration.wecom_binding.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -7584,7 +7624,7 @@ paths:
         - integration
       operationId: listWecomConversations
       summary: 查询企业微信会话
-      description: 用于查询企业微信会话。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
+      description: 用于查询企业微信会话。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7592,6 +7632,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.wecom_conversation.viewed
       x-audit-event-failure: integration.wecom_conversation.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -7606,7 +7649,7 @@ paths:
         - integration
       operationId: listWecomMessages
       summary: 查询企业微信消息
-      description: 用于查询企业微信消息。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
+      description: 用于查询企业微信消息。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7614,6 +7657,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.wecom_message.viewed
       x-audit-event-failure: integration.wecom_message.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -7628,7 +7674,7 @@ paths:
         - integration
       operationId: listIntegrationWecomRiskHits
       summary: 查询企业微信风险命中
-      description: 用于查询企业微信风险命中。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
+      description: 用于查询企业微信风险命中。必须按 OpenAPI schema、权限、数据范围、终端、幂等和审计事件实现；P1/P2/P3 深度能力不得反向扩大 P0 范围。第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号须可触及全部启用中的综合体才看得到（本台账没有综合体归属，同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: integration.provider_adapter.view
       x-data-scope: project
       x-terminal-allowed:
@@ -7636,6 +7682,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: integration.wecom_risk_hit.viewed
       x-audit-event-failure: integration.wecom_risk_hit.viewed_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -20433,7 +20482,7 @@ paths:
         - terminals
       operationId: listMdmPolicyViolations
       summary: 查询 MDM 设备违规留痕
-      description: 第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列发生时刻 occurred_at 在时段内的违规记录。
+      description: 第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列发生时刻 occurred_at 在时段内的违规记录。第十八批 FS 段第 686 条 686-R1（PGM:659；2026-10-06 设备归属裁决）：最高权限与平台管理员看全部；商户账号只看本商户设备的；其余账号按 mdm.violation.view 可触及的综合体看，设备依次按绑定空间、商户、持有员工认综合体；没登记或认不出综合体的设备只有最高权限与平台管理员看得到；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-permission: mdm.violation.view
       x-data-scope: project-device
       x-terminal-allowed:
@@ -20441,6 +20490,9 @@ paths:
       x-idempotency-required: false
       x-audit-event-success: mdm.violation.viewed
       x-audit-event-failure: mdm.violation.view_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       parameters:
         - name: device_id
           in: query
@@ -20448,7 +20500,7 @@ paths:
           schema:
             type: string
             maxLength: 128
-          description: 按设备过滤；缺省返回全部。
+          description: 按设备过滤；缺省返回可见范围内全部。
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -22727,7 +22779,7 @@ paths:
         - bar
       operationId: voidBarOrderItem
       summary: 退菜退酒
-      description: "第十八批 T 段第 157 条 157-R6（BSM:1107「已出品挂起订单取消须经理审批」；BSM:1109「不可回库的已出品商品不得走普通取消」）：订单挂起为已挂起待付款或取消审批中时，已出品明细不能经本接口退（409 BAR_ORDER_SUSPENDED_USE_CANCEL），须走 POST /api/v1/bar/orders/{order_id}/suspension/cancel 经理审批取消或确认坏账；未出品明细照旧。"
+      description: "第十八批 T 段第 157 条 157-R6（BSM:1107「已出品挂起订单取消须经理审批」；BSM:1109「不可回库的已出品商品不得走普通取消」）：订单挂起为已挂起待付款或取消审批中时，已出品明细不能经本接口退（409 BAR_ORDER_SUSPENDED_USE_CANCEL），须走 POST /api/v1/bar/orders/{order_id}/suspension/cancel 经理审批取消或确认坏账；未出品明细照旧。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，订单归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。"
       x-permission: bar.order_item.void
       x-data-scope: project-bar-table
       x-terminal-allowed:
@@ -22752,13 +22804,14 @@ paths:
           $ref: "#/components/responses/Error"
       x-failure-codes:
         - BAR_BILL_ORDER_MISMATCH
+        - CROSS_MERCHANT_FORBIDDEN
   /api/v1/bar/bills/{bill_id}/reopen:
     post:
       tags:
         - bar
       operationId: reopenBarBill
       summary: 账单反结
-      description: "第十八批 AA 段第 202 条 202-R1（BSM:1069「反结（重开已结账单）、沽清（卖完、临时下架）均需主管审批留痕」；ENUM:111 高危动作「反结、沽清、免单、账单调整、存酒作废（照片+视频）。」）：反结须主管审批——首次提交一律 409 ADMISSION_BLOCKED，并建主管复核单（单号在提示里），审批链按上一级沿发起人直接上级生成；主管批准后发起人以同样内容（提交编号除外）原样再提交才执行，批准只能用一次，再反结须重新审批；发起人不能审批自己的复核单。执行时账单不是已结账 409 BAR_BILL_NOT_REOPENABLE，异常 409 BAR_BILL_ABNORMAL，已作废 409 BAR_BILL_VOIDED，结账营业日已锁 409 DAY_CLOSE_LOCKED；reason 必填。生效后账单回到未付、未结（reopened 置真、reopen_count 加一），记一行反结操作（原因、发起人、前后快照）与审计 bar.bill_reopened。第十八批裁决 39：原收款里经储值支付的部分同一事务当场退回原卡（先赠送金后本金），现金、POS、聚合支付等其余收款记录冲正作废、不挂退款应付，由收银按更正后的账单重新收款；同一反结重放不重复退卡。第十八批裁决 45：反结前已登记的退款（含财务尚未实付的退款应付）照常由财务付出、不另挂应付，反结只冲正未被已退额占用的收款，占用部分按「后收的先退」以原收款时点、渠道另记一笔不冲正的留存流水，储值退卡只退实际冲正的储值部分；与作废并冲正同口径，不重复冲减。 第十八批 DZ 段第 631 条。已计提账单反结后再次结清，按最终可计提金额与原费率重算，按反结次数追加差额，不改首笔计提、已定格的工资和已结拨付。已月结的派驻提成另挂所属主体的补付或追收。"
+      description: "第十八批 AA 段第 202 条 202-R1（BSM:1069「反结（重开已结账单）、沽清（卖完、临时下架）均需主管审批留痕」；ENUM:111 高危动作「反结、沽清、免单、账单调整、存酒作废（照片+视频）。」）：反结须主管审批——首次提交一律 409 ADMISSION_BLOCKED，并建主管复核单（单号在提示里），审批链按上一级沿发起人直接上级生成；主管批准后发起人以同样内容（提交编号除外）原样再提交才执行，批准只能用一次，再反结须重新审批；发起人不能审批自己的复核单。执行时账单不是已结账 409 BAR_BILL_NOT_REOPENABLE，异常 409 BAR_BILL_ABNORMAL，已作废 409 BAR_BILL_VOIDED，结账营业日已锁 409 DAY_CLOSE_LOCKED；reason 必填。生效后账单回到未付、未结（reopened 置真、reopen_count 加一），记一行反结操作（原因、发起人、前后快照）与审计 bar.bill_reopened。第十八批裁决 39：原收款里经储值支付的部分同一事务当场退回原卡（先赠送金后本金），现金、POS、聚合支付等其余收款记录冲正作废、不挂退款应付，由收银按更正后的账单重新收款；同一反结重放不重复退卡。第十八批裁决 45：反结前已登记的退款（含财务尚未实付的退款应付）照常由财务付出、不另挂应付，反结只冲正未被已退额占用的收款，占用部分按「后收的先退」以原收款时点、渠道另记一笔不冲正的留存流水，储值退卡只退实际冲正的储值部分；与作废并冲正同口径，不重复冲减。 第十八批 DZ 段第 631 条。已计提账单反结后再次结清，按最终可计提金额与原费率重算，按反结次数追加差额，不改首笔计提、已定格的工资和已结拨付。已月结的派驻提成另挂所属主体的补付或追收。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，账单归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。"
       x-permission: bar.bill.reopen
       x-data-scope: project-bar-table
       x-terminal-allowed:
@@ -22787,6 +22840,7 @@ paths:
         - BAR_BILL_ABNORMAL
         - BAR_BILL_VOIDED
         - DAY_CLOSE_LOCKED
+        - CROSS_MERCHANT_FORBIDDEN
   /api/v1/bar/bills/{bill_id}/anomaly:
     post:
       tags:
@@ -22933,7 +22987,7 @@ paths:
         - bar
       operationId: markBarProductSoldOut
       summary: 商品沽清/恢复
-      description: "第十八批 AK 段第 221 条 221-R1（BSM:1069「反结（重开已结账单）、沽清（卖完、临时下架）均需主管审批留痕」；ENUM:111「沽清分两档：临时沽清（本营业日有效，营业日切换时点自动恢复在售）与长期下架（须主管审批解除后才恢复）；沽清与解除同样须审批留痕，作用范围为本酒吧。」）：sold_out=true 置沽清，须带档位 sold_out_type——temporary 临时沽清（到期时间 sold_out_until 取该酒吧本营业日结束时刻，营业日切换由定时作业自动恢复在售）、long_term 长期下架（没有到期时间，须经解除才恢复）；缺档位或档位非法 400 VALIDATION_FAILED。sold_out=false 解除沽清，清空沽清标记、时间、原因、档位与到期时间。临时沽清、长期下架、解除沽清各是一种主管复核动作（bar.product_sold_out、bar.product_delist、bar.product_sold_out_release，对象类型 bar_product）：首次提交 409 ADMISSION_BLOCKED 建主管复核单、不生效，主管批准后按原内容再提交才生效，批准只放行所批的那一种、只用一次。沽清状态与档位都没有变化 409 BAR_PRODUCT_SOLD_OUT_UNCHANGED（临时沽清改长期下架是改档，按长期下架的审批办）。成功留痕各记一条并带档位、到期时间与原因：临时沽清 bar.product_sold_out、长期下架 bar.product_delisted、解除 bar.product_sold_out_released；失败分别记 bar.product_sold_out_failed、bar.product_delist_failed、bar.product_sold_out_release_failed。沽清后该商品下单 409 PRODUCT_SOLD_OUT，已下单未出品部分的出品与结算不受影响。响应的商品记录带 sold_out_type、sold_out_until。"
+      description: "第十八批 AK 段第 221 条 221-R1（BSM:1069「反结（重开已结账单）、沽清（卖完、临时下架）均需主管审批留痕」；ENUM:111「沽清分两档：临时沽清（本营业日有效，营业日切换时点自动恢复在售）与长期下架（须主管审批解除后才恢复）；沽清与解除同样须审批留痕，作用范围为本酒吧。」）：sold_out=true 置沽清，须带档位 sold_out_type——temporary 临时沽清（到期时间 sold_out_until 取该酒吧本营业日结束时刻，营业日切换由定时作业自动恢复在售）、long_term 长期下架（没有到期时间，须经解除才恢复）；缺档位或档位非法 400 VALIDATION_FAILED。sold_out=false 解除沽清，清空沽清标记、时间、原因、档位与到期时间。临时沽清、长期下架、解除沽清各是一种主管复核动作（bar.product_sold_out、bar.product_delist、bar.product_sold_out_release，对象类型 bar_product）：首次提交 409 ADMISSION_BLOCKED 建主管复核单、不生效，主管批准后按原内容再提交才生效，批准只放行所批的那一种、只用一次。沽清状态与档位都没有变化 409 BAR_PRODUCT_SOLD_OUT_UNCHANGED（临时沽清改长期下架是改档，按长期下架的审批办）。成功留痕各记一条并带档位、到期时间与原因：临时沽清 bar.product_sold_out、长期下架 bar.product_delisted、解除 bar.product_sold_out_released；失败分别记 bar.product_sold_out_failed、bar.product_delist_failed、bar.product_sold_out_release_failed。沽清后该商品下单 409 PRODUCT_SOLD_OUT，已下单未出品部分的出品与结算不受影响。响应的商品记录带 sold_out_type、sold_out_until。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，商品归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。"
       x-permission: bar.product.sold_out
       x-data-scope: project-bar-table
       x-terminal-allowed:
@@ -22944,6 +22998,7 @@ paths:
       x-failure-codes:
         - ADMISSION_BLOCKED
         - VALIDATION_FAILED
+        - CROSS_MERCHANT_FORBIDDEN
       x-auth-context: staff-token
       parameters:
         - $ref: "#/components/parameters/ProductId"
@@ -23940,7 +23995,7 @@ paths:
       tags:
         - bar
       operationId: closeBarShift
-      description: "第十八批 O 段第 126 条 126-R2（BSM:1081「收银员开班记备用金，班结按本班次汇总各支付方式应收（现金/扫码/POS/退款/小费），录入实点现金算长短款差异。」）：现金、POS 应收另含本班次时段内该收银员登记的订台定金（pay-deposit 的登记员工），按定金渠道计入现金或 POS。第十八批 R 段第 142 条 142-R2：填了接班人 handover_to_user_id 须是已有账号，否则 400 VALIDATION_FAILED。 第十八批 R 段第 142 条 142-R4：应收另含加入本钱箱的成员在加入时点之后的收款；接班人不能是本钱箱成员（409 BAR_SHIFT_HANDOVER_TO_SELF）。第十八批 T 段第 157 条 157-R2（BSM:1106「未结清订单阻止交班和日结」）：本班次（挂起人挂起时所在的开班班次，含加入本钱箱的成员挂起的）有挂起未结清（已挂起待付款、取消审批中）的订单即 409 BAR_SHIFT_SUSPENDED_ORDER_UNSETTLED，提示列出账单号；未挂起的包厢未付账单不挡交班。第十八批 ED 段第 641 条（看-21「允许当班收银当场退现金，并进班结」）：本班登记、已经另一人确认当场退出的现金定金（见 confirmBarReservationDepositCashRefund）从 system_cash_cent 扣减（可为负）、计入 system_refund_cent，差额算法不变；登记后没确认的不计。"
+      description: "第十八批 O 段第 126 条 126-R2（BSM:1081「收银员开班记备用金，班结按本班次汇总各支付方式应收（现金/扫码/POS/退款/小费），录入实点现金算长短款差异。」）：现金、POS 应收另含本班次时段内该收银员登记的订台定金（pay-deposit 的登记员工），按定金渠道计入现金或 POS。第十八批 R 段第 142 条 142-R2：填了接班人 handover_to_user_id 须是已有账号，否则 400 VALIDATION_FAILED。 第十八批 R 段第 142 条 142-R4：应收另含加入本钱箱的成员在加入时点之后的收款；接班人不能是本钱箱成员（409 BAR_SHIFT_HANDOVER_TO_SELF）。第十八批 T 段第 157 条 157-R2（BSM:1106「未结清订单阻止交班和日结」）：本班次（挂起人挂起时所在的开班班次，含加入本钱箱的成员挂起的）有挂起未结清（已挂起待付款、取消审批中）的订单即 409 BAR_SHIFT_SUSPENDED_ORDER_UNSETTLED，提示列出账单号；未挂起的包厢未付账单不挡交班。第十八批 ED 段第 641 条（看-21「允许当班收银当场退现金，并进班结」）：本班登记、已经另一人确认当场退出的现金定金（见 confirmBarReservationDepositCashRefund）从 system_cash_cent 扣减（可为负）、计入 system_refund_cent，差额算法不变；登记后没确认的不计。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，班次归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。"
       summary: 班结对账
       x-permission: bar.shift.close
       x-data-scope: project-bar-table
@@ -24994,7 +25049,7 @@ paths:
         - finance
       operationId: createTurnoverRentRule
       summary: "新建营业额抽成规则草案"
-      description: "第十八批 AE 段第 201 条 201-R6（照现码补契约）：填合同条款时为商户建营业额提成规则（阶梯超额累进，可设保底，不设封顶）。只落草案、对结算无影响，须由另一位持 settlement.config.manage 的同事经 POST /api/v1/settlement/config/{configType}/{id}/activate（configType=turnover_rent_rule）复核转正后才生效。商户账号只能给本商户建，他商户 403 CROSS_MERCHANT_FORBIDDEN；merchant_id、rule_name、effective_from 缺填，tiers 为空，effective_to 早于 effective_from，阶梯费率不在 0～10000 基点，非末档上限不为正或不逐级递增，或末档设了上限，均 400 VALIDATION_FAILED。第十八批 AZ 段第 349 条 349-R1（PGM:420 城市项目公司「只负责资产、场地、物业、租赁、直接管理的第三方商户」；PGM:664「商户费用账单出账……由该酒吧对应的财务 BP 负责」）：不挂商户的账号须按 finance.turnover_rent.bill 可触及的项目覆盖合同所属项目（contract_id 为空或合同没有项目按不可触及；平台管理员不限），否则 403 CROSS_PROJECT_FORBIDDEN「无权为其他项目的合同建抽成规则」，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；商户账号照旧只能给本商户建。第十八批 BH 段第 261 条 261-B14-R4：规则号按「商户号＋请求编号」取定长摘要，同一商户可建多条规则（各合同、各生效期各一条），同一请求编号重放仍落同一条。 第 726 条复核维持现行规则。首份规则使用填写的生效起日，同合同同商户已有正式版本时，变更从实际批准月份的次月 1 日起生效，批准当月仍使用原规则。"
+      description: "第十八批 AE 段第 201 条 201-R6（照现码补契约）：填合同条款时为商户建营业额提成规则（阶梯超额累进，可设保底，不设封顶）。只落草案、对结算无影响，须由另一位持 settlement.config.manage 的同事经 POST /api/v1/settlement/config/{configType}/{id}/activate（configType=turnover_rent_rule）复核转正后才生效。商户账号只能给本商户建，他商户 403 CROSS_MERCHANT_FORBIDDEN；merchant_id、rule_name、effective_from 缺填，tiers 为空，effective_to 早于 effective_from，阶梯费率不在 0～10000 基点，非末档上限不为正或不逐级递增，或末档设了上限，均 400 VALIDATION_FAILED。第十八批 AZ 段第 349 条 349-R1（PGM:420 城市项目公司「只负责资产、场地、物业、租赁、直接管理的第三方商户」；PGM:664「商户费用账单出账……由该酒吧对应的财务 BP 负责」）：不挂商户的账号须按 finance.turnover_rent.bill 可触及的项目覆盖合同所属项目（contract_id 为空或合同没有项目按不可触及；平台管理员不限），否则 403 CROSS_PROJECT_FORBIDDEN「无权为其他项目的合同建抽成规则」，不再对不挂商户的账号返回 MERCHANT_SCOPE_REQUIRED；商户账号照旧只能给本商户建。第十八批 BH 段第 261 条 261-B14-R4：规则号按「商户号＋请求编号」取定长摘要，同一商户可建多条规则（各合同、各生效期各一条），同一请求编号重放仍落同一条。 第 726 条复核维持现行规则。首份规则使用填写的生效起日，同合同同商户已有正式版本时，变更从实际批准月份的次月 1 日起生效，批准当月仍使用原规则。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的除外，落草案后在同一事务里即转正，不用另一位复核（转正的校验与生效日口径同上）；响应仍是提交时填写的内容。"
       x-auth-context: staff-token
       x-permission: finance.turnover_rent.bill
       x-data-scope: project-merchant
@@ -25087,15 +25142,18 @@ paths:
         - integration
       operationId: listIntegrationReconciliationBatches
       summary: 查询对账批次列表
-      description: 第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列账期（period_start～period_end）整段落在时段内的对账批次。
+      description: 第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列账期（period_start～period_end）整段落在时段内的对账批次。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号看不到；其余账号按 integration.reconciliation.view 可触及的综合体看，停车对账批次取所对账的综合体，其余批次没有综合体归属；归不到综合体的只给可触及全部启用中综合体的账号（同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-auth-context: staff-token
       x-permission: integration.reconciliation.view
-      x-data-scope: platform
+      x-data-scope: project
       x-terminal-allowed:
         - web
       x-idempotency-required: false
       x-audit-event-success: integration.reconciliation_batch.viewed
       x-audit-event-failure: integration.reconciliation_batch.view_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -25181,15 +25239,18 @@ paths:
         - integration
       operationId: listIntegrationReconciliationDifferences
       summary: 查询对账差异列表
-      description: 第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。
+      description: 第十八批 DK 段第 612 条 612-R3（第十八批裁决 77「各清单、明细、导出只看得到这段时间发生的记录」）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule）只列建立时刻 created_at 在时段内的记录。第十八批 FS 段第 685 条 685-R1（PGM:659「所有业务数据默认按项目隔离，普通岗位没有跨项目查看权」）：最高权限与平台管理员看全部；商户账号只看本商户回流的；其余账号按 integration.reconciliation.view 可触及的综合体看，综合体随同渠道、同业务类型、同外部单号的回流，停车对账差异取所对账的综合体；归不到综合体的只给可触及全部启用中综合体的账号（同第 370 条 370-R1）；没有项目归属 403 PROJECT_SCOPE_REQUIRED。
       x-auth-context: staff-token
       x-permission: integration.reconciliation.view
-      x-data-scope: platform
+      x-data-scope: project
       x-terminal-allowed:
         - web
       x-idempotency-required: false
       x-audit-event-success: integration.reconciliation_difference.viewed
       x-audit-event-failure: integration.reconciliation_difference.view_failed
+      x-failure-codes:
+        - PERMISSION_DENIED
+        - PROJECT_SCOPE_REQUIRED
       responses:
         "200":
           $ref: "#/components/responses/Page"
@@ -26194,7 +26255,7 @@ paths:
         - bar
       operationId: adjustBarBill
       summary: 对酒水账单应用调整
-      description: 第十八批 AY 段第 346 条 346-R1（BSM:1064「结账补足的差额按普通消费计入」；BSM:1069「账单调整只用于纠正漏记、多记的数量，不得改单价，也不得绕过折扣下限。」）：adjustment_type=min_spend_top_up（补足低消差额）不经账单调整准入复核（bar.bill_waiver），提交即生效；amount_cent 须等于本台当前低消差额（与结账闸同一算法，同 listBarOrders 的 min_spend_gap_cent），不等时 409 BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH（「补足金额须等于本台当前低消差额 X 元，请刷新后重试」），应付不变。第十八批 AY 段第 342 条 342-R1（BSM:1064「因此台位上要么没有任何消费（空台，无账可结），要么最终累计消费达到最低消费。」）：账单已结清、所在开台会话仍开台且有差额时，补足在本单另开一张补足账单（应付即补足额，台位取会话当前台位，转台后为目标台），返回的调整记录 bill_id 为新账单，新账单结清后才能关台（见 closeBarServiceResponsibility）；会话已关台或无会话归属的已结账单照旧 409 BAR_BILL_NOT_ADJUSTABLE。免单、退款、挂账、服务费照旧经 bar.bill_waiver 准入闸（409 ADMISSION_BLOCKED）。第十八批 AZ 段第 284 条 284-R1（BSM:1064「因退品形成的留款在原台位账单中分别记录留款金额、已抵用金额与未抵用余额」「该笔金额留在本台位账上，客人可继续点其他产品」）：adjustment_type=refund 时账单级可退额扣除本账单已留在台位账上的退款额（min_spend_retained 已生效留款合计，见 getBarBillRefundContext 的 retained_goods_cent）——小费以外的退款合计不超过应付减已留款，商品分项不超过应付减服务费剩余减已留款，超出 400 BAR_PAYROLL_INVALID（「退款分项超过账单尚可退的小费、服务费或商品金额，不能改名挪用其他分项额度」）；同额重办或分次退款的留款合计不超过商品实收。
+      description: 第十八批 AY 段第 346 条 346-R1（BSM:1064「结账补足的差额按普通消费计入」；BSM:1069「账单调整只用于纠正漏记、多记的数量，不得改单价，也不得绕过折扣下限。」）：adjustment_type=min_spend_top_up（补足低消差额）不经账单调整准入复核（bar.bill_waiver），提交即生效；amount_cent 须等于本台当前低消差额（与结账闸同一算法，同 listBarOrders 的 min_spend_gap_cent），不等时 409 BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH（「补足金额须等于本台当前低消差额 X 元，请刷新后重试」），应付不变。第十八批 AY 段第 342 条 342-R1（BSM:1064「因此台位上要么没有任何消费（空台，无账可结），要么最终累计消费达到最低消费。」）：账单已结清、所在开台会话仍开台且有差额时，补足在本单另开一张补足账单（应付即补足额，台位取会话当前台位，转台后为目标台），返回的调整记录 bill_id 为新账单，新账单结清后才能关台（见 closeBarServiceResponsibility）；会话已关台或无会话归属的已结账单照旧 409 BAR_BILL_NOT_ADJUSTABLE。免单、退款、挂账、服务费照旧经 bar.bill_waiver 准入闸（409 ADMISSION_BLOCKED）。第十八批 AZ 段第 284 条 284-R1（BSM:1064「因退品形成的留款在原台位账单中分别记录留款金额、已抵用金额与未抵用余额」「该笔金额留在本台位账上，客人可继续点其他产品」）：adjustment_type=refund 时账单级可退额扣除本账单已留在台位账上的退款额（min_spend_retained 已生效留款合计，见 getBarBillRefundContext 的 retained_goods_cent）——小费以外的退款合计不超过应付减已留款，商品分项不超过应付减服务费剩余减已留款，超出 400 BAR_PAYROLL_INVALID（「退款分项超过账单尚可退的小费、服务费或商品金额，不能改名挪用其他分项额度」）；同额重办或分次退款的留款合计不超过商品实收。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，账单归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。
       x-auth-context: staff-token
       x-permission: bar.bill.adjust
       x-data-scope: project-bar-table
@@ -26212,6 +26273,7 @@ paths:
         - BAR_SERVICE_FEE_TABLE_NOT_ELIGIBLE
         - BAR_BILL_ALREADY_ON_ACCOUNT
         - BAR_MIN_SPEND_TOP_UP_AMOUNT_MISMATCH
+        - CROSS_MERCHANT_FORBIDDEN
       parameters:
         - name: bill_id
           in: path
@@ -26881,7 +26943,7 @@ paths:
         - amusement
       operationId: closeAmusementIncident
       summary: 关闭游乐安全事件
-      description: "2026-12-01 操作员答复判-5「三处都拦：不能自己确认自己」（最高权限除外）：关闭人取当前登录账号；关闭人是本单的登记人（reported_by_user_id），或在本单做过处理动作的人（事故处置记录的操作人，含改过登记设备的人，第十八批裁决 97⑮；批准恢复营业 reopen_approved 不算处理过本单，第十八批裁决 97⑭），409 SINGLE_HAND_CLOSE_FORBIDDEN（登记或处理过本单的人不能自己结案，须由其他人或最高权限关闭），事故不关；最高权限本人除外，可关闭自己登记、处理过的单，平台管理员不在例外内。在幂等之前核：事件不存在 404 INCIDENT_NOT_FOUND；商户账号只能关本商户的事件（403 CROSS_MERCHANT_FORBIDDEN）；不挂商户的账号（平台管理员、最高权限除外）须事件所在游乐项目所属综合体在 amusement.incident.close 可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN，游乐项目没有唯一综合体归属 409 AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED（第十八批 DE 段第 462 条补设计）。 第十八批 EF 段第 475 条（BSM:1264）：evacuation_required 为真而还没有 evacuated_at 的设备故障，409 EVACUATION_NOT_RECORDED（需要组织退场的故障，须先登记全部人员实际退出时刻再关闭），事故不关，最高权限同样。"
+      description: "2026-12-01 操作员答复判-5「三处都拦：不能自己确认自己」（最高权限除外）：关闭人取当前登录账号；关闭人是本单的登记人（reported_by_user_id），或在本单做过处理动作的人（事故处置记录的操作人，含改过登记设备的人，第十八批裁决 97⑮；批准恢复营业 reopen_approved 不算处理过本单，第十八批裁决 97⑭），409 SINGLE_HAND_CLOSE_FORBIDDEN（登记或处理过本单的人不能自己结案，须由其他人或最高权限关闭），事故不关；最高权限本人除外，可关闭自己登记、处理过的单，平台管理员不在例外内。在幂等之前核：事件不存在 404 INCIDENT_NOT_FOUND；商户账号只能关本商户的事件（403 CROSS_MERCHANT_FORBIDDEN）；不挂商户的账号（平台管理员、最高权限除外）须事件所在游乐项目所属综合体在 amusement.incident.close 可触及范围内，否则 403 CROSS_PROJECT_FORBIDDEN，游乐项目没有唯一综合体归属 409 AMUSEMENT_BUSINESS_DAY_CONFIGURATION_REQUIRED，没有项目归属 403 PROJECT_SCOPE_REQUIRED（第十八批 DE 段第 462 条补设计）。 第十八批 EF 段第 475 条（BSM:1264）：evacuation_required 为真而还没有 evacuated_at 的设备故障，409 EVACUATION_NOT_RECORDED（需要组织退场的故障，须先登记全部人员实际退出时刻再关闭），事故不关，最高权限同样。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，事故归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。"
       x-auth-context: staff-token
       x-permission: amusement.incident.close
       x-data-scope: project-amusement
@@ -26947,7 +27009,7 @@ paths:
         - amusement
       operationId: approveAmusementIncidentReopen
       summary: 事故暂停后批准恢复营业
-      description: "第十八批裁决 97⑭（2026-12-04 操作员答复 14 J444-34「主管批准恢复营业」）：阻断（high）、重大（critical）事故自动暂停（auto_paused_reason=safety_incident）的项目，由持本码的主管填恢复理由 reason 批准恢复营业并留痕；系统同时核开放条件。在幂等之前核：缺理由 400 VALIDATION_FAILED；单据不存在 404 INCIDENT_NOT_FOUND；项目不在本人可办范围 403 FORBIDDEN，有商户范围的账号只能批本商户的项目，否则 403 CROSS_MERCHANT_FORBIDDEN（最高权限不核商户）。幂等之内依次：不是阻断、重大级事故（提醒、警告事故，以及设备故障含整个项目故障，设备故障按检修确认加合格巡检放行，见 getAmusementOpenEligibility）409 INCIDENT_REOPEN_NOT_APPLICABLE；登记本单或在本单做过处理动作的人（含改过登记设备的人）409 SINGLE_HAND_CLOSE_FORBIDDEN（登记或处理过这起事故的人不能批准恢复营业，须由其他主管或最高权限批准；最高权限本人除外，平台管理员不在例外内），关过单、批过恢复的不算处理；开放条件未满足 409 SAFETY_BLOCKED（与硬超容自动恢复同一套开放判定：当天有合格巡检、没有未复检阻断项、没有未放行的设备停用等，见 getAmusementOpenEligibility）；项目当前不在事故自动暂停中 409 PROJECT_NOT_INCIDENT_PAUSED。通过后项目营业态改回开放、清空暂停原因，事故处置记录记一行 action_type=reopen_approved（操作人为批准人，说明取 reason、附件取 evidence_attachment_ids），事故单状态不变；不另发通知、不做撤销。关单与批准恢复营业互不算处理。只在后台网页办理，工作手机不开放。触碰越界空间先卡住、上两级复核（准入动作 amusement.reopen）。"
+      description: "第十八批裁决 97⑭（2026-12-04 操作员答复 14 J444-34「主管批准恢复营业」）：阻断（high）、重大（critical）事故自动暂停（auto_paused_reason=safety_incident）的项目，由持本码的主管填恢复理由 reason 批准恢复营业并留痕；系统同时核开放条件。在幂等之前核：缺理由 400 VALIDATION_FAILED；单据不存在 404 INCIDENT_NOT_FOUND；项目不在本人可办范围 403 FORBIDDEN，有商户范围的账号只能批本商户的项目，否则 403 CROSS_MERCHANT_FORBIDDEN（最高权限不核商户）。幂等之内依次：不是阻断、重大级事故（提醒、警告事故，以及设备故障含整个项目故障，设备故障按检修确认加合格巡检放行，见 getAmusementOpenEligibility）409 INCIDENT_REOPEN_NOT_APPLICABLE；登记本单或在本单做过处理动作的人（含改过登记设备的人）409 SINGLE_HAND_CLOSE_FORBIDDEN（登记或处理过这起事故的人不能批准恢复营业，须由其他主管或最高权限批准；最高权限本人除外，平台管理员不在例外内），关过单、批过恢复的不算处理；开放条件未满足 409 SAFETY_BLOCKED（与硬超容自动恢复同一套开放判定：当天有合格巡检、没有未复检阻断项、没有未放行的设备停用等，见 getAmusementOpenEligibility）；项目当前不在事故自动暂停中 409 PROJECT_NOT_INCIDENT_PAUSED。通过后项目营业态改回开放、清空暂停原因，事故处置记录记一行 action_type=reopen_approved（操作人为批准人，说明取 reason、附件取 evidence_attachment_ids），事故单状态不变；不另发通知、不做撤销。关单与批准恢复营业互不算处理。只在后台网页办理，工作手机不开放。触碰越界空间先卡住、上两级复核（准入动作 amusement.reopen）。第十八批 FS 段第 677 条（PGM:528 红线④「看不到别的商户和别的项目的数据」；PGM:659）：命中准入策略、本应送审的，事故归别家商户时直接 403 CROSS_MERCHANT_FORBIDDEN，不建待审复核单、不用放行单，留失败痕 admission.scope_rejected；平台管理员照旧送审，最高权限照旧放行。"
       x-auth-context: staff-token
       x-permission: amusement.safety_inspection.approve_reopen
       x-data-scope: project-amusement
@@ -32466,7 +32528,7 @@ paths:
         - analytics
       operationId: upsertRevenueAttributionRule
       summary: 维护商户收入归因口径规则
-      description: V221:upsert 一条归因口径(attribution_mode gross|share_bps|exclude / refund_attribution net_deduct|ignore);口径变更改配置不改代码。
+      description: V221:upsert 一条归因口径(attribution_mode gross|share_bps|exclude / refund_attribution net_deduct|ignore);口径变更改配置不改代码。规则落草案，经 settlementConfigActivateDraft（config_type=attribution_rule）他人复核转正后才生效。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的 status=active 规则在同一事务里即转正，响应 is_draft=false；status=inactive 的只存草案。
       x-permission: analytics.operating_params.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -52893,7 +52955,7 @@ paths:
         - settlement
       operationId: settlementConfigScopeBusinessDate
       summary: 配置范围的当前营业日（生效起始日期最早可选日）
-      description: "第十八批 DR 段第 622 条 622-R7（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；ENUM:187 营业日；2026-12-15 18DR 控制席判定第 3、4 点）：返回该配置范围的当前营业日 data.business_date（年-月-日），供结算配置中心各类、内部结算价、通票分账通告期、非积分商户账单异议期与分红方案的生效起始日期框作最早可选日。口径：带 merchant_id 的按该商户营业日（酒吧按该酒吧，其他商户按所属综合体）；不带商户、带 project_id 的按该综合体营业日；都不带为平台默认营业日；与各落草案接口的 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」是同一判断。范围（PGM:528 红线④，按保存口同一判法）：最高权限不受限；其余账号中，商户账号只能查本商户、只核本商户（同 settlementConfigUpsertInternalPriceItem 的提交人范围；挂在已批准经营项目上的商户员工、挂在经营主体公司的自营商户员工查本商户同样可查），merchant_id 是别家商户的 403 CROSS_MERCHANT_FORBIDDEN「无权操作其他商户的数据」；所带 project_id，以及非商户账号所带商户的所属项目，须在本人持有的 settlement.config.manage、settlement.internal_price.submit、finance.dividend.manage 任一权限码可触及的项目内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN「所选项目不在本权限可触及的项目范围内」；不带参数给平台默认营业日、不核范围。登录即可，不另设权限码；只读，不记审计。"
+      description: "第十八批 DR 段第 622 条 622-R7（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；ENUM:187 营业日；2026-12-15 18DR 控制席判定第 3、4 点）：返回该配置范围的当前营业日 data.business_date（年-月-日），供结算配置中心各类、内部结算价、通票分账通告期、非积分商户账单异议期、分红方案与服务目录管理费草案（第十八批 FS 段第 731 条）的生效起始日期框作最早可选日。口径：带 merchant_id 的按该商户营业日（酒吧按该酒吧，其他商户按所属综合体）；不带商户、带 project_id 的按该综合体营业日；都不带为平台默认营业日；与各落草案接口的 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」是同一判断。范围（PGM:528 红线④，按保存口同一判法）：最高权限不受限；其余账号中，商户账号只能查本商户、只核本商户（同 settlementConfigUpsertInternalPriceItem 的提交人范围；挂在已批准经营项目上的商户员工、挂在经营主体公司的自营商户员工查本商户同样可查），merchant_id 是别家商户的 403 CROSS_MERCHANT_FORBIDDEN「无权操作其他商户的数据」；所带 project_id，以及非商户账号所带商户的所属项目，须在本人持有的 settlement.config.manage、settlement.internal_price.submit、finance.dividend.manage 任一权限码可触及的项目内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN「所选项目不在本权限可触及的项目范围内」；不带参数给平台默认营业日、不核范围。登录即可，不另设权限码；只读，不记审计。"
       x-auth-context: staff-token
       x-permission: authenticated
       x-data-scope: project-merchant
@@ -52956,7 +53018,7 @@ paths:
         - settlement
       operationId: settlementConfigUpsertDistributionMethod
       summary: 维护通票分配方式(草案)
-      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第 75 条(ENUM:52「初始有效期不超过后台配置的上限（业务参数，按项目可配，出厂默认三个月，须同时配置上下限）」):短期经营激励单次有效期上限=special_approval_term_value+special_approval_term_unit(day/month),连同该参数的下限 special_approval_term_min_value、上限 special_approval_term_max_value(同一单位)四项同时必填,1≤下限≤数值≤上限,否则 400 VALIDATION_FAILED;项目特例优先、否则全局默认(出厂 3 个月)。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。
+      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第 75 条(ENUM:52「初始有效期不超过后台配置的上限（业务参数，按项目可配，出厂默认三个月，须同时配置上下限）」):短期经营激励单次有效期上限=special_approval_term_value+special_approval_term_unit(day/month),连同该参数的下限 special_approval_term_min_value、上限 special_approval_term_max_value(同一单位)四项同时必填,1≤下限≤数值≤上限,否则 400 VALIDATION_FAILED;项目特例优先、否则全局默认(出厂 3 个月)。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -53020,7 +53082,7 @@ paths:
         - settlement
       operationId: settlementConfigUpsertMerchantRate
       summary: 维护每客单价/固定额(草案)
-      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。业态为其他且档案未指定主管公司的商户 → 409 MERCHANT_SUPERVISING_COMPANY_MISSING（ENUM 商户业态条，FS-024）。
+      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。业态为其他且档案未指定主管公司的商户 → 409 MERCHANT_SUPERVISING_COMPANY_MISSING（ENUM 商户业态条，FS-024）。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -53067,7 +53129,7 @@ paths:
         - settlement
       operationId: settlementConfigUpsertComprehensiveServiceFee
       summary: 维护门票综合服务费(草案)
-      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 merchant_id 按该商户营业日，酒吧按该酒吧、其余商户按所属综合体；只填 project_id 按该综合体营业日；都空按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。带商户的草案不试（通票取服务费时商户为空）。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组；带商户的草案不试，为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=comprehensive_service_fee，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。
+      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 merchant_id 按该商户营业日，酒吧按该酒吧、其余商户按所属综合体；只填 project_id 按该综合体营业日；都空按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。带商户的草案不试（通票取服务费时商户为空）。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组；带商户的草案不试，为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=comprehensive_service_fee，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。最高权限本人提交的改在转正那一步按生效档试池：会变负的照旧 409 PASS_POOL_NEGATIVE、草案不落；超池的直接生效并自动记一份已批准的超池审批申请，响应的 pool_overflow 为空数组。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -53136,7 +53198,7 @@ paths:
         - settlement
       operationId: settlementConfigUpsertComboDiscount
       summary: 维护通票凑整参数（全平台，草案）
-      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 AT 段第 292 条 292-R1：成功留痕元数据另带 rounding_allowed_endings（升序去重的尾数数字串，如 089）。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1（BSM:754「允许误差可配（业务参数，全平台统一可配，出厂默认 5 元，须同时配置上下限）」）：不再有套票折扣归属（discount_bearer、split_platform_bps 已删，折扣与凑整差额按各业态价格比例由各域承担）；只配全平台一行，project_id 须空、非空 400 VALIDATION_FAILED；rounding_tolerance_cent、rounding_tolerance_min_cent、rounding_tolerance_max_cent 三项必填（分），须 0 ≤ 下限 ≤ 允许误差 ≤ 上限，缺一或不满足 400 VALIDATION_FAILED。成功留痕元数据为 project_scope、rounding_tolerance_cent、rounding_tolerance_min_cent、rounding_tolerance_max_cent、rounding_allowed_endings。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日（全平台一行） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（全平台一行，按平台默认营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。
+      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 AT 段第 292 条 292-R1：成功留痕元数据另带 rounding_allowed_endings（升序去重的尾数数字串，如 089）。 第十八批 AW 段第 293 条 293-R1、第 339 条 339-R1（BSM:754「允许误差可配（业务参数，全平台统一可配，出厂默认 5 元，须同时配置上下限）」）：不再有套票折扣归属（discount_bearer、split_platform_bps 已删，折扣与凑整差额按各业态价格比例由各域承担）；只配全平台一行，project_id 须空、非空 400 VALIDATION_FAILED；rounding_tolerance_cent、rounding_tolerance_min_cent、rounding_tolerance_max_cent 三项必填（分），须 0 ≤ 下限 ≤ 允许误差 ≤ 上限，缺一或不满足 400 VALIDATION_FAILED。成功留痕元数据为 project_scope、rounding_tolerance_cent、rounding_tolerance_min_cent、rounding_tolerance_max_cent、rounding_allowed_endings。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日（全平台一行） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（全平台一行，按平台默认营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -53208,7 +53270,7 @@ paths:
         - settlement
       operationId: settlementConfigUpsertChannelFee
       summary: 维护渠道费用(通路费/销售渠道费,草案)
-      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第十八批第 3 条(V555):fee_layer 必填——route=通路费(channel 必填支付通路码,只按比例 fee_bps,所有付款都扣、官方渠道同样扣);sales=销售渠道费(channel=第三方销售渠道码,留空=第三方通用,仅第三方渠道售出的票扣)。销售渠道费可按比例(fee_bps)或每张票固定金额(fixed_amount_cent,分)二选一,配固定金额则 fee_bps 必须为 0。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=channel_fee，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第 623 条 623-R1（看-3 操作员原话「以设置的时间作为生效时间」）：新销售渠道、新支付通路的第一版费率同样可填当天、批准即生效，生效前取值照旧回退（回退顺序不变）。
+      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第十八批第 3 条(V555):fee_layer 必填——route=通路费(channel 必填支付通路码,只按比例 fee_bps,所有付款都扣、官方渠道同样扣);sales=销售渠道费(channel=第三方销售渠道码,留空=第三方通用,仅第三方渠道售出的票扣)。销售渠道费可按比例(fee_bps)或每张票固定金额(fixed_amount_cent,分)二选一,配固定金额则 fee_bps 必须为 0。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=channel_fee，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第 623 条 623-R1（看-3 操作员原话「以设置的时间作为生效时间」）：新销售渠道、新支付通路的第一版费率同样可填当天、批准即生效，生效前取值照旧回退（回退顺序不变）。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。最高权限本人提交的改在转正那一步按生效档试池：会变负的照旧 409 PASS_POOL_NEGATIVE、草案不落；超池的直接生效并自动记一份已批准的超池审批申请，响应的 pool_overflow 为空数组。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -53274,7 +53336,7 @@ paths:
       - settlement
       operationId: settlementConfigSaveCommissionNoticePeriod
       summary: 保存酒吧销售提成费率变更通告期草案
-      description: 通告期按酒吧维护。提交只保存草案，起草人不能自行转正，最高权限本人特例沿用结算配置审批规则。用 settlementConfigActivateDraft 批准，configType 填 commission_notice_period。草案可由 settlementConfigWithdrawDraft 撤回。有效期按该酒吧营业日判断，批准时日期已过须重新提交。调整天数不改变已经发出的费率通告。成功响应 data 为 null。
+      description: 通告期按酒吧维护。提交只保存草案，起草人不能自行转正，最高权限本人提交的，落草案后在同一事务里即转正，不用再调转正接口（第十八批 FS 段第 600 条，BSM:576）。用 settlementConfigActivateDraft 批准，configType 填 commission_notice_period。草案可由 settlementConfigWithdrawDraft 撤回。有效期按该酒吧营业日判断，批准时日期已过须重新提交。调整天数不改变已经发出的费率通告。成功响应 data 为 null。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -53337,7 +53399,7 @@ paths:
         - settlement
       operationId: settlementConfigUpsertCommissionRate
       summary: 维护卡座销售提成费率(草案)
-      description: "结算配置中心 V340(P0-D/CFG-01):按 项目公司 × 商户 × 角色档 配置提成率万分比;落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 merchant_id 按该商户营业日，酒吧按该酒吧、其余商户按所属综合体；只填 project_id 按该综合体营业日；都空按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。经 settlementConfigActivateDraft 批准，已过生效起始日的草案返回 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED。 第十八批 DZ 段第 724、727 条。实际费率变化时，保存和批准均检查每家受影响酒吧已生效的通告期，缺少则返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED 并指出酒吧。批准时按店通知，生效营业日取申请日期与该店通告营业日加已核定天数中的较晚者。费率未变时沿用原生效流程。已经下单的提成使用原单快照。"
+      description: "结算配置中心 V340(P0-D/CFG-01):按 项目公司 × 商户 × 角色档 配置提成率万分比;落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 merchant_id 按该商户营业日，酒吧按该酒吧、其余商户按所属综合体；只填 project_id 按该综合体营业日；都空按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。经 settlementConfigActivateDraft 批准，已过生效起始日的草案返回 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED。 第十八批 DZ 段第 724、727 条。实际费率变化时，保存和批准均检查每家受影响酒吧已生效的通告期，缺少则返回 409 COMMISSION_NOTICE_PERIOD_REQUIRED 并指出酒吧。批准时按店通知，生效营业日取申请日期与该店通告营业日加已核定天数中的较晚者。费率未变时沿用原生效流程。已经下单的提成使用原单快照。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。"
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -53390,7 +53452,7 @@ paths:
         - settlement
       operationId: settlementConfigUpsertRankTiers
       summary: 维护排名档位梯子(草案·整套替换)
-      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。
+      description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateRankTiers（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -53441,7 +53503,7 @@ paths:
       operationId: settlementConfigUpsertRevenueStreamAttribution
       summary: 维护业态收入归属(草案)
       description: 结算配置中心批1:落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。V355:收入流扩到 9 类;beneficiary_kind=entity 时须填
-        management_entity_id,=per_merchant(归各商户自己)时不得填。
+        management_entity_id,=per_merchant(归各商户自己)时不得填。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -54511,7 +54573,7 @@ paths:
         - settlement
       operationId: settlementConfigSaveDistributionScheme
       summary: 通票分账方案整套落草案(参与家数档位表+第一段名单)
-      description: 第十八批第 2 条(ENUM:52):按第二段参与家数分行,每行第 1 至第 N 名各一格、比例(万分比)合计必须等于 10000,每格须同时配置上下限且下限≤比例≤上限,可新增任意家数行;第一段名单每家一行,固定金额(fixed_amount_cent)与每客单价(per_guest_cent)二选一,均按每份票计。落草案,经差人复核转正后通告生效。返回草案 id。
+      description: 第十八批第 2 条(ENUM:52):按第二段参与家数分行,每行第 1 至第 N 名各一格、比例(万分比)合计必须等于 10000,每格须同时配置上下限且下限≤比例≤上限,可新增任意家数行;第一段名单每家一行,固定金额(fixed_amount_cent)与每客单价(per_guest_cent)二选一,均按每份票计。落草案,经差人复核转正后通告生效。返回草案 id。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交且第一段试算通过的，同一事务即转正并发通告，不用再调 settlementConfigActivateDistributionScheme；试算不过（POOL_TRIAL_FAILED）、某天超池（PASS_POOL_OVERFLOW）或变负（PASS_POOL_NEGATIVE）的不报错、照存为草案（512-R3 方案本身超池最高权限也拦），改低第一段或提交短期经营激励申请获批后再转正。两种情形都返回 200 与草案 id。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -54627,7 +54689,7 @@ paths:
         - settlement
       operationId: settlementConfigSubmitPassIncentive
       summary: 提交短期经营激励申请(首次或到期重审)
-      description: 第 75 条(ENUM:52「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批，超出部分由娱乐平台公司承担，初始有效期不超过后台配置的上限……到期重审」;BSM:752「期限届满须重新提交审批，不得自动续期」):草案版本提交首次申请(kind=initial);已凭激励放行转正的版本提交重审(kind=renewal),否则 409 INCENTIVE_RENEWAL_NOT_APPLICABLE;最后一笔已批准激励已到期(当前营业日不早于到期营业日)的不再受理重审,409 INCENTIVE_EXPIRED——到期营业日起该版已改回此前在用的方案,要继续须起草新版走试算、申请与通告期(18C 核对后操作员裁决补充第 12、13 条)。提交时按转正同一口径重跑试算,留存逐票种结果与最大超出额;期限换成同一参照日的到期日后不得超过本版项目的短期经营激励单次有效期上限(项目特例优先、否则全局默认),超出 400 VALIDATION_FAILED。第十八批 DP 段第 619 条（改-14 按建议；ENUM:52「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批」；规矩 57 派驻人员不能办）：只许本项目通票收入归属的娱乐平台公司人员提交——仍须 settlement.config.manage 且平台域，另须所属公司是本版项目（全平台版按平台默认）通票收入归属（all_pass_ticket）的管理主体，有商户号的（含派驻期内人员）一律不行；平台管理员、最高权限照旧。不符 403 INCENTIVE_SUBMITTER_SCOPE「短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交」，先于幂等重放判（换人拿同一幂等键也越不过）；版本不存在的 404 DISTRIBUTION_SCHEME_NOT_FOUND 也先于幂等重放。同一幂等键重放返回原申请。
+      description: 第 75 条(ENUM:52「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批，超出部分由娱乐平台公司承担，初始有效期不超过后台配置的上限……到期重审」;BSM:752「期限届满须重新提交审批，不得自动续期」):草案版本提交首次申请(kind=initial);已凭激励放行转正的版本提交重审(kind=renewal),否则 409 INCENTIVE_RENEWAL_NOT_APPLICABLE;最后一笔已批准激励已到期(当前营业日不早于到期营业日)的不再受理重审,409 INCENTIVE_EXPIRED——到期营业日起该版已改回此前在用的方案,要继续须起草新版走试算、申请与通告期(18C 核对后操作员裁决补充第 12、13 条)。提交时按转正同一口径重跑试算,留存逐票种结果与最大超出额;期限换成同一参照日的到期日后不得超过本版项目的短期经营激励单次有效期上限(项目特例优先、否则全局默认),超出 400 VALIDATION_FAILED。第十八批 DP 段第 619 条（改-14 按建议；ENUM:52「娱乐平台公司确需让第一段合计高于池金额的，须在配置生效前提交短期经营激励申请并经项目之上的平台权限审批」；规矩 57 派驻人员不能办）：只许本项目通票收入归属的娱乐平台公司人员提交——仍须 settlement.config.manage 且平台域，另须所属公司是本版项目（全平台版按平台默认）通票收入归属（all_pass_ticket）的管理主体，有商户号的（含派驻期内人员）一律不行；平台管理员、最高权限照旧。不符 403 INCENTIVE_SUBMITTER_SCOPE「短期经营激励只能由娱乐平台公司的人员提交，派驻期内的人员不能提交」，先于幂等重放判（换人拿同一幂等键也越不过）；版本不存在的 404 DISTRIBUTION_SCHEME_NOT_FOUND 也先于幂等重放。同一幂等键重放返回原申请。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，同一事务即批准，返回 status=approved，不用再调 settlementConfigApprovePassIncentive；方案草案仍须另行转正。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -54784,7 +54846,7 @@ paths:
         - settlement
       operationId: settlementConfigSaveDistributionNoticePeriod
       summary: 维护通票分账方案通告期
-      description: 第十八批第 2 条(ENUM:52):档位表与第一段名单变更共用的通告期,出厂一个月;period_value、period_unit(day/month)与上下限 min_value/max_value 须同时填写,1≤下限≤通告期≤上限。 第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：不再就地改写现行通告期，改动只落全平台一个草案槽（再存覆盖同一草案），经 settlementConfigActivateDraft（config_type=distribution_notice_period）他人复核批准时生效起始日期等于平台默认当前营业日的当场生效（同一事务转正、原生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期（按平台默认营业日）由系统转正、原生效行软替换 inactive 留库（留痕 settlement.config.version.effective）；返回现行生效的通告期（period_value、period_unit、min_value、max_value），不是草案。effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功留痕 business_id 为草案 id，元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；2026-12-15 18DR 控制席判定第 9 点）：effective_from 可填当天（按平台默认营业日，与 settlementConfigScopeBusinessDate 不带参数返回的营业日同一判断）；这里的生效起始日期是通告期这个配置自己的生效日，档位表与第一段名单、金额的变更仍须提前通告、经通告期后生效，不受影响；批准时已过的 409 见 settlementConfigActivateDraft。
+      description: 第十八批第 2 条(ENUM:52):档位表与第一段名单变更共用的通告期,出厂一个月;period_value、period_unit(day/month)与上下限 min_value/max_value 须同时填写,1≤下限≤通告期≤上限。 第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：不再就地改写现行通告期，改动只落全平台一个草案槽（再存覆盖同一草案），经 settlementConfigActivateDraft（config_type=distribution_notice_period）他人复核批准时生效起始日期等于平台默认当前营业日的当场生效（同一事务转正、原生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期（按平台默认营业日）由系统转正、原生效行软替换 inactive 留库（留痕 settlement.config.version.effective）；返回现行生效的通告期（period_value、period_unit、min_value、max_value），不是草案。effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于平台默认当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功留痕 business_id 为草案 id，元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；2026-12-15 18DR 控制席判定第 9 点）：effective_from 可填当天（按平台默认营业日，与 settlementConfigScopeBusinessDate 不带参数返回的营业日同一判断）；这里的生效起始日期是通告期这个配置自己的生效日，档位表与第一段名单、金额的变更仍须提前通告、经通告期后生效，不受影响；批准时已过的 409 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，同一事务即批准，不用再调 settlementConfigActivateDraft：生效起始日期等于当天的当场生效、返回的就是新通告期，晚于当天的待生效、返回的仍是现行值；其余账号照旧须他人复核转正。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -55100,7 +55162,7 @@ paths:
         - settlement
       operationId: getSettlementBillReview
       summary: "月度结算单审阅明细"
-      description: "第十八批 AI 段 237-R2（BSM:1754「通票结算审阅」行「财务侧设置独立审阅台账，按项目、经营域、责任主体和实际提供方列明第三方渠道费用、域间份额、域内分配、内部结算价权益、酒吧入场可分配池和责任主体承担的差额」）：某张月度结算单的审阅明细，只读，不落审计事件；项目、酒吧入场可分配池与整单渠道费用见结算单头（listSettlementBills）。data 分三段：domain_shares（经营域份额，每业态一行；第十八批 DT 段第 504 条 504-R1（BSM:1755「按项目、经营域、责任主体和实际提供方列明第三方渠道费用、域间份额……和责任主体承担的差额」；ENUM:32；ENUM:195；规矩 18）：「其他」按核销那一刻商户档案的主管公司各一行（到期未核销归属按到期作业固化的主管公司），business_format 仍为 other、beneficiary_kind 为 entity、beneficiary_entity_id 为该主管公司，商户档案没填主管公司的合成一行、beneficiary_entity_id 为空；主管公司就是本单通票收款主体（娱乐平台公司）的那行域间份额记 0、不并入到期未核销归属；按 business_format、beneficiary_entity_id 排序）：business_format、beneficiary_kind（entity 归属主体／per_merchant 逐商户）、beneficiary_entity_id 与 beneficiary_entity_name（可空）、gross_revenue_cent、channel_fee_cent（第三方渠道费用）、route_fee_cent（通路费）、comp_service_fee_cent（综合服务费）、gift_cost_cent、gift_actual_paid_cent、net_revenue_cent（净份额）、inter_entity_net_cent（域间份额）、recovery_net_cent（int64，撤销追收：原月已过账后撤销核销、在本月按原月重算追回的域间份额，为负；本月没有追收为 0；第十八批 DN 段第 503 条，追-67）、unverified_net_cent（到期未核销归属）、internal_settled_cent（按内部结算价直付额）、difference_cent（责任主体承担（负）或所得（正）的差额＝net_revenue_cent−internal_settled_cent，internal_settled_cent 为 0 时为空）；allocations（域内分配，本单各商户分账明细）：merchant_id、merchant_name、business_format、distribution_method（by_rank_tier／by_venue_per_guest／by_fixed_amount／exclusive_full／exclusive_recovery／pooled_recovery／pooled_resume）、verified_count、guest_count、rank_no（可空）、final_amount_cent、single_bar_route_fee_cent、single_bar_channel_fee_cent、status（draft／posted／reversed）；internal_price_by_provider（按实际提供方的内部结算价权益，月窗同该单月结）：merchant_id、merchant_name、business_format、gift_drink_paid_cent（赠饮兑付应付净额）、paid_direct_settled_cent（有价权益按内部结算价直付额，差额由该域归属主体承担）、free_direct_settled_cent（零元平台出资直付额，娱乐平台公司承担）；单一酒吧门票行是门票票款，不进此段。 第十八批 DH 段第 395 条 E1-R11（追-67、追-68）另两段：retro_lines（本单上的票务追溯行；原月单不动，差额列在执行月的单上，补一条、退一条不相抵，不进单头合计）：id、bill_id、application_id（追溯申请编号）、line_type（adjust 追溯调整／reversal 追溯冲回）、kind（exclusive 单店门票结付／pooled 通票分账／inter_entity 组合通票域间份额／unverified 到期未核销票款归属／self_collected 到期未核销票款（自收）／self_deduction 未核销减除／self_undistributed 未分配／self_rounding 尾差／self_overflow 超池贴补／income_rest 业态份额余数／income_service_fee 门票综合服务费／income_gift 赠送权益预估成本／cost_channel 渠道费）、merchant_id 与 merchant_project_id（商户所属综合体）、business_format、entity_id（受益主体；「其他」的差额行与冲回行按主管公司各一行、冲回只冲同一主管公司的差额，到期差额主管公司就是娱乐平台公司的记 self_collected，第十八批 DT 段 504-R3）、amount_cent（正为补、负为退）、status（draft 待过账／posted 已过账／memo 只列示不入账）、ar_ap_item_id（过账后的往来）、months（所属原月 YYYY-MM 数组），可空的为空；retro_of_this_bill（别的月的单里回头改到本单所属月份的追溯行，金额取本月那部分）：application_id、bill_id（执行月的单）、bill_month（YYYY-MM）、line_type、kind、merchant_id、business_format、amount_cent。第十八批 DH 段第 395 条 E1P-R7（追-67、追-68）另两段：internal_price_retro_by_provider（本单账期月里通票送酒、通票指定本店的套餐两类内部结算价追溯台账行店家那一层按提供方合计，应付为正、应收为负、含冲回；代付层（餐饮零售的城市项目公司、「其他」的商户档案主管公司，第十八批 DT 段 525-R1）不在内；单头、月合计与份额行一律不含）：merchant_id、merchant_name、gift_drink_retro_cent（通票送酒）、exclusive_item_retro_cent（通票指定本店的套餐）；internal_price_retro_of_this_bill（明细营业日落在本单账期月、已执行的这两类追溯，按申请、执行月、提供方汇总，执行时的数）：application_id、bill_month（执行月 YYYY-MM）、merchant_id、merchant_name、impact_cent（正为补、负为退）。权限 finance.settlement.view，另限平台范围（列各家分得金额，ENUM:52「仅其他酒吧分得的具体金额不对其开放」）：无权限 403 PERMISSION_DENIED，商户账号或外包供应商 403 PLATFORM_SCOPE_REQUIRED；结算单不存在 404 SETTLEMENT_BILL_NOT_FOUND。 第十八批 DD 段第 458 条（PGM:659；PGM:682；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：平台管理员与最高权限不限；其余账号按 finance.settlement.view 可触及的综合体判定，结算单所属综合体不在可触及范围、或平台单而其出单那刻已启用的综合体不全在范围内的 403 CROSS_PROJECT_FORBIDDEN；没有项目归属的 403 PROJECT_SCOPE_REQUIRED；不存在的单照旧 404 SETTLEMENT_BILL_NOT_FOUND。"
+      description: "第十八批 AI 段 237-R2（BSM:1754「通票结算审阅」行「财务侧设置独立审阅台账，按项目、经营域、责任主体和实际提供方列明第三方渠道费用、域间份额、域内分配、内部结算价权益、酒吧入场可分配池和责任主体承担的差额」）：某张月度结算单的审阅明细，只读，不落审计事件；项目、酒吧入场可分配池与整单渠道费用见结算单头（listSettlementBills）。data 分三段：domain_shares（经营域份额，每业态一行；第十八批 DT 段第 504 条 504-R1（BSM:1755「按项目、经营域、责任主体和实际提供方列明第三方渠道费用、域间份额……和责任主体承担的差额」；ENUM:32；ENUM:195；规矩 18）：「其他」按核销那一刻商户档案的主管公司各一行（到期未核销归属按到期作业固化的主管公司），business_format 仍为 other、beneficiary_kind 为 entity、beneficiary_entity_id 为该主管公司，商户档案没填主管公司的合成一行、beneficiary_entity_id 为空；主管公司就是本单通票收款主体（娱乐平台公司）的那行域间份额记 0、不并入到期未核销归属；按 business_format、beneficiary_entity_id 排序）：business_format、beneficiary_kind（entity 归属主体／per_merchant 逐商户）、beneficiary_entity_id 与 beneficiary_entity_name（可空）、gross_revenue_cent、channel_fee_cent（第三方渠道费用）、route_fee_cent（通路费）、comp_service_fee_cent（综合服务费）、gift_cost_cent、gift_actual_paid_cent、net_revenue_cent（净份额）、inter_entity_net_cent（域间份额）、recovery_net_cent（int64，撤销追收：原月已过账后撤销核销、在本月按原月重算追回的域间份额，为负；本月没有追收为 0；第十八批 DN 段第 503 条，追-67）、unverified_net_cent（到期未核销归属）、internal_settled_cent（按内部结算价直付额）、difference_cent（责任主体承担（负）或所得（正）的差额＝net_revenue_cent−internal_settled_cent，internal_settled_cent 为 0 时为空）；allocations（域内分配，本单各商户分账明细）：merchant_id、merchant_name、business_format、distribution_method（by_rank_tier／by_venue_per_guest／by_fixed_amount／exclusive_full／exclusive_recovery／pooled_recovery／pooled_resume）、verified_count、guest_count、rank_no（可空）、final_amount_cent、single_bar_route_fee_cent、single_bar_channel_fee_cent、status（draft／posted／reversed）；internal_price_by_provider（按实际提供方的内部结算价权益，月窗同该单月结）：merchant_id、merchant_name、business_format、gift_drink_paid_cent（赠饮兑付应付净额）、paid_direct_settled_cent（有价权益按内部结算价直付额，差额由该域归属主体承担）、free_direct_settled_cent（零元平台出资直付额，娱乐平台公司承担）；单一酒吧门票行是门票票款，不进此段。 第十八批 DH 段第 395 条 E1-R11（追-67、追-68）另两段：retro_lines（本单上的票务追溯行；原月单不动，差额列在执行月的单上，补一条、退一条不相抵，不进单头合计）：id、bill_id、application_id（追溯申请编号）、line_type（adjust 追溯调整／reversal 追溯冲回）、kind（exclusive 单店门票结付／pooled 通票分账／inter_entity 组合通票域间份额／unverified 到期未核销票款归属／self_collected 到期未核销票款（自收）／self_deduction 未核销减除／self_undistributed 未分配／self_rounding 尾差／self_overflow 超池贴补／income_rest 业态份额余数／income_service_fee 门票综合服务费／income_gift 赠送权益预估成本／cost_channel 渠道费）、merchant_id 与 merchant_project_id（商户所属综合体）、business_format、entity_id（受益主体；「其他」的差额行与冲回行按主管公司各一行、冲回只冲同一主管公司的差额，到期差额主管公司就是娱乐平台公司的记 self_collected，第十八批 DT 段 504-R3）、amount_cent（正为补、负为退）、status（draft 待过账／posted 已过账／memo 只列示不入账）、ar_ap_item_id（过账后的往来）、months（所属原月 YYYY-MM 数组），可空的为空；retro_of_this_bill（别的月的单里回头改到本单所属月份的追溯行，金额取本月那部分）：application_id、bill_id（执行月的单）、bill_month（YYYY-MM）、line_type、kind、merchant_id、business_format、amount_cent。第十八批 DH 段第 395 条 E1P-R7（追-67、追-68）另两段：internal_price_retro_by_provider（本单账期月里通票送酒、通票指定本店的套餐两类内部结算价追溯台账行店家那一层按提供方合计，应付为正、应收为负、含冲回；代付层（餐饮零售的城市项目公司、「其他」的商户档案主管公司，第十八批 DT 段 525-R1）不在内；单头、月合计与份额行一律不含）：merchant_id、merchant_name、gift_drink_retro_cent（通票送酒）、exclusive_item_retro_cent（通票指定本店的套餐）；internal_price_retro_of_this_bill（明细营业日落在本单账期月、已执行的这两类追溯，按申请、执行月、提供方汇总，执行时的数）：application_id、bill_month（执行月 YYYY-MM）、merchant_id、merchant_name、impact_cent（正为补、负为退）。权限 finance.settlement.view，另限平台范围（列各家分得金额，ENUM:52「仅其他酒吧分得的具体金额不对其开放」）：无权限 403 PERMISSION_DENIED，商户账号与没划审计时段的外包供应商 403 PLATFORM_SCOPE_REQUIRED；结算单不存在 404 SETTLEMENT_BILL_NOT_FOUND。 第十八批 DD 段第 458 条（PGM:659；PGM:682；PGM:744「前端隐藏只是辅助，后端接口必须独立校验。」）：平台管理员与最高权限不限；其余账号按 finance.settlement.view 可触及的综合体判定，结算单所属综合体不在可触及范围、或平台单而其出单那刻已启用的综合体不全在范围内的 403 CROSS_PROJECT_FORBIDDEN；没有项目归属的 403 PROJECT_SCOPE_REQUIRED；不存在的单照旧 404 SETTLEMENT_BILL_NOT_FOUND。第十八批 FS 段第 579 条（PGM:682「外部审计/监管只能查看划定的范围与时间段」；2026-12-01 判-3「划了哪些就给哪些」；第十八批裁决 77）：外审数据时段生效的账号（见 x-contract-rules 的 auditDataWindowRule，含划了时段且挂外审角色的员工）可读，先核综合体（403 CROSS_PROJECT_FORBIDDEN），再核账期（起止两端）整段落在时段内，否则 403 OUT_OF_AUDIT_DATA_WINDOW。"
       x-auth-context: staff-token
       x-permission: finance.settlement.view
       x-data-scope: platform
@@ -55115,6 +55177,7 @@ paths:
         - PROJECT_SCOPE_REQUIRED
         - CROSS_PROJECT_FORBIDDEN
         - SETTLEMENT_BILL_NOT_FOUND
+        - OUT_OF_AUDIT_DATA_WINDOW
       parameters:
         - name: id
           in: path
@@ -55296,7 +55359,7 @@ paths:
       summary: 维护赠送权益预估成本预扣规则(草案)
       description: 结算配置中心 S6(V373)：按 项目公司 × 票种 配置通票分账池前预扣的「赠送权益预估成本」(归娱乐平台公司)。两模式二选一：by_item 按件计＝票面各权益数量 ×
         可用次数 × 提供方内部结算价之和(金额由票面推导,不接受手填整额)；by_ticket_amount
-        按票计＝该票种赠送部分的售价整额(必填,0=预扣关闭)。差额处理规则只收 platform_absorb(差额留娱乐平台公司)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136「补上下限」）：按票计须同时填写赠送整额、下限、上限（ticket_gift_amount_min_cent、ticket_gift_amount_max_cent，分），满足 0 ≤ 下限 ≤ 整额 ≤ 上限，否则 400 VALIDATION_FAILED「按票计须同时填写赠送整额、下限、上限，满足 0 ≤ 下限 ≤ 整额 ≤ 上限」；按件计三项都不收，400 VALIDATION_FAILED「按件计由票面推导，不填整额与上下限」。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DO 段第 520 条 520-R1（追-142「算 3 杯」；BSM:780「该窗口内票面附带的各项权益按完整一份配足」）：按件计每次入场各算一份，三次票送一杯可用 3 次的赠饮按 3 杯计；售票池快照、试算与池不变负闸同一口径。 第十八批 DO 段第 521 条 521-R1（追-143「追溯不套，格子删掉，登记」；第十八批裁决 11「相关选项与说明一起删掉」）：赠送规则不再有每月封顶，请求多带 monthly_cap_amount_cent 时忽略，不落库、不进留痕、待复核摘要不显示，不报错。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=pass_gift_cost，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。
+        按票计＝该票种赠送部分的售价整额(必填,0=预扣关闭)。差额处理规则只收 platform_absorb(差额留娱乐平台公司)。落草案(is_draft=TRUE,不动生效行),须经差人复核转正后生效。 第十八批 BQ 段第 371 条 371-R1（BSM:521「必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效」；ENUM:187 按营业日）：effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于该配置范围当前营业日（填了 project_id 按该综合体营业日，空即全平台行按平台默认营业日） 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。复核批准（settlementConfigActivateDraft）时生效起始日期等于该范围当前营业日的当场生效（同一事务转正、同范围旧生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，生效值不变），到生效起始日期（按营业日）由系统转正，同范围旧生效行软替换 inactive 留库；同一范围同一生效日后批准的覆盖先批准的。成功留痕元数据另带 effective_from。 第十八批 DH 段第 395 条 E1-GC-R5（追-136「补上下限」）：按票计须同时填写赠送整额、下限、上限（ticket_gift_amount_min_cent、ticket_gift_amount_max_cent，分），满足 0 ≤ 下限 ≤ 整额 ≤ 上限，否则 400 VALIDATION_FAILED「按票计须同时填写赠送整额、下限、上限，满足 0 ≤ 下限 ≤ 整额 ≤ 上限」；按件计三项都不收，400 VALIDATION_FAILED「按件计由票面推导，不填整额与上下限」。 第十八批 DH 段第 395 条 E1-GC-R5（追-136；2026-12-02 GC-Q1）：落草案前先试算，本草案批准为待生效后连同已批待生效的赠送权益预估成本、渠道费两层、门票综合服务费与内部结算价按生效日逐日试，会让可售通票最不利的一张票可分配池变负的 409 PASS_POOL_NEGATIVE（列出票名、综合体、最低实付、池差与自哪天起，最多 5 个，其余写等 N 个），草案不落。 第十八批 DO 段第 520 条 520-R1（追-142「算 3 杯」；BSM:780「该窗口内票面附带的各项权益按完整一份配足」）：按件计每次入场各算一份，三次票送一杯可用 3 次的赠饮按 3 杯计；售票池快照、试算与池不变负闸同一口径。 第十八批 DO 段第 521 条 521-R1（追-143「追溯不套，格子删掉，登记」；第十八批裁决 11「相关选项与说明一起删掉」）：赠送规则不再有每月封顶，请求多带 monthly_cap_amount_cent 时忽略，不落库、不进留痕、待复核摘要不显示，不报错。 第十八批 DP 段第 512 条 512-R1、512-R4（规矩 62「……会超池时可提申请，填理由、列出哪些票每份超多少，有平台审批权限的人批了才生效，超出部分由娱乐平台公司贴；批准的超出额记下来，之后的改动不得再超过它；最高权限本人改的直接生效。」；ENUM:52「超池的判定与审批一律在事前完成」；2026-12-10 18DP 控制席判定第 1 点）：落草案时在负池之外按生效档同口径另试超池——逐日（今天、各排期生效日、已通告方案的生效营业日、每期已批短期经营激励的到期营业日）取当天在用方案版本第一段对每张票的应分合计，超过最不利一份可分配池、且超过该版该票该综合体的批准额（当期已批短期经营激励试算的该票每份超出，与已批超池审批的最大超出额取大；超池审批的批准额不设期限，当初那笔改动作废也照算）的即超池；负池照旧 409 PASS_POOL_NEGATIVE、草案不落，超池的照样落草案、照样送审，data 为 PoolOverflowResult——draft_id（落地草案编号）与 pool_overflow（逐票超池明细 PoolOverflowLine，按日期排，没有为空数组），页面当场提示「已照存，须先提交超池审批申请，批准后才能生效」并给提交超池审批申请（settlementConfigSubmitPoolOverflowApplication，change_type=pass_gift_cost，change_id=draft_id）入口；复核转正（settlementConfigActivateDraft）时仍超过批准额的 409 PASS_POOL_OVERFLOW。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」；BSM:521「新版本只对生效日之后发生的业务适用」）：effective_from 可填当天（按该配置范围营业日，与 settlementConfigScopeBusinessDate 返回的营业日同一判断）；填当天的自批准那一刻起对之后发生的单生效，当天批准前已发生的单不回算（要追到批准之前须走追溯申请）；批准时已过（早于当天）的 409 SETTLEMENT_CONFIG_EFFECTIVE_DATE_PASSED 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，落草案后在同一事务里即转正，不用再调 settlementConfigActivateDraft（转正的校验、生效规则与留痕不变）；其余账号照旧须他人复核转正。最高权限本人提交的改在转正那一步按生效档试池：会变负的照旧 409 PASS_POOL_NEGATIVE、草案不落；超池的直接生效并自动记一份已批准的超池审批申请，响应的 pool_overflow 为空数组。
       x-auth-context: staff-token
       x-permission: settlement.config.manage
       x-data-scope: platform
@@ -56282,7 +56345,7 @@ paths:
         - settlement
       operationId: listInternalPayDayRules
       summary: 查三个付账日与钱路指派规则(含待审与历史版本)
-      description: "BSM L1673/L1683：三个付账日(全平台统一可配，初始 5/15/25 日)与各钱路(应收应付来源)的次月出账日及财务指定付账日规则，按生效起始日版本化，含待审、已批、驳回。平台范围。 财务可随时提交新版规则，另一名财务审批，最高权限本人提交的沿用本人可批特例。新版本只管生效后新挂的账。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。待审的指派规则生效起日已过时，页面标明原因，并停用批准按钮。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。"
+      description: "BSM L1673/L1683：三个付账日(全平台统一可配，初始 5/15/25 日)与各钱路(应收应付来源)的次月出账日及财务指定付账日规则，按生效起始日版本化，含待审、已批、驳回。平台范围。 财务可随时提交新版规则，另一名财务审批，最高权限本人提交的即批准（第十八批 FS 段第 600 条，BSM:576）。新版本只管生效后新挂的账。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。待审的指派规则生效起日已过时，页面标明原因，并停用批准按钮。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。"
       x-permission: settlement.config.view
       x-data-scope: platform
       x-terminal-allowed:
@@ -56305,7 +56368,7 @@ paths:
         - settlement
       operationId: submitInternalPayDayRule
       summary: 提交三个付账日或钱路指派规则(待另一人审批)
-      description: "第十八批 EA 段第 632、730 条。财务可随时提交新版规则，另一名财务审批，最高权限本人提交的沿用本人可批特例。新版本只管生效后新挂的账。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。kind=pay_days 填 first_pay_day、second_pay_day、third_pay_day，按升序填写每月 1 至 28 日，批准当日生效。kind=route 填 route、statement_day、pay_slot 和 effective_from，起始日期不得早于所属范围当前营业日。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。提交和批准时校验生效后首个完整账期，按异议期上限推算，三个付账日均无法满足先后顺序则返回 400 PAY_DAY_ORDER_UNSATISFIABLE，缺已审批日历返回 400 WORKING_CALENDAR_MISSING。到期日必须晚于实际可见日且不早于异议届满日，异议期为零也不在出账当天到期。指定日不满足顺序时，取下一满足条件的付账日，再顺延到银行工作日。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。"
+      description: "第十八批 EA 段第 632、730 条。财务可随时提交新版规则，另一名财务审批；最高权限本人提交的，同一事务即批准，返回 status=approved（第十八批 FS 段第 600 条，BSM:576）。新版本只管生效后新挂的账。已有付款时点保留，未付清的普通内部应付由 changeInternalPayablePayDay 逐笔调整。kind=pay_days 填 first_pay_day、second_pay_day、third_pay_day，按升序填写每月 1 至 28 日，批准当日生效。kind=route 填 route、statement_day、pay_slot 和 effective_from，起始日期不得早于所属范围当前营业日。通票分账 ticket_distribution、分账追收 ticket_distribution_recovery 和通票赠饮 pass_drink_settlement 共用前者的出账日，付账顺位 pay_slot 各自指定。后两项可省略 statement_day，传入不同日期则拒绝。提交和批准时校验生效后首个完整账期，按异议期上限推算，三个付账日均无法满足先后顺序则返回 400 PAY_DAY_ORDER_UNSATISFIABLE，缺已审批日历返回 400 WORKING_CALENDAR_MISSING。到期日必须晚于实际可见日且不早于异议届满日，异议期为零也不在出账当天到期。指定日不满足顺序时，取下一满足条件的付账日，再顺延到银行工作日。第十八批 EA 段。merchant_fee 为商户费用汇总，turnover_rent 为营业额抽成，均按项目配置。项目编号、出账日和上下限必填，按项目营业日校验生效日期。指定的付款日须在实际出账日之后且不早于异议期届满日。不满足时按批准的三个付款日依次顺延，遇非银行工作日再顺延。"
       x-permission: settlement.config.manage
       x-data-scope: platform
       x-terminal-allowed:
@@ -56508,7 +56571,7 @@ paths:
       operationId: saveSettlementObjectionPeriod
       summary: 配置非积分商户账单异议期及上下限(按项目)
       description: BSM L1597「须同时配置上下限」：工作日数与上下限同时填写，0 ≤ 下限 ≤ 日数 ≤ 上限，否则 400 VALIDATION_FAILED；保存时以上限复核付账日顺序(400
-        PAY_DAY_ORDER_UNSATISFIABLE)；不带 project_id 取本人项目，项目须在入口权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。 第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：不再就地改写现行异议期，改动只落本项目一个草案槽（再存覆盖同一草案），经 settlementConfigActivateDraft（config_type=objection_period）他人复核批准时生效起始日期等于本项目当前营业日的当场生效（同一事务转正、本项目原生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期（按本项目营业日）由系统转正、本项目原生效行软替换 inactive 留库（留痕 settlement.config.version.effective）；以上限复核付账日顺序改为自生效起始日期起算；返回现行生效的异议期，不是草案。effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于本项目当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按本项目营业日，与 settlementConfigScopeBusinessDate 带 project_id 返回的营业日同一判断）；批准时已过的 409 见 settlementConfigActivateDraft。
+        PAY_DAY_ORDER_UNSATISFIABLE)；不带 project_id 取本人项目，项目须在入口权限码可触及范围内（含可跨项目角色勾选的项目），否则 403 CROSS_PROJECT_FORBIDDEN。 第十八批 CB 段第 398 条 398-R1（BSM:521「所有涉及钱的配置一律版本化：每次改动生成新版本，必须填写生效起始日期，并先存为草案、经高敏权限“转正”审批通过后按指定日期生效，不即改即生效。」「无法判断是否涉及钱的，一律按涉及钱处理。」）：不再就地改写现行异议期，改动只落本项目一个草案槽（再存覆盖同一草案），经 settlementConfigActivateDraft（config_type=objection_period）他人复核批准时生效起始日期等于本项目当前营业日的当场生效（同一事务转正、本项目原生效行软替换 inactive 留库，留痕 settlement.config.version.effective），晚于的批准后待生效（status=scheduled，现行值不变），到生效起始日期（按本项目营业日）由系统转正、本项目原生效行软替换 inactive 留库（留痕 settlement.config.version.effective）；以上限复核付账日顺序改为自生效起始日期起算；返回现行生效的异议期，不是草案。effective_from（生效起始日期，年-月-日）必填，缺了 400 VALIDATION_FAILED（effective_from is required）；不是有效日期 400 VALIDATION_FAILED「生效起始日期须为有效日期」；早于本项目当前营业日 400 VALIDATION_FAILED「生效起始日期不得早于今天（按营业日）」。成功留痕元数据另带 effective_from。 第十八批 DR 段第 622 条 622-R1（看-1、看-2 操作员原话「如果设置的日期是当天啊，那么当天就可以生效；如果不是当天，那么就是第二天生效」）：effective_from 可填当天（按本项目营业日，与 settlementConfigScopeBusinessDate 带 project_id 返回的营业日同一判断）；批准时已过的 409 见 settlementConfigActivateDraft。第十八批 FS 段第 600 条（BSM:576「持授权 U 盘密钥的最高权限本人发起的操作，不需要经过任何审批。」；第十八批裁决 74「最高权限本人提交即生效」）：最高权限本人提交的，同一事务即批准，不用再调 settlementConfigActivateDraft：生效起始日期等于当天的当场生效、返回的就是新异议期，晚于当天的待生效、返回的仍是现行值；其余账号照旧须他人复核转正。
       x-permission: settlement.config.manage
       x-data-scope: project
       x-terminal-allowed:
@@ -98113,7 +98176,7 @@ x-contract-rules:
   authContextExtension: "`x-auth-context` 表达 customer-token/device-credential/open-app-credential/webhook-signature 等鉴权上下文"
   requestBodyRule: 所有 P0 写接口必须使用字段级 requestBody schema，不得使用 GenericWrite 作为正式编码输入
   idempotencyRule: x-idempotency-required=true 的接口必须校验 X-Idempotency-Key，并保证重试返回一致结果+全链路留痕
-  auditDataWindowRule: 外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、派驻人员非报酬费用逐人统计（按月整月）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、可登记给派驻人员的普通出库清单（按出库时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。外审账号只能查看（第十八批 EK 段第 683 条 683-R1、683-R2；PGM:682「两类都只能查看、不能修改任何业务数据」）：外审账号新得的权限只能是查看、读取、导出类（权限编码最后一段是 view、read、export，或在其后带一个下划线后缀，如 view_raw），另放行管理本机构下属账号的 partner.subordinate.manage；命中其他权限 409 AUDIT_ACCOUNT_VIEW_ONLY（外审账号只能查看，不能授以下权限：＜用户名（权限中文名，顿号分隔）＞）。各授权入口先判这一条、再判时段，最高权限同判；他本来就有的权限不重判；授权申请获批落地时再判一次（见 reviewAccessGrantRequest）。外包账号由装外部审计角色、套外部审计模板或绑外部审计机构变成外审的，已有的修改类权限须先收回，否则同样 409（外审账号只能查看，请先收回以下权限：＜用户名（权限中文名，顿号分隔）＞）。
+  auditDataWindowRule: 外审数据时段（第 372 条；PGM:682「外部审计/监管只能查看划定的范围与时间段」；第十八批裁决 77「开外审权限必须划定数据起止日期，各清单、明细、导出只看得到这段时间发生的记录；没有发生日期的资料照常显示」）：只对已由 setAuditDataWindow 划定时段的外部人员账号（outsourced_vendor），以及已划定时段且挂着外审角色、模板或岗位期间的员工账号（staff：装配外部审计角色 role_auditor_external（含岗位派生）或套用外部审计模板 tpl_auditor_external（含直接复制件）期间，摘掉即恢复；第十八批 DK 段第 613 条 613-R1，判-3「全部加时段」）生效，时段按北京时间自然日、起止两端都含；平台管理员、最高权限、商户与客人账号，以及未挂外审角色、模板、岗位的员工账号不受限。已承载的读取入口里，有发生日期的清单只列时段内发生的记录（分页结果与 total 同一条件，子清单按子记录自身时刻）；导出与清单同取数，导出记录 filters 记 data_window；明细在项目与商户范围判定之后，时段外 403 OUT_OF_AUDIT_DATA_WINDOW（该记录不在划定的数据时段内）；没有发生日期的资料（规则设置、设备台账、平面图等）照常显示。各入口取哪一列作发生时间在该操作描述里逐段标明（已承载：应收应付台账与其导出、收付款流水、内部应付执行、付款确认、对账批次与差异、财务退款、操作留痕查询与导出、证据事件、证据时间线、票务订单、已发放权益、核销记录、门票退款、通票安全事件、通票结算流水与月度结算单头、结算单审阅明细（按账期整段，时段外 403）、开票清单与其导出、工资银行付款明细、积分追回明细、持股分红（分红单与留存台账按账期整段，详情时段外 403；暂不分红登记按所暂停账期整段；关停结算按关店最后营业日；借款按出借日，分红单详情随单列的借款不另筛）、商户费用台账（按月整月，汇总与关账锁所选月不整月返回空）、派驻人员非报酬费用逐人统计（按月整月）、酒吧订单、挂起订单风险看板与其导出、酒吧小费与服务费月结、酒吧开台会话、酒吧订台、游乐场次、场次结束原件与未履约事项、游乐核销记录、游乐在玩人数释放记录、全园故障状态与其留痕、全园故障补偿批次与补偿记录、游乐当班未抽检记录、游乐设备分级申请与历史、游乐设备停运与停用记录、游乐安全巡检、游乐巡检到期任务、游乐维保记录、游乐团体预订、游乐事故与设备故障、库存隔离实物与处置记录、跨主体调拨与借调单（含详情与签收差异处理）、库存盘点单（含差异明细）、库存流水（按建立时刻）、可登记给派驻人员的普通出库清单（按出库时刻）、出库成本汇总与吧台消耗统计（所选期间与时段取交集，无交集给 0 或空）、合同关键日期与到期提醒（按到期日）、平面图导入任务（含候选明细）、开票按主体汇总与已超开（开票期间整段）、停车记录（入场时刻，车位占用照常）、停车消费抵免（营业日）、储值流水（发生时刻，变动后本金与赠送金仍按该卡全部流水累计）、经销订单、超额收款与询价（建立时刻；订单详情及其明细行、付款、退款、发货签收、发票、可退来源、对方确认留证随订单，订单在时段内全列、不按子记录自身时刻截，时段外 403）、经销退货单（建立时刻；详情、明细行与退货财务随退货单）、演出场次（演出日，详情随场次）、终端策略违规（发生时刻）、门票转赠记录与票券实例（建立时刻）、对接订单回流与未归属回流、重试与补偿任务、对账差异、设备事件、离线同步批次、机器人任务与任务事件、券核销、企业微信会话、消息与风险命中（建立时刻；对接设备、零售商品、摄像头与企业微信绑定是台账，照常）、对接对账批次（账期整段）、视频时间锚点（事件时刻）、主管复核待办、原件与审批链（发起时刻（复核单建立时刻，审批办结后不变）；复核策略与审批时限照常）、员工考勤（打卡时刻）、员工派驻（派驻开始日）、看他人的工作手机回执与回执复核（收到时刻，看本人的照常）、授权申请清单与授权汇总（建立时刻，与近 N 天取交集）），未标明的入口尚未承载。给外部审计账号开查看权限前须先划定，否则 409 AUDIT_DATA_WINDOW_REQUIRED。外审账号只能查看（第十八批 EK 段第 683 条 683-R1、683-R2；PGM:682「两类都只能查看、不能修改任何业务数据」）：外审账号新得的权限只能是查看、读取、导出类（权限编码最后一段是 view、read、export，或在其后带一个下划线后缀，如 view_raw），另放行管理本机构下属账号的 partner.subordinate.manage；命中其他权限 409 AUDIT_ACCOUNT_VIEW_ONLY（外审账号只能查看，不能授以下权限：＜用户名（权限中文名，顿号分隔）＞）。各授权入口先判这一条、再判时段，最高权限同判；他本来就有的权限不重判；授权申请获批落地时再判一次（见 reviewAccessGrantRequest）。外包账号由装外部审计角色、套外部审计模板或绑外部审计机构变成外审的，已有的修改类权限须先收回，否则同样 409（外审账号只能查看，请先收回以下权限：＜用户名（权限中文名，顿号分隔）＞）。
   terminalAllowedRule: x-terminal-allowed 只能使用 unified-standards-baseline D5 的 11 个终端码；设备能力写入
     x-device-capability，服务端/监控调用写入 x-invocation-channel。
   authContextRule: 每个 operation 必须显式声明 x-auth-context，允许值为

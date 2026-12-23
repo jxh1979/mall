@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.04
+// 文件版本：V0.05
 
 import static com.complex.platform.support.DailyCloseFixture.markRangeFinal;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -379,6 +379,30 @@ class TurnoverRentGeneralCardBonusProdHttpTests {
             soft.assertThat(rent).as("抽成按 300 元").isEqualTo(3_000L);
             soft.assertThat(snapshot).as("逐笔快照净额").isEqualTo(30_000L);
         });
+    }
+
+    /**
+     * 第十八批 FS 段第 723 条（ENUM:257「减去当期已成功的退款金额」；第十八批裁决 45）：刷卡付 300 元（折 50）后退一件 120 元回卡（冲回折扣 20）、再反结
+     * （没退的 180 元回卡，被退款占用的 120 元留存）、改收现金 180 元，仍是付清单：基数 300−20−(120−20)＝180 元，抽成 18 元；分红收入 180 元
+     * （改前整单被当成未付清，抽成报 TURNOVER_RENT_ZERO）。
+     */
+    @Test
+    void refundedThenReopenedAndResettledBillStillCountsInTurnoverRentAndDividend() throws Exception {
+        String returned = product("rrs_ret", "鸡尾酒拼盘", 12_000L);
+        String bill = bill("rrs", product("rrs_kept", "精酿啤酒塔", 18_000L), returned);
+        cardSettle(bill, "rrs", 30_000L);
+        JsonNode voided = voidItem(bill, returned, "rrs");
+        admitted(post("/api/v1/bar/bills/" + bill + "/reopen").with(applicant),
+                Map.of("idempotency_key", "gcb-reopen-" + s, "reason", "客人改付现金"), "bar.bill_reopen");
+        assertThat(cardBalance()).as("前置：退款与反结后储值整笔回卡").isEqualTo(PRINCIPAL + BONUS);
+        settle(bill, "rrs_cash", 18_000L, Map.of("payment_channel", "cash"));
+        Instant at = refundedAt(voided.path("bill_adjustment_id").asText());
+        settledAt(bill, at);
+        YearMonth month = barMonth(at);
+        monthReady(month);
+
+        assertThat(statement(month).path("statement").path("revenue_cent").asLong()).as("分红经营收入按退款后净额").isEqualTo(18_000L);
+        assertThat(rent(month)).as("抽成按 180 元").isEqualTo(1_800L);
     }
 
     /**

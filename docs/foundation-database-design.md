@@ -1,4 +1,4 @@
-# 地基系统数据库设计第一版 V0.04
+# 地基系统数据库设计第一版 V0.05
 
 > 2026-07-04 逻辑一致性修订：§2.1 organizations 表头加"已作废"内联标注（四层主体统一落 business_entities.entity_role，见 merchant-space-contract-model-v0.1 §5）；§2.0/2.5/2.7/2.8 空间四级模型表头加"已作废"内联标注（真实为扁平单表 spaces，status 仅 active/unavailable，消防容量落 spaces/venues 非 areas）；admission 两表已有作废标注不再重复。
 
@@ -1799,6 +1799,7 @@ V099 不新建表，仅向 V068 既有 `supervisor_review_policies` 补 `over_sp
 - 关键列（沿用 V068 表结构）：`policy_code`(唯一)、`action_type`、`object_type`、`trigger_mode`、`outcome`、`approval_level`、`required_level`、`enabled`。
 - 匹配约束：`JdbcAdmissionPolicyRepository.findEnabledPolicy` 按 (`action_type`,`object_type`) 命中且 `ORDER BY policy_code LIMIT 1`，每对仅生效一条；V099 仅补 V068 未占用的对。
 - 分配口径：可解析到 space 的对象（`bar_bill`/`amusement_maintenance_record`/`amusement_incident`/`amusement_group_booking`）走 `over_space`（上两级 `two_levels_up`,3）；其余（票务/财务/库存）走 `over_contract_scope`，财务类升至 `top_authority`,4。`outcome` 一律 `block`（进 supervisor_review）。
+- V969（2026-12-22，第十八批 FS 段第 679 条）停用其中游乐人工改判那一行（策略编码 `amusement_manual_override_over_scope`，只停用、不删行）：该入口已由 V433 下线，停用后审批时限清单不再列「游乐人工干预」。
 - 幂等：`ON CONFLICT (policy_code) DO NOTHING`。
 
 ### 11.2 积分入账引擎列（V100 → `customer_points_ledger` 新列）
@@ -2302,6 +2303,7 @@ V144 不新建表，仅为 §11.23 设备主数据管理 seed 两个权限码到
 | checked_at | 检查时间 |
 | 2026-12-22 | 改 | §6.9 | 终端由 10 端改为 11 端（含独立经销商 Web 门户 `dealer_portal`） | PGM「受控的十一类终端」；待开发清单第 787 条 |
 | 2026-12-22 | 实现现状 | §11.6 | V0.03：第十八批 EF 段第 475 条——游乐事件表与处置记录表补退场留存三列（V951） | BSM:1264；待开发清单第 475 条 |
+| 2026-12-22 | 改 | §11.1 | V099 准入策略一节补注游乐人工改判那一行已由 V969 停用 | 待开发清单第 679 条 |
 
 > 修订说明（2026-06-07 收口）：补 `approval_level` 字段。依据 finding annotation-5——§3.2.1.1 审批层级模型已声明「admission_audits 建议补 approval_level 字段记录本次实际上提到的相对档位」，但本表此前无该列，导致声称的落点未在表结构落地；现正式建列承载相对审批层级。
 

@@ -462,7 +462,8 @@ public class AnalyticsController implements com.complex.platform.security.Export
                     authorizationService.requirePermission("analytics.operating_params.manage");
                     authorizationService.requirePlatformScope();
                     requireIdempotencyKey(key);
-                    return operatingParamsService.upsertRevenueAttributionRule(request, authorizationService.currentActor().id());
+                    var actor = authorizationService.currentActor();
+                    return operatingParamsService.upsertRevenueAttributionRule(request, actor.id(), authorizationService.isMasterAuthority(actor));
                 }));
     }
 

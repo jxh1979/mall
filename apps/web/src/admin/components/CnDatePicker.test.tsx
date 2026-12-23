@@ -74,6 +74,18 @@ describe("CnDatePicker", () => {
     expect(onChange).toHaveBeenCalledWith("2030-08-15");
   });
 
+  // 第十八批 FS 段第 731 条（规矩 36「系统事先知道必被拒的先变灰」）：早于最早可选日的日子灰显、点了不取值。
+  it("min 之前的日子不可选，当天起可选", () => {
+    const onChange = vi.fn();
+    render(<CnDatePicker value="" today="2026-12-15" min="2026-12-15" onChange={onChange} data-testid="d" />);
+    fireEvent.click(screen.getByTestId("d"));
+    expect(screen.getByRole("button", { name: "14" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "14" }));
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "15" }));
+    expect(onChange).toHaveBeenCalledWith("2026-12-15");
+  });
+
   it("月模式点年标题下钻选年再选月回传 YYYY-MM", () => {
     const onChange = vi.fn();
     render(<CnDatePicker mode="month" value="2026-07" onChange={onChange} data-testid="m" />);

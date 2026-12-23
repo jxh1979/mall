@@ -1,6 +1,6 @@
 package com.complex.platform.finance;
 
-// 文件版本：V0.74
+// 文件版本：V0.75
 
 import com.complex.platform.access.AuthorizationService;
 import com.complex.platform.common.Hashing;
@@ -3593,6 +3593,9 @@ public class FinanceService implements TerminationSettlementPort {
             repository.saveTurnoverRentRuleTier(new TurnoverRentRuleTierRecord(
                     ruleId + "_t" + seq, ruleId, seq, t.upperBoundCent(), t.rateBps()));
             seq++;
+        }
+        if (refundEvents != null && authorizationService.isMasterAuthority(authorizationService.currentActor())) {
+            refundEvents.publishEvent(new TurnoverRentRuleDrafted(ruleId)); // 第 600 条：最高权限本人提交即转正
         }
         return rule;
     }

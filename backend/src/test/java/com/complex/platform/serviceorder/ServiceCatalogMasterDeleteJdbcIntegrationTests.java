@@ -1,6 +1,6 @@
 package com.complex.platform.serviceorder;
 
-// 文件版本：V0.01
+// 文件版本：V0.02
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -102,6 +102,13 @@ class ServiceCatalogMasterDeleteJdbcIntegrationTests {
         assertThat(events(item)).containsExactly("service.catalog.delete_request_failed");
     }
 
+    /** 第十八批 FS 段第 602 条（PGM:287）：删除审批只认最高权限本人，本码只剩管理费草案复核转正一个用处，中文名随用处。 */
+    @Test
+    void approvePermissionIsNamedAfterFeeDraftReview() {
+        assertThat(jdbc.queryForObject("SELECT permission_name FROM permissions WHERE permission_code = 'service.catalog.approve'", String.class))
+                .isEqualTo("复核转正服务目录管理费草案");
+    }
+
     // ---------- 夹具 ----------
 
     /** 已存档的服务目录项；pending=true 时另一位员工已申请删除、待审批。 */
@@ -111,7 +118,7 @@ class ServiceCatalogMasterDeleteJdbcIntegrationTests {
                 + " archived_at, archived_by, archive_reason, delete_status, delete_requested_by, delete_requested_at, delete_reason)"
                 + " VALUES (?, ?, 10000, 10, TRUE, 'none', 0, now(), ?, '停售', CASE WHEN ? THEN 'pending' ELSE 'none' END,"
                 + " CASE WHEN ? THEN ? END, CASE WHEN ? THEN now() END, CASE WHEN ? THEN '下架' END)",
-                id, "回归服务" + tag, requester, pending, pending, requester, pending, pending);
+                id, "回归服务" + s, requester, pending, pending, requester, pending, pending);
         return id;
     }
 
