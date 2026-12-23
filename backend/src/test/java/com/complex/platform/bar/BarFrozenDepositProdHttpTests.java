@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +43,12 @@ class BarFrozenDepositProdHttpTests extends BarDepositProdHttpSupport {
     @Autowired private BusinessDayResolver days;
 
     private RequestPostProcessor finance;
+
+    /** 手机号是用正式环境测试密钥加的密，留在共用测试库里会让别的用例解不开。 */
+    @AfterEach
+    void clearEncryptedPhone() {
+        jdbc.update("UPDATE staff_profiles SET phone = NULL WHERE user_id = ?", "usr_dep_fin_" + s);
+    }
 
     @BeforeEach
     void seedFinance() throws Exception {
