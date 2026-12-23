@@ -9,14 +9,14 @@
     "RUNTIME_EVIDENCE_BOUND_TO_SOURCE_FINGERPRINT",
     "RUNTIME_EVIDENCE_DOES_NOT_CLOSE_PRODUCTION_MANIFEST"
   ],
-  "generated_at": "2026-12-23T08:22:19.268Z",
+  "generated_at": "2026-12-23T13:22:39.640Z",
   "git": {
-    "head": "5cea018022c1c5493d1f7cd272aa5a9832591f6d",
-    "head_short": "5cea01802",
-    "branch": "feature/business-code-batch159-20261106",
+    "head": "dd470e8513fee2f37f274e99969c2079849ac4a6",
+    "head_short": "dd470e851",
+    "branch": "feature/business-code-batch178-20261106",
     "worktree_dirty": false,
-    "source_fingerprint": "d1d09365b8d865d15db97977fbab8fdddff1c34eaf9649c470f10048e43bf376",
-    "source_fingerprint_file_count": 4276,
+    "source_fingerprint": "81d7890a61cc4b9d83e918f811038a9945d57477c2713065396acaf52c578e68",
+    "source_fingerprint_file_count": 4284,
     "source_fingerprint_paths": [
       "backend/src/main",
       "backend/src/test",
@@ -51,12 +51,12 @@
   },
   "backend_surefire": {
     "path": "backend/target/surefire-reports",
-    "suites": 915,
-    "tests": 9440,
+    "suites": 917,
+    "tests": 9444,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "latest_mtime": "2026-12-23T08:22:18.543Z",
+    "latest_mtime": "2026-12-23T13:22:39.010Z",
     "passed": true
   },
   "web_unit_source": {
@@ -321,6 +321,8 @@
       "apps/web/src/admin/pages/MerchantZoneFeeRecipientsPage.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/MerchantZoneFeeRecipientsPage.test.tsx",
       "apps/web/src/admin/pages/MerchantZoneLicensesPage.test.tsx",
+      "apps/web/src/admin/pages/MerchantZonePassDistributionSection.test.tsx",
+      "apps/web/src/admin/pages/MerchantZonePenaltySection.test.tsx",
       "apps/web/src/admin/pages/MerchantZoneSettlementsPage.test.tsx",
       "apps/web/src/admin/pages/MerchantZoneWorkOrders.guidedcreate.test.tsx",
       "apps/web/src/admin/pages/MerchantZoneWorkOrdersPage.test.tsx",
@@ -492,8 +494,8 @@
       "apps/web/src/dealer/dealerPortalClient.test.ts",
       "apps/web/src/shared/ReplayedNotice.test.tsx"
     ],
-    "file_count": 430,
-    "test_count_from_source": 2719
+    "file_count": 432,
+    "test_count_from_source": 2730
   },
   "web_build": {
     "dist_index_exists": true,
@@ -514,15 +516,15 @@
     "asset_count": 193,
     "main_js_assets": [
       {
-        "path": "apps/web/dist/assets/main-BfQ-KZ9V.js",
+        "path": "apps/web/dist/assets/main-CJ5Y7sw3.js",
         "size_bytes": 4371,
-        "mtime": "2026-12-23T08:09:24.042Z"
+        "mtime": "2026-12-23T13:05:21.957Z"
       }
     ],
     "largest_asset": {
       "path": "apps/web/dist/assets/vendor-antd-Bh_XtmOr.js",
       "size_bytes": 251112,
-      "mtime": "2026-12-23T08:09:24.046Z"
+      "mtime": "2026-12-23T13:05:21.960Z"
     },
     "no_main_bundle_warning_expected": true
   },
